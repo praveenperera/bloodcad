@@ -145,7 +145,7 @@ export const level4: Target[] = [
       free("goes in from above", [["left", "right"]], 0.1, 8, (t) => ({ right: shift(0, 0, 20 * t) }), "All faces of the joint are upright, so the gap stays the same."),
       blocked("holds together", ["left", "right"], 4, { "1.5 mm apart": (t) => ({ right: shift(1.5 * t, 0, 0) }), "1 mm together": (t) => ({ right: shift(-t, 0, 0) }), "1 mm along y": (t) => ({ right: shift(0, t, 0) }), "1 mm against y": (t) => ({ right: shift(0, -t, 0) }) }, "The slanted sides of the keys lean 12°, so 0.15 mm of gap allows 0.72 mm of pull and 0.15 mm of any other shift."),
       ...(["left", "right"] as const).map((file) => points(`rounded edges of the ${file} half`, HALF(file, [[-32.4, 15.4], [33.9, 16.9]]), HALF(file, [[-33, 16], [34.4, 17.4]]), "At 45°, the surface lies 2.34 mm from both faces in front and 0.88 mm at the back. The points lie at least 0.3 mm away from it.", file)),
-      overhang(1, "Everything rises straight up or leans inward. 1 mm² covers slivers in the mesh.", "left"), bed(15000, "The whole underside lies flat, 15,400 mm² and more.", "left"),
+      overhang(1, "Everything rises straight up or leans inward. 1 mm² covers slivers in the mesh.", "left"), overhang(1, "Everything rises straight up or leans inward. 1 mm² covers slivers in the mesh.", "right"), bed(15000, "The whole underside lies flat, 15,400 mm² and more.", "left"),
     ],
   },
 ];

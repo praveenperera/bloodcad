@@ -32,6 +32,9 @@ surface. The checker prints each fact with what it measured, and ends with an
 error if one fails. `--json` prints the same for programs. `--full` cuts each movement
 five times finer and looks for thin places at thirteen times as many points.
 
+A part prints without supports if nothing hangs more than 50° from upright, apart from
+short bridges and arches, ledges one line of plastic wide and what lies just above the bed.
+
 Every part has to pass three more facts:
 
 - **closed**: every edge joins exactly two triangles that face the same way
@@ -70,7 +73,7 @@ A flat cover plate for the wall with rounded corners, a large hole in the middle
 
 **What it does.** Lies flat on the wall, holds with four screws whose heads do not stand out, and lets a plug 18 mm wide pass.
 
-**Deliver.** One STL file.
+**Deliver.** One STL file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
 
 <details><summary>12 facts</summary>
 
@@ -99,13 +102,15 @@ An angle bracket for a small shelf with a triangular brace in the corner. Two sc
 
 - Shelf side 60 mm long, wall side 70 mm tall, both 40 mm wide and 6 mm thick
 - Brace 6 mm thick, in the middle of the width. It meets the shelf side 50 mm and the wall side 60 mm from the outer corner
-- Four screw holes 5.5 mm across, 24 mm apart, 45 mm from the outer corner on the shelf side and 55 mm on the wall side
+- Four screw holes 5.5 mm across, 24 mm apart across the width and centered on it, 45 mm from the outer corner on the shelf side and 55 mm on the wall side
 
 **Placement.** Outer corner along the y axis, shelf side along +x with its underside at z = 0, wall side along +z with its back at x = 0, middle of the width at y = 0.
 
 **What it does.** Carries a shelf without the corner opening up. A screwdriver reaches every screw past the brace.
 
-**Deliver.** One STL file.
+**Deliver.** One STL file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+
+**Printing.** The part prints as placed, without supports.
 
 <details><summary>17 facts</summary>
 
@@ -146,7 +151,9 @@ An open tray for screws and small parts, divided into six equal compartments. Th
 
 **What it does.** Keeps six kinds of parts apart, with no gaps under the dividers.
 
-**Deliver.** One STL file.
+**Deliver.** One STL file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+
+**Printing.** The part prints as placed, without supports.
 
 <details><summary>25 facts</summary>
 
@@ -187,7 +194,7 @@ An open tray for screws and small parts, divided into six equal compartments. Th
 An open box for a circuit board. The board sits on four posts with screw holes. One end wall has a round hole for a cable gland, the other a slot for a flat plug.
 
 - Outside 90 x 60 x 35 mm, walls and floor 2.5 mm
-- Posts 8 mm across, 8 mm tall above the floor, 70 mm apart along the length and 40 mm across
+- Posts 8 mm across, 8 mm tall above the floor, 70 mm apart along the length and 40 mm across, centered in the box
 - Screw holes 3 mm across and 7 mm deep from the top of each post
 - Cable hole 12.5 mm across, its middle 20 mm above the table, in the middle of the end wall at +x
 - Slot 14 mm wide and 8 mm tall, from 12 to 20 mm above the table, in the middle of the end wall at -x
@@ -196,7 +203,9 @@ An open box for a circuit board. The board sits on four posts with screw holes. 
 
 **What it does.** Holds a board level, with screws that do not come out at the bottom.
 
-**Deliver.** One STL file.
+**Deliver.** One STL file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+
+**Printing.** The part prints as placed, without supports.
 
 <details><summary>25 facts</summary>
 
@@ -239,13 +248,15 @@ A saddle that holds a 25 mm pipe against the wall: a half-round strap with a fla
 - Strap opening with a 12.75 mm radius, strap 4 mm thick
 - 20 mm wide
 - Feet 4 mm thick, 62 mm from end to end
-- One 5 mm screw hole in each foot, 50 mm apart
+- One 5 mm screw hole in each foot, 50 mm apart, in the middle of the width
 
 **Placement.** Wall at z = 0, pipe along y through x = z = 0, strap above it, width from y = -10 to 10.
 
 **What it does.** Slides over a 25 mm pipe with 0.25 mm of room all around and holds it down.
 
-**Deliver.** One STL file. The part prints with +y up.
+**Deliver.** One STL file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+
+**Printing.** The part prints with +y up, without supports.
 
 <details><summary>12 facts</summary>
 
@@ -276,13 +287,15 @@ A round hub on a flange, with a hole for an M8 bolt through the middle, a six-si
 - Hub 24 mm across, its top 26 mm above the table
 - Bolt hole 8.4 mm across
 - Nut pocket 13.3 mm between flat sides, 6.8 mm deep
-- Six screw holes 3.4 mm across on a circle 32 mm across
+- Six screw holes 3.4 mm across, evenly spaced on a circle 32 mm across
 
 **Placement.** Axis along z through x = y = 0, flange underside at z = 0. One screw hole lies on the +x axis. Two flat sides of the pocket face +x and -x.
 
 **What it does.** Takes an M8 nut, 13 mm across, flush with the top. The bolt can be tightened without holding the nut.
 
-**Deliver.** One STL file.
+**Deliver.** One STL file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+
+**Printing.** The part prints as placed, without supports.
 
 <details><summary>16 facts</summary>
 
@@ -324,7 +337,9 @@ A small box with rounded corners and a lid that presses on by hand. The lid lies
 
 **What it does.** The lid goes on straight from above, rests on the walls, and moves less than half a millimeter sideways.
 
-**Deliver.** A folder with `box.stl`, `lid.stl`. Lid prints with -z up.
+**Deliver.** A folder with `box.stl`, `lid.stl`, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+
+**Printing.** `box` prints as placed, without supports. `lid` prints with -z up, without supports.
 
 <details><summary>21 facts</summary>
 
@@ -369,7 +384,9 @@ The lower half of a housing that is pleasant to hold: rounded upright corners, a
 
 **What it does.** Lets air through the floor. No wall is thinner than 2 mm, in particular not in the rounded edge.
 
-**Deliver.** One STL file.
+**Deliver.** One STL file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+
+**Printing.** The part prints as placed, without supports.
 
 <details><summary>33 facts</summary>
 
@@ -419,13 +436,15 @@ A tag to hang on a storage box. It says BOX 8 in bold raised letters without ser
 
 - Tag 70 x 24 mm, 3 mm thick, corners with a 4 mm radius
 - Letters 12 mm tall and raised 1.2 mm, strokes 1.6 to 3 mm wide, not touching each other
-- Hole 5 mm across, its middle 6 mm from the left end
+- Hole 5 mm across, its middle 6 mm from the left end and halfway up
 
 **Placement.** Long side along x, middle at x = y = 0, back at z = 0. The text reads from -x to +x with its top toward +y, and its height is centered at y = 0. It lies between x = -24 and x = 32.
 
 **What it does.** Can be read from the front and by touch, with the openings of B, O and 8 clear.
 
-**Deliver.** One STL file.
+**Deliver.** One STL file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+
+**Printing.** The part prints as placed, without supports.
 
 <details><summary>12 facts</summary>
 
@@ -460,7 +479,9 @@ A round grille for a fan with a honeycomb of six-sided holes and a solid edge ar
 
 **What it does.** Lets air through and keeps fingers out.
 
-**Deliver.** One STL file.
+**Deliver.** One STL file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+
+**Printing.** The part prints as placed, without supports.
 
 <details><summary>29 facts</summary>
 
@@ -513,7 +534,9 @@ A turning knob for a shaft with one flat side. It has twelve shallow grooves aro
 
 **What it does.** Turns a 6 mm shaft with a 4.5 mm flat without slipping.
 
-**Deliver.** One STL file.
+**Deliver.** One STL file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+
+**Printing.** The part prints as placed, without supports.
 
 <details><summary>24 facts</summary>
 
@@ -562,7 +585,9 @@ A straight connector that joins a wide hose to a narrow one. Each end has three 
 
 **What it does.** Water flows through without a leak. No wall is thinner than 2 mm.
 
-**Deliver.** One STL file.
+**Deliver.** One STL file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+
+**Printing.** The part prints as placed, without supports.
 
 <details><summary>39 facts</summary>
 
@@ -628,7 +653,9 @@ A small round jar with a screw lid for spices or screws. The lid turns on easily
 
 **What it does.** The lid screws off with about two and a half turns to the left. It cannot be pulled off, and there is at least 0.25 mm of air all around the thread.
 
-**Deliver.** A folder with `jar.stl`, `lid.stl`. Lid prints with -z up.
+**Deliver.** A folder with `jar.stl`, `lid.stl`, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+
+**Printing.** `jar` prints as placed, without supports. `lid` prints with -z up.
 
 The request leaves the start of the thread open, so the checker first turns the lid to where it has the most room.
 
@@ -670,16 +697,18 @@ The request leaves the start of the thread open, so the checker first turns the 
 A frame with two slots, and a cover with two springy arms that click through the slots. Small hooks at the ends of the arms hold the cover down until someone squeezes the arms together.
 
 - Frame 60 x 30 x 8 mm
-- Two slots straight through the frame, from 16.2 to 20.3 mm from the middle, 8.6 mm wide
+- Two slots straight through the frame, from 16.2 to 20.3 mm from the middle, 8.6 mm wide, one at each end
 - Cover plate 60 x 30 x 3 mm
-- Two arms 2 mm thick and 8 mm wide, their outside 20 mm from the middle
+- Two arms 2 mm thick and 8 mm wide, their outside 20 mm from the middle. Slots and arms are centered on the 30 mm width
 - Hooks reach 1.5 mm further out than the arms. Their flat top lies 0.2 mm below the frame, their outside is upright for 2 mm and then slants back to the arm over 2 mm
 
 **Placement.** Both parts as they sit when clipped in: middle at x = y = 0, long side along x, frame from z = 0 to 8, cover plate from z = 8.2 to 11.2, arms down to z = -4.2.
 
 **What it does.** Stays closed when pulled, and comes out once the hooks have moved 1.3 mm inward. The slots leave the arms room for that.
 
-**Deliver.** A folder with `frame.stl`, `cover.stl`. Cover prints with -z up.
+**Deliver.** A folder with `frame.stl`, `cover.stl`, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+
+**Printing.** `cover` prints with -z up, without supports.
 
 <details><summary>28 facts</summary>
 
@@ -730,7 +759,9 @@ A light cover for a machine that is stiff although its walls are thin. The sides
 
 **What it does.** Bends little when pressed in the middle, and prints upside down without support.
 
-**Deliver.** One STL file. The part prints with -z up.
+**Deliver.** One STL file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+
+**Printing.** The part prints with -z up, without supports.
 
 <details><summary>18 facts</summary>
 
@@ -767,15 +798,17 @@ A door hinge made of two leaves and a pin that slides in from one end. Each leaf
 - Five barrel sections 12 mm across and 11.6 mm long, 0.4 to 0.5 mm apart. The left leaf has the first, third and fifth, the right leaf the second and fourth
 - Each leaf keeps 6.5 mm away from the pin axis where the other leaf has a barrel section
 - Pin 5 mm across and 60 mm long, with a head 9 mm across and 2 mm thick. Hole for the pin 5.4 mm across
-- Screw holes 4.5 mm across, 22 mm from the pin axis and 36 mm apart
+- Screw holes 4.5 mm across, 22 mm from the pin axis and 36 mm apart, centered on the length
 
 **Placement.** Laid open flat: undersides at z = 0, pin axis along y at x = 0 and z = 6, left leaf toward -x, right leaf toward +x. Leaves and pin reach from y = -30 to 30, and the head of the pin lies beyond y = 30, 0.2 mm away from the barrel.
 
 **What it does.** The right leaf swings half a turn, until it lies over the left one. The leaves cannot come apart while the pin is in.
 
-**Deliver.** A folder with `left.stl`, `right.stl`, `pin.stl`. Pin prints with -y up.
+**Deliver.** A folder with `left.stl`, `right.stl`, `pin.stl`, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
 
-<details><summary>35 facts</summary>
+**Printing.** `left` and `right` print as placed, without supports. `pin` prints with -y up.
+
+<details><summary>36 facts</summary>
 
 | Fact | Wanted | Why these numbers |
 | --- | --- | --- |
@@ -814,6 +847,7 @@ A door hinge made of two leaves and a pin that slides in from one end. Each leaf
 | blocked: pin holds the right leaf | pin and right stop each other: 1 mm along x, 1 mm against x, 1 mm down, 1 mm up | The pin has 0.2 mm of room, so 1 mm must meet it. |
 | blocked: barrels hold the right leaf | left and right stop each other: 1 mm along y, 1 mm against y | The barrel sections are 0.5 mm apart, so 1 mm must meet. |
 | overhang: left | at most 330 mm² of left hangs more than 50° from upright | The lower quarter of the barrels lies on the bed or next to it, and the tops of the bores are arches 3.5 mm wide. Together that is 290 mm². |
+| overhang: right | at most 330 mm² of right hangs more than 50° from upright | The lower quarter of the barrels lies on the bed or next to it, and the tops of the bores are arches 3.5 mm wide. Together that is 290 mm². |
 
 </details>
 
@@ -832,7 +866,7 @@ A handle for a drawer: a flattened oval bar that rises from two round feet and b
 
 **What it does.** Leaves 25 mm for the fingers and has no sharp bend.
 
-**Deliver.** One STL file.
+**Deliver.** One STL file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
 
 <details><summary>20 facts</summary>
 
@@ -877,7 +911,9 @@ Two gears that run together quietly: a small one with 18 teeth on a motor shaft 
 
 **What it does.** 18 to 30 is the only ratio at which they turn, without touching or skipping.
 
-**Deliver.** A folder with `small.stl`, `large.stl`.
+**Deliver.** A folder with `small.stl`, `large.stl`, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+
+**Printing.** `small` and `large` print as placed, without supports.
 
 The request leaves the direction of the teeth open, so the checker first turns the large gear within one tooth to where it has the most room.
 
@@ -924,7 +960,9 @@ A hinge that comes off the printer ready to use, with nothing to assemble: two p
 
 **What it does.** Folds by half a turn until the plates face each other, and never comes apart.
 
-**Deliver.** One STL file.
+**Deliver.** One STL file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+
+**Printing.** The part prints as placed, without supports.
 
 <details><summary>21 facts</summary>
 
@@ -969,7 +1007,9 @@ An air duct that connects a wide rectangular outlet to a round hose. It changes 
 
 **What it does.** Leads air through without steps or narrow places, and prints standing up without support.
 
-**Deliver.** One STL file.
+**Deliver.** One STL file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+
+**Printing.** The part prints as placed, without supports.
 
 <details><summary>16 facts</summary>
 
@@ -1009,7 +1049,7 @@ A T-shaped handle that lies well in the fist. The crossbar swells a little in th
 
 **What it does.** Turns a screw hard without an edge that hurts the hand.
 
-**Deliver.** One STL file.
+**Deliver.** One STL file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
 
 <details><summary>19 facts</summary>
 
@@ -1052,7 +1092,7 @@ A strong corner piece for a box: three square plates that meet at right angles. 
 
 **What it does.** Spreads the load at the corner and has no sharp edge outside of the screw holes.
 
-**Deliver.** One STL file.
+**Deliver.** One STL file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
 
 <details><summary>13 facts</summary>
 
@@ -1089,7 +1129,9 @@ A stiff and light panel: two thin skins held apart by a lattice of slanted round
 
 **What it does.** Weighs less than half of a solid panel and prints without support inside.
 
-**Deliver.** One STL file.
+**Deliver.** One STL file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+
+**Printing.** The part prints as placed, without supports.
 
 <details><summary>17 facts</summary>
 
@@ -1130,9 +1172,11 @@ A wrist rest as long as my keyboard. It does not fit on the printer, so it comes
 
 **What it does.** Each half fits on a 256 mm bed. Joined, the halves cannot be pulled apart or shifted, only lifted out.
 
-**Deliver.** A folder with `left.stl`, `right.stl`.
+**Deliver.** A folder with `left.stl`, `right.stl`, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
 
-<details><summary>27 facts</summary>
+**Printing.** `left` and `right` print as placed, without supports.
+
+<details><summary>28 facts</summary>
 
 | Fact | Wanted | Why these numbers |
 | --- | --- | --- |
@@ -1162,6 +1206,7 @@ A wrist rest as long as my keyboard. It does not fit on the printer, so it comes
 | points: rounded edges of the left half | left: material at (-40, -32.4, 15.4) (-200, -32.4, 15.4) (-40, 33.9, 16.9) (-200, 33.9, 16.9), air at (-40, -33, 16) (-200, -33, 16) (-40, 34.4, 17.4) (-200, 34.4, 17.4) | At 45°, the surface lies 2.34 mm from both faces in front and 0.88 mm at the back. The points lie at least 0.3 mm away from it. |
 | points: rounded edges of the right half | right: material at (40, -32.4, 15.4) (200, -32.4, 15.4) (40, 33.9, 16.9) (200, 33.9, 16.9), air at (40, -33, 16) (200, -33, 16) (40, 34.4, 17.4) (200, 34.4, 17.4) | At 45°, the surface lies 2.34 mm from both faces in front and 0.88 mm at the back. The points lie at least 0.3 mm away from it. |
 | overhang: left | at most 1 mm² of left hangs more than 50° from upright | Everything rises straight up or leans inward. 1 mm² covers slivers in the mesh. |
+| overhang: right | at most 1 mm² of right hangs more than 50° from upright | Everything rises straight up or leans inward. 1 mm² covers slivers in the mesh. |
 | bed: left | at least 15000 mm² of left on the bed | The whole underside lies flat, 15,400 mm² and more. |
 
 </details>
@@ -1177,14 +1222,16 @@ A planetary gear set to play with and to use as a reducer: a sun gear, three pla
 - Involute teeth, module 1.25, pressure angle 20°. Sun with 18 teeth, planets with 15, ring with 48
 - 12 mm thick. From each face to the middle, the teeth of the sun turn by 10°, and those of the planets and ring by as much as they need to match
 - Tooth tips 1.25 mm above the pitch circle, roots 1.5625 mm below it, the other way around in the ring. Each tooth 0.25 mm thinner than half the pitch
-- Ring 74 mm across outside. Planets on a circle with a 20.625 mm radius, with a hole 5 mm across
+- Ring 74 mm across outside. Planets evenly spaced on a circle with a 20.625 mm radius, with a hole 5 mm across
 - Sun with a six-sided hole through it, 8 mm between flat sides
 
 **Placement.** Axis along z through x = y = 0, underside at z = 0. One planet lies on the +x axis.
 
 **What it does.** Turning the sun drives the planets around at 18/66 of its speed. All five parts come off the bed loose and stay together.
 
-**Deliver.** One STL file.
+**Deliver.** One STL file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+
+**Printing.** The part prints as placed, without supports.
 
 <details><summary>34 facts</summary>
 
@@ -1242,7 +1289,9 @@ A fan wheel for a small blower: a round plate with a hub, and seven thin blades 
 
 **What it does.** Runs without wobble, because the blades are all alike and evenly spaced.
 
-**Deliver.** One STL file.
+**Deliver.** One STL file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+
+**Printing.** The part prints as placed, without supports.
 
 <details><summary>19 facts</summary>
 
@@ -1284,7 +1333,9 @@ A piece of chain with seven links that hang in each other, straight off the prin
 
 **What it does.** Bends at every link and carries a load. No link can come off.
 
-**Deliver.** One STL file.
+**Deliver.** One STL file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+
+**Printing.** The part prints as placed, without supports.
 
 <details><summary>32 facts</summary>
 
@@ -1331,7 +1382,7 @@ A piece of chain with seven links that hang in each other, straight off the prin
 
 A mount for a small camera or lamp: a ball on a stem that tilts in any direction in a cup, and a ring that screws onto the cup and clamps the ball where I want it.
 
-- Foot 50 mm across and 6 mm thick, with three screw holes 4.5 mm across on a circle 40 mm across
+- Foot 50 mm across and 6 mm thick, with three screw holes 4.5 mm across, evenly spaced on a circle 40 mm across
 - Cup on a post 27.6 mm across that ends at z = 30. The hollow in it is half a ball with a 10.2 mm radius
 - Ball 20 mm across with its middle at z = 30, on a stem 8 mm across that ends at z = 60
 - Right-hand thread on the post between z = 17 and 30: 3 mm rise per turn, 3 turns, 1.2 mm tall. The ridge is 2 mm wide at its foot and 0.6 mm at its crest
@@ -1342,7 +1393,9 @@ A mount for a small camera or lamp: a ball on a stem that tilts in any direction
 
 **What it does.** With the ring loose the ball tilts by 20° to any side. A quarter turn clamps it. The ring holds the ball, and the thread holds the ring.
 
-**Deliver.** A folder with `base.stl`, `ball.stl`, `ring.stl`. Ring prints with -z up.
+**Deliver.** A folder with `base.stl`, `ball.stl`, `ring.stl`, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+
+**Printing.** `ring` prints with -z up, without supports.
 
 The request leaves the start of the thread open, so the checker first turns the ring to where it has the most room.
 
@@ -1403,7 +1456,9 @@ A block that carries two separate flows of water past each other. One comes in a
 
 **What it does.** The flows never mix: at least 2.5 mm of material stays between them. No channel has a corner.
 
-**Deliver.** One STL file.
+**Deliver.** One STL file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+
+**Printing.** The part prints as placed, without supports.
 
 <details><summary>22 facts</summary>
 
@@ -1444,13 +1499,15 @@ A small working model that turns a rotation into a back-and-forth movement: a ba
 - Crank wheel 40 mm across from z = 5.4 to 11.4, bore 8.4 mm, with a pin 6 mm across, 15 mm from the axis, that ends at z = 17.2
 - Rod from z = 11.8 to 16.8, 12 mm wide with round ends, two holes 6.4 mm across and 50 mm apart
 - Slider 24 mm long from z = 5.4 to 11.4. It is 20 mm wide up to z = 7.7, narrows at 45° to 16 mm at z = 9.7, and carries a pin 6 mm across in its middle that ends at z = 17.2
-- Two rails 66 mm long and 11.4 mm tall. Their outsides are 28.6 mm apart. Inside, they are 20.6 mm apart up to z = 8, close in at 45° to 16.6 mm at z = 10, and go straight up from there
+- Two rails 66 mm long that end at z = 11.4, one on each side of the middle. Their outsides are 28.6 mm apart. Inside, they are 20.6 mm apart up to z = 8, close in at 45° to 16.6 mm at z = 10, and go straight up from there
 
 **Placement.** All parts where they belong in the finished model, with the crank pin and the slider as far toward +x as they go. Crank axis along z through x = y = 0. Base plate from x = -30 to 110 with y = 0 in its middle and its underside at z = 0. Rails from x = 24 to 90.
 
 **What it does.** One turn of the crank moves the slider 30 mm back and forth. Nothing jams and the slider cannot lift off.
 
-**Deliver.** A folder with `base.stl`, `crank.stl`, `rod.stl`, `slider.stl`.
+**Deliver.** A folder with `base.stl`, `crank.stl`, `rod.stl`, `slider.stl`, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+
+**Printing.** `base` and `slider` print as placed, without supports.
 
 <details><summary>57 facts</summary>
 

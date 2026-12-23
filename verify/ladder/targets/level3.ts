@@ -45,7 +45,7 @@ export const level3: Target[] = [
   {
     id: "snap-cover", level: 3, title: "Cover that clips into a frame",
     ask: "A frame with two slots, and a cover with two springy arms that click through the slots. Small hooks at the ends of the arms hold the cover down until someone squeezes the arms together.",
-    sizes: ["Frame 60 x 30 x 8 mm", "Two slots straight through the frame, from 16.2 to 20.3 mm from the middle, 8.6 mm wide", "Cover plate 60 x 30 x 3 mm", "Two arms 2 mm thick and 8 mm wide, their outside 20 mm from the middle", "Hooks reach 1.5 mm further out than the arms. Their flat top lies 0.2 mm below the frame, their outside is upright for 2 mm and then slants back to the arm over 2 mm"],
+    sizes: ["Frame 60 x 30 x 8 mm", "Two slots straight through the frame, from 16.2 to 20.3 mm from the middle, 8.6 mm wide, one at each end", "Cover plate 60 x 30 x 3 mm", "Two arms 2 mm thick and 8 mm wide, their outside 20 mm from the middle. Slots and arms are centered on the 30 mm width", "Hooks reach 1.5 mm further out than the arms. Their flat top lies 0.2 mm below the frame, their outside is upright for 2 mm and then slants back to the arm over 2 mm"],
     placement: "Both parts as they sit when clipped in: middle at x = y = 0, long side along x, frame from z = 0 to 8, cover plate from z = 8.2 to 11.2, arms down to z = -4.2.",
     does: "Stays closed when pulled, and comes out once the hooks have moved 1.3 mm inward. The slots leave the arms room for that.",
     files: ["frame", "cover"], up: { cover: [0, 0, -1] },
@@ -86,7 +86,7 @@ export const level3: Target[] = [
   {
     id: "pin-hinge", level: 3, title: "Hinge with a loose pin",
     ask: "A door hinge made of two leaves and a pin that slides in from one end. Each leaf has two screw holes.",
-    sizes: ["Leaves 60 mm long and 4 mm thick, reaching 36 mm to each side of the pin", "Five barrel sections 12 mm across and 11.6 mm long, 0.4 to 0.5 mm apart. The left leaf has the first, third and fifth, the right leaf the second and fourth", "Each leaf keeps 6.5 mm away from the pin axis where the other leaf has a barrel section", "Pin 5 mm across and 60 mm long, with a head 9 mm across and 2 mm thick. Hole for the pin 5.4 mm across", "Screw holes 4.5 mm across, 22 mm from the pin axis and 36 mm apart"],
+    sizes: ["Leaves 60 mm long and 4 mm thick, reaching 36 mm to each side of the pin", "Five barrel sections 12 mm across and 11.6 mm long, 0.4 to 0.5 mm apart. The left leaf has the first, third and fifth, the right leaf the second and fourth", "Each leaf keeps 6.5 mm away from the pin axis where the other leaf has a barrel section", "Pin 5 mm across and 60 mm long, with a head 9 mm across and 2 mm thick. Hole for the pin 5.4 mm across", "Screw holes 4.5 mm across, 22 mm from the pin axis and 36 mm apart, centered on the length"],
     placement: "Laid open flat: undersides at z = 0, pin axis along y at x = 0 and z = 6, left leaf toward -x, right leaf toward +x. Leaves and pin reach from y = -30 to 30, and the head of the pin lies beyond y = 30, 0.2 mm away from the barrel.",
     does: "The right leaf swings half a turn, until it lies over the left one. The leaves cannot come apart while the pin is in.",
     files: ["left", "right", "pin"], up: { pin: [0, -1, 0] },
@@ -107,7 +107,7 @@ export const level3: Target[] = [
       free("pin slides out", [["pin", "left"], ["pin", "right"]], 0.12, 10, (t) => ({ pin: shift(0, 65 * t, 0) }), "The pin keeps its 0.2 mm, less 0.05 mm for flat pieces on each part."),
       blocked("pin holds the right leaf", ["pin", "right"], 4, { "1 mm along x": (t) => ({ right: shift(t, 0, 0) }), "1 mm against x": (t) => ({ right: shift(-t, 0, 0) }), "1 mm down": (t) => ({ right: shift(0, 0, -t) }), "1 mm up": (t) => ({ right: shift(0, 0, t) }) }, "The pin has 0.2 mm of room, so 1 mm must meet it."),
       blocked("barrels hold the right leaf", ["left", "right"], 4, { "1 mm along y": (t) => ({ right: shift(0, t, 0) }), "1 mm against y": (t) => ({ right: shift(0, -t, 0) }) }, "The barrel sections are 0.5 mm apart, so 1 mm must meet."),
-      overhang(330, "The lower quarter of the barrels lies on the bed or next to it, and the tops of the bores are arches 3.5 mm wide. Together that is 290 mm².", "left"),
+      overhang(330, "The lower quarter of the barrels lies on the bed or next to it, and the tops of the bores are arches 3.5 mm wide. Together that is 290 mm².", "left"), overhang(330, "The lower quarter of the barrels lies on the bed or next to it, and the tops of the bores are arches 3.5 mm wide. Together that is 290 mm².", "right"),
     ],
   },
   {

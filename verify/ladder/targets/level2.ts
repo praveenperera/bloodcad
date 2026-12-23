@@ -83,7 +83,7 @@ export const level2: Target[] = [
   {
     id: "name-tag", level: 2, title: "Tag with raised lettering",
     ask: "A tag to hang on a storage box. It says BOX 8 in bold raised letters without serifs, readable from the front, with a hole at the left end for a string.",
-    sizes: ["Tag 70 x 24 mm, 3 mm thick, corners with a 4 mm radius", "Letters 12 mm tall and raised 1.2 mm, strokes 1.6 to 3 mm wide, not touching each other", "Hole 5 mm across, its middle 6 mm from the left end"],
+    sizes: ["Tag 70 x 24 mm, 3 mm thick, corners with a 4 mm radius", "Letters 12 mm tall and raised 1.2 mm, strokes 1.6 to 3 mm wide, not touching each other", "Hole 5 mm across, its middle 6 mm from the left end and halfway up"],
     placement: "Long side along x, middle at x = y = 0, back at z = 0. The text reads from -x to +x with its top toward +y, and its height is centered at y = 0. It lies between x = -24 and x = 32.",
     does: "Can be read from the front and by touch, with the openings of B, O and 8 clear.",
     files: ["part"],
