@@ -88,6 +88,11 @@ gap, or wedge, causing a slicer to drop it or fill the wrong side. `to_stl` and
 A wedge sharper than 0.1 degrees may pass or fail depending on its triangulation. Most
 refused results come from cutting a shape with an almost identical copy, which leaves a thin film. `check` detects folds by the same rule in its own code.
 
+`check` also finds bodies in one file that overlap with their sides in the same planes, such as two boxes where one starts
+0.01 mm before the other ends. Their triangles meet only along edges, as they do when bodies touch. So `check` counts how
+often the surface goes around the space next to such a line, and more than once is a crossing. It names one place. In a file that is not
+closed it skips this, since an open surface goes around nothing.
+
 `check` also detects zero-thickness walls between two surfaces (such as a cavity
 reaching an outer face) and reports their location. Touching bodies look identical
 at the surface itself, so `check` probes slightly further: empty space on both sides is a
@@ -230,8 +235,7 @@ none was wrong. 3 shadows were refused with `Unclear`, all of two copies of one 
 - **Faces that miss each other by about 0.000001 mm** can be refused with `Tangled`,
   most of all next to a corner in which blocks meet from all sides. That happens in
   about 1 of 2,000 pairs of `corner`, and hardly ever in the other families
-- **`check`** does not report overlaps along shared planes in a single file.
-  `check parts` does, for named parts. Below seven spots of every triangle, and where
+- **`check parts`** can miss thin overlaps of two parts. Below seven spots of every triangle, and where
   triangles cross, it tries a ball that has to fit into both solids, 0.0004 mm across,
   or 0.001 mm for bodies of one part. A thinner overlap, or one that misses all spots,
   stays unseen. A body of 0.03 mm that is barely thick enough can miss them. `print`
