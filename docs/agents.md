@@ -249,6 +249,7 @@ with a star; the rest are up to you.
 | Edges in the air * | The lowest edge of a bar or link needs something below it, even when its sides are steep: [recipes.md](recipes.md#what-to-do-about-mid-air) |
 | Gaps between parts * | `printer.gap(.Sliding)` and other fits give the size, and `clearance` checks it. When the person gives a number, use that and check it with `.Gap(0.2)`: [models.md](models.md#fits). For a part with several `bodies` that prints in one piece, `body-gap` checks the gaps between them automatically |
 | Round holes | Print slightly undersized. `printer.hole(8.0)` gives the size to model for an 8 mm vertical hole |
+| Tall, thin parts | `check` does not tell when a part may tip over while it prints. Lay it down, or tell the person to switch on a brim in OrcaSlicer |
 | Letters * | Strokes and gaps of at least 0.5 mm: [text.md](text.md#sizes) |
 | Parts that move * | Loose parts settle until they touch, so leave room above and beside them for the combined gaps below them. `movement` checks a full turn or slide, including with the parts settled: [models.md](models.md#parts-that-move). `play` checks that a lid comes off, or that a stop catches a slider: [models.md](models.md#how-far-a-part-can-go) |
 | Bed * | Each part must fit. Multiple parts are distributed across plates automatically: [models.md](models.md#parts). `split` cuts an oversized part into pieces with pins or dovetails: [models.md](models.md#parts-larger-than-the-bed) |
@@ -262,7 +263,7 @@ measurements go into a file for `--printer`: [printers.md](printers.md).
 | Task | Open |
 | --- | --- |
 | Dimensions (including text and choices), multiple parts, fits, plates, variants, and JSON reports | [models.md](models.md) |
-| Many holes in one cut, a honeycomb, slots, round parts, a bevel on one end, a countersunk screw hole, exact sizes, showing a number, comparing a curved surface with a formula, judging an overhang | [recipes.md](recipes.md) |
+| Many holes in one cut, a honeycomb, slots, round parts, a bevel on one end, a countersunk screw hole, exact sizes, showing a number, measuring a bend, a thread or a groove, comparing a curved surface with a formula, judging an overhang | [recipes.md](recipes.md) |
 | Comparing an exported part against the numbers of the request | `examples/facts/`, [recipes.md](recipes.md#measure-a-part) |
 | Tests, and sizes that have to be refused | [models.md](models.md#test) |
 | Blood compiler errors, and features Blood does not have | [blood.md](blood.md) |
@@ -310,7 +311,7 @@ A refused step or a failed check writes no file. Do not work around it by droppi
 | `FeatureError.Buried` | The hole's `at` point lies inside the part, or the axis runs along the surface there. Put `at` on the surface where the drill enters. For a branched pipe, an open end lies inside another arm's wall; make that arm longer. For `extrude_to`, part of the drawing starts inside the material, or where the surface comes down to it |
 | `FeatureError.Missed` | The part does not reach the plane, face or tool. For `extrude_to`, part of the drawing passes beside the solid |
 | `FeatureError.Hidden` | Something from the side covers part of the path of `extrude_to`. Start above it, or stop there with a height |
-| `FeatureError.TooLarge` | The rounding, chamfer, or wall does not fit on the surrounding faces, or the part is too thin there. Make it smaller. If the size of a wall or an offset is right, call `any_shell`, `any_hollow`, `any_shell_around`, or `any_offset` instead, with the same arguments. `Walled.way` in the answer says how exact it is: [fields.md](fields.md#walls-that-the-exact-way-refuses). For a branched pipe, start the arm in a wider one, make the arms longer, or use a smaller round. For a spring, make the wire lower or the coil wider |
+| `FeatureError.TooLarge` | The rounding, chamfer, or wall does not fit on the surrounding faces, or the part is too thin there. Make it smaller. If a rounding clearly has room, its facets may just miss: try another tolerance as the last argument, such as `cad.Tolerance.new(0.003, 4.0)?`. Label the call as `soft_box` does to see which one fails. If the size of a wall or an offset is right, call `any_shell`, `any_hollow`, `any_shell_around`, or `any_offset` instead, with the same arguments. `Walled.way` in the answer says how exact it is: [fields.md](fields.md#walls-that-the-exact-way-refuses). For a branched pipe, start the arm in a wider one, make the arms longer, or use a smaller round. For a spring, make the wire lower or the coil wider |
 | `FeatureError.TightBend` | A path bends tighter than its outline is wide. `along` says where, in mm from the start of the path. Bend it with the radius `least` or more, or make the outline narrower on the inside of the bend |
 | `FeatureError.ShortPiece` | Two corners of a path are too close, or an outline, size, or twist stop is too close to a corner. Make the segment between them longer than `least`, move the stop, or give `Wire.bent` a smaller radius |
 | `FeatureError.MeetsItself` | What follows the path runs into itself at `along` and `other`. Move these places apart, or make the outline smaller |
@@ -339,7 +340,7 @@ A refused step or a failed check writes no file. Do not work around it by droppi
 | `FAIL body-gap`, `WARN first-layer` | Two bodies of a part that prints in one piece may stick together. The message gives both bodies, the gap, and the place. Move them apart there, or bevel their edges on the bed |
 | `FAIL closed`, `FAIL crossing` | Surfaces touch along an edge, or a wall is thinner than the file can hold. The message gives the place |
 | `FAIL contact` | The part stands on a point or an edge. Turn it with `print` |
-| `FAIL overlap`, `FAIL clearance` | Two parts interfere, or their gap does not match the required size. Inspect it with `--zoom` |
+| `FAIL overlap`, `FAIL clearance` | Two parts interfere, or their gap does not match the required size. The message gives the place. Inspect it with `--zoom` |
 | `FAIL overlap ... body` | Two bodies of a part share material. Cut one out of the other, see [models.md](models.md#several-filaments) |
 | `WARN body-width` | A wall, rib or stroke is hardly wider than a line of a 0.4 mm nozzle, so the slicer may leave it out without a message. Make it thicker, or the letters larger or bolder. For a thin wall that you want, set `least_width` to its width |
 | `FAIL movement` | Two parts meet while they move. The message has the angle or travel, the place and the depth. Move them apart there, or check the axis that you gave |
@@ -421,7 +422,7 @@ An error in one package stops every other build in the workspace, and a package 
   [features.md](features.md) lists the limits of each feature. `blend` rounds the seam between any two solids, see [fields.md](fields.md#smooth-joins).
 - `shell` and `offset` refuse some parts, such as pipes from a circle to a long oval. `any_shell` and
   `any_offset` build those on a grid and say how far off they are.
-- The checks only inspect geometry. They know nothing about strength or whether a fit works after
+- The checks only inspect geometry. They know nothing about strength, the force of a spring or whether a fit works after
   printing. `check` prints the thinnest wall found by `cad.Solid.thinnest`. It judges only walls and
   strokes that are too thin seen from above, not thin floors or lids.
 - Nothing made with BloodCAD has been printed yet.

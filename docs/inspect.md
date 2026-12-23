@@ -58,7 +58,7 @@ and `face_finder().numbered(cad.START_FACE)` finds the face that a sweep started
 A rounded corner or half of a hole is a `Cylinder` too, with the radius of its arc. The `degrees` of a countersink are half of
 the angle that its screw is sold by: 45 for a screw head of 90 degrees.
 
-`area()` and `center()` work for every surface. `outward()` is the mean direction, and `None` for a face that closes around
+`area()`, `center()` and `bounds()`, the box around the face, work for every surface. `outward()` is the mean direction, and `None` for a face that closes around
 itself, such as the side of a whole pin.
 
 The areas and lengths are those of the facets. Radius, axis and the direction of a

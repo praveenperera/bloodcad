@@ -324,7 +324,7 @@ fn long_cover() -> cad.LapPieces fails { cad.ShapeError, cad.FeatureError, cad.J
 
 - The piece behind the plane `at` keeps the tongue, which ends at the plane `end`. Along a bend, both planes go through its axis
 - The tongue lies on the side that `faces` names. Put it where it does not show, or where water runs off it
-- The gap over the tongue is `clearance`, 0.2 mm by default. The cut and the end of the tongue stay `end_gap` open, 0.3 mm
+- The gap over the tongue is `clearance`, 0.2 mm by default. The cut and the end of the tongue stay `end_gap` open, 0.3 mm. `tip_gap: .Some(1.0)` gives the end of the tongue another gap
 - Holes go through the tongue and the wall over it, so screws can take the place of the glue
 - Both pieces stay in place. Turn each of them for the bed yourself
 - To cut a wall more than once, split one of the pieces again. Choose its `faces` on that piece
