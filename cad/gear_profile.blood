@@ -1,0 +1,91 @@
+namespace cad
+
+/// The point at an angle in radians
+fn gear_polar(radius: f64, angle: f64) -> V2 {
+    let (s, c) = std.f64.sin_cos(angle)
+    v2(radius * c, radius * s)
+}
+
+/// The outline of an external gear, or of the hole in a ring, around the origin with a tooth on x
+///
+/// The facets of the flanks stay within the tolerance, on the side that leaves more room between gears that
+/// mesh. Below the base circle, where there is no involute, a flank goes straight to the center
+pub fn GearGeometry.outline(g: GearGeometry, tolerance: Tolerance = Tolerance.standard()) -> Loop fails { ShapeError } {
+    let (inner, outer) = (g.tip.min(g.root), g.tip.max(g.root))
+    let foot = g.half_angle(g.inner_roll)
+    let flank = g.flank(tolerance)?
+    if flank.len() * g.spec.teeth > MOST_POINTS { fail .TooFine }
+    let path = Path.start(gear_polar(inner, -foot))?
+    for tooth in 0..g.spec.teeth {
+        let middle = tooth.to_f64() * g.tooth_pitch()
+        for p in flank { path.line_to(gear_polar(p.x, middle - p.y))? }
+        path.arc_through(gear_polar(outer, middle), gear_polar(outer, middle + g.half_angle(g.outer_roll)))?
+        for i in 1..flank.len() {
+            let p = flank[flank.len() - 1 - i]
+            path.line_to(gear_polar(p.x, middle + p.y))?
+        }
+        path.line_to(gear_polar(inner, middle + foot))?
+        let next = middle + g.tooth_pitch()
+        path.arc_through(gear_polar(inner, (middle + next) / 2.0), gear_polar(inner, next - foot))?
+    }
+    Path.close(move path)?
+}
+
+/// The corners of a flank from the inside out, without the first, as radius and angle from the middle of the tooth
+fn GearGeometry.flank(g: GearGeometry, tolerance: Tolerance) -> Vec<V2> fails { ShapeError } {
+    let out: Vec<V2> = []
+    if g.base > g.tip.min(g.root) { out.push(v2(g.base, g.half_angle(0.0))) }
+    // after unwinding by the angle t, an involute heads in the direction t and bends with the radius base t
+    let (from, to) = (std.f64.tan(g.inner_roll), std.f64.tan(g.outer_roll))
+    let steps = tolerance.facets(g.base * to, to - from)
+    if steps > MOST_POINTS { fail .TooFine }
+    let last = from
+    for k in 1..=steps {
+        let t = from + (to - from) * k.to_f64() / steps.to_f64()
+        // corners on the involute make a tooth thinner. The space of a ring must not get narrower, so its
+        // corners are where the tangents at two points of the involute meet
+        if g.kind == .Internal {
+            let (middle, half) = ((last + t) / 2.0, (t - last) / 2.0)
+            let along = half / std.f64.sin(half)
+            let across = middle / std.f64.cos(half)
+            out.push(v2(g.base * std.f64.hypot(along, across), g.half_angle(0.0) - middle + std.f64.atan2(across, along)))
+        }
+        if k == steps { out.push(v2(g.tip.max(g.root), g.half_angle(g.outer_roll))) }
+        else if g.kind == .External { out.push(v2(g.base * std.f64.hypot(1.0, t), g.half_angle(std.f64.atan(t)))) }
+        last = t
+    }
+    out
+}
+
+/// The solid between z = 0 and `thickness`, twisted along the teeth
+fn GearGeometry.wound(g: GearGeometry, profile: Profile, thickness: f64, tolerance: Tolerance) -> Solid fails { ShapeError } {
+    if g.helix == 0.0 { return extrude(profile, thickness, tolerance)? }
+    let turns_back = g.spec.lean is .Herringbone { .. }
+    let length = if turns_back { thickness / 2.0 } else { thickness }
+    let twist = g.twist(length)
+    // a facet between two sections is off the winding surface by a quarter of how far its edge turns
+    let longest: f64 = 0.0
+    let widest: f64 = 0.0
+    for l in profile.region(tolerance)?.loops {
+        let last = l[l.len() - 1]
+        for p in l {
+            longest = longest.max(p.minus(last).len())
+            widest = widest.max(p.len())
+            last = p
+        }
+    }
+    let by_edge = std.f64.ceil(longest * twist.abs() / (4.0 * tolerance.chord))
+    // narrow teeth stay clear of themselves when a step is much smaller than a tooth
+    let by_tooth = std.f64.ceil(8.0 * twist.abs() / g.tooth_pitch())
+    let wanted = by_edge.max(by_tooth)
+    if !(wanted <= MOST_POINTS.to_f64()) { fail .TooFine }
+    let steps = std.num.max(wanted.to_u64(), tolerance.facets(widest, twist.abs()))
+    let sections: Vec<Section> = []
+    for k in 0..=(if turns_back { 2 * steps } else { steps }) {
+        let share = k.to_f64() / steps.to_f64()
+        let turn = twist * (if share > 1.0 { 2.0 - share } else { share })
+        let place = Affine.turn_z(turn * 180.0 / std.f64.PI).then(Affine.shift(v3(0.0, 0.0, length * share)))
+        sections.push(Section { profile: profile.clone(), place })
+    }
+    loft(sections, tolerance)?
+}

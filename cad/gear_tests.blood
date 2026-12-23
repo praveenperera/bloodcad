@@ -1,0 +1,293 @@
+namespace cad
+
+/// The area inside a gear outline by the closed formula of the involute, from plain numbers only
+fn gear_area(teeth: f64, base: f64, inner: f64, outer: f64, half: f64, angle: f64) -> f64 {
+    let end = std.f64.acos(base / outer)
+    let start = if inner > base { std.f64.acos(base / inner) } else { 0.0 }
+    let tan_end = std.f64.tan(end)
+    let tan_start = std.f64.tan(start)
+    let whole = half + std.f64.tan(angle) - angle
+    let at_end = whole - (tan_end - end)
+    let at_start = whole - (tan_start - start)
+    let tooth = at_end * outer * outer - at_start * inner * inner + base * base * (tan_end * tan_end * tan_end - tan_start * tan_start * tan_start) / 3.0
+    std.f64.PI * inner * inner + teeth * tooth
+}
+const GEAR_TWENTY: f64 = 20.0 * std.f64.PI / 180.0
+
+test "a standard gear has the circles of the textbook" {
+    // 24 teeth of module 2 at 20 degrees
+    let g = gear_geometry(GearSpec { teeth: 24, module_size: 2.0 })?
+    assert near(g.pitch_radius(), 24.0, 1e-12) && near(g.base_radius(), 22.552622898861, 1e-9)
+    assert near(g.tip_radius(), 26.0, 1e-12) && near(g.root_radius(), 21.5, 1e-12)
+    assert near(g.tooth_thickness(), std.f64.PI, 1e-12) && near(g.tooth_pitch(), std.f64.PI / 12.0, 1e-15)
+    assert near(g.tip_pressure_angle(), std.f64.acos(22.552622898861 / 26.0), 1e-9) && near(g.pressure_angle(), GEAR_TWENTY, 1e-15)
+    assert near(gear_involute(GEAR_TWENTY), 0.0149043838673, 1e-12)
+    // a shift of 0.5 modules moves the circles by 1 mm and widens the tooth by 2 x m tan 20
+    let shifted = gear_geometry(GearSpec { teeth: 24, module_size: 2.0, shift: 0.5 })?
+    assert near(shifted.tip_radius(), 27.0, 1e-12) && near(shifted.root_radius(), 22.5, 1e-12)
+    assert near(shifted.tooth_thickness(), std.f64.PI + 0.7279404685, 1e-9)
+    assert near(gear_geometry(GearSpec { teeth: 24, module_size: 2.0, flank_thinning: 0.1 })?.tooth_thickness(), std.f64.PI - 0.2, 1e-12)
+    let ring = gear_geometry(GearSpec { teeth: 40, module_size: 2.0 }, .Internal)?
+    assert near(ring.tip_radius(), 38.0, 1e-12) && near(ring.root_radius(), 42.5, 1e-12) && ring.undercut() == 0.0
+    // a helix of 30 degrees widens the pitch circle by 1 / cos 30, and the teeth keep their height
+    let leaning = gear_geometry(GearSpec { teeth: 24, module_size: 2.0, lean: .Helical { degrees: 30.0, hand: .Left } })?
+    assert near(leaning.pitch_radius(), 27.712812921102, 1e-9) && near(leaning.tip_radius() - leaning.pitch_radius(), 2.0, 1e-12)
+    assert near(std.f64.tan(leaning.pressure_angle()), 0.420276625, 1e-8)
+    assert near(gear_geometry(GearSpec { teeth: 12, module_size: 2.0 })?.undercut(), 1.0 - 6.0 * 0.116977778440511, 1e-12) && g.undercut() == 0.0
+}
+
+test "flanks follow a string that unwinds from the base circle" {
+    for (kind, teeth) in [(GearKind.External, 24u64), (.External, 60), (.Internal, 24), (.Internal, 60)] {
+        let g = gear_geometry(GearSpec { teeth, module_size: 2.0 }, kind)?
+        let flank = g.flank(Tolerance.standard())?
+        assert flank.len() >= 4
+        for p in flank {
+            // the string leaves the circle at the tangent of the pressure angle, a turn of the involute behind
+            let wound = (p.x * p.x / (g.base_radius() * g.base_radius()) - 1.0).max(0.0).sqrt()
+            let off = (g.half_angle(0.0) - (wound - std.f64.atan(wound)) - p.y) * p.x
+            // the corners of a ring are outside the tooth-shaped space, so that its facets do not cut into it
+            if kind == .External { assert off.abs() < 1e-12 } else { assert off < 1e-12 && off > -0.02 }
+        }
+        assert near(flank[flank.len() - 1].x, g.tip_radius().max(g.root_radius()), 1e-12)
+    }
+}
+
+/// How much more or less volume than the exact gear a mesh may have for its facets
+fn gear_slack(s: Solid) -> f64 { 0.01 * s.area() }
+
+test "gears have the volume of the involute formula" {
+    for (teeth, shift) in [(24u64, 0.0f64), (12, 0.0), (12, 0.3), (41, 0.0), (60, -0.4), (106, 0.0), (200, 0.0)] {
+        let z = teeth.to_f64()
+        let gear = external_gear(GearSpec { teeth, module_size: 2.0, shift }, 5.0)?
+        let half = (std.f64.PI / 2.0 + 2.0 * shift * std.f64.tan(GEAR_TWENTY)) / z
+        let area = gear_area(z, z * std.f64.cos(GEAR_TWENTY), z - 2.5 + 2.0 * shift, z + 2.0 + 2.0 * shift, half, GEAR_TWENTY)
+        // the facets only take material away
+        assert gear.solid.volume() < 5.0 * area && gear.solid.volume() > 5.0 * area - gear_slack(gear.solid)
+        assert sound(gear.solid) && gear.solid.euler() == 2 && near(gear.solid.bounds().high.x, z + 2.0 + 2.0 * shift, 0.01)
+    }
+    // a finer tolerance comes closer to the involute
+    let tolerance = Tolerance.new(0.0002, 1.0)?
+    let fine = external_gear(GearSpec { teeth: 12, module_size: 2.0, shift: 0.3 }, 5.0, .{ bore: .Some(6.0), tolerance })?
+    let exact = gear_area(12.0, 12.0 * std.f64.cos(GEAR_TWENTY), 10.1, 14.6, (std.f64.PI / 2.0 + 0.6 * std.f64.tan(GEAR_TWENTY)) / 12.0, GEAR_TWENTY)
+    assert near(fine.solid.volume() / (5.0 * (exact - 9.0 * std.f64.PI)), 1.0, 5e-5) && fine.solid.euler() == 0
+
+    for (teeth, shift) in [(39u64, 0.0f64), (40, 0.2), (60, 0.0)] {
+        let z = teeth.to_f64()
+        let ring = internal_gear(GearSpec { teeth, module_size: 2.0, shift }, 4.0, .{ wall: .Some(5.0) })?
+        let half = (std.f64.PI / 2.0 + 2.0 * shift * std.f64.tan(GEAR_TWENTY)) / z
+        let space = gear_area(z, z * std.f64.cos(GEAR_TWENTY), z - 2.0 + 2.0 * shift, z + 2.5 + 2.0 * shift, half, GEAR_TWENTY)
+        assert near(ring.solid.volume(), 4.0 * (std.f64.PI * (z + 5.0) * (z + 5.0) - space), gear_slack(ring.solid))
+        assert sound(ring.solid) && ring.solid.euler() == 0
+    }
+}
+
+test "leaning teeth keep their volume and wind by the lead" {
+    let tolerance = Tolerance.new(0.002, 4.0)?
+    for (lean, back) in [
+        (Teeth.Helical { degrees: 25.0, hand: .Right }, false), (.Helical { degrees: 25.0, hand: .Left }, false),
+        (.Herringbone { degrees: 35.0, hand: .Right }, true),
+    ] {
+        let spec = GearSpec { teeth: 18, module_size: 1.5, lean }
+        let gear = external_gear(spec, 12.0, .{ bore: .Some(6.0), tolerance })?
+        let g = gear.geometry
+        let half = std.f64.PI / 36.0
+        let area = gear_area(18.0, g.base_radius(), g.root_radius(), g.tip_radius(), half, g.pressure_angle()) - 9.0 * std.f64.PI
+        assert near(gear.solid.volume(), 12.0 * area, 0.002 * gear.solid.area()) && sound(gear.solid) && gear.solid.euler() == 0
+        // on the way up, the tooth on the x axis moves along a helix that is tan(lean) steep at the pitch circle
+        let turn = std.f64.tan(g.helix) * (if back { 6.0 } else { 12.0 }) / g.pitch_radius()
+        let height = if back { 6.0 } else { 12.0 }
+        assert (g.helix > 0.0) == (turn > 0.0)
+        let tips = [std.f64.atan2(p.y, p.x) for p in gear.solid.points() if near(p.z, height, 1e-9) && near(std.f64.hypot(p.x, p.y), g.tip_radius(), 1e-6)]
+        let nearest: f64 = 9.0
+        for t in tips { nearest = nearest.min((t - turn).abs()) }
+        assert nearest <= g.half_angle(g.outer_roll) + 1e-6
+    }
+}
+
+/// The least gap of two gears over one tooth of rolling, or minus the largest shared volume
+fn gear_gap(first: Gear, second: Gear, mesh: GearMesh, thickness: f64) -> f64 fails { ShapeError } {
+    let ratio = first.geometry.spec().teeth.to_f64() / second.geometry.spec().teeth.to_f64()
+    // a gear next to the first turns against it, and a ring turns with it
+    let against = if second.geometry.kind() == .Internal { ratio } else { -ratio }
+    let least = std.f64.INFINITY
+    let steps: u64 = 6
+    for k in 0..steps {
+        let turn = 360.0 / first.geometry.spec().teeth.to_f64() * k.to_f64() / steps.to_f64()
+        let a = first.solid.moved(Affine.turn_z(turn))?
+        let b = second.solid.moved(Affine.turn_z(turn * against).then(mesh.place.map()))?
+        least = least.min(match fit(a, b) { .Overlaps { volume } => -volume, .Apart { gap } => gap, .Unclear => 0.0 })
+    }
+    least
+}
+
+test "gears with backlash turn without touching" {
+    let straight = GearSpec { teeth: 20, module_size: 1.5, flank_thinning: 0.1 }
+    let lean = GearSpec { lean: .Helical { degrees: 20.0, hand: .Right }, ..straight }
+    let arrow = GearSpec { lean: .Herringbone { degrees: 30.0, hand: .Left }, ..straight }
+    for spec in [straight, lean, arrow] {
+        let first = external_gear(spec, 6.0)?
+        let second = external_gear(GearSpec { teeth: 31, lean: spec.lean.mirrored(), ..spec }, 6.0)?
+        let mesh = mesh_gears(first.geometry, second.geometry, 6.0)?
+        assert near(mesh.center_distance, 51.0 * 1.5 / 2.0 / std.f64.cos(first.geometry.helix), 1e-9)
+        // both thinnings together, measured square to the flanks, and a little more for the facets
+        let want = 0.2 * std.f64.cos(GEAR_TWENTY) * std.f64.cos(first.geometry.helix)
+        let gap = gear_gap(first, second, mesh, 6.0)?
+        assert gap > want - 0.001 && gap < want + 0.02
+        let ring = internal_gear(GearSpec { teeth: 47, ..spec }, 6.0)?
+        let inside = gear_gap(first, ring, mesh_gears(first.geometry, ring.geometry, 6.0)?, 6.0)?
+        assert inside > want - 0.001 && inside < want + 0.02
+    }
+}
+
+test "gears without backlash touch, and half a tooth off they collide" {
+    let spec = GearSpec { teeth: 24, module_size: 2.0 }
+    let first = external_gear(spec, 3.0)?
+    let second = external_gear(GearSpec { teeth: 30, ..spec }, 3.0)?
+    let mesh = mesh_gears(first.geometry, second.geometry, 3.0)?
+    assert mesh.contact > 1.6 && mesh.contact < 1.7
+    // facets take up to 0.01 mm off each flank
+    let gap = gear_gap(first, second, mesh, 3.0)?
+    assert gap > -0.01 && gap < 0.02
+    let off = GearMesh { place: Placement.new(Affine.shift(v3(54.0, 0.0, 0.0)))?, ..mesh }
+    assert gear_gap(first, second, off, 3.0)? < -5.0
+    let ring = internal_gear(GearSpec { teeth: 60, ..spec }, 3.0)?
+    let inside = gear_gap(first, ring, mesh_gears(first.geometry, ring.geometry, 3.0)?, 3.0)?
+    assert inside > -0.01 && inside < 0.02
+    // shifted gears sit farther apart, inv w = inv a + 2 (x1 + x2) tan a / (z1 + z2)
+    let wide = mesh_gears(gear_geometry(GearSpec { shift: 0.3, ..spec })?, gear_geometry(GearSpec { teeth: 30, shift: 0.2, ..spec })?, 3.0)?
+    assert near(gear_involute(wide.working_angle), 0.0149043838673 + std.f64.tan(GEAR_TWENTY) / 54.0, 1e-12)
+    assert near(wide.center_distance, 54.0 * std.f64.cos(GEAR_TWENTY) / std.f64.cos(wide.working_angle), 1e-9)
+}
+
+test "a planetary train meets its assembly condition and ratio" {
+    let layout = planetary_layout()?
+    assert layout.ring_teeth() == 39 && near(layout.reduction(), 3.6, 1e-12)
+    assert near(layout.center_distance(), 40.5, 1e-12) && near(layout.working_angle(), GEAR_TWENTY, 1e-15)
+    let places = layout.planet_placements()
+    assert places.len() == 3
+    // 12 teeth need half a tooth, then 120 degrees around the sun turn a planet by 120 (1 + 15 / 12)
+    assert near(places[0].degrees, 15.0, 1e-12) && near(places[1].degrees, 285.0, 1e-12) && near(places[2].degrees, 555.0, 1e-12)
+    assert close_to(places[0].center, v3(40.5, 0.0, 0.0), 1e-12)
+    assert close_to(places[1].center, v3(-20.25, 40.5 * 0.75f64.sqrt(), 0.0), 1e-12)
+    assert close_to(places[1].placement.point(ORIGIN), places[1].center, 1e-12)
+    let shifted = planetary_layout(PlanetarySpec { sun_shift: 0.2, planet_shift: 0.1 })?
+    assert near(gear_involute(shifted.working_angle()), 0.0149043838673 + 0.6 * std.f64.tan(GEAR_TWENTY) / 27.0, 1e-12)
+    assert shifted.center_distance() > 41.3 && shifted.center_distance() < 41.4
+}
+
+test "a planetary train comes as parts that keep their backlash" {
+    // an even and an odd number of planet teeth put the ring in both of its places
+    for (planet_teeth, lean) in [(18u64, Teeth.Straight), (21, .Herringbone { degrees: 20.0, hand: .Right })] {
+        let train = PlanetarySpec { module_size: 1.0, sun_teeth: 18, planet_teeth, lean }
+        let made = planetary_gear(PlanetaryGearOptions { train, thickness: 5.0, backlash: 0.2, planet_bore: .Some(5.0) })?
+        let tree = made.assembly("gearbox")?
+        assert tree.names() == ["gearbox", "sun", "planet-1", "planet-2", "planet-3", "ring"] && made.warnings.is_empty()
+        tree.check_clearance(0.17, [])?
+        let fits = tree.part_fits(0.5)?
+        // three planets each meet the sun and the ring
+        assert fits.len() >= 6
+        for f in fits { assert f.fit is .Apart { .. } }
+        for p in tree.print_parts()? { assert p.mesh.bounds().low.z == 0.0 }
+    }
+}
+
+test "a loaded planetary train reports contact, stress and warnings" {
+    let set = planetary_gear(PlanetaryGearOptions { thickness: 10.0, torque: .Some(20.0), backlash: 0.1, sun_bore: .Some(8.0), planet_bore: .Some(6.0) })?
+    // these values agree with brepjs 20.32.3
+    assert near(set.sun_contact, 1.45088667173, 1e-9) && near(set.ring_contact, 2.10700939836, 1e-9)
+    let stress = set.stress ?? { assert false; return }
+    assert near(stress.sun.bending, 185.395862301, 1e-6) && near(stress.sun.concentration, 1.83333333333, 1e-9)
+    assert near(stress.planet.bending, 234.819853867, 1e-6) && near(stress.ring.bending, 95.9660003003, 1e-6)
+    // 15 and 12 teeth are both under the 17.1 that a rack cuts cleanly at 20 degrees
+    assert gear_warned(set.warnings) == "undercut sun, undercut planet"
+    let shifted = planetary_gear(PlanetaryGearOptions {
+        train: PlanetarySpec { sun_shift: 0.3, planet_shift: 0.3 }, ring_shift: 0.8, ring_wall: .Some(9.0), thickness: 10.0, torque: .Some(20.0),
+    })?
+    assert gear_warned(shifted.warnings) == "stress ignores shift, uneven shift -0.1"
+}
+fn gear_warned(warnings: [GearWarning]) -> str {
+    let out: Vec<str> = []
+    for w in warnings {
+        out.push(match w {
+            .LowSunContact { .. } => "low sun contact"
+            .LowRingContact { .. } => "low ring contact"
+            .UndercutSun { .. } => "undercut sun"
+            .UndercutPlanet { .. } => "undercut planet"
+            .StressIgnoresShift => "stress ignores shift"
+            .UnevenShift { by } => "uneven shift ${std.f64.round(by * 10.0) / 10.0}"
+        })
+    }
+    std.text.join(out, ", ")
+}
+
+fn gear_refused(spec: GearSpec, kind: GearKind) -> Option<GearError> { (try gear_geometry(spec, kind)).err() }
+fn train_refused(sun: u64, planet: u64, planets: u64, shift: f64) -> Option<GearError> { (try validate_planetary(sun, planet, planets, shift)).err() }
+
+test "gears that cannot exist are refused" {
+    let spec = GearSpec { teeth: 24, module_size: 2.0 }
+    assert gear_refused(GearSpec { teeth: 3, ..spec }, .External) == .Some(.TooFewTeeth)
+    assert gear_refused(GearSpec { module_size: 0.0, ..spec }, .External) == .Some(.BadModule)
+    assert gear_refused(GearSpec { pressure_angle: 90.0, ..spec }, .External) == .Some(.BadPressureAngle)
+    assert gear_refused(GearSpec { shift: std.f64.NAN, ..spec }, .External) == .Some(.BadShift)
+    assert gear_refused(GearSpec { clearance: -0.1, ..spec }, .External) == .Some(.BadClearance)
+    assert gear_refused(GearSpec { flank_thinning: std.f64.INFINITY, ..spec }, .External) == .Some(.BadBacklash)
+    assert gear_refused(GearSpec { lean: .Helical { degrees: 0.0, hand: .Left }, ..spec }, .External) == .Some(.BadHelix)
+    assert gear_refused(GearSpec { teeth: 4, shift: 0.5, ..spec }, .External) == .Some(.PointedTooth)
+    assert gear_refused(GearSpec { teeth: 4, shift: -1.0, ..spec }, .External) == .Some(.ClosedRoot)
+    assert gear_refused(GearSpec { teeth: 10, shift: -1.5, ..spec }, .External) == .Some(.NoFlank)
+    assert gear_refused(GearSpec { teeth: 5, ..spec }, .Internal) == .Some(.PointedTooth)
+
+    assert train_refused(15, 12, 3, 0.0) == .None
+    assert train_refused(3, 12, 3, 0.0) == .Some(.TooFewTeeth) && train_refused(15, 3, 3, 0.0) == .Some(.TooFewTeeth)
+    assert train_refused(15, 12, 1, 0.0) == .Some(.TooFewPlanets)
+    assert train_refused(15, 12, 4, 0.0) == .Some(.UnevenPlanets)
+    assert train_refused(8, 12, 5, 0.0) == .Some(.PlanetsCollide)
+    assert train_refused(15, 12, 3, std.f64.NAN) == .Some(.BadShift)
+    assert (try planetary_layout(PlanetarySpec { sun_shift: -2.0, planet_shift: -1.0 })).err() == .Some(.NoFlank)
+    assert (try planetary_layout(PlanetarySpec { sun_shift: -0.3, planet_shift: -0.3 })).err() == .Some(.ShiftOutOfRange)
+
+    let g = gear_geometry(spec)?
+    let ring = gear_geometry(spec, .Internal)?
+    assert (try mesh_gears(g, gear_geometry(GearSpec { module_size: 2.5, ..spec })?, 3.0)).err() == .Some(.Mismatch)
+    let right = gear_geometry(GearSpec { lean: .Helical { degrees: 20.0, hand: .Right }, ..spec })?
+    assert (try mesh_gears(right, right, 3.0)).err() == .Some(.Mismatch) && (try mesh_gears(right, g, 3.0)).err() == .Some(.Mismatch)
+    assert (try mesh_gears(g, ring, 3.0)).err() == .Some(.NoMesh) && (try mesh_gears(ring, g, 3.0)).err() == .Some(.NoMesh)
+    assert (try mesh_gears(g, g, 0.0)).err() == .Some(.BadThickness)
+}
+
+fn gear_try_external(spec: GearSpec, thickness: f64, options: ExternalGearOptions) -> str fails { GearError, ShapeError } {
+    try { let _ = external_gear(spec, thickness, options)?; "made" } catch {
+        GearError.BadThickness => "BadThickness"
+        GearError.BoreTooLarge => "BoreTooLarge"
+        GearError.BadBore => "BadBore"
+        ShapeError.TooFine => "TooFine"
+        _ => ?
+    }
+}
+fn gear_try_ring(spec: GearSpec, thickness: f64, wall: f64) -> str fails { GearError, ShapeError } {
+    try { let _ = internal_gear(spec, thickness, .{ wall: .Some(wall) })?; "made" } catch {
+        GearError.WallTooThin => "WallTooThin"
+        GearError.BadWall => "BadWall"
+        GearError.BadThickness => "BadThickness"
+        _ => ?
+    }
+}
+fn gear_try_train(options: PlanetaryGearOptions) -> str fails { GearError, ShapeError } {
+    try { let _ = planetary_gear(options)?; "made" } catch {
+        GearError.BadBacklash => "BadBacklash"
+        GearError.BadTorque => "BadTorque"
+        _ => ?
+    }
+}
+
+test "gears refuse sizes that leave no body" {
+    let size = GearSpec { teeth: 24, module_size: 2.0 }
+    let none = ExternalGearOptions {}
+    assert gear_try_external(size, 0.0, none)? == "BadThickness" && gear_try_external(size, std.f64.NAN, none)? == "BadThickness"
+    assert gear_try_external(size, 5.0, .{ bore: .Some(43.0) })? == "BoreTooLarge" && gear_try_external(size, 5.0, .{ bore: .Some(-1.0) })? == "BadBore"
+    assert gear_try_external(GearSpec { teeth: 5000, ..size }, 5.0, none)? == "TooFine"
+    assert gear_try_ring(size, 5.0, 2.5)? == "WallTooThin" && gear_try_ring(size, 5.0, 0.0)? == "BadWall" && gear_try_ring(size, -5.0, 6.0)? == "BadThickness"
+    assert gear_try_ring(size, 5.0, 2.9)? == "made"
+    assert gear_try_train(PlanetaryGearOptions { thickness: 5.0, backlash: -0.1 })? == "BadBacklash"
+    assert gear_try_train(PlanetaryGearOptions { thickness: 5.0, torque: .Some(0.0) })? == "BadTorque"
+}

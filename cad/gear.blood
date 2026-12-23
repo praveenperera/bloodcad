@@ -1,0 +1,207 @@
+namespace cad
+
+/// A gear or gear train that cannot exist
+@derive(Copy, Eq, std.Show) pub enum GearError {
+    /// A gear needs four teeth
+    TooFewTeeth
+    /// A train needs two planets
+    TooFewPlanets
+    /// A module that is not above 0
+    BadModule
+    /// A pressure angle outside 0 to 90 degrees
+    BadPressureAngle
+    /// A helix angle outside 0 to 60 degrees, where 0 is allowed only as `Teeth.Straight`
+    BadHelix
+    /// A profile shift that is not finite
+    BadShift
+    /// A root clearance below 0
+    BadClearance
+    /// A thinning that is not finite, or a backlash below 0
+    BadBacklash
+    /// A thickness that is not above 0
+    BadThickness
+    /// A bore diameter that is not above 0
+    BadBore
+    /// A wall that is not above 0
+    BadWall
+    /// A torque that is not above 0
+    BadTorque
+    /// The flanks of a tooth, or of the space between ring teeth, meet before the outer circle
+    PointedTooth
+    /// The teeth leave no arc between them on the inner circle
+    ClosedRoot
+    /// The outer circle lies inside the base circle, where an involute cannot reach
+    NoFlank
+    /// The bore would cut into the teeth
+    BoreTooLarge
+    /// The ring would end inside its own tooth spaces
+    WallTooThin
+    /// No pressure angle lets gears with these shifts mesh
+    ShiftOutOfRange
+    /// Gears with another module, pressure angle, helix angle or hand do not mesh
+    Mismatch
+    /// Two rings, or a ring with too few teeth for the gear inside
+    NoMesh
+    /// Twice the teeth of sun and planet do not divide evenly among the planets
+    UnevenPlanets
+    /// The tips of neighboring planets touch
+    PlanetsCollide
+}
+
+/// Which way the teeth lean. Gears side by side need opposite hands, and a gear in a ring the same
+@derive(Copy, Eq) pub enum GearHand { Right, Left }
+
+/// How the teeth run along the axis
+@derive(Copy) pub enum Teeth {
+    /// A spur gear
+    Straight
+    /// Teeth that wind around the axis, which run more quietly but push sideways
+    Helical { degrees: f64, hand: GearHand }
+    /// Helical teeth that turn back at half the thickness, so nothing pushes sideways. `hand` is that of the lower half
+    Herringbone { degrees: f64, hand: GearHand }
+}
+
+/// The size of the teeth of one gear
+///
+/// Module and pressure angle are measured square to the teeth, so helical gears of the same module mesh
+/// whatever their angle, and grow wider with it
+@derive(Copy) pub struct GearSpec {
+    pub teeth: u64
+    /// The pitch diameter of a spur gear in mm for each tooth
+    pub module_size: f64
+    /// In degrees
+    pub pressure_angle: f64 = 20.0
+    /// The profile shift in modules
+    pub shift: f64 = 0.0
+    /// The extra depth of the root in modules
+    pub clearance: f64 = 0.25
+    /// The millimeters taken off each flank along the pitch circle. A tooth between two others then has
+    /// the thinning of both gears as its gap on either side
+    pub flank_thinning: f64 = 0.0
+    pub lean: Teeth = .Straight
+}
+
+/// An external gear has teeth that point out, an internal gear is a ring with teeth that point in
+@derive(Copy, Eq) pub enum GearKind { External, Internal }
+
+/// The circles and angles of a gear that can be drawn, in millimeters and radians, in a cut across its axis
+///
+/// For a ring, the tooth is the space between its teeth, which has the shape of a mating gear
+@derive(Copy) pub struct GearGeometry {
+    priv kind: GearKind, priv spec: GearSpec
+    priv helix: f64, priv angle: f64
+    priv pitch: f64, priv base: f64, priv tip: f64, priv root: f64
+    priv half_tooth: f64, priv inner_roll: f64, priv outer_roll: f64
+}
+
+/// `tan a - a` for an angle in radians, the turn of an involute
+fn gear_involute(angle: f64) -> f64 { std.f64.tan(angle) - angle }
+fn gear_radians(degrees: f64) -> f64 { degrees * std.f64.PI / 180.0 }
+fn gear_positive(x: f64, wrong: GearError) -> f64 fails { GearError } {
+    if !(x > 0.0 && x <= REACH) { fail wrong }
+    x
+}
+
+/// The lean in radians, positive for the right hand
+fn Teeth.helix(t: Teeth) -> f64 fails { GearError } {
+    let (degrees, hand) = match t {
+        .Straight => return 0.0
+        .Helical { degrees, hand } | .Herringbone { degrees, hand } => (degrees, hand)
+    }
+    if !(degrees > 0.0 && degrees <= 60.0) { fail .BadHelix }
+    if hand == .Right { gear_radians(degrees) } else { -gear_radians(degrees) }
+}
+
+/// The circles and angles of a gear
+pub fn gear_geometry(spec: GearSpec, kind: GearKind = .External) -> GearGeometry fails { GearError } {
+    if spec.teeth < 4 { fail .TooFewTeeth }
+    let m = gear_positive(spec.module_size, .BadModule)?
+    if !(spec.pressure_angle > 0.0 && spec.pressure_angle < 90.0) { fail .BadPressureAngle }
+    if !std.f64.is_finite(spec.shift) { fail .BadShift }
+    if !(spec.clearance >= 0.0 && std.f64.is_finite(spec.clearance)) { fail .BadClearance }
+    if !std.f64.is_finite(spec.flank_thinning) { fail .BadBacklash }
+    let helix = spec.lean.helix()?
+    let z = spec.teeth.to_f64()
+    let square = std.f64.tan(gear_radians(spec.pressure_angle))
+    // leaning teeth are wider in a cut across the axis
+    let angle = std.f64.atan(square / std.f64.cos(helix))
+    let pitch = z * m / (2.0 * std.f64.cos(helix))
+    let base = pitch * std.f64.cos(angle)
+    let thinning = spec.flank_thinning / pitch
+    let even_half = (std.f64.PI / 2.0 + 2.0 * spec.shift * square) / z
+    let (tip, root, half_tooth) = match kind {
+        .External => (pitch + m * (1.0 + spec.shift), pitch - m * (1.0 + spec.clearance - spec.shift), even_half - thinning)
+        // a thinner ring tooth leaves a wider space
+        .Internal => (pitch - m * (1.0 - spec.shift), pitch + m * (1.0 + spec.clearance + spec.shift), even_half + thinning)
+    }
+    let inner = tip.min(root)
+    let outer = tip.max(root)
+    if !(inner > 0.0) { fail .ClosedRoot }
+    if outer <= base { fail .NoFlank }
+    let g = GearGeometry {
+        kind, spec, helix, angle, pitch, base, tip, root, half_tooth,
+        inner_roll: if inner > base { std.f64.acos(base / inner) } else { 0.0 },
+        outer_roll: std.f64.acos(base / outer),
+    }
+    // an edge narrower than a speck would vanish in an operation
+    if !(g.half_angle(g.outer_roll) * outer > SPECK) { fail .PointedTooth }
+    if !((std.f64.PI / z - g.half_angle(g.inner_roll)) * inner > SPECK) { fail .ClosedRoot }
+    g
+}
+
+/// Half the angle of a tooth where the involute has rolled this far
+fn GearGeometry.half_angle(g: GearGeometry, roll: f64) -> f64 { g.half_tooth + gear_involute(g.angle) - gear_involute(roll) }
+
+/// Whether the teeth point out or in
+pub fn GearGeometry.kind(g: GearGeometry) -> GearKind { g.kind }
+/// The size that the geometry was made from
+pub fn GearGeometry.spec(g: GearGeometry) -> GearSpec { g.spec }
+/// Where the gear rolls on another without slipping, if neither is shifted
+pub fn GearGeometry.pitch_radius(g: GearGeometry) -> f64 { g.pitch }
+/// Where the involutes start
+pub fn GearGeometry.base_radius(g: GearGeometry) -> f64 { g.base }
+/// The outer radius of an external gear and the inner one of a ring
+pub fn GearGeometry.tip_radius(g: GearGeometry) -> f64 { g.tip }
+/// The inner radius of an external gear and the outer one of the tooth spaces of a ring
+pub fn GearGeometry.root_radius(g: GearGeometry) -> f64 { g.root }
+/// The pressure angle in a cut across the axis, in radians
+pub fn GearGeometry.pressure_angle(g: GearGeometry) -> f64 { g.angle }
+/// Half the angle of a tooth on the pitch circle, with shift and thinning
+pub fn GearGeometry.half_tooth_angle(g: GearGeometry) -> f64 { g.half_tooth }
+/// The pressure angle where the flank meets the outer circle
+pub fn GearGeometry.tip_pressure_angle(g: GearGeometry) -> f64 { g.outer_roll }
+/// The angle from one tooth to the next
+pub fn GearGeometry.tooth_pitch(g: GearGeometry) -> f64 { 2.0 * std.f64.PI / g.spec.teeth.to_f64() }
+/// The width of a tooth along the pitch circle in millimeters
+pub fn GearGeometry.tooth_thickness(g: GearGeometry) -> f64 { 2.0 * g.half_tooth * g.pitch }
+/// The shift in modules that is missing to keep a rack from cutting into the root, always 0 for a ring
+///
+/// The kernel does not cut the root of such a gear, so the tips of a partner can run into it
+pub fn GearGeometry.undercut(g: GearGeometry) -> f64 {
+    if g.kind == .Internal { return 0.0 }
+    let sine = std.f64.sin(g.angle)
+    (1.0 - g.spec.teeth.to_f64() * sine * sine / (2.0 * std.f64.cos(g.helix)) - g.spec.shift).max(0.0)
+}
+
+/// The length of the line of contact from the base circle to the tip circle
+fn GearGeometry.reach(g: GearGeometry) -> f64 { (g.tip * g.tip - g.base * g.base).max(0.0).sqrt() }
+/// The distance between teeth along the line of contact
+fn GearGeometry.base_pitch(g: GearGeometry) -> f64 { g.base * g.tooth_pitch() }
+/// The turn from one end to the other in radians, for the part that leans one way
+fn GearGeometry.twist(g: GearGeometry, length: f64) -> f64 { length * std.f64.tan(g.helix) / g.pitch }
+
+/// The angle in radians at which gears with shifts press on each other
+///
+/// `shift` and `teeth` are sums for two external gears, and the ring less the gear inside for a ring
+fn GearGeometry.working_angle(g: GearGeometry, shift: f64, teeth: f64) -> f64 fails { GearError } {
+    if shift == 0.0 { return g.angle }
+    let target = gear_involute(g.angle) + 2.0 * shift * std.f64.tan(gear_radians(g.spec.pressure_angle)) / teeth
+    let low: f64 = 1e-4
+    let high: f64 = std.f64.HALF_PI - 1e-6
+    if !(target >= gear_involute(low) && target <= gear_involute(high)) { fail .ShiftOutOfRange }
+    for _ in 0..60 {
+        let middle = (low + high) / 2.0
+        if gear_involute(middle) < target { low = middle } else { high = middle }
+    }
+    (low + high) / 2.0
+}

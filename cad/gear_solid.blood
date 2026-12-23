@@ -1,0 +1,88 @@
+namespace cad
+
+/// A gear around the z axis that stands on z = 0
+///
+/// On that plane, an external gear has a tooth on the x axis, and a ring has a space between its teeth there
+pub struct Gear { pub solid: Solid, pub geometry: GearGeometry }
+
+/// The hole and the facets of an external gear
+@derive(Copy) pub struct ExternalGearOptions {
+    /// The diameter of a hole through the middle
+    pub bore: Option<f64> = .None
+    pub tolerance: Tolerance = Tolerance.standard()
+}
+/// The outside and the facets of a ring gear
+@derive(Copy) pub struct InternalGearOptions {
+    /// The material outside the pitch circle in mm, or two modules
+    pub wall: Option<f64> = .None
+    pub tolerance: Tolerance = Tolerance.standard()
+}
+
+/// A gear with teeth that point out. brepjs calls this `makeExternalGear`
+pub fn external_gear(spec: GearSpec, thickness: f64, options: ExternalGearOptions = ExternalGearOptions {}) -> Gear
+fails { GearError, ShapeError } {
+    let geometry = gear_geometry(spec, .External)?
+    let _ = gear_positive(thickness, .BadThickness)?
+    let holes: Vec<Loop> = []
+    if options.bore is .Some(diameter) {
+        let radius = gear_positive(diameter, .BadBore)? / 2.0
+        if radius >= geometry.root { fail GearError.BoreTooLarge }
+        holes.push(Loop.circle(radius)?)
+    }
+    let profile = Profile.with_holes(geometry.outline(options.tolerance)?, holes)?
+    Gear { solid: geometry.wound(profile, thickness, options.tolerance)?, geometry }
+}
+
+/// A ring with teeth that point in. brepjs calls this `makeInternalGear`
+pub fn internal_gear(spec: GearSpec, thickness: f64, options: InternalGearOptions = InternalGearOptions {}) -> Gear
+fails { GearError, ShapeError } {
+    let geometry = gear_geometry(spec, .Internal)?
+    let _ = gear_positive(thickness, .BadThickness)?
+    let wall = gear_positive(options.wall ?? 2.0 * spec.module_size, .BadWall)?
+    if geometry.pitch + wall <= geometry.root { fail GearError.WallTooThin }
+    let profile = Profile.with_holes(Loop.circle(geometry.pitch + wall)?, [geometry.outline(options.tolerance)?])?
+    Gear { solid: geometry.wound(profile, thickness, options.tolerance)?, geometry }
+}
+
+/// How two gears run together
+@derive(Copy) pub struct GearMesh {
+    /// The distance between the axes in mm
+    pub center_distance: f64
+    /// The pressure angle in radians at which the teeth press on each other, in a cut across the axes
+    pub working_angle: f64
+    /// The average number of teeth that touch, which should be at least 1.2
+    pub contact: f64
+    /// Where the second gear goes while the first stays at the origin
+    pub place: Placement
+}
+
+/// Puts the second gear against the first, tooth in space on the x axis. The second may be a ring around the first
+///
+/// The play between the teeth is what both sizes take off with `flank_thinning`. The gears stay apart unless one
+/// has an `undercut`, or a ring has only a few more teeth than the gear in it. `AssemblyNode.check_clearance` finds out
+pub fn mesh_gears(first: GearGeometry, second: GearGeometry, thickness: f64) -> GearMesh fails { GearError } {
+    let _ = gear_positive(thickness, .BadThickness)?
+    let (a, b) = (first.spec, second.spec)
+    if first.kind == .Internal { fail .NoMesh }
+    let ring = second.kind == .Internal
+    let alike = match (a.lean, b.lean) {
+        (.Straight, .Straight) | (.Helical { .. }, .Helical { .. }) | (.Herringbone { .. }, .Herringbone { .. }) => true
+        _ => false
+    }
+    let hand: f64 = if ring { 1.0 } else { -1.0 }
+    if !alike || a.module_size != b.module_size || a.pressure_angle != b.pressure_angle || first.helix != hand * second.helix { fail .Mismatch }
+    let (z1, z2) = (a.teeth.to_f64(), b.teeth.to_f64())
+    let teeth = if ring { z2 - z1 } else { z2 + z1 }
+    if teeth <= 0.0 { fail .NoMesh }
+    let working = first.working_angle(if ring { b.shift - a.shift } else { b.shift + a.shift }, teeth)?
+    let distance = teeth * first.pitch / z1 * std.f64.cos(first.angle) / std.f64.cos(working)
+    let line = if ring { first.reach() - second.reach() + distance * std.f64.sin(working) }
+        else { first.reach() + second.reach() - distance * std.f64.sin(working) }
+    // leaning teeth touch longer, as the contact wanders along them
+    let overlap = thickness * std.f64.sin(first.helix.abs()) / (std.f64.PI * a.module_size)
+    let map = if ring { Affine.shift(v3(-distance, 0.0, 0.0)) } else {
+        // an even gear has teeth on both sides, so it needs half a tooth to show a space
+        Affine.turn_z(if b.teeth % 2 == 0 { 180.0 / z2 } else { 0.0 }).then(Affine.shift(v3(distance, 0.0, 0.0)))
+    }
+    GearMesh { center_distance: distance, working_angle: working, contact: line / first.base_pitch() + overlap, place: Placement { map } }
+}
