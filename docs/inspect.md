@@ -221,7 +221,7 @@ good as the best of those left:
 
 `goals` prioritizes what matters most among steps 4 to 8. When nothing passes step 2
 or 3, the closest candidates remain and `why` says so. When several remain tied, the current
-orientation wins; if it is not among them, steps 4 to 8 run again with 1% tie margin.
+orientation wins; if it is not among them, steps 4 to 8 run again using 1% of each original tie margin.
 
 `ways.clearly_better()` returns the top orientation only when reorienting is worthwhile: the current
 orientation fails to fit, stand, or keep enough contact; or the new one removes at least half the support
@@ -267,8 +267,8 @@ edges connected to an adjacent wall on their own layer.
 Across 8,000 random parts, every detected feature matches what appears in a slice just above each local
 minimum. Comparing neighboring slices found 5 end-anchored edges that the search missed:
 they rose and fell by about one layer, slightly steeper than its threshold. Across 40,000 edges over
-random blocks, the reported length and clearance of every span matched the blocks. A support block wider than
-an edge by less than 0.25 mm can be missed, merging two spans into one.
+random blocks, the reported length and clearance of every span matched the blocks. A support block contacting
+an edge along less than 0.25 mm of its length can be missed, merging two spans into one.
 
 ## Repair
 

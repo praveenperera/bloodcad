@@ -8,7 +8,7 @@ What tripped up people writing their first parts in Blood 0.0.19. `blood guide l
 | ``expected `cad.Loop.polygon<T0>`, found `[cad.V2]` `` | A list comprehension cannot appear directly inside a call. Bind it first: `let points: Vec<cad.V2> = [cad.v2(x, y) for (x, y) in corners]`, then `polygon(points)` |
 | `no method .push on [cad.Solid; 1]` | An array literal has fixed length. Give a growing list a `Vec` type: `let parts: Vec<cad.Solid> = [first]` |
 | `no method .iter` | `for x in list`, or `list.map({ x => ... })` and `list.any({ x => ... })` directly on the list |
-| Sorting a list by a float | `sizes.sort()` for a list of `f64`, `parts.sort_by({ a, b => a.volume().cmp(b.volume()) })` for other types. There is no `total_cmp` |
+| A list in order of a decimal number | `sizes.sort()` for a list of `f64`, `parts.sort_by({ a, b => a.volume().cmp(b.volume()) })` for other types. There is no `total_cmp` |
 | A closure in an `if` | Put it in parentheses: `if walls.any({ w => w > 1.0 })` works, while `if walls.any { w => w > 1.0 }` does not |
 | A closure in a variable | Closures cannot be stored in variables. Write a named `fn`, or pass the closure directly to the call |
 | `use of moved value` | A solid passed into a list or a consuming call is moved. Pass a clone instead: `cad.cut_all(block, [first.clone(), second])` |
@@ -17,7 +17,7 @@ What tripped up people writing their first parts in Blood 0.0.19. `blood guide l
 | `no impl of std.Show` from `dbg` | Most `cad` types cannot be shown directly. Print a field: `dbg(closest.distance)` |
 | `rejected view_escapes` | A temporary value in the middle of a chain is dropped at its end. Bind it first: `let made = kit.make<Sizes>([])?`, then `made.checks()` |
 | `a place this arm binds is used as a value but never raised` | `catch { e => ... }` works only when the step fails with one error type. For several, match them by type as `soft_box` in [agents.md](agents.md#way-of-working) does |
-| `no method` on a method you wrote for `cad.Solid` | Methods can only be added in the type's own package. Write a free function: `fn hollowed(part: cad.Solid)` |
+| `no method` on a method that you wrote for `cad.Solid` | Methods can only be added in the type's own package. Write a free function: `fn hollowed(part: cad.Solid)` |
 | `duplicate_definition` for a test | A test and a function cannot share the same name |
 | `blood lint` advises against `@derive(Copy)` | `Sizes` is larger than 64 bytes (about 8 numbers). Remove `@derive(Copy)` there; the rest of the program stays the same |
 

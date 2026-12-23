@@ -81,7 +81,7 @@ gap, or wedge, causing a slicer to drop it or fill the wrong side. `to_stl` and
 - Two triangles fold onto each other across a shared edge
 - Two opposing faces lie back to back over regions totaling more than
   0.01 mm wide, even if they are not neighbors
-- Rounding can flip a triangle shorter than 0.00003 mm in any direction. Because such a
+- Rounding can flip a triangle with a minimum height below 0.00003 mm in any direction. Because such a
   sliver can look like a fold in a valid part, it counts only if the surface also comes
   that close to itself over more than 0.01 mm
 

@@ -132,7 +132,7 @@ Three kinds of small features are not refused and can vanish:
 - A thin film or tooth left where two fields cut each other. Offsets and
   shells round the inside of such regions too
 
-Loose fragments and closed pockets smaller than half a cell are dropped if they lie
+Loose fragments and closed pockets with less than half a cell's volume are dropped if they lie
 within one cell of a larger surface, so they do not count as separate bodies.
 They appear at sharp corners and where a lattice meets a wall. An isolated body
 stays, even when an offset leaves very little of it.
