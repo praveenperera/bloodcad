@@ -81,7 +81,7 @@ pub fn Topology.find_loops(t: Topology, finder: LoopFinder) -> Found<FaceLoop> f
 /// With `holes` off, only the outside is taken. brepjs calls that `removeHolesFromFace`. The walk along
 /// a round edge becomes short straight lines
 pub fn Topology.profile_of(t: Topology, f: Face, holes: bool = true) -> (Profile, Plane) fails { InspectError } {
-    let .Flat(outward) = f.kind else { fail .NotFlat }
+    let .Flat { outward, .. } = f.surface else { fail .NotFlat }
     let (outer, inner) = t.ranked_outlines(f)?
     let Ok(plane) = try Plane.facing(f.center, outward) else { fail .BadNumber }
     let rim = [plane.to_local(p) for p in outer.points]
@@ -136,12 +136,12 @@ pub fn Curvature.gaussian(c: Curvature) -> f64 { c.most * c.least }
 
 /// How strongly a face bends at its point closest to `p`. brepjs calls this `measureCurvatureAt`
 ///
-/// It comes from the surface that the facets follow, so it needs a flat face, a cylinder, a cone or a
-/// sphere. Any other face fails with `UnknownCurve`, and so does the tip of a cone
+/// It comes from the surface that the facets follow, so it needs a flat face, a cylinder, a cone, a
+/// sphere or a torus. Any other face fails with `UnknownCurve`, and so does the tip of a cone
 pub fn Topology.curvature_at(t: Topology, f: Face, p: V3) -> Curvature fails { InspectError } {
     let at = t.nearest_on(f, p)?
-    match f.kind {
-        .Flat(_) => Curvature { most: 0.0, least: 0.0 }
+    match f.surface {
+        .Flat { .. } => Curvature { most: 0.0, least: 0.0 }
         .Cylinder { radius, hollow, .. } => Curvature { most: bend_of(radius, hollow), least: 0.0 }
         .Sphere { radius, hollow, .. } => Curvature { most: bend_of(radius, hollow), least: bend_of(radius, hollow) }
         .Cone { axis, degrees, hollow } => {
@@ -151,7 +151,18 @@ pub fn Topology.curvature_at(t: Topology, f: Face, p: V3) -> Curvature fails { I
             let (s, c) = sin_cos_degrees(degrees)
             Curvature { most: bend_of(along * s / c / c, hollow), least: 0.0 }
         }
-        .Smooth => { fail .UnknownCurve }
+        .Torus { axis, ring_radius, tube_radius, hollow } => {
+            // around the axis it bends by how far the tube faces away from the axis at this point
+            let from = at.minus(axis.through)
+            let away = squared(from, axis.direction.vector())
+            let ring = away.unit().times(ring_radius)
+            let out = from.minus(ring)
+            if !(away.len() > 1e-6) || !(out.len() > 1e-6) { fail .UnknownCurve }
+            let around = out.unit().dot(away.unit()) / away.len() * (if hollow { -1.0 } else { 1.0 })
+            let across = bend_of(tube_radius, hollow)
+            if around.abs() > across.abs() { Curvature { most: around, least: across } } else { Curvature { most: across, least: around } }
+        }
+        .Free | .Unknown { .. } => { fail .UnknownCurve }
     }
 }
 

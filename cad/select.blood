@@ -3,6 +3,7 @@ namespace cad
 /// What a finder asks of a face
 enum FaceRule {
     Kind(FaceName)
+    Numbered(FaceNumber)
     Facing { direction: Direction, degrees: f64, both: bool }
     Tilted { direction: Direction, degrees: f64 }
     Area { size: f64, slack: f64 }
@@ -17,7 +18,7 @@ enum FaceRule {
 }
 
 /// The kinds of face without their sizes. `Round` is every kind but `Flat`
-@derive(Copy, Eq) enum FaceName { Flat, Round, Cylinder, Cone, Sphere }
+@derive(Copy, Eq) enum FaceName { Flat, Round, Cylinder, Cone, Sphere, Torus }
 
 /// A description of faces. Every call narrows it, so all conditions have to hold
 ///
@@ -48,6 +49,11 @@ pub fn FaceFinder.cylinder(move f: FaceFinder) -> FaceFinder { f.with(.Kind(.Cyl
 pub fn FaceFinder.cone(move f: FaceFinder) -> FaceFinder { f.with(.Kind(.Cone)) }
 /// Parts of a sphere
 pub fn FaceFinder.sphere(move f: FaceFinder) -> FaceFinder { f.with(.Kind(.Sphere)) }
+/// Parts of a ring with a round tube, such as a rounded rim
+pub fn FaceFinder.torus(move f: FaceFinder) -> FaceFinder { f.with(.Kind(.Torus)) }
+/// The pieces of the face with this number, as a sweep or a primitive gave it out. A search fails with `BadNumber` when
+/// the solid has no such number
+pub fn FaceFinder.numbered(move f: FaceFinder, number: FaceNumber) -> FaceFinder { f.with(.Numbered(number)) }
 
 /// Faces that look along `direction`, up to `degrees` off
 ///
@@ -108,7 +114,7 @@ fn finder_angle(x: f64) -> bool { x >= 0.0 && x <= 180.0 }
 fn FaceFinder.check(f: FaceFinder) fails { InspectError } {
     for rule in f.rules {
         match rule {
-            .Kind(_) | .OnPlane(_) => {}
+            .Kind(_) | .Numbered(_) | .OnPlane(_) => {}
             .Facing { degrees, .. } => { if !finder_angle(degrees) { fail .BadNumber } }
             .Tilted { degrees, .. } => { if !finder_angle(degrees) { fail .BadNumber } }
             .Area { size, slack } => { if !finder_size(size) || !finder_size(slack) { fail .BadNumber } }
@@ -129,19 +135,24 @@ fn FaceFinder.check(f: FaceFinder) fails { InspectError } {
 fn Topology.face_fits(t: Topology, f: Face, finder: FaceFinder) -> bool fails { InspectError } {
     for rule in finder.rules {
         let fits = match rule {
-            .Kind(name) => match f.kind {
-                .Flat(_) => name == .Flat
+            .Kind(name) => match f.surface {
+                .Flat { .. } => name == .Flat
                 .Cylinder { .. } => name == .Round || name == .Cylinder
                 .Cone { .. } => name == .Round || name == .Cone
                 .Sphere { .. } => name == .Round || name == .Sphere
-                .Smooth => name == .Round
+                .Torus { .. } => name == .Round || name == .Torus
+                .Free | .Unknown { .. } => name == .Round
+            }
+            .Numbered(n) => {
+                if n.index >= t.solid.face_count() { fail .BadNumber }
+                f.triangles.any { k => t.solid.faces.of[k] == n }
             }
             .Tilted { direction, degrees } => if f.outward() is .Some(d) { tilted_by(d.vector(), direction.vector(), degrees) } else { false }
             .Facing { direction, degrees, both } => if f.outward() is .Some(d) {
                 points_along(d.vector(), direction.vector(), degrees, both)
             } else { false }
             .Area { size, slack } => (f.area - size).abs() <= slack
-            .Radius { size, slack } => match f.kind {
+            .Radius { size, slack } => match f.surface {
                 .Cylinder { radius, .. } => (radius - size).abs() <= slack
                 .Sphere { radius, .. } => (radius - size).abs() <= slack
                 _ => false

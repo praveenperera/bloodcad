@@ -173,7 +173,7 @@ sed -i 's/facts/standfacts/g' models/standfacts/*.blood
 | The size, and where the part lies | `part.bounds()`, with `low`, `high` and `size()` |
 | The thickness of a wall at a place | `material(part, from, to)` |
 | The depth of a pocket, the height of a step | `place(faces, direction, a, b)` for both faces |
-| Holes, rounded corners, the angle of a cone | `find_faces` and `kind()` |
+| Holes, rounded corners, the angle of a cone | `find_faces` and `surface()` |
 | The gap between two parts | `cad.closest_points(a, b).distance` |
 
 [inspect.md](inspect.md#measuring) lists what else can be measured. In a test, the same calls take

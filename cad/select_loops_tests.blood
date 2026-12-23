@@ -55,8 +55,13 @@ test "curvature of flat and round faces" {
     let c = cone(4.0, 0.0, 4.0)?.topology()?
     let half = c.curvature_at(c.find_face(face_finder().cone())?, v3(2.0, 0.0, 2.0))?
     assert near(half.most, 1.0 / 8.0f64.sqrt(), 1e-3) && half.least == 0.0
-    let ring = torus(9.0, 2.0)?.topology()?
-    assert (try ring.curvature_at(ring.faces()[0], ORIGIN)).err() == .Some(InspectError.UnknownCurve)
+    // a wall over a free curve has no surface that tells it
+    let p = Path.start(v2(0.0, 0.0))?
+    p.cubic_to(v2(3.0, 4.0), v2(6.0, 4.0), v2(9.0, 0.0))?
+    let hill = extrude(Profile.new(Path.close(move p)?)?, 2.0)?.topology()?
+    let wall = hill.find_face(face_finder().round())?
+    assert wall.is_exact() && wall.surface() is .Free
+    assert (try hill.curvature_at(wall, ORIGIN)).err() == .Some(InspectError.UnknownCurve)
 }
 
 test "a summary counts bodies, surfaces, faces, edges and corners" {

@@ -1,37 +1,31 @@
 namespace cad
 
-/// What a face looks like
-///
-/// The kernel stores triangles only, so this comes from the triangles. A round face is listed as
-/// what it was built from, as far as its facets prove it
-@derive(Copy) pub enum FaceKind {
-    /// All triangles lie in one plane
-    Flat { outward: Direction }
-    /// Part of a cylinder. `hollow` when it is the wall of a hole or an inner corner
-    Cylinder { axis: Axis, radius: f64, hollow: bool }
-    /// Part of a cone that opens along `axis` from its tip. `degrees` lies between axis and side
-    Cone { axis: Axis, degrees: f64, hollow: bool }
-    /// Part of a sphere
-    Sphere { center: V3, radius: f64, hollow: bool }
-    /// Any other face without a sharp edge, such as a torus or two round faces that run into each other
-    Smooth
-}
-
 /// One face of a solid: triangles that belong to one flat or smooth surface
 pub struct Face {
     priv of: Grouping
     priv id: u64
     priv triangles: Vec<u64>
-    priv kind: FaceKind
+    priv number: FaceNumber
+    priv surface: Surface
+    priv exact: bool
     priv area: f64
     priv center: V3
     priv mean: V3
 }
 
-/// Whether two values are the same face of equal solids, grouped with the same bend
+/// Whether two values are the same face of equal solids that fall into the same faces
 pub fn Face.same(a: Face, b: Face) -> bool { a.of == b.of && a.id == b.id }
-/// What the face looks like
-pub fn Face.kind(f: Face) -> FaceKind { f.kind }
+/// The surface that the triangles follow. A part that was built knows it exactly
+///
+/// For triangles from a file it is fitted, as far as the facets prove it, and `Free` when they fit nothing simple
+pub fn Face.surface(f: Face) -> Surface { f.surface }
+/// Whether the surface was recorded when the part was built. When not, it was fitted to the triangles
+pub fn Face.is_exact(f: Face) -> bool { f.exact }
+/// The number of the face for `Solid.surface`, `Painted` and the details that go on a face
+///
+/// It is the lowest one when flush faces with several numbers count as one, and other pieces of the solid can have
+/// it too
+pub fn Face.number(f: Face) -> FaceNumber { f.number }
 /// Area in mm2
 pub fn Face.area(f: Face) -> f64 { f.area }
 /// The balance point of the face as a thin sheet. On a round face it lies off the surface
@@ -47,9 +41,6 @@ pub fn Face.outward(f: Face) -> Option<Direction> {
     if f.mean.len() <= 1e-6 * f.area { return .None }
     (try Direction.new(f.mean)).ok()
 }
-
-/// Whether all triangles lie in one plane
-pub fn FaceKind.is_flat(k: FaceKind) -> bool { k is .Flat(_) }
 
 /// How far a triangle corner may lie off the plane of its flat face, in mm
 ///
@@ -84,12 +75,12 @@ fn Solid.lies_level(s: Solid, t: u64, normal: V3, at: V3) -> bool {
     m.dot(normal) >= 0.0 && m.cross(normal).len() <= slack * m.len()
 }
 
-/// Splits the surface into flat patches. Returns the patches and the patch of every triangle
-fn Solid.flat_patches(s: Solid) -> (Vec<FacePatch>, Vec<u64>) {
+/// Splits the triangles that `unknown` names into flat patches. Returns the patches and the patch of every triangle
+fn Solid.flat_patches(s: Solid, unknown: [Option<f64>]) -> (Vec<FacePatch>, Vec<u64>) {
     let n = s.triangle_count()
     let none = n
     let owner: Vec<u64> = Vec.filled(n, none)
-    let seeds: Vec<(f64, u64)> = [(-s.normal(t).len(), t) for t in 0..n]
+    let seeds: Vec<(f64, u64)> = [(-s.normal(t).len(), t) for t in 0..n if unknown[t].is_some()]
     // the largest triangle gives the most reliable plane
     seeds.sort_by { a, b => by_key(a, b) }
     let patches: Vec<FacePatch> = []
@@ -107,7 +98,7 @@ fn Solid.flat_patches(s: Solid) -> (Vec<FacePatch>, Vec<u64>) {
             while stack.try_pop() is .Some(t) {
                 for h in (3 * t)..(3 * t + 3) {
                     let other = s.pair[h] / 3
-                    if owner[other] != none || !s.lies_level(other, normal, at) { continue }
+                    if owner[other] != none || unknown[other].is_none() || !s.lies_level(other, normal, at) { continue }
                     owner[other] = id
                     triangles.push(other)
                     stack.push(other)
@@ -174,25 +165,73 @@ fn FaceSets.join(mut f: FaceSets, a: u64, b: u64) {
 /// The angle between two vectors in radians, accurate near zero too
 fn angle_between(a: V3, b: V3) -> f64 { std.f64.atan2(a.cross(b).len(), a.dot(b)) }
 
-/// Where a face, edge or corner comes from: the solid, and the bend that grouped its triangles
+/// Where a face, edge or corner comes from: the solid, and the face that each triangle went to
 ///
-/// Another bend numbers the faces of the same solid in another way, so its faces are foreign too
-@derive(Copy, Eq) struct Grouping { solid: Mark, bend: u64 }
+/// The same triangles in other groups have other faces, so those are foreign too
+@derive(Copy, Eq) struct Grouping { solid: Mark, groups: u64 }
 
-fn Solid.grouping(s: Solid, bend: f64) -> Grouping { Grouping { solid: s.mark(), bend: bend.to_bits() } }
+/// Groups the triangles into faces, in the order of their first triangle, and tells which face each of them went to
+fn Solid.group_faces(s: Solid) -> (Vec<Face>, Vec<u64>) {
+    let of = Grouping { solid: s.mark(), groups: DIGEST }
+    // how far neighbors turn inside a face that nobody recorded. A turn of exactly that comes out a little more after
+    // rounding in a file
+    let limits: Vec<Option<f64>> = [if x is .Unknown { degrees } { .Some((degrees + 0.01) * std.f64.PI / 180.0) } else { .None } for x in s.faces.surfaces]
+    let unknown: Vec<Option<f64>> = [limits[f.index] for f in s.faces.of]
+    let faces = s.recorded_faces(of, unknown)
+    if unknown.any({ x => x.is_some() }) { faces.append_move(s.fitted_faces(of, unknown)) }
+    faces.sort_by { a, b => a.triangles[0].cmp(b.triangles[0]) }
+    let face_of: Vec<u64> = Vec.filled(s.triangle_count(), 0u64)
+    for i in 0..faces.len() { for t in faces[i].triangles { face_of[t] = i } }
+    for i in face_of { of.groups = stir(of.groups, i) }
+    for i in 0..faces.len() {
+        faces[i].id = i
+        faces[i].of = of
+    }
+    (faces, face_of)
+}
 
-/// Groups the triangles into faces, in the order of their first triangle
+/// The faces whose surface is known. Pieces that touch are one face when they have one number or are flush
+fn Solid.recorded_faces(s: Solid, of: Grouping, unknown: [Option<f64>]) -> Vec<Face> {
+    let faces: Vec<Face> = []
+    let seen: Vec<bool> = [x.is_some() for x in unknown]
+    for seed in 0..s.triangle_count() {
+        if seen[seed] { continue }
+        seen[seed] = true
+        let number = s.faces.of[seed]
+        let surface = s.faces.surfaces[number.index]
+        let triangles: Vec<u64> = [seed]
+        let next: u64 = 0
+        while next < triangles.len() {
+            let t = triangles[next]
+            next += 1
+            for h in (3 * t)..(3 * t + 3) {
+                let other = s.pair[h] / 3
+                if seen[other] { continue }
+                let theirs = s.faces.of[other]
+                if theirs != number && !surface.is_flush_with(s.faces.surfaces[theirs.index]) { continue }
+                seen[other] = true
+                triangles.push(other)
+            }
+        }
+        faces.push(s.gather_face(of, triangles, surface, true))
+    }
+    faces
+}
+
+/// The faces among triangles that nobody recorded a surface for
 ///
-/// Triangles in one plane form a flat patch. Patches that meet at a turn of up to `bend` radians
-/// and have a similar breadth are facets of one round face
-fn Solid.group_faces(s: Solid, bend: f64) -> Vec<Face> {
-    let (patches, owner) = s.flat_patches()
+/// Triangles in one plane form a flat patch. Patches that meet at a small turn and have a similar breadth are facets of
+/// one round face
+fn Solid.fitted_faces(s: Solid, of: Grouping, unknown: [Option<f64>]) -> Vec<Face> {
+    let (patches, owner) = s.flat_patches(unknown)
+    let none = s.triangle_count()
     let seen: Set<(u64, u64)> = Set.new()
     let bends: Vec<FaceBend> = []
     for h in 0..s.corners.len() {
         let a = owner[h / 3]
         let b = owner[s.pair[h] / 3]
-        if a >= b { continue }
+        if a == none || b == none || a >= b { continue }
+        let bend = (unknown[h / 3] ?? 0.0).min(unknown[s.pair[h] / 3] ?? 0.0)
         let turn = angle_between(patches[a].normal, patches[b].normal)
         if turn > bend || !seen.insert((a, b)) { continue }
         bends.push(FaceBend {
@@ -230,59 +269,62 @@ fn Solid.group_faces(s: Solid, bend: f64) -> Vec<Face> {
         turns[e.b] = turns[e.b].max(e.turn)
     }
 
-    let of = s.grouping(bend)
     let faces: Vec<Face> = []
     for group in members {
         if group.len() == 0 { continue }
         let round: Option<RoundFace> = if group.len() >= FACE_ROUND_LEAST { s.round_face(patches, group, turns) } else { .None }
         match round {
             .Some(found) => {
-                faces.push(s.gather_face(of, patches, found.members, found.kind))
+                faces.push(s.gather_face(of, triangles_in(patches, found.members), found.surface, false))
                 for i in group {
-                    if !found.members.contains(i) { faces.push(s.gather_face(of, patches, [i], flat_kind(patches[i]))) }
+                    if !found.members.contains(i) { faces.push(s.flat_face(of, patches[i])) }
                 }
             }
-            .None => { for i in group { faces.push(s.gather_face(of, patches, [i], flat_kind(patches[i]))) } }
+            .None => { for i in group { faces.push(s.flat_face(of, patches[i])) } }
         }
     }
-    faces.sort_by { a, b => a.triangles[0].cmp(b.triangles[0]) }
-    for i in 0..faces.len() { faces[i].id = i }
     faces
 }
 
-fn flat_kind(p: FacePatch) -> FaceKind { FaceKind.Flat { outward: Direction { v: p.normal } } }
+fn Solid.flat_face(s: Solid, of: Grouping, p: FacePatch) -> Face {
+    s.gather_face(of, p.triangles.clone(), Surface.Flat { through: p.at, outward: Direction { v: p.normal } }, false)
+}
 
-fn Solid.gather_face(s: Solid, of: Grouping, patches: [FacePatch], members: [u64], kind: FaceKind) -> Face {
-    let triangles: Vec<u64> = []
+fn triangles_in(patches: [FacePatch], members: [u64]) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for i in members { for t in patches[i].triangles { out.push(t) } }
+    out
+}
+
+fn Solid.gather_face(s: Solid, of: Grouping, move triangles: Vec<u64>, surface: Surface, exact: bool) -> Face {
     let area: f64 = 0.0
     let sum = ORIGIN
     let mean = ORIGIN
-    let o = patches[members[0]].at
-    for i in members {
-        for t in patches[i].triangles {
-            triangles.push(t)
-            let n = s.normal(t)
-            let a = n.len() / 2.0
-            area += a
-            mean = mean.plus(n.times(0.5))
-            let middle = s.corner(3 * t).plus(s.corner(3 * t + 1)).plus(s.corner(3 * t + 2)).times(1.0 / 3.0)
-            sum = sum.plus(middle.minus(o).times(a))
-        }
-    }
+    let o = s.corner(3 * triangles[0])
     triangles.sort()
+    let number = s.faces.of[triangles[0]]
+    for t in triangles {
+        let n = s.normal(t)
+        let a = n.len() / 2.0
+        area += a
+        mean = mean.plus(n.times(0.5))
+        let middle = s.corner(3 * t).plus(s.corner(3 * t + 1)).plus(s.corner(3 * t + 2)).times(1.0 / 3.0)
+        sum = sum.plus(middle.minus(o).times(a))
+        if s.faces.of[t].index < number.index { number = s.faces.of[t] }
+    }
     let center = if area > 0.0 { o.plus(sum.times(1.0 / area)) } else { o }
-    Face { of, id: 0, triangles, kind, area, center, mean }
+    Face { of, id: 0, triangles, number, surface, exact, area, center, mean }
 }
 
 /// A round face and the patches that belong to it
-struct RoundFace { members: Vec<u64>, kind: FaceKind }
+struct RoundFace { members: Vec<u64>, surface: Surface }
 
 /// Finds out what a group of facets has in common. `None` when it proves no round face
 fn Solid.round_face(s: Solid, patches: [FacePatch], group: [u64], turns: [f64]) -> Option<RoundFace> {
     if s.swept_face(patches, group, turns) is .Some(f) { return .Some(f) }
     if group.len() < FACE_SMOOTH_LEAST { return .None }
-    let kind = s.ball_kind(patches, group, turns) ?? FaceKind.Smooth
-    .Some(RoundFace { members: group.to_vec(), kind })
+    let surface = s.fitted_ball(patches, group, turns) ?? Surface.Free
+    .Some(RoundFace { members: group.to_vec(), surface })
 }
 
 /// Tests for a cylinder or cone. Their facets all keep one angle to the axis and one distance
@@ -346,7 +388,7 @@ fn Solid.swept_face(s: Solid, patches: [FacePatch], group: [u64], turns: [f64]) 
                 let d = s.corner(h).minus(through)
                 radius = radius.max(d.minus(axis.times(d.dot(axis))).len())
             } } }
-            return .Some(RoundFace { members, kind: .Cylinder { axis: Axis { through, direction: Direction { v: axis } }, radius, hollow } })
+            return .Some(RoundFace { members, surface: .Cylinder { axis: Axis { through, direction: Direction { v: axis } }, radius, hollow } })
         }
         // the distance from the axis shrinks to zero at the tip: n.(through + axis h) = d for all facets
         let tip = through.plus(axis.times(x.z * steep / level))
@@ -354,7 +396,7 @@ fn Solid.swept_face(s: Solid, patches: [FacePatch], group: [u64], turns: [f64]) 
         let opens = if (level < 0.0) != hollow { axis } else { axis.times(-1.0) }
         // the edges between facets lie on the cone, a little farther out than the facets
         let degrees = std.f64.atan(level.abs() / steep / std.f64.cos(step / 2.0)) * 180.0 / std.f64.PI
-        return .Some(RoundFace { members, kind: .Cone { axis: Axis { through: tip, direction: Direction { v: opens } }, degrees, hollow } })
+        return .Some(RoundFace { members, surface: .Cone { axis: Axis { through: tip, direction: Direction { v: opens } }, degrees, hollow } })
     }
 }
 
@@ -365,7 +407,7 @@ fn largest_up(a: V3) -> V3 {
 }
 
 /// Tests for a sphere. The corners of its facets lie on it, except where a cut went through a facet
-fn Solid.ball_kind(s: Solid, patches: [FacePatch], group: [u64], turns: [f64]) -> Option<FaceKind> {
+fn Solid.fitted_ball(s: Solid, patches: [FacePatch], group: [u64], turns: [f64]) -> Option<Surface> {
     // points around a center satisfy 2 c.p = p.p + const, which is linear once the means are taken off
     let o = patches[group[0]].at
     let places: Vec<V3> = []
@@ -401,5 +443,5 @@ fn Solid.ball_kind(s: Solid, patches: [FacePatch], group: [u64], turns: [f64]) -
     }
     // a corner of a cut may lie as deep as the middle of a square facet
     if far - near > far * widest * widest / 3.0 + FACE_FLAT { return .None }
-    .Some(FaceKind.Sphere { center, radius: far, hollow: outward < 0.0 })
+    .Some(Surface.Sphere { center, radius: far, hollow: outward < 0.0 })
 }

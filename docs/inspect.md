@@ -1,7 +1,6 @@
 # Selecting, measuring, checking and repairing
 
-A solid is a closed mesh of triangles. `Solid.topology` groups them into the
-faces, edges and corners that a person sees:
+`Solid.topology` finds the faces, edges and corners that a person sees:
 
 ```blood
 let t = part.topology()?
@@ -10,42 +9,59 @@ let rims = t.find_edges(cad.edge_finder().round().beside(cad.face_finder().cylin
 let opened = part.choose_faces(top.triangles())?
 ```
 
-## How triangles become faces
+## Where faces come from
+
+A part that was built with this package knows the surface behind each triangle. Triangles that
+touch and lie on one and the same surface are one face, with the exact axis and radius. How fine
+the facets are makes no difference, and a polygon with 40 sides has 40 flat faces, as it was drawn.
+
+A file has triangles only. The same goes for `hull`, `roof`, threads, fields and sweeps along a
+path. There the faces are fitted to the triangles:
 
 1. Neighboring triangles in one plane, to within 0.0001 mm, are one flat patch.
    That is wide enough for the rounding of an STL file.
 2. Patches that meet at a turn of up to 15 degrees and have a similar breadth are
-   facets of one round face. `part.topology(bend)` takes another angle.
-3. Four or more facets that fit a cylinder or a cone get that kind, with axis and
-   radius. Eight or more can be a sphere, or `Smooth` if they fit nothing simple,
+   facets of one round face. For a coarser file, take a wider angle:
+   `part.with_faces_by_angle(20.0)?.topology()`.
+3. Four or more facets that fit a cylinder or a cone get that surface, with axis and
+   radius. Eight or more can be a sphere, or `Free` if they fit nothing simple,
    such as a ring. Fewer facets stay flat faces, so a hexagon is a hexagon.
 4. A flat face that runs smoothly into a rounded edge stays a face of its own.
-5. The border between two faces is one edge up to the next corner. A corner is
-   where three borders meet, or where one turns by more than 30 degrees.
+
+`face.is_exact()` tells which of both it is. A cut or a union keeps it for each face, so a hole drilled into an
+imported part is exact.
+
+The border between two faces is one edge up to the next corner. A corner is where three
+borders meet, or where one turns by more than 30 degrees and the surfaces do not explain it.
 
 A round face has no seam. So a cylinder has 3 faces, 2 edges and no corner, where
 exact kernels count a third edge along its side.
 
 ## What a face holds
 
-`find_faces`, `find_face` and `Topology.faces` give a `Face`. `kind()` says what it is:
+`find_faces`, `find_face` and `Topology.faces` give a `Face`. `surface()` says what it is:
 
-| `face.kind()` | Holds |
+| `face.surface()` | Holds |
 | --- | --- |
-| `.Flat` | `outward`, the direction it faces |
+| `.Flat` | `outward`, the direction it faces, and `through`, a point of its plane |
 | `.Cylinder` | `axis`, `radius`, and `hollow`, which is true for a hole and false for a pin |
 | `.Cone` | `axis` from the tip into the cone, `degrees` between the axis and the side, and `hollow` |
 | `.Sphere` | `center`, `radius` and `hollow` |
-| `.Smooth` | Nothing. The face is round and none of the above |
+| `.Torus` | `axis`, `ring_radius`, `tube_radius` and `hollow`, as at a rounded rim |
+| `.Free` | Nothing. The face is round and none of the above |
+
+This is the `Surface` that `Solid.surface` gives for the number of a face too. A face never has the last kind, `.Unknown`,
+which stands for triangles that no face was fitted to yet. `face.number()` is its number, for a color or a detail on it,
+and `face_finder().numbered(cad.START_FACE)` finds the face that a sweep started from.
 
 A rounded corner or half of a hole is a `Cylinder` too, with the radius of its arc. The `degrees` of a countersink are half of
 the angle that its screw is sold by: 45 for a screw head of 90 degrees.
 
-`area()` and `center()` work for every kind. `outward()` is the mean direction, and `None` for a face that closes around
+`area()` and `center()` work for every surface. `outward()` is the mean direction, and `None` for a face that closes around
 itself, such as the side of a whole pin.
 
 The areas and lengths are those of the facets. Radius, axis and the direction of a
-cylinder, cone or sphere are those of the surface that the facets follow.
+cylinder, cone, sphere or torus are those of the surface that the facets follow.
 
 An `Axis` has the point `through` that it goes through and its `direction`. `direction.vector()` gives that as a `V3`
 of length 1. The point can lie anywhere along the axis, also outside of the part, except for a cone, where it is the tip.
@@ -68,8 +84,8 @@ with `NotFound` or `Several`. `first_face` and `first_edge` need an order, such 
 `Largest`.
 
 Faces and edges belong to the solid they were found on. Used on another one they
-fail with `Foreign`, so search again after each change. So do those from another
-`bend`, which numbers the faces in another way.
+fail with `Foreign`, so search again after each change. So do those of the same
+triangles when they fall into other faces, as after `with_faces_by_angle`. A color changes no face.
 
 ## Measuring
 

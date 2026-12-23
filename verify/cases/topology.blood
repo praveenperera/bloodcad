@@ -182,7 +182,7 @@ fn face_queries() -> Found fails { Refused } {
     let find = cad.face_finder()
     let up = need(try t.find_face(find.clone().facing(cad.Z_AXIS)))?
     let wall = need(try t.find_face(find.clone().cylinder()))?
-    let (radius, axis) = match wall.kind() {
+    let (radius, axis) = match wall.surface() {
         .Cylinder { axis, radius, .. } => (radius, axis),
         _ => fail Refused { reason: "the wall is not round" },
     }
