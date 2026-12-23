@@ -22,7 +22,7 @@ starts with the area's name or with a name from its row.
 
 A change to a core file is small, only adds, and gets its own commit.
 
-`files/` reads 3MF and SVG files and gray pictures. It is a package of its own because it
+`files/` reads 3MF and SVG files and pictures. It is a package of its own because it
 needs the packages `xml`, `zip` and `image`, and `cad` builds without downloads. The parts that all
 readers share are in `cad/import*`: the error, the limits, the split of a mesh
 into bodies and the pen for outlines. `Drawing.from_loops` sorts the outlines into

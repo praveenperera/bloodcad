@@ -130,7 +130,7 @@ To read 3MF, SVG or PNG files, add `bloodcad/files` in the same way and run
 | Folder | Contents |
 | --- | --- |
 | `cad/` | The library |
-| `files/` | Reads 3MF and SVG files and gray PNG pictures. Needs three more Blood packages, `xml`, `zip` and `image` |
+| `files/` | Reads 3MF and SVG files and PNG pictures. Needs three more Blood packages, `xml`, `zip` and `image` |
 | `check/` | Checks and compares STL files, with code of its own |
 | `print/` | Writes named parts as 3MF files, also in several filaments |
 | `kit/` | Dimensions, parts and checks of a model behind one command |
