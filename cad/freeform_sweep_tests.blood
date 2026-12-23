@@ -14,11 +14,11 @@ fn FreeSurface.gap_from(s: FreeSurface, part: Solid) -> f64 fails { FreeformErro
 }
 
 /// Why outlines do not go along a path as a surface, if they do not. More than one of them are stops at even shares
-fn free_sweep_error(outlines: [Loop], path: Wire, move o: SweepOptions) -> Option<FeatureError> fails { FeatureError, FreeformError, ShapeError } {
+fn free_sweep_error(outlines: [Loop], path: Wire, o: SweepOptions) -> Option<FeatureError> fails { FeatureError, FreeformError, ShapeError } {
     let stops: Vec<SweepStop> = []
     for i in 0..outlines.len() { stops.push(SweepStop { profile: Profile.new(outlines[i].clone())?, at: i.to_f64() / (outlines.len() - 1).to_f64().max(1.0) }) }
     try {
-        let _ = if outlines.len() == 1 { FreeSurface.sweep(outlines[0].clone(), path, move o)? } else { FreeSurface.sweep_between(stops, path, move o)? }
+        let _ = if outlines.len() == 1 { FreeSurface.sweep(outlines[0].clone(), path, o)? } else { FreeSurface.sweep_between(stops, path, o)? }
         .None
     } catch {
         FeatureError.Mismatch => .Some(.Mismatch)
@@ -40,9 +40,29 @@ test "the skin of a sweep turns and grows as the sweep does" {
     let outline = Loop.ellipse(8.0, 5.0)?
     let o = SweepOptions { twist: .Total(90.0), size: .To(1.4) }
     let part = sweep(Profile.new(outline.clone())?, path, o)?
-    let skin = FreeSurface.sweep(outline, path, move o)?
+    let skin = FreeSurface.sweep(outline, path, o)?
     assert skin.gap_from(part)? < 0.03
     assert near(skin.filled()?.volume(), part.volume(), 0.003 * part.volume())
+}
+
+test "the skin of a sweep between two rails touches both" {
+    let path = Wire.line(ORIGIN, v3(0.0, 0.0, 40.0))?
+    // rails at x = 6 to 14 and x = -6 to -1 move the outline to one side while it grows
+    let right = Wire.bezier([v3(6.0, 0.0, 0.0), v3(6.0, 0.0, 15.0), v3(14.0, 0.0, 25.0), v3(14.0, 0.0, 40.0)])?
+    let left = Wire.bezier([v3(-6.0, 0.0, 0.0), v3(-6.0, 0.0, 15.0), v3(-1.0, 0.0, 25.0), v3(-1.0, 0.0, 40.0)])?
+    let o = SweepOptions { up: Y_AXIS, size: .Guides(.{ right: .Some(right.clone()), left: .Some(left.clone()) }), tolerance: Tolerance.new(0.003, 3.0)? }
+    let thin = Profile.new(Loop.ellipse(6.0, 4.0)?)?
+    // an outline that stays, and one that changes on its way
+    for end in [thin.clone(), Profile.new(Loop.circle(6.0)?)?] {
+        let stops = [SweepStop { profile: thin.clone(), at: 0.0 }, SweepStop { profile: end.clone(), at: 1.0 }]
+        let part = FreeSurface.sweep_between(stops, path, o)?.filled()?
+        let query = DistanceQuery.new(part)
+        for rail in [right.clone(), left.clone()] {
+            for i in 1u64..8 { let at = rail.curves()[0].at(i.to_f64() / 8.0); assert query.nearest(at)?.minus(at).len() < 0.02 }
+        }
+        // both join the outlines in their own way between the stops
+        assert near(part.volume(), sweep_between(stops, path, o)?.volume(), 0.006 * part.volume())
+    }
 }
 
 test "the skin of a closed sweep is a ring without ends" {

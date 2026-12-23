@@ -10,18 +10,18 @@ const SWEEP_HOLD: f64 = 0.002
 ///
 /// The path has to be smooth, so give its corners a round with `Wire.bent`. A closed path makes a ring, and then the
 /// outline has to arrive as it left. A bend that is too tight shows when the surface becomes a solid
-pub fn FreeSurface.sweep(outline: Loop, path: Wire, move options: SweepOptions = .{}) -> FreeSurface fails { FeatureError, FreeformError } {
+pub fn FreeSurface.sweep(outline: Loop, path: Wire, options: SweepOptions = .{}) -> FreeSurface fails { FeatureError, FreeformError } {
     let stops: Vec<SweepStop> = []
     for at in [0.0f64, 1.0] { stops.push(SweepStop { profile: core(try Profile.new(outline.clone()))?, at }) }
-    FreeSurface.swept(stops, path, move options)?
+    FreeSurface.swept(stops, path, options)?
 }
 
 /// The skin of a `sweep_between` with a `.Smooth` change: an outline that changes from stop to stop on its way along a path
 ///
 /// The outlines join as in `FreeSurface.loft`, and holes are left out. The path cannot be closed. The rest is as in `sweep`
-pub fn FreeSurface.sweep_between(stops: [SweepStop], path: Wire, move options: SweepOptions = .{}) -> FreeSurface fails { FeatureError, FreeformError } {
+pub fn FreeSurface.sweep_between(stops: [SweepStop], path: Wire, options: SweepOptions = .{}) -> FreeSurface fails { FeatureError, FreeformError } {
     if path.is_closed() { fail FeatureError.Mismatch }
-    FreeSurface.swept(stops, path, move options)?
+    FreeSurface.swept(stops, path, options)?
 }
 
 /// Outlines that a sweep puts along its path
@@ -29,18 +29,21 @@ pub fn FreeSurface.sweep_between(stops: [SweepStop], path: Wire, move options: S
 /// `flat` runs through them as if the path was straight and upright. `sizes` and `turn` come on top
 struct SweepSkin { flat: FreeSurface, path: Wire, sizes: SweepSizes, turn: SweepLaw, options: SweepOptions }
 
-fn FreeSurface.swept(stops: [SweepStop], path: Wire, move o: SweepOptions) -> FreeSurface fails { FeatureError, FreeformError } {
+fn FreeSurface.swept(stops: [SweepStop], path: Wire, o: SweepOptions) -> FreeSurface fails { FeatureError, FreeformError } {
     let shares: Vec<f64> = [s.at for s in stops]
     check_shares(shares)?
     let length = path.length()
     let flat: Vec<Wire> = []
     for s in stops { flat.push(s.profile.loops[0].on(Plane { origin: v3(0.0, 0.0, s.at * length), x: X_AXIS, normal: Z_AXIS })) }
     let laws = match o.size.laws()? {
-        .Guided { guides, both } => SweepOutline.still(core(try stops[0].profile.region(o.tolerance))?).guided(path, o, guides, both)?
+        .Guided { guides, both } => {
+            let sections: Vec<Section> = [Section.at_height(s.profile.clone(), 0.0) for s in stops]
+            matched_outline(sections, shares, .Smooth, o.tolerance)?.guided(path, o, guides, both)?
+        }
         known => known
     }
     let .Known(sizes) = laws else { fail FeatureError.Mismatch }
-    let skin = SweepSkin { flat: FreeSurface.loft(flat, .{ bulge: o.bulge })?, path: path.clone(), sizes, turn: o.twist.law(length)?, options: o }
+    let skin = SweepSkin { flat: FreeSurface.loft(flat, .{ bulge: o.bulge })?, path: path.clone(), sizes, turn: o.twist.law(length)?, options: o.clone() }
     let steps: u64 = 4
     while steps <= 1024 {
         if skin.surface(steps)? is .Some(s) { return s }
