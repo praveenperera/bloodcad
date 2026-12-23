@@ -234,6 +234,8 @@ fn SweepOutline.swept(s: SweepOutline, path: Wire, o: SweepOptions) -> Solid fai
     }
     let shift: Option<Vec<u64>> = if closed { .Some(seam_shift(s.outline, rows[0], rows[rows.len() - 1], s.reach) ?? fail .BadAngle) } else { .None }
     clear_corners(mut stops, mut rows)
+    // a wall around the outside needs a wider bend than its passage
+    if o.wall is .Outside(w) { check_bends(rough_wall(rows, stops, w), stops, length)? }
     check_bends(rows, stops, length)?
     let outline = s.outline.clone()
     if !(o.wall is .Solid) {
@@ -286,14 +288,33 @@ fn SweepOutline.swept(s: SweepOutline, path: Wire, o: SweepOptions) -> Solid fai
         if o.wall is .Solid {
             .Capped { first: core(try s.first.triangles_split(pieces))?, last: core(try s.last.triangles_split(pieces))? }
         } else {
-            let cap = strip_cap(outline[0], pieces)
-            .Capped { first: cap.clone(), last: cap }
+            let caps: Vec<Vec<u64>> = []
+            for k in [0u64, last] {
+                let normal = stops[k].before
+                let outer = [rings.places[k][i] for i in 0..rings.outline[0]]
+                let inner = [rings.places[k][i] for i in rings.outline[0]..(rings.outline[0] + rings.outline[1])]
+                // the strip between two loops without dents never folds
+                if ring_convex(outer, normal) && ring_convex(inner, normal.times(-1.0)) {
+                    caps.push(strip_cap(outline[0], pieces))
+                    continue
+                }
+                let cap = try wall_cap(rings.places[k], rings.outline, normal)
+                match move cap { .Ok(c) => caps.push(move c), .Err(_) => fail .NoRoom { along: sweep_mm(stops[k].share * length), wall: thickness.abs() } }
+            }
+            .Capped { first: caps[0].clone(), last: caps[1].clone() }
         }
     }
     let made = try rings.solid(ends)
     match move made {
         .Ok(solid) => solid
         .Err(e) => {
+            // walls that meet in one ring leave no single passage
+            if e == .Tangled && thickness != 0.0 {
+                for k in 0..rings.places.len() {
+                    let cap = try wall_cap(rings.places[k], rings.outline, stops[k].before.plus(stops[k].after).unit())
+                    if cap is .Err(_) { fail .NoRoom { along: sweep_mm(stops[k].share * length), wall: thickness.abs() } }
+                }
+            }
             if e == .Tangled { if rings.meeting(stops) is .Some(m) {
                 // the inside of a wall that crosses itself in one place has no room there
                 if thickness != 0.0 && (m.1 - m.0) * length <= thickness.abs() { fail .UnevenWall { along: sweep_mm(m.0 * length), wall: thickness.abs() } }

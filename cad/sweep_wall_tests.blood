@@ -128,3 +128,43 @@ test "walls without room or without an outline of their own are refused" {
     let holed = Profile.with_holes(Loop.circle(9.0)?, [Loop.circle(2.0)?])?
     assert declined(try sweep(holed, up, .{ wall: .Inside(1.0) })) == .Some(.Mismatch)
 }
+
+/// Two rooms of 16 mm with a neck of 8 mm between them, 24 and 14 mm high
+fn wall_rooms(neck: f64) -> Profile fails { ShapeError } {
+    Profile.new(Loop.polygon([
+        v2(-20.0, -12.0), v2(-4.0, -12.0), v2(-4.0, -neck), v2(4.0, -neck), v2(4.0, -7.0), v2(20.0, -7.0),
+        v2(20.0, 7.0), v2(4.0, 7.0), v2(4.0, neck), v2(-4.0, neck), v2(-4.0, 12.0), v2(-20.0, 12.0),
+    ])?)?
+}
+
+test "a wall keeps the passage through a neck or is refused" {
+    let up = Wire.line(ORIGIN, v3(0.0, 0.0, 10.0))?
+    // sides of 2 mm beside the neck are shorter than the wall is thick
+    let open = sweep(wall_rooms(5.0)?, up, .{ wall: .Inside(4.0) })?
+    assert near(open.volume(), 10.0 * (688.0 - 8.0 * 16.0 - 16.0 * 2.0 - 8.0 * 6.0), 1e-3) && open.euler() == 0 && sound(open)
+    let closed: Option<FeatureError> = .Some(.NoRoom { along: 0.0, wall: 2.0 })
+    assert declined(try sweep(wall_rooms(1.5)?, up, .{ wall: .Inside(2.0) })) == closed
+    // slanted to a neck of 3.8 mm
+    let glass = Profile.new(Loop.polygon([v2(-20.0, -10.0), v2(0.0, -1.9), v2(20.0, -10.0), v2(20.0, 10.0), v2(0.0, 1.9), v2(-20.0, 10.0)])?)?
+    assert declined(try sweep(glass, up, .{ wall: .Inside(2.0) })) == closed
+    // a ring with a mouth of 2 mm, which a wall around the outside closes
+    let mouth = Profile.new(Loop.polygon([
+        v2(-10.0, -10.0), v2(10.0, -10.0), v2(10.0, 10.0), v2(1.0, 10.0), v2(1.0, 7.0), v2(6.0, 7.0),
+        v2(6.0, -6.0), v2(-6.0, -6.0), v2(-6.0, 7.0), v2(-1.0, 7.0), v2(-1.0, 10.0), v2(-10.0, 10.0),
+    ])?)?
+    assert declined(try sweep(mouth, up, .{ wall: .Outside(2.0) })) == closed
+}
+
+test "a wall fills slots that are narrower than two walls" {
+    let up = Wire.line(ORIGIN, v3(0.0, 0.0, 10.0))?
+    // 5 mm deep between two sides, one of which is 3 mm lower
+    let slot = Profile.new(Loop.polygon([v2(-10.0, 0.0), v2(10.0, 0.0), v2(10.0, 17.0), v2(1.0, 17.0), v2(1.0, 12.0), v2(-1.0, 12.0), v2(-1.0, 20.0), v2(-10.0, 20.0)])?)?
+    let around = sweep(slot, up, .{ wall: .Outside(2.0) })?
+    // the higher side goes on alone, 2 mm beside the slot
+    let area = 9.0 * 20.0 + 2.0 * 12.0 + 9.0 * 17.0
+    assert near(around.volume(), 10.0 * (13.0 * 24.0 + 11.0 * 21.0 - area), 1e-3) && sound(around)
+    // a stub of 2 mm on a square of 20 mm has no passage of its own
+    let stub = Profile.new(Loop.polygon([v2(-10.0, -10.0), v2(10.0, -10.0), v2(10.0, 10.0), v2(1.0, 10.0), v2(1.0, 15.0), v2(-1.0, 15.0), v2(-1.0, 10.0), v2(-10.0, 10.0)])?)?
+    let within = sweep(stub, up, .{ wall: .Inside(2.0) })?
+    assert near(within.volume(), 10.0 * (410.0 - 256.0), 1e-3) && sound(within)
+}
