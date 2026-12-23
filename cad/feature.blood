@@ -55,7 +55,7 @@ pub fn drill(s: Solid, options: DrillOptions) -> Solid fails { FeatureError } {
     }
     // only a drill that goes through and has no head can start from outside
     let from_outside = o.depth is .None && o.mouth is .Plain
-    if !from_outside { s.check_mouth(o.at, along, 2.0 * o.tolerance.chord.max(0.01))? }
+    if !from_outside { s.check_mouth(o.at, along, 2.0 * o.tolerance.chord.max(0.01).max(s.gap_to_round(o.at)))? }
     let end = o.depth ?? high + 1.0
     let place = Affine.onto(core(try Plane.facing(o.at, o.axis))?)
     let widest = match o.mouth { .Plain => o.radius, .Counterbore { radius, .. } => radius, .Countersink { radius, .. } => radius }

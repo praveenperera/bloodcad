@@ -10,8 +10,8 @@ const SAME_PLACE: f64 = 1e-6
 /// both move the edge
 const PICK_EDGE: f64 = 0.05
 
-/// Round faces turn by less than this between two facets, as a cosine of 8.5 degrees
-const SEAM: f64 = 0.989
+/// Facets that stay this close to a round face through their edges belong to one, in mm
+const ROUND_FACE: f64 = 0.02
 
 /// Triangles that turn by less than this are on one flat face, as a sine
 const LEVEL_TURN: f64 = 1e-4
@@ -61,33 +61,59 @@ pub fn Solid.edges_at(s: Solid, places: [V3]) -> ChosenEdges fails { FeatureErro
 /// Whether the two triangles at side `h` are parts of one flat face
 fn Solid.is_level(s: Solid, h: u64) -> bool { s.is_smooth(h) && s.bulge(h).abs() < LEVEL_TURN }
 
+/// The triangles of the flat face around one
+fn Solid.facet(s: Solid, first: u64) -> Vec<u64> {
+    let out: Vec<u64> = [first]
+    let next: u64 = 0
+    while next < out.len() {
+        let t = out[next]
+        next += 1
+        for k in (3 * t)..(3 * t + 3) { if s.is_level(k) && !out.contains(s.pair[k] / 3) { out.push(s.pair[k] / 3) } }
+    }
+    out
+}
+
+/// How far a facet that reaches `width` beside side `h` is from the round face that bends as much there
+fn Solid.sag(s: Solid, h: u64, width: f64) -> f64 { width * s.bulge(h).abs() / 8.0 }
+
 /// Whether side `h` only divides two facets of a round face
 ///
-/// Such a face goes on bending the same way at the far side of a facet. A shallow edge between flat faces
-/// is the only bend there
+/// Such a face goes on bending the same way at the far side of a facet, and the facet stays close to it. Two
+/// shallow edges further apart than that are edges between flat faces
 fn Solid.is_seam(s: Solid, h: u64) -> bool {
-    if s.normal(h / 3).unit().dot(s.normal(s.pair[h] / 3).unit()) < SEAM { return false }
     let from = s.corner(h)
     let way = s.along(h)
     for start in [h / 3, s.pair[h] / 3] {
-        let facet: Vec<u64> = [start]
-        let next: u64 = 0
-        while next < facet.len() {
-            let t = facet[next]
-            next += 1
-            for k in (3 * t)..(3 * t + 3) {
-                if s.is_level(k) {
-                    if !facet.contains(s.pair[k] / 3) { facet.push(s.pair[k] / 3) }
-                    continue
-                }
-                if !s.is_smooth(k) || s.bulge(k) * s.bulge(h) < 0.0 { continue }
-                // the edge itself may be in several pieces
-                let apart = s.corner(k).minus(from).cross(way).len().max(s.corner(after(k)).minus(from).cross(way).len())
-                if apart > PICK { return true }
-            }
-        }
+        for t in s.facet(start) { for k in (3 * t)..(3 * t + 3) {
+            if s.is_level(k) || !s.is_smooth(k) || s.bulge(k) * s.bulge(h) < 0.0 { continue }
+            // the edge itself may be in several pieces
+            let apart = s.corner(k).minus(from).cross(way).len().max(s.corner(after(k)).minus(from).cross(way).len())
+            if apart > PICK && s.sag(h, apart) < ROUND_FACE { return true }
+        } }
     }
     false
+}
+
+/// How far the round face at a point may be from its facets there. A flat face has no such gap
+fn Solid.gap_to_round(s: Solid, at: V3) -> f64 {
+    let nearest = std.f64.INFINITY
+    let best: u64 = 0
+    for t in 0..s.triangle_count() {
+        let gap = point_gap2(at, s.corner(3 * t), s.corner(3 * t + 1), s.corner(3 * t + 2))
+        if gap < nearest {
+            nearest = gap
+            best = t
+        }
+    }
+    let facet = s.facet(best)
+    let most: f64 = 0.0
+    for t in facet { for h in (3 * t)..(3 * t + 3) {
+        if s.is_level(h) || !s.is_smooth(h) { continue }
+        for o in facet { for k in (3 * o)..(3 * o + 3) {
+            most = most.max(s.sag(h, s.corner(k).minus(s.corner(h)).cross(s.along(h)).len()))
+        } }
+    } }
+    most
 }
 
 /// Chooses whole faces by a place on each of them, within 0.01 mm
