@@ -185,7 +185,8 @@ below it (`gap`) and whether it is `free` or grows out of the part at an end. `h
 `overhang` counts it too, as for a level patch.
 
 It finds every piece that grows by a layer before it joins something lower. Of edges held at
-an end it finds those where one layer reaches more than 2 mm over air. It leaves out what
+an end it finds those where one layer reaches more than 2 mm over air. Only the stretch with
+air below it counts, so an edge over two pockets in a plate is two places. It leaves out what
 starts less than a layer above the bed or the part below, and edges beside a face that hangs.
 
 In 8,000 random parts, all pieces agree with those that begin in a cut right above each low

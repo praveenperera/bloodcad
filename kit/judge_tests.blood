@@ -116,15 +116,15 @@ test "each fault of a single part is found with its measured value" {
 }
 
 /// A wall with a roof-shaped bar along it, whose lowest edge is 12 mm long and has sides of 45 degrees
-fn edge_in_the_air() -> cad.Solid fails { cad.ShapeError } {
-    let side = [cad.v2(0.0, 10.3), cad.v2(5.0, 15.3), cad.v2(5.0, 18.3), cad.v2(-5.0, 18.3), cad.v2(-5.0, 15.3)]
+fn edge_in_the_air(high: f64) -> cad.Solid fails { cad.ShapeError } {
+    let side = [cad.v2(0.0, high), cad.v2(5.0, high + 5.0), cad.v2(5.0, high + 8.0), cad.v2(-5.0, high + 8.0), cad.v2(-5.0, high + 5.0)]
     let bar = cad.extrude(cad.Profile.new(cad.Loop.polygon(side)?)?, 12.0)?.moved(cad.Affine { x: cad.Y_AXIS.vector(), y: cad.Z_AXIS.vector(), z: cad.X_AXIS.vector(), origin: cad.v3(-6.0, 0.0, 0.0) })?
     cad.union(bar, cad.box(12.0, 12.0, 30.0, .Corner(cad.v3(-6.0, 4.0, 0.0)))?)?
 }
 
 test "an edge that starts in the air between steep sides is named" {
     provide { std.tasks.PoolTasks } {
-        let s = edge_in_the_air()?
+        let s = edge_in_the_air(10.3)?
         let edge = fault(s, .{})?
         assert is_fault(edge, .MidAir, .Warned, 1.0)
         std.test.assert_eq("where", edge.text.split(": ")[1], "an edge of 12 mm at (0, 0, 10.3) with 10.3 mm of air below, with the part turned the way it prints")
@@ -140,6 +140,25 @@ test "an edge that starts in the air between steep sides is named" {
         std.test.assert_eq("what it gains", better.text, "starts nothing in the air, instead of at 1 place")
         let _ = d.part("again", s, .{ print: turn_from(better.print)? })?
         assert d.pieces[1].whole.air_starts(OVERHANG_DEGREES)?.is_empty()
+    }
+}
+
+test "a printer with thinner layers sees lower starts" {
+    provide { std.tasks.PoolTasks } {
+        let s = edge_in_the_air(0.15)?
+        let thin = Printer.parse("{\"format\": \"kit-printer\", \"version\": 1, \"first_layer\": {\"height_mm\": 0.1}}")?
+        let thick = Printer.parse("{\"format\": \"kit-printer\", \"version\": 1, \"first_layer\": {\"height_mm\": 0.3}}")?
+        for (printer, starts) in [(thin, 1.0f64), (thick.clone(), 0.0), (Printer.unmeasured(), 0.0)] {
+            let d = Design.new(printer)
+            let _ = d.part("bar", s, .{ most_mid_air: .Some(1) })?
+            std.test.assert_eq("starts", [c.measured for c in checks_of(d)? if c.kind == .MidAir], [.Some(starts)])
+            let better = d.pieces[0].better_print(d.printer)?
+            std.test.assert_eq("better", if better is .Some(b) { b.text.clone() } else { "none" }, if starts > 0.0 { "starts nothing in the air, instead of at 1 place" } else { "none" })
+        }
+        // the usual layer counts when only the first one is thick
+        let d = Design.new(thick)
+        let _ = d.part("bar", edge_in_the_air(0.25)?, .{ most_mid_air: .Some(0) })?
+        assert found(d)?.any({ c => is_fault(c.clone(), .MidAir, .Failed, 1.0) })
     }
 }
 

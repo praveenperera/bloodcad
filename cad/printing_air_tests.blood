@@ -121,6 +121,31 @@ test "what rests on another body does not start in the air" {
     assert above.len() == 1 && near(above[0].gap, 1.0, 1e-9) && near(above[0].length, 10.0, 1e-9)
 }
 
+/// A sharp edge 20 mm long, 0.1 mm above a plate that has a pocket 8.9 mm deep below each of the stretches
+fn edge_over_pockets(pockets: [(f64, f64)]) -> Solid fails { ShapeError } {
+    let plate = box(20.0, 20.0, 9.9, .Corner(v3(0.0, -10.0, 0.0)))?
+    for (from, to) in pockets { plate = cut(plate, box(to - from, 6.0, 20.0, .Corner(v3(from, -3.0, 1.0)))?)? }
+    let bar = laid_prism([v2(0.0, 10.0), v2(5.0, 16.0), v2(-5.0, 16.0)], 20.0)?.moved(Affine { x: Y_AXIS.vector(), y: Z_AXIS.vector(), z: X_AXIS.vector(), origin: ORIGIN })?
+    // a wall joins them at the far end
+    union(union(plate, bar)?, box(3.0, 20.0, 20.0, .Corner(v3(19.0, -10.0, 0.0)))?)?
+}
+
+test "only the stretches of an edge over air are places" {
+    assert edge_over_pockets([])?.air_starts(40.0)?.is_empty()
+    for from in [1.5f64, 2.0, 7.0, 12.5] {
+        let s = edge_over_pockets([(from, from + 5.0)])?
+        for turned in [s.clone(), s.moved(Affine.turn_z(31.0))?] {
+            let starts = turned.air_starts(40.0)?
+            assert starts.len() == 1 && near(starts[0].length, 5.0, 1e-5) && near(starts[0].gap, 9.0, 1e-6) && !starts[0].free
+        }
+        let at = s.air_starts(40.0)?[0].box.center()
+        assert near(at.x, from + 2.5, 1e-5) && near(at.y, 0.0, 1e-9) && near(at.z, 10.0, 1e-9)
+    }
+    // two pockets are two places, the longest first, and one of 1.5 mm prints as a bridge that nobody sees
+    let three = edge_over_pockets([(1.0, 4.0), (6.0, 7.5), (9.0, 16.0)])?.air_starts(40.0)?
+    std.test.assert_eq("lengths", [(a.length * 1e4).round() / 1e4 for a in three], [7.0, 3.0])
+}
+
 test "rules without sense for starts are refused" {
     let s = box(1.0, 1.0, 1.0)?
     for (degrees, layer) in [(91.0f64, 0.2f64), (-1.0, 0.2), (45.0, 0.0), (45.0, 11.0), (45.0, std.f64.NAN)] { assert (try s.air_starts(degrees, layer)).err() == .Some(InspectError.BadNumber) }

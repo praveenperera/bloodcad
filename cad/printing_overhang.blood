@@ -123,6 +123,21 @@ fn SupportGrid.cells_under(g: SupportGrid, p: [V3; 3]) -> Vec<u64> {
     out
 }
 
+/// The cells that the way between two places runs through
+fn SupportGrid.cells_along(g: SupportGrid, a: V3, b: V3) -> Vec<u64> {
+    let (first, last) = (g.cell_at(v2(a.x.min(b.x), a.y.min(b.y))), g.cell_at(v2(a.x.max(b.x), a.y.max(b.y))))
+    let along = v2(b.x - a.x, b.y - a.y)
+    let reach = (along.x.abs() + along.y.abs()) * 0.5001 * g.step
+    let out: Vec<u64> = []
+    for iy in (first / g.wide)..(last / g.wide + 1) {
+        for ix in (first % g.wide)..(last % g.wide + 1) {
+            let c = iy * g.wide + ix
+            if along.cross(g.middle_of(c).minus(v2(a.x, a.y))).abs() <= reach { out.push(c) }
+        }
+    }
+    out
+}
+
 /// Whether a face covers a place seen from above. `slack` says for each side how far beyond it a place may be,
 /// times the length of the side
 fn covers(p: [V3; 3], at: V2, slack: (V2) -> f64) -> bool {

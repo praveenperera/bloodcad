@@ -59,25 +59,31 @@ fn Solid.starts_with(s: Solid, grid: SupportGrid, hanging: [u64], layer: f64) ->
             if !start.hangs { for c in corners { free.insert(c, out.len() - 1) } }
         }
     }
-    let edges = s.low_edges(hangs, layer / SHORT_EDGE)
-    let sets = FaceSets { parent: Vec.from_fn<u64>(s.points.len()) { i => i }, count: [], breadth: [] }
-    for e in edges {
-        let (a, b) = (sets.root(e.0), sets.root(e.1))
-        sets.parent[std.num.max(a, b)] = std.num.min(a, b)
+    // only the stretches of an edge that have air below them, joined where they share a corner
+    let bridges: Vec<Bridge> = []
+    for e in s.low_edges(hangs, layer / SHORT_EDGE) { grid.bridges_along(s, e, layer, mut bridges) }
+    let sets = FaceSets { parent: Vec.from_fn<u64>(bridges.len()) { i => i }, count: [], breadth: [] }
+    let at_corner: Map<u64, u64> = Map.new()
+    for i in 0..bridges.len() {
+        for c in bridges[i].corners {
+            let .Some(p) = c else { continue }
+            if at_corner.lookup(p) is .Some(k) {
+                let (a, b) = (sets.root(i), sets.root(k))
+                sets.parent[std.num.max(a, b)] = std.num.min(a, b)
+            } else { at_corner.insert(p, i) }
+        }
     }
-    let named: Vec<(u64, u64)> = [(sets.root(edges[i].0), i) for i in 0..edges.len()]
-    let chains = CornerLists.new(s.points.len(), named)
-    for name in 0..s.points.len() {
-        let chain = [edges[chains.items[k]] for k in chains.of(name)]
+    let named: Vec<(u64, u64)> = [(sets.root(i), i) for i in 0..bridges.len()]
+    let chains = CornerLists.new(bridges.len(), named)
+    for name in 0..bridges.len() {
+        let chain = [bridges[chains.items[k]] for k in chains.of(name)]
         if chain.is_empty() { continue }
         let whose: Option<u64> = .None
-        for e in chain { for p in [e.0, e.1] { if free.lookup(p) is .Some(i) { whose = .Some(i) } } }
         let (gap, ends): (f64, Vec<V3>) = (0.0, [])
-        for e in chain {
-            let (a, b) = (s.points[e.0], s.points[e.1])
-            for p in [a, b, a.plus(b).times(0.5)] { gap = gap.max(grid.room_beside(s, v2(p.x, p.y), p.z, [e.0, e.1])) }
-            ends.push(a)
-            ends.push(b)
+        for b in chain {
+            for c in b.corners { if c is .Some(p) && free.lookup(p) is .Some(i) { whose = .Some(i) } }
+            gap = gap.max(b.gap)
+            for p in b.ends { ends.push(p) }
         }
         // from the lowest corner of a piece of its own, the edge belongs to that piece
         if whose is .Some(i) {
@@ -85,11 +91,105 @@ fn Solid.starts_with(s: Solid, grid: SupportGrid, hanging: [u64], layer: f64) ->
             continue
         }
         let length = reach_of(ends)
-        if gap >= layer && length > SHORT_EDGE { out.push(AirStart { box: Bounds.of(ends), length, area: 0.0, gap, free: false, hangs: false }) }
+        if length > SHORT_EDGE { out.push(AirStart { box: Bounds.of(ends), length, area: 0.0, gap, free: false, hangs: false }) }
     }
     let order: Vec<(f64, u64)> = [(-out[i].length, i) for i in 0..out.len()]
     order.sort_by { a, b => by_key(a, b) }
     [out[o.1] for o in order]
+}
+
+/// A stretch of an edge that has room for a layer below all of it
+@derive(Copy) struct Bridge {
+    ends: [V3; 2]
+    /// The corners of the edge where it ends, unless it ends on the way between them
+    corners: [Option<u64>; 2]
+    gap: f64
+}
+
+/// Finds the stretches of an edge, between the points with these two numbers, that nothing holds from below
+fn SupportGrid.bridges_along(g: SupportGrid, s: Solid, edge: (u64, u64), layer: f64, mut out: Vec<Bridge>) {
+    let (a, b) = (s.points[edge.0], s.points[edge.1])
+    let along = b.minus(a)
+    // each face below holds one stretch, as its distance to the edge changes evenly
+    let held: Vec<(f64, f64)> = []
+    // where faces begin and end, the room below may jump
+    let borders: Vec<f64> = [0.0, 1.0]
+    for c in g.cells_along(a, b) {
+        let next = g.first[c]
+        while next is .Some(i) {
+            let l = g.landings[i]
+            next = l.next
+            let face = s.triangle(l.triangle)
+            let .Some((from, to)) = stretch_over(face, v2(a.x, a.y), v2(b.x, b.y)) else { continue }
+            let turn = s.normal(l.triangle)
+            let (p, q) = (a.plus(along.times(from)), a.plus(along.times(to)))
+            let (first, last) = (p.z - height_on(face, turn, v2(p.x, p.y)), q.z - height_on(face, turn, v2(q.x, q.y)))
+            borders.push(from)
+            borders.push(to)
+            // a face that rises from an end of the edge does not hold it
+            let own = s.corners[(3 * l.triangle)..(3 * l.triangle + 3)].any({ p => p == edge.0 || p == edge.1 })
+            if own && first <= ON_BED && last <= ON_BED { continue }
+            if stretch_between(from, to, first, last, layer) is .Some(h) { held.push(h) }
+        }
+    }
+    // the bed holds it too
+    if stretch_between(0.0, 1.0, a.z, b.z, layer) is .Some(h) { held.push(h) }
+    held.sort_by { p, q => curve_order(p.0, q.0) }
+    borders.sort_by { p, q => curve_order(p, q) }
+    held.push((1.0, 1.0))
+    let (done, k): (f64, u64) = (0.0, 0)
+    for h in held {
+        if (h.0 - done) * along.len() > ON_BORDER * 10.0 {
+            let (gap, from): (f64, f64) = (0.0, done)
+            while k < borders.len() && borders[k] <= done { k += 1 }
+            while from < h.0 {
+                let to = if k < borders.len() { borders[k].min(h.0) } else { h.0 }
+                k += 1
+                if to <= from { continue }
+                // between two borders the room is largest at an end, or nearly there
+                for at in [from + 1e-6 * (to - from), to - 1e-6 * (to - from)] {
+                    let p = a.plus(along.times(at))
+                    gap = gap.max(g.room_beside(s, v2(p.x, p.y), p.z, [edge.0, edge.1]))
+                }
+                from = to
+            }
+            out.push(Bridge {
+                ends: [a.plus(along.times(done)), a.plus(along.times(h.0))], gap,
+                corners: [if done == 0.0 { .Some(edge.0) } else { .None }, if h.0 == 1.0 { .Some(edge.1) } else { .None }],
+            })
+        }
+        done = done.max(h.1)
+    }
+}
+
+/// The part of a stretch where a height that goes evenly from `first` to `last` is at least 0 and below `layer`
+fn stretch_between(from: f64, to: f64, first: f64, last: f64, layer: f64) -> Option<(f64, f64)> {
+    let (low, high) = (from, to)
+    // both limits as lines that have to be above 0
+    for (p, q) in [(first + ON_BED, last + ON_BED), (layer - first, layer - last)] {
+        if p <= 0.0 && q <= 0.0 { return .None }
+        let cross = from + (to - from) * p / (p - q)
+        if p < 0.0 { low = low.max(cross) } else if q < 0.0 { high = high.min(cross) }
+    }
+    if low < high { .Some((low, high)) } else { .None }
+}
+
+/// The stretch of a way from `a` to `b` that runs over a face, seen from above
+fn stretch_over(p: [V3; 3], a: V2, b: V2) -> Option<(f64, f64)> {
+    let flat = [v2(q.x, q.y) for q in p]
+    let turn = flat[1].minus(flat[0]).cross(flat[2].minus(flat[1]))
+    if turn == 0.0 { return .None }
+    let way = if turn > 0.0 { 1.0 } else { -1.0 }
+    let (low, high): (f64, f64) = (0.0, 1.0)
+    for k in 0..3u64 {
+        let side = flat[(k + 1) % 3].minus(flat[k])
+        let slack = (side.x.abs() + side.y.abs()) * ON_BORDER
+        let first = way * side.cross(a.minus(flat[k])) + slack
+        let last = way * side.cross(b.minus(flat[k])) + slack
+        if first < 0.0 && last < 0.0 { return .None }
+        if first < 0.0 { low = low.max(first / (first - last)) } else if last < 0.0 { high = high.min(first / (first - last)) }
+    }
+    if low < high { .Some((low, high)) } else { .None }
 }
 
 /// The longest distance between two of the points, seen from above

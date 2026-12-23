@@ -96,7 +96,7 @@ fn Design.judge(d: Design, id: str, plates: [Vec<Laid>]) -> Verdict needs { std.
             there.push(Laid { piece, spot: l.spot })
         }
         let lying = [l.piece.lying.moved(l.spot.map())? for l in there]
-        for i in 0..there.len() { there[i].check_lying(lying[i], d.printer.bed(), mut checks)? }
+        for i in 0..there.len() { there[i].check_lying(lying[i], d.printer, mut checks)? }
         check_plate(there, lying, mut checks)?
         parts.push(files)
     }
@@ -187,8 +187,9 @@ fn Piece.rounded(p: Piece) -> Piece fails { cad.ShapeError } {
 }
 
 /// The checks of one part the way it prints
-fn Laid.check_lying(l: Laid, there: cad.Solid, bed: Bed, mut checks: Vec<Check>) fails { Error, cad.ShapeError } {
+fn Laid.check_lying(l: Laid, there: cad.Solid, printer: Printer, mut checks: Vec<Check>) fails { Error, cad.ShapeError } {
     let p = l.piece
+    let bed = printer.bed()
     let name: Vec<str> = [p.id.clone()]
     let (bodies, hollows) = surfaces(p.lying)
     let smallest = bodies[0]
@@ -230,7 +231,7 @@ fn Laid.check_lying(l: Laid, there: cad.Solid, bed: Bed, mut checks: Vec<Check>)
         parts: name, measured: .Some(hanging), at_least: .None, at_most: .Some(most), unit: "mm2",
         text: "faces down within ${plain(OVERHANG_DEGREES)} degrees of level and may need supports, also for a short bridge. `print` turns the part another way up.$where",
     })
-    let starts = p.whole.air_starts(OVERHANG_DEGREES) catch { e => fail problem(.NoShape, p.id, "it could not be searched for places that start in the air: cad.$e") }
+    let starts = p.whole.air_starts(OVERHANG_DEGREES, printer.thin_layer()) catch { e => fail problem(.NoShape, p.id, "it could not be searched for places that start in the air: cad.$e") }
     // the others hang, and count as an overhang already
     let steep = [a for a in starts if !a.hangs]
     let allowed = p.most_mid_air ?? 0

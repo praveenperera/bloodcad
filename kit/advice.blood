@@ -52,7 +52,7 @@ fn Piece.turned(p: Piece, turn: cad.Affine) -> Piece fails { Error } {
 /// the bed after a quarter turn needs no turn from the model
 fn Piece.print_beyond(p: Piece, printer: Printer, room: cad.PrintRoom, quarter: bool) -> Option<BetterPrint> fails { Error } {
     let rules = cad.DirectionRules { print: cad.PrintRules {
-        room, margin: 0.0, overhang: OVERHANG_DEGREES, least_first_layer: p.least_contact,
+        room, margin: 0.0, overhang: OVERHANG_DEGREES, least_first_layer: p.least_contact, layer: printer.thin_layer(),
     } }
     // a part of a kilometer cannot be turned at all, and then there is nothing to advise
     let ways = p.whole.print_directions(rules) catch {
