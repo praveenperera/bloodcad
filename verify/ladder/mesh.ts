@@ -1,0 +1,417 @@
+// reads triangle meshes and measures them, with nothing but the triangles to go by
+import { readFileSync, writeFileSync } from "node:fs";
+import { add, cross, dot, length, place, scale, sub, unit, type Move, type Vec } from "./vec.ts";
+
+/** Nine numbers per triangle, counterclockwise seen from outside */
+export type Triangles = Float64Array;
+
+/** Reads a binary or text STL file */
+export function readStl(path: string): Triangles {
+  const data = readFileSync(path);
+  const count = data.length >= 84 ? data.readUInt32LE(80) : -1;
+  if (data.length === 84 + count * 50) {
+    const out = new Float64Array(count * 9);
+    for (let i = 0; i < count; i++) for (let j = 0; j < 9; j++) out[i * 9 + j] = data.readFloatLE(96 + i * 50 + j * 4) + 0;
+    return finite(out, path);
+  }
+  const text = data.toString("utf8");
+  if (!/^\s*solid\b/.test(text)) throw new Error(`${path} is not an STL file`);
+  const numbers = [...text.matchAll(/\bvertex\s+(\S+)\s+(\S+)\s+(\S+)/g)].flatMap((m) => [m[1], m[2], m[3]].map((n) => Math.fround(Number(n)) + 0));
+  if (numbers.length === 0 || numbers.length % 9 !== 0) throw new Error(`${path} has broken triangles`);
+  return finite(Float64Array.from(numbers), path);
+}
+
+function finite(triangles: Triangles, path: string): Triangles {
+  if (triangles.length === 0) throw new Error(`${path} is empty`);
+  if (!triangles.every(Number.isFinite)) throw new Error(`${path} has a corner that is not a number`);
+  return triangles;
+}
+
+export function writeStl(path: string, triangles: Triangles): void {
+  const count = triangles.length / 9;
+  const data = Buffer.alloc(84 + count * 50);
+  data.writeUInt32LE(count, 80);
+  for (let i = 0; i < count; i++) for (let j = 0; j < 9; j++) data.writeFloatLE(triangles[i * 9 + j], 96 + i * 50 + j * 4);
+  writeFileSync(path, data);
+}
+
+export const corner = (t: Triangles, i: number, j: number): Vec => [t[i * 9 + j * 3], t[i * 9 + j * 3 + 1], t[i * 9 + j * 3 + 2]];
+
+export function moved(triangles: Triangles, move: Move): Triangles {
+  const out = new Float64Array(triangles.length);
+  for (let i = 0; i < triangles.length; i += 3) out.set(place(move, [triangles[i], triangles[i + 1], triangles[i + 2]]), i);
+  return out;
+}
+
+export function boundsOf(t: Triangles): { low: Vec; high: Vec } {
+  const low: Vec = [Infinity, Infinity, Infinity], high: Vec = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < t.length; i++) {
+    const axis = i % 3;
+    if (t[i] < low[axis]) low[axis] = t[i];
+    if (t[i] > high[axis]) high[axis] = t[i];
+  }
+  return { low, high };
+}
+
+export function volumeOf(t: Triangles): number {
+  // measured from a corner of the part, so that a part far from the origin loses no digits
+  const base = corner(t, 0, 0);
+  let sum = 0;
+  for (let i = 0; i < t.length / 9; i++) {
+    const [a, b, c] = [0, 1, 2].map((j) => sub(corner(t, i, j), base));
+    sum += dot(a, cross(b, c)) / 6;
+  }
+  return sum;
+}
+
+/** Twice the area times the outward direction */
+const facing = (t: Triangles, i: number): Vec => cross(sub(corner(t, i, 1), corner(t, i, 0)), sub(corner(t, i, 2), corner(t, i, 0)));
+
+/** A line cut into stretches of material and air */
+export type Stretch = { from: number; to: number; depth: number };
+
+/** A box tree over the triangles of a mesh */
+export class Tree {
+  readonly triangles: Triangles;
+  readonly order: Int32Array;
+  readonly boxes: Float64Array;
+  // a node holds triangles from..to of `order`, and its first child follows it
+  readonly nodes: { from: number; to: number; second: number }[];
+
+  constructor(triangles: Triangles, shape?: Tree) {
+    this.triangles = triangles;
+    if (shape) {
+      this.order = shape.order;
+      this.nodes = shape.nodes;
+      this.boxes = new Float64Array(shape.boxes.length);
+    } else {
+      const count = triangles.length / 9;
+      const middle = new Float64Array(count * 3);
+      for (let i = 0; i < count; i++) for (let k = 0; k < 3; k++) middle[i * 3 + k] = triangles[i * 9 + k] + triangles[i * 9 + 3 + k] + triangles[i * 9 + 6 + k];
+      this.order = Int32Array.from({ length: count }, (_, i) => i);
+      this.nodes = [];
+      this.split(0, count, middle);
+      this.boxes = new Float64Array(this.nodes.length * 6);
+    }
+    this.fit();
+  }
+
+  /** The same mesh somewhere else */
+  moved(move: Move): Tree {
+    return new Tree(moved(this.triangles, move), this);
+  }
+
+  private split(from: number, to: number, middle: Float64Array): void {
+    const index = this.nodes.push({ from, to, second: -1 }) - 1;
+    if (to - from <= 4) return;
+    let axis = 0, widest = -1;
+    for (let k = 0; k < 3; k++) {
+      let low = Infinity, high = -Infinity;
+      for (let i = from; i < to; i++) { const m = middle[this.order[i] * 3 + k]; low = Math.min(low, m); high = Math.max(high, m); }
+      if (high - low > widest) { widest = high - low; axis = k; }
+    }
+    this.order.subarray(from, to).sort((a, b) => middle[a * 3 + axis] - middle[b * 3 + axis] || a - b);
+    const half = (from + to) >> 1;
+    this.split(from, half, middle);
+    this.nodes[index].second = this.nodes.length;
+    this.split(half, to, middle);
+  }
+
+  private fit(): void {
+    const { boxes, nodes, triangles: t, order } = this;
+    for (let n = nodes.length - 1; n >= 0; n--) {
+      const node = nodes[n], at = n * 6;
+      for (let k = 0; k < 3; k++) {
+        let low = Infinity, high = -Infinity;
+        if (node.second < 0) {
+          for (let i = node.from; i < node.to; i++) for (let j = 0; j < 3; j++) { const x = t[order[i] * 9 + j * 3 + k]; if (x < low) low = x; if (x > high) high = x; }
+        } else {
+          for (const child of [n + 1, node.second]) { low = Math.min(low, boxes[child * 6 + k]); high = Math.max(high, boxes[child * 6 + 3 + k]); }
+        }
+        boxes[at + k] = low;
+        boxes[at + 3 + k] = high;
+      }
+    }
+  }
+
+  /** Where a line enters (+1) and leaves (-1) the surface, or nothing if it runs through an edge */
+  private crossings(from: Vec, way: Vec): { at: number; turn: number }[] | undefined {
+    const hits: { at: number; turn: number }[] = [];
+    const stack = [0], { boxes, nodes, order, triangles } = this;
+    while (stack.length) {
+      const n = stack.pop()!;
+      let near = -Infinity, far = Infinity;
+      for (let k = 0; k < 3; k++) {
+        const low = boxes[n * 6 + k] - 1e-7, high = boxes[n * 6 + 3 + k] + 1e-7;
+        if (Math.abs(way[k]) < 1e-14) { if (from[k] < low || from[k] > high) far = -Infinity; continue; }
+        const a = (low - from[k]) / way[k], b = (high - from[k]) / way[k];
+        near = Math.max(near, Math.min(a, b));
+        far = Math.min(far, Math.max(a, b));
+      }
+      if (near > far) continue;
+      const node = nodes[n];
+      if (node.second >= 0) { stack.push(n + 1, node.second); continue; }
+      for (let i = node.from; i < node.to; i++) {
+        const t = order[i];
+        const a = sub(corner(triangles, t, 0), from), b = sub(corner(triangles, t, 1), from), c = sub(corner(triangles, t, 2), from);
+        // which side of each edge the line passes on, as signed volumes
+        const u = dot(way, cross(c, b)), v = dot(way, cross(a, c)), w = dot(way, cross(b, a));
+        if ((u > 0 || v > 0 || w > 0) && (u < 0 || v < 0 || w < 0)) continue;
+        const sum = u + v + w;
+        if (sum === 0) continue;
+        if (Math.min(Math.abs(u), Math.abs(v), Math.abs(w)) < 1e-9 * Math.abs(sum)) return undefined;
+        const normal = cross(sub(b, a), sub(c, a));
+        hits.push({ at: dot(normal, a) / dot(normal, way), turn: sum > 0 ? 1 : -1 });
+      }
+    }
+    return hits.sort((a, b) => a.at - b.at || b.turn - a.turn);
+  }
+
+  /** Material and air along a line, in millimeters from its start, with how many times each stretch is covered */
+  stretches(from: Vec, to: Vec): Stretch[] {
+    const whole = length(sub(to, from)), way = unit(sub(to, from));
+    const side = unit(cross(way, Math.abs(way[0]) < 0.6 ? [1, 0, 0] : [0, 1, 0])), other = cross(way, side);
+    for (let attempt = 0; attempt < 24; attempt++) {
+      // a line through an edge can count a face twice, so it steps aside by up to a few micrometers
+      const step = 2.1e-4 * attempt, angle = 2.399963 * attempt;
+      const hits = this.crossings(add(from, add(scale(side, step * Math.cos(angle)), scale(other, step * Math.sin(angle)))), way);
+      if (!hits) continue;
+      const sign = hits.reduce((sum, hit) => sum + hit.turn, 0);
+      if (sign !== 0) continue;
+      const out: Stretch[] = [];
+      let depth = 0, last = -Infinity;
+      for (const hit of [...hits, { at: Infinity, turn: 0 }]) {
+        const [a, b] = [Math.max(0, last), Math.min(whole, hit.at)];
+        if (b - a > 1e-6) {
+          if (out.length && out[out.length - 1].depth === depth) out[out.length - 1].to = b;
+          else out.push({ from: a, to: b, depth });
+        }
+        depth += hit.turn;
+        last = hit.at;
+      }
+      return out;
+    }
+    throw new Error(`the mesh is open along the line from ${from} to ${to}`);
+  }
+
+  /** How many times a point is covered: 1 in material, 0 in air */
+  depth(point: Vec): number {
+    const found = this.stretches(point, add(point, [0.00123, 0.00077, 0.00171]));
+    return found[0].depth;
+  }
+}
+
+/** One closed skin of a mesh */
+type Skin = { triangles: number[]; volume: number; tunnels: number };
+
+export type Body = { triangles: Triangles; tree: Tree; volume: number; tunnels: number; cavities: number };
+
+export type Solid = {
+  triangles: Triangles;
+  tree: Tree;
+  /** Edges that do not join exactly two triangles facing the same way */
+  openEdges: number;
+  bodies: Body[];
+};
+
+/** Joins equal corners, then finds the open edges and the separate bodies */
+export function solidOf(raw: Triangles): Solid {
+  const ids = new Map<string, number>();
+  const points: number[] = [];
+  const name = (at: number) => {
+    const key = `${raw[at]},${raw[at + 1]},${raw[at + 2]}`;
+    let id = ids.get(key);
+    if (id === undefined) { id = ids.size; ids.set(key, id); points.push(raw[at], raw[at + 1], raw[at + 2]); }
+    return id;
+  };
+  const faces: [number, number, number][] = [];
+  for (let at = 0; at < raw.length; at += 9) {
+    const face: [number, number, number] = [name(at), name(at + 3), name(at + 6)];
+    // rounding to 32 bits can squeeze a sliver flat, and its neighbors still meet without it
+    if (face[0] !== face[1] && face[1] !== face[2] && face[2] !== face[0]) faces.push(face);
+  }
+  if (faces.length === 0) throw new Error("the mesh has no area");
+  const triangles = new Float64Array(faces.length * 9);
+  faces.forEach((face, i) => face.forEach((id, j) => { for (let k = 0; k < 3; k++) triangles[i * 9 + j * 3 + k] = points[id * 3 + k]; }));
+
+  const parent = Int32Array.from(faces, (_, i) => i);
+  const root = (i: number): number => { while (parent[i] !== i) { parent[i] = parent[parent[i]]; i = parent[i]; } return i; };
+  const edges = new Map<number, { face: number; forward: boolean; uses: number; paired: boolean }>();
+  const total = ids.size;
+  faces.forEach((face, i) => face.forEach((a, j) => {
+    const b = face[(j + 1) % 3], forward = a < b;
+    const key = forward ? a * total + b : b * total + a;
+    const seen = edges.get(key);
+    if (!seen) { edges.set(key, { face: i, forward, uses: 1, paired: false }); return; }
+    seen.uses++;
+    if (seen.uses === 2 && seen.forward !== forward) seen.paired = true;
+    parent[root(i)] = root(seen.face);
+  }));
+  let openEdges = 0;
+  for (const edge of edges.values()) if (edge.uses !== 2 || !edge.paired) openEdges++;
+  const tree = new Tree(triangles);
+  if (openEdges > 0) return { triangles, tree, openEdges, bodies: [] };
+
+  const groups = new Map<number, number[]>();
+  faces.forEach((_, i) => { const r = root(i); const group = groups.get(r); if (group) group.push(i); else groups.set(r, [i]); });
+  const pick = (list: number[]) => { const out = new Float64Array(list.length * 9); list.forEach((t, i) => out.set(triangles.subarray(t * 9, t * 9 + 9), i * 9)); return out; };
+  const skins: Skin[] = [...groups.values()].map((list) => {
+    const corners = new Set(list.flatMap((i) => faces[i]));
+    // two cones that touch in one corner share a point but not a surface, so each fan around it counts
+    const fans = corners.size + extraFans(list, faces);
+    const euler = fans - (list.length * 3) / 2 + list.length;
+    return { triangles: list, volume: volumeOf(pick(list)), tunnels: (2 - euler) / 2 };
+  });
+  const outer = skins.filter((skin) => skin.volume > 0), inner = skins.filter((skin) => skin.volume <= 0);
+  const bodies = outer.map((skin) => ({ parts: [skin], tree: new Tree(pick(skin.triangles)) }));
+  for (const cavity of inner) {
+    // the smallest body around a cavity owns it
+    const point = corner(triangles, cavity.triangles[0], 0);
+    const owner = bodies.filter((body) => body.tree.depth(point) > 0).sort((a, b) => a.parts[0].volume - b.parts[0].volume)[0];
+    if (owner) owner.parts.push(cavity);
+    else bodies.push({ parts: [cavity], tree: new Tree(pick(cavity.triangles)) });
+  }
+  return {
+    triangles, tree, openEdges,
+    bodies: bodies.map(({ parts }) => {
+      const own = pick(parts.flatMap((skin) => skin.triangles));
+      return {
+        triangles: own, tree: new Tree(own), cavities: parts.length - 1,
+        volume: parts.reduce((sum, skin) => sum + skin.volume, 0), tunnels: parts.reduce((sum, skin) => sum + skin.tunnels, 0),
+      };
+    }).sort((a, b) => b.volume - a.volume),
+  };
+}
+
+function extraFans(list: number[], faces: [number, number, number][]): number {
+  const around = new Map<number, [number, number][]>();
+  for (const i of list) for (let j = 0; j < 3; j++) {
+    const id = faces[i][j], pair: [number, number] = [faces[i][(j + 1) % 3], faces[i][(j + 2) % 3]];
+    const seen = around.get(id);
+    if (seen) seen.push(pair); else around.set(id, [pair]);
+  }
+  let extra = 0;
+  for (const pairs of around.values()) {
+    const next = new Map(pairs);
+    let fans = 0;
+    while (next.size) { fans++; let at = next.keys().next().value!; while (next.has(at)) { const to = next.get(at)!; next.delete(at); at = to; } }
+    extra += fans - 1;
+  }
+  return extra;
+}
+
+export type Section = {
+  area: number;
+  outlines: number;
+  holes: number;
+  /** How many holes each outline has, in order along the first of x, y, z that lies in the cut */
+  holesInEach: number[];
+  low: Vec;
+  high: Vec;
+};
+
+/** Cuts a mesh with the plane where one coordinate has a value */
+export function sectionOf(t: Triangles, axis: 0 | 1 | 2, value: number): Section {
+  const [u, v] = [(axis + 1) % 3, (axis + 2) % 3];
+  const next = new Map<string, { to: string; a: [number, number]; b: [number, number] }>();
+  for (let i = 0; i < t.length / 9; i++) {
+    const p = [corner(t, i, 0), corner(t, i, 1), corner(t, i, 2)];
+    // a corner in the plane counts as above it, so every triangle is crossed twice or not at all
+    const above = p.map((q) => q[axis] >= value);
+    const ends: Partial<Record<"up" | "down", { key: string; at: [number, number] }>> = {};
+    for (let j = 0; j < 3; j++) {
+      const k = (j + 1) % 3;
+      if (above[j] === above[k]) continue;
+      const [low, high] = above[j] ? [p[k], p[j]] : [p[j], p[k]];
+      const s = (value - low[axis]) / (high[axis] - low[axis]);
+      ends[above[k] ? "up" : "down"] = { key: `${low}|${high}`, at: [low[u] + s * (high[u] - low[u]), low[v] + s * (high[v] - low[v])] };
+    }
+    if (ends.up && ends.down) next.set(ends.down.key, { to: ends.up.key, a: ends.down.at, b: ends.up.at });
+  }
+  const loops: { area: number; points: [number, number][] }[] = [];
+  const low: Vec = [Infinity, Infinity, Infinity], high: Vec = [-Infinity, -Infinity, -Infinity];
+  let whole = 0;
+  while (next.size) {
+    let area = 0;
+    const points: [number, number][] = [];
+    let key = next.keys().next().value!;
+    for (let step = next.get(key); step; step = next.get(key)) {
+      next.delete(key);
+      area += (step.a[0] * step.b[1] - step.a[1] * step.b[0]) / 2;
+      points.push(step.a);
+      key = step.to;
+    }
+    whole += area;
+    // a plane that grazes a rounding leaves specks that are no outline
+    if (Math.abs(area) < 1e-3) continue;
+    loops.push({ area, points });
+    for (const p of points) { low[u] = Math.min(low[u], p[0]); high[u] = Math.max(high[u], p[0]); low[v] = Math.min(low[v], p[1]); high[v] = Math.max(high[v], p[1]); }
+  }
+  low[axis] = high[axis] = value;
+  const first = axis === 0 ? 0 : u === 0 ? 0 : 1;
+  const start = (loop: { points: [number, number][] }) => loop.points.reduce((least, p) => Math.min(least, p[first]), Infinity);
+  const outlines = loops.filter((loop) => loop.area > 0).sort((a, b) => start(a) - start(b)), holes = loops.filter((loop) => loop.area < 0);
+  const holesInEach = outlines.map(() => 0);
+  for (const hole of holes) {
+    const owner = outlines.map((outline, i) => ({ outline, i })).filter(({ outline }) => encloses(outline.points, hole.points[0])).sort((a, b) => a.outline.area - b.outline.area)[0];
+    if (owner) holesInEach[owner.i]++;
+  }
+  return { area: whole, outlines: outlines.length, holes: holes.length, holesInEach, low, high };
+}
+
+function encloses(loop: [number, number][], [x, y]: [number, number]): boolean {
+  let inside = false;
+  loop.forEach(([ax, ay], i) => {
+    const [bx, by] = loop[(i + 1) % loop.length];
+    if (ay > y !== by > y && x < ax + ((y - ay) / (by - ay)) * (bx - ax)) inside = !inside;
+  });
+  return inside;
+}
+
+/** Points spread evenly over the surface, each with the way out */
+export function* surfacePoints(t: Triangles, count: number): Generator<{ point: Vec; out: Vec }> {
+  const areas = Array.from({ length: t.length / 9 }, (_, i) => length(facing(t, i)) / 2);
+  const whole = areas.reduce((a, b) => a + b, 0);
+  let i = 0, before = 0;
+  for (let n = 0; n < count; n++) {
+    const target = ((n + 0.5) / count) * whole;
+    while (i < areas.length - 1 && before + areas[i] < target) before += areas[i++];
+    let r = (n * 0.7548776662466927 + 0.137) % 1, s = (n * 0.5698402909980532 + 0.291) % 1;
+    if (r + s > 1) { r = 1 - r; s = 1 - s; }
+    const [a, b, c] = [corner(t, i, 0), corner(t, i, 1), corner(t, i, 2)];
+    yield { point: add(a, add(scale(sub(b, a), r), scale(sub(c, a), s))), out: unit(facing(t, i)) };
+  }
+}
+
+/** The share of the surface, from 0 to 1, with less than `limit` of material straight below it */
+export function thinShare(solid: Solid, limit: number, count: number): number {
+  let thin = 0, asked = 0;
+  for (const { point, out } of surfacePoints(solid.triangles, count)) {
+    const from = sub(point, scale(out, 1e-3));
+    const first = solid.tree.stretches(from, sub(from, scale(out, limit)))[0];
+    asked++;
+    if (first.depth > 0 && first.to < limit - 2e-3) thin++;
+  }
+  return thin / asked;
+}
+
+/** The area that hangs more than `limit` degrees from upright, without the underside on the bed */
+export function hangingArea(t: Triangles, limit: number): number {
+  const floor = boundsOf(t).low[2], steep = -Math.sin((limit * Math.PI) / 180);
+  let sum = 0;
+  for (let i = 0; i < t.length / 9; i++) {
+    const out = facing(t, i), size = length(out);
+    if (size === 0 || out[2] / size >= steep) continue;
+    if ([0, 1, 2].every((j) => corner(t, i, j)[2] < floor + 0.05)) continue;
+    sum += size / 2;
+  }
+  return sum;
+}
+
+/** The area that lies on the bed */
+export function bedArea(t: Triangles): number {
+  const floor = boundsOf(t).low[2];
+  let sum = 0;
+  for (let i = 0; i < t.length / 9; i++) if ([0, 1, 2].every((j) => corner(t, i, j)[2] < floor + 0.05)) sum += Math.max(0, -facing(t, i)[2]) / 2;
+  return sum;
+}

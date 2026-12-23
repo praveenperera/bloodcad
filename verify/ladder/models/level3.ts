@@ -1,0 +1,97 @@
+import { block, brep, common, cut, join, model, prismY, rod, slide, type Shape } from "./kit.ts";
+
+const { unwrap } = brep;
+
+/** The ridge of the jar thread, on the outside of `root` or pointing inward from it */
+function ridge(root: number, inward: boolean, from: number): Shape {
+  return slide(unwrap(brep.thread({ radius: root, pitch: 4, height: 10, depth: 1.5, toothHalfWidth: 1.3, crest: 0.4, inward, sectionsPerTurn: 24 })), 0, 0, from);
+}
+/** Four slanted sides between a rectangle at z = a and one at z = b */
+function tapered(x: number, y: number, a: number, x2: number, y2: number, b: number): Shape {
+  const at = (w: number, d: number, z: number) => (brep.drawRectangle(w, d).sketchOnPlane("XY", z) as any);
+  return at(x, y, a).loftWith([at(x2, y2, b)], { ruled: true });
+}
+const alongY = (radius: number, from: number, to: number, x = 0, z = 6) => rod(radius, to - from, [x, from, z], [0, 1, 0]);
+
+export const level3 = {
+  "screw-jar": model<"no thread" | "tight thread">({
+    build: (flaw) => {
+      const shell = cut(join(rod(30, 36), rod(26, 50)), rod(23.5, 60, [0, 0, 3]));
+      const cap = cut(rod(32, 16, [0, 0, 37.4]), rod(flaw === "tight thread" ? 27.6 : 28, 13.01, [0, 0, 37.39]));
+      const lid = flaw === "no thread" ? cap : join(cap, ridge(flaw === "tight thread" ? 27.6 : 28, true, 40.5));
+      return { jar: join(shell, ridge(26, false, 38.5)), lid };
+    },
+    flaws: {
+      "no thread": { what: "the lid has no thread", caughtBy: ["volume: lid", "blocked: lid holds"] },
+      "tight thread": { what: "the thread of the lid is 0.4 mm too tight", caughtBy: ["volume: lid", "gap: thread, closed", "free: lid unscrews"] },
+    },
+  }),
+  "snap-cover": model<"no hooks" | "fused">({
+    build: (flaw) => {
+      const spread = flaw === "fused" ? 0.3 : 0;
+      const frame = cut(block([-30, -15, 0], [30, 15, 8]), ...[-1, 1].map((s) => block(s < 0 ? [-20.3, -4.3, -1] : [16.2, -4.3, -1], s < 0 ? [-16.2, 4.3, 9] : [20.3, 4.3, 9])));
+      const arm = (s: number) => prismY((flaw === "no hooks" ? [[18, 9], [18, -4.2], [20, -4.2], [20, 9]] : [[18, 9], [18, -4.2], [20 + spread, -4.2], [21.5, -2.2], [21.5, -0.2], [20 + spread, -0.2], [20 + spread, 9]]).map(([x, z]) => [s * x, z] as [number, number]), -4, 4);
+      return { frame, cover: join(block([-30, -15, 8.2], [30, 15, 11.2]), arm(1), arm(-1)) };
+    },
+    flaws: {
+      "no hooks": { what: "the arms have no hooks", caughtBy: ["volume: cover", "line: hooks", "blocked: cover holds"] },
+      fused: { what: "the arms touch the ends of the slots", caughtBy: ["line: arms", "gap: cover in frame"] },
+    },
+  }),
+  "ribbed-cover": model<"no ribs" | "thin walls">({
+    build: (flaw) => {
+      const t = flaw === "thin walls" ? 1.2 : 2, z = (h: number) => (12 * h) / 32;
+      const inside = (from: number, to: number) => tapered(120 - 2 * t - z(from), 80 - 2 * t - z(from), from, 120 - 2 * t - z(to), 80 - 2 * t - z(to), to);
+      const shell = cut(tapered(120, 80, 0, 108, 68, 32), inside(-1, 29.6));
+      if (flaw === "no ribs") return { part: shell };
+      const grid = join(block([-60, -0.8, 23.6], [60, 0.8, 30.5]), ...[-25, 0, 25].map((x) => block([x - 0.8, -40, 23.6], [x + 0.8, 40, 30.5])));
+      return { part: join(shell, common(grid, tapered(118 - z(22), 78 - z(22), 22, 118 - z(31), 78 - z(31), 31))) };
+    },
+    flaws: {
+      "no ribs": { what: "the ribs are missing", caughtBy: ["volume: part", "section: ribs", "line: ribs across", "line: rib depth", "line: rib along the length"] },
+      "thin walls": { what: "the walls are 1.2 mm thick", caughtBy: ["volume: part", "section: walls", "section: ribs", "line: side walls", "line: ribs across", "line: rib along the length", "thin: part"] },
+    },
+  }),
+  "pin-hinge": model<"thick pin" | "fused barrels">({
+    build: (flaw) => {
+      const pitch = 12.1, long = flaw === "fused barrels" ? 12.1 : 11.6;
+      const leaf = (side: 1 | -1, places: number[]) => {
+        const barrels = places.map((i) => { const y = -30 + pitch * i, end = Math.min(30, y + long); return join(alongY(6, y, end), block([side < 0 ? -7 : 0, y, 0], [side < 0 ? 0 : 7, end, 4])); });
+        const flat = block(side < 0 ? [-36, -30, 0] : [6.5, -30, 0], side < 0 ? [-6.5, 30, 4] : [36, 30, 4]);
+        return cut(join(flat, ...barrels), alongY(2.7, -31, 31), ...[-18, 18].map((y) => rod(2.25, 6, [side * 22, y, -1])));
+      };
+      return { left: leaf(-1, [0, 2, 4]), right: leaf(1, [1, 3]), pin: join(alongY(flaw === "thick pin" ? 2.7 : 2.5, -30, 31), alongY(4.5, 30.2, 32.2)) };
+    },
+    flaws: {
+      "thick pin": { what: "the pin is as thick as its hole", caughtBy: ["volume: pin", "gap: pin in the right leaf", "gap: pin in the left leaf", "free: right leaf swings", "free: pin slides out"] },
+      "fused barrels": { what: "the barrel sections touch", caughtBy: ["volume: right", "line: barrel sections of the left leaf", "line: barrel sections of the right leaf", "gap: between the leaves", "free: right leaf swings"] },
+    },
+  }),
+  "pull-handle": model<"no holes" | "square">({
+    build: (flaw) => {
+      const pen = brep.draw([-48, 2]).lineTo([-48, 14]);
+      const path = flaw === "square"
+        ? brep.draw([-48, 2]).lineTo([-48, 30]).lineTo([48, 30]).lineTo([48, 2]).done()
+        : pen.threePointsArcTo([-32, 30], [-32 - 16 * Math.SQRT1_2, 14 + 16 * Math.SQRT1_2]).lineTo([32, 30]).threePointsArcTo([48, 14], [32 + 16 * Math.SQRT1_2, 14 + 16 * Math.SQRT1_2]).lineTo([48, 2]).done();
+      const bar = (path.sketchOnPlane("XZ") as any).sweepSketch((plane: any, origin: any) => brep.sketchEllipse(5, 8, { plane, origin }), flaw === "square" ? { transitionMode: "right" } : {});
+      const feet = [-48, 48].map((x) => rod(12, 5, [x, 0, 0]));
+      const whole = join(bar, ...feet);
+      return { part: flaw === "no holes" ? whole : cut(whole, ...[-48, 48].map((x) => rod(1.7, 15, [x, 0, -1]))) };
+    },
+    flaws: {
+      "no holes": { what: "the screw holes are missing", caughtBy: ["volume: part", "section: feet", "line: screw hole depth"] },
+      square: { what: "the bar turns at square corners", caughtBy: ["volume: part", "line: screw hole depth", "line: thickness in the bend", "points: round bends"] },
+    },
+  }),
+  // brepjs takes `flankThinning` off each side of a tooth, so half of what the request says
+  "gear-pair": model<"no play" | "wrong count">({
+    build: (flaw) => {
+      const gear = (teeth: number, bore: number) => (unwrap(brep.makeExternalGear({ teeth, moduleSize: 2, thickness: 10, bore, flankThinning: flaw === "no play" ? 0 : 0.075, clearance: 0.25, samples: 12 })) as any).solid;
+      return { small: gear(18, 6), large: slide(gear(flaw === "wrong count" ? 31 : 30, 8), 48, 0, 0) };
+    },
+    flaws: {
+      "no play": { what: "the teeth have their full thickness, so they rub", caughtBy: ["gap: between the teeth", "free: gears turn together"] },
+      "wrong count": { what: "the large gear has 31 teeth", caughtBy: ["bounds: large", "volume: large", "gap: between the teeth", "free: gears turn together"] },
+    },
+  }),
+};
