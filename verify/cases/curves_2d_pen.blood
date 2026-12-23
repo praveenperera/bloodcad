@@ -142,7 +142,7 @@ fn flat_single_curves() -> Found fails { Refused } {
     let q = cut[1].at(0.5)
     Found.new().value("point", .Point([p.x, p.y, 0.0])).value("tangent", .Point([h.x, h.y, 0.0]))
         .value("distance", .Distance(on.distance)).value("second-half", .Point([q.x, q.y, 0.0]))
-        .value("box", .Bounds([b.low().x, b.low().y, 0.0, b.high().x, b.high().y, 0.0]))
+        .value("box", .Bounds([b.low.x, b.low.y, 0.0, b.high.x, b.high.y, 0.0]))
 }
 fn flat_curves_meet() -> Found fails { Refused } {
     let c = need(try cad.Curve.bezier(flat_at(0.0, 0.0), flat_at(1.0, 3.0), flat_at(4.0, -2.0), flat_at(5.0, 1.0)))?

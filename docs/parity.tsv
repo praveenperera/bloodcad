@@ -332,7 +332,7 @@ curves-2d	printing	typeCurve2d	2d/curve2dGeometryFns	done	cad.Curve.kind; cad.Cu
 curves-2d	printing	Drawing.approximate(options){continuity maxSegments tolerance}	2d/lib/approximations	done	cad.Drawing.as_arcs	case:curves-2d/as-arcs; cad.a drawing can do with lines and arcs	tolerance and the most segments, for the whole drawing; the arcs always run smoothly into each other, so there is no continuity to set
 curves-2d	printing	BoundingBox2d	2d/lib/boundingBox2d	done	cad.Bounds2	case:curves-2d/boxes	
 curves-2d	printing	BoundingBox2d.add	2d/lib/boundingBox2d	done	cad.Bounds2.join	case:curves-2d/boxes	
-curves-2d	printing	BoundingBox2d.bounds	2d/lib/boundingBox2d	done	cad.Bounds2.low; cad.Bounds2.high	case:curves-2d/boxes	
+curves-2d	printing	BoundingBox2d.bounds	2d/lib/boundingBox2d	done	cad.Bounds2	case:curves-2d/boxes	
 curves-2d	printing	BoundingBox2d.center	2d/lib/boundingBox2d	done	cad.Bounds2.center	case:curves-2d/boxes	
 curves-2d	printing	BoundingBox2d.containsPoint	2d/lib/boundingBox2d	done	cad.Bounds2.holds	case:curves-2d/boxes	
 curves-2d	printing	BoundingBox2d.height	2d/lib/boundingBox2d	done	cad.Bounds2.height	case:curves-2d/boxes	
