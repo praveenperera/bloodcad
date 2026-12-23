@@ -97,21 +97,84 @@ pub fn Nozzle.texture(n: Nozzle, texture: Texture, face: PrintedFace) -> Texture
 }
 
 /// The highest of the heights within a radius in cells around each corner, or the lowest for a `sign` of -1
+///
+/// Heights between the corners are blends, so the highest one lies on a corner or on the rim of the circle.
+/// The rim is looked at where it crosses the lines of the net, and at eight points when it lies within a cell
 fn TextureNet.outermost(t: TextureNet, radius: V2, sign: f64) -> TextureNet {
-    let around: Vec<V2> = [v2(0.0, 0.0)]
+    let (columns, rows) = (t.columns(), t.up + 1)
+    // half the width of the circle on each line above its middle, and half its height on each line beside it
+    let (wide, tall) = (nozzle_chords(radius.y, radius.x, t.up), nozzle_chords(radius.x, radius.y, t.across))
+    let rim: Vec<V2> = []
     for turn in 0..NOZZLE_CELLS {
         let (s, c) = std.f64.sin_cos(std.f64.TAU * turn.to_f64() / NOZZLE_CELLS.to_f64())
-        around.push(v2(c * radius.x, s * radius.y))
+        rim.push(v2(c * radius.x, s * radius.y))
     }
-    let heights: Vec<f64> = []
-    for j in 0..(t.up + 1) {
-        for i in 0..t.columns() {
-            let best = std.f64.NEG_INFINITY
-            for d in around { best = best.max(sign * t.between(i.to_f64() + d.x, j.to_f64() + d.y)) }
-            heights.push(sign * best)
+    for (x, y) in [(1.0f64, 1.0f64), (-1.0, 1.0), (1.0, -1.0), (-1.0, -1.0)] {
+        for j in 1..wide.len() { rim.push(v2(x * wide[j], y * j.to_f64())) }
+        for i in 1..tall.len() { rim.push(v2(x * i.to_f64(), y * tall[i])) }
+    }
+    let best: Vec<f64> = []
+    for j in 0..rows {
+        for i in 0..columns {
+            let most = std.f64.NEG_INFINITY
+            for d in rim { most = most.max(sign * t.between(i.to_f64() + d.x, j.to_f64() + d.y)) }
+            best.push(most)
         }
     }
-    TextureNet { heights, ..t }
+    for from in 0..rows {
+        let row: Vec<f64> = [sign * t.at(i, from) for i in 0..columns]
+        for d in 0..wide.len() {
+            let reached: Vec<u64> = []
+            if from + d < rows { reached.push(from + d) }
+            if d > 0 && from >= d { reached.push(from - d) }
+            if reached.is_empty() { continue }
+            let high = nozzle_highest(row, std.f64.floor(wide[d]).to_u64(), t.closes)
+            for j in reached { for i in 0..columns { best[j * columns + i] = best[j * columns + i].max(high[i]) } }
+        }
+    }
+    TextureNet { heights: [sign * h for h in best], ..t }
+}
+
+/// Half the length of the chords of an ellipse at each whole step from its middle, for `most` steps or less
+fn nozzle_chords(reach: f64, half: f64, most: u64) -> Vec<f64> {
+    let out: Vec<f64> = []
+    for j in 0..(most + 1) {
+        let share = j.to_f64() / reach
+        if share > 1.0 { break }
+        out.push(half * (1.0 - share * share).sqrt())
+    }
+    out
+}
+
+/// The highest number up to `reach` places away from each one, where a row that `closes` starts anew at its end
+fn nozzle_highest(row: [f64], reach: u64, closes: bool) -> Vec<f64> {
+    let n = row.len()
+    let out: Vec<f64> = []
+    if 2 * reach + 1 >= n && closes {
+        let most = std.f64.NEG_INFINITY
+        for h in row { most = most.max(h) }
+        for _ in 0..n { out.push(most) }
+        return out
+    }
+    // places that may still be the highest, each lower than the one before. Those of a closed row are
+    // counted from one row earlier
+    let (before, after): (u64, u64) = if closes { (reach, reach) } else { (0, 0) }
+    let open: Vec<(u64, f64)> = []
+    let first: u64 = 0
+    for k in 0..(before + n + after + reach) {
+        if k < before + n + after {
+            let h = row[(k + n - before) % n]
+            while open.len() > first && open[open.len() - 1].1 <= h { let _ = open.try_pop() }
+            open.push((k, h))
+        }
+        // the window around place i ends here
+        if k < before + reach { continue }
+        let i = k - before - reach
+        if i >= n { break }
+        while open[first].0 + reach < before + i { first += 1 }
+        out.push(open[first].1)
+    }
+    out
 }
 
 /// The height between the corners. Beyond an edge the map goes on as it ends, or starts anew around the part
