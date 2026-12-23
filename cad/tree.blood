@@ -64,6 +64,13 @@ fn BoxTree.split(mut t: BoxTree, first: u64, end: u64) -> Bounds {
     bounds
 }
 
+/// A whole number that grows with x, as those sort faster than positions
+fn rank_of(x: f64) -> u64 {
+    // adding 0 makes one zero of both
+    let bits = std.f64.to_bits(x + 0.0)
+    if bits >> 63 == 1 { ~bits } else { bits | 1 << 63 }
+}
+
 /// Orders by position and then by number, so equal positions keep a fixed order
 fn by_key(a: (f64, u64), b: (f64, u64)) -> Ordering {
     if a.0 < b.0 { .Less } else if a.0 > b.0 { .Greater } else { a.1.cmp(b.1) }
