@@ -86,6 +86,23 @@ has a modifier block, open the object in the list and right-click the part
 inside it. The new file must hold only one part, or OrcaSlicer says "Unable to
 replace with more than one volume".
 
+## From the command line
+
+OrcaSlicer also slices without a window. `verify/orca/check.sh FILE.3mf` does it for the files of `print`, in Docker, and
+`./bloodcad.sh ready` calls it for you. For another bed than 256 x 256 mm, pass it as in `--bed 220x220x250`, or plates after
+the first one lie in the wrong place.
+
+With your own call of OrcaSlicer, `--arrange` decides where a part goes. We sliced a part around the origin, as an STL file from
+`parts/` is:
+
+| | Result |
+| --- | --- |
+| `--arrange 0` | Refused: "The plate has nothing to slice: it is empty, or no object on it is both printable and fully inside the print volume." The part keeps its place, and an origin at its middle is the front left corner of the bed, so most of the part is off it |
+| `--arrange 1`, or without `--arrange` | Sliced. OrcaSlicer moves the part onto the bed itself |
+
+So give OrcaSlicer the 3MF file, whose parts lie on the bed already and which needs `--arrange 0` to keep them there. For an STL
+file, leave `--arrange` out.
+
 ## Several filaments
 
 We loaded one filament and opened files with slots up to 4.

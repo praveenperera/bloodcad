@@ -5,15 +5,18 @@ model the same commands, including one that builds the parts, checks them, and w
 
 ## Start
 
-Copy the starter (a box with a lid) and give it your own name. Use one lowercase word, such as `mybox`, and describe
-what you are making in `id` and `about`:
+`./bloodcad.sh new mybox` starts one in a folder of your own, from a box with a lid, and `./bloodcad.sh ready mybox` runs
+everything before a print. [agents.md](agents.md#start) has both from the first command. Say what you are making in `id` and
+`about` of `mybox/main.blood`.
+
+In a clone of this repository, or in any other Blood workspace, you can do the same by hand:
 
 ```sh
 . scripts/env.sh                                  # puts Blood on the PATH, in this shell only
 cp -r models/starter models/mybox
 sed -i 's/starter/mybox/g' models/mybox/*.blood
 mkdir -p build
-blood build mybox.main --dev -o build/mybox
+blood build mybox.main --release -o build/mybox
 build/mybox export --out out/mybox
 ```
 
@@ -35,8 +38,8 @@ and `pictures/parts/base.png` shows one part oriented for printing with a cross-
 orange. When a picture shows a problem, `export` prints a line starting with `look at`. That is not a failed check: a
 press-fit pair, for instance, shows as a collision. [pictures.md](pictures.md) explains how to read the pictures.
 
-The first build takes about 11 seconds of CPU time, and later ones about 2. On a busy
-machine you may wait a minute. Changing a size needs no rebuild:
+The first build takes about a minute of CPU time, and later ones about 5 seconds. On a busy
+machine you may wait longer. Changing a size needs no rebuild:
 
 ```sh
 build/mybox export width=80 --out out/mybox
@@ -46,6 +49,9 @@ File names and part order stay the same, so "Reload from disk" in OrcaSlicer put
 the place of the old one.
 
 ## Commands
+
+Every model is a program with these commands. `./bloodcad.sh check mybox width=80` builds it and calls the second one, and
+`ready` calls the third. Both pass on all values and options.
 
 | Command | What it does |
 | --- | --- |
@@ -64,25 +70,22 @@ the place of the old one.
 
 ### Dev or release
 
-Make the first build with `--dev`. When you iterate on the program and run `check` repeatedly, build with
-`--release`. Both options write the same files, but a release build runs three to nine times faster:
+Build with `--release`, unless you need `dbg`, which prints nothing there. `./bloodcad.sh` does so by itself, and when a test
+fails it runs the test once more with `--dev`, so that `dbg` shows its values. Both builds write the same files, but a release
+build runs three to twelve times faster:
 
-| | Dev | Release |
+| Processor time | Dev | Release |
 | --- | --- | --- |
-| First build, processor time | 20 s | 76 s |
-| Build after a change, processor time | 1 to 2 s | 2 to 4 s |
-| Build after a change, time you wait | 0.5 to 3 s | 1 to 4 s |
-| `check` of a lattice of 64 bars, processor time | 34 s | 9 s |
+| First build | 18 s | 60 s |
+| Build after a change | 3 s | 5 s |
+| `check` of a lattice of 64 bars | 34 s | 9 s |
 | `check` of a gearbox of five gears | 19 s | 4 s |
 | `check` of a grille with 1,129 holes | 14 s | 4 s |
 | `check` of a crank with its movement | 18 s | 2 s |
 
-After a change to the lattice, the new verdict takes about 10 seconds instead of 37. These times are from a busy machine,
-where the first build was a program with 31 models.
-
-`--dev` stays the better choice for the first build, for a program that runs only once, and as long as `check` takes no
-more than a second or two. It is also required for `dbg`, which prints nothing in a release build. Passing a dimension on the
-command line, such as `check width=80`, needs no rebuild at all. `export` prints nothing until it finishes.
+In one real project, the tests of a part took 108 s in dev and 9 s in release. So the 40 seconds that the first release
+build takes longer come back after a few runs, or at once with a slow test. Dev is the better choice for a small program
+that you run only once. Passing a dimension on the command line, such as `check width=80`, needs no rebuild at all. `export` prints nothing until it finishes.
 
 The exit status is 0 when all checks pass, 1 when a check fails or a file cannot be written, and 2 when a
 value or the command line is wrong. Errors and the list of written files go to stderr, and everything else goes to stdout.
@@ -770,6 +773,8 @@ are optional. Values are numbers, `true`, `false`, or strings with a unit:
 build/mybox export --file models/mybox/variants.json --out out/mybox-sizes
 ```
 
+In a folder of your own: `./bloodcad.sh ready mybox --file mybox/variants.json`, which writes to `mybox/print/`.
+
 Each variant gets a folder with its name, here `out/mybox-sizes/small/` and `out/mybox-sizes/large/`, with the same
 file names in each.
 
@@ -900,8 +905,10 @@ test "a wall that leaves no room is refused" {
 ```
 
 ```sh
-blood test mybox --timeout 300
+blood test mybox --release --timeout 300
 ```
+
+`./bloodcad.sh test mybox` runs the same.
 
 | Call | Gives |
 | --- | --- |
@@ -915,10 +922,9 @@ Both take a second argument for a custom printer from `kit.Printer.parse(text)?`
 `kit.files_of<Sizes>()?` (with `std.sys.Host` in `provide`) or from `kit.File.new(path, bytes)`.
 
 - **Time limit.** Each test times out after 30 seconds, which a large model or busy machine can exceed. `--timeout 300`
-  raises the limit. `--release` speeds up test execution but compiles longer (78 s instead of 16 s for one model), so it only
-  pays off for long-running tests such as [motion](mechanisms.md#motion).
+  raises the limit. A dev build runs the same tests up to twelve times slower, so go there only for `dbg`.
 - **A name shared with `cad`**, such as `chain`, fails with `ambiguous`. Pass the path instead: `blood test models/chain`.
-- **Values from a release build.** `dbg` prints nothing there, and a test cannot write with `std.sys.Stdio`. But an `assert` that
+- **Values from a release build.** `dbg` prints nothing there, so build with `--dev` to see it, as `./bloodcad.sh test` does after a failure. A test cannot write with `std.sys.Stdio`. But an `assert` that
   fails prints both sides, so `assert part.volume() == -1.0` shows the volume. Take it out again afterward.
 - **A helper calling `kit.make`** needs `kit.Error, kit.Problems` after `fails`.
 - **`returned error unknown (tag 2)`** means a `?` in the test failed, and Blood does not report which error. For a model,
@@ -934,7 +940,7 @@ Both take a second argument for a custom printer from `kit.Printer.parse(text)?`
 ## In a workspace of your own
 
 Models can live outside this repository, with this repository placed in a sibling folder.
-[agents.md](agents.md#in-your-own-workspace) has the commands.
+[agents.md](agents.md#start) has the command that sets this up, and [what it writes](agents.md#by-hand).
 
 ## Limits
 
