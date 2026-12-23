@@ -3,6 +3,8 @@
 These operations change a solid or make one from outlines. Each is proven before
 it is returned: the surface is closed, faces outward, and neither crosses nor
 folds onto itself. What cannot be built that way fails with a `FeatureError`.
+A small change to a large part is proven where it changed something. A flaw that the
+part had elsewhere stays, and `stl_file` refuses it if a file cannot hold it.
 Faces that a feature leaves alone keep their [face
 numbers](design.md#names-that-survive-an-edit).
 

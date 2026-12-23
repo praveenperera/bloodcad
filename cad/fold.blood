@@ -35,8 +35,13 @@ fn Facet.is_needle(f: Facet) -> bool { f.height <= 1.5 * f.deep }
 /// do is a fold only if its surface lies on itself somewhere. A face that consists of nothing but needles
 /// is missed
 fn folded_at(facets: [Facet], pair: [u64]) -> Option<V3> {
-    let is_needle = [f.is_needle() for f in facets]
     let (shell, count) = shells_of(pair)
+    folded_among(facets, pair, shell, count)
+}
+
+/// The same for triangles whose surfaces are known, by the number of the surface of each and how many there are
+fn folded_among(facets: [Facet], pair: [u64], shell: [u64], count: u64) -> Option<V3> {
+    let is_needle = [f.is_needle() for f in facets]
     let has_turned: Vec<bool> = Vec.filled(count, false)
     for h in 0..pair.len() {
         let (t, u) = (h / 3, pair[h] / 3)
