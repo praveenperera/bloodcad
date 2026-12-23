@@ -1,0 +1,122 @@
+namespace cad
+
+/// Why the outline of a face cannot be taken
+@derive(Copy, Eq, std.Show) pub enum FaceOutlineError {
+    /// No face within 0.01 mm of the place
+    NoFace
+    /// The place lies on an edge or a corner, or the selection holds several faces
+    SeveralFaces
+    /// A curved selection
+    NotFlat
+}
+
+/// The outer edge of a flat face, drawn in the plane of the face
+pub struct FaceOutline {
+    priv plane: Plane
+    priv outline: Loop
+}
+
+/// The plane of the face, which looks out of the solid. `Affine.onto` brings a shape there
+pub fn FaceOutline.plane(f: FaceOutline) -> Plane { f.plane }
+/// The outer edge in the coordinates of the plane, counterclockwise. Openings in the face are left out
+pub fn FaceOutline.outline(f: FaceOutline) -> view Loop { f.outline }
+
+/// Draws the outer edge of the flat face at a place on the surface. brepjs calls this `drawFaceOutline`
+///
+/// The drawing starts from the point of the plane nearest to the world origin, and its x direction is
+/// that of `Plane.facing`. A curved surface consists of flat facets here, so a place on one gives the
+/// outline of its facet
+pub fn Solid.face_outline_at(s: Solid, at: V3) -> FaceOutline fails { FaceOutlineError, ShapeError } {
+    let near: Vec<u64> = []
+    for t in 0..s.triangle_count() {
+        let (a, b, c) = (s.corner(3 * t), s.corner(3 * t + 1), s.corner(3 * t + 2))
+        if point_gap2(at, a, b, c) < PICK * PICK { near.push(t) }
+    }
+    if near.is_empty() { fail .NoFace }
+    let seed = s.widest_of(near)
+    let plane = s.face_plane(seed)?
+    let face = s.face_around(seed) { t => s.lies_in(t, plane) }
+    if near.any({ t => !face.contains(t) }) { fail .SeveralFaces }
+    s.outline_of(face, plane)?
+}
+
+/// Draws the outer edge of a chosen flat face. Faces that share an edge in one plane count as one
+pub fn Solid.face_outline(s: Solid, chosen: ChosenFaces) -> FaceOutline fails { FaceOutlineError, ShapeError } {
+    let triangles = chosen.triangles_on(s)?
+    let seed = s.widest_of(triangles)
+    let plane = s.face_plane(seed)?
+    if triangles.any({ t => !s.lies_in(t, plane) }) { fail .NotFlat }
+    let wanted: Set<u64> = Set.new()
+    for t in triangles { wanted.insert(t) }
+    let face = s.face_around(seed) { t => wanted.contains(t) }
+    if face.len() != wanted.len() { fail .SeveralFaces }
+    s.outline_of(face, plane)?
+}
+
+/// The largest of some triangles, whose normal is the most exact
+fn Solid.widest_of(s: Solid, triangles: [u64]) -> u64 {
+    let best = triangles[0]
+    for t in triangles { if s.normal(t).len() > s.normal(best).len() { best = t } }
+    best
+}
+
+fn Solid.face_plane(s: Solid, t: u64) -> Plane fails { ShapeError } {
+    let normal = Direction.new(s.normal(t))?
+    Plane.facing(normal.vector().times(s.corner(3 * t).dot(normal.vector())), normal)?
+}
+
+fn Solid.lies_in(s: Solid, t: u64, plane: Plane) -> bool {
+    let n = plane.normal().vector()
+    for h in (3 * t)..(3 * t + 3) { if s.corner(h).minus(plane.origin()).dot(n).abs() > LEVEL { return false } }
+    s.normal(t).dot(n) > 0.0
+}
+
+/// Every triangle that can be reached from one through others that belong
+fn Solid.face_around(s: Solid, seed: u64, belongs: |u64| -> bool) -> Set<u64> {
+    let face: Set<u64> = Set.new()
+    face.insert(seed)
+    let open: Vec<u64> = [seed]
+    while open.try_pop() is .Some(t) {
+        for h in (3 * t)..(3 * t + 3) {
+            let next = s.pair[h] / 3
+            if !face.contains(next) && belongs(next) {
+                face.insert(next)
+                open.push(next)
+            }
+        }
+    }
+    face
+}
+
+/// The boundary that runs counterclockwise is the outer one, and all others go around openings
+fn Solid.outline_of(s: Solid, face: Set<u64>, plane: Plane) -> FaceOutline fails { ShapeError } {
+    let used: Set<u64> = Set.new()
+    let best: Vec<V2> = []
+    for t in 0..s.triangle_count() {
+        if !face.contains(t) { continue }
+        for first in (3 * t)..(3 * t + 3) {
+            if face.contains(s.pair[first] / 3) || used.contains(first) { continue }
+            let ring: Vec<V2> = []
+            let h = first
+            loop {
+                used.insert(h)
+                ring.push(plane.to_local(s.corner(h)))
+                h = after(h)
+                while face.contains(s.pair[h] / 3) { h = after(s.pair[h]) }
+                if h == first { break }
+            }
+            if best.is_empty() || polygon_area(ring) > polygon_area(best) { best = ring }
+        }
+    }
+    FaceOutline { plane, outline: Loop.polygon(face_outline_corners(best))? }
+}
+
+/// Leaves out the points where a straight side was only divided
+fn face_outline_corners(points: [V2]) -> Vec<V2> {
+    let kept: Vec<V2> = []
+    for i in 0..points.len() {
+        let last = if kept.is_empty() { points[points.len() - 1] } else { kept[kept.len() - 1] }
+        if segment_gap(points[i], last, points[(i + 1) % points.len()]) > JOIN { kept.push(points[i]) }
+    }
+    kept
+}

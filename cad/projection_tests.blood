@@ -1,0 +1,80 @@
+namespace cad
+
+/// The outline at a place, back on its plane as a slab that reaches 1 mm out of the face
+fn slab_on(s: Solid, at: V3) -> (Solid, FaceOutline) fails { FaceOutlineError, ShapeError } {
+    let f = s.face_outline_at(at)?
+    let slab = extrude(Profile.new(f.outline())?, 1.0)?.moved(Affine.onto(f.plane()))?
+    (slab, f)
+}
+
+test "the outline of a face lies on the face" {
+    // an L with a slot through its base and a hole in its upright
+    let ell = Loop.polygon([v2(0.0, 0.0), v2(30.0, 0.0), v2(30.0, 5.0), v2(5.0, 5.0), v2(5.0, 20.0), v2(0.0, 20.0)])?
+    let part = extrude(Profile.new(ell)?, 12.0)?.moved(Affine.shift(v3(3.0, -4.0, 7.0)))?
+    let holed = cut(part, cylinder(2.0, 20.0, .{ at: v3(20.0, -10.0, 13.0), axis: Y_AXIS })?)?
+
+    // the end face has the outline of the L, seen from its side
+    let (end, f) = slab_on(holed, v3(5.0, 0.0, 19.0))?
+    assert near(f.outline().area(), 30.0 * 5.0 + 5.0 * 15.0, 1e-9) && f.outline().curves.len() == 6
+    let b = end.bounds()
+    assert b.low.minus(v3(3.0, -4.0, 19.0)).len() < 1e-9 && b.high.minus(v3(33.0, 16.0, 20.0)).len() < 1e-9
+    // the other end looks the other way, and so does its slab
+    assert slab_on(holed, v3(5.0, 0.0, 7.0))?.0.bounds().low.minus(v3(3.0, -4.0, 6.0)).len() < 1e-9
+
+    // the hole in the upper face of the base is left out
+    let (top, g) = slab_on(holed, v3(25.0, 1.0, 9.0))?
+    assert near(g.outline().area(), 25.0 * 12.0, 1e-9)
+    assert top.bounds().low.minus(v3(8.0, 1.0, 7.0)).len() < 1e-9 && top.bounds().high.minus(v3(33.0, 2.0, 19.0)).len() < 1e-9
+    assert g.plane().normal().vector().minus(v3(0.0, 1.0, 0.0)).len() < 1e-9
+
+    // a tilted cylinder: its end is a circle of facets, within the tolerance of 0.01
+    let place = Affine.turn_x(40.0).then(Affine.shift(v3(1.0, 2.0, 3.0)))
+    let post = cylinder(4.0, 10.0)?.moved(place)?
+    let end = post.face_outline_at(place.point(v3(1.0, 1.0, 10.0)))?.outline().area()
+    assert end < 16.0 * std.f64.PI && end > 16.0 * std.f64.PI - 8.0 * std.f64.PI * 0.01
+}
+
+test "a chosen face has the same outline" {
+    let block = box(4.0, 5.0, 6.0)?
+    let up = [t for t in 0..block.triangle_count() if block.normal(t).z > 0.0]
+    let f = block.face_outline(block.choose_faces(up)?)?
+    assert near(f.outline().area(), 20.0, 1e-12) && f.plane().origin().minus(v3(0.0, 0.0, 6.0)).len() < 1e-12
+    // two sides that meet, two that do not, and a face of another block
+    let round = [t for t in 0..block.triangle_count() if block.normal(t).z == 0.0]
+    assert outline_refusal(block, round)? == .Some(FaceOutlineError.NotFlat)
+    let two = union(block, block.moved(Affine.shift(v3(10.0, 0.0, 0.0)))?)?
+    let ups = [t for t in 0..two.triangle_count() if two.normal(t).z > 0.0]
+    assert outline_refusal(two, ups)? == .Some(FaceOutlineError.SeveralFaces)
+    let other: Option<FaceOutline> = try two.face_outline(block.choose_faces(up)?)
+    assert other is .None
+}
+
+fn outline_refusal(s: Solid, triangles: [u64]) -> Option<FaceOutlineError> fails { FaceOutlineError, ShapeError } {
+    try {
+        s.face_outline(s.choose_faces(triangles)?)?
+        .None
+    } catch {
+        FaceOutlineError.NotFlat => .Some(.NotFlat)
+        FaceOutlineError.SeveralFaces => .Some(.SeveralFaces)
+        _ => ?
+    }
+}
+fn place_refusal(s: Solid, at: V3) -> Option<FaceOutlineError> fails { FaceOutlineError, ShapeError } {
+    try {
+        s.face_outline_at(at)?
+        .None
+    } catch {
+        FaceOutlineError.NoFace => .Some(.NoFace)
+        FaceOutlineError.SeveralFaces => .Some(.SeveralFaces)
+        _ => ?
+    }
+}
+
+test "a place that means no face or several is refused" {
+    let block = box(4.0, 5.0, 6.0)?
+    assert place_refusal(block, v3(2.0, 2.0, 6.0))? is .None
+    assert place_refusal(block, v3(2.0, 2.0, 5.0))? == .Some(FaceOutlineError.NoFace)
+    assert place_refusal(block, v3(2.0, 2.0, 6.1))? == .Some(FaceOutlineError.NoFace)
+    assert place_refusal(block, v3(4.0, 2.0, 6.0))? == .Some(FaceOutlineError.SeveralFaces)
+    assert place_refusal(block, v3(4.0, 5.0, 6.0))? == .Some(FaceOutlineError.SeveralFaces)
+}
