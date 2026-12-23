@@ -51,6 +51,28 @@ fn duct_transition() -> Vec<Piece> fails { cad.ShapeError, cad.FeatureError } {
     [Piece { name: "part", solids: [cad.loft_shaped(sections)?] }]
 }
 
+/// `t-grip`: a crossbar that swells in the middle, with a stem that grows out of it
+fn t_grip() -> Vec<Piece> fails { cad.ShapeError, cad.FeatureError } {
+    // half of the crossbar from above, with the distance from its axis first and the way along it second
+    let half = cad.Path.start(cad.v2(0.0, -45.0))?
+    half.arc_through(on_circle(10.0, -45.0).plus(cad.v2(0.0, -35.0)), cad.v2(10.0, -35.0))?
+    half.arc_through(cad.v2(13.0, 0.0), cad.v2(10.0, 35.0))?
+    half.arc_through(on_circle(10.0, 45.0).plus(cad.v2(0.0, 35.0)), cad.v2(0.0, 45.0))?
+    let bar = cad.revolve(cad.Profile.new(half.close()?)?)?.moved(cad.Affine.turn_y(90.0))?
+    let grip = cad.union(bar, cad.cylinder(9.0, 50.0, .{ at: cad.v3(0.0, 0.0, -50.0) })?)?
+    // where the stem meets the lowest line of the bar, whose flat arc has a radius of 205.667 mm
+    let sag = 205.0 + 2.0 / 3.0 - std.f64.sqrt((205.0 + 2.0 / 3.0) * (205.0 + 2.0 / 3.0) - 81.0)
+    grip = cad.fillet(grip, grip.edges_at([cad.v3(9.0, 0.0, sag - 13.0)])?, 8.0)?
+    // the first corner points along y, so two flat sides face along x
+    let bit = cad.extrude(cad.Profile.new(cad.Loop.polysides(3.25 / std.f64.cos(std.f64.PI / 6.0), 6)?)?, 16.0)?
+    [Piece { name: "part", solids: [cad.cut(grip, bit.moved(cad.Affine.shift(cad.v3(0.0, 0.0, -51.0)))?)?] }]
+}
+
+fn on_circle(radius: f64, degrees: f64) -> cad.V2 {
+    let angle = degrees * std.f64.PI / 180.0
+    cad.v2(radius * std.f64.cos(angle), radius * std.f64.sin(angle))
+}
+
 /// `rounded-corner`: three plates that share a corner, rounded all over
 fn rounded_corner() -> Vec<Piece> fails { cad.ShapeError, cad.FeatureError } {
     let (side, thick) = (60.0f64, 8.0f64)
