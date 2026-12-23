@@ -3,6 +3,15 @@ namespace stress
 /// What came of the STEP files of one family. `thin` counts the solids that have none, since they are too thin for it
 struct StepRun { facts: Vec<str>, thin: Vec<str> }
 
+/// A block around a solid that has the solid as a hollow
+fn step_around(s: cad.Solid) -> cad.Solid fails { cad.ShapeError } {
+    let b = s.bounds()
+    let size = b.size()
+    // the sizes of a random case go from a micron to a meter
+    let wall = size.len() / 4.0
+    cad.cut(block_at(size.plus(cad.v3(wall, wall, wall)), b.center())?, s)?
+}
+
 /// The solids of one seed, each with a name
 fn step_solids(name: str, seed: u64) -> Vec<(str, cad.Solid)> {
     let out: Vec<(str, cad.Solid)> = []
@@ -16,6 +25,8 @@ fn step_solids(name: str, seed: u64) -> Vec<(str, cad.Solid)> {
         if known != name { continue }
         if (try some_plan(family, seed).solid(family, seed)).ok() is .Some(.Some(s)) { out.push(("part", s.clone())) }
     }
+    // no family has a hollow of its own
+    if !out.is_empty() && (try step_around(out[0].1)).ok() is .Some(s) { out.push(("hollow", s)) }
     out
 }
 

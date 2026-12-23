@@ -73,5 +73,6 @@ build/stress steps bores 1000 200 out/steps
 verify/node_modules/.bin/node verify/step.ts --facts out/steps/bores
 ```
 
-In `stress steps all 1000 200` none of 5,533 files was faulty: Open CASCADE found all of them valid, with the volume, area, size,
-bodies and faces of the solid. One solid with a wall of 0.00000024 mm was refused as `TooThin`.
+Each solid is there a second time as a hollow in a block. In `stress steps all 1000 200` none of 8,106 files was faulty: Open
+CASCADE found all of them valid, with the volume, area, size, bodies and faces of the solid. 11 solids were refused as
+`TooThin`, 10 of them for a wall beside such a hollow.
