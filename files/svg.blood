@@ -59,6 +59,9 @@ fn svg_lists(words: [str], word: str) -> bool {
 /// Transforms of the elements and the groups around them apply. `display: none` hides an element. Fill
 /// rules count from attributes and `style` attributes, but not from style sheets. Text, images and
 /// copies made with `use` are counted in `skipped`. Fails when nothing is left
+///
+/// In a file with a real size, the left upper corner of the page is the origin, so everything lies below
+/// it. Otherwise shapes stay at the numbers of the file, apart from the scale and the turned y
 pub fn read_svg(data: [u8], scale: SvgScale = .FromFile) -> Svg fails { cad.ImportError } {
     cad.import_length(data)?
     let w = XmlWalk.new(data)
@@ -82,10 +85,10 @@ pub fn read_svg(data: [u8], scale: SvgScale = .FromFile) -> Svg fails { cad.Impo
         let name = w.open[depth - 1].clone()
         if depth == 1 {
             if name != "svg" { fail .BadSyntax(w.line) }
-            states.push(SvgState { place: svg_root(w, t, scale)?, rule: .NonZero })
-            continue
+            // its middle is the middle of the window of a browser, which a file does not have
+            if w.look(t, "transform") is .Some(_) { fail .Unsupported(w.line) }
         }
-        let state = states[depth - 2]
+        let state = if depth == 1 { SvgState { place: svg_root(w, t, scale)?, rule: .NonZero } } else { states[depth - 2] }
         if hidden is .Some(_) {
             states.push(state)
             continue
@@ -98,6 +101,10 @@ pub fn read_svg(data: [u8], scale: SvgScale = .FromFile) -> Svg fails { cad.Impo
             continue
         }
         // a drawing inside a drawing has a place and scale of its own
+        if depth == 1 {
+            states.push(state)
+            continue
+        }
         if name == "svg" { fail .Unsupported(w.line) }
         if w.text(t, "transform") is .Some(text) { state.place = svg_transform(text, w.line)?.then(state.place) }
         states.push(state)
@@ -159,7 +166,9 @@ fn XmlWalk.size(w: XmlWalk, t: xml.Token, name: str) -> Option<f64> fails { cad.
     .Some(sign * mm * 96.0 / 25.4)
 }
 
-/// The place of the outermost element: its scale, with y turned up
+/// The place of the outermost element, with y turned up
+///
+/// The left upper corner of a page with a real size is the origin. Otherwise the numbers of the file stay
 fn svg_root(w: XmlWalk, t: xml.Token, scale: SvgScale) -> cad.Affine2 fails { cad.ImportError } {
     if scale is .Millimeters(mm) {
         if !(mm > 0.0 && mm <= 1e6) { fail .Shape(cad.ShapeError.OutOfReach) }
@@ -173,7 +182,7 @@ fn svg_root(w: XmlWalk, t: xml.Token, scale: SvgScale) -> cad.Affine2 fails { ca
         return svg_upright(25.4 / 96.0, 25.4 / 96.0)
     }
     let words = SvgWords.new(view, w.line)
-    words.point()?
+    let corner = words.point()?
     let size = words.point()?
     if !(size.x > 0.0 && size.y > 0.0) || words.has_number() { fail .BadNumber(w.line) }
     let (x, y) = match (width, height) {
@@ -183,9 +192,13 @@ fn svg_root(w: XmlWalk, t: xml.Token, scale: SvgScale) -> cad.Affine2 fails { ca
         (.None, .None) => (1.0f64, 1.0f64)
     }
     let fitting = w.text(t, "preserveAspectRatio") ?? ""
-    if fitting.contains("none") { return svg_upright(x, y) }
+    let from_corner = cad.Affine2.shift(-corner.x, -corner.y)
+    if fitting.contains("none") { return from_corner.then(svg_upright(x, y)) }
     let even = if fitting.contains("slice") { x.max(y) } else { x.min(y) }
-    svg_upright(even, even)
+    // the drawing stands in the middle of a page of another form, unless the file says otherwise
+    let right: f64 = if fitting.contains("xMin") { 0.0 } else if fitting.contains("xMax") { 1.0 } else { 0.5 }
+    let down: f64 = if fitting.contains("YMin") { 0.0 } else if fitting.contains("YMax") { 1.0 } else { 0.5 }
+    from_corner.then(svg_upright(even, even)).then(cad.Affine2.shift(right * (x - even) * size.x, -down * (y - even) * size.y))
 }
 
 /// A list such as `translate(10, 5) rotate(45)`, where the last one applies first

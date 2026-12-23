@@ -30,7 +30,7 @@ const THREEMF_KNOWN: [str; 3] = [
     "http://schemas.microsoft.com/3dmanufacturing/production/2015/06",
 ]
 
-/// A mesh or a list of other objects, in the unit of the file
+/// A mesh or a list of other objects, in millimeters
 enum ThreeMfShape { Surface { points: Vec<cad.V3>, corners: Vec<u64>, colors: Map<(u64, u64), u64> }, Group(Vec<ThreeMfRef>) }
 struct ThreeMfObject { name: str, solid: bool, shape: ThreeMfShape }
 /// An object by its file and number, with its place
@@ -38,7 +38,6 @@ struct ThreeMfRef { file: str, id: u64, place: cad.Affine, line: u64 }
 
 /// One model file inside the archive
 struct ThreeMfModel {
-    scale: f64
     objects: Map<u64, ThreeMfObject>
     items: Vec<ThreeMfRef>
     palettes: Map<u64, Vec<[u8; 4]>>
@@ -175,8 +174,11 @@ fn threemf_extensions(w: XmlWalk, t: xml.Token) fails { cad.ImportError } {
 }
 
 fn ThreeMfModel.read(data: [u8], path: str) -> ThreeMfModel fails { cad.ImportError } {
-    let m = ThreeMfModel { scale: 1.0, objects: Map.new(), items: [], palettes: Map.new() }
+    let m = ThreeMfModel { objects: Map.new(), items: [], palettes: Map.new() }
     let w = XmlWalk.new(data)
+    // millimeters in the unit of this file. Another file may have another unit, so nothing leaves here
+    // without it
+    let scale: f64 = 1.0
     // the object that is open, with what it has so far
     let id: u64 = 0
     let name = ""
@@ -216,7 +218,7 @@ fn ThreeMfModel.read(data: [u8], path: str) -> ThreeMfModel fails { cad.ImportEr
             if !w.inside(["model"]) { fail .BadSyntax(w.line) }
             found = true
             threemf_extensions(w, t)?
-            m.scale = threemf_unit(w.text(t, "unit") ?? "millimeter", w.line)?
+            scale = threemf_unit(w.text(t, "unit") ?? "millimeter", w.line)?
         } else if w.inside(["triangles", "triangle"]) {
             if id == 0 { fail .BadSyntax(w.line) }
             if corners.len() == 3 * cad.IMPORT_TRIANGLES { fail .TooMany(cad.IMPORT_TRIANGLES) }
@@ -224,17 +226,19 @@ fn ThreeMfModel.read(data: [u8], path: str) -> ThreeMfModel fails { cad.ImportEr
                 let .Some(v) = w.count(t, key)? else { fail .BadNumber(w.line) }
                 corners.push(v)
             }
-            let color = match w.count(t, "pid")? {
-                .Some(pid) => Option.Some((pid, w.count(t, "p1")? ?? 0))
-                .None => match (base, w.count(t, "p1")?) {
-                    (.Some(b), .Some(p)) => Option.Some((b.0, p))
-                    (b, _) => b
+            // without a `p1` the color of the object counts, also when the triangle names a list
+            let color: Option<(u64, u64)> = match w.count(t, "p1")? {
+                .Some(p) => match (w.count(t, "pid")?, base) {
+                    (.Some(pid), _) => Option.Some((pid, p))
+                    (.None, .Some(b)) => Option.Some((b.0, p))
+                    (.None, .None) => .None
                 }
+                .None => base
             }
             if color is .Some(c) { colors.insert(c, (colors.lookup(c) ?? 0) + 1) }
         } else if w.inside(["vertices", "vertex"]) {
             if points.len() == 3 * cad.IMPORT_TRIANGLES { fail .TooMany(3 * cad.IMPORT_TRIANGLES) }
-            points.push(cad.v3(w.number(t, "x")?, w.number(t, "y")?, w.number(t, "z")?))
+            points.push(cad.v3(w.number(t, "x")?, w.number(t, "y")?, w.number(t, "z")?).times(scale))
         } else if w.inside(["resources", "object"]) {
             let .Some(n) = w.count(t, "id")? else { fail .BadNumber(w.line) }
             if n == 0 { fail .BadNumber(w.line) }
@@ -245,6 +249,7 @@ fn ThreeMfModel.read(data: [u8], path: str) -> ThreeMfModel fails { cad.ImportEr
         } else if w.inside(["components", "component"]) || w.inside(["build", "item"]) {
             let .Some(n) = w.count(t, "objectid")? else { fail .BadNumber(w.line) }
             let place = match w.text(t, "transform") { .Some(text) => threemf_place(text, w.line)?, .None => cad.Affine.identity() }
+            place.origin = place.origin.times(scale)
             // the production extension names another file in an attribute with a prefix of its own
             let file = match t.attr(w.scanner.buffer(), "path") {
                 .Some(a) => threemf_path(a.value(w.scanner.buffer()))
@@ -345,9 +350,8 @@ fn ThreeMfBuild.place(mut b: ThreeMfBuild, r: ThreeMfRef, around: cad.Affine, ob
             }
             b.triangles += corners.len() / 3
             if b.triangles > cad.IMPORT_TRIANGLES { fail .TooMany(cad.IMPORT_TRIANGLES) }
-            let whole = at.then(cad.Affine.scale(model.scale, model.scale, model.scale))
-            let moved = [whole.point(p) for p in points]
-            let mirrored = whole.mirrors()
+            let moved = [at.point(p) for p in points]
+            let mirrored = at.mirrors()
             let places: Vec<[cad.V3; 3]> = []
             for t in 0..(corners.len() / 3) {
                 let (p, q, s) = (moved[corners[3 * t]], moved[corners[3 * t + 1]], moved[corners[3 * t + 2]])

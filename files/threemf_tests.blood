@@ -114,3 +114,22 @@ test "damaged archives are refused" {
     for i in 0..(raw.len() - 7) { if raw[i..(i + 7)] == std.bytes.of_str("aa/evil") { raw[i] = '.'; raw[i + 1] = '.' } }
     assert (try read_threemf(raw)).err() == .Some(cad.ImportError.BadArchive)
 }
+
+test "each file of a 3MF moves things in its own unit" {
+    let part = model_xml("<object id=\"1\">${mesh_xml(cad.box(2.0, 2.0, 2.0)?)}</object>", "")
+    let production = "xmlns:p=\"http://schemas.microsoft.com/3dmanufacturing/production/2015/06\" requiredextensions=\"p\""
+    let group = "<object id=\"2\"><components><component p:path=\"/3D/part.model\" objectid=\"1\" transform=\"1 0 0 0 1 0 0 0 1 1 0 0\"/></components></object>"
+    let main = model_xml(group, "<item objectid=\"2\"/><item p:path=\"/3D/part.model\" objectid=\"1\" transform=\"1 0 0 0 1 0 0 0 1 0 2 0\"/>", "inch", production)
+    let r = read_threemf(archive_of([("3D/3dmodel.model", main), ("3D/part.model", part)])?)?
+    let a = only_solid(r.parts[0])?.bounds()
+    let b = only_solid(r.parts[1])?.bounds()
+    assert near(a.low.x, 25.4, 1e-9) && near(a.high.x, 27.4, 1e-9) && near(b.low.y, 50.8, 1e-9) && near(b.high.y, 52.8, 1e-9)
+}
+
+test "a triangle without a color of its own has the one of its object" {
+    let brick = mesh_xml(cad.box(1.0, 1.0, 1.0)?).replace("<triangle ", "<triangle pid=\"7\" ")
+    let colors = "<m:colorgroup id=\"7\"><m:color color=\"#FF0000\"/><m:color color=\"#00FF00\"/></m:colorgroup>"
+    let r = threemf(model_xml("$colors<object id=\"1\" pid=\"7\" pindex=\"1\">$brick</object><object id=\"2\">$brick</object>", "<item objectid=\"1\"/><item objectid=\"2\"/>"))?
+    assert r.parts[0].color is .Some(c) && c[0] == 0 && c[1] == 255
+    assert r.parts[1].color is .None
+}

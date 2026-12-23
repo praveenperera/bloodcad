@@ -377,8 +377,8 @@ fn dxf_spline(e: DxfEntity, data: [u8], place: Affine2, scale: f64) -> (ChainPen
     (p, z * scale)
 }
 
-/// The place and the change per knot unit, from the side of span `k`
-fn DxfSpline.at(s: DxfSpline, k: u64, t: f64) -> (V2, V2) {
+/// The place, the change per knot unit and the weight, from the side of span `k`
+fn DxfSpline.at(s: DxfSpline, k: u64, t: f64) -> (V2, V2, f64) {
     let p = s.degree
     let d = [s.points[k - p + i] for i in 0..=p]
     let slope = ORIGIN
@@ -395,17 +395,29 @@ fn DxfSpline.at(s: DxfSpline, k: u64, t: f64) -> (V2, V2) {
     }
     let c = d[p]
     let place = v2(c.x / c.z, c.y / c.z)
-    (place, v2(slope.x, slope.y).minus(place.times(slope.z)).times(1.0 / c.z))
+    (place, v2(slope.x, slope.y).minus(place.times(slope.z)).times(1.0 / c.z), c.z)
 }
 
 /// Splits a span until a cubic curve with the same ends and end slopes follows each piece
 fn DxfSpline.follow(s: DxfSpline, mut pen: ChainPen, k: u64, from: f64, to: f64, chord: f64, depth: u64) fails { ImportError } {
-    let (a, da) = s.at(k, from)
-    let (b, db) = s.at(k, to)
+    let (a, da, _) = s.at(k, from)
+    let (b, db, _) = s.at(k, to)
     let h = (to - from) / 3.0
     let c = [a, a.plus(da.times(h)), b.minus(db.times(h)), b]
     let off: f64 = 0.0
-    for t in [0.25f64, 0.5, 0.75] { off = off.max(spline_at(c, t).minus(s.at(k, from + (to - from) * t).0).len()) }
+    // times the weight, the distance is a polynomial, at most three degrees above the spline. Between as
+    // many places as it has coefficients, spread like this, it grows to less than three times its size
+    // at them. So no bend can hide between the places
+    let count = s.degree + 4
+    for i in 0..count {
+        let t = 0.5 - 0.5 * std.f64.cos((i.to_f64() + 0.5) * std.f64.PI / count.to_f64())
+        let (p, _, w) = s.at(k, from + (to - from) * t)
+        off = off.max(3.0 * w * spline_at(c, t).minus(p).len())
+    }
+    // the weight in between is never below the lowest one of the points
+    let least = s.points[k].z
+    for i in (k - s.degree)..k { least = least.min(s.points[i].z) }
+    off = off / least
     if !std.f64.is_finite(off) { fail .Shape(.OutOfReach) }
     if off <= chord {
         pen.cubic_to(c[1], c[2], c[3])?
@@ -420,26 +432,27 @@ fn DxfSpline.follow(s: DxfSpline, mut pen: ChainPen, k: u64, from: f64, to: f64,
 /// Puts pieces together where exactly two of their ends meet at one height
 fn dxf_join(pieces: [DxfPiece], mut out: Vec<(u64, DxfOutline)>) {
     // end 2i is the start of piece i and end 2i + 1 is its end
-    let cells: Map<(i64, i64), Vec<u64>> = Map.new()
+    let cells: Map<(i64, i64, i64), Vec<u64>> = Map.new()
     let mates: Vec<Vec<u64>> = Vec.from_fn<Vec<u64>>(2 * pieces.len()) { _ => [] }
     for h in 0..mates.len() {
         let at = dxf_end(pieces, h)
-        // everything in one cell of half that size is close enough to meet
+        // everything in one cell is close enough to meet
         let (x, y) = (std.f64.floor(2.0 * at.x / DXF_JOIN).to_i64(), std.f64.floor(2.0 * at.y / DXF_JOIN).to_i64())
-        for i in (x - 2)..(x + 3) { for j in (y - 2)..(y + 3) {
-            let .Some(near) = cells.lookup((i, j)) else { continue }
+        let z = std.f64.floor(pieces[h / 2].height / DXF_JOIN).to_i64()
+        for i in (x - 2)..(x + 3) { for j in (y - 2)..(y + 3) { for k in (z - 1)..(z + 2) {
+            let .Some(near) = cells.lookup((i, j, k)) else { continue }
             for g in near {
                 if (pieces[g / 2].height - pieces[h / 2].height).abs() > DXF_JOIN || dxf_end(pieces, g).minus(at).len() > DXF_JOIN { continue }
                 mates[g].push(h)
                 mates[h].push(g)
             }
-        } }
-        let here = cells.lookup((x, y)) ?? []
+        } } }
+        let here = cells.lookup((x, y, z)) ?? []
         // three ends already make a place where nothing joins, and a file with all ends at one place
         // would take forever
         if here.len() < 3 {
             here.push(h)
-            cells.insert((x, y), here)
+            cells.insert((x, y, z), here)
         }
     }
     // ends join only when each has the other and nothing else

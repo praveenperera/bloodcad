@@ -95,3 +95,19 @@ test "many lines from one point stay apart and do not take forever" {
     let d = dxf(std.text.join(text, ""))?
     assert d.outlines.len() == 20_000 && d.outlines[7].chain is .Open(_)
 }
+
+test "a spline of high degree keeps the bends between its regular places" {
+    // it crosses the line between its ends at a quarter, a half and three quarters
+    let d = dxf("0 SPLINE 8 0 71 7 40 0 40 0 40 0 40 0 40 0 40 0 40 0 40 0 40 1 40 1 40 1 40 1 40 1 40 1 40 1 40 1 10 0.0 20 0.0 10 1.4285714285714286 20 0.0 10 2.857142857142857 20 -44.642857142857146 10 4.285714285714286 20 116.07142857142857 10 5.714285714285714 20 -116.07142857142857 10 7.142857142857143 20 44.642857142857146 10 8.571428571428571 20 0.0 10 10.0 20 0.0")?
+    let .Open(path) = d.outlines[0].chain else { fail ImportError.Empty }
+    let low: f64 = 0.0
+    for c in path.curves { low = low.min(c.to_point().y) }
+    assert near(low, -3.5229552612672914, 0.05)
+}
+
+test "outlines above each other join at their own heights" {
+    let square = "0 LINE 8 0 10 0 20 0 30 Z 11 5 21 0 31 Z  0 LINE 8 0 10 5 20 0 30 Z 11 5 21 5 31 Z  0 LINE 8 0 10 5 20 5 30 Z 11 0 21 5 31 Z  0 LINE 8 0 10 0 20 5 30 Z 11 0 21 0 31 Z  "
+    let d = dxf("${square.replace("Z", "0")}${square.replace("Z", "1")}${square.replace("Z", "2")}${square.replace("Z", "-3")}")?
+    assert d.outlines.len() == 4 && d.outlines[3].height == -3.0
+    for o in d.outlines { assert o.chain is .Closed(l) && near(l.area().abs(), 25.0, 1e-9) }
+}
