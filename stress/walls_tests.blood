@@ -42,6 +42,15 @@ fn refusals(points: [cad.V3], corners: [u64]) -> Vec<str> needs { std.tasks.Task
     out
 }
 
+/// The same triangles, one of each box at a time
+fn in_turns(corners: [u64]) -> Vec<u64> {
+    // a box has 12 triangles
+    let boxes = corners.len() / 36
+    let out: Vec<u64> = []
+    for t in 0..12u64 { for b in 0..boxes { for k in 0..3u64 { out.push(corners[36 * b + 3 * t + k]) } } }
+    out
+}
+
 test "cad, print and check agree on walls without thickness" {
     let block = WallBox { low: [0.0, 0.0, 0.0], high: [10.0, 10.0, 10.0], is_hole: false }
     let cases: Vec<(str, Vec<WallBox>, bool)> = [
@@ -51,6 +60,12 @@ test "cad, print and check agree on walls without thickness" {
         ("no wall between two cavities", [WallBox { low: [1.0, 1.0, 2.0], high: [9.0, 9.0, 5.0], is_hole: true }, WallBox { low: [1.0, 1.0, 5.0], high: [9.0, 9.0, 8.0], is_hole: true }], true),
         ("cavities that share a strip 0.02 mm wide", [WallBox { low: [1.0, 1.0, 2.0], high: [5.02, 9.0, 5.0], is_hole: true }, WallBox { low: [5.0, 1.0, 5.0], high: [9.0, 9.0, 8.0], is_hole: true }], true),
         ("cavities that share a strip 0.005 mm wide", [WallBox { low: [1.0, 1.0, 2.0], high: [5.005, 9.0, 5.0], is_hole: true }, WallBox { low: [5.0, 1.0, 5.0], high: [9.0, 9.0, 8.0], is_hole: true }], false),
+        ("cavities 0.015 mm wide at both ends that reach the top", [WallBox { low: [1.0, 3.0, 5.0], high: [1.015, 4.0, 10.0], is_hole: true }, WallBox { low: [8.985, 3.0, 5.0], high: [9.0, 4.0, 10.0], is_hole: true }], true),
+        ("a cavity that shares four strips 0.005 mm wide with others", [
+            WallBox { low: [1.0, 1.0, 2.0], high: [9.0, 9.0, 5.0], is_hole: true },
+            WallBox { low: [8.995, 1.2, 5.0], high: [9.5, 8.8, 8.0], is_hole: true }, WallBox { low: [0.5, 1.2, 5.0], high: [1.005, 8.8, 8.0], is_hole: true },
+            WallBox { low: [1.2, 8.995, 5.0], high: [8.8, 9.5, 8.0], is_hole: true }, WallBox { low: [1.2, 0.5, 5.0], high: [8.8, 1.005, 8.0], is_hole: true },
+        ], false),
         ("bodies in contact", [WallBox { low: [10.0, 0.5, 0.5], high: [20.0, 9.5, 9.5], is_hole: false }], false),
         ("bodies in contact at a part of a side", [WallBox { low: [10.0, 3.0, 3.0], high: [20.0, 13.0, 13.0], is_hole: false }], false),
         ("a body between the floor and the ceiling of a cavity", [WallBox { low: [1.0, 1.0, 2.0], high: [9.0, 9.0, 8.0], is_hole: true }, WallBox { low: [3.0, 3.0, 2.0], high: [6.0, 6.0, 8.0], is_hole: false }], false),
@@ -65,8 +80,10 @@ test "cad, print and check agree on walls without thickness" {
             let (points, corners) = put_together(shapes)
             for (how, map) in [("as modeled", cad.Affine.turn_x(0.0)), ("turned", turn), ("at x = 200", turn.then(cad.Affine.shift(cad.v3(200.0, 0.0, 0.0))))] {
                 let placed: Vec<cad.V3> = Vec.from_fn<cad.V3>(points.len()) { i => map.point(points[i]) }
-                let who = std.text.join(refusals(placed, corners)?, ", ")
-                std.test.assert_eq("$name, $how, refused by: $who", who, if is_refused { "bodies, file, print, check" } else { "" })
+                for (order, listed) in [("one box after the other", corners.clone()), ("in turns", in_turns(corners))] {
+                    let who = std.text.join(refusals(placed, listed)?, ", ")
+                    std.test.assert_eq("$name, $how, $order, refused by: $who", who, if is_refused { "bodies, file, print, check" } else { "" })
+                }
             }
         }
     }

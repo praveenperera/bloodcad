@@ -13,8 +13,8 @@ namespace check
     Close(Patch)
 }
 
-/// Places where a surface lies on itself count when they are this wide together, in mm. A face that
-/// consists of nothing but needles is missed
+/// A place where a surface lies on itself counts when it is this wide, in mm. A face that consists of nothing but
+/// needles is missed
 ///
 /// The sides of a wedge of one degree are closer than a file can show over 0.001 mm
 const WIDE: f64 = 0.01
@@ -38,40 +38,72 @@ fn Patch.plus(a: Patch, b: Patch) -> Patch {
 /// So neither a wide place in narrow triangles nor a long edge in short ones is taken for something else
 fn Patch.width(p: Patch) -> f64 { if p.area == 0.0 { 0.0 } else { p.widest.max(p.area / p.high.minus(p.low).len()) } }
 
+/// Patches closer than this belong to one place, in mm
+const BESIDE: f64 = 0.001
+
+/// The widest place that some patches make
+///
+/// Only patches beside each other make one place. Two narrow ones at the ends of a long part would look like a long
+/// thin strip together, and many far apart like a wide place
+fn widest_place(patches: [Patch]) -> Patch {
+    let places: Vec<Patch> = []
+    for patch in patches {
+        let (one, apart) = (patch, 0u64)
+        while apart < places.len() {
+            if !boxes_meet(one.low.along(ALL_WAYS, -BESIDE), one.high.along(ALL_WAYS, BESIDE), places[apart].low, places[apart].high) { apart += 1; continue }
+            let last = places.len() - 1
+            one = one.plus(places[apart])
+            places.swap(apart, last)
+            places.truncate(last)
+            // a larger place can reach those that the patch alone did not
+            apart = 0
+        }
+        places.push(one)
+    }
+    let widest = Patch.none()
+    for p in places { if p.width() > widest.width() { widest = p } }
+    widest
+}
+
+const ALL_WAYS: Point = Point { x: 1.0, y: 1.0, z: 1.0 }
+
 fn first_of(a: Option<Point>, b: Option<Point>) -> Option<Point> { if a.is_some() { a } else { b } }
 fn lowest(a: Point, b: Point) -> Point { Point { x: a.x.min(b.x), y: a.y.min(b.y), z: a.z.min(b.z) } }
 fn highest(a: Point, b: Point) -> Point { Point { x: a.x.max(b.x), y: a.y.max(b.y), z: a.z.max(b.z) } }
 
 /// What was found between one or more triangles and those behind them in the list
-@derive(Copy) struct Contacts { crossing: u64, in_line: u64, crossing_at: Option<Point>, folds: u64, turned: u64, flats: u64, flat: Patch, close: Patch, skins: u64, skin: Patch }
+struct Contacts { crossing: u64, in_line: u64, crossing_at: Option<Point>, folds: u64, turned: u64, flats: u64, flat: Vec<Patch>, close: Vec<Patch>, skins: u64, skin: Vec<Patch> }
 
-fn Contacts.none() -> Contacts { Contacts { crossing: 0, in_line: 0, crossing_at: .None, folds: 0, turned: 0, flats: 0, flat: Patch.none(), close: Patch.none(), skins: 0, skin: Patch.none() } }
+fn Contacts.none() -> Contacts { Contacts { crossing: 0, in_line: 0, crossing_at: .None, folds: 0, turned: 0, flats: 0, flat: [], close: [], skins: 0, skin: [] } }
 
-fn Contacts.plus(a: Contacts, b: Contacts) -> Contacts {
-    Contacts {
-        crossing: a.crossing + b.crossing, in_line: a.in_line + b.in_line, crossing_at: first_of(a.crossing_at, b.crossing_at), folds: a.folds + b.folds, turned: a.turned + b.turned,
-        flats: a.flats + b.flats, flat: a.flat.plus(b.flat), close: a.close.plus(b.close),
-        skins: a.skins + b.skins, skin: a.skin.plus(b.skin),
-    }
+fn Contacts.add(mut a: Contacts, b: Contacts) {
+    a.crossing += b.crossing
+    a.in_line += b.in_line
+    a.crossing_at = first_of(a.crossing_at, b.crossing_at)
+    a.folds += b.folds
+    a.turned += b.turned
+    a.flats += b.flats
+    a.skins += b.skins
+    for p in b.flat { a.flat.push(p) }
+    for p in b.close { a.close.push(p) }
+    for p in b.skin { a.skin.push(p) }
 }
 
-fn Contacts.with(a: Contacts, c: Contact) -> Contacts {
-    let one = Contacts.none()
+fn Contacts.meet(mut a: Contacts, c: Contact) {
     match c {
         .Apart => {}
-        .Fold => { one.folds = 1 }
-        .Turned(w) => { one.turned = 1; one.close = w }
-        .Flat(w) => { one.flats = 1; one.flat = w; one.close = w }
-        .Close(w) => { one.close = w }
+        .Fold => { a.folds += 1 }
+        .Turned(w) => { a.turned += 1; if w.area > 0.0 { a.close.push(w) } }
+        .Flat(w) => { a.flats += 1; if w.area > 0.0 { a.flat.push(w); a.close.push(w) } }
+        .Close(w) => { if w.area > 0.0 { a.close.push(w) } }
     }
-    a.plus(one)
 }
 
 /// The pairs that are folds, once everything is known about one surface
 fn Contacts.folded(c: Contacts) -> u64 {
     let out = c.folds
-    if c.flat.width() > WIDE { out += c.flats }
-    if c.close.width() > WIDE { out += c.turned }
+    if widest_place(c.flat).width() > WIDE { out += c.flats }
+    if c.turned > 0 && widest_place(c.close).width() > WIDE { out += c.turned }
     out
 }
 
@@ -127,7 +159,7 @@ fn Tree.pieces_under(t: Tree, move whole: Vec<Point>, a: Triangle, b: Triangle, 
     let stack: Vec<u64> = [0]
     while stack.try_pop() is .Some(at) {
         let c = t.cells[at]
-        if !boxes_meet(low.along(Point { x: 1.0, y: 1.0, z: 1.0 }, -deep), high.along(Point { x: 1.0, y: 1.0, z: 1.0 }, deep), c.low, c.high) { continue }
+        if !boxes_meet(low.along(ALL_WAYS, -deep), high.along(ALL_WAYS, deep), c.low, c.high) { continue }
         if c.right != 0 {
             stack.push(c.right)
             stack.push(at + 1)

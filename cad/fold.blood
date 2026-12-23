@@ -47,7 +47,7 @@ fn folded_at(facets: [Facet], pair: [u64]) -> Option<V3> {
     }
     let sides = Sides.of(facets)
     let found: Vec<u64> = []
-    let (flat, close): (Vec<Patch>, Vec<Patch>) = (Vec.filled(count, Patch.none()), Vec.filled(count, Patch.none()))
+    let (flat, close): (Vec<Places>, Vec<Places>) = ([Places.none() for _ in 0..count], [Places.none() for _ in 0..count])
     for t in 0..facets.len() {
         let own = shell[t]
         sides.collect_opposite(facets[t], mut found)
@@ -56,9 +56,9 @@ fn folded_at(facets: [Facet], pair: [u64]) -> Option<V3> {
             let (a, b) = (facets[t], facets[u])
             let limit = a.deep.max(b.deep)
             let .Some(patch) = a.patch_on(b, limit) else { continue }
-            close[own] = close[own].join(patch)
-            if !is_needle[t] && !is_needle[u] && are_folded(a.at, b.at, limit) { flat[own] = flat[own].join(patch) }
-            if flat[own].width() > PLACE || has_turned[own] && close[own].width() > PLACE { return .Some(patch.box.center()) }
+            let is_close = close[own].add(patch, limit) > PLACE
+            let is_flat = !is_needle[t] && !is_needle[u] && are_folded(a.at, b.at, limit) && flat[own].add(patch, limit) > PLACE
+            if is_flat || has_turned[own] && is_close { return .Some(patch.box.center()) }
         }
     }
     lost_wall_between(facets, pair, shell, count, mut sides)
@@ -87,7 +87,7 @@ fn lost_wall_between(facets: [Facet], pair: [u64], shell: [u64], count: u64, mut
         from[shell[t]] = .Some(o)
         volumes[shell[t]] += a.minus(o).dot(b.minus(o).cross(c.minus(o)))
     }
-    let thin: Vec<Patch> = Vec.filled(count, Patch.none())
+    let thin: Vec<Places> = [Places.none() for _ in 0..count]
     let found: Vec<u64> = []
     // hardly any part has such a place, so finding out what belongs together waits for the first one
     let pieces: Option<Pieces> = .None
@@ -99,14 +99,14 @@ fn lost_wall_between(facets: [Facet], pair: [u64], shell: [u64], count: u64, mut
         for u in found {
             let other = shell[u]
             if other == own || u < t && volumes[other] < 0.0 || facets[t].normal.dot(facets[u].normal) > OPPOSITE { continue }
-            let .Some(patch) = facets[t].patch_on(facets[u], facets[t].deep.max(facets[u].deep)) else { continue }
+            let limit = facets[t].deep.max(facets[u].deep)
+            let .Some(patch) = facets[t].patch_on(facets[u], limit) else { continue }
             let known = match pieces.take() { .Some(p) => p, .None => Pieces.new(solid_of(facets, pair), shell, count) }
             let (home, beside) = (known.home(own), known.home(other))
             pieces = .Some(known)
             let .Some(body) = home else { continue }
             if beside != home { continue }
-            thin[body] = thin[body].join(patch)
-            if thin[body].width() > PLACE { return .Some(patch.box.center()) }
+            if thin[body].add(patch, limit) > PLACE { return .Some(patch.box.center()) }
         }
     }
     .None
@@ -175,6 +175,27 @@ fn Patch.join(a: Patch, b: Patch) -> Patch { Patch { widest: a.widest.max(b.wide
 /// Many narrow triangles can make a wide place, and many short ones a long strip along an edge. The area
 /// divided by the length of all together tells these apart
 fn Patch.width(p: Patch) -> f64 { if p.area > 0.0 { p.widest.max(p.area / p.box.size().len()) } else { 0.0 } }
+
+/// Patches in groups that touch, since two narrow places far apart say nothing about each other
+struct Places { groups: Vec<Patch> }
+
+fn Places.none() -> Places { Places { groups: [] } }
+
+/// Adds a patch, and returns how wide the place is that it belongs to. Places within `near` are one
+fn Places.add(mut p: Places, move patch: Patch, near: f64) -> f64 {
+    let (one, i) = (patch, 0u64)
+    while i < p.groups.len() {
+        if !p.groups[i].box.grown(near).touches(one.box) { i += 1; continue }
+        // the larger place can reach others that the patch alone did not
+        let last = p.groups.len() - 1
+        one = one.join(p.groups[i])
+        p.groups.swap(i, last)
+        p.groups.truncate(last)
+        i = 0
+    }
+    p.groups.push(one)
+    one.width()
+}
 
 /// The part of `a` that lies straight over or under `b`
 fn Facet.part_over(a: Facet, b: Facet) -> Vec<V3> {

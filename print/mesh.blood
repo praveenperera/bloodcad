@@ -27,8 +27,8 @@ pub const MAX_DISTANCE: f64 = 100_000.0
 /// Every edge joins exactly two triangles that agree on which side is out, no triangle is flat, and the
 /// triangles go counterclockwise seen from outside. Positions have single precision, as in STL files and
 /// slicers, so a file holds exactly the mesh that was checked. A surface that lies on itself is refused, as
-/// with a wall too thin for the file. Surfaces that cross and different surfaces that touch are not looked
-/// for, and a cavity is only tested at one of its points
+/// with a wall too thin for the file, and so is a cavity that leaves no wall. Bodies may touch. Surfaces that cross are not
+/// looked for, and a cavity is only tested at one of its points
 pub struct Mesh { priv points: Vec<cad.V3>, priv triangles: Vec<[u32; 3]> }
 
 /// How many triangles it has and where, since a list of all points tells nobody anything

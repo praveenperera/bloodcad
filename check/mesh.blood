@@ -227,8 +227,8 @@ fn Mesh.summary(m: Mesh, surface: [u64], contacts: [Contacts]) -> Report {
     let (pieces, hollows): (u64, u64) = (0, 0)
     for i in 0..surface.len() { if surface[i] == i { if volumes[i] > 0.0 { pieces += 1 } else { hollows += 1 } } }
     // what one surface does says nothing about another one
-    let on_surface: Vec<Contacts> = Vec.filled(m.triangles.len(), Contacts.none())
-    for i in 0..contacts.len() { on_surface[surface[i]] = on_surface[surface[i]].plus(contacts[i]) }
+    let on_surface: Vec<Contacts> = [Contacts.none() for _ in 0..m.triangles.len()]
+    for i in 0..contacts.len() { on_surface[surface[i]].add(contacts[i]) }
     let (crossing, folded, skins): (u64, u64, u64) = (0, 0, 0)
     let crossing_at: Option<Point> = .None
     let widest = Patch.none()
@@ -238,9 +238,10 @@ fn Mesh.summary(m: Mesh, surface: [u64], contacts: [Contacts]) -> Report {
         crossing += crossed
         if crossed > 0 { crossing_at = first_of(crossing_at, c.crossing_at) }
         folded += c.folded()
-        if c.skin.width() > WIDE {
+        let skin = widest_place(c.skin)
+        if skin.width() > WIDE {
             skins += c.skins
-            widest = widest.plus(c.skin)
+            if skin.width() > widest.width() { widest = skin }
         }
     }
     Report {
