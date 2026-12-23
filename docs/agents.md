@@ -305,6 +305,10 @@ A refused step or a failed check writes no file. Do not work around it by droppi
 | `FeatureError.Backwards` | The axis of a hole leaves the part at `at`. Reverse it. From the top, a hole runs along `cad.Z_AXIS.reversed()` |
 | `FeatureError.Buried` | The point `at` of a hole lies inside the part, or the axis runs along the surface there. Put `at` on the surface where the drill enters |
 | `FeatureError.TooLarge` | The rounding, chamfer or wall does not fit on the faces around it, or the part is thin there. Make it smaller |
+| `FeatureError.TightBend` | A path bends tighter than its outline is wide. `along` says where, in mm from the start of the path. Bend it with the radius `least` or more, or make the outline narrower on the inside of the bend |
+| `FeatureError.ShortPiece` | Two corners of a path are too close. Make the piece between them longer than `least` |
+| `FeatureError.MeetsItself` | What follows the path runs into itself at `along` and `other`. Move these places apart, or make the outline smaller |
+| `FeatureError.NoRoom`, `FeatureError.UnevenWall` | The outline is too narrow for the wall there, or changes too fast. Make the wall thinner, the outline larger or the change longer, and round sharp corners of the path |
 | `FeatureError.BadEdge` | These edges cannot be worked on together. Do the inner edges first, use one radius per corner, and see [features.md](features.md#edges) |
 | `FreeformError.X` | A smooth surface folds, crosses itself or bends too tightly for its wall. The message names the place, and see [freeform.md](freeform.md#what-is-refused) |
 | `DetailError.X` | A text, grip or texture does not fit on its face. See [surface-detail.md](surface-detail.md#what-is-refused) |

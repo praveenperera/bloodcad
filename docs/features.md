@@ -112,9 +112,10 @@ The 2 mm are measured level. Square to a slanted wall it is thinner, here 1.9 mm
   them can be uneven, such as 1.96 to 2.22 mm in place of 2 mm, or be refused with `Tangled`.
   Use `loft` where the wall counts
 - `sweep` follows a `Wire` of lines, arcs, curves or a helix. `sweep_between`
-  changes the outline on the way. Sharp bends are mitered, never rounded. The origin of
-  the outline lies on the path. `Wire.joined` takes the pieces in order, each starting where
-  the last one ends, and `up` says which way sketch y points:
+  changes the outline on the way. Sharp corners of the path are mitered, so round
+  the path itself for a soft bend. The origin of the outline lies on the path.
+  `Wire.joined` takes the pieces in order, each starting where the last one ends, and
+  `up` says which way sketch y points:
 
 ```blood
 /// A pull handle 102 mm long and 35 mm high, of one flat bar with round corners. The bar is 14 mm wide and 6 mm thick
@@ -136,8 +137,27 @@ fn handle() -> cad.Solid fails { cad.ShapeError, cad.DrawingError, cad.FeatureEr
 }
 ```
 
-- Walls that twist, grow or bend, also all at once, are cut into facets within the
-  tolerance
+- `twist` turns the outline: `.Total` and `.Eased` over the whole path, `.PerMm`
+  for each mm, `.Stops` from place to place
+- `size` makes it larger and smaller: `.To` and `.EasedTo` the end, `.Stops` with
+  a factor for x and y at each place. `.WidthTo` and `.ReachTo` follow a second
+  path. A handle that is thicker in the middle needs three stops
+- `wall` leaves a tube. `.Inside(2.0)` keeps the outline and `.Outside(2.0)` keeps
+  the passage. The wall is 2 mm measured square to its surface, also where the
+  outline changes, twists or bends
+- A path that ends where it starts gives a ring. The twist has to bring the outline
+  back onto itself: a quarter turn works for a square
+- All sides are cut into facets within the tolerance
+
+Refused, each with the place in mm along the path: a bend that is tighter than the
+outline is wide, with the radius that works (`TightBend`), two corners that are too
+close (`ShortPiece`), a path that comes too close to itself (`MeetsItself`), and an
+outline with no room for its wall (`NoRoom`). An outline that twists or grows
+around a sharp corner cannot keep an even wall (`UnevenWall`). Round that corner of
+the path.
+
+## Screws
+
 - `threaded_rod` and `thread_cutter` make a screw and the tool that cuts its nut.
   `clearance` is the gap between them on each side, measured along the radius
 - `thread_ridge` is the tooth alone, for a thread whose shape is given. Join it to a neck, or to the

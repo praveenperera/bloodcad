@@ -194,7 +194,7 @@ fn swept_parts(d: f64) -> str fails { cad.ShapeError, cad.FeatureError } {
     let square = cad.Profile.new(cad.Loop.polygon([cad.v2(-r, -r), cad.v2(r, -r), cad.v2(r, r), cad.v2(-r, r)])?)?
     let path = cad.Wire.through([cad.ORIGIN, cad.v3(0.3 * d, 0.0, 0.5 * d), cad.v3(0.0, 0.4 * d, d), cad.v3(0.5 * d, 0.5 * d, 1.6 * d)])?
     for x in faults_of("pipe", d, try cad.sweep(round, path))? { all.push(x.clone()) }
-    for x in faults_of("bar", d, try cad.sweep(square, path, .{ twist: 90.0, end_scale: 0.5 }))? { all.push(x.clone()) }
+    for x in faults_of("bar", d, try cad.sweep(square, path, .{ twist: .Total(90.0), size: .To(0.5) }))? { all.push(x.clone()) }
     for x in faults_of("coil", d, try cad.sweep(round, cad.Wire.helix(0.3 * d, d, 0.5 * d)?))? { all.push(x.clone()) }
     std.text.join(all, "\n")
 }

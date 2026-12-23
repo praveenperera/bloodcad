@@ -1,0 +1,114 @@
+namespace cad
+
+fn law_bar(x: f64, y: f64) -> Profile fails { ShapeError } { Profile.new(Loop.rectangle(x, y)?)? }
+
+test "a twist follows its own law along the path" {
+    let bar = law_bar(20.0, 4.0)?
+    let up = Wire.lines([ORIGIN, v3(0.0, 0.0, 50.0)])?
+    let fine = Tolerance.new(0.005, 4.0)?
+    let stops: Vec<TwistStop> = [TwistStop { at: 0.0, degrees: 0.0 }, TwistStop { at: 0.4, degrees: 90.0 }, TwistStop { at: 1.0, degrees: 90.0 }]
+    // the angle in degrees at a quarter of the way for each law
+    let cases: Vec<(SweepTwist, f64)> = [(.Total(80.0), 20.0), (.Eased(80.0), 80.0 * 5.0 / 32.0), (.PerMm(-2.0), -25.0), (.Stops(stops), 72.59765625)]
+    for (twist, degrees) in move cases {
+        let made = sweep(bar, up, .{ twist, tolerance: fine })?
+        assert near(made.volume(), 80.0 * 50.0, 1.0) && sound(made)
+        let there = Affine.turn_z(degrees).then(Affine.shift(v3(0.0, 0.0, 12.5)))
+        assert farthest_off(made, [there.point(v3(9.0, 2.0, 0.0)), there.point(v3(-10.0, 1.0, 0.0)), there.point(v3(10.0, -2.0, 0.0))]) <= 0.006
+    }
+    assert declined(try sweep(bar, up, .{ twist: .Stops([TwistStop { at: 0.0, degrees: 0.0 }]) })) == .Some(.Mismatch)
+    assert declined(try sweep(bar, up, .{ twist: .PerMm(1e6) })) == .Some(.BadAngle)
+}
+
+test "sizes at stops give the volume of their curve" {
+    let oval = Profile.new(Loop.ellipse(5.0, 7.0)?)?
+    let path = Wire.lines([ORIGIN, v3(0.0, 0.0, 60.0)])?
+    let fine = Tolerance.new(0.002, 4.0)?
+    let grip = sweep(oval, path, .{ size: .Stops([.{ at: 0.0 }, .{ at: 0.5, x: 1.5, y: 1.5 }, .{ at: 1.0 }]), tolerance: fine })?
+    // the size is 1 + 2 s - 2 s^2, whose square covers 1.8
+    assert near(grip.volume(), 1.8 * std.f64.PI * 35.0 * 60.0, 12.0) && sound(grip)
+    assert near(grip.bounds().high.x, 7.5, 1e-6)
+    // only one of the two ways
+    let flat = sweep(oval, path, .{ size: .Stops([.{ at: 0.0 }, .{ at: 1.0, y: 2.0 }]), tolerance: fine })?
+    assert near(flat.volume(), 1.5 * std.f64.PI * 35.0 * 60.0, 10.0) && near(flat.bounds().high.x, 5.0, 0.003)
+    assert declined(try sweep(oval, path, .{ size: .Stops([.{ at: 0.0 }, .{ at: 1.0, x: 0.0 }]) })) == .Some(.BadSize)
+    assert declined(try sweep(oval, path, .{ size: .Stops([.{ at: 0.0 }, .{ at: 0.9 }]) })) == .Some(.Mismatch)
+    // a law comes on top of changing outlines
+    let stops = [SweepStop { profile: law_bar(4.0, 4.0)?, at: 0.0 }, SweepStop { profile: law_bar(8.0, 4.0)?, at: 1.0 }]
+    let both = sweep_between(stops, path, .{ size: .To(2.0), tolerance: fine }, .Straight)?
+    // 16 (1 + t)^3 over 60 mm
+    assert near(both.volume(), 16.0 * 60.0 * 15.0 / 4.0, 3.0)
+}
+
+test "a second path sets the width" {
+    let bar = law_bar(4.0, 3.0)?
+    let path = Wire.lines([ORIGIN, v3(0.0, 0.0, 40.0)])?
+    let guide = Wire.lines([v3(5.0, 0.0, 0.0), v3(10.0, 0.0, 40.0)])?
+    let wedge = sweep(bar, path, .{ up: Y_AXIS, size: .WidthTo(guide.clone()) })?
+    assert near(wedge.volume(), 15.0 * 3.0 * 40.0, 1e-6) && near(wedge.bounds().high.x, 10.0, 1e-9)
+    let pyramid = sweep(bar, path, .{ up: Y_AXIS, size: .ReachTo(guide.clone()), tolerance: Tolerance.new(0.0005, 3.0)? })?
+    assert near(pyramid.volume(), 12.0 * 40.0 * (2.5 * 2.5 + 2.5 * 5.0 + 25.0) / 3.0, 0.1)
+    // sketch x looks inward on a path that turns left, and there the guide is 10 mm away
+    let around = Wire.ellipse_arc(40.0, 40.0, 0.0, 120.0)?
+    let bent = sweep(bar, around, .{ size: .WidthTo(Wire.ellipse_arc(30.0, 30.0, -5.0, 125.0)?), tolerance: Tolerance.new(0.001, 2.0)? })?
+    assert near(bent.volume(), 20.0 * 3.0 * 40.0 * std.f64.TAU / 3.0, 1.0) && sound(bent)
+    // the guide lies on the other side of sketch x, or ends too early
+    assert declined(try sweep(bar, path, .{ up: Y_AXIS.reversed(), size: .WidthTo(guide) })) == .Some(.BadPath)
+    assert declined(try sweep(bar, path, .{ up: Y_AXIS, size: .WidthTo(Wire.lines([v3(5.0, 0.0, 0.0), v3(5.0, 0.0, 30.0)])?) })) == .Some(.BadPath)
+}
+
+test "a twisted ring closes when its outline meets itself" {
+    let circle = Wire.circle(30.0)?
+    let square = law_bar(8.0, 8.0)?
+    let fine = Tolerance.new(0.002, 3.0)?
+    for turn in [90.0f64, -180.0, 360.0] {
+        let ring = sweep(square, circle, .{ twist: .Total(turn), tolerance: fine })?
+        assert near(ring.volume(), 64.0 * 30.0 * std.f64.TAU, 6.0) && ring.euler() == 0 && ring.shell_count() == 1 && sound(ring)
+    }
+    let side = 48.0f64.sqrt()
+    let third = Profile.new(Loop.polygon([v2(8.0, 0.0), v2(-4.0, side), v2(-4.0, 0.0 - side)])?)?
+    let ring = sweep(third, circle, .{ twist: .Total(120.0), tolerance: fine })?
+    assert near(ring.volume(), 12.0 * side * 30.0 * std.f64.TAU, 8.0) && ring.euler() == 0 && sound(ring)
+    assert declined(try sweep(third, circle, .{ twist: .Total(90.0) })) == .Some(.BadAngle)
+    assert declined(try sweep(square, circle, .{ size: .To(2.0) })) == .Some(.BadSize)
+}
+
+test "a twist goes on around a sharp corner" {
+    let bar = law_bar(12.0, 6.0)?
+    let path = Wire.lines([ORIGIN, v3(0.0, 0.0, 60.0), v3(60.0, 0.0, 60.0)])?
+    let made = sweep(bar, path, .{ twist: .Total(180.0) })?
+    // both pieces keep the area all the way, but for the ends that slope to the corner
+    assert near(made.volume(), 72.0 * 120.0, 60.0) && made.euler() == 2 && sound(made)
+}
+
+test "eased stops leave straight collars" {
+    let path = Wire.lines([ORIGIN, v3(0.0, 0.0, 100.0)])?
+    let stops = [
+        SweepStop { profile: law_bar(10.0, 10.0)?, at: 0.0 }, SweepStop { profile: law_bar(10.0, 10.0)?, at: 0.2 },
+        SweepStop { profile: law_bar(20.0, 10.0)?, at: 0.8 }, SweepStop { profile: law_bar(20.0, 10.0)?, at: 1.0 },
+    ]
+    let made = sweep_between(stops, path, .{}, .Eased)?
+    // the width is halfway in the middle, and the curve is even around it
+    assert near(made.volume(), 100.0 * 20.0 + 150.0 * 60.0 + 200.0 * 20.0, 0.5)
+    assert farthest_off(made, [v3(5.0, 1.0, 15.0), v3(10.0, 1.0, 85.0), v3(7.5, 1.0, 50.0)]) < 0.01
+}
+
+/// 20 mm along z, a quarter turn towards x, and 20 mm along x
+fn law_elbow(radius: f64) -> Wire fails { ShapeError, DrawingError } {
+    let q = radius * 0.5f64.sqrt()
+    let bend = Wire.arc_through(v3(0.0, 0.0, 20.0), v3(radius - q, 0.0, 20.0 + q), v3(radius, 0.0, 20.0 + radius))?
+    Wire.joined([Wire.line(ORIGIN, v3(0.0, 0.0, 20.0))?, bend, Wire.line(v3(radius, 0.0, 20.0 + radius), v3(radius + 20.0, 0.0, 20.0 + radius))?])?
+}
+
+test "refusals of bends name the place and the radius that works" {
+    let round = Profile.new(Loop.circle(12.0)?)?
+    let .Some(.TightBend { along, radius, least }) = declined(try sweep(round, law_elbow(10.0)?)) else { assert false }
+    assert along > 20.0 && along < 20.0 + 5.0 * std.f64.PI && radius == 10.0 && near(least, 12.0, 0.011)
+    assert sweep(round, law_elbow(least + 0.2)?)?.euler() == 2
+    // a corner on each side of a piece of 6 mm, both with a miter of 5 mm on the inside
+    let bar = law_bar(10.0, 10.0)?
+    let hook = Wire.lines([ORIGIN, v3(0.0, 0.0, 20.0), v3(6.0, 0.0, 20.0), v3(6.0, 0.0, 0.0)])?
+    assert declined(try sweep(bar, hook)) == .Some(.ShortPiece { along: 23.0, length: 6.0, least: 10.0 })
+    // a way that comes back through itself 10 mm after the start and 10 mm before the end
+    let eight = Wire.lines([ORIGIN, v3(20.0, 0.0, 0.0), v3(20.0, 10.0, 0.0), v3(10.0, 10.0, 0.0), v3(10.0, -10.0, 0.0)])?
+    assert declined(try sweep(law_bar(2.0, 2.0)?, eight)) == .Some(.MeetsItself { along: 10.0, other: 50.0 })
+}
