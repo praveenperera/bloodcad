@@ -35,6 +35,15 @@ test "a wall stays even beside sharp corners of the path and of the outline" {
     // at a turn of 104 degrees with a flat oval, two bends of an outline that grows, and outlines that twist a lot
     provide { std.tasks.PoolTasks } { assert sweeps_hold([20125u64, 3816, 3049, 1604, 881, 1260], 6) == "" }
 }
+test "a wall that bulges is not taken for one beside a corner" {
+    // around a rod of 10 mm, 2 mm thick at both ends and 3 mm in the middle
+    let fine = cad.Tolerance.new(0.002, 2.0)?
+    let rod = cad.revolve(cad.Profile.new(cad.Loop.polygon([cad.v2(0.0, 0.0), cad.v2(10.0, 0.0), cad.v2(10.0, 10.0), cad.v2(0.0, 10.0)])?)?, 360.0, fine)?
+    let sleeve = cad.Loop.polygon([cad.v2(10.0, 0.0), cad.v2(12.0, 0.0), cad.v2(13.0, 5.0), cad.v2(12.0, 10.0), cad.v2(10.0, 10.0)])?
+    let ends = [(cad.ORIGIN, cad.v3(0.0, 0.0, 1.0)), (cad.v3(0.0, 0.0, 10.0), cad.v3(0.0, 0.0, 1.0))]
+    let found = wall_spread(cad.revolve(cad.Profile.new(sleeve)?, 360.0, fine)?, rod, ends, 2.0, true)
+    assert found is .Ok(w) && w.thick.by.max(w.corner.by) > 0.9
+}
 test "sweeps that were refused without a place stay right" {
     provide { std.tasks.PoolTasks } { assert sweeps_hold([293u64, 423, 493], 0) == "" }
 }

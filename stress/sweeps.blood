@@ -183,31 +183,81 @@ fn uneven_wall(tube: cad.Solid, full: cad.Solid, ends: [(cad.V3, cad.V3)], wall:
     .None
 }
 
-/// How different two faces beside a corner may look, as a cosine. A wall that twists turns on past the old face
-const WALL_ALIKE: f64 = 0.9
-
 /// How straight the old face must lie behind a place, as a cosine, so that the nearest place is as far as the wall is thick
 const WALL_BEHIND: f64 = 0.99
 
-/// How far a face that ended at a sharp corner of the path may be, in walls
-const WALL_REACH: f64 = 10.0
+/// How different a new face may look from the old one that it was moved from, as a cosine. Only a wall that twists turns on
+/// past a corner
+const WALL_ALIKE: f64 = 0.9
+
+/// Two faces that turn by less than this, 15 degrees, stand for one curve, as a cosine
+const WALL_SHARP: f64 = 0.966
+
+/// A sharp edge between two faces
+struct SharpEdge {
+    from: cad.V3
+    to: cad.V3
+    /// How much farther than the wall is thick two faces beside this edge meet when they move
+    farther: f64
+}
+
+/// The edges that stay sharp when a wall is made, so not those around the ends
+fn sharp_edges(full: cad.Solid, ends: [(cad.V3, cad.V3)]) -> Vec<SharpEdge> {
+    let (points, corners) = (full.points(), full.corners())
+    let sides: Map<(u64, u64), cad.V3> = Map.new()
+    let out: Vec<SharpEdge> = []
+    for t in 0..full.triangle_count() {
+        let k = full.triangle(t)
+        let square = k[1].minus(k[0]).cross(k[2].minus(k[0]))
+        if square.len() < 1e-9 { continue }
+        let own = square.unit()
+        for j in 0u64..3 {
+            let (a, b) = (corners[3 * t + j], corners[3 * t + (j + 1) % 3])
+            sides.insert((a, b), own)
+            let .Some(other) = sides.lookup((b, a)) else { continue }
+            let cos = own.dot(other)
+            let (from, to) = (points[a], points[b])
+            // the edge around an end is where the wall stops
+            let rim = false
+            for e in ends { if level_with([from, to], e) == 2 { rim = true } }
+            if cos > WALL_SHARP || rim { continue }
+            out.push(SharpEdge { from, to, farther: (2.0 / (1.0 + cos).max(1e-3)).sqrt() })
+        }
+    }
+    out
+}
 
 /// How far a place on the new face of a wall is from the old face that it was moved from
 ///
 /// Both faces of a wall stay sharp where the path or the outline has a corner, so there their edges are farther apart
-/// than the wall is thick, and the nearest place says nothing. So this measures to the plane of an old face that looks
-/// about the same way, also past the corner where that face ends. Of these, it takes the one that fits `wall` best.
-/// `normal` is the way that the old face looks, and `gap` how far the nearest place is
-fn thickness_at(full: cad.Solid, faces: [(u64, cad.V3, cad.V3)], normal: cad.V3, p: cad.V3, gap: f64, wall: f64) -> f64 {
+/// than the wall is thick, and the nearest place says nothing. So as far from a sharp edge as two walls can meet, this
+/// measures to the planes of the old faces that look about like the new one, also past the edge where they end. Of these
+/// it takes the one that fits `wall` best, as nothing tells which one was moved. So beside a sharp edge this can miss an
+/// error, and nowhere else. `normal` is the way that the old face looks, and `gap` how far the nearest place is
+fn thickness_at(full: cad.Solid, looks: [cad.V3], edges: [SharpEdge], normal: cad.V3, p: cad.V3, gap: f64, wall: f64) -> f64 {
+    let reach: f64 = 0.0
+    for e in edges {
+        let way = e.to.minus(e.from)
+        let foot = e.from.plus(way.times(std.f64.clamp(p.minus(e.from).dot(way) / way.dot(way), 0.0, 1.0)))
+        // at a corner of the outline on a corner of the path, up to three edges as sharp as this one add up
+        let far = e.farther * e.farther * e.farther * wall
+        if p.minus(foot).len() <= far { reach = reach.max(far) }
+    }
     let best = gap
-    for (t, corner, way) in faces {
-        if way.dot(normal) < WALL_ALIKE { continue }
-        let far = p.minus(corner).dot(way).abs()
-        if (far - wall).abs() >= (best - wall).abs() { continue }
+    for t in 0..looks.len() {
+        if looks[t].dot(normal) <= WALL_ALIKE { continue }
         let k = full.triangle(t)
-        if cad.closest_on_triangle(p, k[0], k[1], k[2]).minus(p).len() < gap + WALL_REACH * wall { best = far }
+        let far = p.minus(k[0]).dot(looks[t]).abs()
+        if (far - wall).abs() >= (best - wall).abs() || cad.closest_on_triangle(p, k[0], k[1], k[2]).minus(p).len() > reach { continue }
+        best = far
     }
     best
+}
+
+/// Whether a place is so close to an end that the wall there is not all around it
+fn near_end(ends: [(cad.V3, cad.V3)], p: cad.V3, wall: f64) -> bool {
+    for e in ends { if p.minus(e.0).dot(e.1).abs() < 1.5 * wall { return true } }
+    false
 }
 
 /// By how much a wall misses its thickness at most, in mm, and where
@@ -217,26 +267,26 @@ fn WallMiss.most(m: WallMiss, by: f64, at: cad.V3) -> WallMiss { if by > m.by { 
 
 /// How far the wall of a tube is off
 ///
-/// `corner` is for places whose old face ended at a corner, so that nothing is straight behind them
+/// `corner` is for places without an old face straight behind them, as beside a sharp corner
 @derive(Copy) struct WallSpread { thin: WallMiss, thick: WallMiss, corner: WallMiss }
 
 /// Measures from many places on the new face of a tube to the solid that it was made from
 fn wall_spread(tube: cad.Solid, full: cad.Solid, ends: [(cad.V3, cad.V3)], wall: f64, around: bool) -> Result<WallSpread, str> {
     let query = cad.DistanceQuery.new(full)
-    // the place of each old face and the way that it looks
-    let faces: Vec<(u64, cad.V3, cad.V3)> = []
+    let edges = sharp_edges(full, ends)
+    // the way that each old face looks. One without an area looks nowhere
+    let looks: Vec<cad.V3> = []
     for t in 0..full.triangle_count() {
         let k = full.triangle(t)
         let square = k[1].minus(k[0]).cross(k[2].minus(k[0]))
-        if square.len() > 1e-9 { faces.push((t, k[0], square.unit())) }
+        looks.push(if square.len() < 1e-9 { cad.ORIGIN } else { square.unit() })
     }
-    let step = tube.triangle_count() / 1500 + 1
     let none = WallMiss { by: 0.0, at: cad.ORIGIN }
     let out = WallSpread { thin: none, thick: none, corner: none }
-    let t: u64 = 0
-    while t < tube.triangle_count() {
+    for t in 0..tube.triangle_count() {
+        // a large mesh takes no longer than one of a few thousand triangles
+        if t % (tube.triangle_count() / 1500 + 1) != 0 { continue }
         let k = tube.triangle(t)
-        t += step
         let square = k[1].minus(k[0]).cross(k[2].minus(k[0]))
         if square.len() < 1e-12 { continue }
         // the way that the old face looks here
@@ -246,15 +296,13 @@ fn wall_spread(tube: cad.Solid, full: cad.Solid, ends: [(cad.V3, cad.V3)], wall:
         for p in [middle, middle.plus(k[0].minus(middle).times(0.9)), middle.plus(k[1].minus(middle).times(0.9)), middle.plus(k[2].minus(middle).times(0.9))] {
             let foot = match (try query.nearest(p)) { .Ok(q) => q, .Err(e) => return .Err("no nearest place: $e") }
             let gap = foot.minus(p).len()
-            let near_end = false
-            for e in ends { if p.minus(e.0).dot(e.1).abs() < 1.5 * wall { near_end = true } }
             // the face that was there before, and the ends, whose own faces are nearer
-            if gap < 0.2 * wall && gap < 4.0 * SWEEP_CHORD || near_end { continue }
+            if gap < 0.2 * wall && gap < 4.0 * SWEEP_CHORD || near_end(ends, p, wall) { continue }
             if gap <= wall { out.thin = out.thin.most(wall - gap, p) }
             // on the other side of a corner, the far side of the passage can be the nearest
             else if foot.minus(p).dot(normal) * (if around { -1.0 } else { 1.0 }) > WALL_BEHIND * gap { out.thick = out.thick.most(gap - wall, p) }
             // the search through all faces is slow
-            else if gap - wall > out.corner.by { out.corner = out.corner.most(thickness_at(full, faces, normal, p, gap, wall) - wall, p) }
+            else if gap - wall > out.corner.by { out.corner = out.corner.most(thickness_at(full, looks, edges, normal, p, gap, wall) - wall, p) }
         }
     }
     .Ok(out)
