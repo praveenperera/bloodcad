@@ -143,4 +143,5 @@ keep the origin of a mesh in the same place on the part.
 wrote in `.print-files.json`. If one of the files has changed since, or if
 something else wrote it, `save` refuses and leaves the whole folder as it was. If
 writing fails halfway, it puts the old files back. Files that a new version no
-longer has stay in the folder, and `save` lists them.
+longer has stay in the folder, and `save` lists them. To fill several folders, ask
+`check_save` about each one first.

@@ -1,0 +1,88 @@
+namespace kit
+
+/// What is wrong, for a caller to match on
+@derive(Copy, Eq) pub enum ErrorKind {
+    /// The command line cannot be read
+    Usage
+    /// The file with values cannot be read or has the wrong form
+    BadFile
+    /// No dimension has this name
+    UnknownDimension
+    /// The value is not a number, has the wrong unit, or is of another kind
+    WrongValue
+    /// The value is outside the range of the dimension
+    OutOfRange
+    /// Each value is in its range, but the model cannot have them together
+    BadCombination
+    /// The program of the model is wrong, such as a part id used twice
+    BadModel
+    /// A step of the model gave no solid
+    NoShape
+    /// The folder holds an earlier version with its parts in another order
+    OrderChanged
+    /// A file changed since it was written, or something else wrote it
+    NotOurs
+    /// The system could not read or write a file
+    FileSystem
+}
+
+/// The name of a kind in a JSON report
+fn ErrorKind.name(k: ErrorKind) -> str {
+    match k {
+        .Usage => "usage"
+        .BadFile => "bad-file"
+        .UnknownDimension => "unknown-dimension"
+        .WrongValue => "wrong-value"
+        .OutOfRange => "out-of-range"
+        .BadCombination => "bad-combination"
+        .BadModel => "bad-model"
+        .NoShape => "no-shape"
+        .OrderChanged => "order-changed"
+        .NotOurs => "not-ours"
+        .FileSystem => "file-system"
+    }
+}
+
+/// Whether other input from the caller would help, which the exit status tells apart
+fn ErrorKind.is_input(k: ErrorKind) -> bool {
+    match k {
+        .Usage | .BadFile | .UnknownDimension | .WrongValue | .OutOfRange | .BadCombination => true
+        _ => false
+    }
+}
+
+/// A model cannot be made or saved
+pub struct Error {
+    pub kind: ErrorKind
+    /// The dimension, part or file with the problem
+    pub subject: str
+    /// Details for a person to read
+    pub reason: str
+}
+
+/// The whole message
+pub fn Error.message(e: Error) -> str { "${e.subject}: ${e.reason}" }
+
+/// Everything that is wrong with the input, so that one run shows all of it
+pub struct Problems { pub all: Vec<Error> }
+
+fn problem(kind: ErrorKind, subject: str, reason: str) -> Error {
+    Error { kind, subject: subject.clone(), reason: reason.clone() }
+}
+
+/// Refuses values that are each in range but do not fit together, for use in `Model.build`
+///
+/// `dimension` names the one that should change
+pub fn bad_combination(dimension: str, reason: str) -> Error { problem(.BadCombination, dimension, reason) }
+
+/// Passes on an error of a step that `Model.build` cannot name, such as one of `cad.SketchError`
+pub fn no_shape(step: str, reason: str) -> Error { problem(.NoShape, step, reason) }
+
+fn from_print(e: print.Error) -> Error {
+    let kind: ErrorKind = match e.kind {
+        .NotOurs => .NotOurs
+        .FileSystem => .FileSystem
+        _ => .BadModel
+    }
+    problem(kind, e.subject, e.reason)
+}

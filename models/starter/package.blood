@@ -1,0 +1,9 @@
+/// `starter`: a box with a lid, to copy for a new model
+Package {
+    name: "starter"
+    entry: "starter.main"
+    deps: [
+        Dep { name: "cad", source: .Path { path: "../../cad" }, caps: [] }
+        Dep { name: "kit", source: .Path { path: "../../kit" }, caps: [.Fs, .Stdio, .Env, .Scheduler] }
+    ]
+}

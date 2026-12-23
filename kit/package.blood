@@ -1,0 +1,13 @@
+/// `kit`: turns a parametric model into checked, printable files with one command
+///
+/// It joins `cad`, which makes solids, `check`, which looks for faults with code of its own, and `print`,
+/// which writes the files
+Package {
+    name: "kit"
+    src: "."
+    deps: [
+        Dep { name: "cad", source: .Path { path: "../cad" }, caps: [] }
+        Dep { name: "check", source: .Path { path: "../check" }, caps: [.Fs, .Stdio, .Env, .Scheduler] }
+        Dep { name: "print", source: .Path { path: "../print" }, caps: [.Fs] }
+    ]
+}
