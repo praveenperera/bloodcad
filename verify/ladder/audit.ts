@@ -60,7 +60,7 @@ for (const file of target.files) {
       const bent = new Float64Array(mesh);
       for (let i = 0; i < mesh.length; i += 3) if (corners.has(`${mesh[i]},${mesh[i + 1]},${mesh[i + 2]}`)) bent[i + k] = Math.fround(bent[i + k] + way);
       const solids = new Map(delivery.solids).set(file, solidOf(bent));
-      const notices = (part: typeof target) => check(part, { solids, printed: delivery.printed }, { ...QUICK, points: 1500, lines: 6 }).some((r) => !r.ok);
+      const notices = (part: typeof target) => check(part, { ...delivery, solids }, { ...QUICK, points: 1500, lines: 6 }).some((r) => !r.ok);
       tried++;
       if (rounds.some(notices)) continue;
       missed++;
