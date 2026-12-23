@@ -169,5 +169,5 @@ test "a style sheet is counted, as its rules are not applied" {
         assert s.shapes.len() == 1 && s.skipped.len() == 1 && s.skipped[0].0 == "style" && s.skipped[0].1 == 1
     }
     // these say nothing, and a style attribute is read
-    assert svg("<style/><style> \n</style><style><!-- none --></style><g>a</g><circle r=\"1\" style=\"fill:red\"/>")?.skipped.len() == 0
+    assert svg("<style/><style> \n</style><style><![CDATA[]]></style><style><![CDATA[ \n]]></style><style><!-- none --></style><g>a</g><circle r=\"1\" style=\"fill:red\"/>")?.skipped.len() == 0
 }

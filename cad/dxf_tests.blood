@@ -140,6 +140,9 @@ test "rounding, dots and invisible entities do not spoil the others" {
     assert short.outlines.len() == 1 && near(short.profiles()?[0].area(), 50.0, 0.01)
     let dot = dxf("0 LWPOLYLINE 8 0 70 0 10 3 20 3 0 CIRCLE 10 0 20 0 40 5")?
     assert dot.outlines.len() == 1 && dot.skipped.len() == 0
+    // half of an ellipse 100 mm long and next to no wide, whose ends nearly meet
+    let long = dxf("0 ELLIPSE 10 0 20 0 11 100 21 0 40 0.000001 41 1.5707963267948966 42 4.71238898038469 0 CIRCLE 10 200 20 0 40 10")?
+    assert long.outlines.len() == 2
     let secret = dxf("0 CIRCLE 10 0 20 0 40 5 0 CIRCLE 60 1 10 0 20 0 40 2")?
     assert secret.profiles()?[0].loops().len() == 1 && secret.skipped[0].1 == 1
     let marked = b"\xef\xbb\xbf".to_vec()

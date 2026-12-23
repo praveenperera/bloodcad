@@ -89,8 +89,17 @@ test "damaged text STL files are refused with the line" {
     assert stl_refused(std.bytes.of_str(cut)) == .Some(ImportError.Truncated(20))
     assert stl_refused(std.bytes.of_str(good.replace("vertex -1.0 -1.0 -1.0", "vertex -1.0 -1.0").replace("vertex -1 -1 -1", "vertex -1 -1"))) is .Some(.BadNumber(_))
     assert stl_refused(std.bytes.of_str(good.replace("endloop", "vertex 0 0 0"))) == .Some(ImportError.BadSyntax(7))
+    assert stl_refused(std.bytes.of_str(good.replace("endloop\n", ""))) == .Some(ImportError.BadSyntax(7))
     assert stl_refused(std.bytes.of_str("solid part\nendsolid part\n")) == .Some(ImportError.Empty)
     assert stl_refused(std.bytes.of_str("hello")) == .Some(ImportError.WrongLength { wanted: 84, found: 5 })
+}
+
+test "text STL meets at 32-bit places, however they are written" {
+    let good = box(10.0, 10.0, 10.0, .Corner(v3(0.1, 0.0, 0.0)))?.to_stl_text()?
+    let cut = good.find("vertex 0.1 ")? + 7
+    let odd = "${good[0..cut]}0.10000000149011612${good[(cut + 3)..]}"
+    let m = read_stl(std.bytes.of_str(odd))?
+    assert m.points().len() == 8 && m.to_solids()?.len() == 1
 }
 
 test "text STL allows capitals, tabs, empty lines and Windows line ends" {

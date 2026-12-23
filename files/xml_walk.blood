@@ -61,7 +61,8 @@ fn XmlWalk.next(mut w: XmlWalk) -> XmlStep fails { cad.ImportError } {
                 return .Close
             }
             .Text => { if std.bytes.trim_ascii(w.scanner.buffer()[t.start..t.end]).len() > 0 { w.said = true } }
-            .Cdata => { w.said = true }
+            // without the marks <![CDATA[ and ]]>
+            .Cdata => { if std.bytes.trim_ascii(w.scanner.buffer()[(t.start + 9)..(t.end - 3)]).len() > 0 { w.said = true } }
             .Comment | .Pi | .Declaration => {}
         }
     }
