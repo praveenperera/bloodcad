@@ -126,6 +126,12 @@ test "stretching adds and removes a straight middle" {
     assert declined(try stretch(ell, Plane.named(.Yz, 8.0)?, -6.0)) == .Some(.NotFlat)
     assert declined(try stretch(cone(5.0, 1.0, 8.0)?, Plane.named(.Xy, 4.0)?, 2.0)) == .Some(.NotFlat)
     assert declined(try stretch(ell, Plane.named(.Yz, 80.0)?, 2.0)) == .Some(.Missed)
+    // a step right where the slab ends does not matter, but one where a gap is to be filled does
+    let stair = union(box(10.0, 4.0, 2.0)?, box(3.0, 4.0, 8.0)?)?
+    let short = stretch(stair, Plane.named(.Yz, 8.0)?, -5.0)?
+    assert near(short.volume(), 112.0, 1e-9) && near(short.bounds().high.x, 5.0, 1e-12) && sound(short)
+    assert near(stretch(stair, Plane.named(.Yz, 3.0)?, -2.0)?.volume(), 88.0, 1e-9)
+    assert declined(try stretch(stair, Plane.named(.Yz, 3.0)?, 2.0)) == .Some(.NotFlat)
     // every level of a leaning block has the same area, but its walls do not run upright
     let leaning = Loop.rectangle(10.0, 10.0)?.drawing()?.on(Plane.named(.Xy)?).extrude_by(v3(5.0, 0.0, 10.0))?
     assert declined(try stretch(leaning, Plane.named(.Xy, 5.0)?, 2.0)) == .Some(.NotFlat)
