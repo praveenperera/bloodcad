@@ -54,6 +54,18 @@ test "shaped extrusions refuse sizes without a solid" {
     assert near(extrude_shaped(bar, 0.2, .{ twist: 720.0 })?.volume(), 1.0, 0.02)
 }
 
+test "unlike outlines join without a twist" {
+    // from 40 mm across to 20 and to 70 mm, so halfway up the loft reaches 15 and 27.5 mm out on both sides
+    let (round, flat) = (Profile.new(Loop.circle(20.0)?)?, Profile.new(Loop.rectangle(20.0, 70.0)?)?)
+    for (low, high) in [(round.clone(), flat.clone()), (flat, round)] {
+        let made = loft_shaped([Section.at_height(low.clone(), 0.0), Section.at_height(high.clone(), 40.0)])?
+        for side in [-1.0f64, 1.0] {
+            assert made.winding_at(v3(14.9 * side, 0.0, 20.0)) > 0.99 && made.winding_at(v3(15.1 * side, 0.0, 20.0)) < 0.01
+            assert made.winding_at(v3(0.0, 27.4 * side, 20.0)) > 0.99 && made.winding_at(v3(0.0, 27.6 * side, 20.0)) < 0.01
+        }
+    }
+}
+
 test "revolution around a leaning axis equals an upright one" {
     let blade = Profile.new(Loop.rectangle(2.0, 4.0)?.moved(Affine2.shift(6.0, 1.0))?)?
     let upright = revolve(blade, 120.0)?

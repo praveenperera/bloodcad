@@ -85,27 +85,15 @@ fn same_edges(a: Loop, b: Loop) -> bool {
 
 /// Gives closed polygons the same number of points: every corner of one lands on all others at the
 /// same share of the way around
+///
+/// Each one starts where it then faces the same way as the one before, as closely as it can all the way
+/// around. So two outlines with a common line of symmetry join without a twist
 fn share_breaks(sections: [Section], rings: [Vec<V2>]) -> Vec<Vec<V2>> {
     let turned: Vec<Vec<V2>> = [rings[0].clone()]
     for k in 1..rings.len() {
-        // start each ring at the point closest in direction to the start of the ring before
-        let place = sections[k].place
-        let last = turned[k - 1]
-        let hub = sections[k - 1].place.vector(ring_middle(last))
-        let want = sections[k - 1].place.vector(v3(last[0].x, last[0].y, 0.0)).minus(hub)
-        let own_hub = place.vector(ring_middle(rings[k]))
-        let best: u64 = 0
-        let most = -std.f64.INFINITY
-        for i in 0..rings[k].len() {
-            let d = place.vector(v3(rings[k][i].x, rings[k][i].y, 0.0)).minus(own_hub)
-            let score = d.unit().dot(want.unit())
-            if score > most + 1e-9 {
-                most = score
-                best = i
-            }
-        }
-        let n = rings[k].len()
-        turned.push([rings[k][(best + i) % n] for i in 0..n])
+        let before = ring_ways(turned[k - 1], sections[k - 1].place)
+        let own = ring_ways(rings[k], sections[k].place)
+        turned.push(started_at(rings[k], ring_turn(before, own)))
     }
     let shares = [shares_of(r) for r in turned]
     let all: Vec<f64> = []
@@ -117,11 +105,58 @@ fn share_breaks(sections: [Section], rings: [Vec<V2>]) -> Vec<Vec<V2>> {
     [walk_polygon(turned[k], shares[k], stops) for k in 0..turned.len()]
 }
 
-fn ring_middle(points: [V2]) -> V3 {
-    let sum = v2(0.0, 0.0)
-    for p in points { sum = sum.plus(p) }
-    let m = sum.times(1.0 / points.len().to_f64())
-    v3(m.x, m.y, 0.0)
+/// How many places around an outline are compared to match it with another one
+const RING_WAYS: u64 = 360
+
+/// How close a corner may be to the best start to become the start itself, as a share of the way around
+const RING_NEAR: f64 = 5e-4
+
+/// The way from the middle of an outline to each of many places, all as far apart along it
+fn ring_ways(points: [V2], place: Affine) -> Vec<V3> {
+    let n = points.len()
+    let hub = v2(0.0, 0.0)
+    let length: f64 = 0.0
+    for i in 0..n {
+        let (p, q) = (points[i], points[(i + 1) % n])
+        hub = hub.plus(p.plus(q).times(0.5 * q.minus(p).len()))
+        length += q.minus(p).len()
+    }
+    hub = hub.times(1.0 / length)
+    let even = [i.to_f64() / RING_WAYS.to_f64() for i in 0..RING_WAYS]
+    [place.vector(v3(p.x - hub.x, p.y - hub.y, 0.0)).unit() for p in walk_polygon(points, shares_of(points), even)]
+}
+
+/// The share of the way around `own` at which it has to start to face the same way as `before`
+fn ring_turn(before: [V3], own: [V3]) -> f64 {
+    let n = RING_WAYS
+    let fits = [ways_fit(before, own, k) for k in 0..n]
+    let best: u64 = 0
+    for k in 1..n { if fits[k] > fits[best] + 1e-9 { best = k } }
+    // the top of a parabola through the best one and its neighbors
+    let (low, high) = (fits[(best + n - 1) % n], fits[(best + 1) % n])
+    let bend = low - 2.0 * fits[best] + high
+    let off = if bend < -1e-12 { std.f64.clamp((low - high) / (2.0 * bend), -0.5, 0.5) } else { 0.0 }
+    let at = (best.to_f64() + off) / n.to_f64()
+    if at < 0.0 { at + 1.0 } else { at }
+}
+
+fn ways_fit(before: [V3], own: [V3], turn: u64) -> f64 {
+    let sum: f64 = 0.0
+    for i in 0..RING_WAYS { sum += before[i].dot(own[(i + turn) % RING_WAYS]) }
+    sum
+}
+
+/// The same polygon from another start, which becomes a point if there was none
+fn started_at(points: [V2], at: f64) -> Vec<V2> {
+    let n = points.len()
+    let shares = shares_of(points)
+    // a corner this close to the start is meant
+    for i in 0..n { if (shares[i] - at).abs() <= RING_NEAR || i == 0 && 1.0 - at <= RING_NEAR { return [points[(i + k) % n] for k in 0..n] } }
+    let last: u64 = 0
+    while last + 1 < n && shares[last + 1] < at { last += 1 }
+    let out: Vec<V2> = [walk_polygon(points, shares, [at])[0]]
+    for k in 1..=n { out.push(points[(last + k) % n]) }
+    out
 }
 
 /// How far around the polygon each corner lies, from 0 to 1
