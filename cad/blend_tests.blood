@@ -153,6 +153,26 @@ test "a blend beside a leaning wall leaves no loose bits and keeps old cavities"
     }
 }
 
+test "a cavity that a blend fills takes along what is loose in it" {
+    provide { std.tasks.PoolTasks } {
+        // the filling of the post reaches the cavity, which is too small for the ball
+        let plate = box(30.0, 20.0, 4.0, .Center(v3(0.0, 0.0, -2.0)))?
+        let hollow = cut(plate, box(8.0, 4.0, 2.0, .Center(v3(8.0, 0.0, -2.0)))?)?
+        let ball = cut(sphere(0.6, .{ at: v3(11.0, 0.0, -2.0) })?, sphere(0.3, .{ at: v3(11.0, 0.0, -2.0) })?)?
+        // the bead in the other cavity has nothing to do with the blend
+        let part = cut(hollow, box(2.0, 2.0, 2.0, .Center(v3(-12.0, -7.0, -2.0)))?)?
+        let bead = sphere(0.5, .{ at: v3(-12.0, -7.0, -2.0) })?
+        let p = union(union(part, ball)?, bead)?
+        assert p.shell_count() == 6
+        let made = blend(p, cylinder(3.0, 6.0, .{ at: v3(0.0, 0.0, -1.0) })?, 3.0, .Some(0.6))?
+        assert sound(made) && !made.is_tangled() && made.shell_count() == 3
+        for at in [v3(11.0, 0.0, -2.0), v3(11.45, 0.0, -2.0), v3(8.0, 0.0, -2.0), v3(-12.0, -7.0, -2.0)] {
+            assert (made.winding_at(at) - 1.0).abs() < 1e-6
+        }
+        assert made.winding_at(v3(-12.7, -7.7, -2.0)).abs() < 1e-6
+    }
+}
+
 test "solids without a seam are refused or simply joined" {
     provide { std.tasks.PoolTasks } {
         let p = box(10.0, 10.0, 10.0)?

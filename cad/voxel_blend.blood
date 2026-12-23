@@ -60,7 +60,7 @@ fn blend_union(p: Solid, q: Solid) -> Solid fails { ImplicitError } {
 }
 
 /// Fills the cavities that closed between the filling and the solids and are too small for the ball, and drops
-/// loose bits of the filling. What was in `whole` before stays
+/// loose bits of the filling. What was in `whole` before stays, unless it is loose in a cavity that fills up
 fn Solid.without_pockets(s: Solid, whole: Solid, radius: f64) -> Solid {
     let (shell, count) = s.shells()
     if count == 1 { return s.clone() }
@@ -78,7 +78,18 @@ fn Solid.without_pockets(s: Solid, whole: Solid, radius: f64) -> Solid {
     }
     let ball = 4.0 / 3.0 * std.f64.PI * radius * radius * radius
     let stays = [v.abs() >= ball || if v < 0.0 { old == 3 * n } else { old > 0 } for (n, old, v) in sides]
-    let keep: Vec<bool> = [stays[k] for k in shell]
+    let spots = s.shell_points()
+    // how much more often each surface was surrounded before
+    let less: Vec<f64> = Vec.filled(count, 0.0)
+    for k in 0..count {
+        if stays[k] { continue }
+        let own: Vec<bool> = [g == k for g in shell]
+        let gone = s.body_part(own)
+        let around = gone.bounds()
+        for j in 0..count { if stays[j] && around.has(spots[j]) { less[j] += gone.winding_at(spots[j]) } }
+    }
+    // a surface does not fit any more where material came or went around it
+    let keep: Vec<bool> = [stays[k] && less[k].abs() < 0.5 for k in shell]
     s.body_part(keep)
 }
 
