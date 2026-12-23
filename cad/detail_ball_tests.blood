@@ -34,7 +34,7 @@ test "a raised and an engraved block on a ball have their exact volume and an ev
         let face = f.behind(ball)
         for p in detail_corners(s, face) { assert p.len() < radius + 1e-9 && p.len() > radius - 0.0041 }
         assert s.surface(face) is .Some(.Sphere { center, radius: r, hollow }) && near(r, radius, 1e-9) && !hollow && center.len() < 1e-9
-        assert s.shell_count() == 1 && s.euler() == 2 && sound(s) && !s.is_tangled()
+        assert s.shell_count() == 1 && s.euler() == 2 && sound(s) && s.self_crossing() is .None
         // two faces and four walls, which are square to the ball
         assert s.face_count() == ball.face_count() + 6
         for wall in 0..4 {
@@ -54,7 +54,7 @@ test "a drawing in a hollow ball stands out towards its center and reads from th
     let down = shell.engraved([detail_block(8.0, 8.0)?], on, 1.0, .Some(4.0), BALL_FINE)?
     assert near(up.volume() - shell.volume(), ball_shell(angle, 11.0, 12.0), 64.0 * 0.0088)
     assert near(shell.volume() - down.volume(), ball_shell(angle, 12.0, 13.0), 64.0 * 0.0088)
-    assert sound(up) && sound(down) && !up.is_tangled() && !down.is_tangled()
+    assert sound(up) && sound(down) && up.self_crossing() is .None && down.self_crossing() is .None
     // seen from the center, x of the drawing runs to the right: at (12, 0) with z up that is towards -y
     let arrow = Profile.new(Loop.polygon([v2(0.0, -1.0), v2(5.0, 0.0), v2(0.0, 1.0)])?)?
     let least: f64 = 0.0
