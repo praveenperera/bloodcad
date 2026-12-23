@@ -72,8 +72,14 @@ pub fn move_feature(s: Solid, feature: Feature, by: V3) -> Solid fails { Feature
     let near = try t.dragged(moves, strips)
     if near is .Ok(done) { return done.clone() }
     let .Hole { radius, .. } = feature.kind() else { return near? }
-    let healed = remove_faces(s, feature.faces())?
-    healed.drilled_like(feature, feature.at().plus(by), radius)?
+    if (try t.closed_over(feature)) is .Ok(healed) { healed.drilled_like(feature, feature.at().plus(by), radius)? } else { near? }
+}
+
+/// The part without the faces of a feature, and with all others. Where rounds or other channels start in it, that fails
+fn Topology.closed_over(t: Topology, feature: Feature) -> Solid fails { FeatureError } {
+    let gone: Vec<bool> = Vec.filled(t.solid.triangle_count(), false)
+    for k in core(try feature.faces().triangles_on(t.solid))? { gone[k] = true }
+    t.solid.capped(gone, t.view_of_faces())?
 }
 
 /// Gives a round hole or boss another diameter. Its place, depth, floor and head stay, and so do the rounds at its ends
@@ -104,8 +110,7 @@ pub fn resize_feature(s: Solid, feature: Feature, diameter: f64) -> Solid fails 
     if near is .Ok(done) { return done.clone() }
     if !(feature.kind() is .Hole { .. }) { return near? }
     // a rim on a round wall gets other corners, so this one is closed and drilled anew
-    let healed = remove_faces(s, feature.faces())?
-    healed.drilled_like(feature, feature.at(), diameter / 2.0)?
+    if (try t.closed_over(feature)) is .Ok(healed) { healed.drilled_like(feature, feature.at(), diameter / 2.0)? } else { near? }
 }
 
 /// What an edge between two faces looks like

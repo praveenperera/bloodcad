@@ -23,6 +23,12 @@ test "a hole in a round or crossed wall gets another size and place" {
             }
         }
     }
+    // a hole whose wall goes on into a bend cannot change alone, and must not take the bend along
+    let bend = torus(10.0, 3.0)?.moved(Affine.shift(v3(20.0, 30.0, 20.0)))?
+    let bent = cut(box(40.0, 40.0, 40.0)?, union(cylinder(3.0, 30.0, .{ at: v3(10.0, 0.0, 20.0), axis: Y_AXIS })?, bend)?)?
+    for hole in bent.topology()?.features() {
+        if hole.kind() is .Hole { .. } { assert (try resize_feature(bent, hole, 7.0)) is .Err(_) && (try move_feature(bent, hole, v3(1.0, 0.0, 0.0))) is .Err(_) }
+    }
     let part = cut(tube, cylinder(3.0, 30.0, .{ at: v3(0.0, 0.0, 20.0), axis: X_AXIS })?)?
     let hole = part.topology()?.find_feature(feature_finder().hole().along(X_AXIS))?
     assert is_same_part("moved", try move_feature(part, hole, v3(0.0, 0.0, 9.0)), cut(tube, cylinder(3.0, 30.0, .{ at: v3(0.0, 0.0, 29.0), axis: X_AXIS })?)?)?
