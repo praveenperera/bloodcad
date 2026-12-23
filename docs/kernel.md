@@ -187,9 +187,10 @@ nothing to compare with.
 - **The test for crossings** misses surfaces that cross at nothing but edges and
   corners
 - **`check`** does not report overlaps along shared planes in a single file.
-  `check parts` does, for named parts. Below seven spots of every triangle it tries
-  a ball that has to fit into both solids, 0.0004 mm across, or 0.001 mm for bodies
-  of one part. A thinner overlap, or one that misses all spots, stays unseen
+  `check parts` does, for named parts. Below seven spots of every triangle, and where
+  triangles cross, it tries a ball that has to fit into both solids, 0.0004 mm across,
+  or 0.001 mm for bodies of one part. A thinner overlap, or one that misses all spots,
+  stays unseen
 - **Large meshes are slow to make.** A cylinder with 40,000 triangles takes about
   2 seconds in a release build
 

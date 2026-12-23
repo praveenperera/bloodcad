@@ -208,6 +208,25 @@ test "the thickness of a shared layer decides, not how finely the sides are cut"
     }
 }
 
+/// A wedge that starts with a sharp edge at `x`, and gets thicker by `slope` in both directions of z
+fn sharp_body(x: f64, z: f64, slope: f64) -> Vec<Point> {
+    let p: Vec<Point> = []
+    for y in [5.0f64, 15.0] {
+        p.push(Point { x, y, z })
+        p.push(Point { x: 30.0, y, z: z - (30.0 - x) * slope })
+        p.push(Point { x: 30.0, y, z: z + (30.0 - x) * slope })
+    }
+    let sides: Vec<u64> = [0, 1, 2, 3, 5, 4, 0, 3, 4, 0, 4, 1, 1, 4, 5, 1, 5, 2, 2, 5, 3, 2, 3, 0]
+    [p[i] for i in sides]
+}
+
+test "how thick a sharp edge is where it enters another body decides, not how far it goes" {
+    for (deep, slope, fine) in [(0.1f64, 0.002f64, true), (0.1, 0.02, false), (4.0, 0.002, false), (0.0005, 0.5, true)] {
+        let got = said([block_at([20.0, 20.0, 10.0], 0.0, 0.0, 0.0), sharp_body(20.0 - deep, 6.0, slope)])?
+        std.test.assert_eq("an edge $deep deep with a slope of $slope gave $got", got.contains("no faults found"), fine)
+    }
+}
+
 test "the totals of a part cover all its bodies, and a wrong one is a fault" {
     let bodies: Vec<Vec<Point>> = [block_at([20.0, 20.0, 3.0], 0.0, 0.0, 0.0), block_at([4.0, 4.0, 1.0], 18.0, 2.0, 3.0)]
     let still = "], \"print_transform\""
