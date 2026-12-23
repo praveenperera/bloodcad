@@ -1,0 +1,117 @@
+namespace cad
+
+/// How the end scale of an extrusion or sweep is reached
+@derive(Copy, Eq) pub enum ScaleLaw {
+    /// At an even rate
+    Linear
+    /// Slowly at both ends, with straight walls there
+    SCurve
+}
+
+/// What `extrude_shaped` does on the way up
+@derive(Copy) pub struct ExtrudeOptions {
+    /// Turn over the whole height in degrees, counterclockwise seen from the end
+    pub twist: f64 = 0.0
+    /// Size of the end compared with the start
+    pub end_scale: f64 = 1.0
+    pub law: ScaleLaw = .Linear
+    /// Degrees by which every wall leans into the material. Negative values widen the shape
+    pub taper: f64 = 0.0
+    /// Length on the other side of the sketch plane. Taper, twist and scale start from the lower end
+    pub back: f64 = 0.0
+    pub tolerance: Tolerance = Tolerance.standard()
+}
+
+/// How far a value from 0 to 1 has come along the law
+fn ScaleLaw.at(l: ScaleLaw, t: f64) -> f64 { if l == .Linear { t } else { t * t * (3.0 - 2.0 * t) } }
+
+/// Prism from the x-y plane to `height` that may twist, taper and change its size
+///
+/// The twist and the scale are centered on the sketch origin. A taper needs a profile that
+/// `Profile.inset` can shrink that far
+pub fn extrude_shaped(profile: Profile, height: f64, options: ExtrudeOptions = ExtrudeOptions {}) -> Solid
+fails { FeatureError } {
+    let o = options
+    if !(height.abs() <= REACH && o.back >= 0.0 && o.back <= REACH) { fail .BadSize }
+    if !(height.abs() > SPECK) { fail .BadSize }
+    if !(o.end_scale > 0.0 && o.end_scale <= 1e3) { fail .BadSize }
+    if !(o.twist.abs() <= 36_000.0 && o.taper.abs() < 89.0) { fail .BadAngle }
+    let whole = height.abs() + o.back
+    let up: f64 = if height > 0.0 { 1.0 } else { -1.0 }
+    let lean = if o.taper == 0.0 { 0.0 } else { std.f64.tan(o.taper * std.f64.PI / 180.0) }
+    let end = if lean == 0.0 { profile.clone() } else { core(try profile.inset(whole * lean))? }
+    let widest = core(try profile.region(o.tolerance))?.reach().max(core(try end.region(o.tolerance))?.reach() * o.end_scale)
+    let radians = o.twist.abs() * std.f64.PI / 180.0
+    let fine = o.tolerance.shrunk(o.end_scale.max(1.0))
+    let steps = if radians == 0.0 { 1 } else { o.tolerance.facets(widest.max(JOIN), radians) }
+    if o.law == .SCurve && o.end_scale != 1.0 {
+        // the law bends most at its ends, by six times the change of size
+        let bend = std.f64.ceil((6.0 * widest * (1.0 - o.end_scale).abs() / o.end_scale.min(1.0) / (8.0 * o.tolerance.chord)).sqrt())
+        let more = if bend <= MOST_POINTS.to_f64() { bend.to_u64() } else { MOST_POINTS + 1 }
+        if more > steps { steps = more }
+    }
+    if steps > MOST_POINTS { fail .Shape(.TooFine) }
+    // a straight edge that turns by one step bulges by a quarter of its end's way
+    let longest = if radians == 0.0 { REACH * 4.0 } else { 4.0 * o.tolerance.chord / (radians / steps.to_f64()) / o.end_scale.max(1.0) }
+    let facets = profile.facets_split(fine, longest)
+    let first = core(try profile.region_with(facets))?
+    let rings = Rings { outline: first.outline(), places: [] }
+    let last = first.triangles()
+    for k in 0..=steps {
+        let t = k.to_f64() / steps.to_f64()
+        let outline = if lean == 0.0 || k == 0 { first.placed(Affine.identity()) } else {
+            let part = core(try profile.inset(whole * lean * t))?
+            let ring = core(try part.region_with(facets))?
+            if k == steps { last = ring.triangles() }
+            ring.placed(Affine.identity())
+        }
+        let size = 1.0 + (o.end_scale - 1.0) * o.law.at(t)
+        let place = Affine.turn_z(o.twist * t).then(Affine.scale(size, size, 1.0))
+            .then(Affine.shift(v3(0.0, 0.0, up * (whole * t - o.back))))
+        rings.places.push([place.point(p) for p in outline])
+    }
+    rings.solid(.Capped { first: first.triangles(), last })?
+}
+
+/// Prism between a placed profile and its copy, moved by `by` in any direction out of the plane
+///
+/// brepjs calls this `extrude` with a vector
+pub fn extrude_section(section: Section, by: V3, tolerance: Tolerance = Tolerance.standard()) -> Solid
+fails { FeatureError } {
+    if !by.in_reach() || !(by.len() > SPECK) { fail .BadSize }
+    let normal = section.place.x.cross(section.place.y).unit()
+    // a slide along the plane leaves no volume
+    if normal.dot(by).abs() <= 1e-9 * by.len() { fail .Flat }
+    let flat = core(try section.profile.region(tolerance.shrunk(section.stretch())))?
+    let low = flat.placed(section.place)
+    let high = [p.plus(by) for p in low]
+    let cap = flat.triangles()
+    Rings { outline: flat.outline(), places: [low, high] }.solid(.Capped { first: cap.clone(), last: cap })?
+}
+
+/// Turns a placed profile around any axis that lies in its plane
+///
+/// Counterclockwise seen from the tip of the axis. The profile has to stay on one side of the axis,
+/// as for `revolve`
+pub fn revolve_section(section: Section, axis: Axis, degrees: f64 = 360.0, tolerance: Tolerance = Tolerance.standard())
+-> Solid fails { FeatureError } {
+    let stretch = section.stretch()
+    if !(stretch > 0.0 && stretch <= REACH && axis.through.in_reach() && section.place.origin.in_reach()) { fail .BadSize }
+    let normal = section.place.x.cross(section.place.y).unit()
+    let along = axis.direction.vector()
+    let off = section.place.origin.minus(axis.through)
+    if along.dot(normal).abs() > 1e-9 || off.dot(normal).abs() > LEVEL { fail .Missed }
+    let radial = along.cross(normal).unit()
+    let flat = Affine2 {
+        x: v2(section.place.x.dot(radial), section.place.x.dot(along)),
+        y: v2(section.place.y.dot(radial), section.place.y.dot(along)),
+        origin: v2(off.dot(radial), off.dot(along)),
+    }
+    let first = section.profile.loops()[0].curves()[0].at(0.5)
+    // the outline may lie on either side of the axis
+    let side: f64 = if flat.point(first).x >= 0.0 { 1.0 } else { -1.0 }
+    if side < 0.0 { flat = flat.then(Affine2 { x: v2(-1.0, 0.0), y: v2(0.0, 1.0), origin: v2(0.0, 0.0) }) }
+    let upright = core(try revolve(core(try section.profile.moved(flat))?, degrees, tolerance))?
+    let x = radial.times(side)
+    core(try upright.moved(Affine { x, y: along.cross(x), z: along, origin: axis.through }))?.proven()?
+}

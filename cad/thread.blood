@@ -1,0 +1,166 @@
+namespace cad
+
+/// The shape of a screw thread. Sizes in mm
+///
+/// Only the first two are needed for a standard thread, such as 8 and 1.25 for M8. Printed threads
+/// work best with a pitch of 1.5 or more
+@derive(Copy) pub struct ThreadOptions {
+    /// Flats that a real thread has at its crest, as a share of the pitch
+    pub crest: f64 = 0.125
+    /// Flats at the bottom of the groove, as a share of the pitch
+    pub root: f64 = 0.25
+    /// Height of the ridge. By default the flanks of an ISO thread, which meet at 60 degrees
+    pub depth: Option<f64> = .None
+    pub left_handed: bool = false
+    /// Slopes both ends by 45 degrees over the depth of the thread, so that a nut finds its way
+    pub lead_in: bool = true
+    pub tolerance: Tolerance = Tolerance.standard()
+}
+
+/// A threaded rod that stands on the origin. `diameter` is the nominal size, across the crests
+///
+/// `clearance` is the gap in mm between a printed rod and its hole, from crest to groove on each side.
+/// The rod gives up half of it and `thread_cutter` adds the other half, so that both fit when given the
+/// same value. Between the flanks of an ISO thread the gap is half as wide
+pub fn threaded_rod(diameter: f64, pitch: f64, length: f64, clearance: f64 = 0.0, options: ThreadOptions = ThreadOptions {})
+-> Solid fails { FeatureError } {
+    let depth = thread_depth(diameter, pitch, length, clearance, options)?
+    let outer = diameter / 2.0 - clearance / 2.0
+    let screw = thread_core(outer - depth, outer, pitch, length, options)?
+    if !options.lead_in { return trimmed_thread(screw, outer * 1.5, outer * 1.5, 0.0, length, options.tolerance)? }
+    trimmed_thread(screw, outer - depth, outer, depth, length, options.tolerance)?
+}
+
+/// The solid to cut from a part for a threaded hole, standing on the origin
+///
+/// It reaches 1% of the pitch past both ends, so that a cut through a part of the same height leaves
+/// no skin. With `lead_in` the mouth of the hole is as wide as the thread is deep
+pub fn thread_cutter(diameter: f64, pitch: f64, length: f64, clearance: f64 = 0.0, options: ThreadOptions = ThreadOptions {})
+-> Solid fails { FeatureError } {
+    let depth = thread_depth(diameter, pitch, length, clearance, options)?
+    // the ridge of the nut is cut off at its crest, so the groove of the tool is less deep than the screw
+    let outer = diameter / 2.0 + clearance / 2.0
+    let past = 0.01 * pitch
+    let whole = length + 2.0 * past
+    let screw = thread_core(outer - depth, outer, pitch, whole, options)?
+    let tool = trimmed_thread(screw, outer * 1.5, outer * 1.5, 0.0, whole, options.tolerance)?
+    if options.lead_in {
+        for top in [false, true] {
+            let mouth = core(try cone(outer + past, outer - depth, depth + past, .{ tolerance: options.tolerance }))?
+            let place = if top { Affine.turn_x(180.0).then(Affine.shift(v3(0.0, 0.0, whole))) } else { Affine.identity() }
+            tool = core(try union(tool, core(try mouth.moved(place))?))?
+        }
+    }
+    core(try tool.moved(Affine.shift(v3(0.0, 0.0, -past))))?.proven()?
+}
+
+/// Only the ridge of a thread, to join to a rod or to cut from a hole. This is the `thread` of brepjs
+///
+/// The ridge winds around a cylinder of `radius` and starts `half_width` below its first turn, so it
+/// reaches from `-half_width` to `height + half_width`. Its foot sits 0.3 mm inside the cylinder
+@derive(Copy) pub struct RidgeOptions {
+    /// Height of the tooth. By default 0.6 of the pitch
+    pub depth: Option<f64> = .None
+    /// Half the width of the tooth at its foot. By default 0.42 of the pitch
+    pub half_width: Option<f64> = .None
+    /// Half the width of a flat crest. Zero gives a sharp edge
+    pub crest: f64 = 0.0
+    pub left_handed: bool = false
+    /// Points the tooth at the axis, to cut an internal thread
+    pub inward: bool = false
+    pub tolerance: Tolerance = Tolerance.standard()
+}
+
+/// See `RidgeOptions`
+pub fn thread_ridge(radius: f64, pitch: f64, height: f64, options: RidgeOptions = RidgeOptions {}) -> Solid
+fails { FeatureError } {
+    let depth = options.depth ?? 0.6 * pitch
+    let half = options.half_width ?? 0.42 * pitch
+    if !(radius > SPECK && pitch > SPECK && height > SPECK && depth > SPECK && radius <= REACH && height <= REACH) { fail .BadSize }
+    if !(options.crest >= 0.0 && options.crest < half && half > SPECK && depth <= REACH) { fail .BadSize }
+    // neighboring turns would merge, and an inward tooth has to stop short of the axis
+    if half > pitch / 2.0 || radius - (if options.inward { depth } else { 0.3 }) <= SPECK { fail .TooLarge }
+    let side: f64 = if options.inward { -1.0 } else { 1.0 }
+    let foot = radius - side * 0.3
+    let tip = radius + side * depth
+    let tooth: Vec<V2> = if options.crest > 0.0 {
+        [v2(foot, -half), v2(tip, -options.crest), v2(tip, options.crest), v2(foot, half)]
+    } else { [v2(foot, -half), v2(tip, 0.0), v2(foot, half)] }
+    let turns = height / pitch
+    let steps = options.tolerance.facets(foot.max(tip), turns * std.f64.TAU)
+    if steps > MOST_POINTS * 10 { fail .Shape(.TooFine) }
+    let turn: f64 = if options.left_handed { -360.0 } else { 360.0 }
+    let rings = Rings { outline: [tooth.len()], places: [] }
+    for i in 0..=steps {
+        let t = i.to_f64() / steps.to_f64()
+        let (s, c) = sin_cos_degrees(turn * turns * t)
+        rings.places.push([v3(p.x * c, p.x * s, p.y + height * t) for p in tooth])
+    }
+    let cap: Vec<u64> = if tooth.len() == 3 { [0, 1, 2] } else { [0, 1, 2, 0, 2, 3] }
+    rings.solid(.Capped { first: cap.clone(), last: cap })?
+}
+
+/// Checks all sizes of a thread and gives the height of its ridge
+fn thread_depth(diameter: f64, pitch: f64, length: f64, clearance: f64, o: ThreadOptions) -> f64 fails { FeatureError } {
+    if !(diameter > SPECK && pitch > SPECK && length > SPECK && diameter <= REACH && length <= REACH) { fail .BadSize }
+    if !(clearance >= 0.0 && clearance <= REACH && o.crest > 0.0 && o.root > 0.0 && o.crest + o.root < 0.95) { fail .BadSize }
+    // half of the flank rises over half of the pitch that the flats leave, at 30 degrees off square
+    let depth = o.depth ?? (1.0 - o.crest - o.root) / 2.0 * pitch * 3.0f64.sqrt()
+    if !(depth > SPECK) { fail .BadSize }
+    if diameter / 2.0 - clearance / 2.0 - depth < pitch * 0.05 { fail .TooLarge }
+    if o.lead_in && length < 2.0 * depth + SPECK { fail .TooLarge }
+    depth
+}
+
+/// A screw between two radii that is at least `length` long, with rough ends below 0 and above it
+fn thread_core(inner: f64, outer: f64, pitch: f64, length: f64, o: ThreadOptions) -> Solid fails { FeatureError } {
+    let around = o.tolerance.facets(outer, std.f64.TAU)
+    if around < 8 { around = 8 }
+    let turns = std.f64.ceil(length / pitch).to_u64() + 3
+    if turns > MOST_POINTS || 10 * around * turns > MOST_TRIANGLES { fail .Shape(.TooFine) }
+    let flank = (1.0 - o.crest - o.root) / 2.0
+    // one turn of the outline, from the middle of the groove up to the middle of the next
+    let tooth = [v2(inner, 0.0), v2(inner, o.root / 2.0), v2(outer, o.root / 2.0 + flank), v2(outer, o.root / 2.0 + flank + o.crest),
+        v2(inner, 1.0 - o.root / 2.0)]
+    let wide = tooth.len()
+    let steps = around * turns
+    let soup = Soup { points: [], corners: [] }
+    let side: f64 = if o.left_handed { -1.0 } else { 1.0 }
+    // column `s` of the winding strip. Its upper rim is the lower rim one turn later
+    for s in 0..=(steps + around) {
+        let (sin, cos) = sin_cos_degrees(side * 360.0 * (s % around).to_f64() / around.to_f64())
+        let rise = (s.to_f64() / around.to_f64() - 1.5) * pitch
+        for p in tooth { soup.points.push(v3(p.x * cos, p.x * sin, rise + p.y * pitch)) }
+    }
+    for s in 0..steps { for k in 0..wide {
+        soup.quad(thread_point(s, k, wide, around), thread_point(s + 1, k, wide, around), thread_point(s + 1, k + 1, wide, around), thread_point(s, k + 1, wide, around))
+    } }
+    // the first and last turn close with fans around the axis
+    let low = soup.points.len()
+    soup.points.push(v3(0.0, 0.0, -1.0 * pitch))
+    soup.points.push(v3(0.0, 0.0, soup.points[steps * wide].z + 0.5 * pitch))
+    for s in 0..around { soup.triangle(low, thread_point(s + 1, 0, wide, around), thread_point(s, 0, wide, around)) }
+    for k in 0..wide { soup.triangle(low, thread_point(0, k, wide, around), thread_point(0, k + 1, wide, around)) }
+    for s in steps..(steps + around) { soup.triangle(low + 1, thread_point(s, 0, wide, around), thread_point(s + 1, 0, wide, around)) }
+    for k in 0..wide { soup.triangle(low + 1, thread_point(steps, k + 1, wide, around), thread_point(steps, k, wide, around)) }
+    let Soup { points, corners } = move soup
+    if o.left_handed { flip_corners(mut corners) }
+    core(try Solid.from_triangles(move points, move corners))?
+}
+
+/// Number of corner `k` in column `s`. The last corner is the first one of the turn above
+@inline fn thread_point(s: u64, k: u64, wide: u64, around: u64) -> u64 { if k == wide { (s + around) * wide } else { s * wide + k } }
+
+/// The part of a screw between two heights, and inside a cone at either end
+fn trimmed_thread(screw: Solid, end: f64, wide: f64, slope: f64, length: f64, tolerance: Tolerance) -> Solid
+fails { FeatureError } {
+    let side = core(try Path.start(v2(0.0, 0.0)))?
+    let edges: Vec<V2> = if slope > 0.0 {
+        // a little outside of the crests, so that no face of the sleeve lies on them
+        let past = wide * 0.02
+        [v2(end, 0.0), v2(wide + past, slope + past), v2(wide + past, length - slope - past), v2(end, length), v2(0.0, length)]
+    } else { [v2(wide, 0.0), v2(wide, length), v2(0.0, length)] }
+    for p in edges { core(try side.line_to(p))? }
+    let sleeve = core(try revolve(core(try Profile.new(core(try Path.close(move side))?))?, 360.0, tolerance))?
+    core(try intersect(screw, sleeve))?.proven()?
+}
