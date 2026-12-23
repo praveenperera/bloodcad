@@ -121,26 +121,28 @@ other.
 To use the library in your own package, put this repository in a folder of your
 workspace, as in `Workspace { members: ["bracket", "bloodcad/cad"] }`, and
 depend on `cad` by path. `examples/bracket/package.blood` shows the dependency.
-To read 3MF or SVG files, add `bloodcad/files` in the same way and run
+To read 3MF, SVG or PNG files, add `bloodcad/files` in the same way and run
 `blood pkg lock` once.
 
 | Folder | Contents |
 | --- | --- |
 | `cad/` | The library |
-| `files/` | Reads 3MF and SVG files. Needs two more Blood packages, `xml` and `zip` |
+| `files/` | Reads 3MF and SVG files and gray PNG pictures. Needs three more Blood packages, `xml`, `zip` and `image` |
 | `check/` | Checks and compares STL files, with code of its own |
 | `print/` | Writes named parts as 3MF files, also in several filaments |
 | `kit/` | Dimensions, parts and checks of a model behind one command |
 | `models/starter/` | A box with a lid, to copy for a new model |
 | `models/nameplate/` | A plate with your text, raised or engraved, from a font file |
 | `models/calibration/` | A plate that measures the fits and allowances of a printer |
-| `models/ladder/` | Harder parts of `docs/ladder.md`, such as a hinge and a gearbox that print in one go |
+| `models/ladder/` | 30 parts of `docs/ladder.md`, from a wall plate to a gearbox that prints in one go |
 | `stress/` | Tries the Booleans and drawings on random hard shapes, and gears and joints of many sizes |
 | `view/` | Draws pictures of parts |
 | `examples/bracket/` | The part above |
 | `examples/bassinet/` | A doll bassinet on two leg frames, with checked fits |
 | `examples/label/` | A raised and an engraved sign that a 0.4 mm nozzle can draw |
-| `fonts/inter/` | A small font for the example and the tests, under its own license |
+| `examples/measure/` | Size, volume, thinnest wall and narrowest gap of an STL file |
+| `examples/knob/` | A knob with a diamond grip and a name around it |
+| `fonts/inter/` | A small font for the examples and the tests, under its own license |
 | `docs/agents.md` | Guide for agents: set up, first part, way of working, refusals |
 | `docs/models.md` | How to make a model |
 | `docs/printers.md` | Fits, allowances and how to measure a printer |
@@ -149,14 +151,15 @@ To read 3MF or SVG files, add `bloodcad/files` in the same way and run
 | `docs/drawings.md` | Curves, drawings and what to make of them, with an example |
 | `docs/mechanisms.md` | Assemblies, mates, gears and motion, with an example |
 | `docs/joints.md` | Hinges, snap fits, latches and pockets for bought parts, and how they print |
-| `docs/text.md` | Labels: sizes, fonts and what is refused |
+| `docs/text.md` | Labels: sizes, exact heights, stroke widths, fonts and what is refused |
+| `docs/surface-detail.md` | Text and drawings on curved faces, grips and textures |
 | `docs/kernel.md` | How far to trust the kernel: evidence, limits and speed |
 | `docs/inspect.md` | How to select, measure, check, repair and color a part |
 | `docs/orcaslicer.md` | What stays when you change a part you already set up in OrcaSlicer |
 | `docs/fields.md` | Shapes from distances, lattices and infill: use, accuracy and limits |
 | `docs/parity.md` | What works compared with brepjs, and how to add a check |
 | `docs/pictures.md` | How to draw a part and read the picture |
-| `docs/ladder.md` | 30 real parts, from a wall plate to a gearbox, to test what BloodCAD can make |
+| `docs/ladder.md` | 31 real parts, from a wall plate to a gearbox, to test what BloodCAD can make |
 | `verify/` | Builds the bassinet and small models in brepjs too, and compares them |
 
 ## What it does
@@ -169,6 +172,10 @@ To read 3MF or SVG files, add `bloodcad/files` in the same way and run
 - Boxes, cylinders, cones, spheres, rings and ellipsoids
 - Raised and engraved text from TTF and OTF fonts, with kerning, several lines
   and alignment
+- Text and other drawings wrapped around cylinders and cones, with true lengths
+  and depth, or projected onto balls and free shapes
+- Straight, diagonal and diamond grips for knobs and handles
+- A check whether a nozzle can draw letters, reliefs and grips
 - Union, cut and intersection, also with faces that lie on each other
 - Move, turn, mirror, scale and stretch
 - Faces that keep their number and exact surface through all of the above
@@ -189,7 +196,7 @@ To read 3MF or SVG files, add `bloodcad/files` in the same way and run
   planetary sets that also print in one piece
 - A check that moving parts stay clear of each other in every position, not only in
   some of them
-- Pin hinges, hinges that print in place, snap fits, dovetails, latches, ball joints,
+- Pin hinges, hinges that print in place, snap fits, dovetails, latches, ball joints, lids,
   bayonets, and pockets for inserts, nuts and bearings
 - STL files, checked the way a slicer reads them before they are written, and OBJ files
 - Reading STL, OBJ and 3MF files as solids, with units, names, colors, filaments and
@@ -210,7 +217,7 @@ tests in Blood. [docs/parity.md](docs/parity.md) lists the whole API of
 brepjs and how much of it works here.
 
 In 48,000 pairs of shapes chosen to break Booleans, every result was right. In
-268 of them the STL writer refused a wall or gap too thin for the file, nearly
+133 of them the STL writer refused a wall or gap too thin for the file, nearly
 all from a shape and its own slightly moved copy. In 40,000 parts made in many
 steps, with pockets and posts flush with earlier cuts, volume, area and the
 number of surfaces were right too.

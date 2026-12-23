@@ -51,6 +51,9 @@ test "a solid is filled with a lattice inside a wall" {
         let gyroid = Implicit.lattice(.Gyroid, Graded.constant(8.0)?, LatticeWall.mm(0.8)?)?
         let filled = part.infilled(gyroid, 1.2, fine)?
         assert voxel_sound(filled)
+        // no tiny pocket is left where the lattice meets the wall
+        let (_, volumes) = surfaces_apart(filled.points, filled.corners)
+        for v in volumes { assert v == 0.0 || v.abs() >= 0.5 * 0.25 * 0.25 * 0.25 }
         // the outside stays where it was, and the wall is whole
         assert near(filled.bounds().size().x, 16.0, 0.01)
         assert filled.volume() > part.voxel_shell(1.2, fine)?.volume() && filled.volume() < part.volume()

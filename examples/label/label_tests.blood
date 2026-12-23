@@ -7,7 +7,7 @@ fn font_from(name: str) -> cad.Font needs { std.sys.Fs } fails { std.sys.IoError
 test "both signs are whole, sized by their text and readable" {
     provide { std.sys.Host } {
         let outline = letters(font_from("Inter-Bold-subset.ttf")?, "BloodCAD", 10.0)?
-        let (low, high) = outline.bounds()
+        let (low, high) = (outline.bounds().low(), outline.bounds().high())
         let raised = sign(outline, .Raised)?
         let engraved = sign(outline, .Engraved)?
         let size = raised.bounds().size()
@@ -23,8 +23,8 @@ test "both signs are whole, sized by their text and readable" {
 }
 
 /// Whether strokes and gaps of a text survive a line of 0.4 mm
-fn read_as(font: cad.Font, words: str, size: f64) -> (bool, bool) fails { cad.FontError, cad.TextError, cad.ShapeError } {
-    let l = legibility(font.draw(words, .{ size })?, NOZZLE)
+fn read_as(font: cad.Font, words: str, size: f64) -> (bool, bool) fails { cad.DetailError, cad.FontError, cad.TextError, cad.ShapeError } {
+    let l = cad.Nozzle.standard().legibility(font.draw(words, .{ size })?)?
     (l.strokes_hold, l.gaps_hold)
 }
 

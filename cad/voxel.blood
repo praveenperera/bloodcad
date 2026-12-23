@@ -12,6 +12,9 @@ const CELLS_PER_WALL: f64 = 2.0
 @derive(Copy) enum SamplingDetail { Cell(f64), Across(u64) }
 
 /// Cells of one size in mm. Edges are rounded by up to 0.9 of a cell, and walls need two cells
+///
+/// Whatever sticks out or cuts in by less than a cell can vanish without an error. A tip that gets thinner
+/// all the way loses the end below about a cell of thickness, up to 3 cells long at 30 degrees and 8 at 10
 pub fn Sampling.cell(size: f64) -> Sampling fails { ImplicitError } {
     if !(size >= LEAST_CELL && size <= REACH) { fail .BadSampling }
     Sampling { detail: .Cell(size), padding: 2 }
@@ -231,7 +234,13 @@ pub fn Field.measure(mut f: Field) needs { std.tasks.Tasks } fails { ImplicitErr
 
 /// The distance to the surface at every place, measured from its triangles
 fn Field.measured(f: Field) -> Vec<f32> needs { std.tasks.Tasks } fails { ImplicitError } {
-    let far = f.to_solid()?.distances_on(f.grid)
+    let FieldSurface { solid, trimmed } = f.surface()?
+    if trimmed {
+        // the signs of the field would bring back what was left out
+        let facets = solid.facets().weighed()
+        return solid.signed_on(facets, f.grid, facets.hits_along(f.grid, 0))
+    }
+    let far = solid.distances_on(f.grid)
     let row = f.grid.x
     // the sign stays as it is, as it says which side of the surface a place is on
     std.tasks.par_for_chunks_mut(mut far, row, { i, mut out =>

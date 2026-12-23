@@ -9,6 +9,8 @@ const { unwrap } = brep;
 /** A reference model: one shape, or several loose ones, for each file of its target */
 export type Model<Flaw extends string = string> = {
   build: (flaw?: Flaw) => Record<string, Shape | Shape[]>;
+  /** The mesh of the reference and the wrong versions, if the usual one would have too many triangles */
+  fine?: Fineness;
   /** Wrong versions, each with every fact that has to catch it and no other. A star at the end stands for all facts that start like this */
   flaws: Record<Flaw, { what: string; caughtBy: string[] }>;
 };
@@ -17,6 +19,10 @@ export const model = <Flaw extends string>(m: Model<Flaw>): Model => m as unknow
 export const block = (low: Vec, high: Vec): Shape => brep.translate(brep.box(high[0] - low[0], high[1] - low[1], high[2] - low[2]), low);
 export const rod = (radius: number, height: number, at: Vec = [0, 0, 0], axis: Vec = [0, 0, 1]): Shape => brep.cylinder(radius, height, { at, axis });
 export const cone = (from: number, to: number, height: number, at: Vec = [0, 0, 0], axis: Vec = [0, 0, 1]): Shape => brep.cone(from, to, height, { at, axis });
+/** What a drill leaves at the end of a hole: its tip starts at `at`, 118° wide, and points along `way` */
+export const tip = (radius: number, at: Vec, way: Vec): Shape => cone(radius, 0, tipHeight(radius), at, way);
+/** How far the tip of a drill reaches past the full width */
+export const tipHeight = (radius: number): number => radius / Math.tan((59 * Math.PI) / 180);
 export const ball = (radius: number, at: Vec = [0, 0, 0]): Shape => brep.sphere(radius, { at });
 export const join = (first: Shape, ...rest: Shape[]): Shape => rest.reduce((a, b) => unwrap(brep.fuse(a, b)), first);
 export const cut = (from: Shape, ...tools: Shape[]): Shape => tools.reduce((a, b) => unwrap(brep.cut(a, b)), from);
@@ -25,6 +31,9 @@ export const slide = (s: Shape, x: number, y: number, z: number): Shape => brep.
 export const spin = (s: Shape, degrees: number, axis: Vec = [0, 0, 1], at: Vec = [0, 0, 0]): Shape => brep.rotate(s, degrees, { at, axis });
 export const flip = (s: Shape, normal: Vec, at: Vec = [0, 0, 0]): Shape => brep.mirror(s, { normal, at });
 export const ring = (count: number, make: (i: number) => Shape): Shape[] => Array.from({ length: count }, (_, i) => spin(make(i), (360 * i) / count));
+
+/** Narrows the end of a round hole by half a millimeter. It starts at `at`, runs out after 0.7 mm along `way`, and hangs over by no more than 36° */
+export const lip = (radius: number, at: Vec, way: Vec = [0, 0, 1]): Shape => cut(rod(radius + 0.2, 0.7, at, way), cone(radius - 0.5, radius, 0.7, at, way));
 
 /** An outline with straight sides, raised from z = `from` to `to` */
 export function prism(points: [number, number][], from: number, to: number): Shape {
@@ -69,7 +78,11 @@ export function trianglesOf(shapes: Shape | Shape[], { off, turn }: Fineness = F
   const meshes = (Array.isArray(shapes) ? shapes : [shapes]).map((s) => brep.mesh(s, { tolerance: off, angularTolerance: turn, cache: false }));
   const out = new Float64Array(meshes.reduce((sum, m) => sum + m.triangles.length * 3, 0));
   let at = 0;
-  for (const m of meshes) for (const corner of m.triangles) for (let k = 0; k < 3; k++) out[at++] = Math.fround(m.vertices[corner * 3 + k]);
+  for (const m of meshes) for (const corner of m.triangles) for (let k = 0; k < 3; k++) {
+    // each face has its own copy of a corner, and only near zero is their tiny difference more than the file rounds off
+    const x = m.vertices[corner * 3 + k];
+    out[at++] = Math.abs(x) < 1e-9 ? 0 : Math.fround(x);
+  }
   return out;
 }
 

@@ -8,8 +8,8 @@ fn list_of_two(shift: f64, lift: f64) -> PartList {
     PartList {
         format: "printable-parts", version: 1, unit: "mm", bed_mm: Bed { width: 40.0, depth: 40.0 },
         parts: [
-            PartFile { id: "a", mesh: .Some("a.stl"), sha256: .Some(sum.clone()), print_transform: moved(0.0, 0.0), assembly_transform: moved(0.0, 0.0) },
-            PartFile { id: "b", mesh: .Some("a.stl"), sha256: .Some(sum), print_transform: moved(shift, 0.0), assembly_transform: moved(0.0, lift) },
+            PartFile { id: "a", mesh: .Some("a.stl"), sha256: .Some(sum.clone()), triangles: .None, volume_mm3: .None, low_mm: .None, high_mm: .None, bodies: .None, print_transform: moved(0.0, 0.0), assembly_transform: moved(0.0, 0.0) },
+            PartFile { id: "b", mesh: .Some("a.stl"), sha256: .Some(sum), triangles: .None, volume_mm3: .None, low_mm: .None, high_mm: .None, bodies: .None, print_transform: moved(shift, 0.0), assembly_transform: moved(0.0, lift) },
         ],
         plates: [PlateFile { number: 1, name: "all", parts: ["a", "b"], smallest_margin_mm: .Some(14.0 - shift) }],
     }
@@ -53,7 +53,7 @@ test "a sound folder of parts passes, and each kind of damage is found" {
     let unknown = list_of_two(8.0, 10.0)
     unknown.plates[0].parts.push("c")
     assert !accepts(unknown, 6.0)?
-    // a part made of bodies has no mesh of its own
+    // neither a mesh nor bodies
     let several = list_of_two(8.0, 10.0)
     several.parts[1].mesh = .None
     assert !accepts(several, 6.0)?
@@ -77,10 +77,184 @@ fn block(x: f64, y: f64, z: f64) -> Vec<Point> {
 fn copies_overlap(x: f64, y: f64) -> bool {
     let a = Mesh.from_corners(block(10.0, 10.0, 10.0))
     let b = Mesh.from_corners(a.placed([1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, x, y, 0.0]))
-    provide { std.tasks.Tasks.Deterministic } { overlapping([a, b]) }
+    provide { std.tasks.Tasks.Deterministic } { clashes([Solid.new(a, 1), Solid.new(b, 2)], 0.0).len() > 0 }
 }
 
 test "thin overlaps along shared planes are found, and contact is not one" {
     assert copies_overlap(9.999, 0.0) && copies_overlap(9.0, 9.0) && copies_overlap(0.0, 0.0) && copies_overlap(5.0, 9.999)
     assert !copies_overlap(10.0, 0.0) && !copies_overlap(10.0, 10.0) && !copies_overlap(12.0, 0.0) && !copies_overlap(10.00005, 3.0)
+}
+
+fn cube_file(points: [Point]) -> Vec<u8> {
+    file([[points[3 * t].x, points[3 * t].y, points[3 * t].z, points[3 * t + 1].x, points[3 * t + 1].y, points[3 * t + 1].z, points[3 * t + 2].x, points[3 * t + 2].y, points[3 * t + 2].z] for t in 0..(points.len() / 3)])
+}
+/// A block at a place, outside in if asked
+fn block_at(size: [f64; 3], x: f64, y: f64, z: f64, turned: bool = false) -> Vec<Point> {
+    let all: Vec<Point> = [Point { x: p.x + x, y: p.y + y, z: p.z + z } for p in block(size[0], size[1], size[2])]
+    if turned { for t in 0..(all.len() / 3) {
+        let q = all[3 * t]
+        all[3 * t] = all[3 * t + 1]
+        all[3 * t + 1] = q
+    } }
+    all
+}
+
+/// What the checker prints about one part with these bodies, whose list may be changed as text
+fn said(bodies: Vec<Vec<Point>>, from: str = "", to: str = "") -> str fails { std.sys.IoError, StlError, std.Malformed, std.json.Bad } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.tasks.Tasks.Deterministic } {
+        std.sys.Fs.make_dir_all("p")?
+        let listed: Vec<str> = []
+        for i in 0..bodies.len() {
+            let data = cube_file(bodies[i])
+            std.sys.Fs.write("p/$i.stl", data)?
+            let r = Mesh.parse(data)?.report()
+            listed.push("{\"id\": \"b$i\", \"mesh\": \"$i.stl\", \"sha256\": \"${digest(data)}\", \"triangles\": ${r.triangles}, \"volume_mm3\": ${r.volume}, \"low_mm\": {\"x\": ${r.low.x}, \"y\": ${r.low.y}, \"z\": ${r.low.z}}, \"high_mm\": {\"x\": ${r.high.x}, \"y\": ${r.high.y}, \"z\": ${r.high.z}}}")
+        }
+        let still = "[1,0,0, 0,1,0, 0,0,1, 0,0,0]"
+        let text = "{\"format\": \"printable-parts\", \"version\": 1, \"unit\": \"mm\", \"bed_mm\": {\"width\": 100, \"depth\": 100}, \"parts\": [{\"id\": \"sign\", \"bodies\": [${std.text.join(listed, ", ")}], \"print_transform\": $still, \"assembly_transform\": $still}], \"plates\": [{\"number\": 1, \"name\": \"a\", \"parts\": [\"sign\"]}]}"
+        std.sys.Fs.write("p/parts.json", std.bytes.of_str(if from == "" { text } else { text.replace(from, to) }))?
+        let good = check_parts("p")?
+        let out = std.sys.Stdio.CaptureControl.stdout_text()?
+        if good == out.contains("fault: ") { fail std.Malformed { at: 0 } }
+        out
+    }
+}
+
+test "bodies of one part may touch, and each has to be sound by itself" {
+    let base = block_at([20.0, 20.0, 3.0], 0.0, 0.0, 0.0)
+    // two letters in one body, on top of the plate
+    let word = block_at([4.0, 4.0, 1.0], 2.0, 2.0, 3.0)
+    for p in block_at([4.0, 4.0, 1.0], 10.0, 2.0, 3.0) { word.push(p) }
+    let good = said([base.clone(), word.clone()])?
+    assert good.contains("sign: 2 bodies, b0, b1") && good.contains("no faults found")
+    // what a slicer cannot tell from contact is allowed, and more is not
+    assert said([base.clone(), block_at([4.0, 4.0, 1.0], 2.0, 2.0, 2.9995)])?.contains("no faults found")
+    for z in [2.99f64, 2.0, 1.0, 0.0] {
+        let got = said([base.clone(), block_at([4.0, 4.0, 1.0], 2.0, 2.0, z)])?
+        assert got.contains("fault: sign.b0 and sign.b1 share material")
+    }
+    // a deep peg under a wide lid that is sunk in by less than the limit
+    let lid = block_at([20.0, 20.0, 3.0], 0.0, 0.0, 2.9998)
+    assert said([base.clone(), lid.clone()])?.contains("no faults found")
+    assert said([base.clone(), lid.clone(), block_at([1.0, 1.0, 2.0], 9.0, 9.0, 1.0)])?.contains("sign.b0 and sign.b2 share material")
+
+    // a hole, an outside in block, and a piece within a piece
+    assert said([base.clone(), word[3..word.len()].to_vec()])?.contains("fault: sign.b1 is not one clean solid")
+    assert said([base.clone(), block_at([4.0, 4.0, 1.0], 2.0, 2.0, 3.0, true)])?.contains("fault: sign.b1 is not one clean solid")
+    for turned in [false, true] {
+        let nested = base.clone()
+        for p in block_at([4.0, 4.0, 1.0], 2.0, 2.0, 1.0, turned) { nested.push(p) }
+        // inside out within the block it is a cavity
+        assert said([nested])?.contains("sign.b0 has a piece that is inside out or inside another one") == !turned
+    }
+    let beside = base.clone()
+    for p in block_at([4.0, 4.0, 1.0], 30.0, 2.0, 1.0, true) { beside.push(p) }
+    assert said([beside])?.contains("sign.b0 has a piece that is inside out")
+    assert said([block_at([20.0, 20.0, 3.0], 0.0, 0.0, 0.5)])?.contains("fault: sign does not lie at z = 0")
+    assert said([block_at([20.0, 60.0, 3.0], 0.0, 0.0, 0.0)])?.contains("fault: plate 1 runs off the bed")
+}
+
+test "what the list says about each body has to hold" {
+    let bodies: Vec<Vec<Point>> = [block_at([20.0, 20.0, 3.0], 0.0, 0.0, 0.0), block_at([4.0, 4.0, 1.0], 2.0, 2.0, 3.0)]
+    for (from, to, fault) in [
+        ("\"volume_mm3\": 16.0", "\"volume_mm3\": 16.5", "sign.b1 has 16.0000 mm3, not 16.5"),
+        ("\"triangles\": 12", "\"triangles\": 13", "sign.b0 has 12 triangles, not 13"),
+        ("\"z\": 4.0", "\"z\": 4.1", "sign.b1 has its highest corner at 6.0000, 6.0000, 4.0000, not 6.0, 6.0, 4.1"),
+        ("\"id\": \"b1\"", "\"id\": \"b0\"", "sign.b0 is listed twice"),
+        ("\"mesh\": \"1.stl\"", "\"mesh\": \"0.stl\"", "0.stl is not the file that parts.json describes"),
+        ("\"id\": \"sign\"", "\"id\": \"sign\", \"mesh\": \"0.stl\"", "sign has neither one mesh with its sha256 nor bodies"),
+    ] { assert said(bodies, from, to)?.contains("fault: $fault") }
+}
+
+fn within(p: [f64; 3], low: f64, high: f64) -> bool { p[0] > low && p[0] < high && p[1] > low && p[1] < high && p[2] > low && p[2] < high }
+
+test "a line from a point tells how often a surface closes around it" {
+    let shape = block_at([10.0, 10.0, 10.0], 0.0, 0.0, 0.0)
+    for p in block_at([4.0, 4.0, 4.0], 3.0, 3.0, 3.0, true) { shape.push(p) }
+    for p in block_at([2.0, 2.0, 2.0], 20.0, 0.0, 0.0, true) { shape.push(p) }
+    let tree = Tree.new(Mesh.from_corners(shape).triangles)
+    for (x, want) in [(1.0f64, 1i64), (5.0, 0), (-1.0, 0), (0.0001, 1)] { assert tree.turns(Point { x, y: x, z: x }) == want }
+    // a tilted grid of points, compared with the sizes of the blocks
+    for i in 0..4000u64 {
+        let (x, y, z) = ((i % 20).to_f64() * 1.17 - 1.03, (i / 20 % 20).to_f64() * 0.61 - 1.01, (i / 400).to_f64() * 1.21 - 1.07)
+        let want = if within([x, y, z], 3.0, 7.0) || !(within([x, y, z], 0.0, 10.0) || within([x - 20.0, y, z], 0.0, 2.0)) { 0 } else if x < 15.0 { 1 } else { -1 }
+        assert tree.turns(Point { x, y, z }) == want
+    }
+}
+
+/// A box of 20 x 20 x 3 mm whose sides have a line of points `band` below the top
+fn banded(band: f64) -> Vec<Point> {
+    let points = block_at([20.0, 20.0, 3.0], 0.0, 0.0, 0.0)[0..12].to_vec()
+    let ring: [(f64, f64); 4] = [(0.0, 0.0), (20.0, 0.0), (20.0, 20.0), (0.0, 20.0)]
+    for (low, high) in [(0.0f64, 3.0 - band), (3.0 - band, 3.0)] {
+        for i in 0..4u64 {
+            let (from, to) = (ring[i], ring[(i + 1) % 4])
+            let a = Point { x: from.0, y: from.1, z: low }
+            let b = Point { x: to.0, y: to.1, z: low }
+            let c = Point { x: to.0, y: to.1, z: high }
+            let d = Point { x: from.0, y: from.1, z: high }
+            for p in [a, b, c, a, c, d] { points.push(p) }
+        }
+    }
+    points
+}
+
+test "the thickness of a shared layer decides, not how finely the sides are cut" {
+    for band in [0.001f64, 0.01, 1.0] {
+        for (deep, fine) in [(0.0005f64, true), (0.002, false)] {
+            let got = said([banded(band), block_at([20.0, 20.0, 3.0], 0.0, 0.0, 3.0 - deep)])?
+            std.test.assert_eq("a layer of $deep with a band of $band gave $got", got.contains("no faults found"), fine)
+        }
+    }
+}
+
+test "the totals of a part cover all its bodies, and a wrong one is a fault" {
+    let bodies: Vec<Vec<Point>> = [block_at([20.0, 20.0, 3.0], 0.0, 0.0, 0.0), block_at([4.0, 4.0, 1.0], 18.0, 2.0, 3.0)]
+    let still = "], \"print_transform\""
+    let told = "], \"triangles\": 24, \"volume_mm3\": 1216, \"low_mm\": {\"x\": 0, \"y\": 0, \"z\": 0}, \"high_mm\": {\"x\": 22, \"y\": 20, \"z\": 4}, \"print_transform\""
+    assert said(bodies, still, told)?.contains("no faults found")
+    for (right, wrong, fault) in [
+        ("\"triangles\": 24", "\"triangles\": 999", "sign has 24 triangles, not 999"), ("1216", "1217", "sign has 1216.0000 mm3, not 1217.0"),
+        ("\"x\": 22", "\"x\": 20", "sign has its highest corner at 22.0000, 20.0000, 4.0000, not 20.0, 20.0, 4.0"),
+        ("{\"x\": 0, \"y\": 0", "{\"x\": 0, \"y\": 1", "sign has its lowest corner at 0.0000, 0.0000, 0.0000, not 0.0, 1.0, 0.0"),
+    ] {
+        let got = said(bodies, still, told.replace(right, wrong))?
+        std.test.assert_eq("$wrong gave $got", got.contains("fault: $fault\n"), true)
+    }
+}
+
+test "pieces of one mesh may touch, whichever triangle comes first" {
+    let base = block_at([10.0, 10.0, 4.0], 0.0, 0.0, 0.0)
+    for x in [0.0f64, 3.0] {
+        let small = block_at([4.0, 4.0, 1.0], x, x, 4.0)
+        // the sides of the small block in both orders, as its bottom is as large as its top
+        let other_way: Vec<Point> = [small[(p / 3 + 6) % 12 * 3 + p % 3] for p in 0..small.len()]
+        for top in [small, other_way] {
+            for base_first in [true, false] {
+                let both: Vec<Point> = if base_first { base.clone() } else { top.clone() }
+                for p in if base_first { top } else { base } { both.push(p) }
+                let got = said([both])?
+                std.test.assert_eq("at $x: $got", got.contains("no faults found"), true)
+            }
+        }
+    }
+    // inside out on the block, and within it against its top
+    for (z, turned) in [(4.0f64, true), (3.0, false)] {
+        let both = base.clone()
+        for p in block_at([4.0, 4.0, 1.0], 3.0, 3.0, z, turned) { both.push(p) }
+        let got = said([both])?
+        std.test.assert_eq("at $z: $got", got.contains("sign.b0 has a piece that is inside out or inside another one"), true)
+    }
+}
+
+test "a list without parts is a fault" {
+    let empty = list_of_two(8.0, 10.0)
+    empty.parts = []
+    empty.plates = []
+    assert !accepts(empty, 6.0)?
+}
+
+test "a very thin body is not taken for one that is inside out" {
+    assert said([block_at([10.0, 10.0, 0.00004], 0.0, 0.0, 0.0)])?.contains("no faults found")
+    assert said([block_at([10.0, 10.0, 0.00004], 0.0, 0.0, 0.0, true)])?.contains("fault: sign.b0 is not one clean solid")
 }

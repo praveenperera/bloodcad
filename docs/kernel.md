@@ -49,7 +49,7 @@ three operations on each pair. Every result is judged four ways:
   right side. This uses solid angles, not the kernel's own test
 - The mesh must be closed when it is rebuilt from bare triangles
 - `check` reads the STL file and looks for open edges, crossing triangles, and
-  folds, where two triangles that share an edge lie on each other
+  folds, where a surface lies on itself
 
 `stress all 10000 3000` and `stress all 20000 3000` give the counts below. "Too
 thin" is a sound solid that `to_stl` refuses, because rounding to 32 bits would
@@ -58,19 +58,34 @@ surface under the number of another face.
 
 | Family | Shapes | Pairs | Faulty | Refused | Too thin | Misnamed |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| `mixed` | Random shapes at random angles | 6,000 | 0 | 0 | 1 | 0 |
+| `mixed` | Random shapes at random angles | 6,000 | 0 | 0 | 0 | 0 |
 | `turned-grid` | Blocks on one grid, turned so nothing is exact | 6,000 | 0 | 0 | 0 | 0 |
-| `nearly-flush` | Faces 1e-3 to 1e-13 mm apart | 6,000 | 0 | 0 | 0 | 0 |
+| `nearly-flush` | Faces 1e-3 to 1e-13 mm apart | 6,000 | 0 | 0 | 6 | 0 |
 | `touching` | Contact at a corner, an edge, a face or a curve | 6,000 | 0 | 0 | 0 | 0 |
 | `thin` | Needles, sheets and wedges down to a micron | 6,000 | 0 | 0 | 0 | 0 |
-| `curved` | Round shapes that share an axis, a radius or a center | 6,000 | 0 | 0 | 2 | 0 |
-| `echo` | A shape and its own copy, moved or turned by almost nothing | 6,000 | 0 | 0 | 264 | 0 |
-| `scale` | Tiny and huge shapes, and shapes far from the origin | 6,000 | 0 | 0 | 1 | 0 |
+| `curved` | Round shapes that share an axis, a radius or a center | 6,000 | 0 | 0 | 1 | 0 |
+| `echo` | A shape and its own copy, moved or turned by almost nothing | 6,000 | 0 | 0 | 126 | 0 |
+| `scale` | Tiny and huge shapes, and shapes far from the origin | 6,000 | 0 | 0 | 0 | 0 |
+
+**Too thin for a file.** STL and 3MF files have 32-bit numbers, with steps up to
+0.00006 mm within one meter of the origin. Rounding to them can close a thin wall,
+gap or wedge, and a slicer then loses it or fills the wrong side. So `to_stl` and
+`print` refuse a surface that lies on itself:
+
+- Two triangles fold onto each other at the edge that they share
+- Two faces lie on each other back to back in places that are together more than
+  0.01 mm wide. They need not be neighbors
+- Rounding can turn a triangle lower than 0.00003 mm any way. Such a needle can
+  look like a fold in a sound part, so it only counts if the surface also comes
+  that close to itself, again over more than 0.01 mm
+
+A wedge below 0.1 degrees can pass or not, depending on its triangles. Most of the
+refused results are a `cut` of a shape and its almost equal copy, which leaves a film. `check` finds folds by the same rule in its own code.
 
 **A million more.** The judge also saw 1,000,000 fresh pairs, 125,000 of each family,
 from number 4,000,000 on, with 56 million points. None was faulty and none was
 misnamed. One was refused, and works now: a face met a corner in which blocks came
-together from all sides. A further 5,185 were too thin for a file.
+together from all sides.
 
 **A damaged result is an error, not a solid.** After each operation the kernel
 looks for triangles that pass through each other or fold back onto a neighbor,
@@ -127,6 +142,11 @@ In all 4 a step failed with an error, though a result exists. They have strips o
 wrong, and no solid was damaged. Besides these, 744 results were refused because
 outlines met in a single corner.
 
+`stress grilles 71` cuts 5,041 holes into a plate, once as a honeycomb and once
+with round holes of twelve sides. Both come out as one sound solid of the right
+volume. With the standard tolerance, a plate with 5,041 round holes of 3 mm has
+988,048 triangles.
+
 `stress pockets` cuts one drawing of each pair into a block with walls that lean
 by 0.0001 to 40 degrees. It compares the volume with the offsets of the drawing at 40
 depths and lets `check` read the file. In `stress pockets all 50000 3000` none of
@@ -167,10 +187,14 @@ nothing to compare with.
 - **The test for crossings** misses surfaces that cross at nothing but edges and
   corners
 - **`check`** does not report overlaps along shared planes in a single file.
-  `check parts` does, for named parts, by looking 0.0002 mm below seven spots of
-  every triangle. A thinner overlap, or one that misses all spots, stays unseen
+  `check parts` does, for named parts. Below seven spots of every triangle it tries
+  a ball that has to fit into both solids, 0.0004 mm across, or 0.001 mm for bodies
+  of one part. A thinner overlap, or one that misses all spots, stays unseen
 - **A Boolean looks at both solids as a whole**, however small the cut. So 400 cuts
   one after the other take far longer than one `cut_all` with 400 tools
+- **Round faces with thousands of strips are slow to cut.** A bore through a cylinder
+  with 20,000 triangles takes about 1 second, and with 40,000 about 8. The normal
+  tolerances give a few hundred strips
 
 ## Speed
 
@@ -190,3 +214,14 @@ Large parts, as processor time on one core. A ball is made and cut by its copy:
 | Join 125 balls of 1,300 triangles each with `join_all` | 3.4 s | 125 MB |
 
 Tested on Linux x86-64 only.
+
+## Separate parts and imported transforms
+
+Use `Solid.group(first, rest)` to keep the triangles of separate parts in one
+solid. Each pair must have a proven gap. Contact, overlap or an uncertain gap
+returns `Tangled`. Use a union to join overlapping parts.
+
+`Affine.from_columns(x, y, z, origin)` rejects nonfinite components and flat
+maps. `columns()` returns the same four vectors in order. `V2.is_finite()` and
+`V3.is_finite()` check the components without applying the modeling limits.
+The independent checker exposes STL triangles in file order with `Mesh.triangles()`.

@@ -1,7 +1,7 @@
 namespace cad
 
 /// A point or direction in a sketch plane, in millimeters
-@derive(Copy) pub struct V2 { pub x: f64, pub y: f64 }
+@derive(Copy, Eq, std.Show) pub struct V2 { pub x: f64, pub y: f64 }
 
 /// A point or direction in space, in millimeters
 ///
@@ -69,4 +69,12 @@ pub fn sin_cos_degrees(degrees: f64) -> (f64, f64) {
     if turn == 180.0 { return (0.0, -1.0) }
     if turn == 270.0 { return (-1.0, 0.0) }
     std.f64.sin_cos(turn * std.f64.PI / 180.0)
+}
+
+/// Whether both components are finite, regardless of modeling limits
+pub fn V2.is_finite(a: V2) -> bool { std.f64.is_finite(a.x) && std.f64.is_finite(a.y) }
+
+/// Whether all three components are finite, regardless of modeling limits
+pub fn V3.is_finite(a: V3) -> bool {
+    std.f64.is_finite(a.x) && std.f64.is_finite(a.y) && std.f64.is_finite(a.z)
 }

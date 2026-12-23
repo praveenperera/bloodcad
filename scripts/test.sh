@@ -9,6 +9,7 @@ cd "$(dirname "$0")/.."
 
 node=verify/node_modules/.bin/node
 compiler() { blood check && blood lint; }
+trait_names() { ./scripts/test-names.sh; }
 markers() { ! grep -rnE "^(<{7}|\|{7}|>{7})( |$)" --exclude-dir=node_modules README.md docs scripts cad files check print view kit models stress examples verify workspace.blood; }
 # the limit is there to stop a test that hangs, and a busy or slow machine needs more than the usual 30 s
 units() { BLOOD_TEST_TIMEOUT_MS=120000 blood test; }
@@ -26,6 +27,7 @@ bassinet() {
   ./build/bassinet "out/bassinet-$1" --rim-width "$1" && ./build/check parts "out/bassinet-$1" &&
     cmp "out/bassinet-$1/parts.json" "examples/bassinet/bassinet-$1.json"
 }
+bassinet_revisions() { ./scripts/test-bassinet.sh; }
 bassinet_160() { bassinet 160; }
 bassinet_170() { bassinet 170; }
 bassinet_brepjs() { $node verify/bassinet.ts out/bassinet-170; }
@@ -62,15 +64,15 @@ run() {
 all=
 # the checks of a part, which the report below expects
 expect() { all="$all $*"; }
-if [ "$library" ]; then expect compiler units markers joint_examples; fi
+if [ "$library" ]; then expect compiler trait_names units markers joint_examples; fi
 if [ "$programs" ]; then
   expect build_cases programs print_programs view_programs package_outside print_files pictures kit_starter agents_guide
-  expect bassinet_160 bassinet_170 bassinet_brepjs types cases_mechanisms cases_others ledger faults
+  expect bassinet_160 bassinet_170 bassinet_revisions bassinet_brepjs types cases_mechanisms cases_others ledger faults
 fi
 if [ "$ladder" ]; then expect ladder_program ladder_types ladder ladder_models; fi
 
 # commands on one workspace cancel each other, so these take turns
-if [ "$library" ]; then run compiler; fi
+if [ "$library" ]; then run compiler trait_names; fi
 if [ "$programs" ]; then run build_cases programs print_programs view_programs; fi
 if [ "$ladder" ]; then run ladder_program; fi
 # only checks without the compiler run beside the tests, and at most four of them, because other
@@ -83,6 +85,7 @@ if [ "$programs" ]; then
   run package_outside ledger faults agents_guide &
 fi
 wait
+if [ "$programs" ]; then run bassinet_revisions; fi
 # each of the last two starts up to 12 programs of its own, so they run by themselves
 if [ "$ladder" ]; then run ladder_types ladder ladder_models; fi
 

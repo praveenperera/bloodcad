@@ -21,25 +21,23 @@ const PLATE: f64 = 2.4
 const DEPTH: f64 = 0.8
 /// Free space around the letters in mm
 const MARGIN: f64 = 3.0
-/// Width of the line that a common nozzle draws, in mm
-const NOZZLE: f64 = 0.4
 /// Longest side of a sign in mm. Few printers have a larger bed, and the check of the letters takes long beyond it
 const LONGEST: f64 = 400.0
 
 /// Places the letters around the origin, and refuses those that the nozzle cannot draw or that no bed holds
-fn letters(font: cad.Font, words: str, size: f64) -> cad.TextOutline fails { LabelError, cad.FontError, cad.TextError, cad.ShapeError } {
+fn letters(font: cad.Font, words: str, size: f64) -> cad.Drawing fails { LabelError, cad.DetailError, cad.DrawingError, cad.FontError, cad.TextError, cad.ShapeError } {
     let outline = font.draw(words, .{ size, align: .Center })?.centered()?
-    let (low, high) = outline.bounds()
+    let (low, high) = (outline.bounds().low(), outline.bounds().high())
     if (high.x - low.x).max(high.y - low.y) + 2.0 * MARGIN > LONGEST { fail LabelError.TooLarge }
-    let found = legibility(outline, NOZZLE)
+    let found = cad.Nozzle.standard().legibility(outline)?
     if !found.strokes_hold { fail .ThinStrokes }
     if !found.gaps_hold { fail .NarrowGaps }
     outline
 }
 
 /// A plate with rounded corners that lies on the bed, with letters on its upper face
-fn sign(outline: cad.TextOutline, relief: Relief) -> cad.Solid fails { cad.ShapeError } {
-    let (low, high) = outline.bounds()
+fn sign(outline: cad.Drawing, relief: Relief) -> cad.Solid fails { cad.ShapeError } {
+    let (low, high) = (outline.bounds().low(), outline.bounds().high())
     let size = high.minus(low).plus(cad.v2(2.0 * MARGIN, 2.0 * MARGIN))
     let plate = cad.extrude(cad.Profile.new(cad.Loop.rounded_rectangle(size.x, size.y, 2.0)?)?, PLATE)?
     // letters begin below the face, so that they grow out of the plate or cut into it
@@ -55,7 +53,7 @@ fn checked_file(sign: cad.Solid) -> Vec<u8> fails { LabelError, cad.StlError, ch
 }
 
 fn write_signs(words: str, size: f64) -> str
-needs { std.sys.Fs } fails { LabelError, cad.FontError, cad.TextError, cad.ShapeError, cad.StlError, check.StlError, std.sys.IoError } {
+needs { std.sys.Fs } fails { LabelError, cad.DetailError, cad.DrawingError, cad.FontError, cad.TextError, cad.ShapeError, cad.StlError, check.StlError, std.sys.IoError } {
     let font = cad.Font.parse(std.sys.Fs.read("fonts/inter/Inter-Bold-subset.ttf")?)?
     let outline = letters(font, words, size)?
     let raised = sign(outline, .Raised)?
@@ -73,7 +71,7 @@ fn complain(message: str) -> u8 needs { std.sys.Stdio } {
 }
 
 pub fn main() -> u8
-needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { cad.FontError, cad.TextError, cad.ShapeError, cad.StlError, check.StlError } {
+needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { cad.DetailError, cad.DrawingError, cad.FontError, cad.TextError, cad.ShapeError, cad.StlError, check.StlError } {
     let args = std.os.args()
     if args.len() > 2 { return complain("usage: label [TEXT] [SIZE]") }
     try {

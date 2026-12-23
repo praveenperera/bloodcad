@@ -42,6 +42,9 @@ fn frame() -> cad.Solid fails { cad.ShapeError, cad.DrawingError } {
   `polysides` and `polygon` are ready shapes around the origin
 - `Path.along` follows a function, and `Loop.through` runs smoothly through
   points
+- `Loop.near_points` makes a smooth outline out of scanned or measured points
+  that are off by some `noise`, such as 0.1 mm. `Path.near_points` does it for one
+  side, so an outline can keep its corners
 - `Drawing.from_loops` sorts loose loops into outlines and holes, and
   `Drawing.filled` takes loops that overlap, such as letters
 
@@ -49,10 +52,14 @@ fn frame() -> cad.Solid fails { cad.ShapeError, cad.DrawingError } {
 
 - `join`, `cut` and `common` combine drawings, and `join_all` and `cut_all` take
   many at once. Lines, arcs and Beziers stay what they are
+- `widths` tells the thinnest and the widest stroke, the narrowest gap and the smallest hole,
+  and where they are. See [text.md](text.md#strokes-and-gaps)
 - `offset` moves all edges outward, or inward when negative. Parts join, split
-  and vanish as they should. `CornerJoin` picks round, beveled or sharp corners
+  and vanish as they should. `CornerJoin` picks `.Round`, `.Bevel` or, for sharp ones, `.Miter`
 - `fillet` and `chamfer` cut every corner that has one, and `cut_corners_where`
   only the ones that you pick
+- A distance or radius of 0 leaves the drawing unchanged, so a clearance of 0
+  needs no case of its own
 - `moved` takes an `Affine2`: `shift`, `turn_about`, `scale`, `mirror` or
   `stretch`. `copies` makes a pattern
 
@@ -79,14 +86,20 @@ meets another one.
 - Outlines that meet in a single corner fail with `Touching`, because the solid
   would hang together along a line
 - Points closer than 0.00002 mm become one. Strips thinner than about 0.0001 mm
-  can be refused, as facets on both sides would cross
+  can be refused, as facets on both sides would cross. Between round edges with
+  a radius of 1 m the limit is about 0.001 mm
+- A drawing holds up to 500,000 points, which is about 10,000 round holes of 3 mm.
+  More fail with `TooManyPoints`, which names the count and the limit. Holes with
+  few sides, such as a honeycomb, need far fewer points
 - A sheet is always flat, and a drawing cannot follow a curved face
 - `Sheet.loft` needs the same number of outlines, holes and edges in every
   sheet
 - A hole with leaning walls may not close up, come apart or reach a post on its
   way down. Such holes fail with `Nothing` or `Touching`. Beveled and mitered
   corners can also fail with `Unclear` once a short wall beside them has ended
-- Curves through points are exact at every point. There is no smoothing of noisy
-  points
+- `Curve.gap` is within a ten-millionth of the shorter curve's length
+- `near_points` makes corners round, takes up to 10,000 points and does not leave
+  out points that are far off. Too much `noise` flattens details, and small loops
+  shrink
 
 [kernel.md](kernel.md) says how often random hard drawings go wrong.

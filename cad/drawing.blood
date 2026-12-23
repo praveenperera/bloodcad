@@ -19,7 +19,7 @@ pub fn Drawing.filled(loops: [Loop]) -> Drawing fails { DrawingError } {
 }
 
 fn Drawing.from_mix(strands: [Strand], mix: Mix) -> Drawing fails { DrawingError } {
-    if strands.len() > MOST_POINTS { fail .Shape(.TooFine) }
+    if strands.len() > MOST_DRAWN { fail .Shape(.TooManyPoints(Excess { count: strands.len(), most: MOST_DRAWN })) }
     Drawing.checked(gather_profiles(mix_strands(strands, mix)?)?)?
 }
 
@@ -40,8 +40,12 @@ fn Drawing.regions(d: Drawing, tolerance: Tolerance) -> Vec<Region> fails { Shap
 fn Drawing.regions_with(d: Drawing, facets: [Vec<Vec<u64>>], times: u64) -> Vec<Region> fails { ShapeError } {
     let out: Vec<Region> = []
     let loops: Vec<Vec<V2>> = []
+    let finer: Vec<Vec<Vec<u64>>> = [d.profiles[i].finer(facets[i], times) for i in 0..facets.len()]
+    let all: Vec<Vec<u64>> = []
+    for own in finer { for l in own { all.push(l.clone()) } }
+    count_points(all)?
     for i in 0..facets.len() {
-        let r = d.profiles[i].region_with(d.profiles[i].finer(facets[i], times))?
+        let r = d.profiles[i].region_with(finer[i])?
         for l in r.loops { loops.push(l.clone()) }
         out.push(move r)
     }
@@ -176,6 +180,13 @@ pub fn Drawing.moved(d: Drawing, m: Affine2) -> Drawing fails { DrawingError } {
     Drawing.checked(move profiles)?
 }
 
+/// Moves the drawing so that the middle of its bounds lies at a point
+pub fn Drawing.centered(d: Drawing, at: V2 = V2 { x: 0.0, y: 0.0 }) -> Drawing fails { DrawingError } {
+    let b = d.bounds()
+    let by = at.minus(b.low.plus(b.high).times(0.5))
+    d.moved(Affine2.shift(by.x, by.y))?
+}
+
 /// Copies at several places, joined where they overlap
 pub fn Drawing.copies(d: Drawing, places: [Affine2]) -> Drawing fails { DrawingError } {
     let all: Vec<Drawing> = []
@@ -183,19 +194,21 @@ pub fn Drawing.copies(d: Drawing, places: [Affine2]) -> Drawing fails { DrawingE
     Drawing.join_all(all)?
 }
 
-/// Cuts the same way into every corner
+/// Cuts the same way into every corner. A radius of 0 returns the drawing unchanged
 ///
 /// Fails when a corner needs more room than its edges have. brepjs keeps such corners sharp
 pub fn Drawing.cut_corners(d: Drawing, cut: CornerCut) -> Drawing fails { DrawingError } {
     d.cut_corners_where(cut) { _c => true }?
 }
-/// Rounds every corner
+/// Rounds every corner. A radius of 0 returns the drawing unchanged
 pub fn Drawing.fillet(d: Drawing, radius: f64) -> Drawing fails { DrawingError } { d.cut_corners(.Round(radius))? }
-/// Bevels every corner, between the points where an arc of the radius would touch
+/// Bevels every corner, between the points where an arc of the radius would touch.
+/// A radius of 0 returns the drawing unchanged
 pub fn Drawing.chamfer(d: Drawing, radius: f64) -> Drawing fails { DrawingError } { d.cut_corners(.Bevel(radius))? }
 
-/// Cuts into the corners that `pick` accepts
+/// Cuts into the corners that `pick` accepts. A radius of 0 returns the drawing unchanged
 pub fn Drawing.cut_corners_where(d: Drawing, cut: CornerCut, pick: Corner -> bool) -> Drawing fails { DrawingError } {
+    if size_is_zero(cut.radius()) { return d.clone() }
     let found = false
     let profiles: Vec<Profile> = []
     for p in d.profiles {

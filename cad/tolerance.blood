@@ -20,8 +20,11 @@ const LEVEL: f64 = 1e-6
 /// faces meant to be flush end up on one side of each other, and far below a speck
 const HAIR: f64 = 1e-6
 
-/// Most points around one profile
+/// Most points along one curve or path
 const MOST_POINTS: u64 = 10_000
+/// Most points of all outlines and holes together, which is about 10,000 round holes. Every step up to a solid
+/// uses an index, so this only keeps the time and the size of the file sensible
+const MOST_DRAWN: u64 = 500_000
 /// Most triangles of one swept shape
 const MOST_TRIANGLES: u64 = 4_000_000
 
@@ -40,6 +43,11 @@ pub fn Tolerance.new(chord: f64, degrees: f64) -> Tolerance fails { ShapeError }
 
 /// A chord of 0.01 mm and turns of 8 degrees, finer than a printer can show
 pub fn Tolerance.standard() -> Tolerance { Tolerance { chord: 0.01, step: 8.0 * std.f64.PI / 180.0 } }
+
+/// Whether a size is 0, also after the rounding of a calculation
+///
+/// Such a size switches a feature off and leaves the solid as it is, so that one dimension of a part can do so
+fn is_off(size: f64) -> bool { size.abs() <= 1e-9 }
 
 /// The tolerance to use before a stretch, so that it holds afterwards
 fn Tolerance.shrunk(t: Tolerance, stretch: f64) -> Tolerance { Tolerance { chord: t.chord / stretch, step: t.step } }

@@ -75,8 +75,7 @@ fn gear_turning(low: f64, high: f64, under: (f64) -> bool) -> f64 {
 /// Rounds the tip of a rack as far as its flank still cuts one module deep, or fully if it is narrow
 ///
 /// `space` is the width of the tooth space on the pitch circle and `depth` how far the root lies below it
-fn GearSpec.cutter(s: GearSpec, helix: f64, pitch: f64, space: f64, depth: f64) -> GearCutter fails { GearError } {
-    let square = gear_radians(s.pressure_angle)
+fn GearSpec.cutter(s: GearSpec, helix: f64, square: f64, pitch: f64, space: f64, depth: f64) -> GearCutter fails { GearError } {
     let (sin, cos) = std.f64.sin_cos(square)
     let lean = std.f64.cos(helix)
     let tip = space * lean / 2.0 - depth * std.f64.tan(square)
@@ -95,7 +94,7 @@ fn GearSpec.cutter(s: GearSpec, helix: f64, pitch: f64, space: f64, depth: f64) 
 /// undercuts the tooth
 fn GearGeometry.joined(move g: GearGeometry, cutter: GearCutter) -> GearGeometry fails { GearError } {
     let c = cutter
-    let below = c.straight(gear_radians(g.spec.pressure_angle))
+    let below = c.straight(g.square)
     let sine = std.f64.sin(g.angle)
     let start = g.pitch * sine - below / sine
     if start >= 0.0 {

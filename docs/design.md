@@ -16,14 +16,14 @@ starts with the area's name or with a name from its row.
 | Solids: making and changing them | `sweep*` `edge*` `shell*` `draft*` `offset*` `thread*` `hull*` `pattern*` `feature*` |
 | Topology: selecting, measuring, repairing | `select*` `measure*` `fit*` `printing*` `repair*` `color*` |
 | Files | `stl*` `obj*` `dxf*` `import*`, and all of `files/` |
-| Text and outlines of faces | `text*` `font*` `projection*` |
+| Text, outlines of faces, detail on surfaces | `text*` `font*` `projection*` `detail*` |
 | Implicit: fields, lattices, voxels | `implicit*` `lattice*` `voxel*` |
 | Mechanisms | `placement*` `assembly*` `mate*` `gear*` `motion*` `joint*` |
 
 A change to a core file is small, only adds, and gets its own commit.
 
-`files/` reads 3MF and SVG files. It is a package of its own because it needs the
-packages `xml` and `zip`, and `cad` builds without downloads. The parts that all
+`files/` reads 3MF and SVG files and gray pictures. It is a package of its own because it
+needs the packages `xml`, `zip` and `image`, and `cad` builds without downloads. The parts that all
 readers share are in `cad/import*`: the error, the limits, the split of a mesh
 into bodies and the pen for outlines. `Drawing.from_loops` sorts the outlines into
 profiles.
@@ -57,10 +57,11 @@ cannot fail. Every step that takes numbers into a shape checks them, once:
 | `Loop` | Closed. It may still cross itself | `Path.close`, `Loop.polygon` and others |
 | `Profile` | An outline with holes that neither cross nor touch at the standard tolerance | `Profile.new`, `Profile.with_holes` |
 | `Font` | Tables that lie within the file. A glyph is checked when a text uses it | `Font.parse`, `Fonts.load` |
-| `TextOutline` | At least one area. The areas neither cross nor touch | `Font.draw` |
-| `Drawing` | At least one profile. Profiles neither cross nor touch | `Loop.drawing`, `Drawing.from_loops`, its Booleans and offsets |
+| `Drawing` | At least one profile. Profiles neither cross nor touch | `Loop.drawing`, `Drawing.from_loops`, `Font.draw`, its Booleans and offsets |
 | `Sheet` | A drawing on a plane | `Drawing.on`, `Wire.sheet`, `Solid.sheet` |
 | `Wire` | At least one curve in space, each starting where the last one ends | `Wire.lines`, `Path.on` and others |
+| `Skin` | A place on a flat, cylindrical or conical face | `Solid.skin_at` |
+| `HeightMap` | A full grid of at least 2 x 2 numbers from 0 to 1 | `HeightMap.new`, `HeightMap.stretched`, `files.read_height_map` |
 | `Mesh` | Finite points, and every corner has a point. It may be open or empty | `Mesh.new`, `Mesh.from_places` |
 | `Solid` | Closed, within 1 km of the origin, every surface facing the right way, a volume above zero | `Mesh.to_solid`, sweeps, Booleans, `Solid.moved` |
 | `ChosenEdges`, `ChosenFaces` | At least one, and bound to one solid | `Solid.choose_edges`, `Solid.choose_faces` |
@@ -99,7 +100,8 @@ Lengths are in millimeters and angles in degrees. The constants are in
 | `LEVEL` | 1e-6 | How far a point may leave a flat face when it is merged away |
 | `JOIN` | 1e-9 | Points of a sketch closer than this are one point |
 | `HAIR` | 1e-6 | How far a Boolean moves the first solid while it asks what lies where. Faces closer than this meet. Faces are also filled at the moved places, where no outline touches another |
-| `MOST_POINTS` | 10,000 | Points around one profile |
+| `MOST_POINTS` | 10,000 | Points along one curve or path |
+| `MOST_DRAWN` | 500,000 | Points of all outlines and holes of a drawing together |
 | `MOST_TRIANGLES` | 4,000,000 | Triangles of one sweep |
 
 - An operation with curves takes a `Tolerance` as its last parameter, or in its
@@ -126,6 +128,20 @@ Lengths are in millimeters and angles in degrees. The constants are in
 - Test numbers for what must be true, as in `if !(x > 0.0) { fail ... }`. NaN
   fails every comparison, so this form refuses it too.
 
+## Names of trait methods
+
+No trait has a method with the name of an operation of Blood's system services, such as `read`, `write` or `exists`.
+Blood 0.0.19 takes a call such as `std.sys.Fs.read(path)` for a possible call of that method, and then checks far more of
+its library, also for programs that never use the trait. When `kit.Model.sizes` was called `read`, a first build checked:
+
+| Program | Named `read` | Named `sizes` |
+| --- | --- | --- |
+| `check` | 3937 items, 7.8 s of processor time | 48 items, 1.9 s |
+| `label` | 2932 items, 7.2 s | 516 items, 3.4 s |
+| `starter`, a model | 5494 items, 17.3 s | 1063 items, 5.8 s |
+
+`scripts/test-names.sh` refuses such a name.
+
 ## Adding an operation
 
 1. Put it in a file of your area. Functions that make a solid are free
@@ -136,7 +152,9 @@ Lengths are in millimeters and angles in degrees. The constants are in
 3. Build new solids from points and corners through `Solid.from_triangles`, or
    out of existing operations. Both check that the result is closed. Say which
    [face](#names-that-survive-an-edit) each triangle belongs to.
-4. Give the operation a limit where it could run away, as `TooFine` does.
+4. Give the operation a limit where it could run away, as `TooFine` does. An
+   error about a count says how many there are and how many work, as
+   `TooManyPoints` does.
 5. Test it in `cad/<file>_tests.blood`.
 
 `cad/primitive.blood` is a short example.

@@ -1,7 +1,8 @@
 # Text
 
-`Font.draw` turns a text into flat areas, and `TextOutline.extrude` raises them
-to a solid that `union` adds to a part or `cut` takes out of it.
+`Font.draw` turns a text into flat areas, and `Drawing.extrude` raises them
+to a solid that `union` adds to a part or `cut` takes out of it. The areas are a
+[drawing](drawings.md), so offsets, sheets and sweeps take them too.
 
 ```blood
 let font = cad.Font.parse(std.sys.Fs.read("Inter-Bold.ttf")?)?
@@ -14,6 +15,9 @@ let engraved = cad.cut(plate, tool)?
 
 [examples/label](../examples/label) is a whole program. It makes a raised and an
 engraved sign, and refuses letters that a nozzle of 0.4 mm cannot draw.
+`cad.Nozzle` makes that [check](surface-detail.md#what-a-nozzle-can-print).
+
+For a name around a knob or in a hole, see [surface-detail.md](surface-detail.md).
 
 ## Sizes
 
@@ -21,9 +25,75 @@ engraved sign, and refuses letters that a nozzle of 0.4 mm cannot draw.
 letter. Capitals of most fonts reach about 0.7 of it. `Font.metrics` gives the
 heights that hold for every text, and `Font.measure` the width of one.
 
+For letters of an exact height, ask the font for the size:
+
+```blood
+let size = font.size_for_capitals(10.0)?          // H is 10 mm high, and so are B and X
+let sign = font.draw("BOX 8", .{ size, round_letters: .Level })?
+```
+
+O, S and 8 come out a little taller than B and X, by 0.3 mm here, half of it below the
+baseline. Fonts do that because round letters would look too small otherwise.
+`round_letters: .Level` stretches them to the height of the flat ones. Accents and tails
+stay as they are.
+
 For a nozzle of 0.4 mm, strokes and gaps need at least 0.4 mm. Bold letters
 without serifs, such as Inter Bold, need a size of about 7 mm for that. Two
 lines per stroke hold better, so 10 mm and more is a good start.
+
+## Strokes and gaps
+
+`Drawing.widths` measures any drawing, and tells where it is narrow:
+
+```blood
+let w = sign.widths()?
+// w.thinnest_stroke.width is 1.12 mm, around w.thinnest_stroke.at
+```
+
+| Width | What it is |
+| --- | --- |
+| `thinnest_stroke` | The narrowest circle that touches two edges of a stroke which face each other |
+| `widest_stroke` | The largest circle that fits into the letters |
+| `narrowest_gap` | Like the thinnest stroke, but between letters, between parts of a letter and in holes |
+| `smallest_opening` | The hole that fills up first, by the largest circle that fits into it |
+
+At a joint, the circle has to fit too. The bowl of a bold d gets thin where it meets
+the stem, and that is often the thinnest place of a text. A joint is also wider than its
+strokes, so the widest stroke is usually at one. Corners and notches that close to a point
+do not count, because every circle fits somewhere on the way to the point. A stroke that
+ends in a point counts up to the place where it begins to close.
+
+Strokes of one font vary a lot. In Inter Bold they are this wide in mm, for every 10 mm of
+the height of a capital:
+
+| Letters | Thinnest stroke | Widest place |
+| --- | --- | --- |
+| A to Z | 1.12 in B, 1.4 to 2.05 in the others | 2.04 in J to 2.68 in N |
+| 0 to 9 | 0.90 in 6 and 9 to 1.69 in 0 and 7 | 2.04 in 5 to 2.54 in 2 and 4 |
+| a to z | 0.64 in m to 2.01 in i and l | 1.98 in v to 2.58 in k |
+
+So a name in capitals 12 mm high has strokes of about 1.3 to 3.2 mm. The bar of I is
+2.05 mm wide, and thinner places are mostly joints.
+
+`Nozzle.legibility` gives the same widths, next to its answer whether a nozzle can draw the
+letters.
+
+For bolder letters, offset the drawing. An offset adds twice its distance to every
+stroke, but also to the height, and takes it from the gaps. `letter_spacing` gives the gaps
+between the letters back. For capitals of 10 mm with strokes of 2.4 mm:
+
+```blood
+let (height, stroke) = (10.0f64, 2.4f64)
+let plain = font.draw(text, .{ size: font.size_for_capitals(height)?, round_letters: .Level })?
+let share = plain.widths()?.thinnest_stroke.width / height
+let start = (height - stroke) / (1.0 - share)
+let by = (stroke - share * start) / 2.0
+let size = font.size_for_capitals(start)?
+let bold = font.draw(text, .{ size, round_letters: .Level, letter_spacing: 2.0 * by })?.offset(by)?
+```
+
+An offset rounds the outer corners, and joints can get thicker by more than the strokes. So
+measure `bold` again, also its holes, which get smaller.
 
 ## Fonts
 

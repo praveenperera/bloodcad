@@ -21,6 +21,7 @@ test "the wall mount of the docs slides" { assert example_faults("wall mount", w
 test "the bolted door of the docs locks" { assert example_faults("bolted door", bolted_door()?, cad.v3(22.95, 13.4, 9.0))? == "" }
 test "the lamp of the docs swings" { assert example_faults("lamp", lamp()?, cad.v3(10.0, 10.0, 34.0))? == "" }
 test "the jar of the docs locks" { assert example_faults("jar", jar()?, cad.v3(38.12, 38.12, 12.0))? == "" }
+test "the bottle of the docs has its size" { assert example_faults("bottle", bottle()?, cad.v3(15.58, 15.58, 6.1))? == "" }
 
 test "the blocks of the docs have room for what goes in" {
     // each pocket from above, and how much of its block is gone

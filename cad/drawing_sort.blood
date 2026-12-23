@@ -8,49 +8,39 @@ namespace cad
     NonZero
 }
 
-/// Most sides of all sampled outlines together
-const MOST_SIDES: u64 = 2_000_000
-
 /// One side of a sampled outline
 @derive(Copy) struct OutlineSide { from: V2, to: V2, outline: u64 }
 
 /// Sorts loose loops into outlines and holes
 ///
 /// By default a loop inside an outline is a hole, a loop inside that hole is a new outline, and so on.
-/// The order of the loops does not matter. Fails with `Touching` when two of them cross or touch, as it
+/// The order of the loops does not matter. Loops that come close get more facets, as in a `Profile`.
+/// Fails with `Touching` when two of them cross or touch, as it
 /// is not clear which part is material. Under `NonZero` a loop that has material on both sides, such as
 /// a copy of a letter inside another one, changes nothing and is left out
 pub fn Drawing.from_loops(loops: [Loop], rule: FillRule = .EvenOdd) -> Drawing fails { DrawingError } {
     if loops.len() == 0 { fail .Nothing }
-    let shapes: Vec<Vec<V2>> = []
-    let boxes: Vec<(V2, V2)> = []
-    let sides: Vec<OutlineSide> = []
-    for i in 0..loops.len() {
-        let points = loops[i].sample(loops[i].facets(Tolerance.standard()))
-        if points.len() < 3 { fail .Shape(.Degenerate) }
-        if points.len() > MOST_POINTS || sides.len() > MOST_SIDES { fail .Shape(.TooFine) }
-        let low = points[0]
-        let high = points[0]
-        for k in 0..points.len() {
-            let p = points[k]
-            low = v2(low.x.min(p.x), low.y.min(p.y))
-            high = v2(high.x.max(p.x), high.y.max(p.y))
-            sides.push(OutlineSide { from: p, to: points[(k + 1) % points.len()], outline: i })
-        }
-        boxes.push((low, high))
-        shapes.push(points)
+    // facets can stay apart where the curves touch
+    if loops_meet(loops, false) { fail .Touching }
+    let shapes = match (try facets_apart({ => false }, { times => try outlines_apart(loops, times) })) {
+        .Ok(shapes) => shapes
+        .Err(.SelfCrossing) => fail .Touching
+        .Err(e) => fail .Shape(e)
     }
-    if outlines_meet(sides) { fail .Touching }
-    // the loops do not touch, so any point of a loop tells whether all of it lies inside another one
+    // the loops do not touch, so any point of a loop tells whether all of it lies inside another one. The curves
+    // decide that, as a small loop can lie between an arc and its facet
     let around: Vec<Vec<u64>> = []
-    let tree = BoxTree.new([Bounds { low: v3(b.0.x, b.0.y, 0.0), high: v3(b.1.x, b.1.y, 0.0) } for b in boxes])
+    let boxes: Vec<Bounds2> = [l.bounds() for l in loops]
+    let tree = BoxTree.new([Bounds { low: v3(b.low.x, b.low.y, 0.0), high: v3(b.high.x, b.high.y, 0.0) } for b in boxes])
     let stack: Vec<u64> = []
     let near: Vec<u64> = []
     for i in 0..loops.len() {
-        let p = shapes[i][0]
+        let p = loops[i].curves[0].from_point()
         near.clear()
         tree.collect(Bounds { low: v3(p.x, p.y, 0.0), high: v3(p.x, p.y, 0.0) }, mut stack, mut near)
-        around.push([k for k in near if k != i && p.x > boxes[k].0.x && p.x < boxes[k].1.x && p.y > boxes[k].0.y && p.y < boxes[k].1.y && encloses(shapes[k], p)])
+        let inside: Vec<u64> = []
+        for k in near { if k != i && loops[k].winds_around(p)? != 0 { inside.push(k) } }
+        around.push(inside)
     }
     let turns: Vec<i64> = [if polygon_area(p) > 0.0 { 1i64 } else { -1i64 } for p in shapes]
     let holes: Vec<Vec<Loop>> = Vec.from_fn<Vec<Loop>>(loops.len()) { _ => [] }
@@ -79,6 +69,22 @@ pub fn Drawing.from_loops(loops: [Loop], rule: FillRule = .EvenOdd) -> Drawing f
     }
     if out.len() == 0 { fail .Nothing }
     Drawing { profiles: out }
+}
+
+/// The loops as polygons with `times` the usual facets. Fails with `SelfCrossing` where two of them meet
+fn outlines_apart(loops: [Loop], times: u64) -> Vec<Vec<V2>> fails { ShapeError } {
+    let shapes: Vec<Vec<V2>> = []
+    let sides: Vec<OutlineSide> = []
+    let facets: Vec<Vec<u64>> = [l.finer(l.facets(Tolerance.standard()), times) for l in loops]
+    count_points(facets)?
+    for i in 0..loops.len() {
+        let points = loops[i].sample(facets[i])
+        if points.len() < 3 { fail .Degenerate }
+        for k in 0..points.len() { sides.push(OutlineSide { from: points[k], to: points[(k + 1) % points.len()], outline: i }) }
+        shapes.push(points)
+    }
+    if outlines_meet(sides) { fail .SelfCrossing }
+    shapes
 }
 
 /// Whether sides of different outlines cross or touch

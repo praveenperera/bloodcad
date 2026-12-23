@@ -547,3 +547,130 @@ test "closing a gap may leave a groove that ends sharp" {
         }
     }
 }
+
+test "a grid keeps every body or refuses it, and leaves no crumbs" {
+    provide { std.tasks.PoolTasks } {
+        let cell = Sampling.cell(0.5)?
+        let block = centered(8.0, 8.0, 8.0)?
+        // the second ball is less than two cells across
+        assert union(block, sphere(0.6, .{ at: v3(5.8, 0.1, 0.2) })?)?.to_field(cell)?.to_solid()?.shell_count() == 2
+        assert (try union(block, sphere(0.45, .{ at: v3(5.8, 0.1, 0.2) })?)?.to_field(cell)).err() == .Some(ImplicitError.TooThin)
+        // the same for cavities
+        assert cut(block, sphere(0.6)?)?.to_field(cell)?.to_solid()?.shell_count() == 2
+        assert (try cut(block, sphere(0.45)?)?.to_field(cell)).err() == .Some(ImplicitError.TooThin)
+        // the corners of this bar touch single samples, which came loose
+        let bar = union(centered(20.0, 4.0244, 4.0244)?, centered(8.0, 12.0, 12.0)?)?
+        let turned = bar.moved(Affine.turn_x(274.68).then(Affine.turn_y(68.67)).then(Affine.turn_z(318.6)))?
+        assert turned.voxel_offset(-1.5, cell)?.shell_count() == 1
+    }
+}
+
+test "a crumb that was left out stays out when distances are measured again" {
+    provide { std.tasks.PoolTasks } {
+        let main = Implicit.sphere(2.0)?.moved(Affine.shift(v3(4.0, 4.0, 4.0)))?
+        // two balls share a lens that is thinner than a cell
+        let low = Implicit.sphere(2.0)?.moved(Affine.shift(v3(7.2, 2.2, 4.0)))?
+        let high = Implicit.sphere(2.0)?.moved(Affine.shift(v3(7.2, 5.8, 4.0)))?
+        let grid = VoxelGrid.over(Bounds { low: v3(1.5, 0.5, 1.5), high: v3(11.5, 8.5, 7.5) }, Sampling.cell(1.0)?)?
+        let f = main.union(low.intersect(high)).sampled_on(grid)?
+        assert f.to_solid()?.shell_count() == 1
+        f.measure()?
+        assert f.to_solid()?.shell_count() == 1
+        f.offset(0.5)?
+        assert f.to_solid()?.shell_count() == 1
+    }
+}
+
+test "a small tool that only touches the part is no lost body" {
+    provide { std.tasks.PoolTasks } {
+        let part = box(8.0, 8.0, 8.0)?
+        let made = voxel_cut(part, box(0.7, 0.7, 0.7, .Corner(v3(8.0, 4.0, 4.0)))?, Sampling.cell(0.5)?)?
+        assert (made.volume() / 512.0 - 1.0).abs() < 0.02
+        // it counts as soon as it reaches in
+        let inside = try voxel_cut(part, box(0.7, 0.7, 0.7, .Corner(v3(7.5, 4.0, 4.0)))?, Sampling.cell(0.5)?)
+        assert inside.err() == .Some(.TooThin)
+        // beside an edge the box around a slanted face reaches in, but the face does not
+        let turned = box(0.7, 0.7, 0.7, .Center(ORIGIN))?.moved(Affine.turn_z(45.0))?
+        let beside = voxel_cut(part, turned.moved(Affine.shift(v3(8.3, 8.3, 4.0)))?, Sampling.cell(0.5)?)?
+        assert (beside.volume() / 512.0 - 1.0).abs() < 0.02
+        let over = try voxel_cut(part, turned.moved(Affine.shift(v3(8.2, 8.2, 4.0)))?, Sampling.cell(0.5)?)
+        assert over.err() == .Some(.TooThin)
+    }
+}
+
+test "a mesh with a split seam is repaired and its patches are no lost bodies" {
+    provide { std.tasks.PoolTasks } {
+        let ball = sphere(10.0)?
+        for torn in [0u64, 40, 90] {
+            // the triangles around one point get their own points, a hair off
+            let (points, corners) = (ball.points.clone(), ball.corners.clone())
+            let copy: Vec<u64> = Vec.filled(points.len(), 0)
+            for t in 0..ball.triangle_count() {
+                let around = [ball.corners[3 * t], ball.corners[3 * t + 1], ball.corners[3 * t + 2]]
+                if around[0] != torn && around[1] != torn && around[2] != torn { continue }
+                for k in 0..3u64 {
+                    if copy[around[k]] == 0 {
+                        copy[around[k]] = points.len()
+                        points.push(ball.points[around[k]].times(1.000001))
+                    }
+                    corners[3 * t + k] = copy[around[k]]
+                }
+            }
+            let made = Mesh.new(points, corners)?.voxel_repair(Sampling.cell(0.5)?)?
+            assert made.shell_count() == 1 && (made.volume() / ball.volume() - 1.0).abs() < 0.01
+        }
+    }
+}
+
+/// A random tetrahedron of a volume in mm³, or none if it came out flat
+fn voxel_tetra(mut state: u64, volume: f64) -> Option<Solid> {
+    let points: Vec<V3> = []
+    for _ in 0..4u64 {
+        let at: Vec<f64> = []
+        for _ in 0..3u64 {
+            state = (state * 1_103_515_245 + 12_345) % 2_147_483_648
+            at.push((state / 65_536 % 1000).to_f64() / 1000.0)
+        }
+        points.push(v3(at[0], at[1], at[2]))
+    }
+    let (a, b, c) = (points[1].minus(points[0]), points[2].minus(points[0]), points[3].minus(points[0]))
+    let now = a.dot(b.cross(c)) / 6.0
+    if now.abs() < 0.01 { return .None }
+    let size = (volume / now.abs()).cbrt()
+    let sides = if now > 0.0 { [0u64, 2, 1, 0, 1, 3, 1, 2, 3, 0, 3, 2] } else { [0u64, 1, 2, 0, 3, 1, 1, 3, 2, 0, 2, 3] }
+    (try Solid.from_triangles([p.times(size) for p in points], [k for k in sides])).ok()
+}
+
+test "a small pointed body stays or is refused, and never vanishes" {
+    provide { std.tasks.PoolTasks } {
+        let (kept, refused): (u64, u64) = (0, 0)
+        let state: u64 = 5
+        for i in 0..90u64 {
+            let Some(small) = voxel_tetra(mut state, 4.3 + 3.0 * (i % 9).to_f64()) else { continue }
+            // half of them are far from a block and half are beside it
+            let gap = if i % 2 == 0 { 4.0 } else { 0.5 }
+            let low = small.bounds().low
+            let place = v3(8.0 + gap - low.x, 2.1 - low.y, 1.7 - low.z)
+            let part = union(box(8.0, 8.0, 8.0)?, small.moved(Affine.shift(place))?)?
+            let tried = try part.to_field(Sampling.cell(1.0)?)
+            match tried {
+                .Ok(f) => {
+                    kept += 1
+                    // a flat one can come out in several pieces
+                    assert f.to_solid()?.shell_count() >= 2
+                }
+                .Err(_) => { refused += 1 }
+            }
+        }
+        assert kept >= 10 && refused >= 10
+    }
+}
+
+test "a ball that an offset leaves smaller than two cells stays" {
+    provide { std.tasks.PoolTasks } {
+        let pair = union(sphere(5.0)?, sphere(2.25, .{ at: v3(10.2, 0.2, 0.2) })?)?
+        let field = pair.to_field(Sampling.cell(1.0)?)?
+        field.offset(-1.5)?
+        assert field.to_solid()?.shell_count() == 2
+    }
+}

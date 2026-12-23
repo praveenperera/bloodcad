@@ -12,7 +12,8 @@ namespace cad
     CornerTooLarge
     /// No corner at the end of the pen, or none that the filter picks
     NoCorner
-    /// A corner size or a distance that is not above zero
+    /// A size below zero where that has no meaning, or one too small to make a difference in a solid. Offsets and
+    /// cut corners accept 0
     BadSize
     /// Curves that do not start where the last one ends
     Apart

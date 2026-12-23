@@ -85,7 +85,7 @@ fn Curve.bows(c: Curve, t0: f64, t1: f64) -> Vec<Bow> {
 /// Where two curves meet
 fn Curve.meeting(c: Curve, d: Curve) -> Meeting {
     let found = Meeting { points: [], shared: [] }
-    if !c.bounds().comes_within(d.bounds(), MEET) { return found }
+    if !c.bounds().comes_within(d.bounds(), MEET) || c.circles_apart(d) > 2.0 * MEET { return found }
     let touches: Vec<Contact> = []
     for t in [0.0f64, 1.0] {
         let on = d.nearest(c.at(t))
@@ -113,6 +113,17 @@ fn Curve.meeting(c: Curve, d: Curve) -> Meeting {
         for a in c.bows(f.0, f.1) { for b in across { found.search(c, d, a, b) } }
     }
     found
+}
+
+/// How far the whole circles of two arcs stay apart at least, and 0 for other curves
+fn Curve.circles_apart(c: Curve, d: Curve) -> f64 {
+    let .Arc { center, u, v, .. } = c else { return 0.0 }
+    let .Arc { center: other, u: p, v: q, .. } = d else { return 0.0 }
+    if !curve_is_round(u, v) || !curve_is_round(p, q) { return 0.0 }
+    let far = other.minus(center).len()
+    // half axes may differ a little and still count as a circle
+    let slack = 4e-9 * (u.len() + p.len())
+    ((far - u.len() - p.len()).max((u.len() - p.len()).abs() - far) - slack).max(0.0)
 }
 
 /// Whether the whole stretch of `c` lies on `d`

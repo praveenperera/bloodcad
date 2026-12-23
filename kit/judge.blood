@@ -194,11 +194,11 @@ fn Laid.check_lying(l: Laid, there: cad.Solid, bed: Bed, mut checks: Vec<Check>)
     checks.push(Check {
         kind: .Bodies, outcome: if count == p.bodies { .Passed } else { .Failed }, parts: name.clone(), measured: .Some(count.to_f64()),
         at_least: .Some(p.bodies.to_f64()), at_most: .Some(p.bodies.to_f64()), unit: "bodies",
-        text: "separate bodies, which come apart. Let solids overlap a little before a union to join them. The smallest body lies ${inside(smallest.box)}",
+        text: "separate bodies, which come apart. Let solids overlap a little before a union to join them. The smallest body lies ${inside_lying(smallest.box)}",
     })
     checks.push(Check {
-        kind: .Hollows, outcome: if hollows == 0 { .Passed } else { .Warned }, parts: name.clone(), measured: .Some(hollows.to_f64()),
-        at_least: .None, at_most: .Some(0.0), unit: "hollows", text: "sealed hollows, which nobody sees and no support can leave",
+        kind: .Hollows, outcome: if hollows.is_empty() { .Passed } else { .Warned }, parts: name.clone(), measured: .Some(hollows.len().to_f64()),
+        at_least: .None, at_most: .Some(0.0), unit: "hollows", text: "sealed, so nobody sees them and no support can leave${listed_hollows(hollows)}",
     })
     let box = there.bounds()
     let size = box.size()
@@ -218,10 +218,10 @@ fn Laid.check_lying(l: Laid, there: cad.Solid, bed: Bed, mut checks: Vec<Check>)
     let hanging = settled(p.whole.overhang(OVERHANG_DEGREES)?)
     let most = p.most_overhang ?? SMALL_OVERHANG
     let places = overhangs(p.whole)
-    let where = if places.is_empty() { "" } else if places.len() == 1 { " Those faces lie ${inside(places[0].box)}" } else {
+    let where = if places.is_empty() { "" } else if places.len() == 1 { " Those faces lie ${inside_lying(places[0].box)}" } else {
         let largest = places[0]
         for o in places { if o.area > largest.area { largest = o } }
-        " Those faces are in ${places.len()} places. The largest has ${plain(settled(largest.area))} mm2 and lies ${inside(largest.box)}"
+        " Those faces are in ${places.len()} places. The largest has ${plain(settled(largest.area))} mm2 and lies ${inside_lying(largest.box)}"
     }
     checks.push(Check {
         kind: .Overhang, outcome: if hanging <= most { .Passed } else if p.most_overhang.is_some() { .Failed } else { .Warned },
@@ -230,7 +230,10 @@ fn Laid.check_lying(l: Laid, there: cad.Solid, bed: Bed, mut checks: Vec<Check>)
     })
 }
 
-/// Says where something is on a part that lies on the bed, before the part moves to its spot
+/// Says where something is on a part that lies the way it prints, before it moves to its spot
+fn inside_lying(box: cad.Bounds) -> str { "${inside(box)}, with the part turned the way it prints" }
+
+/// Says where something is
 fn inside(box: cad.Bounds) -> str {
     let (size, at) = (box.size(), box.center())
     "inside ${plain(size.x)} x ${plain(size.y)} x ${plain(size.z)} mm around (${plain(at.x)}, ${plain(at.y)}, ${plain(at.z)})"
@@ -274,11 +277,27 @@ fn overhangs(s: cad.Solid) -> Vec<Overhang> {
     if clear.is_empty() { out } else { clear }
 }
 
-/// A closed surface that faces outward
+/// A closed surface, or the hollow inside of one
 @derive(Copy) struct Body { volume: f64, box: cad.Bounds }
 
-/// The bodies, and the number of sealed hollows, told apart by the way that each surface faces
-fn surfaces(s: cad.Solid) -> (Vec<Body>, u64) {
+/// A lattice can have thousands of hollows, and the largest ones tell enough
+const HOLLOWS_SHOWN: u64 = 8
+
+fn listed_hollows(hollows: [Body]) -> str {
+    let largest = hollows.to_vec()
+    largest.sort_by({ a, b => if a.volume > b.volume { .Less } else if a.volume < b.volume { .Greater } else { .Equal } })
+    let out = ""
+    for i in 0..largest.len() {
+        if i == HOLLOWS_SHOWN { break }
+        out.push("${if i == 0 { ". They have " } else { "; " }}${plain(settled(largest[i].volume))} mm3 ${inside(largest[i].box)}")
+    }
+    if largest.len() > HOLLOWS_SHOWN { out.push("; and ${largest.len() - HOLLOWS_SHOWN} smaller ones") }
+    if !largest.is_empty() { out.push(", with the part turned the way it prints") }
+    out
+}
+
+/// The bodies and the sealed hollows, told apart by the way that each surface faces
+fn surfaces(s: cad.Solid) -> (Vec<Body>, Vec<Body>) {
     let points = s.points()
     let corners = s.corners()
     let parent: Vec<u64> = [i for i in 0..points.len()]
@@ -296,10 +315,10 @@ fn surfaces(s: cad.Solid) -> (Vec<Body>, u64) {
         for h in (3 * t)..(3 * t + 3) { all[at].box = all[at].box.join(all[corners[h]].box) }
     }
     let bodies: Vec<Body> = []
-    let hollows: u64 = 0
+    let hollows: Vec<Body> = []
     for i in 0..points.len() {
         if root(mut parent, i) != i { continue }
-        if all[i].volume < 0.0 { hollows += 1 } else { bodies.push(all[i]) }
+        if all[i].volume < 0.0 { hollows.push(Body { volume: -all[i].volume, box: all[i].box }) } else { bodies.push(all[i]) }
     }
     (bodies, hollows)
 }

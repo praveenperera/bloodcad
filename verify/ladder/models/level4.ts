@@ -1,4 +1,4 @@
-import { ball, block, brep, common, cone, cut, join, model, prism, rod, round, slide, type Shape } from "./kit.ts";
+import { ball, block, brep, common, cone, cut, join, lip, model, prism, rod, round, slide, type Shape } from "./kit.ts";
 import { length, sub, unit, type Vec } from "../vec.ts";
 
 const four = [[1, 1], [-1, 1], [1, -1], [-1, -1]] as const;
@@ -24,7 +24,7 @@ export const level4 = {
       "no cones": { what: "nothing joins the two plates", caughtBy: ["volume: left", "volume: right", "line: cones along the axis", "points: cones in their hollows", "gap: joint", "blocked: stays together"] },
     },
   }),
-  "duct-transition": model<"closed" | "thin wall">({
+  "duct-transition": model<"closed" | "thin wall" | "narrow end">({
     build: (flaw) => {
       const duct = (inset: number, from: number, to: number) => {
         const flat = (z: number) => brep.drawRoundedRectangle(80 - 2 * inset, 40 - 2 * inset, 4 - inset).sketchOnPlane("XY", z) as any;
@@ -32,25 +32,27 @@ export const level4 = {
         return join(flat(from).extrude(10 - from), flat(10).loftWith([circle(80)], { ruled: true }), circle(80).extrude(to - 80));
       };
       const pipe = cut(duct(0, 0, 100), duct(flaw === "thin wall" ? 1.2 : 2, -1, 101));
-      return { part: flaw === "closed" ? join(pipe, rod(24, 2, [20, 0, 85])) : pipe };
+      return { part: flaw === "closed" ? join(pipe, rod(24, 2, [20, 0, 85])) : flaw === "narrow end" ? join(pipe, lip(23, [20, 0, 100], [0, 0, -1])) : pipe };
     },
     flaws: {
+      "narrow end": { what: "the round end is too narrow at its mouth", caughtBy: ["holes: round end inside"] },
       closed: { what: "a wall blocks the round end", caughtBy: ["tunnels: part", "overhang: part"] },
       "thin wall": { what: "the walls are 1.2 mm thick", caughtBy: ["volume: part", "section: rectangular end", "section: round end", "section: halfway", "line: rectangular end along x", "line: rectangular end along y", "holes: round end inside", "points: rounded corners at the rectangular end", "thin: part"] },
     },
   }),
-  "t-grip": model<"sharp corner">({
+  "t-grip": model<"sharp corner" | "narrow hole">({
     build: (flaw) => {
       const pen = brep.draw([-35, 0]).lineTo([-35, 10]).threePointsArcTo([35, 10], [0, 13]).lineTo([35, 0]).close();
       const middle = (pen.sketchOnPlane("XZ") as any).revolve([1, 0, 0], { origin: [0, 0, 0] });
       const bar = join(middle, ball(10, [-35, 0, 0]), ball(10, [35, 0, 0]));
       const whole = join(bar, rod(9, 50, [0, 0, -50]));
-      const soft = flaw ? whole : round(whole, 8, ([x, y, z]) => Math.abs(Math.hypot(x, y) - 9) < 0.01 && z > -20 && z < 0);
-      return { part: cut(soft, hex(6.5, -51, -35)) };
+      const soft = flaw === "sharp corner" ? whole : round(whole, 8, ([x, y, z]) => Math.abs(Math.hypot(x, y) - 9) < 0.01 && z > -20 && z < 0);
+      const part = cut(soft, hex(6.5, -51, -35));
+      return { part: flaw === "narrow hole" ? join(part, cut(hex(6.9, -50, -48.6), cone(2.85, 3.95, 1.4, [0, 0, -50]))) : part };
     },
-    flaws: { "sharp corner": { what: "the stem meets the crossbar in a sharp corner", caughtBy: ["points: soft curve at the stem", "sharp: part"] } },
+    flaws: { "narrow hole": { what: "the bit hole narrows toward its mouth", caughtBy: ["holes: bit hole"] }, "sharp corner": { what: "the stem meets the crossbar in a sharp corner", caughtBy: ["points: soft curve at the stem", "sharp: part"] } },
   }),
-  "rounded-corner": model<"sharp inside" | "sharp outside" | "small rounding" | "moved holes">({
+  "rounded-corner": model<"sharp inside" | "sharp outside" | "small rounding" | "moved holes" | "narrow holes">({
     build: (flaw) => {
       let part = cut(block([0, 0, 0], [60, 60, 60]), block([8, 8, 8], [70, 70, 70]));
       const inside = ([x, y, z]: Vec) => [x, y, z].filter((c) => Math.abs(c - 8) < 0.01).length >= 2 && Math.max(x, y, z) < 59;
@@ -59,10 +61,12 @@ export const level4 = {
         const seams = (m: Vec, edge: Shape) => brep.facesOfEdge(part, edge).length === 2 && [m[0], m[1], m[2]].some((c) => c < 0.01 || c > 59.99);
         part = round(part, flaw === "small rounding" ? 1.2 : 2, seams);
       }
-      return { part: cut(part, rod(2.5, 10, flaw === "moved holes" ? [25, 48, -1] : [38, 38, -1]), rod(2.5, 10, [38, -1, 38], [0, 1, 0]), rod(2.5, 10, [-1, 38, 38], [1, 0, 0])) };
+      part = cut(part, rod(2.5, 10, flaw === "moved holes" ? [25, 48, -1] : [38, 38, -1]), rod(2.5, 10, [38, -1, 38], [0, 1, 0]), rod(2.5, 10, [-1, 38, 38], [1, 0, 0]));
+      return { part: flaw === "narrow holes" ? join(part, lip(2.5, [38, 38, 0]), lip(2.5, [38, 0, 38], [0, 1, 0]), lip(2.5, [0, 38, 38], [1, 0, 0])) : part };
     },
     flaws: {
       "small rounding": { what: "the outside edges have a radius of 1.2 mm", caughtBy: ["points: roundings outside"] },
+      "narrow holes": { what: "the screw holes are too narrow on the outside", caughtBy: ["holes: screw hole in plate *"] },
       "moved holes": { what: "the hole in one plate is elsewhere", caughtBy: ["holes: screw hole in plate z"] },
       "sharp inside": { what: "the inside edges are not rounded", caughtBy: ["volume: part", "points: roundings inside", "sharp: part"] },
       "sharp outside": { what: "the outside edges are not rounded", caughtBy: ["points: roundings outside", "sharp: part"] },

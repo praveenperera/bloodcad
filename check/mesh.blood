@@ -57,8 +57,7 @@ fn Mesh.from_corners(points: [Point]) -> Mesh {
     for t in 0..(points.len() / 3) {
         let ids: Vec<u64> = []
         for p in points[(3 * t)..(3 * t + 3)] {
-            // adding zero turns -0 into 0, as both are the same place
-            let key = (std.f64.to_bits(p.x + 0.0), std.f64.to_bits(p.y + 0.0), std.f64.to_bits(p.z + 0.0))
+            let key = place_key(p)
             let id = seen.lookup(key) ?? seen.len()
             seen.insert(key, id)
             ids.push(id)
@@ -75,10 +74,13 @@ fn Mesh.from_corners(points: [Point]) -> Mesh {
     Mesh { triangles, corners: seen.len() }
 }
 
+/// Equal places have equal keys. Adding zero turns -0 into 0, as both are the same place
+fn place_key(p: Point) -> (u64, u64, u64) { (std.f64.to_bits(p.x + 0.0), std.f64.to_bits(p.y + 0.0), std.f64.to_bits(p.z + 0.0)) }
+
 /// Corners after a move. The twelve numbers are the images of the axes and of the origin
 fn Mesh.placed(m: Mesh, by: [f64]) -> Vec<Point> requires by.len == 12 {
     let out: Vec<Point> = []
-    for t in m.triangles { for p in t.at {
+    for t in m.triangles() { for p in t.at {
         out.push(Point {
             x: p.x * by[0] + p.y * by[3] + p.z * by[6] + by[9],
             y: p.x * by[1] + p.y * by[4] + p.z * by[7] + by[10],
@@ -96,8 +98,8 @@ fn Mesh.placed(m: Mesh, by: [f64]) -> Vec<Point> requires by.len == 12 {
     pub flat: u64
     /// Triangle pairs that pass through each other
     pub crossing: u64
-    /// Triangle pairs that share an edge and lie on each other. A wall or gap thinner than the
-    /// file can show looks the same
+    /// Triangle pairs of one surface that lie on each other. A wall or gap thinner than the file can
+    /// show looks the same
     pub folded: u64
     pub parts: u64
     /// Points - edges + triangles
@@ -113,17 +115,44 @@ pub fn Report.is_clean(r: Report) -> bool { r.bad_edges == 0 && r.flat == 0 && r
 pub fn Mesh.report(m: Mesh) -> Report needs { std.tasks.Tasks } {
     let tree = Tree.new(m.triangles)
     let numbers = Vec.from_fn<u64>(m.triangles.len()) { i => i }
-    m.summary(std.tasks.par_map(numbers, { i => tree.crossings(i) }))
+    let surface = m.surfaces()
+    m.summary(surface, std.tasks.par_map(numbers, { i => tree.contacts(i, surface) }))
 }
 
 /// Checks a file on the calling thread, for callers that already check many files at once
 pub fn Mesh.report_here(m: Mesh) -> Report {
     let tree = Tree.new(m.triangles)
-    m.summary(Vec.from_fn<(u64, u64)>(m.triangles.len()) { i => tree.crossings(i) })
+    let surface = m.surfaces()
+    m.summary(surface, Vec.from_fn<Contacts>(m.triangles.len()) { i => tree.contacts(i, surface) })
 }
 
-/// Everything about a file, given the crossings and folds of each triangle
-fn Mesh.summary(m: Mesh, pairs: [(u64, u64)]) -> Report {
+/// For each triangle one that stands for all that it is connected with over edges
+///
+/// Two surfaces that meet at a corner only stay apart
+fn Mesh.surfaces(m: Mesh) -> Vec<u64> {
+    let sides: Vec<(u64, u64, u64)> = []
+    for i in 0..m.triangles.len() {
+        let ids = m.triangles[i].ids
+        for k in 0..3 {
+            let (a, b) = (ids[k], ids[(k + 1) % 3])
+            sides.push((std.num.min(a, b), std.num.max(a, b), i))
+        }
+    }
+    sides.sort_unstable()
+    let parent: Vec<u64> = Vec.from_fn<u64>(m.triangles.len()) { i => i }
+    for i in 1..sides.len() {
+        let (p, q) = (sides[i - 1], sides[i])
+        if p.0 != q.0 || p.1 != q.1 { continue }
+        let a = root(mut parent, p.2)
+        let b = root(mut parent, q.2)
+        parent[a] = b
+    }
+    for i in 0..parent.len() { parent[i] = root(mut parent, i) }
+    parent
+}
+
+/// Everything about a file, given the surface of each triangle and what it has contact with
+fn Mesh.summary(m: Mesh, surface: [u64], contacts: [Contacts]) -> Report {
     let sides: Map<(u64, u64), u64> = Map.new()
     let flat: u64 = 0
     let six = 0.0
@@ -131,7 +160,7 @@ fn Mesh.summary(m: Mesh, pairs: [(u64, u64)]) -> Report {
     let low = first.low
     let high = first.high
     let parent: Vec<u64> = Vec.from_fn<u64>(m.corners) { i => i }
-    for t in m.triangles {
+    for t in m.triangles() {
         let u = t.at[1].minus(t.at[0])
         let v = t.at[2].minus(t.at[0])
         if u.cross(v).len() == 0.0 { flat += 1 }
@@ -156,11 +185,13 @@ fn Mesh.summary(m: Mesh, pairs: [(u64, u64)]) -> Report {
     }
     let parts: u64 = 0
     for i in 0..m.corners { if parent[i] == i { parts += 1 } }
-    let crossing: u64 = 0
-    let folded: u64 = 0
-    for n in pairs {
-        crossing += n.0
-        folded += n.1
+    // what one surface does says nothing about another one
+    let on_surface: Vec<Contacts> = Vec.filled(m.triangles.len(), Contacts.none())
+    for i in 0..contacts.len() { on_surface[surface[i]] = on_surface[surface[i]].plus(contacts[i]) }
+    let (crossing, folded): (u64, u64) = (0, 0)
+    for c in on_surface {
+        crossing += c.crossing
+        folded += c.folded()
     }
     Report {
         triangles: m.triangles.len(), bad_edges: bad, flat, crossing, folded, parts,
@@ -184,27 +215,36 @@ const DEEP: f64 = 2e-5
 ///
 /// Far from the origin the 32-bit coordinates get coarser than `DEEP`. Two rounded points can then
 /// be off by a whole step against each other, which says nothing about the shape
-fn Triangle.grain(a: Triangle, b: Triangle) -> f64 {
+fn Triangle.grain(a: Triangle, b: Triangle) -> f64 { grain_of([a.low, a.high, b.low, b.high]) }
+fn grain_of(corners: [Point]) -> f64 {
     let far: f64 = 0.0
-    for p in [a.low, a.high, b.low, b.high] { far = far.max(p.x.abs()).max(p.y.abs()).max(p.z.abs()) }
+    for p in corners { far = far.max(p.x.abs()).max(p.y.abs()).max(p.z.abs()) }
     // a 32-bit number has 23 bits after the first
     DEEP.max(far / 8_388_608.0)
 }
 
-/// Prints the corners of crossing pairs, for finding out where a mesh goes wrong
+/// Prints the corners of crossing and folded pairs, for finding out where a mesh goes wrong
 pub fn Mesh.explain(m: Mesh, most: u64) -> str {
     let out = ""
     let shown: u64 = 0
+    let surface = m.surfaces()
     for i in 0..m.triangles.len() {
         for j in (i + 1)..m.triangles.len() {
             let a = m.triangles[i]
             let b = m.triangles[j]
-            if a.low.x > b.high.x || b.low.x > a.high.x || a.low.y > b.high.y || b.low.y > a.high.y
-                || a.low.z > b.high.z || b.low.z > a.high.z { continue }
             let deep = a.grain(b)
-            let folds = a.folds_onto(b, deep)
-            if !(folds || a.pierced_by(b, deep) || b.pierced_by(a, deep)) { continue }
-            out.push(if folds { "folded\n" } else { "crossing\n" })
+            if a.low.x - deep > b.high.x || b.low.x - deep > a.high.x || a.low.y - deep > b.high.y || b.low.y - deep > a.high.y
+                || a.low.z - deep > b.high.z || b.low.z - deep > a.high.z { continue }
+            let kind = if a.pierced_by(b, deep) || b.pierced_by(a, deep) { "crossing" } else if surface[i] != surface[j] { "" } else {
+                match a.contact(b, deep) {
+                    .Fold => "folded"
+                    .Turned(_) => "folded behind a needle"
+                    .Flat(_) => "lying on each other"
+                    .Apart | .Close(_) => ""
+                }
+            }
+            if kind == "" { continue }
+            out.push("$kind\n")
             for t in [a, b] {
                 out.push("  $i/$j")
                 for p in t.at { out.push("  (${std.text.fmt_f64_fixed(p.x, 6)}, ${std.text.fmt_f64_fixed(p.y, 6)}, ${std.text.fmt_f64_fixed(p.z, 6)})") }
@@ -237,25 +277,6 @@ fn Triangle.pierced_by(a: Triangle, b: Triangle, deep: f64) -> bool {
         if inside { return true }
     }
     false
-}
-
-/// Whether two triangles share an edge and lie on each other, facing opposite ways
-///
-/// A thin wall or wedge also has faces that nearly oppose each other. Those count as separate once
-/// their far corners are more than `deep` apart
-fn Triangle.folds_onto(a: Triangle, b: Triangle, deep: f64) -> bool {
-    let shared: u64 = 0
-    for i in a.ids { for j in b.ids { if i == j { shared += 1 } } }
-    if shared < 2 { return false }
-    if shared == 3 { return true }
-    let n = a.at[1].minus(a.at[0]).cross(a.at[2].minus(a.at[0]))
-    let m = b.at[1].minus(b.at[0]).cross(b.at[2].minus(b.at[0]))
-    if n.dot(m) >= 0.0 { return false }
-    // the smaller triangle is measured against the plane of the larger, which rounding tilts less
-    let (up, on, other) = if n.len() >= m.len() { (n, a, b) } else { (m, b, a) }
-    let farthest: f64 = 0.0
-    for p in other.at { farthest = farthest.max(p.minus(on.at[0]).dot(up).abs() / up.len()) }
-    farthest <= deep
 }
 
 @derive(Copy) pub struct Deviation { pub samples: u64, pub mean: f64, pub largest: f64, pub at: Point }
@@ -344,3 +365,6 @@ pub fn Triangle.distance2(t: Triangle, p: Point) -> f64 {
     let e = ap.along(ab, -vb * s).along(ac, -vc * s)
     e.dot(e)
 }
+
+/// Triangles in file order with their shared corner numbers
+pub fn Mesh.triangles(m: Mesh) -> [Triangle] { m.triangles }

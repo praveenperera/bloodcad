@@ -213,9 +213,16 @@ struct Slab { points: Vec<V3>, corners: Vec<u64>, tangled: bool }
 /// Builds the surface at distance zero. brepjs calls this `contour`
 ///
 /// The result is closed, and its triangles do not pass through each other: each one stays in its cell,
-/// and the ones in a cell are chosen apart. Fails when nothing is left or when material reaches the rim
+/// and the ones in a cell are chosen apart. Loose crumbs and closed pockets below half the volume of a cell
+/// are left out where they are within a cell of a larger surface. Fails when nothing is left or when material reaches the rim
 /// of the grid
-pub fn Field.to_solid(f: Field) -> Solid needs { std.tasks.Tasks } fails { ImplicitError } {
+pub fn Field.to_solid(f: Field) -> Solid needs { std.tasks.Tasks } fails { ImplicitError } { f.surface()?.solid }
+
+/// The solid of a field. It is `trimmed` if crumbs or pockets were left out, whose places still have the
+/// sign of the other side in the field
+struct FieldSurface { solid: Solid, trimmed: bool }
+
+fn Field.surface(f: Field) -> FieldSurface needs { std.tasks.Tasks } fails { ImplicitError } {
     if f.at_rim(0.0f32) { fail .LeavesGrid }
     let g = f.grid
     let layers = Vec.from_fn<u64>(g.z) { z => z }
@@ -232,11 +239,54 @@ pub fn Field.to_solid(f: Field) -> Solid needs { std.tasks.Tasks } fails { Impli
         for p in s.points { points.push(p) }
         for c in s.corners { corners.push(c) }
     }
+    let trimmed = drop_crumbs(mut points, mut corners, g.cell)
+    if corners.len() == 0 { fail .Nothing }
     // `Solid.from_triangles` would search for all this again, which takes most of the time for a lattice
     let pair = voxel_pairs(points.len(), corners)
     let s = Solid.from_sides(points, corners, move pair)
     if !(s.volume() > 0.0) { fail .Tangled }
-    s
+    FieldSurface { solid: s, trimmed }
+}
+
+/// Removes separate surfaces around less than `CRUMB` cells that are within a cell of a larger one: crumbs
+/// that came loose from a sharp corner, and pockets that closed between two walls. One that stands alone is a
+/// body that got small, so it stays. Tells whether there were any
+fn drop_crumbs(mut points: Vec<V3>, mut corners: Vec<u64>, cell: f64) -> bool {
+    let least = CRUMB * cell * cell * cell
+    let (root, volume) = surfaces_apart(points, corners)
+    // the place of each small surface in the list of boxes
+    let number: Vec<Option<u64>> = Vec.filled(points.len(), .None)
+    let boxes: Vec<Bounds> = []
+    for p in 0..points.len() {
+        let k = root[p].to_u64()
+        if volume[k].abs() >= least { continue }
+        if number[k] is .Some(n) { boxes[n] = boxes[n].with(points[p]) } else {
+            number[k] = .Some(boxes.len())
+            boxes.push(Bounds.of([points[p]]))
+        }
+    }
+    if boxes.len() == 0 { return false }
+    let loose: Vec<bool> = Vec.filled(boxes.len(), false)
+    let tree = BoxTree.new([b.grown(cell) for b in boxes])
+    let (stack, found): (Vec<u64>, Vec<u64>) = ([], [])
+    for p in 0..points.len() {
+        if volume[root[p].to_u64()].abs() < least { continue }
+        found.clear()
+        tree.collect(Bounds { low: points[p], high: points[p] }, mut stack, mut found)
+        for n in found { loose[n] = true }
+    }
+    let goes = [if number[root[p].to_u64()] is .Some(n) { loose[n] } else { false } for p in 0..points.len()]
+    let kept: Vec<V3> = []
+    let now: Vec<u64> = Vec.filled(points.len(), 0)
+    for p in 0..points.len() {
+        if goes[p] { continue }
+        now[p] = kept.len()
+        kept.push(points[p])
+    }
+    if kept.len() == points.len() { return false }
+    corners = [now[c] for c in corners if !goes[c]]
+    points = move kept
+    true
 }
 
 /// Finds the other side of every edge

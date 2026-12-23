@@ -159,7 +159,7 @@ fn repeated_steps(d: f64) -> str fails { cad.ShapeError, cad.FeatureError } {
     for x in faults_of("mirrored", d, try cad.mirror_join(step))? { all.push(x.clone()) }
     let pin = cad.v3(0.7 * d, 0.25 * d, 0.3 * d)
     let hole = cad.HoleMouth.Countersink { radius: 0.1 * d, degrees: 90.0 }
-    for x in faults_of("screw", d, try cad.drill(step, .{ at: pin, radius: 0.05 * d, mouth: hole }))? { all.push(x.clone()) }
+    for x in faults_of("screw", d, try cad.drill(step, .{ at: pin, axis: cad.Z_AXIS.reversed(), radius: 0.05 * d, mouth: hole }))? { all.push(x.clone()) }
     for x in faults_of("sum", d, try cad.minkowski(step, cad.sphere(0.05 * d)?))? { all.push(x.clone()) }
     std.text.join(all, "\n")
 }

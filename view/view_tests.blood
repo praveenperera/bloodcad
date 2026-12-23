@@ -584,3 +584,38 @@ test "a zoom shows a small place at a large scale" {
     assert d.color_at(1, at(20.7, 10.2, 2.5)).is_yellow() && d.color_at(1, at(20.2, 10.2, 2.5)).is_yellow() == false
     assert (try sheet.zoomed(at(0.0, 0.0, 0.0), 0.01).draw()) is .Err(.BadZoom)
 }
+
+/// A tray 120 mm wide and 80 mm deep, with a pocket between each two of these lines
+fn tray(across: [(f64, f64)]) -> cad.Solid fails { cad.ShapeError } {
+    let t = cad.box(120.0, 80.0, 30.0)?
+    for (from, to) in across { for x in [2.0f64, 41.0, 80.0] {
+        t = cad.cut(t, cad.box(37.0, to - from, 30.0, .Corner(cad.v3(x, from, 2.0)))?)?
+    } }
+    t
+}
+
+test "the usual cut leaves a wall along the middle, and stays in the middle otherwise" {
+    // walls along the middle, also when a pocket ends just there
+    for across in [[(2.0f64, 39.0f64), (41.0, 78.0)], [(2.0, 38.0), (40.0, 78.0)]] {
+        let part = Part.new("tray", Mesh.from_solid(tray(across)?)?)?
+        assert near(part.mesh.section(across[1].0 - 0.5), 120.0 * 30.0, 1e-6)
+        // three pockets 37 mm wide and 28 mm high are open there
+        assert near(part.mesh.section(60.0), 3600.0 - 3.0 * 37.0 * 28.0, 1e-6)
+        let d = Sheet.new("tray", [part]).draw()?
+        assert d.panes[5].view is .Cut(cut) && cut.through.y == 42.0 && cut.name() == "y = 42"
+        assert d.color_at(5, at(20.0, 42.0, 1.0)).is_yellow() && !d.color_at(5, at(20.0, 42.0, 15.0)).is_yellow()
+    }
+    // open in the middle, or a step there, or a wall much thicker than a cut may move
+    let others: Vec<Vec<(f64, f64)>> = [[(2.0, 78.0)], [(2.0, 40.0)], [(2.0, 20.0), (60.0, 78.0)]]
+    for across in others {
+        assert usual_cut([Part.new("tray", Mesh.from_solid(tray(across)?)?)?]) is .Some(c) && c.through.y == 40.0
+    }
+    assert usual_cut([ball(5.0, 16).part("ball")?]) is .Some(c) && c.through.y.abs() < 1e-9
+    // a wall between two bodies that start 2 mm and 3 mm away from the middle
+    let parts: Vec<Part> = [
+        block(at(0.0, 39.0, 0.0), at(120.0, 41.0, 30.0)).part("wall")?, block(at(0.0, 0.0, 0.0), at(10.0, 37.0, 10.0)).part("front")?,
+        block(at(0.0, 42.0, 0.0), at(10.0, 80.0, 10.0)).part("back")?,
+    ]
+    let d = Sheet.new("bodies", parts).draw()?
+    assert d.panes.len() == 6 && d.panes[5].view is .Cut(cut) && cut.through.y == 44.0
+}

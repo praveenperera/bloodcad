@@ -19,7 +19,7 @@ test "corners are rounded, beveled and opened up" {
     let t = Loop.polygon([v2(0.0, 0.0), v2(4.0, 0.0), v2(0.0, 3.0)])?.drawing()?
     assert near(t.fillet(0.5)?.area(), 6.0 - 0.25 * (6.0 - pi), 1e-10)
     assert (try d.fillet(3.1)).err() == .Some(DrawingError.CornerTooLarge)
-    assert (try d.fillet(0.0)).err() == .Some(DrawingError.BadSize)
+    for r in [-1.0f64, 1e-6] { assert (try d.fillet(r)).err() == .Some(DrawingError.BadSize) }
     assert (try d.fillet(std.f64.NAN)).err() == .Some(DrawingError.BadSize)
     assert (try drawing_disc(1.0, 0.0, 0.0)?.fillet(0.1)).err() == .Some(DrawingError.NoCorner)
 }
@@ -51,4 +51,27 @@ test "fillets touch arcs and splines on both sides" {
     let p = Path.start(v2(0.0, 0.0))?
     p.line_to(v2(1.0, 0.0))?
     assert (try p.cut_corner(.Round(0.1))).err() == .Some(DrawingError.NoCorner)
+}
+
+test "a size of zero changes nothing" {
+    let d = drawing_plate(10.0, 6.0)?.join(Loop.ellipse(4.0, 2.0)?.moved(Affine2.shift(5.0, 0.0))?.drawing()?)?
+    let same = d.svg_path()
+    // what is left of 0.3 - 3 * 0.1 is no size either
+    for zero in [0.0f64, -0.0, 0.3 - 3.0 * 0.1] {
+        assert d.offset(zero)?.svg_path() == same && d.offset(zero, .Miter)?.svg_path() == same
+        assert d.fillet(zero)?.svg_path() == same && d.chamfer(zero)?.svg_path() == same
+        assert d.cut_corners(.Dogbone(zero))?.svg_path() == same
+        assert d.cut_corners_where(.Round(zero)) { c => c.at.x < 0.0 }?.svg_path() == same
+        // a disc has no corner to cut, but nothing is asked for
+        assert near(drawing_disc(1.0, 0.0, 0.0)?.fillet(zero)?.area(), std.f64.PI, 1e-12)
+        assert near(Loop.rounded_rectangle(10.0, 6.0, zero)?.area(), 60.0, 1e-12)
+        let p = Path.start(v2(0.0, 0.0))?
+        p.line_to(v2(4.0, 0.0))?
+        p.line_to(v2(0.0, 3.0))?
+        p.cut_corner(.Round(zero))?
+        let l = Path.close_cut(move p, .Bevel(zero))?
+        assert l.curves().len() == 3 && near(l.area(), 6.0, 1e-12)
+    }
+    assert (try d.offset(1e-6)).err() == .Some(DrawingError.BadSize)
+    assert (try Loop.rounded_rectangle(10.0, 6.0, -1.0)).err() == .Some(ShapeError.Degenerate)
 }

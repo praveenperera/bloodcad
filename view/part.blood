@@ -128,10 +128,45 @@ fn Part.is_cut_by(p: Part, c: Cut, slack: f64) -> bool {
     false
 }
 
+/// How many places a cut may move to on each side. The farthest is an eighth of the depth away
+const PLACES: u64 = 5
+
+/// A place for a cut near `middle` that does not run along inside a wall, or `middle` itself
+///
+/// A cut inside a wall has much more material than cuts close by on both sides. On one side only, that is
+/// a step, and the middle shows it best
+fn beside_wall(parts: [Part], middle: f64) -> f64 requires parts.len() > 0 {
+    // the area of a broken surface means nothing
+    if parts.any({ p => p.flawed }) { return middle }
+    let whole = whole_extent(parts)
+    let (depth, slack) = (whole.size().y, whole.rounding(at(0.0, 1.0, 0.0)))
+    let much = area_near(parts, middle, depth)
+    let found: [Option<u64>; 2] = [.None, .None]
+    for side in 0..2 { for i in 1..=PLACES {
+        let y = middle + aside(side, i, depth)
+        // where a body only starts, there is nothing to cut
+        if found[side].is_none() && parts.any({ p => p.is_cut_by(Cut.y(y), slack) }) && area_near(parts, y, depth) < 0.6 * much { found[side] = .Some(i) }
+    } }
+    match (found[0], found[1]) {
+        // behind the wall there is more to look at than before it, where the wall itself is in the way
+        (.Some(back), .Some(front)) => middle + if back <= front { aside(0, back, depth) } else { aside(1, front, depth) }
+        _ => middle
+    }
+}
+fn aside(side: u64, i: u64, depth: f64) -> f64 { (if side == 0 { 0.125 } else { -0.125 }) * depth * i.to_f64() / PLACES.to_f64() }
+/// Area of a cut. On a face it is that of one of its sides, so this looks at both and takes the larger one
+fn area_near(parts: [Part], y: f64, depth: f64) -> f64 { sum_of(parts, y - 1e-3 * depth).max(sum_of(parts, y + 1e-3 * depth)) }
+fn sum_of(parts: [Part], y: f64) -> f64 {
+    let sum: f64 = 0.0
+    for p in parts { sum += p.mesh.section(y) }
+    sum
+}
+
 /// The cut that a sheet has if none is asked for: through the middle, seen from the front
 ///
-/// If that misses every sealed cavity, it goes through the largest one, which no other view shows. If
-/// there is only air in the middle, it goes through the largest body. There is none for flat pieces
+/// If the middle runs along inside a wall, it goes to the nearest place beside it that shows more. If it
+/// misses every sealed cavity, it goes through the largest one, which no other view shows. If there is only
+/// air in the middle, it goes through the largest body. There is none for flat pieces
 /// that no such plane can cross, as a flawed part may have them
 pub fn usual_cut(parts: [Part]) -> Option<Cut> requires parts.len() > 0 {
     let middle = whole_extent(parts).middle().y
@@ -144,7 +179,7 @@ pub fn usual_cut(parts: [Part]) -> Option<Cut> requires parts.len() > 0 {
     if largest is .Some(c) { return .Some(Cut.y(c.extent.middle().y)) }
     let cut = Cut.y(middle)
     let slack = whole_extent(parts).rounding(cut.away)
-    if parts.any({ p => p.is_cut_by(cut, slack) }) { return .Some(cut) }
+    if parts.any({ p => p.is_cut_by(cut, slack) }) { return .Some(Cut.y(beside_wall(parts, middle))) }
     let body: Option<Shell> = .None
     for p in parts { for s in p.shells.list {
         if s.extent.size().y <= 4.0 * slack { continue }

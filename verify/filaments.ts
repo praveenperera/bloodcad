@@ -1,12 +1,12 @@
 // writes a folder with parts.json whose parts have bodies and filaments, without any code from this library
-// node filaments.ts FOLDER [WIDTH_MM]
+// node filaments.ts FOLDER [WIDTH_MM] [MARK_LOW_MM]
 import { createHash } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Point } from "./threemf.ts";
 
-const [folder, width = "40"] = process.argv.slice(2);
-if (!folder) throw new Error("usage: node filaments.ts FOLDER [WIDTH_MM]");
+const [folder, width = "40", low = "3"] = process.argv.slice(2);
+if (!folder) throw new Error("usage: node filaments.ts FOLDER [WIDTH_MM] [MARK_LOW_MM]");
 const half = Number(width) / 2;
 
 /** A binary STL file of a block between two corners */
@@ -30,8 +30,8 @@ const still = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0], at = (x: number, y: number, 
 const white = { slot: 1, name: "White PLA", color: "#F0F0F0" }, red = { slot: 3, name: "Red \"silk\" & gloss", color: "#c01020" };
 const badge = [
   body("plate", "badge.plate.stl", block([-half, -10, 0], [half, 10, 3]), white),
-  // stands on the plate, and shares a side with it
-  body("mark", "badge.mark.stl", block([-5, -5, 3], [5, 5, 4]), red),
+  // stands on the plate and shares a side with it, or sinks in
+  body("mark", "badge.mark.stl", block([-5, -5, Number(low)], [5, 5, 4]), red),
   body("dot", "badge.dot.stl", block([8, -2, 3], [12, 2, 4]), { slot: 4, color: "#1E90FF" }),
   body("rest", "badge.rest.stl", block([-14, -2, 3], [-10, 2, 4])),
 ];

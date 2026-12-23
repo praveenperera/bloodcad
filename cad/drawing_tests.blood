@@ -164,7 +164,7 @@ test "offsets have the areas of Steiner's formula" {
     assert two.profiles().len() == 2 && near(two.area(), 2.0 * (2.8 * 2.8 + 2.0 * (0.3 - under)), 1e-9)
     assert two.offset(4.0)?.profiles().len() == 1
     assert (try d.offset(-3.0)).err() == .Some(DrawingError.Nothing)
-    assert (try d.offset(0.0)).err() == .Some(DrawingError.BadSize)
+    assert (try d.offset(-1e-5)).err() == .Some(DrawingError.BadSize)
     assert (try d.offset(std.f64.NAN)).err() == .Some(DrawingError.Shape(.OutOfReach))
     // an ellipse grows by perimeter * r + pi r²
     let e = Loop.ellipse(5.0, 3.0)?
@@ -179,4 +179,90 @@ test "discs that hardly overlap have no distance" {
         // what is left between them counts from where a solid could show it
         assert near(a.distance(b.moved(Affine2.shift(2.0 * r + 0.001, 0.0))?.drawing()?), 0.001, 1e-7 * r.max(1.0))
     }
+}
+
+test "loose loops may lie closer than the chord" {
+    let loops = [Loop.circle(5.0)?, Loop.circle(4.997)?.moved(Affine2.turn(3.0))?]
+    let ring = Drawing.from_loops(loops)?
+    assert ring.profiles().len() == 1 && near(ring.area(), std.f64.PI * (25.0 - 4.997 * 4.997), 1e-9)
+    assert near(ring.as_arcs()?.area(), ring.area(), 1e-9)
+    // loops that really cross or touch are still found
+    let hole = Loop.circle(1.0)?.moved(Affine2.turn(2.0))?
+    for x in [49.0001f64, 49.0] {
+        let out = hole.moved(Affine2.shift(x, 0.0))?
+        assert (try Drawing.from_loops([Loop.circle(50.0)?, out])).err() == .Some(DrawingError.Touching)
+    }
+    // also halfway between two corners of the facets, where those stay apart
+    for (far, apart) in [(9.999f64, false), (10.0, false), (10.0001, true)] {
+        let beside = Loop.circle(5.0)?.moved(Affine2.shift(toward(3.0).x * far, toward(3.0).y * far))?
+        let made = try Drawing.from_loops([Loop.circle(5.0)?, beside])
+        if apart { assert made?.profiles().len() == 2 } else { assert made.err() == .Some(DrawingError.Touching) }
+    }
+}
+
+test "a loop between an arc and its facet lies inside" {
+    let disc = Loop.circle(50.0)?
+    let dot = Loop.circle(0.002)?
+    for k in 0u64..157 {
+        let at = toward(360.0 / 157.0 * (k.to_f64() + 0.5))
+        for (far, profiles, holes) in [(49.995f64, 1u64, 1u64), (50.005, 2, 0)] {
+            let d = Drawing.from_loops([dot.moved(Affine2.shift(at.x * far, at.y * far))?, disc.clone()])?
+            assert d.profiles().len() == profiles && d.loops().len() == 2
+            assert near(d.area(), std.f64.PI * (2500.0 + (if holes == 1 { -4e-6 } else { 4e-6 })), 1e-9)
+        }
+    }
+}
+
+test "many rings around each other become a target" {
+    let rings = [Loop.circle(5.0 + 0.5 * i.to_f64())? for i in 0u64..200]
+    let target = Drawing.from_loops(rings)?
+    assert target.profiles().len() == 100
+    // each ring from r - 0.5 to r has an area of pi (r - 0.25)
+    let sum: f64 = 0.0
+    for i in 0u64..100 { sum += std.f64.PI * (5.25 + i.to_f64()) }
+    assert near(target.area(), sum, 1e-6)
+}
+
+/// A square plate with `count` by `count` holes that are 3 mm wide and 4 mm apart
+fn sieve(count: u64) -> Vec<Loop> fails { ShapeError } {
+    let wide = 4.0 * count.to_f64()
+    let loops: Vec<Loop> = [Loop.rectangle(wide, wide)?]
+    let hole = Loop.circle(1.5)?
+    for i in 0..count { for j in 0..count {
+        loops.push(hole.moved(Affine2.shift(4.0 * i.to_f64() - wide / 2.0 + 2.0, 4.0 * j.to_f64() - wide / 2.0 + 2.0))?)
+    } }
+    loops
+}
+
+test "a sieve with a thousand holes becomes a solid" {
+    let d = Drawing.from_loops(sieve(32)?)?
+    assert d.profiles().len() == 1 && near(d.area(), 128.0 * 128.0 - 1024.0 * std.f64.PI * 2.25, 1e-6)
+    let s = d.extrude(2.0, Tolerance.new(0.1, 30.0)?)?
+    // twelve sides per hole, with their corners on the circle
+    assert near(s.volume(), 2.0 * (128.0 * 128.0 - 1024.0 * 12.0 * 2.25 * std.f64.sin(std.f64.PI / 6.0) / 2.0), 1e-6)
+    assert !s.is_tangled() && s.shells().1 == 1
+    // the walls have two triangles per side, and both ends together four per point and hole
+    assert s.triangle_count() == 4 * (1024 * 12 + 4) + 4 * 1024 - 4
+}
+
+test "a drawing with too many points says how many" {
+    let loops = sieve(110)?
+    let facets: u64 = 4
+    for n in loops[1].facets(Tolerance.standard()) { facets += 110 * 110 * n }
+    let most: u64 = 500_000
+    assert facets > most && (try Drawing.from_loops(loops)).err() == .Some(DrawingError.Shape(.TooManyPoints(Excess { count: facets, most })))
+}
+
+test "separate parts count together for the limit" {
+    let disc = Loop.circle(10_000.0)?
+    let discs: Vec<Loop> = []
+    for i in 0u64..16 { for j in 0u64..16 { discs.push(disc.moved(Affine2.shift(21_000.0 * i.to_f64(), 21_000.0 * j.to_f64()))?) } }
+    let count: u64 = 0
+    for n in disc.facets(Tolerance.standard()) { count += 256 * n }
+    let most: u64 = 500_000
+    assert count > most
+    let refusal: Option<DrawingError> = .Some(DrawingError.Shape(.TooManyPoints(Excess { count, most })))
+    assert (try Drawing.from_loops(discs)).err() == refusal
+    // here a circle comes out of the Boolean in pieces, which need other numbers of facets
+    assert (try Drawing.filled(discs)).err() is .Some(.Shape(.TooManyPoints(_)))
 }

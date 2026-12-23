@@ -18,7 +18,7 @@ impl kit.Model for Plate {
     fn about() -> str { "a plate with a name on it" }
     fn folder() -> str { "models/nameplate" }
 
-    fn read(mut d: kit.Dimensions) -> Plate {
+    fn sizes(mut d: kit.Dimensions) -> Plate {
         Plate {
             text: d.text("text", .{ default: "Workshop", max_len: 20, about: "on the plate" }),
             lettering: d.choice("lettering", .{ default: .Raised, among: [.Raised, .Engraved], about: "whether the letters stand out or go in" }),
@@ -31,14 +31,14 @@ impl kit.Model for Plate {
 
 layer Build: kit.Builder {
     fn build(chosen: kit.Chosen, printer: kit.Printer) -> kit.Design
-    fails { kit.Error, cad.ShapeError, cad.FontError, cad.TextError } {
+    fails { kit.Error, cad.ShapeError, cad.DrawingError, cad.FontError, cad.TextError } {
         let p = chosen.read<Plate>()?
         // this message helps more than the bare error. The other errors go on as they are
         let words = letters(p.font, p.text, p.size) catch {
             cad.FontError.NotAFont => fail kit.no_shape("letters", "the file is not a TTF or OTF font")
             _ => ?
         }
-        let (low, high) = words.bounds()
+        let (low, high) = (words.bounds().low(), words.bounds().high())
         let outline = cad.Loop.rounded_rectangle(high.x - low.x + 2.0 * MARGIN, high.y - low.y + 2.0 * MARGIN, 3.0)?
         let plate = cad.extrude(cad.Profile.new(outline)?, THICK)?
         // the letters begin or end 1 mm away from the face of the plate, so that no skin stays between them
@@ -53,12 +53,12 @@ layer Build: kit.Builder {
 }
 
 /// The text around the origin
-fn letters(font: kit.File, text: str, size: f64) -> cad.TextOutline fails { cad.ShapeError, cad.FontError, cad.TextError } {
+fn letters(font: kit.File, text: str, size: f64) -> cad.Drawing fails { cad.ShapeError, cad.DrawingError, cad.FontError, cad.TextError } {
     cad.Font.parse(font.bytes())?.draw(text, .{ size, align: .Center })?.centered()?
 }
 
 /// The letters as a solid between two heights
-fn standing(words: cad.TextOutline, low: f64, high: f64) -> cad.Solid fails { cad.ShapeError } {
+fn standing(words: cad.Drawing, low: f64, high: f64) -> cad.Solid fails { cad.ShapeError } {
     words.extrude(high - low)?.moved(cad.Affine.shift(cad.v3(0.0, 0.0, low)))?
 }
 

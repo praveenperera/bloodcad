@@ -194,3 +194,13 @@ test "curves that all but touch still have a distance" {
     assert line.gap(.Line { from: v2(0.5, -1.0), to: v2(0.7, 1.0) }) == 0.0
     assert line.gap(line) == 0.0
 }
+
+test "parts of curves have distances of their own" {
+    // from a search over all pairs of places in another language
+    let c = Curve.bezier(v2(0.0, 0.0), v2(1.0, 3.0), v2(4.0, -2.0), v2(5.0, 1.0))?
+    let far = Curve.arc_through(v2(0.0, 9.0), v2(2.0, 5.0), v2(4.0, 9.0))?
+    let (late, early) = (c.trimmed(0.6, 1.0)?, far.trimmed(0.0, 0.3)?)
+    assert near(late.gap(far), 4.658910531638176, 1e-9)
+    assert near(c.gap(early), 5.000931000607402, 1e-9)
+    assert near(late.gap(early), 6.458117952763815, 1e-9)
+}

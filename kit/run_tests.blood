@@ -5,7 +5,7 @@ namespace kit
 impl Model for Blocks {
     fn id() -> str { "blocks" }
     fn about() -> str { "blocks beside each other" }
-    fn read(mut d: Dimensions) -> Blocks {
+    fn sizes(mut d: Dimensions) -> Blocks {
         Blocks {
             size: d.length("size", .{ default: 10.0, min: 1.0, max: 60.0, about: "of each block" }),
             swapped: d.switch("swapped", .{ default: false, about: "the second block first" }),

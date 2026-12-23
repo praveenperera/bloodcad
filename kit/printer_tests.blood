@@ -7,7 +7,7 @@ const PROFILE_TEXT: str = "{\"format\": \"kit-printer\", \"version\": 1, \"name\
 impl Model for Pinned {
     fn id() -> str { "pinned" }
     fn about() -> str { "a pin in a plate" }
-    fn read(mut d: Dimensions) -> Pinned {
+    fn sizes(mut d: Dimensions) -> Pinned {
         Pinned {
             fit: d.fit("fit", .{ default: .Sliding, about: "of the pin in the plate" }),
             relief: d.switch("relief", .{ default: false, about: "step around the first layer" }),
@@ -168,7 +168,14 @@ test "a part with relief keeps its fit, and its step is no overhang" {
         // a printer whose first layer does not spread needs no step
         let flat = make<Pinned>(["relief=on"], Printer.parse("{\"format\": \"kit-printer\", \"version\": 1, \"first_layer\": {\"relief_mm\": 0}}")?)?
         assert flat.passed() && flat.parts()[0].relief.is_none() && flat.parts()[0].volume == make<Pinned>([])?.parts()[0].volume
-        assert made.text("pinned").contains("plate 1, first layer 0.25 mm narrower on each side\n")
+        assert made.text("pinned").contains("plate 1, first layer 0.25 mm narrower on each side, thinnest wall above the first layer ")
+        // the first layer that the file has is thinner than the wall in the report, by the relief on both sides
+        let bar = cad.box(10.0, 1.0, 1.0)?
+        let d = Design.new(Printer.unmeasured())
+        let _ = d.part("bar", bar, .{ relief: .By(0.3) })?
+        let p = d.pieces[0]
+        assert p.lying.thinnest_wall()? is .Some(low) && (low.size - 0.4).abs() < 1e-6
+        std.test.assert_eq("relief", wall_text(p.whole.thinnest_wall()?, p.relief.is_some()).contains(", thinnest wall above the first layer 1 mm at ("), true)
         assert make<Pinned>([])?.parts()[0].volume - made.parts()[0].volume > 0.3 * 0.25 * 95.0
     }
 }

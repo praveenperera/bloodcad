@@ -104,17 +104,55 @@ export class Tree {
   private split(from: number, to: number, middle: Float64Array): void {
     const index = this.nodes.push({ from, to, second: -1 }) - 1;
     if (to - from <= 4) return;
-    let axis = 0, widest = -1;
-    for (let k = 0; k < 3; k++) {
-      let low = Infinity, high = -Infinity;
-      for (let i = from; i < to; i++) { const m = middle[this.order[i] * 3 + k]; low = Math.min(low, m); high = Math.max(high, m); }
-      if (high - low > widest) { widest = high - low; axis = k; }
-    }
-    this.order.subarray(from, to).sort((a, b) => middle[a * 3 + axis] - middle[b * 3 + axis] || a - b);
-    const half = (from + to) >> 1;
+    const half = this.divide(from, to, middle);
     this.split(from, half, middle);
     this.nodes[index].second = this.nodes.length;
     this.split(half, to, middle);
+  }
+
+  /**
+   * Puts triangles that lie together on the same side, and gives the start of the second side. Of a few dozen cuts it
+   * takes the one with the least surface around both sides, so the faces of a plate part before its long triangles mix
+   */
+  private divide(from: number, to: number, middle: Float64Array): number {
+    const { order, triangles: t } = this, BINS = 12;
+    let best = { cost: Infinity, axis: 0, cut: 0 }, low = [0, 0, 0], size = [0, 0, 0];
+    const bin = (i: number, k: number) => Math.min(BINS - 1, Math.floor(((middle[i * 3 + k] - low[k]) / size[k]) * BINS));
+    for (let k = 0; k < 3; k++) {
+      let least = Infinity, most = -Infinity;
+      for (let i = from; i < to; i++) { const m = middle[order[i] * 3 + k]; if (m < least) least = m; if (m > most) most = m; }
+      low[k] = least;
+      size[k] = most - least;
+      if (size[k] === 0) continue;
+      const counts = new Int32Array(BINS), boxes = Array.from({ length: BINS }, () => [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]);
+      for (let i = from; i < to; i++) {
+        const at = bin(order[i], k), box = boxes[at];
+        counts[at]++;
+        for (let j = 0; j < 9; j++) { const x = t[order[i] * 9 + j], a = j % 3; if (x < box[a]) box[a] = x; if (x > box[a + 3]) box[a + 3] = x; }
+      }
+      const costs = new Float64Array(BINS);
+      for (const upward of [true, false]) {
+        const all = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+        let count = 0;
+        for (let n = 0; n < BINS - 1; n++) {
+          const at = upward ? n : BINS - 1 - n;
+          count += counts[at];
+          for (let a = 0; a < 3; a++) { all[a] = Math.min(all[a], boxes[at][a]); all[a + 3] = Math.max(all[a + 3], boxes[at][a + 3]); }
+          const [x, y, z] = [all[3] - all[0], all[4] - all[1], all[5] - all[2]];
+          costs[upward ? at + 1 : at] += count ? count * (x * y + y * z + z * x) : Infinity;
+        }
+      }
+      for (let cut = 1; cut < BINS; cut++) if (costs[cut] < best.cost) best = { cost: costs[cut], axis: k, cut };
+    }
+    // triangles with one and the same middle cannot be told apart
+    if (best.cost === Infinity) return (from + to) >> 1;
+    let i = from, j = to - 1;
+    while (i <= j) {
+      if (bin(order[i], best.axis) < best.cut) { i++; continue; }
+      [order[i], order[j]] = [order[j], order[i]];
+      j--;
+    }
+    return i;
   }
 
   private fit(): void {
@@ -177,7 +215,8 @@ export class Tree {
    * than `lean` degrees, since that is an edge and not the other side of a wall
    */
   wall(point: Vec, out: Vec, most: number, lean: number): number | undefined {
-    const straight = Math.cos((lean * Math.PI) / 180);
+    // sides that lean by exactly the limit still make a wall, whatever the rounding
+    const straight = Math.cos((lean * Math.PI) / 180) - 1e-9;
     const way = scale(out, -1), side = unit(cross(way, Math.abs(way[0]) < 0.6 ? [1, 0, 0] : [0, 1, 0])), other = cross(way, side);
     // the line starts just outside, so that a wall thinner than any step inward is still met
     const lead = 1e-3;
@@ -190,7 +229,7 @@ export class Tree {
         // beside an inner corner the start lies in the material next to it, which is left before the surface itself
         if (hit.turn < 0 && depth === 0) continue;
         depth += hit.turn;
-        if (depth === 0) return hit.facing > straight ? hit.at - lead : undefined;
+        if (depth === 0) return hit.facing >= straight ? hit.at - lead : undefined;
       }
       return undefined;
     }
@@ -338,6 +377,8 @@ export type Section = {
   holesInEach: number[];
   /** How far each outline goes, in the same order */
   boxes: { low: Vec; high: Vec }[];
+  /** The corners of each hole, along the two other axes in the order x, y, z, x */
+  rings: [number, number][][];
   low: Vec;
   high: Vec;
 };
@@ -393,7 +434,19 @@ export function sectionOf(t: Triangles, axis: 0 | 1 | 2, value: number): Section
     [u, v].forEach((k, i) => { box.low[k] = Math.min(...points.map((p) => p[i])); box.high[k] = Math.max(...points.map((p) => p[i])); });
     return box;
   });
-  return { area: whole, outlines: outlines.length, holes: holes.length, holesInEach, boxes, low, high };
+  return { area: whole, outlines: outlines.length, holes: holes.length, holesInEach, boxes, rings: holes.map((hole) => hole.points), low, high };
+}
+
+/** Whether an outline goes around a place and stays between two distances from it */
+export function isRound(outline: [number, number][], [x, y]: [number, number], least: number, most: number): boolean {
+  const far = Math.hypot(outline[0][0] - x, outline[0][1] - y);
+  if (far < least || far > most) return false;
+  return encloses(outline, [x, y]) && outline.every(([ax, ay], i) => {
+    const [bx, by] = outline[(i + 1) % outline.length], [dx, dy] = [bx - ax, by - ay];
+    // the nearest place of a side may lie between its ends
+    const s = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
+    return Math.hypot(ax - x, ay - y) <= most && Math.hypot(ax + s * dx - x, ay + s * dy - y) >= least;
+  });
 }
 
 function encloses(loop: [number, number][], [x, y]: [number, number]): boolean {

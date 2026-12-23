@@ -5,6 +5,9 @@ fn add_features(mut r: Report) {
     r.case("fillet-every-edge", try feature_fillet_every_edge())
     r.case("fillet-rim-of-a-hole", try feature_fillet_rim_of_a_hole())
     r.case("fillet-inner-edge", try feature_fillet_inner_edge())
+    r.case("fillet-where-cylinders-cross", try feature_fillet_where_cylinders_cross())
+    r.case("fillet-boss-beside-the-middle", try feature_fillet_boss_beside_the_middle())
+    r.case("fillet-of-a-drilled-bar", try feature_fillet_of_a_drilled_bar())
     r.case("fillet-that-grows", try feature_fillet_that_grows())
     r.case("chamfer-every-edge", try feature_chamfer_every_edge())
     r.case("chamfer-rim-of-a-hole", try feature_chamfer_rim_of_a_hole())
@@ -99,6 +102,21 @@ fn feature_fillet_rim_of_a_hole() -> Found fails { Refused } {
 fn feature_fillet_inner_edge() -> Found fails { Refused } {
     let s = step()?
     one(need(try cad.fillet(s, edges(s, [cad.v3(3.0, 2.0, 2.0)])?, 0.8))?)?
+}
+fn feature_fillet_where_cylinders_cross() -> Found fails { Refused } {
+    let bar = need(try cad.cylinder(13.0, 60.0, .{ centered: true, axis: cad.X_AXIS }))?
+    let s = need(try cad.union(bar, need(try cad.cylinder(9.0, 30.0))?))?
+    one(need(try cad.fillet(s, edges(s, [cad.v3(9.0, 0.0, 13.0)])?, 4.0))?)?
+}
+fn feature_fillet_boss_beside_the_middle() -> Found fails { Refused } {
+    let bar = need(try cad.cylinder(20.0, 40.0, .{ centered: true }))?
+    let s = need(try cad.union(bar, need(try cad.cylinder(6.0, 30.0, .{ at: cad.v3(0.0, 10.0, 0.0), axis: cad.X_AXIS }))?))?
+    one(need(try cad.fillet(s, edges(s, [cad.v3(12.0, 16.0, 0.0)])?, 2.0))?)?
+}
+fn feature_fillet_of_a_drilled_bar() -> Found fails { Refused } {
+    let bar = need(try cad.cylinder(20.0, 40.0, .{ centered: true }))?
+    let s = need(try cad.cut(bar, need(try cad.cylinder(6.0, 50.0, .{ centered: true, axis: cad.X_AXIS }))?))?
+    one(need(try cad.fillet(s, edges(s, [cad.v3(20.0, 0.0, 6.0)])?, 2.0))?)?
 }
 fn feature_fillet_that_grows() -> Found fails { Refused } {
     let s = block(6.0, 4.0, 2.0)?
@@ -241,7 +259,7 @@ fn feature_loft_that_turns() -> Found fails { Refused } {
 }
 fn feature_fillet_of_a_foreign_edge() -> Found fails { Refused } {
     let s = block(6.0, 4.0, 2.0)?
-    one(need(try cad.fillet(s, edges(s, [cad.v3(3.0, 0.0, 1.0)])?, 0.0))?)?
+    one(need(try cad.fillet(s, edges(s, [cad.v3(3.0, 0.0, 1.0)])?, -0.5))?)?
 }
 fn feature_chamfer_too_wide() -> Found fails { Refused } {
     let s = block(6.0, 4.0, 2.0)?

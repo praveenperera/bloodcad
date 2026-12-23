@@ -19,10 +19,10 @@ build/mybox export --out out/mybox
 ```
 printer: no profile, so its bed, fits and allowances are defaults. Nobody has measured them on your printer
 mybox
-  part base: 60 x 40 x 25 mm, 13632.0 mm3, plate 1
-  part lid: 60 x 40 x 6 mm, 12717.4 mm3, plate 1
+  part base: 60 x 40 x 25 mm, 13632.0 mm3, plate 1, thinnest wall 2 mm at (27, -18, 1)
+  part lid: 60 x 40 x 6 mm, 12717.4 mm3, plate 1, thinnest wall 2 mm at (-30, -20, 1)
   ok   clearance base, lid: 0.2 mm (must be 0.18 to 0.22), sliding
-  17 of 17 checks passed
+  17 checks passed
 wrote out/mybox/mybox.3mf
 ...
 ```
@@ -31,7 +31,8 @@ Open `out/mybox/mybox.3mf` in OrcaSlicer. [printing.md](printing.md) describes e
 
 Look at the pictures first. `pictures/assembled.png` shows the finished object, `pictures/plate-1.png` a plate on its bed,
 and `pictures/parts/base.png` one part the way it prints, with a cut through it. Overhangs that the check counts are
-orange. [pictures.md](pictures.md) says how to read them.
+orange. When a picture shows a problem, `export` prints a line that starts with `look at`. That is no failed check: a
+pressed pair, for one, shows as a collision. [pictures.md](pictures.md) says how to read the pictures.
 
 The first build takes about ten seconds, and later ones a few. To change a size, no rebuild is needed:
 
@@ -77,7 +78,7 @@ impl kit.Model for Sizes {
     fn id() -> str { "starter" }
     fn about() -> str { "a box with a lid that drops in" }
 
-    fn read(mut d: kit.Dimensions) -> Sizes {
+    fn sizes(mut d: kit.Dimensions) -> Sizes {
         Sizes {
             width: d.length("width", .{ default: 60.0, min: 20.0, max: 250.0, about: "outside, from left to right" }),
             // two parts of 125 mm fit behind each other on one plate
@@ -120,7 +121,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std
 }
 ```
 
-Rename `Sizes`, `Build` and `block` as you like. `read` declares the dimensions. The layer has `build`, which makes the
+Rename `Sizes`, `Build` and `block` as you like. `sizes` declares the dimensions. The layer has `build`, which makes the
 parts, and `main` and each test name the layer beside `std.tasks.PoolTasks`. Both functions keep their names and what they
 take and give. Only the list after `fails` in `build` is yours, as [the next section](#steps-that-fail) says.
 
@@ -130,10 +131,12 @@ Solids come from the package `cad`, in millimeters and degrees:
 | --- | --- |
 | `cad.box(x, y, z)?` | A box with its lowest corner at the origin. `.Center(cad.v3(x, y, z))` or `.Corner(...)` as a fourth input puts it elsewhere |
 | `cad.cylinder(radius, height)?` | Stands on the origin and rises along z |
-| `cad.cone(bottom_radius, top_radius, height)?` | The same, for a cone or a countersink |
+| `cad.cone(bottom_radius, top_radius, height)?` | The same, for a cone |
+| `cad.drill(solid, .{ at: cad.v3(x, y, z), axis: cad.Z_AXIS.reversed(), radius, mouth: .Countersink { radius, degrees: 90.0 } })` | A screw hole from the top, with a cone for the head. Without `mouth` a plain hole, and with `depth: .Some(d)` one that ends. It fails with `cad.FeatureError` |
 | `cad.sphere(radius)?`, `cad.torus(ring_radius, tube_radius)?` | Around the origin |
 | `cad.extrude(profile, height)?` | Raises an outline. `examples/bracket/` draws one |
 | `cad.union(a, b)?`, `cad.cut(a, b)?`, `cad.intersect(a, b)?` | Joins, takes `b` out of `a`, or keeps what both share |
+| `cad.join_all(solids)?`, `cad.cut_all(solid, tools)?` | The same with many solids at once, which is much faster than one after the other |
 | `cad.chamfer(solid, edges, .Even(size))`, `cad.fillet(solid, edges, radius)` | Breaks or rounds edges, where `solid.edges_at([at])` picks the edge that passes the point `at`. [features.md](features.md) has more of this kind |
 | `solid.moved(cad.Affine.shift(cad.v3(x, y, z)))?` | Moves, turns or mirrors |
 
@@ -148,6 +151,8 @@ take `.{ at: ... }` for their center.
 | `first.then(next)` | Both, one after the other |
 | `map.vector(v)`, `map.point(p)` | A direction, or a point, after the turn or move |
 | `cad.sin_cos_degrees(degrees)` | The pair `(sine, cosine)` |
+
+Many holes go into one drawing that is cut once, which is faster still: [recipes.md](recipes.md#many-holes-at-once).
 
 [mechanisms.md](mechanisms.md) describes gears, and mates that place one part against another, and
 [features.md](features.md) describes shells, rounds, threads, sweeps and patterns. Everything else is in
@@ -175,14 +180,14 @@ Two rules for shapes:
 - Let solids overlap a little before you join them, and let a tool stick out of the solid that it cuts. Faces that only
   meet leave separate bodies or thin skins.
 - Curves are flat facets on the inside of the true curve, within 0.01 mm. Two round surfaces of the same size can
-  leave tiny ledges between their facets, so start a countersink a little inside of its hole.
+  leave tiny ledges between their facets. `cad.drill` makes a hole and its countersink as one tool.
 
 ## Steps that fail
 
 A `?` hands the error of a step on, and `kit` then refuses the run. List the kinds of errors that `build` meets after
 its `fails`. Every error of `cad` that a shape can have may stand there, such as `cad.ShapeError`, `cad.DrawingError`,
-`cad.SketchError`, `cad.FeatureError`, `cad.GearError`, `cad.FontError` or `cad.ImportError`. If one is missing, the
-compiler names it.
+`cad.SketchError`, `cad.FeatureError`, `cad.GearError`, `cad.FontError`, `cad.DetailError` or
+`cad.ImportError`. If one is missing, the compiler names it.
 
 The user sees the name of the error. `kit` also puts each changed dimension back to its default to find the one that
 breaks the shape, and says so:
@@ -197,14 +202,14 @@ go on with `_ => ?`. This layer of `models/nameplate/main.blood` does it:
 ```blood
 layer Build: kit.Builder {
     fn build(chosen: kit.Chosen, printer: kit.Printer) -> kit.Design
-    fails { kit.Error, cad.ShapeError, cad.FontError, cad.TextError } {
+    fails { kit.Error, cad.ShapeError, cad.DrawingError, cad.FontError, cad.TextError } {
         let p = chosen.read<Plate>()?
         // this message helps more than the bare error. The other errors go on as they are
         let words = letters(p.font, p.text, p.size) catch {
             cad.FontError.NotAFont => fail kit.no_shape("letters", "the file is not a TTF or OTF font")
             _ => ?
         }
-        let (low, high) = words.bounds()
+        let (low, high) = (words.bounds().low(), words.bounds().high())
         let outline = cad.Loop.rounded_rectangle(high.x - low.x + 2.0 * MARGIN, high.y - low.y + 2.0 * MARGIN, 3.0)?
         let plate = cad.extrude(cad.Profile.new(outline)?, THICK)?
         // the letters begin or end 1 mm away from the face of the plate, so that no skin stays between them
@@ -225,7 +230,7 @@ For lattices, infill and other work on several threads, write `layer Build: kit.
 
 ## Files that a model needs
 
-A font, an outline or another part comes from a file that `read` asks for. This is how the nameplate does it:
+A font, an outline or another part comes from a file that `sizes` asks for. This is how the nameplate does it:
 
 ```blood
 /// From the folder of this model
@@ -236,7 +241,7 @@ const FONT: str = "../../fonts/inter/Inter-Bold-subset.ttf"
 | --- | --- |
 | In the struct | `font: kit.File` |
 | In `impl kit.Model` | `fn folder() -> str { "models/nameplate" }`, the folder of the model, seen from where you run the program |
-| In `read` | `font: d.file(FONT)`, always, whatever the dimensions are |
+| In `sizes` | `font: d.file(FONT)`, always, whatever the dimensions are |
 | In `build` | `p.font.bytes()`, for `cad.Font.parse`, `cad.read_dxf` or `files.read_svg` |
 
 `kit` reads every file once, before it builds anything. A file that is missing or cannot be read stops the run with
@@ -245,7 +250,7 @@ shape does not. `build` itself has no access to files.
 
 ## Dimensions
 
-| In `read` | Gives | A user may write |
+| In `sizes` | Gives | A user may write |
 | --- | --- | --- |
 | `d.length(name, .{ default, min, max, about })` | `f64` in mm | `60`, `60.5mm` |
 | `d.angle(name, .{ default, min, max, about })` | `f64` in degrees | `45`, `45deg` |
@@ -254,6 +259,9 @@ shape does not. `build` itself has no access to files.
 | `d.fit(name, .{ default, about })` | `kit.Fit` | `press`, `snug`, `sliding`, `loose` |
 | `d.text(name, .{ default, max_len, about })` | `str`, one line | `Workshop`, `"two words"` |
 | `d.choice(name, .{ default, among, about })` | a value of your own enum | a name from the list |
+
+The name of a dimension has lowercase letters, digits and single dashes, and starts with a letter, such as `lip-height`.
+Underscores are refused.
 
 A text has no blanks around it and at least one character, or none with `may_be_empty: true`. Characters that nobody can
 see are refused. When the font of the model lacks a character, the refusal names it.
@@ -279,7 +287,7 @@ error: width: "45deg" is an angle, but this is a length, from 20 to 250 mm
 error: wall: "9" is outside its range, from 0.8 to 5 mm
 ```
 
-`read` runs twice, first to learn the ranges and then to hand out the checked values. So it only reads, and a
+`sizes` runs twice, first to learn the ranges and then to hand out the checked values. So it only reads, and a
 range must not depend on another value. For such a limit, refuse in `build` and name the dimension to change:
 
 ```blood
@@ -373,7 +381,7 @@ at the parts as the files hold them, where every point is rounded by about 0.000
 | `overlap` | Material that two parts share in the finished object, in mm³. For pressed parts, how deep they overlap, in mm | 0, or what the model says | fails |
 | `clearance` | A gap that you asked for, in mm. An overlap counts below zero | the gap ± `within` | fails |
 | `plate-gap` | Gap between the closest parts on a plate, in mm | at least 1 | **only warns**, but fails if they touch |
-| `hollows` | Sealed hollows in a part | 0 | **only warns** |
+| `hollows` | Sealed hollows in a part. The text gives the volume, size and place of the largest ones | 0 | **only warns** |
 | `overhang` | Area above the bed that faces down within 40 degrees of level, in mm². The text counts the places and describes the largest | 1 | **only warns**, but fails above `most_overhang` |
 
 `overlap` looks at every pair of parts, without being asked. Contact is fine, and so is an overlap less than 0.001 mm
@@ -428,7 +436,7 @@ file names in each.
       "name": null,
       "result": "passed",
       "dimensions": [{ "name": "width", "value": 60.0, "unit": "mm", "is_default": true }],
-      "parts": [{ "id": "base", "plate": 1, "size_mm": [60.0, 40.0, 25.0], "volume_mm3": 13632.0, "triangles": 28, "first_layer_relief_mm": null }],
+      "parts": [{ "id": "base", "plate": 1, "size_mm": [60.0, 40.0, 25.0], "volume_mm3": 13632.0, "triangles": 28, "first_layer_relief_mm": null, "thinnest_wall": { "size_mm": 2.0, "is_sharp_edge": false, "at": [27.0, -18.0, 1.0] } }],
       "checks": [
         {
           "check": "clearance", "outcome": "passed", "parts": ["base", "lid"],
@@ -444,6 +452,9 @@ file names in each.
 - `result` is `passed`, `failed` when a check failed, or `refused`. A refused run has no `variants`, but `problems` with
   a `kind`, a `subject` such as the dimension, and a `reason`.
 - `outcome` is `passed`, `warning` or `failed`. `measured` is null when there is no number.
+- `thinnest_wall` has its size and its place, with the part the way it prints around the origin. It is null for a part
+  without two faces that are about parallel, such as a pyramid. With `is_sharp_edge`, two faces meet there, as on a wedge. The size is
+  then 0, and that is no wall that is too thin. For a part with `relief`, it leaves out the first layer, which is thinner by twice `first_layer_relief_mm`.
 - `name` of a variant is null when the values come from no variant.
 - `files` has the `path`, `sha256` and size in `bytes` of each file that the model needs.
 - `printer` lists every value of the printer, `from` a `profile` or a `default` that nobody has measured. `fit` is null
@@ -485,11 +496,14 @@ test "the box and its lid have exact volumes and fit" {
 }
 ```
 
+`made.passed()` is true when nothing failed, also when a check warned. To refuse warnings too, add
+`assert !made.checks().to_vec().any({ c => c.outcome != .Passed })`.
+
 `blood test mybox` runs it. A model with files gets them as a third input, from `kit.files_of<Sizes>()?` with `std.sys.Host`
 in the `provide`, or from `kit.File.new(path, bytes)`. Each of `made.parts()` has `id`, `plate`, `size` (with `.x`, `.y` and `.z`, the way it prints),
-`volume` and `triangles`. `made.checks()` has every check, and `made.solid("lid")?` is a part where it goes in
+`volume`, `triangles` and the thinnest `wall`. `made.checks()` has every check, and `made.solid("lid")?` is a part where it goes in
 the finished object, to [measure](inspect.md#measuring) its walls or its distance to another one. Facets make round parts a little smaller than the exact
-formula, so compare those within a tolerance such as 0.5 percent.
+formula, so compare those within a tolerance such as 0.5 percent: `(volume / (std.f64.PI * r * r * h) - 1.0).abs() < 0.005`.
 
 ## In a workspace of your own
 
@@ -505,8 +519,11 @@ In `mybox/package.blood`, the paths become `../bloodcad/cad` and `../bloodcad/ki
 
 ## Limits
 
-- The checks look at shapes. They know nothing about strength, wall thickness, or whether a gap fits after printing.
-  For that, measure your printer with [the calibration plate](printers.md).
+- The checks look at shapes. They know nothing about strength, or whether a gap fits after printing. For that, measure
+  your printer with [the calibration plate](printers.md).
+- `check` prints the thinnest wall of each part, but does not judge it, since a thin wall may be what you want.
+  [recipes.md](recipes.md#measure-a-part) says what counts as a wall. In a test, `made.parts()` has it as `wall`, and
+  `Solid.thinnest_wall` measures any other solid.
 - A user cannot choose another file for a model, such as another font. The model names it.
 - The layout puts no part inside the outline of another one. Use `spot` to nest parts closer.
 - A check that fails leaves no pictures, since nothing is written then.

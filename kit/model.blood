@@ -10,7 +10,7 @@ pub trait Model {
     /// One line that says what the model is
     fn about() -> str
     /// Declares every dimension and takes its value. It only reads, since it also runs to list them
-    fn read(mut d: Dimensions) -> Self
+    fn sizes(mut d: Dimensions) -> Self
     /// Where the files are that `Dimensions.file` names, as a path from the folder in which the program runs, such as
     /// `models/label`. A model without files leaves it out
     fn folder() -> str { "." }
@@ -27,7 +27,7 @@ pub service Builder {
     /// `chosen.read<Sizes>()?` gives the dimensions. Any error of `cad` may go on with `?`, if it stands after `fails`
     fn build(chosen: Chosen, printer: Printer) -> Design
     fails {
-        Error, cad.ShapeError, cad.DrawingError, cad.SketchError, cad.FaceOutlineError, cad.InspectError, cad.FontError, cad.TextError, cad.GearError,
+        Error, cad.ShapeError, cad.DrawingError, cad.SketchError, cad.DetailError, cad.InspectError, cad.FontError, cad.TextError, cad.GearError,
         cad.FeatureError, cad.ImplicitError, cad.ImportError, cad.PlacementError, cad.AssemblyError, cad.MateError, cad.MateFailure, cad.ClearanceError,
         cad.MotionError, cad.JointError, cad.JointFault,
     }

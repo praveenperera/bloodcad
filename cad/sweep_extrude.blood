@@ -95,5 +95,7 @@ fn Profile.shaped_rings(p: Profile, facets: [Vec<u64>], insets: [f64], places: [
         if insets[i] != 0.0 { flat = p.inset(insets[i])?.region_with(facets)? }
         rings.places.push([places[i].point(q) for q in flat.placed(Affine.identity())])
     }
-    ShapedRings { rings, first, last: flat.triangles() }
+    // without an inset both ends are the same, and large ones take a while to triangulate
+    let last = if insets[insets.len() - 1] == 0.0 { first.clone() } else { flat.triangles() }
+    ShapedRings { rings, first, last }
 }

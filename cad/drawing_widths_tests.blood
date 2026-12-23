@@ -1,0 +1,128 @@
+namespace cad
+
+/// A rectangle by its corners
+fn widths_block(low: V2, high: V2) -> Drawing fails { ShapeError, DrawingError } {
+    let middle = low.plus(high).times(0.5)
+    Loop.rectangle(high.x - low.x, high.y - low.y)?.drawing()?.moved(Affine2.shift(middle.x, middle.y))?
+}
+
+test "strokes, gaps and holes are measured where they are narrowest" {
+    // a frame with walls of 2, 3, 1.2 and 4 mm, and a bar 0.7 mm above it
+    let frame = widths_block(v2(0.0, 0.0), v2(20.0, 12.0))?.cut(widths_block(v2(2.0, 1.2), v2(16.0, 9.0))?)?
+    let w = frame.join(widths_block(v2(0.0, 12.7), v2(20.0, 16.0))?)?.widths()?
+    assert near(w.thinnest_stroke.width, 1.2, 1e-6) && near(w.thinnest_stroke.at.y, 0.6, 1e-6)
+    assert w.narrowest_gap is .Some(g) && near(g.width, 0.7, 1e-6) && near(g.at.y, 12.35, 1e-6)
+    assert w.smallest_opening is .Some(o) && near(o.width, 7.8, 0.01) && near(o.at.y, 5.1, 0.01)
+    // the corner between the walls of 3 and 4 mm holds more than each of them. Its circle touches both outer
+    // edges and the corner of the hole
+    let (x, y) = (4.0f64, 3.0f64)
+    let r = x + y - (2.0 * x * y).sqrt()
+    assert near(w.widest_stroke.width, 2.0 * r, 0.02)
+}
+
+test "round strokes, tapers, notches and blobs have a width" {
+    let ring = Drawing.filled([Loop.circle(5.0)?])?.cut(Loop.circle(4.0)?.drawing()?.moved(Affine2.shift(0.3, 0.0))?)?
+    let r = ring.widths(DETAIL_FINE)?
+    assert near(r.thinnest_stroke.width, 0.7, 2e-3) && near(r.thinnest_stroke.at.x, 4.65, 0.01) && near(r.widest_stroke.width, 1.3, 0.02)
+    assert r.smallest_opening is .Some(o) && near(o.width, 8.0, 0.02)
+    // a bar from 1 mm to 1.5 mm over 20 mm, with straight ends. Its circle also touches the narrow end
+    let bar = Loop.polygon([v2(0.0, -0.5), v2(20.0, -0.75), v2(20.0, 0.75), v2(0.0, 0.5)])?.drawing()?.widths()?
+    let slope = std.f64.atan(0.25 / 20.0)
+    let c = 0.5 * std.f64.cos(slope) / (1.0 - std.f64.sin(slope))
+    assert near(bar.thinnest_stroke.width, 2.0 * c, 2e-3) && near(bar.widest_stroke.width, 1.5, 0.02) && bar.narrowest_gap is .None && bar.smallest_opening is .None
+    // two notches of 90 degrees leave a neck of 0.8 mm between their tips
+    let neck = Loop.polygon([v2(-5.0, -3.0), v2(-2.6, -3.0), v2(0.0, -0.4), v2(2.6, -3.0), v2(5.0, -3.0), v2(5.0, 3.0), v2(2.6, 3.0), v2(0.0, 0.4), v2(-2.6, 3.0), v2(-5.0, 3.0)])?
+    let n = neck.drawing()?.widths()?
+    assert near(n.thinnest_stroke.width, 0.8, 1e-6) && near(n.thinnest_stroke.at.len(), 0.0, 1e-6) && n.narrowest_gap is .None
+    // no edges of a triangle face each other, so its largest circle counts
+    let t = Loop.polygon([v2(0.0, 0.0), v2(4.0, 0.0), v2(0.0, 3.0)])?.drawing()?.widths()?
+    assert near(t.thinnest_stroke.width, 2.0, 0.01) && t.thinnest_stroke.width == t.widest_stroke.width
+}
+
+test "the widths of letters tell where they are thin" {
+    provide { std.sys.Host } {
+        let f = inter_font()?
+        // the strokes of S, the joint of the bowl of d, and the room between the bars of e
+        let s = f.draw("S", .{ size: 10.0 })?
+        assert near(s.widths()?.thinnest_stroke.width, 1.25, 0.01) && s.widths()?.smallest_opening is .None
+        let d = f.draw("d", .{ size: 10.0 })?.widths()?
+        assert near(d.thinnest_stroke.width, 0.588, 0.01) && near(d.thinnest_stroke.at.x, 3.967, 0.05) && near(d.widest_stroke.width, 1.674, 0.02)
+        assert f.draw("e", .{ size: 10.0 })?.widths()?.narrowest_gap is .Some(g) && near(g.width, 0.709, 0.01)
+        // the notches of M end in points, so they are no gap
+        assert f.draw("M", .{ size: 10.0 })?.widths()?.narrowest_gap is .None
+        // an offset adds the same to both sides of a stroke
+        assert near(s.offset(0.1)?.widths()?.thinnest_stroke.width, 1.45, 0.01)
+    }
+}
+
+test "a taper is as narrow as at its end, whatever else is measured" {
+    for (half, slope) in [(5.5f64, 0.05f64), (10.5, 0.1), (12.5, 0.12)] {
+        let taper = Loop.polygon([v2(0.0, -0.5), v2(100.0, -half), v2(100.0, half), v2(0.0, 0.5)])?.drawing()?
+        // the circle that touches both sides and the narrow end
+        let angle = std.f64.atan(slope)
+        let right = std.f64.cos(angle) / (1.0 - std.f64.sin(angle))
+        let alone = taper.widths()?.thinnest_stroke
+        let beside = taper.join(Loop.circle(0.7)?.drawing()?.moved(Affine2.shift(-10.0, -10.0))?)?.widths()?.thinnest_stroke
+        assert near(alone.width, right, 3e-3) && near(alone.at.x, 0.5 * right, 3e-3) && near(beside.width, alone.width, 1e-6)
+    }
+}
+
+test "a blade is as thin as before its point, and a slit as narrow" {
+    // a handle that tapers from 3 mm to 1 mm, and a blade of 1 mm for 30 mm
+    for point in [0.0f64, 0.5, 1.5, 3.0, 8.0] {
+        let end: Vec<V2> = if point == 0.0 { [v2(50.0, -0.5), v2(50.0, 0.5)] } else { [v2(50.0, -0.5), v2(50.0 + point, 0.0), v2(50.0, 0.5)] }
+        let line: Vec<V2> = [v2(0.0, -1.5), v2(10.0, -1.5), v2(20.0, -0.5)]
+        for p in end { line.push(p) }
+        for p in [v2(20.0, 0.5), v2(10.0, 1.5), v2(0.0, 1.5)] { line.push(p) }
+        let blade = Loop.polygon(line)?.drawing()?
+        let w = blade.widths()?.thinnest_stroke
+        assert w.width > 0.94 && w.width < 1.002 && w.at.x > 19.0
+        let slit = widths_block(v2(-5.0, -8.0), v2(65.0, 8.0))?.cut(blade)?.widths()?
+        assert slit.narrowest_gap is .Some(g) && g.width > 0.94 && g.width < 1.002
+    }
+    // points that close evenly have no width of their own, whatever their angle
+    for half in [0.3f64, 1.0, 1.3] {
+        let wedge = Loop.polygon([v2(0.0, -half), v2(20.0, 0.0), v2(0.0, half)])?.drawing()?.widths()?
+        assert wedge.thinnest_stroke.width == wedge.widest_stroke.width && wedge.widest_stroke.width > 1.8 * half
+    }
+}
+
+test "crescents are not as thin as their points" {
+    for shift in [0.1f64, 0.2, 0.3, 1.0, 3.0] {
+        let moon = Loop.circle(5.0)?.drawing()?.cut(Loop.circle(5.0)?.drawing()?.moved(Affine2.shift(shift, 0.0))?)?
+        for tolerance in [Tolerance.standard(), DETAIL_FINE] {
+            let w = moon.widths(tolerance)?
+            assert near(w.widest_stroke.width, shift, 0.02) && w.thinnest_stroke.width > 0.7 * shift
+        }
+    }
+}
+
+test "hair-thin areas and thin walls of large ones have their width" {
+    for t in [0.002f64, 0.01, 0.025, 0.03, 0.06, 0.2] {
+        // what is left of a square after a cut with one that lies a little beside it
+        let w = widths_block(v2(0.0, 0.0), v2(100.0, 100.0))?.cut(widths_block(v2(t, t), v2(101.0, 101.0))?)?.widths()?
+        assert near(w.thinnest_stroke.width, t, 1e-4) && w.widest_stroke.width >= 0.999 * t && w.narrowest_gap is .None
+    }
+    let frame = widths_block(v2(0.0, 0.0), v2(100.0, 100.0))?.cut(widths_block(v2(0.2, 0.2), v2(99.8, 99.8))?)?.widths()?
+    assert near(frame.thinnest_stroke.width, 0.2, 1e-4) && frame.smallest_opening is .Some(o) && near(o.width, 99.6, 1e-3)
+}
+
+test "a gap is found in any direction and at any distance" {
+    let dot = Loop.circle(0.5)?.drawing()?
+    for (x, y) in [(14.0f64, 14.0f64), (12.0, 12.0), (15.0, 15.0), (1.3, 0.0), (0.0, 400.0), (-300.0, 200.0)] {
+        let w = dot.join(dot.moved(Affine2.shift(x, y))?)?.widths()?
+        assert w.narrowest_gap is .Some(g) && near(g.width, v2(x, y).len() - 1.0, 0.03)
+    }
+}
+
+test "a bent blade keeps its width up to its point" {
+    // a quarter of a ring, whose end is cut to a point over the last 1 to 4 mm
+    for (radius, width) in [(5.0f64, 0.3f64), (12.0, 0.5), (12.0, 1.4)] {
+        for point in [1.0f64, 4.0] {
+            let ring = Loop.circle(radius + width)?.drawing()?.cut(Loop.circle(radius)?.drawing()?)?.common(widths_block(v2(0.0, 0.0), v2(20.0, 20.0))?)?
+            let tip = Loop.polygon([v2(radius - 1.0, -1.0), v2(radius + width + 1.0, -1.0), v2(radius + width + 1.0, point), v2(radius + width, point), v2(radius, 0.0)])?.drawing()?
+            let w = ring.cut(tip)?.widths()?.thinnest_stroke
+            assert w.width > 0.9 * width && w.width < 1.05 * width
+        }
+    }
+}
