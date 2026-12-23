@@ -281,13 +281,35 @@ test "parts.json reads back as the same project" {
         let project = sample(80.0)?
         let files = project.parts_files()?
         let paths: Vec<str> = [f.path() for f in files]
-        assert paths == ["parts/base.stl", "parts/lid.stl", "parts/pin-left.stl", "parts.json"]
+        assert paths == ["parts/base.stl", "parts/lid.stl", "parts/pin-left.stl", "assembled/base.stl", "assembled/lid.stl", "assembled/pin-left.stl", "parts.json"]
         let _ = save(folder, files)?
         let back = read_project("$folder/parts.json")?
         assert back.id() == "box" && back.plates()[1].name() == "lid & \"pin\"" && back.plates()[1].parts()[1].id() == "pin-left"
         let (a, b) = (project.threemf_files()?, back.threemf_files()?)
         for i in 0..a.len() { assert a[i].bytes() == b[i].bytes() }
     }
+}
+
+test "the folder also has every part where it goes in the finished object" {
+    // a plate that prints flat and stands upright later, 7 mm to the side: x stays, y goes up and z goes to the front
+    let upright = Pose.turned_x(90.0)?.then(Pose.moved(7.0, 0.0, 0.0)?)?
+    let bodies: Vec<Body> = [piece("low", at(0.0, 0.0, 0.0), at(20.0, 30.0, 2.0), 1)?, piece("high", at(0.0, 0.0, 2.0), at(20.0, 30.0, 3.0), 2)?]
+    let plate = Part.of_bodies(PartId.new("plate")?, bodies, STILL, upright)?
+    let foot = Part.new(PartId.new("foot")?, block(4.0, 4.0, 5.0)?, Pose.moved(50.0, 0.0, 0.0)?, STILL)?
+    let files = Project.new("stand", Bed.new(256.0, 256.0)?, [Plate.new("all", [plate, foot])?])?.parts_files()?
+    let paths = [f.path() for f in files]
+    assert paths == ["parts/plate.low.stl", "parts/plate.high.stl", "parts/foot.stl", "assembled/plate.low.stl", "assembled/plate.high.stl", "assembled/foot.stl", "parts.json"]
+    for (place, low, high) in [
+        (3u64, at(7.0, -2.0, 0.0), at(27.0, 0.0, 30.0)), (4, at(7.0, -3.0, 0.0), at(27.0, -2.0, 30.0)), (5, at(-2.0, -2.0, 0.0), at(2.0, 2.0, 5.0)),
+    ] {
+        let mesh = read_stl(files[place].bytes())?.mesh
+        let box = mesh.bounds()
+        for (got, want) in [(box.low, low), (box.high, high)] { assert minus(got, want).x.abs() < 1e-5 && minus(got, want).y.abs() < 1e-5 && minus(got, want).z.abs() < 1e-5 }
+        // facing outward still, so not mirrored
+        assert (mesh.volume() - (high.x - low.x) * (high.y - low.y) * (high.z - low.z)).abs() < 1e-3
+    }
+    let list = std.text.from_utf8(files[6].bytes().to_vec())?
+    for path in paths[3..6] { assert list.contains("\"assembled_mesh\": \"$path\"") }
 }
 
 test "a broken parts.json is refused with the place of the problem" {
@@ -527,7 +549,7 @@ test "parts.json keeps bodies and filaments, and refuses broken ones" {
         let project = colored()?
         let files = project.parts_files()?
         let paths: Vec<str> = [f.path() for f in files]
-        assert paths == ["parts/badge.base.stl", "parts/badge.bar.stl", "parts/knob.stl", "parts/cap.stl", "parts.json"]
+        assert paths == ["parts/badge.base.stl", "parts/badge.bar.stl", "parts/knob.stl", "parts/cap.stl", "assembled/badge.base.stl", "assembled/badge.bar.stl", "assembled/knob.stl", "assembled/cap.stl", "parts.json"]
         let _ = save(folder, files)?
         let list = "$folder/parts.json"
         let back = read_project(list)?
@@ -650,7 +672,7 @@ test "the triangles of a mesh are counted before it is read" {
         let bytes: Vec<u8> = Vec.filled(84 + 50 * 12, 0u8)
         bytes[80] = 12
         std.sys.Fs.write("${t.path()}/a.stl", bytes)?
-        let r = RawBody { id: "a", mesh: "a.stl", sha256: hash(bytes), material: .None, faces: .None }
+        let r = RawBody { id: "a", mesh: "a.stl", sha256: hash(bytes), assembled_mesh: .None, material: .None, faces: .None }
         let left: u64 = 11
         assert said(try read_body(t.path(), r, mut left)) == "mesh: its meshes have more than 5000000 triangles" && left == 11
         left = 12

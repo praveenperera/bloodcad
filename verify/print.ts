@@ -9,8 +9,8 @@ const [partsPath, folder, ...known] = process.argv.slice(2);
 if (!partsPath || !folder) throw new Error("usage: node print.ts PARTS_JSON FOLDER [PART=VOLUME...]");
 type Material = { slot: number; name?: string; color?: string };
 type Faces = { material: Material; first: number; count: number };
-type Body = { id: string; mesh: string; sha256: string; material?: Material; faces?: Faces[] };
-type Part = { id: string; mesh?: string; sha256?: string; material?: Material; faces?: Faces[]; bodies?: Body[]; print_transform: number[]; assembly_transform: number[] };
+type Body = { id: string; mesh: string; sha256: string; assembled_mesh?: string; material?: Material; faces?: Faces[] };
+type Part = { id: string; mesh?: string; sha256?: string; assembled_mesh?: string; material?: Material; faces?: Faces[]; bodies?: Body[]; print_transform: number[]; assembly_transform: number[] };
 const source: { model?: string; bed_mm: { width: number; depth: number }; parts: Part[]; plates: { number: number; name: string; parts: string[] }[] } = JSON.parse(readFileSync(partsPath, "utf8"));
 const middle = [source.bed_mm.width / 2, source.bed_mm.depth / 2, 0];
 
@@ -22,11 +22,18 @@ const show = (box: number[]) => box.map((x) => +x.toFixed(3)).join(" ");
 type Known = Body & { key: string; stl: Mesh };
 /** Every body of a part, with the triangles of its STL file */
 const bodies = new Map(source.parts.map((part): [string, Known[]] => {
-  const list = part.bodies ?? [{ id: part.id, mesh: part.mesh!, sha256: part.sha256!, material: part.material, faces: part.faces }];
+  const list = part.bodies ?? [{ id: part.id, mesh: part.mesh!, sha256: part.sha256!, assembled_mesh: part.assembled_mesh, material: part.material, faces: part.faces }];
   return [part.id, list.map((body) => {
     const path = join(dirname(partsPath), body.mesh);
     check(createHash("sha256").update(readFileSync(path)).digest("hex") === body.sha256, `${body.mesh} has the stated hash`);
-    return { ...body, key: list.length === 1 ? part.id : `${part.id}.${body.id}`, stl: readStl(path) };
+    const stl = readStl(path);
+    // a list of another program may leave it out
+    if (body.assembled_mesh) {
+      const [got, want] = [readStl(join(dirname(partsPath), body.assembled_mesh)), placed(stl, part.assembly_transform)];
+      const corners = (mesh: Mesh) => mesh.triangles.flatMap((t) => t.flatMap((i) => mesh.points[i]));
+      check(same(corners(got), corners(want), 1e-4), `${body.assembled_mesh} is ${body.mesh} in its place in the finished object`);
+    }
+    return { ...body, key: list.length === 1 ? part.id : `${part.id}.${body.id}`, stl };
   })];
 }));
 const materials = [...bodies.values()].flat().flatMap(({ material, faces = [] }) => [...(material ? [material] : []), ...faces.map((f) => f.material)]);

@@ -41,7 +41,7 @@ sed -n '/^{$/,/^}$/p' "$root/docs/printers.md" > printer.json
 # precision, which holds these sizes exactly
 run ./mybox export width=80 fit=loose --printer printer.json --out box 2> written
 check box/parts.json box base=17072 lid=17121
-(cd box && sha256sum *.3mf parts.json report.json parts/* pictures/*.png pictures/parts/*) > before
+(cd box && sha256sum *.3mf parts.json report.json parts/* assembled/* pictures/*.png pictures/parts/*) > before
 run ./mybox export width=80 fit=loose --printer printer.json --out box > /dev/null 2>&1
 run ./mybox export width=80 fit=loose --printer printer.json --out again > /dev/null 2>&1
 (cd box && sha256sum -c --quiet ../before)
