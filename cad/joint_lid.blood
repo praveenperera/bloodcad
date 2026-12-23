@@ -4,7 +4,7 @@ namespace cad
 @derive(Copy) pub struct ScrewLidSpec {
     /// Diameter of the neck across the crests of its thread
     pub diameter: f64
-    /// How far the thread goes up in one turn
+    /// How far the thread goes up in one turn, up to half the diameter
     pub pitch: f64 = 3.0
     /// How long the neck is above its flange, all of it with a thread
     pub height: f64
@@ -27,10 +27,18 @@ pub fn screw_lid(spec: ScrewLidSpec) -> Joint fails { ShapeError, JointError, Fe
     // a finer thread is lost in the lines of the nozzle
     joint_size("pitch", pitch, 1.5)?
     joint_size("diameter", spec.diameter, 0.0)?
+    // friction could not keep a steeper thread from turning back
+    joint_size("pitch", pitch, 0.0, spec.diameter / 2.0)?
     let (crest, root) = (0.125f64, 0.25f64)
     let depth = (1.0 - crest - root) / 2.0 * pitch
-    // a gap across a slope of 45 degrees is longer along the radius, and facets take a little of it
-    let gap = (c + JOINT_FACET) * JOINT_SLANT
+    // a gap across a slope of 45 degrees is longer along the radius, and more so as the thread also climbs around the
+    // axis, most of all at the root
+    let inner = spec.diameter / 2.0 - depth
+    let climb = pitch / (std.f64.TAU * inner)
+    // facets take a little of the gap. Those of a flank go straight from the root of one step to the crest of the
+    // next, which is off the winding surface as both are not equally long
+    let step = pitch / Tolerance.standard().facets(spec.diameter / 2.0, std.f64.TAU).to_f64()
+    let gap = (c + JOINT_FACET) * (2.0 + climb * climb).sqrt() + step * depth / (4.0 * inner)
     joint_overlap(depth - gap)?
     // less than one and a half turns would let the lid tilt
     joint_size("height", spec.height, (1.5 * pitch).max(2.0 * depth + 0.1))?

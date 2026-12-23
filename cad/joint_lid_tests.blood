@@ -26,7 +26,7 @@ test "a lid keeps its gap, holds, and jams if it is turned the wrong way" {
     // a straight pull is stopped by the flanks, once the lid has closed the gap across them and what facets add to it
     let pull = Motion.new(0.0, 1.0)?.with_part("neck", j.first(), [])?.with_part("lid", lid, [.Slide { along: Z_AXIS, ratio: 1.0 }])?
     let .Some(stop) = motion_met(pull.check()?) else { assert false; return }
-    assert stop.value > 0.25 * JOINT_SLANT && stop.value < 0.26 * JOINT_SLANT
+    assert stop.value > 0.25 * JOINT_SLANT && stop.value < 0.261 * JOINT_SLANT
     let wrong = Motion.new(0.0, 360.0)?.with_part("neck", j.first(), [])?.with_part("lid", lid, screw_moves(Axis {}, -2.5))?
     assert motion_met(wrong.check()?) is .Some(_)
 }
@@ -46,6 +46,7 @@ test "lids that cannot be printed or do not hold are refused" {
     assert lid_refused(ScrewLidSpec { clearance: 0.0, ..lid })? == "small clearance" && lid_refused(ScrewLidSpec { wall: 0.4, ..lid })? == "small wall"
     assert lid_refused(ScrewLidSpec { pitch: 1.0, ..lid })? == "small pitch" && lid_refused(ScrewLidSpec { height: 3.0, ..lid })? == "small height"
     assert lid_refused(ScrewLidSpec { diameter: std.f64.NAN, ..lid })? == "bad diameter" && lid_refused(ScrewLidSpec { diameter: 6.0, ..lid })? == "small opening of the neck"
+    assert lid_refused(ScrewLidSpec { diameter: 20.0, pitch: 10.1, height: 16.0 })? == "large pitch"
     // the crests would pass each other
     assert lid_refused(ScrewLidSpec { clearance: 0.4, ..lid })? == "no hold"
 }
@@ -70,4 +71,11 @@ test "the floor and the wall of a lid stay whole" {
     lid_is_whole(ScrewLidSpec { diameter: 14.0, pitch: 2.5, height: 5.0 })?
     lid_is_whole(ScrewLidSpec { diameter: 40.0, pitch: 6.0, height: 12.0, wall: 0.8, clearance: 0.4 })?
 }
-test "a lid with a very steep thread stays whole" { lid_is_whole(ScrewLidSpec { diameter: 100.0, pitch: 100.0, height: 150.0, wall: 0.8 })? }
+test "a lid with a steep thread stays whole" { lid_is_whole(ScrewLidSpec { diameter: 100.0, pitch: 50.0, height: 75.0, wall: 0.8 })? }
+test "steep threads keep their gap too" {
+    for (diameter, pitch, clearance) in [(20.0f64, 6.0f64, 0.25f64), (20.0, 10.0, 0.25), (40.0, 12.0, 1.0), (40.0, 20.0, 0.25), (100.0, 50.0, 0.25)] {
+        let j = screw_lid(ScrewLidSpec { diameter, pitch, clearance, height: 1.5 * pitch })?
+        let gap = closest_points(j.first(), j.second().moved(j.place.map())?).distance
+        assert near(gap, clearance, 1e-6)
+    }
+}
