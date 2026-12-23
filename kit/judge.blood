@@ -8,6 +8,10 @@ namespace kit
     Crossing
     /// Separate bodies in one part
     Bodies
+    /// How close the bodies of one part come to each other
+    BodyGap
+    /// What the spread of the first layer leaves of the gap between bodies of one part
+    FirstLayer
     /// Sealed hollows inside of a part
     Hollows
     /// How far a part sticks out of the space of the printer
@@ -32,6 +36,8 @@ namespace kit
     Movement
     /// How much parts climb that rest on each other while they move
     Rest
+    /// How far a part can go one way before another one stops it
+    Play
 }
 
 fn CheckKind.name(k: CheckKind) -> str {
@@ -39,6 +45,8 @@ fn CheckKind.name(k: CheckKind) -> str {
         .Closed => "closed"
         .Crossing => "crossing"
         .Bodies => "bodies"
+        .BodyGap => "body-gap"
+        .FirstLayer => "first-layer"
         .Hollows => "hollows"
         .Bed => "bed"
         .Contact => "contact"
@@ -51,6 +59,7 @@ fn CheckKind.name(k: CheckKind) -> str {
         .Slide => "slide"
         .Movement => "movement"
         .Rest => "rest"
+        .Play => "play"
     }
 }
 
@@ -96,7 +105,7 @@ fn Design.judge(d: Design, id: str, plates: [Vec<Laid>]) -> Verdict needs { std.
     let checks: Vec<Check> = []
     let parts: Vec<Vec<print.Part>> = []
     // files round every point, so all checks look at the rounded parts
-    let filed = Design { printer: d.printer.clone(), pieces: [], clearances: d.clearances.clone(), movements: d.movements.clone(), extra: [] }
+    let filed = Design { printer: d.printer.clone(), pieces: [], clearances: d.clearances.clone(), movements: d.movements.clone(), plays: d.plays.clone(), extra: [] }
     for on_it in plates {
         let there: Vec<Laid> = []
         let files: Vec<print.Part> = []
@@ -108,13 +117,17 @@ fn Design.judge(d: Design, id: str, plates: [Vec<Laid>]) -> Verdict needs { std.
             there.push(Laid { piece, spot: l.spot })
         }
         let lying = [l.piece.lying.moved(l.spot.map())? for l in there]
-        for i in 0..there.len() { there[i].check_lying(lying[i], d.printer, mut checks)? }
+        for i in 0..there.len() {
+            there[i].check_lying(lying[i], d.printer, mut checks)?
+            there[i].piece.check_body_gaps(d.printer, mut checks)?
+        }
         check_plate(there, lying, mut checks)?
         parts.push(files)
     }
     filed.check_overlaps(mut checks)?
     for c in filed.clearances { checks.push(filed.measure(c)?) }
     for m in filed.movements { filed.check_movement(m, mut checks)? }
+    filed.check_plays(mut checks)?
     for c in d.extra { checks.push(c.clone()) }
     if checks.any({ c => c.outcome == .Failed }) { return .Bad(checks) }
     let project = project_of(id, d.printer.bed(), parts) catch { print.Error { kind, subject, reason } => fail from_print(print.Error { kind, subject, reason }) }
