@@ -786,6 +786,8 @@ A model that works with its defaults may break at the sizes that somebody else n
 build/mybox check --ends
 ```
 
+In a folder of your own, that is `./bloodcad.sh check mybox --ends`.
+
 ```
 mybox, each dimension at the ends of its range
   ok   as given: 23 checks passed

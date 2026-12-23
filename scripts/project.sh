@@ -63,7 +63,7 @@ new() {
   local name=$1 skill=${2:-}
   [ -z "$skill" ] || [ "$skill" = --skill ] || stop "usage: ./bloodcad.sh new NAME [--skill]"
   # the packages of BloodCAD keep their names, and a design needs one of its own
-  if git -C bloodcad grep -hE '^ *name: "' -- '*package.blood' | grep -q "\"$name\""; then stop "BloodCAD has a package named $name. Take another name"; fi
+  if git -C bloodcad grep -qE "(^|[ {])name: \"$name\"" -- '*package.blood'; then stop "BloodCAD has a package named $name. Take another name"; fi
   # the lines come first, so that the question below knows about them
   touch .gitignore
   for line in /bloodcad/ /build/ /out/ .blood/; do grep -qxF "$line" .gitignore || echo "$line" >>.gitignore; done
