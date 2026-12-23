@@ -31,10 +31,16 @@ struct ShapeNet {
     owner: Vec<u64>
     /// How far rounding may have moved a point, in mm
     noise: f64
+    /// Patches that turn by more than this meet at an edge, in radians
+    turn: f64
+    /// Facets of at most this angle are fine enough for a round thing that somebody drew, in radians
+    fine: f64
 }
 
-/// Patches that turn by more than this meet at an edge, in radians. Sides of a circle with 9 sides still pass
+/// The least angle for an edge, in radians. Sides of a circle with 9 sides still turn less
 const SHAPE_TURN: f64 = 0.72
+/// Facets of a circle with 16 sides and more are fine, in radians
+const SHAPE_FINE: f64 = 0.42
 
 fn Solid.shape_net(s: Solid, noise: f64) -> ShapeNet {
     // known faces are part of it, since a round one ends at them
@@ -80,7 +86,10 @@ fn Solid.shape_net(s: Solid, noise: f64) -> ShapeNet {
         around[b].push(bends.len())
         bends.push(ShapeBend { a, b, turn, convex, from, to })
     }
-    ShapeNet { patches, bends, around, owner, noise }
+    // whoever sets a wide angle says that the file is coarse
+    let wide: f64 = 0.0
+    for x in s.faces.surfaces { if x is .Unknown { degrees } { wide = wide.max((degrees + 0.01) * std.f64.PI / 180.0) } }
+    ShapeNet { patches, bends, around, owner, noise, turn: SHAPE_TURN.max(wide), fine: SHAPE_FINE.max(wide) }
 }
 
 /// How far rounding may have moved each point of a file, in mm

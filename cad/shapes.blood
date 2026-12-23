@@ -35,7 +35,7 @@ pub fn FoundSurface.triangles(f: FoundSurface) -> [u64] { f.triangles }
 pub fn Solid.find_surfaces(s: Solid, within: Option<f64> = .None) -> Vec<FoundSurface> fails { ShapeError } {
     if within is .Some(w) && !(w > 0.0 && w <= 0.1) { fail .BadTolerance }
     let net = s.shape_net(within ?? s.rounding())
-    let claims = net.without_bands(s.points, s.shape_claims(net))
+    let claims = s.shapes_in(net)
     let out: Vec<FoundSurface> = []
     for c in claims {
         let triangles: Vec<u64> = []
@@ -48,6 +48,65 @@ pub fn Solid.find_surfaces(s: Solid, within: Option<f64> = .None) -> Vec<FoundSu
     }
     out.sort_by { a, b => b.triangles.len().cmp(a.triangles.len()) }
     out
+}
+
+/// The same triangles, where the faces take the surfaces that they show
+///
+/// A part from a file knows only its flat sides, and one long smooth face can hold a wall and the round beside it. After
+/// this each wall, hole and round is a face of its own, with the plane, cylinder, cone, ball or ring that its corners lie
+/// on. So `stretch`, the details and the searches treat it like a built part. Only what is `Sure` counts, and the rest stays
+/// `Unknown`. Numbers that lie closer to whole hundredths than the rounding of the file become whole. Names of faces are
+/// gone after it. `within` is the same as in `find_surfaces`
+pub fn Solid.with_surfaces_found(s: Solid, within: Option<f64> = .None) -> Solid fails { ShapeError } {
+    if within is .Some(w) && !(w > 0.0 && w <= 0.1) { fail .BadTolerance }
+    let of = s.faces.of.clone()
+    let surfaces: Vec<Surface> = []
+    // known faces keep their surface, and all numbers start anew without gaps
+    let fresh: Map<u64, u64> = Map.new()
+    for t in 0..of.len() {
+        if s.is_unknown(t) { continue }
+        let old = of[t].index
+        let id = fresh.lookup(old) ?? surfaces.len()
+        if id == surfaces.len() {
+            fresh.insert(old, id)
+            surfaces.push(s.faces.surfaces[old])
+        }
+        of[t] = FaceNumber { index: id }
+    }
+    for f in s.surfaces_shown(within ?? s.rounding()) {
+        for t in f.triangles { of[t] = FaceNumber { index: surfaces.len() } }
+        surfaces.push(f.surface)
+    }
+    Solid { faces: Faces { of, surfaces, names: s.faces.names_gone(), sides: .None }, ..s.clone() }
+}
+
+/// The round surfaces that hold, with whole numbers where the file allows them
+fn Solid.shapes_in(s: Solid, net: ShapeNet) -> Vec<ShapeClaim> {
+    let claims = net.without_bands(s.points, s.shape_claims(net))
+    claims.sort_by { a, b => b.growth.members.len().cmp(a.growth.members.len()) }
+    let known: Vec<Surface> = []
+    for c in 0..claims.len() {
+        let points = net.points_on(s.points, claims[c].growth.surface, claims[c].growth.members, SHAPE_SLACK * net.noise)
+        // two halves of one hole share its axis
+        let proof = SnapProof.of(points, claims[c].growth.surface, net.noise)
+        let old = known.find({ k => k.is_like(claims[c].growth.surface, 100.0 * net.noise) && proof.allows(k) })
+        let surface = old ?? claims[c].growth.surface.snapped(proof)
+        claims[c].growth.surface = surface
+        if old is .None && known.len() < PLANES_MOST { known.push(surface) }
+    }
+    claims
+}
+
+/// Whether two surfaces are of one kind and size, with the material on the same side
+fn Surface.is_like(a: Surface, b: Surface, within: f64) -> bool {
+    match (a, b) {
+        (.Cylinder { radius, hollow, .. }, .Cylinder { radius: size, hollow: inside, .. }) => hollow == inside && (radius - size).abs() <= within
+        (.Cone { degrees, hollow, .. }, .Cone { degrees: angle, hollow: inside, .. }) => hollow == inside && (degrees - angle).abs() <= 0.5
+        (.Sphere { radius, hollow, .. }, .Sphere { radius: size, hollow: inside, .. }) => hollow == inside && (radius - size).abs() <= within
+        (.Torus { ring_radius, tube_radius, hollow, .. }, .Torus { ring_radius: ring, tube_radius: tube, hollow: inside, .. }) =>
+            hollow == inside && (ring_radius - ring).abs() <= within && (tube_radius - tube).abs() <= within
+        _ => false
+    }
 }
 
 /// Whether nobody recorded a surface for the face of a triangle
@@ -106,7 +165,7 @@ fn Solid.shape_fan(s: Solid, net: ShapeNet, start: u64) -> Vec<u64> {
         let (a, b) = (net.owner[h / 3], net.owner[next / 3])
         if a != b {
             let .Some(k) = net.around[a].find({ k => net.bends[k].other(a) == b }) else { return [] }
-            if net.bends[k].turn > SHAPE_TURN { return [] }
+            if net.bends[k].turn > net.turn { return [] }
             out.push(k)
         }
         h = next
@@ -155,7 +214,7 @@ fn ShapeNet.curved_both_ways(net: ShapeNet, points: [V3], v: u64, fan: [u64]) ->
 /// The cylinders and cones that a patch and its neighbors can belong to
 fn ShapeNet.curved_one_way(net: ShapeNet, i: u64) -> Vec<Surface> {
     let p = net.patches[i]
-    let near: Vec<(f64, u64)> = [(-net.bends[k].len(), k) for k in net.around[i] if net.bends[k].turn <= SHAPE_TURN]
+    let near: Vec<(f64, u64)> = [(-net.bends[k].len(), k) for k in net.around[i] if net.bends[k].turn <= net.turn]
     near.sort_by { a, b => by_key(a, b) }
     near.truncate(6)
     let out: Vec<Surface> = []
@@ -168,7 +227,7 @@ fn ShapeNet.curved_one_way(net: ShapeNet, i: u64) -> Vec<Surface> {
             let best: Option<ShapeBend> = .None
             for k in net.around[next] {
                 let c = net.bends[k]
-                if c.other(next) == i || c.turn > SHAPE_TURN || c.convex != a.convex { continue }
+                if c.other(next) == i || c.turn > net.turn || c.convex != a.convex { continue }
                 if c.len() < 0.2 * one.len() { continue }
                 if best is .Some(old) && old.len() >= c.len() { continue }
                 best = .Some(c)

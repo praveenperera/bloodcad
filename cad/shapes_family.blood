@@ -26,7 +26,7 @@ fn ShapeNet.pieces(net: ShapeNet, points: [V3], free: [bool]) -> Vec<ShapePiece>
             for k in net.around[i] {
                 let b = net.bends[k]
                 let other = b.other(i)
-                if b.turn > SHAPE_TURN || !free[other] { continue }
+                if b.turn > net.turn || !free[other] { continue }
                 let (one, two) = (net.breadth(points, i, b), net.breadth(points, other, b))
                 if one.max(two) > BAND_SPREAD * one.min(two) { continue }
                 if b.a == i { ridges.push(k) }

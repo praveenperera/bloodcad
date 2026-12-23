@@ -112,9 +112,10 @@ test "cones, spheres and rings are recognized with their sizes" {
     let ring = torus(10.0, 2.0)?
     let .Torus { ring_radius, tube_radius, hollow, .. } = ring.topology()?.find_face(face_finder().torus())?.surface() else { assert false; return }
     assert ring_radius == 10.0 && tube_radius == 2.0 && !hollow
-    // in a file it fits nothing simple
+    // a file does not say so, but its corners do
     let stored = as_stored(ring)?.topology()?
-    assert stored.faces().len() == 1 && stored.faces()[0].surface() is .Free && !stored.faces()[0].is_exact()
+    assert stored.faces().len() == 1 && !stored.faces()[0].is_exact()
+    assert stored.faces()[0].surface().is_unchanged(.Torus { axis: Axis {}, ring_radius: 10.0, tube_radius: 2.0, hollow: false })
     // half a ball in a block leaves a hollow one
     let bowl = cut(centered(20.0, 20.0, 10.0)?, sphere(6.0, .{ at: v3(0.0, 0.0, 5.0) })?)?.topology()?
     let .Sphere { center, radius, hollow } = bowl.find_face(face_finder().sphere())?.surface() else { assert false; return }

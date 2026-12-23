@@ -88,7 +88,7 @@ fn ShapeNet.spread(net: ShapeNet, points: [V3], first: Surface, seed: u64, free:
             for k in net.around[i] {
                 let bend = net.bends[k]
                 let other = bend.other(i)
-                if bend.turn > SHAPE_TURN || !free[other] || inside.contains(other) { continue }
+                if bend.turn > net.turn || !free[other] || inside.contains(other) { continue }
                 let fit = net.fit_of(points, surface, other, within)
                 if !net.takes(fit, other, sag, within) { continue }
                 inside.insert(other)
