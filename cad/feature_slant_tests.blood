@@ -40,6 +40,25 @@ test "holes on a slope are open to the top" { check_slope(Affine.identity())? }
 
 test "holes on the slope of a turned part are open as well" { check_slope(Affine.turn_x(33.0).then(Affine.turn_z(17.0)))? }
 
+test "a drill that leaves the part at the mouth is refused" {
+    let kinds: Vec<(HoleMouth, Option<f64>)> = [(.Countersink { radius: 3.0, degrees: 90.0 }, .None), (.Counterbore { radius: 3.0, depth: 1.0 }, .None), (.Plain, .Some(2.0))]
+    let shelf = union(box(20.0, 20.0, 5.0)?, box(4.0, 20.0, 15.0)?)?
+    // on a flat top, on a slope, and beside a wall that the head cuts into
+    let parts: Vec<(Solid, V3)> = [(box(20.0, 20.0, 5.0)?, v3(10.0, 10.0, 5.0)), (ramp()?, v3(10.0, 10.0, 10.0)), (move shelf, v3(5.5, 10.0, 5.0))]
+    for (part, at) in parts { for (mouth, depth) in kinds {
+        assert declined(try drill(part, .{ at, radius: 1.0, mouth, depth })) == .Some(.Backwards)
+        let made = drill(part, .{ at, axis: Z_AXIS.reversed(), radius: 1.0, mouth, depth })?
+        assert sound(made) && made.volume() < part.volume() - 6.0 && made.volume() > part.volume() - 110.0
+    } }
+    // the wall of the bore of a pipe, where facets reach past the true circle
+    let pipe = cut(cylinder(10.0, 20.0)?, cylinder(6.0, 22.0, .{ at: v3(0.0, 0.0, -1.0) })?)?
+    let head: HoleMouth = .Counterbore { radius: 2.0, depth: 1.0 }
+    assert drill(pipe, .{ at: v3(6.0, 0.0, 10.0), axis: X_AXIS, radius: 1.0, mouth: head, depth: .Some(6.0) })?.euler() == -2
+    assert declined(try drill(pipe, .{ at: v3(10.0, 0.0, 10.0), axis: X_AXIS, radius: 1.0, mouth: head })) == .Some(.Backwards)
+    // a plain hole through the whole part has no mouth
+    assert drill(box(20.0, 20.0, 5.0)?, .{ at: v3(10.0, 10.0, 5.0), radius: 1.0 })?.euler() == 0
+}
+
 test "an arm above the mouth of a hole stays whole" {
     let bracket = cut(box(30.0, 10.0, 20.0)?, box(26.0, 10.0, 10.0)?.moved(Affine.shift(v3(4.0, 0.0, 5.0)))?)?
     let t = Tolerance.new(0.001, 5.0)?

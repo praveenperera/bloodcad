@@ -13,7 +13,7 @@ namespace cad
 @derive(Copy) pub struct DrillOptions {
     /// The place of the mouth. Without a depth, any point on the axis of the hole
     pub at: V3
-    /// The direction in which the drill moves. A hole from the top of a part runs along -z
+    /// The direction in which the drill moves. A hole from the top of a part runs along `Z_AXIS.reversed()`
     pub axis: Direction = Z_AXIS
     pub radius: f64
     /// Goes through the whole solid when left out
@@ -27,7 +27,8 @@ namespace cad
 ///
 /// On a slope or beside a wall, the drill also takes away what stands over the mouth
 ///
-/// brepjs has only the plain hole. A hole that misses the solid is refused, also when it does so only
+/// With a depth or a head, the axis has to enter the solid at the mouth. One that leaves it there fails with
+/// `Backwards`. brepjs has only the plain hole. A hole that misses the solid is refused, also when it does so only
 /// by its direction
 pub fn drill(s: Solid, options: DrillOptions) -> Solid fails { FeatureError } {
     let o = options
@@ -51,6 +52,10 @@ pub fn drill(s: Solid, options: DrillOptions) -> Solid fails { FeatureError } {
             if !(radius > o.radius && radius <= REACH) { fail .BadSize }
             if !(degrees >= 10.0 && degrees <= 170.0) { fail .BadAngle }
         }
+    }
+    // just before the mouth there is air. The facets of a round face reach 0.01 mm past the true one
+    if o.depth is .Some(_) || !(o.mouth is .Plain) {
+        if s.winding_at(o.at.minus(along.times(2.0 * o.tolerance.chord.max(0.01)))) > 0.5 { fail .Backwards }
     }
     let end = o.depth ?? high + 1.0
     let place = Affine.onto(core(try Plane.facing(o.at, o.axis))?)

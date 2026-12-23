@@ -77,7 +77,17 @@ an opening can fail with `Tangled`. Another thickness or radius helps.
 
 - `drill` with plain, counterbored or countersunk mouths, `pocket`, `boss`,
   `stretch` and `relief`, a block with a top made from a grid of heights. On a
-  slope, `drill` also clears what stands over the mouth of the hole
+  slope, `drill` also clears what stands over the mouth of the hole. The axis is the
+  way that the drill moves, so a hole from the top needs `cad.Z_AXIS.reversed()`:
+
+```blood
+fn plate() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
+    let flat = cad.box(40.0, 20.0, 5.0)?
+    let top = cad.v3(10.0, 10.0, 5.0)
+    cad.drill(flat, .{ at: top, axis: cad.Z_AXIS.reversed(), radius: 1.7, mouth: .Countersink { radius: 3.2, degrees: 90.0 } })?
+}
+```
+
 - `linear_pattern`, `grid_pattern`, `circular_pattern` and `mirror_join`
 - `join_all`, `cut_all`, `boolean_steps`, and `check_boolean`, which names doubts
   before a Boolean
