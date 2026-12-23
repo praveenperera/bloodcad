@@ -34,7 +34,7 @@ export const level2 = {
       const inside = flaw ? plate(96, 60, 8, 2, 29) : round(plate(96, 60, 8, 2, 29), 2, ([, , z]) => z < 2.01);
       return { part: cut(outside, inside, ...Array.from({ length: 8 }, (_, i) => slide(plate(2.5, 24, 1.249, -1, 3), (i - 3.5) * 7, 0, 0))) };
     },
-    flaws: { "even inside": { what: "the inside edge is sharp, so the wall is thin where the outside is round", caughtBy: ["line: rounded long edge at *", "line: rounded end at *", "thin: part"] } },
+    flaws: { "even inside": { what: "the inside edge is sharp, so the wall is thin where the outside is round", caughtBy: ["line: rounded long edge at *", "line: rounded end at *", "wall: part"] } },
   }),
   "name-tag": model<"filled" | "mirrored" | "other word">({
     build: (flaw) => {
@@ -63,7 +63,7 @@ export const level2 = {
     },
     flaws: {
       "one missing": { what: "one hole is missing", caughtBy: ["tunnels: part", "volume: part", "section: grille", "line: row 7 at 0°", "line: row 6 at 60°", "line: row 3 at 120°", "holes: holes"] },
-      "thin bars": { what: "the bars between the holes are half as thick", caughtBy: ["volume: part", "section: grille", "line: row 1 at *", "line: row 2 at *", "line: row 3 at *", "line: row 4 at *", "line: row 5 at *", "line: row 6 at *", "line: row 7 at *", "thin: part"] },
+      "thin bars": { what: "the bars between the holes are half as thick", caughtBy: ["volume: part", "section: grille", "line: row 1 at *", "line: row 2 at *", "line: row 3 at *", "line: row 4 at *", "line: row 5 at *", "line: row 6 at *", "line: row 7 at *", "wall: part"] },
     },
   }),
   "scalloped-knob": model<"round hole">({
@@ -74,12 +74,12 @@ export const level2 = {
     },
     flaws: { "round hole": { what: "the shaft hole has no flat side", caughtBy: ["line: through two grooves", "line: width at 15°", "line: width at 45°", "line: width at 135°", "line: width at 165°"] } },
   }),
-  "hose-adapter": model<"wide bore">({
+  "hose-adapter": model<"wide bore" | "slow bore">({
     build: (flaw) => {
-      const wide = flaw ? 8.5 : 7.5;
+      const wide = flaw === "wide bore" ? 8.5 : 7.5, narrow = flaw === "slow bore" ? 34 : 33;
       const outside = lathe([[0, 0], [9.5, 0], [10.5, 8], [9.5, 8], [10.5, 16], [9.5, 16], [10.5, 24], [14.5, 28], [14.5, 32], [7.5, 32], [6.5, 40], [7.5, 40], [6.5, 48], [7.5, 48], [6.5, 56], [0, 56]]);
-      return { part: cut(outside, lathe([[0, -1], [wide, -1], [wide, 28], [4.5, 34], [4.5, 57], [0, 57]])) };
+      return { part: cut(outside, lathe([[0, -1], [wide, -1], [wide, 28], [4.5, narrow], [4.5, 57], [0, 57]])) };
     },
-    flaws: { "wide bore": { what: "the bore is 2 mm too wide, so the wall is 1 mm", caughtBy: ["volume: part", "section: wide end", "section: collar", "line: foot of the wide barb at *", "line: end of the wide barb at *", "line: foot of the narrow barb at z = 32", "line: slope to the collar", "line: collar and narrowing bore", "holes: bore", "thin: part"] } },
+    flaws: { "slow bore": { what: "the bore narrows too slowly, so the wall is 1.79 mm where the narrow end starts", caughtBy: ["section: collar", "line: foot of the narrow barb at z = 32", "line: collar and narrowing bore", "wall: part"] }, "wide bore": { what: "the bore is 2 mm too wide, so the wall is 1 mm", caughtBy: ["volume: part", "section: wide end", "section: collar", "line: foot of the wide barb at *", "line: end of the wide barb at *", "line: slope to the collar", "line: collar and narrowing bore", "holes: bore", "wall: part"] } },
   }),
 };

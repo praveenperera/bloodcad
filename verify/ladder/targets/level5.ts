@@ -1,6 +1,6 @@
 import type { Motion, Pose, Target } from "../facts.ts";
 import { disk, gearArea, hexagon, ringOpening, sum, toothAngle } from "../hand.ts";
-import { FLAT, bed, blocked, bodies, bounds, free, gap, holes, line, overhang, points, posts, section, teeth, thin, thread, tunnels, volume } from "../say.ts";
+import { FLAT, bed, blocked, bodies, bounds, free, gap, holes, line, overhang, points, posts, section, teeth, thin, thread, tunnels, volume, wall } from "../say.ts";
 import { shift, then, turn, type Vec } from "../vec.ts";
 
 const X: Vec = [1, 0, 0], Z: Vec = [0, 0, 1];
@@ -108,7 +108,7 @@ export const level5: Target[] = [
   {
     id: "planetary-gearbox", level: 5, title: "Planetary gearbox printed in one go",
     ask: "A planetary gear set to play with and to use as a reducer: a sun gear, three planets and a ring with inner teeth, printed together in one piece of work. The teeth are arrow-shaped, so nothing falls out.",
-    sizes: ["Involute teeth, module 1.25, pressure angle 20°. Sun with 18 teeth, planets with 15, ring with 48", "12 mm thick. From each face to the middle, the teeth of the sun turn by 10°, and those of the planets and ring by as much as they need to match", "Tooth tips 1.25 mm above the pitch circle, roots 1.5625 mm below it, the other way around in the ring. Each tooth 0.25 mm thinner than half the pitch", "Ring 74 mm across outside. Planets on a circle with a 20.625 mm radius, with a hole 5 mm across", "Sun with a six-sided hole through it, 8 mm between flat sides"],
+    sizes: ["Involute teeth, module 1.25, pressure angle 20°. Sun with 18 teeth, planets with 15, ring with 48", "12 mm thick. From each face to the middle, the teeth of the sun turn by 10°, and those of the planets and ring by as much as they need to match", "Tooth tips 1.25 mm above the pitch circle, roots 1.5625 mm below it, the other way around in the ring. Each tooth 0.25 mm thinner than half the pitch", "Ring 74 mm across outside. Planets evenly spaced on a circle with a 20.625 mm radius, with a hole 5 mm across", "Sun with a six-sided hole through it, 8 mm between flat sides"],
     placement: "Axis along z through x = y = 0, underside at z = 0. One planet lies on the +x axis.",
     does: "Turning the sun drives the planets around at 18/66 of its speed. All five parts come off the bed loose and stay together.",
     files: ["part"],
@@ -133,7 +133,7 @@ export const level5: Target[] = [
   {
     id: "twisted-impeller", level: 5, title: "Impeller with twisted blades",
     ask: "A fan wheel for a small blower: a round plate with a hub, and seven thin blades that stand on the plate and twist on their way up.",
-    sizes: ["Plate 70 mm across, 3 mm thick", "Hub 18 mm across, its top 23 mm above the bed, with a hole 5 mm across all the way through", "Seven blades, 2 mm thick, from the hub to 33 mm from the axis, their top 21 mm above the bed", "At every height, a blade is straight and points away from the axis. From the plate to its top it turns evenly by 35°, counterclockwise seen from above"],
+    sizes: ["Plate 70 mm across, 3 mm thick", "Hub 18 mm across, its top 23 mm above the bed, with a hole 5 mm across all the way through", "Seven blades, 2 mm thick measured level, from the hub to 33 mm from the axis, their top 21 mm above the bed", "At every height, a blade is straight and points away from the axis. From the plate to its top it turns evenly by 35°, counterclockwise seen from above"],
     placement: "Axis along z through x = y = 0, underside at z = 0. The foot of one blade, at z = 3, points along +x.",
     does: "Runs without wobble, because the blades are all alike and evenly spaced.",
     files: ["part"],
@@ -177,7 +177,7 @@ export const level5: Target[] = [
   {
     id: "ball-mount", level: 5, title: "Ball mount with a clamping ring",
     ask: "A mount for a small camera or lamp: a ball on a stem that tilts in any direction in a cup, and a ring that screws onto the cup and clamps the ball where I want it.",
-    sizes: ["Foot 50 mm across and 6 mm thick, with three screw holes 4.5 mm across on a circle 40 mm across", "Cup on a post 27.6 mm across that ends at z = 30. The hollow in it is half a ball with a 10.2 mm radius", "Ball 20 mm across with its middle at z = 30, on a stem 8 mm across that ends at z = 60", "Right-hand thread on the post between z = 17 and 30: 3 mm rise per turn, 3 turns, 1.2 mm tall. The ridge is 2 mm wide at its foot and 0.6 mm at its crest", "Ring 40 mm across, from z = 17 to 38. Inside, it is 30.6 mm across up to z = 31, with a matching ridge that points inward, 1.2 mm tall", "Above that, the inside of the ring follows the ball at a distance of 0.3 mm up to z = 36, and goes straight up from there"],
+    sizes: ["Foot 50 mm across and 6 mm thick, with three screw holes 4.5 mm across, evenly spaced on a circle 40 mm across", "Cup on a post 27.6 mm across that ends at z = 30. The hollow in it is half a ball with a 10.2 mm radius", "Ball 20 mm across with its middle at z = 30, on a stem 8 mm across that ends at z = 60", "Right-hand thread on the post between z = 17 and 30: 3 mm rise per turn, 3 turns, 1.2 mm tall. The ridge is 2 mm wide at its foot and 0.6 mm at its crest", "Ring 40 mm across, from z = 17 to 38. Inside, it is 30.6 mm across up to z = 31, with a matching ridge that points inward, 1.2 mm tall", "Above that, the inside of the ring follows the ball at a distance of 0.3 mm up to z = 36, and goes straight up from there"],
     placement: "Axis along z through x = y = 0, foot on z = 0, stem upright, one screw hole on the +x axis. The thread may start at any angle.",
     does: "With the ring loose the ball tilts by 20° to any side. A quarter turn clamps it. The ring holds the ball, and the thread holds the ring.",
     files: ["base", "ball", "ring"], up: { ring: [0, 0, -1] },
@@ -222,6 +222,7 @@ export const level5: Target[] = [
       holes("inlet", 10, "x", [[-39, 0, 10], [-20, 0, 10]]), holes("outlets", 10, "x", [[39.9, 16, 10], [39.9, -16, 10]]), holes("arch at the faces", 10, "y", [[-12, -29.9, 10], [-12, 29.9, 10]]), holes("top of the arch", 10, "y", [[-12, 0, 22.5]]),
       ...[1, -1].map((way) => holes(`turning point of the branch toward ${way > 0 ? "+" : "-"}y`, 10, slope(40, 16, way), [[20, 8 * way, 10]])),
       ...[1, -1].map((way) => { const [along, rise] = slope(30, 12.5, way); return holes(`turning point of the arch at y = ${-15 * way}`, 10, [0, along, rise], [[-12, -15 * way, 16.25]]); }),
+      wall(2.4, "The flows are 2.5 mm apart where they cross, and flat pieces may cost 0.05 mm on each side. The space ends before the branches part, since the wedge between them belongs to one flow.", [[-40, -30, 0], [0, 30, 30]]),
       thin(2.2, 0.004, "The thinnest places are 2.5 mm above and below the arch. 0.4% covers the sharp wedge where the branches part."),
       overhang(1700, "The ceilings of the lying round channels hang more than 50° from upright over 7 mm of their 31 mm around. That is 190 mm of channel and prints as a small arch."),
     ],
@@ -229,7 +230,7 @@ export const level5: Target[] = [
   {
     id: "crank-slider", level: 5, title: "Crank that moves a slider",
     ask: "A small working model that turns a rotation into a back-and-forth movement: a base with rails, a crank wheel, a connecting rod and a slider that the rails hold down.",
-    sizes: ["Base plate 140 x 50 x 5 mm, with a post 8 mm across that ends at z = 11.4", "Crank wheel 40 mm across from z = 5.4 to 11.4, bore 8.4 mm, with a pin 6 mm across, 15 mm from the axis, that ends at z = 17.2", "Rod from z = 11.8 to 16.8, 12 mm wide with round ends, two holes 6.4 mm across and 50 mm apart", "Slider 24 mm long from z = 5.4 to 11.4. It is 20 mm wide up to z = 7.7, narrows at 45° to 16 mm at z = 9.7, and carries a pin 6 mm across in its middle that ends at z = 17.2", "Two rails 66 mm long and 11.4 mm tall. Their outsides are 28.6 mm apart. Inside, they are 20.6 mm apart up to z = 8, close in at 45° to 16.6 mm at z = 10, and go straight up from there"],
+    sizes: ["Base plate 140 x 50 x 5 mm, with a post 8 mm across that ends at z = 11.4", "Crank wheel 40 mm across from z = 5.4 to 11.4, bore 8.4 mm, with a pin 6 mm across, 15 mm from the axis, that ends at z = 17.2", "Rod from z = 11.8 to 16.8, 12 mm wide with round ends, two holes 6.4 mm across and 50 mm apart", "Slider 24 mm long from z = 5.4 to 11.4. It is 20 mm wide up to z = 7.7, narrows at 45° to 16 mm at z = 9.7, and carries a pin 6 mm across in its middle that ends at z = 17.2", "Two rails 66 mm long that end at z = 11.4, one on each side of the middle. Their outsides are 28.6 mm apart. Inside, they are 20.6 mm apart up to z = 8, close in at 45° to 16.6 mm at z = 10, and go straight up from there"],
     placement: "All parts where they belong in the finished model, with the crank pin and the slider as far toward +x as they go. Crank axis along z through x = y = 0. Base plate from x = -30 to 110 with y = 0 in its middle and its underside at z = 0. Rails from x = 24 to 90.",
     does: "One turn of the crank moves the slider 30 mm back and forth. Nothing jams and the slider cannot lift off.",
     files: ["base", "crank", "rod", "slider"],

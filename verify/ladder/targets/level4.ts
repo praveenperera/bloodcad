@@ -58,7 +58,7 @@ export const level4: Target[] = [
   {
     id: "duct-transition", level: 4, title: "Duct from square to round",
     ask: "An air duct that connects a wide rectangular outlet to a round hose. It changes smoothly from one shape to the other and also shifts to the side.",
-    sizes: ["Walls 2 mm thick everywhere", "Rectangular end 80 x 40 mm outside with corners of 4 mm radius (76 x 36 mm inside with 2 mm), straight from z = 0 to 10", "Round end 50 mm across outside, its axis 20 mm further toward +x, straight from z = 80 to 100", "In between the outline changes evenly from one to the other"],
+    sizes: ["Walls 2 mm thick, measured level", "Rectangular end 80 x 40 mm outside with corners of 4 mm radius (76 x 36 mm inside with 2 mm), straight from z = 0 to 10", "Round end 50 mm across outside, its axis 20 mm further toward +x, straight from z = 80 to 100", "In between the outline changes evenly from one to the other"],
     placement: "Rectangular end on z = 0 with its middle at x = y = 0 and its long side along x. Round end around x = 20, y = 0.",
     does: "Leads air through without steps or narrow places, and prints standing up without support.",
     files: ["part"],
@@ -145,7 +145,7 @@ export const level4: Target[] = [
       free("goes in from above", [["left", "right"]], 0.1, 8, (t) => ({ right: shift(0, 0, 20 * t) }), "All faces of the joint are upright, so the gap stays the same."),
       blocked("holds together", ["left", "right"], 4, { "1.5 mm apart": (t) => ({ right: shift(1.5 * t, 0, 0) }), "1 mm together": (t) => ({ right: shift(-t, 0, 0) }), "1 mm along y": (t) => ({ right: shift(0, t, 0) }), "1 mm against y": (t) => ({ right: shift(0, -t, 0) }) }, "The slanted sides of the keys lean 12°, so 0.15 mm of gap allows 0.72 mm of pull and 0.15 mm of any other shift."),
       ...(["left", "right"] as const).map((file) => points(`rounded edges of the ${file} half`, HALF(file, [[-32.4, 15.4], [33.9, 16.9]]), HALF(file, [[-33, 16], [34.4, 17.4]]), "At 45°, the surface lies 2.34 mm from both faces in front and 0.88 mm at the back. The points lie at least 0.3 mm away from it.", file)),
-      overhang(1, "Everything rises straight up or leans inward. 1 mm² covers slivers in the mesh.", "left"), bed(15000, "The whole underside lies flat, 15,400 mm² and more.", "left"),
+      overhang(1, "Everything rises straight up or leans inward. 1 mm² covers slivers in the mesh.", "left"), overhang(1, "Everything rises straight up or leans inward. 1 mm² covers slivers in the mesh.", "right"), bed(15000, "The whole underside lies flat, 15,400 mm² and more.", "left"),
     ],
   },
 ];

@@ -134,9 +134,12 @@ export class Tree {
     }
   }
 
-  /** Where a line enters (+1) and leaves (-1) the surface, or nothing if it runs through an edge */
-  private crossings(from: Vec, way: Vec): { at: number; turn: number }[] | undefined {
-    const hits: { at: number; turn: number }[] = [];
+  /**
+   * Where a line enters (+1) and leaves (-1) the surface, or nothing if it runs through an edge.
+   * `facing` is the cosine between the line and the way the surface faces
+   */
+  private crossings(from: Vec, way: Vec): { at: number; turn: number; facing: number }[] | undefined {
+    const hits: { at: number; turn: number; facing: number }[] = [];
     const stack = [0], { boxes, nodes, order, triangles } = this;
     while (stack.length) {
       const n = stack.pop()!;
@@ -161,10 +164,34 @@ export class Tree {
         if (sum === 0) continue;
         if (Math.min(Math.abs(u), Math.abs(v), Math.abs(w)) < 1e-9 * Math.abs(sum)) return undefined;
         const normal = cross(sub(b, a), sub(c, a));
-        hits.push({ at: dot(normal, a) / dot(normal, way), turn: sum > 0 ? 1 : -1 });
+        hits.push({ at: dot(normal, a) / dot(normal, way), turn: sum > 0 ? 1 : -1, facing: dot(normal, way) / length(normal) });
       }
     }
     return hits.sort((a, b) => a.at - b.at || b.turn - a.turn);
+  }
+
+  /**
+   * The material straight below a place on the surface, up to `most`. Nothing if it ends at a surface that
+   * faces another way, since that is an edge and not the other side of a wall
+   */
+  wall(point: Vec, out: Vec, most: number): number | undefined {
+    const way = scale(out, -1), side = unit(cross(way, Math.abs(way[0]) < 0.6 ? [1, 0, 0] : [0, 1, 0])), other = cross(way, side);
+    // the line starts just outside, so that a wall thinner than any step inward is still met
+    const lead = 1e-3;
+    for (let attempt = 0; attempt < 24; attempt++) {
+      const step = 2.1e-4 * attempt, angle = 2.399963 * attempt;
+      const hits = this.crossings(add(add(point, scale(out, lead)), add(scale(side, step * Math.cos(angle)), scale(other, step * Math.sin(angle)))), way);
+      if (!hits || hits.reduce((sum, hit) => sum + hit.turn, 0) !== 0) continue;
+      let depth = 0;
+      for (const hit of hits) {
+        if (hit.at < 0) { depth += hit.turn; continue; }
+        if (hit.at > most + lead) break;
+        depth += hit.turn;
+        if (hit.turn < 0 && depth === 0) return hit.facing > Math.SQRT1_2 ? hit.at - lead : undefined;
+      }
+      return undefined;
+    }
+    return undefined;
   }
 
   /** Material and air along a line, in millimeters from its start, with how many times each stretch is covered */
@@ -401,6 +428,16 @@ export function thinShare(solid: Solid, limit: number, count: number): number {
     if (wall && wall.to - lead < limit - 1e-3) thin++;
   }
   return thin / asked;
+}
+
+/** The thinnest wall below `count` places on the surface, or `most`. Only places between `low` and `high` count */
+export function thinnestWall(solid: Solid, most: number, count: number, low: Vec, high: Vec): number {
+  let least = most;
+  for (const { point, out } of surfacePoints(solid.triangles, count)) {
+    if (point.some((x, k) => x < low[k] || x > high[k])) continue;
+    least = Math.min(least, solid.tree.wall(point, out, most) ?? most);
+  }
+  return least;
 }
 
 /** The area that hangs more than `limit` degrees from upright, without the underside on the bed */

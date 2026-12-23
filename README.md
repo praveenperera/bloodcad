@@ -133,6 +133,7 @@ To read 3MF or SVG files, add `bloodcad/files` in the same way and run
 | `models/starter/` | A box with a lid, to copy for a new model |
 | `models/nameplate/` | A plate with your text, raised or engraved, from a font file |
 | `models/calibration/` | A plate that measures the fits and allowances of a printer |
+| `models/ladder/` | Harder parts of `docs/ladder.md`, such as a hinge and a gearbox that print in one go |
 | `stress/` | Tries the Booleans and drawings on random hard shapes, and gears and joints of many sizes |
 | `view/` | Draws pictures of parts |
 | `examples/bracket/` | The part above |

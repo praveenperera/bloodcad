@@ -55,7 +55,7 @@ export const level1 = {
       const solid = join(rod(16.75, 20, [0, -10, 0], [0, 1, 0]), block([-31, -10, 0], [31, 10, 4]));
       return { part: cut(solid, block([-40, -11, -20], [40, 11, 0]), rod(flaw ? 12.25 : 12.75, 22, [0, -11, 0], [0, 1, 0]), rod(2.5, 6, [25, 0, -1]), rod(2.5, 6, [-25, 0, -1])) };
     },
-    flaws: { tight: { what: "the opening is 24.5 mm wide, too narrow for the pipe", caughtBy: ["volume: part", "section: through the strap", "line: opening", "line: strap at the top", "points: round strap"] } },
+    flaws: { tight: { what: "the opening is 24.5 mm wide, too narrow for the pipe", caughtBy: ["volume: part", "section: through the strap", "line: opening", "line: strap at the top", "points: round strap", "points: room around the pipe"] } },
   }),
   "flanged-hub": model<"no pocket" | "uneven holes">({
     build: (flaw) => ({ part: cut(

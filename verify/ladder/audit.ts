@@ -16,7 +16,7 @@ mkdirSync(folder, { recursive: true });
 for (const file of target.files) writeStl(`${folder}/${file}.stl`, trianglesOf(shapes[file], COARSE));
 const delivery = readDelivery(target, folder);
 // the quickest facts go first, since one that notices is enough
-const later = [["gap", "thin", "sharp", "teeth"], ["free", "blocked"]];
+const later = [["gap", "thin", "wall", "sharp", "teeth"], ["free", "blocked"]];
 const rounds = [target.facts.filter((f) => !later.flat().includes(f.kind)), ...later.map((kinds) => target.facts.filter((f) => kinds.includes(f.kind)))]
   .map((facts, i) => ({ ...target, facts, align: i ? target.align : undefined })).filter((t) => t.facts.length);
 /** A pattern of many equal surfaces is only tried in part, and no part takes longer than this many seconds */

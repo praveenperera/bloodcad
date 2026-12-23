@@ -30,7 +30,7 @@ export const level1: Target[] = [
   {
     id: "shelf-bracket", level: 1, title: "Shelf bracket with a brace",
     ask: "An angle bracket for a small shelf with a triangular brace in the corner. Two screws go into the wall and two into the shelf.",
-    sizes: ["Shelf side 60 mm long, wall side 70 mm tall, both 40 mm wide and 6 mm thick", "Brace 6 mm thick, in the middle of the width. It meets the shelf side 50 mm and the wall side 60 mm from the outer corner", "Four screw holes 5.5 mm across, 24 mm apart, 45 mm from the outer corner on the shelf side and 55 mm on the wall side"],
+    sizes: ["Shelf side 60 mm long, wall side 70 mm tall, both 40 mm wide and 6 mm thick", "Brace 6 mm thick, in the middle of the width. It meets the shelf side 50 mm and the wall side 60 mm from the outer corner", "Four screw holes 5.5 mm across, 24 mm apart across the width and centered on it, 45 mm from the outer corner on the shelf side and 55 mm on the wall side"],
     placement: "Outer corner along the y axis, shelf side along +x with its underside at z = 0, wall side along +z with its back at x = 0, middle of the width at y = 0.",
     does: "Carries a shelf without the corner opening up. A screwdriver reaches every screw past the brace.",
     files: ["part"],
@@ -70,7 +70,7 @@ export const level1: Target[] = [
   {
     id: "electronics-box", level: 1, title: "Box for a circuit board",
     ask: "An open box for a circuit board. The board sits on four posts with screw holes. One end wall has a round hole for a cable gland, the other a slot for a flat plug.",
-    sizes: ["Outside 90 x 60 x 35 mm, walls and floor 2.5 mm", "Posts 8 mm across, 8 mm tall above the floor, 70 mm apart along the length and 40 mm across", "Screw holes 3 mm across and 7 mm deep from the top of each post", "Cable hole 12.5 mm across, its middle 20 mm above the table, in the middle of the end wall at +x", "Slot 14 mm wide and 8 mm tall, from 12 to 20 mm above the table, in the middle of the end wall at -x"],
+    sizes: ["Outside 90 x 60 x 35 mm, walls and floor 2.5 mm", "Posts 8 mm across, 8 mm tall above the floor, 70 mm apart along the length and 40 mm across, centered in the box", "Screw holes 3 mm across and 7 mm deep from the top of each post", "Cable hole 12.5 mm across, its middle 20 mm above the table, in the middle of the end wall at +x", "Slot 14 mm wide and 8 mm tall, from 12 to 20 mm above the table, in the middle of the end wall at -x"],
     placement: "Long side along x, middle at x = y = 0, underside at z = 0, open at the top.",
     does: "Holds a board level, with screws that do not come out at the bottom.",
     files: ["part"],
@@ -93,7 +93,7 @@ export const level1: Target[] = [
   {
     id: "pipe-saddle", level: 1, title: "Saddle clamp for a 25 mm pipe",
     ask: "A saddle that holds a 25 mm pipe against the wall: a half-round strap with a flat foot on each side and one screw through each foot.",
-    sizes: ["Strap opening with a 12.75 mm radius, strap 4 mm thick", "20 mm wide", "Feet 4 mm thick, 62 mm from end to end", "One 5 mm screw hole in each foot, 50 mm apart"],
+    sizes: ["Strap opening with a 12.75 mm radius, strap 4 mm thick", "20 mm wide", "Feet 4 mm thick, 62 mm from end to end", "One 5 mm screw hole in each foot, 50 mm apart, in the middle of the width"],
     placement: "Wall at z = 0, pipe along y through x = z = 0, strap above it, width from y = -10 to 10.",
     does: "Slides over a 25 mm pipe with 0.25 mm of room all around and holds it down.",
     files: ["part"], up: { part: [0, 1, 0] },
@@ -104,14 +104,14 @@ export const level1: Target[] = [
       line("opening", [-20, 0, 6], [20, 0, 6], [Math.sqrt(16.75 ** 2 - 36) - Math.sqrt(12.75 ** 2 - 36), 2 * Math.sqrt(12.75 ** 2 - 36), Math.sqrt(16.75 ** 2 - 36) - Math.sqrt(12.75 ** 2 - 36)], 0.13, "part", "The line meets the curves at a slant, which stretches the 0.05 mm of flat pieces on each side to 0.06 mm."),
       line("strap at the top", [0, 0, -1], [0, 0, 20], [4], 0.1, "part", ROUND, 13.75),
       ...[-28, 28].map((x) => line(`foot at x = ${x}`, [x, 5, -2], [x, 5, 10], [4], 0.05, "part", FLAT, 2)),
-      holes("screw holes", 5, "z", [[-25, 0, 2], [25, 0, 2]]), points("round strap", [30, 60, 90, 120, 150].map((a) => ARC(14.75, a)), [30, 60, 90, 120, 150].flatMap((a) => [ARC(12.55, a), ARC(16.95, a)]), "The points lie in the middle of the strap and 0.2 mm outside it on both sides, more than flat pieces cost."),
+      holes("screw holes", 5, "z", [[-25, 0, 2], [25, 0, 2]]), points("room around the pipe", [15, 45, 75, 105, 135, 165].map((a) => ARC(12.9, a)), [15, 30, 45, 60, 75, 90, 105, 120, 135, 150, 165].map((a) => ARC(12.65, a)), "The pipe has a 12.5 mm radius and the strap 12.75 mm. The points lie 0.1 mm inside the edge and 0.15 mm outside it, and flat pieces cost 0.05 mm."), points("round strap", [30, 60, 90, 120, 150].map((a) => ARC(14.75, a)), [30, 60, 90, 120, 150].flatMap((a) => [ARC(12.55, a), ARC(16.95, a)]), "The points lie in the middle of the strap and 0.2 mm outside it on both sides, more than flat pieces cost."),
       overhang(40, "Printed on its side, only the tops of the two screw holes hang, 14 mm² each. They are short arches."),
     ],
   },
   {
     id: "flanged-hub", level: 1, title: "Flanged hub with a nut pocket",
     ask: "A round hub on a flange, with a hole for an M8 bolt through the middle, a six-sided pocket at the top that keeps the nut from turning, and six screw holes around the flange.",
-    sizes: ["Flange 40 mm across, 6 mm thick", "Hub 24 mm across, its top 26 mm above the table", "Bolt hole 8.4 mm across", "Nut pocket 13.3 mm between flat sides, 6.8 mm deep", "Six screw holes 3.4 mm across on a circle 32 mm across"],
+    sizes: ["Flange 40 mm across, 6 mm thick", "Hub 24 mm across, its top 26 mm above the table", "Bolt hole 8.4 mm across", "Nut pocket 13.3 mm between flat sides, 6.8 mm deep", "Six screw holes 3.4 mm across, evenly spaced on a circle 32 mm across"],
     placement: "Axis along z through x = y = 0, flange underside at z = 0. One screw hole lies on the +x axis. Two flat sides of the pocket face +x and -x.",
     does: "Takes an M8 nut, 13 mm across, flush with the top. The bolt can be tightened without holding the nut.",
     files: ["part"],

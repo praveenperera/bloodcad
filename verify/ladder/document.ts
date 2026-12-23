@@ -13,10 +13,26 @@ const levels = {
 
 const cell = (text: string) => text.replaceAll("|", "\\|");
 const files = (target: Target) => (target.files.length === 1 ? "One STL file" : `A folder with ${target.files.map((f) => `\`${f}.stl\``).join(", ")}`);
+/** How each piece has to lie, and whether it may need supports, as the facts will judge it */
+function printing(target: Target): string {
+  const ways = target.files.flatMap((file) => {
+    const up = target.up?.[file], hangs = target.facts.some((f) => f.kind === "overhang" && f.file === file), lies = target.facts.some((f) => f.kind === "bed" && f.file === file);
+    if (!up && !hangs && !lies) return [];
+    return [{ file, way: `${up ? `with ${direction(up)} up` : "as placed"}${hangs ? ", without supports" : ""}` }];
+  });
+  if (ways.length === 0) return "";
+  if (target.files.length === 1) return `\n**Printing.** The part prints ${ways[0].way}.\n`;
+  // pieces that print the same way share a sentence
+  const said = [...new Set(ways.map((w) => w.way))].map((way) => {
+    const names = ways.filter((w) => w.way === way).map((w) => `\`${w.file}\``);
+    return `${names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)} print` : `${names[0]} prints`} ${way}.`;
+  });
+  return `\n**Printing.** ${said.join(" ")}\n`;
+}
+
 const direction = (up: readonly number[]) => ["x", "y", "z"].flatMap((axis, k) => (up[k] ? [`${up[k] < 0 ? "-" : "+"}${axis}`] : [])).join("");
 
 function describe(target: Target): string {
-  const up = Object.entries(target.up ?? {}).map(([file, way]) => `${target.files.length === 1 ? "the part" : file} prints with ${direction(way)} up`);
   return `### ${target.title}
 
 \`${target.id}\`
@@ -29,8 +45,8 @@ ${target.sizes.map((s) => `- ${s}`).join("\n")}
 
 **What it does.** ${target.does}
 
-**Deliver.** ${files(target)}${up.length ? `. ${up.join(", ").replace(/^./, (c) => c.toUpperCase())}` : ""}.
-${(target.align ?? []).map((a) => `\n${a.why}\n`).join("")}
+**Deliver.** ${files(target)}, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+${printing(target)}${(target.align ?? []).map((a) => `\n${a.why}\n`).join("")}
 <details><summary>${target.facts.length} facts</summary>
 
 | Fact | Wanted | Why these numbers |
@@ -49,7 +65,8 @@ Each part has a request in plain words, its sizes, and facts that a finished
 part must meet. All sizes are in millimeters.
 
 Nothing here says how to model a part. The facts only look at the finished mesh,
-so any way of building it is fine.
+so any way of building it is fine. \`models/ladder/\` makes some of the parts of levels 3 to 5 with
+BloodCAD, and \`scripts/test-models.sh\` checks them.
 
 This file is written by \`verify/ladder/document.ts\` from
 \`verify/ladder/targets/\`. Change it there.
@@ -73,6 +90,9 @@ Curves have to be cut into flat pieces that stay within 0.05 mm of the true
 surface. The checker prints each fact with what it measured, and ends with an
 error if one fails. \`--json\` prints the same for programs. \`--full\` cuts each movement
 five times finer and looks for thin places at thirteen times as many points.
+
+A part prints without supports if nothing hangs more than 50° from upright, apart from
+short bridges and arches, ledges one line of plastic wide and what lies just above the bed.
 
 Every part has to pass three more facts:
 

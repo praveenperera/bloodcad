@@ -1,6 +1,6 @@
 import type { Motion, Target } from "../facts.ts";
 import { cap, disk, frustum, hexagon, lens, rounded, sum } from "../hand.ts";
-import { FLAT, ROUND, bed, blocked, bodies, bounds, free, gap, holes, line, overhang, points, posts, section, thin, tunnels, volume } from "../say.ts";
+import { FLAT, ROUND, bed, blocked, bodies, bounds, free, gap, holes, line, overhang, points, posts, section, tunnels, volume, wall } from "../say.ts";
 import { shift, type Vec } from "../vec.ts";
 
 /** The same movement to all four sides */
@@ -75,7 +75,7 @@ export const level2: Target[] = [
       ...[1, -1].flatMap((way) => [line(`rounded long edge at y = ${32 * way}`, [0, 28 * way, 4], [0, 33 * way, -1], [2], 0.1, "part", ROUND, 2), line(`rounded end at x = ${50 * way}`, [46 * way, 0, 4], [51 * way, 0, -1], [2], 0.1, "part", ROUND, 2)]),
       ...[1, -1].flatMap((x) => [1, -1].map((y) => line(`upright corner at ${50 * x}, ${32 * y}`, [40 * x, 22 * y, 15], [49 * x, 31 * y, 15], [2], 0.1, "part", ROUND, 8))),
       points("roundings", [[48.5, 0, 1.5], [46, 28, 15]], [[49.5, 0, 0.5], [0, 31.5, 0.5], [48.5, 30.5, 15]], "Each point is at least 0.3 mm from the true surface, more than flat pieces cost."),
-      thin(1.8, 0.002, "The walls are 2 mm. 1.8 mm leaves room for flat pieces on both sides, and 0.2% for edges of the slots."),
+      wall(1.9, "The walls are 2 mm. Flat pieces may cost 0.05 mm on each side."),
       overhang(800, "The rounding on the bed hangs more than 60° from upright over the last 30° of its curve, 2.1 mm long, around 290 mm of edge. That is 610 mm², all within 0.6 mm of the bed, so it prints. Coarse flat pieces may each cover 18° and add up to 9° of the curve. No other face may hang.", "part", 60),
       bed(4500, "The flat underside inside the rounding is 92 x 56 mm less the slots, about 4,640 mm²."),
     ],
@@ -83,7 +83,7 @@ export const level2: Target[] = [
   {
     id: "name-tag", level: 2, title: "Tag with raised lettering",
     ask: "A tag to hang on a storage box. It says BOX 8 in bold raised letters without serifs, readable from the front, with a hole at the left end for a string.",
-    sizes: ["Tag 70 x 24 mm, 3 mm thick, corners with a 4 mm radius", "Letters 12 mm tall and raised 1.2 mm, strokes 1.6 to 3 mm wide, not touching each other", "Hole 5 mm across, its middle 6 mm from the left end"],
+    sizes: ["Tag 70 x 24 mm, 3 mm thick, corners with a 4 mm radius", "Letters 12 mm tall and raised 1.2 mm, strokes 1.6 to 3 mm wide, not touching each other", "Hole 5 mm across, its middle 6 mm from the left end and halfway up"],
     placement: "Long side along x, middle at x = y = 0, back at z = 0. The text reads from -x to +x with its top toward +y, and its height is centered at y = 0. It lies between x = -24 and x = 32.",
     does: "Can be read from the front and by touch, with the openings of B, O and 8 clear.",
     files: ["part"],
@@ -92,6 +92,7 @@ export const level2: Target[] = [
       { ...volume((rounded(70, 24, 4) - disk(2.5)) * 3 + 230, "part", 0.03, "The letters add between 100 and 370 mm³, which depends on the typeface. 3% allows for all of that and nothing more."), estimate: true } as Target["facts"][number],
       section("tag", "z", 1.5, rounded(70, 24, 4) - disk(2.5), 1, 1),
       { ...section("letters", "z", 3.6, 210, 4, 5, "part", 0.55, "Strokes of 1.6 to 3 mm give 95 to 325 mm² for these letters. B and 8 have two openings, O has one and X none, in any typeface that fits the request. Round letters may stand 0.4 mm above and below the straight ones."), holesInEach: [2, 1, 0, 2], reach: { y: [-6, 6, 0.4] } } as Target["facts"][number],
+      wall(1.5, "Strokes are at least 1.6 mm wide, and flat pieces may cost 0.05 mm on each side.", [[-24.5, -7, 3.1], [32.5, 7, 4.15]]),
       { kind: "letters", id: "letters: part", file: "part", at: 3.6, letters: [
         { name: "B", inside: [[0.05, 0.03], [0.05, 0.5], [0.05, 0.97]], outside: [[0.97, 0.03], [0.97, 0.97]] },
         { name: "O", inside: [], outside: [...BOX_CORNERS, [0.5, 0.35], [0.5, 0.5], [0.5, 0.65]] },
@@ -116,7 +117,7 @@ export const level2: Target[] = [
       volume((disk(45) - 37 * hexagon(8)) * 3), section("grille", "z", 1.5, disk(45) - 37 * hexagon(8), 1, 37),
       ...[0, 60, 120].flatMap((angle) => [-3, -2, -1, 0, 1, 2, 3].map((row) => HONEYCOMB(angle, row))),
       { ...holes("holes", 8, "z", CELLS), material: 4.8, why: "A circle just inside the flat sides has to be open. A circle outside the corners, which lie 4.62 mm from the middle, has to be solid." },
-      thin(1.5, 0.002, "The bars are 1.6 mm thick. 0.2% covers samples that fall on an edge."),
+      wall(1.55, "The bars are 1.6 mm thick with flat sides, so 0.05 mm is enough for rounding."),
       overhang(1, "Everything rises straight up from the bed. 1 mm² covers slivers in the mesh."),
     ],
   },
@@ -144,25 +145,25 @@ export const level2: Target[] = [
   {
     id: "hose-adapter", level: 2, title: "Adapter between two hoses",
     ask: "A straight connector that joins a wide hose to a narrow one. Each end has three barbs that let the hose slide on and hold it there. A collar in the middle stops both hoses.",
-    sizes: ["56 mm long", "Wide end, z = 0 to 24: three barbs of 8 mm, each growing from 19 to 21 mm across toward the collar", "Collar, z = 24 to 32: from 21 to 29 mm across in the first 4 mm, then 29 mm for 4 mm", "Narrow end, z = 32 to 56: three barbs of 8 mm, each shrinking from 15 to 13 mm across away from the collar", "Bore 15 mm across up to z = 28, narrowing evenly to 9 mm at z = 34, then 9 mm to the end"],
+    sizes: ["56 mm long", "Wide end, z = 0 to 24: three barbs of 8 mm, each growing from 19 to 21 mm across toward the collar", "Collar, z = 24 to 32: from 21 to 29 mm across in the first 4 mm, then 29 mm for 4 mm", "Narrow end, z = 32 to 56: three barbs of 8 mm, each shrinking from 15 to 13 mm across away from the collar", "Bore 15 mm across up to z = 28, narrowing evenly to 9 mm at z = 33, then 9 mm to the end"],
     placement: "Axis along z through x = y = 0, wide end at z = 0.",
     does: "Water flows through without a leak. No wall is thinner than 2 mm.",
     files: ["part"],
     facts: [
       bodies(1), tunnels(1), bounds([-14.5, -14.5, 0], [14.5, 14.5, 56], "part", 0.1),
-      volume(3 * frustum(9.5, 10.5, 8) + frustum(10.5, 14.5, 4) + disk(14.5) * 4 + 3 * frustum(7.5, 6.5, 8) - disk(7.5) * 28 - frustum(7.5, 4.5, 6) - disk(4.5) * 22),
-      section("wide end", "z", 12, disk(10) - disk(7.5), 1, 1, "part", 0.03, THIN), section("collar", "z", 30, disk(14.5) - disk(6.5), 1, 1), section("narrow end", "z", 52, disk(7) - disk(4.5), 1, 1, "part", 0.03, THIN),
+      volume(3 * frustum(9.5, 10.5, 8) + frustum(10.5, 14.5, 4) + disk(14.5) * 4 + 3 * frustum(7.5, 6.5, 8) - disk(7.5) * 28 - frustum(7.5, 4.5, 5) - disk(4.5) * 23),
+      section("wide end", "z", 12, disk(10) - disk(7.5), 1, 1, "part", 0.03, THIN), section("collar", "z", 30, disk(14.5) - disk(6.3), 1, 1), section("narrow end", "z", 52, disk(7) - disk(4.5), 1, 1, "part", 0.03, THIN),
       ...[0, 8, 16].flatMap((z) => [
         line(`foot of the wide barb at z = ${z}`, [-20, 0, z + 1], [20, 0, z + 1], [2.125, 15, 2.125], 0.1), line(`end of the wide barb at z = ${z}`, [-20, 0, z + 7], [20, 0, z + 7], [2.875, 15, 2.875], 0.1),
-        line(`foot of the narrow barb at z = ${z + 32}`, [0, -20, z + 33], [0, 20, z + 33], z ? [2.875, 9, 2.875] : [2.375, 10, 2.375], 0.1), line(`end of the narrow barb at z = ${z + 32}`, [0, -20, z + 39], [0, 20, z + 39], [2.125, 9, 2.125], 0.1),
+        line(`foot of the narrow barb at z = ${z + 32}`, [0, -20, z + 33], [0, 20, z + 33], [2.875, 9, 2.875], 0.1), line(`end of the narrow barb at z = ${z + 32}`, [0, -20, z + 39], [0, 20, z + 39], [2.125, 9, 2.125], 0.1),
       ]),
       ...[0, 8, 16].flatMap((z) => [
         posts(`foot of the wide barb at z = ${z}, all around`, 19.1, "z", [[0, 0, z + 0.4]]), posts(`end of the wide barb at z = ${z}, all around`, 20.9, "z", [[0, 0, z + 7.6]]),
         posts(`foot of the narrow barb at z = ${z + 32}, all around`, 14.9, "z", [[0, 0, z + 32.4]]), posts(`end of the narrow barb at z = ${z + 32}, all around`, 13.1, "z", [[0, 0, z + 39.6]]),
       ]),
-      line("slope to the collar", [-20, 0, 26], [20, 0, 26], [5, 15, 5], 0.13, "part", "On a slope of 45°, flat pieces cost 0.07 mm, and 0.05 mm in the bore."), line("collar and narrowing bore", [-20, 0, 30], [20, 0, 30], [8, 13, 8], 0.12, "part", "Flat pieces cost 0.05 mm on the outside and 0.06 mm in the sloping bore."),
+      line("slope to the collar", [-20, 0, 26], [20, 0, 26], [5, 15, 5], 0.13, "part", "On a slope of 45°, flat pieces cost 0.07 mm, and 0.05 mm in the bore."), line("collar and narrowing bore", [-20, 0, 30], [20, 0, 30], [8.2, 12.6, 8.2], 0.12, "part", "Flat pieces cost 0.05 mm on the outside and 0.06 mm in the sloping bore."),
       line("height of the collar", [13, 0, -5], [13, 0, 60], [5.5], 0.08, "part", "The line starts on a slope of 45°, where flat pieces cost 0.07 mm.", 31.5), posts("collar", 29, "z", [[0, 0, 30]]), holes("bore", 15, "z", [[0, 0, 2], [0, 0, 20]]), holes("narrow bore", 9, "z", [[0, 0, 38], [0, 0, 54]]),
-      thin(1.7, 0.02, "The thinnest wall is 2 mm and slopes a little. 2% covers the sharp tips of the barbs."),
+      wall(1.9, "The wall is 2 mm at the thin end of each barb, and 2.06 mm where the bore narrows. Flat pieces may cost 0.05 mm on each side."),
       overhang(100, "The two upper barbs start with a ledge 1 mm wide, 44 mm² each. That is one line of plastic, which prints without support."),
     ],
   },

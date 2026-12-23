@@ -84,7 +84,7 @@ export const level5 = {
       const first = join(rod(5, 40, [-40, 0, 10], [1, 0, 0]), branch, flaw === "blocked branch" ? cut(other, block([25, -40, 0], [28, 0, 30])) : other);
       return { part: cut(cut(block([-40, -30, 0], [40, 30, 30]), first), arch) };
     },
-    flaws: { leak: { what: "the arch is too low, so the flows meet", caughtBy: ["tunnels: part", "line: both flows where they cross", "points: arched channel", "holes: top of the arch", "holes: turning point of the arch at *"] }, "blocked branch": { what: "one branch is blocked", caughtBy: ["tunnels: part"] } },
+    flaws: { leak: { what: "the arch is too low, so the flows meet", caughtBy: ["tunnels: part", "line: both flows where they cross", "points: arched channel", "holes: top of the arch", "holes: turning point of the arch at *", "wall: part"] }, "blocked branch": { what: "one branch is blocked", caughtBy: ["tunnels: part"] } },
   }),
   "crank-slider": model<"short rod" | "loose slider" | "wide rails">({
     build: (flaw) => {
