@@ -55,9 +55,13 @@ pub struct EdgeRound { pub edges: ChosenEdges, pub radius: f64 }
 pub fn fillet_each(s: Solid, rounds: [EdgeRound], tolerance: Tolerance = Tolerance.standard()) -> Solid fails { FeatureError } {
     let radii: Vec<f64> = Vec.filled(s.corners.len(), 0.0)
     let sides: Vec<u64> = []
+    let sharp: Vec<bool> = Vec.filled(s.corners.len(), false)
     for x in rounds {
         let own = core(try x.edges.sides_on(s))?
-        if is_off(x.radius) { continue }
+        if is_off(x.radius) {
+            for h in own { sharp[h] = true }
+            continue
+        }
         if !(x.radius > SPECK && x.radius <= REACH) { fail .BadSize }
         for h in own {
             if radii[h] == 0.0 { sides.push(h) } else if radii[h] != x.radius { fail .BadEdge }
@@ -66,6 +70,7 @@ pub fn fillet_each(s: Solid, rounds: [EdgeRound], tolerance: Tolerance = Toleran
         }
     }
     if sides.len() == 0 { return s.clone() }
+    for h in s.whole_edges(sides) { if sharp[h] || sharp[s.pair[h]] { fail .BadEdge } }
     worked_edges(s, sides, .Rounds(radii), tolerance)?
 }
 

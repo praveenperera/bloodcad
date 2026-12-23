@@ -88,8 +88,9 @@ struct CornerSkin { sides: Vec<SkinSide> }
 /// of the patch comes out flat and bends hard at its sides
 const SKIN_HOLD: f64 = 0.6
 
-/// The patch between sides that are given with a map of nothing yet. Their ways into the patch have length 1
-fn CornerSkin.new(move sides: Vec<SkinSide>) -> CornerSkin fails { FeatureError } {
+/// The patch between sides that are given with a map of nothing yet. Their ways into the patch have length 1. `hold` is
+/// that of `SKIN_HOLD`, or less
+fn CornerSkin.new(move sides: Vec<SkinSide>, hold: f64) -> CornerSkin fails { FeatureError } {
     let n = sides.len()
     let length = [k.at(1.0).minus(k.at(0.0)).len() for k in sides]
     let whole: f64 = 0.0
@@ -112,7 +113,7 @@ fn CornerSkin.new(move sides: Vec<SkinSide>) -> CornerSkin fails { FeatureError 
         turned += share[i]
         let to = v2(std.f64.cos(turned), std.f64.sin(turned))
         let reach = heart.minus(middles[i]).dot(sides[i].into).max(0.1 * length[i])
-        let into = sides[i].into.times(SKIN_HOLD * reach / std.f64.cos(share[i] / 2.0).max(0.05))
+        let into = sides[i].into.times(hold * reach / std.f64.cos(share[i] / 2.0).max(0.05))
         sides[i] = SkinSide { from, to: if i + 1 == n { v2(1.0, 0.0) } else { to }, into, ..sides[i].clone() }
     }
     CornerSkin { sides }
@@ -264,7 +265,20 @@ fn EdgeTool.blended_patch(mut t: EdgeTool, c: EdgeCorner, blend: CornerBlend, fa
         rows.push(row)
         sides.push(side)
     }
-    let skin = CornerSkin.new(sides)?
+    let skin = CornerSkin.new(sides.clone(), SKIN_HOLD)?
+    if !is_mixed {
+        // where a thin round stands between wide ones, the patch can swing out through a face, which would cut it off at a
+        // crease. With less hold it stays closer to its sides
+        let out = [cut.left_out.minus(cut.left).unit() for cut in c.cuts]
+        let widest: f64 = 0.0
+        for cut in c.cuts { widest = widest.max(cut.radius) }
+        let hold = SKIN_HOLD
+        while skin.stands_out(c.center, out, facets, SKIN_OUT * widest) {
+            hold *= 0.75
+            if hold < 0.05 { fail .TooLarge }
+            skin = CornerSkin.new(sides.clone(), hold)?
+        }
+    }
     let height = c.cuts[0].left_out.minus(c.cuts[0].left).len()
     if is_mixed { t.far_side(skin, tops, facets, height, turns) }
     // a filling goes a little beyond the patch, and the tool that comes after it for the outer edges leaves the patch
@@ -293,6 +307,20 @@ fn EdgeTool.blended_patch(mut t: EdgeTool, c: EdgeCorner, blend: CornerBlend, fa
 fn CornerSkin.place_over(c: CornerSkin, p: V2, extra: f64) -> V3 {
     let at = c.place(p)
     if extra == 0.0 { at } else { at.plus(c.out_at(p).times(extra)) }
+}
+
+/// How far a patch may stand out of a face that cuts it off, as a share of the widest radius. The crease that this
+/// leaves has about 5 degrees
+const SKIN_OUT: f64 = 0.003
+
+/// Whether the patch goes through one of the faces around the corner `at`, which lie towards `out` of it, by `most`
+fn CornerSkin.stands_out(c: CornerSkin, at: V3, out: [V3], facets: u64, most: f64) -> bool {
+    for side in c.sides { for j in 1..facets { for k in 0..j {
+        let p = side.from.plus(side.to.minus(side.from).times(k.to_f64() / j.to_f64())).times(j.to_f64() / facets.to_f64())
+        let from = c.place(p).minus(at)
+        if out.any({ n => from.dot(n) > most }) { return true }
+    } } }
+    false
 }
 
 /// The direction square to the patch, out of the material

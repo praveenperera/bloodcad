@@ -14,9 +14,14 @@ fn rounded_by(s: Solid, t: Tolerance, of: (V3) -> f64) -> Solid fails { FeatureE
 fn blend_fine() -> Tolerance fails { ShapeError } { Tolerance.new(0.002, 4.0)? }
 
 /// Largest angle between two facets side by side, in degrees
-fn sharpest_bend(m: Solid) -> f64 {
+fn sharpest_bend(m: Solid) -> f64 { bend_past(m, -1e9) }
+
+/// The same between sides that have `low` or more in x, y and z at both ends
+fn bend_past(m: Solid, low: f64) -> f64 {
     let most: f64 = 0.0
     for h in 0..m.corners.len() {
+        let (p, q) = (m.corner(h), m.corner(after(h)))
+        if p.x.min(p.y).min(p.z).min(q.x).min(q.y).min(q.z) < low { continue }
         let (a, b) = (m.normal(h / 3).unit(), m.normal(m.pair[h] / 3).unit())
         most = most.max(std.f64.atan2(a.cross(b).len(), a.dot(b)) * 180.0 / std.f64.PI)
     }
@@ -111,6 +116,7 @@ test "rounds of different sizes that cannot be are refused" {
     let s = box(20.0, 16.0, 12.0)?
     let side = s.edges_at([v3(20.0, 16.0, 6.0)])?
     assert declined(try fillet_each(s, [EdgeRound { edges: side.clone(), radius: 1.0 }, EdgeRound { edges: side.clone(), radius: 2.0 }])) == .Some(.BadEdge)
+    assert declined(try fillet_each(s, [EdgeRound { edges: side.clone(), radius: 0.0 }, EdgeRound { edges: side.clone(), radius: 2.0 }])) == .Some(.BadEdge)
     assert declined(try fillet_each(s, [EdgeRound { edges: side.clone(), radius: -1.0 }])) == .Some(.BadSize)
     assert declined(try fillet_each(s, [EdgeRound { edges: side.clone(), radius: 0.0 / 0.0 }])) == .Some(.BadSize)
     assert declined(try block_rounded(3.0, 13.0, 13.0, Tolerance.standard())) == .Some(.TooLarge)
@@ -140,4 +146,40 @@ test "a thin wall behind the corner of a post is kept or refused" {
         }
     }
     assert done >= 1
+}
+
+test "a corner of very different sizes has no crease" {
+    // a thin round between two wide ones. A patch as for even sizes would go out through the face at y = 100
+    let block = box(100.0, 100.0, 100.0)?
+    let made = fillet_each(block, [
+        EdgeRound { edges: block.edges_at([v3(100.0, 100.0, 50.0)])?, radius: 0.2 },
+        EdgeRound { edges: block.edges_at([v3(50.0, 100.0, 100.0)])?, radius: 5.0 },
+        EdgeRound { edges: block.edges_at([v3(100.0, 50.0, 100.0)])?, radius: 2.0 },
+    ], Tolerance.new(0.001, 2.0)?)?
+    assert sound(made) && bend_past(made, 85.0) < 13.0
+}
+
+/// The foot of the post with a size for each side, and rounds of 1.2 mm on its upright edges
+fn rounded_foot(s: Solid) -> Solid fails { FeatureError } {
+    let upright = s.edges_at([v3(9.0, 9.0, 14.0), v3(21.0, 9.0, 14.0), v3(9.0, 21.0, 14.0), v3(21.0, 21.0, 14.0)])?
+    let rounds: Vec<EdgeRound> = [EdgeRound { edges: upright, radius: 1.2 }]
+    for (at, radius) in [(v3(9.0, 15.0, 8.0), 1.0f64), (v3(21.0, 15.0, 8.0), 1.5), (v3(15.0, 9.0, 8.0), 2.0), (v3(15.0, 21.0, 8.0), 1.7)] {
+        let edges = s.edges_at([at])?
+        rounds.push(EdgeRound { edges, radius })
+    }
+    let fine = core(try Tolerance.new(0.005, 6.0))?
+    fillet_each(s, rounds, fine)?
+}
+
+test "a round leaves a part beside its corner alone" {
+    // a cube of 0.01 mm stands where the round at the foot fills or cuts, and has no edge of its own there
+    let post = foot_post()?
+    assert rounded_foot(post)?.shell_count() == 1
+    for (at, own) in [(v3(19.01, 8.95442195432751, 9.862634566069646), true), (v3(15.0, 8.8, 8.2), false)] {
+        let both = union(post, box(0.01, 0.01, 0.01, .Center(at))?)?
+        assert both.shell_count() == 2
+        let foot = both.edges_at([v3(15.0, 9.0, 8.0)])?
+        let made = if own { try rounded_foot(both) } else { try fillet(both, foot, 2.0) }
+        assert declined(move made) == .Some(.TooLarge)
+    }
 }
