@@ -1,0 +1,57 @@
+namespace stress
+
+/// What goes wrong with the solids of some seeds, in one line each
+fn thinned(family: Family, seeds: [u64]) -> str needs { std.tasks.Tasks } {
+    let all = [thinned_seed(family, s, 6) for s in seeds]
+    let solids: u64 = 0
+    let gone: u64 = 0
+    let out: Vec<str> = []
+    for t in all {
+        solids += t.solids
+        gone += t.gone
+        for f in t.faults { out.push(f.clone()) }
+    }
+    // a family that builds nothing would pass otherwise
+    if solids < seeds.len() || gone == 0 { out.push("$solids solids lost $gone triangles") }
+    std.text.join(out, "\n")
+}
+
+test "random shapes with fewer triangles are as close as they say, mixed" {
+    provide { std.tasks.PoolTasks } { std.test.assert_eq("mixed", thinned(.Mixed, [2]), "") }
+}
+test "random shapes with fewer triangles are as close as they say, turned grid" {
+    provide { std.tasks.PoolTasks } { std.test.assert_eq("turned grid", thinned(.TurnedGrid, [2, 4]), "") }
+}
+test "random shapes with fewer triangles are as close as they say, nearly flush" {
+    provide { std.tasks.PoolTasks } { std.test.assert_eq("nearly flush", thinned(.NearlyFlush, [1]), "") }
+}
+test "random shapes with fewer triangles are as close as they say, thin" {
+    provide { std.tasks.PoolTasks } { std.test.assert_eq("thin", thinned(.Thin, [1]), "") }
+}
+test "random shapes with fewer triangles are as close as they say, curved" {
+    provide { std.tasks.PoolTasks } { std.test.assert_eq("curved", thinned(.Curved, [4]), "") }
+}
+test "random shapes with fewer triangles are as close as they say, scale" {
+    provide { std.tasks.PoolTasks } { std.test.assert_eq("scale", thinned(.Scale, [4]), "") }
+}
+
+test "the independent judge notices a surface that moved farther than told" {
+    provide { std.tasks.PoolTasks } {
+        let ball = cad.sphere(5.0, .{ tolerance: cad.Tolerance.new(0.02, 8.0)? })?
+        let rough = check.Mesh.parse(ball.with_fewer_triangles(0.4)?.solid.to_stl()?)?
+        let fine = check.Mesh.parse(ball.to_stl()?)?
+        let apart = fine.deviation(rough, 0.1).largest
+        assert apart > 0.2 && apart <= 0.4
+    }
+}
+
+test "a place that stays too far keeps its points, and nothing is refused" {
+    provide { std.tasks.PoolTasks } { std.test.assert_eq("thin", thinned(.Thin, [311]), "") }
+}
+
+test "a gap between two close bodies stays at least half as wide" {
+    provide { std.tasks.PoolTasks } {
+        // the first seeds where the gap closed too far when only opposite faces counted
+        for seed in [141u64, 2934, 0, 1, 2, 3, 4, 5] { std.test.assert_eq("gaps", gap_fault(seed) ?? "", "") }
+    }
+}

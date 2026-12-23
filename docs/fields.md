@@ -140,6 +140,9 @@ stands alone stays, also when an offset leaves little of it.
 
 A step that is refused leaves the field as it was.
 
+A field gives flat faces as many triangles as round ones. [Take most of them
+away](inspect.md#fewer-triangles) before Booleans or an export.
+
 ## Why the surface is sound
 
 Every edge of the grid between material and air gets one point. All cells around
