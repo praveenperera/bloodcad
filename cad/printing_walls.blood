@@ -1,0 +1,156 @@
+namespace cad
+
+/// The shortest way through a wall or across a gap, straight away from the face at `from`
+@derive(Copy) pub struct Span { pub size: f64, pub from: V3, pub to: V3 }
+
+/// Two faces whose overlap is smaller than this, in mm2, only pass each other
+const SPAN_AREA: f64 = 1e-8
+
+/// The thinnest wall of the solid
+///
+/// It measures from every point of every face straight into the material to the face on the other side,
+/// which has to be within `taper` degrees of parallel. So a knife edge sharper than `taper` has a
+/// thickness of 0, and the edges of a box do not count as thin. The answer is exact for the triangles,
+/// not sampled. `None` when no two faces are that close to parallel, as in a pyramid
+pub fn Solid.thinnest_wall(s: Solid, taper: f64 = 30.0) -> Option<Span> fails { InspectError } { s.shortest_span(taper, true)? }
+
+/// The narrowest gap: a slot, the diameter of a hole or the room between two bodies
+///
+/// It measures like `thinnest_wall`, but away from the material. `None` when no two faces look at each
+/// other
+pub fn Solid.narrowest_gap(s: Solid, taper: f64 = 30.0) -> Option<Span> fails { InspectError } { s.shortest_span(taper, false)? }
+
+fn Solid.shortest_span(s: Solid, taper: f64, inward: bool) -> Option<Span> fails { InspectError } {
+    if !(taper >= 0.0 && taper <= 80.0) { fail .BadNumber }
+    let steep = sin_cos_degrees(taper).1
+    let tree = s.tree(0.0)
+    let size = s.bounds().size().len()
+    // a small reach keeps the search near each triangle, and most parts have a short span somewhere
+    let reach = size / 256.0
+    loop {
+        let found = s.span_within(tree, steep, inward, reach)
+        if found is .Some(_) || reach > size { return found }
+        reach *= 4.0
+    }
+}
+
+/// The shortest span up to `reach` long
+fn Solid.span_within(s: Solid, tree: BoxTree, steep: f64, inward: bool, reach: f64) -> Option<Span> {
+    let best: Option<Span> = .None
+    let most = reach
+    let stack: Vec<u64> = []
+    let near: Vec<u64> = []
+    for t in 0..s.triangle_count() {
+        let normal = s.normal(t).unit()
+        if normal.len() == 0.0 { continue }
+        let way = if inward { normal.times(-1.0) } else { normal }
+        let own = s.triangle(t)
+        let box = Bounds.of(own)
+        for p in own { box = box.with(p.plus(way.times(most))) }
+        near.clear()
+        tree.collect(box, mut stack, mut near)
+        near.sort()
+        for u in near {
+            if u == t { continue }
+            let facing = s.normal(u)
+            if facing.dot(normal) > -steep * facing.len() { continue }
+            if span_between(own, normal, way, s.triangle(u), facing) is .Some(x) { if x.size < most {
+                most = x.size
+                best = .Some(x)
+            } }
+        }
+    }
+    best
+}
+
+/// The shortest way from triangle `own` along `way` to triangle `other`
+///
+/// Along the overlap of both, seen along `way`, the distance changes linearly, so it is shortest at a
+/// corner of the overlap
+fn span_between(own: [V3; 3], normal: V3, way: V3, other: [V3; 3], facing: V3) -> Option<Span> {
+    let u = own[1].minus(own[0]).unit()
+    let v = normal.cross(u)
+    let flat = [v2(p.minus(own[0]).dot(u), p.minus(own[0]).dot(v)) for p in own]
+    let overlap: Vec<V2> = [v2(p.minus(own[0]).dot(u), p.minus(own[0]).dot(v)) for p in other]
+    for i in 0..3 {
+        let a = flat[i]
+        let d = flat[(i + 1) % 3].minus(a)
+        let next: Vec<V2> = []
+        for k in 0..overlap.len() {
+            let p = overlap[k]
+            let q = overlap[(k + 1) % overlap.len()]
+            let hp = d.cross(p.minus(a))
+            let hq = d.cross(q.minus(a))
+            if hp >= 0.0 { next.push(p) }
+            if (hp > 0.0 && hq < 0.0) || (hp < 0.0 && hq > 0.0) { next.push(p.plus(q.minus(p).times(hp / (hp - hq)))) }
+        }
+        overlap = move next
+        if overlap.len() < 3 { return .None }
+    }
+    let twice: f64 = 0.0
+    for k in 0..overlap.len() { twice += overlap[k].minus(overlap[0]).cross(overlap[(k + 1) % overlap.len()].minus(overlap[0])) }
+    if twice.abs() / 2.0 <= SPAN_AREA { return .None }
+    let best: Option<Span> = .None
+    for p in overlap {
+        let from = own[0].plus(u.times(p.x)).plus(v.times(p.y))
+        let size = other[0].minus(from).dot(facing) / way.dot(facing)
+        // the other triangle has to lie ahead over the whole overlap, or it belongs to another wall
+        if size < -LEVEL { return .None }
+        if best is .Some(b) { if b.size <= size { continue } }
+        best = .Some(Span { size: size.max(0.0), from, to: from.plus(way.times(size)) })
+    }
+    best
+}
+
+/// A place where the surface of a solid passes through itself, or `None`
+///
+/// Surfaces that only touch do not count. `check` finds the same faults in an STL file with other code
+pub fn Solid.self_crossing(s: Solid) -> Option<V3> {
+    let tree = s.tree(0.0)
+    let stack: Vec<u64> = []
+    let near: Vec<u64> = []
+    for t in 0..s.triangle_count() {
+        let own = s.triangle(t)
+        near.clear()
+        tree.collect(Bounds.of(own), mut stack, mut near)
+        for u in near {
+            if u == t { continue }
+            if deep_crossing(own, s.triangle(u)) is .Some(x) { return .Some(x) }
+        }
+        for h in (3 * t)..(3 * t + 3) { if s.is_folded(h) { return .Some(s.corner(h).plus(s.corner(after(h))).times(0.5)) } }
+    }
+    .None
+}
+
+/// How far a triangle has to reach through another to count as crossing, in mm
+const CROSSING_DEPTH: f64 = 2.0 * SPECK
+
+/// Where an edge of `p` passes through the inside of `q`, well away from every border
+fn deep_crossing(p: [V3; 3], q: [V3; 3]) -> Option<V3> {
+    let (height, n) = height_and_normal(q[0], q[1], q[2])
+    if height <= CROSSING_DEPTH { return .None }
+    for i in 0..3 {
+        let a = p[i]
+        let b = p[(i + 1) % 3]
+        let ha = a.minus(q[0]).dot(n)
+        let hb = b.minus(q[0]).dot(n)
+        if !(ha > CROSSING_DEPTH && hb < -CROSSING_DEPTH || ha < -CROSSING_DEPTH && hb > CROSSING_DEPTH) { continue }
+        let x = a.plus(b.minus(a).times(ha / (ha - hb)))
+        let inside = true
+        for e in 0..3 {
+            let d = q[(e + 1) % 3].minus(q[e]).unit()
+            if n.dot(d.cross(x.minus(q[e]))) <= CROSSING_DEPTH { inside = false }
+        }
+        if inside { return .Some(x) }
+    }
+    .None
+}
+
+/// Whether the triangles at side `h` lie back to back
+fn Solid.is_folded(s: Solid, h: u64) -> bool {
+    let (one, n) = height_and_normal(s.corner(h), s.corner(after(h)), s.corner(before(h)))
+    let g = s.pair[h]
+    let (other, m) = height_and_normal(s.corner(g), s.corner(after(g)), s.corner(before(g)))
+    if one <= CROSSING_DEPTH || other <= CROSSING_DEPTH || n.dot(m) >= 0.0 { return false }
+    s.corner(before(g)).minus(s.corner(h)).dot(n).abs() <= SPECK && s.corner(before(h)).minus(s.corner(h)).dot(m).abs() <= SPECK
+}
