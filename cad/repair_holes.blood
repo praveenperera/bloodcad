@@ -24,11 +24,16 @@ fn RepairBench.fill_holes(mut b: RepairBench, widest: f64) fails { InspectError 
         if flat {
             // a missing ring has a second border inside the first, and the cover must leave that open
             let loops: Vec<Vec<u64>> = [rim.ids.clone()]
+            let within: Vec<u64> = []
             for i in 0..rims.len() {
-                if done[i] || rims[i].turn.dot(normal) >= 0.0 { continue }
+                if i == o.1 { continue }
                 let level_too = rims[i].ids.all { k => (b.points[k].dot(normal) - level).abs() <= FACE_FLAT }
-                if !level_too { continue }
-                if !b.rim_surrounds(rim.ids, normal, b.points[rims[i].ids[0]]) { continue }
+                if level_too && b.rim_surrounds(rim.ids, normal, rims[i].ids) { within.push(i) }
+            }
+            for i in within {
+                if done[i] || rims[i].turn.dot(normal) >= 0.0 { continue }
+                // a rim farther in belongs to the next ring
+                if within.any({ k => k != i && b.rim_surrounds(rims[k].ids, normal, rims[i].ids) }) { continue }
                 done[i] = true
                 loops.push(rims[i].ids.clone())
             }
@@ -102,9 +107,18 @@ fn simple_loops(walk: [u64]) -> Vec<Vec<u64>> {
     out
 }
 
-/// Whether a point in the plane of a rim lies inside it
-fn RepairBench.rim_surrounds(b: RepairBench, ids: [u64], normal: V3, p: V3) -> bool {
-    let q = drop_axis(p, normal)
+/// Whether a rim lies inside another one in the same plane. They may share points, but do not cross
+fn RepairBench.rim_surrounds(b: RepairBench, ids: [u64], normal: V3, inner: [u64]) -> bool {
+    // the middle of a side is off the other rim, unless both run along it
+    let shared: Set<u64> = Set.new()
+    for i in ids { shared.insert(i) }
+    let q = drop_axis(b.points[inner[0]].plus(b.points[inner[1]]).times(0.5), normal)
+    for i in inner {
+        if !shared.contains(i) {
+            q = drop_axis(b.points[i], normal)
+            break
+        }
+    }
     let inside = false
     for i in 0..ids.len() {
         let x = drop_axis(b.points[ids[i]], normal)
@@ -131,27 +145,40 @@ fn RepairBench.cover_flat(mut b: RepairBench, loops: [Vec<u64>], normal: V3) {
     for c in weave.corners { b.corners.push(c) }
 }
 
-/// Covers a bent rim with the triangles that have the least area together
+/// A triangle of a cover that is lower than this counts as flat, in mm. Coordinates in a file keep about
+/// 0.00002 mm at the edge of a large part
+const FLAT_COVER: f64 = 1e-4
+
+/// Covers a bent rim with the fewest flat triangles, and among those covers with the least area
 fn RepairBench.cover_bent(mut b: RepairBench, ids: [u64]) {
     let n = ids.len()
-    // cost[i * n + k] is the least area of a cover over corners i to k, and split the corner it uses
+    // cost[i * n + k] is the least area of a cover over corners i to k, flat counts its flat triangles, and
+    // split is the corner it uses
     let cost: Vec<f64> = Vec.filled(n * n, 0.0)
+    let flat: Vec<u64> = Vec.filled(n * n, 0u64)
     let split: Vec<u64> = Vec.filled(n * n, 0u64)
     for span in 2..n {
         for i in 0..(n - span) {
             let k = i + span
             let best: f64 = std.f64.INFINITY
+            let fewest = n
             let p = b.points[ids[i]]
             let q = b.points[ids[k]]
             for j in (i + 1)..k {
-                let area = b.points[ids[j]].minus(p).cross(q.minus(p)).len()
+                let r = b.points[ids[j]]
+                let area = r.minus(p).cross(q.minus(p)).len()
+                let longest = q.minus(p).len().max(r.minus(p).len()).max(q.minus(r).len())
+                // without the free ride for three points in a line, which no file can hold
+                let low = flat[i * n + j] + flat[j * n + k] + if area <= FLAT_COVER * longest { 1u64 } else { 0 }
                 let total = cost[i * n + j] + cost[j * n + k] + area
-                if total < best {
+                if low < fewest || low == fewest && total < best {
                     best = total
+                    fewest = low
                     split[i * n + k] = j
                 }
             }
             cost[i * n + k] = best
+            flat[i * n + k] = fewest
         }
     }
     let open: Vec<(u64, u64)> = [(0u64, n - 1)]

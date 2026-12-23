@@ -245,3 +245,103 @@ test "touching bodies with a hole beside the contact are refused" {
     }
     assert (try Mesh.from_places(places)?.repair()).err() == .Some(InspectError.BranchingEdge)
 }
+
+/// Leaves out the triangles that lie flat at height `z`
+fn topless(s: Solid, z: f64) -> Mesh fails { ShapeError } {
+    let skip = [t for t in 0..s.triangle_count() if s.triangle(t).all { p => near(p.z, z, 1e-9) }]
+    repair_input(s, skip, [])?
+}
+
+test "rims within rims get a ring each, and the bore stays open" {
+    // two walls around a bore, on one floor
+    let moat = cut(box(8.0, 8.0, 5.0, .Center(v3(0.0, 0.0, 0.5)))?, centered(6.0, 6.0, 9.0)?)?
+    let cup = cut(cut(centered(10.0, 10.0, 6.0)?, moat)?, box(4.0, 4.0, 5.0, .Center(v3(0.0, 0.0, 0.5)))?)?
+    let high = cup.bounds().high.z
+    let r = topless(cup, high)?.repair(.{ largest_hole: 100.0 })?
+    assert whole(r) && near(r.solid.volume(), cup.volume(), 1e-9) && near(r.solid.area(), cup.area(), 1e-9)
+    let areas = [h.area for h in r.report.holes]
+    assert areas.len() == 2 && near(areas[0], 36.0, 1e-9) && near(areas[1], 20.0, 1e-9)
+}
+
+test "a patch missing from a drum is covered without flat triangles" {
+    let points: Vec<V3> = [v3(0.0, 0.0, 0.0), v3(0.0, 0.0, 12.0)]
+    for row in 0..7 { for i in 0..16 {
+        let (s, c) = sin_cos_degrees(22.5 * i.to_f64())
+        points.push(v3(8.0 * c, 8.0 * s, 2.0 * row.to_f64()))
+    } }
+    for wide in 2..5u64 {
+        let corners: Vec<u64> = []
+        for i in 0..16u64 {
+            let k = (i + 1) % 16
+            for c in [0u64, 2 + k, 2 + i, 1, 98 + i, 98 + k] { corners.push(c) }
+            for row in 0..6u64 {
+                if i < wide && row >= 1 && row < 5 { continue }
+                let (a, b) = (2 + 16 * row + i, 2 + 16 * row + k)
+                for c in [a, b, b + 16, a, b + 16, a + 16] { corners.push(c) }
+            }
+        }
+        let r = Mesh.new(points.clone(), move corners)?.repair(.{ largest_hole: 30.0 })?
+        assert whole(r) && r.report.holes.len() == 1
+        // a flat cover from rim to rim is the least that can be, and the drum is the most
+        let drum = 16.0 * 32.0 * sin_cos_degrees(22.5).0 * 12.0
+        assert r.solid.volume() < drum && r.solid.volume() > drum * 0.8
+        assert (try r.solid.to_stl()) is .Ok(_)
+    }
+}
+
+test "a cavity that touches the outside from within stays a cavity" {
+    let block = cube(6.0, 0.0, 0.0, 0.0)?
+    let turn = Affine.turn(28.0, Axis { direction: Direction.new(v3(3.0, 1.0, 2.0))? })
+    // with the tip at an edge, at a corner and on a face
+    for tip in [v3(3.0, 3.0, 0.4), v3(3.0, 3.0, 3.0), v3(3.0, 0.3, 0.4)] {
+        let p = [tip, v3(1.0, 1.0, 0.0), v3(1.0, 0.0, 1.0), v3(0.0, 0.5, -0.5)]
+        let six = p[1].minus(p[0]).dot(p[2].minus(p[0]).cross(p[3].minus(p[0])))
+        // the four sides, first the one across from the tip, then those at the tip
+        for first in 0..4u64 {
+            let sides: Vec<[u64; 3]> = [[1, 2, 3], [0, 3, 2], [0, 1, 3], [0, 2, 1]]
+            let points = [block.corner(h) for h in 0..36]
+            for i in 0..4 {
+                let c = sides[(first + i) % 4]
+                // facing into the cavity
+                let ids = if six > 0.0 { [c[0], c[2], c[1]] } else { [c[0], c[1], c[2]] }
+                for k in ids { points.push(p[k]) }
+            }
+            for m in [Affine.identity(), turn] {
+                let places: Vec<[V3; 3]> = [[m.point(points[3 * t]), m.point(points[3 * t + 1]), m.point(points[3 * t + 2])] for t in 0..16]
+                let r = Mesh.from_places(places)?.repair()?
+                assert whole(r) && near(r.solid.volume(), 216.0 - six.abs() / 6.0, 1e-9)
+                assert r.report.is_unchanged() && r.solid.bodies().len() == 1
+            }
+        }
+    }
+}
+
+test "only bodies that overlap are joined" {
+    let far = cube(2.0, 50.0, 0.0, 0.0)?
+    let r = heap([cube(2.0, 0.0, 0.0, 0.0)?, far.clone(), cube(2.0, 2.0, 0.0, 0.0)?, cube(2.0, 51.0, 0.5, 0.25)?])?.repair()?
+    assert whole(r) && r.report.joined == 1 && near(r.solid.volume(), 32.0 - 1.0 * 1.5 * 1.75, 1e-9)
+    let bodies = r.solid.bodies()
+    assert bodies.len() == 3 && near(bodies[0].volume(), 8.0, 1e-9)
+}
+
+test "the report counts each turned triangle once" {
+    let s = cube(4.0, 0.0, 0.0, 0.0)?
+    let r = repair_input(s, [], [0, 1, 2, 3, 4, 5, 6, 7])?.repair()?
+    assert whole(r) && r.report.flipped == 8
+    // a large cube inside out beside a small one that is right
+    let small = cube(1.0, 9.0, 0.0, 0.0)?
+    let mixed = heap([s.clone(), small.clone()])?
+    let corners = mixed.corners().to_vec()
+    for t in 0..12 { corners.swap(3 * t + 1, 3 * t + 2) }
+    let two = Mesh.new(mixed.points().to_vec(), move corners)?.repair()?
+    assert whole(two) && two.report.flipped == 12 && near(two.solid.volume(), 65.0, 1e-9)
+}
+
+test "touching bodies on common points need no repair" {
+    let places: Vec<[V3; 3]> = []
+    for s in [cube(2.0, 0.0, 0.0, 0.0)?, cube(2.0, 2.0, 0.0, 0.0)?] { for t in 0..12 { places.push(s.triangle(t)) } }
+    let m = Mesh.from_places(places)?
+    assert m.faults().crowded_edges > 0
+    let r = m.repair()?
+    assert whole(r) && r.report.was_closed && r.report.is_unchanged() && r.solid.bodies().len() == 2
+}

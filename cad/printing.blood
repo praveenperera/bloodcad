@@ -161,9 +161,8 @@ pub fn Solid.bodies(s: Solid) -> Vec<Solid> {
         if volume[i] > 0.0 { continue }
         // a cavity belongs to the smallest body around it
         let smallest: f64 = std.f64.INFINITY
-        let p = parts[i].corner(0)
         for k in 0..count {
-            if volume[k] <= 0.0 || volume[k] >= smallest || parts[k].winding_at(p) < 0.5 { continue }
+            if volume[k] <= 0.0 || volume[k] >= smallest || parts[k].turns_around(parts[i]) < 1 { continue }
             smallest = volume[k]
             owner[i] = k
         }
@@ -175,6 +174,34 @@ pub fn Solid.bodies(s: Solid) -> Vec<Solid> {
         out.push(s.body_part(mine))
     }
     out
+}
+
+/// Points of a surface that `turns_around` looks at
+const SURFACE_SPOTS: u64 = 64
+
+/// How many times `s` closes around the surface `inner`, which may touch it but not cross it. Negative for a
+/// surface that faces inward
+///
+/// On a contact the number is somewhere between two whole ones, or rounding picks one of them. So it is taken
+/// where `inner` is the farthest from `s`
+fn Solid.turns_around(s: Solid, inner: Solid) -> i64 {
+    if !s.bounds().touches(inner.bounds()) { return 0 }
+    let tree = s.tree(0.0)
+    let count = inner.triangle_count()
+    let tries = std.num.min(count, SURFACE_SPOTS)
+    let spot = inner.corner(0)
+    let farthest: f64 = -1.0
+    for k in 0..tries {
+        let t = inner.triangle(k * count / tries)
+        for p in [t[0], t[1], t[2], t[0].plus(t[1]).plus(t[2]).times(1.0 / 3.0)] {
+            let gap = s.nearest_point(tree, p).minus(p).len()
+            if gap > farthest {
+                farthest = gap
+                spot = p
+            }
+        }
+    }
+    s.winding_at(spot).round().to_i64()
 }
 
 /// The triangles marked in `keep`, which have to be whole surfaces

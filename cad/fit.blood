@@ -247,17 +247,22 @@ pub fn DistanceQuery.between(q: DistanceQuery, other: Solid) -> Closest {
 /// The point of the prepared surface closest to `p`
 pub fn DistanceQuery.nearest(q: DistanceQuery, p: V3) -> V3 fails { InspectError } {
     if !p.in_reach() { fail .BadNumber }
+    q.solid.nearest_point(q.tree, p)
+}
+
+/// The point of the surface closest to `p`. `tree` holds its triangles
+fn Solid.nearest_point(s: Solid, tree: BoxTree, p: V3) -> V3 {
     let probe = Bounds { low: p, high: p }
     let best = std.f64.INFINITY
     let at = p
     let stack: Vec<u64> = [0]
     while stack.try_pop() is .Some(i) {
-        let node = q.tree.nodes[i]
+        let node = tree.nodes[i]
         if node.bounds.gap2(probe) >= best { continue }
         match node.kind {
             .Leaf { first, count } => {
                 for k in first..(first + count) {
-                    let t = q.solid.triangle(q.tree.order[k])
+                    let t = s.triangle(tree.order[k])
                     let x = closest_on_triangle(p, t[0], t[1], t[2])
                     let d = x.minus(p).dot(x.minus(p))
                     if d < best {
@@ -267,7 +272,7 @@ pub fn DistanceQuery.nearest(q: DistanceQuery, p: V3) -> V3 fails { InspectError
                 }
             }
             .Branch { right } => {
-                let near_left = q.tree.nodes[i + 1].bounds.gap2(probe) <= q.tree.nodes[right].bounds.gap2(probe)
+                let near_left = tree.nodes[i + 1].bounds.gap2(probe) <= tree.nodes[right].bounds.gap2(probe)
                 stack.push(if near_left { right } else { i + 1 })
                 stack.push(if near_left { i + 1 } else { right })
             }

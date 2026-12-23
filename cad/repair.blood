@@ -26,7 +26,8 @@ pub struct RepairReport {
     pub copies: u64
     /// Open edges that were cut in two, because a point of the other side lies on them
     pub split_edges: u64
-    /// Triangles that were turned over to face like their neighbors or away from the material
+    /// Given triangles that face the other way in the result, to match their neighbors or to face away from
+    /// the material
     pub flipped: u64
     pub holes: Vec<FilledHole>
     pub dropped: Vec<DroppedPiece>
@@ -81,6 +82,18 @@ pub fn MeshFaults.is_clean(f: MeshFaults) -> bool {
     f == MeshFaults { open_edges: 0, crowded_edges: 0, turned_edges: 0, collapsed: 0 }
 }
 
+/// Whether no triangle uses a point twice, and as many sides run each way along every edge
+///
+/// Bodies that touch can share an edge, which then has four triangles or more
+fn is_closed(corners: [u64]) -> bool {
+    for t in 0..(corners.len() / 3) { if is_collapsed(corners, t) { return false } }
+    let closed = true
+    edge_sides(corners).for_each { key, sides =>
+        if 2 * [h for h in sides if corners[h] == key.0].len() != sides.len() { closed = false }
+    }
+    closed
+}
+
 fn is_collapsed(corners: [u64], t: u64) -> bool {
     corners[3 * t] == corners[3 * t + 1] || corners[3 * t + 1] == corners[3 * t + 2] || corners[3 * t + 2] == corners[3 * t]
 }
@@ -125,8 +138,9 @@ pub fn Mesh.repair(m: Mesh, options: RepairOptions = RepairOptions {}) -> Repair
         points: m.points.clone(), corners: m.corners.clone(),
         report: RepairReport {
             welded: 0, farthest_move: 0.0, collapsed: 0, copies: 0, split_edges: 0, flipped: 0, holes: [], dropped: [], joined: 0,
-            was_closed: m.faults().is_clean(), volume_before: 0.0, volume_after: 0.0, area_before: 0.0, area_after: 0.0,
+            was_closed: is_closed(m.corners), volume_before: 0.0, volume_after: 0.0, area_before: 0.0, area_after: 0.0,
         },
+        turned: [],
     }
     bench.report.volume_before = bench.volume()
     bench.report.area_before = bench.area()
@@ -141,8 +155,12 @@ pub fn Mesh.repair(m: Mesh, options: RepairOptions = RepairOptions {}) -> Repair
     bench.face_alike()?
     bench.fill_holes(options.largest_hole)?
     let whole = bench.closed()?
-    let kept = whole.without_specks(options.smallest_piece, mut bench.report)?
-    let solid = kept.faced_outward(mut bench.report).with_bodies_joined(mut bench.report)?
+    // the covers of holes come last, and nothing of them was turned
+    while bench.turned.len() < whole.triangle_count() { bench.turned.push(.None) }
+    let kept = whole.without_specks(options.smallest_piece, mut bench.report, mut bench.turned)?
+    let solid = kept.faced_outward(mut bench.turned)
+    bench.report.flipped = [t for t in bench.turned if t == .Some(true)].len()
+    solid = solid.with_bodies_joined(mut bench.report)?
     if solid.self_crossing() is .Some(_) { fail .CrossesItself }
     if !solid.has_outside_out() { fail .Misfacing }
     let RepairBench { report, .. } = move bench
@@ -151,8 +169,9 @@ pub fn Mesh.repair(m: Mesh, options: RepairOptions = RepairOptions {}) -> Repair
     Repaired { solid, report }
 }
 
-/// Triangles under repair
-struct RepairBench { points: Vec<V3>, corners: Vec<u64>, report: RepairReport }
+/// Triangles under repair. `turned` tells for each one whether it faces the other way than it was given, from
+/// `face_alike` on. A cover of a hole was not given and has `None`
+struct RepairBench { points: Vec<V3>, corners: Vec<u64>, report: RepairReport, turned: Vec<Option<bool>> }
 
 fn RepairBench.at(b: RepairBench, h: u64) -> V3 { b.points[b.corners[h]] }
 
@@ -393,13 +412,11 @@ fn RepairBench.face_alike(mut b: RepairBench) fails { InspectError } {
             }
         }
         for t in surface {
-            if (turned[t] == .Some(true)) == (changed <= kept) {
-                b.report.flipped += 1
-                turned[t] = .Some(true)
-            } else { turned[t] = .Some(false) }
+            turned[t] = .Some((turned[t] == .Some(true)) == (changed <= kept))
         }
     }
     for t in 0..count { if turned[t] == .Some(true) { b.corners.swap(3 * t + 1, 3 * t + 2) } }
+    b.turned = turned
 }
 
 /// Pairs the sides along every edge. `None` for a side without a partner
@@ -461,7 +478,7 @@ fn RepairBench.closed(b: RepairBench) -> Solid fails { InspectError } {
 }
 
 /// Leaves out surfaces that enclose next to nothing
-fn Solid.without_specks(move s: Solid, least: f64, mut report: RepairReport) -> Solid fails { InspectError } {
+fn Solid.without_specks(move s: Solid, least: f64, mut report: RepairReport, mut turned: Vec<Option<bool>>) -> Solid fails { InspectError } {
     let (shell, count) = s.shells()
     let volume: Vec<f64> = Vec.filled(count, 0.0)
     let area: Vec<f64> = Vec.filled(count, 0.0)
@@ -484,16 +501,17 @@ fn Solid.without_specks(move s: Solid, least: f64, mut report: RepairReport) -> 
     }
     if !gone.contains(false) { fail .Nothing }
     let keep = [!gone[i] for i in shell]
+    turned = [turned[t] for t in 0..keep.len() if keep[t]]
     s.body_part(keep)
 }
 
 /// Turns over surfaces that face inward without lying inside a body, or everything if that is inside out
-fn Solid.faced_outward(move s: Solid, mut report: RepairReport) -> Solid {
+fn Solid.faced_outward(move s: Solid, mut turned: Vec<Option<bool>>) -> Solid {
     let (shell, count) = s.shells()
     if s.volume() < 0.0 {
-        report.flipped += s.triangle_count()
         let all: Vec<bool> = Vec.filled(count, true)
         s = s.turned_over(shell, all)
+        turned = turned_back(turned, shell, all)
     }
     let parts: Vec<Solid> = []
     for i in 0..count {
@@ -504,17 +522,21 @@ fn Solid.faced_outward(move s: Solid, mut report: RepairReport) -> Solid {
     for i in 0..count {
         let inward = parts[i].volume() < 0.0
         if inward {
-            let p = parts[i].corner(0)
             // a surface that faces inward belongs inside another, whichever way that one faces
             let depth: u64 = 0
-            for k in 0..count { if k != i && parts[k].winding_at(p).abs() > 0.5 { depth += 1 } }
+            for k in 0..count { if k != i && parts[k].turns_around(parts[i]) != 0 { depth += 1 } }
             inward = depth % 2 == 0
         }
         flip.push(inward)
     }
     if !flip.contains(true) { return s }
-    for i in shell { if flip[i] { report.flipped += 1 } }
+    turned = turned_back(turned, shell, flip)
     s.turned_over(shell, flip)
+}
+
+/// The notes on turned triangles after the surfaces that `flip` marks turned over once more
+fn turned_back(turned: [Option<bool>], shell: [u64], flip: [bool]) -> Vec<Option<bool>> {
+    [if turned[t] is .Some(was) { .Some(was != flip[shell[t]]) } else { .None } for t in 0..turned.len()]
 }
 
 /// Turns over the surfaces that `flip` marks
@@ -537,25 +559,44 @@ fn Solid.turned_over(s: Solid, shell: [u64], flip: [bool]) -> Solid {
 fn Solid.with_bodies_joined(move s: Solid, mut report: RepairReport) -> Solid fails { InspectError } {
     let bodies = s.bodies()
     if bodies.len() == 1 { return s }
-    let shared = false
+    // bodies that hang together through overlaps have the same group, which is the lowest number among them
+    let group = Vec.from_fn<u64>(bodies.len()) { i => i }
+    let boxes = [b.bounds() for b in bodies]
     for i in 0..bodies.len() {
         for j in (i + 1)..bodies.len() {
-            if !shared && bodies[i].bounds().touches(bodies[j].bounds()) { shared = fit(bodies[i], bodies[j]) is .Overlaps(_) }
+            if group[i] == group[j] || !boxes[i].touches(boxes[j]) || !(fit(bodies[i], bodies[j]) is .Overlaps(_)) { continue }
+            let (low, high) = (std.num.min(group[i], group[j]), std.num.max(group[i], group[j]))
+            group = [if g == high { low } else { g } for g in group]
         }
     }
-    if !shared { return s }
-    // a Boolean cannot mend a body that is broken itself
-    for b in bodies { if b.self_crossing() is .Some(_) { fail .CrossesItself } }
-    let all = bodies[0].clone()
-    for i in 1..bodies.len() {
-        let next = try union(all, bodies[i])
-        match move next {
-            .Ok(both) => { all = both }
-            .Err(e) => { if e == .Nothing { fail .Nothing } else { fail .CrossesItself } }
+    let points: Vec<V3> = []
+    let corners: Vec<u64> = []
+    let pair: Vec<u64> = []
+    let any = false
+    for first in 0..bodies.len() {
+        let members = [i for i in 0..bodies.len() if group[i] == first]
+        if members.len() == 0 { continue }
+        let one = bodies[first].clone()
+        if members.len() > 1 {
+            any = true
+            // a Boolean cannot mend a body that is broken itself
+            for i in members { if bodies[i].self_crossing() is .Some(_) { fail .CrossesItself } }
+            for i in members {
+                if i == first { continue }
+                let next = try union(one, bodies[i])
+                match move next {
+                    .Ok(both) => { one = both }
+                    .Err(e) => { if e == .Nothing { fail .Nothing } else { fail .CrossesItself } }
+                }
+            }
+            report.joined += members.len() - one.bodies().len()
         }
+        // the groups are clear of each other or only touch, so their surfaces stand side by side
+        for g in one.pair { pair.push(g + corners.len()) }
+        for c in one.corners { corners.push(c + points.len()) }
+        for p in one.points { points.push(p) }
     }
-    report.joined += bodies.len() - all.bodies().len()
-    all
+    if any { Solid.from_sides(points, corners, pair) } else { s }
 }
 
 /// The same solid with fewer triangles. brepjs calls this `simplify`

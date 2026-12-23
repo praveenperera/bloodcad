@@ -67,7 +67,8 @@ of its own too:
 
 - `thinnest_wall` and `narrowest_gap` measure from every point of every face straight
   across to a face that is parallel to within 30 degrees. The answer is exact for the
-  triangles, not sampled. A knife edge sharper than 30 degrees has a thickness of 0
+  triangles, not sampled. A knife edge sharper than 30 degrees has a thickness of 0.
+  Where the way leads out through a steeper face, nothing is measured
 - `bed_fit`, `bed_contact`, `first_layer_area`, `section_area`, `overhang`, `bodies`,
   `self_crossing`
 
@@ -82,7 +83,8 @@ A part of 127,000 triangles takes about half a second per check, and 1.1 for
 
 `Mesh.repair` turns an imported mesh into a solid. It welds open borders, drops
 doubled and collapsed triangles, turns triangles that face the wrong way, closes
-holes and joins bodies that run into each other. `Repaired.report` lists every
+holes and joins bodies that run into each other. Bodies that only touch stay apart,
+and a cavity stays open, even one that touches the outside. `Repaired.report` lists every
 change: each hole with its size, each dropped piece with its volume, and the volume
 and area before and after.
 
@@ -101,6 +103,13 @@ at `holes` in the report when a file had wide ones.
 `Solid.painted()` gives a solid that carries colors and tags on its faces.
 `Painted.moved`, `union`, `cut` and `intersect` keep them, and a cut face looks like
 the tool. `triangle_colors` gives one color per triangle for a file writer.
+
+The result has the color of the first part as a whole, and faces without any color take
+it. When the first part has none, its faces stay without one.
+
+The border between two colors can leave slivers in a flat face. In rare cases `to_stl`
+then refuses the solid, although it writes the same shape without colors.
+`Solid.simplified` drops the borders.
 
 Where flush faces of two parts overlap, the first part wins. If such faces agree only
 up to rounding, as after a turn, a triangle can reach over the border between two
