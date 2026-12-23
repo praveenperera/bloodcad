@@ -116,7 +116,7 @@ test "bodies of one part are drawn apart, each in the color of its filament" {
         let to = list.find("\"print_transform\"") ?? 0
         std.sys.Fs.write("parts.json", std.bytes.of_str("${list[0..from]}\"bodies\": $bodies, ${list[to..]}"))?
         let all = load(Request.parse([".", "-o", "a.png"])?)?.0
-        assert [l.name.clone() for l in all] == ["one-left", "one-right", "two"]
+        assert [l.name.clone() for l in all] == ["one.left", "one.right", "two"]
         assert all[0].color == .Some(rgb(30, 144, 255)) && all[1].color.is_none() && all[2].color.is_none()
         assert all[1].mesh.extent().high.x == 20.0
         assert [l.owner.clone() for l in all] == [.Some("one"), .Some("one"), .None]
@@ -140,10 +140,36 @@ test "bodies of one part are drawn apart, each in the color of its filament" {
         assert found == 1 && side.len() > 0.0
         std.sys.Fs.write("parts.json", std.bytes.of_str("${list[0..from]}\"bodies\": ${bodies.replace(place, red.replace("\"count\": 2", "\"count\": 3"))}, ${list[to..]}"))?
         let outside = try { let _ = load(Request.parse([".", "-o", "a.png"])?)?; "" } catch { FolderError.BadFaces { name } => name, _ => ? }
-        assert outside == "one-left"
+        assert outside == "one.left"
         std.sys.Fs.write("parts.json", std.bytes.of_str("${list[0..from]}\"bodies\": ${bodies.replace("#1e90FF", "blue")}, ${list[to..]}"))?
         let refused = try { let _ = load(Request.parse([".", "-o", "a.png"])?)?; false } catch { FolderError.NotParts => true, _ => ? }
         assert refused
+    }
+}
+
+test "faces keep their triangles when the mesh leaves some out" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null } {
+        let (cube, two) = (cube(10.0, 0.0).stl(), cube(20.0, 0.0).stl())
+        // a triangle whose corners are all one, before the others
+        let one: Vec<u8> = cube[0..84].to_vec()
+        one[80] = 13
+        for _ in 0..50u64 { one.push(0) }
+        for b in cube[84..cube.len()] { one.push(b) }
+        std.sys.Fs.write("one.stl", one)?
+        std.sys.Fs.write("two.stl", two)?
+        let list = list_of(one, two)
+        let red = "{\"material\": {\"slot\": 3, \"color\": \"#C01020\"}, \"first\": FIRST, \"count\": COUNT}"
+        let marked = list.replace("\"mesh\": \"one.stl\",", "\"mesh\": \"one.stl\", \"faces\": [FACES],")
+        let last = red.replace("FIRST", "11").replace("COUNT", "2")
+        std.sys.Fs.write("parts.json", std.bytes.of_str(marked.replace("FACES", last)))?
+        let faces = load(Request.parse([".", "-o", "a.png"])?)?.0[0].faces.clone()
+        assert faces.len() == 1 && faces[0].first == 10 && faces[0].count == 2
+        // twice the same triangles, and one behind the end
+        for wrong in ["$last, $last", red.replace("FIRST", "12").replace("COUNT", "2")] {
+            std.sys.Fs.write("parts.json", std.bytes.of_str(marked.replace("FACES", wrong)))?
+            let refused = try { let _ = load(Request.parse([".", "-o", "a.png"])?)?; "" } catch { FolderError.BadFaces { name } => name, _ => ? }
+            assert refused == "one"
+        }
     }
 }
 

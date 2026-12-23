@@ -133,7 +133,8 @@ priv fn Project.assembly_file(p: Project) -> File fails { Error } {
         for part in plate.parts {
             for body in part.bodies {
                 count += 1
-                let name = if part.bodies.len() == 1 { "${part.id.text}" } else { "${part.id.text}-${body.id.text}" }
+                // no id has a dot, so this is never the name of another part
+                let name = if part.bodies.len() == 1 { "${part.id.text}" } else { "${part.id.text}.${body.id.text}" }
                 p.push_mesh(mut model, count, name, body, .None, false)
                 push_component(mut components, count, part.in_assembly)
                 push_body_name(mut part_names, count, name, slot_mark("   ", body))

@@ -127,7 +127,7 @@ check(!existsSync(join(folder, `plate-${source.plates.length + 1}.3mf`)), `there
 const file = read3mf(join(folder, "assembly.3mf"));
 checkFile("assembly.3mf", file);
 const whole = file.objects.get(file.items[0].id)!;
-const order = source.plates.flatMap((plate) => plate.parts.flatMap((id) => bodies.get(id)!.map((body) => ({ body, id, name: body.key.replace(".", "-") }))));
+const order = source.plates.flatMap((plate) => plate.parts.flatMap((id) => bodies.get(id)!.map((body) => ({ body, id, name: body.key }))));
 const names = order.map(({ name }) => name);
 check(file.items.length === 1 && whole.name === "assembly" && whole.components.map((c) => file.objects.get(c.id)!.name).join() === names.join(), `assembly.3mf: one object made of ${names.join(", ")}`);
 check(whole.components.every((c, i) => same(c.transform, part(order[i].id).assembly_transform, 1e-9)), "assembly.3mf: each part has its assembly transform");

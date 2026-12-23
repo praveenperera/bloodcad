@@ -86,7 +86,7 @@ smaller than a hundredth of the space where both parts could meet. The volume is
 estimate.
 
 A folder with `parts.json`, as described in [printing.md](printing.md), is shown
-assembled. Bodies of one part have names such as `sign-letters`, and a part or body
+assembled. Bodies of one part have names such as `sign.letters`, and a part or body
 whose filament has a color is drawn in it, and so is a face with a filament of its own.
 With `--plate 1` you see the parts of that plate on their bed, and a warning if they run
 off it, float above it or reach below it. The bodies of a part count as a whole here:

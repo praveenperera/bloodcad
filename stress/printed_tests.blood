@@ -80,7 +80,7 @@ test "letters in a second color reach a 3MF file and come back with their filame
         ]
         let project = print.Project.new("signs", print.Bed.new(256.0, 256.0)?, [print.Plate.new("a", parts)?, print.Plate.new("b", on_top)?])?
         let written = project.threemf_files()?
-        for (at, names) in [(0u64, "plate text plate text"), (1, "plate text"), (3, "inlay-plate inlay-text raised-plate raised-text")] {
+        for (at, names) in [(0u64, "plate text plate text"), (1, "plate text"), (3, "inlay.plate inlay.text raised.plate raised.text")] {
             let back = files.read_threemf(written[at].bytes())?
             assert std.text.join([p.name.clone() for p in back.parts], " ") == names
             let whole = plate.volume()

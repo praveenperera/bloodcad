@@ -36,18 +36,30 @@ fails { std.sys.IoError, NamedMeshError, FolderError, std.Malformed, std.json.Ba
         if !is_rigid(p.print_transform) || !is_rigid(p.assembly_transform) { fail FolderError.BadPlace { name: p.id.clone() } }
         let bodies: Vec<Loaded> = []
         for b in p.body_files()? {
-            let name = if p.bodies.is_some() { "${p.id}-${b.id}" } else { p.id.clone() }
+            let name = if p.bodies.is_some() { "${p.id}.${b.id}" } else { p.id.clone() }
             let bytes = std.sys.Fs.read(std.path.join(folder, b.mesh))?
             if hex(std.crypto.sha256(bytes)) != b.sha256 { fail FolderError.ChangedMesh { name } }
             let color: Option<Color> = if b.material is .Some(m) { m.shown()? } else { .None }
             let mesh = named(name, try Mesh.from_stl(bytes))?
             let faces: Vec<FaceColor> = []
-            // the numbers count the triangles of the file, so the mesh must have kept them all
-            let count = mesh.triangle_count()
-            if b.faces.is_some() && 3 * count != named(name, try stl_points(bytes))?.len() { fail FolderError.BadFaces { name } }
-            for f in b.faces ?? [] {
-                if f.first > count || f.count > count - f.first { fail FolderError.BadFaces { name } }
-                if f.material.shown()? is .Some(c) { faces.push(FaceColor { first: f.first, count: f.count, color: c }) }
+            if b.faces is .Some(list) {
+                // the numbers count the triangles of the file, and the mesh leaves out those without a size
+                let points = named(name, try stl_points(bytes))?
+                let (end, t, left): (u64, u64, u64) = (0, 0, 0)
+                for f in list {
+                    if f.first < end || f.first > points.len() / 3 || f.count > points.len() / 3 - f.first { fail FolderError.BadFaces { name } }
+                    while t < f.first {
+                        if has_size(points, t) { left += 1 }
+                        t += 1
+                    }
+                    let first = left
+                    end = f.first + f.count
+                    while t < end {
+                        if has_size(points, t) { left += 1 }
+                        t += 1
+                    }
+                    if f.material.shown()? is .Some(c) { faces.push(FaceColor { first, count: left - first, color: c }) }
+                }
             }
             bodies.push(Loaded { mesh, name, owner: if p.bodies.is_some() { .Some(p.id.clone()) } else { .None }, color, faces })
         }
@@ -55,6 +67,13 @@ fails { std.sys.IoError, NamedMeshError, FolderError, std.Malformed, std.json.Ba
     }
     PartSet { model: list.model ?? "project", bed: Bed.new(list.bed_mm.width, list.bed_mm.depth), items, plates: list.plates.clone() }
 }
+
+/// Whether a triangle has three corners, or else `Mesh.from_triangles` leaves it out
+fn has_size(points: [Point], t: u64) -> bool {
+    let (a, b, c) = (points[3 * t], points[3 * t + 1], points[3 * t + 2])
+    !(same_place(a, b) || same_place(b, c) || same_place(c, a))
+}
+fn same_place(a: Point, b: Point) -> bool { a.x == b.x && a.y == b.y && a.z == b.z }
 
 fn PartFile.body_files(p: PartFile) -> Vec<BodyFile> fails { FolderError } {
     match (p.mesh, p.sha256, p.bodies) {

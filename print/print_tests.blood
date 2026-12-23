@@ -467,7 +467,7 @@ test "filaments go into the files for OrcaSlicer and for other programs" {
     let plate = text_in(files[1], "3D/3dmodel.model")?
     assert !plate.contains("orca") && plate.contains("<basematerials id=\"1\">") && text_in(files[1], "Metadata/model_settings.config")?.contains("extruder")
     let whole = text_in(files[3], "3D/3dmodel.model")?
-    assert whole.contains("name=\"badge-bar\" pid=\"1\" pindex=\"1\">") && whole.contains("<component objectid=\"3\" transform=\"1 0 0 0 1 0 0 0 1 0 0 7\"/>")
+    assert whole.contains("name=\"badge.bar\" pid=\"1\" pindex=\"1\">") && whole.contains("<component objectid=\"3\" transform=\"1 0 0 0 1 0 0 0 1 0 0 7\"/>")
 
     // one filament needs no further ones, and without a color there is no list
     let single: Vec<Part> = [Part.new(PartId.new("cap")?, block(8.0, 8.0, 3.0)?, STILL, STILL, .Some(Material.new(1)?))?]

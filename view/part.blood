@@ -50,9 +50,12 @@ pub fn Part.with_color(move p: Part, color: Color) -> Part { Part { color: .Some
 
 /// The same part with another color on `count` triangles from `first` on, in the order of the mesh
 pub fn Part.with_face_color(move p: Part, first: u64, count: u64, color: Color) -> Part {
-    let own = p.own.clone()
-    for t in 0..own.len() { if t >= first && t - first < count { own[t] = .Some(color) } }
-    Part { own, ..p }
+    // only these triangles, since a mesh may have thousands of such ranges
+    for t in first..p.own.len() {
+        if t - first >= count { break }
+        p.own[t] = .Some(color)
+    }
+    p
 }
 
 /// The same part drawn see-through
