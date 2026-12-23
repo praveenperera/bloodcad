@@ -224,7 +224,7 @@ To read 3MF, SVG, or PNG files, add `bloodcad/files` the same way and run
 
 ## Checks
 
-`scripts/test.sh` runs every check in about two minutes. `scripts/test.sh library`,
+`scripts/test.sh` runs every check in a few minutes. `scripts/test.sh library`,
 `programs` or `ladder` runs only that part. It needs Node.js and npm for the
 comparison with brepjs, which is only a test tool. On a fresh Ubuntu 24.04 or 26.04 machine, run `sudo scripts/setup-ubuntu.sh` followed by `scripts/setup-blood.sh`
 to install what the checks need.
