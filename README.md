@@ -157,7 +157,7 @@ To read 3MF or SVG files, add `bloodcad/files` in the same way and run
 | `docs/fields.md` | Shapes from distances, lattices and infill: use, accuracy and limits |
 | `docs/parity.md` | What works compared with brepjs, and how to add a check |
 | `docs/pictures.md` | How to draw a part and read the picture |
-| `docs/ladder.md` | 30 real parts, from a wall plate to a gearbox, to test what BloodCAD can make |
+| `docs/ladder.md` | 31 real parts, from a wall plate to a gearbox, to test what BloodCAD can make |
 | `verify/` | Builds the bassinet and small models in brepjs too, and compares them |
 
 ## What it does
