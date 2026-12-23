@@ -61,3 +61,7 @@ tube-holder/holder STL: 13 built, 12 read, 11 the same
 # The rim between the slots is six pieces of two to four facets
 step-drive/wheel 3MF: 35 built, 34 read, 34 the same
 step-drive/wheel STL: 35 built, 34 read, 34 the same
+
+# The picture leaves three rows of facets of the outside at the rim, too few for the search
+picture-vase/part 3MF: 2 built, 1 read, 1 the same
+picture-vase/part STL: 2 built, 1 read, 1 the same

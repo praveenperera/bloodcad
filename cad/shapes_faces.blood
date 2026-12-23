@@ -74,23 +74,53 @@ fn Solid.unknown_like(s: Solid, triangles: [u64]) -> Surface {
 
 /// Fewer facets in a row than this are flat faces, and more of them are a curve
 const CURVED_LEAST: u64 = 4
-/// Facets that are narrower, or lean less from one side to the other, than this many times the rounding of the file do not count
+/// Facets that are narrower, or lie nearer to the plane of another one, than this many times the rounding of the file do not count
 const FACET_LEAST: f64 = 20.0
+
+/// Free patches that lie side by side in the plane of the first one, which is the largest. Rounding can break a flat side into
+/// several, and a very fine curve has many facets in each of its steps
+fn ShapeNet.flat_parts(net: ShapeNet, points: [V3], free: [bool]) -> Vec<Vec<u64>> {
+    let beside: Vec<Vec<u64>> = Vec.from_fn<Vec<u64>>(net.patches.len()) { _ => [] }
+    for b in net.bends {
+        if !free[b.a] || !free[b.b] { continue }
+        beside[b.a].push(b.b)
+        beside[b.b].push(b.a)
+    }
+    let order: Vec<(f64, u64)> = [(-net.patches[i].area, i) for i in 0..net.patches.len() if free[i]]
+    order.sort_by { a, b => by_key(a, b) }
+    let left = free.to_vec()
+    let out: Vec<Vec<u64>> = []
+    for (_, seed) in order {
+        if !left[seed] { continue }
+        left[seed] = false
+        let (part, next): (Vec<u64>, u64) = ([seed], 0)
+        let p = net.patches[seed]
+        while next < part.len() {
+            for i in beside[part[next]] {
+                if !left[i] || net.patches[i].normal.dot(p.normal) <= 0.0 { continue }
+                if net.patches[i].points.any({ v => points[v].minus(p.middle).dot(p.normal).abs() > FACET_LEAST * net.noise }) { continue }
+                left[i] = false
+                part.push(i)
+            }
+            next += 1
+        }
+        out.push(part)
+    }
+    out
+}
 
 /// The group of each free patch that is a facet of an unknown curve, named by its largest patch. Others have the number of
 /// patches
 fn Solid.curved_groups(s: Solid, net: ShapeNet, free: [bool]) -> Vec<u64> {
     let none = net.patches.len()
     let parent: Vec<u64> = Vec.from_fn<u64>(none) { i => i }
-    // rounding turns a sliver any way, so slivers beside a flat side make no curve of it
-    let size: Vec<u64> = [if p.area < FACET_LEAST * net.noise * p.box.size().len() { 0 } else { 1 } for p in net.patches]
-    // it can also break one flat side into several, which are a single step of a curve at most
-    for b in net.bends {
-        if !free[b.a] || !free[b.b] || b.turn * net.breadth(s.points, b.a, b).min(net.breadth(s.points, b.b, b)) > FACET_LEAST * net.noise { continue }
-        let (x, y) = (root_of(parent, b.a), root_of(parent, b.b))
-        if x == y { continue }
-        parent[y] = x
-        size[x] = std.num.max(size[x], size[y])
+    // how many steps of a curve each group has
+    let size: Vec<u64> = Vec.filled(none, 0u64)
+    for part in net.flat_parts(s.points, free) {
+        let area: f64 = 0.0
+        for i in part { parent[i] = part[0]; area += net.patches[i].area }
+        // rounding turns a sliver any way, so slivers beside a flat side make no curve of it
+        if area >= FACET_LEAST * net.noise * net.patches[part[0]].box.size().len() { size[part[0]] = 1 }
     }
     for b in net.bends {
         if !free[b.a] || !free[b.b] { continue }
