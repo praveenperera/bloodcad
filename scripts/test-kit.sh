@@ -85,6 +85,13 @@ sound turns
 if run ./crank export rail=6.4 --out jams > jammed 2>&1; then echo "FAIL wrote a crank that jams"; exit 1; fi
 grep -q "FAIL rest rod, base: 0.4 mm (must be at most 0.05) to climb at " jammed
 [ ! -e jams ]
+# a part of two bodies, each in a filament of its own
+cp -r "$root/models/nameplate" models
+cp -r "$root/fonts" .
+blood build nameplate.main --dev -o nameplate
+run ./nameplate export lettering=inlaid --out two > /dev/null 2>&1
+"$root/verify/node_modules/.bin/node" "$root/verify/print.ts" two/parts.json two > bodies || { cat bodies; exit 1; }
+grep -q "OrcaSlicer reads .*plate.base in filament 1, plate.letters in filament 2" bodies
 rod 8 || { cat report-8; exit 1; }
 wait $small || { cat report-3; exit 1; }
 split off || { cat pieces-off; exit 1; }

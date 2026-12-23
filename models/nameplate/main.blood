@@ -1,7 +1,7 @@
 namespace nameplate
 
 /// How the letters look
-@derive(Copy, std.Show) enum Lettering { Raised, Engraved }
+@derive(Copy, std.Show) enum Lettering { Raised, Engraved, Inlaid }
 
 /// A plate with a line of text on it
 struct Plate { text: str, lettering: Lettering, size: f64, relief: f64, font: kit.File }
@@ -12,6 +12,8 @@ const FONT: str = "../../fonts/inter/Inter-Bold-subset.ttf"
 const MARGIN: f64 = 5.0
 /// Thickness of the plate
 const THICK: f64 = 2.4
+const WHITE: cad.Color = cad.Color { red: 240, green: 240, blue: 240 }
+const BLUE: cad.Color = cad.Color { red: 30, green: 80, blue: 180 }
 
 impl kit.Model for Plate {
     fn id() -> str { "nameplate" }
@@ -21,7 +23,7 @@ impl kit.Model for Plate {
     fn sizes(mut d: kit.Dimensions) -> Plate {
         Plate {
             text: d.text("text", .{ default: "Workshop", max_len: 20, about: "on the plate" }),
-            lettering: d.choice("lettering", .{ default: .Raised, among: [.Raised, .Engraved], about: "whether the letters stand out or go in" }),
+            lettering: d.choice("lettering", .{ default: .Raised, among: [.Raised, .Engraved, .Inlaid], about: "whether the letters stand out, go in, or fill a second color in" }),
             size: d.length("size", .{ default: 14.0, min: 8.0, max: 40.0, about: "of the font. Capitals are about 0.7 of it" }),
             relief: d.length("relief", .{ default: 0.8, min: 0.4, max: 1.6, about: "how far the letters stand out or go in" }),
             font: d.file(FONT),
@@ -41,13 +43,18 @@ layer Build: kit.Builder {
         let (low, high) = (words.bounds().low, words.bounds().high)
         let outline = cad.Loop.rounded_rectangle(high.x - low.x + 2.0 * MARGIN, high.y - low.y + 2.0 * MARGIN, 3.0)?
         let plate = cad.extrude(cad.Profile.new(outline)?, THICK)?
-        // the letters begin or end 1 mm away from the face of the plate, so that no skin stays between them
-        let solid = match p.lettering {
-            .Raised => cad.union(plate, standing(words, THICK - 1.0, THICK + p.relief)?)?
-            .Engraved => cad.cut(plate, standing(words, THICK - p.relief, THICK + 1.0)?)?
-        }
         let design = kit.Design.new(printer)
-        let _ = design.part("plate", solid)?
+        // the letters begin or end 1 mm away from the face of the plate, so that no skin stays between them
+        match p.lettering {
+            .Raised => { let _ = design.part("plate", cad.union(plate, standing(words, THICK - 1.0, THICK + p.relief)?)?)?; }
+            .Engraved => { let _ = design.part("plate", engraved(plate, words, p.relief)?)?; }
+            // flush with the face, in a filament of their own
+            .Inlaid => {
+                let base = kit.Body.new("base", engraved(plate, words, p.relief)?, .Some(kit.filament(1, "white", WHITE)?))
+                let inlay = kit.Body.new("letters", standing(words, THICK - p.relief, THICK)?, .Some(kit.filament(2, "blue", BLUE)?))
+                let _ = design.part_of_bodies("plate", [base, inlay])?
+            }
+        }
         design
     }
 }
@@ -55,6 +62,10 @@ layer Build: kit.Builder {
 /// The text around the origin
 fn letters(font: kit.File, text: str, size: f64) -> cad.Drawing fails { cad.ShapeError, cad.DrawingError, cad.FontError, cad.TextError } {
     cad.Font.parse(font.bytes())?.draw(text, .{ size, align: .Center })?.centered()?
+}
+
+fn engraved(plate: cad.Solid, words: cad.Drawing, depth: f64) -> cad.Solid fails { cad.ShapeError } {
+    cad.cut(plate, standing(words, THICK - depth, THICK + 1.0)?)?
 }
 
 /// The letters as a solid between two heights
@@ -74,6 +85,17 @@ test "the letters stand out or go in by their relief" {
         let plate = [size_and_volume(files, values)? for values in [["relief=0.8", "lettering=raised"], ["relief=1.6", "lettering=raised"], ["relief=0.8", "lettering=engraved"]]]
         assert (plate[0].0 - 3.2).abs() < 1e-9 && (plate[1].0 - 4.0).abs() < 1e-9 && (plate[2].0 - 2.4).abs() < 1e-9
         assert (plate[1].1 - plate[0].1 - 0.8 * area).abs() < 1e-3 && (plate[0].1 - plate[2].1 - 1.6 * area).abs() < 1e-3
+    }
+}
+
+test "inlaid letters are flush, and have a filament of their own" {
+    provide { std.sys.Host, std.tasks.PoolTasks, Build } {
+        let files = kit.files_of<Plate>()?
+        let area = cad.Font.parse(files[0].bytes())?.draw("Øl & Vin", .{ size: 14.0 })?.area()
+        let made = kit.make<Plate>(["lettering=inlaid", "text=Øl & Vin"], .unmeasured(), files)?
+        let part = made.parts()[0].clone()
+        assert made.passed() && part.size.z == 2.4 && part.slots == [1, 2] && part.bodies.len() == 2
+        assert part.bodies[1].id == "letters" && (part.bodies[1].volume - 0.8 * area).abs() < 1e-3
     }
 }
 priv fn size_and_volume(files: Vec<kit.File>, values: [str]) -> (f64, f64) needs { std.tasks.Tasks, kit.Builder } fails { kit.Error, kit.Problems } {

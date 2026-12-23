@@ -132,7 +132,7 @@ To read 3MF, SVG or PNG files, add `bloodcad/files` in the same way and run
 | `print/` | Writes named parts as 3MF files, also in several filaments |
 | `kit/` | Dimensions, parts and checks of a model behind one command |
 | `models/starter/` | A box with a lid, to copy for a new model |
-| `models/nameplate/` | A plate with your text, raised or engraved, from a font file |
+| `models/nameplate/` | A plate with your text, raised, engraved or in a second color, from a font file |
 | `models/calibration/` | A plate that measures the fits and allowances of a printer |
 | `models/ladder/` | All 31 parts of `docs/ladder.md`, from a wall plate to a gearbox that prints in one go |
 | `models/channel/` | A curved cable channel of 615 mm, cut into pieces that fit the bed |
