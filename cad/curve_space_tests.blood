@@ -16,6 +16,13 @@ test "wires have the lengths, points and directions of their formulas" {
     assert curve_close(left.at(0.5)?, 0.0, -3.0, 3.5, 1e-9)
     let ring = Wire.circle(2.0, .{ at: v3(1.0, 0.0, 0.0), axis: X_AXIS })?
     assert ring.is_closed() && near(ring.length(), 4.0 * pi, 1e-12) && near(ring.at(0.3)?.x, 1.0, 1e-12)
+    // where a circle starts, by its axis
+    let half = 0.5f64.sqrt()
+    for (axis, x, y, z) in [(X_AXIS, 0.0f64, 0.0f64, 1.0f64), (Y_AXIS, 0.0, 0.0, 1.0), (Z_AXIS, 1.0, 0.0, 0.0),
+        (X_AXIS.reversed(), 0.0, 0.0, -1.0), (Y_AXIS.reversed(), 0.0, 0.0, -1.0), (Z_AXIS.reversed(), -1.0, 0.0, 0.0),
+        (Direction.new(v3(1.0, 1.0, 1.0))?, half, 0.0, -half), (Direction.new(v3(-1.0, 5.0, 5.0))?, 0.0, half, -half)] {
+        assert curve_close(Wire.circle(1.0, .{ axis })?.first_place(), x, y, z, 1e-12)
+    }
     let bow = Wire.ellipse_arc(4.0, 2.0, 0.0, 90.0, .{ x: .Some(Y_AXIS) })?
     assert curve_close(bow.first_place(), 0.0, 4.0, 0.0, 1e-12) && curve_close(bow.last_place(), -2.0, 0.0, 0.0, 1e-12)
     let arc = Wire.arc_through(v3(1.0, 0.0, 1.0), v3(0.0, 1.0, 1.0), v3(-1.0, 0.0, 1.0))?
@@ -39,6 +46,17 @@ test "wires join, turn into points and run through points" {
     assert curve_close(w.last_place(), 3.0, 4.0, 0.0, 0.0) && near(w.length(), 7.0, 1e-12) && !w.is_closed()
     assert curve_close(w.at(5.0 / 7.0)?, 3.0, 2.0, 0.0, 1e-9)
     assert (try Wire.joined([a, Wire.line(v3(9.0, 0.0, 0.0), ORIGIN.plus(v3(9.0, 9.0, 0.0)))?])).err() == .Some(DrawingError.Apart)
+    // the sides of a hexagon in a wrong order and with one turned round, from the start of the first one
+    let p = [v3(4.0, 0.0, 0.0), v3(6.0, 2.0, 1.0), v3(5.0, 5.0, 0.0), v3(2.0, 6.0, 0.0), v3(0.0, 3.0, 2.0), v3(1.0, 1.0, 0.0)]
+    let side = [Wire.line(p[2], p[3])?, Wire.line(p[5], p[0])?, Wire.line(p[4], p[3])?, Wire.line(p[0], p[1])?, Wire.line(p[4], p[5])?, Wire.line(p[1], p[2])?]
+    let ring = Wire.joined(side)?
+    assert ring.is_closed() && ring.curves().len() == 6
+    for k in 0..6 { assert ring.curves()[k].from_point().minus(p[(k + 2) % 6]).len() == 0.0 }
+    // an open wire whose first piece lies in its middle
+    let open = Wire.joined([side[0].clone(), side[3].clone(), side[5].clone()])?
+    assert open.first_place().minus(p[0]).len() == 0.0 && open.last_place().minus(p[3]).len() == 0.0 && open.curves().len() == 3
+    // three pieces cannot leave one point
+    assert (try Wire.joined([side[0].clone(), Wire.line(p[3], p[0])?, Wire.line(p[3], p[5])?])).err() == .Some(DrawingError.Apart)
     // facets of a circle stay within the tolerance
     let t = Tolerance.new(0.05, 30.0)?
     let points = Wire.circle(10.0)?.points(t)?
