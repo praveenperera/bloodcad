@@ -32,6 +32,8 @@ namespace cad
     Misfacing
     /// A face whose curvature is not known, such as part of a torus
     UnknownCurve
+    /// A solid too thin or too small to tell its sides apart
+    TooThin
     /// A color that is not `#rgb` or `#rrggbb`, or has a share outside 0 to 1
     BadColor
     /// A tag without a name

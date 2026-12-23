@@ -1,0 +1,133 @@
+namespace cad
+
+/// Faces that hang and share corners, on a part that stands on the bed
+@derive(Copy) pub struct OverhangPlace {
+    /// Area in mm2
+    pub area: f64
+    pub box: Bounds
+}
+
+/// The places whose faces `overhang` counts, the largest first. Empty when nothing hangs
+pub fn Solid.overhang_places(s: Solid, degrees: f64) -> Vec<OverhangPlace> fails { ShapeError } { s.places_of(s.hanging(degrees)?) }
+
+fn Solid.places_of(s: Solid, hanging: [u64]) -> Vec<OverhangPlace> {
+    let sets = FaceSets { parent: Vec.from_fn<u64>(s.points.len()) { i => i }, count: [], breadth: [] }
+    for t in hanging {
+        for h in (3 * t)..(3 * t + 2) {
+            let (a, b) = (sets.root(s.corners[h]), sets.root(s.corners[h + 1]))
+            sets.parent[std.num.max(a, b)] = std.num.min(a, b)
+        }
+    }
+    let number: Map<u64, u64> = Map.new()
+    let out: Vec<OverhangPlace> = []
+    for t in hanging {
+        let face = OverhangPlace { area: s.normal(t).len() / 2.0, box: Bounds.of(s.triangle(t)) }
+        let set = sets.root(s.corners[3 * t])
+        if number.lookup(set) is .Some(i) {
+            out[i] = OverhangPlace { area: out[i].area + face.area, box: out[i].box.join(face.box) }
+        } else {
+            number.insert(set, out.len())
+            out.push(face)
+        }
+    }
+    let order: Vec<(f64, u64)> = [(-out[i].area, i) for i in 0..out.len()]
+    order.sort_by { a, b => by_key(a, b) }
+    [out[o.1] for o in order]
+}
+
+/// Columns along the longer side of a part, for the room below its overhangs
+const SUPPORT_COLUMNS: f64 = 160.0
+
+/// Volume of the room straight below the overhangs, down to the bed at z = 0 or to the part itself, in mm3
+///
+/// A slicer fills this room with a sparse pattern, or goes around it with a tree, so it uses less material. The
+/// room is exact below level faces that hang over the bed or over level faces, and otherwise an estimate from
+/// about 160 columns along the part. Fails unless the angle is from 0 to 90 degrees
+pub fn Solid.support_volume(s: Solid, degrees: f64) -> f64 fails { ShapeError } { s.room_below(s.hanging(degrees)?) }
+
+/// A place where a column goes up through a face that looks up. `next` leads to another one of the same column
+@derive(Copy) struct Landing { z: f64, next: Option<u64> }
+
+/// The columns of a grid seen from above
+struct SupportGrid { low: V3, step: f64, wide: u64, deep: u64, first: Vec<Option<u64>>, landings: Vec<Landing> }
+
+fn Solid.room_below(s: Solid, hanging: [u64]) -> f64 {
+    if hanging.len() == 0 { return 0.0 }
+    let grid = SupportGrid.over(s)
+    let sum: f64 = 0.0
+    for t in hanging {
+        let gaps: f64 = 0.0
+        let count: u64 = 0
+        for hit in grid.columns_under(s.triangle(t)) {
+            gaps += hit.1 - grid.landing_below(hit.0, hit.1)
+            count += 1
+        }
+        if count == 0 {
+            // smaller than a column, so the nearest one stands for it
+            let p = s.triangle(t)
+            let middle = p[0].plus(p[1]).plus(p[2]).times(1.0 / 3.0)
+            gaps = middle.z - grid.landing_below(grid.column_at(middle), middle.z)
+            count = 1
+        }
+        sum += gaps / count.to_f64() * s.normal(t).z.abs() / 2.0
+    }
+    sum
+}
+
+fn SupportGrid.over(s: Solid) -> SupportGrid {
+    let box = s.bounds()
+    let size = box.size()
+    let step = size.x.max(size.y) / SUPPORT_COLUMNS
+    let (wide, deep) = ((size.x / step).ceil().to_u64() + 1, (size.y / step).ceil().to_u64() + 1)
+    // columns that miss round numbers run along no edge of a usual part
+    let low = box.low.minus(v3(0.3819 * step, 0.2763 * step, 0.0))
+    let g = SupportGrid { low, step, wide, deep, first: Vec.filled(wide * deep, .None), landings: [] }
+    for t in 0..s.triangle_count() {
+        if s.normal(t).z <= 0.0 { continue }
+        for hit in g.columns_under(s.triangle(t)) {
+            g.landings.push(Landing { z: hit.1, next: g.first[hit.0] })
+            g.first[hit.0] = .Some(g.landings.len() - 1)
+        }
+    }
+    g
+}
+
+/// The columns that pass through a triangle, each with the height where it does
+fn SupportGrid.columns_under(g: SupportGrid, p: [V3; 3]) -> Vec<(u64, f64)> {
+    let box = Bounds.of(p)
+    let turn = p[1].minus(p[0]).cross(p[2].minus(p[0]))
+    let out: Vec<(u64, f64)> = []
+    if turn.z == 0.0 { return out }
+    let (first_x, last_x) = (g.index(box.low.x - g.low.x, g.wide), g.index(box.high.x - g.low.x, g.wide))
+    let (first_y, last_y) = (g.index(box.low.y - g.low.y, g.deep), g.index(box.high.y - g.low.y, g.deep))
+    let side = if turn.z > 0.0 { 1.0 } else { -1.0 }
+    for iy in first_y..(last_y + 1) {
+        let y = g.low.y + (iy.to_f64() + 0.5) * g.step
+        for ix in first_x..(last_x + 1) {
+            let x = g.low.x + (ix.to_f64() + 0.5) * g.step
+            let inside = true
+            for k in 0..3u64 {
+                let (a, b) = (p[k], p[(k + 1) % 3])
+                if side * ((b.x - a.x) * (y - a.y) - (b.y - a.y) * (x - a.x)) < 0.0 { inside = false }
+            }
+            if inside { out.push((iy * g.wide + ix, p[0].z - (turn.x * (x - p[0].x) + turn.y * (y - p[0].y)) / turn.z)) }
+        }
+    }
+    out
+}
+
+fn SupportGrid.index(g: SupportGrid, far: f64, count: u64) -> u64 { std.num.min((far / g.step).max(0.0).to_u64(), count - 1) }
+
+fn SupportGrid.column_at(g: SupportGrid, p: V3) -> u64 { g.index(p.y - g.low.y, g.deep) * g.wide + g.index(p.x - g.low.x, g.wide) }
+
+/// The height of the part, or of the bed, straight below a place in a column
+fn SupportGrid.landing_below(g: SupportGrid, column: u64, z: f64) -> f64 {
+    let highest: f64 = 0.0
+    let at = g.first[column]
+    while at is .Some(i) {
+        let l = g.landings[i]
+        if l.z <= z + ON_BED { highest = highest.max(l.z) }
+        at = l.next
+    }
+    highest.min(z)
+}
