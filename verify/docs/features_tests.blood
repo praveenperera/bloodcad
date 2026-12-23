@@ -125,6 +125,30 @@ test "a duct from round to flat with an even wall" {
     assert made.thinnest_wall()? is .Some(wall) && (wall.size - 1.905).abs() < 0.005
 }
 
+/// An adapter from a flat nozzle, 60 x 30 mm, to a hose of 35 mm, 40 mm high with a wall of 2 mm
+fn adapter() -> cad.Solid fails { cad.ShapeError, cad.DrawingError, cad.FeatureError } {
+    let nozzle = cad.Loop.rounded_rectangle(60.0, 30.0, 4.0)?.drawing()?
+    let hose = cad.Loop.circle(17.5)?.drawing()?
+    // both ends with the same wall, one above the other
+    let foot = nozzle.cut(nozzle.offset(-2.0)?)?.on(cad.Plane.named(.Xy)?)
+    let top = hose.cut(hose.offset(-2.0)?)?.on(cad.Plane.named(.Xy, 40.0)?)
+    foot.loft([top])?
+}
+
+test "an adapter from a flat nozzle to a round hose" {
+    let made = adapter()?
+    assert made.euler() == 0 && made.shell_count() == 1
+    let size = made.bounds().size()
+    assert (size.x - 60.0).abs() < 1e-9 && (size.y - 35.0).abs() < 0.02 && size.z == 40.0
+    for z in [10.0f64, 30.0] {
+        let loops = made.section(cad.Plane.named(.Xy, z)?)?.drawing().loops()
+        for p in loops[1].points()? {
+            let wall = loops[0].nearest(p).distance
+            assert wall > 1.985 && wall < 2.105
+        }
+    }
+}
+
 /// A blade that turns by 45 degrees between z = -5 and z = 15
 fn blade() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
     let bar = cad.Profile.new(cad.Loop.rectangle(20.0, 2.0)?)?

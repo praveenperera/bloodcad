@@ -199,7 +199,8 @@ the solid knows the exact surface behind each number:
 | `sphere`, `torus` | Unused | Unused | 0 is all of it |
 
 `Loop.circle` and `Loop.ellipse` count as one edge. Several bodies made at once, as
-from a sheet or a text, get their numbers one body after the other. `extrude_shaped`,
+from a sheet or a text, get their numbers one body after the other. A `Sheet.loft` between
+outlines with the same edges numbers them like `loft`. `extrude_shaped`, other sheets,
 `loft_shaped`, sweeps along a path, `hull`, `roof` and `thread_ridge` find their
 faces by angle, as for a file.
 

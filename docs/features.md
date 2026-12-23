@@ -65,6 +65,7 @@ an opening can fail with `Tangled`. Another thickness or radius helps.
 ## Sweeps
 
 - `extrude_shaped` twists, tapers and scales, up and down from the sketch.
+  `Sheet.extrude_shaped` does so on any plane, around its origin.
   [Sheets](drawings.md) go up along any way and turn around any axis in their plane.
   The twist goes over the whole height, `back` included, and starts at the lower end. So
   this blade has turned by 11.25 degrees at z = 0:
@@ -106,11 +107,30 @@ fn duct() -> cad.Solid fails { cad.ShapeError } {
 
 The 2 mm are measured level. Square to a slanted wall it is thinner, here 1.9 mm.
 
-- `loft_shaped` joins outlines with different edges, straight or smooth, and can
-  start or end in a point. It takes no rails, and no faces to leave in a given
-  direction. It joins unlike outlines by their share of the way around, so a wall between
-  them can be uneven, such as 1.96 to 2.22 mm in place of 2 mm, or be refused with `Tangled`.
-  Use `loft` where the wall counts
+- `Sheet.loft` joins [drawings](drawings.md) on planes, whatever their outlines look
+  like. It finds out which hole goes to which and turns the outlines to where they fit,
+  so it does not matter how they were drawn:
+
+```blood
+/// An adapter from a flat nozzle, 60 x 30 mm, to a hose of 35 mm, 40 mm high with a wall of 2 mm
+fn adapter() -> cad.Solid fails { cad.ShapeError, cad.DrawingError, cad.FeatureError } {
+    let nozzle = cad.Loop.rounded_rectangle(60.0, 30.0, 4.0)?.drawing()?
+    let hose = cad.Loop.circle(17.5)?.drawing()?
+    // both ends with the same wall, one above the other
+    let foot = nozzle.cut(nozzle.offset(-2.0)?)?.on(cad.Plane.named(.Xy)?)
+    let top = hose.cut(hose.offset(-2.0)?)?.on(cad.Plane.named(.Xy, 40.0)?)
+    foot.loft([top])?
+}
+```
+
+Outlines with different edges join by their share of the way around, at the turn with the
+shortest walls. So a wall between them is not quite even, here 1.99 to 2.1 mm measured
+level. Use the same edges at both ends, as in the duct, where the wall counts. Options
+make the walls smooth through three or more drawings, or end them in a point.
+
+- `loft_shaped` does the same for sections that you place yourself. It takes outlines and
+  holes in the order they are given in, and joins equal ones from where they are drawn. No
+  loft takes rails, or faces to leave in a given direction
 - `sweep` follows a `Wire` of lines, arcs, curves or a helix. `sweep_between`
   changes the outline on the way. Sharp bends are mitered, never rounded. The origin of
   the outline lies on the path. `Wire.joined` takes the pieces in order, each starting where

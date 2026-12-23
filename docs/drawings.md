@@ -82,7 +82,9 @@ meets another one.
 
 - `Drawing.extrude` goes up from the x-y plane
 - `Drawing.on(plane)` gives a `Sheet`, which has `extrude`, `extrude_by` for a
-  slanted way, `revolve` and `loft`
+  slanted way, `extrude_shaped` for a twist, a taper or another size at the end,
+  `revolve` and `loft` to other sheets. [features.md](features.md) shows a loft
+  from a flat nozzle to a round hose
 - `Solid.sheet` gives the outline of flat faces, for a lip or a pocket that
   follows them. `Sheet.fitted` stretches a drawing over a face
 - `Solid.punch` cuts a sheet into a solid, all the way or to a depth, and with
@@ -106,8 +108,8 @@ meets another one.
   few sides, such as a honeycomb, need far fewer points
 - A sheet is always flat. For a boss, a pocket or a hole on a cylinder, a cone or a ball,
   see [surface-detail.md](surface-detail.md)
-- `Sheet.loft` needs the same number of outlines, holes and edges in every
-  sheet
+- `Sheet.loft` needs the same number of outlines in every sheet, and as many
+  holes in each as in the one it goes to
 - A hole with leaning walls may not close up, come apart or reach a post on its
   way down. Such holes fail with `Nothing` or `Touching`. Beveled and mitered
   corners can also fail with `Unclear` once a short wall beside them has ended
