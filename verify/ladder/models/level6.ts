@@ -42,9 +42,9 @@ function wall(from: number, to: number, outer: number, inner: number, radius?: n
   }), { ruled: false }));
 }
 
-type Elbow = { outside?: (bend: number, around: number) => Vec; bend?: (bend: number) => number; deep?: number; hand?: 1 | -1 };
+type Elbow = { outside?: (bend: number, around: number) => Vec; bend?: (bend: number) => number; deep?: number; hand?: 1 | -1; turns?: number; tall?: number; crest?: number };
 /** The elbow from its formula. Every ring has its places at the same shares of the way around, so that the rings join */
-const elbow = ({ outside, bend = (x) => x, deep = 1.6, hand = 1 }: Elbow): Formula => ({
+const elbow = ({ outside, bend = (x) => x, deep = 1.6, hand = 1, turns: wound = 4, tall: height = 1.2, crest = 0.8 }: Elbow): Formula => ({
   mesh: (off) => {
     // the flange is the largest oval, 36 mm from its middle to its end
     const count = 4 * Math.ceil((PI * sqrt(36 / (8 * off))) / 2), turns = Math.ceil(90 / spanOf(55, off)), net = new Net();
@@ -56,8 +56,8 @@ const elbow = ({ outside, bend = (x) => x, deep = 1.6, hand = 1 }: Elbow): Formu
     // the outside of the neck up to the collar. Seen on upright lines, the ridge is a row of bumps that climb by 3 mm per turn
     const lines = Array.from({ length: count }, (_, i): Vec[] => {
       const degrees = (360 * i) / count, bumps = [0, 1, 2, 3, 4].flatMap((turn) => {
-        const way = 360 * turn + (hand > 0 ? degrees : 360 - degrees), tall = 1.2 * Math.max(0, Math.min(1, way / 10, (1440 - way) / 10));
-        return tall ? [[-1, 0], [-0.4, tall], [0.4, tall], [1, 0]].map(([z, up]) => [14.4 + up, -19 + way / 120 + z]) : [];
+        const way = 360 * turn + (hand > 0 ? degrees : 360 - degrees), tall = height * Math.max(0, Math.min(1, way / 10, (360 * wound - way) / 10));
+        return tall ? [[-1, 0], [-crest / 2, tall], [crest / 2, tall], [1, 0]].map(([z, up]) => [14.4 + up, -19 + way / 120 + z]) : [];
       });
       const c = -sin(degrees * RAD), s = cos(degrees * RAD);
       return [[14.4, -22], ...bumps, [14.4, -3]].map(([r, z]): Vec => [r * c, r * s, z]);
@@ -213,24 +213,26 @@ export const level6 = {
       "hole missing": { what: "one lug has no hole", caughtBy: ["tunnels: middle", "holes: holes for the stays"] },
     },
   }),
-  "hose-elbow": model<"plain ellipse" | "shallow groove" | "left-hand thread" | "late change">({
+  "hose-elbow": model<"plain ellipse" | "shallow groove" | "left-hand thread" | "short thread" | "low thread" | "late change">({
     build: (flaw) => {
       // an ellipse whose width and height are 4.8 mm larger lies closer than that beside its ends
       const larger = (bend: number, around: number): Vec => { const t = 2 * PI * around, u = 45 + (14.4 - bend / 18) * sin(t); return [45 - u * cos(bend * RAD), (14.4 + bend / 9) * cos(t), u * sin(bend * RAD)]; };
-      return { part: elbow(flaw === "plain ellipse" ? { outside: larger } : flaw === "late change" ? { bend: (at) => (at * at) / 90 } : flaw === "shallow groove" ? { deep: 1.2 } : flaw === "left-hand thread" ? { hand: -1 } : {}) };
+      return { part: elbow(flaw === "plain ellipse" ? { outside: larger } : flaw === "late change" ? { bend: (at) => (at * at) / 90 } : flaw === "shallow groove" ? { deep: 1.2 } : flaw === "left-hand thread" ? { hand: -1 } : flaw === "short thread" ? { turns: 3 } : flaw === "low thread" ? { tall: 0.7, crest: 1.3 } : {}) };
     },
     flaws: {
       "plain ellipse": { what: "the outside is an ellipse too, so the wall gets thin beside the ends of the oval", caughtBy: ["points: wall of the bend", "wall: part"] },
       "shallow groove": { what: "the groove is 0.4 mm too shallow", caughtBy: ["points: groove for the seal"] },
-      "left-hand thread": { what: "the thread turns the other way", caughtBy: ["thread: part"] },
+      "left-hand thread": { what: "the thread turns the other way", caughtBy: ["thread: part at *"] },
+      "short thread": { what: "the thread has three turns instead of four", caughtBy: ["thread: part at *"] },
+      "low thread": { what: "the ridge of the thread is too low and too wide at its crest", caughtBy: ["thread: part at 15.4 mm"] },
       "late change": { what: "the channel changes its shape late in the bend instead of evenly", caughtBy: ["volume: part", "points: wall of the bend"] },
     },
   }),
-  "step-drive": model<"short slots" | "round disk" | "small disk" | "dots the other way">({
+  "step-drive": model<"short slots" | "round disk" | "small disk" | "dots the other way" | "sharp cover">({
     build: (flaw) => {
-      const outline = (from: number, to: number) => slide(plate(136, 100, 8, from, to), 32, 0, 0), corners = ([[-29, -43], [-29, 43], [93, -43], [93, 43]] as const);
+      const outline = (from: number, to: number, r = 8) => slide(plate(136, 100, r, from, to), 32, 0, 0), corners = ([[-29, -43], [-29, 43], [93, -43], [93, 43]] as const);
       const base = cut(join(outline(0, 4), rod(4, 10.6, [0, 0, 3]), rod(4, 10, [50, 0, 3]), ...corners.map(([x, y]) => rod(4.5, 13, [x, y, 3]))), ...corners.map(([x, y]) => rod(1.45, 11, [x, y, 6])));
-      const cover = cut(outline(16, 19), ...corners.map(([x, y]) => rod(1.7, 5, [x, y, 15])), rod(7.4, 5, [0, 0, 15]), block([68, -7, 15], [79, 7, 20]));
+      const cover = cut(outline(16, 19, flaw === "sharp cover" ? 1 : 8), ...corners.map(([x, y]) => rod(1.7, 5, [x, y, 15])), rod(7.4, 5, [0, 0, 15]), block([68, -7, 15], [79, 7, 20]));
       const end = flaw === "short slots" ? 26 : 24.6;
       const slot = join(rod(3.2, 8, [end, 0, 3]), block([end, -3.2, 3], [50, 3.2, 11])), around = (s: Shape, a: number) => slide(spin(s, a), 50, 0, 0);
       const wheel = cut(rod(43.3, 6, [50, 0, 4.4]), rod(4.2, 8, [50, 0, 3]), ...[0, 1, 2, 3, 4, 5].flatMap((i) => [around(slot, 30 + 60 * i), around(rod(19.4, 8, [50, 0, 3]), 60 * i)]), ...dotted(9.6, true).map(([x, y, z]) => rod(1.2, 2, flaw === "dots the other way" ? [x, -y, z] : [x, y, z])));
@@ -242,6 +244,7 @@ export const level6 = {
       "short slots": { what: "the slots are too short for the pin", caughtBy: ["volume: wheel", "section: wheel", "points: slots", "free: one turn of the crank", "sunk: one turn after everything has dropped"] },
       "round disk": { what: "the disk of the crank has no room for the wheel to turn", caughtBy: ["volume: crank", "points: disk of the crank", "free: one turn of the crank", "sunk: one turn after everything has dropped"] },
       "small disk": { what: "the disk of the crank is too small to hold the wheel", caughtBy: ["bounds: crank", "volume: crank", "points: disk of the crank", "gap: disk in a hollow", "blocked: wheel is held just after its step", "blocked: wheel is held just before its step"] },
+      "sharp cover": { what: "the corners of the cover have a 1 mm radius, so they stand out over the base", caughtBy: ["points: corners of the cover"] },
       "dots the other way": { what: "the dots grow clockwise", caughtBy: ["points: dots", "holes: edges of the dots"] },
     },
   }),

@@ -31,7 +31,7 @@ export const pattern = (name: string, across: number, axis: Axis, heights: numbe
 export const at = (heights: number[], places: readonly (readonly number[])[]): Vec[] => heights.flatMap((z) => places.map(([x, y]): Vec => [x, y, z]));
 /** Round posts, by their diameter and middles */
 export const posts = (name: string, across: number, axis: Axis | Vec, at: Vec[], file = "part", why = SLACK): Fact & { kind: "round" } => ({ kind: "round", id: id("posts", name), file, what: "post", along: typeof axis === "string" ? WAYS[axis] : axis, at, air: across / 2 + 0.15, material: across / 2 - 0.15, why });
-/** A right-hand screw ridge, measured halfway up its slanted sides */
+/** A right-hand screw ridge, measured on a cylinder around its axis. No turn may be missing between `low` and `high` */
 export const thread = (file: string, radius: number, pitch: number, width: number, low: number, high: number, name = file, line: { axis: Axis; at: Vec } | {} = {}): Fact =>
   ({ kind: "thread", id: id("thread", name), file, ...line, radius, pitch, width, low, high, tolerance: 0.2, why: "Flat pieces cost up to 0.06 mm on each slanted side. The rest allows for a ridge that is not quite even. The ends of the ridge are left out, since they may stop short or run out slowly." });
 /** Teeth of a gear, straight or turning on their way up. `width` gives the angle that one takes at a radius, and `floor` is a radius just above the roots */

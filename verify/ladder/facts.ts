@@ -335,8 +335,14 @@ export function check(target: Target, delivery: Delivery, effort: Effort = QUICK
           const whole = tree.stretches(at(low), at(high)).filter((s) => s.depth > 0 && s.from > 0 && s.to < high - low - 1e-6);
           return whole.map((s) => ({ width: s.to - s.from, start: low + (s.from + s.to) / 2 - (pitch * a) / (2 * Math.PI) }));
         });
-        const all = cuts.flat(), first = all[0]?.start ?? 0;
+        const all = cuts.flat(), first = all[0]?.start ?? 0, room = fact.width / 2 + 2 * fact.tolerance;
         if (cuts.some((cut) => cut.length === 0)) return say(false, "no ridge on some sides");
+        // on each side, a ridge belongs wherever the steady rise has room for a whole one
+        const missing = cuts.reduce((sum, cut, i) => {
+          const from = first + (pitch * (i + 0.5)) / lines, belongs = Math.floor((high - room - from) / pitch) - Math.ceil((low + room - from) / pitch) + 1;
+          return sum + Math.max(0, belongs - cut.length);
+        }, 0);
+        if (missing) return say(false, `a ridge is missing in ${some(missing, "place")} around the line`);
         const widths = all.map((c) => c.width), off = Math.max(...all.map((c) => Math.abs(c.start - first - pitch * Math.round((c.start - first) / pitch))));
         return say(widths.every((w) => Math.abs(w - fact.width) <= fact.tolerance) && off <= fact.tolerance, `${n(Math.min(...widths))} to ${n(Math.max(...widths))} mm wide, up to ${n(off)} mm off a steady rise`);
       }
