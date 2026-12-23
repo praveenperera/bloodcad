@@ -178,7 +178,7 @@ test "a loft that turns back makes a cup" {
     for (radius, z) in [(20.0f64, 0.0f64), (20.0, 15.0), (20.0, 30.0), (20.0, 38.0), (18.5, 39.5), (17.0, 38.0), (17.0, 30.0), (17.0, 15.0), (17.0, 3.0)] {
         rings.push(Wire.circle(radius, .{ at: v3(0.0, 0.0, z) })?)
     }
-    let cup = FreeSurface.loft(rings)?.filled(free_coarse()?)?
+    let cup = FreeSurface.loft(rings, .{ bulge: 1.0 })?.filled(free_coarse()?)?
     let whole = std.f64.PI * (400.0 * 38.0 - 289.0 * 35.0 + std.f64.TAU * 18.5 * 1.5 * 1.5 / 2.0)
     assert cup.shell_count() == 1 && near(cup.volume(), whole, 60.0)
 }
@@ -191,4 +191,28 @@ test "a guide on outlines of many points is found quickly" {
     }
     let s = FreeSurface.loft(made, .{ guides: [Wire.line(v3(30.0, 0.0, 0.0), v3(30.0, 0.0, 30.0))?] })?
     assert near(s.spot(0.5, 0.5)?.at.len(), std.f64.sqrt(30.0 * 30.0 + 15.0 * 15.0), 0.01)
+}
+
+fn loft_ring(x: f64, radius: f64, z: f64) -> Wire fails { ShapeError } { Wire.circle(radius, .{ at: v3(x, 0.0, z) })? }
+
+test "a loft that would swell, dip or swing past its outlines is refused with the place and the size" {
+    // radii 10, 10 and 0 at even steps along the sides give the parabola 10 + 5 t - 5 t^2
+    let cap = [loft_ring(0.0, 10.0, 0.0)?, loft_ring(0.0, 10.0, 12.5)?]
+    let tip = LoftEnd.Point(v3(0.0, 0.0, 20.0))
+    let .Some(FreeformError.Bulges { x, y, z, by }) = (try FreeSurface.loft(cap, .{ end: tip })).err() else { assert false; return }
+    assert near(by, 1.25, 0.001) && near(z, 6.875, 0.01) && near(x * x + y * y, 11.25 * 11.25, 0.05)
+    assert near(FreeSurface.loft(cap, .{ end: tip, bulge: 1.26 })?.spot(0.0, 0.25)?.at.minus(v3(0.0, 0.0, 6.875)).len(), 11.25, 0.001)
+    // a neck that gets thinner than both ends of it, and rings that swing to the far side first
+    let neck = [loft_ring(0.0, 30.0, 0.0)?, loft_ring(0.0, 28.0, 10.0)?, loft_ring(0.0, 10.0, 30.0)?, loft_ring(0.0, 9.0, 50.0)?]
+    assert (try FreeSurface.loft(neck)).err() is .Some(.Bulges { .. })
+    let swing = [loft_ring(0.0, 10.0, 0.0)?, loft_ring(0.0, 10.0, 20.0)?, loft_ring(10.0, 10.0, 40.0)?]
+    assert (try FreeSurface.loft(swing)).err() is .Some(.Bulges { .. })
+    // straight, narrowing and waisted ones stay inside, and a bent path of equal rings has no side to leave
+    let _ = FreeSurface.loft([loft_ring(0.0, 10.0, 0.0)?, loft_ring(4.0, 6.0, 20.0)?])?
+    let _ = FreeSurface.loft([loft_ring(0.0, 20.0, 0.0)?, loft_ring(0.0, 14.0, 30.0)?, loft_ring(0.0, 20.0, 60.0)?])?
+    let arch: Vec<Wire> = [{
+        let (s, c) = sin_cos_degrees(40.0 * i.to_f64())
+        Wire.circle(5.0, .{ at: v3(30.0 * c, 0.0, 30.0 * s), axis: Direction.new(v3(-s, 0.0, c))? })?
+    } for i in 0u64..6]
+    let _ = FreeSurface.loft(arch)?
 }

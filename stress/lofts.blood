@@ -103,7 +103,10 @@ fn loft_plot(mut d: Dice) -> LoftPlot fails { cad.ShapeError, cad.DrawingError }
         if parts.is_empty() { continue }
         guides.push(cad.Wire.joined(parts)?)
     }
-    LoftPlot { slices, options: .{ start, end, start_pull: d.between(0.5, 1.5), end_pull: d.between(0.5, 1.5), guides } }
+    let options = cad.GuidedLoftOptions { start, end, start_pull: d.between(0.5, 1.5), end_pull: d.between(0.5, 1.5), guides }
+    // most of these swell, so only some keep the default that refuses it
+    if turn < 60.0 { options.bulge = size }
+    LoftPlot { slices, options }
 }
 
 /// The end of a guide, from the last outline to a tip where it is level

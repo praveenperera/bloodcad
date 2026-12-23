@@ -77,12 +77,12 @@ test "a duct runs from a box into a pipe" {
 }
 
 test "four ovals make a grip" {
-    // a grip of four ovals with a round top
+    // a grip of four ovals with a round top. It may swell by 1 mm between them
     let ovals = [
         cad.Wire.ellipse(14.0, 11.0)?, cad.Wire.ellipse(17.0, 13.0, .{ at: cad.v3(0.0, 0.0, 25.0) })?
         cad.Wire.ellipse(14.0, 12.0, .{ at: cad.v3(1.0, 0.0, 50.0) })?, cad.Wire.ellipse(16.0, 13.0, .{ at: cad.v3(2.0, 0.0, 75.0) })?
     ]
-    let grip = cad.FreeSurface.loft(ovals, .{ end: .Round(cad.v3(4.0, 0.0, 95.0)) })?.filled()?
+    let grip = cad.FreeSurface.loft(ovals, .{ end: .Round(cad.v3(4.0, 0.0, 95.0)), bulge: 1.0 })?.filled()?
     assert grip.euler() == 2 && (grip.bounds().high.z - 95.0).abs() < 1e-6
     for p in [cad.v3(17.0, 0.0, 25.0), cad.v3(1.0, 12.0, 50.0), cad.v3(-14.0, 0.0, 75.0)] { assert grip.distance_to(p) < 0.015 }
 }

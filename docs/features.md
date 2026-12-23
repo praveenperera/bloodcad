@@ -109,7 +109,8 @@ The 2 mm are measured level. Square to a slanted wall it is thinner, here 1.9 mm
 - `loft_shaped` joins outlines with different edges, straight or smooth, and can
   start or end in a point. It joins unlike outlines by their share of the way around, so a wall between
   them can be uneven, such as 1.96 to 2.22 mm in place of 2 mm, or be refused with `Tangled`.
-  Use `loft` where the wall counts. With guide curves, or a direction
+  Use `loft` where the wall counts. Smooth walls that swell past the sections by more than
+  `bulge`, 0.1 mm by default, are refused with `Bulges`. With guide curves, or a direction
   in which it leaves an outline, use [`FreeSurface.loft`](freeform.md#lofts-with-guides)
 - `sweep` follows a `Wire` of lines, arcs, curves or a helix. `sweep_between`
   changes the outline on the way. Sharp bends are mitered, never rounded. The origin of

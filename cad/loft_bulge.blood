@@ -1,0 +1,119 @@
+namespace cad
+
+/// How far a smooth loft swells or dips past its outlines, in mm, before it is refused
+const LOFT_BULGE: f64 = 0.1
+
+/// What the outlines of a loft allow for the surface between them
+///
+/// A smooth curve through two equal outlines has to swell before it can lean in to the third. So the size of
+/// each ring between the outlines, and its place, are compared with those of all outlines
+struct LoftReach {
+    /// Points in each loop of a ring
+    outline: Vec<u64>
+    /// For each point the least and the greatest distance from the middle of its loop
+    low: Vec<f64>, high: Vec<f64>
+    /// Two ways across the loft if all outlines are parallel. Others lie on a bent path, which has no sides
+    across: Option<[V3; 2]>
+    /// For each loop and way across, how far its middle goes
+    least: Vec<f64>, most: Vec<f64>
+    worst: Option<LoftBulge>
+}
+
+/// The place that lies farthest beyond the outlines, and by how much
+@derive(Copy) struct LoftBulge { at: V3, by: f64 }
+
+/// `rings` are the outlines, with `tips` that are single points. `normals` are the directions that the outlines face
+fn LoftReach.new(outline: [u64], rings: [Vec<V3>], tips: [bool], normals: [V3]) -> LoftReach {
+    let n = rings[0].len()
+    let middles = [ring_middles(outline, r) for r in rings]
+    let r = LoftReach { outline: outline.to_vec(), low: Vec.filled(n, std.f64.INFINITY), high: Vec.filled(n, 0.0f64), across: ways_across(middles, normals), least: [], most: [], worst: .None }
+    for _ in 0..(2 * outline.len()) { r.least.push(std.f64.INFINITY); r.most.push(-std.f64.INFINITY) }
+    for k in 0..rings.len() {
+        r.widen(rings[k], tips[k])
+        // a straight way between two turned outlines comes closer to the middle, and is no dip
+        if k == 0 || tips[k] || tips[k - 1] { continue }
+        let i: u64 = 0
+        for l in 0..outline.len() { for _ in 0..outline[l] {
+            let (a, b) = (rings[k - 1][i].minus(middles[k - 1][l]), rings[k][i].minus(middles[k][l]))
+            r.low[i] = r.low[i].min(free_side_gap(ORIGIN, a, b))
+            i += 1
+        } }
+    }
+    r
+}
+
+/// Two ways across parallel outlines, the first one toward the middle that lies farthest to the side
+fn ways_across(middles: [Vec<V3>], normals: [V3]) -> Option<[V3; 2]> {
+    if normals.is_empty() { return .None }
+    let onward = normals[0].unit()
+    for n in normals { if !(n.unit().cross(onward).len() < 1e-6) { return .None } }
+    let far = ORIGIN
+    for m in middles {
+        let way = m[0].minus(middles[0][0])
+        let side = way.minus(onward.times(way.dot(onward)))
+        if side.len() > far.len() { far = side }
+    }
+    let (right, up) = across_line(onward)
+    if far.len() > SPECK { right = far.unit(); up = onward.cross(right) }
+    .Some([right, up])
+}
+
+fn ring_middles(outline: [u64], ring: [V3]) -> Vec<V3> {
+    let out: Vec<V3> = []
+    let from: u64 = 0
+    for n in outline {
+        let sum = ORIGIN
+        for p in ring[from..(from + n)] { sum = sum.plus(p) }
+        out.push(sum.times(1.0 / n.to_f64()))
+        from += n
+    }
+    out
+}
+
+/// Lets the surface go as far as this ring too
+fn LoftReach.widen(mut r: LoftReach, ring: [V3], is_tip: bool) {
+    let middles = ring_middles(r.outline, ring)
+    let i: u64 = 0
+    for l in 0..middles.len() {
+        if r.across is .Some(ways) { for w in 0..2 {
+            let side = middles[l].dot(ways[w])
+            r.least[2 * l + w] = r.least[2 * l + w].min(side)
+            r.most[2 * l + w] = r.most[2 * l + w].max(side)
+        } }
+        for _ in 0..r.outline[l] {
+            let size = ring[i].minus(middles[l]).len()
+            if !is_tip { r.low[i] = r.low[i].min(size) }
+            r.high[i] = r.high[i].max(size)
+            i += 1
+        }
+    }
+}
+
+/// Compares a ring between the outlines. Beside a tip it may be as small as it likes
+fn LoftReach.look(mut r: LoftReach, ring: [V3], beside_tip: bool) {
+    let middles = ring_middles(r.outline, ring)
+    let i: u64 = 0
+    for l in 0..middles.len() {
+        if r.across is .Some(ways) { for w in 0..2 {
+            let side = middles[l].dot(ways[w])
+            r.note(ring[i], (side - r.most[2 * l + w]).max(r.least[2 * l + w] - side))
+        } }
+        for _ in 0..r.outline[l] {
+            let size = ring[i].minus(middles[l]).len()
+            r.note(ring[i], size - r.high[i])
+            if !beside_tip { r.note(ring[i], r.low[i] - size) }
+            i += 1
+        }
+    }
+}
+
+fn LoftReach.note(mut r: LoftReach, at: V3, by: f64) {
+    let most = if r.worst is .Some(w) { w.by } else { SPECK }
+    if by > most { r.worst = .Some(LoftBulge { at, by }) }
+}
+
+/// The bulge, if it is larger than what the caller allows
+fn LoftReach.beyond(r: LoftReach, allowed: f64) -> Option<LoftBulge> {
+    let w = r.worst?
+    if w.by > allowed { .Some(w) } else { .None }
+}

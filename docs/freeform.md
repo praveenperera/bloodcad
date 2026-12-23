@@ -112,12 +112,12 @@ let duct = cad.FreeSurface.loft([box, pipe], .{ start: .Leaning(0.0), end: .Lean
 ```
 
 ```blood
-// a grip of four ovals with a round top
+// a grip of four ovals with a round top. It may swell by 1 mm between them
 let ovals = [
     cad.Wire.ellipse(14.0, 11.0)?, cad.Wire.ellipse(17.0, 13.0, .{ at: cad.v3(0.0, 0.0, 25.0) })?
     cad.Wire.ellipse(14.0, 12.0, .{ at: cad.v3(1.0, 0.0, 50.0) })?, cad.Wire.ellipse(16.0, 13.0, .{ at: cad.v3(2.0, 0.0, 75.0) })?
 ]
-let grip = cad.FreeSurface.loft(ovals, .{ end: .Round(cad.v3(4.0, 0.0, 95.0)) })?.filled()?
+let grip = cad.FreeSurface.loft(ovals, .{ end: .Round(cad.v3(4.0, 0.0, 95.0)), bulge: 1.0 })?.filled()?
 ```
 
 A whole model of such a grip, with named sizes and checks, is in `models/handle/`.
@@ -146,11 +146,16 @@ let block = cad.union(cap, walls)?
 | End in a tip | `end: .Point(place)` |
 | Keep a direction for longer | `start_pull` and `end_pull`. 1 makes a cap close to an ellipse |
 | Say how the sides run | `guides`: smooth curves that touch every outline and tip |
+| Let the sides swell between the outlines | `bulge`: how many mm wider, narrower or farther to the side than all outlines. 0.1 by default |
 | Make a solid, or a wall | `filled()` and `with_thickness`, as above |
 
 - For a cap on a straight part, loft only the cap, as in the last example. A loft through
-  the foot, the rim and the tip bulges, because it is one smooth curve. A cap on a part with
-  other facets fits as well, but `view` shows a thin line along round corners
+  the foot, the rim and the tip is one smooth curve, so it swells below the rim: by 1.8 mm for a
+  radius of 20 mm. A cap on a part with other facets fits as well, but `view` shows a thin
+  line along round corners
+- A loft that swells or dips past its outlines by more than `bulge` is refused with `Bulges`, which gives the place
+  and the size. With guides it is not, because they say how the sides run. Of open outlines, and
+  of closed ones that are not parallel, only the size is compared and not the way to the side
 - One guide moves the whole loft along. Between two guides it moves by a smooth mean of both, so
   take four to make it wider all around, or add outlines
 - `start` and `end` hold away from the guides. Close to a guide the surface leaves the outline as
@@ -231,6 +236,7 @@ A border that is closed or a tip has no wall.
 | `Overlaps` | Seen from the plane, the border crosses itself. For a patch, name another direction in `facing` |
 | `NotClosed` | `filled` needs rings, and each end must be flat or one point. The outlines of a loft are all closed or all open, and `.Leaning` and `.Round` need closed ones that are not straight |
 | `Outside`, `Crowded` | A point or guide of a patch lies outside of the loop, or right above another one or the loop, seen square to its mean plane |
+| `Bulges` | A loft swells, dips or swings past its outlines at this place, by `by` mm. Add an outline there, give a direction in `start` or `end`, loft the straight part on its own, or allow it with `bulge` |
 | `Astray` | A guide passes an outline or a tip at this place without touching it. It may miss by 0.01 mm. Or two guides touch every outline at the same places, and part here |
 | `Askew` | The direction that `meeting` gives at this place is not square to the loop. In a corner it has to be square to both sides. A guide of a loft has to be level where it ends in a `.Round` tip |
 | `Uneven`, `Doubled` | Rows of different lengths or too few points, or a row that lies on the next one. A loft of one outline needs a tip |

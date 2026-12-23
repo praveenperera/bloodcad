@@ -24,6 +24,10 @@ pub struct GuidedLoftOptions {
     /// Smooth curves from the first outline or tip to the last one that the surface follows. Each has to touch every
     /// outline. Close to a guide the surface leaves the outlines as the guide does, not as `start` and `end` say
     pub guides: Vec<Wire> = []
+    /// How far the loft may grow wider or narrower than all of its outlines, or go farther to the side, in mm. Between
+    /// two outlines a smooth surface swells before it leans in to the next one. With guides nothing is refused, because
+    /// they say how the sides run
+    pub bulge: f64 = LOFT_BULGE
 }
 
 /// The loft leaves its outlines and guides by no more than this
@@ -41,9 +45,12 @@ const MOST_LOFT_COLUMNS: u64 = 1536
 /// corner by corner if all have the same number of corners. The front is outside. `filled` makes a solid of it, and
 /// `with_thickness` a wall. One outline is enough if there is a tip.
 ///
+/// Fails with `Bulges` where it would leave the range of its outlines by more than `bulge`. More outlines there, or a
+/// direction at the end, keep it in.
+///
 /// Fails with `Astray` where a guide does not touch an outline. brepjs calls guides `rails`
 pub fn FreeSurface.loft(outlines: [Wire], options: GuidedLoftOptions = .{}) -> FreeSurface fails { FreeformError } {
-    if outlines.is_empty() || !(options.start_pull > 0.0 && options.end_pull > 0.0 && options.start_pull <= 100.0 && options.end_pull <= 100.0) { fail .BadSize }
+    if outlines.is_empty() || !(options.start_pull > 0.0 && options.end_pull > 0.0 && options.start_pull <= 100.0 && options.end_pull <= 100.0 && options.bulge >= 0.0) { fail .BadSize }
     let closed = outlines[0].is_closed()
     for w in outlines { if w.is_closed() != closed { fail .NotClosed } }
     let rings: Vec<LoftRing> = []
@@ -62,7 +69,11 @@ pub fn FreeSurface.loft(outlines: [Wire], options: GuidedLoftOptions = .{}) -> F
         let more: u64 = 0
         for c in coarse { if c { more += 1 } }
         if more == 0 {
-            if guided || marks.guides.is_empty() { return s }
+            if guided { return s }
+            if marks.guides.is_empty() {
+                if plan.bulge(s.net, options, rings) is .Some(b) { fail .Bulges { x: b.at.x, y: b.at.y, z: b.at.z, by: b.by } }
+                return s
+            }
             guided = true
             continue
         }
@@ -353,6 +364,29 @@ fn free_led_slopes(step: [f64], points: [V3], first: Option<V3>, last: Option<V3
     }
     for back in 1..n { let i = n - 1 - back; right[i] = right[i].minus(right[i + 1].times(over[i])) }
     right
+}
+
+/// Where the surface leaves the range of its outlines by more than the options allow
+///
+/// A direction that was asked for may lead out of it, so the way there counts as an outline
+fn LoftPlan.bulge(p: LoftPlan, net: FreeNet, options: GuidedLoftOptions, rings: [LoftRing]) -> Option<LoftBulge> {
+    let n = p.columns.at.len()
+    let (first, last) = (options.start.tip() is .Some(_), options.end.tip() is .Some(_))
+    let spans = p.rows.len() - 1
+    let tips = [k == 0 && first || k == spans && last for k in 0..=spans]
+    // an open outline has no inside, so nothing says to which side it may not go
+    let normals: Vec<V3> = if p.closed { [r.normal for r in rings] } else { [] }
+    let reach = LoftReach.new([n], p.rows, tips, normals)
+    let row = [[net.poles[r * net.along + 3 * j].at for j in 0..n] for r in 0..net.up]
+    if p.start is .Some(_) { reach.widen(row[1], first) }
+    if p.end is .Some(_) { reach.widen(row[net.up - 2], last) }
+    for k in 0..spans { for i in 1u64..16 {
+        let t = i.to_f64() / 16.0
+        let s = 1.0 - t
+        let ring = [row[3 * k][j].times(s * s * s).plus(row[3 * k + 1][j].times(3.0 * s * s * t)).plus(row[3 * k + 2][j].times(3.0 * s * t * t)).plus(row[3 * k + 3][j].times(t * t * t)) for j in 0..n]
+        reach.look(ring, tips[k] || tips[k + 1])
+    } }
+    reach.beyond(options.bulge)
 }
 
 /// The steps between columns in which the surface leaves an outline
