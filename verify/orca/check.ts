@@ -324,7 +324,7 @@ if (given.length) {
     check("portable file with filaments: every part and body has its own", async () => partProblems(coloredParts, (await open(colored(3))).project)),
     check("bad input: a body in the wrong filament is refused", async () =>
       refused(partProblems(coloredParts, (await open(colored(2))).project), "badge, mark has filament 2, expected 3")),
-    // the least widths of the check `body-width` in kit/
+    // the least widths of `cad.Nozzle.standard`, which the check `body-width` in kit/ uses
     check("two filaments: a bar of 0.5 mm in the top and one of 0.55 mm on the bed print in theirs", async () =>
       [...await slotProblems(inlaid(0.5, false)), ...await slotProblems(inlaid(0.55, true))]),
     check("two filaments: thinner bars are left out, so that a groove stays", async () => [

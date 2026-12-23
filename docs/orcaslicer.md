@@ -111,7 +111,8 @@ things are good to know:
   thin raised ribs in one filament.
 - "Arachne" walls and "Detect thin wall" print strokes from 0.2 mm on. Arachne makes them 0.4 mm wide,
   over the filament beside them. Both leave out 0.1 mm.
-- `kit` therefore warns with `body-width` below 0.5 mm, and below 0.55 mm for a body on the bed.
+- `kit` therefore warns with `body-width` about any wall or stroke below 0.5 mm, and below 0.55 mm where
+  it starts on the bed. This also holds for parts in one filament. `least_width` allows a thin wall that you want.
 - Paint on a level top goes about four layers deep. On a wall it goes to the middle of the part,
   with the infill, but the lowest layer of the wall keeps the color of the bottom. The two layers above that are
   colored only 0.6 and 1.4 mm deep.

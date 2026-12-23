@@ -41,38 +41,25 @@ struct WidthEdges { edges: Vec<WidthEdge>, rings: Vec<Vec<V2>> }
 /// thousandth of the size of an area, and the narrow ones to a thousandth of their width. A stroke that ends in
 /// a point counts until the point has made it 5 % thinner. Fails with `TooFine` for more than 100,000 lines
 pub fn Drawing.widths(d: Drawing, tolerance: Tolerance = Tolerance.standard()) -> DrawingWidths fails { ShapeError } {
-    let all = WidthEdges { edges: [], rings: [] }
-    let outlines: Vec<Vec<V2>> = []
-    let holes: Vec<Vec<V2>> = []
+    let (all, areas) = d.width_edges(tolerance)?
     let thinnest: Option<WidthAt> = .None
     let widest: Option<WidthAt> = .None
-    // no stroke is thinner than the narrowest area, but its circle is only known to be this large at most
-    let most_thin: f64 = std.f64.INFINITY
-    for p in d.profiles {
-        let shape = p.region(tolerance)?
-        let own = WidthEdges { edges: [], rings: [] }
-        for l in shape.loops {
-            if all.edges.len() + l.len() > WIDTH_MOST_EDGES { fail .TooFine }
-            all.add(l)
-            own.add(l)
-        }
+    for own in areas {
         let (room, error) = own.widest_circle(1.0)
-        most_thin = most_thin.min(room.width + error)
-        thinnest = .Some(narrower(thinnest, room))
+        let below = if thinnest is .Some(t) { t.width } else { std.f64.INFINITY }
+        if own.thinner_stroke(room, error, below) is .Some(t) { thinnest = .Some(t) }
         widest = .Some(if widest is .Some(w) && w.width >= room.width { w } else { room })
-        outlines.push(shape.loops[0].clone())
-        for i in 1..shape.loops.len() { holes.push(shape.loops[i].clone()) }
     }
     let smallest: Option<WidthAt> = .None
-    for h in holes {
-        let own = WidthEdges { edges: [], rings: [] }
-        own.add(h)
-        for o in outlines { if encloses(h, o[0]) { own.add(o) } }
-        smallest = .Some(narrower(smallest, own.widest_circle(-1.0).0))
+    for area in areas {
+        for h in area.rings[1..area.rings.len()] {
+            let own = WidthEdges { edges: [], rings: [] }
+            own.add(h)
+            for other in areas { if encloses(h, other.rings[0][0]) { own.add(other.rings[0]) } }
+            smallest = .Some(narrower(smallest, own.widest_circle(-1.0).0))
+        }
     }
     let (.Some(least), .Some(most)) = (thinnest, widest) else { fail .Nothing }
-    // near ones come first, so that most pairs of edges are too far apart to look at
-    all.edges.sort_by { a, b => if a.a.x.min(a.b.x) < b.a.x.min(b.b.x) { Ordering.Less } else if a.a.x.min(a.b.x) > b.a.x.min(b.b.x) { Ordering.Greater } else { Ordering.Equal } }
     let gap = smallest
     let box = d.bounds()
     // a circle between two edges that lean a little is wider than the way between the places where it touches
@@ -85,11 +72,82 @@ pub fn Drawing.widths(d: Drawing, tolerance: Tolerance = Tolerance.standard()) -
         limit *= 4.0
     }
     DrawingWidths {
-        thinnest_stroke: all.narrowest_facing(1.0, most_thin) ?? least
+        thinnest_stroke: least
         widest_stroke: most
         narrowest_gap: gap
         smallest_opening: smallest
     }
+}
+
+/// The thinnest stroke of those below a width, measured as `widths` does it. `None` when every stroke is at least that wide
+///
+/// It is much faster than `widths` for a drawing with many holes, as it looks at nothing else
+pub fn Drawing.stroke_below(d: Drawing, width: f64, tolerance: Tolerance = Tolerance.standard()) -> Option<WidthAt> fails { ShapeError } {
+    d.stroke_where(width, { _ => true }, tolerance)?
+}
+
+/// Like `stroke_below`, but only strokes count that `counts` accepts, so another one cannot hide them. It is only asked about
+/// strokes thinner than the best so far, once for each pair of straight edges along them
+pub fn Drawing.stroke_where(d: Drawing, width: f64, counts: (WidthAt) -> bool, tolerance: Tolerance = Tolerance.standard()) -> Option<WidthAt>
+fails { ShapeError } {
+    let best: Option<WidthAt> = .None
+    for own in d.width_edges(tolerance)?.1 {
+        let below = if best is .Some(b) { b.width } else { width }
+        let found = if own.has_room(below) { own.narrowest_where(1.0, below, counts) } else {
+            let (room, error) = own.widest_circle(1.0)
+            let facing = own.narrowest_where(1.0, below, counts)
+            // without edges that face each other the circle counts, and those are known better than it
+            if facing is .None && room.width < below && own.narrowest_facing(1.0, room.width + error) is .None && counts(room) { Option.Some(room) } else { facing }
+        }
+        if found is .Some(_) { best = found }
+    }
+    best
+}
+
+/// The thinnest stroke of one area, if it is below a width. `room` is the largest circle in it, which can be larger by `error`
+fn WidthEdges.thinner_stroke(w: WidthEdges, room: WidthAt, error: f64, below: f64) -> Option<WidthAt> {
+    if room.width >= below { return w.narrowest_facing(1.0, below) }
+    // edges that face each other are known better than the circle. No stroke is wider than it
+    let stroke = w.narrowest_facing(1.0, room.width + error) ?? room
+    if stroke.width < below { .Some(stroke) } else { .None }
+}
+
+/// All edges from left to right, so that most pairs are soon known to be too far apart, and those of each area in the same
+/// order. The first line of an area is its outline
+fn Drawing.width_edges(d: Drawing, tolerance: Tolerance) -> (WidthEdges, Vec<WidthEdges>) fails { ShapeError } {
+    let all = WidthEdges { edges: [], rings: [] }
+    let areas: Vec<WidthEdges> = []
+    for p in d.profiles {
+        let own = WidthEdges { edges: [], rings: [] }
+        for l in p.region(tolerance)?.loops {
+            if all.edges.len() + l.len() > WIDTH_MOST_EDGES { fail .TooFine }
+            all.add(l)
+            own.add(l)
+        }
+        own.sort_edges()
+        areas.push(own)
+    }
+    all.sort_edges()
+    (all, areas)
+}
+
+fn WidthEdges.sort_edges(mut w: WidthEdges) {
+    w.edges.sort_by { a, b => if a.a.x.min(a.b.x) < b.a.x.min(b.b.x) { Ordering.Less } else if a.a.x.min(a.b.x) > b.a.x.min(b.b.x) { Ordering.Greater } else { Ordering.Equal } }
+}
+
+/// Whether the ink of one area is too much for one whose largest circle has this width, which is known without a search
+///
+/// Everything lies within the radius of that circle from an edge. A band along the edges holds no more than their
+/// length times its width, and a little more around each hole after the first
+fn WidthEdges.has_room(w: WidthEdges, width: f64) -> bool {
+    let (area, around) = (0.0f64, 0.0f64)
+    for e in w.edges {
+        area += 0.5 * e.a.cross(e.b)
+        around += e.length
+    }
+    let r = 0.5 * width
+    let more_holes = if w.rings.len() > 2 { (w.rings.len() - 2).to_f64() } else { 0.0 }
+    area > r * around + std.f64.PI * more_holes * r * r
 }
 
 fn narrower(a: Option<WidthAt>, b: WidthAt) -> WidthAt { if a is .Some(w) && w.width <= b.width { w } else { b } }
@@ -177,7 +235,9 @@ const WIDTH_FIRST: u64 = 400
 
 /// The narrowest circle below a width that touches two edges which face each other, in the ink for a `side` of 1
 /// and between the ink for -1.
-fn WidthEdges.narrowest_facing(w: WidthEdges, side: f64, below: f64) -> Option<WidthAt> {
+fn WidthEdges.narrowest_facing(w: WidthEdges, side: f64, below: f64) -> Option<WidthAt> { w.narrowest_where(side, below, { _ => true }) }
+
+fn WidthEdges.narrowest_where(w: WidthEdges, side: f64, below: f64, counts: (WidthAt) -> bool) -> Option<WidthAt> {
     let best: Option<WidthAt> = .None
     let limit = below
     for i in 0..w.edges.len() {
@@ -188,7 +248,7 @@ fn WidthEdges.narrowest_facing(w: WidthEdges, side: f64, below: f64) -> Option<W
             if f.a.x.min(f.b.x) > right + limit { break }
             if f.a.y.min(f.b.y) > high + limit || f.a.y.max(f.b.y) < low - limit { continue }
             for found in [w.facing_circle(e, f, side, limit), w.corner_circle(e, f, side, limit), w.corner_circle(f, e, side, limit)] {
-                if found is .Some(c) && c.width < limit {
+                if found is .Some(c) && c.width < limit && counts(c) {
                     limit = c.width
                     best = found
                 }
