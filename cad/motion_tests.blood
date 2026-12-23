@@ -110,7 +110,7 @@ fn motion_random(mut dice: Vec<u64>, low: f64, high: f64) -> f64 {
 }
 fn motion_fit(m: Motion, value: f64) -> Fit fails { ShapeError } {
     let (a, b) = (m.parts[0].clone(), m.parts[1].clone())
-    fit(a.solid.moved(placement_at(a.moves, value).map())?, b.solid.moved(placement_at(b.moves, value).map())?)
+    fit(a.solid.moved(motion_map(a.moves, value))?, b.solid.moved(motion_map(b.moves, value))?)
 }
 
 test "sampled positions never come closer than the check says" {
@@ -191,6 +191,15 @@ test "a motion that starts inside another part, or cannot be checked, says so" {
     // parts that move together may touch, but not overlap
     let fixed = Motion.new(0.0, 1.0)?.with_part("block", block, move_x)?
     assert fixed.clone().with_part("lid", block.moved(Affine.shift(v3(0.0, 0.0, 10.0)))?, move_x)?.check()? is .Clear { closest: .None }
+    // a ratio of 0 is no move, and an overlap below what the kernel can measure is contact
+    for x in [10.0f64, 10.0 - 1e-5] {
+        let still = Motion.new(0.0, 1.0)?.with_part("block", block, [])?
+        assert still.with_part("lid", block.moved(Affine.shift(v3(x, 1.0, 0.0)))?, [.Slide { along: Y_AXIS, ratio: 0.0 }])?.check()? is .Clear { closest: .None }
+    }
+    // where a part is, also for a drive that goes nowhere
+    let there = placement_at(screw_moves(Axis {}, 3.0), 120.0)?.point(v3(2.0, 0.0, 0.0))
+    assert there.minus(v3(-1.0, 3.0f64.sqrt(), 1.0)).len() < 1e-12
+    for lost in [std.f64.NAN, 1e9] { assert (try placement_at(move_x, lost)).err() == .Some(.OutOfReach) }
     assert fixed.with_part("core", core, move_x)?.check()? is .Collides(_)
     // it slides on the block, which counts as meeting unless it is meant
     let on_top = block.moved(Affine.shift(v3(0.0, 0.0, 10.0)))?

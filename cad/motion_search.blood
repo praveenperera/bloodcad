@@ -44,6 +44,7 @@ fn PartMove.link(m: PartMove, span: f64) -> MotionLink {
         .Slide { along, ratio } => MotionLink { step: m, center: ORIGIN, spin: ORIGIN, slide: along.vector().times(ratio * span) }
     }
 }
+fn PartMove.ratio(m: PartMove) -> f64 { match m { .Turn { ratio, .. } | .Slide { ratio, .. } => ratio } }
 fn PartMove.backwards(m: PartMove) -> PartMove {
     match m { .Turn { around, ratio } => .Turn { around, ratio: -ratio }, .Slide { along, ratio } => .Slide { along, ratio: -ratio } }
 }
@@ -58,7 +59,9 @@ fn PartMove.is_like(m: PartMove, other: PartMove) -> bool {
 
 fn Motion.search(m: Motion, i: u64, j: u64, tree: BoxTree, other: BoxTree) -> MotionSearch {
     let span = m.to - m.from
-    let (a, b) = (m.parts[i].moves.clone(), m.parts[j].moves.clone())
+    // a ratio of 0 is no move
+    let a: Vec<PartMove> = [v for v in m.parts[i].moves if v.ratio() != 0.0]
+    let b: Vec<PartMove> = [v for v in m.parts[j].moves if v.ratio() != 0.0]
     // what both do last changes nothing between them, such as the carrier under a planet and its pin
     while a.len() > 0 && b.len() > 0 && a[a.len() - 1].is_like(b[b.len() - 1]) {
         let _ = a.try_pop()

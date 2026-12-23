@@ -57,8 +57,7 @@ pub fn screw_moves(around: Axis, lead: f64) -> Vec<PartMove> {
 pub fn Motion.with_part(move m: Motion, name: str, solid: Solid, moves: [PartMove]) -> Motion fails { MotionError } {
     if m.parts.any({ p => p.name == name }) { fail .SameName { name: name.clone() } }
     for v in moves {
-        let ratio = match v { .Turn { ratio, .. } | .Slide { ratio, .. } => ratio }
-        if !(ratio.abs() <= REACH) { fail .BadRatio }
+        if !(v.ratio().abs() <= REACH) { fail .BadRatio }
     }
     m.parts.push(MovingPart { name: name.clone(), solid: solid.clone(), moves: [v for v in moves] })
     m
@@ -71,11 +70,12 @@ pub fn Motion.with_touching(move m: Motion, first: str, second: str) -> Motion f
     m
 }
 
-/// Where the moves take a part when the drive is at `value`
-pub fn placement_at(moves: [PartMove], value: f64) -> Placement {
+/// Where the moves take a part when the drive is at `value`. Fails for a place beyond `REACH`
+pub fn placement_at(moves: [PartMove], value: f64) -> Placement fails { PlacementError } { Placement.new(motion_map(moves, value))? }
+fn motion_map(moves: [PartMove], value: f64) -> Affine {
     let map = Affine.identity()
     for v in moves { map = map.then(v.at(value)) }
-    Placement { map }
+    map
 }
 fn PartMove.at(m: PartMove, value: f64) -> Affine {
     match m {
@@ -111,7 +111,8 @@ pub enum MotionReport {
 /// between them, and looks closer until that is less than their gap. Touching counts as meeting, and so may a
 /// gap below 0.0001 mm. The gap is that of the facets, and is right to within `accuracy` mm
 ///
-/// Two parts that do not move against each other are only checked for shared volume, as they may be joined.
+/// Two parts that do not move against each other may touch, as they may be joined. They only meet if they share
+/// a volume. An overlap too thin for the kernel to measure counts as contact, as in `AssemblyNode.check_clearance`.
 /// Pairs that may touch are not checked at all
 pub fn Motion.check(m: Motion, accuracy: f64 = 0.01) -> MotionReport fails { ShapeError, MotionError } {
     m.closest(accuracy, std.f64.INFINITY)?
@@ -147,8 +148,8 @@ fn Motion.closest(m: Motion, accuracy: f64, limit: f64) -> MotionReport fails { 
     .Clear { closest }
 }
 
-/// Proves that no parts meet over the whole range, and that all that move against each other keep
-/// `clearance` mm apart, to within `accuracy` mm
+/// Proves that all parts that move against each other keep `clearance` mm apart over the whole range, to within
+/// `accuracy` mm, and that no others share a volume
 pub fn Motion.check_clearance(m: Motion, clearance: f64, accuracy: f64 = 0.01) fails { ShapeError, MotionError } {
     if !(clearance >= 0.0 && clearance <= REACH) { fail MotionError.BadSize }
     match m.closest(accuracy, clearance)? {
@@ -162,6 +163,6 @@ fn Motion.value(m: Motion, share: f64) -> f64 { m.from + (m.to - m.from) * share
 fn Motion.approach(m: Motion, i: u64, j: u64, near: MotionNear) -> Approach {
     let value = m.value(near.share)
     // the search looks at the first part from the second one
-    let place = placement_at(m.parts[j].moves, value).point(near.place)
+    let place = motion_map(m.parts[j].moves, value).point(near.place)
     Approach { first: m.parts[i].name.clone(), second: m.parts[j].name.clone(), gap: near.gap, value, place }
 }
