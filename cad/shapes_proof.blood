@@ -231,9 +231,10 @@ fn ShapeNet.without_bands(net: ShapeNet, points: [V3], move claims: Vec<ShapeCla
             if other == none || !bands[other] { open += long }
         }
         if claims[c].proof.solid || all <= 0.25 * whole[c] { holds[c] = true }
-        if !bands[c] || claims[c].proof.around < 359.0 || open > 0.25 * whole[c] { size[c] = 9 }
+        if !bands[c] || claims[c].proof.around < 180.0 || open > 0.25 * whole[c] { size[c] = 9 }
     }
-    // two or three cones side by side were drawn that way, and more of them are the steps of a curve
+    // two or three cones side by side that go more than halfway around were drawn that way, and more of them are the steps
+    // of a curve
     for c in 0..none { if !holds[c] { for (other, _) in shared[c] {
         if other == none || holds[other] { continue }
         let (a, b) = (root_of(group, c), root_of(group, other))

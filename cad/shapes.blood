@@ -70,6 +70,9 @@ pub fn Solid.with_surfaces_found(s: Solid, within: Option<f64> = .None) -> Solid
     s.clone().with_faces(Faces { of, surfaces, names: s.faces.names_gone(), sides: .None })
 }
 
+/// The typical distance of the corners from a surface, as a share of the largest that rounding makes. Even errors give a third
+const SHAPE_TYPICAL: f64 = 0.45
+
 /// Rounding of more than this comes from cut off decimals, and can be as large as the facets of a small hole are deep
 const SHAPE_ROUGH: f64 = 1e-4
 
@@ -93,13 +96,22 @@ fn Solid.shapes_in(s: Solid, noise: f64) -> Vec<FoundSurface> {
             let surface = old ?? c.growth.surface.snapped(proof)
             if old is .None && known.len() < PLANES_MOST { known.push(surface) }
             let off: f64 = 0.0
-            for p in net.corners_on(s.points, c.growth.surface, c.growth.members, SHAPE_SLACK * noise) { off = off.max(surface.round_gap(p).0.abs()) }
+            let sum: f64 = 0.0
+            let corners = net.corners_on(s.points, c.growth.surface, c.growth.members, SHAPE_SLACK * noise)
+            for p in corners {
+                let gap = surface.round_gap(p).0
+                off = off.max(gap.abs())
+                sum += gap * gap
+            }
+            // rounding puts most corners much nearer than the farthest. A ring or a ball that only comes close to another shape
+            // has most of them far off
+            let is_near = (sum / corners.len().to_f64()).sqrt() <= SHAPE_TYPICAL * noise
             let triangles: Vec<u64> = []
             for i in c.growth.members { for t in net.patches[i].triangles { if open[t] { triangles.push(t) } } }
             for t in triangles { open[t] = false }
             triangles.sort()
             out.push(FoundSurface {
-                surface, sureness: c.proof.sureness, off, sag: c.growth.sag,
+                surface, sureness: if is_near || !surface.curves_doubly() { c.proof.sureness } else { .Likely }, off, sag: c.growth.sag,
                 facets: c.growth.members.len(), around: c.proof.around, across: c.proof.across, triangles,
             })
         }

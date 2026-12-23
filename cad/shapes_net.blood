@@ -119,14 +119,19 @@ fn rounding_of(points: [V3]) -> f64 {
     }
     let size = high.minus(low)
     let bits = 1.04e-7 * if short { far } else { far.min(size.x.max(size.y).max(size.z)) }
+    // the rounding of a single number as a share of it
+    let own = if short { 6e-8 } else { 0.0 }
     let grid: f64 = 1e-2
-    while grid > 1e-7 && grid > bits {
-        let fits = !points.any({ p => (off_grid(p.x, grid) > bits + 1e-9 || off_grid(p.y, grid) > bits + 1e-9) || off_grid(p.z, grid) > bits + 1e-9 })
+    while grid > bits.max(BUILT_OFF) {
+        let fits = points.all({ p => is_on_grid(p.x, grid, own) && is_on_grid(p.y, grid, own) && is_on_grid(p.z, grid, own) })
         if fits { return (1.15 * grid).max(bits) }
         grid *= 0.1
     }
-    bits.max(1e-9)
+    bits.max(BUILT_OFF)
 }
+
+/// The points of a built part lie up to this far off their surfaces, in mm, since close ones become one
+const BUILT_OFF: f64 = 0.5 * SPECK
 
 /// Whether a number has 24 bits, or no more digits than the text of one that has
 fn is_short(x: f64) -> bool {
@@ -135,4 +140,6 @@ fn is_short(x: f64) -> bool {
     (scaled - scaled.round()).abs() <= 1e-6
 }
 
-fn off_grid(x: f64, grid: f64) -> f64 { (x - (x / grid).round() * grid).abs() }
+/// Whether a number is a multiple of the grid, when it is off by a share `own` of itself. Small numbers tell most, since any
+/// large one with 24 bits is near a multiple of a fine grid
+fn is_on_grid(x: f64, grid: f64, own: f64) -> bool { (x - (x / grid).round() * grid).abs() <= own * x.abs() + 1e-9 }
