@@ -77,7 +77,7 @@ struct GlbScene { roots: Vec<u64>, nodes: Vec<GlbNode>, meshes: Vec<GlbMesh>, ru
 ///
 /// The result has z up and is in millimeters. GLB files are in meters by definition. Where an app wrote
 /// other lengths, `unit` says what its numbers mean. Each place in the scene that has a mesh gives a part.
-/// Fails with `Compressed` when the triangles are packed, and with `Posed` when a skeleton shapes them
+/// Fails with `Compressed` when the file has the triangles only packed, and with `Posed` when a skeleton shapes them
 pub fn read_glb(data: [u8], unit: FileUnit = .Meter) -> Glb fails { ImportError } {
     import_length(data)?
     let chunks = glb_chunks(data)?

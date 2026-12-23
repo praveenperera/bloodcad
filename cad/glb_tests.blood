@@ -150,21 +150,32 @@ test "damaged GLB files are refused with the entry that is wrong" {
         ("\"byteLength\":96", "\"byteLength\":18446744073709551615", .View, 0), ("\"byteOffset\":96", "\"byteOffset\":-1", .View, 1),
         ("{\"buffer\":0,\"byteLength\":96", "{\"buffer\":1,\"byteLength\":96", .View, 0), ("\"count\":8", "\"count\":9", .Accessor, 0), ("\"count\":8", "\"count\":0", .Accessor, 0),
         ("\"count\":8", "\"count\":18446744073709551615", .Accessor, 0), ("\"count\":8", "\"count\":8.5", .Accessor, 0), ("\"count\":8", "\"count\":7", .Accessor, 1),
-        ("\"componentType\":5126", "\"componentType\":5124", .Accessor, 0), ("\"componentType\":5126", "\"componentType\":5125", .Accessor, 0), ("5123", "5122", .Accessor, 1),
+        ("\"componentType\":5126", "\"componentType\":5124", .Accessor, 0), ("\"componentType\":5126", "\"componentType\":5125", .Accessor, 0), ("\"componentType\":5126", "\"componentType\":5126,\"normalized\":true", .Accessor, 0), ("5123", "5122", .Accessor, 1),
         ("\"VEC3\"", "\"SCALAR\"", .Accessor, 0), ("\"VEC3\"", "\"MAT4\"", .Accessor, 0),
         ("{\"bufferView\":0,\"componentType\"", "{\"bufferView\":2,\"componentType\"", .Accessor, 0), ("{\"bufferView\":0,\"componentType\"", "{\"componentType\"", .Accessor, 0),
         ("{\"bufferView\":0,\"componentType\"", "{\"bufferView\":0,\"byteOffset\":18446744073709551615,\"componentType\"", .Accessor, 0),
-        ("\"byteLength\":96}", "\"byteLength\":96,\"byteStride\":8}", .Accessor, 0), ("\"byteLength\":96}", "\"byteLength\":96,\"byteStride\":18446744073709551615}", .Accessor, 0),
+        ("\"byteLength\":96}", "\"byteLength\":96,\"byteStride\":8}", .Accessor, 0), ("\"byteLength\":96}", "\"byteLength\":96,\"byteStride\":18446744073709551615}", .View, 0),
         ("\"POSITION\":0", "\"POSITION\":2", .Mesh, 0), ("\"POSITION\":0", "\"NORMAL\":0", .Mesh, 0), ("\"indices\":1", "\"indices\":2", .Mesh, 0),
         ("\"indices\":1", "\"indices\":1,\"mode\":7", .Mesh, 0), ("\"indices\":1", "\"indices\":1,\"material\":0", .Mesh, 0), ("\"count\":36", "\"count\":35", .Mesh, 0),
         ("\"mesh\":0", "\"mesh\":1", .Node, 0), ("\"mesh\":0", "\"mesh\":0,\"children\":[1]", .Node, 0), ("\"mesh\":0", "\"mesh\":0,\"children\":[0]", .Node, 0),
         ("\"mesh\":0", "\"mesh\":0,\"translation\":[1,2]", .Node, 0), ("\"mesh\":0", "\"mesh\":0,\"rotation\":[0,0,0,0]", .Node, 0),
         ("\"mesh\":0", "\"mesh\":0,\"scale\":[1,1,1,1]", .Node, 0), ("\"mesh\":0", "\"mesh\":0,\"matrix\":[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,2]", .Node, 0),
+        ("\"mesh\":0", "\"mesh\":0,\"translation\":[50,0,0],\"matrix\":[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]", .Node, 0),
         ("\"scenes\":[{\"nodes\":[0]}]", "\"scenes\":[{\"nodes\":[1]}]", .Scene, 0), ("\"scenes\":[{\"nodes\":[0]}]", "\"scenes\":[{\"nodes\":[0]}],\"scene\":1", .Scene, 1),
         ("\"scenes\":[{\"nodes\":[0]}]", "\"scene\":0", .Scene, 0),
         ("\"scenes\"", "\"materials\":[{\"pbrMetallicRoughness\":{\"baseColorFactor\":[1,2,0,1]}}],\"scenes\"", .Material, 0),
     ]
     for (from, to, list, index) in wrong { std.test.assert_eq("$from to $to", glb_changed(from, to)?, Option<ImportError>.Some(.BadEntry { list, index })) }
+}
+
+test "whole numbers count in any way that JSON writes them, and packed triangles may have plain ones beside them" {
+    let same: Vec<(str, str)> = [
+        ("\"count\":8", "\"count\":8.0"), ("\"count\":36", "\"count\":3.6e1"), ("\"mesh\":0", "\"mesh\":0.0"), ("\"nodes\":[0]}]", "\"nodes\":[0e0]}],\"scene\":0.0"),
+        ("\"byteLength\":168", "\"byteLength\":168.0"), ("\"componentType\":5123", "\"componentType\":5123.0"),
+        // the format lets a file hold both, for programs that do not know the packed form
+        ("\"indices\":1", "\"indices\":1,\"extensions\":{\"KHR_draco_mesh_compression\":{\"bufferView\":0,\"attributes\":{\"POSITION\":0}}}"),
+    ]
+    for (from, to) in same { std.test.assert_eq("$from to $to", glb_changed(from, to)?, Option<ImportError>.None) }
 }
 
 test "GLB files whose shape would be lost are refused with the reason" {

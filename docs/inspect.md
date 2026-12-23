@@ -308,7 +308,7 @@ What the reader refuses, and what to do:
 
 | Error | Meaning |
 | --- | --- |
-| `Compressed` | Draco or meshopt packed the triangles. Save the file without compression |
+| `Compressed` | Draco or meshopt packed the triangles, and the file has no plain ones beside them. Save it without compression |
 | `Posed` | A skeleton or a blend of shapes bends the mesh. Save it as a mesh in that pose |
 | `OtherFile` | The triangles lie in another file. Save everything in one GLB file |
 | `Unsupported` | The file is not in version 2 of glTF, needs an extension that changes shapes, or repeats a mesh in a way that is not read |

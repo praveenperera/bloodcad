@@ -58,7 +58,7 @@ fn glb_scene(data: [u8], chunks: GlbChunks) -> GlbScene fails { ImportError } {
     let buffers = glb_list(top, "buffers")?
     let i: u64 = 0
     while glb_next(mut buffers, i)? is .Some(c) {
-        let (len, own) = try { (c.field("byteLength")?.as_u64()?, c.opt_field("uri")? is .None) } catch { _ => fail .BadEntry { list: .Buffer, index: i } }
+        let (len, own) = try { (glb_whole(c.field("byteLength")?)?, c.opt_field("uri")? is .None) } catch { _ => fail .BadEntry { list: .Buffer, index: i } }
         if i == 0 && own && chunks.body.1 > 0 {
             if len > chunks.body.1 { fail .BadEntry { list: .Buffer, index: i } }
             first = .Some(len)
@@ -142,23 +142,23 @@ fn glb_required(top: std.json.Cursor) fails { ImportError } {
 
 /// `first` is the length of the binary part that starts at `body`, if buffer 0 is that part
 fn glb_view(c: std.json.Cursor, buffers: u64, first: Option<u64>, body: u64) -> GlbView fails { std.json.Bad, GlbMisfit } {
-    let buffer = c.field("buffer")?.as_u64()?
+    let buffer = glb_whole(c.field("buffer")?)?
     if buffer >= buffers { fail .Misfit }
     if glb_extends(c, "EXT_meshopt_compression")? || glb_extends(c, "KHR_meshopt_compression")? { return .Packed }
     let .Some(most) = first else { return .OtherFile }
     if buffer != 0 { return .OtherFile }
-    let start = c.u64_or("byteOffset", 0)?
-    let len = c.field("byteLength")?.as_u64()?
+    let start = glb_whole_at(c, "byteOffset")? ?? 0
+    let len = glb_whole(c.field("byteLength")?)?
     if start > most || len > most - start { fail .Misfit }
-    .Bytes { start: body + start, len, stride: c.opt_u64("byteStride")? }
+    .Bytes { start: body + start, len, stride: glb_whole_at(c, "byteStride")? }
 }
 
 fn glb_run(c: std.json.Cursor, views: [GlbView]) -> GlbRun fails { std.json.Bad, GlbMisfit } {
     if c.opt_field("sparse")? is .Some(_) { return .Patched }
-    let .Some(v) = c.opt_u64("bufferView")? else { return .Nothing }
+    let .Some(v) = glb_whole_at(c, "bufferView")? else { return .Nothing }
     if v >= views.len() { fail .Misfit }
     let width: u64 = match c.field("type")?.as_str()? { "SCALAR" => 1, "VEC3" => 3, _ => return .Other }
-    let kind: GlbKind = match c.field("componentType")?.as_u64()? {
+    let kind: GlbKind = match glb_whole(c.field("componentType")?)? {
         5120 => .Signed8
         5121 => .Unsigned8
         5122 => .Signed16
@@ -167,9 +167,11 @@ fn glb_run(c: std.json.Cursor, views: [GlbView]) -> GlbRun fails { std.json.Bad,
         5126 => .Float32
         _ => fail .Misfit
     }
-    let count = c.field("count")?.as_u64()?
-    let skip = c.u64_or("byteOffset", 0)?
+    let count = glb_whole(c.field("count")?)?
+    let skip = glb_whole_at(c, "byteOffset")? ?? 0
     let shares = c.bool_or("normalized", false)?
+    // these have no largest number to be a share of
+    if shares && (kind == .Unsigned32 || kind == .Float32) { fail .Misfit }
     match views[v] {
         .Packed => .Packed
         .OtherFile => .OtherFile
@@ -209,7 +211,7 @@ fn glb_mesh(c: std.json.Cursor, runs: [GlbRun], colors: [Option<Color>]) -> GlbM
     if c.opt_field("weights")? is .Some(w) { m.mixed = glb_mixes(w)? }
     let list = c.field("primitives")?
     while list.next_elem()? is .Some(g) {
-        let way: GlbWay = match g.u64_or("mode", 4)? {
+        let way: GlbWay = match glb_whole_at(g, "mode")? ?? 4 {
             // points and lines
             0 | 1 | 2 | 3 => continue
             4 => .Threes
@@ -218,8 +220,8 @@ fn glb_mesh(c: std.json.Cursor, runs: [GlbRun], colors: [Option<Color>]) -> GlbM
             _ => fail .Misfit
         }
         let attributes = g.field("attributes")?
-        let places = attributes.field("POSITION")?.as_u64()?
-        let order = g.opt_u64("indices")?
+        let places = glb_whole(attributes.field("POSITION")?)?
+        let order = glb_whole_at(g, "indices")?
         if places >= runs.len() { fail .Misfit }
         if order is .Some(o) && o >= runs.len() { fail .Misfit }
         // rows that cannot be read are refused where the scene uses them
@@ -227,10 +229,10 @@ fn glb_mesh(c: std.json.Cursor, runs: [GlbRun], colors: [Option<Color>]) -> GlbM
             if way == .Threes && r.count % 3 != 0 || r.count < 3 { fail .Misfit }
         }
         let color: Option<Color> = .None
-        if g.opt_u64("material")? is .Some(k) {
+        if glb_whole_at(g, "material")? is .Some(k) {
             if k >= colors.len() { fail .Misfit }
             // colors of single corners tint the material
-            if attributes.opt_u64("COLOR_0")? is .None { color = colors[k] }
+            if glb_whole_at(attributes, "COLOR_0")? is .None { color = colors[k] }
         }
         m.groups.push(GlbGroup { places, order, way, color, packed: glb_extends(g, "KHR_draco_mesh_compression")? })
     }
@@ -239,7 +241,7 @@ fn glb_mesh(c: std.json.Cursor, runs: [GlbRun], colors: [Option<Color>]) -> GlbM
 
 fn glb_node(c: std.json.Cursor, meshes: [GlbMesh]) -> GlbNode fails { std.json.Bad, GlbMisfit } {
     let children = if c.opt_field("children")? is .Some(all) { glb_places(all)? } else { [] }
-    let mesh = c.opt_u64("mesh")?
+    let mesh = glb_whole_at(c, "mesh")?
     let form: GlbForm = .AsStored
     if mesh is .Some(m) {
         if m >= meshes.len() { fail .Misfit }
@@ -253,6 +255,8 @@ fn glb_node(c: std.json.Cursor, meshes: [GlbMesh]) -> GlbNode fails { std.json.B
 /// The place of a node in the one around it: a matrix, or a scale, a turn and a shift in this order
 fn glb_place(c: std.json.Cursor) -> Affine fails { std.json.Bad, GlbMisfit } {
     if c.opt_field("matrix")? is .Some(all) {
+        // with both, readers would disagree on where it stands
+        for name in ["scale", "rotation", "translation"] { if c.opt_field(name)? is .Some(_) { fail .Misfit } }
         let n = glb_numbers(all, 16)?
         // the last row says how things shrink with the distance, which no solid does
         if n[3] != 0.0 || n[7] != 0.0 || n[11] != 0.0 || n[15] != 1.0 { fail .Misfit }
@@ -285,7 +289,7 @@ fn glb_place(c: std.json.Cursor) -> Affine fails { std.json.Bad, GlbMisfit } {
 
 /// The places that nothing else holds: those of the scene, or of the first one if the file names none
 fn glb_roots(top: std.json.Cursor, nodes: [GlbNode]) -> Vec<u64> fails { ImportError } {
-    let chosen: Option<u64> = try { top.opt_u64("scene")? } catch { _ => fail .BadSyntax(1) }
+    let chosen: Option<u64> = try { glb_whole_at(top, "scene")? } catch { _ => fail .BadSyntax(1) }
     let list = glb_list(top, "scenes")?
     let roots: Option<Vec<u64>> = .None
     let i: u64 = 0
@@ -324,6 +328,18 @@ fn glb_mixes(all: std.json.Cursor) -> bool fails { std.json.Bad } {
     out
 }
 
+/// A count or place in a list. JSON has only one kind of number, so 3.0 and 3e0 are whole too
+fn glb_whole(c: std.json.Cursor) -> u64 fails { std.json.Bad, GlbMisfit } {
+    let n = c.as_f64()?
+    // above this, neighbors of a whole number are lost, and no list or file is as long
+    if !(n >= 0.0 && n <= 9007199254740991.0 && n == n.floor()) { fail .Misfit }
+    n.to_u64()
+}
+
+fn glb_whole_at(c: std.json.Cursor, name: str) -> Option<u64> fails { std.json.Bad, GlbMisfit } {
+    if c.opt_field(name)? is .Some(n) { .Some(glb_whole(n)?) } else { .None }
+}
+
 fn glb_numbers(all: std.json.Cursor, count: u64) -> Vec<f64> fails { std.json.Bad, GlbMisfit } {
     let rest = all
     let out: Vec<f64> = []
@@ -337,9 +353,9 @@ fn glb_numbers(all: std.json.Cursor, count: u64) -> Vec<f64> fails { std.json.Ba
 }
 
 /// Numbers of nodes, which may not exist
-fn glb_places(all: std.json.Cursor) -> Vec<u64> fails { std.json.Bad } {
+fn glb_places(all: std.json.Cursor) -> Vec<u64> fails { std.json.Bad, GlbMisfit } {
     let rest = all
     let out: Vec<u64> = []
-    while rest.next_elem()? is .Some(x) { out.push(x.as_u64()?) }
+    while rest.next_elem()? is .Some(x) { out.push(glb_whole(x)?) }
     out
 }
