@@ -64,22 +64,27 @@ fn make_choice<M: Model>(declared: Declared, choice: Choice) -> Made needs { std
 fn shaped<M: Model>(declared: Declared, values: Map<str, Value>) -> Design fails { Error } {
     let model = declared.fill<M>(values)?
     model.build() catch {
-        Error { kind, subject, reason } => fail Error { kind, subject, reason }
-        e => {
-            let changed = [s.clone() for s in declared.specs if (values.lookup(s.name) ?? s.range.default()) != s.range.default()]
-            let blamed: Vec<str> = []
-            for s in changed {
-                let others = values.clone()
-                others.insert(s.name.clone(), s.range.default())
-                let works: Option<Design> = try declared.fill<M>(others)?.build()
-                if works.is_some() { blamed.push("${s.name} at its default, ${s.range.show(s.range.default())}") }
-            }
-            let hint = if !blamed.is_empty() { "It works with ${std.text.join(blamed, ", or with ")}" }
-                else if changed.is_empty() { "All dimensions have their defaults, so the model is wrong" }
-                else { "Several of the changed dimensions do not go together: ${std.text.join([s.name.clone() for s in changed], ", ")}" }
-            fail problem(.NoShape, M.id(), "a step gave no solid: ${why(e)}. $hint")
+        Error { kind, subject, reason } => {
+            let hint = if kind == .NoShape { ". ${declared.blame<M>(values)?}" } else { "" }
+            fail Error { kind, subject, reason: "$reason$hint" }
         }
+        e => fail problem(.NoShape, M.id(), "a step gave no solid: ${why(e)}. ${declared.blame<M>(values)?}")
     }
+}
+
+/// Says which changed values break the model, by trying each one at its default
+fn Declared.blame<M: Model>(declared: Declared, values: Map<str, Value>) -> str fails { Error } {
+    let changed = [s.clone() for s in declared.specs if (values.lookup(s.name) ?? s.range.default()) != s.range.default()]
+    let blamed: Vec<str> = []
+    for s in changed {
+        let others = values.clone()
+        others.insert(s.name.clone(), s.range.default())
+        let works: Option<Design> = try declared.fill<M>(others)?.build()
+        if works.is_some() { blamed.push("${s.name} at its default, ${s.range.show(s.range.default())}") }
+    }
+    if !blamed.is_empty() { "It works with ${std.text.join(blamed, ", or with ")}" }
+        else if changed.is_empty() { "All dimensions have their defaults, so the model is wrong" }
+        else { "Several of the changed dimensions do not go together: ${std.text.join([s.name.clone() for s in changed], ", ")}" }
 }
 
 fn why(e: cad.ShapeError) -> str { "cad.$e" }
