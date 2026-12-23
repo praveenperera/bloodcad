@@ -58,7 +58,7 @@ A stretch above 1.25 is refused, unless you allow more.
 | `AreasMeet` | Two areas overlap, or meet when they bend |
 | `TooDeep` | The detail reaches the axis of the part |
 | `ThroughWall` | The cut is as deep as the `wall` that you named, or deeper |
-| `OffFace` | The drawing runs over an edge, a hole or a step, or the cut comes out on the other side |
+| `OffFace` | The drawing runs over an edge, a hole or under a step, or the cut comes out on the other side. In a coarse hole, also a height that stays below the facets |
 | `Blocked` | More material lies over the place, and the cut would hit it |
 | `TooSteep` | The surface leans too much for a projection |
 | `CannotUnroll` | A ball, a ring or a free shape. Project instead |

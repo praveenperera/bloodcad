@@ -10,7 +10,7 @@ namespace cad
     /// A sphere, a torus or a face without a known surface, which no flat drawing can wrap without
     /// stretching. `Solid.raised_along` and `Solid.engraved_along` project onto these
     CannotUnroll
-    /// An upright direction that points straight out of the surface
+    /// An upright direction that points straight out of the surface, or the tip of a cone
     NoDirection
     /// A height or depth of 0.00002 mm or less, or one that is not a number
     BadDepth
@@ -20,8 +20,8 @@ namespace cad
     TooDeep
     /// A cut as deep as the wall that the caller named, or deeper
     ThroughWall
-    /// Part of the drawing lies beyond the edge of the part, over a hole or a step, or the cut comes out
-    /// on the other side
+    /// Part of the drawing lies beyond the edge of the part, over a hole or under a step, or the cut comes
+    /// out on the other side. In a coarse hole, also a height that stays below the facets
     OffFace
     /// The part has more material over the place, which the cut would hit
     Blocked
@@ -96,10 +96,13 @@ fn faces_behind(faces: [FaceNumber], first: Solid) -> Vec<FaceNumber> {
 /// The least area that counts as a piece of a face and not as rounding, in mm2
 const DETAIL_SPOT: f64 = 1e-6
 
-/// Adds the tool to a part. Its low faces have to end up inside the material, or something hangs in the air
+/// Adds the tool to a part. Its low faces have to end up inside the material, or something hangs in the air,
+/// and its high ones whole, or a step hides them
 fn DetailTool.raise(tool: DetailTool, part: Solid) -> Solid fails { DetailError, ShapeError } {
     let all = union(part, tool.solid)?
     if all.area_of_faces(faces_behind(tool.lows, part)) > DETAIL_SPOT { fail .OffFace }
+    let top = tool.solid.area_of_faces(tool.highs)
+    if all.area_of_faces(faces_behind(tool.highs, part)) < top * (1.0 - 1e-6) - DETAIL_SPOT { fail .OffFace }
     all
 }
 

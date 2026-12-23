@@ -74,7 +74,9 @@ fn SkinShape.at(surface: Surface, at: V3, up: Direction) -> SkinShape fails { De
         .Cylinder { axis, radius, hollow } => {
             let up_axis = axis.direction.v
             let foot = axis.through.plus(up_axis.times(at.minus(axis.through).dot(up_axis)))
-            let out = at.minus(foot).unit()
+            let away = at.minus(foot)
+            if !(away.len() > LEAST_SKIN_RADIUS) { fail .NoDirection }
+            let out = away.unit()
             let around = up_axis.cross(out)
             let side: f64 = if hollow { -1.0 } else { 1.0 }
             let turn = upright(side * up.v.dot(around), up.v.dot(up_axis))?
@@ -82,7 +84,9 @@ fn SkinShape.at(surface: Surface, at: V3, up: Direction) -> SkinShape fails { De
         }
         .Cone { axis, degrees, hollow } => {
             let arm = at.minus(axis.through)
-            let out = arm.minus(axis.direction.v.times(arm.dot(axis.direction.v))).unit()
+            let away = arm.minus(axis.direction.v.times(arm.dot(axis.direction.v)))
+            if !(away.len() > LEAST_SKIN_RADIUS) { fail .NoDirection }
+            let out = away.unit()
             let around = axis.direction.v.cross(out)
             let side: f64 = if hollow { -1.0 } else { 1.0 }
             let (sin, cos) = sin_cos_degrees(degrees)
@@ -94,7 +98,8 @@ fn SkinShape.at(surface: Surface, at: V3, up: Direction) -> SkinShape fails { De
     }
 }
 
-/// How deep the middle of a facet can lie below the surface that its corners are on
+/// How far a facet can lie from the surface. Its corners lie on the surface when it is made, but a Boolean
+/// also leaves some in the middle of older facets
 fn SkinShape.sag(k: SkinShape, corners: [V3; 3]) -> f64 {
     let (through, out, around) = match k {
         .Flat { .. } => { return 0.0 }
@@ -110,7 +115,9 @@ fn SkinShape.sag(k: SkinShape, corners: [V3; 3]) -> f64 {
         // the tip of a cone lies in no direction
         if a.len() > JOIN && b.len() > JOIN { widest = widest.max(std.f64.atan2(a.cross(b), a.dot(b)).abs()) }
     }
-    longest * (1.0 - std.f64.cos(widest / 2.0))
+    let off: f64 = 0.0
+    for p in corners { off = off.max(k.height_of(p).abs()) }
+    off + longest * (1.0 - std.f64.cos(widest / 2.0))
 }
 
 /// The length of one turn around the part at the place, or nothing on a flat face
@@ -333,8 +340,12 @@ fn SkinShape.strips(k: SkinShape, drawing: Profile, heights: (f64, f64), toleran
             sweeps.push(sweep)
             low = low.min(sweep)
             high = high.max(sweep)
+            // a side that passes the tip of a cone comes nearest to it between its ends
+            let along = q.minus(p)
+            let share = std.f64.clamp(-p.dot(along) / along.dot(along), 0.0, 1.0)
+            let inner = p.plus(along.times(share))
             for h in [heights.0, heights.1] {
-                thinnest = thinnest.min(k.radius_at(p, h))
+                thinnest = thinnest.min(k.radius_at(inner, h))
                 widest = widest.max(k.radius_at(p, h))
             }
         }

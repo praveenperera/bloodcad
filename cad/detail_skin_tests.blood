@@ -151,6 +151,11 @@ test "drawings that do not fit the surface are refused with the reason" {
     // letters that stick out over the end of the part, and a groove that runs out of it
     assert detail_raise_error(part, detail_block(4.0, 20.2)?, on, 0.5)? == .Some(DetailError.OffFace)
     assert detail_engrave_error(part, detail_block(4.0, 20.2)?, on, 0.5)? == .Some(DetailError.OffFace)
+    // the middle of a side of this block comes closer to the tip than its corners
+    let pointed = cone(20.0, 0.0, 20.0)?
+    let slope = pointed.skin_at(v3(10.0, 0.0, 10.0), Z_AXIS)?
+    let to_tip = 200.0f64.sqrt()
+    for gap in [0.2f64, 0.5] { assert detail_engrave_error(pointed, detail_block(12.0, 8.0)?.moved(Affine2.shift(0.0, to_tip - gap - 4.0))?, slope, 0.6)? == .Some(DetailError.TooDeep) }
     // a wall of 2 mm, named and not
     let tube = cut(part, cylinder(8.0, 30.0, .{ at: v3(0.0, 0.0, -5.0) })?)?
     assert detail_engrave_error(tube, detail_block(4.0, 2.0)?, on, 1.9, .Some(2.0))? is .None
@@ -216,6 +221,41 @@ test "a step or a cavity in the way of a drawing is refused" {
     assert detail_engrave_error(tube, detail_block(3.0, 3.0)?, side, 1.5)? is .None
 }
 
+test "an area that a step hides completely is refused" {
+    // two blocks on the low side of a step of 1 mm, one of them under it
+    let step = union(box(20.0, 20.0, 5.0)?, box(10.0, 20.0, 1.0, .Corner(v3(10.0, 0.0, 5.0)))?)?
+    let on = step.skin_at(v3(5.0, 10.0, 5.0), Y_AXIS)?
+    let seen = detail_block(2.0, 2.0)?
+    let hidden = seen.moved(Affine2.shift(10.0, 0.0))?
+    assert near(step.raised([seen.clone()], on, 0.5)?.volume() - step.volume(), 2.0, 1e-9)
+    for height in [0.5f64, 1.0] {
+        assert detail_raise_error(step, hidden, on, height)? == .Some(DetailError.OffFace)
+        assert detail_raise_error(step, Profile.with_holes(detail_block(16.0, 2.0)?.loops()[0].moved(Affine2.shift(5.0, 0.0))?, [])?, on, height)? == .Some(DetailError.OffFace)
+    }
+    let rod = union(cylinder(10.0, 30.0)?, cylinder(12.0, 6.0, .{ at: v3(0.0, 0.0, 20.0) })?)?
+    let side = rod.skin_at(v3(10.0, 0.0, 10.0), Z_AXIS)?
+    assert detail_raise_error(rod, detail_block(4.0, 2.0)?.moved(Affine2.shift(0.0, 13.0))?, side, 0.6)? == .Some(DetailError.OffFace)
+    // facets of a coarse hole stand 0.1 mm and more into it
+    let hole = cut(cylinder(20.0, 20.0)?, cylinder(15.0, 24.0, .{ at: v3(0.0, 0.0, -2.0), tolerance: Tolerance.new(0.2, 90.0)? })?)?
+    let inner = hole.skin_at(v3(15.0, 0.0, 10.0), Z_AXIS)?
+    assert detail_raise_error(hole, detail_block(6.0, 4.0)?, inner, 0.05)? == .Some(DetailError.OffFace)
+}
+
+test "a narrow round end takes a drawing wherever its facets lie" {
+    // the corners of these ends lie between the points of the round tool
+    for (radius, width) in [(100.0f64, 3.0f64), (300.0, 4.0), (1000.0, 8.0)] {
+        for turned in [0.0f64, 0.4, 0.8] {
+            let tool = cylinder(radius, 20.0, .{ at: v3(0.0, 0.0, -5.0) })?.moved(Affine.turn_z(turned))?
+            let part = intersect(box(20.0, width, 10.0, .Corner(v3(radius - 15.0, -width / 2.0, 0.0)))?, tool)?
+            let on = part.skin_at(v3(radius, 0.0, 5.0), Z_AXIS)?
+            let block = [detail_block(0.6 * width, 4.0)?]
+            let area = 2.4 * width
+            assert near(part.raised(block, on, 0.5)?.volume() - part.volume(), 0.5 * area, 0.012 * area)
+            assert near(part.volume() - part.engraved(block, on, 0.5)?.volume(), 0.5 * area, 0.012 * area)
+        }
+    }
+}
+
 test "a drawing may end exactly at the edge of its face" {
     let flat = box(20.0, 20.0, 6.0)?
     let top = flat.skin_at(v3(10.0, 10.0, 6.0), Y_AXIS)?
@@ -265,6 +305,7 @@ test "a place for a drawing is on one face that unrolls" {
     assert skin_error(part, v3(10.0, 0.0, 20.0), Z_AXIS)? == .Some(DetailError.NoFace)
     assert skin_error(part, v3(10.0, 0.0, 10.0), X_AXIS)? == .Some(DetailError.NoDirection)
     assert skin_error(part, v3(3.0, 0.0, 20.0), Z_AXIS)? == .Some(DetailError.NoDirection)
+    assert skin_error(cone(10.0, 0.0, 20.0)?, v3(0.0, 0.0, 20.0), Z_AXIS)? == .Some(DetailError.NoDirection)
     assert skin_error(sphere(5.0)?, v3(5.0, 0.0, 0.0), Z_AXIS)? == .Some(DetailError.CannotUnroll)
 }
 
