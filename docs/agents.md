@@ -401,5 +401,5 @@ the message `matched no files`. So finish a part, or take it out of
   different sizes meet. [features.md](features.md) lists the limits of each feature.
   `blend` rounds the seam between any two solids, see [fields.md](fields.md#smooth-joins).
 - The checks look at shapes. They know nothing about strength or whether a fit works after
-  printing. `check` prints the thinnest wall, as `cad.Solid.thinnest_wall` finds it, but does not judge it.
+  printing. `check` prints the thinnest wall, as `cad.Solid.thinnest` finds it, but does not judge it.
 - Nothing made with BloodCAD has been printed yet.

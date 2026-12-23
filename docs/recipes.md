@@ -202,8 +202,8 @@ To see a number while you work, wrap it in `dbg(...)`, as in `let volume = dbg(p
 `blood test bitstand --show-output`. There is no `print` function. A program writes text with
 `std.sys.Stdio.eprintln("...")`, and names `std.sys.Stdio` after `needs`.
 
-A wall counts where two faces are within 30 degrees of parallel. So the check says `a sharp edge` where they meet, as
-at the tip of a wedge or in the corner of a letter. That hides the thinnest wall elsewhere, so look at a cut then.
+A wall counts where two faces are within 30 degrees of parallel. Where two of them meet, as at the tip of a wedge or in the
+corner of a letter, the check says `a sharp edge`. It also names the thinnest wall between all faces that do not meet like that.
 
 ## Is this overhang fine?
 
