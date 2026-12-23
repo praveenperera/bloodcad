@@ -15,7 +15,7 @@ pub fn offset(s: Solid, distance: f64, tolerance: Tolerance = Tolerance.standard
 /// Makes a plate of the given thickness out of faces, on their outside or for a negative thickness inside
 ///
 /// Sharp edges between the faces are rounded on the far side. Fails with `TooLarge` when a plate inside would come
-/// out of the solid on the other side, or when one cannot keep its thickness
+/// out of the solid on the other side or into a hollow, or when one cannot keep its thickness
 pub fn thicken(s: Solid, faces: ChosenFaces, thickness: f64, tolerance: Tolerance = Tolerance.standard()) -> Solid
 fails { FeatureError } {
     s.plate(faces, thickness, tolerance, .Plate)?
