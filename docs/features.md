@@ -3,6 +3,8 @@
 These operations change a solid or make one from outlines. Each is proven before
 it is returned: the surface is closed, faces outward, and neither crosses nor
 folds onto itself. What cannot be built that way fails with a `FeatureError`.
+Faces that a feature leaves alone keep their [face
+numbers](design.md#names-that-survive-an-edit).
 
 ```blood
 fn cup() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
@@ -80,6 +82,15 @@ an opening can fail with `Tangled`. Another thickness or radius helps.
 
 ## Accuracy
 
-Curves become facets within the tolerance, 0.01 mm by default. `verify/` compares
-57 of these cases with brepjs. `stress/features_tests.blood` runs them on parts
-from 1 to 400 mm with walls down to 0.4 mm and reads every result with `check`.
+Curves become facets within the tolerance, 0.01 mm and turns of 8 degrees by default.
+`cad.Tolerance.new(0.002, 4.0)?` is finer. Nearly every call that makes a curve takes one as its last
+argument or in its options, so give the same one to all steps. Files get a few times larger.
+
+A curved wall can come out slightly thinner than asked, since the facets of its outside lie
+inside of the curve. A tube cut from two cylinders lost up to 0.0096 mm with the default and
+0.0019 mm with `Tolerance.new(0.002, 4.0)`. `shell` measures from the facets, and boxes with
+rounded edges lost less than 0.001 mm. After `fillet` and `shell` on another shape, 0.018 mm
+was seen. When a wall is a minimum, ask for 0.02 mm more and check it with `thinnest_wall`.
+
+`verify/` compares 57 of these cases with brepjs. `stress/features_tests.blood` runs them
+on parts from 1 to 400 mm with walls down to 0.4 mm and reads every result with `check`.

@@ -1,5 +1,8 @@
 namespace cad
 
+/// How many there are and the most that work
+@derive(Copy, Eq, std.Show) pub struct Excess { pub count: u64, pub most: u64 }
+
 /// Why the core cannot build a shape
 ///
 /// Every other area has an error enum of its own, such as `StlError`
@@ -12,6 +15,8 @@ namespace cad
     BadTolerance
     /// A curve that needs too many facets for its tolerance
     TooFine
+    /// A drawing with more points or edges than a solid can be made of. Leave out some holes, or use fewer edges
+    TooManyPoints(Excess)
     /// An angle outside the range of the operation
     BadAngle
     /// A transform that flattens the shape

@@ -1,0 +1,9 @@
+/// `measure`: prints size, volume, thinnest wall and narrowest gap of an STL file
+Package {
+    name: "measure"
+    version: "0.1.0"
+    entry: "measure.main"
+    deps: [
+        Dep { name: "cad", source: .Path { path: "../../cad" }, caps: [] }
+    ]
+}

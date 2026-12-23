@@ -350,7 +350,7 @@ fn draft_solid(tracks: [Vec<Rail>], all: [Vec<Pose>], levels: [f64], lean: f64, 
     let Soup { points, corners } = move soup
     let s = drawing_shaped(try Solid.from_triangles(move points, move corners))?
     // walls that ran through each other on the way and apart again
-    if s.tangle() is .Some(at) { fail .Touching(v2(at.x, at.y)) }
+    if s.self_crossing() is .Some(at) { fail .Touching(v2(at.x, at.y)) }
     s
 }
 

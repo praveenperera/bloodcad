@@ -29,3 +29,15 @@ test "a solid refuses transforms that would break it" {
     assert b.moved(squeeze)?.volume() > 0.0
     assert (try b.moved(squeeze.then(Affine.scale(1.0, 1e-4, 1.0)).then(Affine.scale(1.0, 1e-4, 1.0)))).err() == .Some(ShapeError.Singular)
 }
+
+test "checked columns preserve shear and reject flat or nonfinite maps" {
+    let x = v3(1.0, 0.0, 0.0)
+    let y = v3(1.0, 1.0, 0.0)
+    let z = v3(0.0, 0.0, 1.0)
+    let m = Affine.from_columns(x, y, z, z)?
+    assert at(m.point(y), 2.0, 1.0, 1.0)
+    assert at(m.columns()[1], 1.0, 1.0, 0.0)
+    assert (try Affine.from_columns(x, y, x, ORIGIN)).err() == .Some(ShapeError.Singular)
+    assert (try Affine.from_columns(x, y, z, v3(std.f64.NAN, 0.0, 0.0))).err() == .Some(ShapeError.OutOfReach)
+    assert !v2(0.0, std.f64.INFINITY).is_finite()
+}

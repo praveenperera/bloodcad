@@ -29,6 +29,9 @@ exact kernels count a third edge along its side.
 The areas and lengths are those of the facets. Radius, axis and the direction of a
 cylinder, cone or sphere are those of the surface that the facets follow.
 
+An `Axis` has the point `through` that it goes through and its `direction`. `direction.vector()` gives that as a `V3`
+of length 1. The point can lie anywhere along the axis, also outside of the part, except for a cone, where it is the tip.
+
 ## Finders
 
 A finder is a description. Every call narrows it, and `not`, `or`, `and` and
@@ -52,6 +55,9 @@ fail with `Foreign`, so search again after each change. So do those from another
 
 ## Measuring
 
+An exported file is measured like any other solid: `cad.read_stl(bytes)?.to_solid()?` gives it.
+[recipes.md](recipes.md#measure-a-part) has a ready program and an example that finds two holes in a file.
+
 - `Solid.volume_props`, `parts_volume_props`: volume, center, inertia and weight
 - `Solid.surface_props`, `Topology.linear_props`, `Solid.main_box`
 - `closest_points(a, b)`, and `DistanceQuery` for many questions about one part. The result has the
@@ -59,6 +65,20 @@ fail with `Foreign`, so search again after each change. So do those from another
   surfaces meet
 - `interference` and `interferences`: whether parts are clear of each other, closer
   than a clearance, touching or overlapping
+
+`interference(a, b, clearance)` has four answers. Each carries what belongs to it:
+
+```blood
+let told = match cad.interference(base, lid, 0.15)? {
+    .Clear { closest } => "${closest.distance} mm apart, more than the clearance"
+    .Tight { closest } => "only ${closest.distance} mm apart"
+    .Touching { at } => "they meet at ${at.x}, ${at.y}, ${at.z}"
+    .Overlapping { volume } => "they share $volume mm3"
+}
+```
+
+For a single answer, `cad.interference(base, lid)? is .Touching { .. }` is enough. A lid that rests on its box is
+`Touching`, however wide the gap beside its lip is. Lift it a little first with `Solid.moved`.
 
 ## Before a print
 
@@ -132,12 +152,12 @@ back.
 The result has the color of the first part as a whole, and faces without any color take
 it. When the first part has none, its faces stay without one.
 
-The border between two colors keeps more triangles than the shape alone needs. In rare
-cases `to_stl` then refuses the solid with `TouchingSurfaces`, although it writes the same
-shape without colors: 17 of 5,000 hard random cuts did that. `Solid.simplified` drops the
-borders, after which 16 of the 17 could be written.
+Colors hang on the [face numbers](design.md#names-that-survive-an-edit) of the solid,
+and one face has one color. When only a part of a face gets a color, that part gets a
+face number of its own. `Solid.simplified` joins such parts again and drops the borders
+between flush faces, so use it on a solid that needs no colors.
 
-Where flush faces of two parts overlap, the first part wins. If such faces agree only
-up to rounding, as after a turn, a triangle can reach over the border between two
-colors. `Painted.unsure_area` is then above zero. Join the parts first and turn them
-afterward to avoid it.
+Where flush faces of two parts overlap, the first part wins. That also holds after a
+turn, when the faces agree only up to rounding: in 1,800 Booleans of turned blocks no
+color left its part. `Painted.unsure_area` measures it for your own part, and is 0 when
+every triangle lies on a face that its color came from.

@@ -6,46 +6,109 @@ namespace cad
 const DEEP: f64 = 1.1 * SPECK
 
 /// Two faces count as folded onto each other when they are this close at an edge, in mm
-const CREASE: f64 = 1e-5
+const CREASE: f64 = 0.5 * FINEST
 
-/// A triangle lower than this may be a leftover of rounding, and its direction says nothing about a fold
+/// Triangles lower than this say nothing about folds, in mm
 const NEEDLE: f64 = 1.5 * SPECK
 
-/// A triangle with its unit normal and smallest height. The normal is zero when it has no area
-@derive(Copy) struct Facet { at: [V3; 3], normal: V3, height: f64 }
+/// A triangle with its unit normal and smallest height, and how deep a crossing with it has to be to
+/// count. The normal is zero when it has no area
+@derive(Copy) struct Facet { at: [V3; 3], normal: V3, height: f64, deep: f64 }
+
+fn facet_of(at: [V3; 3], deep: f64 = DEEP) -> Facet {
+    let (height, normal) = height_and_normal(at[0], at[1], at[2])
+    Facet { at, normal, height, deep }
+}
 
 /// Whether the surface passes through itself, or folds back onto itself at an edge
 ///
-/// Refusing a sound solid is worse than missing a flaw too small to see, so damage near the size of a
-/// speck passes. A solid that touches itself passes too. The search looks for edges that go through
-/// the inside of a triangle, so it misses surfaces that cross at nothing but edges and corners
-fn Solid.is_tangled(s: Solid) -> bool { s.tangle().is_some() }
+/// Refusing a sound solid is worse than missing a flaw too small to see. So crossings have to be deeper
+/// than `deep`, and folded triangles closer than `crease`. A triangle lower than `needle` may be a
+/// leftover of rounding, and its direction says nothing about a fold. A solid that touches itself passes
+/// too
+///
+/// The defaults are the mildest that a Boolean uses, so everything it returns can be read back
+fn Solid.is_tangled(s: Solid, deep: f64 = DEEP, crease: f64 = CREASE, needle: f64 = NEEDLE) -> bool {
+    s.flaws(deep, crease, needle).tangled
+}
 
-/// A place where the surface passes through itself, by the rules of `is_tangled`
-fn Solid.tangle(s: Solid) -> Option<V3> {
-    let facets: Vec<Facet> = Vec.with_capacity<Facet>(s.triangle_count())
-    for t in 0..s.triangle_count() {
-        let at = s.triangle(t)
-        let (height, normal) = height_and_normal(at[0], at[1], at[2])
-        facets.push(Facet { at, normal, height })
-    }
+/// What is wrong with a closed surface. After a tangle the search ends, so `skin` can be missed then
+struct Flaws { tangled: bool, skin: bool }
+
+fn Solid.flaws(s: Solid, deep: f64, crease: f64, needle: f64) -> Flaws {
+    let facets = [facet_of(s.triangle(t), deep) for t in 0..s.triangle_count()]
+    if s.fold(facets, crease, needle) is .Some(_) { return Flaws { tangled: true, skin: false } }
+    facet_flaws(facets)
+}
+
+/// An edge at which the surface folds back onto itself, by the limits of `is_tangled`
+fn Solid.fold(s: Solid, facets: [Facet], crease: f64, needle: f64) -> Option<u64> {
     for h in 0..s.corners.len() {
         let (a, b) = (facets[h / 3], facets[s.pair[h] / 3])
-        if s.leads(h) && a.height >= NEEDLE && b.height >= NEEDLE && are_folded(a.at, b.at, CREASE) { return .Some(s.corner(h)) }
+        if s.leads(h) && a.height >= needle && b.height >= needle && are_folded(a.at, b.at, crease) { return .Some(h) }
     }
-    let tree = s.tree(0.0)
+    .None
+}
+
+/// Whether any triangle passes through another or forms a skin with it
+///
+/// The search looks for edges that go through the inside of a triangle, so it misses surfaces that
+/// cross at nothing but edges and corners
+fn facet_flaws(facets: [Facet]) -> Flaws {
+    let tree = BoxTree.new([Bounds.of([f.at[0], f.at[1], f.at[2]]).grown(SKIN) for f in facets])
     let stack: Vec<u64> = []
     let found: Vec<u64> = []
+    let skin = false
     for t in 0..facets.len() {
         found.clear()
         tree.collect(tree.boxes[t], mut stack, mut found)
         for other in found {
             if other <= t { continue }
-            if facets[t].pierced_at(facets[other]) is .Some(x) { return .Some(x) }
-            if facets[other].pierced_at(facets[t]) is .Some(x) { return .Some(x) }
+            if facets[t].is_pierced_by(facets[other]) || facets[other].is_pierced_by(facets[t]) { return Flaws { tangled: true, skin } }
+            if !skin && facets[t].is_skin_with(facets[other]) { skin = true }
         }
     }
-    .None
+    Flaws { tangled: false, skin }
+}
+
+/// Two faces with less than this between them have nothing between them, in mm. A Boolean joins faces that
+/// are this close
+const SKIN: f64 = HAIR
+
+/// How far two faces have to cover each other to count as a skin, in mm. Surfaces that touch along an edge
+/// can cover each other by what cleaning moves
+const COVER: f64 = 5.0 * SPECK
+
+/// Whether two faces lie on each other and face opposite ways, with nothing between them
+///
+/// Such a skin has no volume and passes through nothing, so neither the volume nor `is_tangled` shows it
+fn Solid.has_skin(s: Solid) -> bool {
+    let facets = [facet_of(s.triangle(t)) for t in 0..s.triangle_count()]
+    facet_flaws(facets).skin
+}
+
+/// Whether two triangles face opposite ways, lie in one plane and cover each other
+fn Facet.is_skin_with(a: Facet, b: Facet) -> bool {
+    // a triangle lower than the cover cannot cover enough
+    if a.normal.dot(b.normal) > -0.999999 || a.height <= COVER || b.height <= COVER { return false }
+    // both ways, since a narrow triangle next to a sharp edge is close to the other side of the wedge
+    for i in 0..3 { if a.over(b.at[i]).abs() > SKIN || b.over(a.at[i]).abs() > SKIN { return false } }
+    a.reaches_over(b) && b.reaches_over(a)
+}
+
+/// Whether `b` reaches over every side of `a` by more than `COVER`
+///
+/// Two triangles in one plane cover each other when this holds both ways, since one of their sides
+/// separates them otherwise
+fn Facet.reaches_over(a: Facet, b: Facet) -> bool {
+    for e in 0..3 {
+        let side = a.at[(e + 1) % 3].minus(a.at[e])
+        let inward = a.normal.cross(side).times(1.0 / side.len())
+        let reach = b.at[0].minus(a.at[e]).dot(inward)
+        for p in b.at { reach = reach.max(p.minus(a.at[e]).dot(inward)) }
+        if reach <= COVER { return false }
+    }
+    true
 }
 
 /// Whether two triangles that share an edge face opposite ways and lie within `limit` of each other
@@ -62,25 +125,29 @@ fn are_folded(a: [V3; 3], b: [V3; 3], limit: f64) -> bool {
 /// Height of a point over the plane of the triangle
 fn Facet.over(a: Facet, p: V3) -> f64 { p.minus(a.at[0]).dot(a.normal) }
 
+/// Whether an edge of `b` goes through the inside of `a`
+fn Facet.is_pierced_by(a: Facet, b: Facet) -> bool { a.pierced_at(b) is .Some(_) }
+
 /// Where an edge of `b` goes through the inside of `a`
 fn Facet.pierced_at(a: Facet, b: Facet) -> Option<V3> {
+    let deep = a.deep.max(b.deep)
     let height = [a.over(b.at[0]), a.over(b.at[1]), a.over(b.at[2])]
     for k in 0..3 {
         let p = height[k]
         let q = height[(k + 1) % 3]
-        if !(p > DEEP && q < -DEEP || p < -DEEP && q > DEEP) { continue }
+        if !(p > deep && q < -deep || p < -deep && q > deep) { continue }
         let from = b.at[k]
-        let at = from.plus(b.at[(k + 1) % 3].minus(from).times(p / (p - q)))
-        if a.holds(at) { return .Some(at) }
+        let x = from.plus(b.at[(k + 1) % 3].minus(from).times(p / (p - q)))
+        if a.holds(x, deep) { return .Some(x) }
     }
     .None
 }
 
-/// Whether a point of the plane lies deeper than `DEEP` inside all three edges
-fn Facet.holds(a: Facet, x: V3) -> bool {
+/// Whether a point of the plane lies deeper than `deep` inside all three edges
+fn Facet.holds(a: Facet, x: V3, deep: f64) -> bool {
     for e in 0..3 {
         let side = a.at[(e + 1) % 3].minus(a.at[e])
-        if side.cross(x.minus(a.at[e])).dot(a.normal) <= DEEP * side.len() { return false }
+        if side.cross(x.minus(a.at[e])).dot(a.normal) <= deep * side.len() { return false }
     }
     true
 }

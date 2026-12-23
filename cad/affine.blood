@@ -112,3 +112,14 @@ pub fn Affine2.point(m: Affine2, v: V2) -> V2 { m.vector(v).plus(m.origin) }
 pub fn Affine2.then(first: Affine2, next: Affine2) -> Affine2 {
     Affine2 { x: next.vector(first.x), y: next.vector(first.y), origin: next.point(first.origin) }
 }
+
+/// Builds a map from finite basis vectors and an origin, rejecting flat maps
+pub fn Affine.from_columns(x: V3, y: V3, z: V3, origin: V3) -> Affine fails { ShapeError } {
+    if !(x.is_finite() && y.is_finite() && z.is_finite() && origin.is_finite()) { fail .OutOfReach }
+    let m = Affine { x, y, z, origin }
+    if m.flattens() { fail .Singular }
+    m
+}
+
+/// The images of the three basis vectors, followed by the origin
+pub fn Affine.columns(m: Affine) -> [V3; 4] { [m.x, m.y, m.z, m.origin] }

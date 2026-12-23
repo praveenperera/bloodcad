@@ -53,7 +53,7 @@ fn frame() -> cad.Solid fails { cad.ShapeError, cad.DrawingError } {
 - `join`, `cut` and `common` combine drawings, and `join_all` and `cut_all` take
   many at once. Lines, arcs and Beziers stay what they are
 - `offset` moves all edges outward, or inward when negative. Parts join, split
-  and vanish as they should. `CornerJoin` picks round, beveled or sharp corners
+  and vanish as they should. `CornerJoin` picks `.Round`, `.Bevel` or, for sharp ones, `.Miter`
 - `fillet` and `chamfer` cut every corner that has one, and `cut_corners_where`
   only the ones that you pick
 - A distance or radius of 0 leaves the drawing unchanged, so a clearance of 0
@@ -92,6 +92,9 @@ meets another one.
   holes, slots and strips that are thinner than 0.00005 mm. Strips thinner than
   about 0.0001 mm can be refused, as facets on both sides would cross. Between
   round edges with a radius of 1 m the limit is about 0.001 mm
+- A drawing holds up to 500,000 points, which is about 10,000 round holes of 3 mm.
+  More fail with `TooManyPoints`, which names the count and the limit. Holes with
+  few sides, such as a honeycomb, need far fewer points
 - A sheet is always flat, and a drawing cannot follow a curved face
 - `Sheet.loft` needs the same number of outlines, holes and edges in every
   sheet

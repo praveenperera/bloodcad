@@ -140,6 +140,7 @@ To read 3MF or SVG files, add `bloodcad/files` in the same way and run
 | `examples/bracket/` | The part above |
 | `examples/bassinet/` | A doll bassinet on two leg frames, with checked fits |
 | `examples/label/` | A raised and an engraved sign that a 0.4 mm nozzle can draw |
+| `examples/measure/` | Size, volume, thinnest wall and narrowest gap of an STL file |
 | `fonts/inter/` | A small font for the example and the tests, under its own license |
 | `docs/agents.md` | Guide for agents: set up, first part, way of working, refusals |
 | `docs/models.md` | How to make a model |
@@ -156,7 +157,7 @@ To read 3MF or SVG files, add `bloodcad/files` in the same way and run
 | `docs/fields.md` | Shapes from distances, lattices and infill: use, accuracy and limits |
 | `docs/parity.md` | What works compared with brepjs, and how to add a check |
 | `docs/pictures.md` | How to draw a part and read the picture |
-| `docs/ladder.md` | 30 real parts, from a wall plate to a gearbox, to test what BloodCAD can make |
+| `docs/ladder.md` | 31 real parts, from a wall plate to a gearbox, to test what BloodCAD can make |
 | `verify/` | Builds the bassinet and small models in brepjs too, and compares them |
 
 ## What it does
@@ -171,6 +172,7 @@ To read 3MF or SVG files, add `bloodcad/files` in the same way and run
   and alignment
 - Union, cut and intersection, also with faces that lie on each other
 - Move, turn, mirror, scale and stretch
+- Faces that keep their number and exact surface through all of the above
 - Round and chamfer edges, rims and corners, hollow out, offset, thicken, draft
 - Holes, pockets, bosses, patterns, hulls, roofs, and threads with clearance. See
   [docs/features.md](docs/features.md)
@@ -188,7 +190,7 @@ To read 3MF or SVG files, add `bloodcad/files` in the same way and run
   planetary sets that also print in one piece
 - A check that moving parts stay clear of each other in every position, not only in
   some of them
-- Pin hinges, hinges that print in place, snap fits, dovetails, latches, ball joints,
+- Pin hinges, hinges that print in place, snap fits, dovetails, latches, ball joints, lids,
   bayonets, and pockets for inserts, nuts and bearings
 - STL files, checked the way a slicer reads them before they are written, and OBJ files
 - Reading STL, OBJ and 3MF files as solids, with units, names, colors, filaments and
@@ -208,12 +210,12 @@ compared. Sketches with rules, overhangs and bed contact are only checked by
 tests in Blood. [docs/parity.md](docs/parity.md) lists the whole API of
 brepjs and how much of it works here.
 
-In 48,000 pairs of shapes chosen to break Booleans, no result had a wrong
-volume or an open surface. Four pairs gave a solid with crossing triangles, by
-less than 0.0001 mm where measured. In 18 pairs the Boolean failed with an error, and in 192 the
-STL writer refused a wall or gap too thin for the file. Most of these came from
-a shape and its own slightly moved copy. [docs/kernel.md](docs/kernel.md) has
-the details and the other limits.
+In 48,000 pairs of shapes chosen to break Booleans, every result was right. In
+268 of them the STL writer refused a wall or gap too thin for the file, nearly
+all from a shape and its own slightly moved copy. In 40,000 parts made in many
+steps, with pockets and posts flush with earlier cuts, volume, area and the
+number of surfaces were right too.
+[docs/kernel.md](docs/kernel.md) has the details and the other limits.
 
 The bassinet is also built in brepjs, which has exact curves:
 

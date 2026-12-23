@@ -27,13 +27,12 @@ fn printed_hinge() -> Vec<Piece> fails { cad.ShapeError } {
     [Piece { name: "part", solids: leaves }]
 }
 
-/// The cone of `printed_hinge` with its foot at `y`, pointing along y or against it. Behind the foot goes on a
-/// short bar, so that the cone and its hollow reach through the end of the barrel
+/// The cone of `printed_hinge` with its foot at `y`, pointing along y or against it
 fn hinge_cone(y: f64, way: f64) -> cad.Solid fails { cad.ShapeError } {
     let axis = if way > 0.0 { cad.Y_AXIS } else { cad.Y_AXIS.reversed() }
     // the radius and the way along the axis
     let half = cad.Loop.polygon([
-        cad.v2(0.0, -0.25), cad.v2(3.5, -0.25), cad.v2(3.5, 0.0), cad.v2(1.0, 2.5), cad.v2(0.0, 2.5),
+        cad.v2(0.0, 0.0), cad.v2(3.5, 0.0), cad.v2(1.0, 2.5), cad.v2(0.0, 2.5),
     ])?
     let place = cad.Plane.facing(cad.v3(0.0, y, 5.0), axis)?
     cad.revolve(cad.Profile.new(half)?)?.moved(cad.Affine.onto(place))?
@@ -79,6 +78,23 @@ fn rounded_corner() -> Vec<Piece> fails { cad.ShapeError, cad.FeatureError } {
         body = cad.cut(body, cad.cylinder(2.5, thick + 2.0, .{ at, axis })?)?
     }
     [Piece { name: "part", solids: [body] }]
+}
+
+/// `lattice-panel`: 64 slanted struts between two skins
+fn lattice_panel() -> Vec<Piece> fails { cad.ShapeError, cad.FeatureError } {
+    let size = 48.0f64
+    let struts: Vec<cad.Solid> = []
+    for i in 0..16u64 {
+        let middle = cad.v3(6.0 + 12.0 * (i % 4).to_f64(), 6.0 + 12.0 * (i / 4).to_f64(), 10.0)
+        for way in [cad.v3(6.0, 6.0, 8.0), cad.v3(-6.0, 6.0, 8.0), cad.v3(6.0, -6.0, 8.0), cad.v3(-6.0, -6.0, 8.0)] {
+            // the ends reach 3 mm past the middle of each strut's foot, and what sticks out is cut off
+            let length = 2.0 * way.len() + 6.0
+            struts.push(cad.cylinder(1.2, length, .{ at: middle, axis: cad.Direction.new(way)?, centered: true })?)
+        }
+    }
+    let core = cad.intersect(cad.join_all(struts)?, cad.box(size, size, 18.0, .Corner(cad.v3(0.0, 0.0, 1.0)))?)?
+    let skins: Vec<cad.Solid> = [cad.box(size, size, 2.0)?, cad.box(size, size, 2.0, .Corner(cad.v3(0.0, 0.0, 18.0)))?, core]
+    [Piece { name: "part", solids: [cad.join_all(skins)?] }]
 }
 
 /// `split-wrist-rest`: two halves with keys that widen like the pieces of a puzzle

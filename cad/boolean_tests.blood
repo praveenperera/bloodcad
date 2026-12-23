@@ -17,7 +17,8 @@ test "faces that lie on each other join, part and vanish cleanly" {
     let a = cube(2.0, 0.0, 0.0, 0.0)?
     let beside = cube(2.0, 2.0, 0.0, 0.0)?
     let bar = union(a, beside)?
-    assert near(bar.volume(), 16.0, 1e-12) && bar.triangle_count() == 12 && bar.euler() == 2
+    // 12 corners, because the flush faces of the two blocks keep their own numbers
+    assert near(bar.volume(), 16.0, 1e-12) && bar.triangle_count() == 20 && bar.euler() == 2
     assert (try intersect(a, beside)).err() == .Some(ShapeError.Nothing)
     assert near(cut(a, beside)?.volume(), 8.0, 1e-12)
     // a tool flush with two faces leaves an open notch
@@ -27,6 +28,23 @@ test "faces that lie on each other join, part and vanish cleanly" {
     let hole = cut(a, centered(1.0, 1.0, 2.0)?)?
     assert near(hole.volume(), 6.0, 1e-12) && hole.euler() == 0 && hole.triangle_count() == 32
     assert near(union(a, a)?.volume(), 8.0, 1e-12)
+}
+
+test "a block on the corner of a face grows onto it at any angle" {
+    // the contact patch touches the rim of the face, where rounding puts it inside or outside
+    let floor = centered(3.0, 2.0, 1.0)?
+    let post = cube(1.0, 0.5, 0.0, 1.0)?
+    for step in 0..60 {
+        let turn = step.to_f64() * 6.0
+        let place = Affine.turn_x(turn).then(Affine.turn_z(2.0 * turn)).then(Affine.shift(v3(3.0, -7.0, 0.1 * turn)))
+        let both = union(floor.moved(place)?, post.moved(place)?)?
+        assert near(both.volume(), 7.0, 1e-9) && both.shell_count() == 1 && both.euler() == 2 && sound(both)
+        // every triangle still looks the way of the face it names
+        for t in 0..both.triangle_count() {
+            let .Some(.Flat { outward, .. }) = both.surface(both.face_numbers()[t]) else { assert false; return }
+            assert both.normal(t).unit().dot(outward.v) > 1.0 - 1e-9
+        }
+    }
 }
 
 test "cutting everything away fails, a sealed cavity is a second surface" {
@@ -116,8 +134,41 @@ test "chains of blocks on a grid match a cell count" (seed: u64) {
                 }
             }
             let volume = if shape is .Some(s) { s.volume() } else { 0.0 }
-            assert near(volume, cells.count().to_f64(), 1e-6)
+            assert near(volume, cells.count().to_f64(), 1e-9)
             if shape is .Some(s) { assert sound(s) }
+        }
+    }
+}
+
+/// A block with a shallow room, and `n` x `n` compartments whose outer sides lie on the sides of the room
+fn compartments(size: f64, n: u64, wall: f64, div: f64, room_first: bool) -> Solid fails { ShapeError } {
+    let inner = size - 2.0 * wall
+    let cell = (inner - (n.to_f64() - 1.0) * div) / n.to_f64()
+    let s = centered(size, size, 100.0)?.moved(Affine.shift(v3(0.0, 0.0, 50.0)))?
+    let room = centered(inner, inner, 2.0)?.moved(Affine.shift(v3(0.0, 0.0, 100.0)))?
+    if room_first { s = cut(s, room)? }
+    for i in 0..n {
+        for j in 0..n {
+            let x = -inner / 2.0 + cell / 2.0 + i.to_f64() * (cell + div)
+            let y = -inner / 2.0 + cell / 2.0 + j.to_f64() * (cell + div)
+            s = cut(s, centered(cell, cell, 99.0 - wall)?.moved(Affine.shift(v3(x, y, (99.0 + wall) / 2.0)))?)?
+        }
+    }
+    if room_first { s } else { cut(s, room)? }
+}
+
+test "compartments below a room open into it" {
+    // sides of the cells and of the room differ in the last bits. A skin of no thickness was left between
+    // them, which the volume does not show
+    for (size, n, wall, div) in [(250.0f64, 8u64, 5.0f64, 5.0f64), (120.0, 3, 2.0, 1.6), (173.0, 7, 2.3, 1.1)] {
+        let inner = size - 2.0 * wall
+        let cell = (inner - (n.to_f64() - 1.0) * div) / n.to_f64()
+        let count = (n * n).to_f64()
+        for room_first in [true, false] {
+            let s = compartments(size, n, wall, div, room_first)?
+            assert near(s.volume(), size * size * 100.0 - inner * inner - count * cell * cell * (99.0 - wall), 1e-6)
+            assert near(s.area(), 2.0 * size * size + 400.0 * size + 4.0 * inner + count * 4.0 * cell * (99.0 - wall), 1e-7)
+            assert s.shell_count() == 1 && sound(s)
         }
     }
 }

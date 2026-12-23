@@ -1,0 +1,206 @@
+namespace cad
+
+/// All loops of a clipper, to find the corners in a place without walking around the loops
+///
+/// Bridges only change what follows at both of their ends. So those corners are kept in a list of their own
+struct LoopIndex {
+    /// The boxes of the edges from each corner to the next one, and the numbers of these corners. The clipper can
+    /// hold corners of loops that are left out
+    tree: BoxTree
+    corners: Vec<u64>
+    /// The loop of a corner by its number
+    loop_of: Vec<u64>
+    /// The outline that a loop is or became part of
+    home: Vec<Option<u64>>
+    /// Where the edge of a corner is
+    place: Vec<EdgePlace>
+    /// Corners at the ends of the first bridges with their own tree, and those of the newest bridges
+    bridged: Vec<u64>
+    bridge_tree: BoxTree
+    newest: Vec<u64>
+    stack: Vec<u64>
+}
+
+/// The box of the edge that leaves a corner
+fn Clipper.edge_box(c: Clipper, i: u64) -> Bounds {
+    line_box(c.nodes[i].at, c.nodes[c.nodes[i].next].at)
+}
+
+/// Where a `LoopIndex` finds the edge behind a corner
+@derive(Copy, Eq) enum EdgePlace { Outline, Bridge, Newest }
+
+/// Corners of new bridges move to the tree when there are this many, and an eighth of those in the tree
+const NEWEST: u64 = 256
+
+/// For loops that are short enough to walk around
+fn LoopIndex.none() -> LoopIndex {
+    LoopIndex { tree: BoxTree.new([]), corners: [], loop_of: [], home: [], place: [], bridged: [], bridge_tree: BoxTree.new([]), newest: [], stack: [] }
+}
+fn LoopIndex.is_used(x: LoopIndex) -> bool { x.loop_of.len() > 0 }
+
+fn LoopIndex.new(c: Clipper) -> LoopIndex {
+    let loop_of: Vec<u64> = Vec.filled(c.nodes.len(), 0u64)
+    let corners: Vec<u64> = []
+    let boxes: Vec<Bounds> = []
+    for l in 0..c.loops.len() {
+        let i = c.loops[l]
+        loop {
+            loop_of[i] = l
+            corners.push(i)
+            boxes.push(c.edge_box(i))
+            i = c.nodes[i].next
+            if i == c.loops[l] { break }
+        }
+    }
+    let home: Vec<Option<u64>> = Vec.from_fn<Option<u64>>(c.loops.len()) { _ => .None }
+    LoopIndex {
+        tree: BoxTree.new(move boxes), corners, loop_of, home
+        place: Vec.filled(c.nodes.len(), EdgePlace.Outline)
+        bridged: [], bridge_tree: BoxTree.new([]), newest: [], stack: []
+    }
+}
+
+/// Every corner of an outline whose edge touches the box. Without an index, all corners
+fn LoopIndex.near(mut x: LoopIndex, c: Clipper, head: u64, box: Bounds, mut found: Vec<u64>) {
+    found.clear()
+    if !x.is_used() {
+        let i = head
+        loop {
+            found.push(i)
+            i = c.nodes[i].next
+            if i == head { return }
+        }
+    }
+    let all: Vec<u64> = []
+    x.touching(c, box, mut all)
+    for i in all { if x.home[x.loop_of[i]] == .Some(head) { found.push(i) } }
+}
+
+/// Every corner of all loops whose edge touches the box, once each
+fn LoopIndex.touching(mut x: LoopIndex, c: Clipper, box: Bounds, mut found: Vec<u64>) {
+    let old: Vec<u64> = []
+    x.tree.collect(box, mut x.stack, mut old)
+    // a bridge changes the edges behind its ends, so a tree can hold older ones
+    for k in old { if x.place[x.corners[k]] == .Outline { found.push(x.corners[k]) } }
+    old.clear()
+    x.bridge_tree.collect(box, mut x.stack, mut old)
+    for k in old { if x.place[x.bridged[k]] == .Bridge { found.push(x.bridged[k]) } }
+    for i in x.newest { if c.edge_box(i).touches(box) { found.push(i) } }
+}
+
+/// The outlines around a point. An outline goes around it if it passes an odd number of times to the right of it
+fn LoopIndex.outlines_around(mut x: LoopIndex, c: Clipper, p: V2) -> Vec<u64> {
+    let found: Vec<u64> = []
+    x.touching(c, Bounds { low: v3(p.x, p.y, 0.0), high: v3(std.f64.INFINITY, p.y, 0.0) }, mut found)
+    let around: Vec<u64> = []
+    for i in found {
+        if !c.passes_right(i, p) { continue }
+        let .Some(head) = x.home[x.loop_of[i]] else { continue }
+        if around.contains(head) { around = [h for h in around if h != head] } else { around.push(head) }
+    }
+    around
+}
+
+/// Finds the same outline as `Clipper.home_of`
+///
+/// An outline that stays away from the hole goes around all of its corners or around none. So a single corner tells,
+/// and only the outlines that come close to the hole need a look from each corner
+fn LoopIndex.home_of(mut x: LoopIndex, c: Clipper, hole: u64, outer: [u64]) -> Option<u64> {
+    let corners: Vec<u64> = []
+    let box = Bounds.none()
+    let i = hole
+    loop {
+        corners.push(i)
+        box = box.join(c.edge_box(i))
+        i = c.nodes[i].next
+        if i == hole { break }
+    }
+    let all: Vec<u64> = []
+    x.touching(c, box.grown(2.0 * SPECK), mut all)
+    // the lines that come close, with their outlines
+    let near: Vec<(u64, u64)> = []
+    let close: Vec<u64> = []
+    for i in all {
+        let .Some(head) = x.home[x.loop_of[i]] else { continue }
+        if c.stays_beside(i, box) { continue }
+        near.push((i, head))
+        if !close.contains(head) { close.push(head) }
+    }
+    let homes: Vec<(f64, u64)> = [(0.0, h) for h in x.outlines_around(c, c.nodes[hole].at) if !close.contains(h)]
+    let out: Vec<f64> = Vec.filled(close.len(), 0.0f64)
+    if close.len() > 0 {
+        for i in corners {
+            let p = c.nodes[i].at
+            let around = x.outlines_around(c, p)
+            for k in 0..close.len() {
+                if out[k] > SPECK || around.contains(close[k]) { continue }
+                let gap = std.f64.INFINITY
+                for (e, head) in near {
+                    if head == close[k] { gap = gap.min(segment_gap(p, c.nodes[e].at, c.nodes[c.nodes[e].next].at)) }
+                }
+                out[k] = out[k].max(gap)
+            }
+        }
+    }
+    for k in 0..close.len() { if out[k] <= SPECK { homes.push((if out[k] <= FLAT { 0.0 } else { out[k] }, close[k])) } }
+    let least = std.f64.INFINITY
+    for (gap, _) in homes { least = least.min(gap) }
+    let best: Vec<u64> = [head for (gap, head) in homes if gap == least]
+    if best.len() == 0 { return .None }
+    if best.len() == 1 { return .Some(best[0]) }
+    // of several, the first of the smallest
+    let home: Option<u64> = .None
+    let smallest = std.f64.INFINITY
+    for head in outer {
+        if !best.contains(head) { continue }
+        let area = c.area(head)
+        if area < smallest {
+            smallest = area
+            home = .Some(head)
+        }
+    }
+    home
+}
+
+/// Whether a box lies on one side of the line from a corner, and not close to it
+fn Clipper.stays_beside(c: Clipper, i: u64, box: Bounds) -> bool {
+    let (a, b) = (c.nodes[i].at, c.nodes[c.nodes[i].next].at)
+    if !(b.minus(a).len() > FLAT) { return false }
+    let way = unit_way(a, b)
+    way.farthest_left(a, box) < -2.0 * SPECK || way.times(-1.0).farthest_left(a, box) < -2.0 * SPECK
+}
+
+/// Notes that a hole is now part of an outline, through a bridge between two corners
+///
+/// The two newest corners of the clipper are the copies of `corner` and `hole`
+fn LoopIndex.absorb(mut x: LoopIndex, c: Clipper, head: u64, corner: u64, hole: u64) {
+    if !x.is_used() { return }
+    x.home[x.loop_of[hole]] = .Some(head)
+    x.loop_of.push(x.loop_of[corner])
+    x.loop_of.push(x.loop_of[hole])
+    x.place.push(.Outline)
+    x.place.push(.Outline)
+    for i in [corner, hole, c.nodes.len() - 2, c.nodes.len() - 1] {
+        if x.place[i] != .Newest { x.newest.push(i) }
+        x.place[i] = .Newest
+    }
+    if x.newest.len() < NEWEST || x.newest.len() < x.bridged.len() / 8 { return }
+    let all: Vec<u64> = [i for i in x.bridged if x.place[i] == .Bridge]
+    for i in x.newest {
+        x.place[i] = .Bridge
+        all.push(i)
+    }
+    x.newest.clear()
+    let boxes: Vec<Bounds> = [c.edge_box(i) for i in all]
+    x.bridge_tree = BoxTree.new(move boxes)
+    x.bridged = all
+}
+
+/// Notes that a loop is an outline of its own
+fn LoopIndex.stand(mut x: LoopIndex, head: u64) { if x.is_used() { x.home[x.loop_of[head]] = .Some(head) } }
+
+/// Whether the edge from a corner passes to the right of a point
+fn Clipper.passes_right(c: Clipper, i: u64, p: V2) -> bool {
+    let (a, b) = (c.nodes[i].at, c.nodes[c.nodes[i].next].at)
+    (a.y > p.y) != (b.y > p.y) && p.x < a.x + (b.x - a.x) * (p.y - a.y) / (b.y - a.y)
+}

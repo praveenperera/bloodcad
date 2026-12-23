@@ -34,3 +34,8 @@ expected lists for two rim widths, and the tests compare them.
 
 The basket leaves 0.8 mm to each end of the bed and the frames 2.2 mm to the
 front and back, so a brim may not fit.
+
+After both sizes have been built in `out/bassinet-160` and `out/bassinet-170`,
+run `scripts/test-bassinet.sh` to repeat the exports. It compares all files
+byte for byte and checks that the print and assembly positions of each part
+stay the same across sizes. The program checks in `scripts/test.sh` include this test.

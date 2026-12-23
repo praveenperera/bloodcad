@@ -27,11 +27,11 @@ fn Loop.strands(l: Loop, first: i64, second: i64, mut out: Vec<Strand>) {
 /// pieces between inside and outside. The inside of each loop is on its left. See `chain_links` for `split`
 fn mix_strands(strands: [Strand], mix: Mix, split: bool = false) -> Vec<Loop> fails { DrawingError } {
     let links = link_strands(cut_strands(strands))
-    let boxes = [l.curve.bounds() for l in links]
+    let tree = BoxTree.new([Bounds.over(l.curve.bounds()) for l in links])
     let kept: Vec<Link> = []
     for i in 0..links.len() {
         let l = links[i]
-        let (first, second) = winding_right_of(links, boxes, i)?
+        let (first, second) = winding_right_of(links, tree, i)?
         let right = mix.keeps(first, second)
         let left = mix.keeps(first + l.first, second + l.second)
         if left == right { continue }
@@ -183,10 +183,11 @@ fn Curve.lies_along(c: Curve, d: Curve) -> bool {
 ///
 /// Counts what a ray from there crosses. A ray that passes close to an end of a curve or nearly along
 /// one could miscount, so several rays compete and the clearest wins
-fn winding_right_of(links: [Link], boxes: [Bounds2], i: u64) -> (i64, i64) fails { DrawingError } {
+fn winding_right_of(links: [Link], tree: BoxTree, i: u64) -> (i64, i64) fails { DrawingError } {
     let l = links[i]
     let best = 0.0
     let answer: (i64, i64) = (0, 0)
+    let ahead: Vec<u64> = []
     for t in [0.5f64, 0.37, 0.71, 0.13, 0.9] {
         let o = l.curve.at(t)
         let side = l.curve.heading(t).left().times(-1.0)
@@ -195,9 +196,10 @@ fn winding_right_of(links: [Link], boxes: [Bounds2], i: u64) -> (i64, i64) fails
             let clear: f64 = 1.0
             let first: i64 = 0
             let second: i64 = 0
-            for k in 0..links.len() {
+            ahead.clear()
+            tree.collect_ahead(o, d, mut ahead)
+            for k in ahead {
                 if clear <= best { break }
-                if !boxes[k].lies_ahead(o, d) { continue }
                 let c = links[k].curve
                 clear = clear.min(c.ends_beside(o, d))
                 for u in c.passes(o, d) {
@@ -237,7 +239,32 @@ fn Curve.ends_beside(c: Curve, o: V2, d: V2) -> f64 {
 }
 
 /// Whether a ray can reach the box, with some room to spare
-fn Bounds2.lies_ahead(b: Bounds2, o: V2, d: V2) -> bool {
+fn Bounds2.lies_ahead(b: Bounds2, o: V2, d: V2) -> bool { Bounds.over(b).lies_ahead(o, d) }
+
+/// The box in the x-y plane as one in space
+fn Bounds.over(b: Bounds2) -> Bounds { Bounds { low: v3(b.low.x, b.low.y, 0.0), high: v3(b.high.x, b.high.y, 0.0) } }
+
+/// Adds the number of every box that lies ahead of a point to `found`
+fn BoxTree.collect_ahead(t: BoxTree, o: V2, d: V2, mut found: Vec<u64>) {
+    if t.nodes.len() == 0 { return }
+    let stack: Vec<u64> = [0]
+    while stack.try_pop() is .Some(i) {
+        let node = t.nodes[i]
+        if !node.bounds.lies_ahead(o, d) { continue }
+        match node.kind {
+            .Leaf { first, count } => {
+                for k in first..(first + count) { if t.boxes[t.order[k]].lies_ahead(o, d) { found.push(t.order[k]) } }
+            }
+            .Branch { right } => {
+                stack.push(right)
+                stack.push(i + 1)
+            }
+        }
+    }
+}
+
+/// Whether a ray from `o` along `d` comes within `MEET` of the box, seen from above
+fn Bounds.lies_ahead(b: Bounds, o: V2, d: V2) -> bool {
     let near = -MEET
     let far = std.f64.INFINITY
     for (low, high, from, way) in [(b.low.x, b.high.x, o.x, d.x), (b.low.y, b.high.y, o.y, d.y)] {

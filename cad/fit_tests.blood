@@ -73,3 +73,15 @@ test "interference tells clear, tight, touching and overlapping parts apart" {
     assert interferences(parts[0..3], 0.1)? is .None
     assert (try interferences([])).err() == .Some(InspectError.Empty)
 }
+
+test "group preserves separate faces and rejects contact between later parts" {
+    let a = cube(2.0, 0.0, 0.0, 0.0)?
+    let b = cube(2.0, 4.0, 0.0, 0.0)?
+    let c = cube(2.0, 8.0, 0.0, 0.0)?
+    let group = Solid.group(a, [b.clone(), c])?
+    assert near(group.volume(), 24.0, 1e-10)
+    assert group.triangle_count() == 3 * a.triangle_count()
+    for x in [4.0f64, 5.0, 6.0] {
+        assert (try Solid.group(a, [b.clone(), cube(2.0, x, 0.0, 0.0)?])).err() == .Some(ShapeError.Tangled)
+    }
+}

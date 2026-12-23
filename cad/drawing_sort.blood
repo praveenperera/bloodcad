@@ -8,9 +8,6 @@ namespace cad
     NonZero
 }
 
-/// Most sides of all sampled outlines together
-const MOST_SIDES: u64 = 2_000_000
-
 /// One side of a sampled outline, with its number and the number of the next one
 @derive(Copy) struct OutlineSide { from: V2, to: V2, outline: u64, at: u64, next: u64 }
 
@@ -80,12 +77,11 @@ pub fn Drawing.from_loops(loops: [Loop], rule: FillRule = .EvenOdd) -> Drawing f
 /// The loops as polygons with `times` the usual facets. Fails with `SelfCrossing` where two of them meet
 fn outlines_apart(loops: [Loop], times: u64) -> Vec<Vec<V2>> fails { ShapeError } {
     let shapes: Vec<Vec<V2>> = []
-    let count: u64 = 0
+    let facets: Vec<Vec<u64>> = [l.finer(l.facets(Tolerance.standard()), times) for l in loops]
+    count_points(facets)?
     for i in 0..loops.len() {
-        let points = loops[i].sample(loops[i].finer(loops[i].facets(Tolerance.standard()), times))
+        let points = loops[i].sample(facets[i])
         if points.len() < 3 { fail .Degenerate }
-        if points.len() > MOST_POINTS || count > MOST_SIDES { fail .TooFine }
-        count += points.len()
         shapes.push(points)
     }
     if outlines_meeting(shapes, false).is_some() { fail .SelfCrossing }

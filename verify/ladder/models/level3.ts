@@ -1,4 +1,4 @@
-import { block, brep, common, cut, flip, join, model, prismY, ridge, rod, slide, type Shape } from "./kit.ts";
+import { block, brep, common, cone, cut, flip, join, model, plate, prism, prismY, ridge, rod, slide, spin, type Shape } from "./kit.ts";
 
 const { unwrap } = brep;
 
@@ -92,6 +92,28 @@ export const level3 = {
     flaws: {
       "no play": { what: "the teeth have their full thickness, so they rub", caughtBy: ["gap: between the teeth", "free: gears turn together"] },
       "wrong count": { what: "the large gear has 31 teeth", caughtBy: ["bounds: large", "volume: large", "teeth: large", "posts: roots and tips of the large gear", "gap: between the teeth", "free: gears turn together"] },
+    },
+  }),
+  "vent-grille": model<"one missing" | "narrow below" | "straight rows" | "eight-sided holes" | "square corners">({
+    build: (flaw) => {
+      const opening = flaw === "eight-sided holes" ? prism(Array.from({ length: 8 }, (_, i): [number, number] => { const a = ((i + 0.5) * Math.PI) / 4; return [2.5 * Math.cos(a), 2.5 * Math.sin(a)]; }), -1, 4) : rod(2.5, 5, [0, 0, -1]);
+      const pierced = (sheet: Shape, count: number, y: number, skip?: number) => cut(sheet, brep.compound(Array.from({ length: count }, (_, i) => slide(opening, 7 * (i - (count - 1) / 2), y, 0)).filter((_, i) => i !== skip)));
+      const strip = (count: number, skip?: number) => pierced(block([-120, -3, 0], [120, 3, 3]), count, 0, skip);
+      const narrow = () => cut(block([-120, -3, 0], [120, 3, 3]), brep.compound(Array.from({ length: 30 }, (_, i) => cone(1.5, 2.5, 1.5, [7 * (i - 14.5), 0, 0]))), brep.compound(Array.from({ length: 30 }, (_, i) => rod(2.5, 2, [7 * (i - 14.5), 0, 1.5]))));
+      const long = strip(31), short = flaw === "straight rows" ? long : strip(30), damaged = flaw === "one missing" ? strip(30, 8) : flaw === "narrow below" ? narrow() : short;
+      const rows = Array.from({ length: 35 }, (_, i) => i - 17).map((row) => slide(row === 7 ? damaged : row % 2 ? short : long, 0, 6 * row, 0));
+      const outline = flaw === "square corners" ? block([-120, -120, 0], [120, 120, 3]) : plate(240, 240, 10, 0, 3);
+      const end = cut(pierced(common(outline, block([-130, 105, -1], [130, 130, 4])), 31, 108), rod(2.25, 5, [-112, 112, -1]), rod(2.25, 5, [112, 112, -1]));
+      // the time to mesh a face grows with the square of its holes, so each row keeps a face of its own
+      return { part: unwrap(brep.fuseAll([...rows, end, spin(end, 180)], { simplify: false })) };
+    },
+    fine: { off: 0.04, turn: 0.3 },
+    flaws: {
+      "one missing": { what: "one of the 1,129 holes is missing", caughtBy: ["tunnels: part", "section: grille", "pattern: vents"] },
+      "narrow below": { what: "the holes of one row narrow to 3 mm at the underside", caughtBy: ["pattern: vents"] },
+      "straight rows": { what: "the rows are not staggered", caughtBy: ["tunnels: part", "section: grille", "line: row beside it*", "pattern: vents"] },
+      "eight-sided holes": { what: "the holes have eight flat sides", caughtBy: ["volume: part", "section: grille", "line: middle row*", "line: row beside it*", "pattern: vents"] },
+      "square corners": { what: "the outer corners are not rounded", caughtBy: ["points: rounded corners"] },
     },
   }),
 };

@@ -18,7 +18,7 @@ const folder = new URL(`../../out/ladder/${id}/${flaw ? "wrong-" : ""}${version.
 rmSync(folder, { recursive: true, force: true });
 mkdirSync(folder, { recursive: true });
 const shapes = model.build(flaw && version);
-for (const file of target.files) writeStl(`${folder}/${file}.stl`, trianglesOf(shapes[file], version === "coarse" ? COARSE : FINE));
+for (const file of target.files) writeStl(`${folder}/${file}.stl`, trianglesOf(shapes[file], version === "coarse" ? COARSE : model.fine ?? FINE));
 const built = performance.now();
 // a wrong version is caught by the default run, so it has to be caught there
 const delivery = readDelivery(target, folder), results = check(target, delivery, option === "--full" && !flaw ? FULL : QUICK);

@@ -5,7 +5,7 @@ namespace kit
 impl Model for Faulty {
     fn id() -> str { "faulty" }
     fn about() -> str { "a step for each kind of error" }
-    fn read(mut d: Dimensions) -> Faulty {
+    fn sizes(mut d: Dimensions) -> Faulty {
         Faulty {
             fails: d.count("fails", .{ default: 0, min: 0, max: 12, about: "the step that fails" }),
             width: d.length("width", .{ default: 10.0, min: 1.0, max: 50.0, about: "of the block" }),

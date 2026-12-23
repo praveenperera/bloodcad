@@ -104,17 +104,55 @@ export class Tree {
   private split(from: number, to: number, middle: Float64Array): void {
     const index = this.nodes.push({ from, to, second: -1 }) - 1;
     if (to - from <= 4) return;
-    let axis = 0, widest = -1;
-    for (let k = 0; k < 3; k++) {
-      let low = Infinity, high = -Infinity;
-      for (let i = from; i < to; i++) { const m = middle[this.order[i] * 3 + k]; low = Math.min(low, m); high = Math.max(high, m); }
-      if (high - low > widest) { widest = high - low; axis = k; }
-    }
-    this.order.subarray(from, to).sort((a, b) => middle[a * 3 + axis] - middle[b * 3 + axis] || a - b);
-    const half = (from + to) >> 1;
+    const half = this.divide(from, to, middle);
     this.split(from, half, middle);
     this.nodes[index].second = this.nodes.length;
     this.split(half, to, middle);
+  }
+
+  /**
+   * Puts triangles that lie together on the same side, and gives the start of the second side. Of a few dozen cuts it
+   * takes the one with the least surface around both sides, so the faces of a plate part before its long triangles mix
+   */
+  private divide(from: number, to: number, middle: Float64Array): number {
+    const { order, triangles: t } = this, BINS = 12;
+    let best = { cost: Infinity, axis: 0, cut: 0 }, low = [0, 0, 0], size = [0, 0, 0];
+    const bin = (i: number, k: number) => Math.min(BINS - 1, Math.floor(((middle[i * 3 + k] - low[k]) / size[k]) * BINS));
+    for (let k = 0; k < 3; k++) {
+      let least = Infinity, most = -Infinity;
+      for (let i = from; i < to; i++) { const m = middle[order[i] * 3 + k]; if (m < least) least = m; if (m > most) most = m; }
+      low[k] = least;
+      size[k] = most - least;
+      if (size[k] === 0) continue;
+      const counts = new Int32Array(BINS), boxes = Array.from({ length: BINS }, () => [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]);
+      for (let i = from; i < to; i++) {
+        const at = bin(order[i], k), box = boxes[at];
+        counts[at]++;
+        for (let j = 0; j < 9; j++) { const x = t[order[i] * 9 + j], a = j % 3; if (x < box[a]) box[a] = x; if (x > box[a + 3]) box[a + 3] = x; }
+      }
+      const costs = new Float64Array(BINS);
+      for (const upward of [true, false]) {
+        const all = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+        let count = 0;
+        for (let n = 0; n < BINS - 1; n++) {
+          const at = upward ? n : BINS - 1 - n;
+          count += counts[at];
+          for (let a = 0; a < 3; a++) { all[a] = Math.min(all[a], boxes[at][a]); all[a + 3] = Math.max(all[a + 3], boxes[at][a + 3]); }
+          const [x, y, z] = [all[3] - all[0], all[4] - all[1], all[5] - all[2]];
+          costs[upward ? at + 1 : at] += count ? count * (x * y + y * z + z * x) : Infinity;
+        }
+      }
+      for (let cut = 1; cut < BINS; cut++) if (costs[cut] < best.cost) best = { cost: costs[cut], axis: k, cut };
+    }
+    // triangles with one and the same middle cannot be told apart
+    if (best.cost === Infinity) return (from + to) >> 1;
+    let i = from, j = to - 1;
+    while (i <= j) {
+      if (bin(order[i], best.axis) < best.cut) { i++; continue; }
+      [order[i], order[j]] = [order[j], order[i]];
+      j--;
+    }
+    return i;
   }
 
   private fit(): void {
@@ -136,14 +174,15 @@ export class Tree {
 
   /**
    * Where a line enters (+1) and leaves (-1) the surface, or nothing if it runs through an edge.
-   * `facing` is the cosine between the line and the way the surface faces
+   * `facing` is the cosine between the line and the way the surface faces. `reach` asks for the part of the
+   * line from its start to there, and no `reach` for the whole line
    */
-  private crossings(from: Vec, way: Vec): { at: number; turn: number; facing: number }[] | undefined {
+  private crossings(from: Vec, way: Vec, reach?: number): { at: number; turn: number; facing: number }[] | undefined {
     const hits: { at: number; turn: number; facing: number }[] = [];
     const stack = [0], { boxes, nodes, order, triangles } = this;
     while (stack.length) {
       const n = stack.pop()!;
-      let near = -Infinity, far = Infinity;
+      let near = reach === undefined ? -Infinity : 0, far = reach ?? Infinity;
       for (let k = 0; k < 3; k++) {
         const low = boxes[n * 6 + k] - 1e-7, high = boxes[n * 6 + 3 + k] + 1e-7;
         if (Math.abs(way[k]) < 1e-14) { if (from[k] < low || from[k] > high) far = -Infinity; continue; }
@@ -163,31 +202,34 @@ export class Tree {
         const sum = u + v + w;
         if (sum === 0) continue;
         if (Math.min(Math.abs(u), Math.abs(v), Math.abs(w)) < 1e-9 * Math.abs(sum)) return undefined;
-        const normal = cross(sub(b, a), sub(c, a));
-        hits.push({ at: dot(normal, a) / dot(normal, way), turn: sum > 0 ? 1 : -1, facing: dot(normal, way) / length(normal) });
+        const normal = cross(sub(b, a), sub(c, a)), at = dot(normal, a) / dot(normal, way);
+        if (reach !== undefined && (at < 0 || at > reach)) continue;
+        hits.push({ at, turn: sum > 0 ? 1 : -1, facing: dot(normal, way) / length(normal) });
       }
     }
     return hits.sort((a, b) => a.at - b.at || b.turn - a.turn);
   }
 
   /**
-   * The material straight below a place on the surface, up to `most`. Nothing if it ends at a surface that
-   * faces another way, since that is an edge and not the other side of a wall
+   * The material straight below a place on the surface, up to `most`. Nothing if the far side leans by more
+   * than `lean` degrees, since that is an edge and not the other side of a wall
    */
-  wall(point: Vec, out: Vec, most: number): number | undefined {
+  wall(point: Vec, out: Vec, most: number, lean: number): number | undefined {
+    // sides that lean by exactly the limit still make a wall, whatever the rounding
+    const straight = Math.cos((lean * Math.PI) / 180) - 1e-9;
     const way = scale(out, -1), side = unit(cross(way, Math.abs(way[0]) < 0.6 ? [1, 0, 0] : [0, 1, 0])), other = cross(way, side);
     // the line starts just outside, so that a wall thinner than any step inward is still met
     const lead = 1e-3;
     for (let attempt = 0; attempt < 24; attempt++) {
       const step = 2.1e-4 * attempt, angle = 2.399963 * attempt;
-      const hits = this.crossings(add(add(point, scale(out, lead)), add(scale(side, step * Math.cos(angle)), scale(other, step * Math.sin(angle)))), way);
-      if (!hits || hits.reduce((sum, hit) => sum + hit.turn, 0) !== 0) continue;
+      const hits = this.crossings(add(add(point, scale(out, lead)), add(scale(side, step * Math.cos(angle)), scale(other, step * Math.sin(angle)))), way, most + lead);
+      if (!hits) continue;
       let depth = 0;
       for (const hit of hits) {
-        if (hit.at < 0) { depth += hit.turn; continue; }
-        if (hit.at > most + lead) break;
+        // beside an inner corner the start lies in the material next to it, which is left before the surface itself
+        if (hit.turn < 0 && depth === 0) continue;
         depth += hit.turn;
-        if (hit.turn < 0 && depth === 0) return hit.facing > Math.SQRT1_2 ? hit.at - lead : undefined;
+        if (depth === 0) return hit.facing >= straight ? hit.at - lead : undefined;
       }
       return undefined;
     }
@@ -335,6 +377,8 @@ export type Section = {
   holesInEach: number[];
   /** How far each outline goes, in the same order */
   boxes: { low: Vec; high: Vec }[];
+  /** The corners of each hole, along the two other axes in the order x, y, z, x */
+  rings: [number, number][][];
   low: Vec;
   high: Vec;
 };
@@ -390,7 +434,19 @@ export function sectionOf(t: Triangles, axis: 0 | 1 | 2, value: number): Section
     [u, v].forEach((k, i) => { box.low[k] = Math.min(...points.map((p) => p[i])); box.high[k] = Math.max(...points.map((p) => p[i])); });
     return box;
   });
-  return { area: whole, outlines: outlines.length, holes: holes.length, holesInEach, boxes, low, high };
+  return { area: whole, outlines: outlines.length, holes: holes.length, holesInEach, boxes, rings: holes.map((hole) => hole.points), low, high };
+}
+
+/** Whether an outline goes around a place and stays between two distances from it */
+export function isRound(outline: [number, number][], [x, y]: [number, number], least: number, most: number): boolean {
+  const far = Math.hypot(outline[0][0] - x, outline[0][1] - y);
+  if (far < least || far > most) return false;
+  return encloses(outline, [x, y]) && outline.every(([ax, ay], i) => {
+    const [bx, by] = outline[(i + 1) % outline.length], [dx, dy] = [bx - ax, by - ay];
+    // the nearest place of a side may lie between its ends
+    const s = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
+    return Math.hypot(ax - x, ay - y) <= most && Math.hypot(ax + s * dx - x, ay + s * dy - y) >= least;
+  });
 }
 
 function encloses(loop: [number, number][], [x, y]: [number, number]): boolean {
@@ -430,13 +486,32 @@ export function thinShare(solid: Solid, limit: number, count: number): number {
   return thin / asked;
 }
 
-/** The thinnest wall below `count` places on the surface, or `most`. Only places between `low` and `high` count */
-export function thinnestWall(solid: Solid, most: number, count: number, low: Vec, high: Vec): number {
-  let least = most;
-  for (const { point, out } of surfacePoints(solid.triangles, count)) {
-    if (point.some((x, k) => x < low[k] || x > high[k])) continue;
-    least = Math.min(least, solid.tree.wall(point, out, most) ?? most);
+/** The middle of each triangle and, if it is large, a place near each of its corners. Each with the way out */
+function* facePoints(t: Triangles): Generator<{ point: Vec; out: Vec }> {
+  for (let i = 0; i < t.length / 9; i++) {
+    const p = [corner(t, i, 0), corner(t, i, 1), corner(t, i, 2)], normal = facing(t, i);
+    const longest = Math.max(...p.map((q, j) => length(sub(p[(j + 1) % 3], q))));
+    if (length(normal) < SLIVER * longest) continue;
+    const out = unit(normal), middle = scale(add(p[0], add(p[1], p[2])), 1 / 3);
+    yield { point: middle, out };
+    // the corners of a small triangle are so close to its middle that they tell nothing new
+    if (longest > 1) for (const q of p) yield { point: add(q, scale(sub(middle, q), 0.1)), out };
   }
+}
+
+/**
+ * The thinnest wall, or `most`. It looks below `count` places spread over the surface and below every triangle,
+ * since a small dent is easily missed by the first. Only places between `low` and `high` count, and only walls
+ * with sides that lean by at most `lean` degrees
+ */
+export function thinnestWall(solid: Solid, most: number, count: number, low: Vec, high: Vec, lean = 45): number {
+  let least = most;
+  const look = ({ point, out }: { point: Vec; out: Vec }) => {
+    if (point.some((x, k) => x < low[k] || x > high[k])) return;
+    least = Math.min(least, solid.tree.wall(point, out, most, lean) ?? most);
+  };
+  for (const place of surfacePoints(solid.triangles, count)) look(place);
+  for (const place of facePoints(solid.triangles)) look(place);
   return least;
 }
 

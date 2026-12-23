@@ -88,6 +88,10 @@ teeth touch on average. `planetary_gear` makes a whole train.
 
 - Module and pressure angle are measured square to the teeth. A helical gear is
   therefore wider than a straight one with the same number of teeth
+- If a drawing gives them across the axis, set `plane` to `cad.ToothPlane.Transverse`. The
+  pitch diameter is then module times teeth whatever the lean, and the teeth are taller. Both
+  gears, or the gear and its rack, need the same `plane`. Trains and worms take only sizes
+  square to the teeth
 - `flank_thinning` comes off each flank. The gap on each side of a tooth is the
   thinning of both gears together. For a train, `backlash` is that gap
 - Facets never narrow the gap, because they only take material off the flanks

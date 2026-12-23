@@ -75,16 +75,16 @@ export const level5 = {
     },
     flaws: { "uneven holes": { what: "the screw holes are all on one side", caughtBy: ["holes: screw holes"] }, "wide opening": { what: "the ring is open wider than the ball", caughtBy: ["volume: ring", "holes: opening of the ring", "points: ring follows the ball", "gap: ball in ring", "blocked: ring holds the ball", "blocked: ring clamps the ball"] }, "ball fused": { what: "the cup is as small as the ball", caughtBy: ["points: round cup", "gap: ball in cup", "free: ball tilts"] } },
   }),
-  "crossing-manifold": model<"leak" | "blocked branch">({
+  "crossing-manifold": model<"leak" | "low arch" | "blocked branch">({
     build: (flaw) => {
-      const top = flaw === "leak" ? 9 : 12.5;
+      const top = flaw === "leak" ? 9 : flaw === "low arch" ? 12.2 : 12.5;
       const branch = tube(curveTo(brep.draw([0, 0]), [0, 0], 40, 16), "XY", 10, 5);
       const arch = tube(curveTo(curveTo(brep.draw([-30, 10]), [-30, 10], 30, top), [0, 10 + top], 30, -top), "YZ", -12, 5);
       const other = flip(branch, [0, 1, 0]);
       const first = join(rod(5, 40, [-40, 0, 10], [1, 0, 0]), branch, flaw === "blocked branch" ? cut(other, block([25, -40, 0], [28, 0, 30])) : other);
       return { part: cut(cut(block([-40, -30, 0], [40, 30, 30]), first), arch) };
     },
-    flaws: { leak: { what: "the arch is too low, so the flows meet", caughtBy: ["tunnels: part", "line: both flows where they cross", "points: arched channel", "holes: top of the arch", "holes: turning point of the arch at *", "wall: part"] }, "blocked branch": { what: "one branch is blocked", caughtBy: ["tunnels: part"] } },
+    flaws: { "low arch": { what: "the arch is 0.3 mm too low, so 2.2 mm stay between the flows", caughtBy: ["line: both flows where they cross", "holes: top of the arch", "wall: part"] }, leak: { what: "the arch is too low, so the flows meet", caughtBy: ["tunnels: part", "line: both flows where they cross", "points: arched channel", "holes: top of the arch", "holes: turning point of the arch at *", "wall: part"] }, "blocked branch": { what: "one branch is blocked", caughtBy: ["tunnels: part"] } },
   }),
   "crank-slider": model<"short rod" | "loose slider" | "wide rails">({
     build: (flaw) => {

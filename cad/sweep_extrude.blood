@@ -70,7 +70,8 @@ fails { FeatureError } {
     let facets = profile.facets_split(fine, longest)
     let first = core(try profile.region_with(facets))?
     let rings = Rings { outline: first.outline(), places: [] }
-    let last = first.triangles()
+    let bottom = first.triangles()
+    let last = bottom.clone()
     for k in 0..=steps {
         let t = k.to_f64() / steps.to_f64()
         let outline = if lean == 0.0 || k == 0 { first.placed(Affine.identity()) } else {
@@ -84,5 +85,5 @@ fails { FeatureError } {
             .then(Affine.shift(v3(0.0, 0.0, up * (whole * t - o.back))))
         rings.places.push([place.point(p) for p in outline])
     }
-    rings.solid(.Capped { first: first.triangles(), last })?
+    rings.solid(.Capped { first: bottom, last })?
 }

@@ -325,17 +325,14 @@ pub fn TextOutline.centered(t: TextOutline, at: V2 = V2 { x: 0.0, y: 0.0 }) -> T
 /// one. To label another face, move it there with `Affine.onto`. Let the letters reach into the part a
 /// little, and out of the face for `cut`
 pub fn TextOutline.extrude(t: TextOutline, height: f64) -> Solid fails { ShapeError } {
-    let points: Vec<V3> = []
-    let corners: Vec<u64> = []
-    let pair: Vec<u64> = []
-    // the areas keep apart from each other, so their walls do too
+    let parts: Vec<Solid> = []
+    let triangles: u64 = 0
     for p in t.profiles {
         let part = cad.extrude(p, height)?
-        let (first_point, first_side) = (points.len(), corners.len())
-        for at in part.points { points.push(at) }
-        for c in part.corners { corners.push(first_point + c) }
-        for h in part.pair { pair.push(first_side + h) }
-        if corners.len() / 3 > MOST_TRIANGLES { fail .TooFine }
+        triangles += part.triangle_count()
+        if triangles > MOST_TRIANGLES { fail .TooFine }
+        parts.push(part)
     }
-    Solid.from_sides(points, corners, pair)
+    // the areas keep apart from each other, so their walls do too
+    sketch_gather(parts)
 }

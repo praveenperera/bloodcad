@@ -1,6 +1,6 @@
 namespace stress
 
-const USAGE: str = "usage: stress FAMILY|all FIRST_SEED COUNT | stress drawings|pockets FAMILY|all FIRST_SEED COUNT | stress strokes | stress draw FAMILY SEED | stress save FAMILY SEED OUT_DIR"
+const USAGE: str = "usage: stress FAMILY|all FIRST_SEED COUNT | stress drawings|pockets FAMILY|all FIRST_SEED COUNT | stress arrays FAMILY|all FIRST_SEED COUNT | stress grilles COUNT | stress strokes | stress draw FAMILY SEED | stress save FAMILY SEED OUT_DIR"
 
 /// The outcome of one seed. `None` means the shapes themselves could not be built
 struct Outcome { seed: u64, verdict: Option<Verdict> }
@@ -26,7 +26,7 @@ fn find_family(name: str) -> Option<Family> {
     .None
 }
 
-/// Runs one family and prints a line per faulty seed. Returns the number of faulty seeds
+/// Runs one family and prints a line for the first faulty and misnamed seeds. Returns the number of faulty seeds
 fn campaign(name: str, family: Family, first: u64, count: u64) -> u64
 needs { std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
     let seeds = Vec.from_fn<u64>(count) { i => first + i }
@@ -37,6 +37,9 @@ needs { std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
     let touching: u64 = 0
     let refused: u64 = 0
     let too_thin: u64 = 0
+    let named: u64 = 0
+    let misnamed: u64 = 0
+    let astray: f64 = 0.0
     for o in outcomes {
         let .Some(v) = o.verdict else {
             unbuilt += 1
@@ -44,6 +47,12 @@ needs { std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
         }
         samples += v.samples
         touching += v.touching
+        named += v.named
+        if v.misnamed > 0 {
+            misnamed += 1
+            if misnamed <= 12 { std.sys.Stdio.write_out("  $name ${o.seed} wrong face number\n")? }
+        }
+        astray = astray.max(v.astray)
         if v.refused > 0 { refused += 1 }
         if v.too_thin > 0 { too_thin += 1 }
         if v.faults.len() == 0 { continue }
@@ -51,12 +60,12 @@ needs { std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
         let list = std.text.join([" ${f.0}:${label(f.1)}" for f in v.faults], "")
         if bad <= 12 { std.sys.Stdio.write_out("  $name ${o.seed}$list\n")? }
     }
-    std.sys.Stdio.write_out("$name: $count cases, $bad faulty, $refused refused, $too_thin too thin for a file, $unbuilt not built, $samples points checked, $touching results touch themselves\n")?
+    std.sys.Stdio.write_out("$name: $count cases, $bad faulty, $refused refused, $too_thin too thin for a file, $unbuilt not built, $samples points checked, $touching results touch themselves, $misnamed with a wrong face number in $named spots, the others ${std.text.fmt_f64_fixed(astray, 6)} mm off at most\n")?
     bad
 }
 
 fn run(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.tasks.Tasks }
-fails { std.sys.IoError, std.Malformed, std.Overflow, cad.FontError, cad.TextError, cad.ShapeError } {
+fails { std.sys.IoError, std.Malformed, std.Overflow, cad.FontError, cad.TextError, cad.ShapeError, cad.DrawingError, cad.StlError, check.StlError } {
     if args.len() == 4 && args[0] == "save" {
         let .Some(family) = find_family(args[1]) else { return usage() }
         let seed = std.num.parse_u64(args[2])?
@@ -88,9 +97,19 @@ fails { std.sys.IoError, std.Malformed, std.Overflow, cad.FontError, cad.TextErr
         for name in t.thin { std.sys.Stdio.write_out("  $name\n")? }
         return if t.faults.len() == 0 { 0 } else { 1 }
     }
+    if args.len() == 2 && args[0] == "grilles" {
+        let count = std.num.parse_u64(args[1])?
+        let (honeycomb, sieve) = grilles_hold(count)?
+        std.sys.Stdio.write_out("${count * count} holes: honeycomb ${if honeycomb { "sound" } else { "faulty" }}, sieve ${if sieve { "sound" } else { "faulty" }}\n")?
+        return if honeycomb && sieve { 0 } else { 1 }
+    }
     if args.len() == 4 && (args[0] == "drawings" || args[0] == "pockets") {
         let task: FlatTask = if args[0] == "drawings" { .Drawings } else { .Pockets }
         let .Some(bad) = flat_all(args[1], std.num.parse_u64(args[2])?, std.num.parse_u64(args[3])?, task)? else { return usage() }
+        return if bad == 0 { 0 } else { 1 }
+    }
+    if args.len() == 4 && args[0] == "arrays" {
+        let .Some(bad) = array_all(args[1], std.num.parse_u64(args[2])?, std.num.parse_u64(args[3])?)? else { return usage() }
         return if bad == 0 { 0 } else { 1 }
     }
     if args.len() != 3 { return usage() }
@@ -114,6 +133,6 @@ fn usage() -> u8 needs { std.sys.Stdio } {
 }
 
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs }
-fails { std.sys.IoError, std.Malformed, std.Overflow, cad.FontError, cad.TextError, cad.ShapeError } {
+fails { std.sys.IoError, std.Malformed, std.Overflow, cad.FontError, cad.TextError, cad.ShapeError, cad.DrawingError, cad.StlError, check.StlError } {
     provide { std.tasks.PoolTasks } { run(std.os.args())? }
 }

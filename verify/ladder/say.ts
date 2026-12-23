@@ -25,6 +25,8 @@ const WAYS = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] } satisfies Record<Axis,
 const SLACK = "The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around.";
 /** Round holes, by their diameter and middles */
 export const holes = (name: string, across: number, axis: Axis | Vec, at: Vec[], file = "part", why = SLACK): Fact & { kind: "round" } => ({ kind: "round", id: id("holes", name), file, what: "hole", along: typeof axis === "string" ? WAYS[axis] : axis, at, air: across / 2 - 0.15, material: across / 2 + 0.15, why });
+/** Many round holes, by their diameter and middles, looked at in a cut at each height */
+export const pattern = (name: string, across: number, axis: Axis, heights: number[], at: Vec[], file = "part", why = SLACK): Fact => ({ kind: "pattern", id: id("pattern", name), file, axis, heights, at, air: across / 2 - 0.15, material: across / 2 + 0.15, why });
 /** Round posts, by their diameter and middles */
 export const posts = (name: string, across: number, axis: Axis | Vec, at: Vec[], file = "part", why = SLACK): Fact & { kind: "round" } => ({ kind: "round", id: id("posts", name), file, what: "post", along: typeof axis === "string" ? WAYS[axis] : axis, at, air: across / 2 + 0.15, material: across / 2 - 0.15, why });
 /** A right-hand screw ridge, measured halfway up its slanted sides */

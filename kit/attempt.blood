@@ -20,6 +20,7 @@ fn attempt(chosen: Chosen, printer: Printer) -> Attempt needs { Builder } {
         cad.ShapeError.Degenerate => .Stopped(told(cad.ShapeError.Degenerate))
         cad.ShapeError.BadTolerance => .Stopped(told(cad.ShapeError.BadTolerance))
         cad.ShapeError.TooFine => .Stopped(told(cad.ShapeError.TooFine))
+        cad.ShapeError.TooManyPoints(e) => .Stopped(told(cad.ShapeError.TooManyPoints(e)))
         cad.ShapeError.BadAngle => .Stopped(told(cad.ShapeError.BadAngle))
         cad.ShapeError.Singular => .Stopped(told(cad.ShapeError.Singular))
         cad.ShapeError.ParallelAxes => .Stopped(told(cad.ShapeError.ParallelAxes))

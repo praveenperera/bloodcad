@@ -223,12 +223,7 @@ pub fn Solid.self_crossing(s: Solid) -> Option<V3> {
     let stack: Vec<u64> = []
     let near: Vec<u64> = []
     let facets = [facet_of(s.triangle(t)) for t in 0..s.triangle_count()]
-    for h in 0..s.corners.len() {
-        let (a, b) = (facets[h / 3], facets[s.pair[h] / 3])
-        if s.leads(h) && a.height >= NEEDLE && b.height >= NEEDLE && are_folded(a.at, b.at, CREASE) {
-            return .Some(s.corner(h).plus(s.corner(after(h))).times(0.5))
-        }
-    }
+    if s.fold(facets, CREASE, NEEDLE) is .Some(h) { return .Some(s.corner(h).plus(s.corner(after(h))).times(0.5)) }
     for t in 0..facets.len() {
         near.clear()
         tree.collect(Bounds.of(facets[t].at), mut stack, mut near)
