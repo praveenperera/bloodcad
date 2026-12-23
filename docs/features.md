@@ -203,9 +203,10 @@ fn handle() -> cad.Solid fails { cad.ShapeError, cad.DrawingError, cad.FeatureEr
   distance along the path and leaves an edge at every stop, and `.Eased` starts and ends slowly there. Corners are joined as in
   `loft_shaped`
 - `twist` rotates the outline: `.Total` and `.Eased` over the whole path, `.PerMm`
-  per millimeter, and `.Stops` between stations
+  per millimeter, and `.Stops` between stations. `.Stops` runs smoothly through them, so it is slow or fast between two.
+  `.EvenStops` turns at an even rate from each to the next, as a track that leans more and more into its bend
 - `size` scales it along the path: `.To` and `.EasedTo` to the end, and `.Stops` with
-  x and y factors at each station. `.WidthTo` and `.ReachTo` follow a second
+  x and y factors at each station, or `.EvenStops` for straight sides between them. `.WidthTo` and `.ReachTo` follow a second
   path, which can have corners but no steps (`BadPath`). A handle that is thicker in
   the middle needs three stops
 - `size: .Guides` takes a path for each side: `right` and `left` for the largest and smallest
