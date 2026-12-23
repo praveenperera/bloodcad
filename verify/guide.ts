@@ -139,6 +139,11 @@ if (import.meta.main) {
   // what does not fit is named in one command, and the short answers behind it still come
   const many = await run(awks[0]!, ["models.md#fits", "models.md#parts", "models.md#test", "models.md#dimensions", "FeatureError.TooLarge"]);
   if (many.text.length > ALL || !many.text.includes("(models.md#fits)") || !/^There was no room for these, so ask again: .* models\.md#dimensions\b/m.test(many.text)) problems.push(`several long answers at once give: ${many.text.slice(-300)}`);
+  // messages with backticks of their own, which stand in double ones in the table
+  for (const [message, advice] of [["the operand of `?` is a call that can fail", "leave out the `?`"], ["pin and arm are one because of a press fit or `joins`, and yet they move against each other", "Give both parts the same moves"]] as const) {
+    const { text } = await run(awks[0]!, [message]);
+    if (!text.includes(advice)) problems.push(`the advice for ${message} is not found: ${text.slice(0, 200)}`);
+  }
   const page = await run(awks[0]!, ["STEP"]);
   if (!page.text.startsWith("(step.md)")) problems.push(`the name of a page does not lead to it: ${page.text.slice(0, 200)}`);
   const none = await run(awks[0]!, ["cad.filet"]);

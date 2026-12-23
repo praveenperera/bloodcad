@@ -286,8 +286,8 @@ function check_named(q,   kind, i, n, k, span, own, rest, score, best, out) {
   kind = q; sub(/^[A-Z]+ /, "", kind); sub(/[^a-z-].*/, "", kind)
   rest = q; sub(/^[A-Z]+/, "", rest); best = 0
   for (i = 1; i <= rows; i++) {
-    score[i] = 0; n = split(r_key[i], span, "`")
-    for (k = 2; k <= n; k += 2) {
+    score[i] = 0; n = code_spans(r_key[i], span)
+    for (k = 1; k <= n; k++) {
       own = span[k]
       if (sub(/^(FAIL|WARN)/, "", own)) { if (own == " " kind || index(own, " " kind " ") == 1) score[i] = 1 + (own == " " kind || rest == " " kind ? 0 : matched(own, rest)) }
       # a text of a check that stands in the table without its name
@@ -303,14 +303,26 @@ function check_named(q,   kind, i, n, k, span, own, rest, score, best, out) {
 function message(q,   i, n, k, span, best, score, points, out, shown) {
   best = 0
   for (i = 1; i <= rows; i++) {
-    n = split(r_key[i], span, "`"); points[i] = 0
-    for (k = 2; k <= n; k += 2) { score = matched(span[k], q); if (score > points[i]) points[i] = score }
+    n = code_spans(r_key[i], span); points[i] = 0
+    for (k = 1; k <= n; k++) { score = matched(span[k], q); if (score > points[i]) points[i] = score }
     if (points[i] > best) best = points[i]
   }
   if (best < 6) return ""
   out = ""; shown = 0
   for (i = 1; i <= rows; i++) if (points[i] == best && shown < 4) { out = out row(i); shown++ }
   return out
+}
+# the pieces of code in a text. One in double backticks can have single ones inside, which a question loses too
+function code_spans(text, span,   n, ticks, end, one) {
+  n = 0
+  while (match(text, /`+/)) {
+    ticks = substr(text, RSTART, RLENGTH); text = substr(text, RSTART + RLENGTH)
+    if (!(end = index(text, ticks))) break
+    one = substr(text, 1, end - 1); text = substr(text, end + length(ticks))
+    gsub(/`/, "", one); sub(/^ +/, "", one); sub(/ +$/, "", one)
+    span[++n] = one
+  }
+  return n
 }
 function matched(span, q,   n, i, piece, sum) {
   if (length(q) >= 6 && index(span, q)) return length(q)

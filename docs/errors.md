@@ -75,7 +75,7 @@ of this repository. Errors of the compiler are in [blood.md](blood.md).
 | `FAIL movement` | Two parts meet while they move. The message has the angle or travel, the place and the depth. Move them apart there, or check the axis that you gave |
 | `FAIL rest ... to climb` | The parts settle lower than modeled, and one hits an obstacle there. Reduce the gaps below it, lower what is in its way, or give it more room. The message reports how far each part sinks |
 | `FAIL rest ... falls off` | Nothing is under a loose part. Name what keeps it with `holds` or `joins`, or the design lets it fall out |
-| `... are one because of a press fit or `joins`, and yet they move against each other` | Give both parts the same moves. If they are meant to slip, name them with `touches` |
+| ``... are one because of a press fit or `joins`, and yet they move against each other`` | Give both parts the same moves. If they are meant to slip, name them with `touches` |
 | `nothing is proven from ...` | Two parts slide along each other with almost no gap. Leave a gap, or name them with `touches` if they are modeled in contact |
 | `FAIL movement ... They may touch in ..., but share more than that` | `touches` allows contact, not interference. Move or shorten what is in the way |
 | `FAIL play ... until it meets` | Another part is in the way. The message has the distance, the part and the place. Make room there, name parts that go along in `with`, or those that come off first in `without` |
