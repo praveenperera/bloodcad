@@ -308,6 +308,9 @@ let part = light.solid
   flat faces that are nearly flush
 - All points are points of the old solid. A round part therefore gets a little smaller, and a
   hole a little narrower
+- Put drawings, grips and textures on a curved face before this. They take a place no more than
+  0.1 mm from the triangles, so a point on the exact surface can be refused afterwards with
+  `NoFace` when you allowed about that much or more
 
 | Solid | Within | Before | After | Time |
 | --- | ---: | ---: | ---: | ---: |
