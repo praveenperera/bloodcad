@@ -11,7 +11,7 @@ import type { Area } from "./areas.ts";
 import { compareAll, loadCases, refuses, type Cases } from "./harness.ts";
 import { checkLedger, countTable, docs, readWorld, withTable } from "./ledger.ts";
 import { linesOf, missing } from "./docs.ts";
-import { callOf, says, typeOf } from "./quick.ts";
+import { callOf, mentioned, says, typeOf } from "./quick.ts";
 import { difference, distance, count } from "./measure.ts";
 import { readStl, type Triangle, type Vec } from "./mesh.ts";
 import { leftOut, readObjects, type Layer, type Placed } from "./orca/gcode.ts";
@@ -321,9 +321,19 @@ describe("the page of calls", () => {
   test("notices another default, and takes only a true start before two dots", () => {
     assert.ok(says("cad.revolve(p: Profile, degrees = 360.0)", "cad.revolve(p: Profile, degrees = 360.0)"));
     assert.ok(!says("cad.revolve(p: Profile, degrees = 180.0)", "cad.revolve(p: Profile, degrees = 360.0)"));
-    assert.ok(says("cad.chamfer(s: Solid, ..)", "cad.chamfer(s: Solid, size, other)"));
-    assert.ok(!says("cad.chamfer(s: Mesh, ..)", "cad.chamfer(s: Solid, size, other)"));
+    assert.ok(says("cad.chamfer(s: Solid, ..)", "cad.chamfer(s: Solid, size = 1.0, other = 2.0)"));
+    assert.ok(!says("cad.chamfer(s: Mesh, ..)", "cad.chamfer(s: Solid, size = 1.0, other = 2.0)"));
     assert.ok(says("Size { Even(f64), .. }", "Size { Even(f64), Uneven { on, across } }"));
+  });
+  test("refuses to cut a type or a default, and to leave out what has no default", () => {
+    const pick = "solid.pick(places: [V3], smooth: bool = true) -> Chosen", punch = "Options { depth: Option<f64> = .None, side: Side = .Up }";
+    assert.ok(says("solid.pick(places: [V3], ..) -> Chosen", pick) && !says("solid.pick(places, ..) -> Chosen", pick) && !says("solid.pick(..) -> Chosen", pick));
+    assert.ok(!says("solid.pick(places: [V3], ..)", pick) && !says("solid.pick(places: [V3], smooth: bool = true, ..) -> Chosen", pick));
+    assert.ok(says("Options { depth: Option<f64> = .None, .. }", punch) && !says("Options { depth: Option<f64>, .. }", punch));
+  });
+  test("collects the names outside of the signatures", () => {
+    const page = "`a.plus(b)`\ncad.Turn.by(x) -> Turn  // also `turn_x`, `turn_y`\nprinter.gap(fit: Fit) -> f64  // `.Press` or `.Loose`\n\n`design.part(id, solid)?` takes `print: up` and `bodies: 2`. Also\n`d.angle` and `d.fit`.\n\n`d.later`";
+    assert.deepEqual(mentioned(page), { definitions: ["cad.Turn.turn_x", "cad.Turn.turn_y", "kit.Dimensions.angle", "kit.Dimensions.fit", "cad.V3.plus"], options: ["print", "bodies"], fits: ["Press", "Loose"] });
   });
 });
 
