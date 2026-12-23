@@ -126,6 +126,20 @@ Lengths are in millimeters and angles in degrees. The constants are in
 - Test numbers for what must be true, as in `if !(x > 0.0) { fail ... }`. NaN
   fails every comparison, so this form refuses it too.
 
+## Names of trait methods
+
+No trait has a method with the name of an operation of Blood's system services, such as `read`, `write` or `exists`.
+Blood 0.0.19 takes a call such as `std.sys.Fs.read(path)` for a possible call of that method, and then checks far more of
+its library, also for programs that never use the trait. When `kit.Model.sizes` was called `read`, a first build checked:
+
+| Program | Named `read` | Named `sizes` |
+| --- | --- | --- |
+| `check` | 3937 items, 7.8 s of processor time | 48 items, 1.9 s |
+| `label` | 2932 items, 7.2 s | 516 items, 3.4 s |
+| `starter`, a model | 5494 items, 17.3 s | 1063 items, 5.8 s |
+
+`scripts/test-names.sh` refuses such a name.
+
 ## Adding an operation
 
 1. Put it in a file of your area. Functions that make a solid are free

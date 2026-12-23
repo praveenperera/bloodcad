@@ -10,7 +10,7 @@ impl kit.Model for Sizes {
     fn id() -> str { "starter" }
     fn about() -> str { "a box with a lid that drops in" }
 
-    fn read(mut d: kit.Dimensions) -> Sizes {
+    fn sizes(mut d: kit.Dimensions) -> Sizes {
         Sizes {
             width: d.length("width", .{ default: 60.0, min: 20.0, max: 250.0, about: "outside, from left to right" }),
             // two parts of 125 mm fit behind each other on one plate

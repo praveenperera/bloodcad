@@ -10,7 +10,7 @@ pub trait Model {
     /// One line that says what the model is
     fn about() -> str
     /// Declares every dimension and takes its value. It only reads, since it also runs to list them
-    fn read(mut d: Dimensions) -> Self
+    fn sizes(mut d: Dimensions) -> Self
     /// Where the files are that `Dimensions.file` names, as a path from the folder in which the program runs, such as
     /// `models/label`. A model without files leaves it out
     fn folder() -> str { "." }

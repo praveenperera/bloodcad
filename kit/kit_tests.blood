@@ -6,7 +6,7 @@ namespace kit
 impl Model for Shelf {
     fn id() -> str { "shelf" }
     fn about() -> str { "a plate with holes" }
-    fn read(mut d: Dimensions) -> Shelf {
+    fn sizes(mut d: Dimensions) -> Shelf {
         Shelf {
             width: d.length("width", .{ default: 60.0, min: 20.0, max: 300.0, about: "from left to right" }),
             lean: d.angle("lean", .{ default: 0.0, min: -45.0, max: 45.0, about: "turn of the leg" }),
@@ -119,7 +119,7 @@ test "a shape that fails names the dimension that breaks it" {
 impl Model for Twice {
     fn id() -> str { "twice" }
     fn about() -> str { "a mistake" }
-    fn read(mut d: Dimensions) -> Twice {
+    fn sizes(mut d: Dimensions) -> Twice {
         let _ = d.switch("size", .{ default: true, about: "first" })
         Twice { a: d.length("size", .{ default: 1.0, min: 1.0, max: 2.0, about: "second" }) }
     }
@@ -132,7 +132,7 @@ layer BuildTwice: Builder {
 impl Model for Outside {
     fn id() -> str { "outside" }
     fn about() -> str { "a mistake" }
-    fn read(mut d: Dimensions) -> Outside { Outside { a: d.count("size", .{ default: 9, min: 1, max: 2, about: "too many" }) } }
+    fn sizes(mut d: Dimensions) -> Outside { Outside { a: d.count("size", .{ default: 9, min: 1, max: 2, about: "too many" }) } }
 }
 layer BuildOutside: Builder {
     fn build(chosen: Chosen, printer: Printer) -> Design fails { Error } { let _ = chosen.read<Outside>()?; Design.new(printer) }
@@ -142,7 +142,7 @@ layer BuildOutside: Builder {
 impl Model for Moving {
     fn id() -> str { "moving" }
     fn about() -> str { "a mistake" }
-    fn read(mut d: Dimensions) -> Moving {
+    fn sizes(mut d: Dimensions) -> Moving {
         let a = d.length("outer", .{ default: 10.0, min: 1.0, max: 20.0, about: "outside" })
         Moving { a, b: d.length("inner", .{ default: 1.0, min: 1.0, max: a, about: "inside" }) }
     }

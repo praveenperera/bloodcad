@@ -24,7 +24,7 @@ impl kit.Model for Gauge {
     fn id() -> str { "calibration" }
     fn about() -> str { "a small plate that shows the gaps and allowances of a printer" }
 
-    fn read(mut d: kit.Dimensions) -> Gauge {
+    fn sizes(mut d: kit.Dimensions) -> Gauge {
         Gauge { rod: d.length("rod", .{ default: 5.0, min: 3.0, max: 8.0, about: "diameter of a drill bit or metal rod, as a caliper reads it" }) }
     }
 }

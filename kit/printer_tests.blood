@@ -7,7 +7,7 @@ const PROFILE_TEXT: str = "{\"format\": \"kit-printer\", \"version\": 1, \"name\
 impl Model for Pinned {
     fn id() -> str { "pinned" }
     fn about() -> str { "a pin in a plate" }
-    fn read(mut d: Dimensions) -> Pinned {
+    fn sizes(mut d: Dimensions) -> Pinned {
         Pinned {
             fit: d.fit("fit", .{ default: .Sliding, about: "of the pin in the plate" }),
             relief: d.switch("relief", .{ default: false, about: "step around the first layer" }),

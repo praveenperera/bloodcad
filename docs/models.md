@@ -77,7 +77,7 @@ impl kit.Model for Sizes {
     fn id() -> str { "starter" }
     fn about() -> str { "a box with a lid that drops in" }
 
-    fn read(mut d: kit.Dimensions) -> Sizes {
+    fn sizes(mut d: kit.Dimensions) -> Sizes {
         Sizes {
             width: d.length("width", .{ default: 60.0, min: 20.0, max: 250.0, about: "outside, from left to right" }),
             // two parts of 125 mm fit behind each other on one plate
@@ -120,7 +120,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std
 }
 ```
 
-Rename `Sizes`, `Build` and `block` as you like. `read` declares the dimensions. The layer has `build`, which makes the
+Rename `Sizes`, `Build` and `block` as you like. `sizes` declares the dimensions. The layer has `build`, which makes the
 parts, and `main` and each test name the layer beside `std.tasks.PoolTasks`. Both functions keep their names and what they
 take and give. Only the list after `fails` in `build` is yours, as [the next section](#steps-that-fail) says.
 
@@ -228,7 +228,7 @@ For lattices, infill and other work on several threads, write `layer Build: kit.
 
 ## Files that a model needs
 
-A font, an outline or another part comes from a file that `read` asks for. This is how the nameplate does it:
+A font, an outline or another part comes from a file that `sizes` asks for. This is how the nameplate does it:
 
 ```blood
 /// From the folder of this model
@@ -239,7 +239,7 @@ const FONT: str = "../../fonts/inter/Inter-Bold-subset.ttf"
 | --- | --- |
 | In the struct | `font: kit.File` |
 | In `impl kit.Model` | `fn folder() -> str { "models/nameplate" }`, the folder of the model, seen from where you run the program |
-| In `read` | `font: d.file(FONT)`, always, whatever the dimensions are |
+| In `sizes` | `font: d.file(FONT)`, always, whatever the dimensions are |
 | In `build` | `p.font.bytes()`, for `cad.Font.parse`, `cad.read_dxf` or `files.read_svg` |
 
 `kit` reads every file once, before it builds anything. A file that is missing or cannot be read stops the run with
@@ -248,7 +248,7 @@ shape does not. `build` itself has no access to files.
 
 ## Dimensions
 
-| In `read` | Gives | A user may write |
+| In `sizes` | Gives | A user may write |
 | --- | --- | --- |
 | `d.length(name, .{ default, min, max, about })` | `f64` in mm | `60`, `60.5mm` |
 | `d.angle(name, .{ default, min, max, about })` | `f64` in degrees | `45`, `45deg` |
@@ -285,7 +285,7 @@ error: width: "45deg" is an angle, but this is a length, from 20 to 250 mm
 error: wall: "9" is outside its range, from 0.8 to 5 mm
 ```
 
-`read` runs twice, first to learn the ranges and then to hand out the checked values. So it only reads, and a
+`sizes` runs twice, first to learn the ranges and then to hand out the checked values. So it only reads, and a
 range must not depend on another value. For such a limit, refuse in `build` and name the dimension to change:
 
 ```blood
