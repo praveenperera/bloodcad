@@ -1,4 +1,4 @@
-import { block, cone, cut, join, lip, model, plate, prism, prismY, ring, rod, spin } from "./kit.ts";
+import { block, cone, cut, join, lip, model, plate, prism, prismY, ring, rod, spin, tip, tipHeight } from "./kit.ts";
 
 const four = (x: number, y: number) => [[x, y], [-x, y], [x, -y], [-x, -y]] as const;
 const hex = (flats: number, from: number, to: number) =>
@@ -40,28 +40,41 @@ export const level1 = {
       divider: { what: "one divider is missing", caughtBy: ["volume: part", "section: compartments", "line: three compartments at *", "line: divider height at 19.6, -20", "line: divider height at 19.6, 20"] },
     },
   }),
-  "electronics-box": model<"deep holes" | "gland" | "moved post" | "narrow holes">({
+  "electronics-box": model<"deep holes" | "drill tips" | "gland" | "moved post" | "narrow holes">({
     build: (flaw) => {
       const posts = four(35, 20).map(([x, y], i) => (flaw === "moved post" && i === 3 ? [x + 10, y + 5] : [x, y]));
       const box = join(cut(block([-45, -30, 0], [45, 30, 35]), block([-42.5, -27.5, 2.5], [42.5, 27.5, 36])), ...posts.map(([x, y]) => rod(4, 9.5, [x, y, 1])));
-      const holes = posts.map(([x, y]) => rod(1.5, 20, [x, y, flaw === "deep holes" ? -1 : 3.5]));
+      const end = flaw === "deep holes" ? -1 : flaw === "drill tips" ? 3.5 + tipHeight(1.5) : 3.5;
+      const holes = posts.flatMap(([x, y]) => [rod(1.5, 20, [x, y, end]), ...(flaw === "drill tips" ? [tip(1.5, [x, y, end], [0, 0, -1])] : [])]);
       const part = cut(box, ...holes, block([-46, -7, 12], [-42, 7, 20]), ...(flaw === "gland" ? [] : [rod(6.25, 5, [41.5, 0, 20], [1, 0, 0])]));
       return { part: flaw === "narrow holes" ? join(part, lip(1.5, [35, 20, 10.5], [0, 0, -1]), lip(6.25, [45, 0, 20], [-1, 0, 0]), block([-45, -7.2, 11.8], [-44.6, -6.7, 20.2])) : part };
     },
     flaws: {
       "deep holes": { what: "the screw holes come out at the bottom", caughtBy: ["tunnels: part", "section: below the screw holes", "line: screw hole depth at *"] },
+      "drill tips": { what: "the 7 mm reach to the tips of the screw holes, so their full width ends 0.9 mm too early", caughtBy: ["holes: screw holes"] },
       "moved post": { what: "one post is not under its hole in the board", caughtBy: ["posts: posts in place", "holes: screw holes", "line: screw hole depth at -35, -20", "line: post height at -35, -20"] },
       "narrow holes": { what: "a screw hole, the cable hole and the slot are too narrow at one end", caughtBy: ["holes: screw holes", "holes: cable hole in place", "line: slot width at x = -44.8"] },
       gland: { what: "the cable hole is missing", caughtBy: ["tunnels: part", "holes: cable hole in place", "line: cable hole"] },
     },
   }),
-  "pipe-saddle": model<"tight" | "snug" | "narrow hole">({
+  "pipe-saddle": model<"half round" | "low" | "tight" | "snug" | "narrow mouth" | "narrow hole">({
     build: (flaw) => {
-      const solid = join(rod(16.75, 20, [0, -10, 0], [0, 1, 0]), block([-31, -10, 0], [31, 10, 4]));
-      const part = cut(solid, block([-40, -11, -20], [40, 11, 0]), rod(flaw === "tight" ? 12.25 : flaw === "snug" ? 12.6 : 12.75, 22, [0, -11, 0], [0, 1, 0]), rod(2.5, 6, [25, 0, -1]), rod(2.5, 6, [-25, 0, -1]));
-      return { part: flaw === "narrow hole" ? join(part, lip(2.5, [25, 0, 0])) : part };
+      // the axis of the old kind of saddle lies in the wall, so a pipe would need a groove
+      const middle = flaw === "half round" ? 0 : 12.75, radius = flaw === "tight" ? 12.25 : flaw === "snug" ? 12.6 : 12.75;
+      const arch = (r: number, up: number, long: number) => join(rod(r, long, [0, -long / 2, up], [0, 1, 0]), block([-r, -long / 2, -1], [r, long / 2, Math.max(up, 0.1)]));
+      const opening = arch(radius, flaw === "low" ? 12.25 : middle, 22);
+      const part = cut(join(arch(16.75, middle, 20), block([-31, -10, 0], [31, 10, 4])), block([-40, -11, -20], [40, 11, 0]), opening, rod(2.5, 6, [25, 0, -1]), rod(2.5, 6, [-25, 0, -1]));
+      const edge = [[-13, 0], [-12.25, 0], [-13, 1.5]] as [number, number][];
+      return { part: flaw === "narrow hole" ? join(part, lip(2.5, [25, 0, 0])) : flaw === "narrow mouth" ? join(part, prismY(edge, -10, 10)) : part };
     },
-    flaws: { "narrow hole": { what: "a screw hole is too narrow at the underside", caughtBy: ["holes: screw holes"] }, snug: { what: "the opening leaves 0.1 mm of room around the pipe instead of 0.25 mm", caughtBy: ["volume: part", "section: through the strap", "line: opening", "line: strap at the top", "points: room around the pipe"] }, tight: { what: "the opening is 24.5 mm wide, too narrow for the pipe", caughtBy: ["volume: part", "section: through the strap", "line: opening", "line: strap at the top", "points: round strap", "points: room around the pipe"] } },
+    flaws: {
+      "half round": { what: "the opening is a half circle on the wall, so only half of the pipe fits", caughtBy: ["bounds: part", "volume: part", "section: through the strap", "line: opening between the straight sides", "line: opening where the half circle begins", "line: strap at the top", "points: room around the pipe", "points: strap"] },
+      low: { what: "the opening is 25 mm high, which leaves no room above the pipe", caughtBy: ["volume: part", "section: through the strap", "line: strap at the top", "points: room around the pipe", "points: strap"] },
+      tight: { what: "the opening is 24.5 mm wide, too narrow for the pipe", caughtBy: ["volume: part", "section: through the strap", "line: opening at the wall", "line: opening between the straight sides", "line: opening where the half circle begins", "line: strap at the top", "points: room around the pipe", "points: strap"] },
+      snug: { what: "the opening leaves 0.1 mm of room on each side of the pipe instead of 0.25 mm", caughtBy: ["volume: part", "section: through the strap", "line: opening at the wall", "line: opening between the straight sides", "line: opening where the half circle begins", "line: strap at the top", "points: room around the pipe"] },
+      "narrow mouth": { what: "one side of the opening comes in by 0.5 mm at the wall, so the saddle does not slide over the pipe", caughtBy: ["line: opening at the wall", "points: room around the pipe"] },
+      "narrow hole": { what: "a screw hole is too narrow at the underside", caughtBy: ["holes: screw holes"] },
+    },
   }),
   "flanged-hub": model<"no pocket" | "uneven holes" | "narrow holes">({
     build: (flaw) => {

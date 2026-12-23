@@ -1,4 +1,4 @@
-import { block, brep, common, cone, cut, flip, join, lip, model, plate, prism, prismY, ridge, rod, slide, spin, type Shape } from "./kit.ts";
+import { block, brep, common, cone, cut, flip, join, lip, model, plate, prism, prismY, ridge, rod, slide, spin, type Shape, tip, tipHeight } from "./kit.ts";
 
 const { unwrap } = brep;
 
@@ -72,7 +72,7 @@ export const level3 = {
       "fused barrels": { what: "the barrel sections touch", caughtBy: ["volume: right", "line: barrel sections of the left leaf", "line: barrel sections of the right leaf", "gap: between the leaves", "free: right leaf swings"] },
     },
   }),
-  "pull-handle": model<"no holes" | "square" | "narrow hole">({
+  "pull-handle": model<"no holes" | "drill tips" | "square" | "narrow hole">({
     build: (flaw) => {
       const pen = brep.draw([-48, 2]).lineTo([-48, 14]);
       const path = flaw === "square"
@@ -81,11 +81,12 @@ export const level3 = {
       const bar = (path.sketchOnPlane("XZ") as any).sweepSketch((plane: any, origin: any) => brep.sketchEllipse(5, 8, { plane, origin }), flaw === "square" ? { transitionMode: "right" } : {});
       const feet = [-48, 48].map((x) => rod(12, 5, [x, 0, 0]));
       const whole = join(bar, ...feet);
-      const part = flaw === "no holes" ? whole : cut(whole, ...[-48, 48].map((x) => rod(1.7, 15, [x, 0, -1])));
+      const part = flaw === "no holes" ? whole : cut(whole, ...[-48, 48].flatMap((x) => (flaw === "drill tips" ? [rod(1.7, 15 - tipHeight(1.7), [x, 0, -1]), tip(1.7, [x, 0, 14 - tipHeight(1.7)], [0, 0, 1])] : [rod(1.7, 15, [x, 0, -1])])));
       return { part: flaw === "narrow hole" ? join(part, lip(1.7, [48, 0, 0])) : part };
     },
     flaws: {
       "no holes": { what: "the screw holes are missing", caughtBy: ["volume: part", "section: feet", "line: screw hole depth at *", "holes: screw holes"] },
+      "drill tips": { what: "the 14 mm reach to the tips of the screw holes, so their full width ends 1 mm too early", caughtBy: ["holes: screw holes"] },
       "narrow hole": { what: "a screw hole is too narrow at its mouth", caughtBy: ["holes: screw holes"] },
       square: { what: "the bar turns at square corners", caughtBy: ["volume: part", "line: screw hole depth at *", "line: thickness in the bend", "points: round bends"] },
     },
