@@ -360,7 +360,8 @@ fn SweepOutline.swept(s: SweepOutline, path: Wire, o: SweepOptions) -> Solid fai
             }
             if e == .Tangled { if rings.meeting(stops) is .Some(m) {
                 // the inside of a wall that crosses itself in one place has no room there
-                if thickness != 0.0 && (m.1 - m.0) * length <= thickness.abs() { fail .UnevenWall { along: sweep_mm(m.0 * length), wall: thickness.abs() } }
+                let between = [q.share for q in stops if q.share > m.0 && q.share < m.1].len()
+                if thickness != 0.0 && ((m.1 - m.0) * length <= thickness.abs() || between <= 1) { fail .UnevenWall { along: sweep_mm(m.0 * length), wall: thickness.abs() } }
                 fail .MeetsItself { along: sweep_mm(m.0 * length), other: sweep_mm(m.1 * length) }
             } }
             fail e

@@ -204,9 +204,11 @@ Refused, each with the place in mm along the path: a bend that is tighter than t
 outline is wide, with the radius that works (`TightBend`), two corners that are too
 close, or a stop too close to a corner (`ShortPiece`), a path that comes too close to
 itself (`MeetsItself`), and an outline with no room for its wall, or with a neck that
-the wall would close (`NoRoom`). A slot narrower than two walls just fills up. An outline that twists or grows
-around a sharp corner cannot keep an even wall (`UnevenWall`). Round that corner of
-the path. The same error stops a tube that flares by more than about 45 degrees
+the wall would close (`NoRoom`). A slot narrower than two walls just fills up. A wall goes around a sharp corner
+also where the outline grows or shrinks there. A strong twist around a sharp corner
+can still be refused (`UnevenWall`), above all with a thick wall around a small outline
+with corners. Round that corner of the path, or twist it before or after. The same error stops a tube
+that flares by more than about 45 degrees
 against its path. Make the way longer, or its two ends more alike. A little less
 steep, the wall can get up to a tenth thicker in the folds of the surface, but
 nowhere thinner.

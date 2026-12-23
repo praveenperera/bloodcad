@@ -180,3 +180,32 @@ test "a duct from round to oval gets a round at its foot by a blend" {
     let fill = made.volume() - sharp.volume()
     assert sound(made) && made.euler() == 0 && fill > 60.0 && fill < 100.0
 }
+
+/// Builds a tube around a corner of 45 degrees and measures its wall from the full shape
+fn corner_wall(outline: Loop, move options: SweepOptions) -> (f64, f64) fails { ShapeError, FeatureError, InspectError } {
+    let path = Wire.lines([ORIGIN, v3(0.0, 0.0, 40.0), v3(30.0, 0.0, 70.0)])?
+    let profile = Profile.new(outline.clone())?
+    let tube = sweep(profile.clone(), path, options)?
+    assert sound(tube) && tube.euler() == 0
+    let full = sweep(profile, path, SweepOptions { wall: .Solid, ..options })?
+    let ends = [Plane.named(.Xy)?, wall_level(v3(30.0, 0.0, 70.0), v3(1.0, 0.0, 1.0))?]
+    wall_range(tube, full, ends, 2.0)?
+}
+
+test "a wall that grows or shrinks around a sharp corner keeps its thickness" {
+    for outline in [Loop.circle(8.0)?, Loop.rectangle(16.0, 12.0)?, Loop.rounded_rectangle(16.0, 12.0, 3.0)?] {
+        for end in [0.6f64, 1.6] {
+            let (least, most) = corner_wall(outline, .{ up: Y_AXIS, size: .To(end), wall: .Inside(1.5) })?
+            // around the outside of the corner it goes on to a sharp edge
+            assert least > 1.49 && most < 1.5 / std.f64.cos(std.f64.PI / 8.0) + 0.03
+            assert corner_wall(outline, .{ up: Y_AXIS, size: .To(end), wall: .Outside(1.5) })?.0 > 1.49
+        }
+    }
+}
+
+test "a wall that turns around a sharp corner is nowhere too thin" {
+    for outline in [Loop.circle(8.0)?, Loop.rectangle(16.0, 12.0)?] {
+        let (least, most) = corner_wall(outline, .{ up: Y_AXIS, twist: .Total(40.0), wall: .Inside(1.5) })?
+        assert least > 1.485 && most < 1.65
+    }
+}
