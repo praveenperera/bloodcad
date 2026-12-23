@@ -912,42 +912,46 @@ fn EdgeWork.without_chips(w: EdgeWork, move result: Solid, lids: [[V3; 3]], chai
     result.body_part(keep)
 }
 
-/// Whether a piece of changed material lies at one of the edges that were worked on
+/// The shell of the solid that a piece of changed material belongs to, if it lies at one of the edges that were worked on
 ///
-/// Beside a mixed corner it can begin after the start of its edge, where the patch goes through the old surface
-fn EdgeWork.holds_edge(w: EdgeWork, piece: Solid, chains: [EdgeChain]) -> bool {
+/// Beside a mixed corner it can begin after the start of its edge, where the patch goes through the old surface. A piece can
+/// also lie wholly at such a corner, as the patch goes in and out of the flat faces
+fn EdgeWork.home_of(w: EdgeWork, piece: Solid, chains: [EdgeChain], shell: [u64]) -> Option<u64> {
     let near_by = piece.bounds().grown(LEVEL)
     for c in chains { for h in c.sides {
         let (a, b) = (w.solid.corner(h), w.solid.corner(after(h)))
         if near_by.gap2(Bounds { low: v3(a.x.min(b.x), a.y.min(b.y), a.z.min(b.z)), high: v3(a.x.max(b.x), a.y.max(b.y), a.z.max(b.z)) }) > 0.0 { continue }
-        for p in piece.points { if edge_gap2(p, p, a, b) < SPECK * SPECK { return true } }
+        for p in piece.points { if edge_gap2(p, p, a, b) < SPECK * SPECK { return .Some(shell[h / 3]) } }
     } }
+    for c in chains { for h in [c.sides[0], w.solid.pair[c.sides[c.sides.len() - 1]]] {
+        let .Some((corner, _)) = w.mixed_end(h) else { continue }
+        if piece.points.all({ p => w.mixed[corner].reaches(p) }) { return .Some(shell[h / 3]) }
+    } }
+    .None
+}
+
+/// Whether a piece of changed material comes to a shell of the solid other than its own. A round takes from one part, and
+/// does not cover or join others
+fn EdgeWork.meets_other(w: EdgeWork, piece: Solid, own: u64, shell: [u64], tree: BoxTree) -> bool {
+    let stack: Vec<u64> = []
+    let found: Vec<u64> = []
+    for p in piece.points {
+        found.clear()
+        tree.collect(Bounds { low: p, high: p }.grown(SPECK), mut stack, mut found)
+        for t in found { if shell[t] != own && point_gap2(p, w.solid.corner(3 * t), w.solid.corner(3 * t + 1), w.solid.corner(3 * t + 2)) <= SPECK * SPECK { return true } }
+    }
     false
 }
 
-/// The shells of the solid that have none of the worked edges, if there are any. No round may take from them or cover them
-fn EdgeWork.other_shells(w: EdgeWork) -> Option<(Solid, BoxTree)> {
-    let (shell, count) = w.solid.shells()
-    let is_other: Vec<bool> = Vec.filled(count, true)
-    for h in 0..shell.len() * 3 { if w.chosen[h] { is_other[shell[h / 3]] = false } }
-    if !is_other.any({ x => x }) { return .None }
-    let keep = [is_other[i] for i in shell]
-    let other = w.solid.body_part(keep)
-    let tree = other.tree(0.0)
-    .Some((other, tree))
-}
-
-/// Whether a piece of changed material lies at a mixed corner. The patch there goes in and out of the flat faces
-fn EdgeWork.is_in_corner(w: EdgeWork, piece: Solid) -> bool { piece.points.all({ p => w.is_at_corner(p) }) }
-
 /// Whether a point is as close to a mixed corner as the rounds around it
-fn EdgeWork.is_at_corner(w: EdgeWork, p: V3) -> bool {
-    w.mixed.any({ c =>
-        let reach: f64 = 0.0
-        for cut in c.cuts { reach = reach.max(cut.at.plus(cut.left).minus(c.center).len()).max(cut.at.plus(cut.right).minus(c.center).len()) }
-        p.minus(c.center).len() <= reach + SPECK
-    })
+fn EdgeCorner.reaches(c: EdgeCorner, p: V3) -> bool {
+    let reach: f64 = 0.0
+    for cut in c.cuts { reach = reach.max(cut.at.plus(cut.left).minus(c.center).len()).max(cut.at.plus(cut.right).minus(c.center).len()) }
+    p.minus(c.center).len() <= reach + SPECK
 }
+
+/// Whether a point lies at any mixed corner
+fn EdgeWork.is_at_corner(w: EdgeWork, p: V3) -> bool { w.mixed.any({ c => c.reaches(p) }) }
 
 /// Cuts away or fills the chosen edges, which all bulge the same way
 ///
@@ -965,10 +969,11 @@ fn EdgeWork.apply(w: EdgeWork, onto: Solid) -> Solid fails { FeatureError } {
     let change = if turns > 0.0 { try intersect(w.solid, made) } else { try cut(made, w.solid) }
     // only its pieces count here, so it may hold a film that folds. The result is proven below
     if !(change is .Err(.Nothing)) {
-        let others = w.other_shells()
+        let (shell, count) = w.solid.shells()
+        let tree = w.solid.tree(0.0)
         for piece in core(move change)?.bodies() {
-            if !w.holds_edge(piece, chains) && !w.is_in_corner(piece) { fail .TooLarge }
-            if others is .Some((other, tree)) && piece.points.any({ p => tree.touches(other, p, SPECK) }) { fail .TooLarge }
+            let .Some(own) = w.home_of(piece, chains, shell) else { fail .TooLarge }
+            if count > 1 && w.meets_other(piece, own, shell, tree) { fail .TooLarge }
         }
     }
     let result = if turns > 0.0 { core(try cut(w.solid, made))? } else { core(try union(w.solid, made))? }

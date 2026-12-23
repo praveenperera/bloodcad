@@ -50,7 +50,7 @@ pub struct EdgeRound { pub edges: ChosenEdges, pub radius: f64 }
 /// Rounds edges with radii of their own, all at once
 ///
 /// Works like `fillet`. Where rounds of different radii meet at a corner, each stops where the others need room, and a
-/// smooth patch joins them. Where only two of them meet, their rounds cross in a line. An edge that goes on smoothly
+/// smooth patch joins them. Where only two of them meet, beside a sharp edge, their rounds cross in a line. An edge that goes on smoothly
 /// around a bend is one edge. It fails with `BadEdge` if it gets two radii. A radius of 0 leaves its edges sharp
 pub fn fillet_each(s: Solid, rounds: [EdgeRound], tolerance: Tolerance = Tolerance.standard()) -> Solid fails { FeatureError } {
     let radii: Vec<f64> = Vec.filled(s.corners.len(), 0.0)

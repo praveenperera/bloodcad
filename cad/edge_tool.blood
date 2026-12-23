@@ -229,7 +229,7 @@ fn EdgeWork.cut_in_corner(w: EdgeWork, c: EdgeChain, at: u64) -> EdgeCut fails {
     let first = w.solve_cut(into, s.along(into), s.corner(out), n, left, right, c.share[at])?
     // both sides have to arrive at the same section
     let second = w.solve_cut(out, s.along(out), s.corner(out), n, left, right, c.share[at])?
-    let slack = 0.02 * (first.left.len() + first.right.len())
+    let slack = w.tolerance.chord.min(0.02 * (first.left.len() + first.right.len()))
     if first.place(first.left).minus(second.place(second.left)).len() > slack
         || first.place(first.right).minus(second.place(second.right)).len() > slack { fail .BadEdge }
     first

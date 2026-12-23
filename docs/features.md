@@ -41,7 +41,9 @@ part can switch it off. Negative sizes and sizes too small to show are refused.
 - Where two inner and two outer edges meet, as between two crossed bars, a smooth patch
   joins the rounds. It needs flat faces around the corner, and it is for fillets only
 - `fillet_each` takes a radius for each group of edges and rounds them all at once, as
-  shown below. Where different sizes meet at a corner, a smooth patch joins them too
+  shown below. Where three edges of different sizes meet, a smooth patch joins them too.
+  Where two meet beside a sharp edge, their fillets cross in a line, also around the
+  outer corner of a post
 - `fillet_room` tells how large a radius can be. When a fillet fails with `TooLarge`, call it
   with the same edges, as shown below. It gives the largest radius that works and a point
   on the edge, or in the corner, that is in the way
@@ -616,5 +618,5 @@ fn pipe_tee() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
 }
 ```
 
-`verify/` compares 64 of these cases with brepjs. `stress/features_tests.blood` runs them
+`verify/` compares 65 of these cases with brepjs. `stress/features_tests.blood` runs them
 on parts from 1 to 400 mm with walls down to 0.4 mm and reads every result with `check`.

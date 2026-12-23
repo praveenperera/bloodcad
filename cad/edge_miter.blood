@@ -10,7 +10,8 @@ struct Onward {
     around: Option<(Axis, f64)>
 }
 
-/// A sharp corner between two chosen edges, where at least one of them is curved
+/// A sharp corner between two chosen edges, where at least one of them is curved, or where they differ in size and the
+/// corner goes in on their shared face
 ///
 /// The section of a curved edge changes on its way around the corner, so the tools of the two edges do not
 /// meet in a plane. Each goes on past the corner on its own two faces instead
@@ -105,7 +106,7 @@ fn Solid.turns_sharply(s: Solid, into: u64, out: u64) -> bool {
     !s.is_one_curve(into, out) && s.along(into).dot(s.along(out)) < SAME_FACE && s.heading(out).dot(s.heading(s.pair[into])) > -SAME_FACE
 }
 
-/// The miter between two sides that follow each other, if the corner is sharp and one of the edges is curved
+/// The miter between two sides that follow each other, if the corner is sharp and their sections meet in no plane
 ///
 /// `bent` tells whether an edge has a bend close to the corner
 fn EdgeWork.miter_at(w: EdgeWork, into: u64, out: u64, bent: bool, turns: f64) -> Option<EdgeMiter> {
@@ -113,7 +114,7 @@ fn EdgeWork.miter_at(w: EdgeWork, into: u64, out: u64, bent: bool, turns: f64) -
     if !s.turns_sharply(into, out) { return .None }
     let round = false
     for h in [into, s.pair[into], out, s.pair[out]] { if s.surface_at(h).is_round() { round = true } }
-    if !bent && !round { return .None }
+    if !bent && !round && !(w.meeting(s.pair[into], out) is .Around) { return .None }
     // on one side of the edges there is a single face, and on the other an edge that is not chosen
     let left = [k for k in s.sector(out, into) if k != out && !s.runs_on(k)]
     let right = [k for k in s.sector(s.pair[into], s.pair[out]) if k != s.pair[into] && !s.runs_on(k)]

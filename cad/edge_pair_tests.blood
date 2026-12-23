@@ -36,3 +36,35 @@ test "a round fits where its face is wide enough at one end" {
     // a sum over 200000 slices of the round gives 10208.17
     assert sound(made) && (made.volume() - 10208.17).abs() < 8.0
 }
+
+/// A post on a slab whose foot stands out by some mm at low x, low y, high x and high y, without and with rounds there
+fn leaning_post(a: f64, b: f64, c: f64, d: f64, t: Tolerance) -> (Solid, Solid) fails { ShapeError, FeatureError } {
+    let (x, y, z, u) = (9.0 - a, 9.0 - b, 21.0 + c, 21.0 + d)
+    let post = hull_points([v3(x, y, 8.0), v3(z, y, 8.0), v3(z, u, 8.0), v3(x, u, 8.0), v3(9.0, 9.0, 20.0), v3(21.0, 9.0, 20.0), v3(21.0, 21.0, 20.0), v3(9.0, 21.0, 20.0)])?
+    let s = union(box(30.0, 30.0, 8.0)?, post)?
+    let made = fillet(s, s.edges_at([v3(15.0, y, 8.0), v3(15.0, u, 8.0), v3(x, 15.0, 8.0), v3(z, 15.0, 8.0)])?, 2.0, t)?
+    (s, made)
+}
+
+test "two rounds go on around a corner until they cross" {
+    let fine = Tolerance.new(0.0005, 2.0)?
+    let s = foot_post()?
+    let rounds = [EdgeRound { edges: s.edges_at([p])?, radius: r } for (p, r) in [(v3(9.0, 15.0, 8.0), 1.0f64), (v3(21.0, 15.0, 8.0), 3.0), (v3(15.0, 9.0, 8.0), 2.0), (v3(15.0, 21.0, 8.0), 3.0)]]
+    let foot = fillet_each(s, rounds, fine)?
+    // a sum of the lower of both rounds over 1500 x 1500 places at each corner gives 4.643 for all four
+    let sides = 12.0 * (1.0 + 9.0 + 4.0 + 9.0) * (1.0 - std.f64.PI / 4.0)
+    assert sound(foot) && near(foot.volume(), s.volume() + sides + 4.643, 0.05)
+}
+
+test "rounds at faces that lean differently go around their corner" {
+    let fine = Tolerance.new(0.0005, 2.0)?
+    // on an upright post, a quarter circle beside each side and the lower of both rounds at each corner
+    let (_, upright) = leaning_post(0.0, 0.0, 0.0, 0.0, fine)?
+    assert near(upright.volume() - foot_post()?.volume(), 44.271, 0.05)
+    // a lean of a few micrometers changes the way it is made and not the shape
+    for (one, other) in [((0.0f64, 0.0f64, 0.0f64, 0.0f64), (0.001f64, 0.0f64, 0.0f64, 0.0f64)), ((1.0, 1.0, 1.0, 1.0), (1.001, 1.0, 0.999, 1.0)), ((2.0, 0.0, 1.0, 3.0), (2.0, 0.001, 1.0, 3.0))] {
+        let (s, m) = leaning_post(one.0, one.1, one.2, one.3, fine)?
+        let (t, n) = leaning_post(other.0, other.1, other.2, other.3, fine)?
+        assert sound(m) && sound(n) && near(m.volume() - s.volume(), n.volume() - t.volume(), 0.05)
+    }
+}

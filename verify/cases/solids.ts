@@ -124,6 +124,12 @@ export default {
     const size = (e: Edge) => sizes.find(([is]) => is(e))?.[1];
     return unwrap(fillet(s, getEdges(s).filter((e) => size(e) !== undefined), (e) => size(e) ?? 0));
   }, PATCHED),
+  "fillet-the-foot-of-a-sharp-post": single(() => {
+    const s = unwrap(fuse(box(30, 30, 8), translate(box(12, 12, 20), [9, 9, 0])));
+    const sizes: [(e: Edge) => boolean, number][] = [[middle([9, 15, 8]), 1], [middle([21, 15, 8]), 3], [middle([15, 9, 8]), 2], [middle([15, 21, 8]), 3]];
+    const size = (e: Edge) => sizes.find(([is]) => is(e))?.[1];
+    return unwrap(fillet(s, getEdges(s).filter((e) => size(e) !== undefined), (e) => size(e) ?? 0));
+  }),
   "fillet-crossed-bars": single(() => {
     const bar = (z: number) => box(30, 10, 6, { at: [0, 0, z], centered: true });
     return unwrap(fillet(unwrap(fuse(bar(0), rotate(bar(6), 60, { axis: [0, 0, 1] }))), 1));
