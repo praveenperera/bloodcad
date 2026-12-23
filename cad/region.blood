@@ -52,7 +52,8 @@ fn encloses(points: [V2], p: V2) -> bool {
 /// One straight side of a loop, `at` places from the first point of all loops
 @derive(Copy) struct Segment { from: V2, to: V2, at: u64, next: u64 }
 
-fn Region.new(move loops: Vec<Vec<V2>>) -> Region fails { ShapeError } {
+/// Fails unless all loops are simple and stay apart from each other
+fn check_apart(loops: [Vec<V2>]) fails { ShapeError } {
     let segments: Vec<Segment> = []
     for l in loops {
         let n = l.len()
@@ -81,6 +82,10 @@ fn Region.new(move loops: Vec<Vec<V2>>) -> Region fails { ShapeError } {
             if segments_meet(a.from, a.to, b.from, b.to) { fail .SelfCrossing }
         }
     }
+}
+
+fn Region.new(move loops: Vec<Vec<V2>>) -> Region fails { ShapeError } {
+    check_apart(loops)?
     let n = loops.len()
     for i in 1..n {
         if !encloses(loops[0], loops[i][0]) { fail .StrayHole }
