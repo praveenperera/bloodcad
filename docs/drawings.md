@@ -109,7 +109,8 @@ meets another one.
 - A sheet is always flat. For a boss, a pocket or a hole on a cylinder, a cone or a ball,
   see [surface-detail.md](surface-detail.md)
 - `Sheet.loft` needs the same number of outlines in every sheet, and as many
-  holes in each as in the one it goes to
+  holes in each as in the one it goes to. Bodies that would run through each
+  other between two sheets fail with `Tangled`
 - A hole with leaning walls may not close up, come apart or reach a post on its
   way down. Such holes fail with `Nothing` or `Touching`. Beveled and mitered
   corners can also fail with `Unclear` once a short wall beside them has ended

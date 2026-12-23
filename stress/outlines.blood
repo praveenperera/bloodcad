@@ -89,7 +89,8 @@ fn outline_judge(task: OutlineTask, seed: u64) -> FlatVerdict {
 /// makes itself pass through each other
 struct OutlineWish { volumes: Vec<f64>, loose: f64, crosses: bool }
 
-/// A drawing with holes, and the same one in another size, drawn in another order. Every hole changes its size by its own factor
+/// A drawing with holes, and the same one in another size, drawn in another order. Every hole changes its size by its own factor,
+/// together with the island that some have
 fn outline_alike(height: f64, mut d: Dice) -> (cad.Drawing, cad.Drawing, OutlineWish) fails { cad.ShapeError, cad.DrawingError } {
     let frame = outline_star(mut d, 20.0)
     let holes: Vec<Vec<cad.V2>> = []
@@ -105,7 +106,17 @@ fn outline_alike(height: f64, mut d: Dice) -> (cad.Drawing, cad.Drawing, Outline
     let scale = d.between(0.2, 1.5)
     let by = cad.v2(d.between(-20.0, 20.0), d.between(-20.0, 20.0))
     let inner = [cad.Loop.polygon(h)? for h in holes]
-    let low = cad.Profile.with_holes(cad.Loop.polygon(frame)?, inner)?.drawing()
+    let islands: Vec<bool> = [d.pick(3) == 0 for _ in 0..count]
+    let all: Vec<cad.Loop> = [cad.Loop.polygon(frame)?]
+    for i in 0..count {
+        all.push(inner[i].clone())
+        if islands[i] { all.push(inner[i].moved(outline_island(middles[i]))?) }
+    }
+    let low = cad.Drawing.from_loops(all)?
+    // a narrow triangle may not have its middle inside, and its island lies beside it
+    let wanted: u64 = 1
+    for i in islands { if i { wanted += 1 } }
+    if low.profiles().len() != wanted || low.loops().len() != all.len() || low.profiles()[0].loops().len() != count + 1 { fail cad.DrawingError.Nothing }
     let first = d.pick(5)
     let others: Vec<cad.Loop> = []
     let volume = outline_frustum(cad.Loop.polygon(frame)?, scale, height)
@@ -115,11 +126,16 @@ fn outline_alike(height: f64, mut d: Dice) -> (cad.Drawing, cad.Drawing, Outline
         // around the middle of the hole, which moves with the frame
         let own_places = [p.minus(middles[k]) for p in holes[k]]
         others.push(outline_again(own_places, own * scale, middles[k].times(scale).plus(by), mut d)?)
-        volume -= outline_frustum(inner[k], own * scale, height)
+        if islands[k] { others.push(others[others.len() - 1].moved(outline_island(middles[k].times(scale).plus(by)))?) }
+        volume -= outline_frustum(inner[k], own * scale, height) * if islands[k] { 0.84 } else { 1.0 }
     }
-    let high = cad.Profile.with_holes(outline_again(frame, scale, by, mut d)?, others)?.drawing()
+    others.push(outline_again(frame, scale, by, mut d)?)
+    let high = cad.Drawing.from_loops(others)?
     (low, high, OutlineWish { volumes: [volume], loose: 0.0, crosses: false })
 }
+
+/// Makes the outline of a hole into one of an island in it, 0.4 times as large
+fn outline_island(middle: cad.V2) -> cad.Affine2 { cad.Affine2.scale(0.4, 0.4).then(cad.Affine2.shift(0.6 * middle.x, 0.6 * middle.y)) }
 
 /// The volume between an outline and the same one in another size
 fn outline_frustum(l: cad.Loop, scale: f64, height: f64) -> f64 { height / 3.0 * l.area().abs() * (1.0 + scale + scale * scale) }

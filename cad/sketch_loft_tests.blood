@@ -89,6 +89,28 @@ test "what lies in a hole stays in it" {
     assert (try one.loft([sheet_at(beside, 2.0)?])).err() == .Some(FeatureError.Mismatch)
 }
 
+test "rings go to the ones that hold the same" {
+    let square = Drawing.join_all([square_ring(8.0, 6.0)?, drawing_plate(2.0, 2.0)?])?
+    let small = Drawing.join_all([square_ring(8.0, 6.0)?, square_ring(2.0, 1.0)?])?
+    let low = Drawing.join_all([square.moved(Affine2.shift(-20.0, 0.0))?, small.moved(Affine2.shift(20.0, 0.0))?])?
+    // by their places alone the rings would go the other way
+    let high = Drawing.join_all([square.moved(Affine2.shift(1.0, 20.0))?, small.moved(Affine2.shift(-1.0, -20.0))?])?
+    let s = sheet_at(low, 0.0)?.loft([sheet_at(high, 10.0)?])?
+    assert near(s.volume(), 10.0 * (28.0 + 4.0 + 28.0 + 3.0), 1e-9) && s.shell_count() == 4 && sound(s)
+}
+
+test "bodies that change places are refused" {
+    let square = drawing_plate(4.0, 4.0)?
+    let ring = square_ring(4.0, 1.0)?
+    let low = Drawing.join_all([square.moved(Affine2.shift(-5.0, 0.0))?, ring.moved(Affine2.shift(5.0, 0.0))?])?
+    let high = Drawing.join_all([square.moved(Affine2.shift(5.0, 0.3))?, ring.moved(Affine2.shift(-5.0, 0.0))?])?
+    assert (try sheet_at(low, 0.0)?.loft([sheet_at(high, 10.0)?])).err() == .Some(FeatureError.Tangled)
+    // around each other there is room
+    let aside = Drawing.join_all([square.moved(Affine2.shift(-5.0, 0.0))?, ring.moved(Affine2.shift(5.0, 5.0))?])?
+    let s = sheet_at(low, 0.0)?.loft([sheet_at(aside, 10.0)?])?
+    assert near(s.volume(), 310.0, 1e-9) && s.shell_count() == 2
+}
+
 /// A circle of radius 4 out of arcs through points on it that start at these angles
 fn circle_through(degrees: [f64]) -> Drawing fails { DrawingError, ShapeError } {
     let at = [Affine2.turn(d).point(v2(4.0, 0.0)) for d in degrees]
@@ -101,15 +123,24 @@ fn circle_through(degrees: [f64]) -> Drawing fails { DrawingError, ShapeError } 
     (move path).close()?.drawing()?
 }
 
-test "a circle makes the same walls however it was drawn" {
+test "a circle or an ellipse makes the same walls however it was drawn" {
     let fine: LoftOptions = .{ tolerance: Tolerance.new(0.0005, 2.0)? }
     let four = circle_through([0.0, 90.0, 180.0, 270.0])?
     let three = circle_through([10.0, 100.0, 250.0])?
-    let whole = 5.0 * 16.0 * std.f64.PI
-    for (low, high) in [(four.clone(), four.moved(Affine2.turn(33.0))?), (four, three.clone()), (three.clone(), drawing_disc(4.0, 0.0, 0.0)?), (drawing_disc(4.0, 0.0, 0.0)?, three)] {
+    let disc = drawing_disc(4.0, 0.0, 0.0)?
+    let whole = 80.0 * std.f64.PI
+    for (low, high) in [(four.clone(), four.moved(Affine2.turn(33.0))?), (four.clone(), three.clone()), (three.clone(), disc.clone()), (disc, three.clone())] {
         let s = sheet_at(low, 0.0)?.loft([sheet_at(high, 5.0)?], fine)?
         assert sound(s) && s.volume() < whole && s.volume() > whole - 0.08
+        // an ellipse of 8 x 4 mm that starts elsewhere
+        let wide = Affine2.scale(2.0, 1.0)
+        let s = sheet_at(low.moved(wide)?, 0.0)?.loft([sheet_at(high.moved(wide)?, 5.0)?], fine)?
+        assert sound(s) && s.volume() < 2.0 * whole && s.volume() > 2.0 * whole - 0.12
     }
+    // from an ellipse to the same one lying across. The middle is a circle of 6 mm
+    let egg = three.moved(Affine2.scale(2.0, 1.0))?
+    let across = sheet_at(egg, 0.0)?.loft([sheet_at(four.moved(Affine2.scale(1.0, 2.0))?, 6.0)?], fine)?
+    assert sound(across) && near(across.volume(), std.f64.PI * (32.0 + 4.0 * 36.0 + 32.0), 0.2)
 }
 
 test "outlines turn to the start that fits" {
