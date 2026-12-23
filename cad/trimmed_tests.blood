@@ -1,0 +1,201 @@
+namespace cad
+
+/// Edges and outlines written as `[from, to]` pairs of corners, for bodies with straight edges only
+///
+/// Outlines after the last surface are holes of the first two faces, in turn
+fn boxed(corners: Vec<V3>, sides: [Vec<u64>], surfaces: [Surface]) -> TrimmedBody {
+    let edges: Vec<TrimmedEdge> = []
+    let known: Map<(u64, u64), u64> = Map.new()
+    let faces: Vec<TrimmedFace> = []
+    for f in 0..sides.len() {
+        let outline: Vec<EdgeUse> = []
+        for i in 0..sides[f].len() {
+            let (from, to) = (sides[f][i], sides[f][(i + 1) % sides[f].len()])
+            let key = (std.num.min(from, to), std.num.max(from, to))
+            let edge = known.lookup(key) ?? edges.len()
+            if edge == edges.len() {
+                known.insert(key, edge)
+                edges.push(TrimmedEdge { from: key.0, to: key.1, curve: .Line })
+            }
+            outline.push(EdgeUse { edge, forward: from == key.0 })
+        }
+        if f < surfaces.len() { faces.push(TrimmedFace { surface: surfaces[f], outlines: [outline] }) } else { faces[(f - surfaces.len()) % 2].outlines.push(outline) }
+    }
+    TrimmedBody { corners: corners.clone(), edges, faces }
+}
+
+fn flat(x: f64, y: f64, z: f64, way: V3) -> Surface { .Flat { through: v3(x, y, z), outward: Direction { v: way } } }
+
+/// A block of 4 by 3 by 2 mm with one corner in the origin
+fn trimmed_block() -> TrimmedBody {
+    boxed([v3(0.0, 0.0, 0.0), v3(4.0, 0.0, 0.0), v3(4.0, 3.0, 0.0), v3(0.0, 3.0, 0.0), v3(0.0, 0.0, 2.0), v3(4.0, 0.0, 2.0), v3(4.0, 3.0, 2.0), v3(0.0, 3.0, 2.0)],
+        [[3, 2, 1, 0], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]],
+        [flat(0.0, 0.0, 0.0, v3(0.0, 0.0, -1.0)), flat(0.0, 0.0, 2.0, v3(0.0, 0.0, 1.0)), flat(0.0, 0.0, 0.0, v3(0.0, -1.0, 0.0)),
+            flat(4.0, 0.0, 0.0, v3(1.0, 0.0, 0.0)), flat(0.0, 3.0, 0.0, v3(0.0, 1.0, 0.0)), flat(0.0, 0.0, 0.0, v3(-1.0, 0.0, 0.0))])
+}
+
+fn circle_at(z: f64, radius: f64) -> EdgeCurve { .Ellipse { center: v3(0.0, 0.0, z), x: v3(radius, 0.0, 0.0), y: v3(0.0, radius, 0.0) } }
+fn use_of(edge: u64, forward: bool) -> EdgeUse { EdgeUse { edge, forward } }
+
+/// A round bar along z whose side is cut open along a seam, as CAD programs write it. With `inner` it is a tube
+fn trimmed_bar(radius: f64, inner: f64, height: f64) -> TrimmedBody {
+    let axis = Axis { through: ORIGIN, direction: Z_AXIS }
+    let b = TrimmedBody {
+        corners: [v3(radius, 0.0, 0.0), v3(radius, 0.0, height)],
+        edges: [TrimmedEdge { from: 0, to: 0, curve: circle_at(0.0, radius) }, TrimmedEdge { from: 1, to: 1, curve: circle_at(height, radius) }, TrimmedEdge { from: 0, to: 1, curve: .Line }],
+        faces: [
+            TrimmedFace { surface: flat(0.0, 0.0, 0.0, v3(0.0, 0.0, -1.0)), outlines: [[use_of(0, false)]] },
+            TrimmedFace { surface: flat(0.0, 0.0, height, v3(0.0, 0.0, 1.0)), outlines: [[use_of(1, true)]] },
+            TrimmedFace { surface: .Cylinder { axis, radius, hollow: false }, outlines: [[use_of(0, true), use_of(2, true), use_of(1, false), use_of(2, false)]] },
+        ],
+    }
+    if inner == 0.0 { return b }
+    b.corners.append_move([v3(inner, 0.0, 0.0), v3(inner, 0.0, height)])
+    b.edges.append_move([TrimmedEdge { from: 2, to: 2, curve: circle_at(0.0, inner) }, TrimmedEdge { from: 3, to: 3, curve: circle_at(height, inner) }])
+    b.faces[0].outlines.push([use_of(3, true)])
+    b.faces[1].outlines.push([use_of(4, false)])
+    // without a seam, as some programs do
+    b.faces.push(TrimmedFace { surface: .Cylinder { axis, radius: inner, hollow: true }, outlines: [[use_of(3, false)], [use_of(4, true)]] })
+    b
+}
+
+/// The radius of a face, and whether it is a bore
+fn cylinder_of(s: Solid, face: u64) -> Option<(f64, bool)> {
+    match s.surface(FaceNumber { index: face }) { .Some(.Cylinder { radius, hollow, .. }) => .Some((radius, hollow)), _ => .None }
+}
+
+const FINE_TRIM: Tolerance = Tolerance { chord: 0.001, step: 0.05 }
+
+test "exact faces with straight edges make a block" {
+    let s = trimmed_block().to_solid()?
+    assert near(s.volume(), 24.0, 1e-12) && s.face_count() == 6 && s.triangle_count() == 12
+    assert trimmed_block().off()? == 0.0
+    assert "${trimmed_block()}" == "TrimmedBody(8 corners, 12 edges, 6 faces)"
+}
+
+test "a tube keeps its two exact cylinders, with a seam and without" {
+    let s = trimmed_bar(11.0, 4.0, 7.0).to_solid(FINE_TRIM)?
+    assert near(s.volume(), 7.0 * std.f64.PI * (121.0 - 16.0), 0.5) && s.volume() < 7.0 * std.f64.PI * 105.0
+    assert s.face_count() == 4 && s.shell_count() == 1 && s.euler() == 0
+    assert cylinder_of(s, 2) == .Some((11.0, false))
+    assert cylinder_of(s, 3) == .Some((4.0, true))
+}
+
+test "a cone with a tip, a half ball, a whole ball and a whole ring" {
+    let axis = Axis { through: v3(0.0, 0.0, 5.0), direction: Direction { v: v3(0.0, 0.0, -1.0) } }
+    let floor = TrimmedFace { surface: flat(0.0, 0.0, 0.0, v3(0.0, 0.0, -1.0)), outlines: [[use_of(0, false)]] }
+    let rim = TrimmedEdge { from: 0, to: 0, curve: circle_at(0.0, 5.0) }
+    let cone = TrimmedBody { corners: [v3(5.0, 0.0, 0.0)], edges: [rim.clone()], faces: [floor.clone(), TrimmedFace { surface: .Cone { axis, degrees: 45.0, hollow: false }, outlines: [[use_of(0, true)]] }] }
+    assert near(cone.to_solid(FINE_TRIM)?.volume(), 125.0 * std.f64.PI / 3.0, 0.1)
+    let dome = TrimmedBody { corners: [v3(5.0, 0.0, 0.0)], edges: [rim], faces: [floor, TrimmedFace { surface: .Sphere { center: ORIGIN, radius: 5.0, hollow: false }, outlines: [[use_of(0, true)]] }] }
+    assert near(dome.to_solid(FINE_TRIM)?.volume(), 250.0 * std.f64.PI / 3.0, 0.2)
+    let ball = TrimmedBody { corners: [], edges: [], faces: [TrimmedFace { surface: .Sphere { center: ORIGIN, radius: 5.0, hollow: false }, outlines: [] }] }
+    assert near(ball.to_solid(FINE_TRIM)?.volume(), 500.0 * std.f64.PI / 3.0, 0.4)
+    let ring = TrimmedBody { corners: [], edges: [], faces: [TrimmedFace { surface: .Torus { axis, ring_radius: 6.0, tube_radius: 1.0, hollow: false }, outlines: [] }] }
+    let round = ring.to_solid(FINE_TRIM)?
+    assert near(round.volume(), 12.0 * std.f64.PI * std.f64.PI, 0.2) && near(round.area(), 24.0 * std.f64.PI * std.f64.PI, 0.3)
+}
+
+test "an edge that misses a face a little still closes the body, and says by how much" {
+    let b = trimmed_bar(11.0, 0.0, 7.0)
+    b.faces[2].surface = .Cylinder { axis: Axis { through: ORIGIN, direction: Z_AXIS }, radius: 11.004, hollow: false }
+    assert near(b.off()?, 0.004, 1e-9)
+    assert near(b.to_solid(FINE_TRIM)?.volume(), 7.0 * std.f64.PI * 121.0, 2.0)
+}
+
+test "faces with corners and edges of their own are sewn together" {
+    let b = trimmed_bar(11.0, 0.0, 7.0)
+    // the lid gets its own corner and its own rim, which runs the other way
+    b.corners.push(v3(11.0, 0.0, 7.0))
+    b.edges.push(TrimmedEdge { from: 2, to: 2, curve: circle_at(7.0, 11.0), reversed: true })
+    b.faces[1].outlines = [[use_of(3, false)]]
+    assert (try b.to_solid()).err() == .Some(TrimmedError.OpenEdge(v3(11.0, 0.0, 7.0)))
+    let sewn = b.clone().sewn(1e-5).to_solid(FINE_TRIM)?
+    assert near(sewn.volume(), 7.0 * std.f64.PI * 121.0, 1.0) && sewn.face_count() == 3
+}
+
+test "every way in which a trimmed body can be wrong is told apart" {
+    let gone = trimmed_block()
+    let _ = gone.faces.try_pop()
+    assert (try gone.to_solid()).err() is .Some(TrimmedError.OpenEdge(_))
+    let jump = trimmed_block()
+    jump.faces[1].outlines = [[use_of(0, true), use_of(9, true)]]
+    assert (try jump.to_solid()).err() == .Some(TrimmedError.BrokenOutline { face: 1 })
+    let stray = trimmed_block()
+    stray.faces[4].outlines = [[use_of(99, true)]]
+    assert (try stray.off()).err() == .Some(TrimmedError.BrokenOutline { face: 4 })
+    let odd = trimmed_block()
+    odd.faces[2].surface = .Free
+    assert (try odd.to_solid()).err() == .Some(TrimmedError.NoPlainSurface { face: 2 })
+    let out = trimmed_block()
+    out.faces[0].surface = flat(0.0, 0.0, 0.0, v3(0.0, 0.0, 1.0))
+    assert (try out.to_solid()).err() == .Some(TrimmedError.BadOutlines { face: 0 })
+    let bent = trimmed_block()
+    bent.edges[0].curve = .Parabola { tip: ORIGIN, x: v3(0.0, 0.0, 1.0), y: v3(0.0, 0.0, 1.0) }
+    assert (try bent.to_solid()).err() is .Some(TrimmedError.BadEdge(_))
+    let far = trimmed_block()
+    far.corners[6] = v3(1e12, 0.0, 0.0)
+    assert (try far.to_solid()).err() is .Some(_)
+}
+
+test "splines and conics as edges follow their curves" {
+    // a quarter of a circle as a rational spline
+    let half = std.f64.sqrt(0.5)
+    let p = EdgeSpline.new(2, [v3(5.0, 0.0, 0.0), v3(5.0, 5.0, 0.0), v3(0.0, 5.0, 0.0)], [0.0, 0.0, 0.0, 1.0, 1.0, 1.0], [1.0, half, 1.0])?
+    let ends = [v3(5.0, 0.0, 0.0), v3(0.0, 5.0, 0.0)]
+    let arc = TrimmedEdge { from: 0, to: 1, curve: .Spline(p.clone()) }.between(ends, FINE_TRIM)?
+    assert arc.len() > 5 && arc.all({ q => near(q.len(), 5.0, 1e-9) })
+    let back = TrimmedEdge { from: 1, to: 0, curve: .Spline(p), reversed: true }.between([ends[0], ends[1]], FINE_TRIM)?
+    assert back.len() == arc.len() && back[0].x < back[back.len() - 1].x
+    let bow = TrimmedEdge { from: 0, to: 1, curve: .Parabola { tip: ORIGIN, x: v3(1.0, 0.0, 0.0), y: v3(0.0, 1.0, 0.0) } }.between([v3(1.0, -1.0, 0.0), v3(4.0, 2.0, 0.0)], FINE_TRIM)?
+    assert bow.len() > 5 && bow.all({ q => near(q.x, q.y * q.y, 1e-9) })
+    let swing = TrimmedEdge { from: 0, to: 1, curve: .Hyperbola { center: ORIGIN, x: v3(1.0, 0.0, 0.0), y: v3(0.0, 1.0, 0.0) } }.between([v3(std.f64.sqrt(2.0), -1.0, 0.0), v3(std.f64.sqrt(5.0), 2.0, 0.0)], FINE_TRIM)?
+    assert swing.len() > 5 && swing.all({ q => near(q.x * q.x - q.y * q.y, 1.0, 1e-9) })
+}
+
+test "a spline with numbers that do not fit is refused" {
+    let row = [v3(0.0, 0.0, 0.0), v3(1.0, 0.0, 0.0)]
+    assert (try EdgeSpline.new(1, row.to_vec(), [0.0, 0.0, 1.0])).err() == .Some(ShapeError.Mismatch)
+    assert (try EdgeSpline.new(1, row.to_vec(), [0.0, 0.0, 1.0, 1.0], [1.0])).err() == .Some(ShapeError.Mismatch)
+    assert (try EdgeSpline.new(1, row.to_vec(), [0.0, 0.0, 1.0, 1.0], [1.0, 0.0])).err() == .Some(ShapeError.Degenerate)
+    assert (try EdgeSpline.new(1, row.to_vec(), [0.0, 1.0, 0.0, 1.0])).err() == .Some(ShapeError.Degenerate)
+    assert (try EdgeSpline.new(1, [v3(0.0, 0.0, 0.0), v3(std.f64.NAN, 0.0, 0.0)], [0.0, 0.0, 1.0, 1.0])).err() == .Some(ShapeError.OutOfReach)
+}
+
+/// A plate of 10 by 10 by 2 mm with a square hole whose corner lies on the edge of the plate. `apart` gives the hole
+/// its own corner there, although both are at one place
+fn touching_plate(apart: bool) -> TrimmedBody {
+    let low = [v3(0.0, 0.0, 0.0), v3(5.0, 0.0, 0.0), v3(10.0, 0.0, 0.0), v3(10.0, 10.0, 0.0), v3(0.0, 10.0, 0.0), v3(7.0, 2.0, 0.0), v3(5.0, 4.0, 0.0), v3(3.0, 2.0, 0.0), v3(5.0, 0.0, 0.0)]
+    let corners = low.to_vec()
+    for p in low { corners.push(v3(p.x, p.y, 2.0)) }
+    let (t, own): (f64, u64) = (std.f64.sqrt(0.5), if apart { 8 } else { 1 })
+    boxed(corners, [[4, 3, 2, 1, 0], [9, 10, 11, 12, 13], [0, 1, 10, 9], [1, 2, 11, 10], [2, 3, 12, 11], [3, 4, 13, 12], [4, 0, 9, 13],
+        [5, own, own + 9, 14], [6, 5, 14, 15], [7, 6, 15, 16], [own, 7, 16, own + 9], [own, 5, 6, 7], [16, 15, 14, own + 9]],
+        [flat(0.0, 0.0, 0.0, v3(0.0, 0.0, -1.0)), flat(0.0, 0.0, 2.0, v3(0.0, 0.0, 1.0)), flat(0.0, 0.0, 0.0, v3(0.0, -1.0, 0.0)), flat(0.0, 0.0, 0.0, v3(0.0, -1.0, 0.0)),
+            flat(10.0, 0.0, 0.0, v3(1.0, 0.0, 0.0)), flat(0.0, 10.0, 0.0, v3(0.0, 1.0, 0.0)), flat(0.0, 0.0, 0.0, v3(-1.0, 0.0, 0.0)),
+            flat(7.0, 2.0, 0.0, v3(-t, t, 0.0)), flat(7.0, 2.0, 0.0, v3(-t, -t, 0.0)), flat(3.0, 2.0, 0.0, v3(t, -t, 0.0)), flat(3.0, 2.0, 0.0, v3(t, t, 0.0))])
+}
+
+test "a body that touches itself along an edge is a solid, also after a move" {
+    for apart in [false, true] {
+        let s = touching_plate(apart).to_solid()?.moved(Affine.shift(v3(1.0, 2.0, 3.0)))?
+        assert near(s.volume(), 184.0, 1e-9) && near(s.area(), 2.0 * 92.0 + 80.0 + 2.0 * 4.0 * std.f64.sqrt(8.0), 1e-9)
+        assert s.shell_count() == 1
+    }
+}
+
+test "holes that share a corner leave a body that touches itself there" {
+    let low = [v3(0.0, 0.0, 0.0), v3(10.0, 0.0, 0.0), v3(10.0, 10.0, 0.0), v3(0.0, 10.0, 0.0), v3(5.0, 5.0, 0.0), v3(8.0, 5.0, 0.0), v3(8.0, 8.0, 0.0), v3(2.0, 5.0, 0.0), v3(2.0, 2.0, 0.0)]
+    let corners = low.to_vec()
+    for p in low { corners.push(v3(p.x, p.y, 2.0)) }
+    let t = std.f64.sqrt(0.5)
+    let b = boxed(corners, [[3, 2, 1, 0], [9, 10, 11, 12], [0, 1, 10, 9], [1, 2, 11, 10], [2, 3, 12, 11], [3, 0, 9, 12],
+        [5, 4, 13, 14], [6, 5, 14, 15], [4, 6, 15, 13], [7, 4, 13, 16], [8, 7, 16, 17], [4, 8, 17, 13], [4, 5, 6], [15, 14, 13], [4, 7, 8], [17, 16, 13]],
+        [flat(0.0, 0.0, 0.0, v3(0.0, 0.0, -1.0)), flat(0.0, 0.0, 2.0, v3(0.0, 0.0, 1.0)), flat(0.0, 0.0, 0.0, v3(0.0, -1.0, 0.0)), flat(10.0, 0.0, 0.0, v3(1.0, 0.0, 0.0)),
+            flat(0.0, 10.0, 0.0, v3(0.0, 1.0, 0.0)), flat(0.0, 0.0, 0.0, v3(-1.0, 0.0, 0.0)),
+            flat(5.0, 5.0, 0.0, v3(0.0, 1.0, 0.0)), flat(8.0, 5.0, 0.0, v3(-1.0, 0.0, 0.0)), flat(5.0, 5.0, 0.0, v3(t, -t, 0.0)),
+            flat(5.0, 5.0, 0.0, v3(0.0, -1.0, 0.0)), flat(2.0, 5.0, 0.0, v3(1.0, 0.0, 0.0)), flat(5.0, 5.0, 0.0, v3(-t, t, 0.0))])
+    let s = b.to_solid()?
+    // the line in the middle belongs to four walls, two on each side
+    assert near(s.volume(), 182.0, 1e-9) && s.shell_count() == 1 && s.face_count() == 12
+}

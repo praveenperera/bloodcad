@@ -9,9 +9,11 @@ struct FreeWeb { at: Vec<V2>, corners: Vec<u64>, pair: Vec<Option<u64>>, touched
 @inline fn free_next(h: u64) -> u64 { if h % 3 == 2 { h - 2 } else { h + 1 } }
 
 /// The triangles of a simple outline that runs counterclockwise
-fn FreeWeb.new(outline: Region) -> FreeWeb {
-    let corners = outline.triangles()
-    let w = FreeWeb { at: outline.loops[0].clone(), corners, pair: [], touched: [] }
+fn FreeWeb.new(outline: Region) -> FreeWeb { FreeWeb.over(outline.loops[0].clone(), outline.triangles()) }
+
+/// Triangles that are there already, turned into well shaped ones
+fn FreeWeb.over(move at: Vec<V2>, move corners: Vec<u64>) -> FreeWeb {
+    let w = FreeWeb { at, corners, pair: [], touched: [] }
     let n = w.at.len()
     let steps = Map.new<u64, u64>()
     for h in 0..w.corners.len() { steps.insert(w.corners[h] * n + w.corners[free_next(h)], h) }

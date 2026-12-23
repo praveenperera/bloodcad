@@ -1,0 +1,230 @@
+namespace cad
+
+/// The exact curve of an edge
+///
+/// `x` and `y` of the round ones are vectors from the middle or the tip, at a right angle to each other
+pub enum EdgeCurve {
+    /// Straight from corner to corner
+    Line
+    /// A circle or an ellipse: `center + x cos t + y sin t`, so it runs from `x` to `y`
+    Ellipse { center: V3, x: V3, y: V3 }
+    /// `center + x cosh t + y sinh t`
+    Hyperbola { center: V3, x: V3, y: V3 }
+    /// `tip + x t2 + y t`, where t2 is t times t
+    Parabola { tip: V3, x: V3, y: V3 }
+    Spline(EdgeSpline)
+}
+
+impl std.Show for EdgeCurve {
+    fn show(c: EdgeCurve, mut s: str) {
+        s.push(match c {
+            .Line => "Line"
+            .Ellipse { center, x, y } => "Ellipse(around ${center}, ${x.len()} by ${y.len()} mm)"
+            .Hyperbola { center, .. } => "Hyperbola(around ${center})"
+            .Parabola { tip, .. } => "Parabola(tip ${tip})"
+            .Spline(p) => "$p"
+        })
+    }
+}
+
+/// A spline through space with any degree, knots and weights
+pub struct EdgeSpline { priv degree: u64, priv controls: Vec<V3>, priv weights: Vec<f64>, priv knots: Vec<f64> }
+
+impl std.Show for EdgeSpline {
+    fn show(p: EdgeSpline, mut s: str) { s.push("EdgeSpline(degree ${p.degree}, ${p.controls.len()} controls)") }
+}
+
+/// The highest degree of a spline
+const MOST_EDGE_DEGREE: u64 = 25
+
+/// Takes every knot as often as it counts, so there are `degree` + 1 more of them than controls. Without `weights` all count alike
+///
+/// Fails with `Mismatch` when the numbers do not fit together, and with `Degenerate` when knots go back or weights are not
+/// above zero
+pub fn EdgeSpline.new(degree: u64, move controls: Vec<V3>, move knots: Vec<f64>, move weights: Vec<f64> = []) -> EdgeSpline fails { ShapeError } {
+    if degree < 1 || degree > MOST_EDGE_DEGREE || controls.len() <= degree || knots.len() != controls.len() + degree + 1 { fail .Mismatch }
+    if !weights.is_empty() && weights.len() != controls.len() { fail .Mismatch }
+    for p in controls { if !p.in_reach() { fail .OutOfReach } }
+    for w in weights { if !(w > 0.0 && std.f64.is_finite(w)) { fail .Degenerate } }
+    for i in 0..knots.len() { if !std.f64.is_finite(knots[i]) || (i > 0 && knots[i] < knots[i - 1]) { fail .Degenerate } }
+    if !(knots[degree] < knots[controls.len()]) { fail .Degenerate }
+    EdgeSpline { degree, controls, weights, knots }
+}
+
+/// The point where the knot count is `t`
+fn EdgeSpline.at(p: EdgeSpline, t: f64) -> V3 {
+    let d = p.degree
+    let (low, high) = (d, p.controls.len() - 1)
+    // the last knot that is not above t, among those that start a piece
+    while low < high {
+        let middle = (low + high + 1) / 2
+        if p.knots[middle] <= t { low = middle } else { high = middle - 1 }
+    }
+    let row: Vec<V3> = []
+    let share: Vec<f64> = []
+    for i in (low - d)..=low {
+        let w: f64 = if p.weights.is_empty() { 1.0 } else { p.weights[i] }
+        row.push(p.controls[i].times(w))
+        share.push(w)
+    }
+    for r in 1..=d {
+        for back in 0..=(d - r) {
+            let i = d - back
+            let (from, to) = (p.knots[low - d + i], p.knots[low + i + 1 - r])
+            let a = if to > from { (t - from) / (to - from) } else { 0.0 }
+            row[i] = row[i - 1].times(1.0 - a).plus(row[i].times(a))
+            share[i] = share[i - 1] * (1.0 - a) + share[i] * a
+        }
+    }
+    row[d].times(1.0 / share[d])
+}
+
+/// The numbers of `t` between which the spline has no kink, cut finer so that no bend hides between two of them
+fn EdgeSpline.stops(p: EdgeSpline) -> Vec<f64> {
+    let out: Vec<f64> = [p.knots[p.degree]]
+    let parts = std.num.max(p.degree, 1)
+    for i in p.degree..p.controls.len() {
+        let (a, b) = (p.knots[i], p.knots[i + 1])
+        if !(b > a) { continue }
+        for k in 1..=parts { out.push(if k == parts { b } else { a + (b - a) * k.to_f64() / parts.to_f64() }) }
+    }
+    out
+}
+
+/// Where along the spline a place is, and how far from it
+fn EdgeSpline.nearest(p: EdgeSpline, stops: [f64], at: V3) -> (f64, f64) {
+    let tries: Vec<f64> = []
+    for i in 1..stops.len() { for k in 0u64..4 { tries.push(stops[i - 1] + (stops[i] - stops[i - 1]) * k.to_f64() / 4.0) } }
+    tries.push(stops[stops.len() - 1])
+    let far = [p.at(t).distance_to(at) for t in tries]
+    let best: u64 = 0
+    for i in 0..far.len() { if far[i] < far[best] { best = i } }
+    let low = tries[if best == 0 { 0 } else { best - 1 }]
+    let high = tries[std.num.min(best + 1, tries.len() - 1)]
+    for _ in 0..80 {
+        let (a, b) = (low + (high - low) * 0.382, low + (high - low) * 0.618)
+        if p.at(a).distance_to(at) < p.at(b).distance_to(at) { high = b } else { low = a }
+    }
+    let t = (low + high) / 2.0
+    let d = p.at(t).distance_to(at)
+    if d < far[best] { (t, d) } else { (tries[best], far[best]) }
+}
+
+/// Whether an edge between two corners at one place goes nowhere, and not all the way around
+fn TrimmedEdge.is_short(e: TrimmedEdge, corners: [V3]) -> bool {
+    // a curve that leads elsewhere is told later
+    let .Some(between) = (try e.between(corners, Tolerance.standard())).ok() else { return false }
+    between.all({ p => p.distance_to(corners[e.from]) <= 2.0 * LEVEL })
+}
+
+/// Places along an edge between its two corners, as close as the tolerance asks for
+fn TrimmedEdge.between(e: TrimmedEdge, corners: [V3], t: Tolerance) -> Vec<V3> fails { TrimmedError } {
+    let (from, to) = if e.reversed { (corners[e.to], corners[e.from]) } else { (corners[e.from], corners[e.to]) }
+    let out: Vec<V3> = match e.curve {
+        .Line => []
+        .Ellipse { center, x, y } => {
+            let (a, b) = (from.minus(center), to.minus(center))
+            let start = std.f64.atan2(a.dot(y) / y.dot(y), a.dot(x) / x.dot(x))
+            let sweep = std.f64.atan2(b.dot(y) / y.dot(y), b.dot(x) / x.dot(x)) - start
+            let turn = 2.0 * std.f64.PI
+            if sweep <= 0.0 { sweep += turn }
+            // rounding can turn the way back to the start into nearly nothing
+            if e.from == e.to || (sweep < 1e-3 && from.distance_to(to) < 1e-6) { sweep = turn }
+            let count = t.facets(x.len().max(y.len()), sweep)
+            // two sides of an outline between the same corners must not lie on each other
+            if count < 2 && sweep > 1e-3 { count = 2 }
+            if count > MOST_POINTS { fail .Shape(.TooFine) }
+            [center.plus(x.times(std.f64.cos(start + sweep * i.to_f64() / count.to_f64()))).plus(y.times(std.f64.sin(start + sweep * i.to_f64() / count.to_f64()))) for i in 1..count]
+        }
+        .Hyperbola { center, x, y } => {
+            let (a, b) = (area_sine(from.minus(center).dot(y) / y.dot(y)), area_sine(to.minus(center).dot(y) / y.dot(y)))
+            if !(b > a) { fail .BadEdge(corners[e.from]) }
+            let quarters: Vec<f64> = [a + (b - a) * i.to_f64() / 4.0 for i in 0u64..=4]
+            e.halved(quarters, t)
+        }
+        .Parabola { y, tip, .. } => {
+            let (a, b) = (from.minus(tip).dot(y) / y.dot(y), to.minus(tip).dot(y) / y.dot(y))
+            if !(b > a) { fail .BadEdge(corners[e.from]) }
+            let quarters: Vec<f64> = [a + (b - a) * i.to_f64() / 4.0 for i in 0u64..=4]
+            e.halved(quarters, t)
+        }
+        .Spline(p) => {
+            let stops = p.stops()
+            let (first, last) = (stops[0], stops[stops.len() - 1])
+            // most edges use all of their curve
+            let a = p.nearest(stops, from)
+            let b = p.nearest(stops, to)
+            if p.at(first).distance_to(from) <= a.1 + 1e-6 { a = (first, 0.0) }
+            if p.at(last).distance_to(to) <= b.1 + 1e-6 { b = (last, 0.0) }
+            if b.0 > a.0 {
+                let own: Vec<f64> = [a.0]
+                for s in stops { if s > a.0 && s < b.0 { own.push(s) } }
+                own.push(b.0)
+                e.halved(own, t)
+            } else {
+                // around a closed curve and over the place where it starts
+                if p.at(first).distance_to(p.at(last)) > 1e-4 { fail .BadEdge(corners[e.from]) }
+                let one: Vec<f64> = [a.0]
+                for s in stops { if s > a.0 { one.push(s) } }
+                let two: Vec<f64> = [s for s in stops if s < b.0]
+                two.push(b.0)
+                let row = e.halved(one, t)
+                row.push(p.at(first))
+                row.append_move(e.halved(two, t))
+                row
+            }
+        }
+    }
+    if out.len() > MOST_POINTS { fail .Shape(.TooFine) }
+    if e.reversed { out.reverse() }
+    out
+}
+
+/// The number whose hyperbolic sine is `x`
+fn area_sine(x: f64) -> f64 { if x < 0.0 { -area_sine(-x) } else { std.f64.ln(x + std.f64.hypot(x, 1.0)) } }
+
+fn TrimmedEdge.at(e: TrimmedEdge, t: f64) -> V3 {
+    match e.curve {
+        .Line => ORIGIN
+        .Ellipse { center, x, y } => center.plus(x.times(std.f64.cos(t))).plus(y.times(std.f64.sin(t)))
+        .Hyperbola { center, x, y } => center.plus(x.times(std.f64.cosh(t))).plus(y.times(std.f64.sinh(t)))
+        .Parabola { tip, x, y } => tip.plus(x.times(t * t)).plus(y.times(t))
+        .Spline(p) => p.at(t)
+    }
+}
+
+/// The places between the first and the last stop. Every step is halved until straight lines follow the curve
+fn TrimmedEdge.halved(e: TrimmedEdge, stops: [f64], tolerance: Tolerance) -> Vec<V3> {
+    let out: Vec<V3> = []
+    // steps still to do, the next one last
+    let left: Vec<(f64, f64, u64)> = [(stops[stops.len() - 2 - i], stops[stops.len() - 1 - i], 0u64) for i in 0..(stops.len() - 1)]
+    // half of a round step turns by half of its angle
+    let least = std.f64.cos(tolerance.step / 2.0)
+    while left.try_pop() is .Some((a, b, depth)) {
+        let middle = (a + b) / 2.0
+        let (p, m, q) = (e.at(a), e.at(middle), e.at(b))
+        let (u, v) = (m.minus(p), q.minus(m))
+        let bent = m.distance_to(closest_on_segment(m, p, q)) > tolerance.chord || u.dot(v) < least * u.len() * v.len()
+        if bent && depth < 16 && p.distance_to(q) > SPECK && out.len() <= MOST_POINTS {
+            left.push((middle, b, depth + 1))
+            left.push((a, middle, depth + 1))
+        } else { out.push(q) }
+    }
+    let _ = out.try_pop()
+    // straight pieces need no places between them
+    slim(e.at(stops[0]), out, e.at(stops[stops.len() - 1]))
+}
+
+/// The places that a row of straight lines needs
+fn slim(from: V3, places: [V3], to: V3) -> Vec<V3> {
+    let out: Vec<V3> = []
+    let last = from
+    for i in 0..places.len() {
+        let next = if i + 1 < places.len() { places[i + 1] } else { to }
+        if places[i].distance_to(last) <= SPECK || places[i].distance_to(to) <= SPECK { continue }
+        if places[i].distance_to(closest_on_segment(places[i], last, next)) <= 1e-9 { continue }
+        out.push(places[i])
+        last = places[i]
+    }
+    out
+}

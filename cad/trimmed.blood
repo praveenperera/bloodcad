@@ -1,0 +1,441 @@
+namespace cad
+
+/// A body as CAD programs store it: exact surfaces, each cut out along edges that it shares with its neighbors
+///
+/// Every edge becomes places along its curve that both of its faces use. So the triangles of two faces always meet, also
+/// where the edge misses one of the surfaces a little
+pub struct TrimmedBody {
+    /// Where the edges start and end
+    pub corners: Vec<V3>
+    pub edges: Vec<TrimmedEdge>
+    pub faces: Vec<TrimmedFace>
+}
+
+/// An edge from one numbered corner to another. A closed one has the same corner twice
+pub struct TrimmedEdge {
+    pub from: u64
+    pub to: u64
+    pub curve: EdgeCurve
+    /// The curve runs from `to` to `from`
+    pub reversed: bool = false
+}
+
+/// An edge as a part of an outline. `forward` is the way from its first corner to its second
+@derive(Copy, Eq, std.Show) pub struct EdgeUse { pub edge: u64, pub forward: bool }
+
+/// A piece of a surface. `surface` is one of the five plain ones, and says on which side the material is
+///
+/// Seen from outside the material, the face lies to the left of its outlines. So the outer one runs counterclockwise
+/// and a hole clockwise. A whole ball or ring needs no outline. An outline may run along a seam and back
+pub struct TrimmedFace { pub surface: Surface, pub outlines: Vec<Vec<EdgeUse>> }
+
+/// Why a `TrimmedBody` is not a solid. Faces count from 0
+@derive(Copy, Eq, std.Show) pub enum TrimmedError {
+    /// An outline names an edge or a corner that is not there, or the next edge starts elsewhere than the last one ended
+    BrokenOutline { face: u64 }
+    /// The edge that starts here does not have a face on both sides, equally often each way
+    OpenEdge(V3)
+    /// The curve of the edge that starts here does not lead to its other corner
+    BadEdge(V3)
+    /// The surface is none of the five plain ones
+    NoPlainSurface { face: u64 }
+    /// The outlines of the face cross each other, or do not go around a piece of its surface
+    BadOutlines { face: u64 }
+    /// The body passes through itself near this place, which finer places along the edges may cure
+    Tangled(V3)
+    /// The triangles do not make a solid
+    Shape(ShapeError)
+}
+
+impl std.Show for TrimmedBody {
+    fn show(b: TrimmedBody, mut s: str) { s.push("TrimmedBody(${b.corners.len()} corners, ${b.edges.len()} edges, ${b.faces.len()} faces)") }
+}
+impl std.Show for TrimmedEdge {
+    fn show(e: TrimmedEdge, mut s: str) { s.push("TrimmedEdge(${e.from} to ${e.to}, ${e.curve})") }
+}
+impl std.Show for TrimmedFace {
+    fn show(f: TrimmedFace, mut s: str) { s.push("TrimmedFace(${f.surface}, ${f.outlines.len()} outlines)") }
+}
+
+/// The solid with a facet for every piece of a round face that `tolerance` asks for
+///
+/// Every face keeps its exact surface. Pieces that touch and lie on one surface are one face, as the two halves of a hole.
+/// Where facets of a thin wall would cross each other, all of them get finer, up to 16 times
+pub fn TrimmedBody.to_solid(b: TrimmedBody, tolerance: Tolerance = Tolerance.standard()) -> Solid fails { TrimmedError } {
+    b.check_edges()?
+    for finer in [1.0f64, 4.0] {
+        let done = try b.faceted(tolerance.finer(finer))
+        let may_help = match done { .Ok(_) => false, .Err(e) => e is .Tangled(_) || e is .BadOutlines { .. } }
+        if !may_help { return done? }
+    }
+    b.faceted(tolerance.finer(16.0))?
+}
+
+fn Tolerance.finer(t: Tolerance, times: f64) -> Tolerance { Tolerance { chord: (t.chord / times).max(SPECK), step: t.step / times.sqrt() } }
+
+fn TrimmedBody.faceted(b: TrimmedBody, tolerance: Tolerance) -> Solid fails { TrimmedError } {
+    let work = TrimmedWork { points: b.corners.clone(), ways: [], tolerance }
+    // an edge without length is one corner, whatever the file calls its two ends
+    let same = Vec.from_fn<u64>(b.corners.len()) { i => i }
+    for e in b.edges {
+        let (from, to) = (root_of(same, e.from), root_of(same, e.to))
+        if from != to && b.corners[e.from].distance_to(b.corners[e.to]) <= LEVEL && e.is_short(b.corners) { same[std.num.max(from, to)] = std.num.min(from, to) }
+    }
+    for e in b.edges {
+        let way: Vec<u64> = [root_of(same, e.from)]
+        if e.from == e.to || way[0] != root_of(same, e.to) { for p in e.between(b.corners, tolerance)? { way.push(work.point(p)) } }
+        way.push(root_of(same, e.to))
+        work.ways.push(way)
+    }
+    // a face that needs one more point on an edge gets it before anybody uses that edge
+    let rolls: Vec<Option<Roll>> = []
+    for f in 0..b.faces.len() { rolls.push(b.rolled(f, mut work)?) }
+    let corners: Vec<u64> = []
+    let of: Vec<FaceNumber> = []
+    for f in 0..b.faces.len() {
+        let rings = b.rings(f, work)
+        let some = if rolls[f] is .Some(r) { r.triangles(f, rings, mut work)? } else { b.faces[f].surface.flat_triangles(f, rings, work.points)? }
+        for t in 0..(some.len() / 3) {
+            let (x, y, z) = (some[3 * t], some[3 * t + 1], some[3 * t + 2])
+            // the tip of a cone is one point for every angle, so a triangle between two of them is a line
+            if x == y || y == z || z == x { continue }
+            for c in [x, y, z] { corners.push(c) }
+            of.push(FaceNumber { index: f })
+        }
+    }
+    work.part_doubled(mut corners, mut of)
+    work.part_sheets(mut corners)
+    let surfaces = [f.surface for f in b.faces]
+    let (points, used) = used_points(work.points, corners)
+    let s = Solid.from_triangles(move points, move used, .Some(Faces { of, surfaces, names: [], sides: .None })) catch { e => fail .Shape(e) }
+    // where a body touches itself along a line, two points lie at one place, and a triangle can lead from one to the other
+    if [h for h in 0..s.corners.len()].any({ h => s.side_length(h) <= SPECK }) { s = s.cleaned(SPECK) ?? fail .Shape(.Nothing) }
+    if s.self_crossing() is .Some(_) {
+        // two edges that nearly run along each other leave a sliver, which may cross its neighbors
+        s = s.cleaned(SPECK) ?? fail .Shape(.Nothing)
+        if s.self_crossing() is .Some(p) { fail .Tangled(p) }
+    }
+    s.with_flush_faces_joined()
+}
+
+/// How far the places along the edges are from the surfaces beside them at most, in mm
+pub fn TrimmedBody.off(b: TrimmedBody, tolerance: Tolerance = Tolerance.standard()) -> f64 fails { TrimmedError } {
+    b.check_edges()?
+    let places: Vec<Vec<V3>> = []
+    for e in b.edges {
+        let way = e.between(b.corners, tolerance)?
+        way.push(b.corners[e.from])
+        way.push(b.corners[e.to])
+        places.push(way)
+    }
+    let most: f64 = 0.0
+    for f in b.faces {
+        for o in f.outlines {
+            for u in o {
+                for p in places[u.edge] { most = most.max(f.surface.miss(p)) }
+            }
+        }
+    }
+    most
+}
+
+/// The points so far, and the numbers of those along each edge
+struct TrimmedWork { points: Vec<V3>, ways: Vec<Vec<u64>>, tolerance: Tolerance }
+
+fn TrimmedWork.point(mut w: TrimmedWork, p: V3) -> u64 {
+    w.points.push(p)
+    w.points.len() - 1
+}
+
+/// Every outline is closed, and every edge has a face on each side
+fn TrimmedBody.check_edges(b: TrimmedBody) fails { TrimmedError } {
+    let seen: Vec<(u64, u64)> = Vec.filled(b.edges.len(), (0u64, 0u64))
+    for f in 0..b.faces.len() {
+        for o in b.faces[f].outlines {
+            for u in o {
+                if u.edge >= b.edges.len() { fail .BrokenOutline { face: f } }
+                if b.edges[u.edge].from >= b.corners.len() || b.edges[u.edge].to >= b.corners.len() { fail .BrokenOutline { face: f } }
+            }
+        }
+        // two faces may meet right on the seam of a third one, so seams do not count
+        for o in without_edge_seams(b.faces[f].outlines) {
+            for i in 0..o.len() {
+                let (u, next) = (o[i], o[(i + 1) % o.len()])
+                if b.last_of(u) != b.last_of(EdgeUse { edge: next.edge, forward: !next.forward }) { fail .BrokenOutline { face: f } }
+                if u.forward { seen[u.edge].0 += 1 } else { seen[u.edge].1 += 1 }
+            }
+        }
+    }
+    for i in 0..seen.len() { if seen[i].0 != seen[i].1 { fail .OpenEdge(b.corners[b.edges[i].from]) } }
+}
+
+/// The outlines of a face as rows of point numbers. Seams, which only the face itself touches, are gone
+fn TrimmedBody.rings(b: TrimmedBody, face: u64, w: TrimmedWork) -> Vec<Vec<u64>> {
+    let rings: Vec<Vec<u64>> = []
+    for o in without_edge_seams(b.faces[face].outlines) {
+        let ring: Vec<u64> = []
+        for i in 0..o.len() {
+            let u = o[i]
+            let way = w.ways[u.edge]
+            if way.len() == 2 && way[0] == way[1] { continue }
+            for k in 0..(way.len() - 1) { ring.push(if u.forward { way[k] } else { way[way.len() - 1 - k] }) }
+        }
+        if !ring.is_empty() { rings.push(ring) }
+    }
+    b.faces[face].surface.parted_rings(rings, w.points)
+}
+
+/// The same rows, with other ways through a point where several of them meet, so that each piece of the face has its own
+///
+/// Two holes that share a corner become one, as the face ends between them there. So no triangle has to fit into a gap
+/// without width
+fn Surface.parted_rings(s: Surface, rings: [Vec<u64>], points: [V3]) -> Vec<Vec<u64>> {
+    let ids: Vec<u64> = []
+    let next: Vec<u64> = []
+    let last: Vec<u64> = []
+    let visits: Map<u64, Vec<u64>> = Map.new()
+    let shared: Vec<u64> = []
+    for ring in rings {
+        let base = ids.len()
+        let n = ring.len()
+        for i in 0..n {
+            let row = visits.lookup(ring[i]) ?? Vec.new<u64>()
+            row.push(base + i)
+            if row.len() == 2 { shared.push(ring[i]) }
+            visits.insert(ring[i], row)
+            ids.push(ring[i])
+            next.push(base + (i + 1) % n)
+            last.push(base + (i + n - 1) % n)
+        }
+    }
+    if shared.is_empty() { return rings.to_vec() }
+    let onward = next.clone()
+    for id in shared {
+        let p = points[id]
+        // the tip of a cone has no such order
+        let .Some(up) = s.outward_beside(p) else { continue }
+        let row = visits.lookup(id) ?? Vec.new<u64>()
+        for i in row {
+            let x = points[ids[last[i]]].minus(p)
+            let y = up.cross(x)
+            // the face lies between the way in and the nearest way out to the right of it
+            let least: f64 = std.f64.INFINITY
+            for j in row {
+                let way = points[ids[next[j]]].minus(p)
+                let angle = std.f64.atan2(-way.dot(y), way.dot(x))
+                if angle <= 1e-9 { angle += 2.0 * std.f64.PI }
+                if angle < least {
+                    least = angle
+                    onward[i] = next[j]
+                }
+            }
+        }
+    }
+    let out: Vec<Vec<u64>> = []
+    let seen: Vec<bool> = Vec.filled(ids.len(), false)
+    for i in 0..ids.len() {
+        let ring: Vec<u64> = []
+        let at = i
+        while !seen[at] {
+            seen[at] = true
+            ring.push(ids[at])
+            at = onward[at]
+        }
+        if !ring.is_empty() { out.push(ring) }
+    }
+    out
+}
+
+/// The corner where an edge ends on its way
+fn TrimmedBody.last_of(b: TrimmedBody, u: EdgeUse) -> u64 { if u.forward { b.edges[u.edge].to } else { b.edges[u.edge].from } }
+
+/// The outlines without the edges that they run along both ways
+///
+/// Such an edge cuts a tube open, so that it has one outline. Without it there are two, one at each end
+fn without_edge_seams(outlines: [Vec<EdgeUse>]) -> Vec<Vec<EdgeUse>> {
+    let loops: Vec<Vec<EdgeUse>> = [o.clone() for o in outlines if !o.is_empty()]
+    loop {
+        let seen: Map<u64, (u64, u64)> = Map.new()
+        let found: Option<(u64, u64, u64, u64)> = .None
+        for l in 0..loops.len() {
+            for i in 0..loops[l].len() {
+                if seen.lookup(loops[l][i].edge) is .Some(at) { found = .Some((at.0, at.1, l, i)) }
+                if found is .Some(_) { break }
+                seen.insert(loops[l][i].edge, (l, i))
+            }
+            if found is .Some(_) { break }
+        }
+        let .Some((l, i, m, j)) = found else { return loops }
+        let (one, two) = (loops[l].clone(), loops[m].clone())
+        let rest: Vec<Vec<EdgeUse>> = [loops[k].clone() for k in 0..loops.len() if k != l && k != m]
+        if l == m {
+            let inner: Vec<EdgeUse> = [one[k] for k in (i + 1)..j]
+            let outer: Vec<EdgeUse> = [one[(j + 1 + k) % one.len()] for k in 0..(one.len() - 1 - (j - i))]
+            if !inner.is_empty() { rest.push(inner) }
+            if !outer.is_empty() { rest.push(outer) }
+        } else {
+            let joined: Vec<EdgeUse> = [one[(i + 1 + k) % one.len()] for k in 0..(one.len() - 1)]
+            for k in 0..(two.len() - 1) { joined.push(two[(j + 1 + k) % two.len()]) }
+            if !joined.is_empty() { rest.push(joined) }
+        }
+        loops = rest
+    }
+}
+
+/// Splits lines that run inside of two faces between the same two points, as over and under a flat cap
+fn TrimmedWork.part_doubled(mut w: TrimmedWork, mut corners: Vec<u64>, mut of: Vec<FaceNumber>) {
+    loop {
+        let sides: Map<(u64, u64), u64> = Map.new()
+        let split: Vec<u64> = []
+        for h in 0..corners.len() {
+            let way = (corners[h], corners[after(h)])
+            if sides.contains(way) { split.push(h) } else { sides.insert(way, h) }
+        }
+        if split.is_empty() { return }
+        let before_count = corners.len()
+        let touched: Set<u64> = Set.new()
+        for h in split {
+            // the neighbor lies in the same face, as an edge of the body is there only once each way
+            let other: Option<u64> = .None
+            for g in 0..before_count {
+                if of[g / 3] == of[h / 3] && corners[g] == corners[after(h)] && corners[after(g)] == corners[h] { other = .Some(g) }
+            }
+            let .Some(g) = other else { continue }
+            if touched.contains(h / 3) || touched.contains(g / 3) { continue }
+            touched.insert(h / 3)
+            touched.insert(g / 3)
+            let middle = w.point(w.points[corners[h]].plus(w.points[corners[after(h)]]).times(0.5))
+            for k in [h, g] {
+                let (to, far) = (corners[after(k)], corners[before(k)])
+                corners[after(k)] = middle
+                corners.append_move([middle, to, far])
+                of.push(of[k / 3])
+            }
+        }
+        if touched.is_empty() { return }
+    }
+}
+
+/// Gives each sheet of triangles around a point its own copy, where the body touches itself in a point or along an edge
+fn TrimmedWork.part_sheets(mut w: TrimmedWork, mut corners: Vec<u64>) {
+    let sides: Map<(u64, u64), Vec<u64>> = Map.new()
+    for h in 0..corners.len() {
+        let way = (corners[h], corners[after(h)])
+        let row = sides.lookup(way) ?? Vec.new<u64>()
+        row.push(h)
+        sides.insert(way, row)
+    }
+    let pair: Vec<u64> = Vec.filled(corners.len(), corners.len())
+    for h in 0..corners.len() {
+        // a gap is refused later
+        let .Some(others) = sides.lookup((corners[after(h)], corners[h])) else { return }
+        if others.len() == 1 {
+            pair[h] = others[0]
+            continue
+        }
+        // the material below a triangle ends at the next one around the edge
+        let least: f64 = std.f64.INFINITY
+        for g in others {
+            let angle = w.angle_below(corners, h, g)
+            if angle < least {
+                least = angle
+                pair[h] = g
+            }
+        }
+    }
+    for h in 0..corners.len() { if pair[pair[h]] != h { return } }
+    let seen: Vec<bool> = Vec.filled(corners.len(), false)
+    let taken: Set<u64> = Set.new()
+    for h in 0..corners.len() {
+        if seen[h] { continue }
+        let id = corners[h]
+        if taken.contains(id) { id = w.point(w.points[id]) } else { taken.insert(id) }
+        let k = h
+        while !seen[k] {
+            seen[k] = true
+            corners[k] = id
+            k = after(pair[k])
+        }
+    }
+}
+
+/// The angle from the triangle of side `h` through the material to that of side `g`, which runs the other way
+fn TrimmedWork.angle_below(w: TrimmedWork, corners: [u64], h: u64, g: u64) -> f64 {
+    let from = w.points[corners[h]]
+    let along = w.points[corners[after(h)]].minus(from).unit()
+    let (a, b) = (w.points[corners[before(h)]].minus(from), w.points[corners[before(g)]].minus(from))
+    let (x, y) = (a.minus(along.times(a.dot(along))).unit(), b.minus(along.times(b.dot(along))))
+    let angle = std.f64.atan2(-along.cross(x).dot(y), x.dot(y))
+    if angle > 1e-9 { angle } else { angle + 2.0 * std.f64.PI }
+}
+
+/// The points that some triangle uses, in their old order
+fn used_points(points: [V3], corners: [u64]) -> (Vec<V3>, Vec<u64>) {
+    let used: Vec<bool> = Vec.filled(points.len(), false)
+    for c in corners { used[c] = true }
+    let fresh: Vec<u64> = Vec.filled(points.len(), 0u64)
+    let kept: Vec<V3> = []
+    for i in 0..points.len() {
+        if !used[i] { continue }
+        fresh[i] = kept.len()
+        kept.push(points[i])
+    }
+    (kept, [fresh[c] for c in corners])
+}
+
+/// The triangles of a flat face between its outlines
+fn Surface.flat_triangles(s: Surface, face: u64, rings: [Vec<u64>], points: [V3]) -> Vec<u64> fails { TrimmedError } {
+    let .Flat { through, outward } = s else { fail .NoPlainSurface { face } }
+    // an outline that only runs along a line and back has nothing inside
+    if rings.is_empty() { return [] }
+    let (x, y) = outward.sides()
+    let loops: Vec<Vec<V2>> = []
+    for r in rings { loops.push([v2(points[i].minus(through).dot(x), points[i].minus(through).dot(y)) for i in r]) }
+    let ids: Vec<u64> = []
+    for r in rings { for i in r { ids.push(i) } }
+    [ids[c] for c in trimmed_area(loops, face)?]
+}
+
+/// The triangles between outlines in a plane, as numbers of their points counted over all of them
+fn trimmed_area(move loops: Vec<Vec<V2>>, face: u64) -> Vec<u64> fails { TrimmedError } {
+    let area = 0.0
+    for l in loops { area += polygon_area(l) }
+    if !(area > 0.0) { fail .BadOutlines { face } }
+    let flat: Vec<V2> = []
+    for l in loops { for p in l { flat.push(p) } }
+    let corners = Region { loops }.triangles()
+    // outlines that cross leave triangles that are turned over
+    let covered = 0.0
+    for t in 0..(corners.len() / 3) {
+        let (a, b, c) = (flat[corners[3 * t]], flat[corners[3 * t + 1]], flat[corners[3 * t + 2]])
+        covered += b.minus(a).cross(c.minus(a)).abs() / 2.0
+    }
+    if covered - area > 1e-6 * (area + 1e-3) + 1e-9 { fail .BadOutlines { face } }
+    corners
+}
+
+/// The distance of a place from a plain surface, and 0 for any other
+fn Surface.miss(s: Surface, p: V3) -> f64 {
+    match s {
+        .Flat { through, outward } => p.minus(through).dot(outward.v).abs()
+        .Cylinder { axis, radius, .. } => (axis.along_and_out(p).1 - radius).abs()
+        .Cone { axis, degrees, .. } => {
+            let (along, out) = axis.along_and_out(p)
+            let (sin, cos) = sin_cos_degrees(degrees)
+            (out * cos - along * sin).abs()
+        }
+        .Sphere { center, radius, .. } => (p.distance_to(center) - radius).abs()
+        .Torus { axis, ring_radius, tube_radius, .. } => {
+            let (along, out) = axis.along_and_out(p)
+            (std.f64.hypot(along, out - ring_radius) - tube_radius).abs()
+        }
+        _ => 0.0
+    }
+}
+
+/// How far a place is along the axis, and how far from it
+fn Axis.along_and_out(a: Axis, p: V3) -> (f64, f64) {
+    let d = p.minus(a.through)
+    let along = d.dot(a.direction.v)
+    (along, d.minus(a.direction.v.times(along)).len())
+}

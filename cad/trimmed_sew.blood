@@ -1,0 +1,56 @@
+namespace cad
+
+/// The body with one number for all corners within `reach` of each other, and one edge for those that run alike
+///
+/// Some programs give every face its own corners and edges, so the faces hang together by their places only
+pub fn TrimmedBody.sewn(move b: TrimmedBody, reach: f64) -> TrimmedBody {
+    let order: Vec<u64> = [i for i in 0..b.corners.len()]
+    order.sort_by { i, j => if b.corners[i].x < b.corners[j].x { Ordering.Less } else if b.corners[i].x > b.corners[j].x { Ordering.Greater } else { i.cmp(j) } }
+    let first = Vec.from_fn<u64>(b.corners.len()) { i => i }
+    for i in 0..order.len() {
+        let c = order[i]
+        if first[c] != c { continue }
+        let j = i + 1
+        while j < order.len() && b.corners[order[j]].x - b.corners[c].x <= reach {
+            let d = order[j]
+            if first[d] == d && b.corners[d].distance_to(b.corners[c]) <= reach { first[d] = c }
+            j += 1
+        }
+    }
+    let edges = [TrimmedEdge { from: first[e.from], to: first[e.to], curve: e.curve.clone(), reversed: e.reversed } for e in b.edges]
+    // the first edge that runs like each one, and whether that is the same way
+    let alike: Vec<EdgeUse> = []
+    let known: Map<(u64, u64), Vec<u64>> = Map.new()
+    for i in 0..edges.len() {
+        let e = edges[i]
+        let key = (std.num.min(e.from, e.to), std.num.max(e.from, e.to))
+        let others = known.lookup(key) ?? Vec.new<u64>()
+        let found: Option<EdgeUse> = .None
+        for o in others { if found is .None && e.runs_like(edges[o], b.corners, reach) is .Some(forward) { found = .Some(EdgeUse { edge: o, forward }) } }
+        if found is .None {
+            others.push(i)
+            known.insert(key, others)
+        }
+        alike.push(found ?? EdgeUse { edge: i, forward: true })
+    }
+    let faces: Vec<TrimmedFace> = []
+    for f in b.faces {
+        let outlines: Vec<Vec<EdgeUse>> = []
+        for o in f.outlines { outlines.push([EdgeUse { edge: alike[u.edge].edge, forward: alike[u.edge].forward == u.forward } for u in o]) }
+        faces.push(TrimmedFace { surface: f.surface, outlines })
+    }
+    TrimmedBody { corners: b.corners, edges, faces }
+}
+
+/// Whether two edges between the same corners go along the same places, and then whether they go the same way
+fn TrimmedEdge.runs_like(e: TrimmedEdge, o: TrimmedEdge, corners: [V3], reach: f64) -> Option<bool> {
+    let forward = e.from == o.from
+    if e.curve is .Line && o.curve is .Line { return .Some(forward) }
+    // the two may start their count at different places, so each is held against the lines of the other
+    let .Some(own) = (try e.between(corners, Tolerance.standard())).ok() else { return .None }
+    let .Some(row) = (try o.between(corners, Tolerance.standard())).ok() else { return .None }
+    if own.is_empty() || own.len() != row.len() { return .None }
+    if [i for i in 0..own.len()].all({ i => own[i].distance_to(row[i]) <= reach }) && e.from == o.from { return .Some(true) }
+    if [i for i in 0..own.len()].all({ i => own[i].distance_to(row[row.len() - 1 - i]) <= reach }) && e.from == o.to { return .Some(false) }
+    .None
+}
