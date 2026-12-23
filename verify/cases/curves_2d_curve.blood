@@ -4,6 +4,8 @@ fn curve_cases(mut r: Report) {
     r.case("curve-makers", try curve_makers())
     r.case("curve-moves", try curve_moves())
     r.case("curve-parts", try curve_parts())
+    r.case("curve-part-gaps", try curve_part_gaps())
+    r.case("wire-near-points", try wire_near_points())
     r.case("curve-on-plane", try curve_on_plane())
     r.case("boxes", try flat_boxes())
     r.case("path-ends", try flat_path_ends())
@@ -43,6 +45,23 @@ fn curve_moves() -> Found fails { Refused } {
     }
     // both move to the left of the way here
     flat_curve(move f, "offset", need(try flat_bow()?.offset(0.5))?[0])
+}
+/// Distances between parts of two curves
+fn curve_part_gaps() -> Found fails { Refused } {
+    let (c, far) = (flat_leaf()?, need(try cad.Curve.arc_through(flat_at(0.0, 9.0), flat_at(2.0, 5.0), flat_at(4.0, 9.0)))?)
+    let (late, early) = (need(try c.trimmed(0.6, 1.0))?, need(try far.trimmed(0.0, 0.3))?)
+    Found.new().value("late", .Distance(late.gap(far))).value("early", .Distance(c.gap(early))).value("both", .Distance(late.gap(early)))
+}
+/// Half a wave of 40 mm with a ripple that is 0.05 mm away on average
+fn wire_near_points() -> Found fails { Refused } {
+    let points: Vec<cad.V3> = Vec.from_fn<cad.V3>(201) { i =>
+        let x = 0.2 * i.to_f64()
+        cad.v3(x, 5.0 * std.f64.sin(x * std.f64.PI / 40.0) + 0.05 * 2.0f64.sqrt() * std.f64.sin(1.9 * i.to_f64()) * if i == 0 || i == 200 { 0.0 } else { 1.0 }, 0.0)
+    }
+    let w = need(try cad.Wire.near_points(points, 0.05))?
+    let middle = need(try w.at(0.5))?
+    Found.new().value("length", .Length(w.length())).value("start", .Point([w.first_place().x, w.first_place().y, 0.0]))
+        .value("end", .Point([w.last_place().x, w.last_place().y, 0.0])).value("middle", .Length(middle.y))
 }
 fn curve_parts() -> Found fails { Refused } {
     let c = flat_leaf()?

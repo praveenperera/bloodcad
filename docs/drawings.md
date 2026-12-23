@@ -42,6 +42,9 @@ fn frame() -> cad.Solid fails { cad.ShapeError, cad.DrawingError } {
   `polysides` and `polygon` are ready shapes around the origin
 - `Path.along` follows a function, and `Loop.through` runs smoothly through
   points
+- `Loop.near_points` makes a smooth outline out of scanned or measured points
+  that are off by some `noise`, such as 0.1 mm. `Path.near_points` does it for one
+  side, so an outline can keep its corners
 - `Drawing.from_loops` sorts loose loops into outlines and holes, and
   `Drawing.filled` takes loops that overlap, such as letters
 
@@ -86,7 +89,9 @@ meets another one.
 - A hole with leaning walls may not close up, come apart or reach a post on its
   way down. Such holes fail with `Nothing` or `Touching`. Beveled and mitered
   corners can also fail with `Unclear` once a short wall beside them has ended
-- Curves through points are exact at every point. There is no smoothing of noisy
-  points
+- `Curve.gap` is within a ten-millionth of the shorter curve's length
+- `near_points` makes corners round, takes up to 10,000 points and does not leave
+  out points that are far off. Too much `noise` flattens details, and small loops
+  shrink
 
 [kernel.md](kernel.md) says how often random hard drawings go wrong.

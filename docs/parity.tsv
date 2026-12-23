@@ -299,18 +299,18 @@ curves-2d	printing	CompoundBlueprint.translate	2d/blueprints/compoundBlueprint	d
 curves-2d	printing	BaseSketcher2d.smoothSpline(splineConfig){endFactor endTangent startFactor startTangent}	2d/blueprints/genericSketcher	done	cad.SmoothOptions; cad.Arrival	case:curves-2d/pen-smooth; cad.Bezier curves of any degree and smooth curves	
 curves-2d	printing	BaseSketcher2d.smoothSplineTo(config){endFactor endTangent startFactor startTangent}	2d/blueprints/genericSketcher	done	cad.SmoothOptions; cad.Arrival	case:curves-2d/pen-smooth; cad.Bezier curves of any degree and smooth curves	
 curves-2d	printing	organiseBlueprints	2d/blueprints/lib	done	cad.Drawing.from_loops	case:curves-2d/nested-loops; cad.loose loops find their holes	
-curves-2d	printing	BSpline2dOptions{continuity degMax degMin smoothing tolerance}	2d/curve2dGeometryFns	missing			curves run exactly through every point as smooth cubics, so nothing can be set: no smoothing, tolerance or degree
+curves-2d	printing	BSpline2dOptions{continuity degMax degMin smoothing tolerance}	2d/curve2dGeometryFns	partial	cad.Loop.near_points; cad.Path.near_points	cad.a scanned circle comes back round; cad.a scanned outline keeps its shape and makes a clean solid; cad.open rows of points keep their ends	one number, the noise, stands for smoothing and tolerance; the curve is always a chain of smooth cubics, so there is no degree to set
 curves-2d	printing	Ellipse2dOptions{sense xDir}	2d/curve2dGeometryFns	done	cad.Curve.ellipse_arc	case:curves-2d/curve-makers; cad.polygons, soft rectangles and single curves	xDir is an angle, and a second angle below the first gives the other sense
 curves-2d	printing	arc2d	2d/curve2dGeometryFns	done	cad.Curve.arc_through	case:curves-2d/curve-makers	
 curves-2d	printing	arc2dTangent	2d/curve2dGeometryFns	done	cad.Curve.tangent_arc	case:curves-2d/curve-makers	
 curves-2d	printing	bezier2d	2d/curve2dGeometryFns	partial	cad.Curve.bezier	case:curves-2d/curve-makers	one curve has two control points; cad.Path.bezier_to takes any number and gives several curves
-curves-2d	printing	boundsCurve2d	2d/curve2dGeometryFns	missing			every curve runs from 0 to 1, so there is nothing to ask
-curves-2d	printing	bspline2d	2d/curve2dGeometryFns	partial	cad.Path.through; cad.Loop.through	case:curves-2d/points; cad.smooth curves run through their points	a chain of cubics through every point; it cannot smooth points out
+curves-2d	printing	boundsCurve2d	2d/curve2dGeometryFns	done	cad.Curve.at	case:curves-2d/curves	the range is always 0 to 1
+curves-2d	printing	bspline2d	2d/curve2dGeometryFns	done	cad.Path.through; cad.Loop.through; cad.Path.near_points; cad.Loop.near_points	case:curves-2d/points; cad.smooth curves run through their points; cad.a scanned circle comes back round; cad.a scanned outline keeps its shape and makes a clean solid; cad.open rows of points keep their ends	a chain of cubics through every point, or close by noisy ones
 curves-2d	printing	circle2d	2d/curve2dGeometryFns	done	cad.Curve.circle	case:curves-2d/curve-makers	
 curves-2d	printing	copyCurve2d	2d/curve2dGeometryFns	done	cad.Curve	case:curves-2d/curve-parts; cad.a curve knows its points, length, box and nearest place	a plain value that Blood copies without a call
 curves-2d	printing	distanceBetweenCurves2d	2d/curve2dGeometryFns	done	cad.Curve.gap	case:curves-2d/curves-meet; cad.curves meet where algebra says	
-curves-2d	printing	distanceBetweenCurves2d(bounds1){first last}	2d/curve2dGeometryFns	missing			cad.Curve.trimmed cuts the part out first
-curves-2d	printing	distanceBetweenCurves2d(bounds2){first last}	2d/curve2dGeometryFns	missing			cad.Curve.trimmed cuts the part out first
+curves-2d	printing	distanceBetweenCurves2d(bounds1){first last}	2d/curve2dGeometryFns	done	cad.Curve.trimmed; cad.Curve.gap	case:curves-2d/curve-part-gaps; cad.parts of curves have distances of their own	trimmed cuts the part out first
+curves-2d	printing	distanceBetweenCurves2d(bounds2){first last}	2d/curve2dGeometryFns	done	cad.Curve.trimmed; cad.Curve.gap	case:curves-2d/curve-part-gaps; cad.parts of curves have distances of their own	trimmed cuts the part out first
 curves-2d	printing	ellipse2d	2d/curve2dGeometryFns	done	cad.Curve.ellipse_arc	case:curves-2d/curve-makers	
 curves-2d	printing	ellipseArc2d	2d/curve2dGeometryFns	done	cad.Curve.ellipse_arc	case:curves-2d/curve-makers; cad.polygons, soft rectangles and single curves	angles are in degrees
 curves-2d	printing	evaluateCurve2d	2d/curve2dGeometryFns	done	cad.Curve.at	case:curves-2d/curves; cad.a curve knows its points, length, box and nearest place	
@@ -329,7 +329,7 @@ curves-2d	printing	tangentCurve2d	2d/curve2dGeometryFns	done	cad.Curve.heading	c
 curves-2d	printing	translateCurve2d	2d/curve2dGeometryFns	done	cad.Affine2.shift; cad.Curve.placed	case:curves-2d/curve-moves	
 curves-2d	printing	trimCurve2d	2d/curve2dGeometryFns	done	cad.Curve.trimmed	case:curves-2d/curve-parts; cad.a curve knows its points, length, box and nearest place; cad.cut pieces add up to the curve	
 curves-2d	printing	typeCurve2d	2d/curve2dGeometryFns	done	cad.Curve.kind; cad.CurveKind	case:curves-2d/curve-parts; cad.a curve knows its points, length, box and nearest place	a B-spline does not exist as one curve
-curves-2d	printing	Drawing.approximate(options){continuity maxSegments tolerance}	2d/lib/approximations	partial	cad.Drawing.as_arcs	case:curves-2d/as-arcs; cad.a drawing can do with lines and arcs	only tolerance; the arcs always run smoothly into each other, and there is no limit on their number to set
+curves-2d	printing	Drawing.approximate(options){continuity maxSegments tolerance}	2d/lib/approximations	done	cad.Drawing.as_arcs	case:curves-2d/as-arcs; cad.a drawing can do with lines and arcs	tolerance and the most segments, for the whole drawing; the arcs always run smoothly into each other, so there is no continuity to set
 curves-2d	printing	BoundingBox2d	2d/lib/boundingBox2d	done	cad.Bounds2	case:curves-2d/boxes	
 curves-2d	printing	BoundingBox2d.add	2d/lib/boundingBox2d	done	cad.Bounds2.join	case:curves-2d/boxes	
 curves-2d	printing	BoundingBox2d.bounds	2d/lib/boundingBox2d	done	cad.Bounds2.low; cad.Bounds2.high	case:curves-2d/boxes	
@@ -344,11 +344,11 @@ curves-2d	printing	Curve2D	2d/lib/curve2D	done	cad.Curve	case:curves-2d/curve-pa
 curves-2d	printing	Curve2D.boundingBox	2d/lib/curve2D	done	cad.Curve.bounds	case:curves-2d/curves; cad.a curve knows its points, length, box and nearest place	
 curves-2d	printing	Curve2D.clone	2d/lib/curve2D	done	cad.Curve	case:curves-2d/curve-parts; cad.a curve knows its points, length, box and nearest place	a plain value that Blood copies without a call
 curves-2d	printing	Curve2D.distanceFrom	2d/lib/curve2D	done	cad.Curve.nearest	case:curves-2d/curve-parts; cad.a curve knows its points, length, box and nearest place	
-curves-2d	printing	Curve2D.firstParameter	2d/lib/curve2D	missing			every curve starts at 0
+curves-2d	printing	Curve2D.firstParameter	2d/lib/curve2D	done	cad.Curve.at	case:curves-2d/curves	always 0
 curves-2d	printing	Curve2D.firstPoint	2d/lib/curve2D	done	cad.Curve.from_point	case:curves-2d/curve-parts; cad.a curve knows its points, length, box and nearest place	
 curves-2d	printing	Curve2D.geomType	2d/lib/curve2D	done	cad.Curve.kind	case:curves-2d/curve-parts; cad.a curve knows its points, length, box and nearest place	a B-spline does not exist as one curve
 curves-2d	printing	Curve2D.isOnCurve	2d/lib/curve2D	done	cad.Curve.holds	case:curves-2d/curve-parts; cad.a curve knows its points, length, box and nearest place	
-curves-2d	printing	Curve2D.lastParameter	2d/lib/curve2D	missing			every curve ends at 1
+curves-2d	printing	Curve2D.lastParameter	2d/lib/curve2D	done	cad.Curve.at	case:curves-2d/curves	always 1
 curves-2d	printing	Curve2D.lastPoint	2d/lib/curve2D	done	cad.Curve.to_point	case:curves-2d/curve-parts; cad.a curve knows its points, length, box and nearest place	
 curves-2d	printing	Curve2D.parameter	2d/lib/curve2D	done	cad.Curve.nearest	case:curves-2d/curve-parts; cad.a curve knows its points, length, box and nearest place	it gives the nearest place for a point beside the curve too
 curves-2d	later	Curve2D.repr	2d/lib/curve2D	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
@@ -505,7 +505,7 @@ curves-2d	printing	Sketches.revolve(config){origin}	sketching/sketches	done	cad.
 curves-2d	printing	Sketches.sketches	sketching/sketches	done	cad.Drawing.profiles	case:curves-2d/sketch-holes	
 curves-2d	printing	Sketches.sweepSketch	sketching/sketches	missing			there is no sweep along a wire yet; Wire has the points, directions and lengths that one needs
 curves-2d	printing	Sketches.wires	sketching/sketches	done	cad.Sheet.wires	case:curves-2d/sketch-holes	
-curves-2d	printing	BSplineApproximationOptions{degMax degMin smoothing tolerance}	topology/curveBuilders	missing			curves run exactly through every point as smooth cubics, so nothing can be set: no smoothing, tolerance or degree
+curves-2d	printing	BSplineApproximationOptions{degMax degMin smoothing tolerance}	topology/curveBuilders	partial	cad.Wire.near_points	case:curves-2d/wire-near-points; cad.a measured helix comes back in space	one number, the noise, stands for smoothing and tolerance; the curve is always a chain of smooth cubics, so there is no degree to set
 curves-2d	printing	getNurbsCurveData	topology/nurbsFns	exact-only			it reads the control points of an exact curve or surface, which flat triangles do not have
 curves-2d	printing	getNurbsSurfaceData	topology/nurbsFns	exact-only			it reads the control points of an exact curve or surface, which flat triangles do not have
 curves-2d	printing	CircleOptions{at axis}	topology/primitiveFns	done	cad.TurnOptions	case:curves-2d/wires; cad.wires have the lengths, points and directions of their formulas	
@@ -514,7 +514,7 @@ curves-2d	printing	EllipseOptions{at axis xDir}	topology/primitiveFns	done	cad.T
 curves-2d	printing	HelixOptions{at axis lefthand}	topology/primitiveFns	done	cad.TurnOptions; cad.Wire.helix	case:curves-2d/helix	
 curves-2d	printing	addHoles	topology/primitiveFns	done	cad.Sheet.with_holes	case:curves-2d/wire-face; case:curves-2d/bent-face; cad.flat wires in space become sheets with holes	flat faces only
 curves-2d	printing	bezier	topology/primitiveFns	done	cad.Wire.bezier	case:curves-2d/wires; cad.wires have the lengths, points and directions of their formulas; cad.wires join, turn into points and run through points	up to four points give the exact curve, and more give cubics that stay within 0.00001 mm
-curves-2d	printing	bsplineApprox	topology/primitiveFns	partial	cad.Wire.through	cad.wires join, turn into points and run through points	the curve runs exactly through every point; it cannot smooth points out
+curves-2d	printing	bsplineApprox	topology/primitiveFns	done	cad.Wire.through; cad.Wire.near_points	case:curves-2d/wire-near-points; cad.wires join, turn into points and run through points; cad.a measured helix comes back in space	
 curves-2d	printing	circle	topology/primitiveFns	done	cad.Wire.circle	case:curves-2d/wires; cad.wires have the lengths, points and directions of their formulas	
 curves-2d	printing	edgeOnFace	topology/primitiveFns	missing			a drawing on the plane of a flat face is the nearest thing, and curved faces have none
 curves-2d	printing	ellipse	topology/primitiveFns	done	cad.Wire.ellipse	case:curves-2d/wires; cad.wires have the lengths, points and directions of their formulas	

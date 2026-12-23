@@ -51,6 +51,10 @@ test "a drawing can do with lines and arcs" {
         assert near(arcs.area(), e.area(), fit * e.edge_length())
     }
     assert e.as_arcs(0.1)?.loops()[0].curves().len() < e.as_arcs(0.001)?.loops()[0].curves().len()
+    let count: u64 = 0
+    for l in e.as_arcs(0.001)?.loops() { count += l.curves().len() }
+    assert e.as_arcs(0.001, count)?.loops().len() == 2
+    assert (try e.as_arcs(0.001, count - 1)).err() == .Some(DrawingError.Shape(.TooFine))
     assert (try e.as_arcs(0.0)).err() == .Some(DrawingError.BadSize)
     // both edges of a thin wall need their own place
     let thin = Loop.ellipse(5.0, 3.0)?.drawing()?.cut(Loop.ellipse(4.99, 2.99)?.drawing()?)?
