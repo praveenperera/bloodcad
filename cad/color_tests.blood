@@ -1,5 +1,25 @@
 namespace cad
 
+test "tags are names, and names are tags" {
+    let plate = box(20.0, 20.0, 5.0)?.named("plate")?
+    let top = plate.choose_named(feature("plate").end())?
+    let red = Color { red: 255, green: 0, blue: 0 }
+    let p = plate.painted().with_tag(top, "grip")?.with_face_color(top, red)?
+    // a tag can grow, and a tag that is there changes nothing
+    let more = p.with_tag(plate.choose_named(feature("plate").start())?, "grip")?.with_tag(top, "grip")?
+    let hole = cylinder(3.0, 10.0, .{ at: v3(10.0, 10.0, -1.0) })?.named("bore")?.painted()
+    let cut = more.cut(hole)?
+    let s = cut.solid()
+    assert s.names() == ["bore", "grip", "plate"]
+    let t = s.topology()?
+    assert cut.face_tags(t.named_face(feature("plate").end())?)? == ["grip", "plate"]
+    assert cut.face_color(t.named_face(feature("plate").end())?)? == .Some(red)
+    assert cut.face_color(t.named_face(feature("plate").start())?)? == .None
+    assert cut.faces_tagged("grip")?.triangles_on(s)? == s.choose_named(feature("grip"))?.triangles_on(s)?
+    assert cut.unsure_area() == 0.0
+    assert (try cut.faces_tagged("nobody")).err() == .Some(.NotFound)
+}
+
 const RED: Color = Color { red: 255, green: 0, blue: 0 }
 const BLUE: Color = Color { red: 0, green: 0, blue: 255 }
 const GREEN: Color = Color { red: 0, green: 128, blue: 0 }

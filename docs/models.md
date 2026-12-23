@@ -331,6 +331,7 @@ twice, call `part` twice with the same solid, two ids, and a `place` for each. T
 | `body_gap` | `.Sliding` | The least gap between those bodies, as a fit or as `.Gap(0.3)`. See [below](#parts-that-print-linked-in-one-piece) |
 | `least_contact` | `10.0` | The least area on the bed in mm² |
 | `most_overhang` | none | The largest overhang in mm². With this, more of it fails. Without, more than 1 mm² warns |
+| `bed` | none | The name of a flat face that lies on the bed, such as `.Some(cad.feature("lid").end())`, in place of `print`. [inspect.md](inspect.md#names) says how a face gets a name. Refused when a part of the solid reaches below it |
 | `most_mid_air` | none | How many places may start in the air. With this, more of them fail. Without, any one warns |
 | `relief` | `.No` | `.ByPrinter` makes the first layer narrower, by as much as the printer needs. `.By(0.2)` gives the number |
 

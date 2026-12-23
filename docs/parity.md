@@ -46,13 +46,13 @@ it with every other check.
 | foundation | 0 | 0 | 3 | 0 | 115 | 118 |
 | curves-2d | 1 | 0 | 23 | 0 | 0 | 24 |
 | solids | 0 | 0 | 4 | 0 | 20 | 24 |
-| topology | 0 | 0 | 31 | 0 | 5 | 36 |
+| topology | 5 | 5 | 21 | 0 | 5 | 36 |
 | io | 0 | 0 | 24 | 2 | 8 | 34 |
 | text-projection | 0 | 0 | 7 | 0 | 0 | 7 |
 | implicit | 0 | 0 | 0 | 0 | 4 | 4 |
 | mechanisms | 0 | 0 | 33 | 0 | 0 | 33 |
 | csg-history | 0 | 0 | 120 | 0 | 0 | 120 |
-| All | 1 | 0 | 245 | 2 | 152 | 400 |
+| All | 6 | 5 | 235 | 2 | 152 | 400 |
 <!-- end of counts -->
 
 ## The ledger

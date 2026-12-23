@@ -838,14 +838,14 @@ topology	printing	getCurveType	topology/curveFns	partial	cad.Edge.kind; cad.Edge
 topology	printing	getOrientation	topology/curveFns	done	cad.Edge.is_reversed	case:topology/edge-curves; cad.single faces, edges and corners are tested against a finder	for edges. It compares with the way the edge was found
 topology	printing	interpolateCurve	topology/curveFns	done	cad.Wire.through	case:curves-2d/wire-through-points; cad.wires join, turn into points and run through points	runs through the same points, but between them it is a different curve
 topology	printing	offsetWire2D	topology/curveFns	partial	cad.Drawing.offset; cad.CornerJoin; cad.Loop.inset	case:curves-2d/offset-round; case:curves-2d/offset-bevel; case:curves-2d/offset-miter; case:curves-2d/offset-inward; cad.inset moves lines and arcs, and refuses to erase them	closed outlines, with the kinds arc and intersection. A corner longer than four offsets is cut off, and `Bevel` cuts them all. The kind tangent and open wires are missing
-topology	later	chamferWithEvolution	topology/evolutionFns	missing			there is no list of the faces that changed. Faces keep their numbers through this edit, see cad.Solid.face_numbers and cad.FaceNumber.behind
-topology	later	cutWithEvolution	topology/evolutionFns	missing			there is no list of the faces that changed. Faces keep their numbers through this edit, see cad.Solid.face_numbers and cad.FaceNumber.behind
-topology	later	filletWithEvolution	topology/evolutionFns	missing			there is no list of the faces that changed. Faces keep their numbers through this edit, see cad.Solid.face_numbers and cad.FaceNumber.behind
-topology	later	fuseWithEvolution	topology/evolutionFns	missing			there is no list of the faces that changed. Faces keep their numbers through this edit, see cad.Solid.face_numbers and cad.FaceNumber.behind
-topology	later	intersectWithEvolution	topology/evolutionFns	missing			there is no list of the faces that changed. Faces keep their numbers through this edit, see cad.Solid.face_numbers and cad.FaceNumber.behind
-topology	later	moveFacesWithEvolution	topology/evolutionFns	missing			there is no list of the faces that changed. Faces keep their numbers through this edit, see cad.Solid.face_numbers and cad.FaceNumber.behind
-topology	later	shellWithEvolution	topology/evolutionFns	missing			there is no list of the faces that changed. Faces keep their numbers through this edit, see cad.Solid.face_numbers and cad.FaceNumber.behind
-topology	later	stretchWithEvolution	topology/evolutionFns	missing			there is no list of the faces that changed, and the faces on the side that moves get other numbers
+topology	later	chamferWithEvolution	topology/evolutionFns	missing			there is no list of the faces that changed. cad.Solid.with_new_faces_named tells the new ones, and names tell what became of the others. Faces keep their numbers through this edit, see cad.Solid.face_numbers and cad.FaceNumber.behind
+topology	later	cutWithEvolution	topology/evolutionFns	missing			there is no list of the faces that changed. cad.Solid.with_new_faces_named tells the new ones, and names tell what became of the others. Faces keep their numbers through this edit, see cad.Solid.face_numbers and cad.FaceNumber.behind
+topology	later	filletWithEvolution	topology/evolutionFns	missing			there is no list of the faces that changed. cad.Solid.with_new_faces_named tells the new ones, and names tell what became of the others. Faces keep their numbers through this edit, see cad.Solid.face_numbers and cad.FaceNumber.behind
+topology	later	fuseWithEvolution	topology/evolutionFns	missing			there is no list of the faces that changed. cad.Solid.with_new_faces_named tells the new ones, and names tell what became of the others. Faces keep their numbers through this edit, see cad.Solid.face_numbers and cad.FaceNumber.behind
+topology	later	intersectWithEvolution	topology/evolutionFns	missing			there is no list of the faces that changed. cad.Solid.with_new_faces_named tells the new ones, and names tell what became of the others. Faces keep their numbers through this edit, see cad.Solid.face_numbers and cad.FaceNumber.behind
+topology	later	moveFacesWithEvolution	topology/evolutionFns	missing			there is no list of the faces that changed. cad.Solid.with_new_faces_named tells the new ones, and names tell what became of the others. Faces keep their numbers through this edit, see cad.Solid.face_numbers and cad.FaceNumber.behind
+topology	later	shellWithEvolution	topology/evolutionFns	missing			there is no list of the faces that changed. cad.Solid.with_new_faces_named tells the new ones, and names tell what became of the others. Faces keep their numbers through this edit, see cad.Solid.face_numbers and cad.FaceNumber.behind
+topology	later	stretchWithEvolution	topology/evolutionFns	missing			there is no list of the faces that changed. names tell what became of the faces. Those on the side that moves get other numbers, so cad.Solid.with_new_faces_named counts them as new
 topology	printing	classifyPointOnFace	topology/faceFns	done	cad.Topology.spot_on; cad.FaceSpot	case:topology/face-queries; cad.a drilled plate: the hole is a hollow cylinder with two closed rims	a point above the face is off it. brepjs drops it onto the face first
 topology	printing	faceAxis	topology/faceFns	partial	cad.Face.surface; cad.Surface	case:topology/face-queries; cad.cones, spheres and rings are recognized with their sizes	cylinders, cones and rings of a built part; other turned surfaces, and rings from a file, are missing
 topology	printing	faceCenter	topology/faceFns	done	cad.Face.center	case:topology/face-queries	
@@ -878,31 +878,31 @@ topology	printing	getFaceTags	topology/metadata/faceTagFns	done	cad.Painted.face
 topology	printing	getTagMetadata	topology/metadata/faceTagFns	done	cad.Painted.tag_note	case:topology/colors-and-tags; cad.tags carry notes, and wrong input is refused	text values, read one by one
 topology	printing	setTagMetadata	topology/metadata/faceTagFns	done	cad.Painted.with_tag_note	case:topology/colors-and-tags; cad.tags carry notes, and wrong input is refused	text values, set one by one
 topology	printing	tagFaces	topology/metadata/faceTagFns	done	cad.Painted.with_tag	case:topology/colors-and-tags; cad.a move and a mirror keep colors and tags on their faces; cad.tags carry notes, and wrong input is refused	
-topology	later	getFaceOrigins	topology/metadata/originTrackingFns	missing			no origin that a user sets. cad.FaceNumber.behind gives the number that a face of the second solid has in a result, and tags follow faces
-topology	later	setShapeOrigin	topology/metadata/originTrackingFns	missing			no origin that a user sets. cad.FaceNumber.behind gives the number that a face of the second solid has in a result, and tags follow faces
+topology	later	getFaceOrigins	topology/metadata/originTrackingFns	partial	cad.Solid.names; cad.Solid.choose_named	cad.names stay through moves, rounds, cuts and shells	the faces of one name at a time, and no table of all faces
+topology	later	setShapeOrigin	topology/metadata/originTrackingFns	partial	cad.Solid.named	cad.names stay through moves, rounds, cuts and shells	a name in place of a number
 topology	later	getHashCode	topology/shapeFns	missing			solids can be compared, but have no public hash
 topology	printing	isEqualShape	topology/shapeFns	done	cad.Solid.is_same	case:topology/copies; cad.a summary counts bodies, surfaces, faces, edges and corners	compares points and triangles, because a solid is a value. So a copy is equal too
 topology	printing	isSameShape	topology/shapeFns	done	cad.Solid.is_same	case:topology/copies; cad.a summary counts bodies, surfaces, faces, edges and corners	compares points and triangles, because a solid is a value. So a copy is the same too
-topology	later	createDerivedFaceRef	topology/shapeRef/derivedFaceRefFns	missing			no lasting references to faces, edges or vertices
-topology	later	resolveDerivedFaceRef	topology/shapeRef/derivedFaceRefFns	missing			no lasting references to faces, edges or vertices
-topology	later	createEdgeRef	topology/shapeRef/edgeRefFns	missing			no lasting references to faces, edges or vertices
-topology	later	resolveEdgeRef	topology/shapeRef/edgeRefFns	missing			no lasting references to faces, edges or vertices
-topology	later	isDerivedFaceRef	topology/shapeRef/refResolveFns	missing			no lasting references to faces, edges or vertices
-topology	later	isEdgeRef	topology/shapeRef/refResolveFns	missing			no lasting references to faces, edges or vertices
-topology	later	isFaceRef	topology/shapeRef/refResolveFns	missing			no lasting references to faces, edges or vertices
-topology	later	isLineageRef	topology/shapeRef/refResolveFns	missing			no lasting references to faces, edges or vertices
-topology	later	isVertexRef	topology/shapeRef/refResolveFns	missing			no lasting references to faces, edges or vertices
-topology	later	resolveLineageRef	topology/shapeRef/refResolveFns	missing			no lasting references to faces, edges or vertices
-topology	later	resolveRefIn	topology/shapeRef/refResolveFns	missing			no lasting references to faces, edges or vertices
-topology	later	resolveRefParams	topology/shapeRef/refResolveFns	missing			no lasting references to faces, edges or vertices
-topology	later	defaultScorer	topology/shapeRef/scoring	missing			no lasting references to faces, edges or vertices
-topology	later	assignRoles	topology/shapeRef/shapeRefFns	missing			no lasting references to faces, edges or vertices
-topology	later	captureHint	topology/shapeRef/shapeRefFns	missing			no lasting references to faces, edges or vertices
-topology	later	createRef	topology/shapeRef/shapeRefFns	missing			no lasting references to faces, edges or vertices
-topology	later	resolveRef	topology/shapeRef/shapeRefFns	missing			no lasting references to faces, edges or vertices
-topology	later	updateRoles	topology/shapeRef/shapeRefFns	missing			no lasting references to faces, edges or vertices
-topology	later	createVertexRef	topology/shapeRef/vertexRefFns	missing			no lasting references to faces, edges or vertices
-topology	later	resolveVertexRef	topology/shapeRef/vertexRefFns	missing			no lasting references to faces, edges or vertices
+topology	later	createDerivedFaceRef	topology/shapeRef/derivedFaceRefFns	partial	cad.Solid.with_new_faces_named	case:topology/named-faces; cad.names stay through moves, rounds, cuts and shells	names all new faces of one step after it. Rounds of many edges made in one step have one name together
+topology	later	resolveDerivedFaceRef	topology/shapeRef/derivedFaceRefFns	partial	cad.Solid.named_face; cad.Solid.choose_named	case:topology/named-faces; cad.names stay through moves, rounds, cuts and shells	by the name that the new faces got. The round of one edge out of many made in one step is not told apart
+topology	later	createEdgeRef	topology/shapeRef/edgeRefFns	done	cad.feature; cad.FaceName	case:topology/named-faces; cad.names stay through moves, rounds, cuts and shells	an edge is the pair of names of its two faces
+topology	later	resolveEdgeRef	topology/shapeRef/edgeRefFns	partial	cad.Solid.named_edges; cad.Topology.edges_between	case:topology/named-faces; cad.names stay through moves, rounds, cuts and shells; cad.a flush neighbor joins a face, and its surface stays	gives every edge where both faces meet. brepjs picks the one that is most like the old edge
+topology	later	isDerivedFaceRef	topology/shapeRef/refResolveFns	missing			new faces have a cad.FaceName like all others, so there is nothing to ask
+topology	later	isEdgeRef	topology/shapeRef/refResolveFns	missing			an edge is a pair of cad.FaceName, so there is nothing to ask
+topology	later	isFaceRef	topology/shapeRef/refResolveFns	missing			names of faces are a type of their own, cad.FaceName, so there is nothing to ask
+topology	later	isLineageRef	topology/shapeRef/refResolveFns	missing			names cannot be saved to a file and read back
+topology	later	isVertexRef	topology/shapeRef/refResolveFns	missing			faces and edges have names that last, corners have none. See docs/design.md
+topology	later	resolveLineageRef	topology/shapeRef/refResolveFns	missing			names cannot be saved to a file and read back
+topology	later	resolveRefIn	topology/shapeRef/refResolveFns	missing			names cannot be saved to a file and read back
+topology	later	resolveRefParams	topology/shapeRef/refResolveFns	missing			names cannot be saved to a file and read back
+topology	later	defaultScorer	topology/shapeRef/scoring	missing			a name has no hint of the shape, as nothing is guessed. See cad.Solid.named_face
+topology	later	assignRoles	topology/shapeRef/shapeRefFns	done	cad.Solid.named; cad.FaceName.start; cad.FaceName.end; cad.FaceName.side	case:topology/named-faces; cad.a name leads to the same face at every size; cad.a feature made in several steps has no start, end or sides	for all sweeps and primitives, by the way they were made and not by the direction that a face looks. A ball has one name for all of it
+topology	later	captureHint	topology/shapeRef/shapeRefFns	missing			a name has no hint of the shape, as nothing is guessed. See cad.Solid.named_face
+topology	later	createRef	topology/shapeRef/shapeRefFns	done	cad.feature; cad.FaceName; cad.FaceName.end; cad.FaceName.side	case:topology/named-faces; cad.a name leads to the same face at every size	a name of the feature and a part of it. It has no hint of the shape, as nothing is guessed
+topology	later	resolveRef	topology/shapeRef/shapeRefFns	done	cad.Solid.named_face; cad.Solid.named_surface; cad.Solid.choose_named	case:topology/named-faces; case:topology/named-face-in-two-pieces; case:topology/named-face-gone; cad.a face that vanishes with a size is gone, and never another one; cad.a slot splits a face and leaves its surface	never takes a face that only looks alike. A face in pieces or without a triangle left is an error
+topology	later	updateRoles	topology/shapeRef/shapeRefFns	done	cad.Solid.named	case:topology/named-faces; cad.names stay through moves, rounds, cuts and shells; cad.names through offsets, drafts, stretches and bodies	there is nothing to call: names go along with every edit. `offset` and `thicken` drop them
+topology	later	createVertexRef	topology/shapeRef/vertexRefFns	missing			faces and edges have names that last, corners have none. See docs/design.md
+topology	later	resolveVertexRef	topology/shapeRef/vertexRefFns	missing			faces and edges have names that last, corners have none. See docs/design.md
 topology	printing	getBounds	topology/topologyQueryFns	done	cad.Solid.bounds; cad.Bounds	case:topology/measurements	
 topology	printing	getCompSolids	topology/topologyQueryFns	missing			there are no solids that share a face. Parts are a list
 topology	printing	getEdges	topology/topologyQueryFns	done	cad.Topology.edges	case:topology/neighbors; cad.a box has 6 faces, 12 edges and 8 corners, found by direction, plane, size and place	a round face has no seam edge

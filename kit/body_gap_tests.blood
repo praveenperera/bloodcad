@@ -4,7 +4,7 @@ namespace kit
 fn body_row(options: PartOptions) -> Vec<Check> needs { std.tasks.Tasks } fails { Error, cad.ShapeError } {
     let row = cad.union(walls((0.0, 10.0), (0.0, 10.0), (0.0, 5.0))?, walls((10.1, 20.0), (0.0, 10.0), (0.0, 5.0))?)?
     let design = Design.new(Printer.unmeasured())
-    let _ = design.part("row", cad.union(row, walls((25.0, 30.0), (0.0, 10.0), (0.0, 3.0))?)?, PartOptions { bodies: 3, print: cad.Affine.turn_x(180.0), ..options })?
+    let _ = design.part("row", cad.union(row, walls((25.0, 30.0), (0.0, 10.0), (0.0, 3.0))?)?, PartOptions { bodies: 3, print: cad.Affine.turn_x(180.0), ..options.clone() })?
     checks_of(design)?
 }
 

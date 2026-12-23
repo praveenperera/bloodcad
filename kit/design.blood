@@ -8,6 +8,9 @@ pub struct PartOptions {
     /// Turns the part from the way it was modeled to the way it prints. Its height does not matter, since the
     /// lowest point always goes to the bed
     pub print: cad.Affine = cad.Affine.identity()
+    /// The flat face that lies on the bed, by its name from `cad.Solid.named`, in place of `print`. Nothing of the part may
+    /// reach below it
+    pub bed: Option<cad.FaceName> = .None
     /// Moves the part from where it was modeled to its place in the finished object
     pub place: cad.Affine = cad.Affine.identity()
     /// Where the origin of the part goes on its plate, seen from the middle of the bed. It is on plate 1, unless
@@ -118,6 +121,9 @@ fails { Error, cad.ShapeError } {
     }
     let apart = d.printer.gap(options.body_gap)
     if options.body_gap == .Press || !(apart >= 0.0 && apart <= cad.REACH) { fail problem(.BadModel, id, "`body_gap` is 0 or more, and not `.Press`, since bodies that print together have to come apart") }
+    if options.bed.is_some() && !leaves_all(options.print) { fail problem(.BadModel, id, "give `print` or `bed`, as each says which way the part prints") }
+    // the rest of the way knows only `print`, so no step can forget the bed
+    let options = if options.bed is .Some(name) { PartOptions { print: laid_on(id, solid, name)?, bed: .None, ..options.clone() } } else { options.clone() }
     for map in [options.print, options.place] {
         let _ = pose(map) catch { print.Error { .. } => fail problem(.BadModel, id, "`print` and `place` may only turn and move. To mirror or stretch, use `Solid.moved` first") }
     }

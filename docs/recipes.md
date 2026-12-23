@@ -54,6 +54,38 @@ fn slotted() -> cad.Solid fails { cad.ShapeError, cad.DrawingError } {
 }
 ```
 
+## A part that finds its faces at every size
+
+A model often needs a face that an earlier step made: to round where a wall meets a plate, or to put a peg on that wall. Give
+each feature a name while it is a solid of its own, and ask for the face by that name. It is the same face when the width,
+the number of holes or the corners change:
+
+```blood
+/// A bracket: a plate with a row of holes, a wall with a rounded foot, and a peg on the wall
+fn bracket(width: f64, holes: u64, corner: f64) -> cad.Solid fails { cad.ShapeError, cad.FeatureError, cad.FaceNameError } {
+    let outline = cad.Loop.rounded_rectangle(width, 40.0, corner)?
+    let plate = cad.extrude(cad.Profile.new(outline)?, 5.0)?.named("plate")?
+    // each feature gets its name while it is a solid of its own
+    let wall = cad.box(width - 2.0 * corner - 4.0, 6.0, 31.0, .Corner(cad.v3(2.0 + corner - width / 2.0, 10.0, 4.0)))?.named("wall")?
+    let part = cad.union(plate, wall)?
+    let foot = part.named_edges(cad.feature("wall").side(0, 4), cad.feature("plate").end())?
+    let part = cad.fillet(part, foot, 3.0)?.with_new_faces_named("foot", part)?
+    let tools: Vec<cad.Solid> = []
+    for i in 0..holes {
+        let x = ((i.to_f64() + 0.5) / holes.to_f64() - 0.5) * (width - 10.0)
+        tools.push(cad.cylinder(2.5, 7.0, .{ at: cad.v3(x, -8.0, -1.0) })?.named("holes")?)
+    }
+    let part = cad.cut_all(part, tools)?
+    // the peg starts 1 mm inside of the wall, wherever the front of the wall is
+    let cad.Surface.Flat { through, outward } = part.named_surface(cad.feature("wall").side(0, 4))? else { fail cad.FeatureError.NotFlat }
+    let peg = cad.cylinder(4.0, 13.0, .{ at: cad.v3(0.0, through.y + 1.0, 25.0), axis: outward })?.named("peg")?
+    cad.union(part, peg)?
+}
+```
+
+With a corner of 0 the plate has 4 sides in place of 8. `cad.feature("plate").side(0, 8)` then fails with `OtherSides`, and leads to
+no other side. [inspect.md](inspect.md#names) says what else a name can answer.
+
 ## A round part
 
 `revolve` turns one half of the cross section around the z axis. In the drawing, x is the distance from that axis and y
