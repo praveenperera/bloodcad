@@ -1,18 +1,5 @@
 namespace kit
 
-/// The space that a printer can print in, in millimeters
-@derive(Copy) pub struct Bed { priv width: f64, priv depth: f64, priv height: f64 }
-
-/// Reads the size of a printer
-pub fn Bed.new(width: f64, depth: f64, height: f64) -> Bed fails { Error } {
-    for size in [width, depth, height] {
-        if !(size > 0.0 && size <= print.MAX_DISTANCE) { fail problem(.BadModel, "bed", "its width, depth and height must be above 0 mm") }
-    }
-    Bed { width, depth, height }
-}
-/// 256 x 256 mm, and 256 mm high
-pub fn Bed.standard() -> Bed { Bed { width: 256.0, depth: 256.0, height: 256.0 } }
-
 /// How a part prints, where it goes, and what its checks allow
 pub struct PartOptions {
     /// Plates count from 1, and none may be left out
@@ -32,6 +19,18 @@ pub struct PartOptions {
     /// The largest area that hangs over in mm2. More than this fails. Without a limit, more than
     /// `SMALL_OVERHANG` only warns
     pub most_overhang: Option<f64> = .None
+    /// Cuts a step around the first layer, which a printer squeezes wider than the rest
+    pub relief: Relief = .No
+}
+
+/// How much narrower the first layer of a part is on each side
+@derive(Copy) pub enum Relief {
+    /// As modeled. Many slicers narrow the first layer on their own, and doing it twice is too much
+    No
+    /// What the printer needs
+    ByPrinter
+    /// A number in millimeters
+    By(f64)
 }
 
 /// The name of a part, to say how it fits with others
@@ -42,6 +41,10 @@ pub struct PartName { priv id: str }
 /// A part, already turned the way it prints
 struct Piece {
     id: str
+    /// The part before the relief of its first layer, whose small step needs no support
+    whole: cad.Solid
+    /// How much narrower its first layer is on each side
+    relief: Option<f64>
     /// Lies on z = 0
     lying: cad.Solid
     /// Where it goes in the finished object
@@ -62,19 +65,26 @@ struct Piece {
     /// Moves the second part before measuring. Without this, the gap between parts that rest on each other is
     /// zero. Give the way the part comes off, far enough to clear its seat and short enough to stay in the gap
     pub pull: cad.V3 = cad.ORIGIN
+    /// Whether the gap is in a round hole with a diameter from `Printer.hole`, which adds half of the hole
+    /// allowance to it
+    pub hole: bool = false
 }
 
 /// A wanted gap between two parts of the finished object
-struct Clearance { first: str, second: str, gap: f64, within: f64, pull: cad.V3 }
+///
+/// Below zero, the parts are pressed together and overlap by that much
+struct Clearance { first: str, second: str, gap: f64, within: f64, pull: cad.V3, fit: Fit, allowance: f64 }
+
+fn Clearance.is_pressed(c: Clearance) -> bool { c.gap <= 0.0 || c.fit == .Press }
 
 /// Named parts, and how they fit
 ///
 /// Files list the parts by plate, and then in the order of the calls to `part`. Keep that order when sizes
 /// change, and put a part that a switch turns off after all others
-pub struct Design { priv bed: Bed, priv pieces: Vec<Piece>, priv clearances: Vec<Clearance> }
+pub struct Design { priv printer: Printer, priv pieces: Vec<Piece>, priv clearances: Vec<Clearance> }
 
-/// A design without parts
-pub fn Design.new(bed: Bed = Bed.standard()) -> Design { Design { bed, pieces: [], clearances: [] } }
+/// A design without parts, for the printer that `Model.build` gets
+pub fn Design.new(printer: Printer) -> Design { Design { printer: printer.clone(), pieces: [], clearances: [] } }
 
 /// Adds a part
 ///
@@ -93,10 +103,22 @@ fails { Error, cad.ShapeError } {
     }
     let turned = solid.moved(options.print)?
     let drop = cad.Affine.shift(cad.v3(0.0, 0.0, -turned.bounds().low.z))
+    let whole = turned.moved(drop)?
     let to_bed = options.print.then(drop)
     let assemble = pose(undone(to_bed).then(options.place)) catch { print.Error { reason, .. } => fail problem(.BadModel, id, reason) }
+    let (layer, inset) = d.printer.first_layer()
+    let relief: Option<f64> = match options.relief {
+        .No => .None
+        .ByPrinter => .Some(inset)
+        .By(mm) => .Some(mm)
+    }
+    if relief is .Some(by) && !(by > 0.0 && by <= 1.0) { fail problem(.BadModel, id, "the relief of its first layer is above 0 and up to 1 mm") }
+    let (lying, placed) = if relief is .Some(by) {
+        let narrow = relieved(id, whole, layer, by)?
+        (narrow.clone(), narrow.moved(undone(to_bed).then(options.place))?)
+    } else { (whole.clone(), solid.moved(options.place)?) }
     d.pieces.push(Piece {
-        id: id.clone(), lying: turned.moved(drop)?, placed: solid.moved(options.place)?, assemble,
+        id: id.clone(), whole, relief, lying, placed, assemble,
         plate: options.plate, spot: options.spot, bodies: options.bodies,
         least_contact: options.least_contact, most_overhang: options.most_overhang,
     })
@@ -105,14 +127,19 @@ fails { Error, cad.ShapeError } {
 fn Design.has(d: Design, id: str) -> bool { d.pieces.any { p => p.id == id } }
 
 /// Asks for a gap between two parts of the finished object, measured as the shortest distance
-pub fn Design.clearance(mut d: Design, first: PartName, second: PartName, gap: f64, options: ClearanceOptions = ClearanceOptions {})
+///
+/// The gap is that of the printer for a class such as `.Sliding`, or a number as in `.Gap(0.2)`. Parts with the
+/// class `.Press` or a gap below zero may overlap by that much, but nowhere deeper
+pub fn Design.clearance(mut d: Design, first: PartName, second: PartName, fit: Fit, options: ClearanceOptions = ClearanceOptions {})
 fails { Error } {
+    let gap = d.printer.gap(fit)
     let names = "${first.id}, ${second.id}"
     if first.id == second.id || !d.has(first.id) || !d.has(second.id) { fail problem(.BadModel, names, "a clearance is between two different parts of one design") }
-    if !(gap > 0.0 && gap <= cad.REACH && options.within >= 0.0 && options.within < gap && options.pull.in_reach()) {
-        fail problem(.BadModel, names, "a clearance must be above 0 mm, and may only be off by less than that")
-    }
-    d.clearances.push(Clearance { first: first.id.clone(), second: second.id.clone(), gap, within: options.within, pull: options.pull })
+    if !(gap.abs() <= cad.REACH && options.within >= 0.0 && options.pull.in_reach()) { fail problem(.BadModel, names, "its clearance has a number that is out of reach") }
+    let allowance = if options.hole { d.printer.hole(0.0) / 2.0 } else { 0.0 }
+    let c = Clearance { first: first.id.clone(), second: second.id.clone(), gap: gap + allowance, within: options.within, pull: options.pull, fit, allowance }
+    if !c.is_pressed() && c.within >= c.gap { fail problem(.BadModel, names, "a clearance of ${plain(c.gap)} mm may only be off by less than that") }
+    d.clearances.push(c)
 }
 
 /// The parts by plate, in the order of the files. Refuses a plate without parts

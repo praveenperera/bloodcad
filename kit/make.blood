@@ -8,6 +8,8 @@ pub struct PartFact {
     /// Volume in mm3
     pub volume: f64
     pub triangles: u64
+    /// How much narrower the first layer is on each side, for a part with `relief`
+    pub relief: Option<f64>
 }
 
 /// A model built with one set of values, with the result of every check
@@ -15,6 +17,7 @@ pub struct Made {
     priv variant: Option<str>
     priv specs: Vec<Spec>
     priv values: Map<str, Value>
+    priv printer: Printer
     /// By plate, in the order of the files. Also there when a check failed, since that is when somebody looks
     priv pieces: Vec<Piece>
     priv verdict: Verdict
@@ -32,38 +35,38 @@ pub fn Made.checks(m: Made) -> [Check] {
 /// The parts by plate, in the order of the files
 pub fn Made.parts(m: Made) -> Vec<PartFact> {
     [
-        PartFact { id: p.id.clone(), plate: p.plate, size: p.lying.bounds().size(), volume: p.lying.volume(), triangles: p.lying.triangle_count() }
+        PartFact { id: p.id.clone(), plate: p.plate, size: p.lying.bounds().size(), volume: p.lying.volume(), triangles: p.lying.triangle_count(), relief: p.relief }
         for p in m.pieces
     ]
 }
 
 /// Builds and checks a model in a test, with values such as `width=80`
-pub fn make<M: Model>(values: [str]) -> Made needs { std.tasks.Tasks } fails { Error, Problems } {
+pub fn make<M: Model>(values: [str], printer: Printer = Printer.unmeasured()) -> Made needs { std.tasks.Tasks } fails { Error, Problems } {
     let args: Vec<str> = ["check"]
     for v in values { args.push(v.clone()) }
     let .Check(source) = Command.parse(args)? else { fail problem(.Usage, "values", "these are not values") }
-    if source.file.is_some() || source.only.is_some() { fail problem(.Usage, "values", "a test gives values such as width=80") }
+    if source.file.is_some() || source.only.is_some() || source.printer.is_some() { fail problem(.Usage, "values", "a test gives values such as width=80") }
     let declared = Declared.of<M>()?
     // without a file there is one choice
     let choices = declared.choices(M.id(), source, NO_SHEET)?
-    make_choice<M>(declared, choices[0])?
+    make_choice<M>(declared, choices[0], printer)?
 }
 
-fn make_choice<M: Model>(declared: Declared, choice: Choice) -> Made needs { std.tasks.Tasks } fails { Error } {
-    let design = shaped<M>(declared, choice.values)?
+fn make_choice<M: Model>(declared: Declared, choice: Choice, printer: Printer) -> Made needs { std.tasks.Tasks } fails { Error } {
+    let design = shaped<M>(declared, choice.values, printer)?
     let pieces: Vec<Piece> = []
     for plate in design.plates()? { for p in plate { pieces.push(p.clone()) } }
     let verdict = design.judge(M.id()) catch {
         Error { kind, subject, reason } => fail Error { kind, subject, reason }
         e => fail problem(.NoShape, M.id(), "a check could not move or compare the parts: ${why(e)}")
     }
-    Made { variant: choice.variant.clone(), specs: declared.specs.clone(), values: choice.values.clone(), pieces, verdict }
+    Made { variant: choice.variant.clone(), specs: declared.specs.clone(), values: choice.values.clone(), printer: printer.clone(), pieces, verdict }
 }
 
 /// Builds the parts. When a shape fails, looks for the value that breaks it
-fn shaped<M: Model>(declared: Declared, values: Map<str, Value>) -> Design fails { Error } {
+fn shaped<M: Model>(declared: Declared, values: Map<str, Value>, printer: Printer) -> Design fails { Error } {
     let model = declared.fill<M>(values)?
-    model.build() catch {
+    model.build(printer) catch {
         Error { kind, subject, reason } => fail Error { kind, subject, reason }
         e => {
             let changed = [s.clone() for s in declared.specs if (values.lookup(s.name) ?? s.range.default()) != s.range.default()]
@@ -71,7 +74,7 @@ fn shaped<M: Model>(declared: Declared, values: Map<str, Value>) -> Design fails
             for s in changed {
                 let others = values.clone()
                 others.insert(s.name.clone(), s.range.default())
-                let works: Option<Design> = try declared.fill<M>(others)?.build()
+                let works: Option<Design> = try declared.fill<M>(others)?.build(printer)
                 if works.is_some() { blamed.push("${s.name} at its default, ${s.range.show(s.range.default())}") }
             }
             let hint = if !blamed.is_empty() { "It works with ${std.text.join(blamed, ", or with ")}" }

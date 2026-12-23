@@ -54,6 +54,8 @@ pub struct Check {
     pub unit: str
     /// What it means and what may help, for a person to read
     pub text: str
+    /// The class of a clearance that did not ask for a number
+    pub fit: Option<Fit> = .None
 }
 
 /// Faces that lean less than this from level count as hanging over. Slopes of 45 degrees do not
@@ -79,7 +81,7 @@ fn Design.judge(d: Design, id: str) -> Verdict needs { std.tasks.Tasks } fails {
     let checks: Vec<Check> = []
     let meshes: Map<str, print.Mesh> = Map.new()
     // files round every point, so all checks look at the rounded parts
-    let filed = Design { bed: d.bed, pieces: [], clearances: d.clearances.clone() }
+    let filed = Design { printer: d.printer.clone(), pieces: [], clearances: d.clearances.clone() }
     for p in d.pieces {
         if p.filed(mut checks)? is .Some(Filed { piece, mesh }) {
             meshes.insert(p.id.clone(), mesh)
@@ -89,15 +91,15 @@ fn Design.judge(d: Design, id: str) -> Verdict needs { std.tasks.Tasks } fails {
     let plates = filed.plates()?
     let spots: Vec<Vec<cad.V2>> = []
     for parts in plates {
-        let on_it = arrange(parts, d.bed)
-        for i in 0..parts.len() { parts[i].check_lying(on_it[i], d.bed, mut checks)? }
+        let on_it = arrange(parts, d.printer.bed())
+        for i in 0..parts.len() { parts[i].check_lying(on_it[i], d.printer.bed(), mut checks)? }
         check_plate(parts, on_it, mut checks)?
         spots.push(on_it)
     }
     filed.check_overlaps(mut checks)?
     for c in filed.clearances { checks.push(filed.measure(c)?) }
     if checks.any({ c => c.outcome == .Failed }) { return .Bad(checks) }
-    let project = project_of(id, d.bed, plates, spots, meshes) catch { print.Error { kind, subject, reason } => fail from_print(print.Error { kind, subject, reason }) }
+    let project = project_of(id, d.printer.bed(), plates, spots, meshes) catch { print.Error { kind, subject, reason } => fail from_print(print.Error { kind, subject, reason }) }
     .Good { project, checks }
 }
 
@@ -211,9 +213,9 @@ fn Piece.check_lying(p: Piece, spot: cad.V2, bed: Bed, mut checks: Vec<Check>) f
         kind: .Contact, outcome: if contact >= p.least_contact { .Passed } else { .Failed }, parts: name.clone(), measured: .Some(contact),
         at_least: .Some(p.least_contact), at_most: .None, unit: "mm2", text: "lies on the bed. `print` turns a part onto a flat side",
     })
-    let hanging = settled(p.lying.overhang(OVERHANG_DEGREES)?)
+    let hanging = settled(p.whole.overhang(OVERHANG_DEGREES)?)
     let most = p.most_overhang ?? SMALL_OVERHANG
-    let where = if overhang_box(p.lying) is .Some(box) { " Those faces lie ${inside(box)}" } else { "" }
+    let where = if overhang_box(p.whole) is .Some(box) { " Those faces lie ${inside(box)}" } else { "" }
     checks.push(Check {
         kind: .Overhang, outcome: if hanging <= most { .Passed } else if p.most_overhang.is_some() { .Failed } else { .Warned },
         parts: name, measured: .Some(hanging), at_least: .None, at_most: .Some(most), unit: "mm2",

@@ -38,9 +38,11 @@ fails { Error, Problems, std.sys.IoError } {
         .Export { folder, values } => (values, Option<str>.Some(folder))
     }
     let sheet = if values.file is .Some(path) { Sheet.read(path)? } else { NO_SHEET }
+    let printer = if values.printer is .Some(path) { Printer.read(path)? } else { Printer.unmeasured() }
     let all: Vec<Made> = []
     // every variant is built and checked before the first file is written
-    for choice in declared.choices(M.id(), values, sheet)? { all.push(make_choice<M>(declared, choice) catch { Error { kind, subject, reason } => fail in_variant(Error { kind, subject, reason }, choice.variant) }) }
+    for choice in declared.choices(M.id(), values, sheet)? { all.push(make_choice<M>(declared, choice, printer) catch { Error { kind, subject, reason } => fail in_variant(Error { kind, subject, reason }, choice.variant) }) }
+    if !json { std.sys.Stdio.write_out(printer.line())? }
     if !json { for m in all { std.sys.Stdio.write_out(m.text(M.id()))? } }
     let good = !all.any { m => !m.passed() }
     if !good {

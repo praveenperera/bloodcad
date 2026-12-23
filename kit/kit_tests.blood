@@ -14,14 +14,14 @@ impl Model for Shelf {
             legs: d.switch("legs", .{ default: true, about: "with a leg of its own" }),
         }
     }
-    fn build(s: Shelf) -> Design fails { Error, cad.ShapeError } {
+    fn build(s: Shelf, printer: Printer) -> Design fails { Error, cad.ShapeError } {
         if s.holes.to_f64() * 10.0 > s.width { fail bad_combination("holes", "each takes 10 mm of the width") }
         let plate = slab(s.width, 20.0, 4.0, 0.0)?
         for i in 0..s.holes {
             let x = 10.0 * (i.to_f64() - (s.holes.to_f64() - 1.0) / 2.0)
             plate = cad.cut(plate, cad.box(6.0, 6.0, 6.0, .Center(cad.v3(x, 0.0, 2.0)))?)?
         }
-        let design = Design.new()
+        let design = Design.new(printer)
         let _ = design.part("plate", plate)?
         if s.legs {
             // no box is flat enough for a full turn, so this fails for a lean that is too small to cut
@@ -110,7 +110,7 @@ impl Model for Twice {
         let _ = d.switch("size", .{ default: true, about: "first" })
         Twice { a: d.length("size", .{ default: 1.0, min: 1.0, max: 2.0, about: "second" }) }
     }
-    fn build(t: Twice) -> Design fails { Error, cad.ShapeError } { Design.new() }
+    fn build(t: Twice, printer: Printer) -> Design fails { Error, cad.ShapeError } { Design.new(printer) }
 }
 /// A default outside of the range
 @derive(Copy) struct Outside { a: u64 }
@@ -118,7 +118,7 @@ impl Model for Outside {
     fn id() -> str { "outside" }
     fn about() -> str { "a mistake" }
     fn read(mut d: Dimensions) -> Outside { Outside { a: d.count("size", .{ default: 9, min: 1, max: 2, about: "too many" }) } }
-    fn build(t: Outside) -> Design fails { Error, cad.ShapeError } { Design.new() }
+    fn build(t: Outside, printer: Printer) -> Design fails { Error, cad.ShapeError } { Design.new(printer) }
 }
 /// A range that follows another value, and no parts
 @derive(Copy) struct Moving { a: f64, b: f64 }
@@ -129,7 +129,7 @@ impl Model for Moving {
         let a = d.length("outer", .{ default: 10.0, min: 1.0, max: 20.0, about: "outside" })
         Moving { a, b: d.length("inner", .{ default: 1.0, min: 1.0, max: a, about: "inside" }) }
     }
-    fn build(t: Moving) -> Design fails { Error, cad.ShapeError } { Design.new() }
+    fn build(t: Moving, printer: Printer) -> Design fails { Error, cad.ShapeError } { Design.new(printer) }
 }
 
 test "a model with wrong declarations is refused" {

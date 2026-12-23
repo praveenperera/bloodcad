@@ -1,0 +1,140 @@
+namespace kit
+
+const PROFILE_TEXT: str = "{\"format\": \"kit-printer\", \"version\": 1, \"name\": \"shop, PLA\", \"bed_mm\": {\"width\": 180, \"depth\": 170, \"height\": 160}, \"fits_mm\": {\"press\": -0.05, \"snug\": 0.05, \"sliding\": 0.15, \"loose\": 0.4}, \"hole_allowance_mm\": 0.3, \"first_layer\": {\"relief_mm\": 0.25, \"height_mm\": 0.3}}"
+
+/// A plate with a round hole for a pin, where both the fit and the hole come from the printer
+@derive(Copy) struct Pinned { fit: Fit, relief: bool }
+impl Model for Pinned {
+    fn id() -> str { "pinned" }
+    fn about() -> str { "a pin in a plate" }
+    fn read(mut d: Dimensions) -> Pinned {
+        Pinned {
+            fit: d.fit("fit", .{ default: .Sliding, about: "of the pin in the plate" }),
+            relief: d.switch("relief", .{ default: false, about: "step around the first layer" }),
+        }
+    }
+    fn build(p: Pinned, printer: Printer) -> Design fails { Error, cad.ShapeError } {
+        let d = Design.new(printer)
+        let hole = cad.cylinder(printer.hole(8.0 + 2.0 * printer.gap(p.fit)) / 2.0, 12.0, .{ at: cad.v3(0.0, 0.0, -1.0) })?
+        let plate = d.part("plate", cad.cut(cad.box(20.0, 30.0, 10.0, .Center(cad.v3(0.0, 0.0, 5.0)))?, hole)?, .{ relief: if p.relief { .ByPrinter } else { .No } })?
+        let pin = d.part("pin", cad.cylinder(4.0, 10.0)?)?
+        d.clearance(plate, pin, p.fit, .{ hole: true })?
+        d
+    }
+}
+fn clearance_of(m: Made) -> Check { [c.clone() for c in m.checks() if c.kind == .Clearance][0].clone() }
+
+test "a class of fit takes its gap from the printer, and the report names both" {
+    provide { std.tasks.PoolTasks } {
+        // 0.2 mm for sliding, and half of the 0.2 mm that a hole shrinks
+        let plain = make<Pinned>([])?
+        let c = clearance_of(plain)
+        assert plain.passed() && c.fit == .Some(Fit.Sliding) && ((c.measured ?? 0.0) - 0.3).abs() < 0.02 && c.at_most == .Some(0.32)
+        assert c.text == "wanted 0.2 mm for a sliding fit, and 0.1 mm for a hole that prints too small"
+        let line = plain.text("pinned")
+        assert line.contains("  ok   clearance plate, pin: ") && line.contains(" mm (must be 0.28 to 0.32), sliding\n")
+        let measured = Printer.parse(PROFILE_TEXT)?
+        for (value, gap) in [("fit=loose", 0.55f64), ("fit=sliding", 0.3), ("fit=snug", 0.2), ("fit=press", 0.1)] {
+            let m = make<Pinned>([value.clone()], measured)?
+            assert m.passed() && ((clearance_of(m).measured ?? 0.0) - gap).abs() < 0.02
+        }
+        std.test.assert_eq("tight", refusals<Pinned>(["fit=tight"])[0].1, "fit: \"tight\" is not a fit, which is press, snug, sliding or loose")
+    }
+}
+
+test "a profile replaces defaults, and what it leaves out stays marked" {
+    let p = Printer.parse(PROFILE_TEXT)?
+    assert p.gap(.Press) == -0.05 && p.gap(.Loose) == 0.4 && p.gap(.Gap(0.7)) == 0.7 && p.hole(5.0) == 5.3
+    assert p.bed().size().y == 170.0 && p.first_layer() == (0.3, 0.25)
+    std.test.assert_eq("whole", p.line(), "printer: shop, PLA\n")
+    let part = Printer.parse("{\"format\": \"kit-printer\", \"version\": 1, \"hole_allowance_mm\": 0.1}")?
+    assert part.gap(.Sliding) == Printer.unmeasured().gap(.Sliding)
+    let entry = part.entry()
+    assert [v.name.clone() for v in entry.values if v.from == "profile"] == ["hole_allowance_mm"] && entry.values.len() == 10
+    assert part.line().contains("Defaults that nobody has measured: bed_mm.width") && !part.line().contains("hole_allowance_mm")
+    assert Printer.unmeasured().line().contains("Nobody has measured them on your printer")
+}
+
+test "a broken profile is refused with the place of the fault" {
+    for (inside, message) in [
+        ("\"fits_mm\": {\"tight\": 0.1}", "it has \"fits_mm.tight\", which is no part of a printer profile"),
+        ("\"fits_mm\": {\"snug\": 0.25}", "the gap for sliding, 0.2 mm, is smaller than for snug, 0.25 mm. Give all four fits"),
+        ("\"fits_mm\": {\"snug\": 0}", "\"fits_mm.snug\" is 0, outside its range from 0.01 to 2 mm"),
+        ("\"hole_allowance_mm\": \"0.2\"", "\"hole_allowance_mm\" is not a number"),
+        ("\"bed_mm\": {\"width\": 25.6, \"width\": 256}", "\"bed_mm\" has \"width\" twice"),
+        ("\"bed_mm\": 256", "\"bed_mm\" is not an object in braces"),
+        ("\"nozzle\": 0.4", "it has \"nozzle\", which is no part of a printer profile"),
+        ("\"version\": 2", "it has another version. This program reads version 1"),
+    ] {
+        let e = (try Printer.parse("{\"format\": \"kit-printer\", $inside}")).err()
+        let said = if e is .Some(e) { e.reason.clone() } else { "accepted" }
+        std.test.assert_eq(inside, said, message)
+    }
+    assert (try Printer.parse("{\"version\": 1}")).is_err() && (try Printer.parse("{\"format\": \"other\"}")).is_err()
+}
+
+/// A square peg that is wider than its square hole by twice `over`
+fn pressed(over: f64, fit: Fit) -> Vec<Check> needs { std.tasks.Tasks } fails { Error, cad.ShapeError } {
+    let d = Design.new(Printer.unmeasured())
+    let plate = d.part("plate", cad.cut(block(30.0, 30.0, 10.0, cad.ORIGIN)?, block(10.0, 10.0, 12.0, cad.ORIGIN)?)?)?
+    let peg = d.part("peg", block(10.0 + 2.0 * over, 10.0 + 2.0 * over, 10.0, cad.ORIGIN)?)?
+    d.clearance(plate, peg, fit)?
+    found(d)?
+}
+
+test "pressed parts may overlap as far as the model says, and no deeper" {
+    provide { std.tasks.PoolTasks } {
+        // 0 for the class, and 0.02 to either side
+        assert pressed(0.0, .Press)?.is_empty() && pressed(0.015, .Press)?.is_empty()
+        assert pressed(0.05, .Gap(-0.05))?.is_empty()
+        let loose = pressed(0.02, .Gap(-0.05))?
+        assert loose.len() == 1 && is_fault(loose[0], .Clearance, .Failed, -0.02)
+        assert loose[0].text == "wanted an overlap of 0.05 mm"
+        let tight = pressed(0.1, .Gap(-0.05))?
+        assert tight.len() == 2 && is_fault(tight[0], .Overlap, .Failed, 0.1) && tight[0].unit == "mm" && tight[0].at_most == .Some(0.07)
+        assert is_fault(tight[1], .Clearance, .Failed, -0.1)
+        // a round pin, whose facets count too
+        let d = Design.new(Printer.unmeasured())
+        let plate = d.part("plate", cad.cut(block(30.0, 30.0, 10.0, cad.ORIGIN)?, cad.cylinder(5.0, 12.0, .{ centered: true })?)?)?
+        let pin = d.part("pin", cad.cylinder(5.1, 10.0, .{ centered: true })?)?
+        d.clearance(plate, pin, .Gap(-0.1))?
+        assert found(d)?.is_empty()
+        // the same two parts without that wish
+        let d = Design.new(Printer.unmeasured())
+        for (id, s) in [("plate", block(30.0, 30.0, 10.0, cad.ORIGIN)?), ("peg", block(10.0, 10.0, 10.0, cad.ORIGIN)?)] { let _ = d.part(id, s)? }
+        assert found(d)?[0].kind == .Overlap
+    }
+}
+
+/// The volume that the relief of 0.15 mm takes from a first layer of 0.2 mm
+fn taken(s: cad.Solid) -> f64 fails { Error, cad.ShapeError } { s.volume() - relieved("thing", s, 0.2, 0.15)?.volume() }
+
+test "relief narrows only the first layer, around holes and corners too" {
+    let base = cad.box(20.0, 10.0, 5.0)?
+    assert (taken(base)? - 0.2 * (200.0 - 19.7 * 9.7)).abs() < 1e-9
+    // a square hole gets wider at the bed
+    let holed = cad.cut(base, cad.box(4.0, 4.0, 9.0, .Corner(cad.v3(3.0, 3.0, -2.0)))?)?
+    assert (taken(holed)? - 0.2 * (200.0 - 19.7 * 9.7 + 4.3 * 4.3 - 16.0)).abs() < 1e-9
+    // two feet, and a rib between them that starts above the bed
+    let bridge = cad.cut(base, cad.box(10.0, 20.0, 2.0, .Corner(cad.v3(5.0, -5.0, -1.0)))?)?
+    assert (taken(bridge)? - 2.0 * 0.2 * (50.0 - 4.7 * 9.7)).abs() < 1e-9
+    // a chamfer of 0.1 mm at a corner vanishes in the relief
+    let chamfered = cad.cut(base, cad.box(1.0, 1.0, 20.0, .Center(cad.ORIGIN))?.moved(cad.Affine.turn_z(45.0).then(cad.Affine.shift(cad.v3(-0.4, -0.4, 0.0))))?)?
+    assert taken(chamfered)? > 0.0
+    let round = cad.cylinder(6.0, 4.0)?
+    assert (taken(round)? - 0.2 * std.f64.PI * (36.0 - 5.85 * 5.85)).abs() < 0.01
+    // a rib of 0.25 mm has nothing left
+    let thin = cad.union(base, cad.box(5.0, 0.25, 3.0, .Corner(cad.v3(19.0, 4.0, 0.0)))?)?
+    let told = try { relieved("rib", thin, 0.2, 0.15)?; "accepted" } catch { Error { reason, .. } => reason, _ => ? }
+    assert told.starts_with("its footprint has a place that is too narrow to lose 0.15 mm on each side of the first layer")
+}
+
+test "a part with relief keeps its fit, and its step is no overhang" {
+    provide { std.tasks.PoolTasks } {
+        let made = make<Pinned>(["relief=on"], Printer.parse(PROFILE_TEXT)?)?
+        assert made.passed() && !made.checks().to_vec().any({ c => c.outcome != .Passed })
+        assert made.parts()[0].relief == .Some(0.25) && made.parts()[1].relief.is_none()
+        assert made.text("pinned").contains("plate 1, first layer 0.25 mm narrower on each side\n")
+        assert make<Pinned>([])?.parts()[0].volume - made.parts()[0].volume > 0.3 * 0.25 * 95.0
+    }
+}

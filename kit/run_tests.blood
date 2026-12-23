@@ -13,8 +13,8 @@ impl Model for Blocks {
             other: d.switch("other", .{ default: false, about: "another block at the end" }),
         }
     }
-    fn build(b: Blocks) -> Design fails { Error, cad.ShapeError } {
-        let d = Design.new()
+    fn build(b: Blocks, printer: Printer) -> Design fails { Error, cad.ShapeError } {
+        let d = Design.new(printer)
         let names: [str; 2] = if b.swapped { ["two", "one"] } else { ["one", "two"] }
         for name in names { let _ = d.part(name, cad.box(b.size, 10.0, 10.0, .Corner(cad.v3(if name == "one" { 0.0 } else { 50.0 }, 0.0, 0.0)))?)? }
         if b.spare { let _ = d.part("spare", cad.box(10.0, 10.0, 10.0, .Corner(cad.v3(100.0, 0.0, 0.0)))?, .{ plate: 2 })? }
