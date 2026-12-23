@@ -304,6 +304,14 @@ test "a cut along the edges of a mesh has its rim" {
     assert d.color_at(0, at(10.0, 0.0, 10.0)).green < 90 && d.color_at(1, at(10.0, 0.0, 10.0)).green > 90
 }
 
+test "a place that was asked for stays in the heading beside many features" {
+    let spots: Vec<Spot> = [Spot { at: Point { x: 0.0, y: 0.0, z: 0.0 }, name: "#$i", words: "hole", is_point: false } for i in 0..70u64]
+    spots.push(Spot { at: Point { x: 1.0, y: 1.0, z: 4.0 }, name: "P1", words: "(1, 1, 4)", is_point: true })
+    let part = block(at(0.0, 0.0, 0.0), at(2.0, 2.0, 2.0)).part("part")?
+    let texts = [e.text.clone() for e in Scene.of([part], .None, spots, .None)?.heading([View.Top])]
+    assert texts.contains("P1: (1, 1, 4)") && texts.contains("#58: hole") && !texts.contains("#59: hole") && texts.contains("and 11 more marks")
+}
+
 test "text in the heading is broken, and long lists are counted" {
     let line = "PROBLEM: collision 1: frame-left and frame-right share about 12.5 mm3 in a box of 1 x 2 x 3 mm around -60.65, -54.2, 100.67"
     let all = bars(["${line[9..line.len()]}"], 900, 2)

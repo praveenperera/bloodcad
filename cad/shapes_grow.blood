@@ -17,13 +17,16 @@ const SHAPE_SPREAD: f64 = 2.2
 const SHAPE_SLACK: f64 = 1.5
 
 /// How a patch lies on a round surface
-@derive(Copy) struct ShapeFit { on: u64, off: f64, worst: f64, sag: f64, level: bool }
+///
+/// `lean` is the sine of the angle between a facet and the straight line through its middle that a cylinder or a cone holds,
+/// past what rounding explains
+@derive(Copy) struct ShapeFit { on: u64, off: f64, worst: f64, sag: f64, level: bool, lean: f64 }
 
 fn ShapeNet.fit_of(net: ShapeNet, points: [V3], surface: Surface, i: u64, within: f64) -> ShapeFit {
     let p = net.patches[i]
     let (gap, slope) = surface.round_gap(p.middle)
     let out = if surface.is_hollow() { slope.times(-1.0) } else { slope }
-    let fit = ShapeFit { on: 0, off: 0.0, worst: 0.0, sag: gap.abs(), level: out.dot(p.normal) > 0.8 }
+    let fit = ShapeFit { on: 0, off: 0.0, worst: 0.0, sag: gap.abs(), level: out.dot(p.normal) > 0.8, lean: 0.0 }
     if !fit.level { return fit }
     for v in p.points {
         let off = surface.round_gap(points[v]).0.abs()
@@ -33,6 +36,10 @@ fn ShapeNet.fit_of(net: ShapeNet, points: [V3], surface: Surface, i: u64, within
             fit.off = fit.off.max(off)
         } else if fit.worst > 1e3 * within { break }
     }
+    let line = match surface { .Cylinder { axis, .. } => axis.direction.v, .Cone { axis, .. } => p.middle.minus(axis.through).unit(), _ => return fit }
+    // rounding turns a narrow facet by its height
+    let long = p.box.size().len()
+    fit.lean = (p.normal.dot(line).abs() - 1e-6 - 4.0 * net.noise * long / p.area.max(1e-12)).max(0.0)
     fit
 }
 
@@ -43,7 +50,7 @@ fn Surface.is_hollow(s: Surface) -> bool {
     }
 }
 
-/// Whether a patch can be a facet of a surface whose first facet reaches `sag` deep, and the others `most`
+/// Whether a patch can be a facet of a surface whose first facet reaches `sag` deep, and the deepest one so far `most`
 ///
 /// A facet either has all corners on the surface, or a cut went through it. Then corners lie on its plane, which is no
 /// deeper than those of its neighbors
@@ -73,7 +80,8 @@ fn ShapeNet.spread(net: ShapeNet, points: [V3], first: Surface, seed: u64, free:
     // a flat wall between two rounds is no facet
     if !(sag > 0.0) { return .None }
     // near the pole of a ball the facets are smaller than at its equator
-    let most_sag = sag
+    let deepest = sag
+    let doubly = surface.curves_doubly()
     let still: u64 = 0
     let round: u64 = 0
     while still < 2 && round < 60 {
@@ -91,8 +99,8 @@ fn ShapeNet.spread(net: ShapeNet, points: [V3], first: Surface, seed: u64, free:
                 let other = bend.other(i)
                 if bend.turn > net.turn || !free[other] || inside.contains(other) { continue }
                 let fit = net.fit_of(points, surface, other, within)
-                if !net.takes(fit, other, sag, most_sag, within) { continue }
-                if fit.on == net.patches[other].points.len() { most_sag = most_sag.max(fit.sag) }
+                if !net.takes(fit, other, if doubly { sag.max(deepest / SHAPE_SPREAD) } else { sag }, deepest, within) { continue }
+                if fit.on == net.patches[other].points.len() { deepest = deepest.max(fit.sag) }
                 inside.insert(other)
                 members.push(other)
             }
@@ -102,17 +110,24 @@ fn ShapeNet.spread(net: ShapeNet, points: [V3], first: Surface, seed: u64, free:
         let .Some(better) = surface.fitted_to(net.points_on(points, surface, members, within), if members.len() < 400 { 150 } else { ROUND_POINTS }) else { return .None }
         surface = better
     }
-    net.kept_on(points, surface, members, sag, most_sag)
+    net.kept_on(points, surface, members, sag, deepest)
 }
 
 /// The patches that lie on a surface. `None` when they scatter around it more than rounding does
-fn ShapeNet.kept_on(net: ShapeNet, points: [V3], surface: Surface, members: [u64], sag: f64, most_sag: f64) -> Option<ShapeGrowth> {
+fn ShapeNet.kept_on(net: ShapeNet, points: [V3], surface: Surface, members: [u64], sag: f64, most: f64) -> Option<ShapeGrowth> {
     let within = SHAPE_SLACK * net.noise
+    let doubly = surface.curves_doubly()
+    // a cut facet leans no more than whole ones do. One that does is the first strip of a round beside the surface
+    let lean: f64 = 0.0
+    for i in members {
+        let fit = net.fit_of(points, surface, i, within)
+        if fit.on == net.patches[i].points.len() { lean = lean.max(fit.lean) }
+    }
     let kept: Vec<u64> = []
     let (off, deep) = (0.0f64, 0.0f64)
     for i in members {
         let fit = net.fit_of(points, surface, i, within)
-        if !net.takes(fit, i, sag, most_sag, within) { continue }
+        if !net.takes(fit, i, if doubly { sag.max(most / SHAPE_SPREAD) } else { sag }, most, within) || fit.lean > lean { continue }
         kept.push(i)
         off = off.max(fit.off)
         deep = deep.max(fit.sag)
@@ -122,6 +137,9 @@ fn ShapeNet.kept_on(net: ShapeNet, points: [V3], surface: Surface, members: [u64
     kept.sort()
     .Some(ShapeGrowth { surface, members: kept, off, sag: deep })
 }
+
+/// Whether a surface bends in both directions, so that its facets change their depth from row to row
+fn Surface.curves_doubly(s: Surface) -> bool { s is .Sphere { .. } | .Torus { .. } }
 
 /// The mean distance of some points from a surface
 fn Surface.scatter(s: Surface, points: [V3]) -> f64 {

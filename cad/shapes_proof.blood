@@ -106,7 +106,7 @@ fn ShapeNet.proof(net: ShapeNet, points: [V3], g: ShapeGrowth) -> Option<ShapePr
             for i in g.members { wide = wide.max(angle_between(net.patches[i].normal, net.patches[g.members[0]].normal)) }
             if wide < 0.17 { return .None }
             // a corner with a ring of facets around it lies on a ball with that ring too
-            let inner = net.inner_corners(g)
+            let inner = net.inner_corners(points, g)
             if inner < 2 { return .None }
             .Some(ShapeProof { sureness: if g.members.len() >= 24 && wide > 0.35 && inner > 2 { .Sure } else { .Likely }, around: 360.0, across: 0.0, solid: g.members.len() >= 40 && wide > 0.6 })
         }
@@ -114,12 +114,16 @@ fn ShapeNet.proof(net: ShapeNet, points: [V3], g: ShapeGrowth) -> Option<ShapePr
     }
 }
 
-/// The number of corners of a surface with nothing but its own facets around them
+/// The number of corners with nothing but whole facets of a surface around them
 ///
-/// Any two circles around one axis lie on a ball, so the strip of facets between them proves none. It has no such corner
-fn ShapeNet.inner_corners(net: ShapeNet, g: ShapeGrowth) -> u64 {
+/// Any two circles around one axis lie on a ball, so the strip of facets between them proves none. It has no such corner,
+/// and neither has the flat lid that can close it
+fn ShapeNet.inner_corners(net: ShapeNet, points: [V3], g: ShapeGrowth) -> u64 {
     let inside: Set<u64> = Set.new()
-    for i in g.members { inside.insert(i) }
+    for i in g.members {
+        let corners = net.patches[i].points
+        if corners.len() <= FACET_CORNERS && corners.all({ v => g.surface.round_gap(points[v]).0.abs() <= SHAPE_SLACK * net.noise }) { inside.insert(i) }
+    }
     let border: Set<u64> = Set.new()
     for i in g.members { for k in net.around[i] {
         let other = net.bends[k].other(i)
@@ -127,9 +131,12 @@ fn ShapeNet.inner_corners(net: ShapeNet, g: ShapeGrowth) -> u64 {
     } }
     let count: u64 = 0
     let seen: Set<u64> = Set.new()
-    for i in g.members { for v in net.patches[i].points { if seen.insert(v) && !border.contains(v) { count += 1 } } }
+    for i in g.members { if inside.contains(i) { for v in net.patches[i].points { if seen.insert(v) && !border.contains(v) { count += 1 } } } }
     count
 }
+
+/// A patch with more corners than this is a flat face and no facet
+const FACET_CORNERS: u64 = 12
 
 /// The angle that a chord spans whose middle lies `sag` under a circle
 fn facet_angle(sag: f64, radius: f64) -> f64 { 2.0 * std.f64.acos(std.f64.clamp(1.0 - sag / radius, -1.0, 1.0)) }
@@ -244,12 +251,12 @@ fn ShapeNet.without_bands(net: ShapeNet, points: [V3], move claims: Vec<ShapeCla
     kept
 }
 
-/// Whether a patch that nobody took lies on a surface after all, and rounding has only tilted it
+/// Whether a patch that nobody took lies on a surface after all, as a sliver does or one that rounding has tilted
 fn ShapeNet.is_left_over(net: ShapeNet, points: [V3], g: ShapeGrowth, i: u64) -> bool {
-    if net.noise <= SHAPE_ROUGH { return false }
+    let deep = if net.noise > SHAPE_ROUGH { g.sag } else { 0.0 }
     for v in net.patches[i].points {
         let gap = g.surface.round_gap(points[v]).0
-        if gap > 3.0 * net.noise || gap < -g.sag - 3.0 * net.noise { return false }
+        if gap > 3.0 * net.noise || gap < -deep - 3.0 * net.noise { return false }
     }
     true
 }

@@ -20,8 +20,10 @@ namespace cad
     Turned { axis: Axis, curve: Curve, off: f64 }
     /// Any other shape, such as the wall over a free curve. Only the triangles tell where it is
     Free
-    /// Triangles that nobody recorded a shape for, as from a file. Neighbors that turn by at most `degrees` share a face
-    Unknown { degrees: f64 }
+    /// Triangles that nobody recorded a shape for, as from a file. Neighbors that turn by at most `degrees` share a face, and
+    /// the digits of the file put the points up to `within` mm off. When `flat`, they lie in one plane, and neighbors on
+    /// several sides lean so little that they can also be a facet of a coarse circle
+    Unknown { degrees: f64, within: f64, flat: bool }
 }
 
 /// Two vectors of length one at right angles to `d` and each other. `d` is their cross product
@@ -46,6 +48,13 @@ fn Affine.stretch_around(m: Affine, d: Direction) -> Option<(f64, f64)> {
     let (u, v, w) = (m.vector(x), m.vector(y), m.vector(d.v))
     let leans = w.dot(u).abs().max(w.dot(v).abs()) > 1e-9 * w.len() * u.len()
     if leans || !span_circle(u, v) { .None } else { .Some((u.len(), w.len())) }
+}
+
+/// The most that a map can enlarge a length, or a little more
+fn Affine.most_stretch(m: Affine) -> f64 {
+    let sum: f64 = 0.0
+    for d in [X_AXIS, Y_AXIS, Z_AXIS] { sum += m.vector(d.v).dot(m.vector(d.v)) }
+    m.even_stretch() ?? sum.sqrt()
 }
 
 /// How much a map enlarges everything. `None` if it changes any shape
@@ -94,7 +103,7 @@ fn Surface.moved(s: Surface, m: Affine) -> Surface {
             .None => Surface.Free
         }
         .Free => Surface.Free
-        .Unknown { degrees } => Surface.Unknown { degrees }
+        .Unknown { degrees, within, flat } => Surface.Unknown { degrees, within: within * m.most_stretch(), flat }
     }
 }
 
@@ -122,7 +131,7 @@ fn Surface.grown(s: Surface, by: f64) -> Surface {
         }
         .Turned { axis, curve, off } => if curve.folds(off + by) { Surface.Free } else { Surface.Turned { axis, curve, off: off + by } }
         .Free => Surface.Free
-        .Unknown { degrees } => Surface.Unknown { degrees }
+        .Unknown { .. } => s
     }
 }
 
@@ -142,7 +151,7 @@ fn Surface.flipped(s: Surface) -> Surface {
         .Torus { axis, ring_radius, tube_radius, hollow } => Surface.Torus { axis, ring_radius, tube_radius, hollow: !hollow }
         .Turned { axis, curve, off } => Surface.Turned { axis, curve: curve.reversed(), off: -off }
         .Free => Surface.Free
-        .Unknown { degrees } => Surface.Unknown { degrees }
+        .Unknown { .. } => s
     }
 }
 
@@ -156,7 +165,7 @@ fn Axis.is_along(a: Axis, b: Axis) -> bool {
 fn Surface.is_unchanged(a: Surface, b: Surface) -> bool {
     match (a, b) {
         (.Free, .Free) => true
-        (.Unknown { degrees: x }, .Unknown { degrees: y }) => x == y
+        (.Unknown { degrees: x, .. }, .Unknown { degrees: y, .. }) => x == y
         _ => a.is_flush_with(b)
     }
 }

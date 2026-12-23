@@ -89,21 +89,30 @@ fn Solid.shape_net(s: Solid, noise: f64, flat: f64) -> ShapeNet {
     }
     // whoever sets a wide angle says that the file is coarse
     let wide: f64 = 0.0
-    for x in s.faces.surfaces { if x is .Unknown { degrees } { wide = wide.max((degrees + 0.01) * std.f64.PI / 180.0) } }
+    for x in s.faces.surfaces { if x is .Unknown { degrees, .. } { wide = wide.max((degrees + 0.01) * std.f64.PI / 180.0) } }
     ShapeNet { patches, bends, around, owner, noise, turn: SHAPE_TURN.max(wide), fine: SHAPE_FINE.max(wide) }
+}
+
+/// How far rounding may have moved each point, in mm
+///
+/// The faces that nobody recorded know it from their file, also when the part has moved since
+fn Solid.rounding(s: Solid) -> f64 {
+    let most: Option<f64> = .None
+    for x in s.faces.surfaces { if x is .Unknown { within, .. } { most = .Some((most ?? 0.0).max(within)) } }
+    most ?? rounding_of(s.points)
 }
 
 /// How far rounding may have moved each point of a file, in mm
 ///
 /// A binary STL file has 24 bits for each number. A text file often has 3 to 6 decimals, and then all numbers are
 /// whole multiples of the last one
-fn Solid.rounding(s: Solid) -> f64 {
+fn rounding_of(points: [V3]) -> f64 {
     let far: f64 = 0.0
-    for p in s.points { far = far.max(p.x.abs()).max(p.y.abs()).max(p.z.abs()) }
+    for p in points { far = far.max(p.x.abs()).max(p.y.abs()).max(p.z.abs()) }
     let bits = far * 1.04e-7
     let grid: f64 = 1e-2
     while grid > 1e-7 && grid > bits {
-        let fits = !s.points.any({ p => (off_grid(p.x, grid) > bits + 1e-9 || off_grid(p.y, grid) > bits + 1e-9) || off_grid(p.z, grid) > bits + 1e-9 })
+        let fits = !points.any({ p => (off_grid(p.x, grid) > bits + 1e-9 || off_grid(p.y, grid) > bits + 1e-9) || off_grid(p.z, grid) > bits + 1e-9 })
         if fits { return (1.15 * grid).max(bits) }
         grid *= 0.1
     }

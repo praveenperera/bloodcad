@@ -59,7 +59,8 @@ fn upright(x: f64, y: f64) -> Affine2 fails { DetailError } {
 ///
 /// `at` may lie up to 0.1 mm from the surface. `up` is the direction on the surface where the y axis of
 /// the drawing points, or as near to it as the surface allows. Works on flat, cylindrical, conical and
-/// spherical faces and on all others that `revolve` makes, outside of a part and in a hole. The skin fits the part and all parts made from it
+/// spherical faces and on all others that `revolve` makes, outside of a part and in a hole. On a part from a file it looks for
+/// the surface first, as `with_surfaces_found` does. The skin fits the part and all parts made from it
 pub fn Solid.skin_at(s: Solid, at: V3, up: Direction) -> Skin fails { DetailError, ShapeError } {
     let nearest = std.f64.INFINITY
     let gaps: Vec<f64> = []
@@ -69,9 +70,14 @@ pub fn Solid.skin_at(s: Solid, at: V3, up: Direction) -> Skin fails { DetailErro
         nearest = nearest.min(gap)
     }
     if !(nearest <= SKIN_PICK) { fail .NoFace }
+    let near = [t for t in 0..gaps.len() if gaps[t] <= nearest + LEVEL]
+    if near.any({ t => s.is_unknown(t) }) {
+        let known = s.with_surfaces_found()?
+        // what stays unknown has no skin, and a second search would find no more
+        if !near.any({ t => known.is_unknown(t) }) { return known.skin_at(at, up)? }
+    }
     let found: Option<FaceNumber> = .None
-    for t in 0..gaps.len() {
-        if gaps[t] > nearest + LEVEL { continue }
+    for t in near {
         // flat faces that go on in one plane are as good as one
         if found is .Some(f) && f != s.faces.of[t] && !s.goes_on(f, t) { fail .NoFace }
         if found is .None { found = .Some(s.faces.of[t]) }

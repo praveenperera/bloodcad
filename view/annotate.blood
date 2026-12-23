@@ -288,7 +288,13 @@ fn Scene.heading(s: Scene, views: [View]) -> Vec<Entry> {
     }
     if hangs is .Some(h) { list.push(Entry { sample: .Some(.Flat(HANGING)), text: "overhang past ${short(h.limit)} degrees: ${short(h.area)} mm2" }) }
     if chosen > 0.0 { list.push(Entry { sample: .Some(.Flat(CHOSEN)), text: "chosen face: ${short(chosen)} mm2" }) }
-    for i in 0..std.num.min(s.spots.len(), MOST_NOTES) { list.push(Entry { sample: .Some(.Flat(SPOT)), text: "${s.spots[i].name}: ${s.spots[i].words}" }) }
+    // a place that somebody asked for comes before what the search found
+    let left = MOST_NOTES
+    for asked in [true, false] { for q in s.spots {
+        if q.is_point != asked || left == 0 { continue }
+        left -= 1
+        list.push(Entry { sample: .Some(.Flat(SPOT)), text: "${q.name}: ${q.words}" })
+    } }
     if s.spots.len() > MOST_NOTES { list.push(Entry { sample: .None, text: "and ${s.spots.len() - MOST_NOTES} more marks" }) }
     list
 }

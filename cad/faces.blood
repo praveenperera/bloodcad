@@ -91,14 +91,14 @@ fn root_of(parent: [u64], i: u64) -> u64 {
 /// `with_surfaces_found` look closer. Names of faces are gone after it
 pub fn Solid.with_faces_by_angle(s: Solid, degrees: f64 = SMOOTH) -> Solid fails { ShapeError } {
     if !(degrees >= 0.0 && degrees < 90.0) { fail .BadAngle }
-    let faces = Faces.by_angle(s.points, s.corners, s.pair, degrees)
+    let faces = Faces.by_angle(s.points, s.corners, s.pair, degrees, s.rounding())
     s.clone().with_faces(Faces { names: s.faces.names_gone(), ..faces })
 }
 
 /// Turns between neighbors up to this many degrees belong to one face when only triangles are known
 const SMOOTH: f64 = 15.0
 
-fn Faces.by_angle(points: [V3], corners: [u64], pair: [u64], degrees: f64) -> Faces {
+fn Faces.by_angle(points: [V3], corners: [u64], pair: [u64], degrees: f64, within: f64) -> Faces {
     let count = corners.len() / 3
     let normals: Vec<V3> = Vec.with_capacity<V3>(count)
     // twice the area, or zero for a sliver, whose direction means nothing
@@ -137,11 +137,11 @@ fn Faces.by_angle(points: [V3], corners: [u64], pair: [u64], degrees: f64) -> Fa
                     members.push(next)
                 }
             }
-            surfaces.push(flat_through(points, corners, members, normals, sizes) ?? Surface.Unknown { degrees })
+            surfaces.push(flat_through(points, corners, members, normals, sizes) ?? Surface.Unknown { degrees, within, flat: false })
         }
         if !wants_sliver { follow_neighbors(pair, mut of, none) }
     }
-    if degrees >= SMOOTH { for i in doubtful_flats(of, pair, surfaces, degrees) { surfaces[i] = .Unknown { degrees } } }
+    if degrees >= SMOOTH { for i in doubtful_flats(of, pair, surfaces, degrees) { surfaces[i] = .Unknown { degrees, within, flat: true } } }
     Faces { of, surfaces, names: [], sides: .None }
 }
 

@@ -27,7 +27,7 @@ fn Solid.surfaces_shown(s: Solid, noise: f64) -> Vec<ShapeFace> {
     for (_, i) in order {
         if curved[i] != i && curved[i] != net.patches.len() { continue }
         if curved[i] == i {
-            out.push(ShapeFace { triangles: net.triangles_in(members[i], open), surface: .Unknown { degrees: s.unknown_turn(net.patches[i].triangles) } })
+            out.push(ShapeFace { triangles: net.triangles_in(members[i], open), surface: s.unknown_like(net.patches[i].triangles) })
             continue
         }
         out.push(ShapeFace { triangles: net.triangles_in([i], open), surface: net.plane_of(s.points, i, mut planes) })
@@ -64,9 +64,12 @@ fn ShapeNet.triangles_in(net: ShapeNet, members: [u64], open: [bool]) -> Vec<u64
 }
 
 /// How far neighbors turn inside of one face that nobody recorded, in degrees
-fn Solid.unknown_turn(s: Solid, triangles: [u64]) -> f64 {
-    for t in triangles { if s.faces.surfaces[s.faces.of[t].index] is .Unknown { degrees } { return degrees } }
-    0.0
+fn Solid.unknown_turn(s: Solid, triangles: [u64]) -> f64 { if s.unknown_like(triangles) is .Unknown { degrees, .. } { degrees } else { 0.0 } }
+
+/// What is known about the file of some triangles that nobody recorded, for a face that they make
+fn Solid.unknown_like(s: Solid, triangles: [u64]) -> Surface {
+    for t in triangles { if s.faces.surfaces[s.faces.of[t].index] is .Unknown { degrees, within, .. } { return .Unknown { degrees, within, flat: false } } }
+    .Free
 }
 
 /// Fewer facets in a row than this are flat faces, and more of them are a curve

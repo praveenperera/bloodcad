@@ -120,7 +120,8 @@ fn Topology.round_walls(t: Topology) -> Vec<RoundWall> {
         let (low, high) = t.reach_along([f.id], axis)
         pieces.push(RoundWall { axis, radius, hollow, faces: [f.id], low, high, covered: 0.0 })
     }
-    let rounding = t.solid.rounding().min(1e-3)
+    // a part can have moved since its surfaces were found, and no floor is that thin
+    let rounding = std.f64.clamp(t.solid.rounding(), 1e-5, 1e-3)
     let out: Vec<RoundWall> = []
     for p in move pieces {
         let home = wall_of(out, p, rounding)
@@ -183,7 +184,7 @@ fn FeatureSearch.hole_end(s: FeatureSearch, t: Topology, w: RoundWall, seen: Bor
     match next.surface {
         .Flat { outward, .. } => {
             if outward.v.dot(w.axis.direction.v).abs() < 0.999 { return plain }
-            if plain.end is .Closed { return EndFind { end: .Flat, place: seen.place, faces: [] } }
+            if plain.end is .Closed { return EndFind { end: s.narrower_step(t, w, rim.other) ?? .Flat, place: seen.place, faces: [] } }
             s.counterbore(t, w, rim.other, seen.place, upper) ?? plain
         }
         .Cone { axis, degrees, hollow } => {
@@ -246,6 +247,21 @@ fn FeatureSearch.leads_out(s: FeatureSearch, t: Topology, wall: u64, axis: Axis)
     let .Cylinder { axis: line, radius, hollow: true } = t.faces[wall].surface else { return .None }
     let i = s.owner[wall]?
     if line.is_same_line(axis, radius) { s.finds[i].kind.goes_through() } else { .None }
+}
+
+/// The narrower hole on the same axis that begins in the flat floor of a wide one
+fn FeatureSearch.narrower_step(s: FeatureSearch, t: Topology, w: RoundWall, floor: u64) -> Option<HoleEnd> {
+    for r in s.rims.of[floor] {
+        if !r.convex { continue }
+        // narrow holes come first in the search, so they are known
+        let .Some(i) = s.owner[r.other] else { continue }
+        let .Hole { radius, mouth, floor: end, .. } = s.finds[i].kind else { continue }
+        let .Some(direction) = s.finds[i].axis else { continue }
+        if !w.axis.is_same_line(Axis { through: s.finds[i].at, direction }, w.radius) { continue }
+        let wide = match mouth { .Counterbore { radius, .. } | .Countersink { radius, .. } => radius, _ => radius }
+        return .Some(.Narrower { radius: wide, open: mouth.is_open() && end.is_open() })
+    }
+    .None
 }
 
 /// How far a face reaches along an axis

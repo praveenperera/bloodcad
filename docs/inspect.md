@@ -30,7 +30,7 @@ path. In those cases, faces are fitted to the triangles:
 `part.find_surfaces()?` lists what was found, with `off`, how far the corners lie from the surface in mm, and `sureness`.
 Only surfaces that are `Sure` become faces. A polygon with 9 to 14 sides is only `Likely` a circle, and you decide.
 
-The search reads the number of decimals from the file. When something else moved the points, such as another program,
+The search reads the number of decimals from the file, and the part remembers it when you move, turn or scale it. When something else moved the points, such as another program,
 say how far in mm: `part.with_surfaces_found(.Some(0.002))?`. Make the same call before a long series of changes, so
 the search runs only once.
 
@@ -91,7 +91,7 @@ middle of its mouth, or of the foot of a boss, and the direction is the way that
 
 | `feature.kind()` | Holds |
 | --- | --- |
-| `.Hole` | `radius`, `depth`, and at the `mouth` and the `floor` a `Countersink`, `Counterbore`, `Flat`, `Pointed` or other end |
+| `.Hole` | `radius`, `depth`, and at the `mouth` and the `floor` a `Countersink`, `Counterbore`, `Flat`, `Pointed`, `Narrower` or other end |
 | `.Slot` | `width`, `length`, `depth`, `through`, and `open` when it runs out of the side of the part |
 | `.Pocket`, `.Post` | `shape` of the outline with its sides and width, and `depth` or `height` |
 | `.Boss` | `radius` and `height` |
@@ -107,6 +107,8 @@ What is not found:
 - Gear teeth, letters, threads and free curves are no features. Their faces are `Free`
 - A hole with 3 to 14 sides is a pocket with so many sides. From 9 sides on, the line says `maybe a coarse circle`
 - A round or cone of one or two facets stays flat
+- A round edge whose file has points beside the round. `fillet` in BloodCAD makes a few such points on some round rims, up to
+  0.01 mm off, and then the round is `Free`
 - A pocket whose walls lean, or whose mouth is no closed line in one plane
 - In a text file with two decimals, small holes, countersinks and rounds. Three decimals are enough for most parts. Where a part
   has slivers, such few decimals can fold them over each other, and then `to_solid` fails with `Tangled`
