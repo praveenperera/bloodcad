@@ -1,6 +1,6 @@
 namespace stress
 
-const USAGE: str = "usage: stress FAMILY|all FIRST_SEED COUNT | stress drawings|pockets|wide-pockets FAMILY|all FIRST_SEED COUNT | stress arrays FAMILY|all FIRST_SEED COUNT | stress chains FAMILY|all FIRST_SEED COUNT | stress cuts ball|lattice THOUSANDS_OF_TRIANGLES COUNT | stress skins WALL|all FIRST_SEED COUNT | stress textures KIND|all FIRST_SEED COUNT | stress shadows FAMILY|all FIRST_SEED COUNT | stress outlines alike|unlike|all FIRST_SEED COUNT | stress grilles COUNT | stress freeform KIND|all FIRST_SEED COUNT | stress simplify FAMILY|gaps|all FIRST_SEED COUNT | stress plates FAMILY|all CHORD DEGREES | stress strokes | stress sweeps|ducts|necks|tight-bends|springs|pipes|rounded-pipes FIRST_SEED COUNT | stress save sweep SEED OUT_DIR | stress draw FAMILY SEED | stress save FAMILY SEED OUT_DIR"
+const USAGE: str = "usage: stress FAMILY|all FIRST_SEED COUNT | stress drawings|pockets|wide-pockets FAMILY|all FIRST_SEED COUNT | stress arrays FAMILY|all FIRST_SEED COUNT | stress chains FAMILY|all FIRST_SEED COUNT | stress cuts ball|lattice THOUSANDS_OF_TRIANGLES COUNT | stress skins WALL|all FIRST_SEED COUNT | stress textures KIND|all FIRST_SEED COUNT | stress shadows FAMILY|all FIRST_SEED COUNT | stress outlines alike|unlike|all FIRST_SEED COUNT | stress grilles COUNT | stress freeform KIND|all FIRST_SEED COUNT | stress simplify FAMILY|gaps|all FIRST_SEED COUNT | stress plates FAMILY|all CHORD DEGREES | stress strokes | stress sweeps|ducts|necks|tight-bends|springs|pipes|rounded-pipes FIRST_SEED COUNT | stress walls FIRST_SEED COUNT | stress save sweep SEED OUT_DIR | stress draw FAMILY SEED | stress save FAMILY SEED OUT_DIR"
 
 /// The outcome of one seed. `None` means the shapes themselves could not be built
 struct Outcome { seed: u64, verdict: Option<Verdict> }
@@ -198,6 +198,16 @@ fails { cad.FeatureError, std.sys.IoError, std.Malformed, std.Overflow, cad.Font
     if args.len() != 3 { return usage() }
     let first = std.num.parse_u64(args[1])?
     let count = std.num.parse_u64(args[2])?
+    if args[0] == "walls" {
+        let found = std.tasks.par_map_dynamic(Vec.from_fn<u64>(count) { i => first + i }, 1, { s =>
+            let one: Option<Option<(WallSpread, bool, SweepCase)>> = try sweep_spread(s)
+            (s, one ?? .None)
+        })
+        for (seed, one) in found { if one is .Some((w, around, c)) {
+            std.sys.Stdio.write_out("$seed ${c.wall} ${w.thin.by} ${w.thick.by} ${w.corner.by} ${if around { "outside" } else { "inside" }} ${c.label}\n")?
+        } }
+        return 0
+    }
     if sweep_kind(args[0]) is .Some(kind) {
         let done = sweep_run(Vec.from_fn<u64>(count) { i => first + i }, kind)
         for r in done.reasons { std.sys.Stdio.write_out("  refused $r\n")? }

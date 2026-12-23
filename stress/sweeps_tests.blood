@@ -31,6 +31,10 @@ test "sweeps that left points in one place stay right" {
 test "a wall that was too thick beside a vanished round stays right" {
     provide { std.tasks.PoolTasks } { assert sweeps_hold([335], 0) == "" }
 }
+test "a wall stays even beside sharp corners of the path and of the outline" {
+    // at a turn of 104 degrees with a flat oval, two bends of an outline that grows, and outlines that twist a lot
+    provide { std.tasks.PoolTasks } { assert sweeps_hold([20125u64, 3816, 3049, 1604, 881, 1260], 6) == "" }
+}
 test "sweeps that were refused without a place stay right" {
     provide { std.tasks.PoolTasks } { assert sweeps_hold([293u64, 423, 493], 0) == "" }
 }
