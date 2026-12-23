@@ -249,7 +249,9 @@ fn combine_moved(p: Solid, q: Solid, rest: (bool, bool), op: Operation, nudge: N
     // points of the first solid look for the second one above them, and those of the second for the first one below.
     // The hair takes a point no farther than 4 of its lengths
     let far = std.f64.INFINITY
-    let (room_p, room_q) = (b.grown(slack + 16.0 * nudge.hair), a.grown(slack + 16.0 * nudge.hair))
+    // Faces that a file cannot tell apart also have to be near, as the search for them compares only what is
+    let around = slack + (16.0 * nudge.hair).max(2.0 * ROOM_TO_MOVE * SPECK.max(grain([whole.low, whole.high, ORIGIN])))
+    let (room_p, room_q) = (b.grown(around), a.grown(around))
     let near_p = if look == .All { p.cutout_whole(a) } else { p.cutout(a, Bounds { low: v3(room_p.low.x, room_p.low.y, -far), high: room_p.high }) }
     let near_q = if look == .All { q.cutout_whole(b) } else { q.cutout(b, Bounds { low: room_q.low, high: v3(room_q.high.x, room_q.high.y, far) }) }
     let k = Pairing.new(p, q, near_p, near_q, op, nudge)

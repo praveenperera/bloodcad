@@ -74,16 +74,18 @@ fn Solid.cleaned_near(s: Solid, fresh: [bool], speck: f64) -> Option<Cleaned> {
 /// was one
 ///
 /// Such a triangle can stay when the points beside it are off its line by next to nothing in space. A turn there then does
-/// not count as one toward better angles, and only makes two slivers. A file can hold those
+/// not count as one toward better angles, and only makes two slivers. A file can hold those, however low they are
 fn Workshop.open_lines(mut w: Workshop) -> bool {
     let line = 0.01 * w.speck
     let found = false
     for h in 0..w.corners.len() {
         if w.gone[h / 3] || !w.changed[h / 3] || !w.is_sliver(h) { continue }
         let (a, b, c, d) = (w.at(h), w.at(after(h)), w.at(before(h)), w.at(before(w.pair[h])))
-        if height_and_normal(a, b, c).0 > line { continue }
+        let height = height_and_normal(a, b, c).0
+        if height > line { continue }
         let (one, two) = (height_and_normal(a, d, c), height_and_normal(d, b, c))
-        if one.0 <= line || two.0 <= line || one.1.dot(two.1) <= 0.0 { continue }
+        // below a billionth the height is nothing but rounding
+        if one.0.min(two.0) <= (2.0 * height).max(1e-9) || one.1.dot(two.1) <= 0.0 { continue }
         let normal = height_and_normal(b, a, d).1
         if one.1.dot(normal) <= 0.0 || two.1.dot(normal) <= 0.0 { continue }
         let face = w.face[w.pair[h] / 3]
@@ -166,7 +168,7 @@ fn Workshop.repair(mut w: Workshop) -> bool {
             // a point that lies along an edge goes to the corner next to it, and not the corner to the point
             w.merge(h, false) || w.merge(w.pair[h], false) || w.merge(h, true)
         }
-            else if w.is_sliver(h) { w.turn(h) || w.pinch(h) }
+            else if w.is_sliver(h) { w.turn(h) }
             else { w.unfold(h) || w.merge(h, false) }
         if done { changed = true }
     }
@@ -418,18 +420,12 @@ fn Workshop.turn(mut w: Workshop, h: u64) -> bool {
     let across = a.minus(c).cross(b.minus(c)).len() * a.minus(d).dot(b.minus(d))
         + a.minus(c).dot(b.minus(c)) * a.minus(d).cross(b.minus(d)).len()
     if across >= 0.0 { return false }
-    if height_and_normal(a, d, c).1.dot(normal) <= 0.0 || height_and_normal(d, b, c).1.dot(normal) <= 0.0 { return false }
+    let (one, two) = (height_and_normal(a, d, c), height_and_normal(d, b, c))
+    if one.1.dot(normal) <= 0.0 || two.1.dot(normal) <= 0.0 { return false }
+    // with two slivers after this, the rule above would turn the edge back, and so on without end
+    if one.0 <= w.speck && two.0 <= w.speck && b.minus(a).len() < 0.9 * d.minus(c).len() { return false }
     // the sliver covers next to nothing, so its place goes to the neighbor
     w.swap_edge(h, w.face[g / 3], w.face[g / 3])
-}
-
-/// Closes the short side of a sliver whose tip lies beside one end of the long side `h`
-///
-/// Turning the long side would only make another sliver there
-fn Workshop.pinch(mut w: Workshop, h: u64) -> bool {
-    let short = if w.edge(after(h)).len() < w.edge(before(h)).len() { after(h) } else { before(h) }
-    if w.edge(short).len() > 2.0 * w.speck { return false }
-    w.merge(short, true) || w.merge(w.pair[short], true)
 }
 
 /// Swaps the edge between two triangles that lie on each other, if that takes away overlap
@@ -498,7 +494,7 @@ fn Workshop.finish(w: Workshop, faces: Faces, at_rest: bool) -> Option<Cleaned> 
     .Some(Cleaned { solid: kept, changed: [changed[t] for t in 0..shell.len() if !thin[shell[t]]], at_rest, smudged: w.smudged })
 }
 
-/// Which surfaces are thinner than a speck all over
+/// Which surfaces are thinner than a speck all over. A sheet has two sides, so its volume is half its area times that
 fn Solid.thin_shells(s: Solid, shell: [u64], count: u64, speck: f64) -> Vec<bool> {
     let volume: Vec<f64> = Vec.filled(count, 0.0)
     let area: Vec<f64> = Vec.filled(count, 0.0)
@@ -513,13 +509,13 @@ fn Solid.thin_shells(s: Solid, shell: [u64], count: u64, speck: f64) -> Vec<bool
     // a needle has next to no area, but is no thicker than a speck either. So the sides count too, but few surfaces
     // are so thin that their true length can matter
     let longest = s.bounds().size().len()
-    let thin = [volume[i].abs() <= 1.01 * speck * (area[i] + 3.0 * speck * longest * triangles[i]) for i in 0..count]
+    let thin = [volume[i].abs() <= 0.505 * speck * (area[i] + 3.0 * speck * longest * triangles[i]) for i in 0..count]
     if !thin.contains(true) { return thin }
     for t in 0..shell.len() {
         if !thin[shell[t]] { continue }
         for h in (3 * t)..(3 * t + 3) { area[shell[t]] += speck * s.side_length(h) }
     }
-    [thin[i] && volume[i].abs() <= speck * area[i] for i in 0..count]
+    [thin[i] && volume[i].abs() <= 0.5 * speck * area[i] for i in 0..count]
 }
 
 /// The solid of the triangles that are left. `faces` are those of the solid that the workshop began with

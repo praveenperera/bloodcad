@@ -32,7 +32,8 @@ file takes them, triangles that lost the border between two faces, results that 
 are and maybe not after a move, and walls, gaps and edges too thin for a file. When every shift leaves one,
 you get the solid with the mildest flaw, or `Tangled` when no result was sound.
 
-A cleanup pass then removes specks and slivers below 0.00002 mm. Where pieces of
+A cleanup pass then removes specks and slivers below 0.00002 mm, and separate pieces that are thinner than that all
+over. Where pieces of
 a flat face overlap, it extracts their outline, splits self-intersections, and
 retriangulates. Cleanup can damage a wall roughly as thin as a speck; when the
 kernel detects that, it retries with a speck threshold of 0.000002 mm and then 0.0000002
@@ -66,7 +67,8 @@ mm count as meeting in all three operations, rotated or not, regardless of how
 their coordinates were computed or which solid comes first.
 
 A gap or wall between 0.000001 and 0.00002 mm is thinner than a file can hold, so it usually goes away too.
-Any wider one stays. The result is then exact for the input numbers, though it may not match what you
+A wider one stays, but where new edges end less than 0.0001 mm apart, cleanup can take away a spot of it up to
+0.00006 mm thick. The result is then exact for the input numbers, though it may not match what you
 intended: a union of two separate bodies, or a hole with an invisible skin
 across its floor. Check when a part must come out as one body:
 
@@ -294,6 +296,8 @@ none was wrong. 3 shadows were refused with `Unclear`, all of two copies of one 
   does, and every other operation that can bend a surface through itself asks it
 - **A Boolean can return a solid that `to_stl` refuses**, when what is left really is too thin for a file.
   It does not fail there, because the next Boolean may join the thin part to something thicker
+- **A Boolean can still refuse with `Tangled`** where faces miss each other by about 0.000001 mm. This happened in 4 of
+  140,000 steps with blocks made to miss like that
 - **`check parts`** can miss thin overlaps of two parts. Below seven spots of every triangle, and where
   triangles cross, it tries a ball that has to fit into both solids, 0.0004 mm across,
   or 0.001 mm for bodies of one part. A thinner overlap, or one that misses all spots,
