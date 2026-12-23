@@ -70,15 +70,32 @@ pub fn Mesh.to_painted(m: Mesh, colors: [Option<Color>]) -> Vec<Painted> fails {
         let first = colors[b.triangles[0]]
         if b.triangles.all({ t => colors[t] == first }) { p.base = first } else {
             let known: Map<(u8, u8, u8), u64> = Map.new()
+            // a face whose triangles have several colors is split. Its first color keeps the number of the face
+            let reached: Vec<bool> = Vec.filled(p.solid.face_count(), false)
+            let split: Map<(u64, u64), FaceNumber> = Map.new()
             for i in 0..b.triangles.len() {
-                let .Some(c) = colors[b.triangles[i]] else { continue }
-                let key = (c.red, c.green, c.blue)
-                let id = known.lookup(key) ?? p.paints.len()
-                if id == p.paints.len() {
-                    p.paints.push(Paint { color: .Some(c), tags: [] })
-                    known.insert(key, id)
+                let id = 0u64
+                if colors[b.triangles[i]] is .Some(c) {
+                    let key = (c.red, c.green, c.blue)
+                    id = known.lookup(key) ?? p.paints.len()
+                    if id == p.paints.len() {
+                        p.paints.push(Paint { color: .Some(c), tags: [] })
+                        known.insert(key, id)
+                    }
                 }
-                p.paint_of[i] = id
+                let f = p.solid.faces.of[i].index
+                if !reached[f] {
+                    reached[f] = true
+                    p.paint_of[f] = id
+                }
+                if p.paint_of[f] == id { continue }
+                let number = split.lookup((f, id)) ?? FaceNumber { index: p.paint_of.len() }
+                if number.index == p.paint_of.len() {
+                    split.insert((f, id), number)
+                    p.paint_of.push(id)
+                    p.solid.faces.surfaces.push(p.solid.faces.surfaces[f])
+                }
+                p.solid.faces.of[i] = number
             }
         }
         out.push(p)

@@ -54,12 +54,16 @@ fn Soup.quad(mut s: Soup, a: u64, b: u64, c: u64, d: u64) {
     }
 }
 
-/// The sections as they become rings, with `times` as many facets as `facets` says
-fn section_regions(sections: [Section], facets: [Vec<u64>], times: u64) -> Vec<Region> fails { ShapeError } {
+/// The sections as they become rings, and how many facets each curve got in all of them
+struct FacetedSections { regions: Vec<Region>, facets: Vec<Vec<u64>> }
+
+/// Takes `times` as many facets as `facets` says
+fn section_regions(sections: [Section], facets: [Vec<u64>], times: u64) -> FacetedSections fails { ShapeError } {
     let finer = sections[0].profile.finer(facets, times)
     // a line that joins a curve in another section needs as many points as the curve
     for s in sections { raise_facets(mut finer, s.profile.finer(facets, times)) }
-    [s.profile.region_with(finer)? for s in sections]
+    let regions = [s.profile.region_with(finer)? for s in sections]
+    FacetedSections { regions, facets: finer }
 }
 
 fn any_section_meets(sections: [Section]) -> bool {
@@ -76,14 +80,14 @@ fn any_section_meets(sections: [Section]) -> bool {
 pub fn loft(sections: [Section], tolerance: Tolerance = Tolerance.standard()) -> Solid fails { ShapeError } {
     if sections.len() < 2 { fail .Mismatch }
     // every section gets the facet count that its roundest partner needs
-    let facets = sections[0].profile.facets(tolerance.shrunk(sections[0].stretch()))
+    let wanted = sections[0].profile.facets(tolerance.shrunk(sections[0].stretch()))
     for s in sections {
         let own = s.profile.facets(tolerance.shrunk(s.stretch()))
-        if own.len() != facets.len() { fail .Mismatch }
-        for i in 0..own.len() { if own[i].len() != facets[i].len() { fail .Mismatch } }
-        raise_facets(mut facets, own)
+        if own.len() != wanted.len() { fail .Mismatch }
+        for i in 0..own.len() { if own[i].len() != wanted[i].len() { fail .Mismatch } }
+        raise_facets(mut wanted, own)
     }
-    let regions = facets_apart({ => any_section_meets(sections) }, { times => try section_regions(sections, facets, times) })?
+    let FacetedSections { regions, facets } = facets_apart({ => any_section_meets(sections) }, { times => try section_regions(sections, wanted, times) })?
     let ring = regions[0].point_count()
     if 2 * ring * sections.len() > MOST_TRIANGLES { fail .TooFine }
     let rows: Vec<Vec<V3>> = [regions[i].placed(sections[i].place) for i in 0..sections.len()]
@@ -246,7 +250,7 @@ fails { ShapeError } {
 /// Angles above 0 and up to 360 degrees work
 pub fn revolve(profile: Profile, degrees: f64 = 360.0, tolerance: Tolerance = Tolerance.standard()) -> Solid fails { ShapeError } {
     if !(degrees > 0.0 && degrees <= 360.0) { fail .BadAngle }
-    let shape = profile.region(tolerance)?
+    let Faceted { shape, facets } = profile.faceted(tolerance)?
     let widest = 0.0
     for l in shape.loops {
         let n = l.len()
@@ -292,7 +296,6 @@ pub fn revolve(profile: Profile, degrees: f64 = 360.0, tolerance: Tolerance = To
     for t in 0..(cap.len() / 3) { soup.triangle(ids[cap[3 * t]], ids[cap[3 * t + 1]], ids[cap[3 * t + 2]]) }
     soup.begin(if full { .Free } else { .Flat { through: ORIGIN, outward: Direction { v: v3(-sin, cos, 0.0) } } })
     for t in 0..(cap.len() / 3) { soup.triangle(ids[end + cap[3 * t + 2]], ids[end + cap[3 * t + 1]], ids[end + cap[3 * t]]) }
-    let facets = profile.facets(tolerance)
     let start: u64 = 0
     for l in 0..facets.len() {
         let n = shape.loops[l].len()
