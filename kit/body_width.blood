@@ -35,7 +35,7 @@ fn Body.check_width(lying: Body, part: str) -> Check {
     Check {
         kind: .BodyWidth, outcome: if width >= LEAST_BODY_WIDTH { .Passed } else { .Warned }, parts: [part.clone()], measured: .Some(width),
         at_least: limit, at_most: .None, unit: "mm",
-        text: "wide at the narrowest place of body ${quoted(lying.id)}, around (${plain(settled(at.x))}, ${plain(settled(at.y))}, ${plain(settled(at.z))}) with the part turned the way it prints. The slicer may leave its color out there",
+        text: "wide at the narrowest place of body ${quoted(lying.id)}, around ${place_text(at)} with the part turned the way it prints. The slicer may leave its color out there",
     }
 }
 

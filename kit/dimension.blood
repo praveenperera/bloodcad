@@ -280,6 +280,12 @@ fn settled(x: f64) -> f64 {
     if near == 0.0 { x } else { near }
 }
 
+/// A place that was measured
+fn place_text(p: cad.V3) -> str { "(${plain(settled(p.x))}, ${plain(settled(p.y))}, ${plain(settled(p.z))})" }
+/// A point or a move as the model or a file has it, with every decimal
+fn point_text(p: cad.V3) -> str { "(${plain(p.x)}, ${plain(p.y)}, ${plain(p.z)})" }
+fn size_text(size: cad.V3) -> str { "${plain(size.x)} x ${plain(size.y)} x ${plain(size.z)} mm" }
+
 /// Reads a value, which is the only way to one
 fn Spec.parse(s: Spec, text: str) -> Value fails { Error } {
     let (number, unit) = split_unit(s.range.without_word(text.trim()))

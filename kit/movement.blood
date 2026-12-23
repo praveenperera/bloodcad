@@ -148,14 +148,14 @@ fn Design.misnamed(d: Design, n: PartName) -> Option<str> {
     let found: u64 = 0
     for p in d.pieces { if p.id == n.id { for b in p.placed.bodies() { if b.contains(at) && b.distance_to(at) >= WELL_INSIDE { found += 1 } } } }
     if found == 1 { return .None }
-    .Some("$found bodies of ${n.id} have the point (${plain(at.x)}, ${plain(at.y)}, ${plain(at.z)}) in them. Give a point well inside of one body, where the part goes in the finished object")
+    .Some("$found bodies of ${n.id} have the point ${point_text(at)} in them. Give a point well inside of one body, where the part goes in the finished object")
 }
 
 fn PartName.is_like(a: PartName, b: PartName) -> bool {
     let same = match (a.body, b.body) { (.Some(p), .Some(q)) => p == q, (.None, .None) => true, _ => false }
     a.id == b.id && same
 }
-fn PartName.told(p: PartName) -> str { if p.body is .Some(at) { "${p.id} at (${plain(at.x)}, ${plain(at.y)}, ${plain(at.z)})" } else { p.id.clone() } }
+fn PartName.told(p: PartName) -> str { if p.body is .Some(at) { "${p.id} at ${point_text(at)}" } else { p.id.clone() } }
 
 /// How deep in a body the point that names it has to be, in mm. The numbers of the file move the surface by less, so it is in the
 /// same body there
