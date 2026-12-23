@@ -73,6 +73,22 @@ test "a post with a wide round at its foot" {
     assert post.is_sound() && post.euler() == 2 && (post.volume() - 8984.5).abs() < 0.4
 }
 
+/// Rounds an edge with 8 mm, or with as much as fits
+fn round_lid() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
+    let part = cad.box(40.0, 30.0, 5.0)?
+    let edge = part.edges_at([cad.v3(20.0, 0.0, 5.0)])?
+    match cad.fillet_room(part, edge, 8.0)? {
+        .Enough => cad.fillet(part, edge, 8.0)?
+        // the side is 5 mm high, so `radius` is just below 5 and `at` lies on the edge
+        .Limited { radius, at: _ } => cad.fillet(part, edge, radius)?
+    }
+}
+
+test "a round as large as its edge takes" {
+    // a quarter circle of 5 mm in a square of 5 mm, 40 mm long
+    assert (6000.0 - round_lid()?.volume() - 1000.0 * (1.0 - std.f64.PI / 4.0)).abs() < 6.0
+}
+
 test "a countersunk hole from the top" {
     // the plate less a hole of 1.7 mm and the part of the cone that is wider than it, 1.5 mm deep
     let (hole, head) = (1.7f64, 3.2f64)

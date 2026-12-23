@@ -42,6 +42,9 @@ part can switch it off. Negative sizes and sizes too small to show are refused.
   joins the rounds. It needs flat faces around the corner, and it is for fillets only
 - `fillet_each` takes a radius for each group of edges and rounds them all at once, as
   shown below. Where different sizes meet at a corner, a smooth patch joins them too
+- `fillet_room` tells how large a radius can be. When a fillet fails with `TooLarge`, call it
+  with the same edges, as shown below. It gives the largest radius that works and a point
+  on the edge, or in the corner, that is in the way
 - Two curved edges that meet in a sharp corner, like the rim of half a disc, keep that
   corner between their fillets
 - `fillet_varying` varies the radius linearly between stops along an edge. A closed
@@ -58,8 +61,21 @@ fn soft_post() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
 }
 ```
 
+```blood
+/// Rounds an edge with 8 mm, or with as much as fits
+fn round_lid() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
+    let part = cad.box(40.0, 30.0, 5.0)?
+    let edge = part.edges_at([cad.v3(20.0, 0.0, 5.0)])?
+    match cad.fillet_room(part, edge, 8.0)? {
+        .Enough => cad.fillet(part, edge, 8.0)?
+        // the side is 5 mm high, so `radius` is just below 5 and `at` lies on the edge
+        .Limited { radius, at: _ } => cad.fillet(part, edge, radius)?
+    }
+}
+```
+
 Refused: a fillet that does not fit on its faces, or has a second wall or part
-within 0.1 mm behind them (`TooLarge`); two radii on one edge, which includes a rim that
+within 0.1 mm behind them (`TooLarge`); two radii on one edge, also if one is 0, which includes a rim that
 goes on smoothly around its bends (`BadEdge`); and a chamfer at a corner with two inner and
 two outer edges (`BadEdge`). Where very different sizes meet between inner and outer edges, as
 at the foot of a post, a fillet can fail with `TooLarge` although it would fit. More similar
@@ -600,5 +616,5 @@ fn pipe_tee() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
 }
 ```
 
-`verify/` compares 63 of these cases with brepjs. `stress/features_tests.blood` runs them
+`verify/` compares 64 of these cases with brepjs. `stress/features_tests.blood` runs them
 on parts from 1 to 400 mm with walls down to 0.4 mm and reads every result with `check`.
