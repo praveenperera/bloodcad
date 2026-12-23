@@ -173,11 +173,13 @@ pub fn planetary_gear(options: PlanetaryGearOptions) -> PlanetaryGear fails { Ge
     let ring_size = GearSpec { teeth: layout.ring_teeth(), shift: options.ring_shift, ..planet_size }
     let sun = external_gear(sun_size, thickness, .{ bore: options.sun_bore, tolerance })?
     let planet = external_gear(planet_size, thickness, .{ bore: options.planet_bore, tolerance })?
-    let ring = internal_gear(ring_size, thickness, .{ wall: options.ring_wall, tolerance })?
-    let sun_contact = mesh_gears(sun.geometry, planet.geometry, thickness)?.contact
     // the sun decides where the planets sit, also when the shift of the ring asks for another place
     let working = planet.geometry.working_angle(options.ring_shift - train.planet_shift, (train.sun_teeth + train.planet_teeth).to_f64())?
-    let line = planet.geometry.reach() - ring.geometry.reach() + layout.center_distance * std.f64.sin(working)
+    let across = layout.center_distance * std.f64.sin(working)
+    let tip_cut = planet.geometry.ring_tip_cut(gear_geometry(ring_size, .Internal)?, across)
+    let ring = internal_gear(GearSpec { tip_cut, ..ring_size }, thickness, .{ wall: options.ring_wall, tolerance })?
+    let sun_contact = mesh_gears(sun.geometry, planet.geometry, thickness)?.contact
+    let line = planet.geometry.contact_length(ring.geometry, across)
     let ring_contact = line / sun.geometry.base_pitch() + sun.geometry.overlap(thickness)
     // an even planet shows a space to the ring too, so the ring needs a tooth there instead of a space
     let ring_turn = if train.planet_teeth % 2 == 0 { 180.0 / layout.ring_teeth().to_f64() } else { 0.0 }

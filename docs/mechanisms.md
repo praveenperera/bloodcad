@@ -92,12 +92,17 @@ teeth touch on average. `planetary_gear` makes a whole train.
   thinning of both gears together. For a train, `backlash` is that gap
 - Facets never narrow the gap, because they only take material off the flanks
 - Gears side by side need opposite hands, a gear in a ring needs the same one
-- Under 17 teeth at 20 degrees, a gear cut with a rack would lose material at the
-  root. The gear here keeps it, so with very few teeth it may collide with a
-  larger one. `undercut` tells how much `shift` avoids that, and
-  `check_clearance` finds a collision
-- There is no fillet at the root. The stress of a loaded train is an estimate
-  that assumes a usual one
+- The root has the shape that a rolling rack with a round tip leaves, so there is
+  no sharp corner where a tooth would crack. A ring gets round corners
+- Under 17 teeth at 20 degrees, that rack cuts into the foot of the teeth. They
+  turn freely, even 5 teeth against 30, but they are thinner and touch for a
+  shorter time. With a `contact` below 1, the gears lose touch between two teeth
+  and turn unevenly. `undercut` tells how much `shift` avoids that
+- Ring teeth of full height can run into the root of the gear inside.
+  `mesh_gears` gives the `tip_cut` that the ring needs, and `planetary_gear` uses
+  it. A ring with fewer than about 8 teeth more than its gear collides anyway,
+  which `check_clearance` finds
+- The stress of a loaded train is an estimate for teeth without undercut
 
 ## What is missing
 

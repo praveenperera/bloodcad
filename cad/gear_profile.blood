@@ -8,35 +8,43 @@ fn gear_polar(radius: f64, angle: f64) -> V2 {
 
 /// The outline of an external gear, or of the hole in a ring, around the origin with a tooth on x
 ///
-/// The facets of the flanks stay within the tolerance, on the side that leaves more room between gears that
-/// mesh. Below the base circle, where there is no involute, a flank goes straight to the center
+/// The facets of flanks and roots stay within the tolerance, on the side that leaves more room between gears
+/// that mesh. An external gear has the root that a rack with a round tip leaves, and a ring has round corners
 pub fn GearGeometry.outline(g: GearGeometry, tolerance: Tolerance = Tolerance.standard()) -> Loop fails { ShapeError } {
     let (inner, outer) = (g.tip.min(g.root), g.tip.max(g.root))
-    let foot = g.half_angle(g.inner_roll)
+    let (foot, head) = match g.foot {
+        .Cut(cutter) => (cutter.foot(), g.half_angle(g.flank_end))
+        .Rounded { angle, .. } => (g.half_angle(g.flank_start), angle)
+    }
     let flank = g.flank(tolerance)?
     if flank.len() * g.spec.teeth > MOST_POINTS { fail .TooFine }
     let path = Path.start(gear_polar(inner, -foot))?
     for tooth in 0..g.spec.teeth {
         let middle = tooth.to_f64() * g.tooth_pitch()
         for p in flank { path.line_to(gear_polar(p.x, middle - p.y))? }
-        path.arc_through(gear_polar(outer, middle), gear_polar(outer, middle + g.half_angle(g.outer_roll)))?
+        // round corners may leave nothing of the circle between them
+        if head > 0.0 { path.arc_through(gear_polar(outer, middle), gear_polar(outer, middle + head))? }
         for i in 1..flank.len() {
             let p = flank[flank.len() - 1 - i]
             path.line_to(gear_polar(p.x, middle + p.y))?
         }
         path.line_to(gear_polar(inner, middle + foot))?
         let next = middle + g.tooth_pitch()
-        path.arc_through(gear_polar(inner, (middle + next) / 2.0), gear_polar(inner, next - foot))?
+        // a fully round cutter leaves nothing of the root circle
+        if (g.tooth_pitch() - 2.0 * foot) * inner > SPECK { path.arc_through(gear_polar(inner, (middle + next) / 2.0), gear_polar(inner, next - foot))? }
     }
     Path.close(move path)?
 }
 
 /// The corners of a flank from the inside out, without the first, as radius and angle from the middle of the tooth
 fn GearGeometry.flank(g: GearGeometry, tolerance: Tolerance) -> Vec<V2> fails { ShapeError } {
-    let out: Vec<V2> = []
-    if g.base > g.tip.min(g.root) { out.push(v2(g.base, g.half_angle(0.0))) }
+    let out: Vec<V2> = match g.foot {
+        .Cut(cutter) => cutter.corners(tolerance)?
+        // below its base circle, a ring tooth goes straight to the center
+        .Rounded { .. } => if g.base > g.tip { [v2(g.base, g.half_angle(0.0))] } else { [] }
+    }
     // after unwinding by the angle t, an involute heads in the direction t and bends with the radius base t
-    let (from, to) = (std.f64.tan(g.inner_roll), std.f64.tan(g.outer_roll))
+    let (from, to) = (std.f64.tan(g.flank_start), std.f64.tan(g.flank_end))
     let steps = tolerance.facets(g.base * to, to - from)
     if steps > MOST_POINTS { fail .TooFine }
     let last = from
@@ -50,10 +58,11 @@ fn GearGeometry.flank(g: GearGeometry, tolerance: Tolerance) -> Vec<V2> fails { 
             let across = middle / std.f64.cos(half)
             out.push(v2(g.base * std.f64.hypot(along, across), g.half_angle(0.0) - middle + std.f64.atan2(across, along)))
         }
-        if k == steps { out.push(v2(g.tip.max(g.root), g.half_angle(g.outer_roll))) }
+        if k == steps { out.push(v2(g.base / std.f64.cos(g.flank_end), g.half_angle(g.flank_end))) }
         else if g.kind == .External { out.push(v2(g.base * std.f64.hypot(1.0, t), g.half_angle(std.f64.atan(t)))) }
         last = t
     }
+    if g.foot is .Rounded { radius, angle } { for p in g.ring_corners(radius, angle, tolerance)? { out.push(p) } }
     out
 }
 

@@ -52,14 +52,17 @@ fails { GearError, ShapeError } {
     pub working_angle: f64
     /// The average number of teeth that touch, which should be at least 1.2
     pub contact: f64
+    /// How many modules shorter the teeth of the ring have to be, so that they do not run into the root of the
+    /// gear inside. Add it to `GearSpec.tip_cut` of the ring. It costs no contact, and is 0 without a ring
+    pub tip_cut: f64
     /// Where the second gear goes while the first stays at the origin
     pub place: Placement
 }
 
 /// Puts the second gear against the first, tooth in space on the x axis. The second may be a ring around the first
 ///
-/// The play between the teeth is what both sizes take off with `flank_thinning`. The gears stay apart unless one
-/// has an `undercut`, or a ring has only a few more teeth than the gear in it. `AssemblyNode.check_clearance` finds out
+/// The play between the teeth is what both sizes take off with `flank_thinning`. The gears stay apart unless a
+/// ring needs a `tip_cut` or has only a few more teeth than the gear in it. `AssemblyNode.check_clearance` finds out
 pub fn mesh_gears(first: GearGeometry, second: GearGeometry, thickness: f64) -> GearMesh fails { GearError } {
     let _ = gear_positive(thickness, .BadThickness)?
     let (a, b) = (first.spec, second.spec)
@@ -76,11 +79,12 @@ pub fn mesh_gears(first: GearGeometry, second: GearGeometry, thickness: f64) -> 
     if teeth <= 0.0 { fail .NoMesh }
     let working = first.working_angle(if ring { b.shift - a.shift } else { b.shift + a.shift }, teeth)?
     let distance = teeth * first.pitch / z1 * std.f64.cos(first.angle) / std.f64.cos(working)
-    let line = if ring { first.reach() - second.reach() + distance * std.f64.sin(working) }
-        else { first.reach() + second.reach() - distance * std.f64.sin(working) }
+    let across = distance * std.f64.sin(working)
+    let line = first.contact_length(second, across)
+    let tip_cut = if ring { first.ring_tip_cut(second, across) } else { 0.0 }
     let map = if ring { Affine.shift(v3(-distance, 0.0, 0.0)) } else {
         // an even gear has teeth on both sides, so it needs half a tooth to show a space
         Affine.turn_z(if b.teeth % 2 == 0 { 180.0 / z2 } else { 0.0 }).then(Affine.shift(v3(distance, 0.0, 0.0)))
     }
-    GearMesh { center_distance: distance, working_angle: working, contact: line / first.base_pitch() + first.overlap(thickness), place: Placement { map } }
+    GearMesh { center_distance: distance, working_angle: working, contact: line / first.base_pitch() + first.overlap(thickness), tip_cut, place: Placement { map } }
 }

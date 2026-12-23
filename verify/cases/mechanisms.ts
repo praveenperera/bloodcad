@@ -1,5 +1,5 @@
 import {
-  addChild, addMate, box, collectShapes, countNodes, createAssemblyNode, cylinder, DEG2RAD, draw, drawingToSketchOnPlane, edgeFinder, faceFinder, findNode, gearGeometry,
+  addChild, addMate, box, collectShapes, countNodes, createAssemblyNode, cut, cylinder, DEG2RAD, draw, drawingToSketchOnPlane, edgeFinder, faceFinder, findNode, fuse, gearGeometry, getBounds,
   makeExternalGear, makeInternalGear, makePlanetaryGear, measureVolume, planetPlacements, RAD2DEG, removeChild, rotate, sketchExtrude, solveAssembly, translate, unwrap,
   updateNode, validatePlanetary, walkAssembly, type AssemblyNode, type ExternalGearParams, type InternalGearParams, type MateConstraint, type PlanetaryGearParams, type PlanetPlacementParams,
 } from "brepjs/quick";
@@ -8,10 +8,18 @@ import { angle, count, distance, flag, point, text } from "../measure.ts";
 
 type Point = [number, number, number];
 
-const sized = (gear: ReturnType<typeof makeExternalGear>, more: (made: any) => Built["values"] = () => ({})) => {
+type Tube = [from: number, to: number];
+/** brepjs leaves sharp roots and no undercut, so a tube over the roots of both leaves the teeth to compare */
+const covered = (solid: any, [from, to]: Tube, at: Point = [0, 0, 0]) => {
+  const { zMax } = getBounds(solid);
+  const whole = cylinder(to, zMax, { at });
+  return unwrap(fuse(solid, from === 0 ? whole : unwrap(cut(whole, cylinder(from, 3 * zMax, { at, centered: true }))))) as any;
+};
+
+const sized = (gear: ReturnType<typeof makeExternalGear>, tube: Tube, more: (made: any) => Built["values"] = () => ({})) => {
   const made = unwrap(gear);
   return {
-    parts: { part: made.solid },
+    parts: { part: covered(made.solid, tube) },
     values: {
       "pitch-diameter": distance(made.pitchDiameter), "base-diameter": distance(made.baseDiameter),
       "tip-diameter": distance(made.tipDiameter), "root-diameter": distance(made.rootDiameter),
@@ -20,16 +28,22 @@ const sized = (gear: ReturnType<typeof makeExternalGear>, more: (made: any) => B
   };
 };
 // 20 points for each flank put the curve of brepjs far closer to the involute than the facets that it judges
-const external = (params: ExternalGearParams, more?: (made: any) => Built["values"]) => builds(() => sized(makeExternalGear({ samples: 20, ...params }), more));
-const internal = (params: InternalGearParams) => builds(() => sized(makeInternalGear({ samples: 20, ...params })));
+const external = (params: ExternalGearParams, tube: Tube, more?: (made: any) => Built["values"]) => builds(() => sized(makeExternalGear({ samples: 20, ...params }), tube, more));
+const internal = (params: InternalGearParams, tube: Tube) => builds(() => sized(makeInternalGear({ samples: 20, ...params }), tube));
 
-const train = (params: PlanetaryGearParams, more: (made: any) => Built["values"] = () => ({})) => builds(() => {
+/** Tubes over the roots of a train, and a hole that ends the teeth of both rings at one height, as BloodCAD cuts off the tips that nothing can touch */
+type Trim = { sun: Tube; planet: Tube; ring: Tube; hole: number };
+const train = (params: PlanetaryGearParams, trim: Trim, more: (made: any) => Built["values"] = () => ({})) => builds(() => {
   const made = unwrap(makePlanetaryGear({ samples: 20, ...params }));
+  const around = (-2 * Math.PI) / made.planets.length;
+  const at: Point = [made.centerDistance * Math.cos(around), made.centerDistance * Math.sin(around), 0];
   return {
-    parts: { sun: made.sun, ring: made.ring, [`planet-${made.planets.length}`]: made.planets.at(-1) },
+    parts: {
+      sun: covered(made.sun, trim.sun), [`planet-${made.planets.length}`]: covered(made.planets.at(-1), trim.planet, at),
+      ring: unwrap(cut(covered(made.ring, trim.ring), cylinder(trim.hole, 100, { centered: true }))),
+    },
     values: {
       "ring-teeth": count(made.ringTeeth), "center-distance": distance(made.centerDistance), "working-angle": angle(made.workingPressureAngle * RAD2DEG),
-      "sun-contact": distance(made.contactRatio.sunPlanet), "ring-contact": distance(made.contactRatio.planetRing),
       "warnings": text(made.diagnostics.map((d) => d.code).join(", ")),
       ...more(made),
     },
@@ -92,17 +106,18 @@ const pairs: Record<string, () => [any, any]> = {
 const gear = { teeth: 24, moduleSize: 2 };
 
 export default {
-  "external-gear": external({ ...gear, thickness: 5 }),
-  "external-gear-with-every-option": external({ teeth: 17, moduleSize: 1.5, pressureAngleDeg: 25, shift: 0.3, clearance: 0.2, flankThinning: 0.08, thickness: 8, bore: 6 }),
-  "undercut-gear": external({ teeth: 9, moduleSize: 3, thickness: 4 }, (made) => ({ "missing-shift": distance(made.diagnostics[0].context.deficit) })),
-  "large-gear": external({ teeth: 30, moduleSize: 12, thickness: 25, bore: 300 }),
-  "ring-gear": internal({ teeth: 40, moduleSize: 2, thickness: 5 }),
-  "ring-gear-with-every-option": internal({ teeth: 50, moduleSize: 1.25, pressureAngleDeg: 22.5, shift: 0.4, clearance: 0.3, flankThinning: 0.06, thickness: 7, ringWallThickness: 3 }),
-  "planetary-gear": train({ thickness: 10 }),
+  "external-gear": external({ ...gear, thickness: 5 }, [0, 22.8]),
+  "external-gear-with-every-option": external({ teeth: 17, moduleSize: 1.5, pressureAngleDeg: 25, shift: 0.3, clearance: 0.2, flankThinning: 0.08, thickness: 8, bore: 6 }, [4, 12]),
+  "undercut-gear": external({ teeth: 9, moduleSize: 3, thickness: 4 }, [0, 12.9], (made) => ({ "missing-shift": distance(made.diagnostics[0].context.deficit) })),
+  "large-gear": external({ teeth: 30, moduleSize: 12, thickness: 25, bore: 300 }, [155, 172]),
+  "ring-gear": internal({ teeth: 40, moduleSize: 2, thickness: 5 }, [42, 43]),
+  "ring-gear-with-every-option": internal({ teeth: 50, moduleSize: 1.25, pressureAngleDeg: 22.5, shift: 0.4, clearance: 0.3, flankThinning: 0.06, thickness: 7, ringWallThickness: 3 }, [33.1, 33.8]),
+  "planetary-gear": train({ thickness: 10 }, { sun: [0, 21.2], planet: [0, 17], ring: [61.5, 63], hole: 57 }),
   "planetary-gear-with-every-option": train({
     moduleSize: 1.5, sunTeeth: 14, planetTeeth: 18, numPlanets: 4, pressureAngleDeg: 22, sunShift: 0.25, planetShift: 0.1, thickness: 6, clearance: 0.2, backlash: 0.16,
     ringShift: 0.4, ringWallThickness: 5, sunBore: 5, planetBore: 7, appliedTorque: 3,
-  }, (made) => ({
+  }, { sun: [4, 9.8], planet: [5, 12.65], ring: [39.55, 41], hole: 36.65 }, (made) => ({
+    "sun-contact": distance(made.contactRatio.sunPlanet),
     "sun-stress": distance(made.lewisStress.sun), "planet-stress": distance(made.lewisStress.planet), "ring-stress": distance(made.lewisStress.ring),
     "sun-concentration": distance(made.stressConcentrationFactor.sun), "planet-concentration": distance(made.stressConcentrationFactor.planet),
     "ring-concentration": distance(made.stressConcentrationFactor.ring),

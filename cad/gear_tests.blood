@@ -12,6 +12,36 @@ fn gear_area(teeth: f64, base: f64, inner: f64, outer: f64, half: f64, angle: f6
     let tooth = at_end * outer * outer - at_start * inner * inner + base * base * (tan_end * tan_end * tan_end - tan_start * tan_start * tan_start) / 3.0
     std.f64.PI * inner * inner + teeth * tooth
 }
+/// The area of an external gear: the closed formula for the involutes, and slices of the exact root curve
+fn gear_whole_area(g: GearGeometry) -> f64 {
+    let z = g.spec.teeth.to_f64()
+    let r = g.flank_radius()
+    let .Cut(cutter) = g.foot else { return 0.0 }
+    let half = cutter.space - cutter.foot()
+    // the part of the gear below the root curve, for half a space
+    let below = half * g.root * g.root / 2.0
+    let last = v2(g.root, half)
+    for k in 1..=4000u64 {
+        let at = cutter.seen(cutter.mark(cutter.last * k.to_f64() / 4000.0).at)
+        let next = v2(at.x, cutter.space - at.y)
+        below += (next.y - last.y) * (next.x + last.x) * (next.x + last.x) / 8.0
+        last = next
+    }
+    gear_area(z, g.base_radius(), r, g.tip_radius(), g.half_tooth_angle(), g.pressure_angle()) - z * (r * r * last.y - 2.0 * below)
+}
+/// The area of the hole in a ring with round corners
+fn gear_hole_area(g: GearGeometry) -> f64 {
+    let .Rounded { radius, angle } = g.foot else { return 0.0 }
+    let r = g.flank_radius()
+    let inside = gear_area(g.spec.teeth.to_f64(), g.base_radius(), g.tip_radius(), r, g.half_tooth_angle(), g.pressure_angle())
+    // beyond the flanks, triangles from the axis to the center of each rounding and a slice of its circle
+    let end = g.half_angle(g.flank_end)
+    let center = g.root - radius
+    let (dx, dy) = (r * std.f64.cos(end) - center * std.f64.cos(angle), r * std.f64.sin(end) - center * std.f64.sin(angle))
+    let slice = radius * radius * (std.f64.atan2(dy, dx) - angle) / 2.0
+    let triangle = center * r * std.f64.sin(end - angle) / 2.0
+    inside + 2.0 * g.spec.teeth.to_f64() * (slice + triangle + g.root * g.root * angle / 2.0 - r * r * end / 2.0)
+}
 const GEAR_TWENTY: f64 = 20.0 * std.f64.PI / 180.0
 
 test "a standard gear has the circles of the textbook" {
@@ -41,7 +71,9 @@ test "flanks follow a string that unwinds from the base circle" {
         let g = gear_geometry(GearSpec { teeth, module_size: 2.0 }, kind)?
         let flank = g.flank(Tolerance.standard())?
         assert flank.len() >= 4
+        let start = g.flank_radius()
         for p in flank {
+            if (kind == .External && p.x < start - 1e-9) || (kind == .Internal && p.x > start + 1e-9) { continue }
             // the string leaves the circle at the tangent of the pressure angle, a turn of the involute behind
             let wound = (p.x * p.x / (g.base_radius() * g.base_radius()) - 1.0).max(0.0).sqrt()
             let off = (g.half_angle(0.0) - (wound - std.f64.atan(wound)) - p.y) * p.x
@@ -59,8 +91,7 @@ test "gears have the volume of the involute formula" {
     for (teeth, shift) in [(24u64, 0.0f64), (12, 0.0), (12, 0.3), (41, 0.0), (60, -0.4), (106, 0.0), (200, 0.0)] {
         let z = teeth.to_f64()
         let gear = external_gear(GearSpec { teeth, module_size: 2.0, shift }, 5.0)?
-        let half = (std.f64.PI / 2.0 + 2.0 * shift * std.f64.tan(GEAR_TWENTY)) / z
-        let area = gear_area(z, z * std.f64.cos(GEAR_TWENTY), z - 2.5 + 2.0 * shift, z + 2.0 + 2.0 * shift, half, GEAR_TWENTY)
+        let area = gear_whole_area(gear.geometry)
         // the facets only take material away
         assert gear.solid.volume() < 5.0 * area && gear.solid.volume() > 5.0 * area - gear_slack(gear.solid)
         assert sound(gear.solid) && gear.solid.euler() == 2 && near(gear.solid.bounds().high.x, z + 2.0 + 2.0 * shift, 0.01)
@@ -68,14 +99,13 @@ test "gears have the volume of the involute formula" {
     // a finer tolerance comes closer to the involute
     let tolerance = Tolerance.new(0.0002, 1.0)?
     let fine = external_gear(GearSpec { teeth: 12, module_size: 2.0, shift: 0.3 }, 5.0, .{ bore: .Some(6.0), tolerance })?
-    let exact = gear_area(12.0, 12.0 * std.f64.cos(GEAR_TWENTY), 10.1, 14.6, (std.f64.PI / 2.0 + 0.6 * std.f64.tan(GEAR_TWENTY)) / 12.0, GEAR_TWENTY)
+    let exact = gear_whole_area(fine.geometry)
     assert near(fine.solid.volume() / (5.0 * (exact - 9.0 * std.f64.PI)), 1.0, 5e-5) && fine.solid.euler() == 0
 
     for (teeth, shift) in [(39u64, 0.0f64), (40, 0.2), (60, 0.0)] {
         let z = teeth.to_f64()
         let ring = internal_gear(GearSpec { teeth, module_size: 2.0, shift }, 4.0, .{ wall: .Some(5.0) })?
-        let half = (std.f64.PI / 2.0 + 2.0 * shift * std.f64.tan(GEAR_TWENTY)) / z
-        let space = gear_area(z, z * std.f64.cos(GEAR_TWENTY), z - 2.0 + 2.0 * shift, z + 2.5 + 2.0 * shift, half, GEAR_TWENTY)
+        let space = gear_hole_area(ring.geometry)
         assert near(ring.solid.volume(), 4.0 * (std.f64.PI * (z + 5.0) * (z + 5.0) - space), gear_slack(ring.solid))
         assert sound(ring.solid) && ring.solid.euler() == 0
     }
@@ -90,8 +120,7 @@ test "leaning teeth keep their volume and wind by the lead" {
         let spec = GearSpec { teeth: 18, module_size: 1.5, lean }
         let gear = external_gear(spec, 12.0, .{ bore: .Some(6.0), tolerance })?
         let g = gear.geometry
-        let half = std.f64.PI / 36.0
-        let area = gear_area(18.0, g.base_radius(), g.root_radius(), g.tip_radius(), half, g.pressure_angle()) - 9.0 * std.f64.PI
+        let area = gear_whole_area(g) - 9.0 * std.f64.PI
         assert near(gear.solid.volume(), 12.0 * area, 0.002 * gear.solid.area()) && sound(gear.solid) && gear.solid.euler() == 0
         // on the way up, the tooth on the x axis moves along a helix that is tan(lean) steep at the pitch circle
         let turn = std.f64.tan(g.helix) * (if back { 6.0 } else { 12.0 }) / g.pitch_radius()
@@ -100,7 +129,7 @@ test "leaning teeth keep their volume and wind by the lead" {
         let tips = [std.f64.atan2(p.y, p.x) for p in gear.solid.points() if near(p.z, height, 1e-9) && near(std.f64.hypot(p.x, p.y), g.tip_radius(), 1e-6)]
         let nearest: f64 = 9.0
         for t in tips { nearest = nearest.min((t - turn).abs()) }
-        assert nearest <= g.half_angle(g.outer_roll) + 1e-6
+        assert nearest <= g.half_angle(g.flank_end) + 1e-6
     }
 }
 
@@ -120,6 +149,16 @@ fn gear_gap(first: Gear, second: Gear, mesh: GearMesh, thickness: f64) -> f64 fa
     least
 }
 
+/// A ring whose teeth end where those of the gear inside can touch them
+fn gear_ring_around(inner: Gear, teeth: u64, thickness: f64) -> Gear fails { GearError, ShapeError } {
+    let spec = GearSpec { teeth, ..inner.geometry.spec() }
+    let tip_cut = mesh_gears(inner.geometry, gear_geometry(spec, .Internal)?, thickness)?.tip_cut
+    let ring = internal_gear(GearSpec { tip_cut, ..spec }, thickness)?
+    let mesh = mesh_gears(inner.geometry, ring.geometry, thickness)?
+    assert near(mesh.tip_cut, 0.0, 1e-12)
+    ring
+}
+
 test "gears with backlash turn without touching" {
     let straight = GearSpec { teeth: 20, module_size: 1.5, flank_thinning: 0.1 }
     let lean = GearSpec { lean: .Helical { degrees: 20.0, hand: .Right }, ..straight }
@@ -133,7 +172,7 @@ test "gears with backlash turn without touching" {
         let want = 0.2 * std.f64.cos(GEAR_TWENTY) * std.f64.cos(first.geometry.helix)
         let gap = gear_gap(first, second, mesh, 6.0)?
         assert gap > want - 0.001 && gap < want + 0.02
-        let ring = internal_gear(GearSpec { teeth: 47, ..spec }, 6.0)?
+        let ring = gear_ring_around(first, 47, 6.0)?
         let inside = gear_gap(first, ring, mesh_gears(first.geometry, ring.geometry, 6.0)?, 6.0)?
         assert inside > want - 0.001 && inside < want + 0.02
     }
@@ -150,7 +189,7 @@ test "gears without backlash touch, and half a tooth off they collide" {
     assert gap > -0.01 && gap < 0.02
     let off = GearMesh { place: Placement.new(Affine.shift(v3(54.0, 0.0, 0.0)))?, ..mesh }
     assert gear_gap(first, second, off, 3.0)? < -5.0
-    let ring = internal_gear(GearSpec { teeth: 60, ..spec }, 3.0)?
+    let ring = gear_ring_around(first, 60, 3.0)?
     let inside = gear_gap(first, ring, mesh_gears(first.geometry, ring.geometry, 3.0)?, 3.0)?
     assert inside > -0.01 && inside < 0.02
     // shifted gears sit farther apart, inv w = inv a + 2 (x1 + x2) tan a / (z1 + z2)
@@ -159,22 +198,47 @@ test "gears without backlash touch, and half a tooth off they collide" {
     assert near(wide.center_distance, 54.0 * std.f64.cos(GEAR_TWENTY) / std.f64.cos(wide.working_angle), 1e-9)
 }
 
-test "gears with few teeth cut into others until they are shifted" {
-    let small = GearSpec { teeth: 5, module_size: 2.0, flank_thinning: 0.05 }
-    let large = GearSpec { teeth: 30, ..small }
-    let bad = mesh_gears(gear_geometry(small)?, gear_geometry(large)?, 3.0)?
-    // the tips of the large gear reach below the base circle of the small one, where it has straight flanks
-    assert gear_geometry(small)?.undercut() > 0.7
-    assert gear_gap(external_gear(small, 3.0)?, external_gear(large, 3.0)?, bad, 3.0)? < -0.03
-    let more = GearSpec { teeth: 8, shift: 0.5, ..small }
-    let less = GearSpec { shift: -0.5, ..large }
-    let good = mesh_gears(gear_geometry(more)?, gear_geometry(less)?, 3.0)?
-    let gap = gear_gap(external_gear(more, 3.0)?, external_gear(less, 3.0)?, good, 3.0)?
-    assert near(good.center_distance, 38.0, 1e-9) && gap > 0.0935 && gap < 0.115
-    // a ring needs more teeth than four more than the gear inside
-    let inner = GearSpec { teeth: 20, ..small }
-    let ring = internal_gear(GearSpec { teeth: 24, ..small }, 3.0)?
-    assert gear_gap(external_gear(inner, 3.0)?, ring, mesh_gears(gear_geometry(inner)?, ring.geometry, 3.0)?, 3.0)? < -1.0
+test "gears with few teeth turn without a collision" {
+    // 0.05 mm off each flank leaves 0.1 cos 20 between them, wherever the tips reach into the roots
+    let want = 0.1 * std.f64.cos(GEAR_TWENTY)
+    for (few, many, shift, other) in [(5u64, 30u64, 0.0f64, 0.0f64), (5, 5, 0.0, 0.0), (7, 7, 0.0, 0.0), (8, 40, 0.0, 0.0), (8, 30, 0.4, -0.4), (12, 12, 0.3, 0.3)] {
+        let small = GearSpec { teeth: few, module_size: 2.0, flank_thinning: 0.05, shift }
+        let large = GearSpec { teeth: many, shift: other, ..small }
+        let mesh = mesh_gears(gear_geometry(small)?, gear_geometry(large)?, 3.0)?
+        let gap = gear_gap(external_gear(small, 3.0)?, external_gear(large, 3.0)?, mesh, 3.0)?
+        assert gap > want - 1e-6 && gap < want + 0.01
+    }
+}
+
+test "undercut teeth touch only on what is left of the involute" {
+    // a rack at 20 degrees cuts gears cleanly from 17.1 teeth, and 5 need 0.708 modules of shift
+    let small = gear_geometry(GearSpec { teeth: 5, module_size: 2.0 })?
+    let large = gear_geometry(GearSpec { teeth: 30, module_size: 2.0 })?
+    assert near(small.undercut(), 1.0 - 2.5 * 0.116977778440511, 1e-12)
+    // brepjs counts contact below the base circle too and gives 1.44, but these gears lose touch between teeth
+    let line = (7.0f64 * 7.0 - small.base_radius() * small.base_radius()).sqrt() - (small.flank_radius() * small.flank_radius() - small.base_radius() * small.base_radius()).sqrt()
+    let contact = mesh_gears(small, large, 3.0)?.contact
+    assert near(contact, line / (2.0 * std.f64.PI * std.f64.cos(GEAR_TWENTY)), 1e-12) && contact > 0.6 && contact < 0.7
+}
+
+test "ring teeth end where the gear inside can touch them" {
+    let want = 0.1 * std.f64.cos(GEAR_TWENTY)
+    for (inside, around) in [(5u64, 40u64), (12, 39), (20, 28)] {
+        let gear = external_gear(GearSpec { teeth: inside, module_size: 2.0, flank_thinning: 0.05 }, 3.0)?
+        let full = mesh_gears(gear.geometry, gear_geometry(GearSpec { teeth: around, ..gear.geometry.spec() }, .Internal)?, 3.0)?
+        assert full.tip_cut > 0.2
+        let ring = gear_ring_around(gear, around, 3.0)?
+        let mesh = mesh_gears(gear.geometry, ring.geometry, 3.0)?
+        // the shorter teeth lose no contact
+        assert near(mesh.contact, full.contact, 1e-9)
+        let gap = gear_gap(gear, ring, mesh, 3.0)?
+        assert gap > want - 1e-6 && gap < want + 0.01
+    }
+    // with only four teeth more, the teeth cross each other on the way in and out
+    let gear = external_gear(GearSpec { teeth: 20, module_size: 2.0, flank_thinning: 0.05 }, 3.0)?
+    let ring = gear_ring_around(gear, 24, 3.0)?
+    assert gear_gap(gear, ring, mesh_gears(gear.geometry, ring.geometry, 3.0)?, 3.0)? < -0.2
+    assert near(mesh_gears(gear.geometry, gear.geometry, 3.0)?.tip_cut, 0.0, 0.0)
 }
 
 test "a planetary train meets its assembly condition and ratio" {
@@ -250,8 +314,12 @@ test "a planetary train comes as parts that keep their backlash" {
 
 test "a loaded planetary train reports contact, stress and warnings" {
     let set = planetary_gear(PlanetaryGearOptions { thickness: 10.0, torque: .Some(20.0), backlash: 0.1, sun_bore: .Some(8.0), planet_bore: .Some(6.0) })?
+    // the planets lose more to undercut than the sun, so both contacts run from the end of their root to their tip
+    let g = set.planet.geometry
+    let line = (21.0f64 * 21.0 - g.base_radius() * g.base_radius()).sqrt() - (g.flank_radius() * g.flank_radius() - g.base_radius() * g.base_radius()).sqrt()
+    let contact = line / (3.0 * std.f64.PI * std.f64.cos(GEAR_TWENTY))
+    assert near(set.sun_contact, contact, 1e-9) && near(set.ring_contact, contact, 1e-9) && near(contact, 1.2745, 1e-4)
     // these values agree with brepjs 20.32.3
-    assert near(set.sun_contact, 1.45088667173, 1e-9) && near(set.ring_contact, 2.10700939836, 1e-9)
     let stress = set.stress ?? { assert false; return }
     assert near(stress.sun.bending, 185.395862301, 1e-6) && near(stress.sun.concentration, 1.83333333333, 1e-9)
     assert near(stress.planet.bending, 234.819853867, 1e-6) && near(stress.ring.bending, 95.9660003003, 1e-6)
@@ -287,6 +355,9 @@ test "gears that cannot exist are refused" {
     assert gear_refused(GearSpec { pressure_angle: 90.0, ..spec }, .External) == .Some(.BadPressureAngle)
     assert gear_refused(GearSpec { shift: std.f64.NAN, ..spec }, .External) == .Some(.BadShift)
     assert gear_refused(GearSpec { clearance: -0.1, ..spec }, .External) == .Some(.BadClearance)
+    assert gear_refused(GearSpec { tip_cut: -0.1, ..spec }, .External) == .Some(.BadTipCut) && gear_refused(GearSpec { tip_cut: 9.0, ..spec }, .Internal) == .Some(.NoFlank)
+    // a rack at 35 degrees comes to a point before it is deep enough, and leaves 4 leaning teeth without a foot
+    assert gear_refused(GearSpec { pressure_angle: 35.0, ..spec }, .External) == .Some(.ClosedRoot)
     assert gear_refused(GearSpec { flank_thinning: std.f64.INFINITY, ..spec }, .External) == .Some(.BadBacklash)
     assert gear_refused(GearSpec { lean: .Helical { degrees: 0.0, hand: .Left }, ..spec }, .External) == .Some(.BadHelix)
     assert gear_refused(GearSpec { teeth: 4, shift: 0.5, ..spec }, .External) == .Some(.PointedTooth)

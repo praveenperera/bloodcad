@@ -1,0 +1,111 @@
+namespace cad
+
+/// How far a point of a gear is inside a rack tooth with a round tip, or minus the distance to it
+///
+/// `u` and `v` are measured from the middle of the tooth and from the line that rolls. The tooth is built
+/// from its flank, tip line and rounding here, without the code under test
+fn rack_depth(u: f64, v: f64, half_width: f64, depth: f64, round: f64, square: f64) -> f64 {
+    let (s, c) = std.f64.sin_cos(square)
+    let x = u.abs()
+    // the rounding lies between its two radii that are square to flank and tip line
+    let center = v2(half_width + (round - depth) * s / c - round / c, round - depth)
+    let from = v2(x, v).minus(center)
+    if from.x > 0.0 && -from.y > from.x * s / c { return round - from.len() }
+    ((half_width + v * s / c - x) * c).min(v + depth)
+}
+/// How deep the rack goes over a point of a gear at the deepest, while it rolls by
+fn rolled_depth(at: V2, g: GearGeometry, round: f64) -> f64 {
+    let z = g.spec.teeth.to_f64()
+    let half_width = g.pitch * (std.f64.PI / z - g.half_tooth)
+    let depth = g.pitch - g.root
+    // the space between the teeth around the point is half a tooth pitch from the x axis
+    let from_space = std.f64.PI / z - at.y
+    let best: f64 = -1e9
+    let (low, high) = (-3.0f64, 3.0f64)
+    for round_of in 0..4u64 {
+        let step = (high - low) / 300.0
+        let found = low
+        for k in 0..=300u64 {
+            let turn = low + k.to_f64() * step
+            let (s, c) = std.f64.sin_cos(from_space + turn)
+            let deep = rack_depth(at.x * s - g.pitch * turn, at.x * c - g.pitch, half_width, depth, round, g.angle)
+            if deep > best { best = deep; found = turn }
+        }
+        low = found - step
+        high = found + step
+    }
+    best
+}
+
+test "a root is what a rack with a round tip leaves" {
+    for (teeth, shift, angle) in [(5u64, 0.0f64, 20.0f64), (6, 0.3, 20.0), (9, 0.0, 20.0), (12, -0.2, 25.0), (17, 0.0, 20.0), (24, 0.5, 20.0), (60, -0.4, 14.5)] {
+        let g = gear_geometry(GearSpec { teeth, module_size: 2.0, shift, pressure_angle: angle })?
+        let .Cut(cutter) = g.foot else { assert false; return }
+        // the usual rounding for a clearance of 0.25 at 20 degrees is 0.38 modules
+        if angle == 20.0 { assert near(cutter.round, 0.7598, 1e-3) }
+        for k in 0..=20u64 {
+            let p = cutter.seen(cutter.mark(cutter.last * k.to_f64() / 20.0).at)
+            // the rack touches every point of the root, and never reaches beyond it
+            assert near(rolled_depth(p, g, cutter.round), 0.0, 1e-5)
+            assert p.x > g.root - 1e-9 && p.x < g.flank_radius() + 1e-9
+        }
+        // the facets leave a little more room, but not more than the tolerance
+        let tolerance = Tolerance.new(0.005, 8.0)?
+        for p in cutter.corners(tolerance)? {
+            let deep = rolled_depth(p, g, cutter.round)
+            assert deep > -0.0051 && deep < 1e-5
+        }
+        // outside of the root, the rack leaves the involute
+        for k in 0..=5u64 {
+            let roll = g.flank_start + (g.flank_end - g.flank_start) * k.to_f64() / 5.0
+            assert near(rolled_depth(v2(g.base / std.f64.cos(roll), g.half_angle(roll)), g, cutter.round), 0.0, 1e-5)
+        }
+    }
+}
+
+test "a tooth that is cut through from both sides is refused" {
+    for (teeth, shift) in [(4u64, 0.0f64), (5, 0.0), (5, -0.3), (9, 0.0), (15, 0.0)] {
+        let g = gear_geometry(GearSpec { teeth, module_size: 1.0, shift })?
+        let .Cut(cutter) = g.foot else { assert false; return }
+        let least: f64 = 9.0
+        for k in 0..=2000u64 {
+            let p = cutter.seen(cutter.mark(cutter.last * k.to_f64() / 2000.0).at)
+            least = least.min(p.x * std.f64.sin(p.y))
+        }
+        assert near(cutter.waist(), least, 1e-5) && least > 0.1
+    }
+    for (teeth, shift) in [(4u64, -0.5f64), (5, -0.6)] {
+        assert (try gear_geometry(GearSpec { teeth, module_size: 1.0, shift })).err() == .Some(.CutOffTooth)
+    }
+}
+
+test "every accepted gear has an outline between its two circles" {
+    let spec = GearSpec { teeth: 24, module_size: 2.0 }
+    // a fully round cutter leaves nothing of the root circle, and one without clearance is sharp
+    assert external_gear(GearSpec { pressure_angle: 25.0, ..spec }, 3.0)?.solid.volume() > 0.0
+    assert internal_gear(GearSpec { clearance: 0.0, ..spec }, 3.0)?.solid.volume() > 0.0
+    // shorter teeth than this have nothing left over the root
+    assert (try gear_geometry(GearSpec { tip_cut: 1.68, ..spec })).err() == .Some(.NoFlank)
+    assert (try gear_geometry(GearSpec { tip_cut: 2.1, ..spec }, .Internal)).err() == .Some(.NoFlank)
+    let coarse = Tolerance.new(0.05, 20.0)?
+    let made: u64 = 0
+    for kind in [GearKind.External, .Internal] { for teeth in [5u64, 9, 24, 70] { for angle in [14.5f64, 20.0, 22.5, 25.0, 28.0] {
+        for clearance in [0.0f64, 1e-6, 0.1, 0.25, 0.4] { for tip_cut in [0.0f64, 0.5, 1.2, 1.6, 1.9] { for shift in [-0.4f64, 0.0, 0.3] {
+            let one = GearSpec { teeth, module_size: 2.0, pressure_angle: angle, clearance, tip_cut, shift }
+            let g = gear_geometry(one, kind) catch {
+                GearError.NoFlank | GearError.PointedTooth | GearError.ClosedRoot | GearError.CutOffTooth => continue
+                _ => ?
+            }
+            let (inner, outer) = (g.tip.min(g.root), g.tip.max(g.root))
+            let points = Profile.new(g.outline(coarse)?)?.region(coarse)?.loops[0].clone()
+            let last = points[points.len() - 1]
+            for p in points {
+                assert p.minus(last).len() > SPECK / 2.0
+                assert p.len() > inner - 1e-6 && p.len() < outer / std.f64.cos(0.2)
+                last = p
+            }
+            made += 1
+        } } }
+    } } }
+    assert made > 1000
+}
