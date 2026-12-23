@@ -200,6 +200,10 @@ the results differ. Run it after a change to `cad/boolean*.blood`: [kernel.md](k
 - Keep every failure that was fixed as a case with a name or a seed.
 - `scripts/test.sh` runs everything. The bassinet shows changes in the kernel,
   because its part lists hold a digest of every file.
+- `scripts/test-units.sh`, a part of it, runs all tests as a release and fails if one of them did not run. A release keeps
+  the checks for overflow, indexes and asserts, but not the names in the trace of a crash: run the test again with
+  `blood test PACKAGE -k 'TEXT'` to see them. `Tasks.Deterministic` only works without `--release`, so a test that needs
+  it goes into `check`.
 
 ## Names that survive an edit
 

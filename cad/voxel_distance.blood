@@ -60,6 +60,24 @@ fn Facets.nearest2(f: Facets, p: V3, limit: f64, mut stack: Vec<(f64, u64)>) -> 
     best
 }
 
+/// Whether one of the facets is close to all three points, with no squared distance over `limit`
+fn Facets.reach(f: Facets, at: [V3; 3], limit: f64, mut stack: Vec<u64>) -> bool {
+    stack.clear()
+    stack.push(0)
+    while stack.try_pop() is .Some(i) {
+        let box = f.nodes[i].bounds
+        if at.any({ p => box.from_place2(p) > limit }) { continue }
+        match f.nodes[i].kind {
+            .Leaf { first, count } => { for t in first..(first + count) { if at.all({ p => facet_gap2(p, f.triangles[t]) <= limit }) { return true } } }
+            .Branch { right } => {
+                stack.push(right)
+                stack.push(i + 1)
+            }
+        }
+    }
+    false
+}
+
 /// Squared distance to a triangle, by the part of it that is nearest (Ericson, Real-Time Collision Detection, 5.1.5)
 fn facet_gap2(p: V3, t: [V3; 3]) -> f64 {
     let ab = t[1].minus(t[0])

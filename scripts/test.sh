@@ -14,8 +14,7 @@ shown_types() { ./scripts/test-show.sh; }
 passed_errors() { ./scripts/test-errors.sh; }
 quick_page() { $node verify/quick.ts; }
 markers() { ! grep -rnE "^(<{7}|\|{7}|>{7})( |$)" --exclude-dir=node_modules README.md docs scripts cad files check print view kit models stress examples verify workspace.blood; }
-# the limit is there to stop a test that hangs, and a busy or slow machine needs more than the usual 30 s
-units() { BLOOD_TEST_TIMEOUT_MS=120000 blood test; }
+units() { ./scripts/test-units.sh; }
 programs() { blood build bassinet.main --dev -o build/bassinet && blood build check.main --release -o build/check; }
 print_programs() { blood build print_example.main --dev -o build/print-example && blood build pack.main --dev -o build/pack; }
 view_programs() { blood build view.main --dev -o build/view && blood build view_example.main --dev -o build/view-example; }
