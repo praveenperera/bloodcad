@@ -112,7 +112,7 @@ test "the box has its size, its walls and all of its holes" {
 ```
 
 `namespace`, `id` and `folder` have the name of the folder. Leave out `folder`, `font` and `kit.files_of` in a model without a
-font: its test calls `kit.make<Sizes>([])?`. `blood test mypart` runs the tests.
+font: its test calls `kit.make<Sizes>([])?`. `blood test models/mypart` runs it.
 
 ## Traps
 
