@@ -311,6 +311,14 @@ pub fn Topology.find_vertices(t: Topology, finder: VertexFinder) -> Found<Vertex
     gathered(out)
 }
 
+/// The corners that fit and also pass a test of your own. brepjs calls this `when`
+pub fn Topology.find_vertices_where(t: Topology, finder: VertexFinder, keep: (Vertex) -> bool) -> Found<Vertex> fails { InspectError } {
+    finder.check(t)?
+    let out: Vec<Vertex> = []
+    for c in t.vertices { if t.vertex_fits(c, finder)? && keep(c) { out.push(c) } }
+    gathered(out)
+}
+
 /// The only corner that fits. Fails with `NotFound` or `Several`. brepjs calls this `findUnique`
 pub fn Topology.find_vertex(t: Topology, finder: VertexFinder) -> Vertex fails { InspectError } { t.find_vertices(finder)?.one()? }
 

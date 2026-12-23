@@ -80,6 +80,7 @@ pub fn Topology.solid(t: Topology) -> Solid { t.solid.clone() }
 
 fn Topology.own_face(t: Topology, f: Face) fails { InspectError } { if f.of != t.of || f.id >= t.faces.len() { fail .Foreign } }
 fn Topology.own_edge(t: Topology, e: Edge) fails { InspectError } { if e.of != t.of || e.id >= t.edges.len() { fail .Foreign } }
+fn Topology.own_loop(t: Topology, l: FaceLoop) fails { InspectError } { if l.of != t.of { fail .Foreign } }
 fn Topology.own_vertex(t: Topology, c: Vertex) fails { InspectError } { if c.of != t.of || c.id >= t.vertices.len() { fail .Foreign } }
 
 /// The edges around a face. A whole sphere has none
@@ -176,7 +177,18 @@ pub fn Topology.pick_edges(t: Topology, edges: [Edge]) -> ChosenEdges fails { In
 }
 
 /// A closed walk around a face, with the face on its left. brepjs calls this a wire
-pub struct FaceLoop { priv points: Vec<V3>, priv edges: Vec<u64>, priv length: f64, priv face: u64 }
+pub struct FaceLoop {
+    priv of: Grouping
+    // the first mesh side on it, which no other walk has
+    priv side: u64
+    priv points: Vec<V3>
+    priv edges: Vec<u64>
+    priv length: f64
+    priv face: u64
+}
+
+/// Whether two values are the same walk of equal solids that fall into the same faces
+pub fn FaceLoop.same(a: FaceLoop, b: FaceLoop) -> bool { a.of == b.of && a.side == b.side }
 
 /// The points in order. The first is not repeated
 pub fn FaceLoop.points(o: FaceLoop) -> [V3] { o.points }
@@ -227,7 +239,7 @@ fn Topology.walk_around(t: Topology, f: Face, map: BorderMap, mut out: Vec<FaceL
                 g = map.borders.next(t.solid, g)
                 if g == h { break }
             }
-            out.push(FaceLoop { points, edges: sorted_once(move edges), length, face: f.id })
+            out.push(FaceLoop { of: t.of, side: h, points, edges: sorted_once(move edges), length, face: f.id })
         }
     }
 }

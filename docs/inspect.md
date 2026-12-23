@@ -75,15 +75,17 @@ A finder is a description. Every call narrows it, and `not`, `or`, `and` and
 | --- | --- |
 | `face_finder()` | `find_faces`, `find_face`, `find_faces_where`, `sorted_faces`, `first_face` |
 | `edge_finder()` | `find_edges`, `find_edge`, `find_edges_where`, `sorted_edges`, `first_edge` |
-| `vertex_finder()` | `find_vertices`, `find_vertex`, `nearest_vertex` |
-| `loop_finder()` | `find_loops` |
+| `vertex_finder()` | `find_vertices`, `find_vertex`, `find_vertices_where`, `nearest_vertex` |
+| `loop_finder()` | `find_loops`, `find_loops_where` |
 | `corner_finder()` | `Loop.find_corners`, for the corners of a sketch |
+
+`face_matches`, `edge_matches`, `vertex_matches` and `loop_matches` test a single one that you have.
 
 A search gives `None`, `One` or `Many`, never the first of several. `one()` fails
 with `NotFound` or `Several`. `first_face` and `first_edge` need an order, such as
 `Largest`.
 
-Faces and edges belong to the solid they were found on. Used on another one they
+Faces, edges, corners and loops belong to the solid they were found on. Used on another one they
 fail with `Foreign`, so search again after each change. So do those of the same
 triangles when they fall into other faces, as after `with_faces_by_angle`. A color changes no face.
 

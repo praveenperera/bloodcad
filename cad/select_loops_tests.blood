@@ -13,6 +13,18 @@ test "loops around faces, and a flat face as a profile" {
     assert t.find_loops(loop_finder().around(top.clone()).not(loop_finder().with_length(20.0)))?.one()?.length() == 100.0
     assert t.find_loops(loop_finder().any_of([loop_finder().with_length(20.0), loop_finder().with_length(100.0)]))?.count() == 4
     assert (try t.find_loops(loop_finder().with_length(-1.0))).err() == .Some(InspectError.BadNumber)
+    // some of them by name, by a test of the caller, and one by one
+    let short = t.find_loops(loop_finder().with_length(20.0))?.all()?
+    let listed = loop_finder().among(short)
+    assert t.find_loops(listed.clone())?.count() == 2 && t.find_loops(listed.clone().around(top.clone()))?.one()?.same(hole)
+    assert t.find_loops_where(loop_finder().around(top.clone()), { l => l.length() > 50.0 })?.one()?.length() == 100.0
+    assert t.loop_matches(hole, listed.clone())? && !t.loop_matches(hole, loop_finder().not(listed.clone()))? && !short[0].same(short[1])
+    let taller = cut(box(30.0, 20.0, 6.0)?, box(4.0, 6.0, 20.0, .Center(v3(10.0, 8.0, 0.0)))?)?.topology()?
+    assert (try taller.find_loops(loop_finder().with_edge_count(5).among(short))).err() == .Some(InspectError.Foreign)
+    assert (try taller.loop_matches(hole, loop_finder())).err() == .Some(InspectError.Foreign)
+    assert (try t.find_loops(loop_finder().among([]))).err() == .Some(InspectError.Empty)
+    let upper = t.find_vertices_where(vertex_finder().within(v3(0.0, 0.0, 0.0), v3(9.0, 20.0, 5.0)), { c => c.at().z > 2.5 })?
+    assert upper.count() == 4 && (try t.find_vertices_where(vertex_finder().at_distance(-1.0), { _c => true })).err() == .Some(InspectError.BadNumber)
 
     let face = t.find_face(top)?
     let (profile, plane) = t.profile_of(face)?
