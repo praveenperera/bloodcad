@@ -149,16 +149,17 @@ fn Report.troubles(r: Report) -> str {
 /// Checks a file with all processor cores
 pub fn Mesh.report(m: Mesh) -> Report needs { std.tasks.Tasks } {
     let tree = Tree.new(m.triangles)
-    let numbers = Vec.from_fn<u64>(m.triangles.len()) { i => i }
     let surface = m.surfaces()
-    m.summary(surface, std.tasks.par_map(numbers, { i => tree.contacts(i, surface) }))
+    let leanings = [t.leaning() for t in m.triangles]
+    m.summary(surface, tree.in_order(std.tasks.par_map(tree.leaves(), { at => tree.contacts_of_leaf(at, surface, leanings) })))
 }
 
 /// Checks a file on the calling thread, for callers that already check many files at once
 pub fn Mesh.report_here(m: Mesh) -> Report {
     let tree = Tree.new(m.triangles)
     let surface = m.surfaces()
-    m.summary(surface, Vec.from_fn<Contacts>(m.triangles.len()) { i => tree.contacts(i, surface) })
+    let leanings = [t.leaning() for t in m.triangles]
+    m.summary(surface, tree.in_order([tree.contacts_of_leaf(at, surface, leanings) for at in tree.leaves()]))
 }
 
 /// For each triangle one that stands for all that it is connected with over edges
@@ -324,11 +325,13 @@ fn Triangle.pierced_at(a: Triangle, b: Triangle, deep: f64) -> Option<Point> {
     let n = a.at[1].minus(a.at[0]).cross(a.at[2].minus(a.at[0]))
     let size = n.len()
     if size == 0.0 { return .None }
+    let height = [p.minus(a.at[0]).dot(n) / size for p in b.at]
+    // most neighbors have no edge that goes from one side to the other
+    if !(height[0].max(height[1]).max(height[2]) > deep && height[0].min(height[1]).min(height[2]) < -deep) { return .None }
     for k in 0..3 {
         let p = b.at[k]
         let q = b.at[(k + 1) % 3]
-        let dp = p.minus(a.at[0]).dot(n) / size
-        let dq = q.minus(a.at[0]).dot(n) / size
+        let (dp, dq) = (height[k], height[(k + 1) % 3])
         if !(dp > deep && dq < -deep || dp < -deep && dq > deep) { continue }
         let x = p.along(q.minus(p), dp / (dp - dq))
         let inside = true
