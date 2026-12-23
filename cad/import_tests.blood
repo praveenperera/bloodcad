@@ -1,0 +1,57 @@
+namespace cad
+
+/// Every triangle of some solids as loose places
+fn loose(solids: [Solid]) -> Vec<[V3; 3]> {
+    let out: Vec<[V3; 3]> = []
+    for s in solids { for t in 0..s.triangle_count() { out.push([s.corner(3 * t), s.corner(3 * t + 1), s.corner(3 * t + 2)]) } }
+    out
+}
+
+fn turned_over(triangles: [[V3; 3]]) -> Vec<[V3; 3]> { [[t[0], t[2], t[1]] for t in triangles] }
+
+test "a mesh splits into bodies, and a cavity stays in the innermost body around it" {
+    let places = loose([cube(10.0, 0.0, 0.0, 0.0)?])
+    for t in turned_over(loose([cube(6.0, 0.0, 0.0, 0.0)?])) { places.push(t) }
+    // a loose part inside the cavity, with a cavity of its own, and a part far away
+    for t in loose([cube(4.0, 0.0, 0.0, 0.0)?, cube(3.0, 20.0, 0.0, 0.0)?]) { places.push(t) }
+    for t in turned_over(loose([cube(2.0, 0.0, 0.0, 0.0)?])) { places.push(t) }
+    let bodies = Mesh.to_solids(import_mesh(places)?)?
+    let volumes = [b.volume() for b in bodies]
+    assert volumes.len() == 3
+    assert near(volumes[0], 1000.0 - 216.0, 1e-9) && near(volumes[1], 64.0 - 8.0, 1e-9) && near(volumes[2], 27.0, 1e-9)
+    for b in bodies { assert sound(b) }
+    assert bodies[0].shell_count() == 2 && bodies[2].euler() == 2
+}
+
+test "a body that faces inward, is open or passes through itself is refused" {
+    let good = loose([cube(4.0, 0.0, 0.0, 0.0)?])
+    assert bodies_refused(turned_over(good)) == .Some(ImportError.Shape(.InsideOut))
+    assert bodies_refused(good[0..11]) == .Some(ImportError.Shape(.Open))
+    // the outward body next to it must not hide the inward one
+    let mixed = turned_over(good)
+    for t in loose([cube(8.0, 20.0, 0.0, 0.0)?]) { mixed.push(t) }
+    assert bodies_refused(mixed) == .Some(ImportError.Shape(.InsideOut))
+    // the lid goes down through the floor
+    let through: Vec<[V3; 3]> = [[sunk(t[0]), sunk(t[1]), sunk(t[2])] for t in good]
+    assert bodies_refused(through) == .Some(ImportError.CrossesItself)
+}
+
+/// Moves one corner of the lid of a cube with side 4 far below its floor
+fn sunk(p: V3) -> V3 { if p.x > 0.0 && p.y > 0.0 && p.z > 0.0 { v3(-1.0, -1.0, -9.0) } else { p } }
+
+fn bodies_refused(places: [[V3; 3]]) -> Option<ImportError> {
+    match (try import_mesh(places)) {
+        .Err(e) => .Some(e)
+        .Ok(m) => (try Mesh.to_solids(move m)).err()
+    }
+}
+
+test "numbers are read in full or refused" {
+    let goods: Vec<(str, f64)> = [("1", 1.0), ("-2.5e1", -25.0), ("+.5", 0.5), ("7.", 7.0)]
+    for good in goods {
+        assert import_number(std.bytes.of_str(good.0), 1)? == good.1
+    }
+    for bad in ["", "nan", "inf", "1e999", "1,5", "0x10", "1.2.3", "--1", "+-1", "-", "e5"] {
+        assert (try import_number(std.bytes.of_str(bad), 3)).err() == .Some(ImportError.BadNumber(3))
+    }
+}
