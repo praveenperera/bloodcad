@@ -2,6 +2,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { wanted, type Target } from "./facts.ts";
 import { targets } from "./ladder.ts";
+import { deliver, printing } from "./request.ts";
 
 const levels = {
   1: "Plates, brackets and boxes with holes",
@@ -14,28 +15,6 @@ const levels = {
 } as const;
 
 const cell = (text: string) => text.replaceAll("|", "\\|");
-const files = (target: Target) => (target.files.length === 1 ? "One STL file" : `A folder with ${target.files.map((f) => `\`${f}.stl\``).join(", ")}`);
-/** How each piece has to lie, and whether it needs supports, as the facts will judge it */
-function printing(target: Target): string {
-  const ways = target.files.flatMap((file) => {
-    const up = target.up?.[file], hangs = target.facts.some((f) => f.kind === "overhang" && f.file === file), lies = target.facts.some((f) => f.kind === "bed" && f.file === file);
-    const props = target.supports?.[file];
-    if (!up && !hangs && !lies && !props) return [];
-    return [{ file, way: `${up ? `with ${direction(up)} up` : "as placed"}${props ? `, with supports ${props}` : hangs ? ", without supports" : ""}` }];
-  });
-  if (ways.length === 0) return "";
-  if (target.files.length === 1) return `\n**Printing.** The part prints ${ways[0].way}.\n`;
-  // pieces that print the same way share a sentence
-  const said = [...new Set(ways.map((w) => w.way))].map((way) => {
-    const names = ways.filter((w) => w.way === way).map((w) => `\`${w.file}\``);
-    return `${names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)} print` : `${names[0]} prints`} ${way}.`;
-  });
-  return `\n**Printing.** ${said.join(" ")}\n`;
-}
-
-/** An axis by its name, and any other way by its three parts */
-const direction = (up: readonly number[]) => up.filter((x) => Math.abs(x) > 1e-9).length > 1 ? `(${up.map((x) => Number(x.toFixed(4))).join(", ")})` : ["x", "y", "z"].flatMap((axis, k) => (up[k] ? [`${up[k] < 0 ? "-" : "+"}${axis}`] : [])).join("");
-
 function describe(target: Target): string {
   return `### ${target.title}
 
@@ -49,8 +28,8 @@ ${target.given ? `\n**Comes with.** ${target.given.map((g) => `[${g.file}](../ve
 
 **What it does.** ${target.does}
 
-**Deliver.** ${files(target)}, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
-${printing(target)}${(target.align ?? []).map((a) => `\n${a.why}\n`).join("")}
+**Deliver.** ${deliver(target)}
+${printing(target) ? `\n**Printing.** ${printing(target)}\n` : ""}${(target.align ?? []).map((a) => `\n${a.why}\n`).join("")}
 <details><summary>${target.facts.length} facts</summary>
 
 | Fact | Wanted | Why these numbers |
@@ -85,8 +64,10 @@ node check.ts wall-plate my-plate.stl
 node check.ts lidded-box my-box/
 \`\`\`
 
-A multi-part assembly is a folder containing the named STL files, positioned as
-described under Placement. A folder with a \`parts.json\` manifest (\`printable-parts\`
+[open-test.md](open-test.md) scores another tool on all parts at once.
+
+A multi-part assembly is a folder containing the named STL or 3MF files, positioned as
+described under Placement, or one 3MF file with objects of these names. A folder with a \`parts.json\` manifest (\`printable-parts\`
 format version 1) works too: each mesh lies in its print orientation,
 and its \`assembly_transform\` places it in the Placement position.
 The \`bodies\` of a part in several materials are found by their names in the same way.

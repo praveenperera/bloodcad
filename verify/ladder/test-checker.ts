@@ -1,9 +1,13 @@
 // checks the checker on small meshes whose answers are known, without a geometry kernel
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { check, readDelivery, type Fact, type Target } from "./facts.ts";
+import { crc32 } from "node:zlib";
+import { check, readDelivery, type Fact, type Outcome, type Target } from "./facts.ts";
 import { gapBetween } from "./gap.ts";
-import { corner, moved, readStl, sectionOf, sharpLength, solidOf, startsOf, thinnestWall, seamOf, thinShare, writeStl, type Triangles } from "./mesh.ts";
+import { targets } from "./ladder.ts";
+import { corner, joinNear, moved, readStl, sectionOf, sharpLength, solidOf, startsOf, thinnestWall, seamOf, thinShare, writeStl, type Triangles } from "./mesh.ts";
+import { requestOf } from "./request.ts";
+import { deliveryOf, scoreOf } from "./score.ts";
 import { blocked, bodies, bounds, free, gap, holes, line, overhang, points, section, starts, sunk, tunnels, volume } from "./say.ts";
 import { add, place, scale, shift, sub, then, turn, type Vec } from "./vec.ts";
 
@@ -219,7 +223,7 @@ const text = (mesh: Triangles) => `solid x\n${Array.from({ length: mesh.length /
 writeFileSync(`${folder}text.stl`, text(frame()));
 say(failures(plate, `${folder}text.stl`) === "", "a text STL file reads the same");
 writeFileSync(`${folder}cut-off.stl`, readFileSync(`${folder}frame.stl`).subarray(0, 700));
-refuses("a file that is cut off", /not an STL file/, () => readDelivery(plate, `${folder}cut-off.stl`));
+refuses("a file that is cut off", /not an STL or 3MF file/, () => readDelivery(plate, `${folder}cut-off.stl`));
 
 // parts that move
 const pair = target(["base", "peg"], [
@@ -280,3 +284,76 @@ refuses("a body that is missing", /no part or body "peg", only "base"/, () => re
 const swapped = bodiesOf("pair", ["base", "peg"]);
 swapped.bodies[1].sha256 = swapped.bodies[0].sha256;
 refuses("a body that is not the one in parts.json", /peg.stl is not the file that parts.json lists/, () => readDelivery(pair, pack("packed", tipped, grouped(swapped))));
+
+// files of other tools
+/** The number that comes after `x` in 32 bits */
+const after = (x: number) => { const f = Float32Array.of(x), i = new Int32Array(f.buffer); i[0]++; return f[0]; };
+/** Moves one corner of the first triangle, which its neighbors do not follow */
+const split = (mesh: Triangles, x: (x: number) => number): Triangles => { const out = mesh.slice(); out[0] = x(out[0]); return out; };
+const far = box([100, 100, 0], [110, 110, 10]), farther = target(["part"], [bounds([100, 100, 0], [110, 110, 10], "part", 1e-3), volume(1000)]);
+writeStl(`${folder}split.stl`, split(far, after));
+const mended = readDelivery(farther, `${folder}split.stl`), joining = mended.joined.get("part");
+say(check(farther, mended).every((r) => r.ok) && joining?.corners === 1 && near(joining.most, 2 ** -17), "a corner that rounding split is joined, and the report says so");
+writeStl(`${folder}split.stl`, split(far, (x) => x + 1e-4));
+say(failures(farther, `${folder}split.stl`) === "closed" && !readDelivery(farther, `${folder}split.stl`).joined.size, "a real gap of 0.0001 mm stays open");
+say(joinNear(far).triangles === far, "a closed mesh stays as it is");
+
+/** A 3MF file, packed without compression */
+function pack3mf(path: string, model: string) {
+  const files = { "[Content_Types].xml": '<Types><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>', "_rels/.rels": '<Relationships><Relationship Id="a" Target="/3D/3dmodel.model" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>', "3D/3dmodel.model": model };
+  const heads: Buffer[] = [], list: Buffer[] = [];
+  let at = 0;
+  for (const [file, text] of Object.entries(files)) {
+    const name = Buffer.from(file), data = Buffer.from(text), sizes = Buffer.alloc(16), start = at;
+    sizes.writeUInt32LE(crc32(data), 0);
+    sizes.writeUInt32LE(data.length, 4);
+    sizes.writeUInt32LE(data.length, 8);
+    sizes.writeUInt16LE(name.length, 12);
+    const local = Buffer.concat([Buffer.from("504b03041400000000000000" + "0000", "hex"), sizes, name, data]), offset = Buffer.alloc(4);
+    offset.writeUInt32LE(start);
+    list.push(Buffer.concat([Buffer.from("504b0102140014000000000000000000", "hex"), sizes, Buffer.alloc(10), offset, name]));
+    heads.push(local);
+    at += local.length;
+  }
+  const central = Buffer.concat(list), end = Buffer.from("504b0506000000000300030000000000000000000000", "hex");
+  end.writeUInt32LE(central.length, 12);
+  end.writeUInt32LE(at, 16);
+  writeFileSync(path, Buffer.concat([...heads, central, end]));
+}
+const objectText = (id: number, name: string, mesh: Triangles, size = 1) => `<object id="${id}" name="${name}" type="model"><mesh><vertices>${Array.from({ length: mesh.length / 3 }, (_, i) => `<vertex x="${mesh[3 * i] / size}" y="${mesh[3 * i + 1] / size}" z="${mesh[3 * i + 2] / size}"/>`).join("")}</vertices><triangles>${Array.from({ length: mesh.length / 9 }, (_, i) => `<triangle v1="${3 * i}" v2="${3 * i + 1}" v3="${3 * i + 2}"/>`).join("")}</triangles></mesh></object>`;
+const modelText = (objects: string, items: string, unit = "millimeter") => `<?xml version="1.0"?><model unit="${unit}" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources>${objects}</resources><build>${items}</build></model>`;
+const as3mf = (name: string, ...model: Parameters<typeof modelText>) => { pack3mf(`${folder}${name}.3mf`, modelText(...model)); return `${folder}${name}.3mf`; };
+const corner3 = target(["part"], [bounds([1, 2, 3], [3, 5, 7], "part", 1e-3), volume(24)]);
+const brick = box([0, 0, 0], [2, 3, 4]);
+say(failures(corner3, as3mf("inch", objectText(1, "any", brick, 25.4), `<item objectid="1" transform="1 0 0 0 1 0 0 0 1 ${[1, 2, 3].map((x) => x / 25.4).join(" ")}"/>`, "inch")) === "", "a 3MF file in inches is read in its own unit, where it puts the part");
+const group = `<object id="2" type="model"><components><component objectid="1" transform="-1 0 0 0 1 0 0 0 1 3 0 0"/></components></object>`;
+say(failures(corner3, as3mf("mirror", objectText(1, "any", brick) + group, `<item objectid="2" transform="1 0 0 0 1 0 0 0 1 0 2 3"/>`)) === "", "a 3MF part inside a group keeps its outside when it is mirrored");
+const both = objectText(1, "base", frame()) + objectText(2, "peg", peg);
+say(failures(pair, as3mf("pair", both, `<item objectid="1"/><item objectid="2"/>`)) === "", "one 3MF file holds all pieces by their names");
+refuses("a 3MF file without one of the pieces", /pair-short.3mf has no object "peg", only "base"/, () => readDelivery(pair, as3mf("pair-short", both, `<item objectid="1"/>`)));
+refuses("a 3MF file with nothing on the bed", /puts nothing on the bed/, () => readDelivery(corner3, as3mf("empty", both, "")));
+refuses("one STL file for two pieces", /needs a folder with base.stl, peg.stl/, () => readDelivery(pair, `${folder}pair/base.stl`));
+
+// what a delivery scores
+const scored = (t: Target, path: string) => { const delivery = readDelivery(t, path); return scoreOf(t, { part: t.id, facts: check(t, delivery), joined: Object.fromEntries(delivery.joined) }); };
+const facts: Outcome[] = check(plate, readDelivery(plate, `${folder}frame.stl`));
+const right = scored(plate, `${folder}frame.stl`);
+say(right.is === "right" && right.held === facts.length && right.facts === facts.length, "a part whose facts all hold is right");
+const failing = scored(farther, `${folder}text.stl`);
+say(failing.is === "wrong" && failing.held === failing.facts - 2, "a part with wrong facts is wrong, and the others count");
+const open = scored(farther, `${folder}split.stl`);
+say(open.is === "wrong" && open.held === 0 && open.facts === 5, "no fact holds for an open surface, as none could be measured");
+const unread = scoreOf(plate, { part: "test", unreadable: "it is no mesh" });
+say(unread.is === "unreadable" && unread.held === 0, "a file that is no mesh scores nothing");
+const holder = targets.find((t) => t.given?.some((g) => g.file.endsWith(".stl")))!, given = holder.given![0].file, tried = `${folder}tried/`;
+mkdirSync(`${tried}${holder.id}`, { recursive: true });
+writeStl(`${tried}${holder.id}/${given}`, frame());
+say(deliveryOf(tried, holder) === undefined, "a file that came with the request is no delivery");
+writeStl(`${tried}${holder.id}/part.stl`, frame());
+say(deliveryOf(tried, holder) === `${tried}${holder.id}`, "a mesh beside it is one");
+writeStl(`${tried}${holder.id}.stl`, frame());
+say(typeof deliveryOf(tried, holder) === "object", "two deliveries of one part are not guessed between");
+const unclear = targets.filter((t) => { const text = requestOf(t); return /`|undefined|docs\/|\.ts\b|BloodCAD/.test(text) || ![...t.files.filter(() => t.files.length > 1), ...(t.given ?? []).map((g) => g.file), ...t.sizes.map((x) => x.replaceAll("`", ""))].every((name) => text.includes(name)); });
+say(targets.length > 0 && unclear.length === 0, `every request is plain text that names its files and sizes${unclear.map((t) => `, but not ${t.id}`).join("")}`);
+const page = readFileSync(new URL("../../docs/open-test.md", import.meta.url), "utf8");
+say(page.includes(`\n${targets.length} parts, from`), "the page of the open test says how many parts there are");

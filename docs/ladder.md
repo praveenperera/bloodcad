@@ -22,8 +22,10 @@ node check.ts wall-plate my-plate.stl
 node check.ts lidded-box my-box/
 ```
 
-A multi-part assembly is a folder containing the named STL files, positioned as
-described under Placement. A folder with a `parts.json` manifest (`printable-parts`
+[open-test.md](open-test.md) scores another tool on all parts at once.
+
+A multi-part assembly is a folder containing the named STL or 3MF files, positioned as
+described under Placement, or one 3MF file with objects of these names. A folder with a `parts.json` manifest (`printable-parts`
 format version 1) works too: each mesh lies in its print orientation,
 and its `assembly_transform` places it in the Placement position.
 The `bodies` of a part in several materials are found by their names in the same way.
@@ -89,7 +91,7 @@ A flat cover plate for the wall with rounded corners, a large hole in the middle
 
 **What it does.** Lies flat on the wall, holds with four screws whose heads do not stand out, and lets a plug 18 mm wide pass.
 
-**Deliver.** One STL file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+**Deliver.** One STL or 3MF file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
 
 <details><summary>12 facts</summary>
 
@@ -124,7 +126,7 @@ An angle bracket for a small shelf with a triangular brace in the corner. Two sc
 
 **What it does.** Carries a shelf without the corner opening up. A screwdriver reaches every screw past the brace.
 
-**Deliver.** One STL file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+**Deliver.** One STL or 3MF file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
 
 **Printing.** The part prints as placed, without supports.
 
@@ -168,7 +170,7 @@ An open tray for screws and small parts, divided into six equal compartments. Th
 
 **What it does.** Keeps six kinds of parts apart, with no gaps under the dividers.
 
-**Deliver.** One STL file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+**Deliver.** One STL or 3MF file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
 
 **Printing.** The part prints as placed, without supports.
 
@@ -221,7 +223,7 @@ An open box for a circuit board. The board sits on four posts with screw holes. 
 
 **What it does.** Holds a board level, with screws that do not come out at the bottom.
 
-**Deliver.** One STL file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+**Deliver.** One STL or 3MF file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
 
 **Printing.** The part prints as placed, without supports.
 
@@ -276,7 +278,7 @@ A clip that holds a 25 mm pipe on a flat wall. Seen from the end of the pipe, it
 
 **What it does.** The pipe touches the wall. The clip goes over it with 0.25 mm of room on each side and 0.5 mm at the top, so it keeps the pipe in place without squeezing it.
 
-**Deliver.** One STL file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+**Deliver.** One STL or 3MF file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
 
 **Printing.** The part prints with +y up, without supports.
 
@@ -319,7 +321,7 @@ A round hub on a flange, with a hole for an M8 bolt through the middle, a six-si
 
 **What it does.** Takes an M8 nut, 13 mm across, flush with the top. The bolt can be tightened without holding the nut.
 
-**Deliver.** One STL file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+**Deliver.** One STL or 3MF file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
 
 **Printing.** The part prints as placed, without supports.
 
@@ -364,7 +366,7 @@ A small box with rounded corners and a lid that presses on by hand. The lid lies
 
 **What it does.** The lid goes on straight from above, rests on the walls, and moves less than half a millimeter sideways.
 
-**Deliver.** A folder with `box.stl`, `lid.stl`, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+**Deliver.** A folder with `box.stl`, `lid.stl`, or one 3MF file with objects of these names, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
 
 **Printing.** `box` prints as placed, without supports. `lid` prints with -z up, without supports.
 
@@ -413,7 +415,7 @@ The lower half of a housing that is pleasant to hold: rounded upright corners, a
 
 **What it does.** Lets air through the floor. No wall is thinner than 2 mm, in particular not in the rounded edge.
 
-**Deliver.** One STL file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+**Deliver.** One STL or 3MF file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
 
 **Printing.** The part prints as placed, without supports.
 
@@ -474,7 +476,7 @@ A tag to hang on a storage box. It says BOX 8 in bold raised letters without ser
 
 **What it does.** Can be read from the front and by touch, with the openings of B, O and 8 clear.
 
-**Deliver.** One STL file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+**Deliver.** One STL or 3MF file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
 
 **Printing.** The part prints as placed, without supports.
 
@@ -513,7 +515,7 @@ A round grille for a fan with a honeycomb of six-sided holes and a solid edge ar
 
 **What it does.** Lets air through and keeps fingers out.
 
-**Deliver.** One STL file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+**Deliver.** One STL or 3MF file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
 
 **Printing.** The part prints as placed, without supports.
 
@@ -569,7 +571,7 @@ A turning knob for a shaft with one flat side. It has twelve shallow grooves aro
 
 **What it does.** Turns a 6 mm shaft with a 4.5 mm flat without slipping.
 
-**Deliver.** One STL file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+**Deliver.** One STL or 3MF file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
 
 **Printing.** The part prints as placed, without supports.
 
@@ -625,7 +627,7 @@ A straight connector that joins a wide hose to a narrow one. Each end has three 
 
 **What it does.** Water flows through without a leak. No wall is thinner than 2 mm.
 
-**Deliver.** One STL file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+**Deliver.** One STL or 3MF file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
 
 **Printing.** The part prints as placed, without supports.
 
@@ -694,7 +696,7 @@ A small round jar with a screw lid for spices or screws. The lid turns on easily
 
 **What it does.** The lid screws off with about two and a half turns to the left. It cannot be pulled off, and there is at least 0.25 mm of air all around the thread.
 
-**Deliver.** A folder with `jar.stl`, `lid.stl`, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+**Deliver.** A folder with `jar.stl`, `lid.stl`, or one 3MF file with objects of these names, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
 
 **Printing.** `jar` prints as placed, without supports. `lid` prints with -z up.
 
@@ -752,7 +754,7 @@ A frame with two slots, and a cover with two springy arms that click through the
 
 **What it does.** Stays closed when pulled, and comes out once the hooks have moved 1.3 mm inward. The slots leave the arms room for that. The hooks are small enough to print hanging over.
 
-**Deliver.** A folder with `frame.stl`, `cover.stl`, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+**Deliver.** A folder with `frame.stl`, `cover.stl`, or one 3MF file with objects of these names, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
 
 **Printing.** `cover` prints with -z up, without supports.
 
@@ -808,7 +810,7 @@ A light cover for a machine that is stiff although its walls are thin. The sides
 
 **What it does.** Bends little when pressed in the middle, and prints upside down without support.
 
-**Deliver.** One STL file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+**Deliver.** One STL or 3MF file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
 
 **Printing.** The part prints with -z up, without supports.
 
@@ -854,7 +856,7 @@ A door hinge made of two leaves and a pin that slides in from one end. Each leaf
 
 **What it does.** The right leaf swings half a turn, until it lies over the left one. The leaves cannot come apart while the pin is in.
 
-**Deliver.** A folder with `left.stl`, `right.stl`, `pin.stl`, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+**Deliver.** A folder with `left.stl`, `right.stl`, `pin.stl`, or one 3MF file with objects of these names, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
 
 **Printing.** `left` and `right` print as placed, without supports. `pin` prints with -y up.
 
@@ -920,7 +922,7 @@ A handle for a drawer: a flattened oval bar that rises from two round feet and b
 
 **What it does.** Leaves 25 mm for the fingers and has no sharp bend.
 
-**Deliver.** One STL file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+**Deliver.** One STL or 3MF file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
 
 **Printing.** The part prints as placed, with supports under the grip.
 
@@ -968,7 +970,7 @@ Two gears that run together quietly: a small one with 18 teeth on a motor shaft 
 
 **What it does.** 18 to 30 is the only ratio at which they turn, without touching or skipping.
 
-**Deliver.** A folder with `small.stl`, `large.stl`, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+**Deliver.** A folder with `small.stl`, `large.stl`, or one 3MF file with objects of these names, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
 
 **Printing.** `small` and `large` print as placed, without supports.
 
@@ -1017,7 +1019,7 @@ A large flat grille for an air vent, with round holes in staggered rows all over
 
 **What it does.** Lets air through evenly over its whole area.
 
-**Deliver.** One STL file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+**Deliver.** One STL or 3MF file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
 
 **Printing.** The part prints as placed, without supports.
 
@@ -1058,7 +1060,7 @@ A hinge that comes off the printer ready to use, with nothing to assemble: two p
 
 **What it does.** Folds by half a turn until the plates face each other, and never comes apart.
 
-**Deliver.** One STL file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+**Deliver.** One STL or 3MF file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
 
 **Printing.** The part prints as placed, without supports.
 
@@ -1107,7 +1109,7 @@ An air duct that connects a wide rectangular outlet to a round hose. It changes 
 
 **What it does.** Leads air through without steps or narrow places, and prints standing up without support.
 
-**Deliver.** One STL file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+**Deliver.** One STL or 3MF file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
 
 **Printing.** The part prints as placed, without supports.
 
@@ -1150,7 +1152,7 @@ A T-shaped handle that lies well in the fist. The crossbar swells a little in th
 
 **What it does.** Turns a screw hard without an edge that hurts the hand.
 
-**Deliver.** One STL file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+**Deliver.** One STL or 3MF file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
 
 **Printing.** The part prints as placed, with supports under both arms.
 
@@ -1196,7 +1198,7 @@ A strong corner piece for a box: three square plates that meet at right angles. 
 
 **What it does.** Spreads the load at the corner and has no sharp edge outside of the screw holes.
 
-**Deliver.** One STL file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+**Deliver.** One STL or 3MF file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
 
 <details><summary>13 facts</summary>
 
@@ -1233,7 +1235,7 @@ A stiff and light panel: two thin skins held apart by a lattice of slanted round
 
 **What it does.** Weighs less than half of a solid panel and prints without support inside.
 
-**Deliver.** One STL file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+**Deliver.** One STL or 3MF file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
 
 **Printing.** The part prints as placed, without supports.
 
@@ -1277,7 +1279,7 @@ A wrist rest as long as my keyboard. It does not fit on the printer, so it comes
 
 **What it does.** Each half fits on a 256 mm bed. Joined, the halves cannot be pulled apart or shifted, only lifted out.
 
-**Deliver.** A folder with `left.stl`, `right.stl`, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+**Deliver.** A folder with `left.stl`, `right.stl`, or one 3MF file with objects of these names, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
 
 **Printing.** `left` and `right` print as placed, without supports.
 
@@ -1336,7 +1338,7 @@ A planetary gear set to play with and to use as a reducer: a sun gear, three pla
 
 **What it does.** Turning the sun drives the planets around at 18/66 of its speed. All five parts come off the bed loose and stay together.
 
-**Deliver.** One STL file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+**Deliver.** One STL or 3MF file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
 
 **Printing.** The part prints as placed, without supports.
 
@@ -1398,7 +1400,7 @@ A fan wheel for a small blower: a round plate with a hub, and seven thin blades 
 
 **What it does.** Runs without wobble, because the blades are all alike and evenly spaced.
 
-**Deliver.** One STL file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+**Deliver.** One STL or 3MF file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
 
 **Printing.** The part prints as placed, without supports.
 
@@ -1443,7 +1445,7 @@ A piece of chain with seven links that hang in each other, straight off the prin
 
 **What it does.** Bends at every link and carries a load. No link can come off. The upper bar of each link hangs free between its round ends while it prints, as a short bridge.
 
-**Deliver.** One STL file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+**Deliver.** One STL or 3MF file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
 
 **Printing.** The part prints as placed, without supports.
 
@@ -1504,7 +1506,7 @@ A mount for a small camera or lamp: a ball on a stem that tilts in any direction
 
 **What it does.** With the ring loose the ball tilts by 20° to any side. Less than half a turn clamps it. The ring holds the ball, and the thread holds the ring.
 
-**Deliver.** A folder with `base.stl`, `ball.stl`, `ring.stl`, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+**Deliver.** A folder with `base.stl`, `ball.stl`, `ring.stl`, or one 3MF file with objects of these names, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
 
 **Printing.** `ring` prints with -z up, without supports.
 
@@ -1573,7 +1575,7 @@ A block that carries two separate flows of water past each other. One comes in a
 
 **What it does.** The flows never mix: at least 2.5 mm of material stays between them. No channel has a corner.
 
-**Deliver.** One STL file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+**Deliver.** One STL or 3MF file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
 
 **Printing.** The part prints as placed, without supports.
 
@@ -1628,7 +1630,7 @@ A small working model that turns a rotation into a back-and-forth movement: a ba
 
 **What it does.** One turn of the crank moves the slider 30 mm back and forth. Nothing jams, not even when crank, rod and slider have dropped onto each other and the gaps between them have closed. The slider cannot lift off.
 
-**Deliver.** A folder with `base.stl`, `crank.stl`, `rod.stl`, `slider.stl`, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+**Deliver.** A folder with `base.stl`, `crank.stl`, `rod.stl`, `slider.stl`, or one 3MF file with objects of these names, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
 
 **Printing.** `base` and `slider` print as placed, without supports.
 
@@ -1719,7 +1721,7 @@ A ring for turning a dial by hand. Its outside bulges like a barrel, and a scale
 
 **What it does.** Every mark and digit is equally deep, so that the scale can be filled with paint.
 
-**Deliver.** One STL file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+**Deliver.** One STL or 3MF file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
 
 **Printing.** The part prints as placed, without supports.
 
@@ -1764,7 +1766,7 @@ A mudguard for a bicycle wheel, bent around the wheel and arched across it, and 
 
 **What it does.** Each piece fits on a 256 mm bed and prints standing on one end, which then lies flat on it: the front piece on its end at 42°, the middle one on that at 74.05° and the rear one on that at 138°. The tongues leave room for glue, and rain finds no straight way through the joints.
 
-**Deliver.** A folder with `front.stl`, `middle.stl`, `rear.stl`, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+**Deliver.** A folder with `front.stl`, `middle.stl`, `rear.stl`, or one 3MF file with objects of these names, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
 
 **Printing.** `front` prints with (-0.6691, 0, 0.7431) up, without supports. `middle` prints with (-0.9613, 0, 0.2756) up, with supports under both lugs. `rear` prints with (0.6691, 0, 0.7431) up, without supports.
 
@@ -1829,7 +1831,7 @@ A pipe elbow that turns the flow by 90°. It starts with a round neck that has a
 
 **What it does.** Water flows through without a step. The seal lies in its groove all around, and the wall is never thinner than 2.4 mm.
 
-**Deliver.** One STL file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+**Deliver.** One STL or 3MF file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
 
 **Printing.** The part prints with -x up, with supports under the neck and the bend.
 
@@ -1884,7 +1886,7 @@ A counter to turn by hand. The crank turns evenly, but the wheel beside it moves
 
 **What it does.** One turn of the crank moves the wheel by one field, and the wheel cannot turn while the pin is away. Just before the pin enters a slot and just after it leaves one, the disk has little hold, and the wheel can turn by about 3°. This is meant: the pin still meets the slot and pushes the wheel into place. The window then shows one whole field.
 
-**Deliver.** A folder with `base.stl`, `crank.stl`, `wheel.stl`, `cover.stl`, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+**Deliver.** A folder with `base.stl`, `crank.stl`, `wheel.stl`, `cover.stl`, or one 3MF file with objects of these names, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
 
 **Printing.** `base`, `wheel` and `cover` print as placed, without supports. `crank` prints as placed, with supports under the arm.
 
@@ -1982,7 +1984,7 @@ A large push button for a game controller at home. A cone-shaped spring, printed
 
 **What it does.** The button goes down by 8 mm until it meets the post, and cannot come out of the housing.
 
-**Deliver.** A folder with `base.stl`, `spring.stl`, `button.stl`, `housing.stl`, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+**Deliver.** A folder with `base.stl`, `spring.stl`, `button.stl`, `housing.stl`, or one 3MF file with objects of these names, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
 
 **Printing.** `base` prints as placed, without supports. `spring` prints as placed, with supports between its turns. `button` prints as placed, with supports under the flange. `housing` prints with -z up, without supports.
 
@@ -2063,7 +2065,7 @@ A small gearbox that turns a turntable slowly: a worm drives a wheel with 24 tee
 
 **What it does.** One turn of the worm moves the wheel by one tooth, and the wheel cannot turn the worm. Both turn without rubbing, with 0.2 mm of play along the axis beside each bearing.
 
-**Deliver.** A folder with `bottom.stl`, `top.stl`, `worm.stl`, `wheel.stl`, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+**Deliver.** A folder with `bottom.stl`, `top.stl`, `worm.stl`, `wheel.stl`, or one 3MF file with objects of these names, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
 
 **Printing.** `bottom` prints as placed, without supports. `top` prints with -z up, without supports. `worm` prints as placed, with supports under the thread and the shaft. `wheel` prints as placed, with supports under the teeth.
 
@@ -2158,7 +2160,7 @@ A handle for a file, thicker in the middle and slightly bent, so that it fills t
 
 **What it does.** Prints in two materials at once: the two pieces share their faces, with no gap and no overlap.
 
-**Deliver.** A folder with `body.stl`, `pad.stl`, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+**Deliver.** A folder with `body.stl`, `pad.stl`, or one 3MF file with objects of these names, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
 
 **Printing.** `pad` prints as placed, with supports none, because both pieces print together.
 
@@ -2205,7 +2207,7 @@ A small housing with a gently domed top for an air sensor on a shelf. Air goes i
 
 **What it does.** The hooks hold the bottom plate in the windows until someone presses them in from outside. The tongues have room to bend by 1.4 mm.
 
-**Deliver.** A folder with `housing.stl`, `plate.stl`, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+**Deliver.** A folder with `housing.stl`, `plate.stl`, or one 3MF file with objects of these names, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
 
 **Printing.** `housing` prints as placed, with supports under the dome. `plate` prints as placed, without supports.
 
@@ -2281,7 +2283,7 @@ A vase for a small light. A picture goes all the way around it: the wall is thin
 
 **What it does.** No spot of the picture is thinner than 0.7 mm, so the wall is closed, and it prints without supports.
 
-**Deliver.** One STL file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+**Deliver.** One STL or 3MF file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
 
 **Printing.** The part prints as placed, without supports.
 
@@ -2329,7 +2331,7 @@ A flat clamp that holds a thin stack of paper or a folded bag. It comes off the 
 
 **What it does.** The lever turns counterclockwise by 44.5° until the lever's socket meets the stop. On the way it passes the point where lever and link are in line, and the jaw comes down on the anvil, with 3 mm between them.
 
-**Deliver.** One STL file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+**Deliver.** One STL or 3MF file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
 
 **Printing.** The part prints as placed, without supports.
 
@@ -2404,7 +2406,7 @@ A small blower that sucks solder fumes away. A motor turns a wheel with nine ben
 
 **What it does.** The wheel turns freely in the housing with the cover on.
 
-**Deliver.** A folder with `housing.stl`, `cover.stl`, `wheel.stl`, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+**Deliver.** A folder with `housing.stl`, `cover.stl`, `wheel.stl`, or one 3MF file with objects of these names, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
 
 **Printing.** `housing` prints as placed, with supports under the round end of the pipe. `cover` and `wheel` print as placed, without supports.
 
@@ -2498,7 +2500,7 @@ A jar for fish food, with a round belly like a vase. The drawing in fish.svg goe
 
 **What it does.** The lid turns counterclockwise and rises by 8 mm per turn. After one turn and 15° more it lifts straight off. Before that it does not come off by pulling.
 
-**Deliver.** A folder with `jar.stl`, `lid.stl`, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+**Deliver.** A folder with `jar.stl`, `lid.stl`, or one 3MF file with objects of these names, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
 
 **Printing.** `jar` prints as placed, without supports. `lid` prints as placed, with supports inside, under its ceiling.
 
@@ -2575,7 +2577,7 @@ My machine has a round face with three screw holes that leans to the side. The f
 
 **What it does.** The three screws of the foot can be reached with a straight screwdriver while the cap is off.
 
-**Deliver.** A folder with `holder.stl`, `cap.stl`, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+**Deliver.** A folder with `holder.stl`, `cap.stl`, or one 3MF file with objects of these names, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
 
 <details><summary>28 facts</summary>
 
@@ -2632,7 +2634,7 @@ A track for 16 mm marbles that goes around a corner. It drops all the way at an 
 
 **What it does.** A marble rolls from the end at (0, 0) to the other end.
 
-**Deliver.** A folder with `upper.stl`, `lower.stl`, `pin.stl`, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+**Deliver.** A folder with `upper.stl`, `lower.stl`, `pin.stl`, or one 3MF file with objects of these names, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
 
 **Printing.** `upper` and `lower` print as placed, with supports under the channel.
 
@@ -2714,7 +2716,7 @@ A case for a meter that I build myself. It gets a little wider toward the front,
 
 **What it does.** The lid goes on from above and centers itself with its lip.
 
-**Deliver.** A folder with `case.stl`, `lid.stl`, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+**Deliver.** A folder with `case.stl`, `lid.stl`, or one 3MF file with objects of these names, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
 
 **Printing.** `case` prints as placed, with supports under the round edge and over the slots. `lid` prints with -z up, with supports under the round edge.
 
@@ -2796,7 +2798,7 @@ A handle for a scraper, bent so that my knuckles stay clear of the wall. The cor
 
 **What it does.** Both materials share their faces without a gap, so that they print as one.
 
-**Deliver.** A folder with `core.stl`, `skin.stl`, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+**Deliver.** A folder with `core.stl`, `skin.stl`, or one 3MF file with objects of these names, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
 
 **Printing.** `core` and `skin` print as placed, with supports as the slicer wants them.
 
