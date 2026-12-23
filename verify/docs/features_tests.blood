@@ -124,3 +124,48 @@ test "a duct from round to flat with an even wall" {
     // square to the slanted wall
     assert made.thinnest_wall()? is .Some(wall) && (wall.size - 1.905).abs() < 0.005
 }
+
+/// A blade that turns by 45 degrees between z = -5 and z = 15
+fn blade() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
+    let bar = cad.Profile.new(cad.Loop.rectangle(20.0, 2.0)?)?
+    cad.extrude_shaped(bar, 15.0, .{ back: 5.0, twist: 45.0 })?
+}
+
+/// A pull handle 102 mm long and 35 mm high, of one flat bar with round corners. The bar is 14 mm wide and 6 mm thick
+fn handle() -> cad.Solid fails { cad.ShapeError, cad.DrawingError, cad.FeatureError } {
+    // the way of the middle of the bar: up, around, along x, around and down
+    let (left, top) = (cad.v3(-48.0, 0.0, 20.0), cad.v3(-36.0, 0.0, 32.0))
+    let (right, end) = (cad.v3(36.0, 0.0, 32.0), cad.v3(48.0, 0.0, 20.0))
+    let way = cad.Wire.joined([
+        cad.Wire.line(cad.v3(-48.0, 0.0, 0.0), left)?,
+        // leaves the leg upward, and arrives level
+        cad.Wire.tangent_arc(left, cad.Z_AXIS, top)?,
+        cad.Wire.line(top, right)?,
+        cad.Wire.tangent_arc(right, cad.X_AXIS, end)?,
+        cad.Wire.line(end, cad.v3(48.0, 0.0, 0.0))?,
+    ])?
+    // sketch y points along `up`, so the 14 mm lie across the handle
+    let bar = cad.Profile.new(cad.Loop.rounded_rectangle(6.0, 14.0, 2.0)?)?
+    cad.sweep(bar, way, .{ up: cad.Y_AXIS })?
+}
+
+test "a blade that turns over its whole height" {
+    let made = blade()?
+    let box = made.bounds()
+    assert box.low.z == -5.0 && box.high.z == 15.0 && (made.volume() - 800.0).abs() < 4.0
+    // the long side of the lower end lies along x, and 5 of the 20 mm further up it has turned by a quarter of 45 degrees
+    for (z, degrees) in [(-4.999f64, 0.0f64), (0.0, 11.25), (14.999, 45.0)] {
+        let (sine, cosine) = cad.sin_cos_degrees(degrees)
+        let across = made.section(cad.Plane.named(.Xy, z)?)?.drawing().bounds()
+        assert (across.width() - 20.0 * cosine - 2.0 * sine).abs() < 0.02
+    }
+}
+
+test "a handle out of one bar" {
+    let made = handle()?
+    let box = made.bounds()
+    assert box.low.minus(cad.v3(-51.0, -7.0, 0.0)).len() < 0.01 && box.high.minus(cad.v3(51.0, 7.0, 35.0)).len() < 0.01
+    // the outline times the length of its middle: two legs of 20 mm, 72 mm, and two quarters of a circle of 12 mm
+    let bar = 6.0 * 14.0 - (4.0 - std.f64.PI) * 4.0
+    assert (made.volume() / (bar * (112.0 + 12.0 * std.f64.PI)) - 1.0).abs() < 0.001
+}
