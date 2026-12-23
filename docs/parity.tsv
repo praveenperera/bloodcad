@@ -946,15 +946,15 @@ topology	printing	WrappedFace.innerWires	topology/wrapperFns	missing			shape() w
 topology	printing	WrappedFace.normalAt	topology/wrapperFns	missing			shape() wrapper: faces cannot be reached
 topology	printing	WrappedFace.outerWire	topology/wrapperFns	missing			shape() wrapper: faces cannot be reached
 topology	printing	WrappedFace.surfaceType	topology/wrapperFns	missing			shape() wrapper: faces cannot be reached
-io	later	DXFExportOptions{curveSegments layer}	io/dxfExportFns	missing			DXF files can be read but not written
-io	later	blueprintToDXF	io/dxfExportFns	missing			DXF files can be read but not written
-io	later	exportDXF	io/dxfExportFns	missing			DXF files can be read but not written
-io	later	exportDXF(entities){closed end layer points start type}	io/dxfExportFns	missing			DXF files can be read but not written
+io	later	DXFExportOptions{curveSegments layer}	io/dxfExportFns	missing			DXF files can be read but not written, as printing does not need them
+io	later	blueprintToDXF	io/dxfExportFns	missing			DXF files can be read but not written, as printing does not need them
+io	later	exportDXF	io/dxfExportFns	missing			DXF files can be read but not written, as printing does not need them
+io	later	exportDXF(entities){closed end layer points start type}	io/dxfExportFns	missing			DXF files can be read but not written, as printing does not need them
 io	printing	DXFImportOptions{layer}	io/dxfImportFns	done	cad.DxfOptions	cad.a layer can be chosen, and what is left out is counted; case:io/dxf; case:io/dxf-missing-layer	a layer without outlines is an error, while brepjs returns an empty list
 io	printing	importDXF	io/dxfImportFns	done	cad.read_dxf; cad.Dxf.profiles	cad.lines and an arc in any order and direction make one profile; cad.bulges turn to the side of their sign, also in a mirrored plane; cad.damaged DXF files are refused with the line; case:io/dxf	ellipses, splines and the unit of the file count too, which brepjs ignores; B-splines become Bezier curves within 0.0001 mm; damaged numbers, tilted entities and a file without outlines are refused
 io	later	GltfExportOptions{materials upAxis}	io/gltfExportFns	missing			no glTF or GLB files
-io	later	exportGlb	io/gltfExportFns	missing			no glTF or GLB files
-io	later	exportGltf	io/gltfExportFns	missing			no glTF or GLB files
+io	later	exportGlb	io/gltfExportFns	missing			no glTF or GLB files, as printing does not need them
+io	later	exportGltf	io/gltfExportFns	missing			no glTF or GLB files, as printing does not need them
 io	later	importGLB	io/gltfImportFns	missing			no glTF or GLB files
 io	later	importIGES	io/importFns	exact-only			IGES keeps exact curved surfaces, and a BloodCAD solid is made of flat triangles
 io	printing	importSTEP	io/importFns	exact-only			STEP keeps exact curved surfaces, and a BloodCAD solid is made of flat triangles
@@ -969,8 +969,8 @@ io	printing	importSVGPathD	io/svgImportFns	done	files.read_svg_path; cad.profile
 io	printing	ThreeMFExportOptions{colors materials name unit}	io/threemfExportFns	partial	print.PartId.new	case:io/threemf	name is the id of the part, and the unit is always the millimeter; colors and materials are missing
 io	printing	exportThreeMF	io/threemfExportFns	partial	print.Project.threemf_files; print.Mesh.new	print.the same project gives the same files; case:io/threemf	takes points and triangles, with a name, plates and places for many parts; a Solid has no method of its own that writes 3MF, and there are no colors
 io	printing	importThreeMF	io/threemfImportFns	done	files.read_threemf; cad.Mesh.to_solids	files.units, names, turns and nested components put every part in place; files.damaged and hostile 3MF files are refused; files.damaged archives are refused; case:io/read-3mf; case:io/read-3mf-cut-short	also gives the name and the main color of each part, and reads compressed and Bambu or Orca projects; unknown units, missing objects and required extensions that it does not know are refused
-io	printing	withQuality	kernel/index	missing			no named quality levels; each curved shape takes its own Tolerance
-io	printing	currentQuality	kernel/quality	missing			no named quality levels; each curved shape takes its own Tolerance
+io	printing	withQuality	kernel/index	missing			no quality level for the whole program, which could change a shape from far away; each curved shape takes its own Tolerance
+io	printing	currentQuality	kernel/quality	missing			no quality level for the whole program, which could change a shape from far away; each curved shape takes its own Tolerance
 io	printing	io	ns/ioNs	partial	cad.read_stl; cad.read_obj; cad.read_dxf; cad.Solid.to_stl; cad.Solid.to_obj; files.read_threemf; files.read_svg	case:io/read-stl; case:io/read-obj; case:io/read-3mf; case:io/svg; case:io/dxf; case:io/obj	the functions it repeats have rows of their own; DXF and glTF export, glTF import and the exact formats are missing
 io	printing	exportAssemblySTEP	operations/exporterFns	exact-only			STEP keeps exact curved surfaces, and a BloodCAD solid is made of flat triangles
 io	printing	exportAssemblySTEP(options){modelUnit unit}	operations/exporterFns	exact-only			STEP keeps exact curved surfaces, and a BloodCAD solid is made of flat triangles
@@ -978,8 +978,8 @@ io	printing	ShapeOptions{alpha color name shape}	operations/exporterFns	exact-on
 io	printing	createAssembly	operations/exporters	exact-only			it fills a STEP assembly: STEP keeps exact curved surfaces, and a BloodCAD solid is made of flat triangles
 io	printing	createAssembly(shapes){alpha color name shape}	operations/exporters	exact-only			it fills a STEP assembly: STEP keeps exact curved surfaces, and a BloodCAD solid is made of flat triangles
 io	printing	fromBREP	topology/api	exact-only			the text format of Open CASCADE holds exact curved surfaces
-io	printing	mesh	topology/api	partial	cad.Solid.points; cad.Solid.corners; cad.Solid.facet_normals	case:io/mesh	triangles with one normal each; there is no smooth normal per corner and no list of the triangles of each face
-io	printing	mesh(options){cache includeUVs skipNormals}	topology/api	partial	cad.Solid.facet_normals	case:io/mesh	normals are a separate call, which stands for skipNormals, and a Solid is its own mesh, so cache has no use; includeUVs is missing
+io	printing	mesh	topology/api	partial	cad.Solid.points; cad.Solid.corners; cad.Solid.facet_normals	case:io/mesh	triangles with one normal each; there is no smooth normal per corner and no list of the triangles of each face, as printing does not need them
+io	printing	mesh(options){cache includeUVs skipNormals}	topology/api	partial	cad.Solid.facet_normals	case:io/mesh	normals are a separate call, which stands for skipNormals, and a Solid is its own mesh, so cache has no use; includeUVs is missing, as printing does not need it
 io	later	meshEdges	topology/api	missing			edges cannot be meshed
 io	later	meshEdges(options){cache}	topology/api	missing			edges cannot be meshed
 io	printing	toBREP	topology/api	exact-only			the text format of Open CASCADE holds exact curved surfaces
@@ -992,7 +992,7 @@ io	later	clearMeshCache	topology/meshCache	missing			a Solid is its own mesh, so
 io	later	createMeshCache	topology/meshCache	missing			a Solid is its own mesh, so there is nothing to cache
 io	later	MeshLODsOptions{angularTolerance cache levels relativeTolerance signal spacing tolerances}	topology/meshFns	missing			each curved shape is made with one Tolerance, and a finished solid has no detail levels
 io	later	MeshLODsProgressiveOptions{angularTolerance cache levels meshLevel onLevel relativeTolerance signal spacing tolerances}	topology/meshFns	missing			each curved shape is made with one Tolerance, and a finished solid has no detail levels
-io	printing	MeshOptions{angularTolerance signal tolerance}	topology/meshFns	partial	cad.Tolerance.new	case:io/stl-ellipse; case:io/stl-fine-angle; case:io/stl-without-tolerance	tolerance and angularTolerance work, when a curved shape is made; signal is missing
+io	printing	MeshOptions{angularTolerance signal tolerance}	topology/meshFns	partial	cad.Tolerance.new	case:io/stl-ellipse; case:io/stl-fine-angle; case:io/stl-without-tolerance	tolerance and angularTolerance work, when a curved shape is made; signal is missing, as a mesh is ready with its solid
 io	later	exportIGES	topology/meshFns	exact-only			IGES keeps exact curved surfaces, and a BloodCAD solid is made of flat triangles
 io	printing	exportSTEP	topology/meshFns	exact-only			STEP keeps exact curved surfaces, and a BloodCAD solid is made of flat triangles
 io	printing	exportSTL	topology/meshFns	done	cad.Solid.to_stl; cad.Solid.to_stl_text; cad.stl_file	cad.an STL file holds the triangles of all its solids; cad.touching along an edge is refused by the exporter; case:io/stl-box; case:io/stl-ellipse; case:io/stl-two-parts; case:io/stl-text	the tolerance belongs to the curved shape, not the export
@@ -1008,8 +1008,8 @@ io	later	toLODGeometryData(distances){coarse fine}	topology/threeHelpers	n/a			a
 io	later	toLODGeometryLevels	topology/threeHelpers	n/a			arranges mesh arrays for three.js, a JavaScript library; the mesh rows cover the data
 io	later	toLODGeometryLevels(options){distances step}	topology/threeHelpers	n/a			arranges mesh arrays for three.js, a JavaScript library; the mesh rows cover the data
 io	later	toLineGeometryData	topology/threeHelpers	n/a			arranges mesh arrays for three.js, a JavaScript library; the mesh rows cover the data
-io	printing	Wrapped.mesh	topology/wrapperFns	partial	cad.Solid.points; cad.Solid.corners; cad.Solid.facet_normals	case:io/mesh	triangles with one normal each; there is no smooth normal per corner and no list of the triangles of each face
-io	printing	Wrapped.mesh(options){cache includeUVs skipNormals}	topology/wrapperFns	partial	cad.Solid.facet_normals	case:io/mesh	normals are a separate call, which stands for skipNormals, and a Solid is its own mesh, so cache has no use; includeUVs is missing
+io	printing	Wrapped.mesh	topology/wrapperFns	partial	cad.Solid.points; cad.Solid.corners; cad.Solid.facet_normals	case:io/mesh	triangles with one normal each; there is no smooth normal per corner and no list of the triangles of each face, as printing does not need them
+io	printing	Wrapped.mesh(options){cache includeUVs skipNormals}	topology/wrapperFns	partial	cad.Solid.facet_normals	case:io/mesh	normals are a separate call, which stands for skipNormals, and a Solid is its own mesh, so cache has no use; includeUVs is missing, as printing does not need it
 io	later	Wrapped.meshEdges	topology/wrapperFns	missing			shape() wrapper: the function of the same name is missing too
 io	later	Wrapped.meshEdges(options){cache}	topology/wrapperFns	missing			shape() wrapper: the function of the same name is missing too
 io	printing	Wrapped.toBREP	topology/wrapperFns	exact-only			the text format of Open CASCADE holds exact curved surfaces
