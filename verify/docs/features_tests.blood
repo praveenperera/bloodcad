@@ -387,3 +387,10 @@ test "a panel of slanted bars between two skins" {
     let places = made.overhang_places(40.0)?
     assert made.air_starts(40.0)?.len() == 0 && places.len() == 1 && places[0].area < 2304.0 - 100.0 && places[0].box.low.z > 17.9
 }
+
+test "outlines from a corner, and pieces of a ring" {
+    let bar = cad.Profile.new(cad.Loop.rectangle(130.0, 12.0, .Corner(cad.v2(-50.0, -30.0)))?)?.bounds()
+    assert bar.low == cad.v2(-50.0, -30.0) && bar.high == cad.v2(80.0, -18.0)
+    // 97 degrees of a ring
+    assert cad.near(cad.Loop.sector(13.0, 288.0, 25.0, 9.5)?.area(), std.f64.PI * (169.0 - 90.25) * 97.0 / 360.0, 1e-9)
+}
