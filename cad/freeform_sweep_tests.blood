@@ -14,7 +14,7 @@ fn FreeSurface.gap_from(s: FreeSurface, part: Solid) -> f64 fails { FreeformErro
 }
 
 /// Why outlines do not go along a path as a surface, if they do not. More than one of them are stops at even shares
-fn free_sweep_error(outlines: [Loop], path: Wire, o: SweepOptions) -> Option<FeatureError> fails { FeatureError, FreeformError, ShapeError } {
+fn free_sweep_error(outlines: [Loop], path: Wire, o: FreeSweepOptions) -> Option<FeatureError> fails { FeatureError, FreeformError, ShapeError } {
     let stops: Vec<SweepStop> = []
     for i in 0..outlines.len() { stops.push(SweepStop { profile: Profile.new(outlines[i].clone())?, at: i.to_f64() / (outlines.len() - 1).to_f64().max(1.0) }) }
     try {
@@ -38,8 +38,8 @@ test "the skin of a bent pipe keeps its distance from the path" {
 test "the skin of a sweep turns and grows as the sweep does" {
     let path = Wire.bezier([v3(0.0, 0.0, 0.0), v3(0.0, 0.0, 30.0), v3(25.0, 10.0, 30.0), v3(30.0, 30.0, 60.0)])?
     let outline = Loop.ellipse(8.0, 5.0)?
-    let o = SweepOptions { twist: .Total(90.0), size: .To(1.4) }
-    let part = sweep(Profile.new(outline.clone())?, path, o)?
+    let o = FreeSweepOptions { twist: .Total(90.0), size: .To(1.4) }
+    let part = sweep(Profile.new(outline.clone())?, path, o.solid())?
     let skin = FreeSurface.sweep(outline, path, o)?
     assert skin.gap_from(part)? < 0.03
     assert near(skin.filled()?.volume(), part.volume(), 0.003 * part.volume())
@@ -50,7 +50,7 @@ test "the skin of a sweep between two rails touches both" {
     // rails at x = 6 to 14 and x = -6 to -1 move the outline to one side while it grows
     let right = Wire.bezier([v3(6.0, 0.0, 0.0), v3(6.0, 0.0, 15.0), v3(14.0, 0.0, 25.0), v3(14.0, 0.0, 40.0)])?
     let left = Wire.bezier([v3(-6.0, 0.0, 0.0), v3(-6.0, 0.0, 15.0), v3(-1.0, 0.0, 25.0), v3(-1.0, 0.0, 40.0)])?
-    let o = SweepOptions { up: Y_AXIS, size: .Guides(.{ right: .Some(right.clone()), left: .Some(left.clone()) }), tolerance: Tolerance.new(0.003, 3.0)? }
+    let o = FreeSweepOptions { up: Y_AXIS, size: .Guides(.{ right: .Some(right.clone()), left: .Some(left.clone()) }), tolerance: Tolerance.new(0.003, 3.0)? }
     let thin = Profile.new(Loop.ellipse(6.0, 4.0)?)?
     // an outline that stays, and one that changes on its way
     for end in [thin.clone(), Profile.new(Loop.circle(6.0)?)?] {
@@ -61,7 +61,7 @@ test "the skin of a sweep between two rails touches both" {
             for i in 1u64..8 { let at = rail.curves()[0].at(i.to_f64() / 8.0); assert query.nearest(at)?.minus(at).len() < 0.02 }
         }
         // both join the outlines in their own way between the stops
-        assert near(part.volume(), sweep_between(stops, path, o)?.volume(), 0.006 * part.volume())
+        assert near(part.volume(), sweep_between(stops, path, o.solid())?.volume(), 0.006 * part.volume())
     }
 }
 
@@ -110,7 +110,7 @@ test "the skin of a sweep has every size and turn that was asked for" {
 
 test "the skin of a sweep follows the bend of its path" {
     // along a screw line the bend points to the axis
-    let o = SweepOptions { frame: .Bending }
+    let o = FreeSweepOptions { frame: .Bending }
     let skin = FreeSurface.sweep(Loop.ellipse(4.0, 2.0)?, Wire.helix(14.0, 28.0, 20.0)?, o)?
     for i in 0u64..=40 {
         let share = i.to_f64() / 40.0

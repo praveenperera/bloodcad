@@ -31,7 +31,7 @@ let shade = cad.FreeSurface.along(5, 24, .{ closed_rows: true }) { u, v =>
 | Go through points from a formula | `FreeSurface.along(rows, columns) { u, v => ... }` |
 | Follow a scan without its noise | `FreeSurface.near_points(rows, within)`. No point is left farther away than `within` |
 | Pull with control points, weights and knots (NURBS) | `FreeSurface.from_controls(controls)` |
-| Follow a path with an outline | `FreeSurface.sweep(outline, path, options)`, or `sweep_between(stops, path, options)` for one that changes. The options are those of `sweep`, and the path has to be smooth |
+| Follow a path with an outline | `FreeSurface.sweep(outline, path, options)`, or `sweep_between(stops, path, options)` for one that changes. The options are those of `sweep` without `wall`, as `with_thickness` makes the wall. The path has to be smooth |
 | Put a texture on it | [`whole_skin`](surface-detail.md#a-loft-a-sweep-or-a-shade) |
 | Make a plate or wall | `with_thickness(thickness, side)` on the `.Front`, `.Back` or both sides (`.Middle`) |
 | Make a block | `down_to(plane)` |

@@ -132,8 +132,8 @@ struct FreeArea { middle: V2, size: V2, side: f64, closes: bool, closes_up: bool
 
 /// What the corners of a net say about its cells
 ///
-/// `turn` is the most that the surface turns over one cell, and `finer` how many times more cells the net needs each way
-@derive(Copy) struct FreeCells { turn: V2, finer: V2, least: V2, largest: V2, skew: f64 }
+/// `finer` tells how many times more cells the net needs each way
+@derive(Copy) struct FreeCells { finer: V2, least: V2, largest: V2, skew: f64 }
 
 /// Shares of the way for the lines of a net, from the lengths of a row or a column
 fn FreeWay.places(w: FreeWay, middle: f64, size: f64, count: u64, closes: bool) -> Vec<f64> {
@@ -165,7 +165,7 @@ fails { DetailError } {
     let g = FreeGround { across, up, size: a.size, at: [], out: [], past: ([], []), slope: (1.0, 1.0), upright: k.upright() }
     let cell = v2(a.size.x / across.to_f64(), a.size.y / up.to_f64())
     let gap = o.tolerance.chord / 2.0
-    let c = FreeCells { turn: v2(0.0, 0.0), finer: v2(0.0, 0.0), least: v2(std.f64.INFINITY, std.f64.INFINITY), largest: v2(0.0, 0.0), skew: 0.0 }
+    let c = FreeCells { finer: v2(0.0, 0.0), least: v2(std.f64.INFINITY, std.f64.INFINITY), largest: v2(0.0, 0.0), skew: 0.0 }
     let looks: Vec<Option<FreeBent>> = []
     for j in 0..(up + 1) {
         let at = free_piece(n.stops_up, rows[j])
@@ -201,7 +201,6 @@ fails { DetailError } {
             if x > JOIN && y > JOIN { c.skew = c.skew.max(std.f64.asin((wide.dot(tall) / (x * y)).abs().min(1.0)) * 180.0 / std.f64.PI) }
             // how far the cell sags from the surface, along both sides and by its twist
             let (sag_x, sag_y, twist) = (b.along * x * x / 8.0, b.up * y * y / 8.0, b.both * x * y / 8.0)
-            c.turn = v2(c.turn.x.max(b.along_turn * x), c.turn.y.max(b.up_turn * y))
             c.finer = v2(
                 c.finer.x.max(((sag_x + twist) / gap).sqrt()).max(b.along_turn * x / o.tolerance.step),
                 c.finer.y.max(((sag_y + twist) / gap).sqrt()).max(b.up_turn * y / o.tolerance.step)
@@ -325,7 +324,7 @@ fn FreeSkin.lay(k: FreeSkin, part: Solid, side: f64, heights: (f64, f64), o: Tex
             }
             let sag = ground.sag(Facets.new(part.points, part.corners), o)?
             let layout = TextureLayout {
-                ground: .Free(ground), size: a.size, cells, turn: v2(c.turn.x / cell.x, c.turn.y / cell.y)
+                ground: .Free(ground), size: a.size, cells
                 scale: .Free { least: c.least, largest: c.largest, skew: c.skew }
             }
             return (layout, sag)
@@ -359,7 +358,7 @@ fn Solid.free_textured(s: Solid, map: HeightMap, on: FreeSkin, o: TextureOptions
     let (layout, sag) = on.lay(s, on.side_of(s)?, heights, o)?
     let made = layout.tool_for(map, sag, o, up)?
     let side = made.smooth_side(up)
-    let far = made.margin + sag + 2.0 * o.tolerance.chord + SPECK
+    let far = made.away + sag + 2.0 * o.tolerance.chord + SPECK
     layout.put_on(s, made, o, up) { t => side.are_within(t, far) }?
 }
 

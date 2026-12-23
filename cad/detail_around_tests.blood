@@ -125,14 +125,15 @@ test "a texture goes over the smooth neighbors of a bottle and out at its ends" 
     let deep = texture_map(2, 2) { _, _ => 0.0 }?
     let t = bottle.engraved_texture(deep, on.skin, .{ span: .Around(1), height: on.length, relief: 1.5, low: .Open, high: .Open })?
     assert sound(t.solid) && t.solid.euler() == 2 && near(t.solid.bounds().high.z, 20.0, 1e-9) && near(t.solid.bounds().high.x, 10.5, 0.01)
-    // every point lies 1.5 mm below the old side. Close to the ends those are nearer
+    // every point lies 1.5 mm below the old side, whose facets lie up to 0.01 mm inside of it each way. Close to the ends
+    // those are nearer
     let looked: u64 = 0
     for p in detail_corners(t.solid, START_FACE.behind(bottle)) {
         if p.z < 1.6 || p.z > 18.4 || looked > 500 { continue }
         looked += 1
         let gap = std.f64.INFINITY
         for k in 0..bottle.triangle_count() { gap = gap.min(point_gap2(p, bottle.corner(3 * k), bottle.corner(3 * k + 1), bottle.corner(3 * k + 2))) }
-        assert near(gap.sqrt(), 1.5, 0.012)
+        assert near(gap.sqrt(), 1.5, 0.02)
     }
     assert looked > 100
     // raised, a texture has to end before the part does
@@ -255,10 +256,9 @@ test "joined cells stay within the chord of all their points" {
             }
         }
         let sheet = NetSheet { across, up, closes, closes_up: false, tips: (false, false), points, rising: Vec.filled(across * up, true) }
-        let below = NetSheet { points: [p.minus(v3(0.0, 0.0, 5.0)) for p in sheet.points], rising: sheet.rising.clone(), ..sheet }
         let most: u64 = 16
         let kept: Vec<bool> = Vec.filled(sheet.points.len(), false)
-        sheet.sift(below, most, .Some(NetLimits { chord, slide: 0.25, most }), mut kept)
+        sheet.sift(most, .Some(NetLimits { chord, slide: 0.25, out: Vec.filled(sheet.points.len(), Z_AXIS.v), turn: 0.99 }), mut kept)
         let all = sheet.triangles(most, kept)
         assert all.len() < 2 * across * up
         // the triangles cover each corner, and are as high there as they should

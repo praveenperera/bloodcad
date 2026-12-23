@@ -3,15 +3,34 @@ namespace cad
 /// Between two of its rows the surface leaves the outline by no more than this, in mm
 const SWEEP_HOLD: f64 = 0.002
 
+/// What the skin of a sweep does along the path. These are the `SweepOptions` that change its surface
+@derive(std.Show) pub struct FreeSweepOptions {
+    pub frame: SweepFrame = .Steady
+    /// Sketch y points this way at the start, as nearly as the path allows. Sketch x then points to the left of
+    /// the way, seen with this up
+    pub up: Direction = Z_AXIS
+    pub twist: SweepTwist = .None
+    pub size: SweepSize = .Same
+    /// How far the walls of `sweep_between` may leave the range of its outlines, in mm, before any size or twist comes on
+    /// top
+    pub bulge: f64 = LOFT_BULGE
+    /// How closely a guide or a second path is followed
+    pub tolerance: Tolerance = Tolerance.standard()
+}
+
+/// The options of the solid with the same surface
+fn FreeSweepOptions.solid(o: FreeSweepOptions) -> SweepOptions {
+    SweepOptions { frame: o.frame.clone(), up: o.up, twist: o.twist.clone(), size: o.size.clone(), wall: .Solid, bulge: o.bulge, tolerance: o.tolerance }
+}
+
 /// The skin of a `sweep`: an outline that follows a path, as a smooth surface
 ///
-/// Takes the frame, the direction `up`, the twist and the size from the options. `wall` leaves the surface as it is, because
-/// `with_thickness` makes the wall. Rows run around the outline and columns along the path. The front is outside.
+/// `with_thickness` then makes a wall of it, and `filled` a solid. Rows run around the outline and columns along the path. The front is outside.
 ///
 /// The path has to be smooth, so give its corners a round with `Wire.bent`. A closed path makes a ring, and then the
 /// outline has to arrive as it left. `BadPath` also tells of a frame that jumps, as `.Bending` does where a straight part goes
 /// over into a bend. A bend that is too tight shows when the surface becomes a solid
-pub fn FreeSurface.sweep(outline: Loop, path: Wire, options: SweepOptions = .{}) -> FreeSurface fails { FeatureError, FreeformError } {
+pub fn FreeSurface.sweep(outline: Loop, path: Wire, options: FreeSweepOptions = .{}) -> FreeSurface fails { FeatureError, FreeformError } {
     let section = core(try Profile.new(outline.clone()))?
     let stops = [SweepStop { profile: section.clone(), at: 0.0 }, SweepStop { profile: section, at: 1.0 }]
     FreeSurface.swept(stops, path, options)?
@@ -20,7 +39,7 @@ pub fn FreeSurface.sweep(outline: Loop, path: Wire, options: SweepOptions = .{})
 /// The skin of a `sweep_between` with a `.Smooth` change: an outline that changes from stop to stop on its way along a path
 ///
 /// The outlines join as in `FreeSurface.loft`, and holes are left out. The path cannot be closed. The rest is as in `sweep`
-pub fn FreeSurface.sweep_between(stops: [SweepStop], path: Wire, options: SweepOptions = .{}) -> FreeSurface fails { FeatureError, FreeformError } {
+pub fn FreeSurface.sweep_between(stops: [SweepStop], path: Wire, options: FreeSweepOptions = .{}) -> FreeSurface fails { FeatureError, FreeformError } {
     if path.is_closed() { fail FeatureError.Mismatch }
     FreeSurface.swept(stops, path, options)?
 }
@@ -28,7 +47,7 @@ pub fn FreeSurface.sweep_between(stops: [SweepStop], path: Wire, options: SweepO
 /// Outlines that a sweep puts along its path
 ///
 /// `flat` runs through them as if the path was straight and upright. `motion` comes on top
-struct SweepSkin { flat: FreeSurface, path: Wire, motion: SweepMotion, options: SweepOptions }
+struct SweepSkin { flat: FreeSurface, path: Wire, motion: SweepMotion, options: FreeSweepOptions }
 
 /// The places along the path that count for the skin, from the start to the end
 ///
@@ -41,7 +60,7 @@ struct SweepLooks { ends: Vec<f64>, places: Vec<SweepPlace> }
 /// A place on one of the curves of a path, at `t` from 0 to 1
 @derive(Copy) struct CurvePlace { curve: u64, t: f64 }
 
-fn FreeSurface.swept(stops: [SweepStop], path: Wire, o: SweepOptions) -> FreeSurface fails { FeatureError, FreeformError } {
+fn FreeSurface.swept(stops: [SweepStop], path: Wire, o: FreeSweepOptions) -> FreeSurface fails { FeatureError, FreeformError } {
     let shares: Vec<f64> = [s.at for s in stops]
     check_shares(shares)?
     let length = path.length()
@@ -53,7 +72,7 @@ fn FreeSurface.swept(stops: [SweepStop], path: Wire, o: SweepOptions) -> FreeSur
     }
     let outline = matched_outline(sections, shares, .Smooth, o.tolerance)?
     let (laws, guided) = (o.size.laws()?, o.size is .WidthTo(_) | .ReachTo(_) | .Guides(_))
-    if laws is .Guided { guides, both } { laws = outline.guided(path, o, guides, both)? }
+    if laws is .Guided { guides, both } { laws = outline.guided(path, o.solid(), guides, both)? }
     let .Known(sizes) = move laws else { fail FeatureError.Mismatch }
     let motion = SweepMotion { turn: o.twist.law(length)?, sizes, guided }
     let skin = SweepSkin { flat: FreeSurface.loft(flat, .{ bulge: o.bulge })?, path: path.clone(), motion, options: o.clone() }

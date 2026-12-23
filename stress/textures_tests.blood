@@ -48,4 +48,5 @@ fn free_textures_hold(run: FreeTextureRun, first: u64, count: u64) -> bool {
 }
 
 test "random textures on free walls take what a net of places says" { assert free_textures_hold(.Shade, 1, 2) && free_textures_hold(.Sheet, 1, 2) }
+test "a texture that runs out on a sheet with facets as coarse as its own knows the surface" { assert free_textures_hold(.Sheet, 31009, 1) }
 test "random textures on swept pipes take what a net of places says" { assert free_textures_hold(.Pipe, 1, 2) }

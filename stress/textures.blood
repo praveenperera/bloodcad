@@ -114,7 +114,7 @@ fn texture_fault(why: str, what: str) -> FlatVerdict {
 /// How much a texture that runs out moves towards the surface, and through it, close to its edge
 fn texture_lift(t: cad.Texture, up: bool, fade: f64, near: f64) -> f64 {
     if !(fade > 0.0) { return 0.0 }
-    let run = (4.0 * t.margin).min(fade).max(t.cell.x).max(t.cell.y)
+    let run = fade.max(t.cell.x).max(t.cell.y)
     // past the surface there is nothing left of it, which the slack of the integral allows for
     let lift = 2.0 * t.margin * (1.0 - near / run).max(0.0)
     if up { -lift } else { lift }

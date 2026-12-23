@@ -14,9 +14,8 @@ fn TextureGround.over(g: TextureGround, p: V2, height: f64) -> V3 {
 
 /// How a surface bends below a texture
 ///
-/// `turn` is the largest angle that 1 mm of the map turns, sideways and upwards, and `longest` has the longest cells that stay
-/// close enough to the surface
-@derive(Copy) struct GroundBends { turn: V2, longest: V2, scale: TextureScale }
+/// `longest` has the longest cells that stay close enough to the surface
+@derive(Copy) struct GroundBends { longest: V2, scale: TextureScale }
 
 /// The longest chord of a circle within a distance of it, as an angle
 fn chord_turn(radius: f64, gap: f64, step: f64) -> f64 { (2.0 * std.f64.acos((1.0 - gap / radius).max(-1.0))).min(step) }
@@ -30,7 +29,7 @@ fn SkinBase.bends(g: SkinBase, size: V2, heights: (f64, f64), t: Tolerance) -> G
     let gap = t.chord / 2.0
     let deep = heights.0.abs().max(heights.1.abs())
     match g {
-        .Unrolls(.Flat { .. }) => GroundBends { turn: v2(0.0, 0.0), longest: v2(std.f64.INFINITY, std.f64.INFINITY), scale: .True }
+        .Unrolls(.Flat { .. }) => GroundBends { longest: v2(std.f64.INFINITY, std.f64.INFINITY), scale: .True }
         .Unrolls(k) => {
             let edge = Loop.rectangle(size.x, size.y)?
             let _ = k.strips(Profile.new(edge)?, heights, Tolerance.standard())?
@@ -41,7 +40,7 @@ fn SkinBase.bends(g: SkinBase, size: V2, heights: (f64, f64), t: Tolerance) -> G
                 narrow = narrow.min(k.radius_at(nearest_to_origin(corners[i], corners[(i + 1) % 4]), 0.0))
             }
             let long = chord_turn(wide + deep, gap, t.step) * narrow
-            GroundBends { turn: v2(1.0 / narrow, 1.0 / narrow), longest: v2(long, long), scale: .True }
+            GroundBends { longest: v2(long, long), scale: .True }
         }
         .Ball(b) => {
             let (corner, other) = (size.times(0.5), v2(-0.5 * size.x, 0.5 * size.y))
@@ -49,7 +48,7 @@ fn SkinBase.bends(g: SkinBase, size: V2, heights: (f64, f64), t: Tolerance) -> G
             if !(b.radius + b.side * (if b.side > 0.0 { heights.0 } else { heights.1 }) > LEAST_SKIN_RADIUS) { fail .TooDeep(b.over(v2(0.0, 0.0), 0.0)) }
             let long = chord_turn(b.radius + deep, gap, t.step) * b.radius
             // the widths are least at the middle of the upper edge, and the heights at that of a side
-            GroundBends { turn: v2(1.0 / b.radius, 1.0 / b.radius), longest: v2(long, long), scale: .Ball { least: v2(ball_shrink(size.y / b.radius), ball_shrink(size.x / b.radius)) } }
+            GroundBends { longest: v2(long, long), scale: .Ball { least: v2(ball_shrink(size.y / b.radius), ball_shrink(size.x / b.radius)) } }
         }
         .Turned(k) => {
             let half = size.times(0.5)
@@ -64,8 +63,7 @@ fn SkinBase.bends(g: SkinBase, size: V2, heights: (f64, f64), t: Tolerance) -> G
             if k.lap is .Some(lap) && !(lap - 2.0 * tall > SKIN_GAP) { fail .OverlapsItself(k.place(0.0, tall, 0.0)) }
             let around = chord_turn(reach.stretch.widest, gap, t.step) * k.radius
             let along = reach.stretch.row_step(deep, gap, t.step)
-            let sharp = (1.0 / k.radius).max(reach.stretch.most).max(-reach.stretch.least)
-            GroundBends { turn: v2(sharp, sharp), longest: v2(around.min(along), around.min(along)), scale: reach.scale(k) }
+            GroundBends { longest: v2(around.min(along), around.min(along)), scale: reach.scale(k) }
         }
     }
 }
@@ -75,7 +73,6 @@ fn TurnedShape.around(k: TurnedShape, from: f64, to: f64, heights: (f64, f64), t
     let reach = k.check_folds(from, to, heights, tips)?
     let gap = t.chord / 2.0
     GroundBends {
-        turn: v2(1.0 / k.radius, reach.stretch.most.max(-reach.stretch.least))
         longest: v2(chord_turn(reach.stretch.widest, gap, t.step) * k.radius, reach.stretch.row_step(heights.0.abs().max(heights.1.abs()), gap, t.step))
         scale: reach.scale(k)
     }

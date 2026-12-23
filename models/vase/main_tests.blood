@@ -1,8 +1,9 @@
 namespace vase
 
+// as flat as they get, under the deepest picture, so it also shows that such a vase prints without supports
 test "the picture takes its depth out of an even wall and leaves the vase tight" {
     provide { std.tasks.PoolTasks, Build } {
-        let made = kit.make<Sizes>(["height=60", "width=40", "cell=1"])?
+        let made = kit.make<Sizes>(["height=60", "width=50", "relief=3", "cell=2"])?
         assert made.passed() && made.checks().all({ c => c.outcome == .Passed })
         let vase = made.solid("vase")?
         // one shell without a hole, thinnest where the moon is
@@ -10,9 +11,9 @@ test "the picture takes its depth out of an even wall and leaves the vase tight"
         assert made.parts()[0].wall is .Some(thin) && (thin.size - 0.8).abs() < 0.03
         // at the belly the side stands upright, so a level cut shows the true thickness all the way around.
         // where the picture is darkest it still lies some hundredths of a millimeter below the surface
-        assert (vase.section_area(24.0)? / belly_area(.{ height: 60.0, width: 40.0, thin: 0.8, relief: 1.8, cell: 1.0 })? - 1.0).abs() < 0.02
+        assert (vase.section_area(24.0)? / belly_area(.{ height: 60.0, width: 50.0, thin: 0.8, relief: 3.0, cell: 2.0 })? - 1.0).abs() < 0.02
         // the border below the rim and the foot keep the whole wall
-        let (inside, outside) = (RIM * 20.0 - 2.6, RIM * 20.0)
+        let (inside, outside) = (RIM * 25.0 - 3.8, RIM * 25.0)
         assert vase.section_area(59.9)? > 0.97 * std.f64.PI * (outside * outside - inside * inside)
     }
 }

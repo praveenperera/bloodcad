@@ -240,8 +240,8 @@ let t = knob.raised_texture(map, side, .{ span: .Around(8), height: 12.0, relief
   (0.01 mm by default). A tolerance of 0.03 mm makes a smaller file.
 - `most_triangles` caps the textured face of the finished part at 200,000 triangles by default; exceeding it fails
   with `TooFine`, so choose a coarser tolerance or a larger `cell`.
-- The entire texture stays at least 0.01 mm off the original surface, so its lowest points are never
-  flush with it. On a curved surface the offset grows by twice the `tolerance` and by how far the
+- The texture stays at least 0.01 mm off the original surface, so its lowest points are never
+  flush with it. Only where it runs out over a `fade` does it go through the surface. On a curved surface the offset grows by twice the `tolerance` and by how far the
   facets of the part lie below it: 0.05 mm by default, but 0.15 mm at a tolerance of 0.05 mm.
   `Texture.margin` reports it.
 - `read_height_map(png, .Brightness)` converts a color image by luminance, and

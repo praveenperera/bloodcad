@@ -259,3 +259,26 @@ test "large triangles of a flat map keep to a curved edge" {
     let t = part.raised_free_texture(texture_map(2, 2) { _, _ => 0.5 }?, on, .{ span: .Width(on.size().x - 0.03), height: 39.97, relief: 0.6, cell: 1.0 })?
     assert sound(t.solid) && near(t.solid.volume() - part.volume(), 40.0 * 40.0 * (0.3 + 0.5 * t.margin), 1.5)
 }
+
+test "one tight bend does not cost triangles all over a free surface" {
+    let rings = [Loop.rounded_rectangle(w, w - 10.0, 5.0)?.on(Plane.facing(v3(0.0, 0.0, z), Z_AXIS)?) for (w, z) in [(50.0f64, 0.0f64), (53.0, 20.0), (56.0, 40.0)]]
+    let wall = FreeSurface.loft(rings)?
+    let on = wall.whole_skin()?
+    let part = wall.filled()?
+    let t = part.engraved_free_texture(texture_map(2, 2) { _, _ => 0.0 }?, on, .{ span: .Around(1), height: on.size().y - 4.0, relief: 1.0 })?
+    let cells = on.size().x * (on.size().y - 4.0) / (t.cell.x * t.cell.y)
+    assert sound(t.solid) && t.triangles.to_f64() < 0.3 * cells
+}
+
+test "a texture tells of the lean of its fade" {
+    let drum = cylinder(15.0, 20.0)?
+    let on = drum.skin_at(v3(0.0, -15.0, 10.0), Z_AXIS)?
+    let flat = texture_map(2, 2) { _, _ => 1.0 }?
+    for (relief, fade, chord) in [(1.0f64, 1.0f64, 0.01f64), (1.0, 1.0, 0.05), (0.6, 0.8, 0.05)] {
+        let t = drum.raised_texture(flat, on, .{ span: .Around(1), height: 12.0, relief, fade, tolerance: Tolerance.new(chord, 8.0)? })?
+        // `overhang` counts from level, and joined triangles may lean a little more than their cells
+        assert t.solid.overhang(89.0 - t.overhang)? < 1e-6 && t.solid.overhang(91.0 - t.overhang)? > 50.0
+        // from the margin below the surface to the relief, over the length of the fade
+        assert near(t.overhang, std.f64.atan2(relief + t.margin, fade) * 180.0 / std.f64.PI, 0.1)
+    }
+}
