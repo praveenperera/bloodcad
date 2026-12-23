@@ -88,6 +88,7 @@ A multi-part assembly is a folder containing the named STL files, positioned as
 described under Placement. A folder with a \`parts.json\` manifest (\`printable-parts\`
 format version 1) works too: each mesh lies in its print orientation,
 and its \`assembly_transform\` places it in the Placement position.
+The \`bodies\` of a part in several materials are found by their names in the same way.
 
 Curves must be tessellated into flat facets staying within 0.05 mm of the true
 surface. The checker prints each fact alongside its measured value and exits with an
