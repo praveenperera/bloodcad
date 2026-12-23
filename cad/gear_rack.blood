@@ -3,7 +3,7 @@ namespace cad
 /// The teeth of a rack, a gear that is straight
 ///
 /// It runs with every gear of the same module, pressure angle and lean, whatever its number of teeth and shift
-@derive(Copy) pub struct RackSpec {
+@derive(Copy, std.Show) pub struct RackSpec {
     pub teeth: u64
     /// The same as that of the gear, as are the next four
     pub module_size: f64

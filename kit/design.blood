@@ -1,7 +1,7 @@
 namespace kit
 
 /// How a part prints, where it goes, and what its checks allow
-pub struct PartOptions {
+@derive(std.Show) pub struct PartOptions {
     /// The plate that the part has to be on, counting from 1. Without one, parts go where there is room, and may
     /// turn on the bed when that saves a plate
     pub plate: Option<u64> = .None

@@ -4,7 +4,7 @@ namespace cad
 ///
 /// The knuckles lie along x. Both leaves lie flat on the bed when the hinge is open, and the second one folds up
 /// and over the first one
-@derive(Copy) pub struct HingeSpec {
+@derive(Copy, std.Show) pub struct HingeSpec {
     /// How long all knuckles are together
     pub length: f64
     /// Diameter of the pin. A hinge that prints in place has cones that are this wide at their foot

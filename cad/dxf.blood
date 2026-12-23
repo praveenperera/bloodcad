@@ -1,7 +1,7 @@
 namespace cad
 
 /// What to read from a DXF file
-pub struct DxfOptions {
+@derive(std.Show) pub struct DxfOptions {
     /// Only this layer, or all of them
     pub layer: Option<str> = .None
     /// The unit of the numbers, whatever the file says. Without it, the file decides, and a file that
@@ -10,14 +10,14 @@ pub struct DxfOptions {
 }
 
 /// The outlines of a DXF file, in millimeters
-pub struct Dxf {
+@derive(std.Show) pub struct Dxf {
     /// In the order of their first entities in the file
     pub outlines: Vec<DxfOutline>
     /// Kinds of entities that were left out, such as `TEXT` and `INSERT`, with their number
     pub skipped: Vec<(str, u64)>
 }
 
-pub struct DxfOutline {
+@derive(std.Show) pub struct DxfOutline {
     /// The layer of its first curve
     pub layer: str
     /// The height of the plane that it lies in

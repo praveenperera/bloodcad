@@ -6,13 +6,13 @@ namespace cad
 pub struct Gear { pub solid: Solid, pub geometry: GearGeometry }
 
 /// The hole and the facets of an external gear
-@derive(Copy) pub struct ExternalGearOptions {
+@derive(Copy, std.Show) pub struct ExternalGearOptions {
     /// The diameter of a hole through the middle
     pub bore: Option<f64> = .None
     pub tolerance: Tolerance = Tolerance.standard()
 }
 /// The outside and the facets of a ring gear
-@derive(Copy) pub struct InternalGearOptions {
+@derive(Copy, std.Show) pub struct InternalGearOptions {
     /// The material outside the pitch circle in mm, or two modules
     pub wall: Option<f64> = .None
     pub tolerance: Tolerance = Tolerance.standard()
@@ -47,7 +47,7 @@ fn GearGeometry.same_teeth(g: GearGeometry, module_size: f64, pressure_angle: f6
 }
 
 /// How two gears run together
-@derive(Copy) pub struct GearMesh {
+@derive(Copy, std.Show) pub struct GearMesh {
     /// The distance between the axes in mm
     pub center_distance: f64
     /// The pressure angle in radians at which the teeth press on each other, in a cut across the axes

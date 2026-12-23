@@ -21,7 +21,7 @@ namespace cad
 }
 
 /// How far apart the coils of a compression spring are
-@derive(Copy) pub enum SpringRise {
+@derive(Copy, std.Show) pub enum SpringRise {
     /// From the middle of a coil to the middle of the next one
     Pitch(f64)
     /// The length without a load, from end to end. The pitch follows from it
@@ -29,7 +29,7 @@ namespace cad
 }
 
 /// How the coil of a compression spring gets wider or narrower on its way up
-@derive(Copy) pub enum SpringShape {
+@derive(Copy, std.Show) pub enum SpringShape {
     /// The same all the way
     Even
     /// A cone, with the diameter of the coil at its top. A flat strip of open ends whose turns go into each other
@@ -40,7 +40,7 @@ namespace cad
 }
 
 /// A spring that is pushed together. It stands on z = 0 around the z axis
-@derive(Copy) pub struct CompressionSpec {
+@derive(Copy, std.Show) pub struct CompressionSpec {
     pub wire: SpringWire
     /// Diameter of the coil at the bottom, from the middle of the wire to the middle of the wire
     pub coil: f64
@@ -55,7 +55,7 @@ namespace cad
 }
 
 /// A loop at the end of an extension spring that stands upright over its axis
-@derive(Copy) pub struct SpringHook {
+@derive(Copy, std.Show) pub struct SpringHook {
     /// Diameter of the loop, from the middle of the wire to the middle of the wire. The same as the coil when left out
     pub across: Option<f64> = .None
     /// The gap through which the loop is hung in
@@ -63,7 +63,7 @@ namespace cad
 }
 
 /// A spring that is pulled apart, of round wire around the z axis, with its lowest point on z = 0
-@derive(Copy) pub struct ExtensionSpec {
+@derive(Copy, std.Show) pub struct ExtensionSpec {
     pub wire: f64
     /// Diameter of the coil, from the middle of the wire to the middle of the wire
     pub coil: f64
@@ -81,7 +81,7 @@ namespace cad
 ///
 /// The lower leg comes in along y and meets the coil on the x axis. The turns decide where the upper one
 /// leaves: after 5.25 turns it stands at a right angle to the lower one
-@derive(Copy) pub struct TorsionSpec {
+@derive(Copy, std.Show) pub struct TorsionSpec {
     pub wire: SpringWire
     /// Diameter of the coil, from the middle of the wire to the middle of the wire
     pub coil: f64
@@ -96,7 +96,7 @@ namespace cad
 }
 
 /// A spring whose sizes fit together
-pub struct Spring {
+@derive(std.Show) pub struct Spring {
     priv wire: SpringWire
     priv path: Wire
     /// Shares of the curves at which the path is cut, so that no piece runs into itself

@@ -1,7 +1,7 @@
 namespace cad
 
 /// One edge in space, kept exact until a solid is made
-@derive(Copy) pub enum SpaceCurve {
+@derive(Copy, std.Show) pub enum SpaceCurve {
     Line { from: V3, to: V3 }
     /// Part of a circle, ellipse or helix: `center + u cos t + v sin t + rise t`, from `start` through
     /// `sweep` radians
@@ -118,10 +118,10 @@ fn SpaceCurve.moved(c: SpaceCurve, m: Affine) -> SpaceCurve {
 /// A chain of curves in space, open or closed, such as the way along which a profile is swept
 ///
 /// Every curve starts exactly where the last one ends. A wire is never empty
-pub struct Wire { priv curves: Vec<SpaceCurve> }
+@derive(std.Show) pub struct Wire { priv curves: Vec<SpaceCurve> }
 
 /// Where a round curve lies in space
-@derive(Copy) pub struct TurnOptions {
+@derive(Copy, std.Show) pub struct TurnOptions {
     /// The center, or the middle of the lower end of a helix
     pub at: V3 = ORIGIN
     pub axis: Direction = Z_AXIS

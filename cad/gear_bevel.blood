@@ -1,7 +1,7 @@
 namespace cad
 
 /// Two bevel gears, whose axes meet
-@derive(Copy) pub struct BevelSpec {
+@derive(Copy, std.Show) pub struct BevelSpec {
     /// The teeth of the first gear, which turns the second
     pub teeth: u64
     pub mate_teeth: u64

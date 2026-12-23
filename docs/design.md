@@ -150,9 +150,12 @@ the library, even in programs that never use the trait. When `kit.Model.sizes` w
 
 ## What `dbg` prints
 
-Every type marked `pub` in `kit`, `check`, `print` and `files` has `std.Show`, so that `dbg` prints it. Derive it, or write
-a short text by hand for a type that holds a mesh or the bytes of a file. `scripts/test-show.sh` refuses a type without it.
-It also lists the few that hold a type of `cad` without `std.Show`, such as `kit.PartOptions`. `dbg` cannot print those.
+Every type marked `pub` in `cad`, `kit`, `check`, `print` and `files` has `std.Show`, so that `dbg` prints it. Derive it, or
+write a short text by hand for a type that holds a mesh, the bytes of a file or a long list. `scripts/test-show.sh` refuses a
+type without it.
+
+In `cad`, whole shapes such as `Solid`, `Mesh` and `Field` have none, as they would print pages of numbers, and neither has a
+type that holds one. The script lists the shapes and finds what holds them.
 
 A new error type of `cad` also goes into `Builder.build` in `kit/model.blood`
 and `kit/attempt.blood`, so that a model may pass it on. `scripts/test-errors.sh` refuses one that is missing.

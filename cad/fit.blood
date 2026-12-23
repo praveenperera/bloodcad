@@ -1,7 +1,7 @@
 namespace cad
 
 /// How two solids sit in relation to each other
-@derive(Copy) pub enum Fit {
+@derive(Copy, std.Show) pub enum Fit {
     /// The solids share `volume`
     Overlaps { volume: f64 }
     /// Proven apart. No two triangles are closer than `gap`, and neither solid lies inside the other
@@ -228,7 +228,7 @@ fn closest_on_triangles(p: [V3; 3], q: [V3; 3]) -> (V3, V3) {
 }
 
 /// The nearest points of two surfaces
-@derive(Copy) pub struct Closest {
+@derive(Copy, std.Show) pub struct Closest {
     /// Shortest distance in mm, 0 where the surfaces meet
     pub distance: f64
     /// The point on the first solid. Several points can be equally near, and this is one of them
@@ -297,7 +297,7 @@ fn Solid.nearest_point(s: Solid, tree: BoxTree, p: V3) -> V3 {
 }
 
 /// How two parts stand to each other when they need room between them
-@derive(Copy) pub enum Interference {
+@derive(Copy, std.Show) pub enum Interference {
     /// More than the clearance apart
     Clear { closest: Closest }
     /// Apart, but by no more than the clearance
@@ -330,7 +330,7 @@ pub fn interference(a: Solid, b: Solid, clearance: f64 = 0.0) -> Interference fa
 }
 
 /// Two parts of a list that are too close
-@derive(Copy) pub struct Clash { pub first: u64, pub second: u64, pub kind: Interference }
+@derive(Copy, std.Show) pub struct Clash { pub first: u64, pub second: u64, pub kind: Interference }
 
 /// Compares every pair of parts and gives those that are not clear of each other
 ///

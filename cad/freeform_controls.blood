@@ -1,7 +1,7 @@
 namespace cad
 
 /// Degrees, weights and knots of `FreeSurface.from_controls`
-pub struct ControlOptions {
+@derive(std.Show) pub struct ControlOptions {
     /// Degree within a row, from 1 to 9. A degree of 1 gives straight lines from point to point
     pub degree_along: u64 = 3
     /// Degree from row to row

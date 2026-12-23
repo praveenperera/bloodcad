@@ -4,10 +4,10 @@ namespace cad
 ///
 /// It works in the sketch that made it and in one that began with the same guesses, where it means
 /// the same point. Every other sketch refuses it
-@derive(Copy, Eq) pub struct Pin { priv index: u64, priv mark: u64 }
+@derive(Copy, Eq, std.Show) pub struct Pin { priv index: u64, priv mark: u64 }
 
 /// A condition between points of a sketch. Lengths in mm, angles in degrees
-@derive(Copy) pub enum Rule {
+@derive(Copy, std.Show) pub enum Rule {
     At { pin: Pin, place: V2 }
     Horizontal { a: Pin, b: Pin }
     Vertical { a: Pin, b: Pin }
@@ -32,10 +32,10 @@ namespace cad
 /// Points at a starting guess with rules for their final place
 ///
 /// `marks` holds a digest of the guesses up to and including each point
-pub struct Sketch { priv pins: Vec<V2>, priv marks: Vec<u64>, priv rules: Vec<Rule> }
+@derive(std.Show) pub struct Sketch { priv pins: Vec<V2>, priv marks: Vec<u64>, priv rules: Vec<Rule> }
 
 /// Positions that meet every rule. `freedom` counts the directions the rules leave open
-pub struct Solved { priv pins: Vec<V2>, priv marks: Vec<u64>, pub freedom: u64 }
+@derive(std.Show) pub struct Solved { priv pins: Vec<V2>, priv marks: Vec<u64>, pub freedom: u64 }
 
 /// Largest error of a rule in a solved sketch, in mm or radians
 const MET: f64 = 1e-9

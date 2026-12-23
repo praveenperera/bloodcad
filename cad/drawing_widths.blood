@@ -1,7 +1,7 @@
 namespace cad
 
 /// A circle that shows how much room there is at a place of a drawing
-@derive(Copy) pub struct WidthAt {
+@derive(Copy, std.Show) pub struct WidthAt {
     /// The diameter in mm
     pub width: f64
     /// The center
@@ -11,7 +11,7 @@ namespace cad
 /// The widths of the strokes of a drawing and of the gaps around them
 ///
 /// Every width is the diameter of a circle that fits between the edges there
-pub struct DrawingWidths {
+@derive(std.Show) pub struct DrawingWidths {
     /// The narrowest circle that touches two edges of a stroke which face each other. An area without such
     /// edges, such as a triangle, counts with the largest circle that fits into it
     pub thinnest_stroke: WidthAt

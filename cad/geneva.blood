@@ -1,7 +1,7 @@
 namespace cad
 
 /// A crank with a pin, and the wheel that it moves on by one step for each of its turns
-@derive(Copy) pub struct GenevaSpec {
+@derive(Copy, std.Show) pub struct GenevaSpec {
     /// How many turns of the crank move the wheel around once, 3 to 24
     pub steps: u64
     /// From the axis of the crank to that of the wheel

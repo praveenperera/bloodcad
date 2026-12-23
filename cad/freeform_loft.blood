@@ -1,7 +1,7 @@
 namespace cad
 
 /// How a loft begins at its first outline or ends at its last one
-@derive(Copy) pub enum LoftEnd {
+@derive(Copy, std.Show) pub enum LoftEnd {
     /// As the outlines nearby suggest
     Free
     /// Everywhere in this direction, which points onward along the loft. The way of an upright wall is `Z_AXIS`
@@ -15,7 +15,7 @@ namespace cad
     Round(V3)
 }
 
-pub struct GuidedLoftOptions {
+@derive(std.Show) pub struct GuidedLoftOptions {
     pub start: LoftEnd = .Free
     pub end: LoftEnd = .Free
     /// How far the direction at the start reaches, if it has one. 2 keeps it about twice as long as 1

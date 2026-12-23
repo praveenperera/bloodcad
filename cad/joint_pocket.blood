@@ -9,7 +9,7 @@ pub struct Pocket {
 }
 
 /// A brass insert that a hot iron melts into a hole
-@derive(Copy) pub struct InsertSpec {
+@derive(Copy, std.Show) pub struct InsertSpec {
     /// Diameter over the knurls
     pub diameter: f64
     pub length: f64
@@ -52,10 +52,10 @@ pub fn insert_pocket(spec: InsertSpec) -> Pocket fails { ShapeError, JointError 
 }
 
 /// The outline of a nut
-@derive(Copy, Eq) pub enum NutShape { Hex, Square }
+@derive(Copy, Eq, std.Show) pub enum NutShape { Hex, Square }
 
 /// How a nut gets into its pocket
-@derive(Copy, Eq) pub enum NutWay {
+@derive(Copy, Eq, std.Show) pub enum NutWay {
     /// From the side, in a slot across the screw
     Across
     /// From behind, along the screw. The pocket has the outline of the nut
@@ -63,7 +63,7 @@ pub fn insert_pocket(spec: InsertSpec) -> Pocket fails { ShapeError, JointError 
 }
 
 /// A nut, by the sizes from its data sheet
-@derive(Copy) pub struct NutSpec {
+@derive(Copy, std.Show) pub struct NutSpec {
     pub shape: NutShape = .Hex
     /// Across two flats
     pub across: f64
@@ -187,7 +187,7 @@ fn nut_bar(outline: Loop, from: f64, to: f64) -> Solid fails { ShapeError } {
 }
 
 /// A ball bearing, by the sizes from its data sheet
-@derive(Copy) pub struct BearingSpec {
+@derive(Copy, std.Show) pub struct BearingSpec {
     /// Diameter of the shaft
     pub bore: f64
     pub outer: f64

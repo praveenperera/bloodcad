@@ -11,7 +11,7 @@ namespace cad
 /// A turn followed by a move, so a placed part keeps its size and is not mirrored
 ///
 /// Build the map with `Affine`, such as `Affine.turn_z(90.0).then(Affine.shift(v))`
-@derive(Copy) pub struct Placement { priv map: Affine }
+@derive(Copy, std.Show) pub struct Placement { priv map: Affine }
 
 /// Leaves a part where it is
 pub fn Placement.still() -> Placement { Placement { map: Affine.identity() } }

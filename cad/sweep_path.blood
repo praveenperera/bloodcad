@@ -1,7 +1,7 @@
 namespace cad
 
 /// How the profile turns while it follows a path
-pub enum SweepFrame {
+@derive(std.Show) pub enum SweepFrame {
     /// Never turns around the path more than it has to. The right choice for pipes and handles
     Steady
     /// Follows the bend of the path, as a screw thread does. A straight part keeps the turn before it
@@ -13,7 +13,7 @@ pub enum SweepFrame {
 }
 
 /// What `sweep` does along the path
-pub struct SweepOptions {
+@derive(std.Show) pub struct SweepOptions {
     pub frame: SweepFrame = .Steady
     /// Sketch y points this way at the start, as nearly as the path allows. Sketch x then points to the left of
     /// the way, seen with this up
@@ -50,10 +50,10 @@ pub fn sweep(profile: Profile, path: Wire, options: SweepOptions = SweepOptions 
 }
 
 /// A profile at a share of the way along a path, from 0 to 1
-pub struct SweepStop { pub profile: Profile, pub at: f64 }
+@derive(std.Show) pub struct SweepStop { pub profile: Profile, pub at: f64 }
 
 /// How a profile changes between two stops of `sweep_between`
-@derive(Copy, Eq) pub enum SweepChange {
+@derive(Copy, Eq, std.Show) pub enum SweepChange {
     /// On smooth curves through the outlines of all stops. Fails with `Bulges` where they swing past them by more than
     /// `bulge`
     Smooth

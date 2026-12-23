@@ -3,7 +3,7 @@ namespace cad
 /// The name of a feature, or of one part of it
 ///
 /// It holds no solid and stays right for every size of a model, so a model can keep it as a constant of its own
-@derive(Eq) pub struct FaceName { priv feature: str, priv part: FacePart }
+@derive(Eq, std.Show) pub struct FaceName { priv feature: str, priv part: FacePart }
 
 /// All faces of the feature with this name
 pub fn feature(name: str) -> FaceName { FaceName { feature: name.clone(), part: .All } }

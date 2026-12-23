@@ -1,7 +1,7 @@
 namespace cad
 
 /// What a repair may change
-@derive(Copy) pub struct RepairOptions {
+@derive(Copy, std.Show) pub struct RepairOptions {
     /// Points on open borders that are this close become one, in mm
     pub weld: f64 = 0.001
     /// Holes up to this wide are closed, in mm. A wider one fails with `HoleTooLarge`, and at any width one with more
@@ -15,7 +15,7 @@ namespace cad
 }
 
 /// A hole that the repair closed
-@derive(Copy) pub struct FilledHole {
+@derive(Copy, std.Show) pub struct FilledHole {
     pub center: V3
     pub width: f64
     pub area: f64
@@ -29,10 +29,10 @@ namespace cad
 }
 
 /// A separate surface that the repair left out
-@derive(Copy) pub struct DroppedPiece { pub center: V3, pub volume: f64, pub triangles: u64 }
+@derive(Copy, std.Show) pub struct DroppedPiece { pub center: V3, pub volume: f64, pub triangles: u64 }
 
 /// Everything that a repair changed
-pub struct RepairReport {
+@derive(std.Show) pub struct RepairReport {
     /// Points that moved onto another point, and the farthest that one moved
     pub welded: u64
     pub farthest_move: f64
@@ -70,7 +70,7 @@ pub fn RepairReport.is_unchanged(r: RepairReport) -> bool {
 pub struct Repaired { pub solid: Solid, pub report: RepairReport }
 
 /// What is wrong with a mesh, without changing it
-@derive(Copy, Eq) pub struct MeshFaults {
+@derive(Copy, Eq, std.Show) pub struct MeshFaults {
     /// Edges with a triangle on one side only
     pub open_edges: u64
     /// Edges with three or more triangles

@@ -1,10 +1,10 @@
 namespace cad
 
 /// How far the profile has turned at a share of the way along the path, from 0 to 1
-@derive(Copy) pub struct TwistStop { pub at: f64, pub degrees: f64 }
+@derive(Copy, std.Show) pub struct TwistStop { pub at: f64, pub degrees: f64 }
 
 /// How the profile turns around the path, on top of its frame. Counterclockwise seen from the end
-pub enum SweepTwist {
+@derive(std.Show) pub enum SweepTwist {
     None
     /// Degrees over the whole path, at an even rate
     Total(f64)
@@ -19,10 +19,10 @@ pub enum SweepTwist {
 /// The size of the profile at a share of the way along the path, from 0 to 1
 ///
 /// Both factors are along the axes of the sketch, before it twists
-@derive(Copy) pub struct SizeStop { pub at: f64, pub x: f64 = 1.0, pub y: f64 = 1.0 }
+@derive(Copy, std.Show) pub struct SizeStop { pub at: f64, pub x: f64 = 1.0, pub y: f64 = 1.0 }
 
 /// How the profile grows and shrinks around the path
-pub enum SweepSize {
+@derive(std.Show) pub enum SweepSize {
     Same
     /// Size of the end compared with the start, reached at an even rate
     To(f64)
@@ -45,7 +45,7 @@ pub enum SweepSize {
 ///
 /// Seen square to the way, as with `WidthTo`. Between two paths that face each other the profile is stretched and
 /// moved to touch both. With one of them it is stretched away from the way, and without any it keeps its size there
-pub struct SweepGuides {
+@derive(std.Show) pub struct SweepGuides {
     /// Where the largest sketch x goes
     pub right: Option<Wire> = .None
     /// Where the smallest sketch x goes

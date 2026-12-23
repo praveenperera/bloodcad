@@ -1,7 +1,7 @@
 namespace files
 
 /// What a 3MF file places on the bed
-pub struct ThreeMf {
+@derive(std.Show) pub struct ThreeMf {
     /// Every placed mesh, in the order of the build
     pub parts: Vec<ThreeMfPart>
     /// Placed meshes that are no solid material, such as supports and the modifiers of a slicer, or that
@@ -24,6 +24,11 @@ pub struct ThreeMfPart {
     pub mesh: cad.Mesh
     // one for each triangle of the mesh
     priv colors: Vec<Option<cad.Color>>
+}
+
+/// How many triangles it has, since a list of all of them tells nobody anything
+impl std.Show for ThreeMfPart {
+    fn show(p: ThreeMfPart, mut s: str) { s.push("ThreeMfPart(${p.name}, object ${p.object}, ${p.mesh.triangle_count()} triangles)") }
 }
 
 /// The bodies of a part with the colors of their faces, split as in `cad.Mesh.to_solids`

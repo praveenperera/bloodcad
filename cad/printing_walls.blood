@@ -5,7 +5,7 @@ namespace cad
 const SPAN_GAIN: f64 = 1e-9
 
 /// The shortest way through a wall or across a gap, straight away from the face at `from`
-@derive(Copy) pub struct Span { pub size: f64, pub from: V3, pub to: V3 }
+@derive(Copy, std.Show) pub struct Span { pub size: f64, pub from: V3, pub to: V3 }
 
 /// Two faces whose overlap is smaller than this, in mm2, only pass each other
 const SPAN_AREA: f64 = 1e-8
@@ -19,7 +19,7 @@ const SPAN_AREA: f64 = 1e-8
 pub fn Solid.thinnest_wall(s: Solid, taper: f64 = 30.0) -> Option<Span> fails { InspectError } { s.shortest_span(taper, true)? }
 
 /// The thinnest place of a solid, told apart by whether two faces meet there
-pub struct Thinnest {
+@derive(std.Show) pub struct Thinnest {
     /// The thinnest wall between faces that do not meet in a sharp edge
     pub wall: Option<Span>,
     /// A place where two faces meet at less than the taper, as on a wedge. Its size is 0 but for rounding

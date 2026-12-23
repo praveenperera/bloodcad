@@ -10,7 +10,7 @@ namespace files
 }
 
 /// The shapes of an SVG file, in millimeters and with y up
-pub struct Svg {
+@derive(std.Show) pub struct Svg {
     pub shapes: Vec<SvgShape>
     /// Kinds of elements that were left out although they matter, such as `text` and `use`, which show
     /// something, and `style`, whose rules may hide shapes or change what is filled
@@ -18,7 +18,7 @@ pub struct Svg {
 }
 
 /// One element, such as a path or a circle
-pub struct SvgShape {
+@derive(std.Show) pub struct SvgShape {
     /// Its `id`, or empty
     pub id: str
     pub rule: cad.FillRule

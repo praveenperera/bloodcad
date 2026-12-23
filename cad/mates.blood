@@ -19,10 +19,10 @@ namespace cad
 /// What a face, edge or vertex contributes to a mate, in the frame of its node
 ///
 /// `Solid.mate_faces` and `Solid.mate_edges` read it from a solid
-@derive(Copy) pub enum MateGeometry { Flat(Plane), Line(Axis), Point(V3) }
+@derive(Copy, std.Show) pub enum MateGeometry { Flat(Plane), Line(Axis), Point(V3) }
 
 /// Two pieces of geometry that can touch or keep a distance, the one that stays first
-@derive(Copy) pub enum MatePair {
+@derive(Copy, std.Show) pub enum MatePair {
     PlanePlane { stays: Plane, moves: Plane }
     PlanePoint { stays: Plane, moves: V3 }
     PointPlane { stays: V3, moves: Plane }
@@ -47,7 +47,7 @@ pub fn mate_pair(stays: MateGeometry, moves: MateGeometry) -> MatePair fails { M
 }
 
 /// What a mate asks for
-@derive(Copy) pub enum MateRule {
+@derive(Copy, std.Show) pub enum MateRule {
     /// Planes lie in each other, facing the same or opposite ways. Axes run along each other
     /// in the same direction. A point lies on its partner
     Coincident { pair: MatePair }
@@ -120,10 +120,10 @@ pub fn Mates.add_mate(move m: Mates, stays: str, moves: str, rule: MateRule) -> 
 }
 
 /// A placement for every node that satisfies every mate
-pub struct MateSolution { priv nodes: Vec<SolvedNode>, priv total: u64 }
+@derive(std.Show) pub struct MateSolution { priv nodes: Vec<SolvedNode>, priv total: u64 }
 
 /// `own` is set for a node with a place of its own. All others follow their parent
-struct SolvedNode { name: str, world: Placement, own: bool, freedom: u64 }
+@derive(std.Show) struct SolvedNode { name: str, world: Placement, own: bool, freedom: u64 }
 
 /// The placement of a node in the frame around the tree
 pub fn MateSolution.pose(s: MateSolution, node: str) -> Placement fails { MateError } {

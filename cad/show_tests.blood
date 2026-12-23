@@ -1,0 +1,22 @@
+namespace cad
+
+fn shown<T: std.Show>(x: T) -> str { std.text.show(x) }
+
+test "faces, edges and corners print what they are and where, without their lists" {
+    let pin = cylinder(5.0, 20.0)?.topology()?
+    let side = pin.find_face(face_finder().round())?
+    assert shown(side.clone()).starts_with("Face(Surface.Cylinder {") && shown(side).contains(" mm2 around V3 {")
+    let block = box(10.0, 20.0, 30.0, .Corner(ORIGIN))?.topology()?
+    let corner = block.nearest_vertex(vertex_finder(), v3(9.0, 19.0, 29.0))?
+    std.test.assert_eq("corner", shown(corner), "Vertex(V3 { x: 10.0, y: 20.0, z: 30.0 })")
+    let edge = shown(block.edges()[0].clone())
+    assert edge.starts_with("Edge(EdgeKind.Straight {") && edge.ends_with(", 90.0 degrees)")
+    // the longest way around a face of the block
+    std.test.assert_eq("loop", block.loops().filter({ l => shown(l) == "FaceLoop(4 points, 100.0 mm)" }).len(), 2u64)
+}
+
+test "options and results print their fields" {
+    std.test.assert_eq("room", shown(PrintRoom { width: 250.0, depth: 210.0, height: 220.0 }), "PrintRoom { width: 250.0, depth: 210.0, height: 220.0 }")
+    let apart = fit(cube(1.0, 0.0, 0.0, 0.0)?, cube(1.0, 3.0, 0.0, 0.0)?)
+    assert shown(PartFit { first: "lid", second: "box", fit: apart }).starts_with("PartFit { first: lid, second: box, fit: Fit.")
+}
