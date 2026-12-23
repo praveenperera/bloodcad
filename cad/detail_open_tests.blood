@@ -138,12 +138,16 @@ test "narrow rows take the mean of all of the map that they cover" {
 test "the line of a nozzle covers more cells of a narrow row" {
     let heights: Vec<f64> = []
     for _ in 0..3 { for i in 0..32 { heights.push(if i == 10 { 1.0 } else { 0.0 }) } }
-    let net = TextureNet { across: 32, up: 2, closes: true, heights, wide: [1.0, 0.25, 1.0] }
+    let net = TextureNet { across: 32, up: 2, closes: true, closes_up: false, heights, wide: [1.0, 0.25, 1.0] }
     let drawn = net.outermost(v2(1.0, 0.4), 1.0)
     for (j, reach) in [(0u64, 1u64), (1, 4), (2, 1)] {
         assert near(drawn.at(10 + reach, j), 1.0, 1e-9) && near(drawn.at(10 - reach, j), 1.0, 1e-9) && drawn.at(10 + reach + 2, j) < 0.5
     }
+    // on a ring, the row above the last one is the first one again
+    let ring = TextureNet { across: 4, up: 8, closes: true, closes_up: true, wide: Vec.filled(9, 1.0), heights: [if k < 4 || k >= 32 { 1.0 } else { 0.0 } for k in 0u64..36] }
+    let around = ring.outermost(v2(1.0, 1.0), 1.0)
+    for (j, high) in [(0u64, 1.0f64), (1, 1.0), (2, 0.0), (6, 0.0), (7, 1.0), (8, 1.0)] { assert near(around.at(0, j), high, 1e-9) }
     // a row without any width has no part in the surface
-    let odd = TextureNet { across: 4, up: 1, closes: true, heights: [0.0, 2.0, 0.0, 2.0, 50.0, -50.0, 9.0, 0.0], wide: [1.0, 0.0] }
+    let odd = TextureNet { across: 4, up: 1, closes: true, closes_up: false, heights: [0.0, 2.0, 0.0, 2.0, 50.0, -50.0, 9.0, 0.0], wide: [1.0, 0.0] }
     assert near(odd.spread(), 1.0, 1e-12)
 }

@@ -237,7 +237,7 @@ let t = knob.raised_texture(map, side, .{ span: .Around(8), height: 12.0, relief
   `Texture.cell` reports the resulting cell size.
 - Cells merge into larger triangles where no height changes by more than the `tolerance`
   (0.01 mm by default). A tolerance of 0.03 mm makes a smaller file.
-- `most_triangles` caps the textured face at 200,000 triangles by default; exceeding it fails
+- `most_triangles` caps the textured face of the finished part at 200,000 triangles by default; exceeding it fails
   with `TooFine`, so choose a coarser tolerance or a larger `cell`.
 - The entire texture stays at least 0.01 mm off the original surface, so its lowest points are never
   flush with it. On a curved surface the offset grows by twice the `tolerance` and by how far the

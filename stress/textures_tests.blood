@@ -19,16 +19,17 @@ test "random vases take the texture that an integral says" { assert textures_hol
 test "a random bowl takes the texture that an integral says" { assert textures_hold(.Bowl, 1, 1) }
 test "a bowl with a flat lower side takes the texture that an integral says" { assert textures_hold(.Bowl, 172, 1) }
 
-test "a random funnel keeps its height under a texture" { assert textures_hold(.Funnel, 218, 1) }
+test "a random funnel keeps its height under a texture" { assert textures_hold(.Funnel, 2, 1) && textures_hold(.Funnel, 4, 1) }
+test "random textures that are as high as their face take what an integral says" { assert textures_hold(.Flush, 6, 2) }
 test "a bowl whose wall is thinner than its texture is refused" { assert is_off_face(.Bowl, 208) }
-test "a funnel whose rim is thinner than its texture is refused" { assert is_off_face(.Funnel, 10) }
+test "a funnel whose rim is thinner than its texture is refused" { assert is_off_face(.Funnel, 6) }
 
 fn is_off_face(run: TextureRun, seed: u64) -> bool {
     let v = texture_judge(run, seed)
     v.faults == [] && v.refused.len() == 1 && v.refused[0].starts_with("OffFace")
 }
 
-test "random closed pods take the texture that an integral says" { assert textures_hold(.Pod, 1, 2) }
+test "random closed pods take the texture that an integral says" { assert textures_hold(.Pod, 2, 1) && textures_hold(.Pod, 7, 1) }
 test "a random ring takes the texture that an integral says" { assert textures_hold(.Ring, 3, 1) }
 
 test "a texture that is deeper than the round of a pod is refused" {

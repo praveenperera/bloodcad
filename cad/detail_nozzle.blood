@@ -127,8 +127,13 @@ fn TextureNet.outermost(t: TextureNet, radius: V2, sign: f64) -> TextureNet {
         }
         for d in 0..wide.len() {
             let from: Vec<u64> = []
-            if j + d < rows { from.push(j + d) }
-            if d > 0 && j >= d { from.push(j - d) }
+            if t.closes_up {
+                from.push((j + d) % t.up)
+                from.push((j + t.up - d % t.up) % t.up)
+            } else {
+                if j + d < rows { from.push(j + d) }
+                if d > 0 && j >= d { from.push(j - d) }
+            }
             for other in from {
                 let high = nozzle_highest(lines[other], std.f64.floor(wide[d]).to_u64(), t.closes)
                 for i in 0..columns { row[i] = row[i].max(high[i]) }
@@ -136,7 +141,7 @@ fn TextureNet.outermost(t: TextureNet, radius: V2, sign: f64) -> TextureNet {
         }
         for h in row { best.push(h) }
     }
-    TextureNet { across: t.across, up: t.up, closes: t.closes, heights: [sign * h for h in best], wide: t.wide.clone() }
+    TextureNet { across: t.across, up: t.up, closes: t.closes, closes_up: t.closes_up, heights: [sign * h for h in best], wide: t.wide.clone() }
 }
 
 /// Half the length of the chords of an ellipse at each whole step from its middle, for `most` steps or less
@@ -185,7 +190,8 @@ fn nozzle_highest(row: [f64], reach: u64, closes: bool) -> Vec<f64> {
 fn TextureNet.between(t: TextureNet, x: f64, y: f64) -> f64 {
     let across = t.across.to_f64()
     let u = if t.closes { x - across * std.f64.floor(x / across) } else { std.f64.clamp(x, 0.0, across) }
-    let v = std.f64.clamp(y, 0.0, t.up.to_f64())
+    let up = t.up.to_f64()
+    let v = if t.closes_up { y - up * std.f64.floor(y / up) } else { std.f64.clamp(y, 0.0, up) }
     let (i, j) = (std.f64.floor(u).min(across - 1.0), std.f64.floor(v).min(t.up.to_f64() - 1.0))
     let (a, b) = (i.to_u64(), j.to_u64())
     let (p, q) = (u - i, v - j)

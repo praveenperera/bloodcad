@@ -6,9 +6,10 @@ namespace cad
 
 /// Heights over the surface at the corners of the cells, row by row from below
 ///
-/// A net that `closes` leaves out the last column, which is the first one again. `wide` tells for each row how much wider its
+/// A net that `closes` leaves out the last column, which is the first one again. One that `closes_up` still has its last row,
+/// which is the same as the first one. `wide` tells for each row how much wider its
 /// cells are than those at the place
-struct TextureNet { across: u64, up: u64, closes: bool, heights: Vec<f64>, wide: Vec<f64> }
+struct TextureNet { across: u64, up: u64, closes: bool, closes_up: bool, heights: Vec<f64>, wide: Vec<f64> }
 
 fn TextureNet.columns(n: TextureNet) -> u64 { if n.closes { n.across } else { n.across + 1 } }
 
@@ -62,7 +63,7 @@ fn pixels_up_to(sums: [f64], x: f64, closes: bool) -> f64 {
 
 /// The map at the corners of a net, still from 0 to 1
 fn HeightMap.net(m: HeightMap, c: TextureCells) -> TextureNet {
-    let net = TextureNet { across: c.across, up: c.up, closes: c.closes, heights: [], wide: c.wide.clone() }
+    let net = TextureNet { across: c.across, up: c.up, closes: c.closes, closes_up: c.closes_up, heights: [], wide: c.wide.clone() }
     let widest: f64 = 0.0
     for w in c.wide { widest = widest.max(w) }
     let rows = pixel_shares(m.rows, c.up, c.closes_up)

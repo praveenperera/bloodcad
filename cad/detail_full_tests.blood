@@ -1,0 +1,68 @@
+namespace cad
+
+/// A map with the same height everywhere
+fn even_map(height: f64) -> HeightMap fails { DetailError } { texture_map(2, 2) { x, y => height }? }
+
+test "a texture may be exactly as high as its part" {
+    let rod = cylinder(12.0, 30.0)?
+    let side = rod.skin_at(v3(12.0, 0.0, 15.0), Z_AXIS)?
+    let plate = box(40.0, 30.0, 10.0, .Center(ORIGIN))?
+    let top = plate.skin_at(v3(0.0, 0.0, 5.0), Y_AXIS)?
+    let o = TextureOptions { span: .Around(2), height: 30.0, relief: 1.0, cell: 1.0 }
+    // rings of 1 mm around and in a rod of 12 mm, a piece of one that is 20 mm wide, and all of a flat top
+    for (part, on, span, over, under) in [
+        (rod.clone(), side.clone(), TextureSpan.Around(2), 25.0 * std.f64.PI, 23.0 * std.f64.PI)
+        (rod, side, .Width(20.0), 12.5 * 20.0 / 12.0, 11.5 * 20.0 / 12.0)
+        (plate, top, .Width(40.0), 40.0, 40.0)
+    ] {
+        let up = part.raised_texture(even_map(1.0)?, on, .{ span, ..o })?.solid
+        let down = part.engraved_texture(even_map(0.0)?, on, .{ span, ..o })?.solid
+        assert sound(up) && sound(down) && up.euler() == 2 && down.euler() == 2
+        assert near(up.volume() - part.volume(), 30.0 * over, 0.006 * 30.0 * over)
+        assert near(part.volume() - down.volume(), 30.0 * under, 0.006 * 30.0 * under)
+    }
+}
+
+test "a groove in a face does not lift the texture beside it" {
+    let rod = cylinder(12.0, 40.0)?
+    for (from, wide) in [(38.0f64, 1.0f64), (39.2, 0.5), (33.0, 2.0)] {
+        let ring = cut(cylinder(13.0, wide, .{ at: v3(0.0, 0.0, from) })?, cylinder(9.0, 50.0)?)?
+        let part = cut(rod, ring)?
+        let on = part.whole_skin_at(v3(12.0, 0.0, 10.0), Z_AXIS)?
+        assert near(on.length, from, 1e-6)
+        let t = part.raised_texture(even_map(0.0)?, on.skin, .{ span: .Around(1), height: from - 1.0, relief: 3.0, cell: 1.0 })?
+        // the map only fills up the facets, up to 0.01 mm, and adds the margin
+        let layer = (t.solid.volume() - part.volume()) / (std.f64.TAU * 12.0 * (from - 1.0))
+        assert t.margin < 0.05 && layer > t.margin && layer < t.margin + 0.01
+    }
+    // a neck and a shoulder that join smoothly, with a groove in the neck
+    let side = Path.start(v2(0.0, 0.0))?
+    side.line_to(v2(20.0, 0.0))?
+    side.line_to(v2(20.0, 20.0))?
+    side.cubic_to(v2(20.0, 30.0), v2(10.0, 30.0), v2(10.0, 40.0))?
+    side.line_to(v2(10.0, 60.0))?
+    side.line_to(v2(0.0, 60.0))?
+    let bottle = revolve(Profile.new(side.close()?)?)?
+    let grooved = cut(bottle, cut(cylinder(12.0, 1.0, .{ at: v3(0.0, 0.0, 55.0) })?, cylinder(8.0, 70.0)?)?)?
+    let neck = grooved.skin_at(v3(10.0, 0.0, 44.0), Z_AXIS)?
+    let t = grooved.raised_texture(even_map(1.0)?, neck, .{ span: .Around(1), height: 16.0, relief: 2.5, cell: 0.8 })?
+    assert sound(t.solid) && t.margin < 0.06
+}
+
+test "a texture counts the triangles that are left in the part" {
+    // upright flutes are flat strips from end to end, however many cells lie along them
+    let rod = cylinder(20.0, 60.0)?
+    let flutes = texture_map(32, 2) { x, y => 0.5 + 0.5 * std.f64.cos(std.f64.TAU * x) }?
+    let on = rod.skin_at(v3(20.0, 0.0, 30.0), Z_AXIS)?
+    let t = rod.raised_texture(flutes, on, .{ span: .Around(12), height: 50.0, relief: 1.0, cell: 0.8, most_triangles: 8_000 })?
+    let face = END_FACE.behind(rod)
+    assert t.triangles == t.solid.faces.of.count({ f => f == face }) && t.triangles > 200 && t.triangles < t.solid.triangle_count()
+    assert texture_error(rod, flutes, on, .{ span: .Around(12), height: 50.0, relief: 1.0, cell: 0.8, most_triangles: 200 })? == "TooFine"
+}
+
+test "a texture whose foot reaches the axis of a pin is refused with its place" {
+    let pin = cylinder(1.0, 10.0)?
+    let on = pin.skin_at(v3(1.0, 0.0, 5.0), Z_AXIS)?
+    let o = TextureOptions { span: .Width(1.0), height: 4.0, relief: 2.0, cell: 0.5, tolerance: Tolerance.new(0.5, 30.0)? }
+    assert texture_error(pin, even_map(1.0)?, on, o)? == "TooDeep"
+}

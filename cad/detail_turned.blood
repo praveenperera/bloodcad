@@ -403,9 +403,14 @@ fn TurnedShape.over(k: TurnedShape, p: V2, height: f64) -> V3 {
 }
 
 /// How far a triangle lies from the surface at most, at its corners and between them
+///
+/// Zero for one that lies past an end of the curve, such as on the far side of a groove, since it is no part of the surface
 fn TurnedShape.sag(k: TurnedShape, t: [V3; 3]) -> f64 {
+    let found = [k.nearest(k.seen(p)) for p in t]
+    let (first, last) = (k.line[0].s, k.line[k.line.len() - 1].s)
+    if k.lap is .None && (found.all({ f => f.0 <= first + LEVEL }) || found.all({ f => f.0 >= last - LEVEL })) { return 0.0 }
     let off = k.height_of(triangle_middle(t)).abs()
-    for i in 0..3 { off = off.max(k.height_of(t[i]).abs()).max(k.height_of(space_blend(t[i], t[(i + 1) % 3], 0.5)).abs()) }
+    for i in 0..3 { off = off.max(found[i].1.abs()).max(k.height_of(space_blend(t[i], t[(i + 1) % 3], 0.5)).abs()) }
     // a little more than at the places that are looked at
     1.1 * off
 }
