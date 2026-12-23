@@ -157,12 +157,11 @@ priv fn shells(m: Mesh) -> Vec<u64> fails { Error } {
         let edge = sides[i].edge
         let count: u64 = 1
         while i + count < sides.len() && sides[i + count].edge == edge { count += 1 }
-        let where = "the edge from ${show(m.points[edge >> 32])} to ${show(m.points[edge & 0xffff_ffff])}"
-        if count == 1 { fail problem(.BadMesh, "mesh", "$where is open") }
-        if count > 2 { fail problem(.BadMesh, "mesh", "$where joins $count triangles in place of 2") }
+        if count == 1 { fail problem(.BadMesh, "mesh", "${named_edge(m, edge)} is open") }
+        if count > 2 { fail problem(.BadMesh, "mesh", "${named_edge(m, edge)} joins $count triangles in place of 2") }
         let a = sides[i].number_way
         let b = sides[i + 1].number_way
-        if a & 1 == b & 1 { fail problem(.BadMesh, "mesh", "the triangles at $where disagree on which side is out") }
+        if a & 1 == b & 1 { fail problem(.BadMesh, "mesh", "the triangles at ${named_edge(m, edge)} disagree on which side is out") }
         pair[a >> 1] = b >> 1
         pair[b >> 1] = a >> 1
         let first = root(mut shell, (a >> 1) / 3)
@@ -178,6 +177,9 @@ priv fn shells(m: Mesh) -> Vec<u64> fails { Error } {
     }
     shell
 }
+
+/// An edge in words. That takes longer than to check it, so only a wrong one gets them
+priv fn named_edge(m: Mesh, edge: u64) -> str { "the edge from ${show(m.points[edge >> 32])} to ${show(m.points[edge & 0xffff_ffff])}" }
 
 priv fn root(mut parent: Vec<u64>, of: u64) -> u64 {
     let at = of
