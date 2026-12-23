@@ -55,6 +55,8 @@ pub fn FaceKind.is_flat(k: FaceKind) -> bool { k is .Flat(_) }
 ///
 /// This covers the rounding of an STL file, and is far below what a printer can show
 const FACE_FLAT: f64 = 1e-4
+/// How often the plane of a flat face is measured again from all triangles found so far
+const FACE_ROUNDS: u64 = 4
 /// Facets differ in breadth by up to this factor inside one round face
 const FACE_SPREAD: f64 = 4.0
 /// Fewer facets than this prove no cylinder or cone, so they stay flat faces
@@ -67,6 +69,20 @@ struct FacePatch { triangles: Vec<u64>, normal: V3, at: V3, area: f64, box: Boun
 
 /// An edge between two patches that turns little enough for a round face
 @derive(Copy) struct FaceBend { a: u64, b: u64, turn: f64, breadth_a: f64, breadth_b: f64 }
+
+/// Whether a triangle lies in a plane and looks the same way
+fn Solid.lies_level(s: Solid, t: u64, normal: V3, at: V3) -> bool {
+    let longest: f64 = 0.0
+    for k in (3 * t)..(3 * t + 3) {
+        if s.corner(k).minus(at).dot(normal).abs() > FACE_FLAT { return false }
+        longest = longest.max(s.corner(after(k)).minus(s.corner(k)).len())
+    }
+    // the thinner a triangle, the less its own direction means
+    let m = s.normal(t)
+    let slack = (4.0 * FACE_FLAT * longest / m.len().max(1e-300)).max(1e-3)
+    if slack >= 1.0 { return true }
+    m.dot(normal) >= 0.0 && m.cross(normal).len() <= slack * m.len()
+}
 
 /// Splits the surface into flat patches. Returns the patches and the patch of every triangle
 fn Solid.flat_patches(s: Solid) -> (Vec<FacePatch>, Vec<u64>) {
@@ -83,33 +99,36 @@ fn Solid.flat_patches(s: Solid) -> (Vec<FacePatch>, Vec<u64>) {
         let id = patches.len()
         let normal = s.normal(seed.1).unit()
         let at = s.corner(3 * seed.1)
-        let triangles: Vec<u64> = []
+        let triangles: Vec<u64> = [seed.1]
+        owner[seed.1] = id
+        for _ in 0..FACE_ROUNDS {
+            let before_round = triangles.len()
+            for t in triangles { stack.push(t) }
+            while stack.try_pop() is .Some(t) {
+                for h in (3 * t)..(3 * t + 3) {
+                    let other = s.pair[h] / 3
+                    if owner[other] != none || !s.lies_level(other, normal, at) { continue }
+                    owner[other] = id
+                    triangles.push(other)
+                    stack.push(other)
+                }
+            }
+            if triangles.len() == before_round { break }
+            // rounding tilts a single triangle, and all of them together much less
+            let sum = ORIGIN
+            let middle = ORIGIN
+            for t in triangles {
+                sum = sum.plus(s.normal(t))
+                for h in (3 * t)..(3 * t + 3) { middle = middle.plus(s.corner(h).minus(at)) }
+            }
+            normal = sum.unit()
+            at = at.plus(middle.times(1.0 / (3.0 * triangles.len().to_f64())))
+        }
         let area: f64 = 0.0
         let box = Bounds { low: at, high: at }
-        owner[seed.1] = id
-        stack.push(seed.1)
-        while stack.try_pop() is .Some(t) {
-            triangles.push(t)
+        for t in triangles {
             area += s.normal(t).len() / 2.0
-            for h in (3 * t)..(3 * t + 3) {
-                box = box.with(s.corner(h))
-                let other = s.pair[h] / 3
-                if owner[other] != none { continue }
-                let level = true
-                let longest: f64 = 0.0
-                for k in (3 * other)..(3 * other + 3) {
-                    if s.corner(k).minus(at).dot(normal).abs() > FACE_FLAT { level = false }
-                    longest = longest.max(s.corner(after(k)).minus(s.corner(k)).len())
-                }
-                if !level { continue }
-                // the thinner a triangle, the less its own direction means
-                let m = s.normal(other)
-                let slack = (4.0 * FACE_FLAT * longest / m.len().max(1e-300)).max(1e-3)
-                if m.dot(normal) < 0.0 && slack < 1.0 { continue }
-                if slack < 1.0 && m.cross(normal).len() > slack * m.len() { continue }
-                owner[other] = id
-                stack.push(other)
-            }
+            for h in (3 * t)..(3 * t + 3) { box = box.with(s.corner(h)) }
         }
         triangles.sort()
         patches.push(FacePatch { triangles, normal, at, area, box })

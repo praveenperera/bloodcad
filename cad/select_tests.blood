@@ -221,3 +221,18 @@ test "exact angles and directions of round faces" {
     let bore = cut(centered(9.0, 9.0, 9.0)?, sphere(3.0)?)?.topology()?
     assert way_off(bore.outward_at(bore.find_face(face_finder().sphere())?, v3(1.0, 1.1, 0.7).unit().times(3.0))?, -1.0, -1.1, -0.7) < 0.01
 }
+
+test "large faces stay whole through the rounding of a file" {
+    // at 400 mm a 32-bit number moves in steps of 0.00003 mm, which tilts the narrow triangles of a lid
+    let around = Affine.turn_x(33.0).then(Affine.turn_y(71.0)).then(Affine.turn_z(12.0))
+    for height in [1.0f64, 40.0, 400.0] {
+        let s = cylinder(144.0, height)?.moved(around)?.moved(Affine.shift(v3(150.0, 170.0, 190.0)))?
+        let places: Vec<[V3; 3]> = []
+        for t in 0..s.triangle_count() {
+            let x = [v3(p.x.to_f32().to_f64(), p.y.to_f32().to_f64(), p.z.to_f32().to_f64()) for p in s.triangle(t)]
+            places.push([x[0], x[1], x[2]])
+        }
+        let t = Mesh.from_places(places)?.to_solid()?.topology()?
+        assert t.faces().len() == 3 && t.edges().len() == 2 && t.find_face(face_finder().cylinder())?.triangles().len() == s.triangle_count() - 2 * (s.triangle_count() / 4 - 1)
+    }
+}
