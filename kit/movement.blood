@@ -121,6 +121,8 @@ pub fn Design.moves(mut d: Design, m: Movement) fails { Error } {
     for (a, b) in m.touching { named.push(a.clone()); named.push(b.clone()) }
     for (a, b) in m.joined { named.push(a.clone()); named.push(b.clone()) }
     for n in named {
+        // a movement of another design may name parts that this one does not have
+        if !d.pieces.any({ p => p.id == n.id }) { fail problem(.BadModel, m.id, "the design has no part \"${n.id}\"") }
         let .Some(at) = n.body else { continue }
         for p in d.pieces { if p.id == n.id {
             // two points can be in the same body, which then has two ways to go

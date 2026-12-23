@@ -180,30 +180,35 @@ fn MotionParts.steps(mut p: MotionParts, stride: f64, most: u64) -> Vec<f64> fai
         let long = p.ends[k + 1] - p.ends[k]
         p.search.leg = p.legs[k].clone()
         let within: f64 = 0.0
+        let step = MOTION_STEP / long
         while within < 1.0 {
             let share = p.ends[k] + long * within
             if out.len() >= most { fail MotionStop { share } }
             out.push(share)
             if !p.legs[k].moves() { break }
-            let f = p.search.frame(within, 0.0)
-            let (first, second): (f64, f64) = (0.0, 0.0)
-            for c in one.corners() { first = first.max(f.speed(f.map.point(c))) }
-            for c in two.corners() { second = second.max(f.speed(c)) }
-            let speed = first.min(second)
-            // a little room, for what comes in before the next step
-            let (a, b) = (f.moved(one).grown(2.0 * stride), two.grown(2.0 * stride))
-            let both = Bounds { low: a.low.high(b.low), high: a.high.low(b.high) }
-            if a.touches(b) {
-                let there: f64 = 0.0
-                for c in both.corners() { there = there.max(f.speed(c)) }
-                speed = speed.min(there)
-            }
-            // the speed is that of the moment, so no step is long enough for it to change much
-            within += (stride / speed).min(MOTION_STEP / long)
+            step = step.min(MOTION_STEP / long).min(1.0 - within)
+            while p.search.travel(one, two, within + step / 2.0, step / 2.0, stride) > stride { step /= 1.5 }
+            within += step
+            step *= 1.5
         }
     }
     out.push(1.0)
     out
+}
+
+/// How far anything moves at most from the start of a stretch to its end, where both parts can meet. Parts that are apart
+/// first have to come together, so their distance does not count
+fn MotionSearch.travel(s: MotionSearch, one: Bounds, two: Bounds, middle: f64, half: f64, stride: f64) -> f64 {
+    let f = s.frame(middle, half)
+    // a little room, for what comes in during that time
+    let (a, b) = (f.moved(one).grown(2.0 * stride), two.grown(2.0 * stride))
+    let apart = a.gap2(b).sqrt()
+    // of parts that cannot meet there, the smaller one counts as a whole
+    let place = if apart == 0.0 { Bounds { low: a.low.high(b.low), high: a.high.low(b.high) } } else if one.size().len() < two.size().len() { a } else { b }
+    let speed: f64 = 0.0
+    for c in place.corners() { speed = speed.max(f.speed(c)) }
+    // the speed is that of the middle, and `bend` bounds how it changes to both sides
+    2.0 * half * speed + 2.0 * s.bend(f, f.map.undone().point(place.center()), place.size().len() / 2.0) - apart
 }
 
 /// The error for a search that stopped in one of the legs

@@ -101,7 +101,7 @@ pub fn Motion.with_touching(move m: Motion, first: str, second: str, deep: f64 =
 ///
 /// They are for parts that touch, which have no gap that could prove anything. Something in the way of a part is then seen
 /// at one of them if it and the part are at least as wide as `stride`. The parts are compared where both can meet, so what
-/// moves far away from the other part does not count. Fails with `Unproven` for more than 20000 values
+/// moves far away from the other part does not count, and parts that are apart may first come together in one step. Fails with `Unproven` for more than 20000 values
 pub fn Motion.positions(m: Motion, first: str, second: str, stride: f64) -> Vec<f64> fails { MotionError } {
     if !(stride >= 0.001 && stride <= REACH) { fail .BadSize }
     for name in [first.clone(), second.clone()] { if !m.parts.any({ p => p.name == name }) { fail .NoSuchPart { name: name.clone() } } }

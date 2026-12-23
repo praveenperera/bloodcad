@@ -209,6 +209,11 @@ test "a movement that says too little or the wrong things is refused" {
     let nowhere = sweep.clone()
     nowhere.holds(parts[0].body_at(cad.v3(0.0, 0.0, 90.0)))?
     assert not_moving(design, nowhere).contains("0 bodies of floor have the point (0, 0, 90)")
+    let bare = Design.new(Printer.unmeasured())
+    let _ = bare.part("floor", walls((0.0, 10.0), (0.0, 10.0), (0.0, 10.0))?)?
+    let abroad = sweep.clone()
+    abroad.holds(parts[0])?
+    assert not_moving(bare, abroad) == "sweep: the design has no part \"arm\""
     assert refusal_of(try design.clearance(parts[0].body_at(cad.ORIGIN), parts[1], .Snug)).contains("between whole parts")
     sweep.holds(parts[0])?
     design.moves(sweep)?

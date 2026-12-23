@@ -134,6 +134,21 @@ test "positions on the way are close where both parts can meet" {
     let looks = turns.positions("plate", "knob", 0.2)?
     assert looks[0] == 0.0 && looks[looks.len() - 1] == 1800.0 && looks.len() > 880 && looks.len() < 1300
     for k in 1..looks.len() { assert looks[k] > looks[k - 1] && (looks[k] - looks[k - 1]) * std.f64.PI / 180.0 * 32.0f64.sqrt() < 0.2 + 1e-9 }
+    // three turns that cancel at first, and then carry a far point away faster and faster
+    let moves: Vec<PartMove> = [
+        .Turn { around: Axis { direction: X_AXIS }, ratio: 1.0 }, .Turn { around: Axis { direction: Y_AXIS }, ratio: 1.0 },
+        .Turn { around: Axis { direction: Direction.new(v3(1.0, 1.0, 0.0))? }, ratio: -(2.0f64.sqrt()) },
+    ]
+    let start = v3(1000.0, 0.0, 0.0)
+    let away = Motion.new(0.0, 360.0)?.with_part("moving", box(2.0, 2.0, 2.0, .Center(start))?, moves)?.with_part("fixed", box(4.0, 4.0, 4.0, .Center(start))?, [])?
+    let there = [placement_at(moves, v)?.point(start) for v in away.positions("moving", "fixed", 0.2)?]
+    let near_start: u64 = 0
+    for k in 1..there.len() {
+        if there[k - 1].minus(start).len() > 2.0 { break }
+        near_start += 1
+        assert there[k].minus(there[k - 1]).len() <= 0.2
+    }
+    assert near_start > 10
     let rest = rest_of(turns.clone().with_touching("plate", "knob")?.at_rest(["plate"])?, "knob")
     assert near(rest.sinks, 0.2, 1e-9) && near(rest.climbs, 0.0, 1e-9)
     assert (try turns.positions("plate", "ghost", 0.2)).err() is .Some(.NoSuchPart { .. }) && (try turns.positions("plate", "knob", 0.0)).err() is .Some(.BadSize)
