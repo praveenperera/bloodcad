@@ -305,7 +305,7 @@ fn Cutter.place_pins(mut c: Cutter, id: str, t: Touch, front: cad.Solid, back: c
         let found = if good.is_empty() {
             "the widest place there has ${plain(settled(best.1.max(0.0)))} mm around the middle of a pin, and a pin of ${plain(2.0 * radius)} mm with a wall of ${plain(wall)} mm needs ${plain(settled(need))} mm"
         } else { "there is room for ${chosen.len()} of $count pins of ${plain(2.0 * radius)} mm" }
-        fail problem(.BadCombination, id, "seam ${c.number} cuts through material that is too thin for its pins, around (${plain(settled(place.x))}, ${plain(settled(place.y))}, ${plain(settled(place.z))}): $found. Move the seam, or use smaller or fewer pins")
+        fail problem(.BadCombination, id, "seam ${c.number} cuts through material that is too thin for its pins, around ${place_text(place)}: $found. Move the seam, or use smaller or fewer pins")
     }
     for at in chosen { c.features.push(.Pin { at, front: t.front.cell, back: t.back.cell }) }
 }

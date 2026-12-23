@@ -1,7 +1,7 @@
 namespace files
 
 /// The size of one unit of an SVG file
-@derive(Copy) pub enum SvgScale {
+@derive(Copy, std.Show) pub enum SvgScale {
     /// What the file says. A `width` in mm, cm, in, pt, pc or Q sets the scale together with the
     /// `viewBox`. A file without such a size has one mm per unit, as pixels have no size of their own
     FromFile

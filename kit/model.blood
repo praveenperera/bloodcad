@@ -34,7 +34,7 @@ pub service Builder {
 }
 
 /// The checked values and the files of one run, for `Builder.build`
-pub struct Chosen { priv declared: Declared, priv values: Map<str, Value>, priv files: Vec<File> }
+@derive(std.Show) pub struct Chosen { priv declared: Declared, priv values: Map<str, Value>, priv files: Vec<File> }
 
 /// The dimensions with these values. The type is the one that `kit.run` has too
 pub fn Chosen.read<M: Model>(c: Chosen) -> M fails { Error } { c.declared.fill<M>(c.values, c.files)? }

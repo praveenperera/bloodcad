@@ -1,10 +1,10 @@
 namespace kit
 
 /// What drives a movement: a crank that turns, or something that is pushed. It goes from the first number to the second
-@derive(Copy) pub enum Drive { Degrees(f64, f64), Millimeters(f64, f64) }
+@derive(Copy, std.Show) pub enum Drive { Degrees(f64, f64), Millimeters(f64, f64) }
 
 /// What a movement allows
-@derive(Copy) pub struct MovementOptions {
+@derive(Copy, std.Show) pub struct MovementOptions {
     /// The least gap in mm between parts that move against each other. Without one, they only must not touch
     pub gap: f64 = 0.0
     /// How far a part may climb in mm while it rests on others. Facets of round parts take about 0.01 mm
@@ -33,6 +33,13 @@ pub struct Movement {
     priv stands: Vec<Standing>
     /// Why nobody looks at how the parts rest
     priv no_rest: Option<str>
+}
+
+impl std.Show for Movement {
+    fn show(m: Movement, mut s: str) {
+        let (from, to) = m.drive.range()
+        s.push("Movement(${m.id}, ${m.drive.told(from)} to ${m.drive.told(to)}, moves ${std.text.join([f.name.told() for f in m.followers], ", ")}, holds ${std.text.join([n.told() for n in m.held], ", ")})")
+    }
 }
 
 /// Starts a movement of the parts that the design has so far. The drive is at 0 where the parts are modeled
@@ -141,14 +148,14 @@ fn Design.misnamed(d: Design, n: PartName) -> Option<str> {
     let found: u64 = 0
     for p in d.pieces { if p.id == n.id { for b in p.placed.bodies() { if b.contains(at) && b.distance_to(at) >= WELL_INSIDE { found += 1 } } } }
     if found == 1 { return .None }
-    .Some("$found bodies of ${n.id} have the point (${plain(at.x)}, ${plain(at.y)}, ${plain(at.z)}) in them. Give a point well inside of one body, where the part goes in the finished object")
+    .Some("$found bodies of ${n.id} have the point ${point_text(at)} in them. Give a point well inside of one body, where the part goes in the finished object")
 }
 
 fn PartName.is_like(a: PartName, b: PartName) -> bool {
     let same = match (a.body, b.body) { (.Some(p), .Some(q)) => p == q, (.None, .None) => true, _ => false }
     a.id == b.id && same
 }
-fn PartName.told(p: PartName) -> str { if p.body is .Some(at) { "${p.id} at (${plain(at.x)}, ${plain(at.y)}, ${plain(at.z)})" } else { p.id.clone() } }
+fn PartName.told(p: PartName) -> str { if p.body is .Some(at) { "${p.id} at ${point_text(at)}" } else { p.id.clone() } }
 
 /// How deep in a body the point that names it has to be, in mm. The numbers of the file move the surface by less, so it is in the
 /// same body there

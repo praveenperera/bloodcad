@@ -3,6 +3,9 @@ namespace kit
 /// A file that a model needs, such as a font. `kit` reads it before it builds anything
 pub struct File { priv path: str, priv bytes: Vec<u8> }
 
+/// The path and the size, since nobody can read the bytes of a font
+impl std.Show for File { fn show(f: File, mut s: str) { s.push("File(${f.path}, ${f.bytes.len()} bytes)") } }
+
 /// A file for a test, without a disk. `path` is the one that the model gives to `Dimensions.file`
 pub fn File.new(path: str, bytes: [u8]) -> File { File { path: path.clone(), bytes: bytes.to_vec() } }
 /// What is in it. Take it in `Builder.build`, since `Model.sizes` also runs before any file is there

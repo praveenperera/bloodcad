@@ -3,6 +3,9 @@ namespace print
 /// A file to save, by its path inside the output folder
 pub struct File { priv path: str, priv bytes: Vec<u8> }
 
+/// The path and the size, without the bytes
+impl std.Show for File { fn show(f: File, mut s: str) { s.push("File(${f.path}, ${f.bytes.len()} bytes)") } }
+
 /// Checks a path such as `print/basket.stl`: names divided by `/`, that start with a letter or digit
 pub fn File.new(path: str, move bytes: Vec<u8>) -> File fails { Error } {
     if !is_plain_path(path) { fail problem(.BadName, "file \"${cut(path)}\"", "it is not a plain path inside the output folder") }
@@ -98,7 +101,7 @@ priv fn Project.push_plate(p: Project, plate: Plate, middle: Pose, for_orca: boo
     for part in plate.parts {
         let alone = part.bodies.len() == 1
         let first = count + 1
-        let around: Option<Box3> = if alone { .None } else { .Some(box_of(placed_corners(part, STILL))) }
+        let around: Option<cad.Bounds> = if alone { .None } else { .Some(box_of(placed_corners(part, STILL))) }
         for body in part.bodies {
             count += 1
             p.push_mesh(mut model, count, if alone { part.id.text } else { body.id.text }, body, around, for_orca)
@@ -127,7 +130,7 @@ priv fn Project.assembly_file(p: Project) -> File fails { Error } {
     let names = open_names()
     let components = std.bytes.Bytes.new()
     let part_names = std.bytes.Bytes.new()
-    let corners: Vec<Point> = []
+    let corners: Vec<cad.V3> = []
     let count = p.first_number()
     for plate in p.plates {
         for part in plate.parts {
@@ -147,7 +150,7 @@ priv fn Project.assembly_file(p: Project) -> File fails { Error } {
     model.push_bytes(components)
     close_group(mut model)
     let box = box_of(corners)
-    let middle = times(plus(box.low, box.high), 0.5)
+    let middle = box.low.plus(box.high).times(0.5)
     push_item(mut items, whole, Pose.moved(p.bed.width / 2.0 - middle.x, p.bed.depth / 2.0 - middle.y, -box.low.z)?)
     names.push_str(" <object id=\"$whole\">\n  <metadata key=\"name\" value=\"assembly\"/>\n")
     names.push_bytes(part_names)
@@ -222,7 +225,7 @@ priv fn close_group(mut out: std.bytes.Bytes) { out.push_str("   </components>\n
 /// OrcaSlicer keeps the middle of each body in place when it reloads a changed file. `around` is the box of
 /// all bodies of the part. Its corners go in as points without a triangle, so that the bodies have one
 /// middle and stay together
-priv fn Project.push_mesh(p: Project, mut out: std.bytes.Bytes, number: u64, id: str, body: Body, around: Option<Box3>, for_orca: bool) {
+priv fn Project.push_mesh(p: Project, mut out: std.bytes.Bytes, number: u64, id: str, body: Body, around: Option<cad.Bounds>, for_orca: bool) {
     // ids have no characters that XML would need to escape
     out.push_str("  <object id=\"$number\" type=\"model\" name=\"$id\"${p.material_mark(body)}>\n   <mesh>\n    <vertices>\n")
     let line = ""
