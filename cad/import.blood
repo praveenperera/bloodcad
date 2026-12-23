@@ -130,7 +130,12 @@ fn same_corner(a: V3, b: V3) -> bool { a.x == b.x && a.y == b.y && a.z == b.z }
 ///
 /// Points at one place are one point, so nothing says which sides of an edge belong together when two
 /// bodies share only that edge. Such a mesh fails with `Open`
-pub fn Mesh.to_solids(m: Mesh) -> Vec<Solid> fails { ImportError } {
+pub fn Mesh.to_solids(m: Mesh) -> Vec<Solid> fails { ImportError } { [move b.solid for b in m.bodies()?] }
+
+/// A body, and the triangles of the mesh that it came from, in the order of its own
+struct MeshBody { solid: Solid, triangles: Vec<u64> }
+
+fn Mesh.bodies(m: Mesh) -> Vec<MeshBody> fails { ImportError } {
     let points = m.points()
     let corners = m.corners()
     if corners.len() == 0 { fail .Empty }
@@ -164,12 +169,12 @@ pub fn Mesh.to_solids(m: Mesh) -> Vec<Solid> fails { ImportError } {
     }
     let mine: Vec<Vec<u64>> = Vec.from_fn<Vec<u64>>(count) { _ => [] }
     for t in 0..shell.len() { mine[home[shell[t]]].push(t) }
-    let out: Vec<Solid> = []
+    let out: Vec<MeshBody> = []
     for o in outer {
-        let body = Solid.part_of(all, mine[o])
+        let solid = Solid.part_of(all, mine[o])
         let surface = [shell[t] for t in mine[o]]
-        if body.crosses_itself(surface) { fail .CrossesItself }
-        out.push(move body)
+        if solid.crosses_itself(surface) { fail .CrossesItself }
+        out.push(MeshBody { solid, triangles: mine[o].clone() })
     }
     out
 }

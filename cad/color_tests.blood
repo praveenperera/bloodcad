@@ -151,3 +151,19 @@ test "a part without a color stays without one" {
     assert drilled.face_color(bore)? == .Some(RED) && near(drilled.area_in(.Some(RED)), bore.area(), 1e-9)
     assert near(drilled.area_in(.None), drilled.solid().area() - bore.area(), 1e-9)
 }
+
+test "colors per triangle come back on the bodies of a mesh" {
+    let s = box(2.0, 3.0, 4.0)?
+    let p = s.painted().with_color(BLUE).with_face_color(facing(s, Z_AXIS)?, RED)?
+    // a second body in one color, whose triangles come after those of the first
+    let small = box(1.0, 1.0, 1.0)?.moved(Affine.shift(v3(10.0, 0.0, 0.0)))?
+    let places = [s.triangle(t) for t in 0..s.triangle_count()]
+    for t in 0..small.triangle_count() { places.push(small.triangle(t)) }
+    let colors = p.triangle_colors()
+    for _ in 0..small.triangle_count() { colors.push(.Some(GREEN)) }
+    let back = import_mesh(places)?.to_painted(colors)?
+    assert back.len() == 2 && back[0].color() is .None && back[1].color() == .Some(GREEN)
+    assert near(back[0].area_in(.Some(RED)), 6.0, 1e-12) && near(back[0].area_in(.Some(BLUE)), 46.0, 1e-12)
+    assert near(back[1].area_in(.Some(GREEN)), 6.0, 1e-12)
+    assert back[0].face_color(back[0].solid().topology()?.find_face(face_finder().facing(Z_AXIS))?)? == .Some(RED)
+}
