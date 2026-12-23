@@ -34,6 +34,7 @@ test "a table stands on its top, and a T on its bar" {
     for x in [3.0f64, 51.0] { for y in [2.0f64, 32.0] { table = union(table, box(6.0, 6.0, 31.0, .Corner(v3(x, y, 0.0)))?)? } }
     let d = table.print_directions()?
     assert best_up(d, [v3(0.0, 0.0, -1.0)]) && near(d.best().contact, 2400.0, 1e-9) && d.best().overhang == 0.0 && d.best().support == 0.0
+    assert d.clearly_better() is .Some(w) && near(w.contact, 2400.0, 1e-9)
     // on its legs, all of the top between them hangs 30 mm above the bed
     let now = d.present()
     assert near(now.contact, 144.0, 1e-9) && near(now.overhang, 2256.0, 1e-9) && near(now.support, 2256.0 * 30.0, 1e-6)
@@ -87,6 +88,9 @@ test "the printer decides first, and when nothing is good the closest wins" {
     assert near(rod.best().height, 3.0, 0.1) && rod.steps()[1].left == 0 && rod.best().lean < 5.0
     // a cube is as good as it gets
     let dice = box(20.0, 20.0, 20.0)?.print_directions()?
+    assert dice.clearly_better() is .None && d.clearly_better() is .Some(w) && w.fits()
+    // the rod lies better, but still rolls, so nothing is clearly better
+    assert rod.clearly_better() is .None
     assert dice.best().present && dice.all().len() == 6 && dice.why() == "Leave the part as it is. The 6 directions compared are about as good as each other."
 }
 

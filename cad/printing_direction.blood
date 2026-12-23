@@ -78,6 +78,10 @@ pub fn PrintDirection.fits(d: PrintDirection) -> bool { d.fit is .Fits }
 pub struct PrintDirections {
     priv ways: Vec<PrintDirection>
     priv steps: Vec<DirectionStep>
+    priv least_lean: f64
+    priv least_contact: f64
+    /// The volume of the part
+    priv volume: f64
 }
 
 /// The direction that won
@@ -91,6 +95,27 @@ pub fn PrintDirections.present(d: PrintDirections) -> PrintDirection {
     for w in d.ways { if w.present { return w.clone() } }
     d.ways[0].clone()
 }
+
+/// The direction that won, when turning the part is clearly worth it. `None` when the present one is about as good
+///
+/// The winner fits, stands and holds on to the bed, and the present direction does not. Or the winner needs at most
+/// half of the support, and that saves at least a tenth of the volume of the part
+pub fn PrintDirections.clearly_better(d: PrintDirections) -> Option<PrintDirection> {
+    let (best, now) = (d.best(), d.present())
+    if best.present || !d.passes(best) { return .None }
+    let saves = best.support <= CLEAR_SHARE * now.support && now.support - best.support >= CLEAR_SAVING * d.volume
+    if !d.passes(now) || saves { .Some(best) } else { .None }
+}
+
+/// Support is clearly less when it is at most this share of what the present direction needs
+const CLEAR_SHARE: f64 = 0.5
+/// And when the difference is at least this share of the volume of the part
+const CLEAR_SAVING: f64 = 0.1
+
+/// Whether a direction passes all steps before the goals
+fn PrintDirections.passes(d: PrintDirections, way: PrintDirection) -> bool { way.fits() && way.stands(d.least_lean) && way.contact >= d.least_contact }
+
+fn PrintDirection.stands(d: PrintDirection, least_lean: f64) -> bool { d.margin > 0.0 && d.lean >= least_lean }
 
 /// Compares ways to lay a solid on the bed: as it lies now, on each of its large flat faces, and on each large
 /// face of its convex hull
@@ -132,7 +157,7 @@ pub fn Solid.print_directions(s: Solid, rules: DirectionRules = DirectionRules {
         ways.push(found[winner].clone())
         open = [i for i in open if i != winner]
     }
-    PrintDirections { ways, steps }
+    PrintDirections { ways, steps, least_lean: rules.least_lean, least_contact: rules.print.least_first_layer, volume }
 }
 
 fn DirectionRules.all_goals(r: DirectionRules) -> Vec<PrintGoal> {
@@ -174,7 +199,7 @@ fn best_direction(ways: [PrintDirection], open: [u64], goals: [PrintGoal], rules
     for rule in tests {
         let passed = match rule {
             .Fits => [i for i in left if ways[i].fits()]
-            .Stands => [i for i in left if ways[i].margin > 0.0 && ways[i].lean >= rules.least_lean]
+            .Stands => [i for i in left if ways[i].stands(rules.least_lean)]
             .HoldsOn => [i for i in left if ways[i].contact >= rules.print.least_first_layer]
             .By { goal } => near_best(left, { i => ways[i].worth(goal) }, { most => goal.good_enough(most, volume, 1.0) })
             // of about equal ways, nobody has to turn the part. Blood 0.0.19 compiles for minutes without the clone

@@ -13,6 +13,8 @@ pub struct PartFact {
     /// The thinnest wall and where it is, with the part the way it prints around the origin. `Solid.thinnest_wall` says
     /// how it measures. For a part with `relief` it leaves out the first layer, which is thinner by twice that number
     pub wall: Option<cad.Span>
+    /// Another way to print it, only when that is clearly better and a check of the part on the bed did not pass
+    pub better: Option<BetterPrint>
 }
 
 /// A model built with one set of values, with the result of every check
@@ -26,6 +28,8 @@ pub struct Made {
     priv pieces: Vec<Laid>
     /// The thinnest wall of each piece
     priv walls: Vec<Option<cad.Span>>
+    /// A better way to print each piece
+    priv better: Vec<Option<BetterPrint>>
     priv verdict: Verdict
 }
 
@@ -49,7 +53,7 @@ pub fn Made.parts(m: Made) -> Vec<PartFact> {
     for i in 0..m.pieces.len() {
         let l = m.pieces[i]
         let s = l.piece.lying
-        out.push(PartFact { id: l.piece.id.clone(), plate: l.spot.plate, size: s.bounds().size(), volume: s.volume(), triangles: s.triangle_count(), relief: l.piece.relief, wall: m.walls[i] })
+        out.push(PartFact { id: l.piece.id.clone(), plate: l.spot.plate, size: s.bounds().size(), volume: s.volume(), triangles: s.triangle_count(), relief: l.piece.relief, wall: m.walls[i], better: m.better[i].clone() })
     }
     out
 }
@@ -88,7 +92,12 @@ fn make_choice<M: Model>(declared: Declared, choice: Choice, printer: Printer, f
             .Err(e) => fail problem(.NoShape, M.id(), "its walls cannot be measured: cad.$e")
         }
     }
-    Made { variant: choice.variant.clone(), specs: declared.specs.clone(), values: choice.values.clone(), printer: printer.clone(), files: [f.entry() for f in files], pieces, walls, verdict }
+    let checks = match verdict {
+        .Good { checks, .. } => checks.view_of()
+        .Bad { checks } => checks.view_of()
+    }
+    let better = better_prints(pieces, checks, printer.bed()) catch { e => fail problem(.NoShape, M.id(), "a part could not be turned another way: ${why(e)}") }
+    Made { variant: choice.variant.clone(), specs: declared.specs.clone(), values: choice.values.clone(), printer: printer.clone(), files: [f.entry() for f in files], pieces, walls, better, verdict }
 }
 
 /// Builds the parts. When a shape fails, looks for the value that breaks it

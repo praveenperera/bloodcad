@@ -148,6 +148,10 @@ or 3, those stay that come closest, and `why` says so. When several are left, th
 way wins. If it is not among them, steps 4 to 7 decide once more, with 1% of the room for
 what is about as good.
 
+`ways.clearly_better()` gives the best way only when turning the part is worth it: the present
+way does not fit, stand or hold on, or at least half of the support goes, and that is 10% of
+the volume of the part or more. The [kit](models.md#checks) shows it as a tip.
+
 What it does not know:
 
 - **Strength.** The angle to a load is geometry, not a number for how much a part holds.

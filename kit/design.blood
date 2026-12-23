@@ -46,6 +46,8 @@ struct Piece {
     whole: cad.Solid
     /// How much narrower its first layer is on each side
     relief: Option<f64>
+    /// Takes the solid of the model to the bed
+    to_bed: cad.Affine
     /// Lies on z = 0
     lying: cad.Solid
     /// Where it goes in the finished object
@@ -122,7 +124,7 @@ fails { Error, cad.ShapeError } {
         (narrow.clone(), narrow.moved(undone(to_bed).then(options.place))?)
     } else { (whole.clone(), solid.moved(options.place)?) }
     d.pieces.push(Piece {
-        id: id.clone(), whole, relief, lying, placed, assemble,
+        id: id.clone(), whole, relief, to_bed, lying, placed, assemble,
         home, bodies: options.bodies,
         least_contact: options.least_contact, most_overhang: options.most_overhang,
     })
