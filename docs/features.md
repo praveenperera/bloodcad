@@ -548,8 +548,9 @@ fn plate() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
 
 Curves become facets within the tolerance, 0.01 mm and 8 degrees per step by default.
 `cad.Tolerance.new(0.002, 4.0)?` is finer. The first value may be 0.00002 to 10 mm and the second 0.1 to 90 degrees;
-values outside those ranges fail with `BadTolerance`. Nearly every call that creates a curve takes a tolerance as its last
-argument or in its options, so pass the same one to every step. Files get a few times larger.
+values outside those ranges fail with `BadTolerance`. Calls that make a solid with curves take a tolerance as their last
+argument or in their options, so pass the same one to every step. Outlines take none, as in `Loop.circle` and `Loop.rounded_rectangle`:
+their curves are exact, and `extrude` or `revolve` makes the facets. Files get a few times larger.
 
 **For an exact dimension**, use a finer tolerance and keep the nominal sizes unchanged. **For a wall that must not drop
 below a minimum**, add 0.02 mm and verify it with `thinnest_wall`. That changes the size, so use it only there.

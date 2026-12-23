@@ -140,19 +140,6 @@ three, so give it five before treating it as stuck. With other sizes, as in `rea
 writes to `out/bitstand/` instead. For a design that comes in several sizes, `ready bitstand --file bitstand/sizes.json` writes a folder in
 `bitstand/print/` for each: [models.md](models.md#variants).
 
-## A new version of an old part
-
-To see what is different from an STL file that you already have:
-
-```sh
-build/check over bloodcad/bracket.stl old-bracket.stl   # add 0.1 for exit status 1 above 0.1 mm
-```
-
-It turns and moves the first part until most of the two surfaces coincide, so the files need not share an origin or a way up.
-Then it tells how much of them is the same, and the largest distance both ways with its place in the second file. What the new part
-has on top shows from first to second, and what it has lost from second to first. Only quarter turns are tried. Without `over`, `check`
-moves nothing, and needs the limit.
-
 ## By hand
 
 What `new` writes is an ordinary Blood workspace, so you can also use the compiler in it, or add packages of your own:
@@ -188,6 +175,19 @@ cd ..
 ```
 
 OrcaSlicer opens STL files as well.
+
+## A new version of an old part
+
+To see what is different from an STL file that you already have:
+
+```sh
+build/check over bloodcad/bracket.stl old-bracket.stl   # add 0.1 for exit status 1 above 0.1 mm
+```
+
+It turns and moves the first part until most of the two surfaces coincide, so the files need not share an origin or a way up.
+Then it tells how much of them is the same, and the largest distance both ways with its place in the second file. What the new part
+has on top shows from first to second, and what it has lost from second to first. Only quarter turns are tried. Without `over`, `check`
+moves nothing, and needs the limit.
 
 ## Set up
 

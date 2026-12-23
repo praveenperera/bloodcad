@@ -1,7 +1,9 @@
 # One page for most parts
 
-A model is a program in Blood, a language that is **not Rust**. Change the one below. This looks up
-the rest. In your own folder it is `./bloodcad.sh guide`:
+A model is a program in Blood, a language that is **not Rust**. Change the one below. This page is enough to
+build, test, measure and print it. **Look up only the two or three calls that your main body needs, then
+build it**, and ask again when something fails. This prints one answer, in your own folder with
+`./bloodcad.sh guide`:
 
 ```sh
 scripts/guide.sh snap fit           # a task
@@ -11,7 +13,7 @@ scripts/guide.sh 'FAIL overlap'     # an error
 
 ## From nothing to a file
 
-In your own folder, [once it is set up](start.md#start), with your program in `mypart/main.blood`:
+In your own folder, [once set up](start.md#start), with your program in `mypart/main.blood`:
 
 ```
 ./bloodcad.sh new mypart             # a starter to replace
@@ -19,7 +21,7 @@ In your own folder, [once it is set up](start.md#start), with your program in `m
 ./bloodcad.sh ready mypart           # also tests, OrcaSlicer, files in mypart/print/
 ```
 
-In a clone, after its [setup](start.md#set-up):
+In a clone, [once set up](start.md#set-up):
 
 ```sh
 . scripts/env.sh        # in every new shell
@@ -28,11 +30,11 @@ sed 's/sensorbox/mypart/g' models/sensorbox/package.blood > models/mypart/packag
 # write models/mypart/main.blood, like the one below
 blood build mypart.main --dev -o build/mypart
 build/mypart check      # add width=90 for another size
-build/mypart export width=90 --out out/mypart   # the values you checked
+build/mypart export width=90 --out out/mypart
 ```
 
-`export` writes `mypart.3mf` for OrcaSlicer, `parts/*.stl` the way they print, `assembled/*.stl` where you
-modeled them, and `pictures/overview.png`, the one to look at. A `FAIL` writes no file. An overhang `WARN` is a
+`export` writes `mypart.3mf` for OrcaSlicer, `parts/*.stl` as they print, `assembled/*.stl` as you
+modeled them, and `pictures/overview.png` to look at. A `FAIL` writes no file. An overhang `WARN` is a
 question: ledges to 1 mm, bridges to 20 mm and level holes to 8 mm print fine. Run one `blood` command at a time.
 
 ## A whole model
@@ -127,7 +129,7 @@ font: its test calls `kit.make<Sizes>([])?`.
 
 ## Compare the files with the request
 
-Each number of the request is a line. This measures them all, so write no program for it:
+Each number of the request is a line, so write no program for it:
 
 ```sh
 blood build check.main --release -o build/check  # once
@@ -148,17 +150,17 @@ In `build`, `let _ = dbg(body.volume())` prints at each `check`, by hand only wi
 ## Traps
 
 - Dimension names have dashes, never underscores: `d.length("wall-thickness", ...)`. The default lies within `min` and `max`
-- `?` follows every call that can fail, and no other: see the list below. Helpers say
+- `?` follows every call that can fail, and no other. Helpers say
   `fails { cad.ShapeError, cad.DrawingError, cad.FeatureError }`, and `build` adds `kit.Error`.
 - Arguments have no names: `cad.box(10.0, 20.0, 5.0, .Center(p))`. Only fields in `.{ }` have them
 - Numbers do not mix: `n.to_f64() * pitch`, `x.floor().to_u64()`. There is no `as` or `let mut`:
   every `let` may change. A `u64` below zero stops the program: convert before `i - 1`
-- A number that you name needs its type: `let w: f64 = 20.0`, `let (x, y): (f64, f64) = (8.0, 5.0)`. Without it, `[-w, w]` in a
-  `for` and `w.sqrt()` are refused. So is `for x in [-1.0, 1.0]`: write `[-1.0f64, 1.0]`
+- A number that you name needs its type: `let w: f64 = 20.0`, `let (x, y): (f64, f64) = (8.0, 5.0)`. Without it, `w.sqrt()`
+  is refused. So is `for x in [-1.0, 1.0]`: write `[-1.0f64, 1.0]`
 - A list that grows, or one made with `for`, needs a name and a type first: `let tools: Vec<cad.Solid> = []`,
   `let points: Vec<cad.V2> = [cad.v2(x, 0.0) for x in xs]`
 - A list takes the solid itself, so put in `first.clone()` to use it again. Calls only read it
-- Points have no `+`: `a.plus(b)`, `a.minus(b)`, `a.times(2.0)`. An `f64` has `abs`, `sqrt`, `min`, `max` and `pow(2.0)`. Pi is `std.f64.PI`
+- Points have no `+`: `a.plus(b)`, `a.minus(b)`, `a.times(2.0)`. An `f64` has `abs`, `min`, `max` and `pow(2.0)`. Pi is `std.f64.PI`
 - Let cutters stick out by 1 mm, and solids to join overlap: faces that only touch leave skins or loose bodies. Put
   many holes into one drawing, or use `cut_all`
 - Round and bevel edges before the cuts that cross them, or draw them into the outline
@@ -166,7 +168,7 @@ In `build`, `let _ = dbg(body.volume())` prints at each `check`, by hand only wi
 ## Calls
 
 A parameter without a type is an `f64`, a call without an arrow gives a `Solid`, `..` leaves something
-out, and so does every `tolerance`. A small first word is a value, as in `drawing.cut(other)?`.
+out, and so does every `tolerance`. A small first word is a value: `drawing.cut(other)?`.
 
 ```calls
 fails cad.ShapeError
@@ -184,7 +186,7 @@ cad.Loop.rounded_rectangle(width, height, radius, ..) -> Loop  // a slot if radi
 cad.Loop.polygon(points: [V2]) -> Loop
 cad.Loop.polysides(radius, sides: u64, sagitta = 0.0) -> Loop  // radius to a corner, first on +y
 loop.drawing() -> Drawing
-cad.Path.start(at: V2) -> Path  // `cad.Path.start(cad.v2(0.0, 0.0))?`
+cad.Path.start(at: V2) -> Path
 path.line_to(to: V2) -> ()
 path.arc_through(middle: V2, to: V2) -> ()
 path.close() -> Loop
@@ -231,5 +233,5 @@ ChamferSize { Even(f64), .. }
 PlaneName { Xy, Yz, Zx, Xz, .. }  // `Xz` faces -y, `Yz` +x, `Zx` +y
 ```
 
-`design.part(id, solid, .{ ... })?` takes `print: cad.Affine.turn_x(180.0)` for a part modeled another way up, and `bodies: 2` for one
-that prints as separate pieces. Dimensions can also be `d.angle`, `d.switch`, `d.fit` and `d.choice`.
+`design.part(id, solid, .{ ... })?` takes `print: cad.Affine.turn_x(180.0)` for a part modeled another way up, `bodies: 2` for
+separate pieces, and `supports: .Some(.Everywhere)`. Dimensions can also be `d.angle`, `d.switch`, `d.fit` and `d.choice`.
