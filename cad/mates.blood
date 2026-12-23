@@ -1,7 +1,7 @@
 namespace cad
 
 /// A mate that cannot exist
-pub enum MateError {
+@derive(std.Show) pub enum MateError {
     /// The assembly has no node with this name
     NoSuchNode { node: str }
     /// A mate needs two different nodes
@@ -12,7 +12,7 @@ pub enum MateError {
     NegativeDistance { distance: f64 }
     /// No mate connects a plane and an axis
     PlaneWithAxis
-    /// The chosen faces or edges are not one flat face, one cylinder or cone, one straight line or one circle
+    /// The chosen faces or edges are not one flat face, one cylinder, one straight line or one circle
     NoPlaneOrAxis
 }
 
@@ -108,7 +108,7 @@ pub fn Mates.add_mate(move m: Mates, stays: str, moves: str, rule: MateRule) -> 
 }
 
 /// Why mates have no solution
-pub enum MateFailure {
+@derive(std.Show) pub enum MateFailure {
     /// The assembly has nothing to solve
     NoMates
     /// These nodes hang together, but no mate joins them to a node that stands still

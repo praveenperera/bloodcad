@@ -1,7 +1,7 @@
 namespace cad
 
 /// A change that would break an assembly
-pub enum AssemblyError {
+@derive(Eq, std.Show) pub enum AssemblyError {
     /// A name needs 1 to 64 lowercase letters, digits and single dashes, and starts with a letter
     BadName { name: str }
     /// Names are unique in a tree, because mates, files and slicers find parts by name

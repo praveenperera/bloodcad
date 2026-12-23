@@ -4,7 +4,7 @@ namespace cad
 pub struct PartFit { pub first: str, pub second: str, pub fit: Fit }
 
 /// Two parts that do not fit together, or a request that makes no sense
-pub enum ClearanceError {
+@derive(std.Show) pub enum ClearanceError {
     /// The parts share `volume` mm3
     Collision { first: str, second: str, volume: f64 }
     /// The parts are only `gap` mm apart
