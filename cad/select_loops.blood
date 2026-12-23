@@ -157,14 +157,17 @@ pub fn Topology.curvature_at(t: Topology, f: Face, p: V3) -> Curvature fails { I
 fn bend_of(radius: f64, hollow: bool) -> f64 { if hollow { -1.0 / radius } else { 1.0 / radius } }
 
 /// What a solid consists of
-@derive(Copy, Eq, std.Show) pub struct SolidSummary {
+@derive(Copy) pub struct SolidSummary {
     /// Separate bodies, and separate surfaces with those around cavities
     pub bodies: u64
     pub surfaces: u64
     pub faces: u64
     pub edges: u64
     pub corners: u64
+    /// Walks around faces, one per face without holes
+    pub loops: u64
     pub triangles: u64
+    pub bounds: Bounds
     /// Whether the surface passes through itself somewhere
     pub crosses_itself: bool
 }
@@ -174,7 +177,7 @@ pub fn Solid.describe(s: Solid) -> SolidSummary fails { InspectError } {
     let t = s.topology()?
     SolidSummary {
         bodies: s.bodies().len(), surfaces: s.shell_count(), faces: t.faces.len(), edges: t.edges.len(), corners: t.vertices.len(),
-        triangles: s.triangle_count(), crosses_itself: s.self_crossing() is .Some(_),
+        loops: t.loops().len(), triangles: s.triangle_count(), bounds: s.bounds(), crosses_itself: s.self_crossing() is .Some(_),
     }
 }
 

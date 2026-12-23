@@ -63,7 +63,8 @@ test "a summary counts bodies, surfaces, faces, edges and corners" {
     let hollow = cut(cube(6.0, 0.0, 0.0, 0.0)?, cube(4.0, 0.0, 0.0, 0.0)?)?
     let s = union(hollow, cylinder(1.0, 2.0, .{ at: v3(9.0, 0.0, 0.0) })?)?
     let d = s.describe()?
-    assert d == SolidSummary { bodies: 2, surfaces: 3, faces: 15, edges: 26, corners: 16, triangles: s.triangle_count(), crosses_itself: false }
+    assert d.bodies == 2 && d.surfaces == 3 && d.faces == 15 && d.edges == 26 && d.corners == 16 && d.loops == 16
+    assert d.triangles == s.triangle_count() && d.bounds.high.x == 10.0 && !d.crosses_itself
     let shells = s.surfaces()
     let volumes = [for_volume(m) for m in shells]
     volumes.sort_by { a, b => if a < b { Ordering.Less } else { Ordering.Greater } }

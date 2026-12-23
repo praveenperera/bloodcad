@@ -104,6 +104,9 @@ fn edge_key(corners: [u64], h: u64) -> (u64, u64) {
     if a < b { (a, b) } else { (b, a) }
 }
 
+/// Whether there are no triangles. A `Solid` never is empty: what would leave none fails with `Nothing`
+pub fn Mesh.is_empty(m: Mesh) -> bool { m.triangle_count() == 0 }
+
 /// Turns imported triangles into a solid, and reports every change
 ///
 /// In this order it welds open borders, drops collapsed and doubled triangles, cuts open edges where a

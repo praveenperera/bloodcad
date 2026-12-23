@@ -136,6 +136,8 @@ test "bodies that run into each other become one, those that touch stay apart" {
 }
 
 test "what cannot be repaired fails with a reason" {
+    assert Mesh.new([], [])?.is_empty() && !cube(1.0, 0.0, 0.0, 0.0)?.to_mesh().is_empty()
+    assert (try cut(cube(1.0, 0.0, 0.0, 0.0)?, cube(3.0, 0.0, 0.0, 0.0)?)).err() == .Some(ShapeError.Nothing)
     // a twisted band has one side
     let points: Vec<V3> = []
     for i in 0..12 {
