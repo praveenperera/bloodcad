@@ -125,3 +125,35 @@ test "a round or a chamfer gets another size" {
         }
     }
 }
+
+test "random parts at any angle take an edit like the part built with it" (seed: u64) {
+    let r = Rolls { state: seed }
+    let old = Dial { high: r.between(6.0, 12.0), x: r.between(6.0, 9.0), hole: r.between(1.0, 3.0), boss: r.between(3.0, 6.0), tall: r.between(3.0, 9.0), pocket: r.between(5.0, 9.0), deep: r.between(1.0, 4.0) }
+    let up = Direction.new(v3(r.between(-1.0, 1.0), r.between(-1.0, 1.0), r.between(-1.0, 1.0)))?
+    let place = Affine.onto(Plane.facing(v3(r.between(-90.0, 90.0), r.between(-90.0, 90.0), 5.0), up)?)
+    let by = r.between(-0.9, 3.0)
+    let n = seed % 7
+    let new = match n {
+        0 => Dial { hole: old.hole + by / 2.0, ..old }
+        1 => Dial { x: old.x + by, ..old }
+        2 => Dial { boss: old.boss + by / 2.0, ..old }
+        3 => Dial { tall: old.tall + by, ..old }
+        4 => Dial { deep: old.deep + by, ..old }
+        5 => Dial { pocket: old.pocket + by, ..old }
+        _ => Dial { high: old.high + by, tall: old.tall - by, deep: old.deep + by, ..old }
+    }
+    let part = both_ways(old.made()?.moved(place)?)?[if r.between(0.0, 1.0) < 0.5 { 0 } else { 1 }].clone()
+    let t = part.topology()?
+    let hole = t.nearest_feature(feature_finder().hole(), place.point(v3(old.x, 10.0, old.high)))?
+    let boss = t.find_feature(feature_finder().boss())?
+    let edited = match n {
+        0 => try resize_feature(part, hole, 2.0 * new.hole)
+        1 => try move_feature(part, hole, place.vector(v3(by, 0.0, 0.0)))
+        2 => try resize_feature(part, boss, 2.0 * new.boss)
+        3 => try push_faces(part, part.faces_at([place.point(v3(65.0, 25.0, old.high + old.tall))], false)?, by)
+        4 => try push_faces(part, part.faces_at([place.point(v3(46.0, 6.0, old.high - old.deep))], false)?, -by)
+        5 => try push_faces(part, part.faces_at([place.point(v3(46.0, 4.0 + old.pocket, old.high - 0.5))], false)?, -by)
+        _ => try push_faces(part, part.faces_at([place.point(v3(2.0, 2.0, old.high))], false)?, by)
+    }
+    assert is_same_part("$n by $by", edited, new.made()?.moved(place)?)?
+}
