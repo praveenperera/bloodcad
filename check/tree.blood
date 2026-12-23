@@ -115,7 +115,13 @@ fn Tree.contacts(t: Tree, i: u64, surface: [u64]) -> Contacts {
     for j in t.beside(i) {
         let b = t.triangles[j]
         let deep = a.grain(b)
-        if a.pierced_by(b, deep) || b.pierced_by(a, deep) { out.crossing += 1 }
+        if a.crossing_with(b, deep) is .Some(p) {
+            out.crossing += 1
+            out.crossing_at = first_of(out.crossing_at, .Some(p))
+        } else if t.crossing_in_line(a, b, deep) is .Some(p) {
+            out.in_line += 1
+            out.crossing_at = first_of(out.crossing_at, .Some(p))
+        }
         if surface[i] == surface[j] { out = out.with(a.contact(b, deep)) }
         else if t.skin(a, b, deep) is .Some(p) {
             out.skins += 1
@@ -141,7 +147,7 @@ fn Tree.cut_by(t: Tree, a: Triangle, least: f64) -> Vec<Triangle> {
         for k in c.first..c.end {
             let b = t.triangles[t.order[k]]
             let deep = a.grain(b).max(least)
-            if a.pierced_by(b, deep) || b.pierced_by(a, deep) { out.push(b) }
+            if a.crossing_with(b, deep).is_some() { out.push(b) }
         }
     }
     out
