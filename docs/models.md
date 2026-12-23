@@ -423,7 +423,7 @@ let _ = design.part("pole", block(8.0, 8.0, 80.0, 0.0)?, .{ brim: .Some(.Width(5
 - Without these options, no file mentions supports or a brim, and the settings of the slicer decide.
 - Where supports stand all around the foot, OrcaSlicer prints them in place of the brim.
 - A brim ends where the next part or its brim begins. Parts that `kit` places have room for a `.Width`. With `spot`, that is up to you, and
-  `plate-gap` warns when it is too little.
+  `plate-gap` warns when it is too little. It also ends at the edge of the bed, where a part that nearly fills the bed leaves less room.
 - A person who chose the support type "manual" in OrcaSlicer gets none, whatever the file says.
   [orcaslicer.md](orcaslicer.md#supports-and-a-brim-from-the-file) says what was tested.
 

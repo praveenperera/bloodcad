@@ -354,8 +354,8 @@ fn Piece.shapes(p: Piece, bed: Bed) -> Vec<Shape> {
         Shape { turn: 0.0, box: Patch { low: cad.v2(box.low.x, box.low.y), high: cad.v2(box.high.x, box.high.y) } },
         Shape { turn: 90.0, box: Patch { low: cad.v2(-box.high.y, box.low.x), high: cad.v2(-box.low.y, box.high.x) } },
     ]
-    // a brim ends where the next part or its brim begins, and would hold less than it should. Half of `SPACING` is there anyway
-    let around = (p.helpers.brim_width() - SPACING / 2.0).max(if p.helpers.asks_supports() { REACH } else { 0.0 })
+    // a brim ends where the next part, its brim or the edge of the bed begins, and would hold less than it should
+    let around = p.helpers.brim_width().max(if p.helpers.asks_supports() { REACH } else { 0.0 })
     if around == 0.0 { return turns.to_vec() }
     [Shape { turn: s.turn, box: s.box.widened(reach(around, bed.width, s.size().x), reach(around, bed.depth, s.size().y)) } for s in turns]
 }
