@@ -196,6 +196,29 @@ One project may have 36 plates, 1,000 parts and 5,000,000 triangles, with
 bytes. `Project.parts_files` writes such a folder from Blood, or fails if it would be
 larger. `print.read_project` reads one.
 
+### Check a folder
+
+`check` reads such a folder with code of its own, which shares nothing with `cad` or
+`print`:
+
+```sh
+blood build check.main --release -o build/check
+build/check parts my-parts      # exit status 1 if anything is wrong
+```
+
+It prints a line for each fault. It looks for:
+
+- a part or body with holes, crossings, folds, or a piece that is inside out or within
+  another one. A part with one mesh has to be one piece. A body may have several, such
+  as the letters of a word
+- bodies of one part that share a space thicker than 0.001 mm, and parts that share any
+  space on a plate or in the finished object
+- a part that does not lie at z = 0, runs off the bed or is on no plate or on two
+- a file that does not fit its `sha256`, or the optional `triangles`, `volume_mm3`,
+  `low_mm` and `high_mm` of its part or body
+
+It does not look at `material` and `faces`.
+
 ## Revisions
 
 Run the program again after a change and it replaces its files. File names, part
