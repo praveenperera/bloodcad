@@ -150,6 +150,24 @@ test "only the stretches of an edge over air are places" {
     std.test.assert_eq("lengths", [(a.length * 1e4).round() / 1e4 for a in three], [7.0, 3.0])
 }
 
+test "a free end that rests farther on is held, and its stretches are not told twice" {
+    let plate = box(20.0, 20.0, 9.9, .Corner(v3(0.0, -10.0, 0.0)))?
+    for (from, to) in [(-1.0f64, 4.0f64), (9.0, 16.0)] { plate = cut(plate, box(to - from, 30.0, 20.0, .Corner(v3(from, -15.0, 1.0)))?)? }
+    for climb in [0.0f64, 0.05, 1.0] {
+        // a wall along the side of the bar joins them high up
+        let bar = laid_prism([v2(0.0, 0.0), v2(5.0, 6.0), v2(-5.0, 6.0)], 20.0)?.moved(Affine { x: Y_AXIS.vector(), y: Z_AXIS.vector(), z: X_AXIS.vector(), origin: ORIGIN }.then(Affine.turn_y(-std.f64.atan2(climb, 20.0) * 180.0 / std.f64.PI)).then(Affine.shift(v3(0.0, 0.0, 10.0))))?
+        let s = union(union(plate, bar)?, box(20.0, 8.0, 20.0, .Corner(v3(0.0, 4.5, 0.0)))?)?
+        let starts = s.air_starts(40.0)?
+        if climb < 1.0 {
+            std.test.assert_eq("lengths", [a.length.round() for a in starts], [7.0, 4.0])
+            assert starts.all({ a => !a.free })
+        } else {
+            // it rises by a layer before the plate is below it, and then the plate is too far down
+            assert starts.len() == 1 && starts[0].free && starts[0].length > 19.0
+        }
+    }
+}
+
 test "rules without sense for starts are refused" {
     let s = box(1.0, 1.0, 1.0)?
     for (degrees, layer) in [(91.0f64, 0.2f64), (-1.0, 0.2), (45.0, 0.0), (45.0, 11.0), (45.0, std.f64.NAN)] { assert (try s.air_starts(degrees, layer)).err() == .Some(InspectError.BadNumber) }

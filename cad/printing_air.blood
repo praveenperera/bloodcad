@@ -45,6 +45,11 @@ pub fn Solid.air_starts(s: Solid, degrees: f64, layer: f64 = 0.2) -> Vec<AirStar
 fn Solid.starts_with(s: Solid, grid: SupportGrid, hanging: [u64], layer: f64) -> Vec<AirStart> {
     let hangs: Vec<bool> = Vec.filled(s.triangle_count(), false)
     for t in hanging { hangs[t] = true }
+    // only the stretches of an edge that have air below them count, joined where they share a corner
+    let bridges: Vec<Bridge> = []
+    let edges = s.low_edges(hangs, layer / SHORT_EDGE)
+    let rests: Vec<Option<f64>> = []
+    for e in edges { rests.push(grid.bridges_along(s, e, layer, mut bridges)) }
     let out: Vec<AirStart> = []
     // corners of pieces that begin with nothing beside them, and whose edges are steep enough to be missed
     let free: Map<u64, u64> = Map.new()
@@ -52,16 +57,19 @@ fn Solid.starts_with(s: Solid, grid: SupportGrid, hanging: [u64], layer: f64) ->
     if !births.is_empty() {
         let uses: Vec<(u64, u64)> = [(s.corners[h], h / 3) for h in 0..s.corners.len()]
         let around = CornerLists.new(s.points.len(), uses)
+        let ends: Vec<(u64, u64)> = [(edges[i].0, i) for i in 0..edges.len()]
+        for i in 0..edges.len() { ends.push((edges[i].1, i)) }
+        let lines = CornerLists.new(s.points.len(), ends)
         for b in births {
             let .Some((start, corners)) = s.start_at(b, around, grid, hangs) else { continue }
             if start.gap < layer { continue }
+            // a piece that meets the ground along its lowest edge within a layer is no piece of its own. The stretches of
+            // that edge which have air below them tell the rest
+            if !start.hangs && s.comes_to_rest(corners, lines, edges, rests, s.points[b].z + layer) { continue }
             out.push(start)
             if !start.hangs { for c in corners { free.insert(c, out.len() - 1) } }
         }
     }
-    // only the stretches of an edge that have air below them, joined where they share a corner
-    let bridges: Vec<Bridge> = []
-    for e in s.low_edges(hangs, layer / SHORT_EDGE) { grid.bridges_along(s, e, layer, mut bridges) }
     let sets = FaceSets { parent: Vec.from_fn<u64>(bridges.len()) { i => i }, count: [], breadth: [] }
     let at_corner: Map<u64, u64> = Map.new()
     for i in 0..bridges.len() {
@@ -98,6 +106,26 @@ fn Solid.starts_with(s: Solid, grid: SupportGrid, hanging: [u64], layer: f64) ->
     [out[o.1] for o in order]
 }
 
+/// Whether a way along the lowest edges, from any of the corners, meets something below before it climbs to `top`
+fn Solid.comes_to_rest(s: Solid, corners: [u64], lines: CornerLists, edges: [(u64, u64)], rests: [Option<f64>], top: f64) -> bool {
+    let seen: Set<u64> = Set.new()
+    let open = corners.to_vec()
+    for c in corners { seen.insert(c) }
+    while open.try_pop() is .Some(c) {
+        for k in lines.of(c) {
+            let i = lines.items[k]
+            // an edge climbs evenly, so all of it that lies below the top is on the way
+            if rests[i] is .Some(z) && z < top { return true }
+            let far = if edges[i].0 == c { edges[i].1 } else { edges[i].0 }
+            if s.points[far].z < top && !seen.contains(far) {
+                seen.insert(far)
+                open.push(far)
+            }
+        }
+    }
+    false
+}
+
 /// A stretch of an edge that has room for a layer below all of it
 @derive(Copy) struct Bridge {
     ends: [V3; 2]
@@ -106,8 +134,9 @@ fn Solid.starts_with(s: Solid, grid: SupportGrid, hanging: [u64], layer: f64) ->
     gap: f64
 }
 
-/// Finds the stretches of an edge, between the points with these two numbers, that nothing holds from below
-fn SupportGrid.bridges_along(g: SupportGrid, s: Solid, edge: (u64, u64), layer: f64, mut out: Vec<Bridge>) {
+/// Finds the stretches of an edge, between the points with these two numbers, that nothing holds from below. Returns the
+/// lowest height at which something does
+fn SupportGrid.bridges_along(g: SupportGrid, s: Solid, edge: (u64, u64), layer: f64, mut out: Vec<Bridge>) -> Option<f64> {
     let (a, b) = (s.points[edge.0], s.points[edge.1])
     let along = b.minus(a)
     // each face below holds one stretch, as its distance to the edge changes evenly
@@ -136,6 +165,8 @@ fn SupportGrid.bridges_along(g: SupportGrid, s: Solid, edge: (u64, u64), layer: 
     if stretch_between(0.0, 1.0, a.z, b.z, layer) is .Some(h) { held.push(h) }
     held.sort_by { p, q => curve_order(p.0, q.0) }
     borders.sort_by { p, q => curve_order(p, q) }
+    let lowest: Option<f64> = .None
+    for h in held { lowest = .Some((lowest ?? std.f64.INFINITY).min(a.z + along.z * (if along.z > 0.0 { h.0 } else { h.1 }))) }
     held.push((1.0, 1.0))
     let (done, k): (f64, u64) = (0.0, 0)
     for h in held {
@@ -160,6 +191,7 @@ fn SupportGrid.bridges_along(g: SupportGrid, s: Solid, edge: (u64, u64), layer: 
         }
         done = done.max(h.1)
     }
+    lowest
 }
 
 /// The part of a stretch where a height that goes evenly from `first` to `last` is at least 0 and below `layer`
