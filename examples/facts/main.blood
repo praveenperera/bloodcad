@@ -1,7 +1,7 @@
 namespace facts
 
 /// Prints what the file has beside what was asked for, and counts what is wrong
-struct Facts { wrong: u64 }
+@derive(Copy) struct Facts { wrong: u64 }
 
 /// Compares a size in mm, an angle in degrees or a count with the number that was asked for
 ///
