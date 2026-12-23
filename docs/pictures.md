@@ -12,32 +12,32 @@ build/view bracket.stl -o bracket.png
 
 ![A tray from four views, two of them cut open](pictures/tray.png)
 
-One sheet has six views: top, a corner from above, a corner from below, front, right,
-and a cut through the middle. The title of the cut says where it is. Other places are
-better in three cases:
+One sheet contains six views: top, isometric from above, isometric from below, front, right,
+and a cross-section through the middle. The cross-section's title shows where it cuts. The cut
+moves automatically in three cases:
 
-- The middle runs along inside a wall, as with a divider in a tray. The cut then goes to
-  the nearest place beside it that shows more
-- It misses every sealed cavity. The cut then goes through the largest one
-- There is only air in it. The cut then goes through the largest body
+- The midpoint runs inside a wall (such as a tray divider), so the cut shifts to
+  the nearest adjacent plane that shows more
+- It misses every sealed cavity, so it moves through the largest one
+- It slices through empty air, so it moves through the largest body
 
-Flat pieces of a broken mesh may leave nothing to cut, and then this view is
-missing. The sheet is 1500 pixels wide, so that the small print stays readable.
+Flat pieces of a broken mesh may leave nothing to slice, omitting this view.
+The sheet is 1500 pixels wide so small labels stay readable.
 
 ## Reading a sheet
 
-- The heading gives the size, the lowest and highest coordinates, the volume and the
-  color of each part. It also names the largest sealed cavities, which only a cut shows,
-  and counts the rest. A red bar names a problem.
-- Straight views have rulers with the coordinates of the part in mm, so you can read
-  where a hole is. The black numbers are the ends of the parts. These views share one
-  scale, unless the name says "larger scale".
-- Every view has its own scale bar and its axes: x red, y green, z blue.
-- Paper that shows inside a part is a hole that goes through. A pocket has a floor in
-  the color of the part, with soft shade along its walls.
-- Yellow with hatching is material that the cut went through. Dark lines are outlines
-  and edges sharper than 30 degrees. Lines so close that they would run into each other,
-  as on hundreds of narrow facets, are left out. `--zoom` brings them back.
+- The heading lists the size, min and max coordinates, volume, and
+  color of each part. It also names the largest sealed cavities (visible only in a cut)
+  and counts any remaining ones. A red bar flags a problem.
+- Orthographic views include rulers with part coordinates in mm so you can read
+  feature positions directly. Black labels mark part extents. These views share one
+  scale unless labeled "larger scale".
+- Every view has its own scale bar and axes: x red, y green, z blue.
+- Background paper visible inside a part indicates a through-hole. A pocket shows a floor in
+  the part's color with soft shading along its walls.
+- Hatched yellow shows solid material sliced by the cut plane. Dark lines mark outlines
+  and edges sharper than 30 degrees. Lines dense enough to blur together (such as hundreds
+  of narrow facets) are omitted; `--zoom` brings them back.
 
 | Mark | Meaning |
 | --- | --- |
@@ -78,8 +78,8 @@ Cuts:
 | `-x`, `-y=12`, ... | the other side | the other side |
 | `1,1,0@5,5,0` | the side that the direction 1,1,0 points to, from the point 5,5,0 | that side |
 
-With `--cut`, the view from below makes room for one of the opened part. A cut that
-goes through no material is refused, also one through the air between two parts.
+With `--cut`, the bottom-corner view is replaced by an opened cutaway of the part. A cut that
+intersects no material is refused, including one through empty air between two parts.
 
 ## Several parts
 
@@ -89,16 +89,16 @@ build/view gear-a.stl gear-b.stl --sides top,corner --zoom 20,0,8,14 -o gears.pn
 
 ![Two gears that collide, seen closely, with the shared space in red](pictures/gears.png)
 
-Parts that share more than 0.05 mm are named in the heading and marked in red. Parts
-that only touch are fine. The search uses rays, so it can miss an overlap that is
-smaller than a hundredth of the space where both parts could meet. The volume is an
+Parts overlapping by more than 0.05 mm are named in the heading and highlighted in red. Parts
+that only touch are fine. Overlap detection uses ray casting, so it can miss an overlap
+smaller than a hundredth of the bounding box where both parts overlap. The reported volume is an
 estimate.
 
-A folder with `parts.json`, as described in [printing.md](printing.md), is shown
-assembled. Bodies of one part have names such as `sign.letters`, and a part or body
-whose filament has a color is drawn in it, and so is a face with a filament of its own.
-With `--plate 1` you see the parts of that plate on their bed, and a warning if they run
-off it, float above it or reach below it. The bodies of a part count as a whole here:
+A folder with `parts.json` (see [printing.md](printing.md)) is shown
+assembled. Bodies of one part use dotted names such as `sign.letters`, and parts, bodies,
+or painted faces with filament colors are drawn in those colors.
+With `--plate 1`, you see that plate's parts on the bed, plus warnings if any hang
+off the bed, float above it, or extend below it. Multi-body parts are treated as a whole here:
 
 ```sh
 build/view out/bassinet-170 --plate 2 --overhangs -o plate.png
@@ -106,17 +106,17 @@ build/view out/bassinet-170 --plate 2 --overhangs -o plate.png
 
 ## Mistakes
 
-`view` never draws a broken mesh as if it were a good one. It writes no picture and
-exits with 1 if a file is cut short, empty, not closed or inside out, also if only one
-of its bodies is. To find the place, add `--flawed`. The picture then has open edges
-and inner sides in red, and a red bar that names the fault.
+`view` never silently renders a broken mesh. It writes no image and
+exits with 1 if a file is truncated, empty, open, or inverted, even if only one
+of its bodies is affected. To inspect the defect, add `--flawed`: open edges
+and inner faces render in red, with a red banner naming the fault.
 
-Exit code 2 means that the command line is wrong. Exit code 0 only means that a
-picture was written. Read the lines that start with `problem:`, or the red bars.
+Exit code 2 means invalid command-line arguments. Exit code 0 only means an
+image was written; still check `problem:` lines on stdout or red banners in the image.
 
-Overhangs are those of the position in which the part is drawn. Use the plate, not
-the assembled object. `view` does not search a single part for surfaces that cross
-each other or for thin walls. `check` finds the first kind.
+Overhangs are evaluated in the rendered orientation, so inspect `--plate`, not
+the assembled view. `view` does not check a single part for self-intersections
+or thin walls; use `check` for self-intersections.
 
 ## From Blood
 

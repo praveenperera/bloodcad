@@ -93,7 +93,7 @@ fn Thinning.new(g: Ground, pinned: [bool], careful: [bool]) -> Thinning {
     Thinning {
         shop: Workshop {
             points: s.points.clone(), corners: s.corners.clone(), pair: s.pair.clone(), face: s.faces.of.clone(), gone: Vec.filled(count, false),
-            speck: SPECK, level: LEVEL,
+            awake: [], changed: [], witness: 0, speck: SPECK, level: LEVEL,
         },
         pieces: Vec.from_fn<Vec<OldPiece>>(count) { t => [OldPiece { at: s.triangle(t).to_vec(), from: t }] },
         split: Vec.filled(count, 1),
@@ -383,6 +383,15 @@ fn hull_of(points: Vec<V3>, normal: V3) -> Vec<V3> {
     }
     let seen: fn(V3) -> (f64, f64) = if away.x >= away.y && away.x >= away.z { { p => (p.y, p.z) } } else if away.y >= away.z { { p => (p.x, p.z) } } else { { p => (p.x, p.y) } }
     let keyed: Vec<((f64, f64), V3)> = [(seen(p), p) for p in points]
+    keyed.sort_by_key { k => k.0.0 }
+    // points of an edge that is upright in the view differ by rounding only. They get one place across, or their order
+    // would be up and down, and a corner at the end of the edge could be lost
+    let before = -std.f64.INFINITY
+    for k in 0..keyed.len() {
+        let own = keyed[k].0.0
+        if own - before <= JOIN { keyed[k].0.0 = keyed[k - 1].0.0 }
+        before = own
+    }
     keyed.sort_by { a, b => if a.0.0 < b.0.0 || a.0.0 == b.0.0 && a.0.1 < b.0.1 { .Less } else if a.0 == b.0 { .Equal } else { .Greater } }
     let out: Vec<((f64, f64), V3)> = []
     let bends_left: fn((f64, f64), (f64, f64), (f64, f64)) -> bool = { a, b, c =>

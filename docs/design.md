@@ -13,40 +13,39 @@ starts with the area's name or with a name from its row.
 | --- | --- |
 | Core, shared | `error` `math` `affine` `plane` `surface` `tolerance` `solid` `faces` `mesh` `chosen` `bounds` `tree` `region` `clip` `boolean*` `primitive` `cad_tests` |
 | Curves: profiles and sketches | `curve*` `path*` `profile*` `sketch*` `drawing*` |
-| Solids: making and changing them | `sweep*` `edge*` `shell*` `draft*` `offset*` `thread*` `hull*` `pattern*` `feature*` |
+| Solids: making and changing them | `sweep*` `edge*` `shell*` `draft*` `offset*` `thread*` `hull*` `frame*` `pattern*` `feature*` |
 | Topology: selecting, measuring, repairing | `select*` `measure*` `fit*` `printing*` `repair*` `simplify*` `color*` |
-| Files | `stl*` `obj*` `dxf*` `import*`, and all of `files/` |
+| Files | `stl*` `obj*` `dxf*` `glb*` `import*`, and all of `files/` |
 | Text, outlines of faces, detail on surfaces | `text*` `font*` `projection*` `detail*` |
 | Implicit: fields, lattices, voxels | `implicit*` `lattice*` `voxel*` |
-| Mechanisms | `placement*` `assembly*` `mate*` `gear*` `motion*` `joint*` |
+| Mechanisms | `placement*` `assembly*` `mate*` `gear*` `geneva*` `motion*` `joint*` `lap*` |
 
 A change to a core file is small, only adds, and gets its own commit.
 
-`files/` reads 3MF and SVG files and gray pictures. It is a package of its own because it
-needs the packages `xml`, `zip` and `image`, and `cad` builds without downloads. The parts that all
-readers share are in `cad/import*`: the error, the limits, the split of a mesh
-into bodies and the pen for outlines. `Drawing.from_loops` sorts the outlines into
-profiles.
+`files/` reads 3MF, SVG, and image files. It is its own package because it
+depends on `xml`, `zip`, and `image`, while `cad` builds with no external packages. Shared reader code
+lives in `cad/import*`: the error types, limits, mesh-to-body splitting,
+and outline pen. `Drawing.from_loops` sorts outlines into profiles.
 
-`check/` reads STL files and shares no code with `cad`, so a mistake in one does
-not hide in the other. `stress/` tries the Booleans and drawings on random hard
-cases and the gears at many sizes.
+`check/` reads STL files and shares no code with `cad`, so a bug in one does
+not hide in the other. `stress/` stress-tests Booleans and drawings on random hard
+cases and gears across many sizes.
 
-`kit/` joins `cad`, `check`, `print` and `view` behind one command, as [models.md](models.md) says. Its only geometry
-is the relief of the first layer and the cutting of large parts. `cad` knows nothing about them. Everything that
-`export` writes comes from `files` in `kit/run.blood`, which is also the place for more kinds of files.
-`kit/pictures.blood` draws the pictures with `view`.
+`kit/` brings `cad`, `check`, `print`, and `view` behind one command, as [models.md](models.md) explains. Its only geometry
+code is first-layer relief and splitting large parts; `cad` knows nothing about them. Everything
+`export` writes comes from `files` in `kit/run.blood`, which is also where new output file types go.
+`kit/pictures.blood` renders pictures with `view`.
 
-Numbers that depend on a printer have one owner, `kit/printer.blood`: the bed, the gap of each fit and the allowances.
-`Builder.build` gets it, and it remembers which values came from a profile, so a report cannot pass a default off as
-measured. A `Clearance` with a gap of zero or less, or of the class `Press`, is a pressed pair. Only such a pair may
-share material, and `kit/contact.blood` measures how deep.
+Printer-dependent numbers have one owner, `kit/printer.blood`: the bed size, fit gaps, and allowances.
+`Builder.build` receives it, and it tracks which values came from a profile so a report cannot present a default as
+measured. A `Clearance` with a zero or negative gap, or of class `Press`, is a press-fit pair. Only such a pair may
+share material, and `kit/contact.blood` measures penetration depth.
 
-`Design.split` cuts twice. The first time it cuts with plain planes, to see which pieces touch and where there is room
-(`kit/split_plan.blood`, and `kit/split_tail.blood` for dovetails). The second time each side of a seam is cut with one tool that already has the joints
-(`kit/split_joint.blood`), so no Boolean ends on a joint of an earlier one. The `fill` check compares the volumes with
-the gaps that the joints should leave. The dovetails are its own, since `cad.dovetail` makes a rail and a slider as
-whole parts, and here both halves come out of a part that exists.
+`Design.split` cuts twice. First it cuts with plain planes to find which pieces touch and where joints fit
+(`kit/split_plan.blood`, and `kit/split_tail.blood` for dovetails). Second, each side of a seam is cut with a single tool that already includes the joints
+(`kit/split_joint.blood`), so no Boolean terminates on an earlier joint. The `fill` check compares volumes against
+the expected joint gaps. Its dovetails are separate from `cad.dovetail`, which builds a rail and slider as
+standalone parts rather than cutting both halves out of an existing solid.
 
 All files of the package share one namespace. Start the names of free helper
 functions and constants with the area's word, or make them methods of a type
@@ -62,12 +61,12 @@ cannot fail. Every step that takes numbers into a shape checks them, once:
 | `Direction`, `Plane` | Length one, axes at right angles | `Direction.new`, `Plane.new`, `Plane.facing`, `Plane.named`, `Plane.at`, `Plane.moved` |
 | `Tolerance` | A chord from 0.00002 to 10 mm, a turn from 0.1 to 90 degrees | `Tolerance.new` |
 | `Loop` | Closed. It may still cross itself | `Path.close`, `Loop.polygon` and others |
-| `Profile` | An outline with holes that neither cross nor touch at the standard tolerance | `Profile.new`, `Profile.with_holes` |
+| `Profile` | An outline with holes that neither cross nor touch at the standard tolerance | `Profile.new`, `Profile.with_holes`, `Profile.without_holes` |
 | `Font` | Tables that lie within the file. A glyph is checked when a text uses it | `Font.parse`, `Fonts.load` |
 | `Drawing` | At least one profile. Profiles neither cross nor touch | `Loop.drawing`, `Drawing.from_loops`, `Font.draw`, its Booleans and offsets |
 | `Sheet` | A drawing on a plane | `Drawing.on`, `Wire.sheet`, `Solid.sheet` |
 | `Wire` | At least one curve in space, each starting where the last one ends | `Wire.lines`, `Path.on` and others |
-| `Skin` | A place on a flat, cylindrical or conical face | `Solid.skin_at` |
+| `Skin` | A place on a flat or turned face | `Solid.skin_at` |
 | `HeightMap` | A full grid of at least 2 x 2 numbers from 0 to 1 | `HeightMap.new`, `HeightMap.stretched`, `files.read_height_map` |
 | `Mesh` | Finite points, and every corner has a point. It may be open or empty | `Mesh.new`, `Mesh.from_places` |
 | `Solid` | Closed, within 1 km of the origin, every surface facing the right way, a volume above zero | `Mesh.to_solid`, sweeps, Booleans, `Solid.moved` |
@@ -80,19 +79,19 @@ surface through itself has to call `Solid.is_tangled` before it returns.
 Solids from fields do not: a triangle never leaves its cell, and the ones in a
 cell are chosen apart. Their tests run that search instead.
 
-A reader of a file returns a `Mesh`. `Mesh.to_solid`, `Mesh.to_solids` and
-`Mesh.repair` are the ways from there to a `Solid`. The first makes one solid and
-changes nothing. `Mesh.repair` reports every change, and fails when the holes that it
-closed leave open what the volume was. `Mesh.to_solids` splits a file into its bodies,
-each with its cavities, and also refuses walls of no thickness. It has a search for
-crossings of its own, because 32-bit files get coarser far from the origin. Only
-`Mesh.voxel_repair` goes another way, as it builds a new surface on a grid. Several
-parts are a list of solids. There is no solid that holds parts nobody compared, and
-`fit` tells whether two solids overlap.
+A file reader returns a `Mesh`. `Mesh.to_solid`, `Mesh.to_solids`, and
+`Mesh.repair` convert it into a `Solid`. The first makes one solid without changing
+anything. `Mesh.repair` reports every change and fails if the holes it
+closed leave the original volume too uncertain. `Mesh.to_solids` splits a file into separate bodies
+(each with its cavities) and also refuses zero-thickness walls; it runs its own
+intersection search because 32-bit files lose precision far from the origin. Only
+`Mesh.voxel_repair` takes another route, building a new surface on a grid. Multiple
+parts are a list of solids; no single solid holds unchecked parts, and
+`fit` checks whether two solids overlap.
 
-A selection carries a digest of the solid it was made on. An operation reads it
-with `sides_on(solid)` or `triangles_on(solid)`, which refuses every other solid
-with `WrongSolid`. So select again after each change.
+A selection carries a digest of the solid it came from. Operations read it
+via `sides_on(solid)` or `triangles_on(solid)`, which refuse any other solid
+with `WrongSolid`. Re-select after each change.
 
 ## Tolerances
 
@@ -137,9 +136,9 @@ Lengths are in millimeters and angles in degrees. The constants are in
 
 ## Names of trait methods
 
-No trait has a method with the name of an operation of Blood's system services, such as `read`, `write` or `exists`.
-Blood 0.0.19 takes a call such as `std.sys.Fs.read(path)` for a possible call of that method, and then checks far more of
-its library, also for programs that never use the trait. When `kit.Model.sizes` was called `read`, a first build checked:
+No trait may define a method with the same name as a Blood system service operation, such as `read`, `write`, or `exists`.
+Blood 0.0.19 treats a call like `std.sys.Fs.read(path)` as a potential call to that method and then type-checks far more of
+the library, even in programs that never use the trait. When `kit.Model.sizes` was named `read`, a first build checked:
 
 | Program | Named `read` | Named `sizes` |
 | --- | --- | --- |
@@ -148,6 +147,21 @@ its library, also for programs that never use the trait. When `kit.Model.sizes` 
 | `starter`, a model | 5494 items, 17.3 s | 1063 items, 5.8 s |
 
 `scripts/test-names.sh` refuses such a name.
+
+## What `dbg` prints
+
+Every type marked `pub` in `kit`, `check`, `print` and `files` has `std.Show`, so that `dbg` prints it. Derive it, or write
+a short text by hand for a type that holds a mesh or the bytes of a file. `scripts/test-show.sh` refuses a type without it.
+It also lists the few that hold a type of `cad` without `std.Show`, such as `kit.PartOptions`. `dbg` cannot print those.
+
+A new error type of `cad` also goes into `Builder.build` in `kit/model.blood`
+and `kit/attempt.blood`, so that a model may pass it on. `scripts/test-errors.sh` refuses one that is missing.
+
+## Solids that are clean
+
+A Boolean marks its result as `at_rest`, and the next one looks only at what it changes. So every function that
+changes the triangles or face numbers of a solid has to take the mark back, with `Solid.with_faces` or `at_rest: false`.
+`scripts/test-rest.sh` refuses one that does not.
 
 ## Adding an operation
 
@@ -185,7 +199,7 @@ the solid knows the exact surface behind each number:
 | Call | Answer |
 | --- | --- |
 | `solid.face_numbers()` | A `FaceNumber` for each triangle |
-| `solid.surface(number)` | `Flat`, `Cylinder`, `Cone`, `Sphere` or `Torus` with its place, size and the side of the material, `Free` for other shapes, or `Unknown` for triangles from a file |
+| `solid.surface(number)` | `Flat`, `Cylinder`, `Cone`, `Sphere`, `Torus` or `Turned` with its place, size and the side of the material, `Free` for other shapes, or `Unknown` for triangles from a file |
 | `solid.face_count()` | How many numbers were given out, with those of vanished faces |
 
 **Who hands out numbers.** Sweeps and primitives do:
@@ -286,6 +300,8 @@ that builds a `Faces` has to say what becomes of the names, and `Faces.with_tria
 | `offset`, `thicken` | All are gone. The surface is put together from pieces of a layer over many faces, and nothing tells which one a triangle belongs to |
 | Patterns, `mirror_join` | Every copy has them all. Name the copies apart before joining them, or ask for all |
 | `with_fewer_triangles` | Stay. A flat face that it takes for a part of a curve has no exact surface after that. A named part of a joined face that is narrower than the allowed distance can go unnoticed |
+| `split_lap` | Every piece has those of the wall. The sides of the tongue and of its room are new |
+| `extrude_to` | None, as after `extrude`. The end does not take the names of the surface that it follows |
 | Splitting into halves or bodies | Every piece knows all names, and those of the faces that it lacks are gone |
 | `with_faces_by_angle` | All are gone, as it makes new faces |
 | Files, fields, `hull` | None |
@@ -314,16 +330,16 @@ meet. That is the only name of an edge. All kinds are in `cad.FaceNameError`, ea
 A blind hole shows why `Gone` matters. When the plate gets thinner than the hole is deep, the hole has no floor, and the model
 stops. A search for "the flat face that looks up near this point" would give the top of the plate.
 
-**What it costs.** Nothing that shows. A plate with 1,000 named bores, cut in one step, took 0.98 of the time of the same plate
-without names, and solids without names took as long as before, both within the 2 % by which the runs differed.
+**What it costs.** Nothing measurable. A plate with 1,000 named bores, cut in one step, took 0.98 of the time of the same plate
+without names, and unnamed solids took the same time as before, both within the 2 % run-to-run variation.
 
-**In a model.** `build` names each feature as it makes it, and asks where it needs a face. `kit` reports a `FaceNameError` like
-every failed step, so it also says which dimension to put back. `PartOptions.bed` takes a name and lays that face on the
-bed, in place of a turn worked out by hand.
+**In a model.** `build` names each feature as it creates it and queries by name wherever it needs a face. `kit` reports a `FaceNameError` like
+any failed step, including which dimension to revert. `PartOptions.bed` takes a face name and places that face on the
+bed instead of requiring a manual rotation.
 
-**Tags are names.** `Painted.with_tag` adds a name to chosen faces, and `faces_tagged` finds every name. Only a tag may grow by
-more faces later, since brepjs lets it.
+**Tags are names.** `Painted.with_tag` adds a name to chosen faces, and `faces_tagged` finds any name. Only a tag can gain
+additional faces later, since brepjs allows it.
 
-**What names do not promise.** The same name on another feature is another face: names follow the program, not the
-shape. The sides of an outline are counted, so an outline that keeps its count but starts at another corner moves them.
-Name such a side with `with_faces_named` and a finder on the simple solid, before anything else is joined to it.
+**What names do not promise.** The same name on a different feature refers to a different face: names follow the program, not the
+shape. Outline sides are indexed, so an outline that keeps the same edge count but starts at a different corner shifts them.
+Name such a side with `with_faces_named` and a finder on the simple solid before joining anything else to it.

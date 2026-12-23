@@ -5,8 +5,10 @@ namespace cad
     pub wheel_teeth: u64
     /// The threads of the worm. The wheel moves on by so many teeth for each turn
     pub starts: u64 = 1
-    /// Measured square to the teeth, as for all gears
     pub module_size: f64
+    /// How the module and the pressure angle are measured. Tables of worm drives give both in the plane of the wheel,
+    /// which is `.Transverse`. The heights of the teeth count in the same module
+    pub plane: ToothPlane = .Normal
     /// The diameter of the worm where it rolls on the wheel. A wider worm has flatter threads, turns the wheel
     /// with less force, and is harder to turn from the wheel
     pub worm_diameter: f64
@@ -56,17 +58,19 @@ pub fn worm_drive(spec: WormSpec) -> WormDrive fails { GearError, ShapeError } {
     let radius = gear_positive(spec.worm_diameter, .BadWorm)? / 2.0
     let length = gear_positive(spec.worm_length, .BadWorm)?
     let starts = spec.starts.to_f64()
-    let sine = starts * m / (2.0 * radius)
+    let slope = starts * m / (2.0 * radius)
+    let sine = match spec.plane { .Normal => slope, .Transverse => slope / std.f64.hypot(1.0, slope) }
     if !(sine < 0.7) { fail GearError.BadWorm }
     let lead_angle = std.f64.asin(sine)
     let degrees = lead_angle * 180.0 / std.f64.PI
     let wheel = external_gear(GearSpec {
-        teeth: spec.wheel_teeth, module_size: m, pressure_angle: spec.pressure_angle, clearance: spec.clearance,
+        teeth: spec.wheel_teeth, module_size: m, plane: spec.plane, pressure_angle: spec.pressure_angle, clearance: spec.clearance,
         flank_thinning: spec.flank_thinning, lean: .Helical { degrees, hand: spec.hand },
     }, spec.wheel_thickness, .{ bore: spec.wheel_bore, tolerance: spec.tolerance })?
     let g = wheel.geometry
 
-    let pitch = std.f64.PI * m / std.f64.cos(lead_angle)
+    // from one thread to the next along the worm, which is also from tooth to tooth around the wheel
+    let pitch = match spec.plane { .Normal => std.f64.PI * m / std.f64.cos(lead_angle), .Transverse => std.f64.PI * m }
     let lead = pitch * starts
     let thread = worm_thread(spec, lead_angle, radius, pitch)?
     let (inner, outer) = (radius - m * (1.0 + spec.clearance), radius + m)
@@ -136,7 +140,8 @@ fn worm_thread(spec: WormSpec, lead_angle: f64, radius: f64, pitch: f64) -> Vec<
     let m = spec.module_size
     let (inner, outer) = (radius - m * (1.0 + spec.clearance), radius + m)
     // in a cut across its axis, a worm is a gear with very few and very slanted teeth
-    let angle = std.f64.atan(std.f64.tan(gear_radians(spec.pressure_angle)) / std.f64.sin(lead_angle))
+    let across = match spec.plane { .Normal => std.f64.sin(lead_angle), .Transverse => std.f64.tan(lead_angle) }
+    let angle = std.f64.atan(std.f64.tan(gear_radians(spec.pressure_angle)) / across)
     let base = radius * std.f64.cos(angle)
     if !(inner > base) { fail GearError.BadWorm }
     // facets of a hollow flank stand out from it by up to the tolerance

@@ -1,7 +1,7 @@
 namespace cad
 
 /// The border of a face to one neighbor, as the surfaces of both see it
-@derive(Copy) struct Rim { edge: u64, other: u64, turn: f64, convex: bool, smooth: bool }
+@derive(Copy) struct FaceRim { edge: u64, other: u64, turn: f64, convex: bool, smooth: bool }
 
 /// Two surfaces that meet at less than this many degrees run into each other. The rounding of a file tilts small ones
 const RIM_SMOOTH: f64 = 2.5
@@ -9,10 +9,10 @@ const RIM_SMOOTH: f64 = 2.5
 const RIM_SMOOTH_FACETS: f64 = 12.0
 
 /// The rims of every face of a solid, for the search of features
-struct Rims { of: Vec<Vec<Rim>> }
+struct Rims { of: Vec<Vec<FaceRim>> }
 
 fn Topology.rims(t: Topology) -> Rims {
-    let of: Vec<Vec<Rim>> = Vec.from_fn<Vec<Rim>>(t.faces.len()) { _ => [] }
+    let of: Vec<Vec<FaceRim>> = Vec.from_fn<Vec<FaceRim>>(t.faces.len()) { _ => [] }
     for e in t.edges {
         let (a, b) = e.faces
         if a == b { continue }
@@ -30,14 +30,14 @@ fn Topology.rims(t: Topology) -> Rims {
         let (one, two) = (t.faces[t.face_of[h / 3]].surface.outward_beside(p), t.faces[t.face_of[t.solid.pair[h] / 3]].surface.outward_beside(p))
         let turn = angle_between(one ?? t.solid.normal(h / 3), two ?? t.solid.normal(t.solid.pair[h] / 3)) * 180.0 / std.f64.PI
         let smooth = turn < if one is .None || two is .None { RIM_SMOOTH_FACETS } else { RIM_SMOOTH }
-        of[a].push(Rim { edge: e.id, other: b, turn, convex: e.is_convex(), smooth })
-        of[b].push(Rim { edge: e.id, other: a, turn, convex: e.is_convex(), smooth })
+        of[a].push(FaceRim { edge: e.id, other: b, turn, convex: e.is_convex(), smooth })
+        of[b].push(FaceRim { edge: e.id, other: a, turn, convex: e.is_convex(), smooth })
     }
     Rims { of }
 }
 
 /// The two ends of a row of upright walls
-struct WallEnd { place: f64, touching: Vec<Rim> }
+struct BoreEnd { place: f64, touching: Vec<FaceRim> }
 
 /// How deep the facets of some cylinders lie under their surface, in mm
 fn Topology.sag_of(t: Topology, walls: [u64]) -> f64 {
@@ -61,15 +61,15 @@ fn Topology.is_ledge(t: Topology, rims: Rims, f: u64, wide: f64) -> bool {
 }
 
 /// Whether more of the rim fills a corner than sticks out
-fn WallEnd.is_closed(w: WallEnd, t: Topology) -> bool {
+fn BoreEnd.is_closed(w: BoreEnd, t: Topology) -> bool {
     let sum: f64 = 0.0
     for r in w.touching { sum += if r.convex { t.edges[r.edge].length } else { -t.edges[r.edge].length } }
     sum < 0.0
 }
 
 /// The neighbor with the longest rim, past the ledges that lie between two round faces with other facets
-fn WallEnd.longest(w: WallEnd, t: Topology, rims: Rims, walls: [u64]) -> Option<Rim> {
-    let all: Vec<Rim> = []
+fn BoreEnd.longest(w: BoreEnd, t: Topology, rims: Rims, walls: [u64]) -> Option<FaceRim> {
+    let all: Vec<FaceRim> = []
     let wide = 0.02 + 1.6 * t.sag_of(walls)
     for r in w.touching {
         if !t.is_ledge(rims, r.other, wide) {
@@ -78,7 +78,7 @@ fn WallEnd.longest(w: WallEnd, t: Topology, rims: Rims, walls: [u64]) -> Option<
         }
         for next in rims.of[r.other] { if !walls.any({ x => x == next.other }) && !t.is_ledge(rims, next.other, wide) { all.push(next) } }
     }
-    let best: Option<Rim> = .None
+    let best: Option<FaceRim> = .None
     for r in all { if best is .None || best is .Some(b) && t.edges[r.edge].length > t.edges[b.edge].length { best = .Some(r) } }
     best
 }
@@ -95,14 +95,14 @@ fn Topology.reach_along(t: Topology, faces: [u64], axis: Axis) -> (f64, f64) {
 }
 
 /// What the walls meet at their lower and upper end along the axis
-fn Topology.wall_ends(t: Topology, rims: Rims, walls: [u64], axis: Axis) -> (WallEnd, WallEnd) {
+fn Topology.wall_ends(t: Topology, rims: Rims, walls: [u64], axis: Axis) -> (BoreEnd, BoreEnd) {
     let (low, high) = t.reach_along(walls, axis)
     let near = 0.05 * (high - low) + 1e-3
-    let ends = (WallEnd { place: low, touching: [] }, WallEnd { place: high, touching: [] })
+    let ends = (BoreEnd { place: low, touching: [] }, BoreEnd { place: high, touching: [] })
     // each end lies in the middle of its rim, which goes up and down on a round or sloping wall
     let (first, second) = ((low, low), (high, high))
     // the rims between both ends, which belong to one when they hang together with its rim
-    let between: Vec<(Rim, f64, f64)> = []
+    let between: Vec<(FaceRim, f64, f64)> = []
     let tips: (Set<u64>, Set<u64>) = (Set.new(), Set.new())
     for f in walls { for r in rims.of[f] {
         if walls.any({ x => x == r.other }) { continue }
@@ -130,7 +130,7 @@ fn Topology.wall_ends(t: Topology, rims: Rims, walls: [u64], axis: Axis) -> (Wal
     let grew = true
     while grew {
         grew = false
-        let rest: Vec<(Rim, f64, f64)> = []
+        let rest: Vec<(FaceRim, f64, f64)> = []
         for (r, from, to) in between {
             // a closed rim in the middle is another hole through the wall
             let .Some((a, b)) = t.edges[r.edge].ends else { continue }
@@ -161,7 +161,7 @@ fn Topology.wall_ends(t: Topology, rims: Rims, walls: [u64], axis: Axis) -> (Wal
 /// The place of an end along the axis, for a rim that goes from its outermost point `rim.0` to `rim.1`
 ///
 /// A floor counts where it is deepest. An open end counts where most of its rim is, or in the middle on a slope
-fn WallEnd.level(w: WallEnd, t: Topology, rims: Rims, walls: [u64], axis: Axis, rim: (f64, f64)) -> f64 {
+fn BoreEnd.level(w: BoreEnd, t: Topology, rims: Rims, walls: [u64], axis: Axis, rim: (f64, f64)) -> f64 {
     if w.is_closed(t) { return rim.0 }
     let .Some(r) = w.longest(t, rims, walls) else { return rim.0 }
     let places = [p.minus(axis.through).dot(axis.direction.v) for p in t.edges[r.edge].path]

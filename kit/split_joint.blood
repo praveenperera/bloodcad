@@ -73,7 +73,7 @@ fails { Error, cad.ShapeError } {
                     gaps += cad.cylinder(radius + gap, 2.0 * reach)?.volume() - shape.volume()
                     left -= shape.volume()
                     let flat = std.f64.PI * radius * radius / 2.0
-                    let pin = d.part("$id-pin-${out.pins.len() + 1}", shape.moved(c.frame)?, .{ print: c.back, place, least_contact: options.part.least_contact.min(flat) })?
+                    let pin = d.part("$id-pin-${out.pins.len() + 1}", shape.moved(c.frame)?, .{ print: c.back, place, least_contact: options.part.least_contact.min(flat), filament: options.part.filament.clone() })?
                     d.clearance(out.pieces[back], pin, fit, .{ hole })?
                     d.clearance(out.pieces[front], pin, fit, .{ hole })?
                     out.pins.push(pin)
@@ -87,11 +87,11 @@ fails { Error, cad.ShapeError } {
                     // the whole pieces rest on each other, so only the tail shows the gap
                     let wanted = Clearance { first: PartName { id: pair[0].clone() }, second: PartName { id: pair[1].clone() }, gap, within: 0.02, pull: cad.ORIGIN, fit, allowance: 0.0 }
                     let open = if cad.fit(pieces[back], tail) is .Apart(gap) { gap } else { 0.0 }
-                    d.extra.push(wanted.check(pair.clone(), tidy(open), "${wanted.told()} around the tail at (${placed_at(c, x, end)})"))
+                    d.extra.push(wanted.check(pair.clone(), tidy(open), "${wanted.told()} around the tail at ${placed_at(c, x, end)}"))
                     let met = c.in_the_way(f, cells, pieces)?
                     d.extra.push(Check {
                         kind: .Slide, outcome: if met <= 1e-3 { .Passed } else { .Failed }, parts: pair, measured: .Some(settled(met)), at_least: .None, at_most: .Some(0.001),
-                        unit: "mm3", text: "in the way of the tail at (${placed_at(c, x, end)}) when it slides in. Turn `slide` around, or use pins",
+                        unit: "mm3", text: "in the way of the tail at ${placed_at(c, x, end)} when it slides in. Turn `slide` around, or use pins",
                     })
                 }
                 _ => {}
@@ -133,7 +133,4 @@ fn Cutter.in_the_way(c: Cutter, tail: Feature, cells: [Cell], pieces: [cad.Solid
     }
     met
 }
-fn placed_at(c: Cutter, x: f64, y: f64) -> str {
-    let p = c.frame.point(cad.v3(x, y, 0.0))
-    "${plain(settled(p.x))}, ${plain(settled(p.y))}, ${plain(settled(p.z))}"
-}
+fn placed_at(c: Cutter, x: f64, y: f64) -> str { place_text(c.frame.point(cad.v3(x, y, 0.0))) }

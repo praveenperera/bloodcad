@@ -69,7 +69,7 @@ fn Surface.round_radius(s: Surface, p: V3) -> f64 {
         .Cylinder { radius, .. } | .Sphere { radius, .. } => radius
         .Torus { tube_radius, .. } => tube_radius
         .Cone { axis, degrees, .. } => axis.view(p).out / sin_cos_degrees(degrees).1.max(1e-9)
-        .Flat { .. } | .Free | .Unknown { .. } => std.f64.INFINITY
+        .Flat { .. } | .Turned { .. } | .Free | .Unknown { .. } => std.f64.INFINITY
     }
 }
 

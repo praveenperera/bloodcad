@@ -32,9 +32,17 @@ name-tag/part 3MF: 14 built, 5 read, 5 the same
 name-tag/part STL: 14 built, 5 read, 5 the same
 
 # Bands of a scaled turned part, cut into short pieces by the scales, pass as cones
-scale-ring/part 3MF: 1 built, 22 read, 1 the same
-scale-ring/part STL: 1 built, 22 read, 1 the same
+scale-ring/part 3MF: 1 built, 23 read, 1 the same
+scale-ring/part STL: 1 built, 23 read, 1 the same
 
-# An inner round that the built part calls free. The other file of the part leaves it Unknown or finds it too
-rounded-corner/part 3MF: 5 built, 6 read, 5 the same
-vented-shell/part STL: 22 built, 23 read, 22 the same
+# Rounds and ball corners that the built part calls free, and the file shows
+sensor-housing/housing 3MF: 24 built, 26 read, 24 the same
+sensor-housing/housing STL: 24 built, 26 read, 24 the same
+vented-shell/part STL: 23 built, 27 read, 23 the same
+
+# The same, and two hollow arcs whose points lie farther from the cylinder than the many digits of the file promise
+vented-shell/part 3MF: 23 built, 25 read, 21 the same
+
+# The rim between the slots is six pieces of two to four facets
+step-drive/wheel 3MF: 35 built, 34 read, 34 the same
+step-drive/wheel STL: 35 built, 34 read, 34 the same

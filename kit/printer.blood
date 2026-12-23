@@ -1,7 +1,7 @@
 namespace kit
 
 /// How tight two printed parts sit in each other
-@derive(Copy, Eq) pub enum Fit {
+@derive(Copy, Eq, std.Show) pub enum Fit {
     /// Goes together with force and stays, such as a pin for good
     Press
     /// Goes together by hand and holds by friction, such as a plug
@@ -28,7 +28,7 @@ fn Fit.name(f: Fit) -> str {
 }
 
 /// The space that a printer can print in, in millimeters
-@derive(Copy) pub struct Bed { priv width: f64, priv depth: f64, priv height: f64 }
+@derive(Copy, std.Show) pub struct Bed { priv width: f64, priv depth: f64, priv height: f64 }
 
 /// What nobody has measured on the printer in use. docs/printers.md says where each number comes from
 const DEFAULT_BED: Bed = Bed { width: 256.0, depth: 256.0, height: 256.0 }
@@ -40,7 +40,7 @@ const DEFAULT_LAYER: f64 = 0.2
 /// What a printer does to sizes, as measured with `models/calibration`
 ///
 /// Values that nobody has measured are defaults, and every report says which ones
-pub struct Printer {
+@derive(std.Show) pub struct Printer {
     priv name: Option<str>
     priv bed: Bed
     /// In the order of `FITS`

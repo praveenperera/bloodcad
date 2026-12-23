@@ -71,12 +71,17 @@ fn by_key(a: (f64, u64), b: (f64, u64)) -> Ordering {
 
 /// Adds the number of every box that meets `probe` to `found`
 fn BoxTree.collect(t: BoxTree, probe: Bounds, mut stack: Vec<u64>, mut found: Vec<u64>) {
+    t.collect_unless(probe, { _ => false }, mut stack, mut found)
+}
+
+/// The same without the boxes below the nodes for which `skips` is true
+fn BoxTree.collect_unless(t: BoxTree, probe: Bounds, skips: (u64) -> bool, mut stack: Vec<u64>, mut found: Vec<u64>) {
     if t.nodes.len() == 0 { return }
     stack.clear()
     stack.push(0)
     while stack.try_pop() is .Some(i) {
         let node = t.nodes[i]
-        if !node.bounds.touches(probe) { continue }
+        if !node.bounds.touches(probe) || skips(i) { continue }
         match node.kind {
             .Leaf { first, count } => {
                 for k in first..(first + count) {
@@ -102,13 +107,16 @@ fn BoxTree.neighbors(t: BoxTree, probe: Bounds, mut stack: Vec<u64>, mut found: 
 /// Whether `holds` is true for any two boxes that meet. Asks about each pair once at most
 ///
 /// Goes down the tree with two nodes at a time, so neighbors are found together
-fn BoxTree.any_meeting(t: BoxTree, holds: (u64, u64) -> bool) -> bool {
+fn BoxTree.any_meeting(t: BoxTree, holds: (u64, u64) -> bool) -> bool { t.any_meeting_unless({ _, _ => false }, { a, b => holds(a, b) }) }
+
+/// The same without the pairs from two nodes for which `skips` is true. Both can be the same node
+fn BoxTree.any_meeting_unless(t: BoxTree, skips: (u64, u64) -> bool, holds: (u64, u64) -> bool) -> bool {
     if t.nodes.len() == 0 { return false }
     let work: Vec<(u64, u64)> = [(0, 0)]
     while work.try_pop() is .Some(pair) {
         let (i, j) = pair
         let (a, b) = (t.nodes[i], t.nodes[j])
-        if i != j && !a.bounds.touches(b.bounds) { continue }
+        if i != j && !a.bounds.touches(b.bounds) || skips(i, j) { continue }
         match (a.kind, b.kind) {
             (.Leaf { first, count }, .Leaf { first: other, count: others }) => {
                 for x in first..(first + count) {

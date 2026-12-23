@@ -1,18 +1,10 @@
 namespace measure
 
-/// The mesh of a solid for a printable part
-fn sent(s: cad.Solid) -> print.Mesh fails { print.Error } {
-    let c = s.corners()
-    let points: Vec<print.Point> = [print.Point { x: p.x, y: p.y, z: p.z } for p in s.points()]
-    let triangles: Vec<[u32; 3]> = [[c[3 * t].to_u32(), c[3 * t + 1].to_u32(), c[3 * t + 2].to_u32()] for t in 0..c.len() / 3]
-    print.Mesh.new(points, triangles)?
-}
-
 test "a 3MF file tells the features of each part" {
     provide { std.sys.MemFs } {
         let plate = cad.drill(cad.box(20.0, 20.0, 5.0)?, .{ at: cad.v3(5.0, 10.0, 5.0), axis: cad.Z_AXIS.reversed(), radius: 1.6 })?
         let block = cad.box(4.0, 4.0, 4.0, .Corner(cad.v3(-10.0, 0.0, 0.0)))?
-        let parts = [print.Part.new(print.PartId.new(name)?, sent(s)?, print.STILL, print.STILL)? for (name, s) in [("plate", plate), ("block", block)]]
+        let parts = [print.Part.new(print.PartId.new(name)?, print.Mesh.of(s)?, print.STILL, print.STILL)? for (name, s) in [("plate", plate), ("block", block)]]
         let project = print.Project.new("two", print.Bed.new(200.0, 200.0)?, [print.Plate.new("a", parts)?])?
         std.sys.Fs.write("a.3mf", project.threemf_files()?[0].bytes().to_vec())?
         let .Ok(told) = answer(["a.3mf"], Lists { features: true, faces: false }) else { assert false; return }

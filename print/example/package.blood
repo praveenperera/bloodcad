@@ -3,5 +3,8 @@ Package {
     name: "print-example"
     src: "."
     entry: "print_example.main"
-    deps: [Dep { name: "print", source: .Path { path: ".." }, caps: [.Fs] }]
+    deps: [
+        Dep { name: "cad", source: .Path { path: "../../cad" }, caps: [] }
+        Dep { name: "print", source: .Path { path: ".." }, caps: [.Fs] }
+    ]
 }

@@ -5,7 +5,7 @@ fn Surface.edge_radius(s: Surface) -> Option<(f64, bool)> {
     match s {
         .Cylinder { radius, hollow, .. } | .Sphere { radius, hollow, .. } => .Some((radius, hollow))
         .Torus { tube_radius, hollow, .. } => .Some((tube_radius, hollow))
-        .Flat { .. } | .Cone { .. } | .Free | .Unknown { .. } => .None
+        .Flat { .. } | .Cone { .. } | .Turned { .. } | .Free | .Unknown { .. } => .None
     }
 }
 
@@ -264,7 +264,7 @@ fn FeatureSearch.add_rest(mut s: FeatureSearch, t: Topology) {
             .Torus { axis, ring_radius, tube_radius, hollow } => {
                 s.add(FeatureFind { kind: .Ring { ring_radius, tube_radius, hollow }, at: axis.through, axis: .Some(axis.direction.upward()), faces: [f.id] })
             }
-            .Flat { .. } | .Cylinder { .. } | .Cone { .. } | .Free | .Unknown { .. } => {}
+            .Flat { .. } | .Cylinder { .. } | .Cone { .. } | .Turned { .. } | .Free | .Unknown { .. } => {}
         }
     }
 }

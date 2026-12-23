@@ -135,18 +135,29 @@ test "wide bevel gears with a module of 0.3 mm make clean files" { assert bevel_
 test "wide bevel gears with a module of 2 mm make clean files" { assert bevel_flaws(2.0, [(20, 25, 130.0)])? == "" }
 test "wide bevel gears with a module of 9 mm make clean files" { assert bevel_flaws(9.0, [(20, 25, 130.0)])? == "" }
 
-fn worm_flaws(module_size: f64, worm_diameter: f64, threads: [(u64, cad.GearHand)]) -> str fails { cad.StlError, check.StlError, cad.ShapeError, cad.GearError } {
+test "step drives from 24 to 400 mm make clean files" {
+    let bad = ""
+    for (steps, distance, pin, arm_width) in [
+        (3u64, 24.0f64, 2.8f64, Option<f64>.None), (4, 30.0, 5.0, .Some(6.0)), (5, 60.0, 8.0, .None), (8, 120.0, 10.0, .Some(40.0)), (12, 400.0, 30.0, .None), (24, 400.0, 10.0, .None),
+    ] {
+        let g = cad.geneva_drive(cad.GenevaSpec { steps, distance, pin, arm_width, wall: 1.6, gap: 0.2, wheel_bore: .Some(1.2) })?
+        bad.push(drive_part_flaws("$steps steps at $distance mm", [g.crank, g.wheel])?)
+    }
+    assert bad == ""
+}
+
+fn worm_flaws(module_size: f64, worm_diameter: f64, threads: [(u64, cad.GearHand)], plane: cad.ToothPlane = .Normal) -> str fails { cad.StlError, check.StlError, cad.ShapeError, cad.GearError } {
     let bad = ""
     for (starts, hand) in threads {
         // 0.4 mm are left between the hole and the threads
         let bore = worm_diameter - 2.5 * module_size - 0.8
         let w = cad.worm_drive(cad.WormSpec {
-            wheel_teeth: 24, starts, hand, module_size, worm_diameter, worm_length: 1.5 * worm_diameter, wheel_thickness: 4.0 * module_size,
+            wheel_teeth: 24, starts, hand, module_size, plane, worm_diameter, worm_length: 1.5 * worm_diameter, wheel_thickness: 4.0 * module_size,
             worm_bore: .Some(bore), tolerance: drive_tolerance(module_size)?,
         })?
         bad.push(drive_part_flaws("$starts starts, module $module_size", [w.drive.first, w.drive.second])?)
         let slim = cad.worm_drive(cad.WormSpec {
-            wheel_teeth: 24, starts, hand, module_size, worm_diameter, worm_length: 1.5 * worm_diameter, wheel_thickness: 4.0 * module_size,
+            wheel_teeth: 24, starts, hand, module_size, plane, worm_diameter, worm_length: 1.5 * worm_diameter, wheel_thickness: 4.0 * module_size,
             worm_bore: .Some(0.8 * bore), tolerance: drive_tolerance(module_size)?,
         })?
         let halves = slim.worm_halves()?
@@ -156,6 +167,7 @@ fn worm_flaws(module_size: f64, worm_diameter: f64, threads: [(u64, cad.GearHand
 }
 test "worms of 4 mm make clean files" { assert worm_flaws(0.4, 4.0, [(1, .Right), (2, .Left), (4, .Right)])? == "" }
 test "worms of 20 mm make clean files" { assert worm_flaws(1.5, 20.0, [(1, .Right), (2, .Left), (4, .Right)])? == "" }
+test "worms of 20 mm in the sizes of a table make clean files" { assert worm_flaws(1.5, 20.0, [(1, .Left), (4, .Right)], .Transverse)? == "" }
 test "worms of 200 mm make clean files" { assert worm_flaws(12.0, 200.0, [(1, .Right)])? == "" }
 test "worms of 200 mm with 2 starts make clean files" { assert worm_flaws(12.0, 200.0, [(2, .Left)])? == "" }
 test "worms of 200 mm with 4 starts make clean files" { assert worm_flaws(12.0, 200.0, [(4, .Right)])? == "" }

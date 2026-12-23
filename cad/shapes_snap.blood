@@ -32,7 +32,7 @@ fn Surface.snapped(s: Surface, proof: SnapProof) -> Surface {
     let axis = match best {
         .Flat { through, outward } => Option<Axis>.Some(Axis { through, direction: outward })
         .Cylinder { axis, .. } | .Cone { axis, .. } | .Torus { axis, .. } => Option<Axis>.Some(axis)
-        .Sphere { .. } | .Free | .Unknown { .. } => Option<Axis>.None
+        .Sphere { .. } | .Turned { .. } | .Free | .Unknown { .. } => Option<Axis>.None
     }
     if axis is .Some(a) {
         let straight = a.direction.nearest_world()
@@ -98,7 +98,7 @@ fn Surface.with_axis(s: Surface, axis: Axis, old: Axis) -> Surface {
         .Cylinder { radius, hollow, .. } => Surface.Cylinder { axis: at, radius, hollow }
         .Cone { degrees, hollow, .. } => Surface.Cone { axis: at, degrees, hollow }
         .Torus { ring_radius, tube_radius, hollow, .. } => Surface.Torus { axis: at, ring_radius, tube_radius, hollow }
-        .Sphere { .. } | .Free | .Unknown { .. } => s
+        .Sphere { .. } | .Turned { .. } | .Free | .Unknown { .. } => s
     }
 }
 
@@ -118,7 +118,7 @@ fn Surface.with_round_places(s: Surface, step: f64) -> Surface {
         .Sphere { center, radius, hollow } => Surface.Sphere { center: center.to_step(step), radius, hollow }
         .Torus { axis, ring_radius, tube_radius, hollow } =>
             Surface.Torus { axis: Axis { through: axis.through.to_step(step), direction: axis.direction }, ring_radius, tube_radius, hollow }
-        .Free | .Unknown { .. } => s
+        .Turned { .. } | .Free | .Unknown { .. } => s
     }
 }
 
@@ -137,6 +137,6 @@ fn Surface.with_round_sizes(s: Surface, step: f64) -> Surface {
         .Sphere { center, radius, hollow } => Surface.Sphere { center, radius: whole_steps(radius, step), hollow }
         .Torus { axis, ring_radius, tube_radius, hollow } =>
             Surface.Torus { axis, ring_radius: whole_steps(ring_radius, step), tube_radius: whole_steps(tube_radius, step), hollow }
-        .Flat { .. } | .Free | .Unknown { .. } => s
+        .Flat { .. } | .Turned { .. } | .Free | .Unknown { .. } => s
     }
 }

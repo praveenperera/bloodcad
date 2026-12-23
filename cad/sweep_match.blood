@@ -4,6 +4,8 @@ namespace cad
 const AS_GOOD: f64 = 1e-6
 /// Places within this share of the way around count as one
 const SAME_SHARE: f64 = 1e-6
+/// A start this close to the drawn one, as a share of the way around, differs from it only by rounding
+const EXACT_SHARE: f64 = 1e-9
 /// How many starts are tried around an outline before the best ones are refined
 const START_TRIES: u64 = 360
 
@@ -214,7 +216,9 @@ fn best_start(first: [V3], second: [V3], up: V3) -> f64 {
         let turned = turn_from(a.sums_at(low + 0.25).0.minus(a.sums_at(low).0), b.sums_at(0.25).0, up)
         best = .Some(better_turn(best, (low, fit, turned)))
     }
-    if best is .Some(found) { found.0 } else { 0.0 }
+    let .Some(found) = best else { return 0.0 }
+    // one that fits as it was drawn starts exactly there
+    if found.0.min(1.0 - found.0) < EXACT_SHARE { 0.0 } else { found.0 }
 }
 
 /// The better of two turns, each with its fit and its angle

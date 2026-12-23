@@ -1,0 +1,116 @@
+namespace cad
+
+/// How far a place is from the surface of a ring around the z axis
+fn ring_miss(p: V3, ring: f64, tube: f64) -> f64 { (std.f64.hypot(detail_radius(p) - ring, p.z) - tube).abs() }
+
+test "a wire goes around the tube of a ring as often as its path is long" {
+    let ring = torus(10.0, 1.0)?
+    let on = ring.skin_at(v3(11.0, 0.0, 0.0), Z_AXIS)?
+    let path = Path.start(v2(0.0, 0.0))?
+    path.line_to(v2(0.0, 4.0))?
+    let end = path.on_skin(on)?.at(1.0)?
+    let (sine, cosine) = std.f64.sin_cos(4.0)
+    assert end.minus(v3(10.0 + cosine, 0.0, sine)).len() < 1e-6
+    // three times around the tube while it goes 5 mm along the ring
+    let coil = Path.start(v2(0.0, 0.0))?
+    coil.line_to(v2(5.0, 6.0 * std.f64.PI))?
+    let wire = coil.on_skin(on)?
+    for i in 0..=60u64 { assert ring_miss(wire.at(i.to_f64() / 60.0)?, 10.0, 1.0) < 2e-5 }
+    let last = wire.at(1.0)?
+    assert near(last.z, 0.0, 1e-5) && near(detail_radius(last), 11.0, 1e-5) && near(std.f64.atan2(last.y, last.x), 5.0 / 11.0, 1e-6)
+}
+
+test "a drawing goes over the far side of a tube but not into itself" {
+    let ring = torus(10.0, 1.0, .{ tolerance: Tolerance.new(0.002, 5.0)? })?
+    let on = ring.skin_at(v3(11.0, 0.0, 0.0), Z_AXIS)?
+    // 5 of the 6.28 mm around the tube
+    let band = ring.raised([detail_block(2.0, 5.0)?], on, 0.3)?
+    let wanted = turned_space(10.0, 2.0 / 11.0, -2.5, 2.5, 1.0, 1.3)
+    assert near(band.volume() - ring.volume(), wanted, 0.03 * wanted) && sound(band) && !band.is_tangled()
+    let refused = try { ring.raised([detail_block(2.0, 6.3)?], on, 0.3)?; false } catch { DetailError.OverlapsItself(_) => true, _ => ? }
+    assert refused
+    let no_band = try { ring.gripped(on, .{ pitch: 2.0, depth: 0.2, length: 6.5 })?; false } catch { DetailError.BadBand => true, _ => ? }
+    assert no_band
+    // a band that leaves 0.13 mm free, less than its ends would take up
+    let round = ring.gripped(on, .{ pattern: .Straight, pitch: 2.0, depth: 0.2, length: 6.15, low: .RunOut(0.5), high: .RunOut(0.5) })?
+    assert sound(round.solid) && !round.solid.is_tangled() && round.solid.volume() < ring.volume()
+}
+
+test "a wire on a sharp ellipse stays on it" {
+    // the radius at the tip is 0.0025 mm
+    let outline = Loop.ellipse(100.0, 0.5)?.moved(Affine2.shift(120.0, 0.0))?
+    let part = revolve(Profile.new(outline.clone())?, 10.0)?
+    let (sine, cosine) = sin_cos_degrees(5.0)
+    let on = part.skin_at(v3(220.0 * cosine, 220.0 * sine, 0.0), Z_AXIS)?
+    for along in [0.0005f64, 0.102, 0.8, -0.03] {
+        let path = Path.start(v2(0.0, 0.0))?
+        path.line_to(v2(0.0, along))?
+        let end = path.on_skin(on)?.at(1.0)?
+        let flat = v2(detail_radius(end), end.z)
+        let nearest = outline.curves()[0].nearest(flat)
+        for c in outline.curves() { if c.nearest(flat).distance < nearest.distance { nearest = c.nearest(flat) } }
+        assert nearest.distance < 2e-5 && end.z * along > 0.0
+        // almost all of a longer way is along the flat side
+        if along > 0.5 { assert near(220.0 - flat.x, along, 0.03) }
+    }
+}
+
+test "a turned face tells its own direction and not that of a facet" {
+    let outline = Loop.ellipse(2.0, 1.0)?.moved(Affine2.shift(5.0, 0.0))?
+    let part = revolve(Profile.new(outline)?, 360.0, Tolerance.new(0.1, 60.0)?)?
+    let t = part.topology()?
+    let f = t.find_face(face_finder().round())?
+    assert f.is_exact() && t.outward_at(f, v3(7.0, 0.0, 0.0))?.vector().minus(v3(1.0, 0.0, 0.0)).len() < 0.03
+    assert t.outward_at(f, v3(0.0, 3.0, 0.0))?.vector().minus(v3(0.0, -1.0, 0.0)).len() < 0.03
+    // on the way from the top, the way out leans as the ellipse does
+    let (sine, cosine) = sin_cos_degrees(40.0)
+    let place = v3(5.0 + 2.0 * cosine, 0.0, sine)
+    let out = t.outward_at(f, place)?.vector()
+    assert out.minus(v3(cosine / 2.0, 0.0, sine).unit()).len() < 0.05
+}
+
+/// A bottle whose side goes on into a straight neck at a height of 10 mm
+fn turned_bottle() -> Solid fails { ShapeError } {
+    let side = Path.start(v2(0.0, 0.0))?
+    side.line_to(v2(10.0, 0.0))?
+    side.cubic_to(v2(10.0, 5.0), v2(12.0, 5.0), v2(12.0, 10.0))?
+    side.line_to(v2(12.0, 20.0))?
+    side.line_to(v2(0.0, 20.0))?
+    revolve(Profile.new((move side).close()?)?)?
+}
+
+test "a drawing and a grip go from a cylinder on to its smooth neighbor" {
+    let bottle = turned_bottle()?
+    let on = bottle.skin_at(v3(12.0, 0.0, 12.0), Z_AXIS)?
+    let raised = bottle.raised([detail_block(2.0, 8.0)?], on, 0.5)?
+    // 16 mm2, less where the neighbor gets narrower, and a little more farther out
+    assert near(raised.volume() - bottle.volume(), 16.0 * 0.5 * (1.0 + 0.25 / 12.0), 0.15) && sound(raised) && !raised.is_tangled()
+    assert raised.surface(END_FACE.behind(bottle)) is .Some(.Free)
+    // the same place from the other side of the edge gives the same letters
+    let from_below = bottle.skin_at(on.place(v2(0.0, -3.0)), Z_AXIS)?
+    let same = bottle.raised([detail_block(2.0, 8.0)?.moved(Affine2.shift(0.0, 3.0))?], from_below, 0.5)?
+    assert near(same.volume(), raised.volume(), 0.05)
+    // a wire stays on the cylinder
+    let path = Path.start(v2(0.0, 0.0))?
+    path.line_to(v2(0.0, -5.0))?
+    assert path.on_skin(on)?.at(1.0)?.minus(v3(12.0, 0.0, 7.0)).len() < 1e-6
+    let grip = bottle.gripped(on, .{ pattern: .Straight, length: 8.0, depth: 0.6 })?
+    assert sound(grip.solid) && grip.narrowest_pitch < grip.pitch && near(grip.widest_pitch, grip.pitch, 1e-6)
+    // within the neck nothing changes
+    let short = bottle.raised([detail_block(2.0, 3.0)?], on, 0.5)?
+    assert short.surface(END_FACE.behind(bottle)) is .Some(.Cylinder { radius, .. }) && near(radius, 12.5, 1e-9)
+    // a texture needs the cylinder alone, and an open end goes straight out of the part
+    assert bottle.gripped(on, .{ pattern: .Straight, length: 17.0, depth: 0.6, low: .RunOut(1.0), high: .Open })?.solid.volume() < bottle.volume()
+}
+
+test "a grip goes from a ball on to a cylinder" {
+    let side = Path.start(v2(0.0, 0.0))?
+    side.line_to(v2(8.0, 0.0))?
+    side.line_to(v2(8.0, 20.0))?
+    side.arc_through(v2(8.0 * sin_cos_degrees(45.0).1, 20.0 + 8.0 * sin_cos_degrees(45.0).0), v2(0.0, 28.0))?
+    let pill = revolve(Profile.new((move side).close()?)?)?
+    let on = pill.skin_at(v3(0.0, -8.0 * sin_cos_degrees(75.0).0, 20.0 + 8.0 * sin_cos_degrees(75.0).1), Z_AXIS)?
+    let grip = pill.gripped(on, .{ pattern: .Straight, length: 9.0, depth: 0.5 })?
+    assert sound(grip.solid) && !grip.solid.is_tangled() && grip.solid.bounds().high.z == pill.bounds().high.z
+    assert near(grip.widest_pitch / grip.pitch, 1.0 / sin_cos_degrees(75.0).0, 1e-3)
+}

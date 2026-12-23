@@ -104,33 +104,31 @@ fn ShapeNet.proof(net: ShapeNet, points: [V3], g: ShapeGrowth) -> Option<ShapePr
             if g.members.len() < 8 { return .None }
             let wide: f64 = 0.0
             for i in g.members { wide = wide.max(angle_between(net.patches[i].normal, net.patches[g.members[0]].normal)) }
-            if wide < 0.17 || net.is_one_band(g) { return .None }
-            .Some(ShapeProof { sureness: if g.members.len() >= 24 && wide > 0.35 { .Sure } else { .Likely }, around: 360.0, across: 0.0, solid: g.members.len() >= 40 && wide > 0.6 })
+            if wide < 0.17 { return .None }
+            // a corner with a ring of facets around it lies on a ball with that ring too
+            let inner = net.inner_corners(g)
+            if inner < 2 { return .None }
+            .Some(ShapeProof { sureness: if g.members.len() >= 24 && wide > 0.35 && inner > 2 { .Sure } else { .Likely }, around: 360.0, across: 0.0, solid: g.members.len() >= 40 && wide > 0.6 })
         }
-        .Flat { .. } | .Free | .Unknown { .. } => .None
+        .Flat { .. } | .Turned { .. } | .Free | .Unknown { .. } => .None
     }
 }
 
-/// Whether all facets lean alike around some axis
+/// The number of corners of a surface with nothing but its own facets around them
 ///
-/// The two rims of a cone lie on a ball too, and so do those of a cylinder. A band says nothing about what lies beside it
-fn ShapeNet.is_one_band(net: ShapeNet, g: ShapeGrowth) -> bool {
-    let first = net.patches[g.members[0]].normal
-    let far = first
-    for i in g.members { let n = net.patches[i].normal; if n.minus(first).len() > far.minus(first).len() { far = n } }
-    let across = ORIGIN
-    for i in g.members {
-        let turn = net.patches[i].normal.minus(first).cross(far.minus(first))
-        if turn.len() > across.len() { across = turn }
-    }
-    if !(across.len() > 1e-9) { return true }
-    let up = across.unit()
-    let off: Vec<f64> = [net.patches[i].normal.minus(first).dot(up).abs() for i in g.members]
-    let most: f64 = 0.0
-    for x in off { most = most.max(x) }
-    // the normals of a band lie on one circle, up to the tilt of small facets. Those of two bands are a facet apart
-    let near = [x for x in off if x <= 0.04].len()
-    most < 0.05 || 10 * near >= 9 * off.len()
+/// Any two circles around one axis lie on a ball, so the strip of facets between them proves none. It has no such corner
+fn ShapeNet.inner_corners(net: ShapeNet, g: ShapeGrowth) -> u64 {
+    let inside: Set<u64> = Set.new()
+    for i in g.members { inside.insert(i) }
+    let border: Set<u64> = Set.new()
+    for i in g.members { for k in net.around[i] {
+        let other = net.bends[k].other(i)
+        if !inside.contains(other) { for v in net.patches[other].points { border.insert(v) } }
+    } }
+    let count: u64 = 0
+    let seen: Set<u64> = Set.new()
+    for i in g.members { for v in net.patches[i].points { if seen.insert(v) && !border.contains(v) { count += 1 } } }
+    count
 }
 
 /// The angle that a chord spans whose middle lies `sag` under a circle

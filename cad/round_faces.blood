@@ -1,0 +1,100 @@
+namespace cad
+
+/// How far a point lies outside of the surface, negative in the material. `None` where nobody recorded it
+fn Surface.height_over(s: Surface, p: V3) -> Option<f64> {
+    let (over, hollow) = match s {
+        .Flat { through, outward } => (p.minus(through).dot(outward.v), false)
+        .Cylinder { axis, radius, hollow } => (squared(p.minus(axis.through), axis.direction.v).len() - radius, hollow)
+        .Cone { axis, degrees, hollow } => {
+            let from = p.minus(axis.through)
+            let (up, along) = sin_cos_degrees(degrees)
+            (squared(from, axis.direction.v).len() * along - from.dot(axis.direction.v) * up, hollow)
+        }
+        .Sphere { center, radius, hollow } => (p.minus(center).len() - radius, hollow)
+        .Torus { axis, ring_radius, tube_radius, hollow } => {
+            let from = p.minus(axis.through)
+            (from.minus(squared(from, axis.direction.v).unit().times(ring_radius)).len() - tube_radius, hollow)
+        }
+        .Turned { axis, curve, off } => {
+            let place = axis.seen(p)
+            let near = curve.nearest(place)
+            (place.minus(near.at).dot(curve.heading(near.t).on_right()) - off, false)
+        }
+        .Free | .Unknown { .. } => return .None
+    }
+    .Some(if hollow { -over } else { over })
+}
+
+/// The surface of the face at a triangle corner
+fn Solid.surface_at(s: Solid, h: u64) -> Surface { s.faces.surfaces[s.faces.of[h / 3].index] }
+
+/// The direction out of the material and the height over the true surface at a triangle corner, if its face
+/// is known and bends
+fn Solid.round_at(s: Solid, h: u64) -> Option<(V3, f64)> {
+    let surface = s.surface_at(h)
+    if !surface.is_round() { return .None }
+    let .Some(out) = surface.outward_beside(s.corner(h)) else { return .None }
+    let .Some(over) = surface.height_over(s.corner(h)) else { return .None }
+    .Some((out, over))
+}
+
+/// The direction out of the material at a triangle corner that lies on the true surface of a round face
+fn Solid.on_round(s: Solid, h: u64) -> Option<V3> {
+    if s.round_at(h) is .Some(at) { if at.1.abs() <= LEVEL { return .Some(at.0) } }
+    .None
+}
+
+/// The same solid with some triangles on known surfaces. `of` counts from 1 in `rounds` and is 0 for the others
+fn Solid.with_rounds(s: Solid, of: [u64], rounds: [Surface]) -> Solid {
+    if of.len() != s.triangle_count() || rounds.len() == 0 { return s.clone() }
+    let first = s.faces.surfaces.len()
+    let surfaces = s.faces.surfaces.clone()
+    for r in rounds { surfaces.push(r) }
+    let numbers = [if of[t] > 0 { FaceNumber { index: first + of[t] - 1 } } else { s.faces.of[t] } for t in 0..of.len()]
+    s.clone().with_faces(Faces { surfaces, ..s.faces.clone() }.with_triangles(numbers))
+}
+
+/// The surface of the round that a ball leaves on its way along a chain, as a tool shows it. `None` for the
+/// flat of a chamfer
+///
+/// Between two flat faces it is a cylinder, and around a rod on a flat face a torus. Any other round is one
+/// `Free` face
+fn EdgeWork.round_along(w: EdgeWork, c: EdgeChain, cuts: [EdgeCut]) -> Option<Surface> {
+    for k in cuts { if !(k.radius > 0.0) { return .None } }
+    .Some(w.simple_round(c, cuts) ?? Surface.Free)
+}
+
+/// The cylinder, torus or sphere that a round lies on, if it does
+fn EdgeWork.simple_round(w: EdgeWork, c: EdgeChain, cuts: [EdgeCut]) -> Option<Surface> {
+    let s = w.solid
+    if cuts.len() == 0 { return .None }
+    let r = cuts[0].radius
+    for k in cuts { if k.radius != r { return .None } }
+    let one = s.surface_at(c.sides[0])
+    let other = s.surface_at(s.pair[c.sides[0]])
+    for h in c.sides { if !s.surface_at(h).is_flush_with(one) || !s.surface_at(s.pair[h]).is_flush_with(other) { return .None } }
+    let by = -c.turns * r
+    let made = match (one, other) {
+        (.Flat { .. }, .Flat { .. }) =>
+            Surface.Cylinder { axis: Axis { through: cuts[0].place(cuts[0].center), direction: Direction { v: s.along(c.sides[0]) } }, radius: r, hollow: true }
+        (.Flat { through, outward }, .Cylinder { axis, radius, hollow }) => ring_round(through.plus(outward.v.times(by)), outward, axis, if hollow { radius - by } else { radius + by }, r)?
+        (.Cylinder { axis, radius, hollow }, .Flat { through, outward }) => ring_round(through.plus(outward.v.times(by)), outward, axis, if hollow { radius - by } else { radius + by }, r)?
+        _ => return .None
+    }
+    // the ball has to run where the surface says
+    let slack = 2.0 * w.tolerance.chord + LEVEL
+    for k in cuts {
+        let over = made.height_over(k.place(k.center))?
+        if (over - r).abs() > slack { return .None }
+    }
+    .Some(made)
+}
+
+/// The round of a ball that runs on a circle around `axis` in a plane square to it
+fn ring_round(through: V3, outward: Direction, axis: Axis, ring: f64, r: f64) -> Option<Surface> {
+    let along = axis.direction.v
+    if along.cross(outward.v).len() > 1e-9 { return .None }
+    let middle = axis.through.plus(along.times(through.minus(axis.through).dot(along)))
+    if ring <= LEVEL { return .Some(.Sphere { center: middle, radius: r, hollow: true }) }
+    .Some(.Torus { axis: Axis { through: middle, direction: axis.direction }, ring_radius: ring, tube_radius: r, hollow: true })
+}

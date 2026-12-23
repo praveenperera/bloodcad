@@ -134,7 +134,7 @@ fn Design.measure(d: Design, c: Clearance) -> Check fails { cad.ShapeError } {
     let (second, other) = d.named(c.second)
     let names: Vec<str> = [first, second]
     let (low, high) = (tidy(c.gap - c.within), tidy(c.gap + c.within))
-    let pulled = if c.pull.len() > 0.0 { ", with the second part moved by (${plain(c.pull.x)}, ${plain(c.pull.y)}, ${plain(c.pull.z)})" } else { "" }
+    let pulled = if c.pull.len() > 0.0 { ", with the second part moved by ${point_text(c.pull)}" } else { "" }
     let wanted = c.told()
     let m = meeting(side, other.moved(cad.Affine.shift(c.pull))?)?
     let gap = match m {

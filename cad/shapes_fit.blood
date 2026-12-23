@@ -35,7 +35,8 @@ fn Surface.round_gap(s: Surface, p: V3) -> (f64, V3) {
             (d.len() - tube_radius, d.unit())
         }
         .Flat { through, outward } => (p.minus(through).dot(outward.v), outward.v)
-        .Free | .Unknown { .. } => (std.f64.INFINITY, Z_AXIS.v)
+        // the search makes no turned surfaces, so nobody asks
+        .Turned { .. } | .Free | .Unknown { .. } => (std.f64.INFINITY, Z_AXIS.v)
     }
 }
 
@@ -74,7 +75,7 @@ fn RoundModel.of(s: Surface, near: V3) -> Option<RoundModel> {
             let at = axis.beside(near)
             .Some(RoundModel { at, shape: .Ring(ring_radius, axis.through.minus(at.through).dot(axis.direction.v), tube_radius) })
         }
-        .Flat { .. } | .Free | .Unknown { .. } => .None
+        .Flat { .. } | .Turned { .. } | .Free | .Unknown { .. } => .None
     }
 }
 
@@ -187,7 +188,7 @@ fn RoundModel.cost(m: RoundModel, points: [V3]) -> f64 {
 fn Surface.fitted_to(s: Surface, all: [V3], most: u64 = ROUND_POINTS, within: f64 = std.f64.INFINITY) -> Option<Surface> {
     let hollow = match s {
         .Cylinder { hollow, .. } | .Cone { hollow, .. } | .Sphere { hollow, .. } | .Torus { hollow, .. } => hollow
-        .Flat { .. } | .Free | .Unknown { .. } => return .None
+        .Flat { .. } | .Turned { .. } | .Free | .Unknown { .. } => return .None
     }
     let points: Vec<V3> = if all.len() <= most { all.to_vec() } else { [all[i * all.len() / most] for i in 0..most] }
     if points.len() == 0 { return .None }

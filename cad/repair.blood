@@ -4,7 +4,8 @@ namespace cad
 @derive(Copy) pub struct RepairOptions {
     /// Points on open borders that are this close become one, in mm
     pub weld: f64 = 0.001
-    /// Holes up to this wide are closed, in mm. A wider one fails with `HoleTooLarge`
+    /// Holes up to this wide are closed, in mm. A wider one fails with `HoleTooLarge`, and at any width one with more
+    /// than 200 corners that is not flat
     pub largest_hole: f64 = 10.0
     /// Separate surfaces that enclose less than this are dropped, in mm3
     pub smallest_piece: f64 = 0.0

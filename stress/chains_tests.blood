@@ -1,0 +1,35 @@
+namespace stress
+
+test "a Boolean gives the same result when nothing is left out" {
+    let kept: u64 = 0
+    for f in FAMILIES {
+        for seed in 1u64..7 {
+            let v = chain_judge(f.1, seed)
+            assert v.faults.len() == 0
+            kept += v.kept
+        }
+    }
+    // of 594 steps
+    assert kept > 500
+    // two triangles with all corners on one line faced each other or not, by where the copy of one started
+    assert chain_judge(.Curved, 50114).faults.len() == 0
+    // folds that were still there after the last round of filling
+    for f in [(Family.Scale, 1559u64), (.Curved, 2217), (.NearlyFlush, 1435), (.Echo, 1952)] { assert chain_judge(f.0, f.1).faults.len() == 0 }
+    // two faces 0.000001 mm apart were a film or not, by which one the search came to first
+    assert chain_judge(.Corner, 500427).faults.len() == 0
+    let c = build(.Corner, 380)?
+    assert cad.cut(c.p, c.q)?.triangle_count() == 52
+}
+
+test "pits one after the other in a round part come out the same when nothing is left out" {
+    let ball = cad.sphere(50.0, .{ tolerance: cad.Tolerance.new(10.0, 5.0)? })?
+    let v = cut_judge(ball, 25)?
+    assert v.steps == 25 && v.kept == 25 && v.faults.len() == 0
+}
+
+test "a triangle whose corners all lie on one line comes out as when nothing is left out" {
+    for f in [(Family.Mixed, 3u64), (.Touching, 63), (.Thin, 3), (.Thin, 101), (.Echo, 49)] {
+        let v = line_judge(f.0, f.1)
+        assert v.steps == 9 && v.kept > 6 && v.faults.len() == 0
+    }
+}

@@ -1,0 +1,217 @@
+namespace cad
+
+/// The least and the most distance from the inside of a tube to the outside of the full shape around it
+///
+/// Looks at the middle and at the corners of every inner triangle that is further than `skip` from both end planes
+fn wall_range(tube: Solid, full: Solid, ends: [Plane], skip: f64) -> (f64, f64) fails { InspectError } {
+    let query = DistanceQuery.new(full)
+    let (least, most): (f64, f64) = (std.f64.INFINITY, 0.0)
+    for t in 0..tube.triangle_count() {
+        let c = tube.triangle(t)
+        for p in [c[0].plus(c[1]).plus(c[2]).times(1.0 / 3.0), c[0]] {
+            let away = std.f64.INFINITY
+            for e in ends { away = away.min(p.minus(e.origin()).dot(e.normal().vector()).abs()) }
+            let gap = query.nearest(p)?.minus(p).len()
+            // the outside lies on the full shape
+            if away <= skip || gap < 0.3 * skip { continue }
+            least = least.min(gap)
+            most = most.max(gap)
+        }
+    }
+    (least, most)
+}
+
+fn wall_level(p: V3, along: V3) -> Plane fails { ShapeError } { Plane.facing(p, Direction.new(along)?)? }
+
+test "a tube has its wall square to a cone and around a bend" {
+    let fine = Tolerance.new(0.002, 4.0)?
+    let up = Wire.lines([ORIGIN, v3(0.0, 0.0, 30.0)])?
+    let round = Profile.new(Loop.circle(10.0)?)?
+    let cone = sweep(round, up, .{ size: .To(2.0), wall: .Inside(2.0), tolerance: fine })?
+    // the wall leans by one part in three, so it is wider in a level cut
+    let d = 2.0 * (10.0f64 / 9.0).sqrt()
+    assert near(cone.volume(), std.f64.PI * 10.0 * (700.0 - (10.0 - d) * (10.0 - d) - (10.0 - d) * (20.0 - d) - (20.0 - d) * (20.0 - d)), 3.0)
+    assert cone.euler() == 0 && sound(cone)
+    let bend = Wire.ellipse_arc(25.0, 25.0, 0.0, 90.0)?
+    let pipe = sweep(round, bend, .{ wall: .Inside(1.5), tolerance: fine })?
+    assert near(pipe.volume(), std.f64.PI * (100.0 - 8.5 * 8.5) * 12.5 * std.f64.PI, 3.0)
+    let sleeve = sweep(round, bend, .{ wall: .Outside(1.5), tolerance: fine })?
+    assert near(sleeve.volume(), std.f64.PI * (11.5 * 11.5 - 100.0) * 12.5 * std.f64.PI, 3.0) && sleeve.euler() == 0
+}
+
+/// The points of a tube in one end plane, and how far any point is beyond it
+fn wall_rim(tube: Solid, end: Plane) -> (Vec<V3>, f64) {
+    let rim: Vec<V3> = []
+    let beyond: f64 = 0.0
+    for p in tube.points {
+        let h = p.minus(end.origin()).dot(end.normal().vector())
+        beyond = beyond.max(h)
+        if h.abs() < 1e-9 { rim.push(p) }
+    }
+    (rim, beyond)
+}
+
+test "a tube ends flat, square to its path and with its whole wall" {
+    let round = Profile.new(Loop.circle(10.0)?)?
+    let up = Wire.lines([ORIGIN, v3(0.0, 0.0, 30.0)])?
+    // square to a cone that leans by one part in three
+    let level = 2.0 * (10.0f64 / 9.0).sqrt()
+    for wall in [SweepWall.Inside(2.0), .Outside(2.0)] {
+        let cone = sweep(round, up, .{ size: .To(2.0), wall })?
+        for (z, way, r) in [(0.0f64, -1.0f64, 10.0f64), (30.0, 1.0, 20.0)] {
+            let (rim, beyond) = wall_rim(cone, wall_level(v3(0.0, 0.0, z), v3(0.0, 0.0, way))?)
+            assert rim.len() > 100 && beyond == 0.0
+            let other = if wall is .Inside(_) { r - level } else { r + level }
+            for p in rim {
+                let at = p.x.hypot(p.y)
+                assert near(at, r, 0.011) || near(at, other, 0.011)
+            }
+        }
+    }
+    // after a bend, and with a wall that arrives upright
+    let stops = [SweepStop { profile: round.clone(), at: 0.0 }, SweepStop { profile: Profile.new(Loop.circle(14.0)?)?, at: 1.0 }]
+    let duct = sweep_between(stops, law_elbow(40.0)?, .{ up: Y_AXIS, wall: .Inside(2.0) }, .Eased)?
+    for (at, way, r) in [(ORIGIN, v3(0.0, 0.0, -1.0), 10.0f64), (v3(60.0, 0.0, 60.0), v3(1.0, 0.0, 0.0), 14.0)] {
+        let (rim, beyond) = wall_rim(duct, wall_level(at, way)?)
+        assert rim.len() > 100 && beyond < 1e-9
+        for p in rim { assert near(p.minus(at).len(), r, 0.011) || near(p.minus(at).len(), r - 2.0, 0.03) }
+    }
+}
+
+test "a duct from round to rectangular around a bend keeps its wall" {
+    let path = law_elbow(40.0)?
+    let stops = [SweepStop { profile: Profile.new(Loop.circle(20.0)?)?, at: 0.0 }, SweepStop { profile: Profile.new(Loop.rounded_rectangle(60.0, 25.0, 4.0)?)?, at: 1.0 }]
+    let full = sweep_between(stops, path, .{ up: Y_AXIS }, .Eased)?
+    let ends = [wall_level(ORIGIN, v3(0.0, 0.0, 1.0))?, wall_level(v3(60.0, 0.0, 60.0), v3(1.0, 0.0, 0.0))?]
+    let duct = sweep_between(stops, path, .{ up: Y_AXIS, wall: .Inside(2.0) }, .Eased)?
+    let (least, most) = wall_range(duct, full, ends, 2.0)?
+    assert least > 1.96 && most < 2.08
+    assert duct.euler() == 0 && duct.shell_count() == 1 && sound(duct)
+}
+
+test "a twisted duct keeps its wall" {
+    let path = Wire.bezier([ORIGIN, v3(0.0, 0.0, 60.0), v3(50.0, 0.0, 40.0), v3(50.0, 0.0, 100.0)])?
+    let outline = Profile.new(Loop.rounded_rectangle(40.0, 20.0, 4.0)?)?
+    let full = sweep(outline, path, .{ twist: .Total(90.0) })?
+    let duct = sweep(outline, path, .{ twist: .Total(90.0), wall: .Inside(2.0) })?
+    let ends = [wall_level(ORIGIN, v3(0.0, 0.0, 1.0))?, wall_level(v3(50.0, 0.0, 100.0), v3(0.0, 0.0, 1.0))?]
+    let (least, most) = wall_range(duct, full, ends, 2.0)?
+    assert least > 1.96 && most < 2.08
+    assert duct.euler() == 0 && duct.shell_count() == 1
+}
+
+test "walls go around corners, fill small rounds and close on themselves" {
+    // corners of 2 mm have no room behind a wall of 5 mm, and leave a sharp inner corner
+    let plate = Profile.new(Loop.rounded_rectangle(40.0, 20.0, 2.0)?)?
+    let up = Wire.lines([ORIGIN, v3(0.0, 0.0, 10.0)])?
+    let thick = sweep(plate, up, .{ wall: .Inside(5.0), tolerance: Tolerance.new(0.0005, 3.0)? })?
+    assert near(thick.volume(), 10.0 * (800.0 - (4.0 - std.f64.PI) * 4.0 - 300.0), 0.1) && sound(thick)
+    let square = law_bar(10.0, 10.0)?
+    let bent = sweep(square, Wire.lines([ORIGIN, v3(0.0, 0.0, 50.0), v3(60.0, 0.0, 50.0), v3(60.0, 40.0, 50.0)])?, .{ wall: .Inside(1.5) })?
+    assert near(bent.volume(), (100.0 - 49.0) * 150.0, 1e-6) && bent.euler() == 0
+    let frame = sweep(square, Wire.lines([ORIGIN, v3(60.0, 0.0, 0.0), v3(60.0, 40.0, 0.0), v3(0.0, 40.0, 0.0), ORIGIN])?, .{ wall: .Outside(1.0) })?
+    assert near(frame.volume(), (144.0 - 100.0) * 200.0, 1e-6) && frame.shell_count() == 2
+    // the inside turns with the outline and comes back to itself after a quarter turn
+    let ring = sweep(square, Wire.circle(30.0)?, .{ twist: .Total(90.0), wall: .Inside(1.5), tolerance: Tolerance.new(0.005, 4.0)? })?
+    assert near(ring.volume(), 51.0 * 30.0 * std.f64.TAU, 20.0) && ring.shell_count() == 2
+}
+
+test "walls without room or without an outline of their own are refused" {
+    // a wall below zero is no wall on the other side
+    for wall in [SweepWall.Inside(-1.0), .Outside(-1.0), .Inside(0.0), .Outside(std.f64.INFINITY)] {
+        assert declined(try sweep(Profile.new(Loop.rectangle(10.0, 10.0)?)?, Wire.line(ORIGIN, v3(0.0, 0.0, 20.0))?, .{ wall })) == .Some(.BadSize)
+    }
+    let up = Wire.lines([ORIGIN, v3(0.0, 0.0, 10.0)])?
+    let narrow = law_bar(20.0, 6.0)?
+    assert declined(try sweep(narrow, up, .{ wall: .Inside(3.5) })) == .Some(.NoRoom { along: 0.0, wall: 3.5 })
+    assert declined(try sweep(narrow, up, .{ wall: .Inside(0.0) })) == .Some(.BadSize)
+    let holed = Profile.with_holes(Loop.circle(9.0)?, [Loop.circle(2.0)?])?
+    assert declined(try sweep(holed, up, .{ wall: .Inside(1.0) })) == .Some(.Mismatch)
+}
+
+/// Two rooms of 16 mm with a neck of 8 mm between them, 24 and 14 mm high
+fn wall_rooms(neck: f64) -> Profile fails { ShapeError } {
+    Profile.new(Loop.polygon([
+        v2(-20.0, -12.0), v2(-4.0, -12.0), v2(-4.0, -neck), v2(4.0, -neck), v2(4.0, -7.0), v2(20.0, -7.0),
+        v2(20.0, 7.0), v2(4.0, 7.0), v2(4.0, neck), v2(-4.0, neck), v2(-4.0, 12.0), v2(-20.0, 12.0),
+    ])?)?
+}
+
+test "a wall keeps the passage through a neck or is refused" {
+    let up = Wire.line(ORIGIN, v3(0.0, 0.0, 10.0))?
+    // sides of 2 mm beside the neck are shorter than the wall is thick
+    let open = sweep(wall_rooms(5.0)?, up, .{ wall: .Inside(4.0) })?
+    assert near(open.volume(), 10.0 * (688.0 - 8.0 * 16.0 - 16.0 * 2.0 - 8.0 * 6.0), 1e-3) && open.euler() == 0 && sound(open)
+    let closed: Option<FeatureError> = .Some(.NoRoom { along: 0.0, wall: 2.0 })
+    assert declined(try sweep(wall_rooms(1.5)?, up, .{ wall: .Inside(2.0) })) == closed
+    // slanted to a neck of 3.8 mm
+    let glass = Profile.new(Loop.polygon([v2(-20.0, -10.0), v2(0.0, -1.9), v2(20.0, -10.0), v2(20.0, 10.0), v2(0.0, 1.9), v2(-20.0, 10.0)])?)?
+    assert declined(try sweep(glass, up, .{ wall: .Inside(2.0) })) == closed
+    // a ring with a mouth of 2 mm, which a wall around the outside closes
+    let mouth = Profile.new(Loop.polygon([
+        v2(-10.0, -10.0), v2(10.0, -10.0), v2(10.0, 10.0), v2(1.0, 10.0), v2(1.0, 7.0), v2(6.0, 7.0),
+        v2(6.0, -6.0), v2(-6.0, -6.0), v2(-6.0, 7.0), v2(-1.0, 7.0), v2(-1.0, 10.0), v2(-10.0, 10.0),
+    ])?)?
+    assert declined(try sweep(mouth, up, .{ wall: .Outside(2.0) })) == closed
+}
+
+test "a wall fills slots that are narrower than two walls" {
+    let up = Wire.line(ORIGIN, v3(0.0, 0.0, 10.0))?
+    // 5 mm deep between two sides, one of which is 3 mm lower
+    let slot = Profile.new(Loop.polygon([v2(-10.0, 0.0), v2(10.0, 0.0), v2(10.0, 17.0), v2(1.0, 17.0), v2(1.0, 12.0), v2(-1.0, 12.0), v2(-1.0, 20.0), v2(-10.0, 20.0)])?)?
+    let around = sweep(slot, up, .{ wall: .Outside(2.0) })?
+    // the higher side goes on alone, 2 mm beside the slot
+    let area = 9.0 * 20.0 + 2.0 * 12.0 + 9.0 * 17.0
+    assert near(around.volume(), 10.0 * (13.0 * 24.0 + 11.0 * 21.0 - area), 1e-3) && sound(around)
+    // a stub of 2 mm on a square of 20 mm has no passage of its own
+    let stub = Profile.new(Loop.polygon([v2(-10.0, -10.0), v2(10.0, -10.0), v2(10.0, 10.0), v2(1.0, 10.0), v2(1.0, 15.0), v2(-1.0, 15.0), v2(-1.0, 10.0), v2(-10.0, 10.0)])?)?
+    let within = sweep(stub, up, .{ wall: .Inside(2.0) })?
+    assert near(within.volume(), 10.0 * (410.0 - 256.0), 1e-3) && sound(within)
+}
+
+test "a duct from round to oval gets a round at its foot" {
+    let round = Profile.new(Loop.circle(12.0)?)?
+    let stops = [SweepStop { profile: round, at: 0.0 }, SweepStop { profile: Profile.new(Loop.ellipse(7.0, 22.0)?)?, at: 1.0 }]
+    let duct = sweep_between(stops, Wire.line(ORIGIN, v3(0.0, 0.0, 40.0))?, .{ up: Y_AXIS, wall: .Outside(2.4) }, .Straight)?
+    let plate = cut(cylinder(18.0, 3.0, .{ at: v3(0.0, 0.0, -3.0) })?, cylinder(12.0, 5.0, .{ at: v3(0.0, 0.0, -4.0) })?)?
+    let made = provide { std.tasks.PoolTasks } { blend(duct, plate, 2.0, .Some(0.5))? }
+    let sharp = union(duct, plate)?
+    // a round of 2 mm around 14.4 mm fills (1 - pi / 4) 4 mm2 along its way, if the wall stood upright
+    let fill = made.volume() - sharp.volume()
+    assert sound(made) && made.euler() == 0 && fill > 60.0 && fill < 100.0
+    // the wall leans outward there, so its foot is a little wider than 2.4 mm
+    let far = 0.0f64
+    for p in duct.points { if p.z.abs() < 1e-9 && p.x.abs() < 1e-6 { far = far.max(p.y) } }
+    let rolled = fillet(sharp, sharp.edges_at([v3(0.0, far, 0.0)])?, 1.0)?
+    // a quarter of the round of 2 mm
+    assert sound(rolled) && rolled.euler() == 0 && near(rolled.volume() - sharp.volume(), fill / 4.0, 0.15 * fill)
+}
+
+/// Builds a tube around a corner of 45 degrees and measures its wall from the full shape
+fn corner_wall(outline: Loop, move options: SweepOptions) -> (f64, f64) fails { ShapeError, FeatureError, InspectError } {
+    let path = Wire.lines([ORIGIN, v3(0.0, 0.0, 40.0), v3(30.0, 0.0, 70.0)])?
+    let profile = Profile.new(outline.clone())?
+    let tube = sweep(profile.clone(), path, options)?
+    assert sound(tube) && tube.euler() == 0
+    let full = sweep(profile, path, SweepOptions { wall: .Solid, ..options })?
+    let ends = [Plane.named(.Xy)?, wall_level(v3(30.0, 0.0, 70.0), v3(1.0, 0.0, 1.0))?]
+    wall_range(tube, full, ends, 2.0)?
+}
+
+test "a wall that grows or shrinks around a sharp corner keeps its thickness" {
+    for outline in [Loop.circle(8.0)?, Loop.rectangle(16.0, 12.0)?, Loop.rounded_rectangle(16.0, 12.0, 3.0)?] {
+        for end in [0.6f64, 1.6] {
+            let (least, most) = corner_wall(outline, .{ up: Y_AXIS, size: .To(end), wall: .Inside(1.5) })?
+            // around the outside of the corner it goes on to a sharp edge
+            assert least > 1.49 && most < 1.5 / std.f64.cos(std.f64.PI / 8.0) + 0.03
+            assert corner_wall(outline, .{ up: Y_AXIS, size: .To(end), wall: .Outside(1.5) })?.0 > 1.49
+        }
+    }
+}
+
+test "a wall that turns around a sharp corner is nowhere too thin" {
+    for outline in [Loop.circle(8.0)?, Loop.rectangle(16.0, 12.0)?] {
+        let (least, most) = corner_wall(outline, .{ up: Y_AXIS, twist: .Total(40.0), wall: .Inside(1.5) })?
+        assert least > 1.485 && most < 1.65
+    }
+}

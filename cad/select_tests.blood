@@ -4,7 +4,7 @@ namespace cad
 fn face_kinds(t: Topology) -> [u64; 5] {
     let n = [0u64, 0, 0, 0, 0]
     for f in t.faces() {
-        n[match f.surface() { .Flat { .. } => 0, .Cylinder { .. } => 1, .Cone { .. } => 2, .Sphere { .. } => 3, .Torus { .. } | .Free | .Unknown { .. } => 4 }] += 1
+        n[match f.surface() { .Flat { .. } => 0, .Cylinder { .. } => 1, .Cone { .. } => 2, .Sphere { .. } => 3, .Torus { .. } | .Turned { .. } | .Free | .Unknown { .. } => 4 }] += 1
     }
     n
 }

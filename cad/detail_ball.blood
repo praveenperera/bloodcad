@@ -3,8 +3,8 @@ namespace cad
 /// The surface of a ball with a drawing on it. Each point keeps its distance and its direction from the place
 ///
 /// `out` leads from the center to the place, `right` and `up` are the axes of the drawing there. `side` is 1
-/// for a ball and -1 for a hollow
-@derive(Copy) struct BallShape { center: V3, out: V3, right: V3, up: V3, radius: f64, side: f64 }
+/// for a ball and -1 for a hollow. `axis` is the upright direction that was asked for
+@derive(Copy) struct BallShape { center: V3, out: V3, right: V3, up: V3, axis: Direction, radius: f64, side: f64 }
 
 /// How far around a ball a drawing may reach from its place, in radians
 ///
@@ -19,7 +19,7 @@ fn BallShape.at(center: V3, radius: f64, hollow: bool, at: V3, up: Direction) ->
     if !(level.len() > 1e-6) { fail .NoDirection }
     let side: f64 = if hollow { -1.0 } else { 1.0 }
     let along = level.unit()
-    BallShape { center, out, right: along.cross(out).times(side), up: along, radius, side }
+    BallShape { center, out, right: along.cross(out).times(side), up: along, axis: up, radius, side }
 }
 
 /// The direction from the center to a point of the drawing
@@ -158,5 +158,26 @@ fn BallShape.wrap(b: BallShape, drawing: Profile, low: f64, high: f64, tolerance
     let kept: Vec<FaceNumber> = [f for f in order]
     for i in 2..cone.face_count() { kept.push(FaceNumber { index: i }.behind(shell)) }
     let faces = part.faces.renumbered(kept)
-    Solid { faces, ..part }
+    part.with_faces(faces)
+}
+
+/// The ball as a half circle around the axis that is upright at the place
+fn BallShape.turned(b: BallShape) -> TurnedShape fails { DetailError } {
+    let place = b.axis.v.dot(b.out)
+    let away = b.out.minus(b.axis.v.times(place))
+    if !(away.len() * b.radius > LEAST_SKIN_RADIUS) { fail .NoDirection }
+    let (u, v) = (v2(b.radius, 0.0), v2(0.0, b.radius))
+    let (low, high) = (v2(0.0, -b.radius), v2(0.0, b.radius))
+    let half = Curve.Arc { from: low, to: high, center: v2(0.0, 0.0), u, v, start: -std.f64.PI / 2.0, sweep: std.f64.PI }
+    let line = (if b.side > 0.0 { half } else { half.reversed() }).turned_line(0.0)
+    // the way along the curve from its start to the place
+    let start = b.radius * (std.f64.PI / 2.0 + b.side * std.f64.asin(std.f64.clamp(place, -1.0, 1.0)))
+    let own = (line[0].s - start, line[line.len() - 1].s - start)
+    let out = away.unit()
+    TurnedShape {
+        through: b.center, out, around: b.axis.v.cross(out), up: b.axis.v, radius: b.radius * away.len(),
+        line: [TurnedSpot { s: p.s - start, ..p } for p in line], bends: line_bends(line), own, lap: .None,
+        surface: .Sphere { center: b.center, radius: b.radius, hollow: b.side < 0.0 },
+        turn: Affine2 { x: v2(b.side, 0.0), y: v2(0.0, b.side), origin: v2(0.0, 0.0) },
+    }
 }

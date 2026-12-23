@@ -13,8 +13,12 @@ test "free surfaces keep to their spots as walls, blocks and filled solids" {
 test "a sheet that folds back is refused with the place of the fold" {
     let d = Dice.new(28)
     let s = free_shape(.Sheet, mut d)?
-    let e = (try s.down_to(cad.Plane.named(.Xy, -60.0)?, cad.Tolerance.new(FREE_CHORD, 20.0)?)).err()
-    assert e is .Some(.Pinched { x, y, z }) && cad.v3(x + 0.749, y - 2.841, z - 1.966).len() < 0.001
+    let floor = cad.Plane.named(.Xy, -60.0)?
+    let e = (try s.down_to(floor, cad.Tolerance.new(FREE_CHORD, 20.0)?)).err()
+    assert e is .Some(.Overhang { x, y, z }) && cad.v3(x + 0.749, y - 2.841, z - 1.966).len() < 0.001
+    // so fine that the fold alone asks for too many pieces
+    let fine = (try s.down_to(floor, cad.Tolerance.new(0.001, 20.0)?)).err()
+    assert fine is .Some(.Pinched { x, y, z }) && cad.v3(x + 0.749, y - 2.841, z - 1.966).len() < 0.001
 }
 
 test "patches go through their points and carry on what is around them" {
@@ -26,3 +30,21 @@ test "patches go through their points and carry on what is around them" {
     }
     assert solids >= 14
 }
+
+fn sound_lofts(seeds: [u64]) -> u64 {
+    let solids: u64 = 0
+    for seed in seeds {
+        let v = loft_judge(seed)
+        assert v.faults.len() == 0
+        solids += v.solids
+    }
+    solids
+}
+
+test "lofts keep to their outlines and guides and leave them as told" {
+    // the guides of 65 come into a round tip from the side, and 391 has a rib that overhangs as seen from its tip
+    assert sound_lofts([7, 65, 391]) == 4
+}
+
+// guides and round corners give 524 very uneven columns around its tip
+test "uneven columns do not cross at a tip" { assert sound_lofts([524]) == 1 }

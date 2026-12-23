@@ -1,8 +1,8 @@
 # Text
 
-`Font.draw` turns a text into flat areas, and `Drawing.extrude` raises them
-to a solid that `union` adds to a part or `cut` takes out of it. The areas are a
-[drawing](drawings.md), so offsets, sheets and sweeps take them too.
+`Font.draw` converts text into flat 2D regions, and `Drawing.extrude` raises them
+into a solid that `union` adds to a part or `cut` subtracts from it. The result is a
+[drawing](drawings.md), so offsets, sheets, and sweeps work on it too.
 
 ```blood
 let font = cad.Font.parse(std.sys.Fs.read("Inter-Bold.ttf")?)?
@@ -21,25 +21,26 @@ For a name around a knob or in a hole, see [surface-detail.md](surface-detail.md
 
 ## Sizes
 
-`size` is the size of the font in mm, as in brepjs, and not the height of a
-letter. Capitals of most fonts reach about 0.7 of it. `Font.metrics` gives the
-heights that hold for every text, and `Font.measure` the width of one.
+`size` is the font's em-size in mm (matching brepjs), not the cap height.
+Capitals in most fonts reach about 0.7 of `size`. `Font.metrics` returns font-wide
+vertical metrics, and `Font.measure` measures the width of a specific string.
 
-For letters of an exact height, ask the font for the size:
+For letters of an exact height, ask the font for the corresponding size:
 
 ```blood
 let size = font.size_for_capitals(10.0)?          // H is 10 mm high, and so are B and X
 let sign = font.draw("BOX 8", .{ size, round_letters: .Level })?
 ```
 
-O, S and 8 come out a little taller than B and X, by 0.3 mm here, half of it below the
-baseline. Fonts do that because round letters would look too small otherwise.
-`round_letters: .Level` stretches them to the height of the flat ones. Accents and tails
-stay as they are.
+O, S, and 8 print slightly taller than B and X (by 0.3 mm here, half of it below the
+baseline) because fonts add overshoot so round letters do not look visually smaller.
+`round_letters: .Level` scales them to match flat letters' height while leaving accents and descenders
+unchanged.
 
-For a nozzle of 0.4 mm, strokes and gaps need at least 0.4 mm. Bold letters
-without serifs, such as Inter Bold, need a size of about 7 mm for that. Two
-lines per stroke hold better, so 10 mm and more is a good start.
+For a 0.4 mm nozzle, gaps need to be at least 0.4 mm and strokes 0.5 mm: with many
+profiles, OrcaSlicer leaves out long raised strokes that are not wider than its line of
+0.42 to 0.45 mm. Bold sans-serif letters such as Inter Bold need a size of about 9 mm for
+that; two lines per stroke print more reliably, which takes about 15 mm.
 
 ## Strokes and gaps
 
@@ -92,40 +93,38 @@ let size = font.size_for_capitals(start)?
 let bold = font.draw(text, .{ size, round_letters: .Level, letter_spacing: 2.0 * by })?.offset(by)?
 ```
 
-An offset rounds the outer corners, and joints can get thicker by more than the strokes. So
-measure `bold` again, also its holes, which get smaller.
+An offset rounds outer corners, and junctions can thicken faster than straight strokes.
+Measure `bold` again afterward, including its counters, which shrink.
 
 ## Fonts
 
 TTF and OTF files work, with TrueType or CFF outlines. Kerning comes from the
-GPOS table, by its rules for Latin, or from the older `kern` table when there is
-no other. Text in other scripts gets the same rules. A variable font gives its
+GPOS table (using its Latin rules) or falls back to the older `kern` table.
+Other scripts use the same rules. Variable fonts render at their
 default style.
 
 These are refused with an error:
 
-- WOFF, WOFF2 and collections (TTC), CFF2 outlines, and CFF glyphs that calculate
-  or that put accents on
-  letters by character codes
+- WOFF, WOFF2, and font collections (TTC), CFF2 outlines, and CFF glyphs that use
+  computed expressions or deprecated seac accents by character code
 - Characters without a glyph, tabs, and other control characters
-- Scripts whose letters join, stack or run from right to left, such as Arabic,
-  Hebrew and Devanagari, and accents that stand on their own. Type é as one
-  character
+- Scripts whose letters join, stack, or run right to left, such as Arabic,
+  Hebrew, and Devanagari, as well as standalone combining marks (use precomposed é)
 
-There are no ligatures, as in brepjs.
+There are no ligatures, matching brepjs.
 
-Fonts are treated as hostile input. Every offset and count is checked, and
-there are limits on nesting, points and steps.
+Fonts are treated as untrusted input. Every offset and count is bounds-checked, with
+hard limits on nesting, points, and steps.
 
 ## Areas
 
-Letters are filled where their contours wind around a place, so parts of a
-letter that overlap become one area. Points lie on a grid of 0.00006 mm. Where
-parts touch in a single point, they come apart by 0.004 mm, because a solid
-cannot have an edge with four walls. Areas thinner than about 0.001 mm are
+Letters are filled by contour winding, so overlapping parts of a
+letter merge into one region. Points snap to a 0.00006 mm grid. Where
+regions touch at a single vertex, they are separated by 0.004 mm, because a manifold solid
+cannot have a non-manifold edge shared by four walls. Regions thinner than about 0.001 mm are
 dropped.
 
-Curves become straight lines within the `tolerance` of the text, 0.01 mm unless
-you say otherwise. A gap below 0.0001 mm is refused, because points on the grid
-cannot keep it, and so is a curve that needs more than 10,000 lines. Bends
-within 0.0005 mm stay corners. Letters may reach 8,000 mm from the origin.
+Curves become straight segments within the text's `tolerance` (0.01 mm by
+default). Gaps below 0.0001 mm are refused because the grid cannot
+preserve them, as is any curve needing more than 10,000 segments. Bends
+within 0.0005 mm stay sharp corners. Letters may extend up to 8,000 mm from the origin.

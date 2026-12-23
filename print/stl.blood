@@ -10,12 +10,12 @@ priv fn read_stl(bytes: [u8]) -> Traced fails { Error } {
         fail problem(.BadMesh, "mesh", "its length does not fit the $count triangles that it states$hint")
     }
     if count.to_u64() > MAX_TRIANGLES { fail problem(.TooLarge, "mesh", "it has more than $MAX_TRIANGLES triangles") }
-    let points: Vec<Point> = []
+    let points: Vec<cad.V3> = []
     let triangles: Vec<[u32; 3]> = []
     for t in 0..count {
         for i in 0..3u64 {
             let at = 84 + t.to_u64() * 50 + 12 + i * 12
-            points.push(Point { x: number_at(bytes, at), y: number_at(bytes, at + 4), z: number_at(bytes, at + 8) })
+            points.push(cad.v3(number_at(bytes, at), number_at(bytes, at + 4), number_at(bytes, at + 8)))
         }
         triangles.push([3 * t, 3 * t + 1, 3 * t + 2])
     }
@@ -30,12 +30,12 @@ pub fn Mesh.to_stl(m: Mesh) -> Vec<u8> {
     out.push_u32_le(m.triangles.len().to_u32())
     for t in m.triangles {
         let n = normal(m, t)
-        push_position(mut out, times(n, 1.0 / dot(n, n).sqrt()))
+        push_position(mut out, n.times(1.0 / n.dot(n).sqrt()))
         for i in 0..3u64 { push_position(mut out, corner(m, t, i)) }
         out.push_u16_le(0)
     }
     std.bytes.Bytes.into_vec(move out)
 }
-priv fn push_position(mut out: std.bytes.Bytes, p: Point) {
+priv fn push_position(mut out: std.bytes.Bytes, p: cad.V3) {
     for x in [p.x, p.y, p.z] { out.push_u32_le(std.f32.to_bits(x.to_f32())) }
 }

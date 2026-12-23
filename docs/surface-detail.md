@@ -1,10 +1,10 @@
 # Detail on curved faces
 
-`Solid.raised`, `Solid.engraved` and `Solid.pierced` put a flat drawing on a cylinder,
-a cone, a ball or a flat face, such as a name around a knob or a slot in a tube. The
-drawing can be a text or any `Drawing` through `profiles()`. On a cylinder and a cone it
-bends like a sheet of paper, so lengths on the surface are those of the drawing. The
-depth is measured square to the surface everywhere.
+`Solid.raised`, `Solid.engraved`, and `Solid.pierced` apply a flat drawing to a cylinder,
+cone, sphere, flat face, or any other face that `revolve` makes, such as a label around a
+knob or a slot in a tube. The drawing can be text or any `Drawing` via `profiles()`. On
+cylinders and cones it wraps like a sheet of paper, so lengths along the surface match the
+drawing. Depth is measured perpendicular to the surface everywhere.
 
 ```blood
 let knob = cad.cylinder(18.0, 10.0)?
@@ -35,14 +35,14 @@ let vented = tube.pierced(slot.profiles(), front)?
 let boss = tube.raised(cad.Loop.circle(4.0)?.drawing()?.profiles(), front, 2.0)?
 ```
 
-The hole has the size of the drawing on the surface and goes in square to it. So it gets
-narrower on the way into a tube, by 3 of 15 mm here. For a screw, cut a `cylinder` instead,
-whose sides stay parallel. An area with a hole in it leaves a loose piece.
+The hole matches the drawing's dimensions on the surface and projects inward perpendicular to it, so it
+narrows as it passes through a tube wall (by 3 of 15 mm here). For a screw hole, subtract a `cylinder` instead
+to keep parallel walls. A drawing with a hole inside it leaves an isolated island.
 
 ## Cones
 
-An unrolled cone is a slice of a ring. A straight line of text leaves the edge of
-the part on it and climbs. `Skin.bend` gives the radius that keeps the line level:
+An unrolled cone is a sector of an annulus, so straight text climbs away from the edge
+of the part. `Skin.bend` returns the bend radius that keeps the baseline level:
 
 ```blood
 let slope = knob.skin_at(cad.v3(0.0, -16.0, 14.7), cad.Z_AXIS)?
@@ -54,10 +54,10 @@ through the place, so do not center a bent text with `centered`.
 
 ## Balls
 
-No flat drawing fits a ball without stretching. On a ball each point keeps its distance
-and its direction from the place, and lines across get shorter: by 4% at half a radius
-from the place, and by a fifth at 1.13 radii. A drawing that goes farther is refused as
-`TooSteep`. The depth is even, and the walls are square to the ball:
+No flat drawing maps onto a sphere without distortion. On a sphere, each point keeps its distance
+and direction from the origin point, while transverse distances shrink: by 4% at half a radius
+from the origin, and by a fifth at 1.13 radii. A drawing extending farther is refused with
+`TooSteep`. Depth stays uniform, and side walls stay perpendicular to the sphere:
 
 ```blood
 let ball = cad.sphere(20.0)?
@@ -66,11 +66,41 @@ let star = cad.Loop.polysides(9.0, 5, -2.5)?.drawing()?
 let starred = ball.engraved(star.profiles(), top, 1.0)?
 ```
 
+## Barrels, rings and vases
+
+A turned face that bulges or narrows takes drawings too. Lengths up and down along the
+face are true, and so are those around it at the height of the place. Where the part is
+wider, the drawing gets as much wider, and where it is narrower, it gets narrower. A
+drawing that reaches a place where this is more than a factor of 1.25 is refused as
+`TooSteep`. The depth is even, square to the face:
+
+```blood
+let side = cad.Path.start(cad.v2(0.0, 0.0))?
+side.line_to(cad.v2(15.0, 0.0))?
+side.cubic_to(cad.v2(19.0, 6.0), cad.v2(24.0, 12.0), cad.v2(24.0, 22.0))?
+side.cubic_to(cad.v2(24.0, 34.0), cad.v2(14.0, 36.0), cad.v2(14.0, 48.0))?
+side.line_to(cad.v2(0.0, 48.0))?
+let vase = cad.revolve(cad.Profile.new(side.close()?)?)?
+// the belly is at a height of 22 mm, and the place belongs to one of the two curves
+let belly = vase.skin_at(cad.v3(0.0, -24.0, 21.0), cad.Z_AXIS)?
+let name = font.draw("VASE", .{ size: 11.0, align: .Center })?.centered()?
+let named = vase.raised(name.profiles(), belly, 1.0)?
+// 20 mm farther up, where the neck begins
+let neck = vase.skin_at(belly.place(cad.v2(0.0, 20.0)), cad.Z_AXIS)?
+let rough = named.gripped(neck, .{ pattern: .Diamond(30.0), pitch: 2.5, depth: 0.7, length: 10.0 })?
+```
+
+The drawing may run over the edge to the next face if both run around the same axis and go
+on into each other without a corner, as the two curves of this vase do. The raised or
+engraved face then has no single shape, and is `Free`. A drawing on a cylinder goes on over
+its smooth neighbors too, and so does a grip on any round face. On a cone and a ball a drawing
+bends in its own way, so it has to stay on that face.
+
 ## Free shapes
 
-`Solid.raised_along` and `Solid.engraved_along` project a drawing along the normal of a
-plane, and move the surface below it in that direction. This works on any surface that
-leans little enough, also on a ball:
+`Solid.raised_along` and `Solid.engraved_along` project a drawing along a plane's
+normal and offset the underlying surface in that direction. This works on any surface that
+is not too steep, including spheres:
 
 ```blood
 let front = cad.Plane.named(.Xz, 40.0)?
@@ -81,6 +111,42 @@ let done = ball.raised_along(name.profiles(), front, 1.0)?
 Where the surface leans, the drawing gets longer by `longest_stretch` at most, and
 the detail gets thinner. `least_depth` is its smallest thickness square to the surface.
 A stretch above 1.25 is refused, unless you allow more.
+
+## Inlays in a second material
+
+`Solid.inlaid` and `Solid.inlaid_along` lay a drawing into a part as a piece of its own, for
+a soft pad or letters in another color. One call gives the body and the inlay. They share one
+surface, so there is no gap between them and no overlap, and together they look like the part.
+The inlay ends flush with the surface and has the same depth everywhere, square to it. A lip
+under the surface keeps it in the body:
+
+```blood
+// a handle, 34 x 26 mm wide in the middle and slimmer at the ends
+let cuts: Vec<cad.Section> = []
+for i in 0..=8u64 {
+    let z = 10.0 * i.to_f64()
+    let slim = (z - 40.0) * (z - 40.0) / 500.0
+    cuts.push(cad.Section.at_height(cad.Profile.new(cad.Loop.ellipse(17.0 - slim, 13.0 - slim)?)?, z))
+}
+let handle = cad.loft_shaped(cuts, .{ ruled: false })?
+let front = cad.Plane.new(cad.v3(0.0, -30.0, 40.0), cad.X_AXIS, cad.Y_AXIS.reversed())?
+let pad = cad.Loop.rounded_rectangle(14.0, 50.0, 4.0)?.drawing()?
+// 3 mm deep. From 1.8 mm below the surface it is 1 mm wider all around
+let soft = handle.inlaid_along(pad, front, 3.0, .Some(cad.InlayLip { width: 1.0, below: 1.8 }))?
+```
+
+- `inlaid` takes a place from `skin_at`, as `engraved` does. Its sides go in square to the
+  surface, so an inlay in a round part gets narrower on the way in.
+- `inlaid_along` projects the drawing along the normal of a plane, as `engraved_along` does. Its
+  sides go straight back, so from the front it keeps the outline of the drawing. It also goes over
+  edges between faces that lean by less than the stretch it allows. The depth is measured from
+  each face, and both floors meet in a sharp corner. Under a valley that corner lies farther from
+  the edge than the depth, by 15% for two slopes of 30 degrees. On a cone with a tip narrower
+  than the inlay is deep, use `inlaid`, as `inlaid_along` says `TooDeep` there.
+- A lip must not cut a piece of the body loose, such as the middle of a small ring. That is
+  refused as `Loose`. A narrower lip helps.
+- Print both as bodies of one part, each with its own filament, as
+  [printing.md](printing.md#several-filaments) shows.
 
 ## Drawings that follow the edge
 
@@ -106,7 +172,9 @@ straight lines between the points of the part.
 
 `Path.on_skin` and `Loop.on_skin` lay a path on the surface as a wire, for a rib or a
 groove along it. A slanted line around a cylinder becomes a helix, also for many turns.
-`Skin.place` gives a single point, also at a height over the surface:
+`Skin.place` gives a single point, also at a height over the surface. A path on a
+cylinder, a cone or a ball stays on that surface past the end of the face, as if it went on. It does
+not follow a smooth neighbor as a drawing can:
 
 ```blood
 let rod = cad.cylinder(10.0, 30.0)?
@@ -121,8 +189,8 @@ let above = around.place(cad.v2(5.0, 0.0), 2.0)
 
 ## Grips
 
-`Solid.gripped` cuts grooves into a band around a cylinder or a cone, such as a knob,
-or into the wall of a hole:
+`Solid.gripped` cuts grooves into a band around a cylinder, a cone, a ball or any
+other turned face, such as a knob, or into the wall of a hole:
 
 ```blood
 let side = knob.skin_at(cad.v3(0.0, -18.0, 17.0), cad.Z_AXIS)?
@@ -138,9 +206,12 @@ let grip = knob.gripped(side, .{ pattern: .Diamond(30.0), pitch: 2.0, depth: 0.6
 
 - The pattern closes around the part, so a whole number of grooves has to fit.
   `Grip` tells the number, and the pitch and lean that came out.
+- On a cone, a barrel or a ball the pitch changes with the distance from the axis.
+  `narrowest_pitch` and `widest_pitch` tell how much. The depth stays even.
+- On a ball the grooves run around the axis that the skin points along.
 - `length` is the whole band, with the place in its middle. At each end the grooves
   get shallower and narrower over 1 mm, or over the length in `.RunOut(3.0)`.
-- With `high: .Open`, the grooves run through the upper end of the part. Make the band
+- With `high: .Open`, the grooves run straight through the upper end of the part. Make the band
   reach a little past it. `low` is the other end.
 - Nothing stands out, so the part still fits where it did. The crests lie about
   0.03 mm below the old surface. `Grip.crest` tells how far.
@@ -158,21 +229,25 @@ let t = knob.raised_texture(map, side, .{ span: .Around(8), height: 12.0, relief
 // t.solid, t.cell, t.triangles, t.overhang
 ```
 
-- `.Width(20.0)` makes a patch on a flat, cylindrical or conical face. `.Around(8)` goes
-  around a cylinder with 8 copies, which fit if the left edge of the map fits its right edge.
-- `cell` is the resolution, 0.4 mm if you name none. Finer parts of the map are averaged, and
-  `Texture.cell` tells the size that came out.
-- `most_triangles` limits the textured face, to 200,000 if you name none. A larger one is
-  refused as `TooFine`, so take larger cells.
-- The whole texture stays at least 0.01 mm off the old surface, and a little more on a round
-  one, so its lowest places are not flush with it. `Texture.margin` tells how far.
-- Pictures can have up to 16 million pixels. Color and transparency are refused. Of 16 bits
-  per pixel, the upper 8 count.
+- `.Width(20.0)` creates a patch on a flat, cylindrical, or conical face. `.Around(8)` wraps
+  around a cylinder with 8 tiled copies, which join seamlessly if the map's left and right edges match.
+- `cell` sets the resolution (0.4 mm by default). Finer map details are averaged, and
+  `Texture.cell` reports the resulting cell size.
+- `most_triangles` caps the textured face at 200,000 triangles by default; exceeding it fails
+  with `TooFine`, so increase `cell`.
+- The entire texture stays at least 0.01 mm proud of the original surface (slightly more on a curved
+  surface) so its lowest points are never flush with it. `Texture.margin` reports the offset.
+- `read_height_map(png, .Brightness)` converts a color image by luminance, and
+  `.Red`, `.Green`, or `.Blue` reads a single channel. Without a channel mode, color images fail with
+  `NotGray`, since color images usually do not encode height. In a photo, brighter regions become
+  higher and shadows become dents.
+- Images must be PNG files of up to 16 million pixels (convert photos to PNG first). Transparent
+  pixels are refused. For 16-bit channels and alpha values, only the upper 8 bits are used.
 
 ## What a nozzle can print
 
-`Nozzle` tells before you print whether a detail survives a line of 0.4 mm in layers
-of 0.2 mm, or of another size with `Nozzle.new`:
+`Nozzle` checks before printing whether a detail will survive a 0.4 mm line width and
+0.2 mm layers (or custom sizes via `Nozzle.new`):
 
 ```blood
 let nozzle = cad.Nozzle.standard()
@@ -206,19 +281,20 @@ Errors about a drawing carry the place on the part where it does not fit, in mm.
 
 | `DetailError` | Meaning |
 | --- | --- |
-| `OverlapsItself(place)` | The drawing is longer than one turn. `Skin.turn_length` tells how long that is |
-| `AreasMeet(place)` | Two areas overlap, or meet when they bend |
-| `TooDeep(place)` | The detail reaches the axis or the center of the part. For `pierced`, there is material as far as the axis |
-| `ThroughWall` | The cut is as deep as the `wall` that you named, or deeper |
-| `OffFace(place)` | The drawing runs over an edge, a hole or under a step, or the cut comes out on the other side. In a coarse hole, also a height that stays below the facets |
-| `Blocked(place)` | More material lies over the place, or close behind the wall of a hole, and the cut would hit it |
-| `TooSteep(place)` | The surface leans too much for a projection, or a drawing goes too far around a ball |
-| `CannotUnroll` | A ring or a free shape. Project instead. Also a grip, a texture or an unrolled edge of a ball |
-| `AcrossCut` | The edge of a face winds back and forth across the line where it is cut open. Another place moves that line |
-| `CannotClose` | A grip on a flat face, or a texture around a cone |
-| `BadTexture` | A height map with uneven rows or numbers outside 0 to 1, or a texture without a size |
-| `BadPitch`, `BadBand`, `BadLean` | Fewer than 6 grooves, run-outs longer than the band, or a lean outside 5 to 85 degrees |
-| `NoFace`, `NoDirection` | The place is not on one face, or "up" points out of it |
+| `OverlapsItself(place)` | The drawing exceeds one full wrap. `Skin.turn_length` returns the circumference |
+| `AreasMeet(place)` | Two regions overlap, or collide once wrapped |
+| `TooDeep(place)` | The feature reaches the axis or center of the part, or a freeform surface bends too sharply or ends too early for an inlay of that depth. For `pierced`, solid material extends all the way to the axis |
+| `ThroughWall` | The cut reaches or exceeds the specified `wall` thickness |
+| `OffFace(place)` | The drawing crosses an edge, hole, or step, or exits the opposite side. On a coarse hole, this can also happen if the height stays below the chordal facets |
+| `Blocked(place)` | Extra material lies over the region or closely behind a hole wall where the cut would hit it |
+| `Loose(place)` | The lip of an inlay cuts a piece out of the body |
+| `TooSteep(place)` | The surface slopes too steeply for projection, the drawing wraps too far around a sphere, or it reaches a place on a turned face that is 1.25 times wider or narrower |
+| `CannotUnroll` | A freeform surface (project instead), or a texture or unrolled edge on a sphere or a bulging face |
+| `AcrossCut` | The face boundary winds back and forth across the unwrap seam. Choosing another origin point moves that seam |
+| `CannotClose` | A grip on a flat face, or a wrapped texture on a cone |
+| `BadTexture` | A height map with uneven rows or values outside 0 to 1, or a texture with no size |
+| `BadPitch`, `BadBand`, `BadLean` | Fewer than 6 grooves, run-outs longer than the band, or an angle outside 5 to 85 degrees |
+| `NoFace`, `NoDirection` | The point does not lie on a single face, or "up" points off the surface |
 
 A grip with an `Open` end is not checked for holes and steps below it.
 
@@ -228,6 +304,6 @@ does not know how thick it should be.
 ## Faces
 
 The outer face of raised areas and the floor of engraved ones know their surface: a
-cylinder, cone or ball, moved by the depth. `END_FACE` and `START_FACE` number them
+cylinder, cone, ball or turned curve, moved by the depth. `END_FACE` and `START_FACE` number them
 for each area, counted behind the faces of the part. The floor of a grip is
 `START_FACE` too, but has no exact surface.

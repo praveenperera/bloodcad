@@ -30,7 +30,7 @@ pub fn Solid.edges_at(s: Solid, places: [V3]) -> ChosenEdges fails { FeatureErro
         let sharp = false
         for h in 0..s.corners.len() {
             if h > s.pair[h] || s.is_level(h) { continue }
-            let smooth = s.is_smooth(h)
+            let smooth = s.runs_on(h)
             let gap = edge_gap2(at, at, s.corner(h), s.corner(after(h))).sqrt()
             if gap >= (if smooth { PICK } else { PICK_EDGE }) || sharp && smooth { continue }
             if smooth && s.is_seam(h) { continue }
@@ -64,11 +64,17 @@ fn Solid.is_level(s: Solid, h: u64) -> bool { s.is_smooth(h) && s.bulge(h).abs()
 /// The triangles of the flat face around one
 fn Solid.facet(s: Solid, first: u64) -> Vec<u64> {
     let out: Vec<u64> = [first]
+    // a list over the whole solid would cost more than most faces have triangles
+    let seen: Set<u64> = Set.new()
+    seen.insert(first)
     let next: u64 = 0
     while next < out.len() {
         let t = out[next]
         next += 1
-        for k in (3 * t)..(3 * t + 3) { if s.is_level(k) && !out.contains(s.pair[k] / 3) { out.push(s.pair[k] / 3) } }
+        for k in (3 * t)..(3 * t + 3) {
+            let beside = s.pair[k] / 3
+            if s.is_level(k) && seen.insert(beside) { out.push(beside) }
+        }
     }
     out
 }
@@ -83,6 +89,8 @@ fn Solid.sag(s: Solid, h: u64, width: f64) -> f64 { width * s.bulge(h).abs() / 8
 fn Solid.is_seam(s: Solid, h: u64) -> bool {
     let from = s.corner(h)
     let (one, other) = (s.faces.of[h / 3], s.faces.of[s.pair[h] / 3])
+    // no need to look for the nearest place on the curve
+    if one == other && s.faces.surfaces[one.index] is .Turned { .. } { return true }
     let middle = midway(from, s.corner(after(h)))
     if s.faces.surfaces[one.index].outward_beside(middle) is .Some(a) && s.faces.surfaces[other.index].outward_beside(middle) is .Some(b) {
         return one == other || a.cross(b).len() < FLAT_EDGE && a.dot(b) > 0.0
@@ -106,13 +114,24 @@ fn Surface.outward_beside(s: Surface, p: V3) -> Option<V3> {
         .Cylinder { axis, hollow, .. } => (squared(p.minus(axis.through), axis.direction.v), hollow)
         .Cone { axis, degrees, hollow } => {
             let angle = degrees * std.f64.PI / 180.0
-            let away = squared(p.minus(axis.through), axis.direction.v).unit()
+            let from = squared(p.minus(axis.through), axis.direction.v)
+            // the tip points in no direction of its own
+            if from.len() < 1e-9 { return .None }
+            let away = from.unit()
             (away.times(std.f64.cos(angle)).minus(axis.direction.v.times(std.f64.sin(angle))), hollow)
         }
         .Sphere { center, hollow, .. } => (p.minus(center), hollow)
         .Torus { axis, ring_radius, hollow, .. } => {
             let from = p.minus(axis.through)
             (from.minus(squared(from, axis.direction.v).unit().times(ring_radius)), hollow)
+        }
+        .Turned { axis, curve, .. } => {
+            let place = axis.seen(p)
+            let away = squared(p.minus(axis.through), axis.direction.v)
+            let out = curve.heading(curve.nearest(place).t).on_right()
+            // on the axis itself all ways lead away from it
+            if place.x < 1e-9 && out.x.abs() > 1e-6 { return .None }
+            (axis.direction.v.times(out.y).plus(if place.x < 1e-9 { ORIGIN } else { away.unit().times(out.x) }), false)
         }
         .Free | .Unknown { .. } => return .None
     }
@@ -134,12 +153,14 @@ fn Solid.gap_to_round(s: Solid, at: V3, along: V3, least: f64) -> f64 {
     }
     let facet = s.facet(best)
     let most = least
-    for t in facet { for h in (3 * t)..(3 * t + 3) {
-        if s.is_level(h) || !s.is_smooth(h) { continue }
+    // a flat face with sharp edges only, such as a plate full of holes, has none of these
+    let bends: Vec<u64> = []
+    for t in facet { for h in (3 * t)..(3 * t + 3) { if s.is_smooth(h) && !s.is_level(h) { bends.push(h) } } }
+    for h in bends {
         for o in facet { for k in (3 * o)..(3 * o + 3) {
             most = most.max(s.sag(h, s.corner(k).minus(s.corner(h)).cross(s.along(h)).len()))
         } }
-    } }
+    }
     most / s.normal(best).unit().dot(along).abs().max(0.1)
 }
 

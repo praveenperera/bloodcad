@@ -4,7 +4,7 @@ Answers to what comes up in most parts. The test suite builds every function her
 
 ## Many holes at once
 
-Draw them all, and cut once. A plate with 100 holes took 3 seconds this way, and more than 40 with a cut for each
+Draw them all and cut once. A plate with 100 holes took 3 seconds this way, compared with more than 40 seconds using a separate cut for each
 hole. The holes may overlap:
 
 ```blood
@@ -19,12 +19,12 @@ fn perforated() -> cad.Solid fails { cad.ShapeError, cad.DrawingError } {
 }
 ```
 
-One drawing holds 500,000 points, which is about 10,000 round holes of 3 to 5 mm. More fail with `TooManyPoints`, which
-names the count and the limit. Then draw each hole with fewer sides: `cad.Loop.polysides(2.5, 16)?` in place of the
-circle has its 16 corners on it.
+One drawing holds up to 500,000 points, which is about 10,000 round holes of 3 to 5 mm. Exceeding that fails with `TooManyPoints`, which
+reports the count and limit. To fit more, draw each hole with fewer sides: `cad.Loop.polysides(2.5, 16)?` instead of a
+circle puts 16 vertices around it.
 
-In a honeycomb, each row moves by half a step against the one before, and the rows are closer together than the holes in
-a row. With a circle in place of the six sides, the same loop gives staggered round holes:
+In a honeycomb, each row shifts by half a step from the previous one, and rows are closer together than holes within
+a row. Replacing the hexagons with circles in the same loop produces staggered round holes:
 
 ```blood
 /// A disk of 60 mm with 19 six-sided holes, 8 mm between their flat sides and 1.6 mm of material between them
@@ -56,9 +56,9 @@ fn slotted() -> cad.Solid fails { cad.ShapeError, cad.DrawingError } {
 
 ## A part that finds its faces at every size
 
-A model often needs a face that an earlier step made: to round where a wall meets a plate, or to put a peg on that wall. Give
-each feature a name while it is a solid of its own, and ask for the face by that name. It is the same face when the width,
-the number of holes or the corners change:
+A model often needs a face from an earlier step, such as rounding where a wall meets a plate or mounting a peg on that wall. Give
+each feature a name while it is still its own solid, then look up the face by that name. It stays the same face when the width,
+hole count, or corner radius changes:
 
 ```blood
 /// A bracket: a plate with a row of holes, a wall with a rounded foot, and a peg on the wall
@@ -83,13 +83,13 @@ fn bracket(width: f64, holes: u64, corner: f64) -> cad.Solid fails { cad.ShapeEr
 }
 ```
 
-With a corner of 0 the plate has 4 sides in place of 8. `cad.feature("plate").side(0, 8)` then fails with `OtherSides`, and leads to
-no other side. [inspect.md](inspect.md#names) says what else a name can answer.
+With a corner of 0, the plate has 4 sides instead of 8. `cad.feature("plate").side(0, 8)` then fails with `OtherSides` rather than
+silently matching another side. [inspect.md](inspect.md#names) lists what else named faces can do.
 
 ## A round part
 
-`revolve` turns one half of the cross section around the z axis. In the drawing, x is the distance from that axis and y
-the height, so no point may have an x below zero:
+`revolve` rotates half a cross-section around the z axis. In the drawing, x is the distance from that axis and y is
+the height, so no point may have a negative x:
 
 ```blood
 /// A sleeve with a hole of 12 mm that narrows from 20 mm at the bottom to 16 mm at the top
@@ -99,8 +99,8 @@ fn sleeve() -> cad.Solid fails { cad.ShapeError } {
 }
 ```
 
-Start at x = 0 for a part without a hole. `Sheet.revolve` turns a drawing around any other axis. A `Path` draws a half with
-round sides:
+Start at x = 0 for a solid part without a hole. `Sheet.revolve` revolves a drawing around any other axis. A `Path` draws a half-profile with
+curved sides:
 
 ```blood
 /// A peg of 20 mm with half a ball on top, 15 mm high
@@ -118,8 +118,8 @@ fn peg() -> cad.Solid fails { cad.ShapeError } {
 
 ## A bevel or a round on one end only
 
-`extrude_beveled` bevels both ends. For one end, extrude without a bevel and then take the edges of that end. One point
-picks a whole rim when the outline has no sharp corners, as in a circle or a rounded rectangle:
+`extrude_beveled` bevels both ends. For one end only, extrude plain and then chamfer the edges on that end. One point
+picks the entire rim when the outline has no sharp corners, as with a circle or rounded rectangle:
 
 ```blood
 /// A disk of 36 x 14 mm with a bevel of 1.5 mm around its top
@@ -129,12 +129,12 @@ fn capped() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
 }
 ```
 
-With sharp corners, give a point on each side of the outline. `fillet` rounds the same way. Cut grooves and holes
-afterwards, so that the bevel does not have to follow them.
+With sharp corners, pass a point on each side of the outline. `fillet` works the same way. Cut grooves and holes
+afterward so the bevel does not have to follow them.
 
 ## A screw hole from the top
 
-`at` is the mouth of the hole, and `axis` the way that the drill moves. From the top that is downward:
+`at` is the mouth of the hole, and `axis` is the drill direction. From the top, that points downward:
 
 ```blood
 /// A plate with a hole for a flat head screw of 4 mm
@@ -147,15 +147,15 @@ fn countersunk() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
 }
 ```
 
-The hole goes all the way through. `depth: .Some(4.0)` ends it earlier. For a cap screw, take
+The hole goes all the way through; `depth: .Some(4.0)` makes it blind. For a cap screw, use
 `.Counterbore { radius, depth }`.
 
 ## Finer curves
 
-The default is finer than a printer can show, so it is right for nearly all parts. The facets of a round face lie up to
-0.01 mm inside of the true curve. When the request gives **exact sizes**, keep them and give a finer tolerance to each
-call that makes a curve. Extra material would make the part wrong. Only when a wall is a **minimum**, you may instead ask
-for 0.02 mm more:
+The default is finer than a printer can reproduce, so it works for nearly all parts. The facets of a curved face lie up to
+0.01 mm inside the true curve. When a request gives **exact sizes**, keep those numbers and pass a finer tolerance to each
+call that creates a curve; adding extra material would distort the part. Only when a wall is a **minimum** may you instead add
+0.02 mm:
 
 ```blood
 /// A tube whose wall of 0.8 mm comes out at most 0.002 mm thinner
@@ -184,25 +184,30 @@ build/measure out/bitstand/parts/stand.stl --faces
 ```
 size: 109.6 x 18.95 x 25 mm, from (-54.8, -9.475, 0) to (54.8, 9.475, 25)
 flat, faces (0, 0, -1), middle (0, 0, 0), 2069.1137 mm2
-outer round, radius 3 mm, axis through (51.8, 6.475, 12.5) along (0, 0, 1), 117.7257 mm2
+outer round, radius 3 mm, axis through (51.8, 6.475, 0) along (0, 0, 1), 117.7257 mm2
 ```
 
-`--faces` lists each face: how high a floor lies, the radius of holes and rounded corners, where their axes are, and the
-angle of a cone. A second file adds the distance between both parts, or how much material they share. Take both from
-`assembled/`, where every part lies in its place in the finished object. In `parts/` they lie the way they print.
+`--faces` lists each face: floor heights, hole and corner radii, axis locations, and cone
+angles. Passing a second file adds the distance between both parts, or how much material they share. Take both files from
+`assembled/`, where parts sit in their assembled positions; in `parts/` they are oriented for printing.
 
-To see what a part from somebody else consists of, take `--features`. It lists holes, slots, pockets, bosses, rounds and chamfers:
+To see what a part from someone else consists of, use `--features`. It lists holes, slots, pockets, bosses, rounds and
+chamfers:
+
+```sh
+build/measure out/bitstand/parts/stand.stl --features
+```
 
 ```
-1: hole, 3.2 mm, through, 6 mm long, at (10, 10, 6) along -z
-2: hole, 5 mm, through, 6 mm long, at (40, 10, 6) along -z
+8: hole, 6.95 mm, blind, 23 mm deep, flat floor, at (45.325, 0, 25) along -z
+9: round, radius 3 mm, 25 mm long, at (-53.921, -8.596, 12.5) along z
 ```
 
-`view PART.stl -o OUT.png --features` draws the same numbers into the picture. [inspect.md](inspect.md#features-of-a-part) tells how
-a program picks one of them, and what is not found.
+`view PART.stl -o OUT.png --features` draws the same numbers into the picture. [inspect.md](inspect.md#features-of-a-part)
+shows how a program picks one of them, and lists what is not found.
 
-When a request has many numbers, compare all of them in one run. `examples/facts` is a whole program that does so for the
-part of `examples/bracket`:
+When a request has many numbers, verify them all in one run. `examples/facts` is a complete program that checks the
+part from `examples/bracket`:
 
 ```sh
 blood build bracket.main --dev -o build/bracket
@@ -218,16 +223,16 @@ ok   thickness of the plate: 5.000, asked for 5.000
 ok   room around a screw of 4 mm: 0.249, asked for 0.250
 ```
 
-Copy it for a part of your own, and write the numbers of the request into the function `measured`. The exit status is 1
-when one of them is wrong:
+Copy it for your own part and put the requested numbers into `measured`. The exit status is 1
+when any check fails:
 
 ```sh
 cp -r examples/facts models/standfacts
 sed -i 's/facts/standfacts/g' models/standfacts/*.blood
 ```
 
-To take a number from the command line too, read it with `std.num.parse_f64(text)?`. It fails with `std.Malformed`
-when the text is no number. `examples/label` does so.
+To parse a number from the command line too, use `std.num.parse_f64(text)?`. It fails with `std.Malformed`
+when the text is not a number. `examples/label` shows this.
 
 | To find | The program shows |
 | --- | --- |
@@ -242,8 +247,8 @@ when the text is no number. `examples/label` does so.
 [inspect.md](inspect.md#measuring) lists what else can be measured. In a test, the same calls take
 `made.solid("stand")?` in place of a file: [models.md](models.md#test).
 
-`clearance` in a model checks the shortest gap between two parts. This also finds a lid that sits off center. It
-moves the lid by half of the gap to each side, which must leave the other half:
+`clearance` in a model checks the shortest gap between two parts. The helper below also catches an off-center lid by
+shifting it half a gap to each side and verifying the other half remains:
 
 ```blood
 /// Whether a lid has the same gap to a box on all four sides
@@ -258,23 +263,23 @@ fn has_even_gap(base: cad.Solid, lid: cad.Solid, gap: f64, lift: f64) -> bool fa
 }
 ```
 
-In a test, `has_even_gap(made.solid("base")?, made.solid("lid")?, 0.2, 2.0)?` asks it for the starter. With files, take
+In a test, `has_even_gap(made.solid("base")?, made.solid("lid")?, 0.2, 2.0)?` checks the starter model. For exported files, take
 both from `assembled/`.
 
-To see a number while you work, wrap it in `dbg(...)`, as in `let volume = dbg(part.volume())`, and run the test with
+To inspect a value while debugging, wrap it in `dbg(...)` (such as `let volume = dbg(part.volume())`) and run the test with
 `blood test bitstand --show-output`. There is no `print` function. A program writes text with
-`std.sys.Stdio.eprintln("...")`, and names `std.sys.Stdio` after `needs`.
+`std.sys.Stdio.eprintln("...")` and lists `std.sys.Stdio` after `needs`.
 
-A wall counts where two faces are within 30 degrees of parallel. Where two of them meet, as at the tip of a wedge or in the
-corner of a letter, the check says `a sharp edge`. It also names the thinnest wall between all faces that do not meet like that.
+A wall is measured where two faces are within 30 degrees of parallel. Where two faces meet directly, such as a wedge tip or the
+corner of a letter, the check reports `a sharp edge`. It also reports the thinnest wall across all faces that do not meet that way.
 
-The shortest way through can be a little shorter than this wall. The check measures from faces, and where two round
-passages cross, the nearest places are edges between facets: it said 2.505 mm for 2.5 mm. For the least wall
-between two holes, measure the two solids that cut them: `cad.closest_points(first, second).distance`.
+The shortest path through a solid can be slightly shorter than this wall measurement. The check measures from faces, and where two round
+passages cross, the nearest points lie on facet edges: it reported 2.505 mm for 2.5 mm. For the minimum wall
+between two holes, measure the two cutting solids directly: `cad.closest_points(first, second).distance`.
 
 ## Compare a curved surface with its true shape
 
-Write how far a point is from the true surface as a formula, and ask it for points all over the part:
+Express the distance from a point to the true surface as a formula, then evaluate it across points on the part:
 
 ```blood
 /// How far the surface of a part is from its true shape, where `off` is the distance of a point from that shape
@@ -301,14 +306,14 @@ fn off_pebble(p: cad.V3) -> f64 {
 }
 ```
 
-`farthest_off(part, { p => off_pebble(p) })` then gives the error in mm. For a ball with a radius of 10 mm around `middle`, the
-formula is `p.distance_to(middle) - 10.0`. For a rod along z with that radius, it is `(p.x * p.x + p.y * p.y).sqrt() - 10.0`, but only on
-its round face, so leave out points at its ends. Expect up to the tolerance on a rod, twice as much on a ball, which curves
-both ways, and up to 2.5 times as much [where rounds meet](features.md#accuracy).
+`farthest_off(part, { p => off_pebble(p) })` returns the error in mm. For a 10 mm radius sphere around `middle`, the
+formula is `p.distance_to(middle) - 10.0`. For a rod along z with that radius, it is `(p.x * p.x + p.y * p.y).sqrt() - 10.0`, on
+its cylindrical face only (excluding points at its ends). Expect up to the tolerance on a rod, twice as much on a sphere (which curves
+both ways), and up to 2.5 times as much [where rounds meet](features.md#accuracy).
 
 ## Measure a thread
 
-Needles along the axis show each turn of a thread as a piece:
+Thin needles parallel to the axis slice each turn of a thread into a separate segment:
 
 ```blood
 /// What a thread around the z axis measures, `radius` mm from that axis
@@ -351,30 +356,30 @@ fn thread_sizes(part: cad.Solid, radius: f64) -> Option<ThreadSizes> fails { cad
 }
 ```
 
-For a thread around a neck of 30 mm whose tooth is 1.5 mm high, `thread_sizes(part, 15.75)?` measures in the middle of the tooth.
-Ask close to the wall for the width of its foot, and close to the crest for the width there. Move the part first when
+For a thread around a 30 mm neck with a 1.5 mm tall tooth, `thread_sizes(part, 15.75)?` measures at mid-tooth.
+Sample near the wall for the root width, and near the crest for the crest width. Transform the part first if
 its axis is not the z axis.
 
 ## Is this overhang fine?
 
-`kit` warns, and names the place with the part turned the way it prints, when more than 1 mm² of it faces down within 40 degrees of level, since it cannot know what holds it.
-The first row that fits says what to do. These are common rules for PLA and a 0.4 mm nozzle, not tests of this project:
+`kit` warns—and reports the location in print orientation—when more than 1 mm² of a part faces downward within 40 degrees of horizontal, because it cannot know what supports it.
+The first matching row says what to do. These are common rules for PLA and a 0.4 mm nozzle, not tests of this project:
 
 | What hangs | What it needs |
 | --- | --- |
-| A round hole on its side, up to 8 mm wide | None. It sags a little, so give a screw 0.2 mm more room |
-| A round hole on its side, 8 to 20 mm wide | None if it may be rough and a little too low at the top. Else give it a roof at 45 degrees, as `teardrop` below does |
-| A round hole on its side, wider than 20 mm | A roof at 45 degrees, or supports |
-| A rounded edge or a barrel that lies on the bed, radius up to 5 mm | None. Each layer reaches out by less than 1 mm over the one below. The lowest millimeter gets rough. For a clean edge, bevel it at 45 degrees |
-| The same with a larger radius | Cut a flat with sides at 45 degrees below it, or use supports |
+| A horizontal round hole, up to 8 mm wide | None. It sags slightly, so give a screw 0.2 mm extra clearance |
+| A horizontal round hole, 8 to 20 mm wide | None if a rough, slightly flat top is acceptable. Otherwise add a 45-degree roof, as `teardrop` below does |
+| A horizontal round hole, wider than 20 mm | A 45-degree roof, or supports |
+| A rounded edge or barrel resting on the bed, radius up to 5 mm | None. Each layer extends less than 1 mm past the one below, though the bottom millimeter gets rough. For a clean edge, bevel at 45 degrees |
+| The same with a larger radius | Cut a flat with 45-degree sides below it, or use supports |
 | A ledge held at one side, up to 1 mm wide | None |
-| A ledge held at one side, 1 to 3 mm wide, such as the hook of a snap fit | Bevel its underside at 45 degrees. Left level, it droops |
-| A ledge held at one side, wider than 3 mm | Bevel it at 45 degrees, turn the part, or use supports |
-| A flat roof held at both ends or all around, up to 20 mm across, such as the end of a blind hole | None, it is a bridge. Its underside is rough |
-| A flat roof held at both ends or all around, wider than 20 mm | Supports, or turn the part |
-| A flat roof on separate points, such as the tips of a lattice | Join the points with beams first, so that the roof becomes bridges. Else use supports |
-| The underside of a thread, up to 60 degrees from upright and 1.5 mm wide | None. Each layer rests on most of the last. The underside gets rough. No print has shown this yet |
-| The ceiling of a sealed hollow | Supports cannot come out. Open the hollow, or make its ceiling a cone or an arch |
+| A ledge held at one side, 1 to 3 mm wide, such as a snap-fit hook | Bevel its underside at 45 degrees. Left horizontal, it droops |
+| A ledge held at one side, wider than 3 mm | Bevel it at 45 degrees, reorient the part, or use supports |
+| A flat roof supported at both ends or all around, up to 20 mm across, such as the end of a blind hole | None, it prints as a bridge. Its underside is rough |
+| A flat roof supported at both ends or all around, wider than 20 mm | Supports, or reorient the part |
+| A flat roof on separate points, such as lattice tips | Connect the points with beams first so the roof becomes bridges. Otherwise use supports |
+| The underside of a thread, up to 60 degrees from vertical and 1.5 mm wide | None. Each layer rests on most of the previous one, though the underside gets rough. No print has shown this yet |
+| The ceiling of a sealed hollow | Supports cannot be removed. Open the hollow, or make its ceiling a cone or arch |
 
 ```blood
 /// A block with a hole of 14 mm on its side that prints without supports
@@ -389,23 +394,23 @@ fn teardrop() -> cad.Solid fails { cad.ShapeError, cad.DrawingError } {
 }
 ```
 
-When it is fine, say so in the model, with a little more than the area that the warning names. Then a new overhang still
-shows: `design.part("bracket", solid, .{ most_overhang: .Some(60.0) })?`. Tell the person what you accepted.
+When an overhang is acceptable, record it in the model with slightly more than the warned area so any new overhang still
+shows up: `design.part("bracket", solid, .{ most_overhang: .Some(60.0) })?`. Tell the person what you accepted.
 
-When `check` adds a `tip` for the part, that way up needs far less support, so try it first.
+When `check` prints a `tip` for the part, that orientation needs far less support, so try it first.
 
-When it needs supports, tell the person to switch them on for that part in OrcaSlicer: choose the part, open the tab
-"Support" and tick "Enable support". They are off in the usual profiles, and no file of BloodCAD switches them on.
+When a part needs supports, tell the person to enable them for that part in OrcaSlicer: select the part, open the
+"Support" tab, and tick "Enable support". Supports are off in default profiles, and no BloodCAD file enables them.
 
 ## What to do about mid-air
 
-`mid-air` names an edge or a point that starts with nothing below it, such as the lowest edge of a bar whose sides lean 45
-degrees. The first line of it hangs in the air. It is no overhang, or one of at most 1 mm² such as a blunted tip, so OrcaSlicer
-neither warns nor adds supports.
+`mid-air` flags an edge or point starting with nothing below it, such as the bottom edge of a bar whose sides lean at 45
+degrees. Its first printed line hangs in the air. Because it is not an overhang (or is at most 1 mm², like a blunted tip), OrcaSlicer
+neither warns nor generates supports.
 
 | What starts in the air | What to do |
 | --- | --- |
-| An edge between two posts, up to about 20 mm | It may print as a bridge, but a line on a sharp edge has little to hold on to. A flat of 1 mm along the edge helps, and then counts as an overhang |
-| An edge or a point with a free end | Turn the part, reach it with a slope from the part or the bed, or paint a support there in OrcaSlicer |
+| An edge between two posts, up to about 20 mm | It may print as a bridge, though a line on a sharp edge has little to anchor to. A 1 mm flat along the edge helps, and then counts as an overhang |
+| An edge or point with a free end | Reorient the part, connect it with a slope from the part or bed, or paint a support there in OrcaSlicer |
 
-When it is fine, say so with `most_mid_air: .Some(1)`. These are common rules too, not tests of this project.
+When it is acceptable, record it with `most_mid_air: .Some(1)`. These are common rules too, not tests of this project.

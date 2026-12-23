@@ -39,7 +39,7 @@ fn ShapeNet.fit_of(net: ShapeNet, points: [V3], surface: Surface, i: u64, within
 fn Surface.is_hollow(s: Surface) -> bool {
     match s {
         .Cylinder { hollow, .. } | .Cone { hollow, .. } | .Sphere { hollow, .. } | .Torus { hollow, .. } => hollow
-        .Flat { .. } | .Free | .Unknown { .. } => false
+        .Flat { .. } | .Turned { .. } | .Free | .Unknown { .. } => false
     }
 }
 

@@ -2,12 +2,12 @@
 Package {
     name: "read_back"
     entry: "read_back.main"
-    caps: [.Fs, .Stdio, .Env]
+    caps: [.Fs, .Stdio, .Env, .Scheduler]
     deps: [
-        Dep { name: "cad", source: .Path { path: "../../cad" } }
+        Dep { name: "cad", source: .Path { path: "../../cad" }, caps: [.Scheduler] }
         Dep { name: "files", source: .Path { path: "../../files" } }
         Dep { name: "print", source: .Path { path: "../../print" } }
         Dep { name: "bassinet", source: .Path { path: "../../examples/bassinet" } }
-        Dep { name: "ladder", source: .Path { path: "../../models/ladder" } }
+        Dep { name: "ladder", source: .Path { path: "../../models/ladder" }, caps: [.Scheduler] }
     ]
 }

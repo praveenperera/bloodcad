@@ -14,14 +14,20 @@ pub fn offset(s: Solid, distance: f64, tolerance: Tolerance = Tolerance.standard
 
 /// Makes a plate of the given thickness out of faces, on their outside or for a negative thickness inside
 ///
-/// Sharp edges between the faces are rounded on the far side
+/// Sharp edges between the faces are rounded on the far side. Fails with `TooLarge` when a plate inside would come
+/// out of the solid on the other side or into a hollow, or when one cannot keep its thickness
 pub fn thicken(s: Solid, faces: ChosenFaces, thickness: f64, tolerance: Tolerance = Tolerance.standard()) -> Solid
 fails { FeatureError } {
+    s.plate(faces, thickness, tolerance, .Plate)?
+}
+
+/// The layer over some faces without the solid, as a `Plate` or a `Tool`
+fn Solid.plate(s: Solid, faces: ChosenFaces, thickness: f64, tolerance: Tolerance, what: LayerUse) -> Solid fails { FeatureError } {
     let kept: Vec<bool> = Vec.filled(s.triangle_count(), false)
     for t in core(try faces.triangles_on(s))? { kept[t] = true }
     let l = Layer.checked(s, kept.clone(), if thickness > 0.0 { 1.0 } else { -1.0 }, thickness.abs(), tolerance)?
     // the plate stands on the faces alone: other faces do not trim it
-    let made = Layer { skin: 0.0, ..l }.made_into(.Plate)?
+    let made = Layer { skin: 0.0, ..l }.made_into(what)?
     let faces = Faces { names: s.faces.names_gone(), ..made.faces.clone() }
     Solid { faces, ..made }
 }

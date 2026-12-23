@@ -179,7 +179,7 @@ pub fn Topology.curvature_at(t: Topology, f: Face, p: V3) -> Curvature fails { I
             let across = bend_of(tube_radius, hollow)
             if around.abs() > across.abs() { Curvature { most: around, least: across } } else { Curvature { most: across, least: around } }
         }
-        .Free | .Unknown { .. } => { fail .UnknownCurve }
+        .Turned { .. } | .Free | .Unknown { .. } => { fail .UnknownCurve }
     }
 }
 

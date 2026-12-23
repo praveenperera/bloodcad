@@ -109,9 +109,9 @@ fn lattice_panel() -> Vec<Piece> fails { cad.ShapeError, cad.FeatureError } {
     for i in 0..16u64 {
         let middle = cad.v3(6.0 + 12.0 * (i % 4).to_f64(), 6.0 + 12.0 * (i / 4).to_f64(), 10.0)
         for way in [cad.v3(6.0, 6.0, 8.0), cad.v3(-6.0, 6.0, 8.0), cad.v3(6.0, -6.0, 8.0), cad.v3(-6.0, -6.0, 8.0)] {
-            // the ends reach 3 mm past the middle of each strut's foot, and what sticks out is cut off
-            let length = 2.0 * way.len() + 6.0
-            struts.push(cad.cylinder(1.2, length, .{ at: middle, axis: cad.Direction.new(way)?, centered: true })?)
+            // the ends reach about 3 mm past the middle of each strut's foot, and what sticks out is cut off
+            let reach = way.times(1.25)
+            struts.push(cad.rod(middle.minus(reach), middle.plus(reach), 1.2)?)
         }
     }
     let core = cad.intersect(cad.join_all(struts)?, cad.box(size, size, 18.0, .Corner(cad.v3(0.0, 0.0, 1.0)))?)?

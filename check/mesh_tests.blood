@@ -27,6 +27,7 @@ test "clean solid reports its measures" {
         let r = Mesh.parse(file(wedge(0.0, 6.0)))?.report()
         assert r.is_clean() && r.volume == 36.0 && r.parts == 1 && r.euler == 2 && r.triangles == 4
         assert r.high.x == 6.0 && r.low.z == 0.0
+        std.test.assert_eq("shown", std.text.show(Mesh.parse(file(wedge(0.0, 6.0)))?), "Mesh(4 triangles from (0.0000, 0.0000, 0.0000) to (6.0000, 6.0000, 6.0000))")
     }
 }
 
@@ -268,5 +269,62 @@ test "the order of the triangles does not matter" {
         let turned = [corners[corners.len() - 1 - i] for i in 0..corners.len()]
         let last = Mesh.parse(file(nine(points, turned)))?.report()
         assert first.folded == last.folded && first.folded > 0
+    }
+}
+
+/// The twelve triangles of a box
+fn brick(low: [f64; 3], high: [f64; 3]) -> Vec<[f64; 9]> {
+    let p: Vec<[f64; 3]> = []
+    for z in [low[2], high[2]] { for (x, y) in [(low[0], low[1]), (high[0], low[1]), (high[0], high[1]), (low[0], high[1])] { p.push([x, y, z]) } }
+    let faces: [[u64; 3]; 12] = [
+        [0, 2, 1], [0, 3, 2], [4, 5, 6], [4, 6, 7], [0, 1, 5], [0, 5, 4], [1, 2, 6], [1, 6, 5], [2, 3, 7], [2, 7, 6], [3, 0, 4], [3, 4, 7],
+    ]
+    [[p[f[0]][0], p[f[0]][1], p[f[0]][2], p[f[1]][0], p[f[1]][1], p[f[1]][2], p[f[2]][0], p[f[2]][1], p[f[2]][2]] for f in faces]
+}
+
+/// The same triangles, turned about two axes and moved
+fn tilted(triangles: [[f64; 9]], by: f64) -> Vec<[f64; 9]> {
+    let (s, c) = std.f64.sin_cos(0.7)
+    let (t, d) = std.f64.sin_cos(0.4)
+    [{
+        let out = f
+        for k in 0..3 {
+            let (x, y, z) = (f[3 * k], f[3 * k + 1], f[3 * k + 2])
+            let (u, v) = (c * x - s * y, s * x + c * y)
+            out[3 * k] = u + by
+            out[3 * k + 1] = d * v - t * z
+            out[3 * k + 2] = t * v + d * z
+        }
+        out
+    } for f in triangles]
+}
+
+test "bodies that overlap in line are found, and those that touch are not" {
+    provide { std.tasks.Tasks.Deterministic } {
+        let first = brick([0.0, 0.0, 0.0], [10.0, 10.0, 10.0])
+        // the second body, whether it overlaps the first, and what it is
+        let cases = [
+            (brick([9.0, 0.0, 0.0], [19.0, 10.0, 10.0]), true, "1 mm in line"),
+            (brick([9.99, 0.0, 0.0], [19.0, 10.0, 10.0]), true, "0.01 mm in line"),
+            (brick([5.0, 0.0, 5.0], [15.0, 10.0, 15.0]), true, "with two sides in line"),
+            (brick([2.0, 2.0, 5.0], [8.0, 8.0, 10.0]), true, "sunk into the first, flush with its top"),
+            (brick([10.0, 0.0, 0.0], [20.0, 10.0, 10.0]), false, "contact at a face"),
+            (brick([10.0, 3.0, 3.0], [20.0, 7.0, 7.0]), false, "contact at a part of a face"),
+            (brick([10.0, 10.0, 0.0], [20.0, 20.0, 10.0]), false, "contact at an edge"),
+            (brick([10.0, 10.0, 10.0], [20.0, 20.0, 20.0]), false, "contact at a corner"),
+            (brick([10.0, 5.0, 0.0], [20.0, 15.0, 10.0]), false, "contact at half of a face"),
+            (brick([10.01, 0.0, 0.0], [20.0, 10.0, 10.0]), false, "a gap of 0.01 mm"),
+        ]
+        for (second, is_bad, name) in cases {
+            let both = first.clone()
+            for f in second { both.push(f) }
+            for (turned, how) in [(both.clone(), "as modeled"), (tilted(both, 0.0), "turned"), (tilted(both, 600.0), "far away")] {
+                // two boxes with a common edge join four triangles there, which is a fault of its own
+                let r = Mesh.parse(file(turned))?.report()
+                if r.bad_edges > 0 { assert name == "contact at an edge" || name == "contact at a face"; continue }
+                if (r.crossing > 0) != is_bad { std.test.fail_msg("$name, $how: ${r.troubles()}") }
+                if is_bad { assert r.crossing_at.is_some() && r.troubles().contains(" pairs of its triangles cross, as at ") }
+            }
+        }
     }
 }

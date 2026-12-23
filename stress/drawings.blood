@@ -105,6 +105,17 @@ fn FlatVerdict.took(mut v: FlatVerdict, name: str, move got: Result<cad.Drawing,
     }
 }
 
+/// The same for what comes out of two drawings, where edges that nearly lie on each other may be refused
+fn FlatVerdict.took_mix(mut v: FlatVerdict, name: str, a: cad.Drawing, b: cad.Drawing, move got: Result<cad.Drawing, cad.DrawingError>) -> Option<cad.Drawing> {
+    if got is .Err(.Unclear(at)) {
+        if flat_gap(a, at) < 1e-4 && flat_gap(b, at) < 1e-4 {
+            v.refused.push(name.clone())
+            return .None
+        }
+    }
+    v.took(name, move got)
+}
+
 /// Builds a solid and has it checked by code that does not use the library
 fn FlatVerdict.build(mut v: FlatVerdict, name: str, d: cad.Drawing, height: f64) {
     let c = d.bounds().center()
@@ -149,7 +160,8 @@ fn flat_judge(family: Flat, seed: u64) -> FlatVerdict {
     let height = d.between(0.4, 10.0)
     let w = d.between(0.2, 0.9)
     let results = [
-        ("join", v.took("join", try a.join(b))), ("cut", v.took("cut", try a.cut(b))), ("common", v.took("common", try a.common(b))),
+        ("join", v.took_mix("join", a, b, try a.join(b))), ("cut", v.took_mix("cut", a, b, try a.cut(b))),
+        ("common", v.took_mix("common", a, b, try a.common(b))),
         ("grow", v.took("grow", try a.offset(w))), ("shrink", v.took("shrink", try a.offset(-w))),
         ("round", v.took_corners("round", try a.fillet(0.1))), ("bevel", v.took_corners("bevel", try a.chamfer(0.1))),
     ]
@@ -208,6 +220,8 @@ fn FlatVerdict.took_corners(mut v: FlatVerdict, name: str, move got: Result<cad.
     Drawings
     /// Pockets with leaning walls
     Pockets
+    /// The same with holes that get wider on the way down
+    WidePockets
 }
 
 struct FlatTally { faults: Vec<str>, cases: u64, refused: u64, samples: u64, solids: u64 }
@@ -215,7 +229,7 @@ struct FlatTally { faults: Vec<str>, cases: u64, refused: u64, samples: u64, sol
 fn flat_campaign(name: str, family: Flat, first: u64, count: u64, task: FlatTask = .Drawings) -> FlatTally {
     let t = FlatTally { faults: [], cases: count, refused: 0, samples: 0, solids: 0 }
     for seed in first..first + count {
-        let v = match task { .Drawings => flat_judge(family, seed), .Pockets => pocket_judge(family, seed) }
+        let v = match task { .Drawings => flat_judge(family, seed), .Pockets => pocket_judge(family, seed), .WidePockets => pocket_judge(family, seed, -1.0) }
         for f in v.faults { t.faults.push("$name $seed: $f") }
         t.refused += v.refused.len()
         t.samples += v.samples

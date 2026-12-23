@@ -23,6 +23,29 @@ test "the lamp of the docs swings" { assert example_faults("lamp", lamp()?, cad.
 test "the jar of the docs locks" { assert example_faults("jar", jar()?, cad.v3(38.12, 38.12, 12.0))? == "" }
 test "the bottle of the docs has its size" { assert example_faults("bottle", bottle()?, cad.v3(15.58, 15.58, 6.1))? == "" }
 
+test "the click box of the docs holds its plate" {
+    let (shell, plate) = click_box()?
+    assert flaws(shell)? == "" && flaws(plate)? == "" && shell.shell_count() == 1 && plate.shell_count() == 1
+    let gap = cad.closest_points(shell, plate).distance
+    assert gap > 0.199 && gap < 0.201
+    // 0.2 mm up and down, and 0.3 mm to the sides
+    for (along, play) in [(cad.Z_AXIS, 0.25f64), (cad.Z_AXIS.reversed(), 0.25), (cad.X_AXIS, 0.35), (cad.X_AXIS.reversed(), 0.35), (cad.Y_AXIS, 0.35), (cad.Y_AXIS.reversed(), 0.35)] {
+        let pull = cad.Motion.new(0.0, play)?.with_part("plate", plate, [])?.with_part("shell", shell, [.Slide { along, ratio: 1.0 }])?
+        assert pull.check()? is .Collides(_)
+    }
+}
+
+test "the long cover of the docs fits together" {
+    let made = long_cover()?
+    assert flaws(made.back)? == "" && flaws(made.front)? == "" && made.back.shell_count() == 1 && made.front.shell_count() == 1
+    let (back, front) = (made.back.bounds(), made.front.bounds())
+    assert (back.high.y - 190.0).abs() < 1e-6 && (front.low.y - 180.3).abs() < 1e-6 && (front.high.y - 360.0).abs() < 1e-6
+    // pi / 2 x (30^2 - 27^2) mm2 of wall, and pi / 2 x (28.3^2 - 27^2) of tongue
+    assert (made.back.volume() - std.f64.PI / 2.0 * (171.0 * 180.0 + 71.89 * 10.0)).abs() < 80.0
+    let gap = cad.closest_points(made.back, made.front).distance
+    assert gap > 0.18 && gap < 0.201
+}
+
 test "the blocks of the docs have room for what goes in" {
     // each pocket from above, and how much of its block is gone
     for (name, block, whole, gone) in [
@@ -32,8 +55,12 @@ test "the blocks of the docs have room for what goes in" {
         ("nut", nut_block()?, 4200.0, 244.5),
         // a round seat of 22.22 x 7 mm, 2.5 mm of a hole of 18.5 mm, and a small bevel
         ("bearing", wheel_mount()?, 14250.0, 3386.0),
+        // a pocket of 7.3 mm between its flats and 4.35 mm deep, and 6 mm of a hole of 4.32 mm
+        ("nut from behind", nut_foot()?, 4140.0, 288.7),
+        // half of a room of 22.22 x 7.2 mm, 2.4 mm and 0.5 mm of half a hole of 18.5 mm, and two holes of 3.4 mm
+        ("half of a bearing", axle_half()?, 7133.3, 2030.8),
     ] {
         let cut = whole - block.volume()
-        assert flaws(block)? == "" && (cut - gone).abs() < 0.01 * gone && block.bounds().low.z == 0.0
+        assert flaws(block)? == "" && (cut - gone).abs() < 0.01 * gone && block.bounds().low.z.abs() < 1e-9
     }
 }

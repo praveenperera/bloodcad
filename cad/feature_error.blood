@@ -16,7 +16,7 @@ namespace cad
     Mismatch
     /// The result would pass through itself, so the bend, twist, radius or wall does not fit
     Tangled
-    /// A radius, setback, wall or draft too large for the faces around it
+    /// A radius, setback, wall or draft too large for the faces around it, or wire too high for its coil
     TooLarge
     /// Edges that cannot be rounded or cut: flat ones, or outward and inward ones that meet badly
     BadEdge
@@ -33,8 +33,35 @@ namespace cad
     /// The axis of a hole leaves the solid at the mouth. Reverse the axis
     Backwards
     /// The mouth of a hole lies inside the solid, or the axis runs along the surface there. Put the mouth where
-    /// the drill enters
+    /// the drill enters. For a pipe, an open end lies inside another arm, so its own arm has to be longer
     Buried
+    /// Something reaches into the way from the side, so a part of the surface behind it cannot be seen from the start
+    Hidden
+    /// A path bends too tightly for the outline that follows it. All in mm
+    ///
+    /// `along` is the way from the start of the path to the bend. The outline reaches further to the inside of
+    /// the bend than its `radius`. A radius of `least` works, and so does a smaller outline
+    TightBend { along: f64, radius: f64, least: f64 }
+    /// A piece between two corners of a path, or between a corner and a stop of an outline, size or twist, is too
+    /// short for the miters or arcs at its ends. All in mm
+    ///
+    /// `along` is the way from the start of the path to the middle of the piece. It has to be longer than `least`
+    ShortPiece { along: f64, length: f64, least: f64 }
+    /// What follows a path runs into itself at these two places, in mm from the start of the path
+    MeetsItself { along: f64, other: f64 }
+    /// The outline has no room for this wall, `along` mm from the start of the path. Or the wall would close a neck
+    /// of it, and part the passage
+    NoRoom { along: f64, wall: f64 }
+    /// The wall cannot have this thickness everywhere, as the outline changes too fast `along` mm from the start
+    /// of the path
+    UnevenWall { along: f64, wall: f64 }
+    /// The coils of a spring are too close, in mm from the middle of one to the middle of the next
+    ///
+    /// The pitch has to be `least` or more. A greater length without a load, fewer turns or thinner wire do that
+    CoilsTouch { pitch: f64, least: f64 }
+    /// A smooth loft swells, dips or swings past its sections here, by so many mm. Add a section there, or allow it
+    /// with `bulge`. For a sweep it is the place on the path, seen before any size or twist
+    Bulges { x: f64, y: f64, z: f64, by: f64 }
 }
 
 /// Turns a refusal of the core into one of this area

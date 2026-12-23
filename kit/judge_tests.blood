@@ -359,8 +359,7 @@ test "poses take a part from how it was modeled to the bed and to its place" {
     let size = p.lying.bounds().size()
     assert size.x == 10.0 && size.y == 30.0 && size.z == 20.0 && p.lying.bounds().low.z == 0.0
     for i in 0..p.lying.points().len() {
-        let q = p.lying.points()[i]
-        let went = p.assemble.apply(print.Point { x: q.x, y: q.y, z: q.z })
+        let went = p.assemble.apply(p.lying.points()[i])
         let want = p.placed.points()[i]
         assert (went.x - want.x).abs() < 1e-9 && (went.y - want.y).abs() < 1e-9 && (went.z - want.z).abs() < 1e-9
     }

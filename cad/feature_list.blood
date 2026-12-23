@@ -171,7 +171,7 @@ fn FeatureSearch.add_holes(mut s: FeatureSearch, t: Topology, walls: [RoundWall]
     }
 }
 
-fn FeatureSearch.hole_end(s: FeatureSearch, t: Topology, w: RoundWall, seen: WallEnd, upper: bool) -> EndFind {
+fn FeatureSearch.hole_end(s: FeatureSearch, t: Topology, w: RoundWall, seen: BoreEnd, upper: bool) -> EndFind {
     let plain = EndFind { end: if seen.is_closed(t) { .Closed } else { .Open }, place: seen.place, faces: [] }
     let .Some(rim) = seen.longest(t, s.rims, w.faces) else { return plain }
     let next = t.faces[rim.other]
@@ -330,7 +330,7 @@ fn FeatureSearch.add_arcs(mut s: FeatureSearch, t: Topology, walls: [RoundWall])
 }
 
 /// Whether a boss grows out of something there, straight or over a round
-fn WallEnd.stands(w: WallEnd, t: Topology, rims: Rims, walls: [u64]) -> bool {
+fn BoreEnd.stands(w: BoreEnd, t: Topology, rims: Rims, walls: [u64]) -> bool {
     let .Some(r) = w.longest(t, rims, walls) else { return false }
     t.faces[r.other].surface is .Torus { hollow: true, .. } && r.smooth || w.is_closed(t) && !r.smooth
 }

@@ -16,6 +16,18 @@ test "drawings on a funnel take up what integrals along their outlines say" { as
 test "drawings on a hollow ball take up what integrals along their outlines say" { assert skins_hold(.Shell, 1) }
 test "more drawings on a hollow ball take up what integrals along their outlines say" { assert skins_hold(.Shell, 7) }
 
+test "drawings on barrels, waists and rings take up what integrals along their outlines say" { assert skins_hold(.Bulge, 1) && skins_hold(.Bulge, 7) }
+
+test "grips on barrels, waists and rings take what an integral says" {
+    let solids: u64 = 0
+    for seed in 1u64..6 {
+        let v = grip_judge(seed)
+        assert v.faults == []
+        solids += v.solids
+    }
+    assert solids >= 3
+}
+
 /// Thin frames and notches whose walls once crossed because neighbors bent to different sides
 test "drawings that were refused without need go on a tube" {
     for seed in [1025u64, 1031, 1041, 1153, 1650, 1658] {
@@ -23,3 +35,17 @@ test "drawings that were refused without need go on a tube" {
         assert v.faults == [] && v.refused == [] && v.solids == 1
     }
 }
+
+/// Inlays laid on a face and projected onto it, with a foot and without
+fn inlays_hold(first: u64) -> bool {
+    let (solids, faults): (u64, u64) = (0, 0)
+    for seed in first..(first + 6) {
+        let v = inlay_judge(seed)
+        solids += v.solids
+        faults += v.faults.len()
+    }
+    faults == 0 && solids >= 8
+}
+
+test "inlays fill their walls together with the body" { assert inlays_hold(1) }
+test "more inlays fill their walls together with the body" { assert inlays_hold(21) }
