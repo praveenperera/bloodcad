@@ -33,6 +33,11 @@ pub fn Made.checks(m: Made) -> [Check] {
         .Bad { checks } => checks.view_of()
     }
 }
+/// A part where it goes in the finished object, to measure it in a test
+pub fn Made.solid(m: Made, id: str) -> cad.Solid fails { Error } {
+    for l in m.pieces { if l.piece.id == id { return l.piece.placed.clone() } }
+    fail problem(.BadModel, quoted(id), "there is no such part. The model has ${std.text.join([l.piece.id.clone() for l in m.pieces], ", ")}")
+}
 /// The parts by plate, in the order of the files
 pub fn Made.parts(m: Made) -> Vec<PartFact> {
     [
