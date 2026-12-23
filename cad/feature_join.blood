@@ -183,7 +183,7 @@ pub fn Solid.section(s: Solid, on: Plane) -> Vec<Profile> fails { FeatureError }
     // seen against the normal of the cut face the outlines run the other way round, and mirror back
     let loops: Vec<Vec<V2>> = []
     for ring in half.rims(lies) { loops.push([on.to_local(p) for p in ring]) }
-    profiles_of(loops)?
+    section_profiles(loops)?
 }
 
 /// Sections at several planes, in the order of the planes. brepjs calls this `slice`
@@ -211,7 +211,7 @@ fn Solid.rims(s: Solid, marked: [bool]) -> Vec<Vec<V3>> {
 }
 
 /// Sorts loops into outlines and the holes inside of each. The direction of the loops does not matter
-fn profiles_of(loops: [Vec<V2>]) -> Vec<Profile> fails { FeatureError } {
+fn section_profiles(loops: [Vec<V2>]) -> Vec<Profile> fails { FeatureError } {
     let tidy: Vec<Vec<V2>> = []
     for l in loops {
         let straight = straightened(l)

@@ -94,9 +94,9 @@ fn share_breaks(sections: [Section], rings: [Vec<V2>]) -> Vec<Vec<V2>> {
         // start each ring at the point closest in direction to the start of the ring before
         let place = sections[k].place
         let last = turned[k - 1]
-        let hub = sections[k - 1].place.vector(middle_of(last))
+        let hub = sections[k - 1].place.vector(ring_middle(last))
         let want = sections[k - 1].place.vector(v3(last[0].x, last[0].y, 0.0)).minus(hub)
-        let own_hub = place.vector(middle_of(rings[k]))
+        let own_hub = place.vector(ring_middle(rings[k]))
         let best: u64 = 0
         let most = -std.f64.INFINITY
         for i in 0..rings[k].len() {
@@ -120,7 +120,7 @@ fn share_breaks(sections: [Section], rings: [Vec<V2>]) -> Vec<Vec<V2>> {
     [walk_polygon(turned[k], shares[k], stops) for k in 0..turned.len()]
 }
 
-fn middle_of(points: [V2]) -> V3 {
+fn ring_middle(points: [V2]) -> V3 {
     let sum = v2(0.0, 0.0)
     for p in points { sum = sum.plus(p) }
     let m = sum.times(1.0 / points.len().to_f64())
