@@ -164,6 +164,11 @@ fn ShapeNet.points_on(net: ShapeNet, points: [V3], surface: Surface, members: [u
         let ridges = net.ridges_on(surface, members, within)
         if ridges.len() >= 12 { return ridges }
     }
+    net.corners_on(points, surface, members, within)
+}
+
+/// The corners of some patches that lie on a surface, each once
+fn ShapeNet.corners_on(net: ShapeNet, points: [V3], surface: Surface, members: [u64], within: f64) -> Vec<V3> {
     let seen: Set<u64> = Set.new()
     let out: Vec<V3> = []
     for i in members { for v in net.patches[i].points {
