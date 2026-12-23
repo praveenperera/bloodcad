@@ -4,19 +4,38 @@
 
 #include <BRepLib_ToolTriangulatedShape.hxx>
 #include <BRepMesh_IncrementalMesh.hxx>
+#include <BRepTools.hxx>
 #include <BRep_Tool.hxx>
 #include <Poly_Triangulation.hxx>
+#include <Poly_TriangulationParameters.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopoDS.hxx>
 #include <gp_Trsf.hxx>
 
 #include <limits>
 
+namespace {
+
+// the mesher keeps finer triangles of an earlier call, and coarser ones if only their angle is too large
+bool meshed_like(const TopoDS_Shape& shape, double tolerance, double angle) {
+    for (TopExp_Explorer faces(shape, TopAbs_FACE); faces.More(); faces.Next()) {
+        TopLoc_Location location;
+        const Handle(Poly_Triangulation) mesh = BRep_Tool::Triangulation(TopoDS::Face(faces.Current()), location);
+        if (mesh.IsNull()) continue;
+        const Handle(Poly_TriangulationParameters) made = mesh->Parameters();
+        if (made.IsNull() || made->Deflection() != tolerance || made->Angle() != angle) return false;
+    }
+    return true;
+}
+
+} // namespace
+
 bc_status bc_mesh(bc_session* s, bc_shape handle, double tolerance, double angle) {
     return guard(s, [&] {
         positive(tolerance, "the mesh distance");
         positive(angle, "the mesh angle");
         const TopoDS_Shape& shape = s->any(handle);
+        if (!meshed_like(shape, tolerance, angle)) BRepTools::Clean(shape);
         BRepMesh_IncrementalMesh mesher(shape, tolerance, false, angle, false);
         std::vector<double> positions, normals;
         std::vector<uint32_t> corners, counts;

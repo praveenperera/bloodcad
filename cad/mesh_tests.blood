@@ -48,3 +48,18 @@ test "a mesh shares vertices and has outward normals" {
         assert refusal(try k.stl(k.sphere(1.0)?, MeshTolerance { distance: 0.1, angle: 0.0 / 0.0 })) == .Some(.BadInput)
     }
 }
+
+test "a mesh does not depend on earlier meshes" {
+    provide { Native } {
+        let k = Kernel.open()?
+        defer Kernel.close(move k)
+        let rough = MeshTolerance { distance: 1.0, angle: 1.5 }
+        let smooth = MeshTolerance { distance: 1.0, angle: 0.1 }
+        let ball = k.sphere(10.0)?
+        let first = k.stl(ball, rough)?
+        // an instance shares the geometry of the ball
+        let after = k.stl(k.translate(ball, at(0.0, 0.0, 0.0))?, smooth)?
+        assert after.len() > 10 * first.len() && after == k.stl(k.sphere(10.0)?, smooth)?
+        assert k.stl(ball, rough)? == first
+    }
+}
