@@ -50,6 +50,10 @@ A fillet is also `TooLarge` in the narrow side of a crotch, where a ball of that
 would cut back into its own fillet. On a 24 mm pipe with an 18 mm arm leaning
 45 degrees, 2 mm fits and 3 mm does not.
 
+On an inner edge between two solids that you joined yourself, [blend](fields.md#smooth-joins)
+may still work where the fillet is `TooLarge`. Call it with the two solids instead of
+`union`. It does not help on outer edges, or on edges within a single solid.
+
 ## Walls
 
 - `shell` leaves a wall inside the surface and opens the chosen faces. `hollow`

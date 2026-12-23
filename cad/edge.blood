@@ -18,7 +18,8 @@ namespace cad
 /// Outer edges lose material and inner edges gain some. An edge that goes on smoothly is rounded as a
 /// whole, also around the rim of a hole. Where three or more chosen edges meet, the ball rounds the
 /// corner between them. Fails with `TooLarge` when the round does not fit on its faces, and with
-/// `BadEdge` at corners that it cannot follow. A radius of 0 changes nothing
+/// `BadEdge` at corners that it cannot follow. `blend` may work instead of a round that is `TooLarge` on
+/// an inner edge, if it runs between two solids that are not joined yet. A radius of 0 changes nothing
 pub fn fillet(s: Solid, edges: ChosenEdges, radius: f64, tolerance: Tolerance = Tolerance.standard()) -> Solid
 fails { FeatureError } {
     if is_off(radius) { return unworked(s, edges)? }

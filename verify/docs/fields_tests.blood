@@ -24,6 +24,33 @@ test "a post on a plate gets a blend around its foot" {
     }
 }
 
+test "the top of a post beside a wall stays flat" {
+    provide { std.tasks.PoolTasks } {
+        // a post beside a taller wall: the seam is filled, the top of the post stays flat
+        let wall = cad.box(30.0, 4.0, 30.0)?
+        let post = cad.box(8.0, 10.0, 20.0, .Corner(cad.v3(11.0, 3.0, 0.0)))?
+        let part = cad.blend(wall, post, 2.0, .None, .Some(post.faces_at([cad.v3(15.0, 9.0, 20.0)])?))?
+        // a ball of 2 mm fills 0.8584 mm2 of each of the two upright corners, 20 mm high, and nothing on top
+        let filled = part.volume() - cad.union(wall, post)?.volume()
+        assert (filled - 2.0 * 20.0 * (4.0 - std.f64.PI)).abs() < 0.5
+    }
+}
+
+test "a blend works on a slanted arm where the fillet is too large" {
+    provide { std.tasks.PoolTasks } {
+        // the pipes of docs/features.md: 24 mm wide with an 18 mm arm that leans 45 degrees
+        let main = cad.cylinder(12.0, 80.0, .{ at: cad.v3(0.0, 0.0, -40.0) })?
+        let arm = cad.cylinder(9.0, 50.0, .{ axis: cad.Direction.new(cad.v3(1.0, 0.0, 1.0))? })?
+        let whole = cad.union(main, arm)?
+        // the low side of the seam, where the two pipes meet at the wide angle
+        let seam = whole.edges_at([cad.v3(12.0, 0.0, 12.0 - 9.0 * cad.v3(1.0, 1.0, 0.0).len())])?
+        assert (try cad.fillet(whole, seam, 2.0)) is .Ok(_)
+        assert (try cad.fillet(whole, seam, 3.0)) is .Err(.TooLarge)
+        let part = cad.blend(main, arm, 3.0)?
+        assert part.shell_count() == 1 && part.volume() > whole.volume() + 20.0
+    }
+}
+
 test "a pipe from a circle to an oval gets a wall from a grid" {
     provide { std.tasks.PoolTasks } {
         let stops = [
