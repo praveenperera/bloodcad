@@ -11,7 +11,7 @@ const UNTIL_WALL: f64 = 1e-6
 ///
 /// Fails with `Missed` if a part of the drawing passes beside the solid, with `Buried` if one starts in it or where the surface
 /// comes down to the drawing, and with `Hidden` if something stands in the way of only a part of it. `TooLarge` says that
-/// `into` goes through the material, that a gap takes all of the prism, or that it closes beside a step in the surface
+/// `into` goes through the material, that a gap takes all of the prism, or that it closes beside an upright face
 pub fn Sheet.extrude_to(s: Sheet, solid: Solid, into: f64 = 0.2, tolerance: Tolerance = Tolerance.standard()) -> Solid fails { FeatureError } {
     if !(into.abs() <= REACH) { fail .BadSize }
     let (way, start) = (s.plane.normal().vector(), s.plane.origin())
@@ -50,8 +50,6 @@ pub fn Sheet.extrude_to(s: Sheet, solid: Solid, into: f64 = 0.2, tolerance: Tole
             area += first.normal(t).len() / 2.0
         }
         if lean > UNTIL_WALL { least = least.min(low) }
-        // a wall that is not one of the prism is a step in the surface, and moving down opens no gap beside it
-        if into < 0.0 && lean.abs() <= UNTIL_WALL && first.faces.of[t].index % (whole.face_count() + solid.face_count()) >= whole.face_count() { fail .TooLarge }
     }
     // what is missing at the start lies in the material
     if area < whole.volume() / far * (1.0 - 1e-6) { fail .Buried }
@@ -71,6 +69,11 @@ pub fn Sheet.extrude_to(s: Sheet, solid: Solid, into: f64 = 0.2, tolerance: Tole
         // a volume would hide a thin end behind a long prism, so each corner of the rest has to be one of the way up to there
         let way_up = first.near_surface()
         for p in left.points { if way_up.distance_to(p) > 10.0 * SPECK { fail .TooLarge } }
+    } else {
+        // it may stand on the solid, but not touch it anywhere above that
+        let above = core(try Plane.new(start.plus(way.times((least + into).min(0.02) / 2.0)), s.plane.x(), s.plane.normal()))?
+        let .Some(rest) = out.halved(above)?.front else { fail .TooLarge }
+        if closest_points(rest, solid).distance <= 10.0 * SPECK { fail .TooLarge }
     }
     out
 }

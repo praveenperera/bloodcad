@@ -64,6 +64,16 @@ test "a prism without a single next surface is refused" {
     }
     // no gap beside the step of the ledge, and a roof that comes down to the start of the drawing
     assert declined(try Loop.circle(3.0)?.drawing()?.on(Plane.facing(v3(-2.0, 0.0, 0.0), Z_AXIS)?).extrude_to(ledge, -0.5)) == .Some(.TooLarge)
+    // a wall right beside the drawing closes it as well, and a gap that goes below the step stays open
+    let beside = union(roof, box(5.0, 20.0, 9.0, .Corner(v3(5.0, -10.0, 3.0)))?)?
+    assert declined(try Loop.rectangle(10.0, 4.0)?.drawing()?.on(Plane.named(.Xy)?).extrude_to(beside, -0.5)) == .Some(.TooLarge)
+    let high_ledge = union(box(20.0, 20.0, 2.0, .Corner(v3(-10.0, -10.0, 20.0)))?, box(12.0, 20.0, 7.0, .Corner(v3(-2.0, -10.0, 15.0)))?)?
+    let below = Loop.rectangle(6.0, 4.0)?.moved(Affine2.shift(-2.0, 0.0))?.drawing()?.on(Plane.named(.Xy)?).extrude_to(high_ledge, -6.0)?
+    // 3 x 4 mm that end at z = 14 and as much that ends at 9, 1 mm below the ledge
+    assert near(below.volume(), 276.0, 1e-3) && near(closest_points(below, high_ledge).distance, 1.0, 1e-6)
+    // standing on the floor of a room touches it only there
+    let room = cut(box(20.0, 20.0, 12.0, .Corner(v3(-10.0, -10.0, -1.0)))?, box(18.0, 18.0, 10.0, .Corner(v3(-9.0, -9.0, 0.0)))?)?
+    assert near(until_post(room, 3.0, ORIGIN, -0.5)?.bounds().high.z, 9.5, 1e-9)
     let slanted = Loop.polygon([v2(-5.0, 0.0), v2(5.0, 10.0), v2(5.0, 15.0), v2(-5.0, 15.0)])?.drawing()?.on(Plane.new(v3(0.0, 5.0, 0.0), X_AXIS, Y_AXIS.reversed())?).extrude(10.0)?
     assert declined(try Loop.rectangle(10.0, 4.0)?.drawing()?.on(Plane.named(.Xy)?).extrude_to(slanted, 0.0)) == .Some(.Buried)
     // a shelf from the side covers a part of the way
