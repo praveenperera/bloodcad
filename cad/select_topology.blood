@@ -12,9 +12,9 @@ namespace cad
 /// 4. The border between two faces is an edge. It ends at a corner, where three or more borders meet or
 ///    where it turns by more than 30 degrees
 ///
-/// Faces, edges and corners belong to the solid they came from. Every call that takes one refuses those
-/// of another solid with `Foreign`
-pub struct Topology { priv solid: Solid, priv of: Mark, priv faces: Vec<Face>, priv edges: Vec<Edge>,
+/// Faces, edges and corners belong to the solid and the `bend` they came from. Every call that takes one
+/// refuses those of another solid or another bend with `Foreign`
+pub struct Topology { priv solid: Solid, priv of: Grouping, priv faces: Vec<Face>, priv edges: Vec<Edge>,
     priv vertices: Vec<Vertex>, priv face_of: Vec<u64> }
 
 /// None, one or several answers, so that no caller takes the first of many by mistake
@@ -54,11 +54,13 @@ pub fn Found.all<T>(move f: Found<T>) -> Vec<T> fails { InspectError } {
 pub fn Solid.topology(s: Solid, bend: f64 = 15.0) -> Topology fails { InspectError } {
     if !(bend >= 0.0 && bend <= 60.0) { fail .BadNumber }
     // facets of exactly `bend` degrees come out a little more after rounding in a file
-    let faces = s.group_faces((bend + 0.01) * std.f64.PI / 180.0)
+    let turn = (bend + 0.01) * std.f64.PI / 180.0
+    let faces = s.group_faces(turn)
+    let of = s.grouping(turn)
     let face_of: Vec<u64> = Vec.filled(s.triangle_count(), 0u64)
     for f in faces { for t in f.triangles { face_of[t] = f.id } }
-    let (edges, vertices) = s.group_edges(faces, face_of)
-    Topology { solid: s.clone(), of: s.mark(), faces, edges, vertices, face_of }
+    let (edges, vertices) = s.group_edges(of, face_of)
+    Topology { solid: s.clone(), of, faces, edges, vertices, face_of }
 }
 
 /// All faces, in the order of their first triangle
@@ -153,7 +155,7 @@ pub fn Topology.pick_faces(t: Topology, faces: [Face]) -> ChosenFaces fails { In
         t.own_face(f)?
         for k in f.triangles { triangles.push(k) }
     }
-    ChosenFaces { of: t.of, triangles: sorted_once(move triangles) }
+    ChosenFaces { of: t.of.solid, triangles: sorted_once(move triangles) }
 }
 
 /// Several edges as one selection for operations such as rounding
@@ -164,7 +166,7 @@ pub fn Topology.pick_edges(t: Topology, edges: [Edge]) -> ChosenEdges fails { In
         t.own_edge(e)?
         for h in e.sides { sides.push(h) }
     }
-    ChosenEdges { of: t.of, sides: sorted_once(move sides) }
+    ChosenEdges { of: t.of.solid, sides: sorted_once(move sides) }
 }
 
 /// A closed walk around a face, with the face on its left. brepjs calls this a wire

@@ -236,3 +236,34 @@ test "large faces stay whole through the rounding of a file" {
         assert t.faces().len() == 3 && t.edges().len() == 2 && t.find_face(face_finder().cylinder())?.triangles().len() == s.triangle_count() - 2 * (s.triangle_count() / 4 - 1)
     }
 }
+
+test "faces, edges and corners of another grouping are foreign" {
+    let s = cylinder(3.0, 4.0)?
+    let (round, flat) = (s.topology()?, s.topology(0.0)?)
+    assert round.faces().len() == 3 && flat.faces().len() > 24
+    assert (try round.ends_of(flat.edges()[0])).err() == .Some(InspectError.Foreign)
+    assert (try round.edges_of(flat.faces()[0])).err() == .Some(InspectError.Foreign)
+    assert (try round.edges_at(flat.vertices()[0])).err() == .Some(InspectError.Foreign)
+    assert (try flat.find_faces(face_finder().among(round.faces()))).err() == .Some(InspectError.Foreign)
+    assert (try flat.find_edges(edge_finder().among(round.edges()))).err() == .Some(InspectError.Foreign)
+    assert !round.faces()[0].same(flat.faces()[0])
+    // the same bend on an equal solid is the same grouping
+    let again = cylinder(3.0, 4.0)?.topology()?
+    assert again.faces()[0].same(round.faces()[0]) && round.edges_of(again.faces()[0])?.count() == round.edges_of(round.faces()[0])?.count()
+    // a selection holds triangles, so it fits the solid whatever the bend was
+    let side = flat.face_matches(flat.faces()[0], face_finder())?
+    assert side && flat.faces()[0].chosen().triangles_on(s)?.len() > 0
+}
+
+test "a finder refuses a box with a corner that is no number" {
+    let t = cube(2.0, 0.0, 0.0, 0.0)?.topology()?
+    let far = v3(2.0, 2.0, 2.0)
+    for bad in [v3(std.f64.NAN, 0.0, 0.0), v3(0.0, std.f64.NAN, 0.0), v3(0.0, 0.0, std.f64.INFINITY)] {
+        for (a, b) in [(bad, far), (far, bad)] {
+            assert (try t.find_faces(face_finder().within(a, b))).err() == .Some(InspectError.BadNumber)
+            assert (try t.find_edges(edge_finder().within(a, b))).err() == .Some(InspectError.BadNumber)
+            assert (try t.find_vertices(vertex_finder().within(a, b))).err() == .Some(InspectError.BadNumber)
+        }
+    }
+    assert t.find_faces(face_finder().within(far, v3(-1.0, -1.0, -1.0)))?.count() == 6
+}

@@ -13,7 +13,7 @@ pub fn SketchCorner.index(c: SketchCorner) -> u64 { c.index }
 enum SketchCornerRule {
     At(V2)
     Distance { size: f64, from: V2 }
-    Within { low: V2, high: V2 }
+    Within { a: V2, b: V2 }
     Angle { size: f64, slack: f64 }
     Among(Vec<V2>)
     Any(Vec<CornerFinder>)
@@ -44,7 +44,7 @@ pub fn CornerFinder.at_distance(move f: CornerFinder, size: f64, from: V2 = V2 {
 }
 /// Corners in a rectangle, given by any two opposite corners. brepjs calls this `inBox`
 pub fn CornerFinder.within(move f: CornerFinder, a: V2, b: V2) -> CornerFinder {
-    f.with(.Within { low: v2(a.x.min(b.x), a.y.min(b.y)), high: v2(a.x.max(b.x), a.y.max(b.y)) })
+    f.with(.Within { a, b })
 }
 /// Corners with this angle inside the outline, in degrees from 0 to 360. brepjs calls this `ofAngle`
 ///
@@ -63,7 +63,7 @@ fn CornerFinder.check(f: CornerFinder) fails { InspectError } {
         match rule {
             .At(place) => { if !place.in_reach() { fail .BadNumber } }
             .Distance { size, from } => { if !finder_size(size) || !from.in_reach() { fail .BadNumber } }
-            .Within { low, high } => { if !low.in_reach() || !high.in_reach() { fail .BadNumber } }
+            .Within { a, b } => { if !a.in_reach() || !b.in_reach() { fail .BadNumber } }
             .Angle { size, slack } => { if !(size >= 0.0 && size <= 360.0) || !finder_size(slack) { fail .BadNumber } }
             .Among(places) => {
                 if places.len() == 0 { fail .Empty }
@@ -89,8 +89,8 @@ fn CornerFinder.fits(f: CornerFinder, c: SketchCorner) -> bool {
         match rule {
             .At(place) => c.at.minus(place).len() <= SKETCH_PLACE
             .Distance { size, from } => (c.at.minus(from).len() - size).abs() <= SKETCH_PLACE
-            .Within { low, high } => c.at.x >= low.x - SKETCH_PLACE && c.at.x <= high.x + SKETCH_PLACE
-                && c.at.y >= low.y - SKETCH_PLACE && c.at.y <= high.y + SKETCH_PLACE
+            .Within { a, b } => c.at.x >= a.x.min(b.x) - SKETCH_PLACE && c.at.x <= a.x.max(b.x) + SKETCH_PLACE
+                && c.at.y >= a.y.min(b.y) - SKETCH_PLACE && c.at.y <= a.y.max(b.y) + SKETCH_PLACE
             .Angle { size, slack } => (c.angle() - size).abs() <= slack
             .Among(places) => places.any { p => c.at.minus(p).len() <= SKETCH_PLACE }
             .Any(others) => others.any { o => o.fits(c) }

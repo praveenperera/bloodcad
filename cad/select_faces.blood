@@ -19,7 +19,7 @@ namespace cad
 
 /// One face of a solid: triangles that belong to one flat or smooth surface
 pub struct Face {
-    priv of: Mark
+    priv of: Grouping
     priv id: u64
     priv triangles: Vec<u64>
     priv kind: FaceKind
@@ -28,7 +28,7 @@ pub struct Face {
     priv mean: V3
 }
 
-/// Whether two values are the same face of equal solids
+/// Whether two values are the same face of equal solids, grouped with the same bend
 pub fn Face.same(a: Face, b: Face) -> bool { a.of == b.of && a.id == b.id }
 /// What the face looks like
 pub fn Face.kind(f: Face) -> FaceKind { f.kind }
@@ -39,7 +39,7 @@ pub fn Face.center(f: Face) -> V3 { f.center }
 /// Triangle numbers in rising order
 pub fn Face.triangles(f: Face) -> [u64] { f.triangles }
 /// The face as a selection for operations such as shelling
-pub fn Face.chosen(f: Face) -> ChosenFaces { ChosenFaces { of: f.of, triangles: f.triangles.clone() } }
+pub fn Face.chosen(f: Face) -> ChosenFaces { ChosenFaces { of: f.of.solid, triangles: f.triangles.clone() } }
 
 /// The mean direction away from the material. A face that closes around itself, such as the side
 /// of a whole cylinder, has none
@@ -174,6 +174,13 @@ fn FaceSets.join(mut f: FaceSets, a: u64, b: u64) {
 /// The angle between two vectors in radians, accurate near zero too
 fn angle_between(a: V3, b: V3) -> f64 { std.f64.atan2(a.cross(b).len(), a.dot(b)) }
 
+/// Where a face, edge or corner comes from: the solid, and the bend that grouped its triangles
+///
+/// Another bend numbers the faces of the same solid in another way, so its faces are foreign too
+@derive(Copy, Eq) struct Grouping { solid: Mark, bend: u64 }
+
+fn Solid.grouping(s: Solid, bend: f64) -> Grouping { Grouping { solid: s.mark(), bend: bend.to_bits() } }
+
 /// Groups the triangles into faces, in the order of their first triangle
 ///
 /// Triangles in one plane form a flat patch. Patches that meet at a turn of up to `bend` radians
@@ -223,7 +230,7 @@ fn Solid.group_faces(s: Solid, bend: f64) -> Vec<Face> {
         turns[e.b] = turns[e.b].max(e.turn)
     }
 
-    let of = s.mark()
+    let of = s.grouping(bend)
     let faces: Vec<Face> = []
     for group in members {
         if group.len() == 0 { continue }
@@ -245,7 +252,7 @@ fn Solid.group_faces(s: Solid, bend: f64) -> Vec<Face> {
 
 fn flat_kind(p: FacePatch) -> FaceKind { FaceKind.Flat { outward: Direction { v: p.normal } } }
 
-fn Solid.gather_face(s: Solid, of: Mark, patches: [FacePatch], members: [u64], kind: FaceKind) -> Face {
+fn Solid.gather_face(s: Solid, of: Grouping, patches: [FacePatch], members: [u64], kind: FaceKind) -> Face {
     let triangles: Vec<u64> = []
     let area: f64 = 0.0
     let sum = ORIGIN

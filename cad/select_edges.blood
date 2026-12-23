@@ -14,7 +14,7 @@ namespace cad
 ///
 /// A border that closes without a corner, such as the rim of a cylinder, is one edge too
 pub struct Edge {
-    priv of: Mark
+    priv of: Grouping
     priv id: u64
     priv sides: Vec<u64>
     priv path: Vec<V3>
@@ -27,12 +27,12 @@ pub struct Edge {
 }
 
 /// A point where three or more edges meet, or where an edge turns sharply
-@derive(Copy) pub struct Vertex { priv of: Mark, priv id: u64, priv at: V3, priv point: u64 }
+@derive(Copy) pub struct Vertex { priv of: Grouping, priv id: u64, priv at: V3, priv point: u64 }
 
 /// A border may turn by this much between two mesh edges and still be one edge, in degrees
 const EDGE_TURN: f64 = 30.0
 
-/// Whether two values are the same edge of equal solids
+/// Whether two values are the same edge of equal solids, grouped with the same bend
 pub fn Edge.same(a: Edge, b: Edge) -> bool { a.of == b.of && a.id == b.id }
 /// What the edge looks like
 pub fn Edge.kind(e: Edge) -> EdgeKind { e.kind }
@@ -65,9 +65,9 @@ pub fn Edge.reversed(e: Edge) -> Edge {
 /// Whether the edge runs against the way it was found. brepjs calls this `getOrientation`
 pub fn Edge.is_reversed(e: Edge) -> bool { e.reversed }
 /// The edge as a selection for operations such as rounding
-pub fn Edge.chosen(e: Edge) -> ChosenEdges { ChosenEdges { of: e.of, sides: sorted_once(e.sides.clone()) } }
+pub fn Edge.chosen(e: Edge) -> ChosenEdges { ChosenEdges { of: e.of.solid, sides: sorted_once(e.sides.clone()) } }
 
-/// Whether two values are the same corner of equal solids
+/// Whether two values are the same corner of equal solids, grouped with the same bend
 pub fn Vertex.same(a: Vertex, b: Vertex) -> bool { a.of == b.of && a.id == b.id }
 /// The place of the corner. brepjs calls this `vertexPosition`
 pub fn Vertex.at(c: Vertex) -> V3 { c.at }
@@ -138,8 +138,7 @@ fn Borders.ends(b: Borders, s: Solid, h: u64, next: u64) -> bool {
 }
 
 /// Collects the edges and corners between the faces
-fn Solid.group_edges(s: Solid, faces: [Face], face_of: [u64]) -> (Vec<Edge>, Vec<Vertex>) {
-    let of = s.mark()
+fn Solid.group_edges(s: Solid, of: Grouping, face_of: [u64]) -> (Vec<Edge>, Vec<Vertex>) {
     let borders = s.borders(face_of)
     let edges: Vec<Edge> = []
     let vertices: Vec<Vertex> = []

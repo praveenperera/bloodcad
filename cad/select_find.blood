@@ -10,7 +10,7 @@ enum EdgeRule {
     Angle { from: f64, to: f64 }
     Distance { size: f64, from: V3 }
     OnPlane(Plane)
-    Within(Bounds)
+    Within(FinderBox)
     Closed
     Beside(FaceFinder)
     Between(FaceFinder, FaceFinder)
@@ -63,7 +63,7 @@ pub fn EdgeFinder.at_distance(move f: EdgeFinder, size: f64, from: V3 = ORIGIN) 
 /// Edges that lie in a plane
 pub fn EdgeFinder.on_plane(move f: EdgeFinder, plane: Plane) -> EdgeFinder { f.with(.OnPlane(plane)) }
 /// Edges that lie wholly in a box, given by any two opposite corners
-pub fn EdgeFinder.within(move f: EdgeFinder, a: V3, b: V3) -> EdgeFinder { f.with(.Within(finder_box(a, b))) }
+pub fn EdgeFinder.within(move f: EdgeFinder, a: V3, b: V3) -> EdgeFinder { f.with(.Within(FinderBox { a, b })) }
 /// Edges without ends, such as the rim of a cylinder
 pub fn EdgeFinder.closed(move f: EdgeFinder) -> EdgeFinder { f.with(.Closed) }
 /// Edges of a face that fits `face`
@@ -100,7 +100,7 @@ fn EdgeFinder.check(f: EdgeFinder) fails { InspectError } {
             .Radius { size, slack } => { if !finder_size(size) || !finder_size(slack) { fail .BadNumber } }
             .Angle { from, to } => { if !(from >= 0.0 && to >= from && to <= 360.0) { fail .BadNumber } }
             .Distance { size, from } => { if !finder_size(size) || !from.in_reach() { fail .BadNumber } }
-            .Within(box) => { if !box.low.in_reach() || !box.high.in_reach() { fail .BadNumber } }
+            .Within(box) => { if !box.a.in_reach() || !box.b.in_reach() { fail .BadNumber } }
             .Beside(face) => { face.check()? }
             .Between(one, other) => {
                 one.check()?
@@ -131,7 +131,7 @@ fn Topology.edge_fits(t: Topology, e: Edge, finder: EdgeFinder) -> bool fails { 
             .Angle { from, to } => e.angle >= from - EDGE_LEVEL && e.angle <= to + EDGE_LEVEL
             .Distance { size, from } => (e.gap_to(from) - size).abs() <= FINDER_PLACE
             .OnPlane(plane) => e.path.all { p => p.minus(plane.origin()).dot(plane.normal().vector()).abs() <= FINDER_PLACE }
-            .Within(box) => e.path.all { p => box.grown(FINDER_PLACE).touches(Bounds { low: p, high: p }) }
+            .Within(box) => e.path.all { p => box.holds(p) }
             .Closed => e.is_closed()
             .Beside(face) => t.face_fits(t.faces[e.faces.0], face)? || t.face_fits(t.faces[e.faces.1], face)?
             .Between(one, other) => {
@@ -218,7 +218,7 @@ pub fn Topology.first_edge(t: Topology, finder: EdgeFinder, order: FinderOrder) 
 enum VertexRule {
     At(V3)
     Distance { size: f64, from: V3 }
-    Within(Bounds)
+    Within(FinderBox)
     Beside(FaceFinder)
     Among(Vec<Vertex>)
     Any(Vec<VertexFinder>)
@@ -241,7 +241,7 @@ pub fn VertexFinder.at(move f: VertexFinder, place: V3) -> VertexFinder { f.with
 /// Corners this far from `from`
 pub fn VertexFinder.at_distance(move f: VertexFinder, size: f64, from: V3 = ORIGIN) -> VertexFinder { f.with(.Distance { size, from }) }
 /// Corners in a box, given by any two opposite corners
-pub fn VertexFinder.within(move f: VertexFinder, a: V3, b: V3) -> VertexFinder { f.with(.Within(finder_box(a, b))) }
+pub fn VertexFinder.within(move f: VertexFinder, a: V3, b: V3) -> VertexFinder { f.with(.Within(FinderBox { a, b })) }
 /// Corners of a face that fits `face`
 pub fn VertexFinder.beside(move f: VertexFinder, move face: FaceFinder) -> VertexFinder { f.with(.Beside(face)) }
 /// Corners of this list. brepjs calls this `inList`
@@ -264,7 +264,7 @@ fn VertexFinder.check(f: VertexFinder) fails { InspectError } {
         match rule {
             .At(place) => { if !place.in_reach() { fail .BadNumber } }
             .Distance { size, from } => { if !finder_size(size) || !from.in_reach() { fail .BadNumber } }
-            .Within(box) => { if !box.low.in_reach() || !box.high.in_reach() { fail .BadNumber } }
+            .Within(box) => { if !box.a.in_reach() || !box.b.in_reach() { fail .BadNumber } }
             .Beside(face) => { face.check()? }
             .Among(list) => { if list.len() == 0 { fail .Empty } }
             .Any(others) => {
@@ -281,7 +281,7 @@ fn Topology.vertex_fits(t: Topology, c: Vertex, finder: VertexFinder) -> bool fa
         let fits = match rule {
             .At(place) => c.at.minus(place).len() <= FINDER_PLACE
             .Distance { size, from } => (c.at.minus(from).len() - size).abs() <= FINDER_PLACE
-            .Within(box) => box.grown(FINDER_PLACE).touches(Bounds { low: c.at, high: c.at })
+            .Within(box) => box.holds(c.at)
             .Beside(face) => {
                 let beside = false
                 if t.faces_at(c)? is .Many(around) { for f in around { if !beside { beside = t.face_fits(f, face)? } } }

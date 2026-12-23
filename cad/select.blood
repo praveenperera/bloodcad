@@ -9,7 +9,7 @@ enum FaceRule {
     Radius { size: f64, slack: f64 }
     Distance { size: f64, from: V3 }
     OnPlane(Plane)
-    Within(Bounds)
+    Within(FinderBox)
     Beside(FaceFinder)
     Among(Vec<Face>)
     Any(Vec<FaceFinder>)
@@ -78,7 +78,7 @@ pub fn FaceFinder.at_distance(move f: FaceFinder, size: f64, from: V3 = ORIGIN) 
 /// Faces that lie in a plane, whichever way they look
 pub fn FaceFinder.on_plane(move f: FaceFinder, plane: Plane) -> FaceFinder { f.with(.OnPlane(plane)) }
 /// Faces that lie wholly in a box, given by any two opposite corners
-pub fn FaceFinder.within(move f: FaceFinder, a: V3, b: V3) -> FaceFinder { f.with(.Within(finder_box(a, b))) }
+pub fn FaceFinder.within(move f: FaceFinder, a: V3, b: V3) -> FaceFinder { f.with(.Within(FinderBox { a, b })) }
 /// Faces that share an edge with a face that fits `other`
 pub fn FaceFinder.beside(move f: FaceFinder, move other: FaceFinder) -> FaceFinder { f.with(.Beside(other)) }
 /// Faces of this list. brepjs calls this `inList`
@@ -96,7 +96,10 @@ pub fn FaceFinder.and(move f: FaceFinder, move other: FaceFinder) -> FaceFinder 
 /// Faces that fit this finder or the other one
 pub fn FaceFinder.or(move f: FaceFinder, move other: FaceFinder) -> FaceFinder { face_finder().any_of([move f, move other]) }
 
-fn finder_box(a: V3, b: V3) -> Bounds { Bounds.of([a, b]) }
+/// Two opposite corners of a box as they were given. Sorting them would hide a number that is none
+@derive(Copy) struct FinderBox { a: V3, b: V3 }
+
+fn FinderBox.holds(x: FinderBox, p: V3) -> bool { Bounds.of([x.a, x.b]).grown(FINDER_PLACE).touches(Bounds { low: p, high: p }) }
 
 fn finder_size(x: f64) -> bool { x >= 0.0 && x <= std.f64.MAX }
 fn finder_angle(x: f64) -> bool { x >= 0.0 && x <= 180.0 }
@@ -111,7 +114,7 @@ fn FaceFinder.check(f: FaceFinder) fails { InspectError } {
             .Area { size, slack } => { if !finder_size(size) || !finder_size(slack) { fail .BadNumber } }
             .Radius { size, slack } => { if !finder_size(size) || !finder_size(slack) { fail .BadNumber } }
             .Distance { size, from } => { if !finder_size(size) || !from.in_reach() { fail .BadNumber } }
-            .Within(box) => { if !box.low.in_reach() || !box.high.in_reach() { fail .BadNumber } }
+            .Within(box) => { if !box.a.in_reach() || !box.b.in_reach() { fail .BadNumber } }
             .Beside(other) => { other.check()? }
             .Not(other) => { other.check()? }
             .Among(list) => { if list.len() == 0 { fail .Empty } }
@@ -145,7 +148,7 @@ fn Topology.face_fits(t: Topology, f: Face, finder: FaceFinder) -> bool fails { 
             }
             .Distance { size, from } => (t.face_gap(f, from) - size).abs() <= FINDER_PLACE
             .OnPlane(plane) => t.face_corners(f).all { p => p.minus(plane.origin()).dot(plane.normal().vector()).abs() <= FINDER_PLACE }
-            .Within(box) => t.face_corners(f).all { p => box.grown(FINDER_PLACE).touches(Bounds { low: p, high: p }) }
+            .Within(box) => t.face_corners(f).all { p => box.holds(p) }
             .Beside(other) => {
                 let beside = false
                 for e in t.edges {

@@ -47,7 +47,8 @@ with `NotFound` or `Several`. `first_face` and `first_edge` need an order, such 
 `Largest`.
 
 Faces and edges belong to the solid they were found on. Used on another one they
-fail with `Foreign`, so search again after each change.
+fail with `Foreign`, so search again after each change. So do those from another
+`bend`, which numbers the faces in another way.
 
 ## Measuring
 
@@ -70,7 +71,11 @@ of its own too:
 - `bed_fit`, `bed_contact`, `first_layer_area`, `section_area`, `overhang`, `bodies`,
   `self_crossing`
 
-A part of 127,000 triangles takes about 0.4 seconds per check, and 0.9 for
+`self_crossing` finds everything that Booleans and `Mesh.to_solid` refuse with
+`Tangled`. It also finds surfaces that cross only along edges, such as two boxes with
+parallel sides whose triangles were put into one mesh.
+
+A part of 127,000 triangles takes about half a second per check, and 1.1 for
 `print_problems`.
 
 ## Repair

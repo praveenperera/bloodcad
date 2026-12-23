@@ -6,7 +6,7 @@ namespace cad
     NotFound
     /// More than one fits, or several are equally near, where exactly one was asked for
     Several
-    /// A face, edge or corner of another solid
+    /// A face, edge or corner of another solid, or of the same solid grouped with another bend
     Foreign
     /// A length, area, angle or place that is not a number, negative or out of range
     BadNumber
