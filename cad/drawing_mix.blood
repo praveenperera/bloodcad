@@ -32,7 +32,7 @@ fn mix_strands(strands: [Strand], mix: Mix, split: bool = false) -> Vec<Loop> fa
 /// The pieces between inside and outside, with the inside on their left
 fn mixed_links(strands: [Strand], mix: Mix) -> Vec<Link> fails { DrawingError } {
     if strands.len() > MOST_DRAWN { fail .Shape(.TooManyPoints(Excess { count: strands.len(), most: MOST_DRAWN })) }
-    let links = link_strands(cut_strands(strands))
+    let links = link_strands(cut_strands(strands))?
     let tree = BoxTree.new([Bounds.over(l.curve.bounds()) for l in links])
     let kept: Vec<Link> = []
     for i in 0..links.len() {
@@ -69,7 +69,15 @@ fn cut_strands(strands: [Strand]) -> Vec<Strand> {
     }
     // a cut on one curve also has to cut every curve that runs through the same point
     let cuts: Vec<V2> = []
-    for i in 0..strands.len() { for t in places[i] { cuts.push(strands[i].curve.at(t)) } }
+    let seen: Set<(i64, i64)> = Set.new()
+    for i in 0..strands.len() {
+        places[i] = distinct_places(places[i])
+        // edges that repeat meet over and over in the same points
+        for t in places[i] {
+            let p = strands[i].curve.at(t)
+            if seen.insert((std.f64.round(p.x * 1e11).to_i64(), std.f64.round(p.y * 1e11).to_i64())) { cuts.push(p) }
+        }
+    }
     cuts.sort_by { a, b => curve_order(a.x, b.x) }
     let out: Vec<Strand> = []
     for i in 0..strands.len() {
@@ -87,6 +95,15 @@ fn cut_strands(strands: [Strand]) -> Vec<Strand> {
         }
         for piece in c.split(places[i]) { out.push(Strand { curve: piece, ..strands[i] }) }
     }
+    out
+}
+
+/// The places in order, without those that are the same up to rounding
+fn distinct_places(places: [f64]) -> Vec<f64> {
+    let sorted: Vec<f64> = [t for t in places]
+    sorted.sort_by { a, b => curve_order(a, b) }
+    let out: Vec<f64> = []
+    for t in sorted { if out.len() == 0 || t > out[out.len() - 1] + 1e-12 { out.push(t) } }
     out
 }
 
@@ -121,8 +138,13 @@ fn Curve.self_crossing(c: Curve) -> Vec<f64> {
     if s > 0.0 && t < 1.0 { [s, 0.5 * (s + t), t] } else { [] }
 }
 
+/// The farthest that an end moves to the point it is joined with, in mm
+const MOST_JOINED: f64 = 8.0 * MEET
+
 /// Numbers the ends so that points within `MEET` are one, and joins pieces that coincide
-fn link_strands(strands: [Strand]) -> Vec<Link> {
+///
+/// Fails where many ends in a row would all fall on the first of them, far away from the last one
+fn link_strands(strands: [Strand]) -> Vec<Link> fails { DrawingError } {
     let ends: Vec<V2> = []
     for s in strands {
         ends.push(s.curve.from_point())
@@ -143,6 +165,7 @@ fn link_strands(strands: [Strand]) -> Vec<Link> {
             j += 1
         }
     }
+    for i in 0..ends.len() { if ends[i].minus(ends[drawing_top(mut parent, i)]).len() > MOST_JOINED { fail .Unclear(ends[i]) } }
     let links: Vec<Link> = []
     let known: Map<(u64, u64), Vec<u64>> = Map.new()
     for i in 0..strands.len() {
