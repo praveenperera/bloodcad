@@ -10,7 +10,13 @@ fn contradictions(p: Solid, q: Solid, grow: f64) -> u64 {
     let hits_p = k.hits(tree_q, .FirstCuts)
     let hits_q = k.hits(tree_p, .SecondCuts)
     let count: u64 = 0
-    for (s, around, hits) in [(p.clone(), k.winding(tree_q, .FirstCuts), hits_p.clone()), (q.clone(), k.winding(tree_p, .SecondCuts), hits_q.clone())] {
+    let stack: Vec<u64> = []
+    let near: Vec<u64> = []
+    // each point asked by itself, not from its neighbors
+    let around_p = [k.winding_at(v, tree_q, .FirstCuts, mut stack, mut near) for v in 0..p.points.len()]
+    let around_q = [k.winding_at(v, tree_p, .SecondCuts, mut stack, mut near) for v in 0..q.points.len()]
+    if k.winding(tree_q, .FirstCuts, hits_p) != around_p || k.winding(tree_p, .SecondCuts, hits_q) != around_q { count += 1 }
+    for (s, around, hits) in [(p.clone(), around_p.clone(), hits_p.clone()), (q.clone(), around_q.clone(), hits_q.clone())] {
         for h in 0..s.corners.len() {
             if !s.leads(h) { continue }
             let change = around[s.corners[h]] - around[s.corners[after(h)]]

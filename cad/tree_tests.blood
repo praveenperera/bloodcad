@@ -1,0 +1,51 @@
+namespace cad
+
+/// Boxes of many sizes, some of them at the same place
+fn scattered(count: u64) -> Vec<Bounds> {
+    let state: u64 = 7
+    let next = Vec.from_fn<f64>(6 * count) { _ =>
+        state = (state * 48271) % 2147483647
+        (state % 1000).to_f64()
+    }
+    Vec.from_fn<Bounds>(count) { i =>
+        let low = v3(next[6 * i], next[6 * i + 1], next[6 * i + 2] / 10.0)
+        let size = if i % 7 == 0 { v3(0.0, 0.0, 0.0) } else { v3(next[6 * i + 3], next[6 * i + 4], next[6 * i + 5]).times(0.1) }
+        Bounds { low, high: low.plus(size) }
+    }
+}
+
+test "a tree finds every box that meets a probe and every pair of boxes that meet" {
+    for count in [0u64, 1, 4, 5, 33, 400] {
+        let boxes = scattered(count)
+        let tree = BoxTree.new(boxes.clone())
+        let stack: Vec<u64> = []
+        let found: Vec<u64> = []
+        for probe in scattered(20) {
+            found.clear()
+            tree.collect(probe, mut stack, mut found)
+            found.sort()
+            assert found == [i for i in 0..count if boxes[i].touches(probe)]
+        }
+        let pairs: Vec<(u64, u64)> = []
+        let none = tree.any_meeting({ a, b =>
+            pairs.push(if a < b { (a, b) } else { (b, a) })
+            false
+        })
+        pairs.sort()
+        let want: Vec<(u64, u64)> = []
+        for i in 0..count { for k in (i + 1)..count { if boxes[i].touches(boxes[k]) { want.push((i, k)) } } }
+        assert !none && pairs == want
+        if count == 400 { assert want.len() > 100 && tree.any_meeting({ a, b => a + b > 600 }) }
+    }
+}
+
+test "boxes in one place and boxes without a width still make a tree" {
+    let same = BoxTree.new(Vec.filled(50, Bounds { low: v3(1.0, 2.0, 3.0), high: v3(1.0, 2.0, 3.0) }))
+    let stack: Vec<u64> = []
+    let found: Vec<u64> = []
+    same.collect(Bounds { low: ORIGIN, high: v3(5.0, 5.0, 5.0) }, mut stack, mut found)
+    assert found.len() == 50
+    found.clear()
+    same.collect(Bounds { low: ORIGIN, high: v3(0.5, 5.0, 5.0) }, mut stack, mut found)
+    assert found.len() == 0
+}

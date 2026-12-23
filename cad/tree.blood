@@ -9,33 +9,59 @@ struct BoxTree { boxes: Vec<Bounds>, order: Vec<u64>, nodes: Vec<TreeNode> }
 
 const LEAF: u64 = 4
 
+/// Puts the boxes in the order of a curve that fills space and stays close to where it was, and then halves
+/// that row again and again. This needs a single sort
 fn BoxTree.new(move boxes: Vec<Bounds>) -> BoxTree {
     let n = boxes.len()
-    let t = BoxTree { boxes, order: Vec.from_fn<u64>(n) { i => i }, nodes: [] }
-    if n > 0 { t.split(0, n) }
+    if n == 0 { return BoxTree { boxes, order: [], nodes: [] } }
+    let low = boxes[0].center()
+    let high = low
+    for b in boxes {
+        let c = b.center()
+        low = low.low(c)
+        high = high.high(c)
+    }
+    let size = high.minus(low)
+    // one step for all axes, so that a cell of the curve is a cube
+    let longest = size.x.max(size.y).max(size.z)
+    let steps = if longest > 0.0 { 2097151.0 / longest } else { 0.0 }
+    let keyed = Vec.from_fn<(u64, u64)>(n) { i =>
+        let c = boxes[i].center().minus(low).times(steps)
+        (every_third_bit(c.x) << 2 | every_third_bit(c.y) << 1 | every_third_bit(c.z), i)
+    }
+    // equal places keep the order of their numbers
+    keyed.sort()
+    let t = BoxTree { boxes, order: [k.1 for k in keyed], nodes: Vec.with_capacity<TreeNode>(n) }
+    t.split(0, n)
     t
 }
 
-fn BoxTree.split(mut t: BoxTree, first: u64, end: u64) {
-    let bounds = t.boxes[t.order[first]]
-    for i in first..end { bounds = bounds.join(t.boxes[t.order[i]]) }
+/// Spreads the 21 lowest bits of a whole number, with two empty bits after each one
+fn every_third_bit(x: f64) -> u64 {
+    let b = x.to_u64()
+    b = (b | b << 32) & 0x001f_0000_0000_ffff
+    b = (b | b << 16) & 0x001f_0000_ff00_00ff
+    b = (b | b << 8) & 0x100f_00f0_0f00_f00f
+    b = (b | b << 4) & 0x10c3_0c30_c30c_30c3
+    (b | b << 2) & 0x1249_2492_4924_9249
+}
+
+/// Adds the node over a piece of the row, and the nodes below it. Returns its box
+fn BoxTree.split(mut t: BoxTree, first: u64, end: u64) -> Bounds {
     let at = t.nodes.len()
+    let bounds = t.boxes[t.order[first]]
     t.nodes.push(TreeNode { bounds, kind: .Leaf { first, count: end - first } })
-    if end - first <= LEAF { return }
-    let size = bounds.size()
-    let axis: u64 = if size.x >= size.y && size.x >= size.z { 0 } else if size.y >= size.z { 1 } else { 2 }
-    let keyed: Vec<(f64, u64)> = []
-    for i in first..end {
-        let b = t.boxes[t.order[i]]
-        let key = if axis == 0 { b.low.x + b.high.x } else if axis == 1 { b.low.y + b.high.y } else { b.low.z + b.high.z }
-        keyed.push((key, t.order[i]))
+    if end - first <= LEAF {
+        for i in (first + 1)..end { bounds = bounds.join(t.boxes[t.order[i]]) }
+        t.nodes[at].bounds = bounds
+        return bounds
     }
-    keyed.sort_by { a, b => by_key(a, b) }
-    for i in 0..keyed.len() { t.order[first + i] = keyed[i].1 }
     let middle = first + (end - first) / 2
-    t.split(first, middle)
-    t.nodes[at].kind = .Branch { right: t.nodes.len() }
-    t.split(middle, end)
+    let left = t.split(first, middle)
+    let right = t.nodes.len()
+    bounds = left.join(t.split(middle, end))
+    t.nodes[at] = TreeNode { bounds, kind: .Branch { right } }
+    bounds
 }
 
 /// Orders by position and then by number, so equal positions keep a fixed order
@@ -64,4 +90,49 @@ fn BoxTree.collect(t: BoxTree, probe: Bounds, mut stack: Vec<u64>, mut found: Ve
             }
         }
     }
+}
+
+/// Whether `holds` is true for any two boxes that meet. Asks about each pair once at most
+///
+/// Goes down the tree with two nodes at a time, so neighbors are found together
+fn BoxTree.any_meeting(t: BoxTree, holds: (u64, u64) -> bool) -> bool {
+    if t.nodes.len() == 0 { return false }
+    let work: Vec<(u64, u64)> = [(0, 0)]
+    while work.try_pop() is .Some(pair) {
+        let (i, j) = pair
+        let (a, b) = (t.nodes[i], t.nodes[j])
+        if i != j && !a.bounds.touches(b.bounds) { continue }
+        match (a.kind, b.kind) {
+            (.Leaf { first, count }, .Leaf { first: other, count: others }) => {
+                for x in first..(first + count) {
+                    let own = t.order[x]
+                    let box = t.boxes[own]
+                    for y in (if i == j { x + 1 } else { other })..(other + others) {
+                        let id = t.order[y]
+                        if box.touches(t.boxes[id]) && holds(own, id) { return true }
+                    }
+                }
+            }
+            (.Branch { right }, .Branch { right: far }) => {
+                if i == j {
+                    for next in [(right, right), (i + 1, right), (i + 1, i + 1)] { work.push(next) }
+                } else if a.bounds.size().len() >= b.bounds.size().len() {
+                    work.push((right, j))
+                    work.push((i + 1, j))
+                } else {
+                    work.push((i, far))
+                    work.push((i, j + 1))
+                }
+            }
+            (.Branch { right }, .Leaf { .. }) => {
+                work.push((right, j))
+                work.push((i + 1, j))
+            }
+            (.Leaf { .. }, .Branch { right }) => {
+                work.push((i, right))
+                work.push((i, j + 1))
+            }
+        }
+    }
+    false
 }

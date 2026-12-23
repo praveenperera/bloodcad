@@ -122,8 +122,8 @@ fn combine(p: Solid, q: Solid, op: Operation) -> Solid fails { ShapeError } {
     let base_p: i64 = if op == .Intersect { 0 } else { 1 }
     let base_q: i64 = if op == .Union { 1 } else { 0 }
     let points: Vec<V3> = []
-    let kept_p = keep_points(p, [base_p + sign * w for w in k.winding(tree_q, .FirstCuts)], mut points)
-    let kept_q = keep_points(q, [base_q + sign * w for w in k.winding(tree_p, .SecondCuts)], mut points)
+    let kept_p = keep_points(p, [base_p + sign * w for w in k.winding(tree_q, .FirstCuts, hits_p)], mut points)
+    let kept_q = keep_points(q, [base_q + sign * w for w in k.winding(tree_p, .SecondCuts, hits_q)], mut points)
     // the same points with the hair, where the outlines of all faces are free of crossings and contacts
     let nudged: Vec<V3> = []
     keep_points(k.p, kept_p.times.clone(), mut nudged)

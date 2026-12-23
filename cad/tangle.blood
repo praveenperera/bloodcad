@@ -56,19 +56,13 @@ fn Solid.fold(s: Solid, facets: [Facet], crease: f64, needle: f64) -> Option<u64
 /// cross at nothing but edges and corners
 fn facet_flaws(facets: [Facet]) -> Flaws {
     let tree = BoxTree.new([Bounds.of([f.at[0], f.at[1], f.at[2]]).grown(SKIN) for f in facets])
-    let stack: Vec<u64> = []
-    let found: Vec<u64> = []
     let skin = false
-    for t in 0..facets.len() {
-        found.clear()
-        tree.collect(tree.boxes[t], mut stack, mut found)
-        for other in found {
-            if other <= t { continue }
-            if facets[t].is_pierced_by(facets[other]) || facets[other].is_pierced_by(facets[t]) { return Flaws { tangled: true, skin } }
-            if !skin && facets[t].is_skin_with(facets[other]) { skin = true }
-        }
-    }
-    Flaws { tangled: false, skin }
+    let tangled = tree.any_meeting({ a, b =>
+        if facets[a].is_pierced_by(facets[b]) || facets[b].is_pierced_by(facets[a]) { return true }
+        if !skin && facets[a].is_skin_with(facets[b]) { skin = true }
+        false
+    })
+    Flaws { tangled, skin }
 }
 
 /// Two faces with less than this between them have nothing between them, in mm. Rounding stays far below it,
