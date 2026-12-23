@@ -107,3 +107,19 @@ test "the skin of a sweep has every size and turn that was asked for" {
         assert screw.spot(0.0, i.to_f64() / 64.0)?.at.minus(v3(8.0 * c, 8.0 * s, 100.0 * i.to_f64() / 64.0)).len() < 0.01
     }
 }
+
+test "the skin of a sweep follows the bend of its path" {
+    // along a screw line the bend points to the axis
+    let o = SweepOptions { frame: .Bending }
+    let skin = FreeSurface.sweep(Loop.ellipse(4.0, 2.0)?, Wire.helix(14.0, 28.0, 20.0)?, o)?
+    for i in 0u64..=40 {
+        let share = i.to_f64() / 40.0
+        let (s, c) = sin_cos_degrees(720.0 * share)
+        assert skin.spot(0.0, share)?.at.minus(v3(16.0 * c, 16.0 * s, 28.0 * share)).len() < 0.005
+    }
+    assert skin.net.up < 200
+    // the outline would have to jump where a straight part goes over into a bend, unless it looks there already
+    let bent = Wire.bent([ORIGIN, v3(30.0, 0.0, 0.0), v3(30.0, 30.0, 0.0)], 8.0)?
+    assert free_sweep_error([Loop.ellipse(4.0, 2.0)?], bent, .{ frame: .Bending, up: Y_AXIS })? is .Some(.BadPath)
+    assert free_sweep_error([Loop.ellipse(4.0, 2.0)?], bent, o)? is .None
+}
