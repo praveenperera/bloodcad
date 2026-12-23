@@ -16,7 +16,7 @@ namespace cad
     OnSurface
     /// An empty list of solids or points
     Empty
-    /// A hole wider than the repair may close, or one with more than 200 corners that is not flat
+    /// A hole wider than the repair may close, or one with more than 800 corners that is not flat
     HoleTooLarge
     /// Holes whose covers could change the volume by more than the repair may leave open
     UncertainVolume
@@ -30,6 +30,8 @@ namespace cad
     NoContact
     /// A repair that leaves no volume
     Nothing
+    /// A cut with nothing behind it
+    Missed
     /// Surfaces inside each other that a repair could not turn the right way
     Misfacing
     /// A face whose curvature is not known, such as part of a torus

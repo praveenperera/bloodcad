@@ -21,7 +21,7 @@ let light = part.infilled(gyroid, 1.2, cad.Sampling.cell(0.5)?)?
 | Grow, hollow or combine solids | `Solid.voxel_offset`, `Solid.voxel_shell`, `voxel_union`, `voxel_cut`, `voxel_intersect` |
 | Do several such steps on one grid | `Solid.sampled_on`, then `Field.union`, `Field.offset`, `Field.shell` and `Field.to_solid` |
 | Join two solids with a smooth blend, and keep the rest exact | `blend` |
-| Close a mesh with holes | `Mesh.voxel_repair` |
+| Close a mesh with holes, or one that passes through itself | `Mesh.voxel_repair` |
 | Tell inside from outside | `Mesh.winding_numbers`, `Mesh.surrounds` |
 
 Prefer plain Booleans for ordinary parts, since they keep edges sharp.
@@ -121,6 +121,9 @@ error to about a quarter:
   `Solid.voxel_offset` adds automatically
 - An unbounded shape unless given bounds or intersected with a part
 - An operation that leaves nothing
+
+`Mesh.voxel_repair` with `ThinParts.LeaveOut` refuses none of the thin walls, gaps and small bodies
+above, and goes on without them. That is for [scans and models from other programs](inspect.md#models-from-scan-apps-and-3d-generators).
 
 Three kinds of small features are not refused and can vanish:
 

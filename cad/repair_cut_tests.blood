@@ -1,0 +1,93 @@
+namespace cad
+
+/// The plane at a height, with what lies above it in front
+fn level(z: f64) -> Plane fails { ShapeError } { Plane.named(.Xy, z)? }
+
+/// A mesh without the triangles whose middle fits
+fn torn(s: Solid, gone: fn(V3) -> bool) -> Mesh fails { ShapeError } {
+    let skip = [t for t in 0..s.triangle_count() if gone(s.corner(3 * t).plus(s.corner(3 * t + 1)).plus(s.corner(3 * t + 2)).times(1.0 / 3.0))]
+    repair_input(s, skip, [])?
+}
+
+/// A dome like a scan of a figure, whose open bottom goes up and down between 1 and 4 mm
+fn scanned_dome() -> (Solid, Mesh) fails { ShapeError } {
+    let dome = ellipsoid(20.0, 16.0, 30.0)?
+    let open = torn(dome, { p => p.z < 2.5 + 1.5 * std.f64.sin(9.0 * std.f64.atan2(p.y, p.x)) })?
+    (dome, open)
+}
+
+test "a scan with a ragged bottom gets a flat one, and keeps its surface" {
+    let (dome, open) = scanned_dome()?
+    // as it is, the bottom has too many corners or leaves its volume open
+    assert (try open.repair()).err() == .Some(InspectError.HoleTooLarge)
+    let r = open.repair(.{ cut: .Some(level(6.0)?) })?
+    let wanted = dome.halved(level(6.0)?)?.front ?? dome.clone()
+    let .Some(face) = r.report.cut else { assert false; return }
+    assert whole(r) && r.solid.shell_count() == 1 && near(r.solid.bounds().low.z, 6.0, 1e-12) && !r.report.is_unchanged()
+    assert near(r.solid.volume(), wanted.volume(), 1e-6) && near(face.area, dome.section_area(6.0)?, 1e-6)
+    assert face.open_holes == 0 && r.report.holes.len() == 0 && r.report.volume_doubt == 0.0
+    // every corner above the cut is one of the scan
+    let known: Set<(i64, i64, i64)> = Set.new()
+    for p in dome.points() { known.insert(((p.x * 1e6).round().to_i64(), (p.y * 1e6).round().to_i64(), (p.z * 1e6).round().to_i64())) }
+    for p in r.solid.points() { assert p.z == 6.0 || known.contains(((p.x * 1e6).round().to_i64(), (p.y * 1e6).round().to_i64(), (p.z * 1e6).round().to_i64())) }
+}
+
+test "a hole across the cut closes above it, and counts" {
+    let block = cut(box(20.0, 20.0, 20.0)?, box(4.0, 40.0, 4.0, .Center(v3(10.0, 10.0, 14.0)))?)?
+    let dome = ellipsoid(20.0, 16.0, 30.0)?
+    // about 7 mm wide, on the side of the dome
+    let hurt = torn(dome, { p => p.z < 3.0 || p.minus(v3(19.6, 0.0, 6.0)).len() < 3.0 })?
+    let r = hurt.repair(.{ cut: .Some(level(6.0)?) })?
+    let wanted = dome.halved(level(6.0)?)?.front ?? dome.clone()
+    let .Some(face) = r.report.cut else { assert false; return }
+    assert whole(r) && face.open_holes == 1 && r.report.holes.len() == 1 && near(r.solid.bounds().low.z, 6.0, 1e-12)
+    // the covers are flat, so a little of the round wall is missing
+    assert r.solid.volume() < wanted.volume() && r.solid.volume() > 0.998 * wanted.volume()
+    // a wide one still needs leave
+    assert (try hurt.repair(.{ cut: .Some(level(6.0)?), largest_hole: 1.0 })).err() == .Some(InspectError.HoleTooLarge)
+    // a sound solid is cut like `halved` does it, also through a tunnel
+    for z in [5.0f64, 14.0] {
+        let r = block.to_mesh().repair(.{ cut: .Some(level(z)?) })?
+        let .Some(same) = block.halved(level(z)?)?.front else { assert false; return }
+        assert whole(r) && near(r.solid.volume(), same.volume(), 1e-9) && near(r.solid.area(), same.area(), 1e-9) && r.solid.bodies().len() == same.bodies().len()
+    }
+}
+
+test "walls around a hollow, and walls inside of those, get their own faces" {
+    // three pipes in each other, whose feet are torn off at different heights
+    let rings: Vec<Solid> = []
+    for (out, foot) in [(20.0f64, 0.0f64), (12.0, 0.5), (4.0, 1.0)] {
+        rings.push(cut(cylinder(out, 20.0, .{ at: v3(0.0, 0.0, foot) })?, cylinder(out - 3.0, 50.0, .{ at: v3(0.0, 0.0, -10.0) })?)?)
+    }
+    let all = rings[0].group([rings[1].clone(), rings[2].clone()])?
+    let open = torn(all, { p => p.z < 1.5 })?
+    let r = open.repair(.{ cut: .Some(level(5.0)?) })?
+    let wanted = all.halved(level(5.0)?)?.front ?? all.clone()
+    let .Some(face) = r.report.cut else { assert false; return }
+    assert whole(r) && r.solid.bodies().len() == 3 && near(r.solid.volume(), wanted.volume(), 1e-6) && near(face.area, all.section_area(5.0)?, 1e-6)
+}
+
+test "a cut along a face, beside the mesh and with another direction" {
+    let s = box(10.0, 10.0, 10.0)?
+    let step = union(s, box(4.0, 4.0, 6.0, .Corner(v3(3.0, 3.0, -6.0)))?)?
+    // the underside of the block lies in the plane, with the foot below it
+    let r = step.to_mesh().repair(.{ cut: .Some(level(0.0)?) })?
+    assert whole(r) && near(r.solid.volume(), 1000.0, 1e-9) && near(r.solid.area(), 600.0, 1e-9)
+    // points a hair beside the plane move onto it instead of leaving slivers
+    let r = step.to_mesh().repair(.{ cut: .Some(level(5e-4)?) })?
+    assert whole(r) && near(r.solid.volume(), 999.95, 1e-6)
+    assert (try s.to_mesh().repair(.{ cut: .Some(level(0.0)?) })).err() == .Some(InspectError.Missed)
+    let stepped = step.to_mesh()
+    for (z, error) in [(-7.0f64, InspectError.Missed), (10.0, .Nothing), (11.0, .Nothing)] {
+        std.test.assert_eq("$z", (try stepped.repair(.{ cut: .Some(level(z)?) })).err(), .Some(error))
+    }
+    // turned triangles face alike before the cut, and any plane will do
+    let by = Affine.turn_x(33.0).then(Affine.turn_z(12.0)).then(Affine.shift(v3(3.0, -40.0, 7.0)))
+    let (_, open) = scanned_dome()?
+    let straight = open.repair(.{ cut: .Some(level(6.0)?) })?.solid
+    let points = [by.point(p) for p in open.points()]
+    let corners = open.corners().to_vec()
+    for t in [0u64, 5, 90] { corners.swap(3 * t, 3 * t + 1) }
+    let r = Mesh.new(points, corners)?.repair(.{ cut: .Some(level(6.0)?.moved(by)?) })?
+    assert whole(r) && near(r.solid.volume(), straight.volume(), 1e-6)
+}

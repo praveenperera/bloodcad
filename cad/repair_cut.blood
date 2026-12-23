@@ -1,0 +1,115 @@
+namespace cad
+
+/// The flat face that a cut left
+@derive(Copy) pub struct CutFace {
+    /// In mm2
+    pub area: f64
+    /// Holes that the cut went through, whose rest above it was closed like any other hole
+    pub open_holes: u64
+}
+
+/// Points closer to the cut than this move onto it, in mm. Slivers thinner than that do not survive a file
+const CUT_SNAP: f64 = 1e-3
+
+/// A way around the cut face, and how many stretches of it bridge a hole that the cut went through
+struct CutLoop { ids: Vec<u64>, bridges: u64 }
+
+/// Keeps what lies in front of the plane, and closes the cut
+///
+/// The triangles have to face alike. A hole across the plane is bridged there with a straight line, so what is left of it is a
+/// hole of its own
+fn RepairBench.cut_flat(mut b: RepairBench, at: Plane) fails { InspectError } {
+    let normal = at.normal().vector()
+    let height = [p.minus(at.origin()).dot(normal) for p in b.points]
+    for i in 0..height.len() {
+        if height[i].abs() > CUT_SNAP { continue }
+        b.points[i] = b.points[i].minus(normal.times(height[i]))
+        height[i] = 0.0
+    }
+    if !b.corners.any({ i => height[i] < 0.0 }) { fail .Missed }
+    if !b.corners.any({ i => height[i] > 0.0 }) { fail .Nothing }
+    let corners: Vec<u64> = []
+    let turned: Vec<Option<bool>> = []
+    let made: Map<(u64, u64), u64> = Map.new()
+    for t in 0..(b.corners.len() / 3) {
+        let ids = [b.corners[3 * t], b.corners[3 * t + 1], b.corners[3 * t + 2]]
+        // one that lies in the plane becomes a part of the cut face
+        if !ids.any({ i => height[i] > 0.0 }) { continue }
+        let left: Vec<u64> = []
+        for k in 0..3 {
+            let (i, j) = (ids[k], ids[(k + 1) % 3])
+            if height[i] >= 0.0 { left.push(i) }
+            if !(height[i] > 0.0 && height[j] < 0.0 || height[i] < 0.0 && height[j] > 0.0) { continue }
+            // the same point for both triangles at an edge
+            let key = if i < j { (i, j) } else { (j, i) }
+            if made.lookup(key) is .Some(known) { left.push(known); continue }
+            let share = height[key.0] / (height[key.0] - height[key.1])
+            let p = b.points[key.0].plus(b.points[key.1].minus(b.points[key.0]).times(share))
+            made.insert(key, b.points.len())
+            left.push(b.points.len())
+            b.points.push(p.minus(normal.times(p.minus(at.origin()).dot(normal))))
+            height.push(0.0)
+        }
+        // of the two ways to divide four corners, the shorter one
+        let first: u64 = if left.len() == 4 && b.points[left[1]].minus(b.points[left[3]]).len() < b.points[left[0]].minus(b.points[left[2]]).len() { 1 } else { 0 }
+        for k in 2..left.len() {
+            for c in [left[first], left[first + k - 1], left[(first + k) % left.len()]] { corners.push(c) }
+            turned.push(b.turned[t])
+        }
+    }
+    b.corners = corners
+    b.turned = turned
+    b.close_cut(height, normal.times(-1.0))?
+}
+
+/// Covers the cut face, which looks along `out`
+fn RepairBench.close_cut(mut b: RepairBench, height: [f64], out: V3) fails { InspectError } {
+    let loops: Vec<CutLoop> = []
+    for rim in b.hole_rims()? {
+        let on: Vec<u64> = []
+        let (sides, bridges) = (0u64, 0u64)
+        for i in 0..rim.ids.len() {
+            if height[rim.ids[i]] != 0.0 { continue }
+            on.push(rim.ids[i])
+            if height[rim.ids[(i + 1) % rim.ids.len()]] == 0.0 { sides += 1 } else { bridges += 1 }
+        }
+        // a hole above the cut may touch it with a corner
+        if sides > 0 && on.len() >= 3 { loops.push(CutLoop { ids: on, bridges }) }
+    }
+    let areas = [b.loop_area(l.ids, out) for l in loops]
+    let area: f64 = 0.0
+    let holes: u64 = 0
+    for i in 0..loops.len() {
+        holes += loops[i].bridges
+        area += areas[i]
+    }
+    for i in 0..loops.len() {
+        if !(areas[i] > 0.0) { continue }
+        let face: Vec<Vec<u64>> = [loops[i].ids.clone()]
+        for k in 0..loops.len() {
+            // the hollow of a wall belongs to the smallest outline around it
+            if !(areas[k] < 0.0) || b.outline_around(loops, areas, k, out) != .Some(i) { continue }
+            face.push(loops[k].ids.clone())
+        }
+        b.cover_flat(face, out)
+    }
+    while b.turned.len() < b.corners.len() / 3 { b.turned.push(.None) }
+    b.report.cut = .Some(CutFace { area, open_holes: holes })
+}
+
+fn RepairBench.outline_around(b: RepairBench, loops: [CutLoop], areas: [f64], inner: u64, out: V3) -> Option<u64> {
+    let best: Option<u64> = .None
+    for i in 0..loops.len() {
+        if !(areas[i] > 0.0) || best is .Some(k) && areas[k] <= areas[i] { continue }
+        if b.rim_surrounds(loops[i].ids, out, loops[inner].ids) { best = .Some(i) }
+    }
+    best
+}
+
+/// The area inside of points around a face that looks along `out`, below 0 for the way around a hollow
+fn RepairBench.loop_area(b: RepairBench, ids: [u64], out: V3) -> f64 {
+    let o = b.points[ids[0]]
+    let twice = ORIGIN
+    for i in 0..ids.len() { twice = twice.plus(b.points[ids[i]].minus(o).cross(b.points[ids[(i + 1) % ids.len()]].minus(o))) }
+    twice.dot(out) / 2.0
+}

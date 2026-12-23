@@ -43,6 +43,12 @@ pub fn Mesh.points(m: Mesh) -> [V3] { m.points }
 pub fn Mesh.corners(m: Mesh) -> [u64] { m.corners }
 /// Number of triangles
 pub fn Mesh.triangle_count(m: Mesh) -> u64 { m.corners.len() / 3 }
+/// The box around all triangles. Fails with `Nothing` without any
+pub fn Mesh.bounds(m: Mesh) -> Bounds fails { ShapeError } {
+    if m.corners.len() == 0 { fail .Nothing }
+    let used = [m.points[c] for c in m.corners]
+    Bounds.of(used)
+}
 
 /// Proves that the triangles enclose a volume
 ///

@@ -155,11 +155,11 @@ test "what cannot be repaired fails with a reason" {
     }
     let band = Mesh.new(move points, move corners)?
     assert (try band.repair(.{ largest_hole: 100.0 })).err() == .Some(InspectError.OneSided)
-    // a wall inside a box, joined to it along four edges
     let s = box(2.0, 2.0, 2.0)?
+    // a sheet inside a box, joined to it along three edges
     let fin: Vec<[V3; 3]> = [s.triangle(t) for t in 0..12]
     fin.push([v3(0.0, 0.0, 0.0), v3(2.0, 0.0, 2.0), v3(2.0, 2.0, 2.0)])
-    assert (try Mesh.from_places(fin)?.repair()).err() == .Some(InspectError.BranchingEdge)
+    assert (try Mesh.from_places(fin)?.repair()).err() == .Some(InspectError.CrossesItself)
     // one body that passes through itself
     let ring = cut(cube(6.0, 0.0, 0.0, 0.0)?, cube(4.0, 0.0, 0.0, 0.0)?)?
     let pushed = [if p.x > 2.5 { v3(1.0, p.y, p.z) } else { p } for p in ring.points()]
@@ -233,7 +233,28 @@ test "bodies that share a face keep both sides of it" {
     assert r.report.copies == 0 && r.solid.bodies().len() == 2 && near(r.solid.volume(), 128.0, 1e-9)
 }
 
-test "touching bodies with a hole beside the contact are refused" {
+test "the cover of a hole stays off an edge between two of its corners" {
+    // two pockets with a ridge from a to c between them, open above. The smallest cover would lie on that ridge
+    let (a, b, c, d) = (v3(0.0, 0.0, 0.0), v3(1.0, 3.0, 1.0), v3(2.0, 0.0, 0.0), v3(1.0, -3.0, 1.0))
+    let (q, r) = (v3(1.0, 1.5, -2.0), v3(1.0, -1.5, -2.0))
+    let open = Mesh.from_places([[a, c, q], [c, b, q], [b, a, q], [c, a, r], [a, d, r], [d, c, r]])?
+    let whole_one = open.repair(.{ largest_doubt: std.f64.INFINITY })?
+    // three tetrahedra: one in each pocket, and one above the ridge
+    assert whole(whole_one) && whole_one.solid.bodies().len() == 1 && near(whole_one.solid.volume(), 7.0, 1e-9)
+}
+
+test "a loose flap on an edge is dropped" {
+    let s = box(2.0, 2.0, 2.0)?
+    // it stands out from the top edge, turned either way
+    for flap in [[v3(0.0, 0.0, 2.0), v3(2.0, 0.0, 2.0), v3(1.0, -1.0, 3.0)], [v3(2.0, 0.0, 2.0), v3(0.0, 0.0, 2.0), v3(1.0, -1.0, 3.0)]] {
+        let places: Vec<[V3; 3]> = [s.triangle(t) for t in 0..12]
+        places.push(flap)
+        let r = Mesh.from_places(places)?.repair()?
+        assert whole(r) && r.report.dropped.len() == 1 && r.solid.triangle_count() == 12 && near(r.solid.volume(), 8.0, 1e-9)
+    }
+}
+
+test "touching bodies with a hole beside the contact are in doubt" {
     let a = box(4.0, 4.0, 4.0, .Corner(ORIGIN))?
     let places: Vec<[V3; 3]> = []
     let gone = false
@@ -245,7 +266,7 @@ test "touching bodies with a hole beside the contact are refused" {
         let m = [v3(8.0 - p.x, p.y, p.z) for p in own]
         places.push([m[0], m[2], m[1]])
     }
-    assert (try Mesh.from_places(places)?.repair()).err() == .Some(InspectError.BranchingEdge)
+    assert (try Mesh.from_places(places)?.repair()).err() == .Some(InspectError.UncertainVolume)
 }
 
 /// Leaves out the triangles that lie flat at height `z`

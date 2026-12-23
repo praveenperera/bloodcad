@@ -5,8 +5,11 @@ namespace cad
     /// Points on open borders that are this close become one, in mm
     pub weld: f64 = 0.001
     /// Holes up to this wide are closed, in mm. A wider one fails with `HoleTooLarge`, and at any width one with more
-    /// than 200 corners that is not flat
+    /// than 800 corners that is not flat
     pub largest_hole: f64 = 10.0
+    /// Cuts the mesh flat before its holes are closed, and keeps what lies in front of the plane. The cut face is flat however
+    /// wide it is, so a scan loses its ragged bottom this way. Fails with `Missed` when nothing lies behind the plane
+    pub cut: Option<Plane> = .None
     /// Separate surfaces that enclose less than this are dropped, in mm3
     pub smallest_piece: f64 = 0.0
     /// How much of the volume the covers of holes may leave open, as a share. With more doubt the repair fails
@@ -44,6 +47,8 @@ pub struct RepairReport {
     /// Given triangles that face the other way in the result, to match their neighbors or to face away from
     /// the material
     pub flipped: u64
+    /// The face that the cut left, when there was one
+    pub cut: Option<CutFace>
     pub holes: Vec<FilledHole>
     pub dropped: Vec<DroppedPiece>
     /// Bodies that ran into each other and were joined into one
@@ -63,7 +68,7 @@ pub struct RepairReport {
 /// Whether the repair had nothing to do
 pub fn RepairReport.is_unchanged(r: RepairReport) -> bool {
     r.was_closed && r.welded == 0 && r.collapsed == 0 && r.copies == 0 && r.split_edges == 0 && r.flipped == 0
-        && r.holes.len() == 0 && r.dropped.len() == 0 && r.joined == 0
+        && r.cut is .None && r.holes.len() == 0 && r.dropped.len() == 0 && r.joined == 0
 }
 
 /// A repaired solid with what was changed to get it
@@ -140,7 +145,7 @@ pub fn Mesh.is_empty(m: Mesh) -> bool { m.triangle_count() == 0 }
 /// Turns imported triangles into a solid, and reports every change
 ///
 /// In this order it welds open borders, drops collapsed and doubled triangles, cuts open edges where a
-/// point of the other side lies on them, turns triangles to face the same way, closes holes, drops tiny
+/// point of the other side lies on them, turns triangles to face the same way, cuts the mesh flat if asked, closes holes, drops tiny
 /// pieces and joins bodies that run into each other. Where a step has nothing to do, it changes nothing.
 /// The result is closed, faces outward and does not pass through itself. When that cannot be reached,
 /// the repair fails, and it never gives back a damaged solid. It also fails when the holes leave open
@@ -156,7 +161,7 @@ pub fn Mesh.repair(m: Mesh, options: RepairOptions = RepairOptions {}) -> Repair
     let bench = RepairBench {
         points: m.points.clone(), corners: m.corners.clone(),
         report: RepairReport {
-            welded: 0, farthest_move: 0.0, collapsed: 0, copies: 0, split_edges: 0, flipped: 0, holes: [], dropped: [], joined: 0,
+            welded: 0, farthest_move: 0.0, collapsed: 0, copies: 0, split_edges: 0, flipped: 0, cut: .None, holes: [], dropped: [], joined: 0,
             was_closed: is_closed(m.corners), volume_before: 0.0, volume_after: 0.0, volume_doubt: 0.0, area_before: 0.0, area_after: 0.0,
         },
         turned: [],
@@ -172,6 +177,7 @@ pub fn Mesh.repair(m: Mesh, options: RepairOptions = RepairOptions {}) -> Repair
     if bench.report.welded + bench.report.split_edges > 0 { bench.drop_backs() }
     if bench.corners.len() == 0 { fail .Nothing }
     bench.face_alike()?
+    if options.cut is .Some(plane) { bench.cut_flat(plane)? }
     bench.fill_holes(options.largest_hole)?
     let whole = bench.closed()?
     // the covers of holes come last, and nothing of them was turned
@@ -245,7 +251,7 @@ fn RepairBench.drop_useless(mut b: RepairBench) {
 ///
 /// Bodies that touch share triangles in the same way, and each brings its own neighbors, so an even number
 /// of other triangles meets at every edge. A triangle that is there twice leaves an odd number. A hole at the
-/// rim of the contact does too, and `partners` refuses that mesh with or without this step. A pair
+/// rim of the contact does too, and what it could have been is part of the doubt about the volume. A pair
 /// without any neighbor closes on itself, and one of it goes too
 fn RepairBench.drop_backs(mut b: RepairBench) {
     let first: Map<(u64, u64, u64), u64> = Map.new()
@@ -444,7 +450,8 @@ fn RepairBench.face_alike(mut b: RepairBench) fails { InspectError } {
 /// Pairs the sides along every edge. `None` for a side without a partner
 ///
 /// Where several bodies meet along an edge, each triangle pairs with the next one around the edge through
-/// the material, so the bodies stay apart
+/// the material, so the bodies stay apart. With an odd number, as where a loose flap hangs on an edge, the one farthest
+/// from the others stays open
 fn RepairBench.partners(b: RepairBench) -> Vec<Option<u64>> fails { InspectError } {
     let partner: Vec<Option<u64>> = Vec.filled(b.corners.len(), .None)
     let around = edge_sides(b.corners)
@@ -455,8 +462,7 @@ fn RepairBench.partners(b: RepairBench) -> Vec<Option<u64>> fails { InspectError
         if sides[0] != h || sides.len() == 1 { continue }
         let along = [g for g in sides if b.corners[g] == key.0]
         let back = [g for g in sides if b.corners[g] != key.0]
-        if along.len() != back.len() { fail .BranchingEdge }
-        if along.len() == 1 {
+        if along.len() == 1 && back.len() == 1 {
             partner[along[0]] = .Some(back[0])
             partner[back[0]] = .Some(along[0])
             continue
@@ -464,22 +470,21 @@ fn RepairBench.partners(b: RepairBench) -> Vec<Option<u64>> fails { InspectError
         let axis = b.points[key.1].minus(b.points[key.0]).unit()
         let u = away_from_axis(b.at(before(along[0])).minus(b.points[key.0]), axis)
         let v = axis.cross(u)
-        for g in along {
-            let d = b.at(before(g)).minus(b.points[key.0])
-            let best: Option<u64> = .None
-            let least: f64 = std.f64.INFINITY
-            for k in back {
-                let e = b.at(before(k)).minus(b.points[key.0])
+        // how far each pair is apart through the material, with the place of the pair in the two lists
+        let near: Vec<(f64, u64)> = []
+        for i in 0..along.len() {
+            let d = b.at(before(along[i])).minus(b.points[key.0])
+            for k in 0..back.len() {
+                let e = b.at(before(back[k])).minus(b.points[key.0])
                 let turn = std.f64.rem_euclid(std.f64.atan2(d.dot(v), d.dot(u)) - std.f64.atan2(e.dot(v), e.dot(u)), std.f64.TAU)
                 // faces that lie on each other belong to two bodies that touch
-                if turn < 1e-9 { turn = std.f64.TAU }
-                if turn < least {
-                    least = turn
-                    best = .Some(k)
-                }
+                near.push((if turn < 1e-9 { std.f64.TAU } else { turn }, i * back.len() + k))
             }
-            let .Some(k) = best else { fail .BranchingEdge }
-            if partner[k] is .Some(_) { fail .BranchingEdge }
+        }
+        near.sort_by { x, y => by_key(x, y) }
+        for n in near {
+            let (g, k) = (along[n.1 / back.len()], back[n.1 % back.len()])
+            if partner[g] is .Some(_) || partner[k] is .Some(_) { continue }
             partner[g] = .Some(k)
             partner[k] = .Some(g)
         }
