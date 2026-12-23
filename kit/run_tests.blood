@@ -287,6 +287,12 @@ test "export writes a STEP file of the finished object when asked to" {
     }
 }
 
+test "ids that are longer than names in a STEP file keep their end" {
+    let long = std.text.join(["a" for _ in 0u64..60], "")
+    assert step_name("one", "one")?.text() == "one" && step_name(long, long)?.text() == long
+    std.test.assert_eq("body of a long part", step_name("p", "$long left")?.text(), "${long[0..55]} left")
+}
+
 test "a wrong command line is refused with the usage" {
     provide { std.sys.MemFs, std.sys.Stdio.Capture, std.tasks.PoolTasks, BuildBlocks } {
         let cases: [Vec<str>; 10] = [
