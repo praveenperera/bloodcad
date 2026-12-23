@@ -41,7 +41,7 @@ blower/cover STL: 13 built, 12 read, 12 the same
 blower/housing 3MF: 18 built, 24 read, 17 the same
 blower/housing STL: 18 built, 25 read, 17 the same
 meter-case/case 3MF: 18 built, 16 read, 14 the same
-meter-case/case STL: 18 built, 20 read, 14 the same
+meter-case/case STL: 18 built, 16 read, 14 the same
 meter-case/lid 3MF: 33 built, 37 read, 29 the same
 meter-case/lid STL: 33 built, 37 read, 29 the same
 
