@@ -200,17 +200,20 @@ layer Build: kit.Builder {
     fails { kit.Error, cad.ShapeError, cad.FontError, cad.TextError } {
         let p = chosen.read<Plate>()?
         // this message helps more than the bare error. The other errors go on as they are
-        let words = letters(p.font, p.size) catch {
+        let words = letters(p.font, p.text, p.size) catch {
             cad.FontError.NotAFont => fail kit.no_shape("letters", "the file is not a TTF or OTF font")
             _ => ?
         }
         let (low, high) = words.bounds()
         let outline = cad.Loop.rounded_rectangle(high.x - low.x + 2.0 * MARGIN, high.y - low.y + 2.0 * MARGIN, 3.0)?
         let plate = cad.extrude(cad.Profile.new(outline)?, THICK)?
-        // the letters start inside of the plate, so that both become one body
-        let raised = words.extrude(p.raise + THICK / 2.0)?.moved(cad.Affine.shift(cad.v3(0.0, 0.0, THICK / 2.0)))?
+        // the letters begin or end 1 mm away from the face of the plate, so that no skin stays between them
+        let solid = match p.lettering {
+            .Raised => cad.union(plate, standing(words, THICK - 1.0, THICK + p.relief)?)?
+            .Engraved => cad.cut(plate, standing(words, THICK - p.relief, THICK + 1.0)?)?
+        }
         let design = kit.Design.new(printer)
-        let _ = design.part("plate", cad.union(plate, raised)?)?
+        let _ = design.part("plate", solid)?
         design
     }
 }
@@ -249,6 +252,24 @@ shape does not. `build` itself has no access to files.
 | `d.count(name, .{ default, min, max, about })` | `u64` | `4` |
 | `d.switch(name, .{ default, about })` | `bool` | `on`, `off`, `true`, `false` |
 | `d.fit(name, .{ default, about })` | `kit.Fit` | `press`, `snug`, `sliding`, `loose` |
+| `d.text(name, .{ default, max_len, about })` | `str`, one line | `Workshop`, `"two words"` |
+| `d.choice(name, .{ default, among, about })` | a value of your own enum | a name from the list |
+
+A text has no blanks around it and at least one character, or none with `may_be_empty: true`. Characters that nobody can
+see are refused. When the font of the model lacks a character, the refusal names it.
+
+For a choice, make an enum without fields and list its values in `among`. The user writes their names in small letters,
+with dashes, so `TwoLines` becomes `two-lines`:
+
+```blood
+/// How the letters look
+@derive(Copy, std.Show) enum Lettering { Raised, Engraved }
+```
+
+```blood
+text: d.text("text", .{ default: "Workshop", max_len: 20, about: "on the plate" }),
+lettering: d.choice("lettering", .{ default: .Raised, among: [.Raised, .Engraved], about: "whether the letters stand out or go in" }),
+```
 
 `build` only sees values inside their ranges. An unknown name, a wrong unit or a value outside the range is
 refused, and one run lists all of them:
@@ -353,7 +374,7 @@ at the parts as the files hold them, where every point is rounded by about 0.000
 | `clearance` | A gap that you asked for, in mm. An overlap counts below zero | the gap ± `within` | fails |
 | `plate-gap` | Gap between the closest parts on a plate, in mm | at least 1 | **only warns**, but fails if they touch |
 | `hollows` | Sealed hollows in a part | 0 | **only warns** |
-| `overhang` | Area above the bed that faces down within 40 degrees of level, in mm² | 1 | **only warns**, but fails above `most_overhang` |
+| `overhang` | Area above the bed that faces down within 40 degrees of level, in mm². The text counts the places and describes the largest | 1 | **only warns**, but fails above `most_overhang` |
 
 `overlap` looks at every pair of parts, without being asked. Contact is fine, and so is an overlap less than 0.001 mm
 deep. Parts that touch on several sides, such as a peg that fills its hole, fail without a number, since contact
@@ -466,7 +487,8 @@ test "the box and its lid have exact volumes and fit" {
 
 `blood test mybox` runs it. A model with files gets them as a third input, from `kit.files_of<Sizes>()?` with `std.sys.Host`
 in the `provide`, or from `kit.File.new(path, bytes)`. Each of `made.parts()` has `id`, `plate`, `size` (with `.x`, `.y` and `.z`, the way it prints),
-`volume` and `triangles`. `made.checks()` has every check. Facets make round parts a little smaller than the exact
+`volume` and `triangles`. `made.checks()` has every check, and `made.solid("lid")?` is a part where it goes in
+the finished object, to [measure](inspect.md#measuring) its walls or its distance to another one. Facets make round parts a little smaller than the exact
 formula, so compare those within a tolerance such as 0.5 percent.
 
 ## In a workspace of your own
@@ -485,6 +507,6 @@ In `mybox/package.blood`, the paths become `../bloodcad/cad` and `../bloodcad/ki
 
 - The checks look at shapes. They know nothing about strength, wall thickness, or whether a gap fits after printing.
   For that, measure your printer with [the calibration plate](printers.md).
-- Dimensions are numbers and switches. There are none for text, for a file or for a choice from a list.
+- A user cannot choose another file for a model, such as another font. The model names it.
 - The layout puts no part inside the outline of another one. Use `spot` to nest parts closer.
 - A check that fails leaves no pictures, since nothing is written then.

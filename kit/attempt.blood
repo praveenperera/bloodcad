@@ -66,9 +66,9 @@ fn attempt(chosen: Chosen, printer: Printer) -> Attempt needs { Builder } {
         cad.FontError.NotLoaded => .Stopped(told(cad.FontError.NotLoaded))
         cad.TextError.BadSize => .Stopped(told(cad.TextError.BadSize))
         cad.TextError.TooLarge => .Stopped(told(cad.TextError.TooLarge))
-        cad.TextError.Missing { character } => .Stopped(told(cad.TextError.Missing { character }))
-        cad.TextError.Control { character } => .Stopped(told(cad.TextError.Control { character }))
-        cad.TextError.NeedsShaping { character } => .Stopped(told(cad.TextError.NeedsShaping { character }))
+        cad.TextError.Missing { character } => .Stopped("cad.TextError.Missing, as the font has no ${named_character(character)}")
+        cad.TextError.Control { character } => .Stopped("cad.TextError.Control, as text cannot have ${named_character(character)}")
+        cad.TextError.NeedsShaping { character } => .Stopped("cad.TextError.NeedsShaping, as there is no way to shape ${named_character(character)}")
         cad.TextError.Blank => .Stopped(told(cad.TextError.Blank))
         cad.TextError.TooLong => .Stopped(told(cad.TextError.TooLong))
         cad.TextError.TooComplex => .Stopped(told(cad.TextError.TooComplex))
@@ -197,3 +197,12 @@ fn attempt(chosen: Chosen, printer: Printer) -> Attempt needs { Builder } {
 }
 
 fn told<E: std.Show>(e: E) -> str { "cad.$e" }
+
+/// A character with its number, and without itself where that could upset a terminal
+fn named_character(c: u32) -> str {
+    let .Some(char) = std.text.Char.check(c) else { return code(c) }
+    if !can_show(c) { return code(c) }
+    let shown = ""
+    shown.push_char(char)
+    "\"$shown\" (${code(c)})"
+}
