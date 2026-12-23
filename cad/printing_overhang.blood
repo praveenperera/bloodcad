@@ -179,15 +179,17 @@ fn SupportGrid.facing(s: Solid, way: f64) -> SupportGrid {
         if way * n.z > WALL_TILT * n.len() { faces.push((rank_of(s.corner(3 * t).z.max(s.corner(3 * t + 1).z).max(s.corner(3 * t + 2).z)), t)) }
     }
     faces.sort_unstable()
-    let found: Vec<(u64, Landing)> = []
+    // a long face reaches into many cells, so what is found of it is kept once until the lists have their lengths
+    let tops: Vec<Landing> = Vec.with_capacity<Landing>(faces.len())
+    let found: Vec<(u32, u32)> = []
     for i in 0..faces.len() {
         let t = faces[faces.len() - 1 - i].1
         let face = s.triangle(t)
         let box = Bounds.of(face)
         let (low, high) = (box.low.z, box.high.z)
-        let around = covered_box(box, s.normal(t).z)
+        tops.push(Landing { triangle: t, low, high, around: covered_box(box, s.normal(t).z) })
         for c in g.cells_under(face, box) {
-            found.push((c, Landing { triangle: t, low, high, around }))
+            found.push((c.to_u32(), i.to_u32()))
             g.first[c + 1] += 1
             g.tallest[c] = g.tallest[c].max(high - low)
         }
@@ -195,8 +197,9 @@ fn SupportGrid.facing(s: Solid, way: f64) -> SupportGrid {
     for c in 0..(wide * deep) { g.first[c + 1] += g.first[c] }
     let ends = g.first.clone()
     g.landings = Vec.filled(found.len(), Landing { triangle: 0, low: 0.0, high: 0.0, around: Bounds2.around(v2(0.0, 0.0)) })
-    for (c, landing) in found {
-        g.landings[ends[c]] = landing
+    for (cell, i) in found {
+        let c = cell.to_u64()
+        g.landings[ends[c]] = tops[i.to_u64()]
         ends[c] += 1
     }
     g

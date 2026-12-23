@@ -95,3 +95,24 @@ test "a face is found beside its narrow tip as far as it counts there" {
         assert grid.room_at(s, v2(x, 0.0), 2.0) == 1.0 && grid.next_above(s, v2(x, 0.0), 0.0) == 1.0
     }
 }
+
+test "an edge is held by the same faces as after a look at all in its cells" {
+    let s = ringed_plate()?
+    let (up, down) = (SupportGrid.facing(s, 1.0), SupportGrid.facing(s, -1.0))
+    let wide = SupportGrid { landings: [Landing { around: Bounds2.of([v2(-1e6, -1e6), v2(1e6, 1e6)])?, ..l } for l in up.landings], ..up.clone() }
+    let (free, resting): (u64, u64) = (0, 0)
+    for c in 0..s.corners.len() {
+        let (a, b) = (s.corners[c], s.corners[if c % 3 == 2 { c - 2 } else { c + 1 }])
+        if a >= b { continue }
+        let (own, all): (Vec<Bridge>, Vec<Bridge>) = ([], [])
+        let (rests, rests_of_all) = (up.bridges_along(s, down, (a, b), 0.2, mut own), wide.bridges_along(s, down, (a, b), 0.2, mut all))
+        assert rests == rests_of_all && own.len() == all.len()
+        for i in 0..own.len() {
+            assert own[i].gap == all[i].gap && own[i].corners == all[i].corners
+            for k in 0..2 { assert own[i].ends[k].x == all[i].ends[k].x && own[i].ends[k].z == all[i].ends[k].z }
+        }
+        free += own.len()
+        if rests is .Some(_) { resting += 1 }
+    }
+    assert free > 20 && resting > 20
+}
