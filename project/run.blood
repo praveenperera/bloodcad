@@ -65,7 +65,7 @@ fn alone<R>(path: str, waiting: str, f: || -> R from { f } fails E) -> R needs {
 }
 
 /// The kinds of work with Blood. Two commands with one cache cancel each other, and a change to one design makes Blood
-/// compile the others in its cache from the beginning, so each design has caches of its own
+/// compile the others in its cache from the beginning, so each program has caches of its own
 enum Cache { Release { design: str }, Dev { design: str }, Test { design: str }, TestDev { design: str }, Tool { name: str }, Lint, Own }
 
 fn Cache.folder(cache: Cache) -> str {
