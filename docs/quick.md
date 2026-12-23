@@ -14,7 +14,6 @@ sed 's/sensorbox/mypart/g' models/sensorbox/package.blood > models/mypart/packag
 blood build mypart.main --dev -o build/mypart
 build/mypart check              # sizes, volume, thinnest wall and faults
 build/mypart check width=90     # another size
-build/mypart check --ends       # each dimension at both ends of its range
 build/mypart export width=90 --out out/mypart   # the values you checked
 ```
 
