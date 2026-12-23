@@ -120,6 +120,8 @@ let ovals = [
 let grip = cad.FreeSurface.loft(ovals, .{ end: .Round(cad.v3(4.0, 0.0, 95.0)) })?.filled()?
 ```
 
+A whole model of such a grip, with named sizes and checks, is in `models/handle/`.
+
 ```blood
 // a bent handle. One guide moves the whole loft along
 let (low, high) = (cad.Wire.circle(8.0)?, cad.Wire.circle(8.0, .{ at: cad.v3(0.0, 0.0, 80.0) })?)
@@ -160,6 +162,34 @@ let block = cad.union(cap, walls)?
 - A wall needs a direction everywhere, so `with_thickness` refuses sharp edges with
   `Creased`. Round the corners of the outline first
 - The outlines have no holes. Loft the outside and the inside, and use `cad.cut`
+
+## Round edges
+
+`cad.fillet` and `cad.chamfer` work on these solids as on all others. A round goes best around a part without
+corners. So give the part a round outline, seen from above, and cut it out of a larger surface:
+
+```blood
+// a rest for a wrist. The dish is larger than the part, and the outline cuts it to size
+let dish = cad.FreeSurface.along(7, 7) { u, v =>
+    let (x, y) = (90.0 * u - 45.0, 70.0 * v - 35.0)
+    cad.v3(x, y, 14.0 + x * x / 250.0 + y * y / 300.0)
+}?.down_to(cad.Plane.named(.Xy)?)?
+let outline = cad.Profile.new(cad.Loop.rounded_rectangle(70.0, 50.0, 12.0)?)?
+let pad = cad.intersect(dish, cad.extrude(outline, 40.0)?)?
+// one place on the rim picks all of it, because it goes around without a corner
+let rim = pad.edges_at([cad.v3(35.0, 0.0, 14.0 + 35.0 * 35.0 / 250.0)])?
+let rounded = cad.fillet(pad, rim, 2.0)?
+let foot = rounded.edges_at([cad.v3(35.0, 0.0, 0.0)])?
+let rest = cad.chamfer(rounded, foot, .Even(0.8))?
+```
+
+| Edge | What to expect |
+| --- | --- |
+| Rim or foot of a part cut to a round outline, as above | Works. Here the rim took a round of 2 mm, and 4 mm was `TooLarge` |
+| Ends of a ring or a loft, with a lid or as a wall | A bevel works up to about half of the wall. A round mostly works, but some radii fail with `Tangled`: try one that is 0.2 mm larger or smaller, or take the bevel |
+| One side of the top or bottom of `down_to`, or of a plate | Works, and ends at the corner |
+| The upright edges in the corners of `down_to` | Refused with `TooLarge`. Cut the part to a round outline instead |
+| Between a cap and a wall that were made apart | No single edge, so `edges_at` can fail with `Unclear`. With `.Leaning(0.0)` there is nothing to round |
 
 ## How exact it is
 
