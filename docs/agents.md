@@ -232,7 +232,7 @@ fn soft_box() -> cad.Solid fails { kit.Error, cad.ShapeError, cad.FeatureError }
 - Many holes, as in a grille, go into one drawing that is cut once. A loop of cuts gets slow:
   [recipes.md](recipes.md#many-holes-at-once).
 - Letters, logos and parts from a file: `sizes` asks for the file with `d.file(path)`, and `build` gets
-  its bytes. `models/nameplate/` is a whole model that puts any text on a plate, raised or engraved:
+  its bytes. `models/nameplate/` is a whole model that puts any text on a plate, raised, engraved or in a second filament:
   [models.md](models.md#files-that-a-model-needs).
 
 ## Limits of the printer
@@ -275,6 +275,7 @@ values go into a file for `--printer`: [printers.md](printers.md).
 | Lattices, infill inside a wall, smooth joins between solids, offsets of difficult solids | [fields.md](fields.md) |
 | Sizes, wall thickness, gaps and distances in numbers, picking faces and edges, repair, a scan with too many triangles, colors | [inspect.md](inspect.md) |
 | Letters and signs | [text.md](text.md), `models/nameplate/` |
+| Two or more colors in one part | [models.md](models.md#several-filaments), `models/nameplate/` with `lettering=inlaid` |
 | Hinges, snap fits, slides, latches, ball joints, lids with threads, and pockets for nuts, inserts and bearings | [joints.md](joints.md) |
 | Examples of whole parts: plates, boxes, lids, vents, knobs, threads, snap fits, ribs, hinges, swept bars, lofts, rounded edges, channels | `models/ladder/`. Whole models with named sizes and checks: `models/starter/`, `models/nameplate/`, `models/channel/`, `models/crank/` |
 | Gears, racks and worms, mates that place parts, and movements in a test | [mechanisms.md](mechanisms.md), `examples/bassinet/` |
@@ -321,6 +322,8 @@ A refused step or a failed check writes no file. Do not work around it by droppi
 | `FAIL closed`, `FAIL crossing` | Surfaces touch along an edge, or a wall is thinner than the file can hold. The message gives the place |
 | `FAIL contact` | The part stands on a point or an edge. Turn it with `print` |
 | `FAIL overlap`, `FAIL clearance` | Two parts are in each other's way, or their gap has another size. Look at it with `--zoom` |
+| `FAIL overlap ... body` | Two bodies of a part share material. Cut one out of the other, see [models.md](models.md#several-filaments) |
+| `WARN body-width` | A stroke of one color is narrower than a line of a 0.4 mm nozzle, so the slicer may leave it out. Make the letters larger or bolder |
 | `FAIL movement` | Two parts meet while they move. The message has the angle or travel, the place and the depth. Move them apart there, or check the axis that you gave |
 | `FAIL rest ... to climb` | The parts rest on each other lower than you modeled them, and one hits something there. Make smaller gaps below it, lower what is in its way, or give it more room. The message says how far each part sinks |
 | `FAIL rest ... falls off` | Nothing is under a loose part. Name what keeps it with `holds` or `joins`, or the design lets it fall out |

@@ -227,13 +227,18 @@ layer Build: kit.Builder {
         let (low, high) = (words.bounds().low, words.bounds().high)
         let outline = cad.Loop.rounded_rectangle(high.x - low.x + 2.0 * MARGIN, high.y - low.y + 2.0 * MARGIN, 3.0)?
         let plate = cad.extrude(cad.Profile.new(outline)?, THICK)?
-        // the letters begin or end 1 mm away from the face of the plate, so that no skin stays between them
-        let solid = match p.lettering {
-            .Raised => cad.union(plate, standing(words, THICK - 1.0, THICK + p.relief)?)?
-            .Engraved => cad.cut(plate, standing(words, THICK - p.relief, THICK + 1.0)?)?
-        }
         let design = kit.Design.new(printer)
-        let _ = design.part("plate", solid)?
+        // the letters begin or end 1 mm away from the face of the plate, so that no skin stays between them
+        match p.lettering {
+            .Raised => { let _ = design.part("plate", cad.union(plate, standing(words, THICK - 1.0, THICK + p.relief)?)?)?; }
+            .Engraved => { let _ = design.part("plate", engraved(plate, words, p.relief)?)?; }
+            // flush with the face, in a filament of their own
+            .Inlaid => {
+                let base = kit.Body.new("base", engraved(plate, words, p.relief)?, .Some(kit.filament(1, "white", WHITE)?))
+                let inlay = kit.Body.new("letters", standing(words, THICK - p.relief, THICK)?, .Some(kit.filament(2, "blue", BLUE)?))
+                let _ = design.part_of_bodies("plate", [base, inlay])?
+            }
+        }
         design
     }
 }
@@ -327,11 +332,12 @@ twice, call `part` twice with the same solid, two ids, and a `place` for each. T
 | `print` | no turn | Turns the part the way it prints. It then drops onto the bed by itself |
 | `place` | no move | Moves the part to its place in the finished object, for a part that is modeled somewhere else, or used twice |
 | `spot` | where there is room | `.Some(cad.v2(x, y))` puts the origin of the part there, from the middle of the bed. It is on plate 1 without a `plate` |
-| `bodies` | `1` | How many separate bodies the part has |
+| `bodies` | `1` | How many separate bodies the part has. A sign with letters on it has 1, also when they are `kit.Body` values |
 | `least_contact` | `10.0` | The least area on the bed in mm² |
 | `most_overhang` | none | The largest overhang in mm². With this, more of it fails. Without, more than 1 mm² warns |
 | `most_mid_air` | none | How many places may start in the air. With this, more of them fail. Without, any one warns |
 | `relief` | `.No` | `.ByPrinter` makes the first layer narrower, by as much as the printer needs. `.By(0.2)` gives the number |
+| `filament` | slot 1 | What it prints with, see [Several filaments](#several-filaments) |
 
 `print` and `place` take a `cad.Affine` that turns and moves. Both start from the part as you modeled it, and neither
 changes the other. A mirrored part is a new solid: `solid.moved(cad.Affine.mirror(plane))`.
@@ -342,6 +348,40 @@ too, unless an earlier plate takes it and that saves one. It is a good layout, n
 sees every part as a rectangle.
 `kit.Design.new(printer)` takes the printer that `build` gets, with its bed. A bed of another size goes into the
 [printer profile](printers.md).
+
+## Several filaments
+
+A filament is a slot in OrcaSlicer, with a name and a color for people:
+
+```blood
+let white = kit.filament(1, "PLA white", cad.Color.hex("#F0F0F0")?)?
+let red = kit.filament(2, "PLA red", cad.Color.hex("#C01020")?)?
+let _ = design.part("stand", stand, .{ filament: .Some(white.clone()) })?
+```
+
+For two filaments in one part, make each a body. Bodies touch and share no material, so cut the inlay out of the rest:
+
+```blood
+let bodies = [kit.Body.new("plate", cad.cut(plate, letters)?, .Some(white.clone())), kit.Body.new("letters", letters, .Some(red.clone()))]
+let _ = design.part_of_bodies("sign", bodies)?
+```
+
+To print faces in another color, paint them. The body needs a filament for each color that it shows:
+
+```blood
+let top = tile.faces_at([cad.v3(0.0, 0.0, 3.0)])?
+let painted = tile.painted().with_color(cad.Color.hex("#F0F0F0")?).with_face_color(top, cad.Color.hex("#C01020")?)?
+let _ = design.part_of_bodies("tile", [kit.Body.painted("tile", painted, [white, red])])?
+```
+
+- The slicer decides how deep a painted color goes. Make letters a body when their depth matters
+- A slot stands for one filament in all of a design. Another name or color for it is refused, with both parts
+- A part or body without a filament prints with slot 1. `filament` in the options of `part_of_bodies` goes to the
+  bodies that have none, and is refused when all have one
+- The checks look at the part as a whole. In addition, `closed` and `crossing` look at each body, `overlap` finds
+  material that two bodies share, and `body-width` finds strokes that are too narrow for their color
+- The pictures show the colors. OrcaSlicer needs the filaments set up in the same slots, as
+  [printing.md](printing.md#several-filaments) says
 
 ## Fits
 
@@ -550,7 +590,8 @@ of dovetails look at the pieces before that.
 | `bodies` | Separate bodies in a part | `bodies` | fails |
 | `bed` | How far the part sticks out of the printer's space, in mm | 0 | fails |
 | `contact` | Area on the bed in mm² | at least `least_contact` | fails |
-| `overlap` | Material that two parts share in the finished object, in mm³. For pressed parts, how deep they overlap, in mm | 0, or what the model says | fails |
+| `body-width` | The narrowest place of a body in a part of several, in mm, seen from above. The part as a whole can be thick enough there | 0.4 | **only warns** |
+| `overlap` | Material that two parts share in the finished object, in mm³. Also that of two bodies of one part. For pressed parts, how deep they overlap, in mm | 0, or what the model says | fails |
 | `clearance` | A gap that you asked for, in mm. An overlap counts below zero | the gap ± `within` | fails |
 | `fill` | Material of a split part that none of its pieces and pins has, in mm³ | the gaps of its joints | fails |
 | `slide` | Material in the way of a dovetail while it slides in, in mm³ | 0 | fails |
@@ -625,7 +666,8 @@ file names in each.
       "name": null,
       "result": "passed",
       "dimensions": [{ "name": "width", "value": 60.0, "unit": "mm", "is_default": true }],
-      "parts": [{ "id": "base", "plate": 1, "size_mm": [60.0, 40.0, 25.0], "volume_mm3": 13632.0, "triangles": 28, "first_layer_relief_mm": null, "thinnest_wall": { "size_mm": 2.0, "at": [27.0, -18.0, 1.0] }, "sharp_edge_at": null, "better_print": null }],
+      "filaments": [],
+      "parts": [{ "id": "base", "plate": 1, "slots": [1], "bodies": [{ "id": "base", "slots": [1], "volume_mm3": 13632.0 }], "size_mm": [60.0, 40.0, 25.0], "volume_mm3": 13632.0, "triangles": 28, "first_layer_relief_mm": null, "thinnest_wall": { "size_mm": 2.0, "at": [27.0, -18.0, 1.0] }, "sharp_edge_at": null, "better_print": null }],
       "checks": [
         {
           "check": "clearance", "outcome": "passed", "parts": ["base", "lid"],
@@ -645,6 +687,8 @@ file names in each.
   without two faces that are about parallel, such as a pyramid. For a part with `relief`, it leaves out the first layer,
   which is thinner by twice `first_layer_relief_mm`.
 - `sharp_edge_at` is a place where two faces meet, as on a wedge, or null. Such faces are no wall for each other.
+- `filaments` has the `slot`, `name` and `color` of each filament that the model chose. `slots` says which a part and
+  each of its `bodies` print with, also 1 for those without a filament.
 - `better_print` is the tip for a part, with `print` to type and a `text`, or null when there is none.
 - `name` of a variant is null when the values come from no variant.
 - `files` has the `path`, `sha256` and size in `bytes` of each file that the model needs.

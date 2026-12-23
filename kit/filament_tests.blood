@@ -1,0 +1,156 @@
+namespace kit
+
+const WHITE: cad.Color = cad.Color { red: 255, green: 255, blue: 255 }
+const RED: cad.Color = cad.Color { red: 200, green: 20, blue: 20 }
+
+fn white() -> print.Material fails { Error } { filament(1, "PLA white", WHITE)? }
+fn red() -> print.Material fails { Error } { filament(2, "PLA red", RED)? }
+
+/// A plate 40 x 20 x 3 mm, and an inlay in its top, `width` mm wide and 0.4 mm deep
+fn inlaid(width: f64) -> (cad.Solid, cad.Solid) fails { cad.ShapeError } {
+    let stroke = cad.box(width, 10.0, 0.4, .Center(cad.v3(0.0, 0.0, 2.8)))?
+    let tool = cad.box(width, 10.0, 1.0, .Center(cad.v3(0.0, 0.0, 3.1)))?
+    (cad.cut(cad.box(40.0, 20.0, 3.0, .Center(cad.v3(0.0, 0.0, 1.5)))?, tool)?, stroke)
+}
+
+/// What a design refuses to add
+fn unwanted(id: str, bodies: [Body], options: PartOptions = PartOptions {}) -> str {
+    let d = Design.new(Printer.unmeasured())
+    try {
+        let _ = d.part_of_bodies(id, bodies, options)?
+        "added"
+    } catch {
+        Error { subject, reason, .. } => "$subject: $reason"
+        e => "$e"
+    }
+}
+
+/// A sign in two filaments, with a stand in none, or another one in a slot that is taken
+@derive(Copy) struct Sign { clash: bool }
+impl Model for Sign {
+    fn id() -> str { "sign" }
+    fn about() -> str { "a sign with an inlay" }
+    fn sizes(mut d: Dimensions) -> Sign { Sign { clash: d.switch("clash", .{ default: false, about: "the stand takes the slot of the letters" }) } }
+}
+layer BuildSign: Builder {
+    fn build(chosen: Chosen, printer: Printer) -> Design fails { Error, cad.ShapeError } {
+        let s = chosen.read<Sign>()?
+        let d = Design.new(printer)
+        let (plate, letters) = inlaid(4.0)?
+        let _ = d.part_of_bodies("sign", [Body.new("plate", plate, .Some(white()?)), Body.new("letters", letters, .Some(red()?))])?
+        let stand = cad.box(20.0, 20.0, 5.0, .Center(cad.v3(0.0, 40.0, 2.5)))?
+        let _ = d.part("stand", stand, .{ filament: if s.clash { .Some(filament(2, "PETG blue", cad.Color { red: 0, green: 0, blue: 255 })?) } else { .None } })?
+        d
+    }
+}
+
+test "a part of two bodies has a filament for each, and the report names them" {
+    provide { std.tasks.PoolTasks, BuildSign } {
+        let m = make<Sign>([])?
+        assert m.passed()
+        let parts = m.parts()
+        assert parts[0].slots == [1, 2] && parts[0].bodies.len() == 2 && parts[0].bodies[1].id == "letters" && parts[0].bodies[1].slots == [2]
+        assert (parts[0].bodies[1].volume - 16.0).abs() < 1e-6 && (parts[0].volume - 2400.0).abs() < 1e-3
+        // OrcaSlicer takes the first slot for a part without a filament
+        assert parts[1].slots == [1] && parts[1].bodies.len() == 1
+        let text = m.text("sign")
+        assert text.contains("  filament 1: \"PLA white\" in #FFFFFF\n  filament 2: \"PLA red\" in #C81414\n")
+        assert text.contains("part sign: 40 x 20 x 3 mm, 2400.0 mm3, plate 1, filament 1 and 2")
+        assert text.contains("part stand: 20 x 20 x 5 mm, 2000.0 mm3, plate 1, filament 1,") || text.contains("part stand: 20 x 20 x 5 mm, 2000.0 mm3, plate 1, filament 1\n")
+    }
+}
+
+test "one slot cannot stand for two filaments, and the refusal names both parts" {
+    provide { std.tasks.PoolTasks, BuildSign } {
+        std.test.assert_eq("clash", refusals<Sign>(["clash=true"])[0].1,
+            "stand: filament slot 2 is \"PETG blue\" in #0000FF here, and \"PLA red\" in #C81414 in part sign. A slot stands for one filament in all of a design")
+    }
+}
+
+test "the filament of the options goes to the bodies without one, or it is refused" {
+    let (plate, letters) = inlaid(4.0)?
+    let d = Design.new(Printer.unmeasured())
+    let _ = d.part_of_bodies("sign", [Body.new("plate", plate), Body.new("letters", letters, .Some(red()?))], .{ filament: .Some(white()?) })?
+    assert d.pieces[0].bodies[0].slots() == [1] && d.pieces[0].bodies[0].filaments() == [white()?] && d.pieces[0].bodies[1].filaments() == [red()?]
+    let both = [Body.new("plate", plate, .Some(white()?)), Body.new("letters", letters, .Some(red()?))]
+    std.test.assert_eq("twice", unwanted("sign", both, .{ filament: .Some(white()?) }), "sign: each of its bodies has a filament, so the one in its options would do nothing. Leave one of them out")
+}
+
+test "bodies need names of their own, and faces one filament for each color" {
+    let (plate, letters) = inlaid(4.0)?
+    std.test.assert_eq("none", unwanted("sign", []), "sign: a part has from 1 to ${print.MAX_BODIES} bodies, and this one 0")
+    std.test.assert_eq("same", unwanted("sign", [Body.new("a", plate), Body.new("a", letters)]), "sign: two of its bodies are called \"a\"")
+    assert unwanted("sign", [Body.new("The plate", plate)]).starts_with("sign: its body \"The plate\" needs an id with lowercase letters")
+    let shape = plate.painted().with_color(WHITE)
+    let twin = filament(3, "PETG white", WHITE)?
+    std.test.assert_eq("colors", unwanted("sign", [Body.painted("plate", shape, [white()?, twin])]), "sign: body \"plate\" has two filaments of one color, so its faces could have either")
+}
+
+test "a body with a painted face prints in two filaments, and each color needs one" {
+    provide { std.tasks.PoolTasks } {
+        let plate = cad.box(40.0, 20.0, 3.0, .Center(cad.v3(0.0, 0.0, 1.5)))?
+        let painted = plate.painted().with_color(WHITE).with_face_color(plate.faces_at([cad.v3(0.0, 0.0, 3.0)])?, RED)?
+        let d = Design.new(Printer.unmeasured())
+        let _ = d.part_of_bodies("tile", [Body.painted("tile", painted, [red()?, white()?])])?
+        assert d.pieces[0].bodies[0].slots() == [1, 2] && !checks_of(d)?.any({ c => c.outcome != .Passed })
+        // two triangles of the top are red, however the part lies
+        let count: u64 = 0
+        for c in d.pieces[0].look.placed { if c == .Some(RED) { count += 1 } }
+        assert count == 2 && d.pieces[0].look.placed.len() == 12
+        std.test.assert_eq("one", unwanted("tile", [Body.painted("tile", painted, [white()?])]), "tile: body \"tile\" shows #C81414, and none of its filaments has that color")
+        let bare = plate.painted().with_face_color(plate.faces_at([cad.v3(0.0, 0.0, 3.0)])?, RED)?
+        std.test.assert_eq("bare", unwanted("tile", [Body.painted("tile", bare, [red()?])]), "tile: body \"tile\" has faces without a color. Give its shape one with `with_color`")
+    }
+}
+
+test "bodies that share material fail a check with both names, and touching ones pass" {
+    provide { std.tasks.PoolTasks } {
+        for (deep, outcome) in [(0.0f64, Outcome.Passed), (0.5, .Failed)] {
+            let d = Design.new(Printer.unmeasured())
+            let low = cad.box(20.0, 20.0, 5.0, .Center(cad.v3(0.0, 0.0, 2.5)))?
+            let high = cad.box(10.0, 10.0, 5.0, .Center(cad.v3(0.0, 0.0, 7.5 - deep)))?
+            let _ = d.part_of_bodies("tower", [Body.new("low", low, .Some(white()?)), Body.new("high", high, .Some(red()?))])?
+            let overlaps = [c.clone() for c in checks_of(d)? if c.kind == .Overlap && c.outcome != .Passed]
+            std.test.assert_eq("overlaps $deep", overlaps.len(), if outcome == .Failed { 1 } else { 0 })
+            if outcome == .Failed { assert overlaps[0].text.contains("low") && overlaps[0].text.contains("high") && overlaps[0].text.contains("50") }
+        }
+    }
+}
+
+test "a stroke narrower than the nozzle warns with its body, and a flat inlay does not" {
+    provide { std.tasks.PoolTasks } {
+        for (width, warns) in [(0.3f64, true), (0.5, false), (4.0, false)] {
+            let d = Design.new(Printer.unmeasured())
+            let (plate, letters) = inlaid(width)?
+            // the way it prints does not matter for what is narrow from above
+            let _ = d.part_of_bodies("sign", [Body.new("plate", plate, .Some(white()?)), Body.new("letters", letters, .Some(red()?))], .{ print: cad.Affine.turn_z(30.0) })?
+            let narrow = [c.clone() for c in checks_of(d)? if c.kind == .BodyWidth && c.outcome != .Passed]
+            assert narrow.len() == (if warns { 1 } else { 0 })
+            if warns {
+                assert is_fault(narrow[0], .BodyWidth, .Warned, 0.3) && narrow[0].text.contains("body \"letters\"") && narrow[0].at_least == .Some(LEAST_BODY_WIDTH)
+            }
+        }
+    }
+}
+
+test "the step around the first layer goes around all bodies, and pieces of a split part keep their filament" {
+    provide { std.tasks.PoolTasks } {
+        // two halves side by side, so each has a part of the outline and none of the border between them
+        let d = Design.new(Printer.unmeasured())
+        let left = cad.box(10.0, 20.0, 5.0, .Center(cad.v3(-5.0, 0.0, 2.5)))?
+        let right = cad.box(10.0, 20.0, 5.0, .Center(cad.v3(5.0, 0.0, 2.5)))?
+        let _ = d.part_of_bodies("halves", [Body.new("left", left, .Some(white()?)), Body.new("right", right, .Some(red()?))], .{ relief: .By(0.5) })?
+        let p = d.pieces[0]
+        let gone = 2000.0 - p.lying.volume()
+        assert gone > 1.0
+        for b in p.bodies { std.test.assert_eq("${b.id}", (1000.0 - b.shape.solid().volume() - gone / 2.0).abs() < 1e-3, true) }
+        assert !checks_of(d)?.any({ c => c.outcome == .Failed })
+    }
+}
+
+test "pieces of a split part and its loose pins keep the filament" {
+    let d = Design.new(Printer.unmeasured())
+    let _ = d.split("bar", beam()?, even_seams(beam()?, cad.X_AXIS, 3, .Pins(.{ diameter: 8.0, depth: 12.0 }))?, .{ part: .{ filament: .Some(red()?) } })?
+    assert d.pieces.len() > 3
+    for p in d.pieces { std.test.assert_eq(p.id, p.bodies[0].slots(), [2]) }
+}

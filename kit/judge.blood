@@ -20,8 +20,10 @@ namespace kit
     MidAir
     /// The gap between parts on one plate
     PlateGap
-    /// Material that parts share in the finished object
+    /// Material that parts share in the finished object, or that bodies of one part share
     Overlap
+    /// The narrowest place of a body in a part of several, seen from above
+    BodyWidth
     /// A gap that the model asked for
     Clearance
     /// Material of a split part that none of its pieces has
@@ -46,6 +48,7 @@ fn CheckKind.name(k: CheckKind) -> str {
         .MidAir => "mid-air"
         .PlateGap => "plate-gap"
         .Overlap => "overlap"
+        .BodyWidth => "body-width"
         .Clearance => "clearance"
         .Fill => "fill"
         .Slide => "slide"
@@ -82,8 +85,8 @@ pub const LEAST_PLATE_GAP: f64 = 1.0
 /// Overlaps less deep than this count as contact, in mm
 pub const TOUCH: f64 = 0.001
 
-/// A part with its mesh as it goes into the files
-struct Filed { piece: Piece, mesh: print.Mesh }
+/// A part with its bodies as they go into the files
+struct Filed { piece: Piece, bodies: Vec<print.Body> }
 
 /// A design that passed, or the reasons why it did not
 enum Verdict {
@@ -96,14 +99,14 @@ fn Design.judge(d: Design, id: str, plates: [Vec<Laid>]) -> Verdict needs { std.
     let checks: Vec<Check> = []
     let parts: Vec<Vec<print.Part>> = []
     // files round every point, so all checks look at the rounded parts
-    let filed = Design { printer: d.printer.clone(), pieces: [], clearances: d.clearances.clone(), movements: d.movements.clone(), extra: [] }
+    let filed = Design { printer: d.printer.clone(), pieces: [], clearances: d.clearances.clone(), movements: d.movements.clone(), extra: [], slots: Slots { all: [] } }
     for on_it in plates {
         let there: Vec<Laid> = []
         let files: Vec<print.Part> = []
         for l in on_it {
             let there_too = l.piece.filed(mut checks)?
             let piece = if there_too is .Some(f) { f.piece.clone() } else { l.piece.clone() }
-            if there_too is .Some(f) { files.push(l.file(f.mesh)?) }
+            if there_too is .Some(f) && l.file(f.bodies, mut checks)? is .Some(part) { files.push(part) }
             filed.pieces.push(piece.clone())
             there.push(Laid { piece, spot: l.spot })
         }
@@ -130,52 +133,71 @@ fn project_of(id: str, bed: Bed, move plates: Vec<Vec<print.Part>>) -> print.Pro
     print.Project.new(id, print.Bed.new(bed.width, bed.depth)?, out)?
 }
 
-fn Laid.file(l: Laid, mesh: print.Mesh) -> print.Part fails { Error } {
-    try { print.Part.new(print.PartId.new(l.piece.id)?, mesh.clone(), pose(l.spot.map())?, l.piece.assemble, .None, l.piece.bodies)? } catch {
-        print.Error { kind, subject, reason } => fail from_print(print.Error { kind, subject, reason })
+/// The part for the files. Absent after a failed check, which looks at how its bodies fit
+fn Laid.file(l: Laid, bodies: [print.Body], mut checks: Vec<Check>) -> Option<print.Part> fails { Error } {
+    let part = try { print.Part.of_bodies(print.PartId.new(l.piece.id)?, bodies.to_vec(), pose(l.spot.map())?, l.piece.assemble)? } catch {
+        print.Error { kind, subject, reason } => {
+            let failed: CheckKind = match kind {
+                .Overlap => .Overlap
+                .BadMesh => .Closed
+                _ => fail from_print(print.Error { kind, subject, reason })
+            }
+            checks.push(l.piece.fault(failed, "$subject: $reason"))
+            return .None
+        }
     }
+    if bodies.len() > 1 {
+        checks.push(Check {
+            kind: .Overlap, outcome: .Passed, parts: [l.piece.id.clone()], measured: .Some(0.0), at_least: .None, at_most: .Some(0.0),
+            unit: "mm3", text: "no two bodies of the part share material",
+        })
+    }
+    .Some(part)
+}
+
+/// A failed check without a number
+fn Piece.fault(p: Piece, kind: CheckKind, move text: str) -> Check {
+    Check { kind, outcome: .Failed, parts: [p.id.clone()], measured: .None, at_least: .None, at_most: .None, unit: "", text }
 }
 
 /// The part as it goes into the files, looked at with code that shares nothing with `cad`
 ///
 /// Absent after a failed check, when no file can hold the part
 fn Piece.filed(p: Piece, mut checks: Vec<Check>) -> Option<Filed> needs { std.tasks.Tasks } fails { Error } {
-    let points = [print.Point { x: q.x, y: q.y, z: q.z } for q in p.lying.points()]
-    let corners = p.lying.corners()
-    let triangles: Vec<[u32; 3]> = Vec.with_capacity<[u32; 3]>(corners.len() / 3)
-    for t in 0..(corners.len() / 3) {
-        triangles.push([corners[3 * t].to_u32(), corners[3 * t + 1].to_u32(), corners[3 * t + 2].to_u32()])
-    }
-    let mesh = print.Mesh.new(points, triangles) catch { print.Error { kind, reason, .. } => {
-        if kind == .TooLarge { fail problem(.BadModel, p.id, reason) }
+    let bodies: Vec<print.Body> = []
+    // how many pieces each of several bodies has is not known, so the file of one leaves it out
+    let wanted: Option<u64> = if p.bodies.len() == 1 { .Some(p.pieces) } else { .None }
+    for b in p.bodies {
+        // a part of one body needs no name for it
+        let of = if p.bodies.len() == 1 { "" } else { "body ${quoted(b.id)}: " }
+        let printed = b.printed(wanted) catch { print.Error { kind, reason, .. } => {
+            if kind != .BadMesh { fail problem(.BadModel, p.id, "$of$reason") }
+            checks.push(p.fault(.Closed, "${of}in a file, $reason. A wall or gap may be too thin, or two surfaces touch along an edge"))
+            return .None
+        } }
+        let read = check.Mesh.parse(printed.mesh().to_stl()) catch {
+            check.StlError.WrongLength | check.StlError.Empty | check.StlError.NotFinite => fail problem(.BadModel, p.id, "${of}its triangles cannot be read back")
+        }
+        let found = read.report()
+        let open = found.bad_edges + found.flat
         checks.push(Check {
-            kind: .Closed, outcome: .Failed, parts: [p.id.clone()], measured: .None, at_least: .None, at_most: .None, unit: "",
-            text: "in a file, $reason. A wall or gap may be too thin, or two surfaces touch along an edge",
+            kind: .Closed, outcome: if open == 0 { .Passed } else { .Failed }, parts: [p.id.clone()], measured: .Some(open.to_f64()),
+            at_least: .None, at_most: .Some(0.0), unit: "edges", text: "${of}open edges and flat triangles in the file",
         })
-        return .None
-    } }
-    let read = check.Mesh.parse(mesh.to_stl()) catch {
-        check.StlError.WrongLength | check.StlError.Empty | check.StlError.NotFinite => fail problem(.BadModel, p.id, "its triangles cannot be read back")
+        let crossing = found.crossing + found.folded + found.skins
+        checks.push(Check {
+            kind: .Crossing, outcome: if crossing == 0 { .Passed } else { .Failed }, parts: [p.id.clone()], measured: .Some(crossing.to_f64()),
+            at_least: .None, at_most: .Some(0.0), unit: "pairs", text: "${of}pairs of triangles that pass through each other or lie folded together${if found.skin_at is .Some(at) { ". A wall has no thickness at (${plain(at.x)}, ${plain(at.y)}, ${plain(at.z)}) as it prints" } else { "" }}",
+        })
+        bodies.push(printed)
     }
-    let found = read.report()
-    let open = found.bad_edges + found.flat
-    checks.push(Check {
-        kind: .Closed, outcome: if open == 0 { .Passed } else { .Failed }, parts: [p.id.clone()], measured: .Some(open.to_f64()),
-        at_least: .None, at_most: .Some(0.0), unit: "edges", text: "open edges and flat triangles in the file",
-    })
-    let crossing = found.crossing + found.folded + found.skins
-    checks.push(Check {
-        kind: .Crossing, outcome: if crossing == 0 { .Passed } else { .Failed }, parts: [p.id.clone()], measured: .Some(crossing.to_f64()),
-        at_least: .None, at_most: .Some(0.0), unit: "pairs", text: "pairs of triangles that pass through each other or lie folded together${if found.skin_at is .Some(at) { ". A wall has no thickness at (${plain(at.x)}, ${plain(at.y)}, ${plain(at.z)}) as it prints" } else { "" }}",
-    })
+    // the files hold the bodies, so there are no rounded points of all of them together
+    if bodies.len() > 1 { return .Some(Filed { piece: p.clone(), bodies }) }
     let piece = p.rounded() catch { e => {
-        checks.push(Check {
-            kind: .Closed, outcome: .Failed, parts: [p.id.clone()], measured: .None, at_least: .None, at_most: .None, unit: "",
-            text: "in a file, its rounded points give no solid: ${why(e)}. A wall or gap may be too thin",
-        })
+        checks.push(p.fault(.Closed, "in a file, its rounded points give no solid: ${why(e)}. A wall or gap may be too thin"))
         return .None
     } }
-    .Some(Filed { piece, mesh })
+    .Some(Filed { piece, bodies })
 }
 
 fn differ(a: cad.V3, b: cad.V3) -> bool { a.x != b.x || a.y != b.y || a.z != b.z }
@@ -210,8 +232,8 @@ fn Laid.check_lying(l: Laid, there: cad.Solid, printer: Printer, mut checks: Vec
     for b in bodies { if b.volume < smallest.volume { smallest = b } }
     let count = bodies.len()
     checks.push(Check {
-        kind: .Bodies, outcome: if count == p.bodies { .Passed } else { .Failed }, parts: name.clone(), measured: .Some(count.to_f64()),
-        at_least: .Some(p.bodies.to_f64()), at_most: .Some(p.bodies.to_f64()), unit: "bodies",
+        kind: .Bodies, outcome: if count == p.pieces { .Passed } else { .Failed }, parts: name.clone(), measured: .Some(count.to_f64()),
+        at_least: .Some(p.pieces.to_f64()), at_most: .Some(p.pieces.to_f64()), unit: "bodies",
         text: "separate bodies, which come apart. Let solids overlap a little before a union to join them. The smallest body lies ${inside_lying(smallest.box)}",
     })
     checks.push(Check {
@@ -292,12 +314,12 @@ fn overhangs(s: cad.Solid) -> Vec<cad.OverhangPlace> fails { cad.ShapeError } {
 }
 
 /// A closed surface, or the hollow inside of one
-@derive(Copy) struct Body { volume: f64, box: cad.Bounds }
+@derive(Copy) struct Shell { volume: f64, box: cad.Bounds }
 
 /// A lattice can have thousands of hollows, and the largest ones tell enough
 const HOLLOWS_SHOWN: u64 = 8
 
-fn listed_hollows(hollows: [Body]) -> str {
+fn listed_hollows(hollows: [Shell]) -> str {
     let largest = hollows.to_vec()
     largest.sort_by({ a, b => if a.volume > b.volume { .Less } else if a.volume < b.volume { .Greater } else { .Equal } })
     let out = ""
@@ -311,7 +333,7 @@ fn listed_hollows(hollows: [Body]) -> str {
 }
 
 /// The bodies and the sealed hollows, told apart by the way that each surface faces
-fn surfaces(s: cad.Solid) -> (Vec<Body>, Vec<Body>) {
+fn surfaces(s: cad.Solid) -> (Vec<Shell>, Vec<Shell>) {
     let points = s.points()
     let corners = s.corners()
     let parent: Vec<u64> = [i for i in 0..points.len()]
@@ -320,7 +342,7 @@ fn surfaces(s: cad.Solid) -> (Vec<Body>, Vec<Body>) {
         let b = root(mut parent, corners[if h % 3 == 2 { h - 2 } else { h + 1 }])
         parent[a] = b
     }
-    let all: Vec<Body> = [Body { volume: 0.0, box: cad.Bounds { low: p, high: p } } for p in points]
+    let all: Vec<Shell> = [Shell { volume: 0.0, box: cad.Bounds { low: p, high: p } } for p in points]
     for t in 0..(corners.len() / 3) {
         let at = root(mut parent, corners[3 * t])
         // measured from a point on the same surface, which keeps the sum accurate far from the origin
@@ -328,11 +350,11 @@ fn surfaces(s: cad.Solid) -> (Vec<Body>, Vec<Body>) {
         all[at].volume += points[corners[3 * t]].minus(o).dot(points[corners[3 * t + 1]].minus(o).cross(points[corners[3 * t + 2]].minus(o))) / 6.0
         for h in (3 * t)..(3 * t + 3) { all[at].box = all[at].box.join(all[corners[h]].box) }
     }
-    let bodies: Vec<Body> = []
-    let hollows: Vec<Body> = []
+    let bodies: Vec<Shell> = []
+    let hollows: Vec<Shell> = []
     for i in 0..points.len() {
         if root(mut parent, i) != i { continue }
-        if all[i].volume < 0.0 { hollows.push(Body { volume: -all[i].volume, box: all[i].box }) } else { bodies.push(all[i]) }
+        if all[i].volume < 0.0 { hollows.push(Shell { volume: -all[i].volume, box: all[i].box }) } else { bodies.push(all[i]) }
     }
     (bodies, hollows)
 }

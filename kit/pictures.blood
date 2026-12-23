@@ -41,7 +41,7 @@ fn Scene.draw(s: Scene, m: Made, project: print.Project) -> (str, Vec<u8>, Vec<s
     let (name, sheet) = match s {
         .Assembled => {
             let parts: Vec<view.Part> = []
-            for l in m.pieces { parts.push(l.piece.drawn(l.piece.placed, cad.Affine.identity())?) }
+            for l in m.pieces { parts.push(l.piece.drawn(l.piece.placed, l.piece.look.placed, cad.Affine.identity())?) }
             ("assembled", view.Sheet.new("${project.id()}, assembled", parts))
         }
         .Moved { movement, value, name } => {
@@ -77,11 +77,26 @@ const HANGING: f64 = 90.0 - OVERHANG_DEGREES
 /// It is drawn without the relief of its first layer. The step is too small to see, and as an edge that faces down it
 /// would look like an overhang
 fn Piece.on_bed(p: Piece, by: cad.Affine) -> view.Part fails { Error } {
-    let part = p.drawn(p.whole, by)?
+    let part = p.drawn(p.whole, p.look.whole, by)?
     part.with_overhangs(HANGING)
 }
 
-fn Piece.drawn(p: Piece, s: cad.Solid, by: cad.Affine) -> view.Part fails { Error } { part_drawn(p.id, s, by)? }
+/// `colors` has one for every triangle, or none at all for a part without a filament
+fn Piece.drawn(p: Piece, s: cad.Solid, colors: [Option<cad.Color>], by: cad.Affine) -> view.Part fails { Error } {
+    let part = part_drawn(p.id, s, by)?
+    let first: u64 = 0
+    while first < colors.len() {
+        let end = first + 1
+        while end < colors.len() && colors[end] == colors[first] { end += 1 }
+        if colors[first] is .Some(c) {
+            // the name of the part beside the picture has the color of its first triangles
+            if first == 0 { part = part.with_color(view.rgb(c.red, c.green, c.blue)) }
+            part = part.with_face_color(first, end - first, view.rgb(c.red, c.green, c.blue))
+        }
+        first = end
+    }
+    part
+}
 fn part_drawn(name: str, s: cad.Solid, by: cad.Affine) -> view.Part fails { Error } {
     let points = [view.at(q.x, q.y, q.z) for q in [by.point(p) for p in s.points()]]
     try { view.Part.new(name, view.Mesh.from_triangles(points, s.corners())?)? } catch {
