@@ -1,0 +1,224 @@
+namespace cad
+
+/// Where a wall is cut in two, and the tongue that joins both pieces
+pub struct LapSpec {
+    /// The cut. The piece behind it keeps the tongue, and the normal points to the other piece
+    pub at: Plane
+    /// Where the tongue stops. On a bent wall, both planes go through its axis
+    pub end: Plane
+    /// The side of the wall on which the tongue lies
+    pub faces: ChosenFaces
+    /// How much of the wall the tongue has, from that side
+    pub thickness: f64
+    /// The gap between the tongue and the wall over it, for glue
+    pub clearance: f64 = 0.2
+    /// The gap at the cut and at the end of the tongue
+    pub end_gap: f64 = 0.3
+    pub tolerance: Tolerance = Tolerance.standard()
+}
+
+/// Both pieces of a wall, in place. They have no direction to print in, since only you know that
+pub struct LapPieces {
+    /// Behind the cut, with the tongue
+    pub back: Solid
+    /// In front of the cut, with the room for the tongue
+    pub front: Solid
+}
+
+/// Why a wall cannot be joined with a tongue there
+@derive(Copy, std.Show) pub enum LapError {
+    /// The plane of the cut has nothing of the wall on one side
+    CutMissed
+    /// The plane where the tongue stops has nothing of the wall in front of it, or the chosen faces end before it
+    EndMissed
+    /// Both planes meet in the wall, or the plane of the end lies behind the cut there
+    PlanesMeet { at: V3 }
+    /// The tongue cannot follow the wall at this place, because it bends too tightly
+    CannotFollow { at: V3 }
+    /// The tongue or the wall over it is thinner than a nozzle can print, or nothing is left there
+    Thin { at: V3, size: f64, least: f64 }
+    /// The pieces come closer than they should. No wall should do this, and it is measured to be sure
+    Tight { at: V3, gap: f64, least: f64 }
+    /// A hole or an edge cuts something off, so that it hangs on neither piece
+    Loose { at: V3 }
+}
+
+/// Cuts a flat or bent wall in two, with a tongue on one piece that lies under or over the other one
+///
+/// The tongue follows the faces that you choose, so it bends as the wall does. The gap to the wall over it is measured on
+/// the result, and so is the thickness of both. Glue holds the pieces together, as nothing else does
+pub fn split_lap(wall: Solid, spec: LapSpec) -> LapPieces fails { FeatureError, JointError, LapError } {
+    let (t, c, gap) = (spec.thickness, spec.clearance, spec.end_gap)
+    joint_size("clearance", c, JOINT_GAP)?
+    joint_size("end gap", gap, JOINT_GAP)?
+    joint_size("thickness", t, JOINT_WALL)?
+    // a coarse tolerance must not hide a gap or a wall that is missing
+    let slack = (2.0 * spec.tolerance.chord).min(c / 4.0).min(JOINT_GAP) + 1e-3
+    let halves = wall.halved(spec.at)?
+    let (.Some(behind), .Some(_)) = (halves.back, halves.front) else { fail LapError.CutMissed }
+    let .Some(past) = wall.halved(spec.end)?.front else { fail LapError.EndMissed }
+    if past.halved(spec.at)?.back is .Some(cross) { fail LapError.PlanesMeet { at: cross.centroid() } }
+
+    let faces = lap_faces(wall, spec)?
+    let (tongue, room) = (lap_layer(wall, faces, t, spec.tolerance)?, lap_layer(wall, faces, t + c, spec.tolerance)?)
+    // the start of the front piece, and the end of its room
+    let (start, stop) = (spec.at.ahead(gap)?, spec.end.ahead(gap)?)
+    lap_cover(wall, spec, faces, t + c, slack, start, stop)?
+    // each piece is one cut with one tool, so no Boolean ends on the faces of an earlier one
+    let back = core(try cut(wall, core(try cut(half_space(wall, spec.at)?, core(try cut(tongue, half_space(wall, spec.end)?))?))?))?.proven()?
+    let front = core(try cut(wall, core(try union(half_space(wall, start.turned()?)?, core(try cut(room, half_space(wall, stop)?))?))?))?.proven()?
+
+    // the tongue starts at the cut, and is nowhere shorter than it is thick at least
+    let short = REACH
+    for p in back.points { if spec.end.height(p).abs() < 10.0 * SPECK { short = short.min(spec.at.height(p)) } }
+    // so far from its ends, only the wall over the tongue can be near it
+    let inset = (c - gap).max(0.0) + JOINT_GAP
+    if short == REACH { fail LapError.EndMissed }
+    joint_size("end", short, JOINT_WALL + 2.0 * (gap + inset))?
+    if back.shell_count() > behind.shell_count() { fail LapError.Loose { at: lap_smallest(back) } }
+    let ahead = (wall.halved(start)?.front ?? { fail LapError.CutMissed }).shell_count()
+    if front.shell_count() > ahead { fail LapError.Loose { at: lap_smallest(front) } }
+
+    match fit(back, front) {
+        .Apart { gap: least } => if least < c.min(gap) - slack { fail LapError.Tight { at: closest_points(back, front).first, gap: least, least: c.min(gap) } }
+        _ => fail LapError.Tight { at: closest_points(back, front).first, gap: 0.0, least: c.min(gap) }
+    }
+    let middle = lap_between(back, spec.at.ahead(inset)?, spec.end.ahead(-inset)?)? ?? { fail LapError.CannotFollow { at: spec.at.origin() } }
+    let near = closest_points(middle, front)
+    if near.distance < c - slack { fail LapError.Tight { at: near.first, gap: near.distance, least: c } }
+    lap_thickness(back, spec.at, spec.end, false, slack)?
+    lap_thickness(front, start, stop, true, slack)?
+    LapPieces { back, front }
+}
+
+/// The plane moved along its normal
+fn Plane.ahead(p: Plane, by: f64) -> Plane fails { FeatureError } { core(try Plane.new(p.origin().plus(p.normal().vector().times(by)), p.x(), p.normal()))? }
+/// The plane seen from its other side
+fn Plane.turned(p: Plane) -> Plane fails { FeatureError } { core(try Plane.new(p.origin(), p.x(), p.normal().reversed()))? }
+/// How far a point is in front of the plane
+fn Plane.height(p: Plane, at: V3) -> f64 { at.minus(p.origin()).dot(p.normal().vector()) }
+
+/// The chosen triangles near the tongue. The wall may do what it likes farther away
+fn lap_faces(wall: Solid, spec: LapSpec) -> Vec<u64> fails { FeatureError } {
+    let margin = 2.0 * (spec.thickness + spec.clearance) + 1.0
+    let out: Vec<u64> = []
+    for t in core(try spec.faces.triangles_on(wall))? {
+        let (ahead, before) = (-REACH, REACH)
+        for p in wall.triangle(t) { ahead = ahead.max(spec.at.height(p)); before = before.min(spec.end.height(p)) }
+        if ahead > -margin && before < margin { out.push(t) }
+    }
+    if out.is_empty() { fail .Missed }
+    out
+}
+
+/// The part of the wall that lies up to `depth` below its faces
+fn lap_layer(wall: Solid, faces: [u64], depth: f64, tolerance: Tolerance) -> Solid fails { FeatureError, LapError } {
+    if (try wall.plate(core(try wall.choose_faces(faces))?, -depth, tolerance, .Tool)) is .Ok(layer) { return layer }
+    // half of the faces after the other, until few are left that cannot be followed
+    let left = faces.to_vec()
+    while left.len() > 8 {
+        let box = lap_bounds(wall, left)
+        let size = box.size()
+        let way = if size.x >= size.y && size.x >= size.z { X_AXIS } else if size.y >= size.z { Y_AXIS } else { Z_AXIS }
+        let half = box.center().dot(way.vector())
+        let found = for upper in [false, true] {
+            let part = [t for t in left if (lap_middle(wall, t).dot(way.vector()) >= half) == upper]
+            if part.is_empty() || part.len() == left.len() || (try wall.plate(core(try wall.choose_faces(part))?, -depth, tolerance, .Tool)) is .Ok(_) { continue }
+            left = part
+            break true
+        } else { false }
+        // both halves work alone, so the trouble is where they meet
+        if !found { break }
+    }
+    let middle = lap_bounds(wall, left).center()
+    let best = lap_middle(wall, left[0])
+    for t in left { if lap_middle(wall, t).minus(middle).len() < best.minus(middle).len() { best = lap_middle(wall, t) } }
+    fail LapError.CannotFollow { at: best }
+}
+fn lap_bounds(s: Solid, triangles: [u64]) -> Bounds {
+    let middles: Vec<V3> = []
+    for t in triangles { middles.push(lap_middle(s, t)) }
+    Bounds.of(middles)
+}
+fn lap_middle(s: Solid, triangle: u64) -> V3 { Bounds.of(s.triangle(triangle)).center() }
+
+/// What lies between two planes
+fn lap_between(s: Solid, from: Plane, to: Plane) -> Option<Solid> fails { FeatureError } {
+    let .Some(front) = s.halved(from)?.front else { return .None }
+    front.halved(to)?.back
+}
+
+/// Refuses a wall that is too thin over the room of a tongue, or not there
+///
+/// A layer as deep as both need has to lie in the wall. Beside its rims and holes the wall may be round, beveled or
+/// lean
+fn lap_cover(wall: Solid, spec: LapSpec, faces: [u64], room: f64, slack: f64, from: Plane, to: Plane) fails { FeatureError, LapError } {
+    let .Some(need) = lap_between(lap_layer(wall, faces, room + JOINT_WALL - slack, spec.tolerance)?, from, to)? else { return }
+    let .Some(missing) = beyond(try cut(need, wall))? else { return }
+    let chosen: Vec<bool> = Vec.filled(wall.triangle_count(), false)
+    for t in core(try spec.faces.triangles_on(wall))? { chosen[t] = true }
+    let rims: Vec<(V3, V3)> = []
+    for h in 0..wall.corners.len() { if chosen[h / 3] && !chosen[wall.pair[h] / 3] { rims.push((wall.corner(h), wall.corner(after(h)))) } }
+    let worst: Option<(f64, V3)> = .None
+    for body in missing.bodies() {
+        // a long triangle can have all its corners at the rims
+        let places = body.points.clone()
+        for t in 0..body.triangle_count() {
+            let c = body.triangle(t)
+            places.push(lap_middle(body, t))
+            for i in 0..3 { places.push(c[i].plus(c[(i + 1) % 3]).times(0.5)) }
+        }
+        // how deep each place is, and how far in from the rims
+        let found: Vec<(f64, f64)> = []
+        let nearest = REACH
+        for p in places {
+            let (deep2, rim2, under) = (std.f64.INFINITY, std.f64.INFINITY, faces[0])
+            for t in faces {
+                let gap2 = point_gap2(p, wall.corner(3 * t), wall.corner(3 * t + 1), wall.corner(3 * t + 2))
+                if gap2 < deep2 { deep2 = gap2; under = t }
+            }
+            for e in rims { rim2 = rim2.min(edge_gap2(p, p, e.0, e.1)) }
+            let inward = (rim2 - deep2).max(0.0).sqrt()
+            nearest = nearest.min(inward)
+            // the layer goes out a little at a rim that bends, and nothing of the wall can be missing there
+            let outside = p.minus(wall.corner(3 * under)).dot(wall.normal(under)) > 0.0
+            found.push((if outside { 0.0 } else { deep2.sqrt() }, inward))
+        }
+        for i in 0..places.len() {
+            let (deep, inward) = found[i]
+            // a pocket this deep shows in the tongue
+            if deep < JOINT_WALL / 2.0 { continue }
+            // a rim may lean by 45 degrees, and a pocket behind it is none
+            if nearest < JOINT_GAP && inward <= deep + 2.0 * JOINT_GAP { continue }
+            let left = (deep - room).max(0.0)
+            if worst is .Some(w) { if w.0 <= left { continue } }
+            worst = .Some((left, places[i]))
+        }
+    }
+    if worst is .Some(w) { fail LapError.Thin { at: w.1, size: w.0, least: JOINT_WALL } }
+}
+
+/// Refuses a tongue, or a wall over it, that is too thin
+///
+/// `over` says that the piece goes on behind `to`, and otherwise it does so before `from`. The cut there is none of the
+/// piece, so material between it and a hole counts only if it is still thin with the cut elsewhere
+fn lap_thickness(piece: Solid, from: Plane, to: Plane, over: bool, slack: f64) fails { FeatureError, LapError } {
+    let thin: Option<Span> = .None
+    for more in [0.0f64, 0.7, 1.9] {
+        let (low, high) = if over { (from.ahead(-1.0)?, to.ahead(more)?) } else { (from.ahead(-more)?, to.ahead(1.0)?) }
+        let .Some(part) = lap_between(piece, low, high)? else { continue }
+        let found = part.thinnest() catch { _ => fail FeatureError.BadAngle }
+        let .Some(span) = found.wall else { return }
+        if span.size >= JOINT_WALL - slack { return }
+        thin = .Some(span)
+    }
+    if thin is .Some(s) { fail LapError.Thin { at: s.from, size: s.size, least: JOINT_WALL } }
+}
+
+/// The middle of the smallest body
+fn lap_smallest(s: Solid) -> V3 {
+    let bodies = s.bodies()
+    let best = 0u64
+    for i in 0..bodies.len() { if bodies[i].volume() < bodies[best].volume() { best = i } }
+    bodies[best].centroid()
+}

@@ -21,6 +21,9 @@ fn TextureGround.over(g: TextureGround, p: V2, height: f64) -> V3 {
 /// The longest chord of a circle within a distance of it, as an angle
 fn chord_turn(radius: f64, gap: f64, step: f64) -> f64 { (2.0 * std.f64.acos((1.0 - gap / radius).max(-1.0))).min(step) }
 
+/// How much narrower a cell on a ball is at the end of an arc than in its middle. The arc is in radians
+fn ball_shrink(arc: f64) -> f64 { std.f64.sin(0.5 * arc) / (0.5 * arc) }
+
 /// Looks at the surface below a piece of a map. Fails where a texture overlaps itself or reaches the axis
 fn SkinBase.bends(g: SkinBase, size: V2, heights: (f64, f64), t: Tolerance) -> GroundBends fails { DetailError, ShapeError } {
     // both directions share the gap
@@ -45,8 +48,8 @@ fn SkinBase.bends(g: SkinBase, size: V2, heights: (f64, f64), t: Tolerance) -> G
             b.check_reach([corner, other])?
             if !(b.radius + b.side * (if b.side > 0.0 { heights.0 } else { heights.1 }) > LEAST_SKIN_RADIUS) { fail .TooDeep(b.over(v2(0.0, 0.0), 0.0)) }
             let long = chord_turn(b.radius + deep, gap, t.step) * b.radius
-            let far = 0.5 * size.len() / b.radius
-            GroundBends { turn: v2(1.0 / b.radius, 1.0 / b.radius), longest: v2(long, long), scale: .Ball { least: std.f64.sin(far) / far } }
+            // the widths are least at the middle of the upper edge, and the heights at that of a side
+            GroundBends { turn: v2(1.0 / b.radius, 1.0 / b.radius), longest: v2(long, long), scale: .Ball { least: v2(ball_shrink(size.y / b.radius), ball_shrink(size.x / b.radius)) } }
         }
         .Turned(k) => {
             let half = size.times(0.5)

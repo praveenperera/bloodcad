@@ -56,6 +56,17 @@ would cut back into its own fillet. On a 24 mm pipe with an 18 mm arm leaning
   opens none. `shell_around` puts the wall outside
 - `offset` moves the whole surface. Growing rounds outer edges, and shrinking
   rounds inner ones
+- `stretch` moves everything in front of a plane and makes the walls between longer or
+  shorter. The solid has to run straight there. `stretch_face` moves one flat face and
+  finds that place behind it, so rounds and holes at the end of a part keep their size:
+
+```blood
+fn longer(part: cad.Solid) -> cad.Solid fails { cad.FeatureError, cad.FaceNameError } {
+    let end = part.choose_named(cad.feature("plate").side(2, 8))?
+    cad.stretch_face(part, end, 5.0)?
+}
+```
+
 - `thicken` makes a plate out of faces, `move_faces` moves faces along their
   normals, and `draft` tilts them for a mold
 - `remove_faces` closes holes, pockets, and bosses. It cannot remove a fillet
@@ -63,8 +74,13 @@ would cut back into its own fillet. On a 24 mm pipe with an 18 mm arm leaning
 
 Walls may be thicker than the part's fillets. The distance from every new
 corner point to the old surface is measured, and any wall that loses thickness
-fails with `TooLarge`. A wall only slightly thicker than the fillets beside
+fails with `TooLarge`. So does a wall around a part, or a plate from `thicken`,
+that would reach past its faces, or a plate in the material that would come out
+on the other side or into a hollow. A wall only slightly thicker than the fillets beside
 an opening can fail with `Tangled`. Adjusting the thickness or radius helps.
+Where no exact wall works, `any_shell`, `any_hollow`, `any_shell_around`, and
+`any_offset` build it on a grid and say how far off it is, see
+[fields.md](fields.md#walls-that-the-exact-way-refuses).
 
 ## Sweeps
 
@@ -79,6 +95,21 @@ an opening can fail with `Tangled`. Adjusting the thickness or radius helps.
 fn blade() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
     let bar = cad.Profile.new(cad.Loop.rectangle(20.0, 2.0)?)?
     cad.extrude_shaped(bar, 15.0, .{ back: 5.0, twist: 45.0 })?
+}
+```
+
+- `Sheet.extrude_to` goes up to the next surface of a solid, whatever its shape and height there. It ends 0.2 mm inside, so
+  that `union` makes one piece. A negative `into` leaves a gap, for a part of its own. That gap is measured along the way, so it is narrower beside
+  a surface that leans:
+
+```blood
+/// A cap with a domed roof, from which two posts hang down to 4 mm above the ground
+fn domed_cap() -> cad.Solid fails { cad.ShapeError, cad.DrawingError, cad.FeatureError } {
+    let outside = cad.intersect(cad.cylinder(25.0, 30.0)?, cad.sphere(60.0, .{ at: cad.v3(0.0, 0.0, -40.0) })?)?
+    let inside = cad.intersect(cad.cylinder(23.0, 31.0, .{ at: cad.v3(0.0, 0.0, -1.0) })?, cad.sphere(58.0, .{ at: cad.v3(0.0, 0.0, -40.0) })?)?
+    let cap = cad.cut(outside, inside)?
+    let posts = cad.Loop.circle(3.0)?.drawing()?.copies([cad.Affine2.shift(14.0, 0.0), cad.Affine2.shift(-14.0, 0.0)])?
+    cad.union(cap, posts.on(cad.Plane.named(.Xy, 4.0)?).extrude_to(cap)?)?
 }
 ```
 
@@ -173,8 +204,11 @@ fn handle() -> cad.Solid fails { cad.ShapeError, cad.DrawingError, cad.FeatureEr
   x and y factors at each station. `.WidthTo` and `.ReachTo` follow a second
   path, which can have corners but no steps (`BadPath`). A handle that is thicker in
   the middle needs three stops
+- `size: .Guides` takes a path for each side: `right` and `left` for the largest and smallest
+  sketch x, `top` and `bottom` for y. The outline is stretched and moved until it touches them
 - Smooth outlines in `sweep_between` that swing past their stops by more than `bulge`
-  (0.1 mm by default) are refused with `Bulges`. `.Straight` and `.Eased` never overshoot
+  (0.1 mm by default) are refused with `Bulges`. `.Straight` and `.Eased` never overshoot.
+  This is measured before `size` scales the outline
 - `wall` creates a tube. `.Inside(2.0)` preserves the outer outline and `.Outside(2.0)` preserves
   the inner passage. The 2 mm wall is measured perpendicular to its surface, including where the
   outline changes, twists, or bends
@@ -182,13 +216,32 @@ fn handle() -> cad.Solid fails { cad.ShapeError, cad.DrawingError, cad.FeatureEr
   back onto itself: a quarter turn works for a square
 - All sides are tessellated into facets within the tolerance
 
+```blood
+/// A bottle of 80 mm whose four sides follow lines of their own
+fn bottle() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
+    let belly = cad.Wire.through([cad.v3(20.0, 0.0, 0.0), cad.v3(26.0, 0.0, 30.0), cad.v3(12.0, 0.0, 80.0)])?
+    // the back is straight, and both flanks are alike
+    let back = cad.Wire.line(cad.v3(-14.0, 0.0, 0.0), cad.v3(-10.0, 0.0, 80.0))?
+    let flank = cad.Wire.through([cad.v3(0.0, 15.0, 0.0), cad.v3(0.0, 18.0, 40.0), cad.v3(0.0, 11.0, 80.0)])?
+    let guides = cad.SweepGuides {
+        right: .Some(belly), left: .Some(back), top: .Some(flank.clone()), bottom: .Some(flank.moved(cad.Affine.turn_z(180.0))?),
+    }
+    let outline = cad.Profile.new(cad.Loop.rounded_rectangle(30.0, 30.0, 8.0)?)?
+    cad.sweep(outline, cad.Wire.line(cad.ORIGIN, cad.v3(0.0, 0.0, 80.0))?, .{ up: cad.Y_AXIS, size: .Guides(guides), wall: .Inside(1.6) })?
+}
+```
+
+To round the foot of a duct on a plate, join both with the passage open and `fillet` the edge between them.
+Where a wide oval leaves no room for the ball, [`blend`](fields.md#smooth-joins) the duct and the plate instead.
+
 Refused, each reporting the location in mm along the path: a bend tighter than the
 outline is wide, along with the minimum working radius (`TightBend`); two corners too
 close together, or a stop too close to a corner (`ShortPiece`); a path that comes too close to
 itself (`MeetsItself`); and an outline without room for its wall, or with a neck the
-wall would close (`NoRoom`). A slot narrower than two walls simply fills in. An outline that twists or grows
-around a sharp corner cannot keep a uniform wall (`UnevenWall`); round that corner of
-the path. The same error stops a tube that flares by more than about 45 degrees
+wall would close (`NoRoom`). A slot narrower than two walls simply fills in. A wall also goes around a
+sharp corner where the outline grows or shrinks. A strong twist around a sharp corner
+can still be refused (`UnevenWall`), above all with a thick wall on a small outline with corners;
+round that corner of the path, or twist before or after it. The same error stops a tube that flares by more than about 45 degrees
 against its path; make the path longer or its two ends more similar. Slightly below
 that angle, the wall can thicken by up to a tenth in surface folds, but
 never gets thinner.
@@ -203,6 +256,9 @@ never gets thinner.
   `.Open`, `.Closed`, or ground flat to stand on: `.OpenGround` and `.ClosedGround`.
   A closed end adds one turn fused to the next one, because printed coils
   that only touch would fuse anyway
+- `shape` makes it a `.Cone` or a `.Barrel`, with the diameter at the top or halfway up.
+  Turns of a cone may nest inside each other if its ends are open. A flat strip wound that way
+  is a volute spring
 - `gap` keeps coils apart on extension and torsion springs. An extension spring hangs from a
   `SpringHook` at each end (or `.None`), and a torsion spring has a straight leg
   at each end
@@ -212,6 +268,30 @@ never gets thinner.
 Refused: coils that touch, with the minimum working pitch (`CoilsTouch`); a coil or
 hook too tight for its wire (`TightBend`); and flat wire as tall as its coil
 circumference (`TooLarge`).
+
+`Wire.along` winds everything else. It follows a function of any number, here of the angle, within the tolerance:
+
+```blood
+/// A spring of 20 mm that lies flat when it is pushed down, as every turn fits into the one below
+fn cone_spring() -> cad.Solid fails { cad.FeatureError } {
+    let wire = cad.SpringWire.Flat { width: 2.0, height: 2.0 }
+    // four turns from 32 to 12 mm, so each one is 2.5 mm further in than the last
+    let s = cad.compression_spring(.{ wire, coil: 32.0, shape: .Cone { top: 12.0 }, turns: 4.0, rise: .Length(20.0), ends: .OpenGround })?
+    s.solid()?
+}
+
+/// A springy washer for a shaft of 20 mm, with three waves of 3 mm
+fn wave_washer() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
+    let way = cad.Wire.along(0.0, 360.0, { angle =>
+        let (s, c) = cad.sin_cos_degrees(angle)
+        let (wave, _) = cad.sin_cos_degrees(3.0 * angle)
+        cad.v3(13.0 * c, 13.0 * s, 1.5 * wave)
+    })?
+    cad.sweep(cad.Profile.new(cad.Loop.rectangle(4.0, 1.2)?)?, way, .{ frame: .Upright(cad.Z_AXIS) })?
+}
+```
+
+The function has to be smooth. `sweep` takes the wire like any other one, so a thread on a cone is made the same way.
 
 ## Pipes with branches
 
@@ -227,9 +307,10 @@ circumference (`TooLarge`).
   where a round reaches an open end; use longer arms there. Each junction gets a
   `fillet`, exact to the tolerance. Between two pipes of the same width, and with
   larger rounds on arms leaning 30 degrees or more, a fillet does not fit and it uses
-  a [blend](fields.md#smooth-joins) instead, which stays within about 0.02 mm of the exact round up to a
-  12 mm radius, and within a hundredth of larger radii. A blend takes a few seconds and
-  uses multiple threads
+  a [blend](fields.md#smooth-joins) instead, which stays within about 0.04 mm of the exact round up to a
+  12 mm radius, and within a hundredth of larger radii. Only the tip in the narrow side of a slanted arm is
+  further off, as a ball of that radius does not fit there: 0.7 mm for a 10 mm round on an arm at 45 degrees.
+  A blend takes a few seconds and uses multiple threads
 
 Refused: an arm starting in a narrower one, or rounds leaving less than four
 fifths of the wall (`TooLarge`); an arm that does not reach the others (`Missed`); and an
@@ -306,10 +387,89 @@ fn neck_and_lid() -> (cad.Solid, cad.Solid) fails { cad.ShapeError, cad.FeatureE
 }
 ```
 
+## Frames and trusses
+
+`rod` is one round bar between two points. `frame` takes points, the bars between them
+by the numbers of their points from 0, and a radius, and makes one solid with a ball around
+each point:
+
+```blood
+fn truss() -> cad.Solid fails { cad.ShapeError, cad.FrameError } {
+    // the points below have the numbers 0 to 4, and those above 5 to 8
+    let points: Vec<cad.V3> = []
+    for i in 0..5u64 { points.push(cad.v3(20.0 * i.to_f64(), 0.0, 1.2)) }
+    for i in 0..4u64 { points.push(cad.v3(20.0 * i.to_f64() + 10.0, 0.0, 18.2)) }
+    let bars: Vec<(u64, u64)> = []
+    for i in 0..4u64 {
+        bars.push((i, i + 1))
+        bars.push((i, i + 5))
+        bars.push((i + 5, i + 1))
+        if i < 3 { bars.push((i + 5, i + 6)) }
+    }
+    // the lower bars are cut flat 1.2 mm below their middle, so that the truss stands on the bed
+    let room = cad.box(100.0, 10.0, 30.0, .Corner(cad.v3(-10.0, -5.0, 0.0)))?
+    cad.frame(points, bars, .Even(2.0), .{ trim: .Some(room) })?
+}
+```
+
+- The radius is `.Even(2.0)` for all bars, or `.Each(radii)` with one for each bar. A ball is
+  a seventh larger than its thickest bar, or as large as `ball` says
+- `trim` keeps what lies inside of a solid. Cut the bars in line with the sides of a
+  panel, or give a truss a flat side for the bed
+- Bars may cross each other between their ends, and join there. A bar that passes one of the
+  points has to end at it
+- Bars side by side have to overlap or leave a gap, by 0.01 mm or more. Exactly two radii
+  apart they only touch, and no file can hold that
+- The result has to be one body, after the trim if there is one. `apart: true` allows
+  several, for example posts that two plates join later
+- Errors name the bar or the point, as in `FrameError.SamePlace { first: 3, second: 8 }`
+- 300 bars take about 5 seconds of CPU time in a `--release` build and 20 with `--dev`. Most
+  triangles are in the balls, so coarser facets such as
+  `tolerance: cad.Tolerance.new(0.05, 15.0)?` make it two to four times as fast
+
+A lattice between two skins is a frame with its points in rows:
+
+```blood
+fn panel() -> cad.Solid fails { cad.ShapeError, cad.FeatureError, cad.FrameError } {
+    let points: Vec<cad.V3> = []
+    let bars: Vec<(u64, u64)> = []
+    // 4 by 4 cells of 12 mm, 16 mm high. Each has a point in its middle, and bars from there to its 8 corners
+    for z in [2.0f64, 18.0] { for x in 0..5u64 { for y in 0..5u64 {
+        points.push(cad.v3(12.0 * x.to_f64(), 12.0 * y.to_f64(), z))
+    } } }
+    for x in 0..4u64 { for y in 0..4u64 {
+        let middle = points.len()
+        points.push(cad.v3(12.0 * x.to_f64() + 6.0, 12.0 * y.to_f64() + 6.0, 10.0))
+        for end in [0u64, 25] { for corner in [0u64, 1, 5, 6] { bars.push((middle, end + 5 * x + y + corner)) } }
+    } }
+    // the bars stop inside of the skins and in line with their sides
+    let room = cad.box(48.0, 48.0, 18.0, .Corner(cad.v3(0.0, 0.0, 1.0)))?
+    let core = cad.frame(points, bars, .Even(1.2), .{ trim: .Some(room), tolerance: cad.Tolerance.new(0.05, 15.0)? })?
+    cad.join_all([core, cad.box(48.0, 48.0, 2.0)?, cad.box(48.0, 48.0, 2.0, .Corner(cad.v3(0.0, 0.0, 18.0)))?])?
+}
+```
+
+`Implicit.struts` in [fields.md](fields.md) fills any solid with bars along x, y and z, and
+can change their radius from place to place. A frame is exact and has fewer triangles.
+
+**What prints without supports.** `cad.rod_lean(from, to)` is how far a bar leans from
+upright. It has to be at most the limit of the printer, often 45 to 50 degrees. The bars of
+the truss lean by 30 degrees, and those of the panel by 47. Level bars print as bridges
+from one point to the next, so keep them short, 20 mm here. The lowest ones need a flat side
+on the bed, as in the truss.
+
+The lower end of a bar also has to stand on something. A V that hangs between two posts
+starts in the air at its tip, however steep its bars are. `solid.air_starts(40.0)` lists such
+places. The truss and the panel have none.
+
+`solid.overhang(40.0)` measures the result, and counts from level: this is what
+leans by more than 50 degrees from upright. In the truss that is the underside of the three
+upper bars, and in the panel the upper skin between the bars. The balls add nothing.
+
 ## Other features
 
 - `drill` with plain, counterbored or countersunk mouths, `pocket`, `boss`,
-  `stretch` and `relief`, a block with a top made from a grid of heights. On a
+  and `relief`, a block with a top made from a grid of heights. On a
   slope, `drill` also clears what stands over the mouth of the hole. The axis is the
   way that the drill moves, so a hole from the top needs `cad.Z_AXIS.reversed()`:
 

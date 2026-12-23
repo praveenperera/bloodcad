@@ -1,7 +1,7 @@
 namespace print
 
 /// What is wrong, for a caller to match on
-@derive(Copy, Eq) pub enum ErrorKind {
+@derive(Copy, Eq, std.Show) pub enum ErrorKind {
     /// The triangles do not bound a solid
     BadMesh,
     /// A transform is not a turn and a move
@@ -27,7 +27,7 @@ namespace print
 }
 
 /// Parts could not be prepared or saved
-pub struct Error {
+@derive(std.Show) pub struct Error {
     pub kind: ErrorKind,
     /// The part, plate or file with the problem
     pub subject: str,

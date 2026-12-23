@@ -31,9 +31,40 @@ test "an open texture does not go through a wall that runs out" {
         let o = TextureOptions { span: .Around(6), height: on.length, relief: 1.5, cell: 0.8, low: .Open, high: .Open }
         assert texture_error(cup, texture_map(2, 2) { x, y => 0.0 }?, on.skin, o, false)? == "OffFace"
         assert texture_error(cup, open_dents(0.8, 0.95)?, on.skin, o, false)? == "OffFace"
-        // next to the floor the wall is thick enough
-        assert texture_error(cup, open_dents(-0.1, 0.3)?, on.skin, o, false)? == "fine"
+        // next to the floor the wall is thick enough. Without a rim, even the margin would lower the cup
+        assert texture_error(cup, open_dents(-0.1, 0.3)?, on.skin, o, false)? == if top < 10.0 { "fine" } else { "OffFace" }
     }
+}
+
+test "an open texture does not lower the rim of a funnel with flat sides" {
+    let flat = texture_map(2, 2) { x, y => 0.0 }?
+    // the hollow leans by 46 degrees and leaves 0.2 mm of the rim
+    let side = Path.start(v2(0.0, 0.0))?
+    for p in [v2(20.0, 0.0), v2(20.0, 20.0), v2(19.8, 20.0), v2(1.0, 2.0), v2(0.0, 2.0)] { side.line_to(p)? }
+    let round = revolve(Profile.new(side.close()?)?)?
+    let square = cut(cylinder(20.0, 20.0)?, loft([
+        Section.at_height(Profile.new(Loop.rectangle(2.0, 2.0)?)?, 2.0), Section.at_height(Profile.new(Loop.rectangle(27.8, 27.8)?)?, 20.0)
+    ])?)?
+    let o = TextureOptions { span: .Around(1), height: 20.0, relief: 1.5, cell: 1.0, low: .Open, high: .Open }
+    for cup in [round, square] {
+        let on = cup.skin_at(v3(14.142, 14.142, 10.0), Z_AXIS)?
+        assert texture_error(cup, flat, on, o, false)? == "OffFace"
+        assert texture_error(cup, flat, on, .{ span: .Width(9.0), ..o }, false)? == "OffFace"
+    }
+    // the end of a rod leans just as much, but nothing lies in front of it
+    let slab = box(60.0, 60.0, 60.0, .Center(v3(0.0, 0.0, 30.0)))?.moved(Affine.turn_x(45.0))?
+    let rod = cut(cylinder(8.0, 60.0)?.moved(Affine.shift(v3(0.0, 0.0, -30.0)))?, slab)?
+    for (y, end) in [(-8.0f64, -8.0f64), (8.0, 8.0)] {
+        let at = rod.skin_at(v3(0.0, y, end - 6.0), Z_AXIS)?
+        assert texture_error(rod, flat, at, .{ span: .Width(2.0), height: 12.0, relief: 0.6, cell: 0.5, high: .Open }, false)? == "fine"
+    }
+}
+
+test "a texture goes over the ends of a wide drum" {
+    let drum = cylinder(100.0, 10.0)?
+    let on = drum.whole_skin_at(v3(100.0, 0.0, 5.0), Z_AXIS)?
+    let t = drum.engraved_texture(texture_map(2, 2) { x, y => 0.0 }?, on.skin, .{ span: .Around(1), height: 10.0, relief: 0.2, cell: 1.0, low: .Open, high: .Open })?
+    assert sound(t.solid) && near(drum.volume() - t.solid.volume(), 0.2 * 10.0 * std.f64.TAU * 100.0, 30.0)
 }
 
 test "a texture covers a ball whichever way its facets lie" {

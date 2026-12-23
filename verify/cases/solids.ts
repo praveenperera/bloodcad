@@ -144,6 +144,14 @@ export default {
   "cut-in-half": builds(() => { const parts = getSolids(unwrap(split(box(6, 5, 4, { centered: true }), [sketch(square(-9, 9), "XY", 0.5).face()]))); const [back, front] = [...parts].sort((a: any, b: any) => getBounds(a).zMin - getBounds(b).zMin); return { parts: { front, back } }; }),
   "section-of-a-plate": builds(() => { const f: any = unwrap(sectionToFace(holed(), makePlane("XY", 0.3) as any)); return { values: { area: { kind: "Area", value: unwrap(measureArea(f)) }, loops: { kind: "Count", value: getWires(f).length } } }; }, { loose: { Area: 0.03, why: "the hole has facets" } }),
   "stretch": single(() => unwrap(stretch(holedBlock(), makePlane("YZ", 1.5) as any, 2))),
+  "stretch-by-a-face": builds(() => {
+    const part = unwrap(fillet(box(20, 18, 4), (e: any) => e.inDirection("Z"), 3)), end = (f: any) => f.inDirection("X").atDistance(0, [20, 9, 2]);
+    return { parts: { shorter: unwrap(stretch(part, end, -1.5)), longer: unwrap(stretch(part, end, 5)) } };
+  }),
+  "stretch-a-round-face": refuses(/\.NotFlat$/, /not planar/, () => {
+    const part = unwrap(fillet(box(20, 18, 4), (e: any) => e.inDirection("Z"), 3));
+    return stretch(part, (f: any) => f.ofSurfaceType("CYLINDRE").atDistance(0, [20 - 3 + 3 * Math.SQRT1_2, 3 - 3 * Math.SQRT1_2, 2]), 1);
+  }),
   "resize": single(() => unwrap(resize(box(2, 3, 4, { centered: true }), [5, undefined, undefined], { auto: true }))),
   "boolean-steps": single(() => unwrap(booleanPipeline(box(3, 2, 1, { centered: true }), [{ op: "fuse", tool: box(3, 1, 1, { at: [2, 0, 0] }) }, { op: "cut", tool: cylinder(0.4, 3) }, { op: "intersect", tool: box(5, 5, 0.8, { centered: true }) }] as any))),
   "extrude-with-a-twist": single(() => unwrap(twistExtrude(sketch(square(-1, 1), "XY", 0).wire, 90, [0, 0, 0], [0, 0, 4]))),

@@ -38,17 +38,18 @@ fn Patch.plus(a: Patch, b: Patch) -> Patch {
 /// So neither a wide place in narrow triangles nor a long edge in short ones is taken for something else
 fn Patch.width(p: Patch) -> f64 { if p.area == 0.0 { 0.0 } else { p.widest.max(p.area / p.high.minus(p.low).len()) } }
 
+fn first_of(a: Option<Point>, b: Option<Point>) -> Option<Point> { if a.is_some() { a } else { b } }
 fn lowest(a: Point, b: Point) -> Point { Point { x: a.x.min(b.x), y: a.y.min(b.y), z: a.z.min(b.z) } }
 fn highest(a: Point, b: Point) -> Point { Point { x: a.x.max(b.x), y: a.y.max(b.y), z: a.z.max(b.z) } }
 
 /// What was found between one or more triangles and those behind them in the list
-@derive(Copy) struct Contacts { crossing: u64, folds: u64, turned: u64, flats: u64, flat: Patch, close: Patch, skins: u64, skin: Patch }
+@derive(Copy) struct Contacts { crossing: u64, in_line: u64, crossing_at: Option<Point>, folds: u64, turned: u64, flats: u64, flat: Patch, close: Patch, skins: u64, skin: Patch }
 
-fn Contacts.none() -> Contacts { Contacts { crossing: 0, folds: 0, turned: 0, flats: 0, flat: Patch.none(), close: Patch.none(), skins: 0, skin: Patch.none() } }
+fn Contacts.none() -> Contacts { Contacts { crossing: 0, in_line: 0, crossing_at: .None, folds: 0, turned: 0, flats: 0, flat: Patch.none(), close: Patch.none(), skins: 0, skin: Patch.none() } }
 
 fn Contacts.plus(a: Contacts, b: Contacts) -> Contacts {
     Contacts {
-        crossing: a.crossing + b.crossing, folds: a.folds + b.folds, turned: a.turned + b.turned,
+        crossing: a.crossing + b.crossing, in_line: a.in_line + b.in_line, crossing_at: first_of(a.crossing_at, b.crossing_at), folds: a.folds + b.folds, turned: a.turned + b.turned,
         flats: a.flats + b.flats, flat: a.flat.plus(b.flat), close: a.close.plus(b.close),
         skins: a.skins + b.skins, skin: a.skin.plus(b.skin),
     }

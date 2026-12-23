@@ -26,8 +26,8 @@ pub fn FreeSurface.sweep_between(stops: [SweepStop], path: Wire, move options: S
 
 /// Outlines that a sweep puts along its path
 ///
-/// `flat` runs through them as if the path was straight and upright. `size` and `turn` come on top
-struct SweepSkin { flat: FreeSurface, path: Wire, size: (SweepLaw, SweepLaw), turn: SweepLaw, options: SweepOptions }
+/// `flat` runs through them as if the path was straight and upright. `sizes` and `turn` come on top
+struct SweepSkin { flat: FreeSurface, path: Wire, sizes: SweepSizes, turn: SweepLaw, options: SweepOptions }
 
 fn FreeSurface.swept(stops: [SweepStop], path: Wire, move o: SweepOptions) -> FreeSurface fails { FeatureError, FreeformError } {
     let shares: Vec<f64> = [s.at for s in stops]
@@ -35,15 +35,12 @@ fn FreeSurface.swept(stops: [SweepStop], path: Wire, move o: SweepOptions) -> Fr
     let length = path.length()
     let flat: Vec<Wire> = []
     for s in stops { flat.push(s.profile.loops[0].on(Plane { origin: v3(0.0, 0.0, s.at * length), x: X_AXIS, normal: Z_AXIS })) }
-    let size = match o.size.laws()? {
-        .Known { x, y } => (x, y)
-        .Guided { guide, both } => {
-            let outline = SweepOutline.still(core(try stops[0].profile.region(o.tolerance))?)
-            let .Known { x, y } = outline.guided(path, o, guide, both)? else { fail FeatureError.BadSize }
-            (x, y)
-        }
+    let laws = match o.size.laws()? {
+        .Guided { guides, both } => SweepOutline.still(core(try stops[0].profile.region(o.tolerance))?).guided(path, o, guides, both)?
+        known => known
     }
-    let skin = SweepSkin { flat: FreeSurface.loft(flat, .{ bulge: o.bulge })?, path: path.clone(), size, turn: o.twist.law(length)?, options: o }
+    let .Known(sizes) = laws else { fail FeatureError.Mismatch }
+    let skin = SweepSkin { flat: FreeSurface.loft(flat, .{ bulge: o.bulge })?, path: path.clone(), sizes, turn: o.twist.law(length)?, options: o }
     let steps: u64 = 4
     while steps <= 1024 {
         if skin.surface(steps)? is .Some(s) { return s }
@@ -121,7 +118,8 @@ fn SweepSkin.places(k: SweepSkin, stops: [Station]) -> Vec<Affine> fails { Featu
     let out: Vec<Affine> = []
     for i in 0..stops.len() {
         let share = stops[i].share
-        out.push(Affine.scale(k.size.0.at(share), k.size.1.at(share), 1.0).then(Affine.turn_z(k.turn.at(share))).then(frames[i]))
+        let size = Affine.scale(k.sizes.x.at(share), k.sizes.y.at(share), 1.0).then(Affine.shift(v3(k.sizes.right.at(share), k.sizes.up.at(share), 0.0)))
+        out.push(size.then(Affine.turn_z(k.turn.at(share))).then(frames[i]))
     }
     if closed {
         let (first, last) = (out[0], out[out.len() - 1])

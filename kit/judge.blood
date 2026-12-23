@@ -1,7 +1,7 @@
 namespace kit
 
 /// What a check looks at
-@derive(Copy, Eq) pub enum CheckKind {
+@derive(Copy, Eq, std.Show) pub enum CheckKind {
     /// Every edge of the file's triangles joins two of them
     Closed
     /// Triangles pass through each other or lie folded onto each other
@@ -67,10 +67,10 @@ fn CheckKind.name(k: CheckKind) -> str {
 }
 
 /// What a check found. Only `Failed` keeps files from being written
-@derive(Copy, Eq) pub enum Outcome { Passed, Warned, Failed }
+@derive(Copy, Eq, std.Show) pub enum Outcome { Passed, Warned, Failed }
 
 /// One check with its numbers
-pub struct Check {
+@derive(std.Show) pub struct Check {
     pub kind: CheckKind
     pub outcome: Outcome
     pub parts: Vec<str>
@@ -200,7 +200,7 @@ fn Piece.filed(p: Piece, mut checks: Vec<Check>) -> Option<Filed> needs { std.ta
         let crossing = found.crossing + found.folded + found.skins
         checks.push(Check {
             kind: .Crossing, outcome: if crossing == 0 { .Passed } else { .Failed }, parts: [p.id.clone()], measured: .Some(crossing.to_f64()),
-            at_least: .None, at_most: .Some(0.0), unit: "pairs", text: "${of}pairs of triangles that pass through each other or lie folded together${if found.skin_at is .Some(at) { ". A wall has no thickness at (${plain(at.x)}, ${plain(at.y)}, ${plain(at.z)}) as it prints" } else { "" }}",
+            at_least: .None, at_most: .Some(0.0), unit: "pairs", text: "${of}pairs of triangles that pass through each other or lie folded together${if found.crossing_at is .Some(at) { ", as at ${point_text(cad.v3(at.x, at.y, at.z))} as it prints" } else { "" }}${if found.skin_at is .Some(at) { ". A wall has no thickness at ${point_text(cad.v3(at.x, at.y, at.z))} as it prints" } else { "" }}",
         })
         bodies.push(printed)
     }
@@ -265,7 +265,7 @@ fn Laid.check_lying(l: Laid, there: cad.Solid, printer: Printer, mut checks: Vec
     checks.push(Check {
         kind: .Bed, outcome: if over <= TOUCH { .Passed } else { .Failed }, parts: name.clone(), measured: .Some(settled(over.max(0.0))),
         at_least: .None, at_most: .Some(0.0), unit: "mm",
-        text: "over the edge. The part is ${plain(size.x)} x ${plain(size.y)} x ${plain(size.z)} mm on plate ${l.spot.plate}, and the bed ${plain(bed.width)} x ${plain(bed.depth)} mm, ${plain(bed.height)} mm high${if over <= TOUCH { "" } else { p.advice(bed) }}",
+        text: "over the edge. The part is ${size_text(size)} on plate ${l.spot.plate}, and the bed ${plain(bed.width)} x ${plain(bed.depth)} mm, ${plain(bed.height)} mm high${if over <= TOUCH { "" } else { p.advice(bed) }}",
     })
     // rounded as people see it, so that noise far below a printer cannot turn a value at its limit into a fault
     let contact = settled(p.lying.bed_contact())
@@ -305,7 +305,7 @@ fn listed_starts(starts: [cad.AirStart]) -> str {
         let a = starts[i]
         let at = a.box.center()
         let what = if a.length < 0.05 { "a point" } else if a.area > 0.0 { "a flat spot ${brief(a.length)} mm long" } else { "an edge of ${brief(a.length)} mm" }
-        out.push("${if i == 0 { ": " } else { "; " }}$what at (${plain(settled(at.x))}, ${plain(settled(at.y))}, ${plain(settled(at.z))}) with ${brief(a.gap)} mm of air below${if a.free { "" } else { ", held at an end" }}")
+        out.push("${if i == 0 { ": " } else { "; " }}$what at ${place_text(at)} with ${brief(a.gap)} mm of air below${if a.free { "" } else { ", held at an end" }}")
     }
     if starts.len() > STARTS_SHOWN { out.push("; and ${starts.len() - STARTS_SHOWN} shorter ones") }
     if !starts.is_empty() { out.push(", with the part turned the way it prints") }
@@ -318,7 +318,7 @@ fn inside_lying(box: cad.Bounds) -> str { "${inside(box)}, with the part turned 
 /// Says where something is
 fn inside(box: cad.Bounds) -> str {
     let (size, at) = (box.size(), box.center())
-    "inside ${plain(size.x)} x ${plain(size.y)} x ${plain(size.z)} mm around (${plain(at.x)}, ${plain(at.y)}, ${plain(at.z)})"
+    "inside ${size_text(size)} around ${point_text(at)}"
 }
 
 /// A place below this area is a leftover of rounding, unless there are no others, in mm2

@@ -156,5 +156,45 @@ fn Region.triangles(r: Region) -> Vec<u64> {
     let weave = Weave.new()
     clipper.clip(mut weave)
     let Weave { corners, .. } = move weave
+    r.turn_needles(mut corners)
     corners
+}
+
+/// The least height of a triangle between numbered points, below zero if it is turned over
+fn flat_height(points: [V2], ids: [u64; 3]) -> f64 {
+    let (a, b, c) = (points[ids[0]], points[ids[1]], points[ids[2]])
+    b.minus(a).cross(c.minus(a)) / b.minus(a).len().max(c.minus(b).len()).max(a.minus(c).len())
+}
+
+/// Swaps the long side of triangles lower than a speck with the other way across, where that makes them higher
+///
+/// Corners of different loops can lie on one line. A file would lose a triangle between them
+fn Region.turn_needles(r: Region, mut corners: Vec<u64>) {
+    let points: Vec<V2> = []
+    for l in r.loops { for p in l { points.push(p) } }
+    let low: Vec<u64> = [t for t in 0..(corners.len() / 3) if flat_height(points, [corners[3 * t], corners[3 * t + 1], corners[3 * t + 2]]) < SPECK]
+    if low.is_empty() { return }
+    let sides: Map<(u64, u64), u64> = Map.new()
+    for h in 0..corners.len() { sides.insert((corners[h], corners[after(h)]), h) }
+    // every swap leaves the lowest of both triangles higher, so this ends
+    while low.try_pop() is .Some(t) {
+        let long = 3 * t
+        for h in (3 * t)..(3 * t + 3) {
+            if points[corners[after(h)]].minus(points[corners[h]]).len() > points[corners[after(long)]].minus(points[corners[long]]).len() { long = h }
+        }
+        let (a, b, c) = (corners[long], corners[after(long)], corners[before(long)])
+        let .Some(across) = sides.lookup((b, a)) else { continue }
+        let (u, d) = (across / 3, corners[before(across)])
+        let now = flat_height(points, [a, b, c])
+        let (one, two) = ([a, d, c], [d, b, c])
+        if now >= SPECK || flat_height(points, one).min(flat_height(points, two)) <= now.min(flat_height(points, [b, a, d])) { continue }
+        for k in 0..3u64 {
+            corners[3 * t + k] = one[k]
+            corners[3 * u + k] = two[k]
+            sides.insert((one[k], one[(k + 1) % 3]), 3 * t + k)
+            sides.insert((two[k], two[(k + 1) % 3]), 3 * u + k)
+        }
+        low.push(t)
+        low.push(u)
+    }
 }

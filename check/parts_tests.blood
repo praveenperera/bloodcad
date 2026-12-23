@@ -492,11 +492,11 @@ test "pieces of one mesh may touch, whichever triangle comes first" {
         }
     }
     // inside out on the block, and within it against its top
-    for (z, turned) in [(4.0f64, true), (3.0, false)] {
+    for (z, turned, fault) in [(4.0f64, true, "sign.b0 has a piece that is inside out or inside another one"), (3.0, false, "pairs of its triangles cross, as at ")] {
         let both = base.clone()
         for p in block_at([4.0, 4.0, 1.0], 3.0, 3.0, z, turned) { both.push(p) }
         let got = said([both])?
-        std.test.assert_eq("at $z: $got", got.contains("sign.b0 has a piece that is inside out or inside another one"), true)
+        std.test.assert_eq("at $z: $got", got.contains(fault), true)
     }
 }
 

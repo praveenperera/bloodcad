@@ -48,7 +48,7 @@ fn loose_bodies(pieces: [Piece]) -> Vec<Mover> {
         let before = out.len()
         for body in bodies {
             let at = body.bounds().center()
-            let label = if bodies.len() == 1 { p.id.clone() } else { "${p.id} body ${out.len() - before + 1} around (${plain(settled(at.x))}, ${plain(settled(at.y))}, ${plain(settled(at.z))})" }
+            let label = if bodies.len() == 1 { p.id.clone() } else { "${p.id} body ${out.len() - before + 1} around ${place_text(at)}" }
             out.push(Mover { label, id: p.id.clone(), solid: body.clone(), track: .Moves([]), moves: false, held: false })
         }
     }
@@ -150,7 +150,6 @@ fn Movement.motion(m: Movement, all: [Mover], ties: [Tie]) -> cad.Motion fails {
     motion
 }
 
-fn place_text(p: cad.V3) -> str { "(${plain(settled(p.x))}, ${plain(settled(p.y))}, ${plain(settled(p.z))})" }
 
 /// Whether parts meet that move against each other, and if not, how they rest one way up after the other
 fn Design.check_movement(d: Design, m: Movement, mut checks: Vec<Check>) needs { std.tasks.Tasks } fails { Error, cad.ShapeError } {

@@ -40,8 +40,8 @@ pub fn sweep(profile: Profile, path: Wire, options: SweepOptions = SweepOptions 
     // the largest size decides how many facets a curve needs
     let laws = options.size.laws()?
     let flat = core(try profile.region(options.tolerance.shrunk(laws.most())))?
-    if laws is .Guided { guide, both } {
-        laws = SweepOutline.still(flat).guided(path, options, guide, both)?
+    if laws is .Guided { guides, both } {
+        laws = SweepOutline.still(flat).guided(path, options, guides, both)?
         flat = core(try profile.region(options.tolerance.shrunk(laws.most())))?
     }
     let outside: f64 = if options.wall is .Outside(w) { w } else { 0.0 }
@@ -76,7 +76,7 @@ fails { FeatureError } {
     let flat: Vec<Section> = [Section.at_height(s.profile.clone(), 0.0) for s in stops]
     let laws = options.size.laws()?
     let outline = matched_outline(flat, way, change, options.tolerance.shrunk(laws.most()))?
-    if laws is .Guided { guide, both } { laws = outline.guided(path, options, guide, both)? }
+    if laws is .Guided { guides, both } { laws = outline.guided(path, options, guides, both)? }
     // the largest size decides how many facets a curve needs, and a wall around the outside makes it larger
     let size = laws.most() + (if options.wall is .Outside(w) && w > 0.0 && w <= REACH { w / outline.reach } else { 0.0 })
     if size > 1.0 { outline = matched_outline(flat, way, change, options.tolerance.shrunk(size))? }
@@ -196,10 +196,11 @@ fn SweepOutline.motion_between(s: SweepOutline, from: f64, to: f64) -> (f64, f64
     most
 }
 
-/// The size along the path that a guide asks for
-fn SweepOutline.guided(s: SweepOutline, path: Wire, o: SweepOptions, guide: Wire, both: bool) -> SizeLaws fails { FeatureError } {
+/// The size along the path that guides ask for
+fn SweepOutline.guided(s: SweepOutline, path: Wire, o: SweepOptions, guides: SweepGuides, both: bool) -> SizeLaws fails { FeatureError } {
     let rough = path.stations(s.reach, o.tolerance)?
-    let line = core(try guide.points(o.tolerance))?
+    let lines = core(try guides.lines(o.tolerance))?
+    if lines.len() == 0 { fail .Mismatch }
     // the points of the guide say little about its straight pieces beside a bent path
     let count: u64 = 64
     let even: Vec<Station> = [rough[0]]
@@ -209,27 +210,44 @@ fn SweepOutline.guided(s: SweepOutline, path: Wire, o: SweepOptions, guide: Wire
         for j in 1..n { even.push(a.toward(b, j.to_f64() / n.to_f64())) }
         even.push(b)
     }
-    let marked = guide_stops(guide, line, even)
+    let marked = guide_stops(lines, even)
     let stops = [m.stop for m in marked]
     let frames = sweep_frames(stops, path.is_closed(), o.frame, o.up, o.tolerance)?
-    let wide: Vec<f64> = []
-    for q in stops {
-        let most: f64 = 0.0
-        for p in s.at(q.share) { most = most.max(p.x) }
-        if !(most > SPECK) { fail .BadSize }
-        wide.push(most)
+    let turn = o.twist.law(path.length())?
+    let own = [l.reaches(stops, frames, turn, o.tolerance)? for l in lines]
+    let factors: Vec<Vec<f64>> = [[], []]
+    let moves: Vec<Vec<f64>> = [[], []]
+    for i in 0..stops.len() {
+        let row = s.at(stops[i].share)
+        let (low, high) = (row[0], row[0])
+        for p in row { low = low.low(p); high = high.high(p) }
+        let found: Vec<Option<f64>> = Vec.filled(4, .None)
+        for k in 0..lines.len() { found[match lines[k].side { .Right => 0u64, .Left => 1, .Top => 2, .Bottom => 3 }] = .Some(own[k][i]) }
+        for (axis, from, to) in [(0u64, low.x, high.x), (1, low.y, high.y)] {
+            let (factor, move_by) = guide_fit(from, to, found[2 * axis + 1], found[2 * axis])?
+            factors[axis].push(factor)
+            moves[axis].push(move_by)
+        }
     }
-    let factors = guide_factors(line, stops, frames, o.twist.law(path.length())?, wide, o.tolerance)?
     let (at, corners) = ([q.share for q in stops], [m.corner for m in marked])
-    let law = SweepLaw.with_corners(at, factors, corners)
-    if path.is_closed() {
-        let end = law.knots.len() - 1
-        // the guide is closed as well when its ends agree, and rounding must not leave a step
-        if (law.knots[end].value - law.knots[0].value).abs() > 1e-6 { fail .BadSize }
-        law.knots[end].value = law.knots[0].value
+    let laws: Vec<SweepLaw> = []
+    for values in [factors[0].clone(), factors[1].clone(), moves[0].clone(), moves[1].clone()] {
+        let first = values[0]
+        // a side without a guide stays as it is, also at the corners of the others
+        if values.all({ v => v == first }) {
+            laws.push(SweepLaw.even(first, first))
+            continue
+        }
+        let law = SweepLaw.with_corners(at, values, corners)
+        if path.is_closed() {
+            let end = law.knots.len() - 1
+            // the guide is closed as well when its ends agree, and rounding must not leave a step
+            if (law.knots[end].value - law.knots[0].value).abs() > 1e-6 { fail .BadSize }
+            law.knots[end].value = law.knots[0].value
+        }
+        laws.push(law)
     }
-    let y = if both { law.clone() } else { SweepLaw.even(1.0, 1.0) }
-    .Known { x: law, y }
+    .Known(SweepSizes { x: laws[0].clone(), y: laws[if both { 0u64 } else { 1 }].clone(), right: laws[2].clone(), up: laws[3].clone() })
 }
 
 /// Follows the path and proves the result
@@ -244,12 +262,12 @@ fn SweepOutline.swept(s: SweepOutline, path: Wire, o: SweepOptions) -> Solid fai
         if s.outline.len() != 1 { fail .Mismatch }
     }
     let turn = o.twist.law(length)?
-    let guided = o.size is .WidthTo(_) | .ReachTo(_)
+    let guided = o.size is .WidthTo(_) | .ReachTo(_) | .Guides(_)
     let laws = o.size.laws()?
-    if laws is .Guided { guide, both } { laws = s.guided(path, o, guide, both)? }
-    let .Known { x, y } = move laws else { fail .Mismatch }
-    if closed && ((x.at(0.0) - x.at(1.0)).abs() > 1e-9 || (y.at(0.0) - y.at(1.0)).abs() > 1e-9) { fail .BadSize }
-    let plan = SweepMotion { turn: turn.clone(), x: x.clone(), y: y.clone(), guided }
+    if laws is .Guided { guides, both } { laws = s.guided(path, o, guides, both)? }
+    let .Known(sizes) = move laws else { fail .Mismatch }
+    if closed { for l in [sizes.x.clone(), sizes.y.clone(), sizes.right.clone(), sizes.up.clone()] { if (l.at(0.0) - l.at(1.0)).abs() > 1e-9 { fail .BadSize } } }
+    let plan = SweepMotion { turn: turn.clone(), sizes: sizes.clone(), guided }
     let stops = path.stations_with(s, plan, length, o.tolerance)?
     let rows = s.rows_along(stops, plan, closed, o)?
     let more = more_stations(stops, rows, s.outline, o.tolerance)
@@ -342,7 +360,8 @@ fn SweepOutline.swept(s: SweepOutline, path: Wire, o: SweepOptions) -> Solid fai
             }
             if e == .Tangled { if rings.meeting(stops) is .Some(m) {
                 // the inside of a wall that crosses itself in one place has no room there
-                if thickness != 0.0 && (m.1 - m.0) * length <= thickness.abs() { fail .UnevenWall { along: sweep_mm(m.0 * length), wall: thickness.abs() } }
+                let between = [q.share for q in stops if q.share > m.0 && q.share < m.1].len()
+                if thickness != 0.0 && ((m.1 - m.0) * length <= thickness.abs() || between <= 1) { fail .UnevenWall { along: sweep_mm(m.0 * length), wall: thickness.abs() } }
                 fail .MeetsItself { along: sweep_mm(m.0 * length), other: sweep_mm(m.1 * length) }
             } }
             fail e
@@ -365,7 +384,9 @@ fails { FeatureError } {
     let rows: Vec<Vec<V3>> = []
     for i in 0..=last {
         let share = stops[i].share
-        let place = Affine.scale(m.x.at(share), m.y.at(share), 1.0).then(Affine.turn_z(m.turn.at(share))).then(frames[i])
+        let z = m.sizes
+        let size = Affine.scale(z.x.at(share), z.y.at(share), 1.0).then(Affine.shift(v3(z.right.at(share), z.up.at(share), 0.0)))
+        let place = size.then(Affine.turn_z(m.turn.at(share))).then(frames[i])
         rows.push(mitered([place.point(p) for p in s.at(share)], stops[i], frames[i].z))
     }
     rows

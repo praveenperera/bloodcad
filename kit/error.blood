@@ -1,7 +1,7 @@
 namespace kit
 
 /// What is wrong, for a caller to match on
-@derive(Copy, Eq) pub enum ErrorKind {
+@derive(Copy, Eq, std.Show) pub enum ErrorKind {
     /// The command line cannot be read
     Usage
     /// The file with values cannot be read or has the wrong form
@@ -55,7 +55,7 @@ fn ErrorKind.is_input(k: ErrorKind) -> bool {
 }
 
 /// A model cannot be made or saved
-pub struct Error {
+@derive(std.Show) pub struct Error {
     pub kind: ErrorKind
     /// The dimension, part or file with the problem
     pub subject: str
@@ -67,7 +67,7 @@ pub struct Error {
 pub fn Error.message(e: Error) -> str { "${e.subject}: ${e.reason}" }
 
 /// Everything that is wrong with the input, so that one run shows all of it
-pub struct Problems { pub all: Vec<Error> }
+@derive(std.Show) pub struct Problems { pub all: Vec<Error> }
 
 fn problem(kind: ErrorKind, subject: str, reason: str) -> Error {
     Error { kind, subject: subject.clone(), reason: reason.clone() }

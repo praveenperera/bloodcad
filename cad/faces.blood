@@ -66,7 +66,7 @@ fn Solid.with_seams_joined(s: Solid, filler: u64) -> Solid {
         let links: Vec<FaceLink> = [FaceLink { from: f, to: root[f] } for f in 0..root.len() if used[f]]
         rows_joined(s.rows_now(), links, face_areas(s.points, s.corners, of, root.len()), filler)
     }
-    Solid { faces: Faces { of, surfaces: s.faces.surfaces.clone(), names, sides: .None }, ..s.clone() }
+    s.clone().with_faces(Faces { of, surfaces: s.faces.surfaces.clone(), names, sides: .None })
 }
 
 /// Drops the lines between flush faces, for an operation that puts one shape together from pieces
@@ -90,7 +90,7 @@ fn root_of(parent: [u64], i: u64) -> u64 {
 pub fn Solid.with_faces_by_angle(s: Solid, degrees: f64 = SMOOTH) -> Solid fails { ShapeError } {
     if !(degrees >= 0.0 && degrees < 90.0) { fail .BadAngle }
     let faces = Faces.by_angle(s.points, s.corners, s.pair, degrees)
-    Solid { faces: Faces { names: s.faces.names_gone(), ..faces }, ..s.clone() }
+    s.clone().with_faces(Faces { names: s.faces.names_gone(), ..faces })
 }
 
 /// Turns between neighbors up to this many degrees belong to one face when only triangles are known
@@ -173,10 +173,9 @@ fn flat_through(points: [V3], corners: [u64], members: [u64], normals: [V3], siz
     .Some(.Flat { through, outward: Direction { v: normal } })
 }
 
-/// The faces of two solids as one list. The numbers of `next` follow behind those of `first`
-fn Faces.followed_by(first: Faces, next: Faces) -> Faces {
-    let of = first.of.clone()
-    for f in next.of { of.push(FaceNumber { index: first.surfaces.len() + f.index }) }
+/// The faces of two solids as one list, for a surface made of both, where `of` holds the new number of each triangle. The
+/// numbers of `next` follow behind those of `first`
+fn Faces.followed_by(first: Faces, next: Faces, move of: Vec<FaceNumber>) -> Faces {
     let surfaces = first.surfaces.clone()
     for s in next.surfaces { surfaces.push(s) }
     let names = first.names.clone()

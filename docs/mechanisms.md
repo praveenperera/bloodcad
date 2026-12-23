@@ -282,6 +282,31 @@ fn slow_turn() -> cad.WormDrive fails { cad.GearError, cad.ShapeError, cad.Motio
 }
 ```
 
+### Step drives
+
+A `geneva_drive` turns a wheel by even steps, and holds it still while the crank goes on:
+
+```blood
+/// A wheel that a crank moves by a quarter turn at a time, on axles of 5 mm that are 40 mm apart
+fn quarter_turns() -> cad.GenevaDrive fails { cad.ShapeError, cad.JointError, cad.MotionError } {
+    let drive = cad.geneva_drive(.{ steps: 4, distance: 40.0, pin: 4.0, crank_bore: .Some(5.2), wheel_bore: .Some(5.2) })?
+    drive.check(0.15)?
+    drive
+}
+```
+
+- You choose the `steps`, the `distance` between both axes and the `pin`. All other sizes follow from them. The pin enters its
+  slot along the slot, so nothing knocks
+- `clearance` is the gap on each side of the pin, and `gap` the one everywhere else. `wall` is the thinnest place of the
+  wheel, between a slot and the hollow beside it
+- Both parts print as they come, with the arm on the bed. `place` puts the wheel above the arm. Turn both over with
+  `cad.Affine.turn_x(180.0)` to have the arm on top, and give the wheel an axle that ends below the arm
+- `wheel_turn` tells where the wheel is for each angle of the crank. `motion` moves both for a whole turn, with your own parts
+  if you add them. `check` proves the gap
+- To change a part, put your own in its place with `drive.wheel = mine`. `motion` then moves that one
+- Many steps in a small drive are refused with `NoHold`, and so is a thin pin, as the disk would let the wheel go before the pin
+  has it. The wheel could then stand in the way of the pin
+
 ## Motion
 
 A `Motion` moves parts with one drive, such as the angle of a hinge, and checks

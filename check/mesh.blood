@@ -1,6 +1,6 @@
 namespace check
 
-@derive(Copy) pub struct Point { pub x: f64, pub y: f64, pub z: f64 }
+@derive(Copy, std.Show) pub struct Point { pub x: f64, pub y: f64, pub z: f64 }
 
 pub fn Point.minus(p: Point, q: Point) -> Point { Point { x: p.x - q.x, y: p.y - q.y, z: p.z - q.z } }
 pub fn Point.along(p: Point, d: Point, t: f64) -> Point { Point { x: p.x + d.x * t, y: p.y + d.y * t, z: p.z + d.z * t } }
@@ -11,10 +11,10 @@ pub fn Point.cross(p: Point, q: Point) -> Point {
 pub fn Point.len(p: Point) -> f64 { p.dot(p).sqrt() }
 
 /// A triangle with its box and the numbers of its corners. Equal positions have equal numbers
-@derive(Copy) pub struct Triangle { pub at: [Point; 3], pub ids: [u64; 3], pub low: Point, pub high: Point }
+@derive(Copy, std.Show) pub struct Triangle { pub at: [Point; 3], pub ids: [u64; 3], pub low: Point, pub high: Point }
 
 /// Why a file is not a binary STL file that can be checked
-@derive(Copy, Eq) pub enum StlError {
+@derive(Copy, Eq, std.Show) pub enum StlError {
     /// Another number of bytes than the triangle count asks for, or a file in text form
     WrongLength
     /// No triangles
@@ -25,6 +25,17 @@ pub fn Point.len(p: Point) -> f64 { p.dot(p).sqrt() }
 
 /// A parsed binary STL file with at least one triangle
 pub struct Mesh { priv triangles: Vec<Triangle>, priv corners: u64 }
+
+/// How many triangles it has and where, since a list of all points tells nobody anything
+impl std.Show for Mesh {
+    fn show(m: Mesh, mut s: str) {
+        if m.triangles.is_empty() { s.push("Mesh(no triangles)"); return }
+        let (low, high) = (m.triangles[0].low, m.triangles[0].high)
+        for t in m.triangles { low = lowest(low, t.low); high = highest(high, t.high) }
+        let place = [std.text.join([fixed(x, 4) for x in [p.x, p.y, p.z]], ", ") for p in [low, high]]
+        s.push("Mesh(${m.triangles.len()} triangles from (${place[0]}) to (${place[1]}))")
+    }
+}
 
 fn number(data: [u8], at: u64) -> u32 {
     data[at].to_u32() | data[at + 1].to_u32() << 8 | data[at + 2].to_u32() << 16 | data[at + 3].to_u32() << 24
@@ -91,13 +102,15 @@ fn Mesh.placed(m: Mesh, by: [f64]) -> Vec<Point> requires by.len == 12 {
 }
 
 /// What a slicer needs to know about a file
-@derive(Copy) pub struct Report {
+@derive(Copy, std.Show) pub struct Report {
     pub triangles: u64
     /// Edges without exactly one triangle in each direction
     pub bad_edges: u64
     pub flat: u64
-    /// Triangle pairs that pass through each other
+    /// Triangle pairs that pass through each other, or share a line in which the surface crosses itself
     pub crossing: u64
+    /// A place where the surface crosses itself
+    pub crossing_at: Option<Point>
     /// Triangle pairs of one surface that lie on each other. A wall or gap thinner than the file can
     /// show looks the same
     pub folded: u64
@@ -125,7 +138,7 @@ fn Report.troubles(r: Report) -> str {
     let out: Vec<str> = []
     if r.bad_edges > 0 { out.push("it is not closed, with ${r.bad_edges} edges that do not join two triangles") }
     if r.flat > 0 { out.push("${r.flat} of its triangles are flat") }
-    if r.crossing > 0 { out.push("${r.crossing} pairs of its triangles cross") }
+    if r.crossing > 0 { out.push("${r.crossing} pairs of its triangles cross${if r.crossing_at is .Some(p) { ", as at ${fixed(p.x, 3)}, ${fixed(p.y, 3)}, ${fixed(p.z, 3)}" } else { "" }}") }
     if r.folded > 0 { out.push("${r.folded} pairs of its triangles lie folded onto each other") }
     if r.skins > 0 { out.push("${r.skins} pairs of its triangles have a wall without thickness between them") }
     // the volume of an open surface says nothing
@@ -217,9 +230,13 @@ fn Mesh.summary(m: Mesh, surface: [u64], contacts: [Contacts]) -> Report {
     let on_surface: Vec<Contacts> = Vec.filled(m.triangles.len(), Contacts.none())
     for i in 0..contacts.len() { on_surface[surface[i]] = on_surface[surface[i]].plus(contacts[i]) }
     let (crossing, folded, skins): (u64, u64, u64) = (0, 0, 0)
+    let crossing_at: Option<Point> = .None
     let widest = Patch.none()
     for c in on_surface {
-        crossing += c.crossing
+        // an open surface goes around nothing, so what lies on both sides of a line says nothing there
+        let crossed = c.crossing + if bad == 0 { c.in_line } else { 0 }
+        crossing += crossed
+        if crossed > 0 { crossing_at = first_of(crossing_at, c.crossing_at) }
         folded += c.folded()
         if c.skin.width() > WIDE {
             skins += c.skins
@@ -227,7 +244,7 @@ fn Mesh.summary(m: Mesh, surface: [u64], contacts: [Contacts]) -> Report {
         }
     }
     Report {
-        triangles: m.triangles.len(), bad_edges: bad, flat, crossing, folded, skins, skin_at: if skins > 0 { .Some(widest.middle) } else { .None }, parts, pieces, hollows,
+        triangles: m.triangles.len(), bad_edges: bad, flat, crossing, crossing_at, folded, skins, skin_at: if skins > 0 { .Some(widest.middle) } else { .None }, parts, pieces, hollows,
         euler: m.corners.to_i64() - edges.to_i64() + m.triangles.len().to_i64(), volume: six / 6.0, low, high,
     }
 }
@@ -267,7 +284,7 @@ pub fn Mesh.explain(m: Mesh, most: u64) -> str {
         for j in tree.beside(i) {
             let b = m.triangles[j]
             let deep = a.grain(b)
-            let kind = if a.pierced_by(b, deep) || b.pierced_by(a, deep) { "crossing" } else if surface[i] != surface[j] {
+            let kind = if a.crossing_with(b, deep).is_some() { "crossing" } else if tree.crossing_in_line(a, b, deep).is_some() { "crossing in a line along their edges" } else if surface[i] != surface[j] {
                 if tree.skin(a, b, deep) is .Some(p) { "a wall without thickness at ${fixed(p.middle.x, 3)}, ${fixed(p.middle.y, 3)}, ${fixed(p.middle.z, 3)}" } else { "" }
             } else {
                 match a.contact(b, deep) {
@@ -291,11 +308,17 @@ pub fn Mesh.explain(m: Mesh, most: u64) -> str {
     out
 }
 
-/// Whether an edge of `b` goes through the inside of `a`
-fn Triangle.pierced_by(a: Triangle, b: Triangle, deep: f64) -> bool {
+/// Where an edge of one triangle goes through the inside of the other
+fn Triangle.crossing_with(a: Triangle, b: Triangle, deep: f64) -> Option<Point> {
+    if a.pierced_at(b, deep) is .Some(p) { return .Some(p) }
+    b.pierced_at(a, deep)
+}
+
+/// Where an edge of `b` goes through the inside of `a`
+fn Triangle.pierced_at(a: Triangle, b: Triangle, deep: f64) -> Option<Point> {
     let n = a.at[1].minus(a.at[0]).cross(a.at[2].minus(a.at[0]))
     let size = n.len()
-    if size == 0.0 { return false }
+    if size == 0.0 { return .None }
     for k in 0..3 {
         let p = b.at[k]
         let q = b.at[(k + 1) % 3]
@@ -308,12 +331,12 @@ fn Triangle.pierced_by(a: Triangle, b: Triangle, deep: f64) -> bool {
             let d = a.at[(e + 1) % 3].minus(a.at[e])
             if d.cross(x.minus(a.at[e])).dot(n) / (size * d.len()) <= deep { inside = false }
         }
-        if inside { return true }
+        if inside { return .Some(x) }
     }
-    false
+    .None
 }
 
-@derive(Copy) pub struct Deviation { pub samples: u64, pub mean: f64, pub largest: f64, pub at: Point }
+@derive(Copy, std.Show) pub struct Deviation { pub samples: u64, pub mean: f64, pub largest: f64, pub at: Point }
 
 /// Distance from points spread over one mesh to the nearest place on the other
 pub fn Mesh.deviation(m: Mesh, other: Mesh, spacing: f64) -> Deviation needs { std.tasks.Tasks } {

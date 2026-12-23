@@ -84,6 +84,7 @@ pub fn Mesh.to_painted(m: Mesh, colors: [Option<Color>]) -> Vec<Painted> fails {
                     p.colors.push(color)
                     p.solid.faces.surfaces.push(p.solid.faces.surfaces[f])
                     p.solid.faces.sides = .None
+                    p.solid.at_rest = false
                 }
                 p.solid.faces.of[i] = number
             }

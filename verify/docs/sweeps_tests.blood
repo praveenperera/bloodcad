@@ -53,6 +53,24 @@ layer BuildSwept: kit.Builder needs { std.tasks.Tasks } {
     }
 }
 
+/// A spring of 20 mm that lies flat when it is pushed down, as every turn fits into the one below
+fn cone_spring() -> cad.Solid fails { cad.FeatureError } {
+    let wire = cad.SpringWire.Flat { width: 2.0, height: 2.0 }
+    // four turns from 32 to 12 mm, so each one is 2.5 mm further in than the last
+    let s = cad.compression_spring(.{ wire, coil: 32.0, shape: .Cone { top: 12.0 }, turns: 4.0, rise: .Length(20.0), ends: .OpenGround })?
+    s.solid()?
+}
+
+/// A springy washer for a shaft of 20 mm, with three waves of 3 mm
+fn wave_washer() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
+    let way = cad.Wire.along(0.0, 360.0, { angle =>
+        let (s, c) = cad.sin_cos_degrees(angle)
+        let (wave, _) = cad.sin_cos_degrees(3.0 * angle)
+        cad.v3(13.0 * c, 13.0 * s, 1.5 * wave)
+    })?
+    cad.sweep(cad.Profile.new(cad.Loop.rectangle(4.0, 1.2)?)?, way, .{ frame: .Upright(cad.Z_AXIS) })?
+}
+
 test "the examples of springs, handles and pipes print as the guide says" {
     provide { std.tasks.PoolTasks, BuildSwept } {
         let made = kit.make<Swept>([])?
@@ -68,4 +86,28 @@ test "the examples of springs, handles and pipes print as the guide says" {
         assert splitter.euler() == -2 && splitter.shell_count() == 1
         assert splitter.thinnest_wall()? is .Some(wall) && wall.size > 1.9 && wall.size < 2.02
     }
+}
+
+test "the spring on a cone and the wave washer have the size of their wire" {
+    let s = cone_spring()?
+    let b = s.bounds()
+    assert b.low.z.abs() < 1e-9 && (b.high.z - 20.0).abs() < 1e-9 && s.shell_count() == 1
+    // the wire is 2 x 2 mm, and as long as its way but for the cut ends
+    let far = 0.0f64
+    for i in 0u64..400 {
+        let r = 16.0 - 2.5 * (i.to_f64() + 0.5) / 100.0
+        far += (r * r * std.f64.TAU * std.f64.TAU + 2.5 * 2.5 + 25.0).sqrt() / 100.0
+    }
+    assert s.volume() < 4.0 * far && s.volume() > 0.95 * 4.0 * far
+
+    let w = wave_washer()?
+    let b = w.bounds()
+    // 13 mm and half of the width, and 1.5 mm and half of the thickness to both sides
+    assert (b.high.x - 15.0).abs() < 0.05 && (b.high.z - 2.1).abs() < 0.02 && (b.low.z + 2.1).abs() < 0.02 && w.euler() == 0
+    let around = 0.0f64
+    for i in 0u64..360 {
+        let slope = 4.5 * std.f64.cos(3.0 * (i.to_f64() + 0.5) * std.f64.TAU / 360.0)
+        around += (13.0 * 13.0 + slope * slope).sqrt() * std.f64.TAU / 360.0
+    }
+    assert (w.volume() - 4.0 * 1.2 * around).abs() < 0.01 * w.volume()
 }

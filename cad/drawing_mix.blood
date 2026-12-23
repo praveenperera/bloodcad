@@ -418,10 +418,14 @@ fn Curve.reach(c: Curve) -> f64 {
 }
 
 /// Where the curve first is this far from its start, which has to be less than its reach
-fn Curve.leaves(c: Curve, distance: f64) -> f64 {
+fn Curve.leaves(c: Curve, distance: f64) -> f64 { c.way_out(c.from_point(), distance) ?? 1.0 }
+
+/// Where the curve first is this far from a place that its start is nearer to
+fn Curve.way_out(c: Curve, place: V2, distance: f64) -> Option<f64> {
     let (low, high) = (0.0f64, 1.0f64)
-    for i in 1u64..=16 {
-        if c.at(i.to_f64() / 16.0).minus(c.from_point()).len() >= distance {
+    for i in 1u64..=17 {
+        if i == 17 { return .None }
+        if c.at(i.to_f64() / 16.0).minus(place).len() >= distance {
             high = i.to_f64() / 16.0
             break
         }
@@ -429,9 +433,9 @@ fn Curve.leaves(c: Curve, distance: f64) -> f64 {
     }
     for _ in 0..60 {
         let middle = 0.5 * (low + high)
-        if c.at(middle).minus(c.from_point()).len() >= distance { high = middle } else { low = middle }
+        if c.at(middle).minus(place).len() >= distance { high = middle } else { low = middle }
     }
-    high
+    .Some(high)
 }
 
 /// Which of the curves that start where this one ends turns farthest to the left

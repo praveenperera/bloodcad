@@ -12,7 +12,7 @@ const MARK: str = "made-by-print"
 @derive(std.Json) struct Entry { path: str, sha256: Vec<str> }
 
 /// What `save` did
-pub struct Saved {
+@derive(std.Show) pub struct Saved {
     pub written: Vec<str>,
     /// Files that already had the right contents
     pub unchanged: Vec<str>,

@@ -19,7 +19,7 @@ namespace cad
     /// The drawing goes all the way around the part, or around the tip of a cone
     OverlapsItself(V3)
     /// The detail reaches the axis or the center of the part, where all lines meet, or folds into itself over a sharp
-    /// bend of a turned face
+    /// bend. Or a free face ends too early for a floor of even depth
     TooDeep(V3)
     /// A cut as deep as the wall that the caller named, or deeper
     ThroughWall
@@ -30,6 +30,8 @@ namespace cad
     Blocked(V3)
     /// A free surface has a sharp edge here, where a relief has no direction of its own
     Creased(V3)
+    /// A piece of the part that a wider lip under the surface cuts loose, such as the middle of a small ring
+    Loose(V3)
     /// The surface leans so much that the drawing would stretch more than allowed
     TooSteep(V3)
     /// Two areas of the drawing that overlap, or come so close to each other that they meet when they bend

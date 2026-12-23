@@ -1,11 +1,11 @@
 namespace stress
 
 /// What gets a texture: a piece of a wall, a band around it, or all of a turned face from end to end
-@derive(Copy, Eq) enum TextureRun { Patch(SkinHost), Band(SkinHost), Vase, Bowl, Pod, Ring }
-const TEXTURE_RUNS: [(str, TextureRun); 12] = [
+@derive(Copy, Eq) enum TextureRun { Patch(SkinHost), Band(SkinHost), Vase, Bowl, Funnel, Pod, Ring }
+const TEXTURE_RUNS: [(str, TextureRun); 13] = [
     ("tube-patch", .Patch(.Tube)), ("funnel-patch", .Patch(.Funnel)), ("shell-patch", .Patch(.Shell)), ("bulge-patch", .Patch(.Bulge))
     ("tube-band", .Band(.Tube)), ("funnel-band", .Band(.Funnel)), ("shell-band", .Band(.Shell)), ("bulge-band", .Band(.Bulge))
-    ("vase", .Vase), ("bowl", .Bowl), ("pod", .Pod), ("ring", .Ring)
+    ("vase", .Vase), ("bowl", .Bowl), ("funnel", .Funnel), ("pod", .Pod), ("ring", .Ring)
 ]
 
 /// A smooth map from its left and its lower edge, both 0 to 1. It fits itself on all edges
@@ -219,9 +219,11 @@ fn TextureSide.part(s: TextureSide) -> cad.Solid fails { cad.DrawingError, cad.S
 }
 
 /// A hollow from the lid down with a side of straight pieces, and the least wall that it leaves. That may be thinner than a relief
-struct TextureHollow { solid: cad.Solid, wall: f64 }
+///
+/// `rim` is the deepest relief that leaves some of the lid, which is less where the side leans in over it
+struct TextureHollow { solid: cad.Solid, wall: f64, rim: f64 }
 
-fn TextureSide.hollow(s: TextureSide, mut d: Dice) -> TextureHollow fails { cad.ShapeError } {
+fn TextureSide.hollow(s: TextureSide, funnel: bool, mut d: Dice) -> TextureHollow fails { cad.ShapeError } {
     let outer: Vec<cad.V2> = []
     for c in s.curves { for k in 0..50 { outer.push(c.at(k.to_f64() / 50.0)) } }
     outer.push(s.curves[s.curves.len() - 1].to_point())
@@ -232,17 +234,29 @@ fn TextureSide.hollow(s: TextureSide, mut d: Dice) -> TextureHollow fails { cad.
         for p in outer { if (p.y - z).abs() < 1.0 { r = p.x } }
         inner.push(cad.v2(r - d.between(0.4, 6.0), z))
     }
+    if funnel {
+        let (low, rim) = (cad.v2(d.between(1.0, 8.0), d.between(3.0, 30.0)), cad.v2(outer[outer.len() - 1].x - d.between(0.2, 3.0), top))
+        inner = [low, rim]
+    }
     let wall = std.f64.INFINITY
     for i in 1..inner.len() {
         let (a, along) = (inner[i - 1], inner[i].minus(inner[i - 1]))
         for p in outer { wall = wall.min(p.minus(a.plus(along.times(std.f64.clamp(p.minus(a).dot(along) / along.dot(along), 0.0, 1.0)))).len()) }
     }
     let last = inner[inner.len() - 1]
+    let (end, before) = (outer[outer.len() - 1], outer[outer.len() - 2])
+    let rim = (end.x - last.x) * end.minus(before).y / end.minus(before).len()
     let points: Vec<cad.V2> = [cad.v2(0.0, inner[0].y)]
     for p in inner { points.push(p) }
     points.push(cad.v2(last.x, top + 1.0))
     points.push(cad.v2(0.0, top + 1.0))
-    TextureHollow { solid: cad.revolve(cad.Profile.new(cad.Loop.polygon(points)?)?)?, wall }
+    TextureHollow { solid: cad.revolve(cad.Profile.new(cad.Loop.polygon(points)?)?)?, wall, rim }
+}
+
+fn highest(s: cad.Solid, up: cad.V3) -> f64 {
+    let most = -std.f64.INFINITY
+    for t in 0..s.triangle_count() { for p in s.triangle(t) { most = most.max(p.dot(up)) } }
+    most
 }
 
 /// All of a turned face
@@ -253,18 +267,18 @@ fn texture_on_whole(run: TextureRun, seed: u64) -> FlatVerdict {
     let .Some(side) = drawn else { return empty }
     let turned: Option<cad.Solid> = try side.part()
     let .Some(full) = turned else { return empty }
-    let (flat, wall) = if run == .Bowl {
-        let .Ok(hollow) = (try side.hollow(mut d)) else { return empty }
+    let (flat, wall) = if run is .Bowl | .Funnel {
+        let .Ok(hollow) = (try side.hollow(run == .Funnel, mut d)) else { return empty }
         // a hollow that comes out at the side leaves no bowl
         let .Ok(left) = (try cad.cut(full, hollow.solid)) else { return empty }
         if hollow.wall < 0.2 { return empty }
-        (left, hollow.wall)
+        (left, hollow.wall.min(hollow.rim))
     } else { (full, std.f64.INFINITY) }
     let m = d.turn()
     let .Ok(part) = (try flat.moved(m)) else { return empty }
     let waves = TextureWaves.new(mut d)
     let .Ok(map) = (try waves.map()) else { return empty }
-    let up = d.pick(2) == 0 && run != .Bowl
+    let up = d.pick(2) == 0 && !(run is .Bowl | .Funnel)
     let relief = d.between(0.2, 1.5)
     let copies = 1 + d.pick(6)
     let cell = d.between(0.3, 0.9)
@@ -277,7 +291,7 @@ fn texture_on_whole(run: TextureRun, seed: u64) -> FlatVerdict {
     let .Some(on) = laid else { return texture_fault("no skin", what) }
     // a raised texture ends before the part does
     let end = if run == .Vase && up { relief + 0.5 } else { 0.0 }
-    let open: cad.TextureEnd = if run is .Vase | .Bowl && !up { .Open } else { .Inside }
+    let open: cad.TextureEnd = if run is .Vase | .Bowl | .Funnel && !up { .Open } else { .Inside }
     let height = on.length - 2.0 * end
     let t = match texture_made(part, map, on.skin, .{ span: .Around(copies), height, relief, cell, tolerance, low: open, high: open, most_triangles: 1_000_000 }, up) {
         .Ok(t) => t
@@ -314,6 +328,12 @@ fn texture_on_whole(run: TextureRun, seed: u64) -> FlatVerdict {
     // at an open end the part ends flat, and not square to its side
     let rims = if open == .Open { 2.0 * std.f64.TAU * 22.0 * relief * relief } else { 0.0 }
     let v = texture_checked(part, t, sum, area * (2.0 * chord + 0.012 + 0.03 * relief) + rims, what)
+    if run is .Bowl | .Funnel {
+        // the rim gets thinner, but not lower
+        let upright = m.vector(cad.v3(0.0, 0.0, 1.0))
+        let (before, after) = (highest(part, upright), highest(t.solid, upright))
+        if before - after > 0.001 { v.faults.push("$what lowers the rim by ${before - after}") }
+    }
     // close to the axis the map blends into one height, and behind a thin wall lies the hollow
     let reach = 0.08 * relief + 2.0 * chord
     // the end of a part can lean below the floor
@@ -330,7 +350,7 @@ fn texture_judge(run: TextureRun, seed: u64) -> FlatVerdict {
     match run {
         .Patch(host) => texture_on_wall(host, false, seed)
         .Band(host) => texture_on_wall(host, true, seed)
-        .Vase | .Bowl | .Pod | .Ring => texture_on_whole(run, seed)
+        .Vase | .Bowl | .Funnel | .Pod | .Ring => texture_on_whole(run, seed)
     }
 }
 

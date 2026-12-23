@@ -194,8 +194,10 @@ To read 3MF, SVG, or PNG files, add `bloodcad/files` the same way and run
 - Move, turn, mirror, scale and stretch
 - Faces keep their number and exact surface through all of the above
 - Round and chamfer edges, rims and corners, hollow out, offset, thicken, draft
+- Walls and offsets of parts that the exact way refuses, on a grid, with the error in mm
 - Holes, pockets, bosses, patterns, hulls, roofs, and threads with clearance. See
   [docs/features.md](docs/features.md)
+- Bars between points, joined into frames and trusses
 - Faces, edges and corners, found by direction, place, size, kind and neighbors
 - Named features that find the same face again at every size of a model
 - Shapes from distances with soft blends, gyroid and bar lattices, infill inside
@@ -208,11 +210,11 @@ To read 3MF, SVG, or PNG files, add `bloodcad/files` the same way and run
 - Assemblies of named parts, mates that place them, and a check that they keep
   their clearance
 - Spur, helical, herringbone, ring, rack, bevel and worm gears with backlash, and
-  planetary sets that also print in one piece
+  planetary sets that also print in one piece, and step drives
 - Checks that moving parts stay clear of each other in every position, not just
   some of them
 - Pin hinges, hinges that print in place, snap fits, dovetails, latches, ball joints, lids,
-  bayonets, and pockets for inserts, nuts and bearings
+  bayonets, tongues along bent walls, and pockets for inserts, nuts and bearings
 - STL export (checked the way a slicer reads it before writing) and OBJ export
 - Reading STL, OBJ, 3MF and GLB files as solids, with units, names, colors, filaments
   and places

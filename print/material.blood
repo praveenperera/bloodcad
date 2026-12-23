@@ -6,7 +6,7 @@ pub const MAX_SLOTS: u64 = 32
 /// The filament that a body prints with
 ///
 /// The slot decides. Name and color tell people which filament to load there
-@derive(Eq) pub struct Material { priv slot: u64, priv name: Option<str>, priv color: Option<cad.Color> }
+@derive(Eq, std.Show) pub struct Material { priv slot: u64, priv name: Option<str>, priv color: Option<cad.Color> }
 
 /// `slot` is the number of the filament in OrcaSlicer, where the first one is 1
 pub fn Material.new(slot: u64, move name: Option<str> = .None, color: Option<cad.Color> = .None) -> Material fails { Error } {
