@@ -279,23 +279,18 @@ fn meter_case() -> Vec<Piece> needs { std.tasks.Tasks } fails { cad.ShapeError, 
     let block = cad.extrude_shaped(cad.Profile.new(meter_outline(14.0)?)?, 34.0, .{ taper: -3.0 })?
     block = cad.fillet(block, block.edges_at([cad.v3(40.0, 0.0, 0.0)])?, 6.0)?
     let case = cad.shell(block, block.faces_at([cad.v3(0.0, 0.0, 34.0)])?, 2.4)?
-    let room = cad.cut(block, case)?
 
     let ribs = rectangle_at(-50.0, -21.0, 100.0, 2.0)?.join(rectangle_at(-50.0, 19.0, 100.0, 2.0)?)?.join(rectangle_at(-1.0, -20.0, 2.0, 40.0)?)?
     ribs = ribs.cut_corners_where(.Round(2.0), { c => c.turn < 0.0 })?
+    let posts_up = disk(4.0)?.copies(posts)?.on(cad.Plane.named(.Xy, 1.2)?).extrude(28.8)?
+    let inside = cad.intersect(cad.union(ribs.on(cad.Plane.named(.Xy, 1.2)?).extrude(10.8)?, posts_up)?, block)?
     // the natural call is `union` and one `fillet`, but that one fails with `TooLarge` where a post stands on the round
-    // between floor and wall
-    case = cad.blend(case, cad.intersect(ribs.on(cad.Plane.named(.Xy, 1.2)?).extrude(10.8)?, block)?, 2.0, .Some(0.4))?
-    for p in posts {
-        let post = disk(4.0)?.moved(p)?.on(cad.Plane.named(.Xy, 1.2)?).extrude(28.8)?
-        case = cad.blend(case, cad.intersect(post, block)?, 2.0, .Some(0.4))?
-    }
-    // `blend` also rounds the corner above a post or rib, where the top has to stay flat and the lid goes in
+    // between floor and wall. The tops stay flat, as the lid goes in above them
+    let tops: Vec<cad.V3> = [cad.v3(0.0, 0.0, 12.0)]
+    for p in posts { tops.push(cad.v3(p.point(cad.v2(0.0, 0.0)).x, p.point(cad.v2(0.0, 0.0)).y, 30.0)) }
+    case = cad.blend(case, inside, 2.0, .Some(0.4), .Some(inside.faces_at(tops)?))?
+
     let away: Vec<cad.Solid> = [disk(1.45)?.copies(posts)?.on(cad.Plane.named(.Xy, 8.0)?).extrude(23.0)?]
-    for (long, from, to) in [(160.0f64, 30.0f64, 35.0f64), (90.0, 12.0, 20.0)] {
-        let over = cad.box(100.0, long, to - from, .Corner(cad.v3(-50.0, -long / 2.0, from)))?
-        away.push(cad.intersect(room, over)?)
-    }
     for y in [-12.0f64, -6.0, 0.0, 6.0, 12.0] {
         for x in [-45.0f64, 45.0] { away.push(cad.box(30.0, 2.5, 17.0, .Center(cad.v3(x, y, 7.5)))?) }
     }
