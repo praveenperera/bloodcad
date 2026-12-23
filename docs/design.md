@@ -257,7 +257,7 @@ angle. Only flat faces get a surface, and the others are `Unknown`. `Solid.topol
 cylinders, cones, balls and rings in those, and takes the known surfaces of all others. `cad/shapes*.blood` does the search.
 It starts from a few neighboring facets, follows the surface through them as far as the corners lie on it, and claims it
 only when enough facets prove it. The slack is the rounding of the file, which `rounding_of` reads from its numbers when the
-mesh becomes a solid. Each `Unknown` face keeps it as `within`, so moving the part changes nothing. A flat face that can be a
+mesh becomes a solid. It is at least half a `SPECK`, since the points of a built part lie that far off their surfaces. Each `Unknown` face keeps it as `within`, so moving the part changes nothing. A flat face that can be a
 facet of a coarse circle is `Unknown` too, with `flat` set, and `skin_at` runs the search for it.
 
 **In a new operation**, pass the numbers with the triangles:

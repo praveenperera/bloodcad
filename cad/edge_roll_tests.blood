@@ -16,7 +16,7 @@ fn off_the_ball(made: Solid, p: Solid, q: Solid, radius: f64) -> f64 {
         // points at the rim of the round lie on one of the solids and tell nothing
         if p.nearest_point(tree_p, v).minus(v).len().min(q.nearest_point(tree_q, v).minus(v).len()) < 0.02 + 0.002 * radius { continue }
         let c = v.plus(normals[i].unit().times(radius))
-        for _ in 0u64..8 {
+        for _ in 0u64..16 {
             let (a, b) = (c.minus(p.nearest_point(tree_p, c)), c.minus(q.nearest_point(tree_q, c)))
             let (x, y) = (a.unit(), b.unit())
             let along = x.dot(y)
@@ -24,6 +24,9 @@ fn off_the_ball(made: Solid, p: Solid, q: Solid, radius: f64) -> f64 {
             // the least step that brings both distances to the radius
             let square = (1.0 - along * along).max(1e-6)
             c = c.plus(x.times((short - along * other) / square)).plus(y.times((other - along * short) / square))
+            // of all balls the one that is closest, which left this point
+            let way = x.cross(y).unit()
+            c = c.plus(way.times(v.minus(c).dot(way)))
         }
         worst = worst.max((c.minus(v).len() - radius).abs())
         round.push(v)
@@ -70,7 +73,7 @@ fn rolled_arms(seed: u64, arms: u64, low: f64, high: f64) -> (u64, str) fails { 
                 .Ok(m) => {
                     made += 1
                     let off = off_the_ball(m, p, q, radius)
-                    if !sound(m) || off > 0.03 + 0.006 * radius { wrong = "$wrong| $pipe $arm $lean $radius: off $off" }
+                    if !sound(m) || off > 0.02 + 0.003 * radius { wrong = "$wrong| $pipe $arm $lean $radius: off $off" }
                 }
                 .Err(e) => {
                     if e != .TooLarge && e != .Tangled { wrong = "$wrong| $pipe $arm $lean $radius: $e" }
@@ -105,9 +108,16 @@ test "a round between coarse facets is right as far as they are" {
         let made = rounded_crotch(pipe, arm, r)?
         assert sound(made) && off_the_ball(made, pipe, arm, r) < 0.13
     }
-    // with fine facets the same radius is wrong by more than they stand off
+}
+
+test "a ball runs through a narrow crotch faster than along its edge" {
     let (pipe, arm) = leaning(24.0, 18.0, 45.0)?
-    assert declined(try rounded_crotch(pipe, arm, 4.0)) == .Some(.TooLarge)
+    for r in [1.0f64, 3.0, 5.0] {
+        let made = rounded_crotch(pipe, arm, r)?
+        assert sound(made) && made.shell_count() == 1 && off_the_ball(made, pipe, arm, r) < 0.025
+    }
+    // from about 6 mm on it comes back into its own round
+    for r in [7.0f64, 8.0] { assert declined(try rounded_crotch(pipe, arm, r)) == .Some(.TooLarge) }
 }
 
 test "a radius that changes steeply is no ball that comes back" {
@@ -132,9 +142,20 @@ test "a radius that changes steeply is no ball that comes back" {
     assert declined(try fillet_varying(s, foot, [FilletStop { share: 0.0, radius: 5.0 }, FilletStop { share: 1.0, radius: 4.6 }])) == .Some(.TooLarge)
 }
 
-test "an edge that is almost flat in places does not hide a wrong round" {
+test "an edge that is almost flat in places gets a right round" {
     // an arm nearly as wide as its pipe meets it at a few degrees on both sides, but in a narrow crotch at the tip
     let (pipe, arm) = leaning(30.48, 26.91, 50.0)?
-    assert declined(try rounded_crotch(pipe, arm, 4.44)) == .Some(.TooLarge)
-    assert off_the_ball(rounded_crotch(pipe, arm, 2.0)?, pipe, arm, 2.0) < 0.03
+    for r in [2.0f64, 3.0, 4.44] { assert off_the_ball(rounded_crotch(pipe, arm, r)?, pipe, arm, r) < 0.02 }
+}
+
+test "an arm that leans on a flat wall gets the round of a true ball" {
+    // behind the arm the ball lies far from the edge, on the other side of the plane in which the arm starts
+    let lean = Direction.new(v3(std.f64.sin(50.0 * std.f64.PI / 180.0), 0.0, std.f64.cos(50.0 * std.f64.PI / 180.0)))?
+    let wall = box(200.0, 80.0, 60.0, .Center(v3(0.0, 0.0, -30.0)))?
+    let arm = cylinder(8.0, 100.0, .{ axis: lean, at: lean.vector().times(-30.0) })?
+    for r in [1.5f64, 5.0, 8.0] {
+        let made = rounded_crotch(wall, arm, r)?
+        assert sound(made) && off_the_ball(made, wall, arm, r) < 0.01 + 0.003 * r
+    }
+    assert declined(try rounded_crotch(wall, arm, 12.0)) == .Some(.TooLarge)
 }

@@ -214,7 +214,7 @@ self-intersecting surface. Each check also has its own method:
   Nothing is measured where the ray exits through a steeper face, or directly between two edges, so
   `closest_points` between two passages can be [slightly less](recipes.md#measure-a-part)
 - `bed_fit`, `bed_contact`, `first_layer_area`, `section_area`, `overhang`,
-  `overhang_places`, `support_volume`, `air_starts`, `bodies`, `self_crossing`
+  `overhang_places`, `held_from_bed`, `support_volume`, `air_starts`, `bodies`, `self_crossing`
 - `overhang_above_itself` counts only the overhang that has the part itself below it, where supports
   from the bed cannot reach
 

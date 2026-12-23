@@ -1,7 +1,7 @@
 namespace cad
 
 /// What is at one end of a hole
-@derive(Copy) pub enum HoleEnd {
+@derive(Copy, std.Show) pub enum HoleEnd {
     /// The hole opens there, with a sharp or a rounded edge
     Open
     /// A flat step for the head of a cap screw. `depth` is how deep it goes
@@ -24,7 +24,7 @@ namespace cad
 pub fn HoleEnd.is_open(e: HoleEnd) -> bool { match e { .Open | .Counterbore { .. } | .Countersink { .. } => true, .Narrower { open, .. } => open, _ => false } }
 
 /// The outline of a pocket or a post
-@derive(Copy) pub enum OutlineShape {
+@derive(Copy, std.Show) pub enum OutlineShape {
     /// Equal sides at equal angles, `across` from flat to flat. With an odd number of sides, twice the way from the middle
     /// to a side. A round hole of few facets looks the same
     Regular { sides: u64, across: f64 }
@@ -35,7 +35,7 @@ pub fn HoleEnd.is_open(e: HoleEnd) -> bool { match e { .Open | .Counterbore { ..
 }
 
 /// A part of the shape that has a name in a workshop
-@derive(Copy) pub enum FeatureKind {
+@derive(Copy, std.Show) pub enum FeatureKind {
     /// `depth` runs from the edge at the mouth to the floor without the tip, or to the other side
     Hole { radius: f64, depth: f64, mouth: HoleEnd, floor: HoleEnd }
     /// A round pin, or a part that is round itself. The rounds and chamfers at its ends do not count into its height

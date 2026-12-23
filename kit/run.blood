@@ -2,7 +2,8 @@ namespace kit
 
 /// Runs the command line of a model and gives the exit status
 ///
-/// `list` shows the dimensions, `check` builds and checks, and `export` also writes the files. The status is
+/// `list` shows the dimensions, `check` builds and checks, and `export` also writes the files. `check --ends` does the
+/// checks with each dimension at the ends of its range, where a size that the model refuses is no failure. The status is
 /// 0 when all is well, 1 when a check failed or a file could not be written, and 2 when the input is wrong
 pub fn run<M: Model>(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.tasks.Tasks, Builder } fails { std.sys.IoError } {
     let json = args.to_vec().contains("--json")
@@ -35,6 +36,7 @@ fails { Error, Problems, std.sys.IoError } {
             return 0
         }
         .Check { values } => (values, Option<str>.None)
+        .Ends { values } => return try_ends<M>(declared, values, json)?
         .Export { folder, values } => (values, Option<str>.Some(folder))
     }
     let sheet = if values.file is .Some(path) { Sheet.read(path)? } else { NO_SHEET }
@@ -56,6 +58,7 @@ fails { Error, Problems, std.sys.IoError } {
     } else if folder is .Some(folder) { export(M.id(), all, folder)? }
     // last, since a refusal to write is a report of its own, and a reader expects only one
     if json { std.sys.Stdio.write_out(report_json(M.id(), all))? }
+    if good && folder.is_some() && declared.has_ends() { std.sys.Stdio.eprintln("tip: `check --ends` checks each dimension at the ends of its range") }
     if good { 0 } else { 1 }
 }
 
