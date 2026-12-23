@@ -5,10 +5,11 @@ model the same commands. One of them builds the parts, checks them and writes th
 
 ## Start
 
-Copy the starter, a box with a lid, and give it a name of your own. Use one lowercase word, such as `mybox`:
+Copy the starter, a box with a lid, and give it a name of your own. Use one lowercase word, such as `mybox`, and say in
+`id` and `about` what you make:
 
 ```sh
-. scripts/env.sh                                  # puts Blood on the PATH
+. scripts/env.sh                                  # puts Blood on the PATH, in this shell only
 cp -r models/starter models/mybox
 sed -i 's/starter/mybox/g' models/mybox/*.blood
 mkdir -p build
@@ -34,7 +35,8 @@ and `pictures/parts/base.png` one part the way it prints, with a cut through it.
 orange. When a picture shows a problem, `export` prints a line that starts with `look at`. That is no failed check: a
 pressed pair, for one, shows as a collision. [pictures.md](pictures.md) says how to read the pictures.
 
-The first build takes about ten seconds, and later ones a few. To change a size, no rebuild is needed:
+The first build takes about 11 seconds of processor time, and later ones about 2. On a busy
+machine you may wait a minute. To change a size, no rebuild is needed:
 
 ```sh
 build/mybox export width=80 --out out/mybox
@@ -63,7 +65,7 @@ value or the command line is wrong. Errors and the list of written files go to s
 
 ## The program
 
-This is all of `models/starter/main.blood`, without its test:
+This is all of `models/starter/main.blood`, without its tests:
 
 ```blood
 namespace starter
@@ -91,7 +93,8 @@ impl kit.Model for Sizes {
 }
 
 layer Build: kit.Builder {
-    fn build(chosen: kit.Chosen, printer: kit.Printer) -> kit.Design fails { kit.Error, cad.ShapeError } {
+    fn build(chosen: kit.Chosen, printer: kit.Printer) -> kit.Design
+    fails { kit.Error, cad.ShapeError, cad.DrawingError, cad.FeatureError } {
         let s = chosen.read<Sizes>()?
         let (w, d, h, t) = (s.width, s.depth, s.height, s.wall)
         // on every side, as the printer in use needs it
@@ -127,22 +130,25 @@ take and give. Only the list after `fails` in `build` is yours, as [the next sec
 
 Solids come from the package `cad`, in millimeters and degrees:
 
-| Call | Gives |
-| --- | --- |
-| `cad.box(x, y, z)?` | A box with its lowest corner at the origin. `.Center(cad.v3(x, y, z))` or `.Corner(...)` as a fourth input puts it elsewhere |
-| `cad.cylinder(radius, height)?` | Stands on the origin and rises along z |
-| `cad.cone(bottom_radius, top_radius, height)?` | The same, for a cone |
-| `cad.drill(solid, .{ at: cad.v3(x, y, z), axis: cad.Z_AXIS.reversed(), radius, mouth: .Countersink { radius, degrees: 90.0 } })` | A screw hole from the top, with a cone for the head. Without `mouth` a plain hole, and with `depth: .Some(d)` one that ends. It fails with `cad.FeatureError` |
-| `cad.sphere(radius)?`, `cad.torus(ring_radius, tube_radius)?` | Around the origin |
-| `cad.extrude(profile, height)?` | Raises an outline. `examples/bracket/` draws one |
-| `cad.union(a, b)?`, `cad.cut(a, b)?`, `cad.intersect(a, b)?` | Joins, takes `b` out of `a`, or keeps what both share |
-| `cad.join_all(solids)?`, `cad.cut_all(solid, tools)?` | The same with many solids at once, which is much faster than one after the other |
-| `cad.chamfer(solid, edges, .Even(size))`, `cad.fillet(solid, edges, radius)` | Breaks or rounds edges, where `solid.edges_at([at])` picks the edge that passes the point `at`. [features.md](features.md) has more of this kind |
-| `solid.moved(cad.Affine.shift(cad.v3(x, y, z)))?` | Moves, turns or mirrors |
+| Call | Gives | Fails with |
+| --- | --- | --- |
+| `cad.box(x, y, z)?` | A box with its lowest corner at the origin. `.Center(cad.v3(x, y, z))` or `.Corner(...)` as a fourth input puts it elsewhere | `cad.ShapeError` |
+| `cad.cylinder(radius, height)?` | Stands on the origin and rises along z | `cad.ShapeError` |
+| `cad.cone(bottom_radius, top_radius, height)?` | The same, for a cone | `cad.ShapeError` |
+| `cad.drill(solid, .{ at: cad.v3(x, y, z), axis: cad.Z_AXIS.reversed(), radius, mouth: .Countersink { radius, degrees: 90.0 } })?` | A screw hole from the top, with a cone for the head. Without `mouth` a plain hole, and with `depth: .Some(d)` one that ends | `cad.FeatureError` |
+| `cad.sphere(radius)?`, `cad.torus(ring_radius, tube_radius)?` | Around the origin | `cad.ShapeError` |
+| `cad.Loop.circle(radius)?`, `cad.Loop.rounded_rectangle(x, y, radius)?` and others | An outline around the origin. [drawings.md](drawings.md) has more | `cad.ShapeError` |
+| `cad.extrude(cad.Profile.new(loop)?, height)?` | Raises an outline | `cad.ShapeError` |
+| `loop.drawing()?.extrude(height)?` | The same with a drawing, which can have holes: `drawing.cut(other)?`, `drawing.join(other)?` | `cad.ShapeError`, and `cad.DrawingError` for `cut` and `join` |
+| `cad.union(a, b)?`, `cad.cut(a, b)?`, `cad.intersect(a, b)?` | Joins, takes `b` out of `a`, or keeps what both share | `cad.ShapeError` |
+| `cad.join_all(solids)?`, `cad.cut_all(solid, tools)?` | The same with a list of solids at once, which is much faster than one after the other | `cad.FeatureError` |
+| `cad.chamfer(solid, edges, .Even(size))?`, `cad.fillet(solid, edges, radius)?` | Breaks or rounds edges, where `solid.edges_at([at])?` picks the edge that passes the point `at`. [features.md](features.md) has more of this kind | `cad.FeatureError` |
+| `solid.moved(cad.Affine.shift(cad.v3(x, y, z)))?` | Moves, turns or mirrors | `cad.ShapeError` |
+| `solid.bounds()` | The box around it, with the corners `low` and `high`, and `size()` | |
 
 A cylinder and a cone take a last input `.{ at: cad.v3(x, y, z), axis: cad.X_AXIS, centered: true }`, where you may leave
-out any of the three. `at` is the middle of the lower face, or of the whole shape with `centered`. A sphere and a torus
-take `.{ at: ... }` for their center.
+out any of the three. `at` is the middle of the lower face, or of the whole shape with `centered`. The type of these
+inputs is `cad.RoundOptions`. A sphere and a torus take `.{ at: ... }` for their center.
 
 | For moving and angles | Gives |
 | --- | --- |
@@ -165,14 +171,16 @@ blood map --docs 'cad.*' > build/cad.txt
 `blood show cad.RoundOptions` shows the fields of a type and what they mean.
 
 Blood is not Rust in all places. Every `let` may change, there is no `let mut` and no `as`, and a count becomes a
-number with `to_f64()`. This drills as many holes as a dimension says:
+number with `to_f64()`. A list that grows needs its type, as here. `let tools = [first]` has a fixed length, and `push`
+on it fails with `no method .push`. This drills as many holes as a dimension says:
 
 ```blood
-let plate = block(s.width, 20.0, 4.0, 0.0)?
+let tools: Vec<cad.Solid> = []
 for i in 0..s.holes {
     let x = (i.to_f64() + 0.5) * s.width / s.holes.to_f64() - s.width / 2.0
-    plate = cad.cut(plate, cad.cylinder(2.0, 6.0, .{ at: cad.v3(x, 0.0, -1.0) })?)?
+    tools.push(cad.cylinder(2.0, 6.0, .{ at: cad.v3(x, 0.0, -1.0) })?)
 }
+let plate = cad.cut_all(block(s.width, 20.0, 4.0, 0.0)?, tools)?
 ```
 
 Two rules for shapes:
@@ -185,8 +193,8 @@ Two rules for shapes:
 ## Steps that fail
 
 A `?` hands the error of a step on, and `kit` then refuses the run. List the kinds of errors that `build` meets after
-its `fails`. Every error of `cad` that a shape can have may stand there, such as `cad.ShapeError`, `cad.DrawingError`,
-`cad.SketchError`, `cad.FeatureError`, `cad.GearError`, `cad.FontError`, `cad.DetailError` or
+its `fails`. The starter has the three usual ones, and one that no step needs does no harm. Every error of `cad` that a
+shape can have may stand there, also `cad.SketchError`, `cad.GearError`, `cad.FontError`, `cad.DetailError` or
 `cad.ImportError`. If one is missing, the compiler names it.
 
 The user sees the name of the error. `kit` also puts each changed dimension back to its default to find the one that
@@ -525,48 +533,66 @@ file names in each.
   laid out again with the same parts on each. When a plate cannot hold its parts any more, the export is refused. Then
   write to another folder.
 - Give a part a `spot` if it must stay in its place whatever happens to the others.
-- `export` deletes nothing. The file of a part that is gone stays in `parts/`, and `export` lists it as left over from
-  an earlier run. Do not print it. The projects and `parts.json` no longer have the part.
+- `export` deletes nothing. The files of a part that is gone stay in `parts/` and `assembled/`, and `export` lists them
+  as left over from an earlier run. Do not print them. The projects and `parts.json` no longer have the part.
 - Keep the origin of a part in the same place on it, since that is where a reload puts it.
 - `export` never replaces a file that something else changed, such as a project saved by OrcaSlicer. Save yours under
   another name.
 
 ## Test
 
-`kit.make` builds and checks a model in a test, for a printer with default values. `kit.make<Sizes>(values, printer)` takes
-another one, from `kit.Printer.parse(text)?`. The starter ends with one:
+The starter ends with two tests. The first one measures the parts, and the second one tries a size that must be refused:
 
 ```blood
 test "the box and its lid have exact volumes and fit" {
     provide { std.tasks.PoolTasks, Build } {
+        // prints what is wrong, which `make` alone does not
+        assert dbg(kit.faults<Sizes>(["width=80"])) == []
         let made = kit.make<Sizes>(["width=80"])?
-        assert made.passed()
         let parts = made.parts()
         assert (parts[0].volume - (80.0 * 40.0 * 25.0 - 76.0 * 36.0 * 23.0)).abs() < 1e-6
+        assert (parts[1].volume - (80.0 * 40.0 * 2.0 + 75.6 * 35.6 * 4.0)).abs() < 1e-6
+    }
+}
+
+test "a wall that leaves no room is refused" {
+    provide { std.tasks.PoolTasks, Build } {
+        assert kit.faults<Sizes>(["wall=9"]) == ["wall: \"9\" is outside its range, from 0.8 to 5 mm"]
     }
 }
 ```
 
-`made.passed()` is true when nothing failed, also when a check warned. To refuse warnings too, add
-`assert !made.checks().to_vec().any({ c => c.outcome != .Passed })`.
+```sh
+blood test mybox --release --timeout 300
+```
 
-`blood test mybox` runs it. A model with files gets them as a third input, from `kit.files_of<Sizes>()?` with `std.sys.Host`
-in the `provide`, or from `kit.File.new(path, bytes)`. Each of `made.parts()` has `id`, `plate`, `size` (with `.x`, `.y` and `.z`, the way it prints),
-`volume`, `triangles` and the thinnest `wall`. `made.checks()` has every check, and `made.solid("lid")?` is a part where it goes in
-the finished object, to [measure](inspect.md#measuring) its walls or its distance to another one. Facets make round parts a little smaller than the exact
-formula, so compare those within a tolerance such as 0.5 percent: `(volume / (std.f64.PI * r * r * h) - 1.0).abs() < 0.005`.
+| Call | Gives |
+| --- | --- |
+| `kit.faults<Sizes>(values)` | Everything that is wrong, as texts: refused values, a step that gave no shape, failed checks. Empty when nothing is. For a long message, `[0].contains("range")` tests a piece of it |
+| `kit.make<Sizes>(values)?` | The model, to measure it |
+| `made.parts()` | A list of the parts with `id`, `plate`, `size` (with `.x`, `.y` and `.z`, the way it prints), `volume`, `triangles` and the thinnest `wall` |
+| `made.solid("lid")?` | A part where it goes in the finished object, to [measure](inspect.md#measuring) its walls, or its distance to another one |
+| `made.checks()` | Every check. To refuse warnings too, add `assert !made.checks().to_vec().any({ c => c.outcome != .Passed })` |
+
+Both take a second input for another printer, from `kit.Printer.parse(text)?`. A model with files gets them as a third one, from
+`kit.files_of<Sizes>()?` with `std.sys.Host` in the `provide`, or from `kit.File.new(path, bytes)`.
+
+- **Time limit.** Each test may run for 30 seconds, which a large model or a busy machine can exceed. `--timeout 300`
+  raises it, and `--release` makes the tests run faster but compile longer.
+- **`returned error unknown (tag 2)`** means that a `?` in the test failed. Blood does not say with which error. For a model,
+  `dbg(kit.faults<Sizes>(values))` prints it. For a function of your own, write
+  `let part = strap(2.0) catch { e => fail dbg(e) }`, and the test prints the line and `ShapeError.Degenerate`.
+- **`is public and tested, but no production code reaches it`** from `blood lint` is about a helper that only a test
+  uses. Write `priv fn` for it.
+- **A number in a text**, as in `"$width mm"`, may come out as `3` or as `3.0`. Write
+  `${std.text.fmt_f64_fixed(width, 1)}` where a test compares the text.
+- **Round parts** are a little smaller than the exact formula, since their facets lie inside the curve. Compare them within
+  0.5 percent: `(volume / (std.f64.PI * r * r * h) - 1.0).abs() < 0.005`.
 
 ## In a workspace of your own
 
-Put this repository into a folder of your workspace, name the packages in `workspace.blood`, and copy the starter next
-to it:
-
-```blood
-Workspace { members: ["mybox", "bloodcad/cad", "bloodcad/check", "bloodcad/print", "bloodcad/view", "bloodcad/kit"] }
-```
-
-In `mybox/package.blood`, the paths become `../bloodcad/cad` and `../bloodcad/kit`. Run `blood pkg lock` once, since
-`print` uses Blood's `zip` package.
+Models can live outside this repository, with the repository as a folder beside them.
+[agents.md](agents.md#in-your-own-workspace) has the commands.
 
 ## Limits
 

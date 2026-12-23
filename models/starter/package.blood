@@ -1,4 +1,4 @@
-/// `starter`: a box with a lid, to copy for a new model
+/// `starter`: a model for the 3D printer, as the text in `about` of its `main.blood` says
 Package {
     name: "starter"
     entry: "starter.main"

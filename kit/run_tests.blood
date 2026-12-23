@@ -84,6 +84,60 @@ test "a file that somebody changed stays" {
     }
 }
 
+/// A bench on two legs that print lying down
+@derive(Copy) struct Bench { legs: u64 }
+impl Model for Bench {
+    fn id() -> str { "bench" }
+    fn about() -> str { "a board on legs" }
+    fn sizes(mut d: Dimensions) -> Bench { Bench { legs: d.count("legs", .{ default: 2, min: 1, max: 2, about: "number of legs" }) } }
+}
+layer BuildBench: Builder {
+    fn build(chosen: Chosen, printer: Printer) -> Design fails { Error, cad.ShapeError } {
+        let s = chosen.read<Bench>()?
+        let d = Design.new(printer)
+        let _ = d.part("board", cad.box(60.0, 20.0, 3.0, .Corner(cad.v3(0.0, 0.0, 50.0)))?)?
+        let leg = cad.box(4.0, 20.0, 50.0)?
+        for i in 0..s.legs {
+            let _ = d.part("leg-${i + 1}", leg, .{ print: cad.Affine.turn_y(90.0), place: cad.Affine.shift(cad.v3(56.0 * i.to_f64(), 0.0, 0.0)) })?
+        }
+        d
+    }
+}
+
+test "the exported folder has each part the way it prints and where it goes" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.tasks.PoolTasks, BuildBench } {
+        assert run<Bench>(["export", "--out", "out"])? == 0
+        for (path, low, size) in [
+            // on the bed around its own origin, with 4 mm of the leg going up
+            ("parts/board", cad.v3(0.0, 0.0, 0.0), cad.v3(60.0, 20.0, 3.0)),
+            ("parts/leg-1", cad.v3(0.0, 0.0, 0.0), cad.v3(50.0, 20.0, 4.0)),
+            ("parts/leg-2", cad.v3(0.0, 0.0, 0.0), cad.v3(50.0, 20.0, 4.0)),
+            ("assembled/board", cad.v3(0.0, 0.0, 50.0), cad.v3(60.0, 20.0, 3.0)),
+            ("assembled/leg-1", cad.v3(0.0, 0.0, 0.0), cad.v3(4.0, 20.0, 50.0)),
+            ("assembled/leg-2", cad.v3(56.0, 0.0, 0.0), cad.v3(4.0, 20.0, 50.0)),
+        ] {
+            let part = cad.read_stl(std.sys.Fs.read("out/$path.stl")?)?.to_solid()?
+            assert part.bounds().low.minus(low).len() < 1e-4 && part.bounds().size().minus(size).len() < 1e-4
+            assert (part.volume() - size.x * size.y * size.z).abs() < 1e-3
+        }
+        assert std.sys.Fs.list("out/assembled")?.len() == 3
+
+        // without the second leg, its files stay and are named, and the list has only the other parts
+        std.sys.Stdio.CaptureControl.clear_stderr()
+        assert run<Bench>(["export", "legs=1", "--out", "out"])? == 0
+        let told = std.sys.Stdio.CaptureControl.stderr_text()?
+        assert told.contains("left over from an earlier run: out/parts/leg-2.stl\n") && told.contains("left over from an earlier run: out/assembled/leg-2.stl\n")
+        assert told.contains("unchanged out/assembled/leg-1.stl") && !told.contains("run: out/assembled/leg-1.stl")
+        let list = std.sys.Fs.read_text("out/parts.json")?
+        assert list.contains("\"assembled_mesh\": \"assembled/leg-1.stl\"") && !list.contains("leg-2")
+
+        // somebody's own file in that folder stays too
+        std.sys.Fs.write("out/assembled/leg-1.stl", [1, 2, 3])?
+        assert run<Bench>(["export", "--out", "out"])? == 1
+        assert std.sys.Fs.read("out/assembled/leg-1.stl")? == [1, 2, 3] && std.sys.Fs.read_text("out/parts.json")? == list
+    }
+}
+
 test "export refuses parts in another order" {
     provide { std.sys.MemFs, std.sys.Stdio.Capture, std.tasks.PoolTasks, BuildBlocks } {
         assert ran(["export", "--out", "out"])?.0 == 0

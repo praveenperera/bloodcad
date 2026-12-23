@@ -100,7 +100,7 @@ the lowest place to 1 for the highest:
 
 ```blood
 // from numbers, or from a gray picture, black as 0 and white as 1
-let map = cad.HeightMap.stretched(rows)?
+let bumps = cad.HeightMap.stretched(rows)?
 let map = files.read_height_map(png)?
 let t = knob.raised_texture(map, side, .{ span: .Around(8), height: 12.0, relief: 0.6 })?
 // t.solid, t.cell, t.triangles, t.overhang
