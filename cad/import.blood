@@ -279,11 +279,17 @@ fn Solid.crosses_itself(s: Solid, surface: [u64]) -> bool {
             let n = p[1].minus(p[0]).cross(p[2].minus(p[0]))
             let tip = s.corner(before(g))
             let blur = coarser(steps[t], steps[g / 3])
-            if n.dot(s.normal(g / 3)) < 0.0 && tip.minus(p[0]).dot(n).abs() <= least_depth(blur, n) { return true }
+            if !(n.dot(s.normal(g / 3)) < 0.0 && tip.minus(p[0]).dot(n).abs() <= least_depth(blur, n)) { continue }
+            // what lies on each other is no wider than either of them. Cuts leave flat needles, and rounding folds those over
+            let least = SPECK.max(blur.x).max(blur.y).max(blur.z)
+            if s.reach_over(h) > least && s.reach_over(g) > least { return true }
         }
     }
     false
 }
+
+/// How far a triangle reaches from one of its sides
+fn Solid.reach_over(s: Solid, side: u64) -> f64 { s.normal(side / 3).len() / s.corner(after(side)).minus(s.corner(side)).len() }
 
 /// The largest step between 32-bit numbers along each axis at some corners
 fn steps_at(corners: [V3; 3]) -> V3 {
