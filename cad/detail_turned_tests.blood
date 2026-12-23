@@ -1,0 +1,201 @@
+namespace cad
+
+/// A part from an arc around a point of the sketch. The material lies towards the axis, up to 1 mm from it
+///
+/// `low` and `high` are the angles at the ends in degrees
+fn turned_barrel(center: V2, radius: f64, low: f64, high: f64, tolerance: Tolerance = Tolerance.standard()) -> Solid fails { ShapeError } {
+    let points = [turned_spot(center, radius, d) for d in [low, 0.5 * (low + high), high]]
+    let side = Path.start(v2(1.0, points[0].y))?
+    side.line_to(points[0])?
+    side.arc_through(points[1], points[2])?
+    side.line_to(v2(1.0, points[2].y))?
+    revolve(Profile.new((move side).close()?)?, 360.0, tolerance)?
+}
+
+fn turned_spot(center: V2, radius: f64, degrees: f64) -> V2 {
+    let (s, c) = sin_cos_degrees(degrees)
+    center.plus(v2(radius * c, radius * s))
+}
+
+/// The space between two radii around the middle of a tube, over a turn around the axis and between two angles
+fn turned_space(ring: f64, turn: f64, from: f64, to: f64, low: f64, high: f64) -> f64 {
+    let flat = ring * (high * high - low * low) / 2.0 * (to - from)
+    (turn * (flat + (high * high * high - low * low * low) / 3.0 * (std.f64.sin(to) - std.f64.sin(from)))).abs()
+}
+
+test "a block on a barrel, a waist and a ring has its exact volume and an even depth" {
+    // the middle of the arc, its radius, the place on it, and 1 where the material lies around the middle
+    for (ring, radius, at, low, high, side) in [
+        (-6.0f64, 39.0f64, 5.0f64, -20.0f64, 20.0f64, 1.0f64), (4.0, 8.0, -20.0, -70.0, 70.0, 1.0),
+        (30.0, 18.0, 170.0, 215.0, 145.0, -1.0), (22.0, 6.0, 200.0, 260.0, 100.0, -1.0),
+    ] {
+        let part = turned_barrel(v2(ring, 3.0), radius, low, high, BALL_FINE)?
+        let p = turned_spot(v2(ring, 3.0), radius, at)
+        let on = part.skin_at(v3(0.0, -p.x, p.y), Z_AXIS)?
+        let (wide, tall) = (5.0f64, 4.0f64)
+        let (turn, half, middle) = (wide / p.x, tall / radius / 2.0, at * std.f64.PI / 180.0)
+        for (height, solid) in [(0.8f64, part.raised([detail_block(wide, tall)?], on, 0.8, BALL_FINE)?), (-0.8, part.engraved([detail_block(wide, tall)?], on, 0.8, .None, BALL_FINE)?)] {
+            let far = radius + side * height
+            let wanted = turned_space(ring, turn, middle - half, middle + half, radius.min(far), radius.max(far))
+            // facets of both surfaces may be off by 0.004 mm and 0.004 mm
+            assert near((solid.volume() - part.volume()).abs(), wanted, wide * tall * 0.0088)
+            let face = (if height > 0.0 { END_FACE } else { START_FACE }).behind(part)
+            for c in detail_corners(solid, face) {
+                let gap = std.f64.hypot(detail_radius(c) - ring, c.z - 3.0) - far
+                assert side * gap < 0.0045 && side * gap > -0.0045
+            }
+            let .Some(surface) = solid.surface(face) else { assert false; return }
+            // a corner of the drawing lies on the surface that the face names
+            let corner = on.place(v2(2.5, 2.0), height)
+            assert near(std.f64.hypot(detail_radius(corner) - ring, corner.z - 3.0), far, 1e-6)
+            match surface {
+                .Torus { tube_radius, ring_radius, hollow, .. } => { assert near(tube_radius, far, 1e-9) && near(ring_radius, ring, 1e-9) && hollow == (side < 0.0) }
+                .Turned { axis, curve, off } => { assert near(curve.nearest(axis.seen(corner)).distance, 0.8, 1e-6) && near(off, height, 1e-9) }
+                _ => { assert false }
+            }
+            assert sound(solid) && !solid.is_tangled() && solid.shell_count() == 1 && solid.euler() == part.euler() && worst_miss_of(solid, face) < 0.0045
+        }
+    }
+}
+
+/// The largest distance of a corner of one face from the surface that the face names
+fn worst_miss_of(s: Solid, face: FaceNumber) -> f64 {
+    let worst: f64 = 0.0
+    for p in detail_corners(s, face) {
+        worst = worst.max(match s.surface(face) ?? Surface.Free {
+            .Torus { axis, ring_radius, tube_radius, .. } => (axis.seen(p).minus(v2(ring_radius, 0.0)).len() - tube_radius).abs()
+            .Turned { axis, curve, off } => (curve.nearest(axis.seen(p)).distance - off.abs()).abs()
+            _ => std.f64.INFINITY
+        })
+    }
+    worst
+}
+
+/// A vase of two Bezier curves and a round shoulder that go on into each other, 60 mm high, with a wall of 2 mm
+fn turned_vase() -> Solid fails { ShapeError } {
+    let side = Path.start(v2(1.0, 0.0))?
+    side.line_to(v2(15.0, 0.0))?
+    side.cubic_to(v2(19.0, 6.0), v2(24.0, 12.0), v2(24.0, 22.0))?
+    side.cubic_to(v2(24.0, 34.0), v2(14.0, 36.0), v2(14.0, 48.0))?
+    side.line_to(v2(14.0, 60.0))?
+    side.line_to(v2(1.0, 60.0))?
+    revolve(Profile.new((move side).close()?)?)?
+}
+
+test "a drawing goes on over all smooth faces of a vase" {
+    let vase = turned_vase()?
+    // from the belly across the waist up to the straight neck
+    let on = vase.skin_at(v3(0.0, -24.0, 21.0), Z_AXIS)?
+    let stripe = Profile.new(Loop.rectangle(3.0, 20.0)?)?
+    for s in [vase.raised([stripe.clone()], on, 0.7)?, vase.engraved([stripe.clone()], on, 0.7)?] {
+        assert sound(s) && !s.is_tangled() && s.shell_count() == 1 && s.euler() == vase.euler()
+        assert s.surface(START_FACE.behind(vase)) is .Some(.Free)
+    }
+    // on the lower curve alone, the floor knows its curve
+    let low = vase.engraved([detail_block(4.0, 4.0)?], vase.skin_at(v3(0.0, -24.0, 21.0), Z_AXIS)?, 0.5)?
+    assert low.surface(START_FACE.behind(vase)) is .Some(.Free)
+    let belly = vase.skin_at(on.place(v2(0.0, -8.0)), Z_AXIS)?
+    let made = vase.engraved([detail_block(4.0, 4.0)?], belly, 0.5)?
+    assert made.surface(START_FACE.behind(vase)) is .Some(.Turned { off, .. }) && near(off, -0.5, 1e-9)
+    assert worst_miss_of(made, START_FACE.behind(vase)) < 0.011
+    // a second drawing goes into the floor of the first
+    let deeper = made.engraved([detail_block(2.0, 2.0)?], made.skin_at(belly.place(v2(0.0, 0.0), -0.5), Z_AXIS)?, 0.5)?
+    assert deeper.surface(START_FACE.behind(made)) is .Some(.Turned { off, .. }) && near(off, -1.0, 1e-9) && sound(deeper)
+}
+
+test "a place on a turned face keeps lengths along the curve and around its own circle" {
+    let part = turned_barrel(v2(-6.0, 0.0), 39.0, -25.0, 25.0)?
+    let on = part.skin_at(v3(0.0, -33.0, 0.0), Z_AXIS)?
+    assert near(on.turn_length() ?? 0.0, std.f64.TAU * 33.0, 1e-6) && on.bend() is .None
+    // 6.6 mm to the right are 0.2 radians, and 7.8 mm up are 0.2 radians of the arc
+    let (s, c) = std.f64.sin_cos(0.2)
+    let right = on.place(v2(6.6, 0.0))
+    assert right.minus(v3(33.0 * s, -33.0 * c, 0.0)).len() < 1e-7
+    let up = on.place(v2(0.0, 7.8), 1.0)
+    assert up.minus(v3(0.0, -(40.0 * c - 6.0), 40.0 * s)).len() < 1e-7
+    // a skin that is upside down turns the drawing by half a turn, and one on its side by a quarter
+    let around = part.skin_at(v3(0.0, -33.0, 0.0), Z_AXIS.reversed())?
+    assert around.place(v2(-6.6, 0.0)).minus(right).len() < 1e-9
+    let aside = part.skin_at(v3(0.0, -33.0, 0.0), X_AXIS)?
+    assert aside.place(v2(0.0, 6.6)).minus(right).len() < 1e-9
+    // a path across the bulge stays on the surface
+    let path = Path.start(v2(-5.0, -8.0))?
+    path.line_to(v2(5.0, 8.0))?
+    let way = path.on_skin(on)?
+    for i in 0..41 {
+        let p = way.at(i.to_f64() / 40.0)?
+        assert near(std.f64.hypot(detail_radius(p) + 6.0, p.z), 39.0, 3e-5)
+    }
+}
+
+test "drawings that do not fit a turned face are refused with the place" {
+    let part = turned_barrel(v2(4.0, 0.0), 10.0, -80.0, 80.0)?
+    let on = part.skin_at(v3(0.0, -14.0, 0.0), Z_AXIS)?
+    // the circle is 1.25 times shorter where the cosine is 0.72, which is 0.7670 radians up
+    assert detail_raise_error(part, detail_block(2.0, 15.2)?, on, 0.5)? == "fine"
+    assert detail_raise_error(part, detail_block(2.0, 15.5)?, on, 0.5)? == "TooSteep"
+    assert detail_raise_error(part, detail_block(90.0, 2.0)?, on, 0.5)? == "OverlapsItself"
+    assert detail_engrave_error(part, detail_block(2.0, 2.0)?, on, 10.0)? == "TooDeep"
+    assert detail_engrave_error(part, detail_block(2.0, 2.0)?, on, 2.0, .Some(1.5))? == "ThroughWall"
+    let short = turned_barrel(v2(4.0, 0.0), 10.0, -20.0, 20.0)?
+    assert detail_engrave_error(short, detail_block(2.0, 8.0)?, short.skin_at(v3(0.0, -14.0, 0.0), Z_AXIS)?, 0.5)? == "OffFace"
+    // a height map still needs a face that unrolls
+    let map = HeightMap.new([[0.0, 1.0], [1.0, 0.0]])?
+    let flat = try { part.raised_texture(map, on, .{ span: .Width(4.0), height: 4.0 })?; false } catch { DetailError.CannotUnroll => true, _ => ? }
+    assert flat
+}
+
+test "a slot goes through the wall of a hollow barrel" {
+    let part = cut(turned_barrel(v2(-6.0, 0.0), 39.0, -20.0, 20.0)?, turned_barrel(v2(-6.0, 0.0), 36.5, -25.0, 25.0)?)?
+    let on = part.skin_at(v3(0.0, -33.0, 0.0), Z_AXIS)?
+    let open = part.pierced([detail_block(6.0, 10.0)?], on)?
+    // one more hole through the wall, on top of the one along the axis
+    assert sound(open) && !open.is_tangled() && open.euler() == part.euler() - 2 && open.shell_count() == part.shell_count()
+    assert near(part.volume() - open.volume(), turned_space(-6.0, 6.0 / 33.0, -5.0 / 39.0, 5.0 / 39.0, 36.5, 39.0), 60.0 * 0.03)
+}
+
+/// Cuts three grips of 10 mm into a part from an arc, and looks at their depth and pitch
+///
+/// `side` is 1 where the material lies around the middle of the arc, and `at` the distance of the place from the axis
+fn turned_grips(part: Solid, ring: f64, radius: f64, side: f64, at: f64) -> bool fails { DetailError, ShapeError } {
+    let on = part.skin_at(v3(at, 0.0, 0.0), Z_AXIS)?
+    for pattern in [GripPattern.Straight, .Diagonal(-40.0), .Diamond(30.0)] {
+        let g = part.gripped(on, .{ pattern, pitch: 4.0, depth: 0.7, length: 10.0 })?
+        if !(sound(g.solid) && !g.solid.is_tangled() && g.solid.shell_count() == 1 && g.solid.euler() == part.euler()) { return false }
+        let (least, most) = (100.0f64, 0.0f64)
+        for p in detail_corners(g.solid, START_FACE.behind(part)) {
+            let deep = side * (radius - std.f64.hypot(detail_radius(p) - ring, p.z))
+            least = least.min(deep)
+            most = most.max(deep)
+        }
+        // the crests lie just below the surface, and all bottoms at the same depth
+        if !(near(most, 0.7, 1e-6) && least > 0.0 && g.crest < 0.06) { return false }
+        // the band is narrowest at its ends on a barrel and in its middle on a waist
+        let edge = g.pitch * (ring + side * radius * std.f64.cos(5.0 / radius)) / at
+        let (narrow, wide) = if side > 0.0 { (edge, g.pitch) } else { (g.pitch, edge) }
+        if !(near(g.narrowest_pitch, narrow, 1e-6) && near(g.widest_pitch, wide, 1e-6)) { return false }
+    }
+    true
+}
+
+test "grips follow a barrel at an even depth" { assert turned_grips(turned_barrel(v2(-6.0, 0.0), 26.0, -22.0, 22.0)?, -6.0, 26.0, 1.0, 20.0)? }
+
+test "grips follow a waist at an even depth" { assert turned_grips(turned_barrel(v2(40.0, 0.0), 25.0, 204.0, 156.0)?, 40.0, 25.0, -1.0, 15.0)? }
+
+test "grips run around a ball at an even depth" { assert turned_grips(sphere(15.0)?, 0.0, 15.0, 1.0, 15.0)? }
+
+test "straight grooves on a barrel take the volume of their wedges" {
+    let part = turned_barrel(v2(-6.0, 0.0), 39.0, -22.0, 22.0)?
+    let on = part.skin_at(v3(33.0, 0.0, 0.0), Z_AXIS)?
+    let g = part.gripped(on, .{ pattern: .Straight, pitch: 2.5, depth: 0.8, length: 16.0, low: .RunOut(4.0), high: .RunOut(4.0) })?
+    // over a run the middle section of a wedge that shrinks both ways is a third of the full one
+    let wanted: f64 = 0.0
+    for i in 0..400 {
+        let y = 16.0 * ((i.to_f64() + 0.5) / 400.0 - 0.5)
+        let fade = ((8.0 - y.abs()) / 4.0).min(1.0)
+        let mean = g.crest + (0.8 - g.crest) * fade * fade / 2.0
+        wanted += 0.04 * std.f64.TAU * (39.0 * std.f64.cos(y / 39.0) - 6.0) * mean
+    }
+    // the facets of the part lie up to 0.01 mm inside in both directions
+    assert near(part.volume() - g.solid.volume(), wanted, 0.02 * 16.0 * std.f64.TAU * 33.0)
+}

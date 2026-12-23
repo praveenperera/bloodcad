@@ -1,0 +1,793 @@
+namespace cad
+
+// a turned surface is a curve that runs around an axis. A drawing keeps its lengths along the curve, and those
+// around the axis are true on the circle through the place
+
+/// A place on the curve that makes a turned surface, `s` along it from the place of the drawing
+///
+/// `at` is the distance from the axis and the place along it. `way` is the direction there, with the material
+/// on its left
+@derive(Copy) struct TurnedSpot { s: f64, at: V2, way: V2 }
+
+/// A turned surface with a drawing on it
+///
+/// `through` is a point of the axis and `up` runs along it. `out` points from the axis to the place, which is
+/// `radius` away, and `around` is the way that a turn by a positive angle moves the place. `line` has places on the
+/// curve close to each other, also of smooth neighbors of the face. The face itself goes from `own.0` to `own.1`.
+/// `bends` has the least and the largest bend of the curve towards the material, in 1 / mm. `lap` is the length of a
+/// curve that closes, such as that of a whole ring
+struct TurnedShape {
+    through: V3, out: V3, around: V3, up: V3, radius: f64, line: Vec<TurnedSpot>, bends: (f64, f64), own: (f64, f64), lap: Option<f64>, surface: Surface, turn: Affine2
+}
+
+/// The least and the largest bend between places on a curve, and 0
+fn line_bends(line: [TurnedSpot]) -> (f64, f64) {
+    let (least, most) = (0.0f64, 0.0f64)
+    for i in 1..line.len() {
+        let (a, b) = (line[i - 1], line[i])
+        if !(b.s - a.s > JOIN) { continue }
+        let bend = a.way.turn_to(b.way) / (b.s - a.s)
+        least = least.min(bend)
+        most = most.max(bend)
+    }
+    (least, most)
+}
+
+/// The turn between two places on a curve, in radians. Between them a cubic is exact to a billionth of the radius
+const TURNED_STEP: f64 = 0.02
+/// Pieces that the search for the nearest place skips at once
+const TURNED_LOOK: u64 = 12
+/// Pieces of an ellipse or a Bezier that are looked at for a start
+const TURNED_PIECES: u64 = 8
+/// The most places on an ellipse or a Bezier
+const MOST_TURNED_PLACES: u64 = 20_000
+/// How far the places between two known ones may lie from an ellipse or a Bezier, in mm
+const TURNED_MISS: f64 = 1e-7
+/// The largest angle between two faces that a drawing may cross, in radians
+const TURNED_SMOOTH: f64 = 0.02
+/// The least share of a curve radius that has to be left at a height over the surface
+const LEAST_BEND: f64 = 0.02
+
+/// The direction to the right, away from the material
+fn V2.on_right(way: V2) -> V2 { v2(way.y, -way.x) }
+
+/// The angle from one direction to another, to the left
+fn V2.turn_to(a: V2, b: V2) -> f64 { std.f64.atan2(a.cross(b), a.dot(b)) }
+
+/// Places along a curve, or along one at a distance to its right
+fn Curve.turned_line(c: Curve, off: f64) -> Vec<TurnedSpot> {
+    let places: Vec<f64> = match c.kind() {
+        .Line => [0.0, 1.0]
+        .Circle => {
+            let .Arc { sweep, .. } = c else { return [] }
+            let count = std.f64.ceil(sweep.abs() / TURNED_STEP).to_u64() + 1
+            [i.to_f64() / count.to_f64() for i in 0..(count + 1)]
+        }
+        _ => c.turned_places(off)
+    }
+    let out: Vec<TurnedSpot> = [c.turned_spot(0.0, off, 0.0)]
+    for i in 1..places.len() { out.push(c.turned_spot(places[i], off, out[i - 1].s + c.turned_way(places[i - 1], places[i], off))) }
+    out
+}
+
+fn Curve.turned_spot(c: Curve, t: f64, off: f64, s: f64) -> TurnedSpot {
+    let way = c.heading(t)
+    TurnedSpot { s, at: c.at(t).plus(way.on_right().times(off)), way }
+}
+
+/// The length of a short piece of a curve at a distance to its right
+fn Curve.turned_way(c: Curve, from: f64, to: f64, off: f64) -> f64 {
+    let sum: f64 = 0.0
+    for g in CURVE_GAUSS { sum += g.1 * (to - from) * c.velocity(from + g.0 * (to - from)).len() }
+    sum + off * c.heading(from).turn_to(c.heading(to))
+}
+
+/// Places on an ellipse or a Bezier, as close to each other as it bends
+fn Curve.turned_places(c: Curve, off: f64) -> Vec<f64> {
+    let out: Vec<f64> = [0.0]
+    let open: Vec<(f64, f64)> = [((TURNED_PIECES - 1 - i).to_f64() / TURNED_PIECES.to_f64(), (TURNED_PIECES - i).to_f64() / TURNED_PIECES.to_f64()) for i in 0..TURNED_PIECES]
+    while open.try_pop() is .Some((from, to)) {
+        let middle = 0.5 * (from + to)
+        // a tip without a curve radius never fits
+        if c.turned_fits(from, middle, to, off) || to - from < 1e-12 || out.len() + open.len() >= MOST_TURNED_PLACES { out.push(to) } else {
+            open.push((middle, to))
+            open.push((from, middle))
+        }
+    }
+    out
+}
+
+/// Whether a cubic between two places on a curve stays as close to it as the places in between need
+fn Curve.turned_fits(c: Curve, from: f64, middle: f64, to: f64, off: f64) -> bool {
+    if c.heading(from).turn_to(c.heading(middle)).abs() + c.heading(middle).turn_to(c.heading(to)).abs() > TURNED_STEP { return false }
+    let (first, second) = (c.turned_way(from, middle, off), c.turned_way(middle, to, off))
+    if (c.turned_way(from, to, off) - first - second).abs() > TURNED_MISS { return false }
+    if !(first + second > JOIN) { return true }
+    let between = c.turned_spot(from, off, 0.0).blend(c.turned_spot(to, off, first + second), first)
+    between.at.minus(c.turned_spot(middle, off, first).at).len() <= TURNED_MISS
+}
+
+/// The place `s` along the curve between two others, on a cubic with the directions at both
+fn TurnedSpot.blend(a: TurnedSpot, b: TurnedSpot, s: f64) -> TurnedSpot {
+    let h = b.s - a.s
+    let u = (s - a.s) / h
+    let gap = b.at.minus(a.at)
+    let bulge = a.way.times(h * u * (1.0 - u) * (1.0 - u)).minus(b.way.times(h * u * u * (1.0 - u)))
+    let at = a.at.plus(gap.times(u * u * (3.0 - 2.0 * u))).plus(bulge)
+    let way = gap.times(6.0 * u * (1.0 - u) / h).plus(a.way.times((1.0 - u) * (1.0 - 3.0 * u))).plus(b.way.times(u * (3.0 * u - 2.0)))
+    TurnedSpot { s, at, way: way.times(1.0 / way.len()) }
+}
+
+/// The range around `start` that intervals cover without a gap
+fn covered_around(intervals: [(f64, f64)], start: f64) -> (f64, f64) {
+    let sorted: Vec<(f64, f64)> = [x for x in intervals]
+    let (low, high) = (start, start)
+    sorted.sort_by { a, b => curve_order(a.0, b.0) }
+    for x in sorted { if x.0 <= high + LEVEL { high = high.max(x.1) } }
+    sorted.sort_by { a, b => curve_order(b.1, a.1) }
+    for x in sorted { if x.1 >= low - LEVEL { low = low.min(x.0) } }
+    (low, high)
+}
+
+/// The curve that makes a face around an axis, with the material on its left, and how far to its right the face lies
+///
+/// The surfaces without ends reach as far as the triangles of the face around `near`, a place on it
+fn Solid.turned_curve(s: Solid, f: FaceNumber, axis: Axis, near: V2) -> Option<(Curve, f64)> {
+    let surface = s.faces.surfaces[f.index]
+    if surface is .Turned { axis: own, curve, off } {
+        if !own.is_along(axis) { return .None }
+        let shift = own.through.minus(axis.through).dot(axis.direction.v)
+        // seen from the other end of the axis, the material changes sides
+        if own.direction.v.dot(axis.direction.v) < 0.0 {
+            return .Some((curve.moved(Affine2 { x: v2(1.0, 0.0), y: v2(0.0, -1.0), origin: v2(0.0, shift) }).reversed(), off))
+        }
+        return .Some((curve.moved(Affine2.shift(0.0, shift)), off))
+    }
+    let flat: Vec<[V2; 3]> = []
+    for t in 0..s.triangle_count() {
+        if s.faces.of[t] != f { continue }
+        let c = s.triangle(t)
+        flat.push([axis.seen(c[0]), axis.seen(c[1]), axis.seen(c[2])])
+    }
+    if flat.is_empty() { return .None }
+    let round: Option<(V2, f64, bool)> = match surface {
+        .Sphere { center, radius, hollow } => {
+            if center.minus(axis.through).cross(axis.direction.v).len() > LEVEL { return .None }
+            .Some((axis.seen(center), radius, hollow))
+        }
+        .Torus { axis: own, ring_radius, tube_radius, hollow } => {
+            if !own.is_along(axis) { return .None }
+            .Some((v2(ring_radius, own.through.minus(axis.through).dot(axis.direction.v)), tube_radius, hollow))
+        }
+        _ => .None
+    }
+    if round is .Some((center, radius, hollow)) {
+        let zero = near.minus(center)
+        let spans: Vec<(f64, f64)> = []
+        for c in flat {
+            let first = zero.turn_to(c[0].minus(center))
+            let (low, high) = (first, first)
+            for p in c {
+                let angle = first + c[0].minus(center).turn_to(p.minus(center))
+                low = low.min(angle)
+                high = high.max(angle)
+            }
+            for turns in [-1.0f64, 0.0, 1.0] { spans.push((low + turns * std.f64.TAU, high + turns * std.f64.TAU)) }
+        }
+        let reach = covered_around(spans, 0.0)
+        let (low, high) = if reach.1 - reach.0 >= std.f64.TAU - LEVEL { (-std.f64.PI, std.f64.PI) } else { reach }
+        let start = std.f64.atan2(zero.y, zero.x)
+        let (from, to) = if hollow { (start + high, start + low) } else { (start + low, start + high) }
+        let (u, v) = (v2(radius, 0.0), v2(0.0, radius))
+        let at_angle = [center.plus(u.times(std.f64.cos(a))).plus(v.times(std.f64.sin(a))) for a in [from, to]]
+        return .Some((Curve.Arc { from: at_angle[0], to: at_angle[1], center, u, v, start: from, sweep: to - from }, 0.0))
+    }
+    // a straight line, upwards along the axis or away from the tip
+    let (from, way, hollow) = match surface {
+        .Cylinder { axis: own, radius, hollow } => {
+            if !own.is_along(axis) { return .None }
+            (v2(radius, 0.0), v2(0.0, 1.0), hollow)
+        }
+        .Cone { axis: own, degrees, hollow } => {
+            if !own.is_along(axis) { return .None }
+            let (sine, cosine) = sin_cos_degrees(degrees)
+            let opens = own.direction.v.dot(axis.direction.v) > 0.0
+            // the material lies on the left of a line that rises
+            (axis.seen(own.through), v2(sine, if opens { cosine } else { -cosine }), hollow == opens)
+        }
+        _ => return .None
+    }
+    let spans: Vec<(f64, f64)> = []
+    for c in flat {
+        let along = [p.minus(from).dot(way) for p in c]
+        spans.push((along[0].min(along[1]).min(along[2]), along[0].max(along[1]).max(along[2])))
+    }
+    let (low, high) = covered_around(spans, near.minus(from).dot(way))
+    if !(high - low > SPECK) { return .None }
+    let c = Curve.Line { from: from.plus(way.times(low)), to: from.plus(way.times(high)) }
+    .Some((if hollow { c.reversed() } else { c }, 0.0))
+}
+
+/// The distance of a point from the axis, and its place along it
+fn Axis.seen(a: Axis, p: V3) -> V2 {
+    let arm = p.minus(a.through)
+    let along = arm.dot(a.direction.v)
+    v2(arm.minus(a.direction.v.times(along)).len(), along)
+}
+
+/// How far a round surface lies from a place beside an axis, or nothing for one that does not run around the axis
+fn Surface.gap_beside(s: Surface, axis: Axis, p: V2) -> Option<f64> {
+    match s {
+        .Cylinder { axis: own, radius, .. } => if own.is_along(axis) { .Some((p.x - radius).abs()) } else { .None }
+        .Cone { axis: own, degrees, .. } => {
+            if !own.is_along(axis) { return .None }
+            let (sine, cosine) = sin_cos_degrees(degrees)
+            let along = (p.y - axis.seen(own.through).y) * own.direction.v.dot(axis.direction.v)
+            .Some((p.x * cosine - along * sine).abs())
+        }
+        .Sphere { center, radius, .. } => {
+            let c = axis.seen(center)
+            if c.x > LEVEL { .None } else { .Some((p.minus(v2(0.0, c.y)).len() - radius).abs()) }
+        }
+        .Torus { axis: own, ring_radius, tube_radius, .. } => {
+            if !own.is_along(axis) { return .None }
+            .Some((p.minus(v2(ring_radius, axis.seen(own.through).y)).len() - tube_radius).abs())
+        }
+        // its curve has ends, which tell
+        .Turned { axis: own, .. } => if own.is_along(axis) { .Some(0.0) } else { .None }
+        .Flat { .. } | .Free | .Unknown { .. } => .None
+    }
+}
+
+/// The surface around the place, with the faces that go on smoothly beyond its ends. Also tells which faces those are
+fn TurnedShape.at(s: Solid, face: FaceNumber, axis: Axis, at: V3, up: Direction) -> (TurnedShape, Vec<bool>) fails { DetailError } {
+    let place = axis.seen(at)
+    if !(place.x > LEAST_SKIN_RADIUS) { fail .NoDirection }
+    let .Some((curve, off)) = s.turned_curve(face, axis, place) else { fail .CannotUnroll }
+    let line = curve.turned_line(off)
+    let own = (line[0].s, line[line.len() - 1].s)
+    let used = Vec.filled(s.face_count(), false)
+    used[face.index] = true
+    let more = true
+    while more {
+        more = false
+        for i in 0..used.len() {
+            if used[i] { continue }
+            for forward in [true, false] {
+                let end = if forward { line[line.len() - 1] } else { line[0] }
+                let near = s.faces.surfaces[i].gap_beside(axis, end.at)
+                if !(near is .Some(gap) && gap <= MEET) { continue }
+                let .Some((next, beside)) = s.turned_curve(FaceNumber { index: i }, axis, end.at) else { continue }
+                let added = next.turned_line(beside)
+                let joint = if forward { added[0] } else { added[added.len() - 1] }
+                if joint.at.minus(end.at).len() > MEET || joint.way.turn_to(end.way).abs() > TURNED_SMOOTH { continue }
+                let shift = end.s - joint.s
+                let moved: Vec<TurnedSpot> = [TurnedSpot { s: p.s + shift, ..p } for p in added]
+                line = if forward {
+                    for p in moved[1..] { line.push(p) }
+                    line
+                } else {
+                    for p in line[1..] { moved.push(p) }
+                    moved
+                }
+                used[i] = true
+                more = true
+                break
+            }
+        }
+    }
+    let (first, last) = (line[0], line[line.len() - 1])
+    let lap: Option<f64> = if first.at.minus(last.at).len() <= MEET && last.way.turn_to(first.way).abs() <= TURNED_SMOOTH { .Some(last.s - first.s) } else { .None }
+    let base = TurnedShape {
+        through: axis.through, out: at.minus(axis.through.plus(axis.direction.v.times(place.y))).unit(), around: ORIGIN, up: axis.direction.v,
+        radius: place.x, bends: line_bends(line), line, own, lap, surface: s.faces.surfaces[face.index], turn: Affine2.shift(0.0, 0.0),
+    }
+    let start = base.nearest(place).0
+    base.line = [TurnedSpot { s: p.s - start, ..p } for p in base.line]
+    // a face that closes has no ends
+    let closes = lap is .Some(all) && own.1 - own.0 >= all - LEVEL
+    base.own = if closes { (std.f64.NEG_INFINITY, std.f64.INFINITY) } else { (own.0 - start, own.1 - start) }
+    base.around = base.up.cross(base.out)
+    let here = base.spot(0.0)
+    base.radius = here.at.x
+    let along = base.out.times(here.way.x).plus(base.up.times(here.way.y))
+    base.turn = upright(up.v.dot(base.around), up.v.dot(along))?
+    (base, used)
+}
+
+/// The piece of the curve that holds a place. The first and the last one go on beyond the ends
+fn TurnedShape.piece_at(k: TurnedShape, s: f64) -> u64 {
+    let (low, high): (u64, u64) = (0, k.line.len() - 2)
+    while low < high {
+        let middle = (low + high + 1) / 2
+        if k.line[middle].s <= s { low = middle } else { high = middle - 1 }
+    }
+    low
+}
+
+/// The place `s` along the curve. Beyond its ends it goes on straight, or around again where it closes
+fn TurnedShape.spot(k: TurnedShape, s: f64) -> TurnedSpot {
+    let (first, last) = (k.line[0], k.line[k.line.len() - 1])
+    if k.lap is .Some(lap) && (s < first.s || s > last.s) {
+        let within = std.f64.clamp(s - std.f64.floor((s - first.s) / lap) * lap, first.s, last.s)
+        return TurnedSpot { s, ..k.spot(within) }
+    }
+    if s <= first.s { return TurnedSpot { s, at: first.at.plus(first.way.times(s - first.s)), way: first.way } }
+    if s >= last.s { return TurnedSpot { s, at: last.at.plus(last.way.times(s - last.s)), way: last.way } }
+    let i = k.piece_at(s)
+    k.line[i].blend(k.line[i + 1], s)
+}
+
+/// The nearest place on the curve, and the height over it
+fn TurnedShape.nearest(k: TurnedShape, p: V2) -> (f64, f64) {
+    let pieces = k.line.len() - 1
+    let (best, least) = (0u64, std.f64.INFINITY)
+    // a rough look first, so that the second one can leave out most of the curve
+    for step in [TURNED_LOOK, 1] {
+        let i: u64 = 0
+        while i < pieces {
+            let (a, b) = (k.line[i], k.line[i + 1])
+            let gap = nearest_to_origin(a.at.minus(p), b.at.minus(p)).len()
+            if gap < least {
+                least = gap
+                best = i
+            }
+            i += step
+            // nothing closer lies less far along the curve than the way there is longer
+            let free = b.s + (b.at.minus(p).len() - least)
+            if step == 1 { while i + TURNED_LOOK < pieces && k.line[i + TURNED_LOOK].s <= free { i += TURNED_LOOK } }
+            if step == 1 { while i < pieces && k.line[i + 1].s <= free { i += 1 } }
+        }
+    }
+    let (first, last) = (k.line[0].s, k.line[k.line.len() - 1].s)
+    let (a, b) = (k.line[best], k.line[best + 1])
+    let bend = a.way.turn_to(b.way) / (b.s - a.s)
+    let s = std.f64.clamp(a.s + p.minus(a.at).dot(a.way), a.s, b.s)
+    for _ in 0..8 {
+        let here = k.spot(s)
+        let arm = p.minus(here.at)
+        // far from the curve, a step along it turns the way there
+        let step = arm.dot(here.way) / (1.0 + bend * arm.dot(here.way.on_right())).max(0.1)
+        s = std.f64.clamp(s + step, first, last)
+        if step.abs() < 1e-11 { break }
+    }
+    let here = k.spot(s)
+    let arm = p.minus(here.at)
+    let side = arm.dot(here.way.on_right())
+    // beyond an end the way there leans
+    (s, if side < 0.0 { -arm.len() } else { arm.len() })
+}
+
+fn TurnedShape.seen(k: TurnedShape, p: V3) -> V2 { (Axis { through: k.through, direction: Direction { v: k.up } }).seen(p) }
+
+fn TurnedShape.height_of(k: TurnedShape, p: V3) -> f64 { k.nearest(k.seen(p)).1 }
+
+/// Distance from the axis at a height over a place on the curve
+fn TurnedShape.radius_at(k: TurnedShape, s: f64, height: f64) -> f64 {
+    let here = k.spot(s)
+    here.at.x + height * here.way.y
+}
+
+/// The place in space at a turn around the axis, `s` along the curve and at a height over the surface
+fn TurnedShape.place(k: TurnedShape, sweep: f64, s: f64, height: f64) -> V3 {
+    let here = k.spot(s)
+    let p = here.at.plus(here.way.on_right().times(height))
+    let (sine, cosine) = std.f64.sin_cos(sweep)
+    k.through.plus(k.out.times(cosine).plus(k.around.times(sine)).times(p.x)).plus(k.up.times(p.y))
+}
+
+/// The place in space of a point of the drawing at a height over the surface
+fn TurnedShape.over(k: TurnedShape, p: V2, height: f64) -> V3 {
+    let q = k.turn.vector(p)
+    k.place(q.x / k.radius, q.y, height)
+}
+
+/// How far a triangle lies from the surface at most, at its corners and between them
+fn TurnedShape.sag(k: TurnedShape, t: [V3; 3]) -> f64 {
+    let off = k.height_of(triangle_middle(t)).abs()
+    for i in 0..3 { off = off.max(k.height_of(t[i]).abs()).max(k.height_of(space_blend(t[i], t[(i + 1) % 3], 0.5)).abs()) }
+    // a little more than at the places that are looked at
+    1.1 * off
+}
+
+/// The places on the curve between two others, with both, and with those where it is widest or narrowest
+fn TurnedShape.between(k: TurnedShape, from: f64, to: f64) -> Vec<TurnedSpot> {
+    let places: Vec<TurnedSpot> = [k.spot(from)]
+    let (first, last) = (k.line[0].s, k.line[k.line.len() - 1].s)
+    // a curve that closes comes by once more in each lap
+    let shift = if k.lap is .Some(lap) { std.f64.floor((from - first) / lap) * lap } else { 0.0 }
+    loop {
+        for p in k.line { if p.s + shift > from && p.s + shift < to { places.push(TurnedSpot { s: p.s + shift, ..p }) } }
+        if k.lap is .Some(lap) && last + shift < to { shift += lap } else { break }
+    }
+    places.push(k.spot(to))
+    let out: Vec<TurnedSpot> = [places[0]]
+    for i in 1..places.len() {
+        let (a, b) = (places[i - 1], places[i])
+        if a.way.x * b.way.x < 0.0 { out.push(k.spot(a.s + (b.s - a.s) * a.way.x / (a.way.x - b.way.x))) }
+        out.push(b)
+    }
+    out
+}
+
+/// How much a stretch of the surface bends along its curve, in 1 / mm, and how far it is from the axis
+///
+/// `most` is the largest bend towards the material and `least` the smallest, below 0 for a hollow
+@derive(Copy) struct TurnedStretch { least: f64, most: f64, thinnest: f64, widest: f64, thin_at: f64, bent_at: f64 }
+
+/// A stretch between two places at heights from `low` to `high`
+///
+/// Fails where the axis is closer than the detail is deep, or where the surface at a height would fold
+fn TurnedShape.stretch(k: TurnedShape, from: f64, to: f64, low: f64, high: f64) -> TurnedStretch fails { DetailError } {
+    let spots = k.between(from, to)
+    let out = TurnedStretch { least: 0.0, most: 0.0, thinnest: std.f64.INFINITY, widest: 0.0, thin_at: from, bent_at: from }
+    for i in 0..spots.len() {
+        let p = spots[i]
+        for h in [low, high] {
+            let r = p.at.x + h * p.way.y
+            if r < out.thinnest {
+                out.thinnest = r
+                out.thin_at = p.s
+            }
+            out.widest = out.widest.max(r)
+        }
+        if i == 0 || !(p.s - spots[i - 1].s > JOIN) { continue }
+        let bend = spots[i - 1].way.turn_to(p.way) / (p.s - spots[i - 1].s)
+        out.least = out.least.min(bend)
+        out.most = out.most.max(bend)
+        for h in [low, high] { if !(1.0 + bend * h > LEAST_BEND) { fail .TooDeep(k.place(0.0, p.s, 0.0)) } }
+    }
+    if !(out.thinnest > LEAST_SKIN_RADIUS) { fail .TooDeep(k.place(0.0, out.thin_at, 0.0)) }
+    out
+}
+
+/// How deep a detail between two places on the curve can go before its sides meet
+fn TurnedShape.room_below(k: TurnedShape, from: f64, to: f64) -> f64 {
+    let spots = k.between(from, to)
+    let room = std.f64.INFINITY
+    for i in 0..spots.len() {
+        let p = spots[i]
+        if p.way.y > 0.0 { room = room.min(p.at.x / p.way.y) }
+        if i == 0 || !(p.s - spots[i - 1].s > JOIN) { continue }
+        let bend = spots[i - 1].way.turn_to(p.way) / (p.s - spots[i - 1].s)
+        if bend > 0.0 { room = room.min(1.0 / bend) }
+    }
+    MOST_OF_RADIUS * room
+}
+
+/// How close the least and the greatest height of a triangle are found, in mm
+const TURNED_SLACK: f64 = 0.001
+
+/// The sharpest bend of the surfaces at all heights within `reach` of a place, in 1 / mm. Endless near an axis
+fn TurnedShape.sharpest_near(k: TurnedShape, radius: f64, height: f64, reach: f64) -> f64 {
+    let sharpest = if radius > reach { 1.0 / (radius - reach) } else { std.f64.INFINITY }
+    for bend in [k.bends.0, k.bends.1] {
+        for h in [height - reach, height + reach] {
+            let left = 1.0 + bend * h
+            sharpest = sharpest.max(if left > 0.0 { bend.abs() / left } else { std.f64.INFINITY })
+        }
+    }
+    sharpest
+}
+
+/// The least and the greatest height of a triangle over the surface
+///
+/// The height changes by no more than the way, and it bends by no more than the surface at that height. So pieces
+/// that cannot matter are left out. Without a chance to get
+/// below `known`, the corners are good enough
+fn TurnedShape.heights(k: TurnedShape, t: [V3; 3], known: f64) -> (f64, f64) {
+    let (low, high) = (std.f64.INFINITY, std.f64.NEG_INFINITY)
+    let open: Vec<[V3; 3]> = [t]
+    while open.try_pop() is .Some(piece) {
+        let middle = triangle_middle(piece)
+        let here = k.height_of(middle)
+        let reach: f64 = 0.0
+        let (least, most) = (here, here)
+        for p in piece {
+            reach = reach.max(p.minus(middle).len())
+            let h = k.height_of(p)
+            least = least.min(h)
+            most = most.max(h)
+        }
+        low = low.min(least)
+        high = high.max(most)
+        let bow = k.sharpest_near(k.seen(middle).x, here, reach) * reach * reach / 2.0
+        let (under, over) = ((least - bow).max(here - reach), (most + bow).min(here + reach))
+        if !(under < low.min(known) - TURNED_SLACK || over > high + TURNED_SLACK) { continue }
+        let (a, b, c) = (space_blend(piece[0], piece[1], 0.5), space_blend(piece[1], piece[2], 0.5), space_blend(piece[2], piece[0], 0.5))
+        open.push([piece[0], a, c])
+        open.push([a, piece[1], b])
+        open.push([c, b, piece[2]])
+        open.push([a, b, c])
+    }
+    (low, high)
+}
+
+/// The longest way along the curve that stays within `chord` of it, up to a height over it
+fn TurnedStretch.row_step(t: TurnedStretch, height: f64, chord: f64, step: f64) -> f64 {
+    let bend = t.most.max(-t.least)
+    if !(bend > 1e-9) { return std.f64.INFINITY }
+    (2.0 * std.f64.acos((1.0 - chord / (1.0 / bend + height.abs())).max(-1.0))).min(step) / bend
+}
+
+/// A drawing cut into cells between circles around the axis and curves through it, so that each cell bends to a
+/// flat piece
+///
+/// `across` has the places of the cuts around the axis with both ends, as lengths at the place, and `along`
+/// those on the curve. `cells` holds the sides around the drawing in each cell, with the drawing on their left, all rows of
+/// the first column first. `walls` holds those along each edge of the drawing
+struct TurnedNet { points: Vec<V2>, across: Vec<f64>, along: Vec<f64>, cells: Vec<Vec<(u64, u64)>>, walls: Vec<Vec<(u64, u64)>> }
+
+/// The cuts where a number of the points passes, with the lowest and the highest number of all
+fn net_cuts(values: [f64], step: f64) -> Vec<f64> fails { DetailError } {
+    let (low, high) = (std.f64.INFINITY, std.f64.NEG_INFINITY)
+    for x in values {
+        low = low.min(x)
+        high = high.max(x)
+    }
+    if !((high - low) / step <= MOST_POINTS.to_f64()) { fail .TooFine }
+    let out: Vec<f64> = [low]
+    for x in skin_cuts(values, low, high, step, SKIN_CLEARANCE)? { out.push(x) }
+    out.push(high)
+    out
+}
+
+/// Cuts every cell along the inner lines of `cuts`, across the axis or along it
+fn TurnedNet.cut_cells(mut n: TurnedNet, cuts: [f64], across: bool) {
+    let inner: Vec<f64> = [x for x in cuts[1..(cuts.len() - 1)]]
+    let strips = [strip_at(inner, if across { p.x } else { p.y }) for p in n.points]
+    // the new points of each side from its lower to its higher number. Two cells can share a side
+    let between: Map<(u64, u64), Vec<u64>> = Map.new()
+    let cells: Vec<Vec<(u64, u64)>> = []
+    for sides in n.cells {
+        let (low, high) = (inner.len(), 0u64)
+        for (a, b) in sides {
+            low = std.num.min(low, std.num.min(strips[a], strips[b]))
+            high = std.num.max(high, std.num.max(strips[a], strips[b]))
+        }
+        let first = cells.len()
+        for _ in 0..(inner.len() + 1) { cells.push([]) }
+        if sides.is_empty() { continue }
+        // where the sides cross each line
+        let crossed: Vec<Vec<(f64, u64)>> = Vec.from_fn<Vec<(f64, u64)>>(high - low) { _ => [] }
+        for (a, b) in sides {
+            let rises = strips[b] > strips[a]
+            let ids = n.crossings((a, b), (strips[a], strips[b]), inner, across, mut between)
+            let from = a
+            for i in 0..ids.len() {
+                let strip = if rises { strips[a] + i } else { strips[a] - i }
+                let line = if rises { strip } else { strip - 1 }
+                cells[first + strip].push((from, ids[i]))
+                let p = n.points[ids[i]]
+                crossed[line - low].push((if across { p.y } else { p.x }, ids[i]))
+                from = ids[i]
+            }
+            cells[first + strips[b]].push((from, b))
+        }
+        for c in 0..crossed.len() {
+            crossed[c].sort_by { a, b => if a.0 < b.0 { Ordering.Less } else if a.0 > b.0 { Ordering.Greater } else { a.1.cmp(b.1) } }
+            for m in 0..(crossed[c].len() / 2) {
+                let (a, b) = (crossed[c][2 * m].1, crossed[c][2 * m + 1].1)
+                // a line upwards has the lower strip on its left, and one to the right the higher one
+                let (before, after) = if across { ((a, b), (b, a)) } else { ((b, a), (a, b)) }
+                cells[first + low + c].push(before)
+                cells[first + low + c + 1].push(after)
+            }
+        }
+    }
+    let walls: Vec<Vec<(u64, u64)>> = []
+    for wall in n.walls {
+        let pieces: Vec<(u64, u64)> = []
+        for (a, b) in wall {
+            let from = a
+            for id in n.crossings((a, b), (strips[a], strips[b]), inner, across, mut between) {
+                pieces.push((from, id))
+                from = id
+            }
+            pieces.push((from, b))
+        }
+        walls.push(pieces)
+    }
+    n.cells = cells
+    n.walls = walls
+}
+
+/// The points where a side crosses the lines between its strips, from its start on
+fn TurnedNet.crossings(mut n: TurnedNet, side: (u64, u64), strips: (u64, u64), lines: [f64], across: bool, mut known: Map<(u64, u64), Vec<u64>>) -> Vec<u64> {
+    if strips.0 == strips.1 { return [] }
+    let forward = side.0 < side.1
+    let key = if forward { side } else { (side.1, side.0) }
+    let ids: Vec<u64> = match known.lookup(key) {
+        .Some(found) => found.clone()
+        .None => {
+            let (p, q) = (n.points[key.0], n.points[key.1])
+            let (from, to) = if forward { strips } else { (strips.1, strips.0) }
+            let made: Vec<u64> = []
+            for i in 0..(if to > from { to - from } else { from - to }) {
+                let at = lines[if to > from { from + i } else { from - 1 - i }]
+                made.push(n.points.len())
+                n.points.push(if across { v2(at, p.y + (q.y - p.y) * ((at - p.x) / (q.x - p.x))) } else { v2(p.x + (q.x - p.x) * ((at - p.y) / (q.y - p.y)), at) })
+            }
+            known.insert(key, made.clone())
+            made
+        }
+    }
+    if forward { ids } else { [ids[ids.len() - 1 - i] for i in 0..ids.len()] }
+}
+
+/// The places of the points at a height
+fn TurnedNet.places(n: TurnedNet, k: TurnedShape, height: f64) -> Vec<V3> {
+    let (across, along): (Vec<f64>, Vec<f64>) = ([x for x in n.across[1..(n.across.len() - 1)]], [y for y in n.along[1..(n.along.len() - 1)]])
+    let corners: Vec<Vec<V3>> = [[k.place(x / k.radius, y, height) for y in n.along] for x in n.across]
+    let out: Vec<V3> = []
+    for p in n.points {
+        let (i, j) = (strip_at(across, p.x), strip_at(along, p.y))
+        let (a, b) = ((p.x - n.across[i]) / (n.across[i + 1] - n.across[i]), (p.y - n.along[j]) / (n.along[j + 1] - n.along[j]))
+        out.push(space_blend(space_blend(corners[i][j], corners[i + 1][j], a), space_blend(corners[i][j + 1], corners[i + 1][j + 1], a), b))
+    }
+    out
+}
+
+/// Cuts the cells into triangles. Each cell lies flat, and is a little wider at one end
+fn TurnedNet.triangles(n: TurnedNet, k: TurnedShape, height: f64) -> Vec<u64> fails { ShapeError } {
+    let weave = Weave.new()
+    let clipper = Clipper.new()
+    let rows = n.along.len() - 1
+    for c in 0..n.cells.len() {
+        let sides = n.cells[c]
+        if sides.is_empty() { continue }
+        let (i, j) = (c / rows, c % rows)
+        let half = (n.across[i + 1] - n.across[i]) / k.radius / 2.0
+        let (low, high) = (k.place(0.0, n.along[j], height), k.place(0.0, n.along[j + 1], height))
+        let (wide, narrow) = (k.radius_at(n.along[j], height) * std.f64.sin(half), k.radius_at(n.along[j + 1], height) * std.f64.sin(half))
+        // the middle of the cell sags towards the axis
+        let away = (k.radius_at(n.along[j + 1], height) - k.radius_at(n.along[j], height)) * std.f64.cos(half)
+        let tall = std.f64.hypot(away, high.minus(low).dot(k.up))
+        let leaving: Map<u64, u64> = Map.new()
+        for s in 0..sides.len() { leaving.insert(sides[s].0, s) }
+        clipper.clear()
+        let used = Vec.filled(sides.len(), false)
+        for first in 0..sides.len() {
+            if used[first] { continue }
+            let head = clipper.nodes.len()
+            let s = first
+            loop {
+                used[s] = true
+                let id = clipper.nodes.len()
+                let .Some(next) = leaving.lookup(sides[s].1) else { fail .Open }
+                let p = n.points[sides[s].0]
+                let (a, b) = (2.0 * (p.x - n.across[i]) / (n.across[i + 1] - n.across[i]) - 1.0, (p.y - n.along[j]) / (n.along[j + 1] - n.along[j]))
+                clipper.add(v2(a * (wide + (narrow - wide) * b), tall * b), sides[s].0, .Edge(2 * id), if next == first { head } else { id + 1 })
+                if next == first { break }
+                if used[next] { fail .Open }
+                s = next
+            }
+            clipper.close_loop(head)
+        }
+        clipper.next_edge = clipper.nodes.len()
+        clipper.clip(mut weave)
+    }
+    let Weave { corners, .. } = move weave
+    corners
+}
+
+/// The surface at a height. `above` tells that the material of the tool lies on the far side
+fn TurnedShape.surface_at(k: TurnedShape, height: f64, above: bool) -> Surface {
+    let s = k.surface.grown(height)
+    if above { s.flipped() } else { s }
+}
+
+/// The largest angle that 1 mm of a drawing turns, around the axis or along the curve
+fn TurnedShape.sharpest_turn(k: TurnedShape) -> f64 {
+    (1.0 / k.radius).max(k.bends.1).max(-k.bends.0)
+}
+
+/// Refuses a drawing where circles around the axis are much longer or shorter than the one through the place
+fn TurnedShape.check_reach(k: TurnedShape, points: [V2]) fails { DetailError } {
+    let (low, high) = (std.f64.INFINITY, std.f64.NEG_INFINITY)
+    for p in points {
+        let r = k.radius_at(p.y, 0.0)
+        if !(r <= MOST_STRETCH * k.radius && r * MOST_STRETCH >= k.radius) { fail .TooSteep(k.place(p.x / k.radius, p.y, 0.0)) }
+        low = low.min(p.y)
+        high = high.max(p.y)
+    }
+    for p in k.between(low, high) {
+        if !(p.at.x <= MOST_STRETCH * k.radius && p.at.x * MOST_STRETCH >= k.radius) { fail .TooSteep(k.place(points[0].x / k.radius, p.s, 0.0)) }
+    }
+}
+
+/// One drawing as a solid between two heights over the surface
+fn TurnedShape.wrap(k: TurnedShape, drawing: Profile, low: f64, high: f64, tolerance: Tolerance) -> Solid fails { DetailError, ShapeError } {
+    let facets = drawing.facets(tolerance)
+    let n = TurnedNet { points: [], across: [], along: [], cells: [[]], walls: [] }
+    let flat = drawing.region_with(facets)?
+    for l in 0..flat.loops.len() {
+        let first = n.points.len()
+        let count = flat.loops[l].len()
+        for p in flat.loops[l] { n.points.push(k.turn.vector(p)) }
+        let i: u64 = 0
+        for e in facets[l] {
+            let wall: Vec<(u64, u64)> = []
+            for _ in 0..e {
+                wall.push((first + i, first + (i + 1) % count))
+                n.cells[0].push((first + i, first + (i + 1) % count))
+                i += 1
+            }
+            n.walls.push(wall)
+        }
+    }
+    k.check_reach(n.points)?
+    let (left, right, from, to) = (n.points[0], n.points[0], n.points[0].y, n.points[0].y)
+    for p in n.points {
+        if p.x < left.x { left = p }
+        if p.x > right.x { right = p }
+        from = from.min(p.y)
+        to = to.max(p.y)
+    }
+    let reach = k.stretch(from, to, low, high)?
+    if !((std.f64.TAU - (right.x - left.x) / k.radius) * reach.thinnest > SKIN_GAP) {
+        let end = if left.x + right.x > 0.0 { right } else { left }
+        fail .OverlapsItself(k.place(end.x / k.radius, end.y, 0.0))
+    }
+    if k.lap is .Some(lap) && !(lap - (to - from) > SKIN_GAP) { fail .OverlapsItself(k.place(0.0, to, 0.0)) }
+    // the chords along both directions add up
+    let chord = tolerance.chord / 2.0
+    let turn = (2.0 * std.f64.acos((1.0 - chord / reach.widest).max(-1.0))).min(tolerance.step)
+    let xs = [p.x for p in n.points]
+    n.across = net_cuts(xs, turn * k.radius)?
+    n.cut_cells(n.across.clone(), true)
+    let ys = [p.y for p in n.points]
+    n.along = net_cuts(ys, reach.row_step(low.abs().max(high.abs()), chord, tolerance.step))?
+    n.cut_cells(n.along.clone(), false)
+    let count = n.points.len()
+    if 8 * count > MOST_TRIANGLES { fail DetailError.TooFine }
+    let soup = Soup { points: n.places(k, low), corners: [] }
+    for p in n.places(k, high) { soup.points.push(p) }
+    // a face that goes on onto the next one has no single surface
+    let whole = from >= k.own.0 - LEVEL && to <= k.own.1 + LEVEL
+    let foot = n.triangles(k, low)?
+    soup.begin(if whole { k.surface_at(low, true) } else { .Free })
+    for t in 0..(foot.len() / 3) { soup.triangle(foot[3 * t + 2], foot[3 * t + 1], foot[3 * t]) }
+    let face = n.triangles(k, high)?
+    soup.begin(if whole { k.surface_at(high, false) } else { .Free })
+    for t in 0..(face.len() / 3) { soup.triangle(count + face[3 * t], count + face[3 * t + 1], count + face[3 * t + 2]) }
+    for wall in n.walls {
+        soup.begin(.Free)
+        for (a, b) in wall {
+            // walls that leave a sharp notch side by side bend the same way when their diagonals agree
+            if n.points[a].x < n.points[b].x {
+                soup.triangle(a, b, count + b)
+                soup.triangle(a, count + b, count + a)
+            } else {
+                soup.triangle(a, b, count + a)
+                soup.triangle(b, count + b, count + a)
+            }
+        }
+    }
+    (move soup).to_solid()?
+}
+
+/// The surface as a curve that runs around an axis. A flat face has none, and a ball takes the axis that the
+/// upright direction of the skin runs along
+fn Skin.turning(k: Skin) -> TurnedShape fails { DetailError } {
+    match k.base {
+        .Turned(shape) => shape.clone()
+        .Unrolls(.Flat { .. }) => fail .CannotClose
+        .Unrolls(shape) => shape.turned()
+        .Ball(ball) => ball.turned()?
+    }
+}
+
+/// A cylinder or a cone as a straight line around its axis
+fn SkinShape.turned(k: SkinShape) -> TurnedShape {
+    let (through, out, around, up, start, way, side, turn) = match k {
+        .Flat { plane } => (plane.origin, ORIGIN, ORIGIN, ORIGIN, v2(0.0, 0.0), v2(0.0, 1.0), 1.0f64, Affine2.shift(0.0, 0.0))
+        .Cylinder { at, out, around, up, radius, side, turn } => (at, out, around, up, v2(radius, 0.0), v2(0.0, 1.0), side, turn)
+        .Cone { tip, out, around, axis, start, sin, cos, side, turn } => (tip, out, around, axis, v2(start * sin, start * cos), v2(sin, cos), side, turn)
+    }
+    // the material lies on the left, so the line in a hole runs the other way, and the drawing is upside down on it
+    let along = way.times(side)
+    let half = Affine2 { x: turn.x.times(side), y: turn.y.times(side), origin: turn.origin }
+    let line = [TurnedSpot { s, at: start.plus(along.times(s)), way: along } for s in [0.0f64, 1.0]]
+    TurnedShape { through, out, around, up, radius: start.x, line, bends: (0.0, 0.0), own: (0.0, 1.0), lap: .None, surface: k.surface_at(0.0, false), turn: half }
+}

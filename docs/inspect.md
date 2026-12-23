@@ -48,6 +48,7 @@ exact kernels count a third edge along its side.
 | `.Cone` | `axis` from the tip into the cone, `degrees` between the axis and the side, and `hollow` |
 | `.Sphere` | `center`, `radius` and `hollow` |
 | `.Torus` | `axis`, `ring_radius`, `tube_radius` and `hollow`, as at a rounded rim |
+| `.Turned` | `axis`, `curve` and `off`, for any other curve that runs around an axis, as the side of a vase |
 | `.Free` | Nothing. The face is round and none of the above |
 
 This is the `Surface` that `Solid.surface` gives for the number of a face too. A face never has the last kind, `.Unknown`,

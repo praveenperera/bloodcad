@@ -1,8 +1,8 @@
 # Detail on curved faces
 
 `Solid.raised`, `Solid.engraved`, and `Solid.pierced` apply a flat drawing to a cylinder,
-cone, sphere, or flat face, such as a label around a knob or a slot in a tube. The
-drawing can be text or any `Drawing` via `profiles()`. On cylinders and cones it
+cone, sphere, flat face, or any other face that `revolve` makes, such as a label around
+a knob or a slot in a tube. The drawing can be text or any `Drawing` via `profiles()`. On cylinders and cones it
 wraps like a sheet of paper, so lengths along the surface match the drawing.
 Depth is measured perpendicular to the surface everywhere.
 
@@ -66,6 +66,36 @@ let star = cad.Loop.polysides(9.0, 5, -2.5)?.drawing()?
 let starred = ball.engraved(star.profiles(), top, 1.0)?
 ```
 
+## Barrels, rings and vases
+
+A turned face that bulges or narrows takes drawings too. Lengths up and down along the
+face are true, and so are those around it at the height of the place. Where the part is
+wider, the drawing gets as much wider, and where it is narrower, it gets narrower. A
+drawing that reaches a place where this is more than a factor of 1.25 is refused as
+`TooSteep`. The depth is even, square to the face:
+
+```blood
+let side = cad.Path.start(cad.v2(0.0, 0.0))?
+side.line_to(cad.v2(15.0, 0.0))?
+side.cubic_to(cad.v2(19.0, 6.0), cad.v2(24.0, 12.0), cad.v2(24.0, 22.0))?
+side.cubic_to(cad.v2(24.0, 34.0), cad.v2(14.0, 36.0), cad.v2(14.0, 48.0))?
+side.line_to(cad.v2(0.0, 48.0))?
+let vase = cad.revolve(cad.Profile.new(side.close()?)?)?
+// the belly is at a height of 22 mm, and the place belongs to one of the two curves
+let belly = vase.skin_at(cad.v3(0.0, -24.0, 21.0), cad.Z_AXIS)?
+let name = font.draw("VASE", .{ size: 11.0, align: .Center })?.centered()?
+let named = vase.raised(name.profiles(), belly, 1.0)?
+// 20 mm farther up, where the neck begins
+let neck = vase.skin_at(belly.place(cad.v2(0.0, 20.0)), cad.Z_AXIS)?
+let rough = named.gripped(neck, .{ pattern: .Diamond(30.0), pitch: 2.5, depth: 0.7, length: 10.0 })?
+```
+
+The drawing may run over the edge to the next face if both run around the same axis and go
+on into each other without a corner, as the two curves of this vase do. The raised or
+engraved face then has no single shape, and is `Free`. A drawing on a cylinder goes on over
+its smooth neighbors too, and so does a grip on any round face. On a cone and a ball a drawing
+bends in its own way, so it has to stay on that face.
+
 ## Free shapes
 
 `Solid.raised_along` and `Solid.engraved_along` project a drawing along a plane's
@@ -106,7 +136,9 @@ straight lines between the points of the part.
 
 `Path.on_skin` and `Loop.on_skin` lay a path on the surface as a wire, for a rib or a
 groove along it. A slanted line around a cylinder becomes a helix, also for many turns.
-`Skin.place` gives a single point, also at a height over the surface:
+`Skin.place` gives a single point, also at a height over the surface. A path on a
+cylinder, a cone or a ball stays on that surface past the end of the face, as if it went on. It does
+not follow a smooth neighbor as a drawing can:
 
 ```blood
 let rod = cad.cylinder(10.0, 30.0)?
@@ -121,8 +153,8 @@ let above = around.place(cad.v2(5.0, 0.0), 2.0)
 
 ## Grips
 
-`Solid.gripped` cuts grooves into a band around a cylinder or a cone, such as a knob,
-or into the wall of a hole:
+`Solid.gripped` cuts grooves into a band around a cylinder, a cone, a ball or any
+other turned face, such as a knob, or into the wall of a hole:
 
 ```blood
 let side = knob.skin_at(cad.v3(0.0, -18.0, 17.0), cad.Z_AXIS)?
@@ -138,9 +170,12 @@ let grip = knob.gripped(side, .{ pattern: .Diamond(30.0), pitch: 2.0, depth: 0.6
 
 - The pattern closes around the part, so a whole number of grooves has to fit.
   `Grip` tells the number, and the pitch and lean that came out.
+- On a cone, a barrel or a ball the pitch changes with the distance from the axis.
+  `narrowest_pitch` and `widest_pitch` tell how much. The depth stays even.
+- On a ball the grooves run around the axis that the skin points along.
 - `length` is the whole band, with the place in its middle. At each end the grooves
   get shallower and narrower over 1 mm, or over the length in `.RunOut(3.0)`.
-- With `high: .Open`, the grooves run through the upper end of the part. Make the band
+- With `high: .Open`, the grooves run straight through the upper end of the part. Make the band
   reach a little past it. `low` is the other end.
 - Nothing stands out, so the part still fits where it did. The crests lie about
   0.03 mm below the old surface. `Grip.crest` tells how far.
@@ -216,8 +251,8 @@ Errors about a drawing carry the place on the part where it does not fit, in mm.
 | `ThroughWall` | The cut reaches or exceeds the specified `wall` thickness |
 | `OffFace(place)` | The drawing crosses an edge, hole, or step, or exits the opposite side. On a coarse hole, this can also happen if the height stays below the chordal facets |
 | `Blocked(place)` | Extra material lies over the region or closely behind a hole wall where the cut would hit it |
-| `TooSteep(place)` | The surface slopes too steeply for projection, or the drawing wraps too far around a sphere |
-| `CannotUnroll` | A torus or freeform surface (project instead), or a grip, texture, or unrolled edge on a sphere |
+| `TooSteep(place)` | The surface slopes too steeply for projection, the drawing wraps too far around a sphere, or it reaches a place on a turned face that is 1.25 times wider or narrower |
+| `CannotUnroll` | A freeform surface (project instead), or a texture or unrolled edge on a sphere or a bulging face |
 | `AcrossCut` | The face boundary winds back and forth across the unwrap seam. Choosing another origin point moves that seam |
 | `CannotClose` | A grip on a flat face, or a wrapped texture on a cone |
 | `BadTexture` | A height map with uneven rows or values outside 0 to 1, or a texture with no size |
@@ -232,6 +267,6 @@ does not know how thick it should be.
 ## Faces
 
 The outer face of raised areas and the floor of engraved ones know their surface: a
-cylinder, cone or ball, moved by the depth. `END_FACE` and `START_FACE` number them
+cylinder, cone, ball or turned curve, moved by the depth. `END_FACE` and `START_FACE` number them
 for each area, counted behind the faces of the part. The floor of a grip is
 `START_FACE` too, but has no exact surface.

@@ -15,7 +15,8 @@ fn Surface.height_over(s: Surface, p: V3) -> Option<f64> {
             let from = p.minus(axis.through)
             (from.minus(squared(from, axis.direction.v).unit().times(ring_radius)).len() - tube_radius, hollow)
         }
-        .Free | .Unknown { .. } => return .None
+        // a turned face stays as rounds had it when it was a free one
+        .Turned { .. } | .Free | .Unknown { .. } => return .None
     }
     .Some(if hollow { -over } else { over })
 }

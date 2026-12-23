@@ -1,16 +1,73 @@
 namespace stress
 
 /// The round faces that a drawing goes on
-@derive(Copy, Eq) enum SkinHost { Tube, Funnel, Shell }
-const SKIN_HOSTS: [(str, SkinHost); 3] = [("tube", .Tube), ("funnel", .Funnel), ("shell", .Shell)]
+@derive(Copy, Eq) enum SkinHost { Tube, Funnel, Shell, Bulge }
+/// What a run looks at
+@derive(Copy, Eq) enum SkinRun { Wall(SkinHost), Grip }
+const SKIN_RUNS: [(str, SkinRun); 5] = [("tube", .Wall(.Tube)), ("funnel", .Wall(.Funnel)), ("shell", .Wall(.Shell)), ("bulge", .Wall(.Bulge)), ("grip", .Grip)]
 
 /// A wall between two round faces, with a place on one of them
 ///
 /// `radius` is that of the face at the place, and `lean` the angle of a cone from its axis. `side` is 1
 /// outside and -1 inside. The drawing has room up to `reach` from the place
-struct SkinTask { part: cad.Solid, at: cad.V3, up: cad.Direction, host: SkinHost, radius: f64, lean: f64, side: f64, wall: f64, reach: f64 }
+///
+/// A bulge is an arc of the radius `tube` turned around the axis. `lean` is then the angle of the place on the arc, and
+/// `side` is 1 for material on the inside of the arc
+struct SkinTask { part: cad.Solid, at: cad.V3, up: cad.Direction, host: SkinHost, radius: f64, lean: f64, side: f64, wall: f64, reach: f64, tube: f64 }
+
+/// A wall between two arcs around the same point, turned around an axis. It can be a barrel, a waist, or a part of a ring
+fn skin_bulge(mut d: Dice) -> SkinTask fails { cad.ShapeError } {
+    let (radius, tube) = (d.between(6.0, 20.0), d.between(4.0, 60.0))
+    let side: f64 = if d.pick(2) == 0 { 1.0 } else { -1.0 }
+    // a place that looks away from the axis or towards it, but not along it
+    let lean = d.between(-1.1, 1.1) + if d.pick(2) == 0 { 0.0 } else { std.f64.PI }
+    let ring = radius - tube * std.f64.cos(lean)
+    let wall = d.between(0.1, 0.4) * tube.min(0.6 * radius)
+    let most = d.between(0.1, 0.9) * radius
+    // the drawing stops where circles are 1.25 times longer or shorter than the one of the place
+    let reach = 0.0
+    while reach < most {
+        let next = reach + 0.01 * radius
+        let fits = true
+        for way in [-1.0f64, 1.0] {
+            let r = ring + tube * std.f64.cos(lean + way * next / tube)
+            if r > 1.24 * radius || r < radius / 1.24 { fits = false }
+        }
+        if !fits || next / tube > 1.4 { break }
+        reach = next
+    }
+    // a little more wall than the drawing needs
+    let half = (reach + 0.5) / tube
+    let far = tube - side * wall
+    let edge = cad.Path.start(skin_spot(ring, tube, lean - half))?
+    edge.arc_through(skin_spot(ring, tube, lean), skin_spot(ring, tube, lean + half))?
+    edge.line_to(skin_spot(ring, far, lean + half))?
+    edge.arc_through(skin_spot(ring, far, lean), skin_spot(ring, far, lean - half))?
+    let part = cad.revolve(cad.Profile.new((move edge).close()?)?)?
+    let m = d.turn()
+    let place = skin_spot(ring, tube, lean)
+    SkinTask {
+        part: part.moved(m)?, at: m.point(cad.v3(place.x, 0.0, place.y)), up: cad.Direction.new(m.vector(cad.v3(0.0, 0.0, 1.0)))?,
+        host: .Bulge, radius, lean, side, wall, reach, tube,
+    }
+}
+
+/// A point of the sketch on a circle around (`ring`, 0)
+fn skin_spot(ring: f64, radius: f64, angle: f64) -> cad.V2 { cad.v2(ring + radius * std.f64.cos(angle), radius * std.f64.sin(angle)) }
+
+/// What stands over 1 mm2 of the drawing on a bulge, `y` above the place, up to a height
+fn SkinTask.column(k: SkinTask, y: f64, height: f64) -> f64 {
+    let up: f64 = if std.f64.cos(k.lean) > 0.0 { 1.0 } else { -1.0 }
+    let across = std.f64.cos(k.lean + up * y / k.tube)
+    let ring = k.radius - k.tube * std.f64.cos(k.lean)
+    let far = k.tube + k.side * height
+    // the distance from the axis times that from the middle of the arc, summed up over the height
+    let sum = ring * (far * far - k.tube * k.tube) / 2.0 + across * (far * far * far - k.tube * k.tube * k.tube) / 3.0
+    k.side * sum / (k.tube * k.radius)
+}
 
 fn skin_task(host: SkinHost, mut d: Dice) -> SkinTask fails { cad.ShapeError } {
+    if host == .Bulge { return skin_bulge(mut d)? }
     let radius = d.between(4.0, 20.0)
     let side: f64 = if d.pick(2) == 0 { 1.0 } else { -1.0 }
     let lean = d.between(0.1, 1.1)
@@ -24,7 +81,7 @@ fn skin_task(host: SkinHost, mut d: Dice) -> SkinTask fails { cad.ShapeError } {
             (cad.cylinder(radius + outside, 2.0 * half, .{ at: cad.v3(0.0, 0.0, -half) })?,
                 cad.cylinder(radius - inside, 2.0 * half + 2.0, .{ at: cad.v3(0.0, 0.0, -half - 1.0) })?)
         }
-        .Shell => (cad.sphere(radius + outside)?, cad.sphere(radius - inside)?)
+        .Shell | .Bulge => (cad.sphere(radius + outside)?, cad.sphere(radius - inside)?)
         // the wall is as thick as `wall` square to both cones
         .Funnel => {
             let (s, c) = std.f64.sin_cos(lean)
@@ -37,7 +94,7 @@ fn skin_task(host: SkinHost, mut d: Dice) -> SkinTask fails { cad.ShapeError } {
     let m = d.turn()
     SkinTask {
         part: cad.cut(outer, inner)?.moved(m)?, at: m.point(cad.v3(radius, 0.0, 0.0)), up: cad.Direction.new(m.vector(cad.v3(0.0, 0.0, 1.0)))?,
-        host, radius, lean, side, wall, reach,
+        host, radius, lean, side, wall, reach, tube: radius,
     }
 }
 
@@ -64,12 +121,16 @@ fn SkinTask.space(k: SkinTask, d: cad.Drawing, height: f64) -> f64 fails { cad.S
             // five places on each short side
             for (share, weight) in [(0.0f64, 7.0f64 / 90.0), (0.25, 32.0 / 90.0), (0.5, 12.0 / 90.0), (0.75, 32.0 / 90.0), (1.0, 7.0 / 90.0)] {
                 let at = p.plus(q.minus(p).times(share))
+                if k.host == .Bulge {
+                    bent += weight * at.x * (q.y - p.y) * k.column(at.y, height)
+                    continue
+                }
                 let arm = if k.host == .Funnel { at.minus(tip) } else { at }
                 let far = arm.len()
                 if far < 1e-9 { continue }
                 let turn = arm.cross(q.minus(p)) / (far * far)
                 bent += weight * turn * match k.host {
-                    .Tube => 0.0
+                    .Tube | .Bulge => 0.0
                     .Funnel => far * std.f64.cos(k.lean) / std.f64.sin(k.lean)
                     .Shell => 1.0 - std.f64.cos(far / k.radius)
                 }
@@ -80,6 +141,7 @@ fn SkinTask.space(k: SkinTask, d: cad.Drawing, height: f64) -> f64 fails { cad.S
     (match k.host {
         .Tube => area * height * (1.0 + k.side * height / (2.0 * k.radius))
         .Funnel => area * height + k.side * height * height / 2.0 * bent
+        .Bulge => bent
         .Shell => k.side * bent * (other * other * other - k.radius * k.radius * k.radius) / 3.0
     }).abs()
 }
@@ -127,7 +189,7 @@ fn skin_judge(host: SkinHost, seed: u64) -> FlatVerdict {
     let taken = (solid.volume() - task.part.volume()).abs()
     let .Ok(wanted) = (try task.space(shape, height)) else { return v }
     // two faces, each off by a chord of 0.01 mm at most, and the facets of round walls
-    if (taken - wanted).abs() > 0.022 * shape.area() * (1.0 + height.abs() / task.radius) + 0.012 * height.abs() * shape.edge_length() {
+    if (taken - wanted).abs() > 0.022 * shape.area() * (1.0 + height.abs() / task.radius) * (1.0 + height.abs() / task.tube) + 0.012 * height.abs() * shape.edge_length() {
         v.faults.push("$what has $taken mm3 and not $wanted")
     }
     v.samples += 1
@@ -189,15 +251,76 @@ fn skin_made(k: SkinTask, shape: cad.Drawing, work: SkinWork) -> Result<cad.Soli
     .Err(why)
 }
 
+/// A grip around a random bulge. Its floor has to lie at the right depth, and to take what an integral says
+fn grip_judge(seed: u64) -> FlatVerdict {
+    let v = FlatVerdict { faults: [], refused: [], samples: 0, solids: 0 }
+    let d = Dice.new(seed)
+    let .Ok(task) = (try skin_bulge(mut d)) else { return v }
+    let length = d.between(0.3, 1.9) * task.reach
+    let run = d.between(0.1, 0.5) * length
+    let depth = d.between(0.2, 0.8) * task.wall
+    let pitch = d.between(0.8, 4.0) * depth
+    let pattern: cad.GripPattern = match d.pick(3) { 0 => .Straight, 1 => .Diagonal(d.between(-60.0, 60.0)), _ => .Diamond(d.between(20.0, 50.0)) }
+    if pattern is .Diagonal(a) && a.abs() < 5.0 { return v }
+    let what = "pitch $pitch depth $depth length $length run $run on a radius of ${task.radius}, tube ${task.tube}, side ${task.side}, lean ${task.lean}"
+    let options = cad.GripOptions { pattern, pitch, depth, length, low: .RunOut(run), high: .RunOut(run) }
+    let why = try {
+            let on = task.part.skin_at(task.at, task.up)?
+            let g = task.part.gripped(on, options)?
+            return grip_checked(task, g, options, run, what)
+    } catch {
+        cad.DetailError.TooDeep(p) => "TooDeep at $p"
+        cad.DetailError.OffFace(p) => "OffFace at $p"
+        cad.DetailError.Blocked(p) => "Blocked at $p"
+        cad.DetailError.TooFine => "TooFine"
+        cad.DetailError.BadDepth => "BadDepth"
+        cad.DetailError.BadPitch => "BadPitch"
+        cad.DetailError.BadBand => "BadBand"
+        cad.ShapeError.Open => "Open"
+        cad.ShapeError.Tangled => "Tangled"
+        _ => "another error"
+    }
+    v.refused.push(why.clone())
+    // too shallow for the facets, too coarse to go around, or a band that is too short for a row
+    if !(why == "BadDepth" || why == "BadPitch" || why == "BadBand") { v.faults.push("$what fails with $why") }
+    v
+}
+
+fn grip_checked(task: SkinTask, g: cad.Grip, o: cad.GripOptions, run: f64, what: str) -> FlatVerdict {
+    let v = FlatVerdict { faults: [], refused: [], samples: 1, solids: 0 }
+    let wanted: f64 = 0.0
+    let (rows, columns) = (200u64, 24u64)
+    for i in 0..rows {
+        let y = o.length * ((i.to_f64() + 0.5) / rows.to_f64() - 0.5)
+        let fade = ((0.5 * o.length - y.abs()) / run).min(1.0)
+        for j in 0..columns {
+            let share = (j.to_f64() + 0.5) / columns.to_f64() + fade - 1.0
+            wanted -= task.column(y, -(g.crest + share.max(0.0) * (o.depth - g.crest)))
+        }
+    }
+    wanted *= std.f64.TAU * task.radius * o.length / (rows * columns).to_f64()
+    let taken = task.part.volume() - g.solid.volume()
+    // a diamond pattern has too few points where it runs out for the integral
+    if !(o.pattern is .Diamond(_)) && (taken - wanted).abs() > 0.03 * std.f64.TAU * 1.25 * task.radius * o.length + 0.02 * wanted { v.faults.push("$what takes $taken mm3 and not $wanted") }
+    match (try g.solid.to_stl()) {
+        .Err(e) => v.faults.push("$what saves with ${std.text.show(e)}")
+        .Ok(bytes) => match (try check.Mesh.parse(bytes)) {
+            .Err(_) => v.faults.push("$what has a bad file")
+            .Ok(m) => { v.solids += 1; if !m.report_here().is_clean() { v.faults.push("$what is not clean") } }
+        }
+    }
+    v
+}
+
 /// Runs one kind of wall or all and prints a line per fault. Returns the number of faults, or none for an unknown name
 fn skin_all(name: str, first: u64, count: u64) -> Option<u64> needs { std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
     let bad: u64 = 0
     let known = false
-    for h in SKIN_HOSTS {
+    for h in SKIN_RUNS {
         if name != "all" && name != h.0 { continue }
         known = true
         let seeds = Vec.from_fn<u64>(count) { i => first + i }
-        let verdicts = std.tasks.par_map_dynamic(seeds, 1, { s => skin_judge(h.1, s) })
+        let verdicts = std.tasks.par_map_dynamic(seeds, 1, { s => match h.1 { .Wall(host) => skin_judge(host, s), .Grip => grip_judge(s) } })
         let (faults, solids, refused): (u64, u64, u64) = (0, 0, 0)
         for i in 0..verdicts.len() {
             for f in verdicts[i].faults {
