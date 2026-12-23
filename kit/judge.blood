@@ -58,6 +58,8 @@ pub struct Check {
 
 /// Faces that lean less than this from level count as hanging over. Slopes of 45 degrees do not
 pub const OVERHANG_DEGREES: f64 = 40.0
+/// Overhangs up to this area do not warn, in mm2. Slicers leave out supports for such specks
+pub const SMALL_OVERHANG: f64 = 1.0
 /// Parts on a plate closer than this may stick together
 pub const LEAST_PLATE_GAP: f64 = 1.0
 /// Overlaps less deep than this count as contact, in mm
@@ -144,10 +146,14 @@ fn mesh_of(p: Piece, mut checks: Vec<Check>) -> Option<print.Mesh> needs { std.t
 /// The checks of one part the way it prints
 fn Piece.check_lying(p: Piece, spot: cad.V2, bed: Bed, mut checks: Vec<Check>) fails { cad.ShapeError } {
     let name: Vec<str> = [p.id.clone()]
-    let (bodies, hollows) = count_bodies(p.lying)
+    let (bodies, hollows) = surfaces(p.lying)
+    let smallest = bodies[0]
+    for b in bodies { if b.volume < smallest.volume { smallest = b } }
+    let count = bodies.len()
     checks.push(Check {
-        kind: .Bodies, outcome: if bodies == p.bodies { .Passed } else { .Failed }, parts: name.clone(), measured: .Some(bodies.to_f64()),
-        at_least: .Some(p.bodies.to_f64()), at_most: .Some(p.bodies.to_f64()), unit: "bodies", text: "separate bodies, which come apart unless the model wants them",
+        kind: .Bodies, outcome: if count == p.bodies { .Passed } else { .Failed }, parts: name.clone(), measured: .Some(count.to_f64()),
+        at_least: .Some(p.bodies.to_f64()), at_most: .Some(p.bodies.to_f64()), unit: "bodies",
+        text: "separate bodies, which come apart. Let solids overlap a little before a union to join them. The smallest body lies ${inside(smallest.box)}",
     })
     checks.push(Check {
         kind: .Hollows, outcome: if hollows == 0 { .Passed } else { .Warned }, parts: name.clone(), measured: .Some(hollows.to_f64()),
@@ -169,15 +175,41 @@ fn Piece.check_lying(p: Piece, spot: cad.V2, bed: Bed, mut checks: Vec<Check>) f
         at_least: .Some(p.least_contact), at_most: .None, unit: "mm2", text: "lies on the bed. `print` turns a part onto a flat side",
     })
     let hanging = tidy(p.lying.overhang(OVERHANG_DEGREES)?)
+    let most = p.most_overhang ?? SMALL_OVERHANG
+    let where = if overhang_box(p.lying) is .Some(box) { " Those faces lie ${inside(box)}" } else { "" }
     checks.push(Check {
-        kind: .Overhang, outcome: if hanging <= (p.most_overhang ?? 0.0) { .Passed } else if p.most_overhang.is_some() { .Failed } else { .Warned },
-        parts: name, measured: .Some(hanging), at_least: .None, at_most: .Some(p.most_overhang ?? 0.0), unit: "mm2",
-        text: "faces down within ${plain(OVERHANG_DEGREES)} degrees of level and may need supports. Short bridges count too",
+        kind: .Overhang, outcome: if hanging <= most { .Passed } else if p.most_overhang.is_some() { .Failed } else { .Warned },
+        parts: name, measured: .Some(hanging), at_least: .None, at_most: .Some(most), unit: "mm2",
+        text: "faces down within ${plain(OVERHANG_DEGREES)} degrees of level and may need supports, also for a short bridge. `print` turns the part another way up.$where",
     })
 }
 
-/// Bodies and sealed hollows, told apart by the way that each surface faces
-fn count_bodies(s: cad.Solid) -> (u64, u64) {
+/// Says where something is on a part that lies on the bed, before the part moves to its spot
+fn inside(box: cad.Bounds) -> str {
+    let (size, at) = (box.size(), box.center())
+    "inside ${plain(size.x)} x ${plain(size.y)} x ${plain(size.z)} mm around (${plain(at.x)}, ${plain(at.y)}, ${plain(at.z)})"
+}
+
+/// The box around the faces that `Solid.overhang` counts
+fn overhang_box(s: cad.Solid) -> Option<cad.Bounds> {
+    let level = cad.sin_cos_degrees(OVERHANG_DEGREES).1
+    let found: Option<cad.Bounds> = .None
+    let corners = s.corners()
+    for t in 0..(corners.len() / 3) {
+        let (a, b, c) = (s.points()[corners[3 * t]], s.points()[corners[3 * t + 1]], s.points()[corners[3 * t + 2]])
+        let n = b.minus(a).cross(c.minus(a))
+        let box = cad.Bounds { low: a.low(b).low(c), high: a.high(b).high(c) }
+        if -n.z <= level * n.len() || box.high.z <= TOUCH { continue }
+        found = .Some(if found is .Some(all) { all.join(box) } else { box })
+    }
+    found
+}
+
+/// A closed surface that faces outward
+@derive(Copy) struct Body { volume: f64, box: cad.Bounds }
+
+/// The bodies, and the number of sealed hollows, told apart by the way that each surface faces
+fn surfaces(s: cad.Solid) -> (Vec<Body>, u64) {
     let points = s.points()
     let corners = s.corners()
     let parent: Vec<u64> = [i for i in 0..points.len()]
@@ -186,18 +218,19 @@ fn count_bodies(s: cad.Solid) -> (u64, u64) {
         let b = root(mut parent, corners[if h % 3 == 2 { h - 2 } else { h + 1 }])
         parent[a] = b
     }
-    let volumes: Vec<f64> = [0.0f64 for _ in 0..points.len()]
+    let all: Vec<Body> = [Body { volume: 0.0, box: cad.Bounds { low: p, high: p } } for p in points]
     for t in 0..(corners.len() / 3) {
         let at = root(mut parent, corners[3 * t])
         // measured from a point on the same surface, which keeps the sum accurate far from the origin
         let o = points[at]
-        volumes[at] += points[corners[3 * t]].minus(o).dot(points[corners[3 * t + 1]].minus(o).cross(points[corners[3 * t + 2]].minus(o)))
+        all[at].volume += points[corners[3 * t]].minus(o).dot(points[corners[3 * t + 1]].minus(o).cross(points[corners[3 * t + 2]].minus(o))) / 6.0
+        for h in (3 * t)..(3 * t + 3) { all[at].box = all[at].box.join(all[corners[h]].box) }
     }
-    let bodies: u64 = 0
+    let bodies: Vec<Body> = []
     let hollows: u64 = 0
     for i in 0..points.len() {
         if root(mut parent, i) != i { continue }
-        if volumes[i] < 0.0 { hollows += 1 } else { bodies += 1 }
+        if all[i].volume < 0.0 { hollows += 1 } else { bodies.push(all[i]) }
     }
     (bodies, hollows)
 }

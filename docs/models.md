@@ -52,7 +52,7 @@ the place of the old one.
 | `--json` | Prints a report for programs in place of text |
 
 The exit status is 0 when all is well, 1 when a check failed or a file could not be written, and 2 when a
-value or the command line is wrong. Errors go to stderr.
+value or the command line is wrong. Errors and the list of written files go to stderr, the rest to stdout.
 
 ## The program
 
@@ -111,8 +111,29 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std
 Rename `Sizes` and `block` as you like. `read` and `build` keep their names and signatures, and `fails` must be
 exactly as it is here.
 
-Solids come from the package `cad`, in millimeters and degrees. `blood map --sig 'cad.*'` lists its functions,
-and `examples/bracket/` shows an outline, holes and a chamfer. If you call a step that fails with another kind
+Solids come from the package `cad`, in millimeters and degrees:
+
+| Call | Gives |
+| --- | --- |
+| `cad.box(x, y, z)?` | A box with its lowest corner at the origin. `.Center(cad.v3(x, y, z))` or `.Corner(...)` as a fourth input puts it elsewhere |
+| `cad.cylinder(radius, height)?` | Stands on the origin and rises along z |
+| `cad.cone(bottom_radius, top_radius, height)?` | The same, for a cone or a countersink |
+| `cad.sphere(radius)?`, `cad.torus(ring_radius, tube_radius)?` | Around the origin |
+| `cad.extrude(profile, height)?` | Raises an outline. `examples/bracket/` draws one |
+| `cad.union(a, b)?`, `cad.cut(a, b)?`, `cad.intersect(a, b)?` | Joins, takes `b` out of `a`, or keeps what both share |
+| `cad.chamfer_edge(solid, at, size)?`, `cad.fillet_edge(solid, at, radius)?` | Breaks or rounds the straight edge that passes the point `at` |
+| `solid.moved(cad.Affine.shift(cad.v3(x, y, z)))?` | Moves, turns or mirrors |
+
+A cylinder and a cone take a last input `.{ at: cad.v3(x, y, z), axis: cad.X_AXIS, centered: true }`, where you may leave
+out any of the three. `at` is the middle of the lower face, or of the whole shape with `centered`. A sphere and a torus
+take `.{ at: ... }` for their center. `blood map --sig 'cad.*'` lists everything else.
+
+- Let solids overlap a little before you join them, and let a tool stick out of the solid that it cuts. Faces that only
+  meet leave separate bodies or thin skins.
+- Curves are flat facets on the inside of the true curve, within 0.01 mm. Two round surfaces of the same size can
+  leave tiny ledges between their facets, so start a countersink a little inside of its hole.
+
+If you call a step that fails with another kind
 of error, such as `cad.SketchError`, turn it into one that `build` may give:
 
 ```blood
@@ -159,7 +180,7 @@ for `clearance`. The options and their defaults are:
 | `spot` | in rows | `.Some(cad.v2(x, y))` puts the origin of the part there, from the middle of the bed |
 | `bodies` | `1` | How many separate bodies the part has |
 | `least_contact` | `10.0` | The least area on the bed in mm² |
-| `most_overhang` | none | The largest overhang in mm². With this, too much of it fails. Without, any overhang warns |
+| `most_overhang` | none | The largest overhang in mm². With this, more of it fails. Without, more than 1 mm² warns |
 
 `print` and `place` take a `cad.Affine` that turns and moves, such as `cad.Affine.turn_x(180.0)` or
 `cad.Affine.shift(cad.v3(0.0, 0.0, 10.0))`. `first.then(next)` joins two. A mirrored part is a new solid:
@@ -188,13 +209,14 @@ All checks run before the first file is written, also for all variants. If one f
 | `clearance` | A gap that you asked for, in mm | `gap` ± `within` | fails |
 | `plate-gap` | Gap between the closest parts on a plate, in mm | at least 1 | **only warns**, but fails if they touch |
 | `hollows` | Sealed hollows in a part | 0 | **only warns** |
-| `overhang` | Area above the bed that faces down within 40 degrees of level, in mm² | 0 | **only warns**, but fails above `most_overhang` |
+| `overhang` | Area above the bed that faces down within 40 degrees of level, in mm² | 1 | **only warns**, but fails above `most_overhang` |
 
 `overlap` looks at every pair of parts, without being asked. Contact is fine, and so is an overlap less than 0.001 mm
 deep. Parts that touch on several sides, such as a peg that fills its hole, fail without a number, since contact
 cannot be told from a thin overlap there. Leave a gap.
 
-A failed check names the parts, the measured value and the limit:
+A failed check names the parts, the measured value and the limit, and says where on the part it is. Places on a single part
+count from the origin of the part as it lies on the bed, before it moves to its spot:
 
 ```
   FAIL overlap base, lid: 19.2 mm3 (must be at most 0) of shared material in the finished object, inside 60 x 40 x 0.05 mm around (0, 0, 24.975)
@@ -281,7 +303,9 @@ test "the box and its lid have exact volumes and fit" {
 }
 ```
 
-`blood test mybox` runs it. `made.checks()` has every check.
+`blood test mybox` runs it. Each of `made.parts()` has `id`, `plate`, `size` (with `.x`, `.y` and `.z`, the way it prints),
+`volume` and `triangles`. `made.checks()` has every check. Facets make round parts a little smaller than the exact
+formula, so compare those within a tolerance such as 0.5 percent.
 
 ## In a workspace of your own
 

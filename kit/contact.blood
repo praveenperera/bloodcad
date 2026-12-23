@@ -5,7 +5,7 @@ namespace kit
     /// Proven apart. Zero means that they rest on each other
     Apart { gap: f64 }
     /// They share `volume`, inside of a box
-    Shares { volume: f64, inside: cad.Bounds }
+    Shares { volume: f64, space: cad.Bounds }
     /// They touch, and moving one by `TOUCH` in no direction frees it
     Stuck
 }
@@ -20,7 +20,7 @@ fn meeting(a: cad.Solid, b: cad.Solid) -> Meeting fails { cad.ShapeError } {
         if cad.fit(a, b.moved(cad.Affine.shift(way.unit().times(TOUCH)))?) is .Apart(_) { return .Apart(0.0) }
     } } }
     let .Some(shared) = (try cad.intersect(a, b)).ok() else { return .Stuck }
-    .Shares { volume: shared.volume(), inside: shared.bounds() }
+    .Shares { volume: shared.volume(), space: shared.bounds() }
 }
 
 /// The distance between two boxes along the axis where it is largest, below zero when they meet
@@ -32,9 +32,8 @@ fn box_gap(a: cad.Bounds, b: cad.Bounds) -> f64 {
 /// Two parts that share material, or may do so
 fn shared(kind: CheckKind, move names: Vec<str>, m: Meeting, place: str) -> Check {
     let (measured, text) = match m {
-        .Shares { volume, inside } => {
-            let (size, at) = (inside.size(), inside.center())
-            (Option<f64>.Some(volume), "of shared material $place, inside ${plain(size.x)} x ${plain(size.y)} x ${plain(size.z)} mm around (${plain(at.x)}, ${plain(at.y)}, ${plain(at.z)})")
+        .Shares { volume, space } => {
+            (Option<f64>.Some(volume), "of shared material $place, ${inside(space)}")
         }
         _ => (Option<f64>.None, "they touch on several sides $place, so an overlap cannot be ruled out. Leave a gap between them")
     }
@@ -102,10 +101,14 @@ fn Design.measure(d: Design, c: Clearance) -> Check fails { cad.ShapeError } {
     let pulled = if c.pull.len() > 0.0 { ", with the second part moved by (${plain(c.pull.x)}, ${plain(c.pull.y)}, ${plain(c.pull.z)})" } else { "" }
     let gap = match meeting(sides[0], others[0])? {
         .Apart(gap) => tidy(gap)
-        other => {
-            let failed = shared(.Clearance, names, other, "where ${plain(c.gap)} mm of clearance is wanted$pulled")
-            return failed
+        .Shares { space, .. } => {
+            // shared material is no gap at all, wherever its surfaces are
+            return Check {
+                kind: .Clearance, outcome: .Failed, parts: names, measured: .Some(0.0), at_least: .Some(low), at_most: .Some(high), unit: "mm",
+                text: "wanted ${plain(c.gap)} mm$pulled. They overlap there, ${inside(space)}",
+            }
         }
+        .Stuck => 0.0
     }
     let hint = if gap == 0.0 { ". They touch. If they should rest on each other, give `pull` in the clearance" } else { "" }
     Check {
