@@ -350,12 +350,18 @@ export function check(target: Target, delivery: Delivery, effort: Effort = QUICK
       }
       case "sharp": { const long = sharpLength(solids.get(fact.file)!.triangles, fact.degrees); return say(long <= fact.length, `${n(long)} mm`); }
       case "starts": {
-        const found = startsOf(printed.get(fact.file)!), left = fact.allowed.map((a) => ({ ...a }));
-        const extra = found.filter(({ what, height, length }) => {
-          const place = left.find((a) => a.count > 0 && a.what === what && within(height, a.height) && length <= a.length);
-          if (place) place.count--;
-          return !place;
+        const found = startsOf(printed.get(fact.file)!), allowed = fact.allowed.flatMap((a) => Array.from({ length: a.count }, () => a));
+        const users: (Start | undefined)[] = allowed.map(() => undefined);
+        // whoever holds an allowance makes room if another one fits it too, so their order does not matter
+        const allow = (s: Start, asked: Set<number>): boolean => allowed.some((a, i) => {
+          if (asked.has(i) || a.what !== s.what || !within(s.height, a.height) || s.length > a.length) return false;
+          asked.add(i);
+          const user = users[i];
+          if (user && !allow(user, asked)) return false;
+          users[i] = s;
+          return true;
         });
+        const extra = found.filter((s) => !allow(s, new Set()));
         const said = (places: Start[]) => {
           // the same place often comes back all along a part
           const alike = new Map<string, Start[]>();
