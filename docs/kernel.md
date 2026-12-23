@@ -103,8 +103,8 @@ surface under the number of another face.
 | `nearly-flush` | Faces 1e-3 to 1e-13 mm apart | 6,000 | 0 | 0 | 0 | 0 |
 | `touching` | Contact at a corner, an edge, a face or a curve | 6,000 | 0 | 0 | 0 | 0 |
 | `thin` | Needles, sheets and wedges down to a micron | 6,000 | 0 | 0 | 0 | 0 |
-| `curved` | Round shapes that share an axis, a radius or a center | 6,000 | 0 | 0 | 2 | 0 |
-| `echo` | A shape and its own copy, moved or turned by almost nothing | 6,000 | 0 | 0 | 44 | 0 |
+| `curved` | Round shapes that share an axis, a radius or a center | 6,000 | 0 | 0 | 0 | 0 |
+| `echo` | A shape and its own copy, moved or turned by almost nothing | 6,000 | 0 | 0 | 48 | 0 |
 | `scale` | Tiny and huge shapes, and shapes far from the origin | 6,000 | 0 | 0 | 0 | 0 |
 | `corner` | Blocks that meet in one corner from all sides, against others that miss them by almost nothing | 6,000 | 0 | 0 | 0 | 0 |
 
