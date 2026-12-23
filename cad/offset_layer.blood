@@ -151,23 +151,58 @@ fn Layer.slack(l: Layer) -> f64 {
 
 /// The result without hair-thin crumbs, which two pieces of the layer left between them or at its far side
 ///
-/// A crumb is thinner than the tolerance on average. As a loose part or a bubble in a wall it cannot be
-/// printed. Where nothing thicker is left, the result stays as it is
+/// A crumb is thinner than the tolerance everywhere, and no part or hollow of the solid was that thin there. As
+/// a loose part or a bubble in a wall it cannot be printed. Where nothing thicker is left, the result stays as
+/// it is
 fn Layer.without_crumbs(l: Layer, made: Solid) -> Solid {
     let (shell, count) = made.shells()
     if count <= 1 { return made.clone() }
     let slack = l.slack()
-    let keep: Vec<bool> = []
-    let left: u64 = 0
-    for i in 0..count {
-        let mask = [n == i for n in shell]
-        let part = made.body_part(mask)
-        keep.push(part.volume().abs() > slack * part.area())
-        if keep[i] { left += 1 }
-    }
-    if left == 0 || left == count { return made.clone() }
+    // the parts and hollows that were as thin before
+    let thin: Vec<Bounds> = [part.bounds().grown(l.depth + slack) for part in l.solid.shell_parts() if part.is_thin(slack)]
+    let keep: Vec<bool> = [{
+        let own = part.bounds()
+        !part.is_thin(slack) || thin.any { b => b.holds(own) }
+    } for part in made.shell_parts()]
+    if !keep.contains(false) || !keep.contains(true) { return made.clone() }
     let mask = [keep[n] for n in shell]
     made.body_part(mask)
+}
+
+/// Each shell on its own. A hollow comes out with a negative volume
+fn Solid.shell_parts(s: Solid) -> Vec<Solid> {
+    let (shell, count) = s.shells()
+    if count == 1 { return [s.clone()] }
+    [{
+        let mask = [n == i for n in shell]
+        s.body_part(mask)
+    } for i in 0..count]
+}
+
+/// Whether no ball of this radius that touches the middle of a facet fits into a shell
+fn Solid.is_thin(s: Solid, radius: f64) -> bool {
+    let volume = s.volume()
+    // a shell holds more than this for its surface as soon as most of it is thick
+    if volume.abs() > radius * s.area() { return false }
+    let inward = if volume < 0.0 { 1.0 } else { -1.0 }
+    let tree = s.tree(0.0)
+    let stack: Vec<u64> = []
+    let found: Vec<u64> = []
+    for t in 0..s.triangle_count() {
+        let middle = s.corner(3 * t).plus(s.corner(3 * t + 1)).plus(s.corner(3 * t + 2)).times(1.0 / 3.0)
+        let center = middle.plus(s.normal(t).unit().times(inward * radius))
+        found.clear()
+        tree.collect(Bounds { low: center, high: center }.grown(1.001 * radius), mut stack, mut found)
+        let fits = true
+        for k in found {
+            let gap = point_gap2(center, s.corner(3 * k), s.corner(3 * k + 1), s.corner(3 * k + 2)).sqrt()
+            // through a film the center comes out on the other side
+            let outside = center.minus(s.corner(3 * k)).dot(s.normal(k)) * inward <= 0.0
+            if gap < 0.999 * radius || outside && gap < 1.001 * radius { fits = false; break }
+        }
+        if fits { return false }
+    }
+    true
 }
 
 /// Proves that every corner of a result that is not on the old surface lies at the right distance from it

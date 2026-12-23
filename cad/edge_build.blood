@@ -595,7 +595,11 @@ fn EdgeWork.without_slivers(w: EdgeWork, result: Solid, chains: [EdgeChain]) -> 
     let before = w.solid.shell_count()
     let (shell, count) = result.shells()
     if count <= 1 { return result.clone() }
-    let far: Vec<bool> = Vec.filled(count, false)
+    // a shell with nothing but old corners is a part or a hollow that was there before
+    let old: Set<(u64, u64, u64)> = Set.new()
+    for p in w.solid.points { old.insert(place_key(p)) }
+    let far: Vec<bool> = Vec.filled(count, true)
+    for h in 0..result.corners.len() { if !old.contains(place_key(result.corner(h))) { far[shell[h / 3]] = false } }
     let slack = 4.0 * w.tolerance.chord + LEVEL
     for t in 0..result.triangle_count() {
         // one point away from the edges is enough to know that a shell is no sliver
@@ -609,6 +613,9 @@ fn EdgeWork.without_slivers(w: EdgeWork, result: Solid, chains: [EdgeChain]) -> 
     let keep = [far[i] for i in shell]
     result.body_part(keep)
 }
+
+/// The exact place of a point, to look it up
+fn place_key(p: V3) -> (u64, u64, u64) { ((p.x + 0.0).to_bits(), (p.y + 0.0).to_bits(), (p.z + 0.0).to_bits()) }
 
 /// Whether a point is close to one of the edges that were worked on
 fn EdgeWork.is_beside(w: EdgeWork, p: V3, chains: [EdgeChain], slack: f64) -> bool {

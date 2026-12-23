@@ -48,3 +48,20 @@ test "slanted cuts leave no crumbs with coarse facets" {
     assert slanted_refusals([40.0, 60.0], Tolerance.new(0.05, 8.0)?)? <= 2
     assert slanted_refusals([12.0, 20.0, 35.0, 45.0, 60.0], Tolerance.new(0.2, 15.0)?)? <= 2
 }
+
+test "small parts and hollows that were there before stay" {
+    let small = 0.1
+    let two = union(box(10.0, 10.0, 10.0)?, box(small, small, small, .Center(v3(20.0, 0.0, 0.0)))?)?
+    let shrunk = offset(two, -0.001)?
+    assert shrunk.shell_count() == 2 && near(shrunk.volume(), 9.998 * 9.998 * 9.998 + 0.098 * 0.098 * 0.098, 1e-5)
+    let holed = cut(box(10.0, 10.0, 10.0)?, box(small, small, small, .Center(v3(5.0, 5.0, 5.0)))?)?
+    let grown = offset(holed, 0.001)?
+    assert grown.shell_count() == 2
+    let whole = offset(box(10.0, 10.0, 10.0)?, 0.001)?
+    assert near(whole.volume() - grown.volume(), 0.098 * 0.098 * 0.098, 1e-5)
+    // so close to the round that a coarse tolerance reaches over it
+    let beside = union(box(10.0, 10.0, 10.0)?, box(small, small, small, .Center(v3(-0.2, -0.2, 5.0)))?)?
+    let rounded = fillet(beside, beside.edges_at([v3(0.0, 0.0, 5.0)])?, 1.0, Tolerance.new(0.1, 8.0)?)?
+    let alone = fillet(box(10.0, 10.0, 10.0)?, box(10.0, 10.0, 10.0)?.edges_at([v3(0.0, 0.0, 5.0)])?, 1.0, Tolerance.new(0.1, 8.0)?)?
+    assert rounded.shell_count() == 2 && near(rounded.volume() - alone.volume(), small * small * small, 1e-9)
+}

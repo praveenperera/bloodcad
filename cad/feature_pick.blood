@@ -112,7 +112,10 @@ fn Surface.outward_beside(s: Surface, p: V3) -> Option<V3> {
         .Cylinder { axis, hollow, .. } => (squared(p.minus(axis.through), axis.direction.v), hollow)
         .Cone { axis, degrees, hollow } => {
             let angle = degrees * std.f64.PI / 180.0
-            let away = squared(p.minus(axis.through), axis.direction.v).unit()
+            let from = squared(p.minus(axis.through), axis.direction.v)
+            // the tip points in no direction of its own
+            if from.len() < 1e-9 { return .None }
+            let away = from.unit()
             (away.times(std.f64.cos(angle)).minus(axis.direction.v.times(std.f64.sin(angle))), hollow)
         }
         .Sphere { center, hollow, .. } => (p.minus(center), hollow)
