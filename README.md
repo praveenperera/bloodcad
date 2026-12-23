@@ -153,6 +153,7 @@ To read 3MF, SVG, or PNG files or write STEP files, add `bloodcad/files` the sam
 | `models/ladder/` | All 47 parts of `docs/ladder.md`, from a wall plate to a worm gearbox |
 | `models/channel/` | A 615 mm curved cable channel, split into pieces that fit the bed |
 | `models/crank/` | A crank that pushes a slider, with a check that it does not jam |
+| `models/cardbox/` | A flat box that prints in one piece with its lid, and snaps shut |
 | `models/handle/` | A grip for a file or a scraper, a smooth surface through four ovals |
 | `models/vase/` | A vase with a picture all the way around in a wall of even thickness, which a light inside shows |
 | `stress/` | Stress-tests Booleans and drawings on random hard shapes, plus gears and joints across many sizes |
@@ -227,7 +228,7 @@ To read 3MF, SVG, or PNG files or write STEP files, add `bloodcad/files` the sam
 - Checks that moving parts stay clear of each other in every position, not just
   some of them
 - Pin hinges, hinges that print in place, also between flat bars, snap fits, dovetails,
-  latches, ball joints, lids, bayonets, tongues along bent walls, and pockets for
+  latches, also for lids that open often, ball joints, lids, bayonets, tongues along bent walls, and pockets for
   inserts, nuts and bearings
 - STL export (checked the way a slicer reads it before writing) and OBJ export
 - STEP export with names, colors and places. Faces are flat, so curves are facets

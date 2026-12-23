@@ -30,6 +30,8 @@ pub struct Movement {
     priv held: Vec<PartName>
     priv touching: Vec<(PartName, PartName)>
     priv joined: Vec<(PartName, PartName)>
+    /// Parts with another shape for as long as this movement goes on
+    priv bent: Vec<(PartName, cad.Solid)>
     priv stands: Vec<Standing>
     /// Why nobody looks at how the parts rest
     priv no_rest: Option<str>
@@ -51,7 +53,7 @@ pub fn Design.movement(d: Design, id: str, drive: Drive, options: MovementOption
     if !(options.gap >= 0.0 && options.gap <= cad.REACH && options.climb >= 0.01 && options.climb <= 10.0) { fail problem(.BadModel, id, "the gap of a movement is 0 or more, and `climb` is from 0.01 to 10 mm") }
     let boxes: Map<str, cad.Bounds> = Map.new()
     for p in d.pieces { boxes.insert(p.id.clone(), p.placed.bounds()) }
-    Movement { id: id.clone(), drive, options, boxes, followers: [], held: [], touching: [], joined: [], stands: [], no_rest: .None }
+    Movement { id: id.clone(), drive, options, boxes, followers: [], held: [], touching: [], joined: [], bent: [], stands: [], no_rest: .None }
 }
 
 fn Drive.range(d: Drive) -> (f64, f64) { match d { .Degrees(from, to) | .Millimeters(from, to) => (from, to) } }
@@ -102,6 +104,16 @@ pub fn Movement.touches(mut m: Movement, first: PartName, second: PartName) fail
     m.touching.push((first.clone(), second.clone()))
 }
 
+/// Gives a part another shape for this movement, such as a box whose latch a finger holds open while the lid turns
+///
+/// `shape` is where the part is modeled, such as `Joint.pulled`. A spring that bends keeps its volume, so a shape with more or
+/// less is refused. Nothing here looks at the part at rest: `cad.Joint.check` proves that a latch then stops its lid
+pub fn Movement.bends(mut m: Movement, part: PartName, shape: cad.Solid) fails { Error } {
+    let _ = m.known(part)?
+    if m.bent.any({ b => b.0.is_like(part) }) { fail problem(.BadModel, m.id, "${part.told()} bends in two ways") }
+    m.bent.push((part.clone(), shape.clone()))
+}
+
 /// Says that glue or screws make these parts one. A press fit from `clearance` does that on its own
 pub fn Movement.joins(mut m: Movement, parts: [PartName]) fails { Error } {
     for p in parts { let _ = m.known(p)? }
@@ -127,6 +139,7 @@ pub fn Design.moves(mut d: Design, m: Movement) fails { Error } {
     for n in m.held { named.push(n.clone()) }
     for (a, b) in m.touching { named.push(a.clone()); named.push(b.clone()) }
     for (a, b) in m.joined { named.push(a.clone()); named.push(b.clone()) }
+    for (a, _) in m.bent { named.push(a.clone()) }
     for n in named {
         if d.misnamed(n) is .Some(why) { fail problem(.BadModel, m.id, why) }
         let .Some(at) = n.body else { continue }
@@ -137,6 +150,12 @@ pub fn Design.moves(mut d: Design, m: Movement) fails { Error } {
                 if ways.len() > 1 { fail problem(.BadModel, m.id, "${ways[0]} and ${ways[1]} are the same body, and it moves in two ways. Give all its moves at once") }
             }
         } }
+    }
+    for (n, shape) in m.bent {
+        let bodies = d.bodies_named(n)
+        if bodies.len() != 1 || shape.bodies().len() != 1 { fail problem(.BadModel, m.id, "`bends` takes one body and gives it the shape of one body, and here ${bodies.len()} get that of ${shape.bodies().len()}. Name one body of ${n.id} with `body_at`") }
+        let (before, after) = (bodies[0].solid.volume(), shape.volume())
+        if !((after - before).abs() <= BENT_VOLUME * before) { fail problem(.BadModel, m.id, "${n.told()} has ${plain(before)} mm3, and the shape that `bends` gives it ${plain(after)}. A part that bends keeps its volume") }
     }
     d.movements.push(m.clone())
 }
@@ -157,6 +176,8 @@ fn PartName.is_like(a: PartName, b: PartName) -> bool {
 }
 fn PartName.told(p: PartName) -> str { if p.body is .Some(at) { "${p.id} at ${point_text(at)}" } else { p.id.clone() } }
 
+/// How much the volume of a part may change as it bends, as a share. A model of a bent beam is not exact
+const BENT_VOLUME: f64 = 0.01
 /// How deep in a body the point that names it has to be, in mm. The numbers of the file move the surface by less, so it is in the
 /// same body there
 const WELL_INSIDE: f64 = 0.001

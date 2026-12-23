@@ -54,6 +54,15 @@ test "snap fits from 5 to 200 mm make clean files" {
         let spec = cad.SnapTongueSpec { length, thickness, width, wall, grip, allowed_strain: 0.06 }
         bad.push(joint_faults("tongue of $length", cad.snap_tongue(spec)?.joint)?)
     }
+    // the soft arm of a watch box, and one for a chest
+    for (length, thickness, height, lid, grip) in [(8.0f64, 0.8f64, 6.5f64, 0.8f64, 0.3f64), (60.0, 4.0, 40.0, 6.0, 0.9), (200.0, 10.0, 120.0, 10.0, 0.6)] {
+        for (clearance, lead, tab) in [(0.05f64, 10.0f64, 3.0f64), (0.2, 60.0, 20.0)] {
+            let spec = cad.SnapLatchSpec {
+                length, thickness, height: height + 3.0, lid, grip, clearance, lead, tab, allowed_strain: 0.02, modulus: 2000.0, least_force: 0.1, most_force: 100.0,
+            }
+            bad.push(joint_faults("arm of $length, lead $lead", cad.snap_latch(spec)?.joint)?)
+        }
+    }
     for (diameter, height, grip) in [(5.0f64, 8.0f64, 0.3f64), (60.0, 20.0, 1.0), (200.0, 40.0, 3.0)] {
         let spec = cad.SnapRingSpec { diameter, height, grip, allowed_strain: 0.3 }
         bad.push(joint_faults("ring of $diameter", cad.snap_ring(spec)?, diameter < 10.0)?)

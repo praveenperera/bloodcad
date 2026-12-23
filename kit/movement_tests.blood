@@ -238,6 +238,43 @@ test "the bodies of a part that prints in one piece move against each other" {
     }
 }
 
+/// A block beside a slider that a spring arm stops. `out` is how far the arm is out of its way
+fn catch_block(out: f64) -> cad.Solid fails { cad.ShapeError } {
+    cad.union(walls((-20.0, 20.0), (0.0, 10.0), (0.0, 5.0))?, walls((10.0, 12.0), (-4.0 + out, 0.5), (0.0, 5.0))?)?
+}
+
+test "a part bends out of the way for one movement, and keeps its volume" {
+    provide { std.tasks.PoolTasks } {
+        let design = Design.new(Printer.unmeasured())
+        let block = design.part("block", catch_block(0.0)?)?
+        let slider = design.part("slider", walls((-10.0, 0.0), (-13.0, -3.0), (0.0, 5.0))?)?
+        let sliding = design.movement("sliding", .Millimeters(0.0, 30.0))?
+        sliding.holds(block)?
+        sliding.holds(slider)?
+        sliding.moves(slider, [.Slide { along: cad.X_AXIS, ratio: 1.0 }])?
+        let bent = sliding.clone()
+        bent.bends(block, catch_block(1.5)?)?
+        // the shorter arm lacks 15 mm3 of 2040, which is less than 1 percent, and a shape without the arm 40
+        let bare = sliding.clone()
+        bare.bends(block, walls((-20.0, 20.0), (0.0, 10.0), (0.0, 5.0))?)?
+        assert not_moving(design, bare).contains("block has 2040 mm3, and the shape that `bends` gives it 2000. A part that bends keeps its volume")
+        let twice = bent.clone()
+        assert (try { twice.bends(block, catch_block(1.0)?)?; "" } catch { Error { reason, .. } => reason.clone(), _ => ? }) == "block bends in two ways"
+        let split = sliding.clone()
+        split.bends(block, cad.union(catch_block(0.0)?, walls((40.0, 41.0), (0.0, 1.0), (0.0, 5.0))?)?)?
+        assert not_moving(design, split).contains("here 1 get that of 2")
+
+        let stopped = design.clone()
+        stopped.moves(sliding)?
+        // the arm reaches 1 mm into the way of the slider, whose front starts 10 mm in front of it
+        let met = of_kind(checks_of(stopped)?, .Movement)[0].clone()
+        assert met.outcome == .Failed && met.text.contains("They first meet at 10.0 mm")
+        design.moves(bent)?
+        let free = of_kind(checks_of(design)?, .Movement)[0].clone()
+        assert free.outcome == .Passed && free.measured == .Some(0.5) && free.text.ends_with("block has the shape here that `bends` gives it")
+    }
+}
+
 test "a movement that says too little or the wrong things is refused" {
     let (design, sweep, parts) = sweeper(8.0, .{})?
     assert not_moving(design, sweep).contains("with `holds`")

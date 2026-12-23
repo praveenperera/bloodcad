@@ -617,6 +617,7 @@ with 0 at the modeled position. Each `check` then reports two things:
 | `follows(part, { value => ... })` | Any other path. The function returns the `cad.Affine` moving the part from its modeled position to its position at `value` |
 | `holds(part)` | Keeps the part fixed in place, such as a table under a base or screws. At least one part needs it |
 | `joins([a, b])` | Glue or screws rigidly join these parts, so they must move together. A `.Press` fit or negative `clearance` gap does this automatically. The list takes its parts, so pass `a.clone()` for one that you use again |
+| `bends(part, shape)` | The part has this shape during the movement, such as a box while a finger holds its [latch](joints.md#snap_latch) open |
 | `touches(a, b)` | These two are modeled without a gap between them, or slip in a press fit. They may overlap by up to 0.05 mm, or as far as a press fit allows. `check` samples them every 0.4 mm of relative motion, or less often on paths longer than 288 mm, and reports the step size |
 | `stands("standing", cad.Y_AXIS)` | An orientation in which the object is used, given by its upward direction. Add one per orientation. Without any, it stands as modeled |
 | `skips_rest("reason")` | Skips `rest` and warns with the reason. It cannot fail, so it takes no `?` |
@@ -631,6 +632,18 @@ inside it, in its assembled position:
 folding.holds(hinge.body_at(cad.v3(-20.0, 0.0, 2.0)))?
 folding.moves(hinge.body_at(cad.v3(20.0, 0.0, 2.0)), [.Turn { around: axis, ratio: 1.0 }])?
 ```
+
+A latch is in the way of its lid until a finger pulls it aside. `bends` gives a part another shape for one movement, here the box
+with its arm pulled out, as `cad.Joint.pulled` returns it:
+
+```blood
+opening.holds(box.body_at(in_box))?
+opening.bends(box.body_at(in_box), whole.pulled())?
+opening.moves(box.body_at(in_lid), [.Turn { around: axis, ratio: 1.0 }])?
+```
+
+The shape has to keep the volume of the part. The movement then does not see the part at rest, so call `check` of the joint in
+your model as well: it proves that the latch keeps the lid shut. `models/cardbox` does both.
 
 `export` also renders the object at the ends of each movement (or in the middle of a full turn), as
 `pictures/moves/turning-end.png`. `models/crank` is a complete example: a crank that pushes a slider.

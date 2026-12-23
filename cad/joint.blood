@@ -12,6 +12,8 @@ namespace cad
     NoHold { overlap: f64, least: f64 }
     /// The material has to stretch by more than the caller allows. Both are shares, so 0.02 is 2 percent
     TooMuchStrain { strain: f64, allowed: f64 }
+    /// A latch takes less or more force in N to open than the caller allows
+    WrongForce { force: f64, least: f64, most: f64 }
 }
 
 /// Why the check of a joint failed
@@ -24,6 +26,8 @@ namespace cad
     Tight { gap: f64 }
     /// The second half slips out along the hold with this number
     Slips { hold: u64 }
+    /// A latch lets go: it does not stop the second half before the drive is back at `value`
+    Unlatched { value: f64 }
 }
 
 /// Thinnest wall of a joint, which is two lines of a 0.4 mm nozzle
@@ -93,6 +97,7 @@ pub struct Joint {
     priv forced: Option<JointForced> = .None
     // the second half stays pressed into the first one, as an insert does
     priv pressed: bool = false
+    priv latched: Option<JointLatched> = .None
     /// The share by which the material stretches on the way in, for a part that bends
     pub strain: Option<f64> = .None
     /// How the second half moves once it is in place
@@ -126,6 +131,9 @@ fn Joint.changed(j: Joint, first: bool, with: Solid, how: Operation) -> Joint fa
         let bent = joint_bent(half, if first { f.first.clone() } else { f.second.clone() }, with, how)?
         new.forced = .Some(if first { JointForced { first: bent, second: f.second.clone() } } else { JointForced { first: f.first.clone(), second: bent } })
     }
+    if first { if j.latched is .Some(l) {
+        new.latched = .Some(JointLatched { pulled: joint_bent(j.first, l.pulled, with, how)?, latches: l.latches.clone() })
+    } }
     // a half with something on one side no longer looks the same after a part of a turn
     if j.travel is .Some(t) { new.travel = .Some(JointTravel { repeats: .None, ..t.clone() }) }
     new
@@ -151,7 +159,7 @@ fn joint_bent(half: Solid, bent: Solid, with: Solid, how: Operation) -> Solid fa
 
 /// The joint in motion, with the parts `first`, `second` and `extra`
 ///
-/// Add your own parts to see whether they stay clear too
+/// Add your own parts to see whether they stay clear too. A latch is at rest here, and in the way of its lid
 pub fn Joint.motion(j: Joint, travel: JointTravel) -> Motion fails { ShapeError, MotionError } {
     joint_motion(j.first, j.second, j.extra, travel)?
 }
@@ -163,7 +171,8 @@ fn joint_motion(first: Solid, second: Solid, extra: Option<JointExtra>, t: Joint
 
 /// Proves that the halves go together, move through their range with their clearance, and hold each other
 ///
-/// Halves that bend, stretch or melt on the way in only have to pass. This takes seconds
+/// Halves that bend, stretch or melt on the way in only have to pass. A latch is pulled out while the second half moves, and at
+/// rest in the end. This takes seconds
 pub fn Joint.check(j: Joint) fails { ShapeError, MotionError, JointFault } {
     let step: u64 = 0
     for t in j.way_in {
@@ -182,9 +191,10 @@ pub fn Joint.check(j: Joint) fails { ShapeError, MotionError, JointFault } {
     } }
     if j.travel is .Some(t) {
         let end = if t.repeats is .Some(r) { t.from + r } else { t.to }
-        let m = j.motion(JointTravel { place: t.place, from: t.from, to: end, moves: t.moves.clone() })?
+        let m = joint_motion(j.pulled(), j.second, j.extra, JointTravel { place: t.place, from: t.from, to: end, moves: t.moves.clone() })?
         let value = m.first_fault(j.clearance)?
         if value is .Some(value) { fail JointFault.Jams { value } }
+        if j.latched is .Some(l) { j.check_latches(l, t)? }
     } else if !j.pressed {
         // the way in only shows forced halves in their bent shape
         let gap = match fit(j.first, j.second.moved(j.place.map())?) {

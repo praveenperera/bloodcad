@@ -57,6 +57,7 @@ of this repository. Errors of the compiler are in [blood.md](blood.md).
 | `JointError.TooSmall`, `JointError.TooLarge` | The message names the size of the joint, and the least or most that works |
 | `LapError.X` | A tongue along a wall does not fit there. The message names the place, and see [joints.md](joints.md#a-tongue-along-a-bent-wall) |
 | `JointError.TooMuchStrain` | The snap fit would break. Make its beam longer or thinner, or let it grip less |
+| `JointError.WrongForce` | A `snap_latch` that no finger opens, or that opens on its own. A longer arm takes less force, and a thicker one more. If the force is right for you, change `least_force` or `most_force` |
 | `JointFault.X` | The halves do not go together, move or hold, often because your own part is in the way. See [joints.md](joints.md#what-is-checked) |
 | `SimplifyError.Unproven` | `with_fewer_triangles` could not prove that the surface stays within your allowed distance. Try another distance, or keep the solid as is |
 

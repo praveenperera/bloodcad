@@ -39,10 +39,10 @@
 | Letters, numbers and signs | [text.md](text.md), `models/nameplate/` |
 | Letters, grips, textures and pictures on curved faces, also all around a vase | [surface-detail.md](surface-detail.md), `models/vase/` |
 | Two or more colors in one part | [models.md](models.md#several-filaments), `models/nameplate/` with `lettering=inlaid` |
-| Hinges, also between the flat bars of a clamp, snap fits, slides, latches, ball joints, lids with threads, and pockets for nuts, inserts and bearings | [joints.md](joints.md) |
+| Hinges, also between the flat bars of a clamp, snap fits, latches for lids that open often, slides, ball joints, lids with threads, and pockets for nuts, inserts and bearings | [joints.md](joints.md) |
 | Gears, racks and worms, mates that place parts, and movements in a test | [mechanisms.md](mechanisms.md) |
 | Step drives, also known as Geneva drives, which turn a wheel by even steps | [mechanisms.md](mechanisms.md#step-drives) |
-| Whole parts to copy from | `models/ladder/`, `models/starter/`, `models/crank/`, `models/handle/`, `models/vase/`, `examples/bassinet/` |
+| Whole parts to copy from | `models/ladder/`, `models/starter/`, `models/crank/`, `models/cardbox/`, `models/handle/`, `models/vase/`, `examples/bassinet/` |
 | Logos and parts from SVG, DXF, STL, OBJ or 3MF files | [README](../README.md#print) |
 | A model from a scan app or a 3D generator, as a GLB file | [inspect.md](inspect.md#models-from-scan-apps-and-3d-generators) |
 | Pictures: other sides, cuts, zoom, marks | [pictures.md](pictures.md) |
