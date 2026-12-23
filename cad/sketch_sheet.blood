@@ -25,7 +25,7 @@ fn sketch_gather(parts: [Solid]) -> Solid {
         for c in s.corners { corners.push(first_point + c) }
         for h in s.pair { pair.push(first_side + h) }
     }
-    Solid { points, corners, pair }
+    Solid.from_sides(points, corners, pair)
 }
 
 /// Straight prism on the x-y plane, one separate body per profile
