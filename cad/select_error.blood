@@ -18,6 +18,8 @@ namespace cad
     Empty
     /// A hole wider than the repair may close
     HoleTooLarge
+    /// Holes whose covers could change the volume by more than the repair may leave open
+    UncertainVolume
     /// An edge where three or more triangles meet without enclosing separate bodies
     BranchingEdge
     /// A surface with one side only, like a twisted band

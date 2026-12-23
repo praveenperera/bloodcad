@@ -95,11 +95,31 @@ It closes holes up to 10 mm wide and drops only pieces without volume, unless
 `RepairOptions` say otherwise. If the result would still be open, inside out or pass
 through itself, the repair fails.
 
-12,000 solids with shaken points, turned, doubled and up to two missing triangles were
-repaired and judged by `check`. Two were refused, both boxes without two of their twelve
-triangles. A third box like that came back closed, but with 17% less volume, because a
-cover over a corner cannot know what was there. All others got the right volume. So look
-at `holes` in the report when a file had wide ones.
+The cover of a hole is a guess. `volume_doubt` in the report estimates how far apart the
+volumes are that fit the hole: every way to span the points of its rim, the faces
+around it drawn on until they meet, and a tube to another hole as wide as the larger of the
+two. When all holes together leave open more than 1% of the volume, the repair fails with
+`UncertainVolume`. `RepairOptions.largest_doubt` changes that share, and
+`std.f64.INFINITY` always gives the solid with its report.
+
+A missing triangle, a missing face between parallel walls and a small hole in a round
+wall pass. A box without two triangles over an edge, a lost corner, the lost tip of a cone
+or ridge of a roof and the lost wall of a bore are refused.
+
+The check would rather refuse too much. Tapered walls without their flat end are refused,
+as they may have run on to a tip. So are some parts with a hole on each of two sides, as
+a bore may have joined them. Of 3,000 solids that lost two triangles, one in six was
+refused although the repair was right. Raise `largest_doubt` when you know what was there.
+
+It is no proof that the volume is right. In 12,000 solids that lost triangles at random no
+repair passed with an error over 1%, but some losses leave no trace in what remains:
+
+- A pin that stood on a missing face, or a pocket behind it, is gone without a word
+- A ring of which exactly half or one straight piece is left becomes a bar
+- A bore that was wider inside than at both ends counts as one of the wider end
+- A bore with only three walls is missed when the faces around it slope up to its ends
+
+So look at `holes` in the report when a file had wide ones.
 
 ## Colors
 

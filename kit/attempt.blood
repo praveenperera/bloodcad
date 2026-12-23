@@ -158,6 +158,7 @@ fn attempt(chosen: Chosen, printer: Printer) -> Attempt needs { Builder } {
         cad.InspectError.OnSurface => .Stopped(told(cad.InspectError.OnSurface))
         cad.InspectError.Empty => .Stopped(told(cad.InspectError.Empty))
         cad.InspectError.HoleTooLarge => .Stopped(told(cad.InspectError.HoleTooLarge))
+        cad.InspectError.UncertainVolume => .Stopped(told(cad.InspectError.UncertainVolume))
         cad.InspectError.BranchingEdge => .Stopped(told(cad.InspectError.BranchingEdge))
         cad.InspectError.OneSided => .Stopped(told(cad.InspectError.OneSided))
         cad.InspectError.CrossesItself => .Stopped(told(cad.InspectError.CrossesItself))

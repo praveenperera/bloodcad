@@ -1,0 +1,261 @@
+namespace cad
+
+/// The triangles of a solid without those around the corner at `p`
+fn without_corner(s: Solid, p: V3) -> Mesh fails { ShapeError } {
+    repair_input(s, [t for t in 0..s.triangle_count() if s.triangle(t).any { q => q.minus(p).len() < 1e-9 }], [])?
+}
+
+test "a box without two triangles over an edge is refused, or repaired with its doubt" {
+    let s = box(4.0, 5.0, 6.0)?
+    let whole_volume = 120.0
+    let refused: u64 = 0
+    for a in 0..12u64 { for b in 0..a {
+        let m = repair_input(s, [a, b], [])?
+        let r = try m.repair(.{ largest_doubt: std.f64.INFINITY, largest_hole: 100.0 })
+        match move r {
+            // a cover that uses the wrong diagonal can run into the rest of the box
+            .Err(e) => { assert e == .CrossesItself }
+            .Ok(r) => {
+                let off = (r.solid.volume() - whole_volume).abs()
+                assert whole(r) && off <= r.report.volume_doubt + 1e-9
+                let strict = try m.repair(.{ largest_hole: 100.0 })
+                if r.report.volume_doubt < 1e-9 {
+                    assert strict.ok() is .Some(_) && off < 1e-9
+                } else {
+                    // the two covers of four corners differ by a sixth of the box
+                    assert near(r.report.volume_doubt, 20.0, 1e-9) && strict.err() == .Some(InspectError.UncertainVolume)
+                    refused += 1
+                }
+            }
+        }
+    } }
+    assert refused > 0
+}
+
+test "a lost corner is told from a lost face" {
+    let s = cube(4.0, 0.0, 0.0, 0.0)?
+    let turn = Affine.turn(28.0, Axis { direction: Direction.new(v3(3.0, 1.0, 2.0))? }).then(Affine.shift(v3(200.0, 90.0, 7.0)))
+    let corner = turn.point(v3(2.0, 2.0, 2.0))
+    let m = without_corner(s.moved(turn)?, corner)?
+    let r = m.repair(.{ largest_doubt: 1.0 })?
+    // nothing beyond the corner is missing, so the doubt holds the whole error
+    assert whole(r) && r.report.volume_doubt >= 64.0 - r.solid.volume() - 1e-6 && r.solid.volume() < 60.0
+    assert (try m.repair()).err() == .Some(InspectError.UncertainVolume)
+    // a whole face between parallel walls, and one triangle of a face, leave no doubt
+    for skip in [[0u64, 1], [4, 5]] {
+        let r = repair_input(s, skip.to_vec(), [])?.repair()?
+        assert whole(r) && near(r.solid.volume(), 64.0, 1e-9) && r.report.volume_doubt < 1e-9
+    }
+    // neither does one face of a tetrahedron, whose other faces meet behind it
+    let p = [v3(0.0, 0.0, 0.0), v3(3.0, 0.0, 0.0), v3(0.0, 3.0, 0.0), v3(0.0, 0.0, 3.0)]
+    let sharp = Mesh.from_places([[p[0], p[2], p[1]], [p[0], p[1], p[3]], [p[0], p[3], p[2]]])?.repair()?
+    assert whole(sharp) && near(sharp.solid.volume(), 4.5, 1e-9) && sharp.report.volume_doubt < 1e-9
+}
+
+test "the doubt of a hole in a round wall holds what is missing" {
+    let ball = sphere(5.0)?
+    for reach in [0.8f64, 1.5, 2.5] {
+        let gap = [t for t in 0..ball.triangle_count() if ball.corner(3 * t).minus(v3(5.0, 0.0, 0.0)).len() < reach]
+        let r = repair_input(ball, gap, [])?.repair(.{ largest_doubt: 1.0 })?
+        let missing = ball.volume() - r.solid.volume()
+        assert whole(r) && missing > 0.0 && missing <= r.report.volume_doubt && r.report.volume_doubt < 0.1 * ball.volume()
+        // doubt in proportion: a small hole passes, and a wide one does not
+        let strict = try repair_input(ball, gap, [])?.repair()
+        assert (strict.err() == .Some(InspectError.UncertainVolume)) == (r.report.volume_doubt > 0.01 * r.solid.volume())
+    }
+    for bad in [-0.1f64, std.f64.NAN] { assert (try ball.to_mesh().repair(.{ largest_doubt: bad })).err() == .Some(InspectError.BadNumber) }
+}
+
+test "the wall of a lost bore and a gap in a ring are not covered in silence" {
+    let bore = cylinder(1.5, 9.0, .{ centered: true })?
+    let plate = cut(centered(8.0, 8.0, 3.0)?, bore)?
+    let wall = plate.topology()?.find_face(face_finder().cylinder())?.triangles().to_vec()
+    let m = repair_input(plate, wall, [])?
+    assert (try m.repair()).err() == .Some(InspectError.UncertainVolume)
+    let r = m.repair(.{ largest_doubt: 1.0 })?
+    // the bore is a prism of 3 mm between two equal holes
+    assert whole(r) && near(r.solid.volume(), 192.0, 1e-9) && near(r.report.volume_doubt, 192.0 - plate.volume(), 1e-6)
+    assert r.report.holes.len() == 2 && near(r.report.holes[0].volume_doubt, r.report.holes[1].volume_doubt, 1e-9)
+    let ring = torus(5.0, 1.0)?
+    let gap = [t for t in 0..ring.triangle_count() if ring.triangle(t).all { p => p.x > 0.0 && p.y.abs() < 1.6 }]
+    assert (try repair_input(ring, gap, [])?.repair()).err() == .Some(InspectError.UncertainVolume)
+    // an open box without top and bottom has no room for a tube, which would lie on its walls
+    let s = box(4.0, 4.0, 5.0)?
+    let ends = [t for t in 0..12u64 if s.normal(t).unit().z.abs() > 0.5]
+    let closed = repair_input(s, ends, [])?.repair()?
+    assert whole(closed) && near(closed.solid.volume(), 80.0, 1e-9) && closed.report.volume_doubt < 1e-9
+}
+
+test "a tapered or leaning bore without its wall is refused" {
+    let block = centered(8.0, 8.0, 3.0)?
+    for (narrow, lean) in [(0.5f64, 0.0f64), (0.2, 0.0), (1.4, 25.0)] {
+        let turn = Affine.turn(lean, Axis { direction: Direction.new(v3(1.0, 0.0, 0.0))? })
+        let plate = cut(block, cone(narrow, 1.5, 6.0, .{ centered: true })?.moved(turn)?)?
+        // the faces of the block are square to the axes, and the wall is not where it is round or leans
+        let wall = [t for t in 0..plate.triangle_count() if !square_to_axis(plate.normal(t).unit())]
+        let m = repair_input(plate, wall, [])?
+        assert (try m.repair()).err() == .Some(InspectError.UncertainVolume)
+        let r = m.repair(.{ largest_doubt: 1.0 })?
+        // the doubt holds the whole bore
+        assert whole(r) && near(r.solid.volume(), 192.0, 1e-9) && r.report.volume_doubt >= 192.0 - plate.volume() - 1e-6
+    }
+}
+
+fn square_to_axis(n: V3) -> bool { [n.x, n.y, n.z].any({ v => v.abs() > 1.0 - 1e-6 }) }
+
+test "a cone without its tip is refused, however far away the tip is" {
+    for height in [4.0f64, 8.0, 20.0, 100.0] {
+        let whole_cone = cone(2.0, 0.0, height)?
+        let tip = v3(0.0, 0.0, height)
+        let places: Vec<[V3; 3]> = []
+        for t in 0..whole_cone.triangle_count() {
+            let p = whole_cone.triangle(t)
+            let k = [i for i in 0..3u64 if p[i].minus(tip).len() < 1e-9]
+            if k.is_empty() {
+                places.push(p)
+                continue
+            }
+            // the lower half of the wall stays
+            let (a, z) = (p[(k[0] + 1) % 3], p[(k[0] + 2) % 3])
+            let (up, down) = (a.plus(tip).times(0.5), z.plus(tip).times(0.5))
+            places.push([a, z, down])
+            places.push([a, down, up])
+        }
+        let m = Mesh.from_places(places)?
+        assert (try m.repair()).err() == .Some(InspectError.UncertainVolume)
+        let r = m.repair(.{ largest_doubt: 1.0 })?
+        // the upper half of a cone holds an eighth of its volume
+        assert whole(r) && near(r.solid.volume(), 0.875 * whole_cone.volume(), 1e-6 * whole_cone.volume())
+        assert near(r.report.volume_doubt, 0.125 * whole_cone.volume(), 1e-6 * whole_cone.volume())
+    }
+}
+
+test "a bore through a lip is refused without its wall, whichever way the lip slopes" {
+    let n: u64 = 48
+    // the lip runs around part of the bore or all of it
+    for (part, lift) in [(16u64, 1.2f64), (48, 1.2), (48, 6.0), (48, -4.0)] {
+        let kept: Vec<[V3; 3]> = []
+        let wall: Vec<[V3; 3]> = []
+        for i in 0..n {
+            let k = (i + 1) % n
+            let (low, next_low) = (around(n, 1.0, 0.0, i), around(n, 1.0, 0.0, k))
+            let top = around(n, 1.0, if i < part { 10.0 + lift } else { 10.0 }, i)
+            let next_top = around(n, 1.0, if k < part { 10.0 + lift } else { 10.0 }, k)
+            let (out_low, out_next) = (around(n, 3.0, 0.0, i), around(n, 3.0, 0.0, k))
+            let (out_top, out_next_top) = (around(n, 3.0, 10.0, i), around(n, 3.0, 10.0, k))
+            for t in [[out_top, out_next_top, next_top], [out_top, next_top, top], [out_low, next_low, out_next]] { kept.push(t) }
+            for t in [[out_low, low, next_low], [out_low, out_next, out_next_top], [out_low, out_next_top, out_top]] { kept.push(t) }
+            wall.push([low, top, next_top])
+            wall.push([low, next_top, next_low])
+        }
+        let all = kept.clone()
+        for t in wall { all.push(t) }
+        let sound = Mesh.from_places(all)?.to_solid()?
+        let m = Mesh.from_places(kept)?
+        assert (try m.repair()).err() == .Some(InspectError.UncertainVolume)
+        let r = m.repair(.{ largest_doubt: 1.0 })?
+        let bore = r.solid.volume() - sound.volume()
+        // about 10 mm of a bore with a radius of 1 mm
+        assert whole(r) && bore > 15.0 && r.report.volume_doubt >= bore - 1e-6
+    }
+}
+
+fn around(n: u64, r: f64, z: f64, i: u64) -> V3 {
+    let (y, x) = sin_cos_degrees(360.0 * i.to_f64() / n.to_f64())
+    v3(r * x, r * y, z)
+}
+
+test "a ring is not closed as a bar in silence" {
+    let ring = torus(5.0, 1.0)?
+    // a gap of 90 degrees, and one of about 270
+    for quarter in [true, false] {
+        let gap = [t for t in 0..ring.triangle_count() if ring.triangle(t).all { p => p.x > -1e-9 && p.y > -1e-9 } == quarter]
+        let m = repair_input(ring, gap, [])?
+        assert (try m.repair()).err() == .Some(InspectError.UncertainVolume)
+        let r = m.repair(.{ largest_doubt: 10.0 })?
+        assert whole(r) && r.solid.volume() < 0.8 * ring.volume()
+    }
+}
+
+test "a cone without its tip is refused with a ragged rim, and as a file rounds it" {
+    let n: u64 = 48
+    let far = Affine.turn_x(33.0).then(Affine.shift(v3(100.0, 70.0, 30.0)))
+    for tooth in [false, true] { for file in [false, true] {
+        let places: Vec<[V3; 3]> = []
+        for i in 0..n {
+            places.push([ORIGIN, around(n, 2.0, 0.0, i + 1), around(n, 2.0, 0.0, i)])
+            for (k, low, high) in [(0u64, 0.0f64, 0.48f64), (1, 0.48, 0.5)] {
+                let (a, z) = (around(n, 2.0 * (1.0 - low), 8.0 * low, i), around(n, 2.0 * (1.0 - low), 8.0 * low, i + 1))
+                let (up, next_up) = (around(n, 2.0 * (1.0 - high), 8.0 * high, i), around(n, 2.0 * (1.0 - high), 8.0 * high, i + 1))
+                // one triangle hangs over the hole when three beside it are gone
+                if !(tooth && k == 1 && i < 2) { places.push([a, z, next_up]) }
+                if !(tooth && k == 1 && i == 1) { places.push([a, next_up, up]) }
+            }
+        }
+        if file { places = [[as_single(far.point(t[0])), as_single(far.point(t[1])), as_single(far.point(t[2]))] for t in places] }
+        let m = Mesh.from_places(places)?
+        assert (try m.repair()).err() == .Some(InspectError.UncertainVolume)
+        let r = m.repair(.{ largest_doubt: 1.0 })?
+        // the whole cone has 33.4147 mm3, and the tip an eighth of it
+        assert whole(r) && near(r.solid.volume(), 29.2379, 0.01) && r.report.volume_doubt > 4.17 && r.report.volume_doubt < 4.6
+    } }
+}
+
+/// A place as a binary STL file holds it
+fn as_single(p: V3) -> V3 { v3(p.x.to_f32().to_f64(), p.y.to_f32().to_f64(), p.z.to_f32().to_f64()) }
+
+test "the doubt of a lost ridge is the whole roof above the cut" {
+    // a house of 10 x 9 mm with walls of 10 mm and a roof of 45 degrees, cut where the roof is 2.6 mm wide
+    let s = [(0.0f64, 0.0f64), (10.0, 0.0), (10.0, 10.0), (6.3, 13.7), (3.7, 13.7), (0.0, 10.0)]
+    let places: Vec<[V3; 3]> = []
+    for i in 0..6u64 {
+        let (a, z) = (s[i], s[(i + 1) % 6])
+        if i > 0 && i < 5 {
+            places.push([ORIGIN, v3(a.0, 0.0, a.1), v3(z.0, 0.0, z.1)])
+            places.push([v3(0.0, 9.0, 0.0), v3(z.0, 9.0, z.1), v3(a.0, 9.0, a.1)])
+        }
+        if i == 3 { continue }
+        places.push([v3(a.0, 0.0, a.1), v3(a.0, 9.0, a.1), v3(z.0, 9.0, z.1)])
+        places.push([v3(a.0, 0.0, a.1), v3(z.0, 9.0, z.1), v3(z.0, 0.0, z.1)])
+    }
+    let m = Mesh.from_places(places)?
+    assert (try m.repair()).err() == .Some(InspectError.UncertainVolume)
+    let r = m.repair(.{ largest_doubt: 0.02 })?
+    // 2.6 x 1.3 / 2 x 9
+    assert whole(r) && near(r.solid.volume(), 1109.79, 1e-6) && near(r.report.volume_doubt, 15.21, 1e-6)
+}
+
+test "stepped and bent bores count in full" {
+    let wide = cylinder(2.0, 19.0, .{ at: v3(0.0, 0.0, -8.0) })?
+    let narrow = cylinder(0.5, 40.0, .{ at: v3(0.0, 0.0, -20.0) })?
+    let stepped = cut(cut(centered(25.0, 25.0, 20.0)?, wide)?, narrow)?
+    let ends = [t for t in 0..stepped.triangle_count() if stepped.triangle(t).any({ p => p.z.abs() > 9.9999 }) && square_to_axis(stepped.normal(t).unit())]
+    let left: Vec<[V3; 3]> = [stepped.triangle(t) for t in ends]
+    let m = Mesh.from_places(left)?
+    assert (try m.repair()).err() == .Some(InspectError.UncertainVolume)
+    let r = m.repair(.{ largest_doubt: 1.0 })?
+    assert whole(r) && near(r.solid.volume(), 12500.0, 1e-6) && r.report.volume_doubt > 12500.0 - stepped.volume()
+    // a square bore of 1.5 mm that comes in from the top, turns once and leaves at the side
+    let down = box(1.5, 1.5, 9.0, .Corner(v3(-0.75, -0.75, -0.75)))?
+    let along = box(9.0, 1.5, 1.5, .Corner(v3(-0.75, -0.75, -0.75)))?
+    let block = box(9.0, 34.0, 9.0, .Corner(v3(-1.0, -17.0, -1.0)))?
+    let bent = cut(cut(block, down)?, along)?
+    let kept: Vec<[V3; 3]> = []
+    for t in 0..bent.triangle_count() {
+        let p = bent.triangle(t)
+        // the faces of the block stay
+        let outside = [-1.0f64, 8.0].any({ g => p.all({ q => near(q.x, g, 1e-7) }) || p.all({ q => near(q.z, g, 1e-7) }) }) || p.all({ q => near(q.y.abs(), 17.0, 1e-7) })
+        if outside { kept.push(p) }
+    }
+    let r = Mesh.from_places(kept)?.repair(.{ largest_doubt: 1.0 })?
+    assert whole(r) && near(r.solid.volume(), 2754.0, 1e-6) && near(r.report.volume_doubt, 2754.0 - bent.volume(), 1e-6)
+    assert (try Mesh.from_places(kept)?.repair()).err() == .Some(InspectError.UncertainVolume)
+}
+
+test "a flat hole passes when no doubt is allowed" {
+    let s = box(4.0, 5.0, 6.0)?.moved(Affine.turn_x(33.0).then(Affine.turn_z(21.0)))?
+    for skip in 0..12u64 {
+        let r = repair_input(s, [skip], [])?.repair(.{ largest_doubt: 0.0 })?
+        assert whole(r) && near(r.solid.volume(), 120.0, 1e-9)
+    }
+}
