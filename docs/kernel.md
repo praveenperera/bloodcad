@@ -267,10 +267,10 @@ none was wrong. 3 shadows were refused with `Unclear`, all of two copies of one 
   searches everywhere, and refuses such bodies before it writes the file
 - **Many cuts one after the other** still copy the part each time, 0.1 to 0.2 seconds for a
   million triangles. Use one `cut_all` with all tools when no cut depends on the one before. It
-  takes a quarter to half of the time
+  takes a fifth to two fifths of the time
 - **A face at an angle with thousands of narrow strips around it is slow to cut.** A bore
-  through an upright cylinder with 10,000 strips takes 0.3 seconds, and through one that is turned
-  every way about 5 seconds. The normal tolerances give a few hundred strips
+  through an upright cylinder with 10,000 strips takes 0.2 seconds, and through one that is turned
+  every way about 4 seconds. The normal tolerances give a few hundred strips
 
 ## Speed
 
@@ -287,15 +287,15 @@ Large parts, as processor time on one core:
 | --- | ---: | ---: |
 | Make a ball of 100,000 triangles and cut it by its copy | 0.3 s | 70 MB |
 | The same with 1,000,000 triangles | 4.1 s | 600 MB |
-| Make a ball of 1,000,000 triangles and cut 200 pits into it, one after the other | 30 s | 530 MB |
-| The same with a lattice of 1,000,000 triangles | 38 s | 570 MB |
-| Make the ball and cut the 200 pits with one `cut_all` | 8 s | 590 MB |
-| Make the lattice and cut the 200 pits with one `cut_all` | 21 s | 590 MB |
+| Make a ball of 1,000,000 triangles and cut 200 pits into it, one after the other | 25 s | 530 MB |
+| The same with a lattice of 1,000,000 triangles | 37 s | 570 MB |
+| Make the ball and cut the 200 pits with one `cut_all` | 5 s | 580 MB |
+| Make the lattice and cut the 200 pits with one `cut_all` | 15 s | 640 MB |
 | Make the ball, write it as a 3MF and read that again | 5 s | 420 MB |
-| Join 1,000 separate balls of 2,000 triangles each with `join_all` | 34 s | 900 MB |
-| Join 1,000 balls that touch their neighbors | 28 s | 700 MB |
-| Bore through an upright cylinder with 10,000 strips | 0.3 s | 33 MB |
-| Cut 300 holes into a plate, one after the other | 4 s | 25 MB |
+| Join 1,000 separate balls of 2,000 triangles each with `join_all` | 27 s | 950 MB |
+| Join 1,000 balls that touch their neighbors | 19 s | 800 MB |
+| Bore through an upright cylinder with 10,000 strips | 0.2 s | 33 MB |
+| Cut 300 holes into a plate, one after the other | 3.4 s | 27 MB |
 
 Tested on Linux x86-64 only.
 
