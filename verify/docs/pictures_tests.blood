@@ -1,0 +1,12 @@
+namespace doc_examples.pictures
+
+test "a picture with four views is written" {
+    provide { std.sys.MemFs } {
+        let solid = cad.shell(cad.box(60.0, 40.0, 20.0)?, cad.box(60.0, 40.0, 20.0)?.faces_at([cad.v3(30.0, 20.0, 20.0)])?, 2.0)?
+        let part = view.Part.new("tray", view.Mesh.from_solid(solid)?)?
+        let cut = view.Cut.x(10.0)
+        let drawing = view.Sheet.new("tray", [part]).with_views([.Corner, .Front, .Opened(cut), .Cut(cut)]).draw()?
+        std.sys.Fs.write_atomic("tray.png", drawing.picture.to_png())?
+        assert std.sys.Fs.read("tray.png")?[0..4].to_vec() == [137, 80, 78, 71]
+    }
+}

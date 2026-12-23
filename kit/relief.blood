@@ -23,7 +23,7 @@ fn footprint(s: cad.Solid, inset: f64) -> Vec<cad.Profile> fails { cad.ShapeErro
     let outer: Vec<cad.Loop> = []
     let holes: Vec<cad.Loop> = []
     let around: Vec<Vec<cad.V2>> = []
-    for points in outlines(s) {
+    for points in outlines(s, cad.ON_BED, false) {
         let l = cad.Loop.polygon(moved_in(straight(points), inset)?)?
         if l.area() > 0.0 {
             outer.push(l)
@@ -47,18 +47,19 @@ fn footprint(s: cad.Solid, inset: f64) -> Vec<cad.Profile> fails { cad.ShapeErro
 }
 fn no_loops() -> Vec<cad.Loop> { [] }
 
-/// The edges of the faces on the bed, seen from above and with the material on the left
-fn outlines(s: cad.Solid) -> Vec<Vec<cad.V2>> {
+/// The edges of the faces at z = 0, seen from above and with the material on the left. They face down, or up with
+/// `upward`, and may be off by `within`
+fn outlines(s: cad.Solid, within: f64, upward: bool) -> Vec<Vec<cad.V2>> {
     let corners = s.corners()
     let points = s.points()
     let sides: Set<(u64, u64)> = Set.new()
     let order: Vec<(u64, u64)> = []
     for t in 0..(corners.len() / 3) {
         let c = [corners[3 * t], corners[3 * t + 1], corners[3 * t + 2]]
-        if points[c[0]].z.abs() > cad.ON_BED || points[c[1]].z.abs() > cad.ON_BED || points[c[2]].z.abs() > cad.ON_BED { continue }
+        if points[c[0]].z.abs() > within || points[c[1]].z.abs() > within || points[c[2]].z.abs() > within { continue }
         for i in 0..3u64 {
             // from outside means from below, so the way around turns over
-            let side = (c[(i + 1) % 3], c[i])
+            let side = if upward { (c[i], c[(i + 1) % 3]) } else { (c[(i + 1) % 3], c[i]) }
             sides.insert(side)
             order.push(side)
         }

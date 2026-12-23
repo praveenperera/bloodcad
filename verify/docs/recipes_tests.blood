@@ -1,0 +1,119 @@
+namespace doc_examples.recipes
+
+/// A plate with 7 x 4 holes of 5 mm, 10 mm apart
+fn perforated() -> cad.Solid fails { cad.ShapeError, cad.DrawingError } {
+    let plate = cad.Loop.rounded_rectangle(80.0, 50.0, 4.0)?.drawing()?
+    let places: Vec<cad.Affine2> = []
+    // both counters start at zero, and the holes lie evenly around the middle
+    for i in 0..7u64 { for j in 0..4u64 { places.push(cad.Affine2.shift((i.to_f64() - 3.0) * 10.0, (j.to_f64() - 1.5) * 10.0)) } }
+    let holes = cad.Loop.circle(2.5)?.drawing()?.copies(places)?
+    plate.cut(holes)?.extrude(3.0)?
+}
+
+/// A disk of 60 mm with 19 six-sided holes, 8 mm between their flat sides and 1.6 mm of material between them
+fn honeycomb() -> cad.Solid fails { cad.ShapeError, cad.DrawingError } {
+    let (across, step) = (8.0f64, 9.6f64)
+    let (_, cosine) = cad.sin_cos_degrees(30.0)
+    let places: Vec<cad.Affine2> = []
+    // rows of 3, 4, 5, 4 and 3 holes. For a rectangle, shift every second row by half a step instead
+    for row in -2..=2i64 {
+        let count = 5 - row.abs()
+        for i in 0..count { places.push(cad.Affine2.shift((i.to_f64() - (count - 1).to_f64() / 2.0) * step, row.to_f64() * step * cosine)) }
+    }
+    // `polysides` takes the radius to the corners, and the first corner lies on +y. So flat sides face along x here
+    let hole = cad.Loop.polysides(across / 2.0 / cosine, 6)?.drawing()?
+    cad.Loop.circle(30.0)?.drawing()?.cut(hole.copies(places)?)?.extrude(3.0)?
+}
+
+/// A plate with three slots of 24 x 4 mm, 10 mm apart
+fn slotted() -> cad.Solid fails { cad.ShapeError, cad.DrawingError } {
+    let slot = cad.Loop.rounded_rectangle(24.0, 4.0, 2.0)?.drawing()?
+    let slots = slot.copies([cad.Affine2.shift(0.0, -10.0), cad.Affine2.shift(0.0, 0.0), cad.Affine2.shift(0.0, 10.0)])?
+    cad.Loop.rectangle(60.0, 40.0)?.drawing()?.cut(slots)?.extrude(3.0)?
+}
+
+/// A sleeve with a hole of 12 mm that narrows from 20 mm at the bottom to 16 mm at the top
+fn sleeve() -> cad.Solid fails { cad.ShapeError } {
+    let half = cad.Loop.polygon([cad.v2(6.0, 0.0), cad.v2(10.0, 0.0), cad.v2(8.0, 30.0), cad.v2(6.0, 30.0)])?
+    cad.revolve(cad.Profile.new(half)?)?
+}
+
+/// A disk of 36 x 14 mm with a bevel of 1.5 mm around its top
+fn capped() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
+    let disk = cad.cylinder(18.0, 14.0)?
+    cad.chamfer(disk, disk.edges_at([cad.v3(18.0, 0.0, 14.0)])?, .Even(1.5))?
+}
+
+/// A plate with a hole for a flat head screw of 4 mm
+fn countersunk() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
+    let plate = cad.box(30.0, 30.0, 5.0)?
+    // 0.25 mm of room around the screw, and a cone of 90 degrees for a head of 8 mm
+    cad.drill(plate, .{
+        at: cad.v3(15.0, 15.0, 5.0), axis: cad.Z_AXIS.reversed(), radius: 2.25, mouth: .Countersink { radius: 4.2, degrees: 90.0 },
+    })?
+}
+
+/// A tube whose wall of 0.8 mm comes out at most 0.002 mm thinner
+fn exact_tube() -> cad.Solid fails { cad.ShapeError } {
+    // 0.002 mm between curve and facets, which turn by up to 4 degrees
+    let fine = cad.Tolerance.new(0.002, 4.0)?
+    let outside = cad.cylinder(8.0, 20.0, .{ tolerance: fine })?
+    cad.cut(outside, cad.cylinder(7.2, 22.0, .{ at: cad.v3(0.0, 0.0, -1.0), tolerance: fine })?)?
+}
+
+/// Whether a lid has the same gap to a box on all four sides
+///
+/// `lift` takes it off its seat, by more than the gap and less than the depth of its lip
+fn has_even_gap(base: cad.Solid, lid: cad.Solid, gap: f64, lift: f64) -> bool fails { cad.ShapeError } {
+    for (x, y) in [(0.5f64, 0.0f64), (-0.5, 0.0), (0.0, 0.5), (0.0, -0.5)] {
+        let there = lid.moved(cad.Affine.shift(cad.v3(x * gap, y * gap, lift)))?
+        if (cad.closest_points(base, there).distance - gap / 2.0).abs() > 0.02 { return false }
+    }
+    true
+}
+
+/// A block with a hole of 14 mm on its side that prints without supports
+fn teardrop() -> cad.Solid fails { cad.ShapeError, cad.DrawingError } {
+    let radius = 7.0f64
+    // a square on its corner, whose upper sides leave the circle at 45 degrees
+    let half = radius * cad.sin_cos_degrees(45.0).0
+    let roof = cad.Loop.polygon([cad.v2(0.0, 0.0), cad.v2(half, half), cad.v2(0.0, 2.0 * half), cad.v2(-half, half)])?.drawing()?
+    let hole = cad.Loop.circle(radius)?.drawing()?.join(roof)?
+    // seen from the front, with y of the drawing going up
+    cad.Loop.rectangle(30.0, 30.0)?.drawing()?.cut(hole)?.on(cad.Plane.named(.Xz)?).extrude(20.0)?
+}
+
+/// Within 0.3 percent, which leaves room for the facets of curves
+priv fn is_near(solid: cad.Solid, volume: f64) -> bool { (solid.volume() - volume).abs() < 0.003 * volume }
+
+test "many holes, slots and a honeycomb" {
+    // rounded plates of 80 x 50 and 60 x 40 and a disk, less their holes
+    assert is_near(perforated()?, 10309.5) && is_near(slotted()?, 6366.9) && is_near(honeycomb()?, 5323.0)
+    let grille = honeycomb()?
+    // 1.6 mm between the holes everywhere, also from row to row, and one tunnel for each hole
+    assert grille.thinnest_wall()? is .Some(web) && (web.size - 1.6).abs() < 1e-3
+    assert grille.euler() == 2 - 2 * 19
+}
+test "round parts, a bevel on one end and a screw hole" {
+    assert is_near(sleeve()?, 4272.6) && is_near(countersunk()?, 4385.8) && is_near(capped()?, 14126.6)
+    // the lower end keeps its full size
+    assert (capped()?.bed_contact() / (std.f64.PI * 18.0 * 18.0) - 1.0).abs() < 0.003
+}
+test "a finer tube" {
+    let tube = exact_tube()?
+    assert is_near(tube, 764.1) && tube.thinnest_wall()? is .Some(wall) && wall.size < 0.8 && wall.size > 0.798
+}
+test "a roof at 45 degrees needs no supports" {
+    let block = teardrop()?
+    assert is_near(block, 14711.0)
+    // `kit` warns about faces within 40 degrees of level. The block lies on its lower side, at z = -15
+    assert block.moved(cad.Affine.shift(cad.v3(0.0, 0.0, 15.0)))?.overhang(40.0)? < 1.0
+}
+test "a lid that sits off center has no even gap" {
+    let base = cad.cut(cad.box(30.0, 20.0, 10.0)?, cad.box(26.0, 16.0, 10.0, .Corner(cad.v3(2.0, 2.0, 2.0)))?)?
+    for (off, even) in [(0.0f64, true), (0.1, false)] {
+        let lip = cad.box(25.6, 15.6, 5.0, .Corner(cad.v3(2.2 + off, 2.2, 6.0)))?
+        let lid = cad.union(cad.box(30.0, 20.0, 2.0, .Corner(cad.v3(off, 0.0, 10.0)))?, lip)?
+        assert has_even_gap(base, lid, 0.2, 2.0)? == even
+    }
+}

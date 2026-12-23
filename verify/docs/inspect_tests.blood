@@ -1,0 +1,42 @@
+namespace doc_examples.inspect
+
+test "faces and edges are found, and chosen for a feature" {
+    let part = cad.drill(cad.box(20.0, 20.0, 5.0)?, .{ at: cad.v3(10.0, 10.0, 0.0), radius: 2.0 })?
+    let t = part.topology()?
+    let top = t.find_face(cad.face_finder().flat().facing(cad.Z_AXIS))?
+    let rims = t.find_edges(cad.edge_finder().round().beside(cad.face_finder().cylinder().with_radius(2.0)))?.all()?
+    let opened = part.choose_faces(top.triangles())?
+    assert rims.len() == 2 && (top.area() - (400.0 - std.f64.PI * 4.0)).abs() < 0.05
+    // open at the top, so the floor and the walls of 1 mm are left
+    assert cad.shell(part, opened, 1.0)?.volume() < 0.5 * part.volume()
+}
+
+test "a lid is told to touch, overlap or keep its distance" {
+    let base = cad.box(10.0, 10.0, 10.0)?
+    for (z, want) in [
+        (10.5f64, "0.5 mm apart, more than the clearance"), (10.125, "only 0.125 mm apart"), (10.0, "they meet at "), (9.0, "they share "),
+    ] {
+        let lid = cad.box(10.0, 10.0, 2.0, .Corner(cad.v3(0.0, 0.0, z)))?
+        let told = match cad.interference(base, lid, 0.15)? {
+            .Clear { closest } => "${closest.distance} mm apart, more than the clearance"
+            .Tight { closest } => "only ${closest.distance} mm apart"
+            .Touching { at } => "they meet at ${at.x}, ${at.y}, ${at.z}"
+            .Overlapping { volume } => "they share $volume mm3"
+        }
+        assert dbg(told).starts_with(want)
+    }
+}
+
+test "a table prints on its top, and says why" {
+    let part = cad.box(40.0, 40.0, 4.0, .Corner(cad.v3(-20.0, -20.0, 20.0)))?
+    for (x, y) in [(-20.0f64, -20.0f64), (14.0, -20.0), (-20.0, 14.0), (14.0, 14.0)] {
+        part = cad.union(part, cad.box(6.0, 6.0, 20.0, .Corner(cad.v3(x, y, 0.0)))?)?
+    }
+    let ways = part.print_directions(.{ loads: [cad.Z_AXIS] })?
+    let best = ways.best()
+    let ready = part.moved(best.lay)?
+    let reason = ways.why()
+    assert best.up.vector().z < -0.999 && ready.overhang(45.0)? == 0.0
+    assert (ready.bed_contact() - 1600.0).abs() < 1e-6 && ready.bounds().low.z.abs() < 1e-9
+    std.test.assert_eq("why", reason, "Turn the part so that (0, 0, -1) points up. Of 6 directions, 1 needs no support.")
+}

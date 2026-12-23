@@ -1,6 +1,6 @@
 #!/bin/sh
 # follows docs/agents.md and then docs/recipes.md in a copy of the repository: runs their commands in order, builds
-# every program and function in them, and compares the output that they show
+# the program that they make, and compares the output that they show. The other examples are in verify/docs
 set -eu
 cd "$(dirname "$0")/.."
 . ./scripts/env.sh
@@ -33,22 +33,21 @@ awk -v work="$work" '
       next
     }
     open = 1; first = 1; indent = index($0, "`") - 1; lang = substr($0, indent + 4)
-    kind = lang == "sh" ? "sh" : lang == "blood" ? "function" : lang == "" ? "output" : "unknown"
+    kind = lang == "sh" ? "sh" : lang == "blood" ? "example" : lang == "" ? "output" : "unknown"
     if (kind == "unknown") { print "unknown block: " lang > "/dev/stderr"; failed = 1 }
     next
   }
   !open { next }
   { line = substr($0, indent + 1) }
-  first && kind == "function" && line ~ /^namespace / {
+  first && kind == "example" && line ~ /^namespace / {
     split(line, words, " "); kind = "file"
     program = "models/" words[2] "/main.blood"
     print "cat > " program " <<\"END_OF_FILE\""
   }
   # a test goes to the end of the program before it
-  first && kind == "function" && line ~ /^test "/ { kind = "file"; print "cat >> " program " <<\"END_OF_FILE\"" }
+  first && kind == "example" && line ~ /^test "/ { kind = "file"; print "cat >> " program " <<\"END_OF_FILE\"" }
   { first = 0 }
   kind == "sh" || kind == "file" { print line }
-  kind == "function" { print line > (work "/functions") }
   kind == "output" { print line > (work "/output") }
   END { exit failed }
 ' docs/agents.md docs/recipes.md > "$work/guide.sh"
@@ -71,50 +70,4 @@ for values in "bits=1 bit=2 space=1.2 height=10 floor=5" "bits=12 bit=13 space=6
 done
 if build/check nofile.stl 2> refused; then echo "FAIL took a file that is not there"; exit 1; fi
 grep -qx 'check: cannot read nofile.stl' refused
-
-# every function in the guide makes a solid of the volume worked out by hand, except for the last two, which measure:
-# a wedge of 90 mm from 2 to 20 mm high, a plate of 30 x 50 with a round hole of 9 mm and a slot of 4.5 mm,
-# a rounded box of 60 x 40 x 30 without its inside, a rounded plate with 28 holes, one with a hole and its cone,
-# a tube, and a sleeve
-cp -r models/starter models/guide
-rm models/guide/variants.json
-sed -i 's/starter/guide/g' models/guide/package.blood
-{
-  echo "namespace guide"
-  cat "$work/functions"
-  cat <<'END'
-pub fn main() -> u8 { 0 }
-fn volume_near(solid: cad.Solid, volume: f64) -> bool { (solid.volume() - volume).abs() < 0.003 * volume }
-test "guide wedge" { assert volume_near(wedge()?, 29700.0) }
-test "guide hanger" { assert volume_near(hanger()?, 4164.0) }
-test "guide soft_box" { assert volume_near(soft_box()?, 11987.6) }
-test "guide perforated" { assert volume_near(perforated()?, 10309.5) }
-test "guide countersunk" { assert volume_near(countersunk()?, 4385.8) }
-test "guide sleeve" { assert volume_near(sleeve()?, 4272.6) }
-test "guide exact_tube" {
-    let tube = exact_tube()?
-    assert volume_near(tube, 764.1) && tube.thinnest_wall()? is .Some(wall) && wall.size < 0.8 && wall.size > 0.798
-}
-test "guide has_even_gap" {
-    let base = cad.cut(cad.box(30.0, 20.0, 10.0)?, cad.box(26.0, 16.0, 10.0, .Corner(cad.v3(2.0, 2.0, 2.0)))?)?
-    for (off, even) in [(0.0f64, true), (0.1, false)] {
-        let lip = cad.box(25.6, 15.6, 5.0, .Corner(cad.v3(2.2 + off, 2.2, 6.0)))?
-        let lid = cad.union(cad.box(30.0, 20.0, 2.0, .Corner(cad.v3(off, 0.0, 10.0)))?, lip)?
-        assert has_even_gap(base, lid, 0.2, 2.0)? == even
-    }
-}
-test "guide hole_spacing" {
-    provide { std.sys.MemFs } {
-        let plate = cad.box(40.0, 20.0, 3.0)?
-        for x in [8.0f64, 29.5] { plate = cad.drill(plate, .{ at: cad.v3(x, 10.0, 0.0), radius: 2.5 })? }
-        std.sys.Fs.write("plate.stl", plate.to_stl()?)?
-        assert (hole_spacing("plate.stl")? - 21.5).abs() < 1e-4
-    }
-}
-END
-} > models/guide/main.blood
-for name in $(sed -n 's/^fn \([a-z_]*\).*/\1/p' "$work/functions"); do
-  grep -q "^test \"guide $name\"" models/guide/main.blood || { echo "FAIL no test for $name of the guide"; exit 1; }
-done
-blood test guide
 echo "ok: docs/agents.md and docs/recipes.md work from the first command to the last"
