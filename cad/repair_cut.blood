@@ -11,12 +11,13 @@ namespace cad
 /// Points closer to the cut than this move onto it, in mm. Slivers thinner than that do not survive a file
 const CUT_SNAP: f64 = 1e-3
 
-/// A way around the cut face, and how many stretches of it bridge a hole that the cut went through
-struct CutLoop { ids: Vec<u64>, bridges: u64 }
+/// A way around the cut face, and how many stretches of it bridge a hole that the cut went through. `side` is one of the open sides
+/// along it
+struct CutLoop { ids: Vec<u64>, bridges: u64, side: u64 }
 
 /// Keeps what lies in front of the plane, and closes the cut
 ///
-/// The triangles have to face alike. A hole across the plane is bridged there with a straight line, so what is left of it is a
+/// The triangles of each surface have to face alike. A hole across the plane is bridged there with a straight line, so what is left of it is a
 /// hole of its own
 fn RepairBench.cut_flat(mut b: RepairBench, at: Plane) fails { InspectError } {
     let normal = at.normal().vector()
@@ -59,23 +60,57 @@ fn RepairBench.cut_flat(mut b: RepairBench, at: Plane) fails { InspectError } {
     }
     b.corners = corners
     b.turned = turned
-    b.close_cut(height, normal.times(-1.0))?
+    let out = normal.times(-1.0)
+    b.face_the_cut(height, out)?
+    b.close_cut(height, out)?
 }
 
-/// Covers the cut face, which looks along `out`
-fn RepairBench.close_cut(mut b: RepairBench, height: [f64], out: V3) fails { InspectError } {
+/// The ways around the cut face
+fn RepairBench.cut_loops(b: RepairBench, height: [f64]) -> Vec<CutLoop> fails { InspectError } {
     let loops: Vec<CutLoop> = []
     for rim in b.hole_rims()? {
         let on: Vec<u64> = []
+        let side: u64 = 0
         let (sides, bridges) = (0u64, 0u64)
         for i in 0..rim.ids.len() {
             if height[rim.ids[i]] != 0.0 { continue }
             on.push(rim.ids[i])
-            if height[rim.ids[(i + 1) % rim.ids.len()]] == 0.0 { sides += 1 } else { bridges += 1 }
+            if height[rim.ids[(i + 1) % rim.ids.len()]] == 0.0 { sides += 1; side = rim.sides[i] } else { bridges += 1 }
         }
         // a hole above the cut may touch it with a corner
-        if sides > 0 && on.len() >= 3 { loops.push(CutLoop { ids: on, bridges }) }
+        if sides > 0 && on.len() >= 3 { loops.push(CutLoop { ids: on, bridges, side }) }
     }
+    loops
+}
+
+/// Turns over surfaces that are inside out, as `Solid.faced_outward` does it after the holes are closed
+///
+/// The way around the cut tells it: seen from outside of the material, an outline runs counterclockwise, and a way that runs
+/// clockwise lies inside another one
+fn RepairBench.face_the_cut(mut b: RepairBench, height: [f64], out: V3) fails { InspectError } {
+    let loops = b.cut_loops(height)?
+    let areas = [b.loop_area(l.ids, out) for l in loops]
+    let sum: f64 = 0.0
+    for a in areas { sum += a }
+    let sign: f64 = if sum < 0.0 { -1.0 } else { 1.0 }
+    let patch = b.patches(edge_sides(b.corners))
+    let over: Set<u64> = Set.new()
+    for i in 0..loops.len() {
+        if sign * areas[i] >= 0.0 { continue }
+        let depth: u64 = 0
+        for k in 0..loops.len() { if k != i && b.rim_surrounds(loops[k].ids, out, loops[i].ids) { depth += 1 } }
+        if depth % 2 == 0 { over.insert(patch[loops[i].side / 3]) }
+    }
+    for t in 0..patch.len() {
+        if (sign < 0.0) == over.contains(patch[t]) { continue }
+        b.corners.swap(3 * t + 1, 3 * t + 2)
+        if b.turned[t] is .Some(was) { b.turned[t] = .Some(!was) }
+    }
+}
+
+/// Covers the cut face, which looks along `out`
+fn RepairBench.close_cut(mut b: RepairBench, height: [f64], out: V3) fails { InspectError } {
+    let loops = b.cut_loops(height)?
     let areas = [b.loop_area(l.ids, out) for l in loops]
     let area: f64 = 0.0
     let holes: u64 = 0

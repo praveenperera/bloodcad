@@ -156,10 +156,9 @@ test "what cannot be repaired fails with a reason" {
     let band = Mesh.new(move points, move corners)?
     assert (try band.repair(.{ largest_hole: 100.0 })).err() == .Some(InspectError.OneSided)
     let s = box(2.0, 2.0, 2.0)?
-    // a sheet inside a box, joined to it along three edges
-    let fin: Vec<[V3; 3]> = [s.triangle(t) for t in 0..12]
-    fin.push([v3(0.0, 0.0, 0.0), v3(2.0, 0.0, 2.0), v3(2.0, 2.0, 2.0)])
-    assert (try Mesh.from_places(fin)?.repair()).err() == .Some(InspectError.CrossesItself)
+    // three triangles that run the same way along one edge
+    let fan = Mesh.new([ORIGIN, v3(2.0, 0.0, 0.0), v3(0.0, 2.0, 0.0), v3(0.0, 0.0, 2.0), v3(0.0, -2.0, 0.0)], [1, 0, 2, 1, 0, 3, 1, 0, 4])?
+    assert (try fan.repair()).err() is .Some(_)
     // one body that passes through itself
     let ring = cut(cube(6.0, 0.0, 0.0, 0.0)?, cube(4.0, 0.0, 0.0, 0.0)?)?
     let pushed = [if p.x > 2.5 { v3(1.0, p.y, p.z) } else { p } for p in ring.points()]
@@ -245,8 +244,10 @@ test "the cover of a hole stays off an edge between two of its corners" {
 
 test "a loose flap on an edge is dropped" {
     let s = box(2.0, 2.0, 2.0)?
-    // it stands out from the top edge, turned either way
-    for flap in [[v3(0.0, 0.0, 2.0), v3(2.0, 0.0, 2.0), v3(1.0, -1.0, 3.0)], [v3(2.0, 0.0, 2.0), v3(0.0, 0.0, 2.0), v3(1.0, -1.0, 3.0)]] {
+    // it stands out from the top edge or lies inside, turned either way. The last one is a sheet that has three common edges
+    let (a, b) = (v3(0.0, 0.0, 2.0), v3(2.0, 0.0, 2.0))
+    let (above, below) = (v3(1.0, -1.0, 3.0), v3(1.0, 1.0, 1.0))
+    for flap in [[a, b, above], [b, a, above], [a, b, below], [b, a, below], [ORIGIN, b, v3(2.0, 2.0, 2.0)]] {
         let places: Vec<[V3; 3]> = [s.triangle(t) for t in 0..12]
         places.push(flap)
         let r = Mesh.from_places(places)?.repair()?

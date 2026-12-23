@@ -44,11 +44,11 @@ test "a table prints on its top, and says why" {
 test "a scan loses its ragged bottom, or gets a new surface on a grid" {
     provide { std.sys.MemFs, std.tasks.PoolTasks } {
         // a figure whose lowest triangles are gone, as the only part of a scan
-        let whole = cad.ellipsoid(20.0, 16.0, 30.0)?
+        let whole = cad.ellipsoid(10.0, 8.0, 16.0)?
         let corners: Vec<u64> = []
         for t in 0..whole.triangle_count() {
             let own = [whole.corners()[3 * t], whole.corners()[3 * t + 1], whole.corners()[3 * t + 2]]
-            let ragged = -20.0 + 1.5 * std.f64.sin(whole.points()[own[0]].x)
+            let ragged = -11.0 + 1.5 * std.f64.sin(whole.points()[own[0]].x)
             if own.all({ c => whole.points()[c].z > ragged }) { for c in own { corners.push(c) } }
         }
         let at = [cad.v3(p.x, p.z, -p.y).times(1e-3) for p in whole.points()]

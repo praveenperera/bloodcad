@@ -175,6 +175,7 @@ pub fn Mesh.repair(m: Mesh, options: RepairOptions = RepairOptions {}) -> Repair
     bench.split_open(options.weld)
     bench.drop_useless()
     if bench.report.welded + bench.report.split_edges > 0 { bench.drop_backs() }
+    bench.drop_flaps()
     if bench.corners.len() == 0 { fail .Nothing }
     bench.face_alike()?
     if options.cut is .Some(plane) { bench.cut_flat(plane)? }
@@ -296,6 +297,85 @@ fn RepairBench.drop_backs(mut b: RepairBench) {
         pairs = move rest
     }
     if keep.contains(false) { b.keep(keep) }
+}
+
+/// Drops flat patches that hang on a surface, where an odd number of triangles meets at an edge
+///
+/// The search for partners in `partners` cannot tell such a flap inside of the material from a wall. A body that touches
+/// another one is not flat, and a face of a body has only two triangles at its edges
+fn RepairBench.drop_flaps(mut b: RepairBench) {
+    let around = edge_sides(b.corners)
+    let odd: Vec<(u64, u64)> = []
+    around.for_each { key, sides => if sides.len() > 2 && sides.len() % 2 == 1 { odd.push(key) } }
+    if odd.is_empty() { return }
+    let patch = b.patches(around)
+    let count: Map<(u64, u64), u64> = Map.new()
+    // which patches hang on such an edge, and the triangles of those
+    let hangs: Vec<bool> = Vec.filled(patch.len(), false)
+    let triangles = Vec.from_fn<Vec<u64>>(patch.len()) { _ => [] }
+    for key in odd {
+        let sides = around.lookup(key) ?? []
+        count.insert(key, sides.len())
+        for h in sides { hangs[patch[h / 3]] = true }
+    }
+    for t in 0..patch.len() { if hangs[patch[t]] { triangles[patch[t]].push(t) } }
+    // smaller ones go first, since a face with a flap along every edge looks like a flap too
+    let flaps: Vec<(f64, u64)> = []
+    for i in 0..patch.len() { if hangs[i] && b.flat_area(triangles[i]) is .Some(area) { flaps.push((area, i)) } }
+    flaps.sort_by { x, y => by_key(x, y) }
+    let gone: Set<u64> = Set.new()
+    for flap in flaps {
+        let mine = triangles[flap.1]
+        let keys: Vec<(u64, u64)> = []
+        for t in mine { for h in (3 * t)..(3 * t + 3) { if count.contains(edge_key(b.corners, h)) { keys.push(edge_key(b.corners, h)) } } }
+        if !keys.any({ k => count.lookup(k) is .Some(n) && n > 2 && n % 2 == 1 }) { continue }
+        gone.insert(flap.1)
+        for k in keys { count.insert(k, (count.lookup(k) ?? 1) - 1) }
+        let places: Vec<V3> = []
+        for t in mine { for h in (3 * t)..(3 * t + 3) { places.push(b.at(h)) } }
+        b.report.dropped.push(DroppedPiece { center: Bounds.of(places).center(), volume: 0.0, triangles: mine.len() })
+    }
+    if gone.len() == 0 { return }
+    let keep = [!gone.contains(i) for i in patch]
+    b.keep(keep)
+}
+
+/// The patch of each triangle, named by one of its triangles. A patch ends where more than two triangles meet
+fn RepairBench.patches(b: RepairBench, around: Map<(u64, u64), Vec<u64>>) -> Vec<u64> {
+    let patch: Vec<u64> = Vec.filled(b.corners.len() / 3, b.corners.len())
+    for seed in 0..patch.len() {
+        if patch[seed] != b.corners.len() { continue }
+        patch[seed] = seed
+        let open: Vec<u64> = [seed]
+        while open.try_pop() is .Some(t) {
+            for h in (3 * t)..(3 * t + 3) {
+                let sides = around.lookup(edge_key(b.corners, h)) ?? []
+                if sides.len() != 2 { continue }
+                for g in sides {
+                    if patch[g / 3] != b.corners.len() { continue }
+                    patch[g / 3] = seed
+                    open.push(g / 3)
+                }
+            }
+        }
+    }
+    patch
+}
+
+/// The area of some triangles if they lie in one plane
+fn RepairBench.flat_area(b: RepairBench, mine: [u64]) -> Option<f64> {
+    let area: f64 = 0.0
+    let widest = ORIGIN
+    for t in mine {
+        let n = b.at(3 * t + 1).minus(b.at(3 * t)).cross(b.at(3 * t + 2).minus(b.at(3 * t)))
+        area += n.len() / 2.0
+        if n.len() > widest.len() { widest = n }
+    }
+    if widest.len() == 0.0 { return .None }
+    let normal = widest.unit()
+    let level = b.at(3 * mine[0]).dot(normal)
+    for t in mine { for h in (3 * t)..(3 * t + 3) { if (b.at(h).dot(normal) - level).abs() > FACE_FLAT { return .None } } }
+    .Some(area)
 }
 
 /// Sides without a partner, in rising order
@@ -457,11 +537,14 @@ fn RepairBench.partners(b: RepairBench) -> Vec<Option<u64>> fails { InspectError
     let around = edge_sides(b.corners)
     for h in 0..b.corners.len() {
         let key = edge_key(b.corners, h)
-        // the lowest side of an edge handles all of them
+        // the lowest side of an edge handles all of them. A cover over a border that crosses itself can use a point twice, and such
+        // a side has no edge
         let sides = around.lookup(key) ?? []
-        if sides[0] != h || sides.len() == 1 { continue }
+        if sides.len() < 2 || sides[0] != h { continue }
         let along = [g for g in sides if b.corners[g] == key.0]
         let back = [g for g in sides if b.corners[g] != key.0]
+        // all run the same way, so none has a partner
+        if along.len() == 0 || back.len() == 0 { continue }
         if along.len() == 1 && back.len() == 1 {
             partner[along[0]] = .Some(back[0])
             partner[back[0]] = .Some(along[0])
