@@ -419,7 +419,8 @@ let _ = design.part("spinner", spinner()?, .{ bodies: 2 })?
   other, a [movement](#parts-that-move) with `.{ gap: 0.3 }` checks it all the way
 - Leave 0.3 to 0.5 mm. Lying faces need more than upright ones, since the first line above a gap hangs down into it
 - Every body has to start on the bed, or on a support that you can still reach
-- `export` writes them as one file, `parts/spinner.stl`, and they keep their places in the slicer
+- `export` writes them as one file, `parts/spinner.stl`, and they keep their places in the slicer. `parts.json` lists
+  `"pieces": 2` for it, so `check parts` refuses a file that has [another number](printing.md#check-a-folder)
 
 [joints.md](joints.md) has hinges, slides and ball joints that come like this.
 

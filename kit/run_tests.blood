@@ -64,6 +64,37 @@ test "export writes checked files, and a new size keeps their names and order" {
     }
 }
 
+/// Two bars that print linked, and a hollow block
+layer BuildLinked: Builder {
+    fn build(chosen: Chosen, printer: Printer) -> Design fails { Error, cad.ShapeError } {
+        let _ = chosen.read<Blocks>()?
+        let d = Design.new(printer)
+        // a bar through a frame, 0.5 mm from it all around
+        let frame = cad.cut(cad.box(10.0, 20.0, 20.0, .Corner(cad.v3(0.0, 0.0, 0.0)))?, cad.box(30.0, 11.0, 11.0, .Corner(cad.v3(-10.0, 4.5, -0.5)))?)?
+        let bar = cad.box(40.0, 10.0, 10.0, .Corner(cad.v3(-15.0, 5.0, 0.0)))?
+        let _ = d.part("hinge", cad.Solid.group(frame, [bar])?, .{ bodies: 2 })?
+        let _ = d.part("block", cad.cut(cad.box(10.0, 10.0, 10.0, .Corner(cad.v3(50.0, 0.0, 0.0)))?, cad.box(2.0, 2.0, 2.0, .Corner(cad.v3(54.0, 4.0, 4.0)))?)?)?
+        d
+    }
+}
+
+test "a part that prints linked passes the check of the files, and one that fell apart does not" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.tasks.PoolTasks, BuildLinked } {
+        let (status, _, told) = ran(["export", "--out", "out"])?
+        std.test.assert_eq(told, status, 0)
+        std.sys.Stdio.CaptureControl.clear_stdout()
+        let good = check.check_parts("out")?
+        let said = std.sys.Stdio.CaptureControl.stdout_text()?
+        std.test.assert_eq(said, good && said.contains("hinge: 2 separate pieces\n"), true)
+        let list = std.sys.Fs.read_text("out/parts.json")?
+        assert list.split("\"pieces\"").len() == 2
+        std.sys.Fs.write("out/parts.json", std.bytes.of_str(list.replace("\"pieces\": 2,", "")))?
+        std.sys.Stdio.CaptureControl.clear_stdout()
+        assert !check.check_parts("out")?
+        assert std.sys.Stdio.CaptureControl.stdout_text()?.contains("fault: hinge has 2 separate pieces, and parts.json lists 1, which leaving out `pieces` means\n")
+    }
+}
+
 test "the same input gives the same bytes, here and in another folder" {
     provide { std.sys.MemFs, std.sys.Stdio.Capture, std.tasks.PoolTasks, BuildBlocks } {
         assert ran(["export", "--out", "out"])?.0 == 0

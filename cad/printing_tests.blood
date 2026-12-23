@@ -77,6 +77,14 @@ test "print problems of a good part and a bad one" {
     assert seen == [true, true, true, true, true, true]
     assert (try block.print_problems(.{ least_wall: -1.0 })).err() == .Some(InspectError.BadNumber)
     assert (try block.print_problems(.{ overhang: 100.0 })).err() == .Some(InspectError.BadNumber)
+    // two blocks that print linked are no fault when they are wanted, and one in place of two is
+    let linked = union(block, box(40.0, 30.0, 10.0, .Corner(v3(40.5, 0.0, 0.0)))?)?
+    assert linked.print_problems(.{ bodies: 2 })?.len() == 0
+    for (solid, bodies, count) in [(linked.clone(), 1u64, 2u64), (linked, 3, 2), (block.clone(), 2, 1)] {
+        let found = solid.print_problems(.{ bodies: bodies })?
+        assert found.len() == 1 && found[0] is .SeparateBodies(got) && got == count
+    }
+    assert (try block.print_problems(.{ bodies: 0 })).err() == .Some(InspectError.BadNumber)
 }
 
 test "a turned or rounded part lies as it did" {

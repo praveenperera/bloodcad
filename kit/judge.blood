@@ -131,7 +131,7 @@ fn project_of(id: str, bed: Bed, move plates: Vec<Vec<print.Part>>) -> print.Pro
 }
 
 fn Laid.file(l: Laid, mesh: print.Mesh) -> print.Part fails { Error } {
-    try { print.Part.new(print.PartId.new(l.piece.id)?, mesh.clone(), pose(l.spot.map())?, l.piece.assemble)? } catch {
+    try { print.Part.new(print.PartId.new(l.piece.id)?, mesh.clone(), pose(l.spot.map())?, l.piece.assemble, .None, l.piece.bodies)? } catch {
         print.Error { kind, subject, reason } => fail from_print(print.Error { kind, subject, reason })
     }
 }

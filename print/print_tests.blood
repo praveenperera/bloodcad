@@ -563,6 +563,32 @@ test "a project without filaments gives the files that it always gave" {
     for i in 0..files.len() { std.r#test.assert_eq(files[i].path(), hash(files[i].bytes()), known[i].clone()) }
 }
 
+test "parts.json has the number of pieces that a mesh should have" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let folder = t.path()
+        let pair = two(corners(at(20.0, 0.0, 0.0), at(21.0, 1.0, 1.0)), faces())?
+        let of_two: Vec<Body> = [Body.new(PartId.new("base")?, Mesh.new(corners(at(-9.0, 0.0, 0.0), at(-1.0, 8.0, 3.0)), faces())?), Body.new(PartId.new("dots")?, pair.clone(), .None, .Some(2))]
+        let parts: Vec<Part> = [
+            Part.new(PartId.new("hinge")?, pair.clone(), STILL, STILL, .None, 2)?, Part.new(PartId.new("lid")?, block(8.0, 8.0, 3.0)?, Pose.moved(0.0, 20.0, 0.0)?, STILL)?,
+            Part.of_bodies(PartId.new("sign")?, of_two, Pose.moved(0.0, 40.0, 0.0)?, STILL)?,
+        ]
+        let project = Project.new("all", Bed.new(256.0, 256.0)?, [Plate.new("all", parts)?])?
+        let _ = save(folder, project.parts_files()?)?
+        let list = "$folder/parts.json"
+        let good = std.sys.Fs.read_text(list)?
+        // 1 is left out for a part with one mesh
+        assert count(good, "\"pieces\": 2") == 2 && count(good, "pieces") == 2
+        let back = [[b.pieces() for b in p.bodies()] for p in read_project(list)?.plates()[0].parts()]
+        assert back == [[.Some(2)], [.Some(1)], [.None, .Some(2)]]
+        std.sys.Fs.write(list, std.bytes.of_str(good.replace("\"pieces\": 2", "\"pieces\": 0")))?
+        assert said(try read_project(list)) == "part \"hinge\": the mesh of its body \"hinge\" should have 0 pieces, and needs at least 1"
+        std.sys.Fs.write(list, std.bytes.of_str(good.replace("\"id\": \"sign\",", "\"id\": \"sign\", \"pieces\": 3,")))?
+        assert said(try read_project(list)) == "part \"sign\": a part has either mesh and sha256, or bodies that have them"
+    }
+}
+
 test "parts.json keeps bodies and filaments, and refuses broken ones" {
     provide { std.sys.Host } {
         let t = std.r#test.TempDir.new()?
@@ -694,7 +720,7 @@ test "the triangles of a mesh are counted before it is read" {
         let bytes: Vec<u8> = Vec.filled(84 + 50 * 12, 0u8)
         bytes[80] = 12
         std.sys.Fs.write("${t.path()}/a.stl", bytes)?
-        let r = RawBody { id: "a", mesh: "a.stl", sha256: hash(bytes), assembled_mesh: .None, material: .None, faces: .None }
+        let r = RawBody { id: "a", mesh: "a.stl", sha256: hash(bytes), pieces: .None, assembled_mesh: .None, material: .None, faces: .None }
         let left: u64 = 11
         assert said(try read_body(t.path(), r, mut left)) == "mesh: its meshes have more than 5000000 triangles" && left == 11
         left = 12
