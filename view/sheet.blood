@@ -1,0 +1,267 @@
+namespace view
+
+/// Why a sheet cannot be drawn as asked
+@derive(Copy, Eq, std.Show) pub enum SheetError {
+    NoParts
+    NoViews
+    /// More than twelve views, which would be too small to read
+    TooManyViews
+    /// A width below 900 or above 3000 pixels
+    BadWidth
+    /// A plane without a direction
+    NoDirection
+    /// A cut that goes through no body, such as one between two parts
+    CutMisses
+    /// A marked point farther than a kilometer away, or not a number
+    BadPoint
+    /// A zoom that is wider than a kilometer, or narrower than a thousandth of the parts
+    BadZoom
+    /// Over a billion triangles
+    TooManyTriangles
+}
+
+/// Smallest and largest width of a sheet in pixels
+pub const NARROWEST: u64 = 900
+pub const WIDEST: u64 = 3000
+
+/// How far the lowest point of a part may be off the bed, in millimeters
+const OFF_BED: f64 = 0.01
+
+/// A print bed around x = y = 0, at z = 0
+@derive(Copy) pub struct Bed { priv width: f64, priv depth: f64 }
+
+pub fn Bed.new(width: f64, depth: f64) -> Bed requires width > 0.0 && depth > 0.0 && width <= FAR && depth <= FAR { Bed { width, depth } }
+
+fn Bed.corners(b: Bed) -> [Point; 4] {
+    let (x, y) = (b.width / 2.0, b.depth / 2.0)
+    [at(-x, -y, 0.0), at(x, -y, 0.0), at(x, y, 0.0), at(-x, y, 0.0)]
+}
+
+/// Several views of the same parts, with names, sizes, rulers and marks
+pub struct Sheet { priv title: str, priv parts: Vec<Part>, priv views: Option<Vec<View>>, priv width: u64, priv spots: Vec<Point>, priv bed: Option<Bed>, priv zoom: Option<Zoom> }
+
+/// A sheet with six views: top, two corners, front, right and `usual_cut`, if there is one
+pub fn Sheet.new(title: str, move parts: Vec<Part>) -> Sheet {
+    Sheet { title: title.clone(), parts, views: .None, width: 1500, spots: [], bed: .None, zoom: .None }
+}
+/// Shows these views instead, in this order
+pub fn Sheet.with_views(move s: Sheet, move views: Vec<View>) -> Sheet { Sheet { views: .Some(views), ..s } }
+/// Sets the width in pixels. The height follows from the views
+pub fn Sheet.with_width(move s: Sheet, width: u64) -> Sheet { Sheet { width, ..s } }
+/// Marks a place with a numbered ring that shows through everything
+pub fn Sheet.with_point(move s: Sheet, p: Point) -> Sheet {
+    s.spots.push(p)
+    s
+}
+/// Draws the outline of a print bed below the parts
+pub fn Sheet.on_bed(move s: Sheet, bed: Bed) -> Sheet { Sheet { bed: .Some(bed), ..s } }
+
+/// Shows only what is around a place, `size` millimeters across, in every view
+pub fn Sheet.zoomed(move s: Sheet, place: Point, size: f64) -> Sheet { Sheet { zoom: .Some(Zoom { place, size }), ..s } }
+
+/// A part of the scene to look at closely
+@derive(Copy) struct Zoom { place: Point, size: f64 }
+
+/// A finished sheet with what was found while drawing it
+pub struct Drawing {
+    pub picture: Picture
+    pub panes: Vec<Pane>
+    /// Where parts are in the same place
+    pub overlaps: Vec<Overlap>
+    /// Everything that is wrong, as written in the heading of the picture
+    pub problems: Vec<str>
+}
+
+/// Draws all views. The same sheet always gives the same picture
+pub fn Sheet.draw(s: Sheet) -> Drawing fails { SheetError } {
+    if s.parts.len() == 0 { fail .NoParts }
+    for p in s.spots { if !(p.x.abs() <= FAR && p.y.abs() <= FAR && p.z.abs() <= FAR) { fail .BadPoint } }
+    if s.width < NARROWEST || s.width > WIDEST { fail .BadWidth }
+    let scene = Scene.of(s.parts, s.bed, s.spots, s.zoom)?
+    let views: Vec<View> = match s.views {
+        .Some(v) => v.clone()
+        .None => {
+            let usual: Vec<View> = [.Top, .Corner, .Under, .Front, .Right]
+            if usual_cut(s.parts) is .Some(c) { if scene.is_cut_by(c) { usual.push(.Cut(c)) } }
+            usual
+        }
+    }
+    if views.len() == 0 { fail .NoViews }
+    if views.len() > 12 { fail .TooManyViews }
+    for v in views { if v.cut() is .Some(c) { if !scene.is_cut_by(c) { fail .CutMisses } } }
+
+    let size = std.num.max(s.width / 750, 2)
+    let gap = 5 * size
+    let columns: u64 = if views.len() == 4 { 2 } else { std.num.min(views.len(), 3) }
+    let wide = (s.width - gap * (columns + 1)) / columns
+    let high = if columns == 1 { wide * 7 / 10 } else { wide * 22 / 25 }
+    let panes = lay_out(views, scene, columns, wide, high, size)
+    let drawn: Vec<Drawn> = []
+    for p in panes {
+        // names and marks go on before the pane has its place, so that none can leave it
+        let d = p.draw(scene)
+        d.picture.annotate(p, scene)
+        drawn.push(move d)
+    }
+    let problems = scene.problems()
+    for i in 0..panes.len() {
+        // nothing outside a closed part can see its inner side, except by rounding at its outline
+        // a flawed part says so already
+        if !s.parts.any({ p => p.flawed }) && panes[i].view.cut().is_none() && drawn[i].inner > 60 {
+            problems.push("the inner side of a surface shows, so a part is partly inside out")
+            break
+        }
+    }
+
+    let entries: Vec<Entry> = []
+    for e in scene.heading(views) { for l in e.lines(s.width, size) { entries.push(l.clone()) } }
+    let bars = bars(problems, s.width, size)
+    let head = heading_height(entries, bars.len(), s.width, size)
+    let foot = head
+    for i in 0..panes.len() {
+        panes[i].left = gap + i % columns * (wide + gap)
+        panes[i].top = foot
+        if i % columns == columns - 1 || i == panes.len() - 1 { foot += panes[i].height + gap }
+    }
+    let picture = Picture.blank(s.width, foot, rgb(243, 245, 248))
+    draw_heading(mut picture, s.title, entries, bars, size)
+    for i in 0..panes.len() {
+        picture.place(panes[i].left, panes[i].top, drawn[i].picture)
+    }
+    Drawing { picture, panes, overlaps: scene.overlaps.clone(), problems }
+}
+
+fn Scene.of(parts: [Part], bed: Option<Bed>, spots: [Point], zoom: Option<Zoom>) -> Scene fails { SheetError } {
+    let first: Vec<u32> = []
+    let count: u64 = 0
+    let solid_extent = parts[0].extent()
+    for p in parts {
+        first.push(count.to_u32())
+        count += p.mesh.triangle_count()
+        if count >= INNER.to_u64() { fail .TooManyTriangles }
+        solid_extent = solid_extent.with(p.extent())
+    }
+    let extent = match bed {
+        .Some(b) => solid_extent.with(Extent.of(b.corners()))
+        .None => solid_extent
+    }
+    if zoom is .Some(z) {
+        let far = z.place.x.abs().max(z.place.y.abs()).max(z.place.z.abs())
+        if !(far <= FAR && z.size <= FAR && z.size >= extent.size().len() / 1000.0) { fail .BadZoom }
+    }
+    let overlaps: Vec<Overlap> = []
+    for i in 0..parts.len() { for j in (i + 1)..parts.len() {
+        // an open surface has no material to share
+        if parts[i].flawed || parts[j].flawed { continue }
+        if overlap(parts[i], parts[j]) is .Some(o) { overlaps.push(o) }
+    } }
+    for q in spots { extent = Extent { low: extent.low.low(q), high: extent.high.high(q) } }
+    Scene { parts: [p.clone() for p in parts], first, solid_extent, extent, bed, spots: spots.to_vec(), zoom, overlaps }
+}
+
+fn Scene.is_cut_by(s: Scene, c: Cut) -> bool {
+    let slack = s.extent.rounding(c.away)
+    s.parts.any({ p => p.is_cut_by(c, slack) })
+}
+
+fn Scene.problems(s: Scene) -> Vec<str> {
+    let list = [p.fault() for p in s.parts if p.flawed]
+    for i in 0..s.overlaps.len() {
+        let o = s.overlaps[i]
+        list.push("collision ${i + 1}: ${o.first} and ${o.second} share about ${short(o.volume)} mm3 in a box of ${lengths(o.size)} around ${place(o.middle)}")
+    }
+    if s.bed is .Some(b) {
+        let e = s.solid_extent
+        let (x, y) = (b.width / 2.0 + s.extent.rounding(at(1.0, 0.0, 0.0)), b.depth / 2.0 + s.extent.rounding(at(0.0, 1.0, 0.0)))
+        if e.low.x < -x || e.high.x > x || e.low.y < -y || e.high.y > y { list.push("the parts run off the bed") }
+        for p in s.parts {
+            let low = p.extent().low.z
+            if low > OFF_BED { list.push("${p.name} floats ${short(low)} mm above the bed") }
+            if low < -OFF_BED { list.push("${p.name} reaches ${short(-low)} mm below the bed") }
+        }
+    }
+    list
+}
+
+/// Places the panes at the top left, all with the largest scale that fits
+///
+/// Views straight from a side share one scale, so that a length looks the same in all of them. A
+/// view that would come out very small gets a scale of its own
+fn lay_out(views: [View], s: Scene, columns: u64, width: u64, highest: u64, size: u64) -> Vec<Pane> {
+    let (w, k) = (width.to_f64(), size.to_f64())
+    // room for the title above, and for the ruler and the scale bar below
+    let (top, bottom) = (22.0 * k, 33.0 * k)
+    let least = 1e-6 * s.extent.size().len()
+    let ruler = s.ruler_room(w / k) * k
+    let panes: Vec<Pane> = []
+    let tall: Vec<f64> = []
+    let common = std.f64.INFINITY
+    for v in views {
+        let camera = v.camera()
+        let seen: Vec<Point> = []
+        for p in s.parts { for q in p.mesh.points { seen.push(camera.see(q)) } }
+        if s.bed is .Some(b) { for q in b.corners() { seen.push(camera.see(q)) } }
+        for q in s.spots { seen.push(camera.see(q)) }
+        if s.zoom is .Some(z) {
+            let (middle, half) = (camera.see(z.place), at(z.size / 2.0, z.size / 2.0, z.size / 2.0))
+            seen = [middle.minus(half), middle.plus(half)]
+        }
+        let e = Extent.of(seen)
+        let (left, right) = if camera.is_square() { (ruler + 4.0 * k, 12.0 * k) } else { (8.0 * k, 8.0 * k) }
+        let fit = ((w - left - right) / e.size().x.max(least)).min((highest.to_f64() - top - bottom) / e.size().y.max(least))
+        if camera.is_square() { common = common.min(fit) }
+        tall.push(e.size().y)
+        panes.push(Pane {
+            view: v, left: 0, top: 0, width, height: 0, scale: fit, camera, middle: e.middle(),
+            middle_x: (left + w - right) / 2.0, middle_y: 0.0, enlarged: false, size, ruler,
+        })
+    }
+    for i in 0..panes.len() {
+        if !panes[i].camera.is_square() { continue }
+        if panes[i].scale > 3.0 * common { panes[i].enlarged = true } else { panes[i].scale = common }
+    }
+    // a row is as high as its highest view needs
+    for row in 0..((panes.len() + columns - 1) / columns) {
+        let (from, to) = (row * columns, std.num.min((row + 1) * columns, panes.len()))
+        let need = 60.0 * k
+        for i in from..to { need = need.max(tall[i] * panes[i].scale) }
+        let height = std.num.min((need + top + bottom).ceil().to_u64(), highest)
+        for i in from..to {
+            panes[i].height = height
+            panes[i].middle_y = (top + height.to_f64() - bottom) / 2.0
+        }
+    }
+    panes
+}
+
+/// Whether both picture directions run along an axis, so that rulers make sense
+fn Camera.is_square(c: Camera) -> bool { axis_of(c.right).is_some() && axis_of(c.up).is_some() }
+
+/// The number of the axis that a unit vector runs along, in either direction
+fn axis_of(p: Point) -> Option<u64> {
+    if p.x.abs() > 1.0 - 1e-12 { .Some(0) } else if p.y.abs() > 1.0 - 1e-12 { .Some(1) } else if p.z.abs() > 1.0 - 1e-12 { .Some(2) } else { .None }
+}
+
+/// The smallest length of 1, 2 or 5 times a power of ten that is at least `x`
+fn round_length(x: f64) -> f64 {
+    let power = std.f64.pow(10.0, std.f64.log10(x).floor())
+    for k in [1.0f64, 2.0, 5.0] { if k * power >= x * (1.0 - 1e-9) { return k * power } }
+    10.0 * power
+}
+
+/// Dots to the left of an upright ruler, so that its longest number fits, and the first number of
+/// the level ruler stays clear of the axes. `wide` is the width of a pane in dots
+fn Scene.ruler_room(s: Scene, wide: f64) -> f64 {
+    let e = s.solid_extent
+    let upright = short(e.low.y).len().to_f64()
+    for x in [e.high.y, e.low.z, e.high.z] { upright = upright.max(short(x).len().to_f64()) }
+    if s.zoom is .Some(z) {
+        // round numbers in a small place have more digits than the ends of the parts
+        let decimals = decimals_of(round_length(15.0 * z.size / wide))
+        for x in [z.place.y, z.place.z] { for y in [x - z.size, x + z.size] {
+            upright = upright.max(std.text.fmt_f64_fixed(y, decimals).len().to_f64())
+        } }
+    }
+    let level = std.num.max(short(e.low.x).len(), short(e.low.y).len()).to_f64()
+    (6.0 * upright + 5.0).max(3.0 * level + 17.0).max(30.0)
+}
