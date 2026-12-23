@@ -172,17 +172,19 @@ test "a distance as large as the solid does not compare every triangle with ever
     assert sound(f.solid) && f.solid.triangle_count() < 300 && f.farthest < 2.5 && f.solid.volume() > ball.volume() * 0.8
 }
 
-/// The room beside every triangle whose number is a multiple of `step`, by a look at all others
+/// The room beside every triangle whose number is a multiple of `step`, by a look at all others. Slivers have no
+/// direction, so they get all the room and are the other side of nothing
 fn room_by_all(s: Solid, within: f64, step: u64) -> Vec<(u64, f64)> {
     let o = Target.new([s.triangle(t) for t in 0..s.triangle_count()], within)
     let search = OtherSide.new(o)
     let out: Vec<(u64, f64)> = []
-    for i in 0..s.triangle_count() / step {
-        let t = i * step
+    let is_sliver = [n.dot(n) == 0.0 for n in o.normals]
+    for t in 0..s.triangle_count() {
+        if t % step != 0 { continue }
         let least = 4.0 * within
         for u in 0..s.triangle_count() {
             let turn = o.normals[t].dot(o.normals[u])
-            if turn > SIDEWAYS || o.tree.boxes[t].gap2(o.tree.boxes[u]) >= least * least { continue }
+            if is_sliver[t] || is_sliver[u] || turn > SIDEWAYS || o.tree.boxes[t].gap2(o.tree.boxes[u]) >= least * least { continue }
             let gap = triangle_gap2(o.triangles[t], o.triangles[u]).sqrt()
             if gap < least && (turn <= OPPOSED || search.are_apart(o, t, u, gap)) { least = gap }
         }
@@ -208,6 +210,28 @@ test "the search for the other side finds the same face as a look at every pair"
         let quick = search.room_beside(o, 10.0)
         for (t, room) in room_by_all(s, 10.0, s.triangle_count() / 16 | 1) { assert near(quick[t], room, 1e-9) }
     }
+}
+
+test "a sliver has all the room and takes none from others" {
+    // a point close to the end of one edge of a box, which both triangles beside it share
+    let s = box(10.0, 8.0, 6.0)?
+    let (a, b, c, d) = (s.triangle(0)[0], s.triangle(0)[1], s.triangle(0)[2], s.corner(before(s.pair[0])))
+    let p = a.plus(b.minus(a).times(1e-7))
+    let places: Vec<[V3; 3]> = [[a, p, c], [p, b, c], [p, a, d], [b, p, d]]
+    for t in 0..s.triangle_count() { if t != 0 && t != s.pair[0] / 3 { places.push(s.triangle(t)) } }
+    let cut = (try Mesh.from_places(places)).ok()
+    let .Some(cut) = cut else { assert false; return }
+    let thin = cut.clone().to_solid()?
+    assert thin.triangle_count() == 14
+    let o = Target.new([thin.triangle(t) for t in 0..14], 10.0)
+    let search = OtherSide.new(o)
+    let quick = search.room_beside(o, 10.0)
+    let slivers: u64 = 0
+    for (t, room) in room_by_all(thin, 10.0, 1) {
+        assert near(quick[t], room, 1e-9)
+        if o.normals[t].dot(o.normals[t]) == 0.0 { slivers += 1; assert room == 10.0 } else { assert room <= 2.5 }
+    }
+    assert slivers == 2
 }
 
 /// How long all edges together are that turn by at least this many degrees
