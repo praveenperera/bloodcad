@@ -133,3 +133,12 @@ test "the bands of a curve that grooves cut are no cones" {
     let turned = read_stl(revolve(Profile.new(lead.close()?)?)?.to_stl()?)?.to_solid()?
     assert [f.surface for f in turned.find_surfaces()? if f.surface is .Cone { .. }].len() == 2
 }
+
+test "a free wall is one face, however fine its facets are" {
+    for (chord, degrees) in [(0.05f64, 6.0f64), (0.001, 2.0), (0.00002, 0.5)] {
+        let part = extrude(Profile.new(Loop.ellipse(20.0, 10.0)?)?, 7.0, Tolerance.new(chord, degrees)?)?
+        let faces = read_stl(part.to_stl()?)?.to_solid()?.topology()?.faces()
+        assert faces.len() == 3
+        assert [f.id for f in faces if f.surface() is .Flat { .. }].len() == 2
+    }
+}
