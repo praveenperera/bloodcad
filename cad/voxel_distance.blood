@@ -194,8 +194,14 @@ pub fn Solid.sampled_on(s: Solid, grid: VoxelGrid) -> Field needs { std.tasks.Ta
 fn Solid.sampled_near(s: Solid, grid: VoxelGrid, within: Bounds) -> Field needs { std.tasks.Tasks } fails { ImplicitError } {
     let f = s.facets().weighed()
     let hits = std.tasks.par_map([0u64, 1, 2], { d => f.hits_along(grid, d) })
+    let values = s.signed_on(f, grid, hits[0])
+    if f.has_speck(s.points, s.corners, grid.cell, within) || f.loses(grid, values, hits, .Closed, within) { fail .TooThin }
+    Field { grid, values, exact: EXACT }
+}
+
+/// The distance at every place of a grid, below zero in the solid. `rows` are the hits along x
+fn Solid.signed_on(s: Solid, f: Facets, grid: VoxelGrid, rows: FacetHits) -> Vec<f32> needs { std.tasks.Tasks } {
     let values = f.distances_on(grid)
-    let rows = hits[0]
     std.tasks.par_for_chunks_mut(mut values, grid.x, { r, mut out =>
         let (from, end) = (rows.first[r], rows.first[r + 1])
         let total: i64 = 0
@@ -213,8 +219,7 @@ fn Solid.sampled_near(s: Solid, grid: VoxelGrid, within: Bounds) -> Field needs 
             if inside { out[x] = -out[x] }
         }
     })
-    if f.has_speck(s.points, s.corners, grid.cell, within) || f.loses(grid, values, hits, .Closed, within) { fail .TooThin }
-    Field { grid, values, exact: EXACT }
+    values
 }
 
 /// Samples the distance to a solid. brepjs calls this `voxelFieldFromShape`

@@ -1,0 +1,297 @@
+namespace cad
+
+// Joins solids with a smooth blend. A ball rolls along the seam, and the places that it cannot reach fill
+// up. Only that filling comes from a grid. Away from the seam it lies a little below the surface of the
+// solids, so an exact Boolean joins it to them without touching their other faces
+
+/// How far below the surface the filling lies away from the blend, in cells. It has to be more than the
+/// grid is off by
+const BLEND_DEPTH: f64 = 0.05
+/// How far the filling goes on beyond the blend and into the solids, in cells
+const BLEND_ROOT: f64 = 3.0
+/// Surfaces at a smaller angle count as this one, so that a step of the search stays finite. The cosine of
+/// about one degree
+const LEAST_WEDGE: f64 = 0.9998
+/// From this cosine on, surfaces go on into each other and no gap is between them
+const FLUSH: f64 = 0.9
+/// How far above a shared face the grid is read, and how far off the nearest spots may be there, in cells
+const LID_PROBE: f64 = 2.0
+const LID_MISS: f64 = 0.25
+/// A seam that is flatter than this below a shared face counts as upright
+const LEAST_SLOPE: f64 = 0.3
+/// How far two planes may be apart to count as one, in mm
+const SAME_LID: f64 = 1e-6
+/// Steps of the search for the center of the ball
+const BLEND_STEPS: u64 = 8
+/// How far a ball may be from touching, in cells
+const BLEND_MISS: f64 = 0.02
+
+/// Joins two solids and fills the seam between them, as if a ball of `radius` had been pressed along it
+///
+/// It works where `fillet` refuses, also for solids from fields. Only the filling comes from a grid with
+/// cells of a tenth of the radius, or of `cell`. All other faces, edges and sizes stay exact. Edges and
+/// inner corners that belong to one solid alone are not rounded. Gaps between the two solids that are too
+/// narrow for the ball fill up, so cut holes after this
+///
+/// Fails when the surfaces do not meet, for sizes that make no sense, and for grids that get too large
+pub fn blend(p: Solid, q: Solid, radius: f64, cell: Option<f64> = .None) -> Solid
+needs { std.tasks.Tasks } fails { ImplicitError } {
+    if !(radius > 0.0 && radius <= REACH) { fail .BadSize }
+    let size = cell ?? radius / 10.0
+    if surface_gap(p, q) > MEETING { fail .Apart }
+    let whole = blend_union(p, q)?
+    let made = try blend_filling(p, q, radius, Sampling.cell(size)?)
+    match move made {
+        .Ok(filling) => blend_union(whole, filling)?,
+        // surfaces that go on into each other leave no seam
+        .Err(.Nothing) => whole,
+        .Err(e) => { fail e }
+    }
+}
+
+fn blend_union(p: Solid, q: Solid) -> Solid fails { ImplicitError } {
+    let made = try union(p, q)
+    match move made { .Ok(s) => s, .Err(e) => { fail .Shape(e) } }
+}
+
+fn blend_filling(p: Solid, q: Solid, radius: f64, sampling: Sampling) -> Solid
+needs { std.tasks.Tasks } fails { ImplicitError } {
+    // the ball touches both solids, so the filling is within two radii of each
+    let (a, b) = (p.bounds().grown(2.0 * radius), q.bounds().grown(2.0 * radius))
+    let zone = Bounds { low: a.low.high(b.low), high: a.high.low(b.high) }
+    let grid = VoxelGrid.over(zone, sampling)?
+    let (f, g) = (p.facets().weighed(), q.facets().weighed())
+    let to_p = p.signed_on(f, grid, f.hits_along(grid, 0))
+    let to_q = q.signed_on(g, grid, g.hits_along(grid, 0))
+    let whole = p.bounds().join(q.bounds())
+    let both = BlendFields { grid, to_p, to_q, lids: p.lids_with(q), whole, radius }
+    let values: Vec<f32> = Vec.filled(grid.samples(), 1.0f32)
+    std.tasks.par_for_chunks_mut(mut values, grid.x, { r, mut out =>
+        let (y, z) = (r % grid.y, r / grid.y)
+        if y > 0 && z > 0 && y + 1 < grid.y && z + 1 < grid.z {
+            for x in 1..(grid.x - 1) { out[x] = both.value(x, y, z).to_f32() }
+        }
+    })
+    Field { grid, values, exact: INEXACT }.to_solid()?
+}
+
+/// The distances to both solids on one grid
+struct BlendFields { grid: VoxelGrid, to_p: Vec<f32>, to_q: Vec<f32>, lids: Vec<Lid>, whole: Bounds, radius: f64 }
+
+/// A plane in which both solids have a face, looking the same way
+@derive(Copy) struct Lid { normal: V3, offset: f64 }
+
+/// Below zero in the filling
+fn BlendFields.value(f: BlendFields, x: u64, y: u64, z: u64) -> f64 {
+    let g = f.grid
+    let i = (z * g.y + y) * g.x + x
+    let (a, b) = (f.to_p[i].to_f64(), f.to_q[i].to_f64())
+    let root = BLEND_ROOT * g.cell
+    // far from both surfaces nothing has to be right but the sign
+    if a.min(b) < -root || a > 2.0 * f.radius || b > 2.0 * f.radius { return g.cell }
+    let p = g.place(x, y, z)
+    // a blend never sticks out of the bounds of both solids, and the grid must not add to them
+    let (low, high) = (f.whole.low.minus(p), p.minus(f.whole.high))
+    let outside = low.x.max(low.y).max(low.z).max(high.x).max(high.y).max(high.z)
+    let (level, lid_height) = match f.lid_at(p) {
+        .None => (f.level(p, a, b), outside),
+        .Some(lid) => {
+            let q = f.under_lid(p, lid)
+            (f.level(q, g.between(f.to_p, q), g.between(f.to_q, q)), lid.height(p).max(outside))
+        }
+    }
+    level.max(lid_height + BLEND_DEPTH * g.cell)
+}
+
+/// `BlendFields.value` without the lids, for a place at the distances `a` and `b`
+fn BlendFields.level(f: BlendFields, p: V3, a: f64, b: f64) -> f64 {
+    let g = f.grid
+    let root = BLEND_ROOT * g.cell
+    let near = a.min(b)
+    let (_, from_p) = g.look(f.to_p, p)
+    let (_, from_q) = g.look(f.to_q, p)
+    // the ball reaches a place if it can touch the nearest spot of one solid and stay clear of the other
+    let over_p = g.between(f.to_q, p.plus(from_p.times(f.radius - a))) - f.radius
+    let over_q = g.between(f.to_p, p.plus(from_q.times(f.radius - b))) - f.radius
+    let beyond = over_p.max(over_q)
+    let level = if beyond >= 0.0 { near } else {
+        match f.ball_near(p) {
+            .Some(c) => near.min((f.radius - p.minus(c).len()).max(beyond)),
+            // a gap between two facing surfaces that is too narrow for the ball fills up
+            .None => if from_p.dot(from_q) < FLUSH { near.min(beyond) } else { near }
+        }
+    }
+    // it dives below each surface where the ball leaves it, and gets its full size a little above
+    let depth = (BLEND_DEPTH * g.cell - near.max(0.0) / 4.0).max(0.0) + beyond.max(0.0) / 4.0
+    (level + depth).max(beyond - root).max(-near - root)
+}
+
+/// The shared face near a place, if the blend has to end flush with it there
+fn BlendFields.lid_at(f: BlendFields, p: V3) -> Option<Lid> {
+    let g = f.grid
+    let found: Option<Lid> = .None
+    let highest = -LID_PROBE * g.cell
+    for lid in f.lids {
+        let height = lid.height(p)
+        if height < highest { continue }
+        // the lid holds only where the nearest spots of both solids are on it, seen from a little above
+        let top = height.max(LID_PROBE * g.cell)
+        let above = p.plus(lid.normal.times(top - height))
+        let (a, from_p) = g.look(f.to_p, above)
+        let (b, from_q) = g.look(f.to_q, above)
+        let (low, high) = (top - from_p.dot(lid.normal) * a, top - from_q.dot(lid.normal) * b)
+        if low.abs().max(high.abs()) < LID_MISS * g.cell {
+            highest = height
+            found = .Some(lid)
+        }
+    }
+    found
+}
+
+/// Where the seam that runs through a place is a cell below the lid. The distances are not bent there by
+/// the open space above
+fn BlendFields.under_lid(f: BlendFields, p: V3, lid: Lid) -> V3 {
+    let drop = lid.height(p) + f.grid.cell
+    if drop <= 0.0 { return p }
+    let below = p.minus(lid.normal.times(drop))
+    let along = f.touch_from(below).along
+    let slope = along.dot(lid.normal)
+    if slope.abs() < LEAST_SLOPE { below } else { p.minus(along.times(drop / slope)) }
+}
+
+/// The center of the ball that touches both solids and is nearest to a place, or none if there is no such
+/// ball near it
+fn BlendFields.ball_near(f: BlendFields, p: V3) -> Option<V3> {
+    let c = p
+    for _ in 0..BLEND_STEPS {
+        let step = f.touch_from(c)
+        // the nearest center lies at a right angle to the seam
+        let slide = step.along.times(p.minus(c).minus(step.to_touch).dot(step.along))
+        if step.miss.max(slide.len()) < BLEND_MISS * f.grid.cell { return .Some(c) }
+        c = c.plus(f.shortened(step.to_touch.plus(slide)))
+    }
+    // in an inner corner of one solid the ball cannot get that close, so it comes as near as it can
+    let Some(first) = f.settled(c) else { return .None }
+    c = first
+    let part = 1.0f64
+    while part > 0.02 {
+        let along = f.touch_from(c).along
+        let back = along.times(part * p.minus(c).dot(along))
+        match f.settled(c.plus(f.shortened(back))) {
+            .Some(d) if p.minus(d).len() < p.minus(c).len() - BLEND_MISS * f.grid.cell => { c = d }
+            _ => { part /= 2.0 }
+        }
+    }
+    .Some(c)
+}
+
+/// A place nearby where the ball touches both solids
+fn BlendFields.settled(f: BlendFields, from: V3) -> Option<V3> {
+    let c = from
+    for _ in 0..BLEND_STEPS {
+        let step = f.touch_from(c)
+        if step.miss < BLEND_MISS * f.grid.cell { return .Some(c) }
+        c = c.plus(f.shortened(step.to_touch))
+    }
+    .None
+}
+
+/// A step of Newton's method for the center of a ball: how far it is from touching, the shortest way to a
+/// place where it would touch both surfaces if they were flat, and the direction of the seam
+@derive(Copy) struct BlendStep { miss: f64, to_touch: V3, along: V3 }
+
+fn BlendFields.touch_from(f: BlendFields, c: V3) -> BlendStep {
+    let (a, from_p) = f.grid.look(f.to_p, c)
+    let (b, from_q) = f.grid.look(f.to_q, c)
+    let turn = from_p.dot(from_q).max(-LEAST_WEDGE).min(LEAST_WEDGE)
+    let (u, v, w) = (f.radius - a, f.radius - b, 1.0 - turn * turn)
+    let along = from_p.cross(from_q)
+    BlendStep {
+        miss: u.abs().max(v.abs()),
+        to_touch: from_p.times((u - turn * v) / w).plus(from_q.times((v - turn * u) / w)),
+        along: if along.len() > 0.1 { along.unit() } else { ORIGIN }
+    }
+}
+
+/// A step of at most one radius. The surfaces curve away, so a longer one would lead far off
+fn BlendFields.shortened(f: BlendFields, step: V3) -> V3 {
+    if step.len() > f.radius { step.times(f.radius / step.len()) } else { step }
+}
+
+/// The value between the samples around a place, and the direction in which it grows fastest
+fn VoxelGrid.look(g: VoxelGrid, of: [f32], p: V3) -> (f64, V3) {
+    let h = g.cell
+    let way = v3(
+        g.between(of, p.plus(v3(h, 0.0, 0.0))) - g.between(of, p.minus(v3(h, 0.0, 0.0))),
+        g.between(of, p.plus(v3(0.0, h, 0.0))) - g.between(of, p.minus(v3(0.0, h, 0.0))),
+        g.between(of, p.plus(v3(0.0, 0.0, h))) - g.between(of, p.minus(v3(0.0, 0.0, h))))
+    (g.between(of, p), if way.len() > 0.0 { way.unit() } else { way })
+}
+
+/// The value at a place from the eight samples around it. Places beyond the grid count as on its rim
+fn VoxelGrid.between(g: VoxelGrid, of: [f32], p: V3) -> f64 {
+    let q = p.minus(g.first).times(1.0 / g.cell)
+    let (x, y, z) = (within_row(q.x, g.x), within_row(q.y, g.y), within_row(q.z, g.z))
+    let (i, j, k) = (x.to_u64(), y.to_u64(), z.to_u64())
+    let (u, v, w) = (x - i.to_f64(), y - j.to_f64(), z - k.to_f64())
+    let first = (k * g.y + j) * g.x + i
+    let sum = 0.0
+    for corner in 0..8u64 {
+        let (right, back, up) = (corner & 1, corner >> 1 & 1, corner >> 2)
+        let share = if right == 1 { u } else { 1.0 - u } * if back == 1 { v } else { 1.0 - v } * if up == 1 { w } else { 1.0 - w }
+        sum += share * of[first + (up * g.y + back) * g.x + right].to_f64()
+    }
+    sum
+}
+
+/// A place along a row of samples that has a sample on both sides
+@inline fn within_row(x: f64, samples: u64) -> f64 { std.f64.clamp(x, 0.0, (samples - 1).to_f64() - 1e-9) }
+
+/// The planes in which both solids have a face that looks the same way
+fn Solid.lids_with(p: Solid, q: Solid) -> Vec<Lid> {
+    let (own, others) = (p.flat_sides(), q.flat_sides())
+    let out: Vec<Lid> = []
+    let from: u64 = 0
+    for lid in own {
+        while from < others.len() && others[from].key() < lid.key() - SAME_LID { from += 1 }
+        let i = from
+        while i < others.len() && others[i].key() <= lid.key() + SAME_LID {
+            if others[i].is_like(lid) { out.push(lid); break }
+            i += 1
+        }
+    }
+    out
+}
+
+/// The planes of all triangles, each once and in the order of `Lid.key`
+fn Solid.flat_sides(s: Solid) -> Vec<Lid> {
+    let all: Vec<Lid> = []
+    for t in 0..s.triangle_count() {
+        let normal = s.normal(t)
+        if normal.len() > 0.0 {
+            all.push(Lid { normal: normal.unit(), offset: normal.unit().dot(s.corner(3 * t)) })
+        }
+    }
+    all.sort_by { a, b => a.key().cmp(b.key()) }
+    let out: Vec<Lid> = []
+    for lid in all {
+        let i = out.len()
+        let seen = false
+        while !seen && i > 0 && out[i - 1].key() >= lid.key() - SAME_LID {
+            i -= 1
+            seen = out[i].is_like(lid)
+        }
+        if !seen { out.push(lid) }
+    }
+    out
+}
+
+/// How far a place is above the plane
+fn Lid.height(l: Lid, p: V3) -> f64 { l.normal.dot(p) - l.offset }
+
+/// One number for a plane. Planes that differ rarely share it, so equal ones are next to each other in order
+fn Lid.key(l: Lid) -> f64 { l.normal.dot(v3(0.5311, 0.7213, 0.4447)) + 0.6173 * l.offset }
+
+fn Lid.is_like(l: Lid, other: Lid) -> bool {
+    l.normal.minus(other.normal).len() < SAME_LID && (l.offset - other.offset).abs() < SAME_LID
+}

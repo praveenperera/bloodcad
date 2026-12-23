@@ -20,6 +20,7 @@ let light = part.infilled(gyroid, 1.2, cad.Sampling.cell(0.5)?)?
 | Fill a solid | `Solid.infilled` with a closed wall, `Solid.latticed` without |
 | Grow, hollow or combine solids | `Solid.voxel_offset`, `Solid.voxel_shell`, `voxel_union`, `voxel_cut`, `voxel_intersect` |
 | Do several such steps on one grid | `Solid.sampled_on`, then `Field.union`, `Field.offset`, `Field.shell` and `Field.to_solid` |
+| Join two solids with a smooth blend, and keep the rest exact | `blend` |
 | Close a mesh with holes | `Mesh.voxel_repair` |
 | Tell inside from outside | `Mesh.winding_numbers`, `Mesh.surrounds` |
 
@@ -28,6 +29,41 @@ Prefer the plain Booleans for ordinary parts. They keep edges sharp.
 These steps run on all processor cores, so a program provides
 `std.tasks.PoolTasks` around them. In a model of `kit`, write
 `layer Build: kit.Builder needs { std.tasks.Tasks }`, as [models.md](models.md) says.
+
+## Smooth joins
+
+`blend` joins two solids and fills the seam between them, as if a ball had been
+pressed along it. It works where `fillet` refuses, and for solids from fields:
+
+```blood
+// a post on a plate, with a blend of 3 mm around its foot
+let part = cad.blend(plate, post, 3.0)?
+```
+
+Only the filling comes from a grid. The exact Booleans join it to the solids, so
+all other faces keep their place, edges stay sharp and the outer size stays the
+same. Where both solids end in the same plane, the blend ends flush with it.
+
+- **The cells** are a tenth of the radius, unless you give a size. With that, the
+  surface of the filling was within 0.015 mm of the ball for a radius of 3 mm
+- **At its rim** the filling runs into the faces about one cell early. A step of up
+  to a twentieth of a cell stays there
+- **Volume** added, against the formula, for a radius of 3 mm:
+
+  | Seam | Exact | 0.6 mm cells | 0.3 mm | 0.15 mm |
+  | --- | ---: | ---: | ---: | ---: |
+  | Post of radius 6 on a plate | 80.94 mm³ | 80.85 | 80.59 | 80.81 |
+  | Two crossing cylinders of radius 5 | 46.96 mm³ | 45.86 | 46.47 | 46.73 |
+
+- **Gaps fill up** where they lie between the two solids and are too narrow for the
+  ball. That includes a bore below a post, so join first and cut holes after it
+- **Other edges stay as they are.** Inner corners of one solid alone get no blend.
+  Where the seam runs into such a corner, the blend stops with a small flat end. To
+  avoid that, blend the parts of that solid first, and then the next one onto it
+- **Ends that are almost in one plane** can lose or gain up to half a cell at the end
+  of the blend, but never beyond the outer size of the part
+- Solids whose surfaces do not meet are refused, as `ImplicitError.Apart`. Use
+  `fillet` for plain edges, as it is exact and makes fewer triangles
 
 ## How exact it is
 
@@ -121,3 +157,7 @@ running, in a release build:
 | Hollow it | 1,141,000 | 0.5 to 1.6 s |
 | Grow it by 2 mm | 623,000 | 0.5 to 1.4 s |
 | Repair it with a triangle missing | 588,000 | 4 to 5 s |
+
+A blend of 3 mm around a post of radius 6 takes 0.1 s with 0.3 mm cells, and 0.3 s
+with 0.15 mm. Its grid spans the place where the bounds of both solids overlap, so
+a small radius between two large parts can need larger cells.
