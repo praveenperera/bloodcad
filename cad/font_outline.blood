@@ -1,0 +1,191 @@
+namespace cad
+
+/// One stroke of a glyph from where the last one ended, in font units
+@derive(Copy) enum GlyphStroke {
+    Line { to: V2 }
+    /// Pulled towards one point, as in TrueType
+    Quadratic { pull: V2, to: V2 }
+    /// Pulled towards two points, as in CFF
+    Cubic { first: V2, second: V2, to: V2 }
+}
+
+/// A closed line around or within a glyph. A last stroke that ends elsewhere is closed by a line
+struct GlyphContour { start: V2, strokes: Vec<GlyphStroke> }
+
+/// A point of a TrueType outline. Points off the curve pull it towards them
+@derive(Copy) struct GlyphPoint { at: V2, on: bool, last: bool }
+
+/// Most points of one glyph
+const MOST_GLYPH_POINTS: u64 = 20_000
+/// Most glyphs that one glyph may be made of
+const MOST_GLYPH_PARTS: u64 = 256
+/// How deep glyphs may be made of glyphs
+const DEEPEST_GLYPH: u64 = 8
+
+/// The outline of a glyph. A space has none
+fn Font.contours(f: Font, glyph: u64) -> Vec<GlyphContour> fails { FontError } {
+    if glyph >= f.glyph_count { fail .StrayGlyph }
+    match f.outlines {
+        .Cff { table } => CffFont.read(f.table(table)?, f.units)?.contours(glyph)?
+        .TrueType { .. } => {
+            let points: Vec<GlyphPoint> = []
+            let parts: u64 = 0
+            f.add_points(glyph, 0, mut parts, mut points)?
+            contours_through(points)?
+        }
+    }
+}
+
+/// The description of a TrueType glyph, which may be empty
+fn Font.glyph_data(f: Font, glyph: u64) -> FontTable fails { FontError } {
+    let .TrueType { places, long_places, glyphs } = f.outlines else { fail .Broken }
+    if glyph >= f.glyph_count { fail .StrayGlyph }
+    let t = f.table(places)?
+    let (from, to) = if long_places { (t.u32(4 * glyph)?, t.u32(4 * glyph + 4)?) } else { (2 * t.u16(2 * glyph)?, 2 * t.u16(2 * glyph + 2)?) }
+    if to < from { fail .Broken }
+    f.table(glyphs)?.part(from, to - from)?
+}
+
+/// Appends the points of a glyph and of every glyph it is made of
+fn Font.add_points(f: Font, glyph: u64, depth: u64, mut parts: u64, mut points: Vec<GlyphPoint>) fails { FontError } {
+    if depth > DEEPEST_GLYPH { fail .TooDeep }
+    parts += 1
+    if parts > MOST_GLYPH_PARTS { fail .TooComplex }
+    let t = f.glyph_data(glyph)?
+    if t.len() == 0 { return }
+    let count = t.i16(0)?
+    if count >= 0 {
+        t.simple_points(count.to_u64(), mut points)?
+        return
+    }
+    let first = points.len()
+    let at: u64 = 10
+    loop {
+        let flags = t.u16(at)?
+        let part = t.u16(at + 2)?
+        let start = points.len()
+        f.add_points(part, depth + 1, mut parts, mut points)?
+        at = t.place_part(at + 4, flags, first, start, mut points)?
+        if flags & 0x20 == 0 { break }
+    }
+}
+
+/// A factor stored with 14 bits after the point
+fn FontTable.factor(t: FontTable, at: u64) -> f64 fails { FontError } { t.i16(at)?.to_f64() / 16384.0 }
+
+/// Moves and stretches the points from `start` on as the record at `at` says, and returns where the record ends
+///
+/// `first` is the first point of the whole glyph
+fn FontTable.place_part(t: FontTable, move at: u64, flags: u64, first: u64, start: u64, mut points: Vec<GlyphPoint>) -> u64
+fails { FontError } {
+    let numbers = at
+    at += if flags & 1 != 0 { 4 } else { 2 }
+    let x = v2(1.0, 0.0)
+    let y = v2(0.0, 1.0)
+    if flags & 0x08 != 0 {
+        let s = t.factor(at)?
+        x = v2(s, 0.0)
+        y = v2(0.0, s)
+        at += 2
+    } else if flags & 0x40 != 0 {
+        x = v2(t.factor(at)?, 0.0)
+        y = v2(0.0, t.factor(at + 2)?)
+        at += 4
+    } else if flags & 0x80 != 0 {
+        x = v2(t.factor(at)?, t.factor(at + 2)?)
+        y = v2(t.factor(at + 4)?, t.factor(at + 6)?)
+        at += 8
+    }
+    let place = Affine2 { x, y, origin: v2(0.0, 0.0) }
+    for i in start..points.len() { points[i] = GlyphPoint { at: place.vector(points[i].at), ..points[i] } }
+    let by = if flags & 2 != 0 {
+        let (dx, dy) = if flags & 1 != 0 { (t.i16(numbers)?, t.i16(numbers + 2)?) } else { (t.i8(numbers)?, t.i8(numbers + 1)?) }
+        // some fonts give the move in the scale of the part
+        if flags & 0x1800 == 0x0800 { v2(dx.to_f64() * x.len(), dy.to_f64() * y.len()) } else { v2(dx.to_f64(), dy.to_f64()) }
+    } else {
+        // two numbers of points that have to meet, one already placed and one of this part
+        let (a, b) = if flags & 1 != 0 { (t.u16(numbers)?, t.u16(numbers + 2)?) } else { (t.u8(numbers)?, t.u8(numbers + 1)?) }
+        if a >= start - first || b >= points.len() - start { fail .Broken }
+        points[first + a].at.minus(points[start + b].at)
+    }
+    for i in start..points.len() { points[i] = GlyphPoint { at: points[i].at.plus(by), ..points[i] } }
+    at
+}
+
+fn FontTable.simple_points(t: FontTable, contours: u64, mut points: Vec<GlyphPoint>) fails { FontError } {
+    if contours == 0 { return }
+    let start = points.len()
+    let ends: Vec<u64> = []
+    for i in 0..contours {
+        let end = t.u16(10 + 2 * i)?
+        if i > 0 && end <= ends[i - 1] { fail .Broken }
+        ends.push(end)
+    }
+    let count = ends[contours - 1] + 1
+    if start + count > MOST_GLYPH_POINTS { fail .TooComplex }
+    // instructions for low resolution screens come first
+    let at = 12 + 2 * contours + t.u16(10 + 2 * contours)?
+    let flags: Vec<u64> = []
+    while flags.len() < count {
+        let flag = t.u8(at)?
+        at += 1
+        flags.push(flag)
+        if flag & 8 != 0 {
+            for _ in 0..t.u8(at)? { flags.push(flag) }
+            at += 1
+        }
+    }
+    if flags.len() != count { fail .Broken }
+    let xs = t.coordinates(mut at, flags, 0x02, 0x10)?
+    let ys = t.coordinates(mut at, flags, 0x04, 0x20)?
+    let contour: u64 = 0
+    for i in 0..count {
+        let last = i == ends[contour]
+        points.push(GlyphPoint { at: v2(xs[i].to_f64(), ys[i].to_f64()), on: flags[i] & 1 != 0, last })
+        if last { contour += 1 }
+    }
+}
+
+/// Reads one coordinate per point, each stored as the step from the point before
+fn FontTable.coordinates(t: FontTable, mut at: u64, flags: [u64], short: u64, same: u64) -> Vec<i64> fails { FontError } {
+    let all: Vec<i64> = []
+    let now: i64 = 0
+    for flag in flags {
+        if flag & short != 0 {
+            let step = t.u8(at)?.to_i64()
+            now += if flag & same != 0 { step } else { -step }
+            at += 1
+        } else if flag & same == 0 {
+            now += t.i16(at)?
+            at += 2
+        }
+        all.push(now)
+    }
+    all
+}
+
+/// Joins points into curves. Between two points off the curve lies one on it, halfway
+fn contours_through(points: [GlyphPoint]) -> Vec<GlyphContour> fails { FontError } {
+    let all: Vec<GlyphContour> = []
+    let from: u64 = 0
+    for end in 0..points.len() {
+        if !points[end].last { continue }
+        let n = end + 1 - from
+        let first = points[from]
+        let last = points[end]
+        let start = if first.on { first.at } else if last.on { last.at } else { first.at.plus(last.at).times(0.5) }
+        let strokes: Vec<GlyphStroke> = []
+        for i in 0..n {
+            let p = points[from + i]
+            if p.on { if i > 0 && points[from + i - 1].on { strokes.push(.Line { to: p.at }) } }
+            else {
+                let next = points[from + (i + 1) % n]
+                strokes.push(.Quadratic { pull: p.at, to: if next.on { next.at } else { p.at.plus(next.at).times(0.5) } })
+            }
+        }
+        all.push(GlyphContour { start, strokes })
+        from = end + 1
+    }
+    if from != points.len() { fail .Broken }
+    all
+}

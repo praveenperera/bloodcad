@@ -1,0 +1,284 @@
+namespace cad
+
+/// Why a font cannot be used
+///
+/// Fonts often come from the internet, so every offset, length and count in one is checked
+@derive(Copy, Eq, std.Show) pub enum FontError {
+    /// The data does not start like a TrueType or OpenType font
+    NotAFont
+    /// A web font (WOFF) or a collection (TTC). Convert it to a single TTF or OTF file first
+    Packed
+    /// A table that every font needs is not there
+    MissingTable
+    /// An offset or a length leads out of the data
+    Truncated
+    /// Numbers in the font contradict each other
+    Broken
+    /// No Unicode character map in format 4 or 12
+    NoCharacterMap
+    /// A glyph number that the font does not have
+    StrayGlyph
+    /// A valid part of the format that BloodCAD cannot read, such as accents built by character codes
+    Unsupported
+    /// Glyphs made of glyphs, or subroutines within subroutines, beyond any real font
+    TooDeep
+    /// A glyph with more points, parts or steps than any real font has
+    TooComplex
+    /// No font was loaded under this name
+    NotLoaded
+}
+
+/// Part of a font file. Every read checks that it stays inside
+@derive(Copy) struct FontTable { bytes: [u8] }
+
+fn FontTable.len(t: FontTable) -> u64 { t.bytes.len() }
+
+fn FontTable.u8(t: FontTable, at: u64) -> u64 fails { FontError } {
+    if at >= t.bytes.len() { fail .Truncated }
+    t.bytes[at].to_u64()
+}
+fn FontTable.u16(t: FontTable, at: u64) -> u64 fails { FontError } { t.u8(at)? * 256 + t.u8(at + 1)? }
+fn FontTable.u32(t: FontTable, at: u64) -> u64 fails { FontError } { t.u16(at)? * 65536 + t.u16(at + 2)? }
+fn FontTable.i16(t: FontTable, at: u64) -> i64 fails { FontError } { font_signed(t.u16(at)?, 65536) }
+fn FontTable.i8(t: FontTable, at: u64) -> i64 fails { FontError } { font_signed(t.u8(at)?, 256) }
+
+fn font_signed(n: u64, size: u64) -> i64 { if 2 * n >= size { n.to_i64() - size.to_i64() } else { n.to_i64() } }
+
+/// Everything from `at` on
+fn FontTable.tail(t: FontTable, at: u64) -> FontTable fails { FontError } {
+    if at > t.bytes.len() { fail .Truncated }
+    FontTable { bytes: t.bytes[at..] }
+}
+fn FontTable.part(t: FontTable, at: u64, length: u64) -> FontTable fails { FontError } {
+    if at > t.bytes.len() || length > t.bytes.len() - at { fail .Truncated }
+    FontTable { bytes: t.bytes[at..(at + length)] }
+}
+
+/// Where a table lies in the file. Checked against the file when the font is read
+@derive(Copy) struct FontSpan { at: u64, length: u64 }
+
+/// Where the outlines are
+@derive(Copy) enum FontOutlines {
+    TrueType { places: FontSpan, long_places: bool, glyphs: FontSpan }
+    Cff { table: FontSpan }
+}
+
+@derive(Copy) enum FontCharacters { Segments(FontSpan), Groups(FontSpan) }
+
+/// Where the distances between pairs of letters are
+enum FontKerning { None, Pairs(FontSpan), Lookups { table: FontSpan, chosen: Vec<u64> } }
+
+/// A TrueType or OpenType font
+///
+/// Reading a font checks its tables. A glyph is read when text uses it, so a broken glyph fails there
+pub struct Font {
+    priv data: Vec<u8>
+    priv units: u64
+    priv ascender: i64
+    priv descender: i64
+    priv line_gap: i64
+    priv glyph_count: u64
+    priv advances: FontSpan
+    priv advance_count: u64
+    priv characters: FontCharacters
+    priv outlines: FontOutlines
+    priv kerning: FontKerning
+}
+
+/// Sizes that hold for every text in a font, in mm for the size they were asked for
+@derive(Copy) pub struct FontMetrics {
+    /// From the baseline to the top of tall letters with accents
+    pub ascender: f64
+    /// From the baseline to the bottom of letters such as g. It is negative
+    pub descender: f64
+    /// From one baseline to the next
+    pub line_height: f64
+    /// Units of the font per size
+    pub units_per_em: u64
+}
+
+struct FontDirectory { file: FontTable, tables: Vec<(u64, FontSpan)> }
+
+/// The number that four letters make in a font
+fn font_tag(name: str) -> u64 {
+    let n: u64 = 0
+    for i in 0..4 { n = n * 256 + name.byte(i).to_u64() }
+    n
+}
+
+fn FontDirectory.read(data: [u8]) -> FontDirectory fails { FontError } {
+    let file = FontTable { bytes: data }
+    if data.len() < 12 { fail .NotAFont }
+    let kind = file.u32(0)?
+    if kind == font_tag("wOFF") || kind == font_tag("wOF2") || kind == font_tag("ttcf") { fail .Packed }
+    if kind != 0x00010000 && kind != font_tag("true") && kind != font_tag("OTTO") { fail .NotAFont }
+    let tables: Vec<(u64, FontSpan)> = []
+    for i in 0..file.u16(4)? {
+        let entry = 12 + 16 * i
+        let span = FontSpan { at: file.u32(entry + 8)?, length: file.u32(entry + 12)? }
+        file.part(span.at, span.length)?
+        tables.push((file.u32(entry)?, span))
+    }
+    FontDirectory { file, tables }
+}
+
+fn FontDirectory.find(d: FontDirectory, name: str) -> Option<FontSpan> {
+    let tag = font_tag(name)
+    for (t, span) in d.tables { if t == tag { return .Some(span) } }
+    .None
+}
+fn FontDirectory.need(d: FontDirectory, name: str) -> FontSpan fails { FontError } {
+    let .Some(span) = d.find(name) else { fail .MissingTable }
+    span
+}
+fn FontDirectory.table(d: FontDirectory, span: FontSpan) -> FontTable fails { FontError } { d.file.part(span.at, span.length)? }
+
+/// Reads the content of a TTF or OTF file
+///
+/// Outlines may be TrueType or CFF. A variable font gives its default style
+pub fn Font.parse(move data: Vec<u8>) -> Font fails { FontError } {
+    let d = FontDirectory.read(data)?
+    let head = d.table(d.need("head")?)?
+    let units = head.u16(18)?
+    if head.u32(12)? != 0x5f0f3cf5 || units < 16 || units > 16384 { fail .Broken }
+    let glyph_count = d.table(d.need("maxp")?)?.u16(4)?
+    let hhea = d.table(d.need("hhea")?)?
+    let advances = d.need("hmtx")?
+    let advance_count = hhea.u16(34)?
+    if glyph_count == 0 || advance_count == 0 || advance_count > glyph_count { fail .Broken }
+    if advances.length < 4 * advance_count { fail .Truncated }
+    let outlines: FontOutlines = if d.find("glyf") is .Some(glyphs) {
+        let places = d.need("loca")?
+        let long_places = match head.u16(50)? { 0 => false, 1 => true, _ => fail .Broken }
+        if places.length < (glyph_count + 1) * (if long_places { 4 } else { 2 }) { fail .Truncated }
+        .TrueType { places, long_places, glyphs }
+    } else {
+        let table = d.need("CFF ")?
+        if CffFont.read(d.table(table)?, units)?.glyphs.count != glyph_count { fail .Broken }
+        .Cff { table }
+    }
+    // the first version of this table is shorter and has no gap
+    let line_gap: i64 = if d.find("OS/2") is .Some(os2) && os2.length >= 74 { d.table(os2)?.i16(72)? } else { 0 }
+    let characters = font_characters(d)?
+    let kerning = font_kerning(d)?
+    let (ascender, descender) = (hhea.i16(4)?, hhea.i16(6)?)
+    Font { data, units, ascender, descender, line_gap, glyph_count, advances, advance_count, characters, outlines, kerning }
+}
+
+fn font_characters(d: FontDirectory) -> FontCharacters fails { FontError } {
+    let span = d.need("cmap")?
+    let cmap = d.table(span)?
+    let best: Option<FontCharacters> = .None
+    for i in 0..cmap.u16(2)? {
+        let platform = cmap.u16(4 + 8 * i)?
+        let encoding = cmap.u16(6 + 8 * i)?
+        // format 14 for variants sits at encoding 5 of the Unicode platform
+        if !(platform == 0 && encoding != 5 || platform == 3 && (encoding == 1 || encoding == 10)) { continue }
+        let at = cmap.u32(8 + 8 * i)?
+        let format = cmap.u16(at)?
+        let rest = FontSpan { at: span.at + at, length: span.length - at }
+        // groups reach every character, segments only the first 65536
+        if format == 12 { best = .Some(.Groups(rest)) }
+        if format == 4 && best is .None { best = .Some(.Segments(rest)) }
+    }
+    let .Some(found) = best else { fail .NoCharacterMap }
+    found
+}
+
+fn Font.table(f: Font, span: FontSpan) -> FontTable fails { FontError } { FontTable { bytes: f.data }.part(span.at, span.length)? }
+
+/// Glyph 0 stands for a missing character
+fn Font.glyph(f: Font, character: u32) -> u64 fails { FontError } {
+    let c = character.to_u64()
+    let glyph = match f.characters {
+        .Segments(span) => font_segment(f.table(span)?, c)?
+        .Groups(span) => font_group(f.table(span)?, c)?
+    }
+    if glyph >= f.glyph_count { fail .StrayGlyph }
+    glyph
+}
+
+fn font_segment(t: FontTable, c: u64) -> u64 fails { FontError } {
+    if c > 0xffff { return 0 }
+    let twice = t.u16(6)?
+    if twice % 2 != 0 { fail .Broken }
+    for i in 0..(twice / 2) {
+        if c > t.u16(14 + 2 * i)? { continue }
+        let start = t.u16(16 + twice + 2 * i)?
+        if c < start { return 0 }
+        let delta = t.u16(16 + 2 * twice + 2 * i)?
+        let offset_at = 16 + 3 * twice + 2 * i
+        let offset = t.u16(offset_at)?
+        // the last segment of many fonts holds an offset that leads nowhere
+        if offset == 0 || offset == 0xffff { return (c + delta) % 65536 }
+        let glyph = t.u16(offset_at + offset + 2 * (c - start))?
+        return if glyph == 0 { 0 } else { (glyph + delta) % 65536 }
+    }
+    0
+}
+
+fn font_group(t: FontTable, c: u64) -> u64 fails { FontError } {
+    let low: u64 = 0
+    let high = t.u32(12)?
+    while low < high {
+        let middle = (low + high) / 2
+        let start = t.u32(16 + 12 * middle)?
+        if c < start { high = middle }
+        else if c > t.u32(20 + 12 * middle)? { low = middle + 1 }
+        else { return t.u32(24 + 12 * middle)? + c - start }
+    }
+    0
+}
+
+/// How far the next letter starts from this one, in font units
+fn Font.advance(f: Font, glyph: u64) -> u64 fails { FontError } {
+    // glyphs beyond the list are as wide as its last entry
+    let i = std.num.min(glyph, f.advance_count - 1)
+    f.table(f.advances)?.u16(4 * i)?
+}
+
+/// Whether the font has a glyph for a character
+pub fn Font.has(f: Font, character: u32) -> bool fails { FontError } { f.glyph(character)? != 0 }
+
+/// Heights that hold for every text of a size in mm
+pub fn Font.metrics(f: Font, size: f64 = 1.0) -> FontMetrics fails { TextError } {
+    let scale = f.scale(size)?
+    FontMetrics {
+        ascender: f.ascender.to_f64() * scale
+        descender: f.descender.to_f64() * scale
+        line_height: (f.ascender - f.descender + f.line_gap).to_f64() * scale
+        units_per_em: f.units
+    }
+}
+
+/// Fonts by name, so that a model can ask for "label" without knowing the file
+///
+/// The first font loaded is also the one called "default"
+pub struct Fonts { priv fonts: Vec<Font>, priv names: Map<str, u64>, priv fallback: Option<Font> }
+
+/// No fonts yet
+pub fn Fonts.new() -> Fonts { Fonts { fonts: [], names: Map.new(), fallback: .None } }
+
+/// Reads a font and keeps it under a name. brepjs calls this `loadFont`
+///
+/// A name that is taken keeps its font, and the data is ignored, unless `replace` is set
+pub fn Fonts.load(mut f: Fonts, move data: Vec<u8>, name: str = "default", replace: bool = false) fails { FontError } {
+    if f.names.contains(name) && !replace { return }
+    f.fonts.push(Font.parse(move data)?)
+    let id = f.fonts.len() - 1
+    f.names.insert(name.clone(), id)
+    if !f.names.contains("default") { f.names.insert("default", id) }
+}
+
+/// Sets the font that serves as "default" until one is loaded. brepjs calls this `setFallbackFont`
+pub fn Fonts.set_fallback(mut f: Fonts, move data: Vec<u8>) fails { FontError } { f.fallback = .Some(Font.parse(move data)?) }
+
+/// The font with a name. brepjs calls this `getFont`
+///
+/// A name without a font fails, so text never comes out in another font than the one asked for
+pub fn Fonts.font(f: Fonts, name: str = "default") -> view Font fails { FontError } {
+    if f.names.lookup(name) is .Some(id) { return f.fonts[id] }
+    if name != "default" { fail .NotLoaded }
+    let .Some(font) = f.fallback else { fail .NotLoaded }
+    font
+}
