@@ -313,6 +313,7 @@ A refused step or a failed check writes no file. Do not work around it by droppi
 | `ImplicitError.Apart` | `blend` needs two solids that overlap or touch. Let them reach into each other |
 | `ImplicitError.TooManySamples` | The grid gets too large. Pass larger cells, or work on a smaller piece |
 | `JointError.TooSmall`, `JointError.TooLarge` | The message names the size of the joint, and the least or most that works |
+| `LapError.X` | A tongue along a wall does not fit there. The message names the place, and see [joints.md](joints.md#a-tongue-along-a-bent-wall) |
 | `JointError.TooMuchStrain` | The snap fit would break. Make its beam longer or thinner, or let it grip less |
 | `JointFault.X` | The halves do not go together, move or hold, often because your own part is in the way. See [joints.md](joints.md#what-is-checked) |
 | `SimplifyError.Unproven` | `with_fewer_triangles` could not show that the surface stays as close as you allow. Try another distance, or keep the solid as it is |

@@ -68,35 +68,44 @@ fn number_strokes(number: u64) -> Vec<cad.Loop> fails { cad.ShapeError } {
 }
 
 /// `bike-fender`: a wall that bends around the wheel and gets wider, in three pieces with tongues
-fn bike_fender() -> Vec<Piece> fails { cad.ShapeError, cad.FeatureError } {
-    let front = cad.union(fender_wall(42.0, 74.0, 0.0, 2.4)?, fender_wall(74.0, 76.0, 1.3, 2.4)?)?
-    let middle = cad.union(fender_wall(76.1, 106.0, 0.0, 2.4)?, fender_wall(74.05, 76.1, 0.0, 1.1)?)?
-    middle = cad.union(middle, fender_wall(106.0, 108.0, 1.3, 2.4)?)?
-    let rear = cad.union(fender_wall(108.1, 138.0, 0.0, 2.4)?, fender_wall(106.05, 108.1, 0.0, 1.1)?)?
+fn bike_fender() -> Vec<Piece> fails { cad.ShapeError, cad.FeatureError, cad.JointError, cad.LapError } {
+    let first = fender_split(fender_wall()?, 74.0)?
+    let second = fender_split(first.front, 106.0)?
+    let middle = second.back
 
     let lug = cad.union(cad.box(16.0, 5.0, 8.0, .Corner(cad.v3(-8.0, 22.0, 334.0)))?, cad.cylinder(8.0, 5.0, .{ at: cad.v3(0.0, 22.0, 334.0), axis: cad.Y_AXIS })?)?
     lug = cad.cut(lug, cad.cylinder(2.1, 7.0, .{ at: cad.v3(0.0, 21.0, 334.0), axis: cad.Y_AXIS })?)?
     middle = cad.union(middle, lug)?
     middle = cad.union(middle, lug.moved(cad.Affine.shift(cad.v3(0.0, -49.0, 0.0)))?)?
-    [Piece { name: "front", solids: [front] }, Piece { name: "middle", solids: [middle] }, Piece { name: "rear", solids: [rear] }]
+    [Piece { name: "front", solids: [first.back] }, Piece { name: "middle", solids: [middle] }, Piece { name: "rear", solids: [second.front] }]
 }
 
-/// The wall between two angles around the axle and two depths below its outside
-fn fender_wall(from: f64, to: f64, outer: f64, inner: f64) -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
-    let ((s, c), (sm, cm), (se, ce)) = (cad.sin_cos_degrees(from), cad.sin_cos_degrees((from + to) / 2.0), cad.sin_cos_degrees(to))
-    let way = cad.Wire.arc_through(cad.v3(330.0 * c, 0.0, 330.0 * s), cad.v3(330.0 * cm, 0.0, 330.0 * sm), cad.v3(330.0 * ce, 0.0, 330.0 * se))?
-    let stops = [
-        cad.SweepStop { profile: fender_cut(from, outer, inner)?, at: 0.0 },
-        cad.SweepStop { profile: fender_cut(to, outer, inner)?, at: 1.0 },
-    ]
-    cad.sweep_between(stops, way, .{ up: cad.Direction.new(cad.v3(c, 0.0, s))? }, true)?
+/// Cuts the wall at an angle. A tongue on its inside goes on for 2 degrees
+fn fender_split(wall: cad.Solid, degrees: f64) -> cad.LapPieces fails { cad.ShapeError, cad.FeatureError, cad.JointError, cad.LapError } {
+    // a corner of the inside, since the round wall has flat faces between its corners
+    let (wanted, inside) = (fender_place(degrees + 5.0, 357.6), wall.points()[0])
+    for p in wall.points() { if p.minus(wanted).len() < inside.minus(wanted).len() { inside = p } }
+    cad.split_lap(wall, .{ at: fender_plane(degrees)?, end: fender_plane(degrees + 2.0)?, faces: wall.faces_at([inside])?, thickness: 1.1 })?
+}
+/// The plane through the axle at an angle, facing the rear
+fn fender_plane(degrees: f64) -> cad.Plane fails { cad.ShapeError } { cad.Plane.facing(cad.ORIGIN, cad.Direction.new(fender_place(degrees + 90.0, 1.0))?)? }
+fn fender_place(degrees: f64, radius: f64) -> cad.V3 {
+    let (s, c) = cad.sin_cos_degrees(degrees)
+    cad.v3(radius * c, 0.0, radius * s)
+}
+
+/// The whole wall, 2.4 mm thick, around the axle
+fn fender_wall() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
+    let way = cad.Wire.arc_through(fender_place(42.0, 330.0), fender_place(90.0, 330.0), fender_place(138.0, 330.0))?
+    let stops = [cad.SweepStop { profile: fender_cut(42.0)?, at: 0.0 }, cad.SweepStop { profile: fender_cut(138.0)?, at: 1.0 }]
+    cad.sweep_between(stops, way, .{ up: cad.Direction.new(fender_place(42.0, 1.0))? }, true)?
 }
 
 /// The wall in a plane through the axle, with y away from the axle
-fn fender_cut(degrees: f64, outer: f64, inner: f64) -> cad.Profile fails { cad.ShapeError } {
+fn fender_cut(degrees: f64) -> cad.Profile fails { cad.ShapeError } {
     let radius = 26.0 + 8.0 * (degrees - 42.0) / 96.0
     let (s, c) = cad.sin_cos_degrees(70.0)
-    let (a, b) = (radius - outer, radius - inner)
+    let (a, b) = (radius, radius - 2.4)
     let p = cad.Path.start(cad.v2(a * s, a * c))?
     p.arc_through(cad.v2(0.0, a), cad.v2(-a * s, a * c))?
     p.line_to(cad.v2(-b * s, b * c))?

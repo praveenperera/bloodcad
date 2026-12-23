@@ -513,6 +513,8 @@ longer share a plate, `export` asks for another folder. `beam.pieces` and `beam.
 - `printer.pieces_for(length)` says how many pieces fit on the bed along its shorter side, with 5 mm to spare at both ends.
   Dovetails and `fixed` pins stick out of a piece, so give it the joint too: `printer.pieces_for(length, joint)`.
 - Pieces are numbered along the normal of the first seam, then of the second one.
+- Seams are flat and need a thick part. A thin bent wall, such as a fender, gets a tongue with
+  [`cad.split_lap`](joints.md#a-tongue-along-a-bent-wall).
 - Put the pieces together from the last seam to the first.
 - The fourth input is `.{ part, prints }`. `part` has the options of every piece, and `prints` turns each piece its own way
   to print, in the order of the pieces.

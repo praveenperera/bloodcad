@@ -300,7 +300,51 @@ fn bottle() -> cad.Joint fails { cad.ShapeError, cad.JointError, cad.FeatureErro
 }
 ```
 
+## A tongue along a bent wall
+
+`split_lap` cuts a wall in two, such as a fender or a cover that is too long for the bed. A tongue goes on from one piece
+under or over the other, and bends as the wall does.
+
+```blood
+/// Both pieces of an arched cover, too long for the bed in one. Glue goes on the tongue, 10 mm long
+fn long_cover() -> cad.LapPieces fails { cad.ShapeError, cad.FeatureError, cad.JointError, cad.LapError } {
+    // half of a tube, 360 mm long, 60 mm wide and 3 mm thick
+    let round = cad.cut(cad.cylinder(30.0, 360.0, .{ axis: cad.Y_AXIS })?, cad.cylinder(27.0, 362.0, .{ at: cad.v3(0.0, -1.0, 0.0), axis: cad.Y_AXIS })?)?
+    let cover = cad.cut(round, cad.box(70.0, 362.0, 40.0, .Corner(cad.v3(-35.0, -1.0, -40.0)))?)?
+    let spec = cad.LapSpec {
+        at: cad.Plane.facing(cad.v3(0.0, 180.0, 0.0), cad.Y_AXIS)?,
+        end: cad.Plane.facing(cad.v3(0.0, 190.0, 0.0), cad.Y_AXIS)?,
+        // the inside of the cover
+        faces: cover.faces_at([cad.v3(0.0, 50.0, 27.0)])?,
+        thickness: 1.3,
+    }
+    cad.split_lap(cover, spec)?
+}
+```
+
+- The piece behind the plane `at` keeps the tongue, which ends at the plane `end`. Along a bend, both planes go through its axis
+- The tongue lies on the side that `faces` names. Put it where it does not show, or where water runs off it
+- The gap over the tongue is `clearance`, 0.2 mm by default. The cut and the end of the tongue stay `end_gap` open, 0.3 mm
+- Holes go through the tongue and the wall over it, so screws can take the place of the glue
+- Both pieces stay in place. Turn each of them for the bed yourself
+- To cut a wall more than once, split one of the pieces again. Choose its `faces` on that piece
+
+The result is measured. `LapError` says what is wrong, and where in the wall:
+
+| Error | What to change |
+| --- | --- |
+| `CutMissed`, `EndMissed` | A plane passes beside the wall, or the chosen side stops before `end` |
+| `PlanesMeet` | The planes cross in the wall, or `end` lies behind `at`. Move or turn `end` |
+| `CannotFollow` | The wall is no thicker there than the tongue and its clearance, or bends too tightly. Use a thinner tongue |
+| `Thin` | Less than 0.8 mm are left of the tongue or of the wall over it. A hole near the cut does this too |
+| `Tight` | The pieces come closer than `clearance`. Use a finer `tolerance` |
+| `Loose` | A groove or a hole cuts a piece off. Move the cut away from it |
+
+For a flat cut through a thick part, with pins, see `design.split` in [models.md](models.md).
+
 ## Limits
+
+- Only glue or screws hold the pieces of `split_lap` together
 
 - A `snap_tongue` prints upright, with its layers across it, and breaks more easily than a `snap_fit` that lies on its side.
   Give it less strain than the data sheet allows
