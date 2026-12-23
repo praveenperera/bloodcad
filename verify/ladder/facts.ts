@@ -82,7 +82,7 @@ export type Fact = { id: string; why: string } & (
 
 export type Target = {
   id: string;
-  level: 1 | 2 | 3 | 4 | 5;
+  level: 1 | 2 | 3 | 4 | 5 | 6;
   title: string;
   /** The request, in the words of someone who wants the part */
   ask: string;

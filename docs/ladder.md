@@ -1,6 +1,6 @@
 # The ladder
 
-31 parts that decide whether BloodCAD can make complex things. They were chosen
+35 parts that decide whether BloodCAD can make complex things. They were chosen
 before the features they need, so they show what is missing as well as what works.
 Each part has a request in plain words, its sizes, and facts that a finished
 part must meet. All sizes are in millimeters.

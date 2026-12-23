@@ -9,6 +9,7 @@ const levels = {
   3: "Threads, snap fits, ribs, hinges, swept bars and gears",
   4: "Joints printed in place, changing outlines, blends, lattices and split parts",
   5: "Machines",
+  6: "Surfaces that bend in two directions, changing outlines, springs, two materials and parts larger than the bed",
 } as const;
 
 const cell = (text: string) => text.replaceAll("|", "\\|");

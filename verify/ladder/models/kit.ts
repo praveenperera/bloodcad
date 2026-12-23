@@ -2,13 +2,14 @@
 import * as brep from "brepjs/quick";
 import type { Triangles } from "../mesh.ts";
 import type { Vec } from "../vec.ts";
+import { isFormula, type Formula } from "./formula.ts";
 
 export type Shape = any;
 const { unwrap } = brep;
 
 /** A reference model: one shape, or several loose ones, for each file of its target */
 export type Model<Flaw extends string = string> = {
-  build: (flaw?: Flaw) => Record<string, Shape | Shape[]>;
+  build: (flaw?: Flaw) => Record<string, Shape | Formula | Shape[]>;
   /** The mesh of the reference and the wrong versions, if the usual one would have too many triangles */
   fine?: Fineness;
   /** A mesh as coarse as the checker has to accept, for shapes where another one shows more than the usual */
@@ -76,7 +77,9 @@ export const FINE: Fineness = { off: 0.02, turn: 0.15 };
 export const COARSE: Fineness = { off: 0.1, turn: 1.5 };
 
 /** The kernel keeps the finest mesh it ever made of a shape, so a coarser one needs a new shape */
-export function trianglesOf(shapes: Shape | Shape[], { off, turn }: Fineness = FINE): Triangles {
+export function trianglesOf(shapes: Shape | Formula | Shape[], { off, turn }: Fineness = FINE): Triangles {
+  // the kernel stays within half of `off`, and so does a formula
+  if (isFormula(shapes)) return shapes.mesh(off / 2);
   const meshes = (Array.isArray(shapes) ? shapes : [shapes]).map((s) => brep.mesh(s, { tolerance: off, angularTolerance: turn, cache: false }));
   const out = new Float64Array(meshes.reduce((sum, m) => sum + m.triangles.length * 3, 0));
   let at = 0;
