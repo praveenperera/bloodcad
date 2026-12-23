@@ -16,8 +16,9 @@ const FEW_NARROW: u64 = 4
 
 /// A layer of even thickness over some faces of a solid
 ///
-/// `side` is 1 for a layer on the outside and -1 for one in the material
-struct Layer { solid: Solid, kept: Vec<bool>, side: f64, depth: f64, skin: f64, lap: f64, tolerance: Tolerance, effort: LayerEffort }
+/// `side` is 1 for a layer on the outside and -1 for one in the material. `sunk` is how far below the surface the layer
+/// starts in addition to `skin`, when that is not the true surface
+struct Layer { solid: Solid, kept: Vec<bool>, side: f64, depth: f64, skin: f64, sunk: f64, lap: f64, tolerance: Tolerance, effort: LayerEffort }
 
 /// How long to try before a layer counts as too large
 @derive(Copy, Eq) enum LayerEffort {
@@ -97,7 +98,7 @@ fn Layer.plan(l: Layer) -> LayerPlan {
             }
             if s.on_round(k) is .Some(way) { rounds.push(way) }
             else { far.add(n, out.heights[k / 3]) }
-            near.add(n, -l.side * l.skin)
+            near.add(n, l.start_height())
             if open_ends && !l.is_joined(before(k)) { break }
             k = s.pair[before(k)]
             if k == first { break }
@@ -119,10 +120,10 @@ fn Layer.plan(l: Layer) -> LayerPlan {
             // plate has to end at the other face where they would go through it, as nothing trims it
             if l.kept[across] && (l.skin > 0.0 || n.dot(own) > 0.0) {
                 // at the edge itself they reach a little into each other
-                near.add(n, -l.side * l.skin)
+                near.add(n, l.start_height())
                 continue
             }
-            let height = if l.kept[across] { -l.side * l.skin } else { l.end_height() }
+            let height = if l.kept[across] { l.start_height() } else { l.end_height() }
             far.add(n, height)
             near.add(n, height)
             if !l.kept[across] { ends.push(n) }
@@ -130,7 +131,7 @@ fn Layer.plan(l: Layer) -> LayerPlan {
         let up = main.unit()
         let by = if s.on_round(main_at) is .None { on_level(far.solve(), up, out.heights[main_at / 3]) } else { far.solve() }
         out.far.push(l.ended(by, up, ends))
-        out.near.push(l.ended(on_level(near.solve(), up, -l.side * l.skin), up, ends))
+        out.near.push(l.ended(on_level(near.solve(), up, l.start_height()), up, ends))
     }
     l.part_tips(mut out)
     out
@@ -311,6 +312,9 @@ fn Layer.straight_up(l: Layer, p: LayerPlan, t: u64) -> V3 {
     // between ends that face different ways there may be no such move
     if (up.dot(own) - p.heights[t]).abs() > LEVEL { own.times(p.heights[t]) } else { up }
 }
+
+/// Where a layer starts, as a height over the surface. It goes through that a little
+fn Layer.start_height(l: Layer) -> f64 { -l.side * (l.skin + l.sunk) }
 
 /// How far past the face beyond a layer ends. One in the material opens a hollow, which must not keep a skin there
 fn Layer.end_height(l: Layer) -> f64 { if l.side < 0.0 { l.skin } else { 0.0 } }

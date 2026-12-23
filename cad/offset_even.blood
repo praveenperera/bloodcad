@@ -32,7 +32,7 @@ fn Layer.evened_below(l: Layer, step: f64) -> Option<Layer> {
     let (old, new) = (s.facets(), made.solid.facets())
     if !made.solid.stays_near(old, l.tolerance.chord) || !s.stays_near(new, l.tolerance.chord) { return .None }
     let kept = [f.index < count for f in made.solid.faces.of]
-    .Some(Layer { solid: made.solid, kept, side: l.side, depth: l.depth, skin: l.skin + step, lap: l.lap, tolerance: l.tolerance, effort: l.effort })
+    .Some(Layer { solid: made.solid, kept, side: l.side, depth: l.depth, skin: l.skin, sunk: step, lap: l.lap, tolerance: l.tolerance, effort: l.effort })
 }
 
 /// Whether a triangle is narrower than `step` and stands off its neighbors like a step, away from all faces without a layer

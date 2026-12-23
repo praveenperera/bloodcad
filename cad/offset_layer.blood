@@ -19,6 +19,16 @@ namespace cad
 /// A proven result, and whether a file can hold it
 struct Tidied { solid: Solid, for_file: bool }
 
+/// How the last attempt went, which tells whether another one is worth its time
+@derive(Copy, Eq) enum LayerPace {
+    /// It is over soon in any case
+    Quick
+    /// The pieces were joined in the end, but it took long
+    Slow
+    /// It was given up, as joining the pieces takes too long
+    GivenUp
+}
+
 /// Builds the result, proves it, and tries again with another overlap when a Boolean leaves a fold
 ///
 /// How far the pieces of a layer reach into each other does not show in the result, but it decides
@@ -26,29 +36,33 @@ struct Tidied { solid: Solid, for_file: bool }
 fn Layer.made_into(l: Layer, what: LayerUse) -> Solid fails { FeatureError } {
     // without tiny steps there is much less to join. The proof looks at the true surface, so where it fails, the
     // layer starts there as well
+    let pace = LayerPace.Quick
     if what != .Plate && what != .Tool && l.evened() is .Some(even) {
-        if (try l.made_over(even, what)) is .Ok(made) { if made.for_file { return made.solid } }
+        match (try l.made_over(even, what, mut pace)) {
+            .Ok(made) => if made.for_file { return made.solid }
+            // the true surface has more to join, and would take even longer
+            .Err(e) => if pace == .GivenUp { fail e }
+        }
     }
-    l.made_over(l, what)?.solid
+    l.made_over(l, what, mut pace)?.solid
 }
 
 /// Tries one overlap after the other, with the pieces of the layer `base`
-fn Layer.made_over(l: Layer, base: Layer, what: LayerUse) -> Tidied fails { FeatureError } {
+fn Layer.made_over(l: Layer, base: Layer, what: LayerUse, mut pace: LayerPace) -> Tidied fails { FeatureError } {
     // whole, but no file can hold it. That is still right for one that touches itself along an edge
     let whole: Option<Tidied> = .None
     for lap in [1.0f64, 0.6, 1.4, 0.8] {
-        let is_slow = false
-        let attempt = try l.with_lap(lap).made_once(base.with_lap(lap), what, mut is_slow)
-        if attempt is .Err(e) { if e == .Tangled { if is_slow { fail .TooLarge }; continue } }
+        let attempt = try l.with_lap(lap).made_once(base.with_lap(lap), what, mut pace)
+        if attempt is .Err(e) { if e == .Tangled { if pace != .Quick { fail .TooLarge }; continue } }
         let made = attempt?
-        if made.for_file || is_slow { return made }
+        if made.for_file || pace != .Quick { return made }
         if whole is .None { whole = .Some(made) }
     }
     whole ?? fail .Tangled
 }
 
 fn Layer.with_lap(l: Layer, lap: f64) -> Layer {
-    Layer { solid: l.solid.clone(), kept: l.kept.clone(), side: l.side, depth: l.depth, skin: l.skin * lap, lap: l.lap * lap, tolerance: l.tolerance, effort: l.effort }
+    Layer { solid: l.solid.clone(), kept: l.kept.clone(), side: l.side, depth: l.depth, skin: l.skin * lap, sunk: l.sunk, lap: l.lap * lap, tolerance: l.tolerance, effort: l.effort }
 }
 
 /// Pieces with more triangles than this can take a minute or more to join, and those with fewer took 15 s at most
@@ -71,13 +85,15 @@ fn count_triangles(solids: [Solid]) -> u64 {
     sum
 }
 
-/// Also tells whether another attempt would take long again
-fn Layer.made_once(l: Layer, base: Layer, what: LayerUse, mut is_slow: bool) -> Tidied fails { FeatureError } {
+/// One attempt
+fn Layer.made_once(l: Layer, base: Layer, what: LayerUse, mut pace: LayerPace) -> Tidied fails { FeatureError } {
     // only the result has to be free of folds, not the part of the layer that goes away
     let pieces = base.pieces()?
     let sum = count_triangles(pieces)
-    is_slow = l.effort == .Limited && sum > FEW_IN_PIECES
+    let is_slow = l.effort == .Limited && sum > FEW_IN_PIECES
+    pace = if is_slow { .GivenUp } else { .Quick }
     let layer = joined_parts(pieces, l.most_joined(sum)?)?
+    if is_slow { pace = .Slow }
     let s = l.solid
     match what {
         .Plate => {
@@ -186,7 +202,7 @@ fn Layer.checked(s: Solid, move kept: Vec<bool>, side: f64, depth: f64, toleranc
     let any = false
     for k in kept { if k { any = true } }
     if !any { fail .Mismatch }
-    Layer { solid: s.clone(), kept, side, depth, skin: SLAB_SKIN.min(0.01 * depth), lap: SLAB_LAP.min(0.05 * depth), tolerance, effort: .Any }
+    Layer { solid: s.clone(), kept, side, depth, skin: SLAB_SKIN.min(0.01 * depth), sunk: 0.0, lap: SLAB_LAP.min(0.05 * depth), tolerance, effort: .Any }
 }
 
 /// How far a corner of the result may be off, measured from the facets of the solid

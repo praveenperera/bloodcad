@@ -85,7 +85,8 @@ test "a handle shrinks the same with its tiny steps and without them" {
     let t = Tolerance.new(0.03, 12.0)?
     let s = waisted_handle(t)?
     let l = whole_layer(s, 3.0, t)?
-    let (made, slow) = (offset(s, -3.0, t)?, l.made_over(l, .Shrunk)?.solid)
+    let pace = LayerPace.Quick
+    let (made, slow) = (offset(s, -3.0, t)?, l.made_over(l, .Shrunk, mut pace)?.solid)
     assert sound(made) && made.fits_file() && made.shell_count() == 1
     assert near(made.volume(), slow.volume(), 1e-4 * slow.area()) && near(made.area(), slow.area(), 1e-4 * slow.area())
 }
@@ -156,4 +157,16 @@ test "a layer goes past every facet of a round side where it ends" {
         } }
     } }
     assert count > 60
+}
+
+test "a wall without tiny steps still reaches the foot of an open riser" {
+    let t = Tolerance.new(0.05, 12.0)?
+    // two steps on top of a handle, whose round brings the tiny steps
+    let stair = union(box(60.0, 40.0, 30.0, .Corner(v3(-20.0, -20.0, 50.0)))?, box(20.0, 40.0, 20.0, .Corner(v3(-20.0, -20.0, 80.0)))?)?
+    let s = union(union(waisted_handle(t)?, stair)?, cylinder(10.0, 20.0, .{ at: v3(26.0, 0.0, 70.0), tolerance: t })?)?
+    let riser = s.faces_at([v3(0.0, 0.0, 90.0)])?
+    let made = shell(s, riser, 3.0, t)?
+    // the wall under the tread at 80 mm starts in the plane of the riser at 0
+    assert sound(made)
+    for y in [-10.0f64, 0.0, 10.0] { assert made.contains(v3(0.02, y, 78.5)) && !made.contains(v3(-0.02, y, 78.5)) && !made.contains(v3(0.02, y, 76.9)) }
 }
