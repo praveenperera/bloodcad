@@ -107,8 +107,8 @@ What is not found:
 - Gear teeth, letters, threads and free curves are no features. Their faces are `Free`
 - A hole with 3 to 14 sides is a pocket with so many sides. From 9 sides on, the line says `maybe a coarse circle`
 - A round or cone of one or two facets stays flat
-- A round edge whose file has points beside the round. `fillet` in BloodCAD makes a few such points on some round rims, up to
-  0.01 mm off, and then the round is `Free`
+- A blend whose radius changes along it. A round of one radius is in the list also where no cylinder, ball or torus describes
+  it, as at the foot of a boss on a round wall. There coarse facets leave the radius open by up to 1 percent
 - A pocket whose walls lean, or whose mouth is no closed line in one plane
 - In a text file with two decimals, small holes, countersinks and rounds. Three decimals are enough for most parts. Where a part
   has slivers, such few decimals can fold them over each other, and then `to_solid` fails with `Tangled`
@@ -150,8 +150,8 @@ An edit that cannot give a clean solid fails, and the part stays as it was:
 - `Mismatch`: that kind of feature has no such size
 
 One chamfer of several that meet in a corner cannot change alone. Choose the faces of all of them and use `remove_faces`,
-then `chamfer` the edges again. In a file, a round at the foot of a boss is often not in the list, but goes along when the
-boss changes.
+then `chamfer` the edges again. A round at the foot of a boss, a post or a wall is one feature all around, and `change_edge`
+gives it another radius. Where it runs along a round wall that fails with `BadEdge`. `move_feature` takes it along.
 
 ## Finders
 

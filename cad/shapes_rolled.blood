@@ -1,0 +1,262 @@
+namespace cad
+
+/// A ball between two surfaces that rolls along both, and so makes a round between them
+///
+/// `outside` tells that it rolls on the outside of the material, as for the round in a corner. That of an outer edge rolls inside
+@derive(Copy) struct RollingBall { one: Surface, two: Surface, outside: bool }
+
+/// Where the ball lies when a point is on it: its middle, its radius, and the ways to the places where it touches the surfaces
+@derive(Copy) struct BallPlace { middle: V3, radius: f64, one: V3, two: V3 }
+
+/// Surfaces that turn by less than this many degrees have no edge between them to round
+const ROLL_LEAST: f64 = 8.0
+
+/// The ball in the plane across its way that goes through a point: with a known radius the nearest one, and else the one whose
+/// side toward the edge holds the point
+fn RollingBall.at(b: RollingBall, p: V3, radius: Option<f64>) -> Option<BallPlace> {
+    let side = if b.outside { 1.0f64 } else { -1.0 }
+    let (from, size): (V3, f64) = (p, radius ?? 0.0)
+    for _ in 0..30 {
+        let (.Some(high), .Some(far)) = (b.one.height_over(from), b.two.height_over(from)) else { return .None }
+        let (.Some(up), .Some(out)) = (b.one.outward_beside(from), b.two.outward_beside(from)) else { return .None }
+        let along = up.cross(out)
+        let sine = along.len()
+        if sine < std.f64.sin(ROLL_LEAST * std.f64.PI / 180.0) { return .None }
+        // the middle is `base` for a ball without size, and moves by `slope` for each mm of radius
+        let across = 1.0 / (sine * sine)
+        let (right, left, stay) = (out.cross(along).times(across), along.cross(up).times(across), along.times(across))
+        let base = right.times(up.dot(from) - high).plus(left.times(out.dot(from) - far)).plus(stay.times(along.dot(p)))
+        let slope = right.plus(left).times(side)
+        if radius is .None {
+            let (off, square) = (base.minus(p), slope.dot(slope) - 1.0)
+            let half = off.dot(slope)
+            // a point in the material of an inner round has no such ball
+            let rest = half * half - square * off.dot(off)
+            if square < 1e-9 || half > 0.0 { return .None }
+            size = (-half + rest.max(0.0).sqrt()) / square
+        }
+        let middle = base.plus(slope.times(size))
+        if !middle.in_reach() { return .None }
+        if middle.minus(from).len() < 1e-10 * (1.0 + size) { return .Some(BallPlace { middle, radius: size, one: up.times(-side), two: out.times(-side) }) }
+        from = middle
+    }
+    .None
+}
+
+/// How far a point lies from the round, in mm, if the ball touches both surfaces beside it
+fn RollingBall.gap(b: RollingBall, p: V3, radius: f64) -> Option<f64> {
+    let at = b.at(p, .Some(radius))?
+    let way = p.minus(at.middle)
+    // beyond the places where the ball touches, the surfaces themselves go on
+    let (width, slack) = (angle_between(at.one, at.two), 0.02 + 0.02 / radius)
+    if angle_between(way, at.one) > width + slack || angle_between(way, at.two) > width + slack { return .None }
+    .Some((way.len() - radius).abs())
+}
+
+/// A round that no single surface describes, or one whose points in a file lie beside it
+struct RolledRound { radius: f64, inner: bool, degrees: f64, length: f64, at: V3, axis: Option<Direction> }
+
+/// How many points of a face tell its radius
+const ROLL_POINTS: u64 = 300
+/// More faces beside one than this, and the search gives up
+const ROLL_SIDES: u64 = 20
+/// How far the points of a round may lie beside it, in mm and as a share of its radius. A cut through a round has corners on
+/// its flat facets
+const ROLL_OFF: f64 = 0.02
+/// How far the radius may be off, as a share of it
+const ROLL_RADIUS: f64 = 0.03
+
+/// The round that a face makes between those that it runs smoothly into, when a ball of one size touches all of its points
+fn Topology.rolled_round(t: Topology, rims: Rims, f: u64) -> Option<RolledRound> {
+    let beside: Vec<u64> = []
+    for r in rims.of[f] { if r.smooth && !(t.faces[r.other].surface is .Free | .Unknown { .. }) && !t.has_flush(beside, r.other) { beside.push(r.other) } }
+    if beside.len() < 2 || beside.len() > ROLL_SIDES { return .None }
+    let sides: Vec<Surface> = [t.on_facets(f, b) for b in beside]
+    let s = t.solid
+    let (seen, points): (Set<u64>, Vec<V3>) = (Set.new(), [])
+    for k in t.faces[f].triangles { for h in (3 * k)..(3 * k + 3) { if seen.insert(s.corners[h]) { points.push(s.corner(h)) } } }
+    let few = every_few(points, ROLL_POINTS)
+    let best: Option<(f64, Vec<RollingBall>)> = .None
+    let most: u64 = 0
+    for outside in [true, false] {
+        let balls: Vec<RollingBall> = []
+        for i in 0..sides.len() { for k in i + 1..sides.len() { balls.push(RollingBall { one: sides[i], two: sides[k], outside }) } }
+        let (count, radius) = ball_size(balls, few)
+        if count > most {
+            most = count
+            best = .Some((radius, balls))
+        }
+    }
+    let (found, balls) = best?
+    // a round number, when it fits as many points well
+    let (usual, exact) = (usual_gap(balls, few, found), 1e-4 * found + 2.0 * s.rounding())
+    // facets leave the radius open a little, and a round number farther away would be a guess
+    let (good, reach): (f64, f64) = if usual <= exact { (exact, 0.02) } else { (1.25 * usual, 0.005) }
+    for step in [1.0f64, 0.5, 0.1, 0.05, 0.01, 0.001] {
+        let near = (found / step).round() * step
+        if near <= 0.0 || (near - found).abs() > reach * found || usual_gap(balls, few, near) > good { continue }
+        if all_rolled(balls, few, near, s.rounding()) { return t.described(f, balls, near) }
+    }
+    if all_rolled(balls, few, found, s.rounding()) { t.described(f, balls, found) } else { .None }
+}
+
+/// The surface of a face where the ball for a round beside it touches it. A round that was made on the flat facets of a
+/// cylinder rolls a little deeper than its surface
+fn Topology.on_facets(t: Topology, round: u64, f: u64) -> Surface {
+    let .Cylinder { axis, radius, hollow } = t.faces[f].surface else { return t.faces[f].surface }
+    let s = t.solid
+    let (sum, count): (f64, u64) = (0.0, 0)
+    for k in t.faces[round].triangles { for h in (3 * k)..(3 * k + 3) {
+        if t.face_of[s.pair[h] / 3] != f { continue }
+        for p in [s.corner(h), s.corner(after(h))] {
+            sum += axis.view(p).out - radius
+            count += 1
+        }
+    } }
+    let off = if count == 0 { 0.0 } else { sum / count.to_f64() }
+    // the rounding of a file is no facet
+    if off.abs() <= 3.0 * s.rounding() || off.abs() > 0.01 * radius { t.faces[f].surface } else { .Cylinder { axis, radius: radius + off, hollow } }
+}
+
+/// At most so many of the points, from all over
+fn every_few(points: [V3], most: u64) -> Vec<V3> {
+    let step = 1 + points.len() / most
+    [points[i] for i in 0..points.len() if i % step == 0]
+}
+
+/// The radius that most points agree on, and how many do
+///
+/// The corners that a cut left lie on the flat facets, and so nearer to the middle of the ball. So of the radii that lie close
+/// together, one of the larger ones is best: four of five are smaller. On coarse facets it was within 0.2 percent
+fn ball_size(balls: [RollingBall], points: [V3]) -> (u64, f64) {
+    let radii: Vec<f64> = []
+    for p in points { for b in balls {
+        let .Some(at) = b.at(p, .None) else { continue }
+        let (way, width) = (p.minus(at.middle), angle_between(at.one, at.two))
+        // near the ends a small error moves the radius far
+        if angle_between(way, at.one) > 0.2 * width && angle_between(way, at.two) > 0.2 * width { radii.push(at.radius) }
+    } }
+    radii.sort_by { a, b => by_size(a, b) }
+    let (count, first, low): (u64, u64, u64) = (0, 0, 0)
+    for high in 0..radii.len() {
+        while radii[low] < 0.96 * radii[high] { low += 1 }
+        if high - low + 1 > count {
+            count = high - low + 1
+            first = low
+        }
+    }
+    if count == 0 { return (0, 0.0) }
+    (count, radii[first + (4 * (count - 1)) / 5])
+}
+
+/// How far half of the points lie from the round at most
+fn usual_gap(balls: [RollingBall], points: [V3], radius: f64) -> f64 {
+    let gaps: Vec<f64> = []
+    for p in points {
+        let least = std.f64.INFINITY
+        for b in balls { if b.gap(p, radius) is .Some(gap) { least = least.min(gap) } }
+        gaps.push(least)
+    }
+    gaps.sort_by { a, b => by_size(a, b) }
+    if gaps.is_empty() { std.f64.INFINITY } else { gaps[gaps.len() / 2] }
+}
+
+fn by_size(a: f64, b: f64) -> Ordering { if a < b { .Less } else if a > b { .Greater } else { .Equal } }
+
+/// Whether the ball touches the points of a face, but for one in fifty. A narrow slice of a round needs more exact points, since
+/// others fit there nearly as well
+fn all_rolled(balls: [RollingBall], points: [V3], radius: f64, noise: f64) -> bool {
+    let (turn, count): (f64, u64) = (0.0, 0)
+    for p in points { if ball_near(balls, p, radius) is .Some((_, at)) { turn += angle_between(at.one, at.two); count += 1 } }
+    if count == 0 { return false }
+    // how far the round moves when its radius changes
+    let sharp = 1.0 / std.f64.cos(0.5 * turn / count.to_f64()) - 1.0
+    let off = (ROLL_OFF * radius.min(1.0)).min(ROLL_RADIUS * radius * sharp) + 3.0 * noise
+    let missed: u64 = 0
+    for p in points { if !balls.any({ b => b.gap(p, radius) is .Some(gap) && gap <= off }) { missed += 1 } }
+    points.len() >= 6 && 50 * missed <= points.len()
+}
+
+/// The size and place of a round whose radius is known
+fn Topology.described(t: Topology, f: u64, balls: [RollingBall], radius: f64) -> Option<RolledRound> {
+    let s = t.solid
+    let middles: Vec<V3> = [s.corner(3 * k).plus(s.corner(3 * k + 1)).plus(s.corner(3 * k + 2)).times(1.0 / 3.0) for k in t.faces[f].triangles]
+    let few = every_few(middles, ROLL_POINTS)
+    let (turn, count): (f64, u64) = (0.0, 0)
+    for p in few { if ball_near(balls, p, radius) is .Some((_, at)) { turn += angle_between(at.one, at.two); count += 1 } }
+    if count == 0 { return .None }
+    let turn = turn / count.to_f64()
+    let from = t.middle_of_round(f, balls, middles, radius)
+    let (ball, at) = ball_near(balls, from, radius)?
+    // the same middle as that of a named round: the mean of all triangles, seen along the edge
+    let (mean, across) = (at.one.plus(at.two).unit(), at.one.minus(at.two).unit())
+    let sum = v2(0.0, 0.0)
+    for k in t.faces[f].triangles {
+        let p = s.corner(3 * k).plus(s.corner(3 * k + 1)).plus(s.corner(3 * k + 2)).times(1.0 / 3.0)
+        let .Some(seen) = ball.at(p, .Some(radius)) else { continue }
+        let way = p.minus(seen.middle).unit().times(s.normal(k).len())
+        sum = v2(sum.x + way.dot(seen.one.plus(seen.two).unit()), sum.y + way.dot(seen.one.minus(seen.two).unit()))
+    }
+    let way = if balls.len() == 1 { mean.times(sum.x).plus(across.times(sum.y)).unit() } else { mean }
+    let axis: Option<Axis> = if balls.len() == 1 { ball.shared_axis() } else { .None }
+    .Some(RolledRound {
+        radius, inner: ball.outside, degrees: turn * 180.0 / std.f64.PI, length: t.faces[f].area / (radius * turn)
+        at: at.middle.plus(way.times(radius)), axis: if axis is .Some(a) { .Some(a.direction.upward()) } else { .None }
+    })
+}
+
+/// The ball that comes nearest to a point
+fn ball_near(balls: [RollingBall], p: V3, radius: f64) -> Option<(RollingBall, BallPlace)> {
+    let best: Option<(RollingBall, BallPlace)> = .None
+    let least = std.f64.INFINITY
+    for b in balls {
+        let .Some(gap) = b.gap(p, radius) else { continue }
+        if gap >= least { continue }
+        let .Some(at) = b.at(p, .Some(radius)) else { continue }
+        least = gap
+        best = .Some((b, at))
+    }
+    best
+}
+
+/// The line that the ball rolls along or around, when both surfaces have the same
+fn RollingBall.shared_axis(b: RollingBall) -> Option<Axis> {
+    match (b.one, b.two) {
+        (.Flat { through, outward }, .Flat { outward: other, .. }) => .Some(Axis { through, direction: Direction { v: outward.v.cross(other.v).unit() } })
+        _ => {
+            let axis = b.one.own_axis() ?? b.two.own_axis()?
+            if b.one.turns_around(axis) && b.two.turns_around(axis) { .Some(axis) } else { .None }
+        }
+    }
+}
+
+fn Surface.own_axis(s: Surface) -> Option<Axis> {
+    match s { .Cylinder { axis, .. } | .Cone { axis, .. } | .Torus { axis, .. } | .Turned { axis, .. } => .Some(axis), _ => .None }
+}
+
+/// Whether a surface stays the same when it turns around an axis
+fn Surface.turns_around(s: Surface, axis: Axis) -> bool {
+    match s {
+        .Flat { outward, .. } => outward.v.cross(axis.direction.v).len() < 1e-4
+        .Sphere { center, radius, .. } => axis.view(center).out < 1e-3 * radius
+        _ => s.own_axis() is .Some(own) && own.is_near(axis, 1e-3)
+    }
+}
+
+/// A place in the middle of a round. One that runs around something has its place on the same side in a file and in the
+/// part itself
+fn Topology.middle_of_round(t: Topology, f: u64, balls: [RollingBall], middles: [V3], radius: f64) -> V3 {
+    let center = t.faces[f].center
+    let best = middles[0]
+    for m in middles { if m.minus(center).len() < best.minus(center).len() { best = m } }
+    let around = ball_near(balls, best, radius)
+    if around is .Some((ball, _)) && !(ball.one is .Flat { .. } && ball.two is .Flat { .. }) && ball.shared_axis() is .Some(axis) {
+        let (seen, at) = (axis.view(center), axis.view(best))
+        let way = if seen.out > 0.01 * at.out { seen.way } else { axis.direction.sides().0 }
+        return axis.through.plus(axis.direction.v.times(at.along)).plus(way.times(at.out))
+    }
+    if best.minus(center).len() <= 2.0 * radius { return best }
+    let side = v3(1.0, 0.0137, 0.0037)
+    for m in middles { if m.dot(side) > best.dot(side) { best = m } }
+    best
+}

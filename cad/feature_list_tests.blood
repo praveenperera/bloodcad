@@ -201,20 +201,19 @@ test "slots, pockets, posts, chains of rounds and chamfers have their sizes" {
         "open slot, 6 x 14 mm, through, 10 mm deep, at (20, 44.5, 10) along -z",
         "pocket, 10 x 16 mm, 4 mm deep, at (40, 25, 10) along -z",
         "post, 8 x 8 mm, 5 mm high, at (64, 24, 10) along z",
-        "inner round, radius 1 mm, 8.7 mm long, at (59.684, 24, 10.27) along y",
-        "inner round, radius 1 mm, 8.7 mm long, at (64, 19.684, 10.27) along x",
-        "inner round, radius 1 mm, 8.7 mm long, at (64, 28.316, 10.27) along x",
-        "inner round, radius 1 mm, 8.7 mm long, at (68.316, 24, 10.27) along y",
+        "inner round, radius 1 mm, 34.9 mm long, at (64, 19.684, 10.27)",
         "inner round, radius 2 mm, 4 mm long, at (32.586, 20.586, 8) along z",
         "inner round, radius 2 mm, 4 mm long, at (32.586, 29.414, 8) along z",
         "round, radius 2 mm, 269.8 mm long, at (40, 0.586, 9.414)",
         "inner round, radius 2 mm, 4 mm long, at (47.414, 20.586, 8) along z",
         "inner round, radius 2 mm, 4 mm long, at (47.414, 29.414, 8) along z",
     ]
-    // the round at the foot of the post is one face of the built part, with no name for its surface, so the post does not
-    // show either. In the file both do
-    assert told(part)? == [l.clone() for l in expected if !l.starts_with("inner round, radius 1 mm") && !l.starts_with("post")]
     assert told(read_back(part)?)? == expected
+    // the round at the foot of the post is one face in the part itself, and tells another place on it
+    let own: Vec<str> = [l.clone() for l in expected if !l.starts_with("inner round, radius 1 mm")]
+    let foot = "inner round, radius 1 mm, 34.9 mm long, at (68.293, 25.667, 10.293)"
+    let built = told(part)?
+    assert built.len() == expected.len() && built.contains(foot) && [l.clone() for l in built if l != foot] == own
     // the strips and the cones between them are one chamfer
     assert told(read_back(beveled_plate()?)?)? == [
         "round, radius 2 mm, 9 mm long, at (0.586, 0.586, 5.5) along z",
