@@ -1,0 +1,401 @@
+namespace stress
+
+const QUARTER: f64 = std.f64.PI / 4.0
+
+/// The volume that a layer should have
+@derive(Copy) enum PlateSize {
+    /// Between flat faces, so it comes out exactly
+    Flat(f64)
+    /// With round faces, which may be off by the tolerance
+    Round(f64)
+    /// The surface turns over before the full depth. The result may be refused, but it may not be wrong
+    Deep(f64)
+    /// There is no such layer in the part
+    TooLarge
+}
+
+/// What is wrong with a layer, or nothing
+fn layer_faults(name: str, by: f64, made: Result<cad.Solid, cad.FeatureError>, size: PlateSize, tolerance: cad.Tolerance) -> Vec<str>
+fails { cad.ShapeError } {
+    if size is .TooLarge {
+        return match made {
+            .Err(.TooLarge) => []
+            .Err(e) => ["$name by $by: $e"]
+            .Ok(s) => ["$name by $by: ${s.volume()} for a layer that does not fit"]
+        }
+    }
+    if size is .Deep(_) && made is .Err(.TooLarge) { return [] }
+    let (exact, slack): (f64, f64) = match size { .Flat(v) => (v, 1e-6 * v), .Round(v) | .Deep(v) => (v, tolerance.chord), .TooLarge => (0.0, 0.0) }
+    if made is .Ok(s) {
+        let off = s.volume() - exact
+        // the facets of a ball lie lower than its surface in two directions
+        let most = if size is .Flat(_) { slack } else { 1.5 * slack * s.area() }
+        if off.abs() > most { return ["$name by $by: off by $off of $exact"] }
+    }
+    faults_of("$name by", by, made)?
+}
+
+/// Tries a plate over the faces at some places
+fn plate_faults(name: str, s: cad.Solid, at: [cad.V3], by: f64, size: PlateSize, tolerance: cad.Tolerance) -> Vec<str>
+fails { cad.ShapeError, cad.FeatureError } {
+    layer_faults(name, by, try cad.thicken(s, s.faces_at(at)?, by, tolerance), size, tolerance)?
+}
+
+/// The volume of a flat outline that turns around the z axis, with x as the radius
+fn turned_volume(outline: [(f64, f64)]) -> f64 {
+    let sum: f64 = 0.0
+    for i in 0..outline.len() {
+        let (a, b) = (outline[i], outline[(i + 1) % outline.len()])
+        sum += (a.0 + b.0) * (a.0 * b.1 - b.0 * a.1)
+    }
+    (std.f64.PI / 3.0 * sum).abs()
+}
+
+/// A quarter round of radius `d` around a rim, on its outside or for a `side` of -1 on its inside
+fn rim_round(rim: f64, d: f64, side: f64 = 1.0) -> f64 { 2.0 * std.f64.PI * (QUARTER * d * d * rim + side * d * d * d / 3.0) }
+
+fn disk(r: f64) -> f64 { std.f64.PI * r * r }
+
+fn say_all(all: Vec<str>) -> str { std.text.join(all, "\n") }
+
+/// Plates and walls over many choices of the sides of a block, up to more than its smallest side
+fn block_plates(tolerance: cad.Tolerance) -> str fails { cad.ShapeError, cad.FeatureError } {
+    let all: Vec<str> = []
+    let sides: [f64; 3] = [30.0, 20.0, 10.0]
+    let b = cad.box(sides[0], sides[1], sides[2])?
+    // the low and the high side of each axis in turn
+    let middles: [cad.V3; 6] = [cad.v3(0.0, 9.0, 4.0), cad.v3(30.0, 9.0, 4.0), cad.v3(14.0, 0.0, 4.0), cad.v3(14.0, 20.0, 4.0), cad.v3(14.0, 9.0, 0.0), cad.v3(14.0, 9.0, 10.0)]
+    let choices: Vec<Vec<u64>> = [[5], [2, 5], [1, 2, 5], [4, 5], [0, 1, 2, 3], [2, 3, 5], [0, 2, 3, 4], [0, 1, 2, 3, 5], [0, 1, 2, 3, 4, 5]]
+    for choice in choices {
+        let name = "block $choice"
+        let at: Vec<cad.V3> = [middles[i] for i in choice]
+        let open: Vec<cad.V3> = [middles[i] for i in 0u64..6 if !choice.contains(i)]
+        for d in [0.5f64, 2.0, 4.0, 9.5, 12.0] {
+            let (flat, edges, corners): (f64, f64, f64) = (0.0, 0.0, 1.0)
+            let count: Vec<f64> = [0.0, 0.0, 0.0]
+            for i in choice { count[i / 2] += 1.0 }
+            let (left, fits): (f64, bool) = (1.0, true)
+            for i in 0u64..3 {
+                let (j, k) = ((i + 1) % 3, (i + 2) % 3)
+                flat += count[i] * sides[j] * sides[k]
+                edges += count[i] * count[j] * sides[k]
+                corners *= count[i]
+                left *= (sides[i] - count[i] * d).max(0.0)
+                if count[i] > 0.0 && d > sides[i] { fits = false }
+            }
+            let around = flat * d + QUARTER * d * d * edges + std.f64.PI / 6.0 * d * d * d * corners
+            let size: PlateSize = if edges > 0.0 { .Round(around) } else { .Flat(around) }
+            for x in plate_faults(name, b, at, d, size, tolerance)? { all.push(x.clone()) }
+            for x in plate_faults(name, b, at, -d, if fits { .Flat(6000.0 - left) } else { .TooLarge }, tolerance)? { all.push(x.clone()) }
+            if open.len() == 0 { continue }
+            for x in layer_faults("around $name", d, try cad.shell_around(b, b.faces_at(open)?, d, tolerance), size, tolerance)? { all.push(x.clone()) }
+        }
+    }
+    say_all(all)
+}
+
+/// Plates over the faces of a rod
+fn rod_plates(tolerance: cad.Tolerance) -> str fails { cad.ShapeError, cad.FeatureError } {
+    let all: Vec<str> = []
+    let (r, h): (f64, f64) = (8.0, 12.0)
+    let rod = cad.cylinder(r, h, .{ tolerance })?
+    let (side, top, base) = (cad.v3(r, 0.0, 5.0), cad.v3(1.0, 2.0, h), cad.v3(1.0, 2.0, 0.0))
+    for d in [0.5f64, 1.5, 4.0, 7.9, 11.0, 13.0] {
+        let sleeve = (disk(r + d) - disk(r)) * h
+        let side_only: Vec<cad.V3> = [side]
+        for (at, ends) in [(side_only, 0.0f64), ([side, top], 1.0), ([side, top, base], 2.0)] {
+            let name = "rod with $ends ends"
+            let left = disk((r - d).max(0.0)) * (h - ends * d).max(0.0)
+            for x in plate_faults(name, rod, at, d, .Round(sleeve + ends * (disk(r) * d + rim_round(r, d))), tolerance)? { all.push(x.clone()) }
+            for x in plate_faults(name, rod, at, -d, if ends > 0.0 && d > h { .TooLarge } else { .Round(disk(r) * h - left) }, tolerance)? { all.push(x.clone()) }
+        }
+        for x in layer_faults("around rod", d, try cad.shell_around(rod, rod.faces_at([base])?, d, tolerance), .Round(sleeve + disk(r) * d + rim_round(r, d)), tolerance)? { all.push(x.clone()) }
+    }
+    say_all(all)
+}
+
+/// Plates over the side of a cone, whose ends lean, and over its top
+fn cone_plates(tolerance: cad.Tolerance) -> str fails { cad.ShapeError, cad.FeatureError } {
+    let all: Vec<str> = []
+    let (low, high, h): (f64, f64, f64) = (10.0, 5.0, 12.0)
+    let c = cad.cone(low, high, h, .{ tolerance })?
+    let full = turned_volume([(0.0, 0.0), (low, 0.0), (high, h), (0.0, h)])
+    let slope = (h * h + (low - high) * (low - high)).sqrt()
+    // how much the normal of the side points out and up
+    let (out, up) = (h / slope, (low - high) / slope)
+    let (side, top) = (cad.v3(0.5 * (low + high), 0.0, 0.5 * h), cad.v3(1.0, 1.0, h))
+    for d in [0.5f64, 1.5, 4.0, 6.0] {
+        let w = d / out
+        let sleeve = turned_volume([(low, 0.0), (low + w, 0.0), (high + w, h), (high, h)])
+        let cap = turned_volume([(low, 0.0), (low + w, 0.0), (high + d * out, h + d * up), (high, h)]) + disk(high) * d
+            + 2.0 * std.f64.PI * (0.5 * (0.5 * std.f64.PI - up.asin()) * d * d * high + d * d * d / 3.0 * (1.0 - up))
+        let side_only: Vec<cad.V3> = [side]
+        for (at, over, ends) in [(side_only, sleeve, 0.0f64), ([side, top], cap, 1.0)] {
+            // what is left inside is a smaller cone, which can come to a point under the top
+            let roof = h - ends * d
+            let radius = low - w - (low - high) / h * roof
+            let tip = if radius > 0.0 { roof } else { (low - w) * h / (low - high) }
+            let left = turned_volume([(0.0, 0.0), (low - w, 0.0), (radius.max(0.0), tip), (0.0, tip)])
+            for x in plate_faults("cone with $ends ends", c, at, d, .Round(over), tolerance)? { all.push(x.clone()) }
+            for x in plate_faults("cone with $ends ends", c, at, -d, if d < 5.0 { .Round(full - left) } else { .Deep(full - left) }, tolerance)? { all.push(x.clone()) }
+        }
+    }
+    say_all(all)
+}
+
+/// Plates over the faces of a tube, in its wall and in its bore
+fn tube_plates(tolerance: cad.Tolerance) -> str fails { cad.ShapeError, cad.FeatureError } {
+    let all: Vec<str> = []
+    let (r, bore, h): (f64, f64, f64) = (10.0, 6.0, 15.0)
+    let tube = cad.cut(cad.cylinder(r, h, .{ tolerance })?, cad.cylinder(bore, h + 2.0, .{ tolerance, at: cad.v3(0.0, 0.0, -1.0) })?)?
+    let (side, hole, top, base) = (cad.v3(r, 0.0, 5.0), cad.v3(bore, 0.0, 5.0), cad.v3(8.0, 0.0, h), cad.v3(8.0, 0.0, 0.0))
+    let full = (disk(r) - disk(bore)) * h
+    for d in [0.5f64, 1.5, 3.0, 3.9, 4.5, 7.0] {
+        let lining = (disk(bore) - disk((bore - d).max(0.0))) * h
+        let sleeve = (disk(r + d) - disk(r)) * h
+        let in_wall: PlateSize = if d > r - bore { .TooLarge } else { .Round((disk(bore + d) - disk(bore)) * h) }
+        for x in plate_faults("bore", tube, [hole], d, .Round(lining), tolerance)? { all.push(x.clone()) }
+        for x in plate_faults("bore", tube, [hole], -d, in_wall, tolerance)? { all.push(x.clone()) }
+        for x in layer_faults("around tube", d, try cad.shell_around(tube, tube.faces_at([top, base])?, d, tolerance), .Round(lining + sleeve), tolerance)? { all.push(x.clone()) }
+        // the rounds at the inner rim meet in the middle of a deep plate
+        if d < bore {
+            let over = lining + sleeve + (disk(r) - disk(bore)) * d + rim_round(r, d) + rim_round(bore, d, -1.0)
+            for x in plate_faults("tube but its base", tube, [hole, side, top], d, .Round(over), tolerance)? { all.push(x.clone()) }
+        }
+        let left = (disk(r - d) - disk(bore + d)).max(0.0) * (h - d)
+        for x in plate_faults("tube but its base", tube, [hole, side, top], -d, if d > r - bore { .TooLarge } else { .Round(full - if d < 2.0 { left } else { 0.0 }) }, tolerance)? { all.push(x.clone()) }
+    }
+    say_all(all)
+}
+
+/// Plates over a block with a step, which has an inner corner
+fn step_plates(tolerance: cad.Tolerance) -> str fails { cad.ShapeError, cad.FeatureError } {
+    let all: Vec<str> = []
+    let step = cad.union(cad.box(20.0, 10.0, 6.0)?, cad.box(8.0, 10.0, 14.0)?)?
+    let row = [cad.v3(4.0, 5.0, 14.0), cad.v3(8.0, 5.0, 10.0), cad.v3(14.0, 5.0, 6.0)]
+    let base = cad.v3(9.0, 4.0, 0.0)
+    for d in [0.5f64, 1.0, 2.0, 3.0, 5.0] {
+        let slab = 280.0 * d
+        for x in plate_faults("step", step, row, d, .Round(slab + 10.0 * (QUARTER - 1.0) * d * d), tolerance)? { all.push(x.clone()) }
+        for x in plate_faults("step", step, row, -d, .Round(slab + 10.0 * (QUARTER - 1.0) * d * d), tolerance)? { all.push(x.clone()) }
+        // the rounds along two edges cross at both ends of the inner corner
+        let around = 848.0 * d + 126.0 * QUARTER * d * d - 10.0 * d * d + (std.f64.PI - 4.0 / 3.0) * d * d * d
+        let rest = [cad.v3(0.0, 5.0, 5.0), cad.v3(20.0, 5.0, 3.0), cad.v3(5.0, 0.0, 3.0), cad.v3(5.0, 10.0, 3.0)]
+        let most: Vec<cad.V3> = row.to_vec()
+        for p in rest { most.push(p) }
+        for x in plate_faults("step but its base", step, most, d, .Round(around), tolerance)? { all.push(x.clone()) }
+        for x in layer_faults("around step", d, try cad.shell_around(step, step.faces_at([base])?, d, tolerance), .Round(around), tolerance)? { all.push(x.clone()) }
+    }
+    say_all(all)
+}
+
+/// Plates over a block with rounded corners, also deeper than the rounds
+fn rounded_plates(tolerance: cad.Tolerance) -> str fails { cad.ShapeError, cad.FeatureError } {
+    let all: Vec<str> = []
+    let (a, b, r, h): (f64, f64, f64, f64) = (30.0, 20.0, 3.0, 12.0)
+    let s = cad.extrude(cad.Profile.new(cad.Loop.rounded_rectangle(a, b, r)?)?, h, tolerance)?
+    let (side, top) = (cad.v3(0.0, 0.5 * b, 5.0), cad.v3(0.0, 0.0, h))
+    let straight = 2.0 * (a + b) - 8.0 * r
+    let area = a * b - (4.0 - std.f64.PI) * r * r
+    for d in [0.5f64, 2.0, 2.99, 3.0, 5.0, 9.5] {
+        let sleeve = ((straight + 2.0 * std.f64.PI * r) * d + disk(d)) * h
+        let small = (a - 2.0 * d) * (b - 2.0 * d) - (4.0 - std.f64.PI) * (r - d).max(0.0) * (r - d).max(0.0)
+        let side_only: Vec<cad.V3> = [side]
+        for (at, ends) in [(side_only, 0.0f64), ([side, top], 1.0)] {
+            let name = "rounded block with $ends ends"
+            let cap = ends * (area * d + QUARTER * d * d * straight + rim_round(r, d))
+            for x in plate_faults(name, s, at, d, .Round(sleeve + cap), tolerance)? { all.push(x.clone()) }
+            for x in plate_faults(name, s, at, -d, .Round(area * h - small * (h - ends * d)), tolerance)? { all.push(x.clone()) }
+        }
+    }
+    say_all(all)
+}
+
+fn ball_volume(r: f64) -> f64 { 4.0 / 3.0 * std.f64.PI * r * r * r }
+
+/// Plates on the outside of a ball
+fn ball_plates(tolerance: cad.Tolerance) -> str fails { cad.ShapeError, cad.FeatureError } {
+    let all: Vec<str> = []
+    let r: f64 = 10.0
+    let ball = cad.sphere(r, .{ tolerance })?
+    let side = cad.v3(0.0, 0.0, r)
+    for d in [0.5f64, 2.0, 6.0] {
+        for x in plate_faults("ball", ball, [side], d, .Round(ball_volume(r + d) - ball_volume(r)), tolerance)? { all.push(x.clone()) }
+    }
+    say_all(all)
+}
+
+/// Plates in the material of a ball
+fn ball_plates_inside(depths: [f64], tolerance: cad.Tolerance) -> str fails { cad.ShapeError, cad.FeatureError } {
+    let all: Vec<str> = []
+    let r: f64 = 10.0
+    let ball = cad.sphere(r, .{ tolerance })?
+    let side = cad.v3(0.0, 0.0, r)
+    for d in depths {
+        for x in plate_faults("ball", ball, [side], -d, .Round(ball_volume(r) - ball_volume((r - d).max(0.0))), tolerance)? { all.push(x.clone()) }
+    }
+    say_all(all)
+}
+
+/// Balls made smaller by an offset
+fn small_balls(tolerance: cad.Tolerance) -> str fails { cad.ShapeError, cad.FeatureError } {
+    let all: Vec<str> = []
+    let r: f64 = 10.0
+    let ball = cad.sphere(r, .{ tolerance })?
+    for d in [0.5f64, 2.0, 6.0, 8.0, 8.7, 9.5] {
+        for x in layer_faults("small ball", d, try cad.offset(ball, -d, tolerance), .Round(ball_volume(r - d)), tolerance)? { all.push(x.clone()) }
+    }
+    say_all(all)
+}
+
+/// Hollow balls, and blocks with a ball cut out that shrinks as they grow
+fn cavity_plates(tolerance: cad.Tolerance) -> str fails { cad.ShapeError, cad.FeatureError } {
+    let all: Vec<str> = []
+    let r: f64 = 10.0
+    let ball = cad.sphere(r, .{ tolerance })?
+    let block = cad.cut(cad.box(30.0, 30.0, 30.0, .Center(cad.ORIGIN))?, ball)?
+    for d in [2.0f64, 8.7, 9.5, 10.5] {
+        let left = ball_volume((r - d).max(0.0))
+        let grown = 27000.0 + 5400.0 * d + 3.0 * std.f64.PI * 30.0 * d * d + ball_volume(d) - left
+        for x in layer_faults("block with a ball in it", d, try cad.offset(block, d, tolerance), .Round(grown), tolerance)? { all.push(x.clone()) }
+        let hollow: PlateSize = if d > r { .TooLarge } else { .Round(ball_volume(r) - left) }
+        for x in layer_faults("hollow ball", d, try cad.hollow(ball, d, tolerance), hollow, tolerance)? { all.push(x.clone()) }
+    }
+    say_all(all)
+}
+
+/// Plates over the round and the flat side of half a ball. Behind the flat one the round side bends inward
+fn dome_plates(tolerance: cad.Tolerance) -> str fails { cad.ShapeError, cad.FeatureError } {
+    let all: Vec<str> = []
+    let r: f64 = 10.0
+    let dome = cad.intersect(cad.sphere(r, .{ tolerance })?, cad.box(40.0, 40.0, 20.0, .Corner(cad.v3(-20.0, -20.0, 0.0)))?)?
+    let (side, flat) = (cad.v3(0.0, 0.0, r), cad.v3(1.0, 2.0, 0.0))
+    let half = 0.5 * ball_volume(r)
+    for d in [0.5f64, 2.0, 6.0] {
+        for x in plate_faults("dome", dome, [side], d, .Round(0.5 * ball_volume(r + d) - half), tolerance)? { all.push(x.clone()) }
+    }
+    for d in [0.5f64, 2.0, 6.0, 8.7, 10.5] {
+        let round = half - 0.5 * ball_volume((r - d).max(0.0))
+        for x in plate_faults("dome", dome, [side], -d, if d > r { .Deep(round) } else { .Round(round) }, tolerance)? { all.push(x.clone()) }
+        let floor = std.f64.PI * (r * r * d - d * d * d / 3.0)
+        for x in plate_faults("floor of a dome", dome, [flat], -d, if d > r { .TooLarge } else if d > 8.0 { .Deep(floor) } else { .Round(floor) }, tolerance)? { all.push(x.clone()) }
+        // under both faces a cap of a smaller ball is left
+        let cap = (r - 2.0 * d).max(0.0)
+        let both = half - std.f64.PI * cap * cap * (r - d - cap / 3.0)
+        for x in plate_faults("whole dome", dome, [side, flat], -d, if d > r { .TooLarge } else if d > 2.0 { .Deep(both) } else { .Round(both) }, tolerance)? { all.push(x.clone()) }
+    }
+    say_all(all)
+}
+
+/// Plates over a ring, up to its middle and past it
+fn ring_plates(tolerance: cad.Tolerance) -> str fails { cad.ShapeError, cad.FeatureError } {
+    let all: Vec<str> = []
+    let (middle, r): (f64, f64) = (10.0, 3.0)
+    let ring = cad.torus(middle, r, .{ tolerance })?
+    let around = 2.0 * std.f64.PI * middle
+    for d in [0.5f64, 2.0, 5.0] {
+        for x in plate_faults("ring", ring, [cad.v3(middle + r, 0.0, 0.0)], d, .Round(around * (disk(r + d) - disk(r))), tolerance)? { all.push(x.clone()) }
+    }
+    for d in [0.5f64, 2.0, 2.7, 2.98, 3.2, 4.0] {
+        for x in plate_faults("ring", ring, [cad.v3(middle + r, 0.0, 0.0)], -d, .Round(around * (disk(r) - disk((r - d).max(0.0)))), tolerance)? { all.push(x.clone()) }
+    }
+    say_all(all)
+}
+
+/// Plates over a bent pipe
+fn pipe_plates(tolerance: cad.Tolerance) -> str fails { cad.ShapeError, cad.FeatureError } {
+    let all: Vec<str> = []
+    let path = cad.Wire.bent([cad.ORIGIN, cad.v3(0.0, 0.0, 30.0), cad.v3(30.0, 0.0, 30.0)], 12.0)?
+    let pipe = cad.sweep(cad.Profile.new(cad.Loop.circle(4.0)?)?, path, .{ tolerance })?
+    let long = 36.0 + 6.0 * std.f64.PI
+    let ends = pipe.faces_at([cad.ORIGIN, cad.v3(30.0, 0.0, 30.0)])?
+    for d in [0.5f64, 1.5, 3.0, 6.0] {
+        let sleeve: PlateSize = .Round(long * (disk(4.0 + d) - disk(4.0)))
+        for x in layer_faults("around pipe", d, try cad.shell_around(pipe, ends, d, tolerance), sleeve, tolerance)? { all.push(x.clone()) }
+        for x in plate_faults("pipe", pipe, [cad.v3(4.0, 0.0, 9.0)], d, sleeve, tolerance)? { all.push(x.clone()) }
+        for x in plate_faults("pipe", pipe, [cad.v3(4.0, 0.0, 9.0)], -d, if d > 4.0 { .Deep(long * disk(4.0)) } else { .Round(long * (disk(4.0) - disk(4.0 - d))) }, tolerance)? { all.push(x.clone()) }
+    }
+    say_all(all)
+}
+
+/// The volume of a block that loses `less` of both sides over a height of `h`, up to the height `tall`
+fn pile(a: f64, b: f64, less: f64, h: f64, tall: f64) -> f64 {
+    let shrink = less * tall / h
+    tall / 6.0 * (a * b + (2.0 * a - shrink) * (2.0 * b - shrink) + (a - shrink) * (b - shrink))
+}
+
+/// Plates over a prism with six sides
+fn prism_plates(tolerance: cad.Tolerance) -> str fails { cad.ShapeError, cad.FeatureError } {
+    let all: Vec<str> = []
+    let six = cad.extrude(cad.Profile.new(cad.Loop.polysides(10.0, 6)?)?, 12.0)?
+    // from a side to the middle, and what the prism holds
+    let (deep, area): (f64, f64) = (10.0 * std.f64.sqrt(0.75), 150.0 * std.f64.sqrt(3.0))
+    let walls: Vec<cad.V3> = [{
+        let turn = i.to_f64() * std.f64.PI / 3.0
+        cad.v3(deep * turn.cos(), deep * turn.sin(), 5.0)
+    } for i in 0u64..6]
+    for d in [0.5f64, 2.0, 5.0, 8.0] {
+        for x in plate_faults("prism", six, walls, d, .Round((60.0 * d + disk(d)) * 12.0), tolerance)? { all.push(x.clone()) }
+        let left = 1.0 - d / deep
+        for x in plate_faults("prism", six, walls, -d, .Flat(12.0 * area * (1.0 - left * left)), tolerance)? { all.push(x.clone()) }
+    }
+    say_all(all)
+}
+
+/// Plates over a block whose sides lean by the same angle
+fn leaning_plates(a: f64, b: f64, less: f64, h: f64, tolerance: cad.Tolerance) -> str fails { cad.ShapeError, cad.FeatureError } {
+    let all: Vec<str> = []
+    let leaning = cad.loft([cad.Section.at_height(cad.Profile.new(cad.Loop.rectangle(a, b)?)?, 0.0), cad.Section.at_height(cad.Profile.new(cad.Loop.rectangle(a - less, b - less)?)?, h)])?
+    let slope = (h * h + 0.25 * less * less).sqrt()
+    let sides = [cad.v3(0.5 * a - 0.25 * less, 0.0, 0.5 * h), cad.v3(0.25 * less - 0.5 * a, 0.0, 0.5 * h), cad.v3(0.0, 0.5 * b - 0.25 * less, 0.5 * h), cad.v3(0.0, 0.25 * less - 0.5 * b, 0.5 * h)]
+    // the angle between two sides beside each other, and how much of an edge goes up
+    let (out, up) = (h / slope, 0.5 * less / slope)
+    let turn = (up * up).acos()
+    let rise = h / (h * h + 0.5 * less * less).sqrt()
+    for d in [0.5f64, 2.0, 5.0, 8.0] {
+        let w = d / out
+        // the plates grow wider beyond a leaning edge, as it is square to both of them there
+        let strips = 2.0 * less * up * d * w
+        let over = h * (2.0 * (a + b) - 2.0 * less) * w + strips + 2.0 * h * turn * d * d / rise
+        for x in plate_faults("leaning block", leaning, sides, d, .Round(over), tolerance)? { all.push(x.clone()) }
+        if b - less - 2.0 * w <= 0.0 { continue }
+        for x in plate_faults("leaning block", leaning, sides, -d, .Flat(pile(a, b, less, h, h) - pile(a - 2.0 * w, b - 2.0 * w, less, h, h)), tolerance)? { all.push(x.clone()) }
+        let most: Vec<cad.V3> = sides.to_vec()
+        most.push(cad.v3(0.0, 0.0, h))
+        for x in plate_faults("leaning block with its top", leaning, most, -d, .Flat(pile(a, b, less, h, h) - pile(a - 2.0 * w, b - 2.0 * w, less, h, h - d)), tolerance)? { all.push(x.clone()) }
+    }
+    say_all(all)
+}
+
+const PLATES: [str; 17] = ["blocks", "rods", "cones", "tubes", "steps", "rounded", "balls", "inside-balls", "deep-balls", "full-balls", "small-balls", "cavities", "domes", "rings", "pipes", "prisms", "leaning"]
+
+/// All faults of one family of plates, by name
+/// "all" is every family in turn
+fn plate_all(name: str, tolerance: cad.Tolerance) -> Option<str> fails { cad.ShapeError, cad.FeatureError } {
+    if name == "all" {
+        let out: Vec<str> = []
+        for one in PLATES { out.push(plate_all(one, tolerance)? ?? "") }
+        return .Some(std.text.join(out, ""))
+    }
+    .Some(match name {
+        "blocks" => block_plates(tolerance)?
+        "rods" => rod_plates(tolerance)?
+        "cones" => cone_plates(tolerance)?
+        "tubes" => tube_plates(tolerance)?
+        "steps" => step_plates(tolerance)?
+        "rounded" => rounded_plates(tolerance)?
+        "balls" => ball_plates(tolerance)?
+        "inside-balls" => ball_plates_inside([0.5, 2.0, 6.0], tolerance)?
+        "deep-balls" => ball_plates_inside([8.0, 8.7], tolerance)?
+        // to beyond the middle
+        "full-balls" => ball_plates_inside([9.5, 10.5], tolerance)?
+        "small-balls" => small_balls(tolerance)?
+        "cavities" => cavity_plates(tolerance)?
+        "domes" => dome_plates(tolerance)?
+        "pipes" => pipe_plates(tolerance)?
+        "rings" => ring_plates(tolerance)?
+        "leaning" => std.text.join([leaning_plates(30.0, 20.0, 8.0, 12.0, tolerance)?, leaning_plates(50.0, 40.0, 24.0, 12.0, tolerance)?], "")
+        "prisms" => prism_plates(tolerance)?
+        _ => return .None
+    })
+}
