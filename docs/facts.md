@@ -144,6 +144,43 @@ and angles. `min`, `max` and `A to B` are exact limits.
 The wall of a hole or a post is looked at all around, in steps of less than 0.8 mm, and over its full length. So `post d 40 at 0 0 from 0 to 5 within 0.05` also says that no
 flat piece is more than 0.05 mm off the true circle. Models from `cad` stay within 0.05 mm. Files with coarser curves need more.
 
+## Facts and other sizes
+
+A list of facts belongs to the values that its files were exported with, which are those of the request. `check --ends` of a
+[model](models.md#the-ends-of-the-ranges) builds it at the ends of its ranges and runs the checks of the model itself. It writes no files, so it measures none of
+your facts, and it does not have to: at `width=250`, `bounds` of a box 60 mm wide would be wrong, and the box right.
+
+Some facts do hold for more than one size. To ask them of another one, export it into a folder of its own, and keep only the lines that do not
+depend on the dimension that you changed:
+
+| Lines | At another size |
+| --- | --- |
+| `bounds`, `size`, `volume`, `cut` with an area, `bed` | Leave them out. Nearly every dimension changes them |
+| All lines with a place: `hole`, `post`, `solid`, `air`, `wall` at a place, `face`, `edge`, `farthest`, `nearest`, `thread`, `teeth` | Keep those whose places and sizes all stay where they are, and leave out the others |
+| `bodies`, `tunnels` | Keep them, unless the dimension is a number of holes or parts |
+| `wall min`, `overhang` | Keep them, unless the dimension is that thickness or changes how the part prints |
+| `gap`, `free`, `stopped` | Keep them, unless the dimension is the fit, or a way or an axis moves with it |
+
+If you are not sure about a line, leave it out. That each part is closed and clean is asked of every size.
+
+```sh
+build/starter export width=100 --out out/starter-wide
+cat > out/any-width.txt <<'END'
+part base, lid
+bodies 1
+tunnels 0
+wall min 1.9
+overhang max 0
+gap base lid 0.2 when lid slide 0 0 2
+free lid slide 0 0 40
+END
+build/check facts out/starter-wide out/any-width.txt
+```
+
+```
+all 12 facts hold
+```
+
 ## What to look out for
 
 - An `edge` is a place where two faces would meet without the rounding, not a place on the rounding.

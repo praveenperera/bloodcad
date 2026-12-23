@@ -181,6 +181,8 @@ If you change the program repeatedly and `check` takes more than a second or two
    value, one at a time, in a single command. Do not run `check` for each of them, and do not write a `blood test` for it.
    For each `FAIL`, repair the model, make the range smaller, or refuse the size with `kit.bad_combination`.
    Sizes that are extreme together need a [file with variants](models.md#the-ends-of-the-ranges).
+   The facts of a request belong to the sizes of the request, so `--ends` does not measure them:
+   [facts.md](facts.md#facts-and-other-sizes).
 8. **Export**, and look at warnings. An overhang warning is a question: does that place
    print without supports, or can the part lie another way? See
    [the usual cases](recipes.md#is-this-overhang-fine). If a part needs supports, give it
