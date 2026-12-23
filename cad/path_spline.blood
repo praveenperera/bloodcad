@@ -19,6 +19,14 @@ fn path_slopes(points: [V3], closed: bool) -> Vec<V3> fails { ShapeError } {
         if d <= SPECK { fail .Degenerate }
         step.push(d)
     }
+    slopes_over(step, points, closed)
+}
+
+/// The same for points at given distances along the curve, so that several curves can share them
+///
+/// `step` holds the distances from each point to the next, all above zero
+fn slopes_over(step: [f64], points: [V3], closed: bool) -> Vec<V3> {
+    let n = points.len()
     let slopes = [points[1].minus(points[0]).times(1.0 / step[0]) for i in 0..n]
     if n == 2 { return slopes }
     let last = n - 1

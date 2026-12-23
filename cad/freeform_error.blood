@@ -1,0 +1,42 @@
+namespace cad
+
+/// Why a free surface cannot be built, or cannot become a solid
+@derive(Copy, Eq, std.Show) pub enum FreeformError {
+    /// The core refused a coordinate, a tolerance or an outline
+    Shape(ShapeError)
+    /// Rows of different lengths, fewer than 2 rows or columns, or fewer than 3 points in a ring
+    Uneven
+    /// A row or a column whose points all lie on those of the next one
+    Doubled
+    /// More points or triangles than one surface may have
+    TooFine
+    /// A degree outside 1 to 9, or fewer control points than one more than the degree
+    BadDegree
+    /// Knots that fall, that repeat more often than the degree, or a wrong number of them
+    BadKnots
+    /// A weight that is not above zero
+    BadWeight
+    /// A thickness or distance that is not a length
+    BadSize
+    /// The surface has no clear side here, because the points around it lie on one line or fold back
+    Pinched { x: f64, y: f64, z: f64 }
+    /// The surface has a sharp edge here, where a wall has no direction of its own
+    Creased { x: f64, y: f64, z: f64 }
+    /// The surface bends more tightly here than the wall allows. On that side it may be as thick as `radius`
+    TooThick { x: f64, y: f64, z: f64, radius: f64 }
+    /// The surface or its wall runs into itself here
+    Crosses { x: f64, y: f64, z: f64 }
+    /// The surface stands upright or hangs over here, seen from the plane that the block goes down to
+    Overhang { x: f64, y: f64, z: f64 }
+    /// The surface reaches the plane or the far side of it here
+    BelowFloor { x: f64, y: f64, z: f64 }
+    /// Seen from the plane, the surface lies over itself, like a ramp that winds up
+    Overlaps
+    /// The surface is no closed one, and an open end of it is not flat
+    NotClosed
+}
+
+/// Turns a refusal of the core into one of this area
+fn free_core<T>(move r: Result<T, ShapeError>) -> T fails { FreeformError } {
+    match move r { .Ok(v) => v, .Err(e) => if e == .TooFine { fail .TooFine } else { fail .Shape(e) } }
+}

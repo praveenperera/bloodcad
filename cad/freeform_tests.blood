@@ -1,0 +1,319 @@
+namespace cad
+
+/// Coarse facets, so that a test can compare every point with every triangle
+fn free_coarse() -> Tolerance fails { ShapeError } { Tolerance.new(0.05, 20.0)? }
+
+/// 80 x 80 mm, 30 mm high in the middle, with a radius of 50 mm there in both directions
+fn free_saddle(count: u64) -> FreeSurface fails { FreeformError } {
+    FreeSurface.along(count, count) { u, v => {
+        let (x, y) = (80.0 * u - 40.0, 80.0 * v - 40.0)
+        v3(x, y, (x * x - y * y) / 100.0 + 30.0)
+    } }?
+}
+
+/// Rings from the equator of a ball up to a share of the way to its top
+fn free_ball(rows: u64, columns: u64, radius: f64, share: f64) -> FreeSurface fails { FreeformError } {
+    FreeSurface.along(rows, columns, .{ closed_rows: true }) { u, v => {
+        let ((s, c), (h, w)) = (sin_cos_degrees(360.0 * u), sin_cos_degrees(90.0 * share * v))
+        v3(radius * w * c, radius * w * s, radius * h)
+    } }?
+}
+
+fn free_torus(count: u64, ring: f64, tube: f64) -> FreeSurface fails { FreeformError } {
+    FreeSurface.along(count, 2 * count, .{ closed_rows: true, closed_columns: true }) { u, v => {
+        let ((s, c), (h, w)) = (sin_cos_degrees(360.0 * u), sin_cos_degrees(360.0 * v))
+        v3((ring + tube * w) * c, (ring + tube * w) * s, tube * h)
+    } }?
+}
+
+/// The least and the most distance between middles of triangles of one face and another face
+fn free_wall(s: Solid, from: FaceNumber, to: FaceNumber) -> (f64, f64) {
+    let (low, high) = (std.f64.INFINITY, 0.0f64)
+    let of = s.face_numbers()
+    for t in 0..of.len() {
+        if of[t] != from || t % 7 != 0 { continue }
+        let c = s.triangle(t)
+        let p = c[0].plus(c[1]).plus(c[2]).times(1.0 / 3.0)
+        let best = std.f64.INFINITY
+        for o in 0..of.len() { if of[o] == to { best = best.min(point_gap2(p, s.corner(3 * o), s.corner(3 * o + 1), s.corner(3 * o + 2))) } }
+        low = low.min(best.sqrt())
+        high = high.max(best.sqrt())
+    }
+    (low, high)
+}
+
+test "a surface follows a known shape between its points" {
+    let (ball, torus, saddle) = (free_ball(13, 24, 25.0, 1.0)?, free_torus(24, 30.0, 8.0)?, free_saddle(9)?)
+    let (off_ball, off_torus, off_saddle, turned) = (0.0f64, 0.0f64, 0.0f64, 0.0f64)
+    for i in 0..37 { for j in 0..37 {
+        let (u, v) = (i.to_f64() / 36.5, j.to_f64() / 36.5)
+        let p = ball.spot(u, v)?
+        off_ball = off_ball.max((p.at.len() - 25.0).abs())
+        turned = turned.max(p.front.vector().minus(p.at.unit()).len())
+        let q = torus.spot(u, v)?.at
+        off_torus = off_torus.max((std.f64.hypot(std.f64.hypot(q.x, q.y) - 30.0, q.z) - 8.0).abs())
+        let r = saddle.spot(u, v)?.at
+        off_saddle = off_saddle.max((r.z - (r.x * r.x - r.y * r.y) / 100.0 - 30.0).abs())
+    } }
+    // points 6.5 mm apart on a ball of 25 mm, 8 mm apart on the torus and 10 mm apart on the saddle
+    assert off_ball < 0.004 && off_torus < 0.008 && off_saddle < 0.01 && turned < 0.004
+    // twice the points come 16 times closer, as with every cubic
+    let fine = free_ball(25, 48, 25.0, 1.0)?
+    let off = 0.0f64
+    for i in 0..37 { for j in 0..37 { off = off.max((fine.spot(i.to_f64() / 36.5, j.to_f64() / 36.5)?.at.len() - 25.0).abs()) } }
+    assert off < off_ball / 10.0
+    // the points themselves lie on it, and the top looks up
+    assert near(ball.spot(0.0, 0.0)?.at.minus(v3(25.0, 0.0, 0.0)).len(), 0.0, 1e-9)
+    assert ball.spot(0.3, 1.0)?.front.vector().minus(Z_AXIS.vector()).len() < 1e-6
+}
+
+test "facets keep to the tolerance on the surface and on both sides of a wall" {
+    let t = free_coarse()?
+    let shell = free_ball(25, 48, 25.0, 0.8)?.with_thickness(3.0, .Middle, t)?
+    let (out, in_) = (0.0f64, 0.0f64)
+    let of = shell.face_numbers()
+    for n in 0..of.len() {
+        let c = shell.triangle(n)
+        let r = c[0].plus(c[1]).plus(c[2]).times(1.0 / 3.0).len()
+        if of[n] == END_FACE { out = out.max((r - 26.5).abs()) }
+        if of[n] == START_FACE { in_ = in_.max((r - 23.5).abs()) }
+    }
+    assert out > 0.0 && out < 0.05 && in_ > 0.0 && in_ < 0.05
+}
+
+test "a wall has its thickness everywhere, on the side that was asked for" {
+    let t = free_coarse()?
+    for side in [WallSide.Front, .Back, .Middle] {
+        let plate = free_saddle(7)?.with_thickness(3.0, side, t)?
+        let (low, high) = free_wall(plate, END_FACE, START_FACE)
+        assert low > 2.94 && high < 3.06 && plate.shell_count() == 1 && plate.euler() == 2 && sound(plate)
+        // over the middle of the saddle
+        let top = match side { .Front => 33.0f64, .Back => 30.0, .Middle => 31.5 }
+        let c = 0.0f64
+        for p in plate.points() { if std.f64.hypot(p.x, p.y) < 1e-6 { c = c.max(p.z) } }
+        assert near(c, top, 1e-6)
+    }
+}
+
+test "rings and domes become walls and solids" {
+    let t = free_coarse()?
+    // 2 pi^2 R r^2, less what the facets cut off
+    let torus = free_torus(16, 30.0, 8.0)?
+    let full = 2.0 * std.f64.PI * std.f64.PI * 30.0 * 64.0
+    let ring = torus.filled(t)?
+    assert ring.volume() < full && ring.volume() > 0.985 * full && ring.shell_count() == 1 && ring.euler() == 0 && sound(ring)
+    // a wall around a room without a way in
+    let hollow = torus.with_thickness(1.0, .Back, t)?
+    let wall = full * (1.0 - 49.0 / 64.0)
+    assert hollow.shell_count() == 2 && near(hollow.volume(), wall, 0.02 * wall)
+    let dome = free_ball(9, 16, 25.0, 1.0)?
+    let half = 2.0 / 3.0 * std.f64.PI * 25.0 * 25.0 * 25.0
+    let solid = dome.filled(t)?
+    assert solid.volume() < half && solid.volume() > 0.99 * half && sound(solid)
+    let .Some(.Flat { outward, .. }) = solid.surface(START_FACE) else { assert false }
+    assert near(outward.vector().z, -1.0, 1e-9)
+    let cup = dome.with_thickness(2.0, .Back, t)?
+    let (low, high) = free_wall(cup, END_FACE, START_FACE)
+    assert cup.shell_count() == 1 && cup.euler() == 2 && low > 1.94 && high < 2.06
+    // both ends open, so the lids are flat rings
+    let barrel = free_ball(7, 16, 25.0, 0.6)?.filled(t)?
+    let (s, _) = sin_cos_degrees(54.0)
+    let zone = std.f64.PI * 25.0 * s * (625.0 - 625.0 * s * s / 3.0)
+    assert barrel.volume() < zone && barrel.volume() > 0.99 * zone && barrel.euler() == 2
+}
+
+test "a block stands on a plane under the surface" {
+    let t = free_coarse()?
+    // the saddle rises as much as it falls, so its mean height is that of its middle
+    let block = free_saddle(7)?.down_to(Plane.named(.Xy)?, t)?
+    assert near(block.volume(), 80.0 * 80.0 * 30.0, 30.0) && block.euler() == 2 && sound(block)
+    assert block.bounds().size().minus(v3(80.0, 80.0, 46.0)).len() < 1e-6
+    let .Some(.Flat { outward, .. }) = block.surface(START_FACE) else { assert false }
+    assert near(outward.vector().z, -1.0, 1e-12)
+    // up to a plane over it, where the surface shows its back
+    let over = free_saddle(7)?.down_to(Plane.facing(v3(0.0, 0.0, 60.0), Z_AXIS.reversed())?, t)?
+    assert near(over.volume(), 80.0 * 80.0 * 30.0, 30.0) && near(over.bounds().high.z, 60.0, 1e-9)
+    // a ring around a hole: a cone from 20 mm at height 10 to 10 mm at height 16
+    let funnel = FreeSurface.along(2, 24, .{ closed_rows: true }) { u, v => {
+        let (s, c) = sin_cos_degrees(360.0 * u)
+        v3((20.0 - 10.0 * v) * c, (20.0 - 10.0 * v) * s, 10.0 + 6.0 * v)
+    } }?.down_to(Plane.named(.Xy)?, t)?
+    // the ring of 300 pi mm2 times the height, weighted by radius: 10 and then 6 mm more towards the hole
+    let volume = std.f64.PI * (300.0 * 10.0 + 6.0 / 10.0 * (20.0 * 300.0 - 2.0 / 3.0 * 7000.0))
+    assert near(funnel.volume(), volume, 0.01 * volume) && funnel.euler() == 0 && sound(funnel)
+}
+
+test "a wall that a bend cannot take is refused with its place" {
+    // the front of the saddle bends towards x, with a radius of 50 mm in the middle
+    let least: Option<(V3, f64)> = try { free_saddle(17)?.with_thickness(60.0, .Front)?; Option.None } catch { FreeformError.TooThick { x, y, z, radius } => .Some((v3(x, y, z), radius)), _ => ? }
+    let .Some((at, radius)) = least else { assert false }
+    assert at.minus(v3(0.0, 0.0, 30.0)).len() < 1e-6 && near(radius, 50.0, 0.5)
+    // half of the wall lies on each side, so twice of that fits nearly
+    assert free_saddle(17)?.with_thickness(90.0, .Middle, free_coarse()?)?.shell_count() == 1
+    // inside of the ball its radius is the limit, and outside there is none
+    let ball = free_ball(13, 24, 10.0, 0.7)?
+    let refused = try { ball.with_thickness(10.1, .Back)?; 0.0 } catch { FreeformError.TooThick { radius, .. } => radius, _ => ? }
+    assert near(refused, 10.0, 0.1)
+    assert ball.with_thickness(10.1, .Front, free_coarse()?)?.volume() > 0.0
+}
+
+test "a surface that runs into itself or hangs over is refused" {
+    let t = free_coarse()?
+    // one and a half turns of a roll whose layers lie 1.5 mm apart
+    let roll = FreeSurface.along(2, 40) { u, v => {
+        let (s, c) = sin_cos_degrees(540.0 * u)
+        let r = 12.0 + 2.25 * u
+        v3(r * c, r * s, 10.0 * v)
+    } }?
+    assert roll.with_thickness(1.0, .Middle, t)?.shell_count() == 1
+    let meets = try { roll.with_thickness(2.0, .Middle, t)?; false } catch { FreeformError.Crosses { .. } => true, _ => ? }
+    let floor = Plane.named(.Xy, -5.0)?
+    let upright = try { roll.down_to(floor, t)?; false } catch { FreeformError.Overhang { .. } => true, _ => ? }
+    // a ramp of one and a half turns lies over itself, though it leans nowhere
+    let ramp = FreeSurface.along(3, 40) { u, v => {
+        let (s, c) = sin_cos_degrees(540.0 * u)
+        v3((10.0 + 10.0 * v) * c, (10.0 + 10.0 * v) * s, 30.0 * u)
+    } }?
+    let over = try { ramp.down_to(floor, t)?; false } catch { FreeformError.Overlaps => true, _ => ? }
+    let low = try { free_saddle(5)?.down_to(Plane.named(.Xy, 20.0)?, t)?; 0.0 } catch { FreeformError.BelowFloor { z, .. } => z, _ => ? }
+    let open = try { free_saddle(5)?.filled(t)?; false } catch { FreeformError.NotClosed => true, _ => ? }
+    assert meets && upright && over && near(low, 14.0, 1e-9) && open
+    // a figure of eight has a flat end that crosses itself
+    let eight = FreeSurface.along(2, 24, .{ closed_rows: true }) { u, v => {
+        let ((s, c), (d, _)) = (sin_cos_degrees(360.0 * u), sin_cos_degrees(720.0 * u))
+        v3(20.0 * c, 10.0 * d + 0.0 * s, 10.0 * v)
+    } }?
+    assert (try { eight.filled(t)?; false } catch { FreeformError.Overlaps => true, _ => ? })
+}
+
+test "grids that make no surface are refused" {
+    let p: Vec<Vec<V3>> = [[v3(0.0, 0.0, 0.0), v3(1.0, 0.0, 0.0)], [v3(0.0, 1.0, 0.0), v3(1.0, 1.0, 0.0)]]
+    assert free_refusal(try FreeSurface.through(p)) is .None
+    assert free_refusal(try FreeSurface.through([p[0].clone()])) == .Some(FreeformError.Uneven)
+    assert free_refusal(try FreeSurface.through([p[0].clone(), [ORIGIN]])) == .Some(FreeformError.Uneven)
+    assert free_refusal(try FreeSurface.through(p, .{ closed_rows: true })) == .Some(FreeformError.Uneven)
+    assert free_refusal(try FreeSurface.through([p[0].clone(), p[0].clone()])) == .Some(FreeformError.Doubled)
+    assert free_refusal(try FreeSurface.through([p[0].clone(), [v3(std.f64.NAN, 0.0, 0.0), ORIGIN]])) == .Some(FreeformError.Shape(.OutOfReach))
+    assert free_refusal(try FreeSurface.near_points(p, -1.0)) == .Some(FreeformError.BadSize)
+    // all points on one line have no side
+    let line = FreeSurface.along(3, 3) { u, v => v3(u + v, 0.0, 0.0) }?
+    assert (try { line.with_thickness(1.0)?; false } catch { FreeformError.Pinched { .. } => true, _ => ? })
+    assert (try { free_saddle(4)?.with_thickness(0.0)?; false } catch { FreeformError.BadSize => true, _ => ? })
+}
+
+fn free_refusal(move r: Result<FreeSurface, FreeformError>) -> Option<FreeformError> { (move r).err() }
+
+/// Points on the saddle, each up to `noise` away from it in height, the same ones for every seed
+fn free_noisy(count: u64, noise: f64, seed: u64) -> Vec<Vec<V3>> {
+    let state = seed
+    let out: Vec<Vec<V3>> = []
+    for r in 0..count {
+        let row: Vec<V3> = []
+        for c in 0..count {
+            state = (state * 1103515245 + 12345) % 2147483648
+            let (x, y) = (80.0 * c.to_f64() / (count - 1).to_f64() - 40.0, 80.0 * r.to_f64() / (count - 1).to_f64() - 40.0)
+            row.push(v3(x, y, (x * x - y * y) / 100.0 + 30.0 + noise * (2.0 * state.to_f64() / 2147483648.0 - 1.0)))
+        }
+        out.push(row)
+    }
+    out
+}
+
+test "noise in measured points does not get into the surface" {
+    let points = free_noisy(30, 0.2, 7)
+    let s = FreeSurface.near_points(points, 0.25)?
+    let raw = FreeSurface.through(points)?
+    let (off, off_raw, turned, turned_raw, squares) = (0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64)
+    for i in 0..60 { for j in 0..60 {
+        let (u, v) = (i.to_f64() / 59.0, j.to_f64() / 59.0)
+        for (k, one) in [(0u64, s.spot(u, v)?), (1, raw.spot(u, v)?)] {
+            let (x, y) = (one.at.x, one.at.y)
+            let miss = (one.at.z - (x * x - y * y) / 100.0 - 30.0).abs()
+            let lean = one.front.vector().minus(v3(-x / 50.0, y / 50.0, 1.0).unit()).len()
+            if k == 0 { off = off.max(miss); turned = turned.max(lean); squares += miss * miss } else { off_raw = off_raw.max(miss); turned_raw = turned_raw.max(lean) }
+        }
+    } }
+    // the noise is 0.115 mm in the mean. A bent sheet keeps its bend, also at its edges
+    assert off < 0.14 && off_raw > 0.19 && turned < 0.05 && turned_raw > 0.15 && (squares / 3600.0).sqrt() < 0.03
+    // none of the points is left behind
+    let block = s.down_to(Plane.named(.Xy)?, free_coarse()?)?
+    let far = 0.0f64
+    for r in points { for p in r {
+        let best = std.f64.INFINITY
+        for t in 0..block.triangle_count() { if block.face_numbers()[t] == END_FACE { best = best.min(point_gap2(p, block.corner(3 * t), block.corner(3 * t + 1), block.corner(3 * t + 2))) } }
+        far = far.max(best.sqrt())
+    } }
+    assert far > 0.15 && far < 0.25 + 0.05
+    // rings and tips stay closed
+    let ball = [[p.times(1.0 + 0.002 * std.f64.sin(p.x * 91.0 + p.y * 57.0)) for p in r] for r in free_ball_points(9, 16, 25.0)]
+    let dome = FreeSurface.near_points(ball, 0.1, .{ closed_rows: true })?.filled(free_coarse()?)?
+    assert dome.euler() == 2 && near(dome.volume(), 2.0 / 3.0 * std.f64.PI * 15625.0, 500.0)
+}
+
+fn free_ball_points(rows: u64, columns: u64, radius: f64) -> Vec<Vec<V3>> {
+    let out: Vec<Vec<V3>> = []
+    for r in 0..rows {
+        let (h, w) = sin_cos_degrees(90.0 * r.to_f64() / (rows - 1).to_f64())
+        let row: Vec<V3> = []
+        for c in 0..columns {
+            let (s, k) = sin_cos_degrees(360.0 * c.to_f64() / columns.to_f64())
+            row.push(v3(radius * w * k, radius * w * s, radius * h))
+        }
+        out.push(row)
+    }
+    out
+}
+
+test "control points with weights make an exact ball" {
+    // a quarter circle has a middle point with a weight of half the root of 2. The product of two of them is an eighth of a ball
+    let half = 0.5f64.sqrt()
+    let arc = [(1.0f64, 0.0f64, 1.0f64), (1.0, 1.0, half), (0.0, 1.0, 1.0)]
+    let (points, weights): (Vec<Vec<V3>>, Vec<Vec<f64>>) = ([], [])
+    for (w, h, k) in arc {
+        points.push([v3(20.0 * w * c, 20.0 * w * s, 20.0 * h) for (c, s, _) in arc])
+        weights.push([k * j for (_, _, j) in arc])
+    }
+    let eighth = FreeSurface.from_controls(points, .{ degree_along: 2, degree_up: 2, weights: .Some(weights) })?
+    let off = 0.0f64
+    for i in 0..=20 { for j in 0..=20 { off = off.max((eighth.spot(i.to_f64() / 20.0, j.to_f64() / 20.0)?.at.len() - 20.0).abs()) } }
+    assert off < 1e-12
+    let wall = eighth.with_thickness(2.0, .Back, free_coarse()?)?
+    let volume = std.f64.PI / 6.0 * (8000.0 - 5832.0)
+    assert near(wall.volume(), volume, 0.01 * volume) && sound(wall)
+}
+
+test "control points pull the surface as their knots and weights say" {
+    // the middle of the uniform cubic over four rows and columns is the mean with weights 1, 3, 3, 1 squared over 64
+    let flat = [[v3(x.to_f64(), y.to_f64(), if x == 1 && y == 1 { 64.0 } else { 0.0 }) for x in 0..4] for y in 0..4]
+    assert near(FreeSurface.from_controls(flat)?.spot(0.5, 0.5)?.at.z, 9.0, 1e-12)
+    // a stronger one: 64 w 9/64 over the sum of all weights
+    let weights = [[if x == 1 && y == 1 { 3.0f64 } else { 1.0 } for x in 0..4] for y in 0..4]
+    assert near(FreeSurface.from_controls(flat, .{ weights: .Some(weights) })?.spot(0.5, 0.5)?.at.z, 27.0 / (1.0 + 2.0 * 9.0 / 64.0), 1e-12)
+    // rings of 8 points on a circle of 10: a cubic ring passes through the mean (1, 4, 1) / 6 at each knot
+    let tube = [[v3(10.0 * sin_cos_degrees(45.0 * c.to_f64()).1, 10.0 * sin_cos_degrees(45.0 * c.to_f64()).0, 20.0 * r.to_f64()) for c in 0..8] for r in 0..2]
+    let ring = FreeSurface.from_controls(tube, .{ degree_up: 1, closed_rows: true })?
+    let radius = 10.0 * (4.0 + 2.0 * 0.5f64.sqrt()) / 6.0
+    for k in 0..8 { assert near(std.f64.hypot(ring.spot(k.to_f64() / 8.0, 0.4)?.at.x, ring.spot(k.to_f64() / 8.0, 0.4)?.at.y), radius, 1e-12) }
+    let pipe = ring.with_thickness(1.0, .Middle, free_coarse()?)?
+    assert pipe.euler() == 0 && pipe.shell_count() == 1
+    // a knot of two pieces with a step of its own: the hat of degree 1 stands at 0.25
+    let hat = [[v3(x, y, z) for (x, z) in [(0.0f64, 0.0f64), (1.0, 4.0), (2.0, 0.0)]] for y in [0.0f64, 1.0]]
+    let bent = FreeSurface.from_controls(hat, .{ degree_along: 1, degree_up: 1, knots_along: .Some([0.0, 0.0, 1.0, 4.0, 4.0]) })?
+    assert near(bent.spot(0.25, 0.5)?.at.z, 4.0, 1e-12) && near(bent.spot(0.625, 0.5)?.at.z, 2.0, 1e-12)
+    // its ridge has no direction for a wall, but a block can have one
+    let ridge: Option<f64> = try { bent.with_thickness(0.5)?; Option.None } catch { FreeformError.Creased { x, .. } => .Some(x), _ => ? }
+    assert ridge is .Some(at) && at == 1.0
+    assert near(bent.down_to(Plane.named(.Xy, -1.0)?)?.volume(), 2.0 + 4.0, 1e-9)
+}
+
+test "control points that make no surface are refused" {
+    let p = [[v3(x.to_f64(), y.to_f64(), 0.0) for x in 0..4] for y in 0..4]
+    assert free_refusal(try FreeSurface.from_controls(p, .{ degree_up: 4 })) == .Some(FreeformError.BadDegree)
+    assert free_refusal(try FreeSurface.from_controls(p, .{ degree_along: 0 })) == .Some(FreeformError.BadDegree)
+    let zero = [[if x == 2 { 0.0f64 } else { 1.0 } for x in 0..4] for _ in 0..4]
+    assert free_refusal(try FreeSurface.from_controls(p, .{ weights: .Some(zero) })) == .Some(FreeformError.BadWeight)
+    let lists: Vec<Vec<f64>> = [[0.0, 1.0], [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.5], [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]]
+    for knots in lists {
+        assert free_refusal(try FreeSurface.from_controls(p, .{ knots_along: .Some(knots.clone()) })) == .Some(FreeformError.BadKnots)
+    }
+}
