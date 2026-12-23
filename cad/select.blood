@@ -4,6 +4,7 @@ namespace cad
 enum FaceRule {
     Kind(FaceName)
     Facing { direction: Direction, degrees: f64, both: bool }
+    Tilted { direction: Direction, degrees: f64 }
     Area { size: f64, slack: f64 }
     Radius { size: f64, slack: f64 }
     Distance { size: f64, from: V3 }
@@ -55,9 +56,17 @@ pub fn FaceFinder.facing(move f: FaceFinder, direction: Direction, degrees: f64 
     f.with(.Facing { direction, degrees, both: false })
 }
 
-/// Faces that look along `direction` or against it, up to `degrees` off, as `inDirection` does in brepjs
+/// Faces that look along `direction` or against it, up to `degrees` off. brepjs calls this `inDirection`
+/// and `parallelTo`
 pub fn FaceFinder.in_direction(move f: FaceFinder, direction: Direction, degrees: f64 = 0.0) -> FaceFinder {
     f.with(.Facing { direction, degrees, both: true })
+}
+
+/// Flat faces whose direction is exactly this far from `direction` or its opposite, in degrees
+///
+/// This is the angle of `inDirection` in brepjs. `in_direction` also takes every smaller one
+pub fn FaceFinder.at_angle(move f: FaceFinder, direction: Direction, degrees: f64) -> FaceFinder {
+    f.with(.Kind(.Flat)).with(.Tilted { direction, degrees })
 }
 
 /// Faces of this area in mm2
@@ -98,6 +107,7 @@ fn FaceFinder.check(f: FaceFinder) fails { InspectError } {
         match rule {
             .Kind(_) | .OnPlane(_) => {}
             .Facing { degrees, .. } => { if !finder_angle(degrees) { fail .BadNumber } }
+            .Tilted { degrees, .. } => { if !finder_angle(degrees) { fail .BadNumber } }
             .Area { size, slack } => { if !finder_size(size) || !finder_size(slack) { fail .BadNumber } }
             .Radius { size, slack } => { if !finder_size(size) || !finder_size(slack) { fail .BadNumber } }
             .Distance { size, from } => { if !finder_size(size) || !from.in_reach() { fail .BadNumber } }
@@ -123,6 +133,7 @@ fn Topology.face_fits(t: Topology, f: Face, finder: FaceFinder) -> bool fails { 
                 .Sphere { .. } => name == .Round || name == .Sphere
                 .Smooth => name == .Round
             }
+            .Tilted { direction, degrees } => if f.outward() is .Some(d) { tilted_by(d.vector(), direction.vector(), degrees) } else { false }
             .Facing { direction, degrees, both } => if f.outward() is .Some(d) {
                 points_along(d.vector(), direction.vector(), degrees, both)
             } else { false }
@@ -166,6 +177,11 @@ fn Topology.face_corners(t: Topology, f: Face) -> Vec<V3> {
     out
 }
 
+/// Whether the lines along two unit vectors cross at exactly this angle
+fn tilted_by(a: V3, b: V3, degrees: f64) -> bool {
+    let turn = angle_between(a, b)
+    (turn.min(std.f64.PI - turn) - degrees * std.f64.PI / 180.0).abs() <= FINDER_TILT
+}
 /// Whether two unit vectors differ by at most `degrees`
 fn points_along(a: V3, b: V3, degrees: f64, both: bool) -> bool {
     let turn = angle_between(a, b)

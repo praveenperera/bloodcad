@@ -263,10 +263,31 @@ pub fn Topology.nearest_on(t: Topology, f: Face, p: V3) -> V3 fails { InspectErr
 
 /// The direction away from the material at the point of a face closest to `p`. brepjs calls this `normalAt`
 ///
-/// It is the direction of a facet, so on a round face it differs from the true surface by up to half a
-/// facet's turn
+/// On a cylinder, cone or sphere it is the direction of the surface that the facets follow. On any other
+/// face without a kind of its own it is that of the facet, which is off by up to half a facet's turn
 pub fn Topology.outward_at(t: Topology, f: Face, p: V3) -> Direction fails { InspectError } {
-    Direction { v: t.solid.normal(t.closest_triangle(f, p)?.0).unit() }
+    let (facet, at) = t.closest_triangle(f, p)?
+    let straight = Direction { v: t.solid.normal(facet).unit() }
+    let (away, hollow) = match f.kind {
+        .Flat(outward) => { return outward }
+        .Smooth => { return straight }
+        .Cylinder { axis, hollow, .. } => (radial_from(axis, at), hollow)
+        .Sphere { center, hollow, .. } => (at.minus(center), hollow)
+        .Cone { axis, degrees, hollow } => {
+            let (s, c) = sin_cos_degrees(degrees)
+            let out = radial_from(axis, at)
+            // the tip has no direction of its own
+            if !(out.len() > 1e-6) { return straight }
+            (out.unit().times(c).minus(axis.direction.vector().times(s)), hollow)
+        }
+    }
+    (try Direction.new(if hollow { away.times(-1.0) } else { away })).ok() ?? straight
+}
+
+fn radial_from(axis: Axis, p: V3) -> V3 {
+    let arm = p.minus(axis.through)
+    let along = axis.direction.vector()
+    arm.minus(along.times(arm.dot(along)))
 }
 
 fn Topology.closest_triangle(t: Topology, f: Face, p: V3) -> (u64, V3) fails { InspectError } {

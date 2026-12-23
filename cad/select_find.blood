@@ -4,6 +4,7 @@ namespace cad
 enum EdgeRule {
     Kind(EdgeName)
     Along { direction: Direction, degrees: f64 }
+    Tilted { direction: Direction, degrees: f64 }
     Length { size: f64, slack: f64 }
     Radius { size: f64, slack: f64 }
     Angle { from: f64, to: f64 }
@@ -40,6 +41,12 @@ pub fn EdgeFinder.curved(move f: EdgeFinder) -> EdgeFinder { f.with(.Kind(.Curve
 /// Edges that run along a direction or against it, up to `degrees` off, measured at half their length
 pub fn EdgeFinder.in_direction(move f: EdgeFinder, direction: Direction, degrees: f64 = 0.0) -> EdgeFinder {
     f.with(.Along { direction, degrees })
+}
+/// Edges at exactly this angle to a direction or its opposite, in degrees and measured at half their length
+///
+/// This is the angle of `inDirection` in brepjs. `in_direction` also takes every smaller one
+pub fn EdgeFinder.at_angle(move f: EdgeFinder, direction: Direction, degrees: f64) -> EdgeFinder {
+    f.with(.Tilted { direction, degrees })
 }
 /// Edges of this length in mm
 pub fn EdgeFinder.with_length(move f: EdgeFinder, size: f64, slack: f64 = 1e-3) -> EdgeFinder { f.with(.Length { size, slack }) }
@@ -88,6 +95,7 @@ fn EdgeFinder.check(f: EdgeFinder) fails { InspectError } {
         match rule {
             .Kind(_) | .OnPlane(_) | .Closed => {}
             .Along { degrees, .. } => { if !finder_angle(degrees) { fail .BadNumber } }
+            .Tilted { degrees, .. } => { if !finder_angle(degrees) { fail .BadNumber } }
             .Length { size, slack } => { if !finder_size(size) || !finder_size(slack) { fail .BadNumber } }
             .Radius { size, slack } => { if !finder_size(size) || !finder_size(slack) { fail .BadNumber } }
             .Angle { from, to } => { if !(from >= 0.0 && to >= from && to <= 360.0) { fail .BadNumber } }
@@ -116,6 +124,7 @@ fn Topology.edge_fits(t: Topology, e: Edge, finder: EdgeFinder) -> bool fails { 
                 .Round { .. } => name == .Round
                 .Curved => name == .Curved
             }
+            .Tilted { direction, degrees } => tilted_by(e.tangent_at(0.5)?.vector(), direction.vector(), degrees)
             .Along { direction, degrees } => points_along(e.tangent_at(0.5)?.vector(), direction.vector(), degrees, true)
             .Length { size, slack } => (e.length - size).abs() <= slack
             .Radius { size, slack } => if e.kind is .Round { radius, .. } { (radius - size).abs() <= slack } else { false }
