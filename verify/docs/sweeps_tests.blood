@@ -53,6 +53,19 @@ layer BuildSwept: kit.Builder needs { std.tasks.Tasks } {
     }
 }
 
+/// A spring of four turns that lies flat when it is pushed down, as every coil fits into the one below
+fn cone_spring() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
+    // each turn climbs by 5 mm and is 2.5 mm closer to the axis
+    let way = cad.Wire.along(0.0, 4.0, { turn =>
+        let (s, c) = cad.sin_cos_degrees(360.0 * turn)
+        let radius = 16.0 - 2.5 * turn
+        cad.v3(radius * c, radius * s, 5.0 * turn)
+    })?
+    let wire = cad.sweep(cad.Profile.new(cad.Loop.rectangle(2.0, 2.0)?)?, way, .{ frame: .Upright(cad.Z_AXIS) })?
+    // both ends flat, through the middle of the wire
+    cad.intersect(wire, cad.cylinder(18.0, 20.0)?)?
+}
+
 test "the examples of springs, handles and pipes print as the guide says" {
     provide { std.tasks.PoolTasks, BuildSwept } {
         let made = kit.make<Swept>([])?
@@ -68,4 +81,20 @@ test "the examples of springs, handles and pipes print as the guide says" {
         assert splitter.euler() == -2 && splitter.shell_count() == 1
         assert splitter.thinnest_wall()? is .Some(wall) && wall.size > 1.9 && wall.size < 2.02
     }
+}
+
+test "the spring on a cone is as high as its climb and nests in itself" {
+    let s = cone_spring()?
+    let b = s.bounds()
+    assert b.low.z == 0.0 && b.high.z == 20.0 && s.shell_count() == 1
+    // the wire is 2 x 2 mm, and as long as its way but for the cut ends
+    let far = 0.0f64
+    for i in 0u64..400 {
+        let r = 16.0 - 2.5 * (i.to_f64() + 0.5) / 100.0
+        far += (r * r * std.f64.TAU * std.f64.TAU + 2.5 * 2.5 + 25.0).sqrt() / 100.0
+    }
+    // upright, so the cut of the wire is square to the level way and not to the climb
+    assert s.volume() < 4.0 * far && s.volume() > 0.95 * 4.0 * far
+    // the inside of every coil is wider than the outside of the next one
+    assert (b.high.x - 17.0).abs() < 0.5
 }
