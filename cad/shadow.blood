@@ -1,0 +1,38 @@
+namespace cad
+
+/// Triangles whose normal leans less than this from level stand upright, as a part of its length. Rounding decides
+/// on which side they lie, and they are too thin from above to matter
+const UPRIGHT: f64 = 1e-9
+
+/// The outline of the whole part as seen along the normal of a plane, on that plane. It is the shadow of the part
+///
+/// Everything counts that lies above or below, so a part fits straight into a pocket of this shape whatever
+/// undercuts it has. Through holes that can be seen through stay open. `Solid.section` gives the outline at
+/// one height instead. brepjs calls this `drawProjection`, which also draws the inner edges.
+///
+/// The outline has the corners of the triangles, so a round part gives a polygon within the tolerance of its
+/// facets. Where the shadow meets itself in one point, it ends 0.001 mm before it, as an outline cannot come to a
+/// point twice
+pub fn Solid.shadow(s: Solid, on: Plane) -> Sheet fails { DrawingError } {
+    let up = on.normal().vector()
+    let n = s.triangle_count()
+    let faces_up = Vec.from_fn<bool>(n) { t => {
+        let w = s.normal(t)
+        w.dot(up) > UPRIGHT * w.len()
+    } }
+    let flat = [on.to_local(p) for p in s.points]
+    // the triangles that face up cover each place of the shadow at least once. The edges between two of them cancel
+    // out, and around the others the winding number counts how many there are
+    let strands: Vec<Strand> = []
+    for h in 0..(3 * n) {
+        if !faces_up[h / 3] || faces_up[s.pair[h] / 3] { continue }
+        let (from, to) = (flat[s.corners[h]], flat[s.corners[after(h)]])
+        if from.minus(to).len() > 0.0 { strands.push(Strand { curve: Curve.Line { from, to }, first: 1, second: 0 }) }
+    }
+    let loops = match (try mix_strands(strands, .Join)) {
+        .Err(.Touching(_)) => mix_strands(strands, .Join, true)?
+        .Err(e) => fail e
+        .Ok(l) => l
+    }
+    Drawing.checked(gather_profiles(loops)?)?.on(on)
+}
