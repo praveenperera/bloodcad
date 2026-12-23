@@ -115,7 +115,8 @@ Then `verify/cases.ts` builds the same cases in brepjs and compares them by name
    brepjs shape that is ten times finer, and from 400 points on that mesh back to the STL file.
    This finds a dent or a wrong feature that hardly changes the volume
 5. Every value that the case adds, such as a gap
-6. Every other file, with a check that the case gives. `meshOf` compares a mesh in any format
+6. Every other file, with a check that the case gives. `meshOf` compares a mesh in any format,
+   and `likeGrid` compares one from a grid, which has rounded edges, within the room that the case states
 
 A case or a value on one side only is a failure. A case can also expect a refusal, and then it
 fails when BloodCAD builds the model or when either library refuses it for another reason.

@@ -60,33 +60,40 @@ export type Room = {
 /** Points for the distance in each direction. Meshes from a grid have many triangles, and each one is tried */
 const SAMPLES = 150;
 
-/** Checks an STL file against another mesh of the same shape. Ours must be closed */
-function compare(bytes: Buffer, theirs: Triangle[], what: string, room: Room): string[] {
-  const mine = readStl(bytes), got = inspect(mine), want = inspect(theirs);
+/** Another mesh of the same shape, and how close ours must come to it */
+type Reference = { triangles: Triangle[]; what: string; room: Room };
+
+/** Checks an STL file against other meshes of the same shape. Ours must be closed */
+function compare(bytes: Buffer, references: Reference[]): string[] {
+  const mine = readStl(bytes), got = inspect(mine), points = spread(mine, SAMPLES);
   const problems = (["open", "crowded", "turned", "flat"] as const).flatMap((fault) => got[fault] > 0 ? [`has ${got[fault]} ${fault}`] : []);
-  const off = (fact: "volume" | "area") => Math.abs(got[fact] / want[fact] - 1);
-  for (const fact of ["volume", "area"] as const) {
-    if (!(off(fact) <= room[fact])) problems.push(`${fact} is ${got[fact]}, expected ${want[fact]} from ${what}`);
+  for (const { triangles: theirs, what, room } of references) {
+    const want = inspect(theirs);
+    for (const fact of ["volume", "area"] as const) {
+      if (!(Math.abs(got[fact] / want[fact] - 1) <= room[fact])) problems.push(`${fact} is ${got[fact]}, expected ${want[fact]} from ${what}`);
+    }
+    got.box.forEach((x, i) => {
+      if (!(Math.abs(x - want.box[i]!) <= room.surface)) problems.push(`bound ${i} is ${x}, expected ${want.box[i]} from ${what}`);
+    });
+    // the voxel engine lets surfaces share edges where they come close, and such a mesh has no meaningful count
+    if (want.open + want.crowded === 0) for (const fact of ["surfaces", "euler"] as const) {
+      if (got[fact] !== want[fact]) problems.push(`${fact} is ${got[fact]}, expected ${want[fact]} from ${what}`);
+    }
+    const out = farthest(points, theirs), back = farthest(spread(theirs, SAMPLES), mine);
+    if (!(out <= room.surface)) problems.push(`has a place ${out.toFixed(4)} mm away from ${what}`);
+    if (!(back <= room.surface)) problems.push(`leaves out a place of ${what} by ${back.toFixed(4)} mm`);
   }
-  got.box.forEach((x, i) => {
-    if (!(Math.abs(x - want.box[i]!) <= room.surface)) problems.push(`bound ${i} is ${x}, expected ${want.box[i]} from ${what}`);
-  });
-  // the voxel engine lets surfaces share edges where they come close, and such a mesh has no meaningful count
-  if (want.open + want.crowded === 0) for (const fact of ["surfaces", "euler"] as const) {
-    if (got[fact] !== want[fact]) problems.push(`${fact} is ${got[fact]}, expected ${want[fact]} from ${what}`);
-  }
-  const out = farthest(spread(mine, SAMPLES), theirs), back = farthest(spread(theirs, SAMPLES), mine);
-  if (!(out <= room.surface)) problems.push(`has a place ${out.toFixed(4)} mm away from ${what}`);
-  if (!(back <= room.surface)) problems.push(`leaves out a place of ${what} by ${back.toFixed(4)} mm`);
-  if (process.env.SHOW_ROOM) console.log(`  ${what}: volume ${off("volume").toFixed(4)} area ${off("area").toFixed(4)} surface ${Math.max(out, back).toFixed(3)}`);
   return problems;
 }
 
-/** Compares an STL file with a mesh that the voxel engine made */
-export const likeEngine = (make: () => Mesh, room: Room) => async (bytes: Buffer): Promise<string[]> => {
-  await startEngine();
-  return compare(bytes, cornersOf(make()), "the voxel engine", room);
-};
-/** Compares an STL file with the exact shape that brepjs builds without a grid */
-export const likeShape = (make: () => unknown, room: Room) => async (bytes: Buffer): Promise<string[]> =>
-  compare(bytes, (await exact(make(), 0.1)).fine, "the exact shape", room);
+/**
+ * Compares an STL file with a mesh that the voxel engine made and, if brepjs can build the shape without a grid, with that too.
+ * BloodCAD and the engine both round edges, so the exact shape is the stricter test
+ */
+export const likeGrid = (make: () => Mesh, room: Room, shape?: { make: () => unknown; room: Room }) =>
+  async (bytes: Buffer): Promise<string[]> => {
+    await startEngine();
+    const references = [{ triangles: cornersOf(make()), what: "the voxel engine", room }];
+    if (shape) references.push({ triangles: (await exact(shape.make(), 0.1)).fine, what: "the exact shape", room: shape.room });
+    return compare(bytes, references);
+  };

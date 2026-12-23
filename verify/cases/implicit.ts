@@ -5,11 +5,11 @@ import {
 } from "brepjs/quick";
 import { distance, flag, type Facts } from "../measure.ts";
 import { builds, refuses, refusesAlone, single, type Cases } from "../harness.ts";
-import { likeEngine, likeShape, startEngine, type Room } from "../voxel.ts";
+import { likeGrid, startEngine, type Room } from "../voxel.ts";
 
 /** One file, compared with a mesh of the voxel engine and with the exact shape if brepjs has one */
 const like = (make: () => any, room: Room, shape?: () => unknown, near = EXACT) => builds(() => ({
-  files: { "part.stl": async (bytes) => [...await likeEngine(make, room)(bytes), ...shape ? await likeShape(shape, near)(bytes) : []] },
+  files: { "part.stl": likeGrid(make, room, shape && { make: shape, room: near }) },
 }));
 const grid = { resolution: 40 }, fine = { resolution: 60 };
 /** A shape given by its distance, with 40 cells along its longest side like in BloodCAD */
