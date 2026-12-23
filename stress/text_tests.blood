@@ -160,11 +160,19 @@ test "a fine grip of grooves on a pin gives clean meshes" { assert all_grips_cle
 
 test "a fine grip of diamonds on a pin gives clean meshes" { assert all_grips_clean(diamonds(), 4.0, 1.5, 0.4)? }
 
-test "a grip of grooves on a knob gives clean meshes" { assert all_grips_clean(grooves(), 18.0, 2.0, 0.6)? }
+test "a grip of straight grooves on a knob gives clean meshes" { assert all_grips_clean(grooves()[0..1], 18.0, 2.0, 0.6)? }
+
+test "a grip of grooves that lean left on a knob gives clean meshes" { assert all_grips_clean(grooves()[1..2], 18.0, 2.0, 0.6)? }
+
+test "a grip of grooves that lean right on a knob gives clean meshes" { assert all_grips_clean(grooves()[2..3], 18.0, 2.0, 0.6)? }
 
 test "a grip of diamonds on a knob gives clean meshes" { assert all_grips_clean(diamonds(), 18.0, 2.0, 0.6)? }
 
-test "a coarse grip of grooves on a wheel gives clean meshes" { assert all_grips_clean(grooves(), 60.0, 9.0, 3.0)? }
+test "a coarse grip of straight grooves on a wheel gives clean meshes" { assert all_grips_clean(grooves()[0..1], 60.0, 9.0, 3.0)? }
+
+test "a coarse grip of grooves that lean left on a wheel gives clean meshes" { assert all_grips_clean(grooves()[1..2], 60.0, 9.0, 3.0)? }
+
+test "a coarse grip of grooves that lean right on a wheel gives clean meshes" { assert all_grips_clean(grooves()[2..3], 60.0, 9.0, 3.0)? }
 
 test "a coarse grip of diamonds on a wheel gives clean meshes" { assert all_grips_clean(diamonds(), 60.0, 9.0, 3.0)? }
 
