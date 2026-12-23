@@ -172,6 +172,44 @@ test "a distance as large as the solid does not compare every triangle with ever
     assert sound(f.solid) && f.solid.triangle_count() < 300 && f.farthest < 2.5 && f.solid.volume() > ball.volume() * 0.8
 }
 
+/// The room beside every triangle whose number is a multiple of `step`, by a look at all others
+fn room_by_all(s: Solid, within: f64, step: u64) -> Vec<(u64, f64)> {
+    let o = Target.new([s.triangle(t) for t in 0..s.triangle_count()], within)
+    let search = OtherSide.new(o)
+    let out: Vec<(u64, f64)> = []
+    for i in 0..s.triangle_count() / step {
+        let t = i * step
+        let least = 4.0 * within
+        for u in 0..s.triangle_count() {
+            let turn = o.normals[t].dot(o.normals[u])
+            if turn > SIDEWAYS || o.tree.boxes[t].gap2(o.tree.boxes[u]) >= least * least { continue }
+            let gap = triangle_gap2(o.triangles[t], o.triangles[u]).sqrt()
+            if gap < least && (turn <= OPPOSED || search.are_apart(o, t, u, gap)) { least = gap }
+        }
+        out.push((t, (least / 4.0).max(SPECK)))
+    }
+    out
+}
+
+test "the search for the other side finds the same face as a look at every pair" {
+    let fine = Tolerance.new(0.1, 12.0)?
+    let ball = sphere(10.0, .{ tolerance: fine })?
+    // neither side of an edge of 40 degrees looks back at the floor below it, and there is a gap between them
+    let wedge = extrude(Profile.new(Loop.polygon([v2(0.0, 8.0), v2(2.9, 16.0), v2(-2.9, 16.0)])?)?, 8.0)?
+    let floor = box(8.0, 10.0, 8.0, .Center(v3(0.0, -5.0, 4.0)))?
+    let solids = [
+        ball.clone(), cut(ball, sphere(8.0, .{ at: v3(0.7, 0.0, 0.0), tolerance: fine })?)?, torus(12.0, 5.0, .{ tolerance: fine })?,
+        finely_cut(Solid.group(floor, [wedge])?, 3)?, cut(box(20.0, 12.0, 6.0)?, cylinder(2.0, 20.0, .{ at: v3(1.0, 1.0, -10.0), tolerance: fine })?)?,
+    ]
+    for s in solids {
+        let o = Target.new([s.triangle(t) for t in 0..s.triangle_count()], 10.0)
+        let search = OtherSide.new(o)
+        search.most_seen = u64.MAX
+        let quick = search.room_beside(o, 10.0)
+        for (t, room) in room_by_all(s, 10.0, s.triangle_count() / 16 | 1) { assert near(quick[t], room, 1e-9) }
+    }
+}
+
 /// How long all edges together are that turn by at least this many degrees
 fn length_of_edges(s: Solid, turn: f64) -> f64 {
     let sum: f64 = 0.0
