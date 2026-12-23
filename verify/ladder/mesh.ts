@@ -177,7 +177,8 @@ export class Tree {
    * than `lean` degrees, since that is an edge and not the other side of a wall
    */
   wall(point: Vec, out: Vec, most: number, lean: number): number | undefined {
-    const straight = Math.cos((lean * Math.PI) / 180);
+    // sides that lean by exactly the limit still make a wall, whatever the rounding
+    const straight = Math.cos((lean * Math.PI) / 180) - 1e-9;
     const way = scale(out, -1), side = unit(cross(way, Math.abs(way[0]) < 0.6 ? [1, 0, 0] : [0, 1, 0])), other = cross(way, side);
     // the line starts just outside, so that a wall thinner than any step inward is still met
     const lead = 1e-3;
@@ -190,7 +191,7 @@ export class Tree {
         // beside an inner corner the start lies in the material next to it, which is left before the surface itself
         if (hit.turn < 0 && depth === 0) continue;
         depth += hit.turn;
-        if (depth === 0) return hit.facing > straight ? hit.at - lead : undefined;
+        if (depth === 0) return hit.facing >= straight ? hit.at - lead : undefined;
       }
       return undefined;
     }
