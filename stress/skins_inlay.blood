@@ -52,38 +52,15 @@ fn inlay_judge(seed: u64) -> FlatVerdict {
     let faces_out = task.side * (if host == .Bulge { std.f64.cos(task.lean) } else { 1.0 }) > 0.0
     let projected = faces_out && d.pick(2) == 0
     let what = "$kind to $depth, foot $held ${lip.width} wide from ${lip.below}, projected $projected, on a radius of ${task.radius}, side ${task.side}, lean ${task.lean}"
-    let why = try {
-        let on = task.part.skin_at(task.at, task.up)?
-        let normal = on.place(cad.v2(0.0, 0.0), 1.0).minus(on.place(cad.v2(0.0, 0.0)))
-        let foot: Option<cad.InlayLip> = if held { .Some(lip) } else { .None }
-        let made = if projected {
-            let side = cad.Direction.new(task.up.vector().cross(normal))?
-            let plane = cad.Plane.new(task.at.plus(normal.times(5.0)), side, cad.Direction.new(normal)?)?
-            let made = task.part.inlaid_along(shape, plane, depth, foot)?
-            straight_checked(made.inlay, plane, shape, if held { shape.offset(lip.width)? } else { shape.clone() }, depth, if held { lip.below } else { 0.0 }, what, mut v)
-            made
-        } else { task.part.inlaid(shape, on, depth, foot)? }
-        let wanted: Option<f64> = if projected { .None } else if held {
-            let wide = shape.offset(lip.width)?
-            .Some(task.space(shape, -lip.below)? + task.space(wide, -depth)? - task.space(wide, -lip.below)?)
-        } else { .Some(task.space(shape, -depth)?) }
-        let levels: Vec<f64> = if held { [0.0, lip.below, depth] } else { [0.0, depth] }
-        inlay_checked(task, task.frame(normal), made, levels, wanted, shape, what, mut v)
-        return v
-    } catch {
-        cad.DetailError.OverlapsItself(p) => "OverlapsItself at $p"
-        cad.DetailError.TooDeep(p) => "TooDeep at $p"
-        cad.DetailError.OffFace(p) => "OffFace at $p"
-        cad.DetailError.Blocked(p) => "Blocked at $p"
-        cad.DetailError.TooSteep(p) => "TooSteep at $p"
-        cad.DetailError.Loose(p) => "Loose at $p"
-        cad.DetailError.AreasMeet(p) => "AreasMeet at $p"
-        cad.DetailError.TooFine => "TooFine"
-        cad.DrawingError.Unclear(p) => "Unclear at $p"
-        cad.DrawingError.Touching(p) => "Touching at $p"
-        cad.ShapeError.Open => "Open"
-        cad.ShapeError.Tangled => "Tangled"
-        _ => "another error"
+    let foot: Option<cad.InlayLip> = if held { .Some(lip) } else { .None }
+    let why = match move inlay_on(task, shape, depth, foot, projected) {
+        .Ok(got) => {
+            let levels: Vec<f64> = if held { [0.0, lip.below, depth] } else { [0.0, depth] }
+            if got.plane is .Some(plane) { straight_checked(got.made.inlay, plane, shape, got.wide, depth, if held { lip.below } else { 0.0 }, what, mut v) }
+            inlay_checked(task, task.frame(got.normal), got.made, levels, got.wanted, shape, what, mut v)
+            return v
+        }
+        .Err(why) => why
     }
     v.refused.push(why.clone())
     // facets run up to the narrow end of a cone, where the floor would pass the axis
@@ -112,6 +89,43 @@ fn straight_checked(inlay: cad.Solid, plane: cad.Plane, shape: cad.Drawing, wide
     let least = shape.area() * below + wide.area() * (depth - below)
     let slack = 0.022 * wide.area() + 0.012 * depth * 2.0 * wide.edge_length()
     if inlay.volume() < least - slack { v.faults.push("$what has ${inlay.volume()} mm3, less than $least") }
+}
+
+/// An inlay with the drawing of its foot and the direction out of the wall. One that goes in square to the face has a
+/// volume to compare with, and a projected one the plane it comes from
+struct InlayMade { made: cad.Inlay, wide: cad.Drawing, normal: cad.V3, plane: Option<cad.Plane>, wanted: Option<f64> }
+
+fn inlay_on(task: SkinTask, shape: cad.Drawing, depth: f64, foot: Option<cad.InlayLip>, projected: bool) -> Result<InlayMade, str> {
+    let made = try {
+        let on = task.part.skin_at(task.at, task.up)?
+        let normal = on.place(cad.v2(0.0, 0.0), 1.0).minus(on.place(cad.v2(0.0, 0.0)))
+        let wide = if foot is .Some(lip) { shape.offset(lip.width)? } else { shape.clone() }
+        if projected {
+            let side = cad.Direction.new(task.up.vector().cross(normal))?
+            let plane = cad.Plane.new(task.at.plus(normal.times(5.0)), side, cad.Direction.new(normal)?)?
+            InlayMade { made: task.part.inlaid_along(shape, plane, depth, foot)?, wide, normal, plane: .Some(plane), wanted: .None }
+        } else {
+            let made = task.part.inlaid(shape, on, depth, foot)?
+            let below = if foot is .Some(lip) { lip.below } else { 0.0 }
+            let wanted = task.space(shape, -below)? + task.space(wide, -depth)? - task.space(wide, -below)?
+            InlayMade { made, wide, normal, plane: .None, wanted: .Some(wanted) }
+        }
+    } catch {
+        cad.DetailError.OverlapsItself(p) => return .Err("OverlapsItself at $p")
+        cad.DetailError.TooDeep(p) => return .Err("TooDeep at $p")
+        cad.DetailError.OffFace(p) => return .Err("OffFace at $p")
+        cad.DetailError.Blocked(p) => return .Err("Blocked at $p")
+        cad.DetailError.TooSteep(p) => return .Err("TooSteep at $p")
+        cad.DetailError.Loose(p) => return .Err("Loose at $p")
+        cad.DetailError.AreasMeet(p) => return .Err("AreasMeet at $p")
+        cad.DetailError.TooFine => return .Err("TooFine")
+        cad.DrawingError.Unclear(p) => return .Err("Unclear at $p")
+        cad.DrawingError.Touching(p) => return .Err("Touching at $p")
+        cad.ShapeError.Open => return .Err("Open")
+        cad.ShapeError.Tangled => return .Err("Tangled")
+        _ => return .Err("another error")
+    }
+    .Ok(made)
 }
 
 fn inlay_checked(task: SkinTask, f: SkinFrame, made: cad.Inlay, levels: [f64], wanted: Option<f64>, shape: cad.Drawing, what: str, mut v: FlatVerdict) {

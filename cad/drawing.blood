@@ -31,30 +31,59 @@ fn Drawing.checked(move profiles: Vec<Profile>) -> Drawing fails { DrawingError 
     d
 }
 
-/// Where an edge lies on another one, from a corner on for at least `PLACE`
+/// Where the outline lies on another part of itself, from a corner on for at least `PLACE`
 ///
 /// Joining points tilts edges a little, so a strip only just thicker than `MEET` can close along its length. A file
 /// refuses its walls as a surface that lies on itself. Both sides of a sharp tip come as close over a shorter way
 fn Drawing.film_at(d: Drawing) -> Option<V2> {
     let curves: Vec<Curve> = []
-    for l in d.loops() { for c in l.curves { curves.push(c) } }
+    // the first curve and the number of curves of the loop that each one belongs to
+    let homes: Vec<(u64, u64)> = []
+    for l in d.loops() {
+        let home = (curves.len(), l.curves.len())
+        for c in l.curves {
+            curves.push(c)
+            homes.push(home)
+        }
+    }
     let tree = BoxTree.new([Bounds.over(c.bounds()) for c in curves])
     let (stack, near): (Vec<u64>, Vec<u64>) = ([], [])
     for i in 0..curves.len() {
-        for c in [curves[i], curves[i].reversed()] {
-            let corner = c.from_point()
-            near.clear()
-            tree.collect(Bounds.over(Bounds2.around(corner)).grown(MEET), mut stack, mut near)
-            for k in near {
-                let other = curves[k]
-                // edges that begin or end in the corner are its own
-                if k == i || other.from_point().minus(corner).len() <= JOIN || other.to_point().minus(corner).len() <= JOIN { continue }
-                if other.nearest(corner).distance > MEET || c.reach() <= PLACE { continue }
-                if other.nearest(c.at(c.leaves(PLACE))).distance <= MEET { return .Some(corner) }
+        for ahead in [true, false] {
+            let corner = if ahead { curves[i].from_point() } else { curves[i].to_point() }
+            // edges that begin or end in the corner are its own
+            tree.around(corner, mut stack, mut near)
+            let own = [k for k in near if curves[k].from_point().minus(corner).len() <= JOIN || curves[k].to_point().minus(corner).len() <= JOIN]
+            if !near.any({ k => !own.contains(k) && curves[k].nearest(corner).distance <= MEET }) { continue }
+            let (first, count) = homes[i]
+            let walked: Vec<u64> = []
+            let place: Option<V2> = .None
+            for step in 0..count {
+                let k = first + (i - first + if ahead { step } else { count - step }) % count
+                let c = if ahead { curves[k] } else { curves[k].reversed() }
+                if place is .Some(p) {
+                    // edges just ahead of the place are near it without lying on anything
+                    if c.from_point().minus(p).len() > 2.0 * MEET { break }
+                } else if c.way_out(corner, PLACE) is .Some(t) {
+                    place = .Some(c.at(t))
+                }
+                walked.push(k)
+            }
+            if place is .Some(p) {
+                tree.around(p, mut stack, mut near)
+                for k in near {
+                    if !walked.contains(k) && curves[k].nearest(p).distance <= MEET { return .Some(corner) }
+                }
             }
         }
     }
     .None
+}
+
+/// Every box that comes within `MEET` of a place
+fn BoxTree.around(t: BoxTree, p: V2, mut stack: Vec<u64>, mut near: Vec<u64>) {
+    near.clear()
+    t.collect(Bounds.over(Bounds2.around(p)).grown(MEET), mut stack, mut near)
 }
 
 /// The outlines as they become faces of a solid. Fails where facets of different profiles meet
