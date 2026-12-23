@@ -78,8 +78,8 @@ export const level2 = {
     build: (flaw) => {
       const wide = flaw ? 8.5 : 7.5;
       const outside = lathe([[0, 0], [9.5, 0], [10.5, 8], [9.5, 8], [10.5, 16], [9.5, 16], [10.5, 24], [14.5, 28], [14.5, 32], [7.5, 32], [6.5, 40], [7.5, 40], [6.5, 48], [7.5, 48], [6.5, 56], [0, 56]]);
-      return { part: cut(outside, lathe([[0, -1], [wide, -1], [wide, 28], [4.5, 34], [4.5, 57], [0, 57]])) };
+      return { part: cut(outside, lathe([[0, -1], [wide, -1], [wide, 28], [4.5, 33], [4.5, 57], [0, 57]])) };
     },
-    flaws: { "wide bore": { what: "the bore is 2 mm too wide, so the wall is 1 mm", caughtBy: ["volume: part", "section: wide end", "section: collar", "line: foot of the wide barb at *", "line: end of the wide barb at *", "line: foot of the narrow barb at z = 32", "line: slope to the collar", "line: collar and narrowing bore", "holes: bore", "thin: part"] } },
+    flaws: { "wide bore": { what: "the bore is 2 mm too wide, so the wall is 1 mm", caughtBy: ["volume: part", "section: wide end", "section: collar", "line: foot of the wide barb at *", "line: end of the wide barb at *", "line: slope to the collar", "line: collar and narrowing bore", "holes: bore", "thin: part"] } },
   }),
 };

@@ -579,7 +579,7 @@ A straight connector that joins a wide hose to a narrow one. Each end has three 
 - Wide end, z = 0 to 24: three barbs of 8 mm, each growing from 19 to 21 mm across toward the collar
 - Collar, z = 24 to 32: from 21 to 29 mm across in the first 4 mm, then 29 mm for 4 mm
 - Narrow end, z = 32 to 56: three barbs of 8 mm, each shrinking from 15 to 13 mm across away from the collar
-- Bore 15 mm across up to z = 28, narrowing evenly to 9 mm at z = 34, then 9 mm to the end
+- Bore 15 mm across up to z = 28, narrowing evenly to 9 mm at z = 33, then 9 mm to the end
 
 **Placement.** Axis along z through x = y = 0, wide end at z = 0.
 
@@ -596,13 +596,13 @@ A straight connector that joins a wide hose to a narrow one. Each end has three 
 | bodies: part | 1 separate body in part | A count has no tolerance. |
 | tunnels: part | 1 way through part | A count has no tolerance. |
 | bounds: part | part from -14.5, -14.5, 0 to 14.5, 14.5, 56 within 0.1 | The curve becomes flat pieces up to 0.05 mm inside or outside the true circle on each side, so 0.1 mm covers both sides. |
-| volume: part | part of 8741 to 8917 mm³ | 1% covers curves cut into flat pieces. It is less than the smallest feature that this fact has to notice, or another fact counts that feature. |
+| volume: part | part of 8792 to 8970 mm³ | 1% covers curves cut into flat pieces. It is less than the smallest feature that this fact has to notice, or another fact counts that feature. |
 | section: wide end | part cut at z = 12: 133.3 to 141.6 mm², 1 outline, 1 hole | 3% covers curves cut into flat pieces, which take from both sides of a wall only 2.5 mm thick. |
-| section: collar | part cut at z = 30: 522.5 to 533.1 mm², 1 outline, 1 hole | 1% covers curves cut into flat pieces. A missing or wrongly sized feature changes this area by more. |
+| section: collar | part cut at z = 30: 530.5 to 541.2 mm², 1 outline, 1 hole | 1% covers curves cut into flat pieces. A missing or wrongly sized feature changes this area by more. |
 | section: narrow end | part cut at z = 52: 87.611 to 93.03 mm², 1 outline, 1 hole | 3% covers curves cut into flat pieces, which take from both sides of a wall only 2.5 mm thick. |
 | line: foot of the wide barb at z = 0 | part from -20, 0, 1 to 20, 0, 1: 2.125 material, 15 air, 2.125 material, after 10.375 of air, within 0.1 | The curve becomes flat pieces up to 0.05 mm inside or outside the true circle on each side, so 0.1 mm covers both sides. |
 | line: end of the wide barb at z = 0 | part from -20, 0, 7 to 20, 0, 7: 2.875 material, 15 air, 2.875 material, after 9.625 of air, within 0.1 | The curve becomes flat pieces up to 0.05 mm inside or outside the true circle on each side, so 0.1 mm covers both sides. |
-| line: foot of the narrow barb at z = 32 | part from 0, -20, 33 to 0, 20, 33: 2.375 material, 10 air, 2.375 material, after 12.625 of air, within 0.1 | The curve becomes flat pieces up to 0.05 mm inside or outside the true circle on each side, so 0.1 mm covers both sides. |
+| line: foot of the narrow barb at z = 32 | part from 0, -20, 33 to 0, 20, 33: 2.875 material, 9 air, 2.875 material, after 12.625 of air, within 0.1 | The curve becomes flat pieces up to 0.05 mm inside or outside the true circle on each side, so 0.1 mm covers both sides. |
 | line: end of the narrow barb at z = 32 | part from 0, -20, 39 to 0, 20, 39: 2.125 material, 9 air, 2.125 material, after 13.375 of air, within 0.1 | The curve becomes flat pieces up to 0.05 mm inside or outside the true circle on each side, so 0.1 mm covers both sides. |
 | line: foot of the wide barb at z = 8 | part from -20, 0, 9 to 20, 0, 9: 2.125 material, 15 air, 2.125 material, after 10.375 of air, within 0.1 | The curve becomes flat pieces up to 0.05 mm inside or outside the true circle on each side, so 0.1 mm covers both sides. |
 | line: end of the wide barb at z = 8 | part from -20, 0, 15 to 20, 0, 15: 2.875 material, 15 air, 2.875 material, after 9.625 of air, within 0.1 | The curve becomes flat pieces up to 0.05 mm inside or outside the true circle on each side, so 0.1 mm covers both sides. |
@@ -625,12 +625,12 @@ A straight connector that joins a wide hose to a narrow one. Each end has three 
 | posts: foot of the narrow barb at z = 48, all around | part: a round post along z at (0, 0, 48.4), with only material 7.3 mm and only air 7.6 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
 | posts: end of the narrow barb at z = 48, all around | part: a round post along z at (0, 0, 55.6), with only material 6.4 mm and only air 6.7 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
 | line: slope to the collar | part from -20, 0, 26 to 20, 0, 26: 5 material, 15 air, 5 material, after 7.5 of air, within 0.13 | On a slope of 45°, flat pieces cost 0.07 mm, and 0.05 mm in the bore. |
-| line: collar and narrowing bore | part from -20, 0, 30 to 20, 0, 30: 8 material, 13 air, 8 material, after 5.5 of air, within 0.12 | Flat pieces cost 0.05 mm on the outside and 0.06 mm in the sloping bore. |
+| line: collar and narrowing bore | part from -20, 0, 30 to 20, 0, 30: 8.2 material, 12.6 air, 8.2 material, after 5.5 of air, within 0.12 | Flat pieces cost 0.05 mm on the outside and 0.06 mm in the sloping bore. |
 | line: height of the collar | part from 13, 0, -5 to 13, 0, 60: 5.5 material, after 31.5 of air, within 0.08 | The line starts on a slope of 45°, where flat pieces cost 0.07 mm. |
 | posts: collar | part: a round post along z at (0, 0, 30), with only material 14.35 mm and only air 14.65 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
 | holes: bore | part: round holes along z at (0, 0, 2) (0, 0, 20), with only air 7.35 mm and only material 7.65 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
 | holes: narrow bore | part: round holes along z at (0, 0, 38) (0, 0, 54), with only air 4.35 mm and only material 4.65 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
-| thin: part | at most 2% of the surface of part has less than 1.7 mm behind it | The thinnest wall is 2 mm and slopes a little. 2% covers the sharp tips of the barbs. |
+| thin: part | at most 2% of the surface of part has less than 1.9 mm behind it | The thinnest walls are 2 mm straight through, and 2.06 mm where the bore narrows. Flat pieces cost up to 0.05 mm on each side, and 2% covers the sharp tips of the barbs. |
 | overhang: part | at most 100 mm² of part hangs more than 50° from upright | The two upper barbs start with a ledge 1 mm wide, 44 mm² each. That is one line of plastic, which prints without support. |
 
 </details>
@@ -998,7 +998,7 @@ A hinge that comes off the printer ready to use, with nothing to assemble: two p
 
 An air duct that connects a wide rectangular outlet to a round hose. It changes smoothly from one shape to the other and also shifts to the side.
 
-- Walls 2 mm thick everywhere
+- Walls 2 mm thick, measured level
 - Rectangular end 80 x 40 mm outside with corners of 4 mm radius (76 x 36 mm inside with 2 mm), straight from z = 0 to 10
 - Round end 50 mm across outside, its axis 20 mm further toward +x, straight from z = 80 to 100
 - In between the outline changes evenly from one to the other
@@ -1282,7 +1282,7 @@ A fan wheel for a small blower: a round plate with a hub, and seven thin blades 
 
 - Plate 70 mm across, 3 mm thick
 - Hub 18 mm across, its top 23 mm above the bed, with a hole 5 mm across all the way through
-- Seven blades, 2 mm thick, from the hub to 33 mm from the axis, their top 21 mm above the bed
+- Seven blades, 2 mm thick measured level, from the hub to 33 mm from the axis, their top 21 mm above the bed
 - At every height, a blade is straight and points away from the axis. From the plate to its top it turns evenly by 35°, counterclockwise seen from above
 
 **Placement.** Axis along z through x = y = 0, underside at z = 0. The foot of one blade, at z = 3, points along +x.

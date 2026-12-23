@@ -133,7 +133,7 @@ export const level5: Target[] = [
   {
     id: "twisted-impeller", level: 5, title: "Impeller with twisted blades",
     ask: "A fan wheel for a small blower: a round plate with a hub, and seven thin blades that stand on the plate and twist on their way up.",
-    sizes: ["Plate 70 mm across, 3 mm thick", "Hub 18 mm across, its top 23 mm above the bed, with a hole 5 mm across all the way through", "Seven blades, 2 mm thick, from the hub to 33 mm from the axis, their top 21 mm above the bed", "At every height, a blade is straight and points away from the axis. From the plate to its top it turns evenly by 35°, counterclockwise seen from above"],
+    sizes: ["Plate 70 mm across, 3 mm thick", "Hub 18 mm across, its top 23 mm above the bed, with a hole 5 mm across all the way through", "Seven blades, 2 mm thick measured level, from the hub to 33 mm from the axis, their top 21 mm above the bed", "At every height, a blade is straight and points away from the axis. From the plate to its top it turns evenly by 35°, counterclockwise seen from above"],
     placement: "Axis along z through x = y = 0, underside at z = 0. The foot of one blade, at z = 3, points along +x.",
     does: "Runs without wobble, because the blades are all alike and evenly spaced.",
     files: ["part"],

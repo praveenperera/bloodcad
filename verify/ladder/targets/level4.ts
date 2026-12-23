@@ -58,7 +58,7 @@ export const level4: Target[] = [
   {
     id: "duct-transition", level: 4, title: "Duct from square to round",
     ask: "An air duct that connects a wide rectangular outlet to a round hose. It changes smoothly from one shape to the other and also shifts to the side.",
-    sizes: ["Walls 2 mm thick everywhere", "Rectangular end 80 x 40 mm outside with corners of 4 mm radius (76 x 36 mm inside with 2 mm), straight from z = 0 to 10", "Round end 50 mm across outside, its axis 20 mm further toward +x, straight from z = 80 to 100", "In between the outline changes evenly from one to the other"],
+    sizes: ["Walls 2 mm thick, measured level", "Rectangular end 80 x 40 mm outside with corners of 4 mm radius (76 x 36 mm inside with 2 mm), straight from z = 0 to 10", "Round end 50 mm across outside, its axis 20 mm further toward +x, straight from z = 80 to 100", "In between the outline changes evenly from one to the other"],
     placement: "Rectangular end on z = 0 with its middle at x = y = 0 and its long side along x. Round end around x = 20, y = 0.",
     does: "Leads air through without steps or narrow places, and prints standing up without support.",
     files: ["part"],
