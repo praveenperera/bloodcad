@@ -12,7 +12,7 @@ test "a lid goes up freely, and stops at its box to all sides" {
     assert down.stop is .Some(s) && s.part == "cup" && down.travel == 0.0
     // to the side it slides on the rim, until the plug meets the wall
     let side = play_of(lid, others, .Slide { along: X_AXIS, ratio: 1.0 })?
-    assert side.stop is .Some(wall) && near(side.travel, 0.3, 0.025) && wall.place.x > 37.9 && wall.place.z < 20.0
+    assert side.stop is .Some(wall) && near(side.travel, 0.3, 0.002) && wall.place.x > 37.9 && wall.place.z < 20.0
     // lifted by 0.5 mm, it touches nothing and the way is exact
     let lifted = lid.moved(Affine.shift(v3(0.0, 0.0, 0.5)))?
     let loose = play_of(lifted, others, .Slide { along: X_AXIS, ratio: 1.0 })?
@@ -40,4 +40,17 @@ test "a turn stops at the nearest part, or goes all around" {
         _ => ?
     }
     assert refused
+}
+
+test "a part that pushes from the start goes nowhere, by a slide or a turn" {
+    let bar = rest_box((0.0, 10.0), (0.0, 1.0), (0.0, 1.0))?
+    let others = [("wall", rest_box((0.0, 10.0), (1.0, 2.0), (0.0, 1.0))?)]
+    assert play_of(bar, others, .Turn { around: Axis {}, ratio: 1.0 })?.travel == 0.0
+    assert play_of(bar, others, .Slide { along: Y_AXIS, ratio: 1.0 })?.travel == 0.0
+    assert play_of(bar, others, .Slide { along: Y_AXIS, ratio: -1.0 })?.stop is .None
+    // a bar on a table meets a post after some degrees. Its near side is 1 mm off the axis there, and the post 3 mm
+    let table = union(rest_box((-20.0, 20.0), (-20.0, 20.0), (-1.0, 0.0))?, rest_box((8.0, 9.0), (3.0, 5.0), (-0.5, 3.0))?)?
+    let turned = play_of(bar, [("table", table)], .Turn { around: Axis {}, ratio: 1.0 })?
+    let wanted = (std.f64.atan2(3.0, 9.0) - std.f64.asin(1.0 / 90.0f64.sqrt())) * 180.0 / std.f64.PI
+    assert turned.stop is .Some(_) && near(turned.travel, wanted, 0.02)
 }

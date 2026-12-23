@@ -79,18 +79,27 @@ fn Solid.way_past(s: Solid, other: Solid, going: PartMove) -> f64 {
 fn Motion.pushes(m: Motion, part: Solid, other: Solid, going: PartMove) -> Option<(f64, V3)> fails { ShapeError, MotionError } {
     let before: f64 = 0.0
     for value in m.play_looks()? {
-        let there = part.shared_after(other, going, value)?
+        let there = part.shared_after(other, going, value, PLAY_DEEP)?
         if there is .None { before = value; continue }
         if value == 0.0 { return .Some((0.0, there ?? ORIGIN)) }
-        let (low, high, place) = (before, value, there ?? ORIGIN)
-        while high - low > PLAY_START {
-            let half = (low + high) / 2.0
-            if part.shared_after(other, going, half)? is .Some(at) { high = half; place = at } else { low = half }
-        }
-        // what it pushes against from the start gives way by as much as may be shared
-        return .Some((if high <= 2.0 * PLAY_DEEP && before == 0.0 { 0.0 } else { high }, place))
+        let (deep, place) = part.shares_from(other, going, before, value, PLAY_DEEP, there ?? ORIGIN)?
+        // what they share gets thicker evenly from the first contact on, so half as much tells when that was. It holds for a
+        // slide and a turn alike
+        let (half, _) = part.shares_from(other, going, before, deep, PLAY_DEEP / 2.0, place)?
+        let begin = before.max(2.0 * half - deep)
+        return .Some((if begin <= PLAY_START { 0.0 } else { begin }, place))
     }
     .None
+}
+
+/// When what two parts share gets thicker than `deep` between two values, and where. It is at the second one
+fn Solid.shares_from(s: Solid, other: Solid, going: PartMove, from: f64, to: f64, deep: f64, at: V3) -> (f64, V3) fails { ShapeError } {
+    let (low, high, place) = (from, to, at)
+    while high - low > PLAY_START / 10.0 {
+        let half = (low + high) / 2.0
+        if s.shared_after(other, going, half, deep)? is .Some(there) { high = half; place = there } else { low = half }
+    }
+    (high, place)
 }
 
 fn Motion.play_looks(m: Motion) -> Vec<f64> fails { MotionError } {
@@ -103,11 +112,11 @@ fn Motion.play_looks(m: Motion) -> Vec<f64> fails { MotionError } {
     }
 }
 
-/// The middle of what two parts share after a move, if that is thicker than `PLAY_DEEP`
-fn Solid.shared_after(s: Solid, other: Solid, going: PartMove, value: f64) -> Option<V3> fails { ShapeError } {
+/// The middle of what two parts share after a move, if that is thicker than `deep`
+fn Solid.shared_after(s: Solid, other: Solid, going: PartMove, value: f64, deep: f64) -> Option<V3> fails { ShapeError } {
     let there = s.moved(going.at(value))?
     if !there.bounds().touches(other.bounds()) { return .None }
     let .Some(shared) = (try intersect(there, other)).ok() else { return .None }
     // a flat sheet has two large sides, so this is its thickness
-    if 2.0 * shared.volume() / shared.area() > PLAY_DEEP { .Some(shared.bounds().center()) } else { .None }
+    if 2.0 * shared.volume() / shared.area() > deep { .Some(shared.bounds().center()) } else { .None }
 }

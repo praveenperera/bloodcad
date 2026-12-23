@@ -72,10 +72,23 @@ fn Design.check_play(d: Design, p: PlayLimit, bodies: [Mover], back: bool) -> Ch
             "${if back { "clockwise" } else { "counterclockwise" }} around ${direction_text(axis.direction)} through ${place_text(axis.through)}")
     }
     let out = Check { kind: .Play, outcome: .Failed, parts: [b.label.clone() for b in going], measured: .None, at_least: .None, at_most: .None, unit: unit.clone(), text: "" }
-    if others.is_empty() { out.text = "$towards, there is no other part that could stop it"; return out }
+    if others.is_empty() {
+        out.outcome = match p.reach { .Free | .AtLeast(_) => .Passed, .AtMost(_) | .Locked(_) => .Failed }
+        out.text = "$towards, there is no other part that could stop it"
+        return out
+    }
     // the one that is stopped first stops all that go along. Without a stop, all have to come out
     let (travel, stop): (f64, Option<(Mover, cad.PlayStop)>) = (0.0, .None)
     for b in going {
+        // a press fit holds however little the two overlap
+        for o in bodies {
+            if stop.is_none() && others.any({ x => x.0 == o.label }) && d.is_pressed(b, o) {
+                let at = cad.closest_points(b.solid, o.solid).first
+                stop = .Some((b.clone(), cad.PlayStop { part: o.label.clone(), place: at }))
+            }
+        }
+    }
+    if stop.is_none() { for b in going {
         let found = try { cad.play_of(b.solid, others, move_)? } catch {
             cad.MotionError.Unproven { second, value, .. } => {
                 out.text = "$towards, nothing is proven from ${plain(settled(value))} $unit on, as it stays too close to $second for too long. Leave a wider gap between them"
@@ -91,7 +104,7 @@ fn Design.check_play(d: Design, p: PlayLimit, bodies: [Mover], back: bool) -> Ch
         if found.stop is .Some(s) {
             if stop.is_none() || found.travel < travel { travel = found.travel; stop = .Some((b.clone(), s.clone())) }
         } else if stop.is_none() { travel = travel.max(found.travel) }
-    }
+    } }
     // a contact is found just before it happens, and what the model asks for should not fail over that
     let gone = (travel * 1000.0).round() / 1000.0
     out.measured = .Some(gone)

@@ -40,7 +40,8 @@ test "a part that goes too far, or does not come out, fails with what stops it" 
         design.play(drawer, .Along(cad.X_AXIS.reversed()), .AtMost(20.0), without: [pin.clone()])?
         design.play(drawer, .Along(cad.X_AXIS), .AtLeast(5.0), without: [pin.clone()])?
         design.play(drawer, .Along(cad.X_AXIS.reversed()), .AtLeast(100.0), without: [pin.clone()])?
-        design.play(drawer, .Along(cad.X_AXIS), .Locked(1.0), without: [case, pin])?
+        design.play(drawer, .Along(cad.X_AXIS), .Locked(1.0), without: [case.clone(), pin.clone()])?
+        design.play(drawer, .Along(cad.X_AXIS), .Free, without: [case, pin])?
         let checks = checks_of(design)?
         let lines = lines_of(checks, .Play)
         assert lines[0].starts_with("  FAIL play drawer: 0.2 mm towards -x, until it meets pin at (") && lines[0].ends_with("). It should come free\n")
@@ -48,7 +49,8 @@ test "a part that goes too far, or does not come out, fails with what stops it" 
         assert lines[2].starts_with("  FAIL play drawer: 1 mm (must be at least 5) towards +x, until it meets case at (38, ")
         // it is out long before that, and so nothing stops it
         assert lines[3] == "  ok   play drawer: 37 mm towards -x, and then it is free\n"
-        assert lines[4] == "  FAIL play drawer: towards +x, there is no other part that could stop it\n" && lines.len() == 6
+        assert lines[4] == "  FAIL play drawer: towards +x, there is no other part that could stop it\n" && lines.len() == 7
+        assert lines[6] == "  ok   play drawer: towards +x, there is no other part that could stop it\n"
         assert of_kind(checks, .Play)[0].unit == "mm" && of_kind(checks, .Play)[4].measured is .None
     }
 }
@@ -81,17 +83,18 @@ test "a play that names the wrong parts or numbers is refused" {
 }
 
 test "a pressed pin holds its block, and says what to name" {
-    provide { std.tasks.PoolTasks } {
+    // also when the two overlap by less than what counts as contact
+    provide { std.tasks.PoolTasks } { for deep in [0.05f64, 0.005] {
         let design = Design.new(Printer.unmeasured())
         let block = design.part("block", cad.cut(walls((-10.0, 10.0), (-10.0, 10.0), (0.0, 10.0))?, stub(3.0, 20.0, cad.v3(0.0, 0.0, 2.0))?)?)?
-        let pin = design.part("pin", stub(3.05, 20.0, cad.v3(0.0, 0.0, 2.0))?, .{ spot: .Some(cad.v2(60.0, 60.0)) })?
-        design.clearance(block, pin, .Gap(-0.05), .{ within: 0.03 })?
+        let pin = design.part("pin", stub(3.0 + deep, 20.0, cad.v3(0.0, 0.0, 2.0))?, .{ spot: .Some(cad.v2(60.0, 60.0)) })?
+        design.clearance(block, pin, .Gap(-deep), .{ within: 0.03 })?
         design.play(block, .Along(cad.Z_AXIS), .Free)?
         design.play(block, .Along(cad.Z_AXIS), .Locked(0.0))?
         let lines = lines_of(checks_of(design)?, .Play)
         assert lines[0].starts_with("  FAIL play block: 0 mm towards +z, until it meets pin at (") && lines[0].ends_with("). It should come free. The two are pressed together, so name the other one in `with` if it goes along\n")
         assert lines.len() == 3 && lines[1].starts_with("  ok   play block: 0 mm (must be at most 0) towards +z") && lines[2].starts_with("  ok   play block: 0 mm (must be at most 0) towards -z")
-    }
+    } }
 }
 
 test "the gap between two bodies of one part is measured, and stays a gap" {
