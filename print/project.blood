@@ -75,8 +75,7 @@ pub fn Body.painted(move id: PartId, shape: cad.Painted, filaments: [Material], 
         faces.push(Faces { material: filaments[i].clone(), first: triangles.len(), count: sorted[i].len() })
         for t in sorted[i] { triangles.push([c[3 * t].to_u32(), c[3 * t + 1].to_u32(), c[3 * t + 2].to_u32()]) }
     }
-    let points: Vec<Point> = [Point { x: p.x, y: p.y, z: p.z } for p in at]
-    let read = traced(points, triangles) catch { Error { kind, reason, .. } => fail problem(kind, name, reason) }
+    let read = traced(at, triangles) catch { Error { kind, reason, .. } => fail problem(kind, name, reason) }
     Body.faced(id, read, .Some(filaments[main].clone()), faces, pieces)?
 }
 /// The place in the list of the filament with a color
@@ -165,8 +164,8 @@ pub fn Part.id(p: Part) -> str { p.id.text.clone() }
 /// The bodies in order, lying the way they print
 pub fn Part.bodies(p: Part) -> [Body] { p.bodies.view_of() }
 /// All corners of the bodies after a move
-priv fn placed_corners(p: Part, by: Pose) -> Vec<Point> {
-    let out: Vec<Point> = []
+priv fn placed_corners(p: Part, by: Pose) -> Vec<cad.V3> {
+    let out: Vec<cad.V3> = []
     for b in p.bodies { for q in b.mesh.points { out.push(by.apply(q)) } }
     out
 }

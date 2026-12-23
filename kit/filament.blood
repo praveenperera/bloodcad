@@ -105,13 +105,12 @@ fn Body.printed(b: Body, pieces: Option<u64> = .None) -> print.Body fails { prin
     match b.ink {
         .One(filament) => {
             let solid = b.shape.solid()
-            let points = [print.Point { x: q.x, y: q.y, z: q.z } for q in solid.points()]
             let corners = solid.corners()
             let triangles: Vec<[u32; 3]> = Vec.with_capacity<[u32; 3]>(corners.len() / 3)
             for t in 0..(corners.len() / 3) {
                 triangles.push([corners[3 * t].to_u32(), corners[3 * t + 1].to_u32(), corners[3 * t + 2].to_u32()])
             }
-            print.Body.new(id, print.Mesh.new(points, triangles)?, filament.clone(), pieces)
+            print.Body.new(id, print.Mesh.new(solid.points(), triangles)?, filament.clone(), pieces)
         }
         .ByFace(filaments) => print.Body.painted(id, b.shape, filaments, pieces)?
     }

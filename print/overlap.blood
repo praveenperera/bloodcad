@@ -11,14 +11,14 @@ const MAX_COMPARED: u64 = 60_000_000
 const THIN: f64 = 0.0009
 
 /// One connected piece of a body
-struct Piece { body: u64, solid: cad.Solid, box: Box3 }
+struct Piece { body: u64, solid: cad.Solid, box: cad.Bounds }
 
 /// Requires that the bodies of a part share no material, since a slicer would have to choose a filament
 /// for it. Bodies may touch, and an overlap as thin as the rounding in files does not count
 ///
 /// `most` is the work that it may cost
 priv fn check_apart(bodies: [Body], most: u64 = MAX_COMPARED) fails { Error } {
-    let boxes: Vec<Box3> = [b.mesh.bounds() for b in bodies]
+    let boxes: Vec<cad.Bounds> = [b.mesh.bounds() for b in bodies]
     // only bodies whose boxes meet are worth the work
     let close: Vec<bool> = Vec.filled(bodies.len(), false)
     for i in 0..bodies.len() {
@@ -33,8 +33,7 @@ priv fn check_apart(bodies: [Body], most: u64 = MAX_COMPARED) fails { Error } {
     for i in 0..bodies.len() {
         if !close[i] { continue }
         for s in solids_of(bodies[i])? {
-            let b = s.bounds()
-            pieces.push(Piece { body: i, solid: s.clone(), box: Box3 { low: Point { x: b.low.x, y: b.low.y, z: b.low.z }, high: Point { x: b.high.x, y: b.high.y, z: b.high.z } } })
+            pieces.push(Piece { body: i, solid: s.clone(), box: s.bounds() })
         }
     }
     let left = most
@@ -71,8 +70,8 @@ priv fn close_pieces(pieces: [Piece], mut left: u64) -> Vec<(u64, u64)> fails { 
     // along the longest side the fewest pieces lie next to each other
     let all = pieces[0].box
     for p in pieces { all = grown(grown(all, p.box.low), p.box.high) }
-    let size = minus(all.high, all.low)
-    let along: fn(Point) -> f64 = if size.x >= size.y && size.x >= size.z { { p => p.x } } else if size.y >= size.z { { p => p.y } } else { { p => p.z } }
+    let size = all.high.minus(all.low)
+    let along: fn(cad.V3) -> f64 = if size.x >= size.y && size.x >= size.z { { p => p.x } } else if size.y >= size.z { { p => p.y } } else { { p => p.z } }
     let order: Vec<(f64, u64)> = [(along(pieces[i].box.low), i) for i in 0..pieces.len()]
     order.sort_by { a, b => if a.0 < b.0 { .Less } else if a.0 > b.0 { .Greater } else { a.1.cmp(b.1) } }
     let found: Vec<(u64, u64, u64, u64)> = []
@@ -93,7 +92,7 @@ priv fn close_pieces(pieces: [Piece], mut left: u64) -> Vec<(u64, u64)> fails { 
 }
 
 /// Whether two boxes share more than their borders
-priv fn boxes_share(a: Box3, b: Box3) -> bool {
+priv fn boxes_share(a: cad.Bounds, b: cad.Bounds) -> bool {
     std.f64.min(a.high.x, b.high.x) - std.f64.max(a.low.x, b.low.x) > THIN
         && std.f64.min(a.high.y, b.high.y) - std.f64.max(a.low.y, b.low.y) > THIN
         && std.f64.min(a.high.z, b.high.z) - std.f64.max(a.low.z, b.low.z) > THIN
@@ -123,12 +122,11 @@ priv fn are_split(a: cad.Solid, b: cad.Solid) -> bool {
 
 priv fn solids_of(b: Body) -> Vec<cad.Solid> fails { Error } {
     let m = b.mesh
-    let places: Vec<[cad.V3; 3]> = [[place_of(corner(m, t, 0)), place_of(corner(m, t, 1)), place_of(corner(m, t, 2))] for t in m.triangles]
+    let places: Vec<[cad.V3; 3]> = [[corner(m, t, 0), corner(m, t, 1), corner(m, t, 2)] for t in m.triangles]
     try { cad.import_mesh(places)?.to_solids()? } catch {
         e => fail problem(.BadMesh, "body \"${b.id.text}\"", "it cannot be compared with the other bodies: its surface touches or crosses itself (${std.text.show(e)})")
     }
 }
-priv fn place_of(p: Point) -> cad.V3 { cad.v3(p.x, p.y, p.z) }
 
 /// The volume that two solids share, or zero when it is nowhere thicker than the rounding in files
 priv fn shared_volume(a: cad.Solid, b: cad.Solid, of_a: Body, of_b: Body) -> f64 fails { Error } {

@@ -1,14 +1,14 @@
 namespace print
 
 /// A turn followed by a move, so a placed part keeps its size and is not mirrored
-@derive(std.Show) pub struct Pose { priv x: Point, priv y: Point, priv z: Point, priv shift: Point }
+@derive(std.Show) pub struct Pose { priv x: cad.V3, priv y: cad.V3, priv z: cad.V3, priv shift: cad.V3 }
 
 /// Leaves a part where it is
 pub const STILL: Pose = Pose {
-    x: Point { x: 1.0, y: 0.0, z: 0.0 },
-    y: Point { x: 0.0, y: 1.0, z: 0.0 },
-    z: Point { x: 0.0, y: 0.0, z: 1.0 },
-    shift: Point { x: 0.0, y: 0.0, z: 0.0 },
+    x: cad.v3(1.0, 0.0, 0.0),
+    y: cad.v3(0.0, 1.0, 0.0),
+    z: cad.v3(0.0, 0.0, 1.0),
+    shift: cad.v3(0.0, 0.0, 0.0),
 }
 
 /// Reads the 12 numbers of a 3MF transform: where the x, y and z directions go, and the move
@@ -20,13 +20,13 @@ pub fn Pose.new(numbers: [f64; 12]) -> Pose fails { Error } {
     }
     let n = [rounded(n) for n in numbers]
     let p = Pose {
-        x: Point { x: n[0], y: n[1], z: n[2] },
-        y: Point { x: n[3], y: n[4], z: n[5] },
-        z: Point { x: n[6], y: n[7], z: n[8] },
-        shift: Point { x: n[9], y: n[10], z: n[11] },
+        x: cad.v3(n[0], n[1], n[2]),
+        y: cad.v3(n[3], n[4], n[5]),
+        z: cad.v3(n[6], n[7], n[8]),
+        shift: cad.v3(n[9], n[10], n[11]),
     }
-    let long = near(dot(p.x, p.x), 1.0) && near(dot(p.y, p.y), 1.0) && near(dot(p.z, p.z), 1.0)
-    if !(long && near(dot(p.x, p.y), 0.0) && near(dot(p.y, p.z), 0.0) && near(dot(cross(p.x, p.y), p.z), 1.0)) {
+    let long = near(p.x.dot(p.x), 1.0) && near(p.y.dot(p.y), 1.0) && near(p.z.dot(p.z), 1.0)
+    if !(long && near(p.x.dot(p.y), 0.0) && near(p.y.dot(p.z), 0.0) && near(p.x.cross(p.y).dot(p.z), 1.0)) {
         fail problem(.BadPose, "transform", "it stretches, shears or mirrors, and may only turn and move")
     }
     p
@@ -60,9 +60,9 @@ pub fn Pose.then(p: Pose, next: Pose) -> Pose fails { Error } {
     let (x, y, z, m) = (next.turned(p.x), next.turned(p.y), next.turned(p.z), next.apply(p.shift))
     Pose.new([x.x, x.y, x.z, y.x, y.y, y.z, z.x, z.y, z.z, m.x, m.y, m.z])?
 }
-priv fn Pose.turned(p: Pose, v: Point) -> Point { plus(plus(times(p.x, v.x), times(p.y, v.y)), times(p.z, v.z)) }
+priv fn Pose.turned(p: Pose, v: cad.V3) -> cad.V3 { p.x.times(v.x).plus(p.y.times(v.y)).plus(p.z.times(v.z)) }
 /// Turns and moves a point
-pub fn Pose.apply(p: Pose, v: Point) -> Point { plus(p.turned(v), p.shift) }
+pub fn Pose.apply(p: Pose, v: cad.V3) -> cad.V3 { p.turned(v).plus(p.shift) }
 /// The 12 numbers of a 3MF transform
 pub fn Pose.numbers(p: Pose) -> [f64; 12] {
     [p.x.x, p.x.y, p.x.z, p.y.x, p.y.y, p.y.z, p.z.x, p.z.y, p.z.z, p.shift.x, p.shift.y, p.shift.z]
