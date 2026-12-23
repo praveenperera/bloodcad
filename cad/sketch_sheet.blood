@@ -105,12 +105,18 @@ pub fn Sheet.loft(s: Sheet, others: [Sheet], tolerance: Tolerance = Tolerance.st
     pub depth: Option<f64> = .None
     /// How far the walls lean inward on the way down, in degrees. The hole gets narrower
     pub draft: f64 = 0.0
+    /// How leaning walls go around corners that point into the hole, as in `Drawing.offset`
+    pub join: CornerJoin = .Round
     pub tolerance: Tolerance = Tolerance.standard()
 }
 
 /// Cuts the drawing into a solid, from the plane of the sheet against its normal
 ///
-/// Only corners between lines and smooth joints can have a draft. The material above the plane stays
+/// The material above the plane stays. With a draft every wall leans by the same angle, so at each depth
+/// the hole is its outline offset inward. Rounded corners and short edges may end on the way down. Fails
+/// with `Nothing` when the hole or an arm of it closes up above the bottom, and with `Touching` when it
+/// would come apart or a post in it would reach its wall. Beveled and mitered corners can also fail with
+/// `Unclear` once a short wall beside them has ended
 pub fn Solid.punch(solid: Solid, s: Sheet, options: PunchOptions = .{}) -> Solid fails { DrawingError } {
     if !(options.draft >= 0.0 && options.draft < 89.0) { fail .Shape(.BadAngle) }
     let b = solid.bounds()
@@ -124,19 +130,18 @@ pub fn Solid.punch(solid: Solid, s: Sheet, options: PunchOptions = .{}) -> Solid
                 far = far.max(s.plane.origin().minus(v3(x, y, z)).dot(n))
             } } }
             if far <= MEET { fail .Nothing }
-            far + 1.0
+            // leaning walls may meet soon after they leave the solid
+            far + if options.draft == 0.0 { 1.0 } else { 0.01 }
         }
     }
     if !(depth > MEET && depth <= REACH) { fail .BadSize }
     if options.draft == 0.0 { return drawing_shaped(try cut(solid, drawing_shaped(try s.extrude(-depth, options.tolerance))?))? }
-    let shrink = depth * std.f64.tan(options.draft * std.f64.PI / 180.0)
+    let lean = std.f64.tan(options.draft * std.f64.PI / 180.0)
     let place = Affine.onto(s.plane)
-    let floor = Affine { origin: place.origin.minus(n.times(depth)), ..place }
     let rest = solid.clone()
     for p in s.drawing.profiles {
-        let small = drawing_shaped(try p.inset(shrink))?
-        let tool = drawing_shaped(try loft([Section { profile: p.clone(), place }, Section { profile: small, place: floor }], options.tolerance))?
-        rest = drawing_shaped(try cut(rest, tool))?
+        let tool = p.drafted(depth, lean, options.join, options.tolerance)?
+        rest = drawing_shaped(try cut(rest, drawing_shaped(try tool.moved(place))?))?
     }
     rest
 }

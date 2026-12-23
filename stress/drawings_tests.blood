@@ -21,3 +21,22 @@ test "hard drawings keep their area, their sides and give clean solids" {
         assert own.samples > 350 && own.solids > 40
     }
 }
+
+/// Pockets with leaning walls that once had a wrong bottom or were refused without need
+const POCKETS_FIXED: [(Flat, u64); 8] = [
+    (.Grid, 163), (.Grid, 471), (.Grid, 878), (.Grid, 51148), (.Flush, 914), (.Flush, 50063), (.Flush, 50967), (.Bent, 51029),
+]
+
+test "pockets with leaning walls that went wrong before stay right" {
+    for f in POCKETS_FIXED { assert pocket_judge(f.0, f.1).faults == [] }
+    // these two were refused although nothing closes
+    assert pocket_judge(.Flush, 50063).solids == 1 && pocket_judge(.Flush, 50967).solids == 1
+}
+
+test "pockets with leaning walls have the volume of their offset outlines" {
+    for f in FLATS {
+        let own = flat_campaign(f.0, f.1, 1, 6, .Pockets)
+        assert own.faults == []
+        assert own.solids >= 2
+    }
+}

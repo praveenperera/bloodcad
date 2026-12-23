@@ -202,12 +202,20 @@ fn FlatVerdict.took_corners(mut v: FlatVerdict, name: str, move got: Result<cad.
     v.took(name, move got)
 }
 
+/// What is tried with the shapes of a family
+@derive(Copy) enum FlatTask {
+    /// Booleans, offsets and cut corners
+    Drawings
+    /// Pockets with leaning walls
+    Pockets
+}
+
 struct FlatTally { faults: Vec<str>, cases: u64, refused: u64, samples: u64, solids: u64 }
 
-fn flat_campaign(name: str, family: Flat, first: u64, count: u64) -> FlatTally {
+fn flat_campaign(name: str, family: Flat, first: u64, count: u64, task: FlatTask = .Drawings) -> FlatTally {
     let t = FlatTally { faults: [], cases: count, refused: 0, samples: 0, solids: 0 }
     for seed in first..first + count {
-        let v = flat_judge(family, seed)
+        let v = match task { .Drawings => flat_judge(family, seed), .Pockets => pocket_judge(family, seed) }
         for f in v.faults { t.faults.push("$name $seed: $f") }
         t.refused += v.refused.len()
         t.samples += v.samples
@@ -217,14 +225,14 @@ fn flat_campaign(name: str, family: Flat, first: u64, count: u64) -> FlatTally {
 }
 
 /// Runs one family of drawings or all and prints a line per fault. Returns the number of faults, or none for an unknown name
-fn flat_all(name: str, first: u64, count: u64) -> Option<u64> needs { std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+fn flat_all(name: str, first: u64, count: u64, task: FlatTask) -> Option<u64> needs { std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
     let bad: u64 = 0
     let known = false
     for f in FLATS {
         if name != "all" && name != f.0 { continue }
         known = true
         let starts = Vec.from_fn<u64>(count) { i => first + i }
-        let tallies = std.tasks.par_map_dynamic(starts, 1, { s => flat_campaign(f.0, f.1, s, 1) })
+        let tallies = std.tasks.par_map_dynamic(starts, 1, { s => flat_campaign(f.0, f.1, s, 1, task) })
         let sum = FlatTally { faults: [], cases: count, refused: 0, samples: 0, solids: 0 }
         for t in tallies {
             for line in t.faults { if sum.faults.len() < 30 { std.sys.Stdio.write_out("  $line\n")? }; sum.faults.push(line.clone()) }

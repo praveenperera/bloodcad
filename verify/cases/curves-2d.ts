@@ -7,7 +7,7 @@ import {
   arc2d, arc2dTangent, bezier2d, boundsCurve2d, circle2d, distanceBetweenCurves2d, ellipse2d, ellipseArc2d, evaluateCurve2d, intersectCurves2d, liftCurve2dToPlane, line2d,
   mirrorCurve2d, mirrorCurve2dAcrossAxis, offsetCurve2d, projectPointOnCurve2d, rotateCurve2d, scaleCurve2d, splitCurve2d, tangentCurve2d, translateCurve2d, trimCurve2d, typeCurve2d,
 } from "brepjs/2d";
-import { angle, area, bounds, count, difference, distance, flag, length, point } from "../measure.ts";
+import { angle, area, bounds, count, difference, distance, flag, length, point, volume } from "../measure.ts";
 import { builds, refuses, refusesAlone, single, type Cases } from "../harness.ts";
 
 const slab = (make: () => Drawing) => () => sketchExtrude(drawingToSketchOnPlane(make(), "XY") as any, 2);
@@ -259,6 +259,17 @@ export default {
     const by = 1.5 * Math.tan(Math.PI / 18), hole = at(3, 2, 1, 0.5).fuse(round(1, 2.5, 0.5));
     return unwrap(cut(box(10, 8, 4, { centered: true }), sketchLoft(on(hole, "XY", 2), [on(hole.offset(-by), "XY", 0.5)], { ruled: true } as any)));
   }),
+  // brepjs has no leaning walls for corners at arcs, so its side adds up the outlines at 41 depths by Simpson's rule
+  "punch-draft-arcs": builds(() => {
+    const hole = at(4, 3, 0, 0).fuse(round(1.2, 2, 0)).cut(round(0.6, -2, 0)), lean = Math.tan(Math.PI / 18), steps = 40;
+    let sum = 0;
+    for (let i = 0; i <= steps; i++) {
+      const outline = i === 0 ? hole : hole.offset(-1.5 * lean * i / steps);
+      sum += unwrap(measureVolume(sketchExtrude(on(outline, "XY"), 1))) * (i === 0 || i === steps ? 1 : i % 2 === 1 ? 4 : 2);
+    }
+    return { values: { removed: volume(sum * 1.5 / (3 * steps)) } };
+  }, { loose: { Volume: 0.006, why: "the facets of the curved walls are within 0.0005 mm" } }),
+  "punch-draft-closed": refuses(/\.Nothing$/, /./, () => unwrap(measureVolume(sketchExtrude(on(at(6, 1, 0, 0).offset(-2 * Math.tan(Math.PI / 9)), "XY"), 1)))),
   "punch-nothing": refusesAlone(/\.Nothing$/, "nothing lies below the sheet, and brepjs returns the block without a hole",
     () => cut(box(10, 8, 4, { centered: true }), sketchExtrude(on(at(3, 2, 0, 0), "XY", -9), -1))),
   "face-outline": single(() => {
