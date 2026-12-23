@@ -1,6 +1,6 @@
 import type { Target } from "../facts.ts";
-import { disk, gearArea, sum, toothAngle } from "../hand.ts";
-import { FLAT, ROUND, bed, blocked, bodies, bounds, free, gap, holes, line, overhang, points, posts, section, teeth, thin, thread, tunnels, volume } from "../say.ts";
+import { disk, gearArea, rounded, sum, toothAngle } from "../hand.ts";
+import { FLAT, ROUND, bed, blocked, bodies, bounds, free, gap, holes, line, overhang, pattern, points, posts, section, teeth, thin, thread, tunnels, volume } from "../say.ts";
 import { shift, then, turn, type Move } from "../vec.ts";
 
 const Z = [0, 0, 1] as [number, number, number], Y = [0, 1, 0] as [number, number, number];
@@ -14,6 +14,12 @@ const RIBS = sum(23.6, 29.6, 600, (z) => { const l = 116 - (12 * z) / 32, w = 76
 
 /** The oval of the bar, 10 x 16 mm, cut 5 mm from its middle */
 const LEG = 10 * Math.sqrt(1 - (5 / 8) ** 2);
+
+/** The middles of the holes in the vent grille */
+const VENTS = Array.from({ length: 37 }, (_, i) => i - 18).flatMap((row) => { const count = row % 2 ? 30 : 31; return Array.from({ length: count }, (_, i) => [7 * (i - (count - 1) / 2), 6 * row, 1.5] as [number, number, number]); });
+const GRILLE = rounded(240, 240, 10) - 1129 * disk(2.5) - 4 * disk(2.25);
+const PIERCED = "The holes have 16 m of edge in all. Pieces 0.05 mm inside or outside the true circles change the area by up to 1.7%. Other facts count the holes.";
+const CORNERS = (radius: number) => [0, 90, 180, 270].flatMap((quarter) => [15, 45, 75].map((a) => { const at = ((quarter + a) * Math.PI) / 180, x = quarter === 0 || quarter === 270 ? 110 : -110, y = quarter < 180 ? 110 : -110; return [x + radius * Math.cos(at), y + radius * Math.sin(at), 1.5] as [number, number, number]; }));
 
 export const level3: Target[] = [
   {
@@ -149,6 +155,23 @@ export const level3: Target[] = [
       free("gears turn together", [["small", "large"]], 0.04, 24, (t) => ({ small: turn(Z, 40 * t), large: turn(Z, -24 * t, [48, 0, 0]) }), "Two teeth pass by, so every position of the mesh is seen. 0.04 mm leaves room for flat pieces on both flanks."),
       blocked("large gear cannot turn alone", ["small", "large"], 8, { "4° to the left": (t) => ({ large: turn(Z, 4 * t, [48, 0, 0]) }), "4° to the right": (t) => ({ large: turn(Z, -4 * t, [48, 0, 0]) }) }, "The play is 0.6°, and one tooth takes 12°."),
       overhang(1, "Everything rises straight up from the bed. 1 mm² covers slivers in the mesh.", "small"), overhang(1, "Everything rises straight up from the bed. 1 mm² covers slivers in the mesh.", "large"),
+    ],
+  },
+  {
+    id: "vent-grille", level: 3, title: "Vent grille with over a thousand holes",
+    ask: "A large flat grille for an air vent, with round holes in staggered rows all over it. It is screwed on at its four corners.",
+    sizes: ["240 x 240 mm, 3 mm thick, outer corners with a 10 mm radius", "Holes 5 mm across, 7 mm from middle to middle along a row, in 37 rows that are 6 mm apart", "Rows of 31 and 30 holes take turns, starting and ending with 31, so there are 1,129 holes. The holes of a row lie halfway between those of the rows beside it", "Four screw holes 4.5 mm across, their middles 8 mm from the two edges beside them"],
+    placement: "Middle at x = y = 0, underside at z = 0, rows along x. One hole has its middle at x = y = 0.",
+    does: "Lets air through evenly over its whole area.",
+    files: ["part"],
+    facts: [
+      bodies(1), tunnels(1133), bounds([-120, -120, 0], [120, 120, 3]),
+      volume(GRILLE * 3, "part", 0.02, PIERCED), section("grille", "z", 1.5, GRILLE, 1, 1133, "part", 0.02, PIERCED),
+      line("middle row, near the bottom", [-14, 0, 0.3], [14, 0, 0.3], [2, 5, 2, 5, 2, 5, 2], 0.1), line("row beside it, near the top", [-17.5, 6, 2.7], [17.5, 6, 2.7], [2, 5, 2, 5, 2, 5, 2, 5, 2], 0.1), line("thickness", [3.5, 0, -2], [3.5, 0, 5], [3]),
+      pattern("vents", 5, "z", [0.2, 1.5, 2.8], VENTS),
+      holes("screw holes", 4.5, "z", [0.2, 1.5, 2.8].flatMap((z): [number, number, number][] => [[-112, -112, z], [112, -112, z], [-112, 112, z], [112, 112, z]])),
+      points("rounded corners", CORNERS(9.85), CORNERS(10.15), "The circles lie 0.15 mm on either side of the rounding, more than flat pieces cost."),
+      overhang(1, "Everything rises straight up from the bed. 1 mm² covers slivers in the mesh."),
     ],
   },
 ];

@@ -42,7 +42,7 @@ await Promise.all(Array.from({ length: Math.max(1, Math.min(12, availableParalle
 if (names.length === 0) for (const level of new Set(targets.map((t) => t.level))) {
   const parts = targets.filter((t) => t.level === level).length, volumes = sure.get(level)?.size ?? 0, wrong = flaws.get(level) ?? 0;
   const text = `level ${level}: ${parts} parts, ${wrong} wrong versions, volumes of ${volumes} parts confirmed within 0.5% by hand`;
-  if (parts !== 6 || wrong < 2 || volumes < 3) fail(text); else console.log(`ok   ${text}`);
+  if (parts < 6 || wrong < 2 || volumes < 3) fail(text); else console.log(`ok   ${text}`);
 }
 console.log(`${failed ? `${failed} checks failed` : `all ${total} versions of ${chosen.length} parts come out as they should`}, in ${((performance.now() - start) / 1000).toFixed(0)} s`);
 process.exitCode = failed ? 1 : 0;

@@ -30,8 +30,8 @@ fn Ear.quality(e: Ear, close: bool) -> f64 {
     if close { quality * 1e-9 } else { quality }
 }
 
-/// The directions of the three lines around an ear, with a length of 1
-@derive(Copy) struct EarLines { cut: V2, one: V2, two: V2 }
+/// The directions of the sides of an ear, from `a` to `b`, to `d` and back, with a length of 1
+@derive(Copy) struct EarSides { one: V2, two: V2, cut: V2 }
 
 /// The direction from one point to another, which is not the same
 fn unit_way(a: V2, b: V2) -> V2 {
@@ -39,23 +39,45 @@ fn unit_way(a: V2, b: V2) -> V2 {
     d.times(1.0 / d.len())
 }
 
-fn Ear.lines(e: Ear) -> EarLines { EarLines { cut: unit_way(e.a, e.d), one: unit_way(e.a, e.b), two: unit_way(e.b, e.d) } }
+fn Ear.sides(e: Ear) -> EarSides { EarSides { one: unit_way(e.a, e.b), two: unit_way(e.b, e.d), cut: unit_way(e.d, e.a) } }
 
-/// Whether no point of a box can hinder the ear
-fn Ear.misses(e: Ear, lines: EarLines, box: Bounds) -> bool {
-    -lines.cut.farthest_left(e.a, box, -1.0) > SPECK + FLAT || lines.one.farthest_left(e.a, box, 1.0) <= 0.0
-        || lines.two.farthest_left(e.b, box, 1.0) <= 0.0
+/// How far a point lies inside of each side
+@inline fn Ear.depths(e: Ear, s: EarSides, p: V2) -> [f64; 3] {
+    [s.one.cross(p.minus(e.a)) - FLAT, s.two.cross(p.minus(e.b)) - FLAT, s.cut.cross(p.minus(e.d)) - FLAT]
 }
 
-/// How far a box reaches to the left of a line, or to the right of it when `side` is -1
-fn V2.farthest_left(way: V2, from: V2, box: Bounds, side: f64) -> f64 {
-    let (x, y) = (-way.y * side, way.x * side)
+/// Whether the line between two points with these depths runs through the inside
+fn runs_inside(p: [f64; 3], q: [f64; 3]) -> bool {
+    for i in 0..3 { if p[i] <= 0.0 && q[i] <= 0.0 { return false } }
+    let from: f64 = 0.0
+    let to: f64 = 1.0
+    for i in 0..3 {
+        if p[i] < 0.0 { from = from.max(p[i] / (p[i] - q[i])) }
+        if q[i] < 0.0 { to = to.min(p[i] / (p[i] - q[i])) }
+    }
+    from < to
+}
+
+/// Whether nothing in a box can hinder the ear
+fn Ear.misses(e: Ear, s: EarSides, box: Bounds) -> bool {
+    s.cut.farthest_left(e.d, box) < -(SPECK + FLAT) || s.one.farthest_left(e.a, box) <= 0.0 || s.two.farthest_left(e.b, box) <= 0.0
+}
+
+/// How far a box reaches to the left of a line
+fn V2.farthest_left(way: V2, from: V2, box: Bounds) -> f64 {
+    let (x, y) = (-way.y, way.x)
     x * ((if x > 0.0 { box.high.x } else { box.low.x }) - from.x) + y * ((if y > 0.0 { box.high.y } else { box.low.y }) - from.y)
 }
 
-/// The corners of one long loop, to find those near an ear and the best ear without looking at all of them
+/// The box around the line between two points
+fn line_box(a: V2, b: V2) -> Bounds {
+    Bounds { low: v3(a.x.min(b.x), a.y.min(b.y), 0.0), high: v3(a.x.max(b.x), a.y.max(b.y), 0.0) }
+}
+
+/// The corners of one long loop with the lines to the next ones, to find those near an ear and the best ear
+/// without looking at all of them
 ///
-/// Corners keep their `place` in the loop as others are cut off
+/// Corners keep their `place` in the loop as others are cut off. The boxes of the tree follow the lines
 struct EarIndex {
     tree: BoxTree
     /// The branch above every node of the tree
@@ -68,6 +90,8 @@ struct EarIndex {
     place: Vec<u64>
     corner: Vec<u64>
     points: Vec<V2>
+    /// Where the line from the corner at a place ends
+    ends: Vec<V2>
     quality: Vec<f64>
     /// The first place with the best quality below every node of a binary tree. The places themselves start at `base`
     best: Vec<u64>
@@ -80,7 +104,7 @@ const CUT_OFF: f64 = -2.0
 
 /// For a loop that is short enough to look through
 fn EarIndex.none() -> EarIndex {
-    EarIndex { tree: BoxTree.new([]), above: [], leaf: [], left: [], place: [], corner: [], points: [], quality: [], best: [], base: 0, stack: [] }
+    EarIndex { tree: BoxTree.new([]), above: [], leaf: [], left: [], place: [], corner: [], points: [], ends: [], quality: [], best: [], base: 0, stack: [] }
 }
 fn EarIndex.is_used(x: EarIndex) -> bool { x.base > 0 }
 
@@ -88,15 +112,17 @@ fn EarIndex.new(nodes: [Node], head: u64) -> EarIndex {
     let corner: Vec<u64> = []
     let place: Vec<u64> = Vec.filled(nodes.len(), 0u64)
     let points: Vec<V2> = []
+    let ends: Vec<V2> = []
     let boxes: Vec<Bounds> = []
     let i = head
     loop {
         place[i] = corner.len()
         corner.push(i)
         let p = nodes[i].at
-        points.push(p)
-        boxes.push(Bounds { low: v3(p.x, p.y, 0.0), high: v3(p.x, p.y, 0.0) })
         i = nodes[i].next
+        points.push(p)
+        ends.push(nodes[i].at)
+        boxes.push(line_box(p, nodes[i].at))
         if i == head { break }
     }
     let n = corner.len()
@@ -116,22 +142,41 @@ fn EarIndex.new(nodes: [Node], head: u64) -> EarIndex {
     let base: u64 = 1
     while base < n { base *= 2 }
     let index = EarIndex {
-        tree, above, leaf, left, place, corner, points
+        tree, above, leaf, left, place, corner, points, ends
         quality: Vec.from_fn<f64>(base) { k => if k < n { BLOCKED } else { CUT_OFF } }
         best: Vec.from_fn<u64>(2 * base) { k => if k >= base { k - base } else { 0 } }
         base
         stack: []
     }
     for k in 1..base { index.best[base - k] = index.best[2 * (base - k)] }
-    for k in 0..n { index.count(k, true) }
+    for k in 0..n {
+        let t = index.leaf[k]
+        loop {
+            index.left[t] += 1
+            if t == 0 { break }
+            t = index.above[t]
+        }
+    }
     index
 }
 
-/// Adds the corner at a place to the counts of the tree, or takes it away
-fn EarIndex.count(mut x: EarIndex, place: u64, add: bool) {
+/// Fits the boxes above a place to the lines that are left
+fn EarIndex.fit(mut x: EarIndex, place: u64) {
     let t = x.leaf[place]
     loop {
-        if add { x.left[t] += 1 } else { x.left[t] -= 1 }
+        let box = Bounds.none()
+        match x.tree.nodes[t].kind {
+            .Leaf { first, count } => {
+                for k in first..(first + count) {
+                    let i = x.tree.order[k]
+                    if x.quality[i] != CUT_OFF { box = box.join(line_box(x.points[i], x.ends[i])) }
+                }
+            }
+            .Branch { right } => {
+                for side in [t + 1, right] { if x.left[side] > 0 { box = box.join(x.tree.nodes[side].bounds) } }
+            }
+        }
+        x.tree.nodes[t].bounds = box
         if t == 0 { break }
         t = x.above[t]
     }
@@ -149,10 +194,19 @@ fn EarIndex.rate(mut x: EarIndex, corner: u64, quality: f64) {
     }
 }
 
-/// Forgets a corner that is cut off
-fn EarIndex.remove(mut x: EarIndex, corner: u64) {
-    x.count(x.place[corner], false)
+/// Forgets a corner that is cut off. The line from the corner before it now ends at `to`
+fn EarIndex.remove(mut x: EarIndex, corner: u64, before: u64, to: V2) {
+    let place = x.place[corner]
     x.rate(corner, CUT_OFF)
+    let t = x.leaf[place]
+    loop {
+        x.left[t] -= 1
+        if t == 0 { break }
+        t = x.above[t]
+    }
+    x.ends[x.place[before]] = to
+    x.fit(place)
+    x.fit(x.place[before])
 }
 
 /// The best corner, and the first one from `head` on if several are as good
@@ -184,13 +238,13 @@ fn EarIndex.best_from(x: EarIndex, head: u64) -> u64 {
 /// How good an ear is with all corners that are left
 fn EarIndex.judge(mut x: EarIndex, ear: Ear) -> f64 {
     let close = false
-    let lines = ear.lines()
+    let sides = ear.sides()
     x.stack.clear()
     x.stack.push(0)
     while x.stack.try_pop() is .Some(t) {
         if x.left[t] == 0 { continue }
         let node = x.tree.nodes[t]
-        if ear.misses(lines, node.bounds) { continue }
+        if ear.misses(sides, node.bounds) { continue }
         match node.kind {
             .Leaf { first, count } => {
                 for k in first..(first + count) {
@@ -202,6 +256,8 @@ fn EarIndex.judge(mut x: EarIndex, ear: Ear) -> f64 {
                         .Close => { close = true }
                         .Blocks => { return BLOCKED }
                     }
+                    // where the outline touches itself, a line can run through the ear with both ends on its rim
+                    if runs_inside(ear.depths(sides, x.points[place]), ear.depths(sides, x.ends[place])) { return BLOCKED }
                 }
             }
             .Branch { right } => {

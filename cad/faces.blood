@@ -1,0 +1,195 @@
+namespace cad
+
+/// The number of a model face, such as the lid of a box or the round side of a hole
+///
+/// Numbers belong to one solid and count from 0. Every edit keeps them:
+///
+/// - `Solid.moved` changes no number
+/// - In a Boolean the first solid keeps its numbers, and `FaceNumber.behind` gives those of the second
+/// - A face that a cut splits keeps one number for all its pieces
+/// - A face that vanishes leaves its number unused
+///
+/// Sweeps give `START_FACE` and `END_FACE` to their two ends and `FaceNumber.wall` to the rest
+@derive(Copy, Eq, std.Show) pub struct FaceNumber { pub index: u64 }
+
+/// The face where a sweep starts: the bottom of a box, or the profile at the start of a part turn
+pub const START_FACE: FaceNumber = FaceNumber { index: 0 }
+/// The face where a sweep ends: the top of a box, or the profile at the end of a part turn
+pub const END_FACE: FaceNumber = FaceNumber { index: 1 }
+
+/// The face that edge `n` of the profile sweeps, counted from 0 over the outline and then the holes
+///
+/// A whole circle or ellipse is one edge here. In a `loft` through more than two sections, the edges of
+/// the first gap come first, then those of the next. The round side of a cylinder, cone, ball or ring
+/// is wall 0
+pub fn FaceNumber.wall(n: u64) -> FaceNumber { FaceNumber { index: n + 2 } }
+
+/// The number that face `f` of the second solid has in the result of a Boolean with `first`
+pub fn FaceNumber.behind(f: FaceNumber, first: Solid) -> FaceNumber { FaceNumber { index: first.face_count() + f.index } }
+
+/// The model faces of a solid: the number of the face for each triangle, and the surface for each number
+struct Faces { of: Vec<FaceNumber>, surfaces: Vec<Surface> }
+
+/// How many face numbers the solid has given out, with those of vanished faces
+pub fn Solid.face_count(s: Solid) -> u64 { s.faces.surfaces.len() }
+
+/// The face that each triangle belongs to
+pub fn Solid.face_numbers(s: Solid) -> [FaceNumber] { s.faces.of }
+
+/// The exact surface of a face. `None` if the solid never gave out that number
+pub fn Solid.surface(s: Solid, f: FaceNumber) -> Option<Surface> {
+    if f.index < s.face_count() { .Some(s.faces.surfaces[f.index]) } else { .None }
+}
+
+/// The same triangles, with one number for faces that touch and are flush with each other
+///
+/// A union of two blocks side by side keeps two faces on top. This makes them one, under the lower
+/// number. The numbers of all other faces stay
+pub fn Solid.with_flush_faces_joined(s: Solid) -> Solid {
+    let parent = Vec.from_fn<u64>(s.face_count()) { i => i }
+    for h in 0..s.corners.len() {
+        let a = root_of(parent, s.faces.of[h / 3].index)
+        let b = root_of(parent, s.faces.of[s.pair[h] / 3].index)
+        if a == b || !s.faces.surfaces[a].is_flush_with(s.faces.surfaces[b]) { continue }
+        parent[std.num.max(a, b)] = std.num.min(a, b)
+    }
+    let of = [FaceNumber { index: root_of(parent, f.index) } for f in s.faces.of]
+    Solid { faces: Faces { of, surfaces: s.faces.surfaces.clone() }, ..s.clone() }
+}
+
+/// Drops the lines between flush faces, for an operation that puts one shape together from pieces
+///
+/// Such a line means nothing to the caller, and every one costs triangles
+fn Solid.without_seams(s: Solid) -> Solid fails { ShapeError } { s.with_flush_faces_joined().settled()? }
+
+fn root_of(parent: [u64], i: u64) -> u64 {
+    let k = i
+    while parent[k] != k { k = parent[k] }
+    k
+}
+
+/// The same triangles with new face numbers, for a solid that came from a file
+///
+/// Neighbors that meet at a turn of at most `degrees` belong to one face. That is how a file gets its
+/// numbers when it becomes a solid, at 15 degrees. A flat face that runs smoothly into a rounding is
+/// one face with it. Only flat faces get a surface
+pub fn Solid.with_faces_by_angle(s: Solid, degrees: f64 = SMOOTH) -> Solid fails { ShapeError } {
+    if !(degrees >= 0.0 && degrees < 90.0) { fail .BadAngle }
+    Solid { faces: Faces.by_angle(s.points, s.corners, s.pair, degrees), ..s.clone() }
+}
+
+/// Turns between neighbors up to this many degrees belong to one face when only triangles are known
+const SMOOTH: f64 = 15.0
+
+fn Faces.by_angle(points: [V3], corners: [u64], pair: [u64], degrees: f64) -> Faces {
+    let count = corners.len() / 3
+    let normals: Vec<V3> = Vec.with_capacity<V3>(count)
+    // twice the area, or zero for a sliver, whose direction means nothing
+    let sizes: Vec<f64> = Vec.with_capacity<f64>(count)
+    for t in 0..count {
+        let a = points[corners[3 * t]]
+        let b = points[corners[3 * t + 1]]
+        let c = points[corners[3 * t + 2]]
+        let (height, normal) = height_and_normal(a, b, c)
+        normals.push(normal)
+        sizes.push(if height <= SPECK { 0.0 } else { b.minus(a).cross(c.minus(a)).len() })
+    }
+    // the allowance keeps facets of exactly the limit together after rounding in a file
+    let (_, least) = sin_cos_degrees(degrees + 0.01)
+    let none = FaceNumber { index: count }
+    let of: Vec<FaceNumber> = Vec.filled(count, none)
+    let surfaces: Vec<Surface> = []
+    let members: Vec<u64> = []
+    // slivers wait until every face with a direction is known, and then follow a neighbor
+    for wants_sliver in [false, true] {
+        for seed in 0..count {
+            if of[seed] != none || (sizes[seed] == 0.0) != wants_sliver { continue }
+            let id = FaceNumber { index: surfaces.len() }
+            members.clear()
+            members.push(seed)
+            of[seed] = id
+            let at: u64 = 0
+            while at < members.len() {
+                let t = members[at]
+                at += 1
+                for h in (3 * t)..(3 * t + 3) {
+                    let next = pair[h] / 3
+                    if of[next] != none || (sizes[next] == 0.0) != wants_sliver { continue }
+                    if !wants_sliver && normals[t].dot(normals[next]) < least { continue }
+                    of[next] = id
+                    members.push(next)
+                }
+            }
+            surfaces.push(flat_through(points, corners, members, normals, sizes))
+        }
+        if !wants_sliver { follow_neighbors(pair, mut of, none) }
+    }
+    Faces { of, surfaces }
+}
+
+/// Gives each triangle without a number that of a neighbor, from triangle to triangle
+fn follow_neighbors(pair: [u64], mut of: Vec<FaceNumber>, none: FaceNumber) {
+    let known: Vec<u64> = [t for t in 0..of.len() if of[t] != none]
+    let at: u64 = 0
+    while at < known.len() {
+        let t = known[at]
+        at += 1
+        for h in (3 * t)..(3 * t + 3) {
+            let next = pair[h] / 3
+            if of[next] != none { continue }
+            of[next] = of[t]
+            known.push(next)
+        }
+    }
+}
+
+/// The plane of the largest triangle, if all points lie on it to within a speck
+fn flat_through(points: [V3], corners: [u64], members: [u64], normals: [V3], sizes: [f64]) -> Surface {
+    let best = members[0]
+    for t in members { if sizes[t] > sizes[best] { best = t } }
+    if sizes[best] == 0.0 { return .Free }
+    let through = points[corners[3 * best]]
+    let normal = normals[best]
+    for t in members {
+        for h in (3 * t)..(3 * t + 3) {
+            if points[corners[h]].minus(through).dot(normal).abs() > SPECK { return .Free }
+        }
+    }
+    .Flat { through, outward: Direction { v: normal } }
+}
+
+/// The faces of two solids as one list. The numbers of `next` follow behind those of `first`
+fn Faces.followed_by(first: Faces, next: Faces) -> Faces {
+    let of = first.of.clone()
+    for f in next.of { of.push(FaceNumber { index: first.surfaces.len() + f.index }) }
+    let surfaces = first.surfaces.clone()
+    for s in next.surfaces { surfaces.push(s) }
+    Faces { of, surfaces }
+}
+
+/// The faces of some of the triangles, in the order given, numbered anew without gaps
+///
+/// For taking a solid apart into many, where a full list of surfaces in every piece would add up
+fn Faces.taken_from(f: Faces, triangles: [u64]) -> Faces {
+    let fresh: Map<u64, u64> = Map.new()
+    let of: Vec<FaceNumber> = Vec.with_capacity<FaceNumber>(triangles.len())
+    let surfaces: Vec<Surface> = []
+    for t in triangles {
+        let old = f.of[t].index
+        let id = fresh.lookup(old) ?? surfaces.len()
+        if id == surfaces.len() {
+            fresh.insert(old, id)
+            surfaces.push(f.surfaces[old])
+        }
+        of.push(FaceNumber { index: id })
+    }
+    Faces { of, surfaces }
+}
+
+/// The same faces numbered anew: `order[i]` is the old number of face `i`, and must name every face
+/// that has triangles
+fn Faces.renumbered(f: Faces, order: [FaceNumber]) -> Faces {
+    let fresh: Vec<u64> = Vec.filled(f.surfaces.len(), 0u64)
+    for i in 0..order.len() { fresh[order[i].index] = i }
+    Faces { of: [FaceNumber { index: fresh[n.index] } for n in f.of], surfaces: [f.surfaces[n.index] for n in order] }
+}

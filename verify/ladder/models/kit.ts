@@ -9,6 +9,8 @@ const { unwrap } = brep;
 /** A reference model: one shape, or several loose ones, for each file of its target */
 export type Model<Flaw extends string = string> = {
   build: (flaw?: Flaw) => Record<string, Shape | Shape[]>;
+  /** The mesh of the reference and the wrong versions, if the usual one would have too many triangles */
+  fine?: Fineness;
   /** Wrong versions, each with every fact that has to catch it and no other. A star at the end stands for all facts that start like this */
   flaws: Record<Flaw, { what: string; caughtBy: string[] }>;
 };
@@ -69,7 +71,11 @@ export function trianglesOf(shapes: Shape | Shape[], { off, turn }: Fineness = F
   const meshes = (Array.isArray(shapes) ? shapes : [shapes]).map((s) => brep.mesh(s, { tolerance: off, angularTolerance: turn, cache: false }));
   const out = new Float64Array(meshes.reduce((sum, m) => sum + m.triangles.length * 3, 0));
   let at = 0;
-  for (const m of meshes) for (const corner of m.triangles) for (let k = 0; k < 3; k++) out[at++] = Math.fround(m.vertices[corner * 3 + k]);
+  for (const m of meshes) for (const corner of m.triangles) for (let k = 0; k < 3; k++) {
+    // each face has its own copy of a corner, and only near zero is their tiny difference more than the file rounds off
+    const x = m.vertices[corner * 3 + k];
+    out[at++] = Math.abs(x) < 1e-9 ? 0 : Math.fround(x);
+  }
   return out;
 }
 

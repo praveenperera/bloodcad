@@ -21,11 +21,6 @@ const CROSSING_DEPTH: f64 = 2.0 * SPECK
 /// The length of line that two triangles have in common
 @derive(Copy) struct SharedLine { middle: V3, along: V3, length: f64 }
 
-fn facet_of(at: [V3; 3]) -> Facet {
-    let (height, normal) = height_and_normal(at[0], at[1], at[2])
-    Facet { at, normal, height }
-}
-
 /// Where the surface passes through itself along the line that triangles `t` and `u` have in common
 ///
 /// Triangles whose borders lie on each other hide a crossing from any test that looks at one edge and

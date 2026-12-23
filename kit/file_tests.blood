@@ -6,7 +6,7 @@ impl Model for Lines {
     fn id() -> str { "lines" }
     fn about() -> str { "a block as long as its file" }
     fn folder() -> str { "models/lines" }
-    fn read(mut d: Dimensions) -> Lines {
+    fn sizes(mut d: Dimensions) -> Lines {
         Lines { width: d.length("width", .{ default: 10.0, min: 5.0, max: 50.0, about: "of the block" }), list: d.file("data/list.txt") }
     }
 }
@@ -75,5 +75,5 @@ struct Rooted { list: File }
 impl Model for Rooted {
     fn id() -> str { "rooted" }
     fn about() -> str { "a mistake" }
-    fn read(mut d: Dimensions) -> Rooted { Rooted { list: d.file("/etc/list") } }
+    fn sizes(mut d: Dimensions) -> Rooted { Rooted { list: d.file("/etc/list") } }
 }

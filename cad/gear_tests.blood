@@ -117,6 +117,42 @@ test "rings have the volume of the involute formula" {
     }
 }
 
+test "a gear with sizes across the axis has the cut of a spur gear" {
+    for (kind, teeth, shift) in [(GearKind.External, 17u64, 0.2f64), (.Internal, 40, 0.0)] {
+        let flat = GearSpec { teeth, module_size: 2.0, shift }
+        let spur = gear_geometry(flat, kind)?
+        // straight teeth are the same both ways
+        assert gear_geometry(GearSpec { plane: .Transverse, ..flat }, kind)?.tooth_thickness() == spur.tooth_thickness()
+        for degrees in [10.0f64, 45.0, 60.0] {
+            let spec = GearSpec { plane: .Transverse, lean: .Helical { degrees, hand: .Left }, ..flat }
+            let g = gear_geometry(spec, kind)?
+            assert near(g.pitch_radius(), teeth.to_f64(), 1e-12) && near(g.base_radius(), spur.base_radius(), 1e-12)
+            assert near(g.tip_radius(), spur.tip_radius(), 1e-12) && near(g.root_radius(), spur.root_radius(), 1e-12)
+            assert near(g.half_tooth_angle(), spur.half_tooth_angle(), 1e-12) && near(g.pressure_angle(), GEAR_TWENTY, 1e-12)
+        }
+    }
+}
+test "both ways to measure a leaning tooth describe the same gear" {
+    let slant = std.f64.cos(gear_radians(30.0))
+    let lean = Teeth.Helical { degrees: 30.0, hand: .Right }
+    let square = GearSpec { teeth: 20, module_size: 2.0, lean }
+    // the same teeth are lower and less deep in the larger module across the axis
+    let across = GearSpec {
+        plane: .Transverse, module_size: 2.0 / slant, pressure_angle: std.f64.atan(std.f64.tan(GEAR_TWENTY) / slant) * 180.0 / std.f64.PI,
+        tip_cut: 1.0 - slant, clearance: 1.25 * slant - 1.0, ..square
+    }
+    let (a, b) = (gear_geometry(square)?, gear_geometry(across)?)
+    assert near(a.pitch_radius(), b.pitch_radius(), 1e-9) && near(a.base_radius(), b.base_radius(), 1e-9)
+    assert near(a.tip_radius(), b.tip_radius(), 1e-9) && near(a.root_radius(), b.root_radius(), 1e-9)
+    assert near(a.half_tooth_angle(), b.half_tooth_angle(), 1e-12) && near(a.pressure_angle(), b.pressure_angle(), 1e-12)
+    // they lean over the same number of teeth
+    assert near(a.overlap(6.0), b.overlap(6.0), 1e-9) && near(a.overlap(6.0), 6.0 * 0.5 / (2.0 * std.f64.PI), 1e-9)
+    // with all sizes in one module, the teeth across the axis are taller, which `tip_cut` cannot ask for
+    let tall = external_gear(GearSpec { tip_cut: 0.0, clearance: 0.25, ..across }, 6.0)?
+    assert near(tall.geometry.tip_radius() - tall.geometry.root_radius(), 2.25 * 2.0 / slant, 1e-9)
+    assert near(tall.solid.bounds().high.x, tall.geometry.tip_radius(), 0.01) && sound(tall.solid) && tall.solid.euler() == 2
+}
+
 test "leaning teeth keep their volume and wind by the lead" {
     let tolerance = Tolerance.new(0.002, 4.0)?
     for (lean, back) in [

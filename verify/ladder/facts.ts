@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { gapBetween } from "./gap.ts";
-import { bedArea, boundsOf, hangingArea, moved, readStl, sectionOf, sharpLength, solidOf, thinnestWall, thinShare, volumeOf, type Solid, type Tree, type Triangles } from "./mesh.ts";
+import { bedArea, boundsOf, hangingArea, isRound, moved, readStl, sectionOf, sharpLength, solidOf, thinnestWall, thinShare, volumeOf, type Solid, type Tree, type Triangles } from "./mesh.ts";
 import { add, cross, dot, scale, STILL, then, turn, unit, type Move, type Vec } from "./vec.ts";
 
 export type Axis = "x" | "y" | "z";
@@ -36,6 +36,11 @@ export type Fact = { id: string; why: string } & (
   /** Round holes or posts along a direction. A circle of each radius around each middle lies wholly in air or in material */
   | { kind: "round"; file: string; what: "hole" | "post"; along: Vec; at: Vec[]; air: number; material: number }
   /**
+   * Many round holes in each cut where `axis` is one of `heights`. The whole outline of each one lies between two circles
+   * around its middle. It says the same as `round`, but a cut is much faster than looking at thousands of places
+   */
+  | { kind: "pattern"; file: string; axis: Axis; heights: number[]; at: Vec[]; air: number; material: number }
+  /**
    * Evenly spaced teeth around z, seen on circles that cut them. `widths` has the angle that a tooth takes on each circle,
    * and nothing where only the gaps between the teeth have to be open.
    * `turned` is how far the teeth have turned at each height since the first, either to the left or to the right.
@@ -50,9 +55,10 @@ export type Fact = { id: string; why: string } & (
   | { kind: "thin"; file: string; limit: number; share: number }
   /**
    * No wall is thinner than this, measured straight through. A wall lies between two surfaces that face away
-   * from each other, so sharp edges do not count. `between` holds two corners of the space to look in
+   * from each other and lean by at most `lean` degrees, 45 if left out, so sharp edges do not count. `between`
+   * holds two corners of the space to look in
    */
-  | { kind: "wall"; file: string; atLeast: number; between?: [low: Vec, high: Vec] }
+  | { kind: "wall"; file: string; atLeast: number; between?: [low: Vec, high: Vec]; lean?: number }
   /** The length of edges that may bend by more than `degrees`, so that everything else has to be smooth */
   | { kind: "sharp"; file: string; degrees: number; length: number }
   /** The area that may hang more than `degrees` from upright when printed */
@@ -267,6 +273,14 @@ export function check(target: Target, delivery: Delivery, effort: Effort = QUICK
         });
         return say(wrong.length === 0, wrong.length ? wrong.join("; ") : `${some(fact.at.length, fact.what)} in place`);
       }
+      case "pattern": {
+        const axis = axisOf[fact.axis], [u, v] = [(axis + 1) % 3, (axis + 2) % 3];
+        const wrong = fact.heights.flatMap((height) => {
+          const { rings } = sectionOf(solids.get(fact.file)!.triangles, axis, height);
+          return fact.at.filter((middle) => !rings.some((ring) => isRound(ring, [middle[u], middle[v]], fact.air, fact.material))).map((middle): Vec => { const at: Vec = [...middle]; at[axis] = height; return at; });
+        });
+        return say(wrong.length === 0, wrong.length ? `no such hole at ${places(wrong)}` : `${some(fact.at.length, "hole")} in place`);
+      }
       case "teeth": {
         const { tree } = piece(fact.piece), pitch = 360 / fact.count, steps = 12 * fact.count;
         // the difference between two angles, when one tooth is like the next
@@ -320,7 +334,7 @@ export function check(target: Target, delivery: Delivery, effort: Effort = QUICK
       case "thin": { const share = thinShare(solids.get(fact.file)!, fact.limit, effort.points); return say(share <= fact.share, `${n(share * 100)}%`); }
       case "wall": {
         const [low, high] = fact.between ?? [[-FAR_OUT, -FAR_OUT, -FAR_OUT], [FAR_OUT, FAR_OUT, FAR_OUT]], most = 2 * fact.atLeast;
-        const least = thinnestWall(solids.get(fact.file)!, most, 10 * effort.points, low, high);
+        const least = thinnestWall(solids.get(fact.file)!, most, 10 * effort.points, low, high, fact.lean);
         return say(least >= fact.atLeast, least === most ? `${n(most)} mm or more` : `${n(least)} mm`);
       }
       case "sharp": { const long = sharpLength(solids.get(fact.file)!.triangles, fact.degrees); return say(long <= fact.length, `${n(long)} mm`); }
@@ -379,11 +393,12 @@ export function wanted(fact: Fact): string {
     case "section": return `${fact.file} cut at ${fact.axis} = ${n(fact.at)}: ${range(fact.area)} mm²${fact.outlines === undefined ? "" : `, ${some(fact.outlines, "outline")}`}${fact.holes === undefined ? "" : `, ${some(fact.holes, "hole")}`}${fact.holesInEach ? `, with ${fact.holesInEach.join(", ")} holes from left to right` : ""}${Object.entries(fact.reach ?? {}).map(([axis, [low, high, tolerance]]) => `, ${axis} from ${n(low)} to ${n(high)} within ${tolerance}`).join("")}`;
     case "line": return `${fact.file} from ${list(fact.from)} to ${list(fact.to)}: ${fact.lengths.map((x, i) => `${n(x)} ${i % 2 ? "air" : "material"}`).join(", ")}, after ${n(fact.start)} of air, within ${fact.tolerance}`;
     case "round": return `${fact.file}: ${fact.at.length === 1 ? `a round ${fact.what}` : `round ${fact.what}s`} along ${["x", "y", "z"].find((_, k) => fact.along[k] === 1) ?? `(${list(fact.along)})`} at ${places(fact.at)}, with ${fact.what === "hole" ? `only air ${n(fact.air)} mm and only material ${n(fact.material)} mm` : `only material ${n(fact.material)} mm and only air ${n(fact.air)} mm`} from the middle`;
+    case "pattern": return `${fact.file} cut at ${fact.axis} = ${list(fact.heights)}: ${fact.at.length} round holes at ${places(fact.at)}, each with its whole edge between ${n(fact.air)} and ${n(fact.material)} mm from the middle`;
     case "teeth": return `${fact.piece}: ${fact.count} evenly spaced teeth, ${fact.radii.map((r, k) => { const width = fact.widths[k]; return width === undefined ? `open between them at ${n(r)} mm` : `${n(width)}° wide at ${n(r)} mm`; }).join(", ")} from the middle${fact.turned.some((a) => a) ? `, turned by ${list(fact.turned)}° at heights of ${list(fact.heights)}` : `, at heights of ${list(fact.heights)}`}, within ${n(2 * fact.tolerance)} mm`;
     case "thread": return `${fact.file}: a right-hand ridge that rises ${n(fact.pitch)} mm per turn and is ${n(fact.width)} mm wide at ${n(fact.radius)} mm from the middle, between z = ${n(fact.low)} and ${n(fact.high)}, within ${fact.tolerance}`;
     case "letters": return `${fact.file} cut at z = ${n(fact.at)} shows ${fact.letters.map((l) => `${l.name} (${[l.inside.length ? `material at ${l.inside.map((p) => `(${list(p)})`).join(" ")}` : "", l.outside.length ? `air at ${l.outside.map((p) => `(${list(p)})`).join(" ")}` : ""].filter(Boolean).join(", ")})`).join(", ")}, as shares of the width and height of each letter`;
     case "points": return `${fact.file}: ${[fact.inside.length ? `material at ${places(fact.inside)}` : "", fact.outside.length ? `air at ${places(fact.outside)}` : ""].filter(Boolean).join(", ")}`;
-    case "wall": return `no wall of ${fact.file} is thinner than ${fact.atLeast} mm${fact.between ? `, from ${list(fact.between[0])} to ${list(fact.between[1])}` : ""}`;
+    case "wall": return `no wall of ${fact.file} is thinner than ${fact.atLeast} mm${fact.between ? `, from ${list(fact.between[0])} to ${list(fact.between[1])}` : ""}${fact.lean !== undefined ? `, where its sides are within ${fact.lean}° of parallel` : ""}`;
     case "thin": return `at most ${n(fact.share * 100)}% of the surface of ${fact.file} has less than ${fact.limit} mm behind it`;
     case "sharp": return `at most ${n(fact.length)} mm of edges on ${fact.file} that bend by more than ${fact.degrees}°`;
     case "overhang": return `at most ${n(fact.area)} mm² of ${fact.file} hangs more than ${fact.degrees}° from upright`;

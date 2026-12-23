@@ -84,8 +84,11 @@ const wedge = (high: number): Triangles => {
   const p: Vec[] = [[0, 0, 0], [10, 0, 0], [10, 0, high], [0, 10, 0], [10, 10, 0], [10, 10, high]];
   return Float64Array.from([[0, 1, 2], [3, 5, 4], [0, 3, 4], [0, 4, 1], [1, 4, 5], [1, 5, 2], [0, 2, 5], [0, 5, 3]].flatMap((t) => t.flatMap((i) => p[i])));
 };
-const wallOf = (mesh: Triangles, low: Vec = [-99, -99, -99], high: Vec = [99, 99, 99]) => thinnestWall(solidOf(mesh), 4, 4000, low, high);
+const wallOf = (mesh: Triangles, low: Vec = [-99, -99, -99], high: Vec = [99, 99, 99], lean?: number) => thinnestWall(solidOf(mesh), 4, 4000, low, high, lean);
 say(near(wallOf(box([0, 0, 0], [10, 10, 1.7])), 1.7) && wallOf(box([0, 0, 0], [10, 10, 10])) === 4, "the wall of a sheet is as thick as the sheet, and a block has no thin wall");
+say(wallOf(wedge(5.8), undefined, undefined, 20) === 4, "sides that lean by 30° are no wall where only 20° are allowed");
+const leaning = (degrees: number) => wallOf(wedge(10 * Math.tan((degrees * Math.PI) / 180)), undefined, undefined, 20);
+say(leaning(20) < 0.2 && leaning(20.1) === 4 && near(wallOf(box([0, 0, 0], [10, 10, 1.7]), undefined, undefined, 0), 1.7), "sides that lean by exactly the limit are a wall");
 say(wallOf(wedge(17.4), [0, 0, 0], [4, 10, 7]) === 4 && wallOf(wedge(5.8)) < 0.2 && Math.abs(wallOf(wedge(5.8), [5, 0, 0], [10, 10, 9]) - 2.9) < 0.05, "an edge of 60° is no thin wall, one of 30° is, and only the space asked for counts");
 
 // how far apart two meshes are

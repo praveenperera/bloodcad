@@ -41,7 +41,7 @@ pub struct OneOf<T> { pub default: T, pub among: Vec<T>, pub about: str }
 
 /// Hands out the dimensions of a model
 ///
-/// `Model.read` runs twice. The first run only collects what the model declares. Then every value from the
+/// `Model.sizes` runs twice. The first run only collects what the model declares. Then every value from the
 /// command line and the file is checked against that, and the second run hands out the checked values. So
 /// a model never sees a value outside its range
 pub struct Dimensions {
@@ -118,7 +118,7 @@ struct Declared { priv model: str, priv specs: Vec<Spec>, priv wanted: Vec<str> 
 
 fn Declared.of<M: Model>() -> Declared fails { Error } {
     let d = Dimensions { specs: [], values: Map.new(), wanted: [], files: [] }
-    let _ = M.read(mut d)
+    let _ = M.sizes(mut d)
     let seen: Set<str> = Set.new()
     for s in d.specs {
         if !is_name(s.name) { fail problem(.BadModel, s.name, "the name of a dimension has lowercase letters, digits and single dashes, and starts with a letter") }
@@ -152,7 +152,7 @@ fn Declared.fill<M: Model>(d: Declared, values: Map<str, Value>, files: [File]) 
     // a program with several models may provide the layer of another one, even with the same dimensions
     if M.id() != d.model { fail problem(.BadModel, d.model, "its layer reads the dimensions of ${quoted(M.id())}. Provide the layer of this model") }
     let given = Dimensions { specs: [], values: values.clone(), wanted: [], files: files.to_vec() }
-    let model = M.read(mut given)
+    let model = M.sizes(mut given)
     // a range that moves with another value was not the one that the values were checked against
     if given.specs != d.specs { fail problem(.BadModel, M.id(), "its list of dimensions changes with their values. Use `kit.bad_combination` in `build` for a limit that depends on another dimension") }
     if given.wanted != d.wanted { fail problem(.BadModel, M.id(), "its list of files changes with the values of its dimensions. Ask for all of them each time") }

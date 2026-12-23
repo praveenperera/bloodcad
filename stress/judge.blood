@@ -40,7 +40,11 @@ fn surrounds(s: cad.Solid, p: cad.V3) -> f64 {
 /// Distance a point must keep from the inputs to count. Cleaning may move a surface by less
 const MARGIN: f64 = 1e-3
 
-struct Verdict { faults: Vec<(str, Fault)>, refused: u64, samples: u64, touching: u64, too_thin: u64 }
+struct Verdict { faults: Vec<(str, Fault)>, refused: u64, samples: u64, touching: u64, too_thin: u64, named: u64, misnamed: u64, astray: f64 }
+
+/// How far a spot may lie from the face it names. Every repair moves a surface by a speck at most, and
+/// several can act on one spot
+const ASTRAY: f64 = 1e-4
 
 /// What a Boolean said
 enum Answer {
@@ -71,7 +75,7 @@ fn judge(c: Case, seed: u64) -> Verdict {
     let both = answer(try cad.union(c.p, c.q))
     let common = answer(try cad.intersect(c.p, c.q))
     let less = answer(try cad.cut(c.p, c.q))
-    let v = Verdict { faults: [], refused: 0, samples: 0, touching: 0, too_thin: 0 }
+    let v = Verdict { faults: [], refused: 0, samples: 0, touching: 0, too_thin: 0, named: 0, misnamed: 0, astray: 0.0 }
     // cleaning may move every spot of the surface by a speck
     let slack = 3e-5 * (c.p.area() + c.q.area()) + 1e-9 * (c.p.volume() + c.q.volume())
     let vp = c.p.volume()
@@ -84,6 +88,10 @@ fn judge(c: Case, seed: u64) -> Verdict {
     v.inspect("union", both)
     v.inspect("cut", less)
     v.inspect("intersect", common)
+
+    v.trace(both, c, false, seed)
+    v.trace(less, c, true, seed)
+    v.trace(common, c, false, seed)
 
     // points near the surfaces of both inputs find mistakes that random points in space miss
     let d = Dice.new(seed ^ 0x5eed)
@@ -132,7 +140,7 @@ fn Verdict.inspect(mut v: Verdict, name: str, result: Answer) {
     }
     match (try near.to_stl()) {
         .Err(e) => if e == .TouchingSurfaces { v.touching += 1 }
-            else if e == .FoldedTriangles { v.too_thin += 1 } else { v.faults.push((name.clone(), .Export)) }
+            else if e == .FoldedTriangles || e == .FlatTriangle { v.too_thin += 1 } else { v.faults.push((name.clone(), .Export)) }
         .Ok(bytes) => {
             let .Ok(mesh) = (try check.Mesh.parse(bytes)) else {
                 v.faults.push((name.clone(), .Export))
@@ -144,4 +152,56 @@ fn Verdict.inspect(mut v: Verdict, name: str, result: Answer) {
             if r.folded > 0 { v.faults.push((name.clone(), .Folded)) }
         }
     }
+}
+
+/// Whether spots of the result lie on the input faces that they name, and look the same way
+fn Verdict.trace(mut v: Verdict, result: Answer, c: Case, cuts: bool, seed: u64) {
+    let .Solid(s) = result else { return }
+    let d = Dice.new(seed ^ 0xface)
+    // large triangles matter more, and a needle has no direction
+    let reach: Vec<f64> = []
+    let sum: f64 = 0.0
+    for t in 0..s.triangle_count() {
+        sum += area_vector(s, t).len()
+        reach.push(sum)
+    }
+    for _ in 0u64..24 {
+        let mark = d.between(0.0, sum)
+        let t: u64 = 0
+        while t + 1 < reach.len() && reach[t] < mark { t += 1 }
+        let at = corner(s, 3 * t).plus(corner(s, 3 * t + 1)).plus(corner(s, 3 * t + 2)).times(1.0 / 3.0)
+        let number = s.face_numbers()[t]
+        let second = number.index >= c.p.face_count()
+        let host = if second { c.q } else { c.p }
+        let own = cad.FaceNumber { index: if second { number.index - c.p.face_count() } else { number.index } }
+        let up = area_vector(s, t).unit().times(if second && cuts { -1.0 } else { 1.0 })
+        let gap = std.f64.INFINITY
+        for f in 0..host.triangle_count() {
+            if host.face_numbers()[f] != own || area_vector(host, f).unit().dot(up) < 0.99 { continue }
+            gap = gap.min(gap_to_triangle(at, corner(host, 3 * f), corner(host, 3 * f + 1), corner(host, 3 * f + 2)))
+        }
+        v.named += 1
+        if gap <= ASTRAY { v.astray = v.astray.max(gap) } else { v.misnamed += 1 }
+    }
+}
+
+fn corner(s: cad.Solid, h: u64) -> cad.V3 { s.points()[s.corners()[h]] }
+
+fn area_vector(s: cad.Solid, t: u64) -> cad.V3 {
+    let a = corner(s, 3 * t)
+    corner(s, 3 * t + 1).minus(a).cross(corner(s, 3 * t + 2).minus(a))
+}
+
+fn gap_to_triangle(p: cad.V3, a: cad.V3, b: cad.V3, c: cad.V3) -> f64 {
+    let up = b.minus(a).cross(c.minus(a)).unit()
+    let inside = true
+    let nearest = std.f64.INFINITY
+    for (from, to) in [(a, b), (b, c), (c, a)] {
+        let side = to.minus(from)
+        let arm = p.minus(from)
+        if side.cross(arm).dot(up) < 0.0 { inside = false }
+        let along = std.f64.clamp(arm.dot(side) / side.dot(side), 0.0, 1.0)
+        nearest = nearest.min(arm.minus(side.times(along)).len())
+    }
+    if inside { p.minus(a).dot(up).abs() } else { nearest }
 }

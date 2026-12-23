@@ -23,8 +23,7 @@ struct LoopIndex {
 
 /// The box of the edge that leaves a corner
 fn Clipper.edge_box(c: Clipper, i: u64) -> Bounds {
-    let (a, b) = (c.nodes[i].at, c.nodes[c.nodes[i].next].at)
-    Bounds { low: v3(a.x.min(b.x), a.y.min(b.y), 0.0), high: v3(a.x.max(b.x), a.y.max(b.y), 0.0) }
+    line_box(c.nodes[i].at, c.nodes[c.nodes[i].next].at)
 }
 
 /// Where a `LoopIndex` finds the edge behind a corner
@@ -89,36 +88,86 @@ fn LoopIndex.touching(mut x: LoopIndex, c: Clipper, box: Bounds, mut found: Vec<
     for i in x.newest { if c.edge_box(i).touches(box) { found.push(i) } }
 }
 
-/// The smallest outline around a point
-fn LoopIndex.outline_around(mut x: LoopIndex, c: Clipper, outer: [(u64, f64)], p: V2) -> Option<u64> {
-    let home: Option<u64> = .None
-    let smallest = std.f64.INFINITY
-    if !x.is_used() {
-        for (head, area) in outer {
-            if area < smallest && c.encloses(head, p) {
-                smallest = area
-                home = .Some(head)
-            }
-        }
-        return home
-    }
+/// The outlines around a point. An outline goes around it if it passes an odd number of times to the right of it
+fn LoopIndex.outlines_around(mut x: LoopIndex, c: Clipper, p: V2) -> Vec<u64> {
     let found: Vec<u64> = []
     x.touching(c, Bounds { low: v3(p.x, p.y, 0.0), high: v3(std.f64.INFINITY, p.y, 0.0) }, mut found)
-    // an outline goes around the point if it passes an odd number of times to the right of it
-    let passed: Vec<u64> = []
+    let around: Vec<u64> = []
     for i in found {
-        if c.passes_right(i, p) && x.home[x.loop_of[i]] is .Some(head) { passed.push(head) }
+        if !c.passes_right(i, p) { continue }
+        let .Some(head) = x.home[x.loop_of[i]] else { continue }
+        if around.contains(head) { around = [h for h in around if h != head] } else { around.push(head) }
     }
-    for (head, area) in outer {
-        if passed.len() == 0 { break }
-        let times: u64 = 0
-        for h in passed { if h == head { times += 1 } }
-        if area < smallest && times % 2 == 1 {
+    around
+}
+
+/// Finds the same outline as `Clipper.home_of`
+///
+/// An outline that stays away from the hole goes around all of its corners or around none. So a single corner tells,
+/// and only the outlines that come close to the hole need a look from each corner
+fn LoopIndex.home_of(mut x: LoopIndex, c: Clipper, hole: u64, outer: [u64]) -> Option<u64> {
+    let corners: Vec<u64> = []
+    let box = Bounds.none()
+    let i = hole
+    loop {
+        corners.push(i)
+        box = box.join(c.edge_box(i))
+        i = c.nodes[i].next
+        if i == hole { break }
+    }
+    let all: Vec<u64> = []
+    x.touching(c, box.grown(2.0 * SPECK), mut all)
+    // the lines that come close, with their outlines
+    let near: Vec<(u64, u64)> = []
+    let close: Vec<u64> = []
+    for i in all {
+        let .Some(head) = x.home[x.loop_of[i]] else { continue }
+        if c.stays_beside(i, box) { continue }
+        near.push((i, head))
+        if !close.contains(head) { close.push(head) }
+    }
+    let homes: Vec<(f64, u64)> = [(0.0, h) for h in x.outlines_around(c, c.nodes[hole].at) if !close.contains(h)]
+    let out: Vec<f64> = Vec.filled(close.len(), 0.0f64)
+    if close.len() > 0 {
+        for i in corners {
+            let p = c.nodes[i].at
+            let around = x.outlines_around(c, p)
+            for k in 0..close.len() {
+                if out[k] > SPECK || around.contains(close[k]) { continue }
+                let gap = std.f64.INFINITY
+                for (e, head) in near {
+                    if head == close[k] { gap = gap.min(segment_gap(p, c.nodes[e].at, c.nodes[c.nodes[e].next].at)) }
+                }
+                out[k] = out[k].max(gap)
+            }
+        }
+    }
+    for k in 0..close.len() { if out[k] <= SPECK { homes.push((if out[k] <= FLAT { 0.0 } else { out[k] }, close[k])) } }
+    let least = std.f64.INFINITY
+    for (gap, _) in homes { least = least.min(gap) }
+    let best: Vec<u64> = [head for (gap, head) in homes if gap == least]
+    if best.len() == 0 { return .None }
+    if best.len() == 1 { return .Some(best[0]) }
+    // of several, the first of the smallest
+    let home: Option<u64> = .None
+    let smallest = std.f64.INFINITY
+    for head in outer {
+        if !best.contains(head) { continue }
+        let area = c.area(head)
+        if area < smallest {
             smallest = area
             home = .Some(head)
         }
     }
     home
+}
+
+/// Whether a box lies on one side of the line from a corner, and not close to it
+fn Clipper.stays_beside(c: Clipper, i: u64, box: Bounds) -> bool {
+    let (a, b) = (c.nodes[i].at, c.nodes[c.nodes[i].next].at)
+    if !(b.minus(a).len() > FLAT) { return false }
+    let way = unit_way(a, b)
+    way.farthest_left(a, box) < -2.0 * SPECK || way.times(-1.0).farthest_left(a, box) < -2.0 * SPECK
 }
 
 /// Notes that a hole is now part of an outline, through a bridge between two corners

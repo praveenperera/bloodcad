@@ -209,7 +209,11 @@ fn Solid.turns_around_by(s: Solid, tree: BoxTree, inner: Solid) -> i64 {
 
 /// The triangles marked in `keep`, which have to be whole surfaces
 fn Solid.body_part(s: Solid, keep: [bool]) -> Solid {
-    Workshop { points: s.points.clone(), corners: s.corners.clone(), pair: s.pair.clone(), gone: [!k for k in keep], marks: [], blended: false }.packed()
+    let w = Workshop {
+        points: s.points.clone(), corners: s.corners.clone(), pair: s.pair.clone(), face: s.faces.of.clone(),
+        gone: [!k for k in keep], speck: SPECK, level: LEVEL,
+    }
+    w.packed(s.faces.surfaces)
 }
 
 /// What a print needs. The defaults suit a nozzle of 0.4 mm and layers of 0.2 mm

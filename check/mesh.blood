@@ -78,7 +78,7 @@ fn Mesh.from_corners(points: [Point]) -> Mesh {
 /// Corners after a move. The twelve numbers are the images of the axes and of the origin
 fn Mesh.placed(m: Mesh, by: [f64]) -> Vec<Point> requires by.len == 12 {
     let out: Vec<Point> = []
-    for t in m.triangles { for p in t.at {
+    for t in m.triangles() { for p in t.at {
         out.push(Point {
             x: p.x * by[0] + p.y * by[3] + p.z * by[6] + by[9],
             y: p.x * by[1] + p.y * by[4] + p.z * by[7] + by[10],
@@ -131,7 +131,7 @@ fn Mesh.summary(m: Mesh, pairs: [(u64, u64)]) -> Report {
     let low = first.low
     let high = first.high
     let parent: Vec<u64> = Vec.from_fn<u64>(m.corners) { i => i }
-    for t in m.triangles {
+    for t in m.triangles() {
         let u = t.at[1].minus(t.at[0])
         let v = t.at[2].minus(t.at[0])
         if u.cross(v).len() == 0.0 { flat += 1 }
@@ -344,3 +344,6 @@ pub fn Triangle.distance2(t: Triangle, p: Point) -> f64 {
     let e = ap.along(ab, -vb * s).along(ac, -vc * s)
     e.dot(e)
 }
+
+/// Triangles in file order with their shared corner numbers
+pub fn Mesh.triangles(m: Mesh) -> [Triangle] { m.triangles }

@@ -10,8 +10,15 @@ const JOIN: f64 = 1e-9
 /// 0.02 micron keeps points apart in an STL file, where a coordinate near 128 mm has steps of
 /// 0.008 micron
 const SPECK: f64 = 2e-5
+/// The finest speck that a Boolean falls back to, when removing larger ones damages the result
+const FINEST: f64 = 2e-7
 /// A point may leave the planes around it by this much when it is merged away
 const LEVEL: f64 = 1e-6
+/// How far a Boolean moves the first solid along its normals while it asks what lies where
+///
+/// Faces closer than this count as meeting. It is well above the rounding of any sum of coordinates, so
+/// faces meant to be flush end up on one side of each other, and far below a speck
+const HAIR: f64 = 1e-6
 
 /// Most points along one curve or path
 const MOST_POINTS: u64 = 10_000

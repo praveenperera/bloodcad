@@ -36,10 +36,11 @@ fn Layer.with_lap(l: Layer, lap: f64) -> Layer {
 
 fn Layer.made_once(l: Layer, what: LayerUse) -> Solid fails { FeatureError } {
     // only the result has to be free of folds, not the part of the layer that goes away
-    let layer = join_checked(l.pieces()?)?
+    // the pieces of one wall are one face
+    let layer = join_checked(l.pieces()?)?.with_flush_faces_joined()
     let s = l.solid
     match what {
-        .Plate => layer.proven()?
+        .Plate => core(try layer.settled())?.proven()?
         .Around => core(try cut(layer, s))?.proven()?
         .Wall => {
             // the hollow shows whether the wall has its thickness everywhere

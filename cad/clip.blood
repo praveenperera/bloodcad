@@ -173,17 +173,69 @@ fn in_wedge(prev: V2, at: V2, next: V2, m: V2) -> bool {
     if convex { after && before } else { after || before }
 }
 
+/// The outline that a hole belongs to
+///
+/// A hole can touch its outline or even fill all of it, so no single corner tells inside from outside.
+/// The outline that the hole sticks out of the least is the right one. A sliver that rounding turned
+/// around looks like a hole too, and has no home
+fn Clipper.home_of(c: Clipper, hole: u64, outer: [u64]) -> Option<u64> {
+    let home: Option<u64> = .None
+    let least = SPECK
+    let smallest = std.f64.INFINITY
+    for head in outer {
+        let out: f64 = 0.0
+        let i = hole
+        loop {
+            let p = c.nodes[i].at
+            if !c.encloses(head, p) { out = out.max(c.gap(head, p)) }
+            i = c.nodes[i].next
+            if i == hole || out > least { break }
+        }
+        // rounding puts corners on a shared rim a little outside, which must not beat a closer outline
+        if out <= FLAT { out = 0.0 }
+        let area = c.area(head)
+        if out < least || out == least && area < smallest {
+            least = out
+            smallest = area
+            home = .Some(head)
+        }
+    }
+    home
+}
+
+/// Distance from a point to the loop through `head`
+fn Clipper.gap(c: Clipper, head: u64, p: V2) -> f64 {
+    let least = std.f64.INFINITY
+    let i = head
+    loop {
+        let next = c.nodes[i].next
+        least = least.min(segment_gap(p, c.nodes[i].at, c.nodes[next].at))
+        i = next
+        if i == head { break }
+    }
+    least
+}
+
+/// Corner of the loop through `head` that lies closest to `p`
+fn Clipper.closest(c: Clipper, head: u64, p: V2) -> u64 {
+    let best = head
+    let i = c.nodes[head].next
+    while i != head {
+        if c.nodes[i].at.minus(p).len() < c.nodes[best].at.minus(p).len() { best = i }
+        i = c.nodes[i].next
+    }
+    best
+}
+
 /// Joins each hole to the outline around it, and leaves one loop per separate polygon
-fn Clipper.absorb_holes(mut c: Clipper) -> Vec<u64> {
-    let index = if c.nodes.len() > SCANNED && c.loops.len() > 1 { LoopIndex.new(c) } else { LoopIndex.none() }
-    // every outline with its area
-    let outer: Vec<(u64, f64)> = []
+fn Clipper.absorb_holes(mut c: Clipper, scanned: u64) -> Vec<u64> {
+    let index = if c.nodes.len() > scanned && c.loops.len() > 1 { LoopIndex.new(c) } else { LoopIndex.none() }
+    let outer: Vec<u64> = []
     let holes: Vec<(f64, u64)> = []
     for i in 0..c.loops.len() {
         let head = c.loops[i]
-        let area = c.area(head)
-        if area >= 0.0 {
-            outer.push((head, area))
+        if c.area(head) >= 0.0 {
+            outer.push(head)
             index.stand(head)
         } else {
             // start from the rightmost corner
@@ -199,18 +251,17 @@ fn Clipper.absorb_holes(mut c: Clipper) -> Vec<u64> {
     holes.sort_by { a, b => if a.0 > b.0 { Ordering.Less } else if a.0 < b.0 { Ordering.Greater } else { a.1.cmp(b.1) } }
     for h in holes {
         let hole = h.1
-        let m = c.nodes[hole].at
-        let home = index.outline_around(c, outer, m)
-        let seen: Option<u64> = if home is .Some(head) { c.visible(mut index, head, m) } else { .None }
-        if seen is .Some(corner) && home is .Some(head) {
+        let home = if index.is_used() { index.home_of(c, hole, outer) } else { c.home_of(hole, outer) }
+        if home is .Some(head) {
+            let corner = c.visible(mut index, head, c.nodes[hole].at) ?? c.closest(head, c.nodes[hole].at)
             c.bridge(corner, hole)
             index.absorb(c, head, corner, hole)
         } else {
-            outer.push((hole, c.area(hole)))
+            outer.push(hole)
             index.stand(hole)
         }
     }
-    [o.0 for o in outer]
+    outer
 }
 
 /// What the corner alone tells about cutting it off
@@ -241,15 +292,26 @@ fn Clipper.rate(c: Clipper, i: u64) -> f64 {
         }
         k = c.nodes[k].next
     }
+    // where the outline touches itself, a side can run through the ear with both ends on its rim
+    let sides = ear.sides()
+    let here = ear.depths(sides, ear.d)
+    k = n.next
+    while k != n.prev {
+        k = c.nodes[k].next
+        let there = ear.depths(sides, c.nodes[k].at)
+        if runs_inside(here, there) { return BLOCKED }
+        here = there
+    }
     ear.quality(close)
 }
 
-/// Triangulates every loop into `w`
-fn Clipper.clip(mut c: Clipper, mut w: Weave) {
-    for head in c.absorb_holes() { c.clip_loop(head, mut w) }
+/// Triangulates every loop into `w`. The triangles do not depend on `scanned`, the most corners to look through
+/// without an index
+fn Clipper.clip(mut c: Clipper, mut w: Weave, scanned: u64 = SCANNED) {
+    for head in c.absorb_holes(scanned) { c.clip_loop(head, scanned, mut w) }
 }
 
-fn Clipper.clip_loop(mut c: Clipper, start: u64, mut w: Weave) {
+fn Clipper.clip_loop(mut c: Clipper, start: u64, scanned: u64, mut w: Weave) {
     let head = start
     let count: u64 = 0
     let i = head
@@ -258,7 +320,7 @@ fn Clipper.clip_loop(mut c: Clipper, start: u64, mut w: Weave) {
         i = c.nodes[i].next
         if i == head { break }
     }
-    let index = if count > SCANNED { EarIndex.new(c.nodes, head) } else { EarIndex.none() }
+    let index = if count > scanned { EarIndex.new(c.nodes, head) } else { EarIndex.none() }
     if count > 3 { c.grade_all(head, count, mut index) }
     let fresh = true
     while count > 3 {
@@ -274,7 +336,7 @@ fn Clipper.clip_loop(mut c: Clipper, start: u64, mut w: Weave) {
         }
         let n = c.nodes[best]
         c.emit(best, mut w)
-        if index.is_used() { index.remove(best) }
+        if index.is_used() { index.remove(best, n.prev, c.nodes[n.next].at) }
         head = n.prev
         count -= 1
         c.grade(n.prev, mut index)

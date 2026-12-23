@@ -143,7 +143,7 @@ fn thread_core(inner: f64, outer: f64, pitch: f64, length: f64, o: ThreadOptions
     for k in 0..wide { soup.triangle(low, thread_point(0, k, wide, around), thread_point(0, k + 1, wide, around)) }
     for s in steps..(steps + around) { soup.triangle(low + 1, thread_point(s, 0, wide, around), thread_point(s + 1, 0, wide, around)) }
     for k in 0..wide { soup.triangle(low + 1, thread_point(steps, k + 1, wide, around), thread_point(steps, k, wide, around)) }
-    let Soup { points, corners } = move soup
+    let Soup { points, corners, .. } = move soup
     if o.left_handed { flip_corners(mut corners) }
     core(try Solid.from_triangles(move points, move corners))?
 }

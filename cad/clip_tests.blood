@@ -158,3 +158,77 @@ test "an end that is filled wrongly is noticed" {
     short.truncate(t.len() - 3)
     assert !r.is_covered(turned) && !r.is_covered(short)
 }
+
+/// A clipper with these loops, and all of their points
+fn clipper_of(loops: [Vec<V2>]) -> Clipper {
+    let clipper = Clipper.new()
+    for l in loops {
+        let start = clipper.nodes.len()
+        for i in 0..l.len() { clipper.add(l[i], start + i, .Edge(2 * (start + i)), start + (i + 1) % l.len()) }
+        clipper.close_loop(start)
+    }
+    clipper.next_edge = clipper.nodes.len()
+    clipper
+}
+
+/// The sides of a square, each in `pieces` parts. Holes run clockwise
+fn square(x: f64, y: f64, size: f64, pieces: u64, hole: bool) -> Vec<V2> {
+    let ends = [v2(x, y), v2(x + size, y), v2(x + size, y + size), v2(x, y + size)]
+    let out: Vec<V2> = []
+    for k in 0u64..4 {
+        let (a, b) = if hole { (ends[(4 - k) % 4], ends[3 - k]) } else { (ends[k], ends[(k + 1) % 4]) }
+        for i in 0..pieces { out.push(a.plus(b.minus(a).times(i.to_f64() / pieces.to_f64()))) }
+    }
+    out
+}
+
+/// Loops in random cells of a board: holes, plates in holes and their own holes. Where they `touch`, holes fill their
+/// cells, so they meet each other and the rim at corners and along sides, and plates fill their holes
+fn board(seed: u64, turn: f64, touch: bool) -> Vec<Vec<V2>> {
+    let loops: Vec<Vec<V2>> = [square(0.0, 0.0, 8.0, 8, false)]
+    let state = seed
+    let gap = if touch { 0.0 } else { 0.0625 }
+    for i in 0u64..8 { for j in 0u64..8 {
+        state = (state * 1_103_515_245 + 12_345) % 2_147_483_648
+        let kind = state / 65_536 % 6
+        let (x, y) = (i.to_f64() + gap, j.to_f64() + gap)
+        if kind < 4 { loops.push(square(x, y, 1.0 - 2.0 * gap, 1 + kind, true)) }
+        if kind < 2 {
+            loops.push(square(x + gap, y + gap, 1.0 - 4.0 * gap, 1 + kind, false))
+            loops.push(square(x + 0.25, y + 2.0 * gap, 0.5, 1, true))
+        }
+    } }
+    let (c, s) = (std.f64.cos(turn), std.f64.sin(turn))
+    [[v2(c * p.x - s * p.y, s * p.x + c * p.y) for p in l] for l in loops]
+}
+
+/// More corners than any loop of these tests has
+const ALL: u64 = 1_000_000
+
+test "an index of corners and holes changes no triangle" {
+    for seed in 1u64..6 { for turn in [0.0f64, 0.3] {
+        let loops = board(seed, turn, false)
+        let (looked, indexed) = (Weave.new(), Weave.new())
+        let (one, two) = (clipper_of(loops), clipper_of(loops))
+        let count = one.nodes.len()
+        one.clip(mut looked, ALL)
+        two.clip(mut indexed, 0)
+        assert count > 200 && indexed.corners.len() / 3 > count && indexed.corners == looked.corners
+    } }
+}
+
+test "an index finds the same outlines and ears where loops touch" {
+    for seed in 1u64..6 { for turn in [0.0f64, 0.3] {
+        let loops = board(seed, turn, true)
+        let (one, two, three) = (clipper_of(loops), clipper_of(loops), clipper_of(loops))
+        // of several corners in one place, either can be the end of a bridge. So the ears start from the same bridges
+        let outer = one.absorb_holes(0)
+        assert outer.len() > 1 && three.absorb_holes(ALL) == outer && two.absorb_holes(0) == outer
+        let (looked, indexed) = (Weave.new(), Weave.new())
+        for head in outer {
+            one.clip_loop(head, ALL, mut looked)
+            two.clip_loop(head, 0, mut indexed)
+        }
+        assert indexed.corners.len() > 600 && indexed.corners == looked.corners
+    } }
+}

@@ -17,7 +17,7 @@
     {
       "id": "basket",
       "mesh": "parts/basket.stl",
-      "sha256": "6cb77f1f878eef967702c7d4c804e8b29a024fdc89210192cdd9beb3895ef577",
+      "sha256": "1aac72371225f578b0885c78624634b7a4ab76577506d39cef2d61f51265055c",
       "triangles": 6740,
       "volume_mm3": 269180.7262,
       "low_mm": {
@@ -64,8 +64,8 @@
     {
       "id": "frame-left",
       "mesh": "parts/frame-left.stl",
-      "sha256": "edb56c1f9dda27583b89c8aa38b46c3c82bade32bf55b6209587854e33826c0f",
-      "triangles": 1648,
+      "sha256": "771e5c74c62eedd49b3a1e517cbf760541483cc94a0e0df097bcaec018097681",
+      "triangles": 1680,
       "volume_mm3": 54559.3662,
       "low_mm": {
         "x": -90.997,
@@ -111,8 +111,8 @@
     {
       "id": "frame-right",
       "mesh": "parts/frame-right.stl",
-      "sha256": "edb56c1f9dda27583b89c8aa38b46c3c82bade32bf55b6209587854e33826c0f",
-      "triangles": 1648,
+      "sha256": "771e5c74c62eedd49b3a1e517cbf760541483cc94a0e0df097bcaec018097681",
+      "triangles": 1680,
       "volume_mm3": 54559.3662,
       "low_mm": {
         "x": -90.997,

@@ -95,3 +95,11 @@ test "pockets for bought parts make clean files" {
     }
     assert bad == ""
 }
+
+fn lid_faults(diameter: f64, pitch: f64, height: f64, wall: f64, clearance: f64) -> str
+fails { cad.ShapeError, cad.StlError, check.StlError, cad.MotionError, cad.JointFault, cad.JointError, cad.FeatureError } {
+    let spec = cad.ScrewLidSpec { diameter, pitch, height, wall, clearance, left_handed: pitch == 3.0 }
+    joint_faults("lid of $diameter", cad.screw_lid(spec)?, false)?
+}
+test "lids of 8 and 40 mm make clean files" { assert lid_faults(8.0, 1.5, 3.0, 0.8, 0.1)? == "" && lid_faults(40.0, 3.0, 12.0, 1.6, 0.25)? == "" }
+test "lids of 200 mm make clean files" { assert lid_faults(200.0, 6.0, 20.0, 0.8, 0.4)? == "" }
