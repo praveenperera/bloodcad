@@ -88,9 +88,14 @@ fn Solid.on_levels(s: Solid, levels: [Level]) -> Solid fails { FeatureError } {
         for k in fan { if (levels[k / 3].normal.dot(to) - levels[k / 3].height).abs() > 1e-6 * (1.0 + size) { fail .BadEdge } }
         points[v] = to
     }
+    s.refaced(points, levels, s.surfaces_on(levels))?
+}
+
+/// The solid whose points and triangles have moved to `points` and `levels`, where flat faces get new triangles
+fn Solid.refaced(s: Solid, points: [V3], levels: [Level], move surfaces: Vec<Surface>) -> Solid fails { FeatureError } {
     let (corners, of, links) = s.filled_again(points, levels)?
     let names = if s.faces.names.len() == 0 { [] } else { rows_joined(s.rows_without(s.faces_cut_back(points)), links, face_areas(points, corners, of, s.face_count()), s.face_count()) }
-    let faces = Faces { of, surfaces: s.surfaces_on(levels), names, sides: .None }
+    let faces = Faces { of, surfaces, names, sides: .None }
     let used: Vec<u64> = Vec.filled(points.len(), points.len())
     let tidy: Vec<V3> = []
     for c in mut corners {

@@ -1,0 +1,132 @@
+namespace cad
+
+fn Solid.known_topology(s: Solid) -> Topology fails { FeatureError } {
+    let found = try s.topology()
+    match move found { .Ok(t) => t, .Err(_) => fail .Shape(.Nothing) }
+}
+
+/// Marks the faces of rounds and chamfers, and with `heads` those of countersinks too
+fn Topology.edge_strips(t: Topology, heads: bool) -> Vec<bool> {
+    let out: Vec<bool> = Vec.filled(t.faces.len(), false)
+    for x in t.features() {
+        let head = heads && x.kind is .Hole { mouth, .. } && mouth is .Countersink { .. }
+        if !head && !(x.kind is .Round { .. } | .Chamfer { .. }) { continue }
+        for f in x.faces { if !head || t.faces[f].surface is .Cone { .. } { out[f] = true } }
+    }
+    let rims = t.rims()
+    // a round that nobody could prove runs smoothly between two faces
+    for f in t.faces {
+        if out[f.id] || !(f.surface is .Free | .Unknown { .. }) { continue }
+        let beside: Vec<u64> = []
+        for r in rims.of[f.id] { if !beside.contains(r.other) { beside.push(r.other) } }
+        if beside.len() == 2 && rims.of[f.id].all({ r => r.smooth }) { out[f.id] = true }
+    }
+    // slivers between two round faces with other facets belong to them
+    for f in 0..out.len() {
+        if !out[f] { continue }
+        for r in rims.of[f] { if t.is_ledge(rims, r.other, 0.02 + 1.6 * t.sag_of([f])) { out[r.other] = true } }
+    }
+    out
+}
+
+/// Moves faces of a part outward by `distance`, or into the material for a negative one, and keeps the rest where it is
+///
+/// Flat faces move along their normal, and the wall of a hole, a boss or a pin gets another radius. The faces beside them
+/// grow or shrink. Rounds and chamfers keep their size and follow the faces that they run between, and so does the countersink
+/// of a screw hole. So a plate gets thicker, a boss longer, or a pocket wider, however many holes and rounds are in it
+///
+/// All other faces stay, where `move_faces` takes along what goes on smoothly from the chosen ones. Fails with `BadEdge` where
+/// a face between cannot follow, and with `TooLarge` when a face would vanish or run into another one
+pub fn push_faces(s: Solid, faces: ChosenFaces, distance: f64) -> Solid fails { FeatureError } {
+    if !(distance.abs() <= REACH) || distance == 0.0 { fail .BadSize }
+    let t = s.known_topology()?
+    let moves: Vec<FaceMove> = Vec.filled(t.faces.len(), FaceMove.none())
+    let strips = t.edge_strips(true)
+    for k in core(try faces.triangles_on(s))? {
+        let f = t.face_of[k]
+        strips[f] = false
+        moves[f] = match t.faces[f].surface {
+            .Flat { outward, .. } => FaceMove { shift: outward.v.times(distance), wider: 0.0 }
+            .Cylinder { hollow, .. } => FaceMove { shift: ORIGIN, wider: if hollow { -distance } else { distance } }
+            _ => fail .NotFlat
+        }
+    }
+    t.dragged(moves, strips)?
+}
+
+/// Moves a hole, slot, pocket, boss, post or the like to another place, with the rounds and chamfers beside it
+///
+/// `by` is the way from the old place to the new one. What it leaves closes, and what it meets opens. Along its own axis
+/// a boss gets longer, and a blind hole deeper. Fails with `BadEdge` for a rounded edge, which has no place of its own, and
+/// where the wall around the feature is not flat, and with `TooLarge` when it would run into something else or over an edge
+pub fn move_feature(s: Solid, feature: Feature, by: V3) -> Solid fails { FeatureError } {
+    if !by.in_reach() || by == ORIGIN { fail .BadSize }
+    if feature.kind() is .Round { .. } | .Chamfer { .. } { fail .BadEdge }
+    let t = s.known_topology()?
+    let moves: Vec<FaceMove> = Vec.filled(t.faces.len(), FaceMove.none())
+    let strips = t.edge_strips(false)
+    for k in core(try feature.faces().triangles_on(s))? {
+        moves[t.face_of[k]] = FaceMove { shift: by, wider: 0.0 }
+        strips[t.face_of[k]] = false
+    }
+    t.dragged(moves, strips)?
+}
+
+/// Gives a round hole or boss another diameter. Its place, depth, floor and head stay, and so do the rounds at its ends
+///
+/// Fails with `Mismatch` for another feature, and with `TooLarge` when the new size runs into something else
+pub fn resize_feature(s: Solid, feature: Feature, diameter: f64) -> Solid fails { FeatureError } {
+    if !(diameter > SPECK && diameter <= REACH) { fail .BadSize }
+    let old = match feature.kind() { .Hole { radius, .. } | .Boss { radius, .. } => radius, _ => fail .Mismatch }
+    let .Some(axis) = feature.axis() else { fail .Mismatch }
+    let t = s.known_topology()?
+    let moves: Vec<FaceMove> = Vec.filled(t.faces.len(), FaceMove.none())
+    let strips = t.edge_strips(false)
+    let wider = diameter / 2.0 - old
+    for k in core(try feature.faces().triangles_on(s))? {
+        let f = t.face_of[k]
+        match t.faces[f].surface {
+            .Cylinder { radius, .. } => { if (radius - old).abs() <= 1e-3 + 1e-3 * old { moves[f].wider = wider } }
+            // the tip of a drill moves along, so the wall stays as deep
+            .Cone { degrees, .. } => {
+                let behind = t.faces[f].center.minus(feature.at()).dot(axis.v)
+                if feature.kind() is .Hole { floor, depth, .. } && floor is .Pointed { .. } && behind > depth { moves[f].shift = axis.v.times(wider / std.f64.tan(degrees * std.f64.PI / 180.0)) }
+            }
+            _ => {}
+        }
+    }
+    if !moves.any({ m => m.wider != 0.0 }) { fail .Mismatch }
+    t.dragged(moves, strips)?
+}
+
+/// What an edge between two faces looks like
+@derive(Copy, Eq, std.Show) pub enum EdgeShape {
+    Sharp
+    Round { radius: f64 }
+    /// A chamfer that takes `size` off both faces
+    Bevel { size: f64 }
+}
+
+/// Gives a rounded or chamfered edge another shape: sharp, a round of another radius, or a chamfer
+///
+/// The edge gets sharp first, and then the new shape. A wide chamfer around a thin pin, which counts as a `Cone`, works too.
+/// Fails with `Mismatch` for any other feature, with `BadEdge` where the faces beside it do not meet, and with `TooLarge`
+/// when the new shape does not fit
+pub fn change_edge(s: Solid, feature: Feature, shape: EdgeShape) -> Solid fails { FeatureError } {
+    if !(feature.kind() is .Round { .. } | .Chamfer { .. } | .Cone { .. }) { fail .Mismatch }
+    let gone: Vec<bool> = Vec.filled(s.triangle_count(), false)
+    for k in core(try feature.faces().triangles_on(s))? { gone[k] = true }
+    let t = s.known_topology()?
+    let alone = try t.sharpened(gone)
+    // pieces of the round that nobody could prove go with the others
+    let bare = if alone is .Ok(done) { done.clone() } else { t.sharpened(s.spread_over(gone, { h => s.is_smooth(h) && t.faces[t.face_of[s.pair[h] / 3]].surface is .Free | .Unknown { .. } }))? }
+    if shape == .Sharp { return bare.solid }
+    // a round beside a wall follows the wall, which a file does not tell
+    let clean = if bare.solid.faces.surfaces.any({ f => f is .Unknown { .. } }) { core(try bare.solid.with_surfaces_found())? } else { bare.solid.clone() }
+    let edges = clean.edges_at(bare.edges)?
+    match shape {
+        .Round { radius } => fillet(clean, edges, radius)?
+        .Bevel { size } => chamfer(clean, edges, .Even(size))?
+        .Sharp => clean
+    }
+}

@@ -1,0 +1,133 @@
+namespace cad
+
+/// How one face of a part moves: as a whole by `shift`, and a cylinder also by `wider` in its radius
+@derive(Copy) struct FaceMove { shift: V3, wider: f64 }
+
+fn FaceMove.none() -> FaceMove { FaceMove { shift: ORIGIN, wider: 0.0 } }
+
+/// Asks for the move of a point `p` of a surface, such that it stays on the surface when that moves
+///
+/// On a flat face a point can slide any way, and on a cylinder or a cone along the straight line through it. So the facets
+/// of a round wall stay flat, and only get longer. All other shapes move as they are. A point on the strip beside the
+/// surface, which is not its `own`, goes the same way
+fn FaceMove.asks(m: FaceMove, s: Surface, p: V3, own: bool) -> Vec<(V3, f64)> {
+    match s {
+        .Flat { outward, .. } => [(outward.v, m.shift.dot(outward.v))]
+        .Cylinder { axis, radius, .. } => {
+            let at = axis.view(p)
+            // a corner in the middle of a facet lies a little under the surface, and stays in that facet
+            [(at.way, m.shift.dot(at.way) + m.wider * if own { at.out / radius } else { 1.0 }), (axis.direction.v.cross(at.way), m.shift.dot(axis.direction.v.cross(at.way)))]
+        }
+        .Cone { axis, .. } => {
+            let side = axis.direction.v.cross(axis.view(p).way)
+            let slope = s.round_gap(p).1
+            [(slope, m.shift.dot(slope)), (side, m.shift.dot(side))]
+        }
+        _ => [(X_AXIS.v, m.shift.x), (Y_AXIS.v, m.shift.y), (Z_AXIS.v, m.shift.z)]
+    }
+}
+
+/// Moves faces, and lets those beside them grow or shrink to meet them again
+///
+/// `moves` tells how each face goes. `strips` marks rounds and chamfers: they keep their size and follow the two faces that
+/// they run between. The other faces stay where they are. No face comes or goes. Fails with `BadEdge` where the faces around
+/// a corner go different ways, as on the edge between two round walls, and with `TooLarge` where a face would vanish
+fn Topology.dragged(t: Topology, moves: [FaceMove], strips: [bool]) -> Solid fails { FeatureError } {
+    let s = t.solid
+    let marked = [strips[f] for f in t.face_of]
+    let sides = t.sides_of_strips(marked)?
+    let at: Vec<Vec<u64>> = Vec.from_fn<Vec<u64>>(s.points.len()) { _ => [] }
+    let own: Vec<Vec<u64>> = at.clone()
+    for h in 0..s.corners.len() {
+        let f = t.face_of[h / 3]
+        let leads: Vec<u64> = if strips[f] { sides[f].faces.clone() } else { Vec.filled(1, f) }
+        if leads.is_empty() { fail .BadEdge }
+        if !strips[f] { own[s.corners[h]].push(f) }
+        for a in leads { if !at[s.corners[h]].contains(a) { at[s.corners[h]].push(a) } }
+    }
+    let slack = 1e-6 * (1.0 + s.bounds().size().len())
+    let points = s.points.clone()
+    for v in 0..points.len() {
+        if at[v].all({ f => moves[f].shift == ORIGIN && moves[f].wider == 0.0 }) { continue }
+        let (fit, rows): (PlaneFit, Vec<(V3, f64)>) = (PlaneFit.new(), [])
+        for f in at[v] { for row in moves[f].asks(t.faces[f].surface, s.points[v], own[v].contains(f)) { fit.add(row.0, row.1); rows.push(row) } }
+        let by = fit.solve()
+        if rows.any({ r => (r.0.dot(by) - r.1).abs() > slack }) { fail .BadEdge }
+        points[v] = s.points[v].plus(by)
+        if !points[v].in_reach() { fail .Shape(.OutOfReach) }
+    }
+    // a flat face keeps its plane exactly, and each facet of a round one gets that of its corners
+    let levels: Vec<Level> = []
+    for k in 0..s.triangle_count() {
+        let f = t.face_of[k]
+        let of_strip = strips[f] && t.faces[f].surface is .Flat { .. }
+        if t.faces[f].surface is .Flat { through, outward } && !of_strip {
+            levels.push(Level { normal: outward.v, height: outward.v.dot(through.plus(moves[f].shift)) })
+            continue
+        }
+        let (a, b, c) = (points[s.corners[3 * k]], points[s.corners[3 * k + 1]], points[s.corners[3 * k + 2]])
+        let n = b.minus(a).cross(c.minus(a))
+        // the way of a facet turns only when it was pushed through its neighbors
+        if !(n.len() > 1e-9 * s.normal(k).len()) || n.dot(s.normal(k)) <= 0.0 { fail .TooLarge }
+        levels.push(Level { normal: n.unit(), height: n.unit().dot(a) })
+    }
+    s.refaced(points, levels, t.surfaces_after(moves, sides, strips, points))?
+}
+
+/// The surface behind each face number after its points moved. `Free` where the faces with one number went different ways
+fn Topology.surfaces_after(t: Topology, moves: [FaceMove], sides: [StripSides], strips: [bool], points: [V3]) -> Vec<Surface> {
+    let s = t.solid
+    let out = s.faces.surfaces.clone()
+    let from: Vec<Option<u64>> = Vec.filled(out.len(), Option.None)
+    for f in t.faces {
+        let k = f.triangles[0]
+        let old = out[s.faces.of[k].index]
+        let i = s.faces.of[k].index
+        if s.faces.surfaces[i] is .Unknown { .. } | .Free { continue }
+        let new = if !strips[f.id] { s.faces.surfaces[i].dragged(moves[f.id]) } else {
+            // a strip that only went along keeps its shape
+            let surface = s.faces.surfaces[i]
+            let (from, to) = (s.points[s.corners[3 * k]], points[s.corners[3 * k]])
+            let same = surface.dragged(FaceMove { shift: to.minus(from), wider: 0.0 })
+            let wider: f64 = 0.0
+            for a in sides[f.id].faces { wider += moves[a].wider }
+            let ring = surface.ringed(to, from, wider)
+            if s.still_fits(points, f.triangles, surface, same, 1e-9 * (1.0 + to.len())) { same }
+                // the facets of a wider ring lie a little deeper
+                else if s.still_fits(points, f.triangles, surface, ring, 1e-3 * wider.abs()) { ring } else { Surface.Free }
+        }
+        out[i] = if from[i] is .None || old.is_flush_with(new) { new } else { Surface.Free }
+        from[i] = .Some(f.id)
+    }
+    out
+}
+
+/// Whether the corners of some triangles are as far from a surface at their new places as they were from the old one
+fn Solid.still_fits(s: Solid, points: [V3], triangles: [u64], old: Surface, new: Surface, slack: f64) -> bool {
+    for t in triangles { for h in (3 * t)..(3 * t + 3) {
+        let v = s.corners[h]
+        if !((new.round_gap(points[v]).0 - old.round_gap(s.points[v]).0).abs() <= slack) { return false }
+    } }
+    true
+}
+
+/// The round or chamfer around a wall that got `wider`, where one of its points went from `old` to `new`
+fn Surface.ringed(s: Surface, new: V3, old: V3, wider: f64) -> Surface {
+    match s {
+        .Torus { axis, ring_radius, tube_radius, hollow } => {
+            let along = axis.direction.v.times(new.minus(old).dot(axis.direction.v))
+            Surface.Torus { axis: Axis { through: axis.through.plus(along), direction: axis.direction }, ring_radius: ring_radius + wider, tube_radius, hollow }
+        }
+        .Cone { axis, degrees, hollow } => {
+            let (sin, _) = sin_cos_degrees(degrees)
+            let back = (s.round_gap(new).0 - s.round_gap(old).0) / sin
+            Surface.Cone { axis: Axis { through: axis.through.minus(axis.direction.v.times(back)), direction: axis.direction }, degrees, hollow }
+        }
+        _ => Surface.Free
+    }
+}
+
+fn Surface.dragged(s: Surface, m: FaceMove) -> Surface {
+    let moved = s.moved(Affine.shift(m.shift))
+    if moved is .Cylinder { axis, radius, hollow } { Surface.Cylinder { axis, radius: radius + m.wider, hollow } } else { moved }
+}

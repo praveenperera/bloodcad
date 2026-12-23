@@ -1,0 +1,127 @@
+namespace cad
+
+/// A plate with a hole of each kind, a pocket and a boss, all at places and of sizes that the caller tells
+struct Dial { high: f64, x: f64, hole: f64, boss: f64, tall: f64, pocket: f64, deep: f64 }
+
+fn Dial.made(d: Dial) -> Solid fails { ShapeError, FeatureError } {
+    let down = Z_AXIS.reversed()
+    let p = box(80.0, 40.0, d.high)?
+    p = drill(p, .{ at: v3(d.x, 10.0, d.high), axis: down, radius: d.hole })?
+    p = drill(p, .{ at: v3(25.0, 10.0, d.high), axis: down, radius: 1.7, mouth: .Countersink { radius: 3.4, degrees: 90.0 } })?
+    p = cut(p, box(12.0, d.pocket, d.deep, .Corner(v3(40.0, 4.0, d.high - d.deep)))?)?
+    union(p, cylinder(d.boss, d.tall, .{ at: v3(65.0, 25.0, d.high) })?)?
+}
+
+fn Dial.first() -> Dial { Dial { high: 8.0, x: 10.0, hole: 2.5, boss: 5.0, tall: 7.0, pocket: 9.0, deep: 3.0 } }
+
+/// Whether an edit gave the part with the other sizes. Its round walls can have fewer facets
+fn is_same_part(name: str, edited: Result<Solid, FeatureError>, want: Solid, by_words: bool = true) -> bool fails { InspectError } {
+    if edited is .Err(why) { let _ = dbg("$name: $why") }
+    let .Ok(e) = edited else { return false }
+    let same = (e.volume() / want.volume() - 1.0).abs() < 1e-4 && (!by_words || told(e)? == told(want)?) && e.bounds().low.minus(want.bounds().low).len() + e.bounds().high.minus(want.bounds().high).len() < 1e-4
+    if !same {
+        let (a, b) = (told(e)?, told(want)?)
+        let _ = dbg("$name: ${e.volume()} ${[x.clone() for x in a if !b.contains(x)]}\n${want.volume()} ${[x.clone() for x in b if !a.contains(x)]}")
+    }
+    same
+}
+
+test "a dial turned on a finished part gives the part built with it" {
+    let first = Dial.first()
+    for part in both_ways(first.made()?)? {
+        let t = part.topology()?
+        let hole = t.nearest_feature(feature_finder().hole(), v3(10.0, 10.0, 0.0))?
+        let boss = t.find_feature(feature_finder().boss())?
+        let top = part.faces_at([v3(2.0, 2.0, 8.0)])?
+        let wall = part.faces_at([v3(45.0, 13.0, 6.5)])?
+        let lid = part.faces_at([v3(65.0, 25.0, 15.0)])?
+        let floor = part.faces_at([v3(46.0, 8.0, 5.0)])?
+        for (name, edited, want) in [
+            ("wider", try resize_feature(part, hole, 7.0), Dial { hole: 3.5, ..first }),
+            ("narrower", try resize_feature(part, hole, 3.0), Dial { hole: 1.5, ..first }),
+            ("moved", try move_feature(part, hole, v3(7.0, 0.0, 0.0)), Dial { x: 17.0, ..first }),
+            ("boss", try resize_feature(part, boss, 14.0), Dial { boss: 7.0, ..first }),
+            ("tall", try push_faces(part, lid, 5.0), Dial { tall: 12.0, ..first }),
+            ("deep", try push_faces(part, floor, 2.0), Dial { deep: 1.0, ..first }),
+            ("thick", try push_faces(part, top, 2.0), Dial { high: 10.0, tall: 5.0, deep: 5.0, ..first }),
+            ("pocket", try push_faces(part, wall, -4.0), Dial { pocket: 13.0, ..first }),
+        ] {
+            assert is_same_part(name, edited, want.made()?)?
+        }
+    }
+}
+
+/// A plate where every edge that an edit can touch is rounded or cut
+struct SoftDial { high: f64, wide: f64, hole: f64, boss: f64, tall: f64, pocket: f64, deep: f64, at: f64 }
+
+fn SoftDial.made(d: SoftDial) -> Solid fails { ShapeError, FeatureError, InspectError } {
+    let down = Z_AXIS.reversed()
+    let h = d.high
+    let p = box(d.wide, 40.0, h)?
+    p = fillet(p, p.edges_at([v3(0.0, 0.0, 1.0), v3(d.wide, 0.0, 1.0), v3(0.0, 40.0, 1.0), v3(d.wide, 40.0, 1.0)])?, 5.0)?
+    p = drill(p, .{ at: v3(12.0, 20.0, h), axis: down, radius: d.hole })?
+    p = fillet(p, p.edges_at([v3(12.0, 20.0 + d.hole, h)])?, 0.5)?
+    let hollow = box(14.0, d.pocket, d.deep, .Corner(v3(d.at, 10.0, h - d.deep)))?
+    p = cut(p, fillet(hollow, hollow.edges_at([v3(d.at, 10.0, h - 1.0), v3(d.at + 14.0, 10.0, h - 1.0), v3(d.at, 10.0 + d.pocket, h - 1.0), v3(d.at + 14.0, 10.0 + d.pocket, h - 1.0)])?, 2.0)?)?
+    p = union(p, cylinder(d.boss, d.tall, .{ at: v3(62.0, 20.0, h) })?)?
+    p = fillet(p, p.edges_at([v3(62.0 + d.boss, 20.0, h)])?, 1.5)?
+    chamfer(p, p.edges_at([v3(62.0 + d.boss, 20.0, h + d.tall)])?, .Even(1.0))?
+}
+
+fn SoftDial.first() -> SoftDial { SoftDial { high: 8.0, wide: 80.0, hole: 2.5, boss: 5.0, tall: 9.0, pocket: 12.0, deep: 4.0, at: 25.0 } }
+
+/// Whether each edit gives the part with the other sizes, built or read from a file
+fn soft_edits_hold(from_file: bool, numbers: [u64]) -> bool fails { ShapeError, FeatureError, InspectError, StlError, ImportError } {
+    let first = SoftDial.first()
+    let turn: u64 = if from_file { 1 } else { 0 }
+    let part = both_ways(first.made()?)?[turn].clone()
+    let t = part.topology()?
+    let hole = t.find_feature(feature_finder().hole())?
+    let boss = t.find_feature(feature_finder().boss())?
+    let pocket = t.find_feature(feature_finder().pocket())?
+    for n in numbers {
+        let (name, edited, want): (str, Result<Solid, FeatureError>, SoftDial) = match n {
+            0 => ("wider", try resize_feature(part, hole, 7.0), SoftDial { hole: 3.5, ..first })
+            1 => ("boss", try resize_feature(part, boss, 14.0), SoftDial { boss: 7.0, ..first })
+            2 => ("tall", try push_faces(part, part.faces_at([v3(62.0, 20.0, 17.0)], false)?, 5.0), SoftDial { tall: 14.0, ..first })
+            3 => ("thick", try push_faces(part, part.faces_at([v3(18.0, 5.0, 8.0)], false)?, 2.0), SoftDial { high: 10.0, tall: 7.0, deep: 6.0, ..first })
+            4 => ("side", try push_faces(part, part.faces_at([v3(32.0, 22.0, 6.5)], false)?, -4.0), SoftDial { pocket: 16.0, ..first })
+            5 => ("away", try move_feature(part, pocket, v3(4.0, 0.0, 0.0)), SoftDial { at: 29.0, ..first })
+            _ => ("long", try push_faces(part, part.faces_at([v3(80.0, 20.0, 4.0)], false)?, 11.0), SoftDial { wide: 91.0, ..first })
+        }
+        // the round at the foot follows the facets of the boss, so in a file no ring explains it, nor the wall beside it
+        if !is_same_part(name, edited, both_ways(want.made()?)?[turn], !from_file || n != 1)? { return false }
+    }
+    true
+}
+
+test "rounds and chamfers go along when a hole or a boss changes" { assert soft_edits_hold(false, [0, 1, 2])? }
+test "rounds and chamfers go along when a wall moves" { assert soft_edits_hold(false, [3, 4, 5, 6])? }
+test "they go along in a file when a hole or a boss changes" { assert soft_edits_hold(true, [0, 1, 2])? }
+test "they go along in a file when a wall moves" { assert soft_edits_hold(true, [3, 4, 5, 6])? }
+
+test "a round or a chamfer gets another size" {
+    let b = box(30.0, 20.0, 10.0)?
+    let edges = [v3(15.0, 0.0, 10.0), v3(0.0, 0.0, 5.0), v3(0.0, 10.0, 10.0)]
+    let post = union(b, cylinder(4.0, 8.0, .{ at: v3(15.0, 10.0, 9.0) })?)?
+    let rim = [v3(19.0, 10.0, 17.0)]
+    let foot = [v3(19.0, 10.0, 10.0)]
+    for (sharp, places) in [(b.clone(), edges.to_vec()), (b.clone(), Vec.filled(1, edges[0])), (post.clone(), rim.to_vec()), (post.clone(), foot.to_vec())] {
+        let small = fillet(sharp, sharp.edges_at(places)?, 1.0)?
+        let bevel = chamfer(sharp, sharp.edges_at(places)?, .Even(1.0))?
+        for (made, shape, want) in [
+            (small.clone(), EdgeShape.Round { radius: 2.0 }, fillet(sharp, sharp.edges_at(places)?, 2.0)?),
+            (small.clone(), EdgeShape.Sharp, sharp.clone()),
+            (small.clone(), EdgeShape.Bevel { size: 1.0 }, bevel.clone()),
+            (bevel.clone(), EdgeShape.Round { radius: 1.0 }, small.clone()),
+        ] {
+            // one of several chamfers that meet in a corner has no edge of its own there
+            if shape is .Round { radius } && radius == 1.0 && places.len() == 3 { continue }
+            for part in both_ways(made)? {
+                if places[0] == foot[0] && part.faces.surfaces.any({ f => f is .Unknown { .. } }) { continue }
+                let edge = part.topology()?.features().find({ f => f.kind() is .Round { .. } | .Chamfer { .. } | .Cone { .. } }) ?? fail InspectError.NotFound
+                assert is_same_part("$shape ${edge.in_words()} ${part.volume()}", try change_edge(part, edge, shape), want, false)?
+            }
+        }
+    }
+}
