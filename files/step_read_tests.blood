@@ -137,7 +137,7 @@ test "an assembly puts its copies in their places, whichever way it is written" 
 
 test "a part without a name of its own has the name of its place" {
     // Open CASCADE calls every body SOLID that is in a named group
-    let text = two_bars(false).text()
+    let text = two_bars(false).text().replace("SOLID_BREP('bar'", "SOLID_BREP(''")
     let named = text.replace("PRODUCT('Bar','Bar'", "PRODUCT('SOLID','SOLID'")
     assert read_step(std.bytes.of_str(named))?.bodies[0].name == "bar 0"
     // a name that is there wins

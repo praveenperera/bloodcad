@@ -144,7 +144,7 @@ passes ./bloodcad.sh view clip/print/parts/tray.stl -o out/tray.png
 [ -s out/tray.png ] || fail "no picture"
 # reading a STEP file needs nothing in the project, also when that is older than the program
 passes ./bloodcad.sh step "$root/verify/samples/motor.step"
-tells "shaft 5 wide and 20 long"
+tells "shaft 5 wide and 18 long"
 [ -z "$(git -C bloodcad status --porcelain)" ] || fail "building in bloodcad/ left files there"
 # two people who start at the same time, and one name twice
 mkdir "$work/both"

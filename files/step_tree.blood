@@ -114,7 +114,7 @@ fn StepBook.tree(b: StepBook) -> StepTree fails { cad.ImportError } {
     }
     let unit_of_first: Option<(f64, f64)> = if shapes.is_empty() { .None } else { .Some((groups[0].scale, groups[0].angle)) }
     let walk = StepWalk { groups, unit_of, leaves: [], found: Map.new(), open: [], count: 0, seen: Vec.filled(shapes.len(), false) }
-    for g in 0..walk.groups.len() { if step_root(same, g) == g && !walk.groups[g].is_below { walk.visit(b, g, "", .Some(cad.Placement.still()))? } }
+    for g in 0..walk.groups.len() { if step_root(same, g) == g && !walk.groups[g].is_below { walk.visit(b, g, "", "", .Some(cad.Placement.still()))? } }
     // groups that only hold each other have no place
     for g in 0..walk.groups.len() { if step_root(same, g) == g && !walk.seen[g] { fail .Cycle } }
     // a body in no representation is there all the same
@@ -159,12 +159,14 @@ struct StepWalk {
 /// The items of a representation that are no shape, or that stand for one that comes elsewhere
 const STEP_QUIET: [str; 4] = ["AXIS2_PLACEMENT_3D", "MAPPED_ITEM", "STYLED_ITEM", "CARTESIAN_POINT"]
 
-fn StepWalk.visit(mut w: StepWalk, b: StepBook, g: u64, name: str, place: Option<cad.Placement>) fails { cad.ImportError } {
+/// `name` is that of its place in the assembly, and `around` the closest name above it
+fn StepWalk.visit(mut w: StepWalk, b: StepBook, g: u64, name: str, around: str, place: Option<cad.Placement>) fails { cad.ImportError } {
     if w.open.contains(g) { fail .Cycle }
     if w.open.len() >= STEP_DEPTH { fail .TooDeep(STEP_DEPTH) }
     w.open.push(g)
     w.seen[g] = true
-    let own = if w.groups[g].name.is_empty() || (step_is_no_name(w.groups[g].name) && !name.is_empty()) { name.clone() } else { w.groups[g].name.clone() }
+    // Open CASCADE calls a part SOLID when only what is around it has a name
+    let own = if !step_is_no_name(w.groups[g].name) { w.groups[g].name.clone() } else if step_is_no_name(name) { "" } else { name.clone() }
     let bodies: Vec<(u64, Option<StepFault>)> = []
     for item in w.groups[g].items {
         let word = b.word(item)
@@ -177,10 +179,11 @@ fn StepWalk.visit(mut w: StepWalk, b: StepBook, g: u64, name: str, place: Option
         }
         else if !STEP_QUIET.any({ q => q == word }) { bodies.push((item, .Some(.Loose { kind: step_plain_word(word) }))) }
     }
+    let home = if own.is_empty() { around.clone() } else { own.clone() }
     for i in 0..bodies.len() {
         let inner = b.label(bodies[i].0)
-        let label = if bodies.len() == 1 { if own.is_empty() { inner } else { "$own" } } else {
-            if inner.is_empty() || inner == own { "$own ${i + 1}" } else if own.is_empty() { inner } else { "$own/$inner" }
+        let label = if bodies.len() == 1 { if own.is_empty() && !inner.is_empty() { inner } else { "$home" } } else {
+            if home.is_empty() && inner.is_empty() { "" } else if inner.is_empty() || inner == own { "$home ${i + 1}" } else if own.is_empty() { inner } else { "$own/$inner" }
         }
         w.leaf(bodies[i].0, label, bodies[i].1.clone(), place)?
     }
@@ -189,8 +192,7 @@ fn StepWalk.visit(mut w: StepWalk, b: StepBook, g: u64, name: str, place: Option
         w.count += 1
         if w.count > STEP_PLACES { fail .TooMany(STEP_PLACES) }
         let at: Option<cad.Placement> = match (c.place, place) { (.Some(first), .Some(next)) => .Some(first.then(next)), _ => .None }
-        // Open CASCADE calls such a part SOLID, and only what is around it has the name
-        if step_is_no_name(c.name) { w.visit(b, c.group, own, at)? } else { w.visit(b, c.group, c.name, at)? }
+        w.visit(b, c.group, c.name, home, at)?
     }
     let _ = w.open.try_pop()
 }
