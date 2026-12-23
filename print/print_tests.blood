@@ -321,9 +321,7 @@ test "a part with a tiny step can go far from the origin in the finished object"
         cad.v2(0.0, 0.0), cad.v2(40.0, 0.0), cad.v2(40.0, 10.0), cad.v2(20.0, 10.0), cad.v2(20.0, high), cad.v2(0.0, high),
     ])?
     let solid = side.drawing()?.extrude(20.0)?
-    let c = solid.corners()
-    let triangles: Vec<[u32; 3]> = [[c[3 * i].to_u32(), c[3 * i + 1].to_u32(), c[3 * i + 2].to_u32()] for i in 0..(c.len() / 3)]
-    let mesh = Mesh.new(solid.points(), triangles)?
+    let mesh = Mesh.of(solid)?
     for turn in [9.7f64, 97.0, 184.3] {
         let there = Pose.turned_x(turn)?.then(Pose.turned_z(turn / 2.0)?)?.then(Pose.moved(1000.0, 0.0, 0.0)?)?
         let part = Part.new(PartId.new("step")?, mesh.clone(), STILL, there)?
@@ -440,17 +438,17 @@ test "an inlay fits the hole that was cut for it, at any angle" {
         let place = cad.Affine.turn_z(turn).then(cad.Affine.shift(cad.v3(31.7, 12.9, 0.0)))
         let base = cad.box(60.0, 40.0, 4.0, .Corner(cad.v3(-30.0, -20.0, 0.0)))?.moved(place)?
         let peg = cad.cylinder(7.0, 2.0)?.moved(cad.Affine.shift(cad.v3(5.0, 3.0, 2.0)).then(place))?
-        let bodies: Vec<Body> = [Body.new(PartId.new("base")?, mesh_of(cad.cut(base, peg)?)?), Body.new(PartId.new("peg")?, mesh_of(peg)?)]
+        let bodies: Vec<Body> = [Body.new(PartId.new("base")?, Mesh.of(cad.cut(base, peg)?)?), Body.new(PartId.new("peg")?, Mesh.of(peg)?)]
         let got = said(try Part.of_bodies(PartId.new("sign")?, bodies, STILL, STILL))
         std.r#test.assert_eq("turned $turn gave $got", got == "accepted", true)
-        let full: Vec<Body> = [Body.new(PartId.new("base")?, mesh_of(base)?), Body.new(PartId.new("peg")?, mesh_of(peg)?)]
+        let full: Vec<Body> = [Body.new(PartId.new("base")?, Mesh.of(base)?), Body.new(PartId.new("peg")?, Mesh.of(peg)?)]
         assert kind(try Part.of_bodies(PartId.new("sign")?, full, STILL, STILL)) == .Some(.Overlap)
     }
 }
 
 /// A block with its lowest corner at a place
 fn brick(x: f64, y: f64, z: f64, low: cad.V3) -> cad.Solid fails { cad.ShapeError } { cad.box(x, y, z, .Corner(low))? }
-fn pair(a: cad.Solid, b: cad.Solid) -> Vec<Body> fails { Error } { [Body.new(PartId.new("a")?, mesh_of(a)?), Body.new(PartId.new("b")?, mesh_of(b)?)] }
+fn pair(a: cad.Solid, b: cad.Solid) -> Vec<Body> fails { Error } { [Body.new(PartId.new("a")?, Mesh.of(a)?), Body.new(PartId.new("b")?, Mesh.of(b)?)] }
 
 test "a deep overlap is found next to a wide and thin one" {
     let base = brick(200.0, 200.0, 3.0, cad.v3(-100.0, -100.0, 0.0))?
@@ -538,7 +536,7 @@ test "bodies that are easy to tell apart cost little, and the work has a limit" 
     let place = cad.Affine.turn_x(35.0).then(cad.Affine.turn_z(30.0))
     let rod = cad.box(1.0, 1.0, 120.0)?.moved(place)?
     let rods: Vec<Body> = []
-    for i in 0..200u64 { rods.push(Body.new(PartId.new("rod-$i")?, mesh_of(rod.moved(cad.Affine.shift(cad.v3((i % 16).to_f64() * 3.0, (i / 16).to_f64() * 3.0, 0.0)))?)?)) }
+    for i in 0..200u64 { rods.push(Body.new(PartId.new("rod-$i")?, Mesh.of(rod.moved(cad.Affine.shift(cad.v3((i % 16).to_f64() * 3.0, (i / 16).to_f64() * 3.0, 0.0)))?)?)) }
     check_apart(rods, 60_000)?
     assert kind(try check_apart(rods, 10_000)) == .Some(.TooLarge)
     // a ring around a peg has to be compared, as no plane is between them
@@ -548,11 +546,6 @@ test "bodies that are easy to tell apart cost little, and the work has a limit" 
     assert kind(try check_apart(both, 100)) == .Some(.TooLarge)
     let wide = pair(ring, cad.cylinder(5.5, 5.0)?)?
     assert kind(try check_apart(wide)) == .Some(.Overlap)
-}
-fn mesh_of(s: cad.Solid) -> Mesh fails { Error } {
-    let c = s.corners()
-    let triangles: Vec<[u32; 3]> = [[c[3 * t].to_u32(), c[3 * t + 1].to_u32(), c[3 * t + 2].to_u32()] for t in 0..(c.len() / 3)]
-    Mesh.new(s.points(), triangles)?
 }
 
 test "slots, names and colors of filaments are checked" {

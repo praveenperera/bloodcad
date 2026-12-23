@@ -34,17 +34,10 @@ test "a box and its lid become files" {
     }
 }
 
-/// A solid as `print` takes it
-priv fn printed(solid: cad.Solid) -> print.Mesh fails { print.Error } {
-    let c = solid.corners()
-    let triangles: Vec<[u32; 3]> = [[c[3 * i].to_u32(), c[3 * i + 1].to_u32(), c[3 * i + 2].to_u32()] for i in 0..c.len() / 3]
-    print.Mesh.new(solid.points(), triangles)?
-}
-
 test "a sign of two bodies has two filaments" {
-    let plate = printed(cad.box(40.0, 20.0, 2.0)?)?
+    let plate = print.Mesh.of(cad.box(40.0, 20.0, 2.0)?)?
     // the letters stand on the plate
-    let letters = printed(cad.box(10.0, 5.0, 1.0, .Corner(cad.v3(5.0, 5.0, 2.0)))?)?
+    let letters = print.Mesh.of(cad.box(10.0, 5.0, 1.0, .Corner(cad.v3(5.0, 5.0, 2.0)))?)?
     let white = print.Material.new(1, .Some("White PLA"), .Some(cad.Color.hex("#F0F0F0")?))?
     let red = print.Material.new(2, .Some("Red PLA"), .Some(cad.Color.hex("#C01020")?))?
     let bodies: Vec<print.Body> = [
@@ -83,8 +76,8 @@ test "a handle has a soft pad in a second filament" {
     let share = soft.inlay.volume() / (3.0 * pad.area() + 1.2 * (pad.offset(1.0)?.area() - pad.area()))
     assert share > 0.85 && share < 1.05
     let bodies: Vec<print.Body> = [
-        print.Body.new(print.PartId.new("body")?, printed(soft.body)?, .Some(print.Material.new(1, .Some("PETG"))?)),
-        print.Body.new(print.PartId.new("pad")?, printed(soft.inlay)?, .Some(print.Material.new(2, .Some("TPU"))?)),
+        print.Body.new(print.PartId.new("body")?, print.Mesh.of(soft.body)?, .Some(print.Material.new(1, .Some("PETG"))?)),
+        print.Body.new(print.PartId.new("pad")?, print.Mesh.of(soft.inlay)?, .Some(print.Material.new(2, .Some("TPU"))?)),
     ]
     // `print` finds no space that both take up
     let part = print.Part.of_bodies(print.PartId.new("handle")?, bodies, print.STILL, print.STILL)?
