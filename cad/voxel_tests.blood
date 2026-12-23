@@ -589,6 +589,12 @@ test "a small tool that only touches the part is no lost body" {
         // it counts as soon as it reaches in
         let inside = try voxel_cut(part, box(0.7, 0.7, 0.7, .Corner(v3(7.5, 4.0, 4.0)))?, Sampling.cell(0.5)?)
         assert inside.err() == .Some(.TooThin)
+        // beside an edge the box around a slanted face reaches in, but the face does not
+        let turned = box(0.7, 0.7, 0.7, .Center(ORIGIN))?.moved(Affine.turn_z(45.0))?
+        let beside = voxel_cut(part, turned.moved(Affine.shift(v3(8.3, 8.3, 4.0)))?, Sampling.cell(0.5)?)?
+        assert (beside.volume() / 512.0 - 1.0).abs() < 0.02
+        let over = try voxel_cut(part, turned.moved(Affine.shift(v3(8.2, 8.2, 4.0)))?, Sampling.cell(0.5)?)
+        assert over.err() == .Some(.TooThin)
     }
 }
 

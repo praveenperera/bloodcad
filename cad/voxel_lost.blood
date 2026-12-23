@@ -58,10 +58,10 @@ fn VoxelGrid.bounds(g: VoxelGrid) -> Bounds { Bounds { low: g.first, high: g.pla
 fn surfaces_apart(points: [V3], corners: [u64]) -> (Vec<u32>, Vec<f64>) {
     let root = Vec.from_fn<u32>(points.len()) { p => p.to_u32() }
     for h in 0..corners.len() {
-        let (a, b) = (root_of(mut root, corners[h]), root_of(mut root, corners[after(h)]))
+        let (a, b) = (short_root_of(mut root, corners[h]), short_root_of(mut root, corners[after(h)]))
         if a < b { root[b] = a.to_u32() } else if b < a { root[a] = b.to_u32() }
     }
-    for p in 0..points.len() { root[p] = root_of(mut root, p).to_u32() }
+    for p in 0..points.len() { root[p] = short_root_of(mut root, p).to_u32() }
     let volume: Vec<f64> = Vec.filled(points.len(), 0.0)
     for t in 0..(corners.len() / 3) {
         let k = root[corners[3 * t]].to_u64()
@@ -73,7 +73,8 @@ fn surfaces_apart(points: [V3], corners: [u64]) -> (Vec<u32>, Vec<f64>) {
     (root, volume)
 }
 
-fn root_of(mut root: Vec<u32>, p: u64) -> u64 {
+/// Shortens the way to the root for the next search
+fn short_root_of(mut root: Vec<u32>, p: u64) -> u64 {
     let at = p
     while root[at].to_u64() != at {
         root[at] = root[root[at].to_u64()]
@@ -98,7 +99,7 @@ fn Facets.has_speck(f: Facets, points: [V3], corners: [u64], cell: f64, within: 
         let (a, b, c) = (points[corners[3 * t]], points[corners[3 * t + 1]], points[corners[3 * t + 2]])
         let k = root[corners[3 * t]].to_u64()
         let size = volume[k].abs()
-        if looked[k] || size >= pointed || size < 1e-9 * small || !near.touches(Bounds.of([a, b, c])) { continue }
+        if looked[k] || size >= pointed || size < 1e-9 * small || !near.meets([a, b, c]) { continue }
         let n = b.minus(a).cross(c.minus(a))
         if n.len() == 0.0 { continue }
         looked[k] = true
@@ -393,6 +394,29 @@ fn Facets.normal(f: Facets, t: u64) -> V3 {
 }
 
 fn Bounds.has(b: Bounds, p: V3) -> bool { b.touches(Bounds { low: p, high: p }) }
+
+/// Whether some of a triangle lies in the box
+fn Bounds.meets(b: Bounds, triangle: [V3; 3]) -> bool {
+    if !b.touches(Bounds.of(triangle)) { return false }
+    // each side of the box cuts away what lies beyond it
+    let left: Vec<V3> = []
+    for p in triangle { left.push(p) }
+    for d in 0..3u64 {
+        for (at, out) in [(b.low.part(d), -1.0f64), (b.high.part(d), 1.0f64)] {
+            let kept: Vec<V3> = []
+            for k in 0..left.len() {
+                let (p, q) = (left[k], left[(k + 1) % left.len()])
+                let (over_p, over_q) = ((p.part(d) - at) * out, (q.part(d) - at) * out)
+                if over_p <= 0.0 { kept.push(p) }
+                if (over_p < 0.0 && over_q > 0.0) || (over_p > 0.0 && over_q < 0.0) {
+                    kept.push(p.plus(q.minus(p).times(over_p / (over_p - over_q))))
+                }
+            }
+            left = move kept
+        }
+    }
+    left.len() > 0
+}
 
 /// Which rows of points can lie in a box, as the first one and the end. The rows cover a height above
 /// `from` in direction `up` evenly. A triangle may be far larger than the box
