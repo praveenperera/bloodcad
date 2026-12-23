@@ -4,7 +4,7 @@ namespace kit
 ///
 /// `list` shows the dimensions, `check` builds and checks, and `export` also writes the files. The status is
 /// 0 when all is well, 1 when a check failed or a file could not be written, and 2 when the input is wrong
-pub fn run<M: Model>(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError } {
+pub fn run<M: Model>(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.tasks.Tasks, Builder } fails { std.sys.IoError } {
     let json = args.to_vec().contains("--json")
     let problems: Vec<Error> = try {
         return obey<M>(Command.parse(args)?, json)?
@@ -25,7 +25,7 @@ pub fn run<M: Model>(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.t
     if input { 2 } else { 1 }
 }
 
-fn obey<M: Model>(move command: Command, json: bool) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.tasks.Tasks }
+fn obey<M: Model>(move command: Command, json: bool) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.tasks.Tasks, Builder }
 fails { Error, Problems, std.sys.IoError } {
     let declared = Declared.of<M>()?
     if !is_name(M.id()) { fail problem(.BadModel, quoted(M.id()), "the id of a model has lowercase letters, digits and single dashes, and starts with a letter") }
@@ -39,12 +39,14 @@ fails { Error, Problems, std.sys.IoError } {
     }
     let sheet = if values.file is .Some(path) { Sheet.read(path)? } else { NO_SHEET }
     let printer = if values.printer is .Some(path) { Printer.read(path)? } else { Printer.unmeasured() }
+    let choices = declared.choices(M.id(), values, sheet)?
+    let files = declared.read_files<M>()?
     let all: Vec<Made> = []
     // every variant is built and checked before the first file is written
-    for choice in declared.choices(M.id(), values, sheet)? {
+    for choice in choices {
         // parts stay on the plates of the files that this run replaces
         let before = if folder is .Some(folder) { earlier_order(folder_of(folder, choice.variant))? } else { Order.of([]) }
-        all.push(make_choice<M>(declared, choice, printer, before.parts) catch { Error { kind, subject, reason } => fail in_variant(Error { kind, subject, reason }, choice.variant) })
+        all.push(make_choice<M>(declared, choice, printer, files, before.parts) catch { Error { kind, subject, reason } => fail in_variant(Error { kind, subject, reason }, choice.variant) })
     }
     if !json { std.sys.Stdio.write_out(printer.line())? }
     if !json { for m in all { std.sys.Stdio.write_out(m.text(M.id()))? } }

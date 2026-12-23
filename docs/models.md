@@ -87,8 +87,11 @@ impl kit.Model for Sizes {
             fit: d.fit("fit", .{ default: .Sliding, about: "how tight the lid sits in the box" }),
         }
     }
+}
 
-    fn build(s: Sizes, printer: kit.Printer) -> kit.Design fails { kit.Error, cad.ShapeError } {
+layer Build: kit.Builder {
+    fn build(chosen: kit.Chosen, printer: kit.Printer) -> kit.Design fails { kit.Error, cad.ShapeError } {
+        let s = chosen.read<Sizes>()?
         let (w, d, h, t) = (s.width, s.depth, s.height, s.wall)
         // on every side, as the printer in use needs it
         let gap = printer.gap(s.fit)
@@ -113,12 +116,13 @@ fn block(width: f64, depth: f64, height: f64, z: f64) -> cad.Solid fails { cad.S
 }
 
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError } {
-    provide { std.tasks.PoolTasks } { kit.run<Sizes>(std.os.args())? }
+    provide { std.tasks.PoolTasks, Build } { kit.run<Sizes>(std.os.args())? }
 }
 ```
 
-Rename `Sizes` and `block` as you like. `read` and `build` keep their names and signatures, and `fails` must be
-exactly as it is here.
+Rename `Sizes`, `Build` and `block` as you like. `read` declares the dimensions. The layer has `build`, which makes the
+parts, and `main` and each test name the layer beside `std.tasks.PoolTasks`. Both functions keep their names and what they
+take and give. Only the list after `fails` in `build` is yours, as [the next section](#steps-that-fail) says.
 
 Solids come from the package `cad`, in millimeters and degrees:
 
@@ -130,7 +134,7 @@ Solids come from the package `cad`, in millimeters and degrees:
 | `cad.sphere(radius)?`, `cad.torus(ring_radius, tube_radius)?` | Around the origin |
 | `cad.extrude(profile, height)?` | Raises an outline. `examples/bracket/` draws one |
 | `cad.union(a, b)?`, `cad.cut(a, b)?`, `cad.intersect(a, b)?` | Joins, takes `b` out of `a`, or keeps what both share |
-| `cad.chamfer(solid, edges, .Even(size))`, `cad.fillet(solid, edges, radius)` | Breaks or rounds edges, where `solid.edges_at([at])` picks the edge that passes the point `at`. They fail with `cad.FeatureError`, like everything in [features.md](features.md) |
+| `cad.chamfer(solid, edges, .Even(size))`, `cad.fillet(solid, edges, radius)` | Breaks or rounds edges, where `solid.edges_at([at])` picks the edge that passes the point `at`. [features.md](features.md) has more of this kind |
 | `solid.moved(cad.Affine.shift(cad.v3(x, y, z)))?` | Moves, turns or mirrors |
 
 A cylinder and a cone take a last input `.{ at: cad.v3(x, y, z), axis: cad.X_AXIS, centered: true }`, where you may leave
@@ -173,14 +177,68 @@ Two rules for shapes:
 - Curves are flat facets on the inside of the true curve, within 0.01 mm. Two round surfaces of the same size can
   leave tiny ledges between their facets, so start a countersink a little inside of its hole.
 
-If you call a step that fails with another kind of error, such as `cad.SketchError` or `cad.FeatureError`, turn it
-into one that `build` may give:
+## Steps that fail
+
+A `?` hands the error of a step on, and `kit` then refuses the run. List the kinds of errors that `build` meets after
+its `fails`. Every error of `cad` that a shape can have may stand there, such as `cad.ShapeError`, `cad.DrawingError`,
+`cad.SketchError`, `cad.FeatureError`, `cad.GearError`, `cad.FontError` or `cad.ImportError`. If one is missing, the
+compiler names it.
+
+The user sees the name of the error. `kit` also puts each changed dimension back to its default to find the one that
+breaks the shape, and says so:
+
+```
+error: mybox: a step gave no shape: cad.FeatureError.TooLarge. It works with radius at its default, 3 mm
+```
+
+When a message of your own would help more, catch that error, name the step with `kit.no_shape`, and let all others
+go on with `_ => ?`. This layer of `models/nameplate/main.blood` does it:
 
 ```blood
-let solved = sketch.solve() catch { e => fail kit.no_shape("sketch", "$e") }
-let edges = leg.edges_at([cad.v3(5.0, 0.0, 0.0)]) catch { e => fail kit.no_shape("leg", "$e") }
-leg = cad.chamfer(leg, edges, .Even(1.0)) catch { e => fail kit.no_shape("leg", "$e") }
+layer Build: kit.Builder {
+    fn build(chosen: kit.Chosen, printer: kit.Printer) -> kit.Design
+    fails { kit.Error, cad.ShapeError, cad.FontError, cad.TextError } {
+        let p = chosen.read<Plate>()?
+        // this message helps more than the bare error. The other errors go on as they are
+        let words = letters(p.font, p.size) catch {
+            cad.FontError.NotAFont => fail kit.no_shape("letters", "the file is not a TTF or OTF font")
+            _ => ?
+        }
+        let (low, high) = words.bounds()
+        let outline = cad.Loop.rounded_rectangle(high.x - low.x + 2.0 * MARGIN, high.y - low.y + 2.0 * MARGIN, 3.0)?
+        let plate = cad.extrude(cad.Profile.new(outline)?, THICK)?
+        // the letters start inside of the plate, so that both become one body
+        let raised = words.extrude(p.raise + THICK / 2.0)?.moved(cad.Affine.shift(cad.v3(0.0, 0.0, THICK / 2.0)))?
+        let design = kit.Design.new(printer)
+        let _ = design.part("plate", cad.union(plate, raised)?)?
+        design
+    }
+}
 ```
+
+A step that fails in only one way needs no list: `catch { e => fail kit.no_shape("sketch", "$e") }`.
+
+For lattices, infill and other work on several threads, write `layer Build: kit.Builder needs { std.tasks.Tasks }`.
+
+## Files that a model needs
+
+A font, an outline or another part comes from a file that `read` asks for. This is how the nameplate does it:
+
+```blood
+/// From the folder of this model
+const FONT: str = "../../fonts/inter/Inter-Bold-subset.ttf"
+```
+
+| Where | What to write |
+| --- | --- |
+| In the struct | `font: kit.File` |
+| In `impl kit.Model` | `fn folder() -> str { "models/nameplate" }`, the folder of the model, seen from where you run the program |
+| In `read` | `font: d.file(FONT)`, always, whatever the dimensions are |
+| In `build` | `p.font.bytes()`, for `cad.Font.parse`, `cad.read_dxf` or `files.read_svg` |
+
+`kit` reads every file once, before it builds anything. A file that is missing or cannot be read stops the run with
+status 2. `list` shows where they have to be, and the report has the SHA-256 of each, so it changes with the file even when the
+shape does not. `build` itself has no access to files.
 
 ## Dimensions
 
@@ -209,9 +267,6 @@ if walls >= s.width {
     fail kit.bad_combination("wall", "both walls take ${std.text.fmt_f64_fixed(walls, 1)} mm, and the box is only ${s.width} mm wide")
 }
 ```
-
-When a step of `cad` fails, `kit` puts each changed dimension back to its default to find the one that breaks
-the shape, and says so.
 
 ## Parts
 
@@ -346,6 +401,7 @@ file names in each.
   "model": "mybox",
   "result": "passed",
   "printer": { "name": null, "values": [{ "name": "fits_mm.sliding", "value": 0.2, "from": "default" }] },
+  "files": [],
   "variants": [
     {
       "name": null,
@@ -368,6 +424,7 @@ file names in each.
   a `kind`, a `subject` such as the dimension, and a `reason`.
 - `outcome` is `passed`, `warning` or `failed`. `measured` is null when there is no number.
 - `name` of a variant is null when the values come from no variant.
+- `files` has the `path`, `sha256` and size in `bytes` of each file that the model needs.
 - `printer` lists every value of the printer, `from` a `profile` or a `default` that nobody has measured. `fit` is null
   for a clearance in millimeters.
 
@@ -398,7 +455,7 @@ another one, from `kit.Printer.parse(text)?`. The starter ends with one:
 
 ```blood
 test "the box and its lid have exact volumes and fit" {
-    provide { std.tasks.PoolTasks } {
+    provide { std.tasks.PoolTasks, Build } {
         let made = kit.make<Sizes>(["width=80"])?
         assert made.passed()
         let parts = made.parts()
@@ -407,7 +464,8 @@ test "the box and its lid have exact volumes and fit" {
 }
 ```
 
-`blood test mybox` runs it. Each of `made.parts()` has `id`, `plate`, `size` (with `.x`, `.y` and `.z`, the way it prints),
+`blood test mybox` runs it. A model with files gets them as a third input, from `kit.files_of<Sizes>()?` with `std.sys.Host`
+in the `provide`, or from `kit.File.new(path, bytes)`. Each of `made.parts()` has `id`, `plate`, `size` (with `.x`, `.y` and `.z`, the way it prints),
 `volume` and `triangles`. `made.checks()` has every check. Facets make round parts a little smaller than the exact
 formula, so compare those within a tolerance such as 0.5 percent.
 
@@ -427,6 +485,6 @@ In `mybox/package.blood`, the paths become `../bloodcad/cad` and `../bloodcad/ki
 
 - The checks look at shapes. They know nothing about strength, wall thickness, or whether a gap fits after printing.
   For that, measure your printer with [the calibration plate](printers.md).
-- Dimensions are numbers and switches. There are none for text or for a choice from a list.
+- Dimensions are numbers and switches. There are none for text, for a file or for a choice from a list.
 - The layout puts no part inside the outline of another one. Use `spot` to nest parts closer.
 - A check that fails leaves no pictures, since nothing is written then.

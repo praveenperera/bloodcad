@@ -18,6 +18,7 @@ pub struct Made {
     priv specs: Vec<Spec>
     priv values: Map<str, Value>
     priv printer: Printer
+    priv files: Vec<FileEntry>
     /// By plate, in the order of the files. Also there when a check failed, since that is when somebody looks
     priv pieces: Vec<Laid>
     priv verdict: Verdict
@@ -41,19 +42,24 @@ pub fn Made.parts(m: Made) -> Vec<PartFact> {
 }
 
 /// Builds and checks a model in a test, with values such as `width=80`
-pub fn make<M: Model>(values: [str], printer: Printer = Printer.unmeasured()) -> Made needs { std.tasks.Tasks } fails { Error, Problems } {
+///
+/// A model that needs files gets them from `files`, as `files_of<M>()?` or `File.new` give them
+pub fn make<M: Model>(values: [str], printer: Printer = Printer.unmeasured(), files: Vec<File> = []) -> Made needs { std.tasks.Tasks, Builder } fails { Error, Problems } {
     let args: Vec<str> = ["check"]
     for v in values { args.push(v.clone()) }
     let .Check(source) = Command.parse(args)? else { fail problem(.Usage, "values", "these are not values") }
     if source.file.is_some() || source.only.is_some() || source.printer.is_some() { fail problem(.Usage, "values", "a test gives values such as width=80") }
     let declared = Declared.of<M>()?
+    for path in declared.wanted {
+        if !files.any({ f => f.path == path }) { fail problem(.ModelFile, path, "the model needs this file. Give `make` the files from `kit.files_of`, or some of your own") }
+    }
     // without a file there is one choice
     let choices = declared.choices(M.id(), source, NO_SHEET)?
-    make_choice<M>(declared, choices[0], printer, [])?
+    make_choice<M>(declared, choices[0], printer, files, [])?
 }
 
-fn make_choice<M: Model>(declared: Declared, choice: Choice, printer: Printer, before: [OrderedPart]) -> Made needs { std.tasks.Tasks } fails { Error } {
-    let design = shaped<M>(declared, choice.values, printer)?
+fn make_choice<M: Model>(declared: Declared, choice: Choice, printer: Printer, files: [File], before: [OrderedPart]) -> Made needs { std.tasks.Tasks, Builder } fails { Error } {
+    let design = shaped<M>(declared, choice.values, printer, files)?
     let plates = design.plates(before)?
     let pieces: Vec<Laid> = []
     for plate in plates { for l in plate { pieces.push(l.clone()) } }
@@ -61,34 +67,37 @@ fn make_choice<M: Model>(declared: Declared, choice: Choice, printer: Printer, b
         Error { kind, subject, reason } => fail Error { kind, subject, reason }
         e => fail problem(.NoShape, M.id(), "a check could not move or compare the parts: ${why(e)}")
     }
-    Made { variant: choice.variant.clone(), specs: declared.specs.clone(), values: choice.values.clone(), printer: printer.clone(), pieces, verdict }
+    Made { variant: choice.variant.clone(), specs: declared.specs.clone(), values: choice.values.clone(), printer: printer.clone(), files: [f.entry() for f in files], pieces, verdict }
 }
 
 /// Builds the parts. When a shape fails, looks for the value that breaks it
-fn shaped<M: Model>(declared: Declared, values: Map<str, Value>, printer: Printer) -> Design fails { Error } {
-    let model = declared.fill<M>(values)?
-    model.build(printer) catch {
-        Error { kind, subject, reason } => {
-            let hint = if kind == .NoShape { ". ${declared.blame<M>(values, printer)?}" } else { "" }
-            fail Error { kind, subject, reason: "$reason$hint" }
-        }
-        e => fail problem(.NoShape, M.id(), "a step gave no solid: ${why(e)}. ${declared.blame<M>(values, printer)?}")
+fn shaped<M: Model>(declared: Declared, values: Map<str, Value>, printer: Printer, files: [File]) -> Design needs { Builder } fails { Error } {
+    // a layer without dimensions may never ask for them, and a list that changes is wrong all the same
+    let _ = declared.fill<M>(values, files)?
+    let failed = match attempt(Chosen { declared: declared.clone(), values: values.clone(), files: files.to_vec() }, printer) {
+        .Built(design) => return design
+        .Refused(e) => e
+        .Stopped(name) => problem(.NoShape, M.id(), "a step gave no shape: $name")
     }
+    if failed.kind != .NoShape { fail failed }
+    fail problem(.NoShape, failed.subject, "${failed.reason}. ${declared.blame(values, printer, files)}")
 }
 
 /// Says which changed values break the model, by trying each one at its default
-fn Declared.blame<M: Model>(declared: Declared, values: Map<str, Value>, printer: Printer) -> str fails { Error } {
+fn Declared.blame(declared: Declared, values: Map<str, Value>, printer: Printer, files: [File]) -> str needs { Builder } {
     let changed = [s.clone() for s in declared.specs if (values.lookup(s.name) ?? s.range.default()) != s.range.default()]
     let blamed: Vec<str> = []
     for s in changed {
         let others = values.clone()
         others.insert(s.name.clone(), s.range.default())
-        let works: Option<Design> = try declared.fill<M>(others)?.build(printer)
-        if works.is_some() { blamed.push("${s.name} at its default, ${s.range.show(s.range.default())}") }
+        if attempt(Chosen { declared: declared.clone(), values: others, files: files.to_vec() }, printer) is .Built(_) { blamed.push("${s.name} at its default, ${s.range.show(s.range.default())}") }
     }
-    if !blamed.is_empty() { "It works with ${std.text.join(blamed, ", or with ")}" }
-        else if changed.is_empty() { "All dimensions have their defaults, so the model is wrong" }
-        else { "Several of the changed dimensions do not go together: ${std.text.join([s.name.clone() for s in changed], ", ")}" }
+    if !blamed.is_empty() { return "It works with ${std.text.join(blamed, ", or with ")}" }
+    let wrong = if files.is_empty() { "the model is wrong" } else { "the model is wrong, or a file that it needs: ${std.text.join([f.path.clone() for f in files], ", ")}" }
+    if changed.is_empty() { return "All dimensions have their defaults, so $wrong" }
+    if attempt(Chosen { declared: declared.clone(), values: Map.new(), files: files.to_vec() }, printer) is .Built(_) {
+        "Several of the changed dimensions do not go together: ${std.text.join([s.name.clone() for s in changed], ", ")}"
+    } else { "It fails with all dimensions at their defaults too, so $wrong" }
 }
 
 fn why(e: cad.ShapeError) -> str { "cad.$e" }

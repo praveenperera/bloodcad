@@ -26,7 +26,8 @@ let light = part.infilled(gyroid, 1.2, cad.Sampling.cell(0.5)?)?
 Prefer the plain Booleans for ordinary parts. They keep edges sharp.
 
 These steps run on all processor cores, so a program provides
-`std.tasks.PoolTasks` around them.
+`std.tasks.PoolTasks` around them. In a model of `kit`, write
+`layer Build: kit.Builder needs { std.tasks.Tasks }`, as [models.md](models.md) says.
 
 ## How exact it is
 
