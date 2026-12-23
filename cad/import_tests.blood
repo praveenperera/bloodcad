@@ -72,3 +72,35 @@ test "a wall without thickness is refused, and a thin one is not" {
     assert near(least_depth(v3(0.06, 0.06, 0.06), v3(1.0, 1.0, 1.0)), 0.06 * std.f64.sqrt(3.0), 1e-12)
     assert near(least_depth(v3(0.06, 0.0, 0.0), v3(0.0, 0.0, 5.0)), 5.0 * SPECK, 1e-12)
 }
+
+/// A cube of 10 mm around the origin, whose side at x = 5 may be far out, with cavities
+fn block_with(cavities: [Solid], end: f64) -> Vec<[V3; 3]> fails { ShapeError } {
+    let out = loose([cube(10.0, 0.0, 0.0, 0.0)?])
+    for i in 0..out.len() { for k in 0..3 { if out[i][k].x > 0.0 { out[i][k] = v3(end, out[i][k].y, out[i][k].z) } } }
+    for t in turned_over(loose(cavities)) { out.push(t) }
+    out
+}
+
+test "a far end or a far body does not change the verdict near the origin" {
+    // the steps at 524 m are 0.06 mm
+    let far = v3(524_288.0, 0.0, 0.0)
+    let stranger = loose([cube(1.0, far.x, 0.0, 0.0)?])
+    // two cavities that go 0.03 mm into each other
+    let crossed = [cube(4.0, -2.0, 0.0, 0.0)?, cube(2.0, 0.97, 0.0, 0.0)?]
+    // a wall of 0.03 mm at x = -5
+    let thin = [cube(4.0, -2.97, 0.0, 0.0)?]
+    for end in [5.0f64, far.x] {
+        let (bad, good) = (block_with(crossed, end)?, block_with(thin, end)?)
+        assert bodies_refused(bad) == .Some(ImportError.CrossesItself)
+        assert import_mesh(good)?.to_solids()?.len() == 1
+        for t in stranger {
+            bad.push(t)
+            good.push(t)
+        }
+        assert bodies_refused(bad) == .Some(ImportError.CrossesItself)
+        assert import_mesh(good)?.to_solids()?.len() == 2
+    }
+    // out there a wall of 0.03 mm is thinner than one step, so it may be gone
+    let there: Vec<[V3; 3]> = [[t[0].plus(far), t[1].plus(far), t[2].plus(far)] for t in block_with(thin, 5.0)?]
+    assert bodies_refused(there) == .Some(ImportError.CrossesItself)
+}

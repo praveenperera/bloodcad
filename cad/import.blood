@@ -233,11 +233,14 @@ fn Solid.part_of(s: Solid, triangles: [u64]) -> Solid {
 /// `surface` numbers the outside and the cavities, for each triangle. Where two of them lie on each other,
 /// the wall between them has no thickness. One surface may touch itself, as the gap there may be what
 /// has no thickness. Crossings less deep than a speck do not count. Far out along an axis the steps
-/// of 32-bit coordinates are coarser that way and do not count either, unlike in `Solid.is_tangled`
+/// of 32-bit coordinates are coarser that way and do not count either, unlike in `Solid.is_tangled`.
+/// Each pair has the steps of its own corners, so a far end does not hide a fault near the origin
 fn Solid.crosses_itself(s: Solid, surface: [u64]) -> bool {
-    let b = s.bounds()
-    let blur = v3(b.low.x.abs().max(b.high.x.abs()), b.low.y.abs().max(b.high.y.abs()), b.low.z.abs().max(b.high.z.abs())).times(1.0 / 8_388_608.0)
-    let tree = s.tree(SPECK.max(blur.x).max(blur.y).max(blur.z))
+    let steps = Vec.from_fn<V3>(s.triangle_count()) { t => steps_at([s.corner(3 * t), s.corner(3 * t + 1), s.corner(3 * t + 2)]) }
+    // two boxes that grow by their own steps meet wherever the coarser one counts
+    let tree = BoxTree.new(Vec.from_fn<Bounds>(s.triangle_count()) { t =>
+        Bounds.of([s.corner(3 * t), s.corner(3 * t + 1), s.corner(3 * t + 2)]).grown(SPECK.max(steps[t].x).max(steps[t].y).max(steps[t].z))
+    })
     let stack: Vec<u64> = []
     let near: Vec<u64> = []
     for t in 0..s.triangle_count() {
@@ -247,6 +250,7 @@ fn Solid.crosses_itself(s: Solid, surface: [u64]) -> bool {
         for f in near {
             if f == t { continue }
             let q = [s.corner(3 * f), s.corner(3 * f + 1), s.corner(3 * f + 2)]
+            let blur = coarser(steps[t], steps[f])
             if runs_through(p, q, blur) || surface[f] != surface[t] && lies_on(p, q, blur) { return true }
         }
         for h in (3 * t)..(3 * t + 3) {
@@ -254,11 +258,22 @@ fn Solid.crosses_itself(s: Solid, surface: [u64]) -> bool {
             // the far corner of the neighbor lies on this triangle, facing the other way
             let n = p[1].minus(p[0]).cross(p[2].minus(p[0]))
             let tip = s.corner(before(g))
+            let blur = coarser(steps[t], steps[g / 3])
             if n.dot(s.normal(g / 3)) < 0.0 && tip.minus(p[0]).dot(n).abs() <= least_depth(blur, n) { return true }
         }
     }
     false
 }
+
+/// The largest step between 32-bit numbers along each axis at some corners
+fn steps_at(corners: [V3; 3]) -> V3 {
+    let far = v3(0.0, 0.0, 0.0)
+    for p in corners { far = coarser(far, v3(p.x.abs(), p.y.abs(), p.z.abs())) }
+    // a 32-bit number has 23 bits after the first
+    far.times(1.0 / 8_388_608.0)
+}
+
+fn coarser(a: V3, b: V3) -> V3 { v3(a.x.max(b.x), a.y.max(b.y), a.z.max(b.z)) }
 
 /// The least depth along `n` that counts, times the length of `n`. `blur` is the rounding along each axis,
 /// and the three hardly ever add up in full
