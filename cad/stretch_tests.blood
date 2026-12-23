@@ -89,6 +89,18 @@ test "one face moves with the rounds at its end" {
     assert (try stretch_face(part, end_at(other, 20.0)?.chosen(), 1.0)).err() == .Some(.Shape(.WrongSolid))
 }
 
+test "the first facets of a fine round are not straight" {
+    // facets of 0.4 degrees, 2 thousandths of a millimeter wide, on 19.4 mm of straight wall
+    let part = extrude(Profile.new(Loop.rounded_rectangle(20.0, 18.0, 0.3)?)?, 4.0, Tolerance.new(0.002, 0.4)?)?.named("part")?
+    let end = part.choose_named(feature("part").side(2, 8))?
+    assert (try stretch_face(part, end, -19.401)).err() == .Some(.TooLarge)
+    assert (try stretch(part, Plane.named(.Yz, 9.701)?, 5.0)).err() == .Some(.NotFlat)
+    assert (try stretch(part, Plane.named(.Yz, 9.701)?, -5.0)).err() == .Some(.NotFlat)
+    let made = stretch_face(part, end, -19.4)?
+    assert near(made.bounds().size().x, 0.6, 1e-9)
+    for side in [1u64, 3, 5, 7] { let round = feature("part").side(side, 8); assert near(made.choose_area(round)?, part.choose_area(round)?, 1e-9) }
+}
+
 test "holes behind a moved face stay, however close they are" {
     let plate = box(20.0, 18.0, 4.0)?.named("plate")?
     let part = cut(cut(plate, cylinder(2.0, 8.0, .{ at: v3(5.0, 9.0, -2.0) })?.named("first")?)?, cylinder(1.0, 8.0, .{ at: v3(18.5, 9.0, -2.0) })?.named("second")?)?
