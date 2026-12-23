@@ -220,6 +220,22 @@ fn attempt(chosen: Chosen, printer: Printer) -> Attempt needs { Builder } {
         cad.ImplicitError.Nothing => .Stopped(told(cad.ImplicitError.Nothing))
         cad.ImplicitError.EmptyMesh => .Stopped(told(cad.ImplicitError.EmptyMesh))
         cad.ImplicitError.Tangled => .Stopped(told(cad.ImplicitError.Tangled))
+        cad.FreeformError.Shape(e) => .Stopped(told(cad.FreeformError.Shape(e)))
+        cad.FreeformError.Uneven => .Stopped(told(cad.FreeformError.Uneven))
+        cad.FreeformError.Doubled => .Stopped(told(cad.FreeformError.Doubled))
+        cad.FreeformError.TooFine => .Stopped(told(cad.FreeformError.TooFine))
+        cad.FreeformError.BadDegree => .Stopped(told(cad.FreeformError.BadDegree))
+        cad.FreeformError.BadKnots => .Stopped(told(cad.FreeformError.BadKnots))
+        cad.FreeformError.BadWeight => .Stopped(told(cad.FreeformError.BadWeight))
+        cad.FreeformError.BadSize => .Stopped(told(cad.FreeformError.BadSize))
+        cad.FreeformError.Overlaps => .Stopped(told(cad.FreeformError.Overlaps))
+        cad.FreeformError.NotClosed => .Stopped(told(cad.FreeformError.NotClosed))
+        cad.FreeformError.Pinched { x, y, z } => .Stopped(told(cad.FreeformError.Pinched { x, y, z }))
+        cad.FreeformError.Creased { x, y, z } => .Stopped(told(cad.FreeformError.Creased { x, y, z }))
+        cad.FreeformError.Crosses { x, y, z } => .Stopped(told(cad.FreeformError.Crosses { x, y, z }))
+        cad.FreeformError.Overhang { x, y, z } => .Stopped(told(cad.FreeformError.Overhang { x, y, z }))
+        cad.FreeformError.BelowFloor { x, y, z } => .Stopped(told(cad.FreeformError.BelowFloor { x, y, z }))
+        cad.FreeformError.TooThick { x, y, z, radius } => .Stopped(told(cad.FreeformError.TooThick { x, y, z, radius }))
     }
 }
 
