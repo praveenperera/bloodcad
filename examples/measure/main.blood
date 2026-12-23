@@ -26,6 +26,15 @@ fn facts(s: cad.Solid) -> str fails { cad.InspectError } {
     out
 }
 
+/// How two parts stand to each other. A distance alone cannot tell, since a part inside of another has one too
+fn between(found: cad.Interference) -> str {
+    match found {
+        .Clear { closest } | .Tight { closest } => "distance: ${short(closest.distance)} mm from ${place(closest.first)} to ${place(closest.second)}\n"
+        .Touching { at } => "distance: 0 mm, they touch at ${place(at)}\n"
+        .Overlapping { volume } => "distance: none, they share ${short(volume)} mm3 of material\n"
+    }
+}
+
 /// The solid in a file, or what is wrong with it
 fn load(path: str) -> Result<cad.Solid, str> needs { std.sys.Fs } {
     let bytes = match (try std.sys.Fs.read(path)) {
@@ -56,8 +65,10 @@ fn answer(paths: [str]) -> Result<str, str> needs { std.sys.Fs } {
         solids.push(s)
     }
     if solids.len() == 2 {
-        let c = cad.closest_points(solids[0], solids[1])
-        out.push("distance: ${short(c.distance)} mm from ${place(c.first)} to ${place(c.second)}\n")
+        match (try cad.interference(solids[0], solids[1])) {
+            .Ok(found) => out.push(between(found))
+            .Err(e) => return .Err("it is not clear whether the parts share material: $e")
+        }
     }
     .Ok(out)
 }
@@ -90,6 +101,14 @@ test "two files give sizes, walls, gaps and their distance" {
         let .Ok(told) = answer(["a.stl", "b.stl"]) else { assert false; return }
         assert told.contains("a.stl\nsize: 10 x 20 x 8 mm, from (0, 0, 0) to (10, 20, 8)\nvolume: 1100 mm3\nthinnest wall: 2 mm from (")
         assert told.contains("narrowest gap: 5 mm from (") && told.contains("distance: 4 mm from (10, ")
+        // inside of the first one, half in it, and flush with it
+        for (x, size, told) in [
+            (0.5f64, 1.0f64, "distance: none, they share 1 mm3 of material\n"), (-1.0, 2.0, "distance: none, they share 4 mm3 of material\n"),
+            (-2.0, 2.0, "distance: 0 mm, they touch at (0, "),
+        ] {
+            std.sys.Fs.write("e.stl", cad.box(size, size, size, .Corner(cad.v3(x, 1.0, 0.5)))?.to_stl()?)?
+            assert answer(["a.stl", "e.stl"]) is .Ok(text) && text.contains(told)
+        }
         assert answer(["d.stl"]) is .Err(what) && what.contains("cannot read d.stl")
         assert answer(["c.stl"]) is .Err(what) && what.contains("c.stl is no STL file: ")
     }

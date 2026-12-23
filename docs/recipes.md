@@ -86,7 +86,7 @@ build/measure out/bitstand/parts/stand.stl
 size: 109.6 x 18.95 x 25 mm, from (-54.8, -9.475, 0) to (54.8, 9.475, 25)
 ```
 
-A second file adds the distance between both. The files in `parts/` lie the way they print, so export two parts in
+A second file adds the distance between both, or how much material they share. The files in `parts/` lie the way they print, so export two parts in
 their places before you compare them, or measure in a test, as [models.md](models.md#test) shows. For other numbers, a
 program of your own reads the file. Its first argument is `std.os.args()[0]`, as the name of the program is not in
 that list. [inspect.md](inspect.md#measuring) lists what can be measured:

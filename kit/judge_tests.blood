@@ -280,3 +280,13 @@ test "a design refuses parts and gaps that make no sense" {
     let _ = d.part("third", cube, .{ plate: .Some(3) })?
     assert (try d.plates([])).is_err()
 }
+
+test "the report tells a sharp edge from a thin wall" {
+    let wedge = cad.extrude(cad.Profile.new(cad.Loop.polygon([cad.v2(0.0, 0.0), cad.v2(40.0, 0.0), cad.v2(40.0, 5.0)])?)?, 10.0)?
+    let .Some(tip) = wedge.thinnest_wall()? else { assert false; return }
+    let e = std.json.decode<WallEntry>(std.json.encode(wall_entry(tip)))?
+    assert e.is_sharp_edge && e.size_mm == 0.0 && e.at[0].abs() < 1e-3 && e.at[1].abs() < 1e-3
+    let .Some(plate) = cad.box(10.0, 10.0, 0.4)?.thinnest_wall()? else { assert false; return }
+    let e = std.json.decode<WallEntry>(std.json.encode(wall_entry(plate)))?
+    assert !e.is_sharp_edge && (e.size_mm - 0.4).abs() < 1e-6
+}
