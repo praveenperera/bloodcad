@@ -123,6 +123,37 @@ test "damaged and hostile 3MF files are refused" {
     assert threemf_refused(model_xml(bomb, "<item objectid=\"11\"/>"))? == .Some(cad.ImportError.TooMany(100_000))
 }
 
+test "names and slots have a limit, since every placed mesh repeats them" {
+    let brick = mesh_xml(cad.box(1.0, 1.0, 1.0)?)
+    let (most, more) = (std.text.repeat("n", 1000), std.text.repeat("n", 1001))
+    let item = "<item objectid=\"1\"/>"
+    let list = "<basematerials id=\"5\"><base name=\"NAME\" displaycolor=\"#102030\"/></basematerials><object id=\"1\" name=\"LABEL\" pid=\"5\" pindex=\"0\">$brick</object>"
+    let r = threemf(model_xml(list.replace("NAME", most).replace("LABEL", most), item))?
+    assert r.parts[0].material == .Some(most.clone()) && r.parts[0].name == most
+    for (a, b) in [(more.clone(), most.clone()), (most.clone(), more.clone())] {
+        assert threemf_refused(model_xml(list.replace("NAME", a).replace("LABEL", b), item))? == .Some(cad.ImportError.TooLong { bytes: 1001, most: 1000 })
+    }
+    let model = model_xml("<object id=\"1\">$brick</object>", item)
+    let mark = "<object id=\"1\"><metadata key=\"KEY\" value=\"VALUE\"/></object>"
+    assert slots(model, mark.replace("KEY", "extruder").replace("VALUE", "32"))? == [.Some(32)]
+    for (key, value, slot) in [("extruder", "33", true), ("name", more.clone(), false)] {
+        let marked = archive_of([("3D/3dmodel.model", model.clone()), ("Metadata/model_settings.config", "<config>${mark.replace("KEY", key).replace("VALUE", value)}</config>")])?
+        let e = (try read_threemf(marked)).err()
+        assert if slot { e is .Some(.BadNumber(_)) } else { e == .Some(cad.ImportError.TooLong { bytes: 1001, most: 1000 }) }
+    }
+    assert (try read_threemf(archive_of([("3D/3dmodel.model", model), (more, "")])?)).err() == .Some(cad.ImportError.BadArchive)
+}
+
+test "a long color list is read in one go" {
+    let brick = mesh_xml(cad.box(1.0, 1.0, 1.0)?)
+    let list = "<basematerials id=\"5\">"
+    // copying the list for each entry would take minutes
+    for i in 0..200_000u64 { list.push("<base name=\"m$i\" displaycolor=\"#102030\"/>") }
+    list.push("</basematerials><basematerials id=\"6\"><base name=\"last\" displaycolor=\"#405060\"/></basematerials>")
+    let r = threemf(model_xml("$list<object id=\"1\" pid=\"5\" pindex=\"199999\">$brick</object><object id=\"2\" pid=\"6\" pindex=\"0\">$brick</object>", "<item objectid=\"1\"/><item objectid=\"2\"/>"))?
+    assert [p.material.clone() for p in r.parts] == [.Some("m199999"), .Some("last")]
+}
+
 test "damaged archives are refused" {
     let good = archive_of([("3D/3dmodel.model", model_xml("", ""))])?
     assert (try read_threemf(good[0..(good.len() - 10)])).err() == .Some(cad.ImportError.BadArchive)

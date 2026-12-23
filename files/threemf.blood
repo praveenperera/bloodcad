@@ -35,6 +35,10 @@ pub fn ThreeMfPart.painted(p: ThreeMfPart) -> Vec<cad.Painted> fails { cad.Impor
 const THREEMF_PLACED: u64 = 100_000
 /// Most components inside each other
 const THREEMF_DEPTH: u64 = 64
+/// Most bytes in a name or path. Every placed mesh has its name, so a long one would fill the memory
+const THREEMF_NAME: u64 = 1000
+/// Most filaments that slicers of the Orca and Bambu family tell apart
+const THREEMF_SLOTS: u64 = 32
 /// The namespaces whose content the reader knows, or that carry no shape
 const THREEMF_KNOWN: [str; 3] = [
     "http://schemas.microsoft.com/3dmanufacturing/core/2015/02",
@@ -69,7 +73,7 @@ pub fn read_threemf(data: [u8]) -> ThreeMf fails { cad.ImportError } {
         max_inflate_bytes: cad.IMPORT_BYTES,
     }
     let archive = try { zip.Archive.from_bytes_with(data, options)? } catch { _ => fail .BadArchive }
-    for e in archive.entries() { if !threemf_safe(e.path) { fail .BadArchive } }
+    for e in archive.entries() { if e.path.len() > THREEMF_NAME || !threemf_safe(e.path) { fail .BadArchive } }
     let start = threemf_start(archive, options)?
     let models: Map<str, ThreeMfModel> = Map.new()
     let waiting: Vec<str> = [start.clone()]
@@ -204,7 +208,9 @@ fn ThreeMfModel.read(data: [u8], path: str) -> ThreeMfModel fails { cad.ImportEr
     let paints = ThreeMfPaints { places: [], of: [] }
     let known: Map<(u64, u64), u32> = Map.new()
     let refs: Vec<ThreeMfRef> = []
-    let palette: u64 = 0
+    // the color list that is open, or was the last one
+    let palette: Option<u64> = .None
+    let paints_of: Vec<ThreeMfPaint> = []
     let found = false
     loop {
         let t = match w.next()? {
@@ -269,7 +275,7 @@ fn ThreeMfModel.read(data: [u8], path: str) -> ThreeMfModel fails { cad.ImportEr
             let .Some(n) = w.count(t, "id")? else { fail .BadNumber(w.line) }
             if n == 0 { fail .BadNumber(w.line) }
             id = n
-            name = (w.text(t, "name") ?? "").trim()
+            name = w.name(t, "name")?
             solid = (w.text(t, "type") ?? "model") == "model"
             base = match w.count(t, "pid")? { .Some(pid) => .Some((pid, w.count(t, "pindex")? ?? 0)), .None => .None }
         } else if w.inside(["components", "component"]) || w.inside(["build", "item"]) {
@@ -286,17 +292,17 @@ fn ThreeMfModel.read(data: [u8], path: str) -> ThreeMfModel fails { cad.ImportEr
             if m.items.len() + refs.len() > THREEMF_PLACED { fail .TooMany(THREEMF_PLACED) }
         } else if w.inside(["resources", "colorgroup"]) || w.inside(["resources", "basematerials"]) {
             let .Some(n) = w.count(t, "id")? else { fail .BadNumber(w.line) }
-            palette = n
-            m.palettes.insert(palette, [])
+            if palette is .Some(before) { m.palettes.insert(before, paints_of.clone()) }
+            palette = .Some(n)
+            paints_of.clear()
         } else if w.inside(["colorgroup", "color"]) || w.inside(["basematerials", "base"]) {
             let text = w.text(t, if w.open[depth - 1] == "base" { "displaycolor" } else { "color" })
             let color = match text { .Some(text) => threemf_color(text, w.line)?, .None => cad.Color { red: 0, green: 0, blue: 0 } }
-            let all = m.palettes.lookup(palette) ?? []
-            all.push(ThreeMfPaint { name: (w.text(t, "name") ?? "").trim(), color })
-            m.palettes.insert(palette, all)
+            paints_of.push(ThreeMfPaint { name: w.name(t, "name")?, color })
         }
     }
     if !found { fail .BadSyntax(1) }
+    if palette is .Some(last) { m.palettes.insert(last, paints_of.clone()) }
     m
 }
 
@@ -331,12 +337,23 @@ fn threemf_names(data: [u8]) -> ThreeMfNames fails { cad.ImportError } {
     names
 }
 
+/// The text of an attribute that names something, or nothing
+fn XmlWalk.name(w: XmlWalk, t: xml.Token, key: str) -> str fails { cad.ImportError } {
+    let text = w.text(t, key) ?? ""
+    if text.len() > THREEMF_NAME { fail .TooLong { bytes: text.len(), most: THREEMF_NAME } }
+    text.trim()
+}
+
 /// The label after a line of the file, which may give its name or its filament
 fn XmlWalk.labeled(w: XmlWalk, t: xml.Token, old: ThreeMfLabel) -> ThreeMfLabel fails { cad.ImportError } {
     match w.text(t, "key") {
-        .Some("name") => ThreeMfLabel { name: (w.text(t, "value") ?? "").trim(), slot: old.slot }
+        .Some("name") => ThreeMfLabel { name: w.name(t, "value")?, slot: old.slot }
         // zero stands for the filament of the whole object
-        .Some("extruder") => ThreeMfLabel { name: old.name.clone(), slot: match w.count(t, "value")? { .Some(0) => .None, n => n } }
+        .Some("extruder") => {
+            let n = w.count(t, "value")? ?? 0
+            if n > THREEMF_SLOTS { fail .BadNumber(w.line) }
+            ThreeMfLabel { name: old.name.clone(), slot: if n == 0 { .None } else { .Some(n) } }
+        }
         _ => old.clone()
     }
 }
