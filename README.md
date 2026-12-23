@@ -191,6 +191,7 @@ To read 3MF, SVG or PNG files, add `bloodcad/files` in the same way and run
 - Holes, pockets, bosses, patterns, hulls, roofs, and threads with clearance. See
   [docs/features.md](docs/features.md)
 - Faces, edges and corners, found by direction, place, size, kind and neighbors
+- Names for features, which find the same face again at every size of a model
 - Shapes from distances with soft blends, gyroid and bar lattices, infill inside
   a wall, and offsets, hollowing and mesh repair on a grid
 - Volume, area, bounds, inertia, and the gap, contact or overlap between parts

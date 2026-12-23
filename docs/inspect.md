@@ -317,6 +317,9 @@ back.
 The result has the color of the first part as a whole, and faces without any color take
 it. When the first part has none, its faces stay without one.
 
+A tag is a [name](#names) of the solid: `faces_tagged` also finds the features that `Solid.named` named, and
+`named_surface` takes a tag.
+
 Colors hang on the [face numbers](design.md#names-that-survive-an-edit) of the solid,
 and one face has one color. When only a part of a face gets a color, that part gets a
 face number of its own. `Solid.simplified` joins such parts again and drops the borders

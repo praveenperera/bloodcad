@@ -57,7 +57,7 @@ pub fn FaceFinder.torus(move f: FaceFinder) -> FaceFinder { f.with(.Kind(.Torus)
 pub fn FaceFinder.numbered(move f: FaceFinder, number: FaceNumber) -> FaceFinder { f.with(.Numbered(number)) }
 
 /// The pieces of the faces with this name, as `Solid.named` gave it. Several names find the faces that have all of them. A
-/// search fails with `NoSuchName` when the solid does not know the name
+/// search fails with `NoSuchName` when the solid does not know the name. A face that takes in a flush neighbor counts as well
 pub fn FaceFinder.named(move f: FaceFinder, name: FaceName) -> FaceFinder { f.with(.Named(name.clone())) }
 
 /// Faces that look along `direction`, up to `degrees` off

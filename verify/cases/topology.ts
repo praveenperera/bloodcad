@@ -1,6 +1,7 @@
 import {
   adjacentFaces, box, checkAllInterferences, checkInterference, classifyPointOnFace, clone, colorFaces, colorShape, compound, cornerFinder, createDistanceQuery, curveAxis, curveEndPoint, curveIsClosed, curveLength, curvePointAt, curveStartPoint, curveTangentAt, cut, cylinder, describe, draw, drawingToSketchOnPlane, edgeFinder, edgesOfFace, extrude, faceAxis, faceCenter, faceFinder, facesOfEdge, facesOfVertex, findFacesByTag, flipOrientation, fuse, getBounds, getEdges, getFaceColor, getFaces, getOrientation, getShapeColor, getShells, getSolids, getSurfaceType, getTagMetadata, getVertices, innerWires, intersect, isSameShape, isValid, measureArea, measureCurvatureAt, measureDistance, measureDistanceProps, measureLength, measureLinearProps, measureSurfaceProps, measureVolume, measureVolumeProps, normalAt, outerWire, polygon, principalBoundingBox, projectPointOnFace, removeHolesFromFace, rotate, setTagMetadata, sharedEdges, simplify, sketchExtrude, solidFromShell, sphere, tagFaces, translate, unwrap, uvCoordinates, vertex, vertexFinder, vertexPosition, verticesOfEdge, verticesOfFace, wireFinder, wiresOfFace, type Vec3,
 } from "brepjs/quick";
+import { assignRoles, createDerivedFaceRef, createEdgeRef, createRef, cutWithEvolution, filletWithEvolution, resolveDerivedFaceRef, resolveEdgeRef, resolveRef, updateRoles } from "brepjs";
 import { builds, refuses, refusesAlone, type Cases } from "../harness.ts";
 import { area, bounds, count, distance, flag, length, point, text, volume } from "../measure.ts";
 
@@ -15,6 +16,20 @@ const areaOf = (faces: any[]) => area(faces.reduce((sum, face) => sum + unwrap(m
 const spot = (p: Vec3) => point([...p]);
 const one = <T>(all: T[]): T => { if (all.length !== 1) throw new Error(`expected one, found ${all.length}`); return all[0]!; };
 const topOf = (part: any): any => one(faceFinder().inDirection("Z").when((f) => faceCenter(f)[2] > 0).findAll(part));
+/** A plate with a hole, and where its faces went. References from one size find the faces of another */
+const bored = (x: number, thick: number): any => {
+  const raw = box(x, 20, thick), roles = new Map([["plate", assignRoles(raw, "box")]]);
+  const { shape, evolution } = unwrap(cutWithEvolution(raw, cylinder(3, 40, { at: [10, 10, 0], centered: true })));
+  return { raw, shape, roles: updateRoles(roles, "plate", evolution) };
+};
+const found = (r: any): any => { if (r.reason) throw new Error(r.reason); return r.face ?? r.edge; };
+const topRef = () => { const { raw } = bored(30, 10); return createRef("plate", "box:top", one(faceFinder().inDirection("Z").when((f) => faceCenter(f)[2] > 5).findAll(raw))); };
+/** The plate without the part inside a box, with the top of the plate looked up afterwards */
+const topAfter = (x: number, at: Vec3): any => {
+  const { shape, roles } = bored(30, 10);
+  const next = unwrap(cutWithEvolution(shape, box(x, 40, 20, { at })));
+  return found(resolveRef(topRef(), updateRoles(roles, "plate", next.evolution), next.shape));
+};
 /** Facets with corners on a circle are a little shorter than the circle */
 const facets = { loose: { Length: 0.03, Area: 0.2, Point: 1e-3, Distance: 1e-3, why: "BloodCAD measures the facets of round shapes" } };
 
@@ -231,6 +246,23 @@ export default {
       },
     };
   }),
+  "named-faces": builds(() => {
+    const old = bored(30, 10), top = topRef(), side = one(faceFinder().inDirection("X").when((f) => faceCenter(f)[0] > 20).findAll(old.shape));
+    const line = one(sharedEdges(found(resolveRef(top, old.roles, old.shape)), side)), rim = createEdgeRef("plate", line, old.shape, old.roles)!;
+    const round = createDerivedFaceRef("plate", "fillet", line, old.shape, old.roles)!;
+    return {
+      values: Object.fromEntries([[30, 10], [50, 6]].flatMap(([x, thick]) => {
+        const now = bored(x!, thick!), edge = found(resolveEdgeRef(rim, now.roles, now.shape));
+        const soft = unwrap(filletWithEvolution(now.shape, [edge], 2)), after = updateRoles(now.roles, "plate", soft.evolution);
+        return [
+          [`top-${x}`, areaOf([found(resolveRef(top, now.roles, now.shape))])], [`rim-${x}`, length(unwrap(measureLength(edge)))],
+          [`round-${x}`, areaOf([found(resolveDerivedFaceRef(round, after, soft.shape))])], [`top-after-${x}`, areaOf([found(resolveRef(top, after, soft.shape))])],
+        ];
+      })),
+    };
+  }, facets),
+  "named-face-in-two-pieces": refusesAlone(/Several/, "brepjs takes the piece that looks most like the old face", () => topAfter(4, [20, -5, 5])),
+  "named-face-gone": refusesAlone(/Gone/, "brepjs takes the new top, as it looks like the old one", () => topAfter(60, [-5, -5, 5])),
   "two-faces-match": refuses(/more than one|Several/i, /unique/, () => faceFinder().inDirection("X").ofSurfaceType("PLANE").findUnique(plate())),
   "no-edge-matches": refuses(/NotFound/i, /unique/, () => edgeFinder().ofLength(77).findUnique(plate())),
   "color-without-digits": refusesAlone(/BadColor/, "brepjs reads it as a color with parts that are not numbers", () => colorShape(box(1, 1, 1), "#nothex")),
