@@ -52,7 +52,7 @@ fn outline_made(low: cad.Drawing, high: cad.Drawing, height: f64, mut d: Dice) -
         cad.FeatureError.Mismatch => "Mismatch"
         cad.FeatureError.Shape(e) => "Shape ${std.text.show(e)}"
         cad.DrawingError.Shape(e) => "Drawing ${std.text.show(e)}"
-        _ => "another error"
+        _ => return .Err("another error")
     }
     .Err(why)
 }
