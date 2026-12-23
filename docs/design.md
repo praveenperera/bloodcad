@@ -23,7 +23,8 @@ starts with the area's name or with a name from its row.
 A change to a core file is small, only adds, and gets its own commit.
 
 `check/` reads STL files and shares no code with `cad`, so a mistake in one does
-not hide in the other. `stress/` tries the Booleans on random hard cases.
+not hide in the other. `stress/` tries the Booleans on random hard cases and the
+gears at many sizes.
 
 All files of the package share one namespace. Start the names of free helper
 functions and constants with the area's word, or make them methods of a type
