@@ -80,7 +80,8 @@ fn Curve.cut_corner(c: Curve, d: Curve, cut: CornerCut) -> Trim fails { DrawingE
     let center = c.raw(s).plus(c.heading(s).left().times(side * r))
     let other = d.raw(t).plus(d.heading(t).left().times(side * r))
     if center.minus(other).len() > 1e-7 { fail .CornerTooLarge }
-    if from.minus(to).len() <= MEET { fail .BadSize }
+    // the edges run on so smoothly that the cut would vanish
+    if from.minus(to).len() <= MEET { fail .NoCorner }
     Trim { s, t, bridge: if cut is .Round(_) { circle_arc(from, to, center, !left) } else { Curve.Line { from, to } } }
 }
 
@@ -120,7 +121,11 @@ fn Loop.cut_at(l: Loop, cuts: [Option<CornerCut>]) -> Loop fails { DrawingError 
     for i in 0..cuts.len() {
         let .Some(cut) = cuts[i] else { continue }
         let before = (i + n - 1) % n
-        let trim = l.curves[before].cut_corner(l.curves[i], cut)?
+        let trim = match (try l.curves[before].cut_corner(l.curves[i], cut)) {
+            .Ok(trim) => trim
+            .Err(.NoCorner) => { continue }
+            .Err(e) => fail e
+        }
         high[before] = trim.s
         low[i] = trim.t
         bridges[i] = .Some(trim.bridge)

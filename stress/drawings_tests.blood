@@ -1,0 +1,23 @@
+namespace stress
+
+/// Drawings that once ran forever, gave a wrong area or side, were refused without need, or left a flat triangle
+const FLAT_FIXED: [(Flat, u64); 13] = [
+    (.Grid, 8), (.Grid, 19), (.Grid, 54), (.Grid, 59), (.Turned, 1), (.Turned, 59), (.Flush, 33), (.Flush, 1005),
+    (.Flush, 1029), (.Flush, 1039), (.Flush, 1092), (.Flush, 1157), (.Walls, 68),
+]
+
+test "drawings that went wrong before stay right" {
+    for f in FLAT_FIXED {
+        let v = flat_judge(f.0, f.1)
+        assert v.faults == []
+        assert v.samples >= 25 && v.solids >= 3
+    }
+}
+
+test "hard drawings keep their area, their sides and give clean solids" {
+    for f in FLATS {
+        let own = flat_campaign(f.0, f.1, 1, 12)
+        assert own.faults == []
+        assert own.samples > 350 && own.solids > 40
+    }
+}

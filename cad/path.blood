@@ -216,7 +216,25 @@ pub fn Loop.inset(l: Loop, distance: f64) -> Loop fails { ShapeError } {
 }
 
 /// Facet count of every curve in a loop
-fn Loop.facets(l: Loop, tolerance: Tolerance) -> Vec<u64> { [c.facets(tolerance) for c in l.curves] }
+fn Loop.facets(l: Loop, tolerance: Tolerance) -> Vec<u64> {
+    let counts = [c.facets(tolerance) for c in l.curves]
+    let n = counts.len()
+    // two arcs that leave a thin tip side by side need facets of equal length, or the longer ones cut
+    // across the shorter ones
+    for i in 0..n {
+        let k = (i + 1) % n
+        let (a, b) = (l.curves[i], l.curves[k])
+        if i == k || a.kind() is .Line || b.kind() is .Line || a.heading(1.0).dot(b.heading(0.0)) > -0.9 { continue }
+        let step = (a.length() / counts[i].to_f64()).min(b.length() / counts[k].to_f64())
+        for j in [i, k] {
+            let wanted = std.f64.ceil(l.curves[j].length() / step - 1e-6)
+            counts[j] = std.num.max(counts[j], if wanted > MOST_POINTS.to_f64() { MOST_POINTS + 1 } else { wanted.to_u64() })
+        }
+    }
+    // a sliver between two edges still needs a third point
+    if n == 2 && counts[0] + counts[1] == 2 { for i in 0..2 { if !(l.curves[i].kind() is .Line) { counts[i] = 2 } } }
+    counts
+}
 
 fn Loop.sample(l: Loop, facets: [u64]) -> Vec<V2> {
     let points: Vec<V2> = []

@@ -21,7 +21,7 @@ test "sheets become prisms and turned parts on any plane" {
     assert near(quarter.bounds().high.z, 8.0, 1e-9) && near(quarter.bounds().low.z, 0.0, 1e-9)
     let s = drawing_plate(2.0, 2.0)?.on(Plane.named(.Xy)?)
     assert (try s.revolve(Axis { through: ORIGIN, direction: Y_AXIS })).err() == .Some(ShapeError.CrossesAxis)
-    assert (try s.extrude_by(v3(1.0, 0.0, 0.0))).err() == .Some(ShapeError.Folded)
+    assert (try s.extrude_by(v3(1.0, 0.0, 0.0))).err() == .Some(ShapeError.Degenerate)
     assert (try s.extrude(std.f64.NAN)).err() == .Some(ShapeError.OutOfReach)
     let top = drawing_plate(1.0, 1.0)?.on(Plane.named(.Xy, 6.0)?)
     assert near(s.loft([top.clone()])?.volume(), 6.0 / 3.0 * (4.0 + 1.0 + 2.0), 1e-9)

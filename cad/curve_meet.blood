@@ -13,10 +13,13 @@ const MEET: f64 = SPECK
 struct Meeting { points: Vec<Contact>, shared: Vec<(Contact, Contact)> }
 
 /// A piece of a curve that bends by less than about 30 degrees
+///
+/// Its ends lie on the curve itself and not on the stored end points, which may be up to `MEET` away.
+/// So half of the way along `t` is never more than half of the length left to search
 @derive(Copy) struct Bow { t0: f64, t1: f64, p0: V2, p1: V2, h0: V2, h1: V2 }
 
 fn Bow.of(c: Curve, t0: f64, t1: f64) -> Bow {
-    Bow { t0, t1, p0: c.at(t0), p1: c.at(t1), h0: c.heading(t0), h1: c.heading(t1) }
+    Bow { t0, t1, p0: c.raw(t0), p1: c.raw(t1), h0: c.heading(t0), h1: c.heading(t1) }
 }
 
 /// The half angle between the headings at both ends, in radians
@@ -40,7 +43,7 @@ fn Bow.height(b: Bow) -> f64 {
 
 fn Bow.halves(b: Bow, c: Curve) -> [Bow; 2] {
     let mid = 0.5 * (b.t0 + b.t1)
-    let p = c.at(mid)
+    let p = c.raw(mid)
     let h = c.heading(mid)
     [Bow { t1: mid, p1: p, h1: h, ..b }, Bow { t0: mid, p0: p, h0: h, ..b }]
 }
@@ -123,7 +126,10 @@ fn Meeting.add(mut m: Meeting, c: Curve, new: Contact) {
     m.points.push(new)
 }
 
-/// Finds the contacts of two gentle pieces by halving the longer one until a single solution is left
+/// Finds the contacts of two gentle pieces by halving the larger one until a single solution is left
+///
+/// This ends because only a piece larger than `MEET` is halved. Its size is at most a fixed multiple of
+/// its step in `t`, and that step halves each time
 fn Meeting.search(mut m: Meeting, c: Curve, d: Curve, first: Bow, second: Bow) {
     let stack: Vec<(Bow, Bow)> = [(first, second)]
     while stack.try_pop() is .Some(pair) {
@@ -141,12 +147,14 @@ fn Meeting.search(mut m: Meeting, c: Curve, d: Curve, first: Bow, second: Bow) {
                 continue
             }
         }
-        let tiny = lean.len() <= MEET && other.len() <= MEET
+        let size_a = lean.len() + 4.0 * high_a
+        let size_b = other.len() + 4.0 * high_b
+        let tiny = !(size_a.max(size_b) > MEET)
         if tiny || high_a <= MEET / 4.0 && high_b <= MEET / 4.0 && angle < 1e-2 {
             if c.touch(d, a, b) is .Some(at) { m.add(c, at) }
             continue
         }
-        if lean.len() + 4.0 * high_a >= other.len() + 4.0 * high_b {
+        if size_a >= size_b {
             for h in a.halves(c) { stack.push((h, b)) }
         } else {
             for h in b.halves(d) { stack.push((a, h)) }

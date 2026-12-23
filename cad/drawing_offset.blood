@@ -64,7 +64,7 @@ fn band_strands(edges: [Curve], w: f64, side: f64, join: CornerJoin, mut out: Ve
         if e.shifted is .Some(s) { out.push(Strand { curve: s, first: 0, second: -into }) }
         let f = all[(i + 1) % n]
         let corner = e.curve.to_point()
-        let opens = e.curve.heading(1.0).cross(f.curve.heading(0.0)) * side < 0.0 && e.q.minus(f.p).len() > JOIN
+        let opens = drawing_corner_turn(e.curve, f.curve) * side < 0.0 && e.q.minus(f.p).len() > JOIN
         let smooth = e.q.minus(f.p).len() <= JOIN
         // the end of this strip and the start of the next one
         let ends = e.shifted.is_some()
@@ -96,6 +96,16 @@ fn band_strands(edges: [Curve], w: f64, side: f64, join: CornerJoin, mut out: Ve
     }
 }
 
+/// Positive where the way from one edge into the next turns left, and negative where it turns right
+fn drawing_corner_turn(c: Curve, d: Curve) -> f64 {
+    let h = c.heading(1.0)
+    let turn = h.cross(d.heading(0.0))
+    if turn.abs() > 1e-6 || h.dot(d.heading(0.0)) > 0.0 { return turn }
+    // the way turns back on itself, so the side on which the next edge leaves decides
+    let r = 0.1 * c.length().min(d.length())
+    h.cross(d.at(r / d.length()).minus(c.at(1.0 - r / c.length())))
+}
+
 fn drawing_line(from: V2, to: V2, second: i64, mut out: Vec<Strand>) {
     if from.minus(to).len() > JOIN { out.push(Strand { curve: Curve.Line { from, to }, first: 0, second }) }
 }
@@ -124,6 +134,11 @@ fn Curve.as_arcs(c: Curve, fit: f64) -> Vec<Curve> fails { ShapeError } {
         } else { for a in pair { out.push(a) } }
         if out.len() > MOST_POINTS { fail .TooFine }
     }
+    if out.len() == 0 { return [Curve.Line { from: c.from_point(), to: c.to_point() }] }
+    // the pieces lie on the curve itself, and its stored ends may be up to `MEET` away
+    let last = out.len() - 1
+    out[0] = out[0].pinned(c.from_point(), out[0].to_point())
+    out[last] = out[last].pinned(out[last].from_point(), c.to_point())
     out
 }
 
@@ -149,4 +164,21 @@ fn path_tangent(from: V2, heading: V2, to: V2) -> Curve {
     let side = 2.0 * heading.left().dot(chord)
     if side.abs() <= 1e-9 * chord.len() { return Curve.Line { from, to } }
     circle_arc(from, to, from.plus(heading.left().times(chord.dot(chord) / side)), side < 0.0)
+}
+
+/// The same drawing out of lines and circular arcs only, which follow the curves within `fit` mm
+///
+/// Ellipses and Beziers become arcs that run smoothly into each other
+pub fn Drawing.as_arcs(d: Drawing, fit: f64 = OFFSET_FIT) -> Drawing fails { DrawingError } {
+    if !(fit >= MEET && fit <= REACH) { fail .BadSize }
+    let loops: Vec<Loop> = []
+    for p in d.profiles {
+        for l in p.loops {
+            let curves: Vec<Curve> = []
+            for c in l.curves { for a in drawing_shaped(try c.as_arcs(fit))? { curves.push(a) } }
+            loops.push(Loop.from_curves(curves)?)
+        }
+    }
+    // arcs may leave the curves by `fit`, which has to be too little for loops to meet
+    Drawing.from_loops(loops)?
 }

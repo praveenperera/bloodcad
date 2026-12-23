@@ -199,14 +199,13 @@ fn winding_right_of(links: [Link], boxes: [Bounds2], i: u64) -> (i64, i64) fails
                 if clear <= best { break }
                 if !boxes[k].lies_ahead(o, d) { continue }
                 let c = links[k].curve
+                clear = clear.min(c.ends_beside(o, d))
                 for u in c.passes(o, d) {
                     let along = d.dot(c.raw(u).minus(o))
                     if k == i && along.abs() <= 1e-7 { continue }
                     let slope = d.cross(c.heading(u))
                     // how far the ray stays from everything that could change the count
                     let margin = slope.abs().min(along.abs() / (100.0 * MEET))
-                    let ends = c.from_point().minus(c.raw(u)).len().min(c.to_point().minus(c.raw(u)).len())
-                    margin = margin.min(ends / (100.0 * MEET))
                     clear = clear.min(margin)
                     if along > 0.0 {
                         first += if slope > 0.0 { links[k].first } else { -links[k].first }
@@ -223,6 +222,18 @@ fn winding_right_of(links: [Link], boxes: [Bounds2], i: u64) -> (i64, i64) fails
     }
     if best < 1e-3 { fail .Unclear }
     answer
+}
+
+/// How far a ray stays from both ends of a curve, where 1 is far enough
+///
+/// Two curves meet at an end. Rounding decides which of them a ray through it crosses, if any
+fn Curve.ends_beside(c: Curve, o: V2, d: V2) -> f64 {
+    let least: f64 = 1.0
+    for p in [c.from_point(), c.to_point()] {
+        let way = p.minus(o)
+        if d.dot(way) > -MEET { least = least.min(d.cross(way).abs() / (100.0 * MEET)) }
+    }
+    least
 }
 
 /// Whether a ray can reach the box, with some room to spare
@@ -273,31 +284,46 @@ fn chain_links(links: [Link]) -> Vec<Loop> fails { DrawingError } {
     loops
 }
 
+/// A curve with the joints that are gone from it
+struct Whole { curve: Curve, joints: Vec<V2> }
+
 /// Joins neighbors that are parts of one line or one circle
+///
+/// Joining points within `MEET` tilts lines by as much. Lines that agree up to that become one again, or
+/// they would leave triangles too flat for a file
 fn tidy_curves(curves: [Curve]) -> Vec<Curve> {
-    let out: Vec<Curve> = []
+    let out: Vec<Whole> = []
     for c in curves {
-        let joined: Option<Curve> = if out.len() > 0 { out[out.len() - 1].followed_by(c) } else { .None }
-        if joined is .Some(j) { out[out.len() - 1] = j } else { out.push(c) }
+        let next = Whole { curve: c, joints: [] }
+        let joined: Option<Whole> = if out.len() > 0 { out[out.len() - 1].followed_by(next) } else { .None }
+        if joined is .Some(j) { out[out.len() - 1] = j } else { out.push(next) }
     }
     while out.len() > 2 {
         let .Some(j) = out[out.len() - 1].followed_by(out[0]) else { break }
         out[0] = j
         out.truncate(out.len() - 1)
     }
-    out
+    [w.curve for w in out]
 }
 
-/// One curve for two, if the second carries on where the first ends
-fn Curve.followed_by(c: Curve, d: Curve) -> Option<Curve> {
-    if c is .Line { from, to } && d is .Line { to: end, .. } {
-        let whole = end.minus(from)
+fn Whole.followed_by(w: Whole, next: Whole) -> Option<Whole> {
+    let joints = w.joints.clone()
+    joints.push(w.curve.to_point())
+    for p in next.joints { joints.push(p) }
+    if w.curve is .Line { from, to: joint } && next.curve is .Line { to, .. } {
+        let whole = to.minus(from)
         let n = whole.len()
-        if n <= JOIN { return .None }
-        let e = whole.times(1.0 / n)
-        let along = e.dot(to.minus(from))
-        if e.cross(to.minus(from)).abs() <= 1e-9 && along > 0.0 && along < n { return .Some(Curve.Line { from, to: end }) }
+        if n <= MEET || whole.dot(joint.minus(from)) <= 0.0 || whole.dot(to.minus(joint)) <= 0.0 { return .None }
+        // every joint that ever went away counts, so a round row of short lines keeps its shape
+        for p in joints { if whole.cross(p.minus(from)).abs() > MEET * n { return .None } }
+        return .Some(Whole { curve: Curve.Line { from, to }, joints })
     }
+    let .Some(curve) = w.curve.followed_by(next.curve) else { return .None }
+    .Some(Whole { curve, joints })
+}
+
+/// One arc for two, if the second carries on where the first ends
+fn Curve.followed_by(c: Curve, d: Curve) -> Option<Curve> {
     if c is .Arc { from, to: joint, center, u, v, start, sweep, .. } && d is .Arc { to, center: q, u: u2, v: v2, start: s2, sweep: w2, .. } {
         let same_way = u.cross(v) * sweep * u2.cross(v2) * w2 > 0.0
         let same = center.minus(q).len() <= 1e-9 && if curve_is_round(u, v) && curve_is_round(u2, v2) {
@@ -350,12 +376,12 @@ fn Loop.winds_around(l: Loop, p: V2) -> i64 fails { DrawingError } {
         let count: i64 = 0
         for c in l.curves {
             if !c.bounds().lies_ahead(p, d) { continue }
+            clear = clear.min(c.ends_beside(p, d))
             for u in c.passes(p, d) {
                 let at = c.raw(u)
                 let along = d.dot(at.minus(p))
                 let slope = d.cross(c.heading(u))
-                let ends = c.from_point().minus(at).len().min(c.to_point().minus(at).len())
-                clear = clear.min(slope.abs()).min(along.abs() / (100.0 * MEET)).min(ends / (100.0 * MEET))
+                clear = clear.min(slope.abs()).min(along.abs() / (100.0 * MEET))
                 if along > 0.0 { count += if slope > 0.0 { 1 } else { -1 } }
             }
         }

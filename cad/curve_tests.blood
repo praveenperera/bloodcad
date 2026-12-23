@@ -70,3 +70,18 @@ test "curves meet where algebra says" {
     let .Stretch { from, to } = round.meets(quarter)[0] else { assert false; return }
     assert near(from, 0.5, 1e-9) && near(to, 1.0, 1e-9)
 }
+
+test "the search for a meeting ends when stored ends lie beside their curve" {
+    // joining close points may move an end by up to 0.00002 mm. Halving such an arc never brought its first
+    // point any closer to its second
+    let half = std.f64.PI / 2.0
+    let arc = Curve.Arc { from: v2(5.0 + 1.9e-5, 0.0), to: v2(0.0, 5.0), center: v2(0.0, 0.0), u: v2(5.0, 0.0), v: v2(0.0, 5.0), start: 0.0, sweep: half }
+    for lean in [0.0f64, 1e-6, 1e-4, 1e-2] {
+        let side = Curve.Line { from: v2(5.0 + 1.9e-5, -3.0), to: v2(5.0 + 1.9e-5 + lean, 0.0) }
+        let m = arc.meets(side)
+        assert m.len() <= 1
+        let across = Curve.Line { from: v2(5.0, -1.0), to: v2(4.0, 4.0) }
+        let .Point(p) = arc.meets(across)[0] else { assert false; return }
+        assert near(p.len(), 5.0, 1e-9) && near(5.0 * (5.0 - p.x), p.y + 1.0, 1e-9)
+    }
+}
