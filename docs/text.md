@@ -28,8 +28,9 @@ lines per stroke hold better, so 10 mm and more is a good start.
 ## Fonts
 
 TTF and OTF files work, with TrueType or CFF outlines. Kerning comes from the
-GPOS table, or from the older `kern` table when there is no other. A variable
-font gives its default style.
+GPOS table, by its rules for Latin, or from the older `kern` table when there is
+no other. Text in other scripts gets the same rules. A variable font gives its
+default style.
 
 These are refused with an error:
 

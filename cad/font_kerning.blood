@@ -33,19 +33,22 @@ fn font_kerning(d: FontDirectory) -> FontKerning fails { FontError } {
     .None
 }
 
-/// The lookups that the default language of the default or Latin script uses for kerning
+/// The lookups that the default language of the Latin script uses for kerning
+///
+/// A font without Latin rules gives them in its default script. If a font has both, only the Latin ones
+/// are complete for Latin letters
 fn kerning_lookups(t: FontTable) -> Vec<u64> fails { FontError } {
     if t.u16(0)? != 1 { fail .Broken }
     let scripts = t.follow(4)?
     let features = t.follow(6)?
     let feature_count = features.u16(0)?
-    for wanted in ["DFLT", "latn"] {
+    let chosen: Vec<u64> = []
+    for wanted in ["latn", "DFLT"] {
         for i in 0..scripts.u16(0)? {
             if scripts.tag(2 + 6 * i)? != font_tag(wanted) { continue }
             let script = scripts.follow(6 + 6 * i)?
-            if script.u16(0)? == 0 { continue }
+            if script.u16(0)? == 0 { return chosen }
             let language = script.follow(0)?
-            let chosen: Vec<u64> = []
             for k in 0..language.u16(4)? {
                 let number = language.u16(6 + 2 * k)?
                 if number >= feature_count { fail .Broken }
@@ -56,10 +59,10 @@ fn kerning_lookups(t: FontTable) -> Vec<u64> fails { FontError } {
             }
             chosen.sort()
             chosen.dedup()
-            if !chosen.is_empty() { return chosen }
+            return chosen
         }
     }
-    []
+    chosen
 }
 
 /// How much closer or farther two neighbors stand than their widths say, in font units

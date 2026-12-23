@@ -243,6 +243,29 @@ test "every table of kerning moves the next letter" {
     assert Font.parse(font_file(0x00010000, both))?.measure("AB", 1000.0)?.width == 1150.0
 }
 
+/// Kerning of its own for the default script and for Latin, which moves A before B by these
+fn font_gpos_of_two_scripts(default: i64, latin: i64) -> Vec<u8> {
+    let kern = font_long(font_tag("kern"))
+    let out = font_joined([
+        font_words([1, 0, 10, 48, 74]),
+        font_words([2]), font_words(font_long(font_tag("DFLT"))), font_words([14]), font_words(font_long(font_tag("latn"))), font_words([26]),
+        font_words([4, 0, 0, -1, 1, 0]), font_words([4, 0, 0, -1, 1, 1]),
+        font_words([2]), font_words(kern), font_words([14]), font_words(kern), font_words([20]),
+        font_words([0, 1, 0]), font_words([0, 1, 1]),
+        font_words([2, 6, 38]),
+    ])
+    for by in [default, latin] { out = font_joined([out, font_words([2, 0, 1, 8]), font_words([1, 12, 4, 0, 1, 18, 1, 1, 1, 1, 2, by])]) }
+    out
+}
+
+test "kerning for Latin letters goes before the default" {
+    let tables = font_small_tables([[], font_block_glyph(0, 0, 100), font_block_glyph(0, 0, 100)])
+    for (default, latin) in [(-20i64, -50i64), (0, -50), (-20, 0)] {
+        let f = Font.parse(font_file(0x00010000, font_with_table(tables, "GPOS", font_gpos_of_two_scripts(default, latin))))?
+        assert f.measure("AB", 1000.0)?.width == 1200.0 + latin.to_f64()
+    }
+}
+
 /// Why a font with one table exchanged cannot be read
 fn font_swapped_refusal(name: str, data: Vec<u8>) -> Option<FontError> {
     font_refusal(font_file(0x00010000, font_with_table(font_small_tables([[], font_block_glyph(0, 0, 100)]), name, data)))
