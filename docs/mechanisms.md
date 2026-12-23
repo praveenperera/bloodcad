@@ -77,7 +77,8 @@ parts that miss by the most. If several positions are possible, the solver
 starts from where the tree has the parts and takes one of them.
 
 `Solid.mate_faces` reads the plane of a flat face or the axis of a cylinder, and
-`Solid.mate_edges` the axis of a straight edge or a circle.
+`Solid.mate_edges` the axis of a straight edge or a circle. A round face or
+edge needs at least 12 facets around, or it counts as a prism with flat sides.
 
 ## Gears
 

@@ -295,6 +295,38 @@ test "faces and edges of a solid give planes and axes" {
     let _ = s.mate_edges(s.choose_edges(corners)?) catch { MateError.NoPlaneOrAxis => return, _ => ? }
     assert false
 }
+test "flat walls whose corners lie on a circle are no cylinder" {
+    let block = box(10.0, 8.0, 6.0)?
+    let walls: Vec<u64> = [t for t in 0..block.triangle_count() if block.normal(t).z == 0.0]
+    assert walls.len() == 8 && mate_kind(block, block.choose_faces(walls)?)? == "neither"
+    let rim: Vec<u64> = [h for h in 0..block.corners.len() if mate_on_rim(block, h)]
+    assert rim.len() == 4 && mate_edge_kind(block, block.choose_edges(rim)?)? == "neither"
+
+    // the facets of a round pin turn by up to 30 degrees, so 12 of them count as round and 8 do not
+    for (facets, want) in [(12.0f64, "axis"), (8.0, "neither")] {
+        let pin = cylinder(5.0, 6.0, .{ tolerance: Tolerance.new(10.0, 360.0 / facets)? })?
+        let side: Vec<u64> = [t for t in 0..pin.triangle_count() if pin.normal(t).z == 0.0]
+        assert side.len() == 2 * facets.to_u64() && mate_kind(pin, pin.choose_faces(side)?)? == want
+        let edge: Vec<u64> = [h for h in 0..pin.corners.len() if mate_on_rim(pin, h)]
+        assert mate_edge_kind(pin, pin.choose_edges(edge)?)? == want
+    }
+
+    // a rounded corner has an axis, but not together with the walls that it runs into
+    let smooth = fillet_edge(block, v3(10.0, 8.0, 3.0), 3.0)?
+    let bend: Vec<u64> = [t for t in 0..smooth.triangle_count() if smooth.normal(t).z == 0.0 && smooth.normal(t).x.abs() > 1e-9 && smooth.normal(t).y.abs() > 1e-9]
+    assert mate_kind(smooth, smooth.choose_faces(bend)?)? == "axis"
+    let more: Vec<u64> = [t for t in 0..smooth.triangle_count() if smooth.normal(t).z == 0.0 && smooth.normal(t).x >= 0.0 && smooth.normal(t).y >= 0.0]
+    assert more.len() > bend.len() && mate_kind(smooth, smooth.choose_faces(more)?)? == "neither"
+}
+/// Whether a mesh side runs along the foot of an upright wall
+fn mate_on_rim(s: Solid, h: u64) -> bool { s.normal(h / 3).z == 0.0 && s.corner(h).z == 0.0 && s.corner(after(h)).z == 0.0 }
+fn mate_edge_kind(s: Solid, edges: ChosenEdges) -> str fails { ShapeError } {
+    try { match s.mate_edges(edges)? { .Line(_) => "axis", _ => "other" } } catch {
+        MateError.NoPlaneOrAxis => "neither"
+        MateError.NoSuchNode { .. } | MateError.SameNode { .. } | MateError.OutOfReach | MateError.NegativeDistance { .. } | MateError.PlaneWithAxis => "no answer"
+        _ => ?
+    }
+}
 fn mate_kind(s: Solid, faces: ChosenFaces) -> str fails { ShapeError } {
     try { match s.mate_faces(faces)? { .Flat(_) => "plane", .Line(_) => "axis", .Point(_) => "point" } } catch {
         MateError.NoPlaneOrAxis => "neither"
