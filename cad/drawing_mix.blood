@@ -139,7 +139,7 @@ fn Curve.self_crossing(c: Curve) -> Vec<f64> {
 }
 
 /// The farthest that an end moves to the point it is joined with, in mm
-const MOST_JOINED: f64 = 8.0 * MEET
+const MOST_JOINED: f64 = 2.0 * MEET
 
 /// Numbers the ends so that points within `MEET` are one, and joins pieces that coincide
 ///
