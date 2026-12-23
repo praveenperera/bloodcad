@@ -26,6 +26,7 @@ fn Loop.strands(l: Loop, first: i64, second: i64, mut out: Vec<Strand>) {
 /// Cuts all curves where they meet, finds out what lies on both sides of every piece, and joins the
 /// pieces between inside and outside. The inside of each loop is on its left. See `chain_links` for `split`
 fn mix_strands(strands: [Strand], mix: Mix, split: bool = false) -> Vec<Loop> fails { DrawingError } {
+    if strands.len() > MOST_DRAWN { fail .Shape(.TooManyPoints(Excess { count: strands.len(), most: MOST_DRAWN })) }
     let links = link_strands(cut_strands(strands))
     let tree = BoxTree.new([Bounds.over(l.curve.bounds()) for l in links])
     let kept: Vec<Link> = []

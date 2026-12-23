@@ -16,7 +16,6 @@ pub fn Drawing.cut_parts(d: Drawing, other: Drawing) -> Vec<Drawing> fails { Dra
     let strands: Vec<Strand> = []
     for l in d.loops() { l.strands(1, 0, mut strands) }
     for l in other.loops() { l.strands(0, 1, mut strands) }
-    if strands.len() > MOST_POINTS { fail .Shape(.TooFine) }
     let loops = match (try mix_strands(strands, .Cut, true)) {
         .Ok(loops) => loops
         .Err(.Nothing) => { return [] }
