@@ -41,7 +41,8 @@ fold a wall, a gap or an edge.
 **A damaged result is an error, not a solid.** After each operation the kernel
 looks for triangles that pass through each other or fold back onto a neighbor,
 and fails with `Tangled`. That takes about 30% of the time of the Boolean. In
-the runs above it refused no result that the judge calls sound.
+the runs above it refused 19 results. 18 of them are damaged. The last one
+touches itself, so the judge could not look at its triangles.
 
 One faulty result got through: its triangles cross by about 0.00002 mm, the size
 below which the test does not look. A finer test would refuse sound solids. No

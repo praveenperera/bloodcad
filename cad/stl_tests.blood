@@ -27,3 +27,11 @@ test "a shape too thin for 32 bits is refused instead of written with a fold" {
     assert (try flat_pyramid(1.5e-5)?.to_stl()).err() == .Some(StlError.FoldedTriangles)
     assert (try flat_pyramid(5e-6)).err() == .Some(ShapeError.Tangled)
 }
+
+test "a part far away does not make a thin one count as folded" {
+    // the steps at 524 m are 0.06 mm, twice the height of the pyramid
+    let far = cube(1.0, 524_288.0, 0.0, 0.0)?
+    assert stl_file([flat_pyramid(0.03125)?, far.clone()])?.len() == 84 + 50 * 16
+    let there = flat_pyramid(0.03125)?.moved(Affine.shift(v3(524_288.0, 0.0, 0.0)))?
+    assert (try there.to_stl()).err() == .Some(StlError.FoldedTriangles)
+}

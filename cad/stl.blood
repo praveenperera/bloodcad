@@ -36,7 +36,6 @@ pub fn stl_file(solids: [Solid]) -> Vec<u8> fails { StlError } {
     let rounded: Vec<[f32; 3]> = []
     let corners: Vec<u64> = []
     let pair: Vec<u64> = []
-    let far: f64 = 0.0
     for s in solids {
         let first = rounded.len()
         for h in s.pair { pair.push(corners.len() + h) }
@@ -47,7 +46,6 @@ pub fn stl_file(solids: [Solid]) -> Vec<u8> fails { StlError } {
             seen.insert(key, id)
             ids.push(id)
             rounded.push(r)
-            far = far.max(p.x.abs()).max(p.y.abs()).max(p.z.abs())
         }
         for c in s.corners { corners.push(first + c) }
     }
@@ -61,11 +59,11 @@ pub fn stl_file(solids: [Solid]) -> Vec<u8> fails { StlError } {
         if from == to { fail .FlatTriangle }
         if !edges.insert((from, to)) { fail .TouchingSurfaces }
     }
-    // a 32-bit number has 23 bits after the first, so far from the origin the steps are coarser
-    let limit = SPECK.max(far / 8_388_608.0)
     let places = [[wide(rounded[corners[3 * t]]), wide(rounded[corners[3 * t + 1]]), wide(rounded[corners[3 * t + 2]])] for t in 0..count]
     for h in 0..corners.len() {
-        if h < pair[h] && are_folded(places[h / 3], places[pair[h] / 3], limit) { fail .FoldedTriangles }
+        if h > pair[h] { continue }
+        let (a, b) = (places[h / 3], places[pair[h] / 3])
+        if are_folded(a, b, SPECK.max(grain(a).max(grain(b)))) { fail .FoldedTriangles }
     }
     let out = std.bytes.Bytes.with_capacity(84 + 50 * count)
     let title = "BloodCAD, millimeters"
@@ -82,4 +80,12 @@ pub fn stl_file(solids: [Solid]) -> Vec<u8> fails { StlError } {
         out.push_u16_le(0)
     }
     std.bytes.Bytes.into_vec(move out)
+}
+
+/// The step between 32-bit numbers at the corner farthest from the origin
+fn grain(t: [V3; 3]) -> f64 {
+    let far: f64 = 0.0
+    for p in t { far = far.max(p.x.abs()).max(p.y.abs()).max(p.z.abs()) }
+    // a 32-bit number has 23 bits after the first
+    far / 8_388_608.0
 }

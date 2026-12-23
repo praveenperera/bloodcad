@@ -69,6 +69,17 @@ test "a flap folded back onto its neighbor is found, a thicker wedge is not" {
     }
 }
 
+test "a part far away does not invent a fold" {
+    provide { std.tasks.Tasks.Deterministic } {
+        // the steps at 524 m are 0.06 mm, so this wedge would count as folded there
+        let all = flap(0.03)
+        all.push([524_288.0, 0.0, 0.0, 524_289.0, 0.0, 0.0, 524_288.0, 1.0, 0.0])
+        assert Mesh.parse(file(all))?.report().folded == 0
+        all.push([4.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0])
+        assert Mesh.parse(file(all))?.report().folded > 0
+    }
+}
+
 test "deviation finds a shift and a missing part" {
     provide { std.tasks.Tasks.Deterministic } {
         let a = Mesh.parse(file(wedge(0.0, 6.0)))?
