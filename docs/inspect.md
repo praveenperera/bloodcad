@@ -279,6 +279,57 @@ repair passed with an error over 1%, but some losses leave no trace in what rema
 
 So look at `holes` in the report when a file had wide ones.
 
+## Fewer triangles
+
+A scan or a solid from a [field](fields.md) can have a hundred times the triangles that its
+shape needs. `with_fewer_triangles` takes most of them away, and moves the surface by no
+more than you allow:
+
+```blood
+let scan = cad.read_stl(bytes)?.to_solid()?
+let light = scan.with_fewer_triangles(0.05)?
+let told = "${light.removed} triangles went, and nothing moved more than ${light.farthest} mm"
+let part = light.solid
+```
+
+- The distance holds in both directions, for every point of the old and the new surface. The
+  new surface is compared with the old one from scratch before it is returned. If that
+  proof fails, the call fails with `Unproven`
+- Sharp edges stay, from 30 degrees on, and smooth faces get no new ones. `FewerOptions.sharp`
+  changes that angle. Between small triangles, an edge counts when what lies up to twice the
+  distance beside it turns as well, on average. So the noise of a scan makes no edges, and
+  steps or ribs smaller than the distance can go
+- Flat faces stay flat. A flat strip counts as part of a curve when it is so narrow that the
+  curve through it is closer than the distance you allow. Such a face is `Surface.Free`
+  afterwards, as it has no single plane any more
+- Next to a thin wall or a narrow gap, the surface moves by at most a quarter of the
+  thickness. So a wall of 0.4 mm keeps at least 0.2 mm, and never touches the other side
+- On a dense mesh, a distance far larger than the triangles has less effect than it could,
+  as the search for the other side of walls stops early. Calling it again takes more away.
+  The distances of all calls add up
+- Thousands of long, thin triangles on one face take seconds. A rod with 1,440 sides needs
+  about 7 s when you allow 1 mm
+- Faces keep their numbers. The border around a round face stays, and so does one between
+  flat faces that are nearly flush
+- The triangles of a scan turn more from one to the next afterwards. Call
+  `with_faces_by_angle` with a larger angle before `topology`
+- All points are points of the old solid. A round part therefore gets a little smaller, and a
+  hole a little narrower
+- Put drawings, grips and textures on a curved face before this. They take a place no more than
+  0.1 mm from the triangles, so a point on the exact surface can be refused afterwards with
+  `NoFace` when you allowed about that much or more
+
+| Solid | Within | Before | After | Time |
+| --- | ---: | ---: | ---: | ---: |
+| Ball, 20 mm wide | 0.05 mm | 57,120 | 1,740 | 1.8 s |
+| Block of 20 x 12 x 8 mm from a field | 0.05 mm | 12,396 | 44 | 0.3 s |
+| Shell of 0.4 mm around it, from a field | 0.05 mm | 97,272 | 870 | 3.7 s |
+| Gyroid of 1.2 mm in a closed cube of 30 mm, cells of 0.4 mm | 0.05 mm | 339,008 | 67,654 | 16 s |
+
+A solid that passes through itself is refused with `Tangled`, so repair a broken scan first.
+As after a Boolean, `to_stl` can still refuse a wall that is too thin for the file.
+To merge only the triangles of flat faces, and to move nothing, use `Solid.simplified`.
+
 ## Colors
 
 `Solid.painted()` gives a solid that carries colors and tags on its faces.

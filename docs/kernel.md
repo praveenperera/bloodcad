@@ -116,6 +116,13 @@ cases. They come from flush faces, equal only up to rounding, that folded over
 each other. The kernel fills both as one patch, and the border between them can
 move.
 
+**Fewer triangles.** `stress simplify all 1000 180` takes triangles away from solids of
+these families and from fields made of them, each within a random distance. Code that
+shares nothing with the search measures how far the surfaces are apart in both
+directions, and `check` reads each file. 4,978 solids went from 21,622,840 to 4,889,958
+triangles, with no fault. `stress simplify gaps` puts two bodies 0.05 to 0.8 mm apart and
+allows up to four times that distance. Of 8,000 gaps, none lost more than half of its width.
+
 Run `check FILE.stl` on every part before printing it.
 
 ## Drawings

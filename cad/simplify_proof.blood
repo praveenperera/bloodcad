@@ -1,0 +1,169 @@
+namespace cad
+
+/// A surface to which distances are proven
+struct Target {
+    triangles: Vec<[V3; 3]>
+    tree: BoxTree
+    /// Unit normals. Zero for a sliver, whose direction means nothing
+    normals: Vec<V3>
+    /// How far the other surface may be from each triangle
+    limits: Vec<f64>
+}
+
+/// Steps that one triangle may take. Most need less than ten
+const MOST_CUTS: u64 = 200_000
+/// The same for each triangle of the target, as one may lie over all of them
+const MOST_CUTS_EACH: u64 = 20
+
+fn Target.most_cuts(g: Target) -> u64 { std.num.max(MOST_CUTS, MOST_CUTS_EACH * g.triangles.len()) }
+
+/// The largest squared distance from the target, or a place that is too far away
+@derive(Copy) enum Reach { Within(f64), TooFar(V3) }
+
+fn Target.new(move triangles: Vec<[V3; 3]>, limit: f64) -> Target {
+    let normals: Vec<V3> = Vec.with_capacity<V3>(triangles.len())
+    for t in triangles {
+        let (height, normal) = height_and_normal(t[0], t[1], t[2])
+        normals.push(if height <= SPECK { ORIGIN } else { normal })
+    }
+    let tree = BoxTree.new([Bounds.of(t) for t in triangles])
+    let limits: Vec<f64> = Vec.filled(triangles.len(), limit)
+    Target { triangles, tree, normals, limits }
+}
+
+/// Whether two faces look the same way, so that one can stand for the other. A sliver fits everywhere
+fn are_alike(a: V3, b: V3) -> bool { a.dot(b) >= ALIKE || a.dot(a) == 0.0 }
+
+/// The triangle closest to `p` among those that face the way of `normal`, at most `within` away
+fn Target.below(g: Target, p: V3, normal: V3, within: f64, mut stack: Vec<u64>) -> Option<u64> {
+    let probe = Bounds { low: p, high: p }
+    let best = within * within
+    let out: Option<u64> = .None
+    stack.clear()
+    stack.push(0)
+    while stack.try_pop() is .Some(i) {
+        let node = g.tree.nodes[i]
+        if node.bounds.gap2(probe) > best { continue }
+        match node.kind {
+            .Leaf { first, count } => {
+                for k in first..(first + count) {
+                    let f = g.tree.order[k]
+                    if !are_alike(normal, g.normals[f]) || g.tree.boxes[f].gap2(probe) > best { continue }
+                    let t = g.triangles[f]
+                    let d = point_gap2(p, t[0], t[1], t[2])
+                    if d <= best {
+                        best = d
+                        out = .Some(f)
+                    }
+                }
+            }
+            .Branch { right } => {
+                let near_left = g.tree.nodes[i + 1].bounds.gap2(probe) <= g.tree.nodes[right].bounds.gap2(probe)
+                stack.push(if near_left { right } else { i + 1 })
+                stack.push(if near_left { i + 1 } else { right })
+            }
+        }
+    }
+    out
+}
+
+/// The largest squared distance of a corner from a triangle
+fn farthest_corner(piece: [V3; 3], on: [V3; 3]) -> f64 {
+    point_gap2(piece[0], on[0], on[1], on[2]).max(point_gap2(piece[1], on[0], on[1], on[2])).max(point_gap2(piece[2], on[0], on[1], on[2]))
+}
+
+/// Cuts a triangle along a plane into at most three, behind and in front of it
+fn cut_triangle(t: [V3; 3], on: V3, normal: V3, mut behind: Vec<[V3; 3]>, mut front: Vec<[V3; 3]>) {
+    let h = [t[0].minus(on).dot(normal), t[1].minus(on).dot(normal), t[2].minus(on).dot(normal)]
+    if h[0] <= JOIN && h[1] <= JOIN && h[2] <= JOIN { behind.push(t); return }
+    if h[0] >= -JOIN && h[1] >= -JOIN && h[2] >= -JOIN { front.push(t); return }
+    // the corner that lies alone on its side
+    let lone: u64 = if (h[0] > 0.0) == (h[1] > 0.0) { 2 } else if (h[1] > 0.0) == (h[2] > 0.0) { 0 } else { 1 }
+    let (a, b, c) = (t[lone], t[(lone + 1) % 3], t[(lone + 2) % 3])
+    let (i, j, k) = (h[lone], h[(lone + 1) % 3], h[(lone + 2) % 3])
+    let ab = a.plus(b.minus(a).times(i / (i - j)))
+    let ac = a.plus(c.minus(a).times(i / (i - k)))
+    let tip: [V3; 3] = [a, ab, ac]
+    let base: [V3; 3] = [ab, b, c]
+    let rest: [V3; 3] = [ab, c, ac]
+    if i > 0.0 {
+        front.push(tip)
+        behind.push(base)
+        behind.push(rest)
+    } else {
+        behind.push(tip)
+        front.push(base)
+        front.push(rest)
+    }
+}
+
+fn longest_side(t: [V3; 3]) -> f64 { t[1].minus(t[0]).len().max(t[2].minus(t[1]).len()).max(t[0].minus(t[2]).len()) }
+
+/// Cuts a triangle in two, across its longest side
+fn halve(t: [V3; 3], mut out: Vec<[V3; 3]>) {
+    let longest = longest_side(t)
+    let k: u64 = if t[1].minus(t[0]).len() == longest { 0 } else if t[2].minus(t[1]).len() == longest { 1 } else { 2 }
+    let (a, b, c) = (t[k], t[(k + 1) % 3], t[(k + 2) % 3])
+    let middle = a.plus(b).times(0.5)
+    out.push([a, middle, c])
+    out.push([middle, b, c])
+}
+
+/// Shows that every point of a triangle is close to the target, and how close
+///
+/// `limit` holds beside the limits of the target. `known` is a squared distance that the caller has shown to
+/// occur, so anything below it needs no closer look. It grows with what is found here. `TooFar` also after
+/// more than `most` steps
+fn Target.reach_of(g: Target, t: [V3; 3], normal: V3, limit: f64, most: u64, mut known: f64, mut stack: Vec<u64>) -> Reach {
+    let far: f64 = 0.0
+    let work: Vec<[V3; 3]> = [t]
+    let inner: Vec<[V3; 3]> = []
+    let next: Vec<[V3; 3]> = []
+    let steps: u64 = 0
+    while work.try_pop() is .Some(q) {
+        let middle = q[0].plus(q[1]).plus(q[2]).times(1.0 / 3.0)
+        steps += 1
+        if steps > most { return .TooFar(middle) }
+        let .Some(f) = g.below(middle, normal, limit, mut stack) else { return .TooFar(middle) }
+        let on = g.triangles[f]
+        let room = limit.min(g.limits[f])
+        // one place that is too far away settles it. Everything else is a matter of finer pieces
+        let least = point_gap2(middle, on[0], on[1], on[2])
+        if least > room * room { return .TooFar(middle) }
+        known = known.max(least)
+        let gap = farthest_corner(q, on)
+        if gap <= known.min(room * room) {
+            far = far.max(gap)
+            continue
+        }
+        // a large triangle would come apart into splinters, each of which meets many of the target
+        if longest_side(q) > 3.0 * longest_side(on) {
+            halve(q, mut work)
+            continue
+        }
+        // the part right over the other triangle is as far away as its corners, and the rest goes on
+        inner.clear()
+        inner.push(q)
+        let outside: u64 = work.len()
+        for e in 0..3 {
+            let way = on[(e + 1) % 3].minus(on[e]).cross(g.normals[f]).unit()
+            next.clear()
+            for part in inner { cut_triangle(part, on[e], way, mut next, mut work) }
+            std.mem.swap(mut inner, mut next)
+        }
+        if work.len() == outside + 1 && inner.len() == 0 || work.len() == outside && inner.len() == 1 {
+            // nothing was cut off
+            work.truncate(outside)
+            if gap <= room * room { far = far.max(gap) }
+            else if longest_side(q) < SPECK { return .TooFar(middle) }
+            else { halve(q, mut work) }
+            continue
+        }
+        for part in inner {
+            let gap = farthest_corner(part, on)
+            // part of it can be closer to the next triangle, as in a corner
+            if gap > room * room { work.push(part) } else { far = far.max(gap) }
+        }
+    }
+    .Within(far)
+}
