@@ -1,0 +1,402 @@
+namespace stress
+
+/// What gets a texture: a piece of a wall, a band around it, or all of a turned face from end to end
+@derive(Copy, Eq) enum TextureRun { Patch(SkinHost), Band(SkinHost), Vase, Flush, Bowl, Funnel, Pod, Ring }
+const TEXTURE_RUNS: [(str, TextureRun); 14] = [
+    ("tube-patch", .Patch(.Tube)), ("funnel-patch", .Patch(.Funnel)), ("shell-patch", .Patch(.Shell)), ("bulge-patch", .Patch(.Bulge))
+    ("tube-band", .Band(.Tube)), ("funnel-band", .Band(.Funnel)), ("shell-band", .Band(.Shell)), ("bulge-band", .Band(.Bulge))
+    ("vase", .Vase), ("flush", .Flush), ("bowl", .Bowl), ("funnel", .Funnel), ("pod", .Pod), ("ring", .Ring)
+]
+
+/// A smooth map from its left and its lower edge, both 0 to 1. It fits itself on all edges
+@derive(Copy) struct TextureWaves { across: f64, up: f64, both: f64, first: f64, second: f64 }
+
+fn TextureWaves.new(mut d: Dice) -> TextureWaves {
+    TextureWaves { across: d.between(0.05, 0.25), up: d.between(0.05, 0.25), both: d.between(0.0, 0.1), first: d.between(0.0, std.f64.TAU), second: d.between(0.0, std.f64.TAU) }
+}
+
+fn TextureWaves.at(w: TextureWaves, x: f64, y: f64) -> f64 {
+    let (u, v) = (std.f64.TAU * x + w.first, std.f64.TAU * y + w.second)
+    0.45 + w.across * std.f64.sin(u) + w.up * std.f64.cos(v) - w.both * std.f64.sin(u) * std.f64.sin(v)
+}
+
+fn TextureWaves.map(w: TextureWaves) -> cad.HeightMap fails { cad.DetailError } {
+    let n: u64 = 96
+    let rows: Vec<Vec<f64>> = []
+    for r in 0..n {
+        let row: Vec<f64> = []
+        for c in 0..n { row.push(w.at((c.to_f64() + 0.5) / n.to_f64(), 1.0 - (r.to_f64() + 0.5) / n.to_f64())) }
+        rows.push(row)
+    }
+    cad.HeightMap.new(rows)?
+}
+
+/// The height over the surface that a texture has at a place of its map
+fn texture_height(t: cad.Texture, relief: f64, up: bool, value: f64) -> f64 {
+    if up { t.margin + value * (relief - t.margin) } else { value * (relief - t.margin) - relief }
+}
+
+/// What stands over 1 mm2 of the map up to a height, at a place of the map
+fn SkinTask.over(k: SkinTask, at: cad.V2, height: f64, around: bool) -> f64 {
+    match k.host {
+        .Bulge => k.column(at.y, height)
+        .Tube => height + k.side * height * height / (2.0 * k.radius)
+        .Funnel => {
+            let (s, c) = std.f64.sin_cos(k.lean)
+            // a patch lies on the unrolled cone, and a band runs around the axis
+            if around { return (height * (k.radius - at.y * s) + k.side * c * height * height / 2.0) / k.radius }
+            let far = at.minus(cad.v2(0.0, k.radius / s)).len()
+            height + k.side * height * height * c / (2.0 * far * s)
+        }
+        .Shell => {
+            let other = k.radius + k.side * height
+            let grown = k.side * (other * other * other - k.radius * k.radius * k.radius) / (3.0 * k.radius * k.radius)
+            let far = at.len() / k.radius
+            grown * if around { std.f64.cos(at.y / k.radius) } else if far > 1e-9 { std.f64.sin(far) / far } else { 1.0 }
+        }
+    }
+}
+
+/// Looks at the file of a texture, and compares the space that it takes with an integral
+fn texture_checked(part: cad.Solid, t: cad.Texture, wanted: f64, slack: f64, what: str) -> FlatVerdict {
+    let v = FlatVerdict { faults: [], refused: [], samples: 1, solids: 0 }
+    let taken = t.solid.volume() - part.volume()
+    if (taken - wanted).abs() > slack { v.faults.push("$what takes $taken mm3 and not $wanted, with a slack of $slack") }
+    if t.solid.euler() != part.euler() || t.solid.shell_count() != part.shell_count() { v.faults.push("$what has a hole or a scrap") }
+    match (try t.solid.to_stl()) {
+        .Err(e) => v.faults.push("$what saves with ${std.text.show(e)}")
+        .Ok(bytes) => match (try check.Mesh.parse(bytes)) {
+            .Err(_) => v.faults.push("$what has a bad file")
+            .Ok(m) => { v.solids += 1; if !m.report_here().is_clean() { v.faults.push("$what is not clean") } }
+        }
+    }
+    v
+}
+
+/// Looks whether the material ends at the right height over random places of the map
+///
+/// It stays a share `edge` away from the lower and the upper edge. Only the averages over a cell and the facets keep it from being exact, and those are much less than the ups and downs
+fn FlatVerdict.probe(mut v: FlatVerdict, t: cad.Texture, on: cad.Skin, size: cad.V2, reach: f64, edge: f64, mut d: Dice, what: str, height: |f64, f64| -> f64) {
+    for _ in 0..5 {
+        let (x, y) = (d.between(0.02, 0.98), d.between(edge, 1.0 - edge))
+        let (p, h) = (cad.v2((x - 0.5) * size.x, (y - 0.5) * size.y), height(x, y))
+        let (below, above) = (t.solid.winding_at(on.place(p, h - reach)), t.solid.winding_at(on.place(p, h + reach)))
+        if !(below > 0.5 && above < 0.5) { v.faults.push("$what does not end $h over ($x, $y) of its map") }
+    }
+}
+
+/// The texture on a part, or the reason in words
+fn texture_made(part: cad.Solid, map: cad.HeightMap, on: cad.Skin, o: cad.TextureOptions, up: bool) -> Result<cad.Texture, str> {
+    try {
+        .Ok(if up { part.raised_texture(map, on, o)? } else { part.engraved_texture(map, on, o)? })
+    } catch {
+        cad.DetailError.OverlapsItself(p) => return .Err("OverlapsItself at $p")
+        cad.DetailError.TooDeep(p) => return .Err("TooDeep at $p")
+        cad.DetailError.OffFace(p) => return .Err("OffFace at $p")
+        cad.DetailError.Blocked(p) => return .Err("Blocked at $p")
+        cad.DetailError.TooSteep(p) => return .Err("TooSteep at $p")
+        cad.DetailError.TooFine => return .Err("TooFine")
+        cad.DetailError.BadDepth => return .Err("BadDepth")
+        cad.DetailError.BadTexture => return .Err("BadTexture")
+        cad.DetailError.NoDirection => return .Err("NoDirection")
+        cad.ShapeError.Open => return .Err("Open")
+        cad.ShapeError.Tangled => return .Err("Tangled")
+        cad.ShapeError.Folded => return .Err("Folded")
+        _ => return .Err("another error")
+    }
+}
+
+fn texture_fault(why: str, what: str) -> FlatVerdict {
+    // a relief that is no higher than the margin
+    FlatVerdict { faults: if why == "BadDepth" { [] } else { ["$what fails with $why"] }, refused: [why.clone()], samples: 0, solids: 0 }
+}
+
+/// A patch or a band on a wall
+fn texture_on_wall(host: SkinHost, around: bool, seed: u64) -> FlatVerdict {
+    let d = Dice.new(seed)
+    let empty = FlatVerdict { faults: [], refused: [], samples: 0, solids: 0 }
+    let .Ok(task) = (try skin_task(host, mut d)) else { return empty }
+    let waves = TextureWaves.new(mut d)
+    let .Ok(map) = (try waves.map()) else { return empty }
+    let relief = d.between(0.2, 0.8) * task.wall
+    let up = d.pick(2) == 0
+    let angle = if around { 180.0 * d.pick(2).to_f64() } else { d.between(0.0, 360.0) }
+    // all of the map lies within reach of the place
+    let shape = d.between(0.3, 1.27)
+    let (wide, tall) = if around { (std.f64.TAU * task.radius, d.between(0.5, 1.9) * task.reach) } else { (1.9 * task.reach * std.f64.cos(shape), 1.9 * task.reach * std.f64.sin(shape)) }
+    let copies = 1 + d.pick(5)
+    let cell = d.between(0.02, 0.06) * task.reach
+    let chord = d.between(0.005, 0.05)
+    let .Ok(tolerance) = (try cad.Tolerance.new(chord, 8.0)) else { return empty }
+    let fade = if d.pick(2) == 0 { 0.0 } else { d.between(0.05, 0.4) * wide.min(tall) }
+    let o = cad.TextureOptions { span: if around { .Around(copies) } else { .Width(wide) }, height: tall, relief, cell, fade, tolerance, most_triangles: 1_000_000 }
+    let what = "$copies x $tall high, $wide wide, relief $relief, up $up, turned by $angle, fade $fade, cell $cell, chord $chord, on a radius of ${task.radius}, tube ${task.tube}, side ${task.side}, lean ${task.lean}, wall ${task.wall}"
+    // the map stands on the surface at an angle to the up direction of the wall
+    let turned = cad.Affine2.turn(angle)
+    let laid: Option<cad.Skin> = try {
+        let flat = task.part.skin_at(task.at, task.up)?
+        let tip = flat.place(turned.vector(cad.v2(0.0, 0.01)))
+        task.part.skin_at(task.at, cad.Direction.new(tip.minus(flat.place(cad.v2(0.0, 0.0))))?)?
+    }
+    let .Some(on) = laid else { return texture_fault("no skin", what) }
+    let t = match texture_made(task.part, map, on, o, up) { .Ok(t) => t, .Err(why) => return texture_fault(why, what) }
+    let (n, sum) = (150u64, 0.0f64)
+    for i in 0..n {
+        for j in 0..n {
+            let (x, y) = ((i.to_f64() + 0.5) / n.to_f64(), (j.to_f64() + 0.5) / n.to_f64())
+            let near = (y.min(1.0 - y) * tall).min(if around { std.f64.INFINITY } else { x.min(1.0 - x) * wide })
+            let share = if fade > 0.0 { (near / fade).min(1.0) } else { 1.0 }
+            let value = waves.at(if around { copies.to_f64() * x } else { x }, y)
+            let height = texture_height(t, relief, up, if up { value * share } else { 1.0 - (1.0 - value) * share })
+            sum += task.over(turned.vector(cad.v2((x - 0.5) * wide, (y - 0.5) * tall)), height, around)
+        }
+    }
+    let area = wide * tall
+    let v = texture_checked(task.part, t, sum * area / (n * n).to_f64(), area * (2.0 * chord + 0.012 + 0.02 * relief) * (1.0 + relief / task.radius.min(task.tube)), what)
+    // the skin of a cone or of a ball lays other pictures than a band gets
+    if !around || host == .Tube || host == .Bulge {
+        v.probe(t, on, cad.v2(wide, tall), 0.08 * relief + 2.0 * chord, 0.02, mut d, what) { x, y =>
+            let near = (y.min(1.0 - y) * tall).min(if around { std.f64.INFINITY } else { x.min(1.0 - x) * wide })
+            let share = if fade > 0.0 { (near / fade).min(1.0) } else { 1.0 }
+            let value = waves.at(if around { copies.to_f64() * x } else { x }, y)
+            texture_height(t, relief, up, if up { value * share } else { 1.0 - (1.0 - value) * share })
+        }
+    }
+    v
+}
+
+/// A smooth curve around an axis, with the material on its left. A closed one is a ring, and an open one starts and ends in the
+/// ends of a part
+struct TextureSide { curves: Vec<cad.Curve>, closed: bool, tips: bool }
+
+fn texture_side(run: TextureRun, mut d: Dice) -> TextureSide fails { cad.DrawingError, cad.ShapeError } {
+    if run == .Ring {
+        let (ring, tube) = (d.between(14.0, 25.0), d.between(4.0, 9.0))
+        let points: Vec<cad.V2> = []
+        for k in 0..6 { points.push(skin_spot(ring, tube * d.between(0.85, 1.15), std.f64.TAU * k.to_f64() / 6.0)) }
+        return TextureSide { curves: cad.Loop.through(points)?.curves().to_vec(), closed: true, tips: false }
+    }
+    if run == .Pod {
+        let (r, z, low, high) = (d.between(8.0, 25.0), d.between(-5.0, 5.0), d.between(-30.0, -10.0), d.between(10.0, 30.0))
+        let (a, b) = (d.between(0.4, 0.8), d.between(0.4, 0.8))
+        return TextureSide {
+            curves: [
+                cad.Curve.bezier(cad.v2(0.0, low), cad.v2(a * r, low), cad.v2(r, z + b * (low - z)), cad.v2(r, z))?
+                cad.Curve.bezier(cad.v2(r, z), cad.v2(r, z + b * (high - z)), cad.v2(b * r, high), cad.v2(0.0, high))?
+            ], closed: false, tips: true
+        }
+    }
+    if run == .Flush {
+        // upright at both ends, since a texture ends square to the side
+        let (low, high) = (d.between(12.0, 22.0), d.between(12.0, 22.0))
+        return TextureSide {
+            curves: [
+                cad.Curve.bezier(cad.v2(low, 0.0), cad.v2(low, d.between(8.0, 16.0)), cad.v2(high, d.between(18.0, 26.0)), cad.v2(high, 34.0))?
+                cad.Curve.line(cad.v2(high, 34.0), cad.v2(high, 48.0))?
+            ], closed: false, tips: false
+        }
+    }
+    let points: Vec<cad.V2> = []
+    for k in 1..5 { points.push(cad.v2(d.between(12.0, 22.0), 12.0 * k.to_f64())) }
+    let path = cad.Path.start(cad.v2(d.between(12.0, 22.0), 0.0))?
+    path.through(points)?
+    TextureSide { curves: path.curves().to_vec(), closed: false, tips: false }
+}
+
+/// The largest bend along the curve or around the axis, towards the material or away from it, in 1 / mm
+fn TextureSide.sharpest(s: TextureSide, inward: bool) -> f64 {
+    let most: f64 = 0.0
+    let sign: f64 = if inward { 1.0 } else { -1.0 }
+    for c in s.curves {
+        for k in 0..2000 {
+            let (a, b) = (c.heading(k.to_f64() / 2000.0), c.heading((k.to_f64() + 1.0) / 2000.0))
+            let (p, q) = (c.at(k.to_f64() / 2000.0), c.at((k.to_f64() + 1.0) / 2000.0))
+            most = most.max(sign * std.f64.atan2(a.cross(b), a.dot(b)) / q.minus(p).len())
+            if p.x > 0.05 { most = most.max(sign * a.y / p.x) }
+        }
+    }
+    most
+}
+
+fn TextureSide.part(s: TextureSide) -> cad.Solid fails { cad.DrawingError, cad.ShapeError } {
+    if s.closed { return cad.revolve(cad.Profile.new(cad.Loop.from_curves(s.curves)?)?)? }
+    let (from, to) = (s.curves[0].from_point(), s.curves[s.curves.len() - 1].to_point())
+    let all = s.curves.clone()
+    if !s.tips { all.push(cad.Curve.line(to, cad.v2(0.0, to.y))?) }
+    all.push(cad.Curve.line(cad.v2(0.0, to.y), cad.v2(0.0, from.y))?)
+    if !s.tips { all.push(cad.Curve.line(cad.v2(0.0, from.y), from)?) }
+    cad.revolve(cad.Profile.new(cad.Loop.from_curves(all)?)?)?
+}
+
+/// A hollow from the lid down with a side of straight pieces, and the least wall that it leaves. That may be thinner than a relief
+///
+/// `rim` is the deepest relief that leaves some of the lid, which is less where the side leans in over it
+struct TextureHollow { solid: cad.Solid, wall: f64, rim: f64 }
+
+fn TextureSide.hollow(s: TextureSide, funnel: bool, mut d: Dice) -> TextureHollow fails { cad.ShapeError } {
+    let outer: Vec<cad.V2> = []
+    for c in s.curves { for k in 0..50 { outer.push(c.at(k.to_f64() / 50.0)) } }
+    outer.push(s.curves[s.curves.len() - 1].to_point())
+    let top = outer[outer.len() - 1].y
+    let inner: Vec<cad.V2> = []
+    for z in [6.0f64, 20.0, 34.0, top] {
+        let r: f64 = 0.0
+        for p in outer { if (p.y - z).abs() < 1.0 { r = p.x } }
+        inner.push(cad.v2(r - d.between(0.4, 6.0), z))
+    }
+    if funnel {
+        let (low, rim) = (cad.v2(d.between(1.0, 8.0), d.between(3.0, 30.0)), cad.v2(outer[outer.len() - 1].x - d.between(0.2, 3.0), top))
+        inner = [low, rim]
+    }
+    let wall = std.f64.INFINITY
+    for i in 1..inner.len() {
+        let (a, along) = (inner[i - 1], inner[i].minus(inner[i - 1]))
+        for p in outer { wall = wall.min(p.minus(a.plus(along.times(std.f64.clamp(p.minus(a).dot(along) / along.dot(along), 0.0, 1.0)))).len()) }
+    }
+    let last = inner[inner.len() - 1]
+    let (end, before) = (outer[outer.len() - 1], outer[outer.len() - 2])
+    let rim = (end.x - last.x) * end.minus(before).y / end.minus(before).len()
+    let points: Vec<cad.V2> = [cad.v2(0.0, inner[0].y)]
+    for p in inner { points.push(p) }
+    points.push(cad.v2(last.x, top + 1.0))
+    points.push(cad.v2(0.0, top + 1.0))
+    TextureHollow { solid: cad.revolve(cad.Profile.new(cad.Loop.polygon(points)?)?)?, wall, rim }
+}
+
+fn highest(s: cad.Solid, up: cad.V3) -> f64 {
+    let most = -std.f64.INFINITY
+    for t in 0..s.triangle_count() { for p in s.triangle(t) { most = most.max(p.dot(up)) } }
+    most
+}
+
+/// A part with a narrow groove around it, close below its upper end
+fn TextureSide.grooved(s: TextureSide, part: cad.Solid, mut d: Dice) -> cad.Solid fails { cad.ShapeError } {
+    let (low, wide) = (d.between(36.0, 45.0), d.between(0.3, 2.0))
+    let least = std.f64.INFINITY
+    for c in s.curves { for k in 0..=50 { let p = c.at(k.to_f64() / 50.0); if p.y > low - 1.0 && p.y < low + wide + 1.0 { least = least.min(p.x) } } }
+    let ring = cad.cylinder(60.0, wide, .{ at: cad.v3(0.0, 0.0, low) })?
+    cad.cut(part, cad.cut(ring, cad.cylinder(least - d.between(0.5, 2.0), 60.0)?)?)?
+}
+
+/// All of a turned face
+fn texture_on_whole(run: TextureRun, seed: u64) -> FlatVerdict {
+    let d = Dice.new(seed)
+    let empty = FlatVerdict { faults: [], refused: [], samples: 0, solids: 0 }
+    let drawn: Option<TextureSide> = try texture_side(run, mut d)
+    let .Some(side) = drawn else { return empty }
+    let turned: Option<cad.Solid> = try side.part()
+    let .Some(full) = turned else { return empty }
+    let (flat, wall) = if run is .Bowl | .Funnel {
+        let .Ok(hollow) = (try side.hollow(run == .Funnel, mut d)) else { return empty }
+        // a hollow that comes out at the side leaves no bowl
+        let .Ok(left) = (try cad.cut(full, hollow.solid)) else { return empty }
+        if hollow.wall < 0.2 { return empty }
+        (left, hollow.wall.min(hollow.rim))
+    } else if run == .Flush && d.pick(2) == 0 {
+        // the texture ends at a groove, and the face goes on behind it
+        let .Ok(grooved) = (try side.grooved(full, mut d)) else { return empty }
+        (grooved, std.f64.INFINITY)
+    } else { (full, std.f64.INFINITY) }
+    let m = d.turn()
+    let .Ok(part) = (try flat.moved(m)) else { return empty }
+    let waves = TextureWaves.new(mut d)
+    let .Ok(map) = (try waves.map()) else { return empty }
+    let up = d.pick(2) == 0 && !(run is .Bowl | .Funnel)
+    let relief = d.between(0.2, 1.5)
+    let copies = 1 + d.pick(6)
+    let cell = d.between(0.3, 0.9)
+    let chord = d.between(0.005, 0.05)
+    let .Ok(tolerance) = (try cad.Tolerance.new(chord, 8.0)) else { return empty }
+    let .Ok(first) = (try side.curves[0].trimmed(0.0, 0.4)) else { return empty }
+    let place = first.to_point()
+    let what = "$copies copies, relief $relief, up $up, cell $cell, chord $chord from (${place.x}, ${place.y})"
+    let laid: Option<cad.WholeSkin> = try { part.whole_skin_at(m.point(cad.v3(place.x, 0.0, place.y)), cad.Direction.new(m.vector(cad.v3(0.0, 0.0, 1.0)))?)? }
+    let .Some(on) = laid else { return texture_fault("no skin", what) }
+    // a raised texture ends before the part does
+    let end = if run == .Vase && up { relief + 0.5 } else { 0.0 }
+    let open: cad.TextureEnd = if run is .Vase | .Bowl | .Funnel && !up { .Open } else { .Inside }
+    let height = on.length - 2.0 * end
+    let t = match texture_made(part, map, on.skin, .{ span: .Around(copies), height, relief, cell, tolerance, low: open, high: open, most_triangles: 1_000_000 }, up) {
+        .Ok(t) => t
+        .Err(why) => {
+            // the surface folds where it bends as sharply as the relief is deep
+            if why.starts_with("TooDeep") && relief * side.sharpest(!up) > 0.85 { return FlatVerdict { faults: [], refused: [why.clone()], samples: 0, solids: 0 } }
+            if why.starts_with("OffFace") && wall < relief + 0.05 { return FlatVerdict { faults: [], refused: [why.clone()], samples: 0, solids: 0 } }
+            return texture_fault(why, "$what, wall $wall")
+        }
+    }
+    // the way along the curve from its start, and that of the lower end of the map
+    let length: f64 = 0.0
+    for c in side.curves { length += c.length() }
+    let start = if side.closed { first.length() - 0.5 * length } else { end }
+    let (steps, columns) = (300u64, 24u64)
+    let (sum, area, way) = (0.0f64, 0.0f64, 0.0f64)
+    for c in side.curves {
+        for k in 0..steps {
+            let (a, b) = (k.to_f64() / steps.to_f64(), (k.to_f64() + 1.0) / steps.to_f64())
+            let gap = c.at(b).minus(c.at(a)).len()
+            let (here, lead) = (c.at(0.5 * (a + b)), c.heading(0.5 * (a + b)))
+            let turn = std.f64.atan2(c.heading(a).cross(c.heading(b)), c.heading(a).dot(c.heading(b)))
+            let v = (way + 0.5 * gap - start) / height
+            way += gap
+            if !side.closed && (v < 0.0 || v > 1.0) { continue }
+            area += std.f64.TAU * here.x * gap
+            for i in 0..columns {
+                let h = texture_height(t, relief, up, waves.at((i.to_f64() + 0.5) / columns.to_f64(), v))
+                // (r + h way.y) (gap + h turn), summed up over the height
+                sum += std.f64.TAU / columns.to_f64() * (here.x * gap * h + (lead.y * gap + here.x * turn) * h * h / 2.0 + lead.y * turn * h * h * h / 3.0)
+            }
+        }
+    }
+    // at an open or a flush end the part ends flat, and not square to its side
+    let rims = if open == .Open || run == .Flush { 2.0 * std.f64.TAU * 22.0 * relief * relief } else { 0.0 }
+    let v = texture_checked(part, t, sum, area * (2.0 * chord + 0.012 + 0.03 * relief) + rims, what)
+    if run is .Bowl | .Funnel {
+        // the rim gets thinner, but not lower
+        let upright = m.vector(cad.v3(0.0, 0.0, 1.0))
+        let (before, after) = (highest(part, upright), highest(t.solid, upright))
+        if before - after > 0.001 { v.faults.push("$what lowers the rim by ${before - after}") }
+    }
+    // close to the axis the map blends into one height, and behind a thin wall lies the hollow
+    let reach = 0.08 * relief + 2.0 * chord
+    // the end of a part can lean below the floor
+    let edge = if open == .Open || run == .Flush { 3.0 * relief / height } else { 0.02 }
+    if run != .Pod && wall > relief + reach {
+        v.probe(t, on.skin, cad.v2(on.skin.turn_length() ?? 0.0, height), reach, edge, mut d, what) { x, y =>
+            texture_height(t, relief, up, waves.at(copies.to_f64() * x, y))
+        }
+    }
+    v
+}
+
+fn texture_judge(run: TextureRun, seed: u64) -> FlatVerdict {
+    match run {
+        .Patch(host) => texture_on_wall(host, false, seed)
+        .Band(host) => texture_on_wall(host, true, seed)
+        .Vase | .Flush | .Bowl | .Funnel | .Pod | .Ring => texture_on_whole(run, seed)
+    }
+}
+
+/// Runs one kind of texture or all, as `skin_all` does
+fn texture_all(name: str, first: u64, count: u64) -> Option<u64> needs { std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    let bad: u64 = 0
+    let known = false
+    for h in TEXTURE_RUNS {
+        if name != "all" && name != h.0 { continue }
+        known = true
+        let seeds = Vec.from_fn<u64>(count) { i => first + i }
+        let verdicts = std.tasks.par_map_dynamic(seeds, 1, { s => texture_judge(h.1, s) })
+        let (faults, solids, refused): (u64, u64, u64) = (0, 0, 0)
+        for i in 0..verdicts.len() {
+            for f in verdicts[i].faults {
+                faults += 1
+                if faults <= 30 { std.sys.Stdio.write_out("  ${h.0} ${first + i}: $f\n")? }
+            }
+            refused += verdicts[i].refused.len()
+            solids += verdicts[i].solids
+        }
+        std.sys.Stdio.write_out("${h.0}: $count cases, $faults faults, $refused refused, $solids solids\n")?
+        bad += faults
+    }
+    if known { .Some(bad) } else { .None }
+}
