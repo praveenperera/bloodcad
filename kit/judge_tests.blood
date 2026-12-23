@@ -66,9 +66,18 @@ test "each fault of a single part is found with its measured value" {
         std.test.assert_eq("good", tally(checks_of(d)?), "7 checks passed")
 
         // 300 mm wide, so 22 mm hang over each side. 300 mm high, so 44 mm are over the top
-        assert is_fault(fault(block(300.0, 10.0, 10.0, cad.ORIGIN)?, .{})?, .Bed, .Failed, 22.0)
-        assert is_fault(fault(block(10.0, 10.0, 300.0, cad.ORIGIN)?, .{})?, .Bed, .Failed, 44.0)
-        assert is_fault(fault(cube, .{ spot: .Some(cad.v2(0.0, -125.0)) })?, .Bed, .Failed, 2.0)
+        let wide = fault(block(300.0, 10.0, 10.0, cad.ORIGIN)?, .{})?
+        assert is_fault(wide, .Bed, .Failed, 22.0)
+        std.test.assert_eq("wide", wide.text, "over the edge. The part is 300 x 10 x 10 mm on plate 1, and the bed 256 x 256 mm, 256 mm high. It has no room along the sides of the bed, whichever side is down. `design.split` cuts it into pieces")
+        let tall = fault(block(10.0, 10.0, 300.0, cad.ORIGIN)?, .{})?
+        assert is_fault(tall, .Bed, .Failed, 44.0) && tall.text.ends_with("`design.split` cuts it into pieces")
+        // 180 mm wide, 170 mm deep and 160 mm high, so this part only has to lie down
+        let low_printer = Design.new(Printer.parse(PROFILE_TEXT)?)
+        let _ = low_printer.part("post", block(10.0, 10.0, 175.0, cad.ORIGIN)?)?
+        let upright = found(low_printer)?
+        assert upright.len() == 1 && is_fault(upright[0], .Bed, .Failed, 15.0) && upright[0].text.ends_with("It has room another way up, which `print` gives it")
+        let aside = fault(cube, .{ spot: .Some(cad.v2(0.0, -125.0)) })?
+        assert is_fault(aside, .Bed, .Failed, 2.0) && aside.text.ends_with("256 mm high")
 
         // stands on 2 x 2 mm
         assert is_fault(fault(block(2.0, 2.0, 5.0, cad.ORIGIN)?, .{})?, .Contact, .Failed, 4.0)

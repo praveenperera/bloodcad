@@ -73,6 +73,14 @@ split() {
 }
 split on &
 tails=$!
+# a mechanism with a check of its movement. With rails that the rod sinks onto, no file is written
+cp -r "$root/models/crank" models
+blood build crank.main --dev -o crank
+run ./crank export --out turns > /dev/null 2>&1
+[ -s turns/pictures/moves/turning-middle.png ]
+if run ./crank export rail=6.4 --out jams > jammed 2>&1; then echo "FAIL wrote a crank that jams"; exit 1; fi
+grep -q "FAIL rest rod, base: 0.4 mm (must be at most 0.05) to climb at " jammed
+[ ! -e jams ]
 rod 8 || { cat report-8; exit 1; }
 wait $small || { cat report-3; exit 1; }
 split off || { cat pieces-off; exit 1; }

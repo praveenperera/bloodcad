@@ -112,3 +112,26 @@ test "a wheel and its pin print together and stay apart" {
     assert made.bodies().len() == 2 && (smallest_gap(made) - 0.6 * cad.sin_cos_degrees(45.0).0).abs() < 0.01
     assert smallest_gap(cad.box(1.0, 1.0, 1.0)?) == std.f64.INFINITY
 }
+
+test "the leaves of a hinge that prints in one piece fold" {
+    let axis = cad.Axis { through: cad.v3(0.0, 0.0, 5.0), direction: cad.Y_AXIS }
+    // a block with a hole, and a leaf whose bar goes through it with 0.3 mm to spare
+    let bar = cad.cylinder(2.7, 16.0, .{ at: axis.through, axis: cad.Y_AXIS, centered: true })?
+    let hole = cad.cylinder(3.0, 20.0, .{ at: axis.through, axis: cad.Y_AXIS, centered: true })?
+    let left = cad.cut(cad.box(35.0, 10.0, 10.0, .Center(cad.v3(-12.5, 0.0, 5.0)))?, hole)?
+    let right = cad.union(cad.box(22.0, 16.0, 4.0, .Center(cad.v3(19.0, 0.0, 2.0)))?, bar)?
+    for y in [-6.65f64, 6.65] { right = cad.union(right, cad.box(12.0, 2.7, 6.0, .Center(cad.v3(3.0, y, 5.0)))?)? }
+    let design = kit.Design.new(kit.Printer.unmeasured())
+    let hinge = design.part("hinge", cad.union(left, right)?, .{ bodies: 2 })?
+    let folding = design.movement("folding", .Degrees(0.0, -45.0))?
+    folding.holds(hinge.body_at(cad.v3(-20.0, 0.0, 2.0)))?
+    folding.moves(hinge.body_at(cad.v3(20.0, 0.0, 2.0)), [.Turn { around: axis, ratio: 1.0 }])?
+    design.moves(folding)?
+    // a point beside the hinge is in no body of it
+    let stray = design.movement("stray", .Degrees(0.0, -45.0))?
+    stray.holds(hinge.body_at(cad.v3(-60.0, 0.0, 2.0)))?
+    stray.moves(hinge, [.Turn { around: axis, ratio: 1.0 }])?
+    let refused = false
+    design.moves(stray) catch { kit.Error { .. } => { refused = true } }
+    assert refused
+}

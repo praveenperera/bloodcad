@@ -136,6 +136,7 @@ To read 3MF, SVG or PNG files, add `bloodcad/files` in the same way and run
 | `models/calibration/` | A plate that measures the fits and allowances of a printer |
 | `models/ladder/` | All 31 parts of `docs/ladder.md`, from a wall plate to a gearbox that prints in one go |
 | `models/channel/` | A curved cable channel of 615 mm, cut into pieces that fit the bed |
+| `models/crank/` | A crank that pushes a slider, with a check that it does not jam |
 | `stress/` | Tries the Booleans and drawings on random hard shapes, and gears and joints of many sizes |
 | `view/` | Draws pictures of parts |
 | `examples/bracket/` | The part above |
