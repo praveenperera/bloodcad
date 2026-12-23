@@ -63,17 +63,21 @@ test "the filling follows the ball within 0.02 mm with cells of 0.3 mm" {
     }
 }
 
-test "a blend between crossing cylinders fills what the ball cannot reach" {
-    provide { std.tasks.PoolTasks } {
-        let p = cylinder(5.0, 30.0, .{ axis: X_AXIS, centered: true })?
-        let q = cylinder(5.0, 30.0, .{ axis: Y_AXIS, centered: true })?
-        // integrated along the path of the ball, once for each radius
-        for (r, real) in [(2.0f64, 21.121f64), (3.0, 46.957)] {
-            let made = blend(p, q, r)?
-            assert blend_keeps(made, p, q, r)?
-            assert ((made.volume() - union(p, q)?.volume()) / real - 1.0).abs() < 0.02
-        }
-    }
+/// Blends two cylinders of radius 5 that cross, and compares the filling with `real`
+fn blend_crossing_fills(r: f64, real: f64) -> bool needs { std.tasks.Tasks } fails { ShapeError, ImplicitError } {
+    let p = cylinder(5.0, 30.0, .{ axis: X_AXIS, centered: true })?
+    let q = cylinder(5.0, 30.0, .{ axis: Y_AXIS, centered: true })?
+    let made = blend(p, q, r)?
+    blend_keeps(made, p, q, r)? && ((made.volume() - union(p, q)?.volume()) / real - 1.0).abs() < 0.02
+}
+
+// the volumes are integrated along the path of the ball
+test "a small blend between crossing cylinders fills what the ball cannot reach" {
+    provide { std.tasks.PoolTasks } { assert blend_crossing_fills(2.0, 21.121)? }
+}
+
+test "a large blend between crossing cylinders fills what the ball cannot reach" {
+    provide { std.tasks.PoolTasks } { assert blend_crossing_fills(3.0, 46.957)? }
 }
 
 test "a post with a blend prints without a problem" {
