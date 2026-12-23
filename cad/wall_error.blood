@@ -59,7 +59,7 @@ fn WallReach.miss_within(w: WallReach, c: [V3; 3], way: V3, old: Facets, cell: f
         let m = middle(t)
         let radius = t[0].minus(m).len().max(t[1].minus(m).len()).max(t[2].minus(m).len())
         let limit = w.even_miss(t, cell, enough, mut search) ?? std.f64.INFINITY
-        if limit > enough && w.is_on_end(t, enough, mut search) { continue }
+        if limit > enough && w.is_on_end(t, cell, enough, mut search) { continue }
         // a distance changes by no more than the way
         if limit > enough { limit = limit.min(w.miss(m, way, old, cell, mut search) + radius) }
         if limit <= enough || radius <= LEAST_PIECE * cell { most = most.max(limit); continue }
@@ -116,23 +116,23 @@ fn WallReach.nearest_to(w: WallReach, c: [V3; 3], limit: f64, mut search: WallSe
     best
 }
 
-/// Whether a new triangle lies in the plane that ends the layer over all of it, up to `enough`
-fn WallReach.is_on_end(w: WallReach, c: [V3; 3], enough: f64, mut search: WallSearch) -> bool {
+/// Whether a new triangle lies in a plane that ends the layer, up to `enough`. The layer has to end no farther
+/// off than that plane at its corners and in its middle
+fn WallReach.is_on_end(w: WallReach, c: [V3; 3], cell: f64, enough: f64, mut search: WallSearch) -> bool {
     if w.ends.len() == 0 { return false }
-    let most = w.depth + enough
-    let spots: Vec<(V3, V3, u64)> = []
+    let spots: Vec<(V3, f64)> = []
     for p in [middle(c), c[0], c[1], c[2]] {
-        let (gap2, on) = w.nearest(p, most * most, mut search)
-        if gap2 >= most * most { return false }
-        spots.push((p, facet_foot(p, w.walls.triangles[on]).at, on))
+        let off = w.level(p, PAST_ERROR * cell, 0.0, .Own, mut search).abs()
+        if off > enough { return false }
+        spots.push((p, off))
     }
     search.ends.clear()
-    w.ends_at.collect(Bounds { low: c[0], high: c[0] }.grown(most + w.longest), mut search.work, mut search.ends)
+    w.ends_at.collect(Bounds { low: c[0], high: c[0] }.grown(w.depth + enough + w.longest), mut search.work, mut search.ends)
     for i in search.ends {
         let e = w.ends[i]
-        let all = for (p, foot, on) in spots {
-            if p.minus(e.from).dot(e.out).abs() > enough { break false }
-            if !w.stops_at(on, i) && !w.is_end_of(e, foot, on, e.reach(p.minus(foot).len(), w.depth) + enough) { break false }
+        let all = for (p, off) in spots {
+            let away = p.minus(e.from).dot(e.out).abs()
+            if away > enough || off > away + SPECK { break false }
         } else { true }
         if all { return true }
     }

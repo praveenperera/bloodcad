@@ -54,6 +54,34 @@ fn farthest_corner(exact: Solid, made: Solid) -> f64 {
     most.sqrt()
 }
 
+/// The same for a layer that ends at open faces
+fn error_covers_ends(s: Solid, kept: [bool], outward: bool, made: Walled, depth: f64) -> bool {
+    let .Grid { cell, error, .. } = made.way else { return false }
+    let w = WallReach.new(s, kept, if outward { 1.0 } else { -1.0 }, depth, cell)
+    let old = s.facets()
+    let search = WallSearch.new()
+    for t in 0..made.solid.triangle_count() {
+        let c = made.solid.triangle(t)
+        let on_old = true
+        for p in c { on_old = on_old && old.is_on(p, cell, mut search) }
+        if on_old { continue }
+        let spots: Vec<(V3, f64)> = []
+        for i in 0..=3u64 { for j in 0..=(3 - i) {
+            let (a, b) = (i.to_f64() / 3.0, j.to_f64() / 3.0)
+            let p = c[0].times(a).plus(c[1].times(b)).plus(c[2].times(1.0 - a - b))
+            spots.push((p, w.miss(p, made.solid.normal(t).unit(), old, cell, mut search)))
+        } }
+        for (p, _) in spots {
+            // a place is no farther off than another one and the way to it. Beside a step in the end of the layer
+            // that is less than what a search along a few directions finds
+            let off = std.f64.INFINITY
+            for (q, far) in spots { off = off.min(far + p.minus(q).len()) }
+            if off > error + 1e-9 { return false }
+        }
+    }
+    true
+}
+
 /// The largest difference between the distance to a solid that points should have and the one they have,
 /// among those farther than `from` from it
 fn wall_off(s: Solid, made: Solid, depth: f64, from: f64) -> f64 {
@@ -236,6 +264,24 @@ test "both ways agree at open faces that meet the walls at any angle" {
         assert wall_differs(s, kept, .Wall, 1.2)? < 0.005
         assert wall_differs(s, kept, .Around, 1.2)? < 0.01
     }
+}
+
+test "no place on the end of a wall is farther off than it says" {
+    provide { std.tasks.PoolTasks } {
+        // where the turned block comes through the open top, planes meet that end the wall over different faces
+        for (k, what, outward) in [(2u64, LayerUse.Wall, false), (11, LayerUse.Around, true)] {
+            let s = turned_blocks(k)?
+            let kept = sides_facing(s, UP)?.others(s)?
+            assert error_covers_ends(s, kept, outward, s.layer_on_grid(kept, what, 1.2, .Some(0.5))?, 1.2)
+        }
+    }
+}
+
+/// A block with a second one through its top, turned in one of many ways
+fn turned_blocks(k: u64) -> Solid fails { ShapeError } {
+    let a = k.to_f64()
+    let turned = box(8.0, 8.0, 8.0, .Center(ORIGIN))?.moved(Affine.turn_x(13.0 * a + 7.0).then(Affine.turn_z(29.0 * a)))?
+    union(box(12.0, 9.0, 8.0)?, turned.moved(Affine.shift(v3(2.0 + a / 4.0, 4.0, 7.0)))?)?
 }
 
 test "both ways agree at an open face with a single side that leans out" {
