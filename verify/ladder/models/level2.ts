@@ -27,42 +27,44 @@ export const level2 = {
       "no rim": { what: "the lid has no rim", caughtBy: ["bounds: lid", "volume: lid", "section: rim", "line: rim along x", "line: rim along y", "gap: rim to wall", "blocked: lid stays in place"] },
     },
   }),
-  "vented-shell": model<"even inside">({
+  "vented-shell": model<"even inside" | "thin rounding">({
     build: (flaw) => {
       const outside = round(plate(100, 64, 10, 0, 28), 4, ([, , z]) => z < 0.01);
       // the wrong version keeps the inside edge sharp, so the wall gets thin in the rounding
-      const inside = flaw ? plate(96, 60, 8, 2, 29) : round(plate(96, 60, 8, 2, 29), 2, ([, , z]) => z < 2.01);
+      const inside = flaw === "even inside" ? plate(96, 60, 8, 2, 29) : round(plate(96, 60, 8, 2, 29), flaw ? 1.5 : 2, ([, , z]) => z < 2.01);
       return { part: cut(outside, inside, ...Array.from({ length: 8 }, (_, i) => slide(plate(2.5, 24, 1.249, -1, 3), (i - 3.5) * 7, 0, 0))) };
     },
-    flaws: { "even inside": { what: "the inside edge is sharp, so the wall is thin where the outside is round", caughtBy: ["line: rounded long edge at *", "line: rounded end at *", "wall: part"] } },
+    flaws: { "thin rounding": { what: "the inside edge is rounded too little, so the wall is 1.79 mm there", caughtBy: ["line: rounded long edge at *", "line: rounded end at *", "wall: part"] }, "even inside": { what: "the inside edge is sharp, so the wall is thin where the outside is round", caughtBy: ["line: rounded long edge at *", "line: rounded end at *", "wall: part"] } },
   }),
-  "name-tag": model<"filled" | "mirrored" | "other word">({
+  "name-tag": model<"thin strokes" | "filled" | "mirrored" | "other word">({
     build: (flaw) => {
       const two: [number, number][] = [[2.75, 2.9], [-2.75, 2.9]];
       const open = (list: [number, number][]) => (flaw === "filled" ? [] : list);
       // a B has square corners at its stem, and an 8 is round all over
       const B = (x: number) => join(slab(x, 9.5, open(two)), ...[-6, 3].map((y) => block([x - 4.75, y, 2], [x - 2.55, y + 3, 4.2])));
-      const eight = (x: number) => slab(x, 9.5, open(two)), swap = flaw === "other word";
-      const letters = [swap ? eight(-15) : B(-15), slab(-3, 10.5, open([[0, 7.4]])), join(stroke([5.1, -6], [12.9, 6], 2.4), stroke([5.1, 6], [12.9, -6], 2.4)), swap ? B(23) : eight(23)];
+      const eight = (x: number) => slab(x, 9.5, open(two)), swap = flaw === "other word", width = flaw === "thin strokes" ? 1.4 : 2.4;
+      const letters = [swap ? eight(-15) : B(-15), slab(-3, 10.5, open([[0, 7.4]])), join(stroke([5.1, -6], [12.9, 6], width), stroke([5.1, 6], [12.9, -6], width)), swap ? B(23) : eight(23)];
       const flat = cut(join(...(letters as [Shape])), block([-40, -40, 0], [40, -6, 10]), block([-40, 6, 0], [40, 40, 10]));
       return { part: cut(join(plate(70, 24, 4, 0, 3), flaw === "mirrored" ? slide(spin(flat, 180), 5, 0, 0) : flat), rod(2.5, 5, [-29, 0, -1])) };
     },
     flaws: {
+      "thin strokes": { what: "the strokes of the X are 1.4 mm wide instead of at least 1.6 mm", caughtBy: ["wall: part"] },
       filled: { what: "the openings of the letters are filled", caughtBy: ["volume: part", "section: letters", "letters: part"] },
       "other word": { what: "it says 8OXB", caughtBy: ["letters: part"] },
       mirrored: { what: "the text runs the other way", caughtBy: ["section: letters", "letters: part"] },
     },
   }),
-  "honeycomb-grille": model<"one missing" | "thin bars">({
+  "honeycomb-grille": model<"one missing" | "thin bars" | "slightly thin bars">({
     build: (flaw) => {
       const spots: [number, number][] = [];
       for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) if (Math.abs(i + j) <= 3) spots.push([9.6 * (i + j / 2), 9.6 * j * Math.sqrt(0.75)]);
       if (flaw === "one missing") spots.splice(8, 1);
-      const size = flaw === "thin bars" ? 8.8 : 8;
+      const size = flaw === "thin bars" ? 8.8 : flaw === "slightly thin bars" ? 8.1 : 8;
       return { part: cut(rod(45, 3), brep.compound(spots.map(([x, y]) => slide(hex(size, -1, 4), x, y, 0)))) };
     },
     flaws: {
       "one missing": { what: "one hole is missing", caughtBy: ["tunnels: part", "volume: part", "section: grille", "line: row 7 at 0°", "line: row 6 at 60°", "line: row 3 at 120°", "holes: holes"] },
+      "slightly thin bars": { what: "the bars between the holes are 1.5 mm thick instead of 1.6 mm", caughtBy: ["volume: part", "section: grille", "wall: part"] },
       "thin bars": { what: "the bars between the holes are half as thick", caughtBy: ["volume: part", "section: grille", "line: row 1 at *", "line: row 2 at *", "line: row 3 at *", "line: row 4 at *", "line: row 5 at *", "line: row 6 at *", "line: row 7 at *", "wall: part"] },
     },
   }),
