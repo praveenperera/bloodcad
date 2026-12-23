@@ -85,27 +85,6 @@ fails { FeatureError } {
     worked_edges(s, sides, form, tolerance)?
 }
 
-/// Chooses whole edges by a place on each of them, within 0.01 mm. The finders offer more ways
-///
-/// An edge reaches as far as it goes on smoothly between the same two kinds of face
-pub fn Solid.edges_at(s: Solid, places: [V3]) -> ChosenEdges fails { FeatureError } {
-    let sides: Vec<u64> = []
-    for at in places {
-        let best: Option<u64> = .None
-        let nearest = 0.01
-        for h in 0..s.corners.len() {
-            if h > s.pair[h] || s.bulge(h).abs() < FLAT_EDGE { continue }
-            let gap = edge_gap2(at, at, s.corner(h), s.corner(after(h))).sqrt()
-            if gap < nearest {
-                nearest = gap
-                best = .Some(h)
-            }
-        }
-        sides.push(best ?? fail .Missed)
-    }
-    core(try s.choose_edges(s.whole_edges(sides)))?
-}
-
 /// Adds the sides that carry the given ones on without a corner, in both directions
 fn Solid.whole_edges(s: Solid, sides: [u64]) -> Vec<u64> {
     let seen: Vec<bool> = Vec.filled(s.corners.len(), false)

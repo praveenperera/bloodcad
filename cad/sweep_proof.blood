@@ -17,12 +17,20 @@ fn Solid.is_tangled(s: Solid) -> bool {
     let normals = [s.normal(t).unit() for t in 0..n]
     let stack: Vec<u64> = []
     let found: Vec<u64> = []
+    // a print file holds 32-bit numbers, and their rounding can turn a sliver over
+    let middle = s.bounds().center()
+    let rounded: Vec<V3> = []
+    for p in s.points {
+        let d = p.minus(middle)
+        rounded.push(v3(d.x.to_f32().to_f64(), d.y.to_f32().to_f64(), d.z.to_f32().to_f64()))
+    }
+    for h in 0..s.corners.len() { if h < s.pair[h] && s.folds(rounded, h) { return true } }
     for t in 0..n {
         found.clear()
         tree.collect(boxes[t], mut stack, mut found)
         for o in found {
             if o == t { continue }
-            if s.pierced(t, normals[t], o) || o > t && s.folds(t, normals[t], o, normals[o]) { return true }
+            if s.pierced(t, normals[t], o) { return true }
         }
     }
     for t in 0..n { if !s.is_layered(t, normals, tree, mut stack, mut found) { return true } }
@@ -49,14 +57,15 @@ fn Solid.pierced(s: Solid, t: u64, normal: V3, o: u64) -> bool {
     false
 }
 
-/// Whether two triangles that share an edge lie on each other
-fn Solid.folds(s: Solid, t: u64, normal: V3, o: u64, other: V3) -> bool {
-    if normal.dot(other) >= 0.0 { return false }
-    for h in (3 * t)..(3 * t + 3) {
-        if s.pair[h] / 3 != o { continue }
-        return s.corner(before(s.pair[h])).minus(s.corner(h)).dot(normal).abs() <= SPECK
-    }
-    false
+/// Whether the two triangles at side `h` lie on each other, by the same rule as the `check` program
+fn Solid.folds(s: Solid, points: [V3], h: u64) -> bool {
+    if h / 3 > s.pair[h] / 3 { return s.folds(points, s.pair[h]) }
+    let g = s.pair[h]
+    let (a, b) = (points[s.corners[h]], points[s.corners[after(h)]])
+    let (c, d) = (points[s.corners[before(h)]], points[s.corners[before(g)]])
+    let n = b.minus(a).cross(c.minus(a))
+    let m = a.minus(b).cross(d.minus(b))
+    n.dot(m) < 0.0 && d.minus(a).dot(n).abs() <= SPECK * n.len()
 }
 
 /// Whether the front of a triangle is outside and its back inside, counted along one axis

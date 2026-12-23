@@ -133,3 +133,9 @@ test "walls hold on parts of all sizes" {
     let vase = shell(holed, facing(holed, UP)?, 0.4)?
     assert sound(vase) && vase.volume() < 0.4 * holed.area() && vase.volume() > 0.4 * (holed.area() - 700.0) * 0.95
 }
+
+test "other faces move by a distance of their own" {
+    let b = box(10.0, 8.0, 6.0)?
+    // the top goes up by 2, and the other five faces out by 1
+    assert near(move_faces(b, facing(b, UP)?, 2.0, 1.0)?.volume(), 12.0 * 10.0 * 9.0, 1e-9)
+}

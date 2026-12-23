@@ -8,7 +8,7 @@ const SLAB_LAP: f64 = 0.05
 /// A layer of even thickness over some faces of a solid
 ///
 /// `side` is 1 for a layer on the outside and -1 for one in the material
-struct Layer { solid: Solid, kept: Vec<bool>, side: f64, depth: f64, skin: f64, tolerance: Tolerance }
+struct Layer { solid: Solid, kept: Vec<bool>, side: f64, depth: f64, skin: f64, lap: f64, tolerance: Tolerance }
 
 /// What the layer is made of. Each triangle corner stands for the part of its face around the point
 struct LayerPlan {
@@ -47,10 +47,13 @@ fn Layer.plan(l: Layer) -> LayerPlan {
         let far = PlaneFit.new()
         let near = PlaneFit.new()
         let open_ends = !l.is_joined(first)
+        // the plane of the largest triangle, which holds exactly so that flat faces stay flat
+        let main = s.normal(first / 3)
         k = first
         loop {
             out.place[k] = out.far.len()
             let n = s.normal(k / 3).unit()
+            if s.normal(k / 3).len() > main.len() { main = s.normal(k / 3) }
             far.add(n, l.side * l.depth)
             near.add(n, -l.side * l.skin)
             if open_ends && !l.is_joined(before(k)) { break }
@@ -67,23 +70,33 @@ fn Layer.plan(l: Layer) -> LayerPlan {
             far.add(n, height)
             near.add(n, height)
         } }
-        out.far.push(far.solve())
-        out.near.push(near.solve())
+        out.far.push(on_level(far.solve(), main.unit(), l.side * l.depth))
+        out.near.push(on_level(near.solve(), main.unit(), -l.side * l.skin))
     }
     out
 }
 
+/// Shifts a move so that it gains exactly `height` along the unit vector `n`
+fn on_level(by: V3, n: V3, height: f64) -> V3 { by.plus(n.times(height - by.dot(n))) }
+
 /// Marks triangles that turn over before the layer reaches its full depth, as on a tight round
 fn Layer.tight(l: Layer, p: LayerPlan) -> Vec<bool> {
-    Vec.from_fn<bool>(l.solid.triangle_count()) { t => l.kept[t] && l.shrink(p, t) < 0.02 }
+    Vec.from_fn<bool>(l.solid.triangle_count()) { t => l.kept[t] && l.shrink(p, t, 1.0) < 0.02 }
 }
 
-/// Area of a triangle at the far side as a share of the area it has on the surface. Below 0 it faces back
-fn Layer.shrink(l: Layer, p: LayerPlan, t: u64) -> f64 {
+/// The share of the depth at which a tight triangle has shrunk to nothing. Beyond the middle of a round
+/// every point is closer to another face
+fn Layer.focus(l: Layer, p: LayerPlan, t: u64) -> f64 {
+    for i in 1u64..100 { if l.shrink(p, t, i.to_f64() / 100.0) <= 0.0 { return i.to_f64() / 100.0 } }
+    1.0
+}
+
+/// Area of a triangle at a share of the depth, over the area it has on the surface. Below 0 it faces back
+fn Layer.shrink(l: Layer, p: LayerPlan, t: u64, share: f64) -> f64 {
     let s = l.solid
-    let a = s.corner(3 * t).plus(p.far[p.place[3 * t]])
-    let b = s.corner(3 * t + 1).plus(p.far[p.place[3 * t + 1]])
-    let c = s.corner(3 * t + 2).plus(p.far[p.place[3 * t + 2]])
+    let a = s.corner(3 * t).plus(p.far[p.place[3 * t]].times(share))
+    let b = s.corner(3 * t + 1).plus(p.far[p.place[3 * t + 1]].times(share))
+    let c = s.corner(3 * t + 2).plus(p.far[p.place[3 * t + 2]].times(share))
     let n = s.normal(t)
     b.minus(a).cross(c.minus(a)).dot(n) / n.dot(n)
 }
@@ -126,6 +139,14 @@ fn Layer.slabs(l: Layer, p: LayerPlan, patch: [u64], tight: bool, mut out: Vec<S
         }
     }
     let s = l.solid
+    // stop between the middle of the round and the full depth, where no other face of the layer lies
+    let share: f64 = 1.0
+    if tight {
+        share = 0.0
+        for t in patch { share = share.max(l.focus(p, t)) }
+        // how far in between makes no difference to the result, so it moves with the overlap
+        share += (1.0 - share) * 0.5 * (l.lap / SLAB_LAP.min(0.05 * l.depth))
+    }
     let ends: Vec<V3> = []
     let base: Vec<(V3, V3, V3)> = []
     for t in patch {
@@ -134,7 +155,7 @@ fn Layer.slabs(l: Layer, p: LayerPlan, patch: [u64], tight: bool, mut out: Vec<S
         let up = s.normal(t).unit().times(l.side)
         for h in (3 * t)..(3 * t + 3) {
             ends.push(s.corner(h).plus(p.near[p.place[h]]))
-            ends.push(s.corner(h).plus(if patch.len() == 1 { up.times(l.depth) } else { p.far[p.place[h]] }))
+            ends.push(s.corner(h).plus((if patch.len() == 1 { up.times(l.depth) } else { p.far[p.place[h]] }).times(share)))
         }
     }
     if l.convex_piece(ends, base) is .Some(made) { out.push(made); return }
@@ -302,7 +323,7 @@ fn Layer.wedge_ring(l: Layer, p: LayerPlan, h: u64, place: (u64, u64), at: V3, f
     let left = p.far[place.0]
     let right = p.far[place.1]
     let out: Vec<V3> = [at.plus(wedge_swing(left, right, along, i, facets)) for i in 0..=facets]
-    let lap = SLAB_LAP.min(0.05 * l.depth)
+    let lap = l.lap
     let into_left = s.normal(h / 3).unit().cross(along).times(lap)
     let into_right = along.cross(s.normal(s.pair[h] / 3).unit()).times(lap)
     out.push(at.plus(right.times(0.5)).plus(into_right))
@@ -351,7 +372,7 @@ fn Layer.corner_ball(l: Layer, p: LayerPlan, h: u64, arcs: [bool], facets: u64) 
     let sum = ORIGIN
     for k in sides { sum = sum.plus(p.far[p.place[k]]) }
     let tip = t.soup.points.len()
-    t.soup.points.push(at.minus(sum.unit().times(SLAB_LAP.min(0.05 * l.depth))))
+    t.soup.points.push(at.minus(sum.unit().times(l.lap)))
     for row in rows { for k in 0..facets { t.soup.triangle(tip, row[k + 1], row[k]) } }
     t.soup.solid()?
 }
