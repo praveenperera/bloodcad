@@ -87,6 +87,10 @@ export default {
   "fillet-every-edge": single(() => { const s = box(6, 5, 4, { centered: true }); return unwrap(fillet(s, 0.5)); }),
   "fillet-rim-of-a-hole": single(() => { const s = holed(); return unwrap(fillet(s, at(s, [1.5, 0, 1]), 0.4)); }),
   "fillet-inner-edge": single(() => { const s = step(); return unwrap(fillet(s, at(s, [3, 2, 2]), 0.8)); }),
+  "fillet-two-edges-beside-a-sharp-one": single(() => {
+    const s = box(20, 14, 12);
+    return unwrap(fillet(s, getEdges(s).filter((e) => middle([10, 0, 12])(e) || middle([0, 7, 12])(e)), 6));
+  }),
   "fillet-where-cylinders-cross": single(() => {
     const s = unwrap(fuse(cylinder(13, 60, { centered: true, axis: [1, 0, 0] }), cylinder(9, 30)));
     return unwrap(fillet(s, at(s, [9, 0, 13]), 4));

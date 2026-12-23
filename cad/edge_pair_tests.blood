@@ -1,0 +1,38 @@
+namespace cad
+
+/// How much two rounds made at once differ from what is left when each is made on its own
+fn pair_miss(part: Solid, one: V3, other: V3, radius: f64) -> f64 fails { ShapeError, FeatureError } {
+    let both = fillet(part, part.edges_at([one, other])?, radius)?
+    let right = intersect(fillet(part, part.edges_at([one])?, radius)?, fillet(part, part.edges_at([other])?, radius)?)?
+    (both.volume() - right.volume()).abs()
+}
+
+fn sharp_prism() -> Solid fails { ShapeError } {
+    extrude(Profile.new(Loop.polygon([v2(-10.0, 0.0), v2(10.0, 0.0), v2(0.0, 1500.0f64.sqrt())])?)?, 30.0)?
+}
+
+test "two rounds on a block that meet at a sharp edge are what each leaves of the other" {
+    let block = box(20.0, 14.0, 12.0)?
+    for r in [1.0f64, 4.0, 6.0] { assert pair_miss(block, v3(10.0, 0.0, 12.0), v3(0.0, 7.0, 12.0), r)? < 1e-4 }
+    // every slice of the round takes a strip off two sides: 4 mm wide at the top and nothing 4 mm below it
+    let both = fillet(block, block.edges_at([v3(10.0, 0.0, 12.0), v3(0.0, 7.0, 12.0)])?, 4.0, Tolerance.new(0.0005, 4.0)?)?
+    // the areas under a quarter circle in a square of 1 mm, of the gap and of its square
+    let (gap, square) = (1.0 - std.f64.PI / 4.0, 5.0 / 3.0 - std.f64.PI / 2.0)
+    let gone = 34.0 * 16.0 * gap - 64.0 * square
+    assert (block.volume() - both.volume() - gone).abs() < 0.12
+}
+
+test "two rounds in a narrow corner are what each leaves of the other" {
+    let y = 0.5 * 1500.0f64.sqrt()
+    for r in [2.0f64, 5.0, 8.0, 9.3] { assert pair_miss(sharp_prism()?, v3(-5.0, y, 30.0), v3(5.0, y, 30.0), r)? < 1e-4 }
+    // at 9.68 mm both would meet on the short side, so nothing of the flat top is left
+    assert (try fillet(sharp_prism()?, sharp_prism()?.edges_at([v3(-5.0, y, 30.0), v3(5.0, y, 30.0)])?, 10.5)) is .Err(.TooLarge)
+}
+
+test "a round fits where its face is wide enough at one end" {
+    // the top narrows to a tip, so half way along the edge it is only 11 mm wide
+    let part = sharp_prism()?
+    let made = fillet(part, part.edges_at([v3(-5.0, 0.5 * 1500.0f64.sqrt(), 30.0)])?, 14.0)?
+    // a sum over 200000 slices of the round gives 10208.17
+    assert sound(made) && (made.volume() - 10208.17).abs() < 8.0
+}

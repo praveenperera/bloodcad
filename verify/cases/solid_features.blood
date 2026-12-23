@@ -5,6 +5,7 @@ fn add_features(mut r: Report) {
     r.case("fillet-every-edge", try feature_fillet_every_edge())
     r.case("fillet-rim-of-a-hole", try feature_fillet_rim_of_a_hole())
     r.case("fillet-inner-edge", try feature_fillet_inner_edge())
+    r.case("fillet-two-edges-beside-a-sharp-one", try feature_fillet_two_edges_beside_a_sharp_one())
     r.case("fillet-where-cylinders-cross", try feature_fillet_where_cylinders_cross())
     r.case("fillet-boss-beside-the-middle", try feature_fillet_boss_beside_the_middle())
     r.case("fillet-of-a-drilled-bar", try feature_fillet_of_a_drilled_bar())
@@ -115,6 +116,10 @@ fn feature_fillet_rim_of_a_hole() -> Found fails { Refused } {
 fn feature_fillet_inner_edge() -> Found fails { Refused } {
     let s = step()?
     one(need(try cad.fillet(s, edges(s, [cad.v3(3.0, 2.0, 2.0)])?, 0.8))?)?
+}
+fn feature_fillet_two_edges_beside_a_sharp_one() -> Found fails { Refused } {
+    let s = need(try cad.box(20.0, 14.0, 12.0))?
+    one(need(try cad.fillet(s, edges(s, [cad.v3(10.0, 0.0, 12.0), cad.v3(0.0, 7.0, 12.0)])?, 6.0))?)?
 }
 fn feature_fillet_where_cylinders_cross() -> Found fails { Refused } {
     let bar = need(try cad.cylinder(13.0, 60.0, .{ centered: true, axis: cad.X_AXIS }))?

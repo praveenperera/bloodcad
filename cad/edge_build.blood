@@ -313,7 +313,7 @@ fn EdgeRow.of(w: EdgeWork, c: EdgeChain, corners: [EdgeCorner], patch_of: Map<u6
                 else if c.closed || places[k] > 0 && places[k] < n { try own.cut_at(c, places[k], ways[k]) }
                 else { try own.cut_at_end(c, k > 0, ways[k]) }
             path[k] = match cut {
-                .Ok(e) => .Some(e.at.plus(e.center))
+                .Ok(e) => .Some(e.place(e.center))
                 .Err(_) => .None
             }
             if turn == 0 { cuts.push(cut) } else { cuts[k] = cut }
@@ -352,10 +352,13 @@ fn EdgeWork.with_even_radius(w: EdgeWork) -> EdgeWork {
 
 /// The section where an open chain begins or ends
 fn EdgeWork.cut_at_end(w: EdgeWork, c: EdgeChain, last: bool, n: V3) -> EdgeCut fails { FeatureError } {
-    // at the end itself a face may stop short of the section, so take it from the middle of the side
+    // at the end itself a face may stop short of the section, so take it from the middle of the side, or from where
+    // a face that gets narrower along it still has room
     let h = c.sides[if last { c.sides.len() - 1 } else { 0 }]
-    let own = w.cut_on(h, n, 0.5, c.share[if last { c.sides.len() } else { 0 }])?
-    EdgeCut { at: w.solid.corner(if last { after(h) } else { h }), ..own }
+    let share = c.share[if last { c.sides.len() } else { 0 }]
+    let own = try w.cut_on(h, n, 0.5, share)
+    for way in [0.25f64, 0.75, 0.1, 0.9, 0.02, 0.98] { if own is .Err(.TooLarge) { own = try w.cut_on(h, n, way, share) } }
+    EdgeCut { at: w.solid.corner(if last { after(h) } else { h }), ..(move own)? }
 }
 
 /// The direction of an edge at each of its points
@@ -521,7 +524,16 @@ fn EdgeRow.widened(r: EdgeRow, w: EdgeWork) -> Vec<EdgeCut> fails { FeatureError
             let lean = if !leans { line } else { cuts[k].plane.times(1.0 - t).plus(cuts[next].plane.times(t)).unit() }
             row.push(r.cut_near(w, k, cuts[k].at.times(1.0 - t).plus(cuts[next].at.times(t)), lean)?)
         }
-        let middle = if steps % 2 == 0 { row[steps / 2 - 1] } else { r.cut_near(w, k, midway(cuts[k].at, cuts[next].at), way)? }
+        // where a flat face is too narrow half way, sections that are the same at both ends hold for the middle as well
+        let is_same = cuts[k].left.minus(cuts[next].left).len() < SPECK && cuts[k].right.minus(cuts[next].right).len() < SPECK
+        let middle = if steps % 2 == 0 { row[steps / 2 - 1] } else {
+            let there = midway(cuts[k].at, cuts[next].at)
+            let same: (f64, EdgeCut) = (0.5, EdgeCut { at: there, ..cuts[k] })
+            match (try r.cut_near(w, k, there, way)) {
+                .Ok(own) => own
+                .Err(e) => if e == .TooLarge && is_same { same } else { fail e }
+            }
+        }
         // the facets of a round face have their ridges at any place between the sections
         let ridges = 2.0 * w.tolerance.chord.min(FACET_RIDGE)
         let rise = (r.off(k, next) + 2.0 * middle.1.rise_over(cuts[k], cuts[next])).max(ridges)
@@ -913,6 +925,18 @@ fn EdgeWork.holds_edge(w: EdgeWork, piece: Solid, chains: [EdgeChain]) -> bool {
     false
 }
 
+/// The shells of the solid that have none of the worked edges, if there are any. No round may take from them or cover them
+fn EdgeWork.other_shells(w: EdgeWork) -> Option<(Solid, BoxTree)> {
+    let (shell, count) = w.solid.shells()
+    let is_other: Vec<bool> = Vec.filled(count, true)
+    for h in 0..shell.len() * 3 { if w.chosen[h] { is_other[shell[h / 3]] = false } }
+    if !is_other.any({ x => x }) { return .None }
+    let keep = [is_other[i] for i in shell]
+    let other = w.solid.body_part(keep)
+    let tree = other.tree(0.0)
+    .Some((other, tree))
+}
+
 /// Whether a piece of changed material lies at a mixed corner. The patch there goes in and out of the flat faces
 fn EdgeWork.is_in_corner(w: EdgeWork, piece: Solid) -> bool { piece.points.all({ p => w.is_at_corner(p) }) }
 
@@ -941,8 +965,10 @@ fn EdgeWork.apply(w: EdgeWork, onto: Solid) -> Solid fails { FeatureError } {
     let change = if turns > 0.0 { try intersect(w.solid, made) } else { try cut(made, w.solid) }
     // only its pieces count here, so it may hold a film that folds. The result is proven below
     if !(change is .Err(.Nothing)) {
+        let others = w.other_shells()
         for piece in core(move change)?.bodies() {
             if !w.holds_edge(piece, chains) && !w.is_in_corner(piece) { fail .TooLarge }
+            if others is .Some((other, tree)) && piece.points.any({ p => tree.touches(other, p, SPECK) }) { fail .TooLarge }
         }
     }
     let result = if turns > 0.0 { core(try cut(w.solid, made))? } else { core(try union(w.solid, made))? }
