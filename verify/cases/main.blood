@@ -1,6 +1,6 @@
 namespace cases
 
-fn save_all(folder: str, foreign: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+fn save_all(folder: str, foreign: str) needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError } {
     foundation().save(folder)?
     curves_2d().save(folder)?
     solids().save(folder)?
@@ -18,7 +18,10 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } {
         std.sys.Stdio.eprintln("usage: cases FOLDER FOREIGN\nFOREIGN holds the files that verify/foreign.ts wrote")
         return 2
     }
-    if (try save_all(args[0], args[1])).is_ok() { return 0 }
+    // fields are sampled in parallel
+    provide { std.tasks.PoolTasks } {
+        if (try save_all(args[0], args[1])).is_ok() { return 0 }
+    }
     std.sys.Stdio.eprintln("error: could not save the cases in ${args[0]}")
     1
 }

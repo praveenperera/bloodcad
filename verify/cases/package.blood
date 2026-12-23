@@ -2,5 +2,6 @@
 Package {
     name: "cases"
     entry: "cases.main"
+    caps: [.Fs, .Stdio, .Env, .Scheduler]
     deps: [Dep { name: "cad", source: .Path { path: "../../cad" } }, Dep { name: "files", source: .Path { path: "../../files" } }, Dep { name: "print", source: .Path { path: "../../print" } }]
 }
