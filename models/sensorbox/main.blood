@@ -16,7 +16,7 @@ impl kit.Model for Sizes {
             corner: d.length("corner", .{ default: 5.0, min: 2.5, max: 10.0, about: "upright edges" }),
             screw: d.length("screw", .{ default: 2.5, min: 2.0, max: 4.0, about: "holes in the posts" }),
             vents: d.count("vents", .{ default: 4, min: 1, max: 5, about: "slots in the floor" }),
-            label: d.text("label", .{ default: "BOX 1", max_len: 5, about: "on the floor" }),
+            label: d.text("label", .{ default: "BOX", max_len: 3, about: "on the floor" }),
             font: d.file("../../fonts/inter/Inter-Bold-subset.ttf"),
         }
     }

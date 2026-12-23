@@ -136,6 +136,7 @@ To read 3MF, SVG, or PNG files, add `bloodcad/files` the same way and run
 | `print/` | Writes named parts as 3MF files, including multi-filament parts |
 | `kit/` | Wraps a model's dimensions, parts, and checks behind one command |
 | `models/starter/` | A box with a lid, to copy for a new model |
+| `models/sensorbox/` | The box of [docs/quick.md](docs/quick.md), with posts, vents, a notch and letters |
 | `models/nameplate/` | A plate with your text, raised, engraved or in a second color, from a font file |
 | `models/duct/` | A duct from a round hose to a flat mouth around a bend, with an even wall |
 | `models/calibration/` | A plate for measuring a printer's fits and allowances |

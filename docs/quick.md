@@ -1,7 +1,6 @@
 # One page for most parts
 
-A model is a program in Blood, a young language that is **not Rust**. This page is enough for a normal printed part:
-start from the program below, and change it.
+A model is a program in Blood, a young language that is **not Rust**. Start from the one below, and change it.
 
 ## From nothing to a file
 
@@ -14,7 +13,7 @@ sed 's/sensorbox/mypart/g' models/sensorbox/package.blood > models/mypart/packag
 # write models/mypart/main.blood, a program like the one below
 blood build mypart.main --dev -o build/mypart
 build/mypart check              # sizes, volume, thinnest wall and faults
-build/mypart check width=90     # another size, no new build
+build/mypart check width=90     # another size
 build/mypart export width=90 --out out/mypart   # the values you checked
 ```
 
@@ -24,7 +23,7 @@ print fine. Run one `blood` command at a time.
 
 ## A whole model
 
-Lengths are in mm, angles in degrees, and +z is up from the bed.
+Lengths are in mm, angles in degrees, and +z is up.
 
 ```blood
 namespace sensorbox
@@ -45,7 +44,7 @@ impl kit.Model for Sizes {
             corner: d.length("corner", .{ default: 5.0, min: 2.5, max: 10.0, about: "upright edges" }),
             screw: d.length("screw", .{ default: 2.5, min: 2.0, max: 4.0, about: "holes in the posts" }),
             vents: d.count("vents", .{ default: 4, min: 1, max: 5, about: "slots in the floor" }),
-            label: d.text("label", .{ default: "BOX 1", max_len: 5, about: "on the floor" }),
+            label: d.text("label", .{ default: "BOX", max_len: 3, about: "on the floor" }),
             font: d.file("../../fonts/inter/Inter-Bold-subset.ttf"),
         }
     }
@@ -120,10 +119,10 @@ font: its test calls `kit.make<Sizes>([])?`. `blood test mypart` runs the tests.
 - Dimension names have dashes, never underscores: `d.length("wall-thickness", ...)`. The default lies within `min` and `max`
 - `?` follows every call that can fail, and no other: see the list below. The error stands after `fails`, where
   one too many is fine: list `cad.ShapeError, cad.DrawingError, cad.FeatureError` in helpers, and `kit.Error` too in `build`
-- "expected 4 arguments, got 5" means one too many
 - Numbers do not mix: `cad.box(10.0, 20.0, 5.0)`, `n.to_f64() * pitch`, `x.floor().to_u64()`. There is no `as` or `let mut`:
   every `let` may change. A `u64` below zero stops the program: convert before `i - 1`
-- The first number of a list in a `for` needs its type: `for x in [-1.0f64, 1.0]`, `for (x, y) in [(0.0f64, 5.0f64), (3.0, 1.0)]`
+- A number that you name needs its type: `let w: f64 = 20.0`, `let (x, y): (f64, f64) = (8.0, 5.0)`. Without it, `[-w, w]` in a
+  `for` and `w.sqrt()` are refused. So is `for x in [-1.0, 1.0]`: write `[-1.0f64, 1.0]`
 - A list that grows, or one made with `for`, needs a name and a type first: `let tools: Vec<cad.Solid> = []`,
   `let points: Vec<cad.V2> = [cad.v2(x, 0.0) for x in xs]`, then `polygon(points)`
 - A list takes the solid itself, so put in `first.clone()` to use it again. Calls only read it
@@ -149,9 +148,9 @@ cad.intersect(p: Solid, q: Solid)
 solid.moved(m: Affine)
 cad.Loop.circle(radius) -> Loop  // outlines lie around the origin
 cad.Loop.rectangle(width, height) -> Loop
-cad.Loop.rounded_rectangle(width, height, radius) -> Loop  // a slot, if the radius is half of the height
+cad.Loop.rounded_rectangle(width, height, radius) -> Loop  // a slot, if radius is half of height
 cad.Loop.polygon(points: [V2]) -> Loop
-cad.Loop.polysides(radius, sides: u64, sagitta = 0.0) -> Loop  // radius to a corner, and the first corner is on +y
+cad.Loop.polysides(radius, sides: u64, sagitta = 0.0) -> Loop  // radius to a corner, the first one on +y
 loop.drawing() -> Drawing
 cad.Path.start(at: V2) -> Path
 path.line_to(to: V2) -> ()
@@ -183,6 +182,8 @@ cad.fillet(s: Solid, edges: ChosenEdges, radius)
 cad.chamfer(s: Solid, edges: ChosenEdges, size: ChamferSize, ..)
 cad.shell(s: Solid, open: ChosenFaces, thickness)
 cad.drill(s: Solid, options: DrillOptions)
+cad.threaded_rod(diameter, pitch, length, clearance = 0.0, ..)  // stands on z = 0
+cad.thread_cutter(diameter, pitch, length, clearance = 0.0, ..)  // its hole, same clearance
 cad.circular_pattern(s: Solid, count: u64, around: Axis = .{}, degrees = 360.0)
 
 fails nothing, so without `?`
@@ -192,9 +193,8 @@ cad.Affine.shift(by: V3) -> Affine  // also `turn_x`, `turn_y`
 cad.Affine.turn_z(degrees) -> Affine  // counterclockwise
 affine.then(next: Affine) -> Affine
 cad.Affine2.shift(x, y) -> Affine2  // also `turn`
-cad.sin_cos_degrees(degrees) -> (f64, f64)
 cad.toward(degrees) -> V2  // length 1
-printer.hole(diameter) -> f64  // a little wider, since holes print too small
+printer.hole(diameter) -> f64  // wider, since holes print too small
 printer.gap(fit: Fit) -> f64  // on each side, for `.Press`, `.Snug`, `.Sliding` or `.Loose`
 
 RoundOptions { at: V3 = ORIGIN, axis: Direction = Z_AXIS, centered: bool = false }
@@ -213,9 +213,9 @@ also be `d.angle`, `d.switch`, `d.fit` and `d.choice`.
 ## Everything else
 
 ```sh
-blood map --docs 'cad.*' | grep -E '^  pub fn' > build/calls.txt    # one line for each call, to search in
-blood show cad.threaded_rod cad.ThreadOptions    # a call, or the fields of a type, with what they mean
+blood map --docs 'cad.*' | grep -E '^  pub fn' > build/calls.txt   # to search in
+blood show cad.threaded_rod cad.ThreadOptions   # calls and types, explained
 ```
 
-Threads, springs, sweeps and pipes: [features.md](features.md). Hinges, snap fits, nuts and lids:
+Springs, sweeps and pipes: [features.md](features.md). Hinges, snap fits, nuts and lids:
 [joints.md](joints.md). Gears: [mechanisms.md](mechanisms.md). What an error means: [agents.md](agents.md#what-a-refusal-means).
