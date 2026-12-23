@@ -1,0 +1,26 @@
+#!/bin/sh
+# writes printable files at two sizes, reads them back with verify/print.ts, and checks that no work is lost
+# test.sh builds the programs and installs verify/ first
+set -eu
+cd "$(dirname "$0")/.."
+work=$(mktemp -d)
+trap 'rm -rf "${work:?}"' EXIT
+check() { verify/node_modules/.bin/node verify/print.ts "$@" > "$work/report" || { cat "$work/report"; exit 1; }; }
+
+./build/print-example "$work/box" 60
+check "$work/box/parts.json" "$work/box" base=24000 lid=9600
+# another producer's folder gives the same files as the library
+./build/pack "$work/box/parts.json" "$work/packed"
+for file in box plate-1 plate-2 assembly; do cmp "$work/box/$file.3mf" "$work/packed/$file.3mf"; done
+
+# a new size replaces the files and keeps names, order and origins
+./build/print-example "$work/box" 50
+check "$work/box/parts.json" "$work/box" base=20000 lid=8000
+
+# a file that a slicer saved over stays, and so does everything beside it
+echo tuned >> "$work/box/plate-2.3mf"
+(cd "$work/box" && sha256sum *.3mf parts.json parts/*) > "$work/before"
+if ./build/print-example "$work/box" 60; then echo "FAIL replaced a changed file"; exit 1; fi
+(cd "$work/box" && sha256sum -c --quiet "$work/before")
+
+echo "ok: printable files read back as they should"

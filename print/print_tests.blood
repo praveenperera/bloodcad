@@ -1,0 +1,329 @@
+namespace print
+
+const BLOCK: [[u32; 3]; 12] = [
+    [0, 2, 1], [0, 3, 2], [4, 5, 6], [4, 6, 7], [0, 1, 5], [0, 5, 4],
+    [1, 2, 6], [1, 6, 5], [2, 3, 7], [2, 7, 6], [3, 0, 4], [3, 4, 7],
+]
+/// The corners of a block, counterclockwise from its lowest corner, first below and then above
+fn corners(low: Point, high: Point) -> Vec<Point> {
+    let out: Vec<Point> = []
+    for z in [low.z, high.z] {
+        for (x, y) in [(low.x, low.y), (high.x, low.y), (high.x, high.y), (low.x, high.y)] { out.push(at(x, y, z)) }
+    }
+    out
+}
+fn at(x: f64, y: f64, z: f64) -> Point { Point { x, y, z } }
+fn faces() -> Vec<[u32; 3]> { [t for t in BLOCK] }
+/// The same surface, facing the other way
+fn reversed(faces: [[u32; 3]]) -> Vec<[u32; 3]> { [[t[0], t[2], t[1]] for t in faces] }
+fn block(x: f64, y: f64, z: f64) -> Mesh fails { Error } { Mesh.new(corners(at(-x / 2.0, -y / 2.0, 0.0), at(x / 2.0, y / 2.0, z)), faces())? }
+/// Two blocks in one mesh. The second one is `inner`
+fn two(inner: Vec<Point>, inner_faces: [[u32; 3]]) -> Result<Mesh, Error> {
+    let points = corners(at(0.0, 0.0, 0.0), at(10.0, 10.0, 10.0))
+    let all = faces()
+    for p in inner { points.push(p) }
+    for t in inner_faces { all.push([t[0] + 8, t[1] + 8, t[2] + 8]) }
+    try Mesh.new(points, all)
+}
+fn said<T>(r: Result<T, Error>) -> str {
+    match r { .Ok(_) => "accepted", .Err(e) => e.message() }
+}
+fn kind<T>(r: Result<T, Error>) -> Option<ErrorKind> {
+    match r { .Ok(_) => .None, .Err(e) => .Some(e.kind) }
+}
+fn part(id: str, move mesh: Mesh, on_plate: Pose) -> Part fails { Error } { Part.new(PartId.new(id)?, move mesh, on_plate, STILL)? }
+/// A base of a chosen width on plate 1, and a lid and a pin on plate 2
+fn sample(width: f64) -> Project fails { Error } {
+    let base: Vec<Part> = [part("base", block(width, 40.0, 10.0)?, STILL)?]
+    let lid = Part.new(PartId.new("lid")?, block(width, 40.0, 4.0)?, Pose.turned_z(90.0)?, Pose.moved(0.0, 0.0, 10.0)?)?
+    let rest: Vec<Part> = [lid, part("pin-left", block(5.0, 5.0, 20.0)?, Pose.moved(60.0, -30.0, 0.0)?)?]
+    let plates: Vec<Plate> = [Plate.new("base", base)?, Plate.new("lid & \"pin\"", rest)?]
+    Project.new("box", Bed.new(256.0, 200.0)?, plates)?
+}
+
+test "a closed mesh is accepted and measured" {
+    let mesh = Mesh.new(corners(at(-1.0, -2.0, 0.0), at(1.0, 2.0, 3.0)), faces())?
+    assert mesh.triangle_count() == 12 && mesh.volume() == 24.0
+    assert mesh.bounds().low == at(-1.0, -2.0, 0.0) && mesh.bounds().high == at(1.0, 2.0, 3.0)
+
+    // corners that repeat become one, also zero and negative zero, and a triangle without a size is left out
+    let once = corners(at(0.0, 0.0, 0.0), at(1.0, 1.0, 1.0))
+    let points: Vec<Point> = []
+    let triangles: Vec<[u32; 3]> = []
+    for t in BLOCK {
+        let n = points.len().to_u32()
+        for c in t { points.push(once[c.to_u64()]) }
+        triangles.push([n, n + 1, n + 2])
+    }
+    points[0].x = -0.0
+    triangles.push([0, 1, 1])
+    let joined = Mesh.new(points, triangles)?
+    assert joined.points.len() == 8 && joined.triangle_count() == 12 && joined.volume() == 1.0
+
+    // a hole inside of the material counts against the volume
+    let hole = corners(at(4.0, 4.0, 4.0), at(6.0, 6.0, 6.0))
+    assert two(hole, reversed(faces())) is .Ok(hollow) && hollow.volume() == 992.0
+    // two bodies that touch along nothing are one mesh too
+    assert two(corners(at(20.0, 0.0, 0.0), at(21.0, 1.0, 1.0)), faces()) is .Ok(pair) && pair.volume() == 1001.0
+}
+
+test "a mesh that is not a solid is refused" {
+    let points = corners(at(0.0, 0.0, 0.0), at(10.0, 10.0, 10.0))
+    let open = faces()
+    let _ = open.pop()?
+    assert said(try Mesh.new(points, open)) == "mesh: the edge from (0, 10, 0) to (0, 0, 10) is open"
+    let twisted = faces()
+    twisted[0] = [0, 1, 2]
+    assert said(try Mesh.new(points, twisted)).ends_with("disagree on which side is out")
+    let crowded = faces()
+    crowded.push([0, 2, 5])
+    assert said(try Mesh.new(points, crowded)).ends_with("joins 3 triangles in place of 2")
+    assert said(try Mesh.new(points, reversed(faces()))).ends_with("is inside out")
+    assert said(two(corners(at(20.0, 0.0, 0.0), at(21.0, 1.0, 1.0)), reversed(faces()))).ends_with("is inside out")
+
+    // a gap that is far smaller than any print shows is still a gap
+    let split = points.clone()
+    split.push(at(0.0, 0.0, 0.00001))
+    let gap = faces()
+    gap[0] = [8, 2, 1]
+    assert said(try Mesh.new(split, gap)).ends_with("is open")
+    // a corner on the line between two others
+    split[8] = at(5.0, 5.0, 0.0)
+    let flat = faces()
+    flat[0] = [0, 2, 8]
+    assert said(try Mesh.new(split, flat)) == "mesh: the triangle at (0, 0, 0) is flat"
+
+    let none: Vec<[u32; 3]> = []
+    assert said(try Mesh.new(points, none)) == "mesh: it has no triangles"
+    flat[0] = [0, 2, 9]
+    assert said(try Mesh.new(split, flat)) == "mesh: triangle 0 names point 9, which does not exist"
+    for bad in [std.f64.NAN, std.f64.INFINITY, -200_000.0f64] {
+        let far = points.clone()
+        far[3].y = bad
+        assert said(try Mesh.new(far, faces())) == "mesh: point 3 is not a position within 100000 mm"
+    }
+    // both sides of a sheet close each other without any material
+    let sheet: Vec<[u32; 3]> = [[0, 1, 2], [0, 2, 1]]
+    assert said(try Mesh.new(points, sheet)).ends_with("has no volume")
+}
+
+test "poses follow the 3MF order and only turn and move" {
+    let turned = Pose.turned_z(90.0)?
+    assert turned.numbers() == [0.0, 1.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0]
+    let both = turned.then(Pose.moved(10.0, 0.0, 5.0)?)?
+    assert both.apply(at(1.0, 2.0, 3.0)) == at(8.0, 1.0, 8.0)
+    assert Pose.new(both.numbers())?.numbers() == both.numbers()
+    assert Pose.turned_x(90.0)?.apply(at(0.0, 1.0, 0.0)) == at(0.0, 0.0, 1.0)
+    assert Pose.turned_y(90.0)?.apply(at(0.0, 0.0, 1.0)) == at(1.0, 0.0, 0.0)
+
+    let mirror = STILL.numbers()
+    mirror[0] = -1.0
+    let larger = STILL.numbers()
+    larger[4] = 1.001
+    let sheared = STILL.numbers()
+    sheared[1] = 0.01
+    for bad in [mirror, larger, sheared] {
+        assert said(try Pose.new(bad)) == "transform: it stretches, shears or mirrors, and may only turn and move"
+    }
+    let lost = STILL.numbers()
+    lost[9] = std.f64.NAN
+    assert said(try Pose.new(lost)) == "transform: it has a number that is not finite or too large"
+}
+
+test "parts, plates and projects that cannot print are refused" {
+    for bad in ["", "Basket", "frame_left", "-a", "a-", "a--b", "1st", "a/b", "é"] { assert kind(try PartId.new(bad)) == .Some(.BadName) }
+    assert PartId.new("frame-2")?.text() == "frame-2"
+    let long: str = "a".repeat(65)
+    assert kind(try PartId.new(long)) == .Some(.BadName)
+
+    let floating = Mesh.new(corners(at(0.0, 0.0, 1.0), at(1.0, 1.0, 2.0)), faces())?
+    assert said(try part("lid", floating, STILL)) == "part \"lid\": its underside is at z = 1 mm in place of 0"
+    for tipped in [Pose.turned_x(90.0)?, Pose.turned_y(180.0)?, Pose.moved(0.0, 0.0, 2.0)?] {
+        assert said(try part("lid", block(1.0, 1.0, 1.0)?, tipped)) == "part \"lid\": its print transform tips or lifts it off the bed"
+    }
+
+    let empty: Vec<Part> = []
+    assert said(try Plate.new("spare", empty)) == "plate \"spare\": it has no parts"
+    for bad in ["", "a\nb", "a\u{0}"] {
+        let one: Vec<Part> = [part("lid", block(1.0, 1.0, 1.0)?, STILL)?]
+        assert kind(try Plate.new(bad, one)) == .Some(.BadName)
+    }
+    for bad in [0.0f64, -1.0, std.f64.NAN, std.f64.INFINITY] { assert kind(try Bed.new(256.0, bad)) == .Some(.BadProject) }
+
+    let bed = Bed.new(100.0, 50.0)?
+    let none: Vec<Plate> = []
+    assert said(try Project.new("box", bed, none)) == "project: it has no plates"
+    let twice: Vec<Plate> = [Plate.new("a", [part("lid", block(1.0, 1.0, 1.0)?, STILL)?])?, Plate.new("b", [part("lid", block(1.0, 1.0, 1.0)?, STILL)?])?]
+    assert said(try Project.new("box", bed, twice)) == "part \"lid\": the id is used twice"
+    // it fits only without the turn
+    let turned: Vec<Plate> = [Plate.new("a", [part("lid", block(60.0, 10.0, 1.0)?, Pose.turned_z(90.0)?)?])?]
+    assert said(try Project.new("box", bed, turned)) == "part \"lid\": it is 5 mm over the edge of the bed"
+    for taken in ["assembly", "plate-1", "Box"] {
+        let one: Vec<Plate> = [Plate.new("a", [part("lid", block(1.0, 1.0, 1.0)?, STILL)?])?]
+        assert kind(try Project.new(taken, bed, one)) == .Some(.BadName)
+    }
+    for bad in ["", "/a", "../a", "a/../b", "a//b", "a/", ".print-files.json", "a b", "a\\b"] {
+        let bytes: Vec<u8> = []
+        assert kind(try File.new(bad, bytes)) == .Some(.BadName)
+    }
+}
+
+test "the same project gives the same files" {
+    let files = sample(80.0)?.threemf_files()?
+    let again = sample(80.0)?.threemf_files()?
+    let paths: Vec<str> = [f.path() for f in files]
+    assert paths == ["box.3mf", "plate-1.3mf", "plate-2.3mf", "assembly.3mf"]
+    for i in 0..files.len() { assert files[i].bytes() == again[i].bytes() }
+    assert sample(70.0)?.threemf_files()?[0].bytes() != files[0].bytes()
+}
+
+fn text_file(path: str, text: str) -> File fails { Error } { File.new(path, std.bytes.of_str(text))? }
+
+test "a folder is replaced whole, and only when this package wrote it" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let base = t.path()
+        let folder = "$base/out"
+        let first: Vec<File> = [text_file("a.3mf", "a1")?, text_file("sub/b.3mf", "b1")?]
+        assert save(folder, first)?.written == ["a.3mf", "sub/b.3mf"]
+        assert save(folder, first)?.unchanged == ["a.3mf", "sub/b.3mf"]
+        let second: Vec<File> = [text_file("a.3mf", "a2")?, text_file("c.3mf", "c1")?]
+        let saved = save(folder, second)?
+        assert saved.written == ["a.3mf", "c.3mf"] && saved.leftover == ["sub/b.3mf"]
+        assert std.sys.Fs.read_text("$folder/a.3mf")? == "a2" && std.sys.Fs.read_text("$folder/sub/b.3mf")? == "b1"
+        assert !std.sys.Fs.exists("$folder/$STAGING")?
+
+        // a slicer saved its project over the last file. Nothing may change, not even the first file
+        std.sys.Fs.write("$folder/c.3mf", std.bytes.of_str("tuned"))?
+        let third: Vec<File> = [text_file("a.3mf", "a3")?, text_file("c.3mf", "c3")?]
+        assert said(try save(folder, third)).starts_with("$folder/c.3mf: it changed since it was written, and may be a project that you tuned.")
+        assert std.sys.Fs.read_text("$folder/a.3mf")? == "a2" && std.sys.Fs.read_text("$folder/c.3mf")? == "tuned"
+
+        // something else wrote a file with the name of a new one
+        std.sys.Fs.write("$folder/d.3mf", std.bytes.of_str("other"))?
+        let fourth: Vec<File> = [text_file("a.3mf", "a3")?, text_file("d.3mf", "d1")?]
+        assert said(try save(folder, fourth)).starts_with("$folder/d.3mf: something else wrote it.")
+        std.sys.Fs.symlink("$folder/a.3mf", "$folder/e.3mf")?
+        let fifth: Vec<File> = [text_file("e.3mf", "e1")?]
+        assert kind(try save(folder, fifth)) == .Some(.NotOurs)
+        assert std.sys.Fs.read_text("$folder/a.3mf")? == "a2"
+        let double: Vec<File> = [text_file("f.3mf", "1")?, text_file("f.3mf", "2")?]
+        assert said(try save(folder, double)) == "f.3mf: it is there twice"
+
+        for broken in ["{", "{\"version\": 2, \"files\": []}"] {
+            std.sys.Fs.write("$folder/$RECORD", std.bytes.of_str(broken))?
+            assert kind(try save(folder, first)) == .Some(.NotOurs)
+        }
+    }
+}
+
+test "a failed or interrupted save loses nothing" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let folder = t.path()
+        let first: Vec<File> = [text_file("a.3mf", "a1")?]
+        let _ = save(folder, first)?
+        // nothing can be moved into this folder, which shows only after the first files are in place
+        std.sys.Fs.create_dir_mode("$folder/locked", 0o555)?
+        let second: Vec<File> = [text_file("a.3mf", "a2")?, text_file("b.3mf", "b1")?, text_file("locked/c.3mf", "c1")?]
+        assert said(try save(folder, second)) == "$folder/locked/c.3mf: could not write it, so no file was changed: permission denied"
+        assert std.sys.Fs.read_text("$folder/a.3mf")? == "a1" && !std.sys.Fs.exists("$folder/b.3mf")? && !std.sys.Fs.exists("$folder/$STAGING")?
+        assert save(folder, first)?.unchanged == ["a.3mf"]
+
+        // the state when the power fails between two moves: both versions count, and copies are left
+        let entries: Vec<Entry> = [Entry { path: "a.3mf", sha256: [hash(std.bytes.of_str("a1")), hash(std.bytes.of_str("a2"))] }, Entry { path: "b.3mf", sha256: [hash(std.bytes.of_str("b1"))] }]
+        write_record(folder, entries)?
+        std.sys.Fs.make_dir_all("$folder/$STAGING")?
+        std.sys.Fs.write("$folder/a.3mf", std.bytes.of_str("a2"))?
+        let third: Vec<File> = [text_file("a.3mf", "a3")?, text_file("b.3mf", "b3")?]
+        assert save(folder, third)?.written == ["a.3mf", "b.3mf"]
+        assert std.sys.Fs.read_text("$folder/a.3mf")? == "a3" && !std.sys.Fs.exists("$folder/$STAGING")?
+    }
+}
+
+test "parts.json reads back as the same project" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let folder = t.path()
+        let project = sample(80.0)?
+        let files = project.parts_files()?
+        let paths: Vec<str> = [f.path() for f in files]
+        assert paths == ["parts/base.stl", "parts/lid.stl", "parts/pin-left.stl", "parts.json"]
+        let _ = save(folder, files)?
+        let back = read_project("$folder/parts.json")?
+        assert back.id() == "box" && back.plates()[1].name() == "lid & \"pin\"" && back.plates()[1].parts()[1].id() == "pin-left"
+        let (a, b) = (project.threemf_files()?, back.threemf_files()?)
+        for i in 0..a.len() { assert a[i].bytes() == b[i].bytes() }
+    }
+}
+
+test "a broken parts.json is refused with the place of the problem" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let base = t.path()
+        let folder = "$base/in"
+        let _ = save(folder, sample(80.0)?.parts_files()?)?
+        let list = "$folder/parts.json"
+        let good = std.sys.Fs.read_text(list)?
+        let pin = "part \"pin-left\""
+        let digest = hash(std.sys.Fs.read("$folder/parts/pin-left.stl")?)
+        // each change of the text, and how the message starts
+        let cases: [(str, str, str); 17] = [
+            ("printable-parts", "other", "$list: its format is \"other\" in place of \"printable-parts\""),
+            ("\"version\": 1", "\"version\": 2", "$list: its version is 2, and only 1 is supported"),
+            ("\"mm\"", "\"inch\"", "$list: its unit is \"inch\" in place of \"mm\""),
+            ("\"bed_mm\"", "\"bed\"", "$list: "),
+            ("\"width\": 256.0", "\"width\": \"wide\"", "$list: field \"width\" near byte "),
+            ("\"width\": 256", "\"width\": 0", "bed: its width and depth must be above 0 mm"),
+            ("\"id\": \"pin-left\"", "\"id\": \"Pin\"", "part \"Pin\": an id has "),
+            ("\"id\": \"pin-left\"", "\"id\": \"lid\"", "part \"lid\": the id is used twice"),
+            ("\"id\": \"pin-left\"", "\"id\": \"pin\"", "part \"pin-left\": plate 2 names it, but it is not in the list of parts"),
+            ("\"parts/pin-left.stl\"", "\"parts/none.stl\"", "$pin: parts/none.stl: could not read it: it does not exist"),
+            ("\"parts/pin-left.stl\"", "\"../secret.stl\"", "$pin: \"../secret.stl\" is not a plain path inside the folder of parts.json"),
+            ("\"parts/pin-left.stl\"", "\"parts/link.stl\"", "$pin: parts/link.stl leads out of the folder of parts.json"),
+            ("\"parts/pin-left.stl\"", "\"parts\"", "$pin: parts: it is not a file"),
+            (digest, "00", "$pin: parts/pin-left.stl does not have the stated sha256."),
+            ("\"number\": 2", "\"number\": 3", "$list: plate 3 is listed where plate 2 belongs"),
+            ("\"model\": \"box\"", "\"model\": \"plate-1\"", "project \"plate-1\": another file of the project has this name"),
+            ("\"model\": \"box\",", "", "accepted"),
+        ]
+        std.sys.Fs.write("$base/secret.stl", std.sys.Fs.read("$folder/parts/pin-left.stl")?)?
+        std.sys.Fs.symlink("$base/secret.stl", "$folder/parts/link.stl")?
+        for (from, to, want) in cases {
+            assert good.contains(from)
+            std.sys.Fs.write(list, std.bytes.of_str(good.replace(from, to)))?
+            let got = said(try read_project(list))
+            // the label shows a message that differs
+            std.r#test.assert_eq("$from to $to gave $got", got.starts_with(want), true)
+        }
+        // whole lists instead of one value
+        let plates = good.find("\"plates\"") ?? 0
+        let head = good[0..plates]
+        for (rest, want) in [
+            ("\"plates\": []}", "part \"base\": it is on no plate"),
+            ("\"plates\": [{\"number\": 1, \"name\": \"a\", \"parts\": [\"base\", \"lid\"]}]}", "$pin: it is on no plate"),
+            ("\"plates\": [{\"number\": 1, \"name\": \"a\", \"parts\": [\"base\", \"lid\"]}, {\"number\": 2, \"name\": \"b\", \"parts\": [\"lid\", \"pin-left\"]}]}", "part \"lid\": it is on two plates"),
+            ("\"plates\": [", "$list: "),
+        ] {
+            std.sys.Fs.write(list, std.bytes.of_str("$head$rest"))?
+            let got = said(try read_project(list))
+            std.r#test.assert_eq("$rest gave $got", got.starts_with(want), true)
+        }
+        std.sys.Fs.write(list, [0x7b, 0xff])?
+        assert said(try read_project(list)) == "$list: byte 1 is not UTF-8 text"
+        assert said(try read_project("$folder/none.json")) == "$folder/none.json: could not read it: it does not exist"
+    }
+}
+
+test "a broken STL file is refused" {
+    let good = block(10.0, 10.0, 10.0)?.to_stl()
+    assert read_stl(good)?.volume() == 1000.0
+    assert said(try read_stl(good[0..83])) == "mesh: it is too short for an STL file"
+    assert said(try read_stl(good[0..good.len() - 1])) == "mesh: its length does not fit the 12 triangles that it states"
+    let text = "solid box".repeat(20)
+    assert said(try read_stl(std.bytes.of_str(text))).ends_with("Text STL files are not supported")
+}

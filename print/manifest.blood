@@ -93,7 +93,7 @@ priv fn read_part(folder: str, move id: PartId, r: RawPart) -> Part needs { std.
         std.path.is_under_in(std.path.host_flavor(), std.sys.Fs.resolve(path)?, std.sys.Fs.resolve(folder)?)
     } catch { std.sys.IoError { kind, .. } => fail problem(.FileSystem, "mesh", "could not find ${r.mesh}: ${why(kind)}") }
     if !inside { fail problem(.BadManifest, "mesh", "${r.mesh} leads out of the folder of parts.json") }
-    let bytes = read_limited(path, 84 + 50 * MAX_TRIANGLES, r.mesh)?
+    let bytes = read_limited(path, 84 + 50 * MAX_TRIANGLES, r.mesh) catch { Error { kind, reason, .. } => fail problem(kind, "mesh", "${r.mesh}: $reason") }
     if hash(bytes) != r.sha256 {
         fail problem(.BadManifest, "mesh", "${r.mesh} does not have the stated sha256. The run that wrote it may have been cut short")
     }
