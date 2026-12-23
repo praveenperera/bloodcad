@@ -587,3 +587,188 @@ export function sharpLength(t: Triangles, degrees: number): number {
   }
   return sum;
 }
+
+/**
+ * A place where a layer starts with nothing below it. An `edge` or `point` widens on its way up, and a `patch` starts
+ * with its full width. The length is all along an edge, around its bends too, or the longest way across a patch
+ */
+export type Start = { what: "point" | "edge" | "patch"; height: number; length: number; at: Vec };
+
+// flat pieces leave dents this deep in a curve, and a layer that starts so little below its surroundings rests on them
+const DENT = 0.05;
+// the first two layers sag no further than the bed
+const BED = 0.3;
+// a layer of 0.2 mm on an edge that rises more slowly than this reaches more than 1 mm beyond the one below
+const LEVEL = Math.tan((10 * Math.PI) / 180), LEVEL_FACE = Math.cos((10 * Math.PI) / 180);
+// a layer may reach this far beyond the one below, like the 1 mm of a small ledge with some room for flat pieces
+const REACH = 1.05;
+
+/**
+ * Every place above the bed where a layer starts in the air, from the lowest up.
+ *
+ * Most of them are lower than everything around them on the surface. Others are held at their ends or on some sides, like
+ * a bridge, a wide ledge, or the ridge of a roof turned over. An edge counts if both faces beside it rise from it over more
+ * than 2 mm, and an almost level underside counts if some of it is more than 1 mm away from what the layer below holds
+ */
+export function startsOf(t: Triangles): Start[] {
+  const ids = new Map<string, number>(), points: Vec[] = [], faces: [number, number, number][] = [];
+  // rounding leaves slivers along some edges, and corners this close together count as one
+  const name = (p: Vec) => {
+    const key = p.map((x) => Math.round(x * 1000)).join();
+    let id = ids.get(key);
+    if (id === undefined) { id = points.length; ids.set(key, id); points.push(p); }
+    return id;
+  };
+  for (let i = 0; i < t.length / 9; i++) {
+    const face: [number, number, number] = [name(corner(t, i, 0)), name(corner(t, i, 1)), name(corner(t, i, 2))];
+    if (new Set(face).size === 3) faces.push(face);
+  }
+  const z = (i: number) => points[i][2], floor = points.reduce((low, p) => Math.min(low, p[2]), Infinity);
+  const beside: number[][] = points.map(() => []);
+  faces.forEach((face, f) => face.forEach((a) => beside[a].push(f)));
+  const found: Start[] = [], taken = new Set<number>();
+  const acrossOf = (places: Vec[]) => Math.max(...Array.from({ length: 36 }, (_, k) => {
+    const x = Math.cos((k * Math.PI) / 36), y = Math.sin((k * Math.PI) / 36);
+    let least = Infinity, most = -Infinity;
+    for (const p of places) { const at = p[0] * x + p[1] * y; least = Math.min(least, at); most = Math.max(most, at); }
+    return most - least;
+  }));
+  /** Along everything between these corners. Around a narrow strip it goes there and back, so its outline counts half */
+  const alongOf = (own: Set<number>) => {
+    const strips = new Map<string, number>();
+    for (const f of new Set([...own].flatMap((i) => beside[i]))) faces[f].forEach((a, j) => {
+      const b = faces[f][(j + 1) % 3], key = a < b ? `${a} ${b}` : `${b} ${a}`;
+      if (own.has(a) && own.has(b)) strips.set(key, (strips.get(key) ?? 0) + (own.has(faces[f][(j + 2) % 3]) ? 1 : 0));
+    });
+    let sum = 0;
+    for (const [key, inside] of strips) { const [a, b] = key.split(" ").map(Number); sum += (length(sub(points[b], points[a])) * Math.max(0, 2 - inside)) / 2; }
+    return sum;
+  };
+
+  /** Looks at the lowest place of a pool that is filled up to `top`, where it runs into a deeper one */
+  const lowest = (first: number, top: number) => {
+    const from = z(first), high = from + DENT;
+    if (top <= high || from < floor + DENT) return;
+    const own = new Set([first]);
+    for (const i of own) for (const f of beside[i]) for (const j of faces[f]) if (z(j) <= high) own.add(j);
+    // a cut just above it runs one way around material, and the other way around the bottom of a hole
+    let turning = 0, flat = 0;
+    for (const f of new Set([...own].flatMap((i) => beside[i]))) {
+      const p = faces[f].map((i) => points[i]);
+      if (p.every((q) => q[2] <= high)) { flat += Math.max(0, -cross(sub(p[1], p[0]), sub(p[2], p[0]))[2]) / 2; continue; }
+      const [up, down] = [true, false].map((rises) => {
+        const j = p.findIndex((a, j) => a[2] <= high === rises && p[(j + 1) % 3][2] <= high !== rises), a = p[j], b = p[(j + 1) % 3];
+        return sub(add(a, scale(sub(b, a), (high - a[2]) / (b[2] - a[2]))), points[first]);
+      });
+      turning += cross(down, up)[2];
+    }
+    if (turning <= 0) return;
+    for (const i of own) taken.add(i);
+    // a layer is 0.4 mm wide, and what starts narrower than that is no patch
+    const across = acrossOf([...own].map((i) => points[i])), along = alongOf(own), what = across <= 0.4 ? "point" : flat > 0.4 * along ? "patch" : "edge";
+    found.push({ what, height: from - floor, length: what === "edge" ? along : across, at: points[first] });
+  };
+
+  // like water that rises on the outside of the surface: a pool starts at each low place, and ends where it meets a deeper one
+  const parent = new Int32Array(points.length).fill(-1), pools = new Set<number>();
+  const root = (i: number): number => { while (parent[i] !== i) { parent[i] = parent[parent[i]]; i = parent[i]; } return i; };
+  for (const i of points.map((_, i) => i).sort((a, b) => z(a) - z(b))) {
+    parent[i] = i;
+    pools.add(i);
+    for (const f of beside[i]) for (const j of faces[f]) {
+      if (parent[j] < 0) continue;
+      const [low, high] = [root(i), root(j)].sort((a, b) => z(a) - z(b));
+      if (low === high) continue;
+      lowest(high, z(i));
+      parent[high] = low;
+      pools.delete(high);
+    }
+  }
+  for (const pool of pools) lowest(pool, Infinity);
+
+  // what goes on from a start that is found already is held by it, as far as a layer may reach
+  const started = new Set(taken), outs = faces.map(([a, b, c]) => cross(sub(points[b], points[a]), sub(points[c], points[a])));
+  // most parts have no other underside than the one on the bed
+  if (!outs.some((out, f) => out[2] < -1e-3 * length(out) && faces[f].some((i) => z(i) > floor + DENT))) return found.sort((a, b) => a.height - b.height);
+  const level = outs.map((out, f) => -out[2] > length(out) * LEVEL_FACE && faces[f].some((i) => z(i) > floor + DENT) && !faces[f].every((i) => started.has(i))), sides = new Map<string, number>();
+  faces.forEach((face, f) => face.forEach((a, j) => sides.set(`${a} ${face[(j + 1) % 3]}`, f)));
+  /** How a face goes on from the edge between its corners a and b: 1 is up, -1 is down */
+  const rise = (f: number, a: number, b: number) => Math.sign(cross(outs[f], sub(points[b], points[a]))[2]);
+
+  // almost level undersides, as far as they are joined
+  const seen = new Set<number>();
+  for (let start = 0; start < faces.length; start++) {
+    if (!level[start] || seen.has(start)) continue;
+    const own = new Set([start]), held: [Vec, Vec][] = [];
+    for (const f of own) faces[f].forEach((a, j) => {
+      const b = faces[f][(j + 1) % 3], other = sides.get(`${b} ${a}`), begun = started.has(a) && started.has(b);
+      if (started.has(a)) held.push([points[a], points[a]]);
+      if (begun) held.push([points[a], points[b]]);
+      else if (other !== undefined && level[other]) own.add(other);
+      else if (other === undefined || rise(other, b, a) < 0 || Math.max(z(a), z(b)) < floor + DENT) held.push([points[a], points[b]]);
+    });
+    for (const f of own) seen.add(f);
+    const corners = new Set([...own].flatMap((f) => faces[f]));
+    const loose = [...own].flatMap((f) => beyond(faces[f].map((i) => points[i]), held)).filter((p) => p[2] > floor + BED);
+    if (loose.length === 0) continue;
+    const low = loose.reduce((a, b) => (b[2] < a[2] ? b : a)), along = alongOf(corners);
+    // a long underside may hang only in one place, so its corners elsewhere do not count
+    const across = acrossOf([...loose, ...[...corners].map((i) => points[i]).filter(closeTo(loose, 2 * REACH))]);
+    // rounding leaves tiny faces that lean any way
+    if (across <= 0.4) continue;
+    for (const i of corners) taken.add(i);
+    const area = [...own].reduce((sum, f) => sum - outs[f][2] / 2, 0), what = area > 0.4 * along ? "patch" : "edge";
+    found.push({ what, height: low[2] - floor, length: what === "edge" ? along : across, at: low });
+  }
+
+  // edges between two faces that both rise from them
+  const next = new Map<number, number[]>();
+  for (const [key, f] of sides) {
+    const [a, b] = key.split(" ").map(Number), other = sides.get(`${b} ${a}`), way = sub(points[b], points[a]);
+    if (a > b || other === undefined || (taken.has(a) && taken.has(b)) || z(a) < floor + DENT || Math.abs(way[2]) > LEVEL * Math.hypot(way[0], way[1])) continue;
+    if ([f, other].some((k) => level[k] || outs[k][2] >= 0) || rise(f, a, b) <= 0 || rise(other, b, a) <= 0) continue;
+    for (const [from, to] of [[a, b], [b, a]]) next.set(from, [...(next.get(from) ?? []), to]);
+  }
+  const walked = new Set<number>();
+  for (const first of next.keys()) {
+    if (walked.has(first)) continue;
+    const own = new Set([first]);
+    let long = 0, low = first;
+    for (const i of own) for (const j of next.get(i)!) { long += length(sub(points[i], points[j])) / 2; own.add(j); }
+    for (const i of own) { walked.add(i); if (z(i) < z(low)) low = i; }
+    // both ends are held, or the edge would be the lowest place
+    if (long > 2 * REACH) found.push({ what: "edge", height: z(low) - floor, length: long, at: points[low] });
+  }
+  return found.sort((a, b) => a.height - b.height);
+}
+
+/** Tells whether a place lies within `reach` of one of these, seen from above */
+function closeTo(places: Vec[], reach: number): (p: Vec) => boolean {
+  const cells = new Map<string, Vec[]>(), cell = (x: number) => Math.floor(x / reach);
+  for (const p of places) { const key = `${cell(p[0])} ${cell(p[1])}`, list = cells.get(key); if (list) list.push(p); else cells.set(key, [p]); }
+  return ([x, y]) => [-1, 0, 1].some((i) => [-1, 0, 1].some((j) => cells.get(`${cell(x) + i} ${cell(y) + j}`)?.some((q) => Math.hypot(x - q[0], y - q[1]) <= reach)));
+}
+
+/** Places in a triangle that are further than `REACH` from all of these edges, seen from above */
+function beyond(triangle: Vec[], held: [Vec, Vec][]): Vec[] {
+  const from = ([a, b]: [Vec, Vec], [x, y]: Vec) => {
+    const dx = b[0] - a[0], dy = b[1] - a[1], size = dx * dx + dy * dy, k = size === 0 ? 0 : Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / size));
+    return Math.hypot(x - a[0] - k * dx, y - a[1] - k * dy);
+  };
+  const found: Vec[] = [];
+  const look = (p: Vec[], near: [Vec, Vec][]) => {
+    const middle = scale(add(add(p[0], p[1]), p[2]), 1 / 3), wide = Math.max(...p.map((a) => Math.hypot(a[0] - middle[0], a[1] - middle[1])));
+    const away = near.map((edge) => from(edge, middle));
+    // every place in the triangle is about as far from an edge as its middle, give or take `wide`
+    if (away.some((d) => d + wide <= REACH)) return;
+    const left = near.filter((_, i) => away[i] - wide <= REACH);
+    if (left.length === 0) { found.push(...p); return; }
+    if (wide < 0.15) { if (away.every((d) => d > REACH)) found.push(middle); return; }
+    const sides = p.map((a, i) => length(sub(p[(i + 1) % 3], a))), i = sides.indexOf(Math.max(...sides));
+    const [a, b, c] = [p[i], p[(i + 1) % 3], p[(i + 2) % 3]], half = scale(add(a, b), 0.5);
+    look([a, half, c], left);
+    look([half, b, c], left);
+  };
+  look(triangle, held);
+  return found;
+}

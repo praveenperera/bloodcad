@@ -1,6 +1,6 @@
 import type { Target } from "../facts.ts";
 import { disk, frustum, rounded, sum } from "../hand.ts";
-import { FLAT, ROUND, at, bed, blocked, bodies, bounds, free, gap, holes, line, overhang, points, posts, section, sharp, thin, tunnels, volume } from "../say.ts";
+import { FLAT, ROUND, at, bed, blocked, bodies, bounds, free, gap, holes, line, overhang, points, posts, section, sharp, starts, thin, tunnels, volume } from "../say.ts";
 import { shift, turn, type Vec } from "../vec.ts";
 
 const Y: Vec = [0, 1, 0];
@@ -53,6 +53,7 @@ export const level4: Target[] = [
       blocked("stays together", ["left", "right"], 4, { "1.5 mm along x": (t) => ({ right: shift(1.5 * t, 0, 0) }), "1.5 mm against x": (t) => ({ right: shift(-1.5 * t, 0, 0) }), "1.5 mm up": (t) => ({ right: shift(0, 0, 1.5 * t) }), "1.5 mm down": (t) => ({ right: shift(0, 0, -1.5 * t) }), "1.5 mm along y": (t) => ({ right: shift(0, 1.5 * t, 0) }), "1.5 mm against y": (t) => ({ right: shift(0, -1.5 * t, 0) }) },
         "The cones have 0.5 mm of room in every direction, so 1.5 mm must meet them."),
       overhang(180, "The cones and their hollows lean 45°. Only the lowest 3.5 mm of the round barrels hang further, 0.8 mm above the bed at most, over 38 mm of barrel. That is 133 mm², and coarse flat pieces may each cover 16° of the round."),
+      starts(),
     ],
   },
   {
@@ -73,6 +74,7 @@ export const level4: Target[] = [
       points("no bulges", [], [[-39, 0, 45], [49, 0, 45], [10, 30, 45], [10, -30, 45]], "The points lie at least 4 mm outside the outline halfway up."),
       thin(1.5, 0.02, "The wall is 2 mm. 1.5 mm allows for a wall measured level instead of straight through, and 2% covers the rims."),
       overhang(5, "The steepest side leans by about 30°. 5 mm² covers slivers in the mesh."),
+      starts(),
     ],
   },
   {
@@ -125,6 +127,8 @@ export const level4: Target[] = [
       ...[[6, 12], [24, 18], [42, 36]].map(([x, y]) => line(`skins at ${x}, ${y}`, [x, y, -5], [x, y, 25], [2, 16, 2])),
       points("struts and gaps", [[6, 6, 10], [42, 42, 10], [9, 9, 14], [27, 33, 6]], [[12, 12, 10], [6, 12, 6], [24, 18, 14], [30, 24, 10]], "The points lie on middle lines of struts, or at least 2 mm from the next strut."),
       overhang(2300, "The struts lean 47° from upright. The upper skin starts as bridges of at most 12 mm from strut to strut, 2,304 mm² less the struts."),
+      starts("part", [{ what: "patch", count: 1, height: [17.9, 18.1], length: 68 }],
+        "The upper skin starts all at once, as bridges of at most 12 mm from strut to strut."),
     ],
   },
   {
@@ -146,6 +150,7 @@ export const level4: Target[] = [
       blocked("holds together", ["left", "right"], 4, { "1.5 mm apart": (t) => ({ right: shift(1.5 * t, 0, 0) }), "1 mm together": (t) => ({ right: shift(-t, 0, 0) }), "1 mm along y": (t) => ({ right: shift(0, t, 0) }), "1 mm against y": (t) => ({ right: shift(0, -t, 0) }) }, "The slanted sides of the keys lean 12°, so 0.15 mm of gap allows 0.72 mm of pull and 0.15 mm of any other shift."),
       ...(["left", "right"] as const).map((file) => points(`rounded edges of the ${file} half`, HALF(file, [[-32.4, 15.4], [33.9, 16.9]]), HALF(file, [[-33, 16], [34.4, 17.4]]), "At 45°, the surface lies 2.34 mm from both faces in front and 0.88 mm at the back. The points lie at least 0.3 mm away from it.", file)),
       overhang(1, "Everything rises straight up or leans inward. 1 mm² covers slivers in the mesh.", "left"), overhang(1, "Everything rises straight up or leans inward. 1 mm² covers slivers in the mesh.", "right"), bed(15000, "The whole underside lies flat, 15,400 mm² and more.", "left"),
+      starts("left"), starts("right"),
     ],
   },
 ];

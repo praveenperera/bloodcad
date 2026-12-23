@@ -1,0 +1,305 @@
+namespace cad
+
+/// The highest degree of a free surface
+const MOST_DEGREE: u64 = 9
+/// Most points or control points of one free surface
+const MOST_SPOTS: u64 = 1_000_000
+
+/// A smooth surface through or near a grid of points, or pulled by control points
+///
+/// It has no thickness, so it is no solid yet. `with_thickness` makes a plate or a wall of it, `down_to` a
+/// block that stands on a plane, and `filled` a solid of a closed one
+///
+/// The front is the side from which columns run to the right and rows run up. So points
+/// `v3(x, y, height)` with x growing along a row, and y from row to row, have their front on top
+pub struct FreeSurface { priv net: FreeNet, priv closed_rows: bool, priv closed_columns: bool, priv may_crease: bool }
+
+/// How the ends of the rows and columns of a free surface meet
+@derive(Copy) pub struct SurfaceOptions {
+    /// Every row is a ring: its last point goes on smoothly to its first. Do not repeat the first point
+    pub closed_rows: bool = false
+    /// Every column is a ring: the last row goes on smoothly to the first
+    pub closed_columns: bool = false
+}
+
+/// Pieces of a surface, each a polynomial or a quotient of two
+///
+/// `poles` has `along` numbers per row. Neighbors share the poles on their border, so `m` pieces of degree `d`
+/// take `m d + 1` rows. `stops_up` and `stops_along` tell where the pieces begin and end, for rows and
+/// columns
+struct FreeNet { poles: Vec<FreePole>, along: u64, up: u64, degree_up: u64, degree_along: u64, stops_up: Vec<f64>, stops_along: Vec<f64> }
+
+/// A control point times its weight, and the weight
+@derive(Copy) struct FreePole { at: V3, weight: f64 }
+
+fn FreePole.none() -> FreePole { FreePole { at: ORIGIN, weight: 0.0 } }
+@inline fn FreePole.add(mut p: FreePole, q: FreePole, k: f64) {
+    p.at = p.at.plus(q.at.times(k))
+    p.weight += q.weight * k
+}
+fn FreePole.mix(p: FreePole, q: FreePole, t: f64) -> FreePole {
+    FreePole { at: p.at.times(1.0 - t).plus(q.at.times(t)), weight: p.weight * (1.0 - t) + q.weight * t }
+}
+
+/// Smooth surface through every point of a grid, given row by row
+///
+/// Direction and bend carry on through all points. The first or the last row may be one point again and again,
+/// which closes the surface there, such as at the top of a dome
+pub fn FreeSurface.through(points: [Vec<V3>], options: SurfaceOptions = .{}) -> FreeSurface fails { FreeformError } {
+    let g = FreeGrid.new(points, options)?
+    g.surface()
+}
+
+/// Smooth surface through points that a function gives for each place
+///
+/// `f` gets the share of the way along the columns and the rows, from 0 to 1: the first number grows within a
+/// row, the second from row to row. A direction that is closed stops one step before 1
+pub fn FreeSurface.along(rows: u64, columns: u64, options: SurfaceOptions = .{}, f: (f64, f64) -> V3) -> FreeSurface
+fails { FreeformError } {
+    if rows < 2 || columns < 2 { fail .Uneven }
+    if rows > MOST_SPOTS || columns > MOST_SPOTS / rows { fail .TooFine }
+    let (wide, high) = ((if options.closed_rows { columns } else { columns - 1 }).to_f64(), (if options.closed_columns { rows } else { rows - 1 }).to_f64())
+    let points: Vec<Vec<V3>> = []
+    for r in 0..rows {
+        let row: Vec<V3> = []
+        for c in 0..columns { row.push(f(c.to_f64() / wide, r.to_f64() / high)) }
+        points.push(row)
+    }
+    FreeSurface.through(points, options)?
+}
+
+/// Points of a grid with the distances that all rows and all columns share
+///
+/// A closed direction has its first line again at the end
+struct FreeGrid { points: Vec<Vec<V3>>, step_up: Vec<f64>, step_along: Vec<f64>, options: SurfaceOptions }
+
+fn FreeGrid.new(points: [Vec<V3>], options: SurfaceOptions) -> FreeGrid fails { FreeformError } {
+    let rows = points.len()
+    if rows < (if options.closed_columns { 3 } else { 2 }) { fail .Uneven }
+    let columns = points[0].len()
+    if columns < (if options.closed_rows { 3 } else { 2 }) { fail .Uneven }
+    if columns > MOST_SPOTS / rows { fail .TooFine }
+    let all: Vec<Vec<V3>> = []
+    for r in points {
+        if r.len() != columns { fail .Uneven }
+        for p in r { if !p.in_reach() { fail .Shape(.OutOfReach) } }
+        let row = r.clone()
+        if options.closed_rows { row.push(r[0]) }
+        all.push(row)
+    }
+    if options.closed_columns { all.push(all[0].clone()) }
+    let g = FreeGrid { points: all, step_up: [], step_along: [], options }
+    g.measure()?
+    g
+}
+
+/// Takes the distances between rows and columns as the mean over all points
+fn FreeGrid.measure(mut g: FreeGrid) fails { FreeformError } {
+    let (rows, columns) = (g.points.len(), g.points[0].len())
+    let up: Vec<f64> = []
+    for r in 1..rows {
+        let sum = 0.0f64
+        for c in 0..columns { sum += g.points[r][c].minus(g.points[r - 1][c]).len() }
+        if !(sum > SPECK * columns.to_f64()) { fail .Doubled }
+        up.push(sum / columns.to_f64())
+    }
+    let along: Vec<f64> = []
+    for c in 1..columns {
+        let sum = 0.0f64
+        for r in 0..rows { sum += g.points[r][c].minus(g.points[r][c - 1]).len() }
+        if !(sum > SPECK * rows.to_f64()) { fail .Doubled }
+        along.push(sum / rows.to_f64())
+    }
+    g.step_up = up
+    g.step_along = along
+}
+
+fn FreeGrid.surface(g: FreeGrid) -> FreeSurface {
+    let (rows, columns) = (g.points.len(), g.points[0].len())
+    // every row becomes a row of poles, and then every column of those the same way
+    let wide = [free_curve(g.step_along, r, g.options.closed_rows) for r in g.points]
+    let along = 3 * (columns - 1) + 1
+    let up = 3 * (rows - 1) + 1
+    let poles: Vec<FreePole> = Vec.filled(along * up, FreePole.none())
+    for c in 0..along {
+        let places = [wide[r][c] for r in 0..rows]
+        let column = free_curve(g.step_up, places, g.options.closed_columns)
+        for r in 0..up { poles[r * along + c] = FreePole { at: column[r], weight: 1.0 } }
+    }
+    let net = FreeNet { poles, along, up, degree_up: 3, degree_along: 3, stops_up: free_stops(g.step_up), stops_along: free_stops(g.step_along) }
+    FreeSurface { net, closed_rows: g.options.closed_rows, closed_columns: g.options.closed_columns, may_crease: false }
+}
+
+/// The poles of the cubics between the points of a smooth curve
+fn free_curve(step: [f64], points: [V3], closed: bool) -> Vec<V3> {
+    let slopes = slopes_over(step, points, closed)
+    let out: Vec<V3> = [points[0]]
+    for i in 0..step.len() {
+        out.push(points[i].plus(slopes[i].times(step[i] / 3.0)))
+        out.push(points[i + 1].minus(slopes[i + 1].times(step[i] / 3.0)))
+        out.push(points[i + 1])
+    }
+    out
+}
+
+/// Shares of the whole way at which the steps end, from 0 to 1
+fn free_stops(step: [f64]) -> Vec<f64> {
+    let all = 0.0f64
+    for s in step { all += s }
+    let out: Vec<f64> = [0.0]
+    let way = 0.0f64
+    for i in 0..step.len() {
+        way += step[i]
+        out.push(if i + 1 == step.len() { 1.0 } else { way / all })
+    }
+    out
+}
+
+/// The shares of the poles of one piece at a place on it, and how fast they change and turn
+@derive(Copy) struct FreeShares { piece: u64, value: [f64; 10], first: [f64; 10], second: [f64; 10] }
+
+/// Bernstein polynomials of a degree at `t` from 0 to 1, with their derivatives
+fn FreeShares.new(degree: u64, piece: u64, t: f64) -> FreeShares requires degree >= 1 && degree <= 9 {
+    let out = FreeShares { piece, value: [0.0; 10], first: [0.0; 10], second: [0.0; 10] }
+    out.value[0] = 1.0
+    for d in 1..=degree {
+        // the derivatives come from the polynomials one and two degrees lower
+        if d == degree { for i in 0..=d { out.first[i] = d.to_f64() * ((if i > 0 { out.value[i - 1] } else { 0.0 }) - (if i < d { out.value[i] } else { 0.0 })) } }
+        if d + 1 == degree {
+            let k = (degree * d).to_f64()
+            for i in 0..=degree {
+                let sum = 0.0f64
+                if i >= 2 { sum += out.value[i - 2] }
+                if i >= 1 && i <= d { sum -= 2.0 * out.value[i - 1] }
+                if i < d { sum += out.value[i] }
+                out.second[i] = k * sum
+            }
+        }
+        for back in 0..=d {
+            let i = d - back
+            out.value[i] = (if i > 0 { out.value[i - 1] * t } else { 0.0 }) + (if i < d { out.value[i] * (1.0 - t) } else { 0.0 })
+        }
+    }
+    out
+}
+
+/// Place, slopes and bends of a surface, by the way through its piece from 0 to 1
+///
+/// `along` grows within a row and `up` from row to row
+@derive(Copy) struct FreeLook { at: V3, along: V3, up: V3, along2: V3, both: V3, up2: V3 }
+
+/// The poles of all columns at one place along them, with their slopes and bends
+struct FreeLine { value: Vec<FreePole>, first: Vec<FreePole>, second: Vec<FreePole> }
+
+fn FreeNet.line(n: FreeNet, s: FreeShares) -> FreeLine {
+    let l = FreeLine { value: Vec.filled(n.along, FreePole.none()), first: Vec.filled(n.along, FreePole.none()), second: Vec.filled(n.along, FreePole.none()) }
+    for i in 0..=n.degree_up {
+        let row = (s.piece * n.degree_up + i) * n.along
+        for c in 0..n.along {
+            let p = n.poles[row + c]
+            l.value[c].add(p, s.value[i])
+            l.first[c].add(p, s.first[i])
+            l.second[c].add(p, s.second[i])
+        }
+    }
+    l
+}
+
+fn FreeLine.look(l: FreeLine, degree: u64, s: FreeShares) -> FreeLook {
+    let (p, pc, pcc, pr, pcr, prr) = (FreePole.none(), FreePole.none(), FreePole.none(), FreePole.none(), FreePole.none(), FreePole.none())
+    for j in 0..=degree {
+        let c = s.piece * degree + j
+        p.add(l.value[c], s.value[j])
+        pc.add(l.value[c], s.first[j])
+        pcc.add(l.value[c], s.second[j])
+        pr.add(l.first[c], s.value[j])
+        pcr.add(l.first[c], s.first[j])
+        prr.add(l.second[c], s.value[j])
+    }
+    // the rule for quotients, as the poles are times their weights
+    let k = 1.0 / p.weight
+    let at = p.at.times(k)
+    let along = pc.at.minus(at.times(pc.weight)).times(k)
+    let up = pr.at.minus(at.times(pr.weight)).times(k)
+    FreeLook {
+        at, along, up
+        along2: pcc.at.minus(along.times(2.0 * pc.weight)).minus(at.times(pcc.weight)).times(k)
+        both: pcr.at.minus(along.times(pr.weight)).minus(up.times(pc.weight)).minus(at.times(pcr.weight)).times(k)
+        up2: prr.at.minus(up.times(2.0 * pr.weight)).minus(at.times(prr.weight)).times(k)
+    }
+}
+
+/// The direction in front of the surface. `None` where the slopes give no plane
+fn FreeLook.front(l: FreeLook) -> Option<V3> {
+    let n = l.along.cross(l.up)
+    // at a tip the points only differ by rounding, and that has a direction too
+    if l.along.len() <= JOIN || l.up.len() <= JOIN { return .None }
+    let size = l.along.len() * l.up.len()
+    if n.len() > 1e-7 * size { .Some(n.unit()) } else { .None }
+}
+
+/// A place on a free surface and the direction that points away from its front
+@derive(Copy) pub struct SurfaceSpot { pub at: V3, pub front: Direction }
+
+/// The place at shares of the way along the rows and the columns, from 0 to 1
+///
+/// `along` grows within a row, `up` from row to row
+pub fn FreeSurface.spot(s: FreeSurface, along: f64, up: f64) -> SurfaceSpot fails { FreeformError } {
+    if !(along >= 0.0 && along <= 1.0 && up >= 0.0 && up <= 1.0) { fail .BadSize }
+    let n = s.net
+    let row = free_piece(n.stops_up, up)
+    let column = free_piece(n.stops_along, along)
+    let l = n.line(FreeShares.new(n.degree_up, row.0, row.1)).look(n.degree_along, FreeShares.new(n.degree_along, column.0, column.1))
+    let front = if l.front() is .Some(f) { f } else { s.front_at_tip(row, column, l.at)? }
+    SurfaceSpot { at: l.at, front: Direction { v: front } }
+}
+
+/// The piece at a share of the way, and the share of the way through it
+fn free_piece(stops: [f64], share: f64) -> (u64, f64) {
+    let i: u64 = 0
+    while i + 2 < stops.len() && stops[i + 1] <= share { i += 1 }
+    (i, std.f64.clamp((share - stops[i]) / (stops[i + 1] - stops[i]), 0.0, 1.0))
+}
+
+fn free_pinched(p: V3) -> FreeformError { FreeformError.Pinched { x: p.x, y: p.y, z: p.z } }
+
+/// The direction in front of a tip, where a whole border is one point: the mean of those around it
+fn FreeSurface.front_at_tip(s: FreeSurface, up: (u64, f64), along: (u64, f64), at: V3) -> V3 fails { FreeformError } {
+    let n = s.net
+    let sum = ORIGIN
+    let count: u64 = 0
+    let first = up.0 == 0 && up.1 == 0.0
+    let last = up.0 + 2 == n.stops_up.len() && up.1 == 1.0
+    if first && n.is_tip(false, true) || last && n.is_tip(true, true) {
+        let l = n.line(FreeShares.new(n.degree_up, up.0, if first { 1e-3 } else { 1.0 - 1e-3 }))
+        for i in 0..(n.stops_along.len() - 1) { for t in [0.25f64, 0.75] {
+            sum = sum.plus(l.look(n.degree_along, FreeShares.new(n.degree_along, i, t)).front() ?? ORIGIN)
+            count += 1
+        } }
+    }
+    let first = along.0 == 0 && along.1 == 0.0
+    let last = along.0 + 2 == n.stops_along.len() && along.1 == 1.0
+    if first && n.is_tip(false, false) || last && n.is_tip(true, false) {
+        let shares = FreeShares.new(n.degree_along, along.0, if first { 1e-3 } else { 1.0 - 1e-3 })
+        for i in 0..(n.stops_up.len() - 1) { for t in [0.25f64, 0.75] {
+            sum = sum.plus(n.line(FreeShares.new(n.degree_up, i, t)).look(n.degree_along, shares).front() ?? ORIGIN)
+            count += 1
+        } }
+    }
+    // around a needle the sides look every way, so nothing tells where its front is
+    if !(sum.len() > 0.1 * count.to_f64()) { fail free_pinched(at) }
+    sum.unit()
+}
+
+/// Whether the first or last row, or column, is one point again and again
+fn FreeNet.is_tip(n: FreeNet, last: bool, row: bool) -> bool {
+    let count = if row { n.along } else { n.up }
+    let line = if !last { 0 } else if row { n.up - 1 } else { n.along - 1 }
+    let first: Option<V3> = .None
+    for i in 0..count {
+        let p = if row { n.poles[line * n.along + i] } else { n.poles[i * n.along + line] }
+        let at = p.at.times(1.0 / p.weight)
+        if first is .Some(f) { if f.minus(at).len() > JOIN { return false } } else { first = .Some(at) }
+    }
+    true
+}

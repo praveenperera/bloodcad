@@ -1,0 +1,56 @@
+namespace cases
+
+/// Plates of smooth surfaces, added to the cases of the solids
+fn add_freeform(mut r: Report) {
+    r.case("plate-of-a-nurbs-surface", try freeform_plate())
+    r.case("wall-of-a-nurbs-ring", try freeform_ring())
+    r.case("plate-through-a-grid-of-heights", try freeform_heights())
+    r.case("plate-across-a-loop-of-lines", try freeform_patch())
+    r.case("nurbs-surface-with-a-bad-weight", try freeform_bad_weight())
+    r.case("nurbs-surface-with-a-bad-degree", try freeform_bad_degree())
+}
+
+/// The same five by four control points as in solids.ts
+fn freeform_controls() -> Vec<Vec<cad.V3>> {
+    [[cad.v3(10.0 * i.to_f64(), 10.0 * j.to_f64(), 0.8 * ((3 * i + 5 * j) % 7).to_f64()) for j in 0u64..4] for i in 0u64..5]
+}
+fn freeform_weights(other: f64) -> Vec<Vec<f64>> { [[if (i + j) % 2 == 1 { other } else { 1.0f64 } for j in 0u64..4] for i in 0u64..5] }
+
+fn freeform_plate() -> Found fails { Refused } {
+    let options = cad.ControlOptions {
+        degree_along: 2, degree_up: 3, weights: .Some(freeform_weights(1.5))
+        knots_along: .Some([0.0, 0.0, 0.0, 0.5, 1.0, 1.0, 1.0]), knots_up: .Some([0.0, 0.0, 0.0, 0.0, 0.4, 1.0, 1.0, 1.0, 1.0])
+    }
+    let s = need(try cad.FreeSurface.from_controls(freeform_controls(), options))?
+    one(need(try s.with_thickness(1.5, .Back))?)?
+}
+fn freeform_ring() -> Found fails { Refused } {
+    let rows: Vec<Vec<cad.V3>> = [[{
+        let (s, k) = cad.sin_cos_degrees(60.0 * i.to_f64())
+        let radius = 12.0 + 2.0 * ((i + j) % 2).to_f64()
+        cad.v3(radius * k, radius * s, 6.0 * j.to_f64())
+    } for i in 0u64..6] for j in 0u64..4]
+    let s = need(try cad.FreeSurface.from_controls(rows, .{ closed_rows: true }))?
+    one(need(try s.with_thickness(1.0, .Front))?)?
+}
+fn freeform_heights() -> Found fails { Refused } {
+    let rows: Vec<Vec<cad.V3>> = [[{
+        let (x, y) = (c.to_f64() - 3.0, r.to_f64() - 2.5)
+        cad.v3(5.0 * c.to_f64(), 5.0 * r.to_f64(), x * x / 9.0 - y * y / 6.0)
+    } for c in 0u64..7] for r in 0u64..6]
+    let s = need(try cad.FreeSurface.through(rows))?
+    one(need(try s.with_thickness(1.5, .Back))?)?
+}
+fn freeform_patch() -> Found fails { Refused } {
+    let corners: Vec<cad.V3> = [cad.v3(-20.0, -20.0, 0.0), cad.v3(20.0, -20.0, 10.0), cad.v3(20.0, 20.0, 0.0), cad.v3(-20.0, 20.0, 10.0), cad.v3(-20.0, -20.0, 0.0)]
+    let p = need(try cad.FreePatch.across(need(try cad.Wire.lines(corners))?))?
+    one(need(try p.with_thickness(2.0, .Front))?)?
+}
+fn freeform_bad_weight() -> Found fails { Refused } {
+    let s = need(try cad.FreeSurface.from_controls(freeform_controls(), .{ weights: .Some(freeform_weights(0.0)) }))?
+    one(need(try s.with_thickness(1.0))?)?
+}
+fn freeform_bad_degree() -> Found fails { Refused } {
+    let s = need(try cad.FreeSurface.from_controls(freeform_controls(), .{ degree_along: 0 }))?
+    one(need(try s.with_thickness(1.0))?)?
+}
