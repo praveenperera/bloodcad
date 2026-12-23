@@ -92,6 +92,13 @@ fn BoxTree.collect(t: BoxTree, probe: Bounds, mut stack: Vec<u64>, mut found: Ve
     }
 }
 
+/// The numbers of all boxes that meet `probe`, in order, in place of what `found` held
+fn BoxTree.neighbors(t: BoxTree, probe: Bounds, mut stack: Vec<u64>, mut found: Vec<u64>) {
+    found.clear()
+    t.collect(probe, mut stack, mut found)
+    found.sort()
+}
+
 /// Whether `holds` is true for any two boxes that meet. Asks about each pair once at most
 ///
 /// Goes down the tree with two nodes at a time, so neighbors are found together

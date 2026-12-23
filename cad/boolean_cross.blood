@@ -205,10 +205,8 @@ fn Pairing.hits(k: Pairing, tree: BoxTree, role: Role) -> Vec<Hit> {
             if !k.q.leads(h) { continue }
             Bounds.of([k.q.corner(h), k.q.corner(after(h))])
         }
-        near.clear()
-        tree.collect(probe, mut stack, mut near)
-        // the order of the result must not depend on how the tree was built
-        near.sort()
+        // in order, so that the result does not depend on how the tree was built
+        tree.neighbors(probe, mut stack, mut near)
         for f in near { if k.pierce(h, f, role) is .Some(hit) { hits.push(hit) } }
     }
     hits
