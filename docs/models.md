@@ -369,10 +369,56 @@ than the number says. It says nothing about the force that you need, or whether 
 around the outline and around every hole. The fits are measured after that, and a place that is too narrow for it is
 refused. Leave it out if your slicer does the same. The pictures leave the step out, since it is too small to see.
 
+## Parts larger than the bed
+
+`design.split(id, solid, seams)` cuts a part by planes and adds the pieces as parts, with joints that line them up:
+
+```blood
+let whole = cad.box(600.0, 60.0, 40.0)?
+let pieces = printer.pieces_for(600.0)
+let seams = kit.even_seams(whole, cad.X_AXIS, pieces, .Pins(.{ diameter: 8.0, depth: 12.0 }))?
+let beam = design.split("beam", whole, seams)?
+```
+
+This gives `beam-1`, `beam-2` and `beam-3`, and the pins `beam-pin-1` and so on. The pins of a cut come right after its
+second piece, so one more cut at the end adds its parts at the end too. The pieces have other sizes then, and if they no
+longer share a plate, `export` asks for another folder. `beam.pieces` and `beam.pins` have the names for more clearances. `models/channel` is a whole program: a curved channel of 615 mm with screw holes near its cuts.
+
+- `even_seams` cuts into pieces of the same length. For another place or angle, make a seam yourself:
+  `kit.Seam { at: cad.Plane.facing(cad.v3(x, y, z), direction)?, joint: .Flat }`, where the direction is `cad.X_AXIS` or
+  `cad.Direction.new(cad.v3(1.0, 0.5, 0.0))?`. Seams may cross.
+- `printer.pieces_for(length)` says how many pieces fit on the bed along its shorter side, with 5 mm to spare at both ends.
+  Dovetails and `fixed` pins stick out of a piece, so give it the joint too: `printer.pieces_for(length, joint)`.
+- Pieces are numbered along the normal of the first seam, then of the second one.
+- Put the pieces together from the last seam to the first.
+- The fourth input is `.{ part, prints }`. `part` has the options of every piece, and `prints` turns each piece its own way
+  to print, in the order of the pieces.
+
+| Joint | What it does |
+| --- | --- |
+| `.Flat` | Only flat faces, to glue |
+| `.Pins(.{ diameter, depth, count, wall, fit, hole, fixed })` | Round pins across the cut, `count` in each place where two pieces touch and `depth` into each piece. They are parts of their own and print upright. With `fixed: true`, they belong to the piece behind the plane instead |
+| `.Dovetails(.{ slide, width, depth, count, wall, fit })` | Tails that hold the pieces together. The piece in front of the plane moves along `slide` to go in. The slots are closed at that end, so the piece stops in its place |
+
+In front of the plane is where its normal points. The program finds the places of the joints. Both kinds keep `wall` of
+material around them, 1.5 mm for pins and 2 mm for dovetails without a number. Where the part is too thin for that, the
+cut is refused, with the seam, the place and the room that is there. Then move the seam, or use smaller joints. Beside a
+dovetail, a hole thinner than half of `wall` can be missed.
+
+A tail comes in from the nearest free space along `slide`, such as the window of a frame, so there has to be one at least
+as long as the tail. Dovetails need a gap, so they do not go with `.Press`.
+
+The gap comes from `fit`, `.Snug` without a choice, and every joint gets its `clearance` check. With `hole: true`, the
+pin holes also get the hole allowance. That is for holes that print upright. A hole on its side gets a small roof that the
+`overhang` check counts. Up to about 8 mm wide, most printers close it without supports. Then set `most_overhang` in
+`part` to what you accept. The end of a dovetail leans by 45 degrees, so it needs no supports when `slide` points straight
+down or up.
+
 ## Checks
 
 All checks run before the first file is written, also for all variants. If one fails, nothing is written. They look
-at the parts as the files hold them, where every point is rounded by about 0.00001 mm.
+at the parts as the files hold them, where every point is rounded by about 0.00001 mm. Only `fill`, `slide` and the gaps
+of dovetails look at the pieces before that.
 
 | Check | Measures | Limit | Otherwise |
 | --- | --- | --- | --- |
@@ -383,6 +429,8 @@ at the parts as the files hold them, where every point is rounded by about 0.000
 | `contact` | Area on the bed in mm² | at least `least_contact` | fails |
 | `overlap` | Material that two parts share in the finished object, in mm³. For pressed parts, how deep they overlap, in mm | 0, or what the model says | fails |
 | `clearance` | A gap that you asked for, in mm. An overlap counts below zero | the gap ± `within` | fails |
+| `fill` | Material of a split part that none of its pieces and pins has, in mm³ | the gaps of its joints | fails |
+| `slide` | Material in the way of a dovetail while it slides in, in mm³ | 0 | fails |
 | `plate-gap` | Gap between the closest parts on a plate, in mm | at least 1 | **only warns**, but fails if they touch |
 | `hollows` | Sealed hollows in a part. The text gives the volume, size and place of the largest ones | 0 | **only warns** |
 | `overhang` | Area above the bed that faces down within 40 degrees of level, in mm². The text counts the places and describes the largest | 1 | **only warns**, but fails above `most_overhang` |
@@ -528,5 +576,7 @@ In `mybox/package.blood`, the paths become `../bloodcad/cad` and `../bloodcad/ki
   [recipes.md](recipes.md#measure-a-part) says what counts as a wall. In a test, `made.parts()` has it as `wall`, and
   `Solid.thinnest_wall` measures any other solid.
 - A user cannot choose another file for a model, such as another font. The model names it.
+- A split part is cut by planes only. Its joints hold no load that you can count on, so glue them if they carry something.
+- The layout turns parts by 90 degrees only. A piece that fits just across the corners of the bed does not count as fitting.
 - The layout puts no part inside the outline of another one. Use `spot` to nest parts closer.
 - A check that fails leaves no pictures, since nothing is written then.
