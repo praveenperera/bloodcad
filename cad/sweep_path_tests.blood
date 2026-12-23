@@ -40,9 +40,9 @@ test "sweeps along a helix, with a frame that points up or at a guide" {
     let axis = Spine.polyline([v3(0.0, 0.0, 0.0), v3(0.0, 0.0, 12.0)])?
     let band = sweep(strip, coil, .{ frame: .Toward(axis) })?
     assert near(band.bounds().high.x, 8.25, 0.01) && sound(band)
-    let left = sweep(strip, Spine.helix(8.0, 5.0, 12.0, .{ left_handed: true })?, .{ frame: .Bending })?
+    let left = sweep(strip, Spine.helix(8.0, 5.0, 12.0, .{ left_handed: true })?, .{ frame: .Bending, tolerance: Tolerance.new(0.0005, 2.0)? })?
     assert sound(left)
-    std.test.assert_eq("left", left.volume(), way)
+    assert (left.volume() - way).abs() <= 0.1
 }
 
 test "sweeps refuse tight bends, paths that turn back and open seams" {

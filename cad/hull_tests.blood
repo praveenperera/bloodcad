@@ -1,0 +1,58 @@
+namespace cad
+
+test "hulls of points, blocks and balls" {
+    let corner = hull_points([v3(0.0, 0.0, 0.0), v3(6.0, 0.0, 0.0), v3(0.0, 6.0, 0.0), v3(0.0, 0.0, 6.0), v3(1.0, 1.0, 1.0)])?
+    assert near(corner.volume(), 36.0, 1e-9) && corner.triangle_count() == 4
+    // points on faces and edges leave no trace
+    let grid: Vec<V3> = []
+    for x in 0..4 { for y in 0..4 { for z in 0..4 { grid.push(v3(x.to_f64(), y.to_f64(), z.to_f64())) } } }
+    let cubed = hull_points(grid)?
+    assert near(cubed.volume(), 27.0, 1e-9) && cubed.triangle_count() == 12 && sound(cubed)
+    // two equal cubes, whose hull is a prism over a hexagon
+    let pair = hull([cube(2.0, 0.0, 0.0, 0.0)?, cube(2.0, 5.0, 5.0, 0.0)?])?
+    assert near(pair.volume(), 2.0 * (4.0 + 20.0), 1e-9)
+    let ball = sphere(5.0)?
+    let same = hull([ball.clone()])?
+    assert near(same.volume(), ball.volume(), 1e-6) && sound(same) && same.euler() == 2
+    // a stadium of two balls
+    let pill = hull([ball, ball.moved(Affine.shift(v3(12.0, 0.0, 0.0)))?])?
+    assert near(pill.volume(), std.f64.PI * (4.0 / 3.0 * 125.0 + 25.0 * 12.0), 8.0) && sound(pill)
+    assert declined(try hull_points([ORIGIN, v3(1.0, 0.0, 0.0), v3(0.0, 1.0, 0.0), v3(1.0, 1.0, 0.0)])) == .Some(.Flat)
+    assert declined(try hull([])) == .Some(.Mismatch)
+}
+
+test "minkowski sums round and grow convex and dented shapes" {
+    let block = centered(10.0, 8.0, 6.0)?
+    let ball = sphere(1.0, .{ tolerance: Tolerance.new(0.0005, 3.0)? })?
+    let round = minkowski(block, ball)?
+    let pi = std.f64.PI
+    // six slabs, a quarter rod along each of twelve edges and an eighth of a ball in each corner
+    assert near(round.volume(), 480.0 + 376.0 + pi * 24.0 + 4.0 / 3.0 * pi, 0.4) && sound(round)
+    assert near(round.bounds().high.x, 6.0, 1e-3)
+    let ell = union(box(10.0, 4.0, 2.0)?, box(3.0, 4.0, 8.0)?)?
+    let grown = minkowski(ell, cube(1.0, 0.0, 0.0, 0.0)?)?
+    assert near(grown.volume(), 11.0 * 5.0 * 3.0 + 4.0 * 5.0 * 6.0, 1e-6) && sound(grown) && grown.shell_count() == 1
+    // a tool away from the origin moves the result along
+    let moved = minkowski(ell, cube(1.0, 20.0, 0.0, 0.0)?)?
+    assert near(moved.bounds().low.x, 19.5, 1e-6) && near(moved.volume(), grown.volume(), 1e-6)
+    assert declined(try minkowski(block, ell)) == .Some(.NotConvex)
+}
+
+test "polyhedra from faces with many corners" {
+    // a prism over an L, whose ends have a dent
+    let flat = [v2(0.0, 0.0), v2(4.0, 0.0), v2(4.0, 1.0), v2(1.0, 1.0), v2(1.0, 3.0), v2(0.0, 3.0)]
+    let points: Vec<V3> = []
+    for z in [0.0f64, 2.0] { for p in flat { points.push(v3(p.x, p.y, z)) } }
+    let faces: Vec<Vec<u64>> = [[5, 4, 3, 2, 1, 0], [6, 7, 8, 9, 10, 11]]
+    for i in 0u64..6 { faces.push([i, (i + 1) % 6, (i + 1) % 6 + 6, i + 6]) }
+    let ell = polyhedron(points, faces)?
+    assert near(ell.volume(), 12.0, 1e-9) && sound(ell)
+    let turned: Vec<Vec<u64>> = []
+    for f in faces { turned.push([f[f.len() - 1 - i] for i in 0..f.len()]) }
+    assert near(polyhedron(points, turned)?.volume(), 12.0, 1e-9)
+    points[11].z = 2.5
+    assert declined(try polyhedron(points, faces)) == .Some(.NotFlat)
+    points[11].z = 2.0
+    assert declined(try polyhedron(points, faces[0..7])) == .Some(.Shape(.Open))
+    assert declined(try polyhedron(points, [[0, 1, 2], [0, 1, 99], [0, 1, 2], [1, 2, 3]])) == .Some(.Shape(.StrayCorner))
+}

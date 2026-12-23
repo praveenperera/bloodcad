@@ -1,0 +1,258 @@
+namespace cad
+
+/// The smallest convex solid around all points
+///
+/// Fails with `Flat` when the points lie in one plane
+pub fn hull_points(points: [V3]) -> Solid fails { FeatureError } {
+    for p in points { if !p.in_reach() { fail .Shape(.OutOfReach) } }
+    let corners = hull_corners(points)?
+    // number only the points that ended up on the hull
+    let fresh: Vec<u64> = Vec.filled(points.len(), points.len())
+    let kept: Vec<V3> = []
+    for c in mut corners {
+        if fresh[c] == points.len() {
+            fresh[c] = kept.len()
+            kept.push(points[c])
+        }
+        c = fresh[c]
+    }
+    let raw = core(try Solid.from_triangles(move kept, move corners))?
+    // points on a flat face or a straight edge add nothing
+    raw.cleaned() ?? fail .Flat
+}
+
+/// The smallest convex solid around several solids. brepjs calls this `hull`
+///
+/// Curved faces take part with their facets, so the hull is as exact as the solids are
+pub fn hull(solids: [Solid]) -> Solid fails { FeatureError } {
+    let all: Vec<V3> = []
+    for s in solids { for p in s.points { all.push(p) } }
+    if all.len() == 0 { fail .Mismatch }
+    hull_points(all)?
+}
+
+/// A triangle of a growing hull, with the triangles across its three sides
+@derive(Copy) struct HullFace { at: [u64; 3], next: [u64; 3], normal: V3, level: f64, gone: bool }
+
+fn hull_face(points: [V3], a: u64, b: u64, c: u64) -> HullFace {
+    let normal = points[b].minus(points[a]).cross(points[c].minus(points[a])).unit()
+    HullFace { at: [a, b, c], next: [0, 0, 0], normal, level: normal.dot(points[a]), gone: false }
+}
+
+/// Triangles of the convex hull, three point numbers each
+///
+/// Starts from four points far apart and adds the farthest point outside of a face, until no point
+/// is outside of any
+fn hull_corners(points: [V3]) -> Vec<u64> fails { FeatureError } {
+    if points.len() < 4 { fail .Flat }
+    let box = Bounds.of(points)
+    let size = box.size().len()
+    // points this close to a face count as on it
+    let slack = (size * 1e-10).max(1e-12)
+    let a = farthest(points, { p => 0.0 - p.x - 1e-3 * p.y - 1e-6 * p.z })
+    let b = farthest(points, { p => p.minus(points[a]).len() })
+    let line = points[b].minus(points[a]).unit()
+    let c = farthest(points, { p => p.minus(points[a]).cross(line).len() })
+    let plane = points[b].minus(points[a]).cross(points[c].minus(points[a])).unit()
+    let d = farthest(points, { p => p.minus(points[a]).dot(plane).abs() })
+    let height = points[d].minus(points[a]).dot(plane)
+    if !(size > SPECK && points[c].minus(points[a]).cross(line).len() > SPECK && height.abs() > SPECK) { fail .Flat }
+    // the fourth point has to lie behind the first triangle
+    let (p, q) = if height > 0.0 { (c, b) } else { (b, c) }
+    let faces: Vec<HullFace> = [hull_face(points, a, p, q), hull_face(points, a, d, p), hull_face(points, p, d, q), hull_face(points, q, d, a)]
+    faces[0].next = [1, 2, 3]
+    faces[1].next = [3, 2, 0]
+    faces[2].next = [1, 3, 0]
+    faces[3].next = [2, 1, 0]
+    let outside: Vec<Vec<u64>> = [[], [], [], []]
+    for i in 0..points.len() {
+        for f in 0..4 {
+            if faces[f].normal.dot(points[i]) > faces[f].level + slack {
+                outside[f].push(i)
+                break
+            }
+        }
+    }
+    let work: Vec<u64> = [0, 1, 2, 3]
+    while work.try_pop() is .Some(f) {
+        if faces[f].gone || outside[f].len() == 0 { continue }
+        let tip = outside[f][0]
+        let most = -std.f64.INFINITY
+        for i in outside[f] {
+            let far = faces[f].normal.dot(points[i]) - faces[f].level
+            if far > most {
+                most = far
+                tip = i
+            }
+        }
+        // all faces that the new point sees, connected through their sides
+        let seen: Vec<u64> = [f]
+        faces[f].gone = true
+        let rim: Vec<(u64, u64)> = []
+        let at: u64 = 0
+        while at < seen.len() {
+            let k = seen[at]
+            at += 1
+            for e in 0..3 {
+                let o = faces[k].next[e]
+                if faces[o].gone { continue }
+                if faces[o].normal.dot(points[tip]) > faces[o].level + slack {
+                    faces[o].gone = true
+                    seen.push(o)
+                }
+            }
+        }
+        for k in seen { for e in 0..3 { if !faces[faces[k].next[e]].gone { rim.push((k, e)) } } }
+        // a fan from the new point to every side of the rim
+        let first = faces.len()
+        let starts: Map<u64, u64> = Map.new()
+        for r in rim {
+            let (k, e) = r
+            let from = faces[k].at[e]
+            let to = faces[k].at[(e + 1) % 3]
+            let o = faces[k].next[e]
+            let id = faces.len()
+            let made = hull_face(points, from, to, tip)
+            made.next[0] = o
+            for x in 0..3 { if faces[o].at[x] == to && faces[o].at[(x + 1) % 3] == from { faces[o].next[x] = id } }
+            faces.push(made)
+            outside.push([])
+            starts.insert(from, id)
+        }
+        for id in first..faces.len() {
+            // a rim that is not one simple loop only comes from rounding on nearly flat input
+            let .Some(ahead) = starts.lookup(faces[id].at[1]) else { fail .Flat }
+            faces[id].next[1] = ahead
+            faces[ahead].next[2] = id
+            work.push(id)
+        }
+        for k in seen {
+            let rest = std.mem.take(mut outside[k])
+            for i in rest {
+                if i == tip { continue }
+                for id in first..faces.len() {
+                    if faces[id].normal.dot(points[i]) > faces[id].level + slack {
+                        outside[id].push(i)
+                        break
+                    }
+                }
+            }
+        }
+    }
+    let out: Vec<u64> = []
+    for f in faces { if !f.gone { for c in f.at { out.push(c) } } }
+    out
+}
+
+/// The number of the point with the highest score
+fn farthest(points: [V3], score: |V3| -> f64) -> u64 {
+    let best: u64 = 0
+    let most = -std.f64.INFINITY
+    for i in 0..points.len() {
+        let s = score(points[i])
+        if s > most {
+            most = s
+            best = i
+        }
+    }
+    best
+}
+
+/// Whether the solid has no dents, hollows or separate parts, by comparing it with its hull
+pub fn Solid.is_convex_solid(s: Solid) -> bool {
+    let around = (try hull([s.clone()])).ok()
+    if around is .Some(h) { h.volume() - s.volume() <= 1e-6 * s.area() + 1e-9 * s.volume() } else { false }
+}
+
+/// Everything that the tool covers while its origin moves through the solid
+///
+/// A ball rounds every outer edge, a box grows the solid along the axes. The tool has to be convex.
+/// The solid may have any shape, although one with dents takes a hull per triangle of its surface.
+/// More than 20,000 triangles are refused
+pub fn minkowski(s: Solid, tool: Solid) -> Solid fails { FeatureError } {
+    if !tool.is_convex_solid() { fail .NotConvex }
+    if s.is_convex_solid() {
+        if s.points.len() * tool.points.len() > MOST_TRIANGLES { fail .Shape(.TooFine) }
+        let all: Vec<V3> = Vec.with_capacity<V3>(s.points.len() * tool.points.len())
+        for p in s.points { for q in tool.points { all.push(p.plus(q)) } }
+        return hull_points(all)?
+    }
+    // the tool sweeps the inside of the solid with one of its points, and the surface with all of it
+    let faces = s.flat_pieces()
+    if faces.len() > 20_000 { fail .Shape(.TooFine) }
+    let parts: Vec<Solid> = [core(try s.moved(Affine.shift(tool.centroid())))?]
+    for f in faces {
+        let all: Vec<V3> = []
+        for p in f { for q in tool.points { all.push(p.plus(q)) } }
+        parts.push(hull_points(all)?)
+    }
+    join_all(parts)?
+}
+
+/// The surface as convex flat pieces: whole faces where they are convex, triangles elsewhere
+fn Solid.flat_pieces(s: Solid) -> Vec<Vec<V3>> {
+    let seen: Vec<bool> = Vec.filled(s.triangle_count(), false)
+    let out: Vec<Vec<V3>> = []
+    for t in 0..s.triangle_count() {
+        if seen[t] { continue }
+        let face = s.flat_face_at(t, mut seen)
+        let marked: Vec<bool> = Vec.filled(s.triangle_count(), false)
+        for k in face { marked[k] = true }
+        let rims = s.rims(marked)
+        let normal = s.normal(t).unit()
+        if face.len() > 1 && rims.len() == 1 && is_convex_ring(rims[0], normal) { out.push(rims[0].clone()) }
+        else { for k in face { out.push([s.corner(3 * k), s.corner(3 * k + 1), s.corner(3 * k + 2)]) } }
+    }
+    out
+}
+
+fn is_convex_ring(ring: [V3], normal: V3) -> bool {
+    let n = ring.len()
+    let turn: f64 = 0.0
+    for i in 0..n {
+        let a = ring[(i + 1) % n].minus(ring[i])
+        let b = ring[(i + 2) % n].minus(ring[(i + 1) % n])
+        let side = a.cross(b).dot(normal)
+        if side < -1e-9 * a.len() * b.len() { return false }
+        turn += std.f64.atan2(side, a.dot(b))
+    }
+    // a ring that winds more than once turns more than once
+    turn < 6.5
+}
+
+/// A solid from points and flat faces with any number of corners each
+///
+/// Every face lists its corners counterclockwise seen from outside, or all of them the other way.
+/// Faces may have dents. Corners more than `flatness` off the plane of their face are refused
+pub fn polyhedron(points: [V3], faces: [Vec<u64>], flatness: f64 = 1e-4) -> Solid fails { FeatureError } {
+    if !(flatness >= 0.0 && flatness <= REACH) { fail .BadSize }
+    if points.len() < 4 || faces.len() < 4 { fail .Flat }
+    for p in points { if !p.in_reach() { fail .Shape(.OutOfReach) } }
+    let corners: Vec<u64> = []
+    for f in faces {
+        let n = f.len()
+        if n < 3 { fail .Shape(.Degenerate) }
+        for c in f { if c >= points.len() { fail .Shape(.StrayCorner) } }
+        // twice the area as a vector, which also holds for faces with dents
+        let normal = ORIGIN
+        for i in 1..(n - 1) { normal = normal.plus(points[f[i]].minus(points[f[0]]).cross(points[f[i + 1]].minus(points[f[0]]))) }
+        if !(normal.len() > SPECK * SPECK) { fail .Shape(.Degenerate) }
+        let up = normal.unit()
+        for c in f { if points[c].minus(points[f[0]]).dot(up).abs() > flatness { fail .NotFlat } }
+        if n == 3 {
+            for c in f { corners.push(c) }
+            continue
+        }
+        let flat = core(try Region.new([[drop_axis(points[c], up) for c in f]]))?
+        for k in flat.triangles() { corners.push(f[k]) }
+    }
+    let made: Solid = match (try Solid.from_triangles(points.to_vec(), corners.clone())) {
+        .Ok(s) => s.clone()
+        .Err(e) => {
+            if e != .InsideOut { fail .Shape(e) }
+            flip_corners(mut corners)
+            core(try Solid.from_triangles(points.to_vec(), move corners))?
+        }
+    }
+    made.proven()?
+}

@@ -1,0 +1,263 @@
+namespace cad
+
+/// The widening at the mouth of a drilled hole
+@derive(Copy) pub enum HoleMouth {
+    Plain
+    /// A flat step for the head of a cap screw
+    Counterbore { radius: f64, depth: f64 }
+    /// A cone for a flat head screw, with its full angle in degrees, usually 90
+    Countersink { radius: f64, degrees: f64 }
+}
+
+/// Where and how deep to drill
+@derive(Copy) pub struct DrillOptions {
+    /// The place of the mouth. Without a depth, any point on the axis of the hole
+    pub at: V3
+    /// The direction in which the drill moves. A hole from the top of a part runs along -z
+    pub axis: Direction = Z_AXIS
+    pub radius: f64
+    /// Goes through the whole solid when left out
+    pub depth: Option<f64> = .None
+    /// Widens the hole where the drill enters. It needs `at` to lie on the surface there
+    pub mouth: HoleMouth = .Plain
+    pub tolerance: Tolerance = Tolerance.standard()
+}
+
+/// Cuts a round hole
+///
+/// brepjs has only the plain hole. A hole that misses the solid is refused, also when it does so only
+/// by its direction
+pub fn drill(s: Solid, options: DrillOptions) -> Solid fails { FeatureError } {
+    let o = options
+    if !(o.radius > SPECK && o.radius <= REACH) { fail .BadSize }
+    if !o.at.in_reach() { fail .Shape(.OutOfReach) }
+    if o.depth is .Some(d) { if !(d > SPECK && d <= REACH) { fail .BadSize } }
+    let along = o.axis.vector()
+    let low = std.f64.INFINITY
+    let high = -std.f64.INFINITY
+    for p in s.points {
+        let t = p.minus(o.at).dot(along)
+        low = low.min(t)
+        high = high.max(t)
+    }
+    let start = if o.depth is .Some(_) { 0.0 } else { low - 1.0 }
+    let end = o.depth ?? high + 1.0
+    if !(end > start) { fail .Missed }
+    let bit = core(try cylinder(o.radius, end - start, .{ at: o.at.plus(along.times(start)), axis: o.axis, tolerance: o.tolerance }))?
+    // a head that sits on a slanted or round surface would leave a skin above, so its tool goes on upward
+    let up = Affine.onto(core(try Plane.facing(o.at, o.axis))?)
+    let head: Option<Solid> = match o.mouth {
+        .Plain => .None
+        .Counterbore { radius, depth } => {
+            if !(radius > o.radius && depth > SPECK && radius <= REACH && depth <= REACH) { fail .BadSize }
+            .Some(core(try cylinder(radius, depth, .{ at: o.at, axis: o.axis, tolerance: o.tolerance }))?)
+        }
+        .Countersink { radius, degrees } => {
+            if !(radius > o.radius && radius <= REACH) { fail .BadSize }
+            if !(degrees >= 10.0 && degrees <= 170.0) { fail .BadAngle }
+            let depth = (radius - o.radius) / std.f64.tan(degrees * std.f64.PI / 360.0)
+            .Some(core(try core(try cone(radius, o.radius, depth, .{ tolerance: o.tolerance }))?.moved(up))?)
+        }
+    }
+    let tool = if head is .Some(h) { core(try union(bit, h))? } else { bit }
+    if (try intersect(s, tool)) is .Err(e) { if e == .Nothing { fail .Missed } }
+    core(try cut(s, tool))?.proven()?
+}
+
+/// A sketch plane on the flat face with the highest middle, or on a chosen one
+///
+/// The origin is the middle of the face. On a level top, sketch x and y follow world x and y. On a level
+/// underside sketch x does, and y runs the other way, as seen from below. On any other face sketch y
+/// points up the face, and x to the right seen from outside
+pub fn Solid.sketch_plane(s: Solid, face: Option<ChosenFaces> = .None) -> Plane fails { FeatureError } {
+    let on: Vec<u64> = if face is .Some(f) { core(try f.triangles_on(s))?.to_vec() } else { s.highest_face() }
+    let normal = s.normal(on[0]).unit()
+    let through = s.corner(3 * on[0])
+    let middle = ORIGIN
+    let area: f64 = 0.0
+    for t in on {
+        for h in (3 * t)..(3 * t + 3) { if s.corner(h).minus(through).dot(normal).abs() > 1e-4 { fail .NotFlat } }
+        let n = s.normal(t).dot(normal)
+        // a face on the same plane that looks the other way is another face
+        if n < 0.0 { fail .NotFlat }
+        area += n
+        middle = middle.plus(s.corner(3 * t).plus(s.corner(3 * t + 1)).plus(s.corner(3 * t + 2)).times(n / 3.0))
+    }
+    let center = middle.times(1.0 / area)
+    // back onto the plane of a corner, which the sum misses by its rounding
+    center = center.minus(normal.times(center.minus(through).dot(normal)))
+    let facing = core(try Direction.new(normal))?
+    let x = if normal.z.abs() > 1.0 - 1e-9 { X_AXIS } else { core(try Direction.new(v3(0.0, 0.0, 1.0).cross(normal)))? }
+    core(try Plane.new(center, x, facing))?
+}
+
+/// The connected flat face whose middle is highest
+fn Solid.highest_face(s: Solid) -> Vec<u64> {
+    let seen: Vec<bool> = Vec.filled(s.triangle_count(), false)
+    let best: Vec<u64> = []
+    let top = -std.f64.INFINITY
+    for t in 0..s.triangle_count() {
+        if seen[t] { continue }
+        let face = s.flat_face_at(t, mut seen)
+        let sum: f64 = 0.0
+        let area: f64 = 0.0
+        for k in face {
+            let n = s.normal(k).len()
+            area += n
+            sum += n * (s.corner(3 * k).z + s.corner(3 * k + 1).z + s.corner(3 * k + 2).z) / 3.0
+        }
+        if sum / area > top + 1e-9 {
+            top = sum / area
+            best = face
+        }
+    }
+    best
+}
+
+/// The connected triangles in the plane of triangle `t`
+fn Solid.flat_face_at(s: Solid, t: u64, mut seen: Vec<bool>) -> Vec<u64> {
+    let normal = s.normal(t).unit()
+    let from = s.corner(3 * t)
+    let out: Vec<u64> = [t]
+    let next: u64 = 0
+    seen[t] = true
+    while next < out.len() {
+        let k = out[next]
+        next += 1
+        for h in (3 * k)..(3 * k + 3) {
+            let o = s.pair[h] / 3
+            if seen[o] || s.normal(o).unit().dot(normal) < 1.0 - 1e-6 { continue }
+            if s.corner(before(s.pair[h])).minus(from).dot(normal).abs() > 1e-4 { continue }
+            seen[o] = true
+            out.push(o)
+        }
+    }
+    out
+}
+
+/// Cuts a profile into a flat face, by default the one whose middle is highest
+///
+/// The sketch origin sits on the middle of the face, see `Solid.sketch_plane`
+pub fn pocket(s: Solid, profile: Profile, depth: f64, face: Option<ChosenFaces> = .None, tolerance: Tolerance = Tolerance.standard())
+-> Solid fails { FeatureError } {
+    if !(depth > SPECK && depth <= REACH) { fail .BadSize }
+    let on = s.sketch_plane(face)?
+    // a hair above the face, so that rounding on a slanted one leaves no skin
+    let tool = core(try face_tool(profile, -depth, LEVEL, tolerance)?.moved(Affine.onto(on)))?
+    if (try intersect(s, tool)) is .Err(e) { if e == .Nothing { fail .Missed } }
+    core(try cut(s, tool))?.proven()?
+}
+
+/// A prism between two heights, given in any order
+fn face_tool(profile: Profile, a: f64, b: f64, tolerance: Tolerance) -> Solid fails { FeatureError } {
+    core(try loft([Section.at_height(profile.clone(), a.min(b)), Section.at_height(profile.clone(), a.max(b))], tolerance))?
+}
+
+/// Raises a profile from a flat face, by default the one whose middle is highest
+pub fn boss(s: Solid, profile: Profile, height: f64, face: Option<ChosenFaces> = .None, tolerance: Tolerance = Tolerance.standard())
+-> Solid fails { FeatureError } {
+    if !(height > SPECK && height <= REACH) { fail .BadSize }
+    let on = s.sketch_plane(face)?
+    // a hair into the face, so that rounding on a slanted one leaves no gap
+    let tool = core(try face_tool(profile, height, -LEVEL, tolerance)?.moved(Affine.onto(on)))?
+    core(try union(s, tool))?.proven()?
+}
+
+/// Moves everything on the front of a plane by `distance` along its normal, and fills the gap
+///
+/// The solid has to run straight along the normal where the plane cuts it. A negative distance takes
+/// a slab of that thickness out, which has to be straight all the way
+pub fn stretch(s: Solid, at: Plane, distance: f64) -> Solid fails { FeatureError } {
+    if !(distance.abs() > SPECK && distance.abs() <= REACH) { fail .BadSize }
+    let normal = at.normal().vector()
+    let halves = s.halved(at)?
+    let .Some(front) = halves.front else { fail .Missed }
+    let .Some(back) = halves.back else { fail .Missed }
+    let areas = s.section(at)?
+    let level = profile_area(areas)
+    let far = core(try Plane.new(at.origin().plus(normal.times(distance)), at.x(), at.normal()))?
+    if distance < 0.0 {
+        // the slab between both planes must be as straight as its outline says
+        let .Some(rest) = s.halved(far)?.back else { fail .Missed }
+        let slab = core(try cut(back, rest))?
+        if (slab.volume() + level * distance).abs() > 1e-4 * slab.area() + 1e-6 { fail .NotFlat }
+        return core(try union(rest, core(try front.moved(Affine.shift(normal.times(distance))))?))?.proven()?
+    }
+    // the walls at the cut must run along the normal, or the filling would leave a step
+    for thin in [-1e-3f64, 1e-3] {
+        let near_by = core(try Plane.new(at.origin().plus(normal.times(thin)), at.x(), at.normal()))?
+        if (profile_area(s.section(near_by)?) - level).abs() > 1e-6 * level.max(1.0) { fail .NotFlat }
+    }
+    let parts: Vec<Solid> = [back, core(try front.moved(Affine.shift(normal.times(distance))))?]
+    for a in areas { parts.push(core(try face_tool(a, -LEVEL, distance + LEVEL, Tolerance.standard())?.moved(Affine.onto(at)))?) }
+    join_all(parts)?
+}
+
+fn profile_area(all: [Profile]) -> f64 {
+    let sum: f64 = 0.0
+    for p in all { sum += p.area() }
+    sum
+}
+
+/// Heights on a grid as a solid block, such as a landscape or a picture in relief
+@derive(Copy) pub struct ReliefOptions {
+    /// Size along x. One mm per column when left out
+    pub width: Option<f64> = .None
+    /// Size along y. One mm per row when left out
+    pub depth: Option<f64> = .None
+    pub scale_z: f64 = 1.0
+    /// Material below the lowest point
+    pub base: f64 = 1.0
+}
+
+/// A block whose top runs through `heights[row][column]`, with rows along y and columns along x
+///
+/// brepjs `surfaceFromGrid` gives only the top, as a smooth surface. Here the squares between the
+/// points are flat triangles, and the bottom lies `base` below the lowest point
+pub fn relief(heights: [Vec<f64>], options: ReliefOptions = ReliefOptions {}) -> Solid fails { FeatureError } {
+    let rows = heights.len()
+    if rows < 2 { fail .Mismatch }
+    let columns = heights[0].len()
+    if columns < 2 { fail .Mismatch }
+    for r in heights { if r.len() != columns { fail .Mismatch } }
+    if rows * columns * 4 > MOST_TRIANGLES { fail .Shape(.TooFine) }
+    let width = options.width ?? (columns - 1).to_f64()
+    let depth = options.depth ?? (rows - 1).to_f64()
+    if !(width > SPECK && depth > SPECK && options.base > SPECK && options.scale_z != 0.0) { fail .BadSize }
+    let lowest = std.f64.INFINITY
+    for r in heights { for z in r {
+        if !((z * options.scale_z).abs() <= REACH) { fail .Shape(.OutOfReach) }
+        lowest = lowest.min(z * options.scale_z)
+    } }
+    let floor = lowest - options.base
+    let soup = Soup { points: [], corners: [] }
+    for r in 0..rows { for c in 0..columns {
+        let x = width * c.to_f64() / (columns - 1).to_f64()
+        let y = depth * r.to_f64() / (rows - 1).to_f64()
+        soup.points.push(v3(x, y, heights[r][c] * options.scale_z))
+    } }
+    let top = rows * columns
+    // the rim counterclockwise, seen from above
+    let rim: Vec<u64> = []
+    for c in 0..(columns - 1) { rim.push(c) }
+    for r in 0..(rows - 1) { rim.push(r * columns + columns - 1) }
+    for c in 0..(columns - 1) { rim.push(top - 1 - c) }
+    for r in 0..(rows - 1) { rim.push((rows - 1 - r) * columns) }
+    for i in rim {
+        let p = soup.points[i]
+        soup.points.push(v3(p.x, p.y, floor))
+    }
+    for r in 0..(rows - 1) { for c in 0..(columns - 1) {
+        let a = r * columns + c
+        soup.quad(a, a + 1, a + columns + 1, a + columns)
+    } }
+    let n = rim.len()
+    let hub = soup.points.len()
+    soup.points.push(v3(width / 2.0, depth / 2.0, floor))
+    for i in 0..n {
+        let j = (i + 1) % n
+        soup.quad(top + i, top + j, rim[j], rim[i])
+        soup.triangle(hub, top + j, top + i)
+    }
+    move soup.solid()?
+}
