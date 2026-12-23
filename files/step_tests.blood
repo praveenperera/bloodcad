@@ -290,7 +290,13 @@ test "a wall of nothing is refused in a solid without hollows, and under the sma
         assert if right { made is .Ok(_) } else { made is .Err(StepError.TooThin(at)) && at.z.abs() < 1e-6 && at.x >= 1.0 && at.x <= 7.0 }
     }
     let speck = step_hollowed(step_brick(10.0, 10.0, 10.0, (0.0, 0.0, 0.0))?, step_brick(0.00005, 0.00005, 1.0, (5.0, 5.0, 0.0))?)?
-    assert (try step(speck)) is .Err(StepError.TooThin(at)) && at.minus(cad.v3(5.0, 5.0, 0.0)).len() < 0.001
+    for far in [0.0f64, 900000.0] {
+        let there = speck.moved(cad.Affine.shift(cad.v3(far, 0.0, 0.0)))?
+        assert (try step(there)) is .Err(StepError.TooThin(at)) && at.minus(cad.v3(5.0 + far, 5.0, 0.0)).len() < 0.001
+    }
+    // too narrow to tell whether it touches the bottom
+    let hair = step_brick(1.0, 1.0, 1.0, (0.0, 0.0, 0.0))?.moved(cad.Affine.scale(0.000001, 0.000001, 1.0).then(cad.Affine.shift(cad.v3(5.0, 5.0, 2.0))))?
+    assert (try step(step_hollowed(step_brick(10.0, 10.0, 10.0, (0.0, 0.0, 0.0))?, hair)?)) is .Err(StepError.TooThin(at)) && at.minus(cad.v3(5.0, 5.0, 2.0)).len() < 1.001
     // 0.0000005 mm between two arms
     let arms = [cad.v2(0.0, 0.0), cad.v2(10.0, 0.0), cad.v2(10.0, 5.0), cad.v2(2.0, 5.0), cad.v2(2.0, 5.0000005), cad.v2(10.0, 5.0000005), cad.v2(10.0, 10.0), cad.v2(0.0, 10.0)]
     let points = [cad.v3(p.x, 0.0, p.y) for p in arms]
@@ -303,9 +309,9 @@ test "a wall of nothing is refused in a solid without hollows, and under the sma
 }
 
 test "a tiny shape that lies askew keeps its angles" {
-    // the sides of the hollow are 0.000004 mm wide, and rounding to 0.000000001 mm would tilt them by a hundredth of a degree
+    // the sides of the hollow are 0.000006 mm wide, and rounding to 0.000000001 mm would tilt them by a hundredth of a degree
     let turn = cad.Affine.turn_x(33.0).then(cad.Affine.turn_z(21.0))
-    let s = step_hollowed(step_brick(10.0, 10.0, 10.0, (0.0, 0.0, 0.0))?, step_brick(1.0, 1.0, 8.0, (0.0, 0.0, 1.0))?.moved(cad.Affine.scale(0.000004, 0.000004, 1.0).then(cad.Affine.shift(cad.v3(5.0, 5.0, 0.0))))?)?.moved(turn)?
+    let s = step_hollowed(step_brick(10.0, 10.0, 10.0, (0.0, 0.0, 0.0))?, step_brick(1.0, 1.0, 8.0, (0.0, 0.0, 1.0))?.moved(cad.Affine.scale(0.000006, 0.000006, 1.0).then(cad.Affine.shift(cad.v3(5.0, 5.0, 0.0))))?)?.moved(turn)?
     let f = step(s)?
     assert f.faces == 12 && f.off < 1e-9
     for p in s.points() { assert f.text.contains(step_triple(p, 12)) }

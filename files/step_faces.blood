@@ -11,6 +11,10 @@ const STEP_APART: f64 = 2.5e-7
 /// How many degrees two faces may lean for a wall between them. More would call every sharp edge a wall, and at this one a wall
 /// thinner than `STEP_APART` is less than 0.02 mm wide
 const STEP_TAPER: f64 = 0.001
+/// The least volume of a hollow for the area of its walls, in mm. One that is 0.000004 mm wide and long has as much
+///
+/// `Solid.thinnest_wall` leaves out places as small as the end of such a hollow, so nobody could tell whether it touches a wall
+const STEP_HOLLOW: f64 = 1e-6
 
 /// The most corners of a face. Open CASCADE compares each side of a face with every other one, which takes it over a minute for
 /// 5,000 and over a quarter of an hour for a grille with 50,000. Such a face comes in pieces instead
@@ -300,8 +304,8 @@ fn step_rounded(v: cad.V3, decimals: u64) -> cad.V3 {
 }
 
 /// The shell of each triangle, how many shells there are, and the triangles in an order in which every one touches an earlier
-/// one of its shell
-struct StepShells { of: Vec<u64>, count: u64, order: Vec<u64> }
+/// one of its shell. `narrow` is a place in a hollow with less room than `STEP_HOLLOW`
+struct StepShells { of: Vec<u64>, count: u64, order: Vec<u64>, narrow: Option<cad.V3> }
 
 /// The shells of a body: around the outside first, then around each hollow
 fn StepMesh.shells(m: StepMesh) -> StepShells {
@@ -309,10 +313,12 @@ fn StepMesh.shells(m: StepMesh) -> StepShells {
     let of: Vec<u64> = Vec.filled(m.count, none)
     let order: Vec<u64> = []
     let volumes: Vec<f64> = []
-    let o = m.points[0]
+    let narrow: Option<cad.V3> = .None
     for seed in 0..m.count {
         if of[seed] != none { continue }
-        let (id, six) = (volumes.len(), 0.0f64)
+        // a corner of its own keeps the volume of a tiny hollow exact
+        let o = m.corner(3 * seed)
+        let (id, six, twice) = (volumes.len(), 0.0f64, 0.0f64)
         of[seed] = id
         let at = order.len()
         order.push(seed)
@@ -320,37 +326,37 @@ fn StepMesh.shells(m: StepMesh) -> StepShells {
             let t = order[at]
             at += 1
             six += m.corner(3 * t).minus(o).dot(m.corner(3 * t + 1).minus(o).cross(m.corner(3 * t + 2).minus(o)))
+            twice += m.normal(t).len()
             for h in (3 * t)..(3 * t + 3) {
                 let other = m.pair[h] / 3
                 if of[other] == none { of[other] = id; order.push(other) }
             }
         }
+        if six <= 0.0 && -six / 6.0 < STEP_HOLLOW * twice / 2.0 { narrow = .Some(o) }
         volumes.push(six)
     }
     let outside: u64 = 0
     for i in 0..volumes.len() { if volumes[i] > volumes[outside] { outside = i } }
-    StepShells { of: [if i == outside { 0 } else if i < outside { i + 1 } else { i } for i in of], count: volumes.len(), order }
+    StepShells { of: [if i == outside { 0 } else if i < outside { i + 1 } else { i } for i in of], count: volumes.len(), order, narrow }
 }
 
 /// A place where the wall of a body is thinner than `STEP_APART`
 ///
 /// Open CASCADE takes both sides of such a wall for one. Then a hollow beside it becomes a second body, and a plate can come out
-/// with its inside out. A hollow that touches the outside in a point or along an edge is read right. This does not see a hollow
-/// that lies against the wall with a face less than 0.000003 mm wide
+/// with its inside out. A hollow that touches the outside in a point or along an edge is read right. This does not see a wide
+/// hollow that narrows to a face of less than 0.000003 mm at the wall
 fn step_lost_wall(s: cad.Solid) -> Option<cad.V3> {
+    let b = s.bounds()
+    // measured around its own middle, as places far away leave no room to enlarge. Moving by whole numbers and enlarging by a
+    // power of two change no digit
+    let c = cad.v3(b.center().x.round(), b.center().y.round(), b.center().z.round())
+    let half = (b.high.x - c.x).max(c.x - b.low.x).max(b.high.y - c.y).max(c.y - b.low.y).max(b.high.z - c.z).max(c.z - b.low.z)
     // as it is, `thinnest_wall` leaves out the whole face of a tiny hollow, and takes a slit of less than 0.000001 mm for a
     // wall. Much larger, blocks that touch along an edge would have a wall there from nothing but rounding
-    let times = step_enlarging(s.bounds())
-    let .Ok(large) = (try s.moved(cad.Affine.scale(times, times, times))) else { return .Some(s.points()[0]) }
-    if (try large.thinnest_wall(STEP_TAPER)).ok() is .Some(.Some(found)) && found.size < STEP_APART * times { .Some(found.from.times(1.0 / times)) } else { .None }
-}
-
-/// How many times larger a body can get within reach, up to 32. A power of two changes no digit of its points
-fn step_enlarging(b: cad.Bounds) -> f64 {
-    let (times, far): (f64, f64) = (1.0, 0.0)
-    for x in [b.low.x, b.low.y, b.low.z, b.high.x, b.high.y, b.high.z] { far = far.max(x.abs()) }
-    while times < 32.0 && 2.0 * times * far <= cad.REACH { times *= 2.0 }
-    times
+    let times: f64 = 1.0
+    while times < 32.0 && 2.0 * times * half <= cad.REACH { times *= 2.0 }
+    let .Ok(large) = (try s.moved(cad.Affine.shift(c.times(-1.0)).then(cad.Affine.scale(times, times, times)))) else { return .Some(s.points()[0]) }
+    if (try large.thinnest_wall(STEP_TAPER)).ok() is .Some(.Some(found)) && found.size < STEP_APART * times { .Some(found.from.times(1.0 / times).plus(c)) } else { .None }
 }
 
 /// The faces of one body, with every one of them proven to be a flat piece with clear borders
@@ -381,6 +387,7 @@ fn StepBody.of(s: cad.Solid, colors: [Option<cad.Color>]) -> StepBody fails { St
         if flaws.is_empty() { flaws = step_doubled(m, walks) }
         if flaws.is_empty() {
             let shells = m.shells()
+            if shells.narrow is .Some(at) { fail .TooThin(at) }
             let (outside, hollows): (Vec<StepFace>, Vec<Vec<StepFace>>) = ([], Vec.from_fn<Vec<StepFace>>(shells.count - 1) { _ => [] })
             // Open CASCADE puts a shell together again from its faces, and looks through all that are left for each one that
             // touches none before it. Large parts take it minutes without this order

@@ -62,8 +62,8 @@ square holes meet.
 | `StepError.Empty` | There is no part, or no node of the assembly has a shape |
 | `StepError.TooThin(place)` | An edge, a wall or a slit there is thinner than about 0.0000003 mm. A program would take both sides for one and make a broken solid of it. Make it thicker, or close it |
 
-Every other solid gives a valid file. The one exception is not looked for: a hollow whose face against a wall is less than
-0.000003 mm wide, with less than 0.0000003 mm between them. `scripts/test.sh` opens the files of hard shapes and of the
+A hollow that is less than about 0.000004 mm wide is `TooThin` too. Every other solid gives a valid file, with one exception that
+is not looked for: a wider hollow that narrows to a face of less than 0.000003 mm right at a wall. `scripts/test.sh` opens the files of hard shapes and of the
 [ladder](ladder.md) with Open CASCADE and compares volume, area, size and number of bodies.
 
 The [hard random shapes](kernel.md#booleans) of `stress` can check the same. This reads every file of one family, and any
