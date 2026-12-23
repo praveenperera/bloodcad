@@ -112,7 +112,9 @@ fn Model.measure(m: Model, a: Asked) -> Found {
     if a.fact is .Free { against, when, .. } { for n in against { names.push(n.clone()) }; for v in when { for n in v.part.names { names.push(n.clone()) } } }
     if a.fact is .Stopped { against, when, .. } { for n in against { names.push(n.clone()) }; for v in when { for n in v.part.names { names.push(n.clone()) } } }
     if a.fact is .Gap { when, .. } { for v in when { for n in v.part.names { names.push(n.clone()) } } }
-    if names.is_empty() { names = m.parts.clone() }
+    // without names, all other parts are in the way
+    let all = match a.fact { .Free { against, .. } | .Stopped { against, .. } => against.is_empty(), _ => names.is_empty() }
+    if all { for p in m.parts { names.push(p.clone()) } }
     for n in names {
         let .Some(own) = m.names.lookup(n) else { return wrong("the body `$n` was not found, so nothing can be said about it") }
         for i in own { if m.health[i].skins.all.is_empty() { return wrong("$n has open edges, so nothing can be measured on it") } }

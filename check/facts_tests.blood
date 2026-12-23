@@ -288,6 +288,40 @@ test "what finds nothing to measure does not hold" {
     std.test.assert_eq("no pairs", why, "`all` compares parts, and there is only one. Its bodies need their names here")
 }
 
+test "each body of a part counts where parts meet" {
+    // one body touches the wall of the block b, or stays away from it, and the other one lies inside of b
+    let b = shifted(block(40.0, 30.0, 30.0), 10.0, -10.0, -10.0)
+    for (x, first) in [(0.0f64, "0, 0, 0"), (-2.0f64, "-2, 0, 0")] {
+        let a = shifted(block(10.0, 10.0, 10.0), x, 0.0, 0.0)
+        for p in shifted(block(10.0, 10.0, 10.0), 30.0, 0.0, 0.0) { a.push(p) }
+        for line in ["gap a b min 0", "gap b a min 0", "free a slide -1 0 0"] {
+            let said = told([("a", a.clone()), ("b", b.clone())], line)
+            if !said.contains("FAIL ") || !said.contains(" overlap at 3") && !said.contains(" runs into b after 0 mm, at 3") { std.test.fail_msg("$first: $said") }
+        }
+    }
+    expect_right([("a", block(10.0, 10.0, 10.0)), ("b", b)], "gap a b 0\nfree a slide -1 0 0")
+}
+
+test "joined names keep the bodies that are no parts of their own" {
+    let parts = [("a", block(10.0, 10.0, 10.0)), ("b", shifted(block(10.0, 10.0, 10.0), 30.0, 0.0, 0.0)), ("c", shifted(block(10.0, 10.0, 10.0), 0.0, 20.0, 0.0))]
+    let count = provide { std.sys.MemFs, std.tasks.Tasks.Deterministic } {
+        std.sys.Fs.make_dir_all("p")?
+        for (name, points) in parts { std.sys.Fs.write("p/$name.stl", stl_of(points))? }
+        let m = load_model("p")?
+        // a file of a kit names bodies that are no units
+        m.units = [Unit { name: u.name.clone(), solids: u.solids.clone() } for u in m.units if u.name != "a"]
+        m.parts_of(Subject { names: ["a", "c", "a"] })
+    }
+    assert count == [0, 2]
+}
+
+test "a part with open edges is not measured, also where no name says that it is in the way" {
+    let open = shifted(block(10.0, 10.0, 10.0), 30.0, 0.0, 0.0)
+    open.truncate(33)
+    let said = told([("a", block(10.0, 10.0, 10.0)), ("b", open)], "free a slide 25 0 0\ngap a b min 0")
+    assert said.contains("FAIL    1 free a slide 25 0 0\n          b has open edges") && said.contains("FAIL    2 gap a b min 0\n          b has open edges")
+}
+
 test "how far a part slides has the tolerance of a length" {
     let parts = [("a", block(10.0, 10.0, 10.0)), ("b", shifted(block(10.0, 10.0, 10.0), 15.0, 0.0, 0.0))]
     expect_right(parts, "stopped a slide 20 0 0 after 5\nstopped a slide 20 0 0 after 5.5 within 0.6\nwithin 0.6\nstopped a slide 20 0 0 after 5.5")

@@ -102,6 +102,20 @@ fn Triangle.beyond_plane(a: Triangle, b: Triangle, far: f64) -> bool {
     gap > 0.0 && gap * gap >= far * far * n.dot(n)
 }
 
+/// Whether a box lies at least `far` beyond the plane of a triangle. A turned face is much smaller than its own box
+fn Triangle.clears(t: Triangle, c: Cell, far: f64) -> bool {
+    let n = t.at[1].minus(t.at[0]).cross(t.at[2].minus(t.at[0]))
+    let half = c.high.minus(c.low).times(0.5)
+    let gap = n.dot(c.low.plus(half).minus(t.at[0])).abs() - (n.x.abs() * half.x + n.y.abs() * half.y + n.z.abs() * half.z)
+    gap > 0.0 && gap * gap >= far * far * n.dot(n)
+}
+
+/// Whether all triangles of the last cells are at least `far` from a box by their planes alone
+fn Moved.clears(mut m: Moved, a: Tree, c: Cell, box: Cell, far: f64) -> bool {
+    for k in c.first..c.end { if !m.triangle(a, a.order[k]).clears(box, far) { return false } }
+    true
+}
+
 /// How far two triangles are apart, when it is less than `best`
 fn Triangle.apart(a: Triangle, b: Triangle, best: f64) -> Option<Apart> {
     // most triangles near each other are cleared by their planes alone
@@ -150,6 +164,7 @@ fn Moved.apart(mut m: Moved, a: Tree, b: Tree, limit: f64, enough: f64) -> Optio
             }
             continue
         }
+        if c.right == 0 && m.clears(a, c, n, least) { continue }
         // the larger box is cut in half first, as it hides more of what is around the other one
         let first = n.right == 0 || c.right != 0 && c.spread() >= n.spread()
         let (p, q) = if first { ((i + 1, j), (c.right, j)) } else { ((i, j + 1), (i, n.right)) }
@@ -171,6 +186,7 @@ fn Moved.bites(mut m: Moved, a: Tree, b: Tree) -> Option<Point> {
         let (c, n) = (m.cell(a, i), b.cells[j])
         if !boxes_meet(c.low, c.high, n.low, n.high) { continue }
         if c.right != 0 || n.right != 0 {
+            if c.right == 0 && m.clears(a, c, n, 1e-6) { continue }
             if n.right == 0 || c.right != 0 && c.end - c.first >= n.end - n.first { stack.push((i + 1, j)); stack.push((c.right, j)) } else { stack.push((i, j + 1)); stack.push((i, n.right)) }
             continue
         }
@@ -208,18 +224,39 @@ fn Tree.has_inside(t: Tree, p: Point) -> bool { boxes_meet(p, p, t.cells[0].low,
 /// How two solids lie to each other
 enum Meeting { Clear, Close(Apart), Overlap(Point) }
 
-/// `limit` is the largest distance that matters. A touch is a distance of 0
-fn Moved.meets(mut m: Moved, a: Tree, b: Tree, limit: f64) -> Meeting {
+/// The largest triangle of each closed surface. One body of a solid may lie inside of another solid while the rest of
+/// them do not, so each of them has to be looked at
+fn Skins.faces(s: Skins, t: Tree) -> Vec<u64> {
+    let out = [k.first for k in s.all]
+    let most: Vec<f64> = Vec.filled(out.len(), 0.0)
+    for i in 0..s.of.len() {
+        let f = t.triangles[i]
+        let size = f.at[1].minus(f.at[0]).cross(f.at[2].minus(f.at[0])).len()
+        if size > most[s.of[i]] { most[s.of[i]] = size; out[s.of[i]] = i }
+    }
+    out
+}
+
+/// The place in the middle of a triangle and a little below it, in the material
+fn Triangle.below(t: Triangle, depth: f64) -> Point { t.at[0].plus(t.at[1]).plus(t.at[2]).times(1.0 / 3.0).along(t.normal(), -depth) }
+
+/// `limit` is the largest distance that matters. A touch is a distance of 0. `ours` and `theirs` have a triangle of
+/// each closed surface of `a` and `b`
+fn Moved.meets(mut m: Moved, a: Tree, b: Tree, ours: [u64], theirs: [u64], limit: f64) -> Meeting {
     if boxes_apart2(m.cell(a, 0), b.cells[0]) >= limit * limit { return .Clear }
     let near = m.apart(a, b, limit, 1e-7)
     if near is .Some(x) && x.far <= 1e-6 {
         if m.bites(a, b) is .Some(p) { return .Overlap(p) }
+        // one body touches, and another one may still lie inside
+        let scratch: Vec<u64> = []
+        let deep: Vec<Point> = [b.triangles[k].below(BITE / 2.0) for k in theirs]
+        for k in ours { deep.push(m.triangle(a, k).below(BITE / 2.0)) }
+        for p in deep { if m.holds_ball(a, b, p, BITE / 2.0, mut scratch) { return .Overlap(p) } }
         return .Close(Apart { far: 0.0, at: x.at })
     }
     // one inside of the other has no surface near it
-    let (p, q) = (m.triangle(a, 0).at[0], b.triangles[0].at[0])
-    if b.has_inside(p) { return .Overlap(p) }
-    if a.has_inside(m.back.point(q)) { return .Overlap(q) }
+    for k in ours { let p = m.triangle(a, k).at[0]; if b.has_inside(p) { return .Overlap(p) } }
+    for k in theirs { let q = b.triangles[k].at[0]; if a.has_inside(m.back.point(q)) { return .Overlap(q) } }
     if near is .Some(x) { .Close(x) } else { .Clear }
 }
 
@@ -229,19 +266,21 @@ struct Rider { name: str, solid: u64, before: Place, travel: Option<Travel> }
 fn Rider.place(r: Rider, share: f64) -> Place { if r.travel is .Some(v) { r.before.then(v.place(share)) } else { r.before } }
 
 /// Two solids that are looked at again and again while they move. `a` has fewer triangles than `b`
-struct Couple { a: Rider, b: Rider, moved: Moved }
+struct Couple { a: Rider, b: Rider, moved: Moved, ours: Vec<u64>, theirs: Vec<u64> }
 
 fn Model.couple(m: Model, a: Rider, b: Rider) -> Couple {
     let (p, q) = (m.solids[a.solid].tree.triangles.len(), m.solids[b.solid].tree.triangles.len())
     if p > q { return m.couple(b, a) }
-    Couple { a: a.clone(), b: b.clone(), moved: Moved.new(m.solids[a.solid].tree) }
+    Couple { a: a.clone(), b: b.clone(), moved: Moved.new(m.solids[a.solid].tree), ours: m.faces_of(a.solid), theirs: m.faces_of(b.solid) }
 }
+
+fn Model.faces_of(m: Model, solid: u64) -> Vec<u64> { m.health[solid].skins.faces(m.solids[solid].tree) }
 
 /// Two solids at one moment, looked at from the larger one
 fn Couple.meeting(mut c: Couple, m: Model, share: f64, limit: f64) -> Meeting {
     let still = c.b.place(share)
     c.moved.move_to(c.a.place(share).then(still.back()))
-    match c.moved.meets(m.solids[c.a.solid].tree, m.solids[c.b.solid].tree, limit) {
+    match c.moved.meets(m.solids[c.a.solid].tree, m.solids[c.b.solid].tree, c.ours, c.theirs, limit) {
         .Clear => .Clear
         .Close(x) => .Close(Apart { far: x.far, at: still.point(x.at) })
         .Overlap(p) => .Overlap(still.point(p))
@@ -268,9 +307,13 @@ fn Model.places(m: Model, when: [Move]) -> Vec<Place> {
 /// The solids of a part the way movements see it: without the bodies that have names of their own
 fn Model.parts_of(m: Model, about: Subject) -> Vec<u64> {
     let out: Vec<u64> = []
-    for n in about.names { for u in m.units { if u.name == n { for i in u.solids { out.push(i) } } } }
-    // a body that `parts.json` or a 3MF file names is no unit of its own
-    if out.is_empty() { return m.solids_of(about) }
+    for n in about.names {
+        let own: Vec<u64> = []
+        for u in m.units { if u.name == n { for i in u.solids { own.push(i) } } }
+        // a body that `parts.json` or a 3MF file names is no unit of its own
+        if own.is_empty() { own = m.solids_of(Subject { names: [n.clone()] }) }
+        for i in own { if !out.contains(i) { out.push(i) } }
+    }
     out
 }
 
