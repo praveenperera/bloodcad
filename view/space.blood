@@ -67,7 +67,3 @@ fn Camera.from(toward: Point) -> Camera {
 fn Camera.see(c: Camera, p: Point) -> Point { at(p.dot(c.right), p.dot(c.up), p.dot(c.toward)) }
 
 fn radians(degrees: f64) -> f64 { degrees * std.f64.PI / 180.0 }
-
-fn Extent.holds(e: Extent, f: Extent) -> bool {
-    e.low.x < f.low.x && e.low.y < f.low.y && e.low.z < f.low.z && e.high.x > f.high.x && e.high.y > f.high.y && e.high.z > f.high.z
-}

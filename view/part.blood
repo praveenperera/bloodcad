@@ -10,25 +10,29 @@ namespace view
     SeeThrough
 }
 
+/// The angle in degrees that was asked for, and the area in square millimeters that leans out more
+@derive(Copy) struct Overhang { limit: f64, area: f64 }
+
 /// A named mesh as it appears in a picture
 ///
 /// A part is either closed and faces outward, or it is known to be flawed and every picture says so
-pub struct Part { priv name: str, priv mesh: Mesh, priv look: Look, priv flawed: bool, priv overhang: Option<f64>, priv shells: Shells, priv cavities: Vec<Cavity>, priv paint: Vec<Paint> }
+pub struct Part { priv name: str, priv mesh: Mesh, priv look: Look, priv flawed: bool, priv overhang: Option<Overhang>, priv shells: Shells, priv cavities: Vec<Cavity>, priv paint: Vec<Paint> }
 
 /// A part from a closed surface that faces outward. Anything else is refused
 pub fn Part.new(name: str, move mesh: Mesh) -> Part fails { MeshError } {
-    if mesh.open_edges() > 0 { fail .Open { edges: mesh.open_edges() } }
-    if mesh.volume() <= 0.0 { fail .InsideOut }
-    Part.flawed(name, move mesh)
+    let part = Part.flawed(name, move mesh)
+    if part.mesh.open_edges() > 0 { fail .Open { edges: part.mesh.open_edges() } }
+    if part.flawed { fail .InsideOut }
+    part
 }
 
 /// A part from any surface, to look for the place where it is broken
 ///
 /// Open edges are drawn in red on top of everything, and the picture names the fault in its heading
 pub fn Part.flawed(name: str, move mesh: Mesh) -> Part {
-    let flawed = mesh.open_edges() > 0 || mesh.volume() <= 0.0
     let paint: Vec<Paint> = Vec.filled(mesh.triangle_count(), Paint.Plain)
     let shells = mesh.shells()
+    let flawed = mesh.open_edges() > 0 || mesh.volume() <= 0.0 || shells.inward().is_some()
     let cavities: Vec<Cavity> = if flawed { [] } else { shells.cavities() }
     Part { name: name.clone(), mesh, look: .Solid, flawed, overhang: .None, shells, cavities, paint }
 }
@@ -58,12 +62,14 @@ pub fn Part.with_overhangs(move p: Part, limit: f64) -> Part requires limit >= 0
     let least = std.f64.sin(radians(limit)) + 1e-4
     let bed = p.mesh.extent().low.z + ON_BED
     let paint: Vec<Paint> = []
+    let area: f64 = 0.0
     for t in 0..p.mesh.triangle_count() {
         let rests = p.mesh.corner(t, 0).z <= bed && p.mesh.corner(t, 1).z <= bed && p.mesh.corner(t, 2).z <= bed
         let hangs = !rests && -p.mesh.normal(t).z > least
+        if hangs { area += p.mesh.area(t) }
         paint.push(if hangs && p.paint[t] == Paint.Plain { Paint.Overhang } else { p.paint[t] })
     }
-    Part { paint, overhang: .Some(limit), ..p }
+    Part { paint, overhang: .Some(Overhang { limit, area }), ..p }
 }
 
 /// Area of the marked triangles in square millimeters
@@ -76,7 +82,11 @@ fn Part.painted(p: Part, paint: Paint) -> f64 {
 /// What is wrong with a flawed part, in words
 fn Part.fault(p: Part) -> str {
     let open = p.mesh.open_edges()
-    if open > 0 { "${p.name} is not closed: $open open edges" } else { "${p.name} faces inward or encloses nothing" }
+    if open > 0 { return "${p.name} is not closed: $open open edges" }
+    if p.mesh.volume() > 0.0 {
+        if p.shells.inward() is .Some(s) { return "${p.name} has a body that is inside out around ${place(s.extent.middle())}" }
+    }
+    "${p.name} faces inward or encloses nothing"
 }
 
 fn whole_extent(parts: [Part]) -> Extent requires parts.len() > 0 {

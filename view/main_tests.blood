@@ -9,6 +9,7 @@ fn refusal(args: [str]) -> str {
     } catch {
         UsageError.Help => "help"
         UsageError.Missing { option } => "missing $option"
+        UsageError.UnusedCut => "unused --cut"
         UsageError.Unknown { option } => "unknown $option"
         UsageError.BadValue { option, value } => "$option $value"
         UsageError.NoSuchPart { name } | UsageError.SameName { name } => name.clone()
@@ -29,6 +30,8 @@ test "a command line is taken whole or refused by name" {
     assert refusal(["a.stl", "-o", "a.png", "--cut", "0,0,0@1,2,3"]) == "--cut 0,0,0@1,2,3"
     assert refusal(["a.stl", "-o", "a.png", "--point", "1,2"]) == "--point 1,2"
     assert refusal(["a.stl", "-o", "a.png", "--overhangs", "91"]) == "--overhangs 91"
+    assert refusal(["a.stl", "-o", "a.png", "--cut", "x", "--sides", "top"]) == "unused --cut"
+    assert refusal(["a.stl", "-o", "a.png", "--cut", "x", "--sides", "top,open"]) == "accepted"
     let r = Request.parse(["a.stl", "--overhangs", "b.stl", "-o", "x.png", "--cut", "-z=4", "--size", "1200"])?
     assert r.source is .Files(files) && files.len() == 2
     assert r.overhangs == .Some(45.0) && r.width == 1200

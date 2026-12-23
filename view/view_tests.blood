@@ -211,21 +211,128 @@ test "open and inverted surfaces are refused, or drawn as flawed" {
     assert (try turned.part("turned")) is .Err(.InsideOut)
 }
 
-test "a part of a part that is inside out is reported" {
-    let h = block(at(0.0, 0.0, 0.0), at(20.0, 20.0, 20.0))
-    let first = h.corners.len()
-    h.block(at(30.0, 0.0, 0.0), at(40.0, 10.0, 10.0))
-    h.turn_from(first)
-    let part = h.part("part")?
+test "the inner side of a surface that crosses itself is reported" {
+    // a neck of no width joins both, so that they count as one body
+    let part = pinched()?
     for p in [part.clone(), Part.see_through(part)] {
         let d = Sheet.with_views(Sheet.new("inward", [p.clone()]), [.Front]).draw()?
         assert d.problems.len() == 1 && d.problems[0].starts_with("the inner side of a surface shows")
-        let c = d.color_at(0, at(35.4, 0.0, 5.4))
+        let c = d.color_at(0, at(25.4, 0.0, -4.6))
         assert c.red.to_u64() > c.green.to_u64() + 40
     }
     // a sound part shows no inner side, whether it is see-through or not
     let round = Part.see_through(ball(10.0, 48).part("ball")?)
     assert Sheet.with_views(Sheet.new("ball", [round]), [.Front, .Corner]).draw()?.problems.len() == 0
+}
+
+/// A cube of 20 and one of 10 that is inside out and touches it at a corner
+fn pinched() -> Part fails { MeshError } {
+    let h = block(at(0.0, 0.0, 0.0), at(20.0, 20.0, 20.0))
+    let first = h.corners.len()
+    h.block(at(20.0, -10.0, -10.0), at(30.0, 0.0, 0.0))
+    h.turn_from(first)
+    h.part("part")?
+}
+
+test "a body that is inside out is refused, wherever it stands" {
+    // a tray of 40 x 40 x 20 with walls and a floor of 5
+    let tray = Heap.new()
+    let (outer, inner) = (corners_of(-20.0, -20.0, 20.0, 20.0), corners_of(-15.0, -15.0, 15.0, 15.0))
+    for (ring, z) in [(outer, 0.0f64), (outer, 20.0), (inner, 5.0), (inner, 20.0)] { for p in ring { tray.points.push(at(p.0, p.1, z)) } }
+    let quads: [[u64; 4]; 14] = [
+        [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7], [9, 8, 12, 13], [10, 9, 13, 14], [11, 10, 14, 15], [8, 11, 15, 12],
+        [4, 5, 13, 12], [5, 6, 14, 13], [6, 7, 15, 14], [7, 4, 12, 15], [3, 2, 1, 0], [8, 9, 10, 11],
+    ]
+    for q in quads { for c in [q[0], q[1], q[2], q[0], q[2], q[3]] { tray.corners.push(c) } }
+    assert near(tray.part("tray")?.mesh.volume(), 40.0 * 40.0 * 20.0 - 30.0 * 30.0 * 15.0, 1e-6)
+    let first = tray.corners.len()
+    // on the floor of the tray, beside it, and in its floor, where it is a cavity
+    for (low, high, cavities) in [
+        (at(-3.0, -3.0, 5.0), at(3.0, 3.0, 11.0), 0u64), (at(30.0, 0.0, 0.0), at(30.2, 0.2, 0.2), 0u64), (at(-3.0, -3.0, 1.0), at(3.0, 3.0, 4.0), 1u64),
+    ] {
+        let h = Heap { points: tray.points.clone(), corners: tray.corners.clone() }
+        h.block(low, high)
+        h.turn_from(first)
+        let part = Part.flawed("tray", h.mesh()?)
+        assert part.cavities.len() == cavities
+        if cavities == 1 {
+            assert !h.part("tray")?.flawed
+            continue
+        }
+        assert (try h.part("tray")) is .Err(.InsideOut)
+        let d = Sheet.with_views(Sheet.new("tray", [part]), [.Cut(Cut.y(1.0))]).draw()?
+        assert d.problems.len() == 1 && d.problems[0].starts_with("tray has a body that is inside out around ")
+    }
+}
+
+test "a triangle without area belongs to the face beside it" {
+    // the top front edge of a cube is split in the front, and a flat triangle closes the gap to the top
+    let h = block(at(0.0, 0.0, 0.0), at(20.0, 20.0, 20.0))
+    let (a, b) = (h.at(at(0.0, 0.0, 20.0)), h.at(at(20.0, 0.0, 20.0)))
+    let middle = h.points.len()
+    h.points.push(at(10.0, 0.0, 20.0))
+    let kept: Vec<u64> = []
+    for t in 0..(h.corners.len() / 3) {
+        let c = [h.corners[3 * t], h.corners[3 * t + 1], h.corners[3 * t + 2]]
+        let front = h.points[c[0]].y == 0.0 && h.points[c[1]].y == 0.0 && h.points[c[2]].y == 0.0
+        let ends = [i for i in c if i == a || i == b].len()
+        if front && ends == 2 {
+            let low = c[0] + c[1] + c[2] - a - b
+            for i in [low, b, middle, low, middle, a] { kept.push(i) }
+        } else { for i in c { kept.push(i) } }
+    }
+    for i in [a, middle, b] { kept.push(i) }
+    h.corners = kept
+    let part = h.part("cube")?
+    assert part.mesh.triangle_count() == 14
+    assert near(Part.with_face(part.clone(), at(10.0, 10.0, 20.0)).painted(.Chosen), 400.0, 1e-9)
+    assert near(Part.with_face(part.clone(), at(10.0, 0.0, 10.0)).painted(.Chosen), 400.0, 1e-9)
+    assert part.mesh.edges.count({ e => e.bend is .Sharp { .. } }) == 13
+}
+
+test "a cut along the edges of a mesh has its rim" {
+    // a block of two halves without a face between them
+    let h = Heap.new()
+    for z in [0.0f64, 10.0, 20.0] { for p in corners_of(0.0, 0.0, 20.0, 20.0) { h.points.push(at(p.0, p.1, z)) } }
+    for n in [0u64, 4] { for k in 0..4u64 {
+        let j = (k + 1) % 4
+        for c in [k, j, 4 + j, k, 4 + j, 4 + k] { h.corners.push(n + c) }
+    } }
+    for c in [0u64, 2, 1, 0, 3, 2, 8, 9, 10, 8, 10, 11] { h.corners.push(c) }
+    let d = Sheet.with_views(Sheet.new("block", [h.part("block")?]), [.Opened(Cut.z(10.0)), .Corner]).draw()?
+    // dark on the rim, and nothing there without a cut
+    assert d.color_at(0, at(10.0, 0.0, 10.0)).green < 90 && d.color_at(1, at(10.0, 0.0, 10.0)).green > 90
+}
+
+test "text in the heading is broken, and long lists are counted" {
+    let line = "PROBLEM: collision 1: frame-left and frame-right share about 12.5 mm3 in a box of 1 x 2 x 3 mm around -60.65, -54.2, 100.67"
+    let all = bars(["${line[9..line.len()]}"], 900, 2)
+    assert all.len() == 2 && "${all[0]} ${all[1]}" == line
+    for l in all { assert 8 * 2 + text_width(l, 2) <= 900 }
+    let many: Vec<str> = Vec.filled(20, "x")
+    assert bars(many, 1500, 2).len() == 9 && bars(many, 1500, 2)[8] == "and 12 more problems"
+    // a grid of 5 x 5 cavities
+    let h = block(at(0.0, 0.0, 0.0), at(50.0, 50.0, 10.0))
+    let first = h.corners.len()
+    for x in 0..5u64 { for y in 0..5u64 {
+        let low = at(10.0 * x.to_f64() + 2.0, 10.0 * y.to_f64() + 2.0, 2.0)
+        h.block(low, low.plus(at(6.0, 6.0, 6.0)))
+    } }
+    h.turn_from(first)
+    let part = h.part("sponge")?
+    assert part.cavities.len() == 25
+    let list = Scene.of([part], .None, [], .None)?.heading([View.Top])
+    assert list.count({ e => e.text.starts_with("sealed cavity") }) == 8 && list.any({ e => e.text == "17 smaller sealed cavities in sponge" })
+}
+
+test "a part that is not on the bed is named" {
+    let bed = Bed.new(100.0, 100.0)
+    for (low, words) in [(0.0f64, ""), (30.0, "cube floats 30 mm above the bed"), (-2.0, "cube reaches 2 mm below the bed")] {
+        let part = block(at(0.0, 0.0, low), at(10.0, 10.0, low + 10.0)).part("cube")?
+        let d = Sheet.on_bed(Sheet.with_views(Sheet.new("plate", [part]), [.Front]), bed).draw()?
+        assert d.problems.len() == if words == "" { 0 } else { 1 }
+        for p in d.problems { assert p == words }
+    }
 }
 
 test "a cut through the air between two bodies is refused, and the usual cut finds a body" {
@@ -285,6 +392,9 @@ test "overhangs are marked by their angle, but not on the bed" {
     h.block(at(-10.0, -10.0, 10.0), at(10.0, 10.0, 12.0))
     let table = Part.with_overhangs(h.part("table")?, 45.0)
     assert near(table.painted(.Overhang), 400.0, 1e-9)
+    // a chosen face still hangs over
+    let both = Part.with_face(table.clone(), at(8.0, 8.0, 9.0))
+    assert both.overhang is .Some(o) && near(o.area, 400.0, 1e-9) && near(both.painted(.Chosen), 400.0, 1e-9)
     let d = Sheet.with_views(Sheet.new("table", [table]), [.Bottom]).draw()?
     let hanging = d.color_at(0, at(7.5, 7.5, 0.0))
     assert hanging.red > 150 && hanging.red.to_u64() > hanging.blue.to_u64() + 80
@@ -436,6 +546,22 @@ test "rulers name the ends of the part" {
     let up = pane.numbers(scene.solid_extent, pane.camera.up, top, bottom)
     assert across[0].text == "-3.7" && across[1].text == "21.3" && near(across[1].spot - across[0].spot, 25.0 * pane.scale, 1e-6)
     assert up[0].text == "0" && up[1].text == "11.6" && up[0].end && up[1].spot < up[0].spot
+}
+
+test "numbers of a ruler keep apart" {
+    let sheet = sheet_of(block(at(-120.55, 0.0, 0.0), at(120.55, 1000.0, 20.0)), [.Top])?
+    let scene = Scene.of(sheet.parts, .None, [], .None)?
+    for (width, zoom) in [(480u64, Option<Zoom>.None), (900, .None), (480, .Some(Zoom { place: at(100.0, 500.0, 0.0), size: 1.5 }))] {
+        let close = Scene { zoom, ..scene.clone() }
+        let pane = lay_out([View.Top], close, 1, width, 420, 2)[0].clone()
+        let (left, right, _, _) = pane.field()
+        let shown = [n.clone() for n in pane.numbers(scene.solid_extent, pane.camera.right, left, right) if n.shown]
+        assert shown.len() >= 2
+        for i in 0..shown.len() { for j in 0..i {
+            let gap = (shown[i].spot - shown[j].spot).abs() - (text_width(shown[i].text, 2) + text_width(shown[j].text, 2)).to_f64() / 2.0
+            assert gap > 0.0
+        } }
+    }
 }
 
 test "a zoom shows a small place at a large scale" {

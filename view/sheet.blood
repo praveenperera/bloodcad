@@ -6,7 +6,7 @@ namespace view
     NoViews
     /// More than twelve views, which would be too small to read
     TooManyViews
-    /// A width below 900 or above 6000 pixels
+    /// A width below 900 or above 3000 pixels
     BadWidth
     /// A plane without a direction
     NoDirection
@@ -22,7 +22,10 @@ namespace view
 
 /// Smallest and largest width of a sheet in pixels
 pub const NARROWEST: u64 = 900
-pub const WIDEST: u64 = 6000
+pub const WIDEST: u64 = 3000
+
+/// How far the lowest point of a part may be off the bed, in millimeters
+const OFF_BED: f64 = 0.01
 
 /// A print bed around x = y = 0, at z = 0
 @derive(Copy) pub struct Bed { priv width: f64, priv depth: f64 }
@@ -110,8 +113,10 @@ pub fn Sheet.draw(s: Sheet) -> Drawing fails { SheetError } {
         }
     }
 
-    let entries = scene.heading(views)
-    let head = heading_height(entries, problems.len(), s.width, size)
+    let entries: Vec<Entry> = []
+    for e in scene.heading(views) { for l in e.lines(s.width, size) { entries.push(l.clone()) } }
+    let bars = bars(problems, s.width, size)
+    let head = heading_height(entries, bars.len(), s.width, size)
     let foot = head
     for i in 0..panes.len() {
         panes[i].left = gap + i % columns * (wide + gap)
@@ -119,7 +124,7 @@ pub fn Sheet.draw(s: Sheet) -> Drawing fails { SheetError } {
         if i % columns == columns - 1 || i == panes.len() - 1 { foot += panes[i].height + gap }
     }
     let picture = Picture.blank(s.width, foot, rgb(243, 245, 248))
-    draw_heading(mut picture, s.title, entries, problems, size)
+    draw_heading(mut picture, s.title, entries, bars, size)
     for i in 0..panes.len() {
         picture.place(panes[i].left, panes[i].top, drawn[i].picture)
     }
@@ -169,6 +174,11 @@ fn Scene.problems(s: Scene) -> Vec<str> {
         let e = s.solid_extent
         let (x, y) = (b.width / 2.0 + s.extent.rounding(at(1.0, 0.0, 0.0)), b.depth / 2.0 + s.extent.rounding(at(0.0, 1.0, 0.0)))
         if e.low.x < -x || e.high.x > x || e.low.y < -y || e.high.y > y { list.push("the parts run off the bed") }
+        for p in s.parts {
+            let low = p.extent().low.z
+            if low > OFF_BED { list.push("${p.name} floats ${short(low)} mm above the bed") }
+            if low < -OFF_BED { list.push("${p.name} reaches ${short(-low)} mm below the bed") }
+        }
     }
     list
 }

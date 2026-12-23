@@ -37,7 +37,7 @@ namespace view
 /// Triangles that can be drawn: at least one has an area, and every coordinate is finite
 ///
 /// Equal positions share one point. The surface may still have holes. `Part` decides about those
-pub struct Mesh { priv points: Vec<Point>, priv corners: Vec<u64>, priv edges: Vec<Edge>, priv open: u64, priv volume: f64 }
+pub struct Mesh { priv points: Vec<Point>, priv corners: Vec<u64>, priv normals: Vec<Point>, priv edges: Vec<Edge>, priv open: u64, priv volume: f64 }
 
 /// Farthest coordinate, in millimeters
 const FAR: f64 = 1e6
@@ -81,9 +81,9 @@ pub fn Mesh.from_triangles(points: [Point], corners: [u64]) -> Mesh fails { Mesh
         if kept[b].minus(kept[a]).cross(kept[c].minus(kept[a])).len() > 0.0 { any_area = true }
     }
     if !any_area { fail .Flat }
-    let (edges, open) = edges_of(kept, sides)
+    let (edges, open, normals) = edges_of(kept, sides)
     let volume = volume_of(kept, sides)
-    Mesh { points: kept, corners: sides, edges, open, volume }
+    Mesh { points: kept, corners: sides, normals, edges, open, volume }
 }
 
 /// Reads an STL file, binary or text
@@ -107,20 +107,55 @@ fn volume_of(points: [Point], corners: [u64]) -> f64 {
     six / 6.0
 }
 
-/// Finds each edge once, in a fixed order, and counts the open ones
-fn edges_of(points: [Point], corners: [u64]) -> (Vec<Edge>, u64) {
-    // the key names the edge, and the value its triangle and direction
+/// The side of a triangle that is its longest, if rounding alone decides where the triangle points to
+///
+/// Other programs write such triangles to split a side without leaving a gap
+fn side_of_sliver(points: [Point], corners: [u64], t: u64) -> Option<u64> {
+    let (a, b, c) = (points[corners[3 * t]], points[corners[3 * t + 1]], points[corners[3 * t + 2]])
+    let sides = [b.minus(a).len(), c.minus(b).len(), a.minus(c).len()]
+    let k: u64 = if sides[0] >= sides[1] && sides[0] >= sides[2] { 0 } else if sides[1] >= sides[2] { 1 } else { 2 }
+    let height = b.minus(a).cross(c.minus(a)).len() / sides[k]
+    if height <= 2.4e-7 * a.len().max(b.len()).max(c.len()) { .Some(3 * t + k) } else { .None }
+}
+
+/// Finds each edge once, in a fixed order, counts the open ones, and finds where each triangle points
+fn edges_of(points: [Point], corners: [u64]) -> (Vec<Edge>, u64, Vec<Point>) {
+    // the key names the edge, and the value the side of a triangle and its direction
     let sides: Vec<(u64, u64)> = Vec.with_capacity<(u64, u64)>(corners.len())
     for h in 0..corners.len() {
         let a = corners[h]
         let b = corners[if h % 3 == 2 { h - 2 } else { h + 1 }]
-        sides.push(if a < b { (a << 32 | b, h / 3 * 2) } else { (b << 32 | a, h / 3 * 2 + 1) })
+        sides.push(if a < b { (a << 32 | b, 2 * h) } else { (b << 32 | a, 2 * h + 1) })
     }
     sides.sort()
     let normals: Vec<Point> = Vec.with_capacity<Point>(corners.len() / 3)
     for t in 0..(corners.len() / 3) {
         let a = points[corners[3 * t]]
         normals.push(points[corners[3 * t + 1]].minus(a).cross(points[corners[3 * t + 2]].minus(a)).unit())
+    }
+    // a sliver belongs to the face at its longest side, which may be a sliver again
+    let beside: Vec<u64> = Vec.filled(corners.len(), corners.len())
+    for i in 1..sides.len() {
+        let lone = (i < 2 || sides[i - 2].0 != sides[i].0) && (i + 1 == sides.len() || sides[i + 1].0 != sides[i].0)
+        if lone && sides[i - 1].0 == sides[i].0 {
+            beside[sides[i - 1].1 / 2] = sides[i].1 / 6
+            beside[sides[i].1 / 2] = sides[i - 1].1 / 6
+        }
+    }
+    let slivers = [h for t in 0..normals.len() if side_of_sliver(points, corners, t) is .Some(h)]
+    let unsure: Vec<bool> = Vec.filled(normals.len() + 1, false)
+    for h in slivers { unsure[h / 3] = true }
+    let changed = slivers.len() > 0
+    while changed {
+        changed = false
+        for h in slivers {
+            let from = std.num.min(beside[h], normals.len())
+            if unsure[h / 3] && from < normals.len() && !unsure[from] {
+                normals[h / 3] = normals[from]
+                unsure[h / 3] = false
+                changed = true
+            }
+        }
     }
     let least = std.f64.cos(radians(CREASE))
     let edges: Vec<Edge> = Vec.with_capacity<Edge>(corners.len() / 2)
@@ -137,7 +172,7 @@ fn edges_of(points: [Point], corners: [u64]) -> (Vec<Edge>, u64) {
             open += 1
             Bend.Open
         } else if j - i == 2 {
-            let (left, right) = (sides[i].1 / 2, sides[i + 1].1 / 2)
+            let (left, right) = (sides[i].1 / 6, sides[i + 1].1 / 6)
             let (m, n) = (normals[left], normals[right])
             // a triangle without area has no direction, so it cannot make an edge sharp
             if m.len() == 0.0 || n.len() == 0.0 || m.dot(n) >= least - 1e-6 { Bend.Smooth { left, right } } else { Bend.Sharp { left, right } }
@@ -145,7 +180,7 @@ fn edges_of(points: [Point], corners: [u64]) -> (Vec<Edge>, u64) {
         edges.push(Edge { a: sides[i].0 >> 32, b: sides[i].0 & 0xffff_ffff, bend })
         i = j
     }
-    (edges, open)
+    (edges, open, normals)
 }
 
 /// Number of triangles, without those that have two corners in one place
@@ -171,11 +206,8 @@ fn Mesh.placed(m: Mesh, by: [f64]) -> Mesh fails { MeshError } requires by.len()
 
 fn Mesh.corner(m: Mesh, t: u64, k: u64) -> Point { m.points[m.corners[3 * t + k]] }
 
-/// The outward direction of a triangle, or zero if it has no area
-fn Mesh.normal(m: Mesh, t: u64) -> Point {
-    let a = m.corner(t, 0)
-    m.corner(t, 1).minus(a).cross(m.corner(t, 2).minus(a)).unit()
-}
+/// The outward direction of a triangle. One without area has that of the face it lies in
+fn Mesh.normal(m: Mesh, t: u64) -> Point { m.normals[t] }
 
 fn Mesh.area(m: Mesh, t: u64) -> f64 {
     let a = m.corner(t, 0)
@@ -251,57 +283,165 @@ fn to_segment2(p: Point, a: Point, b: Point) -> f64 {
 /// A hollow space inside a mesh without a way out
 @derive(Copy) struct Cavity { volume: f64, extent: Extent }
 
-/// Triangles that hang together over edges, with the volume inside them. It is negative if they face
-/// inward
-@derive(Copy) struct Shell { volume: f64, extent: Extent }
+/// Which way a closed shell faces
+@derive(Copy, Eq) enum Facing {
+    /// The outside of a body
+    Outward
+    /// The wall of a hollow space inside a body
+    Cavity
+    /// Inside out, with no material around it
+    Inward
+}
+
+/// Triangles that hang together. The volume is negative if they face inward
+@derive(Copy) struct Shell { volume: f64, extent: Extent, facing: Facing }
 
 /// The shells of a mesh, and the number of the shell of each triangle
 struct Shells { list: Vec<Shell>, of: Vec<u32> }
 
 fn Mesh.shells(m: Mesh) -> Shells {
-    // triangles of one shell get the same root
-    let root: Vec<u64> = [t for t in 0..m.triangle_count()]
-    let last: Map<u64, u64> = Map.new()
-    for e in m.edges {
-        match e.bend {
-            .Smooth { left, right } | .Sharp { left, right } => join(mut root, left, right)
-            .Crowded | .Open => ()
-        }
-    }
-    let list: Vec<Shell> = []
-    let of: Vec<u32> = Vec.with_capacity<u32>(m.triangle_count())
-    let o = m.corner(0, 0)
+    // shells that meet in a point count as one, so that each is closed if the mesh is
+    let root: Vec<u64> = [i for i in 0..m.points.len()]
     for t in 0..m.triangle_count() {
-        let r = find(mut root, t)
-        let k = last.lookup(r) ?? list.len()
+        join(mut root, m.corners[3 * t], m.corners[3 * t + 1])
+        join(mut root, m.corners[3 * t], m.corners[3 * t + 2])
+    }
+    let known: Map<u64, u64> = Map.new()
+    let list: Vec<Shell> = []
+    let from: Vec<Point> = []
+    let of: Vec<u32> = Vec.with_capacity<u32>(m.triangle_count())
+    for t in 0..m.triangle_count() {
+        let r = find(mut root, m.corners[3 * t])
+        let k = known.lookup(r) ?? list.len()
         let (a, b, c) = (m.corner(t, 0), m.corner(t, 1), m.corner(t, 2))
         if k == list.len() {
-            last.insert(r, k)
-            list.push(Shell { volume: 0.0, extent: Extent { low: a, high: a } })
+            known.insert(r, k)
+            from.push(a)
+            list.push(Shell { volume: 0.0, extent: Extent { low: a, high: a }, facing: .Outward })
         }
+        let o = from[k]
         let more = a.minus(o).dot(b.minus(o).cross(c.minus(o))) / 6.0
-        list[k] = Shell { volume: list[k].volume + more, extent: list[k].extent.with(Extent.of([a, b, c])) }
+        list[k] = Shell { volume: list[k].volume + more, extent: list[k].extent.with(Extent.of([a, b, c])), facing: .Outward }
         of.push(k.to_u32())
     }
-    Shells { list, of }
+    let shells = Shells { list, of }
+    // an open surface has no inside
+    if m.open == 0 { shells.find_inward(m) }
+    shells
+}
+
+/// Tells cavities from bodies that are inside out, by the material around them
+fn Shells.find_inward(mut s: Shells, m: Mesh) {
+    let members: Vec<Vec<u64>> = [[] for _ in s.list]
+    let any = false
+    for k in 0..s.list.len() { if s.list[k].faces_inward() { any = true } }
+    if !any { return }
+    for t in 0..s.of.len() {
+        let k = s.of[t].to_u64()
+        if s.list[k].faces_inward() { members[k].push(t) }
+    }
+    let columns = Columns.of(m)
+    for k in 0..s.list.len() {
+        if !s.list[k].faces_inward() { continue }
+        // places where two shells touch are uncertain, so most of a few places decide
+        let (inside, asked): (u64, u64) = (0, 0)
+        let step = std.num.max(members[k].len() / 9, 1)
+        let i: u64 = 0
+        while i < members[k].len() {
+            let t = members[k][i]
+            let p = m.corner(t, 0).plus(m.corner(t, 1)).plus(m.corner(t, 2)).times(1.0 / 3.0)
+            if columns.depth(m, s.of, k, p) > 0 { inside += 1 }
+            asked += 1
+            i += step
+        }
+        s.list[k] = Shell { facing: if 2 * inside > asked { .Cavity } else { .Inward }, ..s.list[k] }
+    }
+}
+
+fn Shell.faces_inward(s: Shell) -> bool {
+    let long = s.extent.size().len()
+    // a sheet with two sides encloses nothing but rounding
+    s.volume < -1e-12 * long * long * long
+}
+
+/// Triangles by where they are seen from above, to find those over a place
+struct Columns { low: Point, cell: f64, wide: u64, start: Vec<u64>, list: Vec<u64> }
+
+fn Columns.of(m: Mesh) -> Columns {
+    let e = m.extent()
+    let wide = std.num.max(std.num.min(m.triangle_count().to_f64().sqrt().to_u64(), 256), 1)
+    let cell = e.size().x.max(e.size().y).max(1e-9) / wide.to_f64()
+    let c = Columns { low: e.low, cell, wide, start: Vec.filled(wide * wide + 1, 0u64), list: [] }
+    let pairs: Vec<(u64, u64)> = []
+    for t in 0..m.triangle_count() {
+        let b = Extent.of([m.corner(t, 0), m.corner(t, 1), m.corner(t, 2)])
+        let ((x0, y0), (x1, y1)) = (c.cell_of(b.low), c.cell_of(b.high))
+        for y in y0..(y1 + 1) { for x in x0..(x1 + 1) {
+            pairs.push((y * wide + x, t))
+            c.start[y * wide + x + 1] += 1
+        } }
+    }
+    for i in 0..(wide * wide) { c.start[i + 1] += c.start[i] }
+    pairs.sort()
+    c.list = [p.1 for p in pairs]
+    c
+}
+
+fn Columns.cell_of(c: Columns, p: Point) -> (u64, u64) {
+    let last = (c.wide - 1).to_f64()
+    (std.f64.clamp(((p.x - c.low.x) / c.cell).floor(), 0.0, last).to_u64(), std.f64.clamp(((p.y - c.low.y) / c.cell).floor(), 0.0, last).to_u64())
+}
+
+/// How many bodies are around a place, less the cavities there. The shell `but` does not count
+fn Columns.depth(c: Columns, m: Mesh, of: [u32], but: u64, p: Point) -> i64 {
+    let (x, y) = c.cell_of(p)
+    let i = y * c.wide + x
+    let sum: i64 = 0
+    for t in c.list[c.start[i]..c.start[i + 1]] {
+        if of[t].to_u64() == but { continue }
+        let q = [m.corner(t, 0), m.corner(t, 1), m.corner(t, 2)]
+        let within = false
+        for k in 0..3 { if passes(q[k], q[(k + 1) % 3], p) { within = !within } }
+        if !within { continue }
+        let n = q[1].minus(q[0]).cross(q[2].minus(q[0]))
+        // the triangle over or under the place, by the side of its plane that the place is on
+        if n.z == 0.0 { continue }
+        let above = p.minus(q[0]).dot(n) / n.z < 0.0
+        if above { sum += if n.z > 0.0 { 1 } else { -1 } }
+    }
+    sum
+}
+
+/// Whether a ray along x from a place passes a line, seen from above
+///
+/// Both triangles at an edge get the same answer, so a place on the edge is in exactly one of them
+fn passes(one: Point, two: Point, p: Point) -> bool {
+    if (one.y > p.y) == (two.y > p.y) { return false }
+    let (a, b) = if one.y < two.y { (one, two) } else { (two, one) }
+    (b.x - a.x) * (p.y - a.y) > (p.x - a.x) * (b.y - a.y)
 }
 
 /// The sealed hollow spaces, the largest first
 ///
 /// They cannot be seen from outside, and nothing that is in them can be taken out
 fn Shells.cavities(shells: Shells) -> Vec<Cavity> {
-    let list: Vec<Cavity> = []
-    for s in shells.list {
-        if s.volume >= 0.0 { continue }
-        // a body that faces inward is no cavity, since nothing is around it
-        let around = shells.list.any({ body => body.volume > 0.0 && body.extent.holds(s.extent) })
-        if around { list.push(Cavity { volume: -s.volume, extent: s.extent }) }
-    }
+    let list = [Cavity { volume: -s.volume, extent: s.extent } for s in shells.list if s.facing == Facing.Cavity]
     list.sort_by({ (a: Cavity, b: Cavity) -> Ordering => b.volume.cmp(a.volume) })
     list
 }
 
-/// The root of a triangle's group. Shortens the way there for the next time
+/// The largest body that is inside out
+fn Shells.inward(shells: Shells) -> Option<Shell> {
+    let worst: Option<Shell> = .None
+    for s in shells.list {
+        if s.facing != Facing.Inward { continue }
+        if worst is .Some(w) { if w.volume <= s.volume { continue } }
+        worst = .Some(s)
+    }
+    worst
+}
+
+/// The root of a point's group. Shortens the way there for the next time
 fn find(mut root: Vec<u64>, t: u64) -> u64 {
     let at_root = t
     while root[at_root] != at_root {

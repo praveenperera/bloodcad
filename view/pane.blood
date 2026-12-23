@@ -240,12 +240,14 @@ fn Pane.outline(pane: Pane, p: Part, seen: [Point], blade: Option<Blade>, solid:
     for t in 0..p.mesh.triangle_count() { facing.push(p.mesh.normal(t).dot(pane.camera.toward) > 1e-7) }
     let lines: Vec<(Point, Point, u8)> = []
     for e in p.mesh.edges {
-        let level = match e.bend {
+        // where the surface goes on through the plane, the edge is the rim of the cut
+        let rim = if blade is .Some(b) { b.is_rim(p, seen, e) } else { false }
+        let level = if rim { OUTLINE } else { match e.bend {
             .Smooth { left, right } => if facing[left] != facing[right] { OUTLINE } else { NO_INK }
             .Sharp { left, right } => if facing[left] != facing[right] { OUTLINE } else { CREASE_INK }
             .Crowded => CREASE_INK
             .Open => TORN
-        }
+        } }
         if level == NO_INK { continue }
         if blade is .Some(b) {
             // an edge in the plane goes with a face that is gone, and stays with one that is left
@@ -273,6 +275,28 @@ fn Pane.outline(pane: Pane, p: Part, seen: [Point], blade: Option<Blade>, solid:
             ink.trace(.Some(solid), l.0, l.1, FAINT, slack)
             ink.trace_both(solid, glass, l.0, l.1, l.2, slack)
         } else { ink.trace(.Some(solid), l.0, l.1, l.2, slack) }
+    }
+}
+
+/// How far a triangle goes past the plane, or below zero if it stays behind it
+fn Blade.reach(b: Blade, m: Mesh, seen: [Point], t: u64) -> f64 {
+    let far: f64 = 0.0
+    for h in (3 * t)..(3 * t + 3) {
+        let past = b.past(seen[m.corners[h]])
+        if past.abs() > far.abs() { far = past }
+    }
+    far
+}
+
+/// Whether an edge in the plane has one triangle on each side of it
+fn Blade.is_rim(b: Blade, p: Part, seen: [Point], e: Edge) -> bool {
+    if !b.holds(seen[e.a]) || !b.holds(seen[e.b]) { return false }
+    match e.bend {
+        .Smooth { left, right } | .Sharp { left, right } => {
+            let (one, two) = (b.reach(p.mesh, seen, left), b.reach(p.mesh, seen, right))
+            one.min(two) < -b.slack && one.max(two) > b.slack
+        }
+        .Crowded | .Open => false
     }
 }
 

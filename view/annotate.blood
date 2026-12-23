@@ -5,8 +5,12 @@ const AXIS_NAMES: [str; 3] = ["x", "y", "z"]
 /// The length between two round numbers of a ruler
 fn Pane.step(p: Pane, along: Point) -> f64 {
     // numbers side by side need more room than numbers above each other
-    let room: f64 = if along.dot(p.camera.right).abs() > 0.5 { 30.0 } else { 15.0 }
-    round_length(room * p.size.to_f64() / p.scale)
+    let k = p.size.to_f64()
+    if along.dot(p.camera.right).abs() <= 0.5 { return round_length(15.0 * k / p.scale) }
+    let step = round_length(30.0 * k / p.scale)
+    let (center, half) = (p.middle.x.abs(), p.width.to_f64() / 2.0 / p.scale)
+    let longest = std.text.fmt_f64_fixed(center + half, decimals_of(step)).len().to_f64() + 1.0
+    round_length((6.0 * longest + 4.0).max(30.0) * k / p.scale)
 }
 
 /// Marks of a ruler: where each shows in the pane, and its coordinate
@@ -59,6 +63,11 @@ struct RulerMark { spot: f64, text: str, end: bool, shown: bool }
 
 fn RulerMark.color(m: RulerMark) -> Color { if m.end { INK } else { QUIET } }
 
+/// Dots between the middles of two numbers of a ruler, so that they do not touch
+fn apart(level: bool, one: str, two: str) -> f64 {
+    if level { (3.0 * (one.len() + two.len()).to_f64() + 4.0).max(26.0) } else { 9.0 }
+}
+
 /// All marks of one ruler. The ends of the parts come first, and push out round numbers beside them
 fn Pane.numbers(p: Pane, e: Extent, along: Point, from: f64, to: f64) -> Vec<RulerMark> {
     let level = along.dot(p.camera.right).abs() > 0.5
@@ -69,15 +78,16 @@ fn Pane.numbers(p: Pane, e: Extent, along: Point, from: f64, to: f64) -> Vec<Rul
         let (x, y) = p.inside(q)
         ends.push((if level { x } else { y }, q.dot(axis)))
     }
-    let room: f64 = if level { 26.0 } else { 9.0 }
+    let texts = [short(ends[0].1), short(ends[1].1)]
     // a part that is too thin for two numbers has only the round ones
-    let fits = (ends[0].0 - ends[1].0).abs() >= room * k
+    let fits = (ends[0].0 - ends[1].0).abs() >= k * apart(level, texts[0], texts[1])
     let list: Vec<RulerMark> = []
     if fits { for t in ends { if t.0 >= from && t.0 <= to { list.push(RulerMark { spot: t.0, text: short(t.1), end: true, shown: true }) } } }
     let decimals = decimals_of(p.step(along))
     for t in p.ticks(along, from, to) {
-        let free = !fits || ((ends[0].0 - t.0).abs() >= room * k && (ends[1].0 - t.0).abs() >= room * k)
-        list.push(RulerMark { spot: t.0, text: trimmed(t.1, decimals), end: false, shown: free })
+        let text = trimmed(t.1, decimals)
+        let free = !fits || ((ends[0].0 - t.0).abs() >= k * apart(level, text, texts[0]) && (ends[1].0 - t.0).abs() >= k * apart(level, text, texts[1]))
+        list.push(RulerMark { spot: t.0, text, end: false, shown: free })
     }
     list
 }
@@ -201,6 +211,41 @@ fn Picture.scale_bar(mut p: Picture, pane: Pane, right: i64, bottom: i64) {
     p.text(right - wide / 2 - (text_width(text, pane.size) / 2).to_i64(), bottom - 10 * k, pane.size, INK, text)
 }
 
+/// How many things of one kind the heading names before it only counts them
+const MOST_NAMED: u64 = 8
+
+/// Letters that fit in a line of the heading
+fn letters_in(width: u64, size: u64) -> u64 { (width - 28 * size) / (6 * size) }
+
+/// The text in lines of at most so many letters, broken at spaces
+fn wrapped(text: str, most: u64) -> Vec<str> {
+    let lines: Vec<str> = []
+    let line = ""
+    for word in text.split(" ") {
+        if line.len() > 0 && line.len() + 1 + word.len() > most {
+            lines.push(line)
+            line = ""
+        }
+        line = if line.len() == 0 { "$word" } else { "$line $word" }
+    }
+    lines.push(line)
+    lines
+}
+
+/// The problems as the lines of red bars
+fn bars(problems: [str], width: u64, size: u64) -> Vec<str> {
+    let list: Vec<str> = []
+    for i in 0..std.num.min(problems.len(), MOST_NAMED) { for l in wrapped("PROBLEM: ${problems[i]}", letters_in(width, size)) { list.push(l.clone()) } }
+    if problems.len() > MOST_NAMED { list.push("and ${problems.len() - MOST_NAMED} more problems") }
+    list
+}
+
+/// Splits entries that are wider than the picture
+fn Entry.lines(e: Entry, width: u64, size: u64) -> Vec<Entry> {
+    let texts = wrapped(e.text, letters_in(width, size))
+    [Entry { sample: if i == 0 { e.sample } else { .None }, text: texts[i].clone() } for i in 0..texts.len()]
+}
+
 /// One entry of the heading, with a sample of the color it explains
 struct Entry { sample: Option<Sample>, text: str }
 
@@ -227,16 +272,19 @@ fn Scene.heading(s: Scene, views: [View]) -> Vec<Entry> {
     }
     if views.any({ v => v.cut().is_some() }) { list.push(Entry { sample: .Some(.Hatched(CUT_COLOR)), text: "cut face" }) }
     if s.zoom is .Some(z) { list.push(Entry { sample: .None, text: "zoomed to ${short(z.size)} mm around ${place(z.place)}" }) }
-    for p in s.parts { for c in p.cavities {
-        list.push(Entry { sample: .None, text: "sealed cavity: ${short(c.volume)} mm3 around ${place(c.extent.middle())}, seen only in a cut" })
-    } }
-    let (hangs, limit, chosen): (f64, Option<f64>, f64) = (0.0, .None, 0.0)
     for p in s.parts {
-        if p.overhang is .Some(d) { limit = .Some(d) }
-        hangs += p.painted(.Overhang)
+        for i in 0..std.num.min(p.cavities.len(), MOST_NAMED) {
+            let c = p.cavities[i]
+            list.push(Entry { sample: .None, text: "sealed cavity: ${short(c.volume)} mm3 around ${place(c.extent.middle())}, seen only in a cut" })
+        }
+        if p.cavities.len() > MOST_NAMED { list.push(Entry { sample: .None, text: "${p.cavities.len() - MOST_NAMED} smaller sealed cavities in ${p.name}" }) }
+    }
+    let (hangs, chosen): (Option<Overhang>, f64) = (.None, 0.0)
+    for p in s.parts {
+        if p.overhang is .Some(o) { hangs = .Some(Overhang { limit: o.limit, area: o.area + if hangs is .Some(h) { h.area } else { 0.0 } }) }
         chosen += p.painted(.Chosen)
     }
-    if limit is .Some(d) { list.push(Entry { sample: .Some(.Flat(HANGING)), text: "overhang past ${short(d)} degrees: ${short(hangs)} mm2" }) }
+    if hangs is .Some(h) { list.push(Entry { sample: .Some(.Flat(HANGING)), text: "overhang past ${short(h.limit)} degrees: ${short(h.area)} mm2" }) }
     if chosen > 0.0 { list.push(Entry { sample: .Some(.Flat(CHOSEN)), text: "chosen face: ${short(chosen)} mm2" }) }
     for i in 0..s.spots.len() { list.push(Entry { sample: .Some(.Flat(SPOT)), text: "P${i + 1}: ${place(s.spots[i])}" }) }
     list
@@ -258,11 +306,11 @@ fn flow(entries: [Entry], width: u64, size: u64) -> (Vec<(u64, u64)>, u64) {
     (spots, line + 1)
 }
 
-fn heading_height(entries: [Entry], problems: u64, width: u64, size: u64) -> u64 {
-    20 * size + (flow(entries, width, size).1 + problems) * 12 * size + 3 * size
+fn heading_height(entries: [Entry], bars: u64, width: u64, size: u64) -> u64 {
+    20 * size + (flow(entries, width, size).1 + bars) * 12 * size + 3 * size
 }
 
-fn draw_heading(mut p: Picture, title: str, entries: [Entry], problems: [str], size: u64) {
+fn draw_heading(mut p: Picture, title: str, entries: [Entry], bars: [str], size: u64) {
     let k = size.to_i64()
     p.text(8 * k, 6 * k, size + 1, INK, title)
     p.text(8 * k + 1, 6 * k, size + 1, INK, title)
@@ -279,9 +327,9 @@ fn draw_heading(mut p: Picture, title: str, entries: [Entry], problems: [str], s
         }
         p.text(from, y, size, INK, entries[i].text)
     }
-    for i in 0..problems.len() {
+    for i in 0..bars.len() {
         let y = 20 * k + (lines + i).to_i64() * 12 * k
         p.fill(0, y - 2 * k, p.width.to_i64(), 12 * k, PROBLEM)
-        p.text(8 * k, y, size, PAPER, "PROBLEM: ${problems[i]}")
+        p.text(8 * k, y, size, PAPER, bars[i])
     }
 }

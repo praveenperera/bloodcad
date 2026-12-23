@@ -21,8 +21,8 @@ missing. The sheet is 1500 pixels wide, so that the small print stays readable.
 ## Reading a sheet
 
 - The heading gives the size, the lowest and highest coordinates, the volume and the
-  color of each part. It also names every sealed cavity, which only a cut shows. A red
-  bar names a problem.
+  color of each part. It also names the largest sealed cavities, which only a cut shows,
+  and counts the rest. A red bar names a problem.
 - Straight views have rulers with the coordinates of the part in mm, so you can read
   where a hole is. The black numbers are the ends of the parts. These views share one
   scale, unless the name says "larger scale".
@@ -47,14 +47,14 @@ missing. The sheet is 1500 pixels wide, so that the small print stays readable.
 | --- | --- |
 | `--sides LIST` | Any of `top`, `bottom`, `front`, `back`, `left`, `right`, `corner`, `under`, `cut` and `open`, joined by commas. One or two views come out larger |
 | `--cut PLACE` | Where `cut` and `open` cut. See below |
-| `--size PIXELS` | Width of the picture, 900 to 6000 |
+| `--size PIXELS` | Width of the picture, 900 to 3000. Use `--zoom` for more detail |
 | `--title TEXT` | Heading of the picture |
 | `--see-through NAME` | Draws a part see-through, with its hidden edges. `all` means every part |
 | `--overhangs [DEGREES]` | Marks faces that need support, 45 if you give no angle |
 | `--zoom X,Y,Z,MM` | Shows only what is around a place, MM millimeters across. Use it for small features and collisions |
 | `--point X,Y,Z` | Marks a place |
 | `--face X,Y,Z` | Marks the face nearest to a place, up to its sharp edges |
-| `--flawed` | Draws a mesh that is not closed |
+| `--flawed` | Draws a mesh that is not closed or is inside out |
 
 You can give several files, `--see-through`, `--point` and `--face` several times.
 Parts are drawn where their files put them.
@@ -87,7 +87,7 @@ estimate.
 
 A folder with `parts.json`, as described in [printing.md](printing.md), is shown
 assembled. With `--plate 1` you see the parts of that plate on their bed, and a
-warning if they run off it:
+warning if they run off it, float above it or reach below it:
 
 ```sh
 build/view out/bassinet-170 --plate 2 --overhangs -o plate.png
@@ -96,9 +96,9 @@ build/view out/bassinet-170 --plate 2 --overhangs -o plate.png
 ## Mistakes
 
 `view` never draws a broken mesh as if it were a good one. It writes no picture and
-exits with 1 if a file is cut short, empty, not closed or inside out. To find the
-place where a mesh is open, add `--flawed`. The picture then has the open edges in
-red and a red bar.
+exits with 1 if a file is cut short, empty, not closed or inside out, also if only one
+of its bodies is. To find the place, add `--flawed`. The picture then has open edges
+and inner sides in red, and a red bar that names the fault.
 
 Exit code 2 means that the command line is wrong. Exit code 0 only means that a
 picture was written. Read the lines that start with `problem:`, or the red bars.
