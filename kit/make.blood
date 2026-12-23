@@ -11,7 +11,7 @@ pub struct PartFact {
     /// How much narrower the first layer is on each side, for a part with `relief`
     pub relief: Option<f64>
     /// The thinnest wall and where it is, with the part the way it prints around the origin. `Solid.thinnest_wall` says
-    /// how it measures
+    /// how it measures. For a part with `relief` it leaves out the first layer, which is thinner by twice that number
     pub wall: Option<cad.Span>
 }
 

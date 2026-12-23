@@ -434,7 +434,7 @@ file names in each.
       "name": null,
       "result": "passed",
       "dimensions": [{ "name": "width", "value": 60.0, "unit": "mm", "is_default": true }],
-      "parts": [{ "id": "base", "plate": 1, "size_mm": [60.0, 40.0, 25.0], "volume_mm3": 13632.0, "triangles": 28, "first_layer_relief_mm": null, "thinnest_wall": { "size_mm": 2.0, "at": [27.0, -18.0, 1.0] } }],
+      "parts": [{ "id": "base", "plate": 1, "size_mm": [60.0, 40.0, 25.0], "volume_mm3": 13632.0, "triangles": 28, "first_layer_relief_mm": null, "thinnest_wall": { "size_mm": 2.0, "is_sharp_edge": false, "at": [27.0, -18.0, 1.0] } }],
       "checks": [
         {
           "check": "clearance", "outcome": "passed", "parts": ["base", "lid"],
@@ -451,7 +451,8 @@ file names in each.
   a `kind`, a `subject` such as the dimension, and a `reason`.
 - `outcome` is `passed`, `warning` or `failed`. `measured` is null when there is no number.
 - `thinnest_wall` has its size and its place, with the part the way it prints around the origin. It is null for a part
-  without two faces that are about parallel, such as a pyramid.
+  without two faces that are about parallel, such as a pyramid. With `is_sharp_edge`, two faces meet there, as on a wedge. The size is
+  then 0, and that is no wall that is too thin. For a part with `relief`, it leaves out the first layer, which is thinner by twice `first_layer_relief_mm`.
 - `name` of a variant is null when the values come from no variant.
 - `files` has the `path`, `sha256` and size in `bytes` of each file that the model needs.
 - `printer` lists every value of the printer, `from` a `profile` or a `default` that nobody has measured. `fit` is null
