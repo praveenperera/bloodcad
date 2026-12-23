@@ -38,10 +38,13 @@ pub fn Extent.size(e: Extent) -> Point { e.high.minus(e.low) }
 fn Extent.with(e: Extent, f: Extent) -> Extent { Extent { low: e.low.low(f.low), high: e.high.high(f.high) } }
 fn Extent.middle(e: Extent) -> Point { e.low.plus(e.high).times(0.5) }
 
-/// The size of the errors that 32-bit STL coordinates bring at this place
-fn Extent.rounding(e: Extent) -> f64 {
-    let far = e.low.len().max(e.high.len())
-    1e-6 * (e.size().len() + far)
+/// The size of the errors that 32-bit STL coordinates bring to a distance along a unit vector
+///
+/// Only the axes along that vector count. A thin part may be far out along another one
+fn Extent.rounding(e: Extent, along: Point) -> f64 {
+    let far = e.low.times(-1.0).high(e.high).high(e.low).high(e.high.times(-1.0))
+    // two steps between neighboring 32-bit numbers at most, as a distance has two ends
+    1e-6 * e.size().len() + 1.2e-7 * (along.x.abs() * far.x + along.y.abs() * far.y + along.z.abs() * far.z)
 }
 
 /// A direction to look from, without perspective

@@ -251,11 +251,15 @@ fn to_segment2(p: Point, a: Point, b: Point) -> f64 {
 /// A hollow space inside a mesh without a way out
 @derive(Copy) pub struct Cavity { pub volume: f64, pub extent: Extent }
 
-/// The sealed hollow spaces, the largest first
-///
-/// They cannot be seen from outside, and nothing that is in them can be taken out
-pub fn Mesh.cavities(m: Mesh) -> Vec<Cavity> {
-    // triangles that hang together over edges get the same root
+/// Triangles that hang together over edges, with the volume inside them. It is negative if they face
+/// inward
+@derive(Copy) struct Shell { volume: f64, extent: Extent }
+
+/// The shells of a mesh, and the number of the shell of each triangle
+struct Shells { list: Vec<Shell>, of: Vec<u32> }
+
+fn Mesh.shells(m: Mesh) -> Shells {
+    // triangles of one shell get the same root
     let root: Vec<u64> = [t for t in 0..m.triangle_count()]
     let last: Map<u64, u64> = Map.new()
     for e in m.edges {
@@ -264,25 +268,34 @@ pub fn Mesh.cavities(m: Mesh) -> Vec<Cavity> {
             .Crowded | .Open => ()
         }
     }
-    let shells: Vec<(f64, Extent)> = []
+    let list: Vec<Shell> = []
+    let of: Vec<u32> = Vec.with_capacity<u32>(m.triangle_count())
     let o = m.corner(0, 0)
     for t in 0..m.triangle_count() {
         let r = find(mut root, t)
-        let k = last.lookup(r) ?? shells.len()
+        let k = last.lookup(r) ?? list.len()
         let (a, b, c) = (m.corner(t, 0), m.corner(t, 1), m.corner(t, 2))
-        if k == shells.len() {
+        if k == list.len() {
             last.insert(r, k)
-            shells.push((0.0, Extent { low: a, high: a }))
+            list.push(Shell { volume: 0.0, extent: Extent { low: a, high: a } })
         }
-        shells[k] = (shells[k].0 + a.minus(o).dot(b.minus(o).cross(c.minus(o))) / 6.0, shells[k].1.with(Extent.of([a, b, c])))
+        let more = a.minus(o).dot(b.minus(o).cross(c.minus(o))) / 6.0
+        list[k] = Shell { volume: list[k].volume + more, extent: list[k].extent.with(Extent.of([a, b, c])) }
+        of.push(k.to_u32())
     }
+    Shells { list, of }
+}
+
+/// The sealed hollow spaces, the largest first
+///
+/// They cannot be seen from outside, and nothing that is in them can be taken out
+fn Shells.cavities(shells: Shells) -> Vec<Cavity> {
     let list: Vec<Cavity> = []
-    for s in shells {
-        if s.0 >= 0.0 { continue }
+    for s in shells.list {
+        if s.volume >= 0.0 { continue }
         // a body that faces inward is no cavity, since nothing is around it
-        let around = false
-        for body in shells { if body.0 > 0.0 && body.1.holds(s.1) { around = true } }
-        if around { list.push(Cavity { volume: -s.0, extent: s.1 }) }
+        let around = shells.list.any({ body => body.volume > 0.0 && body.extent.holds(s.extent) })
+        if around { list.push(Cavity { volume: -s.volume, extent: s.extent }) }
     }
     list.sort_by({ (a: Cavity, b: Cavity) -> Ordering => b.volume.cmp(a.volume) })
     list

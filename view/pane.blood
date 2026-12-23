@@ -183,7 +183,7 @@ fn shaded(c: Color, by: f64) -> Color {
 }
 
 /// What is common to all panes of a sheet
-struct Scene { parts: Vec<Part>, first: Vec<u32>, solid_extent: Extent, extent: Extent, bed: Option<Bed>, spots: Vec<Point>, zoom: Option<Zoom>, overlaps: Vec<Overlap>, slack: f64 }
+struct Scene { parts: Vec<Part>, first: Vec<u32>, solid_extent: Extent, extent: Extent, bed: Option<Bed>, spots: Vec<Point>, zoom: Option<Zoom>, overlaps: Vec<Overlap> }
 
 /// A drawn pane, and how many of its samples show the inner side of a surface
 struct Drawn { picture: Picture, inner: u64 }
@@ -191,9 +191,10 @@ struct Drawn { picture: Picture, inner: u64 }
 fn Pane.draw(pane: Pane, s: Scene) -> Drawn {
     let (width, height) = (pane.width * FINE, pane.height * FINE)
     let blade: Option<Blade> = match pane.view.cut() {
-        .Some(c) => .Some(pane.blade(c, s.slack))
+        .Some(c) => .Some(pane.blade(c, s.extent.rounding(c.away)))
         .None => .None
     }
+    let slack = s.extent.rounding(pane.camera.toward)
     let solid = Layer.new(width, height)
     let glass = Layer.new(if s.has_glass() { width } else { 0 }, if s.has_glass() { height } else { 0 })
     let ink = Ink { width, height, level: Vec.filled(width * height, NO_INK) }
@@ -217,16 +218,16 @@ fn Pane.draw(pane: Pane, s: Scene) -> Drawn {
             if patch is .Some(f) {
                 let owner = s.first[i] + t.to_u32()
                 match blade {
-                    .Some(b) => if through { glass.draw_cut(f, owner, s.slack, b, mut tally) } else { solid.draw_cut(f, owner, s.slack, b, mut tally) }
-                    .None => if through { glass.draw(f, owner, s.slack) } else { solid.draw(f, owner, s.slack) }
+                    .Some(b) => if through { glass.draw_cut(f, owner, slack, b, mut tally) } else { solid.draw_cut(f, owner, slack, b, mut tally) }
+                    .None => if through { glass.draw(f, owner, slack) } else { solid.draw(f, owner, slack) }
                 }
             }
         }
-        if blade is .Some(b) { solid.close_cut(b, tally, i.to_u32(), s.slack) }
+        if blade is .Some(b) { solid.close_cut(b, tally, i.to_u32(), slack) }
     }
     // an edge is a line without width, so the surface beside it may stand in front by its slope
-    let slack = 2.0 * s.slack + 1.0 / (pane.scale * FINE.to_f64())
-    for i in 0..s.parts.len() { pane.outline(s.parts[i], seen[i], blade, solid, glass, mut ink, slack) }
+    let beside = 2.0 * slack + 1.0 / (pane.scale * FINE.to_f64())
+    for i in 0..s.parts.len() { pane.outline(s.parts[i], seen[i], blade, solid, glass, mut ink, beside) }
     pane.finish(s, solid, glass, ink, colors)
 }
 
@@ -317,6 +318,7 @@ fn Pane.finish(pane: Pane, s: Scene, solid: Layer, glass: Layer, ink: Ink, color
             }
             if glass.owner.len() > 0 && glass.owner[i] != NOTHING && glass.depth[i] > solid.depth[i] {
                 let g = glass.owner[i]
+                if g >= INNER { inner += 1 }
                 c = c.toward(if g >= INNER { INSIDE } else { colors[g.to_u64()] }, 0.34)
             }
             let level = ink.level[i]
@@ -376,19 +378,37 @@ fn Layer.height_at(l: Layer, x: i64, y: i64) -> f64 {
 /// A cut shows overlaps in its cut face instead
 fn Pane.overlap_mask(pane: Pane, s: Scene) -> Vec<bool> {
     if s.overlaps.len() == 0 || pane.view.cut().is_some() { return [] }
-    let marks: Vec<bool> = Vec.filled(pane.width * pane.height, false)
+    let (width, height) = (pane.width.to_i64(), pane.height.to_i64())
+    // a close view has large squares, many on one place. So each is written as a step up and down at
+    // its corners, and the sums tell how many squares cover a pixel
+    let row = pane.width + 1
+    let steps_at: Vec<i64> = Vec.filled(row * (pane.height + 1), 0i64)
     for o in s.overlaps {
-        let half = (o.spacing * pane.scale / 2.0).ceil().max(1.0)
+        let wide = (o.spacing * pane.scale).ceil().max(1.0)
         for stroke in o.strokes {
             let ((x0, y0), (x1, y1)) = (pane.inside(stroke.0), pane.inside(stroke.1))
-            let steps = ((x1 - x0).abs().max((y1 - y0).abs()) / half).ceil().max(1.0)
+            let steps = ((x1 - x0).abs().max((y1 - y0).abs()) / wide).ceil().max(1.0)
             for i in 0..(steps.to_u64() + 1) {
                 let t = i.to_f64() / steps
-                let (x, y) = ((x0 + (x1 - x0) * t - half / 2.0).round().to_i64(), (y0 + (y1 - y0) * t - half / 2.0).round().to_i64())
-                for v in y..(y + half.to_i64()) { for u in x..(x + half.to_i64()) {
-                    if u >= 0 && v >= 0 && u < pane.width.to_i64() && v < pane.height.to_i64() { marks[v.to_u64() * pane.width + u.to_u64()] = true }
-                } }
+                let (x, y) = ((x0 + (x1 - x0) * t - wide / 2.0).round().to_i64(), (y0 + (y1 - y0) * t - wide / 2.0).round().to_i64())
+                let (left, right) = (std.num.max(x, 0).to_u64(), std.num.min(x + wide.to_i64(), width))
+                let (top, bottom) = (std.num.max(y, 0).to_u64(), std.num.min(y + wide.to_i64(), height))
+                if left.to_i64() >= right || top.to_i64() >= bottom { continue }
+                steps_at[top * row + left] += 1
+                steps_at[top * row + right.to_u64()] -= 1
+                steps_at[bottom.to_u64() * row + left] -= 1
+                steps_at[bottom.to_u64() * row + right.to_u64()] += 1
             }
+        }
+    }
+    let marks: Vec<bool> = Vec.with_capacity<bool>(pane.width * pane.height)
+    let above: Vec<i64> = Vec.filled(pane.width, 0i64)
+    for y in 0..pane.height {
+        let sum: i64 = 0
+        for x in 0..pane.width {
+            sum += steps_at[y * row + x]
+            above[x] += sum
+            marks.push(above[x] > 0)
         }
     }
     marks

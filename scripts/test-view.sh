@@ -7,7 +7,10 @@ work=$(mktemp -d)
 trap 'rm -rf "${work:?}"' EXIT
 
 ./build/view-example "$work/tray.png"
-cmp "$work/tray.png" docs/pictures/tray.png
+if ! cmp "$work/tray.png" docs/pictures/tray.png; then
+  echo "FAIL the example looks different. If it should, look at it and run: build/view-example docs/pictures/tray.png"
+  exit 1
+fi
 
 # a folder of printable parts, assembled and by plate
 ./build/view out/bassinet-170 -o "$work/assembled.png"

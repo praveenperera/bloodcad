@@ -10,7 +10,7 @@ namespace view
     BadWidth
     /// A plane without a direction
     NoDirection
-    /// A cut that leaves all of the parts, or nothing
+    /// A cut that goes through no body, such as one between two parts
     CutMisses
     /// A marked point farther than a kilometer away, or not a number
     BadPoint
@@ -147,17 +147,12 @@ fn Scene.of(parts: [Part], bed: Option<Bed>, spots: [Point], zoom: Option<Zoom>)
         if overlap(parts[i], parts[j]) is .Some(o) { overlaps.push(o) }
     } }
     for q in spots { extent = Extent { low: extent.low.low(q), high: extent.high.high(q) } }
-    Scene { parts: [p.clone() for p in parts], first, solid_extent, extent, bed, spots: spots.to_vec(), zoom, overlaps, slack: extent.rounding() }
+    Scene { parts: [p.clone() for p in parts], first, solid_extent, extent, bed, spots: spots.to_vec(), zoom, overlaps }
 }
 
 fn Scene.is_cut_by(s: Scene, c: Cut) -> bool {
-    let (gone, left) = (false, false)
-    for p in s.parts { for q in p.mesh.points {
-        let past = q.minus(c.through).dot(c.away)
-        if past > s.slack { gone = true }
-        if past < -s.slack { left = true }
-    } }
-    gone && left
+    let slack = s.extent.rounding(c.away)
+    s.parts.any({ p => p.is_cut_by(c, slack) })
 }
 
 fn Scene.problems(s: Scene) -> Vec<str> {
@@ -168,7 +163,7 @@ fn Scene.problems(s: Scene) -> Vec<str> {
     }
     if s.bed is .Some(b) {
         let e = s.solid_extent
-        let (x, y) = (b.width / 2.0 + s.slack, b.depth / 2.0 + s.slack)
+        let (x, y) = (b.width / 2.0 + s.extent.rounding(at(1.0, 0.0, 0.0)), b.depth / 2.0 + s.extent.rounding(at(0.0, 1.0, 0.0)))
         if e.low.x < -x || e.high.x > x || e.low.y < -y || e.high.y > y { list.push("the parts run off the bed") }
     }
     list
@@ -183,7 +178,7 @@ fn lay_out(views: [View], s: Scene, columns: u64, width: u64, highest: u64, size
     // room for the title above, and for the ruler and the scale bar below
     let (top, bottom) = (22.0 * k, 33.0 * k)
     let least = 1e-6 * s.extent.size().len()
-    let ruler = s.ruler_room() * k
+    let ruler = s.ruler_room(w / k) * k
     let panes: Vec<Pane> = []
     let tall: Vec<f64> = []
     let common = std.f64.INFINITY
@@ -241,11 +236,18 @@ fn round_length(x: f64) -> f64 {
 }
 
 /// Dots to the left of an upright ruler, so that its longest number fits, and the first number of
-/// the level ruler stays clear of the axes
-fn Scene.ruler_room(s: Scene) -> f64 {
+/// the level ruler stays clear of the axes. `wide` is the width of a pane in dots
+fn Scene.ruler_room(s: Scene, wide: f64) -> f64 {
     let e = s.solid_extent
     let upright = short(e.low.y).len().to_f64()
     for x in [e.high.y, e.low.z, e.high.z] { upright = upright.max(short(x).len().to_f64()) }
+    if s.zoom is .Some(z) {
+        // round numbers in a small place have more digits than the ends of the parts
+        let decimals = decimals_of(round_length(15.0 * z.size / wide))
+        for x in [z.place.y, z.place.z] { for y in [x - z.size, x + z.size] {
+            upright = upright.max(std.text.fmt_f64_fixed(y, decimals).len().to_f64())
+        } }
+    }
     let level = std.num.max(short(e.low.x).len(), short(e.low.y).len()).to_f64()
     (6.0 * upright + 5.0).max(3.0 * level + 17.0).max(30.0)
 }

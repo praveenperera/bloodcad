@@ -13,7 +13,7 @@ namespace view
 /// A named mesh as it appears in a picture
 ///
 /// A part is either closed and faces outward, or it is known to be flawed and every picture says so
-pub struct Part { priv name: str, priv mesh: Mesh, priv look: Look, priv flawed: bool, priv overhang: Option<f64>, priv cavities: Vec<Cavity>, priv paint: Vec<Paint> }
+pub struct Part { priv name: str, priv mesh: Mesh, priv look: Look, priv flawed: bool, priv overhang: Option<f64>, priv shells: Shells, priv cavities: Vec<Cavity>, priv paint: Vec<Paint> }
 
 /// A part from a closed surface that faces outward. Anything else is refused
 pub fn Part.new(name: str, move mesh: Mesh) -> Part fails { MeshError } {
@@ -28,8 +28,9 @@ pub fn Part.new(name: str, move mesh: Mesh) -> Part fails { MeshError } {
 pub fn Part.flawed(name: str, move mesh: Mesh) -> Part {
     let flawed = mesh.open_edges() > 0 || mesh.volume() <= 0.0
     let paint: Vec<Paint> = Vec.filled(mesh.triangle_count(), Paint.Plain)
-    let cavities: Vec<Cavity> = if flawed { [] } else { mesh.cavities() }
-    Part { name: name.clone(), mesh, look: .Solid, flawed, overhang: .None, cavities, paint }
+    let shells = mesh.shells()
+    let cavities: Vec<Cavity> = if flawed { [] } else { shells.cavities() }
+    Part { name: name.clone(), mesh, look: .Solid, flawed, overhang: .None, shells, cavities, paint }
 }
 
 pub fn Part.name(p: Part) -> str { p.name.clone() }
@@ -84,9 +85,25 @@ fn whole_extent(parts: [Part]) -> Extent requires parts.len() > 0 {
     e
 }
 
+/// Whether a cut goes through material, and not only between two bodies
+fn Part.is_cut_by(p: Part, c: Cut, slack: f64) -> bool {
+    // a body hangs together, so a plane with some of it on both sides goes through it
+    let gone: Vec<bool> = Vec.filled(p.shells.list.len(), false)
+    let left: Vec<bool> = Vec.filled(p.shells.list.len(), false)
+    for h in 0..p.mesh.corners.len() {
+        let past = p.mesh.points[p.mesh.corners[h]].minus(c.through).dot(c.away)
+        let k = p.shells.of[h / 3].to_u64()
+        if past > slack { gone[k] = true }
+        if past < -slack { left[k] = true }
+        if gone[k] && left[k] { return true }
+    }
+    false
+}
+
 /// The cut that a sheet has if none is asked for: through the middle, seen from the front
 ///
-/// If that misses every sealed cavity, it goes through the largest one, which no other view shows
+/// If that misses every sealed cavity, it goes through the largest one, which no other view shows. If
+/// there is only air in the middle, it goes through the largest body
 pub fn usual_cut(parts: [Part]) -> Cut requires parts.len() > 0 {
     let middle = whole_extent(parts).middle().y
     let largest: Option<Cavity> = .None
@@ -97,6 +114,16 @@ pub fn usual_cut(parts: [Part]) -> Cut requires parts.len() > 0 {
     } }
     match largest {
         .Some(c) => Cut.y(c.extent.middle().y)
-        .None => Cut.y(middle)
+        .None => {
+            let cut = Cut.y(middle)
+            let slack = whole_extent(parts).rounding(cut.away)
+            if parts.any({ p => p.is_cut_by(cut, slack) }) { cut } else { Cut.y(largest_shell(parts).extent.middle().y) }
+        }
     }
+}
+
+fn largest_shell(parts: [Part]) -> Shell requires parts.len() > 0 {
+    let best = parts[0].shells.list[0]
+    for p in parts { for s in p.shells.list { if s.volume > best.volume { best = s } } }
+    best
 }

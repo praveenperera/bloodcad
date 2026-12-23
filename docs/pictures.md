@@ -13,8 +13,9 @@ build/view bracket.stl -o bracket.png
 ![A tray from four views, two of them cut open](pictures/tray.png)
 
 One sheet has six views: top, a corner from above, a corner from below, front, right,
-and a cut through the middle, or through a sealed cavity that the middle misses. The
-sheet is 1500 pixels wide, so that the small print stays readable.
+and a cut through the middle. If the middle misses every sealed cavity, the cut goes
+through the largest one, and if there is only air in the middle, through the largest
+body. The sheet is 1500 pixels wide, so that the small print stays readable.
 
 ## Reading a sheet
 
@@ -68,7 +69,7 @@ Cuts:
 | `1,1,0@5,5,0` | the side that the direction 1,1,0 points to, from the point 5,5,0 | that side |
 
 With `--cut`, the view from below makes room for one of the opened part. A cut that
-misses the parts is refused.
+goes through no material is refused, also one through the air between two parts.
 
 ## Several parts
 
