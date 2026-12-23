@@ -154,6 +154,8 @@ export function readDelivery(target: Target, path: string, known = new Known()):
     const list = JSON.parse(readFileSync(listed, "utf8"));
     if (list?.format !== "printable-parts" || list.version !== 1 || list.unit !== "mm" || !Array.isArray(list.parts)) throw new Error("parts.json is not a list of printable parts, version 1, in mm");
     const meshes = listedMeshes(list.parts);
+    const strange = meshes.length > target.files.length ? meshes.filter((m) => !target.files.includes(m.id)) : [];
+    if (strange.length) throw new Error(`parts.json has more than the pieces that were asked for: ${strange.map((m) => `"${m.id}"`).join(", ")}`);
     for (const file of target.files) {
       // the name of an only mesh does not matter if only one is wanted
       const named = meshes.filter((m) => m.id === file), found = named.length || target.files.length > 1 || meshes.length > 1 ? named : meshes;

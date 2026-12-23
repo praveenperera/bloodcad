@@ -16,14 +16,21 @@ export function readMesh(path: string): Triangles {
   return isZip(data) ? merged(objectsOf(data, path).map((o) => o.triangles)) : stlOf(data, path);
 }
 
-/** Reads the pieces with these names from a 3MF file. A piece is an object or a group, and its inner names do not matter */
+/**
+ * Reads the pieces with these names from a 3MF file. A piece is an object or a group, and its inner names do not matter.
+ * Anything else on the bed is refused, as no fact would look at it
+ */
 export function read3mf(path: string, pieces: string[]): Map<string, Triangles> {
   const objects = objectsOf(readFileSync(path), path), found = Map.groupBy(objects, (o) => o.names.findLast((name) => pieces.includes(name)));
-  return new Map(pieces.map((piece) => {
+  const told = (some: typeof objects) => [...new Set(some.map((o) => o.names.map((name) => `"${name}"`).join(" with ") || "one without a name"))].join(", ");
+  const pick = new Map(pieces.map((piece) => {
     const own = found.get(piece);
-    if (!own) throw new Error(`${basename(path)} has no object "${piece}", only ${[...new Set(objects.map((o) => o.names.map((name) => `"${name}"`).join(" with ") || "one without a name"))].join(", ")}`);
+    if (!own) throw new Error(`${basename(path)} has no object "${piece}", only ${told(objects)}`);
     return [piece, merged(own.map((o) => o.triangles))];
   }));
+  const strange = found.get(undefined);
+  if (strange) throw new Error(`${basename(path)} has more than the pieces that were asked for: ${told(strange)}`);
+  return pick;
 }
 
 const isZip = (data: Buffer) => data.length > 4 && data.readUInt32LE(0) === 0x04034b50;

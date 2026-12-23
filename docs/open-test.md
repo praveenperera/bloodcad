@@ -25,7 +25,9 @@ finished part there too:
 | The part has | Put in its folder |
 |---|---|
 | One piece | One STL or 3MF file with any name |
-| Several pieces | One file per piece with the name from the request, such as `box.stl` and `lid.stl`, or one 3MF file whose objects have these names |
+| Several pieces | One file per piece with the name from the request, such as `box.stl` and `lid.stl`, or one 3MF file whose objects have these names and that holds nothing else |
+
+Other mesh files in the folder of a part with several pieces are not looked at.
 
 STL files may be binary or text. A 3MF file may use any unit, and its groups and transforms are followed. A 3MF file
 that takes objects from a second model inside it, or that has beam lattices or other shapes beyond plain meshes, is refused:

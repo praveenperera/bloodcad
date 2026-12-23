@@ -101,6 +101,17 @@ const transform = (text?: string) => {
   return values;
 };
 
+/** Takes the prefix from tags of the core namespace, which a file may choose. A name of another namespace keeps or gets one */
+function coreName(model: Record<string, string>): (name: string) => string {
+  const own = Object.keys(model).filter((key) => /^xmlns(:|$)/.test(key) && model[key] === "http://schemas.microsoft.com/3dmanufacturing/core/2015/02").map((key) => key.slice("xmlns:".length));
+  // a file that names no namespace can only mean this one
+  if (own.length === 0) return (name) => name;
+  return (name) => {
+    const [local, prefix = ""] = name.split(":").reverse();
+    return own.includes(prefix) ? local : `${prefix}:${local}`;
+  };
+}
+
 /** What extensions of 3MF add to the shape of an object */
 const SHAPES = ["beamlattice", "booleanshape", "displacementmesh", "levelset"];
 /**
@@ -122,8 +133,10 @@ export function parse3mf(data: Buffer, path: string, lenient = false): ThreeMf {
   if (untyped.length && !lenient) throw new Error(`${untyped[0]} has no content type`);
   const result: ThreeMf = { names: [...entries.keys()], parts: text, metadata: new Map(), materials: new Map(), objects: new Map(), items: [], untyped };
   let object: ThreeMfObject | undefined, list: Material[] | undefined;
-  for (const { name, attributes: a, open, text } of tags(model)) {
+  const all = tags(model), core = coreName(all[0]?.attributes ?? {});
+  for (const { name: written, attributes: a, open, text } of all) {
     if (!open) continue;
+    const name = core(written);
     // to pass over a shape would be to measure another model
     const shape = name.replace(/^.*:/, "");
     if (SHAPES.includes(shape)) throw new Error(`${path} has a ${shape}, which is not read`);

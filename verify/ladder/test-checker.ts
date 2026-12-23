@@ -281,6 +281,7 @@ const lone = target(["part"], [bounds([-5, -5, 0], [5, 5, 2], "part", 1e-3)]);
 say(failures(lone, pack("packed", tipped, grouped(bodiesOf("frame", ["base"])))) === "", "the only body of the only part may have any name");
 refuses("a name that fits a part and a body", /more than one mesh "peg", in part "peg" and part "pair"/, () => readDelivery(pair, pack("packed", tipped, grouped(entry("peg", numbers(back)), bodiesOf("pair", ["base", "peg"])))));
 refuses("a body that is missing", /no part or body "peg", only "base"/, () => readDelivery(pair, pack("packed", tipped, grouped(bodiesOf("pair", ["base"])))));
+refuses("a parts.json folder with a part that nobody asked for", /more than the pieces that were asked for: "spare"/, () => readDelivery(pair, pack("packed", tipped, grouped(bodiesOf("pair", ["base", "peg"]), { ...entry("peg", numbers(back)), id: "spare" }))));
 const swapped = bodiesOf("pair", ["base", "peg"]);
 swapped.bodies[1].sha256 = swapped.bodies[0].sha256;
 refuses("a body that is not the one in parts.json", /peg.stl is not the file that parts.json lists/, () => readDelivery(pair, pack("packed", tipped, grouped(swapped))));
@@ -339,6 +340,10 @@ say(failures(pair, as3mf("together", held + together, `<item objectid="4"/>`)) =
 mkdirSync(`${folder}alone`, { recursive: true });
 as3mf("alone/base", both, `<item objectid="1"/><item objectid="2"/>`);
 say(failures(pair, `${folder}alone`) === "", "an only 3MF file holds all pieces, even if it is named after one of them");
+refuses("a 3MF file with an object that nobody asked for", /extra.3mf has more than the pieces that were asked for: "block"/, () => readDelivery(pair, as3mf("extra", both + objectText(3, "block", brick), `<item objectid="1"/><item objectid="2"/><item objectid="3"/>`)));
+const prefixed = modelText(objectText(1, "any", brick), `<item objectid="1" transform="1 0 0 0 1 0 0 0 1 1 2 3"/>`).replace(/<(\/?)(?!\?)/g, "<$1m:").replace("xmlns=", "xmlns:m=");
+pack3mf(`${folder}prefixed.3mf`, prefixed);
+say(prefixed.includes("<m:vertex ") && failures(corner3, `${folder}prefixed.3mf`) === "", "a 3MF file may give its tags a prefix");
 refuses("a 3MF file that takes a piece from another model", /takes object 1 from another model/, () => readDelivery(pair, as3mf("linked", both, `<item objectid="1" p:path="/3D/other.model"/><item objectid="2"/>`)));
 refuses("a 3MF file with beams", /has a beamlattice, which is not read/, () => readDelivery(corner3, as3mf("beams", objectText(1, "any", brick).replace("</triangles>", `</triangles><b:beamlattice radius="1"/>`), `<item objectid="1"/>`)));
 refuses("a 3MF file with nothing on the bed", /puts nothing on the bed/, () => readDelivery(corner3, as3mf("empty", both, "")));
