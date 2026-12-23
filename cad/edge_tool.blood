@@ -8,8 +8,9 @@ enum EdgeForm {
     Flat { left: f64, right: f64 }
 }
 
-/// Edges in a row. `turns` is 1 for outer edges and -1 for inner ones
-struct EdgeChain { sides: Vec<u64>, closed: bool, turns: f64, share: Vec<f64> }
+/// Edges in a row. `turns` is 1 for outer edges and -1 for inner ones. `low` and `high` tell where it starts or
+/// ends at a miter
+struct EdgeChain { sides: Vec<u64>, closed: bool, turns: f64, share: Vec<f64>, low: Option<MiterEnd> = .None, high: Option<MiterEnd> = .None }
 
 /// A cross-section of the tool that takes an edge away or fills it
 ///
@@ -276,94 +277,21 @@ fn radius_at(stops: [(f64, f64)], share: f64) -> f64 {
     stops[stops.len() - 1].1
 }
 
-/// Where three or more chosen edges meet: a patch of a ball, or a flat
-struct EdgeCorner {
-    /// The sides that leave the corner, counterclockwise seen from outside
-    sides: Vec<u64>
-    /// The section where each edge meets the patch, seen along the edge away from the corner
-    cuts: Vec<EdgeCut>
-    /// The middle of the ball, in space
-    center: V3
-    radius: f64
-    /// The outer corner of the tool
-    tip: V3
-}
-
-/// Fits a ball or a flat to a corner of flat faces
-fn EdgeWork.corner_at(w: EdgeWork, h: u64, turns: f64) -> EdgeCorner fails { FeatureError } {
-    let s = w.solid
-    let at = s.corner(h)
-    let sides: Vec<u64> = [k for k in s.fan(h) if w.chosen[k]]
-    let n = sides.len()
-    let normals: Vec<V3> = []
-    for i in 0..n {
-        let own = s.normal(sides[i] / 3).unit()
-        // between two chosen edges there may be only one flat face
-        for k in s.sector(sides[i], s.pair[sides[(i + 1) % n]]) { if s.normal(k / 3).unit().dot(own) < 1.0 - 1e-6 { fail .BadEdge } }
-        normals.push(own)
-    }
-    for k in sides { if s.edge_bulge(k) * turns <= 0.0 { fail .BadEdge } }
-    // the point one mm off all faces, which three of them fix
-    let d = normals[0].dot(normals[1].cross(normals[2]))
-    if d.abs() < 1e-6 { fail .BadEdge }
-    let lift = normals[1].cross(normals[2]).plus(normals[2].cross(normals[0])).plus(normals[0].cross(normals[1])).times(1.0 / d)
-    for m in normals { if (m.dot(lift) - 1.0).abs() > 1e-6 { fail .BadEdge } }
-    let along = [s.along(k) for k in sides]
-    let touch: Vec<V3> = []
-    let radius: f64 = 0.0
-    let center = ORIGIN
-    match w.form {
-        .Round(stops) => {
-            for r in stops { if r.1 != stops[0].1 { fail .BadEdge } }
-            radius = stops[0].1
-            center = lift.times(-radius * turns)
-            for m in normals { touch.push(center.plus(m.times(radius * turns))) }
-        }
-        .Flat { left, right } => {
-            // on an edge with two sizes, every edge would have to know its own left
-            if left != right { fail .BadEdge }
-            for i in 0..n {
-                let a = normals[i].cross(along[i])
-                let b = along[(i + 1) % n].cross(normals[i])
-                let t = (right - left * a.dot(b)) / along[i].dot(b)
-                touch.push(along[i].times(t).plus(a.times(left)))
-            }
-        }
-    }
-    let margin: f64 = 0.0
-    for t in touch { margin = margin.max(tool_margin(t.len())) }
-    let cuts: Vec<EdgeCut> = []
-    for i in 0..n {
-        let before = (i + n - 1) % n
-        // the section stands where the ball leaves the edge
-        let set = if radius > 0.0 { center.dot(along[i]) } else { touch[i].dot(along[i]).max(touch[before].dot(along[i])) }
-        if set <= 0.0 { fail .BadEdge }
-        let shift = along[i].times(set)
-        let na = normals[i].times(turns)
-        let nb = normals[before].times(turns)
-        cuts.push(EdgeCut {
-            at: at.plus(shift), along: along[i], plane: along[i], radius, loose: true,
-            left: touch[i].minus(shift), right: touch[before].minus(shift), center: center.minus(shift),
-            left_out: touch[i].minus(shift).plus(na.times(margin)), right_out: touch[before].minus(shift).plus(nb.times(margin)),
-            ridge: na.plus(nb).times(margin / (1.0 + na.dot(nb)).max(0.05)),
-        })
-    }
-    EdgeCorner { sides, cuts, center: at.plus(center), radius, tip: at.plus(lift.times(margin * turns)) }
-}
-
 /// The same section seen against its direction
 fn EdgeCut.reversed(c: EdgeCut) -> EdgeCut {
     EdgeCut { along: c.along.times(-1.0), plane: c.plane.times(-1.0), left: c.right, right: c.left, left_out: c.right_out, right_out: c.left_out, ..c }
 }
 
 /// How a chain begins or ends
-enum ChainEnd {
+@derive(Copy) enum ChainEnd {
     /// Past the end by this vector, where there is nothing to work on any more
     Beyond(V3)
     /// In the plane with this normal, where a wall stops the tool or the solid ends
     Flush(V3)
     /// At a corner patch, with its number and the place of the edge in it
     Patch(u64, u64)
+    /// At a miter, with its number and the way to it from the last section in mm
+    Miter(u64, f64)
 }
 
 /// Finds out what the tool meets behind the end of a chain. `h` leaves the end along the chain

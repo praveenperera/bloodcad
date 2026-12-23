@@ -450,7 +450,7 @@ fn Layer.wedges(l: Layer, p: LayerPlan, mut out: Vec<Solid>) fails { FeatureErro
 
 /// One wedge through a row of rings around the points of an edge, in halves where a whole one would run into itself
 fn Layer.wedge(l: Layer, rings: [Vec<V3>], edge: [V3], whole: bool, mut out: Vec<Solid>) fails { FeatureError } {
-    let t = EdgeTool { soup: Soup { points: [], corners: [] }, touches: [] }
+    let t = EdgeTool { soup: Soup { points: [], corners: [] } }
     let first = t.ring(rings[0])
     let last = first.clone()
     if !whole { t.cap(first, false) }
@@ -518,7 +518,7 @@ fn Layer.corner_ball(l: Layer, p: LayerPlan, h: u64, arcs: [bool], facets: u64) 
     }
     let n = sides.len()
     if !whole || n < 3 { return core(try sphere(l.depth, .{ at, tolerance: l.tolerance }))? }
-    let t = EdgeTool { soup: Soup { points: [], corners: [] }, touches: [] }
+    let t = EdgeTool { soup: Soup { points: [], corners: [] } }
     let ends: Vec<V3> = []
     for k in sides { ends.push(at.plus(p.far[p.place[k]])) }
     let touch = t.ring(ends)

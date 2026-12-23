@@ -33,18 +33,19 @@ part can switch it off. Negative sizes and sizes too small to show are refused.
   leaves half a ball
 - The finders of `solid.topology()` work as well: `find_edge(...)?.chosen()` picks an
   edge by its direction, size or neighbors
-- Where three or more chosen edges meet at flat faces, a piece of a ball or a flat
-  joins them. Where one of them is an inner edge, or the only outer one, it goes
-  first, so steps, posts and pockets can get all their edges at once
+- Where three or more chosen edges meet, a piece of a ball or a flat joins them, also
+  when a wall there is curved. If one of them is an inner edge, or the only outer one,
+  it goes first, so steps, posts and pockets can get all their edges at once
+- Two curved edges that meet in a sharp corner, like the rim of half a disc, keep that
+  corner between their rounds
 - `fillet_varying` changes the radius evenly between stops along an edge. A closed
   rim has no start for the first stop, so it is refused with `BadEdge`
 - `chamfer` takes one distance, two, or a distance and an angle. The last two need
   a reference face
 
 Refused: a round that does not fit on its faces, or that has a second wall or part
-within 0.1 mm behind them (`TooLarge`), and corners between
-curved faces, corners with different sizes, and corners with two inner and two
-outer edges (`BadEdge`). There is no setback at corners.
+within 0.1 mm behind them (`TooLarge`), and corners with different sizes, and
+corners with two inner and two outer edges (`BadEdge`). There is no setback at corners.
 
 ## Walls
 

@@ -23,6 +23,7 @@ const holed = () => unwrap(cut(box(6, 6, 2, { centered: true }), cylinder(1.5, 4
 const holedBlock = () => unwrap(cut(box(6, 4, 2, { centered: true }), cylinder(1, 4, { at: [-1, 0, 0], centered: true })));
 const pipeTee = (bar: number, stem: number) => unwrap(fuse(cylinder(bar, 60, { centered: true, axis: [1, 0, 0] }), cylinder(stem, 40)));
 const roundedTee = (bar: number, stem: number, r: number) => { const s = pipeTee(bar, stem); return unwrap(fillet(s, at(s, [stem, 0, bar]), r)); };
+const halfRod = (height: number) => unwrap(intersect(cylinder(10, height), box(20, 40, 40, { at: [10, 0, 0] })));
 const step = () => unwrap(fuse(box(6, 4, 2), box(3, 4, 5)));
 
 // control points of a wavy plate, i along the third degree
@@ -93,6 +94,16 @@ export default {
   "fillet-of-a-drilled-bar": single(() => {
     const s = unwrap(cut(cylinder(20, 40, { centered: true }), cylinder(6, 50, { centered: true, axis: [1, 0, 0] })));
     return unwrap(fillet(s, at(s, [20, 0, 6]), 2));
+  }),
+  "fillet-half-a-rod": single(() => unwrap(fillet(halfRod(8), 1))),
+  "chamfer-half-a-rod": single(() => unwrap(chamfer(halfRod(8), 1))),
+  "fillet-a-half-round-pocket": single(() => {
+    const s = unwrap(cut(box(30, 40, 8, { at: [5, 0, 1] }), halfRod(20)));
+    return unwrap(fillet(s, ([[0, 10, 2], [0, -10, 2], [0, 0, 0], [10, 0, 0]] as const).flatMap((p) => at(s, [...p])), 1));
+  }),
+  "fillet-the-rim-of-a-lens": single(() => {
+    const s = unwrap(intersect(cylinder(10, 8), cylinder(10, 8, { at: [8, 0, 0] })));
+    return unwrap(fillet(s, [...at(s, [-2, 0, 8]), ...at(s, [10, 0, 8])], 1));
   }),
   "fillet-that-grows": single(() => { const s = slab(); return unwrap(variableFillet(s, edge(s)[0]!, [{ param: 0, radius: 0.4 }, { param: 1, radius: 1 }])); }),
   "chamfer-every-edge": single(() => { const s = box(6, 5, 4, { centered: true }); return unwrap(chamfer(s, 0.5)); }),
