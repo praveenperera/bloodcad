@@ -2,6 +2,10 @@ namespace cad
 
 /// Why an implicit shape, a lattice or a field cannot be built or turned into a solid
 @derive(Copy, Eq, std.Show) pub enum ImplicitError {
+    /// The kernel refused a Boolean between a solid and one from a grid
+    Shape(ShapeError)
+    /// Two solids whose surfaces do not meet, so there is no seam to blend
+    Apart
     /// A size, radius, distance or factor that is not a number, not above zero or beyond `REACH`
     BadSize
     /// A clamp whose lower limit is above the upper one, or a value that must stay above zero and may not
@@ -10,7 +14,8 @@ namespace cad
     BadSpine
     /// A map that stretches or shears, so distances would no longer be distances
     Stretched
-    /// A cell below 0.01 mm, no cells, or no empty cell around the shape
+    /// A cell below 0.01 mm, no cells, no empty cell around the shape, or cells above a quarter of the radius
+    /// of a blend
     BadSampling
     /// A grid of more than `MOST_SAMPLES`
     TooManySamples

@@ -114,7 +114,7 @@ fn blade(x: f64, thick: f64) -> Result<Mesh, Error> {
 }
 
 test "a blade that rounding could fold is refused" {
-    assert said(blade(0.0, 0.00001)).contains("from (0, 0, 0) to (0, 10, 0) lie folded onto each other. A wall")
+    assert said(blade(0.0, 0.00001)).contains("triangles at (0, 5, 0) lie folded onto each other. A wall")
     assert blade(0.0, 0.0001) is .Ok(sharp) && (sharp.volume() - 0.005).abs() < 1e-8
     // steps are 0.00012 mm at a distance of 1000 mm
     assert said(blade(1000.0, 0.0001)).contains("lie folded onto each other")
@@ -657,4 +657,115 @@ test "the triangles of a mesh are counted before it is read" {
         assert said(try read_body(t.path(), r, mut left)) == "mesh: it has no triangles"
         assert left == 0
     }
+}
+
+/// A block with a lip 5 mm long and `thin` high along one side, whose other side is `back` high
+///
+/// With `is_pointed` the two ends of the lip's rim meet at one corner, so that a single needle closes the rim
+fn lip(thin: f64, back: f64, is_pointed: bool) -> Result<Mesh, Error> {
+    let points: Vec<Point> = []
+    for y in [0.0f64, 10.0] {
+        for p in [(0.0f64, 0.0f64), (10.0, 0.0), (10.0, back), (5.0, thin), (0.0, thin)] { points.push(at(p.0, y, p.1)) }
+    }
+    let all: Vec<[u32; 3]> = [[0, 1, 3], [1, 2, 3], [0, 3, 4], [8, 6, 5], [8, 7, 6], [9, 8, 5]]
+    for i in 0..5u32 {
+        let j = (i + 1) % 5
+        all.push([j, i, i + 5])
+        all.push([j, i + 5, j + 5])
+    }
+    if !is_pointed { return try Mesh.new(points, all) }
+    points.truncate(9)
+    let kept: Vec<[u32; 3]> = []
+    for t in all {
+        let c = [if t[0] == 9 { 5u32 } else { t[0] }, if t[1] == 9 { 5u32 } else { t[1] }, if t[2] == 9 { 5u32 } else { t[2] }]
+        if c[0] != c[1] && c[1] != c[2] && c[2] != c[0] { kept.push(c) }
+    }
+    try Mesh.new(points, kept)
+}
+
+test "a wedge that closes behind needles is refused, a thicker one is not" {
+    for is_pointed in [false, true] {
+        assert said(lip(0.00001, 5.0, is_pointed)).contains("lie folded onto each other")
+        assert lip(0.001, 5.0, is_pointed).is_ok()
+    }
+    // a plate has nothing but needles around it, in a ring
+    assert said(lip(0.00001, 0.00001, false)).contains("lie folded onto each other")
+    assert lip(0.001, 0.001, false).is_ok()
+}
+
+test "a needle that rounding turned over is no fold" {
+    let points = corners(at(0.0, 0.0, 0.0), at(10.0, 10.0, 10.0))
+    let first = [p for p in points]
+    let out: Vec<[u32; 3]> = []
+    let split = false
+    // a needle at one edge, which lies upside down on the face next to it
+    for t in faces() {
+        let side: u64 = 3
+        for k in 0..3u64 {
+            let (a, b) = (first[t[k].to_u64()], first[t[(k + 1) % 3].to_u64()])
+            if a.y == 0.0 && b.y == 0.0 && a.z == 10.0 && b.z == 10.0 && first[t[(k + 2) % 3].to_u64()].y > 0.0 { side = k }
+        }
+        if side == 3 { out.push(t); continue }
+        let (a, b, c) = (t[side], t[(side + 1) % 3], t[(side + 2) % 3])
+        for n in [[a, 8, c], [8, b, c], [a, b, 8]] { out.push(n) }
+        split = true
+    }
+    assert split
+    points.push(at(5.0, -0.00001, 10.0))
+    assert Mesh.new(points, out)?.triangle_count() == 14
+    // a slim wedge is close to itself along its edge. That says nothing about the needle of another surface
+    let both = points.clone()
+    for (x, y, z) in [(20.0f64, 0.0f64, 0.0f64), (30.0, 0.0, 0.0), (30.0, 0.0, 0.0001), (20.0, 10.0, 0.0), (30.0, 10.0, 0.0), (30.0, 10.0, 0.0001)] { both.push(at(x, y, z)) }
+    let all = out.clone()
+    for t in [[0u32, 1, 2], [3, 5, 4], [0, 3, 4], [0, 4, 1], [1, 4, 5], [1, 5, 2], [0, 2, 5], [0, 5, 3]] { all.push([t[0] + 9, t[1] + 9, t[2] + 9]) }
+    assert Mesh.new(both, all)?.triangle_count() == 22
+    // a triangle that is no needle is a fold there
+    points[8] = at(5.0, -1.0, 10.0)
+    assert said(try Mesh.new(points, out)).contains("lie folded onto each other")
+}
+
+test "a plate too thin for a file is refused, also when no neighbors fold" {
+    for lean in [0.0f64, 0.00003] {
+        assert said(plate(0.000015, lean)).contains("lie folded onto each other")
+        assert plate(0.0001, lean) is .Ok(m) && (m.volume() - 0.01).abs() < 1e-6
+    }
+}
+
+/// A plate 10 mm wide and `thin` high, whose rim leans out by `lean` all around
+fn plate(thin: f64, lean: f64) -> Result<Mesh, Error> {
+    let points: Vec<Point> = []
+    for (z, out) in [(0.0f64, 0.0f64), (thin, lean)] {
+        for p in [(-out, -out), (10.0 + out, -out), (10.0 + out, 10.0 + out), (-out, 10.0 + out)] { points.push(at(p.0, p.1, z)) }
+    }
+    let all: Vec<[u32; 3]> = [[0, 2, 1], [0, 3, 2], [4, 5, 6], [4, 6, 7]]
+    for i in 0..4u32 {
+        let j = (i + 1) % 4
+        all.push([i, j, j + 4])
+        all.push([i, j + 4, i + 4])
+    }
+    try Mesh.new(points, all)
+}
+
+/// A wedge of one degree, 100 mm long, whose edge has this many pieces. At its front a needle lies upside down
+fn slim_wedge(pieces: u32) -> Result<Mesh, Error> {
+    let points: Vec<Point> = []
+    let all: Vec<[u32; 3]> = [[0, 1, 2]]
+    for i in 0..=pieces {
+        let y = 100.0 * i.to_f64() / pieces.to_f64()
+        for p in [at(0.0, y, 0.0), at(10.0, y, 0.0), at(10.0, y, 0.1746)] { points.push(p) }
+        if i == pieces { break }
+        let k = 3 * i
+        for c in [[k, k + 3, k + 4], [k, k + 4, k + 1], [k + 1, k + 4, k + 5], [k + 1, k + 5, k + 2], [k, k + 2, k + 5], [k, k + 5, k + 3]] { all.push(c) }
+    }
+    all.push([3 * pieces, 3 * pieces + 2, 3 * pieces + 1])
+    let needle = points.len().to_u32()
+    points.push(at(5.0, -0.00001, 0.0))
+    all[2] = [1, needle, 4]
+    all.push([needle, 0, 4])
+    all.push([1, 0, needle])
+    try Mesh.new(points, all)
+}
+
+test "a sharp edge in many pieces is as wide as one in a single piece" {
+    for pieces in [1u32, 20, 200] { assert slim_wedge(pieces) is .Ok(m) && m.triangle_count() == (6 * pieces + 4).to_u64() }
 }

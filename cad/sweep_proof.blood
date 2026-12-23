@@ -33,17 +33,9 @@ fn Solid.folds_in_file(s: Solid) -> bool {
         let d = p.minus(middle)
         rounded.push(v3(round32(d.x).to_f64(), round32(d.y).to_f64(), round32(d.z).to_f64()))
     }
-    for h in 0..s.corners.len() {
-        if h > s.pair[h] { continue }
-        let a = s.triangle_among(rounded, h / 3)
-        let b = s.triangle_among(rounded, s.pair[h] / 3)
-        if are_folded(a, b, SPECK.max(grain(a).max(grain(b)))) { return true }
-    }
-    false
-}
-
-fn Solid.triangle_among(s: Solid, points: [V3], t: u64) -> [V3; 3] {
-    [points[s.corners[3 * t]], points[s.corners[3 * t + 1]], points[s.corners[3 * t + 2]]]
+    let c = s.corners
+    let places: Vec<[V3; 3]> = [[rounded[c[3 * t]], rounded[c[3 * t + 1]], rounded[c[3 * t + 2]]] for t in 0..s.triangle_count()]
+    fold_in_file(places, s.pair) is .Some(_)
 }
 
 /// Whether the front of a triangle is outside and its back inside, counted along one axis

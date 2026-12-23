@@ -68,12 +68,8 @@ fn Clipper.encloses(c: Clipper, head: u64, p: V2) -> bool {
     let inside = false
     let i = head
     loop {
-        let a = c.nodes[i].at
+        if c.passes_right(i, p) { inside = !inside }
         i = c.nodes[i].next
-        let b = c.nodes[i].at
-        if (a.y > p.y) != (b.y > p.y) && p.x < a.x + (b.x - a.x) * (p.y - a.y) / (b.y - a.y) {
-            inside = !inside
-        }
         if i == head { break }
     }
     inside
@@ -106,11 +102,12 @@ fn Clipper.bridge(mut c: Clipper, a: u64, b: u64) {
 }
 
 /// Corner of the loop through `head` that sees `m`, looking right first
-fn Clipper.visible(c: Clipper, head: u64, m: V2) -> Option<u64> {
+fn Clipper.visible(c: Clipper, mut index: LoopIndex, head: u64, m: V2) -> Option<u64> {
     let best: Option<u64> = .None
     let hit = std.f64.INFINITY
-    let i = head
-    loop {
+    let near: Vec<u64> = []
+    index.near(c, head, Bounds { low: v3(m.x - FLAT, m.y, 0.0), high: v3(std.f64.INFINITY, m.y, 0.0) }, mut near)
+    for i in near {
         let next = c.nodes[i].next
         let a = c.nodes[i].at
         let b = c.nodes[next].at
@@ -122,8 +119,6 @@ fn Clipper.visible(c: Clipper, head: u64, m: V2) -> Option<u64> {
                 best = .Some(if a.x > b.x { i } else { next })
             }
         }
-        i = next
-        if i == head { break }
     }
     let .Some(first) = best else { return .None }
     // a corner inside the triangle m, hit, first blocks the view. The one closest in angle is visible
@@ -135,8 +130,9 @@ fn Clipper.visible(c: Clipper, head: u64, m: V2) -> Option<u64> {
     let up = target.y >= m.y
     // where the look right ends in a corner, corners behind it lie on the same line and are hidden
     let farthest = hit.max(target.x)
-    i = head
-    loop {
+    let low = v3(m.x, m.y.min(target.y), 0.0)
+    index.near(c, head, Bounds { low, high: v3(farthest, m.y.max(target.y), 0.0) }.grown(SPECK), mut near)
+    for i in near {
         let p = c.nodes[i].at
         let same = p.x == target.x && p.y == target.y
         if !same && p.x > m.x && p.x <= farthest {
@@ -156,19 +152,15 @@ fn Clipper.visible(c: Clipper, head: u64, m: V2) -> Option<u64> {
                 }
             }
         }
-        i = c.nodes[i].next
-        if i == head { break }
     }
     // a position can carry several corners after earlier bridges, take the one whose wedge holds m
     let at = c.nodes[winner].at
-    i = head
-    loop {
+    index.near(c, head, Bounds { low: v3(at.x, at.y, 0.0), high: v3(at.x, at.y, 0.0) }, mut near)
+    for i in near {
         let n = c.nodes[i]
         if n.at.x == at.x && n.at.y == at.y && in_wedge(c.nodes[n.prev].at, n.at, c.nodes[n.next].at, m) {
             return .Some(i)
         }
-        i = n.next
-        if i == head { break }
     }
     .Some(winner)
 }
@@ -236,12 +228,16 @@ fn Clipper.closest(c: Clipper, head: u64, p: V2) -> u64 {
 }
 
 /// Joins each hole to the outline around it, and leaves one loop per separate polygon
-fn Clipper.absorb_holes(mut c: Clipper) -> Vec<u64> {
+fn Clipper.absorb_holes(mut c: Clipper, scanned: u64) -> Vec<u64> {
+    let index = if c.nodes.len() > scanned && c.loops.len() > 1 { LoopIndex.new(c) } else { LoopIndex.none() }
     let outer: Vec<u64> = []
     let holes: Vec<(f64, u64)> = []
     for i in 0..c.loops.len() {
         let head = c.loops[i]
-        if c.area(head) >= 0.0 { outer.push(head) } else {
+        if c.area(head) >= 0.0 {
+            outer.push(head)
+            index.stand(head)
+        } else {
             // start from the rightmost corner
             let right = head
             let k = c.nodes[head].next
@@ -255,89 +251,67 @@ fn Clipper.absorb_holes(mut c: Clipper) -> Vec<u64> {
     holes.sort_by { a, b => if a.0 > b.0 { Ordering.Less } else if a.0 < b.0 { Ordering.Greater } else { a.1.cmp(b.1) } }
     for h in holes {
         let hole = h.1
-        let home = c.home_of(hole, outer)
-        if home is .Some(head) { c.bridge(c.visible(head, c.nodes[hole].at) ?? c.closest(head, c.nodes[hole].at), hole) }
-        else { outer.push(hole) }
+        let home = if index.is_used() { index.home_of(c, hole, outer) } else { c.home_of(hole, outer) }
+        if home is .Some(head) {
+            let corner = c.visible(mut index, head, c.nodes[hole].at) ?? c.closest(head, c.nodes[hole].at)
+            c.bridge(corner, hole)
+            index.absorb(c, head, corner, hole)
+        } else {
+            outer.push(hole)
+            index.stand(hole)
+        }
     }
     outer
 }
 
-/// A triangle that asks many lines whether they run through its inside. `side[i]` is the unit direction
-/// from corner `i` to the next, counterclockwise
-struct Ear { corners: [V2; 3], side: [V2; 3] }
-
-fn Ear.new(corners: [V2; 3]) -> Ear {
-    let side = [corners[1].minus(corners[0]), corners[2].minus(corners[1]), corners[0].minus(corners[2])]
-    Ear { corners, side: [side[0].times(1.0 / side[0].len()), side[1].times(1.0 / side[1].len()), side[2].times(1.0 / side[2].len())] }
-}
-
-/// How far a point lies inside of each side
-@inline fn Ear.depths(e: Ear, p: V2) -> [f64; 3] {
-    [e.side[0].cross(p.minus(e.corners[0])) - FLAT, e.side[1].cross(p.minus(e.corners[1])) - FLAT, e.side[2].cross(p.minus(e.corners[2])) - FLAT]
-}
-
-/// Whether the line between two points with these depths runs through the inside
-fn runs_inside(p: [f64; 3], q: [f64; 3]) -> bool {
-    for i in 0..3 { if p[i] <= 0.0 && q[i] <= 0.0 { return false } }
-    let from: f64 = 0.0
-    let to: f64 = 1.0
-    for i in 0..3 {
-        if p[i] < 0.0 { from = from.max(p[i] / (p[i] - q[i])) }
-        if q[i] < 0.0 { to = to.min(p[i] / (p[i] - q[i])) }
-    }
-    from < to
+/// What the corner alone tells about cutting it off
+fn Clipper.shape(c: Clipper, i: u64) -> Rating {
+    let n = c.nodes[i]
+    let ear = Ear { a: c.nodes[n.prev].at, b: n.at, d: c.nodes[n.next].at }
+    // a doubled point or a spike that runs back along itself covers nothing. Removing these first
+    // zips up rings of no width, which other ears would fill and then cover again backwards
+    let u = ear.b.minus(ear.a)
+    let v = ear.d.minus(ear.b)
+    if u.len() <= FLAT || v.len() <= FLAT { return .Known(FIRST) }
+    if u.dot(v) < 0.0 && u.cross(v).abs() / u.len().max(v.len()) <= FLAT { return .Known(FIRST) }
+    // the corner has to lie right of the cut
+    if left_of(ear.a, ear.d, ear.b) >= -FLAT { .Known(BLOCKED) } else { .Open(ear) }
 }
 
 /// How good a triangle the corner makes, or `BLOCKED`
 fn Clipper.rate(c: Clipper, i: u64) -> f64 {
+    let ear = match c.shape(i) { .Known(quality) => { return quality }, .Open(ear) => ear }
     let n = c.nodes[i]
-    let a = c.nodes[n.prev].at
-    let b = n.at
-    let d = c.nodes[n.next].at
-    let height = left_of(a, d, b)
-    // a doubled point or a spike that runs back along itself covers nothing. Removing these first
-    // zips up rings of no width, which other ears would fill and then cover again backwards
-    let u = b.minus(a)
-    let v = d.minus(b)
-    if u.len() <= FLAT || v.len() <= FLAT { return FIRST }
-    if u.dot(v) < 0.0 && u.cross(v).abs() / u.len().max(v.len()) <= FLAT { return FIRST }
-    // the corner has to lie right of the cut
-    if height >= -FLAT { return BLOCKED }
     let close = false
     let k = c.nodes[n.next].next
     while k != n.prev {
-        let p = c.nodes[k].at
-        let shared = p.x == a.x && p.y == a.y || p.x == b.x && p.y == b.y || p.x == d.x && p.y == d.y
-        let gap = left_of(a, d, p)
-        // a point on the cut itself also blocks, it would leave a flat triangle behind
-        if !shared && gap <= SPECK && left_of(a, b, p) > FLAT && left_of(b, d, p) > FLAT {
-            if gap <= FLAT { return BLOCKED }
-            close = true
+        match ear.hindrance(c.nodes[k].at) {
+            .None => {}
+            .Close => { close = true }
+            .Blocks => { return BLOCKED }
         }
         k = c.nodes[k].next
     }
     // where the outline touches itself, a side can run through the ear with both ends on its rim
-    let ear = Ear.new([a, b, d])
-    let here = ear.depths(d)
+    let sides = ear.sides()
+    let here = ear.depths(sides, ear.d)
     k = n.next
     while k != n.prev {
         k = c.nodes[k].next
-        let there = ear.depths(c.nodes[k].at)
+        let there = ear.depths(sides, c.nodes[k].at)
         if runs_inside(here, there) { return BLOCKED }
         here = there
     }
-    let longest = b.minus(a).len().max(d.minus(b).len()).max(d.minus(a).len())
-    let quality = a.minus(b).cross(d.minus(b)).abs() / (longest * longest)
-    // a point just beyond the cut leaves a triangle that a file could not hold, so other ears go first
-    if close { quality * 1e-9 } else { quality }
+    ear.quality(close)
 }
 
-/// Triangulates every loop into `w`
-fn Clipper.clip(mut c: Clipper, mut w: Weave) {
-    for head in c.absorb_holes() { c.clip_loop(head, mut w) }
+/// Triangulates every loop into `w`. The triangles do not depend on `scanned`, the most corners to look through
+/// without an index
+fn Clipper.clip(mut c: Clipper, mut w: Weave, scanned: u64 = SCANNED) {
+    for head in c.absorb_holes(scanned) { c.clip_loop(head, scanned, mut w) }
 }
 
-fn Clipper.clip_loop(mut c: Clipper, start: u64, mut w: Weave) {
+fn Clipper.clip_loop(mut c: Clipper, start: u64, scanned: u64, mut w: Weave) {
     let head = start
     let count: u64 = 0
     let i = head
@@ -346,28 +320,15 @@ fn Clipper.clip_loop(mut c: Clipper, start: u64, mut w: Weave) {
         i = c.nodes[i].next
         if i == head { break }
     }
-    if count > 3 {
-        for _ in 0..count {
-            c.nodes[i].quality = c.rate(i)
-            i = c.nodes[i].next
-        }
-    }
+    let index = if count > scanned { EarIndex.new(c.nodes, head) } else { EarIndex.none() }
+    if count > 3 { c.grade_all(head, count, mut index) }
     let fresh = true
     while count > 3 {
-        let best = head
-        i = c.nodes[head].next
-        while i != head {
-            if c.nodes[i].quality > c.nodes[best].quality { best = i }
-            i = c.nodes[i].next
-        }
+        let best = c.best_from(head, index)
         if c.nodes[best].quality == BLOCKED {
             if !fresh {
                 // an earlier cut may have removed the corner in the way
-                i = head
-                for _ in 0..count {
-                    c.nodes[i].quality = c.rate(i)
-                    i = c.nodes[i].next
-                }
+                c.grade_all(head, count, mut index)
                 fresh = true
                 continue
             }
@@ -375,15 +336,47 @@ fn Clipper.clip_loop(mut c: Clipper, start: u64, mut w: Weave) {
         }
         let n = c.nodes[best]
         c.emit(best, mut w)
+        if index.is_used() { index.remove(best, n.prev, c.nodes[n.next].at) }
         head = n.prev
         count -= 1
-        c.nodes[n.prev].quality = c.rate(n.prev)
-        c.nodes[n.next].quality = c.rate(n.next)
+        c.grade(n.prev, mut index)
+        c.grade(n.next, mut index)
         fresh = false
     }
     if count == 3 { c.emit(head, mut w) }
     // two corners left over: both polygon edges run between the same vertices, so join what lies across
     if count == 2 { w.join(c.nodes[head].opposite, c.nodes[c.nodes[head].next].opposite) }
+}
+
+/// Finds out how good a corner is now
+fn Clipper.grade(mut c: Clipper, i: u64, mut index: EarIndex) {
+    if !index.is_used() {
+        c.nodes[i].quality = c.rate(i)
+        return
+    }
+    let quality = match c.shape(i) { .Known(quality) => quality, .Open(ear) => index.judge(ear) }
+    c.nodes[i].quality = quality
+    index.rate(i, quality)
+}
+
+fn Clipper.grade_all(mut c: Clipper, head: u64, count: u64, mut index: EarIndex) {
+    let i = head
+    for _ in 0..count {
+        c.grade(i, mut index)
+        i = c.nodes[i].next
+    }
+}
+
+/// The best corner, and the first one from `head` on if several are as good
+fn Clipper.best_from(c: Clipper, head: u64, index: EarIndex) -> u64 {
+    if index.is_used() { return index.best_from(head) }
+    let best = head
+    let i = c.nodes[head].next
+    while i != head {
+        if c.nodes[i].quality > c.nodes[best].quality { best = i }
+        i = c.nodes[i].next
+    }
+    best
 }
 
 /// With no proper ear left, the corner whose triangle covers the least

@@ -249,7 +249,7 @@ values go into a file for `--printer`: [printers.md](printers.md).
 | Fits, holes and the bed of the person's own printer | [printers.md](printers.md) |
 | Outlines with arcs, holes, offsets, rounded corners, patterns | [drawings.md](drawings.md) |
 | Rounded and beveled edges, hollow parts, holes for screws, threads, sweeps, lofts, patterns | [features.md](features.md) |
-| Lattices, infill inside a wall, smooth blends between shapes, offsets of difficult solids | [fields.md](fields.md) |
+| Lattices, infill inside a wall, smooth joins between solids, offsets of difficult solids | [fields.md](fields.md) |
 | Sizes, wall thickness, gaps and distances in numbers, picking faces and edges, repair, colors | [inspect.md](inspect.md) |
 | Letters and signs | [text.md](text.md), `models/nameplate/` |
 | Hinges, snap fits, slides, latches, ball joints, lids with threads, and pockets for nuts, inserts and bearings | [joints.md](joints.md) |
@@ -272,10 +272,11 @@ A refused step or a failed check writes no file. Do not work around it by droppi
 | `All dimensions have their defaults, so the model is wrong`, `It fails with all dimensions at their defaults too` | The step fails for every size, and the message cannot say which step. Take features out until it passes, or name the steps, as `soft_box` does above |
 | `Degenerate` | A size is zero or negative, often a difference such as `width - 2.0 * wall` |
 | `SelfCrossing`, `BadInset` | An outline crosses itself, or a radius or inset is larger than the shape allows |
-| `TooFine` | Too many points in one shape. A drawing with hundreds of round holes needs holes with fewer sides: [recipes.md](recipes.md#many-holes-at-once) |
+| `TooFine` | One curve needs more than 10,000 points, or a solid more than 4,000,000 triangles. Give a coarser `Tolerance` |
 | `CrossesAxis` | The profile of `revolve` reaches below x = 0, where x is the radius: [recipes.md](recipes.md#a-round-part) |
 | `Mismatch`, `Folded` | The sections of a loft differ in their number of edges, or are out of order. `loft_shaped` joins outlines with different edges |
 | `EdgeTooLarge` | The bevel of `extrude_beveled` does not fit the height, or is negative or too small to show |
+| `TooManyPoints` | The drawing has more points than the message allows, often a grid with too many holes. Use fewer holes, or holes with fewer sides: [recipes.md](recipes.md#many-holes-at-once) |
 | `FeatureError.Unclear` | Several edges or faces meet at the point that you gave. Take a point in the middle of the one you mean |
 | `DrawingError.Unclear` | Edges of a drawing lie almost on each other. Move or resize one by 0.01 mm or more |
 | `FeatureError.Backwards` | The axis of a hole leaves the part at `at`. Reverse it. From the top, a hole runs along `cad.Z_AXIS.reversed()` |
@@ -283,6 +284,8 @@ A refused step or a failed check writes no file. Do not work around it by droppi
 | `FeatureError.TooLarge` | The rounding, chamfer or wall does not fit on the faces around it, or the part is thin there. Make it smaller |
 | `FeatureError.BadEdge` | These edges cannot be worked on together. Do the inner edges first, use one radius per corner, and see [features.md](features.md#edges) |
 | `DetailError.X` | A text, grip or texture does not fit on its face. See [surface-detail.md](surface-detail.md#what-is-refused) |
+| `ImplicitError.Apart` | `blend` needs two solids that overlap or touch. Let them reach into each other |
+| `ImplicitError.TooManySamples` | The grid gets too large. Pass larger cells, or work on a smaller piece |
 | `JointError.TooSmall`, `JointError.TooLarge` | The message names the size of the joint, and the least or most that works |
 | `JointError.TooMuchStrain` | The snap fit would break. Make its beam longer or thinner, or let it grip less |
 | `JointFault.X` | The halves do not go together, move or hold, often because your own part is in the way. See [joints.md](joints.md#what-is-checked) |
@@ -361,6 +364,7 @@ the message `matched no files`. So finish a part, or take it out of
 - Curves are flat facets within 0.01 mm, or [finer](recipes.md#finer-curves) if you ask. There are no STEP files.
 - `fillet` and `chamfer` refuse corners between curved faces, and corners where edges of
   different sizes meet. [features.md](features.md) lists the limits of each feature.
+  `blend` rounds the seam between any two solids, see [fields.md](fields.md#smooth-joins).
 - The checks look at shapes. They know nothing about strength or whether a fit works after
   printing. `check` prints the thinnest wall, as `cad.Solid.thinnest_wall` finds it, but does not judge it.
 - Nothing made with BloodCAD has been printed yet.

@@ -19,7 +19,7 @@ pub fn Drawing.filled(loops: [Loop]) -> Drawing fails { DrawingError } {
 }
 
 fn Drawing.from_mix(strands: [Strand], mix: Mix) -> Drawing fails { DrawingError } {
-    if strands.len() > MOST_POINTS { fail .Shape(.TooFine) }
+    if strands.len() > MOST_DRAWN { fail .Shape(.TooManyPoints(Excess { count: strands.len(), most: MOST_DRAWN })) }
     Drawing.checked(gather_profiles(mix_strands(strands, mix)?)?)?
 }
 
@@ -40,8 +40,12 @@ fn Drawing.regions(d: Drawing, tolerance: Tolerance) -> Vec<Region> fails { Shap
 fn Drawing.regions_with(d: Drawing, facets: [Vec<Vec<u64>>], times: u64) -> Vec<Region> fails { ShapeError } {
     let out: Vec<Region> = []
     let loops: Vec<Vec<V2>> = []
+    let finer: Vec<Vec<Vec<u64>>> = [d.profiles[i].finer(facets[i], times) for i in 0..facets.len()]
+    let all: Vec<Vec<u64>> = []
+    for own in finer { for l in own { all.push(l.clone()) } }
+    count_points(all)?
     for i in 0..facets.len() {
-        let r = d.profiles[i].region_with(d.profiles[i].finer(facets[i], times))?
+        let r = d.profiles[i].region_with(finer[i])?
         for l in r.loops { loops.push(l.clone()) }
         out.push(move r)
     }

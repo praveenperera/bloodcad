@@ -124,11 +124,14 @@ of 0.2 mm, or of another size with `Nozzle.new`:
 
 ```blood
 let nozzle = cad.Nozzle.standard()
-let letters = nozzle.legibility(name.profiles())?   // strokes_hold, gaps_hold
+let letters = nozzle.legibility(name)?              // strokes_hold, gaps_hold, widths
 let relief = nozzle.relief(0.6, .Upright)           // depth_shows, ledges_hold
 let print = nozzle.grip(grip)                       // depth_left, overhang, holds
 let waves = nozzle.texture(t, .Upright)             // detail_left, depth_shows, overhang, holds
 ```
+
+`widths` has the thinnest and the widest stroke and the narrowest gap, with their places.
+[text.md](text.md#strokes-and-gaps) tells how they are measured.
 
 | Check | Passes when |
 | --- | --- |

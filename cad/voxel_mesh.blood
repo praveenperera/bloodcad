@@ -128,7 +128,7 @@ pub fn Mesh.sampled_on(m: Mesh, grid: VoxelGrid) -> Field needs { std.tasks.Task
         }
     })
     let hits = std.tasks.par_map([0u64, 1, 2], { d => f.hits_along(grid, d) })
-    if f.loses(grid, values, hits, .Open, grid.bounds()) { fail .TooThin }
+    if f.has_speck(m.points, m.corners, grid.cell, grid.bounds()) || f.loses(grid, values, hits, .Open, grid.bounds()) { fail .TooThin }
     Field { grid, values, exact: INEXACT }
 }
 
