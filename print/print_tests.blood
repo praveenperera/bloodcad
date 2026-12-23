@@ -104,7 +104,21 @@ test "a mesh that is not a solid is refused" {
     }
     // both sides of a sheet close each other without any material
     let sheet: Vec<[u32; 3]> = [[0, 1, 2], [0, 2, 1]]
-    assert said(try Mesh.new(points, sheet)).ends_with("has no volume")
+    assert said(try Mesh.new(points, sheet)).contains("lie folded onto each other")
+}
+
+/// A blade 10 mm wide and long with its sharp edge at `x`, and `thick` at its back
+fn blade(x: f64, thick: f64) -> Result<Mesh, Error> {
+    let points = [at(x, 0.0, 0.0), at(x + 10.0, 0.0, 0.0), at(x + 10.0, 0.0, thick), at(x, 10.0, 0.0), at(x + 10.0, 10.0, 0.0), at(x + 10.0, 10.0, thick)]
+    try Mesh.new(points, [[0, 1, 2], [3, 5, 4], [0, 3, 4], [0, 4, 1], [1, 4, 5], [1, 5, 2], [0, 2, 5], [0, 5, 3]])
+}
+
+test "a blade that rounding could fold is refused" {
+    assert said(blade(0.0, 0.00001)).contains("from (0, 0, 0) to (0, 10, 0) lie folded onto each other. A wall")
+    assert blade(0.0, 0.0001) is .Ok(sharp) && (sharp.volume() - 0.005).abs() < 1e-8
+    // steps are 0.00012 mm at a distance of 1000 mm
+    assert said(blade(1000.0, 0.0001)).contains("lie folded onto each other")
+    assert blade(1000.0, 0.001).is_ok()
 }
 
 test "poses follow the 3MF order and only turn and move" {
