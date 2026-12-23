@@ -337,10 +337,13 @@ fn truss() -> cad.Solid fails { cad.ShapeError, cad.FrameError } {
   panel, or give a truss a flat side for the bed
 - Bars may cross each other between their ends, and join there. A bar that passes one of the
   points has to end at it
-- All bars have to hang together, also after the trim. `apart: true` allows several
-  bodies, for example posts that two plates join later
+- Bars side by side have to overlap or leave a gap, by 0.01 mm or more. Exactly two radii
+  apart they only touch, and no file can hold that
+- The result has to be one body, after the trim if there is one. `apart: true` allows
+  several, for example posts that two plates join later
 - Errors name the bar or the point, as in `FrameError.SamePlace { first: 3, second: 8 }`
-- 300 bars take about 5 seconds. Most triangles are in the balls, so coarser facets such as
+- 300 bars take about 5 seconds of CPU time in a `--release` build and 20 with `--dev`. Most
+  triangles are in the balls, so coarser facets such as
   `tolerance: cad.Tolerance.new(0.05, 15.0)?` make it two to four times as fast
 
 A lattice between two skins is a frame with its points in rows:
@@ -373,6 +376,10 @@ upright. It has to be at most the limit of the printer, often 45 to 50 degrees. 
 the truss lean by 30 degrees, and those of the panel by 47. Level bars print as bridges
 from one point to the next, so keep them short, 20 mm here. The lowest ones need a flat side
 on the bed, as in the truss.
+
+The lower end of a bar also has to stand on something. A V that hangs between two posts
+starts in the air at its tip, however steep its bars are. `solid.air_starts(40.0)` lists such
+places. The truss and the panel have none.
 
 `solid.overhang(40.0)` measures the result, and counts from level: this is what
 leans by more than 50 degrees from upright. In the truss that is the underside of the three

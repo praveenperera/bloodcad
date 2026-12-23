@@ -322,7 +322,7 @@ test "a truss that stands on the bed" {
     assert (cad.rod_lean(cad.ORIGIN, cad.v3(10.0, 0.0, 17.0))? - 30.47).abs() < 0.01
     // only the three upper bars hang, as bridges
     let places = made.overhang_places(40.0)?
-    assert places.len() == 3 && places.all({ p => (p.area - 35.3).abs() < 0.5 && p.box.low.z > 16.0 })
+    assert made.air_starts(40.0)?.len() == 0 && places.len() == 3 && places.all({ p => (p.area - 35.3).abs() < 0.5 && p.box.low.z > 16.0 })
 }
 
 test "a panel of slanted bars between two skins" {
@@ -334,5 +334,5 @@ test "a panel of slanted bars between two skins" {
     assert (cad.rod_lean(cad.ORIGIN, cad.v3(6.0, 6.0, 8.0))? - 46.69).abs() < 0.01
     // only the upper skin hangs, as a bridge from bar to bar
     let places = made.overhang_places(40.0)?
-    assert places.len() == 1 && places[0].area < 2304.0 - 100.0 && places[0].box.low.z > 17.9
+    assert made.air_starts(40.0)?.len() == 0 && places.len() == 1 && places[0].area < 2304.0 - 100.0 && places[0].box.low.z > 17.9
 }

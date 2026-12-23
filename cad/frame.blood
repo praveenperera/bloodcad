@@ -27,13 +27,15 @@ namespace cad
     /// The balls are too small to cover the ends of the bars at this point. A tenth more than the radius of the
     /// thickest one is enough, or a little more with coarse facets
     SmallBall { point: u64, least: f64 }
+    /// The radius of the balls is not a number or beyond `REACH`
+    BadBall
     /// This point is not in one body with the first one. Join them with bars, or allow several bodies with `apart`
     Apart { point: u64 }
     /// Trimming cut off a piece at this place, so there would be several bodies. Allow that with `apart`
     CutOff { at: V3 }
     /// Trimming left nothing
     Nothing
-    /// The kernel refused to join the bars. Move a point by 0.01 mm or more
+    /// The kernel refused a bar, a ball or a step of joining them. If it says `Tangled`, move a point by 0.01 mm or more
     Shape(ShapeError)
 }
 
@@ -76,7 +78,8 @@ pub fn rod(from: V3, to: V3, radius: f64, tolerance: Tolerance = Tolerance.stand
 
 /// How far a bar leans from upright, in degrees from 0 to 90
 ///
-/// A bar prints without supports if this is at most the limit of the printer for overhangs, often 45 to 50
+/// A bar prints without supports if this is at most the limit of the printer for overhangs, often 45 to 50, and if
+/// its lower end stands on something. One that hangs from its upper end starts in the air, which `air_starts` finds
 pub fn rod_lean(from: V3, to: V3) -> f64 fails { ShapeError } {
     let v = Direction.new(to.minus(from))?.vector()
     std.f64.atan2(std.f64.hypot(v.x, v.y), v.z.abs()) * 180.0 / std.f64.PI
@@ -94,8 +97,11 @@ fails { FrameError } {
         .Err(e) => { fail .Shape(if e is .Shape(own) { own } else { ShapeError.Tangled }) }
     }
     // bars without a common point may still cross, which only the solid shows
-    if !options.apart && !plan.is_linked() { plan.check_joined(made)? }
-    let .Some(room) = options.trim else { return made }
+    let may_be_apart = !options.apart && !plan.is_linked()
+    let .Some(room) = options.trim else {
+        if may_be_apart { plan.check_joined(made)? }
+        return made
+    }
     let trimmed = match (try intersect(made, room)) {
         .Ok(s) => s
         .Err(e) => { fail if e == .Nothing { FrameError.Nothing } else { FrameError.Shape(e) } }
@@ -103,6 +109,7 @@ fails { FrameError } {
     if options.apart { return trimmed }
     let bodies = trimmed.bodies()
     if bodies.len() == 1 { return trimmed }
+    if may_be_apart { plan.check_joined(made)? }
     let least: u64 = 0
     for i in 1..bodies.len() { if bodies[i].volume() < bodies[least].volume() { least = i } }
     let b = bodies[least].bounds()
@@ -192,7 +199,7 @@ fn FramePlan.balls(f: FramePlan, ball: Option<f64>, tolerance: Tolerance) -> Vec
         let flat = std.f64.cos(std.f64.PI / tolerance.facets(ball ?? (FRAME_BALL * r), std.f64.TAU).to_f64())
         let size = ball ?? (FRAME_BALL * r / (flat * flat))
         let least = LEAST_BALL * r / (flat * flat)
-        if !(size >= least && size <= REACH) { fail .SmallBall { point: p, least } }
+        if size < least { fail .SmallBall { point: p, least } }
         out.push(FrameBall { size, inner: size * flat * flat })
     }
     out
@@ -204,6 +211,7 @@ fn FrameBall.covers(b: FrameBall, radius: f64) -> f64 { (b.inner * b.inner - rad
 /// The balls and bars, with those that are close together in space also close in the list. So the joins of
 /// neighbors stay small for as long as they can
 fn FramePlan.pieces(f: FramePlan, ball: Option<f64>, tolerance: Tolerance) -> Vec<Solid> fails { FrameError } {
+    if ball is .Some(size) { if !(size <= REACH) { fail .BadBall } }
     let balls = f.balls(ball, tolerance)?
     let order = BoxTree.new([Bounds { low: p, high: p } for p in f.points]).order
     let rank: Vec<u64> = Vec.filled(order.len(), 0)
