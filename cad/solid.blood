@@ -55,7 +55,10 @@ priv fn compound<K, P: Kind>(k: Kernel, parts: [Shape<K>], step: str) -> Shape<P
 }
 /// Groups shapes without joining them. Use `Shape.any` to mix kinds
 pub fn Kernel.group<K>(k: Kernel, parts: [Shape<K>]) -> Shape<Compound> needs { Native } fails { KernelError } { compound<K, Compound>(k, parts, "group")? }
-/// Groups solids without joining them, for use in boolean operations
+/// Groups solids without joining them, for use in boolean operations. They may overlap
+///
+/// Where they do, `cut` splits the solids it cuts, and `intersect` those of both sets, into pieces that touch.
+/// `fuse` joins them
 pub fn Kernel.gather<K: SolidsLike>(k: Kernel, parts: [Shape<K>]) -> Shape<Solids> needs { Native } fails { KernelError } { compound<K, Solids>(k, parts, "gather")? }
 
 /// The native calls that make or change solids
