@@ -35,6 +35,22 @@ namespace cad
     /// The mouth of a hole lies inside the solid, or the axis runs along the surface there. Put the mouth where
     /// the drill enters
     Buried
+    /// A path bends too tightly for the outline that follows it. All in mm
+    ///
+    /// `along` is the way from the start of the path to the bend. The outline reaches further to the inside of
+    /// the bend than its `radius`. A radius above `least` works, and so does a smaller outline
+    TightBend { along: f64, radius: f64, least: f64 }
+    /// A piece between two corners of a path is too short for the miters at its ends. All in mm
+    ///
+    /// `along` is the way from the start of the path to the middle of the piece. It has to be longer than `least`
+    ShortPiece { along: f64, length: f64, least: f64 }
+    /// What follows a path runs into itself at these two places, in mm from the start of the path
+    MeetsItself { along: f64, other: f64 }
+    /// The outline has no room for this wall, `along` mm from the start of the path
+    NoRoom { along: f64, wall: f64 }
+    /// The wall cannot have this thickness everywhere, as the outline changes too fast `along` mm from the start
+    /// of the path
+    UnevenWall { along: f64, wall: f64 }
 }
 
 /// Turns a refusal of the core into one of this area
