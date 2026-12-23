@@ -10,6 +10,7 @@ const levels = {
   4: "Joints printed in place, changing outlines, blends, lattices and split parts",
   5: "Machines",
   6: "Surfaces that bend in two directions, changing outlines, springs, two materials and parts larger than the bed",
+  7: "Several abilities at once: linkages printed in place, spirals, parts that start from a file, banked paths, rounds that run into each other",
 } as const;
 
 const cell = (text: string) => text.replaceAll("|", "\\|");
@@ -42,7 +43,7 @@ function describe(target: Target): string {
 ${target.ask}
 
 ${target.sizes.map((s) => `- ${s}`).join("\n")}
-
+${target.given ? `\n**Comes with.** ${target.given.map((g) => `[${g.file}](../verify/ladder/given/${g.file}), ${g.what}`).join("; ")}\n` : ""}
 **Placement.** ${target.placement}
 
 **What it does.** ${target.does}
@@ -129,7 +130,7 @@ the request, such as exact glyph shapes on the tag, thread run-outs,
 and gear root fillets.
 `;
 
-const text = [intro, ...([1, 2, 3, 4, 5, 6] as const).flatMap((level) => {
+const text = [intro, ...([1, 2, 3, 4, 5, 6, 7] as const).flatMap((level) => {
   const own = targets.filter((t) => t.level === level);
   return own.length ? [`## Level ${level}. ${levels[level]}\n`, ...own.map(describe)] : [];
 })].join("\n");
