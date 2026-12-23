@@ -4,8 +4,8 @@ namespace cad
 ///
 /// Growing rounds outer edges and shrinking rounds inner ones, so every point of the new surface has the
 /// same distance to the old one. Fails with `TooLarge` when nothing would be left, and with
-/// `NoExactWall` where it cannot be built from the old faces. That error names `any_offset`, which can. A distance of 0
-/// changes nothing
+/// `NoExactWall` where it cannot be built from the old faces. That error names the call to use instead, `any_offset`.
+/// A distance of 0 changes nothing
 pub fn offset(s: Solid, distance: f64, tolerance: Tolerance = Tolerance.standard()) -> Solid fails { FeatureError } {
     if is_off(distance) { return s.clone() }
     let grows = distance > 0.0

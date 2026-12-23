@@ -108,8 +108,9 @@ test "a refused wall names the place, how far off it is, and the call that build
 test "a refusal says whether the wall is uneven, comes out beside an open face, or does not join" {
     let b = box(10.0, 10.0, 10.0, .Center(ORIGIN))?
     let grown = Layer { instead: .Some(.Offset(1.0)), ..Layer.checked(b, every_face(b), 1.0, 1.0, Tolerance.standard())? }
-    let uneven = box(12.5, 10.0, 10.0, .Center(v3(0.25, 0.0, 0.0)))?
-    assert uneven_at(try grown.holds(uneven)) is .Some(p) && near(p.place.x, 6.5, 1e-9) && near(p.by, 0.5, 1e-9) && p.instead == .Offset(1.0)
+    // worst at a corner, which would have to be round
+    let uneven = box(12.5, 12.0, 12.0, .Center(v3(0.25, 0.0, 0.0)))?
+    assert uneven_at(try grown.holds(uneven)) is .Some(p) && near(p.place.x, 6.5, 1e-9) && near(p.by, std.f64.sqrt(4.25) - 1.0, 1e-9) && p.instead == .Offset(1.0)
     // farther away than the proof looks at first
     let far = box(12.0, 10.0, 10.0, .Center(v3(20.0, 0.0, 0.0)))?
     assert uneven_at(try grown.holds(far)) is .Some(p) && near(p.place.x, 26.0, 1e-9) && near(p.by, 20.0, 1e-9)
@@ -139,4 +140,14 @@ fn jagged_pipe(n: u64) -> Solid fails { ShapeError } {
         for k in [0u64, b, a, 1, a + 1, b + 1, a, b, b + 1, a, b + 1, a + 1] { corners.push(k) }
     }
     Solid.from_triangles(points, corners)?
+}
+
+test "a wall with facets that sag between right corners comes from the grid" {
+    provide { std.tasks.PoolTasks } {
+        let s = jagged_pipe(12)?
+        let ends = s.faces_at([ORIGIN, v3(0.0, 0.0, 40.0)])?
+        assert uneven_at(try shell(s, ends, 4.0)) is .Some(p) && p.by < -0.05 && p.instead == .Shell(4.0)
+        let made = any_shell(s, ends, 4.0)?
+        assert made.way is .Grid { error, .. } && error < 1.0 && sound(made.solid)
+    }
 }

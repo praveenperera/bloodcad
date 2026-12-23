@@ -67,7 +67,7 @@ fn GridLayer.side(l: GridLayer) -> f64 { if l == .Around || l == .Grown { 1.0 } 
 
 /// Hollows any solid out, also where `shell` refuses
 ///
-/// Goes the way of `shell` first. Where that fails with `TooLarge` or `Tangled`, could take a minute, or makes a solid
+/// Goes the way of `shell` first. Where that fails with `NoExactWall`, could take a minute, or makes a solid
 /// that no file can hold, the hollow comes from a grid, and everything outside stays exact. `Walled.way` says which
 /// one it was
 ///

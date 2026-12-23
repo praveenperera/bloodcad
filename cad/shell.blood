@@ -4,7 +4,7 @@ namespace cad
 ///
 /// The `open` faces get no wall, so the hollow opens there. Fails with `TooLarge` when the wall leaves
 /// no hollow, and with `NoExactWall` where it cannot be built from the old faces. That error
-/// names `any_shell`, which can, with its size
+/// names the call to use instead, `any_shell`, with its size
 pub fn shell(s: Solid, open: ChosenFaces, thickness: f64, tolerance: Tolerance = Tolerance.standard()) -> Solid
 fails { FeatureError } {
     let kept: Vec<bool> = Vec.filled(s.triangle_count(), true)

@@ -105,7 +105,8 @@ test "a hollow far from every covered face is no proof of an even wall" {
     let kept = every_face(b)
     for t in sides_facing(b, UP)?.triangles_on(b)? { kept[t] = false }
     let l = Layer { instead: .Some(.Shell(1.0)), ..Layer.checked(b, kept, -1.0, 1.0, Tolerance.standard())? }
-    assert (try l.holds(box(2.0, 2.0, 2.0, .Center(ORIGIN))?)) is .Err(.NoExactWall { why: .Uneven { by, .. }, .. }) && near(by, 8.0, 1e-9)
+    // the middle of its top is 10 mm from the sides
+    assert (try l.holds(box(2.0, 2.0, 2.0, .Center(ORIGIN))?)) is .Err(.NoExactWall { why: .Uneven { by, .. }, .. }) && near(by, 9.0, 1e-9)
 }
 
 test "a refusal measures to the nearest covered face" {
@@ -132,4 +133,24 @@ test "the wall of a free vase stays even at a rim that leans in" {
     let p = l.plan()
     assert !l.tight(p).contains(true)
     for h in 0..3 * l.kept.len() { if l.kept[h / 3] { assert p.far[p.place[h]].len() < 3.05 } }
+}
+
+test "a wall that is cut off square to a face over an open step is refused" {
+    let part = extrude(Profile.new(Loop.polygon([v2(0.0, 0.0), v2(40.0, 0.0), v2(40.0, 15.0), v2(20.0, 15.0), v2(30.0, 35.0), v2(0.0, 35.0)])?)?, 30.0)?
+    let kept = every_face(part)
+    for t in part.faces_at([v3(30.0, 15.0, 15.0)])?.triangles_on(part)? { kept[t] = false }
+    let l = Layer { instead: .Some(.Shell(3.0)), ..Layer.checked(part, kept, -1.0, 3.0, Tolerance.standard())? }
+    // 3 mm behind the foot of the leaning face, square to it and level with the step
+    let (square, level) = (v2(20.0 - 6.0 / std.f64.sqrt(5.0), 15.0 + 3.0 / std.f64.sqrt(5.0)), v2(20.0 - 1.5 * std.f64.sqrt(5.0), 15.0))
+    let high = v2(level.x + 8.5, 32.0)
+    let right = extrude(Profile.new(Loop.polygon([v2(3.0, 3.0), v2(37.0, 3.0), v2(37.0, 15.0), level, high, v2(3.0, 32.0)])?)?, 24.0)?.moved(Affine.shift(v3(0.0, 0.0, 3.0)))?
+    l.holds(right)?
+    let wrong = extrude(Profile.new(Loop.polygon([v2(3.0, 3.0), v2(37.0, 3.0), v2(37.0, 15.0), v2(20.0, 15.0), square, high, v2(3.0, 32.0)])?)?, 24.0)?.moved(Affine.shift(v3(0.0, 0.0, 3.0)))?
+    assert (try l.holds(wrong)) is .Err(.NoExactWall { why: .Uneven { by, .. }, .. }) && by < -1.0
+}
+
+test "a refusal names no grid where none is fine enough" {
+    let large = box(250.0, 250.0, 250.0)?
+    assert Layer.checked(large, every_face(large), -1.0, 0.4, Tolerance.standard())?.on_grid(.Wall) == .Some(.Thicker)
+    assert Layer.checked(large, every_face(large), -1.0, 2.0, Tolerance.standard())?.on_grid(.Wall) == .Some(.Hollow(2.0))
 }
