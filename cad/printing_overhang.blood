@@ -97,13 +97,19 @@ pub fn Solid.held_from_bed(s: Solid, degrees: f64) -> Vec<(u64, V3)> fails { Sha
 /// What is straight below a face: the mean height of the room, and the share of the face with the part below it
 @derive(Copy) struct Below { gap: f64, itself: f64 }
 
-/// A face in the list of a cell, with the heights that it lies between and the box around it as seen from above, which
-/// has `BORDER_ROOM` on all sides
+/// A face in the list of a cell, with the heights that it lies between and a box around all places that it covers
 @derive(Copy) struct Landing { triangle: u64, low: f64, high: f64, around: Bounds2 }
 
-/// How far a place can lie beside a face that still covers it, in mm. At the tip of a thin face, `ON_BORDER` reaches farther
-/// than along its sides
-const BORDER_ROOM: f64 = 1e-3
+/// A box around all places that a face with this box covers, seen from above. `turn` is twice its area from there
+///
+/// At a tip, `ON_BORDER` reaches farther than along the sides, and the more so the smaller the angle is
+fn covered_box(box: Bounds, turn: f64) -> Bounds2 {
+    // where two sides meet that both moved out: no farther than the way that one moved, times the length of the other,
+    // over the area between them
+    let long = box.high.x - box.low.x + box.high.y - box.low.y
+    let room = 2.0 * ON_BORDER * long * long / turn.abs() + ON_BORDER
+    Bounds2 { low: v2(box.low.x - room, box.low.y - room), high: v2(box.high.x + room, box.high.y + room) }
+}
 
 /// The faces that look up, or those that look down, by the cells of a grid seen from above
 ///
@@ -179,7 +185,7 @@ fn SupportGrid.facing(s: Solid, way: f64) -> SupportGrid {
         let face = s.triangle(t)
         let box = Bounds.of(face)
         let (low, high) = (box.low.z, box.high.z)
-        let around = Bounds2 { low: v2(box.low.x - BORDER_ROOM, box.low.y - BORDER_ROOM), high: v2(box.high.x + BORDER_ROOM, box.high.y + BORDER_ROOM) }
+        let around = covered_box(box, s.normal(t).z)
         for c in g.cells_under(face, box) {
             found.push((c, Landing { triangle: t, low, high, around }))
             g.first[c + 1] += 1
