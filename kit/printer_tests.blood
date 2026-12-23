@@ -59,7 +59,7 @@ test "a broken profile is refused with the place of the fault" {
     for (inside, message) in [
         ("\"fits_mm\": {\"tight\": 0.1}", "it has \"fits_mm.tight\", which is no part of a printer profile"),
         ("\"fits_mm\": {\"snug\": 0.25}", "the gap for sliding, 0.2 mm, is smaller than for snug, 0.25 mm. Give all four fits"),
-        ("\"fits_mm\": {\"snug\": 0}", "\"fits_mm.snug\" is 0, outside its range from 0.01 to 2 mm"),
+        ("\"fits_mm\": {\"snug\": 0}", "\"fits_mm.snug\" is 0, outside its range from 0.03 to 2 mm"),
         ("\"hole_allowance_mm\": \"0.2\"", "\"hole_allowance_mm\" is not a number"),
         ("\"bed_mm\": {\"width\": 25.6, \"width\": 256}", "\"bed_mm\" has \"width\" twice"),
         ("\"bed_mm\": 256", "\"bed_mm\" is not an object in braces"),
@@ -118,6 +118,23 @@ test "pressed parts may overlap as far as the model says, and no deeper" {
 
 /// The volume that the relief of 0.15 mm takes from a first layer of 0.2 mm
 fn taken(s: cad.Solid) -> f64 fails { Error, cad.ShapeError } { s.volume() - relieved("thing", s, 0.2, 0.15)?.volume() }
+
+test "every gap that a profile may have can be checked" {
+    let d = Design.new(Printer.parse("{\"format\": \"kit-printer\", \"version\": 1, \"fits_mm\": {\"snug\": 0.03}}")?)
+    let a = d.part("a", cad.box(10.0, 10.0, 10.0)?)?
+    let b = d.part("b", cad.box(10.0, 10.0, 10.0, .Corner(cad.v3(10.03, 0.0, 0.0)))?)?
+    d.clearance(a, b, .Snug)?
+    provide { std.tasks.PoolTasks } { assert found(d)?.is_empty() }
+}
+
+test "the picture of a part with relief marks what the check counts" {
+    let d = Design.new(Printer.unmeasured())
+    // the ceiling of the recess is as high as the step of the first layer
+    let recess = cad.box(20.0, 20.0, 1.0, .Center(cad.v3(0.0, 0.0, -0.3)))?
+    let _ = d.part("a", cad.cut(cad.box(40.0, 40.0, 10.0, .Center(cad.v3(0.0, 0.0, 5.0)))?, recess)?, .{ relief: .By(0.15) })?
+    assert (d.pieces[0].on_bed(cad.Affine.identity())?.painted(.Overhang) - 400.0).abs() < 1e-6
+    provide { std.tasks.PoolTasks } { assert is_fault(found(d)?[0], .Overhang, .Warned, 400.0) }
+}
 
 test "relief narrows only the first layer, around holes and corners too" {
     let base = cad.box(20.0, 10.0, 5.0)?

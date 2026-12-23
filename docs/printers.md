@@ -66,6 +66,9 @@ layer is not in the way.
 | `hole_allowance_mm` | The smallest round hole that the rod goes through without force |
 | `relief_mm` | Find the tightest slot that the numbered end of `foot-0` goes into by hand. Then try the other end of each foot in it. The smallest number whose bed end goes in too. It may be 0 |
 
+`snug` must be at least 0.03 mm, and the looser two at least as much, because a check of a gap allows 0.02 mm of error.
+Write 0.03 if you find a tighter one.
+
 Divide each number by 100. A slot with "15" is 0.15 mm wider than the key on each side, and a hole with "15" is
 0.15 mm wider than the rod across. The hole
 allowance only makes a hole as wide as you asked for. The gap of the fit comes on top of it.

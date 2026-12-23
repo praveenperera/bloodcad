@@ -229,7 +229,8 @@ twice, call `part` twice with the same solid, two ids, and a `place` for each. T
 changes the other. A mirrored part is a new solid: `solid.moved(cad.Affine.mirror(plane))`.
 
 Parts spread over as few plates as the program finds, with 5 mm between them. They keep the order of the model, and
-turn by 90 degrees or trade places only when that saves a plate. It is a good layout, not always the best one, and it
+turn by 90 degrees or trade places only when that saves a plate. So the last part of a model is the last one in the files
+too, unless an earlier plate takes it and that saves one. It is a good layout, not always the best one, and it
 sees every part as a rectangle.
 `kit.Design.new(printer)` takes the printer that `build` gets, with its bed. A bed of another size goes into the
 [printer profile](printers.md).
@@ -274,7 +275,7 @@ than the number says. It says nothing about the force that you need, or whether 
 
 `relief: .ByPrinter` in the options of a part makes its first layer narrower, since it spreads on the bed. The step goes
 around the outline and around every hole. The fits are measured after that, and a place that is too narrow for it is
-refused. Leave it out if your slicer does the same.
+refused. Leave it out if your slicer does the same. The pictures leave the step out, since it is too small to see.
 
 ## Checks
 
@@ -371,11 +372,14 @@ file names in each.
   name of its file and its place in the list, so another order would give a part the settings of another one. `export`
   refuses it for a folder with an earlier version. `part-order.json` remembers every part that the folder ever had,
   since a project that you saved long ago still has the settings of a part that is gone.
-- Add new parts last. The same goes for a part that a switch turns on.
-- An export into the same folder keeps every part on its plate as long as it fits there, also when fewer plates would do.
-  When the parts no longer fit that way, it is refused. Then write to another folder.
-- The places on a plate change when a part gets another size. Give every part on the plate a `spot` if they must stay
-  where they are.
+- Add new parts last. They go on the last plate, or on a new one behind it. The same goes for a part that a switch turns
+  on. Give it a `plate` behind all others if the files must stay in order without it, also when it could fill a gap on
+  an earlier plate.
+- An export into the same folder keeps every part where it was while it has room there, also when another layout would
+  need fewer plates. A part that has grown too much finds another place on its plate, and if there is none, the plates are
+  laid out again with the same parts on each. When a plate cannot hold its parts any more, the export is refused. Then
+  write to another folder.
+- Give a part a `spot` if it must stay in its place whatever happens to the others.
 - `export` deletes nothing. The file of a part that is gone stays in `parts/`, and `export` lists it as left over from
   an earlier run. Do not print it. The projects and `parts.json` no longer have the part.
 - Keep the origin of a part in the same place on it, since that is where a reload puts it.

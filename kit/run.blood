@@ -70,7 +70,7 @@ fn export(id: str, all: [Made], folder: str) needs { std.sys.Stdio, std.sys.Fs, 
     for m in all {
         let .Good { project, .. } = m.verdict else { fail problem(.BadModel, id, "it did not pass its checks") }
         let to = folder_of(folder, m.variant)
-        let order = check_order(to, project)?
+        let order = check_order(to, listed(m.pieces))?
         let out = files(id, m, project) catch {
             Error { kind, subject, reason } => fail Error { kind, subject, reason }
             print.Error { kind, subject, reason } => fail from_print(print.Error { kind, subject, reason })
@@ -106,7 +106,9 @@ fn files(id: str, m: Made, project: print.Project) -> Vec<print.File> needs { st
 /// The file that remembers every part that a folder ever had, also those that a later version left out
 const ORDER: str = "part-order.json"
 
-@derive(std.Json, Eq) struct OrderedPart { id: str, plate: u64 }
+/// `place` is where the origin of the part lies on the plate, and is missing when only parts.json tells the plates
+@derive(std.Json) struct OrderedPart { id: str, plate: u64, place: Option<Place> }
+@derive(Copy, std.Json) struct Place { turn: f64, x: f64, y: f64 }
 @derive(std.Json) struct Order { format: str, version: u64, parts: Vec<OrderedPart> }
 
 fn Order.of(move parts: Vec<OrderedPart>) -> Order { Order { format: "kit-part-order", version: 1, parts } }
@@ -120,17 +122,14 @@ fn Order.list(o: Order) -> str { std.text.join(["${p.id} (plate ${p.plate})" for
 ///
 /// OrcaSlicer reloads a part by the name of its file and its place in the list. With another order, a part
 /// would silently get the settings of another one, also when that one is long gone from the files
-fn check_order(folder: str, project: print.Project) -> Order needs { std.sys.Fs } fails { Error } {
-    let now: Vec<OrderedPart> = []
-    let plates = project.plates()
-    for i in 0..plates.len() { for part in plates[i].parts() { now.push(OrderedPart { id: part.id(), plate: i + 1 }) } }
+fn check_order(folder: str, move now: Vec<OrderedPart>) -> Order needs { std.sys.Fs } fails { Error } {
     let now = Order.of(now)
     let before = earlier_order(folder)?
-    for i in 0..std.num.min(before.parts.len(), now.parts.len()) {
-        if before.parts[i] == now.parts[i] { continue }
+    if !goes_with(before.parts, now.parts) {
         fail problem(.OrderChanged, folder, "its files have or had ${before.list()}, and this version lists ${now.list()}. OrcaSlicer would give a part the settings of another one after a reload. Keep the order and add new parts at the end, or write to another folder")
     }
-    if before.parts.len() > now.parts.len() { before } else { now }
+    for i in now.parts.len()..before.parts.len() { now.parts.push(before.parts[i].clone()) }
+    now
 }
 
 // the fields of parts.json that say where a part is
@@ -140,12 +139,17 @@ fn check_order(folder: str, project: print.Project) -> Order needs { std.sys.Fs 
 /// Empty for a new folder. A folder from another program has only parts.json
 fn earlier_order(folder: str) -> Order needs { std.sys.Fs } fails { Error } {
     if read_if_there("$folder/$ORDER")? is .Some(text) {
-        return std.json.decode<Order>(text) catch { std.json.Bad { .. } => fail not_a_list("$folder/$ORDER") }
+        let order = std.json.decode<Order>(text) catch { std.json.Bad { .. } => fail not_a_list("$folder/$ORDER") }
+        for p in order.parts {
+            let placed = if p.place is .Some(at) { (at.turn == 0.0 || at.turn == 90.0) && at.x.abs() <= cad.REACH && at.y.abs() <= cad.REACH } else { true }
+            if !placed || p.plate < 1 || p.plate > print.MAX_PLATES { fail not_a_list("$folder/$ORDER") }
+        }
+        return order
     }
     let .Some(text) = read_if_there("$folder/parts.json")? else { return Order.of([]) }
     let earlier = std.json.decode<Earlier>(text) catch { std.json.Bad { .. } => fail not_a_list("$folder/parts.json") }
     let parts: Vec<OrderedPart> = []
-    for p in earlier.plates { for id in p.parts { parts.push(OrderedPart { id: id.clone(), plate: p.number }) } }
+    for p in earlier.plates { for id in p.parts { parts.push(OrderedPart { id: id.clone(), plate: p.number, place: .None }) } }
     Order.of(parts)
 }
 fn not_a_list(path: str) -> Error {

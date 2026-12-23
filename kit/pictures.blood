@@ -34,14 +34,14 @@ fn Scene.draw(s: Scene, m: Made, project: print.Project) -> (str, Vec<u8>) fails
         }
         .Plate(i) => {
             let parts: Vec<view.Part> = []
-            for l in m.pieces { if l.spot.plate == i + 1 { parts.push(l.piece.on_bed(m.printer, l.spot.map())?) } }
+            for l in m.pieces { if l.spot.plate == i + 1 { parts.push(l.piece.on_bed(l.spot.map())?) } }
             let size = m.printer.bed().size()
             let views: Vec<view.View> = [.Top, .Corner]
             ("plate-${i + 1}", view.Sheet.new("${project.id()}, plate ${i + 1} of ${project.plates().len()}", parts).with_views(views).on_bed(view.Bed.new(size.x, size.y)))
         }
         .Single(i) => {
             let p = m.pieces[i].piece
-            ("parts/${p.id}", view.Sheet.new("${p.id}, the way it prints", [p.on_bed(m.printer, cad.Affine.identity())?]))
+            ("parts/${p.id}", view.Sheet.new("${p.id}, the way it prints", [p.on_bed(cad.Affine.identity())?]))
         }
     }
     let drawing = sheet.draw() catch { e => fail problem(.NoShape, project.id(), "its picture cannot be drawn: view.$e") }
@@ -51,10 +51,13 @@ fn Scene.draw(s: Scene, m: Made, project: print.Project) -> (str, Vec<u8>) fails
 /// The check counts the angle from level, and a picture counts it from upright
 const HANGING: f64 = 90.0 - OVERHANG_DEGREES
 
-/// The part as it prints, with the overhangs that the check counts. The step around the first layer is none
-fn Piece.on_bed(p: Piece, printer: Printer, by: cad.Affine) -> view.Part fails { Error } {
-    let part = p.drawn(p.lying, by)?
-    part.with_overhangs(HANGING, if p.relief.is_some() { printer.first_layer().0 } else { 0.0 })
+/// The part the way it prints, with the overhangs that the check counts
+///
+/// It is drawn without the relief of its first layer. The step is too small to see, and as an edge that faces down it
+/// would look like an overhang
+fn Piece.on_bed(p: Piece, by: cad.Affine) -> view.Part fails { Error } {
+    let part = p.drawn(p.whole, by)?
+    part.with_overhangs(HANGING)
 }
 
 fn Piece.drawn(p: Piece, s: cad.Solid, by: cad.Affine) -> view.Part fails { Error } {

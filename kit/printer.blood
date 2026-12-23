@@ -101,6 +101,10 @@ fn Printer.values(p: Printer) -> Vec<(str, f64)> {
 
 fn Printer.read(path: str) -> Printer needs { std.sys.Fs } fails { Error } { profile(path, read_small(path)?)? }
 
+/// The smallest gap for a part that goes in by hand. A check of a clearance allows 0.02 mm of error, and has to tell
+/// the gap from none
+const LEAST_GAP: f64 = 0.03
+
 fn profile(path: str, bytes: [u8]) -> Printer fails { Error } {
     let p = Printer.unmeasured()
     let known = false
@@ -132,7 +136,7 @@ fn profile(path: str, bytes: [u8]) -> Printer fails { Error } {
                 let place: Option<u64> = .None
                 for i in 0..4u64 { if FITS[i].name() == name { place = .Some(i) } }
                 let .Some(i) = place else { fail stray(path, "fits_mm.$name") }
-                p.gaps[i] = p.take(path, "fits_mm.$name", value, if i == 0 { -0.5 } else { 0.01 }, 2.0)?
+                p.gaps[i] = p.take(path, "fits_mm.$name", value, if i == 0 { -0.5 } else { LEAST_GAP }, 2.0)?
             } }
             "hole_allowance_mm" => p.hole = p.take(path, key, value, -1.0, 2.0)?
             "first_layer" => { for (name, value) in fields(path, "\"first_layer\"", value)? {
