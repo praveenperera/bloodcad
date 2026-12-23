@@ -41,8 +41,8 @@ fn off_the_ball(made: Solid, p: Solid, q: Solid, radius: f64) -> f64 {
 }
 
 /// A pipe along x and an arm that leans over by some degrees from upright
-fn leaning(pipe: f64, arm: f64, degrees: f64) -> (Solid, Solid) fails { ShapeError } {
-    (cylinder(pipe / 2.0, 320.0, .{ centered: true, axis: X_AXIS })?, cylinder(arm / 2.0, 140.0)?.moved(Affine.turn(degrees, Axis { through: ORIGIN, direction: Y_AXIS }))?)
+fn leaning(pipe: f64, arm: f64, degrees: f64, t: Tolerance = Tolerance.standard()) -> (Solid, Solid) fails { ShapeError } {
+    (cylinder(pipe / 2.0, 320.0, .{ centered: true, axis: X_AXIS, tolerance: t })?, cylinder(arm / 2.0, 140.0, .{ tolerance: t })?.moved(Affine.turn(degrees, Axis { through: ORIGIN, direction: Y_AXIS }))?)
 }
 
 /// Rounds the crotch between two solids
@@ -96,4 +96,16 @@ test "rounds around leaning arms are those of a rolling ball" {
 test "rounds around arms that lie low are those of a rolling ball" {
     let (made, wrong) = rolled_arms(9, 6, 40.0, 60.0)?
     assert wrong == "" && made >= 5
+}
+
+test "a round between coarse facets is right as far as they are" {
+    // facets of 20 degrees that stand off the pipe and the arm by up to 0.1 mm move the ball as much
+    let (pipe, arm) = leaning(24.0, 18.0, 45.0, Tolerance.new(0.1, 20.0)?)?
+    for r in [2.0f64, 3.0, 4.0] {
+        let made = rounded_crotch(pipe, arm, r)?
+        assert sound(made) && off_the_ball(made, pipe, arm, r) < 0.13
+    }
+    // with fine facets the same radius is wrong by more than they stand off
+    let (pipe, arm) = leaning(24.0, 18.0, 45.0)?
+    assert declined(try rounded_crotch(pipe, arm, 4.0)) == .Some(.TooLarge)
 }
