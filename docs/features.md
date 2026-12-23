@@ -102,14 +102,18 @@ fn plate() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
 ## Accuracy
 
 Curves become facets within the tolerance, 0.01 mm and turns of 8 degrees by default.
-`cad.Tolerance.new(0.002, 4.0)?` is finer. Nearly every call that makes a curve takes one as its last
+`cad.Tolerance.new(0.002, 4.0)?` is finer. The first number may be 0.00002 to 10 mm, the second 0.1 to 90 degrees, and
+others fail with `BadTolerance`. Nearly every call that makes a curve takes a tolerance as its last
 argument or in its options, so give the same one to all steps. Files get a few times larger.
+
+**For a size that has to be exact**, use a finer tolerance and keep the numbers as they are. **For a wall that must not get
+thinner than a minimum**, ask for 0.02 mm more and check it with `thinnest_wall`. That changes the size, so do it only there.
 
 A curved wall can come out slightly thinner than asked, since the facets of its outside lie
 inside of the curve. A tube cut from two cylinders lost up to 0.0096 mm with the default and
 0.0019 mm with `Tolerance.new(0.002, 4.0)`. `shell` measures from the facets, and boxes with
 rounded edges lost less than 0.001 mm. After `fillet` and `shell` on another shape, 0.018 mm
-was seen. When a wall is a minimum, ask for 0.02 mm more and check it with `thinnest_wall`.
+was seen.
 
 A step that starts from facets follows those facets, not the curve they stand for, so
 the errors add up. After a `fillet` and a `shell` the inside can be 0.01 mm off from the

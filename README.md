@@ -142,6 +142,7 @@ To read 3MF, SVG or PNG files, add `bloodcad/files` in the same way and run
 | `examples/label/` | A raised and an engraved sign that a 0.4 mm nozzle can draw |
 | `examples/measure/` | Size, volume, thinnest wall and narrowest gap of an STL file |
 | `examples/knob/` | A knob with a diamond grip and a name around it |
+| `examples/facts/` | Compares an exported part with the numbers of a request |
 | `fonts/inter/` | A small font for the examples and the tests, under its own license |
 | `docs/agents.md` | Guide for agents: set up, first part, way of working, refusals |
 | `docs/models.md` | How to make a model |

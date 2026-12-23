@@ -58,7 +58,8 @@ impl kit.Model for Sizes {
 }
 
 layer Build: kit.Builder {
-    fn build(chosen: kit.Chosen, printer: kit.Printer) -> kit.Design fails { kit.Error, cad.ShapeError } {
+    fn build(chosen: kit.Chosen, printer: kit.Printer) -> kit.Design
+        fails { kit.Error, cad.ShapeError, cad.DrawingError, cad.FeatureError } {
         let s = chosen.read<Sizes>()?
         // room for the bit to slide, and a little more because holes print too small
         let across = printer.hole(s.bit + 2.0 * printer.gap(.Sliding))
@@ -84,6 +85,12 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std
 }
 ```
 
+- `fails` lists every kind of error that a step may have, and one that never comes does no harm: `cad.DrawingError` is
+  for drawings that are combined, `cad.FeatureError` for `drill`, `fillet`, `shell`, `cut_all`, `join_all` and the rest of
+  [features.md](features.md).
+- A dimension may have dashes in its name, such as `"wall-thickness"`, and no underscores.
+- `about` is what the person reads in the output, so write your own.
+
 Build it, check it, and write the files with their pictures:
 
 ```sh
@@ -101,8 +108,8 @@ bitstand
 
 Give the person `out/bitstand/bitstand.3mf` for OrcaSlicer. A new size needs no new
 build. Build one program at a time, since two builds in one workspace cancel each
-other. The first build takes 3 to 15 seconds, depending on how busy the machine is, and
-later ones 1 to 3. `blood test` takes about 5.
+other. The first build takes about 11 seconds of processor time and later ones about 2, the first `blood test` about 15. On
+a busy machine you wait several times as long, so give a command two minutes before you call it stuck.
 
 ## Way of working
 
@@ -127,14 +134,18 @@ later ones 1 to 3. `blood test` takes about 5.
 5. **Compare the numbers.** `check` prints the size, the volume and the thinnest wall of
    each part. Work out all three by hand, at least roughly. A volume that is off by the
    size of a hole means that the hole is missing. A circle of 90 mm may show as 89.9956 mm
-   and sit 0.002 mm off center, since its flat pieces miss the outermost points. A test at the end of `main.blood` keeps
-   what matters. `made.solid("stand")?` is a whole part to measure:
+   and sit 0.002 mm off center, since its flat pieces miss the outermost points. Flat sides or grooves around a part make
+   the outer size smaller than the circle that you started from.
+
+   A test at the end of `main.blood` keeps what matters. `made.solid("stand")?` is a whole part to measure, and
+   `kit.faults` lists what is wrong with a set of sizes, for a size that has to be refused:
 
    ```blood
    test "no wall is thinner than the space around a hole" {
        provide { std.tasks.PoolTasks, Build } {
            let stand = kit.make<Sizes>(["space=1.2"])?.parts()[0].clone()
            assert stand.wall is .Some(wall) && (wall.size - 1.2).abs() < 0.02
+           assert dbg(kit.faults<Sizes>(["bits=13"])).len() == 1
        }
    }
    ```
@@ -143,7 +154,9 @@ later ones 1 to 3. `blood test` takes about 5.
    blood test bitstand
    ```
 
-   Exported files, distances, and whether a gap is even on all sides:
+   [models.md](models.md#test) says how to test more sizes, and how to see the error behind `returned error unknown`.
+
+   To compare an exported file with the request in numbers, copy `examples/facts`:
    [recipes.md](recipes.md#measure-a-part).
 6. **Look at the pictures.** `export` writes the finished object, each plate and each
    part with a cut, here into `out/bitstand/pictures/`. Check each feature of the
@@ -171,8 +184,8 @@ These places cost the most tries:
 - A tool that cuts has to stick out of the solid, and solids that you join have to
   overlap. Faces that only meet leave skins or separate bodies.
 - Model each part where it goes in the finished object. The option `print` turns it for the
-  printer. The files in `parts/` lie the way they print, `assembly.3mf` shows them
-  together.
+  printer. The files in `parts/` lie the way they print, those in `assembled/` where you
+  modeled them.
 - To draw a part from the side, use a plane. Sketch x and y follow the letters of its
   name, but `.Xz` grows toward -y. `.Front` is not the front of the part: `blood show cad.PlaneName`.
 
@@ -184,10 +197,11 @@ fn wedge() -> cad.Solid fails { cad.ShapeError } {
 }
 ```
 
-- Each step fails with an error of its kind: solids with `cad.ShapeError`, calls that combine
-  drawings with `cad.DrawingError`, rounded edges, shells and the rest of
-  [features.md](features.md) with `cad.FeatureError`. A plain `?` hands all of them on. Name each
-  kind after `fails`, in your function and in `build`. The compiler says which one is missing:
+- `solid.bounds()` has the corners `low` and `high`, and `size()`. There is no `min` or `max`.
+- A list that grows is a `Vec`: `let holes: Vec<cad.Solid> = []`, then `holes.push(...)`. Without the type, a list keeps the
+  length that it starts with.
+- A plain `?` hands on errors of every kind that stands after `fails`, in your function and in `build`. The compiler says
+  which one is missing:
 
 ```blood
 /// A hanger with a keyhole for the head of a screw
@@ -230,7 +244,7 @@ with a star, the rest is up to you.
 | --- | --- |
 | Walls | At least 0.8 mm, which is two lines. 1.2 mm or more if they carry a load |
 | Floors and lids | At least 0.8 mm |
-| Overhangs * | Up to 50° from upright prints without supports, and so do ledges up to 1 mm wide, short bridges, and round holes on their side up to about 8 mm, although `check` warns about them: [recipes.md](recipes.md#is-this-overhang-fine). Else turn the part, or bevel the underside at 45° |
+| Overhangs * | Up to 50° from upright prints without supports, and so do ledges up to 1 mm wide, short bridges, round holes on their side up to about 8 mm, and rounded edges on the bed, although `check` warns about them: [recipes.md](recipes.md#is-this-overhang-fine). Else turn the part, or bevel the underside at 45° |
 | Gaps between parts * | `printer.gap(.Sliding)` and other fits give the size, and `clearance` checks it. When the person gives a number, use that and check it with `.Gap(0.2)`: [models.md](models.md#fits) |
 | Round holes | Come out a little small. `printer.hole(8.0)` gives the size to model for an upright hole of 8 mm |
 | Letters | Strokes and gaps of at least 0.4 mm: [text.md](text.md#sizes) |
@@ -245,7 +259,9 @@ values go into a file for `--printer`: [printers.md](printers.md).
 | Task | Open |
 | --- | --- |
 | Dimensions, also text and choices, several parts, fits, plates, variants, the report as JSON | [models.md](models.md) |
-| Many holes in one cut, round parts, a countersunk screw hole, measuring an STL file, showing a number, judging an overhang | [recipes.md](recipes.md) |
+| Many holes in one cut, a honeycomb, slots, round parts, a bevel on one end, a countersunk screw hole, exact sizes, showing a number, judging an overhang | [recipes.md](recipes.md) |
+| A program that compares an exported part with the numbers of the request | `examples/facts/`, [recipes.md](recipes.md#measure-a-part) |
+| Tests, and sizes that have to be refused | [models.md](models.md#test) |
 | Fits, holes and the bed of the person's own printer | [printers.md](printers.md) |
 | Outlines with arcs, holes, offsets, rounded corners, patterns | [drawings.md](drawings.md) |
 | Rounded and beveled edges, hollow parts, holes for screws, threads, sweeps, lofts, patterns | [features.md](features.md) |
@@ -257,7 +273,7 @@ values go into a file for `--printer`: [printers.md](printers.md).
 | Gears, racks and worms, mates that place parts, and parts that move | [mechanisms.md](mechanisms.md), `examples/bassinet/` |
 | Logos and parts from SVG, DXF, STL, OBJ or 3MF files | [README](../README.md#print) |
 | Pictures: other sides, cuts, zoom, marks | [pictures.md](pictures.md) |
-| What is in the exported folder | [printing.md](printing.md) |
+| What is in the exported folder, also STL files of the parts in their finished places | [printing.md](printing.md) |
 | A changed part in a project that is already set up in OrcaSlicer | [orcaslicer.md](orcaslicer.md) |
 | How far to trust a result | [kernel.md](kernel.md) |
 | Whether something works at all | [parity.md](parity.md) |
@@ -300,6 +316,8 @@ A refused step or a failed check writes no file. Do not work around it by droppi
 | `the model needs this file, and it does not exist` | `folder` in `impl kit.Model` is a path from where you run the program. Run it from the folder of the repository |
 | `propagate it with expr? (adding fails { cad.X } to the signature)` | Add `cad.X` after `fails`, also in `build` |
 | `this call needs kit.Builder` | Name your layer beside `std.tasks.PoolTasks`: `provide { std.tasks.PoolTasks, Build }` |
+| `returned error unknown (tag N)` in a test | A `?` in the test failed. [models.md](models.md#test) says how to see with what |
+| `no method .push on [cad.Solid; 1]` | The list has a fixed length. Give it a type: `let parts: Vec<cad.Solid> = [first]` |
 | `rejected type_mismatch: build` | `build` takes `chosen: kit.Chosen, printer: kit.Printer`, and after its `fails` stand only errors that `blood show kit.Builder` lists |
 | `untyped_literal: the float literal has no type` | A bare number needs its type: `let width = 0.0f64`. In a list, the first one is enough: `[(-0.5f64, 1.0f64), (0.5, 2.0)]`, `[0.0f64, 10.0]` |
 | `a place this arm binds is used as a value but never raised` | `catch { e => ... }` works only when the step fails with one type of error. See `soft_box` above |
@@ -333,7 +351,7 @@ git clone https://github.com/praveenperera/bloodcad
 cp -r bloodcad/models/starter mybox
 sed -i 's/starter/mybox/g; s|"../../|"../bloodcad/|' mybox/*.blood
 rm mybox/variants.json          # sizes of the starter. Write your own if you need variants
-echo 'Workspace { members: ["mybox", "bloodcad/cad", "bloodcad/check", "bloodcad/print", "bloodcad/kit", "bloodcad/view"] }' > workspace.blood
+echo 'Workspace { members: ["mybox", "bloodcad/cad", "bloodcad/check", "bloodcad/print", "bloodcad/kit", "bloodcad/view", "bloodcad/examples/measure"] }' > workspace.blood
 . bloodcad/scripts/env.sh
 blood pkg lock                  # once
 mkdir -p build
@@ -352,8 +370,9 @@ blood pkg lock
 blood build clip.main --dev -o build/clip
 ```
 
-`view.main` and `check.main` build from this folder too, with the same commands as above. For `measure.main`, first add
-`"bloodcad/examples/measure"` to `workspace.blood`.
+`view.main`, `check.main` and `measure.main` build from this folder too, with the same commands as above. `blood lint mybox`
+shows only what concerns your own package. A copy of `bloodcad/examples/facts` for your measurements takes the same `sed` as
+the starter, with `facts` in place of `starter`.
 
 An error in one package stops the builds of all others in the workspace. So does a package without a source file, with
 the message `matched no files`. So finish a part, or take it out of
