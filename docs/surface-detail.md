@@ -197,11 +197,12 @@ let t = knob.raised_texture(map, side, .{ span: .Around(8), height: 12.0, relief
 - `.Width(20.0)` makes a patch. `.Around(8)` goes around a cylinder, a cone, a ball or any
   face that `revolve` makes, with 8 copies. They fit if the left edge of the map fits its
   right edge.
-- `fade: 3.0` lets the relief run out over 3 mm from each edge.
+- `fade: 3.0` lets the relief run out over 3 mm from each edge, down to a step of
+  `Texture.margin`.
 - `cell` is the resolution, 0.4 mm if you name none. Finer parts of the map are averaged, and
   `Texture.cell` tells the size that came out.
-- Cells join into larger triangles where they lie within the `tolerance` of them, 0.01 mm if
-  you name none. A tolerance of 0.03 mm makes a smaller file.
+- Cells join into larger triangles where no height changes by more than the `tolerance`, 0.01 mm
+  if you name none. A tolerance of 0.03 mm makes a smaller file.
 - `most_triangles` limits the textured face, to 200,000 if you name none. A larger one is
   refused as `TooFine`, so take a coarser tolerance or larger cells.
 - The whole texture stays at least 0.01 mm off the old surface, and a little more on a round
@@ -239,6 +240,8 @@ let (least, largest) = (relief.least_cell(), relief.largest_cell())   // 0.24 an
   No cell gets larger than `cell`.
 - A ball or a dome closes at its top. All of the map becomes one height there.
 - A ring closes both ways, so the top edge of the map has to fit its bottom edge as well.
+- An `.Open` end may cut through a rim, but not into a hole, a bore or a cavity behind it. That is
+  refused with `OffFace(place)`.
 - A raised texture cannot have `.Open` ends. Leave some space to the end of the part.
 - `TooDeep(place)` tells where the relief is deeper than the surface is round, so that it
   would fold into itself.

@@ -319,23 +319,14 @@ fn SkinShape.height_of(k: SkinShape, p: V3) -> f64 {
 /// Refuses a tool that meets more of the part than the surface itself, such as a step above the surface or
 /// a cavity below it
 fn Skin.check_way(k: Skin, part: Solid, tool: DetailTool) fails { DetailError, ShapeError } {
-    let shared = tool.shared(part)?
-    let strange: f64 = 0.0
-    let (place, largest) = (ORIGIN, 0.0f64)
-    for t in 0..shared.triangle_count() {
-        // faces of the tool come after those of the part
-        if shared.faces.of[t].index >= part.face_count() { continue }
-        let far: f64 = 0.0
-        for p in shared.triangle(t) { far = far.max(k.base.height_of(p).abs()) }
-        if !(far > k.sag + SPECK && tool.goes_on(shared.triangle(t))) { continue }
-        let size = shared.normal(t).len() / 2.0
-        strange += size
-        if size > largest {
-            place = triangle_middle(shared.triangle(t))
-            largest = size
-        }
-    }
-    if strange > DETAIL_SPOT { fail .OffFace(place) }
+    tool.check_way(part, { t => k.is_near(t) }, { at, normal => false })?
+}
+
+/// Whether a triangle of a part lies on the surface, as far as its facets can
+fn Skin.is_near(k: Skin, t: [V3; 3]) -> bool {
+    let far: f64 = 0.0
+    for p in t { far = far.max(k.base.height_of(p).abs()) }
+    !(far > k.sag + SPECK)
 }
 
 /// Where a point lies between the lines at two turns: the share of the way, and the distance along them

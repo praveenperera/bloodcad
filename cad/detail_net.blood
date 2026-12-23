@@ -66,19 +66,21 @@ fn HeightMap.net(m: HeightMap, c: TextureCells) -> TextureNet {
     let widest: f64 = 0.0
     for w in c.wide { widest = widest.max(w) }
     let rows = pixel_shares(m.rows, c.up, c.closes_up)
+    let sums: Vec<Vec<f64>> = []
+    for r in 0..m.rows {
+        let line: Vec<f64> = [0.0]
+        for p in 0..m.columns { line.push(line[p] + m.heights[r * m.columns + p]) }
+        sums.push(line)
+    }
     let all = (m.columns * c.copies).to_f64()
     for j in 0..(c.up + 1) {
-        // first along the columns of the map, and then across them
-        let line: Vec<f64> = Vec.filled(m.columns, 0.0)
-        for (r, share) in rows[c.up - j] { for p in 0..m.columns { line[p] += share * m.heights[r * m.columns + p] } }
-        let sums: Vec<f64> = [0.0]
-        for p in 0..m.columns { sums.push(sums[p] + line[p]) }
         // where cells get narrower, each covers more of the map, so nothing gets finer than the widest cells. At a tip
         // each covers a whole row
         let wide = (all / c.across.to_f64() * (widest / c.wide[j].max(JOIN))).max(1.0).min(all)
         for i in 0..net.columns() {
             let middle = all * i.to_f64() / c.across.to_f64()
-            let sum = pixels_up_to(sums, middle + 0.5 * wide, c.closes) - pixels_up_to(sums, middle - 0.5 * wide, c.closes)
+            let sum: f64 = 0.0
+            for (r, share) in rows[c.up - j] { sum += share * (pixels_up_to(sums[r], middle + 0.5 * wide, c.closes) - pixels_up_to(sums[r], middle - 0.5 * wide, c.closes)) }
             net.heights.push(std.f64.clamp(sum / wide, 0.0, 1.0))
         }
     }
@@ -153,12 +155,13 @@ fn NetSheet.squares(n: NetSheet, most: u64) -> Vec<(NetSpot, u64)> {
 
 /// Whether the cells below a triangle lie too far from it. Its long side and its corner are those of `h`
 ///
-/// Between the corners and the middles of the cells everything is straight, so no other places can lie farther away
-fn NetSheet.strays(n: NetSheet, h: NetHalf, limits: NetLimits) -> bool {
+/// A place may slide along the triangle as long as its height is right, counted along the line to the same corner of
+/// `other`, the sheet on the far side of the tool. Between the corners and the middles of the cells everything is straight, so no other places can lie farther away
+fn NetSheet.strays(n: NetSheet, other: NetSheet, h: NetHalf, limits: NetLimits) -> bool {
     let (from, first, second) = (n.points[n.index(h.c)], n.points[n.index(h.a)], n.points[n.index(h.b)])
     let (u, v) = (first.minus(from), second.minus(from))
     let normal = u.cross(v)
-    let size = normal.len()
+    let size = normal.dot(from.minus(other.points[n.index(h.c)]).unit()).abs()
     // half steps, so that the middles of cells have whole numbers too
     let (ci, cj) = (2 * h.c.i.to_i64(), 2 * h.c.j.to_i64())
     let (ai, aj) = (h.a.i.to_i64() - h.c.i.to_i64(), h.a.j.to_i64() - h.c.j.to_i64())
@@ -215,8 +218,8 @@ fn NetSheet.steepest_lean(n: NetSheet, up: V3, rises: f64) -> f64 {
 ///
 /// A triangle can only be cut in half where its neighbor is cut too. So a corner needs those of the larger triangles around
 /// it. From the smallest squares to the largest ones, each finds its corners already known. Without limits it
-/// only adds these
-fn NetSheet.sift(n: NetSheet, most: u64, limits: Option<NetLimits>, mut kept: Vec<bool>) {
+/// only adds these. `other` is the sheet on the far side of the tool
+fn NetSheet.sift(n: NetSheet, other: NetSheet, most: u64, limits: Option<NetLimits>, mut kept: Vec<bool>) {
     for (at, size) in n.squares(most) {
         for (i, j) in [(0u64, 0u64), (size, 0), (0, size), (size, size)] { kept[n.corner(NetSpot { i: at.i + i, j: at.j + j })] = true }
     }
@@ -232,7 +235,7 @@ fn NetSheet.sift(n: NetSheet, most: u64, limits: Option<NetLimits>, mut kept: Ve
                 let round = [at, NetSpot { i: at.i + size, j: at.j }, NetSpot { i: at.i + size, j: at.j + size }, NetSpot { i: at.i, j: at.j + size }]
                 for k in 0..4 {
                     let side = n.corner(NetSpot { i: at.i + sides[k].0, j: at.j + sides[k].1 })
-                    if !kept[side] && n.strays(NetHalf { a: round[k], b: round[(k + 1) % 4], c: middle }, l) { kept[side] = true }
+                    if !kept[side] && n.strays(other, NetHalf { a: round[k], b: round[(k + 1) % 4], c: middle }, l) { kept[side] = true }
                 }
             } }
         }
@@ -241,7 +244,7 @@ fn NetSheet.sift(n: NetSheet, most: u64, limits: Option<NetLimits>, mut kept: Ve
             let middle = n.corner(NetSpot { i: at.i + half, j: at.j + half })
             for (i, j) in sides { if kept[n.corner(NetSpot { i: at.i + i, j: at.j + j })] { kept[middle] = true } }
             let halves = net_halves(at.i, at.j, size)
-            if limits is .Some(l) { for h in halves { if !kept[middle] && n.strays(h, l) { kept[middle] = true } } }
+            if limits is .Some(l) { for h in halves { if !kept[middle] && n.strays(other, h, l) { kept[middle] = true } } }
             if kept[middle] { for h in halves { kept[n.corner(h.c)] = true } }
         } }
         size *= 2
@@ -329,7 +332,7 @@ fn NetSheet.match_edges(n: NetSheet, most: u64, mut first: Vec<bool>, mut second
             }
         }
         if same { return }
-        n.sift(most, .None, mut first)
-        n.sift(most, .None, mut second)
+        n.sift(n, most, .None, mut first)
+        n.sift(n, most, .None, mut second)
     }
 }

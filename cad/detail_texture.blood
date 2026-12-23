@@ -64,7 +64,8 @@ pub fn HeightMap.rows(m: HeightMap) -> u64 { m.rows }
     pub relief: f64 = 0.6
     /// The resolution: no cell is wider or taller than this at the place. Finer parts of the map are averaged
     pub cell: f64 = 0.4
-    /// Over this length from its edges the texture runs out to the surface. Not at an open end
+    /// Over this length from its edges the texture runs out to the surface, up to a step of `Texture.margin`. Not at an open
+    /// end
     pub fade: f64 = 0.0
     /// The end that "up" points away from
     pub low: TextureEnd = .Inside
@@ -83,8 +84,9 @@ pub fn HeightMap.rows(m: HeightMap) -> u64 { m.rows }
     /// The surface unrolls like paper, so all cells are as large as `Texture.cell`
     True
     /// Along the surface all cells are true. Around the axis they get narrower and wider with it, by these factors.
-    /// The least is 0 at the top of a dome
-    Around { least: f64, largest: f64 }
+    /// The least is 0 at the top of a dome. `turn` is the angle between the up direction of the map and the way along
+    /// the surface, in degrees from 0 to 90, as a turned map stretches both ways
+    Around { least: f64, largest: f64, turn: f64 }
     /// Cells shrink away from the place, sideways to the way there, by this factor at most
     Ball { least: f64 }
 }
@@ -110,12 +112,18 @@ pub struct Texture {
 
 /// The size of the smallest cell, in mm. Next to the top of a dome its width gets close to 0
 pub fn Texture.least_cell(t: Texture) -> V2 {
-    match t.scale { .True => t.cell, .Around { least, .. } => v2(least * t.cell.x, t.cell.y), .Ball { least } => t.cell.times(least) }
+    match t.scale { .True => t.cell, .Around { least, turn, .. } => t.cell_around(least, turn), .Ball { least } => t.cell.times(least) }
 }
 
 /// The size of the largest cell, in mm
 pub fn Texture.largest_cell(t: Texture) -> V2 {
-    match t.scale { .True | .Ball { .. } => t.cell, .Around { largest, .. } => v2(largest * t.cell.x, t.cell.y) }
+    match t.scale { .True | .Ball { .. } => t.cell, .Around { largest, turn, .. } => t.cell_around(largest, turn) }
+}
+
+/// A cell where the surface is wider by a factor around the axis, for a map that is turned by an angle
+fn Texture.cell_around(t: Texture, factor: f64, turn: f64) -> V2 {
+    let (s, c) = sin_cos_degrees(turn)
+    v2(t.cell.x * std.f64.hypot(factor * c, s), t.cell.y * std.f64.hypot(factor * s, c))
 }
 
 /// Raises a height map from a surface
@@ -133,6 +141,8 @@ pub fn Solid.engraved_texture(s: Solid, map: HeightMap, on: Skin, options: Textu
     s.textured(map, on, options, false)?
 }
 
+/// The least that the end of a part has to look the way that the surface goes on there, as a cosine
+const OPEN_LEAN: f64 = 0.1
 /// The most cells of one texture. Each takes up some 100 bytes on the way
 const MOST_TEXTURE_CELLS: f64 = 4e6
 /// The most cells along the side of a square that becomes two triangles
@@ -173,11 +183,17 @@ fn Solid.textured(s: Solid, map: HeightMap, on: Skin, o: TextureOptions, up: boo
     let made = layout.tool(net, if up { -margin } else { margin }, o)?
     let whole = o.low == .Inside && o.high == .Inside
     let solid = if up { made.tool.raise(s)? } else { made.tool.engrave(s, whole)? }
-    if whole { on.check_way(s, made.tool)? }
+    made.tool.check_way(s, { t => on.is_near(t) }, { at, normal => layout.ends_part(at, normal, o) })?
     // the part has to end before an open end does
     let ends: Vec<FaceNumber> = [f.behind(s) for f in made.open_ends]
     if solid.area_of_faces(ends) > DETAIL_SPOT { fail .OffFace(solid.spot_on(ends) ?? layout.ground.over(v2(0.0, half), 0.0)) }
     Texture { solid, cell: layout.cell(), scale: layout.bends.scale, triangles: made.triangles, margin, overhang: made.overhang, net }
+}
+
+/// Whether the part may end with a face at a place: next to an open end, looking the way that the surface goes on there
+fn TextureLayout.ends_part(l: TextureLayout, at: V3, normal: V3, o: TextureOptions) -> bool {
+    let (low, high) = (l.ground.edge_next_to(-0.5 * l.size.y, at), l.ground.edge_next_to(0.5 * l.size.y, at))
+    if low.0 < high.0 { o.low == .Open && low.1.dot(normal) > OPEN_LEAN } else { o.high == .Open && high.1.dot(normal) > OPEN_LEAN }
 }
 
 /// Lays a map of a size on the skin, with the place in its middle. Also returns the skin that it reaches over
@@ -287,8 +303,8 @@ fn TextureLayout.tool(l: TextureLayout, net: TextureNet, smooth: f64, o: Texture
     ]
     let count = sheets[0].net.points.len()
     let (floor, lid): (Vec<bool>, Vec<bool>) = (Vec.filled(count, false), Vec.filled(count, false))
-    sheets[0].net.sift(most, .Some(limits), mut floor)
-    sheets[1].net.sift(most, .Some(limits), mut lid)
+    sheets[0].net.sift(sheets[1].net, most, .Some(limits), mut floor)
+    sheets[1].net.sift(sheets[0].net, most, .Some(limits), mut lid)
     sheets[0].net.match_edges(most, mut floor, mut lid)
     sheets[0].kept = floor
     sheets[1].kept = lid

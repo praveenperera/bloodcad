@@ -66,9 +66,9 @@ fn around_fits(part: Solid, at: V3, curve: AroundCurve, bumps: (u64, u64), ends:
     good
 }
 
-test "a texture covers a whole ball, ring, barrel and cone without a seam" {
-    assert around_fits(sphere(12.0)?, v3(0.0, -12.0, 0.0), .Arc { ring: 0.0, tube: 12.0 }, (12, 6), 0.0)?
-    assert around_fits(torus(15.0, 6.0)?, v3(0.0, -21.0, 0.0), .Arc { ring: 15.0, tube: 6.0 }, (16, 6), 0.0)?
+test "a texture covers a whole ball without a seam" { assert around_fits(sphere(12.0)?, v3(0.0, -12.0, 0.0), .Arc { ring: 0.0, tube: 12.0 }, (12, 6), 0.0)? }
+test "a texture covers a whole ring without a seam" { assert around_fits(torus(10.0, 4.0)?, v3(0.0, -14.0, 0.0), .Arc { ring: 10.0, tube: 4.0 }, (12, 4), 0.0)? }
+test "a texture goes around a barrel and a cone without a seam" {
     assert around_fits(turned_barrel(v2(-6.0, 0.0), 20.0, -10.0, 10.0)?, v3(0.0, -14.0, 0.0), .Arc { ring: -6.0, tube: 20.0 }, (12, 3), 1.5)?
     let lean = std.f64.hypot(8.0, 20.0)
     assert around_fits(cone(16.0, 8.0, 20.0)?, v3(0.0, -12.0, 10.0), .Slope { radius: 12.0, sine: 8.0 / lean, cosine: 20.0 / lean }, (12, 3), 1.5)?
@@ -237,12 +237,13 @@ test "joined cells stay within the chord of all their points" {
             }
         }
         let sheet = NetSheet { across, up, closes, closes_up: false, tips: (false, false), points, rising: Vec.filled(across * up, true) }
+        let below = NetSheet { points: [p.minus(v3(0.0, 0.0, 5.0)) for p in sheet.points], rising: sheet.rising.clone(), ..sheet }
         let most: u64 = 16
         let kept: Vec<bool> = Vec.filled(sheet.points.len(), false)
-        sheet.sift(most, .Some(NetLimits { chord, slide: 0.25, most }), mut kept)
+        sheet.sift(below, most, .Some(NetLimits { chord, slide: 0.25, most }), mut kept)
         let all = sheet.triangles(most, kept)
         assert all.len() < 2 * across * up
-        // the triangles cover each corner, and lie as close to it as they should
+        // the triangles cover each corner, and are as high there as they should
         let area: f64 = 0.0
         for t in all {
             let c = [sheet.points[sheet.index(t[0])], sheet.points[sheet.index(t[1])], sheet.points[sheet.index(t[2])]]
@@ -255,9 +256,62 @@ test "joined cells stay within the chord of all their points" {
                     let (a, b) = (c[k], c[(k + 1) % 3])
                     if (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x) < -1e-9 { inside = false }
                 }
-                if inside { assert p.minus(c[0]).dot(normal.unit()).abs() <= chord + 1e-9 }
+                if inside { assert (p.minus(c[0]).dot(normal) / normal.z).abs() <= chord + 1e-9 }
             }
         }
         assert near(area, (across * up).to_f64(), 1e-9)
     }
+}
+
+test "an open texture is refused over a cavity and a hole, but not over the ends of a part" {
+    let drum = cylinder(10.0, 20.0)?
+    let on = drum.skin_at(v3(10.0, 0.0, 10.0), Z_AXIS)?
+    let flat = texture_map(2, 2) { x, y => 0.0 }?
+    let o = TextureOptions { span: .Around(1), height: 20.0, relief: 1.5, cell: 0.8, low: .Open, high: .Open }
+    assert drum.engraved_texture(flat, on, o)?.solid.euler() == 2
+    // a bubble below the surface, a hole through it, a bore that leaves less wall than the depth, and a notch in the rim
+    let bubble = sphere(0.7, .{ at: v3(8.5, 0.0, 10.0) })?
+    let bar = cylinder(2.0, 12.0, .{ at: v3(0.0, 0.0, 10.0), axis: X_AXIS })?
+    let bore = cylinder(9.0, 12.0, .{ at: v3(0.0, 0.0, -1.0) })?
+    let notch = box(4.0, 3.0, 4.0, .Center(v3(10.0, 0.0, 20.0)))?
+    for hole in [bubble, bar, bore, notch] { assert texture_error(cut(drum, hole)?, flat, on, o, false)? == "OffFace" }
+    // ends of any shape are no obstacle: a dish in the lid, a bevel on the rim and a narrow bore
+    let dish = sphere(20.0, .{ at: v3(0.0, 0.0, 37.0) })?
+    let narrow = cylinder(6.0, 22.0, .{ at: v3(0.0, 0.0, -1.0) })?
+    let ends = cut(cut(drum, dish)?, narrow)?
+    let t = ends.engraved_texture(flat, on, o)?
+    assert sound(t.solid) && t.solid.euler() == 0
+    let shallow = chamfer(drum, drum.edges_at([v3(10.0, 0.0, 20.0)])?, .Even(0.5))?
+    assert sound(shallow.engraved_texture(flat, on, o)?.solid)
+}
+
+test "a dish takes an open texture up to its rim" {
+    // the rim is a ring around the outside, so the end looks away from the axis
+    let side = Path.start(v2(0.0, 0.0))?
+    side.line_to(v2(20.0, 0.0))?
+    side.line_to(v2(20.0, 4.0))?
+    side.arc_through(v2(12.0, 3.0), v2(3.0, 2.0))?
+    side.line_to(v2(0.0, 2.0))?
+    let dish = revolve(Profile.new(side.close()?)?)?
+    let on = dish.whole_skin_at(v3(12.0, 0.0, 3.0), X_AXIS)?
+    let t = dish.engraved_texture(around_bumps(1, 2)?, on.skin, .{ span: .Around(12), height: on.length, relief: 0.6, cell: 0.8, high: .Open })?
+    assert sound(t.solid) && t.solid.euler() == 2
+}
+
+test "the cells of a turned patch tell their size both ways" {
+    let part = turned_barrel(v2(-6.0, 0.0), 26.0, -40.0, 40.0)?
+    let on = part.skin_at(v3(20.0, 0.0, 0.0), Direction.new(v3(0.0, 1.0, 1.0))?)?
+    let t = part.engraved_texture(around_bumps(2, 2)?, on, .{ span: .Width(14.0), height: 14.0, relief: 0.6 })?
+    let (least, largest): (V2, V2) = (v2(9.0, 9.0), v2(0.0, 0.0))
+    for i in 0u64..21 {
+        for j in 0u64..21 {
+            let p = v2(-7.0 + 0.7 * i.to_f64(), -7.0 + 0.7 * j.to_f64())
+            let step = 0.001
+            let (x, y) = (on.place(p.plus(v2(step, 0.0))).minus(on.place(p)).len() / step, on.place(p.plus(v2(0.0, step))).minus(on.place(p)).len() / step)
+            least = v2(least.x.min(x), least.y.min(y))
+            largest = v2(largest.x.max(x), largest.y.max(y))
+        }
+    }
+    assert near(t.least_cell().x, least.x * t.cell.x, 0.002) && near(t.least_cell().y, least.y * t.cell.y, 0.002)
+    assert near(t.largest_cell().x, largest.x * t.cell.x, 0.002) && near(t.largest_cell().y, largest.y * t.cell.y, 0.002)
 }

@@ -20,6 +20,7 @@ fn texture_error(s: Solid, map: HeightMap, on: Skin, o: TextureOptions, up: bool
         DetailError.BadDepth => "BadDepth"
         DetailError.TooFine => "TooFine"
         DetailError.OffFace(_) => "OffFace"
+        DetailError.Blocked(_) => "Blocked"
         DetailError.OverlapsItself(_) => "OverlapsItself"
         DetailError.ThroughWall => "ThroughWall"
         DetailError.CannotClose => "CannotClose"

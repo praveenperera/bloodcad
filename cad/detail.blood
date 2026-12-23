@@ -152,6 +152,31 @@ fn DetailTool.shared(tool: DetailTool, part: Solid) -> Solid fails { DetailError
     try { intersect(part, tool.solid)? } catch { ShapeError.Nothing => fail .OffFace(tool.spot(tool.highs, part, false)), _ => ? }
 }
 
+/// Refuses a tool that meets more of the part than its surface, such as a step above it or a cavity below it
+///
+/// `is_surface` tells whether a triangle of the part belongs to the surface. `is_end` gets the place and the direction of
+/// one that does not, and allows it where the part ends
+fn DetailTool.check_way(tool: DetailTool, part: Solid, is_surface: |[V3; 3]| -> bool, is_end: |V3, V3| -> bool) fails { DetailError, ShapeError } {
+    let shared = tool.shared(part)?
+    let strange: f64 = 0.0
+    let (place, largest) = (ORIGIN, 0.0f64)
+    for t in 0..shared.triangle_count() {
+        // faces of the tool come after those of the part
+        if shared.faces.of[t].index >= part.face_count() { continue }
+        let corners = shared.triangle(t)
+        if is_surface(corners) { continue }
+        let normal = shared.normal(t)
+        if is_end(triangle_middle(corners), normal.unit()) || !tool.goes_on(corners) { continue }
+        let size = normal.len() / 2.0
+        strange += size
+        if size > largest {
+            place = triangle_middle(corners)
+            largest = size
+        }
+    }
+    if strange > DETAIL_SPOT { fail .OffFace(place) }
+}
+
 /// Whether the tool goes on behind a triangle of the shared solid
 ///
 /// It does behind a step or a cavity in its way. It does not where a face of the part is flush with its side
