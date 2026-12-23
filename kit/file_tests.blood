@@ -1,0 +1,79 @@
+namespace kit
+
+/// A block as long as its file has lines
+struct Lines { width: f64, list: File }
+impl Model for Lines {
+    fn id() -> str { "lines" }
+    fn about() -> str { "a block as long as its file" }
+    fn folder() -> str { "models/lines" }
+    fn read(mut d: Dimensions) -> Lines {
+        Lines { width: d.length("width", .{ default: 10.0, min: 5.0, max: 50.0, about: "of the block" }), list: d.file("data/list.txt") }
+    }
+}
+layer BuildLines: Builder {
+    fn build(chosen: Chosen, printer: Printer) -> Design fails { Error, cad.ShapeError } {
+        let s = chosen.read<Lines>()?
+        let lines = [b for b in s.list.bytes() if b == 10].len()
+        let design = Design.new(printer)
+        let _ = design.part("block", cad.box(s.width, 10.0 * lines.to_f64(), 5.0)?)?
+        design
+    }
+}
+
+/// Runs the model and gives the exit status and stderr
+fn lined(args: [str]) -> (u8, str)
+needs { std.sys.Fs, std.sys.Stdio, std.sys.Stdio.CaptureControl, std.tasks.Tasks, Builder } fails { std.sys.IoError, std.Malformed } {
+    std.sys.Stdio.CaptureControl.clear_stderr()
+    let status = run<Lines>(args)?
+    (status, std.sys.Stdio.CaptureControl.stderr_text()?)
+}
+
+test "a model gets the bytes of its files, and the report changes with every byte" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.tasks.PoolTasks, BuildLines } {
+        let needed = "models/lines/data/list.txt"
+        // nothing is built or written without the file
+        let (status, told) = lined(["export", "--out", "out"])?
+        assert status == 2 && !std.sys.Fs.exists("out")?
+        std.test.assert_eq("missing", told, "error: $needed: the model needs this file, and it does not exist. Its path starts in the folder in which the program runs\n")
+        // a wrong value is told first, and the list of dimensions needs no file
+        assert lined(["check", "width=99"])?.1.contains("width: \"99\" is outside its range")
+        assert lined(["list"])?.0 == 0 && std.sys.Stdio.CaptureControl.stdout_text()?.contains("  needs the file $needed\n")
+
+        std.sys.Stdio.CaptureControl.clear_stdout()
+        assert lined(["list", "--json"])?.0 == 0
+        assert std.json.decode<ListFile>(std.sys.Stdio.CaptureControl.stdout_text()?)?.files == [needed.clone()]
+
+        std.sys.Fs.make_dir_all("models/lines/data")?
+        std.sys.Fs.write(needed, std.bytes.of_str("a\nb\n"))?
+        assert lined(["export", "--out", "out"])?.0 == 0
+        let first = std.json.decode<ReportFile>(std.sys.Fs.read_text("out/report.json")?)?
+        assert first.variants[0].parts[0].volume_mm3 == 1000.0
+        // printf 'a\nb\n' | sha256sum
+        assert first.files == [FileEntry { path: "data/list.txt", sha256: "911169ddaaf146aff539f58c26c489af3b892dff0fe283c1c264c65ae5aa59a2", bytes: 4 }]
+
+        // other letters give the same shape, but not the same report
+        std.sys.Fs.write(needed, std.bytes.of_str("a\nc\n"))?
+        assert lined(["export", "--out", "out"])?.0 == 0
+        let second = std.json.decode<ReportFile>(std.sys.Fs.read_text("out/report.json")?)?
+        assert second.variants[0].parts[0].volume_mm3 == 1000.0 && second.files[0].sha256 != first.files[0].sha256
+    }
+}
+
+test "a test gives files to a model, and a path must start at its folder" {
+    provide { std.tasks.PoolTasks, BuildLines } {
+        let made = make<Lines>(["width=20"], .unmeasured(), [File.new("data/list.txt", [10, 10, 10])])?
+        assert made.parts()[0].volume == 3000.0
+        let found = refusals<Lines>([])
+        assert found[0].0 == .ModelFile && found[0].1.starts_with("data/list.txt: the model needs this file. Give `make` the files")
+        let absolute = refusals<Rooted>([])
+        assert absolute[0].0 == .BadModel && absolute[0].1.starts_with("\"/etc/list\": a file of a model has a path from the folder of the model")
+    }
+}
+
+/// Asks for a file by a path that only one machine has
+struct Rooted { list: File }
+impl Model for Rooted {
+    fn id() -> str { "rooted" }
+    fn about() -> str { "a mistake" }
+    fn read(mut d: Dimensions) -> Rooted { Rooted { list: d.file("/etc/list") } }
+}

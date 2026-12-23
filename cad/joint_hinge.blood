@@ -1,0 +1,159 @@
+namespace cad
+
+/// Two leaves on one pin
+///
+/// The knuckles lie along x. Both leaves lie flat on the bed when the hinge is open, and the second one folds up
+/// and over the first one
+@derive(Copy) pub struct HingeSpec {
+    /// How long all knuckles are together
+    pub length: f64
+    /// Diameter of the pin. A hinge that prints in place has cones that are this wide at their foot
+    pub pin: f64
+    /// How far a leaf reaches from the axis
+    pub leaf: f64
+    /// How thick the leaves are
+    pub thickness: f64
+    /// The material around the pin
+    pub wall: f64 = 1.6
+    /// An odd number, as the first half has the knuckles at both ends
+    pub knuckles: u64 = 3
+    /// The gap between all parts that turn against each other
+    pub clearance: f64 = 0.25
+}
+
+/// The sizes that follow from a `HingeSpec`
+@derive(Copy) struct HingeShape { spec: HingeSpec, barrel: f64, gap: f64, knuckle: f64 }
+
+fn HingeSpec.shape(s: HingeSpec, hole: f64, gap: f64, least_gap: f64) -> HingeShape fails { JointError } {
+    joint_size("clearance", s.clearance, least_gap)?
+    joint_size("pin", s.pin, 1.0)?
+    joint_size("wall", s.wall, JOINT_WALL)?
+    joint_size("thickness", s.thickness, JOINT_WALL)?
+    if s.knuckles < 3 || s.knuckles % 2 == 0 || s.knuckles > 99 { fail .BadSize { name: "knuckles" } }
+    let barrel = hole + s.wall
+    // folded leaves lie on each other with the gap between them
+    joint_size("thickness", s.thickness, JOINT_WALL, barrel - s.clearance / 2.0)?
+    joint_size("leaf", s.leaf, barrel / JOINT_ROUND + s.clearance + JOINT_WALL)?
+    let n = s.knuckles.to_f64()
+    joint_size("length", s.length, n * JOINT_WALL + (n - 1.0) * gap)?
+    HingeShape { spec: s, barrel, gap, knuckle: (s.length - (n - 1.0) * gap) / n }
+}
+/// The cosine of 22.5 degrees. The corners of a bar that prints lying down are farther out by its inverse
+const JOINT_ROUND: f64 = 0.923_879_532_511_286_7
+
+/// Where a knuckle starts
+fn HingeShape.start(h: HingeShape, k: u64) -> f64 { k.to_f64() * (h.knuckle + h.gap) }
+
+/// One half without holes, with its leaf towards -y or +y. The first half has the knuckles 0, 2, 4 and so on
+fn HingeShape.half(h: HingeShape, second: bool) -> Solid fails { ShapeError } {
+    let (r, t) = (h.barrel, h.spec.thickness)
+    let side: f64 = if second { 1.0 } else { -1.0 }
+    // the other half turns past the inner edge of the leaf
+    let edge = r / JOINT_ROUND + h.spec.clearance
+    let out = joint_bar(Loop.rectangle(h.spec.leaf - edge, t)?.moved(Affine2.shift(side * (h.spec.leaf + edge) / 2.0, t / 2.0))?, 0.0, h.spec.length)?
+    let k: u64 = if second { 1 } else { 0 }
+    while k < h.spec.knuckles {
+        let from = h.start(k)
+        out = union(out, joint_bar(h.section(side)?, from, from + h.knuckle)?)?
+        k += 2
+    }
+    out
+}
+/// A knuckle with its part of the leaf
+fn HingeShape.section(h: HingeShape, side: f64) -> Loop fails { ShapeError } {
+    let (r, t) = (h.barrel, h.spec.thickness)
+    let slope = r / JOINT_SLANT
+    let foot = r * JOINT_EIGHTH
+    // where the top of the leaf meets the barrel
+    let meets = if t < r - slope { foot + t } else { (r * r - (r - t) * (r - t)).sqrt() }
+    let p = Path.start(v2(-side * foot, 0.0))?
+    p.line_to(v2(side * h.spec.leaf, 0.0))?
+    p.line_to(v2(side * h.spec.leaf, t))?
+    p.line_to(v2(side * meets, t))?
+    if t < r - slope { p.line_to(v2(side * slope, r - slope))? }
+    // the arc goes over the top to the slope on the other side
+    p.arc_through(v2(0.0, 2.0 * r), v2(-side * slope, r - slope))?
+    Path.close(move p)?
+}
+
+/// A hinge with a pin of its own, which goes in last
+///
+/// All three print lying flat. `Joint.extra` is the pin, with a head at one end. It stays with the first
+/// half: glue the head, or melt it on. A piece of filament or wire works as well
+pub fn pin_hinge(spec: HingeSpec) -> Joint fails { ShapeError, JointError } {
+    let c = spec.clearance
+    let hole = spec.pin / 2.0 + c + JOINT_FACET
+    let h = spec.shape(hole, c, JOINT_GAP)?
+    let (r, length) = (h.barrel, spec.length)
+    let bore = joint_bar(joint_round(0.0, r, hole, true)?, -1.0, length + 1.0)?
+    let first = cut(h.half(false)?, bore)?
+    let second = cut(h.half(true)?, bore)?
+
+    // the pin lies on a flat that takes off everything that would hang over
+    let low = spec.pin / 2.0 / JOINT_SLANT
+    let head = (r - JOINT_FACET).min(hole + 2.0 * JOINT_WALL)
+    let round = union(
+        cylinder(spec.pin / 2.0, length + c, .{ at: v3(-c, 0.0, low), axis: X_AXIS })?,
+        cylinder(head, 2.0 * JOINT_WALL, .{ at: v3(-c - 2.0 * JOINT_WALL, 0.0, low), axis: X_AXIS })?,
+    )?
+    let pin = intersect(round, box(length + 10.0, 4.0 * r, 4.0 * r, .Corner(v3(-5.0, -2.0 * r, 0.0)))?)?
+    let place = joint_shift(0.0, 0.0, r - low)
+    Joint {
+        first, second, clearance: c, place: Placement.still(),
+        extra: .Some(JointExtra { solid: pin, place, way_in: .Some(joint_slide_in(place, X_AXIS, length + 1.0)) }),
+        // the knuckles go between each other from the side
+        way_in: [joint_slide_in(Placement.still(), Y_AXIS.reversed(), 2.0 * r + spec.leaf)],
+        travel: .Some(h.fold()),
+        holds: h.holds(2.0 * c + 0.1),
+    }
+}
+/// The second leaf turns up and over the first one
+fn HingeShape.fold(h: HingeShape) -> JointTravel {
+    let around = Axis { through: v3(0.0, 0.0, h.barrel), direction: X_AXIS }
+    JointTravel { place: Placement.still(), from: 0.0, to: 180.0, moves: [.Turn { around, ratio: 1.0 }] }
+}
+fn HingeShape.holds(h: HingeShape, play: f64) -> Vec<JointHold> {
+    [JointHold { along: d, play } for d in [X_AXIS, X_AXIS.reversed(), Y_AXIS, Y_AXIS.reversed(), Z_AXIS, Z_AXIS.reversed()]]
+}
+
+/// A hinge that prints in one piece and turns as it comes off the bed
+///
+/// Cones on the knuckles of the first half sit in hollows of the second one. All their sides lean by 45 degrees,
+/// so they need no support, and the gap is open to the side everywhere
+pub fn print_in_place_hinge(spec: HingeSpec) -> Joint fails { ShapeError, JointError } {
+    let c = spec.clearance
+    // the cones are this far from their hollows along the axis, which is the clearance across the slope
+    let gap = (c + JOINT_FACET) * JOINT_SLANT
+    let foot = spec.pin / 2.0
+    let h = spec.shape(foot, gap, JOINT_OPEN)?
+    let tip = foot * 0.25
+    let high = foot - tip
+    // the hinge may slide by the gap to one side, and still has to be held on the other
+    joint_overlap(high - 2.0 * gap)?
+    joint_size("length of a knuckle", h.knuckle, 2.0 * high + JOINT_WALL)?
+    let (first, second) = (h.half(false)?, h.half(true)?)
+    for k in 0..(spec.knuckles - 1) {
+        // the cone starts inside its own knuckle, and its hollow outside of the other one
+        let (from, dir): (f64, f64) = if k % 2 == 0 { (h.start(k) + h.knuckle, 1.0) } else { (h.start(k + 1), -1.0) }
+        let axis = if dir > 0.0 { X_AXIS } else { X_AXIS.reversed() }
+        let inside = (h.knuckle / 2.0).min(foot / 2.0)
+        first = union(first, joint_cone(foot, high, inside, v3(from, 0.0, h.barrel), axis, 0.0)?)?
+        second = cut(second, joint_cone(foot, high, gap / 2.0, v3(from + dir * gap, 0.0, h.barrel), axis, gap / 2.0)?)?
+    }
+    Joint {
+        first, second, clearance: c, place: Placement.still(), in_place: true,
+        travel: .Some(h.fold()),
+        holds: h.holds(2.0 * gap + 0.1),
+    }
+}
+/// A cone of 45 degrees on a short cylinder that starts `below` the foot of the cone, or a hollow whose slope
+/// goes on by `flare` below its foot
+fn joint_cone(foot: f64, high: f64, below: f64, at: V3, axis: Direction, flare: f64) -> Solid fails { ShapeError } {
+    let start = at.minus(axis.vector().times(below))
+    if flare > 0.0 { return cone(foot + flare, foot - high, high + flare, .{ at: start, axis })? }
+    let p = Path.start(v2(0.0, 0.0))?
+    for corner in [v2(foot, 0.0), v2(foot, below), v2(foot - high, below + high), v2(0.0, below + high)] { p.line_to(corner)? }
+    let side = Path.close(move p)?
+    let plane = Plane.facing(start, axis)?
+    revolve(Profile.new(side)?)?.moved(Affine.onto(plane))?
+}

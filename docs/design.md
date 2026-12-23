@@ -18,7 +18,7 @@ starts with the area's name or with a name from its row.
 | Files | `stl*` `obj*` `dxf*` `import*`, and all of `files/` |
 | Text and outlines of faces | `text*` `font*` `projection*` |
 | Implicit: fields, lattices, voxels | `implicit*` `lattice*` `voxel*` |
-| Mechanisms | `placement*` `assembly*` `mate*` `gear*` `motion*` |
+| Mechanisms | `placement*` `assembly*` `mate*` `gear*` `motion*` `joint*` |
 
 A change to a core file is small, only adds, and gets its own commit.
 
@@ -37,7 +37,7 @@ is the relief of the first layer. `cad` knows nothing about it. Everything that 
 also the place for more kinds of files. `kit/pictures.blood` draws the pictures with `view`.
 
 Numbers that depend on a printer have one owner, `kit/printer.blood`: the bed, the gap of each fit and the allowances.
-`Model.build` gets it, and it remembers which values came from a profile, so a report cannot pass a default off as
+`Builder.build` gets it, and it remembers which values came from a profile, so a report cannot pass a default off as
 measured. A `Clearance` with a gap of zero or less, or of the class `Press`, is a pressed pair. Only such a pair may
 share material, and `kit/contact.blood` measures how deep.
 

@@ -14,7 +14,11 @@ impl Model for Shelf {
             legs: d.switch("legs", .{ default: true, about: "with a leg of its own" }),
         }
     }
-    fn build(s: Shelf, printer: Printer) -> Design fails { Error, cad.ShapeError } {
+}
+
+layer BuildShelf: Builder {
+    fn build(chosen: Chosen, printer: Printer) -> Design fails { Error, cad.ShapeError } {
+        let s = chosen.read<Shelf>()?
         if s.holes.to_f64() * 10.0 > s.width { fail bad_combination("holes", "each takes 10 mm of the width") }
         let plate = slab(s.width, 20.0, 4.0, 0.0)?
         for i in 0..s.holes {
@@ -42,7 +46,7 @@ fn beveled(leg: cad.Solid, size: f64) -> cad.Solid fails { cad.FeatureError } {
 }
 
 /// The kinds and messages of everything that is wrong with the values
-fn refusals<M: Model>(values: [str]) -> Vec<(ErrorKind, str)> needs { std.tasks.Tasks } {
+fn refusals<M: Model>(values: [str]) -> Vec<(ErrorKind, str)> needs { std.tasks.Tasks, Builder } {
     try {
         let _ = make<M>(values)?
         []
@@ -53,13 +57,17 @@ fn refusals<M: Model>(values: [str]) -> Vec<(ErrorKind, str)> needs { std.tasks.
 }
 
 test "a model gets its defaults and the values that a user sets" {
-    provide { std.tasks.PoolTasks } {
+    provide { std.tasks.PoolTasks, BuildShelf } {
         let made = make<Shelf>([])?
         assert made.passed()
         let parts = made.parts()
         assert parts.len() == 2 && parts[0].id == "plate" && parts[0].plate == 1 && parts[1].id == "leg" && parts[1].plate == 2
         assert (parts[0].volume - (60.0 * 20.0 - 2.0 * 36.0) * 4.0).abs() < 1e-6
         assert (parts[1].volume - 3000.0).abs() < 1e-6
+        // in its place below the plate, and not the way it prints
+        assert made.solid("leg")?.bounds().low.z == -30.0
+        let told = try { let _ = made.solid("legs")?; "found" } catch { Error { reason, .. } => reason }
+        std.test.assert_eq("no part", told, "there is no such part. The model has plate, leg")
 
         let wide = make<Shelf>(["width=80 mm", "holes=0", "legs=off", "lean=10deg"])?
         assert wide.parts().len() == 1 && (wide.parts()[0].volume - 6400.0).abs() < 1e-6
@@ -68,7 +76,7 @@ test "a model gets its defaults and the values that a user sets" {
 }
 
 test "every kind of wrong value is refused with the name and the range" {
-    provide { std.tasks.PoolTasks } {
+    provide { std.tasks.PoolTasks, BuildShelf } {
         let cases: [(str, ErrorKind, str); 14] = [
             ("widht=60", .UnknownDimension, "\"widht\": there is no such dimension. shelf has width, lean, holes, legs"),
             ("width=45deg", .WrongValue, "width: \"45deg\" is an angle, but this is a length, from 20 to 300 mm"),
@@ -98,7 +106,7 @@ test "every kind of wrong value is refused with the name and the range" {
 }
 
 test "a shape that fails names the dimension that breaks it" {
-    provide { std.tasks.PoolTasks } {
+    provide { std.tasks.PoolTasks, BuildShelf } {
         let found = refusals<Shelf>(["width=90", "lean=44"])
         assert found.len() == 1 && found[0].0 == .NoShape
         std.test.assert_eq("blame", found[0].1, "leg: FeatureError.TooLarge. It works with lean at its default, 0 degrees")
@@ -114,7 +122,9 @@ impl Model for Twice {
         let _ = d.switch("size", .{ default: true, about: "first" })
         Twice { a: d.length("size", .{ default: 1.0, min: 1.0, max: 2.0, about: "second" }) }
     }
-    fn build(t: Twice, printer: Printer) -> Design fails { Error, cad.ShapeError } { Design.new(printer) }
+}
+layer BuildTwice: Builder {
+    fn build(chosen: Chosen, printer: Printer) -> Design fails { Error } { let _ = chosen.read<Twice>()?; Design.new(printer) }
 }
 /// A default outside of the range
 @derive(Copy) struct Outside { a: u64 }
@@ -122,7 +132,9 @@ impl Model for Outside {
     fn id() -> str { "outside" }
     fn about() -> str { "a mistake" }
     fn read(mut d: Dimensions) -> Outside { Outside { a: d.count("size", .{ default: 9, min: 1, max: 2, about: "too many" }) } }
-    fn build(t: Outside, printer: Printer) -> Design fails { Error, cad.ShapeError } { Design.new(printer) }
+}
+layer BuildOutside: Builder {
+    fn build(chosen: Chosen, printer: Printer) -> Design fails { Error } { let _ = chosen.read<Outside>()?; Design.new(printer) }
 }
 /// A range that follows another value, and no parts
 @derive(Copy) struct Moving { a: f64, b: f64 }
@@ -133,15 +145,21 @@ impl Model for Moving {
         let a = d.length("outer", .{ default: 10.0, min: 1.0, max: 20.0, about: "outside" })
         Moving { a, b: d.length("inner", .{ default: 1.0, min: 1.0, max: a, about: "inside" }) }
     }
-    fn build(t: Moving, printer: Printer) -> Design fails { Error, cad.ShapeError } { Design.new(printer) }
+}
+layer BuildMoving: Builder {
+    fn build(chosen: Chosen, printer: Printer) -> Design fails { Error } { let _ = chosen.read<Moving>()?; Design.new(printer) }
 }
 
 test "a model with wrong declarations is refused" {
-    provide { std.tasks.PoolTasks } {
-        std.test.assert_eq("twice", refusals<Twice>([])[0].1, "size: the model declares this dimension twice")
-        std.test.assert_eq("outside", refusals<Outside>([])[0].1, "size: the model gives it a default outside of its range, a whole number from 1 to 2")
-        assert refusals<Moving>(["outer=12"])[0].1.starts_with("moving: its list of dimensions changes with their values")
-        std.test.assert_eq("empty", refusals<Moving>([])[0].1, "design: it has no parts")
-        for e in [refusals<Twice>([])[0].0, refusals<Outside>([])[0].0, refusals<Moving>(["outer=12"])[0].0, refusals<Moving>([])[0].0] { assert e == .BadModel }
-    }
+    let twice = provide { std.tasks.PoolTasks, BuildTwice } { refusals<Twice>([]) }
+    let outside = provide { std.tasks.PoolTasks, BuildOutside } { refusals<Outside>([]) }
+    let moving = provide { std.tasks.PoolTasks, BuildMoving } { refusals<Moving>(["outer=12"]) }
+    let empty = provide { std.tasks.PoolTasks, BuildMoving } { refusals<Moving>([]) }
+    let other = provide { std.tasks.PoolTasks, BuildOutside } { refusals<Moving>([]) }
+    std.test.assert_eq("twice", twice[0].1, "size: the model declares this dimension twice")
+    std.test.assert_eq("outside", outside[0].1, "size: the model gives it a default outside of its range, a whole number from 1 to 2")
+    assert moving[0].1.starts_with("moving: its list of dimensions changes with their values")
+    std.test.assert_eq("empty", empty[0].1, "design: it has no parts")
+    std.test.assert_eq("other", other[0].1, "moving: its layer reads the dimensions of \"outside\". Provide the layer of this model")
+    for found in [twice, outside, moving, empty, other] { assert found.len() == 1 && found[0].0 == .BadModel }
 }

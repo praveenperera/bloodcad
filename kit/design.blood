@@ -83,7 +83,7 @@ fn Clearance.is_pressed(c: Clearance) -> bool { c.gap <= 0.0 || c.fit == .Press 
 /// change, and put a part that a switch turns off after all others, or on a `plate` behind them
 pub struct Design { priv printer: Printer, priv pieces: Vec<Piece>, priv clearances: Vec<Clearance> }
 
-/// A design without parts, for the printer that `Model.build` gets
+/// A design without parts, for the printer that `Builder.build` gets
 pub fn Design.new(printer: Printer) -> Design { Design { printer: printer.clone(), pieces: [], clearances: [] } }
 
 /// Adds a part

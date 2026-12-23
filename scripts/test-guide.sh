@@ -39,8 +39,11 @@ awk -v work="$work" '
   { line = substr($0, indent + 1) }
   first && kind == "function" && line ~ /^namespace / {
     split(line, words, " "); kind = "file"
-    print "cat > models/" words[2] "/main.blood <<\"END_OF_FILE\""
+    program = "models/" words[2] "/main.blood"
+    print "cat > " program " <<\"END_OF_FILE\""
   }
+  # a test goes to the end of the program before it
+  first && kind == "function" && line ~ /^test "/ { kind = "file"; print "cat >> " program " <<\"END_OF_FILE\"" }
   { first = 0 }
   kind == "sh" || kind == "file" { print line }
   kind == "function" { print line > (work "/functions") }

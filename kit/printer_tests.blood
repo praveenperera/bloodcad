@@ -13,7 +13,11 @@ impl Model for Pinned {
             relief: d.switch("relief", .{ default: false, about: "step around the first layer" }),
         }
     }
-    fn build(p: Pinned, printer: Printer) -> Design fails { Error, cad.ShapeError } {
+}
+
+layer BuildPinned: Builder {
+    fn build(chosen: Chosen, printer: Printer) -> Design fails { Error, cad.ShapeError } {
+        let p = chosen.read<Pinned>()?
         let d = Design.new(printer)
         let hole = cad.cylinder(printer.hole(8.0 + 2.0 * printer.gap(p.fit)) / 2.0, 12.0, .{ at: cad.v3(0.0, 0.0, -1.0) })?
         let plate = d.part("plate", cad.cut(cad.box(20.0, 30.0, 10.0, .Center(cad.v3(0.0, 0.0, 5.0)))?, hole)?, .{ relief: if p.relief { .ByPrinter } else { .No } })?
@@ -25,7 +29,7 @@ impl Model for Pinned {
 fn clearance_of(m: Made) -> Check { [c.clone() for c in m.checks() if c.kind == .Clearance][0].clone() }
 
 test "a class of fit takes its gap from the printer, and the report names both" {
-    provide { std.tasks.PoolTasks } {
+    provide { std.tasks.PoolTasks, BuildPinned } {
         // 0.2 mm for sliding, and half of the 0.2 mm that a hole shrinks
         let plain = make<Pinned>([])?
         let c = clearance_of(plain)
@@ -157,7 +161,7 @@ test "relief narrows only the first layer, around holes and corners too" {
 }
 
 test "a part with relief keeps its fit, and its step is no overhang" {
-    provide { std.tasks.PoolTasks } {
+    provide { std.tasks.PoolTasks, BuildPinned } {
         let made = make<Pinned>(["relief=on"], Printer.parse(PROFILE_TEXT)?)?
         assert made.passed() && !made.checks().to_vec().any({ c => c.outcome != .Passed })
         assert made.parts()[0].relief == .Some(0.25) && made.parts()[1].relief.is_none()

@@ -131,8 +131,9 @@ To read 3MF or SVG files, add `bloodcad/files` in the same way and run
 | `print/` | Writes named parts as 3MF files |
 | `kit/` | Dimensions, parts and checks of a model behind one command |
 | `models/starter/` | A box with a lid, to copy for a new model |
+| `models/nameplate/` | A plate with your text, raised or engraved, from a font file |
 | `models/calibration/` | A plate that measures the fits and allowances of a printer |
-| `stress/` | Tries the Booleans and drawings on random hard shapes, and gears of many sizes |
+| `stress/` | Tries the Booleans and drawings on random hard shapes, and gears and joints of many sizes |
 | `view/` | Draws pictures of parts |
 | `examples/bracket/` | The part above |
 | `examples/bassinet/` | A doll bassinet on two leg frames, with checked fits |
@@ -145,6 +146,7 @@ To read 3MF or SVG files, add `bloodcad/files` in the same way and run
 | `docs/design.md` | How the library is built, for contributors |
 | `docs/drawings.md` | Curves, drawings and what to make of them, with an example |
 | `docs/mechanisms.md` | Assemblies, mates, gears and motion, with an example |
+| `docs/joints.md` | Hinges, snap fits, latches and pockets for bought parts, and how they print |
 | `docs/text.md` | Labels: sizes, fonts and what is refused |
 | `docs/kernel.md` | How far to trust the kernel: evidence, limits and speed |
 | `docs/inspect.md` | How to select, measure, check, repair and color a part |
@@ -184,6 +186,8 @@ To read 3MF or SVG files, add `bloodcad/files` in the same way and run
 - Spur, helical, herringbone, ring and planetary gears with backlash
 - A check that moving parts stay clear of each other in every position, not only in
   some of them
+- Pin hinges, hinges that print in place, snap fits, dovetails, latches, ball joints,
+  bayonets, and pockets for inserts, nuts and bearings
 - STL files, checked the way a slicer reads them before they are written, and OBJ files
 - Reading STL, OBJ and 3MF files as solids, with units, names, colors and places
 - Reading outlines from DXF and SVG files, to extrude or cut. Curves stay curves.

@@ -1,0 +1,279 @@
+namespace cad
+
+/// Checks a joint, and says what does not print without support or stand on the bed
+///
+/// `bridges` is the area of flat roofs over small holes in mm2, which only have to be bridged
+fn joint_flaws(j: Joint, bridges: f64 = 0.0) -> str fails { ShapeError, MotionError } {
+    let out = try { j.check()?; "" } catch {
+        JointFault.Blocked { step } => "step $step is blocked. "
+        JointFault.Jams { value } => "jams at $value. "
+        JointFault.Slips { hold } => "slips along hold $hold. "
+        JointFault.Tight { gap } => "a gap of $gap in place. "
+        MotionError.Unproven { first, second, value } => "nothing is proven for $first and $second from $value on. "
+        _ => ?
+    }
+    let parts: Vec<(str, Solid)> = [("first", j.first.clone()), ("second", j.second.clone())]
+    if j.extra is .Some(e) { parts.push(("extra", e.solid.clone())) }
+    let hanging: f64 = 0.0
+    for (name, s) in parts {
+        if s.bounds().low.z.abs() > 1e-9 || s.bed_contact() < 1.0 { out.push("$name does not stand on the bed. ") }
+        if s.shell_count() != 1 { out.push("$name is in ${s.shell_count()} pieces. ") }
+        if s.is_tangled() { out.push("$name is tangled. ") }
+        hanging += s.overhang(44.5)?
+    }
+    if (hanging - bridges).abs() > 0.05 * bridges + 1e-6 { out.push("$hanging mm2 hang over. ") }
+    out
+}
+
+test "a pin hinge folds by 180 degrees and holds" {
+    let j = pin_hinge(HingeSpec { length: 24.0, pin: 3.0, leaf: 12.0, thickness: 2.4 })?
+    // the roof of the hole in every knuckle
+    let hole: f64 = 1.5 + 0.25 + 0.01
+    assert joint_flaws(j, 2.0 * hole * JOINT_EIGHTH * (24.0 - 0.5))? == ""
+}
+fn joint_in_place() -> Joint fails { ShapeError, JointError } {
+    print_in_place_hinge(HingeSpec { length: 30.0, pin: 5.0, leaf: 12.0, thickness: 2.4 })?
+}
+test "a hinge that prints in place turns" { assert joint_flaws(Joint { holds: [], ..joint_in_place()? })? == "" }
+test "a hinge that prints in place holds" { assert joint_flaws(Joint { travel: .None, ..joint_in_place()? })? == "" }
+test "a cantilever snap fit bends within its strain and holds" {
+    let spec = SnapFitSpec { length: 15.0, thickness: 1.6, width: 6.0, grip: 0.8, allowed_strain: 0.02 }
+    let j = snap_fit(spec)?
+    assert joint_flaws(j)? == ""
+    let .Some(strain) = j.strain else { assert false; return }
+    // a hook of 1 mm on a beam of 15 mm
+    assert near(strain, 1.5 * 1.6 * 1.0 / 225.0, 1e-12)
+}
+test "an annular snap fit stretches within its strain, turns and holds" {
+    let j = snap_ring(SnapRingSpec { diameter: 20.0, grip: 0.3, height: 14.0, allowed_strain: 0.06 })?
+    assert joint_flaws(j)? == ""
+    let .Some(strain) = j.strain else { assert false; return }
+    assert near(strain, 0.5 / 10.2, 1e-12)
+}
+test "a dovetail slides its whole length and holds sideways" {
+    assert joint_flaws(dovetail(DovetailSpec { length: 30.0, neck: 6.0, height: 3.0 })?)? == ""
+}
+test "a bolt latch prints in place and holds its keeper" {
+    let j = bolt_latch(LatchSpec { travel: 8.0, width: 6.0, height: 6.0 })?
+    assert joint_flaws(j)? == ""
+    // with the bolt out, the keeper is caught in every direction but away from the housing
+    let .Some(keeper) = j.extra else { assert false; return }
+    let shut = j.second.moved(Affine.shift(v3(8.0, 0.0, 0.0)))?
+    let there = keeper.solid.moved(keeper.place.map())?
+    for along in [Y_AXIS, Y_AXIS.reversed(), Z_AXIS, Z_AXIS.reversed()] {
+        let pull = Motion.new(0.0, 0.6)?.with_part("bolt", shut, [])?.with_part("keeper", there, [.Slide { along, ratio: 1.0 }])?
+        assert motion_met(pull.check()?) is .Some(_)
+        // and is free with the bolt in
+        let open = Motion.new(0.0, 30.0)?.with_part("bolt", j.second, [])?.with_part("keeper", there, [.Slide { along, ratio: 1.0 }])?
+        assert motion_met(open.check()?) is .None
+    }
+}
+fn joint_ball() -> Joint fails { ShapeError, JointError } {
+    ball_joint(BallJointSpec { ball: 14.0, stem: 6.0, grip: 0.4, reach: 16.0, allowed_strain: 0.04 })?
+}
+test "a ball joint swings" {
+    let j = joint_ball()?
+    let .Some(t) = j.travel else { assert false; return }
+    assert t.from == -t.to && t.to > 35.0
+    // the other side is the mirror image
+    let half = JointTravel { place: t.place, from: 0.0, to: t.to, moves: t.moves.clone() }
+    assert joint_flaws(Joint { way_in: [], holds: [], travel: .Some(half), ..j })? == ""
+    // a bit farther, the stem meets the rim
+    let past = JointTravel { place: t.place, from: t.to, to: t.to + 5.0, moves: t.moves.clone() }
+    assert motion_met(joint_ball()?.motion(past)?.check()?) is .Some(_)
+}
+test "a ball joint snaps in and holds" { assert joint_flaws(Joint { travel: .None, ..joint_ball()? })? == "" }
+test "a bayonet goes in, locks and holds" {
+    let j = bayonet(BayonetSpec { diameter: 24.0, grip: 1.2, height: 8.0 })?
+    assert joint_flaws(j)? == ""
+}
+test "a melted insert goes all the way in" {
+    let p = insert_pocket(InsertSpec { diameter: 4.6, length: 5.7, hole: 4.0, thread: 3.0 })?
+    assert joint_flaws(p.joint)? == ""
+    // it holds by what it melts, which is a ring between both diameters
+    let shared = intersect(p.joint.first, p.joint.second.moved(p.joint.place.map())?)?.volume()
+    assert near(shared, std.f64.PI * (2.3 * 2.3 - 2.0 * 2.0) * 5.7, 1.0)
+}
+test "nuts slide in from the side and cannot turn" {
+    for screw in [3.0f64, 8.0] {
+        let (.Some(hex), .Some(square)) = (hex_nut(screw), square_nut(screw)) else { assert false; return }
+        for nut in [hex, square] {
+            let p = nut_pocket(nut)?
+            let hole = 2.0 * JOINT_EIGHTH * (screw / 2.0 + 0.15 + JOINT_FACET)
+            assert joint_flaws(p.joint, hole * (nut.grip + nut.tip))? == ""
+            let turn: [PartMove; 1] = [.Turn { around: Axis { through: p.joint.place.point(ORIGIN), direction: Y_AXIS }, ratio: 1.0 }]
+            for to in [20.0f64, -20.0] {
+                let m = Motion.new(0.0, to)?.with_part("block", p.joint.first, [])?.with_part("nut", p.joint.second.moved(p.joint.place.map())?, turn)?
+                assert motion_met(m.check()?) is .Some(_)
+            }
+        }
+    }
+    assert hex_nut(3.5) is .None
+}
+test "bearings sit on their outer ring" {
+    for spec in [BEARING_608, BEARING_623] {
+        let p = bearing_seat(spec)?
+        assert joint_flaws(p.joint)? == ""
+    }
+}
+
+/// The spec of any joint
+@derive(Copy) enum JointAny {
+    Pin(HingeSpec), InPlace(HingeSpec), Hook(SnapFitSpec), Ring(SnapRingSpec), Tail(DovetailSpec), Latch(LatchSpec), Ball(BallJointSpec),
+    Bayonet(BayonetSpec), Insert(InsertSpec), Nut(NutSpec), Bearing(BearingSpec),
+}
+fn JointAny.made(j: JointAny) -> Joint fails { ShapeError, JointError } {
+    match j {
+        .Pin(s) => pin_hinge(s)?
+        .InPlace(s) => print_in_place_hinge(s)?
+        .Hook(s) => snap_fit(s)?
+        .Ring(s) => snap_ring(s)?
+        .Tail(s) => dovetail(s)?
+        .Latch(s) => bolt_latch(s)?
+        .Ball(s) => ball_joint(s)?
+        .Bayonet(s) => bayonet(s)?
+        .Insert(s) => insert_pocket(s)?.joint
+        .Nut(s) => nut_pocket(s)?.joint
+        .Bearing(s) => bearing_seat(s)?.joint
+    }
+}
+fn JointAny.refused(j: JointAny) -> str fails { ShapeError } {
+    try { let _ = j.made()?; "made" } catch {
+        JointError.BadSize { name } => "bad $name"
+        JointError.TooSmall { name, .. } => "small $name"
+        JointError.TooLarge { name, .. } => "large $name"
+        JointError.NoHold { .. } => "no hold"
+        JointError.TooMuchStrain { .. } => "strain"
+        _ => ?
+    }
+}
+
+test "joints that cannot be printed or put together are refused" {
+    let hinge = HingeSpec { length: 24.0, pin: 3.0, leaf: 12.0, thickness: 2.4 }
+    let hook = SnapFitSpec { length: 15.0, thickness: 1.6, width: 6.0, grip: 0.8, allowed_strain: 0.02 }
+    let ring = SnapRingSpec { diameter: 20.0, grip: 0.3, height: 14.0, allowed_strain: 0.06 }
+    let tail = DovetailSpec { length: 30.0, neck: 6.0, height: 3.0 }
+    let latch = LatchSpec { travel: 8.0, width: 6.0, height: 6.0 }
+    let ball = BallJointSpec { ball: 14.0, stem: 6.0, grip: 0.4, reach: 16.0, allowed_strain: 0.04 }
+    let lens = BayonetSpec { diameter: 24.0, grip: 1.2, height: 8.0 }
+    let insert = InsertSpec { diameter: 4.6, length: 5.7, hole: 4.0, thread: 3.0 }
+    let .Some(nut) = hex_nut(3.0) else { assert false; return }
+    let cases: [(JointAny, str)] = [
+        (.Pin(HingeSpec { clearance: 0.01, ..hinge }), "small clearance"),
+        (.Pin(HingeSpec { clearance: std.f64.NAN, ..hinge }), "bad clearance"),
+        (.Pin(HingeSpec { knuckles: 4, ..hinge }), "bad knuckles"),
+        (.Pin(HingeSpec { wall: 0.4, ..hinge }), "small wall"),
+        (.Pin(HingeSpec { thickness: 3.4, ..hinge }), "large thickness"),
+        (.Pin(HingeSpec { leaf: 3.0, ..hinge }), "small leaf"),
+        (.Pin(HingeSpec { length: 2.5, ..hinge }), "small length"),
+        // printed in place, a gap of 0.1 mm fuses, and small cones slip out
+        (.InPlace(HingeSpec { clearance: 0.1, ..hinge }), "small clearance"),
+        (.InPlace(HingeSpec { pin: 2.5, ..hinge }), "no hold"),
+        (.InPlace(HingeSpec { pin: 8.0, length: 18.0, ..hinge }), "small length of a knuckle"),
+        (.Hook(SnapFitSpec { length: 12.0, ..hook }), "made"),
+        (.Hook(SnapFitSpec { length: 10.0, ..hook }), "strain"),
+        (.Hook(SnapFitSpec { length: 4.0, ..hook }), "small length"),
+        (.Hook(SnapFitSpec { grip: 0.1, ..hook }), "no hold"),
+        (.Hook(SnapFitSpec { lead: 80.0, ..hook }), "large lead"),
+        (.Hook(SnapFitSpec { allowed_strain: 2.0, ..hook }), "bad allowed strain"),
+        (.Ring(SnapRingSpec { allowed_strain: 0.04, ..ring }), "strain"),
+        (.Ring(SnapRingSpec { height: 6.0, ..ring }), "small height"),
+        (.Ring(SnapRingSpec { grip: 6.0, ..ring }), "large grip"),
+        (.Tail(DovetailSpec { height: 0.8, clearance: 0.3, ..tail }), "no hold"),
+        (.Tail(DovetailSpec { neck: 0.4, ..tail }), "small neck"),
+        (.Latch(LatchSpec { clearance: 0.1, ..latch }), "small clearance"),
+        (.Latch(LatchSpec { height: 3.0, ..latch }), "small height"),
+        (.Latch(LatchSpec { travel: 2.0, ..latch }), "small travel"),
+        (.Ball(BallJointSpec { allowed_strain: 0.01, ..ball }), "strain"),
+        (.Ball(BallJointSpec { stem: 13.0, ..ball }), "large stem"),
+        (.Ball(BallJointSpec { fingers: 2, ..ball }), "bad fingers"),
+        (.Ball(BallJointSpec { fingers: 20, ..ball }), "small width of a finger"),
+        (.Ball(BallJointSpec { reach: 8.0, ..ball }), "small reach"),
+        (.Bayonet(BayonetSpec { turn: 110.0, ..lens }), "small width of a lug"),
+        (.Bayonet(BayonetSpec { height: 3.0, ..lens }), "small height"),
+        (.Bayonet(BayonetSpec { lugs: 1, ..lens }), "bad lugs"),
+        (.Insert(InsertSpec { hole: 4.6, ..insert }), "large hole"),
+        (.Insert(InsertSpec { hole: 2.0, ..insert }), "small hole"),
+        // the nut would turn with its screw
+        (.Nut(NutSpec { clearance: 0.4, ..nut }), "large clearance"),
+        (.Nut(NutSpec { across: 3.0, ..nut }), "small across"),
+        (.Bearing(BearingSpec { outer: 9.0, ..BEARING_608 }), "small outer"),
+        (.Bearing(BearingSpec { wall: 0.0, ..BEARING_608 }), "small wall"),
+    ]
+    let wrong: Vec<str> = []
+    for (spec, want) in cases {
+        let got = spec.refused()?
+        if got != want { wrong.push("$got instead of $want") }
+    }
+    assert wrong == []
+}
+
+/// What the check says about a joint with added parts
+fn joint_verdict(j: Joint) -> str fails { ShapeError, MotionError } {
+    try { j.check()?; "ok" } catch {
+        JointFault.Blocked { step } => "blocked $step"
+        JointFault.Jams { value } => if value > 60.0 && value < 95.0 { "jams near 90" } else { "jams at $value" }
+        JointFault.Slips { hold } => "slips $hold"
+        JointFault.Tight { .. } => "tight"
+        _ => ?
+    }
+}
+
+test "a stop that is added to a round joint is found at its far angle" {
+    let j = bearing_seat(BEARING_608)?.joint
+    let stop = box(2.0, 10.0, 25.0, .Corner(v3(-1.0, 12.5, 0.0)))?
+    let side = Loop.polygon([v2(8.0, 0.0), v2(10.0, 0.0), v2(10.0, 8.0), v2(21.0, 19.0), v2(21.0, 21.0), v2(8.0, 21.0)])?
+    let arm = joint_bar(side, -0.5, 0.5)?.moved(Affine.turn_z(-90.0))?
+    let with_arm = j.join_second(arm)?
+    // the arm goes over the rim of the seat, and the stop is in its way after a quarter
+    assert joint_verdict(with_arm.join_first(stop)?)? == "jams near 90"
+}
+
+test "a wall that is added to a snap fit is in the way of the bent hook too" {
+    let j = snap_fit(SnapFitSpec { length: 15.0, thickness: 1.6, width: 6.0, grip: 0.8, allowed_strain: 0.02 })?
+    let far = box(2.0, 8.0, 6.0, .Corner(v3(-2.0, -8.0, 0.0)))?
+    let bridge = box(27.0, 2.0, 6.0, .Corner(v3(-2.0, -8.0, 0.0)))?
+    let wall = box(1.0, 14.0, 6.0, .Corner(v3(24.0, -8.0, 0.0)))?
+    let walled = j.join_first(union(union(far, bridge)?, wall)?)?
+    assert joint_verdict(walled)? == "blocked 0"
+    // and is out of the way once it is cut off again, together with the bridge that holds it
+    assert joint_verdict(walled.cut_first(box(40.0, 5.0, 8.0, .Corner(v3(-3.0, -9.0, -1.0)))?)?.cut_first(box(3.0, 20.0, 8.0, .Corner(v3(23.0, -9.0, -1.0)))?)?)? == "ok"
+}
+
+test "two joints go into one assembly" {
+    let j = pin_hinge(HingeSpec { length: 24.0, pin: 3.0, leaf: 12.0, thickness: 2.4 })?
+    let whole = AssemblyNode.new("box")?.add_child(j.assembly("left")?)?.add_child(j.assembly("right")?)?
+    assert whole.names() == ["box", "left", "left-first", "left-second", "left-extra", "right", "right-first", "right-second", "right-extra"]
+}
+
+test "a part that covers the half it joins does not fill what melts or bends away" {
+    let p = insert_pocket(InsertSpec { diameter: 4.6, length: 5.7, hole: 4.0, thread: 3.0 })?
+    let ring = snap_ring(SnapRingSpec { diameter: 20.0, grip: 0.3, height: 14.0, allowed_strain: 0.06 })?
+    assert joint_verdict(p.joint.join_first(p.joint.first())?)? == "ok"
+    // the whole turn is not what this is about, and takes long
+    assert joint_verdict(Joint { travel: .None, holds: [], ..ring.join_second(ring.second())? })? == "ok"
+    // a housing with the same pocket goes around the block
+    let size = p.joint.first().bounds()
+    let housing = cut(box(30.0, 30.0, size.high.z, .Corner(v3(-15.0, -15.0, 0.0)))?, p.cutter)?
+    let whole = p.joint.join_first(housing)?
+    assert joint_verdict(whole)? == "ok" && near(whole.first().volume(), housing.volume(), 1e-6)
+    // while a part that closes the hole is in the way of the insert
+    assert joint_verdict(p.joint.join_first(box(30.0, 30.0, size.high.z, .Corner(v3(-15.0, -15.0, 0.0)))?)?)? == "blocked 0"
+}
+
+fn joint_hook() -> Joint fails { ShapeError, JointError } {
+    snap_fit(SnapFitSpec { length: 15.0, thickness: 1.6, width: 6.0, grip: 0.8, allowed_strain: 0.02 })?
+}
+test "a cut through empty space does not clear the way for a bent hook" {
+    let rib = joint_hook()?.join_second(box(5.0, 1.2, 6.0, .Corner(v3(13.0, -1.7, 0.0)))?)?
+    let cut = rib.cut_first(box(27.0, 4.95, 8.0, .Corner(v3(3.0, -5.0, -1.0)))?)?
+    assert near(cut.first().volume(), rib.first().volume(), 1e-9)
+    assert joint_verdict(rib)? == "blocked 0" && joint_verdict(cut)? == "blocked 0"
+}
+test "a hook without room to spring back is found" {
+    let j = joint_hook()?
+    // a block in the pocket behind the ledge
+    let full = j.join_second(box(4.0, 1.0, 6.0, .Corner(v3(14.8, 2.0, 0.0)))?)?
+    assert intersect(full.first(), full.second().moved(full.place.map())?)?.volume() > 3.0
+    assert joint_verdict(full)? == "tight"
+}

@@ -1,9 +1,9 @@
 namespace kit
 
-@derive(std.Json) struct ListFile { format: str, version: u64, model: str, about: str, dimensions: Vec<SpecEntry> }
-@derive(std.Json) struct SpecEntry { name: str, unit: str, default: std.json.Value, min: Option<f64>, max: Option<f64>, about: str }
+@derive(std.Json) struct ListFile { format: str, version: u64, model: str, about: str, dimensions: Vec<SpecEntry>, files: Vec<str> }
+@derive(std.Json) struct SpecEntry { name: str, unit: str, default: std.json.Value, min: Option<f64>, max: Option<f64>, options: Vec<str>, about: str }
 
-@derive(std.Json) struct ReportFile { format: str, version: u64, model: str, result: str, printer: PrinterEntry, variants: Vec<MadeEntry> }
+@derive(std.Json) struct ReportFile { format: str, version: u64, model: str, result: str, printer: PrinterEntry, files: Vec<FileEntry>, variants: Vec<MadeEntry> }
 /// Where the numbers of the fits and allowances come from
 @derive(std.Json) struct PrinterEntry { name: Option<str>, values: Vec<SettingEntry> }
 @derive(std.Json) struct SettingEntry { name: str, value: f64, from: str }
@@ -40,6 +40,7 @@ fn Value.to_json(v: Value) -> std.json.Value {
         .Whole(n) => std.json.Value.from_u64(n)
         .OnOff(on) => std.json.Value.Bool { value: on }
         .Fits(fit) => std.json.Value.Str { value: fit.name() }
+        .Text(text) | .OneOf(text) => std.json.Value.Str { value: text.clone() }
     }
 }
 
@@ -49,17 +50,25 @@ fn Declared.list_json<M: Model>(d: Declared) -> str {
         let (min, max) = match s.range {
             .Number { min, max, .. } => (Option.Some(min), Option.Some(max))
             .Whole { min, max, .. } => (Option.Some(min.to_f64()), Option.Some(max.to_f64()))
-            .OnOff { .. } | .Fits { .. } => (Option<f64>.None, Option<f64>.None)
+            // the length of a text
+            .Text { max_len, may_be_empty, .. } => (Option.Some(if may_be_empty { 0.0f64 } else { 1.0 }), Option.Some(max_len.to_f64()))
+            .OnOff { .. } | .Fits { .. } | .OneOf { .. } => (Option<f64>.None, Option<f64>.None)
         }
-        entries.push(SpecEntry { name: s.name.clone(), unit: s.range.unit(), default: s.range.default().to_json(), min, max, about: s.about.clone() })
+        let options: Vec<str> = match s.range {
+            .OneOf { names, .. } => names.clone()
+            .Fits { .. } => [f.name() for f in FITS]
+            _ => []
+        }
+        entries.push(SpecEntry { name: s.name.clone(), unit: s.range.unit(), default: s.range.default().to_json(), min, max, options, about: s.about.clone() })
     }
-    let file = ListFile { format: "kit-dimensions", version: 1, model: M.id(), about: M.about(), dimensions: entries }
+    let file = ListFile { format: "kit-dimensions", version: 1, model: M.id(), about: M.about(), dimensions: entries, files: [std.path.join(M.folder(), path) for path in d.wanted] }
     "${std.json.encode_pretty(file)}\n"
 }
 
 fn Declared.list_text<M: Model>(d: Declared) -> str {
     let out = "${M.id()}: ${M.about()}\n"
-    for s in d.specs { out.push("  ${s.name}=${s.range.show(s.range.default()).split(" ")[0]}  ${s.range.text()}. ${s.about}\n") }
+    for s in d.specs { out.push("  ${s.name}=${s.range.default().written()}  ${s.range.text()}. ${s.about}\n") }
+    for path in d.wanted { out.push("  needs the file ${std.path.join(M.folder(), path)}\n") }
     out
 }
 
@@ -72,7 +81,7 @@ fn report_json(id: str, all: [Made]) -> str {
         good = good && m.passed()
         variants.push(m.entry())
     }
-    let file = ReportFile { format: REPORT.clone(), version: 1, model: id.clone(), result: result(good), printer: all[0].printer.entry(), variants }
+    let file = ReportFile { format: REPORT.clone(), version: 1, model: id.clone(), result: result(good), printer: all[0].printer.entry(), files: all[0].files.clone(), variants }
     "${std.json.encode_pretty(file)}\n"
 }
 

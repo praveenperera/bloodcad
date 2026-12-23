@@ -1,0 +1,9 @@
+/// `nameplate`: a plate with your text, raised or engraved, from a font file
+Package {
+    name: "nameplate"
+    entry: "nameplate.main"
+    deps: [
+        Dep { name: "cad", source: .Path { path: "../../cad" }, caps: [] }
+        Dep { name: "kit", source: .Path { path: "../../kit" }, caps: [.Fs, .Stdio, .Env, .Scheduler] }
+    ]
+}

@@ -13,7 +13,11 @@ impl Model for Blocks {
             other: d.switch("other", .{ default: false, about: "another block at the end" }),
         }
     }
-    fn build(b: Blocks, printer: Printer) -> Design fails { Error, cad.ShapeError } {
+}
+
+layer BuildBlocks: Builder {
+    fn build(chosen: Chosen, printer: Printer) -> Design fails { Error, cad.ShapeError } {
+        let b = chosen.read<Blocks>()?
         let d = Design.new(printer)
         let names: [str; 2] = if b.swapped { ["two", "one"] } else { ["one", "two"] }
         for name in names { let _ = d.part(name, cad.box(b.size, 10.0, 10.0, .Corner(cad.v3(if name == "one" { 0.0 } else { 50.0 }, 0.0, 0.0)))?)? }
@@ -25,7 +29,7 @@ impl Model for Blocks {
 
 /// Runs the model and gives the exit status and what went to stdout and stderr
 fn ran(args: [str]) -> (u8, str, str)
-needs { std.sys.Fs, std.sys.Stdio, std.sys.Stdio.CaptureControl, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
+needs { std.sys.Fs, std.sys.Stdio, std.sys.Stdio.CaptureControl, std.tasks.Tasks, Builder } fails { std.sys.IoError, std.Malformed } {
     std.sys.Stdio.CaptureControl.clear_stdout()
     std.sys.Stdio.CaptureControl.clear_stderr()
     let status = run<Blocks>(args)?
@@ -33,7 +37,7 @@ needs { std.sys.Fs, std.sys.Stdio, std.sys.Stdio.CaptureControl, std.tasks.Tasks
 }
 
 test "export writes checked files, and a new size keeps their names and order" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.tasks.PoolTasks, BuildBlocks } {
         let (status, _, told) = ran(["export", "--out", "out"])?
         assert status == 0 && told.contains("wrote out/blocks.3mf") && told.contains("wrote out/report.json")
         let names = [e.name.clone() for e in std.sys.Fs.list("out")?]
@@ -72,7 +76,7 @@ test "export writes checked files, and a new size keeps their names and order" {
 }
 
 test "export refuses parts in another order, and takes new ones at the end" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.tasks.PoolTasks, BuildBlocks } {
         assert ran(["export", "--out", "out"])?.0 == 0
         let before = std.sys.Fs.read("out/blocks.3mf")?
         let (status, _, told) = ran(["export", "swapped=on", "--out", "out"])?
@@ -92,7 +96,7 @@ test "export refuses parts in another order, and takes new ones at the end" {
 }
 
 test "a failed check writes nothing and gives status 1" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.tasks.PoolTasks, BuildBlocks } {
         // the second block starts at 50 mm, so 10 x 10 x 10 mm are in both
         let (status, json, told) = ran(["export", "size=60", "--out", "bad", "--json"])?
         assert status == 1 && told.contains("no file was written") && !std.sys.Fs.exists("bad")?
@@ -110,7 +114,7 @@ test "a failed check writes nothing and gives status 1" {
 }
 
 test "one file holds several variants, and the command line wins over it" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.tasks.PoolTasks, BuildBlocks } {
         std.sys.Fs.write("v.json", std.bytes.of_str("{\"dimensions\": {\"spare\": true, \"size\": 12}, \"variants\": {\"small\": {\"size\": \"5 mm\"}, \"plain\": {}}}"))?
         let (status, json, _) = ran(["export", "--file", "v.json", "--out", "out", "--json"])?
         assert status == 0
@@ -135,7 +139,7 @@ test "one file holds several variants, and the command line wins over it" {
 }
 
 test "a broken file with values is refused" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.tasks.PoolTasks, BuildBlocks } {
         for (text, message) in [
             ("{", "it is not JSON"),
             ("[]", "the file is not an object"),
@@ -161,7 +165,7 @@ test "a broken file with values is refused" {
 }
 
 test "a wrong command line is refused with the usage" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.tasks.PoolTasks, BuildBlocks } {
         let cases: [Vec<str>; 10] = [
             [], ["print"], ["export"], ["export", "--out"], ["check", "--out", "x"], ["check", "size"], ["check", "size=5", "size=6"],
             ["check", "--file", "a", "--file", "b"], ["list", "size=5"], ["check", "--file=v.json"],

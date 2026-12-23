@@ -30,6 +30,10 @@ sed -i 's/starter/bitstand/g' models/bitstand/*.blood
 rm models/bitstand/variants.json
 ```
 
+Make such a copy for every program. In a package, only the `main` that `package.blood` names as its
+entry can run a model. A second one fails with a message that does not say so, such as
+`unsupported generics` or `cannot provide layer`.
+
 Put this into `models/bitstand/main.blood`:
 
 ```blood
@@ -51,8 +55,11 @@ impl kit.Model for Sizes {
             floor: d.length("floor", .{ default: 2.0, min: 0.8, max: 5.0, about: "material below the holes" }),
         }
     }
+}
 
-    fn build(s: Sizes, printer: kit.Printer) -> kit.Design fails { kit.Error, cad.ShapeError } {
+layer Build: kit.Builder {
+    fn build(chosen: kit.Chosen, printer: kit.Printer) -> kit.Design fails { kit.Error, cad.ShapeError } {
+        let s = chosen.read<Sizes>()?
         // room for the bit to slide, and a little more because holes print too small
         let across = printer.hole(s.bit + 2.0 * printer.gap(.Sliding))
         let pitch = across + s.space
@@ -73,7 +80,7 @@ impl kit.Model for Sizes {
 }
 
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError } {
-    provide { std.tasks.PoolTasks } { kit.run<Sizes>(std.os.args())? }
+    provide { std.tasks.PoolTasks, Build } { kit.run<Sizes>(std.os.args())? }
 }
 ```
 
@@ -114,7 +121,26 @@ other. A build takes a few seconds.
    at a time. It is then clear which one a refusal is about.
 4. **Compare the numbers.** `check` prints the size and volume of each part. Work out
    both by hand, at least roughly. A volume that is off by the size of a hole means
-   that the hole is missing.
+   that the hole is missing. To know how thin a wall came out, measure it in a test.
+   `made.solid("stand")` is a part where it goes in the finished object. Put this at the
+   end of `main.blood`:
+
+   ```blood
+   test "no wall is thinner than the space around a hole" {
+       provide { std.tasks.PoolTasks, Build } {
+           let made = kit.make<Sizes>(["space=1.2"])?
+           let .Some(wall) = made.solid("stand")?.thinnest_wall()? else { assert false; return }
+           // `wall.from` and `wall.to` say where it is
+           assert (wall.size - 1.2).abs() < 0.02
+       }
+   }
+   ```
+
+   ```sh
+   blood test bitstand
+   ```
+
+   `narrowest_gap` and `cad.closest_points(a, b)` measure the free space: [inspect.md](inspect.md#measuring).
 5. **Look at the pictures.** `export` writes the finished object, each plate and each
    part with a cut, here into `out/bitstand/pictures/`. Check each feature of the
    request: is it there, on the right side, the right way up, open where it should be?
@@ -152,36 +178,38 @@ fn wedge() -> cad.Solid fails { cad.ShapeError } {
 }
 ```
 
-- Calls that combine drawings fail with `cad.DrawingError`, which `build` cannot pass
-  on. Make the loops first, combine them in one `try`, and hand on the reason:
+- Each step fails with an error of its kind: solids with `cad.ShapeError`, calls that combine
+  drawings with `cad.DrawingError`, rounded edges, shells and the rest of
+  [features.md](features.md) with `cad.FeatureError`. A plain `?` hands all of them on. Name each
+  kind after `fails`, in your function and in `build`. The compiler says which one is missing:
 
 ```blood
 /// A hanger with a keyhole for the head of a screw
-fn hanger() -> cad.Solid fails { kit.Error, cad.ShapeError } {
+fn hanger() -> cad.Solid fails { cad.ShapeError, cad.DrawingError } {
     let plate = cad.Loop.rounded_rectangle(30.0, 50.0, 4.0)?.drawing()?
     let head = cad.Loop.circle(4.5)?.drawing()?
     let slot = cad.Loop.rectangle(4.5, 12.0)?.drawing()?
-    let face = try {
-        plate.cut(head.join(slot.moved(cad.Affine2.shift(0.0, 6.0))?)?)?
-    } catch { e => fail kit.no_shape("keyhole", "$e") }
-    face.extrude(3.0)?
+    let keyhole = head.join(slot.moved(cad.Affine2.shift(0.0, 6.0))?)?
+    plate.cut(keyhole)?.extrude(3.0)?
 }
-```
 
-- Rounded edges, shells and the other steps of [features.md](features.md) fail with
-  `cad.FeatureError`, which `build` cannot pass on either. Give them a function of their
-  own, and call it with `soft_box(s) catch { e => fail kit.no_shape("box", "$e") }`:
-
-```blood
 /// An open box with rounded upright edges and walls of 1.6 mm
-fn soft_box() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
+fn soft_box() -> cad.Solid fails { kit.Error, cad.ShapeError, cad.FeatureError } {
     let block = cad.box(60.0, 40.0, 30.0)?
     // a point in the middle of each edge picks the whole edge
     let upright = [cad.v3(0.0, 0.0, 15.0), cad.v3(60.0, 0.0, 15.0), cad.v3(0.0, 40.0, 15.0), cad.v3(60.0, 40.0, 15.0)]
     let soft = cad.fillet(block, block.edges_at(upright)?, 8.0)?
-    cad.shell(soft, soft.faces_at([cad.v3(30.0, 20.0, 30.0)])?, 1.6)?
+    cad.shell(soft, soft.faces_at([cad.v3(30.0, 20.0, 30.0)])?, 1.6) catch {
+        // names the step in the message. All other errors go on as they are
+        cad.FeatureError.TooLarge => fail kit.no_shape("walls", "they leave no room inside")
+        _ => ?
+    }
 }
 ```
+
+- Letters, logos and parts from a file: `read` asks for the file with `d.file(path)`, and `build` gets
+  its bytes. `models/nameplate/` is a whole model that puts any text on a plate, raised or engraved:
+  [models.md](models.md#files-that-a-model-needs).
 
 ## Limits of the printer
 
@@ -206,13 +234,15 @@ values go into a file for `--printer`: [printers.md](printers.md).
 
 | Task | Open |
 | --- | --- |
-| Dimensions, several parts, fits, plates, variants, the report as JSON | [models.md](models.md) |
+| Dimensions, also text and choices, several parts, fits, plates, variants, the report as JSON | [models.md](models.md) |
 | Fits, holes and the bed of the person's own printer | [printers.md](printers.md) |
 | Outlines with arcs, holes, offsets, rounded corners, patterns | [drawings.md](drawings.md) |
 | Rounded and beveled edges, hollow parts, holes for screws, threads, sweeps, lofts, patterns | [features.md](features.md) |
 | Lattices, infill inside a wall, smooth blends between shapes, offsets of difficult solids | [fields.md](fields.md) |
-| Letters and signs | [text.md](text.md), `examples/label/` |
+| Sizes, wall thickness, gaps and distances in numbers, picking faces and edges, repair, colors | [inspect.md](inspect.md) |
+| Letters and signs | [text.md](text.md), `models/nameplate/` |
 | Gears, and mates that place parts | [mechanisms.md](mechanisms.md), `examples/bassinet/` |
+| Hinges, snap fits, slides, latches, ball joints, and pockets for nuts, inserts and bearings | [joints.md](joints.md) |
 | Logos and parts from SVG, DXF, STL, OBJ or 3MF files | [README](../README.md#print) |
 | Pictures: other sides, cuts, zoom, marks | [pictures.md](pictures.md) |
 | What is in the exported folder | [printing.md](printing.md) |
@@ -226,8 +256,8 @@ A refused step or a failed check writes no file. Do not work around it by droppi
 
 | Message | What to do |
 | --- | --- |
-| `a step gave no solid: cad.ShapeError.X. It works with bit at its default` | That dimension breaks the step. Limit its range, or make the shape follow it |
-| `All dimensions have their defaults, so the model is wrong` | The step fails for every size, and the message cannot say which step. Take features out until it passes, or name the steps: `handle(s) catch { e => fail kit.no_shape("handle", "$e") }` |
+| `a step gave no shape: cad.ShapeError.X. It works with bit at its default` | That dimension breaks the step. Limit its range, or make the shape follow it |
+| `All dimensions have their defaults, so the model is wrong`, `It fails with all dimensions at their defaults too` | The step fails for every size, and the message cannot say which step. Take features out until it passes, or name the steps, as `soft_box` does above |
 | `Degenerate` | A size is zero or negative, often a difference such as `width - 2.0 * wall` |
 | `SelfCrossing`, `BadInset` | An outline crosses itself, or a radius or inset is larger than the shape allows |
 | `CrossesAxis` | The profile of `revolve` reaches below x = 0, where x is the radius |
@@ -236,6 +266,9 @@ A refused step or a failed check writes no file. Do not work around it by droppi
 | `FeatureError.Unclear` | Several edges or faces meet at the point that you gave. Take a point in the middle of the one you mean |
 | `FeatureError.TooLarge` | The rounding, chamfer or wall does not fit on the faces around it, or the part is thin there. Make it smaller |
 | `FeatureError.BadEdge` | These edges cannot be worked on together. Do the inner edges first, use one radius per corner, and see [features.md](features.md#edges) |
+| `JointError.TooSmall`, `JointError.TooLarge` | The message names the size of the joint, and the least or most that works |
+| `JointError.TooMuchStrain` | The snap fit would break. Make its beam longer or thinner, or let it grip less |
+| `JointFault.X` | The halves do not go together, move or hold, often because your own part is in the way. See [joints.md](joints.md#what-is-checked) |
 | `Nothing` | A cut removed everything, or two shapes do not meet. Check positions |
 | `Tangled`, `Touching`, `TouchingSurfaces`, `FoldedTriangles` | Two surfaces nearly or just touch. Move or resize one by 0.01 mm or more, so that they clearly overlap or clearly stay apart |
 | `FAIL bodies` | Solids that should be one do not overlap. Let them reach into each other |
@@ -244,17 +277,19 @@ A refused step or a failed check writes no file. Do not work around it by droppi
 | `FAIL overlap`, `FAIL clearance` | Two parts are in each other's way, or their gap has another size. Look at it with `--zoom` |
 | `FAIL bed` | Turn the part with `print`, or make it smaller. A bed of another size goes into the printer profile |
 | `WARN hollows` | A sealed cavity, often a cut that does not reach the outside |
-| `two types in one place disagree` for `build` | It has to take `printer: kit.Printer`, and its `fails` must be exactly `{ kit.Error, cad.ShapeError }` |
-| `a place this arm binds is used as a value but never raised` | `catch { e => ... }` works only when the step fails with one type of error. See the keyhole above |
+| `the model needs this file, and it does not exist` | `folder` in `impl kit.Model` is a path from where you run the program. Run it from the folder of the repository |
+| `propagate it with expr? (adding fails { cad.X } to the signature)` | Add `cad.X` after `fails`, also in `build` |
+| `this call needs kit.Builder` | Name your layer beside `std.tasks.PoolTasks`: `provide { std.tasks.PoolTasks, Build }` |
+| `rejected type_mismatch: build` | `build` takes `chosen: kit.Chosen, printer: kit.Printer`, and after its `fails` stand only errors that `blood show kit.Builder` lists |
+| `a place this arm binds is used as a value but never raised` | `catch { e => ... }` works only when the step fails with one type of error. See `soft_box` above |
 
 `blood show cad.ShapeError` explains the rest. To find a fault that has a place, mark
 it: `build/view part.stl --point 10,0,5 --zoom 10,0,5,8 -o out/place.png`.
 
 ## Without `kit`
 
-A `kit` model cannot read files, so a part with letters or with an imported logo is a
-plain program with `cad` alone. `examples/label/` and `examples/bracket/` show the whole
-of it. Check the file yourself, since nothing else does:
+A plain program can use `cad` alone, as `examples/bracket/` and `examples/label/` do.
+Check the file yourself then, since nothing else does:
 
 ```sh
 blood build check.main --release -o build/check

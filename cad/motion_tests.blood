@@ -211,7 +211,7 @@ test "a motion that starts inside another part, or cannot be checked, says so" {
     // out of effort, it names the parts and how far it got instead of calling them clear
     let far = Motion.new(2.0, 6.0)?.with_part("block", block, [])?.with_part("core", core.moved(Affine.shift(v3(-13.0, 0.0, 0.0)))?, move_x)?
     assert far.check()? is .Clear { closest: .Some(_) }
-    assert motion_refusal(Motion { effort: 2, ..far.clone() }, 0.0)? == "block and core unproven from 2.0"
+    assert motion_refusal(Motion { effort: 2, ..far.clone() }, 1.5)? == "block and core unproven from 2.0"
 
     assert motion_refused(try Motion.new(1.0, 1.0)) == "BadRange" && motion_refused(try Motion.new(0.0, std.f64.INFINITY)) == "BadRange"
     let one = Motion.new(0.0, 1.0)?.with_part("a", block, [])?
