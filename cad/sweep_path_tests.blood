@@ -78,6 +78,43 @@ test "sweeps change their profile and twist on the way" {
     assert declined(try sweep_between([SweepStop { profile: square.clone(), at: 0.5 }], path)) == .Some(.Mismatch)
 }
 
+/// The farthest that points of an exact surface lie from the triangles of a solid
+fn farthest_off(s: Solid, points: [V3]) -> f64 {
+    let most: f64 = 0.0
+    for p in points {
+        let least = std.f64.INFINITY
+        for t in 0..s.triangle_count() { least = least.min(point_gap2(p, s.corner(3 * t), s.corner(3 * t + 1), s.corner(3 * t + 2))) }
+        most = most.max(least)
+    }
+    most.sqrt()
+}
+
+test "walls that turn stay within the tolerance" {
+    let fine = Tolerance.new(0.01, 5.0)?
+    let wide = Profile.new(Loop.rectangle(100.0, 60.0)?)?
+    let path = Spine.polyline([ORIGIN, v3(0.0, 0.0, 20.0)])?
+    let stops = [SweepStop { profile: wide.clone(), at: 0.0 }, SweepStop { profile: wide.clone(), at: 1.0 }]
+    let screwed: Vec<V3> = []
+    for i in 0..23 { for x in [-37.0f64, 0.0, 20.0] {
+        let t = (i.to_f64() + 0.5) / 23.0
+        screwed.push(Affine.turn_z(90.0 * t).point(v3(x, 30.0, 20.0 * t)))
+    } }
+    let between = sweep_between(stops, path, .{ twist: 90.0, tolerance: fine }, true)?
+    assert farthest_off(between, screwed) <= 0.011 && sound(between)
+    // straight lines from each side of a square to the same side of one turned by 45 degrees
+    let square = Profile.new(Loop.rectangle(10.0, 10.0)?)?
+    let above = Affine.turn_z(45.0).then(Affine.shift(v3(0.0, 0.0, 10.0)))
+    let ruled: Vec<V3> = []
+    for i in 0..=10 { for x in [-3.3f64, 0.0, 4.0] {
+        let low = v3(x, 5.0, 0.0)
+        ruled.push(low.plus(above.point(v3(x, 5.0, 0.0)).minus(low).times(i.to_f64() / 10.0)))
+    } }
+    let turned = loft_shaped([Section.at_height(square.clone(), 0.0), Section { profile: square.clone(), place: above }], .{ tolerance: fine })?
+    assert farthest_off(turned, ruled) <= 0.011 && sound(turned)
+    // at share s of the height the area is 100 ((1 - s)^2 + s^2 + 2 s (1 - s) cos 45)
+    assert near(turned.volume(), 1000.0 * (2.0 + 0.5f64.sqrt()) / 3.0, 1.0)
+}
+
 test "a part placed on a path stands along it" {
     let path = Spine.start(v3(10.0, 0.0, 0.0))?
     path.arc_through(v3(0.0, 10.0, 0.0), v3(-10.0, 0.0, 0.0))?

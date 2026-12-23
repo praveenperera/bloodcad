@@ -190,7 +190,7 @@ fails { FeatureError } {
     for i in 1..stops.len() { if !(stops[i].at > stops[i - 1].at) { fail .Mismatch } }
     if !(o.twist.abs() <= 360_000.0) { fail .BadAngle }
     let flat: Vec<Section> = [Section.at_height(s.profile.clone(), 0.0) for s in stops]
-    let (outline, rows, caps) = matched_rings(flat, o.tolerance)?
+    let (outline, rows, flats) = matched_rings(flat, o.tolerance)?
     let reach: f64 = 0.0
     for r in rows { for p in r { reach = reach.max(p.len()) } }
     let way = [s.at for s in stops]
@@ -205,6 +205,7 @@ fails { FeatureError } {
     }
     let line = refined(path.stations(reach, o.tolerance)?, o.twist * std.f64.PI / 180.0, reach, o)
     let pieces = std.f64.ceil((most / (8.0 * o.tolerance.chord)).sqrt()).max(1.0)
+    for i in 1..rows.len() { pieces = pieces.max(twist_steps(ring_twist(outline, rows[i - 1], rows[i]), o.tolerance) / (way[i] - way[i - 1])) }
     if !(pieces <= MOST_POINTS.to_f64()) { fail .Shape(.TooFine) }
     // every stop needs a ring of its own, and curved walls need rings between them
     let full: Vec<Station> = [line[0]]
@@ -234,7 +235,8 @@ fails { FeatureError } {
         let turn = Affine.turn_z(o.twist * full[i].share).then(frames[i])
         rings.places.push(mitered([turn.point(spline_point(rows[k][j], rows[k + 1][j], bends[j][k], bends[j][k + 1], h, t)) for j in 0..n], full[i], frames[i].z))
     }
-    rings.solid(.Capped { first: caps[0].clone(), last: caps[caps.len() - 1].clone() })?
+    let sides = rings.split_sides(o.tolerance)?
+    rings.solid(.Capped { first: flats[0].triangles_split(sides)?, last: flats[flats.len() - 1].triangles_split(sides)? })?
 }
 
 /// Moves a solid from the origin to a share of the way along a path, from 0 to 1

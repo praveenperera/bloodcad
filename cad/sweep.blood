@@ -40,7 +40,9 @@ fn Soup.quad(mut s: Soup, a: u64, b: u64, c: u64, d: u64) {
 /// Ruled surface through the sections in order, closed by the first and last profile
 ///
 /// All sections need the same edges in the same order. Edge `i` of one section joins edge `i` of
-/// the next, so circular corners of different radius make cone-like bands. Each section must lie on
+/// the next, so circular corners of different radius make cone-like bands. Two lines that turn against
+/// each other are joined by two flat triangles, whatever the tolerance. Use `loft_shaped` for a finer
+/// wall there. Each section must lie on
 /// one side of its neighbors' planes. Fails with `Tangled` when a twist pulls the bands through each other
 pub fn loft(sections: [Section], tolerance: Tolerance = Tolerance.standard()) -> Solid fails { ShapeError } {
     if sections.len() < 2 { fail .Mismatch }

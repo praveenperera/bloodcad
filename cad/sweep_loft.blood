@@ -20,7 +20,7 @@ pub fn loft_shaped(sections: [Section], options: LoftOptions = LoftOptions {}) -
     let tips = (if options.start_point is .Some(_) { 1u64 } else { 0 }) + (if options.end_point is .Some(_) { 1u64 } else { 0 })
     if sections.len() == 0 || sections.len() + tips < 2 { fail .Mismatch }
     for p in [options.start_point, options.end_point] { if p is .Some(p) { if !p.in_reach() { fail .Shape(.OutOfReach) } } }
-    let (outline, rows, caps) = matched_rings(sections, options.tolerance)?
+    let (outline, rows, flats) = matched_rings(sections, options.tolerance)?
     if options.start_point is .Some(p) {
         let all: Vec<Vec<V3>> = [Vec.filled(rows[0].len(), p)]
         for r in move rows { all.push(r) }
@@ -29,15 +29,17 @@ pub fn loft_shaped(sections: [Section], options: LoftOptions = LoftOptions {}) -
     if options.end_point is .Some(p) { rows.push(Vec.filled(rows[0].len(), p)) }
     if options.start_point is .Some(_) && sections[0].profile.loops().len() > 1 { fail .Mismatch }
     if options.end_point is .Some(_) && sections[0].profile.loops().len() > 1 { fail .Mismatch }
-    let places = if options.ruled || rows.len() < 3 { move rows } else { smooth_rows(rows, options.tolerance)? }
-    let first: Vec<u64> = if options.start_point is .Some(_) { [] } else { caps[0].clone() }
-    let last: Vec<u64> = if options.end_point is .Some(_) { [] } else { caps[caps.len() - 1].clone() }
-    Rings { outline, places }.solid(.Capped { first, last })?
+    let places = if options.ruled || rows.len() < 3 { ruled_rows(outline, rows, options.tolerance)? } else { smooth_rows(outline, rows, options.tolerance)? }
+    let rings = Rings { outline, places }
+    let pieces = rings.split_sides(options.tolerance)?
+    let first: Vec<u64> = if options.start_point is .Some(_) { [] } else { flats[0].triangles_split(pieces)? }
+    let last: Vec<u64> = if options.end_point is .Some(_) { [] } else { flats[flats.len() - 1].triangles_split(pieces)? }
+    rings.solid(.Capped { first, last })?
 }
 
 /// Samples every section with the same number of points per loop. Returns the points per loop, the
-/// placed rings and the cap triangles of each
-fn matched_rings(sections: [Section], tolerance: Tolerance) -> (Vec<u64>, Vec<Vec<V3>>, Vec<Vec<u64>>)
+/// placed rings and the same rings in their sketch planes
+fn matched_rings(sections: [Section], tolerance: Tolerance) -> (Vec<u64>, Vec<Vec<V3>>, Vec<Region>)
 fails { FeatureError } {
     let loops = sections[0].profile.loops().len()
     for s in sections {
@@ -69,13 +71,13 @@ fails { FeatureError } {
     }
     let outline = [l.len() for l in flats[0]]
     let rows: Vec<Vec<V3>> = []
-    let caps: Vec<Vec<u64>> = []
+    let regions: Vec<Region> = []
     for k in 0..sections.len() {
         let flat = core(try Region.new(flats[k].clone()))?
         rows.push(flat.placed(sections[k].place))
-        caps.push(flat.triangles())
+        regions.push(flat)
     }
-    (outline, rows, caps)
+    (outline, rows, regions)
 }
 
 /// Whether lines join lines and arcs join arcs. A circle has four arcs, which must not join four sides
@@ -153,8 +155,23 @@ fn walk_polygon(points: [V2], shares: [f64], stops: [f64]) -> Vec<V2> {
     out
 }
 
+/// Puts rings between the given ones where their sides turn against each other
+fn ruled_rows(outline: [u64], rows: [Vec<V3>], tolerance: Tolerance) -> Vec<Vec<V3>> fails { FeatureError } {
+    let out: Vec<Vec<V3>> = [rows[0].clone()]
+    for k in 1..rows.len() {
+        let wanted = twist_steps(ring_twist(outline, rows[k - 1], rows[k]), tolerance)
+        if !(wanted <= MOST_POINTS.to_f64()) { fail .Shape(.TooFine) }
+        for j in 1..wanted.to_u64() {
+            let t = j.to_f64() / wanted
+            out.push([rows[k - 1][i].plus(rows[k][i].minus(rows[k - 1][i]).times(t)) for i in 0..rows[k].len()])
+        }
+        out.push(rows[k].clone())
+    }
+    out
+}
+
 /// Puts rings between the given ones, on smooth curves through the points of all of them
-fn smooth_rows(rows: [Vec<V3>], tolerance: Tolerance) -> Vec<Vec<V3>> fails { FeatureError } {
+fn smooth_rows(outline: [u64], rows: [Vec<V3>], tolerance: Tolerance) -> Vec<Vec<V3>> fails { FeatureError } {
     let n = rows[0].len()
     // one common spacing keeps the rings from crossing
     let at: Vec<f64> = [0.0]
@@ -175,6 +192,7 @@ fn smooth_rows(rows: [Vec<V3>], tolerance: Tolerance) -> Vec<Vec<V3>> fails { Fe
         let most: f64 = 0.0
         for i in 0..n { most = most.max(bends[i][k].len()).max(bends[i][k + 1].len()) }
         let pieces = std.f64.ceil(h * (most / (8.0 * tolerance.chord)).sqrt() - 1e-9)
+            .max(twist_steps(ring_twist(outline, rows[k], rows[k + 1]), tolerance))
         if !(pieces <= MOST_POINTS.to_f64()) { fail .Shape(.TooFine) }
         let steps = if pieces >= 1.0 { pieces.to_u64() } else { 1 }
         for j in 1..=steps {
