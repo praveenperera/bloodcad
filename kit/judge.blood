@@ -311,7 +311,7 @@ fn Laid.check_lying(l: Laid, there: cad.Solid, printer: Printer, mut checks: Vec
     checks.push(Check {
         kind: .Overhang, outcome: if fine { .Passed } else if p.most_overhang.is_some() { .Failed } else { .Warned },
         parts: name, measured: .Some(hanging), at_least: .None, at_most: most, unit: "mm2",
-        text: "faces down within ${plain(OVERHANG_DEGREES)} degrees of level$asks.$where${if p.most_reach.is_some() { "" } else { told_hold(hold) }}",
+        text: "faces down within ${plain(OVERHANG_DEGREES)} degrees of level$asks.$where${if p.most_reach.is_some() || hold.is_none() { "" } else { ".${told_hold(hold)}" }}",
     })
     if p.most_reach is .Some(limit) { checks.push(p.check_reach(hold, limit)) }
     let starts = p.whole.air_starts(OVERHANG_DEGREES, printer.thin_layer()) catch { e => fail problem(.NoShape, p.id, "it could not be searched for places that start in the air: cad.$e") }

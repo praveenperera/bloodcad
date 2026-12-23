@@ -821,7 +821,7 @@ all of theirs. Texts and files stay as they are. The others keep their defaults,
 | Line | Meaning |
 | --- | --- |
 | `ok` | It was built, and no check complains |
-| `WARN` | A check warns, with its line below. `as above` marks one that the first line has too, with the same cure |
+| `WARN` | A check warns, with its line below. `as above` marks one whose words the first line has too |
 | `FAIL` | A check fails, or a step gives no shape. Repair the model, or make the range smaller |
 | `no` | The model refuses the size with `kit.bad_combination`. That is an answer, so it is no failure |
 
