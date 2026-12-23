@@ -100,7 +100,8 @@ Lengths are in millimeters and angles in degrees. The constants are in
 | `LEVEL` | 1e-6 | How far a point may leave a flat face when it is merged away |
 | `JOIN` | 1e-9 | Points of a sketch closer than this are one point |
 | `HAIR` | 1e-6 | How far a Boolean moves the first solid while it asks what lies where. Faces closer than this meet. Faces are also filled at the moved places, where no outline touches another |
-| `MOST_POINTS` | 10,000 | Points around one profile |
+| `MOST_POINTS` | 10,000 | Points along one curve or path |
+| `MOST_DRAWN` | 500,000 | Points of all outlines and holes of a drawing together |
 | `MOST_TRIANGLES` | 4,000,000 | Triangles of one sweep |
 
 - An operation with curves takes a `Tolerance` as its last parameter, or in its
@@ -151,7 +152,9 @@ its library, also for programs that never use the trait. When `kit.Model.sizes` 
 3. Build new solids from points and corners through `Solid.from_triangles`, or
    out of existing operations. Both check that the result is closed. Say which
    [face](#names-that-survive-an-edit) each triangle belongs to.
-4. Give the operation a limit where it could run away, as `TooFine` does.
+4. Give the operation a limit where it could run away, as `TooFine` does. An
+   error about a count says how many there are and how many work, as
+   `TooManyPoints` does.
 5. Test it in `cad/<file>_tests.blood`.
 
 `cad/primitive.blood` is a short example.

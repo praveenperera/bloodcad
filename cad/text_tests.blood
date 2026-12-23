@@ -343,6 +343,33 @@ test "letters have the exact height that was asked for" {
     }
 }
 
+/// The least and the most of a list
+fn text_span(widths: [f64]) -> (f64, f64) {
+    let (low, high) = (std.f64.INFINITY, 0.0f64)
+    for w in widths {
+        low = low.min(w)
+        high = high.max(w)
+    }
+    (low, high)
+}
+
+test "the strokes of Inter Bold are as wide as the guide says" {
+    provide { std.sys.Host } {
+        let f = inter_font()?
+        let size = f.size_for_capitals(10.0)?
+        // the table in docs/text.md: capitals without B, digits and small letters
+        let groups: [(str, (f64, f64), (f64, f64))] = [("B", (1.12, 1.12), (2.28, 2.28)), ("A C D E F G H I J K L M N O P Q R S T U V W X Y Z", (1.40, 2.05), (2.04, 2.68)),
+            ("0 1 2 3 4 5 6 7 8 9", (0.90, 1.69), (2.04, 2.54)), ("a b c d e f g h i j k l m n o p q r s t u v w x y z", (0.64, 2.01), (1.98, 2.58))]
+        for (letters, thin, wide) in groups {
+            let all = [f.draw(l, .{ size })?.widths()? for l in letters.split(" ")]
+            let thinnest = [one.thinnest_stroke.width for one in all]
+            let widest = [one.widest_stroke.width for one in all]
+            let (t, w) = (text_span(thinnest), text_span(widest))
+            assert near(t.0, thin.0, 0.01) && near(t.1, thin.1, 0.01) && near(w.0, wide.0, 0.01) && near(w.1, wide.1, 0.01)
+        }
+    }
+}
+
 test "letters get bolder to reach a stroke width" {
     provide { std.sys.Host } {
         let f = inter_font()?

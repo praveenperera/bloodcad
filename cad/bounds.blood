@@ -14,6 +14,12 @@ fn Bounds.of(points: [V3]) -> Bounds {
     b
 }
 
+/// A box around nothing, to join others to
+fn Bounds.none() -> Bounds {
+    let far = std.f64.INFINITY
+    Bounds { low: v3(far, far, far), high: v3(-far, -far, -far) }
+}
+
 fn Bounds.with(b: Bounds, p: V3) -> Bounds { Bounds { low: b.low.low(p), high: b.high.high(p) } }
 /// The box around both
 pub fn Bounds.join(a: Bounds, b: Bounds) -> Bounds { Bounds { low: a.low.low(b.low), high: a.high.high(b.high) } }

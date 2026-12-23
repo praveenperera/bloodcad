@@ -19,8 +19,9 @@ fn perforated() -> cad.Solid fails { cad.ShapeError, cad.DrawingError } {
 }
 ```
 
-One drawing holds 10,000 points, which is about 200 round holes of 5 mm. More fail with `TooFine`. Then draw each hole
-with fewer sides: `cad.Loop.polysides(2.5, 16)?` in place of the circle has its 16 corners on it.
+One drawing holds 500,000 points, which is about 10,000 round holes of 3 to 5 mm. More fail with `TooManyPoints`, which
+names the count and the limit. Then draw each hole with fewer sides: `cad.Loop.polysides(2.5, 16)?` in place of the
+circle has its 16 corners on it.
 
 ## A round part
 

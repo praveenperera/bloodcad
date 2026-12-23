@@ -16,3 +16,229 @@ test "a hole level with corners of the outline leaves no flat triangle" {
         }
     }
 }
+
+/// Whether the triangles fill the region once: as many as there have to be, none flat or turned over, and with
+/// the area of the region together
+fn is_filled(move loops: Vec<Vec<V2>>) -> bool fails { ShapeError } {
+    let r = Region.new(move loops)?
+    let points: Vec<V2> = []
+    let area: f64 = 0.0
+    for l in r.loops {
+        area += polygon_area(l)
+        for p in l { points.push(p) }
+    }
+    let t = r.triangles()
+    let sum: f64 = 0.0
+    for i in 0..(t.len() / 3) {
+        let a = points[t[3 * i]]
+        let twice = points[t[3 * i + 1]].minus(a).cross(points[t[3 * i + 2]].minus(a))
+        if twice <= 1e-9 { return false }
+        sum += twice / 2.0
+    }
+    t.len() / 3 == points.len() + 2 * r.loops.len() - 4 && near(sum, area, 1e-9 * area)
+}
+
+/// A round outline whose radius swings by `swing` with every corner. Holes run clockwise
+fn cog(at: V2, radius: f64, corners: u64, swing: f64, hole: bool) -> Vec<V2> {
+    Vec.from_fn<V2>(corners) { i =>
+        let turn = 2.0 * std.f64.PI * i.to_f64() / corners.to_f64()
+        let r = radius + (if i % 2 == 0 { swing } else { -swing })
+        at.plus(v2(r * std.f64.cos(turn), (if hole { -r } else { r }) * std.f64.sin(turn)))
+    }
+}
+
+test "grids of holes are filled around each hole" {
+    for (rows, columns, shift) in [(1u64, 30u64, 0.0f64), (12, 12, 0.0), (12, 12, 5.0), (20, 9, 0.013)] {
+        for corners in [4u64, 7, 48] {
+            let loops: Vec<Vec<V2>> = []
+            let (w, h) = (10.0 * columns.to_f64() + 10.0, 10.0 * rows.to_f64())
+            loops.push([v2(0.0, 0.0), v2(w, 0.0), v2(w, h), v2(0.0, h)])
+            for i in 0..rows { for j in 0..columns {
+                // rows that are level, staggered or almost level
+                let at = v2(10.0 * j.to_f64() + 5.0 + (if i % 2 == 0 { 0.0 } else { shift }), 10.0 * i.to_f64() + 5.0 + shift * 0.01 * j.to_f64() / columns.to_f64())
+                loops.push(cog(at, 4.0, corners, 0.0, true))
+            } }
+            assert is_filled(move loops)?
+        }
+    }
+}
+
+test "long outlines with teeth and toothed holes are filled" {
+    for (corners, swing) in [(201u64, 0.0f64), (2000, 0.0), (400, 3.0), (2000, 0.7)] {
+        let loops: Vec<Vec<V2>> = []
+        loops.push(cog(v2(3.0, -2.0), 50.0, corners - corners % 2, swing, false))
+        for k in 0u64..6 {
+            let turn = std.f64.PI * k.to_f64() / 3.0
+            loops.push(cog(v2(3.0 + 28.0 * std.f64.cos(turn), -2.0 + 28.0 * std.f64.sin(turn)), 10.0, 300, swing, true))
+        }
+        assert is_filled(move loops)?
+    }
+}
+
+test "islands in holes keep their own holes" {
+    // three plates in each other, each with a ring of small holes, in an order that mixes them up
+    let loops: Vec<Vec<V2>> = []
+    let holes: u64 = 0
+    for (radius, wide) in [(20.0f64, 25.0f64), (80.0, 85.0), (50.0, 55.0)] {
+        for k in 0u64..12 {
+            let turn = std.f64.PI * (k.to_f64() + 0.5) / 6.0
+            loops.push(cog(v2(radius * std.f64.cos(turn), radius * std.f64.sin(turn)), 2.0, 30, 0.0, true))
+        }
+        loops.push(cog(v2(0.0, 0.0), wide, 240, 0.0, false))
+        holes += 12
+        // the hole that the next smaller plate lies in
+        if radius > 20.0 {
+            loops.push(cog(v2(0.0, 0.0), radius - 10.0, 240, 0.0, true))
+            holes += 1
+        }
+    }
+    let clipper = Clipper.new()
+    let points: Vec<V2> = []
+    let area: f64 = 0.0
+    for l in loops {
+        let start = points.len()
+        area += polygon_area(l)
+        for i in 0..l.len() {
+            clipper.add(l[i], start + i, .Edge(2 * (start + i)), start + (i + 1) % l.len())
+            points.push(l[i])
+        }
+        clipper.close_loop(start)
+    }
+    clipper.next_edge = points.len()
+    let weave = Weave.new()
+    clipper.clip(mut weave)
+    let t = weave.corners
+    assert t.len() / 3 == points.len() + 2 * holes - 2 * 3
+    let sum: f64 = 0.0
+    for i in 0..(t.len() / 3) {
+        let a = points[t[3 * i]]
+        let twice = points[t[3 * i + 1]].minus(a).cross(points[t[3 * i + 2]].minus(a))
+        assert twice > 1e-9
+        sum += twice / 2.0
+    }
+    assert near(sum, area, 1e-6)
+}
+
+test "loops that are left out change nothing" {
+    // a plate with a long lower edge and a hole, and a loop beside the hole that the clipper is not told about
+    let clipper = Clipper.new()
+    let outline: Vec<V2> = [v2(0.05 * i.to_f64(), 0.0) for i in 0u64..=200]
+    outline.push(v2(10.0, 10.0))
+    outline.push(v2(0.0, 10.0))
+    let loops = [outline, [v2(4.0, 4.0), v2(4.0, 5.0), v2(5.0, 5.0), v2(5.0, 4.0)], [v2(7.0, 3.0), v2(7.0, 6.0), v2(8.0, 6.0), v2(8.0, 3.0)]]
+    let points: Vec<V2> = []
+    for k in 0..loops.len() {
+        let start = points.len()
+        let n = loops[k].len()
+        for i in 0..n {
+            clipper.add(loops[k][i], start + i, .Edge(2 * (start + i)), start + (i + 1) % n)
+            points.push(loops[k][i])
+        }
+        if k < 2 { clipper.close_loop(start) }
+    }
+    clipper.next_edge = points.len()
+    let weave = Weave.new()
+    clipper.clip(mut weave)
+    let sum: f64 = 0.0
+    let t = weave.corners
+    for i in 0..(t.len() / 3) {
+        let a = points[t[3 * i]]
+        sum += points[t[3 * i + 1]].minus(a).cross(points[t[3 * i + 2]].minus(a)) / 2.0
+    }
+    assert near(sum, 99.0, 1e-9)
+}
+
+test "an end that is filled wrongly is noticed" {
+    let r = Region.new([cog(v2(0.0, 0.0), 9.0, 40, 1.0, false), cog(v2(1.0, 0.0), 3.0, 30, 0.0, true)])?
+    let t = r.triangles()
+    assert r.is_covered(t)
+    let turned = t.clone()
+    turned.swap(4, 5)
+    let short = t.clone()
+    short.truncate(t.len() - 3)
+    assert !r.is_covered(turned) && !r.is_covered(short)
+}
+
+test "an end far from zero is still seen as filled" {
+    let far = v2(100_000.0, 100_000.0)
+    let loops: Vec<Vec<V2>> = [[p.plus(far) for p in square(0.0, 0.0, 48.0, 1, false)]]
+    for i in 0u64..12 { for j in 0u64..12 {
+        loops.push(cog(far.plus(v2(4.0 * i.to_f64() + 2.0, 4.0 * j.to_f64() + 2.0)), 1.5, 48, 0.0, true))
+    } }
+    let r = Region.new(move loops)?
+    assert r.is_covered(r.triangles())
+}
+
+/// A clipper with these loops, and all of their points
+fn clipper_of(loops: [Vec<V2>]) -> Clipper {
+    let clipper = Clipper.new()
+    for l in loops {
+        let start = clipper.nodes.len()
+        for i in 0..l.len() { clipper.add(l[i], start + i, .Edge(2 * (start + i)), start + (i + 1) % l.len()) }
+        clipper.close_loop(start)
+    }
+    clipper.next_edge = clipper.nodes.len()
+    clipper
+}
+
+/// The sides of a square, each in `pieces` parts. Holes run clockwise
+fn square(x: f64, y: f64, size: f64, pieces: u64, hole: bool) -> Vec<V2> {
+    let ends = [v2(x, y), v2(x + size, y), v2(x + size, y + size), v2(x, y + size)]
+    let out: Vec<V2> = []
+    for k in 0u64..4 {
+        let (a, b) = if hole { (ends[(4 - k) % 4], ends[3 - k]) } else { (ends[k], ends[(k + 1) % 4]) }
+        for i in 0..pieces { out.push(a.plus(b.minus(a).times(i.to_f64() / pieces.to_f64()))) }
+    }
+    out
+}
+
+/// Loops in random cells of a board: holes, plates in holes and their own holes. Where they `touch`, holes fill their
+/// cells, so they meet each other and the rim at corners and along sides, and plates fill their holes
+fn board(seed: u64, turn: f64, touch: bool) -> Vec<Vec<V2>> {
+    let loops: Vec<Vec<V2>> = [square(0.0, 0.0, 8.0, 8, false)]
+    let state = seed
+    let gap = if touch { 0.0 } else { 0.0625 }
+    for i in 0u64..8 { for j in 0u64..8 {
+        state = (state * 1_103_515_245 + 12_345) % 2_147_483_648
+        let kind = state / 65_536 % 6
+        let (x, y) = (i.to_f64() + gap, j.to_f64() + gap)
+        if kind < 4 { loops.push(square(x, y, 1.0 - 2.0 * gap, 1 + kind, true)) }
+        if kind < 2 {
+            loops.push(square(x + gap, y + gap, 1.0 - 4.0 * gap, 1 + kind, false))
+            loops.push(square(x + 0.25, y + 2.0 * gap, 0.5, 1, true))
+        }
+    } }
+    let (c, s) = (std.f64.cos(turn), std.f64.sin(turn))
+    [[v2(c * p.x - s * p.y, s * p.x + c * p.y) for p in l] for l in loops]
+}
+
+/// More corners than any loop of these tests has
+const ALL: u64 = 1_000_000
+
+test "an index of corners and holes changes no triangle" {
+    for seed in 1u64..6 { for turn in [0.0f64, 0.3] {
+        let loops = board(seed, turn, false)
+        let (looked, indexed) = (Weave.new(), Weave.new())
+        let (one, two) = (clipper_of(loops), clipper_of(loops))
+        let count = one.nodes.len()
+        one.clip(mut looked, ALL)
+        two.clip(mut indexed, 0)
+        assert count > 200 && indexed.corners.len() / 3 > count && indexed.corners == looked.corners
+    } }
+}
+
+test "an index finds the same outlines and ears where loops touch" {
+    for seed in 1u64..6 { for turn in [0.0f64, 0.3] {
+        let loops = board(seed, turn, true)
+        let (one, two, three) = (clipper_of(loops), clipper_of(loops), clipper_of(loops))
+        // of several corners in one place, either can be the end of a bridge. So the ears start from the same bridges
+        let outer = one.absorb_holes(0)
+        assert outer.len() > 1 && three.absorb_holes(ALL) == outer && two.absorb_holes(0) == outer
+        let (looked, indexed) = (Weave.new(), Weave.new())
+        for head in outer {
+            one.clip_loop(head, ALL, mut looked)
+            two.clip_loop(head, 0, mut indexed)
+        }
+        assert indexed.corners.len() > 600 && indexed.corners == looked.corners
+    } }
+}

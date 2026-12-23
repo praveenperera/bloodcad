@@ -24,7 +24,7 @@ test "both signs are whole, sized by their text and readable" {
 
 /// Whether strokes and gaps of a text survive a line of 0.4 mm
 fn read_as(font: cad.Font, words: str, size: f64) -> (bool, bool) fails { cad.DetailError, cad.FontError, cad.TextError, cad.ShapeError } {
-    let l = cad.Nozzle.standard().legibility(font.draw(words, .{ size })?.profiles())?
+    let l = cad.Nozzle.standard().legibility(font.draw(words, .{ size })?)?
     (l.strokes_hold, l.gaps_hold)
 }
 
