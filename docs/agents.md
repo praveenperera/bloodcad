@@ -95,13 +95,13 @@ build/bitstand export bits=8 --out out/bitstand
 ```
 printer: no profile, so its bed, fits and allowances are defaults. Nobody has measured them on your printer
 bitstand
-  part stand: 109.6 x 18.95 x 25 mm, 44767.4 mm3, plate 1
-  7 of 7 checks passed
+  part stand: 109.6 x 18.95 x 25 mm, 44767.4 mm3, plate 1, thinnest wall 2 mm at (-48.0819, -2.1154, 1)
+  7 checks passed
 ```
 
 Give the person `out/bitstand/bitstand.3mf` for OrcaSlicer. A new size needs no new
 build. Build one program at a time, since two builds in one workspace cancel each
-other. A build takes a few seconds.
+other. The first build takes about 10 seconds, and `blood test` with a model about 15.
 
 ## Way of working
 
@@ -119,19 +119,16 @@ other. A build takes a few seconds.
 
 3. **Build in small steps.** Get the main body through `check`, then add one feature
    at a time. It is then clear which one a refusal is about.
-4. **Compare the numbers.** `check` prints the size and volume of each part. Work out
-   both by hand, at least roughly. A volume that is off by the size of a hole means
-   that the hole is missing. To know how thin a wall came out, measure it in a test.
-   `made.solid("stand")` is a part where it goes in the finished object. Put this at the
-   end of `main.blood`:
+4. **Compare the numbers.** `check` prints the size, the volume and the thinnest wall of
+   each part. Work out all three by hand, at least roughly. A volume that is off by the
+   size of a hole means that the hole is missing. A test at the end of `main.blood` keeps
+   what matters. `made.solid("stand")?` is a whole part to measure:
 
    ```blood
    test "no wall is thinner than the space around a hole" {
        provide { std.tasks.PoolTasks, Build } {
-           let made = kit.make<Sizes>(["space=1.2"])?
-           let .Some(wall) = made.solid("stand")?.thinnest_wall()? else { assert false; return }
-           // `wall.from` and `wall.to` say where it is
-           assert (wall.size - 1.2).abs() < 0.02
+           let stand = kit.make<Sizes>(["space=1.2"])?.parts()[0].clone()
+           assert stand.wall is .Some(wall) && (wall.size - 1.2).abs() < 0.02
        }
    }
    ```
@@ -140,7 +137,7 @@ other. A build takes a few seconds.
    blood test bitstand
    ```
 
-   `narrowest_gap` and `cad.closest_points(a, b)` measure the free space: [inspect.md](inspect.md#measuring).
+   Exported files, gaps and distances: [recipes.md](recipes.md#measure-a-part).
 5. **Look at the pictures.** `export` writes the finished object, each plate and each
    part with a cut, here into `out/bitstand/pictures/`. Check each feature of the
    request: is it there, on the right side, the right way up, open where it should be?
@@ -154,8 +151,9 @@ other. A build takes a few seconds.
 
 6. **Try the ends of the ranges.** Run `check` with the smallest and largest values
    that the person may want.
-7. **Export**, and look at warnings. An overhang warning is a question: can the part
-   lie another way, or are supports fine there?
+7. **Export**, and look at warnings. An overhang warning is a question: does that place
+   print without supports, or can the part lie another way? See
+   [the usual cases](recipes.md#is-this-overhang-fine).
 8. **Open the file in OrcaSlicer.** If you have Docker, this opens and slices it in
    the real program, without a window. The first run downloads about 500 MB:
    `verify/orca/check.sh out/bitstand/bitstand.3mf`.
@@ -220,7 +218,7 @@ with a star, the rest is up to you.
 | --- | --- |
 | Walls | At least 0.8 mm, which is two lines. 1.2 mm or more if they carry a load |
 | Floors and lids | At least 0.8 mm |
-| Overhangs * | Up to 50° from upright prints without supports. Turn the part, or bevel the underside at 45° |
+| Overhangs * | Up to 50° from upright prints without supports, and so do short bridges and small holes on their side: [recipes.md](recipes.md#is-this-overhang-fine). Else turn the part, or bevel the underside at 45° |
 | Gaps between parts * | `printer.gap(.Sliding)` and other fits give the size, and `clearance` checks it: [models.md](models.md#fits) |
 | Round holes | Come out a little small. `printer.hole(8.0)` gives the size to model for an upright hole of 8 mm |
 | Letters | Strokes and gaps of at least 0.4 mm: [text.md](text.md#sizes) |
@@ -235,6 +233,7 @@ values go into a file for `--printer`: [printers.md](printers.md).
 | Task | Open |
 | --- | --- |
 | Dimensions, also text and choices, several parts, fits, plates, variants, the report as JSON | [models.md](models.md) |
+| Many holes in one cut, a countersunk screw hole, measuring an STL file, judging an overhang | [recipes.md](recipes.md) |
 | Fits, holes and the bed of the person's own printer | [printers.md](printers.md) |
 | Outlines with arcs, holes, offsets, rounded corners, patterns | [drawings.md](drawings.md) |
 | Rounded and beveled edges, hollow parts, holes for screws, threads, sweeps, lofts, patterns | [features.md](features.md) |
@@ -282,6 +281,7 @@ A refused step or a failed check writes no file. Do not work around it by droppi
 | `propagate it with expr? (adding fails { cad.X } to the signature)` | Add `cad.X` after `fails`, also in `build` |
 | `this call needs kit.Builder` | Name your layer beside `std.tasks.PoolTasks`: `provide { std.tasks.PoolTasks, Build }` |
 | `rejected type_mismatch: build` | `build` takes `chosen: kit.Chosen, printer: kit.Printer`, and after its `fails` stand only errors that `blood show kit.Builder` lists |
+| `untyped_literal: the float literal has no type` | In a list of numbers, the first one needs its type: `[(-0.5f64, 1.0f64), (0.5, 2.0)]`, `[0.0f64, 10.0]` |
 | `a place this arm binds is used as a value but never raised` | `catch { e => ... }` works only when the step fails with one type of error. See `soft_box` above |
 
 `blood show cad.ShapeError` explains the rest. To find a fault that has a place, mark
@@ -312,6 +312,7 @@ cd my-parts
 git clone https://github.com/praveenperera/bloodcad
 cp -r bloodcad/models/starter mybox
 sed -i 's/starter/mybox/g; s|"../../|"../bloodcad/|' mybox/*.blood
+rm mybox/variants.json          # sizes of the starter. Write your own if you need variants
 echo 'Workspace { members: ["mybox", "bloodcad/cad", "bloodcad/check", "bloodcad/print", "bloodcad/kit", "bloodcad/view"] }' > workspace.blood
 . bloodcad/scripts/env.sh
 blood pkg lock                  # once
@@ -325,6 +326,6 @@ build/mybox export --out out/mybox
 - Curves are flat facets within 0.01 mm. There are no STEP files.
 - `fillet` and `chamfer` refuse corners between curved faces, and corners where edges of
   different sizes meet. [features.md](features.md) lists the limits of each feature.
-- The checks look at shapes. They know nothing about strength, thin walls or whether a
-  fit works after printing.
+- The checks look at shapes. They know nothing about strength or whether a fit works after
+  printing. `check` prints the thinnest wall, but does not judge it.
 - Nothing made with BloodCAD has been printed yet.

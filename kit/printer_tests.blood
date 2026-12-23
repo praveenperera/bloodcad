@@ -168,7 +168,7 @@ test "a part with relief keeps its fit, and its step is no overhang" {
         // a printer whose first layer does not spread needs no step
         let flat = make<Pinned>(["relief=on"], Printer.parse("{\"format\": \"kit-printer\", \"version\": 1, \"first_layer\": {\"relief_mm\": 0}}")?)?
         assert flat.passed() && flat.parts()[0].relief.is_none() && flat.parts()[0].volume == make<Pinned>([])?.parts()[0].volume
-        assert made.text("pinned").contains("plate 1, first layer 0.25 mm narrower on each side\n")
+        assert made.text("pinned").contains("plate 1, first layer 0.25 mm narrower on each side, thinnest wall ")
         assert make<Pinned>([])?.parts()[0].volume - made.parts()[0].volume > 0.3 * 0.25 * 95.0
     }
 }

@@ -19,10 +19,10 @@ build/mybox export --out out/mybox
 ```
 printer: no profile, so its bed, fits and allowances are defaults. Nobody has measured them on your printer
 mybox
-  part base: 60 x 40 x 25 mm, 13632.0 mm3, plate 1
-  part lid: 60 x 40 x 6 mm, 12717.4 mm3, plate 1
+  part base: 60 x 40 x 25 mm, 13632.0 mm3, plate 1, thinnest wall 2 mm at (27, -18, 1)
+  part lid: 60 x 40 x 6 mm, 12717.4 mm3, plate 1, thinnest wall 2 mm at (-30, -20, 1)
   ok   clearance base, lid: 0.2 mm (must be 0.18 to 0.22), sliding
-  17 of 17 checks passed
+  17 checks passed
 wrote out/mybox/mybox.3mf
 ...
 ```
@@ -428,7 +428,7 @@ file names in each.
       "name": null,
       "result": "passed",
       "dimensions": [{ "name": "width", "value": 60.0, "unit": "mm", "is_default": true }],
-      "parts": [{ "id": "base", "plate": 1, "size_mm": [60.0, 40.0, 25.0], "volume_mm3": 13632.0, "triangles": 28, "first_layer_relief_mm": null }],
+      "parts": [{ "id": "base", "plate": 1, "size_mm": [60.0, 40.0, 25.0], "volume_mm3": 13632.0, "triangles": 28, "first_layer_relief_mm": null, "thinnest_wall": { "size_mm": 2.0, "at": [27.0, -18.0, 1.0] } }],
       "checks": [
         {
           "check": "clearance", "outcome": "passed", "parts": ["base", "lid"],
@@ -444,6 +444,8 @@ file names in each.
 - `result` is `passed`, `failed` when a check failed, or `refused`. A refused run has no `variants`, but `problems` with
   a `kind`, a `subject` such as the dimension, and a `reason`.
 - `outcome` is `passed`, `warning` or `failed`. `measured` is null when there is no number.
+- `thinnest_wall` has its size and its place, with the part the way it prints around the origin. It is null for a part
+  without two faces that are about parallel, such as a pyramid.
 - `name` of a variant is null when the values come from no variant.
 - `files` has the `path`, `sha256` and size in `bytes` of each file that the model needs.
 - `printer` lists every value of the printer, `from` a `profile` or a `default` that nobody has measured. `fit` is null
@@ -487,7 +489,7 @@ test "the box and its lid have exact volumes and fit" {
 
 `blood test mybox` runs it. A model with files gets them as a third input, from `kit.files_of<Sizes>()?` with `std.sys.Host`
 in the `provide`, or from `kit.File.new(path, bytes)`. Each of `made.parts()` has `id`, `plate`, `size` (with `.x`, `.y` and `.z`, the way it prints),
-`volume` and `triangles`. `made.checks()` has every check, and `made.solid("lid")?` is a part where it goes in
+`volume`, `triangles` and the thinnest `wall`. `made.checks()` has every check, and `made.solid("lid")?` is a part where it goes in
 the finished object, to [measure](inspect.md#measuring) its walls or its distance to another one. Facets make round parts a little smaller than the exact
 formula, so compare those within a tolerance such as 0.5 percent.
 
@@ -505,8 +507,11 @@ In `mybox/package.blood`, the paths become `../bloodcad/cad` and `../bloodcad/ki
 
 ## Limits
 
-- The checks look at shapes. They know nothing about strength, wall thickness, or whether a gap fits after printing.
-  For that, measure your printer with [the calibration plate](printers.md).
+- The checks look at shapes. They know nothing about strength, or whether a gap fits after printing. For that, measure
+  your printer with [the calibration plate](printers.md).
+- `check` prints the thinnest wall of each part, but does not judge it, since a thin wall may be what you want.
+  [recipes.md](recipes.md#measure-a-part) says what counts as a wall. In a test, `made.parts()` has it as `wall`, and
+  `Solid.thinnest_wall` measures any other solid.
 - A user cannot choose another file for a model, such as another font. The model names it.
 - The layout puts no part inside the outline of another one. Use `spot` to nest parts closer.
 - A check that fails leaves no pictures, since nothing is written then.

@@ -55,6 +55,8 @@ test "each fault of a single part is found with its measured value" {
         let _ = hollow.part("shell", cad.cut(low, cube)?)?
         let all = found(hollow)?
         assert all.len() == 2 && is_fault(all[0], .Hollows, .Warned, 1.0) && is_fault(all[1], .Overhang, .Warned, 100.0)
+        std.test.assert_eq("warnings", tally(checks_of(hollow)?), "5 passed, 2 warnings")
+        std.test.assert_eq("good", tally(checks_of(d)?), "7 checks passed")
 
         // 300 mm wide, so 22 mm hang over each side. 300 mm high, so 44 mm are over the top
         assert is_fault(fault(block(300.0, 10.0, 10.0, cad.ORIGIN)?, .{})?, .Bed, .Failed, 22.0)

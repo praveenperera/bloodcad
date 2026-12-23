@@ -1,0 +1,77 @@
+# Recipes
+
+Answers to what comes up in most parts. `scripts/test-guide.sh` builds every function here.
+
+## Many holes at once
+
+Draw them all, and cut once. That is faster than a cut for each hole, and holes may overlap:
+
+```blood
+/// A plate with 7 x 4 holes of 5 mm, 10 mm apart
+fn perforated() -> cad.Solid fails { cad.ShapeError, cad.DrawingError } {
+    let plate = cad.Loop.rounded_rectangle(80.0, 50.0, 4.0)?.drawing()?
+    let places: Vec<cad.Affine2> = []
+    // both counters start at zero, and the holes lie evenly around the middle
+    for i in 0..7u64 { for j in 0..4u64 { places.push(cad.Affine2.shift((i.to_f64() - 3.0) * 10.0, (j.to_f64() - 1.5) * 10.0)) } }
+    let holes = cad.Loop.circle(2.5)?.drawing()?.copies(places)?
+    plate.cut(holes)?.extrude(3.0)?
+}
+```
+
+## A screw hole from the top
+
+`at` is the mouth of the hole, and `axis` the way that the drill moves. From the top that is downward:
+
+```blood
+/// A plate with a hole for a flat head screw of 4 mm
+fn countersunk() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
+    let plate = cad.box(30.0, 30.0, 5.0)?
+    // 0.25 mm of room around the screw, and a cone of 90 degrees for a head of 8 mm
+    cad.drill(plate, .{
+        at: cad.v3(15.0, 15.0, 5.0), axis: cad.Z_AXIS.reversed(), radius: 2.25, mouth: .Countersink { radius: 4.2, degrees: 90.0 },
+    })?
+}
+```
+
+The hole goes all the way through. `depth: .Some(4.0)` ends it earlier. For a cap screw, take
+`.Counterbore { radius, depth }`.
+
+## Measure a part
+
+`check` prints the thinnest wall of each part and where it is. To measure an STL file, or the distance between two
+parts, build the program in `examples/measure`:
+
+```sh
+blood build measure.main --dev -o build/measure
+build/measure out/bitstand/parts/stand.stl
+```
+
+```
+size: 109.6 x 18.95 x 25 mm, from (-54.8, -9.475, 0) to (54.8, 9.475, 25)
+```
+
+A second file adds the distance between both. The files in `parts/` lie the way they print, so export two parts in
+their places before you compare them, or measure in a test, as [models.md](models.md#test) shows. The program is short,
+so copy it when you need other numbers from a file. [inspect.md](inspect.md#measuring) lists what can be measured.
+
+A wall counts where two faces are within 30 degrees of parallel. So the check says `a sharp edge` where they meet, as
+at the tip of a wedge or in the corner of a letter. That hides the thinnest wall elsewhere, so look at a cut then.
+
+## Is this overhang fine?
+
+`kit` warns when more than 1 mm² of a part faces down within 40 degrees of level, since it cannot know what holds it.
+These usually print without supports. They are common rules for PLA and a 0.4 mm nozzle, not tests of this project:
+
+| What hangs | Supports |
+| --- | --- |
+| The top of a round hole that lies on its side, up to about 10 mm wide | None. It sags a little, so give a screw 0.2 mm more room |
+| A ledge up to 1 mm wide | None |
+| A flat roof held at both ends, up to about 20 mm long | None, it is a bridge. Its underside is rough |
+| A flat roof held at one side, or a wide one in the middle of nowhere | Yes, or turn the part, or bevel it at 45 degrees |
+| The ceiling of a sealed hollow | They cannot come out. Open the hollow, or make its ceiling a cone or an arch |
+
+When it is fine, say so in the model, with a little more than the area that the warning names. Then a new overhang still
+shows: `design.part("bracket", solid, .{ most_overhang: .Some(60.0) })?`. Tell the person what you accepted.
+
+When it needs supports, tell the person to switch them on for that part in OrcaSlicer: choose the part, open the tab
+"Support" and tick "Enable support". They are off in the usual profiles, and no file of BloodCAD switches them on.
