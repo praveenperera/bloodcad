@@ -55,8 +55,10 @@ blood_in() {
 
 # the design that a command is about
 design() {
-  name=${1%/}
-  [ -n "$name" ] && [ -f "$name/package.blood" ] || stop "there is no design \"$name\" here. Start one with: ./bloodcad.sh new NAME"
+  name=${1:-}
+  name=${name%/}
+  [ -n "$name" ] || stop "which design? Usage: ./bloodcad.sh $verb NAME"
+  [ -f "$name/package.blood" ] || stop "there is no design \"$name\" here. Start one with: ./bloodcad.sh new NAME"
 }
 
 new() {
@@ -82,11 +84,16 @@ new() {
     echo 'Workspace { members: ["bloodcad/cad", "bloodcad/check", "bloodcad/files", "bloodcad/print", "bloodcad/kit", "bloodcad/view", "bloodcad/examples/measure", "bloodcad/models/calibration"] }' >workspace.blood
   fi
   grep -q 'members: \["' workspace.blood || stop "workspace.blood has no line with members: [\"...\"], so $name cannot be added"
+  # what stops halfway leaves nothing behind, so that the same command can run again
+  for file in workspace.blood package.lock; do [ ! -f "$file" ] || cp "$file" "$logs/before-$file"; done
+  [ -z "$first" ] || rm "$logs/before-workspace.blood"
+  half=$name
   mkdir "$name"
   starter main.blood >"$name/main.blood"
   starter package.blood >"$name/package.blood"
   sed -i "s|members: \[\"|members: [\"$name\", \"|" workspace.blood
   blood pkg lock >"$logs/lock" 2>&1 || { cat "$logs/lock" >&2; status=1; stop "could not lock the packages"; }
+  half=
   share
   if [ -n "$skill" ]; then
     for folder in .agents .claude; do mkdir -p "$folder/skills/bloodcad"; cp bloodcad/skills/bloodcad/SKILL.md "$folder/skills/bloodcad/SKILL.md"; done
@@ -108,6 +115,18 @@ new() {
 }
 # a file of the starter with the name of the design
 starter() { sed "s/starter/$name/g; s|\"../../|\"../bloodcad/|" "bloodcad/models/starter/$1"; }
+
+# takes back a design that `new` did not finish
+half=
+undo() {
+  [ -n "$half" ] || return 0
+  rm -f "$half/main.blood" "$half/package.blood"
+  rmdir "$half" 2>/dev/null || true
+  local file
+  for file in workspace.blood package.lock; do
+    if [ -f "$logs/before-$file" ]; then cp "$logs/before-$file" "$file"; else rm -f "$file"; fi
+  done
+}
 
 build() { blood_in release build "$1.main" --release -o "build/$1"; }
 # the measured printer of the person, once there is one
@@ -164,10 +183,21 @@ slicer() {
   bloodcad/verify/orca/check.sh ${bed:+--bed "$bed"} "${files[@]}"
 }
 
+# what decides about the files: the design without them, the printer, and files that the command line names
+sources() {
+  local file
+  {
+    find "$name" -path "$name/print" -prune -o -type f -print0 | sort -z | xargs -0 sha256sum
+    for file in printer.json "${given[@]}"; do [ ! -f "$file" ] || sha256sum "$file"; done
+  } | sha256sum
+}
+# a check that runs beside `ready` may build the design anew, so `ready` keeps the program that it checks
+program() { blood_in release build "$name.main" --release -o "build/ready/$name-program"; }
+
 ready() {
   design "$@"
   shift
-  local given=() fresh=() slice=1 value own from new
+  local given=() fresh=() slice=1 value own to new before
   for value; do
     case $value in
       --no-slicer) slice= ;;
@@ -179,26 +209,29 @@ ready() {
   share
   exec 8>"build/db/ready-$name.lock"
   flock -n 8 || { say "waiting for another ready of $name"; flock 8; }
+  mkdir -p build/ready
+  before=$(sources)
   step lint blood_in lint lint "$name"
   step tests run_tests "$name"
-  step build build "$name"
+  step build program
   step checker checker
   finish build checker
-  # a check that runs beside this one may build the design anew, and only the program that passed may write the files
-  [ -n "$failed" ] || cp "build/$name" "$logs/program"
   # other values are a trial, and an untouched starter is no design. Neither belongs into the files that a person prints.
   # a file of sizes does, since somebody wrote it for that
   local trial=
   [ ${#given[@]} = 0 ] || { [ ${#given[@]} = 2 ] && [ "${given[0]}" = --file ]; } || trial="with other values than the defaults"
   if starter main.blood | cmp -s - "$name/main.blood"; then trial="still the box of the starter"; fi
-  new=out/$name
+  # where the files go in the end. A trial keeps nothing from the one before it, but files that somebody changed
+  to=$name/print
+  if [ -n "$trial" ] || [ -z "$slice" ]; then to=out/$name; fresh=(--fresh); fi
+  new=build/ready/$name
   if [ -z "$failed" ]; then
     rm -rf "${new:?}"
+    mkdir -p "$new"
     # the parts keep their places from the last time, so the new files start from the old ones
-    from=$new
-    if [ -z "$trial" ] && [ -d "$name/print" ]; then from=$name/print; cp -r "$from" "$new"; fi
+    [ ! -d "$to" ] || cp -r "$to/." "$new"
     own=$(printer "${given[@]}")
-    if "$logs/program" export --out "$new" "${fresh[@]}" "${given[@]}" ${own:+--printer "$own"} >"$logs/told" 2>"$logs/export"; then
+    if "build/ready/$name-program" export --out "$new" "${fresh[@]}" "${given[@]}" ${own:+--printer "$own"} >"$logs/told" 2>"$logs/export"; then
       echo "ok   checks and files"
       cp "$logs/export" "$logs/made"
       cat "$logs/told"
@@ -210,25 +243,30 @@ ready() {
       echo "FAIL checks and files"
       cat "$logs/told"
       # the folder that the files are for, instead of the copy
-      sed "s|$new|$from|g; s|export with --fresh|add --fresh to this command|" "$logs/export"
+      sed "s|$new|$to|g; s|export with --fresh|add --fresh to this command|" "$logs/export"
     fi
   fi
   finish lint tests parts
   grep '^note ' "$logs/tests" || true
   finish OrcaSlicer
   [ ! -f "$logs/OrcaSlicer" ] || grep -E '^(note|     .*: plate )' "$logs/OrcaSlicer" || true
-  [ -z "$failed" ] || { echo "NOT READY: see each FAIL above"; exit 1; }
+  # the tests may have read another version than the build
+  if [ "$before" != "$(sources)" ]; then failed=1; echo "FAIL $name/ or a file beside it changed while this ran. Run it again"; fi
+  if [ -n "$failed" ]; then
+    [ ! -f "$logs/made" ] || echo "The files that did not pass are in $new/, with their pictures"
+    echo "NOT READY: see each FAIL above"
+    exit 1
+  fi
 
+  # writes only files of its own, and refuses when somebody changed one of them
+  "build/ready/$name-program" export --out "$to" "${fresh[@]}" "${given[@]}" ${own:+--printer "$own"} >/dev/null 2>"$logs/export" || { cat "$logs/export"; echo "NOT READY"; exit 1; }
+  cp "$logs/export" "$logs/made"
   if [ -z "$trial" ] && [ -n "$slice" ]; then
-    # writes only files of its own, and refuses when somebody changed one of them
-    "$logs/program" export --out "$name/print" "${fresh[@]}" "${given[@]}" ${own:+--printer "$own"} >/dev/null 2>"$logs/export" || { cat "$logs/export"; echo "NOT READY"; exit 1; }
-    new=$name/print
-    cp "$logs/export" "$logs/made"
     projects | sed 's/.*/READY: open & in OrcaSlicer/'
   elif [ -z "$slice" ]; then
-    echo "NOT OPENED IN ORCASLICER, all else passed. The files are in $new/"
+    echo "NOT OPENED IN ORCASLICER, all else passed. The files are in $to/"
   else
-    echo "ALL CHECKS PASSED for a trial, $trial. The files are in $new/, and nothing went into $name/print/"
+    echo "ALL CHECKS PASSED for a trial, $trial. The files are in $to/, and nothing went into $name/print/"
   fi
   echo "Answer every WARN and note above, and look at the pictures:"
   made | grep '\.png$'
@@ -254,7 +292,7 @@ updated() {
 
 [ -f bloodcad.pin ] && [ -e /proc/self/fd/9 ] || stop "run bloodcad.sh in the folder of your project instead"
 logs=$(mktemp -d)
-trap 'rm -rf "${logs:?}"' EXIT
+trap 'undo; rm -rf "${logs:?}"' EXIT
 verb=${1:-help}
 [ $# = 0 ] || shift
 case $verb in

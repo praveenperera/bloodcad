@@ -13,7 +13,7 @@ stop() { echo "bloodcad: $*" >&2; exit "${status:-2}"; }
 check_name() {
   case $1 in
     '' | [!a-z]* | *[!a-z0-9]*) stop "\"$1\" cannot be the name of a design. Take one word of lowercase letters and digits that starts with a letter, such as bitstand" ;;
-    std | bloodcad | build | out | db) stop "$1 is taken by Blood or by a folder of the project. Take another name" ;;
+    std | bloodcad | build | out | db | assembly) stop "$1 is taken by Blood, or by a file or folder of the project. Take another name" ;;
   esac
   case " $keywords " in *" $1 "*) stop "$1 is a word of the language Blood, so it cannot be the name of a design. Take another name" ;; esac
   [ ! -e "$1" ] || stop "$1 is there already. Take another name, or change $1/main.blood"

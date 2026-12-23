@@ -29,6 +29,7 @@ cat > "$work/bin/docker" <<END
 #!/bin/sh
 echo "\$*" >> "$work/docker"
 [ "\$1" != run ] || echo "note x.3mf: a note of the slicer"
+[ ! -f "$work/meanwhile" ] || . "$work/meanwhile"
 END
 chmod +x "$work/bin/docker"
 export PATH="$work/bin:$PATH" BLOODCAD_URL="file://$work/source" BLOODCAD_COMMIT="$one"
@@ -37,7 +38,7 @@ cd "$work/designs"
 start="$root/scripts/bloodcad.sh"
 stops "there is no project here" sh "$start" ready clip
 for name in Clip my-clip 1clip '' '../clip'; do stops "cannot be the name of a design" sh "$start" new "$name"; done
-for name in match test std build; do stops "Take another name" sh "$start" new "$name"; done
+for name in match test std build assembly; do stops "Take another name" sh "$start" new "$name"; done
 [ -z "$(ls -A)" ] || fail "a refused name left files: $(ls -A)"
 # from standard input, as the guide has it
 passes sh -c "sh -s -- new clip --skill < '$start'"
@@ -48,6 +49,14 @@ cmp -s .claude/skills/bloodcad/SKILL.md "$root/skills/bloodcad/SKILL.md" || fail
 stops "is there already" ./bloodcad.sh new clip
 stops "BloodCAD has a package named kit" ./bloodcad.sh new kit
 stops "there is no design" ./bloodcad.sh ready clap
+for verb in new check test ready; do stops "sage: " ./bloodcad.sh $verb; done
+# a start that stops halfway, here for want of a network, can run again
+mkdir "$work/offline"
+printf '#!/bin/sh\n[ "$1 $2" != "pkg lock" ] || exit 1\nexec "%s" "$@"\n' "$(command -v blood)" > "$work/offline/blood"
+chmod +x "$work/offline/blood"
+cp workspace.blood package.lock "$work"
+stops "could not lock the packages" env PATH="$work/offline:$PATH" ./bloodcad.sh new other
+[ ! -e other ] && cmp workspace.blood "$work/workspace.blood" && cmp package.lock "$work/package.lock" || fail "a start that failed left something"
 echo '/lost/' >> .gitignore
 git init -q
 stops "git ignores lost/" ./bloodcad.sh new lost
@@ -89,6 +98,18 @@ grep -q 'BED=300.0x200.0x340.0' "$work/docker" || fail "not the bed of printer.j
 passes ./bloodcad.sh ready clip width=90
 tells "for a trial, with other values"
 grep -A 1 '"name": "width"' clip/print/report.json | grep -q '"value": 60.0,' || fail "a trial went into the files to print"
+
+# somebody saves the design while the tests run, so nobody knows which version passed
+echo 'echo >> clip/main.blood' > "$work/meanwhile"
+stops "changed while this ran" ./bloodcad.sh ready clip
+rm "$work/meanwhile"
+# a project that somebody saved among the files of a trial stays, and a file that they changed stops the next one
+echo project > out/clip/my-project.3mf
+passes ./bloodcad.sh ready clip width=90
+[ "$(cat out/clip/my-project.3mf)" = project ] || fail "deleted a file that is not its own"
+echo changed > out/clip/clip.3mf
+stops "NOT READY" ./bloodcad.sh ready clip width=90
+[ "$(cat out/clip/clip.3mf)" = changed ] || fail "wrote over a file that somebody changed"
 
 # a file of sizes is no trial, and gives files for each. The first one has no earlier files to lean on
 mv clip/print "$work/earlier"

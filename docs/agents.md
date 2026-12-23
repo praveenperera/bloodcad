@@ -404,6 +404,7 @@ A refused step or a failed check writes no file. Do not work around it by droppi
 | `this call needs kit.Builder` | Name your layer beside `std.tasks.PoolTasks`: `provide { std.tasks.PoolTasks, Build }` |
 | `source was superseded by a newer owner` | Two Blood commands used one cache at the same time, and the older one gave up. Nothing is wrong with your program: run it again. The commands of `bloodcad.sh` wait for each other instead. When you call `blood` yourself, run one at a time, or give each a cache of its own with `--db FOLDER` |
 | `its files have or had ..., and this version lists ...` | You renamed, removed or moved a part. An OrcaSlicer project that loads these files again would mix them up. If no project uses them yet, add `--fresh`. Otherwise keep the names and the order, and put new parts last |
+| `... changed while this ran` | Somebody saved the design, `printer.json` or the file of sizes during `ready`, so the tests and the files may come from different versions. Run it again |
 | `The plate has nothing to slice` from OrcaSlicer's own command line | An STL file around the origin with `--arrange 0`: [orcaslicer.md](orcaslicer.md#from-the-command-line) |
 | `returned error unknown (tag N)` in a test | A `?` in the test failed. [models.md](models.md#test) says how to see with what |
 | `rejected type_mismatch: build` | `build` must take `chosen: kit.Chosen, printer: kit.Printer`, and its `fails` clause can only include errors listed by `blood show kit.Builder` |
@@ -441,7 +442,7 @@ What `new` writes is an ordinary Blood workspace, so you can also use the compil
 | `bloodcad.pin` | The commit of BloodCAD that your designs are made for. Commit it: a fresh clone of your folder fetches the same one again |
 | `bloodcad/` | BloodCAD at that commit. Git ignores it, and `update` refuses to move it over changes of yours |
 | `workspace.blood`, `package.lock` | Your designs and the packages of BloodCAD, side by side |
-| `out/`, `build/` | Trials and programs. Delete them whenever you like |
+| `out/`, `build/` | Trials and programs. Delete them whenever you like, unless you saved an OrcaSlicer project in `out/` |
 
 An error in one design stops the builds of all others in the folder, and a package with no source files fails with
 `matched no files`. Finish a design, or take it out of `workspace.blood`, before you go on with the next one. After you
