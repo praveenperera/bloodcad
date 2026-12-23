@@ -18,8 +18,9 @@ const STEP_CORNERS: u64 = 1_000
 /// Triangles in a piece of such a face. It has about as many corners
 const STEP_PIECE: u64 = 250
 
-/// Decimals of a coordinate in mm
-const STEP_DECIMALS: u64 = 9
+/// Decimals of a coordinate in mm. With 9, Open CASCADE calls a hollow broken that is 0.000008 mm wide and lies askew, as the
+/// rounding tilts its faces
+const STEP_DECIMALS: u64 = 12
 
 /// A body the way a file describes it: flat faces that share their corners
 struct StepBody { points: Vec<cad.V3>, outside: Vec<StepFace>, hollows: Vec<Vec<StepFace>>, off: f64 }
@@ -59,7 +60,7 @@ fn StepGroups.members(g: StepGroups, f: u64) -> [u64] {
 
 fn step_after(h: u64) -> u64 { if h % 3 == 2 { h - 2 } else { h + 1 } }
 
-fn step_round(x: f64) -> f64 { (x * 1e9).round() / 1e9 }
+fn step_round(x: f64) -> f64 { (x * 1e12).round() / 1e12 }
 
 /// `colors` has one for each face number of the solid
 fn StepMesh.of(s: cad.Solid, colors: [Option<cad.Color>]) -> StepMesh {
@@ -288,7 +289,7 @@ fn step_axes(n: cad.V3) -> (cad.V3, cad.V3) {
 
 /// Decimals that keep the end of a direction of this length in its place
 fn step_decimals(length: f64) -> u64 {
-    let (d, reach) = (8u64, 1.0f64)
+    let (d, reach) = (10u64, 1.0f64)
     while reach < length && d < 15 { d += 1; reach *= 10.0 }
     d
 }
@@ -331,13 +332,25 @@ fn StepMesh.shells(m: StepMesh) -> StepShells {
     StepShells { of: [if i == outside { 0 } else if i < outside { i + 1 } else { i } for i in of], count: volumes.len(), order }
 }
 
-/// A place where the wall beside a hollow is thinner than `STEP_APART`
+/// A place where the wall of a body is thinner than `STEP_APART`
 ///
-/// Open CASCADE takes the hollow for a second body there. It reads such walls right where both sides are of one surface, and
-/// also a hollow that touches the outside in a point or along an edge
+/// Open CASCADE takes both sides of such a wall for one. Then a hollow beside it becomes a second body, and a plate can come out
+/// with its inside out. A hollow that touches the outside in a point or along an edge is read right. This does not see a hollow
+/// that lies against the wall with a face less than 0.000003 mm wide
 fn step_lost_wall(s: cad.Solid) -> Option<cad.V3> {
-    if s.shell_count() == 1 { return .None }
-    if (try s.thinnest_wall(STEP_TAPER)).ok() is .Some(.Some(found)) && found.size < STEP_APART { .Some(found.from) } else { .None }
+    // as it is, `thinnest_wall` leaves out the whole face of a tiny hollow, and takes a slit of less than 0.000001 mm for a
+    // wall. Much larger, blocks that touch along an edge would have a wall there from nothing but rounding
+    let times = step_enlarging(s.bounds())
+    let .Ok(large) = (try s.moved(cad.Affine.scale(times, times, times))) else { return .Some(s.points()[0]) }
+    if (try large.thinnest_wall(STEP_TAPER)).ok() is .Some(.Some(found)) && found.size < STEP_APART * times { .Some(found.from.times(1.0 / times)) } else { .None }
+}
+
+/// How many times larger a body can get within reach, up to 32. A power of two changes no digit of its points
+fn step_enlarging(b: cad.Bounds) -> f64 {
+    let (times, far): (f64, f64) = (1.0, 0.0)
+    for x in [b.low.x, b.low.y, b.low.z, b.high.x, b.high.y, b.high.z] { far = far.max(x.abs()) }
+    while times < 32.0 && 2.0 * times * far <= cad.REACH { times *= 2.0 }
+    times
 }
 
 /// The faces of one body, with every one of them proven to be a flat piece with clear borders

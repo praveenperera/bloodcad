@@ -40,9 +40,9 @@ let file = files.step_parts([plate, bolt], cad.PartName.new("mount")?)?
 | --- | ---: | ---: |
 | A wall plate with a cable hole and four screw holes | 1,696 | 0.4 MB |
 | A gear with 30 teeth | 4,992 | 1.3 MB |
-| A power tool grip with soft shapes | 17,252 | 10.8 MB |
-| A planetary gearbox that prints in one piece | 105,700 | 28.9 MB |
-| A grille with 1,133 openings | 222,368 | 19.9 MB |
+| A power tool grip with soft shapes | 17,252 | 11.1 MB |
+| A planetary gearbox that prints in one piece | 105,700 | 29.5 MB |
+| A grille with 1,133 openings | 222,368 | 20.4 MB |
 
 A curved surface costs about 0.7 kB for each facet. A file that would have more than 45 MB lists the corners of each face
 without its edges (`POLY_LOOP`), which takes less than half of the space. `StepFile.form` tells which form it has. Open CASCADE
@@ -60,9 +60,10 @@ square holes meet.
 | Error | Meaning |
 | --- | --- |
 | `StepError.Empty` | There is no part, or no node of the assembly has a shape |
-| `StepError.TooThin(place)` | An edge there, or the wall beside a hollow, is thinner than about 0.0000003 mm. A program would take both sides for one and make a broken solid of it. Make it thicker, or close it |
+| `StepError.TooThin(place)` | An edge, a wall or a slit there is thinner than about 0.0000003 mm. A program would take both sides for one and make a broken solid of it. Make it thicker, or close it |
 
-Every other solid gives a valid file. `scripts/test.sh` opens the files of hard shapes and of the
+Every other solid gives a valid file. The one exception is not looked for: a hollow whose face against a wall is less than
+0.000003 mm wide, with less than 0.0000003 mm between them. `scripts/test.sh` opens the files of hard shapes and of the
 [ladder](ladder.md) with Open CASCADE and compares volume, area, size and number of bodies.
 
 The [hard random shapes](kernel.md#booleans) of `stress` can check the same. This reads every file of one family, and any
@@ -73,6 +74,6 @@ build/stress steps bores 1000 200 out/steps
 verify/node_modules/.bin/node verify/step.ts --facts out/steps/bores
 ```
 
-Each solid is there a second time as a hollow in a block. In `stress steps all 1000 200` none of 8,106 files was faulty: Open
-CASCADE found all of them valid, with the volume, area, size, bodies and faces of the solid. 11 solids were refused as
-`TooThin`, 10 of them for a wall beside such a hollow.
+Each solid is there a second time as a hollow in a block. In `stress steps all 1000 200` none of 8,083 files was faulty: Open
+CASCADE found all of them valid, with the volume, area, size, bodies and faces of the solid. 34 solids were refused as
+`TooThin`, most of them from the family whose parts nearly meet in one corner.

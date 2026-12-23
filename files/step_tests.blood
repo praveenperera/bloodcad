@@ -283,6 +283,34 @@ test "a hollow may touch the outside in a point, but no wall may be thinner than
     assert f.bodies == 1 && f.faces == 11 && step_read(f).count("BREP_WITH_VOIDS") == 1
 }
 
+test "a wall of nothing is refused in a solid without hollows, and under the smallest hollow, but a narrow slit is not" {
+    // a pocket through to the bottom, whose floor keeps both of its sides
+    for (floor, right) in [(0.0f64, false), (0.0000001, false), (0.0000005, true)] {
+        let made = try step(step_plate(10.0, { x, y => if x >= 1 && x <= 3 && y >= 1 && y <= 3 { floor } else { 5.0 } })?)
+        assert if right { made is .Ok(_) } else { made is .Err(StepError.TooThin(at)) && at.z.abs() < 1e-6 && at.x >= 1.0 && at.x <= 7.0 }
+    }
+    let speck = step_hollowed(step_brick(10.0, 10.0, 10.0, (0.0, 0.0, 0.0))?, step_brick(0.00005, 0.00005, 1.0, (5.0, 5.0, 0.0))?)?
+    assert (try step(speck)) is .Err(StepError.TooThin(at)) && at.minus(cad.v3(5.0, 5.0, 0.0)).len() < 0.001
+    // 0.0000005 mm between two arms
+    let arms = [cad.v2(0.0, 0.0), cad.v2(10.0, 0.0), cad.v2(10.0, 5.0), cad.v2(2.0, 5.0), cad.v2(2.0, 5.0000005), cad.v2(10.0, 5.0000005), cad.v2(10.0, 10.0), cad.v2(0.0, 10.0)]
+    let points = [cad.v3(p.x, 0.0, p.y) for p in arms]
+    for p in arms { points.push(cad.v3(p.x, 10.0, p.y)) }
+    let corners: Vec<u64> = []
+    for (a, b, c) in [(3u64, 0u64, 1u64), (3, 1, 2), (3, 7, 0), (3, 4, 7), (4, 5, 6), (4, 6, 7)] { for i in [a, b, c, a + 8, c + 8, b + 8] { corners.push(i) } }
+    for k in 0u64..8 { let n = (k + 1) % 8; for i in [k, k + 8, n, n, k + 8, n + 8] { corners.push(i) } }
+    let f = step(cad.Mesh.new(points, corners)?.to_solid()?)?
+    assert f.faces == 10 && step_read(f).open_edges() == 0
+}
+
+test "a tiny shape that lies askew keeps its angles" {
+    // the sides of the hollow are 0.000004 mm wide, and rounding to 0.000000001 mm would tilt them by a hundredth of a degree
+    let turn = cad.Affine.turn_x(33.0).then(cad.Affine.turn_z(21.0))
+    let s = step_hollowed(step_brick(10.0, 10.0, 10.0, (0.0, 0.0, 0.0))?, step_brick(1.0, 1.0, 8.0, (0.0, 0.0, 1.0))?.moved(cad.Affine.scale(0.000004, 0.000004, 1.0).then(cad.Affine.shift(cad.v3(5.0, 5.0, 0.0))))?)?.moved(turn)?
+    let f = step(s)?
+    assert f.faces == 12 && f.off < 1e-9
+    for p in s.points() { assert f.text.contains(step_triple(p, 12)) }
+}
+
 test "points inside of a face count for how far it is off" {
     // the rim is 0.00000007 mm above the middle and one point as much below it. So only the plane of the middle is near enough
     // to all, and not one through the rim, where the corners of the face are

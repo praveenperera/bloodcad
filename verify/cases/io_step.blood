@@ -11,6 +11,7 @@ fn step_cases(mut r: Report) {
     r.case("step-slanted-hole", try step_slanted_hole())
     r.case("step-rounds", try step_rounds())
     r.case("step-long-triangles", try step_long_triangles())
+    r.case("step-askew-specks", try step_askew_specks())
 }
 
 fn step_file_of(move found: Found, name: str, s: cad.Solid) -> Found fails { Refused } {
@@ -95,4 +96,20 @@ fn step_long_triangles() -> Found fails { Refused } {
     let disc = need(try cad.cylinder(200.0, 0.2, .{ tolerance: fine }))?
     let found = step_file_of(Found.new(), "disc", step_without(disc, [need(try cad.cylinder(0.05, 1.0, .{ at: cad.v3(199.9, 0.0, -0.4) }))?])?)?
     step_file_of(found, "needle", prism(need(try cad.Loop.polygon([cad.v2(-450.0, 0.0), cad.v2(450.0, -0.01), cad.v2(450.0, 0.01)]))?, 0.01)?)?
+}
+/// Blocks with a hollow that is 8 mm long and far narrower than any drill, turned so that no number of theirs is round
+fn step_askew_specks() -> Found fails { Refused } {
+    let found = Found.new()
+    for (name, wide) in [("speck-5", 0.00001f64), ("speck-6", 0.000001)] {
+        // `cad.box` and `cad.cut` refuse such a size, but a file may have it
+        let block = step_brick(10.0, 10.0, 10.0, (0.0, 0.0, 0.0))?
+        let narrower = cad.Affine.scale(wide, wide, 1.0).then(cad.Affine.shift(cad.v3(5.0, 5.0, 0.0)))
+        let speck = need(try step_brick(1.0, 1.0, 8.0, (0.0, 0.0, 1.0))?.moved(narrower))?
+        let (points, corners) = (block.points().to_vec(), block.corners().to_vec())
+        for p in speck.points() { points.push(p) }
+        for t in 0..speck.triangle_count() { for k in [0u64, 2, 1] { corners.push(speck.corners()[3 * t + k] + block.points().len()) } }
+        let whole = need(try need(try cad.Mesh.new(points, corners))?.to_solid())?
+        found = step_file_of(found, name, need(try whole.moved(cad.Affine.turn_x(33.0).then(cad.Affine.turn_z(21.0))))?)?
+    }
+    found
 }

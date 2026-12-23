@@ -192,4 +192,8 @@ export default {
     "disc.step": stepLike(unwrap(cut(cylinder(200, 0.2), cylinder(0.05, 1, { at: [199.9, 0, -0.4] })))),
     "needle.step": stepOf({ solids: 1, faces: 5, volume: 0.09 }),
   } })),
+  // 1000 mm3 but for the hollow
+  "step-askew-specks": builds(() => ({ files: {
+    "speck-5.step": stepOf({ solids: 1, faces: 12, volume: 1000, area: 600 }), "speck-6.step": stepOf({ solids: 1, faces: 12, volume: 1000, area: 600 }),
+  } })),
 } satisfies Cases;

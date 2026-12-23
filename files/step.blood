@@ -4,7 +4,7 @@ namespace files
 @derive(Copy, Eq, std.Show) pub enum StepError {
     /// No part to write, or an assembly in which no node has a shape
     Empty
-    /// An edge or the wall beside a hollow at this place is thinner than about 0.0000003 mm. Programs that read STEP files take
+    /// An edge, a wall or a slit at this place is thinner than about 0.0000003 mm. Programs that read STEP files take
     /// places so close to each other for one
     TooThin(cad.V3)
 }
