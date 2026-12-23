@@ -148,8 +148,11 @@ fn Solid.standing_over(s: Solid, place: Affine, radius: f64, low: f64, tolerance
 /// points up the face, and x to the right seen from outside
 pub fn Solid.sketch_plane(s: Solid, face: Option<ChosenFaces> = .None) -> Plane fails { FeatureError } {
     let on: Vec<u64> = if face is .Some(f) { core(try f.triangles_on(s))?.to_vec() } else { s.highest_face() }
-    let normal = s.normal(on[0]).unit()
-    let through = s.corner(3 * on[0])
+    // a sliver knows its own direction badly
+    let widest = on[0]
+    for t in on { if s.normal(t).len() > (1.0 + 1e-9) * s.normal(widest).len() { widest = t } }
+    let normal = s.normal(widest).unit()
+    let through = s.corner(3 * widest)
     let middle = ORIGIN
     let area: f64 = 0.0
     for t in on {

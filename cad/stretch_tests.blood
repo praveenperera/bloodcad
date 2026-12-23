@@ -113,6 +113,102 @@ test "a straight piece beside a wall that leans a little" {
     }
 }
 
+/// Whether each flat face with triangles looks and lies as its surface says
+fn flats_fit(s: Solid) -> bool {
+    [t for t in 0..s.triangle_count()].all { t =>
+        if s.surface(s.face_numbers()[t]) is .Some(.Flat { through, outward }) {
+            s.normal(t).unit().dot(outward.v) > 0.999999 && s.triangle(t).all { p => p.minus(through).dot(outward.v).abs() < 1e-6 }
+        } else { true }
+    }
+}
+
+test "a slab that ends on a step keeps the walls there" {
+    // two flush walls at x = 3 look back, and one of a lower block at x = 8 looks ahead
+    let left = box(7.0, 4.0, 8.0, .Corner(v3(3.0, 0.0, 0.0)))?.named("left")?
+    let right = box(7.0, 3.0, 8.0, .Corner(v3(3.0, 4.0, 0.0)))?.named("right")?
+    let part = union(union(box(10.0, 7.0, 2.0)?.named("plate")?, left)?, right)?
+    let turn = Affine.turn_y(71.0).then(Affine.turn_x(-12.0)).then(Affine.shift(v3(40.0, -7.0, 3.0)))
+    for way in [Affine.shift(ORIGIN), turn, Affine.turn_z(180.0)] {
+        let s = part.moved(way)?
+        let ahead = Plane.named(.Yz, 8.0)?.moved(way)?
+        let back = Plane.new(way.point(v3(3.0, 0.0, 0.0)), Direction.new(way.vector(Y_AXIS.v))?, Direction.new(way.vector(v3(-1.0, 0.0, 0.0)))?)?
+        // from both sides: once the walls stay, once they move
+        for at in [ahead, back] {
+            let made = stretch(s, at, -5.0)?
+            assert sound(made) && made.face_count() == s.face_count() && flats_fit(made)
+            assert near(made.volume(), 14.0 * 3.0 + 2.0 * 7.0 * 8.0, 1e-6)
+            let along = way.vector(v3(-1.0, 0.0, 0.0))
+            for (name, wide) in [("left", 4.0f64), ("right", 3.0)] {
+                assert made.named_surface(feature(name).side(3, 4))? is .Flat { outward, .. } && near(outward.v.dot(along), 1.0, 1e-9)
+                assert near(made.choose_area(feature(name).side(3, 4))?, 6.0 * wide, 1e-6)
+            }
+            assert near(made.choose_area(feature("plate"))? + made.choose_area(feature("left"))? + made.choose_area(feature("right"))?, made.area(), 1e-6)
+        }
+    }
+}
+
+test "a slab as thick as a flange or a slot leaves no skin and no crack" {
+    let flange = union(box(10.0, 10.0, 60.0)?.named("post")?, box(30.0, 30.0, 10.0, .Corner(v3(-10.0, -10.0, 25.0)))?.named("flange")?)?
+    // the slot goes in from one side, and its walls look at each other
+    let slot = cut(box(10.0, 10.0, 60.0)?.named("post")?, box(10.0, 20.0, 10.0, .Corner(v3(4.0, -5.0, 25.0)))?.named("slot")?)?
+    for way in [Affine.shift(ORIGIN), Affine.turn_y(71.0).then(Affine.turn_x(-12.0)).then(Affine.shift(v3(40.0, -7.0, 3.0)))] {
+        let at = Plane.facing(way.point(v3(0.0, 0.0, 35.0)), Direction.new(way.vector(Z_AXIS.v))?)?
+        for (part, tool) in [(flange.clone(), "flange"), (slot.clone(), "slot")] {
+            let made = stretch(part.moved(way)?, at, -10.0)?
+            assert sound(made) && made.shell_count() == 1 && made.euler() == 2 && flats_fit(made)
+            assert near(made.volume(), 5000.0, 1e-6) && near(made.area(), 2200.0, 1e-6)
+            assert near(made.choose_area(feature("post"))?, 2200.0, 1e-6)
+            assert (try made.choose_named(feature(tool))).err() == .Some(.Gone { name: tool.clone() })
+        }
+    }
+}
+
+test "a pocket that comes through a wall opens it" {
+    // from the bottom of the pocket at x = 0.25 to the back wall at x = 0 there is a skin, for y from 0.75 to 1
+    let block = union(box(7.0, 5.0, 5.0)?.named("block")?, box(3.0, 7.0, 5.0, .Corner(v3(-1.0, 1.0, 0.0)))?.named("side")?)?
+    let part = cut(block, box(9.0, 3.0, 3.0, .Corner(v3(0.25, 0.75, 1.25)))?.named("pocket")?)?
+    for way in [Affine.shift(ORIGIN), Affine.turn_y(71.0).then(Affine.turn_x(-12.0)).then(Affine.shift(v3(40.0, -7.0, 3.0)))] {
+        let at = Plane.facing(way.point(v3(0.25, 0.0, 0.0)), Direction.new(way.vector(X_AXIS.v))?)?
+        let made = stretch(part.moved(way)?, at, -0.25)?
+        assert sound(made) && flats_fit(made)
+        // 35 mm3 behind the slab, and in front the block and the side without the pocket
+        assert near(made.volume(), 35.0 + 6.75 * 25.0 + 1.75 * 15.0 - 6.75 * 9.0, 1e-6)
+        // the back wall is 1 mm wide, with an opening of 0.25 x 3 mm. The pocket has the rest of its bottom
+        assert near(made.choose_area(feature("block").side(3, 4))?, 5.0 - 0.75, 1e-6)
+        assert near(made.choose_area(feature("pocket").side(3, 4))?, 9.0 - 0.75, 1e-6)
+    }
+}
+
+test "the flat end of a slanted part from a file moves" {
+    let part = box(120.0, 60.0, 8.0)?
+    for i in 0..9 { part = cut(part, cylinder(1.5, 20.0, .{ at: v3(110.0, 5.0 + 6.0 * i.to_f64(), 4.0), axis: X_AXIS })?)? }
+    // the holes are 10 mm deep
+    let size = 60.0 * 8.0 - (120.0 * 60.0 * 8.0 - part.volume()) / 10.0
+    let way = Affine.turn_x(37.0).then(Affine.turn_y(25.0)).then(Affine.shift(v3(140.0, -97.0, 53.0)))
+    let ahead = way.vector(X_AXIS.v)
+    let turned = part.moved(way)?.to_mesh()
+    // a file keeps 32 bits of each number, which turns the thin triangles between the holes
+    let points = [v3(p.x.to_f32().to_f64(), p.y.to_f32().to_f64(), p.z.to_f32().to_f64()) for p in turned.points()]
+    let read = core(try Mesh.new(points, turned.corners().to_vec())?.to_solid())?
+    let end = read.topology()?.find_face(face_finder().facing(Direction.new(ahead)?, 0.01).with_area(size, 0.01))?.chosen()
+    assert read.sketch_plane(.Some(end.clone()))?.normal().vector().minus(ahead).len() < 1e-5
+    for by in [100.0f64, -5.0] { assert near(stretch_face(read, end, by)?.volume(), read.volume() + size * by, 0.05) }
+}
+
+test "a face on a slanted part keeps material behind it" {
+    let part = union(box(10.0, 10.0, 60.0)?.named("post")?, box(30.0, 30.0, 10.0, .Corner(v3(-10.0, -10.0, 25.0)))?.named("flange")?)?
+    let bar = box(10.0, 10.0, 60.0)?.named("post")?
+    for degrees in [0.0f64, 71.0, 33.0, 200.0] {
+        let way = Affine.turn_y(degrees)
+        let (post, plain) = (part.moved(way)?, bar.moved(way)?)
+        let top = post.choose_named(feature("flange").end())?
+        for by in [-10.0f64, -9.99999, -12.0] { assert (try stretch_face(post, top, by)).err() == .Some(.TooLarge) }
+        assert near(stretch_face(post, top, -9.0)?.volume(), 100.0 * 51.0 + 800.0, 1e-6)
+        let end = plain.choose_named(feature("post").end())?
+        for by in [-60.0f64, -59.99999, -70.0] { assert (try stretch_face(plain, end, by)).err() == .Some(.TooLarge) }
+    }
+}
+
 test "holes behind a moved face stay, however close they are" {
     let plate = box(20.0, 18.0, 4.0)?.named("plate")?
     let part = cut(cut(plate, cylinder(2.0, 8.0, .{ at: v3(5.0, 9.0, -2.0) })?.named("first")?)?, cylinder(1.0, 8.0, .{ at: v3(18.5, 9.0, -2.0) })?.named("second")?)?
