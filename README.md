@@ -169,9 +169,9 @@ To read 3MF or SVG files, add `bloodcad/files` in the same way and run
 
 ## Checks
 
-`scripts/test.sh` runs every check in one to two minutes. It needs Node.js and npm
-for the comparison with brepjs, which is only a test tool. On a new Ubuntu 24.04
-or 26.04, `sudo scripts/setup-ubuntu.sh` and then `scripts/setup-blood.sh`
+`scripts/test.sh` runs every check in about two minutes. `scripts/test.sh library`,
+`programs` or `ladder` runs only that part. It needs Node.js and npm for the
+comparison with brepjs, which is only a test tool. On a new Ubuntu 24.04 or 26.04, `sudo scripts/setup-ubuntu.sh` and then `scripts/setup-blood.sh`
 install what the checks need.
 
 Small models are built in BloodCAD and in brepjs, and their meshes are

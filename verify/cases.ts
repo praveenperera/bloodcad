@@ -1,9 +1,13 @@
-// compares the cases that BloodCAD built with brepjs: node cases.ts FOLDER
+// compares the cases that BloodCAD built with brepjs: node cases.ts FOLDER [--only AREA | --without AREA]
+import { isArea } from "./areas.ts";
 import { compareAll, loadCases } from "./harness.ts";
 
-const folder = process.argv[2];
-if (!folder) throw new Error("usage: node cases.ts FOLDER");
-const verdicts = await compareAll(folder, await loadCases());
+const [folder, part, area, ...rest] = process.argv.slice(2);
+const parted = part === "--only" || part === "--without";
+if (!folder || rest.length > 0 || (part !== undefined && !(parted && area !== undefined && isArea(area)))) {
+  throw new Error("usage: node cases.ts FOLDER [--only AREA | --without AREA]");
+}
+const verdicts = await compareAll(folder, await loadCases(), (name) => !parted || (name === area) === (part === "--only"));
 for (const { name, problems } of verdicts) {
   console.log(`${problems.length ? "FAIL" : "ok  "} ${name}`);
   for (const problem of problems) console.log(`       ${problem}`);
