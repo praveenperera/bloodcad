@@ -173,7 +173,7 @@ curves cost time and can fail with `TooFine`. The values above make about four t
 
 ## Measure a part
 
-`check` prints the thinnest wall of each part and where it is. To measure an STL file, build the program in
+`check` prints the thinnest wall of each part and where it is. To measure an STL or 3MF file, build the program in
 `examples/measure`:
 
 ```sh
@@ -190,6 +190,16 @@ outer round, radius 3 mm, axis through (51.8, 6.475, 12.5) along (0, 0, 1), 117.
 `--faces` lists each face: how high a floor lies, the radius of holes and rounded corners, where their axes are, and the
 angle of a cone. A second file adds the distance between both parts, or how much material they share. Take both from
 `assembled/`, where every part lies in its place in the finished object. In `parts/` they lie the way they print.
+
+To see what a part from somebody else consists of, take `--features`. It lists holes, slots, pockets, bosses, rounds and chamfers:
+
+```
+1: hole, 3.2 mm, through, 6 mm long, at (10, 10, 6) along -z
+2: hole, 5 mm, through, 6 mm long, at (40, 10, 6) along -z
+```
+
+`view PART.stl -o OUT.png --features` draws the same numbers into the picture. [inspect.md](inspect.md#features-of-a-part) tells how
+a program picks one of them, and what is not found.
 
 When a request has many numbers, compare all of them in one run. `examples/facts` is a whole program that does so for the
 part of `examples/bracket`:

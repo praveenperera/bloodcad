@@ -233,8 +233,10 @@ the next Boolean drops the line. `Surface.is_flush_with` compares two surfaces.
 
 **Files know no faces.** `Mesh.to_solid` puts neighbors that meet at 15 degrees
 or less into one face, and `Solid.with_faces_by_angle` does so for another
-angle. Only flat faces get a surface, and the others are `Unknown`. `Solid.topology` fits
-round faces to those, and takes the known surfaces of all others.
+angle. Only flat faces get a surface, and the others are `Unknown`. `Solid.topology` looks for
+cylinders, cones, balls and rings in those, and takes the known surfaces of all others. `cad/shapes*.blood` does the search.
+It starts from a few neighboring facets, follows the surface through them as far as the corners lie on it, and claims it
+only when enough facets prove it. The slack is the rounding of the file, which `Solid.rounding` reads from its numbers.
 
 **In a new operation**, pass the numbers with the triangles:
 `Solid.from_triangles(points, corners, .Some(Faces { of, surfaces }))`. `Soup`

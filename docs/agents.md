@@ -367,7 +367,7 @@ git clone https://github.com/praveenperera/bloodcad
 cp -r bloodcad/models/starter mybox
 sed -i 's/starter/mybox/g; s|"../../|"../bloodcad/|' mybox/*.blood
 rm mybox/variants.json          # sizes of the starter. Write your own if you need variants
-echo 'Workspace { members: ["mybox", "bloodcad/cad", "bloodcad/check", "bloodcad/print", "bloodcad/kit", "bloodcad/view", "bloodcad/examples/measure"] }' > workspace.blood
+echo 'Workspace { members: ["mybox", "bloodcad/cad", "bloodcad/check", "bloodcad/print", "bloodcad/kit", "bloodcad/view", "bloodcad/files", "bloodcad/examples/measure"] }' > workspace.blood
 . bloodcad/scripts/env.sh
 blood pkg lock                  # once
 mkdir -p build

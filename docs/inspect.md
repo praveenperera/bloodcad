@@ -29,8 +29,8 @@ path. There the faces are fitted to the triangles:
 `part.find_surfaces()?` lists what was found, with `off`, how far the corners lie from the surface in mm, and `sureness`. Only
 surfaces that are `Sure` become faces. A polygon with 9 to 14 sides is `Likely` a circle, and you decide.
 
-Some programs move the points of a file a little, or write three decimals only. Say how far, in mm, and more is found:
-`part.with_surfaces_found(0.002)?`. The same call before a sweep of changes keeps the search from running again each time.
+The number of decimals in the file is taken into account. When something else has moved the points, such as a turn after the
+rounding or another program, say how far in mm: `part.with_surfaces_found(0.002)?`. The same call before a sweep of changes keeps the search from running again each time.
 
 `face.is_exact()` tells which of both it is. A cut or a union keeps it for each face, so a hole drilled into an
 imported part is exact.
@@ -104,7 +104,8 @@ What is not found:
 - A hole with 3 to 14 sides is a pocket with so many sides. From 9 sides on, the line says `maybe a coarse circle`
 - A round or cone of one or two facets stays flat
 - A pocket whose walls lean, or whose mouth is no closed line in one plane
-- In a file with three decimals, small countersinks and rounds. `with_surfaces_found(0.001)` brings most of them back
+- In a text file with two decimals, small holes, countersinks and rounds. Three decimals are enough for most parts. Where a part
+  has slivers, such few decimals can fold them over each other, and then `to_solid` fails with `Tangled`
 
 ## Finders
 
