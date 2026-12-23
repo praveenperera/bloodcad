@@ -235,13 +235,15 @@ fn try_duct(seed: u64) -> SweepOutcome fails { cad.ShapeError, cad.DrawingError 
 struct SweepRun { made: u64, refused: u64, wrong: Vec<str>, reasons: Vec<str> }
 
 /// The kinds of random sweeps that `stress` can run
-@derive(Copy, Eq) enum SweepKind { Sweep, Duct, Spring, Pipe, RoundedPipe }
+@derive(Copy, Eq) enum SweepKind { Sweep, Duct, Neck, TightBend, Spring, Pipe, RoundedPipe }
 
 /// The kind that a command of the stress program names
 fn sweep_kind(name: str) -> Option<SweepKind> {
     match name {
         "sweeps" => .Some(.Sweep)
         "ducts" => .Some(.Duct)
+        "necks" => .Some(.Neck)
+        "tight-bends" => .Some(.TightBend)
         "springs" => .Some(.Spring)
         "pipes" => .Some(.Pipe)
         "rounded-pipes" => .Some(.RoundedPipe)
@@ -253,6 +255,8 @@ fn tried_kind(seed: u64, kind: SweepKind) -> Option<SweepOutcome> needs { std.ta
     let outcome: Option<SweepOutcome> = match kind {
         .Sweep => try try_sweep(seed)
         .Duct => try try_duct(seed)
+        .Neck => try try_neck(seed)
+        .TightBend => try try_tight(seed)
         .Spring => try try_spring(seed)
         .Pipe => try try_pipe(seed, false)
         .RoundedPipe => try try_pipe(seed, true)
@@ -262,7 +266,7 @@ fn tried_kind(seed: u64, kind: SweepKind) -> Option<SweepOutcome> needs { std.ta
 
 fn sweep_run(seeds: Vec<u64>, kind: SweepKind = .Sweep) -> SweepRun needs { std.tasks.Tasks } {
     let done = std.tasks.par_map_dynamic(seeds, 1, { s => tried_kind(s, kind) })
-    let name = match kind { .Sweep => "sweep", .Duct => "duct", .Spring => "spring", .Pipe => "pipe", .RoundedPipe => "rounded pipe" }
+    let name = match kind { .Sweep => "sweep", .Duct => "duct", .Neck => "neck", .TightBend => "tight bend", .Spring => "spring", .Pipe => "pipe", .RoundedPipe => "rounded pipe" }
     let run = SweepRun { made: 0, refused: 0, wrong: [], reasons: [] }
     for i in 0..done.len() {
         match done[i] {

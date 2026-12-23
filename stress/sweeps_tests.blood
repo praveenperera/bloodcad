@@ -15,6 +15,16 @@ test "random ducts have an even wall and one open passage" {
     provide { std.tasks.PoolTasks } { assert sweeps_hold(Vec.from_fn<u64>(16) { i => 1 + i }, 13, .Duct) == "" }
 }
 
+test "random necks keep their passage or are refused" {
+    provide { std.tasks.PoolTasks } { assert sweeps_hold(Vec.from_fn<u64>(60) { i => 1 + i }, 40, .Neck) == "" }
+}
+test "necks that lost a side or a room stay right" {
+    provide { std.tasks.PoolTasks } { assert sweeps_hold([58u64, 141, 178, 202, 299, 556, 582, 694, 900, 975, 3177], 6, .Neck) == "" }
+}
+test "random bends that are too tight name a radius that works" {
+    provide { std.tasks.PoolTasks } { assert sweeps_hold(Vec.from_fn<u64>(24) { i => 1 + i }, 24, .TightBend) == "" }
+}
+
 test "sweeps that left points in one place stay right" {
     provide { std.tasks.PoolTasks } { assert sweeps_hold([187u64, 248, 855], 0) == "" }
 }
