@@ -673,13 +673,13 @@ test "supports and a brim go into the 3MF files and parts.json, and what is not 
         for (from, to, want) in [
             ("\"from-bed\"", "\"yes\"", "part \"post-2\": supports is \"yes\" in place of everywhere, from-bed or off"),
             ("\"auto\"", "\"width\"", "part \"post-4\": brim is auto or off, or it is width together with brim_mm"),
-            ("\"brim_mm\": 100", "\"brim_mm\": 101", "part \"post-7\": a brim is above 0 and up to 100 mm wide. `.Off` is for none"),
+            ("\"brim_mm\": 100", "\"brim_mm\": 101", "part \"post-7\": a brim is 0.5 to 100 mm wide. `.Off` is for none"),
         ] {
             assert good.contains(from)
             std.sys.Fs.write(list, std.bytes.of_str(good.replace(from, to)))?
             std.r#test.assert_eq("$from to $to", said(try read_project(list)), want.clone())
         }
-        for mm in [0.0f64, -1.0, 100.1, std.f64.NAN] { assert said(try Helpers.new(.None, .Some(.Width(mm)))) == "brim: a brim is above 0 and up to 100 mm wide. `.Off` is for none" }
+        for mm in [0.0f64, 0.49, -1.0, 100.1, std.f64.NAN] { assert said(try Helpers.new(.None, .Some(.Width(mm)))) == "brim: a brim is 0.5 to 100 mm wide. `.Off` is for none" }
     }
 }
 

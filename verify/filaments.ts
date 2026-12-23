@@ -40,7 +40,7 @@ const striped = { ...body("dice", "dice.stl", block([-5, -5, 0], [5, 5, 10]), wh
   { material: red, first: 2, count: 2 }, { material: { slot: 4, color: "#1E90FF" }, first: 10, count: 2 },
 ] };
 const parts = [
-  { id: "badge", bodies: badge, supports: "everywhere", brim: "width", brim_mm: 4.5, print_transform: at(0, 30, 0), assembly_transform: still },
+  { id: "badge", bodies: badge, supports: "everywhere", brim: "width", brim_mm: 4.123456789, print_transform: at(0, 30, 0), assembly_transform: still },
   { ...body("knob", "knob.stl", block([-6, -6, 0], [6, 6, 12]), red), print_transform: at(0, -30, 0), assembly_transform: at(0, 0, 4), supports: "from-bed", brim: "auto" },
   // a filament without a color
   { ...body("foot", "foot.stl", block([-8, -8, 0], [8, 8, 2]), { slot: 2 }), print_transform: still, assembly_transform: at(0, 0, -2), supports: "off", brim: "off" },

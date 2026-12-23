@@ -84,7 +84,8 @@ const settingsFor = ({ supports, brim, brim_mm }: Part): string[] => [
   ...(supports ? [`enable_support=${supports === "off" ? 0 : 1}`] : []),
   ...(supports && supports !== "off" ? [`support_on_build_plate_only=${supports === "from-bed" ? 1 : 0}`] : []),
   ...(brim ? [`brim_type=${{ auto: "auto_brim", width: "outer_only", off: "no_brim" }[brim]}`] : []),
-  ...(brim === "width" ? [`brim_width=${brim_mm}`] : []),
+  // the files have four decimals
+  ...(brim === "width" ? [`brim_width=${+brim_mm!.toFixed(4)}`] : []),
 ];
 /** Requires these settings on an object, no other one, and none on its bodies */
 function checkSettings(what: string, file: ThreeMf, id: string, wanted: string[]) {

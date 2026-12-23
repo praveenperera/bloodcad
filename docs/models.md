@@ -367,7 +367,7 @@ twice, call `part` twice with the same solid, two ids, and a `place` for each. T
 | `bed` | none | The name of a flat face to place on the bed, such as `.Some(cad.feature("lid").end())`, instead of `print`. [inspect.md](inspect.md#names) explains how faces get names. Refused if part of the solid extends below it |
 | `most_mid_air` | none | How many places may start in mid-air. When set, more than this fails. Without it, any one warns |
 | `supports` | the slicer decides | `.Some(.Everywhere)` turns supports on for this part, `.Some(.FromBed)` lets them stand only on the bed, and `.Some(.Off)` turns them off. See [below](#supports-and-a-brim) |
-| `brim` | the slicer decides | `.Some(.Auto)` lets the slicer choose a brim for this part, `.Some(.Width(5.0))` asks for one of that width in mm, and `.Some(.Off)` for none |
+| `brim` | the slicer decides | `.Some(.Auto)` lets the slicer choose a brim for this part, `.Some(.Width(5.0))` asks for one of that width, from 0.5 to 100 mm, and `.Some(.Off)` for none |
 | `relief` | `.No` | `.ByPrinter` narrows the first layer by the printer's relief value. `.By(0.2)` sets a fixed amount |
 | `filament` | slot 1 | Which filament slot it prints with; see [Several filaments](#several-filaments) |
 

@@ -24,6 +24,8 @@ namespace print
 
 /// The widest brim, in mm. OrcaSlicer takes no wider one
 pub const MAX_BRIM: f64 = 100.0
+/// The narrowest brim, in mm. A slicer prints nothing for one that is narrower than a line
+pub const MIN_BRIM: f64 = 0.5
 
 /// What a slicer has to print around a part, which goes into the files for it
 ///
@@ -33,9 +35,9 @@ pub const MAX_BRIM: f64 = 100.0
 /// Says nothing about supports or a brim
 pub fn Helpers.unsaid() -> Helpers { Helpers { supports: .None, brim: .None } }
 
-/// Fails with `BadProject` for a brim that is not above 0 and up to `MAX_BRIM` wide
+/// Fails with `BadProject` for a brim that is narrower than `MIN_BRIM` or wider than `MAX_BRIM`
 pub fn Helpers.new(supports: Option<Supports> = .None, brim: Option<Brim> = .None) -> Helpers fails { Error } {
-    if brim is .Some(.Width(mm)) && !(mm > 0.0 && mm <= MAX_BRIM) { fail problem(.BadProject, "brim", "a brim is above 0 and up to ${short(MAX_BRIM)} mm wide. `.Off` is for none") }
+    if brim is .Some(.Width(mm)) && !(mm >= MIN_BRIM && mm <= MAX_BRIM) { fail problem(.BadProject, "brim", "a brim is ${short(MIN_BRIM)} to ${short(MAX_BRIM)} mm wide. `.Off` is for none") }
     Helpers { supports, brim }
 }
 /// Where supports go, if the part says so
