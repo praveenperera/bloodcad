@@ -266,3 +266,39 @@ test "separate parts count together for the limit" {
     // here a circle comes out of the Boolean in pieces, which need other numbers of facets
     assert (try Drawing.filled(discs)).err() is .Some(.Shape(.TooManyPoints(_)))
 }
+
+test "corners of different loops on one line leave no flat triangle" {
+    // the upper sides of the notch and of the hole lie on one line, but for a rounding
+    let plate = Loop.polygon([v2(1.0, -1.75), v2(5.0, -1.75), v2(5.0, 4.25), v2(3.0, 4.25), v2(3.0, 1.75), v2(1.0, 1.75)])?.drawing()?
+    let notch = Loop.polygon([v2(4.0, -0.5), v2(6.0, -0.5), v2(6.0, 2.5), v2(4.0, 2.5)])?.drawing()?
+    let hole = Loop.polygon([v2(2.25, -0.50000003), v2(3.75, -0.50000003), v2(3.75, 1.5), v2(2.25, 1.5)])?.drawing()?
+    let r = plate.cut_all([notch, hole])?.regions(Tolerance.standard())?[0]
+    let points: Vec<V2> = []
+    for l in r.loops { for p in l { points.push(p) } }
+    let t = r.triangles()
+    assert r.is_covered(t)
+    for i in 0..(t.len() / 3) { assert flat_height(points, [t[3 * i], t[3 * i + 1], t[3 * i + 2]]) > 0.1 }
+}
+
+test "a strip that closes when its corners are joined is refused with its place" {
+    // a plate with a round corner stands a little over the side of another one, which is cut away
+    let other = Loop.polygon([v2(1.5, 1.0), v2(4.5, 1.0), v2(4.5, 2.5), v2(1.5, 2.5)])?.drawing()?
+    let refused: u64 = 0
+    for i in 0..24u64 {
+        let top = 2.5 + 0.00002 + 0.000002 * i.to_f64()
+        let plate = Path.start(v2(0.0, 0.0))?
+        plate.line_to(v2(3.0, 0.0))?
+        plate.line_to(v2(3.0, top - 0.625))?
+        plate.arc_through(v2(2.375 + 0.625 * 0.7071067811865476, top - 0.625 + 0.625 * 0.7071067811865476), v2(2.375, top))?
+        plate.line_to(v2(0.0, top))?
+        match (try plate.close()?.drawing()?.cut(other)) {
+            .Ok(left) => assert left.extrude(5.0)?.to_stl()?.len() > 84
+            .Err(.Unclear(p)) => {
+                refused += 1
+                assert near(p.y, 2.5, 1e-4) && p.x > 1.5 && p.x < 2.4
+            }
+            .Err(e) => fail e
+        }
+    }
+    assert refused > 0 && refused < 12
+}

@@ -22,12 +22,39 @@ fn Drawing.from_mix(strands: [Strand], mix: Mix) -> Drawing fails { DrawingError
     Drawing.checked(gather_profiles(mix_strands(strands, mix)?)?)?
 }
 
-/// Makes sure that the profiles stay apart
+/// Makes sure that the profiles stay apart, and that no edge lies on another one
 fn Drawing.checked(move profiles: Vec<Profile>) -> Drawing fails { DrawingError } {
     if profiles.len() == 0 { fail .Nothing }
     let d = Drawing { profiles }
     drawing_shaped(try d.regions(Tolerance.standard()))?
+    if d.film_at() is .Some(p) { fail .Unclear(p) }
     d
+}
+
+/// Where an edge lies on another one, from a corner on for at least `PLACE`
+///
+/// Joining points tilts edges a little, so a strip only just thicker than `MEET` can close along its length. A file
+/// refuses its walls as a surface that lies on itself. Both sides of a sharp tip come as close over a shorter way
+fn Drawing.film_at(d: Drawing) -> Option<V2> {
+    let curves: Vec<Curve> = []
+    for l in d.loops() { for c in l.curves { curves.push(c) } }
+    let tree = BoxTree.new([Bounds.over(c.bounds()) for c in curves])
+    let (stack, near): (Vec<u64>, Vec<u64>) = ([], [])
+    for i in 0..curves.len() {
+        for c in [curves[i], curves[i].reversed()] {
+            let corner = c.from_point()
+            near.clear()
+            tree.collect(Bounds.over(Bounds2.around(corner)).grown(MEET), mut stack, mut near)
+            for k in near {
+                let other = curves[k]
+                // edges that begin or end in the corner are its own
+                if k == i || other.from_point().minus(corner).len() <= JOIN || other.to_point().minus(corner).len() <= JOIN { continue }
+                if other.nearest(corner).distance > MEET || c.reach() <= PLACE { continue }
+                if other.nearest(c.at(c.leaves(PLACE))).distance <= MEET { return .Some(corner) }
+            }
+        }
+    }
+    .None
 }
 
 /// The outlines as they become faces of a solid. Fails where facets of different profiles meet
