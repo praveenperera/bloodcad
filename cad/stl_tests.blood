@@ -126,3 +126,24 @@ test "part names hold one line of text" {
     assert (try PartName.new("clip\\")).err() == .Some(NameError.BadCharacter)
     assert PartName.new("a\\b")?.text() == "a\\b"
 }
+
+test "a file may hold solids that overlap, but none that crosses itself" {
+    // a view of an assembly shows parts where they are
+    let a = cube(2.0, 0.0, 0.0, 0.0)?
+    let b = cube(2.0, 1.0, 0.7, 0.3)?
+    let bytes = stl_file([a.clone(), b.clone()])?
+    assert bytes.len() == 84 + 50 * 24 && bytes[80] == 24
+    assert stl_text_file([a.clone(), b.clone()])?.split("facet normal").len() == 25
+    // the same triangles as one solid pass through each other
+    let points: Vec<V3> = []
+    let corners: Vec<u64> = []
+    for x in [a.clone(), b.clone()] {
+        let before = points.len()
+        for p in x.points() { points.push(p) }
+        for c in x.corners() { corners.push(c + before) }
+    }
+    let crossed = Solid.from_triangles(move points, move corners)?
+    assert (try crossed.to_stl()).err() == .Some(StlError.FoldedTriangles)
+    // and nothing hides a damaged solid behind a sound one
+    assert (try stl_file([cube(1.0, 9.0, 0.0, 0.0)?, crossed])).err() == .Some(StlError.FoldedTriangles)
+}
