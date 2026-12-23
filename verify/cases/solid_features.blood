@@ -8,6 +8,9 @@ fn add_features(mut r: Report) {
     r.case("fillet-where-cylinders-cross", try feature_fillet_where_cylinders_cross())
     r.case("fillet-boss-beside-the-middle", try feature_fillet_boss_beside_the_middle())
     r.case("fillet-of-a-drilled-bar", try feature_fillet_of_a_drilled_bar())
+    r.case("fillet-with-a-radius-for-each-edge", try feature_fillet_with_a_radius_for_each_edge())
+    r.case("fillet-the-foot-of-a-post", try feature_fillet_the_foot_of_a_post())
+    r.case("fillet-crossed-bars", try feature_fillet_crossed_bars())
     r.case("fillet-that-grows", try feature_fillet_that_grows())
     r.case("chamfer-every-edge", try feature_chamfer_every_edge())
     r.case("chamfer-rim-of-a-hole", try feature_chamfer_rim_of_a_hole())
@@ -156,6 +159,41 @@ fn feature_fillet_a_half_round_pocket() -> Found fails { Refused } {
 fn feature_fillet_the_rim_of_a_lens() -> Found fails { Refused } {
     let s = need(try cad.intersect(need(try cad.cylinder(10.0, 8.0))?, need(try cad.cylinder(10.0, 8.0, .{ at: cad.v3(8.0, 0.0, 0.0) }))?))?
     one(need(try cad.fillet(s, edges(s, [cad.v3(-2.0, 0.0, 8.0), cad.v3(10.0, 0.0, 8.0)])?, 1.0))?)?
+}
+fn feature_fillet_with_a_radius_for_each_edge() -> Found fails { Refused } {
+    let s = need(try cad.box(20.0, 16.0, 12.0))?
+    one(need(try cad.fillet_each(s, [
+        cad.EdgeRound { edges: edges(s, [cad.v3(20.0, 16.0, 6.0)])?, radius: 5.0 },
+        cad.EdgeRound { edges: edges(s, [cad.v3(10.0, 16.0, 12.0), cad.v3(20.0, 8.0, 12.0)])?, radius: 2.0 },
+    ]))?)?
+}
+fn feature_fillet_the_foot_of_a_post() -> Found fails { Refused } {
+    let s = need(try cad.union(need(try cad.box(30.0, 30.0, 8.0))?, need(try cad.box(12.0, 12.0, 20.0, .Corner(cad.v3(9.0, 9.0, 0.0))))?))?
+    let upright = edges(s, [cad.v3(9.0, 9.0, 14.0), cad.v3(21.0, 9.0, 14.0), cad.v3(9.0, 21.0, 14.0), cad.v3(21.0, 21.0, 14.0)])?
+    one(need(try cad.fillet_each(s, [
+        cad.EdgeRound { edges: edges(s, [cad.v3(9.0, 15.0, 8.0), cad.v3(15.0, 21.0, 8.0)])?, radius: 1.0 },
+        cad.EdgeRound { edges: edges(s, [cad.v3(21.0, 15.0, 8.0)])?, radius: 1.5 },
+        cad.EdgeRound { edges: edges(s, [cad.v3(15.0, 9.0, 8.0)])?, radius: 2.0 },
+        cad.EdgeRound { edges: upright, radius: 1.2 },
+    ]))?)?
+}
+fn feature_fillet_crossed_bars() -> Found fails { Refused } {
+    let bar = block(30.0, 10.0, 6.0)?
+    let turn = cad.Affine.turn_z(60.0)
+    let over = need(try need(try bar.moved(turn))?.moved(cad.Affine.shift(cad.v3(0.0, 0.0, 6.0))))?
+    let at: Vec<cad.V3> = []
+    // for each bar, seen along it: its free edges, those beside the other bar, and those that both make
+    for is_over in [false, true] {
+        let inside = if is_over { -1.0 } else { 1.0 }
+        for a in [-1.0f64, 1.0] {
+            let crossing = 5.0 / std.f64.tan(std.f64.PI / 3.0) * a * inside
+            let own = [cad.v3(0.0, 5.0 * a, -3.0 * inside), cad.v3(14.5, 5.0 * a, 3.0 * inside), cad.v3(-14.5, 5.0 * a, 3.0 * inside), cad.v3(crossing, 5.0 * a, 3.0 * inside),
+                cad.v3(15.0 * a, 0.0, 3.0), cad.v3(15.0 * a, 0.0, -3.0), cad.v3(15.0 * a, 5.0, 0.0), cad.v3(15.0 * a, -5.0, 0.0)]
+            for p in own { at.push(if is_over { turn.point(p).plus(cad.v3(0.0, 0.0, 6.0)) } else { p }) }
+        }
+    }
+    let s = need(try cad.union(bar, over))?
+    one(need(try cad.fillet(s, edges(s, at)?, 1.0))?)?
 }
 fn feature_fillet_that_grows() -> Found fails { Refused } {
     let s = block(6.0, 4.0, 2.0)?

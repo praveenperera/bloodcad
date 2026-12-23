@@ -3,7 +3,7 @@ namespace cad
 /// Whether the rounds along all chains are what a ball leaves that rolls along them
 fn EdgeWork.is_rolled(w: EdgeWork, chains: [EdgeChain], rows: [Vec<EdgeCut>]) -> bool {
     // straight edges between flat faces have two sections, and their ball never turns
-    if !(w.form is .Round(_)) || !rows.any({ row => row.len() > 2 }) { return true }
+    if !(w.form is .Round(_) || w.form is .Rounds(_)) || !rows.any({ row => row.len() > 2 }) { return true }
     let tree = w.solid.tree(0.0)
     for i in 0..chains.len() { if rows[i].len() > 2 && !w.rolls_along(tree, chains[i], rows[i], 0.003) { return false } }
     true

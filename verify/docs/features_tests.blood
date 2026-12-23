@@ -60,6 +60,19 @@ fn bowl() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
     cad.shell(soft, soft.faces_at([cad.v3(50.0, 32.0, 28.0)])?, 2.0, fine)?
 }
 
+fn soft_post() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
+    let part = cad.union(cad.box(30.0, 30.0, 8.0)?, cad.box(12.0, 12.0, 20.0, .Corner(cad.v3(9.0, 9.0, 0.0)))?)?
+    let foot = part.edges_at([cad.v3(15.0, 9.0, 8.0), cad.v3(15.0, 21.0, 8.0), cad.v3(9.0, 15.0, 8.0), cad.v3(21.0, 15.0, 8.0)])?
+    let upright = part.edges_at([cad.v3(9.0, 9.0, 14.0), cad.v3(21.0, 9.0, 14.0), cad.v3(9.0, 21.0, 14.0), cad.v3(21.0, 21.0, 14.0)])?
+    cad.fillet_each(part, [cad.EdgeRound { edges: foot, radius: 2.5 }, cad.EdgeRound { edges: upright, radius: 1.0 }])?
+}
+
+test "a post with a wide round at its foot" {
+    let post = soft_post()?
+    // brepjs gives 8984.5
+    assert post.is_sound() && post.euler() == 2 && (post.volume() - 8984.5).abs() < 0.4
+}
+
 test "a countersunk hole from the top" {
     // the plate less a hole of 1.7 mm and the part of the cone that is wider than it, 1.5 mm deep
     let (hole, head) = (1.7f64, 3.2f64)

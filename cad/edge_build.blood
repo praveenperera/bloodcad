@@ -3,7 +3,9 @@ namespace cad
 /// The tool as a mesh under construction
 ///
 /// `of` says for each triangle which of the known surfaces in `rounds` it stands for, counted from 1, or 0
-struct EdgeTool { soup: Soup, rounds: Vec<Surface> = [], of: Vec<u64> = [] }
+///
+/// `lids` has the triangles that close it far off the surface at mixed corners
+struct EdgeTool { soup: Soup, rounds: Vec<Surface> = [], of: Vec<u64> = [], lids: Vec<[V3; 3]> = [] }
 
 /// Gives all triangles since the last call to a round
 fn EdgeTool.mark(mut t: EdgeTool, round: u64) { while t.of.len() < t.soup.corners.len() / 3 { t.of.push(round) } }
@@ -13,6 +15,11 @@ fn EdgeTool.name(mut t: EdgeTool, round: Option<Surface>) -> u64 {
     let .Some(surface) = round else { return 0 }
     t.rounds.push(surface)
     t.rounds.len()
+}
+
+fn EdgeTool.point(mut t: EdgeTool, p: V3) -> u64 {
+    t.soup.points.push(p)
+    t.soup.points.len() - 1
 }
 
 fn EdgeTool.ring(mut t: EdgeTool, points: [V3]) -> Vec<u64> {
@@ -81,20 +88,14 @@ fn EdgeTool.cap(mut t: EdgeTool, ring: [u64], at_end: bool) {
 
 /// Fills a triangle whose sides have the same number of points
 ///
-/// `left` and `right` start at the same point, and `base` runs from the end of one to the other
-fn EdgeTool.patch(mut t: EdgeTool, left: [u64], right: [u64], base: [u64], center: V3, radius: f64) {
+/// `left` and `right` start at the same point, and `base` runs from the end of one to the other. `place` gives the
+/// point number `i` of row `j` between them
+fn EdgeTool.patch(mut t: EdgeTool, left: [u64], right: [u64], base: [u64], place: (u64, u64) -> V3) {
     let n = base.len() - 1
     let above: Vec<u64> = [left[0]]
     for j in 1..=n {
         let row: Vec<u64> = [left[j]]
-        for i in 1..j {
-            if j == n { row.push(base[i]) } else {
-                let from = t.soup.points[left[j]].minus(center)
-                let to = t.soup.points[right[j]].minus(center)
-                row.push(t.soup.points.len())
-                t.soup.points.push(center.plus(swing(from, to, i, j, radius)))
-            }
-        }
+        for i in 1..j { row.push(if j == n { base[i] } else { t.point(place(j, i)) }) }
         row.push(right[j])
         for i in 0..j {
             t.soup.triangle(above[i], row[i], row[i + 1])
@@ -104,8 +105,15 @@ fn EdgeTool.patch(mut t: EdgeTool, left: [u64], right: [u64], base: [u64], cente
     }
 }
 
+/// The same on a ball
+fn EdgeTool.ball_patch(mut t: EdgeTool, left: [u64], right: [u64], base: [u64], center: V3, radius: f64) {
+    let from = [t.soup.points[k].minus(center) for k in left]
+    let to = [t.soup.points[k].minus(center) for k in right]
+    t.patch(left, right, base) { j, i => center.plus(swing(from[j], to[j], i, j, radius)) }
+}
+
 /// The tool for all chosen edges, and the places that must stay on the finished surface
-struct EdgeMade { tool: Solid, touches: Vec<V3> }
+struct EdgeMade { tool: Solid, touches: Vec<V3>, lids: Vec<[V3; 3]> }
 
 /// What the tool is built from: the patches at corners, and for each chain its sections and its ends
 struct EdgePlan { corners: Vec<EdgeCorner>, rows: Vec<Vec<EdgeCut>>, ends: Vec<(ChainEnd, ChainEnd)>, facets: u64 }
@@ -122,9 +130,19 @@ fn EdgeWork.plan(w: EdgeWork, chains: [EdgeChain], turns: f64) -> EdgePlan fails
     let corners: Vec<EdgeCorner> = []
     // the corner patch at a side that leaves it, and the place of the side in the patch
     let patch_of: Map<u64, (u64, u64)> = Map.new()
+    // where each mixed corner is among the others
+    let mixed: Vec<Option<u64>> = Vec.filled(w.mixed.len(), .None)
     for c in chains {
         if c.closed { continue }
         for h in [c.sides[0], w.solid.pair[c.sides[c.sides.len() - 1]]] {
+            if w.mixed_end(h) is .Some(end) {
+                if mixed[end.0] is .None {
+                    mixed[end.0] = .Some(corners.len())
+                    corners.push(w.mixed[end.0].clone())
+                }
+                if mixed[end.0] is .Some(place) { patch_of.insert(h, (place, end.1)) }
+                continue
+            }
             if patch_of.contains(h) || w.degree(h) < 3 { continue }
             let corner = w.corner_at(h, turns)?
             for i in 0..corner.sides.len() { patch_of.insert(corner.sides[i], (corners.len(), i)) }
@@ -133,13 +151,17 @@ fn EdgeWork.plan(w: EdgeWork, chains: [EdgeChain], turns: f64) -> EdgePlan fails
     }
     let rows: Vec<Vec<EdgeCut>> = []
     let ends: Vec<(ChainEnd, ChainEnd)> = []
-    for c in chains { rows.push(w.chain_cuts(c, corners, patch_of, turns, mut ends)?) }
-    let facets: u64 = 1
+    for c in chains { rows.push(w.of_chain(c)?.chain_cuts(c, corners, patch_of, turns, mut ends)?) }
+    let facets = w.least
     for r in rows { for c in r {
-        let n = if c.radius > 0.0 { w.tolerance.facets(c.radius, c.angle()) } else { 1 }
+        // at a mixed corner every angle is known, and rounding must not add a facet to one of them
+        let angle = if w.mixed.len() > 0 { c.angle() * (1.0 - 1e-6) } else { c.angle() }
+        let n = if c.radius > 0.0 { w.tolerance.facets(c.radius, angle) } else { 1 }
         if n > facets { facets = n }
     } }
     if facets > MOST_POINTS { fail .Shape(.TooFine) }
+    // the tools for outer and inner edges have to share their points at a mixed corner
+    if w.mixed.len() > 0 && facets != w.least { fail .BadEdge }
     EdgePlan { corners, rows, ends, facets }
 }
 
@@ -163,7 +185,7 @@ fn EdgeWork.single_tool(w: EdgeWork, chains: [EdgeChain], plan: EdgePlan) -> Edg
     let t = EdgeTool { soup: Soup { points: [], corners: [] } }
     let touches: Vec<V3> = []
     // the rings at corner patches come first, because two edges share the points on the face between them
-    let patch_rings = [t.corner_patch(c, facets) for c in plan.corners]
+    let patch_rings = [t.corner_patch(c, facets, chains[0].turns)? for c in plan.corners]
     for i in 0..chains.len() {
         let closed = chains[i].closed
         let round = t.name(w.round_along(chains[i], plan.rows[i]))
@@ -192,7 +214,8 @@ fn EdgeWork.single_tool(w: EdgeWork, chains: [EdgeChain], plan: EdgePlan) -> Edg
         }
     }
     t.mark(0)
-    EdgeMade { tool: t.solid()?, touches }
+    let lids = t.lids.clone()
+    EdgeMade { tool: t.solid()?, touches, lids }
 }
 
 fn moved_by(points: [V3], by: V3) -> Vec<V3> { [p.plus(by) for p in points] }
@@ -215,8 +238,6 @@ fn against(ring: [u64], facets: u64) -> Vec<u64> {
 /// The sections of one chain in order, and what its ends look like
 fn EdgeWork.chain_cuts(w: EdgeWork, c: EdgeChain, corners: [EdgeCorner], patch_of: Map<u64, (u64, u64)>, turns: f64,
     mut ends: Vec<(ChainEnd, ChainEnd)>) -> Vec<EdgeCut> fails { FeatureError } {
-    // a ring has no start, so a radius that changes along it has no place
-    if c.closed && w.form is .Round(stops) { for stop in stops { if stop.1 != stops[0].1 { fail .BadEdge } } }
     let r = EdgeRow.of(w, c, corners, patch_of)?
     r.spread(w)
     let cuts = r.widened(w)?
@@ -734,7 +755,8 @@ fn EdgeWork.end_of(w: EdgeWork, h: u64, cut: EdgeCut, patch_of: Map<u64, (u64, u
 }
 
 /// Adds the patch of a corner. Returns the ring where each of its edges begins
-fn EdgeTool.corner_patch(mut t: EdgeTool, c: EdgeCorner, facets: u64) -> Vec<Vec<u64>> {
+fn EdgeTool.corner_patch(mut t: EdgeTool, c: EdgeCorner, facets: u64, turns: f64) -> Vec<Vec<u64>> fails { FeatureError } {
+    if c.blend is .Some(blend) { return t.blended_patch(c, blend, facets, turns)? }
     let n = c.sides.len()
     let touch: Vec<u64> = []
     let outer: Vec<u64> = []
@@ -779,7 +801,7 @@ fn EdgeTool.fan_patch(mut t: EdgeTool, touch: [u64], rows: [Vec<u64>], center: V
     let facets = rows[0].len() - 1
     if n == 3 {
         let right: Vec<u64> = [rows[0][facets - k] for k in 0..=facets]
-        t.patch(rows[1], right, rows[2], center, radius)
+        t.ball_patch(rows[1], right, rows[2], center, radius)
         return
     }
     // around a corner with more edges, triangles from the middle of the patch
@@ -798,7 +820,7 @@ fn EdgeTool.fan_patch(mut t: EdgeTool, touch: [u64], rows: [Vec<u64>], center: V
         spoke.push(i)
         spokes.push(spoke)
     }
-    for i in 0..n { t.patch(spokes[(i + n - 1) % n], spokes[i], rows[i], center, radius) }
+    for i in 0..n { t.ball_patch(spokes[(i + n - 1) % n], spokes[i], rows[i], center, radius) }
 }
 
 /// The tool goes no further than twice this beyond the ridges between facets, in mm. A coarse tolerance would
@@ -845,30 +867,86 @@ fn EdgeWork.is_beside(w: EdgeWork, p: V3, chains: [EdgeChain], slack: f64) -> bo
     false
 }
 
+/// The result without what lies past the far side of the tool at a mixed corner
+///
+/// The far side lies a hair past the patch, so a chip of the old corner stays loose after a cut, or a closed gap after
+/// a filling. Where the far side comes out of the solid anywhere else, the tool has no room
+fn EdgeWork.without_chips(w: EdgeWork, move result: Solid, lids: [[V3; 3]], chains: [EdgeChain]) -> Solid fails { FeatureError } {
+    if lids.len() == 0 { return result }
+    let room = Bounds.none()
+    for l in lids { for p in l { room = room.with(p) } }
+    let is_out: Vec<bool> = Vec.filled(result.points.len(), false)
+    let any = false
+    for i in 0..result.points.len() {
+        let p = result.points[i]
+        if room.gap2(Bounds { low: p, high: p }) > 0.0 { continue }
+        for l in lids { if point_gap2(p, l[0], l[1], l[2]) < SPECK * SPECK { is_out[i] = true; any = true } }
+    }
+    if !any { return result }
+    let (shell, count) = result.shells()
+    let old: Set<(u64, u64, u64)> = Set.new()
+    for p in w.solid.points { old.insert(place_key(p)) }
+    let is_chip: Vec<bool> = Vec.filled(count, true)
+    for h in 0..result.corners.len() {
+        let p = result.corner(h)
+        if !w.is_at_corner(p) || old.contains(place_key(p)) && !w.is_beside(p, chains, SPECK) { is_chip[shell[h / 3]] = false }
+    }
+    for h in 0..result.corners.len() { if is_out[result.corners[h]] && !is_chip[shell[h / 3]] { fail .TooLarge } }
+    // a loose piece that the far side does not touch is another flaw, for others to find
+    let has_out: Vec<bool> = Vec.filled(count, false)
+    for h in 0..result.corners.len() { if is_out[result.corners[h]] { has_out[shell[h / 3]] = true } }
+    if has_out.all({ x => x }) { fail .TooLarge }
+    let keep = [!has_out[i] for i in shell]
+    result.body_part(keep)
+}
+
 /// Whether a piece of changed material lies at one of the edges that were worked on
+///
+/// Beside a mixed corner it can begin after the start of its edge, where the patch goes through the old surface
 fn EdgeWork.holds_edge(w: EdgeWork, piece: Solid, chains: [EdgeChain]) -> bool {
     let near_by = piece.bounds().grown(LEVEL)
-    for c in chains { for h in c.sides { for at in [w.solid.corner(h), w.solid.corner(after(h))] {
-        if near_by.gap2(Bounds { low: at, high: at }) > 0.0 { continue }
-        for p in piece.points { if p.minus(at).len() < SPECK { return true } }
-    } } }
+    for c in chains { for h in c.sides {
+        let (a, b) = (w.solid.corner(h), w.solid.corner(after(h)))
+        if near_by.gap2(Bounds { low: v3(a.x.min(b.x), a.y.min(b.y), a.z.min(b.z)), high: v3(a.x.max(b.x), a.y.max(b.y), a.z.max(b.z)) }) > 0.0 { continue }
+        for p in piece.points { if edge_gap2(p, p, a, b) < SPECK * SPECK { return true } }
+    } }
     false
 }
 
+/// Whether a piece of changed material lies at a mixed corner. The patch there goes in and out of the flat faces
+fn EdgeWork.is_in_corner(w: EdgeWork, piece: Solid) -> bool { piece.points.all({ p => w.is_at_corner(p) }) }
+
+/// Whether a point is as close to a mixed corner as the rounds around it
+fn EdgeWork.is_at_corner(w: EdgeWork, p: V3) -> bool {
+    w.mixed.any({ c =>
+        let reach: f64 = 0.0
+        for cut in c.cuts { reach = reach.max(cut.at.plus(cut.left).minus(c.center).len()).max(cut.at.plus(cut.right).minus(c.center).len()) }
+        p.minus(c.center).len() <= reach + SPECK
+    })
+}
+
 /// Cuts away or fills the chosen edges, which all bulge the same way
-fn EdgeWork.apply(w: EdgeWork) -> Solid fails { FeatureError } {
+///
+/// `onto` is the solid of the work, or that with another part of the same work done
+fn EdgeWork.apply(w: EdgeWork, onto: Solid) -> Solid fails { FeatureError } {
     let whole = w.chains()?
     let turns = whole[0].turns
     for c in whole { if c.turns != turns { fail .BadEdge } }
+    // a ring has no start, so stops along it have no place
+    if whole.any({ c => c.closed }) && w.form is .Round(stops) { for stop in stops { if stop.1 != stops[0].1 { fail .BadEdge } } }
     let miters: Vec<EdgeMiter> = []
     let chains = w.mitered(whole, mut miters)?
-    let EdgeMade { tool: made, touches } = w.tool(chains, miters, turns)?
+    let EdgeMade { tool: made, touches, lids } = w.tool(chains, miters, turns)?
     // the tool reaches a little past the faces, where there may be a second wall or another part
     let change = if turns > 0.0 { try intersect(w.solid, made) } else { try cut(made, w.solid) }
     // only its pieces count here, so it may hold a film that folds. The result is proven below
-    if !(change is .Err(.Nothing)) { for piece in core(move change)?.bodies() { if !w.holds_edge(piece, chains) { fail .TooLarge } } }
+    if !(change is .Err(.Nothing)) {
+        for piece in core(move change)?.bodies() {
+            if !w.holds_edge(piece, chains) && !w.is_in_corner(piece) { fail .TooLarge }
+        }
+    }
     let result = if turns > 0.0 { core(try cut(w.solid, made))? } else { core(try union(w.solid, made))? }
-    let result = w.without_slivers(result, chains)?
+    let result = w.without_slivers(w.without_chips(result, lids, chains)?, chains)?
     // a contact that is gone was taken away by the round of another edge
     let tree = result.tree(0.0)
     let slack = 2.0 * w.tolerance.chord + 1e-3
@@ -876,7 +954,9 @@ fn EdgeWork.apply(w: EdgeWork) -> Solid fails { FeatureError } {
         // where an edge ends at a slanted face, the contact at its end may lie beyond that face
         if !tree.touches(result, p, slack) && w.solid.tree(0.0).touches(w.solid, p, slack) { fail .TooLarge }
     }
-    result.proven_near(w.solid, made.bounds())?
+    if w.solid.points == onto.points { return result.proven_near(w.solid, made.bounds())? }
+    let both = if turns > 0.0 { core(try cut(onto, made))? } else { core(try union(onto, made))? }
+    w.without_slivers(w.without_chips(both, lids, chains)?, chains)?.proven_near(onto, made.bounds())?
 }
 
 /// Whether a point lies within `slack` of the surface that the tree is made of

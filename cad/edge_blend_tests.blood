@@ -1,0 +1,143 @@
+namespace cad
+
+/// Rounds the edges of a solid with the radius that `of` gives for the middle of each, where 0 leaves it sharp
+fn rounded_by(s: Solid, t: Tolerance, of: (V3) -> f64) -> Solid fails { FeatureError } {
+    let rounds: Vec<EdgeRound> = []
+    for h in 0..s.corners.len() {
+        if s.pair[h] < h || s.is_smooth(h) { continue }
+        let middle = midway(s.corner(h), s.corner(after(h)))
+        rounds.push(EdgeRound { edges: s.edges_at([middle])?, radius: of(middle) })
+    }
+    fillet_each(s, rounds, t)?
+}
+
+fn blend_fine() -> Tolerance fails { ShapeError } { Tolerance.new(0.002, 4.0)? }
+
+/// Largest angle between two facets side by side, in degrees
+fn sharpest_bend(m: Solid) -> f64 {
+    let most: f64 = 0.0
+    for h in 0..m.corners.len() {
+        let (a, b) = (m.normal(h / 3).unit(), m.normal(m.pair[h] / 3).unit())
+        most = most.max(std.f64.atan2(a.cross(b).len(), a.dot(b)) * 180.0 / std.f64.PI)
+    }
+    most
+}
+
+fn is_one_ball(m: Solid) -> bool { sound(m) && m.euler() == 2 && m.shell_count() == 1 }
+
+/// Two bars 30 x 10 x 6 that lie across each other
+fn crossed_bars(degrees: f64) -> Solid fails { ShapeError } {
+    let bar = box(30.0, 10.0, 6.0, .Center(ORIGIN))?
+    union(bar, bar.moved(Affine.turn(degrees, Axis { through: ORIGIN, direction: Z_AXIS }))?.moved(Affine.shift(v3(0.0, 0.0, 6.0)))?)?
+}
+
+fn foot_post() -> Solid fails { ShapeError } { union(box(30.0, 30.0, 8.0)?, box(12.0, 12.0, 20.0, .Corner(v3(9.0, 9.0, 0.0)))?)? }
+
+fn is_at(a: f64, b: f64) -> bool { (a - b).abs() < 1e-6 }
+
+/// The radii at the foot of the post: beside it at low and high x, at low and high y, and on its upright edges
+fn foot_radius(p: V3, sides: [f64; 4], up: f64) -> f64 {
+    if is_at(p.z, 8.0) {
+        return if is_at(p.x, 9.0) { sides[0] } else if is_at(p.x, 21.0) { sides[1] } else if is_at(p.y, 9.0) { sides[2] } else if is_at(p.y, 21.0) { sides[3] } else { 0.0 }
+    }
+    if is_at(p.z, 14.0) { up } else { 0.0 }
+}
+
+/// Rounds the crossed bars with one radius on the four inner edges between them and one on all others
+fn rounded_bars(inner: f64, outer: f64, t: Tolerance) -> Solid fails { FeatureError } {
+    rounded_by(core(try crossed_bars(90.0))?, t) { p => if is_at(p.z, 3.0) && p.x.abs() < 5.01 && p.y.abs() < 5.01 { inner } else { outer } }?
+}
+
+/// Rounds three edges at the corner (20, 16, 12) of a block: the upright one, and those along x and y
+fn block_rounded(up: f64, along_x: f64, along_y: f64, t: Tolerance) -> Solid fails { FeatureError } {
+    let s = core(try box(20.0, 16.0, 12.0))?
+    fillet_each(s, [
+        EdgeRound { edges: s.edges_at([v3(20.0, 16.0, 6.0)])?, radius: up },
+        EdgeRound { edges: s.edges_at([v3(10.0, 16.0, 12.0)])?, radius: along_x },
+        EdgeRound { edges: s.edges_at([v3(20.0, 8.0, 12.0)])?, radius: along_y },
+    ], t)?
+}
+
+test "three rounds of different sizes meet at a corner of a block" {
+    // volumes that brepjs gives. The patch between the rounds may differ a little
+    let known: Vec<(f64, f64, f64, f64)> = [(5.0, 2.0, 2.0, 3747.16), (2.0, 4.0, 4.0, 3712.83), (2.0, 3.0, 4.0, 3739.95), (4.0, 3.0, 2.0, 3750.25)]
+    for (up, x, y, volume) in known {
+        let made = block_rounded(up, x, y, Tolerance.new(0.005, 6.0)?)?
+        assert is_one_ball(made) && near(made.volume(), volume, 3.0)
+    }
+    // with one size, it is what `fillet` makes
+    let s = box(20.0, 16.0, 12.0)?
+    let three = s.edges_at([v3(20.0, 16.0, 6.0), v3(10.0, 16.0, 12.0), v3(20.0, 8.0, 12.0)])?
+    assert near(block_rounded(3.0, 3.0, 3.0, blend_fine()?)?.volume(), fillet(s, three, 3.0, blend_fine()?)?.volume(), 1e-9)
+}
+
+test "two rounds of different sizes cross in a line beside a sharp edge" {
+    let made = block_rounded(0.0, 4.0, 2.0, blend_fine()?)?
+    // each takes (1 - pi / 4) r2 from a square of its size. Where they cross, the piece they share counts once
+    assert is_one_ball(made) && near(made.volume(), 3759.62, 0.3)
+    assert made.winding_at(v3(19.9, 15.9, 6.0)) > 0.5 && made.winding_at(v3(10.0, 15.5, 11.5)) < 0.5 && made.winding_at(v3(19.8, 8.0, 11.8)) < 0.5
+}
+
+test "all edges of two crossed bars are rounded at once" {
+    let made = fillet(crossed_bars(90.0)?, every_edge(crossed_bars(90.0)?)?, 1.0, blend_fine()?)?
+    assert is_one_ball(made) && near(made.volume(), 3540.89, 0.3)
+    // the patches go on smoothly in the rounds. One facet of those turns by 4.5 degrees
+    assert sharpest_bend(made) < 6.0
+    let askew = rounded_by(crossed_bars(60.0)?, blend_fine()?) { _ => 1.0 }?
+    assert is_one_ball(askew) && near(askew.volume(), 3543.5, 0.3) && sharpest_bend(askew) < 9.0
+}
+
+test "inner and outer edges of crossed bars have different sizes" {
+    let t = Tolerance.new(0.005, 6.0)?
+    let slim = rounded_bars(1.0, 2.0, t)?
+    let wide = rounded_bars(2.0, 1.0, t)?
+    // brepjs gives 3347.8 and 3567.4, with a patch that is a little smaller
+    assert is_one_ball(slim) && near(slim.volume(), 3357.5, 0.5) && sharpest_bend(slim) < 24.0
+    assert is_one_ball(wide) && near(wide.volume(), 3555.7, 0.5) && sharpest_bend(wide) < 24.0
+}
+
+test "the foot of a post has a size of its own on every side" {
+    let even = rounded_by(foot_post()?, blend_fine()?) { p => foot_radius(p, [1.0, 1.0, 1.0, 1.0], 1.0) }?
+    assert is_one_ball(even) && near(even.volume(), 8927.93, 0.1)
+    let known: Vec<([f64; 4], f64, f64)> = [([1.0, 1.5, 2.0, 1.0], 1.2, 8934.36), ([2.0, 1.0, 2.0, 1.0], 1.5, 8930.33)]
+    for (sides, up, volume) in known {
+        let made = rounded_by(foot_post()?, Tolerance.new(0.005, 6.0)?) { p => foot_radius(p, sides, up) }?
+        // what the rounds change is some 20 mm3
+        assert is_one_ball(made) && near(made.volume(), volume, 2.1)
+    }
+}
+
+test "rounds of different sizes that cannot be are refused" {
+    let s = box(20.0, 16.0, 12.0)?
+    let side = s.edges_at([v3(20.0, 16.0, 6.0)])?
+    assert declined(try fillet_each(s, [EdgeRound { edges: side.clone(), radius: 1.0 }, EdgeRound { edges: side.clone(), radius: 2.0 }])) == .Some(.BadEdge)
+    assert declined(try fillet_each(s, [EdgeRound { edges: side.clone(), radius: -1.0 }])) == .Some(.BadSize)
+    assert declined(try fillet_each(s, [EdgeRound { edges: side.clone(), radius: 0.0 / 0.0 }])) == .Some(.BadSize)
+    assert declined(try block_rounded(3.0, 13.0, 13.0, Tolerance.standard())) == .Some(.TooLarge)
+    assert declined(try fillet_each(centered(1.0, 1.0, 1.0)?, [EdgeRound { edges: side.clone(), radius: 1.0 }])) == .Some(.Shape(.WrongSolid))
+    // a flat has no patch where outer and inner edges meet
+    let bars = crossed_bars(90.0)?
+    assert declined(try chamfer(bars, every_edge(bars)?, .Even(1.0))) == .Some(.BadEdge)
+    assert declined(try rounded_bars(3.5, 3.5, Tolerance.standard())) == .Some(.TooLarge)
+    // the rim of a block with round upright edges is one smooth edge
+    let soft = fillet(s, s.edges_at([v3(0.0, 0.0, 6.0), v3(20.0, 0.0, 6.0), v3(20.0, 16.0, 6.0), v3(0.0, 16.0, 6.0)])?, 5.0)?
+    let rim = [EdgeRound { edges: soft.edges_at([v3(10.0, 0.0, 12.0)])?, radius: 1.0 }, EdgeRound { edges: soft.edges_at([v3(0.0, 8.0, 12.0)])?, radius: 2.0 }]
+    assert declined(try fillet_each(soft, rim)) == .Some(.BadEdge)
+    // nothing to do leaves the solid as it is
+    assert fillet_each(s, [])?.volume() == s.volume() && fillet_each(s, [EdgeRound { edges: side.clone(), radius: 0.0 }])?.volume() == s.volume()
+}
+
+test "a thin wall behind the corner of a post is kept or refused" {
+    let done: u64 = 0
+    for floor in [2.0f64, 0.6, 0.1] {
+        let s = union(box(30.0, 30.0, floor)?, box(12.0, 12.0, 12.0 + floor, .Corner(v3(9.0, 9.0, 0.0)))?)?
+        match (try rounded_by(s, Tolerance.standard()) { p => if is_at(p.z, floor) && p.x > 8.0 && p.x < 22.0 && p.y > 8.0 && p.y < 22.0 { if is_at(p.y, 9.0) { 2.0 } else { 1.0 } } else if is_at(p.z, floor + 6.0) { 1.5 } else { 0.0 } }) {
+            .Ok(made) => {
+                assert is_one_ball(made) && made.bounds().low.z == 0.0
+                done += 1
+            }
+            .Err(e) => { assert e == .TooLarge }
+        }
+    }
+    assert done >= 1
+}

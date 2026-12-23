@@ -149,8 +149,6 @@ fn EdgeWork.mitered(w: EdgeWork, chains: [EdgeChain], mut miters: Vec<EdgeMiter>
             miters.push(m)
         }
         if starts.len() == 0 { out.push(c.clone()); continue }
-        // a ring has no start, so a radius that changes along it has no place
-        if c.closed && w.form is .Round(stops) { for stop in stops { if stop.1 != stops[0].1 { fail .BadEdge } } }
         // each piece as its first place, the number of its sides, and the miters at both ends
         let pieces: Vec<(u64, u64, Option<u64>, Option<u64>)> = []
         if !c.closed { pieces.push((0, starts[0].0, .None, .Some(starts[0].1))) }
@@ -222,12 +220,15 @@ fn EdgeWork.crossing_tools(w: EdgeWork, chains: [EdgeChain], miters: [EdgeMiter]
     let parts: Vec<Solid> = []
     // the points of the rings at each corner patch
     let patch_points: Vec<Vec<Vec<V3>>> = []
+    let lids: Vec<[V3; 3]> = []
     for c in plan.corners {
         let own = EdgeTool { soup: Soup { points: [], corners: [] } }
-        let rings = own.corner_patch(c, facets)
-        for r in rings { own.cap(r, true) }
+        let rings = own.corner_patch(c, facets, chains[0].turns)?
+        // a mixed corner has no rings for the edges of another step
+        for r in rings { if r.len() > 0 { own.cap(r, true) } }
         own.mark(0)
         patch_points.push([[own.soup.points[k] for k in r] for r in rings])
+        for l in own.lids { lids.push(l) }
         parts.push(own.solid()?)
     }
     // what the two tools at a shared miter do past it
@@ -275,7 +276,7 @@ fn EdgeWork.crossing_tools(w: EdgeWork, chains: [EdgeChain], miters: [EdgeMiter]
     for both in shared { if both.len() == 2 { parts.push(core(try intersect(both[0], both[1]))?) } }
     let joined = try join_checked(parts)
     if joined is .Err(.Tangled) { fail .TooLarge }
-    EdgeMade { tool: joined?.with_flush_faces_joined(), touches }
+    EdgeMade { tool: joined?.with_flush_faces_joined(), touches, lids }
 }
 
 /// The tool of an edge past a shared miter
