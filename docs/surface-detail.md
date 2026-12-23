@@ -232,7 +232,8 @@ let t = knob.raised_texture(map, side, .{ span: .Around(8), height: 12.0, relief
 - `.Width(20.0)` creates a patch. `.Around(8)` wraps around a cylinder, a cone, a sphere, or any
   face that `revolve` makes, with 8 tiled copies, which join seamlessly if the map's left and right
   edges match.
-- `fade: 3.0` tapers the relief over 3 mm from each edge, down to a step of `Texture.margin`.
+- `fade: 3.0` tapers the relief over 3 mm from each edge, down to the surface. Without a fade, the texture
+  ends in a small wall.
 - `cell` sets the resolution (0.4 mm by default). Finer map details are averaged, and
   `Texture.cell` reports the resulting cell size.
 - Cells merge into larger triangles where no height changes by more than the `tolerance`

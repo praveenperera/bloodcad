@@ -153,14 +153,23 @@ test "a patch of texture runs out to the surface" {
         // a pyramid without its top: 144 mm2 below, 36 mm2 above
         let rise = 1.0 - t.margin
         assert near(t.solid.volume() - part.volume(), 144.0 * t.margin + rise * (144.0 + 36.0 + 72.0) / 3.0, 144.0 * 0.03)
-        for p in detail_corners(t.solid, END_FACE.behind(part)) {
-            let (x, y) = (p.x * up.v.z - p.z * up.v.x, p.z)
-            // both sides of an upright patch end at the margin
-            if up.v.x == 0.0 && near(std.f64.asin(y / (y * y + (detail_radius(p) + 6.0) * (detail_radius(p) + 6.0)).sqrt()) * 26.0, 6.0, 1e-6) {
-                assert near(std.f64.hypot(detail_radius(p) + 6.0, p.z), 26.0 + t.margin, 1e-9)
+        // it ends on the facets of the barrel, without a step
+        let (textured, edge) = (END_FACE.behind(part), Vec.filled(t.solid.points.len(), false))
+        for k in 0..t.solid.triangle_count() { if t.solid.faces.of[k] != textured { for c in 0u64..3 { edge[t.solid.corners[3 * k + c]] = true } } }
+        let ends: u64 = 0
+        for k in 0..t.solid.triangle_count() {
+            if t.solid.faces.of[k] != textured { continue }
+            for c in 0u64..3 {
+                let p = t.solid.corner(3 * k + c)
+                let high = std.f64.hypot(detail_radius(p) + 6.0, p.z) - 26.0
+                assert high < 1.001 && high > -t.margin
+                if edge[t.solid.corners[3 * k + c]] {
+                    assert high < 1e-6
+                    ends += 1
+                }
             }
-            assert x.abs() < 20.0
         }
+        assert ends > 100
     }
 }
 

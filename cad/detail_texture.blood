@@ -64,8 +64,8 @@ pub fn HeightMap.rows(m: HeightMap) -> u64 { m.rows }
     pub relief: f64 = 0.6
     /// The resolution: no cell is wider or taller than this at the place. Finer parts of the map are averaged
     pub cell: f64 = 0.4
-    /// Over this length from its edges the texture runs out to the surface, up to a step of `Texture.margin`. Not at an open
-    /// end
+    /// Over this length from its edges the texture runs out to the surface, without a step. Not at an open end. Without a
+    /// fade it ends in a wall, at least as high as `Texture.margin`
     pub fade: f64 = 0.0
     /// The end that "up" points away from
     pub low: TextureEnd = .Inside
@@ -228,6 +228,36 @@ fn TextureLayout.tool_for(l: TextureLayout, map: HeightMap, sag: f64, o: Texture
     l.tool(net, margin, up, o)?
 }
 
+/// Lets a texture that runs out go on through the surface at its edges
+///
+/// It stays `margin` off the surface everywhere else, and there that would leave a step. Seen from below, a step hangs over.
+/// Also tells which corners moved for it
+fn TextureLayout.come_out(l: TextureLayout, net: TextureNet, margin: f64, up: bool, o: TextureOptions) -> (TextureNet, Vec<bool>) {
+    let (out, moved) = (net.clone(), Vec.filled(net.heights.len(), false))
+    // it rises by twice the margin, over a length that keeps this flatter than 1 : 2
+    let run = (4.0 * margin).min(o.fade).max(l.cell().x).max(l.cell().y)
+    for j in 0..(l.cells.up + 1) {
+        for i in 0..net.columns() {
+            let share = l.edge_gap(net, i, j, o) / run
+            if share >= 1.0 { continue }
+            let slope = margin * (1.0 - 2.0 * share)
+            let at = net.point(i, j)
+            out.heights[at] = if up { net.heights[at].min(-slope) } else { net.heights[at].max(slope) }
+            moved[at] = out.heights[at] != net.heights[at]
+        }
+    }
+    (out, moved)
+}
+
+/// How far a corner of the net is from the nearest edge where the texture ends on the surface
+fn TextureLayout.edge_gap(l: TextureLayout, net: TextureNet, i: u64, j: u64, o: TextureOptions) -> f64 {
+    let (cell, near) = (l.cell(), std.f64.INFINITY)
+    if o.low == .Inside && !l.cells.closes_up && !l.cells.tips.0 { near = near.min(j.to_f64() * cell.y) }
+    if o.high == .Inside && !l.cells.closes_up && !l.cells.tips.1 { near = near.min((l.cells.up - j).to_f64() * cell.y) }
+    if !net.closes { near = near.min(std.num.min(i, l.cells.across - i).to_f64() * cell.x) }
+    near
+}
+
 /// Puts the tool on the part `s`, and looks whether it met more than the surface or less
 fn TextureLayout.put_on(l: TextureLayout, s: Solid, t: TextureTool, o: TextureOptions, up: bool, is_surface: |[V3; 3]| -> bool) -> Texture fails { DetailError, ShapeError } {
     let whole = o.low == .Inside && o.high == .Inside
@@ -240,9 +270,19 @@ fn TextureLayout.put_on(l: TextureLayout, s: Solid, t: TextureTool, o: TextureOp
     let ends: Vec<FaceNumber> = [f.behind(s) for f in t.open_ends]
     if solid.area_of_faces(ends) > DETAIL_SPOT { fail .OffFace(solid.spot_on(ends) ?? l.ground.over(v2(0.0, 0.5 * l.size.y), 0.0)) }
     let textured = (if up { END_FACE } else { START_FACE }).behind(s)
+    if t.has_rim { solid = (move solid).without_last_face(textured) }
     let triangles = solid.faces.of.count({ f => f == textured })
     if triangles > o.most_triangles { fail DetailError.TooFine }
     Texture { solid, cell: l.cell(), scale: l.scale, triangles, margin: t.margin, overhang: t.overhang, net: t.net.clone() }
+}
+
+/// Gives the triangles of the last face to another one
+fn Solid.without_last_face(move s: Solid, to: FaceNumber) -> Solid {
+    let faces = s.faces.clone()
+    let last = faces.surfaces.len() - 1
+    faces.surfaces.truncate(last)
+    for f in mut faces.of { if f.index == last { f = to } }
+    (move s).with_faces(faces)
 }
 
 /// The open lower or upper edge of a texture
@@ -396,16 +436,9 @@ fn Skin.lay_around(on: Skin, copies: u64, heights: (f64, f64), o: TextureOptions
 /// Lets the map run out towards its edges. Raised it gets lower there, and engraved higher
 fn TextureLayout.run_out(l: TextureLayout, mut net: TextureNet, o: TextureOptions, up: bool) {
     if !(o.fade > 0.0) { return }
-    let (cell, c) = (l.cell(), l.cells.clone())
-    let low = o.low == .Inside && !c.closes_up && !c.tips.0
-    let high = o.high == .Inside && !c.closes_up && !c.tips.1
-    for j in 0..(c.up + 1) {
+    for j in 0..(l.cells.up + 1) {
         for i in 0..net.columns() {
-            let near = std.f64.INFINITY
-            if low { near = near.min(j.to_f64() * cell.y) }
-            if high { near = near.min((c.up - j).to_f64() * cell.y) }
-            if !c.closes { near = near.min(std.num.min(i, c.across - i).to_f64() * cell.x) }
-            let share = (near / o.fade).min(1.0)
+            let share = (l.edge_gap(net, i, j, o) / o.fade).min(1.0)
             let at = net.point(i, j)
             net.heights[at] = if up { net.heights[at] * share } else { 1.0 - (1.0 - net.heights[at]) * share }
         }
@@ -413,7 +446,9 @@ fn TextureLayout.run_out(l: TextureLayout, mut net: TextureNet, o: TextureOption
 }
 
 /// The tool for a texture, with the net and the overhang of the textured face, the faces beyond open ends, and those ends
-struct TextureTool { tool: DetailTool, net: TextureNet, margin: f64, overhang: f64, open_ends: Vec<FaceNumber>, open: Vec<TextureEdge> }
+///
+/// With `has_rim`, the last face is the part of the textured one that comes out through the surface
+struct TextureTool { tool: DetailTool, net: TextureNet, margin: f64, overhang: f64, open_ends: Vec<FaceNumber>, open: Vec<TextureEdge>, has_rim: bool }
 
 /// The corners of a sheet at some heights, or at one
 fn TextureLayout.sheet(l: TextureLayout, net: TextureNet, smooth: Option<f64>) -> NetSheet {
@@ -438,16 +473,20 @@ fn TextureLayout.sheet(l: TextureLayout, net: TextureNet, smooth: Option<f64>) -
 /// The lower or the upper sheet of a tool with the corners that stay. A smooth one has a single height
 struct TextureSheet { net: NetSheet, kept: Vec<bool>, smooth: Option<f64> }
 
-/// The space between the net and a smooth surface, which lies `margin` below a raised texture and above an engraved one
+/// The space between the net and a smooth surface, which lies `margin` below a raised texture and above an engraved one, or a
+/// little farther away where the texture runs out
 fn TextureLayout.tool(l: TextureLayout, net: TextureNet, margin: f64, raised: bool, o: TextureOptions) -> TextureTool fails { DetailError, ShapeError } {
-    let (smooth, cell) = (if raised { -margin } else { margin }, l.cell())
+    let (runs_out, cell) = (o.fade > 0.0, l.cell())
+    let away = if runs_out { margin + DETAIL_REACH } else { margin }
+    let smooth = if raised { -away } else { away }
+    let (shown, moved): (TextureNet, Vec<bool>) = if runs_out { l.come_out(net, margin, raised, o) } else { (net.clone(), []) }
     // a triangle turns by one step of the tolerance at most
     let most: u64 = 1
     while most < MOST_JOINED_CELLS && 2.0 * most.to_f64() * (cell.x * l.turn.x).max(cell.y * l.turn.y) <= o.tolerance.step { most *= 2 }
     let limits = NetLimits { chord: o.tolerance.chord, slide: 0.25 * cell.x.min(cell.y), most }
     let sheets: Vec<TextureSheet> = [
-        TextureSheet { net: l.sheet(net, if raised { .Some(smooth) } else { .None }), kept: [], smooth: if raised { .Some(smooth) } else { .None } }
-        TextureSheet { net: l.sheet(net, if raised { .None } else { .Some(smooth) }), kept: [], smooth: if raised { .None } else { .Some(smooth) } }
+        TextureSheet { net: l.sheet(shown, if raised { .Some(smooth) } else { .None }), kept: [], smooth: if raised { .Some(smooth) } else { .None } }
+        TextureSheet { net: l.sheet(shown, if raised { .None } else { .Some(smooth) }), kept: [], smooth: if raised { .None } else { .Some(smooth) } }
     ]
     let count = sheets[0].net.points.len()
     let (floor, lid): (Vec<bool>, Vec<bool>) = (Vec.filled(count, false), Vec.filled(count, false))
@@ -457,10 +496,10 @@ fn TextureLayout.tool(l: TextureLayout, net: TextureNet, margin: f64, raised: bo
     sheets[0].kept = floor
     sheets[1].kept = lid
     let ends = l.past_ends(smooth, o)?
-    let build = TextureBuild { soup: Soup { points: [], corners: [] }, known: [Vec.filled(count, .None), Vec.filled(count, .None)], past: [[[], []], [[], []]] }
+    let build = TextureBuild { soup: Soup { points: [], corners: [] }, known: [Vec.filled(count, .None), Vec.filled(count, .None)], past: [[[], []], [[], []]], moved, rim: [] }
     for k in 0..2 {
         let first = build.soup.corners.len() / 3
-        l.add_sheet(sheets[k], k, net, most, ends, mut build)
+        l.add_sheet(sheets[k], k, shown, most, ends, mut build)
         if sheets[k].smooth is .None && (build.soup.corners.len() / 3 - first) / MOST_TOOL_SHARE > o.most_triangles { fail DetailError.TooFine }
     }
     let open_ends: Vec<FaceNumber> = []
@@ -474,12 +513,17 @@ fn TextureLayout.tool(l: TextureLayout, net: TextureNet, margin: f64, raised: bo
             build.soup.quad(foot[a], foot[b], top[b], top[a])
         }
     }
+    let has_rim = !build.rim.is_empty()
+    if has_rim {
+        build.soup.begin(.Free)
+        for t in build.rim { build.soup.triangle(t[0], t[1], t[2]) }
+    }
     let solid = build.solid()?
     // over a sharp bend the triangles can cross although the surface does not
     if !(l.ground is .Unrolled(.Flat { .. }) | .Unrolled(.Cylinder { .. })) && solid.is_tangled() { fail .TooDeep(solid.self_crossing() ?? solid.points[0]) }
     let (axis, rises) = l.ground.upright()
-    let overhang = sheets[if raised { 1 } else { 0 }].net.steepest_lean(axis, rises)
-    TextureTool { tool: DetailTool { solid, lows: [START_FACE], highs: [END_FACE] }, net: net.clone(), margin, overhang, open_ends, open: l.open_edges(smooth, o) }
+    let overhang = (if runs_out { l.sheet(net, .None) } else { sheets[if raised { 1 } else { 0 }].net.clone() }).steepest_lean(axis, rises)
+    TextureTool { tool: DetailTool { solid, lows: [START_FACE], highs: [END_FACE] }, net: net.clone(), margin, overhang, open_ends, open: l.open_edges(smooth, o), has_rim }
 }
 
 /// Adds the lower sheet, number 0, or the upper one, number 1, and what goes on past the open ends
@@ -489,7 +533,7 @@ fn TextureLayout.add_sheet(l: TextureLayout, t: TextureSheet, k: u64, net: Textu
     for corners in t.net.triangles(most, t.kept) {
         let ids = [b.id(t, k, corners[0]), b.id(t, k, corners[1]), b.id(t, k, corners[2])]
         // the lower sheet looks down
-        if k == 0 { b.soup.triangle(ids[2], ids[1], ids[0]) } else { b.soup.triangle(ids[0], ids[1], ids[2]) }
+        b.add(if k == 0 { [ids[2], ids[1], ids[0]] } else { ids }, t.smooth is .None && corners.any({ c => b.has_moved(net, c) }))
     }
     for (e, side) in [(0u64, NetSide.Low), (1, .High)] {
         let .Some(away) = ends[e] else { continue }
@@ -508,7 +552,8 @@ fn TextureLayout.add_sheet(l: TextureLayout, t: TextureSheet, k: u64, net: Textu
         for m in 1..spots.len() {
             let (from, to) = (b.id(t, k, spots[m - 1]), b.id(t, k, spots[m]))
             let q = if e == 0 { [line[m - 1], line[m], to, from] } else { [from, to, line[m], line[m - 1]] }
-            if k == 0 { b.soup.quad(q[3], q[2], q[1], q[0]) } else { b.soup.quad(q[0], q[1], q[2], q[3]) }
+            let is_rim = t.smooth is .None && (b.has_moved(net, spots[m - 1]) || b.has_moved(net, spots[m]))
+            for c in if k == 0 { [[q[3], q[2], q[1]], [q[3], q[1], q[0]]] } else { [[q[0], q[1], q[2]], [q[0], q[2], q[3]]] } { b.add(c, is_rim) }
         }
         b.past[e][k] = line
     }
@@ -568,8 +613,12 @@ fn TextureLayout.open_edges(l: TextureLayout, smooth: f64, o: TextureOptions) ->
 /// The tool on its way
 ///
 /// `known` has the numbers of the points that each of the two sheets uses so far, and `past` those of the points past
-/// the low and the high end, for each sheet
-struct TextureBuild { soup: Soup, known: Vec<Vec<Option<u64>>>, past: Vec<Vec<Vec<u64>>> }
+/// the low and the high end, for each sheet. `rim` waits for a face of its own, with the triangles that have a corner in `moved`
+struct TextureBuild { soup: Soup, known: Vec<Vec<Option<u64>>>, past: Vec<Vec<Vec<u64>>>, moved: Vec<bool>, rim: Vec<[u64; 3]> }
+
+fn TextureBuild.has_moved(b: TextureBuild, net: TextureNet, s: NetSpot) -> bool { !b.moved.is_empty() && b.moved[net.point(s.i, s.j)] }
+
+fn TextureBuild.add(mut b: TextureBuild, t: [u64; 3], is_rim: bool) { if is_rim { b.rim.push(t) } else { b.soup.triangle(t[0], t[1], t[2]) } }
 
 fn TextureBuild.solid(move b: TextureBuild) -> Solid fails { ShapeError } {
     let TextureBuild { soup, .. } = move b
