@@ -13,17 +13,6 @@ fn polygon_area(points: [V2]) -> f64 {
     twice / 2.0
 }
 
-/// Whether a point lies inside a closed line, however it runs
-fn polygon_holds(points: [V2], p: V2) -> bool {
-    let inside = false
-    let last = points[points.len() - 1]
-    for q in points {
-        if (q.y > p.y) != (last.y > p.y) && p.x < q.x + (last.x - q.x) * (p.y - q.y) / (last.y - q.y) { inside = !inside }
-        last = q
-    }
-    inside
-}
-
 /// Distance from `p` to the segment from `a` to `b`
 fn segment_gap(p: V2, a: V2, b: V2) -> f64 {
     let d = b.minus(a)
@@ -47,7 +36,7 @@ fn segments_meet(a: V2, b: V2, c: V2, d: V2) -> bool {
         || segment_gap(c, a, b) <= JOIN || segment_gap(d, a, b) <= JOIN
 }
 
-/// Even-odd test. Points on the boundary may land on either side
+/// Whether a point lies inside a closed line, however it runs, by the even-odd test. Points on the boundary may land on either side
 fn encloses(points: [V2], p: V2) -> bool {
     let inside = false
     let a = points[points.len() - 1]

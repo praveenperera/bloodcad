@@ -333,7 +333,9 @@ test "letters have the exact height that was asked for" {
         let small = f.draw("x", .{ size })?.bounds().high.y
         assert near(f.draw("o", .{ size, round_letters: .Level })?.bounds().high.y, small, 1e-3)
         // flat letters, tails, accents and signs stay as they are
-        for c in ["H", "7", "-"] { assert near(f.draw(c, .{ size, round_letters: .Level })?.area(), f.draw(c, .{ size })?.area(), 1e-9) }
+        for c in ["H", "7", "-", "+"] { assert near(f.draw(c, .{ size, round_letters: .Level })?.area(), f.draw(c, .{ size })?.area(), 1e-9) }
+        // round dots end on the baseline, but do not grow to the height of an x
+        assert near(f.draw(":", .{ size, round_letters: .Level })?.bounds().high.y, f.draw(":", .{ size })?.bounds().high.y, 1e-3)
         assert near(f.draw("g", .{ size, round_letters: .Level })?.bounds().low.y, f.draw("g", .{ size })?.bounds().low.y, 1e-3)
         // the same in a font with outlines of the other kind
         let other = Font.parse(std.sys.Fs.read("fonts/inter/Inter-Bold-subset.otf")?)?

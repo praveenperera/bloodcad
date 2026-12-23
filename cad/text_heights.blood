@@ -47,11 +47,13 @@ fn glyph_bounds(contours: [GlyphContour]) -> Option<Bounds2> {
 /// What round letters reach beyond flat ones is at most this share of the size
 const MOST_OVERSHOOT: f64 = 0.025
 
-/// Stretches a glyph so that its top and bottom end at one of the levels, if they are close to one
+/// Stretches a glyph that reaches a little above one of the levels, or below the baseline, so that it ends there. What
+/// ends below a level, such as a colon, stays
 fn level_glyph(contours: [GlyphContour], levels: [f64], most: f64) -> Vec<GlyphContour> {
     let same = Affine2.shift(0.0, 0.0)
     let m = if glyph_bounds(contours) is .Some(box) {
-        let (low, high) = (nearest_level(box.low.y, levels, most), nearest_level(box.high.y, levels, most))
+        let low = if box.low.y < 0.0 && box.low.y >= -most { 0.0 } else { box.low.y }
+        let high = level_below(box.high.y, levels, most)
         // a dash is thinner than the distance to a level
         if box.height() > 2.0 * most && high > low {
             let k = (high - low) / box.height()
@@ -73,14 +75,9 @@ fn GlyphContour.moved(c: GlyphContour, m: Affine2) -> GlyphContour {
     GlyphContour { start: m.point(c.start), strokes }
 }
 
-/// The level closest to a height, or the height itself if none is close
-fn nearest_level(y: f64, levels: [f64], most: f64) -> f64 {
-    let (best, gap) = (y, most)
-    for l in levels {
-        if (l - y).abs() <= gap {
-            best = l
-            gap = (l - y).abs()
-        }
-    }
-    best
+/// The highest level a little below a height, or the height itself if there is none
+fn level_below(y: f64, levels: [f64], most: f64) -> f64 {
+    let best: Option<f64> = .None
+    for l in levels { if l <= y && y - l <= most { best = .Some(if best is .Some(b) { b.max(l) } else { l }) } }
+    best ?? y
 }

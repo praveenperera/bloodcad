@@ -66,3 +66,63 @@ test "a taper is as narrow as at its end, whatever else is measured" {
         assert near(alone.width, right, 3e-3) && near(alone.at.x, 0.5 * right, 3e-3) && near(beside.width, alone.width, 1e-6)
     }
 }
+
+test "a blade is as thin as before its point, and a slit as narrow" {
+    // a handle that tapers from 3 mm to 1 mm, and a blade of 1 mm for 30 mm
+    for point in [0.0f64, 0.5, 1.5, 3.0, 8.0] {
+        let end: Vec<V2> = if point == 0.0 { [v2(50.0, -0.5), v2(50.0, 0.5)] } else { [v2(50.0, -0.5), v2(50.0 + point, 0.0), v2(50.0, 0.5)] }
+        let line: Vec<V2> = [v2(0.0, -1.5), v2(10.0, -1.5), v2(20.0, -0.5)]
+        for p in end { line.push(p) }
+        for p in [v2(20.0, 0.5), v2(10.0, 1.5), v2(0.0, 1.5)] { line.push(p) }
+        let blade = Loop.polygon(line)?.drawing()?
+        let w = blade.widths()?.thinnest_stroke
+        assert w.width > 0.94 && w.width < 1.002 && w.at.x > 19.0
+        let slit = widths_block(v2(-5.0, -8.0), v2(65.0, 8.0))?.cut(blade)?.widths()?
+        assert slit.narrowest_gap is .Some(g) && g.width > 0.94 && g.width < 1.002
+    }
+    // points that close evenly have no width of their own, whatever their angle
+    for half in [0.3f64, 1.0, 1.3] {
+        let wedge = Loop.polygon([v2(0.0, -half), v2(20.0, 0.0), v2(0.0, half)])?.drawing()?.widths()?
+        assert wedge.thinnest_stroke.width == wedge.widest_stroke.width && wedge.widest_stroke.width > 1.8 * half
+    }
+}
+
+test "crescents are not as thin as their points" {
+    for shift in [0.1f64, 0.2, 0.3, 1.0, 3.0] {
+        let moon = Loop.circle(5.0)?.drawing()?.cut(Loop.circle(5.0)?.drawing()?.moved(Affine2.shift(shift, 0.0))?)?
+        for tolerance in [Tolerance.standard(), DETAIL_FINE] {
+            let w = moon.widths(tolerance)?
+            assert near(w.widest_stroke.width, shift, 0.02) && w.thinnest_stroke.width > 0.7 * shift
+        }
+    }
+}
+
+test "hair-thin areas and thin walls of large ones have their width" {
+    for t in [0.002f64, 0.01, 0.025, 0.03, 0.06, 0.2] {
+        // what is left of a square after a cut with one that lies a little beside it
+        let w = widths_block(v2(0.0, 0.0), v2(100.0, 100.0))?.cut(widths_block(v2(t, t), v2(101.0, 101.0))?)?.widths()?
+        assert near(w.thinnest_stroke.width, t, 1e-4) && w.widest_stroke.width >= 0.999 * t && w.narrowest_gap is .None
+    }
+    let frame = widths_block(v2(0.0, 0.0), v2(100.0, 100.0))?.cut(widths_block(v2(0.2, 0.2), v2(99.8, 99.8))?)?.widths()?
+    assert near(frame.thinnest_stroke.width, 0.2, 1e-4) && frame.smallest_opening is .Some(o) && near(o.width, 99.6, 1e-3)
+}
+
+test "a gap is found in any direction and at any distance" {
+    let dot = Loop.circle(0.5)?.drawing()?
+    for (x, y) in [(14.0f64, 14.0f64), (12.0, 12.0), (15.0, 15.0), (1.3, 0.0), (0.0, 400.0), (-300.0, 200.0)] {
+        let w = dot.join(dot.moved(Affine2.shift(x, y))?)?.widths()?
+        assert w.narrowest_gap is .Some(g) && near(g.width, v2(x, y).len() - 1.0, 0.03)
+    }
+}
+
+test "a bent blade keeps its width up to its point" {
+    // a quarter of a ring, whose end is cut to a point over the last 1 to 4 mm
+    for (radius, width) in [(5.0f64, 0.3f64), (12.0, 0.5), (12.0, 1.4)] {
+        for point in [1.0f64, 4.0] {
+            let ring = Loop.circle(radius + width)?.drawing()?.cut(Loop.circle(radius)?.drawing()?)?.common(widths_block(v2(0.0, 0.0), v2(20.0, 20.0))?)?
+            let tip = Loop.polygon([v2(radius - 1.0, -1.0), v2(radius + width + 1.0, -1.0), v2(radius + width + 1.0, point), v2(radius + width, point), v2(radius, 0.0)])?.drawing()?
+            let w = ring.cut(tip)?.widths()?.thinnest_stroke
+            assert w.width > 0.9 * width && w.width < 1.05 * width
+        }
+    }
+}

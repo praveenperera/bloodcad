@@ -59,8 +59,9 @@ let w = sign.widths()?
 
 At a joint, the circle has to fit too. The bowl of a bold d gets thin where it meets
 the stem, and that is often the thinnest place of a text. A joint is also wider than its
-strokes, so the widest stroke is usually at one. Corners and notches that end in a point
-do not count, because every circle fits somewhere on the way to the point.
+strokes, so the widest stroke is usually at one. Corners and notches that close to a point
+do not count, because every circle fits somewhere on the way to the point. A stroke that
+ends in a point counts up to the place where it begins to close.
 
 For bolder letters, offset the drawing. An offset adds twice its distance to every
 stroke, but also to the height, and takes it from the gaps. `letter_spacing` gives the gaps

@@ -275,7 +275,7 @@ fn NozzlePicture.of(move loops: Vec<NozzleLoop>, cell: f64) -> NozzlePicture fai
         let points: Vec<V2> = [p.minus(low).times(1.0 / cell).plus(v2(border.to_f64(), border.to_f64())) for p in loops[i].points]
         let outer: u32 = 0
         // the last one that goes around it is the innermost
-        for k in 0..picture.edges.len() { if polygon_holds(picture.edges[k].points, points[0]) { outer = (k + 1).to_u32() } }
+        for k in 0..picture.edges.len() { if encloses(picture.edges[k].points, points[0]) { outer = (k + 1).to_u32() } }
         picture.fill(points)
         picture.edges.push(NozzleEdge { points, inner: (picture.inked.len() - 1).to_u32(), outer })
     }

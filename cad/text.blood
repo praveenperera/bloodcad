@@ -32,7 +32,7 @@ namespace cad
     /// As the font has them. O and 8 reach a little beyond B and X, so that they look as tall
     AsDrawn
     /// As tall as flat ones, for text of an exact height. O and 8 end where B and X do, and o ends where x
-    /// does. Accents and tails stay as they are
+    /// does. So do other round signs, such as & and ?. Accents and tails stay as they are
     Level
 }
 
