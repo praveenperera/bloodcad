@@ -24,15 +24,25 @@ struct Tidied { solid: Solid, for_file: bool }
 /// How far the pieces of a layer reach into each other does not show in the result, but it decides
 /// which nearly equal places the Booleans have to tell apart
 fn Layer.made_into(l: Layer, what: LayerUse) -> Solid fails { FeatureError } {
+    // without tiny steps there is much less to join. The proof looks at the true surface, so where it fails, the
+    // layer starts there as well
+    if what != .Plate && what != .Tool && l.evened() is .Some(even) {
+        if (try l.made_over(even, what)) is .Ok(made) { if made.for_file { return made.solid } }
+    }
+    l.made_over(l, what)?.solid
+}
+
+/// Tries one overlap after the other, with the pieces of the layer `base`
+fn Layer.made_over(l: Layer, base: Layer, what: LayerUse) -> Tidied fails { FeatureError } {
     // whole, but no file can hold it. That is still right for one that touches itself along an edge
-    let whole: Option<Solid> = .None
+    let whole: Option<Tidied> = .None
     for lap in [1.0f64, 0.6, 1.4, 0.8] {
         let is_slow = false
-        let attempt = try l.with_lap(lap).made_once(what, mut is_slow)
+        let attempt = try l.with_lap(lap).made_once(base.with_lap(lap), what, mut is_slow)
         if attempt is .Err(e) { if e == .Tangled { if is_slow { fail .TooLarge }; continue } }
         let made = attempt?
-        if made.for_file || is_slow { return made.solid }
-        if whole is .None { whole = .Some(made.solid) }
+        if made.for_file || is_slow { return made }
+        if whole is .None { whole = .Some(made) }
     }
     whole ?? fail .Tangled
 }
@@ -62,9 +72,9 @@ fn count_triangles(solids: [Solid]) -> u64 {
 }
 
 /// Also tells whether another attempt would take long again
-fn Layer.made_once(l: Layer, what: LayerUse, mut is_slow: bool) -> Tidied fails { FeatureError } {
+fn Layer.made_once(l: Layer, base: Layer, what: LayerUse, mut is_slow: bool) -> Tidied fails { FeatureError } {
     // only the result has to be free of folds, not the part of the layer that goes away
-    let pieces = l.pieces()?
+    let pieces = base.pieces()?
     let sum = count_triangles(pieces)
     is_slow = l.effort == .Limited && sum > FEW_IN_PIECES
     let layer = joined_parts(pieces, l.most_joined(sum)?)?

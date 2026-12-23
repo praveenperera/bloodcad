@@ -1,0 +1,68 @@
+namespace cad
+
+/// A handle that is thinner at its ends, with a round of 3 mm at the lower one
+fn waisted_handle(t: Tolerance) -> Solid fails { ShapeError, FeatureError } {
+    let cuts: Vec<Section> = []
+    for i in 0..=8u64 {
+        let z = 7.5 * i.to_f64()
+        let slim = 3.0 * ((z - 30.0) / 30.0) * ((z - 30.0) / 30.0)
+        cuts.push(Section.at_height(Profile.new(Loop.ellipse(15.0 - slim, 11.0 - slim)?)?, z))
+    }
+    let s = loft_shaped(cuts, .{ ruled: false, tolerance: t })?
+    fillet(s, s.edges_at([v3(12.0, 0.0, 0.0)])?, 3.0, t)?
+}
+
+fn whole_layer(s: Solid, depth: f64, t: Tolerance) -> Layer fails { FeatureError } {
+    Layer.checked(s, Vec.filled(s.triangle_count(), true), -1.0, depth, t)?
+}
+
+test "a round as large as the wall takes few pieces" {
+    let t = Tolerance.new(0.02, 12.0)?
+    let rod = cylinder(12.0, 20.0, .{ tolerance: t })?
+    let s = fillet(rod, rod.edges_at([v3(12.0, 0.0, 20.0)])?, 3.0, t)?
+    // all facets of the round meet on one circle inside of it, and took a piece or more each
+    assert whole_layer(s, 3.0, t)?.pieces()?.len() < 40
+    let made = offset(s, -3.0, t)?
+    // a rod with sharp edges is left
+    assert sound(made) && near(made.volume(), std.f64.PI * 81.0 * 14.0, 0.01 * made.area())
+}
+
+test "tiny steps along a seam get no rounds" {
+    let t = Tolerance.new(0.03, 12.0)?
+    let s = waisted_handle(t)?
+    let l = whole_layer(s, 3.0, t)?
+    let .Some(even) = l.evened() else { assert false; return }
+    // no farther off than the tolerance, both ways
+    assert even.solid.stays_near(s.facets(), 0.03) && s.stays_near(even.solid.facets(), 0.03)
+    assert even.evened() is .None && count_triangles(even.pieces()?).to_f64() < 0.8 * count_triangles(l.pieces()?).to_f64()
+}
+
+test "a handle shrinks the same with its tiny steps and without them" {
+    let t = Tolerance.new(0.03, 12.0)?
+    let s = waisted_handle(t)?
+    let l = whole_layer(s, 3.0, t)?
+    let (made, slow) = (offset(s, -3.0, t)?, l.made_over(l, .Shrunk)?.solid)
+    assert sound(made) && made.fits_file() && made.shell_count() == 1
+    assert near(made.volume(), slow.volume(), 1e-4 * slow.area()) && near(made.area(), slow.area(), 1e-4 * slow.area())
+}
+
+test "steps beside an open face stay" {
+    let t = Tolerance.new(0.03, 12.0)?
+    let s = waisted_handle(t)?
+    let open = s.faces_at([v3(0.0, 0.0, 60.0)])?
+    let kept: Vec<bool> = Vec.filled(s.triangle_count(), true)
+    for i in open.triangles_on(s)? { kept[i] = false }
+    let l = Layer.checked(s, kept.clone(), -1.0, 3.0, t)?
+    let .Some(even) = l.evened() else { assert false; return }
+    // the open face is as large as before
+    let (before, after_all) = (open_area(l), open_area(even))
+    assert before > 100.0 && near(before, after_all, 1e-6)
+    let made = shell(s, open, 3.0, t)?
+    assert sound(made) && made.shell_count() == 1 && made.euler() == 2 && near(made.bounds().high.z, 60.0, 1e-9)
+}
+
+fn open_area(l: Layer) -> f64 {
+    let sum: f64 = 0.0
+    for t in 0..l.kept.len() { if !l.kept[t] { sum += 0.5 * l.solid.normal(t).len() } }
+    sum
+}
