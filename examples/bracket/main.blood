@@ -1,0 +1,42 @@
+namespace bracket
+
+/// A wall bracket with a rounded inside corner and two countersunk screw holes, printed on its side
+fn bracket(width: f64, screw: f64) -> cad.Solid fails { cad.ShapeError } {
+    let side = cad.Path.start(cad.v2(0.0, 0.0))?
+    side.line_to(cad.v2(40.0, 0.0))?
+    side.line_to(cad.v2(40.0, 5.0))?
+    side.line_to(cad.v2(11.0, 5.0))?
+    side.tangent_arc_to(cad.v2(5.0, 11.0))?
+    side.line_to(cad.v2(5.0, 50.0))?
+    side.line_to(cad.v2(0.0, 50.0))?
+    let body = cad.extrude(cad.Profile.new(cad.Path.close(move side)?)?, width)?
+    for height in [22.0f64, 40.0] {
+        let hole = cad.cylinder(screw / 2.0, 7.0, .{ at: cad.v3(-1.0, height, width / 2.0), axis: cad.X_AXIS })?
+        // the head widens up to the surface and a hair past it, so the cut leaves no skin
+        let head = cad.cone(screw / 2.0, screw, screw / 2.0, .{
+            at: cad.v3(5.01 - screw / 2.0, height, width / 2.0), axis: cad.X_AXIS,
+        })?
+        body = cad.cut(cad.cut(body, hole)?, head)?
+    }
+    // the upper edge at the front, which passes this point
+    cad.chamfer_edge(body, cad.v3(40.0, 5.0, width / 2.0), 1.0)?
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { cad.ShapeError, cad.StlError, std.sys.IoError } {
+    let part = bracket(30.0, 4.5)?
+    std.sys.Fs.write_atomic("bracket.stl", part.to_stl()?)?
+    let size = part.bounds().size()
+    std.sys.Stdio.write_out("${size.x} x ${size.y} x ${size.z} mm, ${part.volume()} mm3, ${part.bed_contact()} mm2 on the bed\n")?
+    0
+}
+
+test "the bracket has its size, two holes and a flat side for the bed" {
+    let part = bracket(30.0, 4.5)?
+    let size = part.bounds().size()
+    assert size.x == 40.0 && size.y == 50.0 && size.z == 30.0
+    // each hole through a solid takes 2 off
+    assert part.euler() == 2 - 2 * 2 && part.shell_count() == 1
+    let side = 40.0 * 5.0 + 45.0 * 5.0 + 36.0 * (1.0 - std.f64.PI / 4.0) - 0.5
+    // the facets of the rounded corner add a little
+    assert (part.bed_contact() - side).abs() < 0.1
+}

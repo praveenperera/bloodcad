@@ -3,95 +3,117 @@
 **Parametric CAD for 3D printing, designed for AI agents.**
 
 Describe a part to an agent, then refine its dimensions in a
-[Blood](https://github.com/anomalyco/blood) program. BloodCAD uses native
-Open CASCADE to build the solid. Export an STL for OrcaSlicer, where you
-can adjust orientation, walls, infill and supports before printing.
-Export STEP to work on the solid in another CAD tool.
+[Blood](https://github.com/anomalyco/blood) program. BloodCAD builds the solid
+with a geometry kernel of its own, written in Blood with only the standard
+library. Export an STL for OrcaSlicer, where you can adjust orientation, walls,
+infill and supports before printing.
 
-BloodCAD is early. It supports sketches with lines, circular arcs and
-ellipses, straight lofts, extrusions, boxes, cylinders, cones, balls, rings
-and ellipsoids, cuts, joins, moves, mirrors, scales and other matrices, access
-to the parts of a shape, meshes and measurements. The roadmap focuses on the
-[brepjs](https://github.com/andymai/brepjs) features needed to design,
-check and export printable parts.
+BloodCAD is early. Names still change, and nothing made with it has been printed
+yet. It works on triangle meshes: curves become flat facets, within 0.01 mm
+unless you ask for something else. There are no exact curved solids and no STEP
+files. The roadmap focuses on the [brepjs](https://github.com/andymai/brepjs)
+features needed to design, check and export printable parts.
+
+This wall bracket has a rounded inside corner, two countersunk screw holes and
+a chamfer. It is in `examples/bracket/`:
 
 ```blood
-namespace plate
-
-pub fn main() -> u8 needs { std.sys.Fs } fails { cad.KernelError, cad.SketchError, std.sys.IoError } {
-    provide { cad.Native } {
-        let k = cad.Kernel.open()?
-        defer cad.Kernel.close(move k)
-        let plate = k.extrude(cad.rounded_rectangle(60.0, 40.0, 5.0)?, cad.plane_xy(0.0), 4.0)?
-        let hole = k.cylinder(6.0, 6.0, .{ at: cad.Vector { x: 0.0, y: 0.0, z: -1.0 } })?
-        let part = k.single(k.cut(plate, hole)?)?
-        std.sys.Fs.write("plate.step", k.step(part)?)?
-        0
+fn bracket(width: f64, screw: f64) -> cad.Solid fails { cad.ShapeError } {
+    let side = cad.Path.start(cad.v2(0.0, 0.0))?
+    side.line_to(cad.v2(40.0, 0.0))?
+    side.line_to(cad.v2(40.0, 5.0))?
+    side.line_to(cad.v2(11.0, 5.0))?
+    side.tangent_arc_to(cad.v2(5.0, 11.0))?
+    side.line_to(cad.v2(5.0, 50.0))?
+    side.line_to(cad.v2(0.0, 50.0))?
+    let body = cad.extrude(cad.Profile.new(cad.Path.close(move side)?)?, width)?
+    for height in [22.0f64, 40.0] {
+        let hole = cad.cylinder(screw / 2.0, 7.0, .{ at: cad.v3(-1.0, height, width / 2.0), axis: cad.X_AXIS })?
+        // the head widens up to the surface and a hair past it, so the cut leaves no skin
+        let head = cad.cone(screw / 2.0, screw, screw / 2.0, .{
+            at: cad.v3(5.01 - screw / 2.0, height, width / 2.0), axis: cad.X_AXIS,
+        })?
+        body = cad.cut(cad.cut(body, hole)?, head)?
     }
+    // the upper edge at the front, which passes this point
+    cad.chamfer_edge(body, cad.v3(40.0, 5.0, width / 2.0), 1.0)?
 }
 ```
 
-A shape's type says what it is. `cad.Shape<cad.Solid>` is one solid, while a
-cut returns `cad.Shape<cad.Solids>`, which may hold none or several.
-`k.single` takes the only one or fails. `k.narrow<cad.ValidSolid>` checks a
-shape before a step that needs a valid one.
+```blood
+let part = bracket(30.0, 4.5)?
+std.sys.Fs.write_atomic("bracket.stl", part.to_stl()?)?
+```
 
-A `Kernel` owns every shape, and the compiler requires it to be closed.
-`k.scoped`, `k.scoped_shape` and `k.release` free shapes earlier, during a long
-run. A `cad.KernelError` holds a kind to match on, the step and a reason.
-Freed shapes and shapes from another kernel are refused.
+A `cad.Solid` is always closed. A step that cannot give one fails with a kind of
+error, such as `EdgeTooLarge` for a chamfer that does not fit. Whether triangles
+pass through each other is not proven, so check the file as shown below.
 
 ## Build
 
-You need Ubuntu 26.04 on x86-64, a C++20 compiler, Blood 0.0.19 and Rust,
-whose toolchain supplies the LLD linker that Blood needs. Set `BLOOD_HOME`
-if Blood is not in `~/.local/opt/blood-0.0.19`.
+You need Blood 0.0.19 and the LLD linker. The scripts take LLD from Rust if
+there is no `ld.lld` on the `PATH`. Set `BLOOD_HOME` if Blood is not in
+`~/.local/opt/blood-0.0.19`. Tested on Linux x86-64 only.
 
 ```sh
-scripts/setup.sh              # Open CASCADE and the C++ bridge
-scripts/example.sh bassinet   # writes out/bassinet/
-scripts/test.sh               # every check, needs Node.js and npm
+. scripts/env.sh                  # puts Blood and LLD on the PATH
+mkdir -p build
+blood build bracket.main --release -o build/bracket
+blood build check.main --release -o build/check
+build/bracket                     # writes bracket.stl
+build/check bracket.stl           # looks for holes, crossing triangles and folds
 ```
 
-To use the library in your own package, put this repository in a folder of your
-workspace, as in `Workspace { members: ["plate", "bloodcad/cad"] }`, run its
-`scripts/setup.sh`, and depend on `cad` by path. `examples/plate/package.blood`
-shows the dependency.
+Build one program at a time, since builds in the same workspace cancel each
+other.
 
-The first setup downloads 22 MB of Ubuntu packages into `.deps/`, checks their
-hashes and unpacks them there. It needs no root access and installs nothing.
+To use the library in your own package, put this repository in a folder of your
+workspace, as in `Workspace { members: ["bracket", "bloodcad/cad"] }`, and
+depend on `cad` by path. `examples/bracket/package.blood` shows the dependency.
 
 | Folder | Contents |
 | --- | --- |
 | `cad/` | The library |
-| `cad/bridge/` | C interface to Open CASCADE |
+| `check/` | Checks and compares STL files, with code of its own |
+| `stress/` | Tries the Booleans on random hard shapes |
+| `examples/bracket/` | The part above |
+| `examples/bassinet/` | A doll bassinet on two leg frames, with checked fits |
 | `docs/design.md` | How the library is built, for contributors |
-| `examples/plate/` | The program above, in a package of its own |
-| `examples/bassinet/` | A doll bassinet with a 170 mm rim, for a 256 mm print bed |
-| `verify/` | Checks the exported files with brepjs |
+| `docs/kernel.md` | How far to trust the kernel: evidence, limits and speed |
+| `verify/` | Compares the bassinet with measurements from brepjs |
+
+## What it does
+
+- Profiles from lines, circular and elliptical arcs, with holes, and sketches
+  with rules such as lengths and angles
+- Extrude, loft between similar sections, and revolve by any angle
+- Boxes, cylinders, cones, spheres, rings and ellipsoids
+- Union, cut and intersection, also with faces that lie on each other
+- Move, turn, mirror, scale and stretch
+- Chamfer or round one straight edge at a time
+- Volume, area, bounds, bed contact, overhangs, and the gap or overlap between
+  two parts
+- STL files, checked the way a slicer reads them before they are written
 
 ## Checks
 
-`verify/bassinet.ts` opens the exported files in brepjs, which has a newer
-kernel, and compares them with measurements of the same model made in brepjs.
+`scripts/test.sh` runs every check in under a minute. It needs Node.js and npm
+for the comparison with brepjs, which is only a test tool.
+
+In 48,000 pairs of shapes chosen to break Booleans, no result had a wrong
+volume or an open surface. But 258 pairs gave a solid with folded or crossing
+triangles and no error. Most of them came from cutting a shape with its own
+slightly moved copy. [docs/kernel.md](docs/kernel.md) has the details and the
+other limits.
+
+The bassinet is also built in brepjs, which has exact curves:
 
 | | BloodCAD | brepjs |
 | --- | ---: | ---: |
-| Basket volume, mm³ | 279,099.7576 | 279,099.7576 |
-| Frame volume, mm³ | 56,464.5755 | 56,464.5754 |
-| Faces, basket and frame | 257 and 92 | 257 and 92 |
+| Basket volume, mm³ | 279,092.0 | 279,099.8 |
+| Frame volume, mm³ | 56,460.9 | 56,464.6 |
 | Assembly, mm | 272.4 × 192 × 150 | 272.4 × 192 × 150 |
-| Open edges or flat triangles in the STL files | 0 | 0 |
-
-## Limits
-
-- It runs only on x86-64 Linux with Ubuntu 26.04 packages.
-- Blood 0.0.19 refuses relative library paths, so programs store the full path
-  of the bridge. Run `scripts/setup.sh` and rebuild them after moving the folder.
-- Nothing has been sliced or printed from these files.
 
 ## License
 
-[Apache-2.0](LICENSE). Open CASCADE is a separate library under LGPL-2.1 with
-an exception. The setup script downloads it, and the bridge links to it
-dynamically.
+[Apache-2.0](LICENSE)

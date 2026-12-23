@@ -1,0 +1,7 @@
+/// `bracket`: a small first part, also shown in the README
+Package {
+    name: "bracket"
+    version: "0.1.0"
+    entry: "bracket.main"
+    deps: [Dep { name: "cad", source: .Path { path: "../../cad" }, caps: [] }]
+}
