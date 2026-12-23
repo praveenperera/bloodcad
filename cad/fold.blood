@@ -31,9 +31,10 @@ fn Facet.is_needle(f: Facet) -> bool { f.height <= 1.5 * f.deep }
 
 /// The search of `fold_in_file`
 ///
-/// Rounding can also turn a triangle lower than the limit any way, so what such a needle seems to
-/// do is a fold only if its surface lies on itself somewhere. A face that consists of nothing but needles
-/// is missed
+/// Two neighbors that lie on each other are a fold when both are higher than `PLACE`. A lower one only tells where to
+/// look, since rounding can turn a needle any way, and a sliver along a sharp edge is within the limit of its neighbor
+/// however far the edge is open. It is a fold only if its surface lies on itself somewhere. A face that consists of nothing
+/// but needles is missed
 fn folded_at(facets: [Facet], pair: [u64]) -> Option<V3> {
     let (shell, count) = shells_of(pair)
     folded_among(facets, pair, shell, count)
@@ -50,7 +51,7 @@ fn folded_among(facets: [Facet], pair: [u64], shell: [u64], count: u64) -> Optio
         let far = a.at[(h + 2) % 3]
         // the same three corners twice cover nothing, needle or not
         let is_double = b.at[(pair[h] + 2) % 3].minus(far).len() == 0.0
-        if is_double || !is_needle[t] && !is_needle[u] { return .Some(a.at[h % 3].plus(a.at[(h + 1) % 3]).times(0.5)) }
+        if is_double || a.height > PLACE && b.height > PLACE { return .Some(a.at[h % 3].plus(a.at[(h + 1) % 3]).times(0.5)) }
         has_turned[shell[t]] = true
     }
     let sides = Sides.of(facets)
