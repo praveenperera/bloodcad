@@ -1,0 +1,151 @@
+namespace cad
+
+/// Which faces of a feature a name stands for
+@derive(Copy, Eq) enum FacePart {
+    /// Every face, or in a row a face that has no part
+    All
+    Start
+    End
+    /// Wall `n` of an outline with `of` sides
+    Side { n: u64, of: u64 }
+}
+
+/// Where the face behind a name is now
+@derive(Copy, Eq) enum NamePlace {
+    /// All triangles with this number
+    Whole(FaceNumber)
+    /// Some triangles with this number. The line between them and the others is gone
+    Within(FaceNumber)
+    /// No triangle is left
+    Gone
+}
+
+/// One face with a name. A name has one row for each of its faces
+struct NameRow { feature: str, part: FacePart, place: NamePlace }
+
+/// The number where the face is, if it is anywhere
+fn NameRow.number(r: NameRow) -> Option<FaceNumber> {
+    match r.place { .Whole(n) | .Within(n) => .Some(n), .Gone => .None }
+}
+
+fn NameRow.at(r: NameRow, place: NamePlace) -> NameRow { NameRow { feature: r.feature.clone(), part: r.part, place } }
+
+/// Tells rows with different names or parts apart
+fn NameRow.key(r: NameRow) -> str {
+    let part = match r.part { .All => "a", .Start => "s", .End => "e", .Side { n, of } => "$n/$of" }
+    "$part ${r.feature}"
+}
+
+/// Which of `count` numbers have triangles
+fn numbers_in_use(of: [FaceNumber], count: u64) -> Vec<bool> {
+    let used: Vec<bool> = Vec.filled(count, false)
+    for f in of { used[f.index] = true }
+    used
+}
+
+/// The same faces after an edit gave them other triangles
+fn Faces.with_triangles(f: Faces, move of: Vec<FaceNumber>) -> Faces {
+    let names = if f.names.len() == 0 { [] } else { rows_in_use(f.names, numbers_in_use(of, f.surfaces.len())) }
+    Faces { of, surfaces: f.surfaces.clone(), names, sides: .None }
+}
+
+/// The rows, with those of vanished faces marked as gone. Many copies of one vanished face leave one row
+fn rows_in_use(rows: [NameRow], used: [bool]) -> Vec<NameRow> {
+    let gone: Map<str, bool> = Map.new()
+    let out: Vec<NameRow> = Vec.with_capacity<NameRow>(rows.len())
+    for r in rows {
+        if r.number() is .Some(n) && used[n.index] { out.push(r.clone()); continue }
+        let key = r.key()
+        if gone.contains(key) { continue }
+        gone.insert(key, true)
+        out.push(r.at(.Gone))
+    }
+    out
+}
+
+/// The names without any face, for an operation that makes all faces anew
+fn Faces.names_gone(f: Faces) -> Vec<NameRow> { rows_in_use(f.names, Vec.filled(f.surfaces.len(), false)) }
+
+/// One face that went into another: the number it had and the one that its triangles have now
+@derive(Copy, Eq) struct FaceLink { from: u64, to: u64 }
+
+/// The rows after faces became one. `links` has every face with triangles, each pair once
+///
+/// A name that all faces of a new one had stays whole. Any other covers only a part from now on. Faces from number
+/// `filler` on have no say, as they only fill a gap between the others
+fn rows_joined(rows: [NameRow], links: [FaceLink], count: u64, filler: u64) -> Vec<NameRow> {
+    let used: Vec<bool> = Vec.filled(count, false)
+    let members: Vec<u64> = Vec.filled(count, 0u64)
+    let targets: Vec<Vec<u64>> = Vec.from_fn<Vec<u64>>(count) { _ => [] }
+    for l in links {
+        used[l.from] = true
+        targets[l.from].push(l.to)
+        if l.from < filler { members[l.to] += 1 }
+    }
+    // how many of the faces behind each new one have the row, and where the row stands in the result
+    let places: Map<str, u64> = Map.new()
+    let out: Vec<NameRow> = []
+    let whole: Vec<u64> = []
+    for r in rows_in_use(rows, used) {
+        let .Some(old) = r.number() else { out.push(r.clone()); whole.push(0); continue }
+        for to in targets[old.index] {
+            let key = "$to ${r.key()}"
+            let at = places.lookup(key) ?? out.len()
+            if at == out.len() {
+                places.insert(key, at)
+                out.push(r.at(.Within(FaceNumber { index: to })))
+                whole.push(0)
+            }
+            if r.place is .Whole(_) { whole[at] += 1 }
+        }
+    }
+    for i in 0..out.len() {
+        if out[i].place is .Within(n) { if whole[i] >= members[n.index] { out[i].place = .Whole(n) } }
+    }
+    out
+}
+
+/// Gives the chosen triangles face numbers of their own wherever only a part of a face is chosen, behind all others and
+/// with the same surface and names. Returns the numbers of the chosen faces, each with the one it had
+fn Solid.split_faces(mut s: Solid, triangles: [u64]) -> Vec<(FaceNumber, FaceNumber)> {
+    let count = s.face_count()
+    let left: Vec<u64> = Vec.filled(count, 0u64)
+    let chosen: Vec<bool> = Vec.filled(count, false)
+    for f in s.faces.of { left[f.index] += 1 }
+    for t in triangles {
+        left[s.faces.of[t].index] -= 1
+        chosen[s.faces.of[t].index] = true
+    }
+    let now = [FaceNumber { index: f } for f in 0..count]
+    let out: Vec<(FaceNumber, FaceNumber)> = []
+    for f in 0..count {
+        if !chosen[f] { continue }
+        if left[f] > 0 {
+            now[f] = FaceNumber { index: s.faces.surfaces.len() }
+            s.faces.surfaces.push(s.faces.surfaces[f])
+            // the walls are no longer those that a sweep counted
+            s.faces.sides = .None
+        }
+        out.push((now[f], FaceNumber { index: f }))
+    }
+    if s.faces.surfaces.len() == count { return out }
+    for t in triangles { s.faces.of[t] = now[s.faces.of[t].index] }
+    let more: Vec<NameRow> = []
+    for r in s.faces.names {
+        if r.number() is .Some(n) && now[n.index] != n {
+            more.push(r.at(if r.place is .Whole(_) { NamePlace.Whole(now[n.index]) } else { NamePlace.Within(now[n.index]) }))
+        }
+    }
+    s.faces.names.append_move(more)
+    out
+}
+
+/// Adds a row for each face that does not have this name yet
+fn Solid.name_faces(mut s: Solid, faces: [FaceNumber], feature: str) {
+    let has: Vec<bool> = Vec.filled(s.face_count(), false)
+    for r in s.faces.names { if r.feature == feature && r.part == .All { if r.place is .Whole(n) { has[n.index] = true } } }
+    for f in faces {
+        if has[f.index] { continue }
+        s.faces.names.push(NameRow { feature: feature.clone(), part: .All, place: .Whole(f) })
+    }
+}

@@ -88,8 +88,9 @@ fn Solid.on_levels(s: Solid, levels: [Level]) -> Solid fails { FeatureError } {
         for k in fan { if (levels[k / 3].normal.dot(to) - levels[k / 3].height).abs() > 1e-6 * (1.0 + size) { fail .BadEdge } }
         points[v] = to
     }
-    let (corners, of) = s.filled_again(points, levels)?
-    let faces = Faces { of, surfaces: s.surfaces_on(levels) }
+    let (corners, of, links) = s.filled_again(points, levels)?
+    let names = if s.faces.names.len() == 0 { [] } else { rows_joined(s.faces.names, links, s.face_count(), s.face_count()) }
+    let faces = Faces { of, surfaces: s.surfaces_on(levels), names, sides: .None }
     let used: Vec<u64> = Vec.filled(points.len(), points.len())
     let tidy: Vec<V3> = []
     for c in mut corners {
@@ -137,12 +138,14 @@ fn Solid.surfaces_on(s: Solid, levels: [Level]) -> Vec<Surface> {
 }
 
 /// Cuts every flat face into new triangles, because its corners have moved against each other. Returns
-/// them with the face number of each
-fn Solid.filled_again(s: Solid, points: [V3], levels: [Level]) -> (Vec<u64>, Vec<FaceNumber>) fails { FeatureError } {
+/// them with the face number of each, and which faces went into which
+fn Solid.filled_again(s: Solid, points: [V3], levels: [Level]) -> (Vec<u64>, Vec<FaceNumber>, Vec<FaceLink>) fails { FeatureError } {
     let n = s.triangle_count()
     let face: Vec<u64> = Vec.filled(n, n)
     let out: Vec<u64> = []
     let of: Vec<FaceNumber> = []
+    let links: Vec<FaceLink> = []
+    let linked: Map<u64, bool> = Map.new()
     for t in 0..n {
         if face[t] != n { continue }
         face[t] = t
@@ -160,6 +163,12 @@ fn Solid.filled_again(s: Solid, points: [V3], levels: [Level]) -> (Vec<u64>, Vec
             }
             sides.push(u)
             if s.faces.of[u].index < number.index { number = s.faces.of[u] }
+        }
+        for u in sides {
+            let key = s.faces.of[u].index * s.face_count() + number.index
+            if linked.contains(key) { continue }
+            linked.insert(key, true)
+            links.push(FaceLink { from: s.faces.of[u].index, to: number.index })
         }
         // the rim of the face, loop by loop
         let loops: Vec<Vec<u64>> = []
@@ -196,7 +205,7 @@ fn Solid.filled_again(s: Solid, points: [V3], levels: [Level]) -> (Vec<u64>, Vec
         }
         while of.len() < out.len() / 3 { of.push(number) }
     }
-    (out, of)
+    (out, of, links)
 }
 
 fn flat_loop(points: [V3], row: [u64], normal: V3) -> Vec<V2> { [drop_axis(points[v], normal) for v in row] }

@@ -164,7 +164,7 @@ fn combine(p: Solid, q: Solid, op: Operation) -> Solid fails { ShapeError } {
     if op == .Cut {
         for i in p.face_count()..inputs.surfaces.len() { inputs.surfaces[i] = inputs.surfaces[i].flipped() }
     }
-    let .Some(raw) = weave.finish(points, Faces { of, surfaces: inputs.surfaces.clone() }) else { fail .Nothing }
+    let .Some(raw) = weave.finish(points, Faces { of, ..inputs }) else { fail .Nothing }
     let done = raw.proven_clean()?
     // a skin that came with one of the solids is not for the Boolean to judge
     if done.skin && !p.has_skin() && !q.has_skin() { fail .Tangled }
