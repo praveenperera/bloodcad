@@ -112,9 +112,9 @@ The 2 mm are measured level. Square to a slanted wall it is thinner, here 1.9 mm
   them can be uneven, such as 1.96 to 2.22 mm in place of 2 mm, or be refused with `Tangled`.
   Use `loft` where the wall counts
 - `sweep` follows a `Wire` of lines, arcs, curves or a helix. `sweep_between`
-  changes the outline on the way. Sharp corners of the path are mitered, so round
-  the path itself for a soft bend. The origin of the outline lies on the path.
-  `Wire.joined` takes the pieces in order, each starting where the last one ends, and
+  changes the outline on the way. Sharp corners of the path are mitered. For soft
+  ones, `Wire.bent` takes the corner points and the radius of the bends. The origin of the
+  outline lies on the path. `Wire.joined` takes the pieces in order, each starting where the last one ends, and
   `up` says which way sketch y points:
 
 ```blood

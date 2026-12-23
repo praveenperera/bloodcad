@@ -1,0 +1,33 @@
+namespace cad
+
+test "a bent path has an arc at every corner" {
+    // legs of 40, 50 and 30 mm, with a square corner and one of 60 degrees
+    let slant = 30.0 * std.f64.PI / 180.0
+    let points = [ORIGIN, v3(0.0, 0.0, 40.0), v3(50.0, 0.0, 40.0), v3(50.0 + 30.0 * std.f64.sin(slant), 30.0 * std.f64.cos(slant), 40.0)]
+    let path = Wire.bent(points, 8.0)?
+    // each arc takes r tan(a / 2) of both legs, and is r a long
+    let turned = 8.0 * (std.f64.PI / 2.0 + std.f64.PI / 3.0)
+    assert near(path.length(), 120.0 - 2.0 * 8.0 * (1.0 + std.f64.tan(30.0 * std.f64.PI / 180.0)) + turned, 1e-9)
+    assert path.curves().len() == 5 && path.last_place().minus(points[3]).len() < 1e-9
+    // the middle of the first arc lies on the line from its center to the corner
+    let q = 8.0 * (1.0 - 0.5f64.sqrt())
+    assert path.at((32.0 + 2.0 * std.f64.PI) / path.length())?.minus(v3(q, 0.0, 40.0 - q)).len() < 1e-6
+    // a tube along it needs no more room than the bend gives
+    let tube = sweep(Profile.new(Loop.circle(5.0)?)?, path)?
+    assert near(tube.volume(), 25.0 * std.f64.PI * path.length(), 0.005 * tube.volume()) && sound(tube)
+}
+
+test "a closed bent path is round everywhere" {
+    let ring = Wire.bent([ORIGIN, v3(60.0, 0.0, 0.0), v3(60.0, 40.0, 0.0), v3(0.0, 40.0, 0.0), ORIGIN], 10.0)?
+    assert ring.is_closed() && near(ring.length(), 200.0 - 80.0 + 20.0 * std.f64.PI, 1e-9)
+    assert sweep(Profile.new(Loop.circle(3.0)?)?, ring)?.euler() == 0
+}
+
+test "bends without room name the leg and what it needs" {
+    let points = [ORIGIN, v3(0.0, 0.0, 30.0), v3(12.0, 0.0, 30.0), v3(12.0, 0.0, 0.0)]
+    assert declined(try Wire.bent(points, 8.0)) == .Some(.ShortPiece { along: 36.0, length: 12.0, least: 16.0 })
+    assert Wire.bent(points, 6.0)?.curves().len() == 4
+    assert declined(try Wire.bent(points, 0.0)) == .Some(.BadSize)
+    assert declined(try Wire.bent([ORIGIN, v3(0.0, 0.0, 30.0), v3(0.0, 0.0, 10.0)], 2.0)) == .Some(.BadPath)
+    assert declined(try Wire.bent([ORIGIN], 2.0)) == .Some(.BadPath)
+}

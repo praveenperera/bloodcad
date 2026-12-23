@@ -40,7 +40,7 @@ namespace cad
     /// `along` is the way from the start of the path to the bend. The outline reaches further to the inside of
     /// the bend than its `radius`. A radius above `least` works, and so does a smaller outline
     TightBend { along: f64, radius: f64, least: f64 }
-    /// A piece between two corners of a path is too short for the miters at its ends. All in mm
+    /// A piece between two corners of a path is too short for the miters or arcs at its ends. All in mm
     ///
     /// `along` is the way from the start of the path to the middle of the piece. It has to be longer than `least`
     ShortPiece { along: f64, length: f64, least: f64 }
