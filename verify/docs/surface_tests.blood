@@ -67,7 +67,7 @@ test "a knob gets a grip and a texture that a nozzle can print" {
         assert bumps.columns() == 4 && map.rows() == 2 && t.solid.volume() > knob.volume() && t.cell.x > 0.3 && t.cell.x < 0.45 && t.triangles > 0
 
         let nozzle = cad.Nozzle.standard()
-        let letters = nozzle.legibility(name.profiles())?   // strokes_hold, gaps_hold
+        let letters = nozzle.legibility(name)?              // strokes_hold, gaps_hold, widths
         let relief = nozzle.relief(0.6, .Upright)           // depth_shows, ledges_hold
         let print = nozzle.grip(grip)                       // depth_left, overhang, holds
         let waves = nozzle.texture(t, .Upright)             // detail_left, depth_shows, overhang, holds

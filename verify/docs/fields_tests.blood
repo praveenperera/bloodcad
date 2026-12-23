@@ -12,3 +12,14 @@ test "a block gets a lattice inside" {
         assert (light.bounds().size().x - 40.0).abs() < 0.02 && filled > 0.1 && filled < 0.5
     }
 }
+
+test "a post on a plate gets a blend around its foot" {
+    provide { std.tasks.PoolTasks } {
+        let plate = cad.box(30.0, 30.0, 5.0)?
+        let post = cad.cylinder(6.0, 20.0, .{ at: cad.v3(15.0, 15.0, 4.0) })?
+        // a post on a plate, with a blend of 3 mm around its foot
+        let part = cad.blend(plate, post, 3.0)?
+        // the guide gives 80.94 mm3 as the exact volume of the filling
+        assert (part.volume() - cad.union(plate, post)?.volume() - 80.94).abs() < 1.0
+    }
+}
