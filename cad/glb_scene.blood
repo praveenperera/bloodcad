@@ -25,6 +25,11 @@ fn glb_chunks(data: [u8]) -> GlbChunks fails { ImportError } {
     if next < data.len() {
         let second = glb_chunk(data, next)?
         if stl_word(data, next + 4) == 0x004E4942u32 { body = second }
+        let end = second.0 + second.1
+        while end < data.len() {
+            let more = glb_chunk(data, end)?
+            end = more.0 + more.1
+        }
     }
     GlbChunks { text, body }
 }
@@ -46,6 +51,7 @@ fn glb_scene(data: [u8], chunks: GlbChunks) -> GlbScene fails { ImportError } {
     if whole is .Some(bad) { fail .BadSyntax(glb_line(text, bad.at)) }
     if !rest.at_end() { fail .BadSyntax(glb_line(text, rest.offset())) }
 
+    glb_version(top)?
     glb_required(top)?
     // the binary part, if the first buffer is that part
     let first: Option<u64> = .None
@@ -106,6 +112,18 @@ fn glb_next(mut list: std.json.Cursor, done: u64) -> Option<std.json.Cursor> fro
     let entry: Option<std.json.Cursor> = try { list.next_elem()? } catch { _ => fail .BadSyntax(1) }
     if entry is .Some(_) && done == GLB_ENTRIES { fail .TooMany(GLB_ENTRIES) }
     entry
+}
+
+/// Fails when the text follows another version of the format than 2, or one that needs a newer reader than this
+///
+/// The number at the start of the file is only the version of its chunks
+fn glb_version(top: std.json.Cursor) fails { ImportError } {
+    let (version, least) = try {
+        let asset = top.field("asset")?
+        (asset.field("version")?.as_str()?, asset.str_or("minVersion", "2.0")?)
+    } catch { _ => fail .BadSyntax(1) }
+    // a later 2.x only adds what an older reader may leave out, unless the file says otherwise
+    if !version.starts_with("2.") || least != "2.0" { fail .Unsupported(1) }
 }
 
 /// Fails when the file requires an extension that changes shapes in a way that the reader does not know

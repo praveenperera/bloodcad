@@ -129,6 +129,7 @@ fn glb_part(data: [u8], scene: GlbScene, mesh: GlbMesh, move name: str, at: Affi
     let places: Vec<[V3; 3]> = []
     let colors: Vec<Option<Color>> = []
     let areas: Map<(u8, u8, u8), f64> = Map.new()
+    let covers = false
     for g in mesh.groups {
         if left.groups == 0 { fail .TooMany(GLB_GROUPS) }
         left.groups -= 1
@@ -157,13 +158,17 @@ fn glb_part(data: [u8], scene: GlbScene, mesh: GlbMesh, move name: str, at: Affi
             }
             // the mesh leaves such a triangle out, and the colors have to match it
             if same_corner(p[0], p[1]) || same_corner(p[1], p[2]) || same_corner(p[2], p[0]) { continue }
-            area += p[1].minus(p[0]).cross(p[2].minus(p[0])).len()
+            let (u, v) = (p[1].minus(p[0]), p[2].minus(p[0]))
+            let twice = u.cross(v).len()
+            // a flat needle stays, as its neighbors need it to meet
+            if twice > 1e-9 * (u.dot(u) + v.dot(v)) { covers = true }
+            area += twice
             places.push(if mirrored { [p[0], p[2], p[1]] } else { p })
             colors.push(g.color)
         }
         if g.color is .Some(c) { areas.insert((c.red, c.green, c.blue), (areas.lookup((c.red, c.green, c.blue)) ?? 0.0) + area) }
     }
-    if places.is_empty() { return .None }
+    if !covers { return .None }
     let color: Option<Color> = .None
     let most = 0.0
     // in the order of the file, so that equal areas give the first

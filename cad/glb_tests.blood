@@ -103,7 +103,7 @@ test "groups with plain colors paint the faces, and the largest area names the c
 /// The color and the bodies of a brick in two groups with material 0 and 1
 fn glb_painted(lists: str, materials: str, more: str) -> (Option<Color>, Vec<Painted>) fails { ShapeError, ImportError } {
     let groups = "{\"attributes\":{\"POSITION\":0$more},\"indices\":1,\"material\":0},{\"attributes\":{\"POSITION\":0$more},\"indices\":2,\"material\":1}"
-    let file = read_glb(glb_file("{$lists,\"materials\":$materials,\"meshes\":[{\"primitives\":[$groups]}],\"nodes\":[{\"mesh\":0}]}", glb_bytes(box(10.0, 20.0, 30.0)?)))?
+    let file = read_glb(glb_file("{\"asset\":{\"version\":\"2.0\"},$lists,\"materials\":$materials,\"meshes\":[{\"primitives\":[$groups]}],\"nodes\":[{\"mesh\":0}]}", glb_bytes(box(10.0, 20.0, 30.0)?)))?
     (file.parts[0].color, file.parts[0].painted()?)
 }
 
@@ -111,7 +111,7 @@ test "strips, fans, small numbers and corners without point numbers give the sam
     // a tetrahedron as places in 16 bits, first by a strip that goes around it
     let corners: [[i64; 3]; 4] = [[0, 0, 0], [20, 0, 0], [0, 0, 20], [0, 20, 0]]
     let bytes = glb_shorts([corners[0], corners[1], corners[2], corners[3], corners[0], corners[1]])
-    let text = "{\"extensionsRequired\":[\"KHR_mesh_quantization\",\"KHR_materials_unlit\"],\"buffers\":[{\"byteLength\":${bytes.len()}}],\"bufferViews\":[{\"buffer\":0,\"byteLength\":${bytes.len()},\"byteStride\":8}],\"accessors\":[{\"bufferView\":0,\"componentType\":5122,\"count\":6,\"type\":\"VEC3\"}],\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0},\"mode\":5}]}],\"nodes\":[{\"mesh\":0,\"scale\":[0.001,0.001,0.001]}]}"
+    let text = "{\"asset\":{\"version\":\"2.0\"},\"extensionsRequired\":[\"KHR_mesh_quantization\",\"KHR_materials_unlit\"],\"buffers\":[{\"byteLength\":${bytes.len()}}],\"bufferViews\":[{\"buffer\":0,\"byteLength\":${bytes.len()},\"byteStride\":8}],\"accessors\":[{\"bufferView\":0,\"componentType\":5122,\"count\":6,\"type\":\"VEC3\"}],\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0},\"mode\":5}]}],\"nodes\":[{\"mesh\":0,\"scale\":[0.001,0.001,0.001]}]}"
     let strip = read_glb(glb_file(text, bytes))?.parts[0].mesh.to_solids()?[0]
     assert strip.triangle_count() == 4 && (strip.volume() - 8000.0 / 6.0).abs() < 1e-6
     // shares of the largest number, so 20 of 32767
@@ -135,13 +135,15 @@ fn glb_shorts(places: [[i64; 3]]) -> Vec<u8> {
 /// Why a file is refused in which `from` gives way to `to`
 fn glb_changed(from: str, to: str) -> Option<ImportError> fails { ShapeError } {
     let s = box(10.0, 20.0, 30.0)?
-    let text = "{${glb_lists(s)},$GLB_MESH,\"nodes\":[{\"mesh\":0}],\"scenes\":[{\"nodes\":[0]}]}"
+    let text = "{\"asset\":{\"version\":\"2.0\"},${glb_lists(s)},$GLB_MESH,\"nodes\":[{\"mesh\":0}],\"scenes\":[{\"nodes\":[0]}]}"
     if !text.contains(from) { fail .Degenerate }
     glb_refused(glb_file(text.replace(from, to), glb_bytes(s)))
 }
 
 test "damaged GLB files are refused with the entry that is wrong" {
     assert glb_changed("\"scenes\"", "\"scenes\"")? == .None
+    // a later minor version that says nothing else can be read
+    assert glb_changed("\"2.0\"", "\"2.1\"")? == .None
     let wrong: Vec<(str, str, GlbList, u64)> = [
         ("{\"byteLength\":168}", "{\"byteLength\":169}", .Buffer, 0), ("{\"byteLength\":168}", "{\"byteLength\":\"168\"}", .Buffer, 0), ("{\"byteLength\":168}", "{}", .Buffer, 0),
         ("\"byteOffset\":96", "\"byteOffset\":97", .View, 1), ("\"byteOffset\":96", "\"byteOffset\":18446744073709551615", .View, 1),
@@ -167,6 +169,10 @@ test "damaged GLB files are refused with the entry that is wrong" {
 
 test "GLB files whose shape would be lost are refused with the reason" {
     let lost: Vec<(str, str, ImportError)> = [
+        ("\"2.0\"", "\"1.0\"", .Unsupported(1)),
+        ("\"2.0\"", "\"2.1\",\"minVersion\":\"2.1\"", .Unsupported(1)),
+        ("\"2.0\"", "2", .BadSyntax(1)),
+        ("\"asset\"", "\"assets\"", .BadSyntax(1)),
         ("\"scenes\"", "\"extensionsRequired\":[\"KHR_draco_mesh_compression\"],\"scenes\"", .Compressed),
         ("\"scenes\"", "\"extensionsRequired\":[\"EXT_meshopt_compression\"],\"scenes\"", .Compressed),
         ("\"byteLength\":96}", "\"byteLength\":96,\"extensions\":{\"EXT_meshopt_compression\":{}}}", .Compressed),
@@ -215,4 +221,35 @@ test "a scene that names everything many times stays within the limits" {
     let deep = ""
     for _ in 0..100000 { deep.push("[") }
     assert glb_refused(glb_file(deep, [])) == .Some(.BadSyntax(1))
+}
+
+/// The same file with these bytes at its end, which its length counts
+fn glb_longer(file: [u8], more: [u8]) -> Vec<u8> {
+    let out = file.to_vec()
+    for b in more { out.push(b) }
+    let n = out.len()
+    for i in 0..4 { out[8 + i] = (n >> (8 * i.to_u32()) & 255).to_u8() }
+    out
+}
+
+test "chunks after the binary part are passed over, but must be whole" {
+    let file = glb_brick("$GLB_MESH,\"nodes\":[{\"mesh\":0}]")?
+    let n = file.len()
+    assert glb_refused(glb_longer(file, [4, 0, 0, 0, 88, 89, 90, 0, 1, 2, 3, 4])) == .None
+    assert glb_refused(glb_longer(file, [4, 0, 0, 0])) == .Some(.WrongLength { wanted: n + 8, found: n + 4 })
+    assert glb_refused(glb_longer(file, [4, 0, 0, 0, 88, 89, 90, 0, 1, 2])) == .Some(.WrongLength { wanted: n + 12, found: n + 10 })
+}
+
+test "a mesh whose triangles cover nothing is skipped, and a flat needle between others stays" {
+    let (o, m, x, y, z): ([i64; 3], [i64; 3], [i64; 3], [i64; 3], [i64; 3]) = ([0, 0, 0], [10, 0, 0], [20, 0, 0], [0, 20, 0], [0, 0, 20])
+    assert (try glb_threes([o, m, x])).err() == .Some(ImportError.Empty)
+    // the edge from o to x is whole on one side and split on the other, with a needle between them
+    let part = glb_threes([o, m, z, m, x, z, x, y, z, z, y, o, y, x, o, o, x, m])?.parts[0]
+    assert part.mesh.triangle_count() == 6 && part.mesh.faults().open_edges == 0
+}
+
+/// Three places after each other make a triangle
+fn glb_threes(places: [[i64; 3]]) -> Glb fails { ImportError } {
+    let bytes = glb_shorts(places)
+    read_glb(glb_file("{\"asset\":{\"version\":\"2.0\"},\"buffers\":[{\"byteLength\":${bytes.len()}}],\"bufferViews\":[{\"buffer\":0,\"byteLength\":${bytes.len()},\"byteStride\":8}],\"accessors\":[{\"bufferView\":0,\"componentType\":5122,\"count\":${places.len()},\"type\":\"VEC3\"}],\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0}}]}],\"nodes\":[{\"mesh\":0}]}", bytes), .Millimeter)?
 }
