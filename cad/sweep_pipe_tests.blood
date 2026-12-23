@@ -1,0 +1,78 @@
+namespace cad
+
+/// The volume that a round bar shares with one of a larger or equal radius, from whose middle line it starts
+/// at a right angle
+fn shared_by_tee(run: f64, branch: f64) -> f64 {
+    let sum: f64 = 0.0
+    let steps: u64 = 20000
+    let h = 2.0 * branch / steps.to_f64()
+    for i in 0..steps {
+        let y = -branch + (i.to_f64() + 0.5) * h
+        sum += (run * run - y * y).max(0.0).sqrt() * 2.0 * (branch * branch - y * y).max(0.0).sqrt() * h
+    }
+    sum
+}
+
+/// Whether the middle lines of all arms are open, from end to end
+fn passages_open(pipe: Solid, arms: [PipeArm]) -> bool fails { ShapeError } {
+    for a in arms { for i in 0u64..=12 { if pipe.winding_at(a.path.at(i.to_f64() / 12.0)?).abs() > 0.01 { return false } } }
+    true
+}
+
+fn pipe_fine() -> Tolerance fails { ShapeError } { Tolerance.new(0.002, 4.0)? }
+
+test "a tee has the volume of its bars and one open passage" {
+    for bore in [12.0f64, 20.0] {
+        let arms: Vec<PipeArm> = [.{ path: Wire.line(v3(-40.0, 0.0, 0.0), v3(40.0, 0.0, 0.0))?, bore: 20.0 }, .{ path: Wire.line(ORIGIN, v3(0.0, 0.0, 40.0))?, bore }]
+        let pipe = branched_pipe(arms, .{ wall: 2.0, tolerance: pipe_fine()? })?
+        let r = bore / 2.0
+        let outer = std.f64.PI * (144.0 * 80.0 + (r + 2.0) * (r + 2.0) * 40.0) - shared_by_tee(12.0, r + 2.0)
+        let inner = std.f64.PI * (100.0 * 80.0 + r * r * 40.0) - shared_by_tee(10.0, r)
+        assert near(pipe.volume(), outer - inner, 0.002 * (outer - inner))
+        assert pipe.euler() == -2 && pipe.shell_count() == 1 && passages_open(pipe, arms)? && sound(pipe)
+    }
+}
+
+test "arms that end together meet in a ball" {
+    let up = Wire.line(v3(0.0, 0.0, -30.0), ORIGIN)?
+    let arms: Vec<PipeArm> = [.{ path: up, bore: 24.0 }, .{ path: Wire.line(ORIGIN, v3(25.0, 0.0, 35.0))?, bore: 16.0 }, .{ path: Wire.line(ORIGIN, v3(-25.0, 0.0, 35.0))?, bore: 10.0 }]
+    let pipe = branched_pipe(arms, .{ wall: 2.0 })?
+    assert pipe.euler() == -2 && pipe.shell_count() == 1 && passages_open(pipe, arms)? && sound(pipe)
+    // the ball closes the wide arm above its end
+    let b = v3(0.0, 9.0, 9.0)
+    assert pipe.winding_at(b) > 0.99 && pipe.winding_at(b.times(0.9)) < 0.01
+    assert near(pipe.distance_to(ORIGIN), 12.0, 0.05)
+}
+
+test "soft branches share their inlet" {
+    let stem = Wire.line(v3(0.0, 0.0, -30.0), ORIGIN)?
+    let right = Wire.tangent_arc(ORIGIN, Z_AXIS, v3(30.0, 0.0, 40.0))?
+    let left = Wire.tangent_arc(ORIGIN, Z_AXIS, v3(-30.0, 0.0, 40.0))?
+    let apart: Vec<PipeArm> = [.{ path: stem.clone(), bore: 20.0 }, .{ path: right.clone(), bore: 20.0 }, .{ path: left.clone(), bore: 20.0 }]
+    let shared: Vec<PipeArm> = [.{ path: Wire.joined([stem.clone(), right])?, bore: 20.0 }, .{ path: Wire.joined([stem, left])?, bore: 20.0 }]
+    let (a, b) = (branched_pipe(apart, .{ wall: 2.0 })?, branched_pipe(shared, .{ wall: 2.0 })?)
+    assert a.euler() == -2 && b.euler() == -2 && passages_open(a, apart)? && passages_open(b, shared)?
+    // the same pipe, except for the ball
+    assert near(a.volume(), b.volume(), 5.0) && near(b.section_area(-20.0)?, std.f64.PI * 44.0, 0.5)
+}
+
+test "a manifold has an opening for every arm" {
+    let arms: Vec<PipeArm> = [.{ path: Wire.line(v3(-50.0, 0.0, 0.0), v3(50.0, 0.0, 0.0))?, bore: 20.0 }]
+    for x in [-30.0f64, 0.0, 30.0] { arms.push(.{ path: Wire.line(v3(x, 0.0, 0.0), v3(x, 0.0, 30.0))?, bore: 12.0 }) }
+    let pipe = branched_pipe(arms, .{ wall: 2.0 })?
+    // five openings into one passage are four tunnels
+    assert pipe.euler() == 2 - 2 * 4 && pipe.shell_count() == 1 && passages_open(pipe, arms)?
+}
+
+test "arms that do not make one pipe are refused" {
+    let run = PipeArm { path: Wire.line(v3(-40.0, 0.0, 0.0), v3(40.0, 0.0, 0.0))?, bore: 12.0 }
+    let wide = PipeArm { path: Wire.line(ORIGIN, v3(0.0, 0.0, 40.0))?, bore: 20.0 }
+    let apart = PipeArm { path: Wire.line(v3(0.0, 30.0, 0.0), v3(0.0, 30.0, 40.0))?, bore: 10.0 }
+    let ring = PipeArm { path: Wire.circle(30.0)?, bore: 10.0 }
+    assert declined(try branched_pipe([run.clone(), wide], .{ wall: 2.0 })) == .Some(.TooLarge)
+    assert declined(try branched_pipe([run.clone(), apart], .{ wall: 2.0 })) == .Some(.Missed)
+    assert declined(try branched_pipe([ring], .{ wall: 2.0 })) == .Some(.BadPath)
+    assert declined(try branched_pipe([], .{ wall: 2.0 })) == .Some(.Mismatch)
+    assert declined(try branched_pipe([run.clone()], .{ wall: 0.0 })) == .Some(.BadSize)
+    assert declined(try branched_pipe([PipeArm { bore: -1.0, ..run }], .{ wall: 2.0 })) == .Some(.BadSize)
+}

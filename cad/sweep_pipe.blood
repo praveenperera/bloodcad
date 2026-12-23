@@ -1,0 +1,161 @@
+namespace cad
+
+/// One arm of a branched pipe
+///
+/// It is open at both ends of its path, except where an end lies inside another arm. There it joins that one
+pub struct PipeArm {
+    pub path: Wire
+    /// Diameter of the passage
+    pub bore: f64
+}
+
+/// How a branched pipe is made
+pub struct PipeOptions {
+    /// Thickness of the wall around the passage
+    pub wall: f64
+    pub tolerance: Tolerance = Tolerance.standard()
+}
+
+/// Which ends of an arm join another one
+@derive(Copy) struct ArmEnds { first: bool, last: bool }
+
+/// A round place at which arms end together
+@derive(Copy) struct PipeBall { at: V3, radius: f64 }
+
+/// How much a ball is wider than the arms that end in it, in mm. Otherwise the two surfaces would only touch
+const PIPE_BALL: f64 = 0.04
+
+/// The nearest place of a path to a point: its share and its distance
+@derive(Copy) struct NearPath { share: f64, gap: f64 }
+
+fn near_path(points: [V3], p: V3) -> NearPath {
+    let length: f64 = 0.0
+    for i in 1..points.len() { length += points[i].minus(points[i - 1]).len() }
+    let best = NearPath { share: 0.0, gap: std.f64.INFINITY }
+    let done: f64 = 0.0
+    for i in 1..points.len() {
+        let way = points[i].minus(points[i - 1])
+        let t = std.f64.clamp(p.minus(points[i - 1]).dot(way) / way.dot(way), 0.0, 1.0)
+        let gap = p.minus(points[i - 1].plus(way.times(t))).len()
+        if gap < best.gap { best = NearPath { share: (done + t * way.len()) / length, gap } }
+        done += way.len()
+    }
+    best
+}
+
+/// A pipe with several arms and one open passage through all of them
+///
+/// A tee is a straight arm and one that starts on its middle line. A Y has three arms that end in one place.
+/// All outsides are joined first and all passages are cut then, so no wall stays inside. Arms that end together
+/// meet in a ball as wide as the widest one.
+///
+/// Fails with `Missed` if an arm does not reach the others, and with `TooLarge` if one is wider than the arm
+/// that it starts in
+pub fn branched_pipe(arms: [PipeArm], options: PipeOptions) -> Solid fails { FeatureError } {
+    let (wall, tolerance) = (options.wall, options.tolerance)
+    if arms.len() == 0 { fail .Mismatch }
+    if !(wall > SPECK && wall <= REACH) { fail .BadSize }
+    for a in arms {
+        if !(a.bore > SPECK && a.bore <= REACH) { fail .BadSize }
+        if a.path.is_closed() { fail .BadPath }
+    }
+    let lines = [core(try a.path.points(tolerance))? for a in arms]
+    let ends = [arm_ends(arms, lines, i) for i in 0..arms.len()]
+    let balls: Vec<PipeBall> = []
+    for i in 0..arms.len() {
+        for last in [false, true] {
+            if !(if last { ends[i].last } else { ends[i].first }) { continue }
+            let at = if last { arms[i].path.last_place() } else { arms[i].path.first_place() }
+            if is_covered(arms, lines, i, last) { continue }
+            // arms that end in one place share a ball
+            let radius: f64 = arms[i].bore / 2.0
+            let meets = false
+            for k in 0..arms.len() {
+                if k == i { continue }
+                for p in [arms[k].path.first_place(), arms[k].path.last_place()] {
+                    if p.minus(at).len() <= MEET {
+                        meets = true
+                        radius = radius.max(arms[k].bore / 2.0)
+                    }
+                }
+            }
+            if !meets { fail .TooLarge }
+            let known = false
+            for b in balls { if b.at.minus(at).len() <= MEET { known = true } }
+            if !known { balls.push(PipeBall { at, radius: radius + PIPE_BALL }) }
+        }
+    }
+    let outsides: Vec<Solid> = []
+    let insides: Vec<Solid> = []
+    for i in 0..arms.len() {
+        let a = arms[i]
+        outsides.push(sweep(core(try disc(a.bore / 2.0 + wall))?, a.path, .{ tolerance })?)
+        insides.push(sweep(core(try disc(a.bore / 2.0))?, a.longer(ends[i], wall.min(1.0))?, .{ tolerance })?)
+    }
+    for b in balls {
+        outsides.push(core(try sphere(b.radius + wall, .{ at: b.at, tolerance }))?)
+        insides.push(core(try sphere(b.radius, .{ at: b.at, tolerance }))?)
+    }
+    let inside = join_checked(insides)?
+    // passages that do not meet would be pipes of their own
+    if inside.shell_count() != 1 { fail .Missed }
+    let made = core(try cut(join_checked(outsides)?, inside))?.proven()?
+    if made.shell_count() != 1 { fail .Missed }
+    made
+}
+
+fn disc(radius: f64) -> Profile fails { ShapeError } { Profile.new(Loop.circle(radius)?)? }
+
+/// The path of the passage, which goes on past the open ends
+fn PipeArm.longer(a: PipeArm, ends: ArmEnds, by: f64) -> Wire fails { FeatureError } {
+    let (from, to) = (a.path.first_place(), a.path.last_place())
+    let curves: Vec<SpaceCurve> = []
+    if !ends.first { curves.push(.Line { from: from.minus(core(try a.path.tangent(0.0))?.vector().times(by)), to: from }) }
+    for c in a.path.curves { curves.push(c) }
+    if !ends.last { curves.push(.Line { from: to, to: to.plus(core(try a.path.tangent(1.0))?.vector().times(by)) }) }
+    Wire { curves }
+}
+
+/// The way out of an arm at one of its ends
+fn PipeArm.way_in(a: PipeArm, last: bool) -> V3 {
+    let c = a.path.curves
+    if last { c[c.len() - 1].velocity(1.0).unit().times(-1.0) } else { c[0].velocity(0.0).unit() }
+}
+
+/// An end joins another arm if it lies in its passage. Two arms that start in one place and run the same way
+/// share an open end
+fn arm_ends(arms: [PipeArm], lines: [Vec<V3>], i: u64) -> ArmEnds {
+    let joins = [false, false]
+    for e in 0u64..2 {
+        let last = e == 1
+        let p = if last { arms[i].path.last_place() } else { arms[i].path.first_place() }
+        for k in 0..arms.len() {
+            if k == i { continue }
+            let near = near_path(lines[k], p)
+            if near.gap >= arms[k].bore / 2.0 { continue }
+            if near.share > 1e-9 && near.share < 1.0 - 1e-9 { joins[e] = true }
+            else if near.gap <= MEET && arms[i].way_in(last).dot(arms[k].way_in(near.share > 0.5)) < 1.0 - 1e-6 { joins[e] = true }
+        }
+    }
+    ArmEnds { first: joins[0], last: joins[1] }
+}
+
+/// Whether the flat end of an arm lies in the passages of arms that go past it
+fn is_covered(arms: [PipeArm], lines: [Vec<V3>], i: u64, last: bool) -> bool {
+    let at = if last { arms[i].path.last_place() } else { arms[i].path.first_place() }
+    let way = arms[i].way_in(last)
+    let side = way.cross(if way.z.abs() < 0.9 { v3(0.0, 0.0, 1.0) } else { v3(1.0, 0.0, 0.0) }).unit()
+    let up = way.cross(side)
+    for t in 0u64..24 {
+        let (s, c) = std.f64.sin_cos(t.to_f64() / 24.0 * std.f64.TAU)
+        let p = at.plus(side.times(c * arms[i].bore / 2.0)).plus(up.times(s * arms[i].bore / 2.0))
+        let inside = false
+        for k in 0..arms.len() {
+            if k == i { continue }
+            let near = near_path(lines[k], p)
+            if near.share > 1e-9 && near.share < 1.0 - 1e-9 && near.gap <= arms[k].bore / 2.0 + 0.001 * arms[k].bore { inside = true }
+        }
+        if !inside { return false }
+    }
+    true
+}

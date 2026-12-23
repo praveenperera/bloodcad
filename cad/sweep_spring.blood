@@ -259,7 +259,7 @@ pub fn extension_spring(spec: ExtensionSpec) -> Spring fails { FeatureError } {
         let (hook, reach) = h.curves(radius, height, pitch)?
         let on = Affine.turn_z(spec.turns * 360.0).then(Affine.shift(v3(0.0, 0.0, top)))
         let placed = core(try Wire { curves: hook }.moved(on))?
-        for c in placed.curves { curves.push(c.clone()) }
+        for c in placed.curves { curves.push(c) }
         inner_high = reach - height / 2.0
     }
     let n = curves.len()

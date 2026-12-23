@@ -166,14 +166,27 @@ the path.
   `.Open`, `.Closed`, or cut flat to stand on: `.OpenGround` and `.ClosedGround`.
   A closed end adds one turn that is joined to the next one, because printed coils
   that only touch would do so anyway
-- `gap` keeps the coils of the other two apart. An extension spring
-  hangs from a `SpringHook` at each end, or `.None`, and a torsion spring has a
-  straight leg there
+- `gap` keeps the coils of the other two apart. An extension spring hangs from a
+  `SpringHook` at each end, or `.None`, and a torsion spring has a straight leg
+  there
 - Wire is `.Round` or `.Flat`. Flat wire prints better, since a round one has no
   flat side to lie on
 
 Refused: coils that touch, with the pitch that works (`CoilsTouch`), and a coil or
 hook that is too narrow for its wire (`TightBend`).
+
+## Pipes with branches
+
+- `branched_pipe` takes arms, each with a path and the width of its passage, and
+  one wall. All outsides are joined before any passage is cut, so the passage is
+  open from every end to every other one
+- A tee is a straight arm and one that starts on its middle line. A manifold has
+  more of those
+- A Y has three arms that end in one place, where a ball joins them. For a soft Y
+  the branches leave that place in the direction of the inlet and bend away
+
+Refused: an arm that starts in a narrower one (`TooLarge`), and one that does not
+reach the others (`Missed`).
 
 ## Screws
 
