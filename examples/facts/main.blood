@@ -1,0 +1,101 @@
+namespace facts
+
+/// What was asked for beside what the file has, a line for each, and how many are wrong
+struct Facts { text: str, wrong: u64 }
+
+/// Compares a size in mm, an angle in degrees or a count with the number that was asked for
+///
+/// Facets take up to 0.02 mm from a round part
+fn Facts.expect(mut f: Facts, what: str, found: f64, wanted: f64, within: f64 = 0.02) {
+    let good = (found - wanted).abs() <= within
+    if !good { f.wrong += 1 }
+    f.text.push("${if good { "ok  " } else { "FAIL" }} $what: ${std.text.fmt_f64_fixed(found, 3)}, asked for $wanted\n")
+}
+
+/// The solid in an STL file
+fn load(path: str) -> cad.Solid needs { std.sys.Fs } fails { std.sys.IoError, cad.ImportError, cad.ShapeError } {
+    cad.read_stl(std.sys.Fs.read(path)?)?.to_solid()?
+}
+
+/// How much material lies on the straight way between two points in the air, in mm
+///
+/// This is the thickness of a wall. A thin needle goes through the part, and what both share tells
+fn material(part: cad.Solid, from: cad.V3, to: cad.V3) -> f64 fails { cad.ShapeError } {
+    let way = to.minus(from)
+    let needle = cad.cylinder(0.01, way.len(), .{ at: from, axis: cad.Direction.new(way)? })?
+    let shared = cad.intersect(part, needle) catch { cad.ShapeError.Nothing => return 0.0, _ => ? }
+    way.len() * shared.volume() / needle.volume()
+}
+
+/// How far along a direction the flat face lies that faces this way, counted from the origin
+///
+/// Two corners of a box say which face, since it has to be the only one that lies wholly inside. The depth of a pocket is
+/// the place of the face around it less the place of its floor
+fn place(faces: cad.Topology, facing: cad.Direction, a: cad.V3, b: cad.V3) -> f64 fails { cad.InspectError } {
+    faces.find_face(cad.face_finder().flat().facing(facing).within(a, b))?.center().dot(facing.vector())
+}
+
+/// What is asked of `examples/bracket`: a wall plate of 50 mm and a shelf of 40 mm. Write those of your own part here
+fn measured(part: cad.Solid) -> Facts fails { cad.ShapeError, cad.InspectError } {
+    let f = Facts { text: "", wrong: 0 }
+    let size = part.bounds().size()
+    f.expect("depth of the shelf", size.x, 40.0)
+    f.expect("height", size.y, 50.0)
+    f.expect("width", size.z, 30.0)
+
+    let faces = part.topology()?
+    let holes = faces.find_faces(cad.face_finder().cylinder().with_radius(2.25))?.all()?
+    f.expect("screw holes of 4.5 mm", holes.len().to_f64(), 2.0, 0.0)
+    for hole in holes {
+        // the point `through` may lie anywhere along the axis, here along x
+        if hole.kind() is .Cylinder { axis, hollow: true, .. } { f.expect("  from the side of the plate", axis.through.z, 15.0) }
+    }
+    let cones = faces.find_faces(cad.face_finder().cone())?.all()?
+    f.expect("countersinks", cones.len().to_f64(), 2.0, 0.0)
+    for cone in cones {
+        // a screw head of 90 degrees is 45 degrees from the axis on each side
+        if cone.kind() is .Cone { degrees, hollow: true, .. } { f.expect("  whole angle", 2.0 * degrees, 90.0) }
+    }
+    // the only round face in the corner between plate and shelf
+    let corner = faces.find_face(cad.face_finder().cylinder().within(cad.v3(4.0, 4.0, -1.0), cad.v3(12.0, 12.0, 31.0)))?
+    if corner.kind() is .Cylinder { radius, .. } { f.expect("radius of the inner corner", radius, 6.0) }
+
+    f.expect("thickness of the plate", material(part, cad.v3(-1.0, 31.0, 15.0), cad.v3(9.0, 31.0, 15.0))?, 5.0)
+    f.expect("top of the shelf", place(faces, cad.Y_AXIS, cad.v3(10.0, 4.0, -1.0), cad.v3(41.0, 6.0, 31.0))?, 5.0)
+
+    // the other part may come from a file of its own. Here it is a screw of 4 mm in the lower hole
+    let screw = cad.cylinder(2.0, 8.0, .{ at: cad.v3(-4.0, 22.0, 15.0), axis: cad.X_AXIS })?
+    f.expect("room around a screw of 4 mm", cad.closest_points(part, screw).distance, 0.25)
+    f
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs }
+fails { std.sys.IoError, cad.ImportError, cad.ShapeError, cad.InspectError } {
+    // the name of the program is not in this list
+    let paths = std.os.args()
+    if paths.len() != 1 {
+        std.sys.Stdio.eprintln("usage: facts PART.stl")
+        return 2
+    }
+    let f = measured(load(paths[0])?)?
+    std.sys.Stdio.write_out(f.text)?
+    if f.wrong == 0 { 0 } else { 1 }
+}
+
+test "a pocket, a wall and a part of another size are measured" {
+    // a block of 20 x 20 x 10 mm with a pocket of 12 x 12 mm that leaves a floor of 3 mm
+    let block = cad.cut(cad.box(20.0, 20.0, 10.0)?, cad.box(12.0, 12.0, 8.0, .Corner(cad.v3(4.0, 4.0, 3.0)))?)?
+    let faces = block.topology()?
+    let floor = place(faces, cad.Z_AXIS, cad.v3(3.0, 3.0, 1.0), cad.v3(17.0, 17.0, 9.0))?
+    let top = place(faces, cad.Z_AXIS, cad.v3(-1.0, -1.0, 9.0), cad.v3(21.0, 21.0, 11.0))?
+    assert (floor - 3.0).abs() < 1e-6 && (top - floor - 7.0).abs() < 1e-6
+    // through both walls, through the floor, and past the block
+    assert (material(block, cad.v3(-1.0, 10.0, 8.0), cad.v3(21.0, 10.0, 8.0))? - 8.0).abs() < 1e-4
+    assert (material(block, cad.v3(10.0, 10.0, -1.0), cad.v3(10.0, 10.0, 9.0))? - 3.0).abs() < 1e-4
+    assert material(block, cad.v3(-1.0, -5.0, 8.0), cad.v3(21.0, -5.0, 8.0))? == 0.0
+
+    let f = Facts { text: "", wrong: 0 }
+    f.expect("floor", floor, 3.0)
+    f.expect("depth", top - floor, 7.5)
+    assert f.text == "ok   floor: 3.000, asked for 3\nFAIL depth: 7.000, asked for 7.5\n" && f.wrong == 1
+}
