@@ -64,8 +64,10 @@ fn Solid.crossing_along_line(s: Solid, facets: [Facet], t: u64, u: u64) -> Optio
 }
 
 /// Whether the whole surface surrounds one of the places as only a crossing can. `f` is weighed
+///
+/// A place on a third surface gets a number in between, which says nothing
 fn DoubtfulLine.crosses(d: DoubtfulLine, f: Facets, mut stack: Vec<u64>) -> bool {
-    f.winding(d.twice, mut stack) > 1.5 || f.winding(d.never, mut stack) < -0.5
+    f.winding(d.twice, mut stack) > 1.9 || f.winding(d.never, mut stack) < -0.9
 }
 
 /// Two directions square to `along` and to each other

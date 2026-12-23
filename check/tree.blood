@@ -161,7 +161,7 @@ const WAYS: [[f64; 3]; 4] = [[0.5257311, 0.3090170, 0.7925461], [-0.2763932, 0.8
 /// Counts what a line from the point meets. A line that passes close to an edge can miss or count twice, so
 /// another one is tried, and at last the solid angles of all triangles
 fn Tree.turns(t: Tree, p: Point) -> i64 {
-    for w in WAYS { if t.turns_along(p, Point { x: w[0], y: w[1], z: w[2] }) is .Some(n) { return n } }
+    if t.turns_beside(p) is .Some(n) { return n }
     let sum: f64 = 0.0
     for f in t.triangles {
         let (a, b, c) = (f.at[0].minus(p), f.at[1].minus(p), f.at[2].minus(p))
@@ -169,6 +169,12 @@ fn Tree.turns(t: Tree, p: Point) -> i64 {
         sum += 2.0 * std.f64.atan2(a.dot(b.cross(c)), bottom)
     }
     (sum / (4.0 * std.f64.PI)).round().to_i64()
+}
+
+/// The same without the solid angles, which say nothing about a place on the surface itself. That one gets no answer
+fn Tree.turns_beside(t: Tree, p: Point) -> Option<i64> {
+    for w in WAYS { if t.turns_along(p, Point { x: w[0], y: w[1], z: w[2] }) is .Some(n) { return .Some(n) } }
+    .None
 }
 
 /// The same along one line, or nothing when it passes too close to an edge
