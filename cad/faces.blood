@@ -186,7 +186,7 @@ fn Faces.followed_by(first: Faces, next: Faces) -> Faces {
 
 /// The names after `by` other faces moved in front of these
 fn Faces.names_behind(f: Faces, by: u64) -> Vec<NameRow> {
-    [if r.number() is .Some(n) { r.at(r.place.on(FaceNumber { index: by + n.index })) } else { r.clone() } for r in f.names]
+    [r.at(r.place.behind(by)) for r in f.names]
 }
 
 /// The faces of some of the triangles, in the order given, numbered anew without gaps

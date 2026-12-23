@@ -251,6 +251,31 @@ test "a part of a face that may have gone away is no answer" {
     assert (try rest.named_surface(feature("left").side(3, 4))).err() == .Some(.Gone { name: "left side 3 of 4" })
 }
 
+test "a name for a piece of a face changes no other name" {
+    let whole = two_as_one()?
+    let top = feature("left").end()
+    let on_top: Vec<u64> = [t for t in 0..whole.triangle_count() if whole.face_numbers()[t] == END_FACE]
+    for t in on_top {
+        let tagged = whole.with_faces_named("patch", whole.choose_faces([t])?)?
+        assert tagged.named_surface(top)? is .Flat { through, .. } && through.z == 5.0
+        // the pieces count together through other steps too
+        let far = box(5.0, 5.0, 5.0, .Corner(v3(60.0, 0.0, 0.0)))?
+        for made in [tagged.moved(Affine.scale(2.0, 2.0, 1.0))?, union(far, tagged)?, tagged.with_flush_faces_joined(), linear_pattern(tagged, Y_AXIS, 2, 30.0)?] {
+            assert made.named_surface(top)? is .Flat { through, .. } && through.z == 5.0
+        }
+        // nothing is left of the left box, also when one of the pieces lost nothing
+        let tool = box(23.0, 30.0, 10.0, .Corner(v3(-2.0, -5.0, -2.0)))?
+        for rest in [cut(tagged, tool)?, cut(union(far, tagged)?, tool)?, cut(tagged.with_flush_faces_joined(), tool)?] {
+            assert (try rest.named_surface(top)).is_err()
+        }
+        // a cut that takes one whole piece can have taken the part with the name
+        let level = Vec.from_fn<V2>(3) { k => { let p = tagged.triangle(t)[k]; v2(p.x, p.y) } }
+        let wedge = extrude(Profile.new(Loop.polygon(level)?)?, 10.0)?
+        assert (try cut(tagged, wedge)?.named_surface(top)).err() is .Some(.Joined { name: "left end", .. })
+    }
+    assert on_top.len() >= 2
+}
+
 test "a feature covers a face that its own parts became" {
     let profile = Profile.new(Loop.polygon([v2(0.0, 0.0), v2(10.0, 0.0), v2(20.0, 0.0), v2(20.0, 20.0), v2(0.0, 20.0)])?)?
     let joined = extrude(profile, 10.0)?.named("block")?.with_flush_faces_joined()
