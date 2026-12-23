@@ -46,9 +46,9 @@ namespace my_parts
 /// A block that stands on z = 0, around the middle of the plate
 fn block(width: f64, depth: f64, height: f64) -> print.Mesh fails { print.Error } {
     let (x, y) = (width / 2.0, depth / 2.0)
-    let points: Vec<print.Point> = []
+    let points: Vec<cad.V3> = []
     for z in [0.0f64, height] {
-        for (px, py) in [(-x, -y), (x, -y), (x, y), (-x, y)] { points.push(print.Point { x: px, y: py, z }) }
+        for (px, py) in [(-x, -y), (x, -y), (x, y), (-x, y)] { points.push(cad.v3(px, py, z)) }
     }
     // counterclockwise seen from outside
     let triangles: [[u32; 3]; 12] = [
