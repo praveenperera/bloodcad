@@ -403,6 +403,40 @@ test "an inlay fits the hole that was cut for it, at any angle" {
         assert kind(try Part.of_bodies(PartId.new("sign")?, full, STILL, STILL)) == .Some(.Overlap)
     }
 }
+
+/// A block with its lowest corner at a place
+fn brick(x: f64, y: f64, z: f64, low: cad.V3) -> cad.Solid fails { cad.ShapeError } { cad.box(x, y, z, .Corner(low))? }
+fn pair(a: cad.Solid, b: cad.Solid) -> Vec<Body> fails { Error } { [Body.new(PartId.new("a")?, mesh_of(a)?), Body.new(PartId.new("b")?, mesh_of(b)?)] }
+
+test "a deep overlap is found next to a wide and thin one" {
+    let base = brick(200.0, 200.0, 3.0, cad.v3(-100.0, -100.0, 0.0))?
+    for sunk in [0.0f64, 0.0001] {
+        let lid = brick(200.0, 200.0, 3.0, cad.v3(-100.0, -100.0, 3.0 - sunk))?
+        // alone it is as thin as the rounding, and a small peg below makes it a real overlap
+        check_apart(pair(base, lid)?)?
+        let got = try check_apart(pair(base, cad.union(lid, brick(4.0, 4.0, 3.0, cad.v3(0.0, 0.0, 1.0))?)?)?)
+        assert kind(got) == .Some(.Overlap)
+    }
+    let deep = try check_apart(pair(base, brick(200.0, 200.0, 3.0, cad.v3(-100.0, -100.0, 2.998))?)?)
+    assert kind(deep) == .Some(.Overlap)
+}
+
+test "bodies that are easy to tell apart cost little, and the work has a limit" {
+    // slanted rods, whose boxes meet
+    let place = cad.Affine.turn_x(35.0).then(cad.Affine.turn_z(30.0))
+    let rod = cad.box(1.0, 1.0, 120.0)?.moved(place)?
+    let rods: Vec<Body> = []
+    for i in 0..200u64 { rods.push(Body.new(PartId.new("rod-$i")?, mesh_of(rod.moved(cad.Affine.shift(cad.v3((i % 16).to_f64() * 3.0, (i / 16).to_f64() * 3.0, 0.0)))?)?)) }
+    check_apart(rods, 60_000)?
+    assert kind(try check_apart(rods, 10_000)) == .Some(.TooLarge)
+    // a ring around a peg has to be compared, as no plane is between them
+    let ring = cad.cut(cad.cylinder(10.0, 5.0)?, cad.cylinder(5.0, 5.0)?)?
+    let both = pair(ring, cad.cylinder(4.0, 5.0)?)?
+    check_apart(both)?
+    assert kind(try check_apart(both, 100)) == .Some(.TooLarge)
+    let wide = pair(ring, cad.cylinder(5.5, 5.0)?)?
+    assert kind(try check_apart(wide)) == .Some(.Overlap)
+}
 fn mesh_of(s: cad.Solid) -> Mesh fails { Error } {
     let points: Vec<Point> = [at(p.x, p.y, p.z) for p in s.points()]
     let c = s.corners()
@@ -503,12 +537,13 @@ test "parts.json keeps bodies and filaments, and refuses broken ones" {
         assert !good.contains("null")
         let bar = "\"mesh\": \"parts/badge.bar.stl\""
         for (from, to, want) in [
-            ("\"slot\": 2", "\"slot\": 40", "part \"cap\": filament slots go from 1 to 32"),
-            ("#EE2222", "red", "part \"badge\": a color looks like #1E90FF"),
+            ("\"slot\": 2", "\"slot\": 40", "part \"cap\": slot 40: filament slots go from 1 to 32"),
+            ("#EE2222", "red", "part \"badge\", body \"bar\": color \"red\": a color looks like #1E90FF"),
             ("\"id\": \"bar\"", "\"id\": \"base\"", "part \"badge\": two of its bodies are called \"base\""),
             ("\"id\": \"knob\",", "\"id\": \"knob\", \"bodies\": [],", "part \"knob\": a part has either mesh and sha256, or bodies that have them"),
             ("\"mesh\": \"parts/knob.stl\",", "", "part \"knob\": a part has either mesh and sha256, or bodies that have them"),
-            (bar, "\"mesh\": \"../bar.stl\"", "part \"badge\": \"../bar.stl\" is not a plain path inside the folder of parts.json"),
+            (bar, "\"mesh\": \"../bar.stl\"", "part \"badge\", body \"bar\": \"../bar.stl\" is not a plain path inside the folder of parts.json"),
+            (hash(files[1].bytes()), hash(files[0].bytes()), "part \"badge\", body \"bar\": parts/badge.bar.stl does not have the stated sha256"),
             ("\"slot\": 3", "\"slot\": 1", "part \"badge\": slot 1 has another name or color in an earlier part"),
         ] {
             assert good.contains(from)

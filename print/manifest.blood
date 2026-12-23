@@ -105,7 +105,7 @@ pub fn read_project(path: str) -> Project needs { std.sys.Fs } fails { Error } {
         let id = PartId.new(r.id)?
         let name = "part \"${r.id}\""
         if parts.contains(r.id) { fail problem(.BadProject, name, "the id is used twice") }
-        let part = read_part(folder, id, r, mut left) catch { Error { kind, reason, .. } => fail Error { kind, subject: name, reason } }
+        let part = read_part(folder, id, r, mut left)?
         parts.insert(r.id.clone(), part)
     }
     let plates: Vec<Plate> = []
@@ -127,19 +127,22 @@ pub fn read_project(path: str) -> Project needs { std.sys.Fs } fails { Error } {
 }
 
 priv fn read_part(folder: str, move id: PartId, r: RawPart, mut left: u64) -> Part needs { std.sys.Fs } fails { Error } {
+    let name = "part \"${id.text}\""
     let bodies: Vec<Body> = []
     match (r.mesh, r.sha256, r.material, r.faces, r.bodies) {
         (.Some(mesh), .Some(sha256), material, faces, .None) => {
             let alone = RawBody { id: id.text.clone(), mesh: mesh.clone(), sha256: sha256.clone(), material: material.clone(), faces: faces.clone() }
-            bodies.push(read_body(folder, alone, mut left)?)
+            bodies.push(read_body(folder, alone, mut left) catch { Error { kind, reason, .. } => fail problem(kind, name, reason) })
         }
         (.None, .None, .None, .None, .Some(list)) => {
-            if list.len() > MAX_BODIES { fail problem(.TooLarge, "bodies", "there are more than $MAX_BODIES bodies") }
-            for body in list { bodies.push(read_body(folder, body, mut left)?) }
+            if list.len() > MAX_BODIES { fail problem(.TooLarge, name, "there are more than $MAX_BODIES bodies") }
+            for body in list {
+                bodies.push(read_body(folder, body, mut left) catch { Error { kind, reason, .. } => fail problem(kind, "$name, body \"${cut(body.id)}\"", reason) })
+            }
         }
-        _ => fail problem(.BadManifest, "mesh", "a part has either mesh and sha256, or bodies that have them")
+        _ => fail problem(.BadManifest, name, "a part has either mesh and sha256, or bodies that have them")
     }
-    Part.of_bodies(id, bodies, read_pose("print_transform", r.print_transform)?, read_pose("assembly_transform", r.assembly_transform)?)?
+    Part.of_bodies(id, bodies, read_pose(name, "print_transform", r.print_transform)?, read_pose(name, "assembly_transform", r.assembly_transform)?)?
 }
 
 priv fn read_body(folder: str, r: RawBody, mut left: u64) -> Body needs { std.sys.Fs } fails { Error } {
@@ -161,9 +164,12 @@ priv fn read_body(folder: str, r: RawBody, mut left: u64) -> Body needs { std.sy
     Body.faced(PartId.new(r.id)?, read_stl(bytes)?, material, faces)?
 }
 
+/// The error tells which slot, color or name is wrong, as its caller only knows the body
 fn RawMaterial.checked(m: RawMaterial) -> Material fails { Error } {
-    let color: Option<cad.Color> = match m.color { .Some(text) => .Some(read_color(text)?), .None => .None }
-    Material.new(m.slot, m.name.clone(), color)?
+    try {
+        let color: Option<cad.Color> = match m.color { .Some(text) => .Some(read_color(text)?), .None => .None }
+        Material.new(m.slot, m.name.clone(), color)?
+    } catch { e => fail Error { reason: e.message(), ..e } }
 }
 priv fn read_color(text: str) -> cad.Color fails { Error } {
     let subject = "color \"${cut(text)}\""
@@ -172,11 +178,11 @@ priv fn read_color(text: str) -> cad.Color fails { Error } {
     cad.Color.hex(text) catch { _ => fail problem(.BadMaterial, subject, "a color looks like #1E90FF") }
 }
 
-priv fn read_pose(field: str, numbers: [f64]) -> Pose fails { Error } {
-    if numbers.len() != 12 { fail problem(.BadPose, field, "$field has ${numbers.len()} numbers in place of 12") }
+priv fn read_pose(name: str, field: str, numbers: [f64]) -> Pose fails { Error } {
+    if numbers.len() != 12 { fail problem(.BadPose, name, "$field has ${numbers.len()} numbers in place of 12") }
     let twelve: [f64; 12] = [0.0f64; 12]
     for i in 0..12u64 { twelve[i] = numbers[i] }
-    Pose.new(twelve) catch { Error { reason, .. } => fail problem(.BadPose, field, "$field is refused: $reason") }
+    Pose.new(twelve) catch { Error { reason, .. } => fail problem(.BadPose, name, "$field is refused: $reason") }
 }
 
 priv fn decoded<T: std.Json>(path: str, text: str) -> T fails { Error } {

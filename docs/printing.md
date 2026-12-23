@@ -98,6 +98,9 @@ let sign = print.Part.of_bodies(print.PartId.new("sign")?, bodies, print.STILL, 
 - Bodies may touch, and must not overlap. For an inlay, cut its shape out of the
   other body. A shared space thicker than 0.001 mm is refused with the kind
   `Overlap` and its volume. So are bodies that touch in a way that leaves this open.
+- Comparing bodies that lie inside or around each other takes time: 200 round inlays in
+  one plate take about ten seconds. Bodies that would take over a minute or so are refused
+  with `TooLarge`.
 - Slots go from 1 to 32. A slot has the same name and color everywhere in a project,
   or `Project.new` refuses it with `BadMaterial`.
 - A body without a material prints with the filament of its object, which is the first
