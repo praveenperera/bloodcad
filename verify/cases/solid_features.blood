@@ -13,6 +13,7 @@ fn add_features(mut r: Report) {
     r.case("fillet-the-foot-of-a-post", try feature_fillet_the_foot_of_a_post())
     r.case("fillet-the-foot-of-a-sharp-post", try feature_fillet_the_foot_of_a_sharp_post())
     r.case("fillet-the-foot-of-a-six-sided-post", try feature_fillet_the_foot_of_a_six_sided_post())
+    r.case("fillet-under-a-dome", try feature_fillet_under_a_dome())
     r.case("fillet-crossed-bars", try feature_fillet_crossed_bars())
     r.case("fillet-that-grows", try feature_fillet_that_grows())
     r.case("chamfer-every-edge", try feature_chamfer_every_edge())
@@ -204,6 +205,12 @@ fn feature_fillet_the_foot_of_a_six_sided_post() -> Found fails { Refused } {
     let rounds: Vec<cad.EdgeRound> = []
     for k in 0u64..6 { rounds.push(cad.EdgeRound { edges: edges(s, [around[k].plus(around[(k + 1) % 6]).times(0.5)])?, radius: if k % 2 == 1 { 1.0 } else { 3.0 } }) }
     one(need(try cad.fillet_each(s, rounds))?)?
+}
+fn feature_fillet_under_a_dome() -> Found fails { Refused } {
+    let block = need(try cad.box(90.0, 60.0, 50.0))?
+    let upright = need(try cad.fillet(block, edges(block, [cad.v3(0.0, 0.0, 25.0), cad.v3(90.0, 0.0, 25.0), cad.v3(0.0, 60.0, 25.0), cad.v3(90.0, 60.0, 25.0)])?, 12.0))?
+    let s = need(try cad.intersect(upright, need(try cad.sphere(150.0, .{ at: cad.v3(45.0, 30.0, -110.0) }))?))?
+    one(need(try cad.fillet(s, edges(s, [cad.v3(45.0, 0.0, 21600.0f64.sqrt() - 110.0)])?, 6.0))?)?
 }
 fn feature_fillet_crossed_bars() -> Found fails { Refused } {
     let bar = block(30.0, 10.0, 6.0)?
