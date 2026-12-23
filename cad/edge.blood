@@ -1,130 +1,222 @@
 namespace cad
 
-/// A straight convex edge between two flat faces
+/// The radius of a fillet at a share of the way along each edge, from 0 to 1
+@derive(Copy) pub struct FilletStop { pub share: f64, pub radius: f64 }
+
+/// The size of a chamfer on both sides of the edge
+@derive(Copy) pub enum ChamferSize {
+    /// The same distance along both faces
+    Even(f64)
+    /// One distance along the reference face and another along the face on the other side
+    Uneven { on: f64, across: f64 }
+    /// A distance along the reference face, and the angle between that face and the chamfer in degrees
+    Angled { on: f64, degrees: f64 }
+}
+
+/// Rounds the chosen edges with a ball of the given radius
 ///
-/// `into_a` and `into_b` run along the faces, square to the edge. `along` runs from `from` to `to`
-@derive(Copy) struct Ridge { from: V3, to: V3, along: V3, normal_a: V3, into_a: V3, into_b: V3, normal_b: V3 }
+/// Outer edges lose material and inner edges gain some. An edge that goes on smoothly is rounded as a
+/// whole, also around the rim of a hole. Where three or more chosen edges meet, the ball rounds the
+/// corner between them. Fails with `TooLarge` when the round does not fit on its faces, and with
+/// `BadEdge` at corners that it cannot follow
+pub fn fillet(s: Solid, edges: ChosenEdges, radius: f64, tolerance: Tolerance = Tolerance.standard()) -> Solid
+fails { FeatureError } {
+    if !(radius > SPECK && radius <= REACH) { fail .BadSize }
+    worked_edges(s, core(try edges.sides_on(s))?, .Round([(0.0, radius), (1.0, radius)]), tolerance)?
+}
 
-/// How far from an edge the picked place may be
-const PICK: f64 = 0.01
+/// Rounds edges with a radius that changes evenly from stop to stop along each of them
+///
+/// The stops have to rise from 0 to 1. They count towards greater x along each edge, or towards
+/// greater y or z where both ends are level. Every edge has to end without meeting two other chosen ones
+pub fn fillet_varying(s: Solid, edges: ChosenEdges, stops: [FilletStop], tolerance: Tolerance = Tolerance.standard()) -> Solid
+fails { FeatureError } {
+    if stops.len() < 2 || stops[0].share != 0.0 || stops[stops.len() - 1].share != 1.0 { fail .Mismatch }
+    for i in 0..stops.len() {
+        if !(stops[i].radius > SPECK && stops[i].radius <= REACH) { fail .BadSize }
+        if i > 0 && !(stops[i].share > stops[i - 1].share) { fail .Mismatch }
+    }
+    worked_edges(s, core(try edges.sides_on(s))?, .Round([(x.share, x.radius) for x in stops]), tolerance)?
+}
 
-/// Finds the whole straight edge that passes `at`
-fn Solid.ridge(s: Solid, at: V3) -> Ridge fails { ShapeError } {
-    let best: Option<u64> = .None
-    let nearest = PICK
+/// Replaces the chosen edges by flats
+///
+/// Works where `fillet` does. Sizes that differ need `reference`, a face beside every edge, and are
+/// refused at corners where three chosen edges meet
+pub fn chamfer(s: Solid, edges: ChosenEdges, size: ChamferSize, reference: Option<ChosenFaces> = .None) -> Solid
+fails { FeatureError } {
+    let sides = core(try edges.sides_on(s))?.to_vec()
+    let tolerance = Tolerance.standard()
+    if size is .Even(d) {
+        if !(d > SPECK && d <= REACH) { fail .BadSize }
+        return worked_edges(s, sides, .Flat { left: d, right: d }, tolerance)?
+    }
+    let .Some(faces) = reference else { fail .Mismatch }
+    let marked: Vec<bool> = Vec.filled(s.triangle_count(), false)
+    for t in core(try faces.triangles_on(s))? { marked[t] = true }
+    // turn every side so that the reference face lies on its left
+    for h in mut sides {
+        if marked[h / 3] == marked[s.pair[h] / 3] { fail .Mismatch }
+        if !marked[h / 3] { h = s.pair[h] }
+    }
+    let form: EdgeForm = match size {
+        .Even(_) => fail .Mismatch
+        .Uneven { on, across } => {
+            if !(on > SPECK && across > SPECK && on <= REACH && across <= REACH) { fail .BadSize }
+            .Flat { left: on, right: across }
+        }
+        .Angled { on, degrees } => {
+            if !(on > SPECK && on <= REACH) { fail .BadSize }
+            if !(degrees > 0.0 && degrees < 90.0) { fail .BadAngle }
+            // the law of sines in the triangle of edge and both contacts, for the angle at the first edge
+            let na = s.normal(sides[0] / 3).unit()
+            let nb = s.normal(s.pair[sides[0]] / 3).unit()
+            let wedge = std.f64.PI - std.f64.atan2(na.cross(nb).len(), na.dot(nb))
+            let angle = degrees * std.f64.PI / 180.0
+            let rest = std.f64.PI - wedge - angle
+            if rest <= 0.01 { fail .TooLarge }
+            for h in sides {
+                let turn = s.normal(h / 3).unit().dot(s.normal(s.pair[h] / 3).unit())
+                if (turn - na.dot(nb)).abs() > 1e-3 { fail .BadEdge }
+            }
+            .Flat { left: on, right: on * std.f64.sin(angle) / std.f64.sin(rest) }
+        }
+    }
+    worked_edges(s, sides, form, tolerance)?
+}
+
+/// Chooses whole edges by a place on each of them, within 0.01 mm. The finders offer more ways
+///
+/// An edge reaches as far as it goes on smoothly between the same two kinds of face
+pub fn Solid.edges_at(s: Solid, places: [V3]) -> ChosenEdges fails { FeatureError } {
+    let sides: Vec<u64> = []
+    for at in places {
+        let best: Option<u64> = .None
+        let nearest = 0.01
+        for h in 0..s.corners.len() {
+            if h > s.pair[h] || s.bulge(h).abs() < FLAT_EDGE { continue }
+            let gap = edge_gap2(at, at, s.corner(h), s.corner(after(h))).sqrt()
+            if gap < nearest {
+                nearest = gap
+                best = .Some(h)
+            }
+        }
+        sides.push(best ?? fail .Missed)
+    }
+    core(try s.choose_edges(s.whole_edges(sides)))?
+}
+
+/// Adds the sides that carry the given ones on without a corner, in both directions
+fn Solid.whole_edges(s: Solid, sides: [u64]) -> Vec<u64> {
+    let seen: Vec<bool> = Vec.filled(s.corners.len(), false)
+    for h in sides {
+        seen[h] = true
+        seen[s.pair[h]] = true
+    }
+    let out = sides.to_vec()
+    // each with whether it runs along the given side or back
+    let work: Vec<(u64, bool)> = []
+    for h in sides {
+        work.push((h, true))
+        work.push((s.pair[h], false))
+    }
+    while work.try_pop() is .Some(item) {
+        let (h, ahead) = item
+        // `h` ends in the corner where its other side starts
+        let back = s.pair[h]
+        let next: Option<u64> = .None
+        let many = false
+        for k in s.fan(back) {
+            if k == back || s.is_smooth(k) || s.bulge(k) * s.bulge(h) <= 0.0 { continue }
+            if s.along(k).dot(s.along(h)) < SAME_FACE { continue }
+            if next is .Some(_) { many = true }
+            next = .Some(k)
+        }
+        let .Some(k) = next else { continue }
+        if many || seen[k] { continue }
+        seen[k] = true
+        seen[s.pair[k]] = true
+        // keep the same face on the left
+        out.push(if ahead { k } else { s.pair[k] })
+        work.push((k, ahead))
+    }
+    out
+}
+
+/// A straight part of a chosen edge as a place in space, to find it again on a changed solid
+@derive(Copy) struct EdgeMark { from: V3, to: V3, outer: bool }
+
+/// Works on all sides in an order that leaves simple corners for the later ones
+fn worked_edges(s: Solid, sides: [u64], form: EdgeForm, tolerance: Tolerance) -> Solid fails { FeatureError } {
+    let all = s.whole_edges(sides)
+    for h in all { if s.bulge(h).abs() < FLAT_EDGE { fail .BadEdge } }
+    let chosen: Vec<bool> = Vec.filled(s.corners.len(), false)
+    for h in all {
+        chosen[h] = true
+        chosen[s.pair[h]] = true
+    }
+    // where outer and inner edges meet, the one that is alone goes first. Its round then joins the others
+    let early: Vec<bool> = Vec.filled(s.corners.len(), false)
     for h in 0..s.corners.len() {
-        if h > s.pair[h] || !s.is_convex(h) { continue }
+        if !chosen[h] { continue }
+        let same: u64 = 0
+        let other: u64 = 0
+        for k in s.fan(h) { if chosen[k] { if s.bulge(k) * s.bulge(h) > 0.0 { same += 1 } else { other += 1 } } }
+        if other == 0 { continue }
+        if same + other > 3 || same == other { fail .BadEdge }
+        if same == 1 {
+            early[h] = true
+            early[s.pair[h]] = true
+        }
+    }
+    for h in 0..s.corners.len() { if early[h] { for k in s.whole_edges([h]) { early[k] = true; early[s.pair[k]] = true } } }
+    let steps: Vec<Vec<EdgeMark>> = [[], [], [], []]
+    for h in all {
+        let outer = s.bulge(h) > 0.0
+        let step: u64 = (if early[h] { 0u64 } else { 2 }) + (if outer { 1u64 } else { 0 })
+        steps[step].push(EdgeMark { from: s.corner(h), to: s.corner(after(h)), outer })
+    }
+    let made = s.clone()
+    let changed = false
+    for step in steps {
+        if step.len() == 0 { continue }
+        let found = if changed { made.refound(step)? } else { step_sides(s, all, step) }
+        let marks: Vec<bool> = Vec.filled(made.corners.len(), false)
+        let leads: Vec<bool> = Vec.filled(made.corners.len(), false)
+        for h in found {
+            leads[h] = true
+            marks[h] = true
+            marks[made.pair[h]] = true
+        }
+        made = EdgeWork { solid: made.clone(), chosen: marks, leads, form: form.clone(), tolerance }.apply()?
+        changed = true
+    }
+    made
+}
+
+/// The sides of the unchanged solid that belong to a step
+fn step_sides(s: Solid, all: [u64], step: [EdgeMark]) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for h in all {
+        for m in step { if s.corner(h).minus(m.from).len() == 0.0 && s.corner(after(h)).minus(m.to).len() == 0.0 { out.push(h) } }
+    }
+    out
+}
+
+/// Finds marked edges again after an earlier step shortened or moved their ends
+fn Solid.refound(s: Solid, marks: [EdgeMark]) -> Vec<u64> fails { FeatureError } {
+    let out: Vec<u64> = []
+    for h in 0..s.corners.len() {
+        if !s.leads(h) || s.bulge(h).abs() < FLAT_EDGE { continue }
         let a = s.corner(h)
-        let d = s.corner(after(h)).minus(a)
-        let t = std.f64.clamp(at.minus(a).dot(d) / d.dot(d), 0.0, 1.0)
-        let gap = at.minus(a.plus(d.times(t))).len()
-        if gap < nearest {
-            nearest = gap
-            best = .Some(h)
+        let b = s.corner(after(h))
+        for m in marks {
+            if (s.bulge(h) > 0.0) != m.outer { continue }
+            if edge_gap2(a, a, m.from, m.to) > 1e-8 || edge_gap2(b, b, m.from, m.to) > 1e-8 { continue }
+            out.push(if b.minus(a).dot(m.to.minus(m.from)) > 0.0 { h } else { s.pair[h] })
+            break
         }
     }
-    let .Some(h) = best else { fail .NoSuchEdge }
-    let origin = s.corner(h)
-    let along = s.corner(after(h)).minus(origin).unit()
-    let na = s.normal(h / 3).unit()
-    let nb = s.normal(s.pair[h] / 3).unit()
-    // the mesh may break one edge into pieces, so gather those between the same two planes
-    let pieces: Vec<(f64, f64)> = []
-    for k in 0..s.corners.len() {
-        let a = s.corner(k).minus(origin)
-        let b = s.corner(after(k)).minus(origin)
-        if a.cross(along).len() > LEVEL || b.cross(along).len() > LEVEL || a.dot(along) >= b.dot(along) { continue }
-        if s.normal(k / 3).unit().dot(na) < 1.0 - 1e-9 || s.normal(s.pair[k] / 3).unit().dot(nb) < 1.0 - 1e-9 { continue }
-        pieces.push((a.dot(along), b.dot(along)))
-    }
-    pieces.sort_by { a, b => if a.0 < b.0 { Ordering.Less } else if a.0 > b.0 { Ordering.Greater } else { Ordering.Equal } }
-    let place = at.minus(origin).dot(along)
-    let low = pieces[0].0
-    let high = pieces[0].1
-    for p in pieces {
-        if p.0 > high + LEVEL {
-            if place <= high + PICK { break }
-            low = p.0
-        }
-        high = p.1
-    }
-    Ridge {
-        from: origin.plus(along.times(low)), to: origin.plus(along.times(high)), along,
-        normal_a: na, into_a: na.cross(along), into_b: along.cross(nb), normal_b: nb,
-    }
-}
-
-/// Whether the two triangles at side `h` form an outward edge of at least one degree
-fn Solid.is_convex(s: Solid, h: u64) -> bool {
-    let na = s.normal(h / 3).unit()
-    let nb = s.normal(s.pair[h] / 3).unit()
-    na.cross(nb).dot(s.corner(after(h)).minus(s.corner(h)).unit()) > 0.017
-}
-
-/// Whether `p` lies on a triangle that faces `normal`
-fn Solid.has_face_at(s: Solid, p: V3, normal: V3) -> bool {
-    for t in 0..s.triangle_count() {
-        if s.normal(t).unit().dot(normal) < 1.0 - 1e-9 { continue }
-        if point_gap2(p, s.corner(3 * t), s.corner(3 * t + 1), s.corner(3 * t + 2)) < LEVEL * LEVEL * 4.0 { return true }
-    }
-    false
-}
-
-/// Replaces the straight edge at `at` by a flat face that reaches `size` into both neighbors
-///
-/// Works on convex edges between flat faces that are at least `size` wide along the whole edge.
-/// The tool runs straight on past both ends for a length of `size`, and must be clear of the solid
-/// after that. So it passes over a corner that was cut before, and also through a wall thinner than
-/// `size` that stands at the end
-pub fn chamfer_edge(s: Solid, at: V3, size: f64) -> Solid fails { ShapeError } {
-    if !(size > SPECK) { fail .Degenerate }
-    let r = s.ridge(at)?
-    let c = r.into_a.dot(r.into_b)
-    let n = r.into_b.minus(r.into_a.times(c)).len()
-    let p = Path.start(v2(size, 0.0))?
-    p.line_to(v2(size * c, size * n))?
-    shave(s, r, move p, size, Tolerance.standard())?
-}
-
-/// Rounds the straight edge at `at` with a circular arc that touches both faces
-///
-/// The same limits as for `chamfer_edge` apply to the width that the arc takes up
-pub fn fillet_edge(s: Solid, at: V3, radius: f64, tolerance: Tolerance = Tolerance.standard()) -> Solid fails { ShapeError } {
-    if !(radius > SPECK) { fail .Degenerate }
-    let r = s.ridge(at)?
-    let angle = std.f64.acos(std.f64.clamp(r.into_a.dot(r.into_b), -1.0, 1.0))
-    let size = radius / std.f64.tan(angle / 2.0)
-    let (sin, cos) = std.f64.sin_cos(angle)
-    let (half_sin, half_cos) = std.f64.sin_cos(angle / 2.0)
-    // the arc comes closest to the edge on the line that halves the corner
-    let reach = radius / half_sin - radius
-    let p = Path.start(v2(size, 0.0))?
-    p.arc_through(v2(reach * half_cos, reach * half_sin), v2(size * cos, size * sin))?
-    shave(s, r, move p, size, tolerance)?
-}
-
-/// Cuts along a ridge. `edge` runs from one face to the other in the plane square to the ridge
-fn shave(s: Solid, r: Ridge, move edge: Path, size: f64, tolerance: Tolerance) -> Solid fails { ShapeError } {
-    for t in [0.0f64, 0.25, 0.5, 0.75, 1.0] {
-        let p = r.from.plus(r.to.minus(r.from).times(t))
-        if !s.has_face_at(p.plus(r.into_a.times(size)), r.normal_a) { fail .EdgeTooLarge }
-        if !s.has_face_at(p.plus(r.into_b.times(size)), r.normal_b) { fail .EdgeTooLarge }
-    }
-    // the tool closes outside the solid
-    let past = size / 4.0
-    let x = r.into_a
-    let y = r.into_b.minus(x.times(x.dot(r.into_b))).unit()
-    let out = v2(1.0 + x.dot(r.into_b), y.dot(r.into_b))
-    edge.line_to(out.times(-past / out.len()))?
-    let profile = Profile.new(Path.close(move edge)?)?
-    let z = x.cross(y)
-    let ahead = z.dot(r.along) > 0.0
-    let start = if ahead { r.from } else { r.to }
-    let length = r.to.minus(r.from).len()
-    for end in [-size - past, length + size] {
-        let clear = extrude(profile, past, tolerance)?.moved(Affine { x, y, z, origin: start.plus(z.times(end)) })?
-        if (try intersect(s, clear)) is .Ok(_) { fail .EdgeTooLarge }
-    }
-    let tool = extrude(profile, length + 2.0 * size, tolerance)?
-    cut(s, tool.moved(Affine { x, y, z, origin: start.minus(z.times(size)) })?)?
+    if out.len() == 0 { fail .TooLarge }
+    s.whole_edges(out)
 }
