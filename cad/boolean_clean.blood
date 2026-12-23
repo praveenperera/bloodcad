@@ -3,11 +3,14 @@ namespace cad
 /// A mesh being edited in place. Removed triangles stay in the arrays with `gone` set
 ///
 /// `marks` holds a number per triangle, such as a color, or is empty. A border between two numbers stays in
-/// place, so it also keeps the triangles on both sides from being merged
-struct Workshop { points: Vec<V3>, corners: Vec<u64>, pair: Vec<u64>, gone: Vec<bool>, marks: Vec<u64> }
+/// place, so it also keeps the triangles on both sides from being merged. `blended` tells that one was lost
+struct Workshop { points: Vec<V3>, corners: Vec<u64>, pair: Vec<u64>, gone: Vec<bool>, marks: Vec<u64>, blended: bool }
 
 /// A solid with a number per triangle, or no numbers
-struct Marked { solid: Solid, marks: Vec<u64> }
+///
+/// `blended` when a border between two numbers may have moved, because the faces on both sides of it lay on
+/// each other and were filled again as one
+struct Marked { solid: Solid, marks: Vec<u64>, blended: bool }
 
 /// The number of a triangle
 fn Workshop.mark(w: Workshop, t: u64) -> u64 { if w.marks.len() == 0 { 0 } else { w.marks[t] } }
@@ -33,7 +36,7 @@ fn Workshop.keeps_marks(w: Workshop, h: u64, fan: [u64]) -> bool {
 fn Solid.cleaned(s: Solid, move marks: Vec<u64>) -> Option<Marked> {
     let w = Workshop {
         points: s.points.clone(), corners: s.corners.clone(), pair: s.pair.clone(),
-        gone: Vec.filled(s.triangle_count(), false), marks,
+        gone: Vec.filled(s.triangle_count(), false), marks, blended: false,
     }
     w.tidy()
     // filling a face again can uncover new specks, and removing those another fold
@@ -268,6 +271,7 @@ fn Workshop.unfold(mut w: Workshop, h: u64) -> bool {
     let swapped = d.minus(a).cross(c.minus(a)).len() + b.minus(d).cross(c.minus(d)).len()
     if swapped >= (n.len() + m.len()) * (1.0 - 1e-9) { return false }
     if !w.swap_edge(h) { return false }
+    if w.mark(h / 3) != w.mark(g / 3) { w.blended = true }
     let larger = if n.len() >= m.len() { w.mark(h / 3) } else { w.mark(g / 3) }
     w.set_mark(h / 3, larger)
     w.set_mark(g / 3, larger)
@@ -312,12 +316,13 @@ fn Workshop.finish(w: Workshop) -> Option<Marked> {
         for h in (3 * t)..(3 * t + 3) { area[shell[t]] += SPECK * s.corner(h).minus(s.corner(after(h))).len() }
     }
     let thin = [volume[i].abs() <= SPECK * area[i] for i in 0..count]
-    if !thin.contains(true) { return .Some(Marked { solid: s, marks }) }
+    if !thin.contains(true) { return .Some(Marked { solid: s, marks, blended: w.blended }) }
     let rest = Workshop {
         points: s.points.clone(), corners: s.corners.clone(), pair: s.pair.clone(), gone: [thin[i] for i in shell], marks,
+        blended: w.blended,
     }
     let kept = rest.packed()
-    if kept.corners.len() == 0 { .None } else { .Some(Marked { solid: kept, marks: rest.packed_marks() }) }
+    if kept.corners.len() == 0 { .None } else { .Some(Marked { solid: kept, marks: rest.packed_marks(), blended: w.blended }) }
 }
 
 fn Workshop.packed(w: Workshop) -> Solid {

@@ -50,11 +50,11 @@ struct TagNote { tag: str, key: str, value: str }
 /// Moves and Booleans carry colors and tags along. Every change gives a new value and leaves the old one
 /// as it was. `triangle_colors` gives one color per triangle for a file writer
 pub struct Painted { priv solid: Solid, priv base: Option<Color>, priv paints: Vec<Paint>, priv paint_of: Vec<u64>,
-    priv notes: Vec<TagNote> }
+    priv notes: Vec<TagNote>, priv unsure: f64 }
 
 /// Prepares a solid for colors and tags
 pub fn Solid.painted(s: Solid) -> Painted {
-    Painted { solid: s.clone(), base: .None, paints: [Paint { color: .None, tags: [] }], paint_of: Vec.filled(s.triangle_count(), 0u64), notes: [] }
+    Painted { solid: s.clone(), base: .None, paints: [Paint { color: .None, tags: [] }], paint_of: Vec.filled(s.triangle_count(), 0u64), notes: [], unsure: 0.0 }
 }
 
 /// The solid without its colors
@@ -157,6 +157,16 @@ pub fn Painted.tag_note(p: Painted, tag: str, key: str) -> Option<str> {
     .None
 }
 
+/// The area in mm2 around borders between colors or tags that a Boolean could not keep in place, or 0
+///
+/// That happens when flat faces of both solids lie in one plane that has no exact numbers, such as after
+/// a turn. The shape is right, but a triangle can then show its color past the border. Join the parts
+/// first and turn them afterward to avoid it
+pub fn Painted.unsure_area(p: Painted) -> f64 { p.unsure }
+
+/// How far a triangle may lie off the faces that it got its paint from, in mm
+const PAINT_REACH: f64 = 1e-4
+
 /// Moves, turns, mirrors or stretches the solid with its colors and tags
 pub fn Painted.moved(p: Painted, m: Affine) -> Painted fails { ShapeError } {
     // a transform keeps the numbers of the triangles, even a mirror
@@ -178,7 +188,7 @@ pub fn Painted.intersect(p: Painted, q: Painted) -> Painted fails { ShapeError }
 fn Painted.combined(p: Painted, q: Painted, op: Operation) -> Painted fails { ShapeError } {
     let out = Painted {
         solid: p.solid.clone(), base: if p.base is .Some(c) { .Some(c) } else { q.base }, paints: p.paints.clone(),
-        paint_of: [], notes: p.notes.clone(),
+        paint_of: [], notes: p.notes.clone(), unsure: p.unsure + q.unsure,
     }
     // the second solid may show its color only through its base, which the result does not have
     let fresh: Vec<u64> = []
@@ -194,10 +204,37 @@ fn Painted.combined(p: Painted, q: Painted, op: Operation) -> Painted fails { Sh
             out.notes.push(TagNote { tag: n.tag.clone(), key: n.key.clone(), value: n.value.clone() })
         }
     }
-    let marks = [fresh[i] for i in q.paint_of]
-    let joined = combine_marked(p.solid, q.solid, op, p.paint_of, marks)?
-    let Marked { solid, marks } = move joined
+    let marks_q = [fresh[i] for i in q.paint_of]
+    let joined = combine_marked(p.solid, q.solid, op, p.paint_of, marks_q)?
+    let Marked { solid, marks, blended } = move joined
     out.solid = solid
     out.paint_of = marks
+    if blended { out.unsure += out.astray(p, q, marks_q) }
     out
+}
+
+/// The area of triangles that reach away from every face whose paint they have
+fn Painted.astray(out: Painted, p: Painted, q: Painted, marks_q: [u64]) -> f64 {
+    let area: f64 = 0.0
+    let stack: Vec<u64> = []
+    let found: Vec<u64> = []
+    for i in 0..out.paints.len() {
+        let places = [p.solid.triangle(t) for t in 0..p.paint_of.len() if p.paint_of[t] == i]
+        for t in 0..marks_q.len() { if marks_q[t] == i { places.push(q.solid.triangle(t)) } }
+        let boxes = [Bounds.of(x).grown(PAINT_REACH) for x in places]
+        let tree = BoxTree.new(move boxes)
+        for t in 0..out.paint_of.len() {
+            if out.paint_of[t] != i { continue }
+            let x = out.solid.triangle(t)
+            let astray = false
+            for c in [x[0], x[1], x[2], x[0].plus(x[1]).plus(x[2]).times(1.0 / 3.0)] {
+                found.clear()
+                tree.collect(Bounds { low: c, high: c }, mut stack, mut found)
+                let near = found.any { k => point_gap2(c, places[k][0], places[k][1], places[k][2]) <= PAINT_REACH * PAINT_REACH }
+                if !near { astray = true }
+            }
+            if astray { area += out.solid.normal(t).len() / 2.0 }
+        }
+    }
+    area
 }

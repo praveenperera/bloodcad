@@ -115,3 +115,28 @@ test "tags carry notes, and wrong input is refused" {
     assert (try p.faces_colored(RED)).err() == .Some(InspectError.NotFound)
     assert (try p.cut(centered(50.0, 50.0, 50.0)?.painted())).err() == .Some(ShapeError.Nothing)
 }
+
+test "a border between colors that moved is told" {
+    // two blocks that share the plane z = 2, first with exact numbers and then after a turn
+    let red = Color.hex("#ff0000")?
+    let blue = Color.hex("#0000ff")?
+    let a = box(3.0, 3.0, 2.0)?
+    let b = box(3.0, 3.0, 2.0, .Corner(v3(1.0, 1.0, 0.0)))?
+    let whole = a.painted().with_color(red).union(b.painted().with_color(blue))?
+    assert whole.unsure_area() == 0.0
+    let around = Affine.turn_x(33.0).then(Affine.turn_y(71.0)).then(Affine.turn_z(12.0))
+    assert whole.moved(around)?.unsure_area() == 0.0
+    let (one, other) = (a.moved(around)?, b.moved(around)?)
+    let turned = one.painted().with_color(red).union(other.painted().with_color(blue))?
+    assert near(turned.solid().volume(), 28.0, 1e-6) && sound(turned.solid())
+    // whatever the kernel did inside the common plane, the colors are right or the area says so
+    let (made, colors) = (turned.solid(), turned.triangle_colors())
+    let wrong: f64 = 0.0
+    for t in 0..colors.len() {
+        let x = made.triangle(t)
+        let m = x[0].plus(x[1]).plus(x[2]).times(1.0 / 3.0)
+        let own = if colors[t] == .Some(red) { one } else { other }
+        if own.distance_to(m) > 1e-4 { wrong += made.normal(t).len() / 2.0 }
+    }
+    assert wrong <= turned.unsure_area() + 1e-9
+}

@@ -282,9 +282,9 @@ fn Workshop.refill(mut w: Workshop, members: [u64], patch: [u64], number: u64, n
 
 /// Gives the triangles from `first` on the numbers of the old ones below their middles
 ///
-/// Only here can a border between two numbers move, by less than a triangle, because the faces it
-/// separated lay on each other
 fn Workshop.mark_refill(mut w: Workshop, members: [u64], first: u64, normal: V3) {
+    // the new triangles ignore a border between two numbers, so one can lie on both sides of it
+    for m in members { if w.marks[m] != w.marks[members[0]] { w.blended = true } }
     for t in first..(w.corners.len() / 3) {
         let middle = w.at(3 * t).plus(w.at(3 * t + 1)).plus(w.at(3 * t + 2)).times(1.0 / 3.0)
         let best = members[0]
