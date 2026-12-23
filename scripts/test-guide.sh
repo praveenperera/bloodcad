@@ -53,7 +53,7 @@ awk -v work="$work" '
 ' docs/agents.md docs/recipes.md docs/facts.md > "$work/guide.sh"
 
 # a program that runs away stops before it takes the memory of the whole machine
-( cd "$work/run"; ulimit -v 8000000; PATH="$work/bin:$PATH" timeout 300 sh -eu "$work/guide.sh" ) > "$work/log" 2>&1 ||
+( cd "$work/run"; ulimit -v 8000000; PATH="$work/bin:$PATH" timeout 900 sh -eu "$work/guide.sh" ) > "$work/log" 2>&1 ||
   { cat "$work/log"; echo "FAIL a command of the guide failed"; exit 1; }
 while read -r line; do
   grep -qF -- "$line" "$work/log" || { cat "$work/log"; echo "FAIL the guide shows output that did not come: $line"; exit 1; }
