@@ -12,7 +12,7 @@ namespace cad
     Shrunk
     /// The layer alone
     Plate
-    /// The layer alone, for another Boolean. One in the material may come out of the solid on the other side
+    /// The layer alone, for another Boolean, whose result has to be measured. It may come out of the solid
     Tool
 }
 
@@ -70,14 +70,15 @@ fn Layer.made_once(l: Layer, what: LayerUse, mut is_slow: bool) -> Tidied fails 
     let layer = joined_parts(pieces, l.most_joined(sum)?)?
     let s = l.solid
     match what {
-        .Plate | .Tool => {
+        .Plate => {
             let made = core(try added_up(layer)?.settled())?
-            l.stays(made, what == .Tool)?
+            l.stays(made)?
             l.tidied(made)?
         }
+        .Tool => l.tidied(core(try added_up(layer)?.settled())?)?
         .Around => {
             let made = l.without_crumbs(core(try cut(added_up(layer)?, s))?)
-            l.stays(made, false)?
+            l.stays(made)?
             l.tidied(made)?
         }
         .Wall => {
