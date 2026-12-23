@@ -6,7 +6,9 @@ const DEPTH_LOOKS: u64 = 24
 const GAP_ERROR: f64 = 0.05
 
 /// A body that moves on its own, as a part that prints in place has several
-struct Mover { label: str, id: str, solid: cad.Solid, track: Track, moves: bool, held: bool }
+///
+/// `modeled` is the body as the design has it, which names find. `solid` has another shape if the movement bends it
+struct Mover { label: str, id: str, modeled: cad.Solid, solid: cad.Solid, track: Track, moves: bool, held: bool }
 
 /// How far parts that `touches` names may reach into each other, in mm. Facets of round faces do that by a little
 const TOUCHING_DEPTH: f64 = 0.05
@@ -38,7 +40,7 @@ enum Resting {
     Refused(str)
 }
 
-fn Mover.is_named(b: Mover, name: PartName) -> bool { b.id == name.id && (if name.body is .Some(at) { b.solid.contains(at) } else { true }) }
+fn Mover.is_named(b: Mover, name: PartName) -> bool { b.id == name.id && (if name.body is .Some(at) { b.modeled.contains(at) } else { true }) }
 
 /// Every body on its own, standing still
 fn loose_bodies(pieces: [Piece]) -> Vec<Mover> {
@@ -49,7 +51,7 @@ fn loose_bodies(pieces: [Piece]) -> Vec<Mover> {
         for body in bodies {
             let at = body.bounds().center()
             let label = if bodies.len() == 1 { p.id.clone() } else { "${p.id} body ${out.len() - before + 1} around ${place_text(at)}" }
-            out.push(Mover { label, id: p.id.clone(), solid: body.clone(), track: .Moves([]), moves: false, held: false })
+            out.push(Mover { label, id: p.id.clone(), modeled: body.clone(), solid: body.clone(), track: .Moves([]), moves: false, held: false })
         }
     }
     out
@@ -70,6 +72,7 @@ fn movers_of(pieces: [Piece], m: Movement) -> Vec<Mover> {
             if f.name.body.is_some() == is_body && b.is_named(f.name) { b.track = f.track.clone(); b.moves = true }
         } }
         b.held = m.held.any({ n => b.is_named(n) })
+        for (name, shape) in m.bent { if b.is_named(name) { b.solid = shape.clone() } }
     }
     out
 }
@@ -315,15 +318,16 @@ fn Movement.unproven(m: Movement, kind: CheckKind, move names: Vec<str>, value: 
 /// No two parts meet, and `closest` is the smallest gap. Those that may touch were looked at after every `stride` mm
 fn Movement.passes(m: Movement, all: [Mover], closest: Option<cad.Approach>, stride: Option<f64>) -> Check {
     let slid = if stride is .Some(s) { "Those that `touches` names were looked at after every ${plain(s)} mm that they move, and reach no farther into each other than they may" } else { "" }
+    let bent = if m.bent.is_empty() { "" } else { ". ${std.text.join([b.0.told() for b in m.bent], " and ")} has the shape here that `bends` gives it" }
     let least: Option<f64> = if m.options.gap > 0.0 { .Some(m.options.gap) } else { .None }
     let .Some(near) = closest else {
-        return Check { kind: .Movement, outcome: .Passed, parts: [b.label.clone() for b in all], measured: .None, at_least: least, at_most: .None, unit: "mm", text: if slid == "" { "no part moves against another one in `${m.id}`" } else { "in `${m.id}`. $slid" } }
+        return Check { kind: .Movement, outcome: .Passed, parts: [b.label.clone() for b in all], measured: .None, at_least: least, at_most: .None, unit: "mm", text: if slid == "" { "no part moves against another one in `${m.id}`$bent" } else { "in `${m.id}`. $slid$bent" } }
     }
     let gap = settled(near.gap)
     Check {
         kind: .Movement, outcome: if gap < m.options.gap { .Failed } else { .Passed }, parts: [near.first.clone(), near.second.clone()],
         measured: .Some(gap), at_least: least, at_most: .None, unit: "mm",
-        text: "at ${m.drive.told(near.value)}, around ${place_text(near.place)}. No parts come closer to each other in `${m.id}`${if slid == "" { "" } else { ". $slid" }}",
+        text: "at ${m.drive.told(near.value)}, around ${place_text(near.place)}. No parts come closer to each other in `${m.id}`${if slid == "" { "" } else { ". $slid" }}$bent",
     }
 }
 

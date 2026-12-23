@@ -309,7 +309,7 @@ fn bottle() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
 To round the foot of a duct on a plate, join both with the passage open and `fillet` the edge between them.
 Where a wide oval leaves no room for the ball, [`blend`](fields.md#smooth-joins) the duct and the plate instead.
 
-Refused, each reporting the location in mm along the path: a bend tighter than the
+Refused, each reporting the location in mm along the path: a path that turns straight back (`TurnsBack`); a bend tighter than the
 outline is wide, along with the minimum working radius (`TightBend`); two corners too
 close together, or a stop too close to a corner (`ShortPiece`); a path that comes too close to
 itself (`MeetsItself`); and an outline without room for its wall, or with a neck the

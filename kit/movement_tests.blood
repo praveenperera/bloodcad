@@ -238,6 +238,56 @@ test "the bodies of a part that prints in one piece move against each other" {
     }
 }
 
+/// A block beside a slider that a spring arm stops. `bent` is the same arm folded out of its way
+fn catch_block(bent: bool) -> cad.Solid fails { cad.ShapeError } {
+    let block = walls((-20.0, 20.0), (0.0, 10.0), (0.0, 5.0))?
+    if !bent { return cad.union(block, walls((10.0, 12.0), (-4.0, 0.5), (0.0, 5.0))?)? }
+    cad.union(cad.union(block, walls((10.0, 12.0), (-2.0, 0.5), (0.0, 5.0))?)?, walls((11.5, 14.0), (-2.0, 0.0), (0.0, 5.0))?)?
+}
+
+test "a part bends out of the way for one movement, and keeps its volume" {
+    provide { std.tasks.PoolTasks } {
+        let design = Design.new(Printer.unmeasured())
+        let block = design.part("block", catch_block(false)?)?
+        let slider = design.part("slider", walls((-10.0, 0.0), (-13.0, -3.0), (0.0, 5.0))?)?
+        let sliding = design.movement("sliding", .Millimeters(0.0, 30.0))?
+        sliding.holds(block)?
+        sliding.holds(slider)?
+        sliding.moves(slider, [.Slide { along: cad.X_AXIS, ratio: 1.0 }])?
+        let bent = sliding.clone()
+        bent.bends(block, catch_block(true)?)?
+        // half of the arm is 20 mm3, and the bent half has as much. A shape without the arm lacks 40
+        let bare = sliding.clone()
+        bare.bends(block, walls((-20.0, 20.0), (0.0, 10.0), (0.0, 5.0))?)?
+        assert not_moving(design, bare).contains("gives block lacks 40 mm3 of it, and has 0 mm3 elsewhere")
+        // nor may a shape hide that something else is missing, or lie somewhere else
+        let knob = sliding.clone()
+        knob.bends(block, cad.cut(catch_block(true)?, walls((-20.0, -16.0), (0.0, 4.0), (2.0, 5.0))?)?)?
+        assert not_moving(design, knob).contains("gives block lacks 68 mm3 of it, and has 20 mm3 elsewhere")
+        let away = sliding.clone()
+        away.bends(block, catch_block(true)?.moved(cad.Affine.shift(cad.v3(0.0, 0.0, 50.0)))?)?
+        assert not_moving(design, away).contains("shares only 0 of its 2040 mm3")
+        let twice = bent.clone()
+        assert (try { twice.bends(block, catch_block(true)?)?; "" } catch { Error { reason, .. } => reason.clone(), _ => ? }) == "block bends in two ways"
+        // another point in the block is the same body, and so is the block without a point
+        let both = bent.clone()
+        both.bends(block.body_at(cad.v3(1.0, 5.0, 1.0)), catch_block(false)?)?
+        assert not_moving(design, both).contains("block and block at (1, 5, 1) are the same body, and it bends in two ways")
+        let split = sliding.clone()
+        split.bends(block, cad.union(catch_block(false)?, walls((40.0, 41.0), (0.0, 1.0), (0.0, 5.0))?)?)?
+        assert not_moving(design, split).contains("here 1 get that of 2")
+
+        let stopped = design.clone()
+        stopped.moves(sliding)?
+        // the arm reaches 1 mm into the way of the slider, whose front starts 10 mm in front of it
+        let met = of_kind(checks_of(stopped)?, .Movement)[0].clone()
+        assert met.outcome == .Failed && met.text.contains("They first meet at 10.0 mm")
+        design.moves(bent)?
+        let free = of_kind(checks_of(design)?, .Movement)[0].clone()
+        assert free.outcome == .Passed && free.measured == .Some(1.0) && free.text.ends_with("block has the shape here that `bends` gives it")
+    }
+}
+
 test "a movement that says too little or the wrong things is refused" {
     let (design, sweep, parts) = sweeper(8.0, .{})?
     assert not_moving(design, sweep).contains("with `holds`")

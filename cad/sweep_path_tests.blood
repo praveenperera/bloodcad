@@ -47,7 +47,7 @@ test "sweeps refuse tight bends, paths that turn back and open seams" {
     let wide = Profile.new(Loop.circle(3.0)?)?
     let tight = Wire.arc_through(ORIGIN, v3(1.0, 1.0, 0.0), v3(0.0, 2.0, 0.0))?
     assert declined(try sweep(wide, tight)) is .Some(.TightBend { .. })
-    assert declined(try sweep(wide, Wire.lines([ORIGIN, v3(9.0, 0.0, 0.0), v3(1.0, 0.0, 0.0)])?)) == .Some(.BadPath)
+    assert declined(try sweep(wide, Wire.lines([ORIGIN, v3(9.0, 0.0, 0.0), v3(1.0, 0.0, 0.0)])?)) == .Some(.TurnsBack { along: 9.0 })
     let ring = Wire.lines([ORIGIN, v3(20.0, 0.0, 0.0), v3(0.0, 20.0, 0.0), ORIGIN])?
     let bar = Profile.new(Loop.rectangle(2.0, 1.0)?)?
     assert declined(try sweep(bar, ring, .{ twist: .Total(90.0) })) == .Some(.BadAngle)

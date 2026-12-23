@@ -25,6 +25,7 @@ fn case() -> cad.Joint fails { cad.ShapeError, cad.JointError, cad.MotionError, 
 | `flat_hinge` | Two flat bars that turn beside each other, in one print. The pin is widest halfway up, and its socket is open for the other bar | Flat, at the angle `at` |
 | `snap_fit` | A beam with a hook, and a housing with a ledge | On their sides, so that layers run along the beam |
 | `snap_tongue` | A tongue with a hook for your own plate, and its window for your own wall | As your part does. The hook hangs over a little, and the top of the window is a bridge |
+| `snap_latch` | A spring arm in front of a box, whose nose holds a flat lid shut. It is made to be opened often | Beside your wall. It bends sideways, along its layers. The nose hangs over by less than 1 mm |
 | `snap_ring` | A plug with a bead, and a cap with a groove | Upright, the cap with its opening up |
 | `dovetail` | A rail and a slider that stops at one end | Flat, the slider with its slot up |
 | `bolt_latch` | A bolt that slides in its housing, printed in place, and a keeper | Flat |
@@ -54,6 +55,8 @@ fn case() -> cad.Joint fails { cad.ShapeError, cad.JointError, cad.MotionError, 
 - A `Pocket` also provides a `cutter` to cut that pocket into your own part
 - A `SnapTongue` has a `tongue` to add and a `window` to cut. Its `joint` is a small sample of both, to check or to
   print as a trial. Leave as much room behind the tongue as `swing` says
+- A `SnapLatch` has an `arm` for the front wall of your box. `joint.with_latch(latch, place)` adds it to a hinge, and
+  `pulled` returns the first half with the arm held open
 - Next to a bearing, the shaft bore has width `hole`. With `closed`, the shaft ends in the bearing and
   that side keeps a wall
 
@@ -61,7 +64,8 @@ fn case() -> cad.Joint fails { cad.ShapeError, cad.JointError, cad.MotionError, 
 
 `Joint.check` verifies the halves using the [motion](mechanisms.md#motion) checker. It
 proves that they assemble, keep their clearance across the full range of motion, and
-hold in every direction of `holds`. Call it again after joining your own
+hold in every direction of `holds`. With a latch, the lid moves while the arm is pulled out, and has to stay shut
+once the arm is at rest, also after it has slid back as far as the hinge lets it. Call it again after joining your own
 parts. It takes about a second in a release build and several seconds in a debug build. Round
 halves check one facet of rotation on their own, and the full range once you attach parts to them; that takes
 3 seconds for a 20 mm ring and up to 30 seconds for a 200 mm ring in a release build. A screw lid
@@ -74,6 +78,7 @@ Functions refuse unworkable dimensions, naming the parameter in the error:
   would fuse
 - Halves engaging by less than 0.3 mm, which would slip apart
 - A part that bends or stretches beyond its allowed strain
+- A latch that takes less than `least_force` or more than `most_force` to open, 1 and 10 N by default
 
 ## Clearance
 
@@ -94,6 +99,7 @@ reduces strain.
 | --- | --- |
 | `snap_fit` | A uniform straight beam: 1.5 x thickness x deflection / (length x length) |
 | `snap_tongue` | The same, for the length from its foot to the hook |
+| `snap_latch` | The same, for the length from the wall to the nose |
 | `snap_ring` | The cap rim stretches around a rigid plug: bead / radius |
 | `ball_joint` | Each finger bends as a beam; its curvature counts as thickness, so real fingers experience less |
 
@@ -176,6 +182,56 @@ fn click_box() -> (cad.Solid, cad.Solid) fails { cad.ShapeError, cad.JointError,
     (shell, plate)
 }
 ```
+
+### `snap_latch`
+
+```blood
+/// A flat box that prints in one piece with its lid. The latch opens with a finger, over and over
+fn card_box() -> cad.Joint fails { cad.ShapeError, cad.PlacementError, cad.JointError, cad.MotionError, cad.JointFault } {
+    // the lid turns over onto the box, so the axis is halfway up: the shut box is as high as the barrel, 2 x (8 / 2 + 2.2) mm
+    let j = cad.print_in_place_hinge(cad.HingeSpec { length: 92.0, pin: 8.0, wall: 2.2, leaf: 12.0, thickness: 2.0, knuckles: 5, clearance: 0.3 })?
+    // the rim ends 0.3 mm below the shut lid, and the front wall is at y = -69
+    let tray = cad.cut(cad.box(92.0, 61.0, 10.1, .Corner(cad.v3(0.0, -69.0, 0.0)))?, cad.box(88.0, 57.0, 10.0, .Corner(cad.v3(2.0, -67.0, 2.0)))?)?
+    let lid = cad.box(92.0, 61.0, 2.0, .Corner(cad.v3(0.0, 8.0, 0.0)))?
+    // both numbers of the filament come from its data sheet: the strain that it takes each time, and its stiffness in MPa
+    let latch = cad.snap_latch(cad.SnapLatchSpec { length: 26.0, thickness: 1.6, height: 12.4, lid: 2.0, grip: 0.9, allowed_strain: 0.02, modulus: 2400.0 })?
+    let whole = j.join_first(tray)?.join_second(lid)?.with_latch(latch, cad.Placement.new(cad.Affine.shift(cad.v3(17.0, -69.0, 0.0)))?)?
+    // the lid opens with the arm pulled out, and stays shut with the arm at rest
+    whole.check()?
+    whole
+}
+```
+
+This is a latch for a lid on a hinge. It suits any flat lid, whether it prints in one piece with the box or beside it. The arm
+stands on the bed in front of the wall, so its layers run along it and take the bend. The lid pushes the nose aside as
+it comes down. To open it, put a finger behind the tab and pull it away from the box. `models/cardbox` is this box
+as a model with sizes to choose.
+
+`latch.force` is what the finger pulls with right at the nose, 2.2 N here, and `latch.tab_force` at the end of the tab, 1.2 N.
+`latch.joint.strain` is how much the arm stretches, 0.4 percent.
+`latch.hold` tells how hard the lid may push up from inside before the arm twists away, about 25 N. Compare it with what is in the
+box: 200 g push with 2 N as they turn upside down, and with 20 N in a jolt of 10 g.
+
+| To change | Do this |
+| --- | --- |
+| `TooMuchStrain`: the arm would break | A longer or thinner arm |
+| `WrongForce` above `most`, or it is hard to open | A longer arm. Twice the length takes an eighth of the force |
+| `WrongForce` below `least`, or it opens in a bag | A thicker or shorter arm, or a shorter `tab`. Twice the thickness takes eight times the force to open |
+| `JointFault.Unlatched` from `check`: the lid lifts | `height` is the top of the shut lid above the bed, and the edge of the lid ends flush with the front wall. The hinge lets the lid slide back a little, and 0.3 mm of the grip have to be left then. A smaller `clearance` of the hinge helps |
+| `JointFault.ArmLoose` from `check` | The foot needs a wall behind it. It goes on for 2 thicknesses from the start of the arm toward -x, so keep that far from a corner of the box |
+| `JointFault.ArmBlocked` from `check` | Your own part or another latch is in the way of the arm or one with it, such as a base plate that is wider than the box. Leave a slot of 0.4 mm around the arm, and `latch.swing` in front of its tab |
+
+```blood
+/// The same latch at twice the thickness, which is refused with `WrongForce`: a finger would have to pull with 17.6 N
+fn stiff_latch() -> cad.SnapLatch fails { cad.ShapeError, cad.JointError } {
+    cad.snap_latch(cad.SnapLatchSpec { length: 26.0, thickness: 3.2, height: 12.4, lid: 2.0, grip: 0.9, allowed_strain: 0.02, modulus: 2400.0 })?
+}
+```
+
+The level part of the nose prints without support, but `kit` warns about its overhang. `most_reach: .Some(1.0)` for that part answers it.
+For an arm that is used every day, stay below half of the strain that the data sheet allows. To print in one piece with a flat
+lid, the barrel of the hinge is as wide as the shut box is high. For a box deeper than about 25 mm, print the lid beside it instead, on a
+hinge of your own.
 
 ### `snap_ring`
 
@@ -371,7 +427,9 @@ For a flat cut through a thick part, with pins, see `design.split` in [models.md
 - Only glue or screws hold the pieces of `split_lap` together
 - A `snap_tongue` prints upright, with its layers across it, and breaks more easily than a `snap_fit` that lies on its side.
   Give it less strain than the data sheet allows
-- No joint here is a latch for a hinged lid that is opened often. On a lid that prints flat, a `snap_tongue` stands up, with its layers across the bend
+- For a hinged lid that is opened often, use a `snap_latch`. On a lid that prints flat, a `snap_tongue` stands up, with its layers across the bend
+- Nothing stops the arm of a `snap_latch` when a finger pulls it farther than it has to go. At twice the way, the strain doubles too.
+  Its force and hold are estimates for a stiff wall, and for an arm that is longer than it is high
 - Nothing constrains a `snap_fit` along its width; use two, or add a guide
 - Only friction keeps a `bolt_latch` closed, or a `bayonet` or `screw_lid` locked
 - `screw_lid` chooses its own thread profile and lid dimensions. When a request specifies them, build both
