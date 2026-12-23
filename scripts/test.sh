@@ -7,13 +7,14 @@ cd "$(dirname "$0")/.."
 
 node=verify/node_modules/.bin/node
 compiler() { blood check && blood lint; }
-markers() { ! grep -rnE "^(<{7}|\|{7}|>{7})( |$)" --exclude-dir=node_modules README.md docs scripts cad check print stress examples verify workspace.blood; }
+markers() { ! grep -rnE "^(<{7}|\|{7}|>{7})( |$)" --exclude-dir=node_modules README.md docs scripts cad check print kit models stress examples verify workspace.blood; }
 units() { blood test; }
 programs() { blood build bassinet.main --dev -o build/bassinet && blood build check.main --release -o build/check; }
 print_programs() { blood build print_example.main --dev -o build/print-example && blood build pack.main --dev -o build/pack; }
 build_cases() { ./scripts/build-cases.sh; }
 package_outside() { ./scripts/test-outside.sh; }
 print_files() { ./scripts/test-print.sh; }
+kit_starter() { ./scripts/test-kit.sh; }
 # checks the files of one bassinet with code that does not use the library
 bassinet() {
   ./build/bassinet "out/bassinet-$1" --rim-width "$1" && ./build/check parts "out/bassinet-$1" &&
@@ -40,13 +41,13 @@ run compiler build_cases programs print_programs
 # only checks without the compiler run beside the tests, and at most three of them, because other
 # work may share the machine
 run units markers &
-run bassinet_170 bassinet_brepjs types &
+run bassinet_170 bassinet_brepjs types kit_starter &
 run bassinet_160 print_files cases &
 run package_outside ledger faults &
 wait
 
 failed=
-for check in compiler build_cases programs print_programs units markers package_outside print_files bassinet_160 bassinet_170 bassinet_brepjs types cases ledger faults; do
+for check in compiler build_cases programs print_programs units markers package_outside print_files kit_starter bassinet_160 bassinet_170 bassinet_brepjs types cases ledger faults; do
   echo "== $check"
   cat "out/test/$check.log" 2>/dev/null || echo "did not run"
   [ -e "out/test/$check.passed" ] || failed="$failed $check"

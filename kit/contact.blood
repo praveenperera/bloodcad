@@ -19,7 +19,7 @@ fn meeting(a: cad.Solid, b: cad.Solid) -> Meeting fails { cad.ShapeError } {
         if way.len() == 0.0 { continue }
         if cad.fit(a, b.moved(cad.Affine.shift(way.unit().times(TOUCH)))?) is .Apart(_) { return .Apart(0.0) }
     } } }
-    let shared = cad.intersect(a, b) catch { _ => return .Stuck }
+    let .Some(shared) = (try cad.intersect(a, b)).ok() else { return .Stuck }
     .Shares { volume: shared.volume(), inside: shared.bounds() }
 }
 

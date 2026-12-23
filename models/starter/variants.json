@@ -1,0 +1,7 @@
+{
+  "dimensions": { "gap": 0.25 },
+  "variants": {
+    "small": { "width": 40, "depth": 30 },
+    "large": { "width": 120, "depth": 80, "wall": "2.5 mm" }
+  }
+}

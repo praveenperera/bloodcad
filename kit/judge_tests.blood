@@ -1,0 +1,218 @@
+namespace kit
+
+fn block(x: f64, y: f64, z: f64, at: cad.V3) -> cad.Solid fails { cad.ShapeError } { cad.box(x, y, z, .Center(at))? }
+
+/// Every check of a design, whether it passed or not
+fn checks_of(d: Design) -> Vec<Check> needs { std.tasks.Tasks } fails { Error, cad.ShapeError } {
+    match d.judge("sample")? {
+        .Good { checks, .. } => {
+            assert !checks.any { c => c.outcome == .Failed }
+            checks.clone()
+        }
+        .Bad { checks } => {
+            assert checks.any { c => c.outcome == .Failed }
+            checks.clone()
+        }
+    }
+}
+/// The checks that did not pass
+fn found(d: Design) -> Vec<Check> needs { std.tasks.Tasks } fails { Error, cad.ShapeError } { [c.clone() for c in checks_of(d)? if c.outcome != .Passed] }
+/// The only check of one part that did not pass
+fn fault(solid: cad.Solid, options: PartOptions) -> Check needs { std.tasks.Tasks } fails { Error, cad.ShapeError } {
+    let d = Design.new()
+    let _ = d.part("thing", solid, options)?
+    let all = found(d)?
+    assert all.len() == 1 && all[0].parts == ["thing"]
+    all[0].clone()
+}
+fn is_fault(c: Check, kind: CheckKind, outcome: Outcome, measured: f64) -> bool {
+    c.kind == kind && c.outcome == outcome && ((c.measured ?? std.f64.NAN) - measured).abs() < 1e-6
+}
+
+/// A block and a second one beside it, `gap` apart in the finished object. Below zero, they overlap
+fn pair(gap: f64) -> (Design, PartName, PartName) fails { Error, cad.ShapeError } {
+    let d = Design.new()
+    let a = d.part("left", block(10.0, 10.0, 10.0, cad.v3(0.0, 0.0, 5.0))?)?
+    let b = d.part("right", block(10.0, 10.0, 10.0, cad.v3(10.0 + gap, 0.0, 5.0))?)?
+    (d, a, b)
+}
+
+test "each fault of a single part is found with its measured value" {
+    provide { std.tasks.PoolTasks } {
+        let cube = block(10.0, 10.0, 10.0, cad.ORIGIN)?
+        let low = block(20.0, 20.0, 20.0, cad.ORIGIN)?
+
+        // two bodies, once by mistake and once wanted
+        let two = cad.union(cube, block(10.0, 10.0, 10.0, cad.v3(30.0, 0.0, 0.0))?)?
+        assert is_fault(fault(two, .{})?, .Bodies, .Failed, 2.0)
+        let d = Design.new()
+        let _ = d.part("two", two, .{ bodies: 2 })?
+        assert found(d)?.is_empty()
+
+        // a sealed hollow only warns, and its ceiling hangs over
+        let hollow = Design.new()
+        let _ = hollow.part("shell", cad.cut(low, cube)?)?
+        let all = found(hollow)?
+        assert all.len() == 2 && is_fault(all[0], .Hollows, .Warned, 1.0) && is_fault(all[1], .Overhang, .Warned, 100.0)
+
+        // 300 mm wide, so 22 mm hang over each side. 300 mm high, so 44 mm are over the top
+        assert is_fault(fault(block(300.0, 10.0, 10.0, cad.ORIGIN)?, .{})?, .Bed, .Failed, 22.0)
+        assert is_fault(fault(block(10.0, 10.0, 300.0, cad.ORIGIN)?, .{})?, .Bed, .Failed, 44.0)
+        assert is_fault(fault(cube, .{ spot: .Some(cad.v2(0.0, -125.0)) })?, .Bed, .Failed, 2.0)
+
+        // stands on 2 x 2 mm
+        assert is_fault(fault(block(2.0, 2.0, 5.0, cad.ORIGIN)?, .{})?, .Contact, .Failed, 4.0)
+        let small = Design.new()
+        let _ = small.part("pin", block(2.0, 2.0, 5.0, cad.ORIGIN)?, .{ least_contact: 4.0 })?
+        assert found(small)?.is_empty()
+
+        // a wide head on a narrow foot, right way up and upside down
+        let mushroom = cad.union(block(10.0, 10.0, 10.0, cad.v3(0.0, 0.0, 5.0))?, block(20.0, 20.0, 5.0, cad.v3(0.0, 0.0, 11.0))?)?
+        assert is_fault(fault(mushroom, .{})?, .Overhang, .Warned, 300.0)
+        assert is_fault(fault(mushroom, .{ most_overhang: .Some(299.0) })?, .Overhang, .Failed, 300.0)
+        let turned = Design.new()
+        let _ = turned.part("mushroom", mushroom, .{ print: cad.Affine.turn_x(180.0) })?
+        assert found(turned)?.is_empty()
+    }
+}
+
+/// Two blocks in one solid that no Boolean has joined, the second one moved
+fn loose_pair(by: cad.V3) -> cad.Solid fails { cad.ShapeError } {
+    let one = block(10.0, 10.0, 10.0, cad.ORIGIN)?
+    let points = one.points().to_vec()
+    let corners = one.corners().to_vec()
+    for p in one.points() { points.push(p.plus(by)) }
+    for c in one.corners() { corners.push(c + one.points().len()) }
+    cad.Mesh.new(points, corners)?.to_solid()?
+}
+
+test "surfaces that cross or touch are found in the triangles of the file" {
+    provide { std.tasks.PoolTasks } {
+        let d = Design.new()
+        let _ = d.part("crossed", loose_pair(cad.v3(3.0, 4.0, 5.0))?, .{ bodies: 2 })?
+        let crossed = [c.clone() for c in checks_of(d)? if c.kind == .Crossing]
+        assert crossed.len() == 1 && crossed[0].outcome == .Failed && (crossed[0].measured ?? 0.0) >= 1.0
+
+        // along one edge, where a file has four triangles
+        let d = Design.new()
+        let _ = d.part("touching", loose_pair(cad.v3(10.0, 10.0, 0.0))?, .{ bodies: 2 })?
+        let all = found(d)?
+        assert all.len() == 1 && all[0].kind == .Closed && all[0].outcome == .Failed && all[0].measured.is_none()
+        assert all[0].text.contains("joins 4 triangles in place of 2")
+    }
+}
+
+test "parts of the finished object may touch, but not overlap by 0.05 mm" {
+    provide { std.tasks.PoolTasks } {
+        assert found(pair(0.0)?.0)?.is_empty()
+        assert found(pair(0.05)?.0)?.is_empty()
+        let all = found(pair(-0.05)?.0)?
+        assert all.len() == 1 && all[0].parts == ["left", "right"]
+        assert is_fault(all[0], .Overlap, .Failed, 5.0)
+        assert all[0].text.contains("inside 0.05 x 10 x 10 mm around (4.975, 0, 5)")
+
+        // a peg that fills its hole touches on every side, and nothing proves that it is not too large
+        let d = Design.new()
+        let hole = cad.cut(block(20.0, 20.0, 10.0, cad.ORIGIN)?, block(8.0, 8.0, 12.0, cad.ORIGIN)?)?
+        let _ = d.part("ring", hole)?
+        let _ = d.part("peg", block(8.0, 8.0, 10.0, cad.ORIGIN)?)?
+        let all = found(d)?
+        assert all.len() == 1 && all[0].kind == .Overlap && all[0].outcome == .Failed && all[0].measured.is_none()
+    }
+}
+
+test "a clearance is measured against the wanted one" {
+    provide { std.tasks.PoolTasks } {
+        let (d, a, b) = pair(0.2)?
+        d.clearance(a, b, 0.2)?
+        let good = [c.clone() for c in checks_of(d)? if c.kind == .Clearance]
+        assert is_fault(good[0], .Clearance, .Passed, 0.2)
+        // 0.05 mm too tight and 0.05 mm too loose
+        for wanted in [0.25f64, 0.15] {
+            let (d, a, b) = pair(0.2)?
+            d.clearance(a, b, wanted)?
+            let all = found(d)?
+            assert all.len() == 1 && is_fault(all[0], .Clearance, .Failed, 0.2)
+            assert ((all[0].at_least ?? 0.0) - wanted + 0.02).abs() < 1e-9 && ((all[0].at_most ?? 0.0) - wanted - 0.02).abs() < 1e-9
+        }
+        // parts that rest on each other have no gap until one is pulled away
+        let (d, a, b) = pair(0.0)?
+        d.clearance(a, b, 0.2)?
+        assert is_fault(found(d)?[0], .Clearance, .Failed, 0.0) && found(d)?[0].text.contains("give `pull`")
+        let (d, a, b) = pair(0.0)?
+        d.clearance(a, b, 0.2, .{ pull: cad.v3(0.2, 0.0, 0.0) })?
+        assert found(d)?.is_empty()
+        // an overlap has no clearance
+        let (d, a, b) = pair(-0.05)?
+        d.clearance(a, b, 0.2)?
+        let all = found(d)?
+        assert all.len() == 2 && all[0].kind == .Overlap && all[1].kind == .Clearance && ((all[1].measured ?? 0.0) - 5.0).abs() < 1e-6
+    }
+}
+
+test "parts on one plate need room between them" {
+    provide { std.tasks.PoolTasks } {
+        let cube = block(10.0, 10.0, 10.0, cad.ORIGIN)?
+        // 0.5 mm warns, contact and overlap fail
+        for (x, outcome, measured) in [(10.5f64, Outcome.Warned, 0.5f64), (10.0, .Failed, 0.0), (9.0, .Failed, 100.0)] {
+            let d = Design.new()
+            let _ = d.part("a", cube, .{ spot: .Some(cad.v2(0.0, 0.0)) })?
+            let _ = d.part("b", cube, .{ spot: .Some(cad.v2(x, 0.0)), place: cad.Affine.shift(cad.v3(50.0, 0.0, 0.0)) })?
+            let all = found(d)?
+            assert all.len() == 1 && is_fault(all[0], .PlateGap, outcome, measured)
+        }
+        // twenty blocks do not fit side by side, so they take rows
+        let many = Design.new()
+        for i in 0..20u64 { let _ = many.part("block-$i", block(40.0, 30.0, 5.0, cad.v3(50.0 * i.to_f64(), 7.0, 3.0))?)? }
+        assert found(many)?.is_empty()
+        let spots = arrange(many.plates()?[0], Bed.standard())
+        // five to a row with 5 mm between, 220 mm wide and four rows of 30 mm. Block 0 has its middle at (0, 7)
+        assert (spots[0].x + 90.0).abs() < 1e-9 && (spots[0].y - 52.5 + 7.0).abs() < 1e-9
+        assert (spots[19].x - 90.0 + 950.0).abs() < 1e-9 && (spots[19].y + 52.5 + 7.0).abs() < 1e-9
+    }
+}
+
+test "poses take a part from how it was modeled to the bed and to its place" {
+    let d = Design.new()
+    let place = cad.Affine.turn_z(90.0).then(cad.Affine.shift(cad.v3(5.0, 6.0, 7.0)))
+    // 10 x 20 x 30 mm with its lowest corner at (1, 2, 3), turned onto its side
+    let _ = d.part("bar", cad.box(10.0, 20.0, 30.0, .Corner(cad.v3(1.0, 2.0, 3.0)))?, .{ print: cad.Affine.turn_x(90.0), place })?
+    let p = d.pieces[0]
+    let size = p.lying.bounds().size()
+    assert size.x == 10.0 && size.y == 30.0 && size.z == 20.0 && p.lying.bounds().low.z == 0.0
+    for i in 0..p.lying.points().len() {
+        let q = p.lying.points()[i]
+        let went = p.assemble.apply(print.Point { x: q.x, y: q.y, z: q.z })
+        let want = p.placed.points()[i]
+        assert (went.x - want.x).abs() < 1e-9 && (went.y - want.y).abs() < 1e-9 && (went.z - want.z).abs() < 1e-9
+    }
+}
+
+fn refused(d: Design, id: str, solid: cad.Solid, options: PartOptions) -> bool fails { cad.ShapeError } {
+    let copy = d.clone()
+    try {
+        let _ = copy.part(id, solid, options)?
+        false
+    } catch {
+        Error { kind, .. } => kind == .BadModel
+        _ => ?
+    }
+}
+
+test "a design refuses parts and gaps that make no sense" {
+    let (d, a, b) = pair(1.0)?
+    let cube = block(10.0, 10.0, 10.0, cad.ORIGIN)?
+    assert !refused(d, "third", cube, .{})?
+    assert refused(d, "left", cube, .{})? && refused(d, "Third", cube, .{})?
+    assert refused(d, "third", cube, .{ plate: 0 })? && refused(d, "third", cube, .{ plate: 37 })?
+    assert refused(d, "third", cube, .{ bodies: 0 })? && refused(d, "third", cube, .{ least_contact: std.f64.NAN })?
+    assert refused(d, "third", cube, .{ place: cad.Affine.scale(1.0, 1.0, 2.0) })?
+    assert refused(d, "third", cube, .{ print: cad.Affine.scale(-1.0, 1.0, 1.0) })?
+    for (first, second, gap) in [(a.clone(), a.clone(), 1.0f64), (a.clone(), b.clone(), 0.0), (a.clone(), b.clone(), 0.01), (a.clone(), b.clone(), std.f64.NAN)] {
+        assert (try d.clearance(first, second, gap)).is_err()
+    }
+    // plate 2 is missing
+    let _ = d.part("third", cube, .{ plate: 3 })?
+    assert (try d.plates()).is_err()
+    assert (try Bed.new(256.0, 0.0, 256.0)).is_err()
+}

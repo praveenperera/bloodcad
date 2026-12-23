@@ -71,7 +71,7 @@ fn report_json(id: str, all: [Made]) -> str {
     "${std.json.encode_pretty(file)}\n"
 }
 
-fn rounded(x: Option<f64>) -> Option<f64> { if x is .Some(x) { .Some(tidy(x)) } else { .None } }
+fn rounded(x: Option<f64>) -> Option<f64> { if x is .Some(measured) { .Some(tidy(measured)) } else { .None } }
 
 fn Made.entry(m: Made) -> MadeEntry {
     let dimensions: Vec<ValueEntry> = []
@@ -108,9 +108,16 @@ fn Check.line(c: Check) -> str {
     "  $mark ${c.kind.name()} ${std.text.join(c.parts, ", ")}:$measured$limit${if c.outcome == .Passed { "" } else { " ${c.text}" }}\n"
 }
 
+/// The parts, the gaps, and what is wrong. `--json` has every check
 fn Made.text(m: Made, id: str) -> str {
     let out = if m.variant is .Some(name) { "$id, variant $name\n" } else { "$id\n" }
     for p in m.parts { out.push("  part ${p.id}: ${plain(p.size.x)} x ${plain(p.size.y)} x ${plain(p.size.z)} mm, ${std.text.fmt_f64_fixed(p.volume, 1)} mm3, plate ${p.plate}\n") }
-    for c in m.checks() { out.push(c.line()) }
+    let passed: u64 = 0
+    for c in m.checks() {
+        if c.outcome == .Passed { passed += 1 }
+        // a gap that somebody asked for is worth reading also when it is right
+        if c.outcome != .Passed || c.kind == .Clearance { out.push(c.line()) }
+    }
+    out.push("  $passed of ${m.checks().len()} checks passed\n")
     out
 }

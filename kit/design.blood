@@ -53,7 +53,7 @@ struct Piece {
 }
 
 /// How far a measured clearance may be off, and how to measure it
-pub struct ClearanceOptions {
+@derive(Copy) pub struct ClearanceOptions {
     /// The largest difference between the wanted and the measured gap. Facets of curves take up to 0.02 mm
     pub within: f64 = 0.02
     /// Moves the second part before measuring. Without this, the gap between parts that rest on each other is

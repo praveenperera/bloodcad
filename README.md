@@ -49,6 +49,23 @@ A `cad.Solid` is always closed. A step that cannot give one fails with a kind of
 error, such as `EdgeTooLarge` for a chamfer that does not fit. Whether triangles
 pass through each other is not proven, so check the file as shown below.
 
+## Make a printable model
+
+The package `kit` joins everything. A model declares its dimensions with ranges and names its parts, and gets
+one command that builds, checks and exports. To start from a box with a lid:
+
+```sh
+. scripts/env.sh
+cp -r models/starter models/mybox
+sed -i 's/starter/mybox/g' models/mybox/*.blood
+mkdir -p build
+blood build mybox.main --dev -o build/mybox
+build/mybox export width=80 --out out/mybox
+```
+
+No file is written unless every part is closed, lies on the bed, overlaps no other part and has the clearance
+that the model asks for. See [docs/models.md](docs/models.md).
+
 ## Print
 
 The package `print` writes named parts as 3MF files: one project with every plate
@@ -82,9 +99,14 @@ depend on `cad` by path. `examples/bracket/package.blood` shows the dependency.
 | --- | --- |
 | `cad/` | The library |
 | `check/` | Checks and compares STL files, with code of its own |
+| `print/` | Writes named parts as 3MF files |
+| `kit/` | Dimensions, parts and checks of a model behind one command |
+| `models/starter/` | A box with a lid, to copy for a new model |
 | `stress/` | Tries the Booleans on random hard shapes, and gears of many sizes |
 | `examples/bracket/` | The part above |
 | `examples/bassinet/` | A doll bassinet on two leg frames, with checked fits |
+| `docs/models.md` | How to make a model |
+| `docs/printing.md` | The printable files |
 | `docs/design.md` | How the library is built, for contributors |
 | `docs/mechanisms.md` | Assemblies, mates and gears, with an example |
 | `docs/kernel.md` | How far to trust the kernel: evidence, limits and speed |

@@ -26,6 +26,10 @@ A change to a core file is small, only adds, and gets its own commit.
 not hide in the other. `stress/` tries the Booleans on random hard cases and the
 gears at many sizes.
 
+`kit/` joins `cad`, `check` and `print` behind one command, as [models.md](models.md) says. It has no geometry of its
+own. `cad` knows nothing about it. Everything that `export` writes comes from `files` in `kit/run.blood`, which is
+also the place for more kinds of files, such as pictures.
+
 All files of the package share one namespace. Start the names of free helper
 functions and constants with the area's word, or make them methods of a type
 that the area owns. Two areas that both add `fn trim(...)` will not merge.

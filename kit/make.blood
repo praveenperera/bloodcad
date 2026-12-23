@@ -67,11 +67,8 @@ fn shaped<M: Model>(declared: Declared, values: Map<str, Value>) -> Design fails
             for s in changed {
                 let others = values.clone()
                 others.insert(s.name.clone(), s.range.default())
-                let builds = try {
-                    let _ = declared.fill<M>(others)?.build()?
-                    true
-                } catch { _ => false }
-                if builds { blamed.push("${s.name} at its default, ${s.range.show(s.range.default())}") }
+                let works: Option<Design> = try declared.fill<M>(others)?.build()
+                if works.is_some() { blamed.push("${s.name} at its default, ${s.range.show(s.range.default())}") }
             }
             let hint = if !blamed.is_empty() { "It works with ${std.text.join(blamed, ", or with ")}" }
                 else if changed.is_empty() { "All dimensions have their defaults, so the model is wrong" }
@@ -81,4 +78,4 @@ fn shaped<M: Model>(declared: Declared, values: Map<str, Value>) -> Design fails
     }
 }
 
-fn why(e: cad.ShapeError) -> str { "cad.ShapeError.$e" }
+fn why(e: cad.ShapeError) -> str { "cad.$e" }

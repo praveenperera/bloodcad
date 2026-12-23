@@ -41,14 +41,14 @@ fails { Error, Problems, std.sys.IoError } {
     let all: Vec<Made> = []
     // every variant is built and checked before the first file is written
     for choice in declared.choices(M.id(), values, sheet)? { all.push(make_choice<M>(declared, choice) catch { Error { kind, subject, reason } => fail in_variant(Error { kind, subject, reason }, choice.variant) }) }
-    if json { std.sys.Stdio.write_out(report_json(M.id(), all))? } else { for m in all { std.sys.Stdio.write_out(m.text(M.id()))? } }
-    if all.any({ m => !m.passed() }) {
+    if !json { for m in all { std.sys.Stdio.write_out(m.text(M.id()))? } }
+    let good = !all.any { m => !m.passed() }
+    if !good {
         std.sys.Stdio.eprintln(if folder.is_some() { "failed, so no file was written" } else { "failed" })
-        return 1
-    }
-    let .Some(folder) = folder else { return 0 }
-    export(M.id(), all, folder)?
-    0
+    } else if folder is .Some(folder) { export(M.id(), all, folder)? }
+    // last, since a refusal to write is a report of its own, and a reader expects only one
+    if json { std.sys.Stdio.write_out(report_json(M.id(), all))? }
+    if good { 0 } else { 1 }
 }
 
 fn in_variant(e: Error, variant: Option<str>) -> Error {
