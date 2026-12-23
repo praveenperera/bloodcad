@@ -97,9 +97,10 @@ priv fn Project.push_plate(p: Project, plate: Plate, middle: Pose, mut count: u6
     for part in plate.parts {
         let alone = part.bodies.len() == 1
         let first = count + 1
+        let around: Option<Box3> = if alone { .None } else { .Some(box_of(placed_corners(part, STILL))) }
         for body in part.bodies {
             count += 1
-            p.push_mesh(mut model, count, if alone { part.id.text } else { body.id.text }, body)
+            p.push_mesh(mut model, count, if alone { part.id.text } else { body.id.text }, body, around)
         }
         if !alone {
             count += 1
@@ -132,7 +133,7 @@ priv fn Project.assembly_file(p: Project) -> File fails { Error } {
             for body in part.bodies {
                 count += 1
                 let name = if part.bodies.len() == 1 { "${part.id.text}" } else { "${part.id.text}-${body.id.text}" }
-                p.push_mesh(mut model, count, name, body)
+                p.push_mesh(mut model, count, name, body, .None)
                 push_component(mut components, count, part.in_assembly)
                 push_body_name(mut part_names, count, name, slot_mark("   ", body))
             }
@@ -199,11 +200,16 @@ priv fn push_component(mut out: std.bytes.Bytes, object: u64, pose: Pose) {
     out.push_str("    <component objectid=\"$object\" transform=\"${transform(pose)}\"/>\n")
 }
 priv fn close_group(mut out: std.bytes.Bytes) { out.push_str("   </components>\n  </object>\n") }
-priv fn Project.push_mesh(p: Project, mut out: std.bytes.Bytes, number: u64, id: str, body: Body) {
+/// OrcaSlicer keeps the middle of each body in place when it reloads a changed file. `around` is the box of
+/// all bodies of the part. Its corners go in as points without a triangle, so that the bodies have one
+/// middle and stay together
+priv fn Project.push_mesh(p: Project, mut out: std.bytes.Bytes, number: u64, id: str, body: Body, around: Option<Box3>) {
     // ids have no characters that XML would need to escape
     out.push_str("  <object id=\"$number\" type=\"model\" name=\"$id\"${p.material_mark(body)}>\n   <mesh>\n    <vertices>\n")
     let line = ""
-    for at in body.mesh.points {
+    let points = body.mesh.points.clone()
+    if around is .Some(b) { for corner in [b.low, b.high] { points.push(corner) } }
+    for at in points {
         line.clear()
         line.push("     <vertex x=\"")
         std.text.push_f32_shortest(mut line, at.x.to_f32())

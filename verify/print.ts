@@ -36,6 +36,7 @@ const corners = (mesh: Mesh) => mesh.triangles.map((t) => t.map((i) => mesh.poin
 const near = (a: number, b: number) => Math.abs(a / b - 1) < 1e-9;
 /** The box around several boxes */
 const around = (boxes: number[][]) => [0, 1, 2, 3, 4, 5].map((i) => (i < 3 ? Math.min : Math.max)(...boxes.map((b) => b[i])));
+const extent = (points: Mesh["points"]) => [Math.min, Math.max].flatMap((pick) => [0, 1, 2].map((axis) => points.reduce((best, p) => pick(best, p[axis]), points[0][axis])));
 const still = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0];
 const unescaped = (text: string) => text.replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&quot;", '"').replaceAll("&amp;", "&");
 
@@ -72,6 +73,8 @@ function checkPlate(what: string, file: ThreeMf, items: ThreeMf["items"], parts:
     const found = object.mesh ? [object] : components.map((c) => file.objects.get(c.id)!);
     check(made.length === 1 ? !!object.mesh : found.map((b) => b.name).join() === made.map((b) => b.id).join() && components.every((c) => same(c.transform, still, 0)), `${what}: ${name} is made of ${made.map((b) => b.id).join(", ")}`);
     made.forEach((body, i) => found[i] && checkBody(what, found[i], body));
+    // OrcaSlicer puts the middle of all points of a body where it was before a reload
+    if (made.length > 1) check(new Set(found.map((b) => extent(b.mesh!.points).join())).size === 1, `${what}: the bodies of ${name} have one middle, so a reload keeps them together`);
     const want = part(name).print_transform.map((x, i) => (i < 9 ? x : x + middle[i - 9] + corner[i - 9]));
     const box = around(found.map((b) => measure(placed(b.mesh!, item.transform)).box)).map((x, i) => x - corner[i % 3]);
     check(same(item.transform, want, 1e-9), `${what}: ${name} has its print transform, from the middle of the bed`);

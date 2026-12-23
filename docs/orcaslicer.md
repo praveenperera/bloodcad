@@ -32,7 +32,7 @@ and all parts from it are updated.
 | Walls, infill and support settings of a part | Kept | Kept |
 | Name and position on the plate | Kept | Kept |
 | Filament that you chose for a part or a body | Kept | Not tried |
-| Place of the bodies of one part against each other | May shift, see below | Not tried |
+| Place of the bodies of one part against each other | Kept in files from `print` | Not tried |
 | Modifier block and its settings | Kept, same spot on the plate | Kept, same spot on the plate |
 | Where the changed part grows | From its middle, both ways | From its own origin, as in your program |
 | Painted supports and seam | Lost | Lost |
@@ -47,13 +47,16 @@ and all parts from it are updated.
   support to none.
 - **Filament slots in the changed file are ignored.** Your project keeps the slots that
   it has. To take new ones from the file, open the file as a new project.
-- **Bodies of one part can shift against each other.** Each body keeps its own middle, so
-  if only one of them grows to one side, they no longer fit. We made the plate of a badge
-  10 mm longer on one side, and its letters ended 5 mm off. If every body keeps its
-  middle, or they all grow the same way, nothing shifts.
+- **Bodies of one part stay together only in files that `print` wrote.** OrcaSlicer keeps
+  the middle of each body where it was. We made the plate of a badge 10 mm longer on one
+  side, and the letters ended 5 mm off. `print` therefore gives each body two more points,
+  at the corners of the box around the whole part. No triangle uses them. All bodies then
+  have one middle, and in the same test every letter kept its place on the plate. The
+  G-code is the same with and without these points. Look at an inlay after a reload all
+  the same, above all if your project came from another program.
 - **A new body is not added, without a message.** If a body is gone, OrcaSlicer says
-  "Unable to reload" and keeps the old one. In both cases, and after a shift, delete the
-  part and add it again from the new file.
+  "Unable to reload" and keeps the old one. In both cases, delete the part and add it
+  again from the new file.
 - **"Keep painted feature after mesh change"** is in Preferences, under
   experimental features, and is off by default. With it on, 83% of the painted
   support area on the bracket was left, 5 mm away from where it belonged. On a

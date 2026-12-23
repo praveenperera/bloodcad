@@ -40,8 +40,10 @@ type Mesh = { points: Point[]; painted: string[] };
 function meshes(xml: string): Map<string, Mesh> {
   return new Map([...xml.matchAll(/<object ([^>]*)>([\s\S]*?)<\/object>/g)].map(([, head, body]) => {
     const points = [...body.matchAll(/<vertex ([^>]*)>/g)].map(([, tag]) => { const a = attributes(tag); return [+a.x, +a.y, +a.z] as Point; });
+    // points without a triangle have no place in the print
+    const used = new Set([...body.matchAll(/<triangle ([^>]*)>/g)].flatMap(([, tag]) => { const a = attributes(tag); return [+a.v1, +a.v2, +a.v3]; }));
     const painted = [...body.matchAll(/<triangle [^>]*>/g)].flatMap(([tag]) => Object.keys(attributes(tag)).filter((key) => key.startsWith("paint_")));
-    return [attributes(head).id, { points, painted }];
+    return [attributes(head).id, { points: points.filter((_, i) => used.has(i)), painted }];
   }));
 }
 

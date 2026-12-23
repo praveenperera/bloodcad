@@ -62,7 +62,7 @@ function readParts(path: string): Box[] {
   return items.map(({ id, transform }) => {
     const object = objects.get(id);
     if (!object?.name) throw new Error(`${basename(path)}: object ${id} needs a name`);
-    const place = (mesh: Mesh, local = move(0, 0, 0)) => mesh.points.map((p) => apply(transform, apply(local, p)));
+    const place = (mesh: Mesh, local = move(0, 0, 0)) => [...new Set(mesh.triangles.flat())].map((i) => apply(transform, apply(local, mesh.points[i])));
     const filament = chosen.get(id)?.object;
     if (object.mesh) return { name: object.name, filament, ...bounds(place(object.mesh)) };
     const bodies = object.components.map(({ id: inner, transform: local }, i): Box => {

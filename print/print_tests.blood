@@ -457,6 +457,10 @@ test "filaments go into the files for OrcaSlicer and for other programs" {
     assert settings.contains("<object id=\"4\">\n  <metadata key=\"name\" value=\"badge\"/>\n  <part id=\"2\" subtype=\"normal_part\">\n   <metadata key=\"name\" value=\"base\"/>\n   <metadata key=\"extruder\" value=\"1\"/>\n  </part>\n  <part id=\"3\" subtype=\"normal_part\">\n   <metadata key=\"name\" value=\"bar\"/>\n   <metadata key=\"extruder\" value=\"3\"/>\n")
     assert settings.contains("<metadata key=\"name\" value=\"cap\"/>\n  <metadata key=\"extruder\" value=\"2\"/>\n  <part id=\"6\"")
     assert settings.contains("<metadata key=\"name\" value=\"knob\"/>\n  <part id=\"5\"")
+    // the corners of the whole part go into both of its bodies, and a part of one body stays as it is
+    let ends = "     <vertex x=\"-20.0\" y=\"-10.0\" z=\"0.0\"/>\n     <vertex x=\"20.0\" y=\"10.0\" z=\"6.0\"/>\n    </vertices>"
+    let left = model.replace(ends, "")
+    assert model.len() == left.len() + 2 * ends.len()
     // a plate instance names the whole part and not its bodies
     assert settings.contains("<metadata key=\"object_id\" value=\"4\"/>") && !settings.contains("<metadata key=\"object_id\" value=\"2\"/>")
 
