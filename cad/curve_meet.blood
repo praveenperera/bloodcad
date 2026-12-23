@@ -270,8 +270,10 @@ pub fn Curve.meets(c: Curve, other: Curve) -> Vec<Shared> {
 /// the answer. It stops at a ten-millionth of the length of the shorter curve, or at 0.0000001 mm for a
 /// curve below 1 mm
 pub fn Curve.gap(c: Curve, other: Curve) -> f64 {
-    if c.meeting(other).points.len() > 0 { return 0.0 }
     let best = c.nearest(other.from_point()).distance.min(c.nearest(other.to_point()).distance)
+    // a meeting can still be 0.00002 mm wide
+    for m in c.meeting(other).points { best = best.min(c.settled_gap(other, m.s)) }
+    if best <= JOIN { return 0.0 }
     best = best.min(other.nearest(c.from_point()).distance).min(other.nearest(c.to_point()).distance)
     // a small distance to begin with rules out most of the rest
     for i in 0..=4 { best = best.min(c.settled_gap(other, i.to_f64() / 4.0)) }
