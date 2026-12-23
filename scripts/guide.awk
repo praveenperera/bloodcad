@@ -309,8 +309,10 @@ function check_named(q,   kind, i, n, k, span, own, rest, score, best, out) {
   for (i = 1; i <= rows; i++) if (score[i] > 0 && score[i] == best) out = out row(i)
   return out
 }
-# a whole message, or a piece of one. `...`, X and N in a row stand for anything
+# a whole message, or a piece of one. `...` in a row stands for anything, and a number for any number
 function message(q,   i, n, k, span, best, score, points, out, shown) {
+  # one word is a task, and says too little to be a message
+  if (q ~ /^[A-Za-z]+$/ && q !~ /^println$/) return ""
   best = 0
   for (i = 1; i <= rows; i++) {
     n = code_spans(r_key[i], span); points[i] = 0
@@ -335,6 +337,7 @@ function code_spans(text, span,   n, ticks, end, one) {
   return n
 }
 function matched(span, q,   n, i, piece, sum) {
+  gsub(/[0-9]+/, "0", span); gsub(/[0-9]+/, "0", q)
   if (length(q) >= 6 && index(span, q)) return length(q)
   gsub(/\.\.\.|cad\.[A-Za-z]+\.X|\(tag N\)/, "\001", span)
   n = split(span, piece, "\001"); sum = 0
@@ -361,11 +364,13 @@ function call_named(q,   key, parts, n, own, i, hits, last, out) {
     for (i = 1; i <= n; i++) if ((parts[i] "." own "." last) in call_at) return call(call_at[parts[i] "." own "." last])
   }
   last = q; sub(/.*\./, "", last); hits = 0
-  for (i = 1; i <= calls; i++) if (c_name[i] ~ ("\\." last "$")) { hits++; key = i }
+  # a word such as `supports` is a task, unless a model calls something of that name
+  n = q ~ /\./ ? "\\." last "$" : "^(cad|kit)\\.(.*\\.)?" last "$"
+  for (i = 1; i <= calls; i++) if (c_name[i] ~ n) { hits++; key = i }
   if (hits == 0) return ""
   if (hits == 1) return call(key)
   out = "Several have this name:\n"
-  for (i = 1; i <= calls; i++) if (c_name[i] ~ ("\\." last "$")) out = out brief(i)
+  for (i = 1; i <= calls; i++) if (c_name[i] ~ n) out = out brief(i)
   return out
 }
 function signature(i,   line) { line = c_text[i]; sub(/^pub /, "", line); sub(/^fn /, "", line); return substr(c_name[i], 1, index(c_name[i], ".")) line }

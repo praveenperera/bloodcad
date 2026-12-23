@@ -35,7 +35,7 @@ Open `out/mybox/mybox.3mf` in OrcaSlicer. [printing.md](printing.md) describes e
 
 Look at `pictures/overview.png` first. It has the finished object and every part, each from above, from below and cut open. The same
 things have larger pictures of their own, with more sides: `pictures/assembled.png` shows the finished object, `pictures/plate-1.png`
-a plate on its bed, and `pictures/parts/base.png` one part oriented for printing. Of more than 12 parts, the overview has the first 12. Overhangs counted by the check are
+a plate on its bed, and `pictures/parts/base.png` one part oriented for printing. Of more than 12 parts, the overview has the first 12, and `export` says so. Overhangs counted by the check are
 orange. When a picture shows a problem, `export` prints a line starting with `look at`. That is not a failed check: a
 press-fit pair, for instance, shows as a collision. [pictures.md](pictures.md) explains how to read the pictures.
 

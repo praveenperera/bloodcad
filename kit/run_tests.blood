@@ -236,6 +236,23 @@ test "the overview of more than four parts has two of them in a row" {
         assert wide == 2 * view.NARROWEST && high > 1500 && high < 4000
     }
 }
+/// More blocks than an overview has places for
+layer BuildMany: Builder {
+    fn build(chosen: Chosen, printer: Printer) -> Design fails { Error, cad.ShapeError } {
+        let _ = chosen.read<Blocks>()?
+        let d = Design.new(printer)
+        for i in 0..13 { let _ = d.part("block-$i", cad.box(10.0, 10.0, 10.0, .Corner(cad.v3(20.0 * i.to_f64(), 0.0, 0.0)))?)? }
+        d
+    }
+}
+
+test "an export says which parts the overview leaves out" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.tasks.PoolTasks, BuildMany } {
+        assert run<Blocks>(["export", "--out", "out"])? == 0
+        assert std.sys.Stdio.CaptureControl.stderr_text()?.contains("look at out/pictures/overview.png: it has only the first 12 of 13 parts")
+        assert std.sys.Fs.list("out/pictures/parts")?.len() == 13
+    }
+}
 /// The width and height of a PNG file, which stand behind the signature and the name of the first block
 fn size_of(png: [u8]) -> (u64, u64) { (png[18].to_u64() * 256 + png[19].to_u64(), png[22].to_u64() * 256 + png[23].to_u64()) }
 

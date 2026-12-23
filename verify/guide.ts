@@ -139,8 +139,14 @@ if (import.meta.main) {
   // what does not fit is named in one command, and the short answers behind it still come
   const many = await run(awks[0]!, ["models.md#fits", "models.md#parts", "models.md#test", "models.md#dimensions", "FeatureError.TooLarge"]);
   if (many.text.length > ALL || !many.text.includes("(models.md#fits)") || !/^There was no room for these, so ask again: .* models\.md#dimensions\b/m.test(many.text)) problems.push(`several long answers at once give: ${many.text.slice(-300)}`);
-  // messages with backticks of their own, which stand in double ones in the table
-  for (const [message, advice] of [["the operand of `?` is a call that can fail", "leave out the `?`"], ["pin and arm are one because of a press fit or `joins`, and yet they move against each other", "Give both parts the same moves"]] as const) {
+  // messages as the compiler prints them, with other types, names and numbers than the table has
+  for (const [message, advice] of [
+    ["rejected dot_call: no method `.push` on `[f64; 2]` (lid.Build)", "An array literal has fixed length"], ["no method `.hollowed` on `cad.Solid`", "scripts/guide.sh cad.Solid"],
+    ["`grown` takes argument 2 by `mut`, but this argument is `view`; the callee writes it", "wants `mut`"], ["no method `.min` on `u64`", "std.num.min"],
+    ["expected 3 arguments, got 4: match the signature — every parameter with no default is required", "one is too many"], ["expected 1 argument, got 3: match the signature", "one is too many"],
+    ["rejected unbound_name: w is not bound; did you mean cad.W?", "no such name"], ["rejected unbound_name: println (lid/main.blood)", "eprintln"],
+    ["`cad.InspectError` is not handled here — add `cad.InspectError` to this function's `fails { ... }` clause", "after `fails`"], ["`try` wraps exactly one failure into a `Result<T, E>` and this call names 2", "by name"],
+    ["trailing brace closure cannot be written unparenthesized in a condition", "parentheses"], ["the operand of `?` is a call that can fail", "leave out the `?`"], ["pin and arm are one because of a press fit or `joins`, and yet they move against each other", "Give both parts the same moves"]] as const) {
     const { text } = await run(awks[0]!, [message]);
     if (!text.includes(advice)) problems.push(`the advice for ${message} is not found: ${text.slice(0, 200)}`);
   }
@@ -153,6 +159,11 @@ if (import.meta.main) {
       const { text } = await run(awk, [message]);
       if (!text.includes(advice) || text.includes(wrong)) problems.push(`${awk}: the answer for ${message} is about another cause: ${text.slice(0, 300)}`);
     }
+  }
+  // one word is a task, and neither a piece of a message nor a call that no model needs
+  for (const [word, section] of [["tolerance", "cad.Tolerance"], ["supports", "models.md#supports-and-a-brim"], ["brim", "models.md#supports-and-a-brim"]] as const) {
+    const { text } = await run(awks[0]!, [word]);
+    if (!text.includes(section)) problems.push(`${word} does not lead to ${section}: ${text.slice(0, 300)}`);
   }
   const page = await run(awks[0]!, ["STEP"]);
   if (!page.text.startsWith("(step.md)")) problems.push(`the name of a page does not lead to it: ${page.text.slice(0, 200)}`);

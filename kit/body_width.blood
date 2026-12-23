@@ -56,7 +56,7 @@ fn Body.check_width(lying: Body, part: str, only: bool, asked: Option<f64> = .No
     let of = if only { "" } else { " of body ${quoted(lying.id)}" }
     let found = lying.narrowest(least, on_bed) catch { e => return Check {
         kind: .BodyWidth, outcome: .Warned, parts: [part.clone()], measured: .None, at_least: .Some(least), at_most: .None, unit: "mm",
-        text: "the walls and strokes$of could not be measured, as two outlines touch at one height. That alone is no fault. Look at thin walls and letters in the slicer. The cause is cad.$e",
+        text: "the walls and strokes$of could not be measured. Look at thin walls and letters in the slicer. The cause is cad.$e",
     } }
     let .Some((stroke, limit)) = found else { return Check {
         kind: .BodyWidth, outcome: .Passed, parts: [part.clone()], measured: .None, at_least: .Some(least), at_most: .None, unit: "mm",

@@ -48,6 +48,7 @@ fn pictures(m: Made, project: print.Project) -> (Vec<print.File>, Vec<str>) need
         has_room = is_half && !has_room
     }
     out.push(print.File.new(OVERVIEW, view.stacked(rows).to_png()) catch { print.Error { kind, subject, reason } => fail from_print(print.Error { kind, subject, reason }) })
+    if m.pieces.len() > MOST_IN_ROWS { notes.push("$OVERVIEW: it has only the first $MOST_IN_ROWS of ${m.pieces.len()} parts. The others are in pictures/parts") }
     (out, notes)
 }
 
