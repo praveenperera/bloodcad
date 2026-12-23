@@ -30,40 +30,72 @@ fails { cad.FontError, cad.TextError, cad.ShapeError, cad.StlError, check.StlErr
     made
 }
 
-test "every letter of the TrueType font gives clean meshes" {
-    provide { std.sys.Host } {
-        let font = read_font("Inter-Bold-subset.ttf")?
-        for letters in ["!\"#$%&'()*+,-./", "0123456789:;<=>?@", "ABCDEFGHIJKLM", "NOPQRSTUVWXYZ", "[\\]^_`{|}~°±Å×Øé", "abcdefghijklm", "nopqrstuvwxyz"] {
-            assert all_text_printable(font, letters)? == 4
-        }
-    }
+/// Letters of the TrueType font, one group per test so that they run side by side
+fn are_letters_printable(letters: str) -> bool
+needs { std.sys.Fs } fails { std.sys.IoError, cad.FontError, cad.TextError, cad.ShapeError, cad.StlError, check.StlError } {
+    all_text_printable(read_font("Inter-Bold-subset.ttf")?, letters)? == 4
+}
+
+test "the marks up to the slash of the TrueType font give clean meshes" {
+    provide { std.sys.Host } { assert are_letters_printable("!\"#$%&'()*+,-./")? }
+}
+
+test "the digits and the signs after them of the TrueType font give clean meshes" {
+    provide { std.sys.Host } { assert are_letters_printable("0123456789:;<=>?@")? }
+}
+
+test "the capitals A to M of the TrueType font give clean meshes" {
+    provide { std.sys.Host } { assert are_letters_printable("ABCDEFGHIJKLM")? }
+}
+
+test "the capitals N to Z of the TrueType font give clean meshes" {
+    provide { std.sys.Host } { assert are_letters_printable("NOPQRSTUVWXYZ")? }
+}
+
+test "the brackets and the accents of the TrueType font give clean meshes" {
+    provide { std.sys.Host } { assert are_letters_printable("[\\]^_`{|}~°±Å×Øé")? }
+}
+
+test "the letters a to m of the TrueType font give clean meshes" {
+    provide { std.sys.Host } { assert are_letters_printable("abcdefghijklm")? }
+}
+
+test "the letters n to z of the TrueType font give clean meshes" {
+    provide { std.sys.Host } { assert are_letters_printable("nopqrstuvwxyz")? }
 }
 
 test "every letter of the CFF font gives clean meshes" {
     provide { std.sys.Host } { assert all_text_printable(read_font("Inter-Bold-subset.otf")?, "ABPTVaioré58%.-")? == 4 }
 }
 
-test "letters of 1 to 400 mm on tilted faces give clean meshes" {
-    provide { std.sys.Host } {
-        let font = read_font("Inter-Bold-subset.ttf")?
-        let made: u64 = 0
-        for size in [1.0f64, 2.5, 7.0, 20.0, 60.0, 150.0, 400.0] {
-            let t = font.draw("Ag8", .{ size, tolerance: cad.Tolerance.new(0.01f64.max(size / 4000.0), 8.0)? })?
-            let plate = text_plate_under(t, size)?
-            for degrees in [0.0f64, 90.0, 33.0] {
-                let turn = cad.Affine.turn_x(degrees).then(cad.Affine.turn_z(degrees / 3.0)).then(cad.Affine.shift(cad.v3(size, -size, 5.0)))
-                let base = plate.moved(turn)?
-                let letters = t.extrude(0.2 * size)?.moved(cad.Affine.shift(cad.v3(0.0, 0.0, -0.1 * size)).then(turn))?
-                let (raised, engraved) = (cad.union(base, letters)?, cad.cut(base, letters)?)
-                assert is_text_printable(raised)? && is_text_printable(engraved)?
-                let step = 0.1 * size * t.area()
-                assert (raised.volume() - base.volume() - step).abs() < 1e-5 * base.volume() + 1e-4
-                assert (base.volume() - engraved.volume() - step).abs() < 1e-5 * base.volume() + 1e-4
-                made += 1
-            }
-        }
-        assert made == 21
+/// Raises and engraves letters of 1 to 400 mm on a plate that is turned to an angle
+fn check_letter_sizes(degrees: f64)
+needs { std.sys.Fs } fails { std.sys.IoError, cad.FontError, cad.TextError, cad.ShapeError, cad.StlError, check.StlError } {
+    let font = read_font("Inter-Bold-subset.ttf")?
+    for size in [1.0f64, 2.5, 7.0, 20.0, 60.0, 150.0, 400.0] {
+        let t = font.draw("Ag8", .{ size, tolerance: cad.Tolerance.new(0.01f64.max(size / 4000.0), 8.0)? })?
+        let plate = text_plate_under(t, size)?
+        let turn = cad.Affine.turn_x(degrees).then(cad.Affine.turn_z(degrees / 3.0)).then(cad.Affine.shift(cad.v3(size, -size, 5.0)))
+        let base = plate.moved(turn)?
+        let letters = t.extrude(0.2 * size)?.moved(cad.Affine.shift(cad.v3(0.0, 0.0, -0.1 * size)).then(turn))?
+        let (raised, engraved) = (cad.union(base, letters)?, cad.cut(base, letters)?)
+        assert is_text_printable(raised)? && is_text_printable(engraved)?
+        let step = 0.1 * size * t.area()
+        assert (raised.volume() - base.volume() - step).abs() < 1e-5 * base.volume() + 1e-4
+        assert (base.volume() - engraved.volume() - step).abs() < 1e-5 * base.volume() + 1e-4
     }
+}
+
+test "letters of 1 to 400 mm on a level face give clean meshes" {
+    provide { std.sys.Host } { check_letter_sizes(0.0)? }
+}
+
+test "letters of 1 to 400 mm on an upright face give clean meshes" {
+    provide { std.sys.Host } { check_letter_sizes(90.0)? }
+}
+
+test "letters of 1 to 400 mm on a tilted face give clean meshes" {
+    provide { std.sys.Host } { check_letter_sizes(33.0)? }
 }
 
 /// Raises and engraves a text around a part, in its middle, and returns how many clean files came out
