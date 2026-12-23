@@ -52,7 +52,7 @@ pub fn Solid.named(s: Solid, name: str) -> Solid fails { FaceNameError } {
 /// Names the faces that edits added to `before`, such as the round of a `fillet` or the walls of a `pocket`
 ///
 /// Fails with `NotAnEdit` when the solid does not begin with the faces of `before`, as after a move. A piece of an old face that
-/// `with_faces_named`, a tag or a color split off is not new. After a `stretch`, the old faces on the side that moved count as new
+/// `with_faces_named`, a tag or a color split off is not new
 pub fn Solid.with_new_faces_named(s: Solid, name: str, before: Solid) -> Solid fails { FaceNameError } {
     s.is_free_name(name)?
     let old = before.face_count()

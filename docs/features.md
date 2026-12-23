@@ -56,6 +56,17 @@ would cut back into its own fillet. On a 24 mm pipe with an 18 mm arm leaning
   opens none. `shell_around` puts the wall outside
 - `offset` moves the whole surface. Growing rounds outer edges, and shrinking
   rounds inner ones
+- `stretch` moves everything in front of a plane and makes the walls between longer or
+  shorter. The solid has to run straight there. `stretch_face` moves one flat face and
+  finds that place behind it, so rounds and holes at the end of a part keep their size:
+
+```blood
+fn longer(part: cad.Solid) -> cad.Solid fails { cad.FeatureError, cad.FaceNameError } {
+    let end = part.choose_named(cad.feature("plate").side(2, 8))?
+    cad.stretch_face(part, end, 5.0)?
+}
+```
+
 - `thicken` makes a plate out of faces, `move_faces` moves faces along their
   normals, and `draft` tilts them for a mold
 - `remove_faces` closes holes, pockets, and bosses. It cannot remove a fillet
@@ -309,7 +320,7 @@ fn neck_and_lid() -> (cad.Solid, cad.Solid) fails { cad.ShapeError, cad.FeatureE
 ## Other features
 
 - `drill` with plain, counterbored or countersunk mouths, `pocket`, `boss`,
-  `stretch` and `relief`, a block with a top made from a grid of heights. On a
+  and `relief`, a block with a top made from a grid of heights. On a
   slope, `drill` also clears what stands over the mouth of the hole. The axis is the
   way that the drill moves, so a hole from the top needs `cad.Z_AXIS.reversed()`:
 
