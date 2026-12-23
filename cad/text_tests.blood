@@ -126,6 +126,9 @@ test "facets keep to the asked gap and turn, or the text is refused" {
     let arch = Font.parse(small_font([[], simple_glyph([[(0, 0, 1), (500, 2000, 0), (1000, 0, 1)]])]))?
     assert !too_fine(arch, 10.0, Tolerance.new(0.0001, 90.0)?)?
     assert too_fine(arch, 10.0, Tolerance.new(0.00009, 90.0)?)? && too_fine(arch, 1000.0, Tolerance.new(0.00002, 90.0)?)?
+    // 9,900 facets do for this one, close to the most that a curve may have
+    let tall = Font.parse(small_font([[], simple_glyph([[(0, 0, 1), (500, 4200, 0), (1000, 0, 1)]])]))?
+    assert !too_fine(tall, 1000.0, Tolerance.new(10.0, 0.1)?)?
     // the tip of a needle takes most of the turn, and steps of 1 degree there make far too many facets
     let needle = Font.parse(small_font([[], simple_glyph([[(0, 0, 1), (50, 20000, 0), (100, 0, 1)]])]))?
     assert !too_fine(needle, 500.0, Tolerance.new(0.01, 45.0)?)? && too_fine(needle, 500.0, Tolerance.new(0.01, 1.0)?)?

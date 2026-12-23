@@ -236,9 +236,17 @@ fn TextCurve.facets(c: TextCurve, tolerance: Tolerance) -> u64 fails { ShapeErro
     let wanted = std.f64.ceil((0.75 * bend / (tolerance.chord - TEXT_ROUNDING)).sqrt())
     if !(wanted <= MOST_POINTS.to_f64()) { fail .TooFine }
     let n: u64 = std.num.max(wanted.to_u64(), 1)
-    while c.sharpest_turn(n) > tolerance.step * (1.0 + 1e-9) {
-        n += n / 4 + 1
-        if n > MOST_POINTS { fail .TooFine }
+    let most_turn = tolerance.step * (1.0 + 1e-9)
+    let too_few: u64 = 0
+    while c.sharpest_turn(n) > most_turn {
+        if n == MOST_POINTS { fail .TooFine }
+        too_few = n
+        n = std.num.min(n + n / 4 + 1, MOST_POINTS)
+    }
+    // the last step may have gone too far, and an outline has a limit on all its points together
+    while too_few > 0 && n - too_few > 1 {
+        let half = (too_few + n) / 2
+        if c.sharpest_turn(half) > most_turn { too_few = half } else { n = half }
     }
     n
 }
