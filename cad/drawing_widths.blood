@@ -170,16 +170,18 @@ fn WidthEdges.narrowest_facing(w: WidthEdges, side: f64, below: f64) -> Option<W
     best
 }
 
-/// Whether no edge comes into a circle by more than a thousandth of its size
-fn WidthEdges.is_free(w: WidthEdges, c: WidthAt) -> bool {
+/// An edge that comes into a circle by more than a thousandth of its size
+fn WidthEdges.in_the_way(w: WidthEdges, c: WidthAt) -> Option<WidthEdge> {
     let r = 0.499 * c.width
     for e in w.edges {
         if e.a.x.min(e.b.x) > c.at.x + r { break }
         if e.a.x.max(e.b.x) < c.at.x - r { continue }
-        if segment_gap(c.at, e.a, e.b) < r { return false }
+        if e.blocks(c) { return .Some(e) }
     }
-    true
+    .None
 }
+
+fn WidthEdge.blocks(e: WidthEdge, c: WidthAt) -> bool { segment_gap(c.at, e.a, e.b) < 0.499 * c.width }
 
 /// The circle that touches the line of `f` and touches `e` at a share of its length, and the share of `f` where they touch
 fn circle_between(e: WidthEdge, f: WidthEdge, side: f64, t: f64) -> (WidthAt, f64) {
@@ -202,32 +204,25 @@ fn WidthEdges.facing_circle(w: WidthEdges, e: WidthEdge, f: WidthEdge, side: f64
     }
     if from > to { return .None }
     let (narrow, wide) = if circle_between(e, f, side, from).0.width <= circle_between(e, f, side, to).0.width { (from, to) } else { (to, from) }
-    let bad = narrow
-    for k in 0..(WIDTH_STEPS + 1) {
-        let good = narrow + (wide - narrow) * k.to_f64() / WIDTH_STEPS.to_f64()
+    let (least, most) = (circle_between(e, f, side, narrow).0.width, circle_between(e, f, side, wide).0.width)
+    if most <= SPECK || least >= limit { return .None }
+    let good = if least > SPECK { narrow } else { narrow + (wide - narrow) * (2.0 * SPECK - least).min(most - least) / (most - least) }
+    while true {
         let c = circle_between(e, f, side, good).0
-        if !(c.width > SPECK && c.width < limit) {
-            if c.width >= limit { return .None }
-            bad = good
-            continue
+        if c.width >= limit { return .None }
+        let .Some(edge) = w.in_the_way(c) else { return if w.is_tip(e, f, c.width, e.along) { .None } else { .Some(c) } }
+        // the circles between two lines grow evenly, so an edge is in the way along one stretch only. The search
+        // goes on where that stretch ends
+        if edge.blocks(circle_between(e, f, side, wide).0) { return .None }
+        let (bad, clear) = (good, wide)
+        for _ in 0..40 {
+            let t = 0.5 * (bad + clear)
+            if edge.blocks(circle_between(e, f, side, t).0) { bad = t } else { clear = t }
         }
-        if !w.is_free(c) {
-            bad = good
-            continue
-        }
-        if w.is_tip(e, f, c.width, e.along) { return .None }
-        // the narrowest one lies between the last bad place and this one
-        for _ in 0..20 {
-            let t = 0.5 * (bad + good)
-            if w.is_free(circle_between(e, f, side, t).0) { good = t } else { bad = t }
-        }
-        return .Some(circle_between(e, f, side, good).0)
+        good = clear
     }
     .None
 }
-
-/// Places that are tried along an edge
-const WIDTH_STEPS: u64 = 16
 
 /// The circle between the start of an edge, where it is a corner that points into the room, and the nearest place of
 /// another edge
@@ -238,7 +233,7 @@ fn WidthEdges.corner_circle(w: WidthEdges, e: WidthEdge, f: WidthEdge, side: f64
     let width = way.len()
     if !(width > SPECK && width < limit) || side * way.dot(e.left.plus(e.before)) <= 0.0 { return .None }
     let c = WidthAt { width, at: e.a.plus(way.times(0.5)) }
-    if w.is_free(c) && !w.is_tip(e, f, width, way.times(1.0 / width).left()) { .Some(c) } else { .None }
+    if w.in_the_way(c) is .None && !w.is_tip(e, f, width, way.times(1.0 / width).left()) { .Some(c) } else { .None }
 }
 
 /// Whether two places on one line lie at both sides of its tip, so that the room between them ends in a point

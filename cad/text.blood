@@ -2,7 +2,8 @@ namespace cad
 
 /// Why a text cannot become a shape
 @derive(Copy, Eq, std.Show) pub enum TextError {
-    /// A size outside 0.5 to 2000 mm, a line spacing outside 0.1 to 10, or a letter spacing above 10 sizes or below -1
+    /// A size outside 0.5 to 2000 mm, a line spacing outside 0.1 to 10, a letter spacing above 10 sizes, or
+    /// one that moves a letter back to the start of the one before it, or farther
     BadSize
     /// A line that is longer than its circle, or a circle that is smaller than the letters
     BadBend
@@ -45,7 +46,8 @@ namespace cad
     pub align: TextAlign = .Left
     /// From one baseline to the next, as a multiple of what the font asks for
     pub line_spacing: f64 = 1.0
-    /// Added between two letters, in mm. Letters that get bolder by an offset need twice the offset here
+    /// Added between two letters, in mm. Letters that get bolder by an offset need twice the offset here.
+    /// Less than 0 moves them together, but each has to start after the one before it
     pub letter_spacing: f64 = 0.0
     pub round_letters: RoundLetters = .AsDrawn
     /// Sets the text along a circle of this radius, for dials and cones. Letters turn with it and keep
@@ -81,8 +83,8 @@ fn Font.scale(f: Font, size: f64) -> f64 fails { TextError } {
     size / f.units.to_f64()
 }
 
-/// A glyph with its place on the line, in font units
-@derive(Copy) struct SetGlyph { glyph: u64, x: i64 }
+/// A glyph with its place on the line and the place where its own room ends, in font units
+@derive(Copy) struct SetGlyph { glyph: u64, x: i64, end: i64 }
 
 /// One line of glyphs, in font units
 struct SetLine { glyphs: Vec<SetGlyph>, width: i64 }
@@ -114,8 +116,9 @@ fn Font.set(f: Font, text: str) -> Vec<SetLine> fails { FontError, TextError } {
         let line = lines[last].glyphs.len()
         if line > 0 { lines[last].width += f.kerning(lines[last].glyphs[line - 1].glyph, glyph)? }
         let x = lines[last].width
-        lines[last].glyphs.push(SetGlyph { glyph, x })
-        lines[last].width += f.advance(glyph)?.to_i64()
+        let end = x + f.advance(glyph)?.to_i64()
+        lines[last].glyphs.push(SetGlyph { glyph, x, end })
+        lines[last].width = end
     }
     lines
 }
@@ -127,12 +130,21 @@ fn text_line_step(m: FontMetrics, spacing: f64) -> f64 fails { TextError } {
 
 /// The extra room between letters, after a check
 fn text_letter_spacing(spacing: f64, size: f64) -> f64 fails { TextError } {
-    if !(spacing >= -size && spacing <= 10.0 * size) { fail .BadSize }
+    if !(spacing >= -10.0 * size && spacing <= 10.0 * size) { fail .BadSize }
     spacing
 }
 
-/// How wide a line gets with extra room between its letters
-fn SetLine.width_at(l: SetLine, scale: f64, spacing: f64) -> f64 { l.width.to_f64() * scale + spacing * (if l.glyphs.is_empty() { 0 } else { l.glyphs.len() - 1 }).to_f64() }
+/// How wide a line gets with extra room between its letters. Every letter has to start after the one before it
+fn SetLine.width_at(l: SetLine, scale: f64, spacing: f64) -> f64 fails { TextError } {
+    if spacing == 0.0 { return l.width.to_f64() * scale }
+    let width: f64 = 0.0
+    for k in 0..l.glyphs.len() {
+        if k > 0 && (l.glyphs[k].x - l.glyphs[k - 1].x).to_f64() * scale + spacing <= 0.0 { fail .BadSize }
+        // a wide letter can reach beyond a narrow one that moves into it
+        width = width.max(l.glyphs[k].end.to_f64() * scale + spacing * k.to_f64())
+    }
+    width
+}
 
 /// Measures a text without drawing it. brepjs calls this `textMetrics`
 pub fn Font.measure(f: Font, text: str, size: f64 = 1.0, line_spacing: f64 = 1.0, letter_spacing: f64 = 0.0) -> TextMetrics fails { FontError, TextError } {
@@ -141,8 +153,8 @@ pub fn Font.measure(f: Font, text: str, size: f64 = 1.0, line_spacing: f64 = 1.0
     let step = text_line_step(m, line_spacing)?
     let lines = f.set(text)?
     let spacing = text_letter_spacing(letter_spacing, size)?
-    let widest = lines[0].width_at(scale, spacing)
-    for l in lines { widest = widest.max(l.width_at(scale, spacing)) }
+    let widest = lines[0].width_at(scale, spacing)?
+    for l in lines { widest = widest.max(l.width_at(scale, spacing)?) }
     TextMetrics {
         width: widest
         height: m.ascender - m.descender + step * (lines.len() - 1).to_f64()
@@ -186,7 +198,7 @@ pub fn Font.draw(f: Font, text: str, options: TextOptions = TextOptions {}) -> D
     }
     let lines = f.set(text)?
     for i in 0..lines.len() {
-        let width = lines[i].width_at(scale, spacing)
+        let width = lines[i].width_at(scale, spacing)?
         let shift = match options.align { .Left => 0.0, .Center => -0.5, .Right => -1.0 }
         let origin = options.start.plus(v2(shift * width, -step * i.to_f64()))
         if options.bend is .Some(radius) {

@@ -369,7 +369,11 @@ test "letters move apart by the letter spacing" {
         // the middle of each line stays
         let middle = f.draw("IIII", .{ size: 10.0, align: .Center, letter_spacing: 1.5 })?.bounds().center().x
         assert near(middle, f.draw("IIII", .{ size: 10.0, align: .Center })?.bounds().center().x, 1e-3)
-        for bad in [-11.0f64, 101.0, std.f64.NAN] {
+        // a dot that is moved back into a W ends before it does
+        let one = f.measure("W", 10.0)?.width
+        assert near(f.measure("W.", 10.0, 1.0, -8.0)?.width, one, 1e-9)
+        // an I is 2.7 mm wide with its room, so it cannot move back by 3
+                for bad in [-3.0f64, -5.0, -101.0, 101.0, std.f64.NAN] {
             let got: Option<TextMetrics> = try f.measure("II", 10.0, 1.0, bad)
             assert got is .None
         }

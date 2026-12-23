@@ -54,3 +54,15 @@ test "the widths of letters tell where they are thin" {
         assert near(s.offset(0.1)?.widths()?.thinnest_stroke.width, 1.45, 0.01)
     }
 }
+
+test "a taper is as narrow as at its end, whatever else is measured" {
+    for (half, slope) in [(5.5f64, 0.05f64), (10.5, 0.1), (12.5, 0.12)] {
+        let taper = Loop.polygon([v2(0.0, -0.5), v2(100.0, -half), v2(100.0, half), v2(0.0, 0.5)])?.drawing()?
+        // the circle that touches both sides and the narrow end
+        let angle = std.f64.atan(slope)
+        let right = std.f64.cos(angle) / (1.0 - std.f64.sin(angle))
+        let alone = taper.widths()?.thinnest_stroke
+        let beside = taper.join(Loop.circle(0.7)?.drawing()?.moved(Affine2.shift(-10.0, -10.0))?)?.widths()?.thinnest_stroke
+        assert near(alone.width, right, 3e-3) && near(alone.at.x, 0.5 * right, 3e-3) && near(beside.width, alone.width, 1e-6)
+    }
+}
