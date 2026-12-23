@@ -131,6 +131,7 @@ of its own too:
   `from` and `to` at its ends. They measure from every point of every face straight
   across to a face that is parallel to within 30 degrees. The answer is exact for the
   triangles, not sampled. A knife edge sharper than 30 degrees has a thickness of 0.
+  `thinnest` gives the edge and the thinnest wall between other faces apart.
   Where the way leads out through a steeper face, nothing is measured. Between two edges it is not either, so
   `closest_points` of two passages can be [a little less](recipes.md#measure-a-part)
 - `bed_fit`, `bed_contact`, `first_layer_area`, `section_area`, `overhang`,

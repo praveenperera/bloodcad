@@ -1,5 +1,9 @@
 namespace cad
 
+/// A way has to be shorter than the best one by this to replace it, in mm. All ways through a plate are as long as each
+/// other but for rounding, and none of them is worth a look then
+const SPAN_GAIN: f64 = 1e-9
+
 /// The shortest way through a wall or across a gap, straight away from the face at `from`
 @derive(Copy) pub struct Span { pub size: f64, pub from: V3, pub to: V3 }
 
@@ -14,6 +18,35 @@ const SPAN_AREA: f64 = 1e-8
 /// steeper face, there is no thickness. The answer is exact for the triangles, not sampled. `None` when no two faces are that close to parallel, as in a pyramid
 pub fn Solid.thinnest_wall(s: Solid, taper: f64 = 30.0) -> Option<Span> fails { InspectError } { s.shortest_span(taper, true)? }
 
+/// The thinnest place of a solid, told apart by whether two faces meet there
+pub struct Thinnest {
+    /// The thinnest wall between faces that do not meet in a sharp edge
+    pub wall: Option<Span>,
+    /// A place where two faces meet at less than the taper, as on a wedge. Its size is 0 but for rounding
+    pub edge: Option<Span>,
+}
+
+/// Faces that come this close meet, in mm. Rounding in a file can leave a little between them
+const SPAN_EDGE: f64 = 1e-3
+
+/// The thinnest wall that is no sharp edge, and a sharp edge if there is one
+///
+/// It measures like `thinnest_wall`, where any sharp edge hides all walls. Two faces that meet in one are no wall for each
+/// other, also where they are apart, but each still counts against all other faces
+pub fn Solid.thinnest(s: Solid, taper: f64 = 30.0) -> Thinnest fails { InspectError } {
+    let first = s.shortest_span(taper, true)?
+    let .Some(span) = first else { return Thinnest { wall: .None, edge: .None } }
+    if span.size >= SPAN_EDGE { return Thinnest { wall: first, edge: .None } }
+    // a flat side can come from two solids, and both halves of it belong to the same edge
+    let s = s.with_flush_faces_joined()
+    let steep = sin_cos_degrees(taper).1
+    let sides = s.sides()
+    let search = SpanSearch { steep, inward: true, apart: Map.new(), collects: true }
+    let _ = s.span_within(sides, SPAN_EDGE, mut search)
+    search.collects = false
+    Thinnest { wall: s.widening_search(sides, mut search), edge: first }
+}
+
 /// The narrowest gap: a slot, the diameter of a hole or the room between two bodies
 ///
 /// It measures like `thinnest_wall`, but away from the material. `None` when no two faces look at each
@@ -22,20 +55,63 @@ pub fn Solid.narrowest_gap(s: Solid, taper: f64 = 30.0) -> Option<Span> fails { 
 
 fn Solid.shortest_span(s: Solid, taper: f64, inward: bool) -> Option<Span> fails { InspectError } {
     if !(taper >= 0.0 && taper <= 80.0) { fail .BadNumber }
-    let steep = sin_cos_degrees(taper).1
-    let tree = s.tree(0.0)
+    s.widening_search(s.sides(), mut SpanSearch { steep: sin_cos_degrees(taper).1, inward, apart: Map.new(), collects: false })
+}
+
+/// What a search looks for: spans into the material or away from it, between faces that lean less than `steep` allows
+///
+/// `apart` has the pairs of faces that it leaves out. With `collects`, it adds every pair that it finds to them instead of
+/// looking for the shortest
+struct SpanSearch { steep: f64, inward: bool, apart: Map<(u64, u64), bool>, collects: bool }
+
+fn Solid.widening_search(s: Solid, sides: [SpanSide], mut search: SpanSearch) -> Option<Span> {
     let size = s.bounds().size().len()
     // a small reach keeps the search near each triangle, and most parts have a short span somewhere
     let reach = size / 256.0
     loop {
-        let found = s.span_within(tree, steep, inward, reach)
+        let found = s.span_within(sides, reach, mut search)
         if found is .Some(_) || reach > size { return found }
         reach *= 4.0
     }
 }
 
+/// The triangles that face mostly along one axis, with a box around their unit normals
+///
+/// Around a triangle of a flat face lie many of the same plane, and none of them can be on the other side of a wall. A
+/// search that leaves out their whole side does not meet them
+struct SpanSide { tree: BoxTree, triangles: Vec<u64>, normals: Bounds }
+
+fn Solid.sides(s: Solid) -> Vec<SpanSide> {
+    let out: Vec<SpanSide> = []
+    let units = Vec.from_fn<V3>(s.triangle_count()) { t => s.normal(t).unit() }
+    for way in [v3(1.0, 0.0, 0.0), v3(-1.0, 0.0, 0.0), v3(0.0, 1.0, 0.0), v3(0.0, -1.0, 0.0), v3(0.0, 0.0, 1.0), v3(0.0, 0.0, -1.0)] {
+        let triangles: Vec<u64> = []
+        let boxes: Vec<Bounds> = []
+        let normals = Bounds.none()
+        for t in 0..units.len() {
+            let n = units[t]
+            // x wins over y, and y over z, where two are the same. A triangle without area is on no side
+            let main = if n.x.abs() >= n.y.abs() && n.x.abs() >= n.z.abs() { v3(n.x, 0.0, 0.0) } else if n.y.abs() >= n.z.abs() { v3(0.0, n.y, 0.0) } else { v3(0.0, 0.0, n.z) }
+            if !(main.dot(way) > 0.0) { continue }
+            triangles.push(t)
+            boxes.push(Bounds.of(s.triangle(t)))
+            normals = normals.with(n)
+        }
+        if !triangles.is_empty() { out.push(SpanSide { tree: BoxTree.new(move boxes), triangles, normals }) }
+    }
+    out
+}
+
+/// Whether one of the normals can turn against `normal` by at least `least`, the cosine of the angle between them
+fn SpanSide.faces(s: SpanSide, normal: V3, least: f64) -> bool {
+    let (low, high) = (s.normals.low, s.normals.high)
+    let dot = (normal.x * low.x).min(normal.x * high.x) + (normal.y * low.y).min(normal.y * high.y) + (normal.z * low.z).min(normal.z * high.z)
+    dot <= -least + 1e-9
+}
+
 /// The shortest span up to `reach` long
-fn Solid.span_within(s: Solid, tree: BoxTree, steep: f64, inward: bool, reach: f64) -> Option<Span> {
+fn Solid.span_within(s: Solid, sides: [SpanSide], reach: f64, mut search: SpanSearch) -> Option<Span> {
+    let (steep, inward) = (search.steep, search.inward)
     let best: Option<Span> = .None
     let most = reach
     let stack: Vec<u64> = []
@@ -48,27 +124,34 @@ fn Solid.span_within(s: Solid, tree: BoxTree, steep: f64, inward: bool, reach: f
         let own = s.triangle(t)
         let floor = SpanFloor.new(own, normal, way)
         near.clear()
-        tree.collect_along(Bounds.of(own), way.times(most), mut stack, mut near)
+        for side in sides { if side.faces(normal, steep) { side.collect_over(floor, most, mut stack, mut near) } }
         near.sort()
         for u in near {
             if u == t { continue }
             let facing = s.normal(u)
             if facing.dot(normal) > -steep * facing.len() { continue }
+            let (one, two) = (s.faces.of[t].index, s.faces.of[u].index)
+            let faces = (std.num.min(one, two), std.num.max(one, two))
+            if search.apart.contains(faces) { continue }
+            // a shorter way may have come up since the search
+            if !floor.is_under(Bounds.of(s.triangle(u)), most) { continue }
             let far = SpanFace { at: s.triangle(u), facing }
             let shared = floor.shared(far)
             if convex_area(shared) <= SPAN_AREA { continue }
             // the other triangle has to lie ahead over the whole overlap, or it belongs to another wall
             if shared.any({ p => floor.height(far, p) < -LEVEL }) { continue }
-            if !shared.any({ p => floor.height(far, p) < most }) { continue }
+            if !shared.any({ p => floor.height(far, p) < most - SPAN_GAIN }) { continue }
             between.clear()
-            tree.collect(floor.room(far, shared), mut stack, mut between)
+            let (patch, high) = floor.room(far, shared)
+            for side in sides { if side.faces(normal, 0.0) { side.collect_over(patch, high, mut stack, mut between) } }
             between.sort()
             let steeper = [SpanFace { at: s.triangle(w), facing: s.normal(w) } for w in between
                 if s.normal(w).dot(normal) < 0.0 && s.normal(w).dot(normal) > -steep * s.normal(w).len()]
             for part in floor.unblocked(far, move shared, steeper) {
                 for p in part {
                     let size = floor.height(far, p).max(0.0)
-                    if size >= most { continue }
+                    if size >= most - SPAN_GAIN { continue }
+                    if search.collects { search.apart.insert(faces, true); continue }
                     most = size
                     let from = floor.place(p)
                     best = .Some(Span { size, from, to: from.plus(way.times(size)) })
@@ -79,18 +162,20 @@ fn Solid.span_within(s: Solid, tree: BoxTree, steep: f64, inward: bool, reach: f
     best
 }
 
-/// Adds the number of every box that `probe` meets on its way along `path` to `found`
+/// Adds the number of every box to `found` that the floor may have a way to that is shorter than `most`
 ///
-/// The box around the whole way would hold far more, when the way is long and slanted
-fn BoxTree.collect_along(t: BoxTree, probe: Bounds, path: V3, mut stack: Vec<u64>, mut found: Vec<u64>) {
+/// It compares along the sides of the floor. A box around a long and slanted triangle, or around the way from it, would hold
+/// far more
+fn SpanSide.collect_over(s: SpanSide, floor: SpanFloor, most: f64, mut stack: Vec<u64>, mut found: Vec<u64>) {
+    let t = s.tree
     stack.clear()
     stack.push(0)
     while stack.try_pop() is .Some(i) {
         let node = t.nodes[i]
-        if !probe.meets_along(path, node.bounds) { continue }
+        if !floor.is_under(node.bounds, most) { continue }
         match node.kind {
             .Leaf { first, count } => {
-                for k in first..(first + count) { if probe.meets_along(path, t.boxes[t.order[k]]) { found.push(t.order[k]) } }
+                for k in first..(first + count) { if floor.is_under(t.boxes[t.order[k]], most) { found.push(s.triangles[t.order[k]]) } }
             }
             .Branch { right } => {
                 stack.push(right)
@@ -100,37 +185,36 @@ fn BoxTree.collect_along(t: BoxTree, probe: Bounds, path: V3, mut stack: Vec<u64
     }
 }
 
-/// Whether a box meets another one while it moves along `path`
-fn Bounds.meets_along(b: Bounds, path: V3, other: Bounds) -> bool {
-    // the times when the box enters and leaves the other one along each axis
-    let (from, to): (f64, f64) = (0.0, 1.0)
-    for (step, low, high) in [
-        (path.x, other.low.x - b.high.x, other.high.x - b.low.x), (path.y, other.low.y - b.high.y, other.high.y - b.low.y),
-        (path.z, other.low.z - b.high.z, other.high.z - b.low.z),
-    ] {
-        // rounding must not lose a box that only touches
-        let (low, high) = (low - LEVEL, high + LEVEL)
-        if step == 0.0 {
-            if low > 0.0 || high < 0.0 { return false }
-            continue
-        }
-        from = from.max((low / step).min(high / step))
-        to = to.min((low / step).max(high / step))
-    }
-    from <= to
-}
-
 /// The triangle that spans start from, and flat coordinates on it. They run counterclockwise seen against
 /// its normal
-struct SpanFloor { origin: V3, u: V3, v: V3, way: V3, rim: [V2; 3] }
+struct SpanFloor { origin: V3, u: V3, v: V3, way: V3, rim: [V2; 3], low: V2, high: V2 }
 
 /// A triangle that a span may end on
 struct SpanFace { at: [V3; 3], facing: V3 }
 
 fn SpanFloor.new(own: [V3; 3], normal: V3, way: V3) -> SpanFloor {
     let u = own[1].minus(own[0]).unit()
-    let floor = SpanFloor { origin: own[0], u, v: normal.cross(u), way, rim: [v2(0.0, 0.0), v2(0.0, 0.0), v2(0.0, 0.0)] }
-    SpanFloor { rim: [floor.flat(own[0]), floor.flat(own[1]), floor.flat(own[2])], ..floor }
+    let floor = SpanFloor { origin: own[0], u, v: normal.cross(u), way, rim: [v2(0.0, 0.0), v2(0.0, 0.0), v2(0.0, 0.0)], low: v2(0.0, 0.0), high: v2(0.0, 0.0) }
+    let (a, b, c) = (floor.flat(own[0]), floor.flat(own[1]), floor.flat(own[2]))
+    SpanFloor {
+        rim: [a, b, c], low: v2(a.x.min(b.x).min(c.x), a.y.min(b.y).min(c.y)), high: v2(a.x.max(b.x).max(c.x), a.y.max(b.y).max(c.y)), ..floor
+    }
+}
+
+/// Whether something in a box may lie over the floor and less than `most` away from it
+fn SpanFloor.is_under(f: SpanFloor, box: Bounds, most: f64) -> bool {
+    let e = box.high.minus(box.low).times(0.5)
+    let middle = box.low.plus(e).minus(f.origin)
+    // how far the box reaches from its middle along a direction
+    let along = middle.dot(f.way)
+    let deep = f.way.x.abs() * e.x + f.way.y.abs() * e.y + f.way.z.abs() * e.z
+    if along + deep < -LEVEL || along - deep >= most - SPAN_GAIN { return false }
+    let x = middle.dot(f.u)
+    let wide = f.u.x.abs() * e.x + f.u.y.abs() * e.y + f.u.z.abs() * e.z
+    if x + wide < f.low.x - LEVEL || x - wide > f.high.x + LEVEL { return false }
+    let y = middle.dot(f.v)
+    let long = f.v.x.abs() * e.x + f.v.y.abs() * e.y + f.v.z.abs() * e.z
+    y + long >= f.low.y - LEVEL && y - long <= f.high.y + LEVEL
 }
 
 fn SpanFloor.flat(f: SpanFloor, p: V3) -> V2 { v2(p.minus(f.origin).dot(f.u), p.minus(f.origin).dot(f.v)) }
@@ -153,11 +237,16 @@ fn SpanFloor.shared(f: SpanFloor, face: SpanFace) -> Vec<V2> {
 /// A face as seen from the floor, counterclockwise. It looks toward the floor, so its own order is the other way
 fn SpanFloor.outline(f: SpanFloor, face: SpanFace) -> Vec<V2> { [f.flat(face.at[2]), f.flat(face.at[1]), f.flat(face.at[0])] }
 
-/// The box around everything between a patch of the floor and a face above it
-fn SpanFloor.room(f: SpanFloor, face: SpanFace, patch: [V2]) -> Bounds {
-    let box = Bounds.of([f.place(patch[0])])
-    for p in patch { box = box.with(f.place(p)).with(f.place(p).plus(f.way.times(f.height(face, p)))) }
-    box
+/// A floor that ends at the rim of a patch, and how far a face above it is at most
+fn SpanFloor.room(f: SpanFloor, face: SpanFace, patch: [V2]) -> (SpanFloor, f64) {
+    let (low, high) = (patch[0], patch[0])
+    let far: f64 = 0.0
+    for p in patch {
+        low = v2(low.x.min(p.x), low.y.min(p.y))
+        high = v2(high.x.max(p.x), high.y.max(p.y))
+        far = far.max(f.height(face, p))
+    }
+    (SpanFloor { low, high, ..f }, far + LEVEL)
 }
 
 /// The parts of a patch from which the way to `far` does not meet one of the `steeper` faces first

@@ -178,7 +178,7 @@ test "a part with relief keeps its fit, and its step is no overhang" {
         let _ = d.part("bar", bar, .{ relief: .By(0.3) })?
         let p = d.pieces[0]
         assert p.lying.thinnest_wall()? is .Some(low) && (low.size - 0.4).abs() < 1e-6
-        std.test.assert_eq("relief", wall_text(p.whole.thinnest_wall()?, p.relief.is_some()).contains(", thinnest wall above the first layer 1 mm at ("), true)
+        std.test.assert_eq("relief", wall_text(p.whole.thinnest_wall()?, .None, p.relief.is_some()).contains(", thinnest wall above the first layer 1 mm at ("), true)
         assert make<Pinned>([])?.parts()[0].volume - made.parts()[0].volume > 0.3 * 0.25 * 95.0
     }
 }
