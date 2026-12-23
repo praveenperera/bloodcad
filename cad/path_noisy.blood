@@ -22,6 +22,13 @@ fn NoisyRow.new(points: [V3], closed: bool) -> NoisyRow fails { ShapeError } {
         if kept.len() == 0 || p.minus(kept[kept.len() - 1]).len() > SPECK { kept.push(p) }
     }
     while closed && kept.len() > 1 && kept[0].minus(kept[kept.len() - 1]).len() <= SPECK { kept.truncate(kept.len() - 1) }
+    if !closed && kept.len() > 0 {
+        // the curve ends exactly at the last point, so the ones just before it go instead
+        let end = points[points.len() - 1]
+        while kept.len() > 0 && end.minus(kept[kept.len() - 1]).len() <= SPECK { kept.truncate(kept.len() - 1) }
+        if kept.len() == 0 { fail .Degenerate }
+        kept.push(end)
+    }
     let least: u64 = if closed { 6 } else { 2 }
     if kept.len() < least { fail .Degenerate }
     let row = NoisyRow { points: kept, step: [], closed }
@@ -176,15 +183,46 @@ fn NoisyRow.slope(r: NoisyRow, f: NoisyFit, i: u64) -> V3 {
     f.places[j].minus(f.places[k]).times(1.0 / h).minus(f.bends[k].times(2.0).plus(f.bends[j]).times(h / 6.0))
 }
 
+/// The place on the curve beside point `i`, which can be another one than its own
+fn NoisyRow.beside(r: NoisyRow, f: NoisyFit, i: u64) -> u64 {
+    let n = r.points.len()
+    let p = r.points[i]
+    let k = i
+    let off = p.minus(f.places[k])
+    // errors along the curve can put a point beside another place. Every step gets closer, so this ends
+    loop {
+        let closer = false
+        for j in [(k + 1) % n, (k + n - 1) % n] {
+            if !r.closed && (k == 0 && j == n - 1 || k == n - 1 && j == 0) { continue }
+            let there = p.minus(f.places[j])
+            if there.dot(there) < off.dot(off) {
+                k = j
+                off = there
+                closer = true
+                break
+            }
+        }
+        if !closer { return k }
+    }
+}
+
+/// The square of the distance from point `i` to the curve, taken as straight near a place
+fn NoisyRow.strays(r: NoisyRow, f: NoisyFit, i: u64) -> f64 {
+    let n = r.points.len()
+    let k = r.beside(f, i)
+    let off = r.points[i].minus(f.places[k])
+    let way = r.slope(f, k).unit()
+    // the curve goes on in both directions, but not beyond its ends or back from where it turns around
+    let back = if !r.closed && k == 0 { 0.0 } else { way.dot(f.places[k].minus(f.places[(k + n - 1) % n])).max(0.0) }
+    let ahead = if !r.closed && k == n - 1 { 0.0 } else { way.dot(f.places[(k + 1) % n].minus(f.places[k])).max(0.0) }
+    let rest = off.minus(way.times(std.f64.clamp(off.dot(way), -back, ahead)))
+    rest.dot(rest)
+}
+
 /// The typical distance of the points from the curve: the root of the mean square
 fn NoisyRow.spread(r: NoisyRow, f: NoisyFit) -> f64 {
     let sum: f64 = 0.0
-    for i in 0..r.points.len() {
-        let off = r.points[i].minus(f.places[i])
-        // what lies along the curve is no distance from it
-        let along = off.dot(r.slope(f, i).unit())
-        sum += (off.dot(off) - along * along).max(0.0)
-    }
+    for i in 0..r.points.len() { sum += r.strays(f, i) }
     (sum / r.points.len().to_f64()).sqrt()
 }
 
@@ -200,6 +238,8 @@ fn NoisyRow.smoothed(mut r: NoisyRow, noise: f64) -> NoisyFit {
         // `soft` over the step is about the fourth power of the length below which details vanish
         let low = std.f64.ln(std.f64.pow(0.1 * mean, 4.0) / mean)
         let high = std.f64.ln(std.f64.pow(whole, 4.0) / mean)
+        // few points far apart move a lot even then. Without any smoothing they would not move at all
+        while r.spread(r.fit(std.f64.exp(low))) >= noise { low -= 3.0 }
         for _ in 0..25 {
             let middle = 0.5 * (low + high)
             if r.spread(r.fit(std.f64.exp(middle))) < noise { low = middle } else { high = middle }
@@ -212,10 +252,52 @@ fn NoisyRow.smoothed(mut r: NoisyRow, noise: f64) -> NoisyFit {
 /// One place on the smooth curve
 @derive(Copy) struct NoisySpot { at: V3, way: f64 }
 
+/// A Bezier for the curve from one place to another
+@derive(Copy) struct NoisyPiece { poles: [V3; 4], from: u64, to: u64 }
+
+/// The square of the distance from a point to a place on the piece that is as close as steps get from `start`
+fn NoisyPiece.strays(b: NoisyPiece, p: V3, start: f64) -> f64 {
+    let best = std.f64.INFINITY
+    let t = start
+    for _ in 0..8 {
+        let (place, velocity) = curve_pole(b.poles, t)
+        let off = p.minus(place)
+        best = best.min(off.dot(off))
+        t = std.f64.clamp(t + off.dot(velocity) / velocity.dot(velocity).max(1e-300), 0.0, 1.0)
+    }
+    best
+}
+
+/// Like `spread`, but measured on the finished curve. It never says less than there is
+fn NoisyRow.spread_of(r: NoisyRow, f: NoisyFit, pieces: [NoisyPiece]) -> f64 {
+    let n = r.points.len()
+    let sum: f64 = 0.0
+    // which piece starts at or runs over each place
+    let over: Vec<u64> = []
+    for i in 0..pieces.len() { for _ in pieces[i].from..pieces[i].to { over.push(i) } }
+    for i in 0..n {
+        let k = r.beside(f, i)
+        let near = std.f64.INFINITY
+        // a place between two pieces belongs to both
+        let ends: [Option<u64>; 2] = [
+            if k < over.len() { .Some(k) } else { .None }
+            if k > 0 { .Some(k - 1) } else if r.closed { .Some(n - 1) } else { .None }
+        ]
+        for e in ends {
+            let .Some(e) = e else { continue }
+            let b = pieces[over[e]]
+            let at = if e == k { k } else { e + 1 }
+            near = near.min(b.strays(r.points[i], (at - b.from).to_f64() / (b.to - b.from).to_f64()))
+        }
+        sum += near
+    }
+    (sum / n.to_f64()).sqrt()
+}
+
 /// Beziers that follow the smooth curve within `fit`, each as long as it can be
 ///
 /// Neighbors share the direction where they join
-fn NoisyRow.beziers(r: NoisyRow, f: NoisyFit, fit: f64) -> Vec<[V3; 4]> {
+fn NoisyRow.beziers(r: NoisyRow, f: NoisyFit, fit: f64) -> Vec<NoisyPiece> {
     let n = r.points.len()
     let last = if r.closed { n } else { n - 1 }
     // every place, and one halfway to the next
@@ -229,7 +311,7 @@ fn NoisyRow.beziers(r: NoisyRow, f: NoisyFit, fit: f64) -> Vec<[V3; 4]> {
         way += h
     }
     spots.push(NoisySpot { at: f.places[last % n], way })
-    let out: Vec<[V3; 4]> = []
+    let out: Vec<NoisyPiece> = []
     let from: u64 = 0
     while from < last {
         let third = r.step[from] / 3.0
@@ -246,7 +328,7 @@ fn NoisyRow.beziers(r: NoisyRow, f: NoisyFit, fit: f64) -> Vec<[V3; 4]> {
                 reach *= 2
             } else { reach /= 2 }
         }
-        out.push(best)
+        out.push(NoisyPiece { poles: best, from, to })
         from = to
     }
     out
@@ -308,8 +390,15 @@ fn noisy_curves(points: [V3], noise: f64, closed: bool) -> Vec<[V3; 4]> fails { 
         let way = row.points[1].minus(row.points[0]).times(1.0 / 3.0)
         return [[row.points[0], row.points[0].plus(way), row.points[1].minus(way), row.points[1]]]
     }
-    let f = row.smoothed(noise)
-    row.beziers(f, noise / 10.0)
+    let aim = noise
+    for _ in 0..12 {
+        let f = row.smoothed(aim)
+        let pieces = row.beziers(f, aim / 10.0)
+        if row.spread_of(f, pieces) <= 1.1 * noise { return [b.poles for b in pieces] }
+        // where the curve bends sharply, it is farther away than its direction there says
+        aim *= 0.8
+    }
+    fail .BadTolerance
 }
 
 /// Smooth closed curve that passes close by the points in their order, for scanned or measured outlines
@@ -317,7 +406,8 @@ fn noisy_curves(points: [V3], noise: f64, closed: bool) -> Vec<[V3; 4]> fails { 
 /// `noise` is how far a point typically lies from the true outline, in mm. The curve is the smoothest one
 /// whose distance from the points has that root mean square. So it keeps details that are larger than the
 /// noise and drops the rest, and too much noise rounds off more than it has to. Corners become round.
-/// Needs at least 6 points. Fails with `BadTolerance` when the noise is over a tenth of the size
+/// Needs at least 6 points. Fails with `BadTolerance` when the noise is over a tenth of the size, or when
+/// no curve comes out whose distance is below 1.1 times the noise
 pub fn Loop.near_points(points: [V2], noise: f64) -> Loop fails { ShapeError } {
     let all: Vec<V3> = [path_lift(p) for p in points]
     let curves: Vec<Curve> = []

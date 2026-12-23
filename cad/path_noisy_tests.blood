@@ -93,6 +93,69 @@ test "a measured helix comes back in space" (seed: u64) {
     assert ring.is_closed() && near(ring.length(), 16.0 * std.f64.PI, 0.02)
 }
 
+/// The root of the mean square distance from the points to the nearest place of any curve
+fn noisy_stray(curves: [Curve], points: [V2]) -> f64 {
+    let sum: f64 = 0.0
+    for p in points {
+        let near = std.f64.INFINITY
+        for c in curves { near = near.min(c.nearest(p).distance) }
+        sum += near * near
+    }
+    (sum / points.len().to_f64()).sqrt()
+}
+
+test "the curve stays as close as the noise allows" {
+    // a row that turns back, few points far apart, and a sharp zigzag
+    let rows: [(Vec<V2>, f64); 4] = [
+        ([v2(1.0, 0.0), v2(2.0, 0.0), v2(3.0, 0.0), v2(2.0, 0.0), v2(1.0, 0.0), v2(0.5, 0.0)], 0.01)
+        ([v2(1.0, 0.0), v2(2.0, 0.1), v2(3.0, 0.0), v2(2.0, -0.1), v2(1.0, 0.0), v2(0.5, 0.5)], 0.02)
+        ([v2(500.0, 500.0), v2(1000.0, 0.0)], 0.00002)
+        ([v2(1.0, 2.0), v2(2.0, 0.0), v2(3.0, 2.0), v2(4.0, 0.0), v2(5.0, 2.0)], 0.05)
+    ]
+    for (points, noise) in rows {
+        let p = Path.start(v2(0.0, 0.0))?
+        p.near_points(points, noise)?
+        // the start counts as a point without an error
+        let all: Vec<V2> = [v2(0.0, 0.0)]
+        for q in points { all.push(q) }
+        assert noisy_stray(p.curves(), all) <= 1.1 * noise
+        assert p.place().minus(points[points.len() - 1]).len() == 0.0
+    }
+}
+
+test "no random row strays further than its noise" (seed: u64) {
+    let r = Rolls { state: seed * 509 + 1 }
+    for round in 0u64..24 {
+        let count = 3 + round
+        let size = std.f64.pow(10.0, r.between(-1.0, 3.0))
+        let noise = (size * std.f64.pow(10.0, r.between(-6.0, -1.5))).max(SPECK)
+        let points: Vec<V2> = []
+        for _ in 0..count { points.push(v2(r.between(0.0, size), r.between(0.0, size))) }
+        let rest: Vec<V2> = [points[i] for i in 1..count]
+        let p = Path.start(points[0])?
+        p.near_points(rest, noise)?
+        assert noisy_stray(p.curves(), points) <= 1.1 * noise && p.place().minus(points[count - 1]).len() == 0.0
+        if count >= 6 { assert noisy_stray(Loop.near_points(points, noise)?.curves(), points) <= 1.1 * noise }
+    }
+}
+
+test "the last points may lie close together" {
+    let rows: [(Vec<V2>, f64); 2] = [
+        ([v2(1.0, 1.0), v2(2.0, 0.0), v2(2.00001, 0.0)], 2.00001)
+        ([v2(1.0, 1.0), v2(2.0, 0.0), v2(2.00001, 0.0), v2(2.0, 0.0)], 2.0)
+    ]
+    for (points, end) in rows {
+        let p = Path.start(v2(0.0, 0.0))?
+        p.near_points(points, 0.01)?
+        assert p.place().minus(v2(end, 0.0)).len() == 0.0
+        let all: Vec<V3> = [ORIGIN]
+        for q in points { all.push(v3(q.x, q.y, 1.0)) }
+        assert Wire.near_points(all, 0.01)?.last_place().minus(v3(end, 0.0, 1.0)).len() == 0.0
+    }
+    // a row that comes back to its start by less than a point has no direction
+    assert (try Wire.near_points([ORIGIN, v3(1e-5, 0.0, 0.0)], 0.01)).err() == .Some(ShapeError.Degenerate)
+}
+
 test "points that cannot be smoothed are refused" {
     let ring = [toward(20.0 * i.to_f64()).times(5.0) for i in 0..18]
     for bad in [0.0f64, -1.0, std.f64.NAN, 1.5] { assert (try Loop.near_points(ring, bad)).err() == .Some(ShapeError.BadTolerance) }
