@@ -100,7 +100,7 @@ test "a blend ends flush where both solids do" {
             let real = 20.0 * 16.0 * (1.0 - std.f64.PI / 4.0)
             assert ((made.volume() - union(p, q)?.volume()) / real - 1.0).abs() < 0.02
             for lid in p.lids_with(q) {
-                for at in made.points { assert lid.height(at) < 1e-9 }
+                for at in made.points { assert lid.plane.height(at) < 1e-9 }
             }
         }
     }
@@ -126,6 +126,21 @@ test "the top of a post beside a wall stays flat" {
                 let (high, low) = (round.volume() - made.volume(), 8.0 * 4.0 * (1.0 - std.f64.PI / 4.0))
                 assert high > low && high < low + 2.0 * upright
             }
+        }
+    }
+}
+
+test "only the chosen one of two tops at the same height stays flat" {
+    provide { std.tasks.PoolTasks } {
+        let wall = box(12.0, 2.0, 6.0)?
+        let post = box(2.0, 4.0, 3.0, .Corner(v3(2.0, 1.0, 0.0)))?
+        let posts = union(post, post.moved(Affine.shift(v3(6.0, 0.0, 0.0)))?)?
+        let top = posts.faces_at([v3(3.0, 3.0, 3.0)])?
+        for made in [blend(wall, posts, 1.0, .Some(0.25), .Some(top.clone()))?, blend(posts, wall, 1.0, .Some(0.25), .Some(top))?] {
+            // just above each top, beside the wall
+            assert made.winding_at(v3(3.0, 2.2, 3.1)) < 0.5 && made.winding_at(v3(9.0, 2.2, 3.1)) > 0.5
+            // beside both posts the seam is filled up to the top
+            assert made.winding_at(v3(4.1, 2.1, 2.7)) > 0.5 && made.winding_at(v3(7.9, 2.1, 2.7)) > 0.5
         }
     }
 }

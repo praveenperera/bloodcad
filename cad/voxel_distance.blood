@@ -28,6 +28,12 @@ fn Bounds.from_place2(b: Bounds, p: V3) -> f64 {
     x * x + y * y + z * z
 }
 
+/// Whether a triangle is less than `far` away from a place
+fn Facets.is_within(f: Facets, p: V3, far: f64) -> bool {
+    let nodes: Vec<(f64, u64)> = []
+    far > 0.0 && f.nearest2(p, far * far, mut nodes) < far * far
+}
+
 /// Squared distance to the nearest triangle, or `limit` if none is nearer
 fn Facets.nearest2(f: Facets, p: V3, limit: f64, mut stack: Vec<(f64, u64)>) -> f64 {
     let best = limit
