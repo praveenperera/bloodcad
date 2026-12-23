@@ -8,8 +8,8 @@ namespace cad
     TooLarge
     /// A triangle that has no area once coordinates are rounded to 32 bits
     FlatTriangle
-    /// Two triangles of one solid that lie folded onto each other or pass through each other once
-    /// coordinates are rounded to 32 bits. The shape has a wall, a gap or an edge too thin for the file
+    /// A solid whose surface lies on itself or passes through itself once coordinates are rounded to 32
+    /// bits. It has a wall, a gap or an edge too thin for the file
     FoldedTriangles
     /// Surfaces that touch, so an edge no longer has exactly two triangles in the file
     TouchingSurfaces
@@ -20,9 +20,8 @@ fn round32(x: f64) -> f32 { x.to_f32() + 0.0f32 }
 
 /// Triangles the way a slicer reads them: points rounded to 32 bits, with one number for each place
 ///
-/// Every edge has exactly two triangles, and no triangle is flat, folded onto its neighbor or passes
-/// through another one of the same solid. Triangles lower than a few hundredths of a micron are not judged as folds,
-/// because rounding decides which way they face
+/// Every edge has exactly two triangles, and no triangle is flat. No surface lies on itself, and no triangle
+/// passes through another one of the same solid
 struct FileMesh { points: Vec<[f32; 3]>, corners: Vec<u64>, normals: Vec<V3> }
 
 fn FileMesh.new(solids: [Solid]) -> FileMesh fails { StlError } {
@@ -30,10 +29,8 @@ fn FileMesh.new(solids: [Solid]) -> FileMesh fails { StlError } {
     let ids: Vec<u64> = []
     let points: Vec<[f32; 3]> = []
     let corners: Vec<u64> = []
-    let pair: Vec<u64> = []
     for s in solids {
         let first = ids.len()
-        for h in s.pair { pair.push(corners.len() + h) }
         for p in s.points {
             let r = [round32(p.x), round32(p.y), round32(p.z)]
             let key = (r[0].to_bits().to_u64() << 32 | r[1].to_bits().to_u64(), r[2].to_bits())
@@ -56,33 +53,19 @@ fn FileMesh.new(solids: [Solid]) -> FileMesh fails { StlError } {
         if !edges.insert((from, to)) { fail .TouchingSurfaces }
     }
     let places = [[wide(points[corners[3 * t]]), wide(points[corners[3 * t + 1]]), wide(points[corners[3 * t + 2]])] for t in 0..(corners.len() / 3)]
-    for h in 0..corners.len() {
-        if h > pair[h] { continue }
-        let (a, b) = (places[h / 3], places[pair[h] / 3])
-        let limit = SPECK.max(grain(a).max(grain(b)))
-        if are_folded(a, b, limit) && !is_needle(a, limit) && !is_needle(b, limit) { fail .FoldedTriangles }
-    }
-    let facets: Vec<Facet> = []
-    for at in places {
-        let f = facet_of(at, SPECK.max(grain(at)))
-        if f.normal.len() == 0.0 { fail .FlatTriangle }
-        facets.push(f)
-    }
+    let facets = [file_facet(at) for at in places]
     // different solids may overlap, as parts do in the view of an assembly
     let start: u64 = 0
     for s in solids {
-        let end = start + s.triangle_count()
-        if facet_flaws(facets[start..end]).tangled { fail .FoldedTriangles }
-        start = end
+        let own = facets[start..(start + s.triangle_count())]
+        if folded_at(own, s.pair) is .Some(_) { fail .FoldedTriangles }
+        for f in own { if f.normal.len() == 0.0 { fail .FlatTriangle } }
+        if facet_flaws(own).tangled { fail .FoldedTriangles }
+        start += own.len()
     }
     let normals = [f.normal for f in facets]
     FileMesh { points, corners, normals }
 }
-
-/// Whether a triangle is so low that rounding could have turned it any way
-///
-/// It lies within the limit of every plane through its long side, also at a square corner
-fn is_needle(t: [V3; 3], limit: f64) -> bool { height_and_normal(t[0], t[1], t[2]).0 <= 1.5 * limit }
 
 /// The step between 32-bit numbers at the corner farthest from the origin
 fn grain(t: [V3; 3]) -> f64 {

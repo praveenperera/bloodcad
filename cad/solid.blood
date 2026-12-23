@@ -183,8 +183,11 @@ pub fn Solid.centroid(s: Solid) -> V3 {
 }
 
 /// Number of each triangle's connected surface, and how many there are
-fn Solid.shells(s: Solid) -> (Vec<u64>, u64) {
-    let none = s.triangle_count()
+fn Solid.shells(s: Solid) -> (Vec<u64>, u64) { shells_of(s.pair) }
+
+/// The same for the pairs of edges of a file
+fn shells_of(pair: [u64]) -> (Vec<u64>, u64) {
+    let none = pair.len() / 3
     let shell: Vec<u64> = Vec.filled(none, none)
     let count: u64 = 0
     let stack: Vec<u64> = []
@@ -194,7 +197,7 @@ fn Solid.shells(s: Solid) -> (Vec<u64>, u64) {
         shell[t] = count
         while stack.try_pop() is .Some(k) {
             for h in (3 * k)..(3 * k + 3) {
-                let other = s.pair[h] / 3
+                let other = pair[h] / 3
                 if shell[other] == none {
                     shell[other] = count
                     stack.push(other)
