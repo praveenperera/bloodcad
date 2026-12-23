@@ -24,6 +24,10 @@ namespace kit
     Overlap
     /// A gap that the model asked for
     Clearance
+    /// Material of a split part that none of its pieces has
+    Fill
+    /// Whether a dovetail can slide in
+    Slide
 }
 
 fn CheckKind.name(k: CheckKind) -> str {
@@ -39,6 +43,8 @@ fn CheckKind.name(k: CheckKind) -> str {
         .PlateGap => "plate-gap"
         .Overlap => "overlap"
         .Clearance => "clearance"
+        .Fill => "fill"
+        .Slide => "slide"
     }
 }
 
@@ -84,7 +90,7 @@ fn Design.judge(d: Design, id: str, plates: [Vec<Laid>]) -> Verdict needs { std.
     let checks: Vec<Check> = []
     let parts: Vec<Vec<print.Part>> = []
     // files round every point, so all checks look at the rounded parts
-    let filed = Design { printer: d.printer.clone(), pieces: [], clearances: d.clearances.clone() }
+    let filed = Design { printer: d.printer.clone(), pieces: [], clearances: d.clearances.clone(), extra: [] }
     for on_it in plates {
         let there: Vec<Laid> = []
         let files: Vec<print.Part> = []
@@ -102,6 +108,7 @@ fn Design.judge(d: Design, id: str, plates: [Vec<Laid>]) -> Verdict needs { std.
     }
     filed.check_overlaps(mut checks)?
     for c in filed.clearances { checks.push(filed.measure(c)?) }
+    for c in d.extra { checks.push(c.clone()) }
     if checks.any({ c => c.outcome == .Failed }) { return .Bad(checks) }
     let project = project_of(id, d.printer.bed(), parts) catch { print.Error { kind, subject, reason } => fail from_print(print.Error { kind, subject, reason }) }
     .Good { project, checks }

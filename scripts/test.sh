@@ -42,6 +42,7 @@ joint_examples() {
   sed -n "/^\`\`\`blood\$/,/^\`\`\`\$/p" docs/joints.md | grep -v "^\`\`\`\|^\$" > out/test/shown
   sed 1d stress/joint_examples_tests.blood | grep -v "^\$" | cmp - out/test/shown || { echo "docs/joints.md shows other examples than stress/joint_examples_tests.blood"; return 1; }
 }
+guide_examples() { $node verify/docs.ts; }
 ladder_types() { verify/node_modules/.bin/tsc -p verify/ladder; }
 ladder() { $node verify/ladder/test.ts; }
 ladder_program() { blood build ladder.main --release -o build/ladder; }
@@ -67,7 +68,7 @@ expect() { all="$all $*"; }
 if [ "$library" ]; then expect compiler trait_names units markers joint_examples; fi
 if [ "$programs" ]; then
   expect build_cases programs print_programs view_programs package_outside print_files pictures kit_starter agents_guide
-  expect bassinet_160 bassinet_170 bassinet_revisions bassinet_brepjs types cases_mechanisms cases_others ledger faults
+  expect guide_examples bassinet_160 bassinet_170 bassinet_revisions bassinet_brepjs types cases_mechanisms cases_others ledger faults
 fi
 if [ "$ladder" ]; then expect ladder_program ladder_types ladder ladder_models; fi
 
@@ -82,7 +83,7 @@ if [ "$programs" ]; then
   run bassinet_170 pictures bassinet_brepjs types kit_starter &
   run bassinet_160 print_files cases_others &
   run cases_mechanisms &
-  run package_outside ledger faults agents_guide &
+  run package_outside guide_examples ledger faults agents_guide &
 fi
 wait
 if [ "$programs" ]; then run bassinet_revisions; fi

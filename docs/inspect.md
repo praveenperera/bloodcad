@@ -26,6 +26,24 @@ let opened = part.choose_faces(top.triangles())?
 A round face has no seam. So a cylinder has 3 faces, 2 edges and no corner, where
 exact kernels count a third edge along its side.
 
+## What a face holds
+
+`find_faces`, `find_face` and `Topology.faces` give a `Face`. `kind()` says what it is:
+
+| `face.kind()` | Holds |
+| --- | --- |
+| `.Flat` | `outward`, the direction it faces |
+| `.Cylinder` | `axis`, `radius`, and `hollow`, which is true for a hole and false for a pin |
+| `.Cone` | `axis` from the tip into the cone, `degrees` between the axis and the side, and `hollow` |
+| `.Sphere` | `center`, `radius` and `hollow` |
+| `.Smooth` | Nothing. The face is round and none of the above |
+
+A rounded corner or half of a hole is a `Cylinder` too, with the radius of its arc. The `degrees` of a countersink are half of
+the angle that its screw is sold by: 45 for a screw head of 90 degrees.
+
+`area()` and `center()` work for every kind. `outward()` is the mean direction, and `None` for a face that closes around
+itself, such as the side of a whole pin.
+
 The areas and lengths are those of the facets. Radius, axis and the direction of a
 cylinder, cone or sphere are those of the surface that the facets follow.
 
@@ -56,8 +74,11 @@ fail with `Foreign`, so search again after each change. So do those from another
 ## Measuring
 
 An exported file is measured like any other solid: `cad.read_stl(bytes)?.to_solid()?` gives it.
-[recipes.md](recipes.md#measure-a-part) has a ready program and an example that finds two holes in a file.
+[recipes.md](recipes.md#measure-a-part) has a command that lists the faces of a file, and a whole program to copy that
+compares a file with the numbers that were asked for.
 
+- `Solid.bounds()` has the corners `low` and `high`, and `size()`. All three are a `V3` with `x`, `y` and `z`. The
+  box of a drawing has its corners as calls: `drawing.bounds().low()`
 - `Solid.volume_props`, `parts_volume_props`: volume, center, inertia and weight
 - `Solid.surface_props`, `Topology.linear_props`, `Solid.main_box`
 - `closest_points(a, b)`, and `DistanceQuery` for many questions about one part. The result has the
@@ -66,7 +87,7 @@ An exported file is measured like any other solid: `cad.read_stl(bytes)?.to_soli
 - `interference` and `interferences`: whether parts are clear of each other, closer
   than a clearance, touching or overlapping
 
-`interference(a, b, clearance)` has four answers. Each carries what belongs to it:
+`interference(a, b, clearance)` has four answers, and fails with `cad.InspectError`. Each answer carries what belongs to it:
 
 ```blood
 let told = match cad.interference(base, lid, 0.15)? {

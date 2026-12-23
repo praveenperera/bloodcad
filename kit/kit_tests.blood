@@ -106,6 +106,19 @@ test "every kind of wrong value is refused with the name and the range" {
     }
 }
 
+test "faults are the reasons in words, and none for a model that passes" {
+    provide { std.tasks.PoolTasks, BuildShelf } {
+        assert faults<Shelf>([]) == []
+        assert faults<Shelf>(["width=10", "holes=9"]) == [
+            "width: \"10\" is outside its range, from 20 to 300 mm", "holes: \"9\" is outside its range, a whole number from 0 to 8",
+        ]
+        assert faults<Shelf>(["holes=7"]) == ["holes: each takes 10 mm of the width"]
+        // built, but 300 mm do not lie on the bed
+        let wide = faults<Shelf>(["width=300", "legs=off"])
+        assert wide.len() == 1 && wide[0].starts_with("FAIL bed plate: 22 mm (must be at most 0) over the edge.")
+    }
+}
+
 test "a shape that fails names the dimension that breaks it" {
     provide { std.tasks.PoolTasks, BuildShelf } {
         let found = refusals<Shelf>(["width=90", "lean=44"])

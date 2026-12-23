@@ -75,6 +75,22 @@ pub fn make<M: Model>(values: [str], printer: Printer = Printer.unmeasured(), fi
     make_choice<M>(declared, choices[0], printer, files, [])?
 }
 
+/// Everything that is wrong with a model for some values, in words, for a test. Empty when it builds and no check fails
+///
+/// It takes what `make` takes. A test that a size is refused looks for a part of the message. A test in which `make` fails
+/// tells only that there was an error, and `assert kit.faults<Sizes>([]) == []` shows which one
+pub fn faults<M: Model>(values: [str], printer: Printer = Printer.unmeasured(), files: Vec<File> = []) -> Vec<str> needs { std.tasks.Tasks, Builder } {
+    try {
+        let made = make<M>(values, printer, files)?
+        let failed: Vec<str> = []
+        for c in made.checks() { if c.outcome == .Failed { failed.push(c.line().trim().clone()) } }
+        failed
+    } catch {
+        Error { kind, subject, reason } => [Error { kind, subject, reason }.message()]
+        Problems { all } => [e.message() for e in all]
+    }
+}
+
 fn make_choice<M: Model>(declared: Declared, choice: Choice, printer: Printer, files: [File], before: [OrderedPart]) -> Made needs { std.tasks.Tasks, Builder } fails { Error } {
     let design = shaped<M>(declared, choice.values, printer, files)?
     let plates = design.plates(before)?

@@ -7,7 +7,7 @@ end, and it is rounded a little by the grid.
 
 ```blood
 // a block filled with a gyroid of 1.2 mm walls, inside of a solid wall
-let part = cad.box(100.0, 100.0, 100.0)?
+let part = cad.box(40.0, 40.0, 40.0)?
 let gyroid = cad.Implicit.lattice(.Gyroid, cad.Graded.constant(12.0)?, cad.LatticeWall.mm(1.2)?)?
 let light = part.infilled(gyroid, 1.2, cad.Sampling.cell(0.5)?)?
 ```
