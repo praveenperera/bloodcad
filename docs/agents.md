@@ -15,7 +15,9 @@ files that OrcaSlicer opens.
    ```
 
    Without words it lists [all tasks](topics.md).
-3. **Work in small steps**, the main body first. Compare the sizes, the volume and the thinnest wall that `check` prints with numbers that
+3. **Write the main body as soon as you know its calls**, and `check` it. Before that, look up shapes only. Tests, pictures, printing and
+   measuring matter once a body stands, and most parts need nothing beyond quick.md for them.
+4. **Go on in small steps.** Compare the sizes, the volume and the thinnest wall that `check` prints with numbers that
    you worked out yourself.
 
 ## Where to work

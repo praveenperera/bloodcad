@@ -321,14 +321,16 @@ function call_named(q,   key, parts, n, own, i, hits, last, out) {
 function signature(i,   line) { line = c_text[i]; sub(/^pub /, "", line); sub(/^fn /, "", line); return substr(c_name[i], 1, index(c_name[i], ".")) line }
 function summary(i,   note) { note = c_doc[i]; sub(/\n.*/, "", note); return note }
 function brief(i) { return "  " (c_kind[i] == "fn" ? signature(i) : c_name[i]) (c_doc[i] == "" ? "" : "\n    " summary(i)) "\n" }
-function call(i,   out, own, had, queue, n, k, type, rest) {
+function call(i,   out, own, had, queue, n, k, type, rest, direct) {
   own = substr(c_name[i], 1, index(c_name[i], ".") - 1)
   if (c_kind[i] == "fn" || c_kind[i] == "const") {
     out = signature(i) "\n" paragraph(c_doc[i])
     # its options, and then the types of those
-    rest = c_text[i]; sub(/\) -> .*/, "", rest); n = types_in(rest, own, had, queue, 0)
+    rest = c_text[i]; sub(/\) -> .*/, "", rest); n = direct = types_in(rest, own, had, queue, 0)
     for (k = 1; k <= n && k <= 6; k++) {
-      type = queue[k]; out = out fields(type, 1)
+      # defaults and limits often stand behind the first sentence, so options come whole while there is room
+      type = queue[k]; rest = k <= direct ? fields(type, 0) : ""
+      out = out (rest != "" && length(out) + length(rest) <= 4000 ? rest : fields(type, 1))
       if (k == 1 || k <= first_types) n = types_in(c_text[type], own, had, queue, n)
       if (k == 1) first_types = n
     }
@@ -348,7 +350,7 @@ function types_in(source, own, had, queue, n,   type, at) {
   }
   return n
 }
-# a type with a line for each field. Below a call, the comment of a field is only its first sentence
+# a type with a line for each field. A short one has only the first sentence of each comment
 function fields(i, is_short,   out, body, lines, n, k, own, note, list, m, item) {
   out = c_name[i] " " c_kind[i] (c_doc[i] == "" ? "" : is_short ? ": " summary(i) : "\n" paragraph(c_doc[i])); sub(/\n$/, "", out); out = out "\n"
   body = c_text[i]; sub(/^[^{]*\{/, "", body); sub(/\} *\n*$/, "", body)
@@ -400,7 +402,7 @@ function methods(i,   k, out, names, own, last, giver, n) {
 function mentions(i,   k, bare, count, best, second, most, next_most, rest) {
   bare = c_name[i]; sub(/.*\./, "", bare); best = second = most = next_most = 0
   for (k = 1; k <= sections; k++) {
-    if (s_page[k] ~ /^(parity|design|kernel|README|topics)\.md$/) continue
+    if (s_page[k] ~ /^(parity|design|kernel|README|topics|agents)\.md$/) continue
     # most sections do not have it at all, and counting is slow
     if (!index(text[k], bare)) continue
     rest = text[k]; count = gsub("(^|[^A-Za-z_])" bare "([^A-Za-z_]|$)", "&", rest)
@@ -437,7 +439,7 @@ function found(q,   n, i, k, w, word, m, in_title, in_text, rare, score, all, ti
       score[i] += log(1 + sections / rare[k]) * (in_title[i, k] ? 6 : in_text[i, k] == 2 ? 4 : 1)
     }
     # pages for people who change BloodCAD itself, or who want an overview
-    if (s_page[i] ~ /^(parity|design|kernel|README|topics)\.md$/) score[i] /= 4
+    if (s_page[i] ~ /^(parity|design|kernel|README|topics|agents)\.md$/) score[i] /= 4
     if (!all) score[i] /= 3
     if (score[i] > 0) hits++
   }
