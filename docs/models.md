@@ -596,7 +596,7 @@ of dovetails look at the pieces before that.
 | Check | Measures | Limit | Otherwise |
 | --- | --- | --- | --- |
 | `closed` | Open edges and flat triangles, as in the file | 0 | fails |
-| `crossing` | Triangles that pass through each other or lie folded together | 0 | fails |
+| `crossing` | Triangles that pass through each other or lie folded together, and walls without thickness | 0 | fails |
 | `bodies` | Separate bodies in a part | `bodies` | fails |
 | `body-gap` | The smallest gap between two bodies of one part, in mm. Each pair that is too close has its own line | `body_gap` of the part, `.Sliding` | fails |
 | `first-layer` | What the spread of the first layer leaves of the gap between such bodies, in mm | at least 0.03 | **only warns** |

@@ -236,6 +236,22 @@ test "surfaces that fold or touch are found in the triangles of the file" {
     }
 }
 
+test "a ceiling without thickness is refused, and a thin one is not" {
+    provide { std.tasks.PoolTasks } {
+        for top in [10.0f64, 9.0] {
+            // a cavity from z = 2 up, turned inside out in the same solid, as a Boolean would refuse to make it
+            let (cube, hollow) = (cad.box(10.0, 10.0, 10.0)?, cad.box(6.0, 6.0, top - 2.0, .Corner(cad.v3(2.0, 2.0, 2.0)))?)
+            let (points, corners) = (cube.points().to_vec(), cube.corners().to_vec())
+            for p in hollow.points() { points.push(p) }
+            for t in 0..hollow.triangle_count() { for k in [2u64, 1, 0] { corners.push(hollow.corners()[3 * t + k] + cube.points().len()) } }
+            let d = Design.new(Printer.unmeasured())
+            let _ = d.part("box", cad.Mesh.new(points, corners)?.to_solid()?)?
+            let all = [c.clone() for c in checks_of(d)? if c.kind == .Crossing]
+            assert all.len() == 1 && (all[0].outcome == .Failed) == (top == 10.0) && all[0].text.contains("no thickness at (") == (top == 10.0)
+        }
+    }
+}
+
 test "parts of the finished object may touch, but not overlap by 0.05 mm" {
     provide { std.tasks.PoolTasks } {
         assert found(pair(0.0)?.0)?.is_empty()
