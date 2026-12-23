@@ -215,3 +215,45 @@ test "a wall that turns around a sharp corner is nowhere too thin" {
         assert least > 1.485 && most < 1.65
     }
 }
+
+/// The widest place of a part around the z axis between two heights
+fn widest_between(part: Solid, from: f64, to: f64) -> f64 fails { ShapeError } {
+    let band = box(200.0, 200.0, to - from, .Center(v3(0.0, 0.0, (from + to) / 2.0)))?
+    let most = 0.0f64
+    for p in intersect(part, band)?.points { most = most.max(p.x.hypot(p.y)) }
+    most
+}
+
+test "a straight piece beside a cone keeps its wall even" {
+    let (small, large) = (Profile.new(Loop.circle(10.0)?)?, Profile.new(Loop.circle(16.0)?)?)
+    let way = Wire.line(ORIGIN, v3(0.0, 0.0, 60.0))?
+    let stops = [SweepStop { profile: small.clone(), at: 0.0 }, .{ profile: small, at: 0.5 }, .{ profile: large.clone(), at: 0.75 }, .{ profile: large, at: 1.0 }]
+    // the cone leans by 21.8 degrees, so the walls meet 0.58 mm beside its ends
+    let around = sweep_between(stops, way, .{ wall: .Outside(3.0) }, .Straight)?
+    assert near(widest_between(around, 1.0, 29.4)?, 13.0, 0.003) && near(widest_between(around, 45.1, 59.0)?, 19.0, 0.003)
+    let within = sweep_between(stops, way, .{ wall: .Inside(3.0) }, .Straight)?
+    assert near(widest_between(cut(cylinder(9.0, 60.0)?, within)?, 1.0, 29.9)?, 7.0, 0.003)
+    for tube in [around, within] {
+        let .Some(wall) = tube.thinnest_wall()? else { assert false; return }
+        assert near(wall.size, 3.0, 0.02) && sound(tube) && tube.euler() == 0
+    }
+}
+
+test "a round neck before a bend to an oval stays round" {
+    // 22 mm of neck, a bend of 45 mm to an oval of 14 x 44 mm, and 4 mm that go on
+    let (start, mouth) = (v3(0.0, 0.0, 22.0), v3(45.0, 0.0, 67.0))
+    let path = Wire.joined([Wire.line(ORIGIN, start)?, Wire.tangent_arc(start, Z_AXIS, mouth)?, Wire.line(mouth, v3(49.0, 0.0, 67.0))?])?
+    let (round, oval) = (Profile.new(Loop.ellipse(12.0, 12.0)?)?, Profile.new(Loop.ellipse(7.0, 22.0)?)?)
+    let along = path.length()
+    let stops = [
+        SweepStop { profile: round.clone(), at: 0.0 }, .{ profile: round, at: 22.0 / along }, .{ profile: oval.clone(), at: 1.0 - 4.0 / along }
+        .{ profile: oval, at: 1.0 }
+    ]
+    let tube = sweep_between(stops, path, .{ up: Y_AXIS, wall: .Outside(2.4), tolerance: Tolerance.new(0.002, 3.0)? }, .Straight)?
+    // it was 0.04 mm too wide close to the bend
+    assert near(widest_between(tube, 1.0, 21.0)?, 14.4, 0.003)
+    // the flat end keeps its size too
+    let high = 0.0f64
+    for p in tube.points { if p.x > 46.0 { high = high.max(p.y) } }
+    assert near(high, 24.4, 0.003) && sound(tube)
+}
