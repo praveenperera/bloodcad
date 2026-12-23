@@ -231,10 +231,8 @@ test "surfaces that fold or touch are found in the triangles of the file" {
         let d = Design.new(Printer.unmeasured())
         let _ = d.part("touching", loose_pair(cad.v3(10.0, 10.0, 0.0))?, .{ bodies: 2 })?
         let all = found(d)?
-        assert all.len() == 4 && all[0].kind == .Closed && all[0].outcome == .Failed && all[0].measured.is_none()
+        assert all.len() == 3 && all[0].kind == .Closed && all[0].outcome == .Failed && all[0].measured.is_none()
         assert all[0].text.contains("joins 4 triangles in place of 2") && is_fault(all[1], .BodyGap, .Failed, 0.0) && is_fault(all[2], .FirstLayer, .Warned, 0.0)
-        // level cuts of it have areas that meet in a point
-        assert all[3].kind == .BodyWidth && all[3].outcome == .Warned && all[3].measured is .None
     }
 }
 

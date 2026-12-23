@@ -16,6 +16,11 @@ test "strokes below a width are those that all widths have" {
     }
     // the triangle beside the plate has the smallest circle
     assert bit.stroke_below(0.5)? is .Some(w) && w.width < 0.4 && w.at.x > 20.0
+    // of two long tapers, whose largest circles are known to 0.2 mm only, the thinner one counts
+    let tapers = Loop.polygon([v2(0.0, 0.0), v2(1000.0, -0.15), v2(1000.0, 0.15)])?.drawing()?.join(Loop.polygon([v2(2000.0, 0.0), v2(3000.0, -0.24), v2(3000.0, 0.24)])?.drawing()?)?
+    for found in [Option.Some(tapers.widths()?.thinnest_stroke), tapers.stroke_below(0.5)?] {
+        assert found is .Some(w) && near(w.width, 0.3, 1e-3) && w.at.x < 1000.0
+    }
     // many points hold little more than the bands around them, so the largest circle is not taken for granted
     let holes: Vec<Loop> = []
     for i in 0..9 { for j in 0..9 { holes.push(Loop.circle(0.05)?.moved(Affine2.shift(i.to_f64() - 4.0, j.to_f64() - 4.0))?) } }

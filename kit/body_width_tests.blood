@@ -99,6 +99,49 @@ test "thin walls below a round top and where hollows touch are found" {
     std.test.assert_eq("$width", (width - 0.3).abs() < 1e-4 && warns, true)
 }
 
+/// A wall 60 mm long and 20 mm high, whose width changes evenly from its foot to its top
+fn leaning_wall(foot: f64, top: f64) -> cad.Solid fails { cad.ShapeError } {
+    let ends: Vec<cad.Section> = []
+    for (wide, z) in [(foot, 0.0f64), (top, 20.0)] {
+        ends.push(cad.Section.at_height(cad.Profile.new(cad.Loop.rectangle(60.0, wide)?)?, z))
+    }
+    cad.loft(ends)?
+}
+
+test "a wall that leans is measured at its first and its last layer" {
+    provide { std.tasks.PoolTasks } {
+        // 0.2 mm below the top, where 1 mm has shrunk to 0.307
+        assert is_fault(part_width(leaning_wall(1.0, 0.3)?)?, .BodyWidth, .Warned, 0.307)
+        assert is_fault(part_width(leaning_wall(0.3, 1.0)?)?, .BodyWidth, .Warned, 0.307)
+        // enough for the first layer below and for the others above
+        assert part_width(leaning_wall(0.56, 0.51)?)?.outcome == .Passed
+        // too little for the first layer only
+        let foot = part_width(leaning_wall(0.52, 0.6)?)?
+        assert is_fault(foot, .BodyWidth, .Warned, 0.5208) && foot.at_least == .Some(0.55)
+    }
+}
+
+test "a ridge between two rooms is no thin wall" {
+    // two bores along a block leave a ridge of 1.8 mm between them, and beside its end is a flat face
+    let block = cad.box(30.0, 40.0, 10.0, .Center(cad.v3(0.0, 0.0, 5.0)))?
+    for y in [-8.5f64, 8.5] { block = cad.cut(block, cad.cylinder(9.0, 40.0, .{ at: cad.v3(-20.0, y, 0.0), axis: cad.X_AXIS })?)? }
+    let ridge = std.f64.sqrt(81.0 - 72.25)
+    // the slot ends 0.05 mm above the ridge, so a cut 0.2 mm above the slot is clear of it and one below is not
+    let slot = cad.box(10.0, 60.0, 10.0, .Center(cad.v3(0.0, 0.0, ridge - 0.05 + 5.0)))?
+    for up in [0.0f64, 0.1] {
+        let part = cad.cut(block, slot.moved(cad.Affine.shift(cad.v3(0.0, 0.0, up)))?)?
+        assert !width_of(part)?.1 && !width_of(part.moved(cad.Affine.turn_x(180.0))?)?.1
+    }
+}
+
+test "every piece of a part counts, whatever stands beside it" {
+    provide { std.tasks.PoolTasks } {
+        let grain = cad.sphere(0.15)?.moved(cad.Affine.shift(cad.v3(20.0, 0.0, 0.15)))?
+        let found = part_width(cad.union(cad.box(10.0, 10.0, 10.0, .Center(cad.v3(0.0, 0.0, 5.0)))?, grain)?, PartOptions { bodies: 2 })?
+        assert found.outcome == .Warned && found.measured is .Some(w) && w > 0.29 && w <= 0.3
+    }
+}
+
 test "a mark without parallel sides is as wide as the largest circle in it" {
     for side in [0.3f64, 3.0] {
         let mark = cad.extrude(cad.Profile.new(cad.Loop.polygon([cad.v2(0.0, 0.0), cad.v2(side, 0.0), cad.v2(0.5 * side, 0.8 * side)])?)?, 0.4)?

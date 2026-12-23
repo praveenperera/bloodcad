@@ -44,12 +44,10 @@ pub fn Drawing.widths(d: Drawing, tolerance: Tolerance = Tolerance.standard()) -
     let (all, areas) = d.width_edges(tolerance)?
     let thinnest: Option<WidthAt> = .None
     let widest: Option<WidthAt> = .None
-    // no stroke is thinner than the narrowest area, but its circle is only known to be this large at most
-    let most_thin: f64 = std.f64.INFINITY
     for own in areas {
         let (room, error) = own.widest_circle(1.0)
-        most_thin = most_thin.min(room.width + error)
-        thinnest = .Some(narrower(thinnest, room))
+        let below = if thinnest is .Some(t) { t.width } else { std.f64.INFINITY }
+        if own.thinner_stroke(room, error, below) is .Some(t) { thinnest = .Some(t) }
         widest = .Some(if widest is .Some(w) && w.width >= room.width { w } else { room })
     }
     let smallest: Option<WidthAt> = .None
@@ -74,7 +72,7 @@ pub fn Drawing.widths(d: Drawing, tolerance: Tolerance = Tolerance.standard()) -
         limit *= 4.0
     }
     DrawingWidths {
-        thinnest_stroke: all.narrowest_facing(1.0, most_thin) ?? least
+        thinnest_stroke: least
         widest_stroke: most
         narrowest_gap: gap
         smallest_opening: smallest
@@ -85,22 +83,28 @@ pub fn Drawing.widths(d: Drawing, tolerance: Tolerance = Tolerance.standard()) -
 ///
 /// It is much faster than `widths` for a drawing with many holes, as it looks at nothing else
 pub fn Drawing.stroke_below(d: Drawing, width: f64, tolerance: Tolerance = Tolerance.standard()) -> Option<WidthAt> fails { ShapeError } {
-    let (all, areas) = d.width_edges(tolerance)?
-    let limit = width
     let best: Option<WidthAt> = .None
-    for own in areas {
-        if own.has_room(limit) { continue }
-        let (room, error) = own.widest_circle(1.0)
-        if room.width < limit {
-            limit = limit.min(room.width + error)
-            best = .Some(room)
+    for own in d.width_edges(tolerance)?.1 {
+        let below = if best is .Some(b) { b.width } else { width }
+        let found = if own.has_room(below) { own.narrowest_facing(1.0, below) } else {
+            let (room, error) = own.widest_circle(1.0)
+            own.thinner_stroke(room, error, below)
         }
+        if found is .Some(_) { best = found }
     }
-    if all.narrowest_facing(1.0, limit) is .Some(w) { .Some(w) } else { best }
+    best
 }
 
-/// All edges from left to right, so that most pairs are soon known to be too far apart, and those of each area. The first
-/// line of an area is its outline
+/// The thinnest stroke of one area, if it is below a width. `room` is the largest circle in it, which can be larger by `error`
+fn WidthEdges.thinner_stroke(w: WidthEdges, room: WidthAt, error: f64, below: f64) -> Option<WidthAt> {
+    if room.width >= below { return w.narrowest_facing(1.0, below) }
+    // edges that face each other are known better than the circle. No stroke is wider than it
+    let stroke = w.narrowest_facing(1.0, room.width + error) ?? room
+    if stroke.width < below { .Some(stroke) } else { .None }
+}
+
+/// All edges from left to right, so that most pairs are soon known to be too far apart, and those of each area in the same
+/// order. The first line of an area is its outline
 fn Drawing.width_edges(d: Drawing, tolerance: Tolerance) -> (WidthEdges, Vec<WidthEdges>) fails { ShapeError } {
     let all = WidthEdges { edges: [], rings: [] }
     let areas: Vec<WidthEdges> = []
@@ -111,10 +115,15 @@ fn Drawing.width_edges(d: Drawing, tolerance: Tolerance) -> (WidthEdges, Vec<Wid
             all.add(l)
             own.add(l)
         }
+        own.sort_edges()
         areas.push(own)
     }
-    all.edges.sort_by { a, b => if a.a.x.min(a.b.x) < b.a.x.min(b.b.x) { Ordering.Less } else if a.a.x.min(a.b.x) > b.a.x.min(b.b.x) { Ordering.Greater } else { Ordering.Equal } }
+    all.sort_edges()
     (all, areas)
+}
+
+fn WidthEdges.sort_edges(mut w: WidthEdges) {
+    w.edges.sort_by { a, b => if a.a.x.min(a.b.x) < b.a.x.min(b.b.x) { Ordering.Less } else if a.a.x.min(a.b.x) > b.a.x.min(b.b.x) { Ordering.Greater } else { Ordering.Equal } }
 }
 
 /// Whether the ink of one area is too much for one whose largest circle has this width, which is known without a search
