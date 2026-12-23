@@ -374,7 +374,7 @@ twice, call `part` twice with the same solid, two ids, and a `place` for each. T
 `print` and `place` take a `cad.Affine` transform. Both start from the part as modeled, and neither
 affects the other. A mirrored part is a new solid: `solid.moved(cad.Affine.mirror(plane))`.
 
-Parts are distributed across as few plates as the layout finds, with 5 mm between them. They keep the order of the model,
+Parts are distributed across as few plates as the layout finds, with 5 mm between them, and 10 mm between two that ask for supports. They keep the order of the model,
 rotating by 90 degrees or trading places only when that saves a plate. The last part of a model therefore stays last in the files
 too, unless an earlier plate takes it and saves a plate. The layout is good, not always optimal, and
 treats every part as a bounding rectangle.
@@ -387,9 +387,10 @@ Most profiles of slicers print no supports. A part that needs them says so in th
 part only:
 
 ```blood
-// a table top of 60 x 40 mm on one leg, as it stands
-let table = cad.union(cad.box(8.0, 8.0, 80.0, .Corner(cad.v3(-4.0, -4.0, 0.0)))?, block(60.0, 40.0, 4.0, 78.0)?)?
-let _ = design.part("table", table, .{ supports: .Some(.Everywhere), brim: .Some(.Width(5.0)) })?
+// a top of 60 x 40 mm on a stem, as it stands
+let table = cad.union(block(20.0, 20.0, 30.0, 0.0)?, block(60.0, 40.0, 4.0, 28.0)?)?
+let _ = design.part("table", table, .{ supports: .Some(.Everywhere) })?
+let _ = design.part("pole", block(8.0, 8.0, 80.0, 0.0)?, .{ brim: .Some(.Width(5.0)), place: cad.Affine.shift(cad.v3(60.0, 0.0, 0.0)) })?
 ```
 
 - `supports` answers the `overhang` warning. With `.FromBed` the check still warns when more than 1 mm² hangs over the part itself,
@@ -399,6 +400,7 @@ let _ = design.part("table", table, .{ supports: .Some(.Everywhere), brim: .Some
   Loose pins of a `split` part have an automatic brim already.
 - Say `.Off` only when the part must not have any, even if the person has supports or a brim on for everything else. An `overhang` or a `foot` still warns.
 - Without these options, no file mentions supports or a brim, and the settings of the slicer decide.
+- Where supports stand all around the foot, OrcaSlicer prints them in place of the brim.
 - A person who chose the support type "manual" in OrcaSlicer gets none, whatever the file says.
   [orcaslicer.md](orcaslicer.md#supports-and-a-brim-from-the-file) says what was tested.
 
@@ -711,7 +713,7 @@ are checked before that rounding.
 | `movement` | The smallest gap between parts of a [movement](#parts-that-move), in mm, to within 0.05. For parts that meet, how deep they go into each other | `gap`, or no contact | fails |
 | `rest` | How far a part has to climb in a movement after all have sunk onto each other, in mm | `climb`, 0.05 | fails |
 | `play` | How far a part [can go](#how-far-a-part-can-go) one way before another one stops it, in mm or degrees | the reach that you ask for | fails |
-| `plate-gap` | Gap between the closest parts on a plate, in mm | at least 1 | **only warns**, but fails if they touch |
+| `plate-gap` | Gap between the closest parts on a plate, in mm | at least 1, or 6 between two parts that ask for supports | **only warns**, but fails if they touch |
 | `hollows` | Sealed hollows in a part. The text gives the volume, size and place of the largest ones | 0 | **only warns** |
 | `overhang` | Area above the bed that faces down within 40 degrees of level, in mm². The text counts the places and describes the largest | 1. None with `supports` | **only warns**, but fails above `most_overhang` |
 | `mid-air` | Points and edges that start in the air between steep sides, also with a flat of up to 1 mm². They are no overhang, and a slicer may not mark them or may leave them without a support. The text gives the length, place and air below of the longest ones. Room below 0.2 mm is no air, or below the first layer of the printer when that is thinner | 0 | **only warns**, but fails above `most_mid_air` |

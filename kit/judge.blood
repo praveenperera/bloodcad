@@ -94,6 +94,8 @@ pub const OVERHANG_DEGREES: f64 = 40.0
 pub const SMALL_OVERHANG: f64 = cad.SMALL_OVERHANG
 /// Parts on a plate closer than this may stick together
 pub const LEAST_PLATE_GAP: f64 = 1.0
+/// The least gap between two parts on a plate that both ask for supports, in mm
+pub const LEAST_SUPPORTED_GAP: f64 = 6.0
 /// Overlaps less deep than this count as contact, in mm
 pub const TOUCH: f64 = 0.001
 

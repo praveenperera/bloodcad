@@ -337,6 +337,15 @@ test "parts on one plate need room between them" {
         }
         let all = found(d)?
         assert all.len() == 1 && is_fault(all[0], .PlateGap, .Failed, 0.0)
+        // supports of two parts need more, and those of one do not
+        for (first, second, outcome, least) in [(Option<print.Supports>.Some(.Everywhere), Option<print.Supports>.Some(.FromBed), Outcome.Warned, 6.0f64), (.Some(.Everywhere), .Some(.Off), .Passed, 1.0)] {
+            let d = Design.new(Printer.unmeasured())
+            let _ = d.part("a", cube, .{ spot: .Some(cad.v2(0.0, 0.0)), supports: first })?
+            let _ = d.part("b", cube, .{ spot: .Some(cad.v2(15.0, 0.0)), supports: second, place: cad.Affine.shift(cad.v3(50.0, 0.0, 0.0)) })?
+            let .Good { checks, .. } = d.judge("sample", d.plates([])?)? else { assert false; return }
+            let gap = [c.clone() for c in checks if c.kind == .PlateGap]
+            assert gap.len() == 1 && gap[0].outcome == outcome && gap[0].measured == .Some(5.0) && gap[0].at_least == .Some(least)
+        }
         // twenty blocks do not fit side by side, so they take rows
         let many = Design.new(Printer.unmeasured())
         for i in 0..20u64 { let _ = many.part("block-$i", block(40.0, 30.0, 5.0, cad.v3(50.0 * i.to_f64(), 7.0, 3.0))?)? }
