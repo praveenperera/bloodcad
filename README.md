@@ -67,6 +67,17 @@ build/mybox export width=80 --out out/mybox
 No file is written unless every part is closed, lies on the bed, overlaps no other part and has the clearance
 that the model asks for. See [docs/models.md](docs/models.md).
 
+## Look
+
+The command `view` draws six views of a part in one PNG file, with rulers, a cut
+through the inside and marks on overhangs and collisions, so an agent can see what it
+made. See [docs/pictures.md](docs/pictures.md).
+
+```sh
+blood build view.main --release -o build/view
+build/view bracket.stl -o bracket.png
+```
+
 ## Print
 
 The package `print` writes named parts as 3MF files: one project with every plate
@@ -104,6 +115,7 @@ depend on `cad` by path. `examples/bracket/package.blood` shows the dependency.
 | `kit/` | Dimensions, parts and checks of a model behind one command |
 | `models/starter/` | A box with a lid, to copy for a new model |
 | `stress/` | Tries the Booleans on random hard shapes, and gears of many sizes |
+| `view/` | Draws pictures of parts |
 | `examples/bracket/` | The part above |
 | `examples/bassinet/` | A doll bassinet on two leg frames, with checked fits |
 | `docs/models.md` | How to make a model |
@@ -113,6 +125,7 @@ depend on `cad` by path. `examples/bracket/package.blood` shows the dependency.
 | `docs/kernel.md` | How far to trust the kernel: evidence, limits and speed |
 | `docs/orcaslicer.md` | What stays when you change a part you already set up in OrcaSlicer |
 | `docs/parity.md` | What works compared with brepjs, and how to add a check |
+| `docs/pictures.md` | How to draw a part and read the picture |
 | `verify/` | Builds the bassinet and small models in brepjs too, and compares them |
 
 ## What it does
