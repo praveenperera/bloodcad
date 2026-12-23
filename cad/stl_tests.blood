@@ -1,0 +1,17 @@
+namespace cad
+
+test "touching along an edge is refused by the exporter" {
+    let a = cube(2.0, 0.0, 0.0, 0.0)?
+    let b = cube(2.0, 2.0, 2.0, 0.0)?
+    assert (try stl_file([a.clone(), b.clone()])).err() == .Some(StlError.TouchingSurfaces)
+    assert (try union(a, b)?.to_stl()).err() == .Some(StlError.TouchingSurfaces)
+    assert (try stl_file([])).err() == .Some(StlError.Empty)
+}
+
+test "an STL file holds the triangles of all its solids" {
+    let a = cube(2.0, 0.0, 0.0, 0.0)?
+    let bytes = stl_file([a.clone(), cube(1.0, 5.0, 0.0, 0.0)?])?
+    assert bytes.len() == 84 + 50 * 24 && bytes[80] == 24
+    assert bytes[0..8] == std.bytes.of_str("BloodCAD")
+    assert a.to_stl()?.len() == 84 + 50 * 12
+}

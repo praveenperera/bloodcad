@@ -1,0 +1,14 @@
+namespace cad
+
+test "a selection works on its own solid and an exact copy, and nowhere else" {
+    let a = box(2.0, 3.0, 4.0)?
+    let edges = a.choose_edges([0, a.pair[0], 5])?
+    assert edges.sides_on(a)?.len() == 2 && edges.sides_on(a.clone())?.len() == 2
+    let faces = a.choose_faces([7, 3, 7])?
+    assert faces.triangles_on(a)?.to_vec() == [3u64, 7]
+    let other = box(2.0, 3.0, 4.000001)?
+    assert (try edges.sides_on(other)).err() == .Some(ShapeError.WrongSolid)
+    assert (try faces.triangles_on(a.moved(Affine.shift(v3(1.0, 0.0, 0.0)))?)).err() == .Some(ShapeError.WrongSolid)
+    assert (try a.choose_edges([])).err() == .Some(ShapeError.Nothing)
+    assert (try a.choose_faces([])).err() == .Some(ShapeError.Nothing)
+}

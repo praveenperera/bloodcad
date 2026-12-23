@@ -24,7 +24,7 @@ fn star() -> cad.Solid fails { cad.ShapeError } {
     }
     let profile = cad.Profile.new(cad.Loop.polygon(points)?)?
     cad.extrude(profile, 1.6, cad.Tolerance.standard())?
-        .moved(cad.Affine.shift(cad.v3(0.0, 0.0, -0.8)).then(cad.Affine.turn_x(90.0)))
+        .moved(cad.Affine.shift(cad.v3(0.0, 0.0, -0.8)).then(cad.Affine.turn_x(90.0)))?
 }
 
 /// The outer skin from the underside to the rim
@@ -74,16 +74,17 @@ pub fn basket(d: Dimensions, tolerance: cad.Tolerance) -> cad.Solid fails { cad.
     let outside = shell(d, outside_levels(), tolerance)?
     let inside = shell(d, inside_levels(), tolerance)?
     let body = cad.cut(outside, inside)?
-    let slot = cad.block(FRAME_THICKNESS + 2.0 * d.clearance, TAB_WIDTH + 2.0 * d.clearance, 16.0)?
+    let slot = cad.box(
+        FRAME_THICKNESS + 2.0 * d.clearance, TAB_WIDTH + 2.0 * d.clearance, 16.0, .Center(cad.ORIGIN))?
     let stamp = star()?
     for end in [-1.0f64, 1.0] {
         // turning around the slot entrance seats the tabs on the underside
         let lean = cad.Affine.turn_y(-end * TILT)
         for side in [-1.0f64, 1.0] {
             let place = cad.Affine.shift(cad.v3(end * d.mount(), side * TAB_CENTER, 0.0))
-            body = cad.cut(body, slot.moved(lean.then(place)))?
+            body = cad.cut(body, slot.moved(lean.then(place))?)?
         }
-        body = cad.cut(body, stamp.moved(cad.Affine.shift(cad.v3(0.0, end * d.rim_width / 2.0, 45.5))))?
+        body = cad.cut(body, stamp.moved(cad.Affine.shift(cad.v3(0.0, end * d.rim_width / 2.0, 45.5)))?)?
     }
     body
 }

@@ -1,0 +1,20 @@
+namespace cad
+
+test "facets stay within the tolerance of the circle" {
+    let t = Tolerance.new(0.02, 30.0)?
+    let n = Curve.facets(Loop.circle(10.0)?.curves()[0], t)
+    let gap = 10.0 * (1.0 - std.f64.cos(std.f64.HALF_PI / n.to_f64() / 2.0))
+    assert gap <= 0.02 && n < 20
+}
+
+test "tolerances that ask for too many facets are refused" {
+    assert (try Tolerance.new(1e-300, 5.0)).err() == .Some(ShapeError.BadTolerance)
+    assert (try Tolerance.new(0.01, std.f64.NAN)).err() == .Some(ShapeError.BadTolerance)
+    let finest = Tolerance.new(0.00002, 90.0)?
+    // a wheel of 100 m needs more points than one profile may have
+    assert (try cylinder(50_000.0, 1.0, .{ tolerance: finest })).err() == .Some(ShapeError.TooFine)
+    // each circle is fine alone, and the ball of both is not
+    let half = Tolerance.new(0.001, 0.1)?
+    assert (try sphere(50.0, .{ tolerance: half })).err() == .Some(ShapeError.TooFine)
+    assert cylinder(20_000.0, 10.0)?.triangle_count() > 10_000
+}

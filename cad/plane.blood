@@ -1,0 +1,80 @@
+namespace cad
+
+/// A direction of length one
+@derive(Copy) pub struct Direction { priv v: V3 }
+
+/// The world x direction
+pub const X_AXIS: Direction = Direction { v: V3 { x: 1.0, y: 0.0, z: 0.0 } }
+/// The world y direction
+pub const Y_AXIS: Direction = Direction { v: V3 { x: 0.0, y: 1.0, z: 0.0 } }
+/// The world z direction, which is up
+pub const Z_AXIS: Direction = Direction { v: V3 { x: 0.0, y: 0.0, z: 1.0 } }
+
+/// Points along `v`, which may have any length but zero
+pub fn Direction.new(v: V3) -> Direction fails { ShapeError } {
+    // dividing by the largest part first keeps very long and very short vectors in range
+    let most = v.x.abs().max(v.y.abs()).max(v.z.abs())
+    if !std.f64.is_finite(v.x) || !std.f64.is_finite(v.y) || !std.f64.is_finite(v.z) { fail .OutOfReach }
+    if most == 0.0 { fail .Degenerate }
+    Direction { v: v3(v.x / most, v.y / most, v.z / most).unit() }
+}
+/// The direction as a vector of length one
+pub fn Direction.vector(d: Direction) -> V3 { d.v }
+/// The opposite direction
+pub fn Direction.reversed(d: Direction) -> Direction { Direction { v: v3(0.0, 0.0, 0.0).minus(d.v) } }
+
+/// A line in space with a direction
+@derive(Copy) pub struct Axis { pub through: V3 = ORIGIN, pub direction: Direction = Z_AXIS }
+
+/// A flat surface with an origin, an x direction and a normal at a right angle to it
+@derive(Copy) pub struct Plane { priv origin: V3, priv x: Direction, priv normal: Direction }
+
+/// The planes through two world axes, with sketch x and y along them in that order, and the views of a part
+@derive(Copy, Eq) pub enum PlaneName { Xy, Yz, Zx, Xz, Yx, Zy, Front, Back, Left, Right, Top, Bottom }
+
+/// Points the x direction at `x`, or as near to it as the normal allows
+pub fn Plane.new(origin: V3, x: Direction, normal: Direction) -> Plane fails { ShapeError } {
+    if !origin.in_reach() { fail .OutOfReach }
+    let along = x.v.minus(normal.v.times(x.v.dot(normal.v)))
+    if along.len() < 1e-9 { fail .ParallelAxes }
+    Plane { origin, x: Direction { v: along.unit() }, normal }
+}
+/// Picks an x direction for a normal in the way that brepjs does
+pub fn Plane.facing(origin: V3, normal: Direction) -> Plane fails { ShapeError } {
+    if !origin.in_reach() { fail .OutOfReach }
+    let n = normal.v
+    let far = if n.x.abs() <= n.y.abs() && n.x.abs() <= n.z.abs() { X_AXIS }
+        else if n.y.abs() <= n.z.abs() { Y_AXIS } else { Z_AXIS }
+    Plane { origin, x: Direction { v: far.v.cross(n).unit() }, normal }
+}
+/// A standard plane, moved along its normal
+pub fn Plane.named(name: PlaneName, offset: f64 = 0.0) -> Plane fails { ShapeError } {
+    let (x, normal) = match name {
+        .Xy | .Front => (X_AXIS, Z_AXIS)
+        .Yz => (Y_AXIS, X_AXIS)
+        .Zx => (Z_AXIS, Y_AXIS)
+        .Xz | .Bottom => (X_AXIS, Y_AXIS.reversed())
+        .Yx => (Y_AXIS, Z_AXIS.reversed())
+        .Zy | .Left => (Z_AXIS, X_AXIS.reversed())
+        .Back => (X_AXIS.reversed(), Z_AXIS.reversed())
+        .Right => (Z_AXIS.reversed(), X_AXIS)
+        .Top => (X_AXIS, Y_AXIS)
+    }
+    Plane.new(normal.v.times(offset), x, normal)?
+}
+
+/// The place of the sketch origin
+pub fn Plane.origin(p: Plane) -> V3 { p.origin }
+/// The direction of sketch x
+pub fn Plane.x(p: Plane) -> Direction { p.x }
+/// The direction of sketch y
+pub fn Plane.y(p: Plane) -> Direction { Direction { v: p.normal.v.cross(p.x.v) } }
+/// The side that the plane faces
+pub fn Plane.normal(p: Plane) -> Direction { p.normal }
+/// The place in space of a point in the sketch
+pub fn Plane.to_world(p: Plane, at: V2) -> V3 { p.origin.plus(p.x.v.times(at.x)).plus(p.y().v.times(at.y)) }
+/// The point in the sketch below a place in space
+pub fn Plane.to_local(p: Plane, at: V3) -> V2 {
+    let from = at.minus(p.origin)
+    v2(from.dot(p.x.v), from.dot(p.y().v))
+}

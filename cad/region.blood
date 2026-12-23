@@ -1,7 +1,7 @@
 namespace cad
 
 /// Straight-edged loops that neither cross nor touch. The first runs counterclockwise, holes clockwise
-pub struct Region { priv loops: Vec<Vec<V2>> }
+struct Region { priv loops: Vec<Vec<V2>> }
 
 fn polygon_area(points: [V2]) -> f64 {
     let twice = 0.0
@@ -49,33 +49,39 @@ fn encloses(points: [V2], p: V2) -> bool {
     inside
 }
 
+/// One straight side of a loop, `at` places from the first point of all loops
+@derive(Copy) struct Segment { from: V2, to: V2, at: u64, next: u64 }
+
 fn Region.new(move loops: Vec<Vec<V2>>) -> Region fails { ShapeError } {
-    let n = loops.len()
-    for i in 0..n {
-        let a = loops[i]
-        let count = a.len()
-        if count < 3 { fail .Degenerate }
-        for p in a { if !p.is_finite() { fail .NotFinite } }
-        for j in 0..count {
-            let p = a[j]
-            let q = a[(j + 1) % count]
-            let r = a[(j + 2) % count]
+    let segments: Vec<Segment> = []
+    for l in loops {
+        let n = l.len()
+        if n < 3 { fail .Degenerate }
+        for p in l { if !p.in_reach() { fail .OutOfReach } }
+        let start = segments.len()
+        for j in 0..n {
+            let p = l[j]
+            let q = l[(j + 1) % n]
+            let r = l[(j + 2) % n]
             if p.minus(q).len() <= JOIN { fail .Degenerate }
             // neighbors share a point, so they only meet elsewhere if one folds back over the other
             if segment_gap(r, p, q) <= JOIN || segment_gap(p, q, r) <= JOIN { fail .SelfCrossing }
-            for k in (j + 2)..count {
-                if (k + 1) % count != j && segments_meet(p, q, a[k], a[(k + 1) % count]) { fail .SelfCrossing }
-            }
-        }
-        for m in (i + 1)..n {
-            let b = loops[m]
-            for j in 0..count {
-                for k in 0..b.len() {
-                    if segments_meet(a[j], a[(j + 1) % count], b[k], b[(k + 1) % b.len()]) { fail .SelfCrossing }
-                }
-            }
+            segments.push(Segment { from: p, to: q, at: start + j, next: start + (j + 1) % n })
         }
     }
+    // from left to right, a side only has to be compared with those that begin before it ends
+    segments.sort_by { a, b => by_key((a.from.x.min(a.to.x), a.at), (b.from.x.min(b.to.x), b.at)) }
+    for i in 0..segments.len() {
+        let a = segments[i]
+        let end = a.from.x.max(a.to.x) + JOIN
+        for j in (i + 1)..segments.len() {
+            let b = segments[j]
+            if b.from.x.min(b.to.x) > end { break }
+            if a.next == b.at || b.next == a.at { continue }
+            if segments_meet(a.from, a.to, b.from, b.to) { fail .SelfCrossing }
+        }
+    }
+    let n = loops.len()
     for i in 1..n {
         if !encloses(loops[0], loops[i][0]) { fail .StrayHole }
         for m in 1..n { if m != i && encloses(loops[m], loops[i][0]) { fail .StrayHole } }

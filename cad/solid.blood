@@ -4,7 +4,8 @@ namespace cad
 ///
 /// `corners` holds three point numbers per triangle. Side `h` runs from corner `h` to the next
 /// corner of its triangle, and `pair[h]` is the same edge seen from the neighboring triangle.
-/// Private fields keep every `Solid` closed: each edge has exactly two triangles
+/// Private fields keep every `Solid` closed and within `REACH`: each edge has exactly two triangles.
+/// A solid may have several separate surfaces, but no operation joins solids without checking them
 pub struct Solid { priv points: Vec<V3>, priv corners: Vec<u64>, priv pair: Vec<u64> }
 
 /// The next side of the same triangle
@@ -15,11 +16,11 @@ fn before(h: u64) -> u64 { if h % 3 == 0 { h + 2 } else { h - 1 } }
 ///
 /// Fails unless every edge joins exactly two triangles in opposite directions and the surface
 /// faces outward. It does not search for triangles that pass through each other
-pub fn Solid.from_triangles(move points: Vec<V3>, move corners: Vec<u64>) -> Solid fails { ShapeError } {
+fn Solid.from_triangles(move points: Vec<V3>, move corners: Vec<u64>) -> Solid fails { ShapeError } {
     if corners.len() < 12 || corners.len() % 3 != 0 { fail .Degenerate }
-    for p in points { if !p.is_finite() { fail .NotFinite } }
+    for p in points { if !p.in_reach() { fail .OutOfReach } }
     let n = points.len()
-    for c in corners { if c >= n { fail .Open } }
+    for c in corners { if c >= n { fail .StrayCorner } }
     let open = Map.with_capacity<u64, u64>(corners.len())
     for h in 0..corners.len() {
         let from = corners[h]
@@ -59,9 +60,11 @@ fn Solid.from_sides(points: [V3], corners: [u64], move pair: Vec<u64>) -> Solid 
     Solid { points: kept, corners: fresh, pair }
 }
 
+/// The corner points of the triangles
 pub fn Solid.points(s: Solid) -> [V3] { s.points }
 /// Three point numbers per triangle, counterclockwise from outside
 pub fn Solid.corners(s: Solid) -> [u64] { s.corners }
+/// Number of triangles
 pub fn Solid.triangle_count(s: Solid) -> u64 { s.corners.len() / 3 }
 
 fn Solid.corner(s: Solid, h: u64) -> V3 { s.points[s.corners[h]] }
@@ -72,8 +75,10 @@ fn Solid.normal(s: Solid, t: u64) -> V3 {
     s.corner(3 * t + 1).minus(a).cross(s.corner(3 * t + 2).minus(a))
 }
 
-pub fn Solid.bounds(s: Solid) -> Box3 { Box3.of(s.points) }
+/// The box along the axes that holds the solid without gaps
+pub fn Solid.bounds(s: Solid) -> Bounds { Bounds.of(s.points) }
 
+/// Enclosed volume in mm3
 pub fn Solid.volume(s: Solid) -> f64 {
     // measuring from a point on the solid keeps the sum accurate far from the origin
     let o = s.points[0]
@@ -87,12 +92,14 @@ pub fn Solid.volume(s: Solid) -> f64 {
     six / 6.0
 }
 
+/// Surface area in mm2
 pub fn Solid.area(s: Solid) -> f64 {
     let twice = 0.0
     for t in 0..s.triangle_count() { twice += s.normal(t).len() }
     twice / 2.0
 }
 
+/// The point where the solid balances
 pub fn Solid.centroid(s: Solid) -> V3 {
     let o = s.points[0]
     let six = 0.0
@@ -140,8 +147,14 @@ pub fn Solid.euler(s: Solid) -> i64 {
     s.points.len().to_i64() - (s.corners.len() / 2).to_i64() + s.triangle_count().to_i64()
 }
 
-pub fn Solid.moved(s: Solid, m: Affine) -> Solid {
+/// Moves, turns, mirrors or stretches the solid
+///
+/// This is the one place where a transform is checked. It fails when the map flattens the solid or
+/// takes it out of reach, also when a number of the map is not finite
+pub fn Solid.moved(s: Solid, m: Affine) -> Solid fails { ShapeError } {
     let points = [m.point(p) for p in s.points]
+    for p in points { if !p.in_reach() { fail .OutOfReach } }
+    if m.flattens() { fail .Singular }
     if !m.mirrors() { return Solid { points, corners: s.corners.clone(), pair: s.pair.clone() } }
     // a mirror swaps two corners of each triangle, so side 3t + k becomes side 3t + (2 - k)
     let corners: Vec<u64> = []
@@ -156,17 +169,4 @@ pub fn Solid.moved(s: Solid, m: Affine) -> Solid {
         }
     }
     Solid { points, corners, pair }
-}
-
-/// Puts solids that stay apart into one value, without joining them
-pub fn Solid.group(first: Solid, rest: [Solid]) -> Solid {
-    let all = first.clone()
-    for s in rest {
-        let point_base = all.points.len()
-        let side_base = all.corners.len()
-        for p in s.points { all.points.push(p) }
-        for c in s.corners { all.corners.push(c + point_base) }
-        for h in s.pair { all.pair.push(h + side_base) }
-    }
-    all
 }

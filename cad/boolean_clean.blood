@@ -1,11 +1,5 @@
 namespace cad
 
-/// Edges and triangle heights below this disappear. 0.01 micron keeps points apart in an STL file,
-/// where a coordinate near 128 mm has steps of 0.008 micron
-const SPECK: f64 = 2e-5
-/// A point may leave the planes around it by this much when it is merged away
-const LEVEL: f64 = 1e-6
-
 /// A mesh being edited in place. Removed triangles stay in the arrays with `gone` set
 struct Workshop { points: Vec<V3>, corners: Vec<u64>, pair: Vec<u64>, gone: Vec<bool> }
 
@@ -57,7 +51,7 @@ fn Workshop.at(w: Workshop, h: u64) -> V3 { w.points[w.corners[h]] }
 fn Workshop.edge(w: Workshop, h: u64) -> V3 { w.at(after(h)).minus(w.at(h)) }
 
 /// Smallest height and unit normal of a triangle
-fn measure(a: V3, b: V3, c: V3) -> (f64, V3) {
+fn height_and_normal(a: V3, b: V3, c: V3) -> (f64, V3) {
     let n = b.minus(a).cross(c.minus(a))
     let longest = b.minus(a).len().max(c.minus(b).len()).max(a.minus(c).len())
     if longest == 0.0 { return (0.0, n) }
@@ -101,14 +95,14 @@ fn Workshop.merge(mut w: Workshop, h: u64, speck: bool) -> bool {
         let here = w.at(k)
         let b = w.at(after(k))
         let c = w.at(before(k))
-        let (height, normal) = measure(here, b, c)
+        let (height, normal) = height_and_normal(here, b, c)
         let thin = height <= SPECK
         if !speck && !thin && normal.dot(goal.minus(here)).abs() > LEVEL { return false }
         area += b.minus(here).cross(c.minus(here)).len()
         if k / 3 == h / 3 || k / 3 == g / 3 { continue }
         // a sliver has no direction to compare with. It may only follow a move too small to see
         if thin { if speck { continue } else { return false } }
-        let (new_height, new_normal) = measure(goal, b, c)
+        let (new_height, new_normal) = height_and_normal(goal, b, c)
         if new_height <= SPECK { return false }
         if new_normal.dot(normal) <= 0.0 { flips = true }
         new_area += b.minus(goal).cross(c.minus(goal)).len()
@@ -196,7 +190,7 @@ fn Workshop.turn(mut w: Workshop, h: u64) -> bool {
     let b = w.at(after(h))
     let c = w.at(before(h))
     let d = w.at(before(g))
-    let (height, normal) = measure(b, a, d)
+    let (height, normal) = height_and_normal(b, a, d)
     // the neighbor has to be a real triangle, or two slivers could turn forever
     if height <= SPECK { return false }
     // slivers could also chase each other around a point. That cannot happen while the two angles
@@ -204,7 +198,7 @@ fn Workshop.turn(mut w: Workshop, h: u64) -> bool {
     let across = a.minus(c).cross(b.minus(c)).len() * a.minus(d).dot(b.minus(d))
         + a.minus(c).dot(b.minus(c)) * a.minus(d).cross(b.minus(d)).len()
     if across >= 0.0 { return false }
-    if measure(a, d, c).1.dot(normal) <= 0.0 || measure(d, b, c).1.dot(normal) <= 0.0 { return false }
+    if height_and_normal(a, d, c).1.dot(normal) <= 0.0 || height_and_normal(d, b, c).1.dot(normal) <= 0.0 { return false }
     w.swap_edge(h)
 }
 

@@ -1,0 +1,69 @@
+namespace cad
+
+/// One edge of a sketch. An arc covers circles and ellipses: `center + u cos t + v sin t`
+@derive(Copy) pub enum Curve {
+    Line { from: V2, to: V2 }
+    Arc { from: V2, to: V2, center: V2, u: V2, v: V2, start: f64, sweep: f64 }
+}
+
+/// Where the curve starts
+pub fn Curve.from_point(c: Curve) -> V2 {
+    match c { .Line { from, .. } => from, .Arc { from, .. } => from }
+}
+/// Where the curve ends
+pub fn Curve.to_point(c: Curve) -> V2 {
+    match c { .Line { to, .. } => to, .Arc { to, .. } => to }
+}
+
+/// The same curve in the other direction
+pub fn Curve.reversed(c: Curve) -> Curve {
+    match c {
+        .Line { from, to } => Curve.Line { from: to, to: from }
+        .Arc { from, to, center, u, v, start, sweep } =>
+            Curve.Arc { from: to, to: from, center, u, v, start: start + sweep, sweep: -sweep }
+    }
+}
+
+/// The point at `t` from 0 to 1. Both ends return the stored points
+pub fn Curve.at(c: Curve, t: f64) -> V2 {
+    if t <= 0.0 { return c.from_point() }
+    if t >= 1.0 { return c.to_point() }
+    match c {
+        .Line { from, to } => from.plus(to.minus(from).times(t))
+        .Arc { center, u, v, start, sweep, .. } => {
+            let (s, k) = std.f64.sin_cos(start + sweep * t)
+            center.plus(u.times(k)).plus(v.times(s))
+        }
+    }
+}
+
+/// Unit direction of travel at `t`
+fn Curve.heading(c: Curve, t: f64) -> V2 {
+    let d = match c {
+        .Line { from, to } => to.minus(from)
+        .Arc { u, v, start, sweep, .. } => {
+            let (s, k) = std.f64.sin_cos(start + sweep * t)
+            v.times(k).minus(u.times(s)).times(sweep)
+        }
+    }
+    d.times(1.0 / d.len())
+}
+
+fn Curve.facets(c: Curve, tolerance: Tolerance) -> u64 {
+    match c {
+        .Line { .. } => 1
+        .Arc { u, v, sweep, .. } => {
+            tolerance.facets(u.len().max(v.len()), sweep.abs())
+        }
+    }
+}
+
+fn Curve.moved(c: Curve, m: Affine2) -> Curve {
+    match c {
+        .Line { from, to } => Curve.Line { from: m.point(from), to: m.point(to) }
+        .Arc { from, to, center, u, v, start, sweep } => Curve.Arc {
+            from: m.point(from), to: m.point(to), center: m.point(center),
+            u: m.vector(u), v: m.vector(v), start, sweep,
+        }
+    }
+}

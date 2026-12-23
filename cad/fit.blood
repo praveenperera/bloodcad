@@ -14,8 +14,9 @@ namespace cad
 /// Surfaces this close count as meeting, in mm. Rounding is far smaller, so any larger gap is real
 const MEETING: f64 = 1e-7
 
+/// Compares two solids: do they share volume, or how far apart are they
 pub fn fit(a: Solid, b: Solid) -> Fit {
-    let gap = gap(a, b)
+    let gap = surface_gap(a, b)
     if gap > MEETING {
         // the surfaces do not meet, so a shell lies wholly inside or wholly outside the other solid
         let inside = false
@@ -29,7 +30,7 @@ pub fn fit(a: Solid, b: Solid) -> Fit {
         if !inside { return .Apart(gap) }
     }
     // no intersection proves nothing, as shared parts thinner than a speck are dropped
-    if intersect(a, b) is .Some(s) { .Overlaps(s.volume()) } else { .Unclear }
+    if (try intersect(a, b)).ok() is .Some(s) { .Overlaps(s.volume()) } else { .Unclear }
 }
 
 /// One point of every connected surface
@@ -56,13 +57,13 @@ fn Solid.winding_at(s: Solid, p: V3) -> f64 {
 }
 
 /// Shortest distance between two surfaces, zero where they pass through each other
-fn gap(a: Solid, b: Solid) -> f64 {
+fn surface_gap(a: Solid, b: Solid) -> f64 {
     let tree = b.tree(0.0)
     let best = std.f64.INFINITY
     let stack: Vec<u64> = []
     for t in 0..a.triangle_count() {
         let p = [a.corner(3 * t), a.corner(3 * t + 1), a.corner(3 * t + 2)]
-        let box = Box3.of(p)
+        let box = Bounds.of(p)
         stack.push(0)
         while stack.try_pop() is .Some(i) {
             let node = tree.nodes[i]
@@ -149,7 +150,7 @@ fn edge_gap2(a: V3, b: V3, c: V3, d: V3) -> f64 {
 }
 
 /// Shortest distance from a point to the surface, whether the point is inside or outside
-pub fn surface_distance(s: Solid, p: V3) -> f64 {
+pub fn Solid.distance_to(s: Solid, p: V3) -> f64 {
     let best = std.f64.INFINITY
     for t in 0..s.triangle_count() {
         best = best.min(point_gap2(p, s.corner(3 * t), s.corner(3 * t + 1), s.corner(3 * t + 2)))

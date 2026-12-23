@@ -30,5 +30,7 @@ pub struct Part {
     pub assembly: cad.Affine
 }
 
-pub fn Part.on_plate(p: Part) -> cad.Solid { p.mesh.moved(p.print) }
-pub fn Part.in_place(p: Part) -> cad.Solid { p.mesh.moved(p.assembly) }
+/// The part as it lies on its plate
+pub fn Part.on_plate(p: Part) -> cad.Solid fails { cad.ShapeError } { p.mesh.moved(p.print)? }
+/// The part in the finished stand
+pub fn Part.in_place(p: Part) -> cad.Solid fails { cad.ShapeError } { p.mesh.moved(p.assembly)? }

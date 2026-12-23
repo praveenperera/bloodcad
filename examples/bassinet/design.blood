@@ -57,7 +57,7 @@ pub fn Design.new(d: Dimensions, tolerance: cad.Tolerance) -> Design fails { cad
     let turn = cad.Affine.turn_z(180.0)
     // frames lie flat with their middle height near the origin
     let middle = (STAND_HEIGHT + ARM_HEIGHT) / (2.0 * c)
-    let mesh = frame(d, tolerance)?.moved(cad.Affine.shift(cad.v3(0.0, -middle, half)))
+    let mesh = frame(d, tolerance)?.moved(cad.Affine.shift(cad.v3(0.0, -middle, half)))?
     // the arms of each frame reach beside the feet of the other one
     let spacing = (STAND_HEIGHT + (ARM_HEIGHT + TAB_HEIGHT) / 2.0) / c + FRAME_THICKNESS * s / (2.0 * c) + 2.0
     let print = cad.Affine.shift(cad.v3(9.0, middle - spacing, 0.0))
@@ -70,17 +70,17 @@ pub fn Design.new(d: Dimensions, tolerance: cad.Tolerance) -> Design fails { cad
     let right = Part { id: .FrameRight, mesh, plate: .Frames, print, assembly: place }
     let joint = inspect(bin, left, right, d.clearance)?
     let made = Design { basket: bin, left, right, dimensions: d, joint }
-    for plate in [Plate.Basket, .Frames] { if !(made.margin(plate).smallest() > 0.0) { fail .OffTheBed } }
+    for plate in [Plate.Basket, .Frames] { if !(made.margin(plate)?.smallest() > 0.0) { fail .OffTheBed } }
     made
 }
 
 /// Measures everything about the parts that has to be right before they are worth printing
-fn inspect(basket: Part, left: Part, right: Part, clearance: f64) -> Joint fails { DesignError } {
+fn inspect(basket: Part, left: Part, right: Part, clearance: f64) -> Joint fails { cad.ShapeError, DesignError } {
     for mesh in [basket.mesh.clone(), left.mesh.clone(), right.mesh.clone()] {
         if mesh.shell_count() != 1 { fail .BrokenPart }
         if mesh.bounds().low.z.abs() > CONTACT { fail .OffTheBed }
     }
-    let plate_gap = match cad.fit(left.on_plate(), right.on_plate()) {
+    let plate_gap = match cad.fit(left.on_plate()?, right.on_plate()?) {
         .Apart(gap) => gap
         _ => fail DesignError.FramesTouch
     }
@@ -92,23 +92,23 @@ fn inspect(basket: Part, left: Part, right: Part, clearance: f64) -> Joint fails
 }
 
 /// Proves that a frame rests on the basket without overlap, and gives the gap around its tabs
-fn seat_frame(basket: Part, frame: Part, side: f64, clearance: f64) -> f64 fails { DesignError } {
-    let seat = basket.in_place()
+fn seat_frame(basket: Part, frame: Part, side: f64, clearance: f64) -> f64 fails { cad.ShapeError, DesignError } {
+    let seat = basket.in_place()?
     // contact alone cannot be told from a thin overlap. A frame that comes free after backing off by
     // `CONTACT` neither overlaps by more, nor hangs lower
-    let gap = proven_gap(seat, pulled_out(frame, side, CONTACT))?
+    let gap = proven_gap(seat, pulled_out(frame, side, CONTACT)?)?
     if gap > CONTACT + 1e-9 { fail DesignError.FrameDoesNotSeat { gap } }
     // pulled out halfway, the crossbar is farther from the floor than any allowed clearance, and the
     // tabs are still in their slots. So the closest place is the side of a tab
-    let around = proven_gap(seat, pulled_out(frame, side, TAB_HEIGHT / 2.0))?
+    let around = proven_gap(seat, pulled_out(frame, side, TAB_HEIGHT / 2.0)?)?
     if (around - clearance).abs() > CONTACT { fail DesignError.WrongClearance { measured: around } }
     around
 }
 
 /// A frame in place, moved out of the basket along its legs
-fn pulled_out(frame: Part, side: f64, by: f64) -> cad.Solid {
+fn pulled_out(frame: Part, side: f64, by: f64) -> cad.Solid fails { cad.ShapeError } {
     let (s, c) = tilt()
-    frame.in_place().moved(cad.Affine.shift(cad.v3(side * s * by, 0.0, -c * by)))
+    frame.in_place()?.moved(cad.Affine.shift(cad.v3(side * s * by, 0.0, -c * by)))?
 }
 
 fn proven_gap(seat: cad.Solid, leg: cad.Solid) -> f64 fails { DesignError } {
@@ -123,18 +123,25 @@ fn proven_gap(seat: cad.Solid, leg: cad.Solid) -> f64 fails { DesignError } {
 pub fn Design.parts(d: Design) -> Vec<Part> { [d.basket.clone(), d.left.clone(), d.right.clone()] }
 
 /// Everything that is printed together, as it lies on the bed
-pub fn Design.plate(d: Design, plate: Plate) -> cad.Solid {
-    if plate == .Basket { return d.basket.on_plate() }
-    cad.Solid.group(d.right.on_plate(), [d.left.on_plate()])
+pub fn Design.plate(d: Design, plate: Plate) -> Vec<cad.Solid> fails { cad.ShapeError } {
+    if plate == .Basket { [d.basket.on_plate()?] } else { [d.right.on_plate()?, d.left.on_plate()?] }
 }
 
-pub fn Design.margin(d: Design, plate: Plate) -> Margin {
-    let box = d.plate(plate).bounds()
+/// Free space around everything on a plate
+pub fn Design.margin(d: Design, plate: Plate) -> Margin fails { cad.ShapeError } {
+    let box = around(d.plate(plate)?)
     let half = BED / 2.0
     Margin { left: half + box.low.x, right: half - box.high.x, front: half + box.low.y, back: half - box.high.y }
 }
 
 /// The finished stand
-pub fn Design.assembly(d: Design) -> cad.Solid {
-    cad.Solid.group(d.basket.in_place(), [d.right.in_place(), d.left.in_place()])
+pub fn Design.assembly(d: Design) -> Vec<cad.Solid> fails { cad.ShapeError } {
+    [d.basket.in_place()?, d.right.in_place()?, d.left.in_place()?]
+}
+
+/// The box around several solids
+fn around(solids: [cad.Solid]) -> cad.Bounds {
+    let box = solids[0].bounds()
+    for s in solids { box = box.join(s.bounds()) }
+    box
 }

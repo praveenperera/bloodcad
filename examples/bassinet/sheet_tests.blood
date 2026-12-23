@@ -4,7 +4,7 @@ fn sheet_for(rim_width: f64) -> Sheet fails { cad.ShapeError, cad.StlError, Dime
     let d = Design.new(Dimensions.new(250.8, rim_width, 0.25)?, coarse()?)?
     let meshes: Vec<Vec<u8>> = []
     for p in d.parts() { meshes.push(p.mesh.to_stl()?) }
-    Sheet.new(d, 0.05, meshes)
+    Sheet.new(d, 0.05, meshes)?
 }
 
 test "a new rim width keeps names, plates and positions, and changes every mesh" {

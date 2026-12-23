@@ -2,20 +2,17 @@ namespace cad
 
 @derive(Copy, Eq) enum Operation { Union, Cut, Intersect }
 
-/// Material in either solid. Solids that stay apart end up as separate surfaces
-pub fn union(p: Solid, q: Solid) -> Solid {
-    // two solids always leave something behind, so the empty case cannot come up
-    combine(p, q, .Union) ?? Solid.group(p, [q.clone()])
-}
+/// Material in either solid. brepjs calls this `fuse`
+///
+/// Solids that stay apart end up as separate surfaces. Like the other two, this fails with `Nothing`
+/// when all that is left is thinner than a speck
+pub fn union(p: Solid, q: Solid) -> Solid fails { ShapeError } { combine(p, q, .Union)? }
 
 /// Material in `p` and not in `q`
-pub fn cut(p: Solid, q: Solid) -> Solid fails { ShapeError } {
-    let .Some(s) = combine(p, q, .Cut) else { fail .Nothing }
-    s
-}
+pub fn cut(p: Solid, q: Solid) -> Solid fails { ShapeError } { combine(p, q, .Cut)? }
 
-/// Material in both, if there is any
-pub fn intersect(p: Solid, q: Solid) -> Option<Solid> { combine(p, q, .Intersect) }
+/// Material in both. Fails with `Nothing` when the solids share none
+pub fn intersect(p: Solid, q: Solid) -> Solid fails { ShapeError } { combine(p, q, .Intersect)? }
 
 /// One edge of the result with the faces on its left and right
 ///
@@ -40,16 +37,16 @@ fn pair_stops(mut stops: Vec<Stop>, left: u64, right: u64, mut seams: Vec<Seam>)
 /// Which points of an input survive, and how often. A negative count faces the other way
 struct Kept { times: Vec<i64>, first: Vec<u64> }
 
-fn keep(s: Solid, move times: Vec<i64>, mut points: Vec<V3>) -> Kept {
+fn keep_points(s: Solid, move times: Vec<i64>, mut points: Vec<V3>) -> Kept {
     let first: Vec<u64> = []
     for v in 0..s.points.len() {
         first.push(points.len())
-        for _ in 0..size(times[v]) { points.push(s.points[v]) }
+        for _ in 0..times_over(times[v]) { points.push(s.points[v]) }
     }
     Kept { times, first }
 }
 
-@inline fn size(n: i64) -> u64 { (if n < 0 { -n } else { n }).to_u64() }
+@inline fn times_over(n: i64) -> u64 { (if n < 0 { -n } else { n }).to_u64() }
 
 /// A stop on the line where a face of the first solid meets a face of the second
 @derive(Copy) struct Trace { first: u64, second: u64, vertex: u64, starts: bool }
@@ -69,7 +66,7 @@ fn cut_edges(s: Solid, kept: Kept, hits: [Hit], hit_vertex: [u64], sign: i64, ro
         if at == hits.len() || hits[at].edge != h {
             // untouched edges survive whole
             let n = kept.times[from]
-            for i in 0..size(n) {
+            for i in 0..times_over(n) {
                 let a = kept.first[from] + i
                 let b = kept.first[to] + i
                 seams.push(if n > 0 { Seam { from: a, to: b, left: left + offset, right: right + offset } }
@@ -80,16 +77,16 @@ fn cut_edges(s: Solid, kept: Kept, hits: [Hit], hit_vertex: [u64], sign: i64, ro
         stops.clear()
         let line = s.points[to].minus(s.points[from])
         let n = kept.times[from]
-        for i in 0..size(n) {
+        for i in 0..times_over(n) {
             stops.push(Stop { place: line.dot(s.points[from]), vertex: kept.first[from] + i, starts: n > 0 })
         }
         n = kept.times[to]
-        for i in 0..size(n) {
+        for i in 0..times_over(n) {
             stops.push(Stop { place: line.dot(s.points[to]), vertex: kept.first[to] + i, starts: n < 0 })
         }
         while at < hits.len() && hits[at].edge == h {
             let change = sign * hits[at].s
-            for i in 0..size(change) {
+            for i in 0..times_over(change) {
                 let vertex = hit_vertex[at] + i
                 let starts = change < 0
                 stops.push(Stop { place: line.dot(points[vertex]), vertex, starts })
@@ -109,7 +106,7 @@ fn cut_edges(s: Solid, kept: Kept, hits: [Hit], hit_vertex: [u64], sign: i64, ro
     }
 }
 
-fn combine(p: Solid, q: Solid, op: Operation) -> Option<Solid> {
+fn combine(p: Solid, q: Solid, op: Operation) -> Solid fails { ShapeError } {
     let a = p.bounds()
     let b = q.bounds()
     let whole = a.join(b)
@@ -124,17 +121,17 @@ fn combine(p: Solid, q: Solid, op: Operation) -> Option<Solid> {
     let base_p: i64 = if op == .Intersect { 0 } else { 1 }
     let base_q: i64 = if op == .Union { 1 } else { 0 }
     let points: Vec<V3> = []
-    let kept_p = keep(p, [base_p + sign * w for w in k.winding(tree_q, .FirstCuts)], mut points)
-    let kept_q = keep(q, [base_q + sign * w for w in k.winding(tree_p, .SecondCuts)], mut points)
+    let kept_p = keep_points(p, [base_p + sign * w for w in k.winding(tree_q, .FirstCuts)], mut points)
+    let kept_q = keep_points(q, [base_q + sign * w for w in k.winding(tree_p, .SecondCuts)], mut points)
     let new_p: Vec<u64> = []
     for h in hits_p {
         new_p.push(points.len())
-        for _ in 0..size(h.s) { points.push(h.at) }
+        for _ in 0..times_over(h.s) { points.push(h.at) }
     }
     let new_q: Vec<u64> = []
     for h in hits_q {
         new_q.push(points.len())
-        for _ in 0..size(h.s) { points.push(h.at) }
+        for _ in 0..times_over(h.s) { points.push(h.at) }
     }
     let seams: Vec<Seam> = []
     let traces: Vec<Trace> = []
@@ -143,7 +140,7 @@ fn combine(p: Solid, q: Solid, op: Operation) -> Option<Solid> {
     cut_edges(p, kept_p, hits_p, new_p, sign, .FirstCuts, 0, points, mut seams, mut traces)
     cut_edges(q, kept_q, hits_q, new_q, sign, .SecondCuts, faces_p, points, mut seams, mut traces)
     trace_seams(mut traces, faces_p, points, mut seams)
-    if seams.len() == 0 { return .None }
+    if seams.len() == 0 { fail .Nothing }
 
     let weave = Weave.new()
     let clipper = Clipper.new()
@@ -156,8 +153,9 @@ fn combine(p: Solid, q: Solid, op: Operation) -> Option<Solid> {
         }
         sides.fill(f, seams, points, normal, mut clipper, mut weave)
     }
-    let .Some(raw) = weave.finish(points) else { return .None }
-    raw.cleaned()
+    let .Some(raw) = weave.finish(points) else { fail .Nothing }
+    let .Some(clean) = raw.cleaned() else { fail .Nothing }
+    clean
 }
 
 /// Turns the stops between pairs of faces into edges
@@ -168,7 +166,7 @@ fn trace_seams(mut traces: Vec<Trace>, faces_p: u64, points: [V3], mut seams: Ve
     while i < traces.len() {
         let end = i
         let first = points[traces[i].vertex]
-        let box = Box3 { low: first, high: first }
+        let box = Bounds { low: first, high: first }
         while end < traces.len() && traces[end].first == traces[i].first && traces[end].second == traces[i].second {
             box = box.with(points[traces[end].vertex])
             end += 1
@@ -210,7 +208,7 @@ fn FaceSides.new(seams: [Seam], faces: u64) -> FaceSides {
 }
 
 /// Drops the axis closest to the normal, and keeps the turning direction
-fn flatten(p: V3, normal: V3) -> V2 {
+fn drop_axis(p: V3, normal: V3) -> V2 {
     let x = normal.x.abs()
     let y = normal.y.abs()
     let z = normal.z.abs()
@@ -252,7 +250,7 @@ fn FaceSides.fill(f: FaceSides, face: u64, seams: [Seam], points: [V3], normal: 
         }
         // the crossing counts balance at every point, so the next side always exists
         assert next < n
-        clipper.add(flatten(points[from], normal), from, .Edge(side ^ 1), next)
+        clipper.add(drop_axis(points[from], normal), from, .Edge(side ^ 1), next)
     }
     let seen: Vec<bool> = Vec.filled(n, false)
     for i in 0..n {
@@ -272,7 +270,7 @@ fn FaceSides.fill(f: FaceSides, face: u64, seams: [Seam], points: [V3], normal: 
 fn Weave.finish(w: Weave, points: [V3]) -> Option<Solid> {
     if w.corners.len() == 0 { return .None }
     let pair: Vec<u64> = Vec.filled(w.corners.len(), 0u64)
-    for link in settle(w.joins) {
+    for link in settle_joins(w.joins) {
         pair[link.0] = link.1
         pair[link.1] = link.0
     }
@@ -280,7 +278,7 @@ fn Weave.finish(w: Weave, points: [V3]) -> Option<Solid> {
 }
 
 /// Follows the joins through named edges and vanished slivers until each links two triangle sides
-fn settle(joins: [(Side, Side)]) -> Vec<(u64, u64)> {
+fn settle_joins(joins: [(Side, Side)]) -> Vec<(u64, u64)> {
     let edges: u64 = 0
     for j in joins { for s in [j.0, j.1] { if s is .Edge(e) { if e >= edges { edges = e + 1 } } } }
     let across: Vec<Side> = Vec.filled(edges + edges % 2, Side.Edge(0))
@@ -290,14 +288,14 @@ fn settle(joins: [(Side, Side)]) -> Vec<(u64, u64)> {
     }
     let links: Vec<(u64, u64)> = []
     for j in joins {
-        if j.0 is .Half(h) { links.push((h, follow(across, j.1))) }
-        if j.1 is .Half(h) { links.push((h, follow(across, j.0))) }
+        if j.0 is .Half(h) { links.push((h, follow_slivers(across, j.1))) }
+        if j.1 is .Half(h) { links.push((h, follow_slivers(across, j.0))) }
     }
     links
 }
 
 /// The triangle side at the end of a chain of vanished slivers
-fn follow(across: [Side], start: Side) -> u64 {
+fn follow_slivers(across: [Side], start: Side) -> u64 {
     let s = start
     loop {
         match s {

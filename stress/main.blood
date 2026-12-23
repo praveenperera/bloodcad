@@ -59,8 +59,8 @@ fails { std.sys.IoError, std.Malformed, std.Overflow } {
         let .Ok(c) = (try build(family, seed)) else { return usage() }
         std.sys.Fs.make_dir_all(args[3])?
         let parts = [
-            ("p", Option.Some(c.p.clone())), ("q", Option.Some(c.q.clone())), ("union", Option.Some(cad.union(c.p, c.q))),
-            ("cut", (try cad.cut(c.p, c.q)).ok()), ("intersect", cad.intersect(c.p, c.q)),
+            ("p", Option.Some(c.p.clone())), ("q", Option.Some(c.q.clone())), ("union", (try cad.union(c.p, c.q)).ok()),
+            ("cut", (try cad.cut(c.p, c.q)).ok()), ("intersect", (try cad.intersect(c.p, c.q)).ok()),
         ]
         for p in parts {
             let .Some(s) = p.1 else { continue }

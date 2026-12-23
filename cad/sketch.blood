@@ -16,8 +16,10 @@ namespace cad
     Angle { a: Pin, b: Pin, c: Pin, d: Pin, degrees: f64 }
 }
 
+/// Why a sketch has no solution
 @derive(Copy, Eq, std.Show) pub enum SketchError {
-    NotFinite
+    /// A number that is not finite or lies beyond `REACH`
+    OutOfReach
     /// A rule names a point of another sketch
     UnknownPin
     /// No position near the starting guess meets all rules
@@ -33,6 +35,7 @@ pub struct Solved { priv pins: Vec<V2>, pub freedom: u64 }
 /// Largest error of a rule in a solved sketch, in mm or radians
 const MET: f64 = 1e-9
 
+/// An empty sketch
 pub fn Sketch.new() -> Sketch { Sketch { pins: [], rules: [] } }
 
 /// Adds a point near its expected place
@@ -41,8 +44,10 @@ pub fn Sketch.pin(mut s: Sketch, x: f64, y: f64) -> Pin {
     Pin { index: s.pins.len() - 1 }
 }
 
+/// Adds a condition
 pub fn Sketch.require(mut s: Sketch, rule: Rule) { s.rules.push(rule) }
 
+/// Where a point ended up
 pub fn Solved.place(s: Solved, pin: Pin) -> V2 { s.pins[pin.index] }
 
 fn Rule.pins(r: Rule) -> Vec<u64> {
@@ -118,11 +123,11 @@ fn Sketch.slopes(s: Sketch, at: [V2]) -> Vec<Vec<f64>> {
 /// Damped least squares. With several solutions it finds one near the guess. Built for sketches of
 /// up to a few dozen points, as each step solves a dense system
 pub fn Sketch.solve(s: Sketch) -> Solved fails { SketchError } {
-    for p in s.pins { if !p.is_finite() { fail .NotFinite } }
+    for p in s.pins { if !p.in_reach() { fail .OutOfReach } }
     for r in s.rules { for i in r.pins() { if i >= s.pins.len() { fail .UnknownPin } } }
     let at = s.pins.clone()
     let errors = s.errors(at)
-    if !std.f64.is_finite(square_sum(errors)) { fail .NotFinite }
+    if !std.f64.is_finite(square_sum(errors)) { fail .OutOfReach }
     let damping = 1e-3
     for _ in 0..200 {
         if square_sum(errors) <= MET * MET * 1e-4 { break }
@@ -152,7 +157,7 @@ pub fn Sketch.solve(s: Sketch) -> Solved fails { SketchError } {
         }
     }
     for e in errors { if !(e.abs() <= MET) { fail .Conflict } }
-    let freedom = 2 * at.len() - rank(s.slopes(at))
+    let freedom = 2 * at.len() - matrix_rank(s.slopes(at))
     Solved { pins: at, freedom }
 }
 
@@ -177,7 +182,7 @@ fn solve_dense(move m: Vec<Vec<f64>>) -> Vec<f64> {
 }
 
 /// Number of independent rows
-fn rank(move m: Vec<Vec<f64>>) -> u64 {
+fn matrix_rank(move m: Vec<Vec<f64>>) -> u64 {
     let found: u64 = 0
     if m.len() == 0 { return 0 }
     for column in 0..m[0].len() {

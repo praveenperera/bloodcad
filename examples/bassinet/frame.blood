@@ -65,9 +65,10 @@ fn rail(d: Dimensions, which: Rail, tolerance: cad.Tolerance) -> cad.Solid fails
         let shape = if which == .Outline { outline(d, inset)? } else { opening(d, inset)? }
         sections.push(cad.Section {
             profile: cad.Profile.new(shape)?,
-            place: cad.Affine.from_columns(
-                cad.v3(1.0, 0.0, 0.0), cad.v3(0.0, 1.0 / c, 0.0), cad.v3(0.0, 0.0, 1.0),
-                cad.v3(0.0, -z * s / c, z))?,
+            place: cad.Affine {
+                x: cad.v3(1.0, 0.0, 0.0), y: cad.v3(0.0, 1.0 / c, 0.0), z: cad.v3(0.0, 0.0, 1.0),
+                origin: cad.v3(0.0, -z * s / c, z),
+            },
         })
     }
     cad.loft(sections, tolerance)?
@@ -79,18 +80,19 @@ fails { cad.ShapeError } {
     let (s, c) = tilt()
     // the shear turns the round hinge into an ellipse on the flat print
     let round = cad.Loop.ellipse(radius * (1.0 + s).sqrt() / c, radius * (1.0 - s).sqrt() / c)?
-        .moved(cad.Planar.turn(TILT / 2.0 - 45.0))?
-        .moved(cad.Planar.shift((STAND_HEIGHT - 3.0) / c, 0.0))?
-    cad.extrude(cad.Profile.new(round)?, side * depth, tolerance)?.moved(cad.Affine.from_columns(
-        cad.v3(0.0, 1.0, 0.0), cad.v3(0.0, 0.0, 1.0), cad.v3(1.0, 0.0, 0.0),
-        cad.v3(side * (d.joint() + start), 0.0, 0.0))?)
+        .moved(cad.Affine2.turn(TILT / 2.0 - 45.0))?
+        .moved(cad.Affine2.shift((STAND_HEIGHT - 3.0) / c, 0.0))?
+    cad.extrude(cad.Profile.new(round)?, side * depth, tolerance)?.moved(cad.Affine {
+        x: cad.v3(0.0, 1.0, 0.0), y: cad.v3(0.0, 0.0, 1.0), z: cad.v3(1.0, 0.0, 0.0),
+        origin: cad.v3(side * (d.joint() + start), 0.0, 0.0),
+    })?
 }
 
 /// One frame in its own coordinates: flat, centered in x and z, feet near y = 0
 pub fn frame(d: Dimensions, tolerance: cad.Tolerance) -> cad.Solid fails { cad.ShapeError } {
     let body = cad.cut(rail(d, .Outline, tolerance)?, rail(d, .Opening, tolerance)?)?
     for side in [-1.0f64, 1.0] {
-        body = cad.union(body, stub(d, side, 4.9, -1.5, 9.0, tolerance)?)
+        body = cad.union(body, stub(d, side, 4.9, -1.5, 9.0, tolerance)?)?
         body = cad.cut(body, stub(d, side, 1.7, 6.6, 2.0, tolerance)?)?
     }
     body

@@ -45,8 +45,8 @@ struct Verdict { faults: Vec<(str, Fault)>, samples: u64, touching: u64 }
 fn volume_of(result: Option<cad.Solid>) -> f64 { if result is .Some(s) { s.volume() } else { 0.0 } }
 
 fn judge(c: Case, seed: u64) -> Verdict {
-    let both: Option<cad.Solid> = .Some(cad.union(c.p, c.q))
-    let common = cad.intersect(c.p, c.q)
+    let both: Option<cad.Solid> = (try cad.union(c.p, c.q)).ok()
+    let common = (try cad.intersect(c.p, c.q)).ok()
     let less = (try cad.cut(c.p, c.q)).ok()
     let v = Verdict { faults: [], samples: 0, touching: 0 }
     // cleaning may move every spot of the surface by a speck
@@ -74,7 +74,7 @@ fn judge(c: Case, seed: u64) -> Verdict {
         let on = a.plus(points[corners[3 * t + 1]].minus(a).times(u)).plus(points[corners[3 * t + 2]].minus(a).times(w))
         let size = host.bounds().size().len()
         let at = on.plus(d.shift(size * d.tiny(-3.5, -0.5)))
-        if cad.surface_distance(c.p, at) < MARGIN || cad.surface_distance(c.q, at) < MARGIN { continue }
+        if c.p.distance_to(at) < MARGIN || c.q.distance_to(at) < MARGIN { continue }
         let in_p = surrounds(c.p, at) > 0.5
         let in_q = surrounds(c.q, at) > 0.5
         v.samples += 1
@@ -94,10 +94,13 @@ fn Verdict.expect(mut v: Verdict, name: str, result: Option<cad.Solid>, at: cad.
 
 fn Verdict.inspect(mut v: Verdict, name: str, result: Option<cad.Solid>) {
     let .Some(s) = result else { return }
-    if (try cad.Solid.from_triangles(s.points().to_vec(), s.corners().to_vec())) is .Err(_) { v.faults.push((name.clone(), .Open)) }
+    if (try s.to_mesh().to_solid()) is .Err(_) { v.faults.push((name.clone(), .Open)) }
     // 32-bit numbers are finest near zero, so a far away result would only show the limits of the file
     let box = s.bounds()
-    let near = s.moved(cad.Affine.shift(box.low.plus(box.high).times(-0.5)))
+    let .Ok(near) = (try s.moved(cad.Affine.shift(box.center().times(-1.0)))) else {
+        v.faults.push((name.clone(), .Export))
+        return
+    }
     match (try near.to_stl()) {
         .Err(e) => if e == .TouchingSurfaces { v.touching += 1 } else { v.faults.push((name.clone(), .Export)) }
         .Ok(bytes) => {

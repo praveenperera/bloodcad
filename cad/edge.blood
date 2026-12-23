@@ -89,7 +89,7 @@ pub fn chamfer_edge(s: Solid, at: V3, size: f64) -> Solid fails { ShapeError } {
 /// Rounds the straight edge at `at` with a circular arc that touches both faces
 ///
 /// The same limits as for `chamfer_edge` apply to the width that the arc takes up
-pub fn fillet_edge(s: Solid, at: V3, radius: f64, tolerance: Tolerance) -> Solid fails { ShapeError } {
+pub fn fillet_edge(s: Solid, at: V3, radius: f64, tolerance: Tolerance = Tolerance.standard()) -> Solid fails { ShapeError } {
     if !(radius > SPECK) { fail .Degenerate }
     let r = s.ridge(at)?
     let angle = std.f64.acos(std.f64.clamp(r.into_a.dot(r.into_b), -1.0, 1.0))
@@ -122,9 +122,9 @@ fn shave(s: Solid, r: Ridge, move edge: Path, size: f64, tolerance: Tolerance) -
     let start = if ahead { r.from } else { r.to }
     let length = r.to.minus(r.from).len()
     for end in [-size - past, length + size] {
-        let clear = extrude(profile, past, tolerance)?.moved(Affine.from_columns(x, y, z, start.plus(z.times(end)))?)
-        if intersect(s, clear) is .Some(_) { fail .EdgeTooLarge }
+        let clear = extrude(profile, past, tolerance)?.moved(Affine { x, y, z, origin: start.plus(z.times(end)) })?
+        if (try intersect(s, clear)) is .Ok(_) { fail .EdgeTooLarge }
     }
     let tool = extrude(profile, length + 2.0 * size, tolerance)?
-    cut(s, tool.moved(Affine.from_columns(x, y, z, start.minus(z.times(size)))?))?
+    cut(s, tool.moved(Affine { x, y, z, origin: start.minus(z.times(size)) })?)?
 }

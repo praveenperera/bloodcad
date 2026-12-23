@@ -1,0 +1,31 @@
+namespace cad
+
+fn at(a: V3, x: f64, y: f64, z: f64) -> bool { a.minus(v3(x, y, z)).len() <= 1e-12 }
+
+test "transforms move points where they should" {
+    let p = v3(1.0, 2.0, 3.0)
+    assert at(Affine.turn_z(90.0).then(Affine.shift(v3(10.0, 0.0, 0.0))).point(p), 8.0, 1.0, 3.0)
+    assert at(Affine.turn(90.0, .{ through: v3(1.0, 0.0, 0.0) }).point(p), -1.0, 0.0, 3.0)
+    let slanted = Direction.new(v3(1.0, 1.0, 1.0))?
+    assert at(Affine.turn(120.0, .{ direction: slanted }).point(p), 3.0, 1.0, 2.0)
+    assert at(Affine.scale(2.0, 1.0, 1.0, v3(1.0, 0.0, 0.0)).point(v3(3.0, 5.0, 0.0)), 5.0, 5.0, 0.0)
+    assert at(Affine.mirror(Plane.named(.Yz, 4.0)?).point(p), 7.0, 2.0, 3.0)
+    assert at(Affine.onto(Plane.named(.Yz, 4.0)?).point(p), 7.0, 1.0, 2.0)
+    assert Affine.mirror(Plane.named(.Xy)?).mirrors() && !Affine.turn_x(30.0).mirrors()
+    let flat = Affine2.turn(90.0).then(Affine2.shift(1.0, 0.0)).point(v2(2.0, 0.0))
+    assert near(flat.x, 1.0, 1e-12) && near(flat.y, 2.0, 1e-12)
+}
+
+test "a solid refuses transforms that would break it" {
+    let b = box(1.0, 1.0, 1.0)?
+    for bad in [std.f64.NAN, std.f64.INFINITY, 1e9f64] {
+        assert (try b.moved(Affine.shift(v3(bad, 0.0, 0.0)))).err() == .Some(ShapeError.OutOfReach)
+    }
+    assert (try b.moved(Affine.turn_x(std.f64.NAN))).err() == .Some(ShapeError.OutOfReach)
+    assert (try b.moved(Affine.scale(1.0, 1.0, 0.0))).err() == .Some(ShapeError.Singular)
+    assert (try b.moved(Affine.scale(1e9, 1.0, 1.0))).err() == .Some(ShapeError.OutOfReach)
+    // several harmless steps can add up to a flat map
+    let squeeze = Affine { x: v3(1.0, 0.0, 0.0), y: v3(1.0, 1e-4, 0.0), z: v3(0.0, 0.0, 1.0), origin: ORIGIN }
+    assert b.moved(squeeze)?.volume() > 0.0
+    assert (try b.moved(squeeze.then(Affine.scale(1.0, 1e-4, 1.0)).then(Affine.scale(1.0, 1e-4, 1.0)))).err() == .Some(ShapeError.Singular)
+}

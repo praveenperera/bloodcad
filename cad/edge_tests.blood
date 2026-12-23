@@ -1,0 +1,23 @@
+namespace cad
+
+test "chamfer and fillet take the right amount off a block edge" {
+    let b = centered(10.0, 8.0, 6.0)?
+    let edge = v3(5.0, 4.0, 1.0)
+    let flat = chamfer_edge(b, edge, 1.0)?
+    assert near(flat.volume(), 480.0 - 3.0, 1e-9) && sound(flat) && flat.euler() == 2
+    let round = fillet_edge(b, edge, 1.0, Tolerance.new(0.0001, 2.0)?)?
+    assert near(round.volume(), 480.0 - 6.0 * (1.0 - std.f64.PI / 4.0), 1e-3) && sound(round)
+    // a second one across the end of the first
+    let both = fillet_edge(round, v3(0.0, 4.0, 3.0), 1.0, Tolerance.standard())?
+    assert sound(both) && both.euler() == 2 && both.volume() < round.volume()
+    assert (try chamfer_edge(b, v3(0.0, 0.0, 3.0), 1.0)).err() == .Some(ShapeError.NoSuchEdge)
+    assert (try chamfer_edge(b, edge, 9.0)).err() == .Some(ShapeError.EdgeTooLarge)
+}
+
+test "chamfer refuses inside corners and blocked ends" {
+    let step = union(centered(10.0, 10.0, 2.0)?, centered(4.0, 10.0, 6.0)?.moved(Affine.shift(v3(-3.0, 0.0, 2.0)))?)?
+    assert (try chamfer_edge(step, v3(-1.0, 0.0, 1.0), 0.5)).err() == .Some(ShapeError.NoSuchEdge)
+    // the side edge of the slab runs into the wall of the upper block
+    let post = union(centered(10.0, 10.0, 2.0)?, centered(4.0, 12.0, 6.0)?.moved(Affine.shift(v3(-3.0, 0.0, 2.0)))?)?
+    assert (try chamfer_edge(post, v3(2.0, 5.0, 1.0), 0.5)).err() == .Some(ShapeError.EdgeTooLarge)
+}

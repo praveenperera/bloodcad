@@ -1,0 +1,37 @@
+namespace cad
+
+test "sketch rules find a right triangle" {
+    let s = Sketch.new()
+    let a = s.pin(0.1, -0.1)
+    let b = s.pin(3.0, 0.4)
+    let c = s.pin(0.3, 2.0)
+    s.require(.At { pin: a, place: v2(0.0, 0.0) })
+    s.require(.Horizontal { a, b })
+    s.require(.Distance { a, b, length: 4.0 })
+    s.require(.Angle { a, b, c: a, d: c, degrees: 90.0 })
+    let loose = s.solve()?
+    assert loose.freedom == 1
+    s.require(.Distance { a: b, b: c, length: 5.0 })
+    let done = s.solve()?
+    assert done.freedom == 0
+    assert near(done.place(b).x, 4.0, 1e-8) && near(done.place(c).y, 3.0, 1e-8) && near(done.place(c).x, 0.0, 1e-8)
+    s.require(.Distance { a, b: c, length: 1.0 })
+    assert (try s.solve()).err() == .Some(SketchError.Conflict)
+}
+
+test "sketch rules for lines, lengths and verticals" {
+    let s = Sketch.new()
+    let a = s.pin(0.0, 0.0)
+    let b = s.pin(6.0, 1.0)
+    let m = s.pin(2.0, 2.0)
+    let top = s.pin(3.0, 3.0)
+    s.require(.At { pin: a, place: v2(0.0, 0.0) })
+    s.require(.At { pin: b, place: v2(6.0, 0.0) })
+    s.require(.OnLine { pin: m, a, b })
+    s.require(.EqualLength { a, b: m, c: m, d: b })
+    s.require(.Vertical { a: m, b: top })
+    s.require(.Distance { a: m, b: top, length: 2.0 })
+    let done = s.solve()?
+    assert near(done.place(m).x, 3.0, 1e-8) && near(done.place(m).y, 0.0, 1e-8)
+    assert near(done.place(top).x, 3.0, 1e-8) && near(done.place(top).y, 2.0, 1e-8)
+}

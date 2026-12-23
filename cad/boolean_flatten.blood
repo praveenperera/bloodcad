@@ -156,7 +156,7 @@ fn Workshop.refill(mut w: Workshop, members: [u64], patch: [u64], number: u64, n
     }
     // a side that starts and ends in one point has no triangle to go on
     for i in 0..follower.len() { if follower[i] == i { return false } }
-    let outline = Outline.new([flatten(w.at(h), normal) for h in sides], follower)
+    let outline = Outline.new([drop_axis(w.at(h), normal) for h in sides], follower)
 
     // every piece of a side becomes a node, in order along the outline
     let point_count = w.points.len()
@@ -254,7 +254,7 @@ fn Workshop.refill(mut w: Workshop, members: [u64], patch: [u64], number: u64, n
         outside.push((h, k))
     }
     for o in outside { joins.push((.Half(resolve(moved, o.0)), .Edge(2 * o.1 + 1))) }
-    for link in settle(joins) { w.link(link.0, link.1) }
+    for link in settle_joins(joins) { w.link(link.0, link.1) }
     // sides that now meet in one point have to agree on its number, and separate fans need their own
     let done: Set<u64> = Set.new()
     let used: Set<u64> = Set.new()
@@ -281,7 +281,7 @@ fn Workshop.refill(mut w: Workshop, members: [u64], patch: [u64], number: u64, n
 
 /// One piece of an outline, starting at point `vertex`
 fn piece(points: [V3], vertex: u64, normal: V3, index: u64) -> Node {
-    Node { at: flatten(points[vertex], normal), vertex, opposite: .Edge(2 * index), prev: 0, next: index + 1, quality: BLOCKED }
+    Node { at: drop_axis(points[vertex], normal), vertex, opposite: .Edge(2 * index), prev: 0, next: index + 1, quality: BLOCKED }
 }
 
 /// A side seen from one of its ends. `edge` is the node it starts at

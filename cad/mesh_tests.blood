@@ -1,0 +1,44 @@
+namespace cad
+
+test "open, inward and broken meshes are refused" {
+    let good = centered(1.0, 1.0, 1.0)?
+    let points: Vec<V3> = good.points().to_vec()
+    let corners: Vec<u64> = good.corners().to_vec()
+    let refused = refusal(points, corners[0..33].to_vec())
+    assert refused == .Some(ShapeError.Open)
+    let inward = corners.clone()
+    flip_corners(mut inward)
+    assert refusal(points, inward) == .Some(ShapeError.InsideOut)
+    let broken = points.clone()
+    broken[0] = v3(std.f64.NAN, 0.0, 0.0)
+    assert refusal(broken, corners) == .Some(ShapeError.OutOfReach)
+    let repeated = corners.clone()
+    repeated[1] = repeated[0]
+    assert refusal(points, repeated) == .Some(ShapeError.Degenerate)
+    let stray = corners.clone()
+    stray[0] = 8
+    assert refusal(points, stray) == .Some(ShapeError.StrayCorner)
+    assert refusal([], []) == .Some(ShapeError.Degenerate)
+    assert refusal(points, corners) is .None
+}
+
+fn refusal(points: Vec<V3>, corners: Vec<u64>) -> Option<ShapeError> {
+    match (try Mesh.new(points.clone(), corners.clone())) {
+        .Ok(m) => (try Mesh.to_solid(move m)).err()
+        .Err(e) => .Some(e)
+    }
+}
+
+test "loose triangles join at equal places and give the same solid" {
+    let b = box(2.0, 3.0, 4.0)?
+    let loose: Vec<[V3; 3]> = []
+    for t in 0..b.triangle_count() { loose.push([b.corner(3 * t), b.corner(3 * t + 1), b.corner(3 * t + 2)]) }
+    let m = Mesh.from_places(loose)?
+    assert m.points().len() == 8 && m.triangle_count() == 12
+    assert near(Mesh.to_solid(move m)?.volume(), 24.0, 1e-12)
+    // one triangle short is still a mesh, and no solid
+    let open = Mesh.from_places(loose[0..11])?
+    assert open.triangle_count() == 11
+    assert (try Mesh.to_solid(move open)).err() == .Some(ShapeError.Open)
+    assert b.to_mesh().corners().len() == 36
+}

@@ -1,0 +1,22 @@
+namespace cad
+
+test "planes turn sketch points into places and back" {
+    let p = Plane.new(v3(1.0, 2.0, 3.0), Direction.new(v3(1.0, 0.0, 5.0))?, Z_AXIS)?
+    // the x direction is leveled onto the plane
+    assert p.x().vector().x == 1.0 && p.y().vector().y == 1.0
+    let q = Plane.facing(v3(0.0, 0.0, 7.0), Direction.new(v3(1.0, 2.0, 2.0))?)?
+    let back = q.to_local(q.to_world(v2(3.0, -4.0)))
+    assert near(back.x, 3.0, 1e-12) && near(back.y, -4.0, 1e-12)
+    assert near(q.x().vector().dot(q.normal().vector()), 0.0, 1e-12) && near(q.y().vector().len(), 1.0, 1e-12)
+    let side = Plane.named(.Xz, 2.0)?.to_world(v2(1.0, 5.0))
+    assert side.x == 1.0 && side.y == -2.0 && side.z == 5.0
+}
+
+test "directions and planes that cannot exist are refused" {
+    assert (try Direction.new(ORIGIN)).err() == .Some(ShapeError.Degenerate)
+    assert (try Direction.new(v3(std.f64.NAN, 1.0, 0.0))).err() == .Some(ShapeError.OutOfReach)
+    // lengths far outside the usual range still point somewhere
+    assert near(Direction.new(v3(1e-200, 1e-200, 0.0))?.vector().x, 0.5f64.sqrt(), 1e-12)
+    assert (try Plane.new(ORIGIN, Z_AXIS, Z_AXIS.reversed())).err() == .Some(ShapeError.ParallelAxes)
+    assert (try Plane.facing(v3(0.0, 0.0, 1e7), X_AXIS)).err() == .Some(ShapeError.OutOfReach)
+}

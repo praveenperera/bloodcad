@@ -1,0 +1,27 @@
+namespace cad
+
+test "inset moves lines and arcs, and refuses to erase them" {
+    let p = Profile.new(Loop.rounded_rectangle(10.0, 6.0, 2.0)?)?
+    let small = p.inset(0.5)?
+    assert near(small.area(), 45.0 - (4.0 - std.f64.PI) * 2.25, 1e-12)
+    assert (try p.inset(2.0)).err() == .Some(ShapeError.BadInset)
+    let l = Profile.new(Loop.polygon([v2(0.0, 0.0), v2(4.0, 0.0), v2(4.0, 1.0), v2(1.0, 1.0), v2(1.0, 4.0), v2(0.0, 4.0)])?)?
+    assert near(l.inset(0.1)?.area(), 7.0 - 16.0 * 0.1 + 4.0 * 0.01, 1e-12)
+    assert (try l.inset(0.6)).err() == .Some(ShapeError.BadInset) || (try l.inset(0.6)).err() == .Some(ShapeError.SelfCrossing)
+}
+
+test "bad profiles are refused" {
+    let bow = Loop.polygon([v2(0.0, 0.0), v2(2.0, 2.0), v2(2.0, 0.0), v2(0.0, 2.0)])?
+    assert (try Profile.new(bow)).err() == .Some(ShapeError.SelfCrossing)
+    let square = Loop.rectangle(4.0, 4.0)?
+    let outside = Loop.circle(1.0)?.moved(Affine2.shift(9.0, 0.0))?
+    assert (try Profile.with_holes(square, [outside])).err() == .Some(ShapeError.StrayHole)
+    assert (try Profile.with_holes(square, [Loop.circle(2.0)?])).err() == .Some(ShapeError.SelfCrossing)
+    assert (try Profile.with_holes(square, [Loop.circle(1.5)?, Loop.circle(0.5)?])).err() == .Some(ShapeError.StrayHole)
+    assert (try Loop.rounded_rectangle(4.0, 4.0, 2.5)).err() == .Some(ShapeError.Degenerate)
+    assert (try Loop.circle(std.f64.INFINITY)).err() == .Some(ShapeError.OutOfReach)
+    assert (try Tolerance.new(0.0, 5.0)).err() == .Some(ShapeError.BadTolerance)
+    let p = Path.start(v2(0.0, 0.0))?
+    assert (try p.arc_through(v2(1.0, 0.0), v2(2.0, 0.0))).err() == .Some(ShapeError.StraightArc)
+    assert (try p.line_to(v2(0.0, 0.0))).err() == .Some(ShapeError.Degenerate)
+}

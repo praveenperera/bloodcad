@@ -30,9 +30,15 @@ fn parse(args: Vec<str>) -> Request fails { UsageError, DimensionError, cad.Shap
 
 fn mm(x: f64) -> str { std.text.fmt_f64_fixed(x, 1) }
 
-fn describe(name: str, s: cad.Solid) -> str {
-    let size = s.bounds().size()
-    "$name: ${mm(size.x)} x ${mm(size.y)} x ${mm(size.z)} mm, ${mm(s.volume())} mm3, ${s.triangle_count()} triangles\n"
+fn describe(name: str, solids: [cad.Solid]) -> str {
+    let size = around(solids).size()
+    let volume = 0.0
+    let triangles: u64 = 0
+    for s in solids {
+        volume += s.volume()
+        triangles += s.triangle_count()
+    }
+    "$name: ${mm(size.x)} x ${mm(size.y)} x ${mm(size.z)} mm, ${mm(volume)} mm3, $triangles triangles\n"
 }
 
 /// Builds and checks all parts before the first file is written
@@ -42,23 +48,23 @@ fails { UsageError, DimensionError, DesignError, cad.ShapeError, cad.StlError, s
     let design = Design.new(request.dimensions, request.tolerance)?
     // the assembly is for viewing. Its parts touch, and stay separate surfaces in the file
     let shapes = [
-        ("print/basket.stl", design.plate(.Basket)), ("print/frames.stl", design.plate(.Frames)),
-        ("spare/frame.stl", design.right.mesh.clone()), ("assembly.stl", design.assembly()),
+        ("print/basket.stl", design.plate(.Basket)?), ("print/frames.stl", design.plate(.Frames)?),
+        ("spare/frame.stl", [design.right.mesh.clone()]), ("assembly.stl", design.assembly()?),
     ]
     let files: Vec<(str, Vec<u8>)> = []
     let lines: Vec<str> = []
     for s in shapes {
-        files.push((s.0.clone(), s.1.to_stl()?))
+        files.push((s.0.clone(), cad.stl_file(s.1)?))
         lines.push(describe(s.0, s.1))
     }
     let meshes: Vec<Vec<u8>> = []
     for p in design.parts() {
         let bytes = p.mesh.to_stl()?
         files.push((mesh_path(p.id), bytes.clone()))
-        lines.push(describe(mesh_path(p.id), p.mesh))
+        lines.push(describe(mesh_path(p.id), [p.mesh.clone()]))
         meshes.push(bytes)
     }
-    let sheet = Sheet.new(design, request.chord, meshes)
+    let sheet = Sheet.new(design, request.chord, meshes)?
     // the sheet names the digest of every mesh, so it goes last. A reader that finds other digests
     // has caught a run that was cut short
     files.push(("parts.json", std.bytes.of_str(sheet.to_json())))
@@ -86,7 +92,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } {
         DesignError.FramesTouch => complain("the two frames touch on their plate", 1)
         cad.ShapeError.BadTolerance => complain("chord must be above 0 and at most 10 mm", 2)
         std.sys.IoError { .. } => complain("could not write the files", 1)
-        cad.StlError.TouchingSurfaces | cad.StlError.FlatTriangle | cad.StlError.TooLarge =>
+        cad.StlError.Empty | cad.StlError.TouchingSurfaces | cad.StlError.FlatTriangle | cad.StlError.TooLarge =>
             complain("a part is not a clean solid at STL precision", 1)
         other => complain("these sizes give an impossible shape: $other", 1)
     }

@@ -1,98 +1,42 @@
 namespace cad
 
-/// An axis-aligned box
-@derive(Copy) pub struct Box3 { pub low: V3, pub high: V3 }
+/// A box along the axes
+@derive(Copy) pub struct Bounds {
+    /// The corner with the lowest coordinates
+    pub low: V3
+    /// The corner with the highest coordinates
+    pub high: V3
+}
 
-fn Box3.of(points: [V3]) -> Box3 {
-    let b = Box3 { low: points[0], high: points[0] }
+fn Bounds.of(points: [V3]) -> Bounds {
+    let b = Bounds { low: points[0], high: points[0] }
     for p in points { b = b.with(p) }
     b
 }
 
-fn Box3.with(b: Box3, p: V3) -> Box3 { Box3 { low: b.low.low(p), high: b.high.high(p) } }
-fn Box3.join(a: Box3, b: Box3) -> Box3 { Box3 { low: a.low.low(b.low), high: a.high.high(b.high) } }
-pub fn Box3.size(b: Box3) -> V3 { b.high.minus(b.low) }
+fn Bounds.with(b: Bounds, p: V3) -> Bounds { Bounds { low: b.low.low(p), high: b.high.high(p) } }
+/// The box around both
+pub fn Bounds.join(a: Bounds, b: Bounds) -> Bounds { Bounds { low: a.low.low(b.low), high: a.high.high(b.high) } }
+/// The length of each side
+pub fn Bounds.size(b: Bounds) -> V3 { b.high.minus(b.low) }
 
-fn Box3.grown(b: Box3, by: f64) -> Box3 {
+fn Bounds.grown(b: Bounds, by: f64) -> Bounds {
     let d = v3(by, by, by)
-    Box3 { low: b.low.minus(d), high: b.high.plus(d) }
+    Bounds { low: b.low.minus(d), high: b.high.plus(d) }
 }
 
-fn Box3.touches(a: Box3, b: Box3) -> bool {
+fn Bounds.touches(a: Bounds, b: Bounds) -> bool {
     a.low.x <= b.high.x && b.low.x <= a.high.x && a.low.y <= b.high.y && b.low.y <= a.high.y
         && a.low.z <= b.high.z && b.low.z <= a.high.z
 }
 
+/// The middle of the box
+pub fn Bounds.center(b: Bounds) -> V3 { b.low.plus(b.high).times(0.5) }
+
 /// Squared distance between two boxes, zero when they meet
-fn Box3.gap2(a: Box3, b: Box3) -> f64 {
+fn Bounds.gap2(a: Bounds, b: Bounds) -> f64 {
     let x = (a.low.x - b.high.x).max(b.low.x - a.high.x).max(0.0)
     let y = (a.low.y - b.high.y).max(b.low.y - a.high.y).max(0.0)
     let z = (a.low.z - b.high.z).max(b.low.z - a.high.z).max(0.0)
     x * x + y * y + z * z
-}
-
-/// `Leaf` covers `order[first..first + count]`. The left child of a branch is the next node
-@derive(Copy) enum TreeKind { Leaf { first: u64, count: u64 }, Branch { right: u64 } }
-@derive(Copy) struct TreeNode { bounds: Box3, kind: TreeKind }
-
-/// A bounding box tree over numbered boxes
-struct BoxTree { boxes: Vec<Box3>, order: Vec<u64>, nodes: Vec<TreeNode> }
-
-const LEAF: u64 = 4
-
-fn BoxTree.new(move boxes: Vec<Box3>) -> BoxTree {
-    let n = boxes.len()
-    let t = BoxTree { boxes, order: Vec.from_fn<u64>(n) { i => i }, nodes: [] }
-    if n > 0 { t.split(0, n) }
-    t
-}
-
-fn BoxTree.split(mut t: BoxTree, first: u64, end: u64) {
-    let bounds = t.boxes[t.order[first]]
-    for i in first..end { bounds = bounds.join(t.boxes[t.order[i]]) }
-    let at = t.nodes.len()
-    t.nodes.push(TreeNode { bounds, kind: .Leaf { first, count: end - first } })
-    if end - first <= LEAF { return }
-    let size = bounds.size()
-    let axis: u64 = if size.x >= size.y && size.x >= size.z { 0 } else if size.y >= size.z { 1 } else { 2 }
-    let keyed: Vec<(f64, u64)> = []
-    for i in first..end {
-        let b = t.boxes[t.order[i]]
-        let key = if axis == 0 { b.low.x + b.high.x } else if axis == 1 { b.low.y + b.high.y } else { b.low.z + b.high.z }
-        keyed.push((key, t.order[i]))
-    }
-    keyed.sort_by { a, b => by_key(a, b) }
-    for i in 0..keyed.len() { t.order[first + i] = keyed[i].1 }
-    let middle = first + (end - first) / 2
-    t.split(first, middle)
-    t.nodes[at].kind = .Branch { right: t.nodes.len() }
-    t.split(middle, end)
-}
-
-/// Orders by position and then by number, so equal positions keep a fixed order
-fn by_key(a: (f64, u64), b: (f64, u64)) -> Ordering {
-    if a.0 < b.0 { .Less } else if a.0 > b.0 { .Greater } else { a.1.cmp(b.1) }
-}
-
-/// Adds the number of every box that meets `probe` to `found`
-fn BoxTree.collect(t: BoxTree, probe: Box3, mut stack: Vec<u64>, mut found: Vec<u64>) {
-    if t.nodes.len() == 0 { return }
-    stack.clear()
-    stack.push(0)
-    while stack.try_pop() is .Some(i) {
-        let node = t.nodes[i]
-        if !node.bounds.touches(probe) { continue }
-        match node.kind {
-            .Leaf { first, count } => {
-                for k in first..(first + count) {
-                    let id = t.order[k]
-                    if t.boxes[id].touches(probe) { found.push(id) }
-                }
-            }
-            .Branch { right } => {
-                stack.push(right)
-                stack.push(i + 1)
-            }
-        }
-    }
 }

@@ -1,0 +1,230 @@
+namespace cad
+
+/// An open chain of curves under construction
+pub struct Path { priv first: V2, priv last: V2, priv curves: Vec<Curve> }
+
+/// A closed chain of curves. It may still cross itself until it is part of a `Profile`
+pub struct Loop { priv curves: Vec<Curve> }
+
+/// Begins a chain
+pub fn Path.start(at: V2) -> Path fails { ShapeError } {
+    if !at.in_reach() { fail .OutOfReach }
+    Path { first: at, last: at, curves: [] }
+}
+
+/// Straight line to `to`
+pub fn Path.line_to(mut p: Path, to: V2) fails { ShapeError } {
+    if !to.in_reach() { fail .OutOfReach }
+    if to.minus(p.last).len() <= JOIN { fail .Degenerate }
+    p.curves.push(Curve.Line { from: p.last, to })
+    p.last = to
+}
+
+fn circle_arc(from: V2, to: V2, center: V2, clockwise: bool) -> Curve {
+    let a = from.minus(center)
+    let b = to.minus(center)
+    let angle = std.f64.atan2(a.cross(b), a.dot(b))
+    let sweep = if clockwise {
+        if angle >= 0.0 { angle - std.f64.TAU } else { angle }
+    } else if angle <= 0.0 { angle + std.f64.TAU } else { angle }
+    // measuring from the start point keeps that point exact
+    Curve.Arc { from, to, center, u: a, v: a.left(), start: 0.0, sweep }
+}
+
+/// Circular arc through `middle` to `to`
+pub fn Path.arc_through(mut p: Path, middle: V2, to: V2) fails { ShapeError } {
+    if !(middle.in_reach() && to.in_reach()) { fail .OutOfReach }
+    let a = middle.minus(p.last)
+    let b = to.minus(p.last)
+    if a.len() <= JOIN || b.len() <= JOIN || to.minus(middle).len() <= JOIN { fail .Degenerate }
+    let d = 2.0 * a.cross(b)
+    if d.abs() <= 1e-9 * a.len() * b.len() { fail .StraightArc }
+    let aa = a.dot(a)
+    let bb = b.dot(b)
+    let center = p.last.plus(v2((b.y * aa - a.y * bb) / d, (a.x * bb - b.x * aa) / d))
+    p.curves.push(circle_arc(p.last, to, center, d < 0.0))
+    p.last = to
+}
+
+/// Circular arc to `to` that leaves in the direction of the previous curve
+pub fn Path.tangent_arc_to(mut p: Path, to: V2) fails { ShapeError } {
+    if !to.in_reach() { fail .OutOfReach }
+    if p.curves.len() == 0 { fail .Degenerate }
+    let heading = p.curves[p.curves.len() - 1].heading(1.0)
+    let chord = to.minus(p.last)
+    if chord.len() <= JOIN { fail .Degenerate }
+    let side = 2.0 * heading.left().dot(chord)
+    if side.abs() <= 1e-9 * chord.len() { fail .StraightArc }
+    let center = p.last.plus(heading.left().times(chord.dot(chord) / side))
+    p.curves.push(circle_arc(p.last, to, center, side < 0.0))
+    p.last = to
+}
+
+/// Closes the chain, with a line if the ends are apart
+pub fn Path.close(move p: Path) -> Loop fails { ShapeError } {
+    if p.first.minus(p.last).len() > JOIN { p.line_to(p.first)? }
+    if p.curves.len() < 2 { fail .Degenerate }
+    let Path { curves, .. } = move p
+    Loop { curves }
+}
+
+/// Closes the chain with its mirror image across the line through both ends
+pub fn Path.close_mirrored(move p: Path) -> Loop fails { ShapeError } {
+    let axis = p.last.minus(p.first)
+    if p.curves.len() == 0 || axis.len() <= JOIN { fail .BadMirror }
+    let d = axis.times(1.0 / axis.len())
+    // columns of the reflection 2 d dᵀ - 1
+    let x = v2(2.0 * d.x * d.x - 1.0, 2.0 * d.x * d.y)
+    let y = v2(2.0 * d.x * d.y, 2.0 * d.y * d.y - 1.0)
+    let turned = Affine2 { x, y, origin: v2(0.0, 0.0) }.vector(p.first)
+    let mirror = Affine2 { x, y, origin: p.first.minus(turned) }
+    let n = p.curves.len()
+    for i in 0..n {
+        let back = p.curves[n - 1 - i].moved(mirror).reversed()
+        p.curves.push(back)
+    }
+    let Path { curves, .. } = move p
+    Loop { curves }
+}
+
+/// The curves in order, each starting where the last one ends
+pub fn Loop.curves(l: Loop) -> [Curve] { l.curves }
+
+/// Moves, turns, mirrors or stretches the loop
+pub fn Loop.moved(l: Loop, m: Affine2) -> Loop fails { ShapeError } {
+    if !(m.x.in_reach() && m.y.in_reach() && m.origin.in_reach()) { fail .OutOfReach }
+    if !(m.x.cross(m.y).abs() > 1e-9 * m.x.len() * m.y.len()) { fail .Singular }
+    let curves = [c.moved(m) for c in l.curves]
+    for c in curves { if !c.from_point().in_reach() { fail .OutOfReach } }
+    Loop { curves }
+}
+
+/// Straight lines from point to point, and from the last back to the first
+pub fn Loop.polygon(points: [V2]) -> Loop fails { ShapeError } {
+    if points.len() < 3 { fail .Degenerate }
+    let p = Path.start(points[0])?
+    for i in 1..points.len() { p.line_to(points[i])? }
+    Path.close(move p)?
+}
+
+/// Rectangle centered on the origin
+pub fn Loop.rectangle(width: f64, height: f64) -> Loop fails { ShapeError } {
+    if !(width > JOIN && height > JOIN) { fail .Degenerate }
+    let x = width / 2.0
+    let y = height / 2.0
+    Loop.polygon([v2(-x, -y), v2(x, -y), v2(x, y), v2(-x, y)])?
+}
+
+/// Ellipse with its axes on x and y, split in quarters
+pub fn Loop.ellipse(rx: f64, ry: f64) -> Loop fails { ShapeError } {
+    if !v2(rx, ry).in_reach() { fail .OutOfReach }
+    if !(rx > JOIN && ry > JOIN) { fail .Degenerate }
+    let ends = [v2(rx, 0.0), v2(0.0, ry), v2(-rx, 0.0), v2(0.0, -ry)]
+    let curves: Vec<Curve> = []
+    for i in 0..4 {
+        curves.push(Curve.Arc {
+            from: ends[i], to: ends[(i + 1) % 4], center: v2(0.0, 0.0),
+            u: v2(rx, 0.0), v: v2(0.0, ry),
+            start: i.to_f64() * std.f64.HALF_PI, sweep: std.f64.HALF_PI,
+        })
+    }
+    Loop { curves }
+}
+
+/// Circle around the origin
+pub fn Loop.circle(radius: f64) -> Loop fails { ShapeError } { Loop.ellipse(radius, radius)? }
+
+/// Rectangle with four circular corners, centered on the origin
+pub fn Loop.rounded_rectangle(width: f64, height: f64, radius: f64) -> Loop fails { ShapeError } {
+    if !(radius > JOIN && width > 2.0 * radius + JOIN && height > 2.0 * radius + JOIN) { fail .Degenerate }
+    let x = width / 2.0
+    let y = height / 2.0
+    let p = Path.start(v2(radius - x, -y))?
+    p.line_to(v2(x - radius, -y))?
+    p.tangent_arc_to(v2(x, radius - y))?
+    p.line_to(v2(x, y - radius))?
+    p.tangent_arc_to(v2(x - radius, y))?
+    p.line_to(v2(radius - x, y))?
+    p.tangent_arc_to(v2(-x, y - radius))?
+    p.line_to(v2(-x, radius - y))?
+    p.tangent_arc_to(v2(radius - x, -y))?
+    Path.close(move p)?
+}
+
+/// Exact enclosed area, positive for a counterclockwise loop
+pub fn Loop.area(l: Loop) -> f64 {
+    let twice = 0.0
+    for c in l.curves {
+        twice += c.from_point().cross(c.to_point())
+        match c {
+            .Line { .. } => {}
+            // Green's theorem leaves the segment between chord and arc
+            .Arc { u, v, sweep, .. } => { twice += u.cross(v) * (sweep - std.f64.sin(sweep)) }
+        }
+    }
+    twice / 2.0
+}
+
+fn Loop.reversed(l: Loop) -> Loop {
+    let n = l.curves.len()
+    Loop { curves: Vec.from_fn<Curve>(n) { i => l.curves[n - 1 - i].reversed() } }
+}
+
+/// Moves every edge `distance` to the inside, or to the outside when negative
+///
+/// Supports corners between two lines, and joints where both curves share a tangent.
+/// Fails when an edge disappears. Only circular arcs work
+pub fn Loop.inset(l: Loop, distance: f64) -> Loop fails { ShapeError } {
+    if !(distance.abs() <= REACH) { fail .OutOfReach }
+    let d = if l.area() >= 0.0 { distance } else { -distance }
+    let n = l.curves.len()
+    let corners: Vec<V2> = []
+    for i in 0..n {
+        let before = l.curves[(i + n - 1) % n]
+        let after = l.curves[i]
+        let at = after.from_point()
+        let a = before.heading(1.0)
+        let b = after.heading(0.0)
+        if a.cross(b).abs() <= 1e-7 && a.dot(b) > 0.0 {
+            corners.push(at.plus(b.left().times(d)))
+        } else {
+            if !(before is .Line { .. } && after is .Line { .. }) { fail .BadInset }
+            // the miter solves m·a.left = m·b.left = d
+            let k = 1.0 + a.dot(b)
+            if k <= 1e-6 { fail .BadInset }
+            corners.push(at.plus(a.left().plus(b.left()).times(d / k)))
+        }
+    }
+    let curves: Vec<Curve> = []
+    for i in 0..n {
+        let from = corners[i]
+        let to = corners[(i + 1) % n]
+        match l.curves[i] {
+            .Line { from: old_from, to: old_to } => {
+                if to.minus(from).dot(old_to.minus(old_from)) <= 0.0 { fail .BadInset }
+                if to.minus(from).len() <= JOIN { fail .BadInset }
+                curves.push(Curve.Line { from, to })
+            }
+            .Arc { center, u, v, start, sweep, .. } => {
+                let r = u.len()
+                if (v.len() - r).abs() > 1e-9 * r || u.dot(v).abs() > 1e-9 * r * r { fail .BadInset }
+                let turns_left = u.cross(v) * sweep > 0.0
+                let scale = if turns_left { (r - d) / r } else { (r + d) / r }
+                if scale * r <= JOIN { fail .BadInset }
+                curves.push(Curve.Arc { from, to, center, u: u.times(scale), v: v.times(scale), start, sweep })
+            }
+        }
+    }
+    Loop { curves }
+}
+
+/// Facet count of every curve in a loop
+fn Loop.facets(l: Loop, tolerance: Tolerance) -> Vec<u64> { [c.facets(tolerance) for c in l.curves] }
+
+fn Loop.sample(l: Loop, facets: [u64]) -> Vec<V2> {
+    let points: Vec<V2> = []
+    for i in 0..l.curves.len() {
+        for k in 0..facets[i] { points.push(l.curves[i].at(k.to_f64() / facets[i].to_f64())) }
+    }
+    points
+}

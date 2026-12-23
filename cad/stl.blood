@@ -1,6 +1,9 @@
 namespace cad
 
+/// Why a shape cannot be written as an STL file
 @derive(Copy, Eq, std.Show) pub enum StlError {
+    /// No solids to write
+    Empty
     /// Too many triangles for the 32-bit count
     TooLarge
     /// A triangle that has no area once coordinates are rounded to 32 bits
@@ -12,39 +15,50 @@ namespace cad
 /// Rounds one coordinate to 32 bits. Adding zero turns -0 into 0, so equal places get equal bits
 fn round32(x: f64) -> f32 { x.to_f32() + 0.0f32 }
 
-/// Binary STL in millimetres
+/// Binary STL in millimeters
 ///
 /// Checks the triangles the way a slicer reads them, by rounded position. Fails when rounding or
 /// touching surfaces would leave an open, doubled or flat triangle in the file
-pub fn Solid.to_stl(s: Solid) -> Vec<u8> fails { StlError } {
-    let count = s.triangle_count()
-    if count > 4_294_967_295 { fail .TooLarge }
+pub fn Solid.to_stl(s: Solid) -> Vec<u8> fails { StlError } { stl_file([s.clone()])? }
+
+/// Several solids in one binary STL, for a view of a whole plate or assembly
+///
+/// The file cannot tell the solids apart and does not say whether they overlap. `fit` does
+pub fn stl_file(solids: [Solid]) -> Vec<u8> fails { StlError } {
     // one number per distinct rounded position
     let seen: Map<(u64, u32), u64> = Map.new()
     let ids: Vec<u64> = []
     let rounded: Vec<[f32; 3]> = []
-    for p in s.points {
-        let r = [round32(p.x), round32(p.y), round32(p.z)]
-        let key = (r[0].to_bits().to_u64() << 32 | r[1].to_bits().to_u64(), r[2].to_bits())
-        let id = seen.lookup(key) ?? seen.len()
-        seen.insert(key, id)
-        ids.push(id)
-        rounded.push(r)
+    let corners: Vec<u64> = []
+    for s in solids {
+        let first = rounded.len()
+        for p in s.points {
+            let r = [round32(p.x), round32(p.y), round32(p.z)]
+            let key = (r[0].to_bits().to_u64() << 32 | r[1].to_bits().to_u64(), r[2].to_bits())
+            let id = seen.lookup(key) ?? seen.len()
+            seen.insert(key, id)
+            ids.push(id)
+            rounded.push(r)
+        }
+        for c in s.corners { corners.push(first + c) }
     }
+    if corners.len() == 0 { fail .Empty }
+    let count = corners.len() / 3
+    if count > 4_294_967_295 { fail .TooLarge }
     let edges: Set<(u64, u64)> = Set.new()
-    for h in 0..s.corners.len() {
-        let from = ids[s.corners[h]]
-        let to = ids[s.corners[after(h)]]
+    for h in 0..corners.len() {
+        let from = ids[corners[h]]
+        let to = ids[corners[after(h)]]
         if from == to { fail .FlatTriangle }
         if !edges.insert((from, to)) { fail .TouchingSurfaces }
     }
     let out = std.bytes.Bytes.with_capacity(84 + 50 * count)
-    let title = "blood kernel, millimetres"
+    let title = "BloodCAD, millimeters"
     out.push_str(title)
     for _ in title.len()..80 { out.push_byte(0) }
     out.push_u32_le(count.to_u32())
     for t in 0..count {
-        let at = [rounded[s.corners[3 * t]], rounded[s.corners[3 * t + 1]], rounded[s.corners[3 * t + 2]]]
+        let at = [rounded[corners[3 * t]], rounded[corners[3 * t + 1]], rounded[corners[3 * t + 2]]]
         let p = [v3(c[0].to_f64(), c[1].to_f64(), c[2].to_f64()) for c in at]
         let n = p[1].minus(p[0]).cross(p[2].minus(p[0]))
         if n.len() == 0.0 { fail .FlatTriangle }

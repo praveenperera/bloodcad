@@ -3,6 +3,7 @@ namespace cad
 /// A profile placed in space for a loft. The sketch plane is the x-y plane before `place`
 pub struct Section { pub profile: Profile, pub place: Affine }
 
+/// The profile, level, at height `z`
 pub fn Section.at_height(move profile: Profile, z: f64) -> Section {
     Section { profile, place: Affine.shift(v3(0.0, 0.0, z)) }
 }
@@ -44,7 +45,7 @@ fn Soup.quad(mut s: Soup, a: u64, b: u64, c: u64, d: u64) {
 /// All sections need the same edges in the same order. Edge `i` of one section joins edge `i` of
 /// the next, so circular corners of different radius make cone-like bands. Each section must lie on
 /// one side of its neighbors' planes. Bands of twisted sections may still cross themselves unnoticed
-pub fn loft(sections: [Section], tolerance: Tolerance) -> Solid fails { ShapeError } {
+pub fn loft(sections: [Section], tolerance: Tolerance = Tolerance.standard()) -> Solid fails { ShapeError } {
     if sections.len() < 2 { fail .Mismatch }
     // every section gets the facet count that its roundest partner needs
     let facets = sections[0].profile.facets(tolerance.shrunk(sections[0].stretch()))
@@ -60,6 +61,7 @@ pub fn loft(sections: [Section], tolerance: Tolerance) -> Solid fails { ShapeErr
     for s in sections { regions.push(s.profile.region_with(facets)?) }
     let soup = Soup { points: [], corners: [] }
     let ring = regions[0].point_count()
+    if 2 * ring * sections.len() > MOST_TRIANGLES { fail .TooFine }
     for i in 0..sections.len() {
         for l in regions[i].loops {
             for p in l { soup.points.push(sections[i].place.point(v3(p.x, p.y, 0.0))) }
@@ -99,25 +101,25 @@ pub fn loft(sections: [Section], tolerance: Tolerance) -> Solid fails { ShapeErr
     for t in 0..(lid.len() / 3) {
         soup.triangle(last * ring + lid[3 * t], last * ring + lid[3 * t + 1], last * ring + lid[3 * t + 2])
     }
-    if !forward { flip(mut soup.corners) }
+    if !forward { flip_corners(mut soup.corners) }
     let Soup { points, corners } = move soup
     Solid.from_triangles(move points, move corners)?
 }
 
-fn flip(mut corners: Vec<u64>) {
+fn flip_corners(mut corners: Vec<u64>) {
     for t in 0..(corners.len() / 3) { corners.swap(3 * t + 1, 3 * t + 2) }
 }
 
 /// Straight prism from the x-y plane to `height`, which may be negative
-pub fn extrude(profile: Profile, height: f64, tolerance: Tolerance) -> Solid fails { ShapeError } {
-    if !std.f64.is_finite(height) { fail .NotFinite }
+pub fn extrude(profile: Profile, height: f64, tolerance: Tolerance = Tolerance.standard()) -> Solid fails { ShapeError } {
+    if !(height.abs() <= REACH) { fail .OutOfReach }
     loft([Section.at_height(profile.clone(), 0.0), Section.at_height(profile.clone(), height)], tolerance)?
 }
 
 /// Prism with a flat 45 degree bevel along all edges of both ends
 ///
 /// The profile has to survive `Profile.inset(bevel)`
-pub fn extrude_beveled(profile: Profile, height: f64, bevel: f64, tolerance: Tolerance) -> Solid
+pub fn extrude_beveled(profile: Profile, height: f64, bevel: f64, tolerance: Tolerance = Tolerance.standard()) -> Solid
 fails { ShapeError } {
     if !(bevel > JOIN && height > 2.0 * bevel + JOIN) { fail .EdgeTooLarge }
     let small = profile.inset(bevel)?
@@ -133,7 +135,7 @@ fails { ShapeError } {
 ///
 /// The profile may touch the axis along edges, but not cross it or touch it at a lone corner.
 /// Angles above 0 and up to 360 degrees work
-pub fn revolve(profile: Profile, degrees: f64, tolerance: Tolerance) -> Solid fails { ShapeError } {
+pub fn revolve(profile: Profile, degrees: f64 = 360.0, tolerance: Tolerance = Tolerance.standard()) -> Solid fails { ShapeError } {
     if !(degrees > 0.0 && degrees <= 360.0) { fail .BadAngle }
     let shape = profile.region(tolerance)?
     let widest = 0.0
@@ -148,11 +150,10 @@ pub fn revolve(profile: Profile, degrees: f64, tolerance: Tolerance) -> Solid fa
         }
     }
     let full = degrees == 360.0
-    let by_chord = 2.0 * std.f64.acos((1.0 - tolerance.chord / widest).max(-1.0))
-    let arc = degrees * std.f64.PI / 180.0
-    let wanted = std.f64.ceil(arc / by_chord.min(tolerance.step) - 1e-9).to_u64()
+    let wanted = tolerance.facets(widest, degrees * std.f64.PI / 180.0)
     let least: u64 = if full { 3 } else { 1 }
     let steps = if wanted > least { wanted } else { least }
+    if steps > MOST_POINTS || 2 * steps * shape.point_count() > MOST_TRIANGLES { fail .TooFine }
     let rings = if full { steps } else { steps + 1 }
     let soup = Soup { points: [], corners: [] }
     // number of point i in ring k. Points on the axis exist once
@@ -200,28 +201,4 @@ pub fn revolve(profile: Profile, degrees: f64, tolerance: Tolerance) -> Solid fa
     }
     let Soup { points, corners } = move soup
     Solid.from_triangles(move points, move corners)?
-}
-
-/// Box centered on the origin
-pub fn block(x: f64, y: f64, z: f64) -> Solid fails { ShapeError } {
-    let base = Section.at_height(Profile.new(Loop.rectangle(x, y)?)?, -z / 2.0)
-    let top = Section { profile: base.profile.clone(), place: Affine.shift(v3(0.0, 0.0, z / 2.0)) }
-    loft([move base, move top], Tolerance.standard())?
-}
-
-/// Cylinder from the origin up the z axis
-pub fn cylinder(radius: f64, height: f64, tolerance: Tolerance) -> Solid fails { ShapeError } {
-    extrude(Profile.new(Loop.circle(radius)?)?, height, tolerance)?
-}
-
-/// Ball centered on the origin
-pub fn ball(radius: f64, tolerance: Tolerance) -> Solid fails { ShapeError } {
-    let p = Path.start(v2(0.0, -radius))?
-    p.arc_through(v2(radius, 0.0), v2(0.0, radius))?
-    revolve(Profile.new(Path.close(move p)?)?, 360.0, tolerance)?
-}
-
-/// Ring around the z axis with a round cross section
-pub fn torus(radius: f64, tube: f64, tolerance: Tolerance) -> Solid fails { ShapeError } {
-    revolve(Profile.new(Loop.circle(tube)?.moved(Planar.shift(radius, 0.0))?)?, 360.0, tolerance)?
 }

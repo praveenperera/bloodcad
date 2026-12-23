@@ -12,8 +12,10 @@ pub fn Solid.bed_contact(s: Solid) -> f64 {
 
 /// Area of the faces above the bed that look down and lie within `degrees` of level
 ///
-/// Slicers support such faces by default. Short bridges count too, although they print without help
-pub fn Solid.overhang(s: Solid, degrees: f64) -> f64 {
+/// Slicers support such faces by default. Short bridges count too, although they print without help.
+/// Fails unless the angle is from 0 to 90 degrees
+pub fn Solid.overhang(s: Solid, degrees: f64) -> f64 fails { ShapeError } {
+    if !(degrees >= 0.0 && degrees <= 90.0) { fail .BadAngle }
     let limit = sin_cos_degrees(degrees).1
     let sum: f64 = 0.0
     for t in 0..s.triangle_count() {

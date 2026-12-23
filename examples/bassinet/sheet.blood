@@ -70,7 +70,7 @@ fn extent(p: cad.V3) -> Extent { Extent { x: micron(p.x), y: micron(p.y), z: mic
 /// The numbers in the order of a 3MF transform
 fn twelve(m: cad.Affine) -> Vec<f64> {
     let out: Vec<f64> = []
-    for v in m.columns() { for x in [v.x, v.y, v.z] { out.push(tiny(x)) } }
+    for v in [m.x, m.y, m.z, m.origin] { for x in [v.x, v.y, v.z] { out.push(tiny(x)) } }
     out
 }
 
@@ -89,7 +89,7 @@ fn digest(data: [u8]) -> str {
 fn mesh_path(id: PartId) -> str { "parts/${id.name()}.stl" }
 
 /// `meshes` holds the STL bytes of the parts in the order of `Design.parts`
-fn Sheet.new(d: Design, chord: f64, meshes: [Vec<u8>]) -> Sheet {
+fn Sheet.new(d: Design, chord: f64, meshes: [Vec<u8>]) -> Sheet fails { cad.ShapeError } {
     let entries: Vec<PartEntry> = []
     let parts = d.parts()
     for i in 0..parts.len() {
@@ -98,18 +98,18 @@ fn Sheet.new(d: Design, chord: f64, meshes: [Vec<u8>]) -> Sheet {
         entries.push(PartEntry {
             id: p.id.name(), mesh: mesh_path(p.id), sha256: digest(meshes[i]), triangles: p.mesh.triangle_count(),
             volume_mm3: micron(p.mesh.volume()), low_mm: extent(box.low), high_mm: extent(box.high),
-            bed_contact_mm2: micron(p.mesh.bed_contact()), overhang_45_mm2: micron(p.mesh.overhang(45.0)),
+            bed_contact_mm2: micron(p.mesh.bed_contact()), overhang_45_mm2: micron(p.mesh.overhang(45.0)?),
             print_transform: twelve(p.print), assembly_transform: twelve(p.assembly),
         })
     }
     let plates: Vec<PlateEntry> = []
     let notes: Vec<str> = []
     for plate in [Plate.Basket, .Frames] {
-        let m = d.margin(plate)
+        let m = d.margin(plate)?
         let least = m.smallest()
         plates.push(PlateEntry {
             number: plate.number(), name: plate.name(), parts: [p.id.name() for p in parts if p.plate == plate],
-            size_mm: extent(d.plate(plate).bounds().size()),
+            size_mm: extent(around(d.plate(plate)?).size()),
             margin_mm: MarginEntry { left: micron(m.left), right: micron(m.right), front: micron(m.front), back: micron(m.back) },
             smallest_margin_mm: micron(least),
             smallest_part_gap_mm: if plate == .Frames { .Some(micron(d.joint.plate_gap)) } else { .None },

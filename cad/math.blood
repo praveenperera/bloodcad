@@ -1,41 +1,62 @@
 namespace cad
 
-/// A point or direction in a sketch plane, in millimetres
+/// A point or direction in a sketch plane, in millimeters
 @derive(Copy) pub struct V2 { pub x: f64, pub y: f64 }
 
-/// A point or direction in space, in millimetres
+/// A point or direction in space, in millimeters
+///
+/// Vectors and transforms are plain numbers. The operation that takes one into a shape checks it
 @derive(Copy) pub struct V3 { pub x: f64, pub y: f64, pub z: f64 }
 
+/// The point where the axes meet
+pub const ORIGIN: V3 = V3 { x: 0.0, y: 0.0, z: 0.0 }
+
+/// Short for `V2 { x, y }`
 pub fn v2(x: f64, y: f64) -> V2 { V2 { x, y } }
+/// Short for `V3 { x, y, z }`
 pub fn v3(x: f64, y: f64, z: f64) -> V3 { V3 { x, y, z } }
 
+/// Adds each part
 pub fn V2.plus(a: V2, b: V2) -> V2 { v2(a.x + b.x, a.y + b.y) }
+/// Leads from `b` to `a`
 pub fn V2.minus(a: V2, b: V2) -> V2 { v2(a.x - b.x, a.y - b.y) }
+/// Multiplies each part
 pub fn V2.times(a: V2, k: f64) -> V2 { v2(a.x * k, a.y * k) }
+/// The product of both lengths and the cosine between them
 pub fn V2.dot(a: V2, b: V2) -> f64 { a.x * b.x + a.y * b.y }
+/// The product of both lengths and the sine of the turn from `a` to `b`
 pub fn V2.cross(a: V2, b: V2) -> f64 { a.x * b.y - a.y * b.x }
+/// The distance from the origin
 pub fn V2.len(a: V2) -> f64 { std.f64.hypot(a.x, a.y) }
 /// The vector turned a quarter turn counterclockwise
 pub fn V2.left(a: V2) -> V2 { v2(-a.y, a.x) }
-pub fn V2.is_finite(a: V2) -> bool { std.f64.is_finite(a.x) && std.f64.is_finite(a.y) }
+/// Whether both parts are numbers within `REACH`
+pub fn V2.in_reach(a: V2) -> bool { a.x.abs() <= REACH && a.y.abs() <= REACH }
 
+/// Adds each part
 pub fn V3.plus(a: V3, b: V3) -> V3 { v3(a.x + b.x, a.y + b.y, a.z + b.z) }
+/// Leads from `b` to `a`
 pub fn V3.minus(a: V3, b: V3) -> V3 { v3(a.x - b.x, a.y - b.y, a.z - b.z) }
+/// Multiplies each part
 pub fn V3.times(a: V3, k: f64) -> V3 { v3(a.x * k, a.y * k, a.z * k) }
+/// The product of both lengths and the cosine between them
 pub fn V3.dot(a: V3, b: V3) -> f64 { a.x * b.x + a.y * b.y + a.z * b.z }
+/// A vector at a right angle to both, by the right-hand rule
 pub fn V3.cross(a: V3, b: V3) -> V3 {
     v3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x)
 }
+/// The distance from the origin
 pub fn V3.len(a: V3) -> f64 { a.dot(a).sqrt() }
-pub fn V3.is_finite(a: V3) -> bool {
-    std.f64.is_finite(a.x) && std.f64.is_finite(a.y) && std.f64.is_finite(a.z)
-}
-/// The unit vector, or zero for a zero vector
+/// Whether all parts are numbers within `REACH`
+pub fn V3.in_reach(a: V3) -> bool { a.x.abs() <= REACH && a.y.abs() <= REACH && a.z.abs() <= REACH }
+/// The vector with length one, or zero for a zero vector. `Direction` refuses zero instead
 pub fn V3.unit(a: V3) -> V3 {
     let n = a.len()
-    if n > 0.0 { a.times(1.0 / n) } else { v3(0.0, 0.0, 0.0) }
+    if n > 0.0 { a.times(1.0 / n) } else { ORIGIN }
 }
+/// The smaller of each part
 pub fn V3.low(a: V3, b: V3) -> V3 { v3(a.x.min(b.x), a.y.min(b.y), a.z.min(b.z)) }
+/// The larger of each part
 pub fn V3.high(a: V3, b: V3) -> V3 { v3(a.x.max(b.x), a.y.max(b.y), a.z.max(b.z)) }
 
 /// Sine and cosine of an angle in degrees, exact at quarter turns
@@ -49,57 +70,3 @@ pub fn sin_cos_degrees(degrees: f64) -> (f64, f64) {
     if turn == 270.0 { return (-1.0, 0.0) }
     std.f64.sin_cos(turn * std.f64.PI / 180.0)
 }
-
-/// An invertible affine map, held as the images of the axes and the origin
-@derive(Copy) pub struct Affine { priv x: V3, priv y: V3, priv z: V3, priv origin: V3 }
-
-pub fn Affine.identity() -> Affine { Affine.shift(v3(0.0, 0.0, 0.0)) }
-
-pub fn Affine.shift(by: V3) -> Affine {
-    Affine { x: v3(1.0, 0.0, 0.0), y: v3(0.0, 1.0, 0.0), z: v3(0.0, 0.0, 1.0), origin: by }
-}
-
-/// Checks an arbitrary map, including mirrors and shears
-pub fn Affine.from_columns(x: V3, y: V3, z: V3, origin: V3) -> Affine fails { ShapeError } {
-    if !(x.is_finite() && y.is_finite() && z.is_finite() && origin.is_finite()) { fail .NotFinite }
-    let volume = x.cross(y).dot(z)
-    if volume.abs() <= 1e-9 * x.len() * y.len() * z.len() { fail .Singular }
-    Affine { x, y, z, origin }
-}
-
-pub fn Affine.turn_x(degrees: f64) -> Affine {
-    let (s, c) = sin_cos_degrees(degrees)
-    Affine { x: v3(1.0, 0.0, 0.0), y: v3(0.0, c, s), z: v3(0.0, -s, c), origin: v3(0.0, 0.0, 0.0) }
-}
-
-pub fn Affine.turn_y(degrees: f64) -> Affine {
-    let (s, c) = sin_cos_degrees(degrees)
-    Affine { x: v3(c, 0.0, -s), y: v3(0.0, 1.0, 0.0), z: v3(s, 0.0, c), origin: v3(0.0, 0.0, 0.0) }
-}
-
-pub fn Affine.turn_z(degrees: f64) -> Affine {
-    let (s, c) = sin_cos_degrees(degrees)
-    Affine { x: v3(c, s, 0.0), y: v3(-s, c, 0.0), z: v3(0.0, 0.0, 1.0), origin: v3(0.0, 0.0, 0.0) }
-}
-
-pub fn Affine.vector(m: Affine, v: V3) -> V3 {
-    m.x.times(v.x).plus(m.y.times(v.y)).plus(m.z.times(v.z))
-}
-
-pub fn Affine.point(m: Affine, p: V3) -> V3 { m.vector(p).plus(m.origin) }
-
-/// The map that applies `first` and then `next`
-pub fn Affine.then(first: Affine, next: Affine) -> Affine {
-    Affine {
-        x: next.vector(first.x),
-        y: next.vector(first.y),
-        z: next.vector(first.z),
-        origin: next.point(first.origin),
-    }
-}
-
-/// Whether the map turns a solid inside out
-pub fn Affine.mirrors(m: Affine) -> bool { m.x.cross(m.y).dot(m.z) < 0.0 }
-
-/// Images of the x, y and z axes, then the image of the origin
-pub fn Affine.columns(m: Affine) -> [V3; 4] { [m.x, m.y, m.z, m.origin] }

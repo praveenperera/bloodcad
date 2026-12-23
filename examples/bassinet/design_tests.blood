@@ -5,8 +5,8 @@ fn near(a: f64, b: f64, slack: f64) -> bool { (a - b).abs() <= slack }
 fn coarse() -> cad.Tolerance fails { cad.ShapeError } { cad.Tolerance.new(0.05, 15.0)? }
 
 /// How far the right frame overlaps the basket after a small move, in mm3. Zero is a proven gap
-fn overlap_after(p: Design, move by: cad.V3) -> f64 {
-    match cad.fit(p.basket.in_place(), p.right.in_place().moved(cad.Affine.shift(by))) {
+fn overlap_after(p: Design, move by: cad.V3) -> f64 fails { cad.ShapeError } {
+    match cad.fit(p.basket.in_place()?, p.right.in_place()?.moved(cad.Affine.shift(by))?) {
         .Overlaps(volume) => volume
         .Apart(_) => 0.0
         // fails every comparison
@@ -18,14 +18,14 @@ test "standard design has the published sizes, solids and tunnels" {
     let p = Design.new(Dimensions.standard(), cad.Tolerance.standard())?
     let basket = p.basket.mesh.bounds().size()
     assert near(basket.x, 254.4, 1e-9) && near(basket.y, 170.0, 1e-9) && near(basket.z, 54.0, 1e-9)
-    let frames = p.plate(.Frames).bounds().size()
+    let frames = around(p.plate(.Frames)?).size()
     assert near(frames.x, 210.0, 0.01) && near(frames.y, 251.58, 0.01) && near(frames.z, 10.0, 1e-9)
-    let all = p.assembly().bounds().size()
+    let all = around(p.assembly()?).size()
     assert near(all.x, 272.4, 0.05) && near(all.y, 192.0, 0.01) && near(all.z, 150.0, 1e-9)
     // four slots make four tunnels, the window of a frame makes one
     assert p.basket.mesh.shell_count() == 1 && p.basket.mesh.euler() == 2 - 2 * 4
     assert p.left.mesh.shell_count() == 1 && p.left.mesh.euler() == 0
-    assert p.plate(.Frames).shell_count() == 2 && p.assembly().shell_count() == 3
+    assert p.plate(.Frames)?.len() == 2 && p.assembly()?.len() == 3
     // volumes of the brepjs solids
     assert near(p.basket.mesh.volume(), 279_099.8, 15.0) && near(p.left.mesh.volume(), 56_464.6, 8.0)
 }
@@ -41,17 +41,17 @@ test "tabs have the clearance on all four sides, and frames slide out along the 
             let clear = side * (clearance - 0.005)
             let tight = side * (clearance + 0.005)
             let down = cad.v3(s * 0.02, 0.0, -c * 0.02)
-            assert overlap_after(p, down.plus(cad.v3(0.0, clear, 0.0))) == 0.0
-            assert overlap_after(p, down.plus(cad.v3(0.0, tight, 0.0))) > 0.0
-            assert overlap_after(p, down.plus(across.times(clear))) == 0.0
-            assert overlap_after(p, down.plus(across.times(tight))) > 0.0
+            assert overlap_after(p, down.plus(cad.v3(0.0, clear, 0.0)))? == 0.0
+            assert overlap_after(p, down.plus(cad.v3(0.0, tight, 0.0)))? > 0.0
+            assert overlap_after(p, down.plus(across.times(clear)))? == 0.0
+            assert overlap_after(p, down.plus(across.times(tight)))? > 0.0
         }
         for step in 1u64..=8 {
             let far = step.to_f64() * 0.5
-            assert overlap_after(p, cad.v3(s * far, 0.0, -c * far)) == 0.0
+            assert overlap_after(p, cad.v3(s * far, 0.0, -c * far))? == 0.0
         }
         // lifting the frame pushes its crossbar into the floor
-        assert overlap_after(p, cad.v3(0.0, 0.0, 0.01)) > 0.0
+        assert overlap_after(p, cad.v3(0.0, 0.0, 0.01))? > 0.0
     }
 }
 
@@ -60,9 +60,9 @@ test "sizes across the allowed range build, seat and export" {
         let p = Design.new(Dimensions.new(size.0, size.1, 0.25)?, coarse()?)?
         let basket = p.basket.mesh.bounds().size()
         assert near(basket.x, size.0 + 3.6, 1e-9) && near(basket.y, size.1, 1e-9)
-        assert near(p.plate(.Frames).bounds().size().x, size.1 + 40.0, 0.05)
+        assert near(around(p.plate(.Frames)?).size().x, size.1 + 40.0, 0.05)
         assert p.basket.mesh.euler() == -6 && p.left.mesh.euler() == 0
-        for part in [p.basket.mesh.to_stl()?, p.plate(.Frames).to_stl()?, p.left.mesh.to_stl()?] { assert part.len() > 10_000 }
+        for part in [p.basket.mesh.to_stl()?, cad.stl_file(p.plate(.Frames)?)?, p.left.mesh.to_stl()?] { assert part.len() > 10_000 }
     }
 }
 

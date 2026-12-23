@@ -38,14 +38,14 @@ fn Solid.point_normals(s: Solid) -> Vec<V3> {
         let angle = std.f64.atan2(n.len(), u.dot(v))
         sums[s.corners[h]] = sums[s.corners[h]].plus(n.unit().times(angle))
     }
-    for i in 0..sums.len() { sums[i] = sums[i].unit() }
+    for n in mut sums { n = n.unit() }
     sums
 }
 
 /// Whether `p` comes before `q`, with ties settled by the direction `p` would move
 @inline fn precedes(p: f64, q: f64, moves: f64) -> bool { if p == q { moves < 0.0 } else { p < q } }
 
-@inline fn count(b: bool) -> i64 { if b { 1 } else { 0 } }
+@inline fn one_if(b: bool) -> i64 { if b { 1 } else { 0 } }
 
 /// `y` and `z` at `x` on the line through two points, measured from the nearer one
 fn along_x(l: V3, r: V3, x: f64) -> (f64, f64) {
@@ -59,7 +59,7 @@ fn along_x(l: V3, r: V3, x: f64) -> (f64, f64) {
 }
 
 /// Crossing of two lines in x-y that share the same x at both ends
-fn meet(pl: V3, pr: V3, ql: V3, qr: V3) -> Crossed {
+fn lines_meet(pl: V3, pr: V3, ql: V3, qr: V3) -> Crossed {
     let left = ql.y - pl.y
     let right = qr.y - pr.y
     let near_l = left.abs() < right.abs()
@@ -87,7 +87,7 @@ fn Pairing.over(k: Pairing, v: u64, h: u64, role: Role) -> Option<Over> {
         let from = k.q.corner(h)
         let to = k.q.corner(after(h))
         let n = k.normals[v]
-        let s = count(precedes(at.x, to.x, k.grow * n.x)) - count(precedes(at.x, from.x, k.grow * n.x))
+        let s = one_if(precedes(at.x, to.x, k.grow * n.x)) - one_if(precedes(at.x, from.x, k.grow * n.x))
         if s == 0 { return .None }
         let (y, z) = along_x(from, to, at.x)
         return .Some(Over { s: if precedes(at.y, y, k.grow * n.y) { s } else { 0 }, y, z })
@@ -97,7 +97,7 @@ fn Pairing.over(k: Pairing, v: u64, h: u64, role: Role) -> Option<Over> {
     let to = k.p.corner(after(h))
     let nf = k.normals[k.p.corners[h]]
     let nt = k.normals[k.p.corners[after(h)]]
-    let s = count(precedes(from.x, at.x, k.grow * nf.x)) - count(precedes(to.x, at.x, k.grow * nt.x))
+    let s = one_if(precedes(from.x, at.x, k.grow * nf.x)) - one_if(precedes(to.x, at.x, k.grow * nt.x))
     if s == 0 { return .None }
     let (y, z) = along_x(from, to, at.x)
     let df = from.minus(at)
@@ -147,7 +147,7 @@ fn Pairing.crossed(k: Pairing, a: u64, b: u64) -> Option<Crossed> {
         }
     }
     if s == 0 { return .None }
-    let c = meet(ends.p[0], ends.p[1], ends.q[0], ends.q[1])
+    let c = lines_meet(ends.p[0], ends.p[1], ends.q[0], ends.q[1])
     let at = v3(c.x, c.y, c.zp)
     let df = k.p.corner(a).minus(at)
     let dt = k.p.corner(after(a)).minus(at)
@@ -219,13 +219,13 @@ fn Pairing.pierce(k: Pairing, edge: u64, face: u64, role: Role) -> Option<Hit> {
         }
     }
     if s == 0 { return .None }
-    let m = meet(ends.p[0], ends.p[1], ends.q[0], ends.q[1])
+    let m = lines_meet(ends.p[0], ends.p[1], ends.q[0], ends.q[1])
     .Some(Hit { edge, face, s, at: v3(m.x, m.zp, m.y) })
 }
 
 fn Solid.tree(s: Solid, grow: f64) -> BoxTree {
-    BoxTree.new(Vec.from_fn<Box3>(s.triangle_count()) { t =>
-        Box3.of([s.corner(3 * t), s.corner(3 * t + 1), s.corner(3 * t + 2)]).grown(grow)
+    BoxTree.new(Vec.from_fn<Bounds>(s.triangle_count()) { t =>
+        Bounds.of([s.corner(3 * t), s.corner(3 * t + 1), s.corner(3 * t + 2)]).grown(grow)
     })
 }
 
@@ -241,10 +241,10 @@ fn Pairing.hits(k: Pairing, tree: BoxTree, role: Role) -> Vec<Hit> {
     for h in 0..sides {
         let probe = if role == .FirstCuts {
             if !k.p.leads(h) { continue }
-            Box3.of([k.p.corner(h), k.p.corner(after(h))])
+            Bounds.of([k.p.corner(h), k.p.corner(after(h))])
         } else {
             if !k.q.leads(h) { continue }
-            Box3.of([k.q.corner(h), k.q.corner(after(h))])
+            Bounds.of([k.q.corner(h), k.q.corner(after(h))])
         }
         near.clear()
         tree.collect(probe, mut stack, mut near)
@@ -263,8 +263,8 @@ fn Pairing.winding(k: Pairing, tree: BoxTree, role: Role) -> Vec<i64> {
     for v in 0..n {
         let at = if first { k.p.points[v] } else { k.q.points[v] }
         // the first solid looks up and the second looks down, as in the crossing test
-        let probe = if first { Box3 { low: at, high: v3(at.x, at.y, std.f64.INFINITY) } }
-            else { Box3 { low: v3(at.x, at.y, std.f64.NEG_INFINITY), high: at } }
+        let probe = if first { Bounds { low: at, high: v3(at.x, at.y, std.f64.INFINITY) } }
+            else { Bounds { low: v3(at.x, at.y, std.f64.NEG_INFINITY), high: at } }
         near.clear()
         tree.collect(probe, mut stack, mut near)
         let sum: i64 = 0

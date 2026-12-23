@@ -1,0 +1,22 @@
+namespace cad
+
+test "arc profiles have exact areas" {
+    let pi = std.f64.PI
+    assert near(Loop.circle(3.0)?.area(), 9.0 * pi, 1e-12)
+    assert near(Loop.ellipse(3.0, 2.0)?.moved(Affine2.turn(30.0))?.area(), 6.0 * pi, 1e-12)
+    assert near(Loop.rounded_rectangle(10.0, 6.0, 2.0)?.area(), 60.0 - (4.0 - pi) * 4.0, 1e-12)
+    // half disc from a mirrored quarter
+    let p = Path.start(v2(0.0, 0.0))?
+    p.line_to(v2(2.0, 0.0))?
+    p.arc_through(v2(2.0f64.sqrt(), 2.0f64.sqrt()), v2(0.0, 2.0))?
+    assert near(Path.close_mirrored(move p)?.area(), 2.0 * pi, 1e-12)
+}
+
+test "tangent arc leaves along the line" {
+    let p = Path.start(v2(0.0, 0.0))?
+    p.line_to(v2(4.0, 0.0))?
+    p.tangent_arc_to(v2(6.0, 2.0))?
+    let l = Path.close(move p)?
+    let .Arc { center, sweep, .. } = l.curves()[1] else { assert false; return }
+    assert near(center.x, 4.0, 1e-12) && near(center.y, 2.0, 1e-12) && near(sweep, std.f64.HALF_PI, 1e-12)
+}

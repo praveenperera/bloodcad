@@ -1,14 +1,23 @@
 namespace cad
 
-/// Why a shape cannot be built
+/// Why the core cannot build a shape
+///
+/// Every other area has an error enum of its own, such as `StlError`
 @derive(Copy, Eq, std.Show) pub enum ShapeError {
-    /// A coordinate or size that is infinite or not a number
-    NotFinite
-    /// An edge, radius or triangle without size
+    /// A coordinate or size that is not a number or lies beyond `REACH`
+    OutOfReach
+    /// An edge, radius, direction or triangle without size
     Degenerate
+    /// A chord outside 0.00002 to 10 mm, or a turn per facet outside 0.1 to 90 degrees
     BadTolerance
+    /// A curve that needs too many facets for its tolerance
+    TooFine
+    /// An angle outside the range of the operation
+    BadAngle
     /// A transform that flattens the shape
     Singular
+    /// The x direction of a plane runs along its normal
+    ParallelAxes
     /// Three arc points on one line
     StraightArc
     /// An outline that crosses or touches itself or a hole
@@ -25,13 +34,16 @@ namespace cad
     Folded
     /// A profile that crosses the axis of a revolution, or touches it at a lone corner
     CrossesAxis
-    BadAngle
+    /// A triangle that names a point the mesh does not have
+    StrayCorner
     /// A mesh edge without exactly one triangle on each side
     Open
     /// A surface that encloses no volume, or faces inward
     InsideOut
-    /// A cut that leaves nothing
+    /// An operation or a selection that leaves nothing
     Nothing
+    /// A selection of edges or faces made on another solid
+    WrongSolid
     /// No straight convex edge between two flat faces at that place
     NoSuchEdge
     /// A bevel, chamfer or fillet that does not fit on its faces, or runs into material at an end

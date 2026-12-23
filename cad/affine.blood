@@ -1,0 +1,114 @@
+namespace cad
+
+/// A straight map of space: a move, turn, mirror, scale, stretch, shear or several of them
+///
+/// `Solid.moved` refuses a map that flattens the solid or moves it out of reach
+@derive(Copy) pub struct Affine { pub x: V3, pub y: V3, pub z: V3, pub origin: V3 }
+
+/// Leaves everything in place
+pub fn Affine.identity() -> Affine { Affine.shift(ORIGIN) }
+
+/// Moves without turning
+pub fn Affine.shift(by: V3) -> Affine {
+    Affine { x: v3(1.0, 0.0, 0.0), y: v3(0.0, 1.0, 0.0), z: v3(0.0, 0.0, 1.0), origin: by }
+}
+
+/// Turns counterclockwise around the x axis, seen from its tip
+pub fn Affine.turn_x(degrees: f64) -> Affine {
+    let (s, c) = sin_cos_degrees(degrees)
+    Affine { x: v3(1.0, 0.0, 0.0), y: v3(0.0, c, s), z: v3(0.0, -s, c), origin: ORIGIN }
+}
+
+/// Turns counterclockwise around the y axis, seen from its tip
+pub fn Affine.turn_y(degrees: f64) -> Affine {
+    let (s, c) = sin_cos_degrees(degrees)
+    Affine { x: v3(c, 0.0, -s), y: v3(0.0, 1.0, 0.0), z: v3(s, 0.0, c), origin: ORIGIN }
+}
+
+/// Turns counterclockwise around the z axis, seen from its tip
+pub fn Affine.turn_z(degrees: f64) -> Affine {
+    let (s, c) = sin_cos_degrees(degrees)
+    Affine { x: v3(c, s, 0.0), y: v3(-s, c, 0.0), z: v3(0.0, 0.0, 1.0), origin: ORIGIN }
+}
+
+/// Turns counterclockwise around any axis, seen from its tip
+pub fn Affine.turn(degrees: f64, around: Axis) -> Affine {
+    let (s, c) = sin_cos_degrees(degrees)
+    let d = around.direction.vector()
+    // the part along the axis stays, and the rest turns
+    let image = [
+        v.times(c).plus(d.cross(v).times(s)).plus(d.times(d.dot(v) * (1.0 - c)))
+        for v in [v3(1.0, 0.0, 0.0), v3(0.0, 1.0, 0.0), v3(0.0, 0.0, 1.0)]
+    ]
+    Affine { x: image[0], y: image[1], z: image[2], origin: ORIGIN }.about(around.through)
+}
+
+/// Stretches along the world axes and keeps `center` in place. Negative factors mirror
+pub fn Affine.scale(x: f64, y: f64, z: f64, center: V3 = ORIGIN) -> Affine {
+    Affine { x: v3(x, 0.0, 0.0), y: v3(0.0, y, 0.0), z: v3(0.0, 0.0, z), origin: ORIGIN }.about(center)
+}
+
+/// Mirrors through a plane
+pub fn Affine.mirror(through: Plane) -> Affine {
+    let n = through.normal().vector()
+    Affine {
+        x: v3(1.0, 0.0, 0.0).minus(n.times(2.0 * n.x)),
+        y: v3(0.0, 1.0, 0.0).minus(n.times(2.0 * n.y)),
+        z: v3(0.0, 0.0, 1.0).minus(n.times(2.0 * n.z)),
+        origin: ORIGIN,
+    }.about(through.origin())
+}
+
+/// Takes the sketch plane, x-y at height 0, to `plane`
+pub fn Affine.onto(plane: Plane) -> Affine {
+    Affine { x: plane.x().vector(), y: plane.y().vector(), z: plane.normal().vector(), origin: plane.origin() }
+}
+
+/// The same map with `center` in the role of the origin
+fn Affine.about(m: Affine, center: V3) -> Affine { Affine { origin: center.minus(m.vector(center)), ..m } }
+
+/// The image of a direction or distance, which has no place
+pub fn Affine.vector(m: Affine, v: V3) -> V3 {
+    m.x.times(v.x).plus(m.y.times(v.y)).plus(m.z.times(v.z))
+}
+
+/// The image of a place
+pub fn Affine.point(m: Affine, p: V3) -> V3 { m.vector(p).plus(m.origin) }
+
+/// The map that applies `first` and then `next`
+pub fn Affine.then(first: Affine, next: Affine) -> Affine {
+    Affine {
+        x: next.vector(first.x),
+        y: next.vector(first.y),
+        z: next.vector(first.z),
+        origin: next.point(first.origin),
+    }
+}
+
+/// Whether the map turns a solid inside out
+pub fn Affine.mirrors(m: Affine) -> bool { m.x.cross(m.y).dot(m.z) < 0.0 }
+
+/// Whether nearly all of space ends up in one plane. Also holds when a part is not a number
+fn Affine.flattens(m: Affine) -> bool {
+    !(m.x.cross(m.y).dot(m.z).abs() > 1e-9 * m.x.len() * m.y.len() * m.z.len())
+}
+
+/// A straight map of the sketch plane, `v -> x v.x + y v.y + origin`
+@derive(Copy) pub struct Affine2 { pub x: V2, pub y: V2, pub origin: V2 }
+
+/// Moves without turning
+pub fn Affine2.shift(x: f64, y: f64) -> Affine2 { Affine2 { x: v2(1.0, 0.0), y: v2(0.0, 1.0), origin: v2(x, y) } }
+/// Turns counterclockwise around the origin
+pub fn Affine2.turn(degrees: f64) -> Affine2 {
+    let (s, c) = sin_cos_degrees(degrees)
+    Affine2 { x: v2(c, s), y: v2(-s, c), origin: v2(0.0, 0.0) }
+}
+/// The image of a direction or distance, which has no place
+pub fn Affine2.vector(m: Affine2, v: V2) -> V2 { m.x.times(v.x).plus(m.y.times(v.y)) }
+/// The image of a place
+pub fn Affine2.point(m: Affine2, v: V2) -> V2 { m.vector(v).plus(m.origin) }
+
+/// The map that applies `first` and then `next`
+pub fn Affine2.then(first: Affine2, next: Affine2) -> Affine2 {
+    Affine2 { x: next.vector(first.x), y: next.vector(first.y), origin: next.point(first.origin) }
+}
