@@ -10,7 +10,7 @@ fn inter_cff_font() -> Font needs { std.sys.Fs } fails { std.sys.IoError, FontEr
 }
 
 /// Numbers of 16 bits, highest byte first
-fn words(numbers: [i64]) -> Vec<u8> {
+fn font_words(numbers: [i64]) -> Vec<u8> {
     let out: Vec<u8> = []
     for n in numbers {
         let w = (n & 0xffff).to_u64()
@@ -19,10 +19,10 @@ fn words(numbers: [i64]) -> Vec<u8> {
     }
     out
 }
-fn zeros(count: u64) -> Vec<u8> { Vec.filled(2 * count, 0u8) }
-fn long(n: u64) -> [i64; 2] { [(n / 65536).to_i64(), (n % 65536).to_i64()] }
+fn font_zeros(count: u64) -> Vec<u8> { Vec.filled(2 * count, 0u8) }
+fn font_long(n: u64) -> [i64; 2] { [(n / 65536).to_i64(), (n % 65536).to_i64()] }
 
-fn joined(parts: [Vec<u8>]) -> Vec<u8> {
+fn font_joined(parts: [Vec<u8>]) -> Vec<u8> {
     let out: Vec<u8> = []
     for p in parts { for b in p { out.push(b) } }
     out
@@ -30,54 +30,54 @@ fn joined(parts: [Vec<u8>]) -> Vec<u8> {
 
 /// A font file out of its tables
 fn font_file(kind: u64, tables: [(str, Vec<u8>)]) -> Vec<u8> {
-    let head = joined([words(long(kind)), words([tables.len().to_i64(), 0, 0, 0])])
+    let head = font_joined([font_words(font_long(kind)), font_words([tables.len().to_i64(), 0, 0, 0])])
     let body: Vec<u8> = []
     for (name, data) in tables {
         let start = 12 + 16 * tables.len() + body.len()
-        head = joined([head, words(long(font_tag(name))), words([0, 0]), words(long(start)), words(long(data.len()))])
+        head = font_joined([head, font_words(font_long(font_tag(name))), font_words([0, 0]), font_words(font_long(start)), font_words(font_long(data.len()))])
         for b in data { body.push(b) }
     }
-    joined([head, body])
+    font_joined([head, body])
 }
 
 /// Units of the small fonts
-const SMALL_UNITS: i64 = 1000
+const FONT_SMALL_UNITS: i64 = 1000
 
-fn small_head(long_places: i64) -> Vec<u8> {
-    joined([words([1, 0, 1, 0, 0, 0, 0x5f0f, 0x3cf5, 0, SMALL_UNITS]), zeros(15), words([long_places, 0])])
+fn font_small_head(long_places: i64) -> Vec<u8> {
+    font_joined([font_words([1, 0, 1, 0, 0, 0, 0x5f0f, 0x3cf5, 0, FONT_SMALL_UNITS]), font_zeros(15), font_words([long_places, 0])])
 }
-fn small_hhea(widths: i64) -> Vec<u8> { joined([words([1, 0, 800, -200, 90]), zeros(12), words([widths])]) }
+fn font_small_hhea(widths: i64) -> Vec<u8> { font_joined([font_words([1, 0, 800, -200, 90]), font_zeros(12), font_words([widths])]) }
 
 /// Characters from A on for the glyphs from 1 on, in segments
-fn small_segments(glyphs: i64) -> Vec<u8> {
+fn font_small_segments(glyphs: i64) -> Vec<u8> {
     let last = 64 + glyphs - 1
-    words([0, 1, 3, 1, 0, 12, 4, 32, 0, 4, 0, 0, 0, last, -1, 0, 65, -1, -64, 1, 0, 0])
+    font_words([0, 1, 3, 1, 0, 12, 4, 32, 0, 4, 0, 0, 0, last, -1, 0, 65, -1, -64, 1, 0, 0])
 }
 
 /// The tables of a font with TrueType outlines. Each glyph is 600 wide
-fn small_tables(glyphs: [Vec<u8>]) -> Vec<(str, Vec<u8>)> {
+fn font_small_tables(glyphs: [Vec<u8>]) -> Vec<(str, Vec<u8>)> {
     let count = glyphs.len().to_i64()
-    let places: Vec<u8> = words(long(0))
+    let places: Vec<u8> = font_words(font_long(0))
     let data: Vec<u8> = []
     for g in glyphs {
         for b in g { data.push(b) }
-        places = joined([places, words(long(data.len()))])
+        places = font_joined([places, font_words(font_long(data.len()))])
     }
     [
-        ("head", small_head(1)), ("maxp", words([1, 0, count])), ("hhea", small_hhea(1)),
-        ("hmtx", joined([words([600, 0]), zeros(count.to_u64() - 1)])),
-        ("cmap", small_segments(count)), ("loca", places), ("glyf", data),
+        ("head", font_small_head(1)), ("maxp", font_words([1, 0, count])), ("hhea", font_small_hhea(1)),
+        ("hmtx", font_joined([font_words([600, 0]), font_zeros(count.to_u64() - 1)])),
+        ("cmap", font_small_segments(count)), ("loca", places), ("glyf", data),
     ]
 }
-fn with_table(tables: [(str, Vec<u8>)], name: str, data: Vec<u8>) -> Vec<(str, Vec<u8>)> {
+fn font_with_table(tables: [(str, Vec<u8>)], name: str, data: Vec<u8>) -> Vec<(str, Vec<u8>)> {
     let kept = [(t.0.clone(), t.1.clone()) for t in tables if t.0 != name]
     kept.push((name.clone(), data.clone()))
     kept
 }
-fn small_font(glyphs: [Vec<u8>]) -> Vec<u8> { font_file(0x00010000, small_tables(glyphs)) }
+fn font_small(glyphs: [Vec<u8>]) -> Vec<u8> { font_file(0x00010000, font_small_tables(glyphs)) }
 
 /// A glyph of points that are on the curve, or off it where the last number is 0
-fn simple_glyph(contours: [[(i64, i64, i64)]]) -> Vec<u8> {
+fn font_simple_glyph(contours: [[(i64, i64, i64)]]) -> Vec<u8> {
     let ends: Vec<i64> = []
     let flags: Vec<u8> = []
     let (xs, ys): (Vec<i64>, Vec<i64>) = ([], [])
@@ -92,21 +92,21 @@ fn simple_glyph(contours: [[(i64, i64, i64)]]) -> Vec<u8> {
         }
         ends.push(flags.len().to_i64() - 1)
     }
-    joined([words([contours.len().to_i64(), 0, 0, 0, 0]), words(ends), words([0]), flags, words(xs), words(ys)])
+    font_joined([font_words([contours.len().to_i64(), 0, 0, 0, 0]), font_words(ends), font_words([0]), flags, font_words(xs), font_words(ys)])
 }
 /// A glyph out of others, each as flags, glyph number and the numbers that place it
-fn compound_glyph(parts: [Vec<i64>]) -> Vec<u8> {
-    let out = words([-1, 0, 0, 0, 0])
-    for p in parts { out = joined([out.clone(), words(p)]) }
+fn font_compound_glyph(parts: [Vec<i64>]) -> Vec<u8> {
+    let out = font_words([-1, 0, 0, 0, 0])
+    for p in parts { out = font_joined([out.clone(), font_words(p)]) }
     out
 }
 /// A square with its low left corner at x, y
-fn block_glyph(x: i64, y: i64, size: i64) -> Vec<u8> { simple_glyph([[(x, y, 1), (x, y + size, 1), (x + size, y + size, 1), (x + size, y, 1)]]) }
+fn font_block_glyph(x: i64, y: i64, size: i64) -> Vec<u8> { font_simple_glyph([[(x, y, 1), (x, y + size, 1), (x + size, y + size, 1), (x + size, y, 1)]]) }
 
-fn same_place(a: V2, b: V2) -> bool { a.minus(b).len() < 1e-9 }
+fn font_same_place(a: V2, b: V2) -> bool { a.minus(b).len() < 1e-9 }
 
 /// The low corner, the high corner and the area of a character at 1 mm per unit
-fn ink(f: Font, text: str) -> (V2, V2, f64) fails { FontError, TextError, ShapeError } {
+fn text_ink(f: Font, text: str) -> (V2, V2, f64) fails { FontError, TextError, ShapeError } {
     let t = f.draw(text, .{ size: 1000.0 })?
     let (low, high) = t.bounds()
     (low, high, t.area())
@@ -114,13 +114,13 @@ fn ink(f: Font, text: str) -> (V2, V2, f64) fails { FontError, TextError, ShapeE
 
 fn font_refusal(move data: Vec<u8>) -> Option<FontError> { (try Font.parse(move data)).err() }
 /// Why a glyph of a font that can be read cannot be drawn
-fn glyph_refusal(move data: Vec<u8>, glyph: u64) -> Option<FontError> fails { FontError } {
+fn font_glyph_refusal(move data: Vec<u8>, glyph: u64) -> Option<FontError> fails { FontError } {
     let f = Font.parse(move data)?
     (try f.contours(glyph)).err()
 }
 
 /// Where a glyph starts and every point of its strokes, those that pull included
-fn glyph_trace(f: Font, glyph: u64) -> Vec<(i64, i64)> fails { FontError } {
+fn font_glyph_trace(f: Font, glyph: u64) -> Vec<(i64, i64)> fails { FontError } {
     let out: Vec<(i64, i64)> = []
     for c in f.contours(glyph)? {
         out.push((c.start.x.to_i64(), c.start.y.to_i64()))
@@ -137,16 +137,16 @@ fn glyph_trace(f: Font, glyph: u64) -> Vec<(i64, i64)> fails { FontError } {
 }
 
 test "a small font gives its blocks" {
-    let glyphs = [block_glyph(0, 0, 10), block_glyph(50, 20, 400), []]
-    let segments = Font.parse(small_font(glyphs))?
-    let groups = words([0, 1, 3, 10, 0, 12, 12, 0, 0, 28, 0, 0, 0, 1, 0, 65, 0, 66, 0, 1])
-    let grouped = Font.parse(font_file(0x00010000, with_table(small_tables(glyphs), "cmap", groups)))?
+    let glyphs = [font_block_glyph(0, 0, 10), font_block_glyph(50, 20, 400), []]
+    let segments = Font.parse(font_small(glyphs))?
+    let groups = font_words([0, 1, 3, 10, 0, 12, 12, 0, 0, 28, 0, 0, 0, 1, 0, 65, 0, 66, 0, 1])
+    let grouped = Font.parse(font_file(0x00010000, font_with_table(font_small_tables(glyphs), "cmap", groups)))?
     // places in the older form count in steps of two bytes
     let size = glyphs[0].len().to_i64() / 2
-    let short = with_table(with_table(small_tables(glyphs), "head", small_head(0)), "loca", words([0, size, 2 * size, 2 * size]))
+    let short = font_with_table(font_with_table(font_small_tables(glyphs), "head", font_small_head(0)), "loca", font_words([0, size, 2 * size, 2 * size]))
     for f in [segments, grouped, Font.parse(font_file(0x00010000, short))?] {
-        let (low, high, area) = ink(f, "A")?
-        assert same_place(low, v2(50.0, 20.0)) && same_place(high, v2(450.0, 420.0)) && area == 160000.0
+        let (low, high, area) = text_ink(f, "A")?
+        assert font_same_place(low, v2(50.0, 20.0)) && font_same_place(high, v2(450.0, 420.0)) && area == 160000.0
         assert f.has(65)? && f.has(66)? && !f.has(67)? && !f.has(0x1f600)?
         // B is there, but has no ink
         assert f.measure("AB", 1000.0)?.width == 1200.0
@@ -158,17 +158,17 @@ test "a small font gives its blocks" {
 
 test "points off the curve bend it" {
     // four points that pull at the corners of a square, so every curve starts halfway between two of them
-    let round = simple_glyph([[(0, 0, 0), (0, 600, 0), (600, 600, 0), (600, 0, 0)]])
+    let round = font_simple_glyph([[(0, 0, 0), (0, 600, 0), (600, 600, 0), (600, 0, 0)]])
     // begins off the curve and ends on it
-    let late = simple_glyph([[(0, 600, 0), (600, 600, 1), (600, 0, 1), (0, 0, 1)]])
-    let f = Font.parse(small_font([[], round, late]))?
-    assert glyph_trace(f, 1)? == [(300, 0), (0, 0), (0, 300), (0, 600), (300, 600), (600, 600), (600, 300), (600, 0), (300, 0)]
-    let (low, high, area) = ink(f, "A")?
-    assert same_place(low, v2(0.0, 0.0)) && same_place(high, v2(600.0, 600.0))
+    let late = font_simple_glyph([[(0, 600, 0), (600, 600, 1), (600, 0, 1), (0, 0, 1)]])
+    let f = Font.parse(font_small([[], round, late]))?
+    assert font_glyph_trace(f, 1)? == [(300, 0), (0, 0), (0, 300), (0, 600), (300, 600), (600, 600), (600, 300), (600, 0), (300, 0)]
+    let (low, high, area) = text_ink(f, "A")?
+    assert font_same_place(low, v2(0.0, 0.0)) && font_same_place(high, v2(600.0, 600.0))
     // half the square, and two thirds of each corner. Facets lie up to 0.01 inside
     let exact = 180000.0 + 4.0 * 45000.0 * 2.0 / 3.0
     assert area < exact && area > exact - 0.01 * 2000.0
-    let sharp = ink(f, "B")?.2
+    let sharp = text_ink(f, "B")?.2
     let wanted = 180000.0 + 180000.0 * 2.0 / 3.0
     assert sharp < wanted && sharp > wanted - 0.01 * 1200.0
 }
@@ -188,70 +188,70 @@ test "glyphs made of glyphs are placed, scaled and turned" {
         ([3 + 0x80, 1, 130, 40, 0, 16384, -16384, 0], v2(30.0, 40.0), v2(130.0, 140.0)),
     ]
     for (part, low, high) in cases {
-        let f = Font.parse(small_font([[], block_glyph(0, 0, 100), compound_glyph([part.clone()])]))?
-        let got = ink(f, "B")?
-        assert same_place(got.0, low) && same_place(got.1, high)
+        let f = Font.parse(font_small([[], font_block_glyph(0, 0, 100), font_compound_glyph([part.clone()])]))?
+        let got = text_ink(f, "B")?
+        assert font_same_place(got.0, low) && font_same_place(got.1, high)
         assert near(got.2, (high.x - low.x) * (high.y - low.y), 1e-6)
     }
     // the low left corner of the second block meets the low right corner of the first
-    let met = compound_glyph([[0x20 + 3, 1, 0, 0], [1, 1, 3, 0]])
-    let f = Font.parse(small_font([[], block_glyph(0, 0, 100), met]))?
-    let (low, high, area) = ink(f, "B")?
-    assert same_place(low, v2(0.0, 0.0)) && same_place(high, v2(200.0, 100.0)) && area == 20000.0
+    let met = font_compound_glyph([[0x20 + 3, 1, 0, 0], [1, 1, 3, 0]])
+    let f = Font.parse(font_small([[], font_block_glyph(0, 0, 100), met]))?
+    let (low, high, area) = text_ink(f, "B")?
+    assert font_same_place(low, v2(0.0, 0.0)) && font_same_place(high, v2(200.0, 100.0)) && area == 20000.0
     assert f.draw("B")?.profiles().len() == 1
 }
 
 /// A table of kerning lookups with one subtable
-fn small_gpos(script: str, kind: i64, sub: [i64]) -> Vec<u8> {
-    let tag = long(font_tag(script))
-    let kern = long(font_tag("kern"))
-    joined([
-        words([1, 0, 10, 30, 44]),
-        words([1]), words(tag), words([8, 4, 0, 0, -1, 1, 0]),
-        words([1]), words(kern), words([8, 0, 1, 0]),
-        words([1, 4, kind, 0, 1, 8]), words(sub),
+fn font_small_gpos(script: str, kind: i64, sub: [i64]) -> Vec<u8> {
+    let tag = font_long(font_tag(script))
+    let kern = font_long(font_tag("kern"))
+    font_joined([
+        font_words([1, 0, 10, 30, 44]),
+        font_words([1]), font_words(tag), font_words([8, 4, 0, 0, -1, 1, 0]),
+        font_words([1]), font_words(kern), font_words([8, 0, 1, 0]),
+        font_words([1, 4, kind, 0, 1, 8]), font_words(sub),
     ])
 }
 
 test "every table of kerning moves the next letter" {
-    let tables = small_tables([[], block_glyph(0, 0, 100), block_glyph(0, 0, 100)])
+    let tables = font_small_tables([[], font_block_glyph(0, 0, 100), font_block_glyph(0, 0, 100)])
     let pair = [1i64, 12, 4, 0, 1, 18, 1, 1, 1, 1, 2, -50]
     let classes = [2i64, 20, 4, 0, 26, 32, 1, 2, 0, -70, 1, 1, 1, 1, 0, 0, 2, 1, 2, 2, 1]
     let far: Vec<i64> = [1, 2, 0, 8]
     for n in pair { far.push(n) }
     let cases: [(str, Vec<u8>, f64)] = [
-        ("GPOS", small_gpos("DFLT", 2, pair), -50.0),
-        ("GPOS", small_gpos("latn", 2, pair), -50.0),
-        ("GPOS", small_gpos("DFLT", 2, classes), -70.0),
-        ("GPOS", small_gpos("DFLT", 9, far), -50.0),
+        ("GPOS", font_small_gpos("DFLT", 2, pair), -50.0),
+        ("GPOS", font_small_gpos("latn", 2, pair), -50.0),
+        ("GPOS", font_small_gpos("DFLT", 2, classes), -70.0),
+        ("GPOS", font_small_gpos("DFLT", 9, far), -50.0),
         // Microsoft
-        ("kern", words([0, 1, 0, 20, 1, 1, 6, 0, 0, 1, 2, -30]), -30.0),
+        ("kern", font_words([0, 1, 0, 20, 1, 1, 6, 0, 0, 1, 2, -30]), -30.0),
         // Apple
-        ("kern", words([1, 0, 0, 1, 0, 22, 0, 0, 1, 6, 0, 0, 1, 2, -20]), -20.0),
+        ("kern", font_words([1, 0, 0, 1, 0, 22, 0, 0, 1, 6, 0, 0, 1, 2, -20]), -20.0),
         // limits instead of distances, which text does not need
-        ("kern", words([0, 1, 0, 20, 3, 1, 6, 0, 0, 1, 2, -30]), 0.0),
+        ("kern", font_words([0, 1, 0, 20, 3, 1, 6, 0, 0, 1, 2, -30]), 0.0),
     ]
     for (name, table, by) in cases {
-        let f = Font.parse(font_file(0x00010000, with_table(tables, name, table)))?
+        let f = Font.parse(font_file(0x00010000, font_with_table(tables, name, table)))?
         assert f.measure("AB", 1000.0)?.width == 1200.0 + by
         assert f.measure("BA", 1000.0)?.width == 1200.0 && f.measure("AA", 1000.0)?.width == 1200.0
         // the box of B starts where B stands
-        assert ink(f, "AB")?.1.x == 700.0 + by
+        assert text_ink(f, "AB")?.1.x == 700.0 + by
     }
     // lookups win over the older table
-    let both = with_table(with_table(tables, "GPOS", small_gpos("DFLT", 2, pair)), "kern", cases[4].1)
+    let both = font_with_table(font_with_table(tables, "GPOS", font_small_gpos("DFLT", 2, pair)), "kern", cases[4].1)
     assert Font.parse(font_file(0x00010000, both))?.measure("AB", 1000.0)?.width == 1150.0
 }
 
 /// Why a font with one table exchanged cannot be read
-fn swapped_refusal(name: str, data: Vec<u8>) -> Option<FontError> {
-    font_refusal(font_file(0x00010000, with_table(small_tables([[], block_glyph(0, 0, 100)]), name, data)))
+fn font_swapped_refusal(name: str, data: Vec<u8>) -> Option<FontError> {
+    font_refusal(font_file(0x00010000, font_with_table(font_small_tables([[], font_block_glyph(0, 0, 100)]), name, data)))
 }
 
 test "a broken font is refused with its reason" {
-    let good = small_tables([[], block_glyph(0, 0, 100)])
+    let good = font_small_tables([[], font_block_glyph(0, 0, 100)])
     assert font_refusal(font_file(0x00010000, good)) is .None
-    assert font_refusal([]) == .Some(FontError.NotAFont) && font_refusal(words([1, 0])) == .Some(FontError.NotAFont)
+    assert font_refusal([]) == .Some(FontError.NotAFont) && font_refusal(font_words([1, 0])) == .Some(FontError.NotAFont)
     for kind in ["wOFF", "wOF2", "ttcf"] { assert font_refusal(font_file(font_tag(kind), good)) == .Some(FontError.Packed) }
     assert font_refusal(font_file(font_tag("%PDF"), good)) == .Some(FontError.NotAFont)
     for (name, _) in good {
@@ -259,61 +259,61 @@ test "a broken font is refused with its reason" {
         assert font_refusal(font_file(0x00010000, less)) == .Some(FontError.MissingTable)
     }
     // no magic number, 8 units, no glyphs, no widths, more widths than glyphs, an unknown form of places
-    let odd = small_head(1)
+    let odd = font_small_head(1)
     odd[19] = 8
     odd[18] = 0
-    assert swapped_refusal("head", zeros(27)) == .Some(FontError.Broken) && swapped_refusal("head", odd) == .Some(FontError.Broken)
-    assert swapped_refusal("maxp", words([1, 0, 0])) == .Some(FontError.Broken) && swapped_refusal("hhea", small_hhea(0)) == .Some(FontError.Broken)
-    assert swapped_refusal("hhea", small_hhea(3)) == .Some(FontError.Broken) && swapped_refusal("head", small_head(5)) == .Some(FontError.Broken)
+    assert font_swapped_refusal("head", font_zeros(27)) == .Some(FontError.Broken) && font_swapped_refusal("head", odd) == .Some(FontError.Broken)
+    assert font_swapped_refusal("maxp", font_words([1, 0, 0])) == .Some(FontError.Broken) && font_swapped_refusal("hhea", font_small_hhea(0)) == .Some(FontError.Broken)
+    assert font_swapped_refusal("hhea", font_small_hhea(3)) == .Some(FontError.Broken) && font_swapped_refusal("head", font_small_head(5)) == .Some(FontError.Broken)
     // widths and places for fewer glyphs than the font has
-    assert swapped_refusal("hmtx", words([600])) == .Some(FontError.Truncated) && swapped_refusal("loca", words([0, 0, 0, 0])) == .Some(FontError.Truncated)
+    assert font_swapped_refusal("hmtx", font_words([600])) == .Some(FontError.Truncated) && font_swapped_refusal("loca", font_words([0, 0, 0, 0])) == .Some(FontError.Truncated)
     // a table map in a format of old Macs, and one for symbols
-    assert swapped_refusal("cmap", words([0, 1, 3, 1, 0, 12, 6, 0])) == .Some(FontError.NoCharacterMap)
-    assert swapped_refusal("cmap", words([0, 1, 3, 0, 0, 12, 4, 0])) == .Some(FontError.NoCharacterMap)
+    assert font_swapped_refusal("cmap", font_words([0, 1, 3, 1, 0, 12, 6, 0])) == .Some(FontError.NoCharacterMap)
+    assert font_swapped_refusal("cmap", font_words([0, 1, 3, 0, 0, 12, 4, 0])) == .Some(FontError.NoCharacterMap)
     // more kerning than any font has
-    let many = words([1, 0, 10, 30, 44, 1, 0x4446, 0x4c54, 8, 4, 0, 0, -1, 1, 0, 1, 0x6b65, 0x726e, 8, 0, 5000])
-    assert swapped_refusal("GPOS", many) == .Some(FontError.TooComplex)
+    let many = font_words([1, 0, 10, 30, 44, 1, 0x4446, 0x4c54, 8, 4, 0, 0, -1, 1, 0, 1, 0x6b65, 0x726e, 8, 0, 5000])
+    assert font_swapped_refusal("GPOS", many) == .Some(FontError.TooComplex)
 }
 
-fn lone_refusal(glyph: Vec<u8>) -> Option<FontError> fails { FontError } { glyph_refusal(small_font([[], glyph.clone()]), 1)? }
+fn font_lone_refusal(glyph: Vec<u8>) -> Option<FontError> fails { FontError } { font_glyph_refusal(font_small([[], glyph.clone()]), 1)? }
 /// A glyph of 40 equal parts
-fn crowd(glyph: i64) -> Vec<u8> {
+fn text_crowd(glyph: i64) -> Vec<u8> {
     let parts: Vec<Vec<i64>> = [[if i == 39 { 3 } else { 3 + 0x20 }, glyph, 0, 0] for i in 0..40]
-    compound_glyph(parts)
+    font_compound_glyph(parts)
 }
 
 test "a broken glyph is refused when text needs it" {
-    let block = block_glyph(0, 0, 100)
-    assert lone_refusal(block)? is .None
+    let block = font_block_glyph(0, 0, 100)
+    assert font_lone_refusal(block)? is .None
     // cut off in the middle of the points
-    assert lone_refusal(block[..20].to_vec())? == .Some(FontError.Truncated)
+    assert font_lone_refusal(block[..20].to_vec())? == .Some(FontError.Truncated)
     // contours that end before the one ahead of them
-    assert lone_refusal(words([2, 0, 0, 0, 0, 3, 3, 0]))? == .Some(FontError.Broken)
+    assert font_lone_refusal(font_words([2, 0, 0, 0, 0, 3, 3, 0]))? == .Some(FontError.Broken)
     // 65536 points
-    assert lone_refusal(words([1, 0, 0, 0, 0, -1, 0]))? == .Some(FontError.TooComplex)
+    assert font_lone_refusal(font_words([1, 0, 0, 0, 0, -1, 0]))? == .Some(FontError.TooComplex)
     // made of itself, of a glyph that is not there, and by points that do not exist
-    assert lone_refusal(compound_glyph([[3, 1, 0, 0]]))? == .Some(FontError.TooDeep)
-    assert lone_refusal(compound_glyph([[3, 9, 0, 0]]))? == .Some(FontError.StrayGlyph)
-    assert lone_refusal(compound_glyph([[1, 0, 5, 0]]))? == .Some(FontError.Broken)
+    assert font_lone_refusal(font_compound_glyph([[3, 1, 0, 0]]))? == .Some(FontError.TooDeep)
+    assert font_lone_refusal(font_compound_glyph([[3, 9, 0, 0]]))? == .Some(FontError.StrayGlyph)
+    assert font_lone_refusal(font_compound_glyph([[1, 0, 5, 0]]))? == .Some(FontError.Broken)
     // 40 times a glyph of 40 blocks
-    assert glyph_refusal(small_font([[], block.clone(), crowd(1), crowd(2)]), 2)? is .None
-    assert glyph_refusal(small_font([[], block.clone(), crowd(1), crowd(2)]), 3)? == .Some(FontError.TooComplex)
+    assert font_glyph_refusal(font_small([[], block.clone(), text_crowd(1), text_crowd(2)]), 2)? is .None
+    assert font_glyph_refusal(font_small([[], block.clone(), text_crowd(1), text_crowd(2)]), 3)? == .Some(FontError.TooComplex)
     // a glyph that ends before it starts, and a glyph number beyond the font
-    let backward = with_table(small_tables([[], block.clone()]), "loca", joined([words(long(0)), words(long(8)), words(long(0))]))
-    assert glyph_refusal(font_file(0x00010000, backward), 1)? == .Some(FontError.Broken)
-    assert glyph_refusal(small_font([[], block.clone()]), 2)? == .Some(FontError.StrayGlyph)
-    let stray = with_table(small_tables([[], block.clone()]), "cmap", small_segments(9))
+    let backward = font_with_table(font_small_tables([[], block.clone()]), "loca", font_joined([font_words(font_long(0)), font_words(font_long(8)), font_words(font_long(0))]))
+    assert font_glyph_refusal(font_file(0x00010000, backward), 1)? == .Some(FontError.Broken)
+    assert font_glyph_refusal(font_small([[], block.clone()]), 2)? == .Some(FontError.StrayGlyph)
+    let stray = font_with_table(font_small_tables([[], block.clone()]), "cmap", font_small_segments(9))
     assert (try Font.parse(font_file(0x00010000, stray))?.has(70)).err() == .Some(FontError.StrayGlyph)
 }
 
 /// A list of pieces of data in a CFF table
 fn cff_list(items: [Vec<u8>]) -> Vec<u8> {
-    if items.len() == 0 { return words([0]) }
+    if items.len() == 0 { return font_words([0]) }
     let places: Vec<i64> = [1]
     for x in items { places.push(places[places.len() - 1] + x.len().to_i64()) }
-    joined([words([items.len().to_i64()]), [2], words(places), joined(items)])
+    font_joined([font_words([items.len().to_i64()]), [2], font_words(places), font_joined(items)])
 }
-fn cff_number(n: u64) -> Vec<u8> { joined([[29], words(long(n))]) }
+fn cff_number(n: u64) -> Vec<u8> { font_joined([[29], font_words(font_long(n))]) }
 
 /// Turns the names of operators and numbers into the program of a glyph
 fn cff_code(text: str) -> Vec<u8> {
@@ -331,7 +331,7 @@ fn cff_code(text: str) -> Vec<u8> {
             out.push((code % 1200).to_u8())
         } else {
             out.push(28)
-            out.append_move(words([(try std.num.parse_i64(word)).ok() ?? 0]))
+            out.append_move(font_words([(try std.num.parse_i64(word)).ok() ?? 0]))
         }
     }
     out
@@ -345,18 +345,18 @@ fn cff_codes(texts: [str]) -> Vec<u8> {
 /// A CFF table with glyph programs, shared subroutines and own subroutines
 fn cff_table(glyphs: [str], shared: [str], own: [str]) -> Vec<u8> {
     let codes = cff_codes(glyphs)
-    let start = joined([[1, 0, 4, 4], cff_list([[65]])])
-    let routines = joined([cff_list([]), cff_codes(shared)])
+    let start = font_joined([[1, 0, 4, 4], cff_list([[65]])])
+    let routines = font_joined([cff_list([]), cff_codes(shared)])
     // the list around 17 bytes takes 7 more
     let at = start.len() + 24 + routines.len()
     let private = at + codes.len()
-    let top = joined([cff_number(at), [17], cff_number(6), cff_number(private), [18]])
-    joined([start, cff_list([top]), routines, codes, cff_number(6), [19], cff_codes(own)])
+    let top = font_joined([cff_number(at), [17], cff_number(6), cff_number(private), [18]])
+    font_joined([start, cff_list([top]), routines, codes, cff_number(6), [19], cff_codes(own)])
 }
 fn cff_file(glyphs: u64, table: Vec<u8>) -> Vec<u8> {
     let empty: Vec<Vec<u8>> = Vec.filled(glyphs, [])
-    let kept = [(t.0.clone(), t.1.clone()) for t in small_tables(empty) if t.0 != "glyf" && t.0 != "loca"]
-    font_file(font_tag("OTTO"), with_table(kept, "CFF ", table))
+    let kept = [(t.0.clone(), t.1.clone()) for t in font_small_tables(empty) if t.0 != "glyf" && t.0 != "loca"]
+    font_file(font_tag("OTTO"), font_with_table(kept, "CFF ", table))
 }
 fn cff_glyph(code: str) -> Vec<u8> { cff_file(2, cff_table(["endchar", code.clone()], ["rlineto return", "0 callsubr"], ["100 0 -107 callgsubr return", "-106 callsubr return"])) }
 
@@ -386,13 +386,13 @@ test "every stroke of a CFF glyph" {
         ("0 0 rmoveto 1 9 1 9 1 9 1 9 1 9 9 flex1 endchar", [(0, 0), (1, 9), (2, 18), (3, 27), (4, 36), (5, 45), (0, 54)]),
     ]
     for (code, wanted) in cases {
-        let got = glyph_trace(Font.parse(cff_glyph(code))?, 1)?
+        let got = font_glyph_trace(Font.parse(cff_glyph(code))?, 1)?
         assert got.len() == wanted.len()
         for i in 0..got.len() { assert got[i] == wanted[i] }
     }
 }
 
-fn cff_refusal(code: str) -> Option<FontError> fails { FontError } { glyph_refusal(cff_glyph(code), 1)? }
+fn cff_refusal(code: str) -> Option<FontError> fails { FontError } { font_glyph_refusal(cff_glyph(code), 1)? }
 
 test "a broken CFF glyph is refused with its reason" {
     assert cff_refusal("0 0 rmoveto 9 hlineto endchar")? is .None
@@ -417,7 +417,7 @@ test "a broken CFF glyph is refused with its reason" {
     }
     calls.push("1 0 rlineto return")
     let bomb = cff_file(2, cff_table(["endchar", "0 0 rmoveto -107 callsubr endchar"], [], calls))
-    assert glyph_refusal(bomb, 1)? == .Some(FontError.TooComplex)
+    assert font_glyph_refusal(bomb, 1)? == .Some(FontError.TooComplex)
     // the table lists one glyph and the font two
     assert font_refusal(cff_file(2, cff_table(["endchar"], [], []))) == .Some(FontError.Broken)
     assert font_refusal(cff_file(2, [2, 0, 4, 4])) == .Some(FontError.Unsupported)
@@ -426,61 +426,61 @@ test "a broken CFF glyph is refused with its reason" {
 
 test "a CFF font of several parts takes subroutines from the right one" {
     let codes = cff_codes(["endchar", "0 0 rmoveto -107 callsubr endchar", "0 0 rmoveto -107 callsubr endchar"])
-    let start = joined([[1, 0, 4, 4], cff_list([[65]])])
+    let start = font_joined([[1, 0, 4, 4], cff_list([[65]])])
     // a list of 37 bytes takes 7 more, followed by two empty lists
     let at = start.len() + 44 + 4
     for by_range in [false, true] {
-        let choice: Vec<u8> = if by_range { joined([[3], words([2, 0]), [0], words([2]), [1], words([3])]) } else { [0, 0, 0, 1] }
+        let choice: Vec<u8> = if by_range { font_joined([[3], font_words([2, 0]), [0], font_words([2]), [1], font_words([3])]) } else { [0, 0, 0, 1] }
         let parts_at = at + codes.len() + choice.len()
         // two dictionaries of 11 bytes in a list
         let first = parts_at + 9 + 22
-        let a = joined([cff_number(6), [19], cff_list([cff_code("100 100 -100 hlineto return")])])
-        let b = joined([cff_number(6), [19], cff_list([cff_code("200 200 -200 hlineto return")])])
+        let a = font_joined([cff_number(6), [19], cff_list([cff_code("100 100 -100 hlineto return")])])
+        let b = font_joined([cff_number(6), [19], cff_list([cff_code("200 200 -200 hlineto return")])])
         let parts = cff_list([
-            joined([cff_number(6), cff_number(first), [18]]), joined([cff_number(6), cff_number(first + a.len()), [18]]),
+            font_joined([cff_number(6), cff_number(first), [18]]), font_joined([cff_number(6), cff_number(first + a.len()), [18]]),
         ])
-        let top = joined([
+        let top = font_joined([
             cff_number(0), cff_number(0), cff_number(0), [12, 30], cff_number(at), [17],
             cff_number(at + codes.len()), [12, 37], cff_number(parts_at), [12, 36],
         ])
         assert top.len() == 37
-        let table = joined([start.clone(), cff_list([top]), cff_list([]), cff_list([]), codes.clone(), choice, parts, a, b])
+        let table = font_joined([start.clone(), cff_list([top]), cff_list([]), cff_list([]), codes.clone(), choice, parts, a, b])
         let f = Font.parse(cff_file(3, table))?
-        assert glyph_trace(f, 1)? == [(0, 0), (100, 0), (100, 100), (0, 100)]
-        assert glyph_trace(f, 2)? == [(0, 0), (200, 0), (200, 200), (0, 200)]
+        assert font_glyph_trace(f, 1)? == [(0, 0), (100, 0), (100, 100), (0, 100)]
+        assert font_glyph_trace(f, 2)? == [(0, 0), (200, 0), (200, 200), (0, 200)]
     }
 }
 
-fn area_of_a(f: Font) -> f64 fails { FontError, TextError, ShapeError } { ink(f, "A")?.2 }
+fn font_area_of_a(f: Font) -> f64 fails { FontError, TextError, ShapeError } { text_ink(f, "A")?.2 }
 
 test "fonts are found by name" {
-    let one = small_font([[], block_glyph(0, 0, 100)])
-    let two = small_font([[], block_glyph(0, 0, 200)])
-    let three = small_font([[], block_glyph(0, 0, 300)])
+    let one = font_small([[], font_block_glyph(0, 0, 100)])
+    let two = font_small([[], font_block_glyph(0, 0, 200)])
+    let three = font_small([[], font_block_glyph(0, 0, 300)])
     let fonts = Fonts.new()
     assert (try fonts.font()).err() == .Some(FontError.NotLoaded)
     fonts.set_fallback(three.clone())?
-    assert area_of_a(fonts.font()?)? == 90000.0
+    assert font_area_of_a(fonts.font()?)? == 90000.0
     // the fallback does not stand in for a name that was asked for
     assert (try fonts.font("label")).err() == .Some(FontError.NotLoaded)
     fonts.load(one.clone(), "label")?
     // the first font is the default from now on, before the fallback
-    assert area_of_a(fonts.font()?)? == 10000.0 && area_of_a(fonts.font("label")?)? == 10000.0
+    assert font_area_of_a(fonts.font()?)? == 10000.0 && font_area_of_a(fonts.font("label")?)? == 10000.0
     fonts.load(two.clone(), "label")?
-    assert area_of_a(fonts.font("label")?)? == 10000.0
+    assert font_area_of_a(fonts.font("label")?)? == 10000.0
     fonts.load(two.clone(), "label", true)?
-    assert area_of_a(fonts.font("label")?)? == 40000.0 && area_of_a(fonts.font()?)? == 10000.0
+    assert font_area_of_a(fonts.font("label")?)? == 40000.0 && font_area_of_a(fonts.font()?)? == 10000.0
     fonts.load(two.clone())?
-    assert area_of_a(fonts.font()?)? == 10000.0
+    assert font_area_of_a(fonts.font()?)? == 10000.0
     // data that is not a font leaves everything as it was
     assert (try fonts.load([1, 2, 3], "label", true)).err() == .Some(FontError.NotAFont)
-    assert area_of_a(fonts.font("label")?)? == 40000.0
+    assert font_area_of_a(fonts.font("label")?)? == 40000.0
 }
 
 @overflow(wrap) fn next_dice(x: u64) -> u64 { x * 6364136223846793005 + 1442695040888963407 }
 
 /// Reads a damaged font and draws with it, and tells how far that came
-fn drawn_or_refused(move data: Vec<u8>, text: str) -> (bool, bool) {
+fn text_drawn_or_refused(move data: Vec<u8>, text: str) -> (bool, bool) {
     let .Ok(f) = try Font.parse(move data) else { return (false, false) }
     let drawn: Option<TextOutline> = try f.draw(text)
     // what comes out in spite of the damage is still a sound shape
@@ -490,24 +490,24 @@ fn drawn_or_refused(move data: Vec<u8>, text: str) -> (bool, bool) {
 
 test "damaged fonts give an error or a shape, and nothing else" {
     provide { std.sys.Host } {
-        let small = joined([small_font([[], block_glyph(0, 0, 100), compound_glyph([[3 + 8, 1, 30, 40, 8192]])])])
+        let small = font_joined([font_small([[], font_block_glyph(0, 0, 100), font_compound_glyph([[3 + 8, 1, 30, 40, 8192]])])])
         // every byte of a small font, and its first bytes only
         let (read, drawn): (u64, u64) = (0, 0)
         for i in 0..small.len() {
             for value in [0u8, 1, 127, 255] {
                 let bad = small.clone()
                 bad[i] = value
-                let (a, b) = drawn_or_refused(bad, "AB")
+                let (a, b) = text_drawn_or_refused(bad, "AB")
                 if a { read += 1 }
                 if b { drawn += 1 }
             }
-            assert !drawn_or_refused(small[..i].to_vec(), "AB").1
+            assert !text_drawn_or_refused(small[..i].to_vec(), "AB").1
         }
         assert read > drawn && drawn > small.len() && read < 4 * small.len()
         // real fonts with a few random bytes changed
         for (path, text) in [("fonts/inter/Inter-Bold-subset.ttf", "Åé8"), ("fonts/inter/Inter-Bold-subset.otf", "Aé8")] {
             let good = std.sys.Fs.read(path)?
-            assert drawn_or_refused(good.clone(), text) == (true, true)
+            assert text_drawn_or_refused(good.clone(), text) == (true, true)
             let dice: u64 = 1
             let refused: u64 = 0
             for _ in 0..400 {
@@ -518,10 +518,10 @@ test "damaged fonts give an error or a shape, and nothing else" {
                     let span = if dice >> 40 & 1 == 0 { 400 } else { bad.len() }
                     bad[(dice >> 20) % span] = (dice >> 48 & 255).to_u8()
                 }
-                if !drawn_or_refused(bad, text).1 { refused += 1 }
+                if !text_drawn_or_refused(bad, text).1 { refused += 1 }
             }
             assert refused > 40 && refused < 400
-            for i in 0..40 { assert !drawn_or_refused(good[..(good.len() * i / 40)].to_vec(), text).1 }
+            for i in 0..40 { assert !text_drawn_or_refused(good[..(good.len() * i / 40)].to_vec(), text).1 }
         }
     }
 }

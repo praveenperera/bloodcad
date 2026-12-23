@@ -1,7 +1,7 @@
 namespace cad
 
 /// The area of a character at 1 mm per font unit, with fine facets
-fn unit_area(f: Font, text: str) -> f64 fails { FontError, TextError, ShapeError } {
+fn text_unit_area(f: Font, text: str) -> f64 fails { FontError, TextError, ShapeError } {
     let t = f.draw(text, .{ size: 128.0, tolerance: Tolerance.new(0.001, 1.0)? })?
     t.area() * 256.0
 }
@@ -20,9 +20,9 @@ test "letters have the area of their curves" {
         ]
         for (font, letters) in [(inter_font()?, truetype), (inter_cff_font()?, cff)] {
             for (letter, area, outlines, holes) in letters {
-                assert (unit_area(font, letter)? / area - 1.0).abs() < 4e-5
+                assert (text_unit_area(font, letter)? / area - 1.0).abs() < 4e-5
                 let t = font.draw(letter)?
-                assert t.profiles().len() == outlines && holes_of(t.profiles()) == holes
+                assert t.profiles().len() == outlines && text_holes_of(t.profiles()) == holes
             }
         }
     }
@@ -85,8 +85,8 @@ test "facets stay as close to the curves as asked" {
 }
 
 /// The widest gap and the largest turn of the facets along an arch as wide and high as the text is large
-fn arch_errors(size: f64, tolerance: Tolerance) -> (f64, f64) fails { FontError, TextError, ShapeError } {
-    let f = Font.parse(small_font([[], simple_glyph([[(0, 0, 1), (500, 2000, 0), (1000, 0, 1)]])]))?
+fn text_arch_errors(size: f64, tolerance: Tolerance) -> (f64, f64) fails { FontError, TextError, ShapeError } {
+    let f = Font.parse(font_small([[], font_simple_glyph([[(0, 0, 1), (500, 2000, 0), (1000, 0, 1)]])]))?
     let t = f.draw("A", .{ size, tolerance })?
     let at: Vec<V2> = []
     for c in t.profiles()[0].loops[0].curves { at.push(c.from_point()) }
@@ -109,7 +109,7 @@ fn arch_errors(size: f64, tolerance: Tolerance) -> (f64, f64) fails { FontError,
     (gap, turn * 180.0 / std.f64.PI)
 }
 
-fn too_fine(f: Font, size: f64, tolerance: Tolerance) -> bool fails { FontError, TextError, ShapeError } {
+fn text_too_fine(f: Font, size: f64, tolerance: Tolerance) -> bool fails { FontError, TextError, ShapeError } {
     try {
         f.draw("A", .{ size, tolerance })?
         false
@@ -118,20 +118,20 @@ fn too_fine(f: Font, size: f64, tolerance: Tolerance) -> bool fails { FontError,
 
 test "facets keep to the asked gap and turn, or the text is refused" {
     for (size, chord, degrees) in [(1000.0f64, 0.0005f64, 90.0f64), (1000.0, 10.0, 0.1), (100.0, 0.0001, 90.0), (100.0, 10.0, 0.2), (10.0, 0.0001, 90.0)] {
-        let (gap, turn) = arch_errors(size, Tolerance.new(chord, degrees)?)?
+        let (gap, turn) = text_arch_errors(size, Tolerance.new(chord, degrees)?)?
         assert gap > 0.0 && gap <= chord
         assert turn <= degrees
     }
     // points on the grid cannot keep a gap below 0.0001 mm
-    let arch = Font.parse(small_font([[], simple_glyph([[(0, 0, 1), (500, 2000, 0), (1000, 0, 1)]])]))?
-    assert !too_fine(arch, 10.0, Tolerance.new(0.0001, 90.0)?)?
-    assert too_fine(arch, 10.0, Tolerance.new(0.00009, 90.0)?)? && too_fine(arch, 1000.0, Tolerance.new(0.00002, 90.0)?)?
+    let arch = Font.parse(font_small([[], font_simple_glyph([[(0, 0, 1), (500, 2000, 0), (1000, 0, 1)]])]))?
+    assert !text_too_fine(arch, 10.0, Tolerance.new(0.0001, 90.0)?)?
+    assert text_too_fine(arch, 10.0, Tolerance.new(0.00009, 90.0)?)? && text_too_fine(arch, 1000.0, Tolerance.new(0.00002, 90.0)?)?
     // 9,900 facets do for this one, close to the most that a curve may have
-    let tall = Font.parse(small_font([[], simple_glyph([[(0, 0, 1), (500, 4200, 0), (1000, 0, 1)]])]))?
-    assert !too_fine(tall, 1000.0, Tolerance.new(10.0, 0.1)?)?
+    let tall = Font.parse(font_small([[], font_simple_glyph([[(0, 0, 1), (500, 4200, 0), (1000, 0, 1)]])]))?
+    assert !text_too_fine(tall, 1000.0, Tolerance.new(10.0, 0.1)?)?
     // the tip of a needle takes most of the turn, and steps of 1 degree there make far too many facets
-    let needle = Font.parse(small_font([[], simple_glyph([[(0, 0, 1), (50, 20000, 0), (100, 0, 1)]])]))?
-    assert !too_fine(needle, 500.0, Tolerance.new(0.01, 45.0)?)? && too_fine(needle, 500.0, Tolerance.new(0.01, 1.0)?)?
+    let needle = Font.parse(font_small([[], font_simple_glyph([[(0, 0, 1), (50, 20000, 0), (100, 0, 1)]])]))?
+    assert !text_too_fine(needle, 500.0, Tolerance.new(0.01, 45.0)?)? && text_too_fine(needle, 500.0, Tolerance.new(0.01, 1.0)?)?
 }
 
 test "a corner within one curve does not need endless facets" {
@@ -163,7 +163,7 @@ fn text_refusal(f: Font, text: str, options: TextOptions = TextOptions {}) -> Op
     }
 }
 
-fn measure_refused(f: Font, size: f64, line_spacing: f64) -> bool fails { FontError, TextError } {
+fn text_measure_refused(f: Font, size: f64, line_spacing: f64) -> bool fails { FontError, TextError } {
     try {
         f.measure("A", size, line_spacing)?
         false
@@ -177,10 +177,10 @@ test "text that cannot come out right is refused with its reason" {
         for size in [0.0f64, -1.0, 0.49, 2001.0, std.f64.INFINITY, std.f64.NAN] {
             assert text_refusal(f, "A", .{ size })? == .Some("size")
             assert (try f.metrics(size)).err() == .Some(TextError.BadSize)
-            assert measure_refused(f, size, 1.0)?
+            assert text_measure_refused(f, size, 1.0)?
         }
         for line_spacing in [0.0f64, -1.0, 11.0, std.f64.NAN] {
-            assert text_refusal(f, "A", .{ line_spacing })? == .Some("size") && measure_refused(f, 1.0, line_spacing)?
+            assert text_refusal(f, "A", .{ line_spacing })? == .Some("size") && text_measure_refused(f, 1.0, line_spacing)?
         }
         assert text_refusal(f, "A", .{ start: v2(8000.0, 0.0) })? == .Some("large")
         assert text_refusal(f, "A", .{ start: v2(std.f64.NAN, 0.0) })? == .Some("large")
@@ -196,9 +196,9 @@ test "text that cannot come out right is refused with its reason" {
 }
 
 /// A plate from the corner 0, 0, 0
-fn plate(x: f64, y: f64, z: f64) -> Solid fails { ShapeError } { box(x, y, z)? }
+fn text_plate(x: f64, y: f64, z: f64) -> Solid fails { ShapeError } { box(x, y, z)? }
 
-fn lifted(t: TextOutline, from: f64, to: f64) -> Solid fails { ShapeError } { t.extrude(to - from)?.moved(Affine.shift(v3(0.0, 0.0, from)))? }
+fn text_lifted(t: TextOutline, from: f64, to: f64) -> Solid fails { ShapeError } { t.extrude(to - from)?.moved(Affine.shift(v3(0.0, 0.0, from)))? }
 
 test "raised and engraved letters change a plate by their own volume" {
     provide { std.sys.Host } {
@@ -208,29 +208,29 @@ test "raised and engraved letters change a plate by their own volume" {
                 // facets within 0.01 mm up to 40 mm, and coarser ones for letters of 400 mm
                 let tolerance = Tolerance.new(0.01f64.max(size / 4000.0), 12.0)?
                 let t = f.draw("AB8%é", .{ size, tolerance })?.centered(v2(2.5 * size, size))?
-                let base = plate(5.0 * size, 2.0 * size, 0.3 * size)?
-                let (area, holes) = (t.area(), holes_of(t.profiles()).to_i64())
+                let base = text_plate(5.0 * size, 2.0 * size, 0.3 * size)?
+                let (area, holes) = (t.area(), text_holes_of(t.profiles()).to_i64())
                 let outlines = t.profiles().len().to_i64()
                 let whole = base.volume()
                 let room = 1e-6 * whole + 3e-5 * base.area()
-                let letters = lifted(t, 0.3 * size, 0.4 * size)?
+                let letters = text_lifted(t, 0.3 * size, 0.4 * size)?
                 assert sound(letters) && near(letters.volume(), 0.1 * size * area, room)
                 assert letters.shell_count().to_i64() == outlines && letters.euler() == 2 * outlines - 2 * holes
 
                 // standing on the face, so that both share a plane, and reaching into it
                 for from in [0.3f64, 0.2] {
-                    let raised = union(base, lifted(t, from * size, 0.4 * size)?)?
+                    let raised = union(base, text_lifted(t, from * size, 0.4 * size)?)?
                     assert sound(raised) && raised.shell_count() == 1 && raised.euler() == 2
                     assert near(raised.volume(), whole + 0.1 * size * area, room)
                 }
                 // ending in the face, and reaching out of it
                 for to in [0.3f64, 0.35] {
-                    let engraved = cut(base, lifted(t, 0.2 * size, to * size)?)?
+                    let engraved = cut(base, text_lifted(t, 0.2 * size, to * size)?)?
                     assert sound(engraved) && engraved.shell_count() == 1 && engraved.euler() == 2
                     assert near(engraved.volume(), whole - 0.1 * size * area, room)
                 }
                 // through the plate, from face to face. Each hole of a letter leaves a loose piece
-                let open = cut(base, lifted(t, 0.0, 0.3 * size)?)?
+                let open = cut(base, text_lifted(t, 0.0, 0.3 * size)?)?
                 assert sound(open) && open.shell_count().to_i64() == 1 + holes && near(open.volume(), whole - 0.3 * size * area, room)
             }
         }
@@ -244,15 +244,15 @@ test "letters flush with an edge, and walls of 0.4 mm" {
         let low = t.bounds().0
         assert near(low.x, 0.0, 1e-4) && near(low.y, 0.0, 1e-4)
         let on = t.moved(Affine2.shift(-low.x, -low.y))?
-        let flush = plate(on.bounds().1.x, on.bounds().1.y, 0.8)?
-        let raised = union(flush, lifted(on, 0.4, 1.2)?)?
+        let flush = text_plate(on.bounds().1.x, on.bounds().1.y, 0.8)?
+        let raised = union(flush, text_lifted(on, 0.4, 1.2)?)?
         assert sound(raised) && near(raised.volume(), flush.volume() + 0.4 * on.area(), 1e-3)
         // the cut leaves a floor of 0.4 mm and runs out at three sides
-        let engraved = cut(flush, lifted(on, 0.4, 1.2)?)?
+        let engraved = cut(flush, text_lifted(on, 0.4, 1.2)?)?
         assert sound(engraved) && near(engraved.volume(), flush.volume() - 0.4 * on.area(), 1e-3)
         // a frame of 0.4 mm around a hole in the shape of the letter
         let (w, h) = (on.bounds().1.x + 0.8, on.bounds().1.y + 0.8)
-        let frame = cut(plate(w, h, 2.0)?, lifted(on.moved(Affine2.shift(0.4, 0.4))?, -1.0, 3.0)?)?
+        let frame = cut(text_plate(w, h, 2.0)?, text_lifted(on.moved(Affine2.shift(0.4, 0.4))?, -1.0, 3.0)?)?
         assert sound(frame) && frame.euler() == 0 && near(frame.volume(), 2.0 * (w * h - on.area()), 1e-3)
     }
 }
