@@ -18,6 +18,8 @@ namespace cad
     TooLarge
     /// Edges that cannot be rounded or cut: flat ones, or outward and inward ones that meet badly
     BadEdge
+    /// A place where several edges or faces meet, so it does not choose one of them
+    Unclear
     /// The operation needs a flat face there
     NotFlat
     /// The operation needs a shape without hollows or dents
@@ -30,5 +32,6 @@ namespace cad
 
 /// Turns a refusal of the core into one of this area
 fn core<T>(move r: Result<T, ShapeError>) -> T fails { FeatureError } {
-    match move r { .Ok(v) => v, .Err(e) => fail FeatureError.Shape(e) }
+    // both areas have a name for a surface that passes through itself, and callers look for one
+    match move r { .Ok(v) => v, .Err(e) => if e == .Tangled { fail .Tangled } else { fail .Shape(e) } }
 }

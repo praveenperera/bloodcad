@@ -2,70 +2,48 @@ namespace cad
 
 /// Passes a solid on when its surface neither crosses nor folds onto itself
 ///
-/// `Solid.from_triangles` proves a surface closed, which a sweep around too tight a bend also is.
-/// This looks for pairs of triangles that pass through each other, and then checks in front of every
-/// triangle that there is no material and behind it that there is exactly one layer
+/// `Solid.from_triangles` proves a surface closed, which a sweep around too tight a bend also is
 fn Solid.proven(move s: Solid) -> Solid fails { FeatureError } {
-    if s.is_tangled() { fail .Tangled }
+    if !s.is_sound() { fail .Tangled }
     move s
 }
 
-fn Solid.is_tangled(s: Solid) -> bool {
+/// Whether the surface is free of flaws that the search for crossings alone would miss
+///
+/// It must also stay free of folds in a file, and there must be no material in front of any triangle
+/// and exactly one layer behind it
+fn Solid.is_sound(s: Solid) -> bool {
+    if s.is_tangled() || s.folds_in_file() { return false }
     let n = s.triangle_count()
-    let boxes = [Bounds.of([s.corner(3 * t), s.corner(3 * t + 1), s.corner(3 * t + 2)]) for t in 0..n]
-    let tree = BoxTree.new(boxes.clone())
+    let tree = BoxTree.new([Bounds.of(s.triangle(t)) for t in 0..n])
     let normals = [s.normal(t).unit() for t in 0..n]
     let stack: Vec<u64> = []
     let found: Vec<u64> = []
-    // a print file holds 32-bit numbers, and their rounding can turn a sliver over
+    for t in 0..n { if !s.is_layered(t, normals, tree, mut stack, mut found) { return false } }
+    true
+}
+
+/// Whether two triangles lie folded onto each other once coordinates are rounded to 32 bits
+///
+/// Rounded around the middle of the part, because it is often moved before it is written
+fn Solid.folds_in_file(s: Solid) -> bool {
     let middle = s.bounds().center()
     let rounded: Vec<V3> = []
     for p in s.points {
         let d = p.minus(middle)
-        rounded.push(v3(d.x.to_f32().to_f64(), d.y.to_f32().to_f64(), d.z.to_f32().to_f64()))
+        rounded.push(v3(round32(d.x).to_f64(), round32(d.y).to_f64(), round32(d.z).to_f64()))
     }
-    for h in 0..s.corners.len() { if h < s.pair[h] && s.folds(rounded, h) { return true } }
-    for t in 0..n {
-        found.clear()
-        tree.collect(boxes[t], mut stack, mut found)
-        for o in found {
-            if o == t { continue }
-            if s.pierced(t, normals[t], o) { return true }
-        }
-    }
-    for t in 0..n { if !s.is_layered(t, normals, tree, mut stack, mut found) { return true } }
-    false
-}
-
-/// Whether an edge of triangle `o` goes through the inside of triangle `t`
-fn Solid.pierced(s: Solid, t: u64, normal: V3, o: u64) -> bool {
-    let a = [s.corner(3 * t), s.corner(3 * t + 1), s.corner(3 * t + 2)]
-    let d = [s.corner(3 * o).minus(a[0]).dot(normal), s.corner(3 * o + 1).minus(a[0]).dot(normal),
-        s.corner(3 * o + 2).minus(a[0]).dot(normal)]
-    for k in 0..3 {
-        let j = (k + 1) % 3
-        if !(d[k] > SPECK && d[j] < -SPECK || d[k] < -SPECK && d[j] > SPECK) { continue }
-        let p = s.corner(3 * o + k)
-        let x = p.plus(s.corner(3 * o + j).minus(p).times(d[k] / (d[k] - d[j])))
-        let inside = true
-        for e in 0..3 {
-            let side = a[(e + 1) % 3].minus(a[e])
-            if side.cross(x.minus(a[e])).dot(normal) <= SPECK * side.len() { inside = false }
-        }
-        if inside { return true }
+    for h in 0..s.corners.len() {
+        if h > s.pair[h] { continue }
+        let a = s.triangle_among(rounded, h / 3)
+        let b = s.triangle_among(rounded, s.pair[h] / 3)
+        if are_folded(a, b, SPECK.max(grain(a).max(grain(b)))) { return true }
     }
     false
 }
 
-/// Whether the two triangles at side `h` lie on each other, by the same rule as the `check` program
-fn Solid.folds(s: Solid, points: [V3], h: u64) -> bool {
-    if h / 3 > s.pair[h] / 3 { return s.folds(points, s.pair[h]) }
-    let g = s.pair[h]
-    let (a, b) = (points[s.corners[h]], points[s.corners[after(h)]])
-    let (c, d) = (points[s.corners[before(h)]], points[s.corners[before(g)]])
-    let n = b.minus(a).cross(c.minus(a))
-    let m = a.minus(b).cross(d.minus(b))
-    n.dot(m) < 0.0 && d.minus(a).dot(n).abs() <= SPECK * n.len()
+fn Solid.triangle_among(s: Solid, points: [V3], t: u64) -> [V3; 3] {
+    [points[s.corners[3 * t]], points[s.corners[3 * t + 1]], points[s.corners[3 * t + 2]]]
 }
 
 /// Whether the front of a triangle is outside and its back inside, counted along one axis

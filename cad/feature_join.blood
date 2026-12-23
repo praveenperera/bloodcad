@@ -61,13 +61,13 @@ pub fn boolean_steps(base: Solid, steps: [BooleanStep]) -> Solid fails { Feature
 /// Looks for reasons why a Boolean may not do what is wanted. Finds none for a normal pair
 pub fn check_boolean(p: Solid, q: Solid) -> Vec<BooleanDoubt> {
     let out: Vec<BooleanDoubt> = []
-    if p.is_tangled() { out.push(.FirstTangled) }
-    if q.is_tangled() { out.push(.SecondTangled) }
+    if !p.is_sound() { out.push(.FirstTangled) }
+    if !q.is_sound() { out.push(.SecondTangled) }
     if out.len() > 0 { return out }
-    if (try intersect(p, q)) is .Err(_) { out.push(.Apart) }
+    if (try intersect(p, q)).err() == .Some(.Nothing) { out.push(.Apart) }
     else {
-        if (try cut(p, q)) is .Err(_) { out.push(.FirstInsideSecond) }
-        if (try cut(q, p)) is .Err(_) { out.push(.SecondInsideFirst) }
+        if (try cut(p, q)).err() == .Some(.Nothing) { out.push(.FirstInsideSecond) }
+        if (try cut(q, p)).err() == .Some(.Nothing) { out.push(.SecondInsideFirst) }
     }
     out
 }
@@ -132,10 +132,8 @@ pub fn Solid.halved(s: Solid, by: Plane) -> Halves fails { FeatureError } {
 
 /// Nothing on one side of a plane is an answer, and any other refusal is not
 fn beyond(move r: Result<Solid, ShapeError>) -> Option<Solid> fails { FeatureError } {
-    match move r {
-        .Ok(s) => .Some(s.proven()?)
-        .Err(e) => if e == .Nothing { .None } else { fail FeatureError.Shape(e) }
-    }
+    if r is .Err(.Nothing) { return .None }
+    .Some(core(move r)?.proven()?)
 }
 
 /// A block on the front of a plane that is larger than the solid on all other sides

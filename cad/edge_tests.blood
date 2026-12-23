@@ -142,3 +142,18 @@ test "rounds that do not fit are refused" {
     let made = fillet(step, top, 0.5)?
     assert near(step.volume() - made.volume(), 6.0 * 0.25 * (1.0 - std.f64.PI / 4.0), 0.01) && sound(made)
 }
+
+test "a place picks the rim and not a seam, and refuses a corner" {
+    // the seam between two facets of the peg ends at the same point of its rim
+    let peg = union(box(3.0, 2.0, 0.4)?, cylinder(0.4, 1.0, .{ at: v3(1.0, 1.0, 0.0) })?)?
+    let round = fillet(peg, peg.edges_at([v3(1.4, 1.0, 1.0)])?, 0.09)?
+    // the area between a corner and its round, once around at its center of mass
+    let quarter = std.f64.PI / 4.0
+    let middle = 0.4 - 0.09 * (10.0 - 12.0 * quarter) / (12.0 - 12.0 * quarter)
+    assert near(peg.volume() - round.volume(), 2.0 * std.f64.PI * middle * (1.0 - quarter) * 0.0081, 1e-4)
+    let b = box(3.0, 2.0, 1.0)?
+    assert (try b.edges_at([ORIGIN])).err() == .Some(FeatureError.Unclear)
+    assert (try b.edges_at([v3(1.0, 1.0, 1.0)])).err() == .Some(FeatureError.Missed)
+    assert (try b.faces_at([v3(3.0, 1.0, 1.0)])).err() == .Some(FeatureError.Unclear)
+    assert (try b.faces_at([v3(1.0, 1.0, 0.5)])).err() == .Some(FeatureError.Missed)
+}

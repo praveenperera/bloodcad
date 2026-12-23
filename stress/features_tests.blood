@@ -12,6 +12,26 @@ fn faults_of(name: str, size: f64, made: Result<cad.Solid, cad.FeatureError>) ->
     ["$name at $size: ${r.bad_edges} open, ${r.flat} flat, ${r.crossing} crossing, ${r.folded} folded"]
 }
 
+/// What a round or bevel moves at a rim: the area between edge and tool, once around at its middle
+///
+/// `side` is 1 where that area lies outside of the rim, and -1 inside
+fn rim_volume(rim: f64, size: f64, side: f64, bevel: bool = false) -> f64 {
+    let quarter = std.f64.PI / 4.0
+    let (area, middle): (f64, f64) = if bevel { (0.5, 1.0 / 3.0) } else { (1.0 - quarter, (10.0 - 12.0 * quarter) / (12.0 - 12.0 * quarter)) }
+    2.0 * std.f64.PI * (rim + side * middle * size) * area * size * size
+}
+
+/// The same faults, and whether the volume changed by the right amount within 3 percent of it
+fn faults_and_change(name: str, size: f64, before: cad.Solid, change: f64, made: Result<cad.Solid, cad.FeatureError>) -> Vec<str>
+fails { cad.ShapeError } {
+    let out = faults_of(name, size, made)?
+    if made is .Ok(s) {
+        let real = s.volume() - before.volume()
+        if !((real - change).abs() <= 0.03 * change.abs()) { out.push("$name at $size: changed by $real and not $change") }
+    }
+    out
+}
+
 fn ring_edges(s: cad.Solid, x: f64, y: f64, z: f64) -> cad.ChosenEdges fails { cad.FeatureError } {
     let at: Vec<cad.V3> = []
     for h in [0.0f64, z] { for p in [cad.v3(x / 2.0, 0.0, h), cad.v3(x / 2.0, y, h), cad.v3(0.0, y / 2.0, h), cad.v3(x, y / 2.0, h)] { at.push(p) } }
@@ -44,11 +64,18 @@ test "rounded rims and inner edges of all sizes are sound" {
         let part = cad.cut(cad.union(plate, peg)?, cad.cylinder(0.3 * d, d, .{ at: cad.v3(2.2 * d, d, -0.2 * d) })?)?
         let foot = part.edges_at([cad.v3(1.4 * d, d, 0.4 * d)])?
         let rims = part.edges_at([cad.v3(1.4 * d, d, d), cad.v3(2.5 * d, d, 0.4 * d), cad.v3(2.5 * d, d, 0.0)])?
+        let foot_gain = rim_volume(0.4 * d, 0.12 * d, 1.0)
+        for x in faults_and_change("foot", d, part, foot_gain, try cad.fillet(part, foot, 0.12 * d))? { all.push(x.clone()) }
+        // an inner rim, an outer rim and a straight outer edge at once
         let both = part.edges_at([cad.v3(1.4 * d, d, 0.4 * d), cad.v3(1.4 * d, d, d), cad.v3(0.0, d, 0.4 * d)])?
-        for x in faults_of("foot", d, try cad.fillet(part, foot, 0.12 * d))? { all.push(x.clone()) }
-        for x in faults_of("rims", d, try cad.fillet(part, rims, 0.09 * d))? { all.push(x.clone()) }
-        for x in faults_of("bevels", d, try cad.chamfer(part, rims, .Even(0.09 * d)))? { all.push(x.clone()) }
-        for x in faults_of("both", d, try cad.fillet(part, both, 0.07 * d))? { all.push(x.clone()) }
+        let r = 0.07 * d
+        let change = rim_volume(0.4 * d, r, 1.0) - rim_volume(0.4 * d, r, -1.0) - (1.0 - std.f64.PI / 4.0) * r * r * 2.0 * d
+        for x in faults_and_change("both", d, part, change, try cad.fillet(part, both, r))? { all.push(x.clone()) }
+        for bevel in [false, true] {
+            let loss = rim_volume(0.4 * d, 0.09 * d, -1.0, bevel) + 2.0 * rim_volume(0.3 * d, 0.09 * d, 1.0, bevel)
+            let made = if bevel { try cad.chamfer(part, rims, .Even(0.09 * d)) } else { try cad.fillet(part, rims, 0.09 * d) }
+            for x in faults_and_change("rims, bevel $bevel", d, part, -loss, made)? { all.push(x.clone()) }
+        }
     }
     let list = std.text.join(all, "\n")
     assert list == ""
@@ -61,19 +88,13 @@ test "walls of 0.4 mm on parts of all sizes are sound" {
         let soft = cad.fillet(b, ring_edges(b, d, 0.7 * d, 0.6 * d)?, 0.1 * d)?
         let lid = soft.faces_at([cad.v3(0.5 * d, 0.35 * d, 0.6 * d)], false)?
         for x in faults_of("box", d, try cad.shell(b, b.faces_at([cad.v3(0.5 * d, 0.35 * d, 0.6 * d)])?, 0.4))? { all.push(x.clone()) }
-        // at 3.3 mm the wall is a little thicker than the rounds beside the opening. The Booleans leave a
-        // folded sliver there with every overlap, so this one is refused
-        if d == 3.3 {
-            assert (try cad.shell(soft, lid, 0.4)).err() == .Some(cad.FeatureError.Tangled)
-        } else {
-            for x in faults_of("soft box", d, try cad.shell(soft, lid, 0.4))? { all.push(x.clone()) }
-        }
+        for x in faults_of("soft box", d, try cad.shell(soft, lid, 0.4))? { all.push(x.clone()) }
         for x in faults_of("closed", d, try cad.hollow(soft, 0.4))? { all.push(x.clone()) }
         for x in faults_of("skin", d, try cad.offset(b, 0.4))? { all.push(x.clone()) }
         let tube = cad.cylinder(0.3 * d, d)?
         let bore = cad.cut(tube, cad.cylinder(0.3 * d - 0.4, d)?)?
         let lip = bore.edges_at([cad.v3(0.3 * d, 0.0, d)])?
-        for x in faults_of("lip", d, try cad.fillet(bore, lip, 0.2))? { all.push(x.clone()) }
+        for x in faults_and_change("lip", d, bore, -rim_volume(0.3 * d, 0.2, -1.0), try cad.fillet(bore, lip, 0.2))? { all.push(x.clone()) }
     }
     let list = std.text.join(all, "\n")
     assert list == ""

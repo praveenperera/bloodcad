@@ -1,53 +1,74 @@
 namespace cad
 
+/// Places this close to each other are the same place, in mm
+const SAME_PLACE: f64 = 1e-6
+
 /// Chooses whole edges by a place on each of them, within 0.01 mm
 ///
-/// An edge reaches as far as it goes on smoothly between the same two kinds of face
+/// An edge reaches as far as it goes on smoothly between the same two kinds of face. Fails with
+/// `Missed` where there is none, and with `Unclear` at a corner of several edges
 pub fn Solid.edges_at(s: Solid, places: [V3]) -> ChosenEdges fails { FeatureError } {
     let sides: Vec<u64> = []
     for at in places {
-        let best: Option<u64> = .None
-        let nearest = 0.01
+        let near: Vec<(u64, f64)> = []
+        let nearest: f64 = 0.01
         for h in 0..s.corners.len() {
             if h > s.pair[h] || s.bulge(h).abs() < FLAT_EDGE { continue }
             let gap = edge_gap2(at, at, s.corner(h), s.corner(after(h))).sqrt()
-            if gap < nearest {
-                nearest = gap
-                best = .Some(h)
-            }
+            if gap >= 0.01 { continue }
+            near.push((h, gap))
+            nearest = nearest.min(gap)
         }
-        sides.push(best ?? fail .Missed)
+        // the seams between the facets of a round face end at its rim, so the sharpest edge counts
+        let best: Option<u64> = .None
+        for (h, gap) in near {
+            if gap > nearest + SAME_PLACE { continue }
+            if best is .Some(b) && s.bulge(b).abs() >= s.bulge(h).abs() { continue }
+            best = .Some(h)
+        }
+        let whole = s.whole_edges([best ?? fail .Missed])
+        for (h, gap) in near {
+            if gap > nearest + SAME_PLACE || s.is_smooth(h) { continue }
+            if !whole.contains(h) && !whole.contains(s.pair[h]) { fail .Unclear }
+        }
+        for h in whole { sides.push(h) }
     }
-    core(try s.choose_edges(s.whole_edges(sides)))?
+    core(try s.choose_edges(sides))?
 }
 
 /// Chooses whole faces by a place on each of them, within 0.01 mm
 ///
 /// A face reaches as far as it goes on smoothly, so a rounded edge joins the faces beside it. Without
-/// `smooth` it stops where it stops being flat
+/// `smooth` it stops where it stops being flat. Fails with `Missed` where there is none, and with
+/// `Unclear` on the border between two
 pub fn Solid.faces_at(s: Solid, places: [V3], smooth: bool = true) -> ChosenFaces fails { FeatureError } {
     let out: Vec<u64> = []
     let seen: Vec<bool> = Vec.filled(s.triangle_count(), false)
     let least = if smooth { SAME_FACE } else { 1.0 - 1e-9 }
     for at in places {
         let best: Option<u64> = .None
-        let nearest = 0.01
+        let nearest: f64 = 0.01
+        let near: Vec<(u64, f64)> = []
         for t in 0..s.triangle_count() {
             let gap = point_gap2(at, s.corner(3 * t), s.corner(3 * t + 1), s.corner(3 * t + 2)).sqrt()
+            if gap < 0.01 { near.push((t, gap)) }
             if gap < nearest {
                 nearest = gap
                 best = .Some(t)
             }
         }
+        let own: Vec<bool> = Vec.filled(s.triangle_count(), false)
         let work: Vec<u64> = [best ?? fail .Missed]
         while work.try_pop() is .Some(t) {
-            if seen[t] { continue }
+            if own[t] { continue }
+            own[t] = true
+            if !seen[t] { out.push(t) }
             seen[t] = true
-            out.push(t)
             for h in (3 * t)..(3 * t + 3) {
                 if s.normal(t).unit().dot(s.normal(s.pair[h] / 3).unit()) >= least { work.push(s.pair[h] / 3) }
             }
         }
+        for (t, gap) in near { if gap <= nearest + SAME_PLACE && !own[t] { fail .Unclear } }
     }
     core(try s.choose_faces(out))?
 }

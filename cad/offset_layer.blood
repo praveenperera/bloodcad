@@ -43,7 +43,7 @@ fn Layer.made_once(l: Layer, what: LayerUse) -> Solid fails { FeatureError } {
         .Around => core(try cut(layer, s))?.proven()?
         .Wall => {
             // the hollow shows whether the wall has its thickness everywhere
-            let .Ok(room) = (try cut(s, layer)) else { fail .TooLarge }
+            let .Some(room) = beyond(try cut(s, layer))? else { fail .TooLarge }
             l.holds(room)?
             core(try intersect(s, layer))?.proven()?
         }
@@ -53,7 +53,7 @@ fn Layer.made_once(l: Layer, what: LayerUse) -> Solid fails { FeatureError } {
             made.proven()?
         }
         .Shrunk => {
-            let .Ok(made) = (try cut(s, layer)) else { fail .TooLarge }
+            let .Some(made) = beyond(try cut(s, layer))? else { fail .TooLarge }
             l.holds(made)?
             made.proven()?
         }
