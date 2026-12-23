@@ -51,6 +51,8 @@ fn PlanetarySpec.sun_size(s: PlanetarySpec) -> GearSpec {
     GearSpec {
         teeth: s.sun_teeth, module_size: s.module_size, plane: s.plane, pressure_angle: s.pressure_angle,
         shift: s.sun_shift, tip_cut: s.tip_cut, lean: s.lean,
+        // the places depend on the tips only, and the gears of a train get roots of their own
+        clearance: 0.0,
     }
 }
 fn PlanetarySpec.planet_size(s: PlanetarySpec) -> GearSpec {

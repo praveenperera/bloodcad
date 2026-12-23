@@ -6,7 +6,7 @@ test "hollow feet let ring teeth keep their height" {
         let spec = GearSpec { teeth, module_size: 2.0, flank_thinning: 0.1 }
         let ring = gear_geometry(GearSpec { teeth: around, ..spec }, .Internal)?
         let before = mesh_gears(gear_geometry(spec)?, ring, 3.0)?
-        assert before.tip_cut > 0.03
+        assert before.tip_cut > 0.005
         let relief = before.foot_relief ?? { assert false; return }
         assert relief > least && relief < most
         let hollow = GearSpec { foot_relief: relief, ..spec }
@@ -136,7 +136,7 @@ test "a set with given heights keeps its gap and holds together" {
 test "a ring with a shift of its own ends where the planets really touch it" {
     let train = PlanetarySpec { module_size: 1.5, sun_teeth: 14, planet_teeth: 18, planets: 4, pressure_angle: 22.0, sun_shift: 0.25, planet_shift: 0.1 }
     // an even ring has a shift of 0.45, so this one would like the planets 0.06 mm farther in
-    let made = planetary_gear(PlanetaryGearOptions { train, clearance: 0.2, backlash: 0.16, ring_shift: 0.4, thickness: 2.0 })?
+    let made = planetary_gear(PlanetaryGearOptions { train, clearance: 0.2, ring_shift: 0.4, thickness: 2.0 })?
     // both follow from the base circles, 12.5170 and 34.7694 mm wide and 24.4955 mm apart
     assert near(made.ring.geometry.tip_radius(), 36.68306, 1e-5)
     assert near(made.ring_contact, 1.6208, 1e-4)

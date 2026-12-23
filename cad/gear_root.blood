@@ -78,6 +78,9 @@ fn gear_turning(low: f64, high: f64, under: (f64) -> bool) -> f64 {
 
 /// Rounds the tip of a rack as far as its flank still cuts one module deep, or fully if it is narrow
 ///
+/// A tip that keeps a gap from the flank is nearest to a point deeper on it, so the flank also reaches that point unless
+/// the involute ends before. The other gear counts with the same thinning
+///
 /// `space` is the width of the tooth space on the pitch circle and `root` how far the root circle lies below it. With
 /// a `foot_relief`, the rack goes deeper than that
 fn GearSpec.cutter(s: GearSpec, helix: f64, square: f64, pitch: f64, space: f64, root: f64) -> GearCutter fails { GearError } {
@@ -86,7 +89,13 @@ fn GearSpec.cutter(s: GearSpec, helix: f64, square: f64, pitch: f64, space: f64,
     let depth = root + s.foot_relief * s.module_size
     let tip = space * lean / 2.0 - depth * std.f64.tan(square)
     if !(tip > SPECK) { fail .ClosedRoot }
-    let round = (s.clearance * s.module_size / (1.0 - sin)).min(tip * cos / (1.0 - sin))
+    let gap = 2.0 * s.flank_thinning.max(0.0) * lean * cos
+    // the rack undercuts the tooth where its flank reaches below this
+    let slope = std.f64.tan(square) / lean
+    let end = pitch * slope * slope / (1.0 + slope * slope)
+    let flank = depth - s.clearance * s.module_size
+    let room = depth - (flank + gap * sin).min(end.max(flank))
+    let round = (room.max(0.0) / (1.0 - sin)).min(tip * cos / (1.0 - sin))
     let u = tip + round * std.f64.tan(square) - round / cos
     let c = GearCutter {
         round, lean, pitch,
@@ -135,10 +144,16 @@ fn GearGeometry.joined(move g: GearGeometry, cutter: GearCutter) -> GearGeometry
 
 /// Rounds the corners of the tooth spaces of a ring as far as an involute of one module below the pitch
 /// circle remains, or until both corners meet
+///
+/// A tip that keeps a gap from the flank is nearest to a point farther out on it, so the flank reaches that point too.
+/// The gear inside counts with the same thinning
 fn GearGeometry.rounded(move g: GearGeometry) -> GearGeometry {
     let needed = g.pitch + g.spec.module_size * (1.0 + g.spec.shift)
-    let long = (needed * needed - g.base * g.base).max(0.0).sqrt()
-    let widest = ((g.root * g.root - needed * needed) / (2.0 * (g.root - long))).max(0.0)
+    let gap = 2.0 * g.spec.flank_thinning.max(0.0) * std.f64.cos(g.angle)
+    // the way from an involute to a point beside it runs along the string that unwinds from the base circle
+    let long = (needed * needed - g.base * g.base).max(0.0).sqrt() + gap
+    let beyond = g.root * g.root - g.base * g.base - long * long
+    let widest = if beyond > 0.0 { beyond / (2.0 * (g.root - long)) } else { 0.0 }
     let radius = if g.corner_angle(widest) * g.root > SPECK { widest } else { gear_turning(0.0, widest) { r => g.corner_angle(r) > 0.0 } }
     // corners that meet leave nothing of the circle between them
     let angle = g.corner_angle(radius)
