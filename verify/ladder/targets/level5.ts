@@ -129,6 +129,8 @@ export const level5: Target[] = [
       { ...holes("hole of the sun", 8, "z", at([0.2, 1, 11, 11.8], [[0, 0]])), material: 4.8, why: "The hole may point in any direction. A circle just inside its flat sides has to be open. A circle outside its corners, which lie 4.62 mm from the axis, has to be solid." },
       ...PLANETS.flatMap(({ name }) => [["sun", name], [name, "ring"]] as [string, string][]).map((pair) => gap(pair.join(" to "), pair, [0.15, 0.32], "The thinner teeth leave 0.23 mm on each side of a tooth. Below 0.15 mm the gears fuse in the printer, and above 0.32 mm the teeth are thinner than asked.")),
       free("gears turn", PLANETS.flatMap(({ name }) => [["sun", name], [name, "ring"]] as [string, string][]), 0.1, 20, (t) => gearbox(40 * t), "The sun turns by two teeth. The mesh repeats after that. The room of 0.23 mm may shrink to 0.1 mm where flat pieces meet."),
+      sunk("gears turn in a ring that is held up", [...PLANETS.map(({ name }) => [name, ["ring"]] as [string, string[]]), ["sun", PLANETS.map(({ name }) => name)]], 2, (t) => gearbox(20 * t),
+        "The planets drop by 0.6 mm until their slanted teeth lie in those of the ring, and the sun drops by 0.7 mm more. 0.05 mm covers flat pieces. Nothing proves yet that the gears also turn when the ring stands on its edge, where they drop sideways."),
       ...PLANETS.map(({ name }) => blocked(`${name} cannot fall out`, [name, "ring"], 4, { "2 mm up": (t) => ({ [name]: shift(0, 0, 2 * t) }), "2 mm down": (t) => ({ [name]: shift(0, 0, -2 * t) }) }, "The teeth lean 18°, so 2 mm along the axis takes 0.65 mm sideways, and there is less than half of that.")),
       blocked("sun cannot fall out", ["sun", "planet1"], 4, { "2 mm up": (t) => ({ sun: shift(0, 0, 2 * t) }), "2 mm down": (t) => ({ sun: shift(0, 0, -2 * t) }) }, "The teeth lean 18°, so 2 mm along the axis takes 0.65 mm sideways, and there is less than half of that."),
       blocked("ring drives back", ["planet1", "ring"], 4, { "4° alone": (t) => ({ ring: turn(Z, 4 * t) }) }, "One tooth of the ring takes 7.5° and the play is 1°."),
@@ -163,7 +165,7 @@ export const level5: Target[] = [
     ask: "A piece of chain with seven links that hang in each other, straight off the printer.",
     sizes: ["Links 32 mm long and 20 mm wide outside, 24 x 12 mm inside, with round ends, 4 x 4 mm thick", "Links 22.5 mm apart from middle to middle, turned around the length of the chain by 45° to one side and 45° to the other in turn", "The lowest corner of each link cut flat, 7.5 mm below the middle of the chain, so that it stands on the bed"],
     placement: "Chain along x, its middle line at y = 0 and z = 7.5, the fourth link in the middle at x = 0. The first link leans so that its upper side points toward +y.",
-    does: "Bends at every link and carries a load. No link can come off.",
+    does: "Bends at every link and carries a load. No link can come off. The upper bar of each link hangs free between its round ends while it prints, as a short bridge.",
     files: ["part"], pieces: Object.fromEntries(LINKS.map(({ name, x }) => [name, { file: "part", at: [x + 14, 0, 7.5] as Vec }])),
     facts: [
       bodies(7), ...LINKS.map(({ name }) => tunnels(1, name, "A link is a ring.")),

@@ -96,6 +96,8 @@ export type Target = {
   files: string[];
   /** The direction that points up in the printer. Without an entry it is +z */
   up?: Record<string, Vec>;
+  /** Where a file needs supports in the printer. `overhang` and `starts` say what the others may do without */
+  supports?: Record<string, string>;
   /** Names for bodies, by a point in their material */
   pieces?: Record<string, { file: string; at: Vec }>;
   /** Pieces that may be delivered at any angle: the checker first looks for the turn with the most room */

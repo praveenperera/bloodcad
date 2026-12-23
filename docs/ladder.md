@@ -722,7 +722,7 @@ The request leaves the start of the thread open, so the checker first turns the 
 | gap: thread, closed | 0.25 to 0.55 mm between jar and lid | The drawn sizes leave 0.4 mm at the rim and 0.5 mm at the thread. Less than 0.25 mm binds on most printers, and more than 0.55 mm is not a thread of this size. |
 | free: lid unscrews | at least 0.25 mm between jar and lid all the way | The same room as in the closed lid, over three and a half turns. That is more than the thread is long, so the lid ends up free. |
 | blocked: lid holds | jar and lid stop each other: 2 mm straight up, 1 mm down, a turn to the right | The ridges have at most 0.6 mm of play along the axis, so 2 mm without turning must meet the thread. The rim stops the lid after 0.4 mm. |
-| overhang: jar | at most 900 mm² of jar hangs more than 50° from upright | The lower side of the ridge leans 59° from upright, 1.75 mm wide over 420 mm of thread, which is 740 mm². It is one line of plastic wide and prints well. The step to the neck faces up. |
+| overhang: jar | at most 900 mm² of jar hangs more than 50° from upright | The lower side of the ridge leans 59° from upright, 1.75 mm wide over 420 mm of thread, which is 740 mm². Each layer reaches 0.33 mm beyond the one below, less than the width of a line of plastic, so it prints well. The step to the neck faces up. |
 | starts: jar | no layer of jar starts in the air | Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. Undersides that lean by less than 10° may reach 1 mm beyond the layer below. |
 
 </details>
@@ -741,7 +741,7 @@ A frame with two slots, and a cover with two springy arms that click through the
 
 **Placement.** Both parts as they sit when clipped in: middle at x = y = 0, long side along x, frame from z = 0 to 8, cover plate from z = 8.2 to 11.2, arms down to z = -4.2.
 
-**What it does.** Stays closed when pulled, and comes out once the hooks have moved 1.3 mm inward. The slots leave the arms room for that.
+**What it does.** Stays closed when pulled, and comes out once the hooks have moved 1.3 mm inward. The slots leave the arms room for that. The hooks are small enough to print hanging over.
 
 **Deliver.** A folder with `frame.stl`, `cover.stl`, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
 
@@ -913,7 +913,9 @@ A handle for a drawer: a flattened oval bar that rises from two round feet and b
 
 **Deliver.** One STL file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
 
-<details><summary>20 facts</summary>
+**Printing.** The part prints as placed, with supports under the grip.
+
+<details><summary>21 facts</summary>
 
 | Fact | Wanted | Why these numbers |
 | --- | --- | --- |
@@ -937,6 +939,7 @@ A handle for a drawer: a flattened oval bar that rises from two round feet and b
 | line: width of the leg at x = 48 | part from 51, -15, 10 to 51, 15, 10: 12.8 material, after 8.6 of air, within 0.13 | The line meets the oval at a slant, which stretches the 0.05 mm of flat pieces on each side. |
 | line: thickness in the bend | part from -49.678, 0, 31.678 to -35.536, 0, 17.536: 10 material, after 4 of air, within 0.1 | The curve becomes flat pieces up to 0.05 mm inside or outside the true circle on each side, so 0.1 mm covers both sides. |
 | points: round bends | part: material at (-43.3, 0, 25.3) (43.3, 0, 25.3), air at (-49.5, 0, 31.5) (49.5, 0, 31.5) (-39, 0, 21) (39, 0, 21) (0, 0, 24.5) | A square corner or a wider bend would cross one of these points. Each is at least 0.5 mm from the true surface. |
+| starts: part | only these layers of part start in the air: 2 patches, 13.9 to 14.1 mm above the bed and at most 3.6 mm long, 2 patches, 24.6 to 25.4 mm above the bed and at most 75 mm long | The flat ends of the screw holes are bridges 3.4 mm long. The underside of the grip rests on supports. |
 
 </details>
 
@@ -1140,7 +1143,9 @@ A T-shaped handle that lies well in the fist. The crossbar swells a little in th
 
 **Deliver.** One STL file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
 
-<details><summary>19 facts</summary>
+**Printing.** The part prints as placed, with supports under both arms.
+
+<details><summary>20 facts</summary>
 
 | Fact | Wanted | Why these numbers |
 | --- | --- | --- |
@@ -1163,6 +1168,7 @@ A T-shaped handle that lies well in the fist. The crossbar swells a little in th
 | holes: bit hole | part: round holes along z at (0, 0, -49.8) (0, 0, -49) (0, 0, -36), with only air 3.1 mm and only material 3.95 mm from the middle | A circle just inside the flat sides has to be open. A circle outside the corners, which lie 3.75 mm from the axis, has to be solid. |
 | points: soft curve at the stem | part: material at (10.4, 0, -14.2) (-10.4, 0, -14.2), air at (13, 0, -16.8) (-13, 0, -16.8) (18, 0, -14) | In the corner between bar and stem, the 8 mm blend fills 3.3 mm along the diagonal. The points lie 2 mm and 5.6 mm along it, so a blend of 5 to 12 mm passes. |
 | sharp: part | at most 205 mm of edges on part that bend by more than 45° | Only the end of the stem and the bit hole have edges: 57 mm around the stem, 23 mm around the hole, 90 mm along its six corners and 23 mm at its bottom, if the bottom is flat. That is 193 mm. Everything the hand touches bends by less than 45° at any edge. |
+| starts: part | only these layers of part start in the air: 1 patch, 14.9 to 15.1 mm above the bed and at most 7.7 mm long, 6 patches, 36.9 to 40.4 mm above the bed and at most 32 mm long | The end of the bit hole is a bridge 7.5 mm long. The undersides of both arms rest on supports. |
 
 </details>
 
@@ -1425,7 +1431,7 @@ A piece of chain with seven links that hang in each other, straight off the prin
 
 **Placement.** Chain along x, its middle line at y = 0 and z = 7.5, the fourth link in the middle at x = 0. The first link leans so that its upper side points toward +y.
 
-**What it does.** Bends at every link and carries a load. No link can come off.
+**What it does.** Bends at every link and carries a load. No link can come off. The upper bar of each link hangs free between its round ends while it prints, as a short bridge.
 
 **Deliver.** One STL file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
 

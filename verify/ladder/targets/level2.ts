@@ -48,7 +48,7 @@ export const level2: Target[] = [
       line("box walls along x", [-45, 0, 20], [45, 0, 20], [2, 76, 2], 0.05, "box"), line("box walls along y", [0, -35, 20], [0, 35, 20], [2, 56, 2], 0.05, "box"), line("box floor", [5, 5, -5], [5, 5, 45], [2], 0.05, "box", FLAT, 5),
       line("rim along x", [-45, 0, 37], [45, 0, 37], [1.6, 72.4, 1.6], 0.05, "lid"), line("rim along y", [0, -35, 37], [0, 35, 37], [1.6, 52.4, 1.6], 0.05, "lid"), line("lid plate", [5, 5, 30], [5, 5, 45], [2.4], 0.05, "lid", FLAT, 10),
       gap("rim to wall", ["box", "lid"], [0.12, 0.25], "The drawn gap is 0.2 mm. Flat pieces in the corners may cost up to 0.05 mm on each part, and more than 0.25 mm would rattle.", { lid: shift(0, 0, 1) }),
-      free("lid lifts off", [["box", "lid"]], 0.04, 10, (t) => ({ lid: shift(0, 0, 0.05 + 8 * t) }), "It starts 0.05 mm above the rim, because the closed lid touches the box. 0.04 mm leaves room for rounding in the file."),
+      free("lid lifts off", [["box", "lid"]], 0.04, 10, (t) => ({ lid: shift(0, 0, 0.05 + 8 * t) }), "It starts 0.05 mm above the rim, because the closed lid lies on the walls and has nowhere to drop. 0.04 mm leaves room for rounding in the file."),
       blocked("lid stays in place", ["box", "lid"], 5, {
         ...SIDEWAYS((x, y) => (t) => ({ lid: shift(0.5 * x * t, 0.5 * y * t, 0.05) }), "0.5 mm"), "0.2 mm down": (t) => ({ lid: shift(0, 0, -0.2 * t) }),
       }, "The gap is 0.2 mm, so 0.5 mm sideways always meets the wall. The closed lid rests on the box, so 0.2 mm down does too."),

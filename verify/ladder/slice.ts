@@ -70,7 +70,7 @@ await Promise.all(Array.from({ length: Math.min(4, cpus().length) }, async () =>
     const free = target.facts.some((f) => f.kind === "overhang" && f.file === file);
     try {
       const [plain, ladder, usual] = [await slice(file, mesh, ways.plain), await slice(file, mesh, ways.ladder), await slice(file, mesh, ways.usual)];
-      console.log(`${name}: ${free ? "asks for no supports" : "says nothing about supports"}. ${plain.warnings.join(" ") || "No warning."}\n    supports by the limit of the ladder: ${said(ladder)}. By the usual setting: ${said(usual)}`);
+      console.log(`${name}: ${target.supports?.[file] ? `needs supports ${target.supports[file]}` : free ? "asks for no supports" : "says nothing about supports"}. ${plain.warnings.join(" ") || "No warning."}\n    supports by the limit of the ladder: ${said(ladder)}. By the usual setting: ${said(usual)}`);
     } catch (error) { process.exitCode = 1; console.log(`FAIL ${name}: ${(error as Error).message}`); }
   }
 }));

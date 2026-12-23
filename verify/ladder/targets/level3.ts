@@ -45,7 +45,7 @@ export const level3: Target[] = [
       free("lid unscrews", [["jar", "lid"]], 0.25, 30, (t) => ({ lid: unscrew(3.5 * t) }), "The same room as in the closed lid, over three and a half turns. That is more than the thread is long, so the lid ends up free."),
       blocked("lid holds", ["jar", "lid"], 12, { "2 mm straight up": (t) => ({ lid: shift(0, 0, 2 * t) }), "1 mm down": (t) => ({ lid: shift(0, 0, -t) }), "a turn to the right": (t) => ({ lid: unscrew(-t) }) },
         "The ridges have at most 0.6 mm of play along the axis, so 2 mm without turning must meet the thread. The rim stops the lid after 0.4 mm."),
-      overhang(900, "The lower side of the ridge leans 59° from upright, 1.75 mm wide over 420 mm of thread, which is 740 mm². It is one line of plastic wide and prints well. The step to the neck faces up.", "jar"),
+      overhang(900, "The lower side of the ridge leans 59° from upright, 1.75 mm wide over 420 mm of thread, which is 740 mm². Each layer reaches 0.33 mm beyond the one below, less than the width of a line of plastic, so it prints well. The step to the neck faces up.", "jar"),
       starts("jar"),
     ],
   },
@@ -54,7 +54,7 @@ export const level3: Target[] = [
     ask: "A frame with two slots, and a cover with two springy arms that click through the slots. Small hooks at the ends of the arms hold the cover down until someone squeezes the arms together.",
     sizes: ["Frame 60 x 30 x 8 mm", "Two slots straight through the frame, from 16.2 to 20.3 mm from the middle, 8.6 mm wide, one at each end", "Cover plate 60 x 30 x 3 mm", "Two arms 2 mm thick and 8 mm wide, their outside 20 mm from the middle. Slots and arms are centered on the 30 mm width", "Hooks reach 1.5 mm further out than the arms. Their flat top lies 0.2 mm below the frame, their outside is upright for 2 mm and then slants back to the arm over 2 mm"],
     placement: "Both parts as they sit when clipped in: middle at x = y = 0, long side along x, frame from z = 0 to 8, cover plate from z = 8.2 to 11.2, arms down to z = -4.2.",
-    does: "Stays closed when pulled, and comes out once the hooks have moved 1.3 mm inward. The slots leave the arms room for that.",
+    does: "Stays closed when pulled, and comes out once the hooks have moved 1.3 mm inward. The slots leave the arms room for that. The hooks are small enough to print hanging over.",
     files: ["frame", "cover"], up: { cover: [0, 0, -1] },
     facts: [
       bodies(1, "frame"), bodies(1, "cover"), tunnels(2, "frame"), tunnels(0, "cover"),
@@ -129,7 +129,7 @@ export const level3: Target[] = [
     sizes: ["Feet 24 mm across and 5 mm thick, 96 mm apart from middle to middle", "Bar with an oval cross-section, 16 mm wide and 10 mm thick, everywhere the same", "The middle line of the bar rises straight from the middle of each foot to z = 14, bends with a 16 mm radius, and runs level at z = 30", "Screw holes from behind in the middle of each foot, 3.4 mm across and 14 mm deep, with a flat bottom"],
     placement: "Feet on z = 0, their middles at x = -48 and 48, y = 0. The wide side of the bar lies along y.",
     does: "Leaves 25 mm for the fingers and has no sharp bend.",
-    files: ["part"],
+    files: ["part"], supports: { part: "under the grip" },
     facts: [
       bodies(1), tunnels(0, "part", "The arch is open toward the drawer and the screw holes end in the material, so nothing leads through the part itself."), bounds([-60, -12, 0], [60, 12, 35], "part", 0.1),
       volume(Math.PI * 40 * (2 * 9 + Math.PI * 16 + 64) + 2 * disk(12) * 5 - 2 * disk(1.7) * 14),
@@ -140,6 +140,8 @@ export const level3: Target[] = [
       line("both legs", [-65, 5, 10], [65, 5, 10], [LEG, 96 - LEG, LEG], 0.13, "part", "The line meets the oval at a slant, which stretches the 0.05 mm of flat pieces on each side."), ...[-48, 48].map((x) => line(`width of the leg at x = ${x}`, [x + 3, -15, 10], [x + 3, 15, 10], [12.8], 0.13, "part", "The line meets the oval at a slant, which stretches the 0.05 mm of flat pieces on each side.")),
       line("thickness in the bend", [-32 - 25 * Math.SQRT1_2, 0, 14 + 25 * Math.SQRT1_2], [-32 - 5 * Math.SQRT1_2, 0, 14 + 5 * Math.SQRT1_2], [10], 0.1, "part", ROUND, 4),
       points("round bends", [[-43.3, 0, 25.3], [43.3, 0, 25.3]], [[-49.5, 0, 31.5], [49.5, 0, 31.5], [-39, 0, 21], [39, 0, 21], [0, 0, 24.5]], "A square corner or a wider bend would cross one of these points. Each is at least 0.5 mm from the true surface."),
+      starts("part", [{ what: "patch", count: 2, height: [13.9, 14.1], length: 3.6 }, { what: "patch", count: 2, height: [24.6, 25.4], length: 75 }],
+        "The flat ends of the screw holes are bridges 3.4 mm long. The underside of the grip rests on supports."),
     ],
   },
   {
