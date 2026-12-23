@@ -39,6 +39,7 @@ fn solids() -> Report {
     r.case("cut-everything", try cut_everything())
     r.case("fillet-too-large", try fillet_too_large())
     add_features(mut r)
+    add_freeform(mut r)
     r
 }
 

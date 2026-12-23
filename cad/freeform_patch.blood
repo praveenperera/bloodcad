@@ -1,0 +1,373 @@
+namespace cad
+
+/// Smooth surface that closes a loop of curves in space, like a skin stretched into a wire
+///
+/// It leaves the library only as a solid, like a `FreeSurface`. Seen square to its mean plane it is a height over that
+/// plane
+pub struct FreePatch { priv wire: Wire, priv plane: Plane, priv plate: FreePlate, priv through: Vec<V2>, priv turned: bool }
+
+pub struct PatchOptions {
+    /// Places inside of the loop that the patch goes through
+    pub points: Vec<V3> = []
+    /// Curves inside of the loop that the patch follows. They may end on the loop, and may only cross where they meet
+    pub guides: Vec<Wire> = []
+    /// The direction from which the patch is seen as a height. It is the mean one of the loop when left out, so
+    /// that the loop runs counterclockwise seen from the front
+    pub facing: Option<Direction> = .None
+}
+
+/// The patch leaves its loop by no more than this between the places where it is held
+const PATCH_HOLD: f64 = 0.002
+/// How many places on the loop may hold a patch
+const MOST_HOLDS: u64 = 1200
+/// A front that a neighbor gives must point to the front of the patch by at least this much
+const PATCH_LEAST_UP: f64 = 0.1
+/// Two places closer than this, seen square to the plane, would need a cliff between them
+const PATCH_LEAST_GAP: f64 = 0.01
+/// The front of a neighbor is square to the loop up to this cosine
+const PATCH_ASKEW: f64 = 0.02
+/// Between the places where a neighbor holds it, the patch leans away from the neighbor by no more than this, in radians
+const PATCH_SWING: f64 = 0.02
+/// Places closer than this on a side are not split again for the sake of the lean, only for the height
+const PATCH_SHORT: f64 = 0.05
+/// Where the patch is compared with its curves between two places. Not only halfway, because a change that repeats
+/// along the loop can be the same there
+const PATCH_LOOKS: [f64; 3] = [0.29, 0.5, 0.83]
+
+/// Smooth surface across a closed loop of curves
+///
+/// The loop may have any number of sides and need not be flat. Without points inside it bends as little as it can.
+/// brepjs calls this `filledFace` and `nSidedFace`
+pub fn FreePatch.across(outline: Wire, options: PatchOptions = .{}) -> FreePatch fails { FreeformError } {
+    free_patch(outline, options) { _ => .None }?
+}
+
+/// Smooth surface across a loop that carries on a surface around it without an edge
+///
+/// `front` gives the direction in front of that surface at a place of the loop. It has to be square to the loop
+pub fn FreePatch.meeting(outline: Wire, options: PatchOptions = .{}, front: V3 -> Direction) -> FreePatch fails { FreeformError } {
+    free_patch(outline, options) { p => .Some(front(p)) }?
+}
+
+fn free_patch(outline: Wire, options: PatchOptions, front: V3 -> Option<Direction>) -> FreePatch fails { FreeformError } {
+    if !outline.is_closed() { fail .NotClosed }
+    // the area that the loop goes around, by many short steps
+    let first = outline.first_place()
+    let (square, middle, count) = (ORIGIN, ORIGIN, 0u64)
+    for c in outline.curves() { for i in 0..32 {
+        let (p, q) = (c.at(i.to_f64() / 32.0), c.at((i + 1).to_f64() / 32.0))
+        square = square.plus(p.minus(first).cross(q.minus(first)))
+        middle = middle.plus(p)
+        count += 1
+    } }
+    let facing = if options.facing is .Some(d) { d } else {
+        match (try Direction.new(square)) { .Ok(d) => d, .Err(_) => fail .Overlaps }
+    }
+    let plane = free_core(try Plane.facing(middle.times(1.0 / count.to_f64()), facing))?
+    let wire = if square.dot(facing.vector()) < 0.0 { outline.reversed() } else { outline.clone() }
+    let points = [plane.height_over(p) for p in options.points]
+    let through = [v2(p.x, p.y) for p in points]
+    let dense = free_core(try Tolerance.new(PATCH_HOLD, 8.0))?
+    let ring = [plane.to_local(p) for p in free_core(try wire.points(dense))?]
+    ring.truncate(ring.len() - 1)
+    let loops: Vec<Vec<V2>> = [ring]
+    let shadow = match (try Region.new(loops)) { .Ok(r) => r, .Err(e) => if e == .OutOfReach { fail .Shape(e) } else { fail .Overlaps } }
+    let edge = shadow.loops[0]
+    for i in 0..points.len() {
+        let (p, at) = (through[i], options.points[i])
+        if !at.in_reach() { fail .Shape(.OutOfReach) }
+        let gap = free_loop_gap(edge, p)
+        for j in 0..i { gap = gap.min(p.minus(through[j]).len()) }
+        if !(gap > PATCH_LEAST_GAP) { fail .Crowded { x: at.x, y: at.y, z: at.z } }
+        if !encloses(edge, p) { fail .Outside { x: at.x, y: at.y, z: at.z } }
+    }
+    // places on each curve, closer and closer until the patch keeps to the curve between them
+    let curves = wire.curves().to_vec()
+    let sides = curves.len()
+    for g in options.guides { for c in g.curves() { curves.push(c) } }
+    let places: Vec<Vec<f64>> = [[i.to_f64() / 6.0 for i in 0u64..7] for _ in curves]
+    for round in 1..13 {
+        let held = points.clone()
+        let leans: Vec<FreeLean> = []
+        for i in 0..places.len() {
+            let c = curves[i]
+            if i >= sides {
+                for t in places[i] { plane.hold(mut held, edge, c.at(t))? }
+                continue
+            }
+            for t in places[i][0..(places[i].len() - 1)] {
+                let p = c.at(t)
+                held.push(plane.height_over(p))
+                let .Some(d) = front(p) else { continue }
+                let way = c.tangent(t)
+                let lean = plane.lean(p, way, d)?
+                // two sides that meet in a corner already say how the patch lies there, so the neighbor must agree
+                let before = curves[(i + sides - 1) % sides].tangent(1.0)
+                if t == 0.0 && before.vector().dot(way.vector()) < FREE_CREASE { plane.lean(p, before, d)? } else { leans.push(lean) }
+            }
+        }
+        if held.len() + leans.len() > 2 * MOST_HOLDS { fail .TooFine }
+        let .Some(plate) = FreePlate.new(held, leans) else { fail .TooFine }
+        let finer = false
+        for i in 0..places.len() {
+            let c = curves[i]
+            let more: Vec<f64> = []
+            for k in 1..places[i].len() {
+                let (from, to) = (places[i][k - 1], places[i][k])
+                more.push(from)
+                let near = c.at(from).minus(c.at(to)).len() < PATCH_SHORT
+                let off = false
+                for share in PATCH_LOOKS {
+                    let t = from + (to - from) * share
+                    let at = c.at(t)
+                    let p = plane.height_over(at)
+                    let r = plate.rise(v2(p.x, p.y))
+                    if (r.height - p.z).abs() > PATCH_HOLD { off = true }
+                    if i >= sides || near { continue }
+                    if front(at) is .Some(d) {
+                        let lean = plane.lean(at, c.tangent(t), d)?
+                        let turn = std.f64.atan(r.slope.dot(lean.way)) - std.f64.atan(lean.slope)
+                        if turn.abs() > PATCH_SWING { off = true }
+                    }
+                }
+                if off {
+                    more.push((from + to) / 2.0)
+                    finer = true
+                }
+            }
+            more.push(1.0)
+            places[i] = more
+        }
+        // only a guide that ends over the loop, or over another curve, is not held at its ends by now
+        if !finer || round == 6 { for i in sides..curves.len() { for at in [curves[i].from_point(), curves[i].to_point()] {
+            let p = plane.height_over(at)
+            if (plate.rise(v2(p.x, p.y)).height - p.z).abs() > PATCH_LEAST_GAP { fail .Crowded { x: at.x, y: at.y, z: at.z } }
+        } } }
+        if !finer { return FreePatch { wire, plane, plate, through, turned: square.dot(facing.vector()) < 0.0 } }
+    }
+    fail .TooFine
+}
+
+fn free_loop_gap(edge: [V2], p: V2) -> f64 {
+    let gap = std.f64.INFINITY
+    for j in 0..edge.len() { gap = gap.min(segment_gap(p, edge[j], edge[(j + 1) % edge.len()])) }
+    gap
+}
+
+/// Adds a place on a guide, unless the loop, a point or another guide holds the patch there already
+fn Plane.hold(p: Plane, mut held: Vec<V3>, edge: [V2], at: V3) fails { FreeformError } {
+    let q = p.height_over(at)
+    let gap = free_loop_gap(edge, v2(q.x, q.y))
+    if gap <= PATCH_LEAST_GAP { return }
+    if !encloses(edge, v2(q.x, q.y)) { fail .Outside { x: at.x, y: at.y, z: at.z } }
+    for o in held {
+        if v2(o.x - q.x, o.y - q.y).len() > PATCH_LEAST_GAP { continue }
+        // two guides that pass over each other
+        if (o.z - q.z).abs() > PATCH_LEAST_GAP { fail .Crowded { x: at.x, y: at.y, z: at.z } }
+        return
+    }
+    held.push(q)
+}
+
+/// The place of a point on the plane, and its height over it
+fn Plane.height_over(p: Plane, at: V3) -> V3 {
+    let flat = p.to_local(at)
+    v3(flat.x, flat.y, at.minus(p.origin).dot(p.normal.v))
+}
+
+/// How a neighbor makes the patch rise across the loop at `at`, where the loop runs along `way`
+fn Plane.lean(p: Plane, at: V3, way: Direction, front: Direction) -> FreeLean fails { FreeformError } {
+    let n = v3(front.v.dot(p.x.v), front.v.dot(p.y().v), front.v.dot(p.normal.v))
+    if !(n.z >= PATCH_LEAST_UP) { fail .Overhang { x: at.x, y: at.y, z: at.z } }
+    if front.v.dot(way.v).abs() > PATCH_ASKEW { fail .Askew { x: at.x, y: at.y, z: at.z } }
+    let across = v2(way.v.dot(p.x.v), way.v.dot(p.y().v)).left()
+    if !(across.len() > PATCH_LEAST_UP) { fail .Overhang { x: at.x, y: at.y, z: at.z } }
+    let across = across.times(1.0 / across.len())
+    FreeLean { at: p.to_local(at), way: across, slope: -(n.x * across.x + n.y * across.y) / n.z }
+}
+
+/// The place on the patch in line with `at`, seen square to the mean plane, and the direction in front of it
+///
+/// Outside of the loop the surface goes on for a while, but nothing holds it there
+pub fn FreePatch.spot(p: FreePatch, at: V3) -> SurfaceSpot fails { FreeformError } {
+    if !at.in_reach() { fail .Shape(.OutOfReach) }
+    let l = p.look(p.plane.to_local(at))
+    SurfaceSpot { at: l.at, front: Direction { v: l.upright() } }
+}
+
+/// A plate of the same thickness everywhere, measured square to the patch
+///
+/// The back is `START_FACE` and the front `END_FACE`. The rim has one wall for every curve of the loop, in order
+pub fn FreePatch.with_thickness(p: FreePatch, thickness: f64, side: WallSide = .Middle, tolerance: Tolerance = Tolerance.standard()) -> Solid
+fails { FreeformError } {
+    let (low, high) = side.layers(thickness)?
+    p.sheet([low, high], tolerance)?.wall(low, high, tolerance)?
+}
+
+/// A block between the patch and a plane that lies below it
+///
+/// The bottom is `START_FACE`, the patch `END_FACE`, and the sides are walls, one for every curve of the loop
+pub fn FreePatch.down_to(p: FreePatch, floor: Plane, tolerance: Tolerance = Tolerance.standard()) -> Solid fails { FreeformError } {
+    p.sheet([], tolerance)?.block(floor)?
+}
+
+/// The solid between the patch and its loop, which has to be flat
+///
+/// Join it to a part whose flat face has the same outline, and the face becomes a cap. The flat side is `START_FACE`
+/// and the patch wall 0
+pub fn FreePatch.filled(p: FreePatch, tolerance: Tolerance = Tolerance.standard()) -> Solid fails { FreeformError } {
+    p.sheet([], tolerance)?.filled()?
+}
+
+fn FreePatch.look(p: FreePatch, at: V2) -> FreeLook {
+    let r = p.plate.rise(at)
+    let (x, y, up) = (p.plane.x.v, p.plane.y().v, p.plane.normal.v)
+    FreeLook {
+        at: p.plane.to_world(at).plus(up.times(r.height))
+        along: x.plus(up.times(r.slope.x)), up: y.plus(up.times(r.slope.y))
+        along2: up.times(r.xx), both: up.times(r.xy), up2: up.times(r.yy)
+    }
+}
+
+/// The direction in front of a height, which always has one
+@inline fn FreeLook.upright(l: FreeLook) -> V3 { l.along.cross(l.up).unit() }
+
+/// One corner of the triangles over a patch
+@derive(Copy) struct PatchCorner { at: V3, front: V3, bends: FreeBends }
+
+/// How far flat triangles may leave a patch, on the surface and at each distance in `layers`
+struct PatchJudge { layers: Vec<f64>, chord: f64, step: f64, tight: FreeTight }
+
+/// Also remembers the tightest bend that a wall runs into
+fn PatchJudge.corner(mut j: PatchJudge, l: FreeLook) -> PatchCorner {
+    let front = l.upright()
+    let bends = l.bends(front)
+    for layer in j.layers {
+        let left = (1.0 - layer * bends.most).min(1.0 - layer * bends.least)
+        if left < j.tight.left { j.tight = FreeTight { left, at: l.at, radius: layer.abs() / (1.0 - left) } }
+    }
+    PatchCorner { at: l.at, front, bends }
+}
+
+/// Refuses a wall that a bend cannot take
+fn PatchJudge.fits(j: PatchJudge) fails { FreeformError } {
+    let t = j.tight
+    if t.left < FREE_LEAST_LEFT { fail .TooThick { x: t.at.x, y: t.at.y, z: t.at.z, radius: t.radius } }
+}
+
+/// How much of the tolerance a straight step uses up, by the bend at its ends. More than 1 is too long
+fn PatchJudge.use_of(j: PatchJudge, corners: [PatchCorner], way: V2) -> f64 {
+    let most = 0.0f64
+    for c in corners {
+        let b = c.bends
+        let bend = b.along * way.x * way.x + 2.0 * b.both * way.x * way.y + b.up * way.y * way.y
+        let turn = b.along_turn * way.x * way.x + 2.0 * b.both_turn * way.x * way.y + b.up_turn * way.y * way.y
+        most = most.max(bend.abs() / (8.0 * j.chord)).max(turn.max(0.0).sqrt() / j.step)
+        for layer in j.layers { most = most.max((bend - layer * turn).abs() / (8.0 * j.chord)) }
+    }
+    most
+}
+
+/// Triangles over the patch that keep to the tolerance
+fn FreePatch.sheet(p: FreePatch, layers: [f64], tolerance: Tolerance) -> FreeSheet fails { FreeformError } {
+    // the middle of a triangle lies farther off than those of its sides
+    let judge = PatchJudge { layers: layers.to_vec(), chord: 0.6 * tolerance.chord, step: tolerance.step, tight: FreeTight { left: 1.0, at: ORIGIN, radius: 0.0 } }
+    let curves = p.wire.curves()
+    let corners: Vec<PatchCorner> = []
+    let flat: Vec<V2> = []
+    let starts: Vec<u64> = []
+    for c in curves {
+        starts.push(flat.len())
+        for t in p.rim(c, mut judge)? {
+            // the corner lies on the curve itself, and takes its direction from the patch
+            let at = c.at(t)
+            let l = p.look(p.plane.to_local(at))
+            l.at = at
+            corners.push(judge.corner(l))
+            flat.push(p.plane.to_local(at))
+        }
+    }
+    let count = flat.len()
+    let loops: Vec<Vec<V2>> = [flat]
+    let outline = match (try Region.new(loops)) { .Ok(r) => r, .Err(e) => if e == .OutOfReach { fail .Shape(e) } else { fail .Overlaps } }
+    let w = FreeWeb.new(outline)
+    for q in p.through {
+        let .Some(home) = w.find(q) else { let l = p.look(q); fail .Outside { x: l.at.x, y: l.at.y, z: l.at.z } }
+        corners.push(judge.corner(p.look(q)))
+        w.add(home.0, q, home.1)
+    }
+    w.touched = Vec.from_fn<u64>(w.corners.len() / 3) { t => t }
+    while (try w.touched.pop()).ok() is .Some(t) {
+        if w.at.len() > MOST_SPOTS / 4 { judge.fits()?; fail .TooFine }
+        let own = [corners[w.corners[3 * t]], corners[w.corners[3 * t + 1]], corners[w.corners[3 * t + 2]]]
+        let worst: (f64, u64) = (1.0, 3)
+        for k in 0..3 {
+            // the rim has been divided already
+            if w.pair[3 * t + k] is .None { continue }
+            let use = judge.use_of(own, w.at[w.corners[free_next(3 * t + k)]].minus(w.at[w.corners[3 * t + k]]))
+            if use > worst.0 { worst = (use, k) }
+        }
+        let (a, b, c) = (w.at[w.corners[3 * t]], w.at[w.corners[3 * t + 1]], w.at[w.corners[3 * t + 2]])
+        if worst.1 < 3 {
+            let (from, to) = (w.at[w.corners[3 * t + worst.1]], w.at[w.corners[free_next(3 * t + worst.1)]])
+            let place = from.plus(to).times(0.5)
+            corners.push(judge.corner(p.look(place)))
+            w.add(t, place, .Some(worst.1))
+            continue
+        }
+        // the ends of a long side may miss a bend between them, so look at the middle as well
+        let place = a.plus(b).plus(c).times(1.0 / 3.0)
+        let one = judge.corner(p.look(place))
+        if judge.keeps(own, one) { continue }
+        corners.push(one)
+        w.add(t, place, .None)
+    }
+    judge.fits()?
+    let borders: Vec<FreeBorder> = []
+    for i in 0..curves.len() {
+        let stop = if i + 1 < curves.len() { starts[i + 1] } else { count }
+        let path = Vec.from_fn<u64>(stop - starts[i] + 1) { k => (starts[i] + k) % count }
+        borders.push(FreeBorder { side: if p.turned { curves.len() - 1 - i } else { i }, path })
+    }
+    FreeSheet { at: [c.at for c in corners], front: [c.front for c in corners], corners: w.corners.clone(), borders, sides: curves.len() }
+}
+
+/// Whether the middle of a triangle lies close enough to it in every layer
+fn PatchJudge.keeps(j: PatchJudge, own: [PatchCorner], middle: PatchCorner) -> bool {
+    for i in 0..=j.layers.len() {
+        let layer = if i == 0 { 0.0f64 } else { j.layers[i - 1] }
+        let q = [c.at.plus(c.front.times(layer)) for c in own]
+        let n = q[1].minus(q[0]).cross(q[2].minus(q[0]))
+        if !(n.len() > 0.0) { return true }
+        if middle.at.plus(middle.front.times(layer)).minus(q[0]).dot(n).abs() > j.chord / 0.6 * 0.9 * n.len() { return false }
+    }
+    let least = 1.0f64
+    for c in own { least = least.min(c.front.dot(middle.front)) }
+    least >= std.f64.cos(j.step.min(1.5))
+}
+
+/// Places on one curve of the loop, without its end, close enough for the curve and for the patch beside it
+fn FreePatch.rim(p: FreePatch, c: SpaceCurve, mut judge: PatchJudge) -> Vec<f64> fails { FreeformError } {
+    let out: Vec<f64> = []
+    // from the start on, with the part that still waits last
+    let waiting: Vec<(f64, f64)> = [(0.5, 1.0), (0.0, 0.5)]
+    if c is .Line { .. } { waiting = [(0.0, 1.0)] }
+    while (try waiting.pop()).ok() is .Some(part) {
+        let (from, to) = part
+        if out.len() > MOST_POINTS { fail .TooFine }
+        let (a, m, b) = (c.at(from), c.at((from + to) / 2.0), c.at(to))
+        let ends = [judge.corner(p.look(p.plane.to_local(a))), judge.corner(p.look(p.plane.to_local(m))), judge.corner(p.look(p.plane.to_local(b)))]
+        let bow = m.minus(a.plus(b).times(0.5)).len()
+        let turned = c.tangent(from).vector().dot(c.tangent(to).vector()) < std.f64.cos(judge.step.min(1.5))
+        // each layer has a bow of its own, where the front turns along the curve
+        for layer in judge.layers {
+            let (x, y, z) = (ends[0].at.plus(ends[0].front.times(layer)), ends[1].at.plus(ends[1].front.times(layer)), ends[2].at.plus(ends[2].front.times(layer)))
+            bow = bow.max(y.minus(x.plus(z).times(0.5)).len())
+        }
+        if bow > judge.chord || turned || judge.use_of(ends, p.plane.to_local(b).minus(p.plane.to_local(a))) > 1.0 {
+            waiting.push(((from + to) / 2.0, to))
+            waiting.push((from, (from + to) / 2.0))
+        } else { out.push(from) }
+    }
+    out
+}

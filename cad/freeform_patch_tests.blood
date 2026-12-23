@@ -1,0 +1,164 @@
+namespace cad
+
+/// A loop on a ball around the origin, 60 degrees up, and the direction in front of the ball
+fn patch_rim(radius: f64) -> Wire fails { ShapeError } {
+    let (up, out) = sin_cos_degrees(60.0)
+    Wire.circle(radius * out, .{ at: v3(0.0, 0.0, radius * up) })?
+}
+fn patch_front(p: V3) -> Direction { (try Direction.new(p)).ok() ?? Z_AXIS }
+
+test "a patch across four straight sides is a saddle" {
+    let (a, b, c, d) = (v3(-20.0, -20.0, 0.0), v3(20.0, -20.0, 10.0), v3(20.0, 20.0, 0.0), v3(-20.0, 20.0, 10.0))
+    let p = FreePatch.across(Wire.lines([a, b, c, d, a])?)?
+    let (off, lean) = (0.0f64, 0.0f64)
+    for i in 0..21 { for j in 0..21 {
+        let (x, y) = (2.0 * i.to_f64() - 20.0, 2.0 * j.to_f64() - 20.0)
+        let s = p.spot(v3(x, y, 0.0))?
+        off = off.max((s.at.z - 5.0 + x * y / 80.0).abs())
+        lean = lean.max(s.front.vector().minus(v3(y / 80.0, x / 80.0, 1.0).unit()).len())
+    } }
+    assert off < 0.01 && lean < 0.008
+    let t = free_coarse()?
+    let block = p.down_to(Plane.named(.Xy, -5.0)?, t)?
+    assert near(block.volume(), 16000.0, 10.0) && block.euler() == 2
+    // one wall for every side, in the order of the loop
+    for (wall, x, y) in [(0u64, 0.0f64, -20.0f64), (1, 20.0, 0.0), (2, 0.0, 20.0), (3, -20.0, 0.0)] {
+        for f in 0..block.triangle_count() {
+            if block.face_numbers()[f] != FaceNumber.wall(wall) { continue }
+            for k in 0..3 { let q = block.corner(3 * f + k); assert if x == 0.0 { near(q.y, y, 1e-9) } else { near(q.x, x, 1e-9) } }
+        }
+    }
+    let wall = p.with_thickness(2.0, .Front, t)?
+    let (least, most) = free_wall(wall, END_FACE, START_FACE)
+    assert least > 1.9 && most < 2.1
+}
+
+fn patch_gap(s: Solid, face: FaceNumber, p: V3) -> f64 {
+    let best = std.f64.INFINITY
+    for t in 0..s.triangle_count() { if s.face_numbers()[t] == face { best = best.min(point_gap2(p, s.corner(3 * t), s.corner(3 * t + 1), s.corner(3 * t + 2))) } }
+    best.sqrt()
+}
+
+test "a patch goes through its points and caps a part" {
+    let t = free_coarse()?
+    let top = Wire.circle(20.0, .{ at: v3(0.0, 0.0, 10.0) })?
+    let points: Vec<V3> = [v3(0.0, 0.0, 18.0), v3(8.0, 3.0, 17.0)]
+    let p = FreePatch.across(top, .{ points: points.clone() })?
+    for q in points { assert p.spot(q)?.at.minus(q).len() < 1e-9 }
+    let cap = p.filled(t)?
+    assert cap.euler() == 2 && near(cap.bounds().low.z, 10.0, 1e-9) && cap.bounds().high.z >= 18.0
+    for q in points { assert patch_gap(cap, FaceNumber.wall(0), q) < 1e-9 }
+    // turned around, the loop gives the same patch
+    let other = FreePatch.across(top.reversed(), .{ points: points.clone(), facing: .Some(Z_AXIS) })?
+    assert near(other.spot(v3(-5.0, 7.0, 0.0))?.at.z, p.spot(v3(-5.0, 7.0, 0.0))?.at.z, 1e-3)
+    let part = union(cylinder(20.0, 10.0, tolerance: t)?, cap)?
+    assert part.shell_count() == 1 && near(part.volume(), cylinder(20.0, 10.0, tolerance: t)?.volume() + cap.volume(), 5.0)
+}
+
+test "a patch goes on as the surface around its loop" {
+    // a bowl that opens by its square is what costs nothing
+    let bowl = FreePatch.meeting(Wire.ellipse(18.0, 12.0)?) { q => patch_front(v3(-2.0 * q.x / 324.0, -2.0 * q.y / 144.0, 0.2)) }?
+    for (x, y) in [(0.0f64, 0.0f64), (5.0, -8.0), (-12.0, 3.0)] {
+        assert near(bowl.spot(v3(x, y, 0.0))?.at.z, 5.0 * (x * x / 324.0 + y * y / 144.0 - 1.0), 0.01)
+    }
+    // a ball needs its top as well
+    let rim = patch_rim(30.0)?
+    let p = FreePatch.meeting(rim, .{ points: [v3(0.0, 0.0, 30.0)] }) { q => patch_front(q) }?
+    let (off, lean) = (0.0f64, 0.0f64)
+    for i in 0..15 { for j in 0..24 {
+        let (s, k) = sin_cos_degrees(15.0 * j.to_f64())
+        let one = p.spot(v3(i.to_f64() * k, i.to_f64() * s, 0.0))?
+        off = off.max((one.at.len() - 30.0).abs())
+        lean = lean.max(one.front.vector().minus(one.at.unit()).len())
+    } }
+    assert off < 0.05 && lean < 0.02
+    // at the loop itself there is no edge
+    for j in 0..50 {
+        let q = rim.at(j.to_f64() / 50.0)?
+        let one = p.spot(q)?
+        assert one.at.minus(q).len() < 0.003 && one.front.vector().minus(q.unit()).len() < 0.003
+    }
+    // the ball ends in a circle of radius 15 at 25.98 mm
+    let cap = p.filled(free_coarse()?)?
+    let height = 30.0 - 30.0 * std.f64.sqrt(0.75)
+    assert near(cap.volume(), std.f64.PI * height * height * (30.0 - height / 3.0), 20.0)
+}
+
+test "a patch follows curves inside of its loop" {
+    // two arcs that cross in the middle, from side to side of a flat circle
+    let ring = Wire.circle(20.0)?
+    let one = Wire.arc_through(v3(-20.0, 0.0, 0.0), v3(0.0, 0.0, 6.0), v3(20.0, 0.0, 0.0))?
+    let two = Wire.arc_through(v3(0.0, -20.0, 0.0), v3(0.0, 0.0, 6.0), v3(0.0, 20.0, 0.0))?
+    let p = FreePatch.across(ring, .{ guides: [one.clone(), two] })?
+    for i in 0..41 {
+        let at = one.at(i.to_f64() / 40.0)?
+        assert p.spot(at)?.at.minus(at).len() < 0.004
+    }
+    let cap = p.filled(free_coarse()?)?
+    // near the part of a ball that both arcs lie on, 6 mm high over a circle of 20
+    assert near(cap.volume(), std.f64.PI * 6.0 * (3.0 * 400.0 + 36.0) / 6.0, 80.0)
+    // a guide that passes over another one or ends over the loop
+    let over = Wire.arc_through(v3(0.0, -20.0, 0.0), v3(0.0, 0.0, 9.0), v3(0.0, 20.0, 0.0))?
+    assert (try FreePatch.across(ring, .{ guides: [one.clone(), over] })).err() is .Some(.Crowded { .. })
+    let ends = Wire.line(v3(0.0, 0.0, 0.0), v3(20.0, 0.0, 5.0))?
+    assert (try FreePatch.across(ring, .{ guides: [ends] })).err() is .Some(.Crowded { .. })
+    let out = Wire.line(v3(0.0, 0.0, 0.0), v3(30.0, 0.0, 0.0))?
+    assert (try FreePatch.across(ring, .{ guides: [out] })).err() is .Some(.Outside { .. })
+}
+
+/// A square of 10 mm whose second and fourth corner lie at `height`
+fn patch_square(height: f64) -> Wire fails { ShapeError } {
+    Wire.lines([ORIGIN, v3(10.0, 0.0, height), v3(10.0, 10.0, 0.0), v3(0.0, 10.0, height), ORIGIN])?
+}
+
+test "loops that take no patch are refused" {
+    let open = Wire.lines([ORIGIN, v3(10.0, 0.0, 0.0), v3(10.0, 10.0, 0.0)])?
+    assert (try FreePatch.across(open)).err() == .Some(.NotClosed)
+    // two sides cross in the middle
+    let eight = Wire.lines([ORIGIN, v3(10.0, 0.0, 0.0), v3(0.0, 10.0, 0.0), v3(10.0, 10.0, 0.0), ORIGIN])?
+    assert (try FreePatch.across(eight)).err() == .Some(.Overlaps)
+    // seen from the side, a flat loop is a line
+    assert (try FreePatch.across(patch_square(0.0)?, .{ facing: .Some(X_AXIS) })).err() == .Some(.Overlaps)
+    let square = patch_square(2.0)?
+    let cases: Vec<(Vec<V3>, V3)> = [
+        ([v3(12.0, 5.0, 0.0)], v3(12.0, 5.0, 0.0)), ([v3(5.0, 5.0, 3.0), v3(5.0, 5.001, 6.0)], v3(5.0, 5.001, 6.0)), ([v3(4.0, 0.0, 6.0)], v3(4.0, 0.0, 6.0)),
+    ]
+    for (points, at) in cases {
+        let e = (try FreePatch.across(square, .{ points: points.clone() })).err()
+        let place = if e is .Some(.Outside { x, y, z }) { v3(x, y, z) } else if e is .Some(.Crowded { x, y, z }) { v3(x, y, z) } else { ORIGIN }
+        assert place.minus(at).len() < 1e-9 && (e is .Some(.Outside { .. })) == (at.x == 12.0)
+    }
+    // the front of a neighbor leans over, or does not fit to the loop
+    assert (try FreePatch.meeting(patch_square(0.0)?) { _ => Z_AXIS.reversed() }).err() is .Some(.Overhang { .. })
+    let askew = Direction.new(v3(0.3, 0.3, 1.0))?
+    assert (try FreePatch.meeting(patch_square(0.0)?) { _ => askew }).err() is .Some(.Askew { .. })
+    // a steep hill has no room for a thick wall
+    let hill = FreePatch.across(patch_square(0.0)?, .{ points: [v3(5.0, 5.0, 12.0)] })?
+    let e = (try hill.with_thickness(6.0, .Back, free_coarse()?)).err()
+    assert e is .Some(.TooThick { x, y, radius, .. }) && (x - 5.0).abs() < 1.0 && (y - 5.0).abs() < 1.0 && radius < 3.0
+    assert (try hill.down_to(Plane.named(.Xy, 1.0)?, free_coarse()?)).err() is .Some(.BelowFloor { .. })
+    assert (try FreePatch.across(square)?.filled()).err() == .Some(.NotClosed)
+}
+
+test "a neighbor that turns between its first places holds a patch as well" {
+    // the slope goes up and down 6 and 12 times around the circle, so it is the same at regular places
+    for waves in [6.0f64, 12.0] {
+        let p = FreePatch.meeting(Wire.circle(20.0)?) { q => patch_wave(q, waves) }?
+        for j in 0..90 {
+            let (s, k) = sin_cos_degrees(4.0 * j.to_f64() + 1.0)
+            let at = v3(20.0 * k, 20.0 * s, 0.0)
+            assert p.spot(at)?.front.vector().dot(patch_wave(at, waves).vector()) > 0.9995
+        }
+    }
+    // a corner between two sides has one direction only
+    let e = (try FreePatch.meeting(patch_square(0.0)?) { q => if q.y < 1.0e-9 { patch_front(v3(0.0, -0.3, 1.0)) } else { Z_AXIS } }).err()
+    assert e is .Some(.Askew { .. })
+}
+
+/// Front of a surface that rises toward the middle by a slope of 0.1 to 0.9
+fn patch_wave(q: V3, waves: f64) -> Direction {
+    let out = v3(q.x, q.y, 0.0).unit()
+    let turn = std.f64.atan2(q.y, q.x) * 180.0 / std.f64.PI
+    let (_, k) = sin_cos_degrees(waves * turn)
+    patch_front(v3(out.x * (0.5 + 0.4 * k), out.y * (0.5 + 0.4 * k), 1.0))
+}

@@ -520,7 +520,7 @@ curves-2d	printing	edgeOnFace	topology/primitiveFns	missing			a drawing on the p
 curves-2d	printing	ellipse	topology/primitiveFns	done	cad.Wire.ellipse	case:curves-2d/wires; cad.wires have the lengths, points and directions of their formulas	
 curves-2d	printing	ellipseArc	topology/primitiveFns	done	cad.Wire.ellipse_arc	case:curves-2d/wires; cad.wires have the lengths, points and directions of their formulas	
 curves-2d	printing	face	topology/primitiveFns	done	cad.Wire.sheet	case:curves-2d/wire-face; case:curves-2d/bent-face; cad.flat wires in space become sheets with holes	
-curves-2d	printing	filledFace	topology/primitiveFns	missing			a sheet is always flat, and a wire that is not flat is refused
+curves-2d	printing	filledFace	topology/primitiveFns	done	cad.FreePatch.across	cad.a patch across four straight sides is a saddle; case:solids/plate-across-a-loop-of-lines	it becomes a plate, a block or a cap, because a bare surface cannot be printed
 curves-2d	printing	helix	topology/primitiveFns	done	cad.Wire.helix	case:curves-2d/helix; case:curves-2d/flat-helix	
 curves-2d	printing	line	topology/primitiveFns	done	cad.Wire.line	case:curves-2d/wires; cad.wires have the lengths, points and directions of their formulas	
 curves-2d	printing	polygon	topology/primitiveFns	done	cad.Wire.lines; cad.Wire.sheet	case:curves-2d/wire-face; case:curves-2d/bent-face; cad.flat wires in space become sheets with holes	
@@ -530,7 +530,7 @@ curves-2d	printing	threePointArc	topology/primitiveFns	done	cad.Wire.arc_through
 curves-2d	printing	vertex	topology/primitiveFns	done	cad.V3	case:curves-2d/wires; cad.wires have the lengths, points and directions of their formulas	a point is a plain value
 curves-2d	printing	wire	topology/primitiveFns	done	cad.Wire.joined	case:curves-2d/wire-face; cad.wires join, turn into points and run through points	the pieces have to be in order
 curves-2d	printing	wireLoop	topology/primitiveFns	done	cad.Wire.joined; cad.Wire.is_closed	case:curves-2d/wire-face; cad.wires join, turn into points and run through points	cad.Wire.sheet refuses a wire that is open
-solids	printing	NurbsSurfaceInput{degreeU degreeV isPeriodicU isPeriodicV knotsU knotsV multiplicitiesU multiplicitiesV poles weights}	kernel/interfaces/builderOps	missing			no single faces, free-form surfaces or sewing
+solids	printing	NurbsSurfaceInput{degreeU degreeV isPeriodicU isPeriodicV knotsU knotsV multiplicitiesU multiplicitiesV poles weights}	kernel/interfaces/builderOps	done	cad.ControlOptions	cad.control points pull the surface as their knots and weights say; cad.control points that make no surface are refused; case:solids/nurbs-surface-with-a-bad-degree; case:solids/nurbs-surface-with-a-bad-weight; case:solids/plate-of-a-nurbs-surface; case:solids/wall-of-a-nurbs-ring	knots are written out one by one instead of with multiplicities, and may be left out
 solids	printing	BooleanOptions{fuzzyValue optimisation signal simplify strategy trackEvolution unsafe}	kernel/types	missing			Booleans take no options. Flat faces are always merged and every result is always checked; a wider tolerance, a strategy, a cancel signal and tracking are missing
 solids	later	supportsConstraintSketch	kernel/types	n/a			asks which WebAssembly kernel is loaded
 solids	later	supportsProjection	kernel/types	n/a			asks which WebAssembly kernel is loaded
@@ -654,8 +654,8 @@ solids	printing	compound	topology/primitiveFns	missing			no type for several sol
 solids	printing	cone	topology/primitiveFns	done	cad.cone	case:solids/cone; case:solids/cone-without-radius	
 solids	printing	cylinder	topology/primitiveFns	done	cad.cylinder	case:solids/cylinder; case:solids/cylinder-with-a-negative-height	
 solids	printing	ellipsoid	topology/primitiveFns	done	cad.ellipsoid	case:solids/ellipsoid; case:solids/ellipsoid-without-depth	a radius of zero is refused, where brepjs gives a solid without a volume
-solids	printing	nSidedFace	topology/primitiveFns	missing			no single faces, free-form surfaces or sewing
-solids	printing	nurbsSurface	topology/primitiveFns	missing			no single faces, free-form surfaces or sewing
+solids	printing	nSidedFace	topology/primitiveFns	done	cad.FreePatch.across; cad.FreePatch.meeting	cad.a patch goes through its points and caps a part; cad.a patch goes on as the surface around its loop	it becomes a plate, a block or a cap, because a bare surface cannot be printed
+solids	printing	nurbsSurface	topology/primitiveFns	done	cad.FreeSurface.from_controls	cad.control points with weights make an exact ball; case:solids/plate-of-a-nurbs-surface; case:solids/wall-of-a-nurbs-ring	it becomes a plate, a block or a filled solid, because a bare surface cannot be printed
 solids	printing	offsetFace	topology/primitiveFns	missing			thicken gives the plate between a face and its offset, but not the bare offset face
 solids	printing	sewShells	topology/primitiveFns	missing			no single faces, free-form surfaces or sewing
 solids	printing	solid	topology/primitiveFns	missing			no single faces, free-form surfaces or sewing
@@ -673,12 +673,12 @@ solids	printing	blendSurface	topology/surfaceBlendFns	missing			a mesh can follo
 solids	printing	fairSurface	topology/surfaceBlendFns	missing			a mesh can follow such a surface within a tolerance, but nothing here makes one yet
 solids	printing	matchSurface	topology/surfaceBlendFns	missing			a mesh can follow such a surface within a tolerance, but nothing here makes one yet
 solids	printing	EdgeOnFaceOptions{closed tolerance}	topology/surfaceBuilders	missing			no free-form surfaces
-solids	printing	NSidedFaceOptions{angularTolerance degree guides initSurface iterations maxDegree maxSegments points pointsOnCurve tolerance}	topology/surfaceBuilders	missing			no free-form surfaces
+solids	printing	NSidedFaceOptions{angularTolerance degree guides initSurface iterations maxDegree maxSegments points pointsOnCurve tolerance}	topology/surfaceBuilders	done	cad.PatchOptions	cad.a patch goes through its points and caps a part; cad.a patch follows curves inside of its loop	points and guides. The other options steer the solver of Open CASCADE, and this one needs no help: it always meets the loop within 0.002 mm
 solids	printing	fill	topology/surfaceBuilders	missing			no free-form surfaces
-solids	printing	NSidedBoundaryEdge{continuity edge support}	topology/surfaceBuilders	missing			no single faces, free-form surfaces or sewing
+solids	printing	NSidedBoundaryEdge{continuity edge support}	topology/surfaceBuilders	partial	cad.FreePatch.meeting	cad.a patch goes on as the surface around its loop	continuity: meets the direction of the surface (G1) around the whole loop. Neither its bend (G2) nor single sides can be chosen
 solids	printing	SurfaceFromGridOptions{depth scaleZ width}	topology/surfaceFns	done	cad.ReliefOptions	cad.heights make a relief	
 solids	printing	SurfaceFromImageOptions{channel depth downsample scaleZ width}	topology/surfaceFns	missing			no pictures are read; relief takes the heights as numbers
-solids	printing	surfaceFromGrid	topology/surfaceFns	done	cad.relief	cad.heights make a relief	gives a solid block under the surface, because a bare surface cannot be printed
+solids	printing	surfaceFromGrid	topology/surfaceFns	done	cad.FreeSurface.through; cad.relief	cad.a surface follows a known shape between its points; cad.heights make a relief; case:solids/plate-through-a-grid-of-heights	gives a plate or a solid block under the surface, because a bare surface cannot be printed
 solids	printing	surfaceFromImage	topology/surfaceFns	missing			no pictures are read; relief takes the heights as numbers
 solids	later	ComposedTransform.cleanup	topology/transformFns	n/a			frees WebAssembly memory by hand; Blood frees a solid on its own
 solids	printing	composeTransforms	topology/transformFns	done	cad.Affine.then	case:foundation/placed-box	two at a time

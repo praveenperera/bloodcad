@@ -1,0 +1,206 @@
+namespace cad
+
+/// Triangles of an open or closed surface, with the directions in front of its points
+///
+/// `corners` run counterclockwise seen from the front. `sides` says how many walls the borders may give
+struct FreeSheet { at: Vec<V3>, front: Vec<V3>, corners: Vec<u64>, borders: Vec<FreeBorder>, sides: u64 }
+
+/// A border as steps from point to point, with the surface on its left seen from the front
+struct FreeBorder { side: u64, path: Vec<u64> }
+
+/// Adds the triangles, with `first` in front of the point numbers
+fn FreeSheet.fill(m: FreeSheet, mut soup: Soup, first: u64, reverse: bool) {
+    for t in 0..(m.corners.len() / 3) {
+        let (a, b, c) = (first + m.corners[3 * t], first + m.corners[3 * t + 1], first + m.corners[3 * t + 2])
+        if reverse { soup.triangle(c, b, a) } else { soup.triangle(a, b, c) }
+    }
+}
+
+/// The wall between two distances in front of the surface, which may lie behind it
+///
+/// The back is `START_FACE`, the front `END_FACE`, and the borders are the walls
+fn FreeSheet.wall(m: FreeSheet, low: f64, high: f64, tolerance: Tolerance) -> Solid fails { FreeformError } {
+    let count = m.at.len()
+    let soup = Soup { points: [], corners: [] }
+    for i in 0..count { soup.points.push(m.at[i].plus(m.front[i].times(low))) }
+    for i in 0..count { soup.points.push(m.at[i].plus(m.front[i].times(high))) }
+    soup.begin(.Free)
+    m.fill(mut soup, 0, true)
+    soup.begin(.Free)
+    m.fill(mut soup, count, false)
+    let borders = m.borders.clone()
+    // the edge twists where the direction in front turns along the border, so it gets more than one strip
+    let twist = 0.0f64
+    for b in borders { for i in 1..b.path.len() {
+        let (p, q) = (b.path[i - 1], b.path[i])
+        twist = twist.max(quad_twist(soup.points[p], soup.points[q], soup.points[count + q], soup.points[count + p]))
+    } }
+    let strips = std.f64.ceil(twist / tolerance.chord - 1e-9).max(1.0)
+    if !(strips <= MOST_POINTS.to_f64()) { fail .TooFine }
+    let strips = strips.to_u64()
+    // the first of the points between back and front. A corner belongs to two borders
+    let between = Map.new<u64, u64>()
+    for edge in 0..m.sides {
+        soup.begin(.Free)
+        for b in borders {
+            if b.side != edge { continue }
+            for p in b.path {
+                if strips == 1 || between.contains(p) { continue }
+                between.insert(p, soup.points.len())
+                let (from, to) = (soup.points[p], soup.points[count + p])
+                for k in 1..strips { soup.points.push(from.plus(to.minus(from).times(k.to_f64() / strips.to_f64()))) }
+            }
+            for i in 1..b.path.len() {
+                let (p, q) = (b.path[i - 1], b.path[i])
+                for k in 0..strips {
+                    let lower = if k == 0 { (p, q) } else { ((between.lookup(p) ?? p) + k - 1, (between.lookup(q) ?? q) + k - 1) }
+                    let upper = if k + 1 == strips { (count + p, count + q) } else { ((between.lookup(p) ?? p) + k, (between.lookup(q) ?? q) + k) }
+                    soup.quad(lower.0, lower.1, upper.1, upper.0)
+                }
+            }
+        }
+    }
+    soup.free_solid()?
+}
+
+/// The block between the surface and a plane that lies below it
+fn FreeSheet.block(m: FreeSheet, floor: Plane) -> Solid fails { FreeformError } {
+    let count = m.at.len()
+    let up = floor.normal().vector()
+    let soup = Soup { points: m.at.clone(), corners: [] }
+    let lowest = (std.f64.INFINITY, 0u64)
+    for i in 0..count {
+        let height = m.at[i].minus(floor.origin()).dot(up)
+        if height < lowest.0 { lowest = (height, i) }
+    }
+    if !(lowest.0 > SPECK) { let p = m.at[lowest.1]; fail .BelowFloor { x: p.x, y: p.y, z: p.z } }
+    // the surface may show its front or its back upwards, but the same one everywhere
+    let trial = Soup { points: m.at.clone(), corners: [] }
+    m.fill(mut trial, 0, false)
+    let sum = 0.0f64
+    let normals: Vec<V3> = []
+    for t in 0..(trial.corners.len() / 3) {
+        let (a, b, c) = (trial.points[trial.corners[3 * t]], trial.points[trial.corners[3 * t + 1]], trial.points[trial.corners[3 * t + 2]])
+        let n = b.minus(a).cross(c.minus(a))
+        normals.push(n)
+        sum += n.dot(up)
+    }
+    let faces_up = sum > 0.0
+    for t in 0..normals.len() {
+        let n = if faces_up { normals[t].dot(up) } else { -normals[t].dot(up) }
+        if !(n > 1e-9 * normals[t].len()) { let p = trial.points[trial.corners[3 * t]]; fail .Overhang { x: p.x, y: p.y, z: p.z } }
+    }
+    let borders = m.borders.clone()
+    if !faces_up { for b in mut borders { b.path.reverse() } }
+    let loops = free_loops(borders)
+    // the outer line comes first. No two sides of the surface lie over each other if these lines stay apart
+    let flat: Vec<Vec<V2>> = [[floor.to_local(m.at[i]) for i in l] for l in loops]
+    if flat.len() == 2 && polygon_area(flat[1]).abs() > polygon_area(flat[0]).abs() {
+        flat.reverse()
+        loops.reverse()
+    }
+    let bottom = match (try Region.new(flat.clone())) {
+        .Ok(r) => r
+        .Err(e) => if e == .SelfCrossing || e == .StrayHole { fail .Overlaps } else { fail .Shape(e) }
+    }
+    let low = Map.new<u64, u64>()
+    let feet: Vec<u64> = []
+    for k in 0..loops.len() { for j in 0..loops[k].len() {
+        feet.push(soup.points.len())
+        low.insert(loops[k][j], soup.points.len())
+        soup.points.push(floor.to_world(flat[k][j]))
+    } }
+    soup.begin(.Flat { through: floor.origin(), outward: floor.normal().reversed() })
+    let corners = bottom.triangles()
+    for t in 0..(corners.len() / 3) { soup.triangle(feet[corners[3 * t + 2]], feet[corners[3 * t + 1]], feet[corners[3 * t]]) }
+    soup.begin(.Free)
+    m.fill(mut soup, 0, !faces_up)
+    for side in 0..m.sides {
+        soup.begin(.Free)
+        for b in borders {
+            if b.side != side { continue }
+            for i in 1..b.path.len() {
+                let (p, q) = (b.path[i - 1], b.path[i])
+                soup.quad(low.lookup(p) ?? p, low.lookup(q) ?? q, q, p)
+            }
+        }
+    }
+    soup.free_solid()?
+}
+
+/// The space between a surface and the lids on its flat borders
+///
+/// Lids of a first row or column are `START_FACE`, and those of a last one `END_FACE`
+fn FreeSheet.filled(m: FreeSheet) -> Solid fails { FreeformError } {
+    let soup = Soup { points: m.at.clone(), corners: [] }
+    // the borders of an open sheet share one lid
+    let lids: Vec<(u64, Vec<u64>)> = []
+    for b in m.borders { if b.path[0] == b.path[b.path.len() - 1] { lids.push((if b.side == 0 || b.side == 3 { 0 } else { 1 }, b.path[0..(b.path.len() - 1)].to_vec())) } }
+    if lids.is_empty() { for l in free_loops(m.borders) { lids.push((0, l.clone())) } }
+    for end in 0..2 {
+        let start = soup.corners.len()
+        let surface = Surface.Free
+        for l in lids {
+            if l.0 != end { continue }
+            let path = l.1
+            let normal = ORIGIN
+            for i in 0..path.len() { normal = normal.plus(m.at[path[i]].minus(m.at[path[0]]).cross(m.at[path[(i + 1) % path.len()]].minus(m.at[path[0]]))) }
+            let points = [m.at[i] for i in path]
+            let direction = free_core(try Direction.new(normal))?
+            let plane = free_core(try Plane.facing(free_mean(points), direction))?
+            for p in points { if p.minus(plane.origin()).dot(direction.vector()).abs() > LEVEL { fail .NotClosed } }
+            let flat: Vec<Vec<V2>> = [[plane.to_local(p) for p in points]]
+            let lid = match (try Region.new(flat)) { .Ok(r) => r, .Err(e) => if e == .SelfCrossing { fail .Overlaps } else { fail .Shape(e) } }
+            surface = Surface.Flat { through: plane.origin(), outward: direction.reversed() }
+            soup.begin(surface)
+            // the lid runs along the border the other way around
+            let corners = lid.triangles()
+            for t in 0..(corners.len() / 3) { soup.triangle(path[corners[3 * t + 2]], path[corners[3 * t + 1]], path[corners[3 * t]]) }
+        }
+        if soup.corners.len() == start && surface is .Free { soup.begin(.Free) }
+    }
+    soup.begin(.Free)
+    m.fill(mut soup, 0, false)
+    soup.free_solid()?
+}
+
+/// Proves the triangles closed, facing outward and free of crossings
+fn Soup.free_solid(move s: Soup) -> Solid fails { FreeformError } {
+    let volume = 0.0f64
+    let o = s.points[s.corners[0]]
+    for t in 0..(s.corners.len() / 3) {
+        volume += s.points[s.corners[3 * t]].minus(o).dot(s.points[s.corners[3 * t + 1]].minus(o).cross(s.points[s.corners[3 * t + 2]].minus(o)))
+    }
+    if volume < 0.0 {
+        flip_corners(mut s.corners)
+        for r in mut s.runs { r.0 = r.0.flipped() }
+    }
+    let made = free_core(try (move s).to_solid())?
+    if made.self_crossing() is .Some(p) { fail .Crosses { x: p.x, y: p.y, z: p.z } }
+    made
+}
+
+/// The borders as closed lines. The four sides of an open sheet make one
+fn free_loops(borders: [FreeBorder]) -> Vec<Vec<u64>> {
+    let out: Vec<Vec<u64>> = []
+    let round: Vec<u64> = []
+    for b in borders {
+        if b.path[0] == b.path[b.path.len() - 1] { out.push(b.path[0..(b.path.len() - 1)].to_vec()) }
+    }
+    if out.len() > 0 || borders.len() == 0 { return out }
+    // put end to end, whichever way they run
+    let at = borders[0].path[0]
+    let used: Vec<bool> = Vec.filled(borders.len(), false)
+    for _ in 0..borders.len() {
+        for k in 0..borders.len() {
+            if used[k] || borders[k].path[0] != at { continue }
+            used[k] = true
+            let path = borders[k].path
+            for i in 0..(path.len() - 1) { round.push(path[i]) }
+            at = path[path.len() - 1]
+            break
+        }
+    }
+    out.push(round)
+    out
+}
