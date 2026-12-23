@@ -39,6 +39,45 @@ test "a tube has its wall square to a cone and around a bend" {
     assert near(sleeve.volume(), std.f64.PI * (11.5 * 11.5 - 100.0) * 12.5 * std.f64.PI, 3.0) && sleeve.euler() == 0
 }
 
+/// The points of a tube in one end plane, and how far any point is beyond it
+fn wall_rim(tube: Solid, end: Plane) -> (Vec<V3>, f64) {
+    let rim: Vec<V3> = []
+    let beyond: f64 = 0.0
+    for p in tube.points {
+        let h = p.minus(end.origin()).dot(end.normal().vector())
+        beyond = beyond.max(h)
+        if h.abs() < 1e-9 { rim.push(p) }
+    }
+    (rim, beyond)
+}
+
+test "a tube ends flat, square to its path and with its whole wall" {
+    let round = Profile.new(Loop.circle(10.0)?)?
+    let up = Wire.lines([ORIGIN, v3(0.0, 0.0, 30.0)])?
+    // square to a cone that leans by one part in three
+    let level = 2.0 * (10.0f64 / 9.0).sqrt()
+    for wall in [SweepWall.Inside(2.0), .Outside(2.0)] {
+        let cone = sweep(round, up, .{ size: .To(2.0), wall })?
+        for (z, way, r) in [(0.0f64, -1.0f64, 10.0f64), (30.0, 1.0, 20.0)] {
+            let (rim, beyond) = wall_rim(cone, wall_level(v3(0.0, 0.0, z), v3(0.0, 0.0, way))?)
+            assert rim.len() > 100 && beyond == 0.0
+            let other = if wall is .Inside(_) { r - level } else { r + level }
+            for p in rim {
+                let at = p.x.hypot(p.y)
+                assert near(at, r, 0.011) || near(at, other, 0.011)
+            }
+        }
+    }
+    // after a bend, and with a wall that arrives upright
+    let stops = [SweepStop { profile: round.clone(), at: 0.0 }, SweepStop { profile: Profile.new(Loop.circle(14.0)?)?, at: 1.0 }]
+    let duct = sweep_between(stops, law_elbow(40.0)?, .{ up: Y_AXIS, wall: .Inside(2.0) }, .Eased)?
+    for (at, way, r) in [(ORIGIN, v3(0.0, 0.0, -1.0), 10.0f64), (v3(60.0, 0.0, 60.0), v3(1.0, 0.0, 0.0), 14.0)] {
+        let (rim, beyond) = wall_rim(duct, wall_level(at, way)?)
+        assert rim.len() > 100 && beyond < 1e-9
+        for p in rim { assert near(p.minus(at).len(), r, 0.011) || near(p.minus(at).len(), r - 2.0, 0.03) }
+    }
+}
+
 test "a duct from round to rectangular around a bend keeps its wall" {
     let path = law_elbow(40.0)?
     let stops = [SweepStop { profile: Profile.new(Loop.circle(20.0)?)?, at: 0.0 }, SweepStop { profile: Profile.new(Loop.rounded_rectangle(60.0, 25.0, 4.0)?)?, at: 1.0 }]

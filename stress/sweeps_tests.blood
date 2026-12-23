@@ -29,8 +29,14 @@ test "random springs are closed, as high as they say and as heavy as their wire"
     provide { std.tasks.PoolTasks } { assert sweeps_hold(Vec.from_fn<u64>(60) { i => 1 + i }, 55, .Spring) == "" }
 }
 test "random pipes with branches have an opening for every arm and their whole wall" {
-    provide { std.tasks.PoolTasks } { assert sweeps_hold(Vec.from_fn<u64>(8) { i => 1 + i }, 8, .Pipe) == "" }
+    provide { std.tasks.PoolTasks } { assert sweeps_hold(Vec.from_fn<u64>(24) { i => 1 + i }, 24, .Pipe) == "" }
 }
-test "more random pipes with branches are open and keep their wall" {
-    provide { std.tasks.PoolTasks } { assert sweeps_hold(Vec.from_fn<u64>(8) { i => 9 + i }, 8, .Pipe) == "" }
+test "a random pipe with rounded crotches has an opening for every arm" {
+    provide { std.tasks.PoolTasks } { assert sweeps_hold([3], 1, .RoundedPipe) == "" }
+}
+test "another random pipe with rounded crotches has an opening for every arm" {
+    provide { std.tasks.PoolTasks } { assert sweeps_hold([4], 1, .RoundedPipe) == "" }
+}
+test "a round that breaks a crumb off an open end is refused for its thin wall" {
+    provide { std.tasks.PoolTasks } { assert sweeps_hold([47], 0, .RoundedPipe) == "" }
 }

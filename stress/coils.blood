@@ -67,8 +67,8 @@ fn try_spring(seed: u64) -> SweepOutcome fails { cad.ShapeError } {
     }
 }
 
-/// A random main pipe with arms that leave it on alternate sides, some of them bent and some with rounded crotches
-fn try_pipe(seed: u64) -> SweepOutcome needs { std.tasks.Tasks } fails { cad.ShapeError, cad.DrawingError, cad.FeatureError, cad.ImplicitError } {
+/// A random main pipe with arms that leave it on alternate sides, some of them bent
+fn try_pipe(seed: u64, rounded: bool) -> SweepOutcome needs { std.tasks.Tasks } fails { cad.ShapeError, cad.DrawingError, cad.FeatureError, cad.ImplicitError } {
     let dice = Dice.new(seed)
     let (bore, wall) = (dice.between(6.0, 40.0), dice.between(0.8, 3.0))
     let count = 1 + dice.pick(3)
@@ -99,11 +99,15 @@ fn try_pipe(seed: u64) -> SweepOutcome needs { std.tasks.Tasks } fails { cad.Sha
         label = "$label, arm of $own at ${from.z}, around $around, lean $lean, reach $reach"
     }
     let options = cad.PipeOptions { wall, tolerance: cad.Tolerance.new(SWEEP_CHORD, 12.0)? }
-    let round = if dice.pick(4) == 0 { dice.between(0.1, 0.3) * bore } else { 0.0 }
+    let round = if rounded { dice.between(0.1, 0.3) * bore } else { 0.0 }
     let made: cad.Solid = if round > 0.0 {
         label = "$label, round $round"
         cad.rounded_branched_pipe(arms, round, options) catch {
             cad.FeatureError.TooLarge => return .Refused("no room for the round, $label")
+            cad.FeatureError.Tangled => return .Wrong("tangled, $label")
+            cad.FeatureError.Missed => return .Wrong("more than one body, $label")
+            cad.ImplicitError.Shape(e) => return .Wrong("$e from a blend, $label")
+            cad.ImplicitError.Tangled => return .Wrong("a cell of a blend that cannot be split, $label")
             // counted as wrong
             _ => ?
         }

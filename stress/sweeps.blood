@@ -124,10 +124,49 @@ fn try_sweep(seed: u64) -> SweepOutcome fails { cad.ShapeError, cad.DrawingError
     .Right
 }
 
+/// How many of the points lie in the plane through `end` square to its direction
+fn level_with(k: [cad.V3], end: (cad.V3, cad.V3)) -> u64 {
+    let n: u64 = 0
+    for p in k { if p.minus(end.0).dot(end.1).abs() < 1e-6 { n += 1 } }
+    n
+}
+
+/// Says why an end of a tube is not flat or has another wall than it should
+fn uneven_rim(tube: cad.Solid, full: cad.Solid, end: (cad.V3, cad.V3), wall: f64, spare: f64) -> Option<str> {
+    // the outline of the full shape in the end plane
+    let outline: Vec<(cad.V3, cad.V3)> = []
+    for i in 0..full.triangle_count() {
+        let k = full.triangle(i)
+        if level_with(k, end) != 2 { continue }
+        for j in 0u64..3 { if level_with([k[j], k[(j + 1) % 3]], end) == 2 { outline.push((k[j], k[(j + 1) % 3])) } }
+    }
+    let slack = 0.02 + 2.0 * SWEEP_CHORD
+    let inner: u64 = 0
+    for i in 0..tube.triangle_count() {
+        let k = tube.triangle(i)
+        if level_with(k, end) != 3 { continue }
+        for p in k {
+            let gap = std.f64.INFINITY
+            for (a, b) in outline {
+                let way = b.minus(a)
+                let t = std.f64.clamp(p.minus(a).dot(way) / way.dot(way), 0.0, 1.0)
+                gap = gap.min(p.minus(a.plus(way.times(t))).len())
+            }
+            if gap < 0.2 * wall && gap < 4.0 * SWEEP_CHORD { continue }
+            inner += 1
+            // level, a wall that leans is wider than square to its surface, by half at 48 degrees
+            if gap < 0.99 * wall - slack || gap > 1.5 * (1.0 + spare) * wall + slack { return .Some("a rim of $gap and not $wall at ${p.x} ${p.y} ${p.z}") }
+        }
+    }
+    if inner < 3 { return .Some("an end at ${end.0.x} ${end.0.y} ${end.0.z} that is not flat") }
+    .None
+}
+
 /// Measures from the new face of a tube to the solid that it was made from, and tells the first place that is off
 ///
 /// `spare` is how much thicker the wall may be, as a share of it
 fn uneven_wall(tube: cad.Solid, full: cad.Solid, ends: [(cad.V3, cad.V3)], wall: f64, spare: f64) -> Option<str> {
+    for e in ends { if uneven_rim(tube, full, e, wall, spare) is .Some(why) { return .Some(why) } }
     let query = cad.DistanceQuery.new(full)
     let step = tube.triangle_count() / 1500 + 1
     let slack = 0.02 + 2.0 * SWEEP_CHORD
@@ -140,7 +179,7 @@ fn uneven_wall(tube: cad.Solid, full: cad.Solid, ends: [(cad.V3, cad.V3)], wall:
         let gap = match found { .Ok(q) => q.minus(p).len(), .Err(e) => return .Some("no nearest place: $e") }
         let near_end = false
         for e in ends { if p.minus(e.0).dot(e.1).abs() < 1.5 * wall { near_end = true } }
-        // the face that was there before, and the ends
+        // the face that was there before, and the ends, whose own faces are nearer
         if gap < 0.2 * wall && gap < 4.0 * SWEEP_CHORD || near_end { continue }
         if gap < 0.99 * wall - slack || gap > (1.0 + spare) * wall + slack { return .Some("a wall of $gap and not $wall at ${p.x} ${p.y} ${p.z}") }
     }
@@ -196,7 +235,7 @@ fn try_duct(seed: u64) -> SweepOutcome fails { cad.ShapeError, cad.DrawingError 
 struct SweepRun { made: u64, refused: u64, wrong: Vec<str>, reasons: Vec<str> }
 
 /// The kinds of random sweeps that `stress` can run
-@derive(Copy, Eq) enum SweepKind { Sweep, Duct, Spring, Pipe }
+@derive(Copy, Eq) enum SweepKind { Sweep, Duct, Spring, Pipe, RoundedPipe }
 
 /// The kind that a command of the stress program names
 fn sweep_kind(name: str) -> Option<SweepKind> {
@@ -205,6 +244,7 @@ fn sweep_kind(name: str) -> Option<SweepKind> {
         "ducts" => .Some(.Duct)
         "springs" => .Some(.Spring)
         "pipes" => .Some(.Pipe)
+        "rounded-pipes" => .Some(.RoundedPipe)
         _ => .None
     }
 }
@@ -214,14 +254,15 @@ fn tried_kind(seed: u64, kind: SweepKind) -> Option<SweepOutcome> needs { std.ta
         .Sweep => try try_sweep(seed)
         .Duct => try try_duct(seed)
         .Spring => try try_spring(seed)
-        .Pipe => try try_pipe(seed)
+        .Pipe => try try_pipe(seed, false)
+        .RoundedPipe => try try_pipe(seed, true)
     }
     outcome
 }
 
 fn sweep_run(seeds: Vec<u64>, kind: SweepKind = .Sweep) -> SweepRun needs { std.tasks.Tasks } {
     let done = std.tasks.par_map_dynamic(seeds, 1, { s => tried_kind(s, kind) })
-    let name = match kind { .Sweep => "sweep", .Duct => "duct", .Spring => "spring", .Pipe => "pipe" }
+    let name = match kind { .Sweep => "sweep", .Duct => "duct", .Spring => "spring", .Pipe => "pipe", .RoundedPipe => "rounded pipe" }
     let run = SweepRun { made: 0, refused: 0, wrong: [], reasons: [] }
     for i in 0..done.len() {
         match done[i] {
