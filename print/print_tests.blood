@@ -142,6 +142,9 @@ test "parts, plates and projects that cannot print are refused" {
         assert said(try part("lid", block(1.0, 1.0, 1.0)?, tipped)) == "part \"lid\": its print transform tips or lifts it off the bed"
     }
 
+    // a turn too small to see still lifts one side of a wide part
+    assert said(try part("lid", block(10.0, 250.0, 1.0)?, Pose.turned_x(0.08)?)) == "part \"lid\": its print transform tips or lifts it off the bed"
+
     let empty: Vec<Part> = []
     assert said(try Plate.new("spare", empty)) == "plate \"spare\": it has no parts"
     for bad in ["", "a\nb", "a\u{0}"] {
@@ -236,10 +239,22 @@ test "a failed or interrupted save loses nothing" {
         let entries: Vec<Entry> = [Entry { path: "a.3mf", sha256: [hash(std.bytes.of_str("a1")), hash(std.bytes.of_str("a2"))] }, Entry { path: "b.3mf", sha256: [hash(std.bytes.of_str("b1"))] }]
         write_record(folder, entries)?
         std.sys.Fs.make_dir_all("$folder/$STAGING")?
+        std.sys.Fs.write("$folder/$STAGING/$MARK", std.bytes.of_str(""))?
+        std.sys.Fs.write("$folder/$STAGING/old-0", std.bytes.of_str("a1"))?
         std.sys.Fs.write("$folder/a.3mf", std.bytes.of_str("a2"))?
         let third: Vec<File> = [text_file("a.3mf", "a3")?, text_file("b.3mf", "b3")?]
         assert save(folder, third)?.written == ["a.3mf", "b.3mf"]
         assert std.sys.Fs.read_text("$folder/a.3mf")? == "a3" && !std.sys.Fs.exists("$folder/$STAGING")?
+
+        // a folder of that name with somebody's files in it
+        std.sys.Fs.make_dir_all("$folder/$STAGING")?
+        std.sys.Fs.write("$folder/$STAGING/notes.txt", std.bytes.of_str("mine"))?
+        let fourth: Vec<File> = [text_file("a.3mf", "a4")?]
+        assert said(try save(folder, fourth)).starts_with("$folder/$STAGING: something else made it.")
+        assert std.sys.Fs.read_text("$folder/$STAGING/notes.txt")? == "mine" && std.sys.Fs.read_text("$folder/a.3mf")? == "a3"
+        // an empty one is what a run leaves that was cut off at its first step
+        std.sys.Fs.remove("$folder/$STAGING/notes.txt")?
+        assert save(folder, fourth)?.written == ["a.3mf"]
     }
 }
 

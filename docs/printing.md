@@ -64,7 +64,8 @@ own, depend on `print` by path and run `blood pkg lock` once, since `print` uses
 Blood's `zip` package.
 
 - A `Mesh` is closed, faces outward and has no flat triangles, or it is refused.
-  It lies the way it prints, with its underside at z = 0.
+  It does not look for surfaces that cross each other. The mesh lies the way it
+  prints, with its underside at z = 0.
 - `Part.new` takes two places. The first puts the part on its plate, where
   x = y = 0 is the middle of the bed. It may turn around z and move sideways. The
   second puts the part in the finished object. A `Pose` only turns and moves.

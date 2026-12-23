@@ -43,8 +43,9 @@ pub fn Part.new(move id: PartId, move mesh: Mesh, on_plate: Pose, in_assembly: P
     let name = "part \"${id.text}\""
     let low = mesh.bounds().low.z
     if low.abs() > SLACK { fail problem(.BadPlacement, name, "its underside is at z = ${short(low)} mm in place of 0") }
-    if (on_plate.z.z - 1.0).abs() > 1e-6 || on_plate.shift.z.abs() > SLACK {
-        fail problem(.BadPlacement, name, "its print transform tips or lifts it off the bed")
+    // measured on the points, since a turn too small to see still sinks one side of a wide part
+    for p in mesh.points {
+        if (on_plate.apply(p).z - p.z).abs() > SLACK { fail problem(.BadPlacement, name, "its print transform tips or lifts it off the bed") }
     }
     Part { id, mesh, on_plate: on_plate.clone(), in_assembly: in_assembly.clone() }
 }
