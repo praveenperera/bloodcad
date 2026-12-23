@@ -135,6 +135,17 @@ test "an assembly puts its copies in their places, whichever way it is written" 
     }
 }
 
+test "a part without a name of its own has the name of its place" {
+    // Open CASCADE calls every body SOLID that is in a named group
+    let text = two_bars(false).text()
+    let named = text.replace("PRODUCT('Bar','Bar'", "PRODUCT('SOLID','SOLID'")
+    assert read_step(std.bytes.of_str(named))?.bodies[0].name == "bar 0"
+    // a name that is there wins
+    assert read_step(std.bytes.of_str(text))?.bodies[0].name == "Bar"
+    // and one that a program made up is still better than the name of the whole
+    assert read_step(std.bytes.of_str(named.replace("'bar 0'", "'NAUO1'")))?.bodies[0].name == "Pair"
+}
+
 test "a shape that is used by a map has the places of its uses" {
     let s = StepSample.new()
     let b = s.bar("bar", 1.0, 2.0)

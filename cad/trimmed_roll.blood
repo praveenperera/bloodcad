@@ -505,9 +505,9 @@ fn Roll.triangles(r: Roll, face: u64, rings: [Vec<u64>], mut w: TrimmedWork) -> 
 fn Roll.strays(r: Roll, a: V3, b: V3, t: Tolerance) -> bool {
     // the edges around already use up the tolerance, and points on them may be off the surface
     let ends = r.surface.miss(a).max(r.surface.miss(b))
-    if r.surface.miss(a.plus(b).times(0.5)) > 1.3 * t.chord + ends { return true }
+    if r.surface.miss(a.plus(b).times(0.5)) > INNER_SLACK * t.chord + ends { return true }
     let (.Some(m), .Some(n)) = (r.normal(a), r.normal(b)) else { return false }
-    m.dot(n) < std.f64.cos((1.3 * t.step).min(std.f64.PI))
+    m.dot(n) < std.f64.cos((INNER_SLACK * t.step).min(std.f64.PI))
 }
 
 /// Whether a facet leans against the surface although its corners lie on it, and `a` to `b` is its longest side

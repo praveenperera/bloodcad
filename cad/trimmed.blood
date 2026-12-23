@@ -73,7 +73,12 @@ pub fn TrimmedBody.to_solid(b: TrimmedBody, tolerance: Tolerance = Tolerance.sta
 
 fn Tolerance.finer(t: Tolerance, times: f64) -> Tolerance { Tolerance { chord: (t.chord / times).max(SPECK), step: t.step / times.sqrt() } }
 
-fn TrimmedBody.faceted(b: TrimmedBody, tolerance: Tolerance) -> Solid fails { TrimmedError } {
+/// Lines inside of a round face may miss it by this many times what its edges may, as they would all be split otherwise
+const INNER_SLACK: f64 = 1.3
+
+fn TrimmedBody.faceted(b: TrimmedBody, asked: Tolerance) -> Solid fails { TrimmedError } {
+    // so that nothing misses by more than somebody asked for
+    let tolerance = Tolerance { chord: asked.chord / INNER_SLACK, step: asked.step }
     let work = TrimmedWork { points: b.corners.clone(), ways: [], tolerance }
     // an edge without length is one corner, whatever the file calls its two ends
     let same = Vec.from_fn<u64>(b.corners.len()) { i => i }

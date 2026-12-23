@@ -50,7 +50,7 @@ pub enum StepShapeRead {
 }
 
 /// A body that a program asked for and the reader could not read, or that the file does not have
-@derive(Eq, std.Show) pub enum StepMissing {
+@derive(Eq) pub enum StepMissing {
     Unread { name: str, fault: StepFault }
     /// No body has this name. `names` are those that there are, up to 20
     NoBody { names: Vec<str> }
@@ -58,6 +58,15 @@ pub enum StepShapeRead {
     Empty
 }
 
+impl std.Show for StepMissing {
+    fn show(m: StepMissing, mut s: str) {
+        s.push(match m {
+            .Unread { name, fault } => "StepMissing.Unread($name, $fault)"
+            .NoBody { names } => "StepMissing.NoBody(there are ${cad.first_few(names, 20)})"
+            .Empty => "StepMissing.Empty"
+        })
+    }
+}
 impl std.Show for StepModel {
     fn show(m: StepModel, mut s: str) { s.push("StepModel(${m.bodies.len()} bodies: ${cad.first_few(m.bodies)}, unit of ${m.unit} mm)") }
 }

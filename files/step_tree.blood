@@ -164,7 +164,7 @@ fn StepWalk.visit(mut w: StepWalk, b: StepBook, g: u64, name: str, place: Option
     if w.open.len() >= STEP_DEPTH { fail .TooDeep(STEP_DEPTH) }
     w.open.push(g)
     w.seen[g] = true
-    let own = if w.groups[g].name.is_empty() { name.clone() } else { w.groups[g].name.clone() }
+    let own = if w.groups[g].name.is_empty() || (step_is_no_name(w.groups[g].name) && !name.is_empty()) { name.clone() } else { w.groups[g].name.clone() }
     let bodies: Vec<(u64, Option<StepFault>)> = []
     for item in w.groups[g].items {
         let word = b.word(item)
@@ -189,9 +189,15 @@ fn StepWalk.visit(mut w: StepWalk, b: StepBook, g: u64, name: str, place: Option
         w.count += 1
         if w.count > STEP_PLACES { fail .TooMany(STEP_PLACES) }
         let at: Option<cad.Placement> = match (c.place, place) { (.Some(first), .Some(next)) => .Some(first.then(next)), _ => .None }
-        w.visit(b, c.group, c.name, at)?
+        // Open CASCADE calls such a part SOLID, and only what is around it has the name
+        w.visit(b, c.group, if step_is_no_name(c.name) { own.clone() } else { c.name.clone() }, at)?
     }
     let _ = w.open.try_pop()
+}
+
+/// Whether a program wrote this name because nobody gave one
+fn step_is_no_name(name: str) -> bool {
+    name.is_empty() || name.starts_with("=>[") || name.starts_with("NAUO") || ["SOLID", "COMPOUND", "COMPSOLID", "SHELL", "NONE"].any({ n => n == name })
 }
 
 /// A word of the format as people say it, such as `geometric curve set`
@@ -205,7 +211,7 @@ fn step_plain_word(word: str) -> str {
 /// The name that a record gives itself
 fn StepBook.label(b: StepBook, id: u64) -> str {
     let name = if (try b.only(id)).ok() is .Some(e) { e.told(0) } else { "" }
-    if name == "NONE" { "" } else { name }
+    if step_is_no_name(name) { "" } else { name }
 }
 
 fn StepWalk.leaf(mut w: StepWalk, id: u64, name: str, move fault: Option<StepFault>, place: Option<cad.Placement>) fails { cad.ImportError } {
