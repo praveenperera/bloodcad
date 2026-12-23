@@ -119,6 +119,10 @@ zero-thickness wall, while material on both sides is benign contact. Where other
 part of such a wall, the uncovered portion still counts. Two touching bodies that are both thinner
 than about 0.0001 mm are also flagged as a zero-thickness wall.
 
+`to_stl`, OBJ files, `print` and `Mesh.to_solids` refuse the same walls by one rule of their own: two faces back to back,
+closer than a file can tell (0.00002 mm, more far from the origin), over more than 0.01 mm of width, between two surfaces
+of one body. They look at each body alone, so a body that covers such a wall does not help there.
+
 **A damaged result is an error, not a solid.** After each operation the kernel
 checks for triangles that intersect each other or fold back onto a neighbor,
 failing with `Tangled` if retrying cleanup with a finer speck does not fix it. It also
@@ -259,8 +263,8 @@ none was wrong. 3 shadows were refused with `Unclear`, all of two copies of one 
 - **`Loop.inset`** keeps every edge, and refuses when one would vanish or a sharp
   corner touches an arc. `Drawing.offset` has neither limit
 - **`Sketch`** solves up to a few dozen points numerically, starting from a guess
-- **The test for crossings** misses surfaces that cross at nothing but edges and
-  corners
+- **Booleans** do not see surfaces of one solid that cross at nothing but edges and corners. `Solid.self_crossing`
+  does, and every other operation that can bend a surface through itself asks it
 - **Faces that miss each other by about 0.000001 mm** can be refused with `Tangled`,
   most of all next to a corner in which blocks meet from all sides. That happens in
   about 1 of 2,000 pairs of `corner`, and hardly ever in the other families

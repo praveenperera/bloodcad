@@ -168,9 +168,9 @@ self-intersecting surface. Each check also has its own method:
 - `bed_fit`, `bed_contact`, `first_layer_area`, `section_area`, `overhang`,
   `overhang_places`, `support_volume`, `air_starts`, `bodies`, `self_crossing`
 
-`self_crossing` catches everything Booleans and `Mesh.to_solid` refuse with
-`Tangled`, and also catches surfaces that intersect only along edges, such as two boxes with
-parallel sides merged into one mesh.
+`self_crossing` gives a place where a surface passes through itself or folds back onto itself. `Mesh.to_solid`, lofts, sweeps
+and details run the same search and fail with `Tangled`. It also catches surfaces that intersect only along edges, such as
+two boxes with parallel sides merged into one mesh, which Booleans do not look for.
 
 A 127,000-triangle part takes about half a second per check, and 1.1 seconds for
 `print_problems`.

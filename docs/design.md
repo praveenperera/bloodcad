@@ -28,7 +28,8 @@ lives in `cad/import*`: the error types, limits, mesh-to-body splitting,
 and outline pen. `Drawing.from_loops` sorts outlines into profiles.
 
 `check/` reads STL files and shares no code with `cad`, so a bug in one does
-not hide in the other. `stress/` stress-tests Booleans and drawings on random hard
+not hide in the other. Both therefore have their own search for crossings, folds and walls without thickness, and so does the judge
+in `stress/judge.blood`. Do not merge them. `stress/walls_tests.blood` holds them to the same answers. `stress/` stress-tests Booleans and drawings on random hard
 cases and gears across many sizes.
 
 `kit/` brings `cad`, `check`, `print`, and `view` behind one command, as [models.md](models.md) explains. Its only geometry
@@ -72,9 +73,10 @@ cannot fail. Every step that takes numbers into a shape checks them, once:
 | `Solid` | Closed, within 1 km of the origin, every surface facing the right way, a volume above zero | `Mesh.to_solid`, sweeps, Booleans, `Solid.moved` |
 | `ChosenEdges`, `ChosenFaces` | At least one, and bound to one solid | `Solid.choose_edges`, `Solid.choose_faces` |
 
-Lofts, Booleans and `Mesh.to_solid` search for triangles that pass through each
-other or fold back, and fail with `Tangled`. The search is not a proof.
-[kernel.md](kernel.md) says what it misses. A new operation that can bend a
+Lofts, sweeps, details and `Mesh.to_solid` search for triangles that pass through each
+other or fold back, with `Solid.self_crossing`, and fail with `Tangled`. Booleans have a faster search, `Solid.flaws`.
+Neither is a proof.
+[kernel.md](kernel.md) says what they miss. A new operation that can bend a
 surface through itself has to call `Solid.self_crossing` before it returns.
 Solids from fields do not: a triangle never leaves its cell, and the ones in a
 cell are chosen apart. Their tests run that search instead.

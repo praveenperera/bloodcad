@@ -155,40 +155,19 @@ fn Mesh.bodies(m: Mesh) -> Vec<MeshBody> fails { ImportError } {
     let all = Solid.from_sides(points, corners, move pair)
     let (shell, count) = all.shells()
     if count > IMPORT_SURFACES { fail .TooMany(IMPORT_SURFACES) }
-    let pieces = all.split_shells(shell, count)
-    let outer: Vec<u64> = []
-    let volumes = [p.volume() for p in pieces]
+    let pieces = Pieces.new(all, shell, count)
+    let home: Vec<u64> = []
     for i in 0..count {
-        if volumes[i] == 0.0 { fail .Shape(.InsideOut) }
-        if volumes[i] > 0.0 { outer.push(i) }
-    }
-    let boxes = [p.bounds() for p in pieces]
-    // the innermost body around a cavity is the smallest one, so the search starts with the small ones
-    let by_size = outer.clone()
-    by_size.sort_by { a, b => if volumes[a] < volumes[b] { Ordering.Less } else if volumes[a] > volumes[b] { Ordering.Greater } else { a.cmp(b) } }
-    let home: Vec<u64> = Vec.from_fn<u64>(count) { i => i }
-    let trees: Map<u64, BoxTree> = Map.new()
-    for i in 0..count {
-        if volumes[i] > 0.0 { continue }
-        let best = count
-        for o in by_size {
-            if !boxes[o].holds(boxes[i]) { continue }
-            if !trees.contains(o) { trees.insert(o, pieces[o].tree(0.0)) }
-            if trees.get_view(o) is .Some(tree) && pieces[o].turns_around_by(tree, pieces[i]) > 0 {
-                best = o
-                break
-            }
-        }
-        if best == count { fail .Shape(.InsideOut) }
-        home[i] = best
+        if pieces.volumes[i] == 0.0 { fail .Shape(.InsideOut) }
+        home.push(pieces.home(i) ?? fail .Shape(.InsideOut))
     }
     let mine: Vec<Vec<u64>> = Vec.from_fn<Vec<u64>>(count) { _ => [] }
     for t in 0..shell.len() { mine[home[shell[t]]].push(t) }
     let out: Vec<MeshBody> = []
-    for o in outer {
+    for o in 0..count {
+        if home[o] != o { continue }
         let solid = Solid.part_of(all, mine[o])
-        let surface = [shell[t] for t in mine[o]]
-        if solid.crosses_itself(surface) { fail .CrossesItself }
+        if solid.crosses_itself() { fail .CrossesItself }
         out.push(MeshBody { solid, triangles: mine[o].clone() })
     }
     out
@@ -248,97 +227,34 @@ fn Solid.part_of(s: Solid, triangles: [u64]) -> Solid {
     Solid { points, corners, pair, faces: s.faces.taken_from(triangles), at_rest: false }
 }
 
-/// Whether two triangles pass through each other or fold onto each other
+/// Whether a body passes through itself, folds onto itself or has a wall without thickness, as far as a file can tell
 ///
-/// `surface` numbers the outside and the cavities, for each triangle. Where two of them lie on each other,
-/// the wall between them has no thickness. One surface may touch itself, as the gap there may be what
-/// has no thickness. Crossings less deep than a speck do not count. Far out along an axis the steps
-/// of 32-bit coordinates are coarser that way and do not count either, unlike in `Solid.self_crossing`.
-/// Each pair has the steps of its own corners, so a far end does not hide a fault near the origin
-fn Solid.crosses_itself(s: Solid, surface: [u64]) -> bool {
-    let steps = Vec.from_fn<V3>(s.triangle_count()) { t => steps_at([s.corner(3 * t), s.corner(3 * t + 1), s.corner(3 * t + 2)]) }
-    // two boxes that grow by their own steps meet wherever the coarser one counts
-    let tree = BoxTree.new(Vec.from_fn<Bounds>(s.triangle_count()) { t =>
-        Bounds.of([s.corner(3 * t), s.corner(3 * t + 1), s.corner(3 * t + 2)]).grown(SPECK.max(steps[t].x).max(steps[t].y).max(steps[t].z))
-    })
-    let stack: Vec<u64> = []
-    let near: Vec<u64> = []
-    for t in 0..s.triangle_count() {
-        near.clear()
-        tree.collect(tree.boxes[t], mut stack, mut near)
-        let p = [s.corner(3 * t), s.corner(3 * t + 1), s.corner(3 * t + 2)]
-        for f in near {
-            if f == t { continue }
-            let q = [s.corner(3 * f), s.corner(3 * f + 1), s.corner(3 * f + 2)]
-            let blur = coarser(steps[t], steps[f])
-            if runs_through(p, q, blur) || surface[f] != surface[t] && lies_on(p, q, blur) { return true }
-        }
-        for h in (3 * t)..(3 * t + 3) {
-            let g = s.pair[h]
-            // the far corner of the neighbor lies on this triangle, facing the other way
-            let n = p[1].minus(p[0]).cross(p[2].minus(p[0]))
-            let tip = s.corner(before(g))
-            let blur = coarser(steps[t], steps[g / 3])
-            if n.dot(s.normal(g / 3)) < 0.0 && tip.minus(p[0]).dot(n).abs() <= least_depth(blur, n) { return true }
-        }
+/// One surface may lie on itself, as the gap there may be what has no thickness. Crossings less deep than a speck do not
+/// count. Far out along an axis the steps of 32-bit coordinates are coarser that way and do not count either, unlike in
+/// `Solid.self_crossing`. Each triangle has the steps of its own corners, so a far end does not hide a fault near the origin
+fn Solid.crosses_itself(s: Solid) -> bool {
+    let facets = [read_facet(s.triangle(t)) for t in 0..s.triangle_count()]
+    for h in 0..s.pair.len() {
+        let (a, b) = (facets[h / 3], facets[s.pair[h] / 3])
+        // rounding can turn a needle over
+        if h < s.pair[h] && !a.is_needle() && !b.is_needle() && are_folded(a.at, b.at, a.deep.max(b.deep)) { return true }
     }
-    false
+    facet_flaws(facets, s.pair).tangled || lost_wall(facets, s.pair) is .Some(_)
+}
+
+/// A triangle from a file. It is as uncertain as rounding makes it across its plane, which is little for a flat wall at
+/// z = 10 even when x is large
+fn read_facet(at: [V3; 3]) -> Facet {
+    let f = facet_of(at, SPECK)
+    let (blur, n) = (steps_at(at), f.normal)
+    Facet { deep: SPECK.max(v3(blur.x * n.x, blur.y * n.y, blur.z * n.z).len()), ..f }
 }
 
 /// The largest step between 32-bit numbers along each axis at some corners
 fn steps_at(corners: [V3; 3]) -> V3 {
     let far = v3(0.0, 0.0, 0.0)
-    for p in corners { far = coarser(far, v3(p.x.abs(), p.y.abs(), p.z.abs())) }
+    for p in corners { far = far.high(v3(p.x.abs(), p.y.abs(), p.z.abs())) }
     // a 32-bit number has 23 bits after the first
     far.times(1.0 / 8_388_608.0)
 }
 
-fn coarser(a: V3, b: V3) -> V3 { v3(a.x.max(b.x), a.y.max(b.y), a.z.max(b.z)) }
-
-/// The least depth along `n` that counts, times the length of `n`. `blur` is the rounding along each axis,
-/// and the three hardly ever add up in full
-fn least_depth(blur: V3, n: V3) -> f64 { (SPECK * n.len()).max(v3(blur.x * n.x, blur.y * n.y, blur.z * n.z).len()) }
-
-/// Whether two triangles in one plane face opposite ways and cover a common area
-fn lies_on(p: [V3; 3], q: [V3; 3], blur: V3) -> bool {
-    let n = p[1].minus(p[0]).cross(p[2].minus(p[0]))
-    let m = q[1].minus(q[0]).cross(q[2].minus(q[0]))
-    if n.dot(m) >= 0.0 { return false }
-    for c in q { if c.minus(p[0]).dot(n).abs() > least_depth(blur, n) { return false } }
-    reaches_inside(p, n, q, blur) && reaches_inside(q, m, p, blur)
-}
-
-/// Whether some corner of `q` is on the inner side of each edge of `p`. Two flat triangles that both do
-/// so to each other overlap
-fn reaches_inside(p: [V3; 3], n: V3, q: [V3; 3], blur: V3) -> bool {
-    for e in 0..3 {
-        let d = p[(e + 1) % 3].minus(p[e])
-        let inward = n.cross(d)
-        let most: f64 = 0.0
-        for c in q { most = most.max(c.minus(p[e]).dot(inward)) }
-        if most <= least_depth(blur, inward) { return false }
-    }
-    true
-}
-
-/// Whether an edge of `p` goes through the inside of `q`
-fn runs_through(p: [V3; 3], q: [V3; 3], blur: V3) -> bool {
-    let n = q[1].minus(q[0]).cross(q[2].minus(q[0]))
-    if n.dot(n) == 0.0 { return false }
-    let deep = least_depth(blur, n)
-    for k in 0..3 {
-        let a = p[k]
-        let b = p[(k + 1) % 3]
-        let da = a.minus(q[0]).dot(n)
-        let db = b.minus(q[0]).dot(n)
-        if !(da > deep && db < -deep || da < -deep && db > deep) { continue }
-        let x = a.plus(b.minus(a).times(da / (da - db)))
-        let inside = true
-        for e in 0..3 {
-            let inward = n.cross(q[(e + 1) % 3].minus(q[e]))
-            if x.minus(q[e]).dot(inward) <= least_depth(blur, inward) { inside = false }
-        }
-        if inside { return true }
-    }
-    false
-}

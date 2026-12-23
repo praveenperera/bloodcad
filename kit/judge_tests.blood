@@ -246,8 +246,10 @@ test "a ceiling without thickness is refused, and a thin one is not" {
             for t in 0..hollow.triangle_count() { for k in [2u64, 1, 0] { corners.push(hollow.corners()[3 * t + k] + cube.points().len()) } }
             let d = Design.new(Printer.unmeasured())
             let _ = d.part("box", cad.Mesh.new(points, corners)?.to_solid()?)?
-            let all = [c.clone() for c in checks_of(d)? if c.kind == .Crossing]
-            assert all.len() == 1 && (all[0].outcome == .Failed) == (top == 10.0) && all[0].text.contains("no thickness at (") == (top == 10.0)
+            let all = [c.clone() for c in checks_of(d)? if c.outcome == .Failed]
+            if top < 10.0 { assert all.is_empty(); continue }
+            // the file refuses it before anything else can look
+            assert all.len() == 1 && all[0].kind == .Closed && all[0].text.contains("A wall, a gap or an edge is too thin there")
         }
     }
 }
