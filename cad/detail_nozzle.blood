@@ -98,40 +98,45 @@ pub fn Nozzle.texture(n: Nozzle, texture: Texture, face: PrintedFace) -> Texture
 /// The highest of the heights within a radius in cells around each corner, or the lowest for a `sign` of -1
 ///
 /// Heights between the corners are blends, so the highest one lies on a corner or on the rim of the circle.
-/// The rim is looked at where it crosses the lines of the net, and at eight points when it lies within a cell
+/// The rim is looked at where it crosses the lines of the net, and at eight points when it lies within a cell.
+/// Where cells are narrower, the circle covers more of them
 fn TextureNet.outermost(t: TextureNet, radius: V2, sign: f64) -> TextureNet {
     let (columns, rows) = (t.columns(), t.up + 1)
-    // half the width of the circle on each line above its middle, and half its height on each line beside it
-    let (wide, tall) = (nozzle_chords(radius.y, radius.x, t.up), nozzle_chords(radius.x, radius.y, t.across))
-    let rim: Vec<V2> = []
-    for turn in 0..NOZZLE_CELLS {
-        let (s, c) = std.f64.sin_cos(std.f64.TAU * turn.to_f64() / NOZZLE_CELLS.to_f64())
-        rim.push(v2(c * radius.x, s * radius.y))
-    }
-    for (x, y) in [(1.0f64, 1.0f64), (-1.0, 1.0), (1.0, -1.0), (-1.0, -1.0)] {
-        for j in 1..wide.len() { rim.push(v2(x * wide[j], y * j.to_f64())) }
-        for i in 1..tall.len() { rim.push(v2(x * i.to_f64(), y * tall[i])) }
-    }
     let best: Vec<f64> = []
+    let lines: Vec<Vec<f64>> = [[sign * t.at(i, j) for i in 0..columns] for j in 0..rows]
     for j in 0..rows {
+        let reach = v2(radius.x / t.wide[j].max(JOIN), radius.y)
+        // half of the way around reaches all of a row
+        if t.closes { reach.x = reach.x.min(0.5 * t.across.to_f64() + 1.0) }
+        // half the width of the circle on each line above its middle, and half its height on each line beside it
+        let (wide, tall) = (nozzle_chords(reach.y, reach.x, t.up), nozzle_chords(reach.x, reach.y, t.across))
+        let rim: Vec<V2> = []
+        for turn in 0..NOZZLE_CELLS {
+            let (s, c) = std.f64.sin_cos(std.f64.TAU * turn.to_f64() / NOZZLE_CELLS.to_f64())
+            rim.push(v2(c * reach.x, s * reach.y))
+        }
+        for (x, y) in [(1.0f64, 1.0f64), (-1.0, 1.0), (1.0, -1.0), (-1.0, -1.0)] {
+            for k in 1..wide.len() { rim.push(v2(x * wide[k], y * k.to_f64())) }
+            for i in 1..tall.len() { rim.push(v2(x * i.to_f64(), y * tall[i])) }
+        }
+        let row: Vec<f64> = []
         for i in 0..columns {
             let most = std.f64.NEG_INFINITY
             for d in rim { most = most.max(sign * t.between(i.to_f64() + d.x, j.to_f64() + d.y)) }
-            best.push(most)
+            row.push(most)
         }
-    }
-    for from in 0..rows {
-        let row: Vec<f64> = [sign * t.at(i, from) for i in 0..columns]
         for d in 0..wide.len() {
-            let reached: Vec<u64> = []
-            if from + d < rows { reached.push(from + d) }
-            if d > 0 && from >= d { reached.push(from - d) }
-            if reached.is_empty() { continue }
-            let high = nozzle_highest(row, std.f64.floor(wide[d]).to_u64(), t.closes)
-            for j in reached { for i in 0..columns { best[j * columns + i] = best[j * columns + i].max(high[i]) } }
+            let from: Vec<u64> = []
+            if j + d < rows { from.push(j + d) }
+            if d > 0 && j >= d { from.push(j - d) }
+            for other in from {
+                let high = nozzle_highest(lines[other], std.f64.floor(wide[d]).to_u64(), t.closes)
+                for i in 0..columns { row[i] = row[i].max(high[i]) }
+            }
         }
+        for h in row { best.push(h) }
     }
-    TextureNet { heights: [sign * h for h in best], ..t }
+    TextureNet { across: t.across, up: t.up, closes: t.closes, heights: [sign * h for h in best], wide: t.wide.clone() }
 }
 
 /// Half the length of the chords of an ellipse at each whole step from its middle, for `most` steps or less
@@ -187,13 +192,17 @@ fn TextureNet.between(t: TextureNet, x: f64, y: f64) -> f64 {
     (t.at(a, b) * (1.0 - p) + t.at(a + 1, b) * p) * (1.0 - q) + (t.at(a, b + 1) * (1.0 - p) + t.at(a + 1, b + 1) * p) * q
 }
 
-/// How far the heights lie from their mean, as a standard deviation
+/// How far the heights lie from their mean, as a standard deviation over the surface
 fn TextureNet.spread(t: TextureNet) -> f64 {
-    let (sum, squares) = (0.0f64, 0.0f64)
-    let n = t.heights.len().to_f64()
-    for h in t.heights { sum += h / n }
-    for h in t.heights { squares += (h - sum) * (h - sum) / n }
-    squares.sqrt()
+    let (n, sum, squares) = (0.0f64, 0.0f64, 0.0f64)
+    let columns = t.columns()
+    for k in 0..t.heights.len() {
+        n += t.wide[k / columns]
+        sum += t.wide[k / columns] * t.heights[k]
+    }
+    let mean = sum / n
+    for k in 0..t.heights.len() { squares += t.wide[k / columns] * (t.heights[k] - mean) * (t.heights[k] - mean) }
+    (squares / n).sqrt()
 }
 
 /// Cells of the picture along one line of the nozzle

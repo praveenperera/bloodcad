@@ -194,12 +194,16 @@ let t = knob.raised_texture(map, side, .{ span: .Around(8), height: 12.0, relief
 // t.solid, t.cell, t.triangles, t.overhang
 ```
 
-- `.Width(20.0)` makes a patch on a flat, cylindrical or conical face. `.Around(8)` goes
-  around a cylinder with 8 copies, which fit if the left edge of the map fits its right edge.
+- `.Width(20.0)` makes a patch. `.Around(8)` goes around a cylinder, a cone, a ball or any
+  face that `revolve` makes, with 8 copies. They fit if the left edge of the map fits its
+  right edge.
+- `fade: 3.0` lets the relief run out over 3 mm from each edge.
 - `cell` is the resolution, 0.4 mm if you name none. Finer parts of the map are averaged, and
   `Texture.cell` tells the size that came out.
+- Cells join into larger triangles where they lie within the `tolerance` of them, 0.01 mm if
+  you name none. A tolerance of 0.03 mm makes a smaller file.
 - `most_triangles` limits the textured face, to 200,000 if you name none. A larger one is
-  refused as `TooFine`, so take larger cells.
+  refused as `TooFine`, so take a coarser tolerance or larger cells.
 - The whole texture stays at least 0.01 mm off the old surface, and a little more on a round
   one, so its lowest places are not flush with it. `Texture.margin` tells how far.
 - `read_height_map(png, .Brightness)` takes a picture in color by how bright it looks, and
@@ -208,6 +212,38 @@ let t = knob.raised_texture(map, side, .{ span: .Around(8), height: 12.0, relief
   higher where it is lighter, and shadows become dents.
 - Pictures are PNG files of up to 16 million pixels. Save a photo as PNG first. Transparent
   pixels are refused. Of 16 bits per color, and for how solid a pixel is, the upper 8 count.
+
+### A whole vase, ball or ring
+
+`whole_skin_at` lays a skin over a turned face from end to end, also over neighbors that
+join it without a corner. Its `length` is the height for a texture that covers all of it:
+
+```blood
+let side = cad.Path.start(cad.v2(0.0, 0.0))?
+side.line_to(cad.v2(20.0, 0.0))?
+side.cubic_to(cad.v2(24.0, 14.0), cad.v2(30.0, 22.0), cad.v2(30.0, 40.0))?
+side.cubic_to(cad.v2(30.0, 62.0), cad.v2(18.0, 66.0), cad.v2(18.0, 84.0))?
+side.line_to(cad.v2(18.0, 100.0))?
+side.line_to(cad.v2(0.0, 100.0))?
+let vase = cad.revolve(cad.Profile.new(side.close()?)?)?
+let all = vase.whole_skin_at(cad.v3(0.0, -18.0, 92.0), cad.Z_AXIS)?
+// open ends cut through the rims, so no edge of the old side is left there
+let relief = vase.engraved_texture(waves, all.skin, .{
+    span: .Around(6), height: all.length, relief: 1.2, low: .Open, high: .Open
+})?
+let (least, largest) = (relief.least_cell(), relief.largest_cell())   // 0.24 and 0.4 mm wide
+```
+
+- Along the side the map is true to its size. Around the axis it is as wide as the face there:
+  `least_cell` and `largest_cell` tell how much, and `Texture.scale` says the same as factors.
+  No cell gets larger than `cell`.
+- A ball or a dome closes at its top. All of the map becomes one height there.
+- A ring closes both ways, so the top edge of the map has to fit its bottom edge as well.
+- A raised texture cannot have `.Open` ends. Leave some space to the end of the part.
+- `TooDeep(place)` tells where the relief is deeper than the surface is round, so that it
+  would fold into itself.
+- A patch on a ball shrinks away from its place, as a drawing does. One on a cone or a cylinder
+  is true to its size everywhere.
 
 ## What a nozzle can print
 
@@ -248,15 +284,15 @@ Errors about a drawing carry the place on the part where it does not fit, in mm.
 | --- | --- |
 | `OverlapsItself(place)` | The drawing is longer than one turn. `Skin.turn_length` tells how long that is |
 | `AreasMeet(place)` | Two areas overlap, or meet when they bend |
-| `TooDeep(place)` | The detail reaches the axis or the center of the part. For `pierced`, there is material as far as the axis |
+| `TooDeep(place)` | The detail reaches the axis or the center of the part, or folds into itself over a sharp bend. For `pierced`, there is material as far as the axis |
 | `ThroughWall` | The cut is as deep as the `wall` that you named, or deeper |
 | `OffFace(place)` | The drawing runs over an edge, a hole or under a step, or the cut comes out on the other side. In a coarse hole, also a height that stays below the facets |
 | `Blocked(place)` | More material lies over the place, or close behind the wall of a hole, and the cut would hit it |
 | `TooSteep(place)` | The surface leans too much for a projection, or a drawing goes too far around a ball, or to a place on a turned face that is 1.25 times wider or narrower |
-| `CannotUnroll` | A free shape. Project instead. Also a texture or an unrolled edge of a ball or a bulging face |
+| `CannotUnroll` | A free shape. Project instead. Also an unrolled edge of a ball or a bulging face |
 | `AcrossCut` | The edge of a face winds back and forth across the line where it is cut open. Another place moves that line |
-| `CannotClose` | A grip on a flat face, or a texture around a cone |
-| `BadTexture` | A height map with uneven rows or numbers outside 0 to 1, or a texture without a size |
+| `CannotClose` | A grip, a texture around, or `whole_skin_at` on a flat face |
+| `BadTexture` | A height map with uneven rows or numbers outside 0 to 1, or a texture without a size or with a `fade` over more than half of it |
 | `BadPitch`, `BadBand`, `BadLean` | Fewer than 6 grooves, run-outs longer than the band, or a lean outside 5 to 85 degrees |
 | `NoFace`, `NoDirection` | The place is not on one face, or "up" points out of it |
 

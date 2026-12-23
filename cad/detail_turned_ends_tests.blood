@@ -99,7 +99,7 @@ test "a drawing and a grip go from a cylinder on to its smooth neighbor" {
     // within the neck nothing changes
     let short = bottle.raised([detail_block(2.0, 3.0)?], on, 0.5)?
     assert short.surface(END_FACE.behind(bottle)) is .Some(.Cylinder { radius, .. }) && near(radius, 12.5, 1e-9)
-    // a texture needs the cylinder alone, and an open end goes straight out of the part
+    // an open end goes straight out of the part
     assert bottle.gripped(on, .{ pattern: .Straight, length: 17.0, depth: 0.6, low: .RunOut(1.0), high: .Open })?.solid.volume() < bottle.volume()
 }
 

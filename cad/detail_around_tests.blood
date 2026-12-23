@@ -1,0 +1,263 @@
+namespace cad
+
+/// Bumps, `across` side by side and `up` on top of each other, which fit themselves on all edges
+fn around_bumps(across: u64, up: u64) -> HeightMap fails { DetailError } {
+    texture_map(24 * across, 24 * up) { x, y => around_bump(across.to_f64() * x, up.to_f64() * y) }?
+}
+
+fn around_bump(x: f64, y: f64) -> f64 {
+    0.5 + 0.25 * std.f64.cos(std.f64.TAU * x) + 0.25 * std.f64.cos(std.f64.TAU * y)
+}
+
+/// A curve around an axis for the integrals, by the way from its middle
+@derive(Copy) enum AroundCurve {
+    /// A circle at a distance from the axis, from its place farthest out on
+    Arc { ring: f64, tube: f64 }
+    /// A straight line that comes closer to the axis by the sine of its lean
+    Slope { radius: f64, sine: f64, cosine: f64 }
+}
+
+/// The distance from the axis, how fast that grows with the height, and the bend of the curve
+fn AroundCurve.at(c: AroundCurve, way: f64) -> (f64, f64, f64) {
+    match c {
+        .Arc { ring, tube } => (ring + tube * std.f64.cos(way / tube), std.f64.cos(way / tube), 1.0 / tube)
+        .Slope { radius, sine, cosine } => (radius - way * sine, cosine, 0.0)
+    }
+}
+
+/// The space between a surface and a map over it, from -`half` to `half` along the curve
+///
+/// Over a point of the surface, a piece at a height has grown by both of its bends
+fn AroundCurve.space(c: AroundCurve, half: f64, height: |f64, f64| -> f64) -> f64 {
+    let (rows, columns) = (400u64, 100u64)
+    let sum: f64 = 0.0
+    for j in 0..rows {
+        let v = (j.to_f64() + 0.5) / rows.to_f64()
+        let (r, grows, bend) = c.at(half * (2.0 * v - 1.0))
+        for i in 0..columns {
+            let h = height((i.to_f64() + 0.5) / columns.to_f64(), v)
+            // (r + grows t) (1 + bend t), summed up over t
+            sum += r * h + (grows + r * bend) * h * h / 2.0 + grows * bend * h * h * h / 3.0
+        }
+    }
+    sum * std.f64.TAU * 2.0 * half / (rows * columns).to_f64()
+}
+
+/// Raises and engraves bumps around a part, and compares the space with the integral. Less than all of the surface is
+/// textured where `ends` are left free
+fn around_fits(part: Solid, at: V3, curve: AroundCurve, bumps: (u64, u64), ends: f64) -> bool fails { DetailError, ShapeError } {
+    let on = part.whole_skin_at(at, Z_AXIS)?
+    let map = around_bumps(1, bumps.1)?
+    let height = on.length - 2.0 * ends
+    let good = true
+    for up in [true, false] {
+        let o = TextureOptions { span: .Around(bumps.0), height, relief: 0.8, cell: 0.5, tolerance: Tolerance.new(0.01, 8.0)? }
+        let t = if up { part.raised_texture(map, on.skin, o)? } else { part.engraved_texture(map, on.skin, o)? }
+        good = good && sound(t.solid) && !t.solid.is_tangled() && t.solid.shell_count() == 1 && t.solid.euler() == part.euler()
+        let wanted = curve.space(0.5 * height) { x, y =>
+            let h = around_bump(bumps.0.to_f64() * x, bumps.1.to_f64() * y)
+            if up { t.margin + h * (0.8 - t.margin) } else { h * (0.8 - t.margin) - 0.8 }
+        }
+        // the facets of the part and of the texture are off by a chord each, and averages take a little off the peaks
+        let area = part.area()
+        good = good && near(t.solid.volume() - part.volume(), wanted, 0.015 * area)
+        good = good && t.cell.x <= 0.5 && t.cell.y <= 0.5 && t.largest_cell().x <= 0.5 + 1e-9 && t.triangles <= 200_000
+    }
+    good
+}
+
+test "a texture covers a whole ball, ring, barrel and cone without a seam" {
+    assert around_fits(sphere(12.0)?, v3(0.0, -12.0, 0.0), .Arc { ring: 0.0, tube: 12.0 }, (12, 6), 0.0)?
+    assert around_fits(torus(15.0, 6.0)?, v3(0.0, -21.0, 0.0), .Arc { ring: 15.0, tube: 6.0 }, (16, 6), 0.0)?
+    assert around_fits(turned_barrel(v2(-6.0, 0.0), 20.0, -10.0, 10.0)?, v3(0.0, -14.0, 0.0), .Arc { ring: -6.0, tube: 20.0 }, (12, 3), 1.5)?
+    let lean = std.f64.hypot(8.0, 20.0)
+    assert around_fits(cone(16.0, 8.0, 20.0)?, v3(0.0, -12.0, 10.0), .Slope { radius: 12.0, sine: 8.0 / lean, cosine: 20.0 / lean }, (12, 3), 1.5)?
+}
+
+test "the largest and the least cell tell how a ring stretches a map" {
+    let ring = torus(20.0, 7.0)?
+    let on = ring.whole_skin_at(v3(0.0, -27.0, 0.0), Z_AXIS)?
+    assert near(on.length, std.f64.TAU * 7.0, 1e-9)
+    let t = ring.raised_texture(around_bumps(1, 2)?, on.skin, .{ span: .Around(8), height: on.length, relief: 0.5, cell: 0.8 })?
+    assert t.scale is .Around { least, largest } && near(least, 13.0 / 27.0, 1e-6) && near(largest, 1.0, 1e-9)
+    assert near(t.least_cell().x, t.cell.x * 13.0 / 27.0, 1e-6) && t.least_cell().y == t.cell.y && near(t.largest_cell().x, t.cell.x, 1e-9)
+    // from a place on the inside, the cells there are as fine as those outside
+    let inside = ring.whole_skin_at(v3(0.0, -13.0, 0.0), Z_AXIS)?
+    let other = ring.raised_texture(around_bumps(1, 2)?, inside.skin, .{ span: .Around(8), height: on.length, relief: 0.5, cell: 0.8 })?
+    assert near(other.largest_cell().x, t.largest_cell().x, 1e-6) && near(other.solid.volume(), t.solid.volume(), 0.02 * ring.area())
+    // a ball gets closer to its axis until nothing is left
+    let ball = sphere(10.0)?
+    let whole = ball.whole_skin_at(v3(0.0, -10.0, 0.0), Z_AXIS)?
+    assert near(whole.length, 10.0 * std.f64.PI, 1e-9)
+    assert ball.raised_texture(around_bumps(1, 2)?, whole.skin, .{ span: .Around(4), height: whole.length })?.least_cell().x < 1e-9
+}
+
+test "each point of a texture on a ball has the height of its map" {
+    let ball = sphere(15.0)?
+    let on = ball.whole_skin_at(v3(0.0, -15.0, 0.0), Z_AXIS)?
+    // a ramp from the south pole to the north pole
+    let map = texture_map(4, 200) { _, y => 1.0 - y }?
+    for up in [true, false] {
+        let o = TextureOptions { span: .Around(1), height: on.length, relief: 2.0 }
+        let t = if up { ball.raised_texture(map, on.skin, o)? } else { ball.engraved_texture(map, on.skin, o)? }
+        let face = (if up { END_FACE } else { START_FACE }).behind(ball)
+        let looked: u64 = 0
+        for k in 0..t.solid.triangle_count() {
+            if t.solid.faces.of[k] != face { continue }
+            for p in [t.solid.corner(3 * k), triangle_middle(t.solid.triangle(k))] {
+                let share = 0.5 + std.f64.asin(p.z / p.len()) / std.f64.PI
+                // the first and the last of 200 numbers stay flat for half of their width
+                let level = std.f64.clamp((200.0 * share - 0.5) / 199.0, 0.0, 1.0)
+                let wanted = if up { t.margin + level * (2.0 - t.margin) } else { level * (2.0 - t.margin) - 2.0 }
+                assert near(p.len() - 15.0, wanted, 0.014)
+                looked += 1
+            }
+        }
+        assert looked > 1000
+    }
+}
+
+test "a texture goes over the smooth neighbors of a bottle and out at its ends" {
+    let bottle = turned_bottle()?
+    let on = bottle.whole_skin_at(v3(0.0, -12.0, 15.0), Z_AXIS)?
+    let deep = texture_map(2, 2) { _, _ => 0.0 }?
+    let t = bottle.engraved_texture(deep, on.skin, .{ span: .Around(1), height: on.length, relief: 1.5, low: .Open, high: .Open })?
+    assert sound(t.solid) && t.solid.euler() == 2 && near(t.solid.bounds().high.z, 20.0, 1e-9) && near(t.solid.bounds().high.x, 10.5, 0.01)
+    // every point lies 1.5 mm below the old side. Close to the ends those are nearer
+    let looked: u64 = 0
+    for p in detail_corners(t.solid, START_FACE.behind(bottle)) {
+        if p.z < 1.6 || p.z > 18.4 || looked > 500 { continue }
+        looked += 1
+        let gap = std.f64.INFINITY
+        for k in 0..bottle.triangle_count() { gap = gap.min(point_gap2(p, bottle.corner(3 * k), bottle.corner(3 * k + 1), bottle.corner(3 * k + 2))) }
+        assert near(gap.sqrt(), 1.5, 0.012)
+    }
+    assert looked > 100
+    // raised, a texture has to end before the part does
+    assert around_error(bottle, on.skin, .{ span: .Around(1), height: on.length, low: .Open }, true)? == "OffFace"
+    // an open end in the middle of the side leaves a step, which is not what was asked for
+    assert around_error(bottle, on.skin, .{ span: .Around(1), height: 10.0, low: .Open }, false)? == "OffFace"
+    assert around_error(bottle, on.skin, .{ span: .Around(1), height: 10.0 }, false)? == "fine"
+}
+
+test "a patch of texture runs out to the surface" {
+    let part = turned_barrel(v2(-6.0, 0.0), 26.0, -22.0, 22.0)?
+    let high = texture_map(2, 2) { _, _ => 1.0 }?
+    for up in [Z_AXIS, Direction.new(v3(1.0, 0.0, 1.0))?] {
+        let on = part.skin_at(v3(0.0, -20.0, 0.0), up)?
+        let o = TextureOptions { span: .Width(12.0), height: 12.0, relief: 1.0, fade: 3.0 }
+        let t = part.raised_texture(high, on, o)?
+        assert sound(t.solid) && !t.solid.is_tangled() && t.solid.euler() == part.euler()
+        // a pyramid without its top: 144 mm2 below, 36 mm2 above
+        let rise = 1.0 - t.margin
+        assert near(t.solid.volume() - part.volume(), 144.0 * t.margin + rise * (144.0 + 36.0 + 72.0) / 3.0, 144.0 * 0.03)
+        for p in detail_corners(t.solid, END_FACE.behind(part)) {
+            let (x, y) = (p.x * up.v.z - p.z * up.v.x, p.z)
+            // both sides of an upright patch end at the margin
+            if up.v.x == 0.0 && near(std.f64.asin(y / (y * y + (detail_radius(p) + 6.0) * (detail_radius(p) + 6.0)).sqrt()) * 26.0, 6.0, 1e-6) {
+                assert near(std.f64.hypot(detail_radius(p) + 6.0, p.z), 26.0 + t.margin, 1e-9)
+            }
+            assert x.abs() < 20.0
+        }
+    }
+}
+
+fn around_error(s: Solid, on: Skin, o: TextureOptions, up: bool) -> str fails { DetailError, ShapeError } {
+    texture_error(s, texture_map(4, 4) { _, _ => 0.5 }?, on, o, up)?
+}
+
+test "a texture that folds or leaves its face is refused with the place" {
+    let ring = torus(20.0, 7.0)?
+    let on = ring.whole_skin_at(v3(0.0, -27.0, 0.0), Z_AXIS)?
+    let good = TextureOptions { span: .Around(8), height: on.length, cell: 1.0 }
+    assert around_error(ring, on.skin, good, true)? == "fine"
+    // deeper than the middle of the tube, over the axis, and longer than once around
+    assert around_error(ring, on.skin, .{ relief: 7.1, ..good }, false)? == "TooDeep"
+    assert around_error(ring, on.skin, .{ relief: 13.1, ..good }, true)? == "TooDeep"
+    assert around_error(ring, on.skin, .{ height: on.length + 0.1, ..good }, true)? == "OverlapsItself"
+    // on the inside of the ring, the axis is what is too close
+    let place = try {
+        ring.raised_texture(around_bumps(1, 1)?, on.skin, .{ relief: 13.1, ..good })?
+        ORIGIN
+    } catch { DetailError.TooDeep(p) => p, _ => ? }
+    assert near(detail_radius(place), 13.0, 0.3)
+    // a waist with a bend of 5 mm folds when 6 mm stand on it
+    let side = Path.start(v2(0.0, 0.0))?
+    side.line_to(v2(20.0, 0.0))?
+    side.arc_through(v2(15.0, 5.0), v2(20.0, 10.0))?
+    side.line_to(v2(0.0, 10.0))?
+    let waist = revolve(Profile.new((move side).close()?)?)?
+    let inner = waist.skin_at(v3(0.0, -15.0, 5.0), Z_AXIS)?
+    let patch = TextureOptions { span: .Width(5.0), height: 5.0, relief: 4.0 }
+    assert around_error(waist, inner, patch, true)? == "fine" && around_error(waist, inner, .{ relief: 5.1, ..patch }, true)? == "TooDeep"
+    assert around_error(waist, inner, .{ span: .Around(3), relief: 5.1, ..patch }, true)? == "TooDeep"
+    let plate = box(10.0, 10.0, 2.0)?
+    let flat = try { plate.whole_skin_at(v3(5.0, 5.0, 2.0), Y_AXIS)?; false } catch { DetailError.CannotClose => true, _ => ? }
+    assert flat
+}
+
+test "a hole gets a texture from end to end, also upside down" {
+    let part = cut(cylinder(20.0, 20.0)?, turned_barrel(v2(-6.0, 0.0), 20.0, -45.0, 45.0)?.moved(Affine.shift(v3(0.0, 0.0, 10.0)))?)?
+    let map = texture_map(24, 48) { x, y => 0.5 * around_bump(x, 2.0 * y) + 0.5 * y }?
+    let volumes: Vec<f64> = []
+    for up in [Z_AXIS, Z_AXIS.reversed()] {
+        let on = part.whole_skin_at(v3(0.0, -14.0, 10.0), up)?
+        let t = part.engraved_texture(map, on.skin, .{ span: .Around(10), height: on.length, relief: 0.9, low: .Open, high: .Open })?
+        assert sound(t.solid) && !t.solid.is_tangled() && t.solid.shell_count() == part.shell_count() && t.solid.euler() == part.euler()
+        volumes.push(part.volume() - t.solid.volume())
+    }
+    // the ramp is the same from both ends of a barrel that is even
+    assert volumes[0] > 100.0 && near(volumes[0], volumes[1], 0.5)
+}
+
+test "cells join where the map is flat and stay where it is not" {
+    let part = box(60.0, 60.0, 5.0)?
+    let top = part.skin_at(v3(30.0, 30.0, 5.0), Y_AXIS)?
+    let o = TextureOptions { span: .Width(48.0), height: 48.0, relief: 1.0 }
+    let t = part.raised_texture(texture_map(120, 120) { x, y => if std.f64.hypot(x - 0.3, y - 0.3) < 0.1 { 1.0 } else { 0.0 } }?, top, o)?
+    // all cells would be 28,800 triangles
+    assert t.triangles < 2_500 && t.triangles > 300
+    // a disk of 4.8 mm, and the margin everywhere else
+    assert near(t.solid.volume() - part.volume(), 48.0 * 48.0 * 0.01 + std.f64.PI * 4.8 * 4.8 * 0.99, 1.0)
+    // a coarser tolerance needs less
+    let dots = texture_map(120, 120) { x, y => around_bump(6.0 * x, 6.0 * y) }?
+    let (fine, coarse) = (part.raised_texture(dots, top, o)?, part.raised_texture(dots, top, .{ tolerance: Tolerance.new(0.05, 8.0)?, ..o })?)
+    assert 2 * coarse.triangles < fine.triangles && near(coarse.solid.volume(), fine.solid.volume(), 48.0 * 48.0 * 0.01)
+}
+
+test "joined cells stay within the chord of all their points" {
+    for (across, up, closes, chord) in [(37u64, 22u64, false, 0.2f64), (40, 16, true, 0.35), (5, 64, false, 0.1), (32, 32, true, 0.0)] {
+        // slopes with steps in them, on a flat sheet
+        let points: Vec<V3> = []
+        for j in 0..(up + 1) {
+            for i in 0..(across + 1) {
+                let k = if closes { i % across } else { i }
+                let step = if (k / 7 + j / 5) % 3 == 0 { 1.0 } else { 0.0 }
+                points.push(v3(i.to_f64(), j.to_f64(), 0.4 * std.f64.sin(0.2 * std.f64.TAU * k.to_f64() / 8.0) + step + if k % 11 == 0 { 0.3 * std.f64.sin(12.9 * k.to_f64() + 78.2 * j.to_f64()) } else { 0.0 }))
+            }
+        }
+        let sheet = NetSheet { across, up, closes, closes_up: false, tips: (false, false), points, rising: Vec.filled(across * up, true) }
+        let most: u64 = 16
+        let kept: Vec<bool> = Vec.filled(sheet.points.len(), false)
+        sheet.sift(most, .Some(NetLimits { chord, slide: 0.25, most }), mut kept)
+        let all = sheet.triangles(most, kept)
+        assert all.len() < 2 * across * up
+        // the triangles cover each corner, and lie as close to it as they should
+        let area: f64 = 0.0
+        for t in all {
+            let c = [sheet.points[sheet.index(t[0])], sheet.points[sheet.index(t[1])], sheet.points[sheet.index(t[2])]]
+            let normal = c[1].minus(c[0]).cross(c[2].minus(c[0]))
+            assert normal.z > 0.0
+            area += normal.z / 2.0
+            for p in sheet.points {
+                let inside = true
+                for k in 0..3 {
+                    let (a, b) = (c[k], c[(k + 1) % 3])
+                    if (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x) < -1e-9 { inside = false }
+                }
+                if inside { assert p.minus(c[0]).dot(normal.unit()).abs() <= chord + 1e-9 }
+            }
+        }
+        assert near(area, (across * up).to_f64(), 1e-9)
+    }
+}

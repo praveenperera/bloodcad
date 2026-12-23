@@ -110,6 +110,34 @@ test "a name and a grip follow a vase" {
     }
 }
 
+test "waves cover a vase from its foot to its rim" {
+    let rows: Vec<Vec<f64>> = []
+    for r in 0..12 {
+        let (up, _) = cad.sin_cos_degrees(30.0 * r.to_f64())
+        let row: Vec<f64> = []
+        for c in 0..12 { row.push(up + cad.sin_cos_degrees(30.0 * c.to_f64()).0) }
+        rows.push(row)
+    }
+    let waves = cad.HeightMap.stretched(rows)?
+    let side = cad.Path.start(cad.v2(0.0, 0.0))?
+    side.line_to(cad.v2(20.0, 0.0))?
+    side.cubic_to(cad.v2(24.0, 14.0), cad.v2(30.0, 22.0), cad.v2(30.0, 40.0))?
+    side.cubic_to(cad.v2(30.0, 62.0), cad.v2(18.0, 66.0), cad.v2(18.0, 84.0))?
+    side.line_to(cad.v2(18.0, 100.0))?
+    side.line_to(cad.v2(0.0, 100.0))?
+    let vase = cad.revolve(cad.Profile.new(side.close()?)?)?
+    let all = vase.whole_skin_at(cad.v3(0.0, -18.0, 92.0), cad.Z_AXIS)?
+    // open ends cut through the rims, so no edge of the old side is left there
+    let relief = vase.engraved_texture(waves, all.skin, .{
+        span: .Around(6), height: all.length, relief: 1.2, low: .Open, high: .Open
+    })?
+    let (least, largest) = (relief.least_cell(), relief.largest_cell())   // 0.24 and 0.4 mm wide
+    assert (least.x - 0.24).abs() < 0.005 && (largest.x - 0.4).abs() < 0.005
+    // half of the relief on average, over 100 mm of a side with 25 mm of radius
+    let taken = vase.volume() - relief.solid.volume()
+    assert taken > 0.4 * 1.2 * 15000.0 && taken < 0.6 * 1.2 * 19000.0 && relief.solid.euler() == 2
+}
+
 test "a star goes on a ball" {
     let ball = cad.sphere(20.0)?
     let top = ball.skin_at(cad.v3(0.0, 0.0, 20.0), cad.Y_AXIS)?
