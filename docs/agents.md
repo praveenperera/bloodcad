@@ -125,7 +125,8 @@ other. The first build takes about 10 seconds, and `blood test` with a model abo
    at a time. It is then clear which one a refusal is about.
 5. **Compare the numbers.** `check` prints the size, the volume and the thinnest wall of
    each part. Work out all three by hand, at least roughly. A volume that is off by the
-   size of a hole means that the hole is missing. A test at the end of `main.blood` keeps
+   size of a hole means that the hole is missing. A circle of 90 mm may show as 89.9956 mm
+   and sit 0.002 mm off center, since its flat pieces miss the outermost points. A test at the end of `main.blood` keeps
    what matters. `made.solid("stand")?` is a whole part to measure:
 
    ```blood
@@ -213,6 +214,8 @@ fn soft_box() -> cad.Solid fails { kit.Error, cad.ShapeError, cad.FeatureError }
 
 - `blood lint` advises against `@derive(Copy)` on a `Sizes` larger than 64 bytes, about 8 numbers. Remove it
   there. The rest of the program stays as it is.
+- Many holes, as in a grille, go into one drawing that is cut once. A loop of cuts gets slow:
+  [recipes.md](recipes.md#many-holes-at-once).
 - Letters, logos and parts from a file: `read` asks for the file with `d.file(path)`, and `build` gets
   its bytes. `models/nameplate/` is a whole model that puts any text on a plate, raised or engraved:
   [models.md](models.md#files-that-a-model-needs).
@@ -268,6 +271,7 @@ A refused step or a failed check writes no file. Do not work around it by droppi
 | `All dimensions have their defaults, so the model is wrong`, `It fails with all dimensions at their defaults too` | The step fails for every size, and the message cannot say which step. Take features out until it passes, or name the steps, as `soft_box` does above |
 | `Degenerate` | A size is zero or negative, often a difference such as `width - 2.0 * wall` |
 | `SelfCrossing`, `BadInset` | An outline crosses itself, or a radius or inset is larger than the shape allows |
+| `TooFine` | Too many points in one shape. A drawing with hundreds of round holes needs holes with fewer sides: [recipes.md](recipes.md#many-holes-at-once) |
 | `CrossesAxis` | The profile of `revolve` reaches below x = 0, where x is the radius: [recipes.md](recipes.md#a-round-part) |
 | `Mismatch`, `Folded` | The sections of a loft differ in their number of edges, or are out of order. `loft_shaped` joins outlines with different edges |
 | `EdgeTooLarge` | The bevel of `extrude_beveled` does not fit the height |
@@ -289,7 +293,7 @@ A refused step or a failed check writes no file. Do not work around it by droppi
 | `propagate it with expr? (adding fails { cad.X } to the signature)` | Add `cad.X` after `fails`, also in `build` |
 | `this call needs kit.Builder` | Name your layer beside `std.tasks.PoolTasks`: `provide { std.tasks.PoolTasks, Build }` |
 | `rejected type_mismatch: build` | `build` takes `chosen: kit.Chosen, printer: kit.Printer`, and after its `fails` stand only errors that `blood show kit.Builder` lists |
-| `untyped_literal: the float literal has no type` | In a list of numbers, the first one needs its type: `[(-0.5f64, 1.0f64), (0.5, 2.0)]`, `[0.0f64, 10.0]` |
+| `untyped_literal: the float literal has no type` | A bare number needs its type: `let width = 0.0f64`. In a list, the first one is enough: `[(-0.5f64, 1.0f64), (0.5, 2.0)]`, `[0.0f64, 10.0]` |
 | `a place this arm binds is used as a value but never raised` | `catch { e => ... }` works only when the step fails with one type of error. See `soft_box` above |
 
 `blood show cad.ShapeError` explains the rest. To find a fault that has a place, mark

@@ -149,6 +149,8 @@ take `.{ at: ... }` for their center.
 | `map.vector(v)`, `map.point(p)` | A direction, or a point, after the turn or move |
 | `cad.sin_cos_degrees(degrees)` | The pair `(sine, cosine)` |
 
+Many holes go into one drawing that is cut once, which is much faster: [recipes.md](recipes.md#many-holes-at-once).
+
 [mechanisms.md](mechanisms.md) describes gears, and mates that place one part against another, and
 [features.md](features.md) describes shells, rounds, threads, sweeps and patterns. Everything else is in
 this list. Make it before you write a model, since it needs a workspace without errors:
