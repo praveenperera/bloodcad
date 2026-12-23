@@ -21,6 +21,11 @@ fn drawing_cases(mut r: Report) {
     r.case("maps", try flat_maps())
     r.case("nested-loops", try flat_nested_loops())
     r.case("measures", try flat_measures())
+    r.case("svg-path", try flat_svg_path())
+    r.case("points-along", try flat_points_along())
+    r.case("as-arcs", try flat_as_arcs())
+    r.case("loops-meet", try flat_loops_meet())
+    r.case("directions", try flat_directions())
 }
 
 fn flat_circle_at(r: f64, x: f64, y: f64) -> cad.Drawing fails { Refused } {
@@ -90,4 +95,43 @@ fn flat_measures() -> Found fails { Refused } {
     Found.new().value("box", .Bounds([b.low().x, b.low().y, 0.0, b.high().x, b.high().y, 0.0]))
         .value("width", .Length(b.width())).value("height", .Length(b.height()))
         .value("inside", .Flag(d.side_of(flat_at(9.5, 2.5)) == .Inside)).value("outside", .Flag(d.side_of(flat_at(5.0, 5.0)) == .Inside))
+}
+
+/// A closed path with every kind of curve
+fn flat_every_kind() -> cad.Drawing fails { Refused } {
+    let p = flat_pen(0.0, 0.0)?
+    need(try p.line_to(flat_at(5.0, 0.0)))?
+    need(try p.arc_through(flat_at(6.5, 1.0), flat_at(6.0, 3.0)))?
+    need(try p.ellipse_to(flat_at(2.0, 5.0), 3.0, 2.0, .{ rotation: 30.0, counterclockwise: true }))?
+    need(try p.cubic_to(flat_at(1.0, 6.0), flat_at(-2.0, 4.0), flat_at(0.0, 2.0)))?
+    need(try need(try cad.Path.close(move p))?.drawing())?
+}
+fn flat_svg_path() -> Found fails { Refused } {
+    // brepjs reads the text back and builds a slab from it
+    let bytes: Vec<u8> = []
+    bytes.push_str(flat_every_kind()?.svg_path())
+    flat(flat_every_kind()?)?.file("outline.txt", bytes)
+}
+fn flat_points_along() -> Found fails { Refused } {
+    let points = need(try flat_every_kind()?.loops()[0].points(need(try cad.Tolerance.new(0.005, 5.0))?))?
+    let part = need(try need(try need(try cad.Loop.polygon(points))?.drawing())?.extrude(2.0))?
+    Found.new().part("part", part)?
+}
+fn flat_as_arcs() -> Found fails { Refused } {
+    let d = need(try need(try cad.Loop.ellipse(5.0, 3.0))?.drawing())?
+    Found.new().part("part", need(try need(try d.as_arcs(0.002))?.extrude(2.0))?)?
+}
+fn flat_loops_meet() -> Found fails { Refused } {
+    let f = Found.new()
+    for (name, r) in [("inside", 1.4f64), ("touching", 1.5), ("across", 1.6), ("around", 3.0)] {
+        f = (move f).value(name, .Flag(need(try cad.Loop.rectangle(4.0, 3.0))?.meets(need(try cad.Loop.circle(r))?)))
+    }
+    f
+}
+fn flat_directions() -> Found fails { Refused } {
+    let left = flat_pen(0.0, 0.0)?
+    for (x, y) in [(3.0f64, 0.0f64), (3.0, 2.0), (1.0, 4.0)] { need(try left.line(x, y))? }
+    let right = flat_pen(0.0, 0.0)?
+    need(try right.arc_through(flat_at(1.0, 1.0), flat_at(3.0, 0.0)))?
+    Found.new().value("left", .Flag(left.is_counterclockwise())).value("right", .Flag(right.is_counterclockwise()))
 }

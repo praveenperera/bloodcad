@@ -1,12 +1,12 @@
 import {
   box, circle, cut, ellipseArc, bezier, draw, drawCircle, drawEllipse, drawParametricFunction, drawPointsInterpolation, drawPolysides, drawRectangle, drawRoundedRectangle,
-  drawingChamfer, drawingFillet, helix, line, tangentArc, threePointArc, curveLength, curvePointAt, curveTangentAt, curveStartPoint, curveEndPoint,
-  getBounds, measureDistance, measureVolume, polysideInnerRadius, sketchExtrude, sketchLoft, sketchRevolve, drawingToSketchOnPlane, unwrap, vertex, type Drawing,
+  drawingChamfer, drawingFillet, helix, extrude, face, faceFinder, importSVGPathD, line, tangentArc, threePointArc, curveLength, curvePointAt, curveTangentAt, curveStartPoint, curveEndPoint,
+  getBounds, measureDistance, measureVolume, polysideInnerRadius, sketchExtrude, sketchFaceOffset, sketchLoft, sketchRevolve, drawingToSketchOnPlane, unwrap, vertex, wireLoop, type Drawing,
 } from "brepjs/quick";
 import {
   arc2d, bezier2d, boundsCurve2d, distanceBetweenCurves2d, evaluateCurve2d, intersectCurves2d, projectPointOnCurve2d, splitCurve2d, tangentCurve2d,
 } from "brepjs/2d";
-import { angle, area, bounds, count, distance, flag, length, point } from "../measure.ts";
+import { angle, area, bounds, count, difference, distance, flag, length, point } from "../measure.ts";
 import { builds, refuses, refusesAlone, single, type Cases } from "../harness.ts";
 
 const slab = (make: () => Drawing) => () => sketchExtrude(drawingToSketchOnPlane(make(), "XY") as any, 2);
@@ -17,6 +17,9 @@ const flat = (make: () => Drawing) => () => {
 };
 const at = (w: number, h: number, x: number, y: number) => drawRectangle(w, h).translate(x, y);
 const round = (r: number, x: number, y: number) => drawCircle(r).translate(x, y);
+/** A closed path with every kind of curve */
+const everyKind = () => draw([0, 0]).lineTo([5, 0]).threePointsArcTo([6, 3], [6.5, 1]).ellipseTo([2, 5], 3, 2, 30, false, true)
+  .cubicBezierCurveTo([0, 2], [1, 6], [-2, 4]).close();
 /** An L whose corners have different angles */
 const bent = () => draw([0, 0]).lineTo([9, 0]).lineTo([8, 3]).lineTo([3, 4]).lineTo([2, 8]).lineTo([-1, 7]).close();
 const two = () => at(6, 3, 6, 3.5), one = () => bent().fuse(round(2, 8, 2));
@@ -158,4 +161,51 @@ export default {
   "base-box": single(() => sketchExtrude(on(at(6, 4, 0, 0), "XY"), 5)),
   "punch": single(punched(4)),
   "punch-blind": single(punched(1.5)),
+  "svg-path": builds(() => {
+    const made = flat(everyKind)();
+    return { ...made, files: { "outline.txt": (bytes: Buffer) => {
+      // the class behind Drawing has no public name for its constructor
+      const read = new (everyKind().constructor as any)(unwrap(importSVGPathD(bytes.toString())));
+      const wrong = difference(area(unwrap(measureVolume(slab(() => read)())) / 2), made.values.area, { Area: 2e-5 });
+      return wrong ? [`the area of the outline ${wrong}`] : [];
+    } } };
+  }),
+  "points-along": single(slab(everyKind)),
+  "as-arcs": single(slab(() => drawEllipse(5, 3))),
+  "loops-meet": builds(() => {
+    const plate = drawRectangle(4, 3).blueprint, meets = (r: number) => flag(plate.intersects(drawCircle(r).blueprint));
+    return { values: { inside: meets(1.4), touching: meets(1.5), across: meets(1.6), around: meets(3) } };
+  }),
+  "directions": builds(() => {
+    const left = (pen: Drawing) => flag(pen.blueprint.orientation === "counterClockwise");
+    return { values: { left: left(draw([0, 0]).line(3, 0).line(3, 2).line(1, 4).close()), right: left(draw([0, 0]).threePointsArcTo([3, 0], [1, 1]).close()) } };
+  }),
+  // the walls lean inward by 10 degrees, which a ruled loft to the smaller outline builds in brepjs
+  "punch-draft": single(() => {
+    const by = 1.5 * Math.tan(Math.PI / 18), hole = at(3, 2, 1, 0.5).fuse(round(1, 2.5, 0.5));
+    return unwrap(cut(box(10, 8, 4, { centered: true }), sketchLoft(on(hole, "XY", 2), [on(hole.offset(-by), "XY", 0.5)], { ruled: true } as any)));
+  }),
+  "punch-nothing": refusesAlone(/\.Nothing$/, "nothing lies below the sheet, and brepjs returns the block without a hole",
+    () => cut(box(10, 8, 4, { centered: true }), sketchExtrude(on(at(3, 2, 0, 0), "XY", -9), -1))),
+  "face-outline": single(() => {
+    const top = unwrap(faceFinder().atDistance(0, [1, 1, 3]).findUnique(sketchExtrude(on(bent(), "XY"), 3))) as any;
+    return sketchExtrude(sketchFaceOffset(top, -0.7), 1);
+  }),
+  // brepjs starts at a corner of the face and BloodCAD in its middle
+  "face-drawing": single(() => {
+    const top = unwrap(faceFinder().atDistance(0, [0, 0, 1]).findUnique(box(8, 6, 2, { centered: true }))) as any;
+    return sketchExtrude(at(2, 1, 1, 0.5).translate(4, 3).sketchOnFace(top, "original") as any, 1, { extrusionDirection: [0, 0, 1] });
+  }),
+  // the "bounds" mode of brepjs does not stretch the drawing on this kernel, so its side draws the finished size
+  "face-fitted": single(() => sketchExtrude(on(at(4, 3, 0, 0), "XY", 1), 1)),
+  "wire-face": single(() => {
+    const p: [number, number, number][] = [[6, 0, 0], [0, 6, 0], [0, 0, 6], [3, -1, 4]], n = 1 / Math.sqrt(3);
+    const outline = unwrap(wireLoop(p.map((a, i) => line(a, p[(i + 1) % 4]!)))) as any;
+    const hole = unwrap(wireLoop([circle(1, { at: [2, 2, 2], axis: [n, n, n] })])) as any;
+    return unwrap(extrude(unwrap(face(outline, [hole])), [2 * n, 2 * n, 2 * n]));
+  }),
+  "bent-face": refuses(/\.NotFlat$/, /./, () => {
+    const p: [number, number, number][] = [[0, 0, 0], [4, 0, 0], [4, 4, 1], [0, 4, 0]];
+    return face(unwrap(wireLoop(p.map((a, i) => line(a, p[(i + 1) % 4]!)))) as any);
+  }),
 } satisfies Cases;

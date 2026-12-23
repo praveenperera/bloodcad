@@ -7,19 +7,9 @@ namespace cad
 pub fn Path.svg_path(p: Path) -> str { path_text(p.first, p.curves) }
 /// The loop as the `d` attribute of an SVG `path` element, as `Path.svg_path` writes it
 pub fn Loop.svg_path(l: Loop) -> str { "${path_text(l.curves[0].from_point(), l.curves)} Z" }
-/// All loops as one `d` attribute. Holes run the other way round, so both fill rules leave them open
+/// All loops as one `d` attribute. Holes run the other way round, so both fill rules of SVG leave them open
 pub fn Drawing.svg_path(d: Drawing) -> str {
-    let parts: Vec<str> = []
-    for p in d.profiles {
-        for i in 0..p.loops.len() {
-            let l = p.loops[i]
-            if i == 0 { parts.push(l.svg_path()) } else {
-                let back = [l.curves[l.curves.len() - 1 - k].reversed() for k in 0..l.curves.len()]
-                parts.push("${path_text(back[0].from_point(), back)} Z")
-            }
-        }
-    }
-    std.text.join(parts, " ")
+    std.text.join([l.svg_path() for l in d.loops()], " ")
 }
 
 fn path_text(from: V2, curves: [Curve]) -> str {

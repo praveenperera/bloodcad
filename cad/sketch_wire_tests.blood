@@ -1,0 +1,32 @@
+namespace cad
+
+test "flat wires in space become sheets with holes" {
+    // a triangle on the plane x + y + z = 6
+    let corners = [v3(6.0, 0.0, 0.0), v3(0.0, 6.0, 0.0), v3(0.0, 0.0, 6.0), v3(6.0, 0.0, 0.0)]
+    let s = Wire.lines(corners)?.sheet()?
+    assert near(s.drawing().area(), 18.0 * 3.0f64.sqrt(), 1e-9)
+    assert near(s.plane().normal().vector().dot(v3(1.0, 1.0, 1.0).unit()), 1.0, 1e-12)
+    let hole = Wire.circle(1.0, .{ at: v3(2.0, 2.0, 2.0), axis: s.plane().normal() })?
+    let part = s.with_holes([hole])?.extrude(2.0, Tolerance.new(0.001, 2.0)?)?
+    assert near(part.volume(), 2.0 * (18.0 * 3.0f64.sqrt() - std.f64.PI), 0.01) && part.euler() == 0 && sound(part)
+    // seen from the other side the normal points the other way
+    let lid = Wire.circle(2.0, .{ at: v3(0.0, 1.0, 0.0), axis: Y_AXIS })?
+    assert near(lid.sheet()?.plane().normal().vector().y, 1.0, 1e-12)
+    assert near(lid.reversed().sheet()?.plane().normal().vector().y, -1.0, 1e-12)
+    assert near(lid.reversed().sheet()?.drawing().area(), 4.0 * std.f64.PI, 1e-9)
+    assert (try s.with_holes([lid])).err() == .Some(DrawingError.NotFlat)
+    assert (try Wire.line(ORIGIN, X_AXIS.vector())?.sheet()).err() == .Some(DrawingError.Apart)
+    let bent = [ORIGIN, v3(1.0, 0.0, 0.0), v3(1.0, 1.0, 0.0), v3(0.0, 1.0, 0.001), ORIGIN]
+    assert (try Wire.lines(bent)?.sheet()).err() == .Some(DrawingError.NotFlat)
+    assert (try Wire.lines([ORIGIN, X_AXIS.vector(), ORIGIN])?.sheet()).is_err()
+}
+
+test "a drawing fits onto a face of any size" {
+    let block = centered(8.0, 6.0, 2.0)?
+    let top = [t for t in 0..block.triangle_count() if block.normal(t).unit().z > 0.99]
+    let face = block.sheet(block.choose_faces(top)?)?
+    // the middle half of the face in both directions
+    let window = face.fitted(drawing_plate(0.5, 0.5)?.moved(Affine2.shift(0.5, 0.5))?)?
+    assert near(window.drawing().area(), 12.0, 1e-12)
+    assert near(block.punch(window)?.volume(), 96.0 - 24.0, 1e-9)
+}
