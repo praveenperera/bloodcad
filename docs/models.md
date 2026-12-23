@@ -31,7 +31,8 @@ Open `out/mybox/mybox.3mf` in OrcaSlicer. [printing.md](printing.md) describes e
 
 Look at the pictures first. `pictures/assembled.png` shows the finished object, `pictures/plate-1.png` a plate on its bed,
 and `pictures/parts/base.png` one part the way it prints, with a cut through it. Overhangs that the check counts are
-orange. [pictures.md](pictures.md) says how to read them.
+orange. When a picture shows a problem, `export` prints a line that starts with `look at`. That is no failed check: a
+pressed pair, for one, shows as a collision. [pictures.md](pictures.md) says how to read the pictures.
 
 The first build takes about ten seconds, and later ones a few. To change a size, no rebuild is needed:
 
