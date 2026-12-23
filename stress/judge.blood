@@ -175,9 +175,11 @@ fn Verdict.trace(mut v: Verdict, result: Answer, c: Case, cuts: bool, seed: u64)
         let host = if second { c.q } else { c.p }
         let own = cad.FaceNumber { index: if second { number.index - c.p.face_count() } else { number.index } }
         let up = area_vector(s, t).unit().times(if second && cuts { -1.0 } else { 1.0 })
+        // a sliver is so narrow that moving its corners by a speck turns it, so only its place counts
+        let turned = narrowest(s, t) <= ASTRAY
         let gap = std.f64.INFINITY
         for f in 0..host.triangle_count() {
-            if host.face_numbers()[f] != own || area_vector(host, f).unit().dot(up) < 0.99 { continue }
+            if host.face_numbers()[f] != own || !turned && area_vector(host, f).unit().dot(up) < 0.99 { continue }
             gap = gap.min(gap_to_triangle(at, corner(host, 3 * f), corner(host, 3 * f + 1), corner(host, 3 * f + 2)))
         }
         v.named += 1
@@ -190,6 +192,13 @@ fn corner(s: cad.Solid, h: u64) -> cad.V3 { s.points()[s.corners()[h]] }
 fn area_vector(s: cad.Solid, t: u64) -> cad.V3 {
     let a = corner(s, 3 * t)
     corner(s, 3 * t + 1).minus(a).cross(corner(s, 3 * t + 2).minus(a))
+}
+
+/// The smallest height of a triangle
+fn narrowest(s: cad.Solid, t: u64) -> f64 {
+    let longest: f64 = 0.0
+    for k in 0u64..3 { longest = longest.max(corner(s, 3 * t + k).minus(corner(s, 3 * t + (k + 1) % 3)).len()) }
+    area_vector(s, t).len() / longest
 }
 
 fn gap_to_triangle(p: cad.V3, a: cad.V3, b: cad.V3, c: cad.V3) -> f64 {

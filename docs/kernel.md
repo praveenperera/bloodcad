@@ -89,8 +89,8 @@ closed surfaces come from a grid of cells, without the kernel. This is
 
 **Face numbers.** The judge picks 24 spots on each result and looks for the input
 face that each one names. A spot counts as misnamed when it lies more than 0.0001
-mm from that face, or looks another way. The surface itself is right in these
-cases. They come from flush faces, equal only up to rounding, that folded over
+mm from that face, or looks another way and is wider than that. The surface itself
+is right in these cases. They come from flush faces, equal only up to rounding, that folded over
 each other. The kernel fills both as one patch, and the border between them can
 move.
 
@@ -148,7 +148,8 @@ nothing to compare with.
   chord holds everywhere
 - **A strip between curves thinner than the chord** gets up to 32 times as many
   facets as the tolerance asks for, which is enough down to about 0.0001 mm. Below
-  that it can be refused with `SelfCrossing`
+  that it can be refused with `SelfCrossing`. A twisted strip needs a tolerance finer
+  than it is thick, or it fails with `Tangled`
 - **`loft`** needs the same number of edges in every section and refuses
   sections in the wrong order. A loft twisted until its walls pass through each
   other fails with `Tangled`

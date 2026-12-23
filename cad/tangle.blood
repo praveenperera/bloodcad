@@ -71,9 +71,9 @@ fn facet_flaws(facets: [Facet]) -> Flaws {
     Flaws { tangled: false, skin }
 }
 
-/// Two faces with less than this between them have nothing between them, in mm. A Boolean joins faces that
-/// are this close
-const SKIN: f64 = HAIR
+/// Two faces with less than this between them have nothing between them, in mm. Rounding stays far below it,
+/// and a wedge that starts at a sharp edge gets thicker than this
+const SKIN: f64 = 0.01 * HAIR
 
 /// How far two faces have to cover each other to count as a skin, in mm. Surfaces that touch along an edge
 /// can cover each other by what cleaning moves
