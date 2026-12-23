@@ -194,6 +194,43 @@ const BAND_SPREAD: f64 = 4.0
 
 /// Cones side by side that differ by less than this angle are steps of a curve, about 6 degrees. Nobody draws two like that
 const BAND_TURN: f64 = 0.1
+/// A cone is such a step up to this angle too, about 20 degrees, when its neighbors on both sides turn as much and are as broad
+const EVEN_TURN: f64 = 0.35
+/// Two turns or breadths are even up to this factor
+const EVEN_SPREAD: f64 = 1.3
+
+/// How far a cone turns to its even neighbors before and behind it along its axis, 0 without one, and which cones those are
+struct EvenSides { before: f64, behind: f64, cones: Vec<u64> }
+
+fn EvenSides.add(mut e: EvenSides, g: ShapeGrowth, b: ShapeBend, middle: V3, other: Option<u64>) {
+    let .Cone { axis, .. } = g.surface else { return }
+    if axis.view(b.from).along < axis.view(middle).along { e.before = e.before.max(b.turn) } else { e.behind = e.behind.max(b.turn) }
+    if other is .Some(c) && !e.cones.contains(c) { e.cones.push(c) }
+}
+
+fn EvenSides.are_steps(e: EvenSides) -> bool { e.before.max(e.behind) <= EVEN_SPREAD * e.before.min(e.behind) && e.before > 0.0 }
+
+/// A curve that is at most this many times the rounding away from a cylinder after one more facet only touches it
+const CREEP: f64 = 12.0
+
+/// Whether an arc goes on into a patch that nobody took, which leaves it so slowly that the arc is a piece of another curve,
+/// such as the end of an ellipse. Its curvature changes by less than a quarter there, which puts it off by less than a facet
+/// is deep
+fn ShapeNet.creeps_into(net: ShapeNet, points: [V3], g: ShapeGrowth, b: ShapeBend) -> bool {
+    let .Cylinder { axis, .. } = g.surface else { return false }
+    // along its axis a wall can end in anything
+    if b.turn > net.turn || b.way().dot(axis.direction.v).abs() < 0.99 { return false }
+    let i = if g.members.contains(b.a) { b.b } else { b.a }
+    let (one, two) = (net.breadth(points, b.a, b), net.breadth(points, b.b, b))
+    if one.max(two) > BAND_SPREAD * one.min(two) { return false }
+    // the first corners that rounding alone cannot have moved off
+    let off = std.f64.INFINITY
+    for v in net.patches[i].points {
+        let gap = g.surface.round_gap(points[v]).0.abs()
+        if gap > 3.0 * net.noise { off = off.min(gap) }
+    }
+    off <= g.sag.max(CREEP * net.noise)
+}
 
 /// Drops surfaces that are only a band of a shape that nobody knows
 ///
@@ -208,8 +245,12 @@ fn ShapeNet.without_bands(net: ShapeNet, points: [V3], move claims: Vec<ShapeCla
     let whole: Vec<f64> = Vec.filled(none, 0.0)
     let shared: Vec<Vec<(u64, f64)>> = Vec.from_fn<Vec<(u64, f64)>>(none) { _ => [] }
     let steps: Vec<bool> = Vec.filled(none, false)
+    let creeps: Vec<f64> = Vec.filled(none, 0.0)
+    let even: Vec<EvenSides> = Vec.from_fn<EvenSides>(none) { _ => EvenSides { before: 0.0, behind: 0.0, cones: [] } }
     for b in net.bends {
         let (x, y) = (owner[b.a], owner[b.b])
+        if x != none && y == none && net.creeps_into(points, claims[x].growth, b) { creeps[x] += b.len() }
+        if x == none && y != none && net.creeps_into(points, claims[y].growth, b) { creeps[y] += b.len() }
         if x == y || x == none && net.is_left_over(points, claims[y].growth, b.a) || y == none && net.is_left_over(points, claims[x].growth, b.b) { continue }
         if x != none { whole[x] += b.len() }
         if y != none { whole[y] += b.len() }
@@ -227,9 +268,14 @@ fn ShapeNet.without_bands(net: ShapeNet, points: [V3], move claims: Vec<ShapeCla
             steps[x] = true
             steps[y] = true
         }
+        if b.turn < EVEN_TURN && wide.max(narrow) <= EVEN_SPREAD * wide.min(narrow) {
+            if x != none { even[x].add(claims[x].growth, b, net.patches[b.a].middle, if y == none { .None } else { .Some(y) }) }
+            if y != none { even[y].add(claims[y].growth, b, net.patches[b.b].middle, if x == none { .None } else { .Some(x) }) }
+        }
         if x != none { shared[x].push((y, b.len())) }
         if y != none { shared[y].push((x, b.len())) }
     }
+    for c in 0..none { if even[c].are_steps() { steps[c] = true; for o in even[c].cones { if claims[o].growth.surface is .Cone { .. } { steps[o] = true } } } }
     // the start of a prism or a turned part is square to it, and that of a free path is not
     let holds: Vec<bool> = [net.ends_square(c.growth) for c in claims]
     let bands: Vec<bool> = [match c.growth.surface { .Cylinder { .. } | .Cone { .. } => true, _ => false } for c in claims]
@@ -242,6 +288,8 @@ fn ShapeNet.without_bands(net: ShapeNet, points: [V3], move claims: Vec<ShapeCla
             if other == none || !bands[other] { open += long }
         }
         if claims[c].proof.solid || all <= 0.25 * whole[c] { holds[c] = true }
+        // the start of a prism is square to its side, whatever curve that follows
+        if claims[c].proof.around < 180.0 && creeps[c] > 0.1 * whole[c] { holds[c] = false; size[c] = 9 }
         if !bands[c] || claims[c].proof.around < 180.0 || open > 0.25 * whole[c] || steps[c] { size[c] = 9 }
     }
     // two or three cones side by side that go more than halfway around were drawn that way, and more of them are the steps
