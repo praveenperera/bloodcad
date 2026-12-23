@@ -1,0 +1,199 @@
+namespace cad
+
+/// A pocket for a bought part, and a block around it
+pub struct Pocket {
+    /// `first` is the block with the pocket, and `second` the part that goes in
+    pub joint: Joint
+    /// The pocket alone, in its place in the block. Cut it from your own part, and keep the direction
+    pub cutter: Solid
+}
+
+/// A brass insert that a hot iron melts into a hole
+@derive(Copy) pub struct InsertSpec {
+    /// Diameter over the knurls
+    pub diameter: f64
+    pub length: f64
+    /// Diameter of the hole, which the maker of the insert gives
+    pub hole: f64
+    /// Diameter of the thread inside
+    pub thread: f64
+    /// How much deeper the hole is, for the screw and the plastic that is pushed down
+    pub spare: f64 = 1.0
+    pub wall: f64 = 1.6
+}
+
+/// A hole for a heat-set insert, open at the top
+///
+/// The insert is wider than the hole on purpose and melts its way in, so the two overlap in place.
+/// `Joint.forced` is the block once it is melted
+pub fn insert_pocket(spec: InsertSpec) -> Pocket fails { ShapeError, JointError } {
+    joint_size("diameter", spec.diameter, 1.0)?
+    joint_size("length", spec.length, JOINT_WALL)?
+    joint_size("wall", spec.wall, JOINT_WALL)?
+    joint_size("spare", spec.spare, 0.0)?
+    joint_size("thread", spec.thread, 0.5, spec.diameter - 0.4)?
+    // without an overlap, nothing melts and nothing holds
+    joint_size("hole", spec.hole, spec.thread, spec.diameter - 0.1)?
+    let (deep, r) = (spec.length + spec.spare, spec.diameter / 2.0)
+    let top = deep + spec.wall
+    let block = cylinder(r + spec.wall, top)?
+    let cutter = cylinder(spec.hole / 2.0 + JOINT_FACET, deep + 1.0, .{ at: v3(0.0, 0.0, spec.wall) })?
+    let insert = cut(cylinder(r, spec.length)?, cylinder(spec.thread / 2.0, spec.length + 2.0, .{ at: v3(0.0, 0.0, -1.0) })?)?
+    let melted = cut(block, cylinder(r + JOINT_GAP + JOINT_FACET, spec.length + 1.0, .{ at: v3(0.0, 0.0, top - spec.length - JOINT_GAP) })?)?
+    let place = joint_shift(0.0, 0.0, top - spec.length)
+    Pocket {
+        joint: Joint {
+            first: cut(block, cutter)?, second: insert.clone(), place, clearance: 0.0,
+            way_in: [joint_slide_in(place, Z_AXIS.reversed(), spec.length + 1.0)],
+            forced: .Some(JointForced { first: melted, second: insert }),
+        },
+        cutter,
+    }
+}
+
+/// The outline of a nut
+@derive(Copy, Eq) pub enum NutShape { Hex, Square }
+
+/// A nut, by the sizes from its data sheet
+@derive(Copy) pub struct NutSpec {
+    pub shape: NutShape = .Hex
+    /// Across two flats
+    pub across: f64
+    pub thickness: f64
+    /// Diameter of the screw
+    pub screw: f64
+    /// The material between the nut and the face that the screw goes in from
+    pub grip: f64 = 2.0
+    /// How far the tip of the screw comes out behind the nut
+    pub tip: f64 = 2.0
+    pub wall: f64 = 1.6
+    pub clearance: f64 = 0.15
+}
+
+/// A metric hex nut after ISO 4032, for screws of 3, 4, 5, 6 or 8 mm. `.None` for others
+pub fn hex_nut(screw: f64) -> Option<NutSpec> {
+    for (d, across, thickness) in [(3.0f64, 5.5f64, 2.4f64), (4.0, 7.0, 3.2), (5.0, 8.0, 4.7), (6.0, 10.0, 5.2), (8.0, 13.0, 6.8)] {
+        if d == screw { return .Some(NutSpec { screw, across, thickness }) }
+    }
+    .None
+}
+/// A thin metric square nut after DIN 562, for screws of 3, 4, 5, 6 or 8 mm. `.None` for others
+pub fn square_nut(screw: f64) -> Option<NutSpec> {
+    for (d, across, thickness) in [(3.0f64, 5.5f64, 1.8f64), (4.0, 7.0, 2.2), (5.0, 8.0, 2.7), (6.0, 10.0, 3.2), (8.0, 13.0, 4.0)] {
+        if d == screw { return .Some(NutSpec { shape: .Square, screw, across, thickness }) }
+    }
+    .None
+}
+
+/// A slot that a nut slides into from the side, across its screw
+///
+/// The slot opens upward and the screw lies level, along y, so nothing but the flat roof of the screw hole needs
+/// a bridge. The nut cannot turn in the slot
+pub fn nut_pocket(nut: NutSpec) -> Pocket fails { ShapeError, JointError } {
+    let (c, wall) = (nut.clearance, nut.wall)
+    joint_size("clearance", c, JOINT_GAP)?
+    joint_size("screw", nut.screw, 1.0)?
+    joint_size("across", nut.across, nut.screw + 1.0)?
+    joint_size("thickness", nut.thickness, 0.5)?
+    joint_size("grip", nut.grip, JOINT_WALL)?
+    joint_size("tip", nut.tip, 0.0)?
+    joint_size("wall", wall, JOINT_WALL)?
+    // a nut turns in a slot that is wider than its flats by more than this
+    let free = match nut.shape { .Hex => 2.0 / 3.0f64.sqrt() - 1.0, .Square => 2.0f64.sqrt() - 1.0 }
+    joint_size("clearance", c, 0.0, nut.across * free / 4.0)?
+    let below = nut_corner(nut, c)
+    let middle = wall + below
+    let top = middle + nut_corner(nut, 0.0)
+    let (front, slot) = (nut.grip, nut.thickness + 2.0 * c)
+    let (half, deep) = (nut.across / 2.0 + c + wall, front + slot + nut.tip + wall)
+
+    // the slot has the outline of the nut below and goes straight up
+    let outline: Vec<V2> = match nut.shape {
+        .Hex => [v2(0.0, middle - below), v2(nut.across / 2.0 + c, middle - below / 2.0)]
+        .Square => [v2(nut.across / 2.0 + c, middle - below)]
+    }
+    let right: Vec<V2> = [p for p in outline]
+    right.push(v2(nut.across / 2.0 + c, top + 1.0))
+    let shape: Vec<V2> = [p for p in right]
+    for k in 0..right.len() { let p = right[right.len() - 1 - k]; if p.x > 0.0 { shape.push(v2(-p.x, p.y)) } }
+    let opening = nut_bar(Loop.polygon(shape)?, front, front + slot)?
+    let hole = nut_bar(joint_round(0.0, middle, nut.screw / 2.0 + c + JOINT_FACET, true)?, -1.0, front + slot + nut.tip)?
+    let cutter = union(opening, hole)?
+    let block = box(2.0 * half, deep, top, .Corner(v3(-half, 0.0, 0.0)))?
+
+    // the nut lies flat, and then stands up with a corner or a flat down
+    let ring: Vec<V2> = match nut.shape {
+        .Hex => [gear_polar(nut_corner(nut, 0.0), k.to_f64() * std.f64.PI / 3.0 - std.f64.HALF_PI) for k in 0..6u64]
+        .Square => [gear_polar(nut.across / 2.0 * JOINT_SLANT, (k.to_f64() + 0.5) * std.f64.HALF_PI) for k in 0..4u64]
+    }
+    let flat = extrude(Profile.with_holes(Loop.polygon(ring)?, [Loop.circle(nut.screw / 2.0)?])?, nut.thickness)?
+    let place = Placement { map: Affine.turn_x(90.0).then(Affine.shift(v3(0.0, front + c + nut.thickness, middle))) }
+    Pocket {
+        joint: Joint {
+            first: cut(block, cutter)?, second: flat, place, clearance: c,
+            way_in: [joint_slide_in(place, Z_AXIS.reversed(), 2.0 * nut_corner(nut, 0.0) + 1.0)],
+            holds: [JointHold { along: d, play: 2.0 * c + 0.05 } for d in [X_AXIS, X_AXIS.reversed(), Y_AXIS, Y_AXIS.reversed(), Z_AXIS.reversed()]],
+        },
+        cutter,
+    }
+}
+/// How far a nut with a gap around it reaches down from its middle
+fn nut_corner(nut: NutSpec, gap: f64) -> f64 {
+    let flat = nut.across / 2.0 + gap
+    match nut.shape { .Hex => flat * 2.0 / 3.0f64.sqrt(), .Square => flat }
+}
+/// A solid along y from an outline with z up
+fn nut_bar(outline: Loop, from: f64, to: f64) -> Solid fails { ShapeError } {
+    let side = Plane.new(v3(0.0, to, 0.0), X_AXIS, Y_AXIS.reversed())?
+    extrude(Profile.new(outline)?, to - from)?.moved(Affine.onto(side))?
+}
+
+/// A ball bearing, by the sizes from its data sheet
+@derive(Copy) pub struct BearingSpec {
+    /// Diameter of the shaft
+    pub bore: f64
+    pub outer: f64
+    pub width: f64
+    pub wall: f64 = 2.4
+    /// The gap around the outer ring. A tight one needs a light push
+    pub clearance: f64 = 0.1
+}
+/// The bearing 608, as in a skateboard: 8 x 22 x 7 mm
+pub const BEARING_608: BearingSpec = BearingSpec { bore: 8.0, outer: 22.0, width: 7.0 }
+/// The bearing 623: 3 x 10 x 4 mm
+pub const BEARING_623: BearingSpec = BearingSpec { bore: 3.0, outer: 10.0, width: 4.0 }
+/// The bearing 625: 5 x 16 x 5 mm
+pub const BEARING_625: BearingSpec = BearingSpec { bore: 5.0, outer: 16.0, width: 5.0 }
+
+/// A seat for a ball bearing, open at the top
+///
+/// A ledge carries the outer ring by a quarter of the way to the shaft, so that the inner ring turns freely over
+/// the hole. Something else has to hold the bearing down
+pub fn bearing_seat(spec: BearingSpec) -> Pocket fails { ShapeError, JointError } {
+    let (c, wall, r) = (spec.clearance, spec.wall, spec.outer / 2.0)
+    joint_size("clearance", c, JOINT_GAP)?
+    joint_size("wall", wall, JOINT_WALL)?
+    joint_size("bore", spec.bore, 1.0)?
+    joint_size("outer", spec.outer, spec.bore + 8.0 * JOINT_WALL / 2.0)?
+    joint_size("width", spec.width, JOINT_WALL)?
+    let ledge = r - (r - spec.bore / 2.0) / 4.0
+    let top = wall + c + spec.width
+    let lead = wall / 4.0
+    let hole = r + c + JOINT_FACET
+    // a small slope at the top finds the way in
+    let cutter = joint_lathe([
+        v2(0.0, -1.0), v2(ledge, -1.0), v2(ledge, wall), v2(hole, wall), v2(hole, top - lead), v2(hole + lead + 1.0, top + 1.0), v2(0.0, top + 1.0),
+    ])?
+    let first = cut(cylinder(hole + wall, top)?, cutter)?
+    let bearing = cut(cylinder(r, spec.width)?, cylinder(spec.bore / 2.0, spec.width + 2.0, .{ at: v3(0.0, 0.0, -1.0) })?)?
+    let place = joint_shift(0.0, 0.0, wall + c)
+    Pocket {
+        joint: Joint {
+            first, second: bearing, place, clearance: c,
+            way_in: [joint_slide_in(place, Z_AXIS.reversed(), spec.width + 1.0)],
+            travel: .Some(JointTravel { place, from: 0.0, to: 360.0, moves: [.Turn { around: Axis {}, ratio: 1.0 }], repeats: .Some(8.0) }),
+            holds: [JointHold { along: d, play: 2.0 * c + 0.05 } for d in [X_AXIS, X_AXIS.reversed(), Y_AXIS, Y_AXIS.reversed(), Z_AXIS.reversed()]],
+        },
+        cutter,
+    }
+}

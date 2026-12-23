@@ -1,0 +1,111 @@
+namespace cad
+
+/// A ball on a stem that snaps into a socket with fingers
+@derive(Copy) pub struct BallJointSpec {
+    /// Diameter of the ball
+    pub ball: f64
+    /// Diameter of the stem. A thinner one swings farther
+    pub stem: f64
+    /// How far the rim of the socket reaches over the ball, all around
+    pub grip: f64
+    /// How far the stem reaches from the middle of the ball
+    pub reach: f64
+    /// The share by which the material may stretch for a moment, from its data sheet. 0.02 is 2 percent
+    pub allowed_strain: f64
+    pub wall: f64 = 1.6
+    /// The socket is slit into this many fingers. More of them bend more easily
+    pub fingers: u64 = 8
+    pub clearance: f64 = 0.2
+}
+
+/// Where the slits of the socket start, and the ball stands on the bed, from the middle down in degrees.
+/// Below, the ball would hang over
+const JOINT_BALL_LOW: f64 = 45.0
+
+/// A ball joint
+///
+/// The socket prints with its opening up and the ball on its flat end, with the stem up. The stem swings in every
+/// direction, and `Joint.travel` swings it around x. Join your part to the end of the stem and to the foot of the
+/// socket.
+///
+/// `Joint.strain` takes each finger as a beam as thick as the wall and its curve together. That is more than a real
+/// finger stretches
+pub fn ball_joint(spec: BallJointSpec) -> Joint fails { ShapeError, JointError } {
+    let (c, wall, r) = (spec.clearance, spec.wall, spec.ball / 2.0)
+    joint_size("clearance", c, JOINT_GAP)?
+    joint_size("wall", wall, JOINT_WALL)?
+    joint_size("ball", spec.ball, 4.0)?
+    joint_size("stem", spec.stem, 2.0 * JOINT_WALL)?
+    joint_overlap(spec.grip)?
+    // facets of both round shapes come together from two sides here
+    let hole = r + c + 2.0 * JOINT_FACET
+    let mouth = r - spec.grip
+    joint_size("grip", spec.grip, 0.0, r * 0.3)?
+    let lip = std.f64.acos(mouth / hole)
+    let outer = hole + wall
+
+    if spec.fingers < 3 || spec.fingers > 60 { fail .BadSize { name: "fingers" } }
+    let slit = JOINT_WALL
+    let share = std.f64.PI / spec.fingers.to_f64()
+    joint_size("width of a finger", 2.0 * mouth * share - slit, 2.0 * JOINT_WALL)?
+    let low = JOINT_BALL_LOW * std.f64.PI / 180.0
+    let long = hole * (lip + low)
+    let give = spec.grip + c
+    // a curved finger is as stiff as a thicker flat one
+    let strain = 1.5 * (wall + outer * (1.0 - std.f64.cos(share))) * give / (long * long)
+    joint_strain(strain, spec.allowed_strain)?
+
+    // the stem leans until it comes to the rim
+    let aside = (spec.stem / 2.0 + c + JOINT_FACET) / hole
+    let swing = (std.f64.HALF_PI - lip - std.f64.asin(aside.min(1.0))) * 180.0 / std.f64.PI
+    if !(swing >= 5.0) { fail .TooLarge { name: "stem", size: spec.stem, most: 2.0 * (hole * std.f64.cos(lip + 5.0 * std.f64.PI / 180.0) - c - JOINT_FACET) } }
+    joint_size("reach", spec.reach, outer + JOINT_WALL)?
+
+    // the socket is a round shell with a foot, whose sides lean by 45 degrees
+    let up = hole * std.f64.sin(lip)
+    let slope = outer / JOINT_SLANT
+    let shell = Path.start(v2(0.0, 0.0))?
+    shell.line_to(v2(outer * JOINT_EIGHTH, 0.0))?
+    shell.line_to(v2(slope, outer - slope))?
+    let rim = std.f64.asin((up / outer).min(1.0))
+    shell.arc_through(gear_polar(outer, (rim - low) / 2.0).plus(v2(0.0, outer)), gear_polar(outer, rim).plus(v2(0.0, outer)))?
+    shell.line_to(v2(mouth, outer + up))?
+    let inside = (lip - std.f64.HALF_PI) / 2.0
+    shell.arc_through(gear_polar(hole, inside).plus(v2(0.0, outer)), v2(0.0, outer - hole))?
+    let profile = Profile.new(Path.close(move shell)?)?
+    let whole = revolve(profile)?
+    let first = whole.clone()
+    for k in 0..spec.fingers {
+        let gap = box(outer + 1.0, slit, outer + up, .Corner(v3(0.0, -slit / 2.0, outer - hole * std.f64.sin(low))))?
+        first = cut(first, gap.moved(Affine.turn_z(k.to_f64() * 360.0 / spec.fingers.to_f64()))?)?
+    }
+    // the fingers bend out from the end of the slits, and the rim by all of it
+    let spread: Vec<V2> = [ball_spread(p, outer, low, lip, give) for p in profile.region(Tolerance.standard())?.loops[0]]
+
+    let flat = r * std.f64.sin(low)
+    let end = std.f64.acos(spec.stem / 2.0 / r)
+    let side = Path.start(v2(0.0, 0.0))?
+    side.line_to(v2(r * std.f64.cos(low), 0.0))?
+    side.arc_through(gear_polar(r, (end - low) / 2.0).plus(v2(0.0, flat)), gear_polar(r, end).plus(v2(0.0, flat)))?
+    side.line_to(v2(spec.stem / 2.0, flat + spec.reach))?
+    side.line_to(v2(0.0, flat + spec.reach))?
+    let second = revolve(Profile.new(Path.close(move side)?)?)?
+
+    let place = joint_shift(0.0, 0.0, outer - flat)
+    let around = Axis { through: v3(0.0, 0.0, outer), direction: X_AXIS }
+    // up, the ball moves until it comes to the rim
+    let play = (up - (r * r - mouth * mouth).sqrt()).max(2.0 * c) + 0.05
+    Joint {
+        first, place, clearance: c,
+        way_in: [joint_slide_in(place, Z_AXIS.reversed(), 2.0 * r)],
+        forced: .Some(JointForced { first: joint_lathe(spread)?, second: second.clone() }),
+        second, strain: .Some(strain),
+        travel: .Some(JointTravel { place, from: -swing, to: swing, moves: [.Turn { around, ratio: 1.0 }] }),
+        holds: [JointHold { along: d, play } for d in [X_AXIS, X_AXIS.reversed(), Y_AXIS, Y_AXIS.reversed(), Z_AXIS, Z_AXIS.reversed()]],
+    }
+}
+/// Moves a point of the section of a socket outward, by all of `give` at the rim and by nothing below the slits
+fn ball_spread(p: V2, middle: f64, low: f64, lip: f64, give: f64) -> V2 {
+    let share = (std.f64.atan2(p.y - middle, p.x) + low) / (lip + low)
+    v2(p.x + give * share.max(0.0).min(1.0), p.y)
+}

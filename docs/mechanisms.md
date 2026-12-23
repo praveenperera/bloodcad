@@ -131,7 +131,7 @@ fn turns_freely(first: cad.Gear, second: cad.Gear, mesh: cad.GearMesh) fails { c
   that it reached
 - Parts that touch count as meeting, even if they only slide on each other. Name
   the pairs that are meant to with `with_touching`, which leaves them out
-- Parts do not bend. A snap fit needs its own check
+- Parts do not bend. [Joints](joints.md) that snap in also come with their bent shapes
 
 A pair of round parts with a small gap all around takes longest: a pin that turns
 by 90 degrees in its hole needs about 2 seconds in a debug build. `check_clearance`
@@ -139,4 +139,4 @@ is faster than `check`, because it skips everything beyond the gap you ask for.
 
 ## What is missing
 
-Joints, inertia and robot description files.
+Inertia and robot description files.
