@@ -9,7 +9,7 @@ import { boundsOf, moved, volumeOf, type Tree } from "../ladder/mesh.ts";
 import { place, STILL, then, type Move, type Vec } from "../ladder/vec.ts";
 import { requestsOf } from "./requests/index.ts";
 import type { Rule } from "./request.ts";
-import { together } from "./shapes.ts";
+import { block, together } from "./shapes.ts";
 import { sliceOf } from "./slice.ts";
 
 const n = (x: number) => String(Number(x.toFixed(2)));
@@ -21,6 +21,10 @@ const ROOM = 0.1;
 const TIGHT = 0.05;
 /** Up to this much room all around, a piece holds by friction */
 const SNUG = 0.12;
+/** A catch may give way by this much when a piece is taken off that no rule is about */
+const CATCH = 1;
+/** Where a piece that rests on others may still settle to, in mm */
+const SETTLE = 2;
 /** The places in the file may be off by this much */
 const NEAR = 1;
 /** Plastic of 0.4 mm lines weighs about this much with a normal amount of infill, in g/mm³ */
@@ -65,8 +69,8 @@ export function check(scene: Scene): Outcome[] {
   for (const real of reals) {
     const wish = real.thing.room ?? ROOM, found = roomiest(real.most, real.line.place, solids, Math.max(wish, 0.3), real.thing.near ?? NEAR);
     rooms.set(real.name, found);
-    const bite = found.room > 0 ? 0 : biteOf(real.most, real.line.place, solids);
-    say(`fit: ${real.name}`, found.room >= wish, `at least ${wish} mm of room on every side of the largest one`, found.room > 0 ? `${n(found.room)} mm` : `it runs ${n(bite)} mm into the part`);
+    const bite = found.room > 0 ? 0 : biteOf(real.most, real.line.place, solids), { squeeze } = real.thing;
+    say(`fit: ${real.name}`, squeeze === undefined ? found.room >= wish : bite <= squeeze, squeeze === undefined ? `at least ${wish} mm of room on every side of the largest one` : `the largest one is squeezed by at most ${squeeze} mm on each side`, found.room > 0 ? `${n(found.room)} mm` : `it runs ${n(bite)} mm into the part`);
   }
   /** A screw is turned until its head sits, so the play of a small one does not count */
   const tight = (item: Item): Tree => treeOf(item, STILL, item.kind === "thing" && item.thing.into ? "most" : "least");
@@ -84,10 +88,13 @@ export function check(scene: Scene): Outcome[] {
   }));
   say("fit: nothing in the same place", crowd.length === 0, "no two pieces and no two things overlap", crowd.join(", ") || "nothing does");
 
-  /** All that is there while the item with this number comes out: what is above it in place, and what is below it open or not there yet */
-  const around = (index: number, size: "least" | "most" = "least"): Still => items.flatMap((other, i) => {
+  /**
+   * All that is there while the item with this number comes out: what is above it in place, and what is below it open or not
+   * there yet. A piece below it that never comes off is in the way
+   */
+  const around = (index: number, size: "least" | "most" = "least", without: Item[] = []): Still => items.flatMap((other, i) => {
     const { out } = other.line, self = items[index];
-    if (i === index || (i > index && (isGone(out) || out.length === 0)) || (self.kind === "thing" && self.thing.into?.name === other.name)) return [];
+    if (i === index || without.includes(other) || (i > index && (isGone(out) || (out.length === 0 && other.kind === "thing"))) || (self.kind === "thing" && self.thing.into?.name === other.name)) return [];
     return [{ tree: treeOf(other, i < index ? STILL : away(other.line), size) }];
   });
   for (const [i, real] of items.entries()) {
@@ -98,8 +105,23 @@ export function check(scene: Scene): Outcome[] {
     say(`way: ${real.name}`, met === undefined && gone, "the largest one comes out without running into anything", met ? `it runs into something at ${met}` : gone ? "free all the way" : "it is not out, as its line ends with a turn");
   }
 
+  // a thing above a piece in the file only comes out if that piece really comes off first
+  for (const [i, part] of items.entries()) {
+    if (part.kind !== "piece" || part.line.out.length === 0 || request.rules.some((r) => r.kind === "opens" && r.piece === part.name)) continue;
+    const still = around(i, "most"), bite = biteAlong(part.body, roomiest(part.body, STILL, still, 0.3, 0.6).move, part, still, CATCH);
+    say(`way: ${part.name}`, bite <= CATCH, `it comes off, and snaps over at most ${CATCH} mm`, bite ? `it runs into something by ${n(bite)} mm` : "free all the way");
+  }
+
   for (const rule of request.rules) for (const outcome of judged(rule)) out.push(outcome);
   return out;
+
+  /** The names of pieces that move by more than `most` mm while everything else stands still, so that nothing connects them */
+  function unattached(some: Part[], floor: Still, ways: Vec[], most: number): string[] {
+    return parts.length < 2 ? [] : some.filter((part) => {
+      const still = [...floor, ...items.filter((i) => i !== part).map((i) => ({ tree: tight(i) }))];
+      return ways.some((way) => driftOf(part.body, STILL, still, way, most + 0.5).far > most);
+    }).map((p) => p.name);
+  }
 
   function judged(rule: Rule): Outcome[] {
     const about = (ok: boolean, wanted: string, measured: string, name = ""): Outcome => ({ id: `${rule.kind === "own" ? "own" : rule.kind}: ${rule.id}${name}`, ok, wanted, measured });
@@ -117,18 +139,21 @@ export function check(scene: Scene): Outcome[] {
       case "mounted": {
         const fixed = items.filter((i) => rule.on.includes(i.kind === "thing" ? i.thing.name : i.name)), loose = items.filter((i) => !fixed.includes(i));
         const body = heap(loose), far = Math.max(...rule.ways.map((way) => driftOf(body, STILL, fixed.map((i) => ({ tree: tight(i) })), way, rule.most + 0.5).far));
-        return [about(far <= rule.most, `everything moves by at most ${rule.most} mm on ${rule.on.join(" and ")}`, far > rule.most ? "it falls off" : `${n(far)} mm`)];
+        // as one body it hides a piece that nothing connects to the others
+        const alone = far > rule.most ? [] : unattached(loose.filter((i) => i.kind === "piece"), [], rule.ways, rule.most);
+        return [about(far <= rule.most && alone.length === 0, `everything moves by at most ${rule.most} mm on ${rule.on.join(" and ")}, and so does each piece alone`, far > rule.most ? "it falls off" : alone.length ? `nothing holds ${alone.join(", ")}` : `${n(far)} mm`)];
       }
       case "opens": {
         const part = scene.part(rule.piece), { out: steps } = part.line;
         if (steps.length === 0) return [about(false, `${rule.piece} opens`, 'its line has no "out"')];
-        const angle = steps.reduce((sum, s) => sum + Math.abs(s.degrees), 0), still = around(items.indexOf(part), "most"), snap = rule.snap ?? 0;
-        const rest = roomiest(part.body, STILL, still, 0.3, 0.6);
-        let bite = 0;
-        if (rest.room >= TIGHT) for (const move of outOf(steps, 0.4)) { const now = then(rest.move, move); if (roomAt(part.body, now, still, 1e-3) === 0) bite = Math.max(bite, biteOf(part.body, now, still)); if (bite > snap + 1) break; }
-        const ok = rest.room >= TIGHT && bite <= snap && angle >= (rule.degrees ?? 0);
+        const angle = steps.reduce((sum, s) => sum + Math.abs(s.degrees), 0), index = items.indexOf(part), still = around(index, "most"), snap = rule.snap ?? 0;
+        // what springs onto a thing has no room there, and that is no fault. Everything else still needs its room
+        const soft = reals.filter((r) => r.thing.squeeze !== undefined), squeeze = Math.max(0, ...soft.map((r) => r.thing.squeeze!)), rest = roomiest(part.body, STILL, still, 0.3, 0.6);
+        const room = soft.length ? roomiest(part.body, STILL, around(index, "most", soft), 0.3, 0.6).room : rest.room, grip = rest.room > 0 ? 0 : biteOf(part.body, rest.move, still);
+        const free = room >= TIGHT && grip <= squeeze, bite = free ? biteAlong(part.body, rest.move, part, still, snap) : 0;
+        const ok = free && bite <= snap && angle >= (rule.degrees ?? 0);
         return [about(ok, `${rule.piece} has at least ${TIGHT} mm of room and opens${rule.degrees ? ` by at least ${rule.degrees}°` : ""}${snap ? `, and snaps over at most ${snap} mm` : " without running into anything"}`,
-          rest.room < TIGHT ? "it is stuck" : `${n(rest.room)} mm of room, ${bite ? `runs into something by ${n(bite)} mm` : "free all the way"}${rule.degrees ? `, ${n(angle)}°` : ""}`)];
+          !free ? "it is stuck" : `${grip ? `it grips by ${n(grip)} mm` : `${n(rest.room)} mm of room`}, ${bite ? `runs into something by ${n(bite)} mm` : "free all the way"}${rule.degrees ? `, ${n(angle)}°` : ""}`)];
       }
       case "shut": {
         const part = scene.part(rule.piece), still = items.filter((i) => i !== part).map((i) => ({ tree: treeOf(i) })), rest = roomiest(part.body, STILL, still, 0.3, 0.6);
@@ -141,8 +166,9 @@ export function check(scene: Scene): Outcome[] {
         return [about(lost.length === 0, `${rule.piece} is open, and nobody can pull it off straight by 5 mm in any of ${WAYS.length} ways`, lost.length ? `it comes off in ${lost.length} ways` : "it stays on")];
       }
       case "stands": {
-        const body = heap([...parts, ...reals.filter((r) => rule.with.includes(r.thing.name))]), tip = tipOf(scene.whole(), body.middle);
-        return [about(tip >= rule.degrees, `it can be tilted by ${rule.degrees}° before it falls over`, `${n(tip)}°`)];
+        const body = heap([...parts, ...reals.filter((r) => rule.with.includes(r.thing.name))]), whole = scene.whole(), tip = tipOf(whole, body.middle), { low, high } = boundsOf(whole);
+        const floor = new Body(block([low[0] - 50, low[1] - 50, low[2] - 5], [high[0] + 50, high[1] + 50, low[2]])).tree, alone = unattached(parts, [{ tree: floor }], [[0, 0, -1]], SETTLE);
+        return [about(tip >= rule.degrees && alone.length === 0, `it can be tilted by ${rule.degrees}° before it falls over, and no piece hangs in the air`, alone.length ? `nothing holds ${alone.join(", ")}` : `${n(tip)}°`)];
       }
       case "carries": {
         const fixed = items.filter((i) => rule.on.includes(i.kind === "thing" ? i.thing.name : i.name)), whole = scene.whole();
@@ -176,6 +202,17 @@ export function check(scene: Scene): Outcome[] {
 
 /** The way that is up in the printer, for a piece in use */
 const upOf = ({ line }: Part): Vec => [line.place[0][2], line.place[1][2], line.place[2][2]];
+
+/** How deep a piece runs into something on its way out, in mm. It stops looking when that is clearly more than `most` */
+function biteAlong(body: Body, start: Move, part: Part, still: Still, most: number): number {
+  let bite = 0;
+  for (const move of outOf(part.line.out, 0.4)) {
+    const now = then(start, move);
+    if (roomAt(body, now, still, 1e-3) === 0) bite = Math.max(bite, biteOf(body, now, still));
+    if (bite > most + 1) break;
+  }
+  return bite;
+}
 
 /** Where the middle of a thing is when it runs into something on its way out, if it does */
 function firstMeeting(body: Body, start: Move, real: Real, still: Still): string | undefined {

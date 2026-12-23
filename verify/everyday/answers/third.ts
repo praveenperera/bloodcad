@@ -1,5 +1,5 @@
 // answers to the rest: a knob, a pin, a jar, organizers and signs
-import { block, cut, join, lathe, prism, ridge, rod, slide, spin, type Shape } from "../../ladder/models/kit.ts";
+import { block, cone, cut, join, lathe, prism, ridge, rod, slide, spin, type Shape } from "../../ladder/models/kit.ts";
 import { answer } from "./answer.ts";
 
 const knob = answer<"round" | "through" | "thick" | "small">({
@@ -53,18 +53,21 @@ const jar = answer<"smooth" | "tight" | "small" | "thin">({
   },
 });
 
-const coinHolder = answer<"tight" | "wide" | "flat">({
+const coinHolder = answer<"tight" | "wide" | "flat" | "sealed">({
   request: "coin-holder",
   make: (flaw) => {
     const grow = flaw === "tight" ? 0.05 : 1, high = flaw === "flat" ? 3 : 42, front = flaw === "wide" ? 27 : 14;
     const spots: [number, number][] = [[-30, 25.75], [0, 23.25], [29, 24.25]], names = ["2 euro coins", "1 euro coins", "50 cent coins"];
     const shape = cut(join(block([-46, -16, 0], [45, 16, high]), block([-46, -25, 0], [45, 25, 3])), ...spots.flatMap(([x, d]) => [rod((d + grow) / 2, 60, [x, 0, 3]), block([x - front / 2, -40, 3], [x + front / 2, 0, 60])]));
-    return { pieces: { holder: shape }, places: `holder:\n${spots.map(([x], i) => `${names[i]}: move ${x} 0 3.1, out move 0 0 60`).join("\n")}` };
+    const coins = spots.map(([x], i) => `${names[i]}: move ${x} 0 3.1, out move 0 0 60`).join("\n");
+    if (flaw === "sealed") return { pieces: { holder: cut(block([-46, -25, 0], [45, 25, 72]), ...spots.map(([x, d]) => join(rod(d / 2 + 0.5, 52, [x, 0, 3]), cone(d / 2 + 0.5, 0, d / 2 + 0.5, [x, 0, 55])))) }, places: `${coins}\nholder:` };
+    return { pieces: { holder: shape }, places: `holder:\n${coins}` };
   },
   flaws: {
     tight: { what: "the tubes are as wide as the coins", caughtBy: ["fit: 2 euro coins", "fit: 1 euro coins", "fit: 50 cent coins", "way: *"] },
     wide: { what: "the front is open wider than the coins, so they slide out", caughtBy: ["held: *"] },
     flat: { what: "it is a bare plate, so the stacks slide off", caughtBy: ["held: *"] },
+    sealed: { what: "the tubes are closed on top, and the file puts the holder over the coins", caughtBy: ["way: *"] },
   },
 });
 

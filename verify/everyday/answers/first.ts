@@ -3,18 +3,19 @@ import { block, cone, cut, flip, join, lathe, prism, prismX, prismY, rod, slide,
 import { rounded } from "../shapes.ts";
 import { answer } from "./answer.ts";
 
-const hook = answer<"tight" | "flat" | "thin" | "upright">({
+const hook = answer<"tight" | "flat" | "thin" | "upright", "grips">({
   request: "headphone-hook",
   make: (flaw) => {
-    const slot = flaw === "tight" ? 24.9 : 25.6, rim = flaw === "flat" ? 0 : 12, thick = flaw === "thin" ? 1.2 : 6;
+    const slot = flaw === "tight" ? 23.6 : flaw === "grips" ? 24.9 : 25.6, rim = flaw === "flat" ? 0 : 12, thick = flaw === "thin" ? 1.2 : 6;
     const outline: [number, number][] = [[-45, -slot], [0, -slot], [0, 0], [-45, 0], [-45, thick], [thick, thick], [thick, -54], [54, -54], [54, -54 + rim], [60, -54 + rim], [60, -54 - thick], [0, -54 - thick], [0, -slot - thick], [-45, -slot - thick]];
     const shape = prism(rim ? outline : outline.filter((_, i) => i !== 8), 0, 30);
     const places = "headphones: move 30 0 -54, out move 0 0 14, move 150 0 0";
     return flaw === "upright" ? { pieces: { hook: prismY(outline, -30, 0) }, places: `desk:\nhook: move 0 15 0, out move 80 0 0\n${places}` }
       : { pieces: { hook: shape }, places: `desk:\nhook: turn x 90, move 0 15 0, out move 80 0 0\n${places}` };
   },
+  shapes: { grips: "the slot is a little narrower than the desk, so it springs open and grips" },
   flaws: {
-    tight: { what: "the slot is as wide as the desk is said to be, with no room", caughtBy: ["opens: goes on the desk", "fit: desk"] },
+    tight: { what: "the slot is 1.4 mm narrower than the desk", caughtBy: ["opens: goes on the desk", "fit: desk"] },
     flat: { what: "the arm has no rim at its end", caughtBy: ["held: keeps the headphones"] },
     thin: { what: "everything is 1.2 mm thick", caughtBy: ["carries: is strong enough"] },
     upright: { what: "it prints the way it hangs, so that both jaws start in the air", caughtBy: ["print: hook hangs on something"], sliced: true },
@@ -47,13 +48,20 @@ const batteries = answer<"tight" | "loose" | "thin" | "deep">({
   },
 });
 
-const adapter = answer<"tight" | "loose" | "shut" | "ledge">({
+const adapter = answer<"tight" | "loose" | "shut" | "ledge", "elbow">({
   request: "pipe-adapter",
   make: (flaw) => {
-    const wide = (flaw === "tight" ? 40 : flaw === "loose" ? 43 : 40.8) / 2, small = 32.8 / 2, inner = flaw === "shut" ? 9 : 14.4, cone = flaw === "ledge" ? 0.01 : wide - inner;
-    const shape = lathe([[wide, 0], [24, 0], [24, 28], [19, 34], [19, 62], [small, 62], [small, 37], [inner, 37], [inner, 25 + cone], [wide, 25]]);
+    if (flaw === "elbow") {
+      // holes on their side get a pointed roof, so that they print
+      const drop = (r: number, from: number, to: number) => prismX(Array.from({ length: 28 }, (_, i): [number, number] => { const a = ((i * 10 + 135) * Math.PI) / 180; return [r * Math.cos(a), 45 + r * Math.sin(a)]; }).concat([[0, 45 + r * Math.SQRT2]]), from, to);
+      const hole = join(rod(20.4, 26, [0, 0, -1]), cone(20.4, 14.4, 6, [0, 0, 25]), rod(14.4, 20.01, [0, 0, 25]), cone(14.4, 0, 14.4, [0, 0, 45]), drop(14.4, 0, 50), drop(16.4, 37, 80));
+      return { pieces: { adapter: cut(block([-25, -25, 0], [62, 25, 72]), hole) }, places: "adapter:\nwide pipe: turn x 180, move 0 0 25, out move 0 0 -240\nnarrow pipe: turn y 90, move 37 0 45, out move 40 0 0" };
+    }
+    const wide = (flaw === "tight" ? 40 : flaw === "loose" ? 43 : 40.8) / 2, small = 32.8 / 2, inner = flaw === "shut" ? 9 : 14.4, slope = flaw === "ledge" ? 0.01 : wide - inner;
+    const shape = lathe([[wide, 0], [24, 0], [24, 28], [19, 34], [19, 62], [small, 62], [small, 37], [inner, 37], [inner, 25 + slope], [wide, 25]]);
     return { pieces: { adapter: shape }, places: `adapter:\nwide pipe: turn x 180, move 0 0 25, out move 0 0 -240\nnarrow pipe: move 0 0 37, out move 0 0 40` };
   },
+  shapes: { elbow: "it goes around a corner" },
   flaws: {
     tight: { what: "the wide socket is as wide as the pipe is said to be", caughtBy: ["fit: wide pipe", "way: wide pipe"] },
     loose: { what: "the wide socket has 3 mm too much", caughtBy: ["held: the wide pipe sits"] },

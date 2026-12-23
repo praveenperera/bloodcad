@@ -5,18 +5,19 @@ import { join } from "node:path";
 import { writeStl } from "../../ladder/mesh.ts";
 import * as models from "../../ladder/models/kit.ts";
 
-type Shape = models.Shape;
 
 /** The pieces as they print, and the text of places.txt */
-export type Made = { pieces: Record<string, Shape | Shape[]>; places: string };
-export type Answer<Flaw extends string = string> = {
+export type Made = { pieces: Record<string, models.Shape | models.Shape[]>; places: string };
+export type Answer<Flaw extends string = string, Shape extends string = string> = {
   request: string;
-  /** Without a flaw it is a good answer */
-  make: (flaw?: Flaw) => Made;
+  /** Without a version it is a good answer */
+  make: (version?: Flaw | Shape) => Made;
+  /** More good answers with another shape, which have to hold as well */
+  shapes?: Record<Shape, string>;
   /** Each wrong answer, with the facts that have to fail, and no others. A star at the end stands for all that start like this */
   flaws: Record<Flaw, { what: string; caughtBy: string[]; /** The slicer has to warn of it too. It says nothing about many ledges, so few have this */ sliced?: true }>;
 };
-export const answer = <Flaw extends string>(a: Answer<Flaw>): Answer => a as unknown as Answer;
+export const answer = <Flaw extends string, Shape extends string = never>(a: Answer<Flaw, Shape>): Answer => a as unknown as Answer;
 
 /** What the answers of another folder are made with */
 export const answerKit = { models, answer };

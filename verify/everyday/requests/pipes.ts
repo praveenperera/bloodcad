@@ -2,23 +2,33 @@
 import { roomAt, type Still, Body } from "../hold.ts";
 import type { Request } from "../request.ts";
 import type { Scene } from "../scene.ts";
-import { ball } from "../shapes.ts";
+import { ball, placed, rod } from "../shapes.ts";
 import { pipe } from "../things.ts";
-import { add, length, place, scale, shift, sub, type Vec } from "../../ladder/vec.ts";
+import { add, length, place, shift, sub, type Vec } from "../../ladder/vec.ts";
 
-/** Whether a ball rolls from inside of one pipe through the part into another one, straight from end to end */
-function passes(scene: Scene, from: string, to: string, wide: number): { ok: boolean; measured: string } {
-  const [a, b] = [from, to].map((name) => scene.things(name)[0].line.place), body = new Body(ball(wide)), still: Still = scene.parts.map((p) => ({ tree: p.body.tree }));
-  const way = [place(a, [0, 0, 30]), place(a, [0, 0, 0]), place(b, [0, 0, 0]), place(b, [0, 0, 30])];
-  for (let i = 0; i < 3; i++) {
-    const long = length(sub(way[i + 1], way[i]));
-    for (let k = 0; k <= long; k++) {
-      const p: Vec = add(way[i], scale(sub(way[i + 1], way[i]), long ? k / long : 0));
-      if (roomAt(body, shift(...p), still, 0.01) === 0) return { ok: false, measured: `it is stuck at ${p.map((x) => x.toFixed(0)).join(" ")}` };
+/** Whether a ball finds a way from inside of one pipe through the part into another one, around any bend */
+export function passes(scene: Scene, first: string, second: string, wide: number): { ok: boolean; measured: string } {
+  const [a, b] = [first, second].map((name) => scene.things(name)[0]), body = new Body(ball(wide));
+  // a stopper in each pipe, so that the ball cannot leave at its far end and come back from the outside
+  const still: Still = [...scene.parts.map((p) => ({ tree: p.body.tree })), ...[a, b].flatMap((pipe) => [{ tree: pipe.least.tree.moved(pipe.line.place) }, { tree: new Body(placed(rod(wide * 1.6, 5, 45), pipe.line.place)).tree }])];
+  const start = place(a.line.place, [0, 0, 30]), end = place(b.line.place, [0, 0, 30]), seen = new Set(["0 0 0"]), open: { by: Vec; far: number }[] = [{ by: [0, 0, 0], far: length(sub(end, start)) }];
+  let closest = Infinity, last = start;
+  // it tries every step of 1 mm to any side, and goes on from the place that is closest to the end. If a pipe is not in the part at
+  // all, there is no end to the places outside
+  while (open.length && seen.size < 30_000) {
+    const [{ by: from, far }] = open.splice(open.reduce((best, { far }, i) => (far < open[best].far ? i : best), 0), 1), here = add(start, from);
+    if (far < 1) return { ok: true, measured: "it rolls through" };
+    if (far < closest) { closest = far; last = here; }
+    for (const step of SIDES) {
+      const by = add(from, step), key = by.join(" ");
+      if (seen.has(key)) continue;
+      seen.add(key);
+      if (roomAt(body, shift(...add(start, by)), still, 0.01) > 0) open.push({ by, far: length(sub(end, add(start, by))) });
     }
   }
-  return { ok: true, measured: "it rolls through" };
+  return { ok: false, measured: `it gets no further than ${last.map((x) => x.toFixed(0)).join(" ")}` };
 }
+const SIDES: Vec[] = [[0, 0, -1], [0, 0, 1], [1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0]];
 
 /** A pipe is pushed in along its own axis, and has to stop there and to sit without wobbling */
 const PUSHED: Vec[] = [[0, 0, -1], [1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0]];

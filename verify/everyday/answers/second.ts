@@ -1,5 +1,5 @@
 // answers to everything that stands on a desk or hangs on a wall
-import { block, cone, cut, join, prism, prismY, rod, slide, spin, type Shape } from "../../ladder/models/kit.ts";
+import { block, common, cone, cut, join, prism, prismY, rod, slide, spin, type Shape } from "../../ladder/models/kit.ts";
 import { answer } from "./answer.ts";
 
 /** A hole for a countersunk screw of 4 mm. The head ends at `z`, and the screw goes toward -z */
@@ -49,17 +49,21 @@ const bin = (deep: number, { rim = 100, wide = 45, head = true } = {}): Shape =>
 };
 const screws = [30, -30].map((x, i) => `screw ${i + 1}: turn x 90, move ${x} -5 118, out move 0 -60 0`).join("\n");
 
-const wallBin = answer<"tight" | "low" | "loose" | "bottomless">({
+const wallBin = answer<"tight" | "low" | "loose" | "bottomless" | "split">({
   request: "wall-bin",
-  make: (flaw) => ({
+  make: (flaw) => flaw === "split" ? {
+    pieces: { back: spin(common(bin(25), block([-100, -5, -1], [100, 1, 200])), -90, [1, 0, 0]), bin: common(bin(25), block([-100, -30, -1], [100, -5.5, 200])) },
+    places: `wall:\nback: turn x 90\nbin:\n${screws}\nphone: move 0 -14 2.2, out move 0 0 180`,
+  } : {
     pieces: { bin: flaw === "bottomless" ? cut(bin(25), block([-42, -21, -1], [42, -7, 5])) : bin(25, { wide: flaw === "tight" ? 41.8 : 45, rim: flaw === "low" ? 8 : 100, head: flaw !== "loose" }) },
     places: `wall:\nbin:\n${screws}\nphone: move 0 -14 2.2, out move 0 0 180`,
-  }),
+  },
   flaws: {
     tight: { what: "a phone with a case is wider than the box", caughtBy: ["fit: phone", "way: phone"] },
     low: { what: "the rim is only 6 mm high, so the phone falls out to the front", caughtBy: ["held: keeps the phone"] },
     loose: { what: "the holes are wider than the heads of the screws", caughtBy: ["mounted: stays on the wall", "carries: is strong enough"] },
     bottomless: { what: "the floor has a hole that a phone without a case falls through", caughtBy: ["held: keeps the phone"] },
+    split: { what: "the box is a piece of its own, 0.5 mm in front of the back that is screwed on", caughtBy: ["mounted: stays on the wall"] },
   },
 });
 
@@ -79,7 +83,7 @@ const deeperBin = answer<"same" | "small" | "covered">({
 const clip = answer<"tight" | "open" | "closed" | "loose">({
   request: "cable-clip",
   make: (flaw) => {
-    const slot = flaw === "open" ? 4.2 : flaw === "closed" ? 1.6 : 3, spots = [10, 20, 30], round = flaw === "tight" ? 2.4 : 2.8;
+    const slot = flaw === "open" ? 4.2 : flaw === "closed" ? 1.6 : 3, spots = [10, 20, 30], round = flaw === "tight" ? 2 : 2.8;
     const circle = (x: number) => prismY(Array.from({ length: 32 }, (_, i): [number, number] => [x + round * Math.cos((i * Math.PI) / 16), 5 + round * Math.sin((i * Math.PI) / 16)]), -10, 10);
     const shape = cut(join(block([3, -8, 0], [36, 8, 9]), block([-13, -8, 0], [4, 8, 5])), ...spots.flatMap((x) => [circle(x), block([x - slot / 2, -10, 5], [x + slot / 2, 10, 10])]), flaw === "loose" ? rod(4.6, 20, [-5, 0, -5]) : sunk(-5, 0, 5));
     return { pieces: { clip: shape }, places: `desk:\nclip:\nscrew: move -5 0 5, out move 0 0 60\n${spots.map((x, i) => `cable ${i + 1}: move ${x} 0 5, out move 0 0 30`).join("\n")}` };

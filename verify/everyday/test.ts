@@ -38,22 +38,23 @@ let wrong = 0;
 for (const a of answers) {
   if (only.length && !only.includes(a.request)) continue;
   const request = requests.find((r) => r.id === a.request)!;
-  for (const flaw of [undefined, ...Object.keys(a.flaws)]) {
-    const start = performance.now(), name = flaw ? `${a.request}, ${flaw}` : a.request, folder = `${root}${flaw ? `${a.request}-${flaw}` : a.request}`;
-    writeAnswer(folder, a.make(flaw));
+  for (const version of [undefined, ...Object.keys(a.shapes ?? {}), ...Object.keys(a.flaws)]) {
+    const start = performance.now(), name = version ? `${a.request}, ${version}` : a.request, folder = `${root}${version ? `${a.request}-${version}` : a.request}`;
+    const flaw = version === undefined ? undefined : a.flaws[version], what = flaw?.what ?? (version && a.shapes![version]);
+    writeAnswer(folder, a.make(version));
     // a change is measured against the good answer to the request before it
     const before = request.after ? `${root}before-${request.id}` : undefined;
     if (before) writeAnswer(before, answers.find((b) => b.request === request.after)!.make());
     const scene = readScene(request, folder, before ? readScene(requests.find((r) => r.id === request.after)!, before) : undefined);
     const facts = check(scene);
-    const sliced = slice && (!flaw || a.flaws[flaw].sliced);
+    const sliced = slice && (!flaw || flaw.sliced);
     if (sliced) facts.push(...await sliceOf(scene));
-    const failed = facts.filter((f) => !f.ok), wanted = flaw ? [...a.flaws[flaw].caughtBy, ...(sliced ? ["slice: *"] : [])] : [];
+    const failed = facts.filter((f) => !f.ok), wanted = flaw ? [...flaw.caughtBy, ...(sliced ? ["slice: *"] : [])] : [];
     const fits = (id: string, rule: string) => (rule.endsWith("*") ? id.startsWith(rule.slice(0, -1)) : id === rule);
     const extra = failed.filter((f) => !wanted.some((w) => fits(f.id, w))), missed = wanted.filter((w) => !failed.some((f) => fits(f.id, w)));
     const ok = extra.length === 0 && missed.length === 0;
     if (!ok) wrong++;
-    console.log(`${ok ? "ok  " : "FAIL"} ${name} (${((performance.now() - start) / 1000).toFixed(1)} s)${flaw ? `: ${a.flaws[flaw].what}` : ""}`);
+    console.log(`${ok ? "ok  " : "FAIL"} ${name} (${((performance.now() - start) / 1000).toFixed(1)} s)${what ? `: ${what}` : ""}`);
     for (const f of extra) console.log(`       should hold: ${f.id}\n         wanted   ${f.wanted}\n         measured ${f.measured}`);
     for (const m of missed) console.log(`       should fail: ${m}\n         ${facts.filter((f) => fits(f.id, m)).map((f) => `${f.id}: ${f.measured}`).join("\n         ") || "no such fact"}`);
   }

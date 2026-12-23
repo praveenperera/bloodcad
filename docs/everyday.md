@@ -39,13 +39,16 @@ These lines are not trusted. They only say where to look, and what counts is mea
 
 - **Fit.** The largest thing that people own is put there. It needs 0.1 mm of room on every side, somewhere within 1 mm of the given place
 - **Hold.** The smallest one is let loose. Its weight pulls down, or every way for a box in a bag, and each shake may lift it by 0.4 mm. It has
-  to come to rest close by. If a line puts a thing beside the part, nothing holds it, so it falls
-- **The way out.** The largest one goes along its way and then on for 300 mm, and must not touch anything
+  to come to rest close by. If a line puts a thing beside the part, nothing holds it, so it falls. If the part has several pieces, each
+  of them has to hold too while the others stand still
+- **The way out.** The largest one goes along its way and then on for 300 mm, and must not touch anything. What lies below it in the file
+  counts as gone only if it comes off itself
 - **Lids and hinges.** A lid has to come off or swing open the same way, may snap over a small ridge, and has to stay shut by itself
 - **Strength.** Straight cuts between the load and the place where the part is held must be thick enough for it. Cuts between layers
   count half
 - **Screws and cables.** A screw has to reach 20 mm into the wall, and a screwdriver has to reach its head. A cable or a pipe that is
-  pressed into a clip leaves through a narrower gap than it needs once it is in, because it or the clip gives way
+  pressed into a clip leaves through a narrower gap than it needs once it is in, because it or the clip gives way. A clamp may be a
+  little narrower than the desk it grips
 - **Changes.** Some requests go on from an earlier one. Their answer lies in a folder beside the earlier answer and is measured against it
 - **Print.** Closed and clean meshes, the size of the bed, nothing in the air, walls of 0.8 mm, gaps of 0.2 mm. OrcaSlicer has to slice
   each plate without a warning
@@ -53,7 +56,7 @@ These lines are not trusted. They only say where to look, and what counts is mea
 ## Whether it judges rightly
 
 `node verify/everyday/test.ts` makes a good answer to each request and three or more wrong ones: too tight, falls out, prints in the
-air, walls too thin and others. A wrong one has to fail the facts that belong to its flaw, and no others. They are made with
+air, walls too thin and others. Some requests have a second good answer with quite another shape, such as an adapter around a corner. A wrong one has to fail the facts that belong to its flaw, and no others. They are made with
 [brepjs](https://github.com/andymai/brepjs) and not with BloodCAD. `--slice` also slices the good ones, and name a few requests to test only those.
 
 ## What it cannot see

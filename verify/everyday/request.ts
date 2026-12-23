@@ -20,6 +20,8 @@ export type Thing = {
   fixed?: true;
   /** What comes out in place of the largest one: a cable squeezed flat, or a screw with the screwdriver on it */
   leaves?: Triangles;
+  /** The part may be too narrow for the largest one by so many mm on each side, as it springs open or the thing is soft */
+  squeeze?: number;
   /** It is driven into this fixed thing, at least so many mm deep along its own -z */
   into?: { name: string; least: number };
   /** It never comes out, like a key ring that is wound through */
