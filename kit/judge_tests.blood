@@ -66,6 +66,13 @@ test "each fault of a single part is found with its measured value" {
         let _ = small.part("pin", block(2.0, 2.0, 5.0, cad.ORIGIN)?, .{ least_contact: 4.0 })?
         assert found(small)?.is_empty()
 
+        // 2 x 5 mm is exactly enough, also when a turn has made the numbers uneven
+        for degrees in [10.0f64, 33.0, 77.0] {
+            let turned = Design.new()
+            let _ = turned.part("pad", block(2.0, 5.0, 5.0, cad.ORIGIN)?, .{ print: cad.Affine.turn_z(degrees) })?
+            assert found(turned)?.is_empty()
+        }
+
         // a wide head on a narrow foot, right way up and upside down
         let mushroom = cad.union(block(10.0, 10.0, 10.0, cad.v3(0.0, 0.0, 5.0))?, block(20.0, 20.0, 5.0, cad.v3(0.0, 0.0, 11.0))?)?
         assert is_fault(fault(mushroom, .{})?, .Overhang, .Warned, 300.0)

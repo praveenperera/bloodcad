@@ -162,12 +162,13 @@ fn Piece.check_lying(p: Piece, spot: cad.V2, bed: Bed, mut checks: Vec<Check>) f
         at_least: .None, at_most: .Some(0.0), unit: "mm",
         text: "over the edge. The part is ${plain(size.x)} x ${plain(size.y)} x ${plain(size.z)} mm on plate ${p.plate}, and the bed ${plain(bed.width)} x ${plain(bed.depth)} mm, ${plain(bed.height)} mm high",
     })
-    let contact = p.lying.bed_contact()
+    // rounded as people see it, so that noise far below a printer cannot turn a value at its limit into a fault
+    let contact = tidy(p.lying.bed_contact())
     checks.push(Check {
         kind: .Contact, outcome: if contact >= p.least_contact { .Passed } else { .Failed }, parts: name.clone(), measured: .Some(contact),
         at_least: .Some(p.least_contact), at_most: .None, unit: "mm2", text: "lies on the bed. `print` turns a part onto a flat side",
     })
-    let hanging = p.lying.overhang(OVERHANG_DEGREES)?
+    let hanging = tidy(p.lying.overhang(OVERHANG_DEGREES)?)
     checks.push(Check {
         kind: .Overhang, outcome: if hanging <= (p.most_overhang ?? 0.0) { .Passed } else if p.most_overhang.is_some() { .Failed } else { .Warned },
         parts: name, measured: .Some(hanging), at_least: .None, at_most: .Some(p.most_overhang ?? 0.0), unit: "mm2",

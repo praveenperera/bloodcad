@@ -135,9 +135,9 @@ test "a broken file with values is refused" {
 
 test "a wrong command line is refused with the usage" {
     provide { std.sys.MemFs, std.sys.Stdio.Capture, std.tasks.PoolTasks } {
-        let cases: [Vec<str>; 9] = [
+        let cases: [Vec<str>; 10] = [
             [], ["print"], ["export"], ["export", "--out"], ["check", "--out", "x"], ["check", "size"], ["check", "size=5", "size=6"],
-            ["check", "--file", "a", "--file", "b"], ["list", "size=5"],
+            ["check", "--file", "a", "--file", "b"], ["list", "size=5"], ["check", "--file=v.json"],
         ]
         for args in cases {
             let (status, _, told) = ran(args)?

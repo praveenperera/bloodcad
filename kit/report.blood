@@ -32,7 +32,7 @@ const REPORT: str = "kit-report"
 
 fn Value.to_json(v: Value) -> std.json.Value {
     match v {
-        .Number(x) => std.json.Value.from_f64(tidy(x))
+        .Number(x) => std.json.Value.from_f64(x)
         .Whole(n) => std.json.Value.from_u64(n)
         .OnOff(on) => std.json.Value.Bool { value: on }
     }
@@ -88,7 +88,7 @@ fn Made.entry(m: Made) -> MadeEntry {
     }
     let parts = [
         PartEntry { id: p.id.clone(), plate: p.plate, size_mm: [tidy(p.size.x), tidy(p.size.y), tidy(p.size.z)], volume_mm3: tidy(p.volume), triangles: p.triangles }
-        for p in m.parts
+        for p in m.parts()
     ]
     MadeEntry { name: m.variant.clone(), result: result(m.passed()), dimensions, parts, checks }
 }
@@ -111,7 +111,7 @@ fn Check.line(c: Check) -> str {
 /// The parts, the gaps, and what is wrong. `--json` has every check
 fn Made.text(m: Made, id: str) -> str {
     let out = if m.variant is .Some(name) { "$id, variant $name\n" } else { "$id\n" }
-    for p in m.parts { out.push("  part ${p.id}: ${plain(p.size.x)} x ${plain(p.size.y)} x ${plain(p.size.z)} mm, ${std.text.fmt_f64_fixed(p.volume, 1)} mm3, plate ${p.plate}\n") }
+    for p in m.parts() { out.push("  part ${p.id}: ${plain(p.size.x)} x ${plain(p.size.y)} x ${plain(p.size.z)} mm, ${std.text.fmt_f64_fixed(p.volume, 1)} mm3, plate ${p.plate}\n") }
     let passed: u64 = 0
     for c in m.checks() {
         if c.outcome == .Passed { passed += 1 }

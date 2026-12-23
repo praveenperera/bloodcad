@@ -15,7 +15,8 @@ pub struct Made {
     priv variant: Option<str>
     priv specs: Vec<Spec>
     priv values: Map<str, Value>
-    priv parts: Vec<PartFact>
+    /// By plate, in the order of the files. Also there when a check failed, since that is when somebody looks
+    priv pieces: Vec<Piece>
     priv verdict: Verdict
 }
 
@@ -29,7 +30,12 @@ pub fn Made.checks(m: Made) -> [Check] {
     }
 }
 /// The parts by plate, in the order of the files
-pub fn Made.parts(m: Made) -> [PartFact] { m.parts.view_of() }
+pub fn Made.parts(m: Made) -> Vec<PartFact> {
+    [
+        PartFact { id: p.id.clone(), plate: p.plate, size: p.lying.bounds().size(), volume: p.lying.volume(), triangles: p.lying.triangle_count() }
+        for p in m.pieces
+    ]
+}
 
 /// Builds and checks a model in a test, with values such as `width=80`
 pub fn make<M: Model>(values: [str]) -> Made needs { std.tasks.Tasks } fails { Error, Problems } {
@@ -45,15 +51,13 @@ pub fn make<M: Model>(values: [str]) -> Made needs { std.tasks.Tasks } fails { E
 
 fn make_choice<M: Model>(declared: Declared, choice: Choice) -> Made needs { std.tasks.Tasks } fails { Error } {
     let design = shaped<M>(declared, choice.values)?
-    let parts: Vec<PartFact> = []
-    for plate in design.plates()? { for p in plate {
-        parts.push(PartFact { id: p.id.clone(), plate: p.plate, size: p.lying.bounds().size(), volume: p.lying.volume(), triangles: p.lying.triangle_count() })
-    } }
+    let pieces: Vec<Piece> = []
+    for plate in design.plates()? { for p in plate { pieces.push(p.clone()) } }
     let verdict = design.judge(M.id()) catch {
         Error { kind, subject, reason } => fail Error { kind, subject, reason }
         e => fail problem(.NoShape, M.id(), "a check could not move or compare the parts: ${why(e)}")
     }
-    Made { variant: choice.variant.clone(), specs: declared.specs.clone(), values: choice.values.clone(), parts, verdict }
+    Made { variant: choice.variant.clone(), specs: declared.specs.clone(), values: choice.values.clone(), pieces, verdict }
 }
 
 /// Builds the parts. When a shape fails, looks for the value that breaks it

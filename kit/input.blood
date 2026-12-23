@@ -36,6 +36,7 @@ fn Command.parse(args: [str]) -> Command fails { Error } {
             i += 1
             continue
         }
+        if arg.starts_with("--") { fail problem(.Usage, quoted(arg), "there is no such option. A value comes after a space, as in `--out FOLDER`") }
         let at = arg.find("=") catch { std.NotFound {} => fail problem(.Usage, quoted(arg), "it is neither an option nor a value such as width=60") }
         let name = arg[0..at].clone()
         if source.given.any({ g => g.name == name }) { fail problem(.Usage, quoted(name), "it is there twice") }
