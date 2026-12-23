@@ -78,7 +78,7 @@ An exported file is measured like any other solid: `cad.read_stl(bytes)?.to_soli
 compares a file with the numbers that were asked for.
 
 - `Solid.bounds()` has the corners `low` and `high`, and `size()`. All three are a `V3` with `x`, `y` and `z`. The
-  box of a drawing has its corners as calls: `drawing.bounds().low()`
+  box of a drawing has `low` and `high` too, as a `V2`, and `width()` and `height()` in place of `size()`
 - `Solid.volume_props`, `parts_volume_props`: volume, center, inertia and weight
 - `Solid.surface_props`, `Topology.linear_props`, `Solid.main_box`
 - `closest_points(a, b)`, and `DistanceQuery` for many questions about one part. The result has the

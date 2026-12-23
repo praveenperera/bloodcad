@@ -79,3 +79,48 @@ test "a lid with a given thread sits free on its neck" {
     let gap = cad.closest_points(neck, lid).distance
     assert gap > 0.3 && gap < 0.6 && neck.shell_count() == 1 && lid.shell_count() == 1
 }
+
+/// A cover of 60 x 40 mm at its foot and 50 x 30 mm at its top, 12 mm high
+fn slanted_block() -> cad.Solid fails { cad.ShapeError } {
+    let foot = cad.Profile.new(cad.Loop.rectangle(60.0, 40.0)?)?
+    let top = cad.Profile.new(cad.Loop.rectangle(50.0, 30.0)?)?
+    cad.loft([cad.Section.at_height(foot, 0.0), cad.Section.at_height(top, 12.0)])?
+}
+
+test "a block with slanted sides, from two outlines and from its corners" {
+    let made = slanted_block()?
+    // the prismoid formula: the foot, four times the middle and the top
+    let volume = 12.0 / 6.0 * (60.0 * 40.0 + 4.0 * 55.0 * 35.0 + 50.0 * 30.0)
+    assert (made.volume() - volume).abs() < 1e-6
+    let corners: Vec<cad.V3> = []
+    for (x, y, z) in [(30.0f64, 20.0f64, 0.0f64), (25.0, 15.0, 12.0)] {
+        for (a, b) in [(x, y), (-x, y), (x, -y), (-x, -y)] { corners.push(cad.v3(a, b, z)) }
+    }
+    assert (cad.hull_points(corners)?.volume() - volume).abs() < 1e-6
+}
+
+/// A duct 60 mm high from a round end, 50 mm wide, to one of 80 x 40 mm. Its wall is 2 mm at every height
+fn duct() -> cad.Solid fails { cad.ShapeError } {
+    let sections: Vec<cad.Section> = []
+    // a radius just under half the width makes a circle that still has the eight edges of the other end
+    for (width, depth, radius, z) in [(50.0f64, 50.0f64, 24.99f64, 0.0f64), (80.0, 40.0, 4.0, 60.0)] {
+        let outside = cad.Loop.rounded_rectangle(width, depth, radius)?
+        let inside = cad.Loop.rounded_rectangle(width - 4.0, depth - 4.0, radius - 2.0)?
+        sections.push(cad.Section.at_height(cad.Profile.with_holes(outside, [inside])?, z))
+    }
+    cad.loft(sections)?
+}
+
+test "a duct from round to flat with an even wall" {
+    let made = duct()?
+    assert made.euler() == 0 && made.shell_count() == 1
+    let size = made.bounds().size()
+    assert size.x == 80.0 && size.y == 50.0 && size.z == 60.0
+    for z in [1.0f64, 30.0, 59.0] {
+        let loops = made.section(cad.Plane.named(.Xy, z)?)?.drawing().loops()
+        assert loops.len() == 2
+        for p in loops[1].points()? { assert (loops[0].nearest(p).distance - 2.0).abs() < 0.015 }
+    }
+    // square to the slanted wall
+    assert made.thinnest_wall()? is .Some(wall) && (wall.size - 1.905).abs() < 0.005
+}

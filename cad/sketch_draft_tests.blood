@@ -109,7 +109,7 @@ test "creases that bend fast get levels even where the walls hardly lean" {
         .{ depth: .Some(1.0), draft: std.f64.atan(0.001) * 180.0 / std.f64.PI, tolerance: Tolerance.new(0.00002, 0.1)? })?
     assert sound(part)
     // the tips of the lens halfway down
-    let want = draft_lens(0.003)?.offset(-0.0005)?.bounds().high().y
+    let want = draft_lens(0.003)?.offset(-0.0005)?.bounds().high.y
     let slab = intersect(part, centered(20.0, 20.0, 1.0)?.moved(Affine.shift(v3(0.0, 0.0, 1.0)))?)?
     let far: f64 = 0.0
     for p in slab.points() { if (p.z - 1.5).abs() < 1e-9 && p.y < 1.0 { far = far.max(p.y) } }

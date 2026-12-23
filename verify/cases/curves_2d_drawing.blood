@@ -92,7 +92,7 @@ fn flat_nested_loops() -> Found fails { Refused } {
 fn flat_measures() -> Found fails { Refused } {
     let d = need(try flat_bent()?.join(flat_circle_at(2.0, 8.0, 2.0)?))?
     let b = d.bounds()
-    Found.new().value("box", .Bounds([b.low().x, b.low().y, 0.0, b.high().x, b.high().y, 0.0]))
+    Found.new().value("box", .Bounds([b.low.x, b.low.y, 0.0, b.high.x, b.high.y, 0.0]))
         .value("width", .Length(b.width())).value("height", .Length(b.height()))
         .value("inside", .Flag(d.side_of(flat_at(9.5, 2.5)) == .Inside)).value("outside", .Flag(d.side_of(flat_at(5.0, 5.0)) == .Inside))
 }

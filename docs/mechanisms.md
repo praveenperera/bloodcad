@@ -86,6 +86,19 @@ edge needs at least 12 facets around, or it counts as a prism with flat sides.
 herringbone teeth. `mesh_gears` tells where the second gear goes, and how many
 teeth touch on average. `planetary_gear` makes a whole train.
 
+```blood
+/// Gears with 18 and 30 teeth of module 2, 8 mm thick, each in its place. The smaller one turns around the z axis
+fn gear_pair() -> (cad.Solid, cad.Solid) fails { cad.GearError, cad.ShapeError } {
+    // 0.1 mm off each flank of both gears leaves 0.2 mm on each side of a tooth
+    let spec = cad.GearSpec { teeth: 18, module_size: 2.0, flank_thinning: 0.1 }
+    let small = cad.external_gear(spec, 8.0, .{ bore: .Some(6.0) })?
+    let large = cad.external_gear(cad.GearSpec { teeth: 30, ..spec }, 8.0, .{ bore: .Some(8.0) })?
+    // 48 mm from axis to axis, and turned so that a tooth stands in a space
+    let mesh = cad.mesh_gears(small.geometry, large.geometry, 8.0)?
+    (small.solid, large.solid.moved(mesh.place.map())?)
+}
+```
+
 - Module and pressure angle are measured square to the teeth. A helical gear is
   therefore wider than a straight one with the same number of teeth
 - If a drawing gives them across the axis, set `plane` to `cad.ToothPlane.Transverse`. The
@@ -93,7 +106,13 @@ teeth touch on average. `planetary_gear` makes a whole train.
   gears, or the gear and its rack, need the same `plane`. Trains and worms take only sizes
   square to the teeth
 - `flank_thinning` comes off each flank. The gap on each side of a tooth is the
-  thinning of both gears together. For a train, `backlash` is that gap
+  thinning of both gears together, along the pitch circle. For a train, `backlash` is that gap
+- The shortest distance between the teeth is that gap times the cosine of the pressure angle:
+  0.188 mm for a gap of 0.2 mm at 20 degrees. With teeth that lean, multiply by the cosine of
+  the lean too: 0.163 mm at 30 degrees. Facets widen it by up to 0.01 mm. `clearance` and
+  `check_clearance` measure this distance, so ask them for less than the gap
+- `GearSpec.clearance` is something else: how much deeper the root is than the tip of the
+  other gear reaches, in modules. 0.25 at module 2 is 0.5 mm
 - Facets never narrow the gap, because they only take material off the flanks
 - Gears side by side need opposite hands, a gear in a ring needs the same one
 - The root has the shape that a rolling rack with a round tip leaves, so there is

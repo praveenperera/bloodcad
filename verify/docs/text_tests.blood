@@ -26,7 +26,7 @@ test "a sign with letters of 10 mm, and one with bolder strokes" {
         let w = sign.widths()?
         // w.thinnest_stroke.width is 1.12 mm, around w.thinnest_stroke.at
         // all letters are as high as the flat ones
-        assert (sign.bounds().high().y - sign.bounds().low().y - 10.0).abs() < 1e-3 && (w.thinnest_stroke.width - 1.12).abs() < 0.005
+        assert (sign.bounds().high.y - sign.bounds().low.y - 10.0).abs() < 1e-3 && (w.thinnest_stroke.width - 1.12).abs() < 0.005
         let text = "HI"
         let (height, stroke) = (10.0f64, 2.4f64)
         let plain = font.draw(text, .{ size: font.size_for_capitals(height)?, round_letters: .Level })?
@@ -35,7 +35,7 @@ test "a sign with letters of 10 mm, and one with bolder strokes" {
         let by = (stroke - share * start) / 2.0
         let size = font.size_for_capitals(start)?
         let bold = font.draw(text, .{ size, round_letters: .Level, letter_spacing: 2.0 * by })?.offset(by)?
-        assert (bold.bounds().high().y - bold.bounds().low().y - height).abs() < 1e-3
+        assert (bold.bounds().high.y - bold.bounds().low.y - height).abs() < 1e-3
         assert (bold.widths()?.thinnest_stroke.width - stroke).abs() < 0.01
     }
 }
