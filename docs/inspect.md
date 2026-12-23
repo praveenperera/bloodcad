@@ -113,8 +113,8 @@ of its own too:
   across to a face that is parallel to within 30 degrees. The answer is exact for the
   triangles, not sampled. A knife edge sharper than 30 degrees has a thickness of 0.
   Where the way leads out through a steeper face, nothing is measured
-- `bed_fit`, `bed_contact`, `first_layer_area`, `section_area`, `overhang`, `bodies`,
-  `self_crossing`
+- `bed_fit`, `bed_contact`, `first_layer_area`, `section_area`, `overhang`,
+  `overhang_places`, `support_volume`, `bodies`, `self_crossing`
 
 `self_crossing` finds everything that Booleans and `Mesh.to_solid` refuse with
 `Tangled`. It also finds surfaces that cross only along edges, such as two boxes with
@@ -122,6 +122,77 @@ parallel sides whose triangles were put into one mesh.
 
 A part of 127,000 triangles takes about half a second per check, and 1.1 for
 `print_problems`.
+
+## Which way up to print
+
+`Solid.print_directions(rules)` compares ways to lay a part on the bed, orders them and
+says why the first one won:
+
+```blood
+let ways = part.print_directions(.{ loads: [cad.Z_AXIS] })?
+let best = ways.best()
+let ready = part.moved(best.lay)?
+let reason = ways.why()
+```
+
+For a table with 6 mm legs, `why` says: "Turn the part so that (0, 0, -1) points up. Of 6
+directions, 1 needs no support."
+
+It tries the part as it lies, on up to 8 of its largest flat faces and on up to 8 of the
+largest faces of its convex hull. Each `PrintDirection` has these numbers, so you can
+choose by your own rule from `ways.all()`:
+
+| Field | Meaning |
+| --- | --- |
+| `up`, `lay` | The direction of the part that points up, and the `Affine` that lays the part on the bed that way |
+| `contact` | Area on the bed, as `bed_contact` |
+| `overhang`, `places` | Area that `overhang` counts, and where, largest place first |
+| `support` | Volume straight below the overhangs, as `support_volume` |
+| `height` | Height of the part |
+| `margin`, `lean` | How far the center of gravity lies inside of the outline around the contact, in mm, and how far the part can lean before it falls. Of several bodies, the one that falls first |
+| `fit` | Whether it fits the printer. `lay` includes a turn on the bed when only that makes it fit |
+| `bed_turn` | How far `lay` turns the part on the bed to make it fit, in degrees. Mostly 0 |
+| `load_angle` | Angle between the layers and the worst load you named. 0 is along the layers, 90 pulls them apart |
+
+The order comes from steps. Each one keeps the directions that pass, or that are about as
+good as the best of those left:
+
+1. It fits the printer
+2. It can lean by 5 degrees without falling over
+3. It has the contact that `PrintRules.least_first_layer` asks for
+4. `LeastSupport`, within 1% of the volume of the part
+5. `AlongLayers`, within 5 degrees, when you named loads
+6. `MostContact`, within 10%
+7. `Lowest`
+
+`goals` puts what matters most to you first among steps 4 to 7. When nothing passes step 2
+or 3, those stay that come closest, and `why` says so. When several are left, the present
+way wins. If it is not among them, steps 4 to 7 decide once more, with 1% of the room for
+what is about as good.
+
+`ways.clearly_better()` gives the best way only when turning the part is worth it: the present
+way does not fit, stand or hold on, or at least half of the support goes, and that is 10% of
+the volume of the part or more. It also gives the present way when
+the part fits only after a turn on the bed. The [kit](models.md#checks) shows it as a tip.
+
+`ways.with_contact({ way => … })` chooses once more by your own measure of the contact, such as
+that of a narrower first layer. Give `None` for a way that cannot be printed,
+but not for the present one.
+
+What it does not know:
+
+- **Strength.** The angle to a load is geometry, not a number for how much a part holds.
+  Name the stress inside the part: the load on a shelf bends its bracket along both legs,
+  so name both
+- **Bridges.** A level face between two walls often prints without support, and counts as
+  overhang here. `support` is the room below, and a slicer fills only part of it
+- **Looks.** Layer lines, support marks and the bed side are not compared
+- **Bodies above the bed.** They rest on support, and only `overhang` and `support` tell of them
+- Other tilts. A part that prints best at 30 degrees on no face at all is not found
+
+Nothing was printed to test the order. The numbers agree with a separate computation on
+30,000 random parts, half of them rounded as in a file, and `support` on 22,000 of them. A
+part of 370,000 triangles takes about 3 seconds, and a rough scan of 400,000 about 9.
 
 ## Repair
 
