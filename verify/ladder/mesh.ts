@@ -377,6 +377,8 @@ export type Section = {
   holesInEach: number[];
   /** How far each outline goes, in the same order */
   boxes: { low: Vec; high: Vec }[];
+  /** The corners of each hole, along the two other axes in the order x, y, z, x */
+  rings: [number, number][][];
   low: Vec;
   high: Vec;
 };
@@ -432,7 +434,19 @@ export function sectionOf(t: Triangles, axis: 0 | 1 | 2, value: number): Section
     [u, v].forEach((k, i) => { box.low[k] = Math.min(...points.map((p) => p[i])); box.high[k] = Math.max(...points.map((p) => p[i])); });
     return box;
   });
-  return { area: whole, outlines: outlines.length, holes: holes.length, holesInEach, boxes, low, high };
+  return { area: whole, outlines: outlines.length, holes: holes.length, holesInEach, boxes, rings: holes.map((hole) => hole.points), low, high };
+}
+
+/** Whether an outline goes around a place and stays between two distances from it */
+export function isRound(outline: [number, number][], [x, y]: [number, number], least: number, most: number): boolean {
+  const far = Math.hypot(outline[0][0] - x, outline[0][1] - y);
+  if (far < least || far > most) return false;
+  return encloses(outline, [x, y]) && outline.every(([ax, ay], i) => {
+    const [bx, by] = outline[(i + 1) % outline.length], [dx, dy] = [bx - ax, by - ay];
+    // the nearest place of a side may lie between its ends
+    const s = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
+    return Math.hypot(ax - x, ay - y) <= most && Math.hypot(ax + s * dx - x, ay + s * dy - y) >= least;
+  });
 }
 
 function encloses(loop: [number, number][], [x, y]: [number, number]): boolean {

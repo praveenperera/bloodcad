@@ -1,6 +1,6 @@
 # The ladder
 
-30 parts that decide whether BloodCAD can make complex things. They were chosen
+31 parts that decide whether BloodCAD can make complex things. They were chosen
 before the features they need, so they show what is missing as well as what works.
 Each part has a request in plain words, its sizes, and facts that a finished
 part must meet. All sizes are in millimeters.
@@ -942,6 +942,44 @@ The request leaves the direction of the teeth open, so the checker first turns t
 | blocked: large gear cannot turn alone | small and large stop each other: 4° to the left, 4° to the right | The play is 0.6°, and one tooth takes 12°. |
 | overhang: small | at most 1 mm² of small hangs more than 50° from upright | Everything rises straight up from the bed. 1 mm² covers slivers in the mesh. |
 | overhang: large | at most 1 mm² of large hangs more than 50° from upright | Everything rises straight up from the bed. 1 mm² covers slivers in the mesh. |
+
+</details>
+
+### Vent grille with over a thousand holes
+
+`vent-grille`
+
+A large flat grille for an air vent, with round holes in staggered rows all over it. It is screwed on at its four corners.
+
+- 240 x 240 mm, 3 mm thick, outer corners with a 10 mm radius
+- Holes 5 mm across, 7 mm from middle to middle along a row, in 37 rows that are 6 mm apart
+- Rows of 31 and 30 holes take turns, starting and ending with 31, so there are 1,129 holes. The holes of a row lie halfway between those of the rows beside it
+- Four screw holes 4.5 mm across, their middles 8 mm from the two edges beside them
+
+**Placement.** Middle at x = y = 0, underside at z = 0, rows along x. One hole has its middle at x = y = 0.
+
+**What it does.** Lets air through evenly over its whole area.
+
+**Deliver.** One STL file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+
+**Printing.** The part prints as placed, without supports.
+
+<details><summary>12 facts</summary>
+
+| Fact | Wanted | Why these numbers |
+| --- | --- | --- |
+| bodies: part | 1 separate body in part | A count has no tolerance. |
+| tunnels: part | 1133 ways through part | A count has no tolerance. |
+| bounds: part | part from -120, -120, 0 to 120, 120, 3 within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| volume: part | part of 103731 to 107965 mm³ | The holes have 16 m of edge in all. Pieces 0.05 mm inside or outside the true circles change the area by up to 1.7%. Other facts count the holes. |
+| section: grille | part cut at z = 1.5: 34577 to 35988 mm², 1 outline, 1133 holes | The holes have 16 m of edge in all. Pieces 0.05 mm inside or outside the true circles change the area by up to 1.7%. Other facts count the holes. |
+| line: middle row, near the bottom | part from -14, 0, 0.3 to 14, 0, 0.3: 2 material, 5 air, 2 material, 5 air, 2 material, 5 air, 2 material, after 2.5 of air, within 0.1 | The curve becomes flat pieces up to 0.05 mm inside or outside the true circle on each side, so 0.1 mm covers both sides. |
+| line: row beside it, near the top | part from -17.5, 6, 2.7 to 17.5, 6, 2.7: 2 material, 5 air, 2 material, 5 air, 2 material, 5 air, 2 material, 5 air, 2 material, after 2.5 of air, within 0.1 | The curve becomes flat pieces up to 0.05 mm inside or outside the true circle on each side, so 0.1 mm covers both sides. |
+| line: thickness | part from 3.5, 0, -2 to 3.5, 0, 5: 3 material, after 2 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| pattern: vents | part cut at z = 1.5: 1129 round holes at (-105, -108, 1.5) (-98, -108, 1.5) (-91, -108, 1.5) (-84, -108, 1.5) (-77, -108, 1.5) (-70, -108, 1.5) (-63, -108, 1.5) (-56, -108, 1.5) (-49, -108, 1.5) (-42, -108, 1.5) (-35, -108, 1.5) (-28, -108, 1.5) and 1117 more like them, each with its whole edge between 2.35 and 2.65 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
+| holes: screw holes | part: round holes along z at (-112, -112, 1.5) (112, -112, 1.5) (-112, 112, 1.5) (112, 112, 1.5), with only air 2.1 mm and only material 2.4 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
+| points: rounded corners | part: material at (119.5, 112.5, 1.5) (117, 117, 1.5) (112.5, 119.5, 1.5) (-112.5, 119.5, 1.5) (-117, 117, 1.5) (-119.5, 112.5, 1.5) (-119.5, -112.5, 1.5) (-117, -117, 1.5) (-112.5, -119.5, 1.5) (112.5, -119.5, 1.5) (117, -117, 1.5) (119.5, -112.5, 1.5), air at (119.8, 112.6, 1.5) (117.2, 117.2, 1.5) (112.6, 119.8, 1.5) (-112.6, 119.8, 1.5) (-117.2, 117.2, 1.5) (-119.8, 112.6, 1.5) (-119.8, -112.6, 1.5) (-117.2, -117.2, 1.5) (-112.6, -119.8, 1.5) (112.6, -119.8, 1.5) (117.2, -117.2, 1.5) (119.8, -112.6, 1.5) | The circles lie 0.15 mm on either side of the rounding, more than flat pieces cost. |
+| overhang: part | at most 1 mm² of part hangs more than 50° from upright | Everything rises straight up from the bed. 1 mm² covers slivers in the mesh. |
 
 </details>
 
