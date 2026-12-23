@@ -419,7 +419,8 @@ let _ = design.part("spinner", spinner()?, .{ bodies: 2 })?
   other, a [movement](#parts-that-move) with `.{ gap: 0.3 }` checks it all the way
 - Leave 0.3 to 0.5 mm. Lying faces need more than upright ones, since the first line above a gap hangs down into it
 - Every body has to start on the bed, or on a support that you can still reach
-- `export` writes them as one file, `parts/spinner.stl`, and they keep their places in the slicer
+- `export` writes them as one file, `parts/spinner.stl`, and they keep their places in the slicer. `parts.json` lists
+  `"pieces": 2` for it, so `check parts` refuses a file that has [another number](printing.md#check-a-folder)
 
 [joints.md](joints.md) has hinges, slides and ball joints that come like this.
 
@@ -545,7 +546,7 @@ of dovetails look at the pieces before that.
 | Check | Measures | Limit | Otherwise |
 | --- | --- | --- | --- |
 | `closed` | Open edges and flat triangles, as in the file | 0 | fails |
-| `crossing` | Triangles that pass through each other or lie folded together | 0 | fails |
+| `crossing` | Triangles that pass through each other or lie folded together, and walls without thickness | 0 | fails |
 | `bodies` | Separate bodies in a part | `bodies` | fails |
 | `bed` | How far the part sticks out of the printer's space, in mm | 0 | fails |
 | `contact` | Area on the bed in mm² | at least `least_contact` | fails |
@@ -624,7 +625,7 @@ file names in each.
       "name": null,
       "result": "passed",
       "dimensions": [{ "name": "width", "value": 60.0, "unit": "mm", "is_default": true }],
-      "parts": [{ "id": "base", "plate": 1, "size_mm": [60.0, 40.0, 25.0], "volume_mm3": 13632.0, "triangles": 28, "first_layer_relief_mm": null, "thinnest_wall": { "size_mm": 2.0, "is_sharp_edge": false, "at": [27.0, -18.0, 1.0] }, "better_print": null }],
+      "parts": [{ "id": "base", "plate": 1, "size_mm": [60.0, 40.0, 25.0], "volume_mm3": 13632.0, "triangles": 28, "first_layer_relief_mm": null, "thinnest_wall": { "size_mm": 2.0, "at": [27.0, -18.0, 1.0] }, "sharp_edge_at": null, "better_print": null }],
       "checks": [
         {
           "check": "clearance", "outcome": "passed", "parts": ["base", "lid"],
@@ -641,8 +642,9 @@ file names in each.
   a `kind`, a `subject` such as the dimension, and a `reason`.
 - `outcome` is `passed`, `warning` or `failed`. `measured` is null when there is no number.
 - `thinnest_wall` has its size and its place, with the part the way it prints around the origin. It is null for a part
-  without two faces that are about parallel, such as a pyramid. With `is_sharp_edge`, two faces meet there, as on a wedge. The size is
-  then 0, and that is no wall that is too thin. For a part with `relief`, it leaves out the first layer, which is thinner by twice `first_layer_relief_mm`.
+  without two faces that are about parallel, such as a pyramid. For a part with `relief`, it leaves out the first layer,
+  which is thinner by twice `first_layer_relief_mm`.
+- `sharp_edge_at` is a place where two faces meet, as on a wedge, or null. Such faces are no wall for each other.
 - `better_print` is the tip for a part, with `print` to type and a `text`, or null when there is none.
 - `name` of a variant is null when the values come from no variant.
 - `files` has the `path`, `sha256` and size in `bytes` of each file that the model needs.

@@ -1,0 +1,25 @@
+namespace stress
+
+/// The test runs per kind of wall, as slow machines stop a test after 30 s
+fn skins_hold(host: SkinHost, first: u64) -> bool {
+    let (solids, faults): (u64, u64) = (0, 0)
+    for seed in first..(first + 6) {
+        let v = skin_judge(host, seed)
+        solids += v.solids
+        faults += v.faults.len()
+    }
+    faults == 0 && solids >= 5
+}
+
+test "drawings on a tube take up what integrals along their outlines say" { assert skins_hold(.Tube, 1) && skins_hold(.Tube, 7) }
+test "drawings on a funnel take up what integrals along their outlines say" { assert skins_hold(.Funnel, 1) && skins_hold(.Funnel, 7) }
+test "drawings on a hollow ball take up what integrals along their outlines say" { assert skins_hold(.Shell, 1) }
+test "more drawings on a hollow ball take up what integrals along their outlines say" { assert skins_hold(.Shell, 7) }
+
+/// Thin frames and notches whose walls once crossed because neighbors bent to different sides
+test "drawings that were refused without need go on a tube" {
+    for seed in [1025u64, 1031, 1041, 1153, 1650, 1658] {
+        let v = skin_judge(.Tube, seed)
+        assert v.faults == [] && v.refused == [] && v.solids == 1
+    }
+}

@@ -8,6 +8,12 @@ namespace cad
     pub thickness: f64
     /// The gap between teeth that must not fuse, in mm. Most printers need 0.2 to 0.4
     pub gap: f64 = 0.3
+    /// The extra depth of all roots in modules, as in `PlanetaryGearOptions`. Without it, the roots are as deep as the
+    /// gap needs, and at least 0.25. A given one fails with `ShallowRoot` if the gap does not fit
+    pub clearance: Option<f64> = .None
+    /// What changes where the tips of the ring would press on the feet of the planets. Choose `InnerFeet` to keep the
+    /// heights of all teeth as they are given
+    pub gives_way: GivesWay = .RingTips
     /// The material outside the pitch circle of the ring in mm, or two modules
     pub ring_wall: Option<f64> = .None
     /// The diameters of the holes
@@ -35,14 +41,17 @@ pub fn print_in_place_planetary(spec: PlanetarySetSpec) -> PlanetarySet fails { 
     if !(degrees > 0.0 && degrees <= 45.0) { fail GearError.BadHelix }
     let m = gear_positive(train.module_size, .BadModule)?
     if !(spec.gap >= JOINT_OPEN && spec.gap <= REACH) { fail GearError.BadBacklash }
-    if !(train.pressure_angle > 0.0 && train.pressure_angle < 90.0) { fail GearError.BadPressureAngle }
+    let layout = planetary_layout(train)?
     // facets of winding teeth may stand out from both flanks by the tolerance. The gap is square to the flanks,
     // and the backlash runs along the pitch circle
-    let backlash = (spec.gap + 2.0 * spec.tolerance.chord) / (std.f64.cos(gear_radians(train.pressure_angle)) * std.f64.cos(gear_radians(degrees)))
-    // shifted gears sit closer than their shifts ask for, and facets of the ring stand out from its circles
-    let deep = spec.gap + spec.tolerance.chord + planetary_layout(train)?.closer()?
+    let square = gear_geometry(train.sun_size())?.square
+    let backlash = (spec.gap + 2.0 * spec.tolerance.chord) / (std.f64.cos(square) * std.f64.cos(gear_radians(degrees)))
+    // shifted gears sit closer than their shifts ask for, and facets of a tip and of the root that it passes may
+    // both stand out
+    let deep = (spec.gap + 2.0 * spec.tolerance.chord + layout.closer()?) / m - train.tip_cut
+    if spec.clearance is .Some(given) && given < deep { fail GearError.ShallowRoot { clearance: deep } }
     let made = planetary_gear(PlanetaryGearOptions {
-        train, thickness: spec.thickness, clearance: (deep / m).max(0.25), backlash,
+        train, thickness: spec.thickness, clearance: spec.clearance ?? deep.max(0.25), backlash, gives_way: spec.gives_way,
         ring_shift: train.sun_shift + 2.0 * train.planet_shift, ring_wall: spec.ring_wall,
         sun_bore: spec.sun_bore, planet_bore: spec.planet_bore, tolerance: spec.tolerance,
     })?

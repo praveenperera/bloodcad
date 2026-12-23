@@ -50,34 +50,29 @@ fails { FeatureError } {
     for s in sections {
         for i in 0..loops { if !same_edges(s.profile.loops()[i], sections[0].profile.loops()[i]) { alike = false } }
     }
+    let regions = core(try facets_apart({ => any_section_meets(sections) }, { times => try matched_regions(sections, alike, tolerance, times) }))?
+    let rows: Vec<Vec<V3>> = [regions[k].placed(sections[k].place) for k in 0..sections.len()]
+    (regions[0].outline(), rows, regions)
+}
+
+/// The sections with the same number of points in each loop, and `times` as many facets as usual
+fn matched_regions(sections: [Section], alike: bool, tolerance: Tolerance, times: u64) -> Vec<Region> fails { ShapeError } {
+    let loops = sections[0].profile.loops().len()
     let flats: Vec<Vec<Vec<V2>>> = [[] for _ in sections]
     if alike {
         let facets = sections[0].profile.facets(tolerance.shrunk(sections[0].stretch()))
-        for s in sections {
-            let own = s.profile.facets(tolerance.shrunk(s.stretch()))
-            for i in 0..loops { for k in 0..own[i].len() { if own[i][k] > facets[i][k] { facets[i][k] = own[i][k] } } }
-        }
+        for s in sections { raise_facets(mut facets, s.profile.facets(tolerance.shrunk(s.stretch()))) }
+        facets = sections[0].profile.finer(facets, times)
         for k in 0..sections.len() { for i in 0..loops { flats[k].push(sections[k].profile.loops()[i].sample(facets[i])) } }
     } else {
+        let counts = [s.profile.finer(s.profile.facets(tolerance.shrunk(s.stretch())), times) for s in sections]
         for i in 0..loops {
-            let rings: Vec<Vec<V2>> = []
-            for s in sections {
-                let l = s.profile.loops()[i]
-                rings.push(l.sample(l.facets(tolerance.shrunk(s.stretch()))))
-            }
+            let rings: Vec<Vec<V2>> = [sections[k].profile.loops()[i].sample(counts[k][i]) for k in 0..sections.len()]
             let same = share_breaks(sections, rings)
             for k in 0..sections.len() { flats[k].push(same[k].clone()) }
         }
     }
-    let outline = [l.len() for l in flats[0]]
-    let rows: Vec<Vec<V3>> = []
-    let regions: Vec<Region> = []
-    for k in 0..sections.len() {
-        let flat = core(try Region.new(flats[k].clone()))?
-        rows.push(flat.placed(sections[k].place))
-        regions.push(flat)
-    }
-    (outline, rows, regions)
+    [Region.new(l.clone())? for l in flats]
 }
 
 /// Whether lines join lines and arcs join arcs. A circle has four arcs, which must not join four sides

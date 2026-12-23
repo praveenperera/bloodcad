@@ -4,6 +4,12 @@ namespace print
 /// This takes about a minute
 const MAX_COMPARED: u64 = 60_000_000
 
+/// Bodies may share material up to this thickness in mm, so that rounding in files makes no overlap
+///
+/// `check` refuses 0.001 mm. It looks at spots of its own and at rounded places, so whatever passes here has to
+/// be a little thinner
+const THIN: f64 = 0.0009
+
 /// One connected piece of a body
 struct Piece { body: u64, solid: cad.Solid, box: Box3 }
 
@@ -88,12 +94,12 @@ priv fn close_pieces(pieces: [Piece], mut left: u64) -> Vec<(u64, u64)> fails { 
 
 /// Whether two boxes share more than their borders
 priv fn boxes_share(a: Box3, b: Box3) -> bool {
-    std.f64.min(a.high.x, b.high.x) - std.f64.max(a.low.x, b.low.x) > SLACK
-        && std.f64.min(a.high.y, b.high.y) - std.f64.max(a.low.y, b.low.y) > SLACK
-        && std.f64.min(a.high.z, b.high.z) - std.f64.max(a.low.z, b.low.z) > SLACK
+    std.f64.min(a.high.x, b.high.x) - std.f64.max(a.low.x, b.low.x) > THIN
+        && std.f64.min(a.high.y, b.high.y) - std.f64.max(a.low.y, b.low.y) > THIN
+        && std.f64.min(a.high.z, b.high.z) - std.f64.max(a.low.z, b.low.z) > THIN
 }
 
-/// Whether a flat plane is found that has one piece on each side, or at most `SLACK` of them on the wrong one
+/// Whether a flat plane is found that has one piece on each side, or at most `THIN` of them on the wrong one
 ///
 /// Walks toward the shortest way between the hulls of both. That is much faster than comparing the surfaces, and
 /// a false answer only means that they have to be compared
@@ -102,12 +108,12 @@ priv fn are_split(a: cad.Solid, b: cad.Solid) -> bool {
     let way = p[0].minus(q[0])
     for _ in 0..30u64 {
         let size = way.len()
-        if size < SLACK { return false }
+        if size < THIN { return false }
         let (near, far) = (p[0], q[0])
         for x in p { if x.dot(way) < near.dot(way) { near = x } }
         for x in q { if x.dot(way) > far.dot(way) { far = x } }
         let step = near.minus(far)
-        if step.dot(way) >= -SLACK * size { return true }
+        if step.dot(way) >= -THIN * size { return true }
         // the point nearest to zero between the old way and the new one
         let change = step.minus(way)
         way = way.plus(change.times(std.f64.clamp(-way.dot(change) / change.dot(change), 0.0, 1.0)))
@@ -133,22 +139,7 @@ priv fn shared_volume(a: cad.Solid, b: cad.Solid, of_a: Body, of_b: Body) -> f64
     }
 }
 
-/// Whether a ball with the diameter `SLACK` fits into a solid
+/// Whether a ball with the diameter `THIN` fits into a solid
 ///
-/// Tries it on the inside of every triangle. An average would hide a deep spot next to a wide thin one
-priv fn is_thick(s: cad.Solid) -> bool {
-    if 2.0 * s.volume() > SLACK * s.area() { return true }
-    let surface = cad.DistanceQuery.new(s)
-    let radius = SLACK / 2.0
-    let (at, corners) = (s.points(), s.corners())
-    for i in 0..s.triangle_count() {
-        let (a, b, c) = (at[corners[3 * i]], at[corners[3 * i + 1]], at[corners[3 * i + 2]])
-        let out = b.minus(a).cross(c.minus(a))
-        if out.len() == 0.0 { continue }
-        let middle = a.plus(b).plus(c).times(1.0 / 3.0).minus(out.times(radius / out.len()))
-        let .Some(near) = (try surface.nearest(middle)).ok() else { continue }
-        // where the solid is thinner than the ball, its other side is nearer to the middle
-        if near.minus(middle).len() > 0.99 * radius { return true }
-    }
-    false
-}
+/// An average would hide a deep spot next to a wide thin one
+priv fn is_thick(s: cad.Solid) -> bool { 2.0 * s.volume() > THIN * s.area() || has_room(s, THIN / 2.0) }

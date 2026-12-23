@@ -28,6 +28,7 @@ fn curves_2d() -> Report {
     curve_cases(mut r)
     drawing_cases(mut r)
     sheet_cases(mut r)
+    skin_cases(mut r)
     r
 }
 

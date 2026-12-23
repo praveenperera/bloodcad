@@ -1,9 +1,10 @@
 # Detail on curved faces
 
-`Solid.raised` and `Solid.engraved` put a flat drawing on a cylinder, a cone or a
-flat face, such as a name around a knob. The drawing can be a text or any
-`Profile`. It bends like a sheet of paper, so lengths on the surface are those
-of the drawing, and the depth is measured square to the surface.
+`Solid.raised`, `Solid.engraved` and `Solid.pierced` put a flat drawing on a cylinder,
+a cone, a ball or a flat face, such as a name around a knob or a slot in a tube. The
+drawing can be a text or any `Drawing` through `profiles()`. On a cylinder and a cone it
+bends like a sheet of paper, so lengths on the surface are those of the drawing. The
+depth is measured square to the surface everywhere.
 
 ```blood
 let knob = cad.cylinder(18.0, 10.0)?
@@ -21,6 +22,23 @@ this one, so several drawings can share it.
 Give all areas that belong together in one call. They are kept apart from each
 other, and the part is only cut once.
 
+## Bosses, pockets and holes
+
+Any drawing works, not only letters. `pierced` goes through the wall and stops in the
+space behind it, so a slot in a tube leaves the other side alone:
+
+```blood
+let tube = cad.cut(cad.cylinder(15.0, 40.0)?, cad.cylinder(12.0, 42.0, .{ at: cad.v3(0.0, 0.0, -1.0) })?)?
+let front = tube.skin_at(cad.v3(0.0, -15.0, 20.0), cad.Z_AXIS)?
+let slot = cad.Loop.rounded_rectangle(14.0, 5.0, 2.5)?.drawing()?
+let vented = tube.pierced(slot.profiles(), front)?
+let boss = tube.raised(cad.Loop.circle(4.0)?.drawing()?.profiles(), front, 2.0)?
+```
+
+The hole has the size of the drawing on the surface and goes in square to it. So it gets
+narrower on the way into a tube, by 3 of 15 mm here. For a screw, cut a `cylinder` instead,
+whose sides stay parallel. An area with a hole in it leaves a loose piece.
+
 ## Cones
 
 An unrolled cone is a slice of a ring. A straight line of text leaves the edge of
@@ -34,11 +52,25 @@ let name = font.draw("LEVEL", .{ size: 6.0, align: .Center, bend: slope.bend() }
 Each letter keeps its shape and turns as a whole. The first line of the text runs
 through the place, so do not center a bent text with `centered`.
 
-## Balls and free shapes
+## Balls
 
-No flat drawing fits a ball without stretching. `Solid.raised_along` and
-`Solid.engraved_along` project it along the normal of a plane instead, and move
-the surface below it in that direction:
+No flat drawing fits a ball without stretching. On a ball each point keeps its distance
+and its direction from the place, and lines across get shorter: by 4% at half a radius
+from the place, and by a fifth at 1.13 radii. A drawing that goes farther is refused as
+`TooSteep`. The depth is even, and the walls are square to the ball:
+
+```blood
+let ball = cad.sphere(20.0)?
+let top = ball.skin_at(cad.v3(0.0, 0.0, 20.0), cad.Y_AXIS)?
+let star = cad.Loop.polysides(9.0, 5, -2.5)?.drawing()?
+let starred = ball.engraved(star.profiles(), top, 1.0)?
+```
+
+## Free shapes
+
+`Solid.raised_along` and `Solid.engraved_along` project a drawing along the normal of a
+plane, and move the surface below it in that direction. This works on any surface that
+leans little enough, also on a ball:
 
 ```blood
 let front = cad.Plane.new(cad.v3(0.0, -40.0, 0.0), cad.X_AXIS, cad.Y_AXIS.reversed())?
@@ -66,6 +98,26 @@ A face that goes all the way around is cut open on the far side of the part. A w
 cylinder gives a rectangle, and a whole cone a slice of a disk. Openings in the face
 are left out, but `Solid.sheet` draws flat faces with theirs. Round edges come as short
 straight lines between the points of the part.
+
+`FaceOutline.fitted` stretches a drawing over the face, so that the square from (0, 0) to
+(1, 1) covers the box around the unrolled outline.
+
+## Wires on a face
+
+`Path.on_skin` and `Loop.on_skin` lay a path on the surface as a wire, for a rib or a
+groove along it. A slanted line around a cylinder becomes a helix, also for many turns.
+`Skin.place` gives a single point, also at a height over the surface:
+
+```blood
+let rod = cad.cylinder(10.0, 30.0)?
+let around = rod.skin_at(cad.v3(0.0, -10.0, 5.0), cad.Z_AXIS)?
+let climb = cad.Path.start(cad.v2(0.0, 0.0))?
+climb.line_to(cad.v2(120.0, 20.0))?
+let way = climb.on_skin(around)?
+let groove = cad.cut(rod, cad.sweep(cad.Profile.new(cad.Loop.circle(1.0)?)?, way)?)?
+// the point 5 mm to the right of the place, 2 mm over the surface
+let above = around.place(cad.v2(5.0, 0.0), 2.0)
+```
 
 ## Grips
 
@@ -150,16 +202,18 @@ flanks, and one that gets narrower leaves more.
 
 ## What is refused
 
+Errors about a drawing carry the place on the part where it does not fit, in mm.
+
 | `DetailError` | Meaning |
 | --- | --- |
-| `OverlapsItself` | The drawing is longer than one turn. `Skin.turn_length` tells how long that is |
-| `AreasMeet` | Two areas overlap, or meet when they bend |
-| `TooDeep` | The detail reaches the axis of the part |
+| `OverlapsItself(place)` | The drawing is longer than one turn. `Skin.turn_length` tells how long that is |
+| `AreasMeet(place)` | Two areas overlap, or meet when they bend |
+| `TooDeep(place)` | The detail reaches the axis or the center of the part. For `pierced`, there is material as far as the axis |
 | `ThroughWall` | The cut is as deep as the `wall` that you named, or deeper |
-| `OffFace` | The drawing runs over an edge, a hole or under a step, or the cut comes out on the other side. In a coarse hole, also a height that stays below the facets |
-| `Blocked` | More material lies over the place, and the cut would hit it |
-| `TooSteep` | The surface leans too much for a projection |
-| `CannotUnroll` | A ball, a ring or a free shape. Project instead |
+| `OffFace(place)` | The drawing runs over an edge, a hole or under a step, or the cut comes out on the other side. In a coarse hole, also a height that stays below the facets |
+| `Blocked(place)` | More material lies over the place, or close behind the wall of a hole, and the cut would hit it |
+| `TooSteep(place)` | The surface leans too much for a projection, or a drawing goes too far around a ball |
+| `CannotUnroll` | A ring or a free shape. Project instead. Also a grip, a texture or an unrolled edge of a ball |
 | `AcrossCut` | The edge of a face winds back and forth across the line where it is cut open. Another place moves that line |
 | `CannotClose` | A grip on a flat face, or a texture around a cone |
 | `BadTexture` | A height map with uneven rows or numbers outside 0 to 1, or a texture without a size |
@@ -174,6 +228,6 @@ does not know how thick it should be.
 ## Faces
 
 The outer face of raised areas and the floor of engraved ones know their surface: a
-cylinder or cone, moved by the depth. `END_FACE` and `START_FACE` number them
+cylinder, cone or ball, moved by the depth. `END_FACE` and `START_FACE` number them
 for each area, counted behind the faces of the part. The floor of a grip is
 `START_FACE` too, but has no exact surface.

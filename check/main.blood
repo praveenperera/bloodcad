@@ -1,6 +1,6 @@
 namespace check
 
-const USAGE: str = "usage: check FILE.stl                               is it closed, without crossings and folds
+const USAGE: str = "usage: check FILE.stl                               is it closed, without crossings, folds and walls of no thickness
        check A.stl B.stl LIMIT_MM [SPACING_MM]      do two surfaces agree within a limit
        check parts FOLDER                           the same for a folder with parts.json, and do parts overlap
 The exit status is 0 when all is well, 1 when something is wrong and 2 for a wrong command line"
@@ -23,8 +23,10 @@ fn run(args: Vec<str>) -> bool needs { std.sys.Stdio, std.sys.Fs, std.tasks.Task
     if args.len() == 1 {
         let r = a.report()
         let size = r.high.minus(r.low)
-        std.sys.Stdio.write_out("${r.triangles} triangles, ${r.parts} parts, euler ${r.euler}, ${fixed(size.x, 4)} x ${fixed(size.y, 4)} x ${fixed(size.z, 4)} mm, ${fixed(r.volume, 2)} mm3, ${r.bad_edges} bad edges, ${r.flat} flat, ${r.crossing} crossing, ${r.folded} folded\n")?
-        if r.crossing + r.folded > 0 { std.sys.Stdio.write_out(a.explain(4))? }
+        std.sys.Stdio.write_out("${r.triangles} triangles, ${r.parts} parts, euler ${r.euler}, ${fixed(size.x, 4)} x ${fixed(size.y, 4)} x ${fixed(size.z, 4)} mm, ${fixed(r.volume, 2)} mm3, ${r.bad_edges} bad edges, ${r.flat} flat, ${r.crossing} crossing, ${r.folded} folded, ${r.skins} without thickness\n")?
+        // the list of pairs below ends after a few, which may all be crossings
+        if r.skin_at is .Some(p) { std.sys.Stdio.write_out("the widest wall without thickness is around ${fixed(p.x, 3)}, ${fixed(p.y, 3)}, ${fixed(p.z, 3)}\n")? }
+        if r.crossing + r.folded + r.skins > 0 { std.sys.Stdio.write_out(a.explain(4))? }
         return r.is_clean()
     }
     let b = load(args[1])?

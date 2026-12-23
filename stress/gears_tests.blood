@@ -171,3 +171,20 @@ fn set_flaws(module_size: f64, thickness: f64, gap: f64) -> str fails { cad.StlE
 }
 test "planetary sets of 40 mm that print in place make clean files" { assert set_flaws(1.0, 5.0, 0.2)? == "" }
 test "planetary sets of 250 mm that print in place make clean files" { assert set_flaws(5.0, 20.0, 0.4)? == "" }
+
+/// What is wrong with sets from sizes across the axis, whose planets have hollow feet
+fn full_set_flaws(module_size: f64, thickness: f64) -> str fails { cad.StlError, check.StlError, cad.ShapeError, cad.GearError } {
+    let bad = ""
+    for (sun_teeth, planet_teeth, planets, degrees) in [(6u64, 6u64, 2u64, 20.0f64), (18, 15, 3, 18.0), (24, 48, 3, 45.0)] {
+        let train = cad.PlanetarySpec { module_size, plane: .Transverse, sun_teeth, planet_teeth, planets, lean: .Herringbone { degrees, hand: .Left } }
+        let made = cad.planetary_gear(cad.PlanetaryGearOptions {
+            train, thickness, backlash: 0.1 * module_size, gives_way: .InnerFeet, planet_bore: .Some(2.0 * module_size), tolerance: drive_tolerance(module_size)?,
+        })?
+        if !(made.planet.geometry.spec().foot_relief > 0.0) { bad.push("$planet_teeth teeth got no hollow feet. ") }
+        bad.push(drive_part_flaws("module $module_size, $sun_teeth and $planet_teeth", [made.sun.solid, made.planet.solid, made.ring.solid])?)
+    }
+    bad
+}
+test "trains with hollow feet and a module of 0.5 mm make clean files" { assert full_set_flaws(0.5, 3.0)? == "" }
+test "trains with hollow feet and a module of 1.25 mm make clean files" { assert full_set_flaws(1.25, 6.0)? == "" }
+test "trains with hollow feet and a module of 4 mm make clean files" { assert full_set_flaws(4.0, 12.0)? == "" }

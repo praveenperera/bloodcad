@@ -1,6 +1,6 @@
 #!/bin/sh
 # follows docs/models.md in a workspace of its own: copies the starter, changes a size, and exports variants
-# test.sh installs verify/ first
+# test.sh builds check and installs verify/ first
 set -eu
 cd "$(dirname "$0")/.."
 . ./scripts/env.sh
@@ -8,6 +8,8 @@ root=$PWD
 work=$(mktemp -d)
 trap 'rm -rf "${work:?}"' EXIT
 check() { "$root/verify/node_modules/.bin/node" "$root/verify/print.ts" "$@" > "$work/report" || { cat "$work/report"; exit 1; }; }
+# the same for the program that looks for faults in a folder of parts
+sound() { "$root/build/check" parts "$1" > "$work/faults" || { cat "$work/faults"; exit 1; }; }
 # a program that runs away stops here, before it takes the memory of the whole machine
 run() { ( ulimit -v 8000000; exec timeout 60 "$@" ); }
 mkdir "$work/models"
@@ -41,6 +43,7 @@ sed -n '/^{$/,/^}$/p' "$root/docs/printers.md" > printer.json
 # precision, which holds these sizes exactly
 run ./mybox export width=80 fit=loose --printer printer.json --out box 2> written
 check box/parts.json box base=17072 lid=17121
+sound box
 (cd box && sha256sum *.3mf parts.json report.json parts/* assembled/* pictures/*.png pictures/parts/*) > before
 run ./mybox export width=80 fit=loose --printer printer.json --out box > /dev/null 2>&1
 run ./mybox export width=80 fit=loose --printer printer.json --out again > /dev/null 2>&1
@@ -78,6 +81,7 @@ cp -r "$root/models/crank" models
 blood build crank.main --dev -o crank
 run ./crank export --out turns > /dev/null 2>&1
 [ -s turns/pictures/moves/turning-middle.png ]
+sound turns
 if run ./crank export rail=6.4 --out jams > jammed 2>&1; then echo "FAIL wrote a crank that jams"; exit 1; fi
 grep -q "FAIL rest rod, base: 0.4 mm (must be at most 0.05) to climb at " jammed
 [ ! -e jams ]

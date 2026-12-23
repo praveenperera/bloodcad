@@ -1,10 +1,23 @@
 namespace cad
 
-/// A place on a flat, cylindrical or conical face where a flat drawing is laid
+/// A place on a flat, cylindrical, conical or spherical face where a flat drawing is laid
 ///
-/// The drawing bends with the surface like a sheet of paper, so lengths and angles on the surface are
-/// those of the drawing. Its origin lies at the place and its y direction points up
-@derive(Copy) pub struct Skin { priv shape: SkinShape, priv sag: f64 }
+/// The drawing bends with a cylinder or a cone like a sheet of paper, so lengths and angles on the surface
+/// are those of the drawing. On a ball, which no sheet fits, each point keeps its distance and its direction
+/// from the place, and lines across get shorter. The origin of the drawing lies at the place and its y
+/// direction points up
+@derive(Copy) pub struct Skin { priv base: SkinBase, priv sag: f64 }
+
+/// The surface below a drawing. Only one that unrolls has straight lines from end to end
+@derive(Copy) enum SkinBase { Unrolls(SkinShape), Ball(BallShape) }
+
+/// The surface as one that unrolls
+fn Skin.unrolling(k: Skin) -> SkinShape fails { DetailError } {
+    match k.base { .Unrolls(shape) => shape, .Ball(_) => fail .CannotUnroll }
+}
+
+/// How high a place in space lies over the surface
+fn SkinBase.height_of(k: SkinBase, p: V3) -> f64 { match k { .Unrolls(shape) => shape.height_of(p), .Ball(ball) => ball.height_of(p) } }
 
 /// The surface, unrolled into a plane where `up` runs along the straight lines of the surface
 ///
@@ -38,8 +51,8 @@ fn upright(x: f64, y: f64) -> Affine2 fails { DetailError } {
 /// Finds the face at a place and lays a drawing there
 ///
 /// `at` may lie up to 0.1 mm from the surface. `up` is the direction on the surface where the y axis of
-/// the drawing points, or as near to it as the surface allows. Works on flat, cylindrical and conical
-/// faces, outside of a part and in a hole. The skin fits the part and all parts made from it
+/// the drawing points, or as near to it as the surface allows. Works on flat, cylindrical, conical and
+/// spherical faces, outside of a part and in a hole. The skin fits the part and all parts made from it
 pub fn Solid.skin_at(s: Solid, at: V3, up: Direction) -> Skin fails { DetailError, ShapeError } {
     let nearest = std.f64.INFINITY
     let gaps: Vec<f64> = []
@@ -57,11 +70,21 @@ pub fn Solid.skin_at(s: Solid, at: V3, up: Direction) -> Skin fails { DetailErro
         if found is .None { found = .Some(s.faces.of[t]) }
     }
     let .Some(face) = found else { fail .NoFace }
-    let shape = SkinShape.at(s.faces.surfaces[face.index], at, up)?
+    let base = SkinBase.at(s.faces.surfaces[face.index], at, up)?
     // a triangle between points of the surface sags by the turn between them
     let sag: f64 = 0.0
-    for t in 0..s.triangle_count() { if s.faces.of[t] == face { sag = sag.max(shape.sag(s.triangle(t))) } }
-    Skin { shape, sag }
+    for t in 0..s.triangle_count() { if s.faces.of[t] == face { sag = sag.max(base.sag(s.triangle(t))) } }
+    Skin { base, sag }
+}
+
+fn SkinBase.at(surface: Surface, at: V3, up: Direction) -> SkinBase fails { DetailError, ShapeError } {
+    if surface is .Sphere { center, radius, hollow } { return .Ball(BallShape.at(center, radius, hollow, at, up)?) }
+    .Unrolls(SkinShape.at(surface, at, up)?)
+}
+
+/// How far a facet can lie from the surface
+fn SkinBase.sag(k: SkinBase, corners: [V3; 3]) -> f64 {
+    match k { .Unrolls(shape) => shape.sag(corners), .Ball(ball) => ball.sag(corners) }
 }
 
 /// Whether a triangle lies in the plane of a flat face and looks the same way
@@ -128,11 +151,12 @@ fn SkinShape.sag(k: SkinShape, corners: [V3; 3]) -> f64 {
     off + longest * (1.0 - std.f64.cos(widest / 2.0))
 }
 
-/// The length of one turn around the part at the place, or nothing on a flat face
+/// The length of one turn around the part at the place, or nothing on a flat face and a ball
 ///
 /// A drawing that runs around the part has to be shorter
 pub fn Skin.turn_length(k: Skin) -> Option<f64> {
-    match k.shape {
+    let .Unrolls(shape) = k.base else { return .None }
+    match shape {
         .Flat { .. } => .None
         .Cylinder { radius, .. } => .Some(std.f64.TAU * radius)
         .Cone { start, sin, .. } => .Some(std.f64.TAU * start * sin)
@@ -142,10 +166,10 @@ pub fn Skin.turn_length(k: Skin) -> Option<f64> {
 /// The radius for `TextOptions.bend` that keeps a line of text level around a cone
 ///
 /// A straight line on an unrolled cone climbs away from the edge of the part, and a bent one follows
-/// it. Leave the text at its start, which then lies at the place. Nothing on a flat face and a cylinder, where straight lines are level already, and nothing where
+/// it. Leave the text at its start, which then lies at the place. Nothing on other faces, and nothing where
 /// the text does not stand upright on the cone
 pub fn Skin.bend(k: Skin) -> Option<f64> {
-    let .Cone { start, turn, .. } = k.shape else { return .None }
+    let .Unrolls(.Cone { start, turn, .. }) = k.base else { return .None }
     if turn.y.x.abs() > 1e-9 { .None } else if turn.y.y > 0.0 { .Some(start) } else { .Some(-start) }
 }
 
@@ -212,6 +236,12 @@ fn SkinShape.place(k: SkinShape, sweep: f64, along: f64, height: f64) -> V3 {
     }
 }
 
+/// The place on the surface of a point of the unrolled one
+fn SkinShape.spot(k: SkinShape, p: V2) -> V3 {
+    if k is .Flat { plane } { return plane.to_world(p) }
+    k.place(k.sweep(p), k.along(p), 0.0)
+}
+
 /// How high a place in space lies over the surface
 fn SkinShape.height_of(k: SkinShape, p: V3) -> f64 {
     match k {
@@ -233,14 +263,21 @@ fn SkinShape.height_of(k: SkinShape, p: V3) -> f64 {
 fn Skin.check_way(k: Skin, part: Solid, tool: DetailTool) fails { DetailError, ShapeError } {
     let shared = tool.shared(part)?
     let strange: f64 = 0.0
+    let (place, largest) = (ORIGIN, 0.0f64)
     for t in 0..shared.triangle_count() {
         // faces of the tool come after those of the part
         if shared.faces.of[t].index >= part.face_count() { continue }
         let far: f64 = 0.0
-        for p in shared.triangle(t) { far = far.max(k.shape.height_of(p).abs()) }
-        if far > k.sag + SPECK && tool.goes_on(shared.triangle(t)) { strange += shared.normal(t).len() / 2.0 }
+        for p in shared.triangle(t) { far = far.max(k.base.height_of(p).abs()) }
+        if !(far > k.sag + SPECK && tool.goes_on(shared.triangle(t))) { continue }
+        let size = shared.normal(t).len() / 2.0
+        strange += size
+        if size > largest {
+            place = triangle_middle(shared.triangle(t))
+            largest = size
+        }
     }
-    if strange > DETAIL_SPOT { fail .OffFace }
+    if strange > DETAIL_SPOT { fail .OffFace(place) }
 }
 
 /// Where a point lies between the lines at two turns: the share of the way, and the distance along them
@@ -335,7 +372,14 @@ fn strip_at(cuts: [f64], sweep: f64) -> u64 {
 /// The point of a side that lies nearest to the origin
 fn nearest_to_origin(p: V2, q: V2) -> V2 {
     let along = q.minus(p)
+    // a curve that ends where it starts has no side between its ends
+    if !(along.dot(along) > 0.0) { return p }
     p.plus(along.times(std.f64.clamp(-p.dot(along) / along.dot(along), 0.0, 1.0)))
+}
+
+/// Whether a side crosses the line behind the tip of a cone, where the angle jumps
+fn SkinShape.jumps(k: SkinShape, p: V2, q: V2) -> bool {
+    k is .Cone { .. } && (p.x > 0.0) != (q.x > 0.0) && p.y - p.x * (q.y - p.y) / (q.x - p.x) <= 0.0
 }
 
 fn SkinShape.strips(k: SkinShape, drawing: Profile, heights: (f64, f64), tolerance: Tolerance) -> SkinStrips fails { DetailError, ShapeError } {
@@ -345,25 +389,29 @@ fn SkinShape.strips(k: SkinShape, drawing: Profile, heights: (f64, f64), toleran
     let sweeps: Vec<f64> = []
     let (low, high) = (std.f64.INFINITY, std.f64.NEG_INFINITY)
     let (thinnest, widest) = (std.f64.INFINITY, 0.0f64)
+    let (first, last, deepest) = (loops[0][0], loops[0][0], loops[0][0])
     for l in loops {
         for i in 0..l.len() {
             let (p, q) = (l[i], l[(i + 1) % l.len()])
-            // the line behind the tip of a cone is where the angle jumps
-            if k is .Cone { .. } && (p.x > 0.0) != (q.x > 0.0) && p.y - p.x * (q.y - p.y) / (q.x - p.x) <= 0.0 { fail .OverlapsItself }
+            if k.jumps(p, q) { fail .OverlapsItself(k.spot(p)) }
             let sweep = k.sweep(p)
             sweeps.push(sweep)
+            if sweep < low { first = p }
+            if sweep > high { last = p }
             low = low.min(sweep)
             high = high.max(sweep)
             // a side that passes the tip of a cone comes nearest to it between its ends
             let inner = nearest_to_origin(p, q)
             for h in [heights.0, heights.1] {
+                if k.radius_at(inner, h) < thinnest { deepest = inner }
                 thinnest = thinnest.min(k.radius_at(inner, h))
                 widest = widest.max(k.radius_at(p, h))
             }
         }
     }
-    if !(thinnest > LEAST_SKIN_RADIUS) { fail .TooDeep }
-    if !((std.f64.TAU - (high - low)) * thinnest > SKIN_GAP) { fail .OverlapsItself }
+    if !(thinnest > LEAST_SKIN_RADIUS) { fail .TooDeep(k.spot(deepest)) }
+    // both ends reach the far side, so either tells the place
+    if !((std.f64.TAU - (high - low)) * thinnest > SKIN_GAP) { fail .OverlapsItself(k.spot(if low + high > 0.0 { last } else { first })) }
     let step = (2.0 * std.f64.acos((1.0 - tolerance.chord / widest).max(-1.0))).min(tolerance.step)
     if !((high - low) / step <= MOST_POINTS.to_f64()) { fail DetailError.TooFine }
     let cuts = skin_cuts(sweeps, low, high, step, SKIN_CLEARANCE / thinnest)?
@@ -478,27 +526,51 @@ fn SkinShape.wrap(k: SkinShape, drawing: Profile, low: f64, high: f64, tolerance
     for t in 0..(face.len() / 3) { soup.triangle(n + face[3 * t], n + face[3 * t + 1], n + face[3 * t + 2]) }
     for wall in strips.walls {
         soup.begin(.Free)
-        for (a, b) in wall { soup.quad(a, b, n + b, n + a) }
+        for (a, b) in wall {
+            // walls that leave a sharp notch side by side bend the same way when their diagonals agree
+            if k.sweep(strips.points[a].at) < k.sweep(strips.points[b].at) {
+                soup.triangle(a, b, n + b)
+                soup.triangle(a, n + b, n + a)
+            } else {
+                soup.triangle(a, b, n + a)
+                soup.triangle(b, n + b, n + a)
+            }
+        }
     }
     (move soup).to_solid()?
 }
 
+/// One area of a drawing as a solid between two heights over the surface
+fn Skin.wrap(k: Skin, drawing: Profile, low: f64, high: f64, tolerance: Tolerance) -> Solid fails { DetailError, ShapeError } {
+    match k.base { .Unrolls(shape) => shape.wrap(drawing, low, high, tolerance)?, .Ball(ball) => ball.wrap(drawing, low, high, tolerance)? }
+}
+
+/// A drawing as a tool between two heights over the surface
 fn Skin.tool(k: Skin, drawing: [Profile], low: f64, high: f64, tolerance: Tolerance) -> DetailTool fails { DetailError, ShapeError } {
-    // each drawing leaves room for itself, but together they may still go around
-    let (from, to) = (std.f64.INFINITY, std.f64.NEG_INFINITY)
     let parts: Vec<Solid> = []
+    for p in drawing { parts.push(k.wrap(p, low, high, tolerance)?) }
+    k.check_turn(drawing, tolerance)?
+    DetailTool.of(parts)?
+}
+
+/// Refuses areas that go around the part together. Each leaves room for itself alone
+fn Skin.check_turn(k: Skin, drawing: [Profile], tolerance: Tolerance) fails { DetailError, ShapeError } {
+    let .Unrolls(shape) = k.base else { return }
+    let (from, to) = (std.f64.INFINITY, std.f64.NEG_INFINITY)
+    let end = v2(0.0, 0.0)
     for p in drawing {
-        parts.push(k.shape.wrap(p, low, high, tolerance)?)
         for l in p.region(tolerance)?.loops {
             for q in l {
-                let sweep = k.shape.sweep(k.shape.unrolled(q))
+                let sweep = shape.sweep(shape.unrolled(q))
                 from = from.min(sweep)
-                to = to.max(sweep)
+                if sweep > to {
+                    to = sweep
+                    end = shape.unrolled(q)
+                }
             }
         }
     }
-    if to - from >= std.f64.TAU - 1e-4 { fail .OverlapsItself }
-    DetailTool.of(parts)?
+    if to - from >= std.f64.TAU - 1e-4 { fail .OverlapsItself(shape.spot(end)) }
 }
 
 /// Raises a drawing from a surface by `height`, measured square to the surface

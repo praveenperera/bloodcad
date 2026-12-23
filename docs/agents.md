@@ -273,7 +273,7 @@ values go into a file for `--printer`: [printers.md](printers.md).
 | Rounded and beveled edges, hollow parts, holes for screws, threads, slanted sides, ducts that change shape, sweeps, lofts, patterns | [features.md](features.md) |
 | Smooth surfaces through points: grips, dishes, lampshades, scans | [freeform.md](freeform.md) |
 | Lattices, infill inside a wall, smooth joins between solids, offsets of difficult solids | [fields.md](fields.md) |
-| Sizes, wall thickness, gaps and distances in numbers, picking faces and edges, repair, colors | [inspect.md](inspect.md) |
+| Sizes, wall thickness, gaps and distances in numbers, picking faces and edges, repair, a scan with too many triangles, colors | [inspect.md](inspect.md) |
 | Letters and signs | [text.md](text.md), `models/nameplate/` |
 | Hinges, snap fits, slides, latches, ball joints, lids with threads, and pockets for nuts, inserts and bearings | [joints.md](joints.md) |
 | Examples of whole parts: plates, boxes, lids, vents, knobs, threads, snap fits, ribs, hinges, swept bars, lofts, rounded edges, channels | `models/ladder/`. Whole models with named sizes and checks: `models/starter/`, `models/nameplate/`, `models/channel/`, `models/crank/` |
@@ -313,6 +313,7 @@ A refused step or a failed check writes no file. Do not work around it by droppi
 | `JointError.TooSmall`, `JointError.TooLarge` | The message names the size of the joint, and the least or most that works |
 | `JointError.TooMuchStrain` | The snap fit would break. Make its beam longer or thinner, or let it grip less |
 | `JointFault.X` | The halves do not go together, move or hold, often because your own part is in the way. See [joints.md](joints.md#what-is-checked) |
+| `SimplifyError.Unproven` | `with_fewer_triangles` could not show that the surface stays as close as you allow. Try another distance, or keep the solid as it is |
 | `Nothing` | A cut removed everything, or two shapes do not meet. Check positions |
 | `Tangled`, `Touching`, `TouchingSurfaces`, `FoldedTriangles` | Two surfaces nearly or just touch. Move or resize one by 0.01 mm or more, so that they clearly overlap or clearly stay apart |
 | `DrawingError.Touching`, `DrawingError.Unclear` | Two outlines meet in one corner or nearly lie on each other at the place in the message. Move one by 0.01 mm or more, or take `cut_parts` instead of `cut` |
@@ -397,5 +398,5 @@ the message `matched no files`. So finish a part, or take it out of
   different sizes meet. [features.md](features.md) lists the limits of each feature.
   `blend` rounds the seam between any two solids, see [fields.md](fields.md#smooth-joins).
 - The checks look at shapes. They know nothing about strength or whether a fit works after
-  printing. `check` prints the thinnest wall, as `cad.Solid.thinnest_wall` finds it, but does not judge it.
+  printing. `check` prints the thinnest wall, as `cad.Solid.thinnest` finds it, but does not judge it.
 - Nothing made with BloodCAD has been printed yet.
