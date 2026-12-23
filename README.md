@@ -14,9 +14,8 @@ unless you ask for something else. There are no exact curved solids and no STEP
 files. The roadmap focuses on the [brepjs](https://github.com/andymai/brepjs)
 features needed to design, check and export printable parts.
 
-**Agents start with [docs/quick.md](docs/quick.md)**, one page that is enough for most parts.
-[docs/agents.md](docs/agents.md) goes from an empty machine to a checked file for OrcaSlicer, and says
-what to open for each task.
+**Agents start with [docs/agents.md](docs/agents.md)**, a short page that leads to the one page that is enough for most
+parts, and to a command that looks up the rest.
 
 This wall bracket has a rounded inside corner, two countersunk screw holes and
 a chamfer. It is in `examples/bracket/`:
@@ -64,7 +63,7 @@ curl -fsSL https://raw.githubusercontent.com/praveenperera/bloodcad/master/scrip
 ./bloodcad.sh ready mybox         # tests, checks, pictures, and a test in OrcaSlicer
 ```
 
-The first command also installs the compiler. [docs/agents.md](docs/agents.md) goes on from there, for people and agents alike.
+The first command also installs the compiler. [docs/start.md](docs/start.md) goes on from there, for people and agents alike.
 
 No file is written unless every part is closed, rests on the bed, has no overlaps with other parts, and meets
 the clearance the model asks for. See [docs/models.md](docs/models.md).
@@ -151,7 +150,7 @@ To read 3MF, SVG, or PNG files, add `bloodcad/files` the same way and run
 | `examples/knob/` | A knob with a diamond grip and a name around it |
 | `examples/facts/` | Compares an exported part against the target numbers from a request |
 | `fonts/inter/` | A small font for the examples and the tests, under its own license |
-| `docs/agents.md` | Guide for agents: set up, first part, way of working, refusals |
+| `docs/agents.md` | Where agents start. [docs/topics.md](docs/topics.md) lists all other pages by task, and `scripts/guide.sh` prints the part of them that answers a question |
 | `docs/models.md` | How to make a model |
 | `docs/blood.md` | Common pitfalls when writing Blood for the first time |
 | `docs/printers.md` | Fits, allowances and how to measure a printer |

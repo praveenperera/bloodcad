@@ -37,15 +37,27 @@ fn Bed.corners(b: Bed) -> [Point; 4] {
     [at(-x, -y, 0.0), at(x, -y, 0.0), at(x, y, 0.0), at(-x, y, 0.0)]
 }
 
+/// Which views a sheet has
+enum Shown {
+    /// Top, two corners, front, right and `usual_cut`
+    Usual
+    /// Two corners and `usual_cut`
+    Brief
+    /// These, in this order
+    Chosen(Vec<View>)
+}
+
 /// Several views of the same parts, with names, sizes, rulers and marks
-pub struct Sheet { priv title: str, priv parts: Vec<Part>, priv views: Option<Vec<View>>, priv width: u64, priv spots: Vec<Point>, priv bed: Option<Bed>, priv zoom: Option<Zoom> }
+pub struct Sheet { priv title: str, priv parts: Vec<Part>, priv views: Shown, priv width: u64, priv spots: Vec<Point>, priv bed: Option<Bed>, priv zoom: Option<Zoom> }
 
 /// A sheet with six views: top, two corners, front, right and `usual_cut`, if there is one
 pub fn Sheet.new(title: str, move parts: Vec<Part>) -> Sheet {
-    Sheet { title: title.clone(), parts, views: .None, width: 1500, spots: [], bed: .None, zoom: .None }
+    Sheet { title: title.clone(), parts, views: .Usual, width: 1500, spots: [], bed: .None, zoom: .None }
 }
 /// Shows these views instead, in this order
-pub fn Sheet.with_views(move s: Sheet, move views: Vec<View>) -> Sheet { Sheet { views: .Some(views), ..s } }
+pub fn Sheet.with_views(move s: Sheet, move views: Vec<View>) -> Sheet { Sheet { views: .Chosen(views), ..s } }
+/// Shows only the two corners and `usual_cut`, for one of several sheets that `stacked` joins
+pub fn Sheet.brief(move s: Sheet) -> Sheet { Sheet { views: .Brief, ..s } }
 /// Sets the width in pixels. The height follows from the views
 pub fn Sheet.with_width(move s: Sheet, width: u64) -> Sheet { Sheet { width, ..s } }
 /// Marks a place with a numbered ring that shows through everything
@@ -79,9 +91,9 @@ pub fn Sheet.draw(s: Sheet) -> Drawing fails { SheetError } {
     if s.width < NARROWEST || s.width > WIDEST { fail .BadWidth }
     let scene = Scene.of(s.parts, s.bed, s.spots, s.zoom)?
     let views: Vec<View> = match s.views {
-        .Some(v) => v.clone()
-        .None => {
-            let usual: Vec<View> = [.Top, .Corner, .Under, .Front, .Right]
+        .Chosen(v) => v.clone()
+        _ => {
+            let usual: Vec<View> = if s.views is .Brief { [.Corner, .Under] } else { [.Top, .Corner, .Under, .Front, .Right] }
             if usual_cut(s.parts) is .Some(c) { if scene.is_cut_by(c) { usual.push(.Cut(c)) } }
             usual
         }
@@ -123,7 +135,7 @@ pub fn Sheet.draw(s: Sheet) -> Drawing fails { SheetError } {
         panes[i].top = foot
         if i % columns == columns - 1 || i == panes.len() - 1 { foot += panes[i].height + gap }
     }
-    let picture = Picture.blank(s.width, foot, rgb(243, 245, 248))
+    let picture = Picture.blank(s.width, foot, BEHIND)
     draw_heading(mut picture, s.title, entries, bars, size)
     for i in 0..panes.len() {
         picture.place(panes[i].left, panes[i].top, drawn[i].picture)

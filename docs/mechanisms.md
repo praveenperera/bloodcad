@@ -149,6 +149,8 @@ and under about 18 teeth the gears touch for a shorter time. If the height is fr
 With a wide gap, short teeth still pass the foot up to about 5% closer than the flanks. `foot_relief`
 then stays above 0 after the `tip_cut`. Leave it, or add it too if you need all of the gap.
 
+#### The sizes of a drawing
+
 `planetary_gear` and `print_in_place_planetary` do this on their own. `gives_way` chooses `RingTips`,
 which is the default, or `InnerFeet`. The other sizes of a drawing go in like this:
 
@@ -185,6 +187,8 @@ fn gears_in_one() -> cad.Solid fails { cad.GearError, cad.ShapeError } {
     cad.Solid.group(cad.cut(set.sun.solid, key)?, others)?
 }
 ```
+
+#### A train of single gears
 
 A train of single gears goes together with `planetary_layout`. The sun stays as it is made, and
 `planet_placements` and `ring_placement` turn the others so that teeth meet spaces:
@@ -248,6 +252,8 @@ fn lift() -> cad.GearDrive fails { cad.GearError, cad.ShapeError, cad.MotionErro
 | `worm_drive` | A worm with 1 or more starts and its wheel | The wheel lying, no support. The worm needs support, `worm_halves` do not |
 | `print_in_place_planetary` | A sun, planets and ring that print together | Flat, no support |
 
+#### What to know about them
+
 - Racks set end to end go on without a gap
 - The teeth of bevel gears get smaller towards the tip of the cone, and so does the
   gap between them. The flanks are involutes on a sphere, so they turn evenly at any
@@ -281,6 +287,8 @@ fn slow_turn() -> cad.WormDrive fails { cad.GearError, cad.ShapeError, cad.Motio
     worm
 }
 ```
+
+#### A worm with straight sides
 
 `worm_drive` gives the worm the same flanks as a helical gear, which bulge a little. For flanks that are straight in a cut along
 the axis, wind a tooth with straight sides around a core. Turn it with `cad.Affine.turn_y(90.0)` to lay its axis along x, and check

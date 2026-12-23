@@ -65,6 +65,13 @@ fails { Error, Problems, std.sys.IoError } {
         let file = EndsFile { format: "kit-ends", version: 1, model: M.id(), result: result(good), printer: printer.entry(), files: [f.entry() for f in files], dimensions: value_entries(declared.specs, start), ends: [e.entry() for e in all] }
         std.sys.Stdio.write_out("${std.json.encode_pretty(file)}\n")?
     } else { std.sys.Stdio.write_out(summary(all))? }
+    let open: Vec<str> = []
+    for e in all { match e.result {
+        .Built { open: found, .. } => { for t in topics_of(found) { open.push(t.clone()) } }
+        .Broken(why) => { for name in errors_in(why.reason) { open.push(name.clone()) } }
+        .Refused(_) => {}
+    } }
+    hint(open)
     if good { 0 } else {
         std.sys.Stdio.eprintln("failed")
         1

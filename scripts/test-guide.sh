@@ -1,5 +1,5 @@
 #!/bin/sh
-# follows docs/agents.md and then docs/recipes.md in a copy of the repository: runs their commands in order, builds
+# follows docs/start.md, docs/working.md and then docs/recipes.md in a copy of the repository: runs their commands in order, builds
 # the program that they make, and compares the output that they show. The other examples are in verify/docs
 set -eu
 cd "$(dirname "$0")/.."
@@ -56,7 +56,7 @@ awk -v work="$work" '
   kind == "sh" || kind == "file" { print line }
   kind == "output" { print line > (work "/output") }
   END { exit failed }
-' docs/agents.md docs/recipes.md > "$work/guide.sh"
+' docs/start.md docs/working.md docs/recipes.md > "$work/guide.sh"
 
 # a program that runs away stops before it takes the memory of the whole machine
 ( cd "$work/run"; ulimit -v 16000000; PATH="$work/bin:$PATH" timeout 900 sh -eu "$work/guide.sh" ) > "$work/log" 2>&1 ||
@@ -78,4 +78,4 @@ done
 ( ulimit -v 16000000; PATH="$work/bin:$PATH" timeout 300 ./bloodcad.sh check bitstand --ends ) || { echo "FAIL the example at the ends of its ranges"; exit 1; }
 if bloodcad/build/check nofile.stl 2> refused; then echo "FAIL took a file that is not there"; exit 1; fi
 grep -qx 'check: cannot read nofile.stl' refused
-echo "ok: docs/agents.md and docs/recipes.md work from the first command to the last"
+echo "ok: docs/start.md, docs/working.md and docs/recipes.md work from the first command to the last"

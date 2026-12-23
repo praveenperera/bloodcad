@@ -17,7 +17,7 @@ A project with the id `box` and two plates gives:
 | `assembled/base.stl`, `assembled/lid.stl` | The same parts where they go in the finished object, to measure or to load into another program |
 | `parts.json` | Which file is which part, and how it lies on its plate and in the finished object |
 
-A `kit` model also writes `report.json` and `pictures/`, as [models.md](models.md) describes. Using `print` directly,
+A `kit` model also writes `report.json` and `pictures/`, of which `overview.png` has everything in one, as [models.md](models.md) describes. Using `print` directly,
 `Project.threemf_files` produces the 3MF files and `Project.parts_files` produces the rest.
 
 A multi-body part gets one file per body, named `PART.BODY.stl`, such as `parts/sign.letters.stl`. For a file with the name of the body

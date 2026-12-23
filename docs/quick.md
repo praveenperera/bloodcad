@@ -1,10 +1,11 @@
 # One page for most parts
 
-A model is a program in Blood, a young language that is **not Rust**. Start from the one below, and change it.
+A model is a program in Blood, a young language that is **not Rust**. Change the one below. For what
+is not here, `scripts/guide.sh WORDS` prints the answer: a task, a call, an [error](#everything-else).
 
 ## From nothing to a file
 
-In your own folder, [two commands](agents.md#start) do all this. In a clone, after its [setup](agents.md#set-up):
+In your own folder, [two commands](start.md#start) do all this. In a clone, after its [setup](start.md#set-up):
 
 ```sh
 . scripts/env.sh                # in every new shell
@@ -17,7 +18,7 @@ build/mypart check width=90     # another size
 build/mypart export width=90 --out out/mypart   # the values you checked
 ```
 
-`export` writes `mypart.3mf` for OrcaSlicer, `parts/*.stl`, and `pictures/parts/*.png`, which you look at. A
+`export` writes `mypart.3mf` for OrcaSlicer, `parts/*.stl`, and `pictures/overview.png`, the one to look at. A
 `FAIL` writes no file. An overhang `WARN` is a question: ledges up to 1 mm, bridges up to 20 mm and level holes up to 8 mm
 print fine. Run one `blood` command at a time.
 
@@ -215,9 +216,9 @@ that prints as separate pieces. Dimensions can also be `d.angle`, `d.switch`, `d
 ## Everything else
 
 ```sh
-blood map --docs 'cad.*' | grep -E '^  pub fn' > build/calls.txt  # every call
-blood show cad.threaded_rod cad.ThreadOptions
+scripts/guide.sh snap fit             # a task
+scripts/guide.sh cad.threaded_rod     # a call or a type with all options. It takes several
+scripts/guide.sh 'FAIL overlap'       # an error
 ```
 
-Springs, sweeps and pipes: [features.md](features.md). Hinges, snap fits, nuts and lids:
-[joints.md](joints.md). Gears: [mechanisms.md](mechanisms.md). What an error means: [agents.md](agents.md#what-a-refusal-means).
+Alone it lists tasks. In your folder: `./bloodcad.sh guide`.

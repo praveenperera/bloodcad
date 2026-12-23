@@ -1,0 +1,143 @@
+// asks scripts/guide.sh for every topic that a page, a message or the source names, and checks that each answer is found and
+// short. Also checks the links of all pages, and how much a page tells its reader to read before the first model
+import { execFile } from "node:child_process";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { dirname, join, normalize } from "node:path";
+import { promisify } from "node:util";
+
+/** The same limit as MOST in scripts/guide.awk */
+const MOST = 6_000;
+/** What an agent reads before it writes its first model. More text here costs every part, so it has to push something else out */
+const ENTRY = { "AGENTS.md": 600, "docs/agents.md": 3_000, "docs/quick.md": 12_000 };
+/** ladder.md describes parts to make, and is no guide */
+const PAGES = ["AGENTS.md", "README.md", "skills/bloodcad/SKILL.md", ...readdirSync("docs").filter(name => name.endsWith(".md") && name !== "ladder.md").map(name => `docs/${name}`)];
+
+/** The headings of a page as GitHub names them */
+export function anchorsOf(page: string): Set<string> {
+  const found = new Set<string>();
+  for (const [, title = ""] of withoutCode(page).matchAll(/^#+ (.*)$/gm)) {
+    const name = title.toLowerCase().replace(/[^a-z0-9 _-]/g, "").replace(/ /g, "-");
+    // GitHub adds a number to the second one, and the command could not tell them apart
+    if (found.has(name)) throw new Error(`two headings give the anchor ${name}`);
+    found.add(name);
+  }
+  return found;
+}
+
+/** A page with empty lines in place of its blocks of code */
+export function withoutCode(page: string): string {
+  let open = false;
+  return page.split("\n").map(line => {
+    const fence = line.trimStart().startsWith("```");
+    if (fence) open = !open;
+    return open || fence ? "" : line;
+  }).join("\n");
+}
+
+/** The links of a page to files of the repository, without those to the web */
+export function linksOf(page: string): string[] {
+  return [...withoutCode(page).matchAll(/\]\(([^)\s]+)\)/g)].map(([, to = ""]) => to).filter(to => !/^[a-z]+:/.test(to));
+}
+
+/** The words after each call of the command in a text, as a shell reads them */
+export function askedIn(text: string): string[][] {
+  const calls = [...text.matchAll(/(?:scripts\/guide\.sh|bloodcad\.sh guide) +((?:'[^'\n]+'|[A-Za-z][\w.#-]*)(?: (?:'[^'\n]+'|[A-Za-z][\w.#-]*))*)/g)];
+  return calls.map(([, words = ""]) => [...words.matchAll(/'([^']+)'|(\S+)/g)].map(([, quoted, bare]) => quoted ?? bare ?? ""));
+}
+
+interface Answer { size: number; topic: string; first: string }
+/** The size and the first line of the answer to each topic */
+async function ask(awk: string, topics: string[]): Promise<Answer[]> {
+  const { stdout } = await promisify(execFile)("scripts/guide.sh", topics, { env: { ...process.env, GUIDE_AWK: awk, GUIDE_TEST: "1" }, maxBuffer: 1 << 26 });
+  return stdout.trimEnd().split("\n").map(line => {
+    const [size = "", topic = "", first = ""] = line.split("\t");
+    return { size: Number(size), topic, first };
+  });
+}
+/** What the command prints, with its exit status */
+async function run(awk: string, words: string[]): Promise<{ status: number; text: string }> {
+  try {
+    return { status: 0, text: (await promisify(execFile)("scripts/guide.sh", words, { env: { ...process.env, GUIDE_AWK: awk } })).stdout };
+  } catch (error) {
+    const { code, stdout } = error as { code: number; stdout: string };
+    return { status: code, text: stdout };
+  }
+}
+/** Both kinds of awk that Ubuntu may have */
+function installed(): string[] {
+  return ["mawk", "gawk"].filter(awk => (process.env.PATH ?? "").split(":").some(folder => existsSync(join(folder, awk))));
+}
+
+if (import.meta.main) {
+  const problems: string[] = [];
+  const pages = new Map(PAGES.map(path => [path, readFileSync(path, "utf8")]));
+
+  for (const [path, most] of Object.entries(ENTRY)) {
+    const size = Buffer.byteLength(pages.get(path)!);
+    if (size > most) problems.push(`${path} has ${size} bytes, more than ${most}. Move something to a page that is opened only when needed`);
+  }
+  // both entries have to lead to the page with the model
+  for (const [path, to] of [["AGENTS.md", "docs/agents.md"], ["README.md", "docs/agents.md"], ["docs/agents.md", "quick.md"]] as const) {
+    if (!linksOf(pages.get(path)!).includes(to)) problems.push(`${path} does not lead to ${to}`);
+  }
+
+  let links = 0;
+  const sections: string[] = [];
+  for (const [path, text] of pages) {
+    const own = anchorsOf(text);
+    if (path.startsWith("docs/")) sections.push(...[...own].slice(1).map(name => `${path.slice(5)}#${name}`), path.slice(5));
+    for (const link of linksOf(text)) {
+      links++;
+      const [file = "", anchor] = link.split("#");
+      const to = file === "" ? path : normalize(join(dirname(path), file));
+      if (!existsSync(to)) problems.push(`${path}: ${link} leads to no file`);
+      else if (anchor !== undefined && !(pages.has(to) ? anchorsOf(pages.get(to)!) : own).has(anchor)) problems.push(`${path}: ${link} leads to no heading`);
+    }
+  }
+
+  const named = (file: string, pattern: RegExp) => [...readFileSync(file, "utf8").matchAll(pattern)].map(([, name = ""]) => name);
+  const sources = (folder: string) => readdirSync(folder).filter(name => name.endsWith(".blood") && !name.endsWith("_tests.blood")).map(name => `${folder}/${name}`);
+  // every public name, as the command has to find it by its full name
+  const calls = ["cad", "kit"].flatMap(folder => sources(folder).flatMap(file => named(file, /^(?:@derive\([^)]*\) )?pub (?:fn|struct|enum) ([A-Za-z0-9_.]+)/gm).map(name => `${folder}.${name}`)));
+  // every kind of every error of a shape, and every check of a model, as a message names them
+  const errors = sources("cad").flatMap(file => [...readFileSync(file, "utf8").matchAll(/^(?:@derive\([^)]*\) )?pub enum (\w+(?:Error|Fault|Failure)) \{\n(.*?)^\}/gms)].flatMap(([, type, body = ""]) => [...body.matchAll(/^    ([A-Z]\w*)/gm)].map(([, kind]) => `${type}.${kind}`)));
+  const checks = named("kit/judge.blood", /^        \.\w+ => "([a-z-]+)"$/gm).map(kind => `FAIL ${kind} lid: 3 mm (must be 0)`);
+  const texts = [...pages.values(), readFileSync("scripts/project.sh", "utf8")];
+  const written = texts.flatMap(askedIn);
+  if (calls.length < 900 || errors.length < 100 || checks.length !== 20 || written.length < 10 || sections.length < 200) {
+    throw new Error(`this check no longer finds its topics: ${calls.length} calls, ${errors.length} errors, ${checks.length} checks, ${written.length} commands and ${sections.length} sections`);
+  }
+
+  const awks = installed();
+  if (awks.length === 0) throw new Error("there is neither mawk nor gawk");
+  const topics = [...sections, ...calls, ...errors, ...checks];
+  const half = Math.ceil(topics.length / 2);
+  // two halves for each awk, side by side
+  const answers = await Promise.all(awks.flatMap(awk => [topics.slice(0, half), topics.slice(half)].map(async some => ({ awk, all: await ask(awk, some) }))));
+  if (answers.reduce((sum, { all }) => sum + all.length, 0) !== topics.length * awks.length) throw new Error("some topics have no line in the test of the command");
+  for (const { awk, all } of answers) {
+    for (const { size, topic, first } of all) {
+      if (size === 0) problems.push(`${awk}: no answer for ${topic}`);
+      if (size > MOST) problems.push(`${awk}: ${size} bytes for ${topic}, more than ${MOST}`);
+      // an answer about something else would be worse than none
+      const right = topic.includes(".md") ? first === `(${topic})` : topic.startsWith("FAIL") ? new RegExp(`(FAIL|WARN) ${topic.split(" ")[1]}[ \`]`).test(first) : first.includes(topic);
+      if (size > 0 && !right) problems.push(`${awk}: the answer for ${topic} starts with ${first}`);
+    }
+  }
+  // the commands that pages and messages show, as they stand there, and what the command does by itself
+  for (const words of written.filter(words => !words.includes("WORDS"))) {
+    const { status, text } = await run(awks[0]!, words);
+    if (status !== 0 || text === "") problems.push(`scripts/guide.sh ${words.join(" ")} finds nothing`);
+    if (text.length > MOST) problems.push(`${text.length} bytes for ${words.join(" ")}`);
+  }
+  const all = await run(awks[0]!, []);
+  if (all.status !== 0 || all.text.length > MOST || !all.text.includes("models.md#fits")) problems.push("without words, the command does not list all tasks within its limit");
+  const none = await run(awks[0]!, ["cad.filet"]);
+  if (none.status !== 1 || !none.text.startsWith("Nothing about") || !none.text.includes("cad.fillet")) problems.push(`a name with a mistake does not lead to the right one: ${none.text}`);
+
+  if (problems.length > 0) {
+    console.error(problems.join("\n"));
+    process.exit(1);
+  }
+  console.log(`ok: ${links} links lead somewhere, and the guide answers ${topics.length} topics within ${MOST} bytes, with ${awks.join(" and ")}`);
+}

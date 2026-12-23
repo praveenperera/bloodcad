@@ -11,7 +11,8 @@ usage() {
 ./bloodcad.sh view FILE [OPTIONS]       draws a part, such as: view out/NAME/parts/lid.stl --cut z=10 -o out/lid.png
 ./bloodcad.sh measure FILE [--faces]    the size of a part, its thinnest wall, and all its faces
 ./bloodcad.sh calibrate [rod=MM]        the files of the plate that measures your printer, for a printer.json
-./bloodcad.sh blood ARGUMENTS           the Blood compiler, such as: blood show cad.fillet
+./bloodcad.sh guide WORDS               looks up a task, a call or an error, such as: guide snap fit, guide cad.fillet, guide 'FAIL overlap'
+./bloodcad.sh blood ARGUMENTS           the Blood compiler
 ./bloodcad.sh update [COMMIT]           moves BloodCAD to the newest commit, or to this one
 
 `ready` writes NAME/print/, or for a file of sizes a folder in it for each. When parts were renamed, removed or moved in the
@@ -19,7 +20,7 @@ list since the last time, it stops, because an OrcaSlicer project that reloads t
 project, add --fresh. --no-slicer leaves out OrcaSlicer, which needs Docker.
 
 VALUES are sizes such as width=80, and the other options of a model, such as --file sizes.json. A printer.json in this folder
-is used by itself. The guide is bloodcad/docs/agents.md
+is used by itself. To write a design, read bloodcad/docs/quick.md
 END
 }
 say() { echo "$*" >&2; }
@@ -111,7 +112,7 @@ new() {
   fi
   say
   say "$name/main.blood is a box with a lid. Turn it into your design, and look at the sizes with: ./bloodcad.sh check $name"
-  say "Then, before a print: ./bloodcad.sh ready $name. The guide is bloodcad/docs/agents.md"
+  say "Then, before a print: ./bloodcad.sh ready $name. Read bloodcad/docs/quick.md first, and look up the rest with: ./bloodcad.sh guide"
 }
 # a file of the starter with the name of the design
 starter() { sed "s/starter/$name/g; s|\"../../|\"../bloodcad/|" "bloodcad/models/starter/$1"; }
@@ -128,6 +129,11 @@ undo() {
   done
 }
 
+not_built() {
+  cat "$logs/build" >&2
+  echo "if the message does not say what to do: ./bloodcad.sh guide 'THE MESSAGE', or guide cad.NAME for a call with all options" >&2
+  exit 1
+}
 build() { blood_in release build "$1.main" --release -o "build/$1"; }
 # the measured printer of the person, once there is one
 printer() { if [ -f printer.json ]; then case " $* " in *" --printer "*) ;; *) echo printer.json ;; esac; fi; }
@@ -150,9 +156,9 @@ check() {
   if prints; then
     made=build/$name-dev
     say "a dev build, which is slower, so that dbg prints"
-    blood_in dev build "$name.main" --dev -o "$made" >"$logs/build" 2>&1 || { cat "$logs/build" >&2; exit 1; }
+    blood_in dev build "$name.main" --dev -o "$made" >"$logs/build" 2>&1 || not_built
   else
-    build "$name" >"$logs/build" 2>&1 || { cat "$logs/build" >&2; exit 1; }
+    build "$name" >"$logs/build" 2>&1 || not_built
   fi
   own=$(printer "$@")
   "$made" check "$@" ${own:+--printer "$own"}
@@ -292,7 +298,7 @@ ready() {
 calibrate() {
   setup
   share
-  build calibration >"$logs/build" 2>&1 || { cat "$logs/build" >&2; exit 1; }
+  build calibration >"$logs/build" 2>&1 || not_built
   # without the profile that it is there to find out
   build/calibration export --out out/calibration "$@"
   say "Print out/calibration/calibration.3mf and read it as bloodcad/docs/printers.md says. The numbers go into printer.json here"
@@ -317,8 +323,9 @@ case $verb in
   check) setup; share; check "$@" ;;
   test) design "$@"; setup; share; run_tests "$name" ;;
   ready) ready "$@" ;;
-  view | measure) setup; share; build "$verb" >"$logs/build" 2>&1 || { cat "$logs/build" >&2; exit 1; }; "build/$verb" "$@" ;;
+  view | measure) setup; share; build "$verb" >"$logs/build" 2>&1 || not_built; "build/$verb" "$@" ;;
   calibrate) calibrate "$@" ;;
+  guide) BLOODCAD_GUIDE="./bloodcad.sh guide" bloodcad/scripts/guide.sh "$@" ;;
   blood) setup; share; exec 7>build/db/own.lock; flock 7; blood "$@" ;;
   update) updated ;;
   help | --help | -h) usage ;;

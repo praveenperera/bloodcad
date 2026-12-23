@@ -36,6 +36,12 @@ cases and gears across many sizes.
 code is first-layer relief and splitting large parts; `cad` knows nothing about them. Everything
 `export` writes comes from `files` in `kit/run.blood`, which is also where new output file types go.
 `kit/pictures.blood` renders pictures with `view`.
+`kit/hint.blood` names the command of the guide after a check that did not pass.
+
+`scripts/guide.awk` prints the part of these documents, or the calls of the sources, that somebody asks for. The documents are its only
+source, so advice about an error goes into [errors.md](errors.md), and a fault of the compiler into [blood.md](blood.md). It prints at most 6,000
+bytes. `verify/guide.ts` looks up every heading, public name and error, checks all links, and limits the pages that an agent reads
+first. When a section gets too long to print, give its parts headings.
 
 Printer-dependent numbers have one owner, `kit/printer.blood`: the bed size, fit gaps, and allowances.
 `Builder.build` receives it, and it tracks which values came from a profile so a report cannot present a default as
@@ -271,7 +277,9 @@ sizes: one more hole shifts the numbers behind it, and `Loop.rounded_rectangle` 
 is 0. A name says "the top of the boss" and gives that face or an error, never another face. [inspect.md](inspect.md#names)
 shows how to use them, and [recipes.md](recipes.md#a-part-that-finds-its-faces-at-every-size) has a whole part.
 
-**What gets a name.** A feature, which is the solid of one step before it is joined to others or cut out of them:
+### What gets a name
+
+A feature, which is the solid of one step before it is joined to others or cut out of them:
 
 | Call | Names |
 | --- | --- |
@@ -289,7 +297,9 @@ can only be a mistake there. Two solids with one name may be joined all the same
 Names add up. A face can have several, such as `bore` and `left hinge`, and a finder asks for both:
 `face_finder().named(feature("bore")).named(feature("left hinge"))`.
 
-**How names travel.** They are in the `Faces` of the solid, as rows with a name, a part and a face number. So they go
+### How names travel
+
+They are in the `Faces` of the solid, as rows with a name, a part and a face number. So they go
 wherever the numbers go, and no operation needs a second version for named solids. That struct has no defaults: an operation
 that builds a `Faces` has to say what becomes of the names, and `Faces.with_triangles` is the way for most.
 
@@ -310,7 +320,9 @@ that builds a `Faces` has to say what becomes of the names, and `Faces.with_tria
 | `with_faces_by_angle` | All are gone, as it makes new faces |
 | Files, fields, `hull` | None |
 
-**What an answer is.** Take `named_surface` to place and measure, `choose_named` to change or color, and `named_face` when the
+### What an answer is
+
+Take `named_surface` to place and measure, `choose_named` to change or color, and `named_face` when the
 face has to be whole:
 
 | What became of the face | `named_surface(name)` | `choose_named(name)` | `named_face(name)` |
@@ -334,16 +346,24 @@ meet. That is the only name of an edge. All kinds are in `cad.FaceNameError`, ea
 A blind hole shows why `Gone` matters. When the plate gets thinner than the hole is deep, the hole has no floor, and the model
 stops. A search for "the flat face that looks up near this point" would give the top of the plate.
 
-**What it costs.** Nothing measurable. A plate with 1,000 named bores, cut in one step, took 0.98 of the time of the same plate
+### What it costs
+
+Nothing measurable. A plate with 1,000 named bores, cut in one step, took 0.98 of the time of the same plate
 without names, and unnamed solids took the same time as before, both within the 2 % run-to-run variation.
 
-**In a model.** `build` names each feature as it creates it and queries by name wherever it needs a face. `kit` reports a `FaceNameError` like
+### In a model
+
+`build` names each feature as it creates it and queries by name wherever it needs a face. `kit` reports a `FaceNameError` like
 any failed step, including which dimension to revert. `PartOptions.bed` takes a face name and places that face on the
 bed instead of requiring a manual rotation.
 
-**Tags are names.** `Painted.with_tag` adds a name to chosen faces, and `faces_tagged` finds any name. Only a tag can gain
+### Tags are names
+
+`Painted.with_tag` adds a name to chosen faces, and `faces_tagged` finds any name. Only a tag can gain
 additional faces later, since brepjs allows it.
 
-**What names do not promise.** The same name on a different feature refers to a different face: names follow the program, not the
+### What names do not promise
+
+The same name on a different feature refers to a different face: names follow the program, not the
 shape. Outline sides are indexed, so an outline that keeps the same edge count but starts at a different corner shifts them.
 Name such a side with `with_faces_named` and a finder on the simple solid before joining anything else to it.

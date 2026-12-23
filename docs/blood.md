@@ -24,7 +24,7 @@ What tripped up people writing their first parts in Blood 0.0.19. `blood guide l
 | A value is gone after `dbg` | `dbg` moves lists and structs and returns them: `let parts = dbg(parts)`. Numbers are copied |
 | `no impl of std.Show` from `dbg` | `Solid`, `Mesh` and other whole shapes cannot be shown, nor can results that hold one. Print a field: `dbg(repaired.report)` |
 | `rejected view_escapes` | A temporary value in the middle of a chain is dropped at its end. Bind it first: `let made = kit.make<Sizes>([])?`, then `made.checks()` |
-| `a place this arm binds is used as a value but never raised` | `catch { e => ... }` works only when the step fails with one error type. For several, match them by type as `soft_box` in [agents.md](agents.md#way-of-working) does |
+| `a place this arm binds is used as a value but never raised` | `catch { e => ... }` works only when the step fails with one error type. For several, match them by type as `soft_box` in [working.md](working.md#what-costs-the-most-tries) does |
 | `no method` on a method that you wrote for `cad.Solid` | Methods can only be added in the type's own package. Write a free function: `fn hollowed(part: cad.Solid)` |
 | `duplicate_definition` for a test | A test and a function cannot share the same name |
 | `blood lint` advises against `@derive(Copy)` | `Sizes` is larger than 64 bytes (about 8 numbers). Remove `@derive(Copy)` there; the rest of the program stays the same |

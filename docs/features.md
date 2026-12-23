@@ -87,6 +87,8 @@ Where no exact wall works, `any_shell`, `any_hollow`, `any_shell_around`, and
 
 ## Sweeps
 
+### Twist, taper and slant
+
 - `extrude_shaped` twists, tapers, and scales up and down from the sketch.
   `Sheet.extrude_shaped` does the same on any plane, around its origin.
   [Sheets](drawings.md) extrude along any direction and revolve around any axis in their plane.
@@ -100,6 +102,8 @@ fn blade() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
     cad.extrude_shaped(bar, 15.0, .{ back: 5.0, twist: 45.0 })?
 }
 ```
+
+### Up to a surface
 
 - `Sheet.extrude_to` goes up to the next surface of a solid, whatever its shape and height there. It ends 0.2 mm inside, so
   that `union` makes one piece. A negative `into` leaves a gap, for a part of its own. That gap is measured along the way, so it is narrower beside
@@ -115,6 +119,8 @@ fn domed_cap() -> cad.Solid fails { cad.ShapeError, cad.DrawingError, cad.Featur
     cad.union(cap, posts.on(cad.Plane.named(.Xy, 4.0)?).extrude_to(cap)?)?
 }
 ```
+
+### Lofts
 
 - `loft` joins outlines with the same edges at different heights. That is the short way to a block with slanted sides:
 
@@ -176,6 +182,8 @@ that overshoot the drawings by more than `bulge` (0.1 mm by default) are refused
   [a spring with an upright wire](#springs)
   For guide curves or controlled tangent directions leaving an outline, use
   [`FreeSurface.loft`](freeform.md#lofts-with-guides)
+### Along a path
+
 - `sweep` follows a `Wire` of lines, arcs, curves, or a helix. Sharp path corners are mitered; for rounded
   bends, `Wire.bent` takes corner points and a bend radius. The outline's origin
   lies on the path, and the outline is always square to it, so it leans where the path climbs.
@@ -201,6 +209,8 @@ fn handle() -> cad.Solid fails { cad.ShapeError, cad.DrawingError, cad.FeatureEr
     cad.sweep(bar, way, .{ up: cad.Y_AXIS })?
 }
 ```
+
+### From one outline to the next along a path
 
 - `sweep_between` goes from one outline to the next, each `at` its share of the path. `.Straight` changes evenly with the
   distance along the path and leaves an edge at every stop, and `.Eased` starts and ends slowly there. Corners are joined as in
@@ -237,6 +247,8 @@ fn bottle() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
     cad.sweep(outline, cad.Wire.line(cad.ORIGIN, cad.v3(0.0, 0.0, 80.0))?, .{ up: cad.Y_AXIS, size: .Guides(guides), wall: .Inside(1.6) })?
 }
 ```
+
+### What a sweep refuses, and the foot of a duct
 
 To round the foot of a duct on a plate, join both with the passage open and `fillet` the edge between them.
 Where a wide oval leaves no room for the ball, [`blend`](fields.md#smooth-joins) the duct and the plate instead.

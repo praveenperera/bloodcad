@@ -6,7 +6,7 @@ model the same commands, including one that builds the parts, checks them, and w
 ## Start
 
 `./bloodcad.sh new mybox` starts one in a folder of your own, from a box with a lid, and `./bloodcad.sh ready mybox` runs
-everything before a print. [agents.md](agents.md#start) has both from the first command. Say what you are making in `id` and
+everything before a print. [start.md](start.md#start) has both from the first command. Say what you are making in `id` and
 `about` of `mybox/main.blood`.
 
 In a clone of this repository, or in any other Blood workspace, you can do the same by hand:
@@ -33,8 +33,9 @@ wrote out/mybox/mybox.3mf
 
 Open `out/mybox/mybox.3mf` in OrcaSlicer. [printing.md](printing.md) describes every file.
 
-Look at the pictures first. `pictures/assembled.png` shows the finished object, `pictures/plate-1.png` shows a plate on its bed,
-and `pictures/parts/base.png` shows one part oriented for printing with a cross-section through it. Overhangs counted by the check are
+Look at `pictures/overview.png` first. It has the finished object and every part, each from above, from below and cut open. The same
+things have larger pictures of their own, with more sides: `pictures/assembled.png` shows the finished object, `pictures/plate-1.png`
+a plate on its bed, and `pictures/parts/base.png` one part oriented for printing. Of more than 12 parts, the overview has the first 12. Overhangs counted by the check are
 orange. When a picture shows a problem, `export` prints a line starting with `look at`. That is not a failed check: a
 press-fit pair, for instance, shows as a collision. [pictures.md](pictures.md) explains how to read the pictures.
 
@@ -154,6 +155,8 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std
 Rename `Sizes`, `Build`, and `block` as you like. `sizes` declares the dimensions. The layer holds `build`, which makes the
 parts, and `main` and each test pass the layer alongside `std.tasks.PoolTasks`. Both functions must keep their names and signatures. Only the list after `fails` in `build` is yours, as [the next section](#steps-that-fail) explains.
 
+### Shapes
+
 Solids come from the `cad` package, in millimeters and degrees:
 
 | Call | Gives | Fails with |
@@ -187,14 +190,10 @@ options is `cad.RoundOptions`. A sphere and a torus take `.{ at: ... }` for thei
 Put many holes into one drawing and cut it once, which is faster still: [recipes.md](recipes.md#many-holes-at-once).
 
 [mechanisms.md](mechanisms.md) describes gears and mates that place one part against another, and
-[features.md](features.md) describes shells, rounds, threads, springs, pipes, sweeps, and patterns. Everything else is in
-this list. Generate it before you write a model, since it requires a workspace without errors:
+[features.md](features.md) describes shells, rounds, threads, springs, pipes, sweeps, and patterns. For everything else, `scripts/guide.sh` finds the
+calls for a word, and prints one with its options, as in `scripts/guide.sh cad.cylinder`.
 
-```sh
-blood map --docs 'cad.*' > build/cad.txt
-```
-
-`blood show cad.RoundOptions` shows the fields of a type and what they mean.
+### What differs from Rust
 
 Blood differs from Rust in several places. Every `let` is mutable, there is no `let mut` and no `as`, and counts convert
 with `to_f64()`. A growing list needs an explicit type, as below. `let tools = [first]` has a fixed length, and calling `push`
@@ -208,6 +207,8 @@ for i in 0..s.holes {
 }
 let plate = cad.cut_all(block(s.width, 20.0, 4.0, 0.0)?, tools)?
 ```
+
+### Two rules for shapes
 
 Two rules for shapes:
 
@@ -733,6 +734,8 @@ are checked before that rounding.
 deep. Parts that touch on several sides, such as a peg filling its hole, fail without a number because contact
 cannot be distinguished from a thin overlap there. Leave a gap, or specify a press fit.
 
+### A check that failed
+
 A failed check names the parts, the measured value, and the limit, and reports where on the part it occurs. Coordinates on a single part
 are relative to the part's origin as it lies on the bed, before it moves to its spot:
 
@@ -741,6 +744,8 @@ are relative to the part's origin as it lies on the bed, before it moves to its 
 ```
 
 Text output shows only clearances, body gaps, movements, plays, and checks that did not pass. `--json` shows all checks.
+
+### A better way to print
 
 When `overhang`, `mid-air`, `contact`, or `bed` does not pass for a part, `check` also searches for a better print orientation and suggests what to
 pass in `design.part` options:
@@ -942,7 +947,7 @@ Both take a second argument for a custom printer from `kit.Printer.parse(text)?`
 ## In a workspace of your own
 
 Models can live outside this repository, with this repository placed in a sibling folder.
-[agents.md](agents.md#start) has the command that sets this up, and [what it writes](agents.md#by-hand).
+[start.md](start.md#start) has the command that sets this up, and [what it writes](start.md#by-hand).
 
 ## Limits
 

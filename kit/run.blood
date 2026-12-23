@@ -23,6 +23,9 @@ pub fn run<M: Model>(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.t
         std.sys.Stdio.eprintln("error: ${e.message()}")
         if e.kind == .Usage { std.sys.Stdio.eprintln(usage(M.id())) }
     }
+    let named: Vec<str> = []
+    for e in problems { for name in errors_in(e.reason) { named.push(name.clone()) } }
+    hint(named)
     if input { 2 } else { 1 }
 }
 
@@ -56,6 +59,9 @@ fails { Error, Problems, std.sys.IoError } {
     if !good {
         std.sys.Stdio.eprintln(if folder.is_some() { "failed, so no file was written" } else { "failed" })
     } else if folder is .Some(folder) { export(M.id(), all, folder, fresh)? }
+    let open: Vec<str> = []
+    for m in all { for t in topics_of(m.checks()) { open.push(t.clone()) } }
+    hint(open)
     // last, since a refusal to write is a report of its own, and a reader expects only one
     if json { std.sys.Stdio.write_out(report_json(M.id(), all))? }
     if good && folder.is_some() && declared.has_ends() { std.sys.Stdio.eprintln("tip: `check --ends` checks each dimension at the ends of its range") }

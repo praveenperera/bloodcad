@@ -17,11 +17,12 @@ awk '
 cd "$work"
 # a program that runs away stops before it takes the memory of the whole machine
 ( ulimit -v 8000000; timeout 300 sh -eu quick.sh ) > log 2>&1 || { cat log; echo "FAIL a command of docs/quick.md failed"; exit 1; }
-for part in out/mypart/mypart.3mf out/mypart/parts/box.stl out/mypart/pictures/parts/box.png build/calls.txt; do
+for part in out/mypart/mypart.3mf out/mypart/parts/box.stl out/mypart/pictures/overview.png; do
   [ -s "$part" ] || { cat log; echo "FAIL docs/quick.md did not write $part"; exit 1; }
 done
 grep -q 'part box: 90 x 50 x 20 mm' log || { cat log; echo "FAIL a dimension on the command line changed nothing"; exit 1; }
 tr -d ' \n' < out/mypart/report.json | grep -q '"name":"width","value":90' || { echo "FAIL the export has another size than the check"; exit 1; }
-grep -q 'pub fn Wire.helix(' build/calls.txt || { echo "FAIL the list of calls has no Wire.helix"; exit 1; }
-grep -q 'pub lead_in: bool = true' log || { cat log; echo "FAIL blood show did not show a type"; exit 1; }
+for told in 'joints.md#snap-fits-and-strain' 'lead_in: bool = true' 'FAIL overlap'; do
+  grep -qF -- "$told" log || { cat log; echo "FAIL the guide did not print: $told"; exit 1; }
+done
 echo "ok: docs/quick.md works from the first command to the last"
