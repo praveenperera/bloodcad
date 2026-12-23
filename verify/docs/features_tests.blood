@@ -217,3 +217,15 @@ test "a drawing for one side fits all four" {
         assert !part.contains(middle.plus(cad.v3(0.0, 0.0, 3.9))) && part.contains(middle.plus(cad.v3(0.0, 0.0, 4.1)))
     }
 }
+
+fn longer(part: cad.Solid) -> cad.Solid fails { cad.FeatureError, cad.FaceNameError } {
+    let end = part.choose_named(cad.feature("plate").side(2, 8))?
+    cad.stretch_face(part, end, 5.0)?
+}
+
+test "a plate gets longer and keeps the rounds at its end" {
+    let plate = cad.extrude(cad.Profile.new(cad.Loop.rounded_rectangle(40.0, 20.0, 4.0)?)?, 3.0)?.named("plate")?
+    let made = longer(plate)?
+    assert (made.bounds().high.x - 25.0).abs() < 1e-9 && (made.volume() - plate.volume() - 5.0 * 20.0 * 3.0).abs() < 1e-6
+    assert made.named_surface(cad.feature("plate").side(1, 8))? is .Cylinder { radius, .. } && radius == 4.0
+}

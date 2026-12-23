@@ -38,6 +38,8 @@ fn add_features(mut r: Report) {
     r.case("cut-in-half", try feature_cut_in_half())
     r.case("section-of-a-plate", try feature_section_of_a_plate())
     r.case("stretch", try feature_stretch())
+    r.case("stretch-by-a-face", try feature_stretch_by_a_face())
+    r.case("stretch-a-round-face", try feature_stretch_a_round_face())
     r.case("resize", try feature_resize())
     r.case("boolean-steps", try feature_boolean_steps())
     r.case("extrude-with-a-twist", try feature_extrude_with_a_twist())
@@ -228,6 +230,20 @@ fn feature_section_of_a_plate() -> Found fails { Refused } {
 }
 fn feature_stretch() -> Found fails { Refused } {
     one(need(try cad.stretch(holed_block()?, need(try cad.Plane.named(.Yz, 1.5))?, 2.0))?)?
+}
+/// A block of 20 x 18 x 4 with round upright edges, where side 2 looks along x and side 1 is the round before it
+fn soft_block() -> cad.Solid fails { Refused } {
+    let made = need(try cad.extrude(outline(need(try cad.Loop.rounded_rectangle(20.0, 18.0, 3.0))?)?, 4.0))?
+    need(try shifted(made, 10.0, 9.0, 0.0)?.named("block"))?
+}
+fn feature_stretch_by_a_face() -> Found fails { Refused } {
+    let s = soft_block()?
+    let end = need(try s.choose_named(cad.feature("block").side(2, 8)))?
+    Found.new().part("shorter", need(try cad.stretch_face(s, end, -1.5))?)?.part("longer", need(try cad.stretch_face(s, end, 5.0))?)?
+}
+fn feature_stretch_a_round_face() -> Found fails { Refused } {
+    let s = soft_block()?
+    one(need(try cad.stretch_face(s, need(try s.choose_named(cad.feature("block").side(1, 8)))?, 1.0))?)?
 }
 fn feature_resize() -> Found fails { Refused } {
     one(need(try cad.resize(block(2.0, 3.0, 4.0)?, .Some(5.0), .None, .None, true))?)?

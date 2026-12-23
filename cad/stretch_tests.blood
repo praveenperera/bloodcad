@@ -1,0 +1,118 @@
+namespace cad
+
+/// A block of 20 x 18 x 4 with rounds of 3 on its upright edges, as in the tests of brepjs
+fn rounded_block() -> Solid fails { ShapeError, FeatureError } {
+    let fine = Tolerance.new(0.002, 5.0)?
+    extrude(Profile.new(Loop.rounded_rectangle(20.0, 18.0, 3.0)?)?, 4.0, fine)?.moved(Affine.shift(v3(10.0, 9.0, 0.0)))?
+}
+
+fn end_at(s: Solid, x: f64) -> Face fails { InspectError } { s.topology()?.find_face(face_finder().facing(X_AXIS).within(v3(x - 0.1, -100.0, -100.0), v3(x + 0.1, 100.0, 100.0)))? }
+
+test "a stretch keeps the number and the name of every face" {
+    let hole = cylinder(2.0, 30.0, .{ at: v3(5.0, 5.0, -5.0) })?.moved(Affine.turn_y(90.0))?.moved(Affine.shift(v3(0.0, 5.0, 10.0)))?.named("bore")?
+    let block = box(20.0, 20.0, 10.0)?.named("block")?
+    let part = cut(block, hole)?
+    let wall = feature("bore").side(0, 1)
+    assert part.named_surface(wall)? is .Cylinder { radius, .. } && radius == 2.0
+    for by in [7.0f64, -7.0] {
+        let made = stretch(part, Plane.named(.Yz, 12.0)?, by)?
+        assert sound(made) && made.face_count() == part.face_count()
+        assert near(made.volume() / part.volume(), (20.0 + by) / 20.0, 1e-9)
+        for f in 0..part.face_count() {
+            let n = FaceNumber { index: f }
+            let there = [t for t in 0..part.triangle_count() if part.face_numbers()[t] == n].len() > 0
+            assert there == ([t for t in 0..made.triangle_count() if made.face_numbers()[t] == n].len() > 0)
+        }
+        // the moved front is the old front, and the bore is one face all along
+        assert made.named_surface(feature("block").side(1, 4))? is .Flat { through, outward } && near(through.x, 20.0 + by, 1e-9) && outward.v.x == 1.0
+        assert near(made.choose_area(wall)? / part.choose_area(wall)?, (20.0 + by) / 20.0, 1e-9)
+        assert made.named_face(wall)?.triangles().len() == part.named_face(wall)?.triangles().len()
+        assert (try made.with_new_faces_named("new", part)).err() == .Some(.NotAnEdit { name: "new" })
+        assert near(made.choose_area(feature("block"))? + made.choose_area(feature("bore"))?, made.area(), 1e-9)
+    }
+}
+
+test "a stretch keeps flush neighbors apart" {
+    let left = box(20.0, 20.0, 5.0)?.named("left")?
+    let right = box(20.0, 20.0, 5.0, .Corner(v3(19.0, 0.0, 0.0)))?.named("right")?
+    let part = union(left, right)?
+    let longer = stretch(part, Plane.named(.Yz, 5.0)?, 10.0)?
+    assert near(longer.choose_area(feature("left").end())?, 600.0, 1e-9) && near(longer.choose_area(feature("right").end())?, 380.0, 1e-9)
+    // along the border, both get longer
+    let wider = stretch(part, Plane.named(.Zx, 8.0)?, 10.0)?
+    assert near(wider.choose_area(feature("left").end())?, 600.0, 1e-9) && near(wider.choose_area(feature("right").end())?, 570.0, 1e-9)
+    // a slab with all of the left box takes its top away
+    let rest = stretch(part, Plane.named(.Yz, 25.0)?, -24.0)?
+    assert near(rest.choose_area(feature("left").end())?, 20.0, 1e-9)
+    // and when the line between them is gone, nothing tells whether it did
+    let joined = stretch(part.with_flush_faces_joined(), Plane.named(.Yz, 25.0)?, -24.0)?
+    assert (try joined.named_surface(feature("left").end())).err() == .Some(.Joined { name: "left end", with: ["right"] })
+    // a cut took it away before, and a stretch does not bring it back
+    let cut_off = cut(part.with_flush_faces_joined(), box(22.0, 30.0, 10.0, .Corner(v3(-1.0, -5.0, -2.0)))?)?
+    let grown = stretch(cut_off, Plane.named(.Yz, 30.0)?, 40.0)?
+    assert (try grown.named_surface(feature("left").end())).err() == .Some(.Joined { name: "left end", with: ["right"] })
+}
+
+test "a slab between two thick ends lets them touch" {
+    let bone = union(union(box(10.0, 10.0, 10.0)?.named("near")?, box(12.0, 4.0, 4.0, .Corner(v3(9.0, 3.0, 3.0)))?.named("neck")?)?,
+        box(10.0, 10.0, 10.0, .Corner(v3(20.0, 0.0, 0.0)))?.named("far")?)?
+    let short = stretch(bone, Plane.named(.Yz, 20.0)?, -10.0)?
+    assert sound(short) && short.shell_count() == 1 && near(short.volume(), 2000.0, 1e-9)
+    assert (try short.named_surface(feature("neck").end())).err() == .Some(.Gone { name: "neck end" })
+    assert near(short.choose_area(feature("near").end())?, 100.0, 1e-9) && near(short.choose_area(feature("far").end())?, 100.0, 1e-9)
+    // a plane between two bodies cuts nothing
+    let apart = union(box(5.0, 5.0, 5.0)?, box(5.0, 5.0, 5.0, .Corner(v3(10.0, 0.0, 0.0)))?)?
+    assert (try stretch(apart, Plane.named(.Yz, 7.0)?, 3.0)).err() == .Some(.Missed)
+    let long = stretch(bone, Plane.named(.Yz, 15.0)?, 5.0)?
+    assert near(long.volume(), 2160.0 + 80.0, 1e-9) && near(long.choose_area(feature("neck").end())?, 60.0, 1e-9)
+}
+
+test "one face moves with the rounds at its end" {
+    let part = rounded_block()?.named("part")?
+    let end = end_at(part, 20.0)?.chosen()
+    for by in [-0.15f64, -1.0, -14.0, 5.0] {
+        let made = stretch_face(part, end, by)?
+        assert near(made.bounds().low.x, 0.0, 1e-9) && near(made.bounds().high.x, 20.0 + by, 1e-9)
+        assert near(made.volume(), part.volume() + 18.0 * 4.0 * by, 1e-6) && sound(made)
+        // at -14 the rounds meet, and the two walls between them are gone
+        assert (by == -14.0 || made.triangle_count() == part.triangle_count()) && made.face_count() == part.face_count()
+        assert (try made.named_surface(feature("part").side(0, 8))).is_err() == (by == -14.0)
+        // the rounds have moved and still have their radius
+        assert made.named_surface(feature("part").side(3, 8))? is .Cylinder { axis, radius, .. } && radius == 3.0 && near(axis.through.x, 17.0 + by, 1e-9)
+    }
+    // between the rounds there are 14 mm
+    assert (try stretch_face(part, end, -14.1)).err() == .Some(.TooLarge)
+    let round = part.choose_named(feature("part").side(3, 8))?
+    assert (try stretch_face(part, round, 1.0)).err() == .Some(.NotFlat)
+    assert (try stretch_face(part, end, 0.0)).err() == .Some(.BadSize) && (try stretch_face(part, end, std.f64.NAN)).err() == .Some(.BadSize)
+    let other = box(20.0, 18.0, 4.0)?
+    assert (try stretch_face(part, end_at(other, 20.0)?.chosen(), 1.0)).err() == .Some(.Shape(.WrongSolid))
+}
+
+test "holes behind a moved face stay, however close they are" {
+    let plate = box(20.0, 18.0, 4.0)?.named("plate")?
+    let part = cut(cut(plate, cylinder(2.0, 8.0, .{ at: v3(5.0, 9.0, -2.0) })?.named("first")?)?, cylinder(1.0, 8.0, .{ at: v3(18.5, 9.0, -2.0) })?.named("second")?)?
+    for by in [-0.25f64, 9.0] {
+        let made = stretch_face(part, end_at(part, 20.0)?.chosen(), by)?
+        assert made.named_surface(feature("first").side(0, 1))? is .Cylinder { axis, .. } && near(axis.through.x, 5.0, 1e-12)
+        assert made.named_surface(feature("second").side(0, 1))? is .Cylinder { axis, .. } && near(axis.through.x, 18.5, 1e-12)
+    }
+    // half a millimeter is all there is before the second one
+    assert (try stretch_face(part, end_at(part, 20.0)?.chosen(), -0.6)).err() == .Some(.TooLarge)
+    let bar = box(10.0, 4.0, 4.0)?
+    for by in [-10.0f64, -12.0] { assert (try stretch_face(bar, end_at(bar, 10.0)?.chosen(), by)).err() == .Some(.TooLarge) }
+    assert near(stretch_face(bar, end_at(bar, 10.0)?.chosen(), -9.9)?.volume(), 1.6, 1e-9)
+}
+
+test "a face on a slanted part moves along its normal" {
+    let part = rounded_block()?.named("part")?
+    for way in [Affine.turn_z(33.0), Affine.turn_y(71.0).then(Affine.turn_x(-12.0)).then(Affine.shift(v3(40.0, -7.0, 3.0)))] {
+        let leaning = part.moved(way)?
+        let end = leaning.choose_named(feature("part").side(2, 8))?
+        for by in [-2.0f64, 3.0] {
+            let made = stretch_face(leaning, end, by)?
+            assert near(made.volume(), part.volume() + 72.0 * by, 1e-5) && made.triangle_count() == part.triangle_count() && sound(made)
+            assert near(made.choose_area(feature("part"))?, made.area(), 1e-6)
+        }
+    }
+}
