@@ -55,4 +55,6 @@ cannot have an edge with four walls. Areas thinner than about 0.001 mm are
 dropped.
 
 Curves become straight lines within the `tolerance` of the text, 0.01 mm unless
-you say otherwise. Letters may reach 8,000 mm from the origin.
+you say otherwise. A gap below 0.0001 mm is refused, because points on the grid
+cannot keep it, and so is a curve that needs more than 10,000 lines. Bends
+within 0.0005 mm stay corners. Letters may reach 8,000 mm from the origin.

@@ -100,8 +100,9 @@ fails { FontError } {
     for i in start..points.len() { points[i] = GlyphPoint { at: place.vector(points[i].at), ..points[i] } }
     let by = if flags & 2 != 0 {
         let (dx, dy) = if flags & 1 != 0 { (t.i16(numbers)?, t.i16(numbers + 2)?) } else { (t.i8(numbers)?, t.i8(numbers + 1)?) }
-        // some fonts give the move in the scale of the part
-        if flags & 0x1800 == 0x0800 { v2(dx.to_f64() * x.len(), dy.to_f64() * y.len()) } else { v2(dx.to_f64(), dy.to_f64()) }
+        let asked = v2(dx.to_f64(), dy.to_f64())
+        // some fonts give the move before the part is stretched and turned
+        if flags & 0x1800 == 0x0800 { place.vector(asked) } else { asked }
     } else {
         // two numbers of points that have to meet, one already placed and one of this part
         let (a, b) = if flags & 1 != 0 { (t.u16(numbers)?, t.u16(numbers + 2)?) } else { (t.u8(numbers)?, t.u8(numbers + 1)?) }

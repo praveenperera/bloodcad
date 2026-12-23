@@ -84,6 +84,65 @@ test "facets stay as close to the curves as asked" {
     }
 }
 
+/// The widest gap and the largest turn of the facets along an arch as wide and high as the text is large
+fn arch_errors(size: f64, tolerance: Tolerance) -> (f64, f64) fails { FontError, TextError, ShapeError } {
+    let f = Font.parse(small_font([[], simple_glyph([[(0, 0, 1), (500, 2000, 0), (1000, 0, 1)]])]))?
+    let t = f.draw("A", .{ size, tolerance })?
+    let at: Vec<V2> = []
+    for c in t.profiles()[0].loops[0].curves { at.push(c.from_point()) }
+    let (gap, turn): (f64, f64) = (0.0, 0.0)
+    for i in 0..at.len() {
+        let (a, b, c) = (at[i], at[(i + 1) % at.len()], at[(i + 2) % at.len()])
+        // the flat side at the bottom
+        if a.y == 0.0 && b.y == 0.0 { continue }
+        let side = b.minus(a)
+        // halfway along a facet the arch is highest above it
+        let x = 0.5 * (a.x + b.x)
+        let above = 4.0 * x * (1.0 - x / size) - 0.5 * (a.y + b.y)
+        gap = gap.max(above.abs() * side.x.abs() / side.len())
+        if b.y == 0.0 { continue }
+        let next = c.minus(b)
+        // moving the points to the grid turns a facet by less than this
+        let moved = 1e-4 / side.len() + 1e-4 / next.len()
+        turn = turn.max(std.f64.atan2(side.cross(next), side.dot(next)).abs() - moved)
+    }
+    (gap, turn * 180.0 / std.f64.PI)
+}
+
+fn too_fine(f: Font, size: f64, tolerance: Tolerance) -> bool fails { FontError, TextError, ShapeError } {
+    try {
+        f.draw("A", .{ size, tolerance })?
+        false
+    } catch { ShapeError.TooFine => true, _ => ? }
+}
+
+test "facets keep to the asked gap and turn, or the text is refused" {
+    for (size, chord, degrees) in [(1000.0f64, 0.0005f64, 90.0f64), (1000.0, 10.0, 0.1), (100.0, 0.0001, 90.0), (100.0, 10.0, 0.2), (10.0, 0.0001, 90.0)] {
+        let (gap, turn) = arch_errors(size, Tolerance.new(chord, degrees)?)?
+        assert gap > 0.0 && gap <= chord
+        assert turn <= degrees
+    }
+    // points on the grid cannot keep a gap below 0.0001 mm
+    let arch = Font.parse(small_font([[], simple_glyph([[(0, 0, 1), (500, 2000, 0), (1000, 0, 1)]])]))?
+    assert !too_fine(arch, 10.0, Tolerance.new(0.0001, 90.0)?)?
+    assert too_fine(arch, 10.0, Tolerance.new(0.00009, 90.0)?)? && too_fine(arch, 1000.0, Tolerance.new(0.00002, 90.0)?)?
+    // the tip of a needle takes most of the turn, and steps of 1 degree there make far too many facets
+    let needle = Font.parse(small_font([[], simple_glyph([[(0, 0, 1), (50, 20000, 0), (100, 0, 1)]])]))?
+    assert !too_fine(needle, 500.0, Tolerance.new(0.01, 45.0)?)? && too_fine(needle, 500.0, Tolerance.new(0.01, 1.0)?)?
+}
+
+test "a corner within one curve does not need endless facets" {
+    // both ends of the curve pull past each other, so that it comes to a point on the way
+    let f = Font.parse(cff_glyph("0 0 rmoveto 1000 1000 -1000 0 1000 -1000 rrcurveto endchar"))?
+    for size in [0.5f64, 20.0, 2000.0] {
+        let t = f.draw("A", .{ size, tolerance: Tolerance.new(0.01, 1.0)? })?
+        assert t.profiles()[0].loops[0].curves.len() < 5_000
+        // the exact area under the curve
+        let s = size * 0.001
+        assert near(t.area(), 300_000.0 * s * s, 0.03 * size)
+    }
+}
+
 /// Why a text cannot be drawn, or nothing when it can
 fn text_refusal(f: Font, text: str, options: TextOptions = TextOptions {}) -> Option<str> fails { FontError, TextError, ShapeError } {
     try {

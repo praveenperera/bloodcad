@@ -33,6 +33,10 @@ namespace cad
     /// From one baseline to the next, as a multiple of what the font asks for
     pub line_spacing: f64 = 1.0
     /// How closely lines follow the curves of the letters
+    ///
+    /// The points then go to a grid of 0.00006 mm, which turns very short facets a little more. A gap
+    /// below 0.0001 mm is refused as `TooFine`, and so is a curve that needs more than 10,000 facets.
+    /// Bends within 0.0005 mm stay corners
     pub tolerance: Tolerance = Tolerance.standard()
 }
 
@@ -186,7 +190,7 @@ const MOST_TEXT_POINTS: u64 = 500_000
 fn GlyphStroke.end(s: GlyphStroke) -> V2 { match s { .Line { to } => to, .Quadratic { to, .. } => to, .Cubic { to, .. } => to } }
 
 /// Places a contour on the plane and turns its curves into lines
-fn GlyphContour.spots(c: GlyphContour, at: Affine2, tolerance: Tolerance) -> Vec<Spot> fails { TextError } {
+fn GlyphContour.spots(c: GlyphContour, at: Affine2, tolerance: Tolerance) -> Vec<Spot> fails { TextError, ShapeError } {
     let start = at.point(c.start)
     let spots: Vec<Spot> = [Spot.on_grid(start)?]
     let from = start
@@ -202,7 +206,7 @@ fn GlyphContour.spots(c: GlyphContour, at: Affine2, tolerance: Tolerance) -> Vec
             .Cubic { first, second, .. } => (at.point(first), at.point(second))
         }
         let curve = TextCurve { from, a, b, to }
-        let n: u64 = if s is .Line { .. } { 1 } else { curve.facets(tolerance) }
+        let n: u64 = if s is .Line { .. } { 1 } else { curve.facets(tolerance)? }
         for k in 1..=n { spots.push(Spot.on_grid(if k == n { to } else { curve.at(k.to_f64() / n.to_f64()) })?) }
         from = to
     }
@@ -218,34 +222,51 @@ fn TextCurve.at(c: TextCurve, t: f64) -> V2 {
     c.from.times(u * u * u).plus(c.a.times(3.0 * u * u * t)).plus(c.b.times(3.0 * u * t * t)).plus(c.to.times(t * t * t))
 }
 
-/// Most facets for one curve of a letter
-const MOST_STROKE_FACETS: u64 = 1_000
+/// How far a point may move to reach the grid, in mm. This is a little more than half a diagonal step
+const TEXT_ROUNDING: f64 = 0.00005
+/// The smallest gap that points on the grid can keep, in mm
+const LEAST_TEXT_CHORD: f64 = 0.0001
+/// Facets shorter than this, in mm, are a corner. The grid would turn them more than the curve does
+const TEXT_CORNER: f64 = 0.0005
 
-fn TextCurve.facets(c: TextCurve, tolerance: Tolerance) -> u64 {
+fn TextCurve.facets(c: TextCurve, tolerance: Tolerance) -> u64 fails { ShapeError } {
+    if tolerance.chord < LEAST_TEXT_CHORD { fail .TooFine }
     // a facet lies within an eighth of the largest second derivative times its share of the curve squared
     let bend = c.from.minus(c.a.times(2.0)).plus(c.b).len().max(c.a.minus(c.b.times(2.0)).plus(c.to).len())
-    let wanted = std.f64.ceil((0.75 * bend / tolerance.chord).sqrt())
-    let n: u64 = if wanted >= MOST_STROKE_FACETS.to_f64() { MOST_STROKE_FACETS } else { std.num.max(wanted.to_u64(), 1) }
-    // a cusp turns at once with any number of facets, so stop refining there
-    while n < 64 && c.sharpest_turn(n) > tolerance.step * (1.0 + 1e-9) { n += n / 4 + 1 }
+    let wanted = std.f64.ceil((0.75 * bend / (tolerance.chord - TEXT_ROUNDING)).sqrt())
+    if !(wanted <= MOST_POINTS.to_f64()) { fail .TooFine }
+    let n: u64 = std.num.max(wanted.to_u64(), 1)
+    while c.sharpest_turn(n) > tolerance.step * (1.0 + 1e-9) {
+        n += n / 4 + 1
+        if n > MOST_POINTS { fail .TooFine }
+    }
     n
 }
 
 /// The largest turn from one facet to the next, counting half a facet at both ends
+///
+/// Turns between facets shorter than `TEXT_CORNER` do not count, because a curve that comes to a point
+/// turns there at once with any number of facets
 fn TextCurve.sharpest_turn(c: TextCurve, n: u64) -> f64 {
     let sharpest: f64 = 0.0
     let start = if c.a.minus(c.from).len() > JOIN { c.a } else { c.b }
     let end = if c.to.minus(c.b).len() > JOIN { c.b } else { c.a }
     let heading = start.minus(c.from)
     let from = c.from
+    let before: f64 = 0.0
     for k in 1..=n {
         let to = c.at(k.to_f64() / n.to_f64())
         let step = to.minus(from)
-        let turn = std.f64.atan2(heading.cross(step), heading.dot(step)).abs()
-        sharpest = sharpest.max(if k == 1 { 2.0 * turn } else { turn })
+        let length = step.len()
+        if before.max(length) >= TEXT_CORNER {
+            let turn = std.f64.atan2(heading.cross(step), heading.dot(step)).abs()
+            sharpest = sharpest.max(if k == 1 { 2.0 * turn } else { turn })
+        }
         heading = step
+        before = length
         from = to
     }
+    if before < TEXT_CORNER { return sharpest }
     let last = c.to.minus(end)
     sharpest.max(2.0 * std.f64.atan2(heading.cross(last), heading.dot(last)).abs())
 }
