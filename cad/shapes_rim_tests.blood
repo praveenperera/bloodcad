@@ -71,6 +71,10 @@ test "a flat face between low bevels takes a drawing and has edges" {
     let tube = read_back(drill(box(30.0, 30.0, 20.0, .Center(v3(0.0, 0.0, 10.0)))?, .{ at: ORIGIN, radius: 10.0 })?)?
     let into = tube.engraved([detail_block(4.0, 4.0)?], tube.skin_at(v3(10.0, 0.0, 10.0), Z_AXIS)?, 0.5)?
     assert near(tube.volume() - into.volume(), 16.0 * 0.5 * 10.25 / 10.0, 0.05)
+    // and all of a rod does at once
+    let rod = cylinder(8.0, 20.0)?
+    let around = read_back(rod)?.whole_skin_at(v3(8.0, 0.0, 10.0), Z_AXIS)?
+    assert near(around.length, rod.whole_skin_at(v3(8.0, 0.0, 10.0), Z_AXIS)?.length, 1e-5) && near(around.length, 20.0, 1e-5)
 }
 
 test "the rounding of a file follows its digits and the place of the part" {

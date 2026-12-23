@@ -324,7 +324,7 @@ fn long_cover() -> cad.LapPieces fails { cad.ShapeError, cad.FeatureError, cad.J
 
 - The piece behind the plane `at` keeps the tongue, which ends at the plane `end`. Along a bend, both planes go through its axis
 - The tongue lies on the side that `faces` names. Put it where it does not show, or where water runs off it
-- The gap over the tongue is `clearance`, 0.2 mm by default. The cut and the end of the tongue stay `end_gap` open, 0.3 mm
+- The gap over the tongue is `clearance`, 0.2 mm by default. The cut and the end of the tongue stay `end_gap` open, 0.3 mm. `tip_gap: .Some(1.0)` gives the end of the tongue another gap
 - Holes go through the tongue and the wall over it, so screws can take the place of the glue
 - Both pieces stay in place. Turn each of them for the bed yourself
 - To cut a wall more than once, split one of the pieces again. Choose its `faces` on that piece
@@ -333,7 +333,7 @@ The result is measured. `LapError` says what is wrong, and where in the wall:
 
 | Error | What to change |
 | --- | --- |
-| `CutMissed`, `EndMissed` | A plane passes beside the wall, or the chosen side stops before `end` |
+| `CutMissed`, `EndMissed` | A plane passes beside the wall, the chosen side stops before `end`, or the gap at the end of the tongue leaves no wall in front of it |
 | `PlanesMeet` | The planes cross in the wall, or `end` lies behind `at`. Move or turn `end` |
 | `CannotFollow` | The wall bends too tightly there. Use a thinner tongue |
 | `Thin` | Less than 0.8 mm are left of the tongue or of the wall over it, or nothing at all. A pocket over the tongue or a hole near the cut does this too. Beside a rim or a hole, the wall may be round, or beveled by up to 45 degrees |

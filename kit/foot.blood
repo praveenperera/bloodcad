@@ -1,0 +1,112 @@
+namespace kit
+
+/// How firmly a piece of a part stands on the bed while it prints
+struct Foot {
+    /// The side of a square foot that holds as well against a push from its weakest side, in mm
+    side: f64
+    /// How high the piece is, in mm
+    height: f64
+    /// The rectangle around the foot
+    box: cad.Bounds
+}
+
+/// A nozzle that catches the top of a part pushes with the height as its lever, so a foot needs this much section modulus
+/// in mm3 for each mm of height
+///
+/// It is a rule of thumb from 220 parts. Of those whose feet are below it, OrcaSlicer gives most a brim by itself, and of the
+/// others only a few springs and chains with a low height
+const FIRMNESS: f64 = 3.0
+/// A square of 1 mm has this section modulus over its corners, the weakest way, in mm3
+const SQUARE: f64 = 0.117_851_130_197_757_92
+/// A piece up to this many times as high as its foot is wide does not tip
+const SQUAT: f64 = 5.0
+
+/// The least side of the square foot that a piece of this height needs
+fn Foot.needed(f: Foot) -> f64 { (f.height * FIRMNESS / SQUARE).cbrt().min(f.height / SQUAT) }
+
+/// How each separate piece stands that touches the bed, on a part that lies on z = 0
+fn feet(s: cad.Solid) -> Vec<Foot> {
+    let points = s.points()
+    let corners = s.corners()
+    let parent: Vec<u64> = [i for i in 0..points.len()]
+    for h in 0..corners.len() {
+        let a = root(mut parent, corners[h])
+        let b = root(mut parent, corners[if h % 3 == 2 { h - 2 } else { h + 1 }])
+        parent[a] = b
+    }
+    let height: Map<u64, f64> = Map.new()
+    for i in 0..points.len() {
+        let piece = root(mut parent, i)
+        height.insert(piece, points[i].z.max(height.lookup(piece) ?? 0.0))
+    }
+    // the triangles that lie on the bed, by piece
+    let place: Map<u64, u64> = Map.new()
+    let resting: Vec<(u64, Vec<[cad.V3; 3]>)> = []
+    for t in 0..(corners.len() / 3) {
+        let face = [points[corners[3 * t]], points[corners[3 * t + 1]], points[corners[3 * t + 2]]]
+        if face.any({ p => p.z.abs() > cad.ON_BED }) { continue }
+        let piece = root(mut parent, corners[3 * t])
+        if place.lookup(piece) is .Some(i) { resting[i].1.push(face) } else {
+            place.insert(piece, resting.len())
+            resting.push((piece, [face]))
+        }
+    }
+    let out: Vec<Foot> = []
+    for (piece, faces) in move resting { if foot_of(faces, height.lookup(piece) ?? 0.0) is .Some(f) { out.push(f) } }
+    out
+}
+
+/// Nothing for faces without an area
+fn foot_of(faces: [[cad.V3; 3]], height: f64) -> Option<Foot> {
+    let box = cad.Bounds { low: faces[0][0], high: faces[0][0] }
+    for f in faces { for p in f { box = box.join(cad.Bounds { low: p, high: p }) } }
+    let o = box.center()
+    // area, first and second moments seen from the middle of the box
+    let (area, mx, my, xx, yy, xy): (f64, f64, f64, f64, f64, f64) = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+    for f in faces {
+        let (a, b, c) = (f[0].minus(o), f[1].minus(o), f[2].minus(o))
+        let half = b.minus(a).cross(c.minus(a)).z.abs() / 2.0
+        let (sx, sy) = (a.x + b.x + c.x, a.y + b.y + c.y)
+        area += half
+        mx += half * sx / 3.0
+        my += half * sy / 3.0
+        xx += half * (sx * sx + a.x * a.x + b.x * b.x + c.x * c.x) / 12.0
+        yy += half * (sy * sy + a.y * a.y + b.y * b.y + c.y * c.y) / 12.0
+        xy += half * (sx * sy + a.x * a.y + b.x * b.y + c.x * c.y) / 12.0
+    }
+    if !(area > 0.0) { return .None }
+    let middle = cad.v2(mx / area, my / area)
+    xx -= area * middle.x * middle.x
+    yy -= area * middle.y * middle.y
+    xy -= area * middle.x * middle.y
+    let whole = xx * yy - xy * xy
+    if !(whole > 0.0) { return .None }
+    // a push of 1 from the worst side pulls this much at a point of the foot, as when a beam bends askew
+    let most: f64 = 0.0
+    for f in faces { for p in f {
+        let (x, y) = (p.x - o.x - middle.x, p.y - o.y - middle.y)
+        most = most.max(cad.v2((yy * x - xy * y) / whole, (xx * y - xy * x) / whole).len())
+    } }
+    .Some(Foot { side: (1.0 / most / SQUARE).cbrt(), height, box })
+}
+
+/// The piece of the part that stands the least firmly for its height
+fn Piece.weakest_foot(p: Piece) -> Option<Foot> {
+    let worst: Option<Foot> = .None
+    for f in feet(p.lying) {
+        if worst is .Some(w) && w.side / w.needed() <= f.side / f.needed() { continue }
+        worst = .Some(f)
+    }
+    worst
+}
+
+/// Whether the part stands firmly for its height. A brim that the part asks for answers it
+fn Piece.check_foot(p: Piece, f: Foot) -> Check {
+    let held = match p.helpers.brim() { .Some(.Auto) | .Some(.Width(_)) => true, _ => false }
+    Check {
+        kind: .Foot, outcome: if held || settled(f.side) >= settled(f.needed()) { .Passed } else { .Warned }, parts: [p.id.clone()], measured: .Some(settled(f.side)),
+        // rounded down, as a foot that is just enough must not look too small
+        at_least: if held { .None } else { .Some((f.needed() * 100.0).floor() / 100.0) }, at_most: .None, unit: "mm",
+        text: "wide is the square foot that would hold as well as what lies on the bed, ${inside_lying(f.box)}. The part is ${brief(f.height)} mm high, so it may come loose or tip over while it prints. `print` lays it down, and `brim: .Some(.Auto)` or `.Some(.Width(5.0))` holds it on the bed",
+    }
+}

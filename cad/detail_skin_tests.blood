@@ -40,7 +40,7 @@ test "a raised and an engraved block on a cylinder have their exact volume, dept
         // lengths along the surface are those of the drawing
         assert near(left, -10.0, 1e-9) && near(right, 10.0, 1e-9) && near(low, 12.0, 1e-9) && near(high, 18.0, 1e-9)
         assert s.surface(face) is .Some(.Cylinder { radius: r, hollow, .. }) && near(r, radius, 1e-12) && !hollow
-        assert s.shell_count() == 1 && s.euler() == 2 && sound(s) && !s.is_tangled()
+        assert s.shell_count() == 1 && s.euler() == 2 && sound(s) && s.self_crossing() is .None
     }
 }
 
@@ -101,7 +101,7 @@ test "a drawing on a cone keeps its lengths and its depth" {
             let .Some(.Cone { axis, degrees, hollow: inside }) = s.surface(face) else { fail ShapeError.Nothing }
             assert inside == hollow && near(degrees, std.f64.atan2(5.0, 12.0) * 180.0 / std.f64.PI, 1e-9)
             assert near(axis.through.z, 48.0 + out * 13.0 / 5.0, 1e-9)
-            assert sound(s) && !s.is_tangled()
+            assert sound(s) && s.self_crossing() is .None
         }
     }
 }
@@ -198,7 +198,7 @@ test "letters in a steep hole come out whole" {
         let on = part.skin_at(v3(0.0, -12.5, 5.0), Z_AXIS)?
         let name = inter_font()?.draw("Va", .{ size: 4.0, align: .Center })?
         let s = part.engraved(name.profiles(), on, 0.6)?
-        assert sound(s) && !s.is_tangled() && s.shell_count() == 1 && s.euler() == part.euler()
+        assert sound(s) && s.self_crossing() is .None && s.shell_count() == 1 && s.euler() == part.euler()
         assert near(part.volume() - s.volume(), name.area() * 0.6, name.area() * 0.05)
     }
 }
@@ -344,7 +344,7 @@ test "a name goes around a knob, letter by letter" {
         let down = part.engraved(name.profiles(), on, 0.8, .None)?
         assert near(up.volume() - part.volume(), name.area() * 0.8 * (1.0 + 0.4 / 15.0), name.area() * 0.022)
         assert near(part.volume() - down.volume(), name.area() * 0.8 * (1.0 - 0.4 / 15.0), name.area() * 0.022)
-        for s in [up.clone(), down] { assert s.shell_count() == 1 && s.euler() == 2 && sound(s) && !s.is_tangled() }
+        for s in [up.clone(), down] { assert s.shell_count() == 1 && s.euler() == 2 && sound(s) && s.self_crossing() is .None }
         // every letter has a face of its own
         let faces: u64 = 0
         let at = part.face_count()

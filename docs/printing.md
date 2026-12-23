@@ -20,12 +20,17 @@ A project with the id `box` and two plates gives:
 A `kit` model also writes `report.json` and `pictures/`, as [models.md](models.md) describes. Using `print` directly,
 `Project.threemf_files` produces the 3MF files and `Project.parts_files` produces the rest.
 
-A multi-body part gets one file per body, such as `parts/sign.letters.stl`. When a part appears more than once, each copy
+A multi-body part gets one file per body, named `PART.BODY.stl`, such as `parts/sign.letters.stl`. For a file with the name of the body
+alone, copy it. When a part appears more than once, each copy
 gets its own files. Files in `assembled/` share the finished object's origin. `kit` rotates each part for `parts/`
 and lowers it to z = 0, without centering it: x = 0 and y = 0 stay where they were.
 
 Each part is a separate object named by its id, so you can orient it, add supports,
 and set its wall count independently. Units are millimeters.
+
+A part may ask for supports and a brim. `box.3mf` and the files of single plates carry that
+as settings of the object, which OrcaSlicer takes in place of those of your process. Other slicers may
+ignore them. `assembly.3mf` has none.
 
 OrcaSlicer opens `box.3mf` as a new project without altering your chosen
 printer, filament, or process settings. Slice it there and save under your own
@@ -89,6 +94,13 @@ A solid of `cad` needs no list of triangles: `print.Mesh.of(solid)?` gives its m
 - A mesh of several solids that print linked, such as a hinge, needs their number:
   `Part.new(id, mesh, there, home, .None, 2)`. A `Body` takes `.Some(2)` after its material. The
   number goes into `parts.json`, and [`check`](#check-a-folder) compares it with the mesh.
+- `part.with_helpers(print.Helpers.new(supports, brim)?)` asks the slicer for supports and a brim
+  around the part. What you leave out is not in the files:
+
+  ```blood
+  let helpers = print.Helpers.new(.Some(.FromBed), .Some(.Width(4.0)))?
+  let tower = print.Part.new(print.PartId.new("tower")?, mesh, print.STILL, print.STILL)?.with_helpers(helpers)
+  ```
 - A `print.Error` has a `kind` to match on, the part or file as its `subject`,
   and a `reason`.
 
@@ -199,6 +211,9 @@ build/pack my-parts/parts.json out/box
   `[{ "material": { "slot": 3, "color": "#1E90FF" }, "first": 120, "count": 40 }]`. These
   are 40 triangles from number 120 on, counted from 0 as the STL file lists them. The
   entries go up and do not overlap. With `faces`, every material needs a `color`.
+- `supports` is optional: `"everywhere"`, `"from-bed"` or `"off"`. So is `brim`: `"auto"`, `"off"`, or `"width"`
+  together with `brim_mm`, such as `"brim": "width", "brim_mm": 4`. Any other word is refused. They belong to the whole part, also to
+  one with `bodies`.
 - `pieces` is how many separate solids the mesh should have. A hinge that prints linked in one
   go has `"pieces": 2`. Take the number from the design and not from the mesh, since
   `check` compares the two to find a part that fell apart. Leaving it out means 1.
@@ -249,7 +264,7 @@ It prints one line per fault, checking for:
   objects like `{ "x": 0, "y": 0, "z": 0 }`; for multi-body parts, these are the
   totals and combined bounds across all bodies)
 
-It does not inspect `material` or `faces`.
+It does not inspect `material`, `faces`, `supports` or `brim`.
 
 ## Revisions
 
@@ -258,7 +273,7 @@ ids, and part order stay the same as long as you preserve them.
 
 To pull a new version into a saved OrcaSlicer project, use "Reload
 from disk". Per-part settings survive, while painted supports and seams are
-lost. With OrcaSlicer's "keep painting" option enabled, some paint survives
+lost. Supports and a brim that the program has asked for since then do not arrive, so set them in the project by hand. With OrcaSlicer's "keep painting" option enabled, some paint survives
 (between 2% and 83% of supports in our tests), though it can end up offset from the
 feature it belonged to. [orcaslicer.md](orcaslicer.md) lists the steps and what
 to check afterward.

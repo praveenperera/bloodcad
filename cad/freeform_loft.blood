@@ -1,7 +1,7 @@
 namespace cad
 
 /// How a loft begins at its first outline or ends at its last one
-@derive(Copy) pub enum LoftEnd {
+@derive(Copy, std.Show) pub enum LoftEnd {
     /// As the outlines nearby suggest
     Free
     /// Everywhere in this direction, which points onward along the loft. The way of an upright wall is `Z_AXIS`

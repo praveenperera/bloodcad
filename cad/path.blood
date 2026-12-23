@@ -117,6 +117,8 @@ pub fn Loop.rectangle(width: f64, height: f64) -> Loop fails { ShapeError } {
 }
 
 /// Ellipse with its axes on x and y, split in quarters
+///
+/// The curve is exact, as in all outlines. What makes a solid of it, such as `extrude`, takes the tolerance
 pub fn Loop.ellipse(rx: f64, ry: f64) -> Loop fails { ShapeError } {
     if !v2(rx, ry).in_reach() { fail .OutOfReach }
     if !(rx > JOIN && ry > JOIN) { fail .Degenerate }
@@ -132,10 +134,12 @@ pub fn Loop.ellipse(rx: f64, ry: f64) -> Loop fails { ShapeError } {
     Loop { curves }
 }
 
-/// Circle around the origin
+/// Circle around the origin, with an exact curve. What makes a solid of it, such as `extrude`, takes the tolerance
 pub fn Loop.circle(radius: f64) -> Loop fails { ShapeError } { Loop.ellipse(radius, radius)? }
 
 /// Rectangle with four circular corners, centered on the origin. A radius of 0 gives sharp corners
+///
+/// The corners are exact arcs. What makes a solid of them, such as `extrude`, takes the tolerance
 pub fn Loop.rounded_rectangle(width: f64, height: f64, radius: f64) -> Loop fails { ShapeError } {
     if size_is_zero(radius) { return Loop.rectangle(width, height)? }
     if !(radius > JOIN) { fail .Degenerate }

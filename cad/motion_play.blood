@@ -10,7 +10,7 @@ const PLAY_LOOKS: u64 = 720
 const PLAY_START: f64 = 1e-3
 
 /// What stops a part
-pub struct PlayStop {
+@derive(std.Show) pub struct PlayStop {
     /// The name of the other part
     pub part: str
     /// Where the two meet
@@ -18,7 +18,7 @@ pub struct PlayStop {
 }
 
 /// How far a part can go one way
-pub struct Play {
+@derive(std.Show) pub struct Play {
     /// In mm, or in degrees for a turn, until something stops it. Without a stop, a slide has left all others behind after
     /// this many mm, and a turn has gone all around, which is 360 degrees
     pub travel: f64

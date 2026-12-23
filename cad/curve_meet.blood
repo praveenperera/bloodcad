@@ -257,7 +257,7 @@ fn Curve.touch(c: Curve, d: Curve, a: Bow, b: Bow) -> Option<Contact> {
 }
 
 /// One place that two curves share, or a stretch where they coincide
-@derive(Copy) pub enum Shared {
+@derive(Copy, std.Show) pub enum Shared {
     Point(V2)
     /// Both places are on the first curve
     Stretch { from: f64, to: f64 }

@@ -56,7 +56,7 @@ fn lid_is_whole(spec: ScrewLidSpec) fails { ShapeError, JointError, FeatureError
     // from the rim to the outside of the floor
     let (wall, tall) = (spec.wall, spec.height + spec.wall)
     let lid = screw_lid(spec)?.second()
-    assert lid.shell_count() == 1 && !lid.is_tangled()
+    assert lid.shell_count() == 1 && lid.self_crossing() is .None
     let size = lid.bounds()
     assert near(size.high.z, tall, 1e-9)
     // a wall around the thread, with room for the facets of it

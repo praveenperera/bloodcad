@@ -7,8 +7,9 @@ import { level3 } from "./targets/level3.ts";
 import { level4 } from "./targets/level4.ts";
 import { level5 } from "./targets/level5.ts";
 import { level6 } from "./targets/level6.ts";
+import { level7 } from "./targets/level7.ts";
 
-export const targets: Target[] = [...level1, ...level2, ...level3, ...level4, ...level5, ...level6];
+export const targets: Target[] = [...level1, ...level2, ...level3, ...level4, ...level5, ...level6, ...level7];
 
 export function targetOf(id: string): Target {
   const found = targets.find((target) => target.id === id);

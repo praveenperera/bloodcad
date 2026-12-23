@@ -12,7 +12,7 @@ test "a slot through a tube takes one wall and has its exact volume" {
         let s = tube.pierced([detail_block(12.0, 5.0)?], tube.skin_at(at, Z_AXIS)?, DETAIL_FINE)?
         assert near(tube.volume() - s.volume(), 5.0 * 12.0 / radius * (15.0 * 15.0 - 11.0 * 11.0) / 2.0, 60.0 * 0.0022)
         // a tube with a hole in its wall has two handles
-        assert s.shell_count() == 1 && s.euler() == -2 && sound(s) && !s.is_tangled()
+        assert s.shell_count() == 1 && s.euler() == -2 && sound(s) && s.self_crossing() is .None
     }
 }
 
@@ -28,7 +28,7 @@ test "a hole through a funnel and a plate leaves one part with one more handle" 
     let round = [Profile.new(Loop.circle(3.0)?)?]
     let funnel = cut(cone(20.0, 10.0, 24.0, .{ tolerance: DETAIL_FINE })?, cylinder(8.0, 30.0, .{ at: v3(0.0, 0.0, -2.0), tolerance: DETAIL_FINE })?)?
     let b = funnel.pierced(round, funnel.skin_at(v3(0.0, -15.0, 12.0), Z_AXIS)?, DETAIL_FINE)?
-    assert b.shell_count() == 1 && b.euler() == -2 && sound(b) && !b.is_tangled()
+    assert b.shell_count() == 1 && b.euler() == -2 && sound(b) && b.self_crossing() is .None
     let plate = box(20.0, 20.0, 3.0)?
     let c = plate.pierced(round, plate.skin_at(v3(10.0, 10.0, 3.0), Y_AXIS)?, DETAIL_FINE)?
     assert near(plate.volume() - c.volume(), 27.0 * std.f64.PI, 0.05) && c.euler() == 0

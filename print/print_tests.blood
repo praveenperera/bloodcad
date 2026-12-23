@@ -623,6 +623,66 @@ test "a project without filaments gives the files that it always gave" {
     for i in 0..files.len() { std.r#test.assert_eq(files[i].path(), hash(files[i].bytes()), known[i].clone()) }
 }
 
+/// Posts side by side, one for each of these
+fn helped(all: [Helpers]) -> Project fails { Error } {
+    let parts: Vec<Part> = []
+    for i in 0..all.len() {
+        let there = Pose.moved(12.0 * i.to_f64(), 0.0, 0.0)?
+        parts.push(Part.new(PartId.new("post-${i + 1}")?, block(8.0, 8.0, 3.0)?, there, STILL)?.with_helpers(all[i]))
+    }
+    // the bodies of one part share what is said of it
+    let bodies: Vec<Body> = [Body.new(PartId.new("low")?, block(8.0, 8.0, 3.0)?), Body.new(PartId.new("high")?, Mesh.new(corners(at(-4.0, -4.0, 3.0), at(4.0, 4.0, 5.0)), faces())?)]
+    parts.push(Part.of_bodies(PartId.new("pair")?, bodies, Pose.moved(0.0, 20.0, 0.0)?, STILL)?.with_helpers(all[0]))
+    Project.new("helped", Bed.new(256.0, 256.0)?, [Plate.new("all", parts)?])?
+}
+
+test "supports and a brim go into the 3MF files and parts.json, and what is not said does not" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let cases: [(Helpers, str); 7] = [
+            (Helpers.new(.Some(.Everywhere), .Some(.Width(4.5)))?, "enable_support=1 support_on_build_plate_only=0 brim_type=outer_only brim_width=4.5"),
+            (Helpers.new(.Some(.FromBed))?, "enable_support=1 support_on_build_plate_only=1"),
+            (Helpers.new(.Some(.Off), .Some(.Off))?, "enable_support=0 brim_type=no_brim"),
+            (Helpers.new(.None, .Some(.Auto))?, "brim_type=auto_brim"),
+            (Helpers.unsaid(), ""),
+            (Helpers.new()?, ""),
+            (Helpers.new(.None, .Some(.Width(100.0)))?, "brim_type=outer_only brim_width=100"),
+        ]
+        let helpers: Vec<Helpers> = [c.0 for c in cases]
+        let project = helped(helpers)?
+        let files = project.threemf_files()?
+        // for OrcaSlicer, and for one plate
+        for file in [files[0].clone(), files[1].clone()] {
+            let objects = text_in(file, "Metadata/model_settings.config")?.split("<object id=")
+            assert objects.len() == 9
+            for i in 0..8u64 {
+                let own = objects[i + 1].split("<part ")[0]
+                let said = [m.replace("\" value=\"", "=").split("\"")[0].clone() for m in own.split("<metadata key=\"")[1..]]
+                std.r#test.assert_eq("object ${i + 1}", std.text.join(said[1..].to_vec(), " "), cases[if i < 7 { i } else { 0 }].1)
+            }
+        }
+        // the finished object is to look at, and does not print
+        assert !text_in(files[2], "Metadata/model_settings.config")?.contains("support")
+
+        let _ = save(t.path(), project.parts_files()?)?
+        let list = t.join("parts.json")?
+        let good = std.sys.Fs.read_text(list)?
+        let back = [p.helpers() for p in read_project(list)?.plates()[0].parts()]
+        assert back == [cases[0].0, cases[1].0, cases[2].0, cases[3].0, cases[4].0, cases[5].0, cases[6].0, cases[0].0]
+        for (from, to, want) in [
+            ("\"from-bed\"", "\"yes\"", "part \"post-2\": supports is \"yes\" in place of everywhere, from-bed or off"),
+            ("\"auto\"", "\"width\"", "part \"post-4\": brim is auto or off, or it is width together with brim_mm"),
+            ("\"brim_mm\": 100", "\"brim_mm\": 101", "part \"post-7\": a brim is 0.5 to 100 mm wide. `.Off` is for none"),
+        ] {
+            assert good.contains(from)
+            std.sys.Fs.write(list, std.bytes.of_str(good.replace(from, to)))?
+            std.r#test.assert_eq("$from to $to", said(try read_project(list)), want.clone())
+        }
+        for mm in [0.0f64, 0.49, -1.0, 100.1, std.f64.NAN] { assert said(try Helpers.new(.None, .Some(.Width(mm)))) == "brim: a brim is 0.5 to 100 mm wide. `.Off` is for none" }
+    }
+}
+
 test "parts.json has the number of pieces that a mesh should have" {
     provide { std.sys.Host } {
         let t = std.r#test.TempDir.new()?

@@ -9,6 +9,10 @@ pub struct ThreeMf {
     pub skipped: u64
 }
 
+impl std.Show for ThreeMf {
+    fn show(m: ThreeMf, mut s: str) { s.push("ThreeMf(${m.parts.len()} parts: ${cad.first_few(m.parts)}, skipped: ${m.skipped})") }
+}
+
 /// One placed mesh of a 3MF file, in millimeters and at its place on the bed
 pub struct ThreeMfPart {
     /// The name in the file, or empty
@@ -24,6 +28,11 @@ pub struct ThreeMfPart {
     pub mesh: cad.Mesh
     // one for each triangle of the mesh
     priv colors: Vec<Option<cad.Color>>
+}
+
+/// How many triangles it has, since a list of all of them tells nobody anything
+impl std.Show for ThreeMfPart {
+    fn show(p: ThreeMfPart, mut s: str) { s.push("ThreeMfPart(${p.name}, object ${p.object}, ${p.mesh.triangle_count()} triangles)") }
 }
 
 /// The bodies of a part with the colors of their faces, split as in `cad.Mesh.to_solids`
