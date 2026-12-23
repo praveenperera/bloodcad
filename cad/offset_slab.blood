@@ -9,13 +9,16 @@ const SLAB_LAP: f64 = 0.05
 const ONE_WAY: f64 = 0.99966
 /// How far a piece may bridge a hollow of the surface, as a share of the tolerance
 const BRIDGE: f64 = 0.2
+/// Directions with a smaller sine between them give no safe way to move along one and keep the place on the other
+const LEAST_TURN: f64 = 0.1
 /// Up to this many triangles that turn over are narrow ones on a wide face, and more are a tight round
 const FEW_NARROW: u64 = 4
 
 /// A layer of even thickness over some faces of a solid
 ///
-/// `side` is 1 for a layer on the outside and -1 for one in the material
-struct Layer { solid: Solid, kept: Vec<bool>, side: f64, depth: f64, skin: f64, lap: f64, tolerance: Tolerance, effort: LayerEffort, ends: PlateEnds }
+/// `side` is 1 for a layer on the outside and -1 for one in the material. `sunk` is how far below the surface the layer
+/// starts in addition to `skin`, when that is not the true surface
+struct Layer { solid: Solid, kept: Vec<bool>, side: f64, depth: f64, skin: f64, sunk: f64, lap: f64, tolerance: Tolerance, effort: LayerEffort, ends: PlateEnds }
 
 /// Where a plate ends beside a face that bends away
 @derive(Copy, Eq) enum PlateEnds {
@@ -106,7 +109,7 @@ fn Layer.plan(l: Layer) -> LayerPlan {
             }
             if s.on_round(k) is .Some(way) { rounds.push(way) }
             else { far.add(n, out.heights[k / 3]) }
-            near.add(n, -l.side * l.skin)
+            near.add(n, l.start_height())
             if open_ends && !l.is_joined(before(k)) { break }
             k = s.pair[before(k)]
             if k == first { break }
@@ -117,6 +120,8 @@ fn Layer.plan(l: Layer) -> LayerPlan {
             for o in far.seen { if o.dot(round) > ONE_WAY { known = true } }
             if !known { far.add(round, l.side * l.depth) }
         }
+        // the open faces that the layer ends at
+        let open: Vec<V3> = []
         // the planes of the own face alone, and the faces beyond that the far side has to end on
         let own_planes = far.clone()
         let walls: Vec<u64> = []
@@ -130,25 +135,27 @@ fn Layer.plan(l: Layer) -> LayerPlan {
             // plate has to end at the other face where they would go through it, as nothing trims it
             if l.kept[across] && (l.skin > 0.0 || n.dot(own) > 0.0) {
                 // at the edge itself they reach a little into each other
-                near.add(n, -l.side * l.skin)
+                near.add(n, l.start_height())
                 continue
             }
-            let height = if l.kept[across] { -l.side * l.skin } else { l.end_height() }
+            let height = if l.kept[across] { l.start_height() } else { l.end_height() }
             far.add(n, height)
             near.add(n, height)
+            if !l.kept[across] { open.push(n) }
             if l.ends == .OnFaces && l.skin == 0.0 && (l.kept[across] || l.side < 0.0) { walls.push(across) }
         } }
+        let up = main.unit()
         let level: Option<f64> = if s.on_round(main_at) is .None { .Some(out.heights[main_at / 3]) } else { .None }
-        let by = if level is .Some(height) { on_level(far.solve(), main.unit(), height) } else { far.solve() }
+        let by = if level is .Some(height) { on_level(far.solve(), up, height) } else { far.solve() }
+        let bent: Option<V3> = .None
         if walls.len() > 0 {
             if tree is .None { tree = .Some(s.tree(0.0)) }
-            if tree is .Some(boxes) { if l.onto_walls(boxes, s.corner(first), by, own_planes, walls, main.unit(), level) is .Some(bent) {
-                by = bent
-                out.is_bent = true
-            } }
+            if tree is .Some(boxes) { bent = l.onto_walls(boxes, s.corner(first), by, own_planes, walls, up, level) }
         }
-        out.far.push(by)
-        out.near.push(on_level(near.solve(), main.unit(), -l.side * l.skin))
+        if bent is .Some(_) { out.is_bent = true }
+        // a face that bends away has left its plane by the far side
+        out.far.push(bent ?? l.ended(by, up, open))
+        out.near.push(l.ended(on_level(near.solve(), up, l.start_height()), up, open))
     }
     l.part_tips(mut out)
     out
@@ -311,24 +318,16 @@ fn Layer.slabs(l: Layer, p: LayerPlan, patch: [u64], tight: bool, mut out: Vec<S
         for t in patch { l.narrow_slab(p, t, mut out)? }
         return
     }
-    // stop between the middle of the round and the full depth, where no other face of the layer lies
-    let share: f64 = 1.0
     if tight {
-        share = 0.0
+        // stop between the middle of the round and the full depth, where no other face of the layer lies
+        let share: f64 = 0.0
         for t in patch { share = share.max(l.focus(p, t)) }
         // how far in between makes no difference to the result, so it moves with the overlap
         share += (1.0 - share) * 0.5 * (l.lap / SLAB_LAP.min(0.05 * l.depth))
+        l.strips(p, patch, share, mut out)?
+        return
     }
-    let ends: Vec<V3> = []
-    let base: Vec<(V3, V3, V3)> = []
-    for t in patch {
-        base.push((s.corner(3 * t), s.corner(3 * t + 1), s.corner(3 * t + 2)))
-        for h in (3 * t)..(3 * t + 3) {
-            ends.push(s.corner(h).plus(p.near[p.place[h]]))
-            for place in [p.at_start(h), p.at_end(before(h))] { ends.push(s.corner(h).plus(p.far[place].times(share))) }
-        }
-    }
-    if l.convex_piece(ends, base) is .Some(made) { out.push(made); return }
+    if l.convex_over(p, patch, 1.0) is .Some(made) { out.push(made); return }
     let box = Bounds.of([l.middle(patch[0])])
     for t in patch { box = box.with(l.middle(t)) }
     let size = box.size()
@@ -400,8 +399,33 @@ fn Layer.straight_up(l: Layer, p: LayerPlan, t: u64) -> V3 {
     if (up.dot(own) - p.heights[t]).abs() > LEVEL { own.times(p.heights[t]) } else { up }
 }
 
+/// Where a layer starts, as a height over the surface. It goes through that a little
+fn Layer.start_height(l: Layer) -> f64 { -l.side * (l.skin + l.sunk) }
+
 /// How far past the face beyond a layer ends. One in the material opens a hollow, which must not keep a skin there
 fn Layer.end_height(l: Layer) -> f64 { if l.side < 0.0 { l.skin } else { 0.0 } }
+
+/// Shifts a move so that it ends right at the faces `ends` beyond the layer, and keeps its height along `up`
+///
+/// Facets around a point share the error where they ask for different moves. A wall that rose above an open face by a
+/// hair would leave a film with holes on it, and one in the material that ended before it would leave a skin. So where
+/// the ends do not agree, the move satisfies all of them
+fn Layer.ended(l: Layer, by: V3, up: V3, ends: [V3]) -> V3 {
+    let sum = ORIGIN
+    for n in ends { sum = sum.plus(n) }
+    let way = sum.minus(up.times(sum.dot(up)))
+    if way.len() <= LEAST_TURN { return by }
+    way = way.unit()
+    let shift: Option<f64> = .None
+    for n in ends {
+        let lean = n.dot(way)
+        // ends that face different ways leave no room to move
+        if lean <= LEAST_TURN { return by }
+        let need = (l.end_height() - n.dot(by)) / lean
+        shift = .Some(if shift is .Some(o) { if l.side < 0.0 { o.max(need) } else { o.min(need) } } else { need })
+    }
+    if shift is .Some(most) { by.plus(way.times(most)) } else { by }
+}
 
 /// The layer over a single triangle, as over one so narrow that its far corners change places
 ///
@@ -433,8 +457,9 @@ fn Layer.narrow_slab(l: Layer, p: LayerPlan, t: u64, mut out: Vec<Solid>) fails 
 
 /// The hull of some points, if it reaches no farther from the triangles of `base` than the points themselves
 ///
-/// One that bridges a hollow of the surface would leave a thicker wall there
+/// One that bridges a hollow of the surface would leave a thicker wall there, and one around a whole body would fill it
 fn Layer.convex_piece(l: Layer, points: [V3], base: [(V3, V3, V3)]) -> Option<Solid> {
+    if wraps(base) { return .None }
     let .Ok(made) = (try hull_points(points)) else { return .None }
     let corners: Vec<V3> = []
     for t in base { corners.push(t.0); corners.push(t.1); corners.push(t.2) }
@@ -449,13 +474,50 @@ fn Layer.convex_piece(l: Layer, points: [V3], base: [(V3, V3, V3)]) -> Option<So
     if made.stays_near(facets, most + bridge) { .Some(made) } else { .None }
 }
 
-/// Whether corners and middles of all triangles are at most this far from some facets
+/// Whether triangles reach so far around a body that some face away from most of the others
+fn wraps(base: [(V3, V3, V3)]) -> bool {
+    let ways: Vec<V3> = []
+    let sum = ORIGIN
+    for t in base {
+        let n = t.1.minus(t.0).cross(t.2.minus(t.0)).unit()
+        // an edge stands for a triangle without an area
+        if n.len() == 0.0 { continue }
+        ways.push(n)
+        sum = sum.plus(n)
+    }
+    if ways.len() == 0 { return false }
+    // the last tenth leaves room for a half round and the triangles beside it
+    sum.len() < 1e-6 * ways.len().to_f64() || ways.any({ w => w.dot(sum) < -0.1 * sum.len() })
+}
+
+/// A triangle is split at most this often before it counts as too far off. One that lies flat across many others takes the
+/// most, up to 80,000 in a housing of 90 mm
+const MOST_SPLITS: u64 = 200_000
+
+/// Whether every place of the surface is at most this far from some facets
+///
+/// The distance to a single facet is largest at a corner of a triangle. So a triangle with all corners close to the
+/// same facet is proven, and any other one is split
 fn Solid.stays_near(s: Solid, facets: Facets, most: f64) -> bool {
-    let nodes: Vec<(f64, u64)> = []
+    let nodes: Vec<u64> = []
+    let work: Vec<[V3; 3]> = []
     let limit = most * most * (1.0 + 1e-9)
+    // the first point that is too far off decides, and most often one of these is
+    for p in s.points { if !facets.reach([p, p, p], limit, mut nodes) { return false } }
     for t in 0..s.triangle_count() {
-        let (a, b, c) = (s.corner(3 * t), s.corner(3 * t + 1), s.corner(3 * t + 2))
-        for p in [a, a.plus(b).times(0.5), a.plus(b).plus(c).times(1.0 / 3.0)] { if facets.nearest2(p, limit, mut nodes) >= limit { return false } }
+        work.push(s.triangle(t))
+        let splits: u64 = 0
+        while work.try_pop() is .Some(x) {
+            if facets.reach(x, limit, mut nodes) { continue }
+            let (ab, bc, ca) = (x[1].minus(x[0]).len(), x[2].minus(x[1]).len(), x[0].minus(x[2]).len())
+            let i: u64 = if ab >= bc && ab >= ca { 0 } else if bc >= ca { 1 } else { 2 }
+            let (from, to, tip) = (x[i], x[(i + 1) % 3], x[(i + 2) % 3])
+            let m = from.plus(to).times(0.5)
+            splits += 1
+            if splits > MOST_SPLITS || !facets.reach([m, m, m], limit, mut nodes) { return false }
+            work.push([from, m, tip])
+            work.push([m, to, tip])
+        }
     }
     true
 }
