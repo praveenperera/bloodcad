@@ -1,0 +1,33 @@
+namespace cad
+
+/// A square tower whose top is turned against its foot
+fn twisted(degrees: f64) -> Result<Solid, ShapeError> {
+    try {
+        let square = Profile.new(Loop.rectangle(4.0, 4.0)?)?
+        let top = Section { profile: square.clone(), place: Affine.turn_z(degrees).then(Affine.shift(v3(0.0, 0.0, 6.0))) }
+        loft([Section.at_height(square, 0.0), top])?
+    }
+}
+
+test "a loft may turn until its walls pull through each other" {
+    let .Ok(gentle) = twisted(30.0) else { assert false; return }
+    assert gentle.euler() == 2 && gentle.volume() > 96.0 && gentle.volume() < 120.0
+    // the waist shrinks as the top turns, and at half a turn all walls meet in one point
+    let .Ok(slim) = twisted(170.0) else { assert false; return }
+    assert near(slim.volume(), 38.0429, 1e-3)
+    assert twisted(180.0).err() == .Some(ShapeError.Tangled)
+}
+
+test "surfaces that pass through each other are no solid, and touching ones are" {
+    let a = cube(4.0, 0.0, 0.0, 0.0)?
+    assert refusal_of_two(a, cube(2.0, 2.0, 0.3, 0.4)?, false) == .Some(ShapeError.Tangled)
+    assert refusal_of_two(a, cube(2.0, 3.0, 0.3, 0.4)?, false) is .None
+}
+
+test "a flap folded onto its neighbor counts, a thin wedge does not" {
+    let floor = [v3(0.0, 0.0, 0.0), v3(4.0, 0.0, 0.0), v3(0.0, 4.0, 0.0)]
+    assert are_folded(floor, [v3(4.0, 0.0, 0.0), v3(0.0, 0.0, 0.0), v3(1.0, 1.0, 0.0)], 1e-5)
+    assert !are_folded(floor, [v3(4.0, 0.0, 0.0), v3(0.0, 0.0, 0.0), v3(1.0, 1.0, -1e-4)], 1e-5)
+    // the flat neighbor on the other side of the edge
+    assert !are_folded(floor, [v3(4.0, 0.0, 0.0), v3(0.0, 0.0, 0.0), v3(1.0, -1.0, 0.0)], 1e-5)
+}

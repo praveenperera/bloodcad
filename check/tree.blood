@@ -66,7 +66,7 @@ fn Tree.distance2(t: Tree, p: Point, limit: f64, mut stack: Vec<u64>) -> f64 {
 }
 
 /// Counts of triangles after number `i` that pass through it, and that lie folded onto it
-fn Tree.crossings(t: Tree, i: u64, deep: f64) -> (u64, u64) {
+fn Tree.crossings(t: Tree, i: u64) -> (u64, u64) {
     let a = t.triangles[i]
     let crossing: u64 = 0
     let folded: u64 = 0
@@ -84,6 +84,7 @@ fn Tree.crossings(t: Tree, i: u64, deep: f64) -> (u64, u64) {
             let j = t.order[k]
             if j <= i { continue }
             let b = t.triangles[j]
+            let deep = a.grain(b)
             if a.folds_onto(b, deep) { folded += 1 } else if a.pierced_by(b, deep) || b.pierced_by(a, deep) { crossing += 1 }
         }
     }

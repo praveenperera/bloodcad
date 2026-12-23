@@ -104,16 +104,14 @@ pub fn Report.is_clean(r: Report) -> bool { r.bad_edges == 0 && r.flat == 0 && r
 /// Checks a file with all processor cores
 pub fn Mesh.report(m: Mesh) -> Report needs { std.tasks.Tasks } {
     let tree = Tree.new(m.triangles)
-    let deep = m.grain()
     let numbers = Vec.from_fn<u64>(m.triangles.len()) { i => i }
-    m.summary(std.tasks.par_map(numbers, { i => tree.crossings(i, deep) }))
+    m.summary(std.tasks.par_map(numbers, { i => tree.crossings(i) }))
 }
 
 /// Checks a file on the calling thread, for callers that already check many files at once
 pub fn Mesh.report_here(m: Mesh) -> Report {
     let tree = Tree.new(m.triangles)
-    let deep = m.grain()
-    m.summary(Vec.from_fn<(u64, u64)>(m.triangles.len()) { i => tree.crossings(i, deep) })
+    m.summary(Vec.from_fn<(u64, u64)>(m.triangles.len()) { i => tree.crossings(i) })
 }
 
 /// Everything about a file, given the crossings and folds of each triangle
@@ -174,13 +172,13 @@ fn root(mut parent: Vec<u64>, i: u64) -> u64 {
 /// Crossings shallower than this do not count, in mm. No printer shows a fiftieth of a micron
 const DEEP: f64 = 2e-5
 
-/// How deep a crossing has to be to count in this file
+/// How deep a crossing of two triangles has to be to count
 ///
 /// Far from the origin the 32-bit coordinates get coarser than `DEEP`. Two rounded points can then
 /// be off by a whole step against each other, which says nothing about the shape
-fn Mesh.grain(m: Mesh) -> f64 {
+fn Triangle.grain(a: Triangle, b: Triangle) -> f64 {
     let far: f64 = 0.0
-    for t in m.triangles { for p in [t.low, t.high] { far = far.max(p.x.abs()).max(p.y.abs()).max(p.z.abs()) } }
+    for p in [a.low, a.high, b.low, b.high] { far = far.max(p.x.abs()).max(p.y.abs()).max(p.z.abs()) }
     // a 32-bit number has 23 bits after the first
     DEEP.max(far / 8_388_608.0)
 }
@@ -189,13 +187,13 @@ fn Mesh.grain(m: Mesh) -> f64 {
 pub fn Mesh.explain(m: Mesh, most: u64) -> str {
     let out = ""
     let shown: u64 = 0
-    let deep = m.grain()
     for i in 0..m.triangles.len() {
         for j in (i + 1)..m.triangles.len() {
             let a = m.triangles[i]
             let b = m.triangles[j]
             if a.low.x > b.high.x || b.low.x > a.high.x || a.low.y > b.high.y || b.low.y > a.high.y
                 || a.low.z > b.high.z || b.low.z > a.high.z { continue }
+            let deep = a.grain(b)
             let folds = a.folds_onto(b, deep)
             if !(folds || a.pierced_by(b, deep) || b.pierced_by(a, deep)) { continue }
             out.push(if folds { "folded\n" } else { "crossing\n" })
@@ -239,17 +237,17 @@ fn Triangle.pierced_by(a: Triangle, b: Triangle, deep: f64) -> bool {
 /// their far corners are more than `deep` apart
 fn Triangle.folds_onto(a: Triangle, b: Triangle, deep: f64) -> bool {
     let shared: u64 = 0
-    let tip = b.at[0]
-    for j in 0..3 {
-        let found = false
-        for i in a.ids { if i == b.ids[j] { found = true } }
-        if found { shared += 1 } else { tip = b.at[j] }
-    }
+    for i in a.ids { for j in b.ids { if i == j { shared += 1 } } }
     if shared < 2 { return false }
     if shared == 3 { return true }
     let n = a.at[1].minus(a.at[0]).cross(a.at[2].minus(a.at[0]))
     let m = b.at[1].minus(b.at[0]).cross(b.at[2].minus(b.at[0]))
-    n.dot(m) < 0.0 && tip.minus(a.at[0]).dot(n).abs() <= deep * n.len()
+    if n.dot(m) >= 0.0 { return false }
+    // the smaller triangle is measured against the plane of the larger, which rounding tilts less
+    let (up, on, other) = if n.len() >= m.len() { (n, a, b) } else { (m, b, a) }
+    let farthest: f64 = 0.0
+    for p in other.at { farthest = farthest.max(p.minus(on.at[0]).dot(up).abs() / up.len()) }
+    farthest <= deep
 }
 
 @derive(Copy) pub struct Deviation { pub samples: u64, pub mean: f64, pub largest: f64, pub at: Point }

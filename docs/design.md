@@ -49,9 +49,10 @@ cannot fail. Every step that takes numbers into a shape checks them, once:
 | `Solid` | Closed, within 1 km of the origin, every surface facing the right way, a volume above zero | `Mesh.to_solid`, sweeps, Booleans, `Solid.moved` |
 | `ChosenEdges`, `ChosenFaces` | At least one, and bound to one solid | `Solid.choose_edges`, `Solid.choose_faces` |
 
-A `Solid` does not promise that its triangles never pass through each other.
-Neither a sweep nor a Boolean proves that today. [kernel.md](kernel.md) says
-how often it goes wrong.
+Lofts, Booleans and `Mesh.to_solid` search for triangles that pass through each
+other or fold back, and fail with `Tangled`. The search is not a proof.
+[kernel.md](kernel.md) says what it misses. A new operation that can bend a
+surface through itself has to call `Solid.is_tangled` before it returns.
 
 A reader of a file returns a `Mesh`, repairs work on a `Mesh`, and
 `Mesh.to_solid` is the only way from there to a `Solid`. Several parts are a

@@ -1,7 +1,9 @@
 namespace stress
 
 /// Seeds that once gave a wrong volume, an open mesh, an endless loop or folded faces
-const FIXED: [(Family, u64); 21] = [
+const FIXED: [(Family, u64); 22] = [
+    // ran out of memory
+    (.Echo, 12295),
     (.TurnedGrid, 10610), (.TurnedGrid, 11103), (.NearlyFlush, 12353), (.TurnedGrid, 52), (.TurnedGrid, 68), (.TurnedGrid, 197), (.TurnedGrid, 524),
     (.NearlyFlush, 18), (.NearlyFlush, 69), (.NearlyFlush, 99), (.NearlyFlush, 229),
     (.Touching, 139), (.Touching, 176), (.Thin, 258), (.Curved, 45), (.Curved, 192), (.Curved, 215),
@@ -12,7 +14,7 @@ test "seeds that went wrong before stay right" {
     for f in FIXED {
         let v = judge(build(f.0, f.1)?, f.1)
         // few random points come too close to a surface to count
-        assert v.faults.len() == 0 && v.samples >= 40
+        assert v.faults.len() == 0 && v.refused == 0 && v.samples >= 40
     }
 }
 
@@ -21,7 +23,7 @@ test "every family of hostile shapes gives sound results" {
     for f in FAMILIES {
         for seed in 2000u64..2012 {
             let v = judge(build(f.1, seed)?, seed)
-            assert v.faults.len() == 0
+            assert v.faults.len() == 0 && v.refused == 0
             cases += 1
         }
     }
@@ -33,9 +35,9 @@ test "the judge notices a wrong side, a wrong volume and folded faces" {
     // the block stands on the ground
     assert (surrounds(a, cad.v3(0.5, 0.25, 1.0)) - 1.0).abs() < 1e-9
     assert surrounds(a, cad.v3(0.5, 0.25, 4.5)).abs() < 1e-9
-    let v = Verdict { faults: [], samples: 0, touching: 0 }
-    v.expect("union", .Some(a.clone()), cad.v3(0.0, 0.0, 5.0), true)
-    v.expect("union", .Some(a.clone()), cad.v3(0.0, 0.0, 1.0), true)
-    v.expect("intersect", .None, cad.v3(0.0, 0.0, 1.0), true)
+    let v = Verdict { faults: [], refused: 0, samples: 0, touching: 0, too_thin: 0 }
+    v.expect("union", .Solid(a.clone()), cad.v3(0.0, 0.0, 5.0), true)
+    v.expect("union", .Solid(a.clone()), cad.v3(0.0, 0.0, 1.0), true)
+    v.expect("intersect", .Nothing, cad.v3(0.0, 0.0, 1.0), true)
     assert v.faults == [("union", Fault.Membership), ("intersect", Fault.Membership)]
 }

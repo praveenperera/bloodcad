@@ -41,6 +41,9 @@ namespace cad
     /// A surface that encloses no volume, faces inward from the open, or faces outward inside of
     /// another
     InsideOut
+    /// A surface that passes through itself or folds back onto itself. From a Boolean it means that the
+    /// kernel could not settle a close contact, so move or resize one of the two solids slightly
+    Tangled
     /// An operation or a selection that leaves nothing
     Nothing
     /// A selection of edges or faces made on another solid

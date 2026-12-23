@@ -100,12 +100,18 @@ fn loose_pair(by: cad.V3) -> cad.Solid fails { cad.ShapeError } {
     cad.Mesh.new(points, corners)?.to_solid()?
 }
 
-test "surfaces that cross or touch are found in the triangles of the file" {
+test "surfaces that fold or touch are found in the triangles of the file" {
     provide { std.tasks.PoolTasks } {
+        // surfaces that pass through each other never become a part
+        assert (try loose_pair(cad.v3(3.0, 4.0, 5.0))).err() == .Some(cad.ShapeError.Tangled)
+
+        // a skin of 0.000015 mm is a solid, but its two sides count as one in a file
+        let points: Vec<cad.V3> = [cad.v3(0.0, 0.0, 0.0), cad.v3(10.0, 0.0, 0.0), cad.v3(0.0, 10.0, 0.0), cad.v3(3.0, 3.0, 1.5e-5)]
+        let skin = cad.Mesh.new(points, [0, 2, 1, 0, 1, 3, 1, 2, 3, 2, 0, 3])?.to_solid()?
         let d = Design.new()
-        let _ = d.part("crossed", loose_pair(cad.v3(3.0, 4.0, 5.0))?, .{ bodies: 2 })?
-        let crossed = [c.clone() for c in checks_of(d)? if c.kind == .Crossing]
-        assert crossed.len() == 1 && crossed[0].outcome == .Failed && (crossed[0].measured ?? 0.0) >= 1.0
+        let _ = d.part("skin", skin)?
+        let folded = [c.clone() for c in checks_of(d)? if c.kind == .Crossing]
+        assert folded.len() == 1 && folded[0].outcome == .Failed && (folded[0].measured ?? 0.0) >= 1.0
 
         // along one edge, where a file has four triangles
         let d = Design.new()
