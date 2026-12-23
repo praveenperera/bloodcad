@@ -11,9 +11,16 @@ struct EdgeCorner {
     radius: f64
     /// The outer corner of the tool
     tip: V3
+    /// Tells how a free patch closes the corner, where no ball touches all faces
+    blend: Option<CornerBlend> = .None
 }
 
-/// Fits a ball or a flat to a corner
+/// A corner that a free patch closes. `turns` is 1 for each outer edge and -1 for each inner one
+struct CornerBlend { turns: Vec<f64>, up: V3 }
+
+/// Fits a ball or a flat to a corner where all edges turn the same way, or a free patch
+///
+/// With 0 for `turns`, outer and inner edges meet there
 fn EdgeWork.corner_at(w: EdgeWork, h: u64, turns: f64) -> EdgeCorner fails { FeatureError } {
     let s = w.solid
     let at = s.corner(h)
@@ -26,25 +33,43 @@ fn EdgeWork.corner_at(w: EdgeWork, h: u64, turns: f64) -> EdgeCorner fails { Fea
         for k in s.sector(sides[i], s.pair[sides[(i + 1) % n]]) { if k != sides[i] && !s.is_smooth(k) { fail .BadEdge } }
         normals.push(own)
     }
-    for k in sides { if s.edge_bulge(k) * turns <= 0.0 { fail .BadEdge } }
+    for k in sides { if turns != 0.0 && s.edge_bulge(k) * turns <= 0.0 { fail .BadEdge } }
     let edges = [s.points_along(w.edge_from(k)) for k in sides]
-    let faces = [s.face_from(sides[i], w, 8.0 * w.widest()) for i in 0..n]
+    let radii = w.radii_at(sides)?
+    let is_even = radii.all({ r => r == radii[0] })
+    // a face that bends farther away than the tool reaches on it counts as flat
+    let wide = if w.form is .Flat { left, right } { Vec.filled(n, left.max(right)) } else { contact_widths(normals, radii) }
+    let ways = [s.along(k) for k in sides]
+    let set = set_backs(ways, normals, wide, 1.0)
+    let reach: f64 = 0.0
+    for i in 0..n { reach = reach.max(1.1 * std.f64.hypot(set[i], wide[i])) }
     let bent = false
-    for i in 0..n { for t in faces[i] { if s.normal(t).unit().dot(normals[i]) < 1.0 - 1e-6 { bent = true } } }
-    if bent { return w.curved_corner(move sides, normals, edges, faces, turns)? }
+    for i in 0..n { for t in s.face_from(sides[i], w, reach) {
+        // the direction of a needle is no measure for the face, but its corners are
+        for k in (3 * t)..(3 * t + 3) { if s.corner(k).minus(s.corner(h)).dot(normals[i]).abs() > 0.01 * w.tolerance.chord { bent = true } }
+    } }
+    if bent {
+        if !is_even || turns == 0.0 { fail .BadEdge }
+        let own = if w.form is .Rounds(_) { w.with_radius(radii[0]) } else { w.clone() }
+        let faces = [s.face_from(k, w, 8.0 * w.widest()) for k in sides]
+        return own.curved_corner(move sides, normals, edges, faces, turns)?
+    }
+    if !is_even || turns == 0.0 {
+        let each = [if s.edge_bulge(k) > 0.0 { 1.0 } else { -1.0 } for k in sides]
+        return w.blended_corner(move sides, normals, radii, move each)?
+    }
     // the point one mm off all faces, which three of them fix
     let d = normals[0].dot(normals[1].cross(normals[2]))
     if d.abs() < 1e-6 { fail .BadEdge }
     let lift = normals[1].cross(normals[2]).plus(normals[2].cross(normals[0])).plus(normals[0].cross(normals[1])).times(1.0 / d)
-    for m in normals { if (m.dot(lift) - 1.0).abs() > 1e-6 { fail .BadEdge } }
+    for m in normals { if (m.dot(lift) - 1.0).abs() > 1e-6 { if radii[0] > 0.0 { return w.blended_corner(move sides, normals, radii, move Vec.filled(n, turns))? } else { fail .BadEdge } } }
     let along = [s.along(k) for k in sides]
     let touch: Vec<V3> = []
     let radius: f64 = 0.0
     let center = ORIGIN
     match w.form {
-        .Round(stops) => {
-            for r in stops { if r.1 != stops[0].1 { fail .BadEdge } }
-            radius = stops[0].1
+        .Round(_) | .Rounds(_) => {
+            radius = radii[0]
             center = lift.times(-radius * turns)
             for m in normals { touch.push(center.plus(m.times(radius * turns))) }
         }
@@ -86,6 +111,11 @@ fn EdgeWork.widest(w: EdgeWork) -> f64 {
         .Round(stops) => {
             let most: f64 = 0.0
             for r in stops { most = most.max(r.1) }
+            most
+        }
+        .Rounds(radii) => {
+            let most: f64 = 0.0
+            for r in radii { most = most.max(r) }
             most
         }
         .Flat { left, right } => left.max(right)
@@ -194,7 +224,6 @@ fn EdgeWork.curved_corner(w: EdgeWork, move sides: Vec<u64>, normals: [V3], edge
     let center = at
     match w.form {
         .Round(stops) => {
-            for r in stops { if r.1 != stops[0].1 { fail .BadEdge } }
             radius = stops[0].1
             let best = std.f64.INFINITY
             let ball = at.plus(planes_meet(normals[0], -radius * turns, normals[1], -radius * turns, normals[2], -radius * turns)?)
@@ -227,6 +256,8 @@ fn EdgeWork.curved_corner(w: EdgeWork, move sides: Vec<u64>, normals: [V3], edge
                 outs.push(way.times(turns))
             }
         }
+        // the radius of all edges at this corner is known by now
+        .Rounds(_) => fail .BadEdge
         .Flat { left, right } => {
             // on an edge with two sizes, every edge would have to know its own left
             if left != right { fail .BadEdge }

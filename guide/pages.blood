@@ -1,0 +1,143 @@
+namespace guide
+
+/// What the lookup knows from README.md and docs/
+struct Pages {
+    sections: Vec<Section>
+    /// For the name of a section, the words of the tasks that lead to it in topics.md
+    tasks: Map<str, str>
+    rows: Vec<Row>
+    facts: Vec<Fact>
+}
+
+/// A heading and what stands below it, up to the next heading of any level
+struct Section {
+    page: str
+    level: u64
+    title: str
+    /// Such as `models.md#fits`, or only the page for its first heading
+    name: str
+    text: str
+}
+
+/// A row of the tables in errors.md and blood.md
+struct Row {
+    /// The first cell: a message, a check, a kind of error, or what somebody wants
+    key: str
+    /// The pieces of code in it
+    spans: Vec<str>
+    advice: str
+}
+
+/// A row of the tables about the lines of `check facts`: a kind of line, an outline, or a word that goes into a line
+struct Fact {
+    /// The first words of the forms
+    names: Vec<str>
+    text: str
+}
+
+fn Section.is_overview(s: Section) -> bool { ["parity.md", "design.md", "kernel.md", "README.md", "topics.md", "agents.md"].any({ page => page == s.page }) }
+
+/// The first row of a table is no message
+fn is_head_of_table(line: str) -> bool { ["| Message", "| You see", "| ---"].any({ head => line.starts_with(head) }) }
+
+/// Adds a page. `text` is Markdown
+fn Pages.read(mut p: Pages, page: str, text: str) {
+    let is_code = false
+    let lines = text.lines()
+    let i: u64 = 0
+    while i < lines.len() {
+        let line = lines[i].clone()
+        i += 1
+        if without_spaces_around(line).starts_with("```") { is_code = !is_code }
+        if !is_code && heading(line) is .Some((level, title)) {
+            let name = if level == 1 { page.clone() } else { "$page#${anchor(title)}" }
+            p.sections.push(Section { page: page.clone(), level, title: title.clone(), name, text: "$line\n" })
+            continue
+        }
+        if p.sections.is_empty() || line.starts_with("![") { continue }
+        if !is_code {
+            line = plain_links(page, line)
+            // the kinds of lines are more than one answer can hold, so the section only has their forms, without the head of the table
+            if page == "facts.md" && line.starts_with("| Line | It says") { i += 1; continue }
+            if page == "facts.md" && line.starts_with("| ") && without_start(line, "|").trim_start_view().starts_with("`") && p.sections[p.sections.len() - 1].title == "How to write a line" { line = p.fact(line) }
+            if page == "topics.md" && line.starts_with("| ") { p.task(line) }
+            if (page == "errors.md" || page == "blood.md") && line.starts_with("| ") && !is_head_of_table(line) { p.row(line) }
+        }
+        p.sections[p.sections.len() - 1].text.push("$line\n")
+    }
+}
+
+/// Its level, and its words without backticks
+fn heading(line: str) -> Option<(u64, str)> {
+    let level = line.skip_bytes(0, { b => b == '#' })
+    if level == 0 || level == line.len() || line.byte(level) != ' ' { return .None }
+    .Some((level, line[level + 1..line.len()].clone().replace("`", "")))
+}
+fn anchor(title: str) -> str { runs_of(std.text.ascii_lower_str(title), "", { b => is_small(b) || is_digit(b) || b == '_' || b == '-' || b == ' ' }).replace(" ", "-") }
+
+/// `[models.md](models.md#fits)` becomes `models.md#fits`, which this command takes as it stands
+fn plain_links(page: str, line: str) -> str {
+    let out = ""
+    let (done, at): (u64, u64) = (0, 0)
+    while place(line, "[", at) is .Some(open) {
+        at = open + 1
+        let .Some(middle) = place(line, "]", open) else { break }
+        if !line.matches_at(middle, "](") { continue }
+        let .Some(end) = place(line, ")", middle) else { break }
+        let shown = line[open + 1..middle].clone()
+        let to = line[middle + 2..end].clone()
+        if to.starts_with("#") { to = "$page$to" }
+        to = without_start(to, "docs/")
+        if to.starts_with("../README") { to = without_start(to, "../") }
+        out.push(line[done..open])
+        out.push(if to == shown || to.starts_with("$shown#") { to.clone() } else { "$shown ($to)" })
+        done = end + 1
+        at = done
+    }
+    out.push(line[done..line.len()])
+    out
+}
+
+/// The cells of a row of a table
+fn cells(line: str) -> Vec<str> { without_end(without_start(line, "| "), " |").split(" | ") }
+
+/// The words of a task lead to the sections that stand beside them
+fn Pages.task(mut p: Pages, line: str) {
+    let task = std.text.ascii_lower_str(cells(line)[0])
+    for name in sections_named_in(line) {
+        let known = p.tasks.lookup(name) ?? ""
+        p.tasks.insert(name.clone(), "$known $task")
+    }
+}
+/// All names such as `models.md#fits` in a text
+fn sections_named_in(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let at: u64 = 0
+    while place(text, ".md", at) is .Some(dot) {
+        let start = text.rskip_bytes(dot, { b => is_letter(b) || b == '-' })
+        let end = dot + 3
+        if end < text.len() && text.byte(end) == '#' {
+            let last = text.skip_bytes(end + 1, { b => is_small(b) || is_digit(b) || b == '-' })
+            if last > end + 1 { end = last }
+        }
+        if start < dot { out.push(text[start..end].clone()) }
+        at = end
+    }
+    out
+}
+
+/// Keeps the row, and gives what stands for it in the section
+fn Pages.fact(mut p: Pages, line: str) -> str {
+    let cell = cells(line)
+    let names = [before(form, " ") for form in code_spans(cell[0])]
+    let example = if cell.len() > 2 { "  For example: ${cell[2]}\n" } else { "" }
+    p.facts.push(Fact { names, text: "${cell[0]}\n  ${cell[1]}\n$example" })
+    if cell.len() > 2 { cell[0].clone() } else { line.clone() }
+}
+
+fn Pages.row(mut p: Pages, line: str) {
+    let own = without_end(without_start(line, "| "), " |")
+    let .Some(at) = place(own, " | ") else { return }
+    let key = own[0..at].clone()
+    p.rows.push(Row { key: key.clone(), spans: code_spans(key), advice: own[at + 3..own.len()].clone() })
+}

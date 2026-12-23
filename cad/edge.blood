@@ -17,8 +17,10 @@ namespace cad
 ///
 /// Outer edges lose material and inner edges gain some. An edge that goes on smoothly is rounded as a
 /// whole, also around the rim of a hole. Where three or more chosen edges meet, the ball rounds the
-/// corner between them. Fails with `TooLarge` when the round does not fit on its faces, and with
-/// `BadEdge` at corners that it cannot follow. A radius of 0 changes nothing
+/// corner between them, or a smooth patch does where two inner edges meet two outer ones. Fails with
+/// `TooLarge` when the round does not fit on its faces, and with `BadEdge` at corners that it cannot follow.
+/// `blend` may work instead of a round that is `TooLarge` on an inner edge, if it runs between two solids
+/// that are not joined yet. A radius of 0 changes nothing
 pub fn fillet(s: Solid, edges: ChosenEdges, radius: f64, tolerance: Tolerance = Tolerance.standard()) -> Solid
 fails { FeatureError } {
     if is_off(radius) { return unworked(s, edges)? }
@@ -42,6 +44,36 @@ fails { FeatureError } {
     }
     if off { return unworked(s, edges)? }
     worked_edges(s, core(try edges.sides_on(s))?, .Round([(x.share, x.radius) for x in stops]), tolerance)?
+}
+
+/// Some edges and the radius of the round that they get
+pub struct EdgeRound { pub edges: ChosenEdges, pub radius: f64 }
+
+/// Rounds edges with radii of their own, all at once
+///
+/// Works like `fillet`. Where rounds of different radii meet at a corner, each stops where the others need room, and a
+/// smooth patch joins them. Where only two of them meet, beside a sharp edge, their rounds cross in a line. An edge that goes on smoothly
+/// around a bend is one edge. It fails with `BadEdge` if it gets two radii. A radius of 0 leaves its edges sharp
+pub fn fillet_each(s: Solid, rounds: [EdgeRound], tolerance: Tolerance = Tolerance.standard()) -> Solid fails { FeatureError } {
+    let radii: Vec<f64> = Vec.filled(s.corners.len(), 0.0)
+    let sides: Vec<u64> = []
+    let sharp: Vec<bool> = Vec.filled(s.corners.len(), false)
+    for x in rounds {
+        let own = core(try x.edges.sides_on(s))?
+        if is_off(x.radius) {
+            for h in own { sharp[h] = true }
+            continue
+        }
+        if !(x.radius > SPECK && x.radius <= REACH) { fail .BadSize }
+        for h in own {
+            if radii[h] == 0.0 { sides.push(h) } else if radii[h] != x.radius { fail .BadEdge }
+            radii[h] = x.radius
+            radii[s.pair[h]] = x.radius
+        }
+    }
+    if sides.len() == 0 { return s.clone() }
+    for h in s.whole_edges(sides) { if sharp[h] || sharp[s.pair[h]] { fail .BadEdge } }
+    worked_edges(s, sides, .Rounds(radii), tolerance)?
 }
 
 /// Replaces the chosen edges by flats
@@ -166,7 +198,7 @@ fn Solid.heading(s: Solid, h: u64) -> V3 {
 const HEADING: f64 = 0.1
 
 /// A straight part of a chosen edge as a place in space, to find it again on a changed solid
-@derive(Copy) struct EdgeMark { from: V3, to: V3, outer: bool }
+@derive(Copy) struct EdgeMark { from: V3, to: V3, outer: bool, radius: f64 = 0.0 }
 
 /// A corner where an early edge ends between two later ones, with the marks of each of the two in the order
 /// in which it leaves the corner
@@ -183,13 +215,15 @@ fn worked_edges(s: Solid, sides: [u64], form: EdgeForm, tolerance: Tolerance) ->
     }
     // where outer and inner edges meet, the one that is alone goes first. Its round then joins the others
     let early: Vec<bool> = Vec.filled(s.corners.len(), false)
+    // one side at each corner that a patch closes, because no edge is alone there or the others differ in size
+    let mixed = form.mixed_corners(s, chosen)
+    let is_patched: Vec<bool> = Vec.filled(s.points.len(), false)
+    for h in mixed { is_patched[s.corners[h]] = true }
     for h in 0..s.corners.len() {
-        if !chosen[h] { continue }
-        let same: u64 = 0
-        let other: u64 = 0
-        for k in s.fan(h) { if chosen[k] { if s.edge_bulge(k) * s.edge_bulge(h) > 0.0 { same += 1 } else { other += 1 } } }
+        if !chosen[h] || is_patched[s.corners[h]] { continue }
+        let (same, other) = s.kinds_at(h, chosen)
         if other == 0 { continue }
-        if same + other > 3 || same == other { fail .BadEdge }
+        if same == other { fail .BadEdge }
         if same == 1 {
             early[h] = true
             early[s.pair[h]] = true
@@ -207,8 +241,21 @@ fn worked_edges(s: Solid, sides: [u64], form: EdgeForm, tolerance: Tolerance) ->
     for h in all {
         let outer = s.edge_bulge(h) > 0.0
         let step: u64 = (if early[h] { 0u64 } else { 2 }) + (if outer { 1u64 } else { 0 })
-        steps[step].push(EdgeMark { from: s.corner(h), to: s.corner(after(h)), outer })
+        steps[step].push(EdgeMark { from: s.corner(h), to: s.corner(after(h)), outer, radius: if form is .Rounds(radii) { radii[h] } else { 0.0 } })
     }
+    let whole = EdgeWork { solid: s.clone(), chosen: chosen.clone(), leads: chosen.clone(), form: form.clone(), tolerance }
+    for h in mixed {
+        if form is .Flat { left, right } { fail .BadEdge }
+        // all fillings have to be there before the outer edges are cut
+        let inner = [k for k in s.fan(h) if chosen[k] && s.edge_bulge(k) < 0.0]
+        let outer = [k for k in s.fan(h) if chosen[k] && s.edge_bulge(k) > 0.0]
+        for k in inner { if early[k] != early[inner[0]] { fail .BadEdge } }
+        for k in outer { if early[k] != early[outer[0]] || early[k] && !early[inner[0]] { fail .BadEdge } }
+    }
+    let corners = [whole.corner_at(h, 0.0)? for h in mixed]
+    // a patch of fewer facets would leave its place too far
+    let least: u64 = if mixed.len() == 0 { 1 } else { whole.most_facets() }
+    if mixed.len() > 0 && least < 4 { least = 4 }
     let made = s.clone()
     let changed = false
     for step in steps {
@@ -221,10 +268,68 @@ fn worked_edges(s: Solid, sides: [u64], form: EdgeForm, tolerance: Tolerance) ->
             marks[h] = true
             marks[made.pair[h]] = true
         }
-        made = EdgeWork { solid: made.clone(), chosen: marks, leads, form: form.clone(), tolerance }.apply()?
+        let own = if form is .Rounds(_) { EdgeForm.Rounds(made.radii_on(found, step)) } else { form.clone() }
+        let work = EdgeWork { solid: made.clone(), chosen: marks, leads, form: own, tolerance, mixed: corners.clone(), least }
+        made = work.apply()?
         changed = true
     }
     made
+}
+
+/// The numbers of chosen edges at the start of side `h` that turn the way it does, and the other way
+fn Solid.kinds_at(s: Solid, h: u64, chosen: [bool]) -> (u64, u64) {
+    let same: u64 = 0
+    let other: u64 = 0
+    for k in s.fan(h) { if chosen[k] { if s.edge_bulge(k) * s.edge_bulge(h) > 0.0 { same += 1 } else { other += 1 } } }
+    (same, other)
+}
+
+/// One side at each corner with outer and inner edges that needs a patch
+///
+/// Where only one edge turns its way, its round can go first, and the others roll over that. This does not work if
+/// those two differ in size, or if a patch at the other end of the single edge needs all fillings first
+fn EdgeForm.mixed_corners(f: EdgeForm, s: Solid, chosen: [bool]) -> Vec<u64> {
+    let out: Vec<u64> = []
+    // the side that is alone at each of the other corners
+    let alone: Vec<u64> = []
+    let is_patched: Vec<bool> = Vec.filled(s.points.len(), false)
+    for h in 0..s.corners.len() {
+        if !chosen[h] || is_patched[s.corners[h]] { continue }
+        let (same, other) = s.kinds_at(h, chosen)
+        if other == 0 || same + other == 2 { continue }
+        if same + other > 3 || f.differs_at(s, h, chosen) {
+            is_patched[s.corners[h]] = true
+            out.push(h)
+        } else if same == 1 { alone.push(h) }
+    }
+    loop {
+        let before = out.len()
+        for h in alone {
+            if is_patched[s.corners[h]] { continue }
+            if s.whole_edges([h]).any({ k => is_patched[s.corners[k]] || is_patched[s.corners[after(k)]] }) {
+                is_patched[s.corners[h]] = true
+                out.push(h)
+            }
+        }
+        if out.len() == before { return out }
+    }
+}
+
+/// Whether two chosen edges that turn the same way arrive at the start of side `h` with different radii
+fn EdgeForm.differs_at(f: EdgeForm, s: Solid, h: u64, chosen: [bool]) -> bool {
+    let .Rounds(radii) = f else { return false }
+    let (outer, inner): (f64, f64) = (0.0, 0.0)
+    for k in s.fan(h) {
+        if !chosen[k] || radii[k] == 0.0 { continue }
+        if s.edge_bulge(k) > 0.0 {
+            if outer != 0.0 && outer != radii[k] { return true }
+            outer = radii[k]
+        } else {
+            if inner != 0.0 && inner != radii[k] { return true }
+            inner = radii[k]
+        }
+    }
+    false
 }
 
 /// Marks of the whole edge that leaves a corner with side `h`, from there on
@@ -263,6 +368,21 @@ fn step_sides(s: Solid, all: [u64], step: [EdgeMark]) -> Vec<u64> {
     let out: Vec<u64> = []
     for h in all {
         for m in step { if s.corner(h).minus(m.from).len() == 0.0 && s.corner(after(h)).minus(m.to).len() == 0.0 { out.push(h) } }
+    }
+    out
+}
+
+/// The radius of each of these sides that lies on a mark, and 0 for all others
+fn Solid.radii_on(s: Solid, sides: [u64], marks: [EdgeMark]) -> Vec<f64> {
+    let out: Vec<f64> = Vec.filled(s.corners.len(), 0.0)
+    for h in sides {
+        let (a, b) = (s.corner(h), s.corner(after(h)))
+        for m in marks {
+            if edge_gap2(a, a, m.from, m.to) > 1e-8 || edge_gap2(b, b, m.from, m.to) > 1e-8 { continue }
+            out[h] = m.radius
+            out[s.pair[h]] = m.radius
+            break
+        }
     }
     out
 }

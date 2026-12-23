@@ -87,7 +87,7 @@ export function says(line: string, truth: string): boolean {
 export function mentioned(page: string): { definitions: string[]; options: string[]; fits: string[] } {
   const every = (text: string, pattern: RegExp) => [...text.matchAll(pattern)].map(([, name = ""]) => name);
   const also = [...page.matchAll(/^cad\.(\w+)\..*\/\/ also (.*)$/gm)].flatMap(([, type, names = ""]) => every(names, /`(\w+)`/g).map(name => `cad.${type}.${name}`));
-  const options = /^`design\.part\(.*?\n\n/ms.exec(page)?.[0] ?? "";
+  const options = /^`design\.part\(.*?(?:\n\n|(?![^]))/ms.exec(page)?.[0] ?? "";
   return {
     definitions: [...also, ...every(options, /`d\.(\w+)`/g).map(name => `kit.Dimensions.${name}`), ...every(page, /`a\.(\w+)\(/g).map(name => `cad.V3.${name}`)],
     options: every(options, /`(\w+): /g),
@@ -107,7 +107,8 @@ export function nameOf(line: string): string {
 export function inlineCode(page: string): string[] {
   const text = /^`namespace`.*?(?=^## Calls$)/ms.exec(page)?.[0] ?? "";
   const wrong = ["for x in [-1.0, 1.0]"];
-  return [...text.matchAll(/`([^`]+)`/g)].map(([, code = ""]) => code.replace(/, \.\.\.\)$/, "")).filter(code => /[([]|let \S+ |let \(/.test(code) && !wrong.includes(code));
+  // the backticks of a fenced block would pair up with those of the text around it
+  return [...text.replace(/^```.*?^```$/gms, "").matchAll(/`([^`]+)`/g)].map(([, code = ""]) => code.replace(/, \.\.\.\)$/, "")).filter(code => /[([]|let \S+ |let \(/.test(code) && !wrong.includes(code));
 }
 
 async function show(...args: string[]): Promise<string> {

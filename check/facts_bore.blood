@@ -205,22 +205,47 @@ fn Bore.at_place(b: Bore, s: Shape, f: Frame, range: Option<Range>, pinned: bool
         up = middle
         seen = Seen { walls: other.walls.clone(), degrees: other.degrees, from: other.from, count: other.count }
     } else { up = asked ?? 0.0 }
+    let (low, high) = (b.ends(seen, false), b.ends(seen, true))
     if range is .Some(r) {
+        // both ends are looked at before anything is said, so that both can be put right at once
+        let (steps, others): (Vec<str>, Vec<str>) = ([], [])
         for (to, wish) in [(r.from > r.to, r.from), (r.from < r.to, r.to)] {
-            if !std.f64.is_finite(wish) { continue }
-            if b.goes_over(walls, seen, wish, to) { continue }
+            if !std.f64.is_finite(wish) || b.goes_over(walls, seen, wish, to) { continue }
+            let way = if to { "up" } else { "down" }
             // beyond the first end that is met, a part of the wall may go on
             let all = b.reach(seen, to)
             let first = if to { all.from } else { all.to }
-            if b.broken(seen, to) && (wish - first).abs() > near { return .Wrong("${b.name()} at ${f.show(f.at)}: its wall goes all the way around only ${if to { "up" } else { "down" }} to ${brief(first)}, not ${brief(wish)}, and ends in a step there. (With `out` as an end, any end is right)") }
-            if !b.ends_at(s, f, range, walls, seen, up, wish, to) { return .Wrong("${b.name()} at ${f.show(f.at)}: its wall goes from ${b.ends(seen, r.from > r.to)} to ${b.ends(seen, r.from < r.to)}, not from ${b.told(range)}. (With `out` as an end, any end is right)") }
+            if b.broken(seen, to) && (wish - first).abs() > near {
+                let sides = b.sides(s, f, range, seen, up, wish, to)
+                let rest = b.reach(sides.rest, to)
+                // a side that leans is no step, so the first step is met beyond it
+                if sides.step.is_some() || b.broken(sides.rest, to) {
+                    first = if to { rest.from } else { rest.to }
+                    if sides.step is .Some(x) { first = if to { first.min(x) } else { first.max(x) } }
+                    steps.push("goes all the way around only $way to ${brief(first)}, not ${brief(wish)}, and ends in a step there")
+                    continue
+                }
+                if !b.enough(sides.rest) {
+                    steps.push("goes $way to ${b.ends(sides.rest, to)} for only ${std.text.fmt_f64_fixed(sides.rest.degrees, 0)} degrees in one piece of the ${brief(b.arc)} asked")
+                    continue
+                }
+                if to { high = b.ends(sides.rest, true) } else { low = b.ends(sides.rest, false) }
+                if !b.ends_at(s, f, range, walls, sides.rest, up, wish, to) { others.push("goes $way to ${b.ends(sides.rest, to)}, not to ${brief(wish)}") }
+            }
+            else if !b.ends_at(s, f, range, walls, seen, up, wish, to) { others.push("goes $way to ${b.ends(seen, to)}, not to ${brief(wish)}") }
         }
+        let any = "(With `out` as an end, any end is right)"
+        if !steps.is_empty() {
+            for o in others { steps.push(o.clone()) }
+            return .Wrong("${b.name()} at ${f.show(f.at)}: its wall ${std.text.join(steps, ". It ")}. $any")
+        }
+        if !others.is_empty() { return .Wrong("${b.name()} at ${f.show(f.at)}: its wall goes from ${if r.from > r.to { high } else { low }} to ${if r.from > r.to { low } else { high }}, not from ${b.told(range)}. $any") }
     }
     if b.hole && !b.ring && b.arc >= 360.0 { if b.filled(s, f, range, seen, up) is .Some(p) { return .Wrong("the hole at ${f.show(f.at)} is not empty, there is material at ${p.show_brief()}. (A groove around something is a `ring`)") } }
     if b.through { if b.blocked(s, f) is .Some(p) { return .Wrong("the hole at ${f.show(f.at)} does not go through, there is material at ${p.show_brief()}") } }
     if b.flat && range is .Some(r) { if b.uneven(s, f, up, r) is .Some(why) { return .Wrong("${b.name()} at ${f.show(f.at)}: $why") } }
     if pinned { return .Right("at ${f.show(f.at)}") }
-    .Right("at ${f.show(f.at)} from ${b.ends(seen, false)} to ${b.ends(seen, true)}")
+    .Right("at ${f.show(f.at)} from $low to $high")
 }
 
 fn Bore.told(b: Bore, range: Option<Range>) -> str {
@@ -265,6 +290,117 @@ fn Bore.broken(b: Bore, seen: Seen, upper: bool) -> bool {
         if by[k].abs() > 2.0 * beside + 4.0 * near { return true }
     }
     false
+}
+
+/// A wall without the places at its two sides that end too early, and the first step that is met in them
+struct Sides { rest: Seen, step: Option<f64> }
+
+/// Tells the side of a wall from a step in its end. Beside a neck or a slot, a wall that widens or narrows gets longer
+/// or shorter around with the height, so its last places run into the side before they come to the end
+fn Bore.sides(b: Bore, s: Shape, f: Frame, range: Option<Range>, seen: Seen, up: f64, wish: f64, upper: bool) -> Sides {
+    let n = b.rim.len()
+    let near = b.within + SPECK
+    let out = Sides { rest: Seen { walls: seen.walls.clone(), degrees: seen.degrees, from: seen.from, count: seen.count }, step: .None }
+    if seen.count == n { return out }
+    let all = b.reach(seen, upper)
+    let end = if upper { wish.min(all.to) - near } else { wish.max(all.from) + near }
+    for last in [false, true] {
+        let (k, sum): (u64, f64) = (0, 0.0)
+        while k < seen.count {
+            let at = (seen.from + if last { seen.count - 1 - k } else { k }) % n
+            let .Some(w) = seen.walls[at] else { break }
+            if if upper { w.to >= end } else { w.from <= end } { break }
+            sum += b.rim[at].degrees
+            k += 1
+        }
+        if k == 0 || k == seen.count { continue }
+        // the place before the first one has no wall, and the one after the last of them reaches the end
+        let places = [b.rim[(seen.from + if last { seen.count + n - j } else { n + j - 1 }) % n] for j in 0..(k + 2)]
+        if b.step_in(s, f, range, places, up, upper) is .Some(x) {
+            out.step = .Some(if out.step is .Some(y) { if upper { x.min(y) } else { x.max(y) } } else { x })
+        }
+        out.rest.count -= k
+        out.rest.degrees -= sum
+        if !last { out.rest.from = (out.rest.from + k) % n }
+    }
+    out
+}
+
+/// The height of the first step in the end of the wall, from a side of it on. Places are looked at as close together
+/// as the tolerance. Between two of them the end of a side that leans gets nearer the closer one looks, and a step stays.
+/// An end that goes back again is a notch
+fn Bore.step_in(b: Bore, s: Shape, f: Frame, range: Option<Range>, places: [Rim], from: f64, upper: bool) -> Option<f64> {
+    let near = b.within + SPECK
+    let spots: Vec<f64> = []
+    for k in 0..(places.len() - 1) {
+        let (p, q) = (places[k], places[k + 1])
+        let parts = std.f64.ceil(((q.x - p.x) * (q.x - p.x) + (q.y - p.y) * (q.y - p.y)).sqrt() / near).min(200.0).max(4.0)
+        for i in 1..=parts.to_u64() { spots.push(k.to_f64() + i.to_f64() / parts) }
+    }
+    // upward is toward the end from here on
+    let sign = if upper { 1.0 } else { -1.0 }
+    let (step, most): (f64, f64) = (std.f64.INFINITY, -std.f64.INFINITY)
+    let last: Option<(f64, f64)> = .None
+    for x in spots {
+        let .Some(end) = b.end_at(s, f, range, b.outline.between(places, x), from, upper) else {
+            // the wall has begun, and is missing once more
+            if last is .Some(l) { step = step.min(l.1) }
+            continue
+        }
+        let y = sign * end
+        if last is .Some(l) { step = step.min(b.jump(s, f, range, places, from, upper, l, (x, y))) }
+        most = most.max(y)
+        if most - y > near { step = step.min(y) }
+        last = .Some((x, y))
+    }
+    if step < std.f64.INFINITY { .Some(sign * step) } else { .None }
+}
+
+/// The least height from which the end of the wall jumps between two places, or infinity. Every part between them in
+/// which the end changes by more than the tolerance is halved until it is almost nothing wide
+fn Bore.jump(b: Bore, s: Shape, f: Frame, range: Option<Range>, places: [Rim], from: f64, upper: bool, one: (f64, f64), other: (f64, f64)) -> f64 {
+    let near = b.within + SPECK
+    let sign = if upper { 1.0 } else { -1.0 }
+    let step: f64 = std.f64.INFINITY
+    let open: Vec<((f64, f64), (f64, f64))> = [(one, other)]
+    while !open.is_empty() {
+        let (a, c) = open.pop() ?? (one, other)
+        let low = a.1.min(c.1)
+        // a lower step is known, or there is none
+        if (a.1 - c.1).abs() <= near || low >= step { continue }
+        let (p, q) = (b.outline.between(places, a.0), b.outline.between(places, c.0))
+        if ((q.x - p.x) * (q.x - p.x) + (q.y - p.y) * (q.y - p.y)).sqrt() <= (near / 1000.0).max(2e-5) { step = low; continue }
+        let x = (a.0 + c.0) / 2.0
+        let .Some(end) = b.end_at(s, f, range, b.outline.between(places, x), from, upper) else { step = low; continue }
+        open.push((a, (x, sign * end)))
+        open.push(((x, sign * end), c))
+    }
+    step
+}
+
+/// Where the wall that is there at one height ends at a place
+fn Bore.end_at(b: Bore, s: Shape, f: Frame, range: Option<Range>, r: Rim, up: f64, upper: bool) -> Option<f64> {
+    for w in b.walls(s, f, range, r, b.within + SPECK) { if w.has(up) { return .Some(if upper { w.to } else { w.from }) } }
+    .None
+}
+
+/// A place on an outline between two of its places that lie next to each other, by way of the sharp corner between them
+fn Outline.between(o: Outline, places: [Rim], at: f64) -> Rim {
+    let k = std.f64.floor(at.min((places.len() - 2).to_f64())).to_u64()
+    let (a, b, part) = (places[k], places[k + 1], at - k.to_f64())
+    let straight = match o { .Rectangle { .. } => true, .Hexagon { .. } => true, _ => false }
+    let turn = a.nx * b.ny - a.ny * b.nx
+    if straight && turn.abs() > 0.7 {
+        let (p, q) = (a.x * a.nx + a.y * a.ny, b.x * b.nx + b.y * b.ny)
+        let (x, y) = ((p * b.ny - q * a.ny) / turn, (q * a.nx - p * b.nx) / turn)
+        return if part < 0.5 { Rim { x: a.x + (x - a.x) * 2.0 * part, y: a.y + (y - a.y) * 2.0 * part, nx: a.nx, ny: a.ny, degrees: 0.0 } }
+            else { Rim { x: x + (b.x - x) * (2.0 * part - 1.0), y: y + (b.y - y) * (2.0 * part - 1.0), nx: b.nx, ny: b.ny, degrees: 0.0 } }
+    }
+    let (nx, ny) = (a.nx + (b.nx - a.nx) * part, a.ny + (b.ny - a.ny) * part)
+    let long = (nx * nx + ny * ny).sqrt()
+    let out = Rim { x: a.x + (b.x - a.x) * part, y: a.y + (b.y - a.y) * part, nx: nx / long, ny: ny / long, degrees: 0.0 }
+    if o is .Circle { across } { out.x = out.nx * across / 2.0; out.y = out.ny * across / 2.0 }
+    out
 }
 
 /// Whether the wall ends at a height. Where the part ends in a slope or a curve, the height lies between the

@@ -320,3 +320,45 @@ fn Field.keep_roomy(mut f: Field) needs { std.tasks.Tasks } {
         }
     })
 }
+
+/// The number of the nearest place where a ball of `radius` fits for every place, or `NO_BALL` where none is
+/// within `most` cells along each direction. The rim of the grid does not count
+fn VoxelGrid.nearest_ball(g: VoxelGrid, to_p: [f32], to_q: [f32], radius: f64, most: u64) -> Vec<u32>
+needs { std.tasks.Tasks } {
+    // the squared distance to the nearest one so far, and its number
+    let found: Vec<(u32, u32)> = Vec.filled(g.samples(), (NO_BALL, NO_BALL))
+    std.tasks.par_for_chunks_mut(mut found, g.x, { r, mut out =>
+        let (y, z) = (r % g.y, r / g.y)
+        if y > 0 && z > 0 && y + 1 < g.y && z + 1 < g.z {
+            for x in 1..(g.x - 1) {
+                let i = r * g.x + x
+                if to_p[i].min(to_q[i]).to_f64() >= radius { out[x] = (0, i.to_u32()) }
+            }
+        }
+    })
+    // squared distances add up from one part for each direction
+    for (step, size) in [(1u64, g.x), (g.x, g.y), (g.x * g.y, g.z)] {
+        let next: Vec<(u32, u32)> = Vec.filled(g.samples(), (NO_BALL, NO_BALL))
+        std.tasks.par_for_chunks_mut(mut next, g.x, { r, mut out =>
+            for x in 0..g.x {
+                let i = r * g.x + x
+                let place = i / step % size
+                let best = found[i]
+                let k: u64 = 1
+                while k <= most && k * k < best.0.to_u64() {
+                    let far = (k * k).to_u32()
+                    if place >= k && found[i - k * step].0 != NO_BALL && found[i - k * step].0 + far < best.0 {
+                        best = (found[i - k * step].0 + far, found[i - k * step].1)
+                    }
+                    if place + k < size && found[i + k * step].0 != NO_BALL && found[i + k * step].0 + far < best.0 {
+                        best = (found[i + k * step].0 + far, found[i + k * step].1)
+                    }
+                    k += 1
+                }
+                out[x] = best
+            }
+        })
+        found = move next
+    }
+    [f.1 for f in found]
+}

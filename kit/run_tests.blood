@@ -44,15 +44,15 @@ test "export writes checked files, and a new size keeps their names and order" {
         let order = std.json.decode<Earlier>(std.sys.Fs.read_text("out/parts.json")?)?
         assert order.plates.len() == 1 && order.plates[0].parts == ["one", "two"]
         let first = std.sys.Fs.read("out/blocks.3mf")?
-        // one picture of the whole, one of the plate and one of each part
+        // one picture of the whole, one of the plate, one of each part, and one with everything
         let drawn: Vec<(str, Vec<u8>)> = []
-        for name in ["assembled", "plate-1", "parts/one", "parts/two"] {
+        for name in ["assembled", "plate-1", "parts/one", "parts/two", "overview"] {
             let png = std.sys.Fs.read("out/pictures/$name.png")?
             // the width stands behind the signature and the name of the first block
             assert png[0..4].to_vec() == [137, 80, 78, 71] && png[18].to_u64() * 256 + png[19].to_u64() == 1500
             drawn.push((name.clone(), png))
         }
-        assert std.sys.Fs.list("out/pictures/parts")?.len() == 2 && std.sys.Fs.list("out/pictures")?.len() == 3
+        assert std.sys.Fs.list("out/pictures/parts")?.len() == 2 && std.sys.Fs.list("out/pictures")?.len() == 4
 
         assert ran(["export", "size=20", "--out", "out"])?.0 == 0
         assert [e.name.clone() for e in std.sys.Fs.list("out")?] == names && std.sys.Fs.read("out/blocks.3mf")? != first
@@ -218,6 +218,43 @@ test "export takes new parts at the end" {
         assert ran(["export", "swapped=on", "--out", "out"])?.0 == 1
     }
 }
+
+/// Five blocks in a row
+layer BuildRow: Builder {
+    fn build(chosen: Chosen, printer: Printer) -> Design fails { Error, cad.ShapeError } {
+        let _ = chosen.read<Blocks>()?
+        let d = Design.new(printer)
+        for i in 0..5 { let _ = d.part("block-$i", cad.box(10.0, 10.0, 10.0 + i.to_f64(), .Corner(cad.v3(20.0 * i.to_f64(), 0.0, 0.0)))?)? }
+        d
+    }
+}
+
+test "the overview of more than four parts has two of them in a row" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.tasks.PoolTasks, BuildRow } {
+        assert ran(["export", "--out", "out"])?.0 == 0
+        let (wide, high) = size_of(std.sys.Fs.read("out/pictures/overview.png")?)
+        assert wide == 2 * view.NARROWEST && high > 1500 && high < 4000
+    }
+}
+/// More blocks than an overview has places for
+layer BuildMany: Builder {
+    fn build(chosen: Chosen, printer: Printer) -> Design fails { Error, cad.ShapeError } {
+        let _ = chosen.read<Blocks>()?
+        let d = Design.new(printer)
+        for i in 0..13 { let _ = d.part("block-$i", cad.box(10.0, 10.0, 10.0, .Corner(cad.v3(20.0 * i.to_f64(), 0.0, 0.0)))?)? }
+        d
+    }
+}
+
+test "an export says which parts the overview leaves out" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.tasks.PoolTasks, BuildMany } {
+        assert run<Blocks>(["export", "--out", "out"])? == 0
+        assert std.sys.Stdio.CaptureControl.stderr_text()?.contains("look at out/pictures/overview.png: it has only the first 12 of 13 parts")
+        assert std.sys.Fs.list("out/pictures/parts")?.len() == 13
+    }
+}
+/// The width and height of a PNG file, which stand behind the signature and the name of the first block
+fn size_of(png: [u8]) -> (u64, u64) { (png[18].to_u64() * 256 + png[19].to_u64(), png[22].to_u64() * 256 + png[23].to_u64()) }
 
 test "a failed check writes nothing and gives status 1" {
     provide { std.sys.MemFs, std.sys.Stdio.Capture, std.tasks.PoolTasks, BuildBlocks } {

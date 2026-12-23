@@ -341,3 +341,31 @@ test "bodies that overlap in line are found, and those that touch are not" {
         }
     }
 }
+
+test "the triangles of a cell find together what each of them finds alone" {
+    let all: Vec<[f64; 9]> = []
+    // each reaches into the next ones, and every other one lies on the same planes
+    for i in 0..60u64 {
+        let far = i.to_f64() * 2.5 + if i % 3 == 0 { 0.5 } else { 0.0 }
+        let part = wedge(far, 2.0 + (i % 4).to_f64())
+        if i % 2 == 1 { for t in mut part { for k in 0..3 { t[3 * k + 1] += 0.7; t[3 * k + 2] += 0.3 } } }
+        for t in part { all.push(t) }
+    }
+    let m = Mesh.parse(file(all))?
+    let (tree, surface) = (Tree.new(m.triangles), m.surfaces())
+    let leanings = [t.leaning() for t in m.triangles]
+    let leaves = tree.leaves()
+    let together = tree.in_order([tree.contacts_of_leaf(at, surface, leanings) for at in leaves])
+    let others = Vec.from_fn<u64>(m.triangles.len()) { j => j }
+    let (crossing, in_line): (u64, u64) = (0, 0)
+    for i in 0..m.triangles.len() {
+        let alone = tree.contacts(i, tree.after(i, others), surface, leanings)
+        let found = together[i]
+        assert found.crossing == alone.crossing && found.in_line == alone.in_line && found.skins == alone.skins
+        assert (found.folds, found.turned, found.flats) == (alone.folds, alone.turned, alone.flats)
+        assert (found.flat.len(), found.close.len(), found.skin.len()) == (alone.flat.len(), alone.close.len(), alone.skin.len())
+        crossing += alone.crossing
+        in_line += alone.in_line
+    }
+    assert leaves.len() > 20 && crossing > 100 && in_line > 30
+}

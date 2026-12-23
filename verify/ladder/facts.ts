@@ -1,9 +1,9 @@
 // what can be asked of a finished part, and how each question is answered from its meshes alone
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { gapBetween } from "./gap.ts";
-import { bedArea, boundsOf, hangingArea, isRound, moved, readStl, seamOf, sectionOf, sharpLength, solidOf, startsOf, thinnestWall, thinShare, volumeOf, type Solid, type Start, type Tree, type Triangles } from "./mesh.ts";
+import { bedArea, boundsOf, hangingArea, isRound, joinNear, moved, read3mf, readMesh, seamOf, sectionOf, sharpLength, solidOf, startsOf, thinnestWall, thinShare, volumeOf, type Joining, type Solid, type Start, type Tree, type Triangles } from "./mesh.ts";
 import { add, cross, dot, scale, shift, STILL, then, turn, unit, type Move, type Vec } from "./vec.ts";
 
 export type Axis = "x" | "y" | "z";
@@ -115,7 +115,12 @@ export type Target = {
 export type Outcome = { id: string; ok: boolean; wanted: string; measured: string };
 
 /** The meshes of one delivery, in the coordinates of the target */
-export type Delivery = { solids: Map<string, Solid>; printed: Map<string, Triangles> };
+export type Delivery = {
+  solids: Map<string, Solid>;
+  printed: Map<string, Triangles>;
+  /** Files with corners that were joined, because rounding had split them */
+  joined: Map<string, Joining>;
+};
 
 /**
  * What was found out about the meshes of one target so far. The versions of a part often differ in one file only, and what
@@ -136,34 +141,70 @@ export class Known {
   }
 }
 
-/** Reads one STL file, a folder of them, or a folder with a parts.json file */
+/** Reads one mesh file, a folder of them, or a folder with a parts.json file */
 export function readDelivery(target: Target, path: string, known = new Known()): Delivery {
-  const raw = new Map<string, Triangles>(), printed = new Map<string, Triangles>();
-  if (statSync(path).isFile()) {
-    if (target.files.length !== 1) throw new Error(`${target.id} needs a folder with ${target.files.map((f) => `${f}.stl`).join(", ")}`);
-    raw.set(target.files[0], readStl(path));
-  } else if (existsSync(join(path, "parts.json"))) {
-    const list = JSON.parse(readFileSync(join(path, "parts.json"), "utf8"));
-    if (list?.format !== "printable-parts" || list.version !== 1 || list.unit !== "mm" || !Array.isArray(list.parts)) throw new Error("parts.json is not a list of printable parts, version 1, in mm");
+  const raw = new Map<string, Triangles>(), printed = new Map<string, Triangles>(), joined = new Map<string, Joining>();
+  const closed = (file: string, mesh: Triangles): Triangles => {
+    const { triangles, joining } = known.about("joined", [known.same(mesh)], () => joinNear(mesh));
+    if (joining) joined.set(file, joining);
+    return triangles;
+  };
+  const list = listIn(path);
+  if (list) {
+    if (list.version !== 1 || list.unit !== "mm" || !Array.isArray(list.parts)) throw new Error("parts.json is not a list of printable parts, version 1, in mm");
     const meshes = listedMeshes(list.parts);
+    const strange = meshes.length > target.files.length ? meshes.filter((m) => !target.files.includes(m.id)) : [];
+    if (strange.length) throw new Error(`parts.json has more than the pieces that were asked for: ${strange.map((m) => `"${m.id}"`).join(", ")}`);
     for (const file of target.files) {
       // the name of an only mesh does not matter if only one is wanted
       const named = meshes.filter((m) => m.id === file), found = named.length || target.files.length > 1 || meshes.length > 1 ? named : meshes;
       if (found.length > 1) throw new Error(`parts.json has more than one mesh "${file}", in ${found.map((m) => `part "${m.part}"`).join(" and ")}`);
       if (!found.length) throw new Error(`parts.json has no part or body "${file}", only ${meshes.map((m) => `"${m.id}"`).join(", ") || "parts without a mesh"}`);
-      const [{ mesh: name, sha256, transform }] = found, mesh = readStl(join(path, name));
+      const [{ mesh: name, sha256, transform }] = found, mesh = closed(file, readMesh(join(path, name)));
       const hash = createHash("sha256").update(readFileSync(join(path, name))).digest("hex");
       if (sha256 !== hash) throw new Error(`${name} is not the file that parts.json lists, its sha256 is ${hash}`);
       raw.set(file, moved(mesh, rigid(transform, file)));
       // such a mesh lies the way it prints
       printed.set(file, mesh);
     }
-  } else {
-    for (const file of target.files) raw.set(file, readStl(join(path, `${file}.stl`)));
-  }
+  } else for (const [file, mesh] of statSync(path).isFile() ? inOneFile(target, path) : inFolder(target, path)) raw.set(file, closed(file, mesh));
   for (const [file, mesh] of raw) raw.set(file, known.same(mesh));
   for (const [file, mesh] of raw) if (!printed.has(file)) printed.set(file, known.about(`printed ${file}`, [mesh], () => moved(mesh, upright(target.up?.[file] ?? [0, 0, 1]))));
-  return { solids: new Map([...raw].map(([file, mesh]) => [file, known.about("solid", [mesh], () => solidOf(mesh))])), printed };
+  return { solids: new Map([...raw].map(([file, mesh]) => [file, known.about("solid", [mesh], () => solidOf(mesh))])), printed, joined };
+}
+
+/** The parts.json file in a folder. A file of that name with other contents says nothing about the part */
+export function listIn(path: string): any {
+  const listed = join(path, "parts.json");
+  if (statSync(path).isFile() || !existsSync(listed)) return undefined;
+  try {
+    const list = JSON.parse(readFileSync(listed, "utf8"));
+    return list?.format === "printable-parts" ? list : undefined;
+  } catch { return undefined; }
+}
+
+/** The mesh files in a folder. Those that came with the request are no answer to it */
+export const meshesIn = (target: Target, path: string): string[] => readdirSync(path).filter((name) => /^[^.].*\.(stl|3mf)$/i.test(name) && !target.given?.some((g) => g.file === name));
+const stem = (name: string) => name.replace(/\.[^.]*$/, "");
+
+/** Every piece from one file. Only a 3MF file has names for several */
+function inOneFile(target: Target, path: string): Map<string, Triangles> {
+  if (target.files.length === 1) return new Map([[target.files[0], readMesh(path)]]);
+  if (!/\.3mf$/i.test(path)) throw new Error(`${target.id} needs a folder with ${target.files.map((f) => `${f}.stl`).join(", ")}, or one 3MF file with objects of these names`);
+  return read3mf(path, target.files);
+}
+
+/** Every piece from a file of its own, or all from an only 3MF file */
+function inFolder(target: Target, path: string): Map<string, Triangles> {
+  const names = meshesIn(target, path);
+  // the name of an only file does not matter if it can hold everything
+  if (names.length === 1 && (target.files.length === 1 || /\.3mf$/i.test(names[0]))) return inOneFile(target, join(path, names[0]));
+  if (names.length > 1 && target.files.length === 1) throw new Error(`the part has one piece, but there are ${names.join(", ")}`);
+  return new Map(target.files.map((file) => {
+    const own = names.filter((name) => stem(name) === file);
+    if (own.length !== 1) throw new Error(own.length ? `both ${own.join(" and ")} could be "${file}"` : `there is no ${file}.stl or ${file}.3mf, only ${names.join(", ") || "no mesh at all"}`);
+    return [file, readMesh(join(path, own[0]))];
+  }));
 }
 
 type ListedMesh = { id: string; part: string; mesh: string; sha256: unknown; transform: unknown };
@@ -227,7 +268,9 @@ export function check(target: Target, delivery: Delivery, effort: Effort = QUICK
   // nothing else can be measured on a surface with holes
   if (open.length) return out;
   const twice = [...solids].map(([file, solid]) => ({ file, most: known.about(`doubled ${effort.lines}`, [solid], () => doubled(solid, effort.lines)) }));
-  out.push({ id: "clean", ok: twice.every((t) => t.most <= 0.02), wanted: "no overlapping or inside-out surfaces", measured: twice.map((t) => `${t.file}: ${n(t.most)} mm covered twice or inside out`).join(", ") });
+  // rounding can leave a crumb of air in a wall, but nobody asked for a hollow that cannot be seen
+  const sealed = [...solids].map(([file, { bodies }]) => ({ file, most: bodies.reduce((most, body) => Math.max(most, body.hollow), 0) })).filter((s) => s.most > 0.01);
+  out.push({ id: "clean", ok: twice.every((t) => t.most <= 0.02) && !sealed.length, wanted: "no overlapping or inside-out surfaces, and no hollow sealed inside", measured: [...twice.map((t) => `${t.file}: ${n(t.most)} mm covered twice or inside out`), ...sealed.map((s) => `${s.file}: a sealed hollow of ${n(s.most)} mm³`)].join(", ") });
   const widest = [...printed].map(([file, mesh]) => { const b = boundsOf(mesh); return { file, size: Math.max(...b.high.map((h, k) => h - b.low[k])) }; });
   out.push({ id: "fits the printer", ok: widest.every((w) => w.size <= 256), wanted: "at most 256 mm each way", measured: widest.map((w) => `${w.file}: ${n(w.size)}`).join(", ") });
 

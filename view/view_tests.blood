@@ -486,6 +486,20 @@ fn big_endian(data: [u8], from: u64) -> u64 {
     data[from].to_u64() << 24 | data[from + 1].to_u64() << 16 | data[from + 2].to_u64() << 8 | data[from + 3].to_u64()
 }
 
+test "rows of pictures become one, and a brief sheet has the two corners and the cut" {
+    let part = ball(3.0, 24)
+    let (one, two) = (sheet_of(part, [.Corner])?.with_width(1000).draw()?.picture, sheet_of(part, [.Top])?.with_width(NARROWEST).draw()?.picture)
+    let all = stacked([[one.clone()], [two.clone(), two.clone()]])
+    assert all.width() == 2 * NARROWEST && all.height() == one.height() + two.height() + 1
+    for (x, y) in [(5u64, 5u64), (500, 300), (999, one.height() - 1)] { assert all.pixel(x, y) == one.pixel(x, y) }
+    for (x, y) in [(5u64, 5u64), (450, 300), (899, two.height() - 1)] {
+        assert all.pixel(x, one.height() + y) == two.pixel(x, y) && all.pixel(NARROWEST + x, one.height() + y) == two.pixel(x, y)
+    }
+    let usual = Sheet.new("ball", [part.part("ball")?])
+    let (whole, brief) = (usual.draw()?.picture, usual.brief().draw()?.picture)
+    assert brief.width() == whole.width() && brief.height() * 3 < whole.height() * 2
+}
+
 test "the file holds the picture, and the same sheet gives the same bytes" {
     let sheet = sheet_of(ball(3.0, 24), [.Corner])?
     let (d, again) = (sheet.draw()?, sheet.draw()?)

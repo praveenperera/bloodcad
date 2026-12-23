@@ -96,14 +96,19 @@ fn Words.has_number(w: Words) -> bool {
     false
 }
 
+fn Words.no_number(w: Words, word: str) -> BadFact {
+    if word.ends_with("%") { return w.bad("`$word` is no number. A share stands only behind `within` at the end of a `volume` or `cut` line, as in: volume 48588 within 0.5%") }
+    w.bad("`$word` is no number. Write mm and degrees without a unit, and calculations without blanks, as 45-3*cos(30)")
+}
+
 /// A number, or a small calculation without blanks such as `50+24.6*cos(30)`, with angles in degrees
 fn Words.number(mut w: Words, what: str) -> Num fails { BadFact } {
     if !w.has_number() { fail w.bad("here comes $what, a number, but ${w.here()}") }
     let word = w.peek()
     let (both, from) = if word.starts_with("+-") { (true, 2u64) } else if word.starts_with("±") { (true, "±".len()) } else { (false, 0u64) }
     let sum = Sum { text: std.bytes.of_str(word[from..word.len()]), at: 0 }
-    let .Some(value) = sum.total() else { fail w.bad("`$word` is no number. Write mm and degrees without a unit, and calculations without blanks, as 45-3*cos(30)") }
-    if sum.at < sum.text.len() || !std.f64.is_finite(value) { fail w.bad("`$word` is no number. Write mm and degrees without a unit, and calculations without blanks, as 45-3*cos(30)") }
+    let .Some(value) = sum.total() else { fail w.no_number(word) }
+    if sum.at < sum.text.len() || !std.f64.is_finite(value) { fail w.no_number(word) }
     w.next += 1
     Num { value, both }
 }

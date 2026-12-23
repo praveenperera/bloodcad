@@ -101,6 +101,21 @@ const transform = (text?: string) => {
   return values;
 };
 
+/** Takes the prefix from tags of the core namespace, which a file may choose. A name of another namespace keeps or gets one */
+function coreName(model: Record<string, string>): (name: string) => string {
+  const own = Object.keys(model).filter((key) => /^xmlns(:|$)/.test(key) && model[key] === "http://schemas.microsoft.com/3dmanufacturing/core/2015/02").map((key) => key.slice("xmlns:".length));
+  // a file that names no namespace can only mean this one
+  if (own.length === 0) return (name) => name;
+  return (name) => {
+    const [local, prefix = ""] = name.split(":").reverse();
+    return own.includes(prefix) ? local : `${prefix}:${local}`;
+  };
+}
+
+/** Extensions that a file may require, as they change no shape: materials, sets of triangles, and links to other models, which are refused where they are used */
+const HARMLESS = ["http://schemas.microsoft.com/3dmanufacturing/material/2015/02", "http://schemas.microsoft.com/3dmanufacturing/trianglesets/2021/07", "http://schemas.microsoft.com/3dmanufacturing/production/2015/06"];
+/** What extensions of 3MF add to the shape of an object */
+const SHAPES = ["beamlattice", "booleanshape", "displacementmesh", "levelset"];
 /**
  * Reads a 3MF file. Positions are rounded to single precision, as in slicers. Entries without a content type and colors that are not
  * base materials are refused unless `lenient`
@@ -120,9 +135,21 @@ export function parse3mf(data: Buffer, path: string, lenient = false): ThreeMf {
   if (untyped.length && !lenient) throw new Error(`${untyped[0]} has no content type`);
   const result: ThreeMf = { names: [...entries.keys()], parts: text, metadata: new Map(), materials: new Map(), objects: new Map(), items: [], untyped };
   let object: ThreeMfObject | undefined, list: Material[] | undefined;
-  for (const { name, attributes: a, open, text } of tags(model)) {
+  const all = tags(model), core = coreName(all[0]?.attributes ?? {});
+  for (const { name: written, attributes: a, open, text } of all) {
     if (!open) continue;
-    if (name === "model") result.unit = a.unit;
+    const name = core(written);
+    // to pass over a shape would be to measure another model
+    const shape = name.replace(/^.*:/, "");
+    if (SHAPES.includes(shape)) throw new Error(`${path} has a ${shape}, which is not read`);
+    if ((name === "component" || name === "item") && Object.keys(a).some((key) => /(^|:)path$/.test(key))) throw new Error(`${path} takes object ${a.objectid} from another model in the file, which is not read`);
+    if (name === "model") {
+      result.unit = a.unit;
+      for (const prefix of (a.requiredextensions ?? "").split(/\s+/).filter(Boolean)) {
+        const extension = a[`xmlns:${prefix}`] ?? prefix;
+        if (!HARMLESS.includes(extension)) throw new Error(`${path} requires the extension ${extension}, which is not read`);
+      }
+    }
     if (name === "metadata") result.metadata.set(a.name, text);
     if (name === "basematerials" || name === "object") {
       if (result.objects.has(a.id) || result.materials.has(a.id)) throw new Error(`number ${a.id} is there twice`);

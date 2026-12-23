@@ -149,16 +149,17 @@ fn Report.troubles(r: Report) -> str {
 /// Checks a file with all processor cores
 pub fn Mesh.report(m: Mesh) -> Report needs { std.tasks.Tasks } {
     let tree = Tree.new(m.triangles)
-    let numbers = Vec.from_fn<u64>(m.triangles.len()) { i => i }
     let surface = m.surfaces()
-    m.summary(surface, std.tasks.par_map(numbers, { i => tree.contacts(i, surface) }))
+    let leanings = [t.leaning() for t in m.triangles]
+    m.summary(surface, tree.in_order(std.tasks.par_map(tree.leaves(), { at => tree.contacts_of_leaf(at, surface, leanings) })))
 }
 
 /// Checks a file on the calling thread, for callers that already check many files at once
 pub fn Mesh.report_here(m: Mesh) -> Report {
     let tree = Tree.new(m.triangles)
     let surface = m.surfaces()
-    m.summary(surface, Vec.from_fn<Contacts>(m.triangles.len()) { i => tree.contacts(i, surface) })
+    let leanings = [t.leaning() for t in m.triangles]
+    m.summary(surface, tree.in_order([tree.contacts_of_leaf(at, surface, leanings) for at in tree.leaves()]))
 }
 
 /// For each triangle one that stands for all that it is connected with over edges

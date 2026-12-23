@@ -6,7 +6,7 @@ const ELSEWHERE = ["docs/joints.md", "docs/parity.md"];
 const PAGES = ["README.md", ...readdirSync("docs").filter(name => name.endsWith(".md")).map(name => `docs/${name}`)].filter(path => !ELSEWHERE.includes(path));
 const TESTS = "verify/docs";
 // complete programs of the guides
-// (scripts/test-guide.sh builds the one in agents.md, by doing what the page says)
+// (scripts/test-guide.sh builds the one in start.md, with the test from working.md, by doing what the pages say)
 const PROGRAMS = ["models/starter/main.blood", "models/nameplate/main.blood", "models/crank/main.blood", "models/sensorbox/main.blood", "print/example/main.blood"];
 
 /** The lines that count: how far an example is indented and its blank lines do not */
@@ -57,7 +57,7 @@ if (import.meta.main) {
   const problems: string[] = [];
   for (const path of PAGES) {
     const text = readFileSync(path, "utf8");
-    const page = path === "docs/agents.md" ? withoutProgram(text) : text;
+    const page = ["docs/start.md", "docs/working.md"].includes(path) ? withoutProgram(text) : text;
     shown += examplesOf(page).length;
     problems.push(...missing(page, files).map(line => `${path}:${line}: no file builds this example. Put it into a test in ${TESTS}`));
   }

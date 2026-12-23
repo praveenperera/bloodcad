@@ -28,6 +28,9 @@ moves automatically in three cases:
 Flat pieces of a broken mesh may leave nothing to slice, omitting this view.
 The sheet is 1500 pixels wide so small labels stay readable.
 
+A model with `kit` gets its pictures from `export`: `pictures/overview.png` has all parts in one, each from above, from below and
+cut open, and [models.md](models.md) names the others.
+
 ## Reading a sheet
 
 - The heading lists the size, min and max coordinates, volume, and

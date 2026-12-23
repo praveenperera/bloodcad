@@ -41,7 +41,7 @@ millimeter. Measure a drill bit or metal rod between 3 and 8 mm thick with a cal
 ./bloodcad.sh calibrate rod=4.98
 ```
 
-That works in a folder of your own designs, which [agents.md](agents.md#start) sets up. In a clone of this repository:
+That works in a folder of your own designs, which [start.md](start.md#start) sets up. In a clone of this repository:
 
 ```sh
 . scripts/env.sh

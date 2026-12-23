@@ -106,7 +106,7 @@ back.
 The example at the top shows `print_in_place_hinge`. Copy the one you need, change its
 dimensions, and keep its `check`. Your own parts must overlap a half in its print orientation.
 
-`pin_hinge`:
+### `pin_hinge`
 
 ```blood
 /// A cabinet door on a piece of 3 mm wire, or on the pin that comes as `extra`
@@ -119,7 +119,7 @@ fn cabinet() -> cad.Joint fails { cad.ShapeError, cad.JointError, cad.MotionErro
 }
 ```
 
-`flat_hinge`:
+### `flat_hinge`
 
 ```blood
 /// The arm of a lamp with a joint in its middle, printed flat and in one piece
@@ -142,7 +142,7 @@ the error `NoHold` says that the range is too wide, or the `grip` too small. For
 move the halves of each hinge to its axis and join those that belong to one bar, as `lock_clamp` in
 `models/ladder/level7.blood` does. Then check all bars together with a `Motion`.
 
-`snap_fit`:
+### `snap_fit`
 
 ```blood
 /// A battery door that snaps shut. 0.02 is the strain that the data sheet of the filament allows
@@ -157,7 +157,7 @@ fn battery_door() -> cad.Joint fails { cad.ShapeError, cad.JointError, cad.Motio
 }
 ```
 
-`snap_tongue`:
+### `snap_tongue`
 
 ```blood
 /// A box of 60 x 40 x 25 mm that is open below, and a bottom plate that clicks into it with two tongues
@@ -177,7 +177,7 @@ fn click_box() -> (cad.Solid, cad.Solid) fails { cad.ShapeError, cad.JointError,
 }
 ```
 
-`snap_ring`:
+### `snap_ring`
 
 ```blood
 /// A cap that snaps onto a tube and turns there
@@ -188,7 +188,7 @@ fn cap() -> cad.Joint fails { cad.ShapeError, cad.JointError, cad.MotionError, c
 }
 ```
 
-`dovetail`:
+### `dovetail`
 
 ```blood
 /// A holder that slides onto a wall plate, and comes off to one side
@@ -203,7 +203,7 @@ fn wall_mount() -> cad.Joint fails { cad.ShapeError, cad.JointError, cad.MotionE
 }
 ```
 
-`bolt_latch`:
+### `bolt_latch`
 
 ```blood
 /// A door with a bolt that slides 8 mm into its keeper, the `extra`
@@ -216,7 +216,7 @@ fn bolted_door() -> cad.Joint fails { cad.ShapeError, cad.JointError, cad.Motion
 }
 ```
 
-`ball_joint`:
+### `ball_joint`
 
 ```blood
 /// A lamp head that swings in every direction
@@ -230,7 +230,7 @@ fn lamp() -> cad.Joint fails { cad.ShapeError, cad.JointError, cad.MotionError, 
 }
 ```
 
-`bayonet`:
+### `bayonet`
 
 ```blood
 /// A lid that locks with a short turn
@@ -241,7 +241,7 @@ fn jar() -> cad.Joint fails { cad.ShapeError, cad.JointError, cad.MotionError, c
 }
 ```
 
-`insert_pocket`:
+### `insert_pocket`
 
 ```blood
 /// A block of 20 x 20 x 12 mm for an M3 insert. Diameter, length and hole come from the maker of the insert
@@ -255,7 +255,7 @@ fn insert_block() -> cad.Solid fails { cad.ShapeError, cad.JointError, cad.Motio
 }
 ```
 
-`nut_pocket`:
+### `nut_pocket`
 
 ```blood
 /// A block with a slot for an M4 nut, and a level hole for its screw
@@ -286,7 +286,7 @@ fn nut_foot() -> cad.Solid fails { cad.ShapeError, cad.JointError, cad.MotionErr
 }
 ```
 
-`bearing_seat`:
+### `bearing_seat`
 
 ```blood
 /// A plate with a seat for a skateboard bearing
@@ -299,7 +299,7 @@ fn wheel_mount() -> cad.Solid fails { cad.ShapeError, cad.JointError, cad.Motion
 }
 ```
 
-`split_bearing_seat`:
+### `split_bearing_seat`
 
 ```blood
 /// Half of a housing around a skateboard bearing. Print it twice, turn one over and screw it onto the other
@@ -315,7 +315,7 @@ fn axle_half() -> cad.Solid fails { cad.ShapeError, cad.JointError, cad.MotionEr
 }
 ```
 
-`screw_lid`:
+### `screw_lid`
 
 ```blood
 /// The neck of a small bottle, and its lid. A `check` takes seconds here, so call it once your sizes are final
@@ -371,6 +371,7 @@ For a flat cut through a thick part, with pins, see `design.split` in [models.md
 - Only glue or screws hold the pieces of `split_lap` together
 - A `snap_tongue` prints upright, with its layers across it, and breaks more easily than a `snap_fit` that lies on its side.
   Give it less strain than the data sheet allows
+- No joint here is a latch for a hinged lid that is opened often. On a lid that prints flat, a `snap_tongue` stands up, with its layers across the bend
 - Nothing constrains a `snap_fit` along its width; use two, or add a guide
 - Only friction keeps a `bolt_latch` closed, or a `bayonet` or `screw_lid` locked
 - `screw_lid` chooses its own thread profile and lid dimensions. When a request specifies them, build both

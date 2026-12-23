@@ -1,5 +1,5 @@
 #!/bin/sh
-# follows docs/agents.md, docs/recipes.md and docs/facts.md in a copy of the repository: runs their commands in order, builds
+# follows docs/start.md, docs/working.md, docs/recipes.md and docs/facts.md in a copy of the repository: runs their commands in order, builds
 # the program that they make, and compares the output that they show. The other examples are in verify/docs
 set -eu
 cd "$(dirname "$0")/.."
@@ -58,7 +58,7 @@ awk -v work="$work" '
   kind == "sh" || kind == "file" { print line }
   kind == "output" { print line > (work "/output") }
   END { exit failed }
-' docs/agents.md docs/recipes.md docs/facts.md > "$work/guide.sh"
+' docs/start.md docs/working.md docs/recipes.md docs/facts.md > "$work/guide.sh"
 
 # a program that runs away stops before it takes the memory of the whole machine
 ( cd "$work/run"; ulimit -v 16000000; PATH="$work/bin:$PATH" timeout 1800 sh -eu "$work/guide.sh" ) > "$work/log" 2>&1 ||
@@ -92,4 +92,4 @@ while read -r line; do grep -qxF -- "$line" "$guide" || { echo "FAIL docs/facts.
 sed -n '/^| Line /,/^## Tolerances/p' "$guide" | grep '^|' | grep -vxFf kinds && { echo "FAIL docs/facts.md explains facts that check does not know"; exit 1; }
 if bloodcad/build/check nofile.stl 2> refused; then echo "FAIL took a file that is not there"; exit 1; fi
 grep -qx 'check: cannot read nofile.stl' refused
-echo "ok: docs/agents.md, docs/recipes.md and docs/facts.md work from the first command to the last"
+echo "ok: docs/start.md, docs/working.md, docs/recipes.md and docs/facts.md work from the first command to the last"

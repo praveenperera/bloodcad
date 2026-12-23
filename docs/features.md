@@ -38,6 +38,15 @@ part can switch it off. Negative sizes and sizes too small to show are refused.
 - Where three or more chosen edges meet, a spherical patch or flat joins them, even
   when a wall there is curved. If one of them is an inner edge, or the only outer one,
   it is applied first, so steps, posts, and pockets can round all their edges at once
+- Where two inner and two outer edges meet, as between two crossed bars, a smooth patch
+  joins the rounds. It needs flat faces around the corner, and it is for fillets only
+- `fillet_each` takes a radius for each group of edges and rounds them all at once, as
+  shown below. Where three edges of different sizes meet, a smooth patch joins them too.
+  Where two meet beside a sharp edge, their fillets cross in a line, also around the
+  outer corner of a post
+- `fillet_room` tells how large a radius can be. When a fillet fails with `TooLarge`, call it
+  with the same edges, as shown below. It gives the largest radius that works and a point
+  on the edge, or in the corner, that is in the way
 - Two curved edges that meet in a sharp corner, like the rim of half a disc, keep that
   corner between their fillets
 - `fillet_varying` varies the radius linearly between stops along an edge. A closed
@@ -45,13 +54,43 @@ part can switch it off. Negative sizes and sizes too small to show are refused.
 - `chamfer` takes one distance, two distances, or a distance and an angle. The last two need
   a reference face
 
-Refused: a fillet that does not fit on its faces, or has a second wall or part
-within 0.1 mm behind them (`TooLarge`); corners with different sizes, and
-corners with two inner and two outer edges (`BadEdge`). There is no setback at corners.
-A fillet is also `TooLarge` in the narrow side of a crotch, where a ball of that size
-would cut back into its own fillet. On a 24 mm pipe with an 18 mm arm leaning
-45 degrees, 5 mm fits and 7 mm does not. In a still narrower crotch, a large fillet can
-fail with `TooLarge` although the ball fits, and a smaller one works.
+```blood
+fn soft_post() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
+    let part = cad.union(cad.box(30.0, 30.0, 8.0)?, cad.box(12.0, 12.0, 20.0, .Corner(cad.v3(9.0, 9.0, 0.0)))?)?
+    let foot = part.edges_at([cad.v3(15.0, 9.0, 8.0), cad.v3(15.0, 21.0, 8.0), cad.v3(9.0, 15.0, 8.0), cad.v3(21.0, 15.0, 8.0)])?
+    let upright = part.edges_at([cad.v3(9.0, 9.0, 14.0), cad.v3(21.0, 9.0, 14.0), cad.v3(9.0, 21.0, 14.0), cad.v3(21.0, 21.0, 14.0)])?
+    cad.fillet_each(part, [cad.EdgeRound { edges: foot, radius: 2.5 }, cad.EdgeRound { edges: upright, radius: 1.0 }])?
+}
+```
+
+```blood
+/// Rounds an edge with 8 mm, or with as much as fits
+fn round_lid() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
+    let part = cad.box(40.0, 30.0, 5.0)?
+    let edge = part.edges_at([cad.v3(20.0, 0.0, 5.0)])?
+    match cad.fillet_room(part, edge, 8.0)? {
+        .Enough => cad.fillet(part, edge, 8.0)?
+        // the side is 5 mm high, so `radius` is just below 5 and `at` lies on the edge
+        .Limited { radius, at: _ } => cad.fillet(part, edge, radius)?
+    }
+}
+```
+
+Refused: fillets of different sizes around the outer corner between a curved wall and a
+flat one that meet at another angle than 90 degrees (`BadEdge`); a fillet that does not
+fit on its faces, or has a second wall or part within 0.1 mm behind them (`TooLarge`); two
+radii on one edge, also if one is 0, which includes a rim that goes on smoothly around its
+bends (`BadEdge`); and a chamfer at a corner with two inner and two outer edges
+(`BadEdge`). Where very different sizes meet between inner and outer edges, as at the foot
+of a post, a fillet can fail with `TooLarge` although it would fit. More similar sizes
+work. There is no setback at corners. A fillet is also `TooLarge` in the narrow side of a
+crotch, where a ball of that size would cut back into its own fillet. On a 24 mm pipe with
+an 18 mm arm leaning 45 degrees, 5 mm fits and 7 mm does not. In a still narrower crotch,
+a large fillet can fail with `TooLarge` although the ball fits, and a smaller one works.
+
+On an inner edge between two solids that you joined yourself, [blend](fields.md#smooth-joins)
+may still work where the fillet is `TooLarge`. Call it with the two solids instead of
+`union`. It does not help on outer edges, or on edges within a single solid.
 
 ## Walls
 
@@ -88,6 +127,8 @@ Where no exact wall works, `any_shell`, `any_hollow`, `any_shell_around`, and
 
 ## Sweeps
 
+### Twist, taper and slant
+
 - `extrude_shaped` twists, tapers, and scales up and down from the sketch.
   `Sheet.extrude_shaped` does the same on any plane, around its origin.
   [Sheets](drawings.md) extrude along any direction and revolve around any axis in their plane.
@@ -101,6 +142,8 @@ fn blade() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
     cad.extrude_shaped(bar, 15.0, .{ back: 5.0, twist: 45.0 })?
 }
 ```
+
+### Up to a surface
 
 - `Sheet.extrude_to` goes up to the next surface of a solid, whatever its shape and height there. It ends 0.2 mm inside, so
   that `union` makes one piece. A negative `into` leaves a gap, for a part of its own. That gap is measured along the way, so it is narrower beside
@@ -116,6 +159,8 @@ fn domed_cap() -> cad.Solid fails { cad.ShapeError, cad.DrawingError, cad.Featur
     cad.union(cap, posts.on(cad.Plane.named(.Xy, 4.0)?).extrude_to(cap)?)?
 }
 ```
+
+### Lofts
 
 - `loft` joins outlines with the same edges at different heights. That is the short way to a block with slanted sides:
 
@@ -190,6 +235,8 @@ that overshoot the drawings by more than `bulge` (0.1 mm by default) are refused
   [a spring with an upright wire](#springs)
   For guide curves or controlled tangent directions leaving an outline, use
   [`FreeSurface.loft`](freeform.md#lofts-with-guides)
+### Along a path
+
 - `sweep` follows a `Wire` of lines, arcs, curves, or a helix. Sharp path corners are mitered; for rounded
   bends, `Wire.bent` takes corner points and a bend radius. The outline's origin
   lies on the path, and the outline is always square to it, so it leans where the path climbs.
@@ -215,6 +262,8 @@ fn handle() -> cad.Solid fails { cad.ShapeError, cad.DrawingError, cad.FeatureEr
     cad.sweep(bar, way, .{ up: cad.Y_AXIS })?
 }
 ```
+
+### From one outline to the next along a path
 
 - `sweep_between` goes from one outline to the next, each `at` its share of the path. `.Straight` changes evenly with the
   distance along the path and leaves an edge at every stop, and `.Eased` starts and ends slowly there. Corners are joined as in
@@ -254,6 +303,8 @@ fn bottle() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
     cad.sweep(outline, cad.Wire.line(cad.ORIGIN, cad.v3(0.0, 0.0, 80.0))?, .{ up: cad.Y_AXIS, size: .Guides(guides), wall: .Inside(1.6) })?
 }
 ```
+
+### What a sweep refuses, and the foot of a duct
 
 To round the foot of a duct on a plate, join both with the passage open and `fillet` the edge between them.
 Where a wide oval leaves no room for the ball, [`blend`](fields.md#smooth-joins) the duct and the plate instead.
@@ -540,8 +591,9 @@ fn plate() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
 
 Curves become facets within the tolerance, 0.01 mm and 8 degrees per step by default.
 `cad.Tolerance.new(0.002, 4.0)?` is finer. The first value may be 0.00002 to 10 mm and the second 0.1 to 90 degrees;
-values outside those ranges fail with `BadTolerance`. Nearly every call that creates a curve takes a tolerance as its last
-argument or in its options, so pass the same one to every step. Files get a few times larger.
+values outside those ranges fail with `BadTolerance`. Calls that make a solid with curves take a tolerance as their last
+argument or in their options, so pass the same one to every step. Outlines take none, as in `Loop.circle` and `Loop.rounded_rectangle`:
+their curves are exact, and `extrude` or `revolve` makes the facets. Files get a few times larger.
 
 **For an exact dimension**, use a finer tolerance and keep the nominal sizes unchanged. **For a wall that must not drop
 below a minimum**, add 0.02 mm and verify it with `thinnest_wall`. That changes the size, so use it only there.
@@ -585,5 +637,5 @@ fn pipe_tee() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
 }
 ```
 
-`verify/` compares 60 of these cases with brepjs. `stress/features_tests.blood` runs them
+`verify/` compares 67 of these cases with brepjs. `stress/features_tests.blood` runs them
 on parts from 1 to 400 mm with walls down to 0.4 mm and reads every result with `check`.

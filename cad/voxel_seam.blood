@@ -1,0 +1,443 @@
+namespace cad
+
+// The filling of a blend lies close to both solids, and that is a small part of the box around them. So only the
+// places near both are sampled, as runs along x. Whatever looks farther out measures that place alone
+
+/// Blocks with this many samples along each side are taken or left out as a whole
+const SEAM_BLOCK: u64 = 4
+/// Most samples in the box around a seam. Its blocks take 67 MB then
+const MOST_AROUND_SEAM: f64 = 4_294_967_296.0
+/// A block with more facets than this around it looks for the nearest one of each place in the tree
+const FEW_FACETS: u64 = 32
+/// Most rows of samples in the box around a seam
+const MOST_SEAM_ROWS: u64 = 16_777_216
+
+/// Samples `from..to` of one row. Number `first` of all that count is the one at `from`
+@derive(Copy) struct SeamRun { y: u64, z: u64, from: u64, to: u64, first: u64 }
+
+/// The places of a grid that are near two surfaces. Row `r` has `runs[starts[r]..starts[r + 1]]`, in rising order
+///
+/// `blocks` are the first places of all blocks that count, and `is_near` tells for every block whether it does
+struct SeamGrid { grid: VoxelGrid, blocks: Vec<(u64, u64, u64)>, is_near: Vec<bool>, runs: Vec<SeamRun>, starts: Vec<u64>, count: u64 }
+
+/// The signed distance to one of the solids, with a value for every place of a `SeamGrid`
+struct SeamSide { solid: Solid, facets: Facets, values: Vec<f32> }
+
+/// Finds the places that are at most `reach` outside of both solids and `root` below the surface of `whole`, and some
+/// around them. `whole` is both solids joined, so a face that they share does not count as surface. All three sets of
+/// facets have to be `weighed`
+fn VoxelGrid.near_both(g: VoxelGrid, p: Facets, q: Facets, whole: Facets, reach: f64, root: f64) -> SeamGrid fails { ImplicitError } {
+    if g.y * g.z > MOST_SEAM_ROWS { fail .TooManySamples }
+    let (a, b, c) = ((g.x + SEAM_BLOCK - 1) / SEAM_BLOCK, (g.y + SEAM_BLOCK - 1) / SEAM_BLOCK, (g.z + SEAM_BLOCK - 1) / SEAM_BLOCK)
+    let is_near: Vec<bool> = Vec.filled(a * b * c, false)
+    let widest: u64 = 1
+    while widest < a || widest < b || widest < c { widest *= 2 }
+    // cubes of blocks, halved until each is a single block or too far away
+    let work: Vec<(u64, u64, u64, u64)> = [(0, 0, 0, widest)]
+    let blocks: Vec<(u64, u64, u64)> = []
+    let nodes: Vec<(f64, u64)> = []
+    let stack: Vec<u64> = []
+    while work.try_pop() is .Some(cube) {
+        let (x, y, z, wide) = cube
+        if x >= a || y >= b || z >= c { continue }
+        let half = 0.5 * ((wide * SEAM_BLOCK).to_f64() - 1.0)
+        let center = g.first.plus(v3((x * SEAM_BLOCK).to_f64() + half, (y * SEAM_BLOCK).to_f64() + half, (z * SEAM_BLOCK).to_f64() + half).times(g.cell))
+        let around = half * g.cell * std.f64.sqrt(3.0)
+        let far = reach + around
+        if p.nearest2(center, far * far, mut nodes) >= far * far || q.nearest2(center, far * far, mut nodes) >= far * far { continue }
+        let deep = root + around
+        if whole.nearest2(center, deep * deep, mut nodes) >= deep * deep && whole.winding(center, mut stack) > 0.5 { continue }
+        if wide == 1 {
+            is_near[(z * b + y) * a + x] = true
+            blocks.push((x * SEAM_BLOCK, y * SEAM_BLOCK, z * SEAM_BLOCK))
+            continue
+        }
+        let next = wide / 2
+        for k in 0..8u64 { work.push((x + (k & 1) * next, y + (k >> 1 & 1) * next, z + (k >> 2) * next, next)) }
+    }
+    let out = SeamGrid { grid: g, blocks, is_near, runs: [], starts: [0], count: 0 }
+    for z in 0..g.z { for y in 0..g.y {
+        let row = (z / SEAM_BLOCK * b + y / SEAM_BLOCK) * a
+        let x: u64 = 0
+        while x < a {
+            if !out.is_near[row + x] { x += 1; continue }
+            let from = x * SEAM_BLOCK
+            while x < a && out.is_near[row + x] { x += 1 }
+            let to = std.num.min(x * SEAM_BLOCK, g.x)
+            out.runs.push(SeamRun { y, z, from, to, first: out.count })
+            out.count += to - from
+        }
+        if out.count > MOST_SAMPLES { fail .TooManySamples }
+        out.starts.push(out.runs.len())
+    } }
+    out
+}
+
+/// The run that holds a place
+@inline fn SeamGrid.run_at(s: SeamGrid, x: u64, y: u64, z: u64) -> Option<SeamRun> {
+    let row = z * s.grid.y + y
+    for i in s.starts[row]..s.starts[row + 1] {
+        if x < s.runs[i].to { return if x >= s.runs[i].from { .Some(s.runs[i]) } else { .None } }
+    }
+    .None
+}
+
+/// The number of a place, or `None` if it is not near the seam
+@inline fn SeamGrid.number(s: SeamGrid, x: u64, y: u64, z: u64) -> Option<u64> {
+    let .Some(run) = s.run_at(x, y, z) else { return .None }
+    .Some(run.first + x - run.from)
+}
+
+/// The place with this number
+fn SeamGrid.numbered(s: SeamGrid, number: u64) -> (u64, u64, u64) {
+    let (low, high): (u64, u64) = (0, s.runs.len())
+    while high - low > 1 {
+        let half = (low + high) / 2
+        if s.runs[half].first <= number { low = half } else { high = half }
+    }
+    let run = s.runs[low]
+    (run.from + number - run.first, run.y, run.z)
+}
+
+/// Puts what was worked out for each run into one list
+fn joined_runs<T: Copy>(parts: [Vec<T>], count: u64) -> Vec<T> {
+    let out: Vec<T> = Vec.with_capacity<T>(count)
+    for part in parts { for x in part { out.push(x.clone()) } }
+    out
+}
+
+/// Measures the distance to a solid at every place near the seam
+fn SeamGrid.side(s: SeamGrid, solid: Solid, move facets: Facets) -> SeamSide needs { std.tasks.Tasks } {
+    let g = s.grid
+    let rows = facets.hits_along(g, 0)
+    let parts = std.tasks.par_map(s.blocks, { block => s.block_distances(solid, facets, rows, block) })
+    let values: Vec<f32> = Vec.filled(s.count, 0.0f32)
+    for i in 0..parts.len() {
+        let (x, y, z) = s.blocks[i]
+        let k: u64 = 0
+        while k < parts[i].len() {
+            let row = k / SEAM_BLOCK
+            // a block at the end of the grid has places beyond it
+            if y + row % SEAM_BLOCK < g.y && z + row / SEAM_BLOCK < g.z {
+                let first = s.number(x, y + row % SEAM_BLOCK, z + row / SEAM_BLOCK) ?? 0
+                for j in 0..std.num.min(SEAM_BLOCK, g.x - x) { values[first + j] = parts[i][k + j] }
+            }
+            k += SEAM_BLOCK
+        }
+    }
+    SeamSide { solid: solid.clone(), facets, values }
+}
+
+/// The distances at the places of a block, row after row. `rows` are the hits along x
+fn SeamGrid.block_distances(s: SeamGrid, solid: Solid, facets: Facets, rows: FacetHits, block: (u64, u64, u64)) -> Vec<f32> {
+    let g = s.grid
+    let out: Vec<f32> = Vec.with_capacity<f32>(SEAM_BLOCK * SEAM_BLOCK * SEAM_BLOCK)
+    let nodes: Vec<(f64, u64)> = []
+    let half = 0.5 * (SEAM_BLOCK - 1).to_f64() * g.cell
+    let center = g.place(block.0, block.1, block.2).plus(v3(half, half, half))
+    // the nearest facet of each place is at most a diagonal of the block farther from its center than the nearest of all
+    let far = facets.nearest2(center, std.f64.INFINITY, mut nodes).sqrt() * (1.0 + 1e-9) + 2.0 * half * std.f64.sqrt(3.0) * (1.0 + 1e-9)
+    let stack: Vec<u64> = []
+    let near: Vec<u64> = []
+    let is_few = facets.collect_near(center, far * far, FEW_FACETS, mut stack, mut near)
+    for z in block.2..(block.2 + SEAM_BLOCK) { for y in block.1..(block.1 + SEAM_BLOCK) {
+        let row = z * g.y + y
+        let (k, end): (u64, u64) = if y < g.y && z < g.z { (rows.first[row], rows.first[row + 1]) } else { (0, 0) }
+        let total: i64 = 0
+        for h in rows.hits[k..end] { total += if h.enters { 1 } else { -1 } }
+        let depth: i64 = 0
+        let last = 2.0 * far
+        for x in block.0..(block.0 + SEAM_BLOCK) {
+            let p = g.place(x, y, z)
+            let gap2 = std.f64.INFINITY
+            if is_few { for t in near { gap2 = gap2.min(facet_gap2(p, facets.triangles[t])) } }
+            else {
+                // one step along the row can add no more than its length
+                let most = (last + g.cell) * 1.000001
+                gap2 = facets.nearest2(p, most * most, mut nodes)
+                last = gap2.sqrt()
+            }
+            while k < end && rows.hits[k].at < p.x {
+                depth += if rows.hits[k].enters { 1 } else { -1 }
+                k += 1
+            }
+            // a line that comes out of the solid as often as it goes in was counted without a slip
+            let inside = if total == 0 { depth > 0 } else { solid.winding_at(p) > 0.5 }
+            out.push(if inside { -gap2.sqrt().to_f32() } else { gap2.sqrt().to_f32() })
+        }
+    } }
+    out
+}
+
+/// The distance at a place of the grid. One that is not near the seam is measured now
+fn SeamGrid.at(s: SeamGrid, of: SeamSide, x: u64, y: u64, z: u64) -> f64 {
+    if s.number(x, y, z) is .Some(i) { return of.values[i].to_f64() }
+    let p = s.grid.place(x, y, z)
+    let nodes: Vec<(f64, u64)> = []
+    let gap = of.facets.nearest2(p, std.f64.INFINITY, mut nodes).sqrt().to_f32().to_f64()
+    let stack: Vec<u64> = []
+    if of.facets.winding(p, mut stack) > 0.5 { -gap } else { gap }
+}
+
+/// The direction in which the distance to a solid grows fastest at a place of the grid, which must not be on its rim
+fn SeamGrid.slope_at(s: SeamGrid, of: SeamSide, x: u64, y: u64, z: u64) -> V3 {
+    let way = v3(s.at(of, x + 1, y, z) - s.at(of, x - 1, y, z), s.at(of, x, y + 1, z) - s.at(of, x, y - 1, z), s.at(of, x, y, z + 1) - s.at(of, x, y, z - 1))
+    if way.len() > 0.0 { way.unit() } else { way }
+}
+
+/// The distance to a solid between the samples around a place, and the direction in which it grows fastest
+///
+/// The slope is measured over two cells. Between samples that is the same as the mix of their own slopes
+fn SeamGrid.look(s: SeamGrid, of: SeamSide, p: V3) -> (f64, V3) {
+    let g = s.grid
+    let q = p.minus(g.first).times(1.0 / g.cell)
+    let (x, y, z) = (within_row(q.x, g.x), within_row(q.y, g.y), within_row(q.z, g.z))
+    let (i, j, k) = (x.to_u64(), y.to_u64(), z.to_u64())
+    if i == 0 || j == 0 || k == 0 || i + 2 >= g.x || j + 2 >= g.y || k + 2 >= g.z { return (s.between(of, p), ORIGIN) }
+    let (u, v, w) = (x - i.to_f64(), y - j.to_f64(), z - k.to_f64())
+    // the samples around the cell, four along each direction
+    let near: [f64; 64] = [0.0f64; 64]
+    for row in 0..16u64 {
+        let (back, up) = (row & 3, row >> 2)
+        // the ones at the edges of this block have no part in it
+        if (back == 0 || back == 3) && (up == 0 || up == 3) { continue }
+        let (b, c) = (j + back - 1, k + up - 1)
+        match s.run_at(i - 1, b, c) {
+            .Some(run) if i + 2 < run.to => {
+                let n = run.first + i - 1 - run.from
+                for d in 0..4u64 { near[4 * row + d] = of.values[n + d].to_f64() }
+            }
+            _ => { for d in 0..4u64 { near[4 * row + d] = s.at(of, i + d - 1, b, c) } }
+        }
+    }
+    let (sum, way) = (0.0f64, ORIGIN)
+    for corner in 0..8u64 {
+        let (right, back, up) = (corner & 1, corner >> 1 & 1, corner >> 2)
+        let share = if right == 1 { u } else { 1.0 - u } * if back == 1 { v } else { 1.0 - v } * if up == 1 { w } else { 1.0 - w }
+        let n = 16 * (up + 1) + 4 * (back + 1) + right + 1
+        sum += share * near[n]
+        way = way.plus(v3(near[n + 1] - near[n - 1], near[n + 4] - near[n - 4], near[n + 16] - near[n - 16]).times(share))
+    }
+    (sum, if way.len() > 0.0 { way.unit() } else { way })
+}
+
+/// The distance at a place from the eight samples around it. Places beyond the grid count as on its rim
+fn SeamGrid.between(s: SeamGrid, of: SeamSide, p: V3) -> f64 {
+    let g = s.grid
+    let q = p.minus(g.first).times(1.0 / g.cell)
+    let (x, y, z) = (within_row(q.x, g.x), within_row(q.y, g.y), within_row(q.z, g.z))
+    let (i, j, k) = (x.to_u64(), y.to_u64(), z.to_u64())
+    let (u, v, w) = (x - i.to_f64(), y - j.to_f64(), z - k.to_f64())
+    let sum = 0.0
+    for row in 0..4u64 {
+        let (back, up) = (row & 1, row >> 1)
+        let (a, b) = match s.run_at(i, j + back, k + up) {
+            .Some(run) if i + 1 < run.to => {
+                let n = run.first + i - run.from
+                (of.values[n].to_f64(), of.values[n + 1].to_f64())
+            }
+            _ => (s.at(of, i, j + back, k + up), s.at(of, i + 1, j + back, k + up))
+        }
+        let share = if back == 1 { v } else { 1.0 - v } * if up == 1 { w } else { 1.0 - w }
+        sum += share * ((1.0 - u) * a + u * b)
+    }
+    sum
+}
+
+/// A place along a row of samples that has a sample on both sides
+@inline fn within_row(x: f64, samples: u64) -> f64 { std.f64.clamp(x, 0.0, (samples - 1).to_f64() - 1e-9) }
+
+/// The number of the nearest place where a ball of `radius` fits for every place, or `NO_BALL` where none is
+/// within `most` cells along each direction. The rim of the grid does not count
+fn SeamGrid.nearest_ball(s: SeamGrid, to_p: SeamSide, to_q: SeamSide, radius: f64, most: u64) -> Vec<u32>
+needs { std.tasks.Tasks } {
+    let g = s.grid
+    // the squared distance to the nearest one so far, and its number
+    let found: Vec<(u32, u32)> = Vec.filled(s.count, (NO_BALL, NO_BALL))
+    for run in s.runs {
+        if run.y == 0 || run.z == 0 || run.y + 1 == g.y || run.z + 1 == g.z { continue }
+        for x in std.num.max(run.from, 1)..std.num.min(run.to, g.x - 1) {
+            let i = run.first + x - run.from
+            if to_p.values[i].min(to_q.values[i]).to_f64() >= radius { found[i] = (0, i.to_u32()) }
+        }
+    }
+    // squared distances add up from one part for each direction. Along a row, that is the last ball before a place or the
+    // next one after it
+    let rows = Vec.from_fn<u64>(g.y * g.z) { r => r }
+    let along = std.tasks.par_map(rows, { r =>
+        let out: Vec<(u32, u32)> = []
+        let runs = s.runs[s.starts[r]..s.starts[r + 1]]
+        let last: Option<(u64, u32)> = .None
+        for run in runs { for x in run.from..run.to {
+            let i = run.first + x - run.from
+            if found[i].0 == 0 { last = .Some((x, i.to_u32())) }
+            out.push(if last is .Some(ball) && x - ball.0 <= most { (((x - ball.0) * (x - ball.0)).to_u32(), ball.1) } else { (NO_BALL, NO_BALL) })
+        } }
+        let next: Option<(u64, u32)> = .None
+        let k = out.len()
+        for n in 0..runs.len() {
+            let run = runs[runs.len() - 1 - n]
+            for m in 0..(run.to - run.from) {
+                let x = run.to - 1 - m
+                let i = run.first + x - run.from
+                k -= 1
+                if found[i].0 == 0 { next = .Some((x, i.to_u32())) }
+                if next is .Some(ball) && ball.0 - x <= most {
+                    let gap = ((ball.0 - x) * (ball.0 - x)).to_u32()
+                    if gap < out[k].0 { out[k] = (gap, ball.1) }
+                }
+            }
+        }
+        out
+    })
+    found = joined_runs(along, s.count)
+    for step in [1u64, g.y] {
+        let parts = std.tasks.par_map(s.runs, { run =>
+            let out = found[run.first..(run.first + run.to - run.from)].to_vec()
+            let row = run.z * g.y + run.y
+            let (place, size) = if step == 1 { (run.y, g.y) } else { (run.z, g.z) }
+            for k in 1..=most {
+                if place >= k { s.take_nearer(run, row - k * step, (k * k).to_u32(), found, mut out) }
+                if place + k < size { s.take_nearer(run, row + k * step, (k * k).to_u32(), found, mut out) }
+            }
+            out
+        })
+        found = joined_runs(parts, s.count)
+    }
+    [f.1 for f in found]
+}
+
+/// Takes over the balls of another row, at a squared distance of `far` from this one, where they are nearer
+fn SeamGrid.take_nearer(s: SeamGrid, run: SeamRun, row: u64, far: u32, found: [(u32, u32)], mut best: Vec<(u32, u32)>) {
+    for other in s.runs[s.starts[row]..s.starts[row + 1]] {
+        for x in std.num.max(run.from, other.from)..std.num.min(run.to, other.to) {
+            let (gap, ball) = found[other.first + x - other.from]
+            if gap != NO_BALL && gap + far < best[x - run.from].0 { best[x - run.from] = (gap + far, ball) }
+        }
+    }
+}
+
+/// Whether a place, which must not be on the rim of the grid, is beside one that is not near the seam
+fn SeamGrid.is_last(s: SeamGrid, x: u64, y: u64, z: u64) -> bool {
+    let g = s.grid
+    let (wide, deep) = ((g.x + SEAM_BLOCK - 1) / SEAM_BLOCK, (g.y + SEAM_BLOCK - 1) / SEAM_BLOCK)
+    for k in ((z - 1) / SEAM_BLOCK)..=((z + 1) / SEAM_BLOCK) { for j in ((y - 1) / SEAM_BLOCK)..=((y + 1) / SEAM_BLOCK) { for i in ((x - 1) / SEAM_BLOCK)..=((x + 1) / SEAM_BLOCK) {
+        if !s.is_near[(k * deep + j) * wide + i] { return true }
+    } } }
+    false
+}
+
+/// The surface where the values pass zero. All places that are not near the seam count as outside, and so has to count
+/// each one for which `is_last` holds
+fn SeamGrid.to_solid(s: SeamGrid, values: [f32]) -> Solid needs { std.tasks.Tasks } fails { ImplicitError } {
+    let g = s.grid
+    let layers = Vec.from_fn<u64>(g.z) { z => z }
+    let counts = std.tasks.par_map(layers, { z => s.numbered_points(values, z, 0).1 })
+    let first: Vec<u64> = [0]
+    for z in 0..g.z { first.push(first[z] + counts[z]) }
+    if first[g.z] == 0 { fail .Nothing }
+    let patterns = cell_patterns()
+    let slabs = std.tasks.par_map(layers, { z => s.slab(values, z, first, patterns) })
+    joined_slabs(slabs, first[g.z], g.cell)?.solid
+}
+
+/// The number of the first place of a layer near the seam
+fn SeamGrid.first_of(s: SeamGrid, z: u64) -> u64 {
+    let run = s.starts[z * s.grid.y]
+    if run < s.runs.len() { s.runs[run].first } else { s.count }
+}
+
+/// Walks along the rows at `y, z`, `y + 1, z`, `y, z + 1` and `y + 1, z + 1`
+struct RowWalk { at: [u64; 4], ends: [u64; 4] }
+
+fn SeamGrid.walk(s: SeamGrid, y: u64, z: u64) -> RowWalk {
+    let g = s.grid
+    let out = RowWalk { at: [0u64; 4], ends: [0u64; 4] }
+    for k in 0..4u64 {
+        let (b, c) = (y + (k & 1), z + (k >> 1))
+        if b >= g.y || c >= g.z { continue }
+        out.at[k] = s.starts[c * g.y + b]
+        out.ends[k] = s.starts[c * g.y + b + 1]
+    }
+    out
+}
+
+/// The number of the place at `x` in row `k` of the walk. `x` must not go down from one call to the next
+@inline fn SeamGrid.step_to(s: SeamGrid, mut walk: RowWalk, k: u64, x: u64) -> Option<u64> {
+    while walk.at[k] < walk.ends[k] && s.runs[walk.at[k]].to <= x { walk.at[k] += 1 }
+    if walk.at[k] == walk.ends[k] || s.runs[walk.at[k]].from > x { return .None }
+    let run = s.runs[walk.at[k]]
+    .Some(run.first + x - run.from)
+}
+
+/// The numbers of the points of the surface on the three edges that go up from each place of a layer, from `first` on,
+/// and how many there are
+fn SeamGrid.numbered_points(s: SeamGrid, values: [f32], z: u64, first: u64) -> (Vec<u32>, u64) {
+    let g = s.grid
+    let base = s.first_of(z)
+    let ids: Vec<u32> = Vec.filled(3 * (if z + 1 < g.z { s.first_of(z + 1) } else { s.count } - base), 0u32)
+    let n = first
+    for y in 0..g.y {
+        let walk = s.walk(y, z)
+        for run in s.runs[s.starts[z * g.y + y]..s.starts[z * g.y + y + 1]] { for x in run.from..run.to {
+            let i = run.first + x - run.from
+            let full = values[i] < 0.0f32
+            // what is beyond the run is outside, and so is its last place
+            let next: [Option<u64>; 3] = [if x + 1 < run.to { .Some(i + 1) } else { .None }, s.step_to(mut walk, 1, x), s.step_to(mut walk, 2, x)]
+            for d in 0..3u64 {
+                if next[d] is .Some(j) && (values[j] < 0.0f32) != full {
+                    ids[3 * (i - base) + d] = n.to_u32()
+                    n += 1
+                }
+            }
+        } }
+    }
+    (ids, n - first)
+}
+
+/// The points on the edges that go up from the places of a layer, and the surface between it and the next one. The points of
+/// layer `z` have the numbers from `first[z]` on
+fn SeamGrid.slab(s: SeamGrid, values: [f32], z: u64, first: [u64], patterns: [CellPattern]) -> Slab {
+    let g = s.grid
+    let out = Slab { points: [], corners: [], tangled: false }
+    if first[z + 1] == first[z] && (z + 1 == g.z || first[z + 2] == first[z + 1]) { return out }
+    let low = s.numbered_points(values, z, first[z]).0
+    let high: Vec<u32> = if z + 1 < g.z { s.numbered_points(values, z + 1, first[z + 1]).0 } else { [] }
+    let bases = [s.first_of(z), if z + 1 < g.z { s.first_of(z + 1) } else { s.count }]
+    let at: Vec<V3> = Vec.filled(12, ORIGIN)
+    for y in 0..g.y {
+        let walk = s.walk(y, z)
+        for run in s.runs[s.starts[z * g.y + y]..s.starts[z * g.y + y + 1]] { for x in run.from..run.to {
+            let i = run.first + x - run.from
+            let v = values[i]
+            let p = g.place(x, y, z)
+            let rows: [Option<u64>; 4] = [.Some(i), s.step_to(mut walk, 1, x), s.step_to(mut walk, 2, x), s.step_to(mut walk, 3, x)]
+            if x + 1 < run.to && (values[i + 1] < 0.0f32) != (v < 0.0f32) { out.points.push(crossing_between(p, g.place(x + 1, y, z), v, values[i + 1])) }
+            if rows[1] is .Some(j) && (values[j] < 0.0f32) != (v < 0.0f32) { out.points.push(crossing_between(p, g.place(x, y + 1, z), v, values[j])) }
+            if rows[2] is .Some(j) && (values[j] < 0.0f32) != (v < 0.0f32) { out.points.push(crossing_between(p, g.place(x, y, z + 1), v, values[j])) }
+            // a cell that is not whole has only places outside
+            let .Some(b) = rows[1] else { continue }
+            let .Some(c) = rows[2] else { continue }
+            let .Some(d) = rows[3] else { continue }
+            if x + 1 == run.to || s.runs[walk.at[1]].to == x + 1 || s.runs[walk.at[2]].to == x + 1 || s.runs[walk.at[3]].to == x + 1 { continue }
+            let own = [i, b, c, d]
+            let near = [0.0f32; 8]
+            let full: u64 = 0
+            for k in 0..8u64 {
+                near[k] = values[own[k >> 1] + (k & 1)]
+                if near[k] < 0.0f32 { full |= 1 << k }
+            }
+            if full == 0 || full == 255 { continue }
+            let .Some(best) = patterns[full].split(g, (x, y, z), near, mut at) else {
+                out.tangled = true
+                return out
+            }
+            for t in patterns[full].ways[best] { for e in t {
+                let from = cell_edge(e).0
+                let place = 3 * (own[from >> 1] + (from & 1) - bases[from >> 2]) + e / 4
+                out.corners.push((if from >> 2 == 0 { low[place] } else { high[place] }).to_u64())
+            } }
+        } }
+    }
+    out
+}

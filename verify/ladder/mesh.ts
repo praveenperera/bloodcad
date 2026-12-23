@@ -1,21 +1,89 @@
 // reads triangle meshes and measures them, with nothing but the triangles to go by
 import { readFileSync, writeFileSync } from "node:fs";
+import { basename } from "node:path";
+import { apply, parse3mf } from "../threemf.ts";
 import { add, cross, dot, length, place, scale, sub, unit, type Move, type Vec } from "./vec.ts";
 
 /** Nine numbers per triangle, counterclockwise seen from outside */
 export type Triangles = Float64Array;
 
-/** Reads a binary or text STL file */
-export function readStl(path: string): Triangles {
+/** How far from the origin a corner may be, in mm. All parts are smaller than 256 mm, so this file has another unit or is broken */
+const FARTHEST = 1000;
+/** The most triangles that a mesh may have, so that no file can take the memory of the machine */
+const MOST_TRIANGLES = 3_000_000;
+
+/** Reads a binary or text STL file, or a 3MF file with all that it puts on the bed as one mesh */
+export function readMesh(path: string): Triangles {
   const data = readFileSync(path);
+  return isZip(data) ? merged(objectsOf(data, path).map((o) => o.triangles)) : stlOf(data, path);
+}
+
+/**
+ * Reads the pieces with these names from a 3MF file. A piece is an object or a group, and its inner names do not matter.
+ * Anything else on the bed is refused, as no fact would look at it
+ */
+export function read3mf(path: string, pieces: string[]): Map<string, Triangles> {
+  const objects = objectsOf(readFileSync(path), path), found = Map.groupBy(objects, (o) => o.names.findLast((name) => pieces.includes(name)));
+  const told = (some: typeof objects) => [...new Set(some.map((o) => o.names.map((name) => `"${name}"`).join(" with ") || "one without a name"))].join(", ");
+  const pick = new Map(pieces.map((piece) => {
+    const own = found.get(piece);
+    if (!own) throw new Error(`${basename(path)} has no object "${piece}", only ${told(objects)}`);
+    return [piece, merged(own.map((o) => o.triangles))];
+  }));
+  const strange = found.get(undefined);
+  if (strange) throw new Error(`${basename(path)} has more than the pieces that were asked for: ${told(strange)}`);
+  return pick;
+}
+
+const isZip = (data: Buffer) => data.length > 4 && data.readUInt32LE(0) === 0x04034b50;
+const merged = (meshes: Triangles[]): Triangles => {
+  const out = new Float64Array(meshes.reduce((sum, m) => sum + m.length, 0));
+  meshes.reduce((at, m) => { out.set(m, at); return at + m.length; }, 0);
+  return out;
+};
+const UNITS: Record<string, number> = { micron: 0.001, millimeter: 1, centimeter: 10, inch: 25.4, foot: 304.8, meter: 1000 };
+
+/** Every mesh on the bed, with its own name and those of the groups around it, the outermost first */
+function objectsOf(data: Buffer, path: string): { names: string[]; triangles: Triangles }[] {
+  const file = parse3mf(data, path, true), size = UNITS[file.unit ?? "millimeter"];
+  if (!size) throw new Error(`${path} has the unknown unit "${file.unit}"`);
+  const out: { names: string[]; triangles: Triangles }[] = [];
+  let count = 0;
+  /** `moves` holds the transforms to apply, the innermost first */
+  const add = (id: string, moves: number[][], groups: string[], inside: string[]) => {
+    const object = file.objects.get(id);
+    if (!object) throw new Error(`${path} has no object ${id}`);
+    if (inside.includes(id)) throw new Error(`${path}: object ${id} contains itself`);
+    const names = object.name ? [...groups, object.name] : groups;
+    for (const c of object.components) add(c.id, [c.transform, ...moves], names, [...inside, id]);
+    const { mesh } = object;
+    if (!mesh || mesh.triangles.length === 0) return;
+    if ((count += mesh.triangles.length) > MOST_TRIANGLES) throw new Error(`${path} has more than ${MOST_TRIANGLES} triangles`);
+    const points = mesh.points.map((p) => moves.reduce<Vec>((q, move) => apply(move, q), p).map((x) => Math.fround(x * size) + 0));
+    // a mirror turns every triangle inside out
+    const mirrored = moves.filter(([a, b, c, d, e, f, g, h, i]) => a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g) < 0).length % 2 === 1;
+    const triangles = Float64Array.from(mesh.triangles.flatMap((t) => (mirrored ? [t[0], t[2], t[1]] : t).flatMap((v) => points[v] ?? [NaN, NaN, NaN])));
+    out.push({ names, triangles: finite(triangles, path) });
+  };
+  for (const item of file.items) add(item.id, [item.transform], [], []);
+  if (out.length === 0) throw new Error(`${path} puts nothing on the bed`);
+  return out;
+}
+
+/** Reads a binary or text STL file */
+export const readStl = (path: string): Triangles => stlOf(readFileSync(path), path);
+
+function stlOf(data: Buffer, path: string): Triangles {
   const count = data.length >= 84 ? data.readUInt32LE(80) : -1;
+  if (data.length > 84 + MOST_TRIANGLES * 50 * 8) throw new Error(`${path} is too large`);
+  if (data.length === 84 + count * 50 && count > MOST_TRIANGLES) throw new Error(`${path} has more than ${MOST_TRIANGLES} triangles`);
   if (data.length === 84 + count * 50) {
     const out = new Float64Array(count * 9);
     for (let i = 0; i < count; i++) for (let j = 0; j < 9; j++) out[i * 9 + j] = data.readFloatLE(96 + i * 50 + j * 4) + 0;
     return finite(out, path);
   }
   const text = data.toString("utf8");
-  if (!/^\s*solid\b/.test(text)) throw new Error(`${path} is not an STL file`);
+  if (!/^\s*solid\b/.test(text)) throw new Error(`${path} is not an STL or 3MF file`);
   const numbers = [...text.matchAll(/\bvertex\s+(\S+)\s+(\S+)\s+(\S+)/g)].flatMap((m) => [m[1], m[2], m[3]].map((n) => Math.fround(Number(n)) + 0));
   if (numbers.length === 0 || numbers.length % 9 !== 0) throw new Error(`${path} has broken triangles`);
   return finite(Float64Array.from(numbers), path);
@@ -24,6 +92,8 @@ export function readStl(path: string): Triangles {
 function finite(triangles: Triangles, path: string): Triangles {
   if (triangles.length === 0) throw new Error(`${path} is empty`);
   if (!triangles.every(Number.isFinite)) throw new Error(`${path} has a corner that is not a number`);
+  const far = triangles.reduce((most, x) => Math.max(most, Math.abs(x)), 0);
+  if (far > FARTHEST) throw new Error(`${path} reaches ${far.toPrecision(3)} mm from the origin, and no part is larger than 256 mm. Its unit may be wrong`);
   return triangles;
 }
 
@@ -273,18 +343,20 @@ export class Tree {
 /** One closed skin of a mesh */
 type Skin = { triangles: number[]; volume: number; tunnels: number };
 
-export type Body = { triangles: Triangles; tree: Tree; volume: number; tunnels: number; cavities: number };
-
-export type Solid = {
+export type Body = {
   triangles: Triangles;
   tree: Tree;
-  /** Edges that do not join exactly two triangles facing the same way */
-  openEdges: number;
-  bodies: Body[];
+  volume: number;
+  tunnels: number;
+  cavities: number;
+  /** The volume of its largest cavity, in mm³ */
+  hollow: number;
 };
 
-/** Joins equal corners, then finds the open edges and the separate bodies */
-export function solidOf(raw: Triangles): Solid {
+/** Triangles with their equal corners joined: `points` holds each corner once, and `faces` numbers them */
+type Net = { points: number[]; faces: [number, number, number][]; openEdges: number; root: (face: number) => number };
+
+function netOf(raw: Triangles): Net {
   const ids = new Map<string, number>();
   const points: number[] = [];
   const name = (at: number) => {
@@ -300,9 +372,6 @@ export function solidOf(raw: Triangles): Solid {
     if (face[0] !== face[1] && face[1] !== face[2] && face[2] !== face[0]) faces.push(face);
   }
   if (faces.length === 0) throw new Error("the mesh has no area");
-  const triangles = new Float64Array(faces.length * 9);
-  faces.forEach((face, i) => face.forEach((id, j) => { for (let k = 0; k < 3; k++) triangles[i * 9 + j * 3 + k] = points[id * 3 + k]; }));
-
   const parent = Int32Array.from(faces, (_, i) => i);
   const root = (i: number): number => { while (parent[i] !== i) { parent[i] = parent[parent[i]]; i = parent[i]; } return i; };
   const edges = new Map<number, { face: number; forward: boolean; uses: number; paired: boolean }>();
@@ -318,6 +387,63 @@ export function solidOf(raw: Triangles): Solid {
   }));
   let openEdges = 0;
   for (const edge of edges.values()) if (edge.uses !== 2 || !edge.paired) openEdges++;
+  return { points, faces, openEdges, root };
+}
+
+/** What `joinNear` did to a mesh */
+export type Joining = { corners: number; most: number };
+
+/** The distance between two 32-bit numbers next to each other at `x` */
+const step32 = (x: number) => 2 ** (Math.max(-126, Math.floor(Math.log2(Math.abs(x) || 1e-30))) - 23);
+/** Corners this close were one before the file rounded them, in mm */
+const SAME = 1e-6;
+
+/**
+ * Closes a mesh whose corners were split by rounding: a program that computes one corner twice gets two numbers that
+ * differ in their last digits, and 32 bits can round them to different sides. So corners join if they are within 1e-6 mm,
+ * or within one step of 32-bit numbers more. A mesh that is closed, or that this does not help, stays as it is
+ */
+export function joinNear(raw: Triangles): { triangles: Triangles; joining?: Joining } {
+  const net = netOf(raw), { points } = net;
+  if (net.openEdges === 0) return { triangles: raw };
+  const count = points.length / 3, reach = (x: number) => SAME + step32(x);
+  const cell = 2 * points.reduce((most, x) => Math.max(most, reach(x)), 0);
+  const cells = new Map<string, number[]>(), first = Int32Array.from({ length: count }, (_, i) => i);
+  let corners = 0, most = 0;
+  for (let i = 0; i < count; i++) {
+    const p = points.slice(3 * i, 3 * i + 3) as Vec, at = p.map((x) => Math.floor(x / cell));
+    let found = -1;
+    for (let n = 0; n < 27 && found < 0; n++) {
+      const near = cells.get(`${at[0] + (n % 3) - 1},${at[1] + (Math.floor(n / 3) % 3) - 1},${at[2] + Math.floor(n / 9) - 1}`);
+      found = near?.find((j) => p.every((x, k) => Math.abs(x - points[3 * j + k]) <= reach(x))) ?? -1;
+    }
+    if (found >= 0) {
+      first[i] = found;
+      corners++;
+      most = Math.max(most, length(sub(p, points.slice(3 * found, 3 * found + 3) as Vec)));
+      continue;
+    }
+    const key = at.join(), own = cells.get(key);
+    if (own) own.push(i); else cells.set(key, [i]);
+  }
+  if (corners === 0) return { triangles: raw };
+  const triangles = Float64Array.from(net.faces.flatMap((face) => face.flatMap((id) => [0, 1, 2].map((k) => points[3 * first[id] + k]))));
+  return netOf(triangles).openEdges < net.openEdges ? { triangles, joining: { corners, most } } : { triangles: raw };
+}
+
+export type Solid = {
+  triangles: Triangles;
+  tree: Tree;
+  /** Edges that do not join exactly two triangles facing the same way */
+  openEdges: number;
+  bodies: Body[];
+};
+
+/** Joins equal corners, then finds the open edges and the separate bodies */
+export function solidOf(raw: Triangles): Solid {
+  const { points, faces, openEdges, root } = netOf(raw);
+  const triangles = new Float64Array(faces.length * 9);
+  faces.forEach((face, i) => face.forEach((id, j) => { for (let k = 0; k < 3; k++) triangles[i * 9 + j * 3 + k] = points[id * 3 + k]; }));
   const tree = new Tree(triangles);
   if (openEdges > 0) return { triangles, tree, openEdges, bodies: [] };
 
@@ -345,7 +471,7 @@ export function solidOf(raw: Triangles): Solid {
     bodies: bodies.map(({ parts }) => {
       const own = pick(parts.flatMap((skin) => skin.triangles));
       return {
-        triangles: own, tree: new Tree(own), cavities: parts.length - 1,
+        triangles: own, tree: new Tree(own), cavities: parts.length - 1, hollow: parts.reduce((most, skin) => Math.max(most, -skin.volume), 0),
         volume: parts.reduce((sum, skin) => sum + skin.volume, 0), tunnels: parts.reduce((sum, skin) => sum + skin.tunnels, 0),
       };
     }).sort((a, b) => b.volume - a.volume),

@@ -76,8 +76,11 @@ With several parts, `part lid` comes before the lines about the lid. `gap`, `fre
 - Sizes are in mm and degrees, without units. A `#` starts a comment.
 - `at` has two numbers, the place of a line along z: x and y. `from` and `to` are heights on it. With `along x` these are y and z, and x.
   With `along y` they are x and z, and y. Solid lines, holes, threads and gears all work this way.
+- A share such as `0.5%` stands only behind `within`, at the end of a `volume` or `cut` line.
 - A number can be a calculation without blanks: `45-3*cos(30)`, `pi*4*4`, `sqrt(2)`. Angles are in degrees.
 - Write all numbers of the request before you look at the answers, with the numbers of the request and not those of the model.
+
+One or several of these in full: `scripts/guide.sh 'facts hole gap'`.
 
 | Line | It says | For example |
 | --- | --- | --- |
@@ -91,7 +94,7 @@ With several parts, `part lid` comes before the lines about the lid. `gap`, `fre
 | `tunnels N` | Ways through the material: a plate has one for each hole, a ring has one, a blind hole is none | `tunnels 5` |
 | `solid at X Y from Z to Z` | Material on this line starts and ends there, which gives the place and thickness of walls and floors. Also `solid at X Y Z`: there is material at this place, and `solid from X Y Z to X Y Z`: along a slanted line | `solid along x at 5 10 from -45 to -43, 43 to 45` |
 | `air at X Y from Z to Z` | The same for air. The end `out` is outside of the part | `air at 0 20 from 3 to out` |
-| `hole d D at X Y from Z to Z` | The wall of a hole: only air inside and only material around it, all the way from one height to the other. Beyond an end, a part of the wall may go on. Where the end is a slope or a curve, any height on it is right. `flat`: one end is closed and level. `through`: nothing is in the way in the whole part. `ring`: a groove around something, so its middle is not looked at. `d D to D` widens or narrows evenly, as a countersink does. With the end `out`, any end is right. Without `from`, the hole may lie at any height | `hole d 4.4 at +-26 -51.5, +-26 26 from 5.4 to 26.6 through` |
+| `hole d D at X Y from Z to Z` | The wall of a hole: only air inside and only material around it, all the way from one height to the other. Beyond an end, a part of the wall may go on. Where the end is a slope or a curve, any height on it is right. `flat`: one end is closed and level, without a screw hole in it. `through`: nothing is in the way in the whole part. `ring`: a groove around something, so its middle is not looked at. `d D to D` widens or narrows evenly, as a countersink does. With the end `out`, any end is right. Without `from`, the hole may lie at any height | `hole d 4.4 at +-26 -51.5, +-26 26 from 5.4 to 26.6 through` |
 | `post d D at X Y from Z to Z` | The same the other way round: a pin, a disk, a rounded corner or the outside of a whole plate. It may be hollow, since only its outside counts | `post rect 64 90 corner 6 at 0 -13 from 0 to 16` |
 | `wall MM at X Y Z` | The material at this place is so thick, measured square to its nearest surface. `wall min MM` without a place: no wall of the part is thinner | `wall 2 at 0 25 36.9, 20 0 37.6` |
 | `face at X Y Z facing z` | The surface goes through this place. `facing` is the way out of the material, `z`, `-z` or a direction as `1 0 1`, within 1 degree | `face at 15 0 10.8 facing z` |
@@ -123,7 +126,7 @@ These words change them:
 | --- | --- |
 | `turned DEG` | Turns the outline, from the first axis toward the second |
 | `grown MM` | Moves its whole edge outward, or inward with a minus |
-| `arc DEG` | Only so much of the edge has to be there in one piece, as for the 90 degrees of a rounded corner. The wall may go on past its ends where there is more of it |
+| `arc DEG` | Only so much of the edge has to be there in one piece, as for the 90 degrees of a rounded corner. The wall may go on past its ends where there is more of it. A notch less than about 0.8 mm wide in its end is not seen |
 | `along x` | The hole lies along another axis, and `at` has the other two numbers: y and z for `x`, x and z for `y`. A slanted one has a direction, as `along 1 0 1`. Then `at` has three numbers, and `from` and `to` count from there. If it is not round, `wide X Y Z` says where its width points |
 
 And these repeat a line:
@@ -187,8 +190,23 @@ build/check facts out/starter-wide out/any-width.txt
 all 12 facts hold
 ```
 
+## Read a number
+
+A fact that cannot hold says what the file has instead. So to measure something, ask for a number that is certainly wrong:
+
+| You ask | It answers |
+| --- | --- |
+| `volume 1` | `34715.884 mm3` |
+| `wall 99 at 0 0 1` | `the wall is 10.6 mm at 0, 0, 1, from 0, 0, 0 to 0, 0, 10.6` |
+| `gap disc base 99` | `disc and base are 0.2 mm apart at 4.065, 0.529, 5.543` |
+| `free disc turn 360 around z 0 0` | How far it can turn: `disc runs into rod after 6 degrees, at 17.911, 1.502, 11.805` |
+
 ## What to look out for
 
+- `flat` looks at the whole floor. For a pocket with a screw hole in its floor, leave out `flat`, and ask for the floor beside the hole:
+  `face at 12 0 5 facing z`.
+- `facing` looks at the flat pieces that a curve has in the file, which can lie some degrees off the curve. On a curve, ask for the place
+  only, and for its shape with `post`, `hole` or `farthest`.
 - An `edge` is a place where two faces would meet without the rounding, not a place on the rounding.
 - A hole that goes on into a bend or into another hole has no clear end there. Write `out` for this end.
 - For a hole that a slot or another hole cuts, ask with `arc` for the part of the edge that is there, or for heights beside the cut. With `arc`
@@ -199,6 +217,8 @@ all 12 facts hold
 - `cut` at the height of a face shows one side of it. Ask a little above or below.
 - `free` and `stopped` look at 40 to 240 places on the way, at least every 6 degrees or 0.25 mm if that is enough of them. A contact that is shorter
   than one step can stay unseen.
+- `teeth` counts all that crosses its circle, so also the teeth of another gear that mesh there. For gears that print together, give it an STL file
+  of a single gear: `solid.bodies()` in a small program takes them apart.
 - `gap A B 0` holds when parts touch. When they overlap by more than 0.01 mm, no gap holds.
 
 ## What no line can say

@@ -243,11 +243,10 @@ fn SupportGrid.bridges_along(g: SupportGrid, s: Solid, ceilings: SupportGrid, ed
     let held: Vec<(f64, f64)> = []
     // where faces begin and end, the room below may jump
     let borders: Vec<f64> = [0.0, 1.0]
+    let way = Bounds2.around(v2(a.x, a.y)).with(v2(b.x, b.y))
     for c in g.cells_along(a, b) {
-        let next = g.first[c]
-        while next is .Some(i) {
-            let l = g.landings[i]
-            next = l.next
+        for l in g.landings[g.first[c]..g.first[c + 1]] {
+            if !l.around.meets(way) { continue }
             let face = s.triangle(l.triangle)
             let .Some((from, to)) = stretch_over(face, v2(a.x, a.y), v2(b.x, b.y)) else { continue }
             let turn = s.normal(l.triangle)

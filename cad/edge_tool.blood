@@ -4,6 +4,8 @@ namespace cad
 enum EdgeForm {
     /// A round whose radius is given at rising shares of the way along the edge, from 0 to 1
     Round(Vec<(f64, f64)>)
+    /// Rounds with a radius for each chosen side of a triangle, or 0 where only the sides beside it tell
+    Rounds(Vec<f64>)
     /// A flat that starts `left` and `right` of the edge, measured along both faces
     Flat { left: f64, right: f64 }
 }
@@ -88,9 +90,11 @@ fn EdgeCut.angle(c: EdgeCut) -> f64 {
 
 /// The `i`-th of `n` even steps from one vector to another: around a circle, or straight for radius 0
 fn swing(from: V3, to: V3, i: u64, n: u64, radius: f64) -> V3 {
-    if i == 0 { return from }
-    if i == n { return to }
-    let t = i.to_f64() / n.to_f64()
+    if i == 0 { from } else if i == n { to } else { arc_share(from, to, i.to_f64() / n.to_f64(), radius) }
+}
+
+/// The vector at a share of the way from one to another: around a circle, or straight for radius 0
+fn arc_share(from: V3, to: V3, t: f64, radius: f64) -> V3 {
     let angle = std.f64.atan2(from.cross(to).len(), from.dot(to))
     if radius == 0.0 || angle < 1e-9 { return from.plus(to.minus(from).times(t)) }
     let s = std.f64.sin(angle)
@@ -100,13 +104,57 @@ fn swing(from: V3, to: V3, i: u64, n: u64, radius: f64) -> V3 {
 /// A solid with the sides that are to be worked on
 ///
 /// `chosen` marks both sides of every edge, and `leads` only the one with the first face on its left
-struct EdgeWork { solid: Solid, chosen: Vec<bool>, leads: Vec<bool>, form: EdgeForm, tolerance: Tolerance }
+struct EdgeWork {
+    solid: Solid, chosen: Vec<bool>, leads: Vec<bool>, form: EdgeForm, tolerance: Tolerance
+    /// Corners where outer and inner edges meet, which every step of the work has to know as they were at first
+    mixed: Vec<EdgeCorner> = []
+    /// Each round gets at least this many facets
+    least: u64 = 1
+}
+
+/// The work with one radius everywhere
+fn EdgeWork.with_radius(w: EdgeWork, r: f64) -> EdgeWork { EdgeWork { form: .Round([(0.0, r), (1.0, r)]), ..w.clone() } }
+
+/// The work along one chain, which is one smooth edge and has one radius
+///
+/// Sides without a radius are those that an earlier round left between two parts of the edge
+fn EdgeWork.of_chain(w: EdgeWork, c: EdgeChain) -> EdgeWork fails { FeatureError } {
+    let .Rounds(radii) = w.form else { return w.clone() }
+    let own: f64 = 0.0
+    for h in c.sides {
+        if radii[h] == 0.0 || radii[h] == own { continue }
+        if own != 0.0 { fail .BadEdge }
+        own = radii[h]
+    }
+    if own == 0.0 { fail .BadEdge }
+    w.with_radius(own)
+}
+
+/// The radius with which each edge arrives at the corner that these sides leave
+fn EdgeWork.radii_at(w: EdgeWork, sides: [u64]) -> Vec<f64> fails { FeatureError } {
+    match w.form {
+        .Round(stops) => {
+            // the corner is at another share of the way along each edge
+            for r in stops { if r.1 != stops[0].1 { fail .BadEdge } }
+            Vec.filled(sides.len(), stops[0].1)
+        }
+        .Rounds(radii) => [{
+            let own: f64 = 0.0
+            for h in w.edge_from(k) { if own == 0.0 { own = radii[h] } }
+            if own == 0.0 { fail .BadEdge }
+            own
+        } for k in sides]
+        .Flat { left, right } => Vec.filled(sides.len(), 0.0)
+    }
+}
 
 /// Number of chosen edges at the start of a side
 fn EdgeWork.degree(w: EdgeWork, h: u64) -> u64 {
     let n: u64 = 0
     for k in w.solid.fan(h) { if w.chosen[k] { n += 1 } }
-    n
+    // the edges at a mixed corner are not all chosen in one step
+    let at = w.solid.corner(h)
+    if n == 2 && w.mixed.any({ c => c.center.minus(at).len() < SPECK }) { 3 } else { n }
 }
 
 /// Links chosen sides into chains. They end at corners with one or more than two chosen edges
@@ -181,7 +229,7 @@ fn EdgeWork.cut_in_corner(w: EdgeWork, c: EdgeChain, at: u64) -> EdgeCut fails {
     let first = w.solve_cut(into, s.along(into), s.corner(out), n, left, right, c.share[at])?
     // both sides have to arrive at the same section
     let second = w.solve_cut(out, s.along(out), s.corner(out), n, left, right, c.share[at])?
-    let slack = 0.02 * (first.left.len() + first.right.len())
+    let slack = w.tolerance.chord.min(0.02 * (first.left.len() + first.right.len()))
     if first.place(first.left).minus(second.place(second.left)).len() > slack
         || first.place(first.right).minus(second.place(second.right)).len() > slack { fail .BadEdge }
     first
@@ -218,6 +266,8 @@ fn EdgeWork.solve_cut(w: EdgeWork, side: u64, along: V3, at: V3, plane: V3, firs
             let half = std.f64.atan2(na.cross(nb).len(), na.dot(nb)) / 2.0
             (3.0 * r * std.f64.tan(half) + 2.0 * r, r)
         }
+        // `of_chain` has made one round out of these
+        .Rounds(_) => fail .BadEdge
         .Flat { left, right } => (left.max(right) * 1.5, 0.0)
     }
     let stretch = 1.0 / along.dot(plane)
@@ -230,7 +280,7 @@ fn EdgeWork.solve_cut(w: EdgeWork, side: u64, along: V3, at: V3, plane: V3, firs
     let row = [flat_offset(p.minus(at), x, y) for p in a]
     let other = [flat_offset(p.minus(at), x, y) for p in b]
     let touch: Touch = match w.form {
-        .Round(_) => rolling_ball(row, other, radius) ?? fail .TooLarge
+        .Round(_) | .Rounds(_) => rolling_ball(row, other, radius) ?? fail .TooLarge
         .Flat { left, right } => {
             let p = walk_along(row, left) ?? fail .TooLarge
             let q = walk_along(other, right) ?? fail .TooLarge

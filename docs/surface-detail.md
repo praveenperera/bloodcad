@@ -73,7 +73,8 @@ A turned face that bulges or narrows takes drawings too. Lengths up and down alo
 face are true, and so are those around it at the height of the place. Where the part is
 wider, the drawing gets as much wider, and where it is narrower, it gets narrower. A
 drawing that reaches a place where this is more than a factor of 1.25 is refused as
-`TooSteep`. The depth is even, square to the face:
+`TooSteep`. The depth is even, square to the face. A height in the drawing is a length along the curve of the
+face, not a difference in z: 20 mm up from the belly of this vase are 18 mm in z. `skin.place(cad.v2(0.0, 20.0))` gives the point.
 
 ```blood
 let side = cad.Path.start(cad.v2(0.0, 0.0))?
@@ -121,7 +122,8 @@ its smooth neighbors too, and so does a grip on any round face. On a cone and a 
 bends in its own way, so it has to stay on that face.
 
 On a barrel and on a cylinder one drawing may go nearly all the way around, such as a band with
-an opening of 0.3 mm. Where its ends meet it is refused as `OverlapsItself`. For a pattern without
+an opening of 0.3 mm. It has to be shorter than `Skin.turn_length`, or it is
+refused as `OverlapsItself`. For a pattern without
 ends use a grip or a texture with `.Around`.
 
 ## Free shapes
@@ -138,7 +140,9 @@ let done = ball.raised_along(name.profiles(), front, 1.0)?
 
 Where the surface leans, the drawing gets longer by `longest_stretch` at most, and
 the detail gets thinner. `least_depth` is its smallest thickness square to the surface.
-A stretch above 1.25 is refused, unless you allow more.
+A stretch above 1.25 is refused as `TooSteep`. To allow more, such as 1.6, give it behind the height, or for
+`engraved_along` behind the wall: `ball.raised_along(name.profiles(), front, 1.0, 1.6)?` and
+`ball.engraved_along(name.profiles(), front, 1.0, .None, 1.6)?`.
 
 ## Inlays in a second material
 
@@ -171,6 +175,8 @@ let soft = handle.inlaid_along(pad, front, 3.0, .Some(cad.InlayLip { width: 1.0,
   each face, and both floors meet in a sharp corner. Under a valley that corner lies farther from
   the edge than the depth, by 15% for two slopes of 30 degrees. On a cone with a tip narrower
   than the inlay is deep, use `inlaid`, as `inlaid_along` says `TooDeep` there.
+- A wide drawing on a round part soon leans too much at its sides, which is `TooSteep`. Allow a longer stretch than 1.25 behind the lip and the wall:
+  `handle.inlaid_along(pad, front, 3.0, .None, .None, 1.6)?`. `inlaid` wraps the drawing around the part instead.
 - A lip must not cut a piece of the body loose, such as the middle of a small ring. That is
   refused as `Loose`. A narrower lip helps.
 - Print both as bodies of one part, each with its own filament, as

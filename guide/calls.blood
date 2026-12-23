@@ -1,0 +1,156 @@
+namespace guide
+
+/// Types that every program has, so that their fields need no line below a call
+const COMMON: [str; 10] = ["Solid", "Tolerance", "V2", "V3", "Affine", "Affine2", "Direction", "Option", "Vec", "Map"]
+/// The variables of the examples whose type has another name
+const VARIABLES: [(str, str); 4] = [("d", "Dimensions"), ("part", "Solid"), ("body", "Solid"), ("sheet", "Sheet")]
+
+/// A call or type, also without its package, or as the examples call it, such as `design.clearance`
+fn Guide.call_named(g: Guide, asked: str) -> Option<str> {
+    let q = before(asked, "(")
+    if q.is_empty() || !all_of(q, { b => is_of_call(b) }) || is_digit(q.byte(0)) || q.byte(0) == '.' { return .None }
+    q = without_end(q, ".")
+    if g.by_name.lookup(q) is .Some(i) { return .Some(g.call(i)) }
+    for space in SPACES { if g.by_name.lookup("$space.$q") is .Some(i) { return .Some(g.call(i)) } }
+    let last = after_last(q, ".")
+    // a value starts with a small letter, and its type with a large one
+    let value = before(q, ".")
+    if value.len() + 1 + last.len() == q.len() && all_of(value, { b => is_small(b) || b == '_' }) && all_of(last, { b => !is_large(b) }) {
+        let type = "${std.text.ascii_upper_str(value[0..1].clone())}${value[1..value.len()]}"
+        for (name, own) in VARIABLES { if name == value { type = own.clone() } }
+        for space in SPACES { if g.by_name.lookup("$space.$type.$last") is .Some(i) { return .Some(g.call(i)) } }
+    }
+    // a word such as `supports` is a task, unless a model calls something of that name
+    let is_name = q.contains(".")
+    let hits = [i for i in 0..g.calls.len() if g.calls[i].last_name() == last && (is_name || g.calls[i].space == "cad" || g.calls[i].space == "kit")]
+    if hits.is_empty() { return .None }
+    if hits.len() == 1 { return .Some(g.call(hits[0])) }
+    .Some("Several have this name:\n${std.text.join([g.calls[i].brief() for i in hits], "")}")
+}
+
+/// A function with its options, or a type with its fields and methods, and the sections about it
+fn Guide.call(g: Guide, i: u64) -> str {
+    let c = g.calls[i].clone()
+    if !(c.kind is .Fn | .Const) { return "${c.fields(false)}${g.methods(i)}${g.mentions(i)}" }
+    let out = "${c.signature()}\n${paragraph(c.doc)}"
+    // its options, and then the types of those
+    let types: Vec<u64> = []
+    g.add_types(before(c.text, ") -> "), c.space, mut types)
+    let direct = types.len()
+    let first = direct
+    let k: u64 = 0
+    while k < types.len() && k < 6 {
+        // defaults and limits often stand behind the first sentence, so options come whole while there is room
+        let whole = g.calls[types[k]].fields(false)
+        out.push(if k < direct && out.len() + whole.len() <= 4000 { whole } else { g.calls[types[k]].fields(true) })
+        if k == 0 || k < first { g.add_types(g.calls[types[k]].text, c.space, mut types) }
+        if k == 0 { first = types.len() }
+        k += 1
+    }
+    "$out${g.mentions(i)}"
+}
+fn paragraph(note: str) -> str { if note.is_empty() { "" } else { "  ${note.replace("\n", "\n  ").replace("\n  \n", "\n")}\n" } }
+
+/// Adds the types that a signature or a type names, unless every program has them or their fields are private
+fn Guide.add_types(g: Guide, source: str, space: str, mut types: Vec<u64>) {
+    let code = std.text.join([before(line, "//") for line in source.lines()], "\n")
+    let at: u64 = 0
+    while at < code.len() {
+        let start = code.skip_bytes(at, { b => !is_of_type(b) })
+        let end = code.skip_bytes(start, { b => is_of_type(b) })
+        at = std.num.max(end, at + 1)
+        let large = code.skip_bytes(start, { b => is_small(b) || is_digit(b) })
+        // with one of these behind it, it is a type with a method or a kind
+        if large >= end || (end < code.len() && (code.byte(end) == '.' || code.byte(end) == '(')) { continue }
+        let type = code[large..end].clone()
+        let from = space.clone()
+        for other in ["cad", "print"] { if large == start && start > other.len() && code.matches_at(start - other.len() - 1, "$other.") { from = other.clone() } }
+        let .Some(i) = g.by_name.lookup("$from.$type") else { continue }
+        let c = g.calls[i]
+        if COMMON.any({ name => name == type }) || types.contains(i) || !(c.kind is .Struct | .Enum) || c.text.contains("priv ") || type.ends_with("Error") { continue }
+        types.push(i)
+    }
+}
+
+/// A type with a line for each field. A short one has only the first sentence of each comment
+fn Call.fields(c: Call, is_short: bool) -> str {
+    let about = if c.doc.is_empty() { "" } else if is_short { ": ${c.summary()}" } else { "\n${without_end(paragraph(c.doc), "\n")}" }
+    let out = "${c.name} ${c.kind.word()}$about\n"
+    let text = c.text.trim_end()
+    let start = place(text, "{") ?? return out
+    let body = text[start + 1..if text.ends_with("}") { text.len() - 1 } else { text.len() }].clone()
+    if c.kind is .Trait | .Service { return "$out$body\n" }
+    let note: Vec<str> = []
+    for line in body.lines() {
+        let own = tidy(line)
+        if own.is_empty() { continue }
+        if own.starts_with("///") { note.push(without_start(without_start(own, "///"), " ")); continue }
+        if own.starts_with("//") { continue }
+        let said = std.text.join(note, " ")
+        if is_short { said = before(said, ". ") }
+        for item in pieces(own) {
+            if item.is_empty() || item.starts_with("priv ") { continue }
+            out.push(if said.is_empty() { "  ${without_start(item, "pub ")}\n" } else { "  ${without_start(item, "pub ")}  // $said\n" })
+        }
+        note.clear()
+    }
+    out
+}
+/// Splits at the commas that no bracket holds
+fn pieces(line: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let (start, depth): (u64, i64) = (0, 0)
+    for i in 0..line.len() {
+        let b = line.byte(i)
+        if b == '(' || b == '<' || b == '{' || b == '[' { depth += 1 }
+        if b == ')' || b == '}' || b == ']' || (b == '>' && i > 0 && line.byte(i - 1) != '-') { depth -= 1 }
+        if b == ',' && depth == 0 { out.push(tidy(line[start..i])); start = i + 1 }
+    }
+    out.push(tidy(line[start..line.len()]))
+    out
+}
+
+/// The methods of a type, by name when they are many, and what gives one
+fn Guide.methods(g: Guide, i: u64) -> str {
+    let own = "${g.calls[i].name}."
+    let last = g.calls[i].last_name()
+    let (all, names, givers) = ("", "", "")
+    let first: Option<str> = .None
+    let count: u64 = 0
+    for c in g.calls {
+        if c.name.starts_with(own) {
+            all.push(c.brief())
+            names.push(" ${without_start(c.name, own)}")
+            if first.is_none() { first = .Some(c.name.clone()) }
+        } else if c.kind == .Fn && gives(c.text, last) {
+            if count < 8 { givers.push(" ${c.name}") }
+            count += 1
+        }
+    }
+    let end = if givers.is_empty() { "" } else { "Given by:$givers\n" }
+    let .Some(example) = first else { return end }
+    if all.len() > 3000 { "Methods, each of them a topic such as $example:$names\n$end" } else { "Methods:\n$all$end" }
+}
+/// Whether a signature gives this type, alone, in an option or in a list
+fn gives(signature: str, type: str) -> bool {
+    let at: u64 = 0
+    while place(signature, "-> ", at) is .Some(arrow) {
+        at = arrow + 3
+        let start = at
+        for around in ["Vec<", "Option<"] { if signature.matches_at(at, around) { start = at + around.len(); break } }
+        let dot = signature.skip_bytes(start, { b => is_small(b) })
+        if dot > start && dot < signature.len() && signature.byte(dot) == '.' { start = dot + 1 }
+        let end = start + type.len()
+        if signature.matches_at(start, type) && (end == signature.len() || !is_letter(signature.byte(end))) { return true }
+    }
+    false
+}
+
+/// The two sections that say most about a call
+fn Guide.mentions(g: Guide, i: u64) -> str {
+    let name = g.calls[i].last_name()
+    let points = [if s.is_overview() { 0.0f64 } else { count_of(s.text, name).to_f64() } for s in g.pages.sections]
+    let best = best_of(points, 2)
+    if best.is_empty() { return "" }
+    "In the guides: ${g.command} ${std.text.join([g.pages.sections[k].name.clone() for k in best], " ")}\n"
+}
