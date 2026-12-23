@@ -239,6 +239,25 @@ test "pressed and glued parts sink as one" {
     }
 }
 
+test "pressed parts that move against each other are refused, unless they are meant to slip" {
+    provide { std.tasks.PoolTasks } {
+        for slips in [false, true] {
+            let design = Design.new(Printer.unmeasured())
+            let base = design.part("base", walls((0.0, 10.0), (0.0, 10.0), (0.0, 10.0))?)?
+            let peg = design.part("peg", walls((9.95, 20.0), (0.0, 10.0), (0.0, 10.0))?)?
+            design.clearance(base, peg, .Gap(-0.05))?
+            let pushing = design.movement("pushing", .Millimeters(0.0, 1.0))?
+            pushing.moves(peg, [.Slide { along: cad.X_AXIS.reversed(), ratio: 1.0 }])?
+            pushing.holds(base)?
+            if slips { pushing.touches(base, peg)?; pushing.skips_rest("a machine holds the peg") }
+            design.moves(pushing)?
+            if slips { assert of_kind(checks_of(design)?, .Movement)[0].outcome == .Passed; continue }
+            let refused = try { let _ = checks_of(design)?; "" } catch { Error { subject, reason, .. } => "$subject: $reason", _ => ? }
+            assert refused.starts_with("pushing: base and peg are one because of a press fit")
+        }
+    }
+}
+
 test "a ball in a socket is held by its ring in every way up" {
     provide { std.tasks.PoolTasks } {
         // a cup that holds the lower half of a ball, and a ring over it that is wider at its foot

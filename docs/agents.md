@@ -320,6 +320,7 @@ A refused step or a failed check writes no file. Do not work around it by droppi
 | `FAIL movement` | Two parts meet while they move. The message has the angle or travel, the place and the depth. Move them apart there, or check the axis that you gave |
 | `FAIL rest ... to climb` | The parts rest on each other lower than you modeled them, and one hits something there. Make smaller gaps below it, lower what is in its way, or give it more room. The message says how far each part sinks |
 | `FAIL rest ... falls off` | Nothing is under a loose part. Name what keeps it with `holds` or `joins`, or the design lets it fall out |
+| `... are one because of a press fit or `joins`, and yet they move against each other` | Give both parts the same moves. If they are meant to slip, name them with `touches` |
 | `nothing is proven from ...` | Two parts slide along each other almost without a gap. Leave one, or name them with `touches` |
 | `FAIL bed` | Turn the part with `print`, make it smaller, or cut it with `split`. A bed of another size goes into the printer profile |
 | `WARN hollows` | A sealed cavity, often a cut that does not reach the outside. The message gives its size and place |

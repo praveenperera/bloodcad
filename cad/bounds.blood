@@ -26,6 +26,10 @@ pub fn Bounds.join(a: Bounds, b: Bounds) -> Bounds { Bounds { low: a.low.low(b.l
 /// The length of each side
 pub fn Bounds.size(b: Bounds) -> V3 { b.high.minus(b.low) }
 
+fn Bounds.corners(b: Bounds) -> [V3; 8] {
+    let (l, h) = (b.low, b.high)
+    [l, v3(h.x, l.y, l.z), v3(l.x, h.y, l.z), v3(h.x, h.y, l.z), v3(l.x, l.y, h.z), v3(h.x, l.y, h.z), v3(l.x, h.y, h.z), h]
+}
 fn Bounds.grown(b: Bounds, by: f64) -> Bounds {
     let d = v3(by, by, by)
     Bounds { low: b.low.minus(d), high: b.high.plus(d) }

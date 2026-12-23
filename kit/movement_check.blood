@@ -84,9 +84,14 @@ fn is_pair(list: [(PartName, PartName)], a: Mover, b: Mover) -> bool {
     list.any { p => a.is_named(p.0) && b.is_named(p.1) || a.is_named(p.1) && b.is_named(p.0) }
 }
 
-/// Whether two parts have a press fit
-fn Design.is_press_fit(d: Design, a: str, b: str) -> bool {
-    d.clearances.any { c => c.is_pressed() && (c.first == a && c.second == b || c.first == b && c.second == a) }
+/// Whether a press fit holds these two bodies together. A part with several bodies is only pressed onto those that are as
+/// close as the fit says
+fn Design.is_pressed(d: Design, a: Mover, b: Mover) -> bool {
+    d.clearances.any { c =>
+        // parts with a gap of 0 may only lie on each other
+        if !(c.fit == .Press || c.gap < 0.0) || !(c.first == a.id && c.second == b.id || c.first == b.id && c.second == a.id) { false }
+        else if cad.fit(a.solid, b.solid) is .Apart(gap) { gap <= c.gap + c.within } else { true }
+    }
 }
 
 fn Design.ties(d: Design, m: Movement, all: [Mover]) -> Vec<Tie> {
@@ -94,18 +99,12 @@ fn Design.ties(d: Design, m: Movement, all: [Mover]) -> Vec<Tie> {
     for i in 0..all.len() { for j in (i + 1)..all.len() {
         let (a, b) = (all[i].clone(), all[j].clone())
         let contact: Contact = if is_pair(m.joined, a, b) { .Joined } else if is_pair(m.touching, a, b) { .Touch }
-            // the press fit is between those bodies of the two parts that reach each other
-            else if d.is_press_fit(a.id, b.id) && !(cad.fit(a.solid, b.solid) is .Apart(_)) { if m.moves_apart(a, b) { .Touch } else { .Joined } }
-            else { .Never }
+            else if d.is_pressed(a, b) { .Joined } else { .Never }
         out.push(Tie { first: i, second: j, contact })
     } }
     out
 }
 
-/// Whether two bodies move against each other
-fn Movement.moves_apart(m: Movement, a: Mover, b: Mover) -> bool {
-    (try { m.motion([a.clone(), b.clone()], [])?.with_joined(a.label, b.label)? }).is_err()
-}
 
 fn Movement.motion(m: Movement, all: [Mover], ties: [Tie]) -> cad.Motion fails { cad.MotionError } {
     let (from, to) = m.drive.range()
@@ -130,7 +129,11 @@ fn Design.check_movement(d: Design, m: Movement, mut checks: Vec<Check>) needs {
     let all = movers_of(d.pieces, m)
     let ties = d.ties(m, all)
     // a contradiction in the model shows before anything takes time
-    let motion = m.motion(all, ties) catch { e => fail problem(.BadModel, m.id, "cad.$e") }
+    let motion = m.motion(all, ties) catch {
+        cad.MotionError.Torn { first, second } => fail problem(.BadModel, m.id,
+            "$first and $second are one because of a press fit or `joins`, and yet they move against each other. Give both the same moves, or name them with `touches` if they are meant to slip")
+        e => fail problem(.BadModel, m.id, "cad.$e")
+    }
     let pairs = [t for t in ties if t.contact == .Never && (all[t.first].moves || all[t.second].moves)]
     let good = true
     let closest: Option<cad.Approach> = .None

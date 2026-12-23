@@ -6,6 +6,11 @@ const REST_LOOKS: u64 = 72
 const REST_TRIES: u64 = 24
 /// The least room that the proof gives each part, in mm
 const REST_ROOM: f64 = 0.002
+/// How far a part moves at most against one that it may touch before the next look at the two, in mm. Printed parts have
+/// nothing as narrow as that
+const REST_STRIDE: f64 = 0.2
+/// Most looks at such a pair, enough for a way of 4 m
+const REST_STRIDES: u64 = 20_000
 
 /// What a loose part does in a finished object that stands in one way
 pub struct PartRest {
@@ -45,6 +50,9 @@ struct Resting { motion: Motion, hanging: Vec<Hanging>, up: Affine, held: Vec<bo
 /// deepest place that it had. A part that climbs by more than `most` in one of the positions is the answer already, and
 /// nothing is proven about the others then. It fails with `Falls` for a part with nothing under it
 ///
+/// Parts named with `with_touching` have no gap that could prove anything. So this looks at them each time that they have
+/// moved by 0.2 mm against each other, and does not see what lifts one for less than that
+///
 /// Parts go straight down only. They do not tilt, roll or shift to the side, as a round part between the teeth of gears does
 pub fn Motion.at_rest(m: Motion, held: [str], up: Direction = Z_AXIS, most: f64 = 0.05) -> Vec<PartRest> fails { ShapeError, MotionError } {
     if !(most >= 0.01 && most <= 10.0) { fail MotionError.BadSize }
@@ -52,6 +60,7 @@ pub fn Motion.at_rest(m: Motion, held: [str], up: Direction = Z_AXIS, most: f64 
     let r = m.resting(held, up)
     let looks: Vec<RestLook> = []
     for k in 0..=REST_LOOKS { looks.push(r.look(k.to_f64() / REST_LOOKS.to_f64())?) }
+    for share in r.lifts(looks)? { looks.push(r.look(share)?) }
     let room = std.f64.INFINITY
     // how far apart two parts stood along the way down when they were proven clear
     let proven: Map<u64, f64> = Map.new()
@@ -130,6 +139,43 @@ fn Resting.look(mut r: Resting, share: f64) -> RestLook fails { MotionError } {
     let look = RestLook { share, falls, depths }
     if r.known is .None { r.known = .Some(look.clone()) }
     look
+}
+
+/// Where parts that may touch have the shortest way down to each other, if that is between the positions of `looks`
+fn Resting.lifts(mut r: Resting, looks: [RestLook]) -> Vec<f64> fails { MotionError } {
+    let n = r.hanging.len()
+    let least = least_falls(looks)
+    let out: Vec<f64> = []
+    for i in 0..n { for j in (i + 1)..n {
+        if r.held[i] && r.held[j] || r.bodies[i] == r.bodies[j] || !r.motion.may_touch(i, j) { continue }
+        let p = r.motion.pair(i, j, r.hanging[i].tree, r.hanging[j].tree)
+        let corners = r.motion.parts[i].solid.bounds().corners()
+        let count: u64 = 0
+        for (one, two) in [(i, j), (j, i)] {
+            if r.held[one] { continue }
+            let best = if least[one * n + two] is .Some(l) { l.fall } else { std.f64.INFINITY }
+            let found: Option<f64> = .None
+            for k in 0..p.legs.len() {
+                if !p.legs[k].moves() { continue }
+                p.search.leg = p.legs[k].clone()
+                let within: f64 = 0.0
+                while within < 1.0 && best > 0.0 {
+                    let share = p.ends[k] + (p.ends[k + 1] - p.ends[k]) * within
+                    for part in [one, two] { if !r.still[part] { r.hanging[part].put(r.motion.pose(part, share).then(r.up)) } }
+                    if r.hanging[one].landing(r.hanging[two], best) is .Some(l) { best = l.fall; found = .Some(share) }
+                    count += 1
+                    if count > REST_STRIDES { fail p.unproven(k, within) }
+                    let f = p.search.frame(within, 0.0)
+                    let speed: f64 = 0.0
+                    for c in corners { speed = speed.max(f.speed(f.map.point(c))) }
+                    // the speed is that of the moment, so no step is long enough for it to change much
+                    within += (REST_STRIDE / speed).min(1.0 / REST_LOOKS.to_f64())
+                }
+            }
+            if found is .Some(share) { out.push(share) }
+        }
+    } }
+    out
 }
 
 /// How deep everything goes when each part can fall onto each other one by `falls`, with `room` less for each part that it

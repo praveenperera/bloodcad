@@ -92,13 +92,37 @@ pub fn Motion.with_touching(move m: Motion, first: str, second: str) -> Motion f
 
 /// Makes two parts one, because a press fit, a screw or glue holds them together
 ///
-/// They are not checked against each other, and sink together in `at_rest`. They have to move the same way
+/// They are not checked against each other, and sink together in `at_rest`. They have to move the same way to within
+/// 0.02 mm, and fail with `Torn` if they do not
 pub fn Motion.with_joined(move m: Motion, first: str, second: str) -> Motion fails { MotionError } {
     for name in [first.clone(), second.clone()] { if !m.parts.any({ p => p.name == name }) { fail .NoSuchPart { name: name.clone() } } }
     let (i, j) = (m.index(first), m.index(second))
-    if m.legs(i, j).1.any({ l => l.moves() }) { fail .Torn { first: first.clone(), second: second.clone() } }
+    if m.slips(i, j) { fail .Torn { first: first.clone(), second: second.clone() } }
     m.joined.push(Touching { first: first.clone(), second: second.clone() })
     m
+}
+
+/// How far joined parts may move against each other, in mm. A path is only right to within 0.004 mm
+const JOIN_SLIP: f64 = 0.02
+/// Shares of a leg at which joined parts are compared. They have no common step, so that no whole number of turns hides
+/// between them
+const JOIN_LOOKS: [f64; 6] = [0.0, 0.137, 0.311, 0.548, 0.823, 1.0]
+
+/// Whether a part leaves its place on another one
+fn Motion.slips(m: Motion, i: u64, j: u64) -> bool {
+    let box = m.parts[i].solid.bounds().join(m.parts[j].solid.bounds())
+    // the same motion can be written in two ways, such as a path and a slide, so places tell and not the moves
+    let start = m.pose(i, 0.0).then(m.pose(j, 0.0).undone())
+    let (ends, legs) = m.legs(i, j)
+    for k in 0..legs.len() {
+        if !legs[k].moves() { continue }
+        for look in JOIN_LOOKS {
+            let share = ends[k] + (ends[k + 1] - ends[k]) * look
+            let there = m.pose(i, share).then(m.pose(j, share).undone())
+            for p in box.corners() { if there.point(p).minus(start.point(p)).len() > JOIN_SLIP { return true } }
+        }
+    }
+    false
 }
 
 /// Where the moves take a part when the drive is at `value`. Fails for a place beyond `REACH`

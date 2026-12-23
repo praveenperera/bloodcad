@@ -101,8 +101,29 @@ test "a motion refuses what it cannot follow" {
     assert (try Motion.new(0.0, 5.0)?.with_path("a", brick, path)).err() is .Some(.BadRange)
     let two = Motion.new(0.0, 10.0)?.with_path("a", brick, path)?.with_part("b", brick.moved(Affine.shift(v3(0.0, 20.0, 0.0)))?, [])?
     assert (try two.clone().with_joined("a", "b")).err() is .Some(.Torn { .. })
+    // the same slide written in two ways is one motion, and so is a turn. A whole turn more is none, though it ends alike
+    let slide = Motion.new(0.0, 10.0)?.with_path("a", brick, path)?.with_part("b", brick, [.Slide { along: X_AXIS, ratio: 1.0 }])?
+    assert (try slide.with_joined("a", "b")).is_ok()
+    let turned = PartPath.new(0.0, 10.0, brick.bounds(), { v => Affine.turn_z(v * v) })?
+    let turns = Motion.new(0.0, 10.0)?.with_path("a", brick, turned)?.with_path("b", brick, turned)?.with_part("c", brick, [])?.with_part("d", brick, [.Turn { around: Axis {}, ratio: 36.0 }])?
+    assert (try turns.clone().with_joined("a", "b")).is_ok() && (try turns.clone().with_joined("c", "d")).err() is .Some(.Torn { .. })
     assert (try two.clone().with_joined("a", "c")).err() is .Some(.NoSuchPart { .. })
     assert rest_refused(two, "c", 0.05)? == "c" && rest_refused(two, "a", 0.0)? == "size"
+}
+
+test "parts that may touch are lifted by a narrow rib too" {
+    // the sled slides along a wall without a gap, on two narrow feet. The rib is between two of the 73 positions, and lifts
+    // the front foot on the first half of the way and the other one on the second half
+    let sled = union(rest_box((0.0, 20.0), (0.0, 10.0), (2.0, 6.0))?, union(rest_box((0.0, 0.5), (0.0, 10.0), (0.5, 3.0))?, rest_box((19.5, 20.0), (0.0, 10.0), (0.5, 3.0))?)?)?
+    for (height, climb) in [(0.2f64, 0.2f64), (0.0, 0.0)] {
+        let floor = union(rest_box((-5.0, 160.0), (-5.0, 15.0), (-4.0, 0.0))?, rest_box((-5.0, 160.0), (10.0, 15.0), (-1.0, 8.0))?)?
+        if height > 0.0 { floor = union(floor, rest_box((60.6, 61.0), (2.0, 4.0), (-1.0, height))?)? }
+        let track = Motion.new(0.0, 100.0)?.with_part("sled", sled, [.Slide { along: X_AXIS, ratio: 1.0 }])?.with_part("floor", floor, [])?.with_touching("floor", "sled")?
+        let rest = rest_of(track.at_rest(["floor"])?, "sled")
+        assert near(rest.sinks, 0.5, 1e-9) && near(rest.climbs, climb, 1e-9)
+        // from 60.6 - 20 to 61 - 19.5, or the same for the foot behind
+        if height > 0.0 { assert rest.value > 40.6 - 1e-6 && rest.value < 41.5 || rest.value > 60.1 - 1e-6 && rest.value < 61.0 }
+    }
 }
 
 test "a path finds the same gaps as an even turn" {

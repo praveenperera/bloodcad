@@ -231,8 +231,10 @@ fn settles(motion: cad.Motion) -> Vec<cad.PartRest> fails { cad.ShapeError, cad.
   each other
 - `sinks` is the deepest place of a part among 73 positions of the drive, and `climbs` how much higher it has to be in
   another one. The rest of the range is proven: with every part a little above its deepest place, no two may meet on the way.
-  This finds a bump that only shows between two positions, if it is higher than twice the limit
-- A part with nothing under it fails with `Falls`. Parts in a press fit or with glue go together with `with_joined`
+  This finds a bump that only shows between two positions, if it is higher than twice the limit. Parts named with
+  `with_touching` have no gap to prove it with, so it looks at them after every 0.2 mm that they move against each other
+- A part with nothing under it fails with `Falls`. Parts in a press fit or with glue go together with `with_joined`,
+  and have to move alike
 - Nothing tilts, shifts to the side or rolls. The planets of a gearbox on its edge do, on their way around. `at_rest` has no
   answer there, and says that they climb although the gears turn
 
