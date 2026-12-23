@@ -166,6 +166,100 @@ test "what the list says about each body has to hold" {
     ] { assert said(bodies, from, to)?.contains("fault: $fault") }
 }
 
+test "a cavity that reaches the outer face leaves a wall without thickness" {
+    provide { std.tasks.Tasks.Deterministic } {
+        // the size and the place of a second surface in a cube of 10 mm, whether it is a cavity, and where the wall is
+        for (size, x, z, turned, place) in [
+            ([6.0f64, 6.0, 8.0], 2.0f64, 2.0f64, true, Option<f64>.Some(10.0)), ([6.0, 6.0, 7.99999], 2.0, 2.0, true, .Some(10.0)),
+            ([6.0, 6.0, 7.99], 2.0, 2.0, true, .None), ([6.0, 6.0, 6.0], 2.0, 2.0, true, .None),
+            // a body that stands on the cube, under it, and half beside the middle of its top
+            ([6.0, 6.0, 8.0], 2.0, 10.0, false, .None), ([6.0, 6.0, 8.0], 2.0, -8.0, false, .None), ([6.0, 6.0, 8.0], 7.0, 10.0, false, .None),
+        ] {
+            let all = block_at([10.0, 10.0, 10.0], 0.0, 0.0, 0.0)
+            for p in block_at(size, x, 2.0, z, turned) { all.push(p) }
+            let r = Mesh.parse(cube_file(all))?.report()
+            assert r.crossing == 0 && r.folded == 0 && r.bad_edges == 0 && r.parts == 2
+            assert (r.skins > 0) == place.is_some() && r.is_clean() == place.is_none()
+            match (place, r.skin_at) {
+                (.Some(z), .Some(p)) => assert (p.z - z).abs() < 0.001 && p.x > 2.0 && p.x < 8.0 && p.y > 2.0 && p.y < 8.0
+                (.None, .None) => {}
+                _ => assert false
+            }
+        }
+    }
+}
+
+test "bodies on a wall without thickness do not hide the rest of it" {
+    provide { std.tasks.Tasks.Deterministic } {
+        let all = block_at([10.0, 10.0, 10.0], 0.0, 0.0, 0.0)
+        for p in block_at([6.0, 6.0, 8.0], 2.0, 2.0, 2.0, true) { all.push(p) }
+        assert Mesh.parse(cube_file(all))?.report().skins == 2
+        // each covers the middle of a triangle of the ceiling
+        for (x, y) in [(5.5f64, 3.5f64), (3.5, 5.5)] { for p in block_at([1.0, 1.0, 1.0], x, y, 10.0) { all.push(p) } }
+        let r = Mesh.parse(cube_file(all))?.report()
+        assert r.skins == 2 && r.crossing == 0 && r.folded == 0 && r.parts == 4
+    }
+}
+
+test "a wall without thickness counts in narrow triangles too" {
+    // far from the origin, where files round to 0.004 mm, a ceiling in strips of 0.008 mm
+    let (from, count) = (32768.0f64, 512u64)
+    let all = block_at([10.0, 10.0, 10.0], from, 0.0, 0.0)
+    for i in 0..count {
+        let p = block_at([4.0 / count.to_f64(), 2.0, 8.0], from + 2.0 + 4.0 * i.to_f64() / count.to_f64(), 7.0, 2.0, true)
+        for t in 0..(p.len() / 3) {
+            let x = p[3 * t].x
+            // without the sides between the strips
+            if x == p[3 * t + 1].x && x == p[3 * t + 2].x && x != from + 2.0 && x != from + 6.0 { continue }
+            for k in 0..3 { all.push(p[3 * t + k]) }
+        }
+    }
+    provide { std.tasks.PoolTasks } {
+        let r = Mesh.parse(cube_file(all))?.report()
+        assert r.bad_edges == 0 && r.crossing == 0 && r.folded == 0 && r.parts == 2 && r.skins == 2 * count
+    }
+}
+
+test "far from the origin, a wall without thickness is judged as at the origin" {
+    provide { std.tasks.Tasks.Deterministic } {
+        for x in [0.0f64, 32768.0] {
+            // a body 0.01 mm above the ceiling is not on it
+            let covered = block_at([10.0, 10.0, 10.0], x, 0.0, 0.0)
+            for p in block_at([6.0, 6.0, 8.0], x + 2.0, 2.0, 2.0, true) { covered.push(p) }
+            for p in block_at([8.0, 8.0, 0.99], x + 1.0, 1.0, 10.01) { covered.push(p) }
+            assert Mesh.parse(cube_file(covered))?.report().skins == 2
+            // and two sheets of 0.005 mm that touch are thick enough
+            let sheets = block_at([10.0, 10.0, 0.005], x, 0.0, 9.995)
+            for p in block_at([6.0, 6.0, 0.005], x + 2.0, 2.0, 10.0) { sheets.push(p) }
+            assert Mesh.parse(cube_file(sheets))?.report().is_clean()
+        }
+    }
+}
+
+test "the first faults of a mesh with many triangles are named at once" {
+    let all = block_at([10.0, 10.0, 10.0], 0.0, 0.0, 0.0)
+    for p in block_at([6.0, 6.0, 8.0], 2.0, 2.0, 2.0, true) { all.push(p) }
+    // 3,000 sound blocks behind it
+    for i in 0..3000u64 { for p in block_at([1.0, 1.0, 1.0], (i % 60).to_f64() * 2.0, 20.0 + (i / 60).to_f64() * 2.0, 0.0) { all.push(p) } }
+    let text = Mesh.parse(cube_file(all))?.explain(1)
+    assert text.starts_with("a wall without thickness at") && text.contains("10.000000)")
+}
+
+test "a wall without thickness is told apart from contact inside of a cube" {
+    provide { std.tasks.Tasks.Deterministic } {
+        let around = block_at([10.0, 10.0, 10.0], 0.0, 0.0, 0.0)
+        // two cavities that meet in a part of a face, and a cavity with a body that touches its ceiling
+        for (x, y, z, turned, sound) in [(5.0f64, 3.0f64, 3.0f64, true, false), (3.0, 3.0, 2.0, false, true)] {
+            let all = around.clone()
+            for p in block_at([4.0, 6.0, 7.0], 1.0, 1.0, 1.0, true) { all.push(p) }
+            for p in block_at(if turned { [4.0, 6.0, 6.0] } else { [1.0, 1.0, 6.0] }, x, y, z, turned) { all.push(p) }
+            let r = Mesh.parse(cube_file(all))?.report()
+            assert r.parts == 3 && r.is_clean() == sound && (r.skins > 0) != sound
+            if r.skin_at is .Some(p) { assert p.x == 5.0 && p.y > 3.0 && p.y < 7.0 && p.z > 3.0 && p.z < 8.0 }
+        }
+    }
+}
+
 fn within(p: [f64; 3], low: f64, high: f64) -> bool { p[0] > low && p[0] < high && p[1] > low && p[1] < high && p[2] > low && p[2] < high }
 
 test "a line from a point tells how often a surface closes around it" {

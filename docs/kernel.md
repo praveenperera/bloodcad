@@ -47,8 +47,8 @@ three operations on each pair. Every result is judged four ways:
 - About 56 points per pair, most of them close to a surface, must be on the
   right side. This uses solid angles, not the kernel's own test
 - The mesh must be closed when it is rebuilt from bare triangles
-- `check` reads the STL file and looks for open edges, crossing triangles, and
-  folds, where a surface lies on itself
+- `check` reads the STL file and looks for open edges, crossing triangles,
+  folds, where a surface lies on itself, and walls without thickness
 
 `stress all 10000 3000` and `stress all 20000 3000` give the counts below. "Too
 thin" is a sound solid that `to_stl` refuses, because rounding to 32 bits would
@@ -80,6 +80,13 @@ gap or wedge, and a slicer then loses it or fills the wrong side. So `to_stl` an
 
 A wedge below 0.1 degrees can pass or not, depending on its triangles. Most of the
 refused results are a `cut` of a shape and its almost equal copy, which leaves a film. `check` finds folds by the same rule in its own code.
+
+`check` also finds a wall without thickness between two surfaces, such as a cavity that
+reaches the outer face of a part, and names its place. Two bodies that touch look the same
+at the faces themselves. So it looks a little farther: nothing on both sides is such a
+wall, and material on both sides is contact, which is fine. Where other bodies cover a
+part of such a wall, the rest still counts. A body thinner than 0.0001 mm that touches
+another one is taken for a wall without thickness too.
 
 **A damaged result is an error, not a solid.** After each operation the kernel
 looks for triangles that pass through each other or fold back onto a neighbor,

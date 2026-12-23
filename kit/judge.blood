@@ -153,10 +153,10 @@ fn Piece.filed(p: Piece, mut checks: Vec<Check>) -> Option<Filed> needs { std.ta
         kind: .Closed, outcome: if open == 0 { .Passed } else { .Failed }, parts: [p.id.clone()], measured: .Some(open.to_f64()),
         at_least: .None, at_most: .Some(0.0), unit: "edges", text: "open edges and flat triangles in the file",
     })
-    let crossing = found.crossing + found.folded
+    let crossing = found.crossing + found.folded + found.skins
     checks.push(Check {
         kind: .Crossing, outcome: if crossing == 0 { .Passed } else { .Failed }, parts: [p.id.clone()], measured: .Some(crossing.to_f64()),
-        at_least: .None, at_most: .Some(0.0), unit: "pairs", text: "pairs of triangles that pass through each other or lie folded together",
+        at_least: .None, at_most: .Some(0.0), unit: "pairs", text: "pairs of triangles that pass through each other or lie folded together${if found.skin_at is .Some(at) { ". A wall has no thickness at (${plain(at.x)}, ${plain(at.y)}, ${plain(at.z)}) as it prints" } else { "" }}",
     })
     let piece = p.rounded() catch { e => {
         checks.push(Check {

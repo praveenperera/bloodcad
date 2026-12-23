@@ -101,6 +101,11 @@ fn Mesh.placed(m: Mesh, by: [f64]) -> Vec<Point> requires by.len == 12 {
     /// Triangle pairs of one surface that lie on each other. A wall or gap thinner than the file can
     /// show looks the same
     pub folded: u64
+    /// Triangle pairs of two surfaces that have a wall without thickness between them, such as a cavity that
+    /// reaches the outer face. Bodies that touch each other do not count
+    pub skins: u64
+    /// The middle of the widest place of such a wall
+    pub skin_at: Option<Point>
     pub parts: u64
     /// Points - edges + triangles
     pub euler: i64
@@ -109,7 +114,7 @@ fn Mesh.placed(m: Mesh, by: [f64]) -> Vec<Point> requires by.len == 12 {
     pub high: Point
 }
 
-pub fn Report.is_clean(r: Report) -> bool { r.bad_edges == 0 && r.flat == 0 && r.crossing == 0 && r.folded == 0 && r.volume > 0.0 }
+pub fn Report.is_clean(r: Report) -> bool { r.bad_edges == 0 && r.flat == 0 && r.crossing == 0 && r.folded == 0 && r.skins == 0 && r.volume > 0.0 }
 
 /// Checks a file with all processor cores
 pub fn Mesh.report(m: Mesh) -> Report needs { std.tasks.Tasks } {
@@ -188,13 +193,18 @@ fn Mesh.summary(m: Mesh, surface: [u64], contacts: [Contacts]) -> Report {
     // what one surface does says nothing about another one
     let on_surface: Vec<Contacts> = Vec.filled(m.triangles.len(), Contacts.none())
     for i in 0..contacts.len() { on_surface[surface[i]] = on_surface[surface[i]].plus(contacts[i]) }
-    let (crossing, folded): (u64, u64) = (0, 0)
+    let (crossing, folded, skins): (u64, u64, u64) = (0, 0, 0)
+    let widest = Patch.none()
     for c in on_surface {
         crossing += c.crossing
         folded += c.folded()
+        if c.skin.width() > WIDE {
+            skins += c.skins
+            widest = widest.plus(c.skin)
+        }
     }
     Report {
-        triangles: m.triangles.len(), bad_edges: bad, flat, crossing, folded, parts,
+        triangles: m.triangles.len(), bad_edges: bad, flat, crossing, folded, skins, skin_at: if skins > 0 { .Some(widest.middle) } else { .None }, parts,
         euler: m.corners.to_i64() - edges.to_i64() + m.triangles.len().to_i64(), volume: six / 6.0, low, high,
     }
 }
@@ -223,19 +233,20 @@ fn grain_of(corners: [Point]) -> f64 {
     DEEP.max(far / 8_388_608.0)
 }
 
-/// Prints the corners of crossing and folded pairs, for finding out where a mesh goes wrong
+/// Prints the corners of crossing and folded pairs, and of walls without thickness, for finding out where a mesh goes wrong
 pub fn Mesh.explain(m: Mesh, most: u64) -> str {
     let out = ""
     let shown: u64 = 0
     let surface = m.surfaces()
+    let tree = Tree.new(m.triangles)
     for i in 0..m.triangles.len() {
-        for j in (i + 1)..m.triangles.len() {
-            let a = m.triangles[i]
+        let a = m.triangles[i]
+        for j in tree.beside(i) {
             let b = m.triangles[j]
             let deep = a.grain(b)
-            if a.low.x - deep > b.high.x || b.low.x - deep > a.high.x || a.low.y - deep > b.high.y || b.low.y - deep > a.high.y
-                || a.low.z - deep > b.high.z || b.low.z - deep > a.high.z { continue }
-            let kind = if a.pierced_by(b, deep) || b.pierced_by(a, deep) { "crossing" } else if surface[i] != surface[j] { "" } else {
+            let kind = if a.pierced_by(b, deep) || b.pierced_by(a, deep) { "crossing" } else if surface[i] != surface[j] {
+                if tree.skin(a, b, deep) is .Some(p) { "a wall without thickness at ${fixed(p.middle.x, 3)}, ${fixed(p.middle.y, 3)}, ${fixed(p.middle.z, 3)}" } else { "" }
+            } else {
                 match a.contact(b, deep) {
                     .Fold => "folded"
                     .Turned(_) => "folded behind a needle"
