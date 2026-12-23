@@ -37,17 +37,10 @@ pub fn sweep(profile: Profile, path: Wire, options: SweepOptions = SweepOptions 
     let largest = o.end_scale.max(1.0)
     let fine = o.tolerance.shrunk(largest)
     let reach = core(try profile.region(fine))?.reach() * largest
-    let stops = refined(path.stations(reach, o.tolerance)?, o.twist * std.f64.PI / 180.0, reach, o)
+    let motion = o.law.motion(reach / largest, o.end_scale)
+    let stops = path.stations_with(reach, o.twist.abs() * std.f64.PI / 180.0, motion, o.tolerance)?
     let frames = sweep_frames(stops, path.is_closed(), o.frame, o.up, o.tolerance)?
-    // an edge across the profile bulges when neighboring frames turn against each other
-    let spin: f64 = 0.0
-    for i in 1..frames.len() {
-        let turn = (o.twist * (stops[i].share - stops[i - 1].share) * std.f64.PI / 180.0).abs()
-        spin = spin.max(frame_turn(frames[i - 1], frames[i]) + turn)
-    }
-    let longest = if spin < 1e-9 { REACH * 4.0 } else { 4.0 * o.tolerance.chord / spin / largest }
-    let facets = profile.facets_split(fine, longest)
-    let flat = core(try profile.region_with(facets))?
+    let flat = core(try profile.region(fine))?
     let rings = Rings { outline: flat.outline(), places: [] }
     for i in 0..stops.len() {
         if path.is_closed() && i + 1 == stops.len() { break }
@@ -60,16 +53,14 @@ pub fn sweep(profile: Profile, path: Wire, options: SweepOptions = SweepOptions 
         let last = frames.len() - 1
         let slip = o.twist - 360.0 * (o.twist / 360.0).round()
         if slip.abs() > 1e-6 || frames[last].x.dot(frames[0].x) < 1.0 - 1e-9 { fail .BadAngle }
+        // the walls back to the start may lean as well
+        rings.places.push(rings.places[0].clone())
+        rings.split_sides(o.tolerance)?
+        rings.places.truncate(stops.len() - 1)
         return rings.solid(.Joined)?
     }
-    let cap = flat.triangles()
+    let cap = flat.triangles_split(rings.split_sides(o.tolerance)?)?
     rings.solid(.Capped { first: cap.clone(), last: cap })?
-}
-
-/// Turn around the path between two frames, in radians
-fn frame_turn(a: Affine, b: Affine) -> f64 {
-    let carried = carry(a.x, a.z, b.z)
-    std.f64.atan2(carried.cross(b.x).len(), carried.dot(b.x))
 }
 
 /// Turns a vector the short way that takes one direction to another
@@ -79,26 +70,6 @@ fn carry(v: V3, from: V3, to: V3) -> V3 {
     // halfway around there is no short way, and no path gets this far
     if axis.len() < 1e-15 || c < -0.9999999 { return v }
     v.times(c).plus(axis.cross(v)).plus(axis.times(axis.dot(v) / (1.0 + c)))
-}
-
-/// Adds stops where a twist or a curved scale needs more than the path does
-fn refined(move stops: Vec<Station>, twist: f64, reach: f64, o: SweepOptions) -> Vec<Station> {
-    let pieces = if twist == 0.0 { 1u64 } else { o.tolerance.facets(reach.max(JOIN), twist.abs()) }
-    if o.law == .SCurve && o.end_scale != 1.0 && pieces < 32 { pieces = 32 }
-    if pieces <= 1 || pieces > MOST_POINTS { return stops }
-    let out: Vec<Station> = [stops[0]]
-    for i in 1..stops.len() {
-        let a = stops[i - 1]
-        let b = stops[i]
-        let n = std.f64.ceil((b.share - a.share) * pieces.to_f64() - 1e-9).max(1.0).to_u64()
-        for j in 1..n {
-            let t = j.to_f64() / n.to_f64()
-            let heading = a.after.times(1.0 - t).plus(b.before.times(t)).unit()
-            out.push(Station { at: a.at.plus(b.at.minus(a.at).times(t)), before: heading, after: heading, share: a.share + (b.share - a.share) * t })
-        }
-        out.push(b)
-    }
-    out
 }
 
 /// A frame for every stop, with z along the way into it. The first one looks along the way out
@@ -203,8 +174,10 @@ fails { FeatureError } {
         for b in own { most = most.max(b.len()) }
         bends.push(own)
     }
-    let line = refined(path.stations(reach, o.tolerance)?, o.twist * std.f64.PI / 180.0, reach, o)
-    let pieces = std.f64.ceil((most / (8.0 * o.tolerance.chord)).sqrt()).max(1.0)
+    // the fastest change between two stops, and what a curve adds to it
+    let rate = most / 3.0
+    for i in 1..rows.len() { for j in 0..n { rate = rate.max(rows[i][j].minus(rows[i - 1][j]).len() / (way[i] - way[i - 1]) + most / 3.0) } }
+    let line = path.stations_with(reach, o.twist.abs() * std.f64.PI / 180.0, (rate, most), o.tolerance)?
     // where outlines turn against each other from stop to stop, only the way between those two needs more rings
     let extra: Vec<f64> = []
     for i in 1..rows.len() {
@@ -212,22 +185,18 @@ fails { FeatureError } {
         if !(steps <= MOST_POINTS.to_f64()) { fail .Shape(.TooFine) }
         for j in 1..steps.to_u64() { extra.push(way[i - 1] + (way[i] - way[i - 1]) * j.to_f64() / steps) }
     }
-    if !(pieces <= MOST_POINTS.to_f64()) { fail .Shape(.TooFine) }
-    // every stop needs a ring of its own, and curved walls need rings between them
+    // every stop needs a ring of its own
     let full: Vec<Station> = [line[0]]
     for i in 1..line.len() {
         let a = line[i - 1]
         let b = line[i]
         let cuts: Vec<f64> = []
         for row in [way.view_of(), extra.view_of()] { for w in row { if w > a.share + 1e-9 && w < b.share - 1e-9 { cuts.push(w) } } }
-        let k = std.f64.ceil((b.share - a.share) * pieces - 1e-9).max(1.0).to_u64()
-        for j in 1..k { cuts.push(a.share + (b.share - a.share) * j.to_f64() / k.to_f64()) }
         cuts.sort_by { a, b => if a < b { Ordering.Less } else if a > b { Ordering.Greater } else { Ordering.Equal } }
         for w in cuts {
             if w <= full[full.len() - 1].share + 1e-9 { continue }
             let t = (w - a.share) / (b.share - a.share)
-            let heading = a.after.times(1.0 - t).plus(b.before.times(t)).unit()
-            full.push(Station { at: a.at.plus(b.at.minus(a.at).times(t)), before: heading, after: heading, share: w })
+            full.push(Station { share: w, ..a.toward(b, t) })
         }
         full.push(b)
     }

@@ -53,3 +53,31 @@ fn Wire.stations(w: Wire, reach: f64, tolerance: Tolerance) -> Vec<Station> fail
     for o in out { if o.before.dot(o.after) < -0.999 { fail .BadPath } }
     out
 }
+
+/// The path as stops for a shape that turns by `radians` and changes on the way, see `ScaleLaw.motion`
+fn Wire.stations_with(w: Wire, reach: f64, radians: f64, motion: (f64, f64), tolerance: Tolerance) -> Vec<Station>
+fails { FeatureError } {
+    let moves = 2.0 * (motion.0 + reach * radians)
+    let bends = false
+    for c in w.curves { if !(c is .Line { .. }) { bends = true } }
+    // on a bent path the bend and the change each get half of the tolerance
+    let own = if bends && moves > 0.0 { tolerance.shrunk(2.0) } else { tolerance }
+    let pieces = own.wall_steps(reach, radians, motion)
+    if pieces > MOST_POINTS { fail .Shape(.TooFine) }
+    let stops = w.stations(reach, own.shrunk(1.0 + moves / w.length()))?
+    let out: Vec<Station> = [stops[0]]
+    for i in 1..stops.len() {
+        let a = stops[i - 1]
+        let b = stops[i]
+        let n = std.f64.ceil((b.share - a.share) * pieces.to_f64() - 1e-9).max(1.0).to_u64()
+        for j in 1..n { out.push(a.toward(b, j.to_f64() / n.to_f64())) }
+        out.push(b)
+    }
+    out
+}
+
+/// A stop between two others, `t` of the way
+fn Station.toward(a: Station, b: Station, t: f64) -> Station {
+    let heading = a.after.times(1.0 - t).plus(b.before.times(t)).unit()
+    Station { at: a.at.plus(b.at.minus(a.at).times(t)), before: heading, after: heading, share: a.share + (b.share - a.share) * t }
+}
