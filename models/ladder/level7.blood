@@ -1,55 +1,45 @@
 namespace ladder
 
 /// `lock-clamp`: a clamp with four flat joints, printed as one
-fn lock_clamp() -> Vec<Piece> fails { cad.ShapeError, cad.DrawingError, cad.FeatureError } {
-    let (a, b, c, d) = (cad.v2(0.0, 0.0), cad.v2(0.0, 30.0), cad.v2(48.0, 30.0), cad.v2(66.0, 0.0))
+fn lock_clamp() -> Vec<Piece> fails { cad.ShapeError, cad.JointError, cad.DrawingError } {
+    let (c, d) = (cad.v2(48.0, 30.0), cad.v2(66.0, 0.0))
+    let along = cad.v2(d.x - c.x, d.y - c.y)
+    let way = std.f64.atan2(along.y, along.x) * 180.0 / std.f64.PI
+
+    // each hinge turns with its neck, which goes down from both pins of the base and along the link. The angles leave the
+    // sockets open as far as the target says
+    let (arm_foot, arm_top) = (clamp_hinge(-1.4, 26.4, 0.0)?, clamp_hinge(88.6, 138.4, 90.0)?)
+    let (lever_top, lever_foot) = (clamp_hinge(-60.4, 10.3, way)?, clamp_hinge(29.6, 77.3, 90.0 + way)?)
+    let at_a = cad.Affine.turn_z(90.0)
+    let at_b = cad.Affine.turn_z(180.0).then(cad.Affine.shift(cad.v3(0.0, 30.0, 0.0)))
+    let at_c = cad.Affine.shift(cad.v3(c.x, c.y, 0.0))
+    let at_d = at_a.then(cad.Affine.shift(cad.v3(d.x, d.y, 0.0)))
 
     let base = cad.Drawing.join_all([
         rectangle_at(-50.0, -30.0, 130.0, 12.0)?, rectangle_at(-50.0, -20.0, 20.0, 12.0)?, rectangle_at(28.0, -20.0, 8.0, 15.8)?,
         rectangle_at(-3.0, -20.0, 6.0, 20.0)?, rectangle_at(63.0, -20.0, 6.0, 20.0)?,
     ])?.extrude(8.0)?
+    base = cad.union(cad.union(base, arm_foot.first().moved(at_a)?)?, lever_foot.first().moved(at_d)?)?
     let link = rectangle_at(0.0, 27.0, 48.0, 6.0)?.extrude(8.0)?
-    for p in [a, d] { base = cad.union(base, clamp_pin(p, 0.0)?)? }
-    for p in [b, c] { link = cad.union(link, clamp_pin(p, 0.0)?)? }
+    link = cad.union(cad.union(link, arm_top.first().moved(at_b)?)?, lever_top.first().moved(at_c)?)?
 
+    // the bars start in the walls of the sockets, 11 mm from the axis, and leave the holes free
     let arm = cad.Drawing.join_all([
-        rectangle_at(-4.0, 0.0, 8.0, 30.0)?, rectangle_at(0.0, -5.0, 50.0, 10.0)?.moved(cad.Affine2.turn(156.0))?,
-    ])?
-    let along = cad.v2(d.x - c.x, d.y - c.y)
-    let way = std.f64.atan2(along.y, along.x) * 180.0 / std.f64.PI
+        rectangle_at(-4.0, 11.0, 8.0, 8.0)?, rectangle_at(11.0, -5.0, 39.0, 10.0)?.moved(cad.Affine2.turn(156.0))?,
+    ])?.extrude(8.0)?
+    arm = cad.union(cad.union(arm, arm_foot.second().moved(at_a)?)?, arm_top.second().moved(at_b)?)?
     let lever = cad.Drawing.join_all([
-        rectangle_at(0.0, -4.0, along.len(), 8.0)?.moved(cad.Affine2.turn(way).then(cad.Affine2.shift(c.x, c.y)))?, rectangle_at(66.0, -5.0, 60.0, 10.0)?,
-    ])?
-    [Piece { name: "part", solids: [
-        base, clamp_sockets(move arm, [(a, 220.0, 295.0), (b, 288.0, 385.0)])?, link, clamp_sockets(move lever, [(c, 87.0, 205.0), (d, 200.0, 295.0)])?,
-    ] }]
+        rectangle_at(11.0, -4.0, along.len() - 22.0, 8.0)?.moved(cad.Affine2.turn(way).then(cad.Affine2.shift(c.x, c.y)))?, rectangle_at(77.0, -5.0, 49.0, 10.0)?,
+    ])?.extrude(8.0)?
+    lever = cad.union(cad.union(lever, lever_foot.second().moved(at_d)?)?, lever_top.second().moved(at_c)?)?
+    [Piece { name: "part", solids: [base, arm, link, lever] }]
 }
 
-/// A pin of `lock-clamp`, or with 0.4 mm around it its hole. It is widest halfway up
-///
-/// The natural call is a joint like `print_in_place_hinge`, but that one has its knuckles in a row along the pin. There
-/// is none for two flat bars side by side, so pins and sockets are made here
-fn clamp_pin(at: cad.V2, around: f64) -> cad.Solid fails { cad.ShapeError } {
-    let half = cad.cone(8.0 + around, 9.5 + around, 4.0, .{ at: cad.v3(at.x, at.y, 0.0) })?
-    cad.union(half, half.moved(cad.Affine.mirror(cad.Plane.named(.Xy, 4.0)?))?)?
-}
-
-/// A flat bar of `lock-clamp` with its sockets, each open between two directions
-///
-/// The natural call for an opening is a sector of a circle, which there is no `Loop` for, so a path draws it
-fn clamp_sockets(move bars: cad.Drawing, sockets: [(cad.V2, f64, f64)]) -> cad.Solid fails { cad.ShapeError, cad.DrawingError, cad.FeatureError } {
-    let (shape, holes): (cad.Drawing, Vec<cad.Solid>) = (bars, [])
-    for (at, _, _) in sockets { shape = shape.join(cad.Loop.circle(13.0)?.moved(cad.Affine2.shift(at.x, at.y))?.drawing()?)? }
-    for (at, from, to) in sockets {
-        let p = cad.Path.start(at)?
-        p.line_to(cad.v2(at.x + 13.0 * cad.sin_cos_degrees(from).1, at.y + 13.0 * cad.sin_cos_degrees(from).0))?
-        let (s, c) = cad.sin_cos_degrees((from + to) / 2.0)
-        let (t, d) = cad.sin_cos_degrees(to)
-        p.arc_through(cad.v2(at.x + 13.0 * c, at.y + 13.0 * s), cad.v2(at.x + 13.0 * d, at.y + 13.0 * t))?
-        shape = shape.cut(p.close()?.drawing()?)?
-        holes.push(clamp_pin(at, 0.4)?)
-    }
-    cad.cut_all(shape.extrude(8.0)?, holes)?
+/// A joint of `lock-clamp`, with 0.4 mm to the side between a pin of 19 mm and its socket of 26 mm
+fn clamp_hinge(from: f64, to: f64, at: f64) -> cad.Joint fails { cad.ShapeError, cad.JointError } {
+    cad.flat_hinge(cad.FlatHingeSpec {
+        pin: 19.0, neck: 6.0, width: 6.0, reach: 15.0, thickness: 8.0, from, to, at, grip: 1.5, wall: 3.1, clearance: 0.3645,
+    })?
 }
 
 /// `blower`: a housing like a snail shell with a pipe from square to round, its cover and a wheel with bent blades
@@ -103,8 +93,8 @@ fn blower() -> Vec<Piece> fails { cad.ShapeError, cad.DrawingError, cad.FeatureE
 
 /// The way out of `blower`, whose cut across y goes from a square to a circle
 ///
-/// The natural call is a loft from a square to a circle, but that one bends the sides at once, by more than 0.2 mm. The
-/// sides stay flat between corners that grow, so the end is a square too, with corners that leave next to no side
+/// A loft from a square to a circle bends the sides at once, by more than 0.2 mm. The sides stay flat between corners that
+/// grow, so the end is a square too, with corners that leave next to no side
 fn blower_pipe(half: f64) -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
     let circle = cad.Loop.circle(half)?.drawing()?
     let (start, end) = (cad.Loop.rounded_rectangle(2.0 * half, 2.0 * half, 0.004)?, cad.Loop.rounded_rectangle(2.0 * half, 2.0 * half, 0.9995 * half)?)
@@ -118,10 +108,8 @@ fn across_y(x: f64, y: f64, z: f64) -> cad.Plane fails { cad.ShapeError } { cad.
 fn disk(radius: f64) -> cad.Drawing fails { cad.ShapeError } { cad.Loop.circle(radius)?.drawing()? }
 
 /// A rectangle from its lower left corner
-///
-/// The natural call is `Loop.rectangle` with a corner, as `box` has one, but it always lies around the origin
-fn rectangle_at(x: f64, y: f64, width: f64, height: f64) -> cad.Drawing fails { cad.ShapeError, cad.DrawingError } {
-    cad.Loop.rectangle(width, height)?.drawing()?.moved(cad.Affine2.shift(x + width / 2.0, y + height / 2.0))?
+fn rectangle_at(x: f64, y: f64, width: f64, height: f64) -> cad.Drawing fails { cad.ShapeError } {
+    cad.Loop.rectangle(width, height, .Corner(cad.v2(x, y)))?.drawing()?
 }
 
 /// `fish-jar`: a jar like a vase with a drawing on its belly, and a lid with a double thread
@@ -232,16 +220,13 @@ fn marble_track() -> Vec<Piece> fails { cad.ShapeError, cad.DrawingError, cad.Fe
     let path = cad.Wire.joined([cad.Wire.line(start, bend.first_place())?, bend, cad.Wire.line(on_track(TRACK - BANK), stop)?])?
     let groove = disk(9.0)?.join(rectangle_at(-9.0, 0.0, 18.0, 9.0)?)?
     let channel = rectangle_at(-18.0, -12.0, 36.0, 16.0)?.cut(groove)?.profiles()[0].clone()
-    // six stops say it all, but a twist always eases from stop to stop, and this lean grows evenly. So there is a stop
-    // every 2 degrees
+    // it leans over the first 30 degrees of the bend, and comes back over the last 30
     let stops: Vec<cad.TwistStop> = [.{ at: 0.0, degrees: 0.0 }]
-    for i in 0..=45u64 {
-        let turn = 2.0 * i.to_f64()
-        let lean = 18.0 * (turn / 30.0).min((90.0 - turn) / 30.0).min(1.0)
-        stops.push(.{ at: (BANK + 2.0 + 100.0 * turn * std.f64.PI / 180.0) / (TRACK + 4.0), degrees: -lean })
+    for (turn, degrees) in [(0.0f64, 0.0f64), (30.0, -18.0), (60.0, -18.0), (90.0, 0.0)] {
+        stops.push(.{ at: (BANK + 2.0 + 100.0 * turn * std.f64.PI / 180.0) / (TRACK + 4.0), degrees })
     }
     stops.push(.{ at: 1.0, degrees: 0.0 })
-    let track = cad.sweep(channel, path, .{ frame: .Upright(cad.Z_AXIS), twist: .Stops(move stops) })?
+    let track = cad.sweep(channel, path, .{ frame: .Upright(cad.Z_AXIS), twist: .EvenStops(move stops) })?
     track = cad.cut(track, cad.box(5.0, 60.0, 60.0, .Corner(cad.v3(-5.0, -30.0, 30.0)))?)?
     track = cad.cut(track, cad.box(60.0, 5.0, 60.0, .Corner(cad.v3(220.0, 250.0, 0.0)))?)?
     for s in [40.0f64, 190.0, 267.0, 417.0] {
