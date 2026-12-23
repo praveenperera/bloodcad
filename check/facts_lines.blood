@@ -1,0 +1,897 @@
+namespace check
+
+@derive(Copy, Eq) enum AxisName { X, Y, Z }
+
+fn AxisName.name(a: AxisName) -> str { match a { .X => "x", .Y => "y", .Z => "z" } }
+fn AxisName.number(a: AxisName) -> u64 { match a { .X => 0, .Y => 1, .Z => 2 } }
+/// The two other axes, in the order in which a place has them
+fn AxisName.others(a: AxisName) -> (u64, u64) { match a { .X => (1, 2), .Y => (0, 2), .Z => (0, 1) } }
+fn axis_vector(number: u64) -> Point { Point { x: if number == 0 { 1.0 } else { 0.0 }, y: if number == 1 { 1.0 } else { 0.0 }, z: if number == 2 { 1.0 } else { 0.0 } } }
+fn axis_named(word: str) -> Option<AxisName> { match word { "x" => .Some(.X), "y" => .Some(.Y), "z" => .Some(.Z), _ => .None } }
+
+const ORIGIN: Point = Point { x: 0.0, y: 0.0, z: 0.0 }
+fn Point.times(p: Point, s: f64) -> Point { Point { x: p.x * s, y: p.y * s, z: p.z * s } }
+fn Point.plus(p: Point, q: Point) -> Point { Point { x: p.x + q.x, y: p.y + q.y, z: p.z + q.z } }
+fn Point.unit(p: Point) -> Point { p.times(1.0 / p.len()) }
+fn Point.part(p: Point, number: u64) -> f64 { if number == 0 { p.x } else if number == 1 { p.y } else { p.z } }
+
+/// A line that is measured along, with two directions square to it. Places on it count in mm from `at` along `way`
+@derive(Copy) struct Frame { at: Point, way: Point, u: Point, v: Point }
+
+/// From one place on a line to another, in the order in which they were written. An end outside of the part is infinite
+@derive(Copy) struct Range { from: f64, to: f64 }
+fn Range.low(r: Range) -> f64 { r.from.min(r.to) }
+fn Range.high(r: Range) -> f64 { r.from.max(r.to) }
+
+/// A line with the ranges that count. A `pinned` one has none, and the place itself counts
+struct Line { frame: Frame, ranges: Vec<Range>, pinned: bool }
+
+/// What a number may be
+@derive(Copy) enum Limit { Near { value: f64, within: f64 }, Between { low: f64, high: f64 }, Least(f64), Most(f64) }
+
+fn Limit.holds(l: Limit, x: f64) -> bool {
+    match l {
+        .Near { value, within } => (x - value).abs() <= within + 1e-6
+        .Between { low, high } => x >= low - 1e-6 && x <= high + 1e-6
+        .Least(low) => x >= low - 1e-6
+        .Most(high) => x <= high + 1e-6
+    }
+}
+
+/// The largest number that can still decide something
+fn Limit.top(l: Limit) -> f64 { match l { .Near { value, within } => value + within, .Between { high, .. } => high, .Least(x) | .Most(x) => x } }
+
+fn Limit.show_unit(l: Limit, unit: str) -> str {
+    match l {
+        .Near { value, within } => "${brief(value)} $unit within ${brief(within)}"
+        .Between { low, high } => "${brief(low)} to ${brief(high)} $unit"
+        .Least(x) => "at least ${brief(x)} $unit"
+        .Most(x) => "at most ${brief(x)} $unit"
+    }
+}
+
+/// An outline around the middle of a hole or a post. All sizes are whole widths
+@derive(Copy) enum Outline { Circle { across: f64 }, Rectangle { wide: f64, high: f64, corner: f64 }, Hexagon { across: f64 }, Ellipse { wide: f64, high: f64, grown: f64 } }
+
+@derive(Copy) enum EdgeShape { Round(f64), Bevel(f64), Sharp }
+
+/// Parts that are measured as one
+struct Subject { names: Vec<str> }
+fn Subject.name(s: Subject) -> str { std.text.join(s.names, " + ") }
+
+/// A turn around a line and then a straight way, as a movement goes from nothing to all of it
+@derive(Copy) struct Travel { at: Point, axis: Point, degrees: f64, slide: Point }
+struct Move { part: Subject, travel: Travel }
+
+/// A place on the surface, with the way out if the line gives one
+@derive(Copy) struct Target { at: Point, facing: Option<Point> }
+
+enum Fact {
+    Body { name: str, at: Point }
+    Bounds { low: Point, high: Point, within: f64 }
+    Size { size: Point, within: f64 }
+    Volume(Limit)
+    Bodies(u64)
+    Tunnels(u64)
+    Places { solid: bool, at: Vec<Point> }
+    Stretch { solid: bool, lines: Vec<Line>, within: f64 }
+    /// `end` is the width at the second end of a hole that widens. `arc` has the degrees that have to be there
+    Bore { hole: bool, outline: Outline, end: Option<f64>, lines: Vec<Line>, flat: bool, through: bool, arc: f64, within: f64 }
+    Wall { thick: Limit, at: Vec<Point> }
+    Walls { least: f64, low: Point, high: Point }
+    Face { at: Vec<Target>, within: f64 }
+    Edge { shape: EdgeShape, angle: f64, at: Vec<Point>, within: f64 }
+    Cut { axis: AxisName, at: f64, area: Option<Limit>, outlines: Option<u64>, holes: Option<u64>, reach: Option<(Range, Range)>, within: f64 }
+    Reach { far: bool, radius: f64, lines: Vec<Line>, within: f64 }
+    Thread { radius: f64, rise: f64, wide: f64, lines: Vec<Line>, turns: Option<f64>, left: bool, starts: u64, within: f64 }
+    Teeth { count: u64, radius: f64, wide: Option<f64>, lines: Vec<Line>, lean: f64, within: f64 }
+    /// Without `up` it is the way that the part prints
+    Overhang { most: f64, degrees: f64, up: Option<Point> }
+    Bed { least: f64, up: Option<Point> }
+    Gap { pairs: Vec<(Subject, Subject)>, room: Limit, when: Vec<Move> }
+    /// Every way in `ways` is a movement of its own. Without names in `against`, all other parts count
+    Free { ways: Vec<Vec<Move>>, least: f64, against: Vec<str>, when: Vec<Move> }
+    Stopped { ways: Vec<Vec<Move>>, after: Option<Limit>, against: Vec<str>, when: Vec<Move> }
+}
+
+/// A fact with the line that asks for it
+struct Asked { line: u64, text: str, about: Subject, fact: Fact }
+
+/// How far a tolerance goes, in mm or as a share
+@derive(Copy) enum Margin { Length(f64), Share(f64) }
+
+/// Tolerances without a `within`, in mm, as a share and in degrees
+const LENGTH_WITHIN: f64 = 0.1
+const GAP_WITHIN: f64 = 0.05
+const SHARE_WITHIN: f64 = 0.01
+const TURN_WITHIN: f64 = 1.0
+
+/// Numbers with the place in the line where they start
+struct Placed { numbers: Vec<Num>, place: u64 }
+struct Ends { from: Vec<Num>, to: Vec<Num>, place: u64 }
+struct Around { axis: Option<AxisName>, middle: Vec<f64>, degrees: f64 }
+enum Repeat { Row { count: u64, step: Vec<f64>, place: u64 }, Ring { count: u64, around: Around, place: u64 } }
+
+/// What follows the name of a kind, before it is put together
+struct Clauses {
+    at: Vec<Placed> = []
+    ranges: Vec<Ends> = []
+    axis: Option<AxisName> = .None
+    along: Option<Placed> = .None
+    repeats: Vec<Repeat> = []
+    within: Option<Margin> = .None
+    /// Words that stand alone, such as `flat`
+    marks: Vec<str> = []
+    /// Words with one number, such as `turned 30`
+    numbers: Vec<(str, f64)> = []
+    wide: Option<Placed> = .None
+    facing: Option<Placed> = .None
+    area: Option<Rough> = .None
+}
+
+/// A limit whose tolerance may still follow
+@derive(Copy) enum Rough { About(f64), Between(f64, f64), Least(f64), Most(f64) }
+
+fn Words.rough(mut w: Words, what: str) -> Rough fails { BadFact } {
+    if w.skip("min") { return .Least(w.plain(what)?) }
+    if w.skip("max") { return .Most(w.plain(what)?) }
+    let at = w.place()
+    let low = w.plain(what)?
+    if !w.skip("to") { return .About(low) }
+    let high = w.plain(what)?
+    if high < low { fail w.bad_at(at, "the smaller number comes first") }
+    .Between(low, high)
+}
+
+fn Rough.limit(r: Rough, within: f64) -> Limit {
+    match r { .About(value) => .Near { value, within }, .Between(low, high) => .Between { low, high }, .Least(x) => .Least(x), .Most(x) => .Most(x) }
+}
+/// The same where the tolerance is a share of the number
+fn Rough.limit_share(r: Rough, margin: Option<Margin>) -> Limit {
+    let within = match (r, margin) {
+        (_, .Some(.Length(x))) => x
+        (.About(value), .Some(.Share(s))) => value.abs() * s
+        (.About(value), .None) => value.abs() * SHARE_WITHIN
+        _ => 0.0
+    }
+    r.limit(within)
+}
+
+fn Words.margin(mut w: Words) -> Margin fails { BadFact } {
+    let word = w.peek()
+    if word.ends_with("%") {
+        let at = w.place()
+        let share: Option<f64> = try { .Some(std.num.parse_f64(word[0..(word.len() - 1)])?) } catch { std.Malformed { .. } => .None }
+        let .Some(x) = share else { fail w.bad_at(at, "`$word` is no share, such as 0.5%") }
+        if !(x > 0.0) { fail w.bad_at(at, "a tolerance has to be above 0") }
+        w.next += 1
+        return .Share(x / 100.0)
+    }
+    .Length(w.above_zero("the tolerance")?)
+}
+
+/// The end of a range: numbers, or `out` for outside of the part
+fn Words.end(mut w: Words, what: str, outside: f64) -> Vec<Num> fails { BadFact } {
+    if w.skip("out") { return [Num { value: outside, both: false }] }
+    w.numbers(what)?
+}
+
+fn Words.around(mut w: Words) -> Around fails { BadFact } {
+    let axis = axis_named(w.peek())
+    if axis.is_some() { w.next += 1 }
+    let at = w.place()
+    let middle: Vec<f64> = []
+    for n in w.numbers("the middle of the turn")? {
+        if n.both { fail w.bad_at(at, "the middle of a turn is one place, without `+-`") }
+        middle.push(n.value)
+    }
+    if middle.len() != 2 && middle.len() != 3 { fail w.bad_at(at, "the middle of a turn has two numbers, square to the axis") }
+    if axis.is_some() && middle.len() != 2 { fail w.bad_at(at, "a turn around an axis has two numbers for its middle: y and z for `x`, x and z for `y`, x and y for `z`") }
+    Around { axis, middle, degrees: 0.0 }
+}
+
+/// Reads all that follows the name of a kind. Only words that the kind takes may come, each of them once
+fn Words.clauses(mut w: Words, kind: Kind) -> Clauses fails { BadFact } {
+    let c = Clauses {}
+    let takes = kind.words.split(" ")
+    let seen: Set<str> = Set.new()
+    while !w.at_end() {
+        let (at, word) = (w.place(), w.peek())
+        if !takes.contains(word) {
+            let rest = if kind.words.is_empty() { "nothing more" } else { std.text.join(takes, ", ") }
+            fail w.bad("`${kind.name}` does not take `$word` here. After it may come: $rest")
+        }
+        if word != "times" && !seen.insert(word.clone()) { fail w.bad("`$word` stands here twice") }
+        w.next += 1
+        match word {
+            "at" => {
+                loop {
+                    let place = w.place()
+                    c.at.push(Placed { numbers: w.numbers("a place")?, place })
+                    if !w.skip(",") { break }
+                }
+            }
+            "from" => {
+                loop {
+                    let place = w.place()
+                    let from = w.end("the start", -std.f64.INFINITY)?
+                    w.need("to")?
+                    c.ranges.push(Ends { from, to: w.end("the end", std.f64.INFINITY)?, place })
+                    if !w.skip(",") { break }
+                }
+            }
+            "along" => {
+                c.axis = axis_named(w.peek())
+                if c.axis.is_some() { w.next += 1 } else { c.along = .Some(Placed { place: w.place(), numbers: w.numbers("an axis, or the x of a direction")? }) }
+            }
+            "facing" | "up" => {
+                let name = w.peek()
+                let (down, letter) = if name.starts_with("-") { (true, name[1..name.len()].clone()) } else { (false, name.clone()) }
+                c.facing = .Some(if axis_named(letter) is .Some(a) {
+                    let place = w.place()
+                    w.next += 1
+                    let v = axis_vector(a.number())
+                    Placed { place, numbers: [Num { value: x * (if down { -1.0 } else { 1.0 }), both: false } for x in [v.x, v.y, v.z]] }
+                } else { Placed { place: w.place(), numbers: w.numbers("an axis, or the x of a direction")? } })
+            }
+            "wide" => { c.wide = .Some(Placed { place: w.place(), numbers: w.numbers("the width")? }) }
+            "times" => {
+                let count = w.count("how many times")?
+                if count == 0 || count > 10000 { fail w.bad_at(at, "a line repeats from 1 to 10000 times") }
+                if w.skip("step") {
+                    let place = w.place()
+                    let step: Vec<f64> = [n.value for n in w.numbers("the step")?]
+                    c.repeats.push(.Row { count, step, place })
+                } else {
+                    let place = w.place()
+                    if !w.skip("around") { fail w.bad("after `times $count` comes `step` with a distance or `around` with a middle, but ${w.here()}") }
+                    let around = w.around()?
+                    around.degrees = if w.skip("step") { w.plain("the angle from one to the next")? } else { 360.0 / count.to_f64() }
+                    c.repeats.push(.Ring { count, around, place })
+                }
+            }
+            "within" => { c.within = .Some(w.margin()?) }
+            "area" => { c.area = .Some(w.rough("the area")?) }
+            "flat" | "through" | "left" => { c.marks.push(word.clone()) }
+            "outlines" | "holes" | "starts" => { c.numbers.push((word.clone(), w.count("the number of $word")?.to_f64())) }
+            "grown" | "turned" | "lean" => { c.numbers.push((word.clone(), w.plain("the number after `$word`")?)) }
+            _ => { c.numbers.push((word.clone(), w.above_zero("the number after `$word`")?)) }
+        }
+    }
+    c
+}
+
+fn Clauses.number(c: Clauses, name: str) -> Option<f64> {
+    for (n, x) in c.numbers { if n == name { return .Some(x) } }
+    .None
+}
+fn Clauses.has(c: Clauses, mark: str) -> bool { c.marks.contains(mark) }
+
+/// `within` beside a number that is a limit already would do nothing
+fn Words.limits_only(w: Words, r: Rough, within: Option<Margin>) fails { BadFact } {
+    if r is .About(_) || within.is_none() { return }
+    fail w.bad_at(0, "`min`, `max` and `A to B` are limits already, so `within` cannot follow")
+}
+
+/// The tolerance in mm
+fn Clauses.length(c: Clauses, w: Words, usual: f64) -> f64 fails { BadFact } {
+    match c.within { .Some(.Length(x)) => x, .None => usual, .Some(.Share(_)) => fail w.bad_at(0, "a length has its tolerance in mm, not in %") }
+}
+
+/// Every mix of signs for the numbers that have a mirror image
+fn signs(both: [bool; 3]) -> Vec<[f64; 3]> {
+    let out: Vec<[f64; 3]> = []
+    for x in [1.0f64, -1.0] { for y in [1.0f64, -1.0] { for z in [1.0f64, -1.0] {
+        if x < 0.0 && !both[0] || y < 0.0 && !both[1] || z < 0.0 && !both[2] { continue }
+        out.push([x, y, z])
+    } } }
+    out
+}
+
+fn Placed.three(p: Placed, w: Words, what: str) -> [Num; 3] fails { BadFact } {
+    if p.numbers.len() != 3 { fail w.bad_at(p.place, "$what has three numbers, x y z, and here are ${p.numbers.len()}") }
+    [p.numbers[0], p.numbers[1], p.numbers[2]]
+}
+fn flags(n: [Num; 3]) -> [bool; 3] { [n[0].both, n[1].both, n[2].both] }
+fn either(a: [bool; 3], b: [bool; 3]) -> [bool; 3] { [a[0] || b[0], a[1] || b[1], a[2] || b[2]] }
+fn mirrored(n: [Num; 3], s: [f64; 3]) -> Point {
+    Point { x: n[0].with_sign(s[0]), y: n[1].with_sign(s[1]), z: n[2].with_sign(s[2]) }
+}
+fn Num.with_sign(n: Num, s: f64) -> f64 { if n.both { n.value * s } else { n.value } }
+/// The same for an end of a range, where the outside changes sides too
+fn Num.on_side(n: Num, s: f64) -> f64 { if std.f64.is_finite(n.value) { n.with_sign(s) } else { n.value * s } }
+
+/// A turn of all points around a line, by the right-hand rule
+fn Point.turned(p: Point, at: Point, axis: Point, degrees: f64) -> Point {
+    let (s, c) = std.f64.sin_cos(degrees * std.f64.PI / 180.0)
+    let r = p.minus(at)
+    at.plus(r.times(c)).plus(axis.cross(r).times(s)).plus(axis.times(axis.dot(r) * (1.0 - c)))
+}
+
+/// A repeat as moves: how far, and the turn around a line
+@derive(Copy) struct Again { shift: Point, at: Point, axis: Point, degrees: f64 }
+fn Again.point(a: Again, p: Point) -> Point { p.turned(a.at, a.axis, a.degrees).plus(a.shift) }
+fn Again.way(a: Again, p: Point) -> Point { p.turned(ORIGIN, a.axis, a.degrees) }
+
+/// All moves of the repeats together. `axis` is that of the line, and `slanted` its direction if it is none of the three
+fn Clauses.moves(c: Clauses, w: Words, axis: AxisName, slanted: Option<Point>) -> Vec<Vec<Again>> fails { BadFact } {
+    let all: Vec<Vec<Again>> = [[]]
+    for r in c.repeats {
+        let steps: Vec<Again> = []
+        match r {
+            .Row { count, step, place } => {
+                let (i, j) = axis.others()
+                let by = if step.len() == 3 { Point { x: step[0], y: step[1], z: step[2] } }
+                    else if step.len() == 2 && slanted.is_none() { axis_vector(i).times(step[0]).plus(axis_vector(j).times(step[1])) }
+                    else { fail w.bad_at(place, "a step has as many numbers as the place") }
+                for k in 0..count { steps.push(Again { shift: by.times(k.to_f64()), at: ORIGIN, axis: axis_vector(2), degrees: 0.0 }) }
+            }
+            .Ring { count, around, place } => {
+                let m = around.middle
+                let (at, way) = if m.len() == 3 {
+                    let .Some(way) = slanted else { fail w.bad_at(place, "the middle of a turn has two numbers here, square to the axis") }
+                    (Point { x: m[0], y: m[1], z: m[2] }, way)
+                } else {
+                    if slanted.is_some() && around.axis.is_none() { fail w.bad_at(place, "around a slanted axis, the middle has three numbers. Or name an axis, as in `around z 5 10`") }
+                    let a = around.axis ?? axis
+                    let (i, j) = a.others()
+                    (axis_vector(i).times(m[0]).plus(axis_vector(j).times(m[1])), axis_vector(a.number()))
+                }
+                for k in 0..count { steps.push(Again { shift: ORIGIN, at, axis: way, degrees: around.degrees * k.to_f64() }) }
+            }
+        }
+        let more: Vec<Vec<Again>> = []
+        for before in all { for s in steps {
+            let list = before.clone()
+            list.push(s)
+            more.push(list)
+        } }
+        all = more
+        if all.len() > 10000 { fail w.bad_at(0, "these are more than 10000 places") }
+    }
+    all
+}
+
+/// Places with three numbers, and the ways out that belong to them
+fn Clauses.spots(c: Clauses, w: Words) -> Vec<Target> fails { BadFact } {
+    if c.at.is_empty() { fail w.bad("here comes `at` with a place") }
+    let out: Vec<Target> = []
+    let moves = c.moves(w, .Z, .None)?
+    for p in c.at {
+        let place = p.three(w, "a place")?
+        let facing: Option<[Num; 3]> = if c.facing is .Some(f) { .Some(f.three(w, "a direction")?) } else { .None }
+        if facing is .Some(f) && c.facing is .Some(at) {
+            if f[0].value == 0.0 && f[1].value == 0.0 && f[2].value == 0.0 { fail w.bad_at(at.place, "a direction cannot be 0 0 0") }
+            for k in 0..3u64 { if f[k].both && !place[k].both { fail w.bad_at(at.place, "`+-` in a direction follows that of the place, and the place has none in ${["x", "y", "z"][k]}") } }
+        }
+        for s in signs(flags(place)) {
+            let at = mirrored(place, s)
+            let way: Option<Point> = if facing is .Some(f) { .Some(mirrored(f, s).unit()) } else { .None }
+            for m in moves {
+                let (q, v) = (at, way)
+                for a in m { q = a.point(q); v = if v is .Some(x) { .Some(a.way(x)) } else { .None } }
+                out.push(Target { at: q, facing: v })
+            }
+        }
+    }
+    out
+}
+
+/// Lines through the places, along an axis or a direction
+fn Clauses.lines(c: Clauses, w: Words) -> Vec<Line> fails { BadFact } {
+    if c.at.is_empty() { fail w.bad("here comes `at` with a place") }
+    for r in c.ranges { if r.from.len() != 1 || r.to.len() != 1 { fail w.bad_at(r.place, "with `at`, the start and the end are one number each, along the line") } }
+    let out: Vec<Line> = []
+    if c.along is .Some(way) {
+        let way = way.three(w, "a direction")?
+        for r in c.ranges { if r.from[0].both || r.to[0].both { fail w.bad_at(r.place, "along a direction, the start and the end count from the place, without `+-`") } }
+        let moves = c.moves(w, .Z, .Some(mirrored(way, [1.0, 1.0, 1.0]).unit()))?
+        for p in c.at {
+            let place = p.three(w, "a place on a slanted line")?
+            for s in signs(either(flags(place), flags(way))) {
+                let long = mirrored(way, s)
+                if !(long.len() > 0.0) { fail w.bad_at(p.place, "a direction cannot be 0 0 0") }
+                let to = long.unit()
+                let side = across(to)
+                // the widths of a hole lie along the first direction
+                if c.wide is .Some(x) {
+                    let x = mirrored(x.three(w, "the direction of the width")?, s)
+                    let flat = x.minus(to.times(x.dot(to)))
+                    if !(flat.len() > 1e-6) { fail w.bad_at(p.place, "`wide` has to point to the side of the axis") }
+                    side = flat.unit()
+                }
+                let ranges: Vec<Range> = [Range { from: r.from[0].value, to: r.to[0].value } for r in c.ranges]
+                let frame = Frame { at: mirrored(place, s), way: to, u: side, v: to.cross(side) }
+                for m in moves { out.push(Line { frame: frame.after(m), ranges: ranges.clone(), pinned: ranges.is_empty() }) }
+            }
+        }
+        return out
+    }
+    let axis = c.axis ?? .Z
+    let (i, j) = axis.others()
+    let own = axis.number()
+    let moves = c.moves(w, axis, .None)?
+    for p in c.at {
+        let at = ["y and z", "x and z", "x and y"][own]
+        if p.numbers.len() != 2 { fail w.bad_at(p.place, "a place on a line along ${axis.name()} has two numbers, $at, and here are ${p.numbers.len()}. The third one goes into `from` and `to`") }
+        let both: [bool; 3] = [false; 3]
+        both[i] = p.numbers[0].both
+        both[j] = p.numbers[1].both
+        for r in c.ranges { if r.from[0].both || r.to[0].both { both[own] = true } }
+        for s in signs(both) {
+            let at = axis_vector(i).times(p.numbers[0].with_sign(s[i])).plus(axis_vector(j).times(p.numbers[1].with_sign(s[j])))
+            let ranges: Vec<Range> = []
+            for r in c.ranges {
+                let (a, b) = (r.from[0], r.to[0])
+                // the outside is on the side that the number is on
+                let mirror = a.both || b.both
+                let side = if mirror { s[own] } else { 1.0 }
+                ranges.push(Range { from: a.on_side(side), to: b.on_side(side) })
+            }
+            let frame = Frame { at, way: axis_vector(own), u: axis_vector(i), v: axis_vector(j) }
+            for m in moves { out.push(Line { frame: frame.after(m), ranges: ranges.clone(), pinned: false }) }
+        }
+    }
+    out
+}
+
+fn Frame.after(f: Frame, moves: [Again]) -> Frame {
+    let g = f
+    for a in moves { g = Frame { at: a.point(g.at), way: a.way(g.way), u: a.way(g.u), v: a.way(g.v) } }
+    g
+}
+
+/// Some direction square to this one
+fn across(way: Point) -> Point { way.cross(if way.x.abs() < 0.6 { axis_vector(0) } else { axis_vector(1) }).unit() }
+
+/// Lines between two places in space, from the first at 0 to the second
+fn Clauses.between(c: Clauses, w: Words) -> Vec<Line> fails { BadFact } {
+    if c.axis.is_some() || c.along.is_some() { fail w.bad_at(0, "a line from one place to another needs no `along`. With `along`, `at` says where it lies") }
+    let out: Vec<Line> = []
+    let moves = c.moves(w, .Z, .None)?
+    for r in c.ranges {
+        let (a, b) = (Placed { numbers: r.from.clone(), place: r.place }.three(w, "without `at`, the start")?, Placed { numbers: r.to.clone(), place: r.place }.three(w, "without `at`, the end")?)
+        for s in signs(either(flags(a), flags(b))) {
+            let (p, q) = (mirrored(a, s), mirrored(b, s))
+            let way = q.minus(p)
+            if !(way.len() > 1e-6) || !std.f64.is_finite(way.len()) { fail w.bad_at(r.place, "the start and the end are the same place") }
+            let u = across(way.unit())
+            let frame = Frame { at: p, way: way.unit(), u, v: way.unit().cross(u) }
+            for m in moves { out.push(Line { frame: frame.after(m), ranges: [Range { from: 0.0, to: way.len() }], pinned: false }) }
+        }
+    }
+    out
+}
+
+/// `d 4.4` or `r 2.2`, as a radius
+fn Words.radius(mut w: Words) -> f64 fails { BadFact } {
+    if w.skip("d") { return w.above_zero("the diameter")? / 2.0 }
+    if w.skip("r") { return w.above_zero("the radius")? }
+    fail w.bad("here comes `d` with a diameter or `r` with a radius, but ${w.here()}")
+}
+
+/// The outline of a hole or a post, and the width at its other end
+fn Words.outline(mut w: Words) -> (Outline, Option<f64>) fails { BadFact } {
+    if w.skip("rect") {
+        let (wide, high) = (w.above_zero("the first side")?, w.above_zero("the second side")?)
+        let at = w.place()
+        let corner = if w.skip("corner") { w.above_zero("the radius of the corners")? } else { 0.0 }
+        if corner > wide.min(high) / 2.0 + 1e-9 { fail w.bad_at(at, "a corner cannot have more than half of the shorter side") }
+        return (.Rectangle { wide, high, corner }, .None)
+    }
+    if w.skip("slot") {
+        let (wide, high) = (w.above_zero("the first width")?, w.above_zero("the second width")?)
+        return (.Rectangle { wide, high, corner: wide.min(high) / 2.0 }, .None)
+    }
+    if w.skip("hex") { return (.Hexagon { across: w.above_zero("the width between flat sides")? }, .None) }
+    if w.skip("ellipse") { return (.Ellipse { wide: w.above_zero("the first width")?, high: w.above_zero("the second width")?, grown: 0.0 }, .None) }
+    if w.peek() != "d" && w.peek() != "r" { fail w.bad("here comes the outline: `d` with a diameter, `r` with a radius, `rect`, `slot`, `hex` or `ellipse`, but ${w.here()}") }
+    let by_radius = w.peek() == "r"
+    let radius = w.radius()?
+    if w.skip("to") {
+        let end = w.above_zero("the width at the other end")?
+        return (.Circle { across: 2.0 * radius }, .Some(if by_radius { 2.0 * end } else { end }))
+    }
+    (.Circle { across: 2.0 * radius }, .None)
+}
+
+/// The outline moved out by some mm all around
+fn Outline.grown(o: Outline, by: f64) -> Option<Outline> {
+    let grown: Outline = match o {
+        .Circle { across } => .Circle { across: across + 2.0 * by }
+        .Rectangle { wide, high, corner } => .Rectangle { wide: wide + 2.0 * by, high: high + 2.0 * by, corner: (corner + by).max(0.0) }
+        .Hexagon { across } => .Hexagon { across: across + 2.0 * by }
+        // the edge around an ellipse is none itself
+        .Ellipse { wide, high, grown } => .Ellipse { wide, high, grown: grown + by }
+    }
+    let least = match grown {
+        .Circle { across } | .Hexagon { across } => across
+        .Rectangle { wide, high, .. } => wide.min(high)
+        // farther in than the smallest radius, the edge would cross itself
+        .Ellipse { wide, high, grown } => wide.min(high) * wide.min(high) / wide.max(high) / 2.0 + grown
+    }
+    if least > 0.0 { .Some(grown) } else { .None }
+}
+
+fn one_of(all: [str], name: str) -> bool {
+    for a in all { if a == name { return true } }
+    false
+}
+
+/// The names of parts, joined with `+`
+fn Words.subject(mut w: Words, known: [str]) -> Subject fails { BadFact } {
+    let names: Vec<str> = []
+    loop {
+        let at = w.place()
+        let word = w.take("the name of a part")?
+        // a name that has a plus itself is that name
+        for name in if one_of(known, word) { [word.clone()].to_vec() } else { word.split("+") } {
+            if name.is_empty() { continue }
+            if !one_of(known, name) { fail w.bad_at(at, "there is no part `$name`. There is ${std.text.join(known.to_vec(), ", ")}") }
+            if names.contains(name) { fail w.bad_at(at, "`$name` stands here twice") }
+            names.push(name.clone())
+        }
+        if names.is_empty() { fail w.bad_at(at, "here comes the name of a part") }
+        if word.ends_with("+") && !one_of(known, word) { continue }
+        if w.peek().starts_with("+") && w.peek() != "+-" { if w.peek() == "+" { w.next += 1 }; continue }
+        return Subject { names }
+    }
+}
+
+/// The movements of some parts at once, for every mix of signs. Each part turns and then goes straight
+fn Words.ways(mut w: Words, known: [str]) -> Vec<Vec<Move>> fails { BadFact } {
+    let all: Vec<Vec<Move>> = [[]]
+    loop {
+        let part = w.subject(known)?
+        let turns: Vec<Travel> = [Travel { at: ORIGIN, axis: axis_vector(2), degrees: 0.0, slide: ORIGIN }]
+        let (turned, slid) = (false, false)
+        loop {
+            if !turned && w.skip("turn") {
+                turned = true
+                let by = w.number("the angle in degrees")?
+                w.need("around")?
+                let at = w.place()
+                let around = w.around()?
+                if around.middle.len() != 2 { fail w.bad_at(at, "a part turns around `x`, `y` or `z` through two numbers, as in `around z 5 10`") }
+                let axis = around.axis ?? .Z
+                let (i, j) = axis.others()
+                let middle = axis_vector(i).times(around.middle[0]).plus(axis_vector(j).times(around.middle[1]))
+                let more: Vec<Travel> = []
+                for t in turns { for s in if by.both { [1.0f64, -1.0].to_vec() } else { [1.0f64].to_vec() } {
+                    more.push(Travel { at: middle, axis: axis_vector(axis.number()), degrees: by.value * s, slide: t.slide })
+                } }
+                turns = more
+            } else if !slid && w.skip("slide") {
+                slid = true
+                let place = w.place()
+                let by = Placed { numbers: w.numbers("x of the way")?, place }.three(w, "a way")?
+                let more: Vec<Travel> = []
+                for t in turns { for s in signs(flags(by)) { more.push(Travel { at: t.at, axis: t.axis, degrees: t.degrees, slide: mirrored(by, s) }) } }
+                turns = more
+            } else { break }
+        }
+        if !turned && !slid { fail w.bad("here comes `turn` with degrees or `slide` with x y z, but ${w.here()}") }
+        for t in turns { if t.degrees == 0.0 && t.slide.len() == 0.0 { fail w.bad("this moves nothing") } }
+        let more: Vec<Vec<Move>> = []
+        for before in all { for t in turns {
+            let list = before.clone()
+            list.push(Move { part: part.clone(), travel: t })
+            more.push(list)
+        } }
+        all = more
+        if !w.skip(",") { return all }
+    }
+}
+
+/// What may follow the movements of `free` and `stopped`, and the limit of `gap`
+struct Tail { against: Vec<str>, when: Vec<Move>, after: Option<Rough>, least: f64, within: Option<Margin> }
+
+fn Words.tail(mut w: Words, kind: Kind, known: [str]) -> Tail fails { BadFact } {
+    let t = Tail { against: [], when: [], after: .None, least: 0.0, within: .None }
+    let takes = kind.words.split(" ")
+    while !w.at_end() {
+        let (at, word) = (w.place(), w.peek())
+        if !takes.contains(word) || word == "turn" || word == "slide" {
+            let rest = [k.clone() for k in takes if k != "turn" && k != "slide"]
+            fail w.bad("`${kind.name}` does not take `$word` here. After it may come: ${std.text.join(rest, ", ")}")
+        }
+        w.next += 1
+        match word {
+            "min" => {
+                t.least = w.plain("the distance to keep")?
+                if t.least < 0.0 { fail w.bad_at(at, "the distance to keep cannot be below 0") }
+            }
+            "within" => { t.within = .Some(w.margin()?) }
+            "after" => { t.after = .Some(w.rough("how far it gets")?) }
+            "against" => { loop { for n in w.subject(known)?.names { t.against.push(n.clone()) }; if !w.skip(",") { break } } }
+            _ => {
+                let ways = w.ways(known)?
+                if ways.len() != 1 { fail w.bad_at(at, "`when` puts each part at one place, without `+-`") }
+                t.when = ways[0].clone()
+            }
+        }
+    }
+    t
+}
+
+fn Tail.length(t: Tail, w: Words, usual: f64) -> f64 fails { BadFact } {
+    match t.within { .Some(.Length(x)) => x, .None => usual, .Some(.Share(_)) => fail w.bad_at(0, "this tolerance is in mm or degrees, not in %") }
+}
+
+/// All bad lines at once, so that they can be put right in one go
+struct BadFacts { all: Vec<BadFact> }
+
+/// How the lines below a heading are read
+struct Reader { names: Vec<str>, heading: Option<BadFact>, used: bool, about: Vec<Subject>, length: f64, facts: Vec<Asked> }
+
+/// Reads all lines. `parts` are the parts that there are, and `bodies` the names of bodies in them
+fn read_facts(text: str, parts: [str], bodies: [str]) -> Vec<Asked> fails { BadFacts } {
+    let names = parts.to_vec()
+    for b in bodies { names.push(b.clone()) }
+    let r = Reader { names, heading: .None, used: false, about: if parts.len() == 1 { [Subject { names: parts.to_vec() }] } else { [] }, length: LENGTH_WITHIN, facts: [] }
+    let bad: Vec<BadFact> = []
+    let line: u64 = 0
+    for t in text.split("\n") {
+        line += 1
+        try { r.line(t, line)? } catch { BadFact { line, text: own, at, why, example } => { bad.push(BadFact { line, text: own, at, why, example }) } }
+    }
+    try { r.close()? } catch { BadFact { line, text: own, at, why, example } => { bad.push(BadFact { line, text: own, at, why, example }) } }
+    if bad.is_empty() && r.facts.is_empty() { bad.push(BadFact { line: 1, text: "", at: 0, why: "there are no facts here", example: "bodies 1" }) }
+    if !bad.is_empty() { fail BadFacts { all: bad } }
+    r.facts
+}
+
+/// A heading that nothing followed was a mistake
+fn Reader.close(mut r: Reader) fails { BadFact } {
+    let last = r.heading.take()
+    if last is .Some(b) && !r.used { fail b.clone() }
+}
+
+fn Reader.line(mut r: Reader, text: str, line: u64) fails { BadFact } {
+    let w = Words.new(text, line)?
+    if w.at_end() { return }
+    let name = w.take("the kind of a fact")?
+    let .Some(kind) = kind_named(name) else {
+        w.next = 0
+        fail w.bad("there is no fact `$name`. There is ${std.text.join([k.name.clone() for k in kinds()], ", ")}")
+    }
+    w.example = kind.example.clone()
+    match name {
+        "part" => {
+            r.close()?
+            let about: Vec<Subject> = []
+            loop { about.push(w.subject(r.names)?); if !w.skip(",") { break } }
+            w.done()?
+            r.about = about
+            r.heading = .Some(BadFact { line, text: text.clone(), at: 0, why: "no fact follows this heading", example: "" })
+            r.used = false
+        }
+        "within" => { r.length = w.above_zero("the tolerance in mm")?; w.done()? }
+        "body" => {
+            let at = w.place()
+            let own = w.take("a name for the body")?
+            if r.names.contains(own) { fail w.bad_at(at, "there is a part `$own` already") }
+            if axis_named(own).is_some() || own.contains("+") || own == "all" { fail w.bad_at(at, "a body cannot have the name `$own`") }
+            w.need("at")?
+            let place = w.point("a place inside of the body")?
+            w.done()?
+            r.add(w, .Body { name: own.clone(), at: place })?
+            r.names.push(own)
+        }
+        "gap" | "free" | "stopped" => {
+            let fact = r.between(mut w, kind)?
+            r.facts.push(Asked { line, text: text.trim().clone(), about: Subject { names: [] }, fact })
+        }
+        _ => {
+            let fact = w.single(kind, r.length)?
+            r.add(w, fact)?
+        }
+    }
+}
+
+fn Words.done(w: Words) fails { BadFact } { if !w.at_end() { fail w.bad("the line should end here, but ${w.here()}") } }
+
+/// Asks a fact of each part that the heading names
+fn Reader.add(mut r: Reader, w: Words, fact: Fact) fails { BadFact } {
+    if r.about.is_empty() { fail BadFact { line: w.line, text: w.text.clone(), at: 0, why: "which part is this about? There is ${std.text.join(r.names, ", ")}. A line with `part` and the name comes before it", example: "part ${r.names[0]}" } }
+    if fact is .Body { .. } && r.about.len() > 1 { fail w.bad_at(0, "a body is named in one part, and the heading has several") }
+    let whole = match fact { .Bodies(_) | .Tunnels(_) | .Cut { .. } | .Overhang { .. } | .Bed { .. } => true, _ => false }
+    if whole { for s in r.about { if s.names.len() > 1 { fail w.bad_at(0, "this is asked of one part at a time, and the heading joins ${s.name()}") } } }
+    r.used = true
+    for s in r.about { r.facts.push(Asked { line: w.line, text: w.text.trim().clone(), about: s.clone(), fact: fact.clone() }) }
+}
+
+/// Facts between parts
+fn Reader.between(r: Reader, mut w: Words, kind: Kind) -> Fact fails { BadFact } {
+    if r.names.len() < 2 { fail w.bad_at(0, "`${kind.name}` needs two parts, and there is only ${r.names[0]}. Bodies that print in one piece get names with `body`") }
+    if kind.name == "gap" {
+        let pairs: Vec<(Subject, Subject)> = []
+        let all = w.skip("all")
+        if !all {
+            let at = w.place()
+            let a = w.subject(r.names)?
+            let b = w.subject(r.names)?
+            for n in b.names { if a.names.contains(n) { fail w.bad_at(at, "`$n` stands on both sides") } }
+            pairs.push((a, b))
+        }
+        let rough = w.rough("the distance in mm")?
+        let t = w.tail(kind, r.names)?
+        w.limits_only(rough, t.within)?
+        return .Gap { pairs, room: rough.limit(t.length(w, GAP_WITHIN)?), when: t.when }
+    }
+    let ways = w.ways(r.names)?
+    let t = w.tail(kind, r.names)?
+    for m in ways[0] { for n in m.part.names { if t.against.contains(n) { fail w.bad_at(0, "`$n` cannot move against itself") } } }
+    if kind.name == "free" { return .Free { ways, least: t.least, against: t.against, when: t.when } }
+    if t.after is .Some(x) { w.limits_only(x, t.within)? } else if t.within.is_some() { fail w.bad_at(0, "`within` is the tolerance of `after`, which is not here") }
+    let after: Option<Limit> = if t.after is .Some(x) { .Some(x.limit(t.length(w, TURN_WITHIN)?)) } else { .None }
+    .Stopped { ways, after, against: t.against, when: t.when }
+}
+
+/// Facts of one part. `usual` is the tolerance in mm for lines without one
+fn Words.single(mut w: Words, kind: Kind, usual: f64) -> Fact fails { BadFact } {
+    let solid = kind.name == "solid"
+    match kind.name {
+        "bounds" => {
+            let low = w.point("the lowest corner")?
+            w.need("to")?
+            let at = w.place()
+            let high = w.point("the highest corner")?
+            if !(low.x < high.x && low.y < high.y && low.z < high.z) { fail w.bad_at(at, "the lowest corner comes first, and every number here has to be larger") }
+            .Bounds { low, high, within: w.clauses(kind)?.length(w, usual)? }
+        }
+        "size" => {
+            let size = w.point("the size")?
+            .Size { size, within: w.clauses(kind)?.length(w, usual)? }
+        }
+        "volume" => {
+            let v = w.rough("the volume in mm3")?
+            let within = w.clauses(kind)?.within
+            w.limits_only(v, within)?
+            .Volume(v.limit_share(within))
+        }
+        "bodies" => { let n = w.count("the number of bodies")?; w.done()?; .Bodies(n) }
+        "tunnels" => { let n = w.count("the number of ways through")?; w.done()?; .Tunnels(n) }
+        "solid" | "air" => {
+            let c = w.clauses(kind)?
+            let within = c.length(w, usual)?
+            if c.at.is_empty() {
+                if c.ranges.is_empty() { fail w.bad("here comes `at` with a place, or `from` with the start of a line") }
+                return .Stretch { solid, lines: c.between(w)?, within }
+            }
+            if c.ranges.is_empty() {
+                if c.axis.is_some() || c.along.is_some() { fail w.bad("on a line, here comes `from` with its start and `to` with its end") }
+                if c.within.is_some() { fail w.bad_at(0, "a single place has no tolerance") }
+                if c.at[0].numbers.len() == 2 { fail w.bad("here comes `from` with the start and `to` with the end. Or the place has three numbers") }
+                return .Places { solid, at: [s.at for s in c.spots(w)?] }
+            }
+            if solid { for r in c.ranges { for e in [r.from[0], r.to[0]] { if !std.f64.is_finite(e.value) { fail w.bad_at(r.place, "material has two ends, so `out` is only for `air`") } } } }
+            .Stretch { solid, lines: c.lines(w)?, within }
+        }
+        "hole" | "post" => {
+            let at = w.place()
+            let (outline, end) = w.outline()?
+            let c = w.clauses(kind)?
+            let lines = c.lines(w)?
+            if outline is .Circle { .. } && c.number("turned").is_some() { fail w.bad_at(at, "a circle is the same when it is `turned`") }
+            if c.wide.is_some() && c.along.is_none() { fail w.bad_at(at, "`wide` is for a slanted hole. Others have `turned`") }
+            let round = outline is .Circle { .. }
+            if c.along.is_some() && !round && c.wide.is_none() { fail w.bad_at(at, "along a slanted axis, `wide X Y Z` has to say where the width of this outline points") }
+            if (c.has("flat") || end.is_some()) && c.ranges.is_empty() { fail w.bad_at(at, "this needs `from` and `to`") }
+            let turned = c.number("turned") ?? 0.0
+            let (s, k) = std.f64.sin_cos(turned * std.f64.PI / 180.0)
+            let placed: Vec<Line> = [Line { frame: Frame { at: l.frame.at, way: l.frame.way, u: l.frame.u.times(k).plus(l.frame.v.times(s)), v: l.frame.v.times(k).minus(l.frame.u.times(s)) }, ranges: l.ranges.clone(), pinned: l.pinned } for l in lines]
+            let by = c.number("grown") ?? 0.0
+            let .Some(grown) = outline.grown(by) else { fail w.bad_at(at, "nothing is left of this outline") }
+            let arc = c.number("arc") ?? 360.0
+            if arc > 360.0 { fail w.bad_at(at, "an arc has at most 360 degrees") }
+            .Bore { hole: kind.name == "hole", outline: grown, end: if end is .Some(e) { .Some(e + 2.0 * by) } else { .None }, lines: placed, flat: c.has("flat"), through: c.has("through"), arc, within: c.length(w, usual)? }
+        }
+        "wall" => {
+            let at = w.place()
+            let rough = w.rough("the thickness")?
+            let c = w.clauses(kind)?
+            w.limits_only(rough, c.within)?
+            let thick = rough.limit(c.length(w, usual)?)
+            if !c.at.is_empty() {
+                if !c.ranges.is_empty() { fail w.bad_at(at, "`wall` has `at` or `from`, not both") }
+                return .Wall { thick, at: [s.at for s in c.spots(w)?] }
+            }
+            let .Least(least) = rough else { fail w.bad("here comes `at` with a place in the wall. Only `wall min MM` can ask all of the part") }
+            if !(least > 0.0) { fail w.bad_at(at, "the thickness has to be above 0") }
+            let far = std.f64.INFINITY
+            let (low, high) = (Point { x: -far, y: -far, z: -far }, Point { x: far, y: far, z: far })
+            if c.ranges.len() > 1 || !c.repeats.is_empty() { fail w.bad_at(at, "`wall min` takes one range") }
+            for r in c.ranges {
+                for n in r.from { if n.both { fail w.bad_at(r.place, "the corners of a range have no `+-`") } }
+                for n in r.to { if n.both { fail w.bad_at(r.place, "the corners of a range have no `+-`") } }
+                let (a, b) = (Placed { numbers: r.from.clone(), place: r.place }.three(w, "the lowest corner")?, Placed { numbers: r.to.clone(), place: r.place }.three(w, "the highest corner")?)
+                let (p, q) = (mirrored(a, [1.0, 1.0, 1.0]), mirrored(b, [1.0, 1.0, 1.0]))
+                low = lowest(p, q)
+                high = highest(p, q)
+            }
+            .Walls { least, low, high }
+        }
+        "face" => { let c = w.clauses(kind)?; .Face { at: c.spots(w)?, within: c.length(w, usual)? } }
+        "edge" => {
+            let shape: EdgeShape = if w.skip("round") { .Round(w.above_zero("the radius")?) } else if w.skip("bevel") { .Bevel(w.above_zero("the width of the bevel")?) } else if w.skip("sharp") { .Sharp } else { fail w.bad("here comes `round` with a radius, `bevel` with a width, or `sharp`, but ${w.here()}") }
+            let c = w.clauses(kind)?
+            let angle = c.number("angle") ?? 90.0
+            if angle >= 180.0 { fail w.bad_at(0, "the angle between two faces is below 180 degrees") }
+            .Edge { shape, angle, at: [s.at for s in c.spots(w)?], within: c.length(w, usual)? }
+        }
+        "cut" => {
+            let .Some(axis) = axis_named(w.peek()) else { fail w.bad("here comes `x`, `y` or `z`, the axis that the cut is square to, but ${w.here()}") }
+            w.next += 1
+            let at = w.plain("where the cut is")?
+            let c = w.clauses(kind)?
+            let reach: Option<(Range, Range)> = .None
+            if c.ranges.len() > 1 { fail w.bad_at(c.ranges[1].place, "a cut reaches from one corner to one other") }
+            for r in c.ranges {
+                if r.from.len() != 2 || r.to.len() != 2 { fail w.bad_at(r.place, "how far a cut reaches has two numbers for each corner, `from U V to U V`") }
+                if r.from[0].both || r.from[1].both || r.to[0].both || r.to[1].both { fail w.bad_at(r.place, "the corners of a range have no `+-`") }
+                let (u, v) = (Range { from: r.from[0].value, to: r.to[0].value }, Range { from: r.from[1].value, to: r.to[1].value })
+                if !std.f64.is_finite(u.from + u.to + v.from + v.to) { fail w.bad_at(r.place, "how far a cut reaches cannot be `out`") }
+                reach = .Some((u, v))
+            }
+            if c.area.is_none() && c.numbers.is_empty() && reach.is_none() { fail w.bad("here comes at least one of `area`, `outlines`, `holes` and `from`") }
+
+            let area: Option<Limit> = if c.area is .Some(r) { .Some(r.limit_share(if c.within is .Some(.Share(s)) { .Some(.Share(s)) } else { .None })) } else { .None }
+            .Cut { axis, at, area, outlines: whole_number(c.number("outlines")), holes: whole_number(c.number("holes")), reach, within: if c.within is .Some(.Length(x)) { x } else { usual } }
+        }
+        "farthest" | "nearest" => {
+            let radius = w.radius()?
+            let c = w.clauses(kind)?
+            .Reach { far: kind.name == "farthest", radius, lines: c.ranged(w)?, within: c.length(w, usual)? }
+        }
+        "thread" => {
+            let radius = w.radius()?
+            let c = w.clauses(kind)?
+            let (.Some(rise), .Some(wide)) = (c.number("rise"), c.width(w)?) else { fail w.bad("a thread has `rise` with the mm for each turn and `wide` with the width of its ridge") }
+            let starts = (c.number("starts") ?? 1.0).to_u64()
+            if starts == 0 { fail w.bad_at(0, "a thread has at least one start") }
+            .Thread { radius, rise, wide, lines: c.ranged(w)?, turns: c.number("turns"), left: c.has("left"), starts, within: c.length(w, usual)? }
+        }
+        _ => if kind.name == "teeth" {
+            let count = w.count("the number of teeth")?
+            if count < 2 { fail w.bad("there are at least two teeth") }
+            let radius = w.radius()?
+            let c = w.clauses(kind)?
+            let lean = c.number("lean") ?? 0.0
+            if c.has("left") && lean == 0.0 { fail w.bad_at(0, "only slanted teeth are left-handed, so `left` needs `lean`") }
+            .Teeth { count, radius, wide: c.width(w)?, lines: c.ranged(w)?, lean: if c.has("left") { -lean } else { lean }, within: c.length(w, usual)? }
+        } else if kind.name == "overhang" {
+            w.need("max")?
+            let most = w.plain("the area in mm2")?
+            let c = w.clauses(kind)?
+            .Overhang { most, degrees: c.number("angle") ?? 50.0, up: c.up(w)? }
+        } else {
+            w.need("min")?
+            let least = w.above_zero("the area in mm2")?
+            .Bed { least, up: w.clauses(kind)?.up(w)? }
+        }
+    }
+}
+
+fn Clauses.up(c: Clauses, w: Words) -> Option<Point> fails { BadFact } {
+    let .Some(p) = c.facing else { return .None }
+    let n = p.three(w, "a direction")?
+    let way = mirrored(n, [1.0, 1.0, 1.0])
+    if n[0].both || n[1].both || n[2].both || !(way.len() > 0.0) { fail w.bad_at(p.place, "up is one direction, as `z` or `-z`") }
+    .Some(way.unit())
+}
+
+fn whole_number(x: Option<f64>) -> Option<u64> { if x is .Some(n) { .Some(n.to_u64()) } else { .None } }
+
+/// Lines that each need a start and an end
+fn Clauses.ranged(c: Clauses, w: Words) -> Vec<Line> fails { BadFact } {
+    if c.ranges.is_empty() { fail w.bad("here comes `from` with the start and `to` with the end along the axis") }
+    for r in c.ranges { if !std.f64.is_finite(r.from[0].value + r.to[0].value) { fail w.bad_at(r.place, "`out` cannot stand here") } }
+    c.lines(w)?
+}
+
+fn Clauses.width(c: Clauses, w: Words) -> Option<f64> fails { BadFact } {
+    let .Some(p) = c.wide else { return .None }
+    if p.numbers.len() != 1 || p.numbers[0].both || !(p.numbers[0].value > 0.0) { fail w.bad_at(p.place, "the width is one number above 0") }
+    .Some(p.numbers[0].value)
+}

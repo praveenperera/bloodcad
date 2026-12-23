@@ -1,0 +1,499 @@
+namespace check
+
+/// What was found at one place
+enum One { Right(str), Wrong(str) }
+
+/// What a fact found at all of its places
+struct Found { ok: bool, said: str, notes: Vec<str> }
+fn right(said: str) -> Found { Found { ok: true, said: said.clone(), notes: [] } }
+fn wrong(said: str) -> Found { Found { ok: false, said: said.clone(), notes: [] } }
+fn verdict(ok: bool, said: str) -> Found { Found { ok, said: said.clone(), notes: [] } }
+
+/// Puts the places of one line together. The wrong ones come first, each with what is there
+fn together(all: [One]) -> Found {
+    let (good, bad): (Vec<str>, Vec<str>) = ([], [])
+    for one in all { match one { .Right(s) => { good.push(s.clone()) }, .Wrong(s) => { bad.push(s.clone()) } } }
+    if bad.is_empty() { return right(if good.len() == 1 { good[0] } else { "all ${good.len()} are there, the first ${good[0]}" }) }
+    let notes = [bad[k].clone() for k in 1..bad.len() if k < 4]
+    if bad.len() > 4 { notes.push("${bad.len() - 4} more are wrong") }
+    if !good.is_empty() { notes.push("${good.len()} of ${all.len()} are right") }
+    Found { ok: false, said: bad[0].clone(), notes }
+}
+
+/// A place on an outline, the way out from it, and how many degrees around the middle it stands for
+@derive(Copy) struct Rim { x: f64, y: f64, nx: f64, ny: f64, degrees: f64 }
+
+/// Places all along an outline, close enough that nothing which a printer shows fits between them. `within` is the
+/// tolerance, which decides how close to a sharp corner it looks
+fn Outline.rim(o: Outline, within: f64) -> Vec<Rim> {
+    let out: Vec<Rim> = []
+    match o {
+        .Circle { across } => {
+            let n = (across * 4.0).max(48.0).min(240.0).round()
+            for k in 0..n.to_u64() {
+                let (s, c) = std.f64.sin_cos((k.to_f64() + 0.5) / n * 2.0 * std.f64.PI)
+                out.push(Rim { x: c * across / 2.0, y: s * across / 2.0, nx: c, ny: s, degrees: 0.0 })
+            }
+        }
+        .Ellipse { wide, high, grown } => {
+            let n = ((wide + high) * 2.0).max(48.0).min(240.0).round()
+            for k in 0..n.to_u64() {
+                let (s, c) = std.f64.sin_cos((k.to_f64() + 0.5) / n * 2.0 * std.f64.PI)
+                let (nx, ny) = (c * high, s * wide)
+                let long = (nx * nx + ny * ny).sqrt()
+                out.push(Rim { x: c * wide / 2.0 + grown * nx / long, y: s * high / 2.0 + grown * ny / long, nx: nx / long, ny: ny / long, degrees: 0.0 })
+            }
+        }
+        .Rectangle { wide, high, corner } => {
+            let step = ((wide + high) / 60.0).max(0.4).min(1.5)
+            for k in 0..4u64 {
+                // each side with the corner after it, turned by a quarter from the last
+                let (long, off) = if k % 2 == 0 { (high, wide / 2.0) } else { (wide, high / 2.0) }
+                let (nx, ny) = ([1.0f64, 0.0, -1.0, 0.0][k], [0.0f64, 1.0, 0.0, -1.0][k])
+                for t in stops(long - 2.0 * corner, step, if corner > 0.0 { 0.0 } else { 3.0 * within }) {
+                    out.push(Rim { x: nx * off - ny * t, y: ny * off + nx * t, nx, ny, degrees: 0.0 })
+                }
+                if corner == 0.0 { continue }
+                let n = (corner * std.f64.PI / 2.0 / step).max(4.0).round()
+                let (cx, cy) = (nx * (off - corner) - ny * (long / 2.0 - corner), ny * (off - corner) + nx * (long / 2.0 - corner))
+                for i in 0..n.to_u64() {
+                    let (s, c) = std.f64.sin_cos((k.to_f64() + (i.to_f64() + 0.5) / n) * std.f64.PI / 2.0)
+                    out.push(Rim { x: cx + c * corner, y: cy + s * corner, nx: c, ny: s, degrees: 0.0 })
+                }
+            }
+        }
+        .Hexagon { across } => {
+            for k in 0..6u64 {
+                let (s, c) = std.f64.sin_cos(k.to_f64() * std.f64.PI / 3.0)
+                let long = across / 3.0f64.sqrt()
+                for t in stops(long, (across / 12.0).max(0.4).min(1.5), 3.0 * within) { out.push(Rim { x: c * across / 2.0 - s * t, y: s * across / 2.0 + c * t, nx: c, ny: s, degrees: 0.0 }) }
+            }
+        }
+    }
+    // each one stands for half of the way to both of its neighbors
+    for k in 0..out.len() {
+        let (a, b) = (out[(k + out.len() - 1) % out.len()], out[(k + 1) % out.len()])
+        let turn = std.f64.atan2(a.x * b.y - a.y * b.x, a.x * b.x + a.y * b.y) * 180.0 / std.f64.PI
+        out[k].degrees = turn / 2.0
+    }
+    out
+}
+
+/// Places along a side around its middle. At sharp corners, one more is `close` to each end, where a rounding would show
+fn stops(long: f64, step: f64, close: f64) -> Vec<f64> {
+    let out: Vec<f64> = []
+    if !(long > 1e-9) { return out }
+    let n = std.f64.ceil(long / step)
+    if close > 0.0 && close < long / n / 2.0 { out.push(close - long / 2.0) }
+    for i in 0..n.to_u64() { out.push(((i.to_f64() + 0.5) / n - 0.5) * long) }
+    if close > 0.0 && close < long / n / 2.0 { out.push(long / 2.0 - close) }
+    out
+}
+
+/// The wall of a hole or a post that is looked for on one line
+struct Bore { hole: bool, outline: Outline, end: Option<f64>, flat: bool, through: bool, arc: f64, within: f64, rim: Vec<Rim> }
+
+fn Bore.name(b: Bore) -> str { if b.hole { "hole" } else { "post" } }
+
+/// Where a line beside the wall is in material, in mm along the axis. `off` is how far outside of the outline it runs
+fn Bore.material(b: Bore, s: Shape, f: Frame, range: Option<Range>, r: Rim, off: f64) -> Vec<Span> {
+    let place = f.at.along(f.u, r.x + r.nx * off).along(f.v, r.y + r.ny * off)
+    let (.Some(end), .Some(range), .Circle { across }) = (b.end, range, b.outline) else { return s.material(place, f.way) }
+    // beside a cone the line leans with it, and lies `off` mm away measured square to it
+    let (long, more) = (range.to - range.from, (end - across) / 2.0)
+    let slanted = (long * long + more * more).sqrt()
+    let radius = across / 2.0 + off * slanted / long.abs()
+    let from = f.at.along(f.way, range.from).along(f.u, r.nx * radius).along(f.v, r.ny * radius)
+    let way = f.way.times(long / slanted).along(f.u, r.nx * more / slanted).along(f.v, r.ny * more / slanted)
+    let out = [Span { from: range.from + m.from * long / slanted, to: range.from + m.to * long / slanted } for m in s.material(from, way)]
+    if long > 0.0 { return out }
+    let back = [Span { from: m.to, to: m.from } for m in out]
+    back.reverse()
+    back
+}
+
+/// Where the wall is on one line along it: with air on one side of the surface and material on the other
+fn Bore.walls(b: Bore, s: Shape, f: Frame, range: Option<Range>, r: Rim, off: f64) -> Vec<Span> {
+    let (inner, outer) = (b.material(s, f, range, r, -off), b.material(s, f, range, r, off))
+    let (air, solid) = if b.hole { (air_of(inner), outer) } else { (air_of(outer), inner) }
+    let out: Vec<Span> = []
+    for a in air { for m in solid {
+        let both = Span { from: a.from.max(m.from), to: a.to.min(m.to) }
+        if both.long() > SPECK { out.push(both) }
+    } }
+    out
+}
+
+/// How much of the edge has a wall at one height
+struct Seen { walls: Vec<Option<Span>>, degrees: f64, from: u64, count: u64 }
+
+/// The longest piece of the edge without a break
+fn Bore.seen(b: Bore, walls: [Vec<Span>], up: f64) -> Seen {
+    let n = b.rim.len()
+    let here: Vec<Option<Span>> = []
+    for w in walls {
+        let hit: Option<Span> = .None
+        for s in w { if s.has(up) { hit = .Some(s) } }
+        here.push(hit)
+    }
+    let best = Seen { walls: here, degrees: 0.0, from: 0, count: 0 }
+    let start: u64 = 0
+    while start < n {
+        if best.walls[start].is_none() || start > 0 && best.walls[start - 1].is_some() { start += 1; continue }
+        let (k, sum): (u64, f64) = (0, 0.0)
+        // a piece may run on over the place where the list begins
+        while k < n && best.walls[(start + k) % n].is_some() { sum += b.rim[(start + k) % n].degrees; k += 1 }
+        if sum > best.degrees { best.degrees = sum; best.from = start; best.count = k }
+        start += 1
+    }
+    // a piece that begins before the end of the list and goes on at its start
+    if n > 0 && best.count < n && best.walls[n - 1].is_some() && best.walls[0].is_some() {
+        let first = n - 1
+        while first > 0 && best.walls[first - 1].is_some() { first -= 1 }
+        let (k, sum): (u64, f64) = (0, 0.0)
+        while k < n && best.walls[(first + k) % n].is_some() { sum += b.rim[(first + k) % n].degrees; k += 1 }
+        if sum > best.degrees { best.degrees = sum; best.from = first; best.count = k }
+    }
+    best
+}
+
+/// Whether enough of the edge is there. A piece of an edge may miss the places at its two ends
+fn Bore.enough(b: Bore, seen: Seen) -> bool {
+    if b.arc >= 360.0 { return seen.count == b.rim.len() }
+    let most: f64 = 0.0
+    for r in b.rim { most = most.max(r.degrees) }
+    seen.degrees >= b.arc - 2.0 * most
+}
+
+fn Bore.at_place(b: Bore, s: Shape, f: Frame, range: Option<Range>, pinned: bool) -> One {
+    let near = b.within + SPECK
+    let walls = [b.walls(s, f, range, r, near) for r in b.rim]
+    let up: f64 = 0.0
+    let asked: Option<f64> = .None
+    if pinned { asked = .Some(0.0) }
+    if range is .Some(r) {
+        let (low, high) = (r.low(), r.high())
+        let step = (3.0 * near).max(0.3)
+        if std.f64.is_finite(low) && std.f64.is_finite(high) { asked = .Some((low + high) / 2.0) }
+        else if std.f64.is_finite(low) { asked = .Some(low + step) }
+        else if std.f64.is_finite(high) { asked = .Some(high - step) }
+    }
+    let seen = b.seen(walls, asked ?? 0.0)
+    if asked.is_none() || !b.enough(seen) {
+        // the heights at which a few places of the edge have a wall
+        let best: Option<(Seen, f64)> = .None
+        for k in 0..6u64 { for w in walls[k * b.rim.len() / 6] {
+            let middle = (w.from + w.to) / 2.0
+            let other = b.seen(walls, middle)
+            let more = if best is .Some(x) { other.degrees > x.0.degrees + 1e-6 } else { true }
+            if more { best = .Some((other, middle)) }
+        } }
+        let fits = if best is .Some(x) { b.enough(x.0) } else { false }
+        if asked is .Some(up) {
+            if b.end is .Some(end) && range is .Some(r) && b.outline is .Circle { across } { return .Wrong(b.cone(s, f, r, across, end)) }
+            let told = b.missing(s, f, range, seen, up)
+            if pinned || !fits { return .Wrong(told) }
+            let .Some((other, _)) = best else { return .Wrong(told) }
+            return .Wrong("no such ${b.name()} at ${f.show(f.at)} from ${b.told(range)}. There is one from ${b.ends(other, false)} to ${b.ends(other, true)}")
+        }
+        if !fits { return .Wrong(b.missing(s, f, range, if best is .Some(x) { Seen { walls: x.0.walls.clone(), degrees: x.0.degrees, from: x.0.from, count: x.0.count } } else { seen }, if best is .Some(x) { x.1 } else { s.middle_along(f) })) }
+        let .Some((other, middle)) = best else { return .Wrong("nothing there") }
+        up = middle
+        seen = Seen { walls: other.walls.clone(), degrees: other.degrees, from: other.from, count: other.count }
+    } else { up = asked ?? 0.0 }
+    if range is .Some(r) {
+        for (to, wish) in [(r.from > r.to, r.from), (r.from < r.to, r.to)] {
+            if !std.f64.is_finite(wish) { continue }
+            if !b.ends_at(s, f, range, walls, seen, up, wish, to) && !b.goes_over(walls, seen, wish, to) { return .Wrong("${b.name()} at ${f.show(f.at)}: its wall goes from ${b.ends(seen, r.from > r.to)} to ${b.ends(seen, r.from < r.to)}, not from ${b.told(range)}. (With `out` as an end, any end is right)") }
+        }
+    }
+    if b.through { if b.blocked(s, f) is .Some(p) { return .Wrong("the hole at ${f.show(f.at)} does not go through, there is material at ${p.show_brief()}") } }
+    if b.flat && range is .Some(r) { if b.uneven(s, f, up, r) is .Some(why) { return .Wrong("${b.name()} at ${f.show(f.at)}: $why") } }
+    if pinned { return .Right("at ${f.show(f.at)}") }
+    .Right("at ${f.show(f.at)} from ${b.ends(seen, false)} to ${b.ends(seen, true)}")
+}
+
+fn Bore.told(b: Bore, range: Option<Range>) -> str {
+    let .Some(r) = range else { return "anywhere" }
+    "${end_named(r.from)} to ${end_named(r.to)}"
+}
+
+fn end_named(x: f64) -> str { if std.f64.is_finite(x) { brief(x) } else { "out" } }
+
+/// Where the wall ends at its lower or upper side, over all of the edge that is there
+fn Bore.reach(b: Bore, seen: Seen, upper: bool) -> Span {
+    let all = Span { from: std.f64.INFINITY, to: -std.f64.INFINITY }
+    for k in 0..seen.count {
+        let .Some(w) = seen.walls[(seen.from + k) % b.rim.len()] else { continue }
+        let x = if upper { w.to } else { w.from }
+        all = Span { from: all.from.min(x), to: all.to.max(x) }
+    }
+    all
+}
+
+fn Bore.ends(b: Bore, seen: Seen, upper: bool) -> str {
+    let r = b.reach(seen, upper)
+    if r.long() < 0.02 { brief((r.from + r.to) / 2.0) } else { "${brief(r.from)}..${brief(r.to)}" }
+}
+
+/// Whether the wall ends at a height. Where the part ends in a slope or a curve, the height lies between the
+/// lowest and the highest end
+fn Bore.ends_at(b: Bore, s: Shape, f: Frame, range: Option<Range>, walls: [Vec<Span>], seen: Seen, up: f64, wish: f64, upper: bool) -> bool {
+    let near = b.within + SPECK
+    // a wall that ends too early and begins once more has a window
+    for k in 0..seen.count {
+        let at = (seen.from + k) % b.rim.len()
+        let .Some(own) = seen.walls[at] else { continue }
+        for w in walls[at] {
+            if upper && w.from >= own.to && w.from < wish - near || !upper && w.to <= own.from && w.to > wish + near { return false }
+        }
+    }
+    let r = b.reach(seen, upper)
+    if wish >= r.from - near && wish <= r.to + near { return true }
+    // beside a slanted end, the line next to the wall ends a little earlier or later than the wall itself. A second
+    // line twice as far away tells how much
+    let all = Span { from: std.f64.INFINITY, to: -std.f64.INFINITY }
+    let most = if b.end is .Some(e) && range is .Some(x) && b.outline is .Circle { across } { 4.0 * near * (1.0 + 2.0 * (x.to - x.from).abs() / (e - across).abs().max(1e-6)).min(20.0) } else { 4.0 * near }
+    for k in 0..seen.count {
+        let at = (seen.from + k) % b.rim.len()
+        let .Some(own) = seen.walls[at] else { continue }
+        let x = if upper { own.to } else { own.from }
+        for w in b.walls(s, f, range, b.rim[at], 2.0 * near) {
+            if !w.has(up) { continue }
+            let y = if upper { w.to } else { w.from }
+            if (x - y).abs() <= most { x = 2.0 * x - y }
+        }
+        all = Span { from: all.from.min(x), to: all.to.max(x) }
+    }
+    wish >= all.from - near && wish <= all.to + near
+}
+
+/// Whether a wall that is only asked in part goes on past its end, where there is more of it. So does the flat of a
+/// shaft, beside which the round part goes on
+fn Bore.goes_over(b: Bore, walls: [Vec<Span>], seen: Seen, wish: f64, upper: bool) -> bool {
+    if b.arc >= 360.0 { return false }
+    let step = (3.0 * (b.within + SPECK)).max(0.3)
+    b.seen(walls, if upper { wish - step } else { wish + step }).degrees >= seen.degrees - 1e-6
+        && b.seen(walls, if upper { wish + step } else { wish - step }).degrees > seen.degrees + 10.0
+}
+
+/// Lines inside of the outline, from its middle outward
+fn Bore.inner(b: Bore, f: Frame) -> Vec<Point> {
+    let out: Vec<Point> = [f.at]
+    for k in 0..12u64 {
+        let r = b.rim[k * b.rim.len() / 12]
+        out.push(f.at.along(f.u, r.x * 0.5).along(f.v, r.y * 0.5))
+    }
+    out
+}
+
+/// The first material in the way of a hole
+fn Bore.blocked(b: Bore, s: Shape, f: Frame) -> Option<Point> {
+    let near = b.within + SPECK
+    let lines = b.inner(f)
+    for r in b.rim { lines.push(f.at.along(f.u, r.x - r.nx * near).along(f.v, r.y - r.ny * near)) }
+    for p in lines { for m in s.material(p, f.way) { return .Some(p.along(f.way, (m.from + m.to) / 2.0)) } }
+    .None
+}
+
+/// Why the end of a hole or a post is not level all over
+fn Bore.uneven(b: Bore, s: Shape, f: Frame, up: f64, range: Range) -> Option<str> {
+    let ends: Vec<Span> = []
+    for p in b.inner(f) {
+        let solid = s.material(p, f.way)
+        for x in if b.hole { air_of(solid) } else { solid } { if x.has(up) { ends.push(x) } }
+    }
+    let (low, high): (Vec<f64>, Vec<f64>) = ([], [])
+    for x in ends { low.push(x.from); high.push(x.to) }
+    if ends.is_empty() { return .Some("there is nothing in its middle that could end flat") }
+    let told: Vec<str> = []
+    // which end is closed does not matter, but one has to be
+    low.sort()
+    high.sort()
+    for (all, wish) in [(low, range.low()), (high, range.high())] {
+        let (least, most) = (all[0], all[all.len() - 1])
+        if least >= wish - b.within - SPECK && most <= wish + b.within + SPECK { return .None }
+        told.push(if std.f64.is_finite(least) && std.f64.is_finite(most) { "it lies from ${brief(least)} to ${brief(most)} in the middle where ${brief(wish)} is asked" } else { "it is open at ${end_named(wish)}" })
+    }
+    .Some("no end is flat all over. ${std.text.join(told, ", and ")}")
+}
+
+fn Shape.middle_along(s: Shape, f: Frame) -> f64 { s.low.along(s.high.minus(s.low), 0.5).minus(f.at).dot(f.way) }
+
+/// What is missing at a place, and what there is instead
+fn Bore.missing(b: Bore, s: Shape, f: Frame, range: Option<Range>, seen: Seen, up: f64) -> str {
+    let here = f.at.along(f.way, up)
+    let height = if range.is_some() { " in the middle of ${b.told(range)}" } else { "" }
+    let out = "no such ${b.name()} at ${f.show(f.at)}$height"
+    let round = b.outline is .Circle { .. }
+    // where the surface beside the edge is, measured straight out from it
+    let near = b.within + SPECK
+    let hits: Vec<(f64, f64)> = []
+    let widen = if b.end is .Some(e) && range is .Some(r) && b.outline is .Circle { across } { (e - across) / 2.0 * (up - r.from) / (r.to - r.from) } else { 0.0 }
+    let size: f64 = 0.0
+    for r in b.rim { size = size.max((r.x * r.x + r.y * r.y).sqrt()) }
+    let reach = (size * 0.6).max(2.0)
+    for r in b.rim {
+        let way = f.u.times(r.nx).along(f.v, r.ny)
+        let edge = here.along(f.u, r.x + r.nx * widen).along(f.v, r.y + r.ny * widen)
+        let best: Option<f64> = .None
+        for m in s.material(edge, way) { for (x, enters) in [(m.from, true), (m.to, false)] {
+            // a hole has its material outside, and a post inside
+            if enters != b.hole || x < -reach.min(size) || x > reach { continue }
+            if best is .Some(y) && y.abs() <= x.abs() { continue }
+            best = .Some(x)
+        } }
+        if best is .Some(x) { hits.push((r.x + r.nx * (widen + x), r.y + r.ny * (widen + x))) }
+    }
+    if round && hits.len() * 3 >= b.rim.len() && ring_of(hits) is .Some(ring) && ring.off < 0.1 {
+        let part = if hits.len() < b.rim.len() { ", but not all around" } else { "" }
+        out.push(". There is one of d ${brief(2.0 * ring.radius)} at ${f.place(ring.x, ring.y)}$part")
+        if seen.degrees > 0.0 && b.arc >= 360.0 && (ring.radius - size - widen).abs() < near && (ring.x * ring.x + ring.y * ring.y).sqrt() < near { out.push(". ${b.gap(f, seen, here)}") }
+        return out
+    }
+    if seen.degrees > 40.0 {
+        out.push(". ${b.gap(f, seen, here)}")
+        return out
+    }
+    // the outlines of that kind in a cut at this height, the nearest first
+    let all: Vec<(f64, str)> = []
+    for l in s.loops(f, up) {
+        if l.area < 0.0 != b.hole { continue }
+        let m = l.middle()
+        all.push(((m.0 * m.0 + m.1 * m.1).sqrt(), l.describe(f)))
+    }
+    all.sort_by { x, y => if x.0 < y.0 { Ordering.Less } else if x.0 > y.0 { Ordering.Greater } else { Ordering.Equal } }
+    if all.is_empty() { out.push(". A cut at this height shows no ${if b.hole { "holes" } else { "material" }}") }
+    else { out.push(". The nearest there ${if all.len() > 1 { "are" } else { "is" }} ${std.text.join([all[k].1.clone() for k in 0..all.len() if k < 2], " and ")}") }
+    out
+}
+
+/// What a cut shows near both ends of a place where a hole should widen, and what it should show
+fn Bore.cone(b: Bore, s: Shape, f: Frame, range: Range, across: f64, end: f64) -> str {
+    let out = "no such ${b.name()} at ${f.show(f.at)} from ${b.told(.Some(range))}"
+    for share in [0.1f64, 0.9] {
+        let up = range.from + (range.to - range.from) * share
+        let best: Option<(f64, str)> = .None
+        for l in s.loops(f, up) {
+            if l.area < 0.0 != b.hole { continue }
+            let m = l.middle()
+            let away = (m.0 * m.0 + m.1 * m.1).sqrt()
+            let nearer = if best is .Some(x) { away < x.0 } else { true }
+            if nearer { best = .Some((away, l.describe(f))) }
+        }
+        out.push(". At ${brief(up)} it should be d ${brief(across + (end - across) * share)}, and there is ${if best is .Some(x) { x.1.clone() } else { "none" }}")
+    }
+    out
+}
+
+/// How much of the edge there is, and a place where it is missing
+fn Bore.gap(b: Bore, f: Frame, seen: Seen, here: Point) -> str {
+    let out = "Its edge is there for ${std.text.fmt_f64_fixed(seen.degrees, 0)} degrees in one piece${if b.arc < 360.0 { " of the ${brief(b.arc)} asked" } else { "" }}"
+    let at = (seen.from + seen.count) % b.rim.len()
+    if seen.count < b.rim.len() { let r = b.rim[at]; out.push(", but not at ${here.along(f.u, r.x).along(f.v, r.y).show_brief()}") }
+    out
+}
+
+/// How a corner between two faces ends
+fn Shape.edge(s: Shape, shape: EdgeShape, angle: f64, p: Point, within: f64) -> One {
+    let near = within + SPECK
+    let n = s.nearest(p)
+    let half = angle * std.f64.PI / 360.0
+    let (sin, cos) = std.f64.sin_cos(half)
+    let there = "at ${p.show_brief()}"
+    // how far the surface is from the corner tells the size of both shapes
+    let as_round = n.far / (1.0 / sin - 1.0)
+    let as_bevel = n.far / cos
+    let measured = if n.far < 0.02 { "is sharp" } else { "has its surface ${brief(n.far)} mm away, as with a radius of ${brief(as_round)} or a bevel of ${brief(as_bevel)}" }
+    let wish = match shape { .Round(r) => r * (1.0 / sin - 1.0), .Bevel(c) => c * cos, .Sharp => 0.0 }
+    if (n.far - wish).abs() > near { return .Wrong("the edge $there $measured") }
+    if shape is .Sharp { return .Right("$there") }
+    if n.far < 1e-6 { return .Wrong("the edge $there $measured") }
+    // the direction of the edge is the one along which everything lies where it should
+    let d = n.at.minus(p).unit()
+    let (e, g) = (across(d), d.cross(across(d)))
+    let best: (f64, Point) = (std.f64.INFINITY, p)
+    for k in 0..36u64 {
+        let (a, b) = std.f64.sin_cos(k.to_f64() * std.f64.PI / 36.0)
+        let side = e.times(b).along(g, a)
+        let worst: (f64, Point) = (0.0, p)
+        for way in [1.0f64, -1.0] {
+            let places: Vec<Point> = []
+            match shape {
+                .Round(r) => {
+                    let middle = p.along(d, r / sin)
+                    for part in [0.45f64, 0.85] {
+                        let (x, y) = std.f64.sin_cos(part * (std.f64.PI / 2.0 - half))
+                        places.push(middle.along(d, -r * y).along(side, way * r * x))
+                    }
+                    places.push(p.along(d, 1.05 * r / sin * cos * cos).along(side, way * 1.05 * r * cos))
+                }
+                .Bevel(c) => {
+                    for part in [0.45f64, 0.9] { places.push(p.along(d, c * cos).along(side, way * part * c * sin)) }
+                    places.push(p.along(d, 1.05 * c * cos).along(side, way * 1.05 * c * sin))
+                }
+                .Sharp => {}
+            }
+            for q in places { let far = s.nearest(q).far; if far > worst.0 { worst = (far, q) } }
+        }
+        if worst.0 < best.0 { best = worst }
+    }
+    if best.0 <= near { return .Right("$there, ${brief(n.far)} mm inside of the corner") }
+    .Wrong("the edge $there has another shape. The surface should go through ${best.1.show_brief()}, and is ${brief(best.0)} mm away there")
+}
+
+/// Whether the surface goes through a place, and faces the right way
+fn Shape.face(s: Shape, t: Target, within: f64) -> One {
+    let n = s.nearest(t.at)
+    let there = t.at.show_brief()
+    if n.far > within + SPECK { return .Wrong("no surface at $there. The nearest is ${brief(n.far)} mm away, at ${n.at.show_brief()}") }
+    let .Some(way) = t.facing else { return .Right("at $there, ${brief(n.far)} mm off") }
+    let best: (f64, Point) = (180.0, n.out)
+    for f in s.around(t.at, within + SPECK) {
+        if f.at[1].minus(f.at[0]).cross(f.at[2].minus(f.at[0])).len() == 0.0 { continue }
+        let out = f.normal()
+        let off = apart(out, way)
+        if off > TURN_WITHIN + 1e-3 && off < 15.0 { off = (off - s.bend(f)).max(0.0) }
+        if off < best.0 { best = (off, out) }
+    }
+    if best.0 <= TURN_WITHIN + 1e-3 { return .Right("at $there, facing ${best.1.show_brief()}") }
+    .Wrong("the surface at $there faces ${best.1.show_brief()}, which is ${brief(best.0)} degrees off")
+}
+
+/// The angle between two directions, in degrees
+fn apart(a: Point, b: Point) -> f64 { std.f64.atan2(a.cross(b).len(), a.dot(b)) * 180.0 / std.f64.PI }
+
+fn Triangle.width(t: Triangle) -> f64 {
+    let (a, b) = (t.at[1].minus(t.at[0]), t.at[2].minus(t.at[0]))
+    a.cross(b).len() / a.len().max(b.len()).max(b.minus(a).len())
+}
+
+/// How far a flat piece of a curved face may be turned against the curve. Next to a flat face, only much
+/// narrower pieces bend
+fn Shape.bend(s: Shape, f: Triangle) -> f64 {
+    let most: f64 = 0.0
+    for m in s.solids { for t in m.tree.triangles {
+        if !boxes_meet(f.low, f.high, t.low, t.high) { continue }
+        let shared: u64 = 0
+        for p in t.at { for q in f.at { if place_key(p) == place_key(q) { shared += 1 } } }
+        if shared != 2 || t.width() < f.width() / 3.0 || t.width() == 0.0 { continue }
+        let bend = apart(t.normal(), f.normal())
+        if bend < 20.0 { most = most.max(0.6 * bend) }
+    } }
+    most
+}
+
+/// The thickness of the material at a place, straight across from the nearest surface
+fn Shape.wall(s: Shape, thick: Limit, p: Point) -> One {
+    let there = p.show_brief()
+    let n = s.nearest(p)
+    if !s.holds(p) { return .Wrong("there is no material at $there. The nearest begins ${brief(n.far)} mm away, at ${n.at.show_brief()}") }
+    let way = if n.far > 1e-3 { p.minus(n.at).unit() } else { n.out.times(-1.0) }
+    let from = p.along(way, 2.0 * SPECK)
+    for m in s.material(from, way) {
+        if m.from > SPECK || m.to < -SPECK { continue }
+        let said = "${brief(m.long())} mm at $there, from ${from.along(way, m.from).show_brief()} to ${from.along(way, m.to).show_brief()}"
+        return if thick.holds(m.long()) { .Right(said) } else { .Wrong("the wall is $said") }
+    }
+    .Wrong("no wall can be measured at $there")
+}

@@ -1,0 +1,13 @@
+# flanged-hub: a hub on a flange, with a bolt hole, a nut pocket and six screw holes
+
+bodies 1
+tunnels 7
+bounds -20 -20 0 to 20 20 26
+volume 14155
+cut z 3 area 1135 to 1158 outlines 1 holes 7
+post d 40 at 0 0 from 0 to 6
+post d 24 at 0 0 from 6 to 26
+hole d 8.4 at 0 0 from 0 to 19.2 through
+hole hex 13.3 at 0 0 from 19.2 to 26
+hole d 3.4 at 16 0 from 0 to 6 through times 6 around 0 0
+overhang max 1

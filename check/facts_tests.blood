@@ -1,0 +1,372 @@
+namespace check
+
+/// A round part around z from its outline in radius and height, with 96 sides
+fn lathe(outline: [(f64, f64)]) -> Vec<Point> {
+    let out: Vec<Point> = []
+    let sides: u64 = 96
+    let turns: Vec<(f64, f64)> = [std.f64.sin_cos((k % sides).to_f64() * 2.0 * std.f64.PI / sides.to_f64()) for k in 0..(sides + 1)]
+    for i in 0..outline.len() {
+        let (a, b) = (outline[i], outline[(i + 1) % outline.len()])
+        for k in 0..sides {
+            let (m, n) = (turns[k], turns[k + 1])
+            let (am, an) = (Point { x: a.0 * m.1, y: a.0 * m.0, z: a.1 }, Point { x: a.0 * n.1, y: a.0 * n.0, z: a.1 })
+            let (bm, bn) = (Point { x: b.0 * m.1, y: b.0 * m.0, z: b.1 }, Point { x: b.0 * n.1, y: b.0 * n.0, z: b.1 })
+            if a.0 > 0.0 { for p in [am, an, bm] { out.push(p) } }
+            if b.0 > 0.0 { for p in [an, bn, bm] { out.push(p) } }
+        }
+    }
+    out
+}
+
+fn shifted(points: [Point], x: f64, y: f64, z: f64) -> Vec<Point> { [Point { x: p.x + x, y: p.y + y, z: p.z + z } for p in points] }
+
+/// 20 mm wide and 12 mm high, with a hole of 8 mm down to 3 mm
+fn cup() -> Vec<Point> { lathe([(0.0, 0.0), (10.0, 0.0), (10.0, 12.0), (4.0, 12.0), (4.0, 3.0), (0.0, 3.0)]) }
+
+fn stl_of(points: [Point]) -> Vec<u8> {
+    let rows: Vec<[f64; 9]> = []
+    for i in 0..(points.len() / 3) {
+        let (a, b, c) = (points[3 * i], points[3 * i + 1], points[3 * i + 2])
+        rows.push([a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z])
+    }
+    file(rows)
+}
+
+/// What the command prints about these parts, or why it measures nothing
+fn told(parts: [(str, Vec<Point>)], lines: str) -> str {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic } {
+        try {
+            std.sys.Fs.make_dir_all("p")?
+            for (name, points) in parts { std.sys.Fs.write("p/$name.stl", stl_of(points))? }
+            let m = load_model("p")?
+            m.measure_all(lines)?.0
+        } catch {
+            BadFacts { all } => std.text.join([b.explain() for b in all], "\n")
+            BadModel { why } => why
+            std.sys.IoError { path, .. } => "unreadable $path"
+        }
+    }
+}
+
+/// The lines of the answer that say what is wrong, without the count at the end
+fn wrongs(parts: [(str, Vec<Point>)], lines: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let failed = false
+    for l in told(parts, lines).split("\n") {
+        if l.starts_with("FAIL") { failed = true; continue }
+        if !l.starts_with("          ") { failed = false }
+        if failed { out.push(l.trim()) }
+    }
+    out
+}
+
+/// Fails with all of the lines that get another answer
+fn expect_wrong(parts: [(str, Vec<Point>)], list: [(str, str)]) needs { std.test.Asserts } {
+    let off = ""
+    for (line, said) in list {
+        let got = std.text.join(wrongs(parts, line), "|")
+        if got != said { off.push("\n$line\n  $got") }
+    }
+    if !off.is_empty() { std.test.fail_msg(off) }
+}
+
+/// All lines hold, or it fails with those that do not
+fn expect_right(parts: [(str, Vec<Point>)], lines: str) needs { std.test.Asserts } {
+    let said = told(parts, lines)
+    if !said.contains("\nall ") || said.contains("FAIL") { std.test.fail_msg(said) }
+}
+
+test "every kind of fact about one part holds where it is true" {
+    let lines = "within 0.05
+bounds -10 -10 0 to 10 10 12
+size 20 20 12
+volume pi*(100*12-16*9)
+bodies 1
+tunnels 0
+solid at 0 0 from 0 to 3
+solid along x at 0 6 from +-4 to +-10
+solid at 0 0 1.5, 7 0 6
+air at 0 0 from 3 to out
+hole d 8 at 0 0 from 3 to 12 flat
+post d 20 at 0 0 from 0 to 12
+wall 3 at 0 0 1.5
+wall min 2.9
+face at 0 0 3 facing z
+face at +-10 0 6 facing +-1 0 0
+edge sharp at 10 0 12
+cut z 6 area pi*84 outlines 1 holes 1 from -10 -10 to 10 10
+farthest r 10 at 0 0 from 1 to 11
+nearest d 8 at 0 0 from 4 to 11
+overhang max 0
+bed min 313"
+    let said = told([("cup", cup())], lines)
+    assert !said.contains("FAIL") && said.ends_with("\nall 22 facts hold\n")
+    // each answer has a line for what was asked and one for what was found
+    assert said.contains("\nok      4 volume pi*(100*12-16*9)\n          3315.154 mm3\nok      5 bodies 1\n          1\n")
+    assert said.contains("\nok     15 face at 0 0 3 facing z\n          at 0, 0, 3, facing 0, 0, 1\n")
+    assert said.contains("\nok     22 bed min 313\n          313.935 mm2\n")
+}
+
+test "a wrong fact tells what is there instead" {
+    // one line for each kind of mistake, and what the command says to it
+    expect_wrong([("cup", cup())], [
+        ("bounds -10 -10 0 to 10 10 14", "-10, -10, 0 to 10, 10, 12|its highest z is 12, not 14"),
+        ("size 20 21 12", "20, 20, 12|it is 20 mm along y, not 21"),
+        ("volume 4000", "3315.154 mm3"),
+        ("volume 3300 within 0.1%", "3315.154 mm3"),
+        ("bodies 2", "1"),
+        ("tunnels 1", "0"),
+        ("solid at 0 0 from 0 to 4", "on the line at 0, 0, material does not go from 0 to 4. The nearest material goes from 0 to 3"),
+        ("air along x at 0 6 from -4 to 5", "on the line at 0, 6, air does not go from -4 to 5. The nearest air goes from -4 to 4, and all material on this line from -10 to -4, 4 to 10"),
+        ("air at 0 0 1", "there is material at 0, 0, 1. The surface is 1 mm away, at 0, 0, 0"),
+        ("solid at 0 0 1, 0 0 4", "there is air at 0, 0, 4. The surface is 1 mm away, at 0, 0, 3|1 of 2 are right"),
+        ("hole d 8.8 at 0 0 from 3 to 12", "no such hole at 0, 0 in the middle of 3 to 12. There is one of d 8 at 0, 0"),
+        ("hole d 8 at 2 0 from 3 to 12", "no such hole at 2, 0 in the middle of 3 to 12. There is one of d 7.997 at 0, 0"),
+        ("hole d 8 at 0 0 from 2 to 12", "hole at 0, 0: its wall goes from 3 to 12, not from 2 to 12. (With `out` as an end, any end is right)"),
+        ("hole d 8 at 0 0 from 3 to 12 through", "the hole at 0, 0 does not go through, there is material at 0, 0, 1.5"),
+        ("hole hex 8 at 0 0 from 3 to 12", "no such hole at 0, 0 in the middle of 3 to 12. The nearest there is d 7.998 at 0, 0"),
+        ("wall 4 at 0 0 1.5", "the wall is 3 mm at 0, 0, 1.5, from 0, 0, 0 to 0, 0, 3"),
+        ("wall min 3.5", "a wall is only 3 mm thick at 0.267, -0.156, 1.5"),
+        ("face at 0 0 4 facing z", "no surface at 0, 0, 4. The nearest is 1 mm away, at 0, 0, 3"),
+        ("face at 0 0 3 facing -z", "the surface at 0, 0, 3 faces 0, 0, 1, which is 180 degrees off"),
+        ("edge round 2 at 10 0 12", "the edge at 10, 0, 12 is sharp"),
+        ("cut z 6 area 300 holes 0", "263.705 mm2, 1 outline, 1 hole, from -10, -10 to 10, 10|its holes: d 7.998 at 0, 0"),
+        ("cut z 20 outlines 1", "the cut goes through nothing. The part reaches from z 0 to 12"),
+        ("teeth 12 d 18 wide 2 at 0 0 from 1 to 11", "at r 9 around 0, 0 are 0 teeth at 1.5 along the axis, not 12"),
+        ("thread r 9 rise 2 wide 1 at 0 0 from 1 to 11", "at r 9 around 0, 0 no ridge is 1 mm wide. The one nearest to the middle is 10 mm wide"),
+        ("overhang max 0 up -z", "50.23 mm2, the largest piece at 2.63, 0.434, 3"),
+        ("bed min 400", "313.935 mm2"),
+    ])
+}
+
+test "widening holes, roundings and slanted lines" {
+    // a disk with a countersink of 90 degrees, a bevel of 1 mm below and a rounding of 2 mm above
+    let outline: Vec<(f64, f64)> = [(2.0, 0.0), (9.0, 0.0), (10.0, 1.0), (10.0, 6.0)]
+    for k in 1..=12u64 {
+        let (s, c) = std.f64.sin_cos(k.to_f64() * std.f64.PI / 24.0)
+        outline.push((8.0 + 2.0 * c, 6.0 + 2.0 * s))
+    }
+    outline.push((4.0, 8.0))
+    outline.push((2.0, 6.0))
+    let disk = [("disk", lathe(outline))]
+    expect_right(disk, "tunnels 1
+hole d 4 at 0 0 from 0 to 6 through
+hole d 4 to 8 at 0 0 from 6 to 8
+hole d 8 to 4 at 0 0 from 8 to 6
+post d 18 to 20 at 0 0 from 0 to 1
+edge bevel 1 at 10 0 0
+edge round 2 at 10 0 8
+face at 3 0 7 facing -1 0 1
+solid from 5 0 -1 to 5 0 9 within 1.01
+hole d 4 at 0 0 0 along 0 0 1 from 0 to 6")
+    expect_wrong(disk, [
+        ("hole d 4 to 9 at 0 0 from 6 to 8", "no such hole at 0, 0 from 6 to 8. At 6.2 it should be d 4.5, and there is d 4.399 at 0, 0. At 7.8 it should be d 8.5, and there is d 7.6 at 0, 0"),
+        ("edge bevel 2 at 10 0 0", "the edge at 10, 0, 0 has its surface 0.707 mm away, as with a radius of 1.707 or a bevel of 1"),
+        ("edge round 3 at 10 0 8", "the edge at 10, 0, 8 has its surface 0.828 mm away, as with a radius of 2 or a bevel of 1.172"),
+        ("edge sharp at 10 0 8", "the edge at 10, 0, 8 has its surface 0.828 mm away, as with a radius of 2 or a bevel of 1.172"),
+        ("face at 3 0 7 facing z", "the surface at 3, 0, 7 faces -0.707, 0.023, 0.707, which is 45.015 degrees off"),
+        ("hole d 4 at 0 0 from 0 to 6 flat", "hole at 0, 0: no end is flat all over. it is open at 0, and it is open at 6"),
+    ])
+}
+
+test "distances and movements between parts" {
+    // a pin of 7.6 mm in the hole of the cup, 0.5 mm above its floor
+    let parts = [("cup", cup()), ("pin", shifted(lathe([(0.0, 0.0), (3.8, 0.0), (3.8, 20.0), (0.0, 20.0)]), 0.0, 0.0, 3.5))]
+    expect_right(parts, "gap cup pin 0.2
+gap all min 0.15
+free pin slide 0 0 30
+free pin turn 360 around z 0 0 min 0.1
+stopped pin slide +-3 0 0
+stopped pin slide 0 0 -2 after 0.5
+gap cup pin min 1 when pin slide 0 0 20
+part pin
+bounds -3.8 -3.8 3.5 to 3.8 3.8 23.5
+part cup, pin
+bodies 1
+part cup + pin
+air at 0 0 from 3 to 3.5
+volume 3300 to 4300")
+    expect_wrong(parts, [
+        ("gap cup pin 0.4", "cup and pin are 0.2 mm apart at 3.694, 1.25, 12"),
+        ("gap cup pin max 0.1", "cup and pin are 0.2 mm apart at 3.694, 1.25, 12"),
+        ("free pin slide 0 0 -2", "pin slide 0, 0, -2: pin runs into cup after 0.55 mm, at 3.742, -0.618, 2.995"),
+        ("free pin turn 360 around z 0 0 min 0.3", "pin turn 360: pin and cup are 0.2 mm apart after 0 degrees, at 3.694, 1.25, 12"),
+        ("stopped pin slide 0 0 30", "pin slide 0, 0, 30: nothing stops it"),
+        ("stopped pin slide 0 0 -2 after 1", ""),
+        ("gap all min 0 when pin slide 3 0 0", "cup and pin overlap at 6.734, -0.67, 11.995"),
+    ])
+}
+
+test "the bodies of one file get names" {
+    let solid = cup()
+    for p in shifted(block(4.0, 4.0, 4.0), -2.0, -2.0, 5.0) { solid.push(p) }
+    let both = [("both", solid)]
+    expect_right(both, "bodies 2
+body cup at 7 0 6
+body core at 0 0 7
+gap cup core min 1
+free core slide 0 0 20
+part core
+size 4 4 4")
+    std.test.assert_eq("no body", std.text.join(wrongs(both, "body cup at 7 0 20
+part cup
+bodies 1"), "|"), "there is no material at 7, 0, 20. The nearest begins 8 mm away, at 7, 0, 12|the body `cup` was not found, so nothing can be said about it")
+}
+
+/// What the command says to lines that cannot be read
+fn expect_unread(list: [(str, str)]) needs { std.test.Asserts } {
+    let off = ""
+    for (line, said) in list {
+        let got = told([("cup", cup())], line)
+        if !got.starts_with("line ") || !got.contains(said) { off.push("\n$line\n  $got") }
+    }
+    if !off.is_empty() { std.test.fail_msg(off) }
+}
+
+test "a line that cannot be read stops everything, with its place and a right one" {
+    let got = told([("cup", cup())], "bodies 1\nhole 8 at 0 0 # by its width\n\n  size 20 20")
+    let whole = "line 2 of the facts: here comes the outline: `d` with a diameter, `r` with a radius, `rect`, `slot`, `hex` or `ellipse`, but there is `8`
+    hole 8 at 0 0 # by its width
+         ^
+right is, for example:
+    hole d 4.4 at +-26 -51.5, +-26 26 from 5.4 to 26.6 through
+line 4 of the facts: here comes z of the size, a number, but the line ends
+      size 20 20
+                ^
+right is, for example:
+    size 64 90 16"
+    if got != whole { std.test.fail_msg(got) }
+    expect_unread([
+        ("", "there are no facts here"),
+        ("# nothing yet", "there are no facts here"),
+        ("within 0.05", "there are no facts here"),
+        ("holes 3", "there is no fact `holes`. There is part, body, within, bounds"),
+        ("part lid\nbodies 1", "there is no part `lid`. There is cup"),
+        ("part cup", "no fact follows this heading"),
+        ("size 20 20 12mm", "`12mm` is no number"),
+        ("size 20 20 12 13", "`size` does not take `13` here. After it may come: within"),
+        ("bodies 1.5", "the number of bodies is a whole number from 0 up"),
+        ("bounds 10 10 12 to 0 0 0", "the lowest corner comes first"),
+        ("volume 10 to 5", "the smaller number comes first"),
+        ("volume min 5 within 1%", "so `within` cannot follow"),
+        ("size 1 2 3 within 1%", "a length has its tolerance in mm, not in %"),
+        ("hole d 8 at 0 0 6", "has two numbers, x and y, and here are 3"),
+        ("hole d 8 at 0 0 from 3", "here comes `to`"),
+        ("hole d 8 at 0 0 at 1 1", "`at` stands here twice"),
+        ("hole d 8 at 0 0 flat", "this needs `from` and `to`"),
+        ("hole d 8", "here comes `at` with a place"),
+        ("hole d 8 at 0 0 deep 9", "`hole` does not take `deep` here"),
+        ("hole rect 8 4 at 0 0 0 along 1 0 1", "`wide X Y Z` has to say"),
+        ("hole rect 8 4 corner 3 at 0 0", "more than half of the shorter side"),
+        ("hole d 8 at 0 0 grown -4", "nothing is left of this outline"),
+        ("post d 8 at 0 0 through", "`post` does not take `through` here"),
+        ("solid at 0 0 from 0 to out", "`out` is only for `air`"),
+        ("solid at 0 0", "here comes `from`"),
+        ("solid at 0 0 1 within 1", "a single place has no tolerance"),
+        ("face at 0 0 3 facing 0 0 0", "a direction cannot be 0 0 0"),
+        ("face at 0 0 3 facing +-1 0 0", "`+-` in a direction follows that of the place"),
+        ("edge 2 at 10 0 12", "here comes `round` with a radius"),
+        ("cut 6 area 5", "here comes `x`, `y` or `z`"),
+        ("cut z 6", "at least one of `area`"),
+        ("wall 3", "here comes `at` with a place in the wall"),
+        ("hole d 8 at 5 0 times 3", "after `times 3` comes `step`"),
+        ("hole d 8 at 5 0 times 3 step 1", "a step has as many numbers as the place"),
+        ("thread d 8 at 0 0 from 1 to 5", "a thread has `rise`"),
+        ("teeth 9 d 8 at 0 0 from 1 to 5 left", "`left` needs `lean`"),
+        ("gap cup pin 1", "`gap` needs two parts"),
+        ("free cup turn 90 around z 0 0", "`free` needs two parts"),
+        ("body cup at 7 0 6", "there is a part `cup` already"),
+        ("part \"cup", "this quote has no end"),
+    ])
+}
+
+test "calculations, places and repeats" {
+    // six posts around 5, 0 and four blocks in a row
+    let posts: Vec<Point> = []
+    for k in 0..6u64 {
+        let (s, c) = std.f64.sin_cos(k.to_f64() * std.f64.PI / 3.0)
+        for p in shifted(lathe([(0.0, 0.0), (1.5, 0.0), (1.5, 5.0), (0.0, 5.0)]), 5.0 + 10.0 * c, 10.0 * s, 0.0) { posts.push(p) }
+    }
+    expect_right([("posts", posts)], "bodies 6
+post d 3 at 5+10 0 from 0 to 10/2 times 6 around 5 0
+post d 3 at 5+10*cos(60) +-10*sin(60) from 0 to 5
+post d 3 at 15 0 times 3 around 5 0 step 60
+post d 3 at 5+10*sqrt(0.75)*tan(30) -10*cos(30) times 2 step 0 2*10*cos(30)
+solid at 5+10*sin(asin(0.5)) 10*sin(acos(1/2)) 2.5
+solid along x at 0 2 from 13.5 to 16.5, -6.5 to -3.5")
+}
+
+test "files of all kinds are read, and what cannot be read is refused" {
+    let tetra = shifted(block(10.0, 10.0, 10.0), 0.0, 0.0, 0.0)
+    let text = "solid a\n"
+    for k in 0..12u64 {
+        text.push("facet normal 0 0 0\nouter loop\n")
+        for p in tetra[(3 * k)..(3 * k + 3)] { text.push("vertex ${p.x} ${p.y} ${p.z}\n") }
+        text.push("endloop\nendfacet\n")
+    }
+    text.push("endsolid a\n")
+    let mesh = "<mesh><vertices>"
+    for p in tetra { mesh.push("<vertex x=\"${p.x}\" y=\"${p.y}\" z=\"${p.z}\"/>") }
+    mesh.push("</vertices><triangles>")
+    for k in 0..12u64 { mesh.push("<triangle v1=\"${3 * k}\" v2=\"${3 * k + 1}\" v3=\"${3 * k + 2}\"/>") }
+    mesh.push("</triangles></mesh>")
+    // two copies of one mesh in inches, the second one mirrored and moved, and a support that is no part
+    let model = "<model unit=\"inch\" xmlns=\"http://schemas.microsoft.com/3dmanufacturing/core/2015/02\"><resources><object id=\"1\" name=\"left\">$mesh</object><object id=\"2\" name=\"right\">$mesh</object><object id=\"3\" type=\"support\">$mesh</object></resources><build><item objectid=\"1\"/><item objectid=\"2\" transform=\"-1 0 0 0 1 0 0 0 1 30 0 0\"/><item objectid=\"3\"/></build></model>"
+    let archive = zip.Archive.new()
+    archive.put("3D/3dmodel.model", model, .Deflated)?
+    let packed = archive.to_bytes()
+    expect_file("a.stl", bytes_of(text), "bounds 0 0 0 to 10 10 10\nvolume 1000", "\nall 3 facts hold\n")
+    expect_file("a.3mf", packed, "part left\nbounds 0 0 0 to 254 254 254\npart right\nbounds 508 0 0 to 762 254 254\nvolume 254*254*254\ngap left right 254", "\nall 6 facts hold\n")
+    expect_file("a.3mf", packed[0..200].to_vec(), "bodies 1", "this is no 3MF file, or it is cut short")
+    expect_file("a.stl", bytes_of(text[0..300]), "bodies 1", "a.stl is not an STL file, or it is cut short")
+    expect_file("a.stl", bytes_of("hello"), "bodies 1", "a.stl is not an STL file, or it is cut short")
+    let open = tetra.clone()
+    open.truncate(33)
+    expect_file("a.stl", stl_of(open), "bodies 1", "FAIL      a: closed and clean")
+    std.test.assert_eq("open", std.text.join(wrongs([("a", open)], "bodies 1"), "|"), "it is not closed, with 3 edges that do not join two triangles|a has open edges, so nothing can be measured on it")
+}
+
+test "a folder of a kit is measured where its parts belong, and each prints its own way up" {
+    let list = list_of_two(8.0, 10.0)
+    // the second one prints upside down
+    list.parts[1].assembly_transform = [1.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 16.0]
+    let say = "part a, b\nvolume 36\npart a\nbounds 0 0 0 to 6 6 6\nbed 5\npart b\nbounds 0 -6 10 to 6 0 16\nbed min 18\noverhang max 0\ngap a b 4 to 11"
+    let answers: Vec<str> = []
+    for (size, lines) in [(6.0f64, say.replace("bed 5", "bed min 18")), (5.0f64, "bodies 1")] {
+        let got = provide { std.sys.MemFs, std.tasks.Tasks.Deterministic } {
+            try {
+                std.sys.Fs.make_dir_all("p")?
+                std.sys.Fs.write("p/a.stl", file(wedge(0.0, size)))?
+                std.sys.Fs.write("p/parts.json", std.bytes.of_str(std.json.encode(list)))?
+                let m = load_model("p")?
+                m.measure_all(lines)?.0
+            } catch { BadModel { why } => why, BadFacts { all } => all[0].explain(), std.sys.IoError { path, .. } => "unreadable $path" }
+        }
+        answers.push(got)
+    }
+    if !answers[0].ends_with("\nall 10 facts hold\n") { std.test.fail_msg(answers[0]) }
+    std.test.assert_eq("other file", answers[1], "a.stl is not the file that parts.json describes. Make the folder anew")
+}
+
+fn expect_file(name: str, data: Vec<u8>, lines: str, said: str) needs { std.test.Asserts } {
+    let got = provide { std.sys.MemFs, std.tasks.Tasks.Deterministic } {
+        try {
+            std.sys.Fs.write(name, data)?
+            let m = load_model(name)?
+            m.measure_all(lines)?.0
+        } catch { BadModel { why } => why, BadFacts { all } => all[0].explain(), std.sys.IoError { path, .. } => "unreadable $path" }
+    }
+    if !got.contains(said) { let _ = dbg(got.clone()); std.test.fail_msg(got) }
+}
+
+test "the table of kinds shows lines that can be read" {
+    let names: [str; 9] = ["bottom", "top", "worm", "wheel", "lid", "a", "b", "lever-frame", "c"]
+    for k in kinds() {
+        // an example may be a heading, or need one
+        let lines = if k.name == "part" { "${k.example}\nvolume 1" } else if k.name == "within" { "part a\n${k.example}\nbodies 1" } else { "part a\nbodies 1\n${k.example}" }
+        try { assert read_facts(lines, names, [])?.len() > 0 } catch { BadFacts { all } => std.test.fail_msg(all[0].explain()) }
+        assert k.form.starts_with(k.name) && kinds_table().contains("| `${k.form}` |")
+    }
+}
+
+fn bytes_of(text: str) -> Vec<u8> { [b for b in std.bytes.of_str(text)] }

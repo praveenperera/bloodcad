@@ -1,0 +1,273 @@
+namespace check
+
+/// Material or air between two places of a line
+fn Shape.stretch(s: Shape, solid: bool, l: Line, within: f64) -> One {
+    let f = l.frame
+    let material = s.material(f.at, f.way)
+    let there = if solid { material } else { air_of(material) }
+    let kind = if solid { "material" } else { "air" }
+    let line = "on the line at ${f.show(f.at)}${if axis_of(f.way).is_none() { " along ${f.way.show_brief()}" } else { "" }}"
+    let near = within + SPECK
+    let said: Vec<str> = []
+    for r in l.ranges {
+        let (low, high) = (r.low(), r.high())
+        let best: Option<Span> = .None
+        for m in there {
+            if near_or_out(m.from, low, near) && near_or_out(m.to, high, near) { best = .Some(m) }
+        }
+        let .Some(m) = best else {
+            let out = "$line, $kind does not go from ${end_named(low)} to ${end_named(high)}. "
+            // the one that shares the most with what was asked
+            let nearest: Option<(f64, Span)> = .None
+            for m in there {
+                let shared = m.to.min(high) - m.from.max(low)
+                if std.f64.is_nan(shared) { shared = 0.0 }
+                let more = if nearest is .Some(x) { shared > x.0 } else { true }
+                if more { nearest = .Some((shared, m)) }
+            }
+            let .Some((_, m)) = nearest else { return .Wrong("${out}There is only ${if solid { "air" } else { "material" }}") }
+            let all = std.text.join(["${end_named(m.from)} to ${end_named(m.to)}" for m in material], ", ")
+            return .Wrong("${out}The nearest $kind goes from ${end_named(m.from)} to ${end_named(m.to)}${if material.len() > 1 { ", and all material on this line from $all" } else { "" }}")
+        }
+        said.push("${end_named(m.from)} to ${end_named(m.to)}")
+    }
+    .Right("$line from ${std.text.join(said, ", ")}")
+}
+
+fn near_or_out(x: f64, wish: f64, near: f64) -> bool { if std.f64.is_finite(wish) { (x - wish).abs() <= near } else { x == wish } }
+
+fn Shape.place(s: Shape, solid: bool, p: Point) -> One {
+    if s.holds(p) == solid { return .Right("at ${p.show_brief()}") }
+    let n = s.nearest(p)
+    .Wrong("there is ${if solid { "air" } else { "material" }} at ${p.show_brief()}. The surface is ${brief(n.far)} mm away, at ${n.at.show_brief()}")
+}
+
+fn Shape.size(s: Shape, low: Point, high: Point, within: f64, corners: bool) -> Found {
+    let near = within + SPECK
+    let off: Vec<str> = []
+    for k in 0..3u64 {
+        let name = ["x", "y", "z"][k]
+        if corners {
+            for (side, got, wish) in [("lowest", s.low.part(k), low.part(k)), ("highest", s.high.part(k), high.part(k))] { if (got - wish).abs() > near { off.push("its $side $name is ${brief(got)}, not ${brief(wish)}") } }
+        } else {
+            let (got, wish) = (s.high.part(k) - s.low.part(k), high.part(k))
+            if (got - wish).abs() > near { off.push("it is ${brief(got)} mm along $name, not ${brief(wish)}") }
+        }
+    }
+    let said = if corners { "${s.low.show_brief()} to ${s.high.show_brief()}" } else { "${s.high.minus(s.low).show_brief()}" }
+    if off.is_empty() { right(said) } else { Found { ok: false, said, notes: off } }
+}
+
+fn frame_of(axis: AxisName) -> Frame { let (i, j) = axis.others(); Frame { at: ORIGIN, way: axis_vector(axis.number()), u: axis_vector(i), v: axis_vector(j) } }
+
+fn Shape.cut(s: Shape, axis: AxisName, at: f64, area: Option<Limit>, outlines: Option<u64>, holes: Option<u64>, reach: Option<(Range, Range)>, within: f64) -> Found {
+    let f = frame_of(axis)
+    let loops = s.loops(f, at)
+    let k = axis.number()
+    if loops.is_empty() { return wrong("the cut goes through nothing. The part reaches from ${axis.name()} ${brief(s.low.part(k))} to ${brief(s.high.part(k))}") }
+    let (sum, outer, inner): (f64, u64, u64) = (0.0, 0, 0)
+    let (low, high) = (loops[0].low, loops[0].high)
+    for l in loops {
+        sum += l.area
+        if l.area > 0.0 { outer += 1 } else { inner += 1 }
+        low = (low.0.min(l.low.0), low.1.min(l.low.1))
+        high = (high.0.max(l.high.0), high.1.max(l.high.1))
+    }
+    let ok = true
+    if area is .Some(a) && !a.holds(sum) { ok = false }
+    if outlines is .Some(n) && n != outer { ok = false }
+    if holes is .Some(n) && n != inner { ok = false }
+    if reach is .Some((u, v)) {
+        for (got, wish) in [(low.0, u.low()), (high.0, u.high()), (low.1, v.low()), (high.1, v.high())] { if (got - wish).abs() > within + SPECK { ok = false } }
+    }
+    let said = "${brief(sum)} mm2, $outer ${if outer == 1 { "outline" } else { "outlines" }}, $inner ${if inner == 1 { "hole" } else { "holes" }}, from ${brief(low.0)}, ${brief(low.1)} to ${brief(high.0)}, ${brief(high.1)}"
+    let notes: Vec<str> = []
+    if !ok {
+        if s.has_face_at(k, at) { notes.push("the cut lies in a face of the part. A little beside it, it tells more") }
+        let listed = [l.describe(f) for l in loops if l.area < 0.0]
+        if holes.is_some() && listed.len() > 0 { notes.push("its holes: ${std.text.join([listed[i].clone() for i in 0..listed.len() if i < 6], "; ")}${if listed.len() > 6 { " and ${listed.len() - 6} more" } else { "" }}") }
+    }
+    Found { ok, said, notes }
+}
+
+/// Whether a flat face of the part lies in this plane
+fn Shape.has_face_at(s: Shape, k: u64, at: f64) -> bool {
+    for m in s.solids { for t in m.tree.triangles { if (t.low.part(k) - at).abs() < 1e-4 && (t.high.part(k) - at).abs() < 1e-4 { return true } } }
+    false
+}
+
+/// How far the surface is from an axis between two heights, at nine of them
+fn Shape.reach(s: Shape, far: bool, radius: f64, l: Line, within: f64) -> One {
+    let f = l.frame
+    let best: Option<(f64, Point)> = .None
+    for r in l.ranges { for i in 0..9u64 {
+        let up = r.low() + (r.high() - r.low()) * (i.to_f64() + 0.5) / 9.0
+        for loop_ in s.loops(f, up) { for k in 0..loop_.points.len() {
+            let (p, q) = (loop_.points[k], loop_.points[(k + 1) % loop_.points.len()])
+            let (dx, dy) = (q.0 - p.0, q.1 - p.1)
+            let long = dx * dx + dy * dy
+            // the nearest place of a side may lie between its ends
+            let t = if far || long == 0.0 { 0.0 } else { (-(p.0 * dx + p.1 * dy) / long).max(0.0).min(1.0) }
+            let (x, y) = (p.0 + dx * t, p.1 + dy * t)
+            let d = (x * x + y * y).sqrt()
+            let better = if best is .Some(b) { if far { d > b.0 } else { d < b.0 } } else { true }
+            if better { best = .Some((d, f.at.along(f.way, up).along(f.u, x).along(f.v, y))) }
+        } }
+    } }
+    let .Some((d, p)) = best else { return .Wrong("there is no material around ${f.show(f.at)} between these heights") }
+    let said = "r ${brief(d)} at ${p.show_brief()}"
+    if (d - radius).abs() <= within + SPECK { .Right(said) } else { .Wrong("the ${if far { "farthest" } else { "nearest" }} surface is $said, not at r ${brief(radius)}") }
+}
+
+/// A place on a line where it goes through a ridge
+@derive(Copy) struct Ridge { middle: f64, wide: f64 }
+
+struct Screw { radius: f64, rise: f64, wide: f64, turns: Option<f64>, left: bool, starts: u64, within: f64 }
+
+/// Lines around the axis that look for the ridge
+const LINES: u64 = 72
+
+fn Shape.thread(s: Shape, w: Screw, l: Line) -> One {
+    let f = l.frame
+    let side = f.way.cross(f.u)
+    let near = w.within + SPECK
+    for r in l.ranges {
+        let (low, high) = (r.low(), r.high())
+        let sides: Vec<Vec<Ridge>> = []
+        for i in 0..LINES {
+            let (a, b) = std.f64.sin_cos(i.to_f64() / LINES.to_f64() * 2.0 * std.f64.PI)
+            let own: Vec<Ridge> = []
+            for m in s.material(f.at.along(f.u, w.radius * b).along(side, w.radius * a), f.way) {
+                let (from, to) = (m.from.max(low), m.to.min(high))
+                if to - from > SPECK { own.push(Ridge { middle: (from + to) / 2.0, wide: to - from }) }
+            }
+            sides.push(own)
+        }
+        let middle = (low + high) / 2.0
+        // the ridge nearest to the middle that is as wide as it should be, and the nearest of all
+        let (start, any): (Option<(u64, Ridge)>, Option<Ridge>) = (.None, .None)
+        for i in 0..LINES { for g in sides[i] {
+            let first = if any is .Some(x) { (g.middle - middle).abs() < (x.middle - middle).abs() } else { true }
+            if first { any = .Some(g) }
+            if (g.wide - w.wide).abs() > near { continue }
+            let better = if start is .Some(x) { (g.middle - middle).abs() < (x.1.middle - middle).abs() } else { true }
+            if better { start = .Some((i, g)) }
+        } }
+        let there = "at r ${brief(w.radius)} around ${f.show(f.at)}"
+        let .Some((from, first)) = start else {
+            return .Wrong(if any is .Some(g) { "$there no ridge is ${brief(w.wide)} mm wide. The one nearest to the middle is ${brief(g.wide)} mm wide" } else { "there is only air $there" })
+        }
+        let turn = if w.left { -1.0 } else { 1.0 }
+        let step = w.rise / LINES.to_f64()
+        let needed = if w.turns is .Some(n) { n * w.rise } else { (high - low - w.wide - w.rise / 3.0).max(step) }
+        let least = std.f64.INFINITY
+        for n in 0..w.starts {
+            let base = first.middle + n.to_f64() * w.rise / w.starts.to_f64()
+            // the same ridge may be found one turn lower
+            let shift = if base > middle + w.rise / 2.0 { -w.rise } else { 0.0 }
+            let climb = climb_of(sides, from, base + shift, turn, step, near, w.wide)
+            least = least.min(climb)
+        }
+        // another ridge between those asked for
+        for g in sides[from] {
+            if (g.wide - w.wide).abs() > near { continue }
+            let apart = (g.middle - first.middle) / (w.rise / w.starts.to_f64())
+            if (apart - apart.round()).abs() * w.rise / w.starts.to_f64() > 2.0 * near { return .Wrong("$there more ridges run side by side than ${w.starts}, as ones at ${brief(first.middle)} and ${brief(g.middle)} along the axis") }
+        }
+        // the lines may miss up to one step at each end
+        if least + 2.0 * step < needed {
+            let hint = if climb_of(sides, from, first.middle, -turn, step, near, w.wide) > least + 4.0 * step { ". It climbs the other way round" } else { "" }
+            return .Wrong("$there the ridge climbs evenly over ${brief(least)} mm only, and ${brief(needed)} mm are asked$hint")
+        }
+        if l.ranges.len() == 1 { return .Right("$there, evenly over ${brief(least)} mm") }
+    }
+    .Right("at ${f.show(f.at)}")
+}
+
+/// How far a ridge climbs evenly from a place on line `from`, both ways together
+fn climb_of(sides: [Vec<Ridge>], from: u64, base: f64, turn: f64, step: f64, near: f64, wide: f64) -> f64 {
+    let climb: f64 = 0.0
+    for way in [1.0f64, -1.0] {
+        let at = from
+        for k in 1..100000u64 {
+            let due = base + way * k.to_f64() * step
+            at = if way * turn > 0.0 { (at + 1) % LINES } else { (at + LINES - 1) % LINES }
+            let found = false
+            for g in sides[at] { if (g.wide - wide).abs() <= near && (g.middle - due).abs() <= near { found = true } }
+            if !found { break }
+            climb += step
+        }
+    }
+    climb
+}
+
+/// Evenly spaced teeth on a circle, at three heights between two
+fn Shape.teeth(s: Shape, count: u64, radius: f64, wide: Option<f64>, lean: f64, l: Line, within: f64) -> One {
+    let f = l.frame
+    let side = f.way.cross(f.u)
+    let pitch = 2.0 * std.f64.PI / count.to_f64()
+    let near = within + SPECK
+    let there = "at r ${brief(radius)} around ${f.show(f.at)}"
+    for r in l.ranges {
+        let phases: Vec<f64> = []
+        let base: f64 = 0.0
+        let widths = Span { from: std.f64.INFINITY, to: 0.0 }
+        for share in [0.05f64, 0.5, 0.95] {
+            let up = r.low() + (r.high() - r.low()) * share
+            // where the circle goes into and out of the outlines of the cut
+            let sides: Vec<(f64, bool)> = []
+            for o in s.loops(Frame { at: f.at, way: f.way, u: f.u, v: side }, up) { for k in 0..o.points.len() {
+                let (p, q) = (o.points[k], o.points[(k + 1) % o.points.len()])
+                let (dx, dy) = (q.0 - p.0, q.1 - p.1)
+                let (a, b, c) = (dx * dx + dy * dy, p.0 * dx + p.1 * dy, p.0 * p.0 + p.1 * p.1 - radius * radius)
+                let root = b * b - a * c
+                if a == 0.0 || root <= 0.0 { continue }
+                for t in [(-b - root.sqrt()) / a, (-b + root.sqrt()) / a] {
+                    if t < 0.0 || t >= 1.0 { continue }
+                    let (x, y) = (p.0 + dx * t, p.1 + dy * t)
+                    // material lies to the left of an outline, and the circle runs counterclockwise
+                    sides.push((std.f64.atan2(y, x), dx * x + dy * y > 0.0))
+                }
+            } }
+            sides.sort_by { a, b => if a.0 < b.0 { Ordering.Less } else if a.0 > b.0 { Ordering.Greater } else { Ordering.Equal } }
+            if sides.len() != 2 * count { return .Wrong("$there are ${sides.len() / 2} teeth at ${brief(up)} along the axis, not $count") }
+            for k in 0..sides.len() {
+                if !sides[k].1 { continue }
+                let (from, to) = (sides[k].0, if k + 1 < sides.len() { sides[k + 1].0 } else { sides[0].0 + 2.0 * std.f64.PI })
+                widths = Span { from: widths.from.min((to - from) * radius), to: widths.to.max((to - from) * radius) }
+                // slanted teeth lie farther on with each mm up
+                let turned = std.f64.tan(lean * std.f64.PI / 180.0) * (up - r.low()) / radius
+                let phase = (from + to) / 2.0 - turned
+                if phases.is_empty() { base = phase }
+                phases.push((phase - base - pitch * ((phase - base) / pitch).round()) * radius)
+            }
+        }
+        let (low, high) = (std.f64.INFINITY, -std.f64.INFINITY)
+        for p in phases { low = low.min(p); high = high.max(p) }
+        if (high - low) / 2.0 > near { return .Wrong("$there the $count teeth are up to ${brief((high - low) / 2.0)} mm away from even places with a lean of ${brief(lean)} degrees") }
+        if wide is .Some(w) && ((widths.from - w).abs() > near || (widths.to - w).abs() > near) { return .Wrong("$there the teeth are ${brief(widths.from)} to ${brief(widths.to)} mm wide, not ${brief(w)}") }
+        if l.ranges.len() == 1 { return .Right("$there, ${brief(widths.from)} to ${brief(widths.to)} mm wide") }
+    }
+    .Right(there)
+}
+
+/// The area that hangs more than some degrees from upright, and the area on the bed, with `up` as it prints
+fn Shape.hanging(s: Shape, ups: [Point], degrees: f64) -> (f64, f64, Option<Point>) {
+    let floor = std.f64.INFINITY
+    for i in 0..s.solids.len() { for t in s.solids[i].mesh.triangles { for p in t.at { floor = floor.min(p.dot(ups[i])) } } }
+    let steep = -std.f64.sin(degrees * std.f64.PI / 180.0)
+    let (hangs, lies, most): (f64, f64, f64) = (0.0, 0.0, 0.0)
+    let at: Option<Point> = .None
+    for i in 0..s.solids.len() { for t in s.solids[i].mesh.triangles {
+        let out = t.at[1].minus(t.at[0]).cross(t.at[2].minus(t.at[0]))
+        let (size, down) = (out.len(), out.dot(ups[i]))
+        if size == 0.0 || down >= 0.0 { continue }
+        // the first layer needs nothing below it
+        let low = t.at[0].dot(ups[i]).max(t.at[1].dot(ups[i])).max(t.at[2].dot(ups[i])) < floor + 0.05
+        if low { lies -= down / 2.0; continue }
+        if down / size >= steep { continue }
+        hangs += size / 2.0
+        if size > most { most = size; at = .Some(t.at[0].plus(t.at[1]).plus(t.at[2]).times(1.0 / 3.0)) }
+    } }
+    (hangs, lies, at)
+}

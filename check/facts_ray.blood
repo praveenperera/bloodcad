@@ -1,0 +1,272 @@
+namespace check
+
+/// One mesh, or several that are measured as if they were one part
+struct Shape { name: str, solids: Vec<Solid>, low: Point, high: Point }
+
+fn Shape.new(name: str, move solids: Vec<Solid>) -> Shape {
+    let (low, high) = (solids[0].low, solids[0].high)
+    for s in solids { low = lowest(low, s.low); high = highest(high, s.high) }
+    Shape { name: name.clone(), solids, low, high }
+}
+
+/// Where a line goes through the surface. `turn` is 1 into the material and -1 out of it, and `slope` how
+/// straight it goes, from 0 along the face to 1
+@derive(Copy) struct Crossing { at: f64, turn: i64, slope: f64 }
+
+/// A piece of a line. Both ends are in mm along it
+@derive(Copy) struct Span { from: f64, to: f64 }
+fn Span.long(s: Span) -> f64 { s.to - s.from }
+fn Span.has(s: Span, x: f64) -> bool { s.from <= x && x <= s.to }
+
+/// Material that is thinner than this, or air, comes from rounding
+const SPECK: f64 = 1e-4
+
+/// All crossings between two places of a line, or nothing if it passes too close to an edge to tell
+fn Tree.crossings(t: Tree, p: Point, way: Point, from: f64, to: f64) -> Option<Vec<Crossing>> {
+    let out: Vec<Crossing> = []
+    let stack: Vec<u64> = [0]
+    while stack.try_pop() is .Some(at) {
+        let c = t.cells[at]
+        if !piece_meets(p, way, from, to, c.low, c.high) { continue }
+        if c.right != 0 {
+            stack.push(c.right)
+            stack.push(at + 1)
+            continue
+        }
+        for k in c.first..c.end {
+            let f = t.triangles[t.order[k]]
+            let (a, b, d) = (f.at[0].minus(p), f.at[1].minus(p), f.at[2].minus(p))
+            // six times the volumes between the line and each edge, all of one sign when it goes through
+            let v = [way.dot(a.cross(b)), way.dot(b.cross(d)), way.dot(d.cross(a))]
+            let near = 1e-12 * (a.len() + b.len() + d.len()) * (a.len() + b.len() + d.len())
+            let ahead = v[0] > near && v[1] > near && v[2] > near
+            let behind = v[0] < -near && v[1] < -near && v[2] < -near
+            if !ahead && !behind {
+                if v[0].max(v[1]).max(v[2]) > near && v[0].min(v[1]).min(v[2]) < -near { continue }
+                return .None
+            }
+            let sum = v[0] + v[1] + v[2]
+            let far = a.dot(b.cross(d)) / sum
+            if far < from || far > to { continue }
+            out.push(Crossing { at: far, turn: if ahead { -1 } else { 1 }, slope: sum.abs() / b.minus(a).cross(d.minus(a)).len() })
+        }
+    }
+    out.sort_by { x, y => if x.at < y.at { Ordering.Less } else if x.at > y.at { Ordering.Greater } else { y.turn.cmp(x.turn) } }
+    .Some(out)
+}
+
+/// The same for a line that may move aside by a few microns, until it runs through no edge
+fn Tree.crossings_beside(t: Tree, p: Point, way: Point, from: f64, to: f64) -> Option<Vec<Crossing>> {
+    let u = across(way)
+    let v = way.cross(u)
+    for k in 0..24u64 {
+        let (s, c) = std.f64.sin_cos(2.399963 * k.to_f64())
+        let step = 2.1e-4 * k.to_f64()
+        if t.crossings(p.along(u, step * c).along(v, step * s), way, from, to) is .Some(all) { return .Some(all) }
+    }
+    .None
+}
+
+/// Whether a piece of a line meets a box, with room for rounding
+fn piece_meets(p: Point, way: Point, from: f64, to: f64, low: Point, high: Point) -> bool {
+    let (a, b) = clipped(clipped(clipped((from, to), p.x, way.x, low.x, high.x), p.y, way.y, low.y, high.y), p.z, way.z, low.z, high.z)
+    a <= b
+}
+
+fn clipped(span: (f64, f64), at: f64, d: f64, low: f64, high: f64) -> (f64, f64) {
+    let (l, h) = (low - 1e-6 - at, high + 1e-6 - at)
+    if d.abs() < 1e-12 { return if l <= 0.0 && h >= 0.0 { span } else { (std.f64.INFINITY, -std.f64.INFINITY) } }
+    let (a, b) = (l / d, h / d)
+    (span.0.max(a.min(b)), span.1.min(a.max(b)))
+}
+
+/// The material along a whole line, in order
+fn Tree.material(t: Tree, p: Point, way: Point) -> Vec<Span> {
+    let all = std.f64.INFINITY
+    let out: Vec<Span> = []
+    if t.crossings_beside(p, way, -all, all) is .Some(hits) {
+        let (depth, start): (i64, f64) = (0, 0.0)
+        for h in hits {
+            if depth <= 0 && depth + h.turn > 0 { start = h.at }
+            if depth > 0 && depth + h.turn <= 0 { out.push(Span { from: start, to: h.at }) }
+            depth += h.turn
+        }
+        return joined(out, SPECK)
+    }
+    // a line that lies in a face all along. The places in between still tell what is there
+    let stops: Vec<f64> = []
+    for f in t.triangles { for k in 0..3 { stops.push(f.at[k].minus(p).dot(way)) } }
+    stops.sort()
+    for k in 1..stops.len() {
+        if stops[k] - stops[k - 1] < SPECK { continue }
+        if t.turns(p.along(way, (stops[k] + stops[k - 1]) / 2.0)) > 0 { out.push(Span { from: stops[k - 1], to: stops[k] }) }
+    }
+    joined(out, SPECK)
+}
+
+/// Spans in order, with those as one that are no farther apart than `gap`
+fn joined(spans: [Span], gap: f64) -> Vec<Span> {
+    let all = spans.to_vec()
+    all.sort_by { x, y => if x.from < y.from { Ordering.Less } else if x.from > y.from { Ordering.Greater } else { Ordering.Equal } }
+    let out: Vec<Span> = []
+    for s in all {
+        if !out.is_empty() && s.from <= out[out.len() - 1].to + gap {
+            let last = out.len() - 1
+            out[last].to = out[last].to.max(s.to)
+        } else { out.push(s) }
+    }
+    [s for s in out if s.long() > SPECK]
+}
+
+/// Halves that lie on each other are not farther apart than this, in mm
+const JOINT: f64 = 1e-3
+
+fn Shape.material(s: Shape, p: Point, way: Point) -> Vec<Span> {
+    if s.solids.len() == 1 { return s.solids[0].tree.material(p, way) }
+    let all: Vec<Span> = []
+    for m in s.solids { for x in m.tree.material(p, way) { all.push(x) } }
+    joined(all, JOINT)
+}
+
+/// The air between and around the material
+fn air_of(material: [Span]) -> Vec<Span> {
+    let out: Vec<Span> = []
+    let at = -std.f64.INFINITY
+    for m in material { out.push(Span { from: at, to: m.from }); at = m.to }
+    out.push(Span { from: at, to: std.f64.INFINITY })
+    out
+}
+
+fn Shape.holds(s: Shape, p: Point) -> bool {
+    for m in s.solids { if boxes_meet(p, p, m.low, m.high) && m.tree.turns(p) > 0 { return true } }
+    // between two halves there is a joint without a width
+    s.solids.len() > 1 && s.material(p, across(Point { x: 0.31, y: 0.52, z: 0.79 })).any { x => x.has(0.0) }
+}
+
+/// The nearest place on the surface, how far it is, and the ways out of the faces that meet there
+struct Nearest { at: Point, far: f64, out: Point }
+
+fn Triangle.nearest(t: Triangle, p: Point) -> Point {
+    // the regions around a triangle, as in `Triangle.distance2`
+    let (ab, ac, ap) = (t.at[1].minus(t.at[0]), t.at[2].minus(t.at[0]), p.minus(t.at[0]))
+    let (d1, d2) = (ab.dot(ap), ac.dot(ap))
+    if d1 <= 0.0 && d2 <= 0.0 { return t.at[0] }
+    let bp = p.minus(t.at[1])
+    let (d3, d4) = (ab.dot(bp), ac.dot(bp))
+    if d3 >= 0.0 && d4 <= d3 { return t.at[1] }
+    let vc = d1 * d4 - d3 * d2
+    if vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0 { return t.at[0].along(ab, d1 / (d1 - d3)) }
+    let cp = p.minus(t.at[2])
+    let (d5, d6) = (ab.dot(cp), ac.dot(cp))
+    if d6 >= 0.0 && d5 <= d6 { return t.at[2] }
+    let vb = d5 * d2 - d1 * d6
+    if vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0 { return t.at[0].along(ac, d2 / (d2 - d6)) }
+    let va = d3 * d6 - d5 * d4
+    if va <= 0.0 && d4 - d3 >= 0.0 && d5 - d6 >= 0.0 { return t.at[1].along(ac.minus(ab), (d4 - d3) / (d4 - d3 + d5 - d6)) }
+    let s = 1.0 / (va + vb + vc)
+    t.at[0].along(ab, vb * s).along(ac, vc * s)
+}
+
+fn Shape.nearest(s: Shape, p: Point) -> Nearest {
+    let best = Nearest { at: p, far: std.f64.INFINITY, out: axis_vector(2) }
+    for m in s.solids {
+        let t = m.tree
+        let stack: Vec<u64> = [0]
+        while stack.try_pop() is .Some(at) {
+            let c = t.cells[at]
+            if box_distance2(p, c.low, c.high) > best.far * best.far { continue }
+            if c.right == 0 {
+                for k in c.first..c.end {
+                    let f = t.triangles[t.order[k]]
+                    let q = f.nearest(p)
+                    let far = q.minus(p).len()
+                    if far < best.far && f.at[1].minus(f.at[0]).cross(f.at[2].minus(f.at[0])).len() > 0.0 { best = Nearest { at: q, far, out: f.normal() } }
+                }
+                continue
+            }
+            let (l, r) = (t.cells[at + 1], t.cells[c.right])
+            if box_distance2(p, l.low, l.high) <= box_distance2(p, r.low, r.high) {
+                stack.push(c.right)
+                stack.push(at + 1)
+            } else {
+                stack.push(at + 1)
+                stack.push(c.right)
+            }
+        }
+    }
+    best
+}
+
+/// The triangles that come closer to a place than `reach`
+fn Shape.around(s: Shape, p: Point, reach: f64) -> Vec<Triangle> {
+    let out: Vec<Triangle> = []
+    for m in s.solids {
+        let stack: Vec<u64> = [0]
+        while stack.try_pop() is .Some(at) {
+            let c = m.tree.cells[at]
+            if box_distance2(p, c.low, c.high) > reach * reach { continue }
+            if c.right != 0 {
+                stack.push(c.right)
+                stack.push(at + 1)
+                continue
+            }
+            for k in c.first..c.end { let f = m.tree.triangles[m.tree.order[k]]; if f.distance2(p) <= reach * reach { out.push(f) } }
+        }
+    }
+    out
+}
+
+/// How thick the wall below a place of the surface is, straight in, or nothing when it is thicker than `most`
+/// or its far side leans by more than 45 degrees
+fn Shape.wall_below(s: Shape, p: Point, out: Point, most: f64) -> Option<f64> {
+    let way = out.times(-1.0)
+    // the line starts just outside, so that a wall thinner than any step inward is still met
+    let lead = 1e-3
+    let hits: Vec<Crossing> = []
+    for m in s.solids { for h in m.tree.crossings_beside(p.along(out, lead), way, 0.0, most + lead)? { hits.push(h) } }
+    if s.solids.len() > 1 { hits.sort_by { x, y => if x.at < y.at { Ordering.Less } else if x.at > y.at { Ordering.Greater } else { y.turn.cmp(x.turn) } } }
+    let depth: i64 = 0
+    for h in hits {
+        // beside an inner corner the start lies in the material next to it, which is left before the surface itself
+        if h.turn < 0 && depth == 0 { continue }
+        depth += h.turn
+        if depth == 0 { return if h.slope >= 0.7071 { .Some(h.at - lead) } else { .None } }
+    }
+    .None
+}
+
+/// The thinnest wall between two corners of space and where it is, when it is thinner than `most`
+fn Shape.thinnest(s: Shape, most: f64, low: Point, high: Point) -> Option<(f64, Point)> {
+    let best: Option<(f64, Point)> = .None
+    let areas: Vec<f64> = []
+    let whole: f64 = 0.0
+    for m in s.solids { for t in m.tree.triangles { let a = t.at[1].minus(t.at[0]).cross(t.at[2].minus(t.at[0])).len(); areas.push(a); whole += a } }
+    let count: u64 = 30000
+    let (i, before): (u64, f64) = (0, 0.0)
+    let done: u64 = 0
+    for m in s.solids { for t in m.tree.triangles {
+        let (u, v) = (t.at[1].minus(t.at[0]), t.at[2].minus(t.at[0]))
+        let places: Vec<Point> = []
+        before += areas[i]
+        i += 1
+        // places spread evenly over the whole surface, and some on every triangle, so that no small dent is missed
+        while done < count && (done.to_f64() + 0.5) / count.to_f64() * whole < before {
+            let (r, q) = ((done.to_f64() * 0.7548776662466927 + 0.137) % 1.0, (done.to_f64() * 0.5698402909980532 + 0.291) % 1.0)
+            if r + q > 1.0 { r = 1.0 - r; q = 1.0 - q }
+            places.push(t.at[0].along(u, r).along(v, q))
+            done += 1
+        }
+        let longest = u.len().max(v.len()).max(v.minus(u).len())
+        if u.cross(v).len() < 1e-4 * longest { continue }
+        let middle = t.at[0].along(u, 1.0 / 3.0).along(v, 1.0 / 3.0)
+        places.push(middle)
+        if longest > 1.0 { for q in t.at { places.push(q.along(middle.minus(q), 0.1)) } }
+        let out = t.normal()
+        for p in places {
+            if !boxes_meet(p, p, low, high) { continue }
+            let limit = if best is .Some(b) { b.0 } else { most }
+            if s.wall_below(p, out, limit) is .Some(x) && x < limit { best = .Some((x, p.along(out, -x / 2.0))) }
+        }
+    } }
+    best
+}
