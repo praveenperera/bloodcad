@@ -249,6 +249,8 @@ let (least, largest) = (relief.least_cell(), relief.largest_cell())   // 0.24 an
 - A raised texture cannot have `.Open` ends. Leave some space to the end of the part.
 - `TooDeep(place)` tells where the relief is deeper than the surface is round, so that it
   would fold into itself.
+- `models/vase/` is a whole model: a hollow vase of 100 mm with a picture in its wall, which a light
+  inside shows. It takes about 60,000 triangles. For your own picture, read it with `read_height_map`.
 - A patch on a ball shrinks away from its place, as a drawing does. One on a cone or a cylinder
   is true to its size everywhere.
 

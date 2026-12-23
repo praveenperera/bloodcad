@@ -142,6 +142,7 @@ To read 3MF, SVG, or PNG files, add `bloodcad/files` the same way and run
 | `models/channel/` | A 615 mm curved cable channel, split into pieces that fit the bed |
 | `models/crank/` | A crank that pushes a slider, with a check that it does not jam |
 | `models/handle/` | A grip for a file or a scraper, a smooth surface through four ovals |
+| `models/vase/` | A vase with a picture all the way around in a wall of even thickness, which a light inside shows |
 | `stress/` | Stress-tests Booleans and drawings on random hard shapes, plus gears and joints across many sizes |
 | `view/` | Draws pictures of parts |
 | `examples/bracket/` | The part above |

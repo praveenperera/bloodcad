@@ -1,0 +1,9 @@
+/// `vase`: a vase with a picture all the way around, which a light inside shows
+Package {
+    name: "vase"
+    entry: "vase.main"
+    deps: [
+        Dep { name: "cad", source: .Path { path: "../../cad" }, caps: [] }
+        Dep { name: "kit", source: .Path { path: "../../kit" }, caps: [.Fs, .Stdio, .Env, .Scheduler] }
+    ]
+}
