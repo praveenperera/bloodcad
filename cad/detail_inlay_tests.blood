@@ -63,12 +63,23 @@ test "an inlay in a round face has a round floor" {
     assert near(least, 13.0, 0.02)
 }
 
+test "the floor of an inlay goes on to a sharp corner under a valley" {
+    // two slopes of 30 degrees that meet at the bottom
+    let rise = 20.0 * sin_cos_degrees(30.0).0 / sin_cos_degrees(30.0).1
+    let trough = extrude(Profile.new(Loop.polygon([v2(-20.0, 0.0), v2(20.0, 0.0), v2(20.0, 20.0 + rise), v2(0.0, 20.0), v2(-20.0, 20.0 + rise)])?)?, 30.0)?
+    let from = Plane.new(v3(0.0, 50.0, 15.0), X_AXIS, Y_AXIS)?
+    let made = trough.inlaid_along(Loop.rectangle(10.0, 8.0)?.drawing()?, from, 2.0)?
+    let straight_down = 2.0 / sin_cos_degrees(30.0).1
+    assert inlay_fits(trough, made) && near(made.inlay.volume(), 10.0 * 8.0 * straight_down, 1e-6)
+    assert near(made.inlay.bounds().low.y, 20.0 - straight_down, 1e-9)
+}
+
 test "a small rounding beside an inlay does not get in its way" {
     // a rounded hole in the middle of a ring, which bends more tightly than the ring is deep
     let plate = cut(box(24.0, 24.0, 5.0, .Corner(v3(-12.0, -12.0, 0.0)))?, cylinder(2.0, 5.0)?)?
     let eased = fillet(plate, plate.edges_at([v3(2.0, 0.0, 5.0)])?, 0.5)?
     let above = Plane.named(.Xy, 9.0)?
-    let radii: [f64] = [3.0, 4.6]
+    let radii: [f64] = [2.51, 2.8, 3.0, 4.6]
     for r in radii {
         let ring = Loop.circle(7.0)?.drawing()?.cut(Loop.circle(r)?.drawing()?)?
         let made = eased.inlaid_along(ring, above, 2.0)?

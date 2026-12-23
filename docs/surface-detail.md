@@ -139,7 +139,9 @@ let soft = handle.inlaid_along(pad, front, 3.0, .Some(cad.InlayLip { width: 1.0,
   surface, so an inlay in a round part gets narrower on the way in.
 - `inlaid_along` projects the drawing along the normal of a plane, as `engraved_along` does. Its
   sides go straight back, so from the front it keeps the outline of the drawing. It also goes over
-  edges between faces that lean by less than the stretch it allows. On a cone with a tip narrower
+  edges between faces that lean by less than the stretch it allows. The depth is measured from
+  each face, and both floors meet in a sharp corner. Under a valley that corner lies farther from
+  the edge than the depth, by 15% for two slopes of 30 degrees. On a cone with a tip narrower
   than the inlay is deep, use `inlaid`, as `inlaid_along` says `TooDeep` there.
 - A lip must not cut a piece of the body loose, such as the middle of a small ring. That is
   refused as `Loose`. A narrower lip helps.
