@@ -86,13 +86,28 @@ fn check_apart(loops: [Vec<V2>]) fails { ShapeError } {
 
 fn Region.new(move loops: Vec<Vec<V2>>) -> Region fails { ShapeError } {
     check_apart(loops)?
-    let n = loops.len()
-    for i in 1..n {
-        if !encloses(loops[0], loops[i][0]) { fail .StrayHole }
-        for m in 1..n { if m != i && encloses(loops[m], loops[i][0]) { fail .StrayHole } }
+    let tree = BoxTree.new([loop_box(l) for l in loops])
+    let stack: Vec<u64> = []
+    let near: Vec<u64> = []
+    for i in 1..loops.len() {
+        let p = loops[i][0]
+        if !encloses(loops[0], p) { fail .StrayHole }
+        near.clear()
+        tree.collect(Bounds { low: v3(p.x, p.y, 0.0), high: v3(p.x, p.y, 0.0) }, mut stack, mut near)
+        for m in near { if m != i && m != 0 && encloses(loops[m], p) { fail .StrayHole } }
     }
     Region { loops }
 }
+
+/// The box around a loop
+fn loop_box(points: [V2]) -> Bounds {
+    let b = Bounds { low: v3(points[0].x, points[0].y, 0.0), high: v3(points[0].x, points[0].y, 0.0) }
+    for p in points { b = b.with(v3(p.x, p.y, 0.0)) }
+    b
+}
+
+/// Whether both have the same points in the same order
+fn Region.is_same(r: Region, other: Region) -> bool { r.loops == other.loops }
 
 fn Region.point_count(r: Region) -> u64 {
     let n = 0

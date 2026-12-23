@@ -107,7 +107,7 @@ pub fn loft(sections: [Section], tolerance: Tolerance = Tolerance.standard()) ->
         }
     }
     let top = (layers - 1) * wide
-    let lid = regions[last].triangles_split(pieces)?
+    let lid = if regions[last].is_same(regions[0]) { cap } else { regions[last].triangles_split(pieces)? }
     for t in 0..(lid.len() / 3) { soup.triangle(top + lid[3 * t], top + lid[3 * t + 1], top + lid[3 * t + 2]) }
     if !forward { flip_corners(mut soup.corners) }
     let Soup { points, corners } = move soup

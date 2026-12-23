@@ -19,7 +19,7 @@ pub fn Drawing.filled(loops: [Loop]) -> Drawing fails { DrawingError } {
 }
 
 fn Drawing.from_mix(strands: [Strand], mix: Mix) -> Drawing fails { DrawingError } {
-    if strands.len() > MOST_POINTS { fail .Shape(.TooFine) }
+    if strands.len() > MOST_DRAWN { fail .Shape(.TooManyPoints(Excess { count: strands.len(), most: MOST_DRAWN })) }
     Drawing.checked(gather_profiles(mix_strands(strands, mix)?)?)?
 }
 

@@ -80,6 +80,7 @@ fn Rings.split_sides(mut r: Rings, tolerance: Tolerance) -> Vec<u64> fails { Sha
 
 /// The triangles of a flat ring after `split_sides`
 fn Region.triangles_split(r: Region, pieces: [u64]) -> Vec<u64> fails { ShapeError } {
+    if !pieces.any({ k => k > 1 }) { return r.triangles() }
     let loops: Vec<Vec<V2>> = []
     let start: u64 = 0
     for l in r.loops {

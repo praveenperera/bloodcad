@@ -66,10 +66,20 @@ fn raise_facets(mut facets: Vec<Vec<u64>>, own: [Vec<u64>]) {
     for i in 0..own.len() { for k in 0..own[i].len() { if own[i][k] > facets[i][k] { facets[i][k] = own[i][k] } } }
 }
 
-fn Profile.region_with(p: Profile, facets: [Vec<u64>]) -> Region fails { ShapeError } {
+/// Fails when a curve, or all curves together, need too many facets
+fn count_points(facets: [Vec<u64>]) fails { ShapeError } {
     let count: u64 = 0
-    for own in facets { for n in own { count += n } }
-    if count > MOST_POINTS { fail .TooFine }
+    for own in facets {
+        for n in own {
+            if n > MOST_POINTS { fail .TooFine }
+            count += n
+        }
+    }
+    if count > MOST_DRAWN { fail .TooManyPoints(Excess { count, most: MOST_DRAWN }) }
+}
+
+fn Profile.region_with(p: Profile, facets: [Vec<u64>]) -> Region fails { ShapeError } {
+    count_points(facets)?
     Region.new([p.loops[i].sample(facets[i]) for i in 0..p.loops.len()])?
 }
 

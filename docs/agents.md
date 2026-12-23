@@ -264,6 +264,7 @@ A refused step or a failed check writes no file. Do not work around it by droppi
 | `CrossesAxis` | The profile of `revolve` reaches below x = 0, where x is the radius |
 | `Mismatch`, `Folded` | The sections of a loft differ in their number of edges, or are out of order. `loft_shaped` joins outlines with different edges |
 | `EdgeTooLarge` | The bevel of `extrude_beveled` does not fit the height |
+| `TooManyPoints` | The drawing has more points than the message allows, often a grid with too many holes. Use fewer or larger holes, or holes with six sides |
 | `FeatureError.Unclear` | Several edges or faces meet at the point that you gave. Take a point in the middle of the one you mean |
 | `FeatureError.TooLarge` | The rounding, chamfer or wall does not fit on the faces around it, or the part is thin there. Make it smaller |
 | `FeatureError.BadEdge` | These edges cannot be worked on together. Do the inner edges first, use one radius per corner, and see [features.md](features.md#edges) |
