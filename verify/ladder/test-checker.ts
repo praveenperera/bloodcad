@@ -3,9 +3,9 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { check, readDelivery, type Fact, type Target } from "./facts.ts";
 import { gapBetween } from "./gap.ts";
-import { moved, sectionOf, sharpLength, solidOf, writeStl, type Triangles } from "./mesh.ts";
+import { corner, moved, readStl, sectionOf, sharpLength, solidOf, thinShare, writeStl, type Triangles } from "./mesh.ts";
 import { blocked, bodies, bounds, free, gap, line, overhang, points, section, tunnels, volume } from "./say.ts";
-import { place, shift, then, turn, type Vec } from "./vec.ts";
+import { add, place, scale, shift, sub, then, turn, type Vec } from "./vec.ts";
 
 const say = (ok: boolean, text: string) => { if (!ok) process.exitCode = 1; console.log(`${ok ? "ok  " : "FAIL"} checker: ${text}`); };
 const near = (a: number, b: number) => Math.abs(a - b) < 1e-9;
@@ -45,6 +45,21 @@ say(nested.bodies.length === 2 && near(nested.bodies[1].volume, 8), "a cube loos
 const cut = sectionOf(frame(), 2, 1);
 say(near(cut.area, 84) && cut.outlines === 1 && cut.holes === 1, "a cut through the frame has 84 mm² and one hole");
 say(near(sharpLength(box([0, 0, 0], [1, 2, 3]), 45), 24) && sharpLength(box([0, 0, 0], [1, 2, 3]), 91) === 0, "a box has 24 mm of edges, all at 90°");
+/** The same surface with a rim of slivers inside every triangle */
+function rimmed(mesh: Triangles): Triangles {
+  const out: Vec[] = [];
+  for (let i = 0; i < mesh.length / 9; i++) {
+    const p = [0, 1, 2].map((j) => corner(mesh, i, j)), middle = scale(add(add(p[0], p[1]), p[2]), 1 / 3);
+    const inner = p.map((q) => add(q, scale(sub(middle, q), 1e-4)));
+    out.push(...inner, ...[0, 1, 2].flatMap((j) => { const k = (j + 1) % 3; return [p[j], p[k], inner[k], p[j], inner[k], inner[j]]; }));
+  }
+  return Float64Array.from(out.flat());
+}
+writeStl(`${folder}rimmed.stl`, rimmed(box([0, 0, 0], [1, 2, 3])));
+const cutUp = solidOf(readStl(`${folder}rimmed.stl`));
+say(cutUp.openEdges === 0 && Math.abs(sharpLength(cutUp.triangles, 45) - 24) < 0.01 && sharpLength(cutUp.triangles, 91) === 0, "slivers along the edges of a box hide none of them");
+const thinOf = (height: number, limit: number) => thinShare(solidOf(box([0, 0, 0], [10, 10, height])), limit, 2000);
+say([0.0005, 0.01, 1.7].every((height) => thinOf(height, 1.8) > 0.7) && thinOf(1.9, 1.8) === 0 && thinOf(1.7, 1.6) === 0, "a sheet is thin at 0.0005, 0.01 and 1.7 mm, and not at 1.9 mm");
 
 // how far apart two meshes are
 const cube = solidOf(box([0, 0, 0], [2, 2, 2])).tree;

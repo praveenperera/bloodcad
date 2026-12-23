@@ -386,11 +386,12 @@ export function* surfacePoints(t: Triangles, count: number): Generator<{ point: 
 /** The share of the surface, from 0 to 1, with less than `limit` of material straight below it */
 export function thinShare(solid: Solid, limit: number, count: number): number {
   let thin = 0, asked = 0;
+  // the line starts just outside, so that a wall thinner than any step inward is still met
+  const lead = 1e-3;
   for (const { point, out } of surfacePoints(solid.triangles, count)) {
-    const from = sub(point, scale(out, 1e-3));
-    const first = solid.tree.stretches(from, sub(from, scale(out, limit)))[0];
+    const wall = solid.tree.stretches(add(point, scale(out, lead)), sub(point, scale(out, limit))).find((s) => s.depth > 0 && s.to > lead + 1e-6);
     asked++;
-    if (first.depth > 0 && first.to < limit - 2e-3) thin++;
+    if (wall && wall.to - lead < limit - 1e-3) thin++;
   }
   return thin / asked;
 }
@@ -418,15 +419,46 @@ export function bedArea(t: Triangles): number {
 
 /** The length of all edges where the surface bends by more than `degrees` */
 export function sharpLength(t: Triangles, degrees: number): number {
-  const limit = Math.cos((degrees * Math.PI) / 180), first = new Map<string, number>();
-  let sum = 0;
-  for (let i = 0; i < t.length / 9; i++) for (let j = 0; j < 3; j++) {
-    const a = corner(t, i, j), b = corner(t, i, (j + 1) % 3), other = first.get(`${b}|${a}`);
-    if (other === undefined) { first.set(`${a}|${b}`, i); continue; }
-    const n = facing(t, i), m = facing(t, other), size = length(n) * length(m), long = length(sub(b, a));
+  const limit = Math.cos((degrees * Math.PI) / 180), count = t.length / 9;
+  const sides = new Map<string, number>(), across = new Int32Array(count * 3).fill(-1);
+  const out: Vec[] = [], sliver: boolean[] = [];
+  for (let i = 0; i < count; i++) {
+    const p = [corner(t, i, 0), corner(t, i, 1), corner(t, i, 2)], n = facing(t, i);
     // a sliver has no direction worth trusting: its height is below what the file can hold
-    if (Math.min(length(n), length(m)) < 2e-4 * long) continue;
-    if (dot(n, m) < limit * size) sum += long;
+    sliver.push(length(n) < 2e-4 * Math.max(...p.map((q, j) => length(sub(p[(j + 1) % 3], q)))));
+    out.push(n);
+    for (let j = 0; j < 3; j++) {
+      const back = `${p[(j + 1) % 3]}|${p[j]}`, other = sides.get(back);
+      if (other === undefined) { sides.set(`${p[j]}|${p[(j + 1) % 3]}`, i * 3 + j); continue; }
+      sides.delete(back);
+      across[i * 3 + j] = other;
+      across[other] = i * 3 + j;
+    }
+  }
+  const bends = (i: number, k: number) => dot(out[i], out[k]) < limit * length(out[i]) * length(out[k]);
+  /** The first triangle with a direction, straight across the slivers beside a point of an edge */
+  const beyond = (side: number, point: Vec, along: Vec): number | undefined => {
+    for (let at = across[side], steps = 0; at >= 0 && steps < 1000; steps++) {
+      const i = Math.floor(at / 3), j = at % 3;
+      if (!sliver[i]) return i;
+      const behind = (corner: Vec) => dot(along, sub(corner, point)) < 0;
+      const last = (j + 2) % 3;
+      at = across[i * 3 + (behind(corner(t, i, last)) === behind(corner(t, i, j)) ? (j + 1) % 3 : last)];
+    }
+    return undefined;
+  };
+  let sum = 0;
+  for (let side = 0; side < across.length; side++) {
+    const i = Math.floor(side / 3), other = across[side];
+    if (sliver[i] || other < 0) continue;
+    const a = corner(t, i, side % 3), way = sub(corner(t, i, ((side % 3) + 1) % 3), a), long = length(way), next = Math.floor(other / 3);
+    if (!sliver[next]) { if (side < other && bends(i, next)) sum += long; continue; }
+    // the edge is met again from the far side of the slivers, so each side counts half
+    const pieces = Math.min(400, Math.ceil(long / 0.25));
+    for (let k = 0; k < pieces; k++) {
+      const far = beyond(side, add(a, scale(way, (k + 0.4837) / pieces)), way);
+      if (far !== undefined && bends(i, far)) sum += long / pieces / 2;
+    }
   }
   return sum;
 }
