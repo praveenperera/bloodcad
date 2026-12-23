@@ -1,7 +1,7 @@
 namespace starter
 
 /// A box with a lid that drops in
-@derive(Copy) struct Sizes { width: f64, depth: f64, height: f64, wall: f64, gap: f64 }
+@derive(Copy) struct Sizes { width: f64, depth: f64, height: f64, wall: f64, fit: kit.Fit }
 
 /// How deep the lid reaches into the box
 const LIP: f64 = 4.0
@@ -17,23 +17,25 @@ impl kit.Model for Sizes {
             depth: d.length("depth", .{ default: 40.0, min: 20.0, max: 125.0, about: "outside, from front to back" }),
             height: d.length("height", .{ default: 25.0, min: 10.0, max: 200.0, about: "outside, without the lid" }),
             wall: d.length("wall", .{ default: 2.0, min: 0.8, max: 5.0, about: "thickness of the walls, the floor and the lid" }),
-            gap: d.length("gap", .{ default: 0.2, min: 0.05, max: 1.0, about: "space between lid and box on every side" }),
+            fit: d.fit("fit", .{ default: .Sliding, about: "how tight the lid sits in the box" }),
         }
     }
 
-    fn build(s: Sizes) -> kit.Design fails { kit.Error, cad.ShapeError } {
+    fn build(s: Sizes, printer: kit.Printer) -> kit.Design fails { kit.Error, cad.ShapeError } {
         let (w, d, h, t) = (s.width, s.depth, s.height, s.wall)
+        // on every side, as the printer in use needs it
+        let gap = printer.gap(s.fit)
         let base = cad.cut(block(w, d, h, 0.0)?, block(w - 2.0 * t, d - 2.0 * t, h, t)?)?
         // the lip reaches a little into the plate, so that both become one body
-        let lip = block(w - 2.0 * (t + s.gap), d - 2.0 * (t + s.gap), LIP + t / 2.0, h - LIP)?
+        let lip = block(w - 2.0 * (t + gap), d - 2.0 * (t + gap), LIP + t / 2.0, h - LIP)?
         let lid = cad.union(block(w, d, t, h)?, lip)?
 
-        let design = kit.Design.new()
+        let design = kit.Design.new(printer)
         let base = design.part("base", base)?
         // modeled where it goes, and printed upside down
         let lid = design.part("lid", lid, .{ print: cad.Affine.turn_x(180.0) })?
         // the lid rests on the box, so the gap beside the lip shows after lifting it a little
-        design.clearance(base, lid, s.gap, .{ pull: cad.v3(0.0, 0.0, LIP / 2.0) })?
+        design.clearance(base, lid, s.fit, .{ pull: cad.v3(0.0, 0.0, LIP / 2.0) })?
         design
     }
 }

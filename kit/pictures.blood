@@ -1,0 +1,68 @@
+namespace kit
+
+/// What one picture shows
+@derive(Copy) enum Scene {
+    /// The finished object
+    Assembled
+    /// A plate, counting from 0
+    Plate(u64)
+    /// One part the way it prints, by its place in `Made.pieces`
+    Single(u64)
+}
+
+/// Draws a model that passed, as PNG files: the finished object, every plate on its bed, and every part
+fn pictures(m: Made, project: print.Project) -> Vec<print.File> needs { std.tasks.Tasks } fails { Error } {
+    let scenes: Vec<Scene> = [.Assembled]
+    for i in 0..project.plates().len() { scenes.push(.Plate(i)) }
+    for i in 0..m.pieces.len() { scenes.push(.Single(i)) }
+    // drawing takes longer than all checks, and no picture needs another one
+    let drawn = std.tasks.par_map(scenes, { s => try s.draw(m, project) })
+    let out: Vec<print.File> = []
+    for d in move drawn {
+        let (path, bytes) = d?
+        out.push(print.File.new(path, bytes) catch { print.Error { kind, subject, reason } => fail from_print(print.Error { kind, subject, reason }) })
+    }
+    out
+}
+
+fn Scene.draw(s: Scene, m: Made, project: print.Project) -> (str, Vec<u8>) fails { Error } {
+    let (name, sheet) = match s {
+        .Assembled => {
+            let parts: Vec<view.Part> = []
+            for l in m.pieces { parts.push(l.piece.drawn(l.piece.placed, cad.Affine.identity())?) }
+            ("assembled", view.Sheet.new("${project.id()}, assembled", parts))
+        }
+        .Plate(i) => {
+            let parts: Vec<view.Part> = []
+            for l in m.pieces { if l.spot.plate == i + 1 { parts.push(l.piece.on_bed(l.spot.map())?) } }
+            let size = m.printer.bed().size()
+            let views: Vec<view.View> = [.Top, .Corner]
+            ("plate-${i + 1}", view.Sheet.new("${project.id()}, plate ${i + 1} of ${project.plates().len()}", parts).with_views(views).on_bed(view.Bed.new(size.x, size.y)))
+        }
+        .Single(i) => {
+            let p = m.pieces[i].piece
+            ("parts/${p.id}", view.Sheet.new("${p.id}, the way it prints", [p.on_bed(cad.Affine.identity())?]))
+        }
+    }
+    let drawing = sheet.draw() catch { e => fail problem(.NoShape, project.id(), "its picture cannot be drawn: view.$e") }
+    ("pictures/$name.png", drawing.picture.to_png())
+}
+
+/// The check counts the angle from level, and a picture counts it from upright
+const HANGING: f64 = 90.0 - OVERHANG_DEGREES
+
+/// The part the way it prints, with the overhangs that the check counts
+///
+/// It is drawn without the relief of its first layer. The step is too small to see, and as an edge that faces down it
+/// would look like an overhang
+fn Piece.on_bed(p: Piece, by: cad.Affine) -> view.Part fails { Error } {
+    let part = p.drawn(p.whole, by)?
+    part.with_overhangs(HANGING)
+}
+
+fn Piece.drawn(p: Piece, s: cad.Solid, by: cad.Affine) -> view.Part fails { Error } {
+    let points = [view.at(q.x, q.y, q.z) for q in [by.point(p) for p in s.points()]]
+    try { view.Part.new(p.id, view.Mesh.from_triangles(points, s.corners())?)? } catch {
+        e => fail problem(.NoShape, p.id, "its picture cannot be drawn: view.$e")
+    }
+}

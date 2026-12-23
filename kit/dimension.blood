@@ -8,6 +8,8 @@ pub struct Angle { pub default: f64, pub min: f64, pub max: f64, pub about: str 
 pub struct Count { pub default: u64, pub min: u64, pub max: u64, pub about: str }
 /// A choice between on and off
 pub struct Switch { pub default: bool, pub about: str }
+/// How tight two parts sit, which a user may choose
+pub struct FitChoice { pub default: Fit, pub about: str }
 
 @derive(Copy, Eq) enum Unit { Millimeters, Degrees }
 
@@ -16,10 +18,11 @@ pub struct Switch { pub default: bool, pub about: str }
     Number { unit: Unit, default: f64, min: f64, max: f64 }
     Whole { default: u64, min: u64, max: u64 }
     OnOff { default: bool }
+    Fits { default: Fit }
 }
 
 /// The value of a dimension, checked against its range
-@derive(Copy, Eq) enum Value { Number(f64), Whole(u64), OnOff(bool) }
+@derive(Copy, Eq) enum Value { Number(f64), Whole(u64), OnOff(bool), Fits(Fit) }
 
 /// A dimension as the model declares it
 @derive(Eq) struct Spec { name: str, range: Range, about: str }
@@ -49,6 +52,11 @@ pub fn Dimensions.switch(mut d: Dimensions, name: str, s: Switch) -> bool {
     d.declare(name, .OnOff { default: s.default }, s.about)
     if d.values.lookup(name) is .Some(.OnOff(on)) { on } else { s.default }
 }
+/// Declares a class of fit and gives it. The printer turns it into a gap
+pub fn Dimensions.fit(mut d: Dimensions, name: str, f: FitChoice) -> Fit {
+    d.declare(name, .Fits { default: f.default }, f.about)
+    if d.values.lookup(name) is .Some(.Fits(fit)) { fit } else { f.default }
+}
 fn Dimensions.number(mut d: Dimensions, name: str, unit: Unit, default: f64, min: f64, max: f64, about: str) -> f64 {
     d.declare(name, .Number { unit, default, min, max }, about)
     if d.values.lookup(name) is .Some(.Number(x)) { x } else { default }
@@ -72,6 +80,7 @@ fn Declared.of<M: Model>() -> Declared fails { Error } {
             .Number { default, min, max, .. } => min >= -cad.REACH && max <= cad.REACH && min <= default && default <= max
             .Whole { default, min, max } => min <= default && default <= max
             .OnOff { .. } => true
+            .Fits { default } => !(default is .Gap(_))
         }
         if !good { fail problem(.BadModel, s.name, "the model gives it a default outside of its range, ${s.range.text()}") }
     }
@@ -100,6 +109,7 @@ fn Range.default(r: Range) -> Value {
         .Number { default, .. } => .Number(default)
         .Whole { default, .. } => .Whole(default)
         .OnOff { default } => .OnOff(default)
+        .Fits { default } => .Fits(default)
     }
 }
 fn Range.unit(r: Range) -> str {
@@ -108,6 +118,7 @@ fn Range.unit(r: Range) -> str {
         .Number { unit: .Degrees, .. } => "degrees"
         .Whole { .. } => "count"
         .OnOff { .. } => "switch"
+        .Fits { .. } => "fit"
     }
 }
 fn Range.text(r: Range) -> str {
@@ -115,6 +126,7 @@ fn Range.text(r: Range) -> str {
         .Number { min, max, .. } => "from ${plain(min)} to ${plain(max)} ${r.unit()}"
         .Whole { min, max, .. } => "a whole number from $min to $max"
         .OnOff { .. } => "on or off"
+        .Fits { .. } => "press, snug, sliding or loose"
     }
 }
 fn Range.show(r: Range, v: Value) -> str {
@@ -122,6 +134,7 @@ fn Range.show(r: Range, v: Value) -> str {
         .Number(x) => "${plain(x)} ${r.unit()}"
         .Whole(n) => "$n"
         .OnOff(on) => if on { "on" } else { "off" }
+        .Fits(fit) => fit.name()
     }
 }
 
@@ -166,6 +179,10 @@ fn Spec.parse(s: Spec, text: str) -> Value fails { Error } {
             if word == "on" || word == "true" { return .OnOff(true) }
             if word == "off" || word == "false" { return .OnOff(false) }
             fail problem(.WrongValue, s.name, "$told is not a switch, which is on or off")
+        }
+        .Fits { .. } => {
+            let .Some(fit) = fit_named(text.trim()) else { fail problem(.WrongValue, s.name, "$told is not a fit, which is ${s.range.text()}") }
+            .Fits(fit)
         }
     }
 }

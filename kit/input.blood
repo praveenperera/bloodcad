@@ -7,7 +7,7 @@ enum Command {
     Export { folder: str, values: Source }
 }
 /// Where the values come from. The command line wins over the file
-struct Source { file: Option<str>, only: Option<str>, given: Vec<Given> }
+struct Source { file: Option<str>, only: Option<str>, printer: Option<str>, given: Vec<Given> }
 /// A value as somebody wrote it
 struct Given { name: str, text: str }
 
@@ -15,24 +15,24 @@ struct Given { name: str, text: str }
 struct Choice { variant: Option<str>, values: Map<str, Value> }
 
 fn usage(id: str) -> str {
-    "usage: $id list [--json]\n       $id check [NAME=VALUE ...] [--file VALUES.json] [--variant NAME] [--json]\n       $id export --out FOLDER [NAME=VALUE ...] [--file VALUES.json] [--variant NAME] [--json]"
+    "usage: $id list [--json]\n       $id check [NAME=VALUE ...] [--printer PRINTER.json] [--file VALUES.json] [--variant NAME] [--json]\n       $id export --out FOLDER [NAME=VALUE ...] [--printer PRINTER.json] [--file VALUES.json] [--variant NAME] [--json]"
 }
 
 fn Command.parse(args: [str]) -> Command fails { Error } {
     if args.is_empty() { fail problem(.Usage, "command", "say `list`, `check` or `export`") }
-    let source = Source { file: .None, only: .None, given: [] }
+    let source = Source { file: .None, only: .None, printer: .None, given: [] }
     let folder: Option<str> = .None
     let i: u64 = 1
     while i < args.len() {
         let arg = args[i]
         i += 1
         if arg == "--json" { continue }
-        if arg == "--out" || arg == "--file" || arg == "--variant" {
+        if arg == "--out" || arg == "--file" || arg == "--variant" || arg == "--printer" {
             if i == args.len() || args[i].starts_with("--") { fail problem(.Usage, arg, "it needs a value after it") }
-            let before = if arg == "--out" { folder.clone() } else if arg == "--file" { source.file.clone() } else { source.only.clone() }
+            let before = if arg == "--out" { folder.clone() } else if arg == "--file" { source.file.clone() } else if arg == "--printer" { source.printer.clone() } else { source.only.clone() }
             if before.is_some() { fail problem(.Usage, arg, "it is there twice") }
             let value: Option<str> = .Some(args[i].clone())
-            if arg == "--out" { folder = value } else if arg == "--file" { source.file = value } else { source.only = value }
+            if arg == "--out" { folder = value } else if arg == "--file" { source.file = value } else if arg == "--printer" { source.printer = value } else { source.only = value }
             i += 1
             continue
         }
@@ -61,17 +61,24 @@ struct Sheet { all: Vec<Given>, variants: Vec<(str, Vec<Given>)> }
 /// What a run without a file has
 const NO_SHEET: Sheet = Sheet { all: [], variants: [] }
 
-fn Sheet.read(path: str) -> Sheet needs { std.sys.Fs } fails { Error } {
-    let bytes = try {
+/// The bytes of a file that a user wrote, which is never large
+fn read_small(path: str) -> Vec<u8> needs { std.sys.Fs } fails { Error } {
+    try {
         if std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))?.len > MAX_VALUES_BYTES { fail problem(.BadFile, path, "it has more than $MAX_VALUES_BYTES bytes") }
         std.sys.Fs.read(path)?
     } catch {
         std.sys.IoError { kind, .. } => fail problem(.BadFile, path, if kind == .NotFound { "it does not exist" } else { "the system could not read it" })
         _ => ?
     }
-    let root = std.json.Value.parse_bytes(bytes) catch {
+}
+fn json(path: str, bytes: [u8]) -> std.json.Value fails { Error } {
+    std.json.Value.parse_bytes(bytes) catch {
         std.json.Bad { at, field, expected, found } => fail problem(.BadFile, path, "it is not JSON: ${std.json.Bad { at, field, expected, found }.format_in(bytes)}")
     }
+}
+
+fn Sheet.read(path: str) -> Sheet needs { std.sys.Fs } fails { Error } {
+    let root = json(path, read_small(path)?)?
     let sheet = Sheet { all: [], variants: [] }
     for (key, value) in fields(path, "the file", root)? {
         if key == "dimensions" {

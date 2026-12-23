@@ -44,8 +44,8 @@ pub const MAX_DISTANCE: f64 = 100_000.0
 ///
 /// Every edge joins exactly two triangles that agree on which side is out, no triangle is flat, and the
 /// triangles go counterclockwise seen from outside. Positions have single precision, as in STL files and
-/// slicers, so a file holds exactly the mesh that was checked. Surfaces that cross each other are not looked
-/// for, and a cavity is only tested at one of its points
+/// slicers, so a file holds exactly the mesh that was checked. Neighbors that fold onto each other are refused.
+/// Other surfaces that cross or touch are not looked for, and a cavity is only tested at one of its points
 pub struct Mesh { priv points: Vec<Point>, priv triangles: Vec<[u32; 3]> }
 
 /// Checks triangles, which name their corners by places in `points`
@@ -151,6 +151,9 @@ priv fn shells(m: Mesh) -> Vec<u64> fails { Error } {
         let a = sides[i].triangle_way
         let b = sides[i + 1].triangle_way
         if a & 1 == b & 1 { fail problem(.BadMesh, "mesh", "the triangles at $where disagree on which side is out") }
+        if are_folded(m, m.triangles[a >> 1], m.triangles[b >> 1]) {
+            fail problem(.BadMesh, "mesh", "the triangles at $where lie folded onto each other. A wall, a gap or an edge is too thin there")
+        }
         let first = root(mut shell, a >> 1)
         let second = root(mut shell, b >> 1)
         shell[std.num.max(first, second)] = std.num.min(first, second)
@@ -159,6 +162,31 @@ priv fn shells(m: Mesh) -> Vec<u64> fails { Error } {
     for t in 0..shell.len() { shell[t] = root(mut shell, t) }
     shell
 }
+
+/// How close two triangles lie that count as folded, in millimeters. `cad` has the same rule for its files
+const FOLD: f64 = 2e-5
+
+/// Whether two triangles with an edge in common face opposite ways and lie on each other
+///
+/// Rounding can close a thin wedge like this. Slicers then lose the surface or fill the wrong side
+priv fn are_folded(m: Mesh, a: [u32; 3], b: [u32; 3]) -> bool {
+    let (up, down) = (normal(m, a), normal(m, b))
+    if dot(up, down) >= 0.0 { return false }
+    let far: f64 = 0.0
+    for t in [a, b] { for i in 0..3u64 {
+        let p = corner(m, t, i)
+        far = far.max(p.x.abs()).max(p.y.abs()).max(p.z.abs())
+    } }
+    // far from the origin, the step between two single precision numbers is larger than `FOLD`
+    let limit = FOLD.max(far / 8_388_608.0)
+    // the larger triangle gives the more reliable plane
+    let (n, on, other) = if dot(up, up) >= dot(down, down) { (up, a, b) } else { (down, b, a) }
+    for i in 0..3u64 {
+        if dot(minus(corner(m, other, i), corner(m, on, 0)), n).abs() > limit * dot(n, n).sqrt() { return false }
+    }
+    true
+}
+
 priv fn root(mut parent: Vec<u64>, of: u64) -> u64 {
     let at = of
     while parent[at] != at {
