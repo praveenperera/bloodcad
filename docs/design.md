@@ -16,7 +16,7 @@ starts with the area's name or with a name from its row.
 | Solids: making and changing them | `sweep*` `edge*` `shell*` `draft*` `offset*` `thread*` `hull*` `pattern*` `feature*` |
 | Topology: selecting, measuring, repairing | `select*` `measure*` `fit*` `printing*` `repair*` `color*` |
 | Files | `stl*` `obj*` `dxf*` `import*`, and all of `files/` |
-| Text and outlines of faces | `text*` `font*` `projection*` |
+| Text, outlines of faces, detail on surfaces | `text*` `font*` `projection*` `detail*` |
 | Implicit: fields, lattices, voxels | `implicit*` `lattice*` `voxel*` |
 | Mechanisms | `placement*` `assembly*` `mate*` `gear*` `motion*` `joint*` |
 
@@ -61,6 +61,7 @@ cannot fail. Every step that takes numbers into a shape checks them, once:
 | `Drawing` | At least one profile. Profiles neither cross nor touch | `Loop.drawing`, `Drawing.from_loops`, its Booleans and offsets |
 | `Sheet` | A drawing on a plane | `Drawing.on`, `Wire.sheet`, `Solid.sheet` |
 | `Wire` | At least one curve in space, each starting where the last one ends | `Wire.lines`, `Path.on` and others |
+| `Skin` | A place on a flat, cylindrical or conical face | `Solid.skin_at` |
 | `Mesh` | Finite points, and every corner has a point. It may be open or empty | `Mesh.new`, `Mesh.from_places` |
 | `Solid` | Closed, within 1 km of the origin, every surface facing the right way, a volume above zero | `Mesh.to_solid`, sweeps, Booleans, `Solid.moved` |
 | `ChosenEdges`, `ChosenFaces` | At least one, and bound to one solid | `Solid.choose_edges`, `Solid.choose_faces` |

@@ -151,6 +151,7 @@ To read 3MF or SVG files, add `bloodcad/files` in the same way and run
 | `docs/mechanisms.md` | Assemblies, mates, gears and motion, with an example |
 | `docs/joints.md` | Hinges, snap fits, latches and pockets for bought parts, and how they print |
 | `docs/text.md` | Labels: sizes, fonts and what is refused |
+| `docs/surface-detail.md` | Text and drawings on curved faces |
 | `docs/kernel.md` | How far to trust the kernel: evidence, limits and speed |
 | `docs/inspect.md` | How to select, measure, check, repair and color a part |
 | `docs/orcaslicer.md` | What stays when you change a part you already set up in OrcaSlicer |
@@ -170,6 +171,8 @@ To read 3MF or SVG files, add `bloodcad/files` in the same way and run
 - Boxes, cylinders, cones, spheres, rings and ellipsoids
 - Raised and engraved text from TTF and OTF fonts, with kerning, several lines
   and alignment
+- Text and other drawings wrapped around cylinders and cones, with true lengths
+  and depth, or projected onto balls and free shapes
 - Union, cut and intersection, also with faces that lie on each other
 - Move, turn, mirror, scale and stretch
 - Faces that keep their number and exact surface through all of the above

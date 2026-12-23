@@ -349,15 +349,12 @@ pub fn TextOutline.centered(t: TextOutline, at: V2 = V2 { x: 0.0, y: 0.0 }) -> T
 /// The result is one solid with a surface for each area, ready for `union` with a part or `cut` from
 /// one. To label another face, move it there with `Affine.onto`. Let the letters reach into the part a
 /// little, and out of the face for `cut`
+///
+/// Every area has its own faces, one area after the other: `START_FACE`, `END_FACE` and one wall for
+/// each side
 pub fn TextOutline.extrude(t: TextOutline, height: f64) -> Solid fails { ShapeError } {
     let parts: Vec<Solid> = []
-    let triangles: u64 = 0
-    for p in t.profiles {
-        let part = cad.extrude(p, height)?
-        triangles += part.triangle_count()
-        if triangles > MOST_TRIANGLES { fail .TooFine }
-        parts.push(part)
-    }
+    for p in t.profiles { parts.push(cad.extrude(p, height)?) }
     // the areas keep apart from each other, so their walls do too
-    sketch_gather(parts)
+    Solid.side_by_side(parts)?
 }

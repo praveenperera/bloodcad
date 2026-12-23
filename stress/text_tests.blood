@@ -65,3 +65,42 @@ test "letters of 1 to 400 mm on tilted faces give clean meshes" {
         assert made == 21
     }
 }
+
+/// Raises and engraves a text around a part, in its middle, and returns how many clean files came out
+fn text_around(part: cad.Solid, at: cad.V3, up: cad.Direction, font: cad.Font, letters: str, size: f64) -> u64
+fails { cad.FontError, cad.TextError, cad.DetailError, cad.ShapeError, cad.StlError, check.StlError } {
+    let on = part.skin_at(at, up)?
+    let made: u64 = 0
+    for bend in [on.bend(), .None] {
+        let drawn = font.draw(letters, .{ size, align: .Center, bend })?
+        for s in [part.raised(drawn.profiles(), on, 0.6)?, part.engraved(drawn.profiles(), on, 0.6)?] {
+            if s.shell_count() == 1 && is_text_printable(s)? { made += 1 }
+        }
+    }
+    made
+}
+
+/// Whether every text around a shape from radius `low` to `high`, and in a hole of that shape, gives clean files
+fn all_text_around(low: f64, high: f64, tall: f64, texts: [(str, f64)]) -> bool
+needs { std.sys.Fs } fails { std.sys.IoError, cad.FontError, cad.TextError, cad.DetailError, cad.ShapeError, cad.StlError, check.StlError } {
+    let font = read_font("Inter-Bold-subset.ttf")?
+    let core = if low == high { cad.cylinder(low, tall)? } else { cad.cone(low, high, tall)? }
+    let place = cad.v3(0.0, -0.5 * (low + high), 0.5 * tall)
+    let good = true
+    for (part, up) in [(core.clone(), cad.Z_AXIS), (cad.cut(cad.cylinder(low + 5.0, tall)?, core)?, cad.Z_AXIS.reversed())] {
+        for (letters, size) in texts { if text_around(part, place, up, font, letters, size)? != 4 { good = false } }
+    }
+    good
+}
+
+test "text around a cone gives clean meshes" {
+    provide { std.sys.Host } { assert all_text_around(20.0, 19.0, 16.0, [("éo%", 3.0)])? }
+}
+
+test "text around a steep cone gives clean meshes" {
+    provide { std.sys.Host } { assert all_text_around(30.0, 10.0, 60.0, [("éo%", 4.0)])? }
+}
+
+test "text around a cylinder gives clean meshes" {
+    provide { std.sys.Host } { assert all_text_around(26.0, 26.0, 16.0, [("8SB", 9.0)])? }
+}

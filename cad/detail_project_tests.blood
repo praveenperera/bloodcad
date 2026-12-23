@@ -1,0 +1,86 @@
+namespace cad
+
+test "a drawing on a ball moves the surface along one direction by an exact volume" {
+    let ball = sphere(12.0)?
+    let plane = Plane.named(.Xy, 20.0)?
+    let ring = [Profile.with_holes(Loop.circle(4.0)?, [Loop.circle(2.0)?])?]
+    let area = ring[0].area()
+    let up = ball.raised_along(ring, plane, 0.8)?
+    let down = ball.engraved_along(ring, plane, 0.8)?
+    // the facets of a circle of 4 mm cut off up to 0.01 mm of it, and the floor is the surface itself
+    let facets = ring[0].region(Tolerance.standard())?
+    let cut_area = polygon_area(facets.loops[0]) + polygon_area(facets.loops[1])
+    assert near(cut_area, area, 0.3)
+    assert near(up.solid.volume() - ball.volume(), cut_area * 0.8, 1e-4)
+    assert near(ball.volume() - down.solid.volume(), cut_area * 0.8, 1e-4)
+    // at 4 mm from the top of a ball of 12 the surface leans by asin(4 / 12). Its facets span 8 degrees at most
+    let cosine = (1.0f64 - 1.0 / 9.0).sqrt()
+    assert near(up.solid.bounds().high.z, 0.8 + (140.0f64).sqrt(), 0.02) && near(down.solid.bounds().high.z, 12.0, 1e-9)
+    for p in [up, down] {
+        assert p.longest_stretch > 1.0 && near(p.longest_stretch, 1.0 / cosine, 0.05) && near(p.least_depth * p.longest_stretch, 0.8, 1e-12)
+        assert sound(p.solid) && !p.solid.is_tangled() && p.solid.shell_count() == 1
+    }
+}
+
+fn detail_project_error(s: Solid, drawing: Profile, depth: f64, raises: bool, wall: Option<f64> = .None, most: f64 = MOST_STRETCH) -> Option<DetailError>
+fails { DetailError, ShapeError } {
+    let plane = Plane.named(.Xy, 30.0)?
+    try {
+        if raises { s.raised_along([drawing.clone()], plane, depth, most)? } else { s.engraved_along([drawing.clone()], plane, depth, wall, most)? }
+        .None
+    } catch {
+        DetailError.OffFace => .Some(.OffFace)
+        DetailError.TooSteep => .Some(.TooSteep)
+        DetailError.ThroughWall => .Some(.ThroughWall)
+        DetailError.BadDepth => .Some(.BadDepth)
+        _ => ?
+    }
+}
+
+test "a projection that stretches too much or misses the part is refused" {
+    let ball = sphere(12.0)?
+    assert detail_project_error(ball, detail_block(8.0, 4.0)?, 0.5, true)? is .None
+    // the corners lie 9.2 from the middle, where the surface leans by 50 degrees
+    assert detail_project_error(ball, detail_block(16.0, 9.0)?, 0.5, true)? == .Some(DetailError.TooSteep)
+    assert detail_project_error(ball, detail_block(16.0, 9.0)?, 0.5, true, .None, 2.0)? is .None
+    for raises in [true, false] {
+        assert detail_project_error(ball, detail_block(30.0, 4.0)?, 0.5, raises, .None, 100.0)? == .Some(DetailError.OffFace)
+        assert detail_project_error(ball, detail_block(2.0, 4.0)?.moved(Affine2.shift(20.0, 0.0))?, 0.5, raises)? == .Some(DetailError.OffFace)
+        assert detail_project_error(ball, detail_block(2.0, 4.0)?, std.f64.NAN, raises)? == .Some(DetailError.BadDepth)
+    }
+    // a step of 1 mm below the drawing, and a wall of 2 mm
+    let step = union(box(20.0, 20.0, 5.0)?, box(10.0, 20.0, 6.0)?)?
+    let shift = Affine2.shift(10.0, 10.0)
+    assert detail_project_error(step, detail_block(4.0, 4.0)?.moved(shift)?, 0.5, true)? == .Some(DetailError.OffFace)
+    let plate = box(20.0, 20.0, 2.0)?
+    assert detail_project_error(plate, detail_block(4.0, 4.0)?.moved(shift)?, 2.0, false, .Some(2.0))? == .Some(DetailError.ThroughWall)
+    assert detail_project_error(plate, detail_block(4.0, 4.0)?.moved(shift)?, 2.5, false)? == .Some(DetailError.OffFace)
+    assert detail_project_error(plate, detail_block(4.0, 4.0)?.moved(shift)?, 1.5, false, .Some(2.0))? is .None
+}
+
+test "a projection onto a thin shell leaves the inside alone" {
+    let shell = cut(sphere(12.0)?, sphere(11.0)?)?
+    let block = [detail_block(8.0, 4.0)?]
+    let plane = Plane.named(.Right, 20.0)?
+    let up = shell.raised_along(block, plane, 1.5)?
+    let down = shell.engraved_along(block, plane, 0.6, .Some(1.0))?
+    assert up.solid.volume() - shell.volume() - 48.0 <= 1e-4
+    assert up.solid.volume() - shell.volume() - 48.0 >= -1e-4
+    assert shell.volume() - down.solid.volume() - 19.2 <= 1e-4
+    assert shell.volume() - down.solid.volume() - 19.2 >= -1e-4
+    // two surfaces: the outside and the cavity
+    assert up.solid.shell_count() == 2 && down.solid.shell_count() == 2
+    let .Some(.Sphere { center, radius, hollow }) = up.solid.surface(END_FACE.behind(shell)) else { fail ShapeError.Nothing }
+    assert center.minus(plane.normal().vector().times(1.5)).len() < 1e-9 && radius == 12.0 && !hollow
+}
+
+test "a projection onto a cone and a flat face works as well" {
+    let part = cone(20.0, 5.0, 10.0)?
+    let plane = Plane.named(.Xy, 30.0)?
+    // on the slope, which leans by atan(10 / 15)
+    let block = [detail_block(3.0, 3.0)?.moved(Affine2.shift(12.0, 0.0))?]
+    let s = part.raised_along(block, plane, 1.0)?
+    assert near(s.solid.volume() - part.volume(), 9.0, 1e-5) && near(s.longest_stretch, (1.0f64 + 4.0 / 9.0).sqrt(), 0.01)
+    let flat = part.engraved_along([detail_block(3.0, 3.0)?], plane, 1.0)?
+    assert near(part.volume() - flat.solid.volume(), 9.0, 1e-9) && near(flat.longest_stretch, 1.0, 1e-12)
+}

@@ -1,0 +1,119 @@
+namespace cad
+
+// surface detail is built as a tool that reaches a little into the part or out of it, and a Boolean
+// joins the two. Face numbers then prove that no piece of the tool hangs in the air or breaks through
+
+/// Why a detail cannot go on a surface
+@derive(Copy, Eq, std.Show) pub enum DetailError {
+    /// No surface within 0.1 mm of the place, or an edge between two faces
+    NoFace
+    /// A sphere, a torus or a face without a known surface, which no flat drawing can wrap without
+    /// stretching. `Solid.raised_along` and `Solid.engraved_along` project onto these
+    CannotUnroll
+    /// An upright direction that points straight out of the surface
+    NoDirection
+    /// A height or depth of 0.00002 mm or less, or one that is not a number
+    BadDepth
+    /// The drawing goes all the way around the part, or around the tip of a cone
+    OverlapsItself
+    /// The detail reaches the axis of the part, where all lines meet
+    TooDeep
+    /// A cut as deep as the wall that the caller named, or deeper
+    ThroughWall
+    /// Part of the drawing lies beyond the edge of the part, over a hole or a step, or the cut comes out
+    /// on the other side
+    OffFace
+    /// The part has more material over the place, which the cut would hit
+    Blocked
+    /// The surface leans so much that the drawing would stretch more than allowed
+    TooSteep
+    /// Two areas of the drawing that overlap, or come so close to each other that they meet when they bend
+    AreasMeet
+    /// Curves that need too many facets, or points too close to each other to cut between them
+    TooFine
+}
+
+/// How far tools reach beyond the surface, on top of what the facets need, in mm
+const DETAIL_REACH: f64 = 0.01
+
+/// A solid that adds or removes material at the surface, for several drawings at once
+///
+/// `lows` and `highs` are the faces on the side of the material and on the outside
+struct DetailTool { solid: Solid, lows: Vec<FaceNumber>, highs: Vec<FaceNumber> }
+
+/// Puts solids next to each other that neither touch nor overlap. Their faces follow each other
+fn Solid.side_by_side(parts: [Solid]) -> Solid fails { ShapeError } {
+    let points: Vec<V3> = []
+    let corners: Vec<u64> = []
+    let pair: Vec<u64> = []
+    let of: Vec<FaceNumber> = []
+    let surfaces: Vec<Surface> = []
+    for p in parts {
+        let (first_point, first_side, first_face) = (points.len(), corners.len(), surfaces.len())
+        for at in p.points { points.push(at) }
+        for c in p.corners { corners.push(first_point + c) }
+        for h in p.pair { pair.push(first_side + h) }
+        for f in p.faces.of { of.push(FaceNumber { index: first_face + f.index }) }
+        for s in p.faces.surfaces { surfaces.push(s) }
+        if corners.len() / 3 > MOST_TRIANGLES { fail .TooFine }
+    }
+    Solid.from_sides(points, corners, pair, .Some(Faces { of, surfaces }))
+}
+
+/// Joins the tools of several drawings. Each starts with its low and its high face
+fn DetailTool.of(parts: [Solid]) -> DetailTool fails { DetailError, ShapeError } {
+    if parts.is_empty() { fail ShapeError.Nothing }
+    let lows: Vec<FaceNumber> = []
+    let highs: Vec<FaceNumber> = []
+    let first: u64 = 0
+    for p in parts {
+        lows.push(FaceNumber { index: first + START_FACE.index })
+        highs.push(FaceNumber { index: first + END_FACE.index })
+        first += p.face_count()
+    }
+    let solid = Solid.side_by_side(parts)?
+    // areas of one call may still lie on top of each other, or one inside of another
+    if solid.is_tangled() || !solid.has_outside_out() { fail .AreasMeet }
+    DetailTool { solid, lows, highs }
+}
+
+/// The area of some faces together
+fn Solid.area_of_faces(s: Solid, wanted: [FaceNumber]) -> f64 {
+    let is_wanted = Vec.filled(s.face_count(), false)
+    for f in wanted { is_wanted[f.index] = true }
+    let sum: f64 = 0.0
+    for t in 0..s.triangle_count() { if is_wanted[s.faces.of[t].index] { sum += s.normal(t).len() / 2.0 } }
+    sum
+}
+
+/// The numbers that faces of the second solid have in the result of a Boolean
+fn faces_behind(faces: [FaceNumber], first: Solid) -> Vec<FaceNumber> {
+    let out: Vec<FaceNumber> = []
+    for f in faces { out.push(f.behind(first)) }
+    out
+}
+
+/// The least area that counts as a piece of a face and not as rounding, in mm2
+const DETAIL_SPOT: f64 = 1e-6
+
+/// Adds the tool to a part. Its low faces have to end up inside the material, or something hangs in the air
+fn DetailTool.raise(tool: DetailTool, part: Solid) -> Solid fails { DetailError, ShapeError } {
+    let all = union(part, tool.solid)?
+    if all.area_of_faces(faces_behind(tool.lows, part)) > DETAIL_SPOT { fail .OffFace }
+    all
+}
+
+/// Takes the tool out of a part. Its low faces have to end up whole as the floor, and its high ones in the air
+fn DetailTool.engrave(tool: DetailTool, part: Solid) -> Solid fails { DetailError, ShapeError } {
+    let left = cut(part, tool.solid)?
+    if left.area_of_faces(faces_behind(tool.highs, part)) > DETAIL_SPOT { fail .Blocked }
+    let floor = tool.solid.area_of_faces(tool.lows)
+    if left.area_of_faces(faces_behind(tool.lows, part)) < floor * (1.0 - 1e-6) - DETAIL_SPOT { fail .OffFace }
+    left
+}
+
+/// Refuses a depth that is no depth, or as deep as the wall
+fn check_detail_depth(depth: f64, wall: Option<f64>) fails { DetailError } {
+    if !(depth > SPECK && depth <= REACH) { fail .BadDepth }
+    if wall is .Some(w) && !(depth < w - SPECK) { fail .ThroughWall }
+}

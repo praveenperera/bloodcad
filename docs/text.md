@@ -15,6 +15,8 @@ let engraved = cad.cut(plate, tool)?
 [examples/label](../examples/label) is a whole program. It makes a raised and an
 engraved sign, and refuses letters that a nozzle of 0.4 mm cannot draw.
 
+For a name around a knob or in a hole, see [surface-detail.md](surface-detail.md).
+
 ## Sizes
 
 `size` is the size of the font in mm, as in brepjs, and not the height of a
