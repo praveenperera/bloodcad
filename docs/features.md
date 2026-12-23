@@ -203,6 +203,9 @@ nowhere thinner.
   `.Open`, `.Closed`, or cut flat to stand on: `.OpenGround` and `.ClosedGround`.
   A closed end adds one turn that is joined to the next one, because printed coils
   that only touch would do so anyway
+- `shape` makes it a `.Cone` or a `.Barrel`, with the diameter at the top or halfway up.
+  Turns of a cone may go into each other if its ends are open. A flat strip wound like that
+  is a volute spring
 - `gap` keeps the coils of the other two apart. An extension spring hangs from a
   `SpringHook` at each end, or `.None`, and a torsion spring has a straight leg
   there
@@ -213,21 +216,25 @@ Refused: coils that touch, with the pitch that works (`CoilsTouch`), a coil or
 hook that is too narrow for its wire (`TightBend`), and flat wire as high as its coil
 is around (`TooLarge`).
 
-`Wire.along` winds everything else, such as a spring whose width and climb change. It follows a function
-of any number, here of the turns, within the tolerance:
+`Wire.along` winds everything else. It follows a function of any number, here of the angle, within the tolerance:
 
 ```blood
-/// A spring of four turns that lies flat when it is pushed down, as every coil fits into the one below
-fn cone_spring() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
-    // each turn climbs by 5 mm and is 2.5 mm closer to the axis
-    let way = cad.Wire.along(0.0, 4.0, { turn =>
-        let (s, c) = cad.sin_cos_degrees(360.0 * turn)
-        let radius = 16.0 - 2.5 * turn
-        cad.v3(radius * c, radius * s, 5.0 * turn)
+/// A spring of 20 mm that lies flat when it is pushed down, as every turn fits into the one below
+fn cone_spring() -> cad.Solid fails { cad.FeatureError } {
+    let wire = cad.SpringWire.Flat { width: 2.0, height: 2.0 }
+    // four turns from 32 to 12 mm, so each one is 2.5 mm further in than the last
+    let s = cad.compression_spring(.{ wire, coil: 32.0, shape: .Cone { top: 12.0 }, turns: 4.0, rise: .Length(20.0), ends: .OpenGround })?
+    s.solid()?
+}
+
+/// A springy washer for a shaft of 20 mm, with three waves of 3 mm
+fn wave_washer() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
+    let way = cad.Wire.along(0.0, 360.0, { angle =>
+        let (s, c) = cad.sin_cos_degrees(angle)
+        let (wave, _) = cad.sin_cos_degrees(3.0 * angle)
+        cad.v3(13.0 * c, 13.0 * s, 1.5 * wave)
     })?
-    let wire = cad.sweep(cad.Profile.new(cad.Loop.rectangle(2.0, 2.0)?)?, way, .{ frame: .Upright(cad.Z_AXIS) })?
-    // both ends flat, through the middle of the wire
-    cad.intersect(wire, cad.cylinder(18.0, 20.0)?)?
+    cad.sweep(cad.Profile.new(cad.Loop.rectangle(4.0, 1.2)?)?, way, .{ frame: .Upright(cad.Z_AXIS) })?
 }
 ```
 

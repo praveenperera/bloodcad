@@ -1,0 +1,82 @@
+namespace cad
+
+/// Length of the middle of the wire from its places, close together
+fn way_of(s: Spring) -> f64 { s.path().length() }
+
+test "a cone narrows evenly and stands on closed ends" {
+    let spec = CompressionSpec { wire: .Round(2.0), coil: 30.0, shape: .Cone { top: 16.0 }, turns: 4.0, rise: .Length(40.0) }
+    let s = compression_spring(spec)?
+    let made = s.solid()?
+    let b = made.bounds()
+    assert near(b.low.z, 0.0, 1e-9) && near(b.high.z, 40.0, 1e-9) && sound(made) && made.shell_count() == 1
+    // each closed end is a ring of its own size, and the radius in the middle is halfway between
+    assert near(s.path().first_place().x, 15.0, 1e-9) && near(s.path().last_place().x, 8.0, 1e-9)
+    let half = s.path().at(1.0)?
+    assert near(half.x.hypot(half.y), 8.0, 1e-9)
+    assert made.euler() == -2 && near(b.high.x, 16.0, 0.05)
+    // the coils of an even spring stack to the same height or higher, as no turn of it goes into another
+    let even = compression_spring(.{ shape: .Even, ..spec })?
+    assert s.solid_length() < even.solid_length() && s.solid_length() > 3.5 && even.free_length() == s.free_length()
+}
+
+test "a cone with open ends is as long as the integral over its turns" {
+    let spec = CompressionSpec { wire: .Flat { width: 2.0, height: 2.0 }, coil: 32.0, shape: .Cone { top: 12.0 }, turns: 4.0, rise: .Pitch(5.0), ends: .Open }
+    let s = compression_spring(spec)?
+    let sum: f64 = 0.0
+    for i in 0u64..4000 {
+        let r = 16.0 - 2.5 * (i.to_f64() + 0.5) / 1000.0
+        sum += (r * r * std.f64.TAU * std.f64.TAU + 2.5 * 2.5 + 25.0).sqrt() / 1000.0
+    }
+    assert near(way_of(s), sum, 1e-3)
+    // the same way as a function that follows the turns
+    let line = Wire.along(0.0, 4.0, { t => { let (a, c) = sin_cos_degrees(360.0 * t); v3((16.0 - 2.5 * t) * c, (16.0 - 2.5 * t) * a, 5.0 * t) } })?
+    let from = s.path().first_place().minus(line.first_place())
+    for i in 0u64..=40 {
+        let share = i.to_f64() / 40.0
+        assert s.path().at(share)?.minus(from).minus(line.at(share)?).len() < 0.005
+    }
+    let made = s.solid()?
+    assert sound(made) && made.euler() == 2 && near(made.volume(), 4.0 * sum, 0.01 * made.volume())
+    // each turn is 2.5 mm inside of the last one and 2 mm wide, so the spring flattens to one wire
+    assert near(s.solid_length(), 2.0, 0.01)
+}
+
+test "a volute winds a strip into itself" {
+    // a strip 12 mm high climbs 4 mm each turn, with 0.8 mm between the turns
+    let spec = CompressionSpec { wire: .Flat { width: 1.6, height: 12.0 }, coil: 34.0, shape: .Cone { top: 34.0 - 2.0 * 4.0 * 2.4 }, turns: 4.0, rise: .Pitch(4.0), ends: .Open }
+    let s = compression_spring(spec)?
+    let made = s.solid()?
+    assert sound(made) && made.euler() == 2 && near(made.volume(), 1.6 * 12.0 * way_of(s), 0.01 * made.volume())
+    assert near(made.bounds().high.z, s.free_length(), 0.01) && near(s.solid_length(), 12.0, 0.05)
+    // closer turns do not go into each other, and closed ends need the whole height
+    let less = CompressionSpec { shape: .Cone { top: 34.0 - 2.0 * 4.0 * 1.5 }, ..spec }
+    assert declined(try compression_spring(less)) is .Some(.CoilsTouch { .. })
+    assert declined(try compression_spring(.{ ends: .Closed, ..spec })) is .Some(.CoilsTouch { .. })
+}
+
+test "a barrel and an hourglass have their size halfway up" {
+    for (middle, ends) in [(30.0f64, SpringEnds.ClosedGround), (14.0, .ClosedGround), (30.0, .Open)] {
+        let s = compression_spring(.{ wire: .Round(2.0), coil: 20.0, shape: .Barrel { middle }, turns: 5.0, rise: .Pitch(5.0), ends })?
+        let made = s.solid()?
+        assert sound(made) && made.shell_count() == 1
+        // the farthest and the nearest that the middle of the wire gets to the axis
+        let (near_by, far) = (std.f64.INFINITY, 0.0f64)
+        for p in s.path().points()? {
+            near_by = near_by.min(p.x.hypot(p.y))
+            far = far.max(p.x.hypot(p.y))
+        }
+        assert near(near_by, middle.min(20.0) / 2.0, 0.02) && near(far, middle.max(20.0) / 2.0, 0.02)
+        // the way has no corner anywhere
+        let path = s.path()
+        for i in 1..path.curves().len() { assert path.curves()[i - 1].tangent(1.0).vector().minus(path.curves()[i].tangent(0.0).vector()).len() < 1e-9 }
+    }
+}
+
+test "shapes that cannot be wound are refused" {
+    let spec = CompressionSpec { wire: .Round(2.0), coil: 20.0, turns: 4.0, rise: .Pitch(5.0) }
+    assert declined(try compression_spring(.{ shape: .Cone { top: 1.9 }, ..spec })) is .Some(.TightBend { .. })
+    assert declined(try compression_spring(.{ shape: .Barrel { middle: 1.9 }, ..spec })) is .Some(.TightBend { .. })
+    assert declined(try compression_spring(.{ shape: .Cone { top: 0.0 }, ..spec })) == .Some(.BadSize)
+    // no turn is left between the closed ends of a barrel where it could turn back
+    assert declined(try compression_spring(.{ shape: .Barrel { middle: 24.0 }, turns: 1.0, ..spec })) == .Some(.BadSize)
+}
