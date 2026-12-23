@@ -10,12 +10,15 @@ namespace cad
     /// From a grid with cells of this size in mm
     Grid {
         cell: f64
-        /// How far the new faces are from their right place at most, in mm. Every corner and the middle of
-        /// every triangle was measured
+        /// No place on a new face is farther than this from its right place, in mm
         error: f64
-        /// Whether the hollow, or the gap between grown walls, had narrow ends or slits in which no ball with
-        /// a radius of one cell fits. They are left out, so the wall is thicker there and never thinner
-        filled: bool
+        /// How far the narrow parts that are missing reach from the new faces, in mm, or 0 if nothing more
+        /// than a cell away is missing
+        ///
+        /// Where no ball with a radius of one cell fits, a grid cannot build a hollow, the gap between two grown
+        /// walls or a shrunk part. A wall is thicker there, and a thin post that shrinks is gone. A wall around a
+        /// part also loses its tip where it ends at a small angle
+        left_out: f64
     }
 }
 
@@ -33,28 +36,20 @@ const INTO_SOLID: f64 = 3.0
 /// How far a wall on the outside stops short of the plane of an open face, in cells. In the plane itself the two
 /// surfaces would lie on each other, and the grid is off by less
 const SHORT_END: f64 = 0.05
-/// A narrow opening that a grid closes is refused if its middle is farther than this from the walls, in cells
-const LEAST_OPENING: f64 = 0.25
 /// How far beyond a layer the grid has right distances, in cells
 const PAST_LAYER: f64 = 2.0
-/// How far off a new face may be to get measured, in cells
-const PAST_ERROR: f64 = 8.0
-/// Places closer to the old surface than this are on it, in cells
-const ON_OLD: f64 = 0.01
-/// How far from a new face to look for the place where the layer ends at first, in cells
-const LEAST_STEP: f64 = 0.2
 /// How far a part of a hollow may be from the center of a ball of one cell that fits, in cells. A corner of a
 /// box needs the square root of 3, and the center can lie between the samples
 const ROOMY: f64 = 2.6
 
 /// Hollows any solid out, also where `shell` refuses
 ///
-/// Tries `shell` first. Where that fails with `TooLarge` or `Tangled`, the hollow comes from a grid, and
-/// everything outside stays exact. `Walled.way` says which one it was. The grid has cells of a quarter of the
+/// Tries `shell` first. Where that fails with `TooLarge` or `Tangled`, or makes a solid that no file can hold, the
+/// hollow comes from a grid, and everything outside stays exact. `Walled.way` says which one it was. The grid has cells of a quarter of the
 /// thickness, or up to half of it for a large part. Give `cell` for another size, half of the thickness at most
 pub fn any_shell(s: Solid, open: ChosenFaces, thickness: f64, tolerance: Tolerance = Tolerance.standard(), cell: Option<f64> = .None) -> Walled
 needs { std.tasks.Tasks } fails { ImplicitError } {
-    let exact = if_built(try shell(s, open, thickness, tolerance))?
+    let exact = s.if_built(try shell(s, open, thickness, tolerance))?
     if move exact is .Some(solid) { return Walled { solid, way: .Exact } }
     s.layer_on_grid(open.others(s)?, .Wall, thickness, cell)?
 }
@@ -64,7 +59,7 @@ needs { std.tasks.Tasks } fails { ImplicitError } {
 /// It works like `any_shell`
 pub fn any_hollow(s: Solid, thickness: f64, tolerance: Tolerance = Tolerance.standard(), cell: Option<f64> = .None) -> Walled
 needs { std.tasks.Tasks } fails { ImplicitError } {
-    let exact = if_built(try hollow(s, thickness, tolerance))?
+    let exact = s.if_built(try hollow(s, thickness, tolerance))?
     if move exact is .Some(solid) { return Walled { solid, way: .Exact } }
     s.layer_on_grid(Vec.filled(s.triangle_count(), true), .Wall, thickness, cell)?
 }
@@ -74,7 +69,7 @@ needs { std.tasks.Tasks } fails { ImplicitError } {
 /// It works like `any_shell`. The inside of the wall is exact, and its outside and ends come from the grid
 pub fn any_shell_around(s: Solid, open: ChosenFaces, thickness: f64, tolerance: Tolerance = Tolerance.standard(), cell: Option<f64> = .None) -> Walled
 needs { std.tasks.Tasks } fails { ImplicitError } {
-    let exact = if_built(try shell_around(s, open, thickness, tolerance))?
+    let exact = s.if_built(try shell_around(s, open, thickness, tolerance))?
     if move exact is .Some(solid) { return Walled { solid, way: .Exact } }
     s.layer_on_grid(open.others(s)?, .Around, thickness, cell)?
 }
@@ -86,18 +81,22 @@ needs { std.tasks.Tasks } fails { ImplicitError } {
 /// offset are rounded by up to a cell
 pub fn any_offset(s: Solid, distance: f64, tolerance: Tolerance = Tolerance.standard(), cell: Option<f64> = .None) -> Walled
 needs { std.tasks.Tasks } fails { ImplicitError } {
-    let exact = if_built(try offset(s, distance, tolerance))?
+    let exact = s.if_built(try offset(s, distance, tolerance))?
     if move exact is .Some(solid) { return Walled { solid, way: .Exact } }
     s.layer_on_grid(Vec.filled(s.triangle_count(), true), if distance > 0.0 { .Grown } else { .Shrunk }, distance.abs(), cell)?
 }
 
 /// The solid of the exact way, or none where a grid can help. All other refusals are wrong for both ways
-fn if_built(move made: Result<Solid, FeatureError>) -> Option<Solid> fails { ImplicitError } {
+fn Solid.if_built(s: Solid, move made: Result<Solid, FeatureError>) -> Option<Solid> fails { ImplicitError } {
     match move made {
-        .Ok(solid) => .Some(solid)
+        // a grid does not help if the part itself is what a file cannot hold
+        .Ok(solid) => if solid.fits_file() || !s.fits_file() { .Some(solid) } else { .None }
         .Err(e) => { if e != .TooLarge && e != .Tangled { fail .Feature(e) }; .None }
     }
 }
+
+/// Whether the numbers of an STL file keep the surface closed and free of crossings
+fn Solid.fits_file(s: Solid) -> bool { (try FileMesh.new([s.clone()])) is .Ok(_) }
 
 /// Which triangles are not chosen
 fn ChosenFaces.others(c: ChosenFaces, s: Solid) -> Vec<bool> fails { ImplicitError } {
@@ -122,7 +121,7 @@ needs { std.tasks.Tasks } fails { ImplicitError } {
     for by in GRID_SHIFTS {
         let moved = VoxelGrid { first: grid.first.plus(v3(by, 0.6 * by, 0.3 * by).times(grid.cell)), ..grid }
         match (try reach.build(s, kept, what, moved)) {
-            .Ok(made) => { if (try FileMesh.new([made.solid.clone()])) is .Ok(_) { return made } }
+            .Ok(made) => { if made.solid.fits_file() { return made } }
             .Err(e) => { if e != .Tangled && e != .Shape(.Tangled) { fail e }; worst = e }
         }
     }
@@ -135,15 +134,12 @@ needs { std.tasks.Tasks } fails { ImplicitError } {
     let to_solid = s.signed_on(f, grid, f.hits_along(grid, 0))
     let room = Field { grid, values: w.beyond(grid, to_solid, what == .Around), exact: INEXACT }
     if !room.any_below(0.0f32) { fail .Nothing }
-    let filled = room.leaves_thin(0.0, 1.0)
-    filled = room.keep_roomy() || filled
-    if what == .Wall {
-        let lost = w.lost_opening(s, kept, room)
-        if lost > LEAST_OPENING * grid.cell { fail .TooThin }
-        filled = filled || lost > 0.0
-    }
+    let wanted = room.values.clone()
+    room.keep_roomy()
+    let closed: Vec<V3> = if what == .Wall { w.closed_openings(s, kept, room)? } else { [] }
     if what == .Around || what == .Grown { w.turn_into_layer(mut room, to_solid, what == .Around) }
     let far = room.to_solid()?
+    let left_out = w.left_out(room, wanted, to_solid, f, far.facets().weighed(), closed)
     let made = match what {
         .Wall => try cut(s, far)
         .Around => try cut(far, s)
@@ -152,7 +148,7 @@ needs { std.tasks.Tasks } fails { ImplicitError } {
     match move made {
         .Ok(solid) => {
             let error = w.error_of(solid, f, grid.cell)
-            Walled { solid, way: .Grid { cell: grid.cell, error, filled } }
+            Walled { solid, way: .Grid { cell: grid.cell, error, left_out } }
         }
         .Err(e) => { fail .Shape(e) }
     }
@@ -201,38 +197,6 @@ fn WallReach.beyond(w: WallReach, grid: VoxelGrid, to_solid: [f32], ends: bool) 
     values
 }
 
-/// How far the middle of an open face at which the hollow does not open is from the walls around it. 0 if there
-/// is no such face
-///
-/// A face can also be so narrow that the walls beside it close it. That is no fault of the grid
-fn WallReach.lost_opening(w: WallReach, s: Solid, kept: [bool], room: Field) -> f64 {
-    let seen = kept.to_vec()
-    let search = WallSearch.new()
-    let lost = 0.0
-    for first in 0..seen.len() {
-        if seen[first] { continue }
-        seen[first] = true
-        let work: Vec<u64> = [first]
-        let (deepest, opens) = (0.0f64, false)
-        while work.try_pop() is .Some(t) {
-            let c = s.triangle(t)
-            for h in (3 * t)..(3 * t + 3) {
-                // the middles of the sides inside of the face, and of the triangle
-                let on = s.pair[h] / 3
-                let p = if kept[on] { c[0].plus(c[1]).plus(c[2]).times(1.0 / 3.0) } else { s.corner(h).plus(s.corner(after(h))).times(0.5) }
-                deepest = deepest.max(-w.level(p, room.grid.cell, 0.0, .Own, mut search))
-                if room.grid.between(room.values, p) < 0.0 { opens = true }
-                if !seen[on] {
-                    seen[on] = true
-                    work.push(on)
-                }
-            }
-        }
-        if !opens { lost = lost.max(deepest) }
-    }
-    lost
-}
-
 /// Turns the air around a layer on the outside into the layer and the solid below it
 ///
 /// If the solid goes away later, the layer only reaches a little into it, so that it can end at the open faces
@@ -257,47 +221,10 @@ fn WallReach.turn_into_layer(w: WallReach, mut air: Field, to_solid: [f32], ends
     })
 }
 
-/// How far the corners and the middles of new triangles are from where the layer ends. `old` is the surface
-/// from before
-fn WallReach.error_of(w: WallReach, made: Solid, old: Facets, cell: f64) -> f64 needs { std.tasks.Tasks } {
-    let off: Vec<f64> = Vec.filled(made.triangle_count(), 0.0)
-    let on_old = ON_OLD * cell
-    std.tasks.par_for_chunks_mut(mut off, 256, { r, mut out =>
-        let search = WallSearch.new()
-        for i in 0..out.len() {
-            let c = made.triangle(256 * r + i)
-            let way = made.normal(256 * r + i).unit()
-            for p in [c[0], c[1], c[2], c[0].plus(c[1]).plus(c[2]).times(1.0 / 3.0)] {
-                if old.nearest2(p, on_old * on_old, mut search.nodes) < on_old * on_old { continue }
-                out[i] = out[i].max(w.miss(p, way, cell, mut search))
-            }
-        }
-    })
-    let most = 0.0
-    for x in off { most = most.max(x) }
-    most
-}
-
-/// How far a place on a new surface is from where the layer ends, by the distance or along a few directions
-///
-/// Beside a corner of an open face the layer can end in a step that the distances do not know of
-fn WallReach.miss(w: WallReach, p: V3, way: V3, cell: f64, mut search: WallSearch) -> f64 {
-    let far = w.level(p, PAST_ERROR * cell, 0.0, .Own, mut search).abs()
-    let step = LEAST_STEP * cell
-    while step < far {
-        for d in [way, v3(1.0, 0.0, 0.0), v3(0.0, 1.0, 0.0), v3(0.0, 0.0, 1.0)] {
-            let (back, on) = (w.level(p.minus(d.times(step)), cell, 0.0, .Own, mut search), w.level(p.plus(d.times(step)), cell, 0.0, .Own, mut search))
-            if (back > 0.0) != (on > 0.0) { return step }
-        }
-        step *= 1.25
-    }
-    far
-}
-
-/// Takes away the parts in which no ball with a radius of one cell fits, and returns whether there were any
+/// Takes away the parts in which no ball with a radius of one cell fits
 ///
 /// Where two walls meet at a small angle, the end of the space between them gets thinner than any grid
-fn Field.keep_roomy(mut f: Field) -> bool needs { std.tasks.Tasks } {
+fn Field.keep_roomy(mut f: Field) needs { std.tasks.Tasks } {
     let g = f.grid
     let depth: Vec<f32> = [-v for v in f.values]
     let nearest = g.nearest_ball(depth, depth, 0.9 * g.cell, 3)
@@ -312,6 +239,4 @@ fn Field.keep_roomy(mut f: Field) -> bool needs { std.tasks.Tasks } {
             out[x] = out[x].max((far - ROOMY * g.cell).to_f32())
         }
     })
-    for i in 0..depth.len() { if depth[i] > 0.0f32 && f.values[i] >= 0.0f32 { return true } }
-    false
 }

@@ -1,0 +1,292 @@
+namespace cad
+
+// Measures what a grid did to a layer: how far the new faces are off, and which narrow parts are missing
+
+/// How far off a new face may be to get measured, in cells
+const PAST_ERROR: f64 = 8.0
+/// Places closer to the old surface than this are on it, in cells
+const ON_OLD: f64 = 0.01
+/// How far from a new face to look for the place where the layer ends at first, in cells
+const LEAST_STEP: f64 = 0.2
+/// How much the error may be overstated, as a part of it and in cells
+const OVERSTATED: (f64, f64) = (1.1, 0.02)
+/// Pieces of a new triangle with a smaller radius than this are not split again, in cells
+const LEAST_PIECE: f64 = 0.1
+/// A narrow opening that a grid closes is refused if its middle is farther than this from the walls, in cells
+const LEAST_OPENING: f64 = 0.25
+/// Parts that are missing count from this distance to the new faces on, in cells
+const LEAST_MISSING: f64 = 1.0
+/// From how many of the farthest missing places to look for one still farther off
+const FARTHEST_MISSING: u64 = 16
+
+/// No new face is farther than this from where the layer ends. `old` is the surface from before
+fn WallReach.error_of(w: WallReach, made: Solid, old: Facets, cell: f64) -> f64 needs { std.tasks.Tasks } {
+    let off: Vec<f64> = Vec.filled(made.triangle_count(), 0.0)
+    std.tasks.par_for_chunks_mut(mut off, 256, { r, mut out =>
+        let search = WallSearch.new()
+        for i in 0..out.len() {
+            let c = made.triangle(256 * r + i)
+            let way = made.normal(256 * r + i).unit()
+            for p in [c[0], c[1], c[2], middle(c)] { out[i] = out[i].max(w.miss(p, way, old, cell, mut search)) }
+        }
+    })
+    let most: f64 = 0.0
+    for x in off { most = most.max(x) }
+    // what lies between those places can be farther off
+    let enough = OVERSTATED.0 * most + OVERSTATED.1 * cell
+    std.tasks.par_for_chunks_mut(mut off, 256, { r, mut out =>
+        let search = WallSearch.new()
+        for i in 0..out.len() {
+            let c = made.triangle(256 * r + i)
+            out[i] = w.miss_within(c, made.normal(256 * r + i).unit(), old, cell, enough, mut search)
+        }
+    })
+    for x in off { most = most.max(x) }
+    most
+}
+
+fn middle(c: [V3; 3]) -> V3 { c[0].plus(c[1]).plus(c[2]).times(1.0 / 3.0) }
+
+/// A limit for how far any place in a new triangle is off. It gets split until the limit is at most `enough`
+/// or the pieces are small
+fn WallReach.miss_within(w: WallReach, c: [V3; 3], way: V3, old: Facets, cell: f64, enough: f64, mut search: WallSearch) -> f64 {
+    let on_old = true
+    for p in [c[0], c[1], c[2], middle(c)] { on_old = on_old && old.is_on(p, cell, mut search) }
+    if on_old { return 0.0 }
+    let most: f64 = 0.0
+    let pieces: Vec<[V3; 3]> = [c]
+    while pieces.try_pop() is .Some(t) {
+        let m = middle(t)
+        let radius = t[0].minus(m).len().max(t[1].minus(m).len()).max(t[2].minus(m).len())
+        let limit = w.even_miss(t, cell, enough, mut search) ?? std.f64.INFINITY
+        if limit > enough && w.is_on_end(t, enough, mut search) { continue }
+        // a distance changes by no more than the way
+        if limit > enough { limit = limit.min(w.miss(m, way, old, cell, mut search) + radius) }
+        if limit <= enough || radius <= LEAST_PIECE * cell { most = most.max(limit); continue }
+        let (cut, long) = (0u64, 0.0f64)
+        for i in 0..3u64 { let side = t[(i + 1) % 3].minus(t[i]).len(); if side > long { long = side; cut = i } }
+        let half = t[cut].plus(t[(cut + 1) % 3]).times(0.5)
+        pieces.push([t[cut], half, t[(cut + 2) % 3]])
+        pieces.push([half, t[(cut + 1) % 3], t[(cut + 2) % 3]])
+    }
+    most
+}
+
+/// The same limit from the distances to the kept faces, or none where the layer may end in any other way
+///
+/// The distance to one flat triangle is largest at a corner, and the distance to all faces is no larger. How
+/// close they are is measured only if the first limit is at most `enough`, and else the limit is infinite
+fn WallReach.even_miss(w: WallReach, c: [V3; 3], cell: f64, enough: f64, mut search: WallSearch) -> Option<f64> {
+    let most = w.depth + PAST_ERROR * cell
+    let farthest = std.f64.INFINITY
+    let least = most * most
+    for p in c {
+        let (gap2, on) = w.nearest(p, most * most, mut search)
+        if gap2 >= most * most { return .None }
+        if !w.whole && (w.parts[on] is .Through { .. } || !w.is_over(p, facet_foot(p, w.walls.triangles[on]).at, on, .Own)) { return .None }
+        least = least.min(gap2)
+        let far: f64 = 0.0
+        for q in c { far = far.max(facet_gap2(q, w.walls.triangles[on])) }
+        farthest = farthest.min(far)
+    }
+    let past = farthest.sqrt() - w.depth
+    if past > enough { return .Some(std.f64.INFINITY) }
+    if !w.whole {
+        // no part of the triangle may be beyond an end of the layer
+        search.ends.clear()
+        w.ends_at.collect(Bounds.of(c).grown(farthest.sqrt() + cell + w.longest), mut search.work, mut search.ends)
+        for i in search.ends { for q in c { if q.minus(w.ends[i].from).dot(w.ends[i].out) > 0.0 { return .None } } }
+    }
+    .Some(past.max(w.depth - w.nearest_to(c, least, mut search).sqrt()).max(0.0))
+}
+
+/// The squared distance between a triangle and the nearest one in `walls`, or `limit` if none is nearer
+fn WallReach.nearest_to(w: WallReach, c: [V3; 3], limit: f64, mut search: WallSearch) -> f64 {
+    let around = Bounds.of(c)
+    let best = limit
+    search.nodes.clear()
+    search.nodes.push((around.gap2(w.walls.nodes[0].bounds), 0))
+    while search.nodes.try_pop() is .Some((far, i)) {
+        if far >= best { continue }
+        match w.walls.nodes[i].kind {
+            .Leaf { first, count } => { for t in first..(first + count) { best = best.min(triangle_gap2(c, w.walls.triangles[t])) } }
+            .Branch { right } => { for k in [i + 1, right] { search.nodes.push((around.gap2(w.walls.nodes[k].bounds), k)) } }
+        }
+    }
+    best
+}
+
+/// Whether a new triangle lies in the plane that ends the layer over all of it, up to `enough`
+fn WallReach.is_on_end(w: WallReach, c: [V3; 3], enough: f64, mut search: WallSearch) -> bool {
+    if w.ends.len() == 0 { return false }
+    let most = w.depth + enough
+    let spots: Vec<(V3, V3, u64)> = []
+    for p in [middle(c), c[0], c[1], c[2]] {
+        let (gap2, on) = w.nearest(p, most * most, mut search)
+        if gap2 >= most * most { return false }
+        spots.push((p, facet_foot(p, w.walls.triangles[on]).at, on))
+    }
+    search.ends.clear()
+    w.ends_at.collect(Bounds { low: c[0], high: c[0] }.grown(most + w.longest), mut search.work, mut search.ends)
+    for i in search.ends {
+        let e = w.ends[i]
+        let all = for (p, foot, on) in spots {
+            if p.minus(e.from).dot(e.out).abs() > enough { break false }
+            if !w.stops_at(on, i) && !w.is_end_of(e, foot, on, e.reach(p.minus(foot).len(), w.depth) + enough) { break false }
+        } else { true }
+        if all { return true }
+    }
+    false
+}
+
+/// Whether a place is on a surface
+fn Facets.is_on(f: Facets, p: V3, cell: f64, mut search: WallSearch) -> bool {
+    let near = ON_OLD * cell
+    f.nearest2(p, near * near, mut search.nodes) < near * near
+}
+
+/// How far a place on a new surface is from where the layer ends, by the distance or along a few directions
+///
+/// Beside a corner of an open face the layer can end in a step that the distances do not know of
+fn WallReach.miss(w: WallReach, p: V3, way: V3, old: Facets, cell: f64, mut search: WallSearch) -> f64 {
+    if old.is_on(p, cell, mut search) { return 0.0 }
+    let far = w.level(p, PAST_ERROR * cell, 0.0, .Own, mut search).abs()
+    let step = LEAST_STEP * cell
+    while step < far {
+        for d in [way, v3(1.0, 0.0, 0.0), v3(0.0, 1.0, 0.0), v3(0.0, 0.0, 1.0)] {
+            let (back, on) = (w.level(p.minus(d.times(step)), cell, 0.0, .Own, mut search), w.level(p.plus(d.times(step)), cell, 0.0, .Own, mut search))
+            if (back > 0.0) != (on > 0.0) { return step }
+        }
+        step *= 1.25
+    }
+    far
+}
+
+@derive(Copy) struct MissingPlace { gap: f64, at: Option<(V3, bool)> }
+
+/// How far the farthest missing place is from the new faces, or 0 if there is none. That can be a place beyond
+/// the layer that the grid closed, or one in the layer that it left open
+///
+/// `built` is the field that `far` came from, the surface on the far side of the layer, and `old` is the
+/// surface from before. `wanted` are the distances to the end of the layer, and `closed` places at which the
+/// hollow should open
+fn WallReach.left_out(w: WallReach, built: Field, wanted: [f32], to_solid: [f32], old: Facets, far: Facets, closed: [V3]) -> f64
+needs { std.tasks.Tasks } {
+    let grid = built.grid
+    // the farthest missing place near the samples of each row, and whether it is in the layer
+    let rows: Vec<MissingPlace> = Vec.filled(grid.y * grid.z, MissingPlace { gap: 0.5 * LEAST_MISSING * grid.cell, at: .None })
+    std.tasks.par_for_chunks_mut(mut rows, 1, { r, mut out =>
+        let search = WallSearch.new()
+        for x in 0..grid.x {
+            let i = r * grid.x + x
+            let off_solid = to_solid[i].to_f64() * w.side
+            if off_solid <= 0.0 { continue }
+            // below zero where the sample is on the wrong side, and else how close it is to the other one
+            let in_layer = (built.values[i] < 0.0f32) == (w.side > 0.0)
+            let value = if in_layer { wanted[i].to_f64() } else { -wanted[i].to_f64() }
+            // the hollow opens close to the old surface
+            if value > grid.cell || in_layer && off_solid < grid.cell { continue }
+            let p = grid.place(x, r % grid.y, r / grid.y)
+            let near = out[0].gap.max(value.max(0.2 * grid.cell) + 0.3 * grid.cell)
+            if far.nearest2(p, near * near, mut search.nodes) < near * near { continue }
+            // a sharp tip can lie between the samples
+            for k in 0..27u64 {
+                let by = v3(k.to_f64() % 3.0 - 1.0, (k / 3 % 3).to_f64() - 1.0, (k / 9).to_f64() - 1.0)
+                let .Some(q) = w.place_across(p.plus(by.times(grid.cell / 3.0)), !in_layer, grid.cell, mut search) else { continue }
+                let gap = far.nearest2(q, 1e18, mut search.nodes).sqrt()
+                if gap > out[0].gap && w.is_missing(q, !in_layer, old, far, mut search) { out[0] = MissingPlace { gap, at: .Some((q, !in_layer)) } }
+            }
+        }
+    })
+    rows.sort_by { a, b => if a.gap > b.gap { Ordering.Less } else if a.gap < b.gap { Ordering.Greater } else { Ordering.Equal } }
+    let most: f64 = 0.0
+    let search = WallSearch.new()
+    let looked: u64 = 0
+    for row in rows {
+        if looked == FARTHEST_MISSING { break }
+        let .Some((at, in_layer)) = row.at else { break }
+        looked += 1
+        let gap = w.farthest_missing(at, in_layer, old, far, grid.cell, mut search)
+        if gap > LEAST_MISSING * grid.cell { most = most.max(gap) }
+    }
+    for p in closed { most = most.max(far.nearest2(p, 1e18, mut search.nodes).sqrt()) }
+    most
+}
+
+/// How far from the new faces a missing part gets, on the way from one place in it to its end
+fn WallReach.farthest_missing(w: WallReach, from: V3, in_layer: bool, old: Facets, far: Facets, cell: f64, mut search: WallSearch) -> f64 {
+    let at = from
+    let gap = far.nearest2(at, 1e18, mut search.nodes).sqrt()
+    let step = 0.5 * cell
+    while step > 0.1 * cell {
+        let best = at
+        for k in 0..27u64 {
+            let by = v3(k.to_f64() % 3.0 - 1.0, (k / 3 % 3).to_f64() - 1.0, (k / 9).to_f64() - 1.0)
+            let .Some(q) = w.place_across(at.plus(by.times(step)), in_layer, step, mut search) else { continue }
+            let there = far.nearest2(q, 1e18, mut search.nodes).sqrt()
+            if there > gap + 0.05 * step && w.is_missing(q, in_layer, old, far, mut search) { gap = there; best = q }
+        }
+        if best.minus(at).len() == 0.0 { step /= 2.0 }
+        at = best
+    }
+    gap
+}
+
+/// Whether the new faces put a place on the other side of the end of the layer
+fn WallReach.is_missing(w: WallReach, p: V3, in_layer: bool, old: Facets, far: Facets, mut search: WallSearch) -> bool {
+    // beyond an open face everything outside looks like a part of the hollow
+    if old.encloses(p, mut search.work) == (w.side > 0.0) { return false }
+    // the layer lies inside of new faces on the outside, and around those of a hollow
+    let built = far.encloses(p, mut search.work) == (w.side > 0.0)
+    built != in_layer
+}
+
+/// A place in the layer, or else beyond it, that is about a cell from another place at most, if there is one
+fn WallReach.place_across(w: WallReach, p: V3, in_layer: bool, cell: f64, mut search: WallSearch) -> Option<V3> {
+    let at = p
+    for _ in 0..4 {
+        let level = w.level(at, cell, 0.0, .Own, mut search)
+        if if in_layer { level > 0.0 } else { level <= 0.0 } { return .Some(at) }
+        if level.abs() >= cell { return .None }
+        // straight away from the nearest face, or towards it
+        let (_, on) = w.nearest(at, 1e18, mut search)
+        let up = at.minus(facet_foot(at, w.walls.triangles[on]).at)
+        if up.len() < 1e-9 { return .None }
+        at = at.plus(up.unit().times(level + (if in_layer { -0.01 } else { 0.01 }) * cell))
+    }
+    .None
+}
+
+/// A place in the middle of each open face at which the hollow does not open. Fails if a grid is what closed it
+///
+/// A face can also be so narrow that the walls beside it close it. That is no fault of the grid
+fn WallReach.closed_openings(w: WallReach, s: Solid, kept: [bool], room: Field) -> Vec<V3> fails { ImplicitError } {
+    let seen = kept.to_vec()
+    let search = WallSearch.new()
+    let closed: Vec<V3> = []
+    for first in 0..seen.len() {
+        if seen[first] { continue }
+        seen[first] = true
+        let work: Vec<u64> = [first]
+        let (deepest, at, opens) = (0.0f64, ORIGIN, false)
+        while work.try_pop() is .Some(t) {
+            let c = s.triangle(t)
+            for h in (3 * t)..(3 * t + 3) {
+                // the middles of the sides inside of the face, and of the triangle
+                let on = s.pair[h] / 3
+                let p = if kept[on] { middle(c) } else { s.corner(h).plus(s.corner(after(h))).times(0.5) }
+                let deep = -w.level(p, room.grid.cell, 0.0, .Own, mut search)
+                if deep > deepest { deepest = deep; at = p }
+                if room.grid.between(room.values, p) < 0.0 { opens = true }
+                if !seen[on] {
+                    seen[on] = true
+                    work.push(on)
+                }
+            }
+        }
+        if opens || deepest == 0.0 { continue }
+        if deepest > LEAST_OPENING * room.grid.cell { fail .TooThin }
+        closed.push(at)
+    }
+    closed
+}

@@ -18,12 +18,40 @@ fn wall_holds(w: Walled, shells: u64, most: f64) -> bool {
 
 /// How much the volume of a wall from the grid differs from the exact one, as a part of it
 fn wall_differs(s: Solid, kept: [bool], what: LayerUse, depth: f64) -> f64
-needs { std.tasks.Tasks } fails { ShapeError, FeatureError, ImplicitError } {
+needs { std.tasks.Tasks } fails { FeatureError, ImplicitError } {
     let exact = Layer.checked(s, kept.to_vec(), if what == .Around || what == .Grown { 1.0 } else { -1.0 }, depth, Tolerance.standard())?.made_into(what)?
     let made = s.layer_on_grid(kept, what, depth, .None)?
     let .Grid { cell, error, .. } = made.way else { return 1.0 }
     if !sound(made.solid) || made.solid.is_tangled() || error > cell || made.solid.shell_count() != exact.shell_count() { return 1.0 }
     (made.solid.volume() / exact.volume() - 1.0).abs()
+}
+
+fn all_there(w: Walled) -> bool { match w.way { .Grid { left_out, .. } => left_out == 0.0, .Exact => false } }
+
+/// Tries places all over the new faces, and whether one is farther off than the wall says
+fn error_covers(s: Solid, made: Walled, depth: f64) -> bool {
+    let .Grid { error, .. } = made.way else { return false }
+    let f = s.facets()
+    let stack: Vec<(f64, u64)> = []
+    for t in 0..made.solid.triangle_count() {
+        let c = made.solid.triangle(t)
+        for i in 0..=6u64 { for j in 0..=(6 - i) {
+            let (a, b) = (i.to_f64() / 6.0, j.to_f64() / 6.0)
+            let p = c[0].times(a).plus(c[1].times(b)).plus(c[2].times(1.0 - a - b))
+            let gap = f.nearest2(p, 1e9, mut stack).sqrt()
+            if gap > 1e-6 && (gap - depth).abs() > error + 1e-9 { return false }
+        } }
+    }
+    true
+}
+
+/// How far the farthest corner of an exact wall is from a made one
+fn farthest_corner(exact: Solid, made: Solid) -> f64 {
+    let f = made.facets()
+    let stack: Vec<(f64, u64)> = []
+    let most: f64 = 0.0
+    for p in exact.points { most = most.max(f.nearest2(p, 1e9, mut stack)) }
+    most.sqrt()
 }
 
 /// The largest difference between the distance to a solid that points should have and the one they have,
@@ -46,7 +74,7 @@ test "a wall in crossing rods comes from a grid and keeps its thickness" {
         assert wall_holds(made, 2, 0.2)
         let .Grid { cell, error, .. } = made.way else { assert false; return }
         assert near(cell, 0.3, 1e-12)
-        assert wall_off(s, made.solid, 1.2, 1e-6) <= error + 1e-6
+        assert wall_off(s, made.solid, 1.2, 1e-6) <= error + 1e-6 && error_covers(s, made, 1.2)
         // the outside is the old surface itself
         assert made.solid.bounds().low.minus(s.bounds().low).len() + made.solid.bounds().high.minus(s.bounds().high).len() < 1e-9
     }
@@ -76,7 +104,7 @@ test "crossing rods grow" {
         let s = crossing_rods()?
         let more = s.layer_on_grid(every_face(s), .Grown, 1.2, .Some(0.5))?
         assert wall_holds(more, 1, 0.3) && near(more.solid.bounds().high.z, 19.2, 1e-3)
-        assert wall_off(s, more.solid, 1.2, 0.0) <= 0.3
+        assert error_covers(s, more, 1.2)
     }
 }
 
@@ -85,6 +113,28 @@ test "crossing rods shrink" {
         let s = crossing_rods()?
         let less = s.layer_on_grid(every_face(s), .Shrunk, 1.2, .None)?
         assert wall_holds(less, 1, 0.2) && near(less.solid.bounds().high.z, 16.8, 1e-3)
+        assert error_covers(s, less, 1.2) && all_there(less)
+    }
+}
+
+test "a thin post that is gone after shrinking is reported" {
+    provide { std.tasks.PoolTasks } {
+        // what is left of the post is 0.2 mm thick and goes up to 18.8
+        let s = union(box(12.0, 12.0, 8.0)?, cylinder(1.3, 13.0, .{ at: v3(6.0, 6.0, 7.0) })?)?
+        let less = s.layer_on_grid(every_face(s), .Shrunk, 1.2, .Some(0.5))?
+        let .Grid { left_out, error, .. } = less.way else { assert false; return }
+        assert less.solid.bounds().high.z < 8.0 && error < 0.5
+        assert near(left_out, 18.8 - less.solid.bounds().high.z, 0.5)
+    }
+}
+
+test "a narrow gap that closes between grown walls is reported" {
+    provide { std.tasks.PoolTasks } {
+        // walls of 1.2 mm leave 0.3 mm of the groove, down to 1.2 above its floor
+        let s = cut(box(16.0, 6.0, 10.0)?, box(2.7, 8.0, 8.0, .Corner(v3(6.0, -1.0, 4.0)))?)?
+        let more = s.layer_on_grid(every_face(s), .Grown, 1.2, .Some(0.5))?
+        let .Grid { left_out, .. } = more.way else { assert false; return }
+        assert left_out > 1.5 && left_out < 6.5
     }
 }
 
@@ -111,13 +161,49 @@ test "the exact way goes first" {
 
 test "a grid is only for what the exact way cannot build" {
     let b = box(2.0, 3.0, 4.0)?
-    let .Ok(.Some(same)) = (try if_built(.Ok(b.clone()))) else { assert false; return }
+    let .Ok(.Some(same)) = (try b.if_built(.Ok(b.clone()))) else { assert false; return }
     assert same.volume() == b.volume()
-    for e in [FeatureError.TooLarge, .Tangled] { assert (try if_built(.Err(e))) is .Ok(.None) }
+    for e in [FeatureError.TooLarge, .Tangled] { assert (try b.if_built(.Err(e))) is .Ok(.None) }
     for e in [FeatureError.BadSize, .Backwards, .Unclear, .Shape(.Nothing)] {
-        let .Err(.Feature(told)) = (try if_built(.Err(e))) else { assert false; return }
+        let .Err(.Feature(told)) = (try b.if_built(.Err(e))) else { assert false; return }
         assert told == e
     }
+}
+
+test "an exact result that no file can hold gives way to the grid" {
+    // two blocks that touch along an edge
+    let b = box(2.0, 3.0, 4.0)?
+    let pair = union(b, b.moved(Affine.shift(v3(2.0, 3.0, 0.0)))?)?
+    assert b.fits_file() && !pair.fits_file()
+    assert (try b.if_built(.Ok(pair.clone()))) is .Ok(.None)
+    // the grid has the same trouble with such a part
+    assert (try pair.if_built(.Ok(pair.clone()))) is .Ok(.Some(_))
+}
+
+test "a wall around a part reports the sharp tip that it loses" {
+    provide { std.tasks.PoolTasks } {
+        // the slope meets the open top at 25 degrees, so the wall over it ends in such a tip
+        let run = 10.0 / (25.0 * std.f64.PI / 180.0).tan()
+        let s = hull_points([v3(0.0, 0.0, 0.0), v3(20.0, 0.0, 0.0), v3(20.0, 12.0, 0.0), v3(0.0, 12.0, 0.0),
+            v3(0.0, 0.0, 10.0), v3(20.0 + run, 0.0, 10.0), v3(20.0 + run, 12.0, 10.0), v3(0.0, 12.0, 10.0)])?
+        let top = sides_facing(s, UP)?
+        let made = s.layer_on_grid(top.others(s)?, .Around, 1.2, .Some(0.5))?
+        let .Grid { left_out, .. } = made.way else { assert false; return }
+        let gone = farthest_corner(shell_around(s, top, 1.2)?, made.solid)
+        assert gone > 0.8 && near(left_out, gone, 0.15)
+    }
+}
+
+test "nothing is missing in the air above an open face" {
+    let s = box(20.0, 10.0, 8.0)?
+    let far = box(17.6, 7.6, 8.0, .Corner(v3(1.2, 1.2, 1.2)))?.facets().weighed()
+    let w = WallReach.new(s, sides_facing(s, UP)?.others(s)?, -1.0, 1.2, 0.3)
+    let old = s.facets().weighed()
+    let search = WallSearch.new()
+    // beyond the layer, and in no hollow
+    assert !w.is_missing(v3(10.0, 5.0, 12.0), false, old, far, mut search)
+    let short = box(17.6, 7.6, 2.0, .Corner(v3(1.2, 1.2, 1.2)))?.facets().weighed()
+    assert w.is_missing(v3(10.0, 5.0, 6.0), false, old, short, mut search) && !w.is_missing(v3(10.0, 5.0, 2.0), false, old, short, mut search)
 }
 
 test "walls that no way can build are refused" {
@@ -207,14 +293,15 @@ test "the narrow end of a hollow is filled and reported" {
         // the hollow of a wedge runs out into an edge of 11 degrees
         let s = hull_points([v3(0.0, 0.0, 0.0), v3(30.0, 0.0, 0.0), v3(0.0, 10.0, 0.0), v3(30.0, 10.0, 0.0), v3(0.0, 0.0, 6.0), v3(0.0, 10.0, 6.0)])?
         let made = s.layer_on_grid(every_face(s), .Wall, 1.2, .None)?
-        let .Grid { cell, error, filled } = made.way else { assert false; return }
-        assert filled && error > 0.05 && error < 1.1 * cell && sound(made.solid) && made.solid.shell_count() == 2
+        let .Grid { cell, error, left_out } = made.way else { assert false; return }
+        assert left_out > cell && left_out < 4.0 && error > 0.05 && error < 1.1 * cell && sound(made.solid) && made.solid.shell_count() == 2
         // the wall is thicker there, and nowhere thinner than the grid is off elsewhere
         let exact = hollow(s, 1.2)?
+        assert near(left_out, farthest_corner(cut(s, exact)?, cut(s, made.solid)?), 0.15)
         assert made.solid.volume() > exact.volume() && made.solid.volume() < 1.02 * exact.volume()
         let plain = box(6.0, 8.0, 10.0)?
         let clear = plain.layer_on_grid(every_face(plain), .Wall, 1.2, .None)?
-        assert clear.way is .Grid { filled: false, .. }
+        assert all_there(clear)
     }
 }
 

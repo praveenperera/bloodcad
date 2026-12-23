@@ -28,7 +28,7 @@ needs { std.tasks.Tasks } fails { cad.ShapeError, cad.StlError, check.StlError }
                 if a.low.minus(b.low.high(a.low)).len() > 0.0 || a.high.minus(b.high.low(a.high)).len() > 0.0 { return .None }
                 let more = w.solid.volume() - s.volume()
                 if (more > 0.0) != (what is .Grown) { return .None }
-                if w.way is .Grid { cell: used, error, .. } { if error > used { return .None } }
+                if w.way is .Grid { cell: used, error, .. } { if error > 1.5 * used { return .None } }
                 if !implicit_report(w.solid)?.is_clean() { return .None }
                 made += 1
             }
