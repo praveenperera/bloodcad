@@ -49,6 +49,11 @@ to update all parts from it.
   support to none.
 - **Filament slots in the updated file are ignored.** Your project keeps its existing
   slots. To pull in new ones from the file, open it as a new project.
+- **Supports and a brim that the changed file asks for are ignored.** Opening the file for the first
+  time gives each part what it asks for. From then on the project has its own settings, and a reload
+  changes only shapes: if you add `supports` to the model later, switch them on in the project too, or
+  open the new file as a new project. This is from reading the source of OrcaSlicer, not from a test
+  in the window.
 - **Bodies of one part stay aligned only in files written by `print`.** OrcaSlicer keeps
   each body's center fixed. When we lengthened a badge plate by 10 mm on one
   side, its letters ended up 5 mm off. `print` therefore adds two extra vertices to each body
@@ -121,6 +126,20 @@ things are good to know:
 From reading its source (not tested): in the window, on a single-nozzle printer without a filament
 changer, slicing may prompt you to assign the added filaments first. The command line did not.
 
+## Supports and a brim from the file
+
+A part of a model can [ask for supports and a brim](models.md#supports-and-a-brim). We sliced five parts on one plate that
+ask for different things, and read the lines around each one from the G-code:
+
+- Every part got what it asks for, and nothing that it did not ask for: supports everywhere with a brim of 3 mm,
+  supports from the bed only, no supports and no brim, and an automatic brim.
+- This holds against the process too. With supports and a brim on for everything, the part with `.Off` got none, and only
+  the part that says nothing followed the process.
+- **With a manual support type in the process, a file cannot turn supports on.** We tried "tree (manual)". OrcaSlicer then prints
+  only painted ones, and does not say that a part gets none. Choose an automatic type.
+- Which type, angle and pattern the supports have stays as in your process. An automatic brim may be none, when
+  OrcaSlicer finds the foot wide enough.
+
 ## Supports and starts in the air
 
 We sliced the parts of the [ladder](ladder.md) and of `models/`, 92 pieces the way they print, and compared
@@ -133,7 +152,10 @@ the G-code with what `check` says:
 - `check` also names what gets no support: overhangs so close to the bed that nothing fits below them,
   and with the usual settings short bridges.
 - **No warning does not mean that no support is needed.** Three parts that need them, such as a handle whose
-  grip hangs between its feet, got none. An edge held at its ends gets none either, and `check` warns about it.
+  grip hangs between its feet, got none.
+- Once supports are on, most edges and points that start in the air get one, though no face there faces down enough. "Normal (auto)" left out
+  edges between steep sides, and "tree (auto)" an edge of 6 mm held at both ends. `check` still names them all, so look
+  at them in the preview.
 - `support_volume` counts whole columns below an overhang. OrcaSlicer fills supports loosely, so its
   numbers are different ones. Use the first to compare ways to lay a part, not to know how much plastic goes.
 
@@ -168,7 +190,7 @@ the G-code. The larger part and the file with two plates were a doll bassinet.
 `verify/orca/check.sh` automates the headless checks. It needs Docker and
 downloads about 500 MB on the first run. It opens and slices sample files in
 OrcaSlicer and checks names, sizes, positions, filament slots, face colors, plates,
-settings, a modifier block, and paint. It also reads the G-code and
+settings, a modifier block, paint, and the supports and the brim that each part asks for. It also reads the G-code and
 finds bodies that their filament leaves out by 1 mm² or more on a layer, which takes up to two minutes
 for a large part. Lines of supports do not count as a part of a body, and layers that only
 supports have are skipped. A face in the exact middle of a layer, where OrcaSlicer cuts, may

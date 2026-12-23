@@ -659,7 +659,7 @@ test "supports and a brim go into the 3MF files and parts.json, and what is not 
             for i in 0..8u64 {
                 let own = objects[i + 1].split("<part ")[0]
                 let said = [m.replace("\" value=\"", "=").split("\"")[0].clone() for m in own.split("<metadata key=\"")[1..]]
-                std.r#test.assert_eq("object ${i + 1}", std.text.join(said[1..].to_vec(), " "), if i < 7 { cases[i].1.clone() } else { cases[0].1.clone() })
+                std.r#test.assert_eq("object ${i + 1}", std.text.join(said[1..].to_vec(), " "), cases[if i < 7 { i } else { 0 }].1)
             }
         }
         // the finished object is to look at, and does not print

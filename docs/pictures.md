@@ -10,6 +10,8 @@ blood build view.main --release -o build/view
 build/view bracket.stl -o bracket.png
 ```
 
+`-o` makes the folder of the picture if it is not there.
+
 ![A tray from four views, two of them cut open](pictures/tray.png)
 
 One sheet contains six views: top, isometric from above, isometric from below, front, right,

@@ -303,8 +303,7 @@ fails { std.sys.IoError, NamedMeshError, FolderError, UsageError, SheetError, st
     if r.zoom is .Some(z) { sheet = Sheet.zoomed(move sheet, at(z[0], z[1], z[2]), z[3]) }
     if bed is .Some(b) { sheet = Sheet.on_bed(move sheet, b) }
     let drawing = sheet.draw()?
-    let folder = std.path.parent(r.out) catch { std.NotFound {} => "" }
-    if !folder.is_empty() { std.sys.Fs.make_dir_all(folder)? }
+    if (try std.path.parent(r.out)) is .Ok(folder) && !folder.is_empty() { std.sys.Fs.make_dir_all(folder)? }
     std.sys.Fs.write_atomic(r.out, drawing.picture.to_png())?
     std.sys.Stdio.write_out("${r.out}: ${drawing.picture.width()} x ${drawing.picture.height()} pixels, ${drawing.panes.len()} views\n")?
     for p in drawing.problems { std.sys.Stdio.write_out("problem: $p\n")? }

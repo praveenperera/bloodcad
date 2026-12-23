@@ -83,3 +83,15 @@ test "a handle has a soft pad in a second filament" {
     let part = print.Part.of_bodies(print.PartId.new("handle")?, bodies, print.STILL, print.STILL)?
     assert part.bodies().len() == 2
 }
+
+test "a tower asks for supports and a brim" {
+    let mesh = print.Mesh.of(cad.box(10.0, 10.0, 80.0, .Corner(cad.v3(-5.0, -5.0, 0.0)))?)?
+    let helpers = print.Helpers.new(.Some(.FromBed), .Some(.Width(4.0)))?
+    let tower = print.Part.new(print.PartId.new("tower")?, mesh, print.STILL, print.STILL)?.with_helpers(helpers)
+    assert tower.helpers().supports() == .Some(.FromBed) && tower.helpers().brim() == .Some(.Width(4.0))
+    // the printed form of a project goes into parts.json
+    let project = print.Project.new("tower", print.Bed.new(256.0, 256.0)?, [print.Plate.new("one", [tower])?])?
+    let listed = [f.clone() for f in project.parts_files()? if f.path() == "parts.json"]
+    let text = std.text.from_utf8_slice(listed[0].bytes()) ?? ""
+    assert text.contains("\"supports\": \"from-bed\"") && text.contains("\"brim_mm\": 4")
+}

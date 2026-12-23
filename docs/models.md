@@ -222,10 +222,24 @@ The user sees the error name. `kit` also resets each changed dimension to its de
 breaks the shape, and reports it:
 
 ```
-error: mybox: a step gave no shape: cad.FeatureError.TooLarge. It works with radius at its default, 3 mm
+error: mybox: a step gave no shape: cad.FeatureError.TooLarge. It works with radius at its default, 3 mm. The cause may still be another number of that step, such as its tolerance. `kit.step` around a call names the step
 ```
 
-When a custom message would help more, catch that error, name the step with `kit.no_shape`, and let all other errors
+Which dimension helps is only a hint. An error of `cad` does not know which call it came from, so name the steps that may fail. Write
+`try` before the call, and `?` after `kit.step`:
+
+```blood
+/// A box whose upright edges are round
+fn soft(width: f64, round: f64) -> cad.Solid fails { kit.Error, cad.ShapeError, cad.FeatureError } {
+    let box = cad.box(width, 40.0, 25.0)?
+    let upright = box.edges_at([cad.v3(0.0, 0.0, 12.5), cad.v3(width, 0.0, 12.5)])?
+    kit.step("the round corners", try cad.fillet(box, upright, round))?
+}
+```
+
+The message then begins with `the round corners: it gave no shape: cad.FeatureError.TooLarge`.
+
+When words of your own help more, catch that error, name the step with `kit.no_shape`, and let all other errors
 propagate with `_ => ?`. This layer from `models/nameplate/main.blood` does that:
 
 ```blood
@@ -352,6 +366,8 @@ twice, call `part` twice with the same solid, two ids, and a `place` for each. T
 | `most_overhang` | none | The maximum overhang in mm². When set, anything larger fails. Without it, anything over 1 mm² warns |
 | `bed` | none | The name of a flat face to place on the bed, such as `.Some(cad.feature("lid").end())`, instead of `print`. [inspect.md](inspect.md#names) explains how faces get names. Refused if part of the solid extends below it |
 | `most_mid_air` | none | How many places may start in mid-air. When set, more than this fails. Without it, any one warns |
+| `supports` | the slicer decides | `.Some(.Everywhere)` turns supports on for this part, `.Some(.FromBed)` lets them stand only on the bed, and `.Some(.Off)` turns them off. See [below](#supports-and-a-brim) |
+| `brim` | the slicer decides | `.Some(.Auto)` lets the slicer choose a brim for this part, `.Some(.Width(5.0))` asks for one of that width in mm, and `.Some(.Off)` for none |
 | `relief` | `.No` | `.ByPrinter` narrows the first layer by the printer's relief value. `.By(0.2)` sets a fixed amount |
 | `filament` | slot 1 | Which filament slot it prints with; see [Several filaments](#several-filaments) |
 
@@ -364,6 +380,27 @@ too, unless an earlier plate takes it and saves a plate. The layout is good, not
 treats every part as a bounding rectangle.
 `kit.Design.new(printer)` takes the printer passed to `build`, with its bed size. A different bed size goes in the
 [printer profile](printers.md).
+
+### Supports and a brim
+
+Most profiles of slicers print no supports. A part that needs them says so in the model, and the 3MF files tell OrcaSlicer, for this
+part only:
+
+```blood
+// a table top of 60 x 40 mm on one leg, as it stands
+let table = cad.union(cad.box(8.0, 8.0, 80.0, .Corner(cad.v3(-4.0, -4.0, 0.0)))?, block(60.0, 40.0, 4.0, 78.0)?)?
+let _ = design.part("table", table, .{ supports: .Some(.Everywhere), brim: .Some(.Width(5.0)) })?
+```
+
+- `supports` answers the `overhang` warning. With `.FromBed` the check still warns when more than 1 mm² hangs over the part itself,
+  since no support can stand there. A `most_overhang` keeps its limit either way.
+- `mid-air` still warns, because a slicer may leave out an edge or a point. Look at those places in the preview.
+- A `foot` warning means that the part is tall for what it stands on. `brim` answers it, and so does `print` with the part lying down.
+  Loose pins of a `split` part have an automatic brim already.
+- Say `.Off` only when the part must not have any, even if the person has supports or a brim on for everything else. An `overhang` or a `foot` still warns.
+- Without these options, no file mentions supports or a brim, and the settings of the slicer decide.
+- A person who chose the support type "manual" in OrcaSlicer gets none, whatever the file says.
+  [orcaslicer.md](orcaslicer.md#supports-and-a-brim-from-the-file) says what was tested.
 
 ## Several filaments
 
@@ -633,7 +670,7 @@ longer fit on the same plate, `export` asks for a new folder. `beam.pieces` and 
 | Joint | What it does |
 | --- | --- |
 | `.Flat` | Flat faces only, for gluing |
-| `.Pins(.{ diameter, depth, count, wall, fit, hole, fixed })` | Round pins across the cut, `count` at each interface where two pieces touch and `depth` into each piece. They are separate parts and print upright. With `fixed: true`, they are part of the piece behind the plane instead |
+| `.Pins(.{ diameter, depth, count, wall, fit, hole, fixed })` | Round pins across the cut, `count` at each interface where two pieces touch and `depth` into each piece. They are separate parts and print upright, with an automatic brim. With `fixed: true`, they are part of the piece behind the plane instead |
 | `.Dovetails(.{ slide, width, depth, count, wall, fit })` | Tails that lock the pieces together. The piece in front of the plane slides in along `slide`. The slots are closed at that end, stopping the piece in place |
 
 "In front of the plane" is the side its normal points toward. The program chooses joint locations automatically. Both joint types keep `wall`
@@ -665,6 +702,7 @@ are checked before that rounding.
 | `first-layer` | What the spread of the first layer leaves of the gap between such bodies, in mm | at least 0.03 | **only warns** |
 | `bed` | How far the part sticks out of the printer's space, in mm | 0 | fails |
 | `contact` | Area on the bed in mm² | at least `least_contact` | fails |
+| `foot` | How firmly each separate body stands for its height: the width of the square foot that would hold as well against a push from the weakest side, in mm. A rule of thumb, and not a test in a print | 5 mm up to 25 mm high, 10 mm up to 50, 15 mm up to 132 and 20 mm up to 314. None with a `brim` | **only warns** |
 | `body-width` | The narrowest stroke of a body in a part of several, in mm, in cuts between its flat faces and along them. A pointed end does not count. OrcaSlicer leaves out thinner ones, and an empty groove stays, see [orcaslicer.md](orcaslicer.md#several-filaments) | 0.5, and 0.55 for a body on the bed | **only warns** |
 | `overlap` | Material that two parts share in the finished object, in mm³. Also that of two bodies of one part. For pressed parts, how deep they overlap, in mm | 0, or what the model says | fails |
 | `clearance` | A gap that you asked for, in mm. An overlap counts below zero | the gap ± `within` | fails |
@@ -675,8 +713,8 @@ are checked before that rounding.
 | `play` | How far a part [can go](#how-far-a-part-can-go) one way before another one stops it, in mm or degrees | the reach that you ask for | fails |
 | `plate-gap` | Gap between the closest parts on a plate, in mm | at least 1 | **only warns**, but fails if they touch |
 | `hollows` | Sealed hollows in a part. The text gives the volume, size and place of the largest ones | 0 | **only warns** |
-| `overhang` | Area above the bed that faces down within 40 degrees of level, in mm². The text counts the places and describes the largest | 1 | **only warns**, but fails above `most_overhang` |
-| `mid-air` | Points and edges that start in the air between steep sides, also with a flat of up to 1 mm². They are no overhang, and a slicer may not mark them. The text gives the length, place and air below of the longest ones. Room below 0.2 mm is no air, or below the first layer of the printer when that is thinner | 0 | **only warns**, but fails above `most_mid_air` |
+| `overhang` | Area above the bed that faces down within 40 degrees of level, in mm². The text counts the places and describes the largest | 1. None with `supports` | **only warns**, but fails above `most_overhang` |
+| `mid-air` | Points and edges that start in the air between steep sides, also with a flat of up to 1 mm². They are no overhang, and a slicer may not mark them or may leave them without a support. The text gives the length, place and air below of the longest ones. Room below 0.2 mm is no air, or below the first layer of the printer when that is thinner | 0 | **only warns**, but fails above `most_mid_air` |
 
 `overlap` checks every pair of parts automatically. Contact is fine, and so is an overlap less than 0.001 mm
 deep. Parts that touch on several sides, such as a peg filling its hole, fail without a number because contact
