@@ -118,6 +118,17 @@ test "a sketch lies on a face that is flat, and never on a facet" {
             assert declined(try pocket(part, square, 2.0)) == .Some(.NotFlat)
         }
     }
+    // a turned curve that is flat all the way counts
+    let side = Path.start(v2(0.0, 0.0))?
+    side.line_to(v2(10.0, 0.0))?
+    side.line_to(v2(10.0, 10.0))?
+    side.cubic_to(v2(7.0, 10.0), v2(3.0, 10.0), v2(0.0, 10.0))?
+    assert boss(revolve(Profile.new(side.close()?)?)?, Profile.new(Loop.circle(2.0)?)?, 1.0)?.bounds().high.z == 11.0
+    // a face that is as high as the second highest, but not as the highest, does not matter, in any order
+    let steps = [box(9.0, 9.0, 10.0)?, box(9.0, 9.0, 10.00009, .Corner(v3(20.0, 0.0, 0.0)))?, box(9.0, 9.0, 10.00018, .Corner(v3(40.0, 0.0, 0.0)))?]
+    for order in [(0u64, 1u64, 2u64), (2, 1, 0), (1, 2, 0)] {
+        assert join_all([steps[order.0].clone(), steps[order.1].clone(), steps[order.2].clone()])?.sketch_plane()?.origin().z == 10.00018
+    }
     // two posts of one height share their plane
     let posts = union(box(5.0, 5.0, 9.0)?, box(5.0, 5.0, 9.0, .Corner(v3(20.0, 0.0, 0.0)))?)?
     assert posts.sketch_plane()?.origin().z == 9.0

@@ -182,10 +182,9 @@ fn Solid.highest_face(s: Solid) -> Vec<u64> fails { FeatureError } {
     let planes = known.flat_planes()
     let seen: Vec<bool> = Vec.filled(s.triangle_count(), false)
     let best: Vec<u64> = []
-    let best_plane: Option<FlatPlane> = .None
+    let best_plane = FlatPlane { through: ORIGIN, normal: ORIGIN }
     let top = -std.f64.INFINITY
-    // whether another plane has a face as high as the best one
-    let unclear = false
+    let others: Vec<(f64, FlatPlane)> = []
     for t in 0..s.triangle_count() {
         let .Some(plane) = planes[known.faces.of[t].index] else { continue }
         if seen[t] { continue }
@@ -199,20 +198,15 @@ fn Solid.highest_face(s: Solid) -> Vec<u64> fails { FeatureError } {
             sum += n * (s.corner(3 * k).z + s.corner(3 * k + 1).z + s.corner(3 * k + 2).z) / 3.0
         }
         let height = sum / area
-        if best.is_empty() || height > top + FLAT_ENOUGH {
-            unclear = false
-        } else if height < top - FLAT_ENOUGH {
-            continue
-        } else if best_plane is .Some(other) && !plane.is_same(other) {
-            unclear = true
-        }
+        others.push((height, plane))
         if best.is_empty() || height > top + 1e-9 {
             top = height
             best = face
-            best_plane = .Some(plane)
+            best_plane = plane
         }
     }
-    if best.is_empty() || unclear { fail .NotFlat }
+    // no other plane may have a face as high as the best one
+    if best.is_empty() || others.any({ o => o.0 >= top - FLAT_ENOUGH && !o.1.is_same(best_plane) }) { fail .NotFlat }
     best
 }
 
@@ -234,12 +228,12 @@ fn Solid.flat_planes(s: Solid) -> Vec<Option<FlatPlane>> {
     let widest: Vec<Option<u64>> = Vec.filled(s.face_count(), Option<u64>.None)
     for t in 0..s.triangle_count() {
         let f = s.faces.of[t].index
-        if !(s.faces.surfaces[f] is .Flat { .. } | .Free | .Unknown { .. }) { continue }
+        if !(s.faces.surfaces[f] is .Flat { .. } | .Turned { .. } | .Free | .Unknown { .. }) { continue }
         if widest[f] is .Some(w) && s.normal(w).len() >= s.normal(t).len() { continue }
         widest[f] = .Some(t)
     }
     let planes: Vec<Option<FlatPlane>> = [if w is .Some(t) { Option.Some(FlatPlane { through: s.corner(3 * t), normal: s.normal(t).unit() }) } else { .None } for w in widest]
-    // the surface of any other shape does not tell whether it is flat
+    // a free or turned surface does not tell whether it is flat
     for t in 0..s.triangle_count() {
         let f = s.faces.of[t].index
         let .Some(plane) = planes[f] else { continue }
