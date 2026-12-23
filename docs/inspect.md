@@ -93,7 +93,7 @@ of its own too:
   triangles, not sampled. A knife edge sharper than 30 degrees has a thickness of 0.
   Where the way leads out through a steeper face, nothing is measured
 - `bed_fit`, `bed_contact`, `first_layer_area`, `section_area`, `overhang`,
-  `overhang_places`, `support_volume`, `bodies`, `self_crossing`
+  `overhang_places`, `support_volume`, `air_starts`, `bodies`, `self_crossing`
 
 `self_crossing` finds everything that Booleans and `Mesh.to_solid` refuse with
 `Tangled`. It also finds surfaces that cross only along edges, such as two boxes with
@@ -127,6 +127,7 @@ choose by your own rule from `ways.all()`:
 | `contact` | Area on the bed, as `bed_contact` |
 | `overhang`, `places` | Area that `overhang` counts, and where, largest place first |
 | `support` | Volume straight below the overhangs, as `support_volume` |
+| `starts` | Where the part starts in the air, as `air_starts`. `steep_starts()` counts those that are no overhang |
 | `height` | Height of the part |
 | `margin`, `lean` | How far the center of gravity lies inside of the outline around the contact, in mm, and how far the part can lean before it falls. Of several bodies, the one that falls first |
 | `fit` | Whether it fits the printer. `lay` includes a turn on the bed when only that makes it fit |
@@ -140,25 +141,26 @@ good as the best of those left:
 2. It can lean by 5 degrees without falling over
 3. It has the contact that `PrintRules.least_first_layer` asks for
 4. `LeastSupport`, within 1% of the volume of the part
-5. `AlongLayers`, within 5 degrees, when you named loads
-6. `MostContact`, within 10%
-7. `Lowest`
+5. `FewestStarts`: the fewest places that start in the air and are no overhang
+6. `AlongLayers`, within 5 degrees, when you named loads
+7. `MostContact`, within 10%
+8. `Lowest`
 
-`goals` puts what matters most to you first among steps 4 to 7. When nothing passes step 2
+`goals` puts what matters most to you first among steps 4 to 8. When nothing passes step 2
 or 3, those stay that come closest, and `why` says so. When several are left, the present
-way wins. If it is not among them, steps 4 to 7 decide once more, with 1% of the room for
+way wins. If it is not among them, steps 4 to 8 decide once more, with 1% of the room for
 what is about as good.
 
 `ways.clearly_better()` gives the best way only when turning the part is worth it: the present
 way does not fit, stand or hold on, or at least half of the support goes, and that is 10% of
-the volume of the part or more. It also gives the present way when
+the volume of the part or more, or nothing starts in the air any more. It also gives the present way when
 the part fits only after a turn on the bed. The [kit](models.md#checks) shows it as a tip.
 
 `ways.with_contact({ way => … })` chooses once more by your own measure of the contact, such as
 that of a narrower first layer. Give `None` for a way that cannot be printed,
 but not for the present one.
 
-What it does not know:
+What the choice does not know:
 
 - **Strength.** The angle to a load is geometry, not a number for how much a part holds.
   Name the stress inside the part: the load on a shelf bends its bracket along both legs,
@@ -171,7 +173,24 @@ What it does not know:
 
 Nothing was printed to test the order. The numbers agree with a separate computation on
 30,000 random parts, half of them rounded as in a file, and `support` on 22,000 of them. A
-part of 370,000 triangles takes about 3 seconds, and a rough scan of 400,000 about 9.
+part of 370,000 triangles takes about 5 seconds, and a rough scan of 400,000 about 15.
+
+## What starts in the air
+
+An edge or a point that starts in the air is no overhang when its sides are steep: the bar of
+a chain link, or a cone on its tip under an arm. It still needs support or a bridge, and
+slicers do not warn about it. `Solid.air_starts(degrees)` lists such places, the longest
+first. Each `AirStart` says where it is (`box`), how far it reaches (`length`), how much air is
+below it (`gap`) and whether it is `free` or grows out of the part at an end. `hangs` is true when
+`overhang` counts it too, as for a level patch.
+
+It finds every piece that grows by a layer before it joins something lower. Of edges held at
+an end it finds those where one layer reaches more than 2 mm over air. It leaves out what
+starts less than a layer above the bed or the part below, and edges beside a face that hangs.
+
+In 8,000 random parts, all pieces agree with those that begin in a cut right above each low
+point. A comparison of neighboring layers found 5 edges held at an end that the search missed:
+they rise and fall by about a layer, a little steeper than its limit.
 
 ## Repair
 

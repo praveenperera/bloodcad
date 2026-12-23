@@ -16,6 +16,8 @@ namespace kit
     Contact
     /// Area that faces down and may need supports
     Overhang
+    /// Points and edges that start in the air between steep sides, which no slicer marks as an overhang
+    MidAir
     /// The gap between parts on one plate
     PlateGap
     /// Material that parts share in the finished object
@@ -33,6 +35,7 @@ fn CheckKind.name(k: CheckKind) -> str {
         .Bed => "bed"
         .Contact => "contact"
         .Overhang => "overhang"
+        .MidAir => "mid-air"
         .PlateGap => "plate-gap"
         .Overlap => "overlap"
         .Clearance => "clearance"
@@ -184,7 +187,7 @@ fn Piece.rounded(p: Piece) -> Piece fails { cad.ShapeError } {
 }
 
 /// The checks of one part the way it prints
-fn Laid.check_lying(l: Laid, there: cad.Solid, bed: Bed, mut checks: Vec<Check>) fails { cad.ShapeError } {
+fn Laid.check_lying(l: Laid, there: cad.Solid, bed: Bed, mut checks: Vec<Check>) fails { Error, cad.ShapeError } {
     let p = l.piece
     let name: Vec<str> = [p.id.clone()]
     let (bodies, hollows) = surfaces(p.lying)
@@ -227,6 +230,31 @@ fn Laid.check_lying(l: Laid, there: cad.Solid, bed: Bed, mut checks: Vec<Check>)
         parts: name, measured: .Some(hanging), at_least: .None, at_most: .Some(most), unit: "mm2",
         text: "faces down within ${plain(OVERHANG_DEGREES)} degrees of level and may need supports, also for a short bridge. `print` turns the part another way up.$where",
     })
+    let starts = p.whole.air_starts(OVERHANG_DEGREES) catch { e => fail problem(.NoShape, p.id, "it could not be searched for places that start in the air: cad.$e") }
+    // the others hang, and count as an overhang already
+    let steep = [a for a in starts if !a.hangs]
+    let allowed = p.most_mid_air ?? 0
+    checks.push(Check {
+        kind: .MidAir, outcome: if steep.len() <= allowed { .Passed } else if p.most_mid_air.is_some() { .Failed } else { .Warned },
+        parts: [p.id.clone()], measured: .Some(steep.len().to_f64()), at_least: .None, at_most: .Some(allowed.to_f64()), unit: "places",
+        text: "start in the air between sides too steep to count as an overhang. They need supports or a bridge, and a slicer may not say so${listed_starts(steep)}",
+    })
+}
+
+/// More places than this are only counted
+const STARTS_SHOWN: u64 = 8
+
+fn listed_starts(starts: [cad.AirStart]) -> str {
+    let out = ""
+    for i in 0..std.num.min(starts.len(), STARTS_SHOWN) {
+        let a = starts[i]
+        let at = a.box.center()
+        let what = if a.length < 0.05 { "a point" } else { "an edge of ${brief(a.length)} mm" }
+        out.push("${if i == 0 { ": " } else { "; " }}$what at (${plain(settled(at.x))}, ${plain(settled(at.y))}, ${plain(settled(at.z))}) with ${brief(a.gap)} mm of air below${if a.free { "" } else { ", held at an end" }}")
+    }
+    if starts.len() > STARTS_SHOWN { out.push("; and ${starts.len() - STARTS_SHOWN} shorter ones") }
+    if !starts.is_empty() { out.push(", with the part turned the way it prints") }
+    out
 }
 
 /// Says where something is on a part that lies the way it prints, before it moves to its spot

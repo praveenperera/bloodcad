@@ -154,3 +154,15 @@ When `check` adds a `tip` for the part, that way up needs far less support, so t
 
 When it needs supports, tell the person to switch them on for that part in OrcaSlicer: choose the part, open the tab
 "Support" and tick "Enable support". They are off in the usual profiles, and no file of BloodCAD switches them on.
+
+## What to do about mid-air
+
+`mid-air` names an edge or a point that starts with nothing below it, such as the lowest edge of a bar whose sides lean 45
+degrees. The first line of it hangs in the air. It is no overhang, so OrcaSlicer neither warns nor adds supports.
+
+| What starts in the air | What to do |
+| --- | --- |
+| An edge between two posts, up to about 20 mm | It may print as a bridge, but a line on a sharp edge has little to hold on to. A flat of 1 mm along the edge helps, and then counts as an overhang |
+| An edge or a point with a free end | Turn the part, reach it with a slope from the part or the bed, or paint a support there in OrcaSlicer |
+
+When it is fine, say so with `most_mid_air: .Some(1)`. These are common rules too, not tests of this project.

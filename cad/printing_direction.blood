@@ -4,6 +4,8 @@ namespace cad
 @derive(Copy, Eq) pub enum PrintGoal {
     /// The least room to fill with support
     LeastSupport
+    /// The fewest places that start in the air between sides too steep to hang
+    FewestStarts
     /// Layers that lie along the loads that the caller named. Without loads it decides nothing
     AlongLayers
     /// The largest area on the bed
@@ -42,6 +44,8 @@ pub struct PrintDirection {
     pub places: Vec<OverhangPlace>
     /// `support_volume` in mm3
     pub support: f64
+    /// Where the part starts in the air, as `air_starts` finds it, the largest first. Those that hang are among `places` too
+    pub starts: Vec<AirStart>
     pub height: f64
     /// How far the center of gravity lies inside of the outline around everything that touches the bed, in mm.
     /// Negative when it lies outside. Of several bodies, this is the one that falls over first. A body that does
@@ -61,6 +65,9 @@ pub struct PrintDirection {
 
 /// Whether the part fits the printer this way
 pub fn PrintDirection.fits(d: PrintDirection) -> bool { d.fit is .Fits }
+
+/// How many places start in the air and are no overhang, so that `support` leaves them out
+pub fn PrintDirection.steep_starts(d: PrintDirection) -> u64 { [a.length for a in d.starts if !a.hangs].len() }
 
 /// What a step of the choice went by
 @derive(Copy) pub enum DirectionTest {
@@ -101,14 +108,16 @@ pub fn PrintDirections.present(d: PrintDirections) -> PrintDirection {
 /// The direction that won, when turning the part is clearly worth it. `None` when the present one is about as good
 ///
 /// The winner fits, stands and holds on to the bed, and the present direction does not. Or the winner needs at most
-/// half of the support, and that saves at least a tenth of the volume of the part. The winner can also be the present
-/// direction, when the part only fits the bed after a turn around the vertical axis
+/// half of the support, and that saves at least a tenth of the volume of the part. Or nothing starts in the air any
+/// more between steep sides, for no more support. The winner can also be the present direction, when the part only
+/// fits the bed after a turn around the vertical axis
 pub fn PrintDirections.clearly_better(d: PrintDirections) -> Option<PrintDirection> {
     let (best, now) = (d.best(), d.present())
     let as_it_lies = d.passes(now) && now.bed_turn == 0.0
     if best.present && as_it_lies || !d.passes(best) { return .None }
     let saves = best.support <= CLEAR_SHARE * now.support && now.support - best.support >= CLEAR_SAVING * d.volume
-    if !as_it_lies || saves { .Some(best) } else { .None }
+    let lands = best.steep_starts() == 0 && now.steep_starts() > 0 && best.support <= now.support + SUPPORT_SLACK * d.volume
+    if !as_it_lies || saves || lands { .Some(best) } else { .None }
 }
 
 /// Support is clearly less when it is at most this share of what the present direction needs
@@ -148,8 +157,8 @@ fn PrintDirection.stands(d: PrintDirection, least_lean: f64) -> bool { d.margin 
 /// 1. It fits the printer
 /// 2. It stands without falling over
 /// 3. It has the least contact that `PrintRules` asks for
-/// 4. The goals, in the order of the caller: support within 1% of the volume of the part, loads within 5
-///    degrees, contact within 10%, and the height
+/// 4. The goals, in the order of the caller: support within 1% of the volume of the part, the number of
+///    places that start in the air and do not hang, loads within 5 degrees, contact within 10%, and the height
 ///
 /// When nothing passes step 1, all directions stay. When nothing passes step 2 or 3, those stay that come closest.
 /// Of several that are left at the end, the present one wins. Otherwise the goals decide once more, with next to no
@@ -158,6 +167,7 @@ fn PrintDirection.stands(d: PrintDirection, least_lean: f64) -> bool { d.margin 
 /// It knows shapes only. It has no numbers for strength, and does not see that a bridge needs no support
 pub fn Solid.print_directions(s: Solid, rules: DirectionRules = DirectionRules {}) -> PrintDirections fails { InspectError } {
     if !(rules.least_lean >= 0.0 && rules.least_lean <= 90.0) { fail .BadNumber }
+    if !(rules.print.layer > 0.0 && rules.print.layer <= 10.0) { fail .BadNumber }
     if !(rules.print.least_first_layer >= 0.0 && rules.print.least_first_layer <= REACH) { fail .BadNumber }
     // a turn around a far origin could take the solid out of reach
     let home = Affine.shift(s.bounds().center().times(-1.0))
@@ -190,7 +200,7 @@ fn ranked(found: [PrintDirection], rules: DirectionRules, volume: f64) -> PrintD
 
 fn DirectionRules.all_goals(r: DirectionRules) -> Vec<PrintGoal> {
     let out: Vec<PrintGoal> = []
-    let rest: Vec<PrintGoal> = [.LeastSupport, .AlongLayers, .MostContact, .Lowest]
+    let rest: Vec<PrintGoal> = [.LeastSupport, .FewestStarts, .AlongLayers, .MostContact, .Lowest]
     for g in r.goals { if !out.contains(g) { out.push(g) } }
     for g in rest { if !out.contains(g) { out.push(g) } }
     out
@@ -211,6 +221,7 @@ const CLOSE: f64 = 0.01
 fn PrintGoal.good_enough(g: PrintGoal, most: f64, volume: f64, room: f64) -> f64 {
     match g {
         .LeastSupport => most - SUPPORT_SLACK * room * volume
+        .FewestStarts => most
         .AlongLayers => most - ANGLE_SLACK * room
         .MostContact => most * (1.0 - CONTACT_SLACK * room)
         .Lowest => most - HEIGHT_SLACK * room
@@ -264,6 +275,7 @@ fn near_best(open: [u64], worth: (u64) -> f64, least: (f64) -> f64) -> Vec<u64> 
 fn PrintDirection.worth(d: PrintDirection, goal: PrintGoal) -> f64 {
     match goal {
         .LeastSupport => -d.support
+        .FewestStarts => -d.steep_starts().to_f64()
         .AlongLayers => -(d.load_angle ?? 0.0)
         .MostContact => d.contact
         .Lowest => -d.height
@@ -389,6 +401,7 @@ fn Solid.lying_with(s: Solid, up: Direction, bodies: [Standing], rules: Directio
     }
     let lay = turn.then(turned.to_bed())
     let there = s.laid(lay)?
+    let grid = SupportGrid.over(there)
     let Ok(hanging) = try there.hanging(rules.print.overhang) else { fail .BadNumber }
     let overhang: f64 = 0.0
     for t in hanging { overhang += there.normal(t).len() / 2.0 }
@@ -403,7 +416,8 @@ fn Solid.lying_with(s: Solid, up: Direction, bodies: [Standing], rules: Directio
         load_angle = .Some((load_angle ?? 0.0).max(across))
     }
     PrintDirection {
-        up, lay, present: false, contact: there.bed_contact(), overhang, places: there.places_of(hanging), support: there.room_below(hanging),
+        up, lay, present: false, contact: there.bed_contact(), overhang, places: there.places_of(hanging), support: there.room_below(grid, hanging),
+        starts: there.starts_with(grid, hanging, rules.print.layer),
         height: there.bounds().high.z, margin, lean, fit, bed_turn, load_angle,
     }
 }
@@ -466,8 +480,11 @@ fn PrintDirection.told(d: PrintDirection, step: DirectionStep, first: bool) -> s
         }
         .By { goal } => match goal {
             // several passed when they are about as good as the best, which this one may not be
-            .LeastSupport => if one && d.support <= 0.0 { "$who needs no support." } else {
+            .LeastSupport => if one && d.support <= 0.0 && d.steep_starts() == 0 { "$who needs no support." } else {
                 "$who ${if one { "needs" } else { "need about" }} the least support, here ${if d.support <= 0.0 { "none" } else { "${brief(d.support)} mm3" }}."
+            }
+            .FewestStarts => if d.steep_starts() == 0 { "$who ${if one { "starts" } else { "start" }} nothing in the air." } else {
+                "$who ${if one { "has" } else { "have" }} the fewest places that start in the air, here ${d.steep_starts()}."
             }
             .AlongLayers => "$who ${if one { "has" } else { "have" }} the loads ${if one { "" } else { "about " }}closest to the layers, here within ${brief(d.load_angle ?? 0.0)} degrees."
             .MostContact => "$who ${if one { "has" } else { "have about" }} the most contact with the bed, here ${brief(d.contact)} mm2."

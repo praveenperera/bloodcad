@@ -1,0 +1,127 @@
+namespace cad
+
+/// A wall with a bar of 12 mm on it, whose lowest edge starts `high` above the bed and has two sides of 45 degrees
+fn bar_in_the_air(high: f64) -> Solid fails { ShapeError } {
+    // the bar reaches 6 mm out of a wall that is thinner than it is long
+    let wall = box(12.0, 4.0, 30.0, .Corner(v3(0.0, 10.0, 0.0)))?
+    let side = [v2(0.0, high), v2(5.0, high + 5.0), v2(5.0, high + 8.0), v2(-5.0, high + 8.0), v2(-5.0, high + 5.0)]
+    let bar = laid_prism(side, 12.0)?.moved(Affine { x: Y_AXIS.vector(), y: Z_AXIS.vector(), z: X_AXIS.vector(), origin: v3(0.0, 6.0, 0.0) })?
+    union(wall, bar)?
+}
+
+test "an edge that starts in the air is found, also between steep sides" {
+    let s = bar_in_the_air(10.3)?
+    assert s.overhang(40.0)? == 0.0
+    let starts = s.air_starts(40.0)?
+    assert starts.len() == 1
+    let a = starts[0]
+    assert near(a.length, 12.0, 1e-9) && near(a.gap, 10.3, 1e-9) && a.area == 0.0 && !a.hangs && a.free && a.box.center().minus(v3(6.0, 6.0, 10.3)).len() < 1e-9
+    // turned on the bed it is the same place
+    let turned = s.moved(Affine.turn_z(33.0))?.air_starts(40.0)?
+    assert turned.len() == 1 && near(turned[0].length, 12.0, 1e-9) && near(turned[0].gap, 10.3, 1e-9)
+    // less than a layer above the bed it prints on the bed
+    assert bar_in_the_air(0.15)?.air_starts(40.0)?.is_empty() && bar_in_the_air(0.25)?.air_starts(40.0)?.len() == 1
+}
+
+test "points and patches start in the air, and pits do not" {
+    // a mushroom upside down has no start, and one with a tip on each of two arms has two
+    let post = box(4.0, 4.0, 30.0, .Corner(v3(-2.0, -2.0, 0.0)))?
+    let beam = box(40.0, 4.0, 4.0, .Corner(v3(-20.0, -2.0, 26.0)))?
+    let tips = union(post, beam)?
+    for x in [-18.0f64, 18.0] { tips = union(tips, cone(0.0, 1.9, 9.0, .{ at: v3(x, 0.0, 18.0) })?)? }
+    let two = tips.air_starts(40.0)?
+    assert two.len() == 2 && two.all({ a => a.length < 0.01 && a.area == 0.0 && !a.hangs && near(a.gap, 18.0, 1e-9) })
+    // a table that hangs its leg into the air: a level patch, which is an overhang already
+    let leg = union(union(post, beam)?, box(3.0, 3.0, 20.0, .Corner(v3(15.0, -1.5, 8.0)))?)?
+    let patch = leg.air_starts(40.0)?
+    assert patch.len() == 1 && near(patch[0].area, 9.0, 1e-9) && patch[0].hangs && near(patch[0].gap, 8.0, 1e-9) && near(patch[0].box.center().x, 16.5, 1e-9)
+    // blind holes, pockets with a tip and sealed hollows have low points of their own, but no material starts there
+    let block = box(30.0, 30.0, 20.0, .Corner(v3(-15.0, -15.0, 0.0)))?
+    let holed = cut(cut(block, cone(0.0, 5.0, 8.0, .{ at: v3(-7.0, 0.0, 12.0) })?)?, box(5.0, 5.0, 5.0, .Center(v3(6.0, 0.0, 10.0)))?)?
+    assert holed.air_starts(40.0)?.is_empty()
+    for s in [block, sphere(5.0)?.moved(Affine.shift(v3(0.0, 0.0, 5.0)))?] { assert s.air_starts(40.0)?.is_empty() }
+    // a ball above the bed is one start, and its bottom hangs
+    let ball = sphere(5.0)?.moved(Affine.shift(v3(0.0, 0.0, 9.0)))?.air_starts(40.0)?
+    assert ball.len() == 1 && ball[0].hangs && near(ball[0].gap, 4.0, 0.02)
+}
+
+test "a corner whose upper side starts there too is found" {
+    // a plate that leans on a post, with one corner down in the air
+    let plate = box(20.0, 20.0, 3.0, .Center(ORIGIN))?.moved(Affine.turn_z(45.0).then(Affine.turn_y(60.0)))?
+    let post = box(6.0, 6.0, 40.0, .Center(v3(0.0, 0.0, 0.0)))?
+    let s = union(plate, post)?.moved(Affine.shift(v3(0.0, 0.0, 20.0)))?
+    let low = plate.bounds().low.z + 20.0
+    let starts = [a for a in s.air_starts(20.0)? if a.free]
+    assert starts.len() == 1 && near(starts[0].box.low.z, low, 1e-9) && near(starts[0].gap, low, 1e-9)
+}
+
+test "a long edge that starts at a free corner is one place with it" {
+    // the lowest edge of the bar climbs by 0.5 mm over 12 mm, away from a wall at its high end
+    let side = [v2(0.0, 10.0), v2(5.0, 16.0), v2(-5.0, 16.0)]
+    let bar = laid_prism(side, 12.0)?.moved(Affine { x: Y_AXIS.vector(), y: Z_AXIS.vector(), z: X_AXIS.vector(), origin: ORIGIN }.then(Affine.turn_y(-std.f64.atan2(0.5, 12.0) * 180.0 / std.f64.PI)))?
+    let s = union(bar, box(6.0, 20.0, 30.0, .Corner(v3(11.0, -10.0, 0.0)))?)?
+    let starts = s.air_starts(40.0)?
+    assert starts.len() == 1 && starts[0].free && !starts[0].hangs && starts[0].length > 11.0 && starts[0].length < 12.0
+}
+
+test "a print direction is better when less of the part starts in the air" {
+    // on a wall that stands well, so that nothing else decides
+    let s = union(bar_in_the_air(10.3)?, box(12.0, 12.0, 30.0, .Corner(v3(0.0, 10.0, 0.0)))?)?
+    let d = s.print_directions(.{ print: .{ overhang: 40.0 } })?
+    let now = d.present()
+    assert now.steep_starts() == 1 && now.support == 0.0 && near(now.starts[0].length, 12.0, 1e-9)
+    assert d.best().steep_starts() == 0 && d.clearly_better() is .Some(_)
+    let why = d.why()
+    assert why.contains("nothing in the air.") && !why.contains("needs no support")
+    // when the contact matters most, the choice does not look at that
+    let first = s.print_directions(.{ print: .{ overhang: 40.0 }, goals: [.MostContact] })?
+    for w in first.all() { assert first.best().contact >= 0.9 * w.contact || !w.fits() || w.lean < 5.0 }
+    for layer in [0.0f64, -1.0, 11.0, std.f64.NAN] { assert (try s.print_directions(.{ print: .{ layer } })).err() == .Some(InspectError.BadNumber) }
+}
+
+/// Two posts 20 mm apart, and between them a bar whose lowest edge climbs by `rise` and has two sides of 50 degrees
+fn edge_between_posts(rise: f64) -> Solid fails { ShapeError } {
+    let tall = 5.0 * sin_cos_degrees(50.0).0 / sin_cos_degrees(50.0).1
+    let ends = [(-1.0f64, 10.0 - rise / 20.0), (21.0, 10.0 + rise * 21.0 / 20.0)]
+    let sections = [Section { profile: Profile.new(Loop.polygon([v2(0.0, z), v2(5.0, z + tall), v2(-5.0, z + tall)])?)?, place: Affine { x: Y_AXIS.vector(), y: Z_AXIS.vector(), z: X_AXIS.vector(), origin: v3(x, 0.0, 0.0) } } for (x, z) in ends]
+    let s = loft(sections, Tolerance.standard())?
+    for x in [-6.0f64, 20.0] { s = union(s, box(6.0, 12.0, 60.0, .Corner(v3(x, -6.0, 0.0)))?)? }
+    s
+}
+
+test "a low edge between two posts is a place of its own when it is near level" {
+    for rise in [0.0f64, 0.7, 1.9] {
+        let s = edge_between_posts(rise)?
+        let starts = s.air_starts(40.0)?
+        assert starts.len() == 1 && !starts[0].free && !starts[0].hangs && near(starts[0].length, 20.0, 1e-6)
+        assert near(starts[0].box.low.z, 10.0, 0.01) && near(starts[0].box.size().z, rise, 1e-6) && near(starts[0].gap, 10.0 + rise, 0.01)
+    }
+    // each layer reaches 1.6 mm farther than the one below it
+    assert edge_between_posts(2.5)?.air_starts(40.0)?.is_empty()
+}
+
+test "the upper bar of a leaning link starts in the air" {
+    let shape = Profile.with_holes(Loop.rounded_rectangle(32.0, 20.0, 10.0)?, [Loop.rounded_rectangle(24.0, 12.0, 6.0)?])?
+    let link = extrude(shape, 4.0)?.moved(Affine.shift(v3(0.0, 0.0, -2.0)).then(Affine.turn_x(45.0)).then(Affine.shift(v3(0.0, 0.0, 7.5))))?
+    let s = cut(link, box(80.0, 60.0, 20.0, .Center(v3(0.0, 0.0, -10.0)))?)?
+    let starts = s.air_starts(40.0)?
+    assert starts.len() == 1 && !starts[0].free && !starts[0].hangs
+    // 12 mm of it are level at the top, and it bends down into both sides
+    let top = starts[0].box.high.z
+    assert near(top, 7.5 + (6.0 - 2.0) * sin_cos_degrees(45.0).0, 1e-9) && starts[0].length > 12.0 && starts[0].length < 14.0
+}
+
+test "what rests on another body does not start in the air" {
+    let plate = box(20.0, 20.0, 2.0)?
+    // a prism that stands on its edge on the plate, and one 1 mm above it
+    let prism = laid_prism([v2(0.0, 0.0), v2(3.0, 5.0), v2(-3.0, 5.0)], 10.0)?.moved(Affine.turn_x(90.0))?
+    let resting = union(plate, prism.moved(Affine.shift(v3(10.0, 15.0, 2.0)))?)?
+    assert resting.air_starts(40.0)?.is_empty()
+    let above = union(plate, prism.moved(Affine.shift(v3(10.0, 15.0, 3.0)))?)?.air_starts(40.0)?
+    assert above.len() == 1 && near(above[0].gap, 1.0, 1e-9) && near(above[0].length, 10.0, 1e-9)
+}
+
+test "rules without sense for starts are refused" {
+    let s = box(1.0, 1.0, 1.0)?
+    for (degrees, layer) in [(91.0f64, 0.2f64), (-1.0, 0.2), (45.0, 0.0), (45.0, 11.0), (45.0, std.f64.NAN)] { assert (try s.air_starts(degrees, layer)).err() == .Some(InspectError.BadNumber) }
+}

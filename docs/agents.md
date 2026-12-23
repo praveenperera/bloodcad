@@ -96,7 +96,7 @@ build/bitstand export bits=8 --out out/bitstand
 printer: no profile, so its bed, fits and allowances are defaults. Nobody has measured them on your printer
 bitstand
   part stand: 109.6 x 18.95 x 25 mm, 44767.4 mm3, plate 1, thinnest wall 2 mm at (-48.0819, -2.1154, 1)
-  7 checks passed
+  8 checks passed
 ```
 
 Give the person `out/bitstand/bitstand.3mf` for OrcaSlicer. A new size needs no new
@@ -231,6 +231,7 @@ with a star, the rest is up to you.
 | Walls | At least 0.8 mm, which is two lines. 1.2 mm or more if they carry a load |
 | Floors and lids | At least 0.8 mm |
 | Overhangs * | Up to 50° from upright prints without supports, and so do ledges up to 1 mm wide, short bridges, and round holes on their side up to about 8 mm, although `check` warns about them: [recipes.md](recipes.md#is-this-overhang-fine). Else turn the part, or bevel the underside at 45° |
+| Edges in the air * | The lowest edge of a bar or link needs something below it, also when its sides are steep: [recipes.md](recipes.md#what-to-do-about-mid-air) |
 | Gaps between parts * | `printer.gap(.Sliding)` and other fits give the size, and `clearance` checks it. When the person gives a number, use that and check it with `.Gap(0.2)`: [models.md](models.md#fits) |
 | Round holes | Come out a little small. `printer.hole(8.0)` gives the size to model for an upright hole of 8 mm |
 | Letters | Strokes and gaps of at least 0.4 mm: [text.md](text.md#sizes) |

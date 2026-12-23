@@ -1,0 +1,212 @@
+namespace cad
+
+/// The lowest place of something that a print begins in the air, with nothing below it. It needs support, unless it is
+/// short enough to print as a bridge
+///
+/// Its sides may be steep enough to hold themselves. Then no rule for overhangs sees it, and a slicer may not either
+@derive(Copy) pub struct AirStart {
+    /// Where it is, on a part that stands on the bed
+    pub box: Bounds
+    /// How far it reaches, seen from above, in mm. 0 for a point
+    pub length: f64
+    /// Level area that looks down, in mm2. 0 for a point or an edge
+    pub area: f64
+    /// The most room below it, down to the part or to the bed, in mm
+    pub gap: f64
+    /// Whether it begins with nothing beside it either. An edge that is not free grows out of the part at an end, so
+    /// it can print as a bridge or a ledge when it is short
+    pub free: bool
+    /// Whether `overhang` counts faces of this place too, as for a level patch or the bottom of a ball
+    pub hangs: bool
+}
+
+/// What rises by no more than this from the lowest point belongs to the same place, in mm
+const START_HEIGHT: f64 = 0.01
+/// How far a layer may reach over air along an edge that grows out of the part, in mm
+const SHORT_EDGE: f64 = 2.0
+
+/// The places where a part that stands on the bed starts in the air, the largest first. Empty when there are none
+///
+/// There are two kinds:
+/// - Points, edges and patches that begin as a piece of their own, and grow by at least `layer` before they join
+///   something that starts lower
+/// - Edges that the part narrows down to and that grow out of it at an end, where a single layer has to reach over more
+///   than 2 mm of air, because they lie nearly level. Those beside a face that hangs are left out, as `overhang`
+///   counts that face
+///
+/// A place counts when there is at least one layer of room below it. Fails unless the layer is above 0 and at most
+/// 10 mm, and the angle, which is that of `overhang`, from 0 to 90 degrees
+pub fn Solid.air_starts(s: Solid, degrees: f64, layer: f64 = 0.2) -> Vec<AirStart> fails { InspectError } {
+    if !(layer > 0.0 && layer <= 10.0) { fail .BadNumber }
+    let Ok(hanging) = try s.hanging(degrees) else { fail .BadNumber }
+    s.starts_with(SupportGrid.over(s), hanging, layer)
+}
+
+fn Solid.starts_with(s: Solid, grid: SupportGrid, hanging: [u64], layer: f64) -> Vec<AirStart> {
+    let hangs: Vec<bool> = Vec.filled(s.triangle_count(), false)
+    for t in hanging { hangs[t] = true }
+    let out: Vec<AirStart> = []
+    // corners of pieces that begin with nothing beside them, and whose edges are steep enough to be missed
+    let free: Map<u64, u64> = Map.new()
+    let births = s.lonely_starts(layer)
+    if !births.is_empty() {
+        let uses: Vec<(u64, u64)> = [(s.corners[h], h / 3) for h in 0..s.corners.len()]
+        let around = CornerLists.new(s.points.len(), uses)
+        for b in births {
+            let .Some((start, corners)) = s.start_at(b, around, grid, hangs) else { continue }
+            if start.gap < layer { continue }
+            out.push(start)
+            if !start.hangs { for c in corners { free.insert(c, out.len() - 1) } }
+        }
+    }
+    let edges = s.low_edges(hangs, layer / SHORT_EDGE)
+    let sets = FaceSets { parent: Vec.from_fn<u64>(s.points.len()) { i => i }, count: [], breadth: [] }
+    for e in edges {
+        let (a, b) = (sets.root(e.0), sets.root(e.1))
+        sets.parent[std.num.max(a, b)] = std.num.min(a, b)
+    }
+    let named: Vec<(u64, u64)> = [(sets.root(edges[i].0), i) for i in 0..edges.len()]
+    let chains = CornerLists.new(s.points.len(), named)
+    for name in 0..s.points.len() {
+        let chain = [edges[chains.items[k]] for k in chains.of(name)]
+        if chain.is_empty() { continue }
+        let whose: Option<u64> = .None
+        for e in chain { for p in [e.0, e.1] { if free.lookup(p) is .Some(i) { whose = .Some(i) } } }
+        let (gap, ends): (f64, Vec<V3>) = (0.0, [])
+        for e in chain {
+            let (a, b) = (s.points[e.0], s.points[e.1])
+            for p in [a, b, a.plus(b).times(0.5)] { gap = gap.max(grid.room_beside(s, v2(p.x, p.y), p.z, [e.0, e.1])) }
+            ends.push(a)
+            ends.push(b)
+        }
+        // from the lowest corner of a piece of its own, the edge belongs to that piece
+        if whose is .Some(i) {
+            out[i] = AirStart { box: out[i].box.join(Bounds.of(ends)), length: out[i].length.max(reach_of(ends)), gap: out[i].gap.max(gap), ..out[i] }
+            continue
+        }
+        let length = reach_of(ends)
+        if gap >= layer && length > SHORT_EDGE { out.push(AirStart { box: Bounds.of(ends), length, area: 0.0, gap, free: false, hangs: false }) }
+    }
+    let order: Vec<(f64, u64)> = [(-out[i].length, i) for i in 0..out.len()]
+    order.sort_by { a, b => by_key(a, b) }
+    [out[o.1] for o in order]
+}
+
+/// The longest distance between two of the points, seen from above
+fn reach_of(points: [V3]) -> f64 {
+    let rim = outer_points([v2(p.x, p.y) for p in points])
+    let longest: f64 = 0.0
+    for i in 0..rim.len() { for k in 0..i { longest = longest.max(rim[i].minus(rim[k]).len()) } }
+    longest
+}
+
+/// The edges from which both faces rise, with material above, that climb by less than `slope`, a sine, beside no face that hangs
+fn Solid.low_edges(s: Solid, hangs: [bool], slope: f64) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    for h in 0..s.corners.len() {
+        let other = s.pair[h]
+        if other < h || hangs[h / 3] || hangs[other / 3] { continue }
+        let (a, b) = (s.corner(h), s.corner(after(h)))
+        let along = b.minus(a)
+        if along.z.abs() >= slope * along.len() { continue }
+        // the way from the edge into each face, at right angles to it
+        let (n, m) = (s.normal(h / 3), s.normal(other / 3))
+        let (into, over) = (n.cross(along), along.cross(m))
+        if into.z <= WALL_TILT * into.len() || over.z <= WALL_TILT * over.len() { continue }
+        // material above means that each face lies behind the other one
+        if n.dot(over) < 0.0 { out.push((s.corners[h], s.corners[after(h)])) }
+    }
+    out
+}
+
+/// The corners from which a part grows by at least `layer` before it joins what started lower, the lowest first
+///
+/// The surface is swept from the bed up. A corner whose neighbors are all higher starts a new piece of surface, and
+/// where two pieces meet, the one that started lower goes on. Bottoms of pits are among these corners too
+fn Solid.lonely_starts(s: Solid, layer: f64) -> Vec<u64> {
+    let count = s.points.len()
+    let order: Vec<(f64, u64)> = [(s.points[i].z, i) for i in 0..count]
+    order.sort_by { a, b => by_key(a, b) }
+    let rank: Vec<u64> = Vec.filled(count, 0)
+    for r in 0..count { rank[order[r].1] = r }
+    // every edge once, listed at its higher end
+    let edges: Vec<(u64, u64)> = [(rank[s.corners[h]], rank[s.corners[after(h)]]) for h in 0..s.corners.len()]
+    let down: Vec<(u64, u64)> = [e for e in edges if e.0 > e.1]
+    let ends = CornerLists.new(count, down)
+    // a piece has the number of the corner where it starts
+    let sets = FaceSets { parent: Vec.from_fn<u64>(count) { i => i }, count: [], breadth: [] }
+    let out: Vec<u64> = []
+    for r in 0..count {
+        for k in ends.of(r) {
+            let (a, b) = (sets.root(r), sets.root(ends.items[k]))
+            if a == b { continue }
+            let later = std.num.max(a, b)
+            if order[r].0 - order[later].0 >= layer { out.push(later) }
+            sets.parent[later] = std.num.min(a, b)
+        }
+    }
+    // pieces that never join another one are bodies and cavities of their own
+    let top: Vec<u64> = Vec.filled(count, 0)
+    for r in 0..count { top[sets.root(r)] = r }
+    for r in 0..count { if sets.root(r) == r && order[top[r]].0 - order[r].0 >= layer { out.push(r) } }
+    out.sort_by { a, b => a.cmp(b) }
+    [order[r].1 for r in out]
+}
+
+/// Numbers in lists, one list after another
+struct CornerLists { items: Vec<u64>, first: Vec<u64> }
+
+/// Puts the second number of each pair into the list with the first number
+fn CornerLists.new(count: u64, pairs: [(u64, u64)]) -> CornerLists {
+    let first: Vec<u64> = Vec.filled(count + 1, 0)
+    for p in pairs { first[p.0 + 1] += 1 }
+    for i in 0..count { first[i + 1] += first[i] }
+    let next = first.clone()
+    let items: Vec<u64> = Vec.filled(pairs.len(), 0)
+    for p in pairs {
+        items[next[p.0]] = p.1
+        next[p.0] += 1
+    }
+    CornerLists { items, first }
+}
+
+/// Where the items of a list are
+fn CornerLists.of(l: CornerLists, i: u64) -> std.Range { l.first[i]..l.first[i + 1] }
+
+/// Measures the place around the lowest corner of a piece, and lists its corners. `None` at the bottom of a pit
+fn Solid.start_at(s: Solid, birth: u64, around: CornerLists, grid: SupportGrid, hangs: [bool]) -> Option<(AirStart, Vec<u64>)> {
+    let low = s.points[birth].z
+    let top = low + START_HEIGHT
+    let seen: Set<u64> = Set.new()
+    seen.insert(birth)
+    let corners: Vec<u64> = [birth]
+    let faces: Set<u64> = Set.new()
+    let next: u64 = 0
+    let (twice, area, hanging): (f64, f64, bool) = (0.0, 0.0, false)
+    while next < corners.len() {
+        for k in around.of(corners[next]) {
+            let t = around.items[k]
+            if faces.contains(t) { continue }
+            faces.insert(t)
+            if hangs[t] { hanging = true }
+            let whole = true
+            for h in (3 * t)..(3 * t + 3) {
+                let p = s.corners[h]
+                if s.points[p].z > top { whole = false } else if !seen.contains(p) {
+                    seen.insert(p)
+                    corners.push(p)
+                }
+            }
+            let n = s.normal(t)
+            if whole { if n.z < -0.99 * n.len() { area += n.len() / 2.0 } } else { twice += s.section_side(t, top, s.points[birth]) }
+        }
+        next += 1
+    }
+    // the outline a little higher runs around material, and not around the hole of a pit
+    if twice <= 0.0 { return .None }
+    // where its corners rest on another body, that body holds it
+    let gap: f64 = 0.0
+    for c in corners { gap = gap.max(grid.room_beside(s, v2(s.points[c].x, s.points[c].y), s.points[c].z, [c])) }
+    let places = [s.points[c] for c in corners]
+    .Some((AirStart { box: Bounds.of(places), length: reach_of(places), area, gap, free: true, hangs: hanging }, corners))
+}

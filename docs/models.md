@@ -22,7 +22,7 @@ mybox
   part base: 60 x 40 x 25 mm, 13632.0 mm3, plate 1, thinnest wall 2 mm at (27, -18, 1)
   part lid: 60 x 40 x 6 mm, 12717.4 mm3, plate 1, thinnest wall 2 mm at (-30, -20, 1)
   ok   clearance base, lid: 0.2 mm (must be 0.18 to 0.22), sliding
-  17 checks passed
+  19 checks passed
 wrote out/mybox/mybox.3mf
 ...
 ```
@@ -312,6 +312,7 @@ twice, call `part` twice with the same solid, two ids, and a `place` for each. T
 | `bodies` | `1` | How many separate bodies the part has |
 | `least_contact` | `10.0` | The least area on the bed in mm² |
 | `most_overhang` | none | The largest overhang in mm². With this, more of it fails. Without, more than 1 mm² warns |
+| `most_mid_air` | none | How many places may start in the air. With this, more of them fail. Without, any one warns |
 | `relief` | `.No` | `.ByPrinter` makes the first layer narrower, by as much as the printer needs. `.By(0.2)` gives the number |
 
 `print` and `place` take a `cad.Affine` that turns and moves. Both start from the part as you modeled it, and neither
@@ -383,6 +384,7 @@ at the parts as the files hold them, where every point is rounded by about 0.000
 | `plate-gap` | Gap between the closest parts on a plate, in mm | at least 1 | **only warns**, but fails if they touch |
 | `hollows` | Sealed hollows in a part. The text gives the volume, size and place of the largest ones | 0 | **only warns** |
 | `overhang` | Area above the bed that faces down within 40 degrees of level, in mm². The text counts the places and describes the largest | 1 | **only warns**, but fails above `most_overhang` |
+| `mid-air` | Points and edges that start in the air between steep sides, which are no overhang and which a slicer may not mark. The text gives the length, place and air below of the longest ones | 0 | **only warns**, but fails above `most_mid_air` |
 
 `overlap` looks at every pair of parts, without being asked. Contact is fine, and so is an overlap less than 0.001 mm
 deep. Parts that touch on several sides, such as a peg that fills its hole, fail without a number, since contact
@@ -397,7 +399,7 @@ count from the origin of the part as it lies on the bed, before it moves to its 
 
 The text shows only clearances and checks that did not pass. `--json` shows all.
 
-When `overhang`, `contact` or `bed` did not pass for a part, `check` also looks for a better way to print it, and says what to
+When `overhang`, `mid-air`, `contact` or `bed` did not pass for a part, `check` also looks for a better way to print it, and says what to
 type in the options of `design.part`:
 
 ```
@@ -406,7 +408,7 @@ type in the options of `design.part`:
 
 A tip is advice. It changes no outcome and no count. It comes when the other way fits the bed, stands and has enough
 contact while the present one does not, or when it needs at most half of the support and that saves at least 10% of the
-part's volume. For a part with `relief` it counts the contact that is left after it. It looks at shapes only, so keep the part as it is when its layers have to lie that way for strength.
+part's volume, or when nothing starts in the air any more. For a part with `relief` it counts the contact that is left after it. It looks at shapes only, so keep the part as it is when its layers have to lie that way for strength.
 [inspect.md](inspect.md#which-way-up-to-print) says how the ways are compared.
 
 ## Variants

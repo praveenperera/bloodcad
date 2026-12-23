@@ -67,19 +67,26 @@ pub fn Solid.section_area(s: Solid, z: f64) -> f64 fails { InspectError } {
     let o = s.points[0]
     let twice: f64 = 0.0
     for t in 0..s.triangle_count() {
-        let down: Option<V3> = .None
-        let up: Option<V3> = .None
-        for h in (3 * t)..(3 * t + 3) {
-            let a = s.corner(h)
-            let b = s.corner(after(h))
-            if (a.z > z) == (b.z > z) { continue }
-            let x = a.plus(b.minus(a).times((z - a.z) / (b.z - a.z))).minus(o)
-            if a.z > z { down = .Some(x) } else { up = .Some(x) }
-        }
-        // the outline runs from the side that goes down to the one that goes up, material on its left
-        if down is .Some(p) { if up is .Some(q) { twice += p.x * q.y - p.y * q.x } }
+        twice += s.section_side(t, z, o)
     }
     twice.abs() / 2.0
+}
+
+/// What a triangle adds to twice the area of the section at height `z`, as seen from `o`. Outlines around material
+/// add up to more than 0
+fn Solid.section_side(s: Solid, t: u64, z: f64, o: V3) -> f64 {
+    let down: Option<V3> = .None
+    let up: Option<V3> = .None
+    for h in (3 * t)..(3 * t + 3) {
+        let a = s.corner(h)
+        let b = s.corner(after(h))
+        if (a.z > z) == (b.z > z) { continue }
+        let x = a.plus(b.minus(a).times((z - a.z) / (b.z - a.z))).minus(o)
+        if a.z > z { down = .Some(x) } else { up = .Some(x) }
+    }
+    // the outline runs from the side that goes down to the one that goes up, material on its left
+    if down is .Some(p) { if up is .Some(q) { return p.x * q.y - p.y * q.x } }
+    0.0
 }
 
 /// Area of the first layer on a bed at z = 0, in mm2, cut through the middle of the layer

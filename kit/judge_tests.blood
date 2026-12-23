@@ -62,8 +62,8 @@ test "each fault of a single part is found with its measured value" {
         let _ = hollow.part("shell", cad.cut(low, cube)?)?
         let all = found(hollow)?
         assert all.len() == 2 && is_fault(all[0], .Hollows, .Warned, 1.0) && is_fault(all[1], .Overhang, .Warned, 100.0)
-        std.test.assert_eq("warnings", tally(checks_of(hollow)?), "5 passed, 2 warnings")
-        std.test.assert_eq("good", tally(checks_of(d)?), "7 checks passed")
+        std.test.assert_eq("warnings", tally(checks_of(hollow)?), "6 passed, 2 warnings")
+        std.test.assert_eq("good", tally(checks_of(d)?), "8 checks passed")
 
         // 300 mm wide, so 22 mm hang over each side. 300 mm high, so 44 mm are over the top
         assert is_fault(fault(block(300.0, 10.0, 10.0, cad.ORIGIN)?, .{})?, .Bed, .Failed, 22.0)
@@ -112,6 +112,34 @@ test "each fault of a single part is found with its measured value" {
         let turned = Design.new(Printer.unmeasured())
         let _ = turned.part("mushroom", mushroom, .{ print: cad.Affine.turn_x(180.0) })?
         assert found(turned)?.is_empty()
+    }
+}
+
+/// A wall with a roof-shaped bar along it, whose lowest edge is 12 mm long and has sides of 45 degrees
+fn edge_in_the_air() -> cad.Solid fails { cad.ShapeError } {
+    let side = [cad.v2(0.0, 10.3), cad.v2(5.0, 15.3), cad.v2(5.0, 18.3), cad.v2(-5.0, 18.3), cad.v2(-5.0, 15.3)]
+    let bar = cad.extrude(cad.Profile.new(cad.Loop.polygon(side)?)?, 12.0)?.moved(cad.Affine { x: cad.Y_AXIS.vector(), y: cad.Z_AXIS.vector(), z: cad.X_AXIS.vector(), origin: cad.v3(-6.0, 0.0, 0.0) })?
+    cad.union(bar, cad.box(12.0, 12.0, 30.0, .Corner(cad.v3(-6.0, 4.0, 0.0)))?)?
+}
+
+test "an edge that starts in the air between steep sides is named" {
+    provide { std.tasks.PoolTasks } {
+        let s = edge_in_the_air()?
+        let edge = fault(s, .{})?
+        assert is_fault(edge, .MidAir, .Warned, 1.0)
+        std.test.assert_eq("where", edge.text.split(": ")[1], "an edge of 12 mm at (0, 0, 10.3) with 10.3 mm of air below, with the part turned the way it prints")
+        // the model may allow it, or allow none at all
+        let fine = Design.new(Printer.unmeasured())
+        let _ = fine.part("bar", s, .{ most_mid_air: .Some(1) })?
+        assert found(fine)?.is_empty()
+        assert is_fault(fault(s, .{ most_mid_air: .Some(0) })?, .MidAir, .Failed, 1.0)
+        // on the back of the wall nothing starts in the air
+        let d = Design.new(Printer.unmeasured())
+        let _ = d.part("bar", s)?
+        let .Some(better) = d.pieces[0].better_print(d.printer)? else { assert false; return }
+        std.test.assert_eq("what it gains", better.text, "starts nothing in the air, instead of at 1 place")
+        let _ = d.part("again", s, .{ print: turn_from(better.print)? })?
+        assert d.pieces[1].whole.air_starts(OVERHANG_DEGREES)?.is_empty()
     }
 }
 

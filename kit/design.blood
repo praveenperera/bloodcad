@@ -20,6 +20,9 @@ pub struct PartOptions {
     /// The largest area that hangs over in mm2. More than this fails. Without a limit, more than
     /// `SMALL_OVERHANG` only warns
     pub most_overhang: Option<f64> = .None
+    /// How many points and edges may start in the air between steep sides. More than this fails. Without a limit, any
+    /// one warns
+    pub most_mid_air: Option<u64> = .None
     /// Cuts a step around the first layer, which a printer squeezes wider than the rest
     pub relief: Relief = .No
 }
@@ -58,6 +61,7 @@ struct Piece {
     bodies: u64
     least_contact: f64
     most_overhang: Option<f64>
+    most_mid_air: Option<u64>
 }
 
 /// How far a measured clearance may be off, and how to measure it
@@ -126,7 +130,7 @@ fails { Error, cad.ShapeError } {
     d.pieces.push(Piece {
         id: id.clone(), whole, relief, to_bed, lying, placed, assemble,
         home, bodies: options.bodies,
-        least_contact: options.least_contact, most_overhang: options.most_overhang,
+        least_contact: options.least_contact, most_overhang: options.most_overhang, most_mid_air: options.most_mid_air,
     })
     PartName { id: id.clone() }
 }

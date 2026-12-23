@@ -47,7 +47,7 @@ const WALL_TILT: f64 = 1e-5
 /// A slicer fills this room with a sparse pattern, or goes around it with a tree, so it uses less material. The
 /// room is exact below a flat face with one level below all of it, and otherwise an estimate from pieces of the
 /// face, about 160 along the part. Fails unless the angle is from 0 to 90 degrees
-pub fn Solid.support_volume(s: Solid, degrees: f64) -> f64 fails { ShapeError } { s.room_below(s.hanging(degrees)?) }
+pub fn Solid.support_volume(s: Solid, degrees: f64) -> f64 fails { ShapeError } { s.room_below(SupportGrid.over(s), s.hanging(degrees)?) }
 
 /// A face that looks up, in the list of a cell. `next` leads to another one of the same cell
 @derive(Copy) struct Landing { triangle: u64, next: Option<u64> }
@@ -55,9 +55,7 @@ pub fn Solid.support_volume(s: Solid, degrees: f64) -> f64 fails { ShapeError } 
 /// The faces that look up, by the cells of a grid seen from above
 struct SupportGrid { low: V3, step: f64, wide: u64, deep: u64, first: Vec<Option<u64>>, landings: Vec<Landing> }
 
-fn Solid.room_below(s: Solid, hanging: [u64]) -> f64 {
-    if hanging.len() == 0 { return 0.0 }
-    let grid = SupportGrid.over(s)
+fn Solid.room_below(s: Solid, grid: SupportGrid, hanging: [u64]) -> f64 {
     let sum: f64 = 0.0
     for t in hanging { sum += grid.mean_gap(s, s.triangle(t)) * s.normal(t).z.abs() / 2.0 }
     sum
@@ -154,7 +152,11 @@ fn SupportGrid.middle_of(g: SupportGrid, cell: u64) -> V2 {
 }
 
 /// The room straight below a place at height `z`, down to the part or to the bed
-fn SupportGrid.room_at(g: SupportGrid, s: Solid, at: V2, z: f64) -> f64 {
+fn SupportGrid.room_at(g: SupportGrid, s: Solid, at: V2, z: f64) -> f64 { g.room_beside(s, at, z, []) }
+
+/// The room straight below a place on edges between the points numbered in `own`. A face that rises from them does not
+/// hold them
+fn SupportGrid.room_beside(g: SupportGrid, s: Solid, at: V2, z: f64, own: [u64]) -> f64 {
     let highest: f64 = 0.0
     let next = g.first[g.cell_at(at)]
     while next is .Some(i) {
@@ -163,7 +165,8 @@ fn SupportGrid.room_at(g: SupportGrid, s: Solid, at: V2, z: f64) -> f64 {
         // the lengths of the sides added up are never less than their length
         if covers(face, at, { along => (along.x.abs() + along.y.abs()) * ON_BORDER }) {
             let floor = height_on(face, s.normal(l.triangle), at)
-            if floor <= z + ON_BED { highest = highest.max(floor) }
+            let grows = (floor - z).abs() <= ON_BED && s.corners[(3 * l.triangle)..(3 * l.triangle + 3)].any({ p => own.any({ o => o == p }) })
+            if floor <= z + ON_BED && !grows { highest = highest.max(floor) }
         }
         next = l.next
     }

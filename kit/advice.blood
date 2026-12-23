@@ -15,7 +15,7 @@ fn better_prints(pieces: [Laid], checks: [Check], printer: Printer) -> Vec<Optio
     let asked: Vec<u64> = []
     for i in 0..pieces.len() {
         let id = pieces[i].piece.id
-        if checks.any({ c => c.outcome != .Passed && (c.kind == .Overhang || c.kind == .Contact || c.kind == .Bed) && c.parts.contains(id) }) { asked.push(i) }
+        if checks.any({ c => c.outcome != .Passed && (c.kind == .Overhang || c.kind == .MidAir || c.kind == .Contact || c.kind == .Bed) && c.parts.contains(id) }) { asked.push(i) }
     }
     let out: Vec<Option<BetterPrint>> = [.None for _ in pieces]
     let found = std.tasks.par_map(asked, { i => try pieces[i].piece.better_print(printer) })
@@ -127,9 +127,14 @@ fn gain(now: cad.PrintDirection, best: cad.PrintDirection, rules: cad.DirectionR
     let better = if !now.fits() || now.bed_turn != 0.0 { "fits the bed" }
         else if now.lean < rules.least_lean { "stands until it leans by ${brief(best.lean)} degrees, instead of ${brief(now.lean.max(0.0))}" }
         else if now.contact < rules.print.least_first_layer { "has ${brief(best.contact)} mm2 on the bed, instead of ${brief(now.contact)}" }
+        else if best.support > now.support / 2.0 || now.support <= 0.0 { "starts nothing in the air, instead of at ${spots(now.steep_starts())}" }
         else if best.support <= 0.0 { "needs no support, instead of support for ${brief(now.support)} mm3" }
-        else { return "needs $support" }
-    if best.support > now.support { "$better. It then needs $support" } else { better }
+        else { "needs $support" }
+    if best.support > now.support { better.push(". It then needs $support") }
+    if best.steep_starts() > now.steep_starts() { better.push(". It then starts in the air at ${spots(best.steep_starts())}, instead of ${now.steep_starts()}") }
+    better
 }
+
+fn spots(count: u64) -> str { if count == 1 { "1 place" } else { "$count places" } }
 
 fn brief(x: f64) -> str { plain((x * 10.0).round() / 10.0) }
