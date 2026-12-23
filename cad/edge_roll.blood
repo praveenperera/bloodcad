@@ -76,7 +76,8 @@ fn EdgeWork.sag_beside(w: EdgeWork, c: EdgeChain) -> f64 {
     let s = w.solid
     let most: f64 = 0.0
     for side in c.sides { for t in [side / 3, s.pair[side] / 3] { for h in (3 * t)..(3 * t + 3) {
-        if !s.is_smooth(h) { continue }
+        // the edge itself may be almost flat in places, and is no side of a facet there
+        if !s.is_smooth(h) || s.faces.of[h / 3] != s.faces.of[s.pair[h] / 3] { continue }
         let (n, m) = (s.normal(t).unit(), s.normal(s.pair[h] / 3).unit())
         let along = s.corner(after(h)).minus(s.corner(h)).unit()
         let width = squared(s.corner(after(after(h))).minus(s.corner(h)), along).len()
