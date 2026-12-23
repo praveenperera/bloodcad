@@ -13,12 +13,13 @@ const levels = {
 
 const cell = (text: string) => text.replaceAll("|", "\\|");
 const files = (target: Target) => (target.files.length === 1 ? "One STL file" : `A folder with ${target.files.map((f) => `\`${f}.stl\``).join(", ")}`);
-/** How each piece has to lie, and whether it may need supports, as the facts will judge it */
+/** How each piece has to lie, and whether it needs supports, as the facts will judge it */
 function printing(target: Target): string {
   const ways = target.files.flatMap((file) => {
     const up = target.up?.[file], hangs = target.facts.some((f) => f.kind === "overhang" && f.file === file), lies = target.facts.some((f) => f.kind === "bed" && f.file === file);
-    if (!up && !hangs && !lies) return [];
-    return [{ file, way: `${up ? `with ${direction(up)} up` : "as placed"}${hangs ? ", without supports" : ""}` }];
+    const props = target.supports?.[file];
+    if (!up && !hangs && !lies && !props) return [];
+    return [{ file, way: `${up ? `with ${direction(up)} up` : "as placed"}${props ? `, with supports ${props}` : hangs ? ", without supports" : ""}` }];
   });
   if (ways.length === 0) return "";
   if (target.files.length === 1) return `\n**Printing.** The part prints ${ways[0].way}.\n`;
@@ -65,7 +66,7 @@ Each part has a request in plain words, its sizes, and facts that a finished
 part must meet. All sizes are in millimeters.
 
 Nothing here says how to model a part. The facts only look at the finished mesh,
-so any way of building it is fine. \`models/ladder/\` makes nearly all of them with
+so any way of building it is fine. \`models/ladder/\` makes all of them with
 BloodCAD, and \`scripts/test-models.sh\` checks them.
 
 This file is written by \`verify/ladder/document.ts\` from

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # slice.sh FOLDER [PART ...]: slices parts of the ladder with OrcaSlicer 2.5.4 in Docker, and lists its warnings and where
-# it would put supports. FOLDER has a folder for each part, as build/ladder and node test.ts leave them:
+# it would put supports. FOLDER has a folder for each part, as build/ladder leaves them:
 #     verify/ladder/slice.sh out/ladder-models t-grip
 # this looks at parts and is not one of the tests. It has no network, window or printer, uses plain settings of its own
 # and keeps no G-code

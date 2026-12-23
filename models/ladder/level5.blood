@@ -140,10 +140,10 @@ fn s_channel(length: f64, across: f64) -> Vec<cad.Solid> fails { cad.ShapeError 
 
 /// `crank-slider`: a base with rails, a crank, a rod and a slider
 fn crank_slider() -> Vec<Piece> fails { cad.ShapeError } {
-    let base = cad.union(cad.box(140.0, 50.0, 5.0, .Corner(cad.v3(-30.0, -25.0, 0.0)))?, cad.cylinder(4.0, 11.4)?)?
+    let base = cad.union(cad.box(140.0, 50.0, 5.0, .Corner(cad.v3(-30.0, -25.0, 0.0)))?, cad.cylinder(4.0, 10.6)?)?
     // seen along x, from the plate up. The rail starts inside the plate, so that the two join
     let rail = [
-        cad.v2(10.3, 4.0), cad.v2(14.3, 4.0), cad.v2(14.3, 11.4), cad.v2(8.3, 11.4), cad.v2(8.3, 10.0), cad.v2(10.3, 8.0),
+        cad.v2(10.3, 4.0), cad.v2(14.3, 4.0), cad.v2(14.3, 10.6), cad.v2(8.3, 10.6), cad.v2(8.3, 10.0), cad.v2(10.3, 8.0),
     ]
     let one = along(rail, 24.0, 90.0)?
     base = cad.union(cad.union(base, one)?, one.moved(cad.Affine.mirror(cad.Plane.named(.Xz)?))?)?

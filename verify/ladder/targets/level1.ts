@@ -95,11 +95,11 @@ export const level1: Target[] = [
     ],
   },
   {
-    id: "pipe-saddle", level: 1, title: "Saddle clamp for a 25 mm pipe",
-    ask: "A saddle that holds a 25 mm pipe on a flat wall: a U-shaped strap that goes over the pipe, with a flat foot on each side and one screw through each foot.",
-    sizes: ["Opening 25.5 mm wide, with straight sides that go up 12.75 mm from the wall and a half circle with a 12.75 mm radius above them", "Strap 4 mm thick all along the opening", "20 mm wide", "Feet 4 mm thick, 62 mm from end to end", "One 5 mm screw hole in each foot, 50 mm apart, in the middle of the width"],
-    placement: "Wall at z = 0, pipe along y with its middle above x = 0, feet toward -x and +x, width from y = -10 to 10.",
-    does: "The pipe lies on the wall. The strap slides over it with 0.25 mm of room on each side and 0.5 mm above, and holds it down.",
+    id: "pipe-saddle", level: 1, title: "Clip that holds a pipe on a wall",
+    ask: "A clip that holds a 25 mm pipe on a flat wall. Seen from the end of the pipe, it is an upside-down U with a flat foot on each side. The pipe runs through the U, and one screw through each foot fastens the clip to the wall.",
+    sizes: ["Opening for the pipe 25.5 mm wide. Its sides go straight up from the wall for 12.75 mm, and a half circle with a 12.75 mm radius closes it at the top", "The U and both feet 4 mm thick everywhere", "The whole clip 20 mm long, measured along the pipe", "62 mm from the outer end of one foot to the outer end of the other", "One screw hole 5 mm across through each foot, 50 mm apart from middle to middle and halfway along the 20 mm"],
+    placement: "The wall is at z = 0, and the clip stands on it toward +z. The pipe runs along y, centered on x = 0. One foot points toward -x and the other toward +x. The clip reaches from y = -10 to 10.",
+    does: "The pipe touches the wall. The clip goes over it with 0.25 mm of room on each side and 0.5 mm at the top, so it keeps the pipe in place without squeezing it.",
     files: ["part"], up: { part: [0, 1, 0] },
     facts: [
       bodies(1), tunnels(2), bounds([-31, -10, 0], [31, 10, 29.5]),
