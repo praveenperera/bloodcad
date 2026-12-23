@@ -21,38 +21,38 @@ it with every other check.
 
 | Area | done | partial | missing | exact-only | n/a | total |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| foundation | 9 | 3 | 59 | 0 | 0 | 71 |
-| curves-2d | 298 | 25 | 8 | 2 | 0 | 333 |
-| solids | 130 | 9 | 54 | 0 | 0 | 193 |
-| topology | 131 | 19 | 18 | 3 | 0 | 171 |
-| io | 11 | 7 | 2 | 13 | 0 | 33 |
-| text-projection | 14 | 1 | 0 | 0 | 0 | 15 |
+| foundation | 16 | 8 | 32 | 0 | 0 | 56 |
+| curves-2d | 302 | 24 | 5 | 2 | 0 | 333 |
+| solids | 130 | 14 | 43 | 0 | 0 | 187 |
+| topology | 130 | 22 | 14 | 3 | 0 | 169 |
+| io | 11 | 6 | 3 | 13 | 0 | 33 |
+| text-projection | 14 | 1 | 1 | 0 | 0 | 16 |
 | implicit | 67 | 0 | 0 | 0 | 0 | 67 |
 | mechanisms | 24 | 0 | 0 | 0 | 0 | 24 |
-| csg-history | 0 | 0 | 3 | 0 | 0 | 3 |
-| All | 684 | 64 | 144 | 18 | 0 | 910 |
+| csg-history | 2 | 0 | 1 | 0 | 0 | 3 |
+| All | 696 | 75 | 99 | 18 | 0 | 888 |
 
 | Kind | done | partial | missing | exact-only | n/a | total |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Exports | 332 | 29 | 105 | 12 | 0 | 478 |
-| Methods | 260 | 17 | 9 | 1 | 0 | 287 |
-| Option objects | 92 | 18 | 30 | 5 | 0 | 145 |
-| All | 684 | 64 | 144 | 18 | 0 | 910 |
+| Exports | 345 | 33 | 66 | 12 | 0 | 456 |
+| Methods | 263 | 17 | 6 | 1 | 0 | 287 |
+| Option objects | 88 | 25 | 27 | 5 | 0 | 145 |
+| All | 696 | 75 | 99 | 18 | 0 | 888 |
 
 ### Everything else
 
 | Area | done | partial | missing | exact-only | n/a | total |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| foundation | 0 | 0 | 3 | 0 | 100 | 103 |
-| curves-2d | 0 | 0 | 24 | 0 | 0 | 24 |
-| solids | 0 | 0 | 4 | 0 | 14 | 18 |
-| topology | 0 | 0 | 31 | 0 | 3 | 34 |
-| io | 0 | 0 | 25 | 2 | 7 | 34 |
-| text-projection | 0 | 0 | 8 | 0 | 0 | 8 |
+| foundation | 0 | 0 | 3 | 0 | 115 | 118 |
+| curves-2d | 1 | 0 | 23 | 0 | 0 | 24 |
+| solids | 0 | 0 | 4 | 0 | 20 | 24 |
+| topology | 0 | 0 | 31 | 0 | 5 | 36 |
+| io | 0 | 0 | 24 | 2 | 8 | 34 |
+| text-projection | 0 | 0 | 7 | 0 | 0 | 7 |
 | implicit | 0 | 0 | 0 | 0 | 4 | 4 |
 | mechanisms | 0 | 0 | 33 | 0 | 0 | 33 |
 | csg-history | 0 | 0 | 120 | 0 | 0 | 120 |
-| All | 0 | 0 | 248 | 2 | 128 | 378 |
+| All | 1 | 0 | 245 | 2 | 152 | 400 |
 <!-- end of counts -->
 
 ## The ledger

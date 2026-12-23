@@ -6,10 +6,10 @@ foundation	printing	DEG2RAD	core/constants	missing			every angle in BloodCAD is 
 foundation	later	HASH_CODE_MAX	core/constants	missing			solids have no hash code, so there is no limit for one
 foundation	printing	RAD2DEG	core/constants	missing			every angle in BloodCAD is in degrees, and there is no constant for radians
 foundation	later	createCurve2DHandle	core/curve2dHandle	n/a			wraps a raw WebAssembly pointer
-foundation	printing	as2D	core/dimensionTypes	missing			Loop and Profile are flat and Solid is not, but there is no type for both and nothing to ask
-foundation	printing	as3D	core/dimensionTypes	missing			Loop and Profile are flat and Solid is not, but there is no type for both and nothing to ask
-foundation	printing	is2D	core/dimensionTypes	missing			Loop and Profile are flat and Solid is not, but there is no type for both and nothing to ask
-foundation	printing	is3D	core/dimensionTypes	missing			Loop and Profile are flat and Solid is not, but there is no type for both and nothing to ask
+foundation	later	as2D	core/dimensionTypes	n/a			checks a mark on a JavaScript value, which brepjs itself never sets
+foundation	later	as3D	core/dimensionTypes	n/a			checks a mark on a JavaScript value, which brepjs itself never sets
+foundation	later	is2D	core/dimensionTypes	n/a			checks a mark on a JavaScript value, which brepjs itself never sets
+foundation	later	is3D	core/dimensionTypes	n/a			checks a mark on a JavaScript value, which brepjs itself never sets
 foundation	later	DisposalScope	core/disposal	n/a			frees WebAssembly memory by hand; Blood frees a solid on its own
 foundation	later	DisposalScope.register	core/disposal	n/a			frees WebAssembly memory by hand; Blood frees a solid on its own
 foundation	later	DisposalScope.track	core/disposal	n/a			frees WebAssembly memory by hand; Blood frees a solid on its own
@@ -21,11 +21,11 @@ foundation	later	resetDisposalStats	core/disposal	n/a			frees WebAssembly memory
 foundation	later	withScope	core/disposal	n/a			frees WebAssembly memory by hand; Blood frees a solid on its own
 foundation	later	withScopeResult	core/disposal	n/a			frees WebAssembly memory by hand; Blood frees a solid on its own
 foundation	later	withScopeResultAsync	core/disposal	n/a			frees WebAssembly memory by hand; Blood frees a solid on its own
-foundation	printing	BrepErrorCode	core/errors	partial	cad.ShapeError; cad.SketchError; cad.StlError	case:foundation/box-without-width; case:foundation/flat-matrix; case:solids/fillet-too-large	every refusal has a variant to match on; there are no kinds, details or suggestions
+foundation	printing	BrepErrorCode	core/errors	partial	cad.ShapeError; cad.SketchError; cad.StlError	case:foundation/box-without-width; case:foundation/flat-matrix; case:solids/fillet-too-large	every refusal has a variant to match on, and some name the size or limit. There is no list of codes for all errors, and no suggestions
 foundation	printing	computationError	core/errors	missing			errors are enums per part of the kernel, with no shared kind or code
 foundation	printing	ioError	core/errors	missing			errors are enums per part of the kernel, with no shared kind or code
 foundation	printing	kernelError	core/errors	missing			errors are enums per part of the kernel, with no shared kind or code
-foundation	printing	moduleInitError	core/errors	missing			errors are enums per part of the kernel, with no shared kind or code
+foundation	later	moduleInitError	core/errors	n/a			reports that a WebAssembly kernel did not load
 foundation	printing	queryError	core/errors	missing			errors are enums per part of the kernel, with no shared kind or code
 foundation	printing	sketcherStateError	core/errors	missing			errors are enums per part of the kernel, with no shared kind or code
 foundation	printing	typeCastError	core/errors	missing			errors are enums per part of the kernel, with no shared kind or code
@@ -41,12 +41,12 @@ foundation	later	withKernelVec	core/kernelBoundary	n/a			converts JavaScript val
 foundation	later	kernelCall	core/kernelCall	n/a			wraps raw WebAssembly kernel calls for JavaScript errors
 foundation	later	kernelCallRaw	core/kernelCall	n/a			wraps raw WebAssembly kernel calls for JavaScript errors
 foundation	later	kernelCallScoped	core/kernelCall	n/a			wraps raw WebAssembly kernel calls for JavaScript errors
-foundation	printing	createNamedPlane	core/planeOps	partial	cad.Plane.named; cad.PlaneName	case:foundation/named-planes	every name and an offset along the normal; a free origin is missing
+foundation	printing	createNamedPlane	core/planeOps	partial	cad.Plane.named; cad.PlaneName	case:foundation/named-planes	every name and an offset along the normal; a free origin is missing, and needs `cad.Plane.new` with all directions
 foundation	printing	createPlane	core/planeOps	done	cad.Plane.new; cad.Plane.facing	case:foundation/free-planes; case:foundation/plane-with-parallel-axes	without an x direction it is Plane.facing; parallel axes are refused, where brepjs returns a flat plane
-foundation	printing	makePlane	core/planeOps	missing			planes cannot be moved or tilted, only named, or made from an origin and directions
-foundation	printing	pivotPlane	core/planeOps	missing			planes cannot be moved or tilted, only named, or made from an origin and directions
-foundation	printing	resolvePlane	core/planeOps	partial	cad.Plane.named; cad.PlaneName	case:foundation/named-planes	every name and an offset along the normal; a free origin is missing
-foundation	printing	translatePlane	core/planeOps	missing			planes cannot be moved or tilted, only named, or made from an origin and directions
+foundation	printing	makePlane	core/planeOps	partial	cad.Plane.named; cad.PlaneName	case:foundation/named-planes	every name and an offset along the normal; a free origin is missing, and needs `cad.Plane.new` with all directions
+foundation	printing	pivotPlane	core/planeOps	missing			no function moves or turns a plane; `cad.Plane.new` makes another one from an origin and directions
+foundation	printing	resolvePlane	core/planeOps	partial	cad.Plane.named; cad.PlaneName	case:foundation/named-planes	every name and an offset along the normal; a free origin is missing, and needs `cad.Plane.new` with all directions
+foundation	printing	translatePlane	core/planeOps	missing			no function moves or turns a plane; `cad.Plane.new` makes another one from an origin and directions
 foundation	later	OK	core/result	n/a			adds typed errors to JavaScript; Blood has them built in as `fails`, Result and Option
 foundation	later	ResultPipeline.then	core/result	n/a			adds typed errors to JavaScript; Blood has them built in as `fails`, Result and Option
 foundation	later	all	core/result	n/a			adds typed errors to JavaScript; Blood has them built in as `fails`, Result and Option
@@ -76,41 +76,41 @@ foundation	later	unwrapErr	core/result	n/a			adds typed errors to JavaScript; Bl
 foundation	later	unwrapOr	core/result	n/a			adds typed errors to JavaScript; Blood has them built in as `fails`, Result and Option
 foundation	later	unwrapOrElse	core/result	n/a			adds typed errors to JavaScript; Blood has them built in as `fails`, Result and Option
 foundation	later	zipResults	core/result	n/a			adds typed errors to JavaScript; Blood has them built in as `fails`, Result and Option
-foundation	printing	castResultShape	core/shapeTypes	missing			Solid, Loop and Profile are types of their own; faces, edges and vertices have none
-foundation	printing	castShape	core/shapeTypes	missing			Solid, Loop and Profile are types of their own; faces, edges and vertices have none
-foundation	printing	castShape3D	core/shapeTypes	missing			Solid, Loop and Profile are types of their own; faces, edges and vertices have none
-foundation	printing	createCompound	core/shapeTypes	missing			Solid, Loop and Profile are types of their own; faces, edges and vertices have none
-foundation	printing	createEdge	core/shapeTypes	missing			Solid, Loop and Profile are types of their own; faces, edges and vertices have none
-foundation	printing	createFace	core/shapeTypes	missing			Solid, Loop and Profile are types of their own; faces, edges and vertices have none
-foundation	printing	createShell	core/shapeTypes	missing			Solid, Loop and Profile are types of their own; faces, edges and vertices have none
-foundation	printing	createSolid	core/shapeTypes	missing			Solid, Loop and Profile are types of their own; faces, edges and vertices have none
-foundation	printing	createVertex	core/shapeTypes	missing			Solid, Loop and Profile are types of their own; faces, edges and vertices have none
-foundation	printing	createWire	core/shapeTypes	missing			Solid, Loop and Profile are types of their own; faces, edges and vertices have none
-foundation	printing	isCompound	core/shapeTypes	missing			Solid, Loop and Profile are types of their own; faces, edges and vertices have none
-foundation	printing	isEdge	core/shapeTypes	missing			Solid, Loop and Profile are types of their own; faces, edges and vertices have none
-foundation	printing	isFace	core/shapeTypes	missing			Solid, Loop and Profile are types of their own; faces, edges and vertices have none
-foundation	printing	isShape1D	core/shapeTypes	missing			Solid, Loop and Profile are types of their own; faces, edges and vertices have none
-foundation	printing	isShape3D	core/shapeTypes	missing			Solid, Loop and Profile are types of their own; faces, edges and vertices have none
-foundation	printing	isShell	core/shapeTypes	missing			Solid, Loop and Profile are types of their own; faces, edges and vertices have none
-foundation	printing	isSolid	core/shapeTypes	missing			Solid, Loop and Profile are types of their own; faces, edges and vertices have none
-foundation	printing	isVertex	core/shapeTypes	missing			Solid, Loop and Profile are types of their own; faces, edges and vertices have none
-foundation	printing	isWire	core/shapeTypes	missing			Solid, Loop and Profile are types of their own; faces, edges and vertices have none
-foundation	printing	getShapeKind	core/typeDiscriminants	missing			Solid, Loop and Profile are types of their own, with no common type to ask
-foundation	printing	resolveDirection	core/types	missing			X_AXIS, Y_AXIS, Z_AXIS and Direction.reversed cover the names, but no test covers them and there is no text form
+foundation	later	castResultShape	core/shapeTypes	n/a			wraps a raw WebAssembly shape in a JavaScript type
+foundation	later	castShape	core/shapeTypes	n/a			wraps a raw WebAssembly shape in a JavaScript type
+foundation	later	castShape3D	core/shapeTypes	n/a			wraps a raw WebAssembly shape in a JavaScript type
+foundation	later	createCompound	core/shapeTypes	n/a			wraps a raw WebAssembly shape in a JavaScript type
+foundation	later	createEdge	core/shapeTypes	n/a			wraps a raw WebAssembly shape in a JavaScript type
+foundation	later	createFace	core/shapeTypes	n/a			wraps a raw WebAssembly shape in a JavaScript type
+foundation	later	createShell	core/shapeTypes	n/a			wraps a raw WebAssembly shape in a JavaScript type
+foundation	later	createSolid	core/shapeTypes	n/a			wraps a raw WebAssembly shape in a JavaScript type
+foundation	later	createVertex	core/shapeTypes	n/a			wraps a raw WebAssembly shape in a JavaScript type
+foundation	later	createWire	core/shapeTypes	n/a			wraps a raw WebAssembly shape in a JavaScript type
+foundation	printing	isCompound	core/shapeTypes	missing			there is no type for a group of shapes. A list or a cad.AssemblyNode holds several solids
+foundation	printing	isEdge	core/shapeTypes	missing			every kind has a type of its own, such as Solid, Face, Edge, Vertex, Wire and Sheet, so the program knows it when it is built, and nothing asks later
+foundation	printing	isFace	core/shapeTypes	missing			every kind has a type of its own, such as Solid, Face, Edge, Vertex, Wire and Sheet, so the program knows it when it is built, and nothing asks later
+foundation	printing	isShape1D	core/shapeTypes	missing			every kind has a type of its own, such as Solid, Face, Edge, Vertex, Wire and Sheet, so the program knows it when it is built, and nothing asks later
+foundation	printing	isShape3D	core/shapeTypes	missing			every kind has a type of its own, such as Solid, Face, Edge, Vertex, Wire and Sheet, so the program knows it when it is built, and nothing asks later
+foundation	printing	isShell	core/shapeTypes	missing			there is no type for a loose surface: a Mesh may be open, and a Solid is closed
+foundation	printing	isSolid	core/shapeTypes	missing			every kind has a type of its own, such as Solid, Face, Edge, Vertex, Wire and Sheet, so the program knows it when it is built, and nothing asks later
+foundation	printing	isVertex	core/shapeTypes	missing			every kind has a type of its own, such as Solid, Face, Edge, Vertex, Wire and Sheet, so the program knows it when it is built, and nothing asks later
+foundation	printing	isWire	core/shapeTypes	missing			every kind has a type of its own, such as Solid, Face, Edge, Vertex, Wire and Sheet, so the program knows it when it is built, and nothing asks later
+foundation	printing	getShapeKind	core/typeDiscriminants	missing			every kind has a type of its own, such as Solid, Face, Edge, Vertex, Wire and Sheet, so the program knows it when it is built, and nothing asks later
+foundation	printing	resolveDirection	core/types	done	cad.X_AXIS; cad.Y_AXIS; cad.Z_AXIS; cad.Direction.new	case:foundation/axis-names	names instead of texts. `Direction.new` makes a free vector one long, while brepjs leaves its length
 foundation	later	toVec2	core/types	n/a			accepts several JavaScript forms of a point; V2 is one type
 foundation	later	toVec3	core/types	n/a			accepts several JavaScript forms of a vector; V3 is one type
-foundation	printing	closedWire	core/validityTypes	missing			a Loop is always closed and a Solid always closed and facing out, but there are no wires, faces or shells to check
-foundation	printing	isClosedWire	core/validityTypes	missing			a Loop is always closed and a Solid always closed and facing out, but there are no wires, faces or shells to check
-foundation	printing	isManifoldShell	core/validityTypes	missing			a Loop is always closed and a Solid always closed and facing out, but there are no wires, faces or shells to check
-foundation	printing	isOrientedFace	core/validityTypes	missing			a Loop is always closed and a Solid always closed and facing out, but there are no wires, faces or shells to check
-foundation	printing	isPlanarFace	core/validityTypes	missing			a Loop is always closed and a Solid always closed and facing out, but there are no wires, faces or shells to check
-foundation	printing	isPlanarWire	core/validityTypes	missing			a Loop is always closed and a Solid always closed and facing out, but there are no wires, faces or shells to check
-foundation	printing	isValidSolid	core/validityTypes	missing			a Loop is always closed and a Solid always closed and facing out, but there are no wires, faces or shells to check
-foundation	printing	manifoldShell	core/validityTypes	missing			a Loop is always closed and a Solid always closed and facing out, but there are no wires, faces or shells to check
-foundation	printing	orientedFace	core/validityTypes	missing			a Loop is always closed and a Solid always closed and facing out, but there are no wires, faces or shells to check
-foundation	printing	planarFace	core/validityTypes	missing			a Loop is always closed and a Solid always closed and facing out, but there are no wires, faces or shells to check
-foundation	printing	planarWire	core/validityTypes	missing			a Loop is always closed and a Solid always closed and facing out, but there are no wires, faces or shells to check
-foundation	printing	validSolid	core/validityTypes	missing			a Loop is always closed and a Solid always closed and facing out, but there are no wires, faces or shells to check
+foundation	printing	closedWire	core/validityTypes	partial	cad.Wire.is_closed; cad.Wire.sheet	case:foundation/checked-shapes; case:curves-2d/bent-face	the check works. A type for closed wires is missing, so each call that needs one checks again
+foundation	printing	isClosedWire	core/validityTypes	done	cad.Wire.is_closed	case:foundation/checked-shapes	
+foundation	printing	isManifoldShell	core/validityTypes	done	cad.Mesh.faults; cad.MeshFaults.is_clean	case:foundation/checked-shapes; cad.a clean mesh comes back unchanged	for a mesh. The count of each kind of fault takes the place of an error
+foundation	printing	isOrientedFace	core/validityTypes	missing			every face of a Solid looks away from the material, and there are no loose faces to check
+foundation	printing	isPlanarFace	core/validityTypes	done	cad.Face.kind; cad.FaceKind.is_flat	case:foundation/checked-shapes	
+foundation	printing	isPlanarWire	core/validityTypes	partial	cad.Wire.sheet	case:foundation/checked-shapes; case:curves-2d/bent-face	`Wire.sheet` gives a flat closed wire as a sheet, and tells flat from closed when it refuses one. A check of open wires is missing
+foundation	printing	isValidSolid	core/validityTypes	done	cad.Mesh.faults; cad.Mesh.to_solid; cad.Solid.self_crossing	case:foundation/checked-shapes; cad.open, inward and broken meshes are refused	a Solid is always closed and faces out, so the check belongs to the mesh that it is made from. `Solid.self_crossing` looks for a surface that runs through itself
+foundation	printing	manifoldShell	core/validityTypes	done	cad.Mesh.faults; cad.MeshFaults.is_clean	case:foundation/checked-shapes; cad.a clean mesh comes back unchanged	for a mesh. The count of each kind of fault takes the place of an error
+foundation	printing	orientedFace	core/validityTypes	missing			every face of a Solid looks away from the material, and there are no loose faces to check
+foundation	printing	planarFace	core/validityTypes	partial	cad.Face.kind; cad.FaceKind.is_flat; cad.Topology.profile_of	case:foundation/checked-shapes; case:topology/profile-of-a-face	the check works. A type for flat faces is missing; `Topology.profile_of` gives a flat face as a profile and refuses others
+foundation	printing	planarWire	core/validityTypes	partial	cad.Wire.sheet	case:foundation/checked-shapes; case:curves-2d/bent-face	`Wire.sheet` gives a flat closed wire as a sheet, and tells flat from closed when it refuses one. A check of open wires is missing
+foundation	printing	validSolid	core/validityTypes	done	cad.Mesh.to_solid	case:foundation/checked-shapes; case:topology/open-surface-as-a-solid; cad.open, inward and broken meshes are refused	from a mesh. A Solid needs no proof
 foundation	printing	vecAdd	core/vecOps	done	cad.V3.plus	case:foundation/vector-arithmetic	
 foundation	printing	vecAngle	core/vecOps	missing			no function for the angle between two vectors
 foundation	printing	vecCross	core/vecOps	done	cad.V3.cross	case:foundation/vector-arithmetic	
@@ -122,7 +122,7 @@ foundation	printing	vecLength	core/vecOps	done	cad.V3.len	case:foundation/vector
 foundation	printing	vecLengthSq	core/vecOps	missing			no function; V3.dot with itself gives it
 foundation	printing	vecNegate	core/vecOps	missing			no function; V3.times(-1.0) gives it
 foundation	printing	vecNormalize	core/vecOps	done	cad.Direction.new; cad.Direction.vector	case:foundation/vector-arithmetic; case:foundation/direction-of-nothing	a vector without length is refused, where brepjs returns it
-foundation	printing	vecProjectToPlane	core/vecOps	missing			no projection onto a plane
+foundation	printing	vecProjectToPlane	core/vecOps	missing			no function; cad.Plane.to_local and then cad.Plane.to_world give it
 foundation	printing	vecRepr	core/vecOps	missing			no text form
 foundation	printing	vecRotate	core/vecOps	done	cad.Affine.turn; cad.Affine.vector	case:foundation/vector-arithmetic	in degrees
 foundation	printing	vecScale	core/vecOps	done	cad.V3.times	case:foundation/vector-arithmetic	
@@ -217,31 +217,31 @@ curves-2d	printing	Blueprint.intersects	2d/blueprints/blueprint	done	cad.Loop.me
 curves-2d	printing	Blueprint.isClosed	2d/blueprints/blueprint	done	cad.Loop; cad.Path	case:curves-2d/path-ends; cad.loops from curves have to close	the type says it, so nothing has to ask
 curves-2d	printing	Blueprint.isInside	2d/blueprints/blueprint	done	cad.Profile.side_of; cad.PointSide	case:curves-2d/measures; cad.random points agree with booleans and offsets	a point on the edge has an answer of its own
 curves-2d	printing	Blueprint.lastPoint	2d/blueprints/blueprint	done	cad.Path.place	case:curves-2d/path-ends	
-curves-2d	printing	Blueprint.mirror	2d/blueprints/blueprint	done	cad.Affine2.mirror; cad.Loop.moved	case:curves-2d/maps; cad.flat maps scale, turn, mirror and stretch about a point	
+curves-2d	printing	Blueprint.mirror	2d/blueprints/blueprint	done	cad.Affine2.mirror; cad.Affine2.turn_about; cad.Loop.moved	case:curves-2d/maps; cad.flat maps scale, turn, mirror and stretch about a point; case:curves-2d/maps-about-the-middle	across a line. A mirror at a point, the default of brepjs, is `Affine2.turn_about` by 180 degrees
 curves-2d	printing	Blueprint.orientation	2d/blueprints/blueprint	done	cad.Path.is_counterclockwise	case:curves-2d/directions	
 curves-2d	printing	Blueprint.punchHole	2d/blueprints/blueprint	done	cad.Solid.punch	case:curves-2d/punch; case:curves-2d/punch-blind; case:curves-2d/punch-nothing; cad.holes go through, stop at a depth or lean	brepjs cannot punch on this kernel, so the cases compare with a cut by a prism
-curves-2d	printing	Blueprint.punchHole(options){draftAngle height origin}	2d/blueprints/blueprint	done	cad.PunchOptions	case:curves-2d/punch-blind; case:curves-2d/punch-draft; case:curves-2d/punch-draft-arcs; cad.holes go through, stop at a depth or lean	a leaning hole that closes up or comes apart is refused; origin comes from the plane of the sheet
-curves-2d	later	Blueprint.repr	2d/blueprints/blueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	Blueprint.punchHole(options){draftAngle height origin}	2d/blueprints/blueprint	partial	cad.PunchOptions	case:curves-2d/punch-blind; case:curves-2d/punch-draft; case:curves-2d/punch-draft-arcs; cad.holes go through, stop at a depth or lean; case:curves-2d/punch-that-widens	draftAngle only narrows a hole on its way down: one that gets wider, as for a dovetail, is refused. A leaning hole that closes up or comes apart is refused too; origin comes from the plane of the sheet
+curves-2d	later	Blueprint.repr	2d/blueprints/blueprint	missing			no text form for people to read
 curves-2d	printing	Blueprint.rotate	2d/blueprints/blueprint	done	cad.Affine2.turn_about; cad.Loop.moved	case:curves-2d/maps; cad.flat maps scale, turn, mirror and stretch about a point	
-curves-2d	printing	Blueprint.scale	2d/blueprints/blueprint	done	cad.Affine2.scale; cad.Loop.moved	case:curves-2d/maps; cad.flat maps scale, turn, mirror and stretch about a point	
-curves-2d	printing	Blueprint.sketchOnFace	2d/blueprints/blueprint	partial	cad.Solid.sheet; cad.Sheet.fitted; cad.Drawing.on	case:curves-2d/face-drawing; case:curves-2d/face-fitted; cad.a drawing fits onto a face of any size	flat faces only, and the drawing is placed from the middle of the face; curved faces are missing
+curves-2d	printing	Blueprint.scale	2d/blueprints/blueprint	done	cad.Affine2.scale; cad.Loop.moved	case:curves-2d/maps; cad.flat maps scale, turn, mirror and stretch about a point; case:curves-2d/maps-about-the-middle	the center is always given: by default brepjs takes the middle of the box around the outline, and `Affine2.scale` takes the origin
+curves-2d	printing	Blueprint.sketchOnFace	2d/blueprints/blueprint	partial	cad.Solid.sheet; cad.Sheet.fitted; cad.Drawing.on	case:curves-2d/face-drawing; case:curves-2d/face-fitted; cad.a drawing fits onto a face of any size	flat faces only, and the drawing is placed from the middle of the face. On cylinders and cones `cad.Solid.raised` and `cad.Solid.engraved` take a drawing, but not as a sheet to go on with. Other faces are missing
 curves-2d	printing	Blueprint.sketchOnPlane	2d/blueprints/blueprint	done	cad.Drawing.on; cad.Loop.on	case:curves-2d/sheet-extrude; cad.sheets become prisms and turned parts on any plane	
 curves-2d	printing	Blueprint.stretch	2d/blueprints/blueprint	done	cad.Affine2.stretch; cad.Loop.moved	case:curves-2d/maps; cad.flat maps scale, turn, mirror and stretch about a point	
-curves-2d	later	Blueprint.toSVG	2d/blueprints/blueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	later	Blueprint.toSVGPath	2d/blueprints/blueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	later	Blueprint.toSVGPathD	2d/blueprints/blueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	later	Blueprint.toSVGPaths	2d/blueprints/blueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	later	Blueprint.toSVGViewBox	2d/blueprints/blueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	later	Blueprint.toSVG	2d/blueprints/blueprint	missing			no SVG elements, groups or files; cad.Drawing.svg_path gives the text of one path for all outlines
+curves-2d	later	Blueprint.toSVGPath	2d/blueprints/blueprint	missing			no SVG elements, groups or files; cad.Drawing.svg_path gives the text of one path for all outlines
+curves-2d	later	Blueprint.toSVGPathD	2d/blueprints/blueprint	done	cad.Loop.svg_path	case:curves-2d/svg-path; cad.outlines become SVG paths with y downward	
+curves-2d	later	Blueprint.toSVGPaths	2d/blueprints/blueprint	missing			no SVG elements, groups or files; cad.Drawing.svg_path gives the text of one path for all outlines
+curves-2d	later	Blueprint.toSVGViewBox	2d/blueprints/blueprint	missing			no SVG elements, groups or files; cad.Drawing.svg_path gives the text of one path for all outlines
 curves-2d	printing	Blueprint.translate	2d/blueprints/blueprint	done	cad.Affine2.shift; cad.Loop.moved	case:curves-2d/moved-outline	
 curves-2d	printing	createBlueprint	2d/blueprints/blueprintFns	done	cad.Loop.from_curves; cad.Path.from_curves	case:curves-2d/curve-on-plane; cad.loops from curves have to close	
 curves-2d	printing	createCompoundBlueprint	2d/blueprints/blueprintFns	done	cad.Profile.with_holes	case:curves-2d/outline-with-holes; cad.bad profiles are refused	
 curves-2d	printing	getBounds2D	2d/blueprints/blueprintFns	done	cad.Loop.bounds; cad.Drawing.bounds	case:curves-2d/measures; case:curves-2d/boxes	
 curves-2d	printing	getOrientation2D	2d/blueprints/blueprintFns	done	cad.Path.is_counterclockwise	case:curves-2d/directions	
 curves-2d	printing	isInside2D	2d/blueprints/blueprintFns	done	cad.Drawing.side_of	case:curves-2d/measures; cad.random points agree with booleans and offsets	a point on the edge has an answer of its own
-curves-2d	printing	mirror2D	2d/blueprints/blueprintFns	done	cad.Affine2.mirror; cad.Drawing.moved	case:curves-2d/maps; cad.flat maps scale, turn, mirror and stretch about a point	
+curves-2d	printing	mirror2D	2d/blueprints/blueprintFns	done	cad.Affine2.mirror; cad.Affine2.turn_about; cad.Drawing.moved	case:curves-2d/maps; cad.flat maps scale, turn, mirror and stretch about a point; case:curves-2d/maps-about-the-middle	across a line. A mirror at a point, the default of brepjs, is `Affine2.turn_about` by 180 degrees
 curves-2d	printing	rotate2D	2d/blueprints/blueprintFns	done	cad.Affine2.turn_about; cad.Drawing.moved	case:curves-2d/maps; cad.flat maps scale, turn, mirror and stretch about a point	
-curves-2d	printing	scale2D	2d/blueprints/blueprintFns	done	cad.Affine2.scale; cad.Drawing.moved	case:curves-2d/maps; cad.flat maps scale, turn, mirror and stretch about a point	
-curves-2d	printing	sketchOnFace2D	2d/blueprints/blueprintFns	partial	cad.Solid.sheet; cad.Sheet.fitted; cad.Drawing.on	case:curves-2d/face-drawing; case:curves-2d/face-fitted; cad.a drawing fits onto a face of any size	flat faces only, and the drawing is placed from the middle of the face; curved faces are missing
+curves-2d	printing	scale2D	2d/blueprints/blueprintFns	done	cad.Affine2.scale; cad.Drawing.moved	case:curves-2d/maps; cad.flat maps scale, turn, mirror and stretch about a point; case:curves-2d/maps-about-the-middle	the center is always given: by default brepjs takes the middle of the box around the outline, and `Affine2.scale` takes the origin
+curves-2d	printing	sketchOnFace2D	2d/blueprints/blueprintFns	partial	cad.Solid.sheet; cad.Sheet.fitted; cad.Drawing.on	case:curves-2d/face-drawing; case:curves-2d/face-fitted; cad.a drawing fits onto a face of any size	flat faces only, and the drawing is placed from the middle of the face. On cylinders and cones `cad.Solid.raised` and `cad.Solid.engraved` take a drawing, but not as a sheet to go on with. Other faces are missing
 curves-2d	printing	sketchOnPlane2D	2d/blueprints/blueprintFns	done	cad.Drawing.on	case:curves-2d/sheet-extrude; cad.sheets become prisms and turned parts on any plane	
 curves-2d	printing	stretch2D	2d/blueprints/blueprintFns	done	cad.Affine2.stretch; cad.Drawing.moved	case:curves-2d/maps; cad.flat maps scale, turn, mirror and stretch about a point	
 curves-2d	printing	toSVGPathD	2d/blueprints/blueprintFns	done	cad.Loop.svg_path; cad.Path.svg_path; cad.Drawing.svg_path	case:curves-2d/svg-path; cad.outlines become SVG paths with y downward	
@@ -255,19 +255,19 @@ curves-2d	printing	BlueprintSketcher.done	2d/blueprints/blueprintSketcher	done	c
 curves-2d	printing	Blueprints	2d/blueprints/blueprints	done	cad.Drawing	cad.booleans on drawings keep exact arcs; stress.hard drawings keep their area, their sides and give clean solids; case:curves-2d/cut-in-two	
 curves-2d	printing	Blueprints.blueprints	2d/blueprints/blueprints	done	cad.Drawing.profiles	case:curves-2d/sketch-holes	
 curves-2d	printing	Blueprints.boundingBox	2d/blueprints/blueprints	done	cad.Drawing.bounds	case:curves-2d/measures; case:curves-2d/boxes	
-curves-2d	printing	Blueprints.clone	2d/blueprints/blueprints	done	cad.Drawing	cad.sheets become prisms and turned parts on any plane	every type of Blood has its own clone
-curves-2d	printing	Blueprints.mirror	2d/blueprints/blueprints	done	cad.Affine2.mirror; cad.Drawing.moved	case:curves-2d/maps; cad.flat maps scale, turn, mirror and stretch about a point	
+curves-2d	printing	Blueprints.clone	2d/blueprints/blueprints	done	cad.Drawing	case:curves-2d/copies	every type of Blood has its own clone
+curves-2d	printing	Blueprints.mirror	2d/blueprints/blueprints	done	cad.Affine2.mirror; cad.Affine2.turn_about; cad.Drawing.moved	case:curves-2d/maps; cad.flat maps scale, turn, mirror and stretch about a point; case:curves-2d/maps-about-the-middle	across a line. A mirror at a point, the default of brepjs, is `Affine2.turn_about` by 180 degrees
 curves-2d	printing	Blueprints.punchHole	2d/blueprints/blueprints	done	cad.Solid.punch	case:curves-2d/punch; case:curves-2d/punch-blind; case:curves-2d/punch-nothing; cad.holes go through, stop at a depth or lean	brepjs cannot punch on this kernel, so the cases compare with a cut by a prism
-curves-2d	printing	Blueprints.punchHole(options){draftAngle height origin}	2d/blueprints/blueprints	done	cad.PunchOptions	case:curves-2d/punch-blind; case:curves-2d/punch-draft; case:curves-2d/punch-draft-arcs; cad.holes go through, stop at a depth or lean	a leaning hole that closes up or comes apart is refused; origin comes from the plane of the sheet
-curves-2d	later	Blueprints.repr	2d/blueprints/blueprints	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	Blueprints.punchHole(options){draftAngle height origin}	2d/blueprints/blueprints	partial	cad.PunchOptions	case:curves-2d/punch-blind; case:curves-2d/punch-draft; case:curves-2d/punch-draft-arcs; cad.holes go through, stop at a depth or lean; case:curves-2d/punch-that-widens	draftAngle only narrows a hole on its way down: one that gets wider, as for a dovetail, is refused. A leaning hole that closes up or comes apart is refused too; origin comes from the plane of the sheet
+curves-2d	later	Blueprints.repr	2d/blueprints/blueprints	missing			no text form for people to read
 curves-2d	printing	Blueprints.rotate	2d/blueprints/blueprints	done	cad.Affine2.turn_about; cad.Drawing.moved	case:curves-2d/maps; cad.flat maps scale, turn, mirror and stretch about a point	
-curves-2d	printing	Blueprints.scale	2d/blueprints/blueprints	done	cad.Affine2.scale; cad.Drawing.moved	case:curves-2d/maps; cad.flat maps scale, turn, mirror and stretch about a point	
-curves-2d	printing	Blueprints.sketchOnFace	2d/blueprints/blueprints	partial	cad.Solid.sheet; cad.Sheet.fitted; cad.Drawing.on	case:curves-2d/face-drawing; case:curves-2d/face-fitted; cad.a drawing fits onto a face of any size	flat faces only, and the drawing is placed from the middle of the face; curved faces are missing
+curves-2d	printing	Blueprints.scale	2d/blueprints/blueprints	done	cad.Affine2.scale; cad.Drawing.moved	case:curves-2d/maps; cad.flat maps scale, turn, mirror and stretch about a point; case:curves-2d/maps-about-the-middle	the center is always given: by default brepjs takes the middle of the box around the outline, and `Affine2.scale` takes the origin
+curves-2d	printing	Blueprints.sketchOnFace	2d/blueprints/blueprints	partial	cad.Solid.sheet; cad.Sheet.fitted; cad.Drawing.on	case:curves-2d/face-drawing; case:curves-2d/face-fitted; cad.a drawing fits onto a face of any size	flat faces only, and the drawing is placed from the middle of the face. On cylinders and cones `cad.Solid.raised` and `cad.Solid.engraved` take a drawing, but not as a sheet to go on with. Other faces are missing
 curves-2d	printing	Blueprints.sketchOnPlane	2d/blueprints/blueprints	done	cad.Drawing.on	case:curves-2d/sheet-two-bodies	
 curves-2d	printing	Blueprints.stretch	2d/blueprints/blueprints	done	cad.Affine2.stretch; cad.Drawing.moved	case:curves-2d/maps; cad.flat maps scale, turn, mirror and stretch about a point	
-curves-2d	later	Blueprints.toSVG	2d/blueprints/blueprints	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	later	Blueprints.toSVGPaths	2d/blueprints/blueprints	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	later	Blueprints.toSVGViewBox	2d/blueprints/blueprints	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	later	Blueprints.toSVG	2d/blueprints/blueprints	missing			no SVG elements, groups or files; cad.Drawing.svg_path gives the text of one path for all outlines
+curves-2d	later	Blueprints.toSVGPaths	2d/blueprints/blueprints	missing			no SVG elements, groups or files; cad.Drawing.svg_path gives the text of one path for all outlines
+curves-2d	later	Blueprints.toSVGViewBox	2d/blueprints/blueprints	missing			no SVG elements, groups or files; cad.Drawing.svg_path gives the text of one path for all outlines
 curves-2d	printing	Blueprints.translate	2d/blueprints/blueprints	done	cad.Affine2.shift; cad.Drawing.moved	case:curves-2d/moved-outline	
 curves-2d	printing	cut2D	2d/blueprints/boolean2D	done	cad.Drawing.cut; cad.Drawing.cut_all	case:curves-2d/cut; case:curves-2d/cut-in-two; case:curves-2d/cut-everything; cad.booleans on drawings keep exact arcs; stress.hard drawings keep their area, their sides and give clean solids	cutting everything away is a refusal, as an empty drawing does not exist
 curves-2d	printing	fuse2D	2d/blueprints/boolean2D	done	cad.Drawing.join; cad.Drawing.join_all	case:curves-2d/join; case:curves-2d/join-splines; cad.booleans on drawings keep exact arcs; stress.hard drawings keep their area, their sides and give clean solids	outlines that meet in a single corner are refused
@@ -281,20 +281,20 @@ curves-2d	printing	roundedRectangleBlueprint(r){rx ry}	2d/blueprints/cannedBluep
 curves-2d	printing	CompoundBlueprint	2d/blueprints/compoundBlueprint	done	cad.Profile	case:curves-2d/outline-with-holes	
 curves-2d	printing	CompoundBlueprint.blueprints	2d/blueprints/compoundBlueprint	done	cad.Profile.loops	case:curves-2d/sketch-holes	
 curves-2d	printing	CompoundBlueprint.boundingBox	2d/blueprints/compoundBlueprint	done	cad.Profile.bounds	case:curves-2d/measures; case:curves-2d/boxes	
-curves-2d	printing	CompoundBlueprint.clone	2d/blueprints/compoundBlueprint	done	cad.Profile	cad.sheets become prisms and turned parts on any plane	every type of Blood has its own clone
-curves-2d	printing	CompoundBlueprint.mirror	2d/blueprints/compoundBlueprint	done	cad.Affine2.mirror; cad.Profile.moved	case:curves-2d/maps; cad.flat maps scale, turn, mirror and stretch about a point	
+curves-2d	printing	CompoundBlueprint.clone	2d/blueprints/compoundBlueprint	done	cad.Profile	case:curves-2d/copies	every type of Blood has its own clone
+curves-2d	printing	CompoundBlueprint.mirror	2d/blueprints/compoundBlueprint	done	cad.Affine2.mirror; cad.Affine2.turn_about; cad.Profile.moved	case:curves-2d/maps; cad.flat maps scale, turn, mirror and stretch about a point; case:curves-2d/maps-about-the-middle	across a line. A mirror at a point, the default of brepjs, is `Affine2.turn_about` by 180 degrees
 curves-2d	printing	CompoundBlueprint.punchHole	2d/blueprints/compoundBlueprint	done	cad.Solid.punch	case:curves-2d/punch; case:curves-2d/punch-blind; case:curves-2d/punch-nothing; cad.holes go through, stop at a depth or lean	brepjs cannot punch on this kernel, so the cases compare with a cut by a prism
-curves-2d	printing	CompoundBlueprint.punchHole(options){draftAngle height origin}	2d/blueprints/compoundBlueprint	done	cad.PunchOptions	case:curves-2d/punch-blind; case:curves-2d/punch-draft; case:curves-2d/punch-draft-arcs; cad.holes go through, stop at a depth or lean	a leaning hole that closes up or comes apart is refused; origin comes from the plane of the sheet
-curves-2d	later	CompoundBlueprint.repr	2d/blueprints/compoundBlueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	CompoundBlueprint.punchHole(options){draftAngle height origin}	2d/blueprints/compoundBlueprint	partial	cad.PunchOptions	case:curves-2d/punch-blind; case:curves-2d/punch-draft; case:curves-2d/punch-draft-arcs; cad.holes go through, stop at a depth or lean; case:curves-2d/punch-that-widens	draftAngle only narrows a hole on its way down: one that gets wider, as for a dovetail, is refused. A leaning hole that closes up or comes apart is refused too; origin comes from the plane of the sheet
+curves-2d	later	CompoundBlueprint.repr	2d/blueprints/compoundBlueprint	missing			no text form for people to read
 curves-2d	printing	CompoundBlueprint.rotate	2d/blueprints/compoundBlueprint	done	cad.Affine2.turn_about; cad.Profile.moved	case:curves-2d/maps; cad.flat maps scale, turn, mirror and stretch about a point	
-curves-2d	printing	CompoundBlueprint.scale	2d/blueprints/compoundBlueprint	done	cad.Affine2.scale; cad.Profile.moved	case:curves-2d/maps; cad.flat maps scale, turn, mirror and stretch about a point	
-curves-2d	printing	CompoundBlueprint.sketchOnFace	2d/blueprints/compoundBlueprint	partial	cad.Solid.sheet; cad.Sheet.fitted; cad.Drawing.on	case:curves-2d/face-drawing; case:curves-2d/face-fitted; cad.a drawing fits onto a face of any size	flat faces only, and the drawing is placed from the middle of the face; curved faces are missing
+curves-2d	printing	CompoundBlueprint.scale	2d/blueprints/compoundBlueprint	done	cad.Affine2.scale; cad.Profile.moved	case:curves-2d/maps; cad.flat maps scale, turn, mirror and stretch about a point; case:curves-2d/maps-about-the-middle	the center is always given: by default brepjs takes the middle of the box around the outline, and `Affine2.scale` takes the origin
+curves-2d	printing	CompoundBlueprint.sketchOnFace	2d/blueprints/compoundBlueprint	partial	cad.Solid.sheet; cad.Sheet.fitted; cad.Drawing.on	case:curves-2d/face-drawing; case:curves-2d/face-fitted; cad.a drawing fits onto a face of any size	flat faces only, and the drawing is placed from the middle of the face. On cylinders and cones `cad.Solid.raised` and `cad.Solid.engraved` take a drawing, but not as a sheet to go on with. Other faces are missing
 curves-2d	printing	CompoundBlueprint.sketchOnPlane	2d/blueprints/compoundBlueprint	done	cad.Drawing.on	case:curves-2d/sheet-extrude; cad.sheets become prisms and turned parts on any plane	
 curves-2d	printing	CompoundBlueprint.stretch	2d/blueprints/compoundBlueprint	done	cad.Affine2.stretch; cad.Profile.moved	case:curves-2d/maps; cad.flat maps scale, turn, mirror and stretch about a point	
-curves-2d	later	CompoundBlueprint.toSVG	2d/blueprints/compoundBlueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	later	CompoundBlueprint.toSVGGroup	2d/blueprints/compoundBlueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	later	CompoundBlueprint.toSVGPaths	2d/blueprints/compoundBlueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	later	CompoundBlueprint.toSVGViewBox	2d/blueprints/compoundBlueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	later	CompoundBlueprint.toSVG	2d/blueprints/compoundBlueprint	missing			no SVG elements, groups or files; cad.Drawing.svg_path gives the text of one path for all outlines
+curves-2d	later	CompoundBlueprint.toSVGGroup	2d/blueprints/compoundBlueprint	missing			no SVG elements, groups or files; cad.Drawing.svg_path gives the text of one path for all outlines
+curves-2d	later	CompoundBlueprint.toSVGPaths	2d/blueprints/compoundBlueprint	missing			no SVG elements, groups or files; cad.Drawing.svg_path gives the text of one path for all outlines
+curves-2d	later	CompoundBlueprint.toSVGViewBox	2d/blueprints/compoundBlueprint	missing			no SVG elements, groups or files; cad.Drawing.svg_path gives the text of one path for all outlines
 curves-2d	printing	CompoundBlueprint.translate	2d/blueprints/compoundBlueprint	done	cad.Affine2.shift; cad.Profile.moved	case:curves-2d/moved-outline	
 curves-2d	printing	BaseSketcher2d.smoothSpline(splineConfig){endFactor endTangent startFactor startTangent}	2d/blueprints/genericSketcher	done	cad.SmoothOptions; cad.Arrival	case:curves-2d/pen-smooth; cad.Bezier curves of any degree and smooth curves	
 curves-2d	printing	BaseSketcher2d.smoothSplineTo(config){endFactor endTangent startFactor startTangent}	2d/blueprints/genericSketcher	done	cad.SmoothOptions; cad.Arrival	case:curves-2d/pen-smooth; cad.Bezier curves of any degree and smooth curves	
@@ -312,9 +312,9 @@ curves-2d	printing	distanceBetweenCurves2d	2d/curve2dGeometryFns	done	cad.Curve.
 curves-2d	printing	distanceBetweenCurves2d(bounds1){first last}	2d/curve2dGeometryFns	done	cad.Curve.trimmed; cad.Curve.gap	case:curves-2d/curve-part-gaps; cad.parts of curves have distances of their own	trimmed cuts the part out first
 curves-2d	printing	distanceBetweenCurves2d(bounds2){first last}	2d/curve2dGeometryFns	done	cad.Curve.trimmed; cad.Curve.gap	case:curves-2d/curve-part-gaps; cad.parts of curves have distances of their own	trimmed cuts the part out first
 curves-2d	printing	ellipse2d	2d/curve2dGeometryFns	done	cad.Curve.ellipse_arc	case:curves-2d/curve-makers	
-curves-2d	printing	ellipseArc2d	2d/curve2dGeometryFns	done	cad.Curve.ellipse_arc	case:curves-2d/curve-makers; cad.polygons, soft rectangles and single curves	angles are in degrees
+curves-2d	printing	ellipseArc2d	2d/curve2dGeometryFns	done	cad.Curve.ellipse_arc	case:curves-2d/curve-makers; cad.polygons, soft rectangles and single curves	angles are in degrees. A second angle below the first gives an arc that runs clockwise, while brepjs goes on counterclockwise
 curves-2d	printing	evaluateCurve2d	2d/curve2dGeometryFns	done	cad.Curve.at	case:curves-2d/curves; cad.a curve knows its points, length, box and nearest place	
-curves-2d	printing	extractCurve2dFromEdge	2d/curve2dGeometryFns	missing			cad.Solid.sheet gives the whole outline of flat faces, but not one edge
+curves-2d	printing	extractCurve2dFromEdge	2d/curve2dGeometryFns	missing			no function for one edge. `cad.Solid.sheet` and `cad.Solid.face_outline_at` give the whole outline of flat, cylindrical and conical faces
 curves-2d	printing	intersectCurves2d	2d/curve2dGeometryFns	done	cad.Curve.meets; cad.Shared	case:curves-2d/curves-meet; cad.curves meet where algebra says; cad.the search for a meeting ends when stored ends lie beside their curve	the tolerance is always 0.00002 mm
 curves-2d	printing	liftCurve2dToPlane	2d/curve2dGeometryFns	done	cad.Path.on; cad.Loop.on	case:curves-2d/curve-on-plane	a single curve becomes a path first
 curves-2d	printing	line2d	2d/curve2dGeometryFns	done	cad.Curve.line	case:curves-2d/curve-makers	
@@ -338,7 +338,7 @@ curves-2d	printing	BoundingBox2d.containsPoint	2d/lib/boundingBox2d	done	cad.Bou
 curves-2d	printing	BoundingBox2d.height	2d/lib/boundingBox2d	done	cad.Bounds2.height	case:curves-2d/boxes	
 curves-2d	printing	BoundingBox2d.isOut	2d/lib/boundingBox2d	done	cad.Bounds2.meets	case:curves-2d/boxes	it answers the opposite question
 curves-2d	printing	BoundingBox2d.outsidePoint	2d/lib/boundingBox2d	done	cad.Bounds2.outside_point	case:curves-2d/boxes	
-curves-2d	later	BoundingBox2d.repr	2d/lib/boundingBox2d	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
+curves-2d	later	BoundingBox2d.repr	2d/lib/boundingBox2d	missing			no text form for people to read
 curves-2d	printing	BoundingBox2d.width	2d/lib/boundingBox2d	done	cad.Bounds2.width	case:curves-2d/boxes	
 curves-2d	printing	Curve2D	2d/lib/curve2D	done	cad.Curve	case:curves-2d/curve-parts; cad.a curve knows its points, length, box and nearest place	
 curves-2d	printing	Curve2D.boundingBox	2d/lib/curve2D	done	cad.Curve.bounds	case:curves-2d/curves; cad.a curve knows its points, length, box and nearest place	
@@ -351,9 +351,9 @@ curves-2d	printing	Curve2D.isOnCurve	2d/lib/curve2D	done	cad.Curve.holds	case:cu
 curves-2d	printing	Curve2D.lastParameter	2d/lib/curve2D	done	cad.Curve.at	case:curves-2d/curves	always 1
 curves-2d	printing	Curve2D.lastPoint	2d/lib/curve2D	done	cad.Curve.to_point	case:curves-2d/curve-parts; cad.a curve knows its points, length, box and nearest place	
 curves-2d	printing	Curve2D.parameter	2d/lib/curve2D	done	cad.Curve.nearest	case:curves-2d/curve-parts; cad.a curve knows its points, length, box and nearest place	it gives the nearest place for a point beside the curve too
-curves-2d	later	Curve2D.repr	2d/lib/curve2D	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
+curves-2d	later	Curve2D.repr	2d/lib/curve2D	missing			no text form for people to read
 curves-2d	printing	Curve2D.reverse	2d/lib/curve2D	done	cad.Curve.reversed	case:curves-2d/curve-parts; cad.a curve knows its points, length, box and nearest place	
-curves-2d	later	Curve2D.serialize	2d/lib/curve2D	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
+curves-2d	later	Curve2D.serialize	2d/lib/curve2D	missing			no text form that comes back exactly. cad.Drawing.svg_path writes an outline as an SVG path, which files.read_svg_path reads
 curves-2d	printing	Curve2D.splitAt	2d/lib/curve2D	done	cad.Curve.split	case:curves-2d/curve-parts; cad.a curve knows its points, length, box and nearest place; cad.cut pieces add up to the curve	places are numbers from 0 to 1, which cad.Curve.nearest gives for a point
 curves-2d	printing	Curve2D.tangentAt	2d/lib/curve2D	done	cad.Curve.heading	case:curves-2d/curves; cad.a curve knows its points, length, box and nearest place	
 curves-2d	printing	Curve2D.value	2d/lib/curve2D	done	cad.Curve.at	case:curves-2d/curves; cad.a curve knows its points, length, box and nearest place	
@@ -374,7 +374,7 @@ curves-2d	printing	sketchCircle(planeConfig){origin plane}	sketching/cannedSketc
 curves-2d	printing	sketchEllipse	sketching/cannedSketches	done	cad.Loop.ellipse; cad.Drawing.on	case:curves-2d/sketch-shapes	the outline goes onto the plane with cad.Drawing.on
 curves-2d	printing	sketchEllipse(planeConfig){origin plane}	sketching/cannedSketches	done	cad.Plane	case:curves-2d/sketch-shapes	
 curves-2d	printing	sketchFaceOffset	sketching/cannedSketches	done	cad.Solid.sheet; cad.Drawing.offset	case:curves-2d/face-outline; cad.a flat face gives its outline back	flat faces only, as in brepjs
-curves-2d	printing	sketchHelix	sketching/cannedSketches	done	cad.Wire.helix	case:curves-2d/helix; case:curves-2d/flat-helix	
+curves-2d	printing	sketchHelix	sketching/cannedSketches	done	cad.Wire.helix	case:curves-2d/helix; case:curves-2d/flat-helix	without `x`, a curve around any axis but z starts on the opposite side from brepjs
 curves-2d	printing	sketchParametricFunction	sketching/cannedSketches	done	cad.Path.along; cad.Drawing.on	case:curves-2d/sketch-shapes	the outline goes onto the plane with cad.Drawing.on
 curves-2d	printing	sketchParametricFunction(options){pointsCount start stop}	sketching/cannedSketches	done	cad.Path.along	case:curves-2d/function; case:curves-2d/closed-function; cad.smooth curves run through their points; case:curves-2d/sketch-shapes	
 curves-2d	printing	sketchParametricFunction(planeConfig){origin plane}	sketching/cannedSketches	done	cad.Plane	case:curves-2d/sketch-shapes	
@@ -387,15 +387,15 @@ curves-2d	printing	sketchRoundedRectangle(planeConfig){origin plane}	sketching/c
 curves-2d	printing	sketchRoundedRectangle(r){rx ry}	sketching/cannedSketches	done	cad.Loop.soft_rectangle	case:curves-2d/sketch-shapes	
 curves-2d	printing	CompoundSketch	sketching/compoundSketch	done	cad.Sheet	case:curves-2d/sketch-holes; case:curves-2d/sheet-extrude; cad.sheets become prisms and turned parts on any plane	
 curves-2d	printing	CompoundSketch.extrude	sketching/compoundSketch	done	cad.Sheet.extrude	case:curves-2d/sheet-extrude; cad.sheets become prisms and turned parts on any plane	
-curves-2d	printing	CompoundSketch.extrude(config){extrusionDirection extrusionProfile origin twistAngle}	sketching/compoundSketch	partial	cad.Sheet.extrude_by	case:curves-2d/sheet-slanted; case:curves-2d/sheet-in-plane	extrusionDirection is the way of extrude_by, with its length; origin comes from the plane; twistAngle and extrusionProfile are missing
+curves-2d	printing	CompoundSketch.extrude(config){extrusionDirection extrusionProfile origin twistAngle}	sketching/compoundSketch	partial	cad.Sheet.extrude_by	case:curves-2d/sheet-slanted; case:curves-2d/sheet-in-plane	extrusionDirection is the way of extrude_by, with its length; origin comes from the plane; twistAngle and extrusionProfile are missing here: `cad.extrude_shaped` has both, but starts from the x-y plane
 curves-2d	printing	CompoundSketch.face	sketching/compoundSketch	done	cad.Sheet	case:curves-2d/sketch-holes	the sheet itself is the face
 curves-2d	printing	CompoundSketch.innerSketches	sketching/compoundSketch	done	cad.Sheet.wires	case:curves-2d/sketch-holes	every wire after the first
-curves-2d	printing	CompoundSketch.loftWith	sketching/compoundSketch	partial	cad.Sheet.loft	case:curves-2d/sheet-loft	only between drawings with the same number of outlines, holes and edges in the same order; other pairs fail with Mismatch
+curves-2d	printing	CompoundSketch.loftWith	sketching/compoundSketch	done	cad.loft_shaped; cad.Section; cad.Affine.onto; cad.Sheet.loft	case:curves-2d/sheet-loft; case:curves-2d/sheet-loft-holes; cad.lofts join different outlines, end in tips and run smoothly	outlines with as many edges join corner by corner, each from where its drawing starts, so start all of them at the same corner. brepjs turns them until they fit. Each section is a Profile with its place, from `cad.Affine.onto` for a plane. A smooth loft runs through the same sections, but between them it is a different curve
 curves-2d	printing	CompoundSketch.outerSketch	sketching/compoundSketch	done	cad.Sheet.wires	case:curves-2d/sketch-holes	the first wire
 curves-2d	printing	CompoundSketch.revolve	sketching/compoundSketch	done	cad.Sheet.revolve	case:curves-2d/sheet-revolve; case:curves-2d/sheet-revolve-across; cad.sheets become prisms and turned parts on any plane	
 curves-2d	printing	CompoundSketch.revolve(config){origin}	sketching/compoundSketch	done	cad.Axis	case:curves-2d/sheet-revolve; case:curves-2d/sheet-revolve-across; cad.sheets become prisms and turned parts on any plane	the axis has its own point
 curves-2d	printing	CompoundSketch.sketches	sketching/compoundSketch	done	cad.Sheet.wires	case:curves-2d/sketch-holes	
-curves-2d	printing	CompoundSketch.sweepSketch	sketching/compoundSketch	missing			there is no sweep along a wire yet; Wire has the points, directions and lengths that one needs
+curves-2d	printing	CompoundSketch.sweepSketch	sketching/compoundSketch	missing			brepjs refuses this too: a drawing with holes is no way to sweep along. `cad.sweep` takes one Wire
 curves-2d	printing	CompoundSketch.wires	sketching/compoundSketch	done	cad.Sheet.wires	case:curves-2d/sketch-holes	
 curves-2d	printing	drawingChamfer	sketching/drawFns	done	cad.Drawing.chamfer; cad.Drawing.cut_corners_where	case:curves-2d/chamfer; cad.corners are rounded, beveled and opened up	a cut that does not fit is refused, where brepjs leaves the corner sharp
 curves-2d	printing	drawingCut	sketching/drawFns	done	cad.Drawing.cut	case:curves-2d/cut; case:curves-2d/cut-in-two; case:curves-2d/cut-everything; cad.booleans on drawings keep exact arcs; stress.hard drawings keep their area, their sides and give clean solids	
@@ -403,36 +403,36 @@ curves-2d	printing	drawingFillet	sketching/drawFns	done	cad.Drawing.fillet; cad.
 curves-2d	printing	drawingFuse	sketching/drawFns	done	cad.Drawing.join	case:curves-2d/join; case:curves-2d/join-splines; cad.booleans on drawings keep exact arcs; stress.hard drawings keep their area, their sides and give clean solids	outlines that meet in a single corner are refused
 curves-2d	printing	drawingIntersect	sketching/drawFns	done	cad.Drawing.common	case:curves-2d/common; cad.booleans on drawings keep exact arcs; stress.hard drawings keep their area, their sides and give clean solids	
 curves-2d	printing	drawingToSketchOnPlane	sketching/drawFns	done	cad.Drawing.on	case:curves-2d/sheet-extrude; cad.sheets become prisms and turned parts on any plane	
-curves-2d	printing	mirrorDrawing	sketching/drawFns	done	cad.Affine2.mirror; cad.Drawing.moved	case:curves-2d/maps; cad.flat maps scale, turn, mirror and stretch about a point	
+curves-2d	printing	mirrorDrawing	sketching/drawFns	done	cad.Affine2.mirror; cad.Affine2.turn_about; cad.Drawing.moved	case:curves-2d/maps; cad.flat maps scale, turn, mirror and stretch about a point; case:curves-2d/maps-about-the-middle	across a line. A mirror at a point, the default of brepjs, is `Affine2.turn_about` by 180 degrees
 curves-2d	printing	rotateDrawing	sketching/drawFns	done	cad.Affine2.turn_about; cad.Drawing.moved	case:curves-2d/maps; cad.flat maps scale, turn, mirror and stretch about a point	
-curves-2d	printing	scaleDrawing	sketching/drawFns	done	cad.Affine2.scale; cad.Drawing.moved	case:curves-2d/maps; cad.flat maps scale, turn, mirror and stretch about a point	
+curves-2d	printing	scaleDrawing	sketching/drawFns	done	cad.Affine2.scale; cad.Drawing.moved	case:curves-2d/maps; cad.flat maps scale, turn, mirror and stretch about a point; case:curves-2d/maps-about-the-middle	the center is always given: by default brepjs takes the middle of the box around the outline, and `Affine2.scale` takes the origin
 curves-2d	printing	translateDrawing	sketching/drawFns	done	cad.Affine2.shift; cad.Loop.moved	case:curves-2d/moved-outline	
 curves-2d	printing	Drawing	sketching/drawing	done	cad.Drawing	cad.booleans on drawings keep exact arcs; stress.hard drawings keep their area, their sides and give clean solids; case:curves-2d/join	a drawing is never empty: an operation that leaves nothing fails
 curves-2d	printing	Drawing.approximate	sketching/drawing	done	cad.Drawing.as_arcs	case:curves-2d/as-arcs; cad.a drawing can do with lines and arcs	SVG text needs no approximation first, as every curve of a drawing has a command of its own
 curves-2d	printing	Drawing.blueprint	sketching/drawing	done	cad.Drawing.profiles	case:curves-2d/sketch-holes	
 curves-2d	printing	Drawing.boundingBox	sketching/drawing	done	cad.Drawing.bounds	case:curves-2d/measures; case:curves-2d/boxes	
 curves-2d	printing	Drawing.chamfer	sketching/drawing	done	cad.Drawing.chamfer; cad.Drawing.cut_corners_where	case:curves-2d/chamfer; cad.corners are rounded, beveled and opened up	a cut that does not fit is refused, where brepjs leaves the corner sharp
-curves-2d	printing	Drawing.clone	sketching/drawing	done	cad.Drawing	cad.sheets become prisms and turned parts on any plane	every type of Blood has its own clone
+curves-2d	printing	Drawing.clone	sketching/drawing	done	cad.Drawing	case:curves-2d/copies	every type of Blood has its own clone
 curves-2d	printing	Drawing.cut	sketching/drawing	done	cad.Drawing.cut	case:curves-2d/cut; case:curves-2d/cut-in-two; case:curves-2d/cut-everything; cad.booleans on drawings keep exact arcs; stress.hard drawings keep their area, their sides and give clean solids	cutting everything away is a refusal, as an empty drawing does not exist
 curves-2d	printing	Drawing.fillet	sketching/drawing	done	cad.Drawing.fillet; cad.Drawing.cut_corners_where	case:curves-2d/fillet; case:curves-2d/fillet-some; case:curves-2d/fillet-too-large; cad.corners are rounded, beveled and opened up	an arc that does not fit is refused, where brepjs leaves the corner sharp
 curves-2d	printing	Drawing.fuse	sketching/drawing	done	cad.Drawing.join	case:curves-2d/join; case:curves-2d/join-splines; cad.booleans on drawings keep exact arcs; stress.hard drawings keep their area, their sides and give clean solids	outlines that meet in a single corner are refused
 curves-2d	printing	Drawing.intersect	sketching/drawing	done	cad.Drawing.common	case:curves-2d/common; cad.booleans on drawings keep exact arcs; stress.hard drawings keep their area, their sides and give clean solids	drawings that share nothing are refused
-curves-2d	printing	Drawing.mirror	sketching/drawing	done	cad.Affine2.mirror; cad.Drawing.moved	case:curves-2d/maps; cad.flat maps scale, turn, mirror and stretch about a point	
+curves-2d	printing	Drawing.mirror	sketching/drawing	done	cad.Affine2.mirror; cad.Affine2.turn_about; cad.Drawing.moved	case:curves-2d/maps; cad.flat maps scale, turn, mirror and stretch about a point; case:curves-2d/maps-about-the-middle	across a line. A mirror at a point, the default of brepjs, is `Affine2.turn_about` by 180 degrees
 curves-2d	printing	Drawing.offset	sketching/drawing	done	cad.Drawing.offset	case:curves-2d/offset-round; case:curves-2d/offset-inward; case:curves-2d/offset-ring; case:curves-2d/offset-ellipse; case:curves-2d/offset-away; cad.offsets have the areas of Steiner's formula	lines and circles stay exact; ellipses and Beziers become smooth chains of arcs within 0.0001 mm
 curves-2d	printing	Drawing.punchHole	sketching/drawing	done	cad.Solid.punch	case:curves-2d/punch; case:curves-2d/punch-blind; case:curves-2d/punch-nothing; cad.holes go through, stop at a depth or lean	brepjs cannot punch on this kernel, so the cases compare with a cut by a prism
-curves-2d	printing	Drawing.punchHole(options){draftAngle height origin}	sketching/drawing	done	cad.PunchOptions	case:curves-2d/punch-blind; case:curves-2d/punch-draft; case:curves-2d/punch-draft-arcs; cad.holes go through, stop at a depth or lean	a leaning hole that closes up or comes apart is refused; origin comes from the plane of the sheet
-curves-2d	later	Drawing.repr	sketching/drawing	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	printing	Drawing.punchHole(options){draftAngle height origin}	sketching/drawing	partial	cad.PunchOptions	case:curves-2d/punch-blind; case:curves-2d/punch-draft; case:curves-2d/punch-draft-arcs; cad.holes go through, stop at a depth or lean; case:curves-2d/punch-that-widens	draftAngle only narrows a hole on its way down: one that gets wider, as for a dovetail, is refused. A leaning hole that closes up or comes apart is refused too; origin comes from the plane of the sheet
+curves-2d	later	Drawing.repr	sketching/drawing	missing			no text form for people to read
 curves-2d	printing	Drawing.rotate	sketching/drawing	done	cad.Affine2.turn_about; cad.Drawing.moved	case:curves-2d/maps; cad.flat maps scale, turn, mirror and stretch about a point	
-curves-2d	printing	Drawing.scale	sketching/drawing	done	cad.Affine2.scale; cad.Drawing.moved	case:curves-2d/maps; cad.flat maps scale, turn, mirror and stretch about a point	
-curves-2d	later	Drawing.serialize	sketching/drawing	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
-curves-2d	printing	Drawing.sketchOnFace	sketching/drawing	partial	cad.Solid.sheet; cad.Sheet.fitted; cad.Drawing.on	case:curves-2d/face-drawing; case:curves-2d/face-fitted; cad.a drawing fits onto a face of any size	flat faces only, and the drawing is placed from the middle of the face; curved faces are missing
+curves-2d	printing	Drawing.scale	sketching/drawing	done	cad.Affine2.scale; cad.Drawing.moved	case:curves-2d/maps; cad.flat maps scale, turn, mirror and stretch about a point; case:curves-2d/maps-about-the-middle	the center is always given: by default brepjs takes the middle of the box around the outline, and `Affine2.scale` takes the origin
+curves-2d	later	Drawing.serialize	sketching/drawing	missing			no text form that comes back exactly. cad.Drawing.svg_path writes an outline as an SVG path, which files.read_svg_path reads
+curves-2d	printing	Drawing.sketchOnFace	sketching/drawing	partial	cad.Solid.sheet; cad.Sheet.fitted; cad.Drawing.on	case:curves-2d/face-drawing; case:curves-2d/face-fitted; cad.a drawing fits onto a face of any size	flat faces only, and the drawing is placed from the middle of the face. On cylinders and cones `cad.Solid.raised` and `cad.Solid.engraved` take a drawing, but not as a sheet to go on with. Other faces are missing
 curves-2d	printing	Drawing.sketchOnPlane	sketching/drawing	done	cad.Drawing.on	case:curves-2d/sheet-extrude; cad.sheets become prisms and turned parts on any plane	
 curves-2d	printing	Drawing.stretch	sketching/drawing	done	cad.Affine2.stretch; cad.Drawing.moved	case:curves-2d/maps; cad.flat maps scale, turn, mirror and stretch about a point	
-curves-2d	later	Drawing.toSVG	sketching/drawing	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
-curves-2d	later	Drawing.toSVGPaths	sketching/drawing	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
-curves-2d	later	Drawing.toSVGViewBox	sketching/drawing	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	later	Drawing.toSVG	sketching/drawing	missing			no SVG elements, groups or files; cad.Drawing.svg_path gives the text of one path for all outlines
+curves-2d	later	Drawing.toSVGPaths	sketching/drawing	missing			no SVG elements, groups or files; cad.Drawing.svg_path gives the text of one path for all outlines
+curves-2d	later	Drawing.toSVGViewBox	sketching/drawing	missing			no SVG elements, groups or files; cad.Drawing.svg_path gives the text of one path for all outlines
 curves-2d	printing	Drawing.translate	sketching/drawing	done	cad.Affine2.shift; cad.Loop.moved	case:curves-2d/moved-outline	
-curves-2d	later	deserializeDrawing	sketching/drawing	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	later	deserializeDrawing	sketching/drawing	missing			no text form that comes back exactly. cad.Drawing.svg_path writes an outline as an SVG path, which files.read_svg_path reads
 curves-2d	printing	drawCircle	sketching/drawingFactories	done	cad.Loop.circle	case:curves-2d/circle	
 curves-2d	printing	drawEllipse	sketching/drawingFactories	done	cad.Loop.ellipse	case:curves-2d/ellipse; case:curves-2d/tall-ellipse; case:curves-2d/ellipse-without-width	
 curves-2d	printing	drawParametricFunction	sketching/drawingFactories	done	cad.Path.along	case:curves-2d/function; case:curves-2d/closed-function; cad.smooth curves run through their points	
@@ -464,29 +464,29 @@ curves-2d	printing	Sketch.clone	sketching/sketch	done	cad.Sheet	cad.a flat face 
 curves-2d	printing	Sketch.defaultDirection	sketching/sketch	done	cad.Sheet.plane; cad.Plane.normal	case:curves-2d/sketch-holes	
 curves-2d	printing	Sketch.defaultOrigin	sketching/sketch	done	cad.Sheet.plane; cad.Plane.origin	case:curves-2d/sketch-shapes; cad.a flat face gives its outline back	
 curves-2d	printing	Sketch.extrude	sketching/sketch	done	cad.Sheet.extrude; cad.Drawing.extrude; cad.extrude	case:curves-2d/sheet-extrude; cad.sheets become prisms and turned parts on any plane; case:solids/extrude-down	
-curves-2d	printing	Sketch.extrude(config){extrusionDirection extrusionProfile origin twistAngle}	sketching/sketch	partial	cad.Sheet.extrude_by	case:curves-2d/sheet-slanted; case:curves-2d/sheet-in-plane	extrusionDirection is the way of extrude_by, with its length; origin comes from the plane; twistAngle and extrusionProfile are missing
+curves-2d	printing	Sketch.extrude(config){extrusionDirection extrusionProfile origin twistAngle}	sketching/sketch	partial	cad.Sheet.extrude_by	case:curves-2d/sheet-slanted; case:curves-2d/sheet-in-plane	extrusionDirection is the way of extrude_by, with its length; origin comes from the plane; twistAngle and extrusionProfile are missing here: `cad.extrude_shaped` has both, but starts from the x-y plane
 curves-2d	printing	Sketch.face	sketching/sketch	done	cad.Sheet	case:curves-2d/sketch-holes	the sheet itself is the face
 curves-2d	printing	Sketch.faces	sketching/sketch	done	cad.Drawing.profiles	case:curves-2d/sketch-holes	
-curves-2d	printing	Sketch.loftWith	sketching/sketch	partial	cad.Sheet.loft	case:curves-2d/sheet-loft	only between drawings with the same number of outlines, holes and edges in the same order; other pairs fail with Mismatch
+curves-2d	printing	Sketch.loftWith	sketching/sketch	done	cad.loft_shaped; cad.Section; cad.Affine.onto; cad.Sheet.loft	case:curves-2d/sheet-loft; case:curves-2d/sheet-loft-holes; cad.lofts join different outlines, end in tips and run smoothly	outlines with as many edges join corner by corner, each from where its drawing starts, so start all of them at the same corner. brepjs turns them until they fit. Each section is a Profile with its place, from `cad.Affine.onto` for a plane. A smooth loft runs through the same sections, but between them it is a different curve
 curves-2d	printing	Sketch.revolve	sketching/sketch	done	cad.Sheet.revolve; cad.revolve	case:curves-2d/sheet-revolve; case:curves-2d/sheet-revolve-across; cad.sheets become prisms and turned parts on any plane; case:solids/revolve-partly	
 curves-2d	printing	Sketch.revolve(config){origin}	sketching/sketch	done	cad.Axis	case:curves-2d/sheet-revolve; case:curves-2d/sheet-revolve-across; cad.sheets become prisms and turned parts on any plane	the axis has its own point
-curves-2d	printing	Sketch.sweepSketch	sketching/sketch	missing			there is no sweep along a wire yet; Wire has the points, directions and lengths that one needs
+curves-2d	printing	Sketch.sweepSketch	sketching/sketch	done	cad.sweep; cad.Path.on; cad.Loop.on	case:curves-2d/sheet-sweep; case:solids/sweep-around-a-bend	takes the profile and the way, without a callback. Sketch x points left of the way when z is up, and right in brepjs
 curves-2d	printing	Sketch.wire	sketching/sketch	done	cad.Sheet.wires	case:curves-2d/sketch-holes	
 curves-2d	printing	Sketch.wires	sketching/sketch	done	cad.Sheet.wires	case:curves-2d/sketch-holes	
 curves-2d	printing	Sketch(options){defaultDirection defaultOrigin}	sketching/sketch	partial	cad.Plane	case:curves-2d/sketch-shapes	the plane of the sheet gives both, so defaultDirection is always the normal
 curves-2d	printing	compoundSketchExtrude	sketching/sketchFns	done	cad.Sheet.extrude	case:curves-2d/sheet-extrude; cad.sheets become prisms and turned parts on any plane	
-curves-2d	printing	compoundSketchExtrude(options){extrusionDirection extrusionProfile origin twistAngle}	sketching/sketchFns	partial	cad.Sheet.extrude_by	case:curves-2d/sheet-slanted; case:curves-2d/sheet-in-plane	extrusionDirection is the way of extrude_by, with its length; origin comes from the plane; twistAngle and extrusionProfile are missing
+curves-2d	printing	compoundSketchExtrude(options){extrusionDirection extrusionProfile origin twistAngle}	sketching/sketchFns	partial	cad.Sheet.extrude_by	case:curves-2d/sheet-slanted; case:curves-2d/sheet-in-plane	extrusionDirection is the way of extrude_by, with its length; origin comes from the plane; twistAngle and extrusionProfile are missing here: `cad.extrude_shaped` has both, but starts from the x-y plane
 curves-2d	printing	compoundSketchFace	sketching/sketchFns	done	cad.Sheet	case:curves-2d/sketch-holes	the sheet itself is the face
-curves-2d	printing	compoundSketchLoft	sketching/sketchFns	partial	cad.Sheet.loft	case:curves-2d/sheet-loft	only between drawings with the same number of outlines, holes and edges in the same order; other pairs fail with Mismatch
+curves-2d	printing	compoundSketchLoft	sketching/sketchFns	done	cad.loft_shaped; cad.Section; cad.Affine.onto; cad.Sheet.loft	case:curves-2d/sheet-loft; case:curves-2d/sheet-loft-holes; cad.lofts join different outlines, end in tips and run smoothly	outlines with as many edges join corner by corner, each from where its drawing starts, so start all of them at the same corner. brepjs turns them until they fit. Each section is a Profile with its place, from `cad.Affine.onto` for a plane. A smooth loft runs through the same sections, but between them it is a different curve
 curves-2d	printing	compoundSketchRevolve	sketching/sketchFns	done	cad.Sheet.revolve	case:curves-2d/sheet-revolve; case:curves-2d/sheet-revolve-across; cad.sheets become prisms and turned parts on any plane	
 curves-2d	printing	compoundSketchRevolve(options){origin}	sketching/sketchFns	done	cad.Axis	case:curves-2d/sheet-revolve; case:curves-2d/sheet-revolve-across; cad.sheets become prisms and turned parts on any plane	the axis has its own point
 curves-2d	printing	sketchExtrude	sketching/sketchFns	done	cad.Sheet.extrude; cad.Drawing.extrude; cad.extrude	case:curves-2d/sheet-extrude; cad.sheets become prisms and turned parts on any plane; case:solids/extrude-down	
-curves-2d	printing	sketchExtrude(config){extrusionDirection extrusionProfile origin twistAngle}	sketching/sketchFns	partial	cad.Sheet.extrude_by	case:curves-2d/sheet-slanted; case:curves-2d/sheet-in-plane	extrusionDirection is the way of extrude_by, with its length; origin comes from the plane; twistAngle and extrusionProfile are missing
+curves-2d	printing	sketchExtrude(config){extrusionDirection extrusionProfile origin twistAngle}	sketching/sketchFns	partial	cad.Sheet.extrude_by	case:curves-2d/sheet-slanted; case:curves-2d/sheet-in-plane	extrusionDirection is the way of extrude_by, with its length; origin comes from the plane; twistAngle and extrusionProfile are missing here: `cad.extrude_shaped` has both, but starts from the x-y plane
 curves-2d	printing	sketchFace	sketching/sketchFns	done	cad.Sheet	case:curves-2d/sketch-holes	the sheet itself is the face
-curves-2d	printing	sketchLoft	sketching/sketchFns	partial	cad.Sheet.loft	case:curves-2d/sheet-loft	only between drawings with the same number of outlines, holes and edges in the same order; other pairs fail with Mismatch
+curves-2d	printing	sketchLoft	sketching/sketchFns	done	cad.loft_shaped; cad.Section; cad.Affine.onto; cad.Sheet.loft	case:curves-2d/sheet-loft; case:curves-2d/sheet-loft-holes; cad.lofts join different outlines, end in tips and run smoothly	outlines with as many edges join corner by corner, each from where its drawing starts, so start all of them at the same corner. brepjs turns them until they fit. Each section is a Profile with its place, from `cad.Affine.onto` for a plane. A smooth loft runs through the same sections, but between them it is a different curve
 curves-2d	printing	sketchRevolve	sketching/sketchFns	done	cad.Sheet.revolve; cad.revolve	case:curves-2d/sheet-revolve; case:curves-2d/sheet-revolve-across; cad.sheets become prisms and turned parts on any plane; case:solids/revolve-partly	
 curves-2d	printing	sketchRevolve(config){origin}	sketching/sketchFns	done	cad.Axis	case:curves-2d/sheet-revolve; case:curves-2d/sheet-revolve-across; cad.sheets become prisms and turned parts on any plane	the axis has its own point
-curves-2d	printing	sketchSweep	sketching/sketchFns	missing			there is no sweep along a wire yet; Wire has the points, directions and lengths that one needs
+curves-2d	printing	sketchSweep	sketching/sketchFns	done	cad.sweep; cad.Path.on; cad.Loop.on	case:curves-2d/sheet-sweep; case:solids/sweep-around-a-bend	takes the profile and the way, without a callback. Sketch x points left of the way when z is up, and right in brepjs
 curves-2d	printing	sketchWires	sketching/sketchFns	done	cad.Sheet.wires	case:curves-2d/sketch-holes	
 curves-2d	printing	Sketcher	sketching/sketcher	done	cad.Path; cad.Drawing.on	case:curves-2d/sketch-pen	the path goes onto its plane when it is closed
 curves-2d	printing	Sketcher.close	sketching/sketcher	done	cad.Path.close; cad.Drawing.on	case:curves-2d/sketch-pen	
@@ -496,58 +496,58 @@ curves-2d	printing	Sketcher.done	sketching/sketcher	done	cad.Path.on	case:curves
 curves-2d	printing	Sketcher.sagittaArcTo	sketching/sketcher	done	cad.Path.sagitta_arc_to	case:curves-2d/sketch-pen	it bends to the side of BaseSketcher2d.sagittaArcTo, which is the other one
 curves-2d	printing	Sketches	sketching/sketches	done	cad.Sheet	case:curves-2d/sheet-two-bodies; case:curves-2d/sketch-holes	
 curves-2d	printing	Sketches.extrude	sketching/sketches	done	cad.Sheet.extrude	case:curves-2d/sheet-two-bodies	
-curves-2d	printing	Sketches.extrude(extrusionConfig){extrusionDirection extrusionProfile origin twistAngle}	sketching/sketches	partial	cad.Sheet.extrude_by	case:curves-2d/sheet-slanted; case:curves-2d/sheet-in-plane	extrusionDirection is the way of extrude_by, with its length; origin comes from the plane; twistAngle and extrusionProfile are missing
+curves-2d	printing	Sketches.extrude(extrusionConfig){extrusionDirection extrusionProfile origin twistAngle}	sketching/sketches	partial	cad.Sheet.extrude_by	case:curves-2d/sheet-slanted; case:curves-2d/sheet-in-plane	extrusionDirection is the way of extrude_by, with its length; origin comes from the plane; twistAngle and extrusionProfile are missing here: `cad.extrude_shaped` has both, but starts from the x-y plane
 curves-2d	printing	Sketches.face	sketching/sketches	done	cad.Sheet	case:curves-2d/sketch-holes	the sheet itself is the face
 curves-2d	printing	Sketches.faces	sketching/sketches	done	cad.Drawing.profiles	case:curves-2d/sketch-holes	
-curves-2d	printing	Sketches.loftWith	sketching/sketches	partial	cad.Sheet.loft	case:curves-2d/sheet-loft	only between drawings with the same number of outlines, holes and edges in the same order; other pairs fail with Mismatch
+curves-2d	printing	Sketches.loftWith	sketching/sketches	done	cad.loft_shaped; cad.Section; cad.Affine.onto; cad.Sheet.loft	case:curves-2d/sheet-loft; case:curves-2d/sheet-loft-holes; cad.lofts join different outlines, end in tips and run smoothly	outlines with as many edges join corner by corner, each from where its drawing starts, so start all of them at the same corner. brepjs turns them until they fit. Each section is a Profile with its place, from `cad.Affine.onto` for a plane. A smooth loft runs through the same sections, but between them it is a different curve
 curves-2d	printing	Sketches.revolve	sketching/sketches	done	cad.Sheet.revolve	case:curves-2d/sheet-revolve; case:curves-2d/sheet-revolve-across; cad.sheets become prisms and turned parts on any plane	
 curves-2d	printing	Sketches.revolve(config){origin}	sketching/sketches	done	cad.Axis	case:curves-2d/sheet-revolve; case:curves-2d/sheet-revolve-across; cad.sheets become prisms and turned parts on any plane	the axis has its own point
 curves-2d	printing	Sketches.sketches	sketching/sketches	done	cad.Drawing.profiles	case:curves-2d/sketch-holes	
-curves-2d	printing	Sketches.sweepSketch	sketching/sketches	missing			there is no sweep along a wire yet; Wire has the points, directions and lengths that one needs
+curves-2d	printing	Sketches.sweepSketch	sketching/sketches	done	cad.sweep; cad.Path.on; cad.Loop.on	case:curves-2d/sheet-sweep; case:solids/sweep-around-a-bend	takes the profile and the way, without a callback. Sketch x points left of the way when z is up, and right in brepjs
 curves-2d	printing	Sketches.wires	sketching/sketches	done	cad.Sheet.wires	case:curves-2d/sketch-holes	
 curves-2d	printing	BSplineApproximationOptions{degMax degMin smoothing tolerance}	topology/curveBuilders	partial	cad.Wire.near_points	case:curves-2d/wire-near-points; cad.a measured helix comes back in space	one number, the noise, stands for smoothing and tolerance; the curve is always a chain of smooth cubics, so there is no degree to set
 curves-2d	printing	getNurbsCurveData	topology/nurbsFns	exact-only			it reads the control points of an exact curve or surface, which flat triangles do not have
 curves-2d	printing	getNurbsSurfaceData	topology/nurbsFns	exact-only			it reads the control points of an exact curve or surface, which flat triangles do not have
-curves-2d	printing	CircleOptions{at axis}	topology/primitiveFns	done	cad.TurnOptions	case:curves-2d/wires; cad.wires have the lengths, points and directions of their formulas	
-curves-2d	printing	EllipseArcOptions{at axis xDir}	topology/primitiveFns	done	cad.TurnOptions	case:curves-2d/wires; cad.wires have the lengths, points and directions of their formulas	
-curves-2d	printing	EllipseOptions{at axis xDir}	topology/primitiveFns	done	cad.TurnOptions	case:curves-2d/wires; cad.wires have the lengths, points and directions of their formulas	
-curves-2d	printing	HelixOptions{at axis lefthand}	topology/primitiveFns	done	cad.TurnOptions; cad.Wire.helix	case:curves-2d/helix	
+curves-2d	printing	CircleOptions{at axis}	topology/primitiveFns	done	cad.TurnOptions	case:curves-2d/wires; cad.wires have the lengths, points and directions of their formulas	without `x`, a curve around any axis but z starts on the opposite side from brepjs, on the same circle
+curves-2d	printing	EllipseArcOptions{at axis xDir}	topology/primitiveFns	done	cad.TurnOptions	case:curves-2d/wires; cad.wires have the lengths, points and directions of their formulas	without `x`, an arc around any axis but z starts on the opposite side from brepjs, so its ends change places with the other half. `x` is xDir
+curves-2d	printing	EllipseOptions{at axis xDir}	topology/primitiveFns	done	cad.TurnOptions	case:curves-2d/wires; cad.wires have the lengths, points and directions of their formulas	without `x`, a curve around any axis but z starts on the opposite side from brepjs. `x` is xDir
+curves-2d	printing	HelixOptions{at axis lefthand}	topology/primitiveFns	done	cad.TurnOptions; cad.Wire.helix	case:curves-2d/helix	without `x`, a screw line around any axis but z starts on the opposite side from brepjs, so it is turned by 180 degrees
 curves-2d	printing	addHoles	topology/primitiveFns	done	cad.Sheet.with_holes	case:curves-2d/wire-face; case:curves-2d/bent-face; cad.flat wires in space become sheets with holes	flat faces only
 curves-2d	printing	bezier	topology/primitiveFns	done	cad.Wire.bezier	case:curves-2d/wires; cad.wires have the lengths, points and directions of their formulas; cad.wires join, turn into points and run through points	up to four points give the exact curve, and more give cubics that stay within 0.00001 mm
 curves-2d	printing	bsplineApprox	topology/primitiveFns	done	cad.Wire.through; cad.Wire.near_points	case:curves-2d/wire-near-points; cad.wires join, turn into points and run through points; cad.a measured helix comes back in space	
-curves-2d	printing	circle	topology/primitiveFns	done	cad.Wire.circle	case:curves-2d/wires; cad.wires have the lengths, points and directions of their formulas	
-curves-2d	printing	edgeOnFace	topology/primitiveFns	missing			a drawing on the plane of a flat face is the nearest thing, and curved faces have none
-curves-2d	printing	ellipse	topology/primitiveFns	done	cad.Wire.ellipse	case:curves-2d/wires; cad.wires have the lengths, points and directions of their formulas	
-curves-2d	printing	ellipseArc	topology/primitiveFns	done	cad.Wire.ellipse_arc	case:curves-2d/wires; cad.wires have the lengths, points and directions of their formulas	
+curves-2d	printing	circle	topology/primitiveFns	done	cad.Wire.circle	case:curves-2d/wires; cad.wires have the lengths, points and directions of their formulas	without `x`, a curve around any axis but z starts on the opposite side from brepjs
+curves-2d	printing	edgeOnFace	topology/primitiveFns	missing			no drawn curve comes back as an edge on a face. `cad.Solid.raised` and `cad.Solid.engraved` put whole drawings on flat faces, cylinders and cones
+curves-2d	printing	ellipse	topology/primitiveFns	done	cad.Wire.ellipse	case:curves-2d/wires; cad.wires have the lengths, points and directions of their formulas	without `x`, a curve around any axis but z starts on the opposite side from brepjs
+curves-2d	printing	ellipseArc	topology/primitiveFns	done	cad.Wire.ellipse_arc	case:curves-2d/wires; cad.wires have the lengths, points and directions of their formulas	a second angle below the first gives an arc that runs clockwise, while brepjs goes on counterclockwise. Without `x`, a curve around any axis but z starts on the opposite side from brepjs
 curves-2d	printing	face	topology/primitiveFns	done	cad.Wire.sheet	case:curves-2d/wire-face; case:curves-2d/bent-face; cad.flat wires in space become sheets with holes	
 curves-2d	printing	filledFace	topology/primitiveFns	missing			a sheet is always flat, and a wire that is not flat is refused
-curves-2d	printing	helix	topology/primitiveFns	done	cad.Wire.helix	case:curves-2d/helix; case:curves-2d/flat-helix	
+curves-2d	printing	helix	topology/primitiveFns	done	cad.Wire.helix	case:curves-2d/helix; case:curves-2d/flat-helix	without `x`, a curve around any axis but z starts on the opposite side from brepjs
 curves-2d	printing	line	topology/primitiveFns	done	cad.Wire.line	case:curves-2d/wires; cad.wires have the lengths, points and directions of their formulas	
 curves-2d	printing	polygon	topology/primitiveFns	done	cad.Wire.lines; cad.Wire.sheet	case:curves-2d/wire-face; case:curves-2d/bent-face; cad.flat wires in space become sheets with holes	
 curves-2d	printing	subFace	topology/primitiveFns	partial	cad.Wire.sheet; cad.Sheet.fitted	case:curves-2d/wire-face; case:curves-2d/bent-face; cad.flat wires in space become sheets with holes; case:curves-2d/face-fitted	flat faces only; curved faces are missing
 curves-2d	printing	tangentArc	topology/primitiveFns	done	cad.Wire.tangent_arc	case:curves-2d/wires; cad.wires have the lengths, points and directions of their formulas	
 curves-2d	printing	threePointArc	topology/primitiveFns	done	cad.Wire.arc_through	case:curves-2d/wires; cad.wires have the lengths, points and directions of their formulas	
 curves-2d	printing	vertex	topology/primitiveFns	done	cad.V3	case:curves-2d/wires; cad.wires have the lengths, points and directions of their formulas	a point is a plain value
-curves-2d	printing	wire	topology/primitiveFns	done	cad.Wire.joined	case:curves-2d/wire-face; cad.wires join, turn into points and run through points	the pieces have to be in order
-curves-2d	printing	wireLoop	topology/primitiveFns	done	cad.Wire.joined; cad.Wire.is_closed	case:curves-2d/wire-face; cad.wires join, turn into points and run through points	cad.Wire.sheet refuses a wire that is open
+curves-2d	printing	wire	topology/primitiveFns	done	cad.Wire.joined	case:curves-2d/wire-face; cad.wires join, turn into points and run through points	the pieces have to be in order, while brepjs sorts them
+curves-2d	printing	wireLoop	topology/primitiveFns	done	cad.Wire.joined; cad.Wire.is_closed	case:curves-2d/wire-face; cad.wires join, turn into points and run through points	the pieces have to be in order, while brepjs sorts them. `cad.Wire.sheet` refuses a wire that is open
 solids	printing	NurbsSurfaceInput{degreeU degreeV isPeriodicU isPeriodicV knotsU knotsV multiplicitiesU multiplicitiesV poles weights}	kernel/interfaces/builderOps	missing			no single faces, free-form surfaces or sewing
-solids	printing	BooleanOptions{fuzzyValue optimisation signal simplify strategy trackEvolution unsafe}	kernel/types	missing			Booleans take no options. Flat faces are always merged and every result is always checked; a wider tolerance, a strategy, a cancel signal and tracking are missing
+solids	printing	BooleanOptions{fuzzyValue optimisation signal simplify strategy trackEvolution unsafe}	kernel/types	missing			Booleans take no options. Flat faces are always merged and every result is always checked. A wider tolerance, a strategy, a cancel signal and a list of changed faces are missing; faces keep their numbers, see cad.Solid.face_numbers
 solids	later	supportsConstraintSketch	kernel/types	n/a			asks which WebAssembly kernel is loaded
 solids	later	supportsProjection	kernel/types	n/a			asks which WebAssembly kernel is loaded
-solids	printing	booleans	ns/booleans	missing			a group of functions that have rows of their own; the package has one namespace for everything
-solids	printing	construction	ns/construction	missing			a group of functions that have rows of their own; the package has one namespace for everything
-solids	printing	modifiers	ns/modifiers	missing			a group of functions that have rows of their own; the package has one namespace for everything
-solids	printing	patterns	ns/patterns	missing			a group of functions that have rows of their own; the package has one namespace for everything
-solids	printing	primitives	ns/primitives	missing			a group of functions that have rows of their own; the package has one namespace for everything
-solids	printing	transforms	ns/transforms	missing			a group of functions that have rows of their own; the package has one namespace for everything
+solids	later	booleans	ns/booleans	n/a			a JavaScript object that repeats functions under one name; they have rows of their own
+solids	later	construction	ns/construction	n/a			a JavaScript object that repeats functions under one name; they have rows of their own
+solids	later	modifiers	ns/modifiers	n/a			a JavaScript object that repeats functions under one name; they have rows of their own
+solids	later	patterns	ns/patterns	n/a			a JavaScript object that repeats functions under one name; they have rows of their own
+solids	later	primitives	ns/primitives	n/a			a JavaScript object that repeats functions under one name; they have rows of their own
+solids	later	transforms	ns/transforms	n/a			a JavaScript object that repeats functions under one name; they have rows of their own
 solids	printing	RevolveOptions{angle at axis}	operations/api	done	cad.Sheet.revolve; cad.Axis	case:solids/revolve-around-an-axis-in-space; case:solids/revolve-partly	angle in degrees; the axis must lie in the plane of the outline
 solids	printing	extrude	operations/api	done	cad.extrude; cad.Sheet.extrude_by	case:solids/extrude-down; case:solids/extrude-sideways; case:solids/extrude-by-nothing; case:solids/extrude-aslant	takes an outline and a placement instead of a face
-solids	printing	loft	operations/api	done	cad.loft_shaped	case:solids/straight-loft; case:solids/round-loft; case:solids/loft-one-section; cad.lofts join different outlines, end in tips and run smoothly	a smooth loft runs through the same sections, but between them it is a different curve
+solids	printing	loft	operations/api	done	cad.loft_shaped	case:solids/straight-loft; case:solids/round-loft; case:solids/loft-one-section; cad.lofts join different outlines, end in tips and run smoothly	a smooth loft runs through the same sections, but between them it is a different curve. Outlines with as many edges join corner by corner, each from where its drawing starts, so start all of them at the same corner. brepjs turns them until they fit
 solids	printing	revolve	operations/api	done	cad.revolve; cad.Sheet.revolve	case:solids/revolve; case:solids/revolve-partly; case:solids/revolve-around-an-axis-in-space	
-solids	printing	boss	operations/compoundOpsFns	done	cad.boss	case:solids/boss; cad.pockets and bosses sit on the middle of a face	
+solids	printing	boss	operations/compoundOpsFns	done	cad.boss	case:solids/boss; cad.pockets and bosses sit on the middle of a face; case:solids/boss-on-the-underside	on a face that looks down, sketch y points away from world y, and with it in brepjs. Everywhere else both agree
 solids	printing	drill	operations/compoundOpsFns	done	cad.drill	case:solids/drill-to-a-depth; case:solids/drill-through; case:solids/drill-without-a-radius; cad.holes with plain, stepped and cone mouths	also makes counterbores and countersinks
 solids	printing	mirrorJoin	operations/compoundOpsFns	done	cad.mirror_join	case:solids/mirror-join	
-solids	printing	pocket	operations/compoundOpsFns	done	cad.pocket	case:solids/pocket; cad.pockets and bosses sit on the middle of a face	
+solids	printing	pocket	operations/compoundOpsFns	done	cad.pocket	case:solids/pocket; cad.pockets and bosses sit on the middle of a face; case:solids/boss-on-the-underside	on a face that looks down, sketch y points away from world y, and with it in brepjs. Everywhere else both agree
 solids	printing	rectangularPattern	operations/compoundOpsFns	done	cad.grid_pattern	case:solids/rectangular-pattern	the same function as gridPattern
 solids	printing	convexHull	operations/convexHullFns	done	cad.hull_points	case:solids/hull-of-points; case:solids/hull-of-flat-points	
 solids	printing	extrudeAll	operations/extrudeFns	missing			call extrude for each outline; a list can use a comprehension
@@ -573,7 +573,7 @@ solids	printing	multiSectionSweep	operations/sweepFns	done	cad.sweep_between; ca
 solids	printing	supportExtrude	operations/sweepFns	missing			an outline cannot follow the normals of a surface
 solids	printing	sweep	operations/sweepFns	done	cad.sweep; cad.Wire	case:solids/sweep-around-a-bend; cad.pipes along bends have the volume that Pappus gives; cad.sweeps refuse tight bends, paths that turn back and open seams	the outline is given flat and starts on the path; corners are mitered
 solids	printing	twistExtrude	operations/sweepFns	done	cad.extrude_shaped	case:solids/extrude-with-a-twist	
-solids	printing	SweepSectionConfig{location wire}	operations/sweepFns	done	cad.SweepStop	case:solids/sweep-between-two-sections	
+solids	printing	SweepSectionConfig{location wire}	operations/sweepFns	done	cad.SweepStop	case:solids/sweep-between-two-sections	every stop names its place, while brepjs spreads the sections evenly when location is left out
 solids	printing	ThreadOptions{crest depth height inward lefthand pitch radius sectionsPerTurn toothHalfWidth}	operations/threadFns	done	cad.thread_ridge; cad.RidgeOptions	case:solids/thread-ridge; cad.ridges join a rod	a tolerance replaces sectionsPerTurn
 solids	printing	thread	operations/threadFns	done	cad.thread_ridge; cad.threaded_rod; cad.thread_cutter	case:solids/thread-ridge; cad.a printed bolt turns in its nut with the clearance on all sides; cad.threads refuse sizes that leave no core	also makes whole rods and nut cutters with clearance
 solids	printing	MirrorOptions{at normal}	topology/api	done	cad.Affine.mirror; cad.Plane.facing; cad.Solid.moved	case:foundation/mirrored	the plane is always given; brepjs mirrors through x = 0 by default
@@ -600,30 +600,30 @@ solids	printing	sectionToFace	topology/api	done	cad.Solid.section	case:solids/se
 solids	printing	sectionToFace(options){approximation planeSize}	topology/api	missing			planeSize has no meaning, because the plane has no end. approximation is missing: outlines consist of facets
 solids	printing	shell	topology/api	done	cad.shell; cad.hollow; cad.shell_around	case:solids/shell-open-box; case:solids/shell-open-cylinder; case:solids/shell-too-thick; cad.walls thicker than a round still come out right	also with no opening, and with the wall outside. A wall a little thicker than the rounds beside an opening can be refused
 solids	printing	shell(options){tolerance}	topology/api	done	cad.shell	cad.round walls keep their thickness	
-solids	printing	slice	topology/api	done	cad.Solid.sections	cad.planes halve and section a solid	
+solids	printing	slice	topology/api	done	cad.Solid.sections	cad.planes halve and section a solid; case:solids/slices	
 solids	printing	slice(options){approximation planeSize}	topology/api	missing			planeSize has no meaning, because the plane has no end. approximation is missing: outlines consist of facets
 solids	printing	split	topology/api	done	cad.Solid.split_by; cad.Solid.halved	case:solids/cut-in-half; case:solids/two-solids-from-one-cut; cad.tools split a solid into all of its pieces	the tools are planes and solids
-solids	printing	stretch	topology/api	done	cad.stretch	case:solids/stretch; cad.stretching adds and removes a straight middle	the plane is always given, never a face
+solids	printing	stretch	topology/api	partial	cad.stretch	case:solids/stretch; cad.stretching adds and removes a straight middle	across a plane. The form that moves one face, as in `stretch(shape, face, distance)`, is missing
 solids	printing	thicken	topology/api	done	cad.thicken	case:solids/thicken-a-face; cad.faces turn into plates	takes faces of a solid
 solids	printing	transformCopy	topology/api	done	cad.Solid.moved	case:foundation/placed-box	values never change, so every move gives a new solid
 solids	printing	translate	topology/api	done	cad.Affine.shift; cad.Solid.moved	case:foundation/placed-box; case:foundation/gap-between-boxes	
 solids	printing	cutAll	topology/api topology/booleanFns	done	cad.cut_all	case:solids/cut-several; cad.many solids join and cut at once	
 solids	printing	fuseAll	topology/api topology/booleanFns	done	cad.join_all	case:solids/fuse-several; cad.many solids join and cut at once	
-solids	printing	BossOptions{face height profile}	topology/apiTypes	done	cad.boss	case:solids/boss; cad.pockets and bosses sit on the middle of a face	
+solids	printing	BossOptions{face height profile}	topology/apiTypes	done	cad.boss	case:solids/boss; cad.pockets and bosses sit on the middle of a face; case:solids/boss-on-the-underside	on a face that looks down, sketch y points away from world y, and with it in brepjs. Everywhere else both agree
 solids	printing	DraftOptions{angle neutralPlane pullDirection}	topology/apiTypes	partial	cad.draft	case:solids/draft-one-side; case:solids/draft-four-sides	one plane gives the pull direction and the neutral plane; an angle for each face needs a call for each
 solids	printing	DrillOptions{at axis depth radius}	topology/apiTypes	done	cad.DrillOptions	case:solids/drill-to-a-depth; cad.holes with plain, stepped and cone mouths	
 solids	printing	MirrorJoinOptions{at normal}	topology/apiTypes	done	cad.mirror_join	case:solids/mirror-join	
 solids	printing	MoveFacesOptions{others tolerance}	topology/apiTypes	partial	cad.move_faces	cad.other faces move by a distance of their own	others works; no tolerance, because flat facets need none
-solids	printing	PocketOptions{depth face profile}	topology/apiTypes	done	cad.pocket	case:solids/pocket; cad.pockets and bosses sit on the middle of a face	
+solids	printing	PocketOptions{depth face profile}	topology/apiTypes	done	cad.pocket	case:solids/pocket; cad.pockets and bosses sit on the middle of a face; case:solids/boss-on-the-underside	on a face that looks down, sketch y points away from world y, and with it in brepjs. Everywhere else both agree
 solids	printing	RectangularPatternOptions{xCount xDir xSpacing yCount yDir ySpacing}	topology/apiTypes	done	cad.GridOptions	case:solids/rectangular-pattern	
 solids	printing	Wrapped3D.chamfer(distance){angle distance}	topology/apiTypes	done	cad.ChamferSize	case:solids/chamfer-by-an-angle; cad.radii and distances may differ along and across an edge	needs a reference face, where brepjs takes one of the two
 solids	printing	chamfer(distance){angle distance}	topology/apiTypes	done	cad.ChamferSize	case:solids/chamfer-by-an-angle; cad.radii and distances may differ along and across an edge	needs a reference face, where brepjs takes one of the two
 solids	later	resolve	topology/apiTypes	n/a			unwraps the JavaScript wrapper made by shape()
 solids	later	resolve3D	topology/apiTypes	n/a			unwraps the JavaScript wrapper made by shape()
-solids	later	cutAllBisect	topology/booleanBatchFns	missing			booleans take two solids; call them again for more
-solids	later	cutAllBisect(options){unsafe}	topology/booleanBatchFns	missing			booleans take two solids; call them again for more
-solids	later	fuseAllBisect	topology/booleanBatchFns	missing			booleans take two solids; call them again for more
-solids	later	fuseAllBisect(options){unsafe}	topology/booleanBatchFns	missing			booleans take two solids; call them again for more
+solids	later	cutAllBisect	topology/booleanBatchFns	missing			cad.join_all and cad.cut_all take any number, but do not tell which solid failed
+solids	later	cutAllBisect(options){unsafe}	topology/booleanBatchFns	missing			cad.join_all and cad.cut_all take any number, but do not tell which solid failed
+solids	later	fuseAllBisect	topology/booleanBatchFns	missing			cad.join_all and cad.cut_all take any number, but do not tell which solid failed
+solids	later	fuseAllBisect(options){unsafe}	topology/booleanBatchFns	missing			cad.join_all and cad.cut_all take any number, but do not tell which solid failed
 solids	printing	checkBoolean	topology/booleanDiagnosticFns	done	cad.check_boolean; cad.BooleanDoubt	cad.doubts about a Boolean are named	
 solids	printing	booleanPipeline	topology/booleanFns	done	cad.boolean_steps	case:solids/boolean-steps	
 solids	printing	booleanPipeline(options){optimisation}	topology/booleanFns	missing			Booleans take no options, and every result is always checked
@@ -634,11 +634,11 @@ solids	printing	chamferDistAngleShape	topology/chamferAngleFns	done	cad.chamfer;
 solids	printing	HullOptions{tolerance}	topology/hullFns	missing			the hull uses the facets that the solids already have
 solids	printing	hull	topology/hullFns	done	cad.hull	case:solids/hull-of-two; cad.hulls of points, blocks and balls	
 solids	printing	MinkowskiOptions{tolerance}	topology/minkowskiFns	missing			the sum uses the facets that the solids already have
-solids	printing	minkowski	topology/minkowskiFns	done	cad.minkowski	case:solids/minkowski-with-a-box; case:solids/minkowski-with-a-ball; cad.minkowski sums round and grow convex and dented shapes	the tool must be convex
+solids	printing	minkowski	topology/minkowskiFns	done	cad.minkowski	case:solids/minkowski-with-a-box; case:solids/minkowski-with-a-ball; cad.minkowski sums round and grow convex and dented shapes	the tool must be convex. For a body with dents, brepjs gives its hull, and BloodCAD the exact sum
 solids	printing	FilletCorner.setbacks{distance edge}	topology/modifierFns	missing			a round corner always gets a piece of a ball, without setbacks
 solids	printing	FilletCorner{corner setbacks vertex}	topology/modifierFns	missing			a round corner always gets a piece of a ball, without setbacks
-solids	printing	FilletOptions{corners trackEvolution}	topology/modifierFns	missing			a round corner always gets a piece of a ball, without setbacks; what became of each face is not tracked
-solids	printing	variableFillet	topology/modifierFns	done	cad.fillet_varying	case:solids/fillet-that-grows; cad.radii and distances may differ along and across an edge; cad.a radius that swells between the ends of an edge	the radius changes evenly between the stops, also with more than the two that brepjs can build
+solids	printing	FilletOptions{corners trackEvolution}	topology/modifierFns	missing			a round corner always gets a piece of a ball, without setbacks. There is no list of changed faces; faces keep their numbers, see cad.Solid.face_numbers
+solids	printing	variableFillet	topology/modifierFns	done	cad.fillet_varying	case:solids/fillet-that-grows; cad.radii and distances may differ along and across an edge; cad.a radius that swells between the ends of an edge	the radius changes evenly between the stops, also with more than the two that brepjs can build. Between two stops brepjs eases the radius in and out, so there the round differs by up to a tenth of the change
 solids	printing	VariableFilletRadius{param radius}	topology/modifierFns	done	cad.FilletStop	case:solids/fillet-that-grows	the stops start at 0 and end at 1
 solids	printing	PolyhedronOptions{tolerance}	topology/polyhedronFns	done	cad.polyhedron	cad.polyhedra from faces with many corners	how far a face may be from flat
 solids	printing	polyhedron	topology/polyhedronFns	done	cad.polyhedron	case:solids/polyhedron; case:solids/polyhedron-with-square-faces; cad.polyhedra from faces with many corners	
@@ -650,15 +650,15 @@ solids	printing	EllipsoidOptions{at}	topology/primitiveFns	done	cad.ellipsoid	ca
 solids	printing	SphereOptions{at}	topology/primitiveFns	done	cad.RingOptions	case:solids/sphere	
 solids	printing	TorusOptions{at axis}	topology/primitiveFns	done	cad.RingOptions	case:solids/torus	
 solids	printing	box	topology/primitiveFns	done	cad.box	case:solids/box-from-its-corner; case:foundation/centered-box; case:foundation/box-without-width	
-solids	printing	compound	topology/primitiveFns	missing			no type for several solids; union keeps solids that stay apart as separate surfaces, and stl_file writes them to one file
+solids	printing	compound	topology/primitiveFns	missing			no type for several shapes. union keeps solids that stay apart as separate surfaces, a cad.AssemblyNode holds parts with their places, and stl_file writes several solids to one file
 solids	printing	cone	topology/primitiveFns	done	cad.cone	case:solids/cone; case:solids/cone-without-radius	
 solids	printing	cylinder	topology/primitiveFns	done	cad.cylinder	case:solids/cylinder; case:solids/cylinder-with-a-negative-height	
 solids	printing	ellipsoid	topology/primitiveFns	done	cad.ellipsoid	case:solids/ellipsoid; case:solids/ellipsoid-without-depth	a radius of zero is refused, where brepjs gives a solid without a volume
 solids	printing	nSidedFace	topology/primitiveFns	missing			no single faces, free-form surfaces or sewing
 solids	printing	nurbsSurface	topology/primitiveFns	missing			no single faces, free-form surfaces or sewing
 solids	printing	offsetFace	topology/primitiveFns	missing			thicken gives the plate between a face and its offset, but not the bare offset face
-solids	printing	sewShells	topology/primitiveFns	missing			no single faces, free-form surfaces or sewing
-solids	printing	solid	topology/primitiveFns	missing			no single faces, free-form surfaces or sewing
+solids	printing	sewShells	topology/primitiveFns	partial	cad.Mesh.from_places; cad.Mesh.repair	cad.loose, cracked and turned triangles come together	for triangles, whose ends join when they are at most `weld` apart. Small holes are closed. Curved faces are missing, and a surface that stays open is refused
+solids	printing	solid	topology/primitiveFns	partial	cad.Mesh.from_places; cad.Mesh.to_solid; cad.polyhedron	case:solids/polyhedron-with-square-faces; cad.open, inward and broken meshes are refused	from triangles or flat faces. Curved faces are missing
 solids	printing	sphere	topology/primitiveFns	done	cad.sphere	case:solids/sphere; case:solids/sphere-without-radius	a radius of zero is refused, where brepjs gives a solid without a volume
 solids	printing	torus	topology/primitiveFns	done	cad.torus	case:solids/torus; case:solids/thick-torus	a tube thicker than the ring is refused, because the surface would cross itself
 solids	printing	applyGlue	topology/shapeBooleans	missing			Booleans take no options, and every result is always checked
@@ -677,9 +677,9 @@ solids	printing	NSidedFaceOptions{angularTolerance degree guides initSurface ite
 solids	printing	fill	topology/surfaceBuilders	missing			no free-form surfaces
 solids	printing	NSidedBoundaryEdge{continuity edge support}	topology/surfaceBuilders	missing			no single faces, free-form surfaces or sewing
 solids	printing	SurfaceFromGridOptions{depth scaleZ width}	topology/surfaceFns	done	cad.ReliefOptions	cad.heights make a relief	
-solids	printing	SurfaceFromImageOptions{channel depth downsample scaleZ width}	topology/surfaceFns	missing			no pictures are read; relief takes the heights as numbers
+solids	printing	SurfaceFromImageOptions{channel depth downsample scaleZ width}	topology/surfaceFns	partial	cad.TextureOptions; cad.TextureSpan	cad.a texture has the height of its map on a flat face; cad.a texture keeps the steps between its numbers	width and depth are the size on the face, and scaleZ is `relief`. A cell size takes the place of downsample. channel is missing, as pictures in color are refused
 solids	printing	surfaceFromGrid	topology/surfaceFns	done	cad.relief	cad.heights make a relief	gives a solid block under the surface, because a bare surface cannot be printed
-solids	printing	surfaceFromImage	topology/surfaceFns	missing			no pictures are read; relief takes the heights as numbers
+solids	printing	surfaceFromImage	topology/surfaceFns	partial	files.read_height_map; cad.Solid.raised_texture; cad.HeightMap	files.a gray picture gives heights from its upper left corner; files.pictures without heights are refused; cad.a texture has the height of its map on a flat face	gray PNG pictures without transparency, as a texture on a face of a solid. Pictures in color, other formats and a surface of its own are missing
 solids	later	ComposedTransform.cleanup	topology/transformFns	n/a			frees WebAssembly memory by hand; Blood frees a solid on its own
 solids	printing	composeTransforms	topology/transformFns	done	cad.Affine.then	case:foundation/placed-box	two at a time
 solids	printing	locate(placement){angle axis center type v}	topology/transformFns	done	cad.Solid.moved; cad.Affine.then	case:foundation/placed-box	one placement, made of moves and turns with Affine.then
@@ -694,7 +694,7 @@ solids	later	BrepWrapperError.suggestion	topology/wrapperFns	n/a			field of a Ja
 solids	printing	Wrapped.apply	topology/wrapperFns	missing			no wrapper; functions and methods are called one by one
 solids	printing	Wrapped.applyMatrix	topology/wrapperFns	done	cad.Affine; cad.Solid.moved	case:foundation/sheared; case:foundation/flat-matrix	the matrix is given by its columns
 solids	printing	Wrapped.applyResult	topology/wrapperFns	missing			no wrapper; functions and methods are called one by one
-solids	printing	Wrapped.clone	topology/wrapperFns	missing			no wrapper; functions and methods are called one by one
+solids	printing	Wrapped.clone	topology/wrapperFns	done	cad.Solid	case:topology/copies	a function of its own, without the wrapper
 solids	printing	Wrapped.done	topology/wrapperFns	missing			no wrapper; functions and methods are called one by one
 solids	printing	Wrapped.mirror	topology/wrapperFns	done	cad.Affine.mirror; cad.Plane.facing; cad.Solid.moved	case:foundation/mirrored	the plane is always given; brepjs mirrors through x = 0 by default
 solids	printing	Wrapped.mirror(options){at normal}	topology/wrapperFns	done	cad.Affine.mirror; cad.Plane.facing; cad.Solid.moved	case:foundation/mirrored	the plane is always given; brepjs mirrors through x = 0 by default
@@ -709,7 +709,7 @@ solids	printing	Wrapped.rotateZ	topology/wrapperFns	done	cad.Affine.turn_z; cad.
 solids	printing	Wrapped.scale	topology/wrapperFns	done	cad.Affine.scale; cad.Solid.moved	case:foundation/scaled; case:foundation/turned-inside-out; case:foundation/scaled-to-nothing	a factor per axis; zero is refused, where brepjs gives a solid without a size
 solids	printing	Wrapped.scale(options){center}	topology/wrapperFns	done	cad.Affine.scale	case:foundation/scaled	
 solids	printing	Wrapped.translate	topology/wrapperFns	done	cad.Affine.shift; cad.Solid.moved	case:foundation/placed-box; case:foundation/gap-between-boxes	
-solids	printing	Wrapped3D.boss	topology/wrapperFns	done	cad.boss	case:solids/boss; cad.pockets and bosses sit on the middle of a face	a function of its own, without the wrapper
+solids	printing	Wrapped3D.boss	topology/wrapperFns	done	cad.boss	case:solids/boss; cad.pockets and bosses sit on the middle of a face; case:solids/boss-on-the-underside	a function of its own, without the wrapper. On a face that looks down, sketch y points away from world y, and with it in brepjs. Everywhere else both agree
 solids	printing	Wrapped3D.chamfer	topology/wrapperFns	done	cad.chamfer; cad.ChamferSize; cad.Solid.edges_at	case:solids/chamfer-every-edge; case:solids/chamfer-rim-of-a-hole; case:solids/chamfer-with-two-distances; case:solids/chamfer-too-wide	corners between curved faces are refused; a function of its own, without the wrapper
 solids	printing	Wrapped3D.circularPattern	topology/wrapperFns	done	cad.circular_pattern	case:solids/ring-of-blocks	a function of its own, without the wrapper
 solids	printing	Wrapped3D.cut	topology/wrapperFns	done	cad.cut	case:solids/cut; case:solids/cut-through-hole; case:solids/cut-out-a-cavity; case:solids/cut-everything	options have a row of their own; cutting everything away is refused, where brepjs gives a shape without a solid
@@ -724,14 +724,14 @@ solids	printing	Wrapped3D.linearPattern	topology/wrapperFns	done	cad.linear_patt
 solids	printing	Wrapped3D.mirrorJoin	topology/wrapperFns	done	cad.mirror_join	case:solids/mirror-join	a function of its own, without the wrapper
 solids	printing	Wrapped3D.offset	topology/wrapperFns	done	cad.offset	case:solids/offset-outward; case:solids/offset-inward; case:solids/offset-a-cylinder; case:solids/offset-by-nothing; case:solids/offset-until-nothing-is-left; cad.offsets grow with rounds and shrink with corners	also works on the stepped block that brepjs refuses; a function of its own, without the wrapper
 solids	printing	Wrapped3D.offset(options){tolerance}	topology/wrapperFns	done	cad.offset	cad.offsets grow with rounds and shrink with corners	a function of its own, without the wrapper
-solids	printing	Wrapped3D.pocket	topology/wrapperFns	done	cad.pocket	case:solids/pocket; cad.pockets and bosses sit on the middle of a face	a function of its own, without the wrapper
+solids	printing	Wrapped3D.pocket	topology/wrapperFns	done	cad.pocket	case:solids/pocket; cad.pockets and bosses sit on the middle of a face; case:solids/boss-on-the-underside	a function of its own, without the wrapper. On a face that looks down, sketch y points away from world y, and with it in brepjs. Everywhere else both agree
 solids	printing	Wrapped3D.rectangularPattern	topology/wrapperFns	done	cad.grid_pattern	case:solids/rectangular-pattern	the same function as gridPattern; a function of its own, without the wrapper
 solids	printing	Wrapped3D.removeFaces	topology/wrapperFns	partial	cad.remove_faces; cad.Solid.faces_at	case:solids/remove-a-hole; cad.holes, pockets, bosses and grooves go away	holes, pockets, bosses and grooves in flat faces; a round between two faces is refused; a function of its own, without the wrapper
 solids	printing	Wrapped3D.section	topology/wrapperFns	done	cad.Solid.section	case:solids/section-of-a-plate; cad.planes halve and section a solid	gives closed outlines with holes in the plane, not loose edges; a function of its own, without the wrapper
 solids	printing	Wrapped3D.section(options){approximation planeSize}	topology/wrapperFns	missing			planeSize has no meaning, because the plane has no end. approximation is missing: outlines consist of facets
 solids	printing	Wrapped3D.shell	topology/wrapperFns	done	cad.shell; cad.hollow; cad.shell_around	case:solids/shell-open-box; case:solids/shell-open-cylinder; case:solids/shell-too-thick; cad.walls thicker than a round still come out right	also with no opening, and with the wall outside. A wall a little thicker than the rounds beside an opening can be refused; a function of its own, without the wrapper
 solids	printing	Wrapped3D.shell(options){tolerance}	topology/wrapperFns	done	cad.shell	cad.round walls keep their thickness	a function of its own, without the wrapper
-solids	printing	Wrapped3D.slice	topology/wrapperFns	done	cad.Solid.sections	cad.planes halve and section a solid	a function of its own, without the wrapper
+solids	printing	Wrapped3D.slice	topology/wrapperFns	done	cad.Solid.sections	cad.planes halve and section a solid; case:solids/slices	a function of its own, without the wrapper
 solids	printing	Wrapped3D.slice(options){approximation planeSize}	topology/wrapperFns	missing			planeSize has no meaning, because the plane has no end. approximation is missing: outlines consist of facets
 solids	printing	Wrapped3D.split	topology/wrapperFns	done	cad.Solid.split_by; cad.Solid.halved	case:solids/cut-in-half; case:solids/two-solids-from-one-cut; cad.tools split a solid into all of its pieces	the tools are planes and solids; a function of its own, without the wrapper
 solids	printing	WrappedCurve.sweep	topology/wrapperFns	done	cad.sweep	case:solids/sweep-around-a-bend; cad.pipes along bends have the volume that Pappus gives; cad.sweeps refuse tight bends, paths that turn back and open seams	a function of its own, without the wrapper
@@ -755,8 +755,8 @@ topology	printing	measureSurfaceProps	measurement/measureFns	done	cad.Solid.surf
 topology	printing	measureVolume	measurement/measureFns	done	cad.Solid.volume	case:topology/measurements	
 topology	printing	measureVolumeProps	measurement/measureFns	done	cad.Solid.volume_props; cad.parts_volume_props; cad.VolumeProps	case:topology/mass-properties; cad.inertia, center and weight match the formulas; cad.several parts weigh as one body	also gives the inertia and the weight. A list without parts fails, brepjs gives 0
 topology	printing	principalBoundingBox	measurement/principalBoxFns	done	cad.Solid.main_box; cad.MainBox	case:topology/main-box; cad.the main box finds a part that lies at an angle	the longest side comes first. brepjs orders them by inertia
-topology	printing	measurement	ns/measurement	partial	cad.Solid.volume; cad.closest_points; cad.Solid.volume_props	case:topology/mass-properties; case:topology/nearest-points	there is no name for the group. Its functions have rows of their own, and some are partial
-topology	printing	query	ns/query	partial	cad.face_finder; cad.edge_finder; cad.vertex_finder; cad.loop_finder; cad.corner_finder	case:topology/face-finders; case:topology/edge-finders; case:topology/vertex-and-loop-finders	there is no name for the group. Its functions have rows of their own, and some are partial
+topology	later	measurement	ns/measurement	n/a			a JavaScript object that repeats functions under one name; they have rows of their own
+topology	later	query	ns/query	n/a			a JavaScript object that repeats functions under one name; they have rows of their own
 topology	printing	CornerFilter.shouldKeep	query/cornerFinder	done	cad.CornerFinder.matches	cad.sketch corners by place and angle	
 topology	printing	CornerFinderFn.atDistance	query/cornerFinder	done	cad.CornerFinder.at_distance	case:topology/sketch-corners; cad.sketch corners by place and angle	
 topology	printing	CornerFinderFn.atPoint	query/cornerFinder	done	cad.CornerFinder.at	case:topology/sketch-corners; cad.sketch corners by place and angle	
@@ -765,24 +765,24 @@ topology	printing	CornerFinderFn.find	query/cornerFinder	done	cad.Loop.find_corn
 topology	printing	CornerFinderFn.inBox	query/cornerFinder	done	cad.CornerFinder.within	case:topology/sketch-corners; cad.sketch corners by place and angle	
 topology	printing	CornerFinderFn.inList	query/cornerFinder	done	cad.CornerFinder.among	case:topology/sketch-corners; cad.sketch corners by place and angle	
 topology	printing	CornerFinderFn.not	query/cornerFinder	done	cad.CornerFinder.not	case:topology/sketch-corners; cad.sketch corners by place and angle	
-topology	printing	CornerFinderFn.ofAngle	query/cornerFinder	done	cad.CornerFinder.with_angle; cad.SketchCorner.angle	case:topology/sketch-corners; cad.sketch corners by place and angle	the angle inside the outline, so 270 at an inner corner of a square notch. brepjs takes 90 for that too
+topology	printing	CornerFinderFn.ofAngle	query/cornerFinder	done	cad.CornerFinder.with_angle; cad.SketchCorner.angle	case:topology/sketch-corners; cad.sketch corners by place and angle	the angle inside the outline, from 0 to 360. brepjs compares how far the outline turns, so 77 finds a corner of 103 there, and 90 finds inner and outer corners
 topology	printing	CornerFinderFn.when	query/cornerFinder	done	cad.Loop.find_corners_where	case:topology/sketch-corners; cad.sketch corners by place and angle	the test of the caller goes to the search, not into the finder
 topology	printing	cornerFinder	query/cornerFinder	done	cad.corner_finder; cad.CornerFinder	case:topology/sketch-corners; cad.sketch corners by place and angle	
 topology	printing	ShapeFinder.and	query/finderCore	done	cad.FaceFinder.and; cad.EdgeFinder.and; cad.VertexFinder.and	case:topology/face-finders; cad.finders combine, and refuse what has no single answer	loops are narrowed by further calls
 topology	printing	ShapeFinder.either	query/finderCore	done	cad.FaceFinder.any_of; cad.EdgeFinder.any_of; cad.VertexFinder.any_of; cad.LoopFinder.any_of	case:topology/face-finders; cad.finders combine, and refuse what has no single answer	
 topology	printing	ShapeFinder.findAll	query/finderCore	done	cad.Topology.find_faces; cad.Topology.find_edges; cad.Topology.find_vertices; cad.Topology.find_loops; cad.Found	case:topology/face-finders; case:topology/edge-finders; case:topology/vertex-and-loop-finders	gives none, one or many as distinct answers
 topology	printing	ShapeFinder.findUnique	query/finderCore	done	cad.Topology.find_face; cad.Topology.find_edge; cad.Topology.find_vertex; cad.Found.one	case:topology/face-finders; case:topology/two-faces-match; case:topology/no-edge-matches; cad.finders combine, and refuse what has no single answer	none and several fail with errors of their own
-topology	printing	ShapeFinder.inList	query/finderCore	done	cad.FaceFinder.among; cad.EdgeFinder.among; cad.VertexFinder.among	case:topology/face-finders; case:topology/edge-finders; cad.finders combine, and refuse what has no single answer	not for loops. Faces, edges and corners of another solid are refused
+topology	printing	ShapeFinder.inList	query/finderCore	partial	cad.FaceFinder.among; cad.EdgeFinder.among; cad.VertexFinder.among	case:topology/face-finders; case:topology/edge-finders; cad.finders combine, and refuse what has no single answer	for faces, edges and corners, and those of another solid are refused. A list of loops is missing
 topology	printing	ShapeFinder.negate	query/finderCore	done	cad.FaceFinder.not; cad.EdgeFinder.not; cad.VertexFinder.not; cad.LoopFinder.not	case:topology/face-finders; cad.finders combine, and refuse what has no single answer	as `face_finder().not(finder)`
 topology	printing	ShapeFinder.not	query/finderCore	done	cad.FaceFinder.not; cad.EdgeFinder.not; cad.VertexFinder.not; cad.LoopFinder.not	case:topology/face-finders; case:topology/edge-finders; cad.finders combine, and refuse what has no single answer	
 topology	printing	ShapeFinder.or	query/finderCore	done	cad.FaceFinder.or; cad.EdgeFinder.or; cad.VertexFinder.or	case:topology/face-finders; cad.finders combine, and refuse what has no single answer	for loops through `any_of`
-topology	printing	ShapeFinder.shouldKeep	query/finderCore	done	cad.Topology.face_matches; cad.Topology.edge_matches; cad.Topology.vertex_matches	case:topology/face-finders; cad.single faces, edges and corners are tested against a finder	not for loops
-topology	printing	ShapeFinder.when	query/finderCore	done	cad.Topology.find_faces_where; cad.Topology.find_edges_where	case:topology/face-finders; cad.finders combine, and refuse what has no single answer	for faces and edges. The test of the caller goes to the search, not into the finder
+topology	printing	ShapeFinder.shouldKeep	query/finderCore	partial	cad.Topology.face_matches; cad.Topology.edge_matches; cad.Topology.vertex_matches	case:topology/face-finders; cad.single faces, edges and corners are tested against a finder	for faces, edges and corners. A test of one loop is missing
+topology	printing	ShapeFinder.when	query/finderCore	partial	cad.Topology.find_faces_where; cad.Topology.find_edges_where	case:topology/face-finders; cad.finders combine, and refuse what has no single answer	for faces and edges. A test of corners or loops by the caller is missing. The test goes to the search, not into the finder
 topology	printing	getSingleFace	query/helpers	done	cad.Topology.find_face	case:topology/face-finders; case:topology/two-faces-match; cad.finders combine, and refuse what has no single answer	
 topology	printing	EdgeFinderFn.atDistance	query/shapeFinders	done	cad.EdgeFinder.at_distance	case:topology/edge-finders	
 topology	printing	EdgeFinderFn.inDirection	query/shapeFinders	done	cad.EdgeFinder.in_direction; cad.EdgeFinder.at_angle	case:topology/edge-finders; cad.exact angles and directions of round faces	`at_angle` takes the exact angle, as brepjs does. The angle of `in_direction` is the most that an edge may be off
 topology	printing	EdgeFinderFn.ofCurveType	query/shapeFinders	partial	cad.EdgeFinder.straight; cad.EdgeFinder.round; cad.EdgeFinder.curved	case:topology/edge-finders; cad.a drilled plate: the hole is a hollow cylinder with two closed rims	lines and circles; ellipses and all other curves count as one kind
-topology	printing	EdgeFinderFn.ofLength	query/shapeFinders	done	cad.EdgeFinder.with_length	case:topology/edge-finders	along the facets
+topology	printing	EdgeFinderFn.ofLength	query/shapeFinders	done	cad.EdgeFinder.with_length	case:topology/edge-finders	along the facets. brepjs also finds the seam of a round face, which is no edge here
 topology	printing	EdgeFinderFn.parallelTo	query/shapeFinders	done	cad.EdgeFinder.in_direction	case:topology/edge-finders; cad.a box has 6 faces, 12 edges and 8 corners, found by direction, plane, size and place	
 topology	printing	FaceFinderFn.atDistance	query/shapeFinders	done	cad.FaceFinder.at_distance	case:topology/face-finders	
 topology	printing	FaceFinderFn.inDirection	query/shapeFinders	done	cad.FaceFinder.in_direction; cad.FaceFinder.at_angle; cad.FaceFinder.facing	case:topology/face-finders; cad.exact angles and directions of round faces	`at_angle` takes the exact angle, as brepjs does, on flat faces. The angle of `in_direction` is the most that a face may be off. A round face counts by its mean direction, and a closed one has none
@@ -821,9 +821,9 @@ topology	later	downcast	topology/cast	n/a			wraps a raw WebAssembly shape in a J
 topology	printing	isCompSolid	topology/cast	missing			there are no solids that share a face. Parts are a list
 topology	printing	iterTopo	topology/cast	done	cad.Topology.faces; cad.Topology.edges; cad.Topology.vertices; cad.Topology.loops	case:topology/neighbors; case:topology/vertex-and-loop-finders	one function per kind
 topology	printing	shapeType	topology/cast	missing			the type of a value says it when the program is built, so nothing asks later
-topology	printing	ApproximateCurveOptions{degMax degMin smoothing tolerance}	topology/curveFns	missing			no curve through or near given points
-topology	printing	InterpolateCurveOptions{periodic tolerance}	topology/curveFns	missing			no curve through or near given points
-topology	printing	approximateCurve	topology/curveFns	missing			no curve through or near given points
+topology	printing	ApproximateCurveOptions{degMax degMin smoothing tolerance}	topology/curveFns	partial	cad.Wire.near_points	case:curves-2d/wire-near-points; cad.a measured helix comes back in space	one number, the noise, stands for smoothing and tolerance; the curve is always a chain of smooth cubics, so there is no degree to set: degMin and degMax are missing
+topology	printing	InterpolateCurveOptions{periodic tolerance}	topology/curveFns	partial	cad.Wire.through	case:curves-2d/wire-through-points	periodic is `closed`. There is no tolerance, because the curve runs exactly through the points
+topology	printing	approximateCurve	topology/curveFns	done	cad.Wire.near_points	case:curves-2d/wire-near-points; cad.a measured helix comes back in space	the noise of the points is always given
 topology	printing	curveAxis	topology/curveFns	done	cad.EdgeKind; cad.Edge.kind	case:topology/edge-curves; cad.a drilled plate: the hole is a hollow cylinder with two closed rims	of circles and parts of circles
 topology	printing	curveEndPoint	topology/curveFns	done	cad.Edge.end	case:topology/edge-curves; cad.single faces, edges and corners are tested against a finder	
 topology	printing	curveIsClosed	topology/curveFns	done	cad.Edge.is_closed	case:topology/edge-curves	
@@ -836,16 +836,16 @@ topology	printing	curveTangentAt	topology/curveFns	done	cad.Edge.tangent_at	case
 topology	printing	flipOrientation	topology/curveFns	done	cad.Edge.reversed	case:topology/edge-curves; cad.single faces, edges and corners are tested against a finder	for edges
 topology	printing	getCurveType	topology/curveFns	partial	cad.Edge.kind; cad.EdgeKind	case:topology/edge-finders; cad.a drilled plate: the hole is a hollow cylinder with two closed rims	lines and circles; ellipses and all other curves count as one kind
 topology	printing	getOrientation	topology/curveFns	done	cad.Edge.is_reversed	case:topology/edge-curves; cad.single faces, edges and corners are tested against a finder	for edges. It compares with the way the edge was found
-topology	printing	interpolateCurve	topology/curveFns	missing			no curve through or near given points
-topology	printing	offsetWire2D	topology/curveFns	partial	cad.Loop.inset	cad.inset moves lines and arcs, and refuses to erase them	lines and arcs, inward and outward, with corners that stay sharp; the kinds arc, tangent and chamfer are missing
-topology	later	chamferWithEvolution	topology/evolutionFns	missing			operations do not report which faces changed
-topology	later	cutWithEvolution	topology/evolutionFns	missing			operations do not report which faces changed
-topology	later	filletWithEvolution	topology/evolutionFns	missing			operations do not report which faces changed
-topology	later	fuseWithEvolution	topology/evolutionFns	missing			operations do not report which faces changed
-topology	later	intersectWithEvolution	topology/evolutionFns	missing			operations do not report which faces changed
-topology	later	moveFacesWithEvolution	topology/evolutionFns	missing			operations do not report which faces changed
-topology	later	shellWithEvolution	topology/evolutionFns	missing			operations do not report which faces changed
-topology	later	stretchWithEvolution	topology/evolutionFns	missing			operations do not report which faces changed
+topology	printing	interpolateCurve	topology/curveFns	done	cad.Wire.through	case:curves-2d/wire-through-points; cad.wires join, turn into points and run through points	runs through the same points, but between them it is a different curve
+topology	printing	offsetWire2D	topology/curveFns	partial	cad.Drawing.offset; cad.CornerJoin; cad.Loop.inset	case:curves-2d/offset-round; case:curves-2d/offset-bevel; case:curves-2d/offset-miter; case:curves-2d/offset-inward; cad.inset moves lines and arcs, and refuses to erase them	closed outlines, with the kinds arc and intersection. A corner longer than four offsets is cut off, and `Bevel` cuts them all. The kind tangent and open wires are missing
+topology	later	chamferWithEvolution	topology/evolutionFns	missing			there is no list of the faces that changed. Faces keep their numbers through every edit, see cad.Solid.face_numbers and cad.FaceNumber.behind
+topology	later	cutWithEvolution	topology/evolutionFns	missing			there is no list of the faces that changed. Faces keep their numbers through every edit, see cad.Solid.face_numbers and cad.FaceNumber.behind
+topology	later	filletWithEvolution	topology/evolutionFns	missing			there is no list of the faces that changed. Faces keep their numbers through every edit, see cad.Solid.face_numbers and cad.FaceNumber.behind
+topology	later	fuseWithEvolution	topology/evolutionFns	missing			there is no list of the faces that changed. Faces keep their numbers through every edit, see cad.Solid.face_numbers and cad.FaceNumber.behind
+topology	later	intersectWithEvolution	topology/evolutionFns	missing			there is no list of the faces that changed. Faces keep their numbers through every edit, see cad.Solid.face_numbers and cad.FaceNumber.behind
+topology	later	moveFacesWithEvolution	topology/evolutionFns	missing			there is no list of the faces that changed. Faces keep their numbers through every edit, see cad.Solid.face_numbers and cad.FaceNumber.behind
+topology	later	shellWithEvolution	topology/evolutionFns	missing			there is no list of the faces that changed. Faces keep their numbers through every edit, see cad.Solid.face_numbers and cad.FaceNumber.behind
+topology	later	stretchWithEvolution	topology/evolutionFns	missing			there is no list of the faces that changed. Faces keep their numbers through every edit, see cad.Solid.face_numbers and cad.FaceNumber.behind
 topology	printing	classifyPointOnFace	topology/faceFns	done	cad.Topology.spot_on; cad.FaceSpot	case:topology/face-queries; cad.a drilled plate: the hole is a hollow cylinder with two closed rims	a point above the face is off it. brepjs drops it onto the face first
 topology	printing	faceAxis	topology/faceFns	partial	cad.Face.kind; cad.FaceKind	case:topology/face-queries; cad.cones, spheres and rings are recognized with their sizes	cylinders and cones; rings and turned surfaces are missing
 topology	printing	faceCenter	topology/faceFns	done	cad.Face.center	case:topology/face-queries	
@@ -857,7 +857,7 @@ topology	printing	innerWires	topology/faceFns	done	cad.Topology.holes_of	case:to
 topology	printing	normalAt	topology/faceFns	done	cad.Topology.outward_at	case:topology/face-queries; cad.exact angles and directions of round faces	exact for cylinders, cones and spheres, and of the facet on other round faces
 topology	printing	outerWire	topology/faceFns	done	cad.Topology.outer_outline_of	case:topology/face-queries; cad.loops around faces, and a flat face as a profile	of flat faces. `Topology.outlines_of` gives all loops of any face
 topology	printing	pointOnSurface	topology/faceFns	missing			faces have no u and v coordinates
-topology	printing	projectPointOnFace	topology/faceFns	done	cad.Topology.nearest_on	case:topology/face-queries	the point on the facets, without u and v
+topology	printing	projectPointOnFace	topology/faceFns	done	cad.Topology.nearest_on	case:topology/face-queries	the nearest point on the facets of the face, without u and v. For a point beside the face, brepjs gives a point on its plane or surface, outside of the face
 topology	printing	removeHolesFromFace	topology/faceFns	done	cad.Topology.profile_of	case:topology/profile-of-a-face; cad.loops around faces, and a flat face as a profile	with `holes` off. For flat faces, as a profile in their plane
 topology	printing	uvBounds	topology/faceFns	missing			faces have no u and v coordinates
 topology	printing	uvCoordinates	topology/faceFns	missing			faces have no u and v coordinates
@@ -878,8 +878,8 @@ topology	printing	getFaceTags	topology/metadata/faceTagFns	done	cad.Painted.face
 topology	printing	getTagMetadata	topology/metadata/faceTagFns	done	cad.Painted.tag_note	case:topology/colors-and-tags; cad.tags carry notes, and wrong input is refused	text values, read one by one
 topology	printing	setTagMetadata	topology/metadata/faceTagFns	done	cad.Painted.with_tag_note	case:topology/colors-and-tags; cad.tags carry notes, and wrong input is refused	text values, set one by one
 topology	printing	tagFaces	topology/metadata/faceTagFns	done	cad.Painted.with_tag	case:topology/colors-and-tags; cad.a move and a mirror keep colors and tags on their faces; cad.tags carry notes, and wrong input is refused	
-topology	later	getFaceOrigins	topology/metadata/originTrackingFns	missing			tags follow faces through Booleans, but a result does not say which input a face came from
-topology	later	setShapeOrigin	topology/metadata/originTrackingFns	missing			tags follow faces through Booleans, but a result does not say which input a face came from
+topology	later	getFaceOrigins	topology/metadata/originTrackingFns	missing			no origin that a user sets. cad.FaceNumber.behind gives the number that a face of the second solid has in a result, and tags follow faces
+topology	later	setShapeOrigin	topology/metadata/originTrackingFns	missing			no origin that a user sets. cad.FaceNumber.behind gives the number that a face of the second solid has in a result, and tags follow faces
 topology	later	getHashCode	topology/shapeFns	missing			solids can be compared, but have no public hash
 topology	printing	isEqualShape	topology/shapeFns	done	cad.Solid.is_same	case:topology/copies; cad.a summary counts bodies, surfaces, faces, edges and corners	compares points and triangles, because a solid is a value. So a copy is equal too
 topology	printing	isSameShape	topology/shapeFns	done	cad.Solid.is_same	case:topology/copies; cad.a summary counts bodies, surfaces, faces, edges and corners	compares points and triangles, because a solid is a value. So a copy is the same too
@@ -955,7 +955,7 @@ io	printing	importDXF	io/dxfImportFns	done	cad.read_dxf; cad.Dxf.profiles	cad.li
 io	later	GltfExportOptions{materials upAxis}	io/gltfExportFns	missing			no glTF or GLB files
 io	later	exportGlb	io/gltfExportFns	missing			no glTF or GLB files, as printing does not need them
 io	later	exportGltf	io/gltfExportFns	missing			no glTF or GLB files, as printing does not need them
-io	later	importGLB	io/gltfImportFns	missing			no glTF or GLB files
+io	printing	importGLB	io/gltfImportFns	missing			no glTF or GLB files are read, and models from 3D generators and scan apps come as GLB
 io	later	importIGES	io/importFns	exact-only			IGES keeps exact curved surfaces, and a BloodCAD solid is made of flat triangles
 io	printing	importSTEP	io/importFns	exact-only			STEP keeps exact curved surfaces, and a BloodCAD solid is made of flat triangles
 io	printing	importSTL	io/importFns	done	cad.read_stl; cad.Mesh.to_solids	cad.a cylinder comes back from binary and text STL with every corner in place; cad.damaged STL files are refused with the place; cad.a body that faces inward, is open or passes through itself is refused; case:io/read-stl; case:io/read-stl-text; case:io/read-stl-cut-short	an open mesh stays a Mesh; bodies that face inward are refused, while brepjs turns them
@@ -971,14 +971,14 @@ io	printing	exportThreeMF	io/threemfExportFns	done	print.Project.threemf_files; 
 io	printing	importThreeMF	io/threemfImportFns	done	files.read_threemf; cad.Mesh.to_solids; files.ThreeMfPart.painted	files.units, names, turns and nested components put every part in place; files.damaged and hostile 3MF files are refused; files.damaged archives are refused; files.the filament of a body comes from the body, its object or the group around it; case:io/read-3mf; case:io/read-3mf-cut-short	also gives the name, the colors of faces, the main color, the material and the filament slot of each part, and reads compressed and Bambu or Orca projects; unknown units, missing objects and required extensions that it does not know are refused
 io	printing	withQuality	kernel/index	missing			no quality level for the whole program, which could change a shape from far away; each curved shape takes its own Tolerance
 io	printing	currentQuality	kernel/quality	missing			no quality level for the whole program, which could change a shape from far away; each curved shape takes its own Tolerance
-io	printing	io	ns/ioNs	partial	cad.read_stl; cad.read_obj; cad.read_dxf; cad.Solid.to_stl; cad.Solid.to_obj; files.read_threemf; files.read_svg	case:io/read-stl; case:io/read-obj; case:io/read-3mf; case:io/svg; case:io/dxf; case:io/obj	the functions it repeats have rows of their own; DXF and glTF export, glTF import and the exact formats are missing
+io	later	io	ns/ioNs	n/a			a JavaScript object that repeats functions under one name; they have rows of their own
 io	printing	exportAssemblySTEP	operations/exporterFns	exact-only			STEP keeps exact curved surfaces, and a BloodCAD solid is made of flat triangles
 io	printing	exportAssemblySTEP(options){modelUnit unit}	operations/exporterFns	exact-only			STEP keeps exact curved surfaces, and a BloodCAD solid is made of flat triangles
 io	printing	ShapeOptions{alpha color name shape}	operations/exporterFns	exact-only			it fills a STEP assembly: STEP keeps exact curved surfaces, and a BloodCAD solid is made of flat triangles
 io	printing	createAssembly	operations/exporters	exact-only			it fills a STEP assembly: STEP keeps exact curved surfaces, and a BloodCAD solid is made of flat triangles
 io	printing	createAssembly(shapes){alpha color name shape}	operations/exporters	exact-only			it fills a STEP assembly: STEP keeps exact curved surfaces, and a BloodCAD solid is made of flat triangles
 io	printing	fromBREP	topology/api	exact-only			the text format of Open CASCADE holds exact curved surfaces
-io	printing	mesh	topology/api	partial	cad.Solid.points; cad.Solid.corners; cad.Solid.facet_normals	case:io/mesh	triangles with one normal each; there is no smooth normal per corner and no list of the triangles of each face, as printing does not need them
+io	printing	mesh	topology/api	partial	cad.Solid.points; cad.Solid.corners; cad.Solid.facet_normals; cad.Solid.face_numbers	case:io/mesh; cad.every primitive names its faces and their exact surfaces	triangles with one normal and one face number each; there is no smooth normal per corner, as printing does not need it
 io	printing	mesh(options){cache includeUVs skipNormals}	topology/api	partial	cad.Solid.facet_normals	case:io/mesh	normals are a separate call, which stands for skipNormals, and a Solid is its own mesh, so cache has no use; includeUVs is missing, as printing does not need it
 io	later	meshEdges	topology/api	missing			edges cannot be meshed
 io	later	meshEdges(options){cache}	topology/api	missing			edges cannot be meshed
@@ -1008,7 +1008,7 @@ io	later	toLODGeometryData(distances){coarse fine}	topology/threeHelpers	n/a			a
 io	later	toLODGeometryLevels	topology/threeHelpers	n/a			arranges mesh arrays for three.js, a JavaScript library; the mesh rows cover the data
 io	later	toLODGeometryLevels(options){distances step}	topology/threeHelpers	n/a			arranges mesh arrays for three.js, a JavaScript library; the mesh rows cover the data
 io	later	toLineGeometryData	topology/threeHelpers	n/a			arranges mesh arrays for three.js, a JavaScript library; the mesh rows cover the data
-io	printing	Wrapped.mesh	topology/wrapperFns	partial	cad.Solid.points; cad.Solid.corners; cad.Solid.facet_normals	case:io/mesh	triangles with one normal each; there is no smooth normal per corner and no list of the triangles of each face, as printing does not need them
+io	printing	Wrapped.mesh	topology/wrapperFns	partial	cad.Solid.points; cad.Solid.corners; cad.Solid.facet_normals; cad.Solid.face_numbers	case:io/mesh; cad.every primitive names its faces and their exact surfaces	triangles with one normal and one face number each; there is no smooth normal per corner, as printing does not need it
 io	printing	Wrapped.mesh(options){cache includeUVs skipNormals}	topology/wrapperFns	partial	cad.Solid.facet_normals	case:io/mesh	normals are a separate call, which stands for skipNormals, and a Solid is its own mesh, so cache has no use; includeUVs is missing, as printing does not need it
 io	later	Wrapped.meshEdges	topology/wrapperFns	missing			shape() wrapper: the function of the same name is missing too
 io	later	Wrapped.meshEdges(options){cache}	topology/wrapperFns	missing			shape() wrapper: the function of the same name is missing too
@@ -1021,7 +1021,7 @@ text-projection	later	makeProjectedEdges	projection/makeProjectedEdges	missing		
 text-projection	later	PROJECTION_PLANES	projection/projectionPlanes	missing			no cameras or projected edges
 text-projection	later	isProjectionPlane	projection/projectionPlanes	missing			no cameras or projected edges
 text-projection	printing	drawFaceOutline	sketching/draw3d	partial	cad.Solid.face_outline_at; cad.FaceOutline; cad.Solid.sheet	cad.the outline of a flat face lies on the face; case:text-projection/outline-of-a-face; case:text-projection/outline-of-a-tilted-face; case:text-projection/outline-beside-the-face; case:text-projection/outline-of-a-round-face; cad.a whole cylinder unrolls to a rectangle around the place; cad.a cone unrolls to a slice of a disk; cad.a frame that follows the edge of a round face goes back onto it	cylinders and cones unroll with true lengths, where brepjs gives the turn and the height. Faces of balls, rings and free shapes are missing, because no flat drawing has their lengths. Round edges come as short lines
-text-projection	later	drawProjection	sketching/draw3d	missing			no projected drawings
+text-projection	printing	drawProjection	sketching/draw3d	missing			no outline of a whole part seen from one side, as a fitted pocket or a tool tray needs. cad.Solid.section gives the outline at one height
 text-projection	printing	drawText	sketching/drawingFactories	done	cad.Font.draw; cad.Drawing	cad.letters have the area of their curves; cad.text has the widths that HarfBuzz gives; cad.lines stand where start, spacing and alignment say; cad.text that cannot come out right is refused with its reason; cad.contours that overlap, touch and cross fill the right area; case:text-projection/letters; case:text-projection/cff-letters; case:text-projection/small-letters; case:text-projection/large-letters; case:text-projection/letter-that-the-font-lacks	an unknown font, a missing letter, tabs and scripts that join letters are refused instead of drawn wrongly, letters that overlap become one area, and extension kerning counts. Line breaks and alignment are new. The outline has straight facets
 text-projection	printing	drawText(options){fontFamily fontSize startX startY}	sketching/drawingFactories	done	cad.TextOptions; cad.Fonts.font	cad.lines stand where start, spacing and alignment say; cad.fonts are found by name; cad.text that cannot come out right is refused with its reason; case:text-projection/raised-letters; case:text-projection/engraved-letters; case:text-projection/letters-without-size; case:text-projection/text-in-an-unknown-font	size and start are options, and the font is the value that draws. Sizes go from 0.5 to 2000 mm
 text-projection	printing	getFont	text/fontRegistry	done	cad.Fonts.font	cad.fonts are found by name; case:text-projection/fonts-by-name; case:text-projection/unknown-font	fonts live in a value of type Fonts, not in a global list. An unknown name is an error
@@ -1127,13 +1127,13 @@ mechanisms	printing	removeChild	operations/assemblyFns	done	cad.AssemblyNode.rem
 mechanisms	printing	updateNode	operations/assemblyFns	done	cad.AssemblyNode.with_shape; cad.AssemblyNode.with_placement; cad.AssemblyNode.with_metadata	case:mechanisms/assembly-parts; cad.nodes keep their data and place their solids	each part of a node has its own method; metadata is added key by key
 mechanisms	printing	walkAssembly	operations/assemblyFns	done	cad.AssemblyNode.walk	case:mechanisms/assembly-tree	the visitor also gets the placement in the finished object
 mechanisms	printing	AssemblyNodeOptions.rotate{angle axis}	operations/assemblyFns	done	cad.Placement.new; cad.Affine.turn	case:mechanisms/assembly-parts; cad.a placement turns, moves and leads back	the turn is part of the placement
-mechanisms	later	DHOptions{base}	operations/dhFns	missing			no joints
-mechanisms	later	jointsFromDH	operations/dhFns	missing			no joints
-mechanisms	later	DHRow{a alpha d max min name theta type value}	operations/dhFns	missing			no joints
-mechanisms	later	IKOptions{damping maxIterations seed tip tolerance}	operations/ikFns	missing			no joints or solvers
-mechanisms	later	IKTarget{position rotation}	operations/ikFns	missing			no joints or solvers
-mechanisms	later	inverseKinematics	operations/ikFns	missing			no joints or solvers
-mechanisms	later	jointTrajectory	operations/ikFns	missing			no joints or solvers
+mechanisms	later	DHOptions{base}	operations/dhFns	missing			no joints that carry each other. cad.Motion turns and slides parts together and checks them for collisions
+mechanisms	later	jointsFromDH	operations/dhFns	missing			no joints that carry each other. cad.Motion turns and slides parts together and checks them for collisions
+mechanisms	later	DHRow{a alpha d max min name theta type value}	operations/dhFns	missing			no joints that carry each other. cad.Motion turns and slides parts together and checks them for collisions
+mechanisms	later	IKOptions{damping maxIterations seed tip tolerance}	operations/ikFns	missing			no joints that carry each other, and no solver for them. cad.Motion turns and slides parts together and checks them for collisions
+mechanisms	later	IKTarget{position rotation}	operations/ikFns	missing			no joints that carry each other, and no solver for them. cad.Motion turns and slides parts together and checks them for collisions
+mechanisms	later	inverseKinematics	operations/ikFns	missing			no joints that carry each other, and no solver for them. cad.Motion turns and slides parts together and checks them for collisions
+mechanisms	later	jointTrajectory	operations/ikFns	missing			no joints that carry each other, and no solver for them. cad.Motion turns and slides parts together and checks them for collisions
 mechanisms	later	InstanceGridOptions{cols pitchX pitchY rows}	operations/instanceFns	missing			no instance type; every moved copy has its own triangles
 mechanisms	later	MaterializeOptions{fuse}	operations/instanceFns	missing			no instance type; every moved copy has its own triangles
 mechanisms	later	instance	operations/instanceFns	missing			no instance type; every moved copy has its own triangles
@@ -1142,21 +1142,21 @@ mechanisms	later	instanceGrid	operations/instanceFns	missing			no instance type;
 mechanisms	later	instancedMesh	operations/instanceFns	missing			no instance type; every moved copy has its own triangles
 mechanisms	later	isInstanced	operations/instanceFns	missing			no instance type; every moved copy has its own triangles
 mechanisms	later	materialize	operations/instanceFns	missing			no instance type; every moved copy has its own triangles
-mechanisms	later	CylindricalOptions{rotation translation}	operations/jointFns	missing			no joints
-mechanisms	later	JointOptions{max min value}	operations/jointFns	missing			no joints
-mechanisms	later	PlanarOptions{rotation u uDirection v}	operations/jointFns	missing			no joints
-mechanisms	later	SphericalOptions{x y z}	operations/jointFns	missing			no joints
-mechanisms	later	addJoint	operations/jointFns	missing			no joints
-mechanisms	later	cylindricalJoint	operations/jointFns	missing			no joints
-mechanisms	later	forwardKinematics	operations/jointFns	missing			no joints
-mechanisms	later	jointTransform	operations/jointFns	missing			no joints
-mechanisms	later	mechanismDOF	operations/jointFns	missing			no joints
-mechanisms	later	planarJoint	operations/jointFns	missing			no joints
-mechanisms	later	prismaticJoint	operations/jointFns	missing			no joints
-mechanisms	later	revoluteJoint	operations/jointFns	missing			no joints
-mechanisms	later	setJointValue	operations/jointFns	missing			no joints
-mechanisms	later	setJointValues	operations/jointFns	missing			no joints
-mechanisms	later	sphericalJoint	operations/jointFns	missing			no joints
+mechanisms	later	CylindricalOptions{rotation translation}	operations/jointFns	missing			no joints that carry each other. cad.Motion turns and slides parts together and checks them for collisions
+mechanisms	later	JointOptions{max min value}	operations/jointFns	missing			no joints that carry each other. cad.Motion turns and slides parts together and checks them for collisions
+mechanisms	later	PlanarOptions{rotation u uDirection v}	operations/jointFns	missing			no joints that carry each other. cad.Motion turns and slides parts together and checks them for collisions
+mechanisms	later	SphericalOptions{x y z}	operations/jointFns	missing			no joints that carry each other. cad.Motion turns and slides parts together and checks them for collisions
+mechanisms	later	addJoint	operations/jointFns	missing			no joints that carry each other. cad.Motion turns and slides parts together and checks them for collisions
+mechanisms	later	cylindricalJoint	operations/jointFns	missing			no joints that carry each other. cad.Motion turns and slides parts together and checks them for collisions
+mechanisms	later	forwardKinematics	operations/jointFns	missing			no joints that carry each other. cad.Motion turns and slides parts together and checks them for collisions
+mechanisms	later	jointTransform	operations/jointFns	missing			no joints that carry each other. cad.Motion turns and slides parts together and checks them for collisions
+mechanisms	later	mechanismDOF	operations/jointFns	missing			no joints that carry each other. cad.Motion turns and slides parts together and checks them for collisions
+mechanisms	later	planarJoint	operations/jointFns	missing			no joints that carry each other. cad.Motion turns and slides parts together and checks them for collisions
+mechanisms	later	prismaticJoint	operations/jointFns	missing			no joints that carry each other. cad.Motion turns and slides parts together and checks them for collisions
+mechanisms	later	revoluteJoint	operations/jointFns	missing			no joints that carry each other. cad.Motion turns and slides parts together and checks them for collisions
+mechanisms	later	setJointValue	operations/jointFns	missing			no joints that carry each other. cad.Motion turns and slides parts together and checks them for collisions
+mechanisms	later	setJointValues	operations/jointFns	missing			no joints that carry each other. cad.Motion turns and slides parts together and checks them for collisions
+mechanisms	later	sphericalJoint	operations/jointFns	missing			no joints that carry each other. cad.Motion turns and slides parts together and checks them for collisions
 mechanisms	printing	MateEntity{edge face node point}	operations/mateFns	done	cad.MateGeometry; cad.Solid.mate_faces; cad.Solid.mate_edges; cad.Face.chosen; cad.Edge.chosen	case:mechanisms/mated-picks; case:mechanisms/mated-points; cad.faces and edges of a solid give planes and axes; cad.flat walls whose corners lie on a circle are no cylinder	a cone needs one of its rims. Where a straight edge can still slide along an axis, it starts from its middle, in brepjs from its end
 mechanisms	printing	addMate	operations/mateFns	done	cad.AssemblyNode.mates; cad.Mates.add_mate; cad.Mates.fix	case:mechanisms/mated-faces; case:mechanisms/mated-chain; case:mechanisms/mated-plane-and-axis; cad.mates without a solution say why	a name that is not in the tree is refused at once
 mechanisms	printing	addMate(constraint){angle axisA axisB distance entity entityA entityB type}	operations/mateFns	done	cad.MateRule; cad.MatePair; cad.Mates.fix	case:mechanisms/mated-faces; case:mechanisms/mated-pin; case:mechanisms/mated-edges; case:mechanisms/mated-points; case:mechanisms/mated-angle; cad.every pair of geometry lands where brepjs puts it	the type is a variant that carries its own values; fixed is Mates.fix
@@ -1164,9 +1164,9 @@ mechanisms	printing	solveAssembly	operations/mateFns	done	cad.Mates.solve_assemb
 mechanisms	later	UrdfExportOptions{effort meshes name velocity}	operations/urdfFns	missing			no robot description files
 mechanisms	later	exportURDF	operations/urdfFns	missing			no robot description files
 mechanisms	later	importURDF	operations/urdfFns	missing			no robot description files
-csg-history	printing	defineParams	core/paramFns	missing			no named model parameters
-csg-history	printing	isParams	core/paramFns	missing			no named model parameters
-csg-history	printing	resolveParams	core/paramFns	missing			no named model parameters
+csg-history	printing	defineParams	core/paramFns	done	kit.Model; kit.Dimensions	kit.a model gets its defaults and the values that a user sets; kit.a model gets its text and its choice; kit.a model with wrong declarations is refused	a model declares its dimensions in `sizes`, with units, ranges and what each one means
+csg-history	printing	isParams	core/paramFns	missing			a model is a type with the trait `kit.Model`, so the program knows it when it is built
+csg-history	printing	resolveParams	core/paramFns	done	kit.make; kit.Chosen.read	kit.every kind of wrong value is refused with the name and the range; kit.a model gets its defaults and the values that a user sets	takes texts such as `width=80mm`, and reports all wrong values at once, where brepjs stops at the first
 csg-history	later	csg.box	csg/builders	missing			no model tree
 csg-history	later	csg.chamfer	csg/builders	missing			no model tree
 csg-history	later	csg.circle	csg/builders	missing			no model tree
