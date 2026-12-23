@@ -433,7 +433,9 @@ fn EdgeRow.widened(r: EdgeRow, w: EdgeWork) -> Vec<EdgeCut> fails { FeatureError
             row.push(r.cut_near(w, k, cuts[k].at.times(1.0 - t).plus(cuts[next].at.times(t)), lean)?)
         }
         let middle = if steps % 2 == 0 { row[steps / 2 - 1] } else { r.cut_near(w, k, midway(cuts[k].at, cuts[next].at), way)? }
-        let rise = r.off(k, next) + 2.0 * middle.1.rise_over(cuts[k], cuts[next])
+        // the facets of a round face have their ridges at any place between the sections
+        let ridges = 2.0 * w.tolerance.chord.min(FACET_RIDGE)
+        let rise = (r.off(k, next) + 2.0 * middle.1.rise_over(cuts[k], cuts[next])).max(ridges)
         extra[k] = extra[k].max(rise)
         extra[next] = extra[next].max(rise)
         // the radius may change its slope between two sections
@@ -560,6 +562,41 @@ fn EdgeTool.fan_patch(mut t: EdgeTool, touch: [u64], rows: [Vec<u64>], center: V
     for i in 0..n { t.patch(spokes[(i + n - 1) % n], spokes[i], rows[i], center, radius) }
 }
 
+/// The tool goes no further than twice this beyond the ridges between facets, in mm. A coarse tolerance would
+/// otherwise take it into the next wall
+const FACET_RIDGE: f64 = 0.02
+
+/// The result without slivers of the old edges that the tool left between two of its sections
+///
+/// A cut leaves them loose, and a filling leaves them as closed gaps. Fails with `TooLarge` when anything
+/// else came loose or was closed in
+fn EdgeWork.without_slivers(w: EdgeWork, result: Solid, chains: [EdgeChain]) -> Solid fails { FeatureError } {
+    let before = w.solid.shell_count()
+    let (shell, count) = result.shells()
+    if count <= 1 { return result.clone() }
+    let far: Vec<bool> = Vec.filled(count, false)
+    let slack = 4.0 * w.tolerance.chord + LEVEL
+    for t in 0..result.triangle_count() {
+        // one point away from the edges is enough to know that a shell is no sliver
+        if far[shell[t]] { continue }
+        for h in (3 * t)..(3 * t + 3) { if !w.is_beside(result.corner(h), chains, slack) { far[shell[t]] = true } }
+    }
+    let kept: u64 = 0
+    for f in far { if f { kept += 1 } }
+    if kept == 0 || kept > before { fail .TooLarge }
+    if kept == count { return result.clone() }
+    let keep = [far[i] for i in shell]
+    result.body_part(keep)
+}
+
+/// Whether a point is close to one of the edges that were worked on
+fn EdgeWork.is_beside(w: EdgeWork, p: V3, chains: [EdgeChain], slack: f64) -> bool {
+    for c in chains { for h in c.sides {
+        if edge_gap2(p, p, w.solid.corner(h), w.solid.corner(after(h))) <= slack * slack { return true }
+    } }
+    false
+}
+
 /// Whether a piece of changed material lies at one of the edges that were worked on
 fn EdgeWork.holds_edge(w: EdgeWork, piece: Solid, chains: [EdgeChain]) -> bool {
     let near_by = piece.bounds().grown(LEVEL)
@@ -588,6 +625,7 @@ fn EdgeWork.apply(w: EdgeWork) -> Solid fails { FeatureError } {
         for piece in change.bodies() { if !w.holds_edge(piece, chains) { fail .TooLarge } }
     }
     let result = if turns > 0.0 { core(try cut(w.solid, made))? } else { core(try union(w.solid, made))? }
+    let result = w.without_slivers(result, chains)?
     // a contact that is gone was taken away by the round of another edge
     let tree = result.tree(0.0)
     let stack: Vec<u64> = []
