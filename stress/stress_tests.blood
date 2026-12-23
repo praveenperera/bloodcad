@@ -42,14 +42,21 @@ test "seeds that went wrong before stay right" {
     }
 }
 
-test "a film that no try can avoid is refused and not returned" {
-    // two faces 0.000003 radians apart, whose cut leaves a piece of 0.0000002 mm
-    let c = build(.NearlyFlush, 3045861)?
-    assert (try cad.cut(c.p, c.q)) is .Err(.Tangled)
-    assert cad.union(c.p, c.q)?.shell_count() == 1
-    // a corner in which blocks meet from all sides, where each way to move it leaves a film
-    let d = build(.Corner, 7000439)?
-    assert [(try cad.union(d.p, d.q)) is .Err(.Tangled), (try cad.cut(d.p, d.q)) is .Err(.Tangled), (try cad.intersect(d.p, d.q)) is .Err(.Tangled)] == [false, true, false]
+/// Seeds that need another nudge than the first one, and then fit a file
+const NUDGED: [(Family, u64); 7] = [
+    // a border between two flush faces got lost when the plane that they share was filled again
+    (.Corner, 8002190), (.NearlyFlush, 1036551),
+    // each way to move the first solid by a narrow hair left a film
+    (.NearlyFlush, 3045861), (.Corner, 7000439), (.Corner, 9003124),
+    // a wall and a gap of about 0.00001 mm that no file could hold
+    (.NearlyFlush, 8014651), (.NearlyFlush, 8012733),
+]
+
+test "another nudge gives a result where the first leaves a film or loses a border" {
+    for f in NUDGED {
+        let v = judge(build(f.0, f.1)?, f.1)
+        assert v.faults.len() == 0 && v.refused == 0 && v.too_thin == 0 && v.misnamed == 0 && v.samples >= 40
+    }
 }
 
 test "every family of hostile shapes gives sound results" {

@@ -28,33 +28,79 @@ fn file_facet(at: [V3; 3]) -> Facet { facet_of(at, SPECK.max(grain(at))) }
 /// do is a fold only if its surface lies on itself somewhere. A face that consists of nothing but needles
 /// is missed
 fn folded_at(facets: [Facet], pair: [u64]) -> Option<V3> {
+    let own = Vec.from_fn<u64>(facets.len()) { t => t }
+    let fresh: Vec<bool> = Vec.filled(own.len(), true)
+    folded_among(facets, own, fresh, pair)
+}
+
+/// Whether a file cannot hold the solid at some triangle marked in `changed`. The others are not compared with each other
+fn Solid.is_thin_near(s: Solid, changed: [bool]) -> bool {
+    let room = Bounds.none()
+    for t in 0..changed.len() { if changed[t] { for p in s.triangle(t) { room = room.with(p) } } }
+    if !(room.low.x <= room.high.x) { return false }
+    // a file holds steps of up to `grain` at the farthest corner
+    let deep = SPECK.max(grain([room.low, room.high, ORIGIN]))
+    let own = s.triangles_in(room.grown(2.0 * deep))
+    let facets = [file_facet(s.triangle(t)) for t in own]
+    let fresh = [changed[t] for t in own]
+    let found = folded_among(facets, own, fresh, s.pair)
+    found.is_some()
+}
+
+/// Where a number stands in a row that goes up
+fn place_among(row: [u64], number: u64) -> Option<u64> {
+    if number < row.len() && row[number] == number { return .Some(number) }
+    let (low, high) = (0u64, row.len())
+    while low < high {
+        let middle = (low + high) / 2
+        if row[middle] < number { low = middle + 1 } else { high = middle }
+    }
+    if low < row.len() && row[low] == number { .Some(low) } else { .None }
+}
+
+/// The search among the triangles `own` of a surface, in order. Of two triangles at least one has to have a mark in `fresh`
+fn folded_among(facets: [Facet], own: [u64], fresh: [bool], pair: [u64]) -> Option<V3> {
     let is_needle = [f.height <= 1.5 * f.deep for f in facets]
-    let (shell, count) = shells_of(pair)
-    let has_turned: Vec<bool> = Vec.filled(count, false)
-    for h in 0..pair.len() {
-        let (t, u) = (h / 3, pair[h] / 3)
-        let (a, b) = (facets[t], facets[u])
-        if h > pair[h] || !are_folded(a.at, b.at, a.deep.max(b.deep)) { continue }
-        let far = a.at[(h + 2) % 3]
-        // the same three corners twice cover nothing, needle or not
-        let is_double = b.at[(pair[h] + 2) % 3].minus(far).len() == 0.0
-        if is_double || !is_needle[t] && !is_needle[u] { return .Some(a.at[h % 3].plus(a.at[(h + 1) % 3]).times(0.5)) }
-        has_turned[shell[t]] = true
+    let turned: Vec<u64> = []
+    for t in 0..own.len() {
+        for h in (3 * own[t])..(3 * own[t] + 3) {
+            if h > pair[h] { continue }
+            let .Some(u) = place_among(own, pair[h] / 3) else { continue }
+            if !fresh[t] && !fresh[u] { continue }
+            let (a, b) = (facets[t], facets[u])
+            if !are_folded(a.at, b.at, a.deep.max(b.deep)) { continue }
+            let far = a.at[(h + 2) % 3]
+            // the same three corners twice cover nothing, needle or not
+            let is_double = b.at[(pair[h] + 2) % 3].minus(far).len() == 0.0
+            if is_double || !is_needle[t] && !is_needle[u] { return .Some(a.at[h % 3].plus(a.at[(h + 1) % 3]).times(0.5)) }
+            turned.push(own[t])
+        }
     }
     let sides = Sides.of(facets)
     let found: Vec<u64> = []
-    let (flat, close): (Vec<Patch>, Vec<Patch>) = (Vec.filled(count, Patch.none()), Vec.filled(count, Patch.none()))
+    // most surfaces come close to themselves nowhere, and then nobody has to know which triangles hang together
+    let shell: Vec<u64> = []
+    let (has_turned, flat, close): (Vec<bool>, Vec<Patch>, Vec<Patch>) = ([], [], [])
     for t in 0..facets.len() {
-        let own = shell[t]
         sides.collect_opposite(facets[t], mut found)
         for u in found {
-            if u <= t || shell[u] != own || facets[t].normal.dot(facets[u].normal) > OPPOSITE { continue }
+            if u <= t || !fresh[t] && !fresh[u] || facets[t].normal.dot(facets[u].normal) > OPPOSITE { continue }
             let (a, b) = (facets[t], facets[u])
             let limit = a.deep.max(b.deep)
             let .Some(patch) = a.patch_on(b, limit) else { continue }
-            close[own] = close[own].join(patch)
-            if !is_needle[t] && !is_needle[u] && are_folded(a.at, b.at, limit) { flat[own] = flat[own].join(patch) }
-            if flat[own].width() > PLACE || has_turned[own] && close[own].width() > PLACE { return .Some(patch.box.center()) }
+            if shell.is_empty() {
+                let (all, count) = shells_of(pair)
+                shell = [all[x] for x in own]
+                has_turned = Vec.filled(count, false)
+                for x in turned { has_turned[all[x]] = true }
+                flat = Vec.filled(count, Patch.none())
+                close = Vec.filled(count, Patch.none())
+            }
+            let k = shell[t]
+            if shell[u] != k { continue }
+            close[k] = close[k].join(patch)
+            if !is_needle[t] && !is_needle[u] && are_folded(a.at, b.at, limit) { flat[k] = flat[k].join(patch) }
+            if flat[k].width() > PLACE || has_turned[k] && close[k].width() > PLACE { return .Some(patch.box.center()) }
         }
     }
     .None

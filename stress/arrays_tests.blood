@@ -9,13 +9,14 @@ test "faces that lie on faces of earlier steps leave no skin behind" {
             cases += 1
         }
     }
-    // these four had a corner that moved with the hair, or was merged into the wrong neighbor
-    for f in [(Array.Bosses, 480u64), (.Bosses, 1788), (.Blocks, 1924), (.Bosses, 962)] {
+    // the first four had a corner that moved with the hair, or was merged into the wrong neighbor. The other two have
+    // a block that touches the part along an edge, and were refused
+    for f in [(Array.Bosses, 480u64), (.Bosses, 1788), (.Blocks, 1924), (.Bosses, 962), (.Blocks, 25480), (.Blocks, 25668)] {
         let v = array_judge(f.0, f.1)
         assert v.faults.len() == 0 && !v.refused && v.moved < 1e-7
         cases += 1
     }
-    assert cases == 164
+    assert cases == 166
 }
 
 test "the measure of a plan is that of its cells" {

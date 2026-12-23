@@ -104,17 +104,17 @@ fn Expansion3.triple(a: Expansion3, b: Expansion3, c: Expansion3) -> Expansion {
     x.plus(y).plus(z)
 }
 
-/// A corner of one of two solids. Ties are settled as if the first solid had moved by an imagined
+/// A corner of one of two solids. Ties are settled as if the solid that `moves` had gone an imagined
 /// distance: a tiny step along `push`, and a step along `ASIDE` that is far tinier still
 ///
 /// Every question about corners is the sign of a polynomial in the tiny step. Its terms are looked at
 /// in order of size until one is not zero, so all answers fit one and the same moved solid
-@derive(Copy) struct Nudged { at: V3, push: V3, first: bool }
+@derive(Copy) struct Nudged { at: V3, push: V3, moves: bool }
 
 /// A direction that no edge of a model has by intent
 const ASIDE: V3 = V3 { x: 0.537_691_2, y: 0.261_847_3, z: 0.801_463_9 }
 
-fn Nudged.aside(s: Nudged) -> V3 { if s.first { ASIDE } else { ORIGIN } }
+fn Nudged.aside(s: Nudged) -> V3 { if s.moves { ASIDE } else { ORIGIN } }
 
 /// The way from `b` to `a`: as it is, how it changes with the tiny step, and with the tinier one
 struct Arm { at: Expansion3, push: Expansion3, aside: Expansion3 }

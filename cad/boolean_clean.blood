@@ -8,7 +8,7 @@ namespace cad
 /// Whether a repair applies depends on the triangles around the corners of a triangle and of its neighbors. So
 /// where none of them changed since the last look, the answer is the same. `awake` marks the triangles that need another
 /// look, and `changed` those that are new or were changed themselves. Both stay empty when nobody asks. `witness` is
-/// the side that ended the last long walk of `is_corner_beside`
+/// the side that ended the last long walk of `is_corner_beside`. `smudged` tells that a flat face lost the border to another
 struct Workshop {
     points: Vec<V3>
     corners: Vec<u64>
@@ -18,13 +18,14 @@ struct Workshop {
     awake: Vec<bool>
     changed: Vec<bool>
     witness: u64
+    smudged: bool
     speck: f64
     level: f64
 }
 
 /// A solid after cleaning. `changed` marks the triangles that may be new, and `at_rest` tells that cleaning again would
-/// change nothing
-struct Cleaned { solid: Solid, changed: Vec<bool>, at_rest: bool }
+/// change nothing. `smudged` tells that some triangle covers places of two faces and can name only one
+struct Cleaned { solid: Solid, changed: Vec<bool>, at_rest: bool, smudged: bool }
 
 /// Removes specks, flat slivers and points that lie inside a flat face or along a straight edge
 ///
@@ -39,7 +40,7 @@ fn Solid.cleaned(s: Solid, speck: f64) -> Option<Solid> {
 fn Solid.cleaned_near(s: Solid, fresh: [bool], speck: f64) -> Option<Cleaned> {
     let w = Workshop {
         points: s.points.clone(), corners: s.corners.clone(), pair: s.pair.clone(),
-        face: s.faces.of.clone(), gone: Vec.filled(s.triangle_count(), false), awake: fresh.to_vec(), changed: fresh.to_vec(), witness: 0,
+        face: s.faces.of.clone(), gone: Vec.filled(s.triangle_count(), false), awake: fresh.to_vec(), changed: fresh.to_vec(), witness: 0, smudged: false,
         speck, level: LEVEL.min(speck / 20.0),
     }
     if fresh.any({ f => !f }) {
@@ -463,14 +464,14 @@ fn Workshop.finish(w: Workshop, faces: Faces, at_rest: bool) -> Option<Cleaned> 
     if s.corners.len() == 0 { return .None }
     let (shell, count) = s.shells()
     let thin = s.thin_shells(shell, count, w.speck)
-    if !thin.contains(true) { return .Some(Cleaned { solid: s, changed, at_rest }) }
+    if !thin.contains(true) { return .Some(Cleaned { solid: s, changed, at_rest, smudged: w.smudged }) }
     let rest = Workshop {
         points: s.points.clone(), corners: s.corners.clone(), pair: s.pair.clone(),
-        face: s.faces.of.clone(), gone: [thin[i] for i in shell], awake: [], changed: [], witness: 0, speck: w.speck, level: w.level,
+        face: s.faces.of.clone(), gone: [thin[i] for i in shell], awake: [], changed: [], witness: 0, smudged: false, speck: w.speck, level: w.level,
     }
     let kept = rest.packed(faces)
     if kept.corners.len() == 0 { return .None }
-    .Some(Cleaned { solid: kept, changed: [changed[t] for t in 0..shell.len() if !thin[shell[t]]], at_rest })
+    .Some(Cleaned { solid: kept, changed: [changed[t] for t in 0..shell.len() if !thin[shell[t]]], at_rest, smudged: w.smudged })
 }
 
 /// Which surfaces are thinner than a speck all over

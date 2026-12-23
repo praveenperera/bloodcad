@@ -210,6 +210,6 @@ test "a film far from a corner that needs another try is not returned" {
     let open = intersect(below, above)?
     let corners = intersect(p, q)?
     let all = intersect(union(p, below)?, union(q, above)?)?
-    // six blocks, and a slice of 1 mm² where the second corner reaches 0.0000017 mm too far down
-    assert near(corners.area(), 34.0, 1e-3) && near(all.area(), open.area() + corners.area(), 1e-3)
+    // six blocks. The second corner reaches 0.0000017 mm too far down, and no slit of 1 mm² stays there
+    assert near(corners.area(), 32.0, 1e-3) && near(all.area(), open.area() + corners.area(), 1e-3)
 }

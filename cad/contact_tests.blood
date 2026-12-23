@@ -33,8 +33,9 @@ test "a gap wider than rounding stays, and can be asked for" {
         for gap in [2e-6f64, 1e-5, 1e-4, 0.1] {
             let m = near_miss(gap, place)?
             assert union(m.base, m.post)?.shell_count() == 2
-            // the floor that the tool leaves. A floor thinner than a speck still separates two rooms
-            assert cut(m.base, m.tool)?.euler() == 2
+            // the tool leaves a floor, unless that is thinner than a speck. No file can hold one, so it goes away
+            let open = cut(m.base, m.tool)?
+            assert open.euler() == (if gap < 1e-4 { 0 } else { 2 }) && sound(open) && (try open.to_stl()) is .Ok(_)
             let .Apart { gap: found } = fit(m.base, m.post) else { assert false; return }
             assert near(found, gap, 1e-9)
         }
