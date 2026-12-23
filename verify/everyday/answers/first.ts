@@ -1,7 +1,7 @@
 // a hook, two boxes and an adapter
-import { block, cone, cut, flip, join, lathe, prism, prismX, prismY, rod, slide, type Shape } from "../../ladder/models/kit.ts";
+import { block, cone, cut, flip, join, lathe, prism, prismX, prismY, ridge, rod, slide, spin, type Shape } from "../../ladder/models/kit.ts";
 import { rounded } from "../shapes.ts";
-import { answer } from "./answer.ts";
+import { answer, type Made } from "./answer.ts";
 
 const hook = answer<"tight" | "flat" | "thin" | "upright" | "broken", "grips">({
   request: "headphone-hook",
@@ -23,9 +23,23 @@ const hook = answer<"tight" | "flat" | "thin" | "upright" | "broken", "grips">({
   },
 });
 
-const batteries = answer<"tight" | "loose" | "thin" | "deep" | "crowded", "plug">({
+/** A round box with a screw lid. `rise` is how far the lid comes up in a full turn, on so many threads side by side */
+function roundBox({ rise, starts }: { rise: number; starts: number }): Made {
+  const wall = 28, bore = wall + 1.5, apart = rise / starts, spots = [[0, 0], ...Array.from({ length: 7 }, (_, i): [number, number] => [18.9 * Math.cos((2 * Math.PI * i) / 7), 18.9 * Math.sin((2 * Math.PI * i) / 7)])];
+  const threads = (radius: number, from: number, inward: boolean) => Array.from({ length: starts }, (_, i) => spin(ridge({ radius, inward, from, pitch: rise, height: 7, depth: 1.2, root: 3.2, crest: 0.8 }), (360 * i) / starts, [0, 0, 1]));
+  const box = cut(join(rod(33, 28), rod(wall, 42), ...threads(wall, 32, false)), ...spots.map(([x, y]) => rod(7.5, 60, [x, y, 2])));
+  // the threads of the lid lie halfway between those of the box
+  const cap = join(cut(rod(33, 27, [0, 0, 28.2]), rod(bore, 25.2, [0, 0, 28])), ...threads(bore, 32 + apart / 2, true));
+  return {
+    pieces: { box, lid: slide(spin(cap, 180, [1, 0, 0]), 0, 0, 55.2) },
+    places: ["box:", ...spots.map(([x, y], i) => `battery ${i + 1}: move ${x.toFixed(4)} ${y.toFixed(4)} 2, out move 0 0 70`), `lid: turn x 180, move 0 0 55.2, out turn z ${(360 * 16) / rise} rise 16, move 0 0 60`].join("\n"),
+  };
+}
+
+const batteries = answer<"tight" | "loose" | "thin" | "deep" | "crowded" | "steep", "plug" | "screwed">({
   request: "battery-box",
   make: (flaw) => {
+    if (flaw === "screwed" || flaw === "steep") return roundBox(flaw === "steep" ? { rise: 48, starts: 6 } : { rise: 8, starts: 2 });
     const hole = flaw === "tight" ? 14.4 : flaw === "crowded" ? 14.8 : 15, apart = flaw === "crowded" ? 14.2 : 16.2, high = 54.2, spots = [-1, 1].flatMap((y) => [-1.5, -0.5, 0.5, 1.5].map((x): [number, number] => [x * apart, (y * apart) / 2]));
     const [x, y, step] = [36, 19.5, 1.8], room = flaw === "loose" ? 0.6 : flaw === "plug" ? 0.1 : 0.2, wall = flaw === "thin" ? 0.5 : step;
     // the catch is a ridge along both long sides, and the lid has a groove for it
@@ -41,11 +55,12 @@ const batteries = answer<"tight" | "loose" | "thin" | "deep" | "crowded", "plug"
       places: ["box:", ...spots.map(([a, b], i) => `battery ${i + 1}: move ${a} ${b} 1.6, out move 0 0 70`), `lid: turn y 180, move 0 0 ${top}, out move 0 0 10`].join("\n"),
     };
   },
-  shapes: { plug: "the lid has no catch, but it is tight enough to hold by friction" },
+  shapes: { plug: "the lid has no catch, but it is tight enough to hold by friction", screwed: "it is round, and its lid has two threads that rise 8 mm in a turn" },
   flaws: {
     tight: { what: "the holes are as wide as an average battery", caughtBy: ["fit: battery *", "way: battery *"] },
     loose: { what: "the lid has no catch and much room, so it falls off", caughtBy: ["shut: the lid stays shut"] },
     crowded: { what: "the holes run into each other, so that large batteries do not fit side by side", caughtBy: ["fit: nothing in the same place"] },
+    steep: { what: "the thread of the lid rises 48 mm in a turn, so steep that the lid runs off by itself", caughtBy: ["shut: the lid stays shut"] },
     thin: { what: "the lid has a rim of 0.5 mm", caughtBy: ["print: walls of lid", "shut: the lid stays shut"] },
     deep: { what: "the lid is 8 mm too high, so the batteries jump out of place", caughtBy: ["held: keeps every battery*"] },
   },

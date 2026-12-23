@@ -45,7 +45,9 @@ These lines are not trusted. They only say where to look, and what counts is mea
 - **The way out.** The largest one goes along its way and then on for 300 mm, and must not touch anything. What lies below it in the file
   counts as gone only if it comes off itself, and a piece that stays has to get to its place on some straight way
 - **Lids and hinges.** A lid has to come off or swing open the same way, may snap over a small ridge, and has to stay shut by itself.
-  Friction counts if at least 10 mm² of it rub with 0.12 mm of room or less when it starts to open
+  Friction counts if at least 10 mm² of it rub with 0.12 mm of room or less when it starts to open.
+  A thread holds by itself if its slope, where lid and box rest on each other, is below a friction of 0.15. On a lid 60 mm wide that is
+  up to about 28 mm in a turn
 - **Strength.** Straight cuts between the load and the place where the part is held must be thick enough for it. Cuts between layers
   count half
 - **Screws and cables.** A screw has to reach 20 mm into the wall, and a screwdriver has to reach its head. The smallest head has
@@ -66,6 +68,7 @@ air, walls too thin and others. Some requests have a second good answer with qui
 
 - Nothing was printed. How well a snap holds, how much it takes to press something in, and how smoothly a thread or a hinge turns is
   not measured. Whatever overlaps by up to about 1 mm counts as something that snaps, be it a catch or the pin of a hinge
+- Whether a screw lid works itself loose when it is shaken for hours. A thread either holds or runs off
 - Whether something is watertight. Only the pipes are looked at, and there only holes of more than 4 mm count
 - Strength is a rough sum with solid cuts. It knows no notches, no tired plastic, no heat and no thin walls that buckle
 - A thing is loose or it is stuck. Nothing bends, so a cable is a straight stick

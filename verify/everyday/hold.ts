@@ -170,8 +170,24 @@ const ROLLING = 0.03;
 /** How far it goes at a time, in mm. A hinge only turns in steps that are smaller than the play of its pin */
 const STEPS = [1.5, 0.4, 0.12];
 
-/** Where a small move ends, how much deeper that is, and how far it went */
-type Hop = { move: Move; gain: number; cost: number; drag: number };
+/** Where a small move ends, how much deeper that is, how far it went, and what it has to sink for that */
+type Hop = { move: Move; gain: number; cost: number; toll: number };
+
+/**
+ * How far the places that a body rests on slide along with a small move, on average. Something that turns on the spot rubs there and
+ * not at its rim, so a thread holds a lid by its slope at its own radius
+ */
+function slipOf(body: Body, at: Move, still: Still, way: Vec, move: Move): number | undefined {
+  const turned = [...at.slice(0, 3), [0, 0, 0]] as unknown as Move;
+  const below = [...surfacePoints(body.triangles, 4000)].map(({ point, out }) => ({ p: place(at, point), out: place(turned, out) })).filter(({ out }) => dot(out, way) > 0.1);
+  // an edge or a corner has no surface right at the place where it rests, so then it looks around it
+  for (const near of [0.06, 0.15, 0.4, 1]) {
+    const rests = below.filter(({ p, out }) => { const there = add(p, scale(out, near)); return still.some(({ tree }) => tree.depth(there) > 0); });
+    if (rests.length < 3) continue;
+    return rests.reduce((sum, { p }) => { const by = sub(place(move, p), p); return sum + length(sub(by, scale(way, dot(by, way)))); }, 0) / rests.length;
+  }
+  return undefined;
+}
 
 /**
  * How far a body moves until it lies still, or `most` if it goes on. `down` is the way of its weight. `opens` is how a lid is said to
@@ -195,43 +211,50 @@ export function driftOf(body: Body, at: Move, still: Still, down: Vec, most: num
   // shaking lifts as far as there is room above
   const roomAbove = () => [HOP, HOP / 4].find((h) => free(then(now, shift(...scale(way, -h))))) ?? 0;
   let up = roomAbove();
-  /** Lifts a body a little, moves it once or more often and lets it fall. Tells how much deeper it lies then */
-  const hop = (move: (lifted: Move) => Move, cost: number, drag: number, times = 1): Hop | undefined => {
+  /** Lifts a body a little, moves it once or more often and lets it fall. Tells how much deeper it lies then, if that is worth its `toll` */
+  const hop = (move: (lifted: Move) => Move, cost: number, toll: number | (() => number), times = 1): Hop | undefined => {
     let there = then(now, shift(...scale(way, -up)));
     // every stop on the way has to be free, or it would jump through walls
     for (let i = 0; i < times; i++) { there = move(there); if (!free(there)) return undefined; }
     const deep = fall(there, up + 4), landed = then(there, shift(...scale(way, deep)));
     const gain = dot(way, sub(middle(landed), middle(now))), across = length(sub(middle(landed), middle(now)));
-    return gain > Math.max(0.004, drag * Math.max(cost, across)) ? { move: landed, gain, cost, drag } : undefined;
+    if (gain <= 0.004) return undefined;
+    // what slides also pays for the way of its middle, and what rolls does so at its lower price
+    const least = typeof toll === "number" ? toll : toll(), whole = Math.max(times * least, (least / cost) * across);
+    return gain > whole ? { move: landed, gain, cost, toll: least } : undefined;
   };
-  let last: { by: Move; cost: number; drag: number } | undefined;
+  /** What a turn on the spot costs, which slides on whatever the body rests on */
+  const rubs = (move: Move, size: number) => () => FRICTION * (slipOf(body, now, still, way, move) ?? size);
+  let last: { by: Move; cost: number; toll: number } | undefined;
   for (let turns = 0; turns < 150; turns++) {
     const far = length(sub(middle(now), start));
     if (far >= most) return { far: most, move: now };
     let best: Hop | undefined;
     // what went well goes on, and further each time. A step of a lid on its hinge is a turn around the hinge, so this swings it on
     if (last) {
-      const { by, cost, drag } = last, times = Math.min(12, Math.max(1, Math.round(1.5 / cost))) * 2;
-      const next = hop((m) => then(m, by), times * cost, drag, times) ?? hop((m) => then(m, by), cost, drag);
+      const { by, cost, toll } = last, times = Math.min(12, Math.max(1, Math.round(1.5 / cost))) * 2;
+      const next = hop((m) => then(m, by), cost, toll, times) ?? hop((m) => then(m, by), cost, toll);
       if (next) { now = next.move; up = roomAbove(); continue; }
     }
     const offer = (next: Hop | undefined) => { if (next && (!best || next.gain > best.gain)) best = next; };
     for (const size of STEPS) {
-      if (opens && opens.length > 0) offer(hop((m) => then(m, opens.at(Math.min(1, size / opens.length))), size, opens.degrees && !opens.rise ? ROLLING : FRICTION));
+      if (opens && opens.length > 0) { const by = opens.at(Math.min(1, size / opens.length)); offer(hop((m) => then(m, by), size, opens.degrees && opens.rise ? rubs(by, size) : (opens.degrees ? ROLLING : FRICTION) * size)); }
       for (let k = 0; k < 12; k++) {
         const a = (k * Math.PI) / 6, by = add(scale(side, size * Math.cos(a)), scale(other, size * Math.sin(a)));
-        offer(hop((m) => then(m, shift(...by)), size, FRICTION));
+        offer(hop((m) => then(m, shift(...by)), size, FRICTION * size));
       }
       // it turns around its middle, and tips around its foot when it stands with its back to a wall
       const degrees = ((size / body.reach) * 180) / Math.PI, about = middle(now), foot = add(about, scale(way, lowest(now)));
-      for (let k = 0; k < 18; k++) {
-        const a = (k * Math.PI) / 4, axis = k < 16 ? add(scale(side, Math.cos(a)), scale(other, Math.sin(a))) : way;
-        offer(hop((m) => then(m, turn(axis, k === 17 ? -degrees : degrees, k < 8 || k > 15 ? about : foot)), size, ROLLING));
+      for (let k = 0; k < 16; k++) {
+        const a = (k * Math.PI) / 4, axis = add(scale(side, Math.cos(a)), scale(other, Math.sin(a)));
+        offer(hop((m) => then(m, turn(axis, degrees, k < 8 ? about : foot)), size, ROLLING * size));
       }
+      // and it turns on the spot, as a lid does that runs down its thread
+      for (const by of [turn(way, degrees, about), turn(way, -degrees, about)]) offer(hop((m) => then(m, by), size, rubs(by, size)));
       if (best) break;
     }
     if (!best) { if (!last) break; last = undefined; continue; }
-    last = { by: then(undo(now), best.move), cost: best.cost, drag: best.drag };
+    last = { by: then(undo(now), best.move), cost: best.cost, toll: best.toll };
     now = best.move;
     up = roomAbove();
   }
