@@ -86,4 +86,13 @@ test "a pair of gears with the gap that its thinning gives" {
     // the gap along the pitch circle times the cosine of the pressure angle. Facets only widen it
     let wider = cad.closest_points(small, large).distance - 0.2 * cad.sin_cos_degrees(20.0).1
     assert wider > 0.0 && wider < 0.01
+
+    // teeth that lean by 30 degrees come closer by the cosine of that too
+    let spec = cad.GearSpec { teeth: 18, module_size: 2.0, flank_thinning: 0.1, lean: .Helical { degrees: 30.0, hand: .Right } }
+    let first = cad.external_gear(spec, 8.0)?
+    let second = cad.external_gear(cad.GearSpec { teeth: 30, lean: .Helical { degrees: 30.0, hand: .Left }, ..spec }, 8.0)?
+    let place = cad.mesh_gears(first.geometry, second.geometry, 8.0)?.place
+    let closest = cad.closest_points(first.solid, second.solid.moved(place.map())?).distance
+    let leaning = closest - 0.2 * cad.sin_cos_degrees(20.0).1 * cad.sin_cos_degrees(30.0).1
+    assert leaning > 0.0 && leaning < 0.01
 }

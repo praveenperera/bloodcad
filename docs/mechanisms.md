@@ -108,7 +108,8 @@ fn gear_pair() -> (cad.Solid, cad.Solid) fails { cad.GearError, cad.ShapeError }
 - `flank_thinning` comes off each flank. The gap on each side of a tooth is the
   thinning of both gears together, along the pitch circle. For a train, `backlash` is that gap
 - The shortest distance between the teeth is that gap times the cosine of the pressure angle:
-  0.188 mm for a gap of 0.2 mm at 20 degrees. Facets widen it by up to 0.01 mm. `clearance` and
+  0.188 mm for a gap of 0.2 mm at 20 degrees. With teeth that lean, multiply by the cosine of
+  the lean too: 0.163 mm at 30 degrees. Facets widen it by up to 0.01 mm. `clearance` and
   `check_clearance` measure this distance, so ask them for less than the gap
 - `GearSpec.clearance` is something else: how much deeper the root is than the tip of the
   other gear reaches, in modules. 0.25 at module 2 is 0.5 mm
