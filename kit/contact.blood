@@ -110,7 +110,7 @@ fn Design.check_overlaps(d: Design, mut checks: Vec<Check>) fails { cad.ShapeErr
 fn Design.pressed(d: Design, i: u64, j: u64) -> Option<Clearance> {
     let (a, b) = (d.pieces[i].id.clone(), d.pieces[j].id.clone())
     for c in d.clearances {
-        if c.is_pressed() && (c.first == a && c.second == b || c.first == b && c.second == a) { return .Some(c.clone()) }
+        if c.is_pressed() && c.is_between(a, b) { return .Some(c.clone()) }
     }
     .None
 }
@@ -162,15 +162,22 @@ fn holds_ball(s: cad.NearSurface, at: cad.V3, inward: cad.V3, radius: f64) -> bo
     s.distance_to(at.plus(inward.times(radius))) >= radius * (1.0 - 1e-9) - 1e-9
 }
 
+/// What a check calls a part or a body, and its solid
+fn Design.named(d: Design, n: PartName) -> (str, cad.Solid) {
+    for p in d.pieces { if p.id == n.id && n.body.is_none() { return (p.id.clone(), p.placed.clone()) } }
+    let found = d.bodies_named(n)
+    (found[0].label.clone(), found[0].solid.clone())
+}
+
 /// Measures a gap that the model asked for
 fn Design.measure(d: Design, c: Clearance) -> Check fails { cad.ShapeError } {
-    let sides = [p.placed.clone() for p in d.pieces if p.id == c.first]
-    let others = [p.placed.moved(cad.Affine.shift(c.pull))? for p in d.pieces if p.id == c.second]
-    let names: Vec<str> = [c.first.clone(), c.second.clone()]
+    let (first, side) = d.named(c.first)
+    let (second, other) = d.named(c.second)
+    let names: Vec<str> = [first, second]
     let (low, high) = (tidy(c.gap - c.within), tidy(c.gap + c.within))
     let pulled = if c.pull.len() > 0.0 { ", with the second part moved by (${plain(c.pull.x)}, ${plain(c.pull.y)}, ${plain(c.pull.z)})" } else { "" }
     let wanted = c.told()
-    let m = meeting(sides[0], others[0])?
+    let m = meeting(side, other.moved(cad.Affine.shift(c.pull))?)?
     let gap = match m {
         .Apart(gap) => tidy(gap)
         .Shares { space, .. } => {

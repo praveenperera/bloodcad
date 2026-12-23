@@ -93,3 +93,20 @@ test "a pressed pin holds its block, and says what to name" {
         assert lines.len() == 3 && lines[1].starts_with("  ok   play block: 0 mm (must be at most 0) towards +z") && lines[2].starts_with("  ok   play block: 0 mm (must be at most 0) towards -z")
     }
 }
+
+test "the gap between two bodies of one part is measured, and stays a gap" {
+    provide { std.tasks.PoolTasks } {
+        let (design, hinge) = printed_hinge(false)?
+        let (left, right) = (hinge.body_at(cad.v3(-20.0, 0.0, 2.0)), hinge.body_at(cad.v3(20.0, 0.0, 2.0)))
+        design.clearance(left, right, .Gap(0.3))?
+        design.clearance(left, right, .Gap(0.4))?
+        let lines = lines_of(checks_of(design)?, .Clearance)
+        let of = "clearance hinge body 1 around (-12, 0, 6), hinge body 2 around (12, 0, 6): "
+        assert lines.len() == 2 && lines[0].starts_with("  ok   ${of}0.") && lines[0].contains(" mm (must be 0.28 to 0.32)")
+        assert lines[1].starts_with("  FAIL ${of}0.") && lines[1].contains(" mm (must be 0.38 to 0.42)")
+        assert refusal_of(try design.clearance(hinge, right, .Gap(0.3))).contains("two bodies of a part, which `body_at` names")
+        assert refusal_of(try design.clearance(right, hinge.body_at(cad.v3(25.0, 0.0, 2.0)), .Gap(0.3))).contains("both points are in the same body")
+        assert refusal_of(try design.clearance(left, hinge.body_at(cad.v3(0.0, 0.0, 100.0)), .Gap(0.3))).contains("0 bodies of hinge have the point (0, 0, 100)")
+        assert refusal_of(try design.clearance(left, right, .Press)).contains("a press fit is between whole parts")
+    }
+}

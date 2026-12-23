@@ -55,6 +55,13 @@ fn loose_bodies(pieces: [Piece]) -> Vec<Mover> {
     out
 }
 
+/// The bodies that a name stands for, one unless it is a whole part
+fn Design.bodies_named(d: Design, n: PartName) -> Vec<Mover> {
+    let own = [p.clone() for p in d.pieces if p.id == n.id]
+    let all = loose_bodies(own)
+    [b.clone() for b in all if b.is_named(n)]
+}
+
 /// The bodies with their moves. What the model says of a whole part counts for all its bodies, unless it names one of them
 fn movers_of(pieces: [Piece], m: Movement) -> Vec<Mover> {
     let out = loose_bodies(pieces)
@@ -107,7 +114,7 @@ fn is_pair(list: [(PartName, PartName)], a: Mover, b: Mover) -> bool {
 fn Design.is_pressed(d: Design, a: Mover, b: Mover) -> bool {
     d.clearances.any { c =>
         // parts with a gap of 0 may only lie on each other
-        if !(c.fit == .Press || c.gap < 0.0) || !(c.first == a.id && c.second == b.id || c.first == b.id && c.second == a.id) { false }
+        if !(c.fit == .Press || c.gap < 0.0) || !c.is_between(a.id, b.id) { false }
         else if cad.fit(a.solid, b.solid) is .Apart(gap) { gap <= c.gap + c.within } else { true }
     }
 }
@@ -120,7 +127,7 @@ fn Design.ties(d: Design, m: Movement, all: [Mover]) -> Vec<Tie> {
             else if d.is_pressed(a, b) { .Joined } else { .Never }
         let deep = TOUCHING_DEPTH
         // a press fit that slips overlaps by as much as the model says
-        for c in d.clearances { if c.first == a.id && c.second == b.id || c.first == b.id && c.second == a.id { deep = deep.max(c.within - c.gap) } }
+        for c in d.clearances { if c.is_between(a.id, b.id) { deep = deep.max(c.within - c.gap) } }
         out.push(Tie { first: i, second: j, contact, deep })
     } }
     out

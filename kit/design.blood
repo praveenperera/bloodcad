@@ -80,8 +80,10 @@ struct Piece {
 /// A wanted gap between two parts of the finished object
 ///
 /// Below zero, the parts are pressed together and overlap by that much
-struct Clearance { first: str, second: str, gap: f64, within: f64, pull: cad.V3, fit: Fit, allowance: f64 }
+struct Clearance { first: PartName, second: PartName, gap: f64, within: f64, pull: cad.V3, fit: Fit, allowance: f64 }
 
+/// Whether it is about these two parts, whole or a body of each
+fn Clearance.is_between(c: Clearance, a: str, b: str) -> bool { c.first.id == a && c.second.id == b || c.first.id == b && c.second.id == a }
 fn Clearance.is_pressed(c: Clearance) -> bool { c.gap <= 0.0 || c.fit == .Press }
 
 /// Named parts, and how they fit
@@ -140,16 +142,21 @@ fn Design.has(d: Design, id: str) -> bool { d.pieces.any { p => p.id == id } }
 /// Asks for a gap between two parts of the finished object, measured as the shortest distance
 ///
 /// The gap is that of the printer for a class such as `.Sliding`, or a number as in `.Gap(0.2)`. Parts with the
-/// class `.Press` or a gap below zero may overlap by that much, but nowhere deeper
+/// class `.Press` or a gap below zero may overlap by that much, but nowhere deeper. To measure between two bodies of one part
+/// that prints in place, name both with `PartName.body_at`
 pub fn Design.clearance(mut d: Design, first: PartName, second: PartName, fit: Fit, options: ClearanceOptions = ClearanceOptions {})
 fails { Error } {
     let gap = d.printer.gap(fit)
-    let names = "${first.id}, ${second.id}"
-    if first.id == second.id || !d.has(first.id) || !d.has(second.id) { fail problem(.BadModel, names, "a clearance is between two different parts of one design") }
-    if first.body.is_some() || second.body.is_some() { fail problem(.BadModel, names, "a clearance is between whole parts, not between bodies of them. A movement can ask for a gap between bodies") }
+    let names = "${first.told()}, ${second.told()}"
+    if !d.has(first.id) || !d.has(second.id) || first.id == second.id && (first.body.is_none() || second.body.is_none()) {
+        fail problem(.BadModel, names, "a clearance is between two different parts of one design, or two bodies of a part, which `body_at` names")
+    }
+    for n in [first.clone(), second.clone()] { if d.misnamed(n) is .Some(why) { fail problem(.BadModel, names, why) } }
+    if first.id == second.id && d.bodies_named(first).any({ b => b.is_named(second) }) { fail problem(.BadModel, names, "both points are in the same body") }
     if !(gap.abs() <= cad.REACH && options.within >= 0.0 && options.pull.in_reach()) { fail problem(.BadModel, names, "its clearance has a number that is out of reach") }
     let allowance = if options.hole { d.printer.hole(0.0) / 2.0 } else { 0.0 }
-    let c = Clearance { first: first.id.clone(), second: second.id.clone(), gap: gap + allowance, within: options.within, pull: options.pull, fit, allowance }
+    let c = Clearance { first: first.clone(), second: second.clone(), gap: gap + allowance, within: options.within, pull: options.pull, fit, allowance }
+    if c.is_pressed() && (first.body.is_some() || second.body.is_some()) { fail problem(.BadModel, names, "a press fit is between whole parts, not between bodies of them") }
     if !c.is_pressed() && c.within >= c.gap { fail problem(.BadModel, names, "a clearance of ${plain(c.gap)} mm may only be off by less than that") }
     d.clearances.push(c)
 }

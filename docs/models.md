@@ -373,6 +373,17 @@ measured straight across the shared material from twelve places on each of its t
 face each other and close for round ones. In a corner where two pressed walls meet, the parts overlap a little deeper
 than the number says. It says nothing about the force that you need, or whether the part cracks.
 
+**Bodies of one part**, such as the leaves of a hinge that prints in one piece, have a gap too. Name each body with a point
+inside of it, where the part goes in the finished object:
+
+```blood
+let hinge = design.part("hinge", cad.union(left, right)?, .{ bodies: 2 })?
+design.clearance(hinge.body_at(cad.v3(-20.0, 0.0, 2.0)), hinge.body_at(cad.v3(20.0, 0.0, 2.0)), .Gap(0.3))?
+```
+
+This measures the gap as modeled. A [movement](#parts-that-move) takes bodies in the same way, and with `.{ gap: 0.2 }` it
+checks the gap all the way. A press fit is always between whole parts.
+
 `relief: .ByPrinter` in the options of a part makes its first layer narrower, since it spreads on the bed. The step goes
 around the outline and around every hole. The fits are measured after that, and a place that is too narrow for it is
 refused. Leave it out if your slicer does the same. The pictures leave the step out, since it is too small to see.
