@@ -16,5 +16,6 @@ echo "$hash  $work/blood.tar.gz" | sha256sum --check --quiet
 mkdir "$work/blood"
 tar -xzf "$work/blood.tar.gz" -C "$work/blood"
 [ -x "$work/blood/blood" ] || { echo "setup: the Blood archive has no blood program" >&2; exit 1; }
-mv "$work/blood" "$home"
+# another project may have installed it in the meantime, which is as good
+mv -T "$work/blood" "$home" 2>/dev/null || [ -x "$home/blood" ] || { echo "setup: cannot write $home" >&2; exit 1; }
 echo "Blood $version is in $home"

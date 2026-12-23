@@ -1,0 +1,41 @@
+# pin-hinge: a door hinge of two leaves and a pin
+
+part left, right, pin
+bodies 1
+
+part left
+tunnels 5
+bounds -36 -30 0 to 6 30 12
+volume 10318 to 10526
+hole d 4.5 at -22 +-18 from 0 to 4 through
+hole d 5.4 along y at 0 6 from -30 to -18.4, -5.8 to 5.8, 18.4 to 30 through
+solid along y at 0 10.5 from -30 to -18.4, -5.8 to 5.8, 18.4 to 30
+solid along x at +-12.1 2 from -36 to -6.5
+solid at -30 0 from 0 to 4
+overhang max 330
+
+part right
+tunnels 4
+bounds -6 -30 0 to 36 30 12
+volume 9173 to 9358
+hole d 4.5 at 22 +-18 from 0 to 4 through
+hole d 5.4 along y at 0 6 from -17.9 to -6.3, 6.3 to 17.9 through
+solid along y at 0 10.5 from -17.9 to -6.3, 6.3 to 17.9
+solid along x at 0 2, +-24.2 2 from 6.5 to 36
+solid at 30 0 from 0 to 4
+overhang max 330
+
+part pin
+bounds -4.5 -30 1.5 to 4.5 32.2 10.5
+volume 1270 to 1349
+post d 5 along y at 0 6 from -30 to 30.2
+post d 9 along y at 0 6 from 30.2 to 32.2
+
+gap left right 0.3 to 0.55
+gap pin right 0.12 to 0.25
+gap pin left 0.12 to 0.25
+free right turn -180 around y 0 6 min 0.12
+free pin slide 0 70 0 min 0.12
+stopped pin slide +-1 0 0 against right
+stopped pin slide 0 0 +-1 against right
+stopped right slide 0 +-1 0 against left

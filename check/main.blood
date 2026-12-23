@@ -4,6 +4,7 @@ const USAGE: str = "usage: check FILE.stl                               is it cl
        check A.stl B.stl LIMIT_MM [SPACING_MM]      do two surfaces agree within a limit
        check over A.stl B.stl [LIMIT_MM [SPACING_MM]]   the same, after a turn and a move that lay A over B
        check parts FOLDER                           the same for a folder with parts.json, and do parts overlap
+       check facts PART FACTS.txt                   does a part have what its request asks for, one fact per line
 The exit status is 0 when all is well, 1 when something is wrong and 2 for a wrong command line"
 
 fn fixed(x: f64, digits: u64) -> str { std.text.fmt_f64_fixed(x, digits) }
@@ -64,6 +65,7 @@ fn complain(message: str, status: u8) -> u8 needs { std.sys.Stdio } {
 
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError } {
     let args = std.os.args()
+    if args.len() > 0 && args[0] == "facts" { return provide { std.tasks.PoolTasks } { facts(args[1..args.len()])? } }
     if args.contains("--help") {
         std.sys.Stdio.write_out("$USAGE\n")?
         return 0

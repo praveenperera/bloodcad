@@ -1,0 +1,70 @@
+# step-drive: a crank whose pin turns a wheel with six slots, one sixth of a turn at a time
+
+part base, crank, wheel, cover
+bodies 1
+
+part base
+bounds -36 -50 0 to 100 50 16
+volume 57326 to 58484
+tunnels 0
+post rect 136 100 corner 8 at 32 0 from 0 to 4
+post d 8 at 0 0 from 4 to 13.6 flat
+post d 8 at 50 0 from 4 to 13 flat
+post d 9 at -29 +-43, 93 +-43 from 4 to 16
+hole d 2.9 at -29 +-43, 93 +-43 from 6 to 16 flat
+solid at 20 30 from 0 to 4
+overhang max 5
+
+part wheel
+volume 19251 to 19640
+tunnels 1
+cut z 7 area 3221 to 3286 outlines 1 holes 1
+farthest d 86.6 at 50 0 from 4.4 to 10.4
+hole d 8.4 at 50 0 from 4.4 to 10.4 through
+air along x at 27 7 from 46.8 to 53.2 times 6 around z 50 0
+air along x at 42 7 from 46.8 to 53.2 times 6 around z 50 0
+hole d 6.4 at 50 24.6 from 4.4 to 10.4 arc 160 times 6 around 50 0
+hole d 38.8 at 100 0 from 4.4 to 10.4 arc 100 times 6 around 50 0
+hole d 2.4 at 76 4.5 from 9.6 to 10.4 flat times 6 around 50 0
+hole d 2.4 at 50+26*cos(60) 26*sin(60) from 9.6 to 10.4 flat times 5 around 50 0 step 60
+hole d 2.4 at 50+26*cos(120)+4.5*sin(120) 26*sin(120)-4.5*cos(120) from 9.6 to 10.4 flat times 4 around 50 0 step 60
+hole d 2.4 at 50-21 -4.5 from 9.6 to 10.4 flat times 3 around 50 0 step 60
+hole d 2.4 at 50+21*cos(240) 21*sin(240) from 9.6 to 10.4 flat times 2 around 50 0 step 60
+hole d 2.4 at 50+21*cos(300)+4.5*sin(300) 21*sin(300)-4.5*cos(300) from 9.6 to 10.4 flat
+cut z 10 holes 22
+overhang max 5
+
+part crank
+bounds -30 -19 4.4 to 19 19 26
+volume 7961 to 8122
+tunnels 0
+post d 38 at 0 0 from 4.4 to 10.8 arc 200
+hole d 88 at -50 0 from 4.4 to 10.8 arc 20
+post d 6 at -25 0 from 4.8 to 10.8 flat
+post d 10 at -25 0 from 10.8 to 14.8 arc 170
+solid along y at -15 13 from -5 to 5
+solid at -19.5 0 from 10.8 to 14.8
+post d 14 at 0 0 from 14.8 to 20
+solid along x at 0 23 from -5 to 5
+solid along y at 0 23 from -7 to 7
+hole d 8.4 at 0 0 from 4.4 to 14 flat
+
+part cover
+bounds -36 -50 16 to 100 50 19
+volume 39153 to 39944
+tunnels 6
+post rect 136 100 corner 8 at 32 0 from 16 to 19
+hole d 3.4 at -29 +-43, 93 +-43 from 16 to 19 through
+hole d 14.8 at 0 0 from 16 to 19 through
+hole rect 11 14 at 73.5 0 from 16 to 19 through
+overhang max 5
+
+gap base crank 0.12 to 0.25
+gap base wheel 0.12 to 0.25
+gap crank wheel 0.3 to 0.45
+gap all min 0
+free crank turn 240 around 0 0 min 0.08 when crank turn -120 around 0 0
+stopped wheel turn +-5 around 50 0 against crank
+stopped wheel turn +-5 around 50 0 against crank when crank turn 65 around 0 0
+stopped wheel turn +-5 around 50 0 against crank when crank turn -65 around 0 0
+stopped wheel turn 15 around 50 0 against crank when crank turn 180 around 0 0, wheel turn 30 around 50 0

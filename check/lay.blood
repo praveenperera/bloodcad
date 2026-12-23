@@ -55,7 +55,7 @@ pub fn Mesh.laid_over(m: Mesh, other: Mesh, spacing: f64) -> Overlay needs { std
     let found: Vec<Lay> = []
     for some in std.tasks.par_map(quarter_turns(), { t => best_of(tried(m.triangles, t, goal, few, own, its, cap)) }) { for f in some { found.push(f) } }
     let many = (m.spread(MANY), other.spread(MANY))
-    let close = std.tasks.par_map(found, { l => (apart(l, many, own, its, cap), l) })
+    let close = std.tasks.par_map(found, { l => (share_apart(l, many, own, its, cap), l) })
     let least = close[0].0
     for c in close { least = least.min(c.0) }
     let marks = (m.marked(CORNERS), other.marked(CORNERS))
@@ -167,7 +167,7 @@ fn tried(triangles: [Triangle], turn: Lay, goal: Marks, few: (Vec<Point>, Vec<Po
     let (across, along, up) = (moves(marks, goal, 0), moves(marks, goal, 1), moves(marks, goal, 2))
     for x in across { for y in along { for z in up {
         let lay = Lay { shift: Point { x, y, z }, ..turn }
-        out.push((apart(lay, few, own, its, cap), lay))
+        out.push((share_apart(lay, few, own, its, cap), lay))
     } } }
     out
 }
@@ -182,7 +182,7 @@ fn best_of(found: [(f64, Lay)]) -> Vec<Lay> {
 }
 
 /// The share of the points of both surfaces that are away from the other one, where one that is closer than `cap` counts less
-fn apart(lay: Lay, points: (Vec<Point>, Vec<Point>), own: Tree, its: Tree, cap: f64) -> f64 {
+fn share_apart(lay: Lay, points: (Vec<Point>, Vec<Point>), own: Tree, its: Tree, cap: f64) -> f64 {
     let stack: Vec<u64> = []
     let sum = 0.0
     for p in points.0 { sum += lost(its.distance2(lay.place(p), cap * cap, mut stack).sqrt()) }
@@ -203,14 +203,14 @@ fn farthest(lay: Lay, points: (Vec<Point>, Vec<Point>), own: Tree, its: Tree) ->
 
 /// Moves by smaller and smaller steps as long as that brings the surfaces together, for parts without flat faces
 fn settled_in(lay: Lay, points: (Vec<Point>, Vec<Point>), own: Tree, its: Tree, cap: f64) -> Lay {
-    let best = apart(lay, points, own, its, cap)
+    let best = share_apart(lay, points, own, its, cap)
     let at = lay
     let step = cap / 4.0
     while step > 0.002 && best > 1e-5 {
         let is_better = false
         for w in [at.x, at.y, at.z] { for s in [step, -step] {
             let next = at.shifted(Point { x: w.x * s, y: w.y * s, z: w.z * s })
-            let far = apart(next, points, own, its, cap)
+            let far = share_apart(next, points, own, its, cap)
             if far < 0.999 * best { best = far; at = next; is_better = true }
         } }
         if !is_better { step /= 2.0 }
