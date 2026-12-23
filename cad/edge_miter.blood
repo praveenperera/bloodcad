@@ -262,7 +262,7 @@ fn EdgeWork.crossing_tools(w: EdgeWork, chains: [EdgeChain], miters: [EdgeMiter]
                     for j in 0..row.len() { rings.push(row[if k == 0 { row.len() - 1 - j } else { j }].clone()) }
                 }
                 .Some(end) => for r in w.end_rings(c, cut, points, k == 0, end) { rings.push(r.clone()) }
-                .None => rings.push(points.clone())
+                .None => rings.push(if rings.len() > 0 { settled(points, rings[rings.len() - 1], w.weld()) } else { points.clone() })
             }
         }
         if c.closed { rings.push(rings[0].clone()) }
@@ -290,13 +290,14 @@ fn EdgeWork.shared_tool(w: EdgeWork, on: Onward, cut: EdgeCut, left: bool, past:
     w.closed_tube(w.onward_rings(on, wide, start, past), against, surface)?
 }
 
-/// A solid tube through rings of the same size. `against` says that the rings run towards the start
+/// A solid tube through rings of the same size, which share the points that are at the same place. `against`
+/// says that the rings run towards the start
 fn EdgeWork.closed_tube(w: EdgeWork, rings: [Vec<V3>], against: bool, surface: Option<Surface>) -> Solid fails { FeatureError } {
     let t = EdgeTool { soup: Soup { points: [], corners: [] } }
     let round = t.name(surface)
     let last: Vec<u64> = []
     for i in 0..rings.len() {
-        let ring = t.ring(rings[if against { rings.len() - 1 - i } else { i }])
+        let ring = t.ring_after(rings[if against { rings.len() - 1 - i } else { i }], last, SPECK)
         if i == 0 { t.cap(ring, false) } else { t.tube(last, ring, round) }
         last = move ring
     }
@@ -315,4 +316,10 @@ fn EdgeTool.solid(move t: EdgeTool) -> Solid fails { FeatureError } {
         .Err(.Tangled) => fail .TooLarge
         .Err(other) => fail other
     }
+}
+
+/// The points of a ring, where each one that is closer than `weld` to the same point of the ring before it
+/// moves there
+fn settled(points: [V3], last: [V3], weld: f64) -> Vec<V3> {
+    [if points[i].minus(last[i]).len() < weld { last[i] } else { points[i] } for i in 0..points.len()]
 }

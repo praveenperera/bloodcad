@@ -129,3 +129,37 @@ test "rounds that do not fit into a curved corner are refused" {
     assert declined(try fillet(s, every_edge(s)?, 1.5)) == .Some(.TooLarge)
     assert declined(try chamfer(s, every_edge(s)?, .Even(2.0))) == .Some(.TooLarge)
 }
+
+test "a radius that changes goes on around a corner" {
+    let s = disc_prism(10.0, 0.0, 8.0)?
+    // the upper rim from (0, -10, 8) to (0, 10, 8), and the upright edge from there down
+    let chosen = s.edges_at(places_on_edges(s, { p => p.x > 0.0 && p.z == 8.0 || p.x == 0.0 && p.y > 9.0 && p.z > 0.0 && p.z < 8.0 }))?
+    let rim = 10.0 * std.f64.PI
+    for (from, to) in [(0.5f64, 1.0f64), (1.0, 0.5)] {
+        let made = fillet_varying(s, chosen, [FilletStop { share: 0.0, radius: from }, FilletStop { share: 1.0, radius: to }])?
+        let lost: f64 = 0.0
+        for i in 0..1000 {
+            let way = (i.to_f64() + 0.5) / 1000.0 * (rim + 8.0)
+            let r = from + (to - from) * way / (rim + 8.0)
+            // across the rim the slice is a square without a quarter of a disc, whose middle lies a little inside.
+            // Across the upright edge it is one corner of half a disc that a ball rounded
+            let (area, around) = disc_piece(10.0 - r, r)
+            let slice = if way < rim { (1.0 - std.f64.PI / 4.0) * r * r * (1.0 - 0.0223 * r) }
+                else { 0.5 * (disc_piece(10.0, 0.0).0 - area - around * r - std.f64.PI * r * r) }
+            lost += slice * (rim + 8.0) / 1000.0
+        }
+        assert sound(made) && near(s.volume() - made.volume(), lost, 0.03 * lost)
+    }
+}
+
+test "a rod beside a cut one keeps its rounded end" {
+    let rod = cylinder(3.0, 8.0, .{ at: v3(40.0, 0.0, 0.0) })?
+    let half = disc_prism(10.0, 0.0, 8.0)?
+    let s = union(half, rod)?
+    let made = fillet(s, s.edges_at(places_on_edges(s, { p => p.z == 8.0 }))?, 3.0)?
+    let alone = fillet(half, half.edges_at(places_on_edges(half, { p => p.z == 8.0 }))?, 3.0)?
+    // the rod ends in half a ball
+    let ball = std.f64.PI * 9.0 * 5.0 + 18.0 * std.f64.PI
+    assert sound(made) && made.shell_count() == 2
+    assert near(made.volume() - alone.volume(), ball, 0.005 * ball)
+}

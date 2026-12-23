@@ -332,7 +332,7 @@ fn EdgeWork.with_even_radius(w: EdgeWork) -> EdgeWork {
 fn EdgeWork.cut_at_end(w: EdgeWork, c: EdgeChain, last: bool, n: V3) -> EdgeCut fails { FeatureError } {
     // at the end itself a face may stop short of the section, so take it from the middle of the side
     let h = c.sides[if last { c.sides.len() - 1 } else { 0 }]
-    let own = w.cut_on(h, n, 0.5, if last { 1.0 } else { 0.0 })?
+    let own = w.cut_on(h, n, 0.5, c.share[if last { c.sides.len() } else { 0 }])?
     EdgeCut { at: w.solid.corner(if last { after(h) } else { h }), ..own }
 }
 
