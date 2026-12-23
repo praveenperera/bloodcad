@@ -27,6 +27,8 @@ fn add_features(mut r: Report) {
     r.case("move-a-bore", try feature_move_a_bore())
     r.case("move-a-top", try feature_move_a_top())
     r.case("remove-a-hole", try feature_remove_a_hole())
+    r.case("remove-a-round", try feature_remove_a_round())
+    r.case("remove-a-chamfer", try feature_remove_a_chamfer())
     r.case("drill-to-a-depth", try feature_drill_to_a_depth())
     r.case("drill-through", try feature_drill_through())
     r.case("pocket", try feature_pocket())
@@ -221,6 +223,17 @@ fn feature_move_a_top() -> Found fails { Refused } {
 fn feature_remove_a_hole() -> Found fails { Refused } {
     let s = holed()?
     one(need(try cad.remove_faces(s, faces(s, [cad.v3(0.0, 1.5, 0.0)])?))?)?
+}
+fn feature_remove_a_round() -> Found fails { Refused } {
+    let b = need(try cad.box(6.0, 5.0, 4.0))?
+    let s = need(try cad.fillet(b, need(try b.edges_at([cad.v3(6.0, 5.0, 2.0)]))?, 1.0))?
+    let bend = cad.v3(5.0 + 0.5f64.sqrt(), 4.0 + 0.5f64.sqrt(), 2.0)
+    one(need(try cad.remove_faces(s, faces(s, [bend])?))?)?
+}
+fn feature_remove_a_chamfer() -> Found fails { Refused } {
+    let b = need(try cad.box(6.0, 5.0, 4.0))?
+    let s = need(try cad.chamfer(b, need(try b.edges_at([cad.v3(6.0, 5.0, 2.0)]))?, .Even(1.0)))?
+    one(need(try cad.remove_faces(s, faces(s, [cad.v3(5.5, 4.5, 2.0)])?))?)?
 }
 fn feature_drill_to_a_depth() -> Found fails { Refused } {
     one(need(try cad.drill(need(try cad.box(6.0, 5.0, 4.0))?, .{ at: cad.v3(2.0, 3.0, 0.0), radius: 0.8, depth: .Some(2.5) }))?)?

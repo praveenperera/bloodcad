@@ -113,6 +113,46 @@ What is not found:
 - In a text file with two decimals, small holes, countersinks and rounds. Three decimals are enough for most parts. Where a part
   has slivers, such few decimals can fold them over each other, and then `to_solid` fails with `Tangled`
 
+## Change a finished part
+
+A part that exists only as a file can be changed by its features. Each call takes one, and gives a new solid:
+
+```blood
+let plate = cad.read_stl(bytes)?.to_solid()?
+let screw = plate.topology()?.find_feature(cad.feature_finder().hole().with_radius(1.6))?
+let wider = cad.resize_feature(plate, screw, 5.0)?
+let peg = wider.topology()?.find_feature(cad.feature_finder().boss())?
+let moved = cad.move_feature(wider, peg, cad.v3(0.0, 4.0, 0.0))?
+let top = moved.faces_at([cad.v3(20.0, 2.0, 6.0)])?
+let thick = cad.push_faces(moved, top, 2.0)?
+let corner = thick.topology()?.find_feature(cad.feature_finder().rounded())?
+let done = cad.change_edge(thick, corner, .Round { radius: 5.0 })?
+```
+
+| Call | What it does |
+| --- | --- |
+| `resize_feature(part, feature, diameter)` | Gives a round hole or boss another diameter. Depth, countersink and rounds at its rim stay, and a drill tip or round floor grows with it |
+| `move_feature(part, feature, by)` | Moves a hole, slot, pocket, boss or post by a vector. Along its axis a blind hole gets deeper and a boss longer |
+| `change_edge(part, feature, shape)` | Makes a round or chamfer `.Sharp`, a `.Round` with another radius, or a `.Bevel`. For a countersunk hole that is the edge at its mouth |
+| `push_faces(part, faces, distance)` | Moves flat faces, or the wall of a hole or boss, outward. The rounds and chamfers beside them go along |
+| `remove_faces(part, faces)` | Closes the part without those faces: a hole, pocket, boss, slot, notch, groove, round or chamfer. For a feature pass `feature.faces()` |
+| `stretch_face(part, face, distance)` | Makes the part longer behind a flat face, and moves all that is on that end |
+
+`push_faces` and `move_faces` differ in the rounds: `move_faces` moves what goes on smoothly from a face with it. `stretch`
+makes the part longer in the middle.
+
+After a change, find the next feature in the new part. The old ones belong to the part before it, and fail with `WrongSolid`.
+
+An edit that cannot give a clean solid fails, and the part stays as it was:
+
+- `BadEdge`: a face beside the feature cannot follow, such as a round wall that another one runs into. Holes in round walls work
+- `TooLarge`: the feature would run over an edge or into another one
+- `Mismatch`: that kind of feature has no such size
+
+One chamfer of several that meet in a corner cannot change alone. Choose the faces of all of them and use `remove_faces`,
+then `chamfer` the edges again. In a file, a round at the foot of a boss is often not in the list, but goes along when the
+boss changes.
+
 ## Finders
 
 A finder is a description. Every call narrows it, and `not`, `or`, `and` and
