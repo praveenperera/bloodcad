@@ -10,6 +10,12 @@ namespace cad
     Middle
 }
 
+/// How far the back and the front of a wall lie in front of the surface
+fn WallSide.layers(side: WallSide, thickness: f64) -> (f64, f64) fails { FreeformError } {
+    if !(thickness > 2.0 * SPECK && thickness <= REACH) { fail .BadSize }
+    match side { .Front => (0.0, thickness), .Back => (-thickness, 0.0), .Middle => (-0.5 * thickness, 0.5 * thickness) }
+}
+
 /// Neighboring pieces that turn by less than this go on smoothly. It is the cosine of 1 degree
 const FREE_CREASE: f64 = 0.9998476951563913
 /// A wall may use up the radius of a bend but for this share of it
@@ -23,9 +29,6 @@ const FREE_FOLD: f64 = 60.0
 /// at a tip, one number
 struct FreeMesh { at: Vec<V3>, front: Vec<V3>, ids: Vec<u64>, rows: u64, columns: u64, closed_rows: bool, closed_columns: bool }
 
-/// A border as steps from point to point, with the surface on its left seen from the front
-struct FreeBorder { side: u64, path: Vec<u64> }
-
 /// A plate or a wall of the same thickness everywhere, measured square to the surface
 ///
 /// Fails with `TooThick` where the surface bends more tightly than the wall allows, and names the place. The back is
@@ -33,50 +36,8 @@ struct FreeBorder { side: u64, path: Vec<u64> }
 /// last column, the last row and the first column
 pub fn FreeSurface.with_thickness(s: FreeSurface, thickness: f64, side: WallSide = .Middle, tolerance: Tolerance = Tolerance.standard()) -> Solid
 fails { FreeformError } {
-    if !(thickness > 2.0 * SPECK && thickness <= REACH) { fail .BadSize }
-    let (low, high): (f64, f64) = match side { .Front => (0.0, thickness), .Back => (-thickness, 0.0), .Middle => (-0.5 * thickness, 0.5 * thickness) }
-    let m = s.mesh([low, high], tolerance)?
-    let count = m.at.len()
-    let soup = Soup { points: [], corners: [] }
-    for i in 0..count { soup.points.push(m.at[i].plus(m.front[i].times(low))) }
-    for i in 0..count { soup.points.push(m.at[i].plus(m.front[i].times(high))) }
-    soup.begin(.Free)
-    m.fill(mut soup, 0, true)
-    soup.begin(.Free)
-    m.fill(mut soup, count, false)
-    let borders = m.borders()
-    // the edge twists where the direction in front turns along the border, so it gets more than one strip
-    let twist = 0.0f64
-    for b in borders { for i in 1..b.path.len() {
-        let (p, q) = (b.path[i - 1], b.path[i])
-        twist = twist.max(quad_twist(soup.points[p], soup.points[q], soup.points[count + q], soup.points[count + p]))
-    } }
-    let strips = std.f64.ceil(twist / tolerance.chord - 1e-9).max(1.0)
-    if !(strips <= MOST_POINTS.to_f64()) { fail .TooFine }
-    let strips = strips.to_u64()
-    // the first of the points between back and front. A corner belongs to two borders
-    let between = Map.new<u64, u64>()
-    for edge in 0..4 {
-        soup.begin(.Free)
-        for b in borders {
-            if b.side != edge { continue }
-            for p in b.path {
-                if strips == 1 || between.contains(p) { continue }
-                between.insert(p, soup.points.len())
-                let (from, to) = (soup.points[p], soup.points[count + p])
-                for k in 1..strips { soup.points.push(from.plus(to.minus(from).times(k.to_f64() / strips.to_f64()))) }
-            }
-            for i in 1..b.path.len() {
-                let (p, q) = (b.path[i - 1], b.path[i])
-                for k in 0..strips {
-                    let lower = if k == 0 { (p, q) } else { ((between.lookup(p) ?? p) + k - 1, (between.lookup(q) ?? q) + k - 1) }
-                    let upper = if k + 1 == strips { (count + p, count + q) } else { ((between.lookup(p) ?? p) + k, (between.lookup(q) ?? q) + k) }
-                    soup.quad(lower.0, lower.1, upper.1, upper.0)
-                }
-            }
-        }
-    }
-    soup.free_solid()?
+    let (low, high) = side.layers(thickness)?
+    s.mesh([low, high], tolerance)?.sheet()?.wall(low, high, tolerance)?
 }
 
 /// A block between the surface and a plane that lies below it
@@ -85,158 +46,30 @@ fails { FreeformError } {
 /// `with_thickness`. Seen from the plane, no part of the surface may lie over another. A ring around a hole gives a
 /// block with a hole
 pub fn FreeSurface.down_to(s: FreeSurface, floor: Plane, tolerance: Tolerance = Tolerance.standard()) -> Solid fails { FreeformError } {
-    let m = s.mesh([], tolerance)?
-    let count = m.at.len()
-    let up = floor.normal().vector()
-    let soup = Soup { points: m.at.clone(), corners: [] }
-    let lowest = (std.f64.INFINITY, 0u64)
-    for i in 0..count {
-        let height = m.at[i].minus(floor.origin()).dot(up)
-        if height < lowest.0 { lowest = (height, i) }
-    }
-    if !(lowest.0 > SPECK) { let p = m.at[lowest.1]; fail .BelowFloor { x: p.x, y: p.y, z: p.z } }
-    // the surface may show its front or its back upwards, but the same one everywhere
-    let trial = Soup { points: m.at.clone(), corners: [] }
-    m.fill(mut trial, 0, false)
-    let sum = 0.0f64
-    let normals: Vec<V3> = []
-    for t in 0..(trial.corners.len() / 3) {
-        let (a, b, c) = (trial.points[trial.corners[3 * t]], trial.points[trial.corners[3 * t + 1]], trial.points[trial.corners[3 * t + 2]])
-        let n = b.minus(a).cross(c.minus(a))
-        normals.push(n)
-        sum += n.dot(up)
-    }
-    let faces_up = sum > 0.0
-    for t in 0..normals.len() {
-        let n = if faces_up { normals[t].dot(up) } else { -normals[t].dot(up) }
-        if !(n > 1e-9 * normals[t].len()) { let p = trial.points[trial.corners[3 * t]]; fail .Overhang { x: p.x, y: p.y, z: p.z } }
-    }
-    let borders = m.borders()
-    if !faces_up { for b in mut borders { b.path.reverse() } }
-    let loops = free_loops(borders)
-    // the outer line comes first. No two sides of the surface lie over each other if these lines stay apart
-    let flat: Vec<Vec<V2>> = [[floor.to_local(m.at[i]) for i in l] for l in loops]
-    if flat.len() == 2 && polygon_area(flat[1]).abs() > polygon_area(flat[0]).abs() {
-        flat.reverse()
-        loops.reverse()
-    }
-    let bottom = match (try Region.new(flat.clone())) {
-        .Ok(r) => r
-        .Err(e) => if e == .SelfCrossing || e == .StrayHole { fail .Overlaps } else { fail .Shape(e) }
-    }
-    let low = Map.new<u64, u64>()
-    let feet: Vec<u64> = []
-    for k in 0..loops.len() { for j in 0..loops[k].len() {
-        feet.push(soup.points.len())
-        low.insert(loops[k][j], soup.points.len())
-        soup.points.push(floor.to_world(flat[k][j]))
-    } }
-    soup.begin(.Flat { through: floor.origin(), outward: floor.normal().reversed() })
-    let corners = bottom.triangles()
-    for t in 0..(corners.len() / 3) { soup.triangle(feet[corners[3 * t + 2]], feet[corners[3 * t + 1]], feet[corners[3 * t]]) }
-    soup.begin(.Free)
-    m.fill(mut soup, 0, !faces_up)
-    for side in 0..4 {
-        soup.begin(.Free)
-        for b in borders {
-            if b.side != side { continue }
-            for i in 1..b.path.len() {
-                let (p, q) = (b.path[i - 1], b.path[i])
-                soup.quad(low.lookup(p) ?? p, low.lookup(q) ?? q, q, p)
-            }
-        }
-    }
-    soup.free_solid()?
+    s.mesh([], tolerance)?.sheet()?.block(floor)?
 }
 
-/// The solid inside of a closed surface
+/// The solid between a surface and flat lids on its borders
 ///
-/// The rows or the columns have to be rings. Where the other direction ends, the surface has to end in one point or in a flat
-/// outline, which gets a lid. The lids are `START_FACE` and `END_FACE`, and the surface is wall 0
+/// Every border has to be flat or one point: both ends of rings, or the four sides together of an open sheet. The
+/// lids are `START_FACE` and `END_FACE`, and the surface is wall 0
 pub fn FreeSurface.filled(s: FreeSurface, tolerance: Tolerance = Tolerance.standard()) -> Solid fails { FreeformError } {
-    let m = s.mesh([], tolerance)?
-    if !m.closed_rows && !m.closed_columns { fail .NotClosed }
+    s.mesh([], tolerance)?.sheet()?.filled()?
+}
+
+/// The triangles between all rows and columns
+fn FreeMesh.sheet(m: FreeMesh) -> FreeSheet fails { FreeformError } {
     let soup = Soup { points: m.at.clone(), corners: [] }
-    let borders = m.borders()
-    for end in 0..2 {
-        let start = soup.corners.len()
-        let surface = Surface.Free
-        for b in borders {
-            // first row and first column are 0 and 3
-            if (b.side == 0 || b.side == 3) != (end == 0) { continue }
-            let path = b.path.clone()
-            path.truncate(path.len() - 1)
-            let normal = ORIGIN
-            for i in 0..path.len() { normal = normal.plus(m.at[path[i]].minus(m.at[path[0]]).cross(m.at[path[(i + 1) % path.len()]].minus(m.at[path[0]]))) }
-            let points = [m.at[i] for i in path]
-            let direction = free_core(try Direction.new(normal))?
-            let plane = free_core(try Plane.facing(free_mean(points), direction))?
-            for p in points { if p.minus(plane.origin()).dot(direction.vector()).abs() > LEVEL { fail .NotClosed } }
-            let flat: Vec<Vec<V2>> = [[plane.to_local(p) for p in points]]
-            let lid = match (try Region.new(flat)) { .Ok(r) => r, .Err(e) => if e == .SelfCrossing { fail .Overlaps } else { fail .Shape(e) } }
-            surface = Surface.Flat { through: plane.origin(), outward: direction.reversed() }
-            soup.begin(surface)
-            // the lid runs along the border the other way around
-            let corners = lid.triangles()
-            for t in 0..(corners.len() / 3) { soup.triangle(path[corners[3 * t + 2]], path[corners[3 * t + 1]], path[corners[3 * t]]) }
-        }
-        if soup.corners.len() == start && surface is .Free { soup.begin(.Free) }
-    }
-    soup.begin(.Free)
-    m.fill(mut soup, 0, false)
-    soup.free_solid()?
-}
-
-/// Proves the triangles closed, facing outward and free of crossings
-fn Soup.free_solid(move s: Soup) -> Solid fails { FreeformError } {
-    let volume = 0.0f64
-    let o = s.points[s.corners[0]]
-    for t in 0..(s.corners.len() / 3) {
-        volume += s.points[s.corners[3 * t]].minus(o).dot(s.points[s.corners[3 * t + 1]].minus(o).cross(s.points[s.corners[3 * t + 2]].minus(o)))
-    }
-    if volume < 0.0 {
-        flip_corners(mut s.corners)
-        for r in mut s.runs { r.0 = r.0.flipped() }
-    }
-    let made = free_core(try (move s).to_solid())?
-    if made.self_crossing() is .Some(p) { fail .Crosses { x: p.x, y: p.y, z: p.z } }
-    made
-}
-
-/// The borders as closed lines. The four sides of an open sheet make one
-fn free_loops(borders: [FreeBorder]) -> Vec<Vec<u64>> {
-    let out: Vec<Vec<u64>> = []
-    let round: Vec<u64> = []
-    for b in borders {
-        if b.path[0] == b.path[b.path.len() - 1] { out.push(b.path[0..(b.path.len() - 1)].to_vec()) }
-    }
-    if out.len() > 0 || borders.len() == 0 { return out }
-    // put end to end, whichever way they run
-    let at = borders[0].path[0]
-    let used: Vec<bool> = Vec.filled(borders.len(), false)
-    for _ in 0..borders.len() {
-        for k in 0..borders.len() {
-            if used[k] || borders[k].path[0] != at { continue }
-            used[k] = true
-            let path = borders[k].path
-            for i in 0..(path.len() - 1) { round.push(path[i]) }
-            at = path[path.len() - 1]
-            break
-        }
-    }
-    out.push(round)
-    out
-}
-
-/// Adds the triangles between all rows and columns, with `first` in front of the point numbers
-fn FreeMesh.fill(m: FreeMesh, mut soup: Soup, first: u64, reverse: bool) {
     for r in 0..(if m.closed_columns { m.rows } else { m.rows - 1 }) {
         for c in 0..(if m.closed_rows { m.columns } else { m.columns - 1 }) {
             let (r1, c1) = ((r + 1) % m.rows, (c + 1) % m.columns)
-            let (a, b, x, y) = (first + m.id(r, c), first + m.id(r, c1), first + m.id(r1, c1), first + m.id(r1, c))
-            if reverse { soup.quad(y, x, b, a) } else { soup.quad(a, b, x, y) }
+            soup.quad(m.id(r, c), m.id(r, c1), m.id(r1, c1), m.id(r1, c))
         }
     }
+    // all points on one place or line of them leave nothing to build
+    if soup.corners.is_empty() { fail .Doubled }
+    let Soup { corners, .. } = move soup
+    FreeSheet { at: m.at.clone(), front: m.front.clone(), corners, borders: m.borders(), sides: 4 }
 }
 
 @inline fn FreeMesh.id(m: FreeMesh, r: u64, c: u64) -> u64 { m.ids[r * m.columns + c] }
@@ -304,12 +137,18 @@ fn free_places(degree: u64, steps: [u64], last: bool) -> Vec<FreeShares> {
     out
 }
 
-/// Whether the first and the last column, or row, lie on each other
+/// Whether the first and the last column, or row, lie on each other at every place
+///
+/// Weights shift the places along a line, so they have to agree too, up to a factor for the whole line
 fn FreeNet.is_welded(n: FreeNet, rows: bool) -> bool {
     let count = if rows { n.up } else { n.along }
+    let ratio = 0.0f64
     for i in 0..count {
         let (p, q) = if rows { (n.poles[i * n.along], n.poles[(i + 1) * n.along - 1]) } else { (n.poles[i], n.poles[(n.up - 1) * n.along + i]) }
         if p.at.times(1.0 / p.weight).minus(q.at.times(1.0 / q.weight)).len() > JOIN { return false }
+        let own = p.weight / q.weight
+        if i == 0 { ratio = own }
+        if (own - ratio).abs() > 1e-9 * ratio { return false }
     }
     true
 }
@@ -330,7 +169,8 @@ fn FreePlan.new(s: FreeSurface, layers: [f64], tolerance: Tolerance) -> FreePlan
     let twist: Vec<f64> = Vec.filled(rows * columns, 0.0)
     // where the front turns fastest
     let fold = (0.0f64, ORIGIN)
-    let (looks_along, looks_up) = (free_looks(n.degree_along), free_looks(n.degree_up))
+    let weighted = n.is_weighted()
+    let (looks_along, looks_up) = (free_looks(n.degree_along, weighted), free_looks(n.degree_up, weighted))
     let across = free_places(n.degree_along, Vec.filled(columns, looks_along - 1), false)
     let ends = [FreeShares.new(n.degree_along, c, 1.0) for c in 0..columns]
     let tight = FreeTight { left: 1.0, at: ORIGIN, radius: 0.0 }
@@ -366,6 +206,17 @@ fn FreePlan.new(s: FreeSurface, layers: [f64], tolerance: Tolerance) -> FreePlan
             }
             most_along[c] = most_along[c].max((one / (8.0 * chord)).sqrt()).max(b.along_turn.max(0.0).sqrt() / tolerance.step)
             most_up[r] = most_up[r].max((two / (8.0 * chord)).sqrt()).max(b.up_turn.max(0.0).sqrt() / tolerance.step)
+            // an open border bends in the surface as well, where no interior facet would show it
+            let near = 1.0f64
+            for layer in layers { near = near.max(1.0 + layer.abs() * b.most.abs().max(b.least.abs())) }
+            if !ring_columns && (r == 0 && j == 0 || r + 1 == rows && j + 1 == looks_up) {
+                let rim = free_rim(l.along, l.along2, near)
+                most_along[c] = most_along[c].max((rim.0 / (8.0 * chord)).sqrt()).max(rim.1 / tolerance.step)
+            }
+            if !ring_rows && (c == 0 && i == 0 || c + 1 == columns && i + 1 == looks_along) {
+                let rim = free_rim(l.up, l.up2, near)
+                most_up[r] = most_up[r].max((rim.0 / (8.0 * chord)).sqrt()).max(rim.1 / tolerance.step)
+            }
             twist[r * columns + c] = twist[r * columns + c].max(both)
             let turn = b.along_turn.max(b.up_turn).max(0.0).sqrt()
             if turn > fold.0 { fold = (turn, l.at) }
@@ -392,6 +243,14 @@ fn FreePlan.new(s: FreeSurface, layers: [f64], tolerance: Tolerance) -> FreePlan
     fail .TooFine
 }
 
+/// How fast a border leaves its tangent, `near` times as much at the far side of a wall, and how fast it turns
+fn free_rim(way: V3, bend: V3, near: f64) -> (f64, f64) {
+    let square = way.dot(way)
+    if !(square > JOIN * JOIN) { return (bend.len() * near, 0.0) }
+    let aside = bend.minus(way.times(bend.dot(way) / square)).len()
+    (aside * near, aside / square.sqrt())
+}
+
 /// Whole steps for each piece, unless one needs too many
 fn free_counts(wanted: [f64], k: f64) -> Option<Vec<u64>> {
     let out: Vec<u64> = []
@@ -409,8 +268,14 @@ fn free_total(steps: [u64]) -> u64 {
     sum
 }
 
-/// How many places tell the bends of a piece. Those of a cubic change evenly, so its ends say it all
-fn free_looks(degree: u64) -> u64 { if degree <= 3 { 3 } else { degree + 2 } }
+/// How many places tell the bends of a piece. Those of a cubic change evenly, so its ends say it all, but weights
+/// can crowd a bend anywhere
+fn free_looks(degree: u64, weighted: bool) -> u64 { if weighted { 2 * degree + 3 } else if degree <= 3 { 3 } else { degree + 2 } }
+
+fn FreeNet.is_weighted(n: FreeNet) -> bool {
+    for p in n.poles { if (p.weight - n.poles[0].weight).abs() > 1e-12 * p.weight { return true } }
+    false
+}
 
 fn free_same_way(a: Option<V3>, b: Option<V3>, at: V3) fails { FreeformError } {
     if a is .Some(p) && b is .Some(q) && p.dot(q) < FREE_CREASE { fail .Creased { x: at.x, y: at.y, z: at.z } }

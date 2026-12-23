@@ -317,3 +317,40 @@ test "control points that make no surface are refused" {
         assert free_refusal(try FreeSurface.from_controls(p, .{ knots_along: .Some(knots.clone()) })) == .Some(FreeformError.BadKnots)
     }
 }
+
+test "a flat surface keeps the curves of its border" {
+    // a quarter of a ring with radii of 10 and 20 mm
+    let (points, weights): (Vec<Vec<V3>>, Vec<Vec<f64>>) = ([], [])
+    for radius in [20.0f64, 10.0] {
+        points.push([v3(radius, 0.0, 0.0), v3(radius, radius, 0.0), v3(0.0, radius, 0.0)])
+        weights.push([1.0, 0.5f64.sqrt(), 1.0])
+    }
+    let ring = FreeSurface.from_controls(points, .{ degree_along: 2, degree_up: 1, weights: .Some(weights) })?
+    for chord in [0.05f64, 0.002] {
+        let plate = ring.with_thickness(2.0, .Middle, Tolerance.new(chord, 30.0)?)?
+        let area = 75.0 * std.f64.PI
+        // each arc may lose a sliver as thick as the tolerance
+        assert near(plate.volume(), 2.0 * area, 2.0 * chord * 15.0 * std.f64.PI) && sound(plate)
+    }
+}
+
+test "borders that only seem to meet stay open" {
+    let points = [[v3(r * x, r * y, z) for (x, y) in [(1.0f64, 1.0f64), (-1.0, 1.0), (-1.0, -1.0), (1.0, -1.0), (1.0, 1.0)]] for (r, z) in [(10.0f64, 0.0f64), (20.0, 10.0), (10.0, 20.0)]]
+    // the last column runs on the same points, but its middle one pulls more
+    for (last, open) in [(1.0f64, false), (4.0, true)] {
+        let weights = [[if r == 1 && c == 4 { last } else { 1.0f64 } for c in 0..5] for r in 0..3]
+        let s = FreeSurface.from_controls(points, .{ degree_along: 1, degree_up: 2, weights: .Some(weights) })?
+        let e = (try s.filled(free_coarse()?)).err()
+        assert if open { e == .Some(.NotClosed) } else { e == .None }
+    }
+}
+
+test "a grid without any area is refused" {
+    let dot = [[ORIGIN for _ in 0..2] for _ in 0..2]
+    let line = [[v3(c.to_f64(), 0.0, 0.0) for c in 0..2] for _ in 0..2]
+    for points in [dot, line] {
+        let s = FreeSurface.from_controls(points, .{ degree_along: 1, degree_up: 1 })?
+        assert (try s.filled()).err() == .Some(.Doubled) && (try s.down_to(Plane.named(.Xy, -1.0)?)).err() == .Some(.Doubled)
+        assert (try s.with_thickness(1.0)).err() is .Some(_)
+    }
+}
