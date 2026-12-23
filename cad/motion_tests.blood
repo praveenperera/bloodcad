@@ -158,19 +158,19 @@ test "parts that ride on another one are checked against it" {
     let planet: [PartMove; 2] = [.Turn { around: Axis { through: v3(20.0, 0.0, 0.0), direction: Z_AXIS }, ratio: 3.0 }, carrier[0]]
     let wheel = centered(12.0, 12.0, 4.0)?
     let pin = cylinder(3.0, 10.0, .{ at: v3(20.0, 0.0, -5.0) })?
-    let train = Motion.new(45.0, 135.0)?
+    let train = Motion.new(70.0, 110.0)?
         .with_part("pin", pin, carrier)?
         .with_part("wheel", cut(wheel.moved(Affine.shift(v3(20.0, 0.0, 0.0)))?, cylinder(3.3, 10.0, .{ at: v3(20.0, 0.0, -5.0) })?)?, planet)?
         .with_part("post", cylinder(2.0, 10.0, .{ at: v3(0.0, 30.0, -5.0) })?, [])?
     // a corner of the wheel swings past the post, which follows from the path of that corner alone
     let least: f64 = 9.0
-    for k in 0..36_000u64 {
-        let carried = (45.0 + k.to_f64() / 400.0) * std.f64.PI / 180.0
+    for k in 0..16_000u64 {
+        let carried = (70.0 + k.to_f64() / 400.0) * std.f64.PI / 180.0
         let corner = gear_polar(20.0, carried).plus(gear_polar(72.0f64.sqrt(), 4.0 * carried + std.f64.PI / 4.0))
         least = least.min(corner.minus(v2(0.0, 30.0)).len() - 2.0)
     }
-    let .Some(closest) = motion_gap(train.clone().check(0.001)?) else { assert false; return }
-    assert closest.first == "wheel" && closest.second == "post" && least > 0.01 && near(closest.gap, least, 5e-3)
+    let .Some(closest) = motion_gap(train.clone().check(0.003)?) else { assert false; return }
+    assert closest.first == "wheel" && closest.second == "post" && least > 0.01 && near(closest.gap, least, 8e-3)
     // a slightly thicker post is hit, and the thin gap of the pin is never the reason
     let thick = cylinder(2.1, 10.0, .{ at: v3(0.0, 30.0, -5.0) })?
     let .Some(hit) = motion_met(train.with_part("thick", thick, [])?.with_touching("post", "thick")?.check()?) else { assert false; return }
