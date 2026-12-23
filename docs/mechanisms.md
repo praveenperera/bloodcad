@@ -1,4 +1,4 @@
-# Assemblies, mates and gears
+# Assemblies, mates, gears and motion
 
 This part of the library puts printed parts together, checks that they fit, and
 hands each one to the printer.
@@ -104,6 +104,39 @@ teeth touch on average. `planetary_gear` makes a whole train.
   which `check_clearance` finds
 - The stress of a loaded train is an estimate for teeth without undercut
 
+## Motion
+
+A `Motion` moves parts with one drive, such as the angle of a hinge, and checks
+every position on the way:
+
+```blood
+// whether two gears turn by a whole tooth without touching, with 0.05 mm to spare
+fn turns_freely(first: cad.Gear, second: cad.Gear, mesh: cad.GearMesh) fails { cad.ShapeError, cad.MotionError } {
+    let tooth = 360.0 / first.geometry.spec().teeth.to_f64()
+    cad.Motion.new(0.0, tooth)?
+        .with_part("first", first.solid, [.Turn { around: cad.Axis {}, ratio: 1.0 }])?
+        .with_part("second", second.solid.moved(mesh.place.map())?, [mesh.follow])?
+        .check_clearance(0.05)?
+}
+```
+
+- Each part turns or slides by its own ratio to the drive. A screw does both,
+  which `screw_moves` gives from its lead. A planet turns around its own axis
+  first and then with its carrier. A part without moves stands still
+- `check` gives the first collision with its place, or the smallest gap with its
+  place and the position of the drive. `check_clearance` fails instead
+- Nothing slips between two positions. The check bounds how fast each triangle
+  can come closer and looks at shorter and shorter stretches until that proves the
+  parts apart. If that takes too long, it fails with `Unproven` and the position
+  that it reached
+- Parts that touch count as meeting, even if they only slide on each other. Name
+  the pairs that are meant to with `with_touching`, which leaves them out
+- Parts do not bend. A snap fit needs its own check
+
+A pair of round parts with a small gap all around takes longest: a pin that turns
+by 90 degrees in its hole needs about 2 seconds in a debug build. `check_clearance`
+is faster than `check`, because it skips everything beyond the gap you ask for.
+
 ## What is missing
 
-Joints that move, inertia and robot description files.
+Joints, inertia and robot description files.
