@@ -101,6 +101,7 @@ of this repository. Errors of the compiler are in [blood.md](blood.md).
 | `its files have or had ..., and this version lists ...` | You renamed, removed or moved a part. An OrcaSlicer project that loads these files again would mix them up. If no project uses them yet, add `--fresh`. Otherwise keep the names and the order, and put new parts last |
 | `... changed while this ran` | Somebody saved the design, `printer.json` or the file of sizes during `ready`, so the tests and the files may come from different versions. Run it again |
 | `The plate has nothing to slice` from OrcaSlicer's own command line | An STL file around the origin with `--arrange 0`: [orcaslicer.md](orcaslicer.md#from-the-command-line) |
+| `check` ends at your time limit, or takes minutes | Threads, fields and movements are slow in a dev build. Build with `--release`, which checks them many times faster: [models.md](models.md#dev-or-release) |
 | `returned error unknown (tag N)` in a test | A `?` in the test failed. [models.md](models.md#test) says how to see with what |
 | `rejected type_mismatch: build` | `build` must take `chosen: kit.Chosen, printer: kit.Printer`, and its `fails` clause can only include errors listed by `blood show kit.Builder` |
 

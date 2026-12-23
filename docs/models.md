@@ -630,7 +630,7 @@ What `rest` does not know:
   then reports that the planets climb and fails, even though the gears turn. Use `skips_rest` there, and test the real part.
 - A rod whose two pins sink by different amounts tilts in real life and may jam. Here it stays level on the higher one.
 - It knows nothing about friction or weight. A drive may push a part up a smooth slope, and `rest` still fails if the part
-  rises by more than `climb`. If that lift is intentional, pass a larger `climb`.
+  rises by more than `climb`. If that lift is intentional, pass a larger `climb`, up to 10 mm.
 - Only gravity closes gaps, in the orientations you list. A clamp or spring pushes parts along its own direction. To test
   what that closes, add a `stands` pointing opposite the push.
 - It samples a part's lowest resting position at 73 points of the drive. A dip passed between samples is not seen.
