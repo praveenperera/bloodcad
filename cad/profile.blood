@@ -67,10 +67,13 @@ fn Profile.region_with(p: Profile, facets: [Vec<u64>], times: u64) -> Region fai
     Region.new(move loops)?
 }
 
+/// How many times the usual facets a strip thinner than the chord may get
+const FACET_TIMES: [u64; 6] = [1, 2, 4, 8, 16, 32]
+
 /// Builds with more and more facets until they stay apart, as those of a strip thinner than the chord cross
 fn facets_apart<T>(build: u64 -> Result<T, ShapeError>) -> T fails { ShapeError } {
     let first: Option<ShapeError> = .None
-    for times in [1u64, 2, 4, 8, 16, 32] {
+    for times in FACET_TIMES {
         match build(times) {
             .Ok(made) => { return made }
             .Err(e) => {

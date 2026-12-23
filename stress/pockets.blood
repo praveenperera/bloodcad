@@ -6,11 +6,13 @@ fn pocket_judge(family: Flat, seed: u64) -> FlatVerdict {
     let d = Dice.new(seed ^ 0xd4af7)
     let .Ok((shape, _)) = (try flat_pair(family, seed)) else { return v }
     let join = [cad.CornerJoin.Round, cad.CornerJoin.Bevel, cad.CornerJoin.Miter][d.pick(3)]
-    let draft = d.between(1.0, 40.0)
+    // some walls hardly lean, which leaves short edges and thin parts all the way down
+    let upright = seed % 11 == 10
+    let draft = if upright { d.tiny(-4.0, 0.0) } else { d.between(1.0, 40.0) }
     let lean = std.f64.tan(draft * std.f64.PI / 180.0)
     // walls and small parts next to large ones have no room for more
     let least = if family == .Walls || family == .Sizes { 0.8 } else { shape.bounds().width().min(shape.bounds().height()) }
-    let depth = d.tiny(-2.0, -0.3) * least / lean
+    let depth = if upright { d.between(0.5, 8.0) } else { d.tiny(-2.0, -0.3) * least / lean }
     match (try pocket_check(mut v, shape, join, draft, lean, depth)) {
         .Ok(_) => {}
         .Err(e) => { v.faults.push("the block fails with ${std.text.show(e)}") }
@@ -31,7 +33,10 @@ fn pocket_check(mut v: FlatVerdict, drawn: cad.Drawing, join: cad.CornerJoin, dr
     let last = shape.area()
     let slack: f64 = 0.0
     for i in 1..=steps {
-        let area: f64 = match (try shape.offset(-depth * lean * i.to_f64() / steps.to_f64(), join)) {
+        let w = depth * lean * i.to_f64() / steps.to_f64()
+        let area: f64 = match (try shape.offset(-w, join)) {
+            // a drawing has no offset that small
+            _ if w < 3e-5 => shape.area() - w * shape.edge_length()
             .Ok(d) => { if d.loops().len() != shape.loops().len() { whole = false }; d.area() }
             .Err(.Nothing) => { whole = false; 0.0 }
             .Err(_) => { known = false; 0.0 }

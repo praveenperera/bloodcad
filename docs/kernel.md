@@ -77,11 +77,11 @@ wrong, and no solid was damaged. Besides these, 744 results were refused because
 outlines met in a single corner.
 
 `stress pockets` cuts one drawing of each pair into a block with walls that lean
-by 1 to 40 degrees. It compares the volume with the offsets of the drawing at 40
+by 0.0001 to 40 degrees. It compares the volume with the offsets of the drawing at 40
 depths and lets `check` read the file. In `stress pockets all 50000 3000` none of
-18,000 was faulty: 14,269 had the right volume and a clean file, and 3,246 were
+18,000 was faulty: 14,569 had the right volume and a clean file, and 2,945 were
 refused because they close up, come apart or have a short wall beside a cut
-corner. For 485 the drawing touches itself at one of the depths, so there was
+corner. For 486 the drawing touches itself at one of the depths, so there was
 nothing to compare with.
 
 ## Limits

@@ -100,3 +100,38 @@ test "a miter at its limit is the same at every distance" {
         assert ((d.offset(-w, .Bevel)?.area() - d.offset(-w, .Miter)?.area()) / (w * w) - more).abs() < 1e-4
     }
 }
+
+/// What two circles of radius 5 and 3 share when their centers are 8 mm less `overlap` apart, as a drawing
+fn draft_lens(overlap: f64) -> Drawing fails { DrawingError, ShapeError } { drawing_disc(5.0, 0.0, 0.0)?.common(drawing_disc(3.0, 8.0 - overlap, 0.0)?)? }
+
+test "creases that bend fast get levels even where the walls hardly lean" {
+    let part = centered(20.0, 20.0, 4.0)?.punch(draft_lens(0.003)?.on(Plane.named(.Xy, 2.0)?),
+        .{ depth: .Some(1.0), draft: std.f64.atan(0.001) * 180.0 / std.f64.PI, tolerance: Tolerance.new(0.00002, 0.1)? })?
+    assert sound(part)
+    // the tips of the lens halfway down
+    let want = draft_lens(0.003)?.offset(-0.0005)?.bounds().high().y
+    let slab = intersect(part, centered(20.0, 20.0, 1.0)?.moved(Affine.shift(v3(0.0, 0.0, 1.0)))?)?
+    let far: f64 = 0.0
+    for p in slab.points() { if (p.z - 1.5).abs() < 1e-9 && p.y < 1.0 { far = far.max(p.y) } }
+    assert (far - want).abs() < 0.00004
+}
+
+test "walls that hardly lean keep the depth of their hole" {
+    for draft in [0.0001f64, 0.01, 1.0] {
+        let part = centered(20.0, 20.0, 10.0)?.punch(drawing_plate(8.0, 8.0)?.on(Plane.named(.Xy, 5.0)?), .{ depth: .Some(4.0), draft })?
+        // a frustum with this side at the bottom
+        let side = 8.0 - 8.0 * std.f64.tan(draft * std.f64.PI / 180.0)
+        assert sound(part) && (4000.0 - part.volume() - 4.0 / 3.0 * (64.0 + 8.0 * side + side * side)).abs() < 1e-6
+    }
+}
+
+test "a hole between two arcs keeps an inside" {
+    let lens = draft_lens(0.01)?
+    let part = centered(20.0, 20.0, 4.0)?.punch(lens.on(Plane.named(.Xy, 2.0)?), .{ depth: .Some(1.0), draft: 0.14323915 })?
+    let taken = 1600.0 - part.volume()
+    assert sound(part) && taken > 0.0 && taken < lens.area()
+    // finer facets give the volume between the outlines
+    let part = centered(20.0, 20.0, 4.0)?.punch(lens.on(Plane.named(.Xy, 2.0)?), .{ depth: .Some(1.0), draft: 0.14323915, tolerance: Tolerance.new(0.00002, 0.1)? })?
+    let want = draft_volume(lens, 1.0, std.f64.tan(0.14323915 * std.f64.PI / 180.0), .Round)?
+    assert (1600.0 - part.volume() - want).abs() < 0.00004 * lens.edge_length()
+}
