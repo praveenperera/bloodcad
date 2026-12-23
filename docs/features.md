@@ -16,6 +16,9 @@ fn cup() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
 }
 ```
 
+A `fillet`, `chamfer`, `offset` or bevel of 0 changes nothing, so one dimension of a
+part can switch it off. Negative sizes and sizes too small to show are refused.
+
 ## Edges
 
 - `fillet` rounds chosen edges with a ball, and `chamfer` replaces them by flats.

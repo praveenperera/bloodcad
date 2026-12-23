@@ -18,9 +18,10 @@ namespace cad
 /// Outer edges lose material and inner edges gain some. An edge that goes on smoothly is rounded as a
 /// whole, also around the rim of a hole. Where three or more chosen edges meet, the ball rounds the
 /// corner between them. Fails with `TooLarge` when the round does not fit on its faces, and with
-/// `BadEdge` at corners that it cannot follow
+/// `BadEdge` at corners that it cannot follow. A radius of 0 changes nothing
 pub fn fillet(s: Solid, edges: ChosenEdges, radius: f64, tolerance: Tolerance = Tolerance.standard()) -> Solid
 fails { FeatureError } {
+    if is_off(radius) { return unworked(s, edges)? }
     if !(radius > SPECK && radius <= REACH) { fail .BadSize }
     worked_edges(s, core(try edges.sides_on(s))?, .Round([(0.0, radius), (1.0, radius)]), tolerance)?
 }
@@ -29,25 +30,34 @@ fails { FeatureError } {
 ///
 /// The stops have to rise from 0 to 1. They count towards greater x along each edge, or towards
 /// greater y or z where both ends are level. Every edge has to end without meeting two other chosen ones,
-/// so the rim of a hole is refused
+/// so the rim of a hole is refused. Nothing changes when every radius is 0
 pub fn fillet_varying(s: Solid, edges: ChosenEdges, stops: [FilletStop], tolerance: Tolerance = Tolerance.standard()) -> Solid
 fails { FeatureError } {
     if stops.len() < 2 || stops[0].share != 0.0 || stops[stops.len() - 1].share != 1.0 { fail .Mismatch }
+    let off = true
+    for x in stops { if !is_off(x.radius) { off = false } }
     for i in 0..stops.len() {
-        if !(stops[i].radius > SPECK && stops[i].radius <= REACH) { fail .BadSize }
+        if !off && !(stops[i].radius > SPECK && stops[i].radius <= REACH) { fail .BadSize }
         if i > 0 && !(stops[i].share > stops[i - 1].share) { fail .Mismatch }
     }
+    if off { return unworked(s, edges)? }
     worked_edges(s, core(try edges.sides_on(s))?, .Round([(x.share, x.radius) for x in stops]), tolerance)?
 }
 
 /// Replaces the chosen edges by flats
 ///
 /// Works where `fillet` does. Sizes that differ need `reference`, a face beside every edge, and are
-/// refused at corners where three chosen edges meet
+/// refused at corners where three chosen edges meet. Sizes of 0 change nothing
 pub fn chamfer(s: Solid, edges: ChosenEdges, size: ChamferSize, reference: Option<ChosenFaces> = .None) -> Solid
 fails { FeatureError } {
     let sides = core(try edges.sides_on(s))?.to_vec()
     let tolerance = Tolerance.standard()
+    let off = match size {
+        .Even(d) => is_off(d)
+        .Uneven { on, across } => is_off(on) && is_off(across)
+        .Angled { on, degrees } => is_off(on) && degrees > 0.0 && degrees < 90.0
+    }
+    if off { return s.clone() }
     if size is .Even(d) {
         if !(d > SPECK && d <= REACH) { fail .BadSize }
         return worked_edges(s, sides, .Flat { left: d, right: d }, tolerance)?
@@ -84,6 +94,12 @@ fails { FeatureError } {
         }
     }
     worked_edges(s, sides, form, tolerance)?
+}
+
+/// The solid as it is, once it is certain that the edges are its own
+fn unworked(s: Solid, edges: ChosenEdges) -> Solid fails { FeatureError } {
+    core(try edges.sides_on(s))?
+    s.clone()
 }
 
 /// Adds the sides that carry the given ones on without a corner, in both directions

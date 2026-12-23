@@ -259,7 +259,7 @@ fn feature_loft_that_turns() -> Found fails { Refused } {
 }
 fn feature_fillet_of_a_foreign_edge() -> Found fails { Refused } {
     let s = block(6.0, 4.0, 2.0)?
-    one(need(try cad.fillet(s, edges(s, [cad.v3(3.0, 0.0, 1.0)])?, 0.0))?)?
+    one(need(try cad.fillet(s, edges(s, [cad.v3(3.0, 0.0, 1.0)])?, -0.5))?)?
 }
 fn feature_chamfer_too_wide() -> Found fails { Refused } {
     let s = block(6.0, 4.0, 2.0)?

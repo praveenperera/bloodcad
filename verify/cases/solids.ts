@@ -120,10 +120,11 @@ export default {
   "sweep-around-a-bend": single(() => unwrap(sweep(sketch(square(-0.5, 0.5), "XY", 0).wire, unwrap(wire([line([0, 0, 0], [0, 0, 5]), threePointArc([0, 0, 5], [3 - 3 * Math.SQRT1_2, 0, 5 + 3 * Math.SQRT1_2], [3, 0, 8]), line([3, 0, 8], [7, 0, 8])]))))),
   "loft-to-a-point": single(() => unwrap(loft([sketch(square(-1, 1), "XY", 0).wire], { ruled: true, endPoint: [0.5, 0, 3] }))),
   "loft-that-turns": single(() => lofted(square(-2, 2), square(-2, 2).rotate(30))),
-  "fillet-of-a-foreign-edge": refuses(/\.BadSize$/, /radius/i, () => { const s = slab(); return fillet(s, edge(s), 0); }),
+  "fillet-of-a-foreign-edge": refuses(/\.BadSize$/, /radius/i, () => { const s = slab(); return fillet(s, edge(s), -0.5); }),
   "chamfer-too-wide": refuses(/\.TooLarge$/, /./, () => { const s = slab(); return chamfer(s, edge(s), 3); }),
   "shell-too-thick": refuses(/\.TooLarge$/, /./, () => { const s = box(6, 5, 4); return shell(s, top(s, 4), 3); }),
-  "offset-by-nothing": refuses(/\.BadSize$/, /zero/, () => offset(box(6, 5, 4), 0)),
+  // brepjs refuses 0, where BloodCAD leaves the solid as it is
+  "offset-by-nothing": single(() => box(6, 5, 4, { centered: true })),
   "offset-until-nothing-is-left": refuses(/\.TooLarge$/, /./, () => offset(box(6, 5, 4), -2.5)),
   "draft-by-a-right-angle": refuses(/\.BadAngle$/, /angle/, () => { const s = box(6, 5, 4); return draft(s, side(s), { pullDirection: [0, 0, 1], neutralPlane: [0, 0, 0], angle: 90 }); }),
   "hull-of-flat-points": refuses(/\.Flat$/, /./, () => convexHull([[0, 0, 0], [4, 0, 0], [0, 3, 0], [1, 1, 0]])),

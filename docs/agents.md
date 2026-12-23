@@ -275,7 +275,7 @@ A refused step or a failed check writes no file. Do not work around it by droppi
 | `TooFine` | Too many points in one shape. A drawing with hundreds of round holes needs holes with fewer sides: [recipes.md](recipes.md#many-holes-at-once) |
 | `CrossesAxis` | The profile of `revolve` reaches below x = 0, where x is the radius: [recipes.md](recipes.md#a-round-part) |
 | `Mismatch`, `Folded` | The sections of a loft differ in their number of edges, or are out of order. `loft_shaped` joins outlines with different edges |
-| `EdgeTooLarge` | The bevel of `extrude_beveled` does not fit the height |
+| `EdgeTooLarge` | The bevel of `extrude_beveled` does not fit the height, or is negative or too small to show |
 | `FeatureError.Unclear` | Several edges or faces meet at the point that you gave. Take a point in the middle of the one you mean |
 | `DrawingError.Unclear` | Edges of a drawing lie almost on each other. Move or resize one by 0.01 mm or more |
 | `FeatureError.Backwards` | The axis of a hole leaves the part at `at`. Reverse it. From the top, a hole runs along `cad.Z_AXIS.reversed()` |
