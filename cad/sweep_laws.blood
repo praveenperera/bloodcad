@@ -37,6 +37,23 @@ pub enum SweepSize {
     WidthTo(Wire)
     /// The same with one factor for x and y
     ReachTo(Wire)
+    /// Stretches and moves the profile until its sides lie on the paths given
+    Guides(SweepGuides)
+}
+
+/// Paths beside the way of a sweep, each on its own side of it, that the profile reaches
+///
+/// Seen square to the way, as with `WidthTo`. Between two paths that face each other the profile is stretched and
+/// moved to touch both. With one of them it is stretched away from the way, and without any it keeps its size there
+pub struct SweepGuides {
+    /// Where the largest sketch x goes
+    pub right: Option<Wire> = .None
+    /// Where the smallest sketch x goes
+    pub left: Option<Wire> = .None
+    /// Where the largest sketch y goes
+    pub top: Option<Wire> = .None
+    /// Where the smallest sketch y goes
+    pub bottom: Option<Wire> = .None
 }
 
 /// A value at a share of the path, and how fast it changes before and after it. They differ at a corner
@@ -142,6 +159,13 @@ fn SweepLaw.motion(l: SweepLaw, from: f64, to: f64) -> (f64, f64) {
     (rate, bend)
 }
 
+/// The largest value to either side of zero
+fn SweepLaw.farthest(l: SweepLaw) -> f64 {
+    let most: f64 = 0.0
+    for k in l.knots { most = most.max(k.value.abs()) }
+    most
+}
+
 fn SweepLaw.most(l: SweepLaw) -> f64 {
     let most: f64 = 0.0
     // no piece leaves the range between its ends
@@ -174,11 +198,25 @@ fn SweepTwist.law(t: SweepTwist, length: f64) -> SweepLaw fails { FeatureError }
     law
 }
 
-/// The factors for x and y along the path, or the guide that gives them once the frames are known
-enum SizeLaws { Known { x: SweepLaw, y: SweepLaw }, Guided { guide: Wire, both: bool } }
+/// The factors for x and y along the path, and how far the profile then moves within its plane, in mm
+struct SweepSizes { x: SweepLaw, y: SweepLaw, right: SweepLaw, up: SweepLaw }
+
+/// Around the path, without a move
+fn SweepSizes.around(x: SweepLaw, y: SweepLaw) -> SweepSizes {
+    SweepSizes { x: x.clone(), y: y.clone(), right: SweepLaw.even(0.0, 0.0), up: SweepLaw.even(0.0, 0.0) }
+}
+
+/// The largest factor
+fn SweepSizes.most(s: SweepSizes) -> f64 { s.x.most().max(s.y.most()) }
+
+/// How far an outline of the given reach gets from the path
+fn SweepSizes.reach(s: SweepSizes, own: f64) -> f64 { own * s.most() + s.right.farthest().hypot(s.up.farthest()) }
+
+/// Sizes along the path, or the guides that give them once the frames are known. `both` takes the factor of x for y
+enum SizeLaws { Known(SweepSizes), Guided { guides: SweepGuides, both: bool } }
 
 /// The largest factor that is known without the frames, and at least 1
-fn SizeLaws.most(s: SizeLaws) -> f64 { if s is .Known { x, y } { x.most().max(y.most()).max(1.0) } else { 1.0 } }
+fn SizeLaws.most(s: SizeLaws) -> f64 { if s is .Known(sizes) { sizes.most().max(1.0) } else { 1.0 } }
 
 fn SweepSize.laws(s: SweepSize) -> SizeLaws fails { FeatureError } {
     let laws = match s {
@@ -191,27 +229,79 @@ fn SweepSize.laws(s: SweepSize) -> SizeLaws fails { FeatureError } {
             check_shares(at)?
             (SweepLaw.through(at, x), SweepLaw.through(at, y))
         }
-        .WidthTo(guide) => return .Guided { guide: guide.clone(), both: false }
-        .ReachTo(guide) => return .Guided { guide: guide.clone(), both: true }
+        .WidthTo(guide) => return .Guided { guides: .{ right: .Some(guide.clone()) }, both: false }
+        .ReachTo(guide) => return .Guided { guides: .{ right: .Some(guide.clone()) }, both: true }
+        .Guides(guides) => return .Guided { guides: guides.clone(), both: false }
     }
     check_factors(laws.0)?
     check_factors(laws.1)?
-    let (x, y) = move laws
-    .Known { x, y }
+    .Known(SweepSizes.around(laws.0, laws.1))
 }
 
 fn check_factors(l: SweepLaw) fails { FeatureError } { for k in l.knots { if !(k.value > 0.0 && k.value <= 1e3) { fail .BadSize } } }
 
+/// A guide as points, and the side of the profile that it is for
+///
+/// `spots` says for each piece of the line which curve it stands for, and from where to where on it
+struct GuideLine { guide: Wire, line: Vec<V3>, spots: Vec<(u64, f64, f64)>, side: GuideSide }
+
+/// Sides of a profile, and the index of each
+@derive(Copy) enum GuideSide { Right, Left, Top, Bottom }
+
+fn SweepGuides.lines(g: SweepGuides, tolerance: Tolerance) -> Vec<GuideLine> fails { ShapeError } {
+    let out: Vec<GuideLine> = []
+    if g.right is .Some(w) { out.push(GuideLine.new(w, .Right, tolerance)?) }
+    if g.left is .Some(w) { out.push(GuideLine.new(w, .Left, tolerance)?) }
+    if g.top is .Some(w) { out.push(GuideLine.new(w, .Top, tolerance)?) }
+    if g.bottom is .Some(w) { out.push(GuideLine.new(w, .Bottom, tolerance)?) }
+    out
+}
+
+fn GuideLine.new(guide: Wire, side: GuideSide, tolerance: Tolerance) -> GuideLine fails { ShapeError } {
+    let line: Vec<V3> = [guide.first_place()]
+    let spots: Vec<(u64, f64, f64)> = []
+    for i in 0..guide.curves().len() {
+        let c = guide.curves()[i]
+        let n = c.facets(tolerance)
+        if n > MOST_POINTS || line.len() + n > MOST_TRIANGLES { fail .TooFine }
+        for k in 1..=n {
+            let (from, to) = ((k - 1).to_f64() / n.to_f64(), k.to_f64() / n.to_f64())
+            line.push(c.at(to))
+            spots.push((i, from, to))
+        }
+    }
+    GuideLine { guide: guide.clone(), line, spots, side }
+}
+
+/// The place where a piece of the line passes the plane, on the curve itself. `ahead` if it comes from behind the plane
+fn GuideLine.crossing(g: GuideLine, piece: u64, at: V3, normal: V3, ahead: bool) -> V3 {
+    let (curve, low, high) = g.spots[piece]
+    let c = g.guide.curves()[curve]
+    // the facets alone would leave steps in the size that look like sharp bends
+    for _ in 0u64..60 {
+        let middle = (low + high) / 2.0
+        if (c.at(middle).minus(at).dot(normal) < 0.0) == ahead { low = middle } else { high = middle }
+    }
+    c.at((low + high) / 2.0).minus(at)
+}
+
 /// A place that a guide needs a value at. At a corner the size changes its rate at once
 @derive(Copy) struct GuideStop { stop: Station, corner: bool }
 
-/// The stops of a path, and between them every place beside a point of the guide
-fn guide_stops(guide: Wire, line: [V3], stops: [Station]) -> Vec<GuideStop> {
-    // the line has the corners as well, but does not know which of its points they are
-    let points = [(p, false) for p in line]
-    for i in 1..guide.curves.len() {
-        let (a, b) = (guide.curves[i - 1].tangent(1.0).vector(), guide.curves[i].tangent(0.0).vector())
-        if a.dot(b) < 1.0 - 1e-9 { points.push((guide.curves[i].at(0.0), true)) }
+/// The least that a place of a guide is from the last one, as a share of the way to the next one
+const GUIDE_SPREAD: f64 = 0.3
+
+/// The stops of a path, and between them every place beside a point of a guide
+fn guide_stops(guides: [GuideLine], stops: [Station]) -> Vec<GuideStop> {
+    let points: Vec<(V3, bool)> = []
+    for g in guides {
+        // the line has the corners as well, but does not know which of its points they are
+        for p in g.line { points.push((p, false)) }
+        let curves = g.guide.curves()
+        for i in 1..curves.len() {
+            let (a, b) = (curves[i - 1].tangent(1.0).vector(), curves[i].tangent(0.0).vector())
+            if a.dot(b) < 1.0 - 1e-9 { points.push((curves[i].at(0.0), true)) }
+        }
     }
     let out: Vec<GuideStop> = [.{ stop: stops[0], corner: false }]
     for i in 1..stops.len() {
@@ -237,18 +327,33 @@ fn guide_stops(guide: Wire, line: [V3], stops: [Station]) -> Vec<GuideStop> {
         }
         out.push(.{ stop: b, corner: b.is_corner() || found.len() > 0 && found[found.len() - 1].1 && found[found.len() - 1].0 > 1.0 - 1e-9 })
     }
-    out
+    // two places close to each other beside a long gap say nothing sure about the bend of the size there
+    let spread: Vec<GuideStop> = [out[0]]
+    for i in 1..out.len() {
+        if i + 1 < out.len() && !out[i].corner {
+            let before = out[i].stop.share - spread[spread.len() - 1].stop.share
+            if before < GUIDE_SPREAD * (out[i + 1].stop.share - out[i].stop.share) { continue }
+        }
+        spread.push(out[i])
+    }
+    spread
 }
 
-/// The factor along sketch x that puts a point `wide` from the path onto the line of a guide, for every stop
-fn guide_factors(line: [V3], stops: [Station], frames: [Affine], turn: SweepLaw, wide: [f64], tolerance: Tolerance) -> Vec<f64>
+/// How far a guide lies from the path on its side of the profile, at every stop
+fn GuideLine.reaches(g: GuideLine, stops: [Station], frames: [Affine], turn: SweepLaw, tolerance: Tolerance) -> Vec<f64>
 fails { FeatureError } {
-    let factors: Vec<f64> = []
+    let line = g.line
+    let out: Vec<f64> = []
     for i in 0..stops.len() {
         // a corner of the path has two directions, and the plane between them goes on to both sides
         let normal = stops[i].before.plus(stops[i].after)
         let (s, c) = sin_cos_degrees(turn.at(stops[i].share))
-        let x = frames[i].x.times(c).plus(frames[i].y.times(s))
+        let x = match g.side {
+            .Right => frames[i].x.times(c).plus(frames[i].y.times(s))
+            .Left => frames[i].x.times(-c).minus(frames[i].y.times(s))
+            .Top => frames[i].y.times(c).minus(frames[i].x.times(s))
+            .Bottom => frames[i].x.times(s).minus(frames[i].y.times(c))
+        }
         let best: Option<V3> = .None
         for k in 1..line.len() {
             let (a, b) = (line[k - 1].minus(stops[i].at), line[k].minus(stops[i].at))
@@ -259,13 +364,23 @@ fails { FeatureError } {
             // a guide that steps outward has two sizes in one place
             if p.abs().max(q.abs()) <= slack && (a.dot(x) - b.dot(x)).abs() > tolerance.chord { fail .BadPath }
             let t = if p == q { 0.0 } else { std.f64.clamp(p / (p - q), 0.0, 1.0) }
-            let at = a.plus(b.minus(a).times(t))
+            let at = if p * q < 0.0 { g.crossing(k - 1, stops[i].at, normal, p < 0.0) } else { a.plus(b.minus(a).times(t)) }
             // a guide that winds around crosses the plane again further away
             if at.dot(x) > 0.0 && (best is .None || at.len() < (best ?? ORIGIN).len()) { best = .Some(at) }
         }
-        let factor = (best ?? fail .BadPath).dot(x) / wide[i]
-        if !(factor > 1e-3 && factor <= 1e3) { fail .BadSize }
-        factors.push(factor)
+        out.push((best ?? fail .BadPath).dot(x))
     }
-    factors
+    out
+}
+
+/// The factor and the move that put an outline from `low` to `high` onto its guides, for one axis
+fn guide_fit(low: f64, high: f64, below: Option<f64>, above: Option<f64>) -> (f64, f64) fails { FeatureError } {
+    let (factor, shift): (f64, f64) = match (below, above) {
+        (.None, .None) => (1.0, 0.0)
+        (.None, .Some(b)) => if high > SPECK { (b / high, 0.0) } else { fail .BadSize }
+        (.Some(a), .None) => if low < -SPECK { (a / -low, 0.0) } else { fail .BadSize }
+        (.Some(a), .Some(b)) => if high - low > SPECK { ((a + b) / (high - low), (b * -low - a * high) / (high - low)) } else { fail .BadSize }
+    }
+    if !(factor > 1e-3 && factor <= 1e3) { fail .BadSize }
+    (factor, shift)
 }

@@ -70,6 +70,21 @@ fn wall_cuts(rows: [Vec<V3>], stops: [Station], shift: Option<u64>, thickness: f
             pieces[i] = pieces[i].max(std.f64.ceil((bulge / (0.2 * WALL_SLACK)).sqrt() - 1e-9)).min(WALL_PIECES)
         }
     }
+    // beside a sharp corner of the path the points of a side have ways of different lengths, so a twist bends it more
+    for k in 0..count {
+        if !stops[k].is_corner() { continue }
+        let .Some((before, after)) = corner_ways(rows, shift, k) else { continue }
+        for i in 0..n {
+            let j = (i + 1) % n
+            let side = rows[k][j].minus(rows[k][i])
+            for (a, b) in [(before[i].times(-1.0), side.minus(before[j])), (after[i], side.plus(after[j]))] {
+                // both diagonals of the four points between two rings pass each other at this distance
+                let square = side.minus(a).cross(b)
+                let off = if square.len() > SPECK * SPECK { a.dot(square.unit()).abs() } else { 0.0 }
+                pieces[i] = pieces[i].max(std.f64.ceil(off / (2.0 * WALL_SLACK) - 1e-9)).min(WALL_PIECES)
+            }
+        }
+    }
     let out = [p.max(1.0).to_u64() for p in pieces]
     if shift is .Some(by) { even_at_seam(mut out, 0, n, by) }
     out
@@ -151,6 +166,7 @@ fails { FeatureError } {
             for l in leans { least = least.min(l) }
             for i in 0..n { if ring.gone[i] && side_has_room(row, i, normal, thickness, wall / least + slack) { fail .NoRoom { along: place, wall } } }
         }
+        if turns { if corner_ways(rows, shift, k) is .Some(ways) { ring.mitre(rows[k], ways.0, ways.1, corners, thickness) } }
         let own: Vec<f64> = Vec.filled(n, 0.0)
         for i in 0..n {
             let j = (i + 1) % n
@@ -317,6 +333,101 @@ fn MovedRing.settle(mut ring: MovedRing, skin: WallSkin, row: [V3], normal: V3, 
         ring.gone[i] = true
     }
     true
+}
+
+/// How each point of ring `k` moves from the ring before it, and on to the one after it
+fn corner_ways(rows: [Vec<V3>], shift: Option<u64>, k: u64) -> Option<(Vec<V3>, Vec<V3>)> {
+    let n = rows[0].len()
+    let last = rows.len() - 1
+    if k == last || k == 0 && shift is .None { return .None }
+    let by = shift ?? 0
+    let before = if k > 0 { [rows[k][i].minus(rows[k - 1][i]) for i in 0..n] } else { [rows[0][i].minus(rows[last - 1][(i + n - by) % n]) for i in 0..n] }
+    .Some((before, [rows[k + 1][i].minus(rows[k][i]) for i in 0..n]))
+}
+
+/// Puts the points of a ring at a sharp corner of the path where the walls of both pieces beside it meet
+///
+/// An outline that grows or turns leans one way before the corner and another way after it. So the inside of the
+/// two walls does not meet in the plane between the pieces, but in a line that leaves it
+fn MovedRing.mitre(mut ring: MovedRing, row: [V3], before: [V3], after: [V3], corners: [WallCorner], thickness: f64) {
+    let n = row.len()
+    for i in 0..n {
+        if ring.gone[i] { continue }
+        let e = side_before(ring.gone, i)
+        let end = (e + 1) % n
+        let (first, second) = (row[end].minus(row[e]).unit(), row[(i + 1) % n].minus(row[i]).unit())
+        let place: Option<V3> = if end == i && !corners[i].sharp {
+            // one curved face on each side of the corner
+            let along = first.plus(second).unit()
+            let (a, b) = (before[i].cross(along).unit(), after[i].cross(along).unit())
+            let p = row[i].plus(a.plus(b).times(thickness * corners[i].further / (1.0 + a.dot(b))))
+            // along the ring it stays beside its neighbors
+            .Some(p.plus(along.times(ring.points[i].minus(p).dot(along))))
+        } else {
+            // the edge between two faces of the first piece, and the one of the second piece, which pass each other closely
+            let faces = [
+                WallFace { at: row[end], normal: before[end].cross(first).unit() }, WallFace { at: row[i], normal: before[i].cross(second).unit() }
+                WallFace { at: row[end], normal: after[end].cross(first).unit() }, WallFace { at: row[i], normal: after[i].cross(second).unit() }
+            ]
+            let (one, two) = (faces[0].edge(faces[1], thickness), faces[2].edge(faces[3], thickness))
+            if one is .Some(a) && two is .Some(b) { if a.nearest(b) is .Some((p, apart)) {
+                // the sides beside it bend with a twist, and may come a little closer in their middle
+                let spare = if thickness > 0.0 { apart.min(WALL_SLACK) } else { -apart.min(WALL_SLACK) }
+                Option.Some(kept_away(p, faces, thickness + spare))
+            } else { .None } } else { .None }
+        }
+        let .Some(p) = place else { continue }
+        // the points of sides that are gone lie in one place
+        let m = i
+        while m != e {
+            ring.points[m] = p
+            m = (m + n - 1) % n
+        }
+    }
+}
+
+/// The plane of a flat face, with its normal toward the inside of the outline
+@derive(Copy) struct WallFace { at: V3, normal: V3 }
+
+/// A line in space
+@derive(Copy) struct WallLine { at: V3, way: V3 }
+
+/// Where two faces meet, both moved along their normals
+fn WallFace.edge(f: WallFace, g: WallFace, by: f64) -> Option<WallLine> {
+    let way = f.normal.cross(g.normal)
+    let square = way.dot(way)
+    if square < 1e-6 { return .None }
+    let (a, b) = (f.normal.dot(f.at) + by, g.normal.dot(g.at) + by)
+    .Some(WallLine { at: g.normal.cross(way).times(a).plus(way.cross(f.normal).times(b)).times(1.0 / square), way: way.unit() })
+}
+
+/// The place close to `start` that is at least as far from each face as the wall is thick
+fn kept_away(start: V3, faces: [WallFace], thickness: f64) -> V3 {
+    let p = start
+    let side: f64 = if thickness > 0.0 { 1.0 } else { -1.0 }
+    for _ in 0u64..50 {
+        let still = true
+        for f in faces {
+            let short = side * thickness - side * p.minus(f.at).dot(f.normal)
+            if short > 1e-6 {
+                p = p.plus(f.normal.times(side * short))
+                still = false
+            }
+        }
+        if still { break }
+    }
+    p
+}
+
+/// The place in the middle between two lines that pass each other, and how far they are apart there
+fn WallLine.nearest(a: WallLine, b: WallLine) -> Option<(V3, f64)> {
+    let c = a.way.dot(b.way)
+    let square = 1.0 - c * c
+    if square < 1e-6 { return .None }
+    let off = b.at.minus(a.at)
+    let (s, t) = ((off.dot(a.way) - c * off.dot(b.way)) / square, (c * off.dot(a.way) - off.dot(b.way)) / square)
+    let (p, q) = (a.at.plus(a.way.times(s)), b.at.plus(b.way.times(t)))
+    .Some((p.plus(q).times(0.5), p.minus(q).len()))
 }
 
 /// Twice the area inside a ring, seen against its normal

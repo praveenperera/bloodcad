@@ -202,8 +202,11 @@ fn handle() -> cad.Solid fails { cad.ShapeError, cad.DrawingError, cad.FeatureEr
   x and y factors at each station. `.WidthTo` and `.ReachTo` follow a second
   path, which can have corners but no steps (`BadPath`). A handle that is thicker in
   the middle needs three stops
+- `size: .Guides` takes a path for each side: `right` and `left` for the largest and smallest
+  sketch x, `top` and `bottom` for y. The outline is stretched and moved until it touches them
 - Smooth outlines in `sweep_between` that swing past their stops by more than `bulge`
-  (0.1 mm by default) are refused with `Bulges`. `.Straight` and `.Eased` never overshoot
+  (0.1 mm by default) are refused with `Bulges`. `.Straight` and `.Eased` never overshoot.
+  This is measured before `size` scales the outline
 - `wall` creates a tube. `.Inside(2.0)` preserves the outer outline and `.Outside(2.0)` preserves
   the inner passage. The 2 mm wall is measured perpendicular to its surface, including where the
   outline changes, twists, or bends
@@ -211,17 +214,32 @@ fn handle() -> cad.Solid fails { cad.ShapeError, cad.DrawingError, cad.FeatureEr
   back onto itself: a quarter turn works for a square
 - All sides are tessellated into facets within the tolerance
 
-To stand a duct with a `wall` on a plate with a rounded foot, use
-[`blend`](fields.md#smooth-joins). Give it the duct and the plate, with the passage open in both. A
-`fillet` refuses the foot of a wall that changes from round to oval.
+```blood
+/// A bottle of 80 mm whose four sides follow lines of their own
+fn bottle() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
+    let belly = cad.Wire.through([cad.v3(20.0, 0.0, 0.0), cad.v3(26.0, 0.0, 30.0), cad.v3(12.0, 0.0, 80.0)])?
+    // the back is straight, and both flanks are alike
+    let back = cad.Wire.line(cad.v3(-14.0, 0.0, 0.0), cad.v3(-10.0, 0.0, 80.0))?
+    let flank = cad.Wire.through([cad.v3(0.0, 15.0, 0.0), cad.v3(0.0, 18.0, 40.0), cad.v3(0.0, 11.0, 80.0)])?
+    let guides = cad.SweepGuides {
+        right: .Some(belly), left: .Some(back), top: .Some(flank.clone()), bottom: .Some(flank.moved(cad.Affine.turn_z(180.0))?),
+    }
+    let outline = cad.Profile.new(cad.Loop.rounded_rectangle(30.0, 30.0, 8.0)?)?
+    cad.sweep(outline, cad.Wire.line(cad.ORIGIN, cad.v3(0.0, 0.0, 80.0))?, .{ up: cad.Y_AXIS, size: .Guides(guides), wall: .Inside(1.6) })?
+}
+```
+
+To round the foot of a duct on a plate, join both with the passage open and `fillet` the edge between them.
+Where a wide oval leaves no room for the ball, [`blend`](fields.md#smooth-joins) the duct and the plate instead.
 
 Refused, each reporting the location in mm along the path: a bend tighter than the
 outline is wide, along with the minimum working radius (`TightBend`); two corners too
 close together, or a stop too close to a corner (`ShortPiece`); a path that comes too close to
 itself (`MeetsItself`); and an outline without room for its wall, or with a neck the
-wall would close (`NoRoom`). A slot narrower than two walls simply fills in. An outline that twists or grows
-around a sharp corner cannot keep a uniform wall (`UnevenWall`); round that corner of
-the path. The same error stops a tube that flares by more than about 45 degrees
+wall would close (`NoRoom`). A slot narrower than two walls simply fills in. A wall also goes around a
+sharp corner where the outline grows or shrinks. A strong twist around a sharp corner
+can still be refused (`UnevenWall`), above all with a thick wall on a small outline with corners;
+round that corner of the path, or twist before or after it. The same error stops a tube that flares by more than about 45 degrees
 against its path; make the path longer or its two ends more similar. Slightly below
 that angle, the wall can thicken by up to a tenth in surface folds, but
 never gets thinner.
@@ -236,6 +254,9 @@ never gets thinner.
   `.Open`, `.Closed`, or ground flat to stand on: `.OpenGround` and `.ClosedGround`.
   A closed end adds one turn fused to the next one, because printed coils
   that only touch would fuse anyway
+- `shape` makes it a `.Cone` or a `.Barrel`, with the diameter at the top or halfway up.
+  Turns of a cone may nest inside each other if its ends are open. A flat strip wound that way
+  is a volute spring
 - `gap` keeps coils apart on extension and torsion springs. An extension spring hangs from a
   `SpringHook` at each end (or `.None`), and a torsion spring has a straight leg
   at each end
@@ -246,21 +267,25 @@ Refused: coils that touch, with the minimum working pitch (`CoilsTouch`); a coil
 hook too tight for its wire (`TightBend`); and flat wire as tall as its coil
 circumference (`TooLarge`).
 
-`Wire.along` winds everything else, such as a spring whose width and climb change. It follows a function
-of any number, here of the turns, within the tolerance:
+`Wire.along` winds everything else. It follows a function of any number, here of the angle, within the tolerance:
 
 ```blood
-/// A spring of four turns that lies flat when it is pushed down, as every coil fits into the one below
-fn cone_spring() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
-    // each turn climbs by 5 mm and is 2.5 mm closer to the axis
-    let way = cad.Wire.along(0.0, 4.0, { turn =>
-        let (s, c) = cad.sin_cos_degrees(360.0 * turn)
-        let radius = 16.0 - 2.5 * turn
-        cad.v3(radius * c, radius * s, 5.0 * turn)
+/// A spring of 20 mm that lies flat when it is pushed down, as every turn fits into the one below
+fn cone_spring() -> cad.Solid fails { cad.FeatureError } {
+    let wire = cad.SpringWire.Flat { width: 2.0, height: 2.0 }
+    // four turns from 32 to 12 mm, so each one is 2.5 mm further in than the last
+    let s = cad.compression_spring(.{ wire, coil: 32.0, shape: .Cone { top: 12.0 }, turns: 4.0, rise: .Length(20.0), ends: .OpenGround })?
+    s.solid()?
+}
+
+/// A springy washer for a shaft of 20 mm, with three waves of 3 mm
+fn wave_washer() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
+    let way = cad.Wire.along(0.0, 360.0, { angle =>
+        let (s, c) = cad.sin_cos_degrees(angle)
+        let (wave, _) = cad.sin_cos_degrees(3.0 * angle)
+        cad.v3(13.0 * c, 13.0 * s, 1.5 * wave)
     })?
-    let wire = cad.sweep(cad.Profile.new(cad.Loop.rectangle(2.0, 2.0)?)?, way, .{ frame: .Upright(cad.Z_AXIS) })?
-    // both ends flat, through the middle of the wire
-    cad.intersect(wire, cad.cylinder(18.0, 20.0)?)?
+    cad.sweep(cad.Profile.new(cad.Loop.rectangle(4.0, 1.2)?)?, way, .{ frame: .Upright(cad.Z_AXIS) })?
 }
 ```
 
@@ -280,9 +305,10 @@ The function has to be smooth. `sweep` takes the wire like any other one, so a t
   where a round reaches an open end; use longer arms there. Each junction gets a
   `fillet`, exact to the tolerance. Between two pipes of the same width, and with
   larger rounds on arms leaning 30 degrees or more, a fillet does not fit and it uses
-  a [blend](fields.md#smooth-joins) instead, which stays within about 0.02 mm of the exact round up to a
-  12 mm radius, and within a hundredth of larger radii. A blend takes a few seconds and
-  uses multiple threads
+  a [blend](fields.md#smooth-joins) instead, which stays within about 0.04 mm of the exact round up to a
+  12 mm radius, and within a hundredth of larger radii. Only the tip in the narrow side of a slanted arm is
+  further off, as a ball of that radius does not fit there: 0.7 mm for a 10 mm round on an arm at 45 degrees.
+  A blend takes a few seconds and uses multiple threads
 
 Refused: an arm starting in a narrower one, or rounds leaving less than four
 fifths of the wall (`TooLarge`); an arm that does not reach the others (`Missed`); and an

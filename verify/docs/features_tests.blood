@@ -19,6 +19,19 @@ fn frame() -> cad.Solid fails { cad.ShapeError, cad.DrawingError } {
     ring.cut(holes)?.extrude(2.0)?
 }
 
+/// A bottle of 80 mm whose four sides follow lines of their own
+fn bottle() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
+    let belly = cad.Wire.through([cad.v3(20.0, 0.0, 0.0), cad.v3(26.0, 0.0, 30.0), cad.v3(12.0, 0.0, 80.0)])?
+    // the back is straight, and both flanks are alike
+    let back = cad.Wire.line(cad.v3(-14.0, 0.0, 0.0), cad.v3(-10.0, 0.0, 80.0))?
+    let flank = cad.Wire.through([cad.v3(0.0, 15.0, 0.0), cad.v3(0.0, 18.0, 40.0), cad.v3(0.0, 11.0, 80.0)])?
+    let guides = cad.SweepGuides {
+        right: .Some(belly), left: .Some(back), top: .Some(flank.clone()), bottom: .Some(flank.moved(cad.Affine.turn_z(180.0))?),
+    }
+    let outline = cad.Profile.new(cad.Loop.rounded_rectangle(30.0, 30.0, 8.0)?)?
+    cad.sweep(outline, cad.Wire.line(cad.ORIGIN, cad.v3(0.0, 0.0, 80.0))?, .{ up: cad.Y_AXIS, size: .Guides(guides), wall: .Inside(1.6) })?
+}
+
 test "a cup with a drilled floor" {
     let made = cup()?
     let size = made.bounds().size()
@@ -278,6 +291,14 @@ test "a tray holds a tool by its shadow" {
     for z in [0.001f64, 4.0, 15.0] { assert (try cad.intersect(tray, tool.moved(cad.Affine.shift(cad.v3(0.0, 0.0, z)))?)).err() == .Some(cad.ShapeError.Nothing) }
     // moved aside by more than the room, it would not
     assert cad.intersect(tray, tool.moved(cad.Affine.shift(cad.v3(0.0, 0.35, 0.001)))?)?.volume() > 0.0
+}
+
+test "every side of the bottle follows its own line" {
+    let b = bottle()?
+    let box = b.bounds()
+    // the back is widest at the bottom. Belly and flanks go on to swing out a little between their places
+    assert (box.low.x + 14.0).abs() < 0.01 && box.high.x > 26.0 && box.high.x < 27.5
+    assert (box.high.y - 18.2).abs() < 0.05 && (box.low.y + box.high.y).abs() < 0.01 && b.euler() == 0
 }
 
 fn pipe_tee() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {

@@ -36,8 +36,12 @@ fn try_spring(seed: u64) -> SweepOutcome fails { cad.ShapeError } {
         0 | 1 => {
             let ends = [cad.SpringEnds.Open, .OpenGround, .Closed, .ClosedGround][dice.pick(4)]
             let pitch = wire * dice.between(1.05, 4.0)
-            let label = "compression $cut, coil $coil, turns $turns, pitch $pitch, $ends, left $left_handed"
-            let tried = try cad.compression_spring(.{ wire: cut, coil, turns, rise: .Pitch(pitch), ends, left_handed, tolerance })
+            // its other size, at the top or halfway up
+            let other = coil * dice.between(0.4, 1.8)
+            let (shape, name): (cad.SpringShape, str) = match dice.pick(3) { 0 => (.Even, "even"), 1 => (.Cone { top: other }, "cone"), _ => (.Barrel { middle: other }, "barrel") }
+            if !(shape is .Even) { roomy = other.min(coil) > 3.0 * wide.max(wire) && turns > 1.5 }
+            let label = "compression $cut, $name $other, coil $coil, turns $turns, pitch $pitch, $ends, left $left_handed"
+            let tried = try cad.compression_spring(.{ wire: cut, coil, shape, turns, rise: .Pitch(pitch), ends, left_handed, tolerance })
             let s = match move tried { .Ok(s) => s, .Err(e) => return if roomy && pitch < coil && pitch > 1.2 * wire { .Wrong("$e, $label") } else { .Refused("$e, $label") } }
             let fused = ends is .Closed || ends is .ClosedGround
             // each closed end is a ring of its own
