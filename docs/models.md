@@ -365,6 +365,7 @@ twice, call `part` twice with the same solid, two ids, and a `place` for each. T
 | `body_gap` | `.Sliding` | The minimum gap between those bodies, as a fit or as `.Gap(0.3)`. See [below](#parts-that-print-linked-in-one-piece) |
 | `least_contact` | `10.0` | The minimum contact area on the bed in mm² |
 | `most_overhang` | none | The maximum overhang in mm². When set, anything larger fails. Without it, anything over 1 mm² warns |
+| `most_reach` | none | How far an overhang may reach out from the walls that carry it, in mm. When set, anything farther fails, and the area has no limit unless `most_overhang` gives one. It [fits all sizes](recipes.md#is-this-overhang-fine) of a model |
 | `bed` | none | The name of a flat face to place on the bed, such as `.Some(cad.feature("lid").end())`, instead of `print`. [inspect.md](inspect.md#names) explains how faces get names. Refused if part of the solid extends below it |
 | `most_mid_air` | none | How many places may start in mid-air. When set, more than this fails. Without it, any one warns |
 | `least_width` | none | The minimum width of walls, ribs and strokes in mm, seen from above. When set, anything narrower fails. Without it, anything under 0.5 mm warns, or 0.55 mm on the bed. For a wall of one line that you want, give its width, such as `.Some(0.4)`. `.Some(0.0)` allows everything |
@@ -396,7 +397,7 @@ let _ = design.part("pole", block(8.0, 8.0, 80.0, 0.0)?, .{ brim: .Some(.Width(5
 ```
 
 - `supports` answers the `overhang` warning. With `.FromBed` the check still warns when more than 1 mm² hangs over the part itself,
-  since no support can stand there. A `most_overhang` keeps its limit either way.
+  since no support can stand there. A `most_overhang` or `most_reach` keeps its limit either way.
 - `mid-air` still warns, because a slicer may leave out an edge or a point. Look at those places in the preview.
 - A `foot` warning means that the part is tall for what it stands on. `brim` answers it, and so does `print` with the part lying down.
   Loose pins of a `split` part have an automatic brim already.
@@ -705,8 +706,8 @@ as long as the tail. Dovetails need a gap and cannot use `.Press`.
 
 The gap comes from `fit` (defaulting to `.Snug`), and every joint gets its `clearance` check. With `hole: true`,
 pin holes also get the hole allowance, which is meant for vertical holes. A horizontal hole gets a small roof that the
-`overhang` check counts. Up to about 8 mm wide, most printers bridge it without supports; set `most_overhang` in
-`part` to what you accept. The end of a dovetail leans at 45 degrees, so it needs no supports when `slide` points straight
+`overhang` check counts. Up to about 8 mm wide, most printers bridge it without supports; set `most_reach` in
+`part` to half of that width. The end of a dovetail leans at 45 degrees, so it needs no supports when `slide` points straight
 down or up.
 
 ## Checks
@@ -736,7 +737,8 @@ are checked before that rounding.
 | `play` | How far a part [can go](#how-far-a-part-can-go) one way before another one stops it, in mm or degrees | the reach that you ask for | fails |
 | `plate-gap` | Gap between the closest parts on a plate, in mm | at least 1, or 6 between two parts that ask for supports | **only warns**, but fails if they touch |
 | `hollows` | Sealed hollows in a part. The text gives the volume, size and place of the largest ones | 0 | **only warns** |
-| `overhang` | Area above the bed that faces down within 40 degrees of level, in mm². The text counts the places and describes the largest | 1. None with `supports` | **only warns**, but fails above `most_overhang` |
+| `overhang` | Area above the bed that faces down within 40 degrees of level, in mm². The text counts the places and describes the largest | 1. None with `supports` | **only warns**, but fails above `most_overhang`. Without a limit with `most_reach` |
+| `overhang-reach` | How far an overhang reaches out from the walls that carry it, in mm, seen from above. A bridge counts half its length. Left out without `most_reach` | `most_reach` | fails, and also for an overhang that starts in the air |
 | `mid-air` | Points and edges that start in the air between steep sides, also with a flat of up to 1 mm². They are no overhang, and a slicer may not mark them or may leave them without a support. The text gives the length, place and air below of the longest ones. Room below 0.2 mm is no air, or below the first layer of the printer when that is thinner | 0 | **only warns**, but fails above `most_mid_air` |
 
 `overlap` checks every pair of parts automatically. Contact is fine, and so is an overlap less than 0.001 mm

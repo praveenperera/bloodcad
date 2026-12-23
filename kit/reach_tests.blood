@@ -1,0 +1,53 @@
+namespace kit
+
+fn span_block(x: (f64, f64), y: (f64, f64), z: (f64, f64)) -> cad.Solid fails { cad.ShapeError } {
+    cad.box(x.1 - x.0, y.1 - y.0, z.1 - z.0, .Corner(cad.v3(x.0, y.0, z.0)))?
+}
+/// The checks of the area and of the reach
+fn hanging(solid: cad.Solid, options: PartOptions) -> Vec<Check> needs { std.tasks.Tasks } fails { Error, cad.ShapeError } {
+    let d = Design.new(Printer.unmeasured())
+    let _ = d.part("shelf", solid, options)?
+    [c.clone() for c in checks_of(d)? if c.kind == .Overhang || c.kind == .Reach]
+}
+
+test "one limit in mm fits a shelf of any length" {
+    provide { std.tasks.PoolTasks } {
+        let shelf = shelf_of(3.0, 20.0)?
+        // without a limit there is one check, which says how far to go
+        let plain = hanging(shelf, .{})?
+        assert plain.len() == 1 && is_fault(plain[0], .Overhang, .Warned, 60.0)
+        assert plain[0].text.contains(" The farthest place is 3 mm from the walls that carry it, at (")
+        for long in [20.0f64, 60.0, 200.0] {
+            let all = hanging(shelf_of(3.0, long)?, .{ most_reach: .Some(3.0) })?
+            assert all.len() == 2 && all[0].outcome == .Passed && all[0].at_most is .None && all[1].kind == .Reach && all[1].outcome == .Passed
+            assert all[1].measured is .Some(far) && far > 2.98 && far <= 3.0
+        }
+        let wide = hanging(shelf_of(4.0, 20.0)?, .{ most_reach: .Some(3.0) })?[1]
+        assert wide.outcome == .Failed && wide.measured is .Some(far) && far > 3.97 && far <= 4.0
+        // the area keeps a limit of its own
+        let both = hanging(shelf, .{ most_reach: .Some(3.0), most_overhang: .Some(59.0) })?
+        assert is_fault(both[0], .Overhang, .Failed, 60.0) && both[1].outcome == .Passed
+        // nothing hangs, so nothing is far
+        let post = hanging(span_block((0.0, 20.0), (0.0, 20.0), (0.0, 30.0))?, .{ most_reach: .Some(0.0) })?
+        assert post[1].outcome == .Passed && post[1].measured == .Some(0.0)
+    }
+}
+
+test "an overhang that starts in the air fails any limit in mm" {
+    provide { std.tasks.PoolTasks } {
+        // the tip of a hook comes down again from its arm
+        let hook = cad.union(cad.union(span_block((0.0, 10.0), (0.0, 10.0), (0.0, 40.0))?, span_block((0.0, 40.0), (0.0, 10.0), (35.0, 40.0))?)?, span_block((35.0, 40.0), (0.0, 10.0), (20.0, 40.0))?)?
+        let all = hanging(hook, .{ most_reach: .Some(1000.0), brim: .Some(.Auto) })?
+        assert all[1].outcome == .Failed && all[1].measured is .None && all[1].text.contains("Nothing carries the one at (")
+        let d = Design.new(Printer.unmeasured())
+        for far in [-1.0f64, std.f64.NAN] {
+            let taken: Option<PartName> = try d.part("hook", hook, .{ most_reach: .Some(far) })
+            assert taken.is_none()
+        }
+    }
+}
+
+/// A post with a shelf that hangs out on one side
+fn shelf_of(wide: f64, long: f64) -> cad.Solid fails { cad.ShapeError } {
+    cad.union(span_block((0.0, 20.0), (0.0, long), (0.0, 30.0))?, span_block((0.0, 20.0 + wide), (0.0, long), (25.0, 30.0))?)?
+}

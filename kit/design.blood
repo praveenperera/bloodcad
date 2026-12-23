@@ -26,6 +26,10 @@ namespace kit
     /// The largest area that hangs over in mm2. More than this fails. Without a limit, more than
     /// `SMALL_OVERHANG` only warns
     pub most_overhang: Option<f64> = .None
+    /// The farthest that anything may hang out from the walls that carry it, in mm. More than this fails, and so does an overhang
+    /// that starts in the air. A ledge counts its width and a bridge half its length, so one number fits all sizes of a model. With
+    /// it, the area has no limit unless `most_overhang` gives one
+    pub most_reach: Option<f64> = .None
     /// How many points and edges may start in the air between steep sides. More than this fails. Without a limit, any
     /// one warns
     pub most_mid_air: Option<u64> = .None
@@ -91,6 +95,7 @@ struct Piece {
     body_gap: Fit
     least_contact: f64
     most_overhang: Option<f64>
+    most_reach: Option<f64>
     most_mid_air: Option<u64>
     /// The supports and the brim that the files ask for
     helpers: print.Helpers
@@ -162,7 +167,7 @@ fn Design.add(mut d: Design, id: str, bodies: [Body], options: PartOptions) -> P
     let home: Home = if options.spot is .Some(at) { .At(options.plate ?? 1, at) } else if options.plate is .Some(number) { .On(number) } else { .Anywhere }
     if options.plate is .Some(number) && (number < 1 || number > print.MAX_PLATES) { fail problem(.BadModel, id, "it is on plate $number, and plates go from 1 to ${print.MAX_PLATES}") }
     if options.spot is .Some(at) && !(at.x.abs() <= cad.REACH && at.y.abs() <= cad.REACH) { fail problem(.BadModel, id, "its spot is out of reach") }
-    if options.bodies == 0 || !(options.least_contact >= 0.0) || options.most_overhang is .Some(most) && !(most >= 0.0) || options.least_width is .Some(least) && !(least >= 0.0) {
+    if options.bodies == 0 || !(options.least_contact >= 0.0) || options.most_overhang is .Some(most) && !(most >= 0.0) || options.most_reach is .Some(far) && !(far >= 0.0) || options.least_width is .Some(least) && !(least >= 0.0) {
         fail problem(.BadModel, id, "it has a limit below zero, or no bodies")
     }
     let apart = d.printer.gap(options.body_gap)
@@ -222,7 +227,7 @@ fn Design.add(mut d: Design, id: str, bodies: [Body], options: PartOptions) -> P
         id: id.clone(), bodies: on_bed, look: Look { whole: model.colors.clone(), placed: colors }, whole, relief, to_bed,
         lying, placed, assemble,
         home, pieces: options.bodies, body_gap: options.body_gap,
-        least_contact: options.least_contact, most_overhang: options.most_overhang, most_mid_air: options.most_mid_air, helpers,
+        least_contact: options.least_contact, most_overhang: options.most_overhang, most_reach: options.most_reach, most_mid_air: options.most_mid_air, helpers,
     })
     PartName { id: id.clone() }
 }

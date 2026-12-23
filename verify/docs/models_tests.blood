@@ -228,3 +228,25 @@ layer BuildShelf: kit.Builder {
         design
     }
 }
+
+test "a rail of any length keeps the bridge that it was given" {
+    provide { std.tasks.PoolTasks, BuildRail } {
+        for length in ["length=40", "length=200"] { assert kit.faults<Rail>([length.clone()]) == [] }
+    }
+}
+struct Rail { length: f64 }
+impl kit.Model for Rail {
+    fn id() -> str { "rail" }
+    fn about() -> str { "the example of an overhang whose area changes with the size" }
+    fn sizes(mut d: kit.Dimensions) -> Rail { Rail { length: d.length("length", .{ default: 40.0, min: 20.0, max: 200.0, about: "of the rail" }) } }
+}
+layer BuildRail: kit.Builder {
+    fn build(chosen: kit.Chosen, printer: kit.Printer) -> kit.Design fails { kit.Error, cad.ShapeError } {
+        let length = chosen.read<Rail>()?.length
+        let design = kit.Design.new(printer)
+        // the slot is a bridge, 12 mm from wall to wall, however long the rail is
+        let rail = cad.cut(block(30.0, length, 20.0, 0.0)?, block(12.0, length + 2.0, 24.0, -12.0)?)?
+        let _ = design.part("rail", rail, .{ most_reach: .Some(6.0) })?
+        design
+    }
+}

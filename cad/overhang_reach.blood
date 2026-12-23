@@ -1,0 +1,94 @@
+namespace cad
+
+/// How an overhang is held, on a part that stands on the bed
+@derive(Copy, std.Show) pub enum OverhangHold {
+    /// The place farthest from what holds it, seen from above, and how far that is in mm. A ledge reaches as far as it is wide, and
+    /// a bridge half as far as it is long
+    Reaches { far: f64, at: V3 }
+    /// Nothing holds it, as the lower side of an arm that starts in the air
+    Loose { at: V3 }
+}
+
+/// A side of a face that goes down from an edge by less than this, as a sine, does not hold what is above the edge
+const HOLDS: f64 = 0.01
+/// The search stops this close to the farthest place, as a share of the distance, and in mm
+const REACH_SHARE: f64 = 0.005
+const REACH_FINE: f64 = 0.01
+
+/// How far the overhangs of a part reach out from the walls that carry them, `None` when nothing hangs
+///
+/// It looks at the faces that `overhang` counts, and tells about the place that is worst off. Each layer is printed over the air
+/// from the wall below its edge, so this distance and not the area decides whether it holds. A long ledge is no worse than a short one.
+/// Places up to `SMALL_OVERHANG` do not count. The distance is up to 0.5 % too small. It is measured straight, also over a gap
+/// between two arms. Fails unless the angle is from 0 to 90 degrees
+pub fn Solid.overhang_reach(s: Solid, degrees: f64) -> Option<OverhangHold> fails { ShapeError } {
+    let hanging = s.hanging(degrees)?
+    let sets = s.joined_corners(hanging)
+    let number: Map<u64, u64> = Map.new()
+    let places: Vec<(f64, Vec<u64>)> = []
+    // the sides of those faces, by their two corners
+    let sides: Map<(u64, u64), u64> = Map.new()
+    for t in hanging {
+        let set = sets.root(s.corners[3 * t])
+        let i = number.lookup(set) ?? places.len()
+        if i == places.len() { number.insert(set, i); places.push((0.0, [])) }
+        places[i].0 += s.normal(t).len() / 2.0
+        places[i].1.push(t)
+        for k in 0..3u64 { sides.insert((s.corners[3 * t + k], s.corners[3 * t + (k + 1) % 3]), i) }
+    }
+    let held: Vec<Vec<(V3, V3)>> = Vec.from_fn<Vec<(V3, V3)>>(places.len()) { _ => [] }
+    for t in 0..s.triangle_count() { for k in 0..3u64 {
+        let (a, b) = (s.corners[3 * t + k], s.corners[3 * t + (k + 1) % 3])
+        let (p, q) = (s.points[a], s.points[b])
+        // a part that lies on a round side starts at an edge on the bed, between two faces that hang
+        let is_on_bed = p.z.abs() <= ON_BED && q.z.abs() <= ON_BED
+        if !is_on_bed && sides.lookup((a, b)) is .Some(_) { continue }
+        let .Some(i) = sides.lookup((b, a)) else { continue }
+        let along = q.minus(p).unit()
+        let side = s.points[s.corners[3 * t + (k + 2) % 3]].minus(p)
+        let away = side.minus(along.times(side.dot(along)))
+        if is_on_bed || away.z < -HOLDS * away.len() { held[i].push((flattened(p), flattened(q))) }
+    } }
+    let worst: Option<OverhangHold> = .None
+    let far: f64 = -1.0
+    for i in 0..places.len() {
+        if places[i].0 <= SMALL_OVERHANG { continue }
+        if held[i].is_empty() { return .Some(.Loose { at: s.corner(3 * places[i].1[0]) }) }
+        let (reach, at) = s.farthest_from(places[i].1, held[i], far)
+        if reach > far { far = reach; worst = .Some(.Reaches { far, at }) }
+    }
+    worst
+}
+
+fn flattened(p: V3) -> V3 { v3(p.x, p.y, 0.0) }
+
+/// The point of some faces that is the farthest from all lines, seen from above, unless none is farther than `known`
+fn Solid.farthest_from(s: Solid, faces: [u64], lines: [(V3, V3)], known: f64) -> (f64, V3) {
+    let points: Vec<V3> = []
+    let corners: Vec<u64> = []
+    for l in lines { for p in [l.0, l.1, l.1] { corners.push(points.len()); points.push(p) } }
+    let tree = Facets.new(points, corners)
+    let stack: Vec<(f64, u64)> = []
+    let (best, place): (f64, V3) = (known, s.corner(3 * faces[0]))
+    for t in faces {
+        let open: Vec<[V3; 3]> = [s.triangle(t)]
+        while open.try_pop() is .Some(q) {
+            let middle = q[0].plus(q[1]).plus(q[2]).times(1.0 / 3.0)
+            for p in [q[0], q[1], q[2], middle] {
+                let away = tree.nearest2(flattened(p), 1e18, mut stack).sqrt()
+                if away > best { best = away; place = p }
+            }
+            // nothing on the piece is farther than its middle by more than its size
+            let size = flat_length(middle, q[0]).max(flat_length(middle, q[1])).max(flat_length(middle, q[2]))
+            let most = tree.nearest2(flattened(middle), 1e18, mut stack).sqrt() + size
+            if most <= best + REACH_FINE.max(best * REACH_SHARE) { continue }
+            let lengths = [flat_length(q[0], q[1]), flat_length(q[1], q[2]), flat_length(q[2], q[0])]
+            let k: u64 = if lengths[0] >= lengths[1] && lengths[0] >= lengths[2] { 0 } else if lengths[1] >= lengths[2] { 1 } else { 2 }
+            let (a, b, c) = (q[k], q[(k + 1) % 3], q[(k + 2) % 3])
+            let half = a.plus(b).times(0.5)
+            open.push([a, half, c])
+            open.push([half, b, c])
+        }
+    }
+    (best, place)
+}
