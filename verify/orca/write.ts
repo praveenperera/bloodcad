@@ -3,8 +3,8 @@ import { writeFileSync } from "node:fs";
 import { crc32, deflateRawSync } from "node:zlib";
 import type { Mesh, Point } from "../threemf.ts";
 
-/** One object on the bed */
-export type Item = { name: string; mesh: Mesh; transform: number[] };
+/** One object on the bed. An object with bodies has no mesh of its own */
+export type Item = { name: string; transform: number[] } & ({ mesh: Mesh } | { bodies: { name: string; mesh: Mesh }[] });
 
 export const move = (x: number, y: number, z: number) => [1, 0, 0, 0, 1, 0, 0, 0, 1, x, y, z];
 
@@ -42,11 +42,19 @@ export function zip(path: string, files: Map<string, Buffer | string>): void {
 }
 
 /** Writes a portable 3MF file: core specification only, no slicer data. Extra files and metadata go in as they are */
+// objects count from 1 in the order of the items, and the bodies come after all of them
 export function writePortable(path: string, items: Item[], extra: { files?: Record<string, string>; metadata?: Record<string, string> } = {}): void {
-  const objects = items.map(({ name, mesh }, i) =>
-    `<object id="${i + 1}" type="model" name="${name}"><mesh><vertices>${
-      mesh.points.map(([x, y, z]) => `<vertex x="${x}" y="${y}" z="${z}"/>`).join("")}</vertices><triangles>${
-      mesh.triangles.map(([a, b, c]) => `<triangle v1="${a}" v2="${b}" v3="${c}"/>`).join("")}</triangles></mesh></object>`);
+  const object = (id: number, name: string, inside: string) => `<object id="${id}" type="model" name="${name}">${inside}</object>`;
+  const shape = (mesh: Mesh) => `<mesh><vertices>${
+    mesh.points.map(([x, y, z]) => `<vertex x="${x}" y="${y}" z="${z}"/>`).join("")}</vertices><triangles>${
+    mesh.triangles.map(([a, b, c]) => `<triangle v1="${a}" v2="${b}" v3="${c}"/>`).join("")}</triangles></mesh>`;
+  // a reader needs every object before the one that uses it
+  const bodies: string[] = [];
+  const whole = items.map((item, i) => object(i + 1, item.name, "mesh" in item ? shape(item.mesh) : `<components>${item.bodies.map(({ name, mesh }) => {
+    bodies.push(object(items.length + bodies.length + 1, name, shape(mesh)));
+    return `<component objectid="${items.length + bodies.length}"/>`;
+  }).join("")}</components>`));
+  const objects = [...bodies, ...whole];
   const build = items.map(({ transform }, i) => `<item objectid="${i + 1}" transform="${transform.join(" ")}"/>`);
   const metadata = Object.entries(extra.metadata ?? {}).map(([key, value]) => `<metadata name="${key}">${value}</metadata>`);
   const xml = '<?xml version="1.0" encoding="UTF-8"?>\n';

@@ -5,7 +5,7 @@ import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { apply, read3mf, readZip, type Mesh, type Point } from "../threemf.ts";
-import { bounds, readProject, type Project, type Settings } from "./project.ts";
+import { bounds, filaments, readProject, type Project, type Settings } from "./project.ts";
 import { move, writePortable, zip, type Item } from "./write.ts";
 
 const bed = 256;
@@ -50,18 +50,27 @@ const open = (path: string) => slice(path, ["--load-settings", `${machine};${pro
 const text = (p: Point) => p.map((x) => +x.toFixed(3)).join(" x ");
 const near = (a: Point, b: Point) => a.every((x, i) => Math.abs(x - b[i]) < 0.01);
 
-/** A part as it stands in a file: its name and the corners of the box around it */
-type Box = { name: string; low: Point; high: Point };
+/** A part as it stands in a file: its name, its filament and the corners of the box around it */
+type Box = { name: string; low: Point; high: Point; filament?: number; bodies?: Box[] };
 
 /** Reads the parts that a portable file puts on the bed */
 function readParts(path: string): Box[] {
-  const { unit, objects, items } = read3mf(path);
+  const { unit, objects, items, parts } = read3mf(path);
+  const chosen = filaments(parts.get("Metadata/model_settings.config") ?? "");
   if (unit !== "millimeter") throw new Error(`${basename(path)} is not in millimeters`);
   if (!items.length) throw new Error(`${basename(path)} has no parts`);
   return items.map(({ id, transform }) => {
     const object = objects.get(id);
-    if (!object?.name || !object.mesh) throw new Error(`${basename(path)}: object ${id} needs a name and a mesh of its own, so use a file with plates and not an assembly`);
-    return { name: object.name, ...bounds(object.mesh.points.map((p) => apply(transform, p))) };
+    if (!object?.name) throw new Error(`${basename(path)}: object ${id} needs a name`);
+    const place = (mesh: Mesh, local = move(0, 0, 0)) => mesh.points.map((p) => apply(transform, apply(local, p)));
+    const filament = chosen.get(id)?.object;
+    if (object.mesh) return { name: object.name, filament, ...bounds(place(object.mesh)) };
+    const bodies = object.components.map(({ id: inner, transform: local }, i): Box => {
+      const body = objects.get(inner);
+      if (!body?.mesh) throw new Error(`${basename(path)}: ${object.name} has a component without a mesh`);
+      return { name: body.name, filament: chosen.get(id)?.parts[i], ...bounds(place(body.mesh, local)) };
+    });
+    return { name: object.name, filament, bodies, ...bounds(bodies.flatMap(({ low, high }) => [low, high])) };
   });
 }
 
@@ -70,14 +79,24 @@ function partProblems(wanted: Box[], { items, plates }: Project): string[] {
   const problems: string[] = [], left = [...items];
   const spots = new Set(wanted.map(({ low }) => `${Math.floor(low[0] / pitch)},${Math.floor(low[1] / pitch)}`));
   if (plates !== spots.size) problems.push(`${plates} plates, expected ${spots.size}`);
-  for (const { name, low, high } of wanted) {
+  for (const { name, low, high, filament, bodies } of wanted) {
     const at = left.findIndex((item) => item.name === name);
     if (at < 0) { problems.push(`${name} is missing`); continue; }
-    const [part] = left.splice(at, 1)[0].parts;
-    const size = high.map((x, i) => x - low[i]) as unknown as Point, got = part.high.map((x, i) => x - part.low[i]) as unknown as Point;
-    const place: Point = [low[0] - Math.floor(low[0] / pitch) * pitch, low[1] - Math.floor(low[1] / pitch) * pitch, low[2]];
-    if (!near(got, size)) problems.push(`${name} is ${text(got)} mm, expected ${text(size)} mm`);
-    else if (!near(part.low, place)) problems.push(`${name} starts at ${text(part.low)} on its plate, expected ${text(place)}`);
+    const [item] = left.splice(at, 1);
+    const made = item.parts.filter(({ kind }) => kind === "normal_part");
+    const corner: Point = [Math.floor(low[0] / pitch) * pitch, Math.floor(low[1] / pitch) * pitch, 0];
+    // OrcaSlicer gives the first filament to an object that names none
+    if (item.filament !== (filament || 1)) problems.push(`${name} has filament ${item.filament}, expected ${filament || 1}`);
+    if (made.length !== (bodies?.length ?? 1)) { problems.push(`${name} has ${made.length} bodies, expected ${bodies?.length ?? 1}`); continue; }
+    (bodies ?? [{ name, low, high }]).forEach((body, i) => {
+      const part = made[i], label = bodies ? `${name}, ${body.name}` : name;
+      const size = body.high.map((x, axis) => x - body.low[axis]) as unknown as Point, got = part.high.map((x, axis) => x - part.low[axis]) as unknown as Point;
+      const place = body.low.map((x, axis) => x - corner[axis]) as unknown as Point;
+      if (bodies && part.name !== body.name) problems.push(`${label} is named ${part.name}`);
+      if (bodies && part.filament !== (body.filament ?? 0)) problems.push(`${label} has filament ${part.filament}, expected ${body.filament ?? 0}`);
+      if (!near(got, size)) problems.push(`${label} is ${text(got)} mm, expected ${text(size)} mm`);
+      else if (!near(part.low, place)) problems.push(`${label} starts at ${text(part.low)} on its plate, expected ${text(place)}`);
+    });
   }
   return [...problems, ...left.map(({ name }) => `${name} is not in the file`)];
 }
@@ -112,6 +131,7 @@ function extrude(outline: [number, number][], depth: number, cap: Point[]): Mesh
 }
 const block = (x: number, y: number, z: number): Mesh =>
   extrude([[-x / 2, 0], [x / 2, 0], [x / 2, z], [-x / 2, z]], y, [[0, 1, 2], [0, 2, 3]]);
+const raised = ({ points, triangles }: Mesh, z: number, x = 0): Mesh => ({ points: points.map((p): Point => [p[0] + x, p[1], p[2] + z]), triangles });
 /** A post with an arm on each side, so the undersides of the arms need support */
 const bracket = (right: number): Mesh => extrude(
   [[-10, 0], [10, 0], [10, 25], [right, 25], [right, 31], [-30, 31], [-30, 25], [-10, 25]], 30,
@@ -137,6 +157,24 @@ const twoPlates = {
       `<plate><metadata key="plater_id" value="${i}"/><metadata key="plater_name" value="plate ${i}"/><model_instance><metadata key="object_id" value="${i}"/><metadata key="instance_id" value="0"/></model_instance></plate>`).join("")}</config>`,
   },
 };
+
+/** A badge of three bodies and a knob. The rest of the badge follows its object, which has the first filament */
+const colored = (mark: number): string => write(`filaments-${mark}`, [
+  { name: "badge", transform: move(128, 128, 0), bodies: [
+    { name: "plate", mesh: block(40, 20, 3) }, { name: "mark", mesh: raised(block(10, 10, 1), 3) }, { name: "rest", mesh: raised(block(4, 4, 1), 3, 12) },
+  ] },
+  { name: "knob", mesh: block(20, 20, 20), transform: move(200, 128, 0) },
+], { files: { "Metadata/model_settings.config": `<?xml version="1.0" encoding="UTF-8"?>\n<config><object id="1"><metadata key="name" value="badge"/>${
+  [["plate", 1], ["mark", mark], ["rest", 0]].map(([name, slot], i) => `<part id="${i + 3}" subtype="normal_part"><metadata key="name" value="${name}"/>${slot ? `<metadata key="extruder" value="${slot}"/>` : ""}</part>`).join("")
+}</object><object id="2"><metadata key="name" value="knob"/><metadata key="extruder" value="2"/></object></config>` } });
+const coloredParts: Box[] = [
+  { name: "badge", low: [108, 118, 0], high: [148, 138, 4], bodies: [
+    { name: "plate", low: [108, 118, 0], high: [148, 138, 3], filament: 1 },
+    { name: "mark", low: [123, 123, 3], high: [133, 133, 4], filament: 3 },
+    { name: "rest", low: [138, 126, 3], high: [142, 130, 4] },
+  ] },
+  { name: "knob", low: [190, 118, 0], high: [210, 138, 20], filament: 2 },
+];
 
 const tunedSettings: Tuned[] = [
   { object: "bracket", settings: { wall_loops: "4", sparse_infill_density: "40%", enable_support: "1", support_type: "tree(manual)" }, paint: { paint_supports: 4 } },
@@ -187,7 +225,7 @@ const check = (what: string, run: () => Promise<string[]>) => run().catch((error
 const refused = (problems: string[], reason: string) =>
   problems.length === 1 && problems[0] === reason ? [] : [`expected only "${reason}", got ${problems.length ? problems.join(", ") : "no problem"}`];
 
-const write = (name: string, items: Item[], extra?: typeof twoPlates): string => {
+const write = (name: string, items: Item[], extra?: Parameters<typeof writePortable>[2]): string => {
   const inner = join(folder, name);
   mkdirSync(inner);
   writePortable(join(inner, "parts.3mf"), items, extra);
@@ -196,7 +234,7 @@ const write = (name: string, items: Item[], extra?: typeof twoPlates): string =>
 
 const given = process.argv.slice(2);
 if (given.length) {
-  for (const path of given) await check(`${basename(path)}: every part has its name, size and place, and slices`, async () => partProblems(readParts(path), (await open(path)).project));
+  for (const path of given) await check(`${basename(path)}: every part has its name, size, place and filament, and slices`, async () => partProblems(readParts(path), (await open(path)).project));
 } else {
   const plain = open(write("plain", sample));
   await Promise.all([
@@ -207,6 +245,9 @@ if (given.length) {
       return [...partProblems([sampleParts[0], { ...sampleParts[2], low: [55 + pitch, 118, 0], high: [85 + pitch, 138, 10] }], project),
         ...project.items.filter(({ plate }, i) => plate !== i + 1).map(({ name, plate }) => `${name} is on plate ${plate}`)];
     }),
+    check("portable file with filaments: every part and body has its own", async () => partProblems(coloredParts, (await open(colored(3))).project)),
+    check("bad input: a body in the wrong filament is refused", async () =>
+      refused(partProblems(coloredParts, (await open(colored(2))).project), "badge, mark has filament 2, expected 3")),
     check("project: settings, modifier and paint are kept and used", async () => {
       const before = await plain, path = join(folder, "tuned.3mf");
       tune(before.path, path);

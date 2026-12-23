@@ -6,12 +6,14 @@ import { move } from "./write.ts";
 export type Settings = Record<string, string>;
 export type Part = {
   name: string; kind: string; settings: Settings;
+  /** Number of its filament, from 1. 0 follows the object */
+  filament: number;
   /** Corners of the box around the part on the bed of its own plate */
   low: Point; high: Point;
   /** Number of painted triangles by kind of paint. A partly painted triangle counts whole */
   paint: Record<string, number>;
 };
-export type Item = { name: string; plate: number; settings: Settings; parts: Part[] };
+export type Item = { name: string; plate: number; settings: Settings; filament: number; parts: Part[] };
 export type Project = { items: Item[]; plates: number };
 
 // names that the file uses for bookkeeping, which are not print settings
@@ -22,6 +24,14 @@ const attributes = (tag: string): Record<string, string> =>
 const metadata = (xml: string): Settings =>
   Object.fromEntries([...xml.matchAll(/<metadata [^>]*>/g)].map(([tag]) => attributes(tag)).map((a) => [a.key, a.value]));
 const settingsOnly = (all: Settings): Settings => Object.fromEntries(Object.entries(all).filter(([key]) => !bookkeeping.test(key)));
+/** The filament of every object by its number, and of its parts in their order. 0 is none */
+export function filaments(config: string): Map<string, { object: number; parts: number[] }> {
+  const number = (xml: string) => Number(metadata(xml).extruder ?? 0);
+  return new Map([...config.matchAll(/<object id="(\d+)"[^>]*>([\s\S]*?)<\/object>/g)].map(([, id, body]) => {
+    const [own, ...parts] = body.split("<part ");
+    return [id, { object: number(own), parts: parts.map(number) }];
+  }));
+}
 const identity = move(0, 0, 0);
 
 /** Corners, and the kind of every painted triangle */
@@ -79,9 +89,9 @@ export function readProject(path: string): Project {
       const placed = points.map((p) => apply(transform, apply(local, p)).map((x, axis) => x - shift[axis]) as unknown as Point);
       const paint: Record<string, number> = {};
       for (const kind of painted) paint[kind] = (paint[kind] ?? 0) + 1;
-      return { name: all.name, kind: subtype, settings: settingsOnly(all), ...bounds(placed), paint };
+      return { name: all.name, kind: subtype, settings: settingsOnly(all), filament: Number(all.extruder ?? 0), ...bounds(placed), paint };
     });
-    return { name: own.name, plate, settings: settingsOnly(own), parts };
+    return { name: own.name, plate, settings: settingsOnly(own), filament: Number(own.extruder ?? 0), parts };
   });
   return { items, plates: plates.length };
 }

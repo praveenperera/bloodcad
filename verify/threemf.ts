@@ -4,12 +4,16 @@ import { inflateRawSync } from "node:zlib";
 
 export type Point = [number, number, number];
 export type Mesh = { points: Point[]; triangles: [number, number, number][] };
+/** An object, with the base material that it names */
+export type ThreeMfObject = { name: string; material?: { name: string; color: string }; mesh?: Mesh; components: { id: string; transform: number[] }[] };
 export type ThreeMf = {
   names: string[];
   parts: Map<string, string>;
   unit?: string;
   metadata: Map<string, string>;
-  objects: Map<string, { name: string; mesh?: Mesh; components: { id: string; transform: number[] }[] }>;
+  /** The base materials of each list, by its number */
+  materials: Map<string, { name: string; color: string }[]>;
+  objects: Map<string, ThreeMfObject>;
   items: { id: string; transform: number[] }[];
 };
 
@@ -79,15 +83,22 @@ export function parse3mf(data: Buffer, path: string): ThreeMf {
   if (!model) throw new Error(`${path} has no model`);
   const types = tags(text.get("[Content_Types].xml") ?? "").filter((t) => t.name === "Default" && t.open).map((t) => t.attributes.Extension);
   for (const name of entries.keys()) if (name !== "[Content_Types].xml" && !types.includes(name.split(".").pop()!)) throw new Error(`${name} has no content type`);
-  const result: ThreeMf = { names: [...entries.keys()], parts: text, metadata: new Map(), objects: new Map(), items: [] };
-  let object: { name: string; mesh?: Mesh; components: { id: string; transform: number[] }[] } | undefined;
+  const result: ThreeMf = { names: [...entries.keys()], parts: text, metadata: new Map(), materials: new Map(), objects: new Map(), items: [] };
+  let object: ThreeMfObject | undefined, list: { name: string; color: string }[] | undefined;
   for (const { name, attributes: a, open, text } of tags(model)) {
     if (!open) continue;
     if (name === "model") result.unit = a.unit;
     if (name === "metadata") result.metadata.set(a.name, text);
+    if (name === "basematerials" || name === "object") {
+      if (result.objects.has(a.id) || result.materials.has(a.id)) throw new Error(`number ${a.id} is there twice`);
+    }
+    if (name === "basematerials") result.materials.set(a.id, (list = []));
+    if (name === "base") list!.push({ name: a.name, color: a.displaycolor });
     if (name === "object") {
-      if (result.objects.has(a.id)) throw new Error(`object ${a.id} is there twice`);
-      result.objects.set(a.id, (object = { name: a.name, components: [] }));
+      // the standard asks for a list that comes first
+      const material = a.pid === undefined ? undefined : result.materials.get(a.pid)?.[number(a.pindex)];
+      if (a.pid !== undefined && !material) throw new Error(`object ${a.id} has a material that does not exist`);
+      result.objects.set(a.id, (object = { name: a.name, material, components: [] }));
     }
     if (name === "mesh") object!.mesh = { points: [], triangles: [] };
     if (name === "vertex") object!.mesh!.points.push([a.x, a.y, a.z].map((x) => Math.fround(number(x))) as Point);
