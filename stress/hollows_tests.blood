@@ -1,0 +1,45 @@
+namespace stress
+
+/// A case from a box or a rod whose wall is known
+fn known_case(move part: cad.Solid, move open: Vec<Opening>, what: HollowUse, wall: f64) -> HollowCase { HollowCase { part, open, what, wall, label: "known" } }
+
+/// A cup of 24 mm with a wall of `side` and a floor of 2 mm
+fn known_cup(side: f64) -> cad.Solid fails { cad.ShapeError } { cad.cut(cad.cylinder(12.0, 30.0)?, cad.cylinder(12.0 - side, 40.0, .{ at: cad.v3(0.0, 0.0, 2.0) })?)? }
+
+/// What the judge finds: thinner by, thicker by, and wrong places in space
+fn judged(c: HollowCase, made: cad.Solid) -> (f64, f64, u64, u64) {
+    let v = judge_wall(c, made, 0.05, 1)
+    assert v.spots > 1000
+    (v.thin.by, v.thick.by, v.missing, v.extra)
+}
+
+test "the judge of walls passes a right one and finds each kind of wrong one" {
+    let top = Opening { at: cad.v3(0.0, 0.0, 30.0), out: cad.v3(0.0, 0.0, 1.0) }
+    let rod = cad.cylinder(12.0, 30.0)?
+    let c = known_case(rod.clone(), [top], .Inside, 2.0)
+    let (thin, thick, missing, extra) = judged(c, known_cup(2.0)?)
+    assert thin < 0.02 && thick < 0.02 && missing == 0 && extra == 0
+    let (thinner, _, gone, _) = judged(c, known_cup(1.7)?)
+    assert (thinner - 0.3).abs() < 0.02 && gone > 100
+    let (_, thicker, _, more) = judged(c, known_cup(2.4)?)
+    assert (thicker - 0.4).abs() < 0.02 && more > 100
+    // a hollow that was forgotten leaves no new face to measure
+    let (_, _, _, full) = judged(c, rod)
+    assert full > 500
+}
+
+test "the judge of walls knows walls around a part and parts that grow and shrink" {
+    let block = cad.box(20.0, 16.0, 12.0, .Center(cad.v3(0.0, 0.0, 0.0)))?
+    let less = cad.box(17.0, 13.0, 9.0, .Center(cad.v3(0.0, 0.0, 0.0)))?
+    let (thin, thick, missing, extra) = judged(known_case(block.clone(), [], .Shrunk, 1.5), less)
+    assert thin < 1e-6 && thick < 1e-6 && missing == 0 && extra == 0
+    // sharp corners stand out farther than a distance allows
+    let more = cad.box(23.0, 19.0, 15.0, .Center(cad.v3(0.0, 0.0, 0.0)))?
+    let (_, corners, _, _) = judged(known_case(block.clone(), [], .Grown, 1.5), more)
+    assert (corners - 1.5 * (std.f64.sqrt(3.0) - 1.0)).abs() < 1e-6
+    let rod = cad.cylinder(10.0, 25.0)?
+    let ends: Vec<Opening> = [Opening { at: cad.v3(0.0, 0.0, 0.0), out: cad.v3(0.0, 0.0, -1.0) }, Opening { at: cad.v3(0.0, 0.0, 25.0), out: cad.v3(0.0, 0.0, 1.0) }]
+    let tube = cad.cut(cad.cylinder(11.0, 25.0)?, cad.cylinder(10.0, 27.0, .{ at: cad.v3(0.0, 0.0, -1.0) })?)?
+    let (a, b, c, d) = judged(known_case(rod, ends, .Around, 1.0), tube)
+    assert a < 0.02 && b < 0.02 && c == 0 && d == 0
+}

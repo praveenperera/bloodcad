@@ -1,0 +1,181 @@
+namespace stress
+
+/// What to do with a shape in a run over walls
+@derive(Copy, Eq) enum HollowUse {
+    /// `shell`, or `hollow` where nothing is open
+    Inside
+    /// `shell_around`
+    Around
+    /// `offset` outward
+    Grown
+    /// `offset` inward
+    Shrunk
+}
+
+/// A flat face that stays open, as a place on it and the direction out of the part
+@derive(Copy) struct Opening { at: cad.V3, out: cad.V3 }
+
+/// A shape that people print, and the wall it gets
+struct HollowCase { part: cad.Solid, open: Vec<Opening>, what: HollowUse, wall: f64, label: str }
+
+/// The shapes of a run over walls
+const HOLLOW_FAMILIES: [str; 4] = ["vases", "domes", "pipes", "handles"]
+
+fn HollowUse.name(u: HollowUse) -> str {
+    match u { .Inside => "inside", .Around => "around", .Grown => "grown", .Shrunk => "shrunk" }
+}
+
+fn hollow_case(family: str, seed: u64) -> HollowCase fails { cad.ShapeError, cad.DrawingError, cad.FeatureError, cad.FreeformError } {
+    let d = Dice.new(seed)
+    let wall = d.between(0.8, 3.0)
+    match family {
+        "vases" => vase_case(mut d, wall)?
+        "domes" => dome_case(mut d, wall)?
+        "pipes" => pipe_case(mut d, wall)?
+        _ => handle_case(mut d, wall)?
+    }
+}
+
+/// One digit after the point is enough to tell cases apart
+fn short(x: f64) -> str { std.text.fmt_f64_fixed(x, 1) }
+
+/// A vase with an open top: turned from smooth curves or from straight lines, twisted, a free surface, or lofted through outlines
+fn vase_case(mut d: Dice, wall: f64) -> HollowCase fails { cad.ShapeError, cad.FeatureError, cad.FreeformError } {
+    let (r, height) = (d.between(18.0, 50.0), d.between(50.0, 150.0))
+    let (foot, neck, rim) = (r * d.between(0.5, 0.95), r * d.between(0.35, 0.9), r * d.between(0.5, 1.1))
+    let what: HollowUse = if d.pick(3) == 0 { .Around } else { .Inside }
+    let kind = d.pick(5)
+    let (part, label) = match kind {
+        0 => {
+            let side = cad.Path.start(cad.v2(0.0, 0.0))?
+            side.line_to(cad.v2(foot, 0.0))?
+            let (belly, narrow) = (height * d.between(0.25, 0.5), height * d.between(0.7, 0.88))
+            side.cubic_to(cad.v2(foot + 0.4 * (r - foot), 0.35 * belly), cad.v2(r, 0.6 * belly), cad.v2(r, belly))?
+            side.cubic_to(cad.v2(r, belly + 0.45 * (narrow - belly)), cad.v2(neck, narrow - 0.4 * (narrow - belly)), cad.v2(neck, narrow))?
+            side.cubic_to(cad.v2(neck, narrow + 0.4 * (height - narrow)), cad.v2(rim - 0.3 * (rim - neck), height - 0.3 * (height - narrow)), cad.v2(rim, height))?
+            side.line_to(cad.v2(0.0, height))?
+            (cad.revolve(cad.Profile.new((move side).close()?)?)?, "smooth")
+        }
+        1 => {
+            let side = cad.Path.start(cad.v2(0.0, 0.0))?
+            for p in [cad.v2(foot, 0.0), cad.v2(r, height * d.between(0.2, 0.45)), cad.v2(neck, height * d.between(0.6, 0.85)), cad.v2(rim, height), cad.v2(0.0, height)] { side.line_to(p)? }
+            (cad.revolve(cad.Profile.new((move side).close()?)?)?, "cones")
+        }
+        2 => {
+            let sides = 3 + d.pick(6)
+            let outline = cad.Loop.polysides(r, sides)?.drawing()?
+            let soft = (try outline.fillet(r * d.between(0.08, 0.3))).ok() ?? outline
+            let twist = d.between(-120.0, 120.0)
+            (cad.extrude_shaped(soft.profiles()[0], height, .{ twist, end_scale: d.between(0.7, 1.4), law: .SCurve })?, "twisted $sides sides")
+        }
+        3 => {
+            // a free surface, whose rim can flare
+            let (rings, heights): (Vec<cad.Wire>, [f64; 4]) = ([], [0.0, 0.35, 0.8, 1.0])
+            let flat = d.between(0.75, 1.0)
+            for (i, size) in [(0u64, foot), (1, r), (2, neck), (3, rim)] { rings.push(cad.Wire.ellipse(size, flat * size, .{ at: cad.v3(0.0, 0.0, height * heights[i]) })?) }
+            (cad.FreeSurface.loft(rings, .{ bulge: r })?.filled()?, "free")
+        }
+        _ => {
+            let sections: Vec<cad.Section> = []
+            let heights = [0.0f64, 0.35, 0.75, 1.0]
+            for (i, size) in [(0u64, foot), (1, r), (2, neck), (3, rim)] {
+                let corner = size * d.between(0.3, 0.9)
+                let depth = size * d.between(0.8, 1.0)
+                sections.push(cad.Section.at_height(cad.Profile.new(cad.Loop.rounded_rectangle(2.0 * size, 2.0 * depth, corner.min(0.99 * depth))?)?, height * heights[i]))
+            }
+            (cad.loft_shaped(sections, .{ ruled: false, bulge: r })?, "lofted")
+        }
+    }
+    HollowCase { part, open: [Opening { at: cad.v3(0.0, 0.0, height), out: cad.v3(0.0, 0.0, 1.0) }], what, wall, label: "$label r=${short(r)} h=${short(height)}" }
+}
+
+/// A box, a round box or a rod under a wide dome, open below or closed all around
+fn dome_case(mut d: Dice, wall: f64) -> HollowCase fails { cad.ShapeError, cad.FeatureError } {
+    let (width, depth, side) = (d.between(25.0, 110.0), d.between(25.0, 80.0), d.between(6.0, 40.0))
+    let reach = (width * width + depth * depth).sqrt() / 2.0
+    let kind = d.pick(4)
+    let corner = width.min(depth) * d.between(0.05, 0.4)
+    let (block, foot, half) = match kind {
+        0 => (cad.box(width, depth, 200.0, .Center(cad.v3(0.0, 0.0, 100.0)))?, "box", reach)
+        1 => (cad.cylinder(width / 2.0, 200.0)?, "rod", width / 2.0)
+        _ => (cad.extrude(cad.Profile.new(cad.Loop.rounded_rectangle(width, depth, corner)?)?, 200.0)?, "round box", reach - corner * (std.f64.sqrt(2.0) - 1.0))
+    }
+    let radius = half * d.between(1.05, 5.0)
+    let ball = cad.sphere(radius, .{ at: cad.v3(0.0, 0.0, side - (radius * radius - half * half).sqrt()) })?
+    // the ball reaches past the floor on wide domes, and the block ends there
+    let slab = cad.box(2.1 * half, 2.1 * half, 2.0 * side, .Center(cad.v3(0.0, 0.0, 0.0)))?
+    let part = if ball.bounds().low.z > -1.0 { cad.intersect(cad.union(ball, slab)?, block)? } else { cad.intersect(ball, block)? }
+    let soft = ""
+    // the edge between the side and the dome, halfway along the front
+    let (front, size) = (if kind == 1 { width / 2.0 } else { depth / 2.0 }, d.between(1.0, 6.0))
+    if d.pick(2) == 0 {
+        let edge = cad.v3(0.0, -front, side - (radius * radius - half * half).sqrt() + (radius * radius - front * front).sqrt())
+        if (try cad.fillet(part, part.edges_at([edge])?, size)) is .Ok(made) { part = made; soft = " soft ${short(size)}" }
+    }
+    let (open, what): (Vec<Opening>, HollowUse) = match d.pick(6) {
+        0 | 1 | 2 => ([Opening { at: AT_ZERO, out: cad.v3(0.0, 0.0, -1.0) }], .Inside)
+        3 => ([Opening { at: AT_ZERO, out: cad.v3(0.0, 0.0, -1.0) }], .Around)
+        4 => ([], .Grown)
+        _ => ([], .Shrunk)
+    }
+    HollowCase { part, open, what, wall, label: "$foot$soft ${short(width)}x${short(depth)} side=${short(side)} ball=${short(radius)}" }
+}
+
+const AT_ZERO: cad.V3 = cad.V3 { x: 0.0, y: 0.0, z: 0.0 }
+
+/// A straight pipe from a round end to an oval one, open at both
+fn pipe_case(mut d: Dice, wall: f64) -> HollowCase fails { cad.ShapeError, cad.FeatureError } {
+    let (r, length) = (d.between(8.0, 30.0), d.between(20.0, 100.0))
+    let (rx, ry) = (r * d.between(0.35, 1.0), r * d.between(1.0, 2.2))
+    let round = cad.Loop.circle(r)?
+    let kind = d.pick(4)
+    let oval = if kind == 3 { cad.Loop.rounded_rectangle(2.0 * rx, 2.0 * ry, 0.98 * rx)? } else { cad.Loop.ellipse(rx, ry)? }
+    let (part, name) = match kind {
+        0 => (cad.loft_shaped([cad.Section.at_height(cad.Profile.new(round)?, 0.0), cad.Section.at_height(cad.Profile.new(oval)?, length)])?, "loft")
+        _ => {
+            let stops = [cad.SweepStop { profile: cad.Profile.new(round)?, at: 0.0 }, cad.SweepStop { profile: cad.Profile.new(oval)?, at: 1.0 }]
+            let way = cad.Wire.line(AT_ZERO, cad.v3(0.0, 0.0, length))?
+            (cad.sweep_between(stops, way, .{ up: cad.Y_AXIS }, if kind == 1 { .Straight } else { .Eased })?, if kind == 1 { "straight" } else if kind == 2 { "eased" } else { "slot" })
+        }
+    }
+    let open: Vec<Opening> = [Opening { at: AT_ZERO, out: cad.v3(0.0, 0.0, -1.0) }, Opening { at: cad.v3(0.0, 0.0, length), out: cad.v3(0.0, 0.0, 1.0) }]
+    HollowCase { part, open, what: if d.pick(2) == 0 { .Around } else { .Inside }, wall, label: "$name r=${short(r)} to ${short(rx)}x${short(ry)} l=${short(length)}" }
+}
+
+/// A grip lofted through ovals, with round ends or with one flat end
+fn handle_case(mut d: Dice, wall: f64) -> HollowCase fails { cad.ShapeError, cad.FeatureError, cad.FreeformError } {
+    let (length, r) = (d.between(50.0, 130.0), d.between(8.0, 18.0))
+    let flat = d.between(0.6, 1.0)
+    let bow = d.between(-8.0, 8.0)
+    let sizes = [r * d.between(0.6, 1.0), r * d.between(0.9, 1.3), r * d.between(0.6, 1.1)]
+    let kind = d.pick(3)
+    let turned = cad.Affine.turn_z(d.between(0.0, 90.0))
+    let (part, name, is_open) = match kind {
+        // both ends are domes
+        0 | 1 => {
+            let rings: Vec<cad.Wire> = []
+            for i in 0..3u64 {
+                let at = cad.v3([0.0f64, bow, 0.0][i], 0.0, length * [0.12f64, 0.5, 0.88][i])
+                rings.push(cad.Wire.ellipse(sizes[i], flat * sizes[i], .{ at })?)
+            }
+            let end = cad.v3(0.0, 0.0, length)
+            let options = if kind == 0 { cad.GuidedLoftOptions { start: .Round(AT_ZERO), end: .Round(end), bulge: r } } else { cad.GuidedLoftOptions { end: .Round(end), bulge: r } }
+            (cad.FreeSurface.loft(rings, options)?.filled()?, if kind == 0 { "domes" } else { "one dome" }, kind == 1)
+        }
+        // flat ends with a round along the edge
+        _ => {
+            let sections: Vec<cad.Section> = [cad.Section.at_height(cad.Profile.new(cad.Loop.ellipse(sizes[i], flat * sizes[i])?)?, length * i.to_f64() / 2.0) for i in 0..3u64]
+            let bar = cad.loft_shaped(sections, .{ ruled: false, bulge: r })?
+            (cad.fillet(bar, bar.edges_at([cad.v3(sizes[0], 0.0, 0.0), cad.v3(sizes[2], 0.0, length)])?, r * d.between(0.1, 0.25))?, "soft ends", false)
+        }
+    }
+    let low = part.bounds().low.z
+    // the middle of the flat end is not on the axis when the grip bends
+    let open: Vec<Opening> = if is_open && d.pick(2) == 0 { [Opening { at: cad.v3(0.0, 0.0, low), out: cad.v3(0.0, 0.0, -1.0) }] } else { [] }
+    let what: HollowUse = if open.len() > 0 { if d.pick(3) == 0 { .Around } else { .Inside } } else { [HollowUse.Inside, .Inside, .Grown, .Shrunk][d.pick(4)] }
+    let spin = turned
+    HollowCase {
+        part: part.moved(spin)?, open: [Opening { at: spin.point(o.at), out: o.out } for o in open], what, wall,
+        label: "$name r=${short(r)} l=${short(length)} bow=${short(bow)} flat=${std.text.fmt_f64_fixed(flat, 2)}",
+    }
+}

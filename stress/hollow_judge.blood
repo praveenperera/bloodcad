@@ -1,0 +1,236 @@
+namespace stress
+
+// Measures a wall from the outside: which places are material, and how far the new faces are from the old ones. Shares
+// no code with `cad`, which has a proof of its own
+
+/// Triangles in nested boxes, for distances and for what lies inside
+struct WallTree { triangles: Vec<[cad.V3; 3]>, order: Vec<u64>, cells: Vec<WallCell> }
+
+/// A box around `order[first..end]`. `right` is the second half, and zero in a cell without halves
+@derive(Copy) struct WallCell { low: cad.V3, high: cad.V3, first: u64, end: u64, right: u64 }
+
+fn WallTree.new(move triangles: Vec<[cad.V3; 3]>) -> WallTree {
+    let n = triangles.len()
+    let t = WallTree { triangles, order: Vec.from_fn<u64>(n) { i => i }, cells: [] }
+    if n > 0 { t.divide(0, n) }
+    t
+}
+
+fn WallTree.divide(mut t: WallTree, first: u64, end: u64) {
+    let low = cad.v3(1e300, 1e300, 1e300)
+    let high = cad.v3(-1e300, -1e300, -1e300)
+    for i in first..end { for p in t.triangles[t.order[i]] {
+        low = cad.v3(low.x.min(p.x), low.y.min(p.y), low.z.min(p.z))
+        high = cad.v3(high.x.max(p.x), high.y.max(p.y), high.z.max(p.z))
+    } }
+    let at = t.cells.len()
+    t.cells.push(WallCell { low, high, first, end, right: 0 })
+    if end - first <= 6 { return }
+    let size = high.minus(low)
+    let keys: Vec<(f64, u64)> = [{
+        let c = t.triangles[t.order[i]]
+        let m = c[0].plus(c[1]).plus(c[2])
+        (if size.x >= size.y && size.x >= size.z { m.x } else if size.y >= size.z { m.y } else { m.z }, t.order[i])
+    } for i in first..end]
+    keys.sort_by { a, b => if a.0 < b.0 { Ordering.Less } else if a.0 > b.0 { Ordering.Greater } else { a.1.cmp(b.1) } }
+    for i in 0..keys.len() { t.order[first + i] = keys[i].1 }
+    let half = (first + end) / 2
+    t.divide(first, half)
+    t.cells[at].right = t.cells.len()
+    t.divide(half, end)
+}
+
+fn WallCell.gap2(c: WallCell, p: cad.V3) -> f64 {
+    let x = (c.low.x - p.x).max(p.x - c.high.x).max(0.0)
+    let y = (c.low.y - p.y).max(p.y - c.high.y).max(0.0)
+    let z = (c.low.z - p.z).max(p.z - c.high.z).max(0.0)
+    x * x + y * y + z * z
+}
+
+/// The place in a triangle that is closest to a point, over the inside or over one of the sides
+fn foot_on(p: cad.V3, c: [cad.V3; 3]) -> cad.V3 {
+    let n = c[1].minus(c[0]).cross(c[2].minus(c[0]))
+    let inside = n.dot(n) > 0.0
+    let (best, gap) = (c[0], std.f64.INFINITY)
+    for i in 0..3u64 {
+        let (a, b) = (c[i], c[(i + 1) % 3])
+        let way = b.minus(a)
+        if way.cross(p.minus(a)).dot(n) < 0.0 { inside = false }
+        let along = if way.dot(way) > 0.0 { (p.minus(a).dot(way) / way.dot(way)).max(0.0).min(1.0) } else { 0.0 }
+        let q = a.plus(way.times(along))
+        if q.minus(p).len() < gap { gap = q.minus(p).len(); best = q }
+    }
+    if inside { p.minus(n.times(p.minus(c[0]).dot(n) / n.dot(n))) } else { best }
+}
+
+/// The distance to the closest triangle and the number of that triangle, if one is closer than `most`
+fn WallTree.nearest(t: WallTree, p: cad.V3, most: f64) -> Option<(f64, u64)> {
+    let (best, on) = (most, t.triangles.len())
+    let stack: Vec<u64> = if t.cells.len() > 0 { [0] } else { [] }
+    while stack.try_pop() is .Some(i) {
+        let c = t.cells[i]
+        if c.gap2(p) >= best * best { continue }
+        if c.right == 0 {
+            for k in c.first..c.end {
+                let gap = foot_on(p, t.triangles[t.order[k]]).minus(p).len()
+                if gap < best { best = gap; on = t.order[k] }
+            }
+            continue
+        }
+        let (l, r) = (i + 1, c.right)
+        if t.cells[l].gap2(p) <= t.cells[r].gap2(p) { stack.push(r); stack.push(l) } else { stack.push(l); stack.push(r) }
+    }
+    if on == t.triangles.len() { .None } else { .Some((best, on)) }
+}
+
+/// How often the surface goes around a place, counted along a ray that starts there
+fn WallTree.winding(t: WallTree, p: cad.V3, way: cad.V3) -> i64 {
+    let (sum, stack): (i64, Vec<u64>) = (0, if t.cells.len() > 0 { [0] } else { [] })
+    let inverse = cad.v3(1.0 / way.x, 1.0 / way.y, 1.0 / way.z)
+    while stack.try_pop() is .Some(i) {
+        let c = t.cells[i]
+        let (a, b) = (c.low.minus(p), c.high.minus(p))
+        let (x0, x1, y0, y1, z0, z1) = (a.x * inverse.x, b.x * inverse.x, a.y * inverse.y, b.y * inverse.y, a.z * inverse.z, b.z * inverse.z)
+        let from = x0.min(x1).max(y0.min(y1)).max(z0.min(z1)).max(0.0)
+        if from > x0.max(x1).min(y0.max(y1)).min(z0.max(z1)) + 1e-9 { continue }
+        if c.right != 0 { stack.push(i + 1); stack.push(c.right); continue }
+        for k in c.first..c.end {
+            let s = t.triangles[t.order[k]]
+            let (e, f, g) = (s[1].minus(s[0]), s[2].minus(s[0]), p.minus(s[0]))
+            let n = e.cross(f)
+            let slope = way.dot(n)
+            if slope == 0.0 { continue }
+            let far = -g.dot(n) / slope
+            let q = g.cross(way)
+            let (u, v) = (-f.dot(q) / slope, e.dot(q) / slope)
+            if far <= 0.0 || u < 0.0 || v < 0.0 || u + v > 1.0 { continue }
+            sum += if slope > 0.0 { 1 } else { -1 }
+        }
+    }
+    sum
+}
+
+/// Whether a place is in the material. Rays that meet an edge can miscount, so three of them vote
+fn WallTree.holds(t: WallTree, p: cad.V3) -> bool {
+    let votes: u64 = 0
+    for way in [cad.v3(0.5377, 0.3217, 0.7793), cad.v3(-0.2191, 0.8127, -0.5399), cad.v3(0.6911, -0.7019, 0.1723)] { if t.winding(p, way) > 0 { votes += 1 } }
+    votes >= 2
+}
+
+/// What a wall looks like from the outside
+struct WallVerdict {
+    /// How much thinner than asked for the wall is, and where
+    thin: WallMiss
+    /// The same for a wall that is too thick
+    thick: WallMiss
+    /// Places in the layer that are no material, and places beyond it that are
+    missing: u64
+    extra: u64
+    first_missing: Option<cad.V3>
+    first_extra: Option<cad.V3>
+    /// Places that were looked at
+    spots: u64
+}
+
+/// Spots in the space around the wall
+const WALL_SPOTS: u64 = 4000
+
+/// Compares a result with what the distances to the old faces ask for
+///
+/// `slack` is how far off a face may be before a place in space counts as wrong. The faces themselves are measured
+/// without it
+fn judge_wall(c: HollowCase, made: cad.Solid, slack: f64, seed: u64) -> WallVerdict {
+    let part = c.part
+    let (kept, all, bare): (Vec<[cad.V3; 3]>, Vec<[cad.V3; 3]>, Vec<bool>) = ([], [], [])
+    for t in 0..part.triangle_count() {
+        let s = [corner(part, 3 * t), corner(part, 3 * t + 1), corner(part, 3 * t + 2)]
+        all.push(s)
+        let is_open = c.open.any { o => s.all { p => p.minus(o.at).dot(o.out).abs() < 1e-6 } }
+        bare.push(is_open)
+        if !is_open { kept.push(s) }
+    }
+    let old = WallTree.new(all)
+    let faces = WallTree.new(move kept)
+    let new = WallTree.new([[corner(made, 3 * t), corner(made, 3 * t + 1), corner(made, 3 * t + 2)] for t in 0..made.triangle_count()])
+    let d = c.wall
+    let side: f64 = if c.what == .Inside || c.what == .Shrunk { -1.0 } else { 1.0 }
+    let out = WallVerdict { thin: WallMiss { by: 0.0, at: AT_ZERO }, thick: WallMiss { by: 0.0, at: AT_ZERO }, missing: 0, extra: 0, first_missing: .None, first_extra: .None, spots: 0 }
+    // the new faces first. Large triangles have more places to look at
+    for t in 0..new.triangles.len() {
+        let s = new.triangles[t]
+        let longest = s[1].minus(s[0]).len().max(s[2].minus(s[1]).len()).max(s[0].minus(s[2]).len())
+        let n = (longest / d).ceil().max(1.0).min(12.0).to_u64()
+        for i in 0..=n { for j in 0..=(n - i) {
+            let (a, b) = (i.to_f64() / n.to_f64(), j.to_f64() / n.to_f64())
+            let p = s[0].times(a).plus(s[1].times(b)).plus(s[2].times(1.0 - a - b))
+            // on the plane of an open face the wall ends, and beyond it there is none
+            if c.open.any({ o => p.minus(o.at).dot(o.out) > -2.0 * slack }) { continue }
+            let .Some((gap, on)) = faces.nearest(p, 1e9) else { continue }
+            if gap < 1e-4 { continue }
+            // where a Boolean cut the old faces anew
+            if gap < 0.02 && old.nearest(p, 0.02) is .Some(_) { continue }
+            out.spots += 1
+            out.thin = out.thin.most(d - gap, p)
+            let over = height_over(faces, c, p, gap, on)
+            if gap > d { out.thick = out.thick.most(over - d, p) }
+        } }
+    }
+    // then places in space, most of them close to where the wall ends
+    let dice = Dice.new(seed + 77)
+    let box = part.bounds()
+    let (low, high) = (box.low.minus(cad.v3(1.5 * d, 1.5 * d, 1.5 * d)), box.high.plus(cad.v3(1.5 * d, 1.5 * d, 1.5 * d)))
+    let sums: Vec<f64> = []
+    let sum: f64 = 0.0
+    for s in faces.triangles { sum += s[1].minus(s[0]).cross(s[2].minus(s[0])).len(); sums.push(sum) }
+    for i in 0..WALL_SPOTS {
+        let p = cad.v3(dice.between(low.x, high.x), dice.between(low.y, high.y), dice.between(low.z, high.z))
+        if i % 4 != 0 {
+            let s = faces.triangles[first_over(sums, dice.between(0.0, sum))]
+            let (a, b) = (dice.between(0.0, 1.0), dice.between(0.0, 1.0))
+            if a + b > 1.0 { a = 1.0 - a; b = 1.0 - b }
+            let n = s[1].minus(s[0]).cross(s[2].minus(s[0]))
+            if n.len() == 0.0 { continue }
+            let high = match i % 4 { 1 => d - 1.5 * slack, 2 => d + 1.5 * slack, _ => dice.between(-0.5, 3.0) * d }
+            p = s[0].times(a).plus(s[1].times(b)).plus(s[2].times(1.0 - a - b)).plus(n.unit().times(side * high))
+        }
+        // beyond an open face, and right at it, other rules hold
+        if c.open.any({ o => p.minus(o.at).dot(o.out).abs() < 2.0 * slack }) { continue }
+        let .Some((gap, on)) = faces.nearest(p, 1e9) else { continue }
+        if gap < slack || (gap - d).abs() < slack { continue }
+        let within = old.holds(p)
+        let over = height_over(faces, c, p, gap, on)
+        // straight over the end of a face the plane of that face says where the layer is
+        if over < gap - 1e-6 && (over - d).abs() < slack + 0.1 * (gap - over) { continue }
+        let past = c.open.any { o => p.minus(o.at).dot(o.out) > 0.0 }
+        let in_layer = over < d
+        let wanted = match c.what {
+            .Inside => within && in_layer
+            .Around => !within && in_layer && !past
+            .Grown => within || in_layer
+            .Shrunk => within && !in_layer
+        }
+        // a wall around a part covers nothing beyond its rim that is not over a face
+        if c.what == .Around && !within && over < gap - 1e-6 { continue }
+        out.spots += 1
+        let has = new.holds(p)
+        if wanted && !has { out.missing += 1; if out.first_missing is .None { out.first_missing = .Some(p) } }
+        if !wanted && has { out.extra += 1; if out.first_extra is .None { out.first_extra = .Some(p) } }
+    }
+    out
+}
+
+/// The first place in a rising row that is not below `x`
+fn first_over(row: [f64], x: f64) -> u64 {
+    let (low, high) = (0u64, row.len() - 1)
+    while low < high { let m = (low + high) / 2; if row[m] < x { low = m + 1 } else { high = m } }
+    low
+}
+
+/// The distance of a place from the old faces. Beside an open face the last face goes on in its own plane, as the wall does
+fn height_over(faces: WallTree, c: HollowCase, p: cad.V3, gap: f64, on: u64) -> f64 {
+    let s = faces.triangles[on]
+    let foot = foot_on(p, s)
+    if !c.open.any({ o => foot.minus(o.at).dot(o.out).abs() < 1e-6 }) { return gap }
+    let n = s[1].minus(s[0]).cross(s[2].minus(s[0])).unit()
+    p.minus(foot).dot(n).abs()
+}
