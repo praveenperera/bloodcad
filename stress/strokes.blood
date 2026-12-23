@@ -1,0 +1,44 @@
+namespace stress
+
+const STROKE_LETTERS: str = "A B C D E F G H I J K L M N O P Q R S T U V W X Y Z 0 1 2 3 4 5 6 7 8 9"
+
+/// What came of opening letters: shrinking them, growing the rest back and taking that away. `thin` names those with
+/// thin strokes
+struct StrokeTally { runs: u64, faults: Vec<str>, touching: u64, thin: Vec<str> }
+
+/// Opens every letter by every distance and looks for thin strokes. All distances are for letters 12 mm tall
+fn stroke_campaign(font: cad.Font, letters: str, distances: [f64]) -> StrokeTally fails { cad.FontError, cad.TextError, cad.ShapeError } {
+    let t = StrokeTally { runs: 0, faults: [], touching: 0, thin: [] }
+    for c in letters.split(" ") {
+        let d = font.draw(c, .{ size: 16.5 })?.profiles()[0].drawing()
+        for far in distances {
+            t.runs += 1
+            match (try t.open_letter(d, far, "$c by $far")) { .Ok(_) => {}, .Err(e) => { t.faults.push("$c by $far: ${std.text.show(e)}") } }
+        }
+    }
+    t
+}
+
+fn StrokeTally.open_letter(mut t: StrokeTally, d: cad.Drawing, far: f64, name: str) fails { cad.DrawingError } {
+    let thin = d.thin_parts(2.0 * far)?
+    if thin.len() > 0 { t.thin.push(name.clone()) }
+    let small = match (try d.offset(-far)) { .Ok(s) => s, .Err(.Nothing) => { return }, .Err(e) => fail e }
+    let wide = small.offset(far)?
+    let parts = d.cut_parts(wide)?
+    let sum: f64 = 0.0
+    for p in parts { sum += p.area() }
+    // opening with round corners never adds anything
+    if (sum - d.area() + wide.area()).abs() > 1e-4 * d.edge_length() { t.faults.push("$name: the parts have $sum mm2 and not ${d.area() - wide.area()}") }
+    for p in thin { if p.area() > sum + 1e-3 * d.edge_length() { t.faults.push("$name: a thin part is larger than all that is gone") } }
+    match (try d.cut(wide)) {
+        .Ok(rest) => { if (rest.area() - sum).abs() > 1e-6 { t.faults.push("$name: cut and cut_parts differ") } }
+        .Err(.Nothing) => { if sum > 1e-6 { t.faults.push("$name: cut finds nothing") } }
+        // two parts can really meet in a corner of the letter
+        .Err(.Touching(_)) => { t.touching += 1 }
+        .Err(e) => fail e
+    }
+}
+
+fn read_font(name: str) -> cad.Font needs { std.sys.Fs } fails { std.sys.IoError, cad.FontError } {
+    cad.Font.parse(std.sys.Fs.read("fonts/inter/$name")?)?
+}

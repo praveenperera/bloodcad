@@ -1,6 +1,6 @@
 namespace stress
 
-const USAGE: str = "usage: stress FAMILY|all FIRST_SEED COUNT | stress drawings|pockets FAMILY|all FIRST_SEED COUNT | stress draw FAMILY SEED | stress save FAMILY SEED OUT_DIR"
+const USAGE: str = "usage: stress FAMILY|all FIRST_SEED COUNT | stress drawings|pockets FAMILY|all FIRST_SEED COUNT | stress strokes | stress draw FAMILY SEED | stress save FAMILY SEED OUT_DIR"
 
 /// The outcome of one seed. `None` means the shapes themselves could not be built
 struct Outcome { seed: u64, verdict: Option<Verdict> }
@@ -56,7 +56,7 @@ needs { std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
 }
 
 fn run(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.tasks.Tasks }
-fails { std.sys.IoError, std.Malformed, std.Overflow } {
+fails { std.sys.IoError, std.Malformed, std.Overflow, cad.FontError, cad.TextError, cad.ShapeError } {
     if args.len() == 4 && args[0] == "save" {
         let .Some(family) = find_family(args[1]) else { return usage() }
         let seed = std.num.parse_u64(args[2])?
@@ -79,6 +79,14 @@ fails { std.sys.IoError, std.Malformed, std.Overflow } {
             return 0
         }
         return usage()
+    }
+    if args == ["strokes"] {
+        let distances = [0.1 * i.to_f64() for i in 1u64..=12]
+        let t = stroke_campaign(read_font("Inter-Bold-subset.ttf")?, STROKE_LETTERS, distances)?
+        for f in t.faults { std.sys.Stdio.write_out("  $f\n")? }
+        std.sys.Stdio.write_out("${t.runs} cases, ${t.faults.len()} faults, ${t.touching} times parts touch in a point, ${t.thin.len()} with thin strokes\n")?
+        for name in t.thin { std.sys.Stdio.write_out("  $name\n")? }
+        return if t.faults.len() == 0 { 0 } else { 1 }
     }
     if args.len() == 4 && (args[0] == "drawings" || args[0] == "pockets") {
         let task: FlatTask = if args[0] == "drawings" { .Drawings } else { .Pockets }
@@ -105,6 +113,7 @@ fn usage() -> u8 needs { std.sys.Stdio } {
     2
 }
 
-pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.Overflow } {
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs }
+fails { std.sys.IoError, std.Malformed, std.Overflow, cad.FontError, cad.TextError, cad.ShapeError } {
     provide { std.tasks.PoolTasks } { run(std.os.args())? }
 }
