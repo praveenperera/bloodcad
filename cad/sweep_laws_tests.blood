@@ -56,6 +56,47 @@ test "a second path sets the width" {
     assert declined(try sweep(bar, path, .{ up: Y_AXIS, size: .WidthTo(Wire.lines([v3(5.0, 0.0, 0.0), v3(5.0, 0.0, 30.0)])?) })) == .Some(.BadPath)
 }
 
+test "the width follows every corner and narrow bump of a second path" {
+    let bar = law_bar(4.0, 3.0)?
+    let path = Wire.line(ORIGIN, v3(0.0, 0.0, 100.0))?
+    // a narrow peak between two of the even places, a roof with one ridge, and a small round bump
+    let peak = Wire.lines([v3(5.0, 0.0, 0.0), v3(5.0, 0.0, 50.0), v3(10.0, 0.0, 50.05), v3(5.0, 0.0, 50.1), v3(5.0, 0.0, 100.0)])?
+    let roof = Wire.lines([v3(5.0, 0.0, 0.0), v3(25.0, 0.0, 33.3), v3(5.0, 0.0, 100.0)])?
+    let bump = Wire.joined([Wire.line(v3(5.0, 0.0, 0.0), v3(5.0, 0.0, 40.3))?, Wire.arc_through(v3(5.0, 0.0, 40.3), v3(5.4, 0.0, 40.8), v3(5.0, 0.0, 41.3))?, Wire.line(v3(5.0, 0.0, 41.3), v3(5.0, 0.0, 100.0))?])?
+    for guide in [peak, roof, bump] {
+        let made = sweep(bar, path, .{ up: Y_AXIS, size: .WidthTo(guide.clone()) })?
+        assert sound(made)
+        for i in 0u64..=200 {
+            let p = guide.at(i.to_f64() / 200.0)?
+            assert made.distance_to(p) < 0.011
+        }
+        for p in guide.points()? { assert made.distance_to(p) < 0.011 }
+    }
+    // beside a bent path as well
+    let around = Wire.ellipse_arc(40.0, 40.0, 0.0, 90.0)?
+    let inward = Wire.lines([v3(30.0, 0.0, 0.0), v3(16.0, 16.0, 0.0), v3(0.0, 30.0, 0.0)])?
+    let bent = sweep(bar, around, .{ size: .WidthTo(inward.clone()) })?
+    for i in 0u64..=100 { assert bent.distance_to(inward.at(i.to_f64() / 100.0)?) < 0.011 }
+    // a step has two widths in one place
+    let step = Wire.lines([v3(5.0, 0.0, 0.0), v3(5.0, 0.0, 50.0), v3(9.0, 0.0, 50.0), v3(9.0, 0.0, 100.0)])?
+    assert declined(try sweep(bar, path, .{ up: Y_AXIS, size: .WidthTo(step) })) == .Some(.BadPath)
+}
+
+test "a profile that is made larger keeps its curves within the tolerance" {
+    let small = Profile.new(Loop.circle(1.0)?)?
+    let path = Wire.line(ORIGIN, v3(0.0, 0.0, 100.0))?
+    let guide = Wire.line(v3(100.0, 0.0, 0.0), v3(100.0, 0.0, 100.0))?
+    let stops: Vec<SweepStop> = [.{ profile: small.clone(), at: 0.0 }, .{ profile: small.clone(), at: 1.0 }]
+    let grown = SweepOptions { up: Y_AXIS, size: .ReachTo(guide) }
+    let around = SweepOptions { up: Y_AXIS, wall: .Outside(99.0) }
+    for made in [sweep(small, path, grown)?, sweep_between(stops, path, grown)?, sweep(small, path, around)?, sweep_between(stops, path, around)?] {
+        for i in 0u64..90 {
+            let (s, c) = sin_cos_degrees(i.to_f64() * 0.37)
+            assert made.distance_to(v3(100.0 * c, 100.0 * s, 50.0)) < 0.011
+        }
+    }
+}
+
 test "a twisted ring closes when its outline meets itself" {
     let circle = Wire.circle(30.0)?
     let square = law_bar(8.0, 8.0)?

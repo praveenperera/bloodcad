@@ -67,10 +67,19 @@ fails { FeatureError } {
     if path.is_closed() { fail .Mismatch }
     let way = [s.at for s in stops]
     check_shares(way)?
-    let most = options.size.laws()?.most()
     let flat: Vec<Section> = [Section.at_height(s.profile.clone(), 0.0) for s in stops]
-    let (outline, rows, flats) = matched_rings(flat, options.tolerance.shrunk(most))?
-    SweepOutline.between(outline, flats, rows, way, change, options.tolerance.shrunk(most))?.swept(path, options)?
+    let laws = options.size.laws()?
+    let outline = matched_outline(flat, way, change, options.tolerance.shrunk(laws.most()))?
+    if laws is .Guided { guide, both } { laws = outline.guided(path, options, guide, both)? }
+    // the largest size decides how many facets a curve needs, and a wall around the outside makes it larger
+    let size = laws.most() + (if options.wall is .Outside(w) && w > 0.0 && w <= REACH { w / outline.reach } else { 0.0 })
+    if size > 1.0 { outline = matched_outline(flat, way, change, options.tolerance.shrunk(size))? }
+    outline.swept(path, options)?
+}
+
+fn matched_outline(flat: [Section], way: [f64], change: SweepChange, tolerance: Tolerance) -> SweepOutline fails { FeatureError } {
+    let (outline, rows, flats) = matched_rings(flat, tolerance)?
+    SweepOutline.between(outline, flats, rows, way, change, tolerance)?
 }
 
 /// The outline of a sweep at every share of the way, flat and before its size and twist
@@ -165,16 +174,18 @@ fn SweepOutline.motion_between(s: SweepOutline, from: f64, to: f64) -> (f64, f64
 /// The size along the path that a guide asks for
 fn SweepOutline.guided(s: SweepOutline, path: Wire, o: SweepOptions, guide: Wire, both: bool) -> SizeLaws fails { FeatureError } {
     let rough = path.stations(s.reach, o.tolerance)?
-    // enough places to see every bend of the guide, also beside a straight path
-    let bends = 2 * core(try guide.points(o.tolerance))?.len()
-    let count: u64 = if bends < 64 { 64 } else if bends > 1024 { 1024 } else { bends }
-    let stops: Vec<Station> = [rough[0]]
+    let line = core(try guide.points(o.tolerance))?
+    // the points of the guide say little about its straight pieces beside a bent path
+    let count: u64 = 64
+    let even: Vec<Station> = [rough[0]]
     for i in 1..rough.len() {
         let (a, b) = (rough[i - 1], rough[i])
         let n = std.f64.ceil((b.share - a.share) * count.to_f64() - 1e-9).max(1.0).to_u64()
-        for j in 1..n { stops.push(a.toward(b, j.to_f64() / n.to_f64())) }
-        stops.push(b)
+        for j in 1..n { even.push(a.toward(b, j.to_f64() / n.to_f64())) }
+        even.push(b)
     }
+    let marked = guide_stops(guide, line, even)
+    let stops = [m.stop for m in marked]
     let frames = sweep_frames(stops, path.is_closed(), o.frame, o.up, o.tolerance)?
     let wide: Vec<f64> = []
     for q in stops {
@@ -183,7 +194,9 @@ fn SweepOutline.guided(s: SweepOutline, path: Wire, o: SweepOptions, guide: Wire
         if !(most > SPECK) { fail .BadSize }
         wide.push(most)
     }
-    let law = guide_factors(guide, stops, frames, o.twist.law(path.length())?, wide, o.tolerance)?
+    let factors = guide_factors(line, stops, frames, o.twist.law(path.length())?, wide, o.tolerance)?
+    let (at, corners) = ([q.share for q in stops], [m.corner for m in marked])
+    let law = SweepLaw.with_corners(at, factors, corners)
     if path.is_closed() {
         let end = law.knots.len() - 1
         // the guide is closed as well when its ends agree, and rounding must not leave a step
@@ -198,9 +211,10 @@ fn SweepOutline.guided(s: SweepOutline, path: Wire, o: SweepOptions, guide: Wire
 fn SweepOutline.swept(s: SweepOutline, path: Wire, o: SweepOptions) -> Solid fails { FeatureError } {
     let closed = path.is_closed()
     let length = path.length()
-    let thickness: f64 = match o.wall { .Solid => 0.0, .Inside(w) => w, .Outside(w) => -w }
+    // positive toward the inside
+    let (asked, thickness): (f64, f64) = match o.wall { .Solid => (0.0, 0.0), .Inside(w) => (w, w), .Outside(w) => (w, -w) }
     if !(o.wall is .Solid) {
-        if !(thickness.abs() > SPECK && thickness.abs() <= REACH) { fail .BadSize }
+        if !(asked > SPECK && asked <= REACH) { fail .BadSize }
         // a hole would have no wall of its own
         if s.outline.len() != 1 { fail .Mismatch }
     }

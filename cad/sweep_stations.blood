@@ -79,11 +79,11 @@ fails { FeatureError } {
     // on a bent path the bend and the change each get half of the tolerance
     let own = if bends && moves > 0.0 { tolerance.shrunk(2.0) } else { tolerance }
     let stops = w.stations(reach, own.shrunk(1.0 + moves / length))?
-    // every stop of the outline and of a law needs a ring of its own. A guide has too many, and they are close
+    // every stop of the outline and of a law needs a ring of its own. A guide has too many, so only its corners
     let cuts: Vec<f64> = []
     for c in s.way { cuts.push(c) }
     for c in s.extra { cuts.push(c) }
-    if !m.guided { for l in [m.x.knots.view_of(), m.y.knots.view_of()] { for k in l { cuts.push(k.at) } } }
+    for l in [m.x.knots.view_of(), m.y.knots.view_of()] { for k in l { if !m.guided || k.slope != k.leave { cuts.push(k.at) } } }
     for k in m.turn.knots { cuts.push(k.at) }
     cuts.sort_by { a, b => if a < b { Ordering.Less } else if a > b { Ordering.Greater } else { Ordering.Equal } }
     let rough: Vec<Station> = [stops[0]]
