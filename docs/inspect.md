@@ -58,8 +58,8 @@ and `face_finder().numbered(cad.START_FACE)` finds the face that a sweep started
 A rounded corner or half of a hole is a `Cylinder` too, with the radius of its arc. The `degrees` of a countersink are half of
 the angle that its screw is sold by: 45 for a screw head of 90 degrees.
 
-`area()` and `center()` work for every surface. `outward()` is the mean direction, and `None` for a face that closes around
-itself, such as the side of a whole pin.
+`area()`, `center()` and `bounds()`, the box around the face, work for every surface. `outward()` is the mean direction,
+and `None` for a face that closes around itself, such as the side of a whole pin.
 
 The areas and lengths are those of the facets. Radius, axis and the direction of a
 cylinder, cone, sphere or torus are those of the surface that the facets follow.
@@ -168,6 +168,8 @@ self-intersecting surface. Each check also has its own method:
   `closest_points` between two passages can be [slightly less](recipes.md#measure-a-part)
 - `bed_fit`, `bed_contact`, `first_layer_area`, `section_area`, `overhang`,
   `overhang_places`, `support_volume`, `air_starts`, `bodies`, `self_crossing`
+- `overhang_above_itself` counts only the overhang that has the part itself below it, where supports
+  from the bed cannot reach
 
 `self_crossing` gives a place where a surface passes through itself or folds back onto itself. `Mesh.to_solid`, lofts, sweeps
 and details run the same search and fail with `Tangled`. It also catches surfaces that intersect only along edges, such as

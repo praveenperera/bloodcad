@@ -19,6 +19,8 @@ struct EdgeChain { sides: Vec<u64>, closed: bool, turns: f64, share: Vec<f64>, l
 @derive(Copy) struct EdgeCut {
     at: V3, along: V3, plane: V3, left: V3, right: V3, center: V3, radius: f64,
     left_out: V3, right_out: V3, ridge: V3, loose: bool,
+    /// Where the outer corner hangs on the edge, seen from `at`. Not 0 where the sections swing faster than the edge
+    beside: V3,
 }
 
 /// Whether the section is square to its own direction, and not slid into a miter
@@ -29,10 +31,14 @@ fn EdgeCut.place(c: EdgeCut, offset: V3) -> V3 {
     c.at.plus(offset).minus(c.along.times(offset.dot(c.plane) / c.along.dot(c.plane)))
 }
 
+fn EdgeCut.outer_corner(c: EdgeCut) -> V3 { c.place(c.ridge).plus(c.beside) }
+
 /// The points from the left contact over the round or flat to the right one, and back around the edge
 fn EdgeCut.ring(c: EdgeCut, facets: u64) -> Vec<V3> {
     let out: Vec<V3> = [c.place(c.center.plus(swing(c.left.minus(c.center), c.right.minus(c.center), i, facets, c.radius))) for i in 0..=facets]
-    for p in [c.right_out, c.ridge, c.left_out] { out.push(c.place(p)) }
+    out.push(c.place(c.right_out))
+    out.push(c.outer_corner())
+    out.push(c.place(c.left_out))
     out
 }
 
@@ -41,6 +47,8 @@ fn EdgeCut.ring(c: EdgeCut, facets: u64) -> Vec<V3> {
 fn EdgeCut.is_before(c: EdgeCut, next: EdgeCut, weld: f64) -> bool {
     for (p, q) in [(c.left, next.left), (c.right, next.right), (c.left_out, next.left_out), (c.right_out, next.right_out), (c.ridge, next.ridge)] {
         let (from, to) = (c.place(p), next.place(q))
+        // an outer corner that hangs on the edge follows the edge
+        if (c.beside.len() > 0.0 || next.beside.len() > 0.0) && p == c.ridge && q == next.ridge { continue }
         if from.minus(to).len() < weld { continue }
         if to.minus(c.at).dot(c.plane) <= 0.0 || from.minus(next.at).dot(next.plane) >= 0.0 { return false }
     }
@@ -53,6 +61,9 @@ fn EdgeCut.raised(c: EdgeCut, by: f64) -> EdgeCut {
     let part = by / a.len()
     EdgeCut { left_out: c.left_out.plus(a.times(part)), right_out: c.right_out.plus(b.times(part)), ridge: c.ridge.times(1.0 + part), ..c }
 }
+
+/// The section with the outer corner of the tool closer to the edge
+fn EdgeCut.slimmed(c: EdgeCut, share: f64) -> EdgeCut { EdgeCut { ridge: c.ridge.times(share), ..c } }
 
 /// How far the faces at this section stand out over straight lines from the section before to the one after
 fn EdgeCut.rise_over(c: EdgeCut, from: EdgeCut, to: EdgeCut) -> f64 {
@@ -230,12 +241,15 @@ fn EdgeWork.solve_cut(w: EdgeWork, side: u64, along: V3, at: V3, plane: V3, firs
     let right = x.times(touch.b.x).plus(y.times(touch.b.y))
     let center = x.times(touch.center.x).plus(y.times(touch.center.y))
     let inner = if radius == 0.0 { left.plus(right) } else { center }
-    let na = away_from(x, along, inner)
-    let nb = away_from(squared(b[1].minus(at), along).unit(), along, inner)
+    let z = squared(b[1].minus(at), along).unit()
+    // in a narrow crotch the faces can bend so far that the ball lies on the other side of where they start
+    let is_narrow = x.dot(z) > 0.0
+    let na = away_from(x, along, if is_narrow { z } else { inner })
+    let nb = away_from(z, along, if is_narrow { x } else { inner })
     // where a face bulges between edge and contact, the tool has to clear the bulge
     let margin = tool_margin(left.len().max(right.len())) + 1.5 * bulge_over(row, touch.a, x, y, na).max(bulge_over(other, touch.b, x, y, nb))
     EdgeCut {
-        at, along, plane, left, right, center, radius, loose: false,
+        at, along, plane, left, right, center, radius, loose: false, beside: ORIGIN,
         left_out: left.plus(na.times(margin)), right_out: right.plus(nb.times(margin)),
         // the outer corner lies `margin` off both faces
         ridge: na.plus(nb).times(margin / (1.0 + na.dot(nb)).max(0.05)),

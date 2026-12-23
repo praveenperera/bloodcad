@@ -81,6 +81,17 @@ pub fn bad_combination(dimension: str, reason: str) -> Error { problem(.BadCombi
 /// Names the step that gave no shape, and says why in words that help more than the error of `cad` does
 pub fn no_shape(step: str, reason: str) -> Error { problem(.NoShape, step, reason) }
 
+/// Gives the result of a step of a model, or names the step that gave no shape
+///
+/// An error of `cad` does not know where it came from. `let lid = kit.step("the rim of the lid", try box.fillet(rim, 6.0))?`
+/// makes the message say so
+pub fn step<T, E: std.Show>(name: str, move made: Result<T, E>) -> T fails { Error } {
+    match move made {
+        .Ok(shape) => shape
+        .Err(e) => fail problem(.NoShape, name, "it gave no shape: ${told(e)}")
+    }
+}
+
 fn from_print(e: print.Error) -> Error {
     let kind: ErrorKind = match e.kind {
         .NotOurs => .NotOurs

@@ -24,7 +24,8 @@ let light = part.infilled(gyroid, 1.2, cad.Sampling.cell(0.5)?)?
 | Close a mesh with holes, or one that passes through itself | `Mesh.voxel_repair` |
 | Tell inside from outside | `Mesh.winding_numbers`, `Mesh.surrounds` |
 
-Prefer plain Booleans for ordinary parts, since they keep edges sharp.
+Prefer plain Booleans for ordinary parts, since they keep edges sharp. A pad of even depth in a curved surface, also with a foot wider
+than its face, needs no field: [`inlaid`](surface-detail.md#inlays-in-a-second-material) makes it exactly.
 
 These operations run across all CPU cores, so programs provide
 `std.tasks.PoolTasks` around them. In a `kit` model, write

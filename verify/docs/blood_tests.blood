@@ -3,6 +3,22 @@ namespace doc_examples.blood
 /// Something with a size, to put in order
 @derive(Copy, std.Show) struct Hole { across: f64 }
 
+fn grow(mut parts: Vec<f64>) { parts.push(1.0) }
+
+test "ranges, angles and characters as docs/blood.md writes them" {
+    let sum = 0i64
+    for i in -29..30i64 { sum += i.abs() }
+    assert sum == 870
+    let list: Vec<f64> = []
+    grow(mut list)
+    assert list.len() == 1
+    assert (std.f64.asin(0.5) * 180.0 / std.f64.PI - 30.0).abs() < 1e-9 && (std.f64.atan2(1.0, 1.0) * 180.0 / std.f64.PI - 45.0).abs() < 1e-9
+    let word = ""
+    for c in "4a0".chars() { word = if c == '4' { "$word!" } else { "$word${std.text.from_scalar(c)}" } }
+    assert word == "!a0"
+    let _ = dbg(sum)
+}
+
 test "the forms that docs/blood.md gives work" {
     let corners = [(-0.5f64, 1.0f64), (0.5, 2.0), (3.0, 0.0)]
     let points: Vec<cad.V2> = [cad.v2(x, y) for (x, y) in corners]

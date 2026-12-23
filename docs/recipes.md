@@ -154,8 +154,9 @@ The hole goes all the way through; `depth: .Some(4.0)` makes it blind. For a cap
 
 The default is finer than a printer can reproduce, so it works for nearly all parts. The facets of a curved face lie up to
 0.01 mm inside the true curve. When a request gives **exact sizes**, keep those numbers and pass a finer tolerance to each
-call that creates a curve; adding extra material would distort the part. Only when a wall is a **minimum** may you instead add
-0.02 mm:
+call that makes facets of a curve; adding extra material would distort the part. An outline such as `cad.Loop.circle` or
+`cad.Loop.rounded_rectangle` keeps its true arcs and takes no tolerance. The `extrude`, `revolve` or `loft` after it does.
+Only when a wall is a **minimum** may you instead add 0.02 mm:
 
 ```blood
 /// A tube whose wall of 0.8 mm comes out at most 0.002 mm thinner
@@ -225,6 +226,10 @@ when the text is not a number. `examples/label` shows this.
 | The thickness of a wall at a place | `material(part, from, to)` |
 | The depth of a pocket, the height of a step | `place(faces, direction, a, b)` for both faces. It gives the middle of each, so subtract their `z` |
 | Holes, rounded corners, the angle of a cone | `find_faces` and `surface()` |
+| The box around one face | `face.bounds()`, for a `Face` from `find_face` |
+| Whether a hole is open, or a rib is there | `part.contains(cad.v3(x, y, z))`, at a few points that have to be inside or outside |
+| The width and height of a bend | [`cuts_along`](#measure-along-a-bend) |
+| The depth and width of a groove or a letter in a round face | [`groove_size`](#measure-a-groove-in-a-round-face) |
 | The gap between two parts | `cad.closest_points(a, b).distance` |
 | The width, rise, turns and hand of a thread | [`thread_sizes`](#measure-a-thread) |
 | How far a curved surface is from its formula | [`farthest_off`](#compare-a-curved-surface-with-its-true-shape) |
@@ -295,6 +300,53 @@ fn off_pebble(p: cad.V3) -> f64 {
 formula is `p.distance_to(middle) - 10.0`. For a rod along z with that radius, it is `(p.x * p.x + p.y * p.y).sqrt() - 10.0`, on
 its cylindrical face only (excluding points at its ends). Expect up to the tolerance on a rod, twice as much on a sphere (which curves
 both ways), and up to 2.5 times as much [where rounds meet](features.md#accuracy).
+
+It looks only at the faces that are there, so it does not notice a missing hole or rib. Test for those with
+`part.contains(point)`, inside the rib and in the middle of the hole.
+
+## Measure along a bend
+
+A cut square to the path of a pipe or a handle shows its true width there:
+
+```blood
+/// The width and height of a part in cuts square to a path, from its start to its end
+///
+/// The width counts across `up` and the path, and the height along `up`
+fn cuts_along(part: cad.Solid, path: cad.Wire, up: cad.Direction, cuts: u64) -> Vec<(f64, f64)> fails { cad.ShapeError, cad.FeatureError } {
+    let found: Vec<(f64, f64)> = []
+    for i in 0..cuts {
+        // from the middle of the first piece to that of the last one, as a cut at the very end finds nothing
+        let share = (i.to_f64() + 0.5) / cuts.to_f64()
+        let ahead = path.tangent(share)?
+        let across = cad.Direction.new(up.vector().cross(ahead.vector()))?
+        let size = part.section(cad.Plane.new(path.at(share)?, across, ahead)?)?.drawing().bounds()
+        found.push((size.width(), size.height()))
+    }
+    found
+}
+```
+
+`part.section(plane)` gives the cut itself. `drawing()` has its area and outlines too. A plane has no end, so where a part comes back
+past the same plane, cut away its other leg first.
+
+## Measure a groove in a round face
+
+This works for a stroke of an engraved letter too. `material` comes from `examples/facts`:
+
+```blood
+/// How deep and how wide a groove is in a round part around the z axis with this `radius`, at an angle around it and a height
+fn groove_size(part: cad.Solid, radius: f64, degrees: f64, z: f64) -> (f64, f64) fails { cad.ShapeError } {
+    let (s, c) = cad.sin_cos_degrees(degrees)
+    let (out, across) = (cad.v3(c, s, 0.0), cad.v3(-s, c, 0.0))
+    // from 5 mm inside the part to its old surface. What is missing there is the depth
+    let outside = cad.v3(0.0, 0.0, z).plus(out.times(radius))
+    let depth = 5.0 - material(part, outside.minus(out.times(5.0)), outside)?
+    // to both sides, halfway down. This has to stay inside the part, and reach past the groove
+    let middle = outside.minus(out.times(depth / 2.0))
+    let width = 4.0 - material(part, middle.minus(across.times(2.0)), middle.plus(across.times(2.0)))?
+    (depth, width)
+}
+```
 
 ## Measure a thread
 
@@ -384,18 +436,33 @@ shows up: `design.part("bracket", solid, .{ most_overhang: .Some(60.0) })?`. Tel
 
 When `check` prints a `tip` for the part, that orientation needs far less support, so try it first.
 
-When a part needs supports, tell the person to enable them for that part in OrcaSlicer: select the part, open the
-"Support" tab, and tick "Enable support". Supports are off in default profiles, and no BloodCAD file enables them.
+When a part needs supports, let the model ask for them: `design.part("arm", solid, .{ supports: .Some(.Everywhere) })?`. Supports are
+off in default profiles, and this turns them on for that part in the 3MF file. `.Some(.FromBed)` leaves no marks on the part itself,
+but reaches only what hangs over the bed. [models.md](models.md#supports-and-a-brim) has the details.
+
+## A tall part on a small foot
+
+`foot` warns about a part that is tall for what it stands on, such as a pole, or a thin wall on its edge. The nozzle can knock it off the bed
+or shake it, long before it is done. The first row that fits says what to do. These are common rules too, not tests of this project:
+
+| What stands there | What to do |
+| --- | --- |
+| It can print lying down | Turn it with `print`. It gets stronger too, since a load then runs along the layers |
+| It has to stand, and an extra 5 mm around it is easy to cut off | `brim: .Some(.Width(5.0))`, or `.Some(.Auto)` to leave the width to the slicer |
+| The foot must stay clean, or the part is higher than about ten times the width of its foot | Model a wider foot, or a rib to break off, or print it in pieces with `split` |
+
+A brim holds the foot, and does nothing about a thin part that sways higher up.
 
 ## What to do about mid-air
 
 `mid-air` flags an edge or point starting with nothing below it, such as the bottom edge of a bar whose sides lean at 45
-degrees. Its first printed line hangs in the air. Because it is not an overhang (or is at most 1 mm², like a blunted tip), OrcaSlicer
-neither warns nor generates supports.
+degrees. Its first printed line hangs in the air. It is not an overhang (or is at most 1 mm², like a blunted tip), so OrcaSlicer may not
+warn about it. With `supports` on, it held most such places in our tests, but it left out some edges with steep sides and some short
+ones. So the warning stays, and names what to look at in the preview.
 
 | What starts in the air | What to do |
 | --- | --- |
 | An edge between two posts, up to about 20 mm | It may print as a bridge, though a line on a sharp edge has little to anchor to. A 1 mm flat along the edge helps, and then counts as an overhang |
-| An edge or point with a free end | Reorient the part, connect it with a slope from the part or bed, or paint a support there in OrcaSlicer |
+| An edge or point with a free end | Reorient the part, connect it with a slope from the part or bed, or give it `supports: .Some(.Everywhere)` and look in the preview whether one stands there. If not, paint it in OrcaSlicer |
 
 When it is acceptable, record it with `most_mid_air: .Some(1)`. These are common rules too, not tests of this project.

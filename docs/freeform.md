@@ -171,6 +171,11 @@ let block = cad.union(cap, walls)?
   `Creased`. Round the outline's corners first
 - Outlines cannot contain holes. Loft the outside and inside separately, then use `cad.cut`
 
+## A pad or letters in the surface
+
+`inlaid_along` lays a soft pad or letters into such a solid as a second piece, with the same depth everywhere. `InlayLip` makes its foot
+wider than its face, so that it cannot come out: [surface-detail.md](surface-detail.md#inlays-in-a-second-material).
+
 ## Round edges
 
 `cad.fillet` and `cad.chamfer` work on freeform solids just like any other. Rounding works best around a part with no
