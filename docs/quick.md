@@ -98,27 +98,32 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std
     provide { std.tasks.PoolTasks, Build } { kit.run<Sizes>(std.os.args())? }
 }
 
-test "the box has its size, its walls and all of its holes" {
+test "the box has its size and its holes" {
     provide { std.sys.Host, std.tasks.PoolTasks, Build } {
         let made = kit.make<Sizes>(["vents=5"], .unmeasured(), kit.files_of<Sizes>()?)?
         let part = made.parts()[0].clone()
         assert made.passed() && (part.size.x - 70.0).abs() < 0.01 && (part.size.z - 20.0).abs() < 0.01
-        // the floor beside its holes, in a slot, in a screw hole, and the notch
         let box = made.solid("box")?
-        assert box.contains(cad.v3(2.0, 0.0, 1.0)) && !box.contains(cad.v3(4.0, 0.0, 1.0))
-        assert !box.contains(cad.v3(17.5, 0.0, 1.0)) && !box.contains(cad.v3(0.0, -24.0, 18.0))
+        assert box.contains(cad.v3(2.0, 0.0, 1.0)) && !box.contains(cad.v3(17.5, 0.0, 1.0))
     }
 }
 ```
 
 `namespace`, `id` and `folder` have the name of the folder. Leave out `folder`, `font` and `kit.files_of` in a model without a
-font: its test calls `kit.make<Sizes>([])?`. `blood test models/mypart` runs it.
+font: its test calls `kit.make<Sizes>([])?`.
+
+## Measure inside the model
+
+Do not write a second program that measures the file. A line like `let _ = dbg(body.bounds().size())` in `build` prints its
+value at each `check`. So do `body.volume()`, `body.contains(p)` and `cad.closest_points(a, b).distance`. For parts that fit,
+`design.clearance(base, lid, .Sliding)?` checks the gap, as in `models/starter`. Tests need a slow build of their own: run
+`blood test models/mypart` once, at the end.
 
 ## Traps
 
 - Dimension names have dashes, never underscores: `d.length("wall-thickness", ...)`. The default lies within `min` and `max`
-- `?` follows every call that can fail, and no other: see the list below. The error stands after `fails`, where
-  one too many is fine: list `cad.ShapeError, cad.DrawingError, cad.FeatureError` in helpers, and `kit.Error` too in `build`
+- `?` follows every call that can fail, and no other: see the list below. Helpers say
+  `fails { cad.ShapeError, cad.DrawingError, cad.FeatureError }`, and `build` adds `kit.Error`. One too many is fine
 - Numbers do not mix: `cad.box(10.0, 20.0, 5.0)`, `n.to_f64() * pitch`, `x.floor().to_u64()`. There is no `as` or `let mut`:
   every `let` may change. A `u64` below zero stops the program: convert before `i - 1`
 - A number that you name needs its type: `let w: f64 = 20.0`, `let (x, y): (f64, f64) = (8.0, 5.0)`. Without it, `[-w, w]` in a
@@ -133,7 +138,7 @@ font: its test calls `kit.make<Sizes>([])?`. `blood test models/mypart` runs it.
 
 ## Calls
 
-True signatures, shortened: a parameter without a type is an `f64`, a call without an arrow gives a `Solid`, `..` leaves something
+A parameter without a type is an `f64`, a call without an arrow gives a `Solid`, `..` leaves something
 out, and so does every `tolerance`. A small first word is a value, as in `drawing.cut(other)?`.
 
 ```calls
@@ -160,7 +165,6 @@ drawing.extrude(height)
 cad.Plane.named(name: PlaneName, offset = 0.0) -> Plane
 sheet.extrude(distance)
 cad.Profile.new(outline: Loop) -> Profile
-cad.extrude_beveled(profile: Profile, height, bevel)
 cad.revolve(profile: Profile, degrees = 360.0)  // around z: x is the radius, y is the height
 cad.loft(sections: [Section])  // outlines with the same number of edges
 
@@ -175,7 +179,6 @@ solid.punch(s: Sheet, options: PunchOptions = .{})
 
 fails cad.FeatureError
 cad.cut_all(base: Solid, tools: [Solid])
-cad.join_all(solids: [Solid])
 solid.edges_at(places: [V3]) -> ChosenEdges  // a point on each edge, not at its end
 solid.faces_at(places: [V3], ..) -> ChosenFaces
 cad.fillet(s: Solid, edges: ChosenEdges, radius)
@@ -207,14 +210,13 @@ PlaneName { Xy, Yz, Zx, Xz, .. }  // `Xz` faces -y, `Yz` +x, `Zx` +y
 ```
 
 `design.part(id, solid, .{ ... })?` takes `print: cad.Affine.turn_x(180.0)` for a part modeled another way up, and `bodies: 2` for one
-that prints as separate pieces. For two parts that fit, see `models/starter`. Dimensions can
-also be `d.angle`, `d.switch`, `d.fit` and `d.choice`.
+that prints as separate pieces. Dimensions can also be `d.angle`, `d.switch`, `d.fit` and `d.choice`.
 
 ## Everything else
 
 ```sh
-blood map --docs 'cad.*' | grep -E '^  pub fn' > build/calls.txt   # to search in
-blood show cad.threaded_rod cad.ThreadOptions   # calls and types, explained
+blood map --docs 'cad.*' | grep -E '^  pub fn' > build/calls.txt  # every call
+blood show cad.threaded_rod cad.ThreadOptions
 ```
 
 Springs, sweeps and pipes: [features.md](features.md). Hinges, snap fits, nuts and lids:
