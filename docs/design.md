@@ -13,7 +13,7 @@ starts with the area's name or with a name from its row.
 | --- | --- |
 | Core, shared | `error` `math` `affine` `plane` `surface` `tolerance` `solid` `faces` `mesh` `chosen` `bounds` `tree` `region` `clip` `boolean*` `primitive` `cad_tests` |
 | Curves: profiles and sketches | `curve*` `path*` `profile*` `sketch*` `drawing*` |
-| Solids: making and changing them | `sweep*` `edge*` `shell*` `draft*` `offset*` `thread*` `hull*` `pattern*` `feature*` |
+| Solids: making and changing them | `sweep*` `edge*` `shell*` `draft*` `offset*` `thread*` `hull*` `frame*` `pattern*` `feature*` |
 | Topology: selecting, measuring, repairing | `select*` `measure*` `fit*` `printing*` `repair*` `simplify*` `color*` |
 | Files | `stl*` `obj*` `dxf*` `glb*` `import*`, and all of `files/` |
 | Text, outlines of faces, detail on surfaces | `text*` `font*` `projection*` `detail*` |
@@ -153,6 +153,9 @@ the library, even in programs that never use the trait. When `kit.Model.sizes` w
 Every type marked `pub` in `kit`, `check`, `print` and `files` has `std.Show`, so that `dbg` prints it. Derive it, or write
 a short text by hand for a type that holds a mesh or the bytes of a file. `scripts/test-show.sh` refuses a type without it.
 It also lists the few that hold a type of `cad` without `std.Show`, such as `kit.PartOptions`. `dbg` cannot print those.
+
+A new error type of `cad` also goes into `Builder.build` in `kit/model.blood`
+and `kit/attempt.blood`, so that a model may pass it on. `scripts/test-errors.sh` refuses one that is missing.
 
 ## Adding an operation
 

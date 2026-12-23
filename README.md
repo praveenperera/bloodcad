@@ -196,6 +196,7 @@ To read 3MF, SVG, or PNG files, add `bloodcad/files` the same way and run
 - Walls and offsets of parts that the exact way refuses, on a grid, with the error in mm
 - Holes, pockets, bosses, patterns, hulls, roofs, and threads with clearance. See
   [docs/features.md](docs/features.md)
+- Bars between points, joined into frames and trusses
 - Faces, edges and corners, found by direction, place, size, kind and neighbors
 - Named features that find the same face again at every size of a model
 - Shapes from distances with soft blends, gyroid and bar lattices, infill inside

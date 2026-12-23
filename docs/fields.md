@@ -16,7 +16,7 @@ let light = part.infilled(gyroid, 1.2, cad.Sampling.cell(0.5)?)?
 | --- | --- |
 | Describe a shape by its distance | `Implicit`, with `union`, `cut`, `smooth_union`, `offset`, `onion`, `sweep` and more |
 | Let a number change from place to place | `Graded` |
-| Make a lattice | `Implicit.lattice` for walls, `Implicit.struts` for bars |
+| Make a lattice | `Implicit.lattice` for walls, `Implicit.struts` for bars along x, y and z. For exact bars between any points see [frames](features.md#frames-and-trusses) |
 | Fill a solid | `Solid.infilled` with a closed wall, `Solid.latticed` without |
 | Grow, hollow or combine solids | `Solid.voxel_offset`, `Solid.voxel_shell`, `voxel_union`, `voxel_cut`, `voxel_intersect` |
 | Do several such steps on one grid | `Solid.sampled_on`, then `Field.union`, `Field.offset`, `Field.shell` and `Field.to_solid` |

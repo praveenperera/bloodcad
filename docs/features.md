@@ -385,6 +385,85 @@ fn neck_and_lid() -> (cad.Solid, cad.Solid) fails { cad.ShapeError, cad.FeatureE
 }
 ```
 
+## Frames and trusses
+
+`rod` is one round bar between two points. `frame` takes points, the bars between them
+by the numbers of their points from 0, and a radius, and makes one solid with a ball around
+each point:
+
+```blood
+fn truss() -> cad.Solid fails { cad.ShapeError, cad.FrameError } {
+    // the points below have the numbers 0 to 4, and those above 5 to 8
+    let points: Vec<cad.V3> = []
+    for i in 0..5u64 { points.push(cad.v3(20.0 * i.to_f64(), 0.0, 1.2)) }
+    for i in 0..4u64 { points.push(cad.v3(20.0 * i.to_f64() + 10.0, 0.0, 18.2)) }
+    let bars: Vec<(u64, u64)> = []
+    for i in 0..4u64 {
+        bars.push((i, i + 1))
+        bars.push((i, i + 5))
+        bars.push((i + 5, i + 1))
+        if i < 3 { bars.push((i + 5, i + 6)) }
+    }
+    // the lower bars are cut flat 1.2 mm below their middle, so that the truss stands on the bed
+    let room = cad.box(100.0, 10.0, 30.0, .Corner(cad.v3(-10.0, -5.0, 0.0)))?
+    cad.frame(points, bars, .Even(2.0), .{ trim: .Some(room) })?
+}
+```
+
+- The radius is `.Even(2.0)` for all bars, or `.Each(radii)` with one for each bar. A ball is
+  a seventh larger than its thickest bar, or as large as `ball` says
+- `trim` keeps what lies inside of a solid. Cut the bars in line with the sides of a
+  panel, or give a truss a flat side for the bed
+- Bars may cross each other between their ends, and join there. A bar that passes one of the
+  points has to end at it
+- Bars side by side have to overlap or leave a gap, by 0.01 mm or more. Exactly two radii
+  apart they only touch, and no file can hold that
+- The result has to be one body, after the trim if there is one. `apart: true` allows
+  several, for example posts that two plates join later
+- Errors name the bar or the point, as in `FrameError.SamePlace { first: 3, second: 8 }`
+- 300 bars take about 5 seconds of CPU time in a `--release` build and 20 with `--dev`. Most
+  triangles are in the balls, so coarser facets such as
+  `tolerance: cad.Tolerance.new(0.05, 15.0)?` make it two to four times as fast
+
+A lattice between two skins is a frame with its points in rows:
+
+```blood
+fn panel() -> cad.Solid fails { cad.ShapeError, cad.FeatureError, cad.FrameError } {
+    let points: Vec<cad.V3> = []
+    let bars: Vec<(u64, u64)> = []
+    // 4 by 4 cells of 12 mm, 16 mm high. Each has a point in its middle, and bars from there to its 8 corners
+    for z in [2.0f64, 18.0] { for x in 0..5u64 { for y in 0..5u64 {
+        points.push(cad.v3(12.0 * x.to_f64(), 12.0 * y.to_f64(), z))
+    } } }
+    for x in 0..4u64 { for y in 0..4u64 {
+        let middle = points.len()
+        points.push(cad.v3(12.0 * x.to_f64() + 6.0, 12.0 * y.to_f64() + 6.0, 10.0))
+        for end in [0u64, 25] { for corner in [0u64, 1, 5, 6] { bars.push((middle, end + 5 * x + y + corner)) } }
+    } }
+    // the bars stop inside of the skins and in line with their sides
+    let room = cad.box(48.0, 48.0, 18.0, .Corner(cad.v3(0.0, 0.0, 1.0)))?
+    let core = cad.frame(points, bars, .Even(1.2), .{ trim: .Some(room), tolerance: cad.Tolerance.new(0.05, 15.0)? })?
+    cad.join_all([core, cad.box(48.0, 48.0, 2.0)?, cad.box(48.0, 48.0, 2.0, .Corner(cad.v3(0.0, 0.0, 18.0)))?])?
+}
+```
+
+`Implicit.struts` in [fields.md](fields.md) fills any solid with bars along x, y and z, and
+can change their radius from place to place. A frame is exact and has fewer triangles.
+
+**What prints without supports.** `cad.rod_lean(from, to)` is how far a bar leans from
+upright. It has to be at most the limit of the printer, often 45 to 50 degrees. The bars of
+the truss lean by 30 degrees, and those of the panel by 47. Level bars print as bridges
+from one point to the next, so keep them short, 20 mm here. The lowest ones need a flat side
+on the bed, as in the truss.
+
+The lower end of a bar also has to stand on something. A V that hangs between two posts
+starts in the air at its tip, however steep its bars are. `solid.air_starts(40.0)` lists such
+places. The truss and the panel have none.
+
+`solid.overhang(40.0)` measures the result, and counts from level: this is what
+leans by more than 50 degrees from upright. In the truss that is the underside of the three
+upper bars, and in the panel the upper skin between the bars. The balls add nothing.
+
 ## Other features
 
 - `drill` with plain, counterbored or countersunk mouths, `pocket`, `boss`,
