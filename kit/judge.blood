@@ -285,9 +285,10 @@ fn Laid.check_lying(l: Laid, there: cad.Solid, printer: Printer, mut checks: Vec
     })
     // rounded as people see it, so that noise far below a printer cannot turn a value at its limit into a fault
     let contact = settled(p.lying.bed_contact())
+    let lies = contact >= p.least_contact
     checks.push(Check {
-        kind: .Contact, outcome: if contact >= p.least_contact { .Passed } else { .Failed }, parts: name.clone(), measured: .Some(contact),
-        at_least: .Some(p.least_contact), at_most: .None, unit: "mm2", text: "lies on the bed. `print` turns a part onto a flat side",
+        kind: .Contact, outcome: if lies { .Passed } else { .Failed }, parts: name.clone(), measured: .Some(contact),
+        at_least: .Some(p.least_contact), at_most: .None, unit: "mm2", text: "lies on the bed. `print` turns a part onto a flat side${if lies { "" } else { ". For a round part that has to lie on its side, or one that has to stand on an edge, `least_contact: 0.0` accepts it, and a `brim` helps it to hold" }}",
     })
     if p.check_standing()? is .Some(c) { checks.push(c) }
     let hanging = settled(p.whole.overhang(OVERHANG_DEGREES)?)
