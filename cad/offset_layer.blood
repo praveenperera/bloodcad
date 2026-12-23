@@ -31,13 +31,42 @@ fn Layer.made_into(l: Layer, what: LayerUse) -> Solid fails { FeatureError } {
 }
 
 fn Layer.with_lap(l: Layer, lap: f64) -> Layer {
-    Layer { solid: l.solid.clone(), kept: l.kept.clone(), side: l.side, depth: l.depth, skin: l.skin * lap, lap: l.lap * lap, tolerance: l.tolerance }
+    Layer { solid: l.solid.clone(), kept: l.kept.clone(), side: l.side, depth: l.depth, skin: l.skin * lap, lap: l.lap * lap, tolerance: l.tolerance, effort: l.effort }
+}
+
+/// Pieces with more triangles than this take more than about a minute to join
+const MOST_IN_PIECES: u64 = 800_000
+/// Few triangles are fast in any case, also for all overlaps in turn
+const FEW_IN_PIECES: u64 = 20_000
+
+/// Joins the pieces. Where all goes well they have about as many triangles after each round as before, at most a tenth
+/// more. Pieces that cut through each other everywhere get three times as many in two rounds, and take minutes
+fn Layer.joined(l: Layer, pieces: [Solid]) -> Solid fails { FeatureError } {
+    if l.effort == .Any { return join_checked(pieces)? }
+    let sum = count_triangles(pieces)
+    if sum > MOST_IN_PIECES { fail .TooLarge }
+    join_within(pieces, 2 * (if sum < FEW_IN_PIECES { FEW_IN_PIECES } else { sum }))?
 }
 
 fn Layer.made_once(l: Layer, what: LayerUse) -> Solid fails { FeatureError } {
+    let pieces = l.pieces()?
+    match (try l.made_of(pieces, what)) {
+        .Ok(made) => made
+        // another overlap takes as long again
+        .Err(e) => { fail if e == .Tangled && l.effort == .Limited && count_triangles(pieces) > FEW_IN_PIECES { FeatureError.TooLarge } else { e } }
+    }
+}
+
+fn count_triangles(solids: [Solid]) -> u64 {
+    let sum: u64 = 0
+    for s in solids { sum += s.triangle_count() }
+    sum
+}
+
+fn Layer.made_of(l: Layer, pieces: [Solid], what: LayerUse) -> Solid fails { FeatureError } {
     // only the result has to be free of folds, not the part of the layer that goes away
     // the pieces of one wall are one face
-    let layer = join_checked(l.pieces()?)?.with_flush_faces_joined()
+    let layer = l.joined(pieces)?.with_flush_faces_joined()
     let s = l.solid
     match what {
         .Plate => core(try layer.settled())?.proven()?
@@ -66,7 +95,7 @@ fn Layer.checked(s: Solid, move kept: Vec<bool>, side: f64, depth: f64, toleranc
     let any = false
     for k in kept { if k { any = true } }
     if !any { fail .Mismatch }
-    Layer { solid: s.clone(), kept, side, depth, skin: SLAB_SKIN.min(0.01 * depth), lap: SLAB_LAP.min(0.05 * depth), tolerance }
+    Layer { solid: s.clone(), kept, side, depth, skin: SLAB_SKIN.min(0.01 * depth), lap: SLAB_LAP.min(0.05 * depth), tolerance, effort: .Any }
 }
 
 /// Proves that every corner of a result that is not on the old surface lies at the right distance from it

@@ -8,7 +8,15 @@ const SLAB_LAP: f64 = 0.05
 /// A layer of even thickness over some faces of a solid
 ///
 /// `side` is 1 for a layer on the outside and -1 for one in the material
-struct Layer { solid: Solid, kept: Vec<bool>, side: f64, depth: f64, skin: f64, lap: f64, tolerance: Tolerance }
+struct Layer { solid: Solid, kept: Vec<bool>, side: f64, depth: f64, skin: f64, lap: f64, tolerance: Tolerance, effort: LayerEffort }
+
+/// How long to try before a layer counts as too large
+@derive(Copy, Eq) enum LayerEffort {
+    /// As long as it takes, as there is no other way
+    Any
+    /// Until it is clear that joining the pieces takes minutes
+    Limited
+}
 
 /// What the layer is made of. Each triangle corner stands for the part of its face around the point
 struct LayerPlan {

@@ -9,12 +9,18 @@ pub fn join_all(solids: [Solid]) -> Solid fails { FeatureError } {
 }
 
 /// Joins neighbors in pairs, so that no point goes through more Booleans than needed
-fn join_checked(solids: [Solid]) -> Solid fails { FeatureError } {
+fn join_checked(solids: [Solid]) -> Solid fails { FeatureError } { join_within(solids, std.u64.MAX)? }
+
+/// Does the same, but fails with `TooLarge` as soon as a round of joins leaves more than `most` triangles
+fn join_within(solids: [Solid], most: u64) -> Solid fails { FeatureError } {
     let row: Vec<Solid> = [s.clone() for s in solids]
     while row.len() > 1 {
         let next: Vec<Solid> = []
+        let sum: u64 = 0
         for i in 0..((row.len() + 1) / 2) {
             next.push(if 2 * i + 1 < row.len() { core(try union(row[2 * i], row[2 * i + 1]))? } else { row[2 * i].clone() })
+            sum += next[i].triangle_count()
+            if sum > most { fail .TooLarge }
         }
         row = move next
     }
