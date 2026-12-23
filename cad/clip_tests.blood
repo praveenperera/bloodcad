@@ -147,3 +147,14 @@ test "loops that are left out change nothing" {
     }
     assert near(sum, 99.0, 1e-9)
 }
+
+test "an end that is filled wrongly is noticed" {
+    let r = Region.new([cog(v2(0.0, 0.0), 9.0, 40, 1.0, false), cog(v2(1.0, 0.0), 3.0, 30, 0.0, true)])?
+    let t = r.triangles()
+    assert r.is_covered(t)
+    let turned = t.clone()
+    turned.swap(4, 5)
+    let short = t.clone()
+    short.truncate(t.len() - 3)
+    assert !r.is_covered(turned) && !r.is_covered(short)
+}

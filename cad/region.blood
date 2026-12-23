@@ -115,6 +115,27 @@ fn Region.point_count(r: Region) -> u64 {
     n
 }
 
+/// Whether triangles from `triangles` cover the region exactly once
+///
+/// Triangles that meet edge to edge and end at the loops do if none is turned over and their areas add up.
+/// `Solid.from_triangles` looks at the edges
+fn Region.is_covered(r: Region, triangles: [u64]) -> bool {
+    let points: Vec<V2> = []
+    let area: f64 = 0.0
+    for l in r.loops {
+        area += polygon_area(l)
+        for p in l { points.push(p) }
+    }
+    let sum: f64 = 0.0
+    for t in 0..(triangles.len() / 3) {
+        let a = points[triangles[3 * t]]
+        let twice = points[triangles[3 * t + 1]].minus(a).cross(points[triangles[3 * t + 2]].minus(a))
+        if !(twice > 0.0) { return false }
+        sum += twice / 2.0
+    }
+    (sum - area).abs() <= 1e-9 * area
+}
+
 /// Triangles over the points of all loops in order, three indices each
 fn Region.triangles(r: Region) -> Vec<u64> {
     let clipper = Clipper.new()

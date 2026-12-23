@@ -107,13 +107,18 @@ pub fn loft(sections: [Section], tolerance: Tolerance = Tolerance.standard()) ->
         }
     }
     let top = (layers - 1) * wide
+    // the walls of a prism stand on loops that stay apart, and its ends lie in two planes. So only the way the
+    // ends are filled could go wrong, and looking at that is quicker than comparing all triangles
+    let (low, high) = (sections[0].place, sections[last].place)
+    let turned = high.x.minus(low.x).len() > 0.0 || high.y.minus(low.y).len() > 0.0
+    let is_prism = last == 1 && !turned && regions[1].is_same(regions[0]) && !pieces.any({ k => k > 1 }) && regions[0].is_covered(cap)
     let lid = if regions[last].is_same(regions[0]) { cap } else { regions[last].triangles_split(pieces)? }
     for t in 0..(lid.len() / 3) { soup.triangle(top + lid[3 * t], top + lid[3 * t + 1], top + lid[3 * t + 2]) }
     if !forward { flip_corners(mut soup.corners) }
     let Soup { points, corners } = move soup
     let s = Solid.from_triangles(move points, move corners)?
     // sections that turn too far against each other pull the walls through each other
-    if s.is_tangled() { fail .Tangled }
+    if !is_prism && s.is_tangled() { fail .Tangled }
     s
 }
 
