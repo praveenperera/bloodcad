@@ -213,7 +213,7 @@ fn rounded_plates(tolerance: cad.Tolerance) -> str fails { cad.ShapeError, cad.F
 
 fn ball_volume(r: f64) -> f64 { 4.0 / 3.0 * std.f64.PI * r * r * r }
 
-/// Plates in and over a ball, up to its middle and past it
+/// Plates on the outside of a ball
 fn ball_plates(tolerance: cad.Tolerance) -> str fails { cad.ShapeError, cad.FeatureError } {
     let all: Vec<str> = []
     let r: f64 = 10.0
@@ -222,11 +222,28 @@ fn ball_plates(tolerance: cad.Tolerance) -> str fails { cad.ShapeError, cad.Feat
     for d in [0.5f64, 2.0, 6.0] {
         for x in plate_faults("ball", ball, [side], d, .Round(ball_volume(r + d) - ball_volume(r)), tolerance)? { all.push(x.clone()) }
     }
-    for d in [0.5f64, 2.0, 6.0, 8.0, 8.7, 9.5, 10.5] {
-        let left = ball_volume((r - d).max(0.0))
-        for x in plate_faults("ball", ball, [side], -d, .Round(ball_volume(r) - left), tolerance)? { all.push(x.clone()) }
-        if d > r { continue }
-        for x in layer_faults("small ball", d, try cad.offset(ball, -d, tolerance), .Round(left), tolerance)? { all.push(x.clone()) }
+    say_all(all)
+}
+
+/// Plates in the material of a ball
+fn ball_plates_inside(depths: [f64], tolerance: cad.Tolerance) -> str fails { cad.ShapeError, cad.FeatureError } {
+    let all: Vec<str> = []
+    let r: f64 = 10.0
+    let ball = cad.sphere(r, .{ tolerance })?
+    let side = cad.v3(0.0, 0.0, r)
+    for d in depths {
+        for x in plate_faults("ball", ball, [side], -d, .Round(ball_volume(r) - ball_volume((r - d).max(0.0))), tolerance)? { all.push(x.clone()) }
+    }
+    say_all(all)
+}
+
+/// Balls made smaller by an offset
+fn small_balls(tolerance: cad.Tolerance) -> str fails { cad.ShapeError, cad.FeatureError } {
+    let all: Vec<str> = []
+    let r: f64 = 10.0
+    let ball = cad.sphere(r, .{ tolerance })?
+    for d in [0.5f64, 2.0, 6.0, 8.0, 8.7, 9.5] {
+        for x in layer_faults("small ball", d, try cad.offset(ball, -d, tolerance), .Round(ball_volume(r - d)), tolerance)? { all.push(x.clone()) }
     }
     say_all(all)
 }
@@ -350,7 +367,7 @@ fn leaning_plates(a: f64, b: f64, less: f64, h: f64, tolerance: cad.Tolerance) -
     say_all(all)
 }
 
-const PLATES: [str; 13] = ["blocks", "rods", "cones", "tubes", "steps", "rounded", "balls", "cavities", "domes", "rings", "pipes", "prisms", "leaning"]
+const PLATES: [str; 17] = ["blocks", "rods", "cones", "tubes", "steps", "rounded", "balls", "inside-balls", "deep-balls", "full-balls", "small-balls", "cavities", "domes", "rings", "pipes", "prisms", "leaning"]
 
 /// All faults of one family of plates, by name
 /// "all" is every family in turn
@@ -368,6 +385,11 @@ fn plate_all(name: str, tolerance: cad.Tolerance) -> Option<str> fails { cad.Sha
         "steps" => step_plates(tolerance)?
         "rounded" => rounded_plates(tolerance)?
         "balls" => ball_plates(tolerance)?
+        "inside-balls" => ball_plates_inside([0.5, 2.0, 6.0], tolerance)?
+        "deep-balls" => ball_plates_inside([8.0, 8.7], tolerance)?
+        // to beyond the middle
+        "full-balls" => ball_plates_inside([9.5, 10.5], tolerance)?
+        "small-balls" => small_balls(tolerance)?
         "cavities" => cavity_plates(tolerance)?
         "domes" => dome_plates(tolerance)?
         "pipes" => pipe_plates(tolerance)?
