@@ -3,8 +3,8 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { check, readDelivery, type Fact, type Target } from "./facts.ts";
 import { gapBetween } from "./gap.ts";
-import { corner, moved, readStl, sectionOf, sharpLength, solidOf, thinnestWall, thinShare, writeStl, type Triangles } from "./mesh.ts";
-import { blocked, bodies, bounds, free, gap, holes, line, overhang, points, section, tunnels, volume } from "./say.ts";
+import { corner, moved, readStl, sectionOf, sharpLength, solidOf, startsOf, thinnestWall, thinShare, writeStl, type Triangles } from "./mesh.ts";
+import { blocked, bodies, bounds, free, gap, holes, line, overhang, points, section, starts, tunnels, volume } from "./say.ts";
 import { add, place, scale, shift, sub, then, turn, type Vec } from "./vec.ts";
 
 const say = (ok: boolean, text: string) => { if (!ok) process.exitCode = 1; console.log(`${ok ? "ok  " : "FAIL"} checker: ${text}`); };
@@ -113,6 +113,72 @@ say(failures(hole, file("tube", tube(48))) === "" && failures(hole, file("tube-a
 say(failures(plate, file("filled", box([-5, -5, 0], [5, 5, 2]))) === "tunnels: part, volume: part, section: cut, line: across, points: hole", "a filled hole fails every fact about it");
 say(failures(plate, file("overlapping", all(frame(), box([3, -1, 0.5], [4.5, 1, 1.5])))).startsWith("clean, bodies"), "material counted twice is not clean");
 say(failures(plate, file("raised", moved(frame(), shift(0, 0, 0.5)))) === "bounds: part", "a part in the wrong place fails");
+
+// layers that start in the air. Each shape stands on a post of 2 x 2 mm, whose top is 10 mm above the bed
+/** A solid under a flat top, 5 mm above its lowest corners. `foot` has the lower corner for each corner of the top */
+function hanging(top: [number, number][], foot: [number, number][], low: number): Triangles {
+  const up = top.map(([x, y]): Vec => [x, y, low + 5]), down = foot.map(([x, y]): Vec => [x, y, low]), last = top.length - 1;
+  const fan = (p: Vec[]) => Array.from({ length: last - 1 }, (_, i) => [p[0], p[i + 1], p[i + 2]]).flat();
+  const sides = up.flatMap((_, i) => { const j = (i + 1) % up.length; return [down[i], down[j], up[j], down[i], up[j], up[i]]; });
+  return Float64Array.from([...fan(up), ...fan([...down].reverse()), ...sides].flat());
+}
+const square: [number, number][] = [[2, 0], [10, 0], [10, 8], [2, 8]], post = box([0, 0, 0], [2, 2, 10]);
+const airless = target(["part"], [starts()]), alone = (at: string, mesh: Triangles) => {
+  const [first] = check(airless, readDelivery(airless, file(at, mesh))).filter((r) => r.id === "starts: part");
+  return first.measured;
+};
+/** Whether this is the only place, with a length that is right within 0.02 mm */
+const only = (at: string, mesh: Triangles, what: string, height: number, length: number) => {
+  const found = startsOf(readStl(file(at, mesh)));
+  return found.length === 1 && found[0].what === what && Math.abs(found[0].height - height) < 1e-4 && Math.abs(found[0].length - length) < 0.02;
+};
+say(alone("patch", all(post, hanging(square, square, 4))) === "a patch 4 mm above the bed, 11.314 mm long", "a flat patch that starts in the air is found");
+say(alone("edge", all(post, hanging(square, [[6, 0], [6, 0], [6, 8], [6, 8]], 4))) === "an edge 4 mm above the bed, 8 mm long", "an edge that starts in the air is found");
+say(alone("point", all(post, hanging(square, [[6, 4], [6, 4], [6, 4], [6, 4]], 4))) === "a point 4 mm above the bed", "a single point that starts in the air is found");
+const spike = (x: number) => hanging(square, [[x, 4], [x, 4], [x, 4], [x, 4]], 4);
+say(alone("spike", all(post, spike(14))) === "a point 4 mm above the bed", "a point beside the material above it is found too");
+const turnedIn = (mesh: Triangles) => Float64Array.from(Array.from({ length: mesh.length / 9 }, (_, i) => [2, 1, 0].flatMap((j) => corner(mesh, i, j))).flat());
+say(only("pit", all(box([0, -2, 0], [12, 10, 12]), turnedIn(spike(6))), "patch", 9, 8 * Math.SQRT2), "the bottom of a hollow rests on what is below it, and its ceiling does not");
+/** Two walls, 6 mm apart along x, that hold a beam between them. Its underside is a ridge at a height of 4 mm, with a slope of `rise` */
+function ridge(rise: number): Triangles {
+  const side = 4 + 4 * rise, top = side + 2, beam = [[4, 4], [8, side], [8, top], [0, top], [0, side]], end = [[0, 0], [8, 0], [8, side], [8, top], [0, top], [0, side]];
+  const open = [[[0, 0], [8, 0], [4, 4]], [[8, 0], [8, side], [4, 4]], [[0, 0], [4, 4], [0, side]]];
+  const at = (x: number, [y, z]: number[]): Vec => [x, y, z];
+  const tube = (p: number[][], from: number, to: number) => p.flatMap((a, i) => { const b = p[(i + 1) % p.length]; return [at(from, a), at(to, b), at(from, b), at(from, a), at(to, a), at(to, b)]; }).reverse();
+  const cap = (x: number, triangles: number[][][], back: boolean) => triangles.flatMap((t) => (back ? [...t].reverse() : t).map((p) => at(x, p)));
+  const whole = [1, 2, 3, 4].map((i) => [end[0], end[i], end[i + 1]]);
+  return Float64Array.from([...tube(end, 0, 2), ...tube(beam, 2, 8), ...tube(end, 8, 10), ...cap(0, whole, true), ...cap(2, open, false), ...cap(8, open, true), ...cap(10, whole, false)].flat());
+}
+const small = (mesh: Triangles) => mesh.map((x) => x / 2);
+say(alone("blunt", small(ridge(0.5))) === "an edge 2 mm above the bed, 3 mm long", "a blunt edge between two walls is found");
+say(only("bridge", small(ridge(0)), "patch", 2, 5), "a flat bridge between two walls is found");
+/** A post with a flat ledge on one side that reaches out by so much. `dip` is how far the middle of its underside hangs down */
+function ledge(reach: number, dip = 0): Triangles {
+  const outline = [[2, 4], ...(dip ? [[2 + reach / 2, 4 - dip]] : []), [2 + reach, 4], [2 + reach, 8], [0, 8], [0, 0], [2, 0]], count = outline.length;
+  const at = (i: number, y: number): Vec => [outline[i % count][0], y, outline[i % count][1]];
+  const ends = Array.from({ length: count - 2 }, (_, i) => i + 1).flatMap((i) => [at(0, 0), at(i, 0), at(i + 1, 0), at(0, 6), at(i + 1, 6), at(i, 6)]);
+  return Float64Array.from([...ends, ...outline.flatMap((_, i) => [at(i, 0), at(i, 6), at(i + 1, 6), at(i, 0), at(i + 1, 6), at(i + 1, 0)])].flat());
+}
+say(alone("narrow", ledge(1)) === "none" && only("wide", ledge(1.5), "patch", 4, Math.hypot(1.5, 6)), "a ledge may reach out 1 mm");
+const kinds = (mesh: Triangles) => startsOf(readStl(file("kinds", mesh))).map((s) => `${s.what} ${s.height.toFixed(1)} ${s.length.toFixed(1)}`).join(", ");
+say(kinds(ledge(6, 0.2)) === "edge 3.8 6.0, patch 3.9 6.7, patch 3.9 6.7", "a low edge does not hide the flat undersides on both sides of it");
+say(kinds(ledge(2, 0.1)) === "edge 3.9 6.0", "a low edge holds what is within 1 mm of it");
+const wedges = file("wedges", all(post, hanging(square, [[6, 0], [6, 0], [6, 8], [6, 8]], 4), hanging([[2, 20], [10, 20], [10, 23], [2, 23]], [[6, 20], [6, 20], [6, 23], [6, 23]], 4)));
+const shared = (...lengths: number[]) => failures(target(["part"], [starts("part", lengths.map((length) => ({ what: "edge", count: 1, height: [3.9, 4.1], length })), "")]), wedges);
+say(shared(8.1, 3.1) === "" && shared(3.1, 8.1) === "" && shared(3.1, 3.1) === "starts: part" && shared(8.1) === "starts: part", "the order of the allowed places does not matter");
+/** A ring with a sharp lower edge of 48 straight pieces, 6 mm from the middle and 4 mm above the bed */
+const hoop = Float64Array.from(Array.from({ length: 48 }, (_, i) => {
+  const [a, b] = [i, (i + 1) % 48].map((k) => ([[6, 4], [8, 9], [4, 9]] as const).map(([r, z]): Vec => [20 + r * Math.cos((k * Math.PI) / 24), r * Math.sin((k * Math.PI) / 24), z]));
+  return [0, 1, 2].flatMap((k) => { const l = (k + 1) % 3; return [a[k], b[l], a[l], a[k], b[k], b[l]]; });
+}).flat(2));
+say(solidOf(hoop).openEdges === 0 && only("hoop", all(post, hoop), "edge", 4, 96 * 6 * Math.sin(Math.PI / 48)), "a bent edge counts with its whole length");
+say(solidOf(ridge(1)).openEdges === 0 && alone("ridge", ridge(1)) === "an edge 4 mm above the bed, 6 mm long", "an edge that hangs between two walls is found");
+const allows = (count: number, length: number) => failures(target(["part"], [starts("part", [{ what: "edge", count, height: [3.9, 4.1], length }], "")]), `${folder}ridge.stl`);
+const named = target(["part"], [starts("part", [{ what: "edge", count: 1, height: [3.9, 4.1], length: 7 }], "")]);
+say(check(named, readDelivery(named, `${folder}ridge.stl`)).find((r) => r.id === "starts: part")!.measured === "allowed: an edge 4 mm above the bed, 6 mm long", "an allowed place is still told with its height and length");
+say(allows(1, 6.1) === "" && allows(1, 5.9) === "starts: part" && allows(0, 6.1) === "starts: part", "only as many edges as are allowed may start in the air, and none that is longer");
+writeStl(`${folder}ridge.stl`, rimmed(ridge(1)));
+say(allows(1, 6.1) === "" && allows(0, 6.1) === "starts: part", "slivers beside an edge do not hide it");
 const text = (mesh: Triangles) => `solid x\n${Array.from({ length: mesh.length / 9 }, (_, i) => `facet normal 0 0 0\nouter loop\n${[0, 1, 2].map((j) => `vertex ${mesh.slice(i * 9 + j * 3, i * 9 + j * 3 + 3).join(" ")}`).join("\n")}\nendloop\nendfacet`).join("\n")}\nendsolid x\n`;
 writeFileSync(`${folder}text.stl`, text(frame()));
 say(failures(plate, `${folder}text.stl`) === "", "a text STL file reads the same");

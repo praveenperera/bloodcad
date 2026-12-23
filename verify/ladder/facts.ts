@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { gapBetween } from "./gap.ts";
-import { bedArea, boundsOf, hangingArea, isRound, moved, readStl, sectionOf, sharpLength, solidOf, thinnestWall, thinShare, volumeOf, type Solid, type Tree, type Triangles } from "./mesh.ts";
+import { bedArea, boundsOf, hangingArea, isRound, moved, readStl, sectionOf, sharpLength, solidOf, startsOf, thinnestWall, thinShare, volumeOf, type Solid, type Start, type Tree, type Triangles } from "./mesh.ts";
 import { add, cross, dot, scale, STILL, then, turn, unit, type Move, type Vec } from "./vec.ts";
 
 export type Axis = "x" | "y" | "z";
@@ -63,6 +63,8 @@ export type Fact = { id: string; why: string } & (
   | { kind: "sharp"; file: string; degrees: number; length: number }
   /** The area that may hang more than `degrees` from upright when printed */
   | { kind: "overhang"; file: string; degrees: number; area: number }
+  /** No layer starts in the air when printed, except at these places. Heights count from the bed, and a length is the most allowed */
+  | { kind: "starts"; file: string; allowed: { what: Start["what"]; count: number; height: Range; length: number }[] }
   | { kind: "bed"; file: string; area: number }
   /** The smallest distance between two pieces that stand still */
   | { kind: "gap"; between: [string, string]; range: Range; pose?: Pose }
@@ -143,7 +145,7 @@ function upright(up: Vec): Move {
   return turn(axis, (Math.acos(way[2]) * 180) / Math.PI);
 }
 
-const some = (count: number, what: string) => `${count} ${what}${count === 1 ? "" : "s"}`;
+const some = (count: number, what: string) => `${count} ${what}${count === 1 ? "" : what.endsWith("ch") ? "es" : "s"}`;
 const n = (x: number) => String(Number(x.toFixed(Math.abs(x) >= 1000 ? 0 : Math.abs(x) >= 100 ? 1 : 3)));
 const list = (v: number[]) => v.map(n).join(", ");
 const within = (x: number, [least, most]: Range) => x >= least && x <= most;
@@ -338,6 +340,31 @@ export function check(target: Target, delivery: Delivery, effort: Effort = QUICK
         return say(least >= fact.atLeast, least === most ? `${n(most)} mm or more` : `${n(least)} mm`);
       }
       case "sharp": { const long = sharpLength(solids.get(fact.file)!.triangles, fact.degrees); return say(long <= fact.length, `${n(long)} mm`); }
+      case "starts": {
+        const found = startsOf(printed.get(fact.file)!), allowed = fact.allowed.flatMap((a) => Array.from({ length: a.count }, () => a));
+        const users: (Start | undefined)[] = allowed.map(() => undefined);
+        // whoever holds an allowance makes room if another one fits it too, so their order does not matter
+        const allow = (s: Start, asked: Set<number>): boolean => allowed.some((a, i) => {
+          if (asked.has(i) || a.what !== s.what || !within(s.height, a.height) || s.length > a.length) return false;
+          asked.add(i);
+          const user = users[i];
+          if (user && !allow(user, asked)) return false;
+          users[i] = s;
+          return true;
+        });
+        const extra = found.filter((s) => !allow(s, new Set()));
+        const said = (places: Start[]) => {
+          // the same place often comes back all along a part
+          const alike = new Map<string, Start[]>();
+          for (const s of places) { const key = `${s.what} ${s.height.toFixed(2)} ${s.length.toFixed(2)}`; alike.set(key, [...(alike.get(key) ?? []), s]); }
+          return [...alike.values()].map((same) => {
+            const { what, height, length } = same[0], count = same.length > 1 ? some(same.length, what) : `${what === "edge" ? "an" : "a"} ${what}`;
+            return `${count} ${n(height)} mm above the bed${what === "point" ? "" : `, ${n(length)} mm long`}`;
+          }).join("; ");
+        };
+        const named = found.filter((s) => !extra.includes(s));
+        return say(extra.length === 0, [extra.length ? said(extra) : "", named.length ? `allowed: ${said(named)}` : ""].filter(Boolean).join("; ") || "none");
+      }
       case "overhang": { const area = hangingArea(printed.get(fact.file)!, fact.degrees); return say(area <= fact.area, `${n(area)} mm²`); }
       case "bed": { const area = bedArea(printed.get(fact.file)!); return say(area >= fact.area, `${n(area)} mm²`); }
       case "gap": { const room = gap(fact.between, fact.pose ?? {}, FAR); return say(within(room, fact.range), room === FAR ? `${FAR} or more` : n(room)); }
@@ -402,6 +429,8 @@ export function wanted(fact: Fact): string {
     case "thin": return `at most ${n(fact.share * 100)}% of the surface of ${fact.file} has less than ${fact.limit} mm behind it`;
     case "sharp": return `at most ${n(fact.length)} mm of edges on ${fact.file} that bend by more than ${fact.degrees}°`;
     case "overhang": return `at most ${n(fact.area)} mm² of ${fact.file} hangs more than ${fact.degrees}° from upright`;
+    case "starts": return fact.allowed.length === 0 ? `no layer of ${fact.file} starts in the air`
+      : `only these layers of ${fact.file} start in the air: ${fact.allowed.map((a) => `${some(a.count, a.what)}, ${range(a.height)} mm above the bed${a.what === "point" ? "" : ` and at most ${n(a.length)} mm long`}`).join(", ")}`;
     case "bed": return `at least ${n(fact.area)} mm² of ${fact.file} on the bed`;
     case "gap": return `${range(fact.range)} mm between ${fact.between.join(" and ")}${fact.pose ? " in this position" : ""}`;
     case "free": return `at least ${n(fact.atLeast)} mm between ${fact.pairs.map((p) => p.join(" and ")).join(", ")} all the way`;
