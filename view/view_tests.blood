@@ -392,6 +392,9 @@ test "overhangs are marked by their angle, but not on the bed" {
     h.block(at(-10.0, -10.0, 10.0), at(10.0, 10.0, 12.0))
     let table = Part.with_overhangs(h.part("table")?, 45.0)
     assert near(table.painted(.Overhang), 400.0, 1e-9)
+    // with a step of 10 mm around its lowest layers, the same table hangs nowhere, and a lower step changes nothing
+    assert near(Part.with_overhangs(h.part("table")?, 45.0, 10.0).painted(.Overhang), 0.0, 1e-9)
+    assert near(Part.with_overhangs(h.part("table")?, 45.0, 9.9).painted(.Overhang), 400.0, 1e-9)
     // a chosen face still hangs over
     let both = Part.with_face(table.clone(), at(8.0, 8.0, 9.0))
     assert both.overhang is .Some(o) && near(o.area, 400.0, 1e-9) && near(both.painted(.Chosen), 400.0, 1e-9)

@@ -56,11 +56,12 @@ const ON_BED: f64 = 1e-3
 /// Marks the faces that need support in the position the part is in
 ///
 /// `limit` is an angle in degrees: 0 marks every face that looks down, 45 those that lean out more
-/// than a corner of 45 degrees, and 90 none. Faces on the lowest level lie on the bed
-pub fn Part.with_overhangs(move p: Part, limit: f64) -> Part requires limit >= 0.0 && limit <= 90.0 {
+/// than a corner of 45 degrees, and 90 none. Faces on the lowest level lie on the bed. So do faces up to
+/// `lift` above it, such as a step around the first layer
+pub fn Part.with_overhangs(move p: Part, limit: f64, lift: f64 = 0.0) -> Part requires limit >= 0.0 && limit <= 90.0 && lift >= 0.0 {
     // a slope of exactly the limit is allowed, whatever rounding did to it
     let least = std.f64.sin(radians(limit)) + 1e-4
-    let bed = p.mesh.extent().low.z + ON_BED
+    let bed = p.mesh.extent().low.z + lift + ON_BED
     let paint: Vec<Paint> = []
     let area: f64 = 0.0
     for t in 0..p.mesh.triangle_count() {

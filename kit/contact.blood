@@ -117,8 +117,11 @@ fn Design.pressed(d: Design, i: u64, j: u64) -> Option<Clearance> {
 
 /// How deep two parts reach into each other, zero for parts that only touch
 ///
-/// It is the widest ball that fits into the shared material. Where walls overlap, that is a thin skin and the
-/// ball is as wide as the skin, also along its rims. Where one part sits inside of the other, the ball is large
+/// It is the widest ball in the shared material that touches one of twelve places on each triangle. Where walls
+/// overlap, the material is a thin skin and the ball is as wide as the skin. Where one part sits inside of the
+/// other, the ball is large. In a corner where two pressed walls meet, a ball between those places would be wider
+/// than the skin of both walls, by 17 percent at a right angle. No limit for the walls could allow for that, so
+/// such places are not searched
 fn Meeting.depth(m: Meeting) -> f64 {
     let .Shares { shared, .. } = m else { return 0.0 }
     let points = shared.points()
