@@ -267,7 +267,7 @@ fn on_worm(radius: f64, from: f64, to: f64) -> cad.Solid fails { cad.ShapeError 
 }
 
 /// `tool-grip`: a bent handle, and a soft pad that fills its room in the front
-fn tool_grip() -> Vec<Piece> fails { cad.ShapeError, cad.DrawingError, cad.FeatureError } {
+fn tool_grip() -> Vec<Piece> needs { std.tasks.Tasks } fails { cad.ShapeError, cad.DrawingError, cad.FeatureError, cad.ImplicitError } {
     let cuts: Vec<cad.Section> = []
     for i in 0..=24u64 {
         let z = 5.0 * i.to_f64()
@@ -279,8 +279,8 @@ fn tool_grip() -> Vec<Piece> fails { cad.ShapeError, cad.DrawingError, cad.Featu
     // seen from the front, and as deep as the middle of the handle
     let front = cad.Plane.new(cad.v3(0.0, 2.0, 60.0), cad.X_AXIS, cad.Y_AXIS.reversed())?
     let rim = cad.Loop.rounded_rectangle(20.0, 80.0, 6.0)?.drawing()?
-    // `offset` refuses the handle with its round ends, but the pad stays away from those
-    let (step, floor) = (cad.offset(sharp, -1.8)?, cad.offset(sharp, -3.0)?)
+    // `offset` refuses the handle with its round ends
+    let (step, floor) = (cad.any_offset(whole, -1.8)?.solid, cad.any_offset(whole, -3.0)?.solid)
     let pad = cad.intersect(cad.cut(whole, floor)?, rim.on(front).extrude(20.0)?)?
     let lip = cad.intersect(cad.cut(step, floor)?, rim.offset(1.0)?.on(front).extrude(20.0)?)?
     pad = cad.union(pad, lip)?
@@ -294,25 +294,23 @@ fn grip_drop(z: f64, drop: f64) -> f64 {
     radius - std.f64.sqrt(radius * radius - (z - 60.0) * (z - 60.0))
 }
 
-/// The outside of `sensor_housing`, or what lies some way below it, with an open underside
-fn domed_block(below: f64) -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
+/// The outside of `sensor_housing`
+fn domed_block() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
     // with the usual 0.01 mm, `fillet` refuses the radius of 6 mm
     let fine = cad.Tolerance.new(0.008, 8.0)?
-    let outline = cad.Loop.rounded_rectangle(90.0 - 2.0 * below, 60.0 - 2.0 * below, 12.0 - below)?.drawing()?
-    let upright = outline.on(cad.Plane.named(.Xy, -below)?).extrude(50.0, fine)?
-    let ball = 150.0 - below
-    let block = cad.intersect(upright, cad.sphere(ball, .{ at: cad.v3(0.0, 0.0, -110.0), tolerance: fine })?)?
+    let upright = cad.Loop.rounded_rectangle(90.0, 60.0, 12.0)?.drawing()?.on(cad.Plane.named(.Xy, 0.0)?).extrude(50.0, fine)?
+    let block = cad.intersect(upright, cad.sphere(150.0, .{ at: cad.v3(0.0, 0.0, -110.0), tolerance: fine })?)?
     // the edge between the dome and the front wall, halfway along
-    let front = 30.0 - below
-    let edge = block.edges_at([cad.v3(0.0, -front, std.f64.sqrt(ball * ball - front * front) - 110.0)])?
-    cad.fillet(block, edge, 6.0 - below, fine)?
+    let edge = block.edges_at([cad.v3(0.0, -30.0, std.f64.sqrt(150.0 * 150.0 - 30.0 * 30.0) - 110.0)])?
+    cad.fillet(block, edge, 6.0, fine)?
 }
 
 /// `sensor-housing`: a shell with a domed top, posts under it, and a bottom plate that clicks in
-fn sensor_housing() -> Vec<Piece> fails { cad.ShapeError, cad.DrawingError, cad.FeatureError } {
+fn sensor_housing() -> Vec<Piece> needs { std.tasks.Tasks } fails { cad.ShapeError, cad.DrawingError, cad.FeatureError, cad.ImplicitError } {
     let outline = cad.Loop.rounded_rectangle(90.0, 60.0, 12.0)?.drawing()?
-    // `shell` refuses the domed block, so the room inside is a second block, 2 mm smaller everywhere
-    let housing = cad.cut(domed_block(0.0)?, domed_block(2.0)?)?
+    // `shell` refuses the domed block
+    let block = domed_block()?
+    let housing = cad.any_shell(block, block.faces_at([cad.ORIGIN])?, 2.0)?.solid
     let slots: Vec<cad.Affine2> = [cad.Affine2.shift(5.0 * (i.to_f64() - 3.0), 0.0) for i in 0..7u64]
     let vents = cad.Loop.rounded_rectangle(2.5, 30.0, 1.25)?.drawing()?.copies(slots)?
     housing = cad.cut(housing, vents.on(cad.Plane.named(.Xy, 30.0)?).extrude(15.0)?)?

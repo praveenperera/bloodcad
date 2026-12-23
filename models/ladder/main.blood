@@ -18,8 +18,8 @@ fn parts() -> Vec<str> {
     ]
 }
 
-fn build(part: str) -> Vec<Piece> needs { std.sys.Fs }
-fails { std.sys.IoError, cad.ShapeError, cad.DrawingError, cad.FeatureError, cad.GearError, cad.JointError, cad.FontError, cad.TextError } {
+fn build(part: str) -> Vec<Piece> needs { std.sys.Fs, std.tasks.Tasks }
+fails { std.sys.IoError, cad.ShapeError, cad.DrawingError, cad.FeatureError, cad.GearError, cad.JointError, cad.FontError, cad.TextError, cad.ImplicitError } {
     match part {
         "wall-plate" => wall_plate()?
         "shelf-bracket" => shelf_bracket()?
@@ -66,7 +66,7 @@ fails { std.sys.IoError, cad.ShapeError, cad.DrawingError, cad.FeatureError, cad
 
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs }
 fails {
-    std.sys.IoError, cad.StlError, cad.ShapeError, cad.DrawingError, cad.FeatureError, cad.GearError, cad.JointError, cad.FontError, cad.TextError
+    std.sys.IoError, cad.StlError, cad.ShapeError, cad.DrawingError, cad.FeatureError, cad.GearError, cad.JointError, cad.FontError, cad.TextError, cad.ImplicitError
 } {
     let args = std.os.args()
     let chosen = parts()
@@ -78,7 +78,8 @@ fails {
     for part in chosen {
         let folder = "${args[0]}/$part"
         std.sys.Fs.make_dir_all(folder)?
-        for p in build(part)? { std.sys.Fs.write_atomic("$folder/${p.name}.stl", cad.stl_file(p.solids)?)? }
+        let pieces = provide { std.tasks.PoolTasks } { build(part)? }
+        for p in pieces { std.sys.Fs.write_atomic("$folder/${p.name}.stl", cad.stl_file(p.solids)?)? }
         std.sys.Stdio.write_out("$part\n")?
     }
     0
