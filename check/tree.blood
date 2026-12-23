@@ -65,6 +65,22 @@ fn Tree.distance2(t: Tree, p: Point, limit: f64, mut stack: Vec<u64>) -> f64 {
     best
 }
 
+/// Whether a triangle of another piece than `own` is closer than `reach` to a point
+fn Tree.has_other_near(t: Tree, p: Point, reach: f64, pieces: [u64], own: u64) -> bool {
+    let stack: Vec<u64> = [0]
+    while stack.try_pop() is .Some(at) {
+        let c = t.cells[at]
+        if box_distance2(p, c.low, c.high) >= reach * reach { continue }
+        if c.right != 0 {
+            stack.push(c.right)
+            stack.push(at + 1)
+            continue
+        }
+        for k in c.first..c.end { if pieces[t.order[k]] != own && t.triangles[t.order[k]].distance2(p) < reach * reach { return true } }
+    }
+    false
+}
+
 /// Counts of triangles after number `i` that pass through it, and that lie folded onto it
 fn Tree.crossings(t: Tree, i: u64) -> (u64, u64) {
     let a = t.triangles[i]

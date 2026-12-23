@@ -223,6 +223,37 @@ test "the totals of a part cover all its bodies, and a wrong one is a fault" {
     }
 }
 
+test "pieces of one mesh may touch, whichever triangle comes first" {
+    let base = block_at([10.0, 10.0, 4.0], 0.0, 0.0, 0.0)
+    for x in [0.0f64, 3.0] {
+        let small = block_at([4.0, 4.0, 1.0], x, x, 4.0)
+        // the sides of the small block in both orders, as its bottom is as large as its top
+        let other_way: Vec<Point> = [small[(p / 3 + 6) % 12 * 3 + p % 3] for p in 0..small.len()]
+        for top in [small, other_way] {
+            for base_first in [true, false] {
+                let both: Vec<Point> = if base_first { base.clone() } else { top.clone() }
+                for p in if base_first { top } else { base } { both.push(p) }
+                let got = said([both])?
+                std.test.assert_eq("at $x: $got", got.contains("no faults found"), true)
+            }
+        }
+    }
+    // inside out on the block, and within it against its top
+    for (z, turned) in [(4.0f64, true), (3.0, false)] {
+        let both = base.clone()
+        for p in block_at([4.0, 4.0, 1.0], 3.0, 3.0, z, turned) { both.push(p) }
+        let got = said([both])?
+        std.test.assert_eq("at $z: $got", got.contains("sign.b0 has a piece that is inside out or inside another one"), true)
+    }
+}
+
+test "a list without parts is a fault" {
+    let empty = list_of_two(8.0, 10.0)
+    empty.parts = []
+    empty.plates = []
+    assert !accepts(empty, 6.0)?
+}
+
 test "a very thin body is not taken for one that is inside out" {
     assert said([block_at([10.0, 10.0, 0.00004], 0.0, 0.0, 0.0)])?.contains("no faults found")
     assert said([block_at([10.0, 10.0, 0.00004], 0.0, 0.0, 0.0, true)])?.contains("fault: sign.b0 is not one clean solid")

@@ -85,6 +85,10 @@ fails { std.sys.IoError, StlError, std.Malformed, std.json.Bad } {
         std.sys.Stdio.write_out("fault: not a version 1 list of printable parts in mm\n")?
         return false
     }
+    if list.parts.is_empty() {
+        std.sys.Stdio.write_out("fault: the list has no parts\n")?
+        return false
+    }
     // the bodies of each part
     let meshes: Vec<Vec<Mesh>> = []
     let names: Set<str> = Set.new()

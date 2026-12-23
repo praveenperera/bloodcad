@@ -189,7 +189,8 @@ build/pack my-parts/parts.json out/box
     { "id": "letters", "mesh": "parts/sign.letters.stl", "sha256": "...", "material": { "slot": 2 } }
   ]
   ```
-- Other fields are skipped. Sizes and volumes are measured from the mesh.
+- Other fields are skipped. Sizes and volumes are measured from the mesh. The ones that
+  `check` compares are listed under [Check a folder](#check-a-folder).
 
 One project may have 36 plates, 1,000 parts and 5,000,000 triangles, with
 2,000,000 in one mesh, and a part may have 1,000 bodies. `parts.json` may have 4,000,000
@@ -211,12 +212,14 @@ It prints a line for each fault. It looks for:
 - a part or body with holes, crossings, folds, or a piece that is inside out or within
   another one. A part with one mesh has to be one piece. A body may have several, such
   as the letters of a word
-- bodies of one part that share a space thicker than 0.001 mm, and parts that share any
-  space on a plate or in the finished object. A body that is itself thinner than that
-  is reported too when it goes through another one
+- bodies of one part that share a space thicker than 0.001 mm. A sheet or sharp edge that
+  is thinner is reported too when it goes deeper than that into another body
+- parts that share a space thicker than 0.0004 mm on a plate or in the finished object, or
+  that touch on a plate
 - a part that does not lie at z = 0, runs off the bed or is on no plate or on two
 - a file that does not fit its `sha256`, or the optional `triangles`, `volume_mm3`,
-  `low_mm` and `high_mm` of its part or body. For a part with bodies, these are the
+  `low_mm` and `high_mm` of its part or body. The first two are numbers, and the others
+  corners such as `{ "x": 0, "y": 0, "z": 0 }`. For a part with bodies, these are the
   sums and the corners of all its bodies
 
 It does not look at `material` and `faces`.

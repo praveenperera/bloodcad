@@ -96,7 +96,8 @@ fn Mesh.area(m: Mesh) -> f64 {
 
 /// Whether every piece of a clean mesh has material on its inner side and none on its outer one
 ///
-/// Nothing crosses in a clean mesh, so one look at the largest triangle of a piece tells it for all
+/// Nothing crosses in a clean mesh, so one look at a piece tells it for all of it, at a place where no other
+/// piece touches it. A piece without such a place fills a hollow, and counts as one inside another
 fn Mesh.is_nested(m: Mesh) -> bool {
     let sides: Map<(u64, u64), u64> = Map.new()
     let piece: Vec<u64> = Vec.from_fn<u64>(m.triangles.len()) { i => i }
@@ -108,23 +109,22 @@ fn Mesh.is_nested(m: Mesh) -> bool {
         }
         sides.insert((a, b), i)
     } }
-    let largest: Map<u64, (f64, u64)> = Map.new()
-    for i in 0..m.triangles.len() {
-        let t = m.triangles[i]
-        let size = t.at[1].minus(t.at[0]).cross(t.at[2].minus(t.at[0])).len()
-        let r = root(mut piece, i)
-        if size > (largest.lookup(r) ?? (0.0, 0)).0 { largest.insert(r, (size, i)) }
-    }
+    let pieces: Vec<u64> = Vec.from_fn<u64>(m.triangles.len()) { i => root(mut piece, i) }
+    // the largest triangle has the least rounding, so a look very close to it is safe. A longer step could
+    // leave a thin body
+    let order: Vec<(f64, u64)> = [(m.triangles[i].at[1].minus(m.triangles[i].at[0]).cross(m.triangles[i].at[2].minus(m.triangles[i].at[0])).len(), i) for i in 0..m.triangles.len()]
+    order.sort_by { a, b => if a.0 > b.0 { .Less } else if a.0 < b.0 { .Greater } else { a.1.cmp(b.1) } }
     let tree = Tree.new(m.triangles)
-    for r in largest.keys_view() {
-        // the largest triangle has the least rounding, so a look very close to it is safe. A longer step could
-        // leave a thin body
-        let (size, i) = largest.lookup(r) ?? (1.0, 0)
+    let seen: Set<u64> = Set.new()
+    for (size, i) in order {
+        if seen.contains(pieces[i]) { continue }
         let t = m.triangles[i]
         let n = t.at[1].minus(t.at[0]).cross(t.at[2].minus(t.at[0]))
         let middle = t.at[0].along(t.at[1].minus(t.at[0]), 1.0 / 3.0).along(t.at[2].minus(t.at[0]), 1.0 / 3.0)
+        if tree.has_other_near(middle, ROUNDING, pieces, pieces[i]) { continue }
         let step = 1e-7 / size
         if tree.turns(middle.along(n, -step)) != 1 || tree.turns(middle.along(n, step)) != 0 { return false }
+        seen.insert(pieces[i])
     }
-    true
+    pieces.all { p => seen.contains(p) }
 }
