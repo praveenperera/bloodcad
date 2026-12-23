@@ -18,11 +18,11 @@ namespace cad
     pub center: V3
     pub width: f64
     pub area: f64
-    /// How much the volume differs between the covers that fit this hole, in mm3
+    /// An estimate of how much the volume differs between the covers that fit this hole, in mm3
     ///
     /// It compares every way to span the points of the rim, and the faces around the hole drawn on until
     /// they meet, as at a lost corner. Two holes that a tube could join, as when the wall of a bore is
-    /// lost, share the volume of that tube. It is 0 for a flat hole in a flat face or between parallel
+    /// lost, share the volume of a tube as wide as the larger one. It is 0 for a flat hole in a flat face or between parallel
     /// walls. Something that stood on the missing face leaves no trace, so 0 is no proof
     pub volume_doubt: f64
 }
@@ -185,7 +185,8 @@ pub fn Mesh.repair(m: Mesh, options: RepairOptions = RepairOptions {}) -> Repair
     report.volume_after = solid.volume()
     report.area_after = solid.area()
     for hole in report.holes { report.volume_doubt += hole.volume_doubt }
-    if report.volume_doubt > options.largest_doubt * report.volume_after { fail .UncertainVolume }
+    // two sums over the same flat cover differ by rounding
+    if report.volume_doubt > (options.largest_doubt + 1e-9) * report.volume_after { fail .UncertainVolume }
     Repaired { solid, report }
 }
 

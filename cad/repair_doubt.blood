@@ -20,12 +20,13 @@ fn RepairBench.cover_doubt(b: RepairBench, rim: HoleRim, sides: [u64], first: u6
         low = low.min(least)
         high = high.max(most)
     }
-    if b.meeting_point(sides, o) is .Some(tip) {
+    if b.meeting_point(sides, o) is .Some(peak) {
         let fan: f64 = 0.0
         // a cover runs along an open side the other way
-        for h in sides { fan += wedge(o, b.at(after(h)), b.at(h), tip) }
-        low = low.min(fan)
-        high = high.max(fan)
+        for h in sides { fan += wedge(o, b.at(after(h)), b.at(h), peak.tip) }
+        let full = volume + (fan - volume) * if peak.sharp { 1.0 } else { RIDGE }
+        low = low.min(full)
+        high = high.max(full)
     }
     high - low
 }
@@ -69,11 +70,18 @@ fn RepairBench.cover_range(b: RepairBench, ids: [u64], o: V3) -> (f64, f64) {
     (least[n - 1], most[n - 1])
 }
 
+/// How much more a roof holds than a pyramid of its height does. No roof of flat faces from the rim up holds more
+const RIDGE: f64 = 1.5
+
+/// The highest place of the faces around a hole when they are drawn on. `sharp` when all of them meet there, and
+/// not along a ridge
+struct Peak { tip: V3, sharp: bool }
+
 /// Where the faces around a hole meet when they are drawn on across it, as close to all of them as possible
 ///
 /// Along a direction that all faces share, as between parallel walls, it stays at `o`. `None` when they
 /// meet on the side that they come from
-fn RepairBench.meeting_point(b: RepairBench, sides: [u64], o: V3) -> Option<V3> {
+fn RepairBench.meeting_point(b: RepairBench, sides: [u64], o: V3) -> Option<Peak> {
     let planes = Moments.zero()
     let right = ORIGIN
     let total: f64 = 0.0
@@ -87,12 +95,23 @@ fn RepairBench.meeting_point(b: RepairBench, sides: [u64], o: V3) -> Option<V3> 
     }
     let tip = o
     for m in planes.main_axes() { if m.value > PLANE_SHARE * total { tip = tip.plus(m.axis.times(m.axis.dot(right) / m.value)) } }
+    let (ahead, far, off): (f64, f64, f64) = (0.0, 0.0, 0.0)
     for h in sides {
-        let away = b.at(after(h)).minus(b.at(h)).unit().cross(b.normal_at(h))
-        if tip.minus(b.at(h)).dot(away) < -FACE_FLAT { return .None }
+        let side = b.at(after(h)).minus(b.at(h))
+        let n = b.normal_at(h)
+        let to = tip.minus(b.at(h).plus(side.times(0.5)))
+        // twice the area of face between the side and the tip, less than 0 where the face has to turn back. A
+        // ragged rim has such sides too, so only the sum tells
+        ahead += side.cross(n).dot(to)
+        far += side.len() * to.len()
+        off += side.len() * to.dot(n).abs()
     }
-    .Some(tip)
+    if ahead < -PEAK_SLACK * far { return .None }
+    .Some(Peak { tip, sharp: off <= PEAK_SLACK * far })
 }
+
+/// Rounding in a file moves the meeting point of the faces by less than this share of its distance
+const PEAK_SLACK: f64 = 0.01
 
 /// The unit normal of the triangle that side `h` belongs to
 fn RepairBench.normal_at(b: RepairBench, h: u64) -> V3 {
@@ -103,8 +122,9 @@ fn RepairBench.normal_at(b: RepairBench, h: u64) -> V3 {
 /// A hole as another one sees it. `area` points out of the cover and is as long as the cover is large
 struct HoleShape { middle: V3, area: V3, sides: Vec<u64> }
 
-/// For each hole, half the volume of the largest tube that could join it to another one
+/// For each hole, half the volume of the widest tube that could join it to another one
 ///
+/// This is an estimate. A bore that was wider inside than at both of its ends holds more.
 /// Two covers close the wall of a lost bore, or the ends of a ring with a piece missing, just as well as a tube
 /// from rim to rim does. Both holes have the same largest tube when they belong together
 fn RepairBench.tunnel_doubt(b: RepairBench, holes: [HoleShape]) -> Vec<f64> {
@@ -121,7 +141,8 @@ fn RepairBench.tunnel_doubt(b: RepairBench, holes: [HoleShape]) -> Vec<f64> {
 
 /// The volume of a tube between two holes, or 0 when none can lead from one to the other
 ///
-/// The holes may differ in size, as the ends of a tapered bore do, and need not look straight at each other
+/// The tube is as wide as the larger hole on its whole way, as a counterbore can be. When the holes do not look
+/// straight at each other, it runs straight out of each and turns once
 fn RepairBench.tunnel_volume(b: RepairBench, p: HoleShape, q: HoleShape) -> f64 {
     let way = q.middle.minus(p.middle)
     let length = way.len()
@@ -132,9 +153,13 @@ fn RepairBench.tunnel_volume(b: RepairBench, p: HoleShape, q: HoleShape) -> f64 
     let (leave, arrive) = (p.area.dot(along) / first, -q.area.dot(along) / last)
     if !(leave > TUBE_LEAN && arrive > TUBE_LEAN || leave < -TUBE_LEAN && arrive < -TUBE_LEAN) { return 0.0 }
     if !b.has_room(p, q, along) || !b.has_room(q, p, along.times(-1.0)) { return 0.0 }
-    // a tube that bends keeps its full width, and a straight one that leans is smaller than this
-    length * (first + last + (first * last).sqrt()) / 3.0
+    let (turn_first, turn_last) = (leave.abs().min(1.0).acos(), arrive.abs().min(1.0).acos())
+    let way_round = ((turn_first - turn_last) / 2.0).cos() / ((turn_first + turn_last) / 2.0).cos()
+    first.max(last) * length * way_round.min(TUBE_DETOUR)
 }
+
+/// The longest way of a tube, as a multiple of the distance between its holes
+const TUBE_DETOUR: f64 = 2.0
 
 /// The least cosine between a tube and the direction of the holes at its ends. Holes in one plane have none
 const TUBE_LEAN: f64 = 0.01
