@@ -18,7 +18,7 @@ struct Rest { upper: PartName, lower: PartName, down: cad.Direction, within: f64
 ///
 /// The first one lies on the second. The check slides it down until the two meet, which has to happen at once, and no other
 /// part counts. A `clearance` cannot tell this, as parts that touch have no gap to measure. It says nothing about whether the part tips
-/// over there. To name one body of a part that prints in place, use `PartName.body_at`
+/// over there, and a sheet thinner than 0.02 mm holds nothing. To name one body of a part that prints in place, use `PartName.body_at`
 pub fn Design.rests_on(mut d: Design, upper: PartName, lower: PartName, options: RestOptions = RestOptions {}) fails { Error } {
     let names = "${upper.told()}, ${lower.told()}"
     for n in [upper.clone(), lower.clone()] { if d.misnamed(n) is .Some(why) { fail problem(.BadModel, names, why) } }
@@ -45,7 +45,7 @@ fn Design.check_rest(d: Design, r: Rest) -> Check fails { cad.ShapeError } {
         .Unclear(why) => { out.text = "$towards, $why"; return out }
     }
     let .Some(stop) = found.stop else {
-        out.text = "$towards, it never meets $lower, so it does not lie on it"
+        out.text = "$towards, it meets no more than 0.02 mm of $lower, so nothing holds it there"
         return out
     }
     let gone = (found.travel * 1000.0).round() / 1000.0

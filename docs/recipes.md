@@ -435,7 +435,8 @@ When an overhang is acceptable, record it in the model with slightly more than t
 shows up: `design.part("bracket", solid, .{ most_overhang: .Some(60.0) })?`. Tell the person what you accepted.
 
 In a model with dimensions the area changes with the size. Give `most_reach` instead: how far the overhang may reach out from the
-walls that carry it. That is the width of a ledge, and half the length of a bridge, since walls carry both of its ends. The
+walls that carry it. That is the width of a ledge, and half the length of a bridge, since walls carry both of its ends. A roof
+that slopes counts from its lower wall alone, which is there first, and one that sags in the middle fails any limit. The
 `overhang` warning says how far the part reaches now.
 
 ```blood

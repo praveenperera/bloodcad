@@ -30,7 +30,7 @@ test "a clearance tells the gap on each side" {
         assert along.len() == 3 && along[1].text.contains("towards +y,") && along[2].text.contains("towards -y,")
         // up, the lid never meets the box
         let up = gaps(boxed(0.0, .Along(cad.Z_AXIS))?)?
-        assert up[1].outcome == .Failed && up[1].measured is .None && up[1].text.contains("it never meets box")
+        assert up[1].outcome == .Failed && up[1].measured is .None && up[1].text.contains("it meets no more than 0.02 mm of box")
     }
 }
 

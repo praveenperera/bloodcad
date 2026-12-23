@@ -5,7 +5,8 @@ namespace cad
     /// The place farthest from what holds it, seen from above, and how far that is in mm. A ledge reaches as far as it is wide, and
     /// a bridge half as far as it is long
     Reaches { far: f64, at: V3 }
-    /// Nothing holds it, as the lower side of an arm that starts in the air
+    /// Nothing holds it when its layer is printed, as the lower side of an arm that starts in the air, or the lowest edge of a roof
+    /// that sags between two walls
     Loose { at: V3 }
 }
 
@@ -14,11 +15,14 @@ const HOLDS: f64 = 0.01
 /// The search stops this close to the farthest place, as a share of the distance, and in mm
 const REACH_SHARE: f64 = 0.005
 const REACH_FINE: f64 = 0.01
+/// A wall holds what hangs up to this much below the top of it, in mm, as that is about one layer
+const HELD_BELOW: f64 = 0.2
 
 /// How far the overhangs of a part reach out from the walls that carry them, `None` when nothing hangs
 ///
 /// It looks at the faces that `overhang` counts, and tells about the place that is worst off. Each layer is printed over the air
 /// from the wall below its edge, so this distance and not the area decides whether it holds. A long ledge is no worse than a short one.
+/// A wall counts only up to the height that is printed by then, so a sloping roof reaches from its lower wall all the way to the other.
 /// Places up to `SMALL_OVERHANG` do not count. The distance is up to 0.5 % too small. It is measured straight, also over a gap
 /// between two arms. Fails unless the angle is from 0 to 90 degrees
 pub fn Solid.overhang_reach(s: Solid, degrees: f64) -> Option<OverhangHold> fails { ShapeError } {
@@ -47,41 +51,80 @@ pub fn Solid.overhang_reach(s: Solid, degrees: f64) -> Option<OverhangHold> fail
         let along = q.minus(p).unit()
         let side = s.points[s.corners[3 * t + (k + 2) % 3]].minus(p)
         let away = side.minus(along.times(side.dot(along)))
-        if is_on_bed || away.z < -HOLDS * away.len() { held[i].push((flattened(p), flattened(q))) }
+        if is_on_bed || away.z < -HOLDS * away.len() { held[i].push((p, q)) }
     } }
+    // a ball touches the bed at one corner, without an edge
+    for i in 0..places.len() { for t in places[i].1 { for p in s.triangle(t) { if p.z.abs() <= ON_BED { held[i].push((p, p)) } } } }
     let worst: Option<OverhangHold> = .None
     let far: f64 = -1.0
     for i in 0..places.len() {
         if places[i].0 <= SMALL_OVERHANG { continue }
-        if held[i].is_empty() { return .Some(.Loose { at: s.corner(3 * places[i].1[0]) }) }
-        let (reach, at) = s.farthest_from(places[i].1, held[i], far)
-        if reach > far { far = reach; worst = .Some(.Reaches { far, at }) }
+        match s.farthest_from(places[i].1, held[i], far) {
+            .Loose { at } => return .Some(.Loose { at })
+            .Reaches { far: reach, at } => if reach > far { far = reach; worst = .Some(.Reaches { far, at }) }
+        }
     }
     worst
 }
 
-fn flattened(p: V3) -> V3 { v3(p.x, p.y, 0.0) }
+/// The upper edges of walls, in a tree
+struct Rails { lines: Vec<(V3, V3)>, nodes: Vec<TreeNode> }
 
-/// The point of some faces that is the farthest from all lines, seen from above, unless none is farther than `known`
-fn Solid.farthest_from(s: Solid, faces: [u64], lines: [(V3, V3)], known: f64) -> (f64, V3) {
-    let points: Vec<V3> = []
-    let corners: Vec<u64> = []
-    for l in lines { for p in [l.0, l.1, l.1] { corners.push(points.len()); points.push(p) } }
-    let tree = Facets.new(points, corners)
-    let stack: Vec<(f64, u64)> = []
+fn Rails.new(lines: [(V3, V3)]) -> Rails {
+    let boxes: Vec<Bounds> = [Bounds.of([l.0, l.1]) for l in lines]
+    let BoxTree { order, nodes, .. } = BoxTree.new(move boxes)
+    Rails { lines: [lines[i] for i in order], nodes }
+}
+
+/// How far a place is from the nearest stretch of a line that is no higher than `top`, seen from above. `None` when there is none
+fn Rails.nearest(r: Rails, x: f64, y: f64, top: f64, mut stack: Vec<u64>) -> Option<f64> {
+    if r.lines.is_empty() { return .None }
+    let best = std.f64.INFINITY
+    stack.clear()
+    stack.push(0)
+    while stack.try_pop() is .Some(i) {
+        let box = r.nodes[i].bounds
+        if box.low.z > top { continue }
+        let (dx, dy) = ((box.low.x - x).max(x - box.high.x).max(0.0), (box.low.y - y).max(y - box.high.y).max(0.0))
+        if dx * dx + dy * dy >= best { continue }
+        match r.nodes[i].kind {
+            .Leaf { first, count } => {
+                for k in first..(first + count) {
+                    let (p, q) = if r.lines[k].0.z <= r.lines[k].1.z { r.lines[k] } else { (r.lines[k].1, r.lines[k].0) }
+                    if p.z > top { continue }
+                    let along = q.minus(p)
+                    let printed = if q.z <= top { 1.0 } else { (top - p.z) / along.z }
+                    let flat2 = along.x * along.x + along.y * along.y
+                    let t = if flat2 > 0.0 { (((x - p.x) * along.x + (y - p.y) * along.y) / flat2).max(0.0).min(printed) } else { 0.0 }
+                    let (gx, gy) = (p.x + t * along.x - x, p.y + t * along.y - y)
+                    best = best.min(gx * gx + gy * gy)
+                }
+            }
+            .Branch { right } => { stack.push(right); stack.push(i + 1) }
+        }
+    }
+    if best < std.f64.INFINITY { .Some(best.sqrt()) } else { .None }
+}
+
+/// The point of some faces that is the farthest from the walls below, unless none is farther than `known`
+fn Solid.farthest_from(s: Solid, faces: [u64], lines: [(V3, V3)], known: f64) -> OverhangHold {
+    let rails = Rails.new(lines)
+    let stack: Vec<u64> = []
     let (best, place): (f64, V3) = (known, s.corner(3 * faces[0]))
     for t in faces {
         let open: Vec<[V3; 3]> = [s.triangle(t)]
         while open.try_pop() is .Some(q) {
             let middle = q[0].plus(q[1]).plus(q[2]).times(1.0 / 3.0)
             for p in [q[0], q[1], q[2], middle] {
-                let away = tree.nearest2(flattened(p), 1e18, mut stack).sqrt()
+                let .Some(away) = rails.nearest(p.x, p.y, p.z + HELD_BELOW, mut stack) else { return .Loose { at: p } }
                 if away > best { best = away; place = p }
             }
-            // nothing on the piece is farther than its middle by more than its size
+            // walls that hold the lowest corner hold all of the piece, and nothing on it is farther from them than its middle by more
+            // than its size
             let size = flat_length(middle, q[0]).max(flat_length(middle, q[1])).max(flat_length(middle, q[2]))
-            let most = tree.nearest2(flattened(middle), 1e18, mut stack).sqrt() + size
-            if most <= best + REACH_FINE.max(best * REACH_SHARE) { continue }
+            let lowest = q[0].z.min(q[1].z).min(q[2].z)
+            let .Some(away) = rails.nearest(middle.x, middle.y, lowest + HELD_BELOW, mut stack) else { return .Loose { at: middle } }
+            if away + size <= best + REACH_FINE.max(best * REACH_SHARE) { continue }
             let lengths = [flat_length(q[0], q[1]), flat_length(q[1], q[2]), flat_length(q[2], q[0])]
             let k: u64 = if lengths[0] >= lengths[1] && lengths[0] >= lengths[2] { 0 } else if lengths[1] >= lengths[2] { 1 } else { 2 }
             let (a, b, c) = (q[k], q[(k + 1) % 3], q[(k + 2) % 3])
@@ -90,5 +133,5 @@ fn Solid.farthest_from(s: Solid, faces: [u64], lines: [(V3, V3)], known: f64) ->
             open.push([half, b, c])
         }
     }
-    (best, place)
+    .Reaches { far: best, at: place }
 }

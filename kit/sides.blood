@@ -35,7 +35,7 @@ fn Design.check_side(d: Design, c: Clearance, way: cad.Direction) -> Check fails
         .Unclear(why) => { out.text = "$towards$pulled, $why"; return out }
     }
     let .Some(stop) = found.stop else {
-        out.text = "$towards, it never meets $first, so there is no gap on that side$pulled"
+        out.text = "$towards, it meets no more than 0.02 mm of $first, so there is no gap on that side$pulled"
         return out
     }
     let gap = (found.travel * 1000.0).round() / 1000.0

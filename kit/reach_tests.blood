@@ -39,6 +39,11 @@ test "an overhang that starts in the air fails any limit in mm" {
         let hook = cad.union(cad.union(span_block((0.0, 10.0), (0.0, 10.0), (0.0, 40.0))?, span_block((0.0, 40.0), (0.0, 10.0), (35.0, 40.0))?)?, span_block((35.0, 40.0), (0.0, 10.0), (20.0, 40.0))?)?
         let all = hanging(hook, .{ most_reach: .Some(1000.0), brim: .Some(.Auto) })?
         assert all[1].outcome == .Failed && all[1].measured is .None && all[1].text.contains("Nothing carries the one at (")
+        // the lower side of a bridge sags 5 mm in the middle, so that it is printed before the ends hold it
+        let outline = cad.Loop.polygon([cad.v2(0.0, 0.0), cad.v2(10.0, 0.0), cad.v2(10.0, 20.0), cad.v2(20.0, 15.0), cad.v2(30.0, 20.0), cad.v2(30.0, 0.0), cad.v2(40.0, 0.0), cad.v2(40.0, 30.0), cad.v2(0.0, 30.0)])?
+        let bridge = cad.extrude(cad.Profile.new(outline), 10.0)?.moved(cad.Affine.turn_x(90.0))?
+        let sagging = hanging(bridge, .{ most_reach: .Some(10.0) })?
+        assert sagging[1].outcome == .Failed && sagging[1].measured is .None && sagging[1].text.contains("Nothing carries the one at (20, ")
         let d = Design.new(Printer.unmeasured())
         for far in [-1.0f64, std.f64.NAN] {
             let taken: Option<PartName> = try d.part("hook", hook, .{ most_reach: .Some(far) })

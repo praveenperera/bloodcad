@@ -738,7 +738,7 @@ are checked before that rounding.
 | `overlap` | Material that two parts share in the finished object, in mm³. Also that of two bodies of one part. For pressed parts, how deep they overlap, in mm | 0, or what the model says | fails |
 | `clearance` | A gap that you asked for, in mm. An overlap counts below zero | the gap ± `within` | fails |
 | `side-gap` | The same gap on one side, for a clearance with `sides` | the gap ± `within` | fails |
-| `rests-on` | How far a part may still go down until it meets the one that it [rests on](#fits), in mm | `within`, 0.05 | fails |
+| `rests-on` | How far a part may still go down until it meets the one that it [rests on](#fits), in mm. Less than 0.02 mm of the other one does not hold it | `within`, 0.05 | fails |
 | `fill` | Material of a split part that none of its pieces and pins has, in mm³ | the gaps of its joints | fails |
 | `slide` | Material in the way of a dovetail while it slides in, in mm³ | 0 | fails |
 | `movement` | The smallest gap between parts of a [movement](#parts-that-move), in mm, to within 0.05. For parts that meet, how deep they go into each other | `gap`, or no contact | fails |
@@ -747,7 +747,7 @@ are checked before that rounding.
 | `plate-gap` | Gap between the closest parts on a plate, in mm | at least 1, or 6 between two parts that ask for supports | **only warns**, but fails if they touch |
 | `hollows` | Sealed hollows in a part. The text gives the volume, size and place of the largest ones | 0 | **only warns** |
 | `overhang` | Area above the bed that faces down within 40 degrees of level, in mm². The text counts the places and describes the largest | 1. None with `supports` | **only warns**, but fails above `most_overhang`. Without a limit with `most_reach` |
-| `overhang-reach` | How far an overhang reaches out from the walls that carry it, in mm, seen from above. A bridge counts half its length. Left out without `most_reach` | `most_reach` | fails, and also for an overhang that starts in the air |
+| `overhang-reach` | How far an overhang reaches out from the walls that carry it, in mm, seen from above. A bridge counts half its length. Left out without `most_reach` | `most_reach` | fails, and also for an overhang that starts in the air, as a roof that sags between its walls |
 | `mid-air` | Points and edges that start in the air between steep sides, also with a flat of up to 1 mm². They are no overhang, and a slicer may not mark them or may leave them without a support. The text gives the length, place and air below of the longest ones. Room below 0.2 mm is no air, or below the first layer of the printer when that is thinner | 0 | **only warns**, but fails above `most_mid_air` |
 
 `overlap` checks every pair of parts automatically. Contact is fine, and so is an overlap less than 0.001 mm
