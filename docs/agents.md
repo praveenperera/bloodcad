@@ -226,7 +226,7 @@ with a star, the rest is up to you.
 | --- | --- |
 | Walls | At least 0.8 mm, which is two lines. 1.2 mm or more if they carry a load |
 | Floors and lids | At least 0.8 mm |
-| Overhangs * | Up to 50° from upright prints without supports, and so do short bridges and round holes on their side up to about 8 mm, although `check` warns about them: [recipes.md](recipes.md#is-this-overhang-fine). Else turn the part, or bevel the underside at 45° |
+| Overhangs * | Up to 50° from upright prints without supports, and so do ledges up to 1 mm wide, short bridges, and round holes on their side up to about 8 mm, although `check` warns about them: [recipes.md](recipes.md#is-this-overhang-fine). Else turn the part, or bevel the underside at 45° |
 | Gaps between parts * | `printer.gap(.Sliding)` and other fits give the size, and `clearance` checks it. When the person gives a number, use that and check it with `.Gap(0.2)`: [models.md](models.md#fits) |
 | Round holes | Come out a little small. `printer.hole(8.0)` gives the size to model for an upright hole of 8 mm |
 | Letters | Strokes and gaps of at least 0.4 mm: [text.md](text.md#sizes) |
@@ -241,7 +241,7 @@ values go into a file for `--printer`: [printers.md](printers.md).
 | Task | Open |
 | --- | --- |
 | Dimensions, also text and choices, several parts, fits, plates, variants, the report as JSON | [models.md](models.md) |
-| Many holes in one cut, a countersunk screw hole, measuring an STL file, judging an overhang | [recipes.md](recipes.md) |
+| Many holes in one cut, round parts, a countersunk screw hole, measuring an STL file, showing a number, judging an overhang | [recipes.md](recipes.md) |
 | Fits, holes and the bed of the person's own printer | [printers.md](printers.md) |
 | Outlines with arcs, holes, offsets, rounded corners, patterns | [drawings.md](drawings.md) |
 | Rounded and beveled edges, hollow parts, holes for screws, threads, sweeps, lofts, patterns | [features.md](features.md) |
@@ -268,7 +268,7 @@ A refused step or a failed check writes no file. Do not work around it by droppi
 | `All dimensions have their defaults, so the model is wrong`, `It fails with all dimensions at their defaults too` | The step fails for every size, and the message cannot say which step. Take features out until it passes, or name the steps, as `soft_box` does above |
 | `Degenerate` | A size is zero or negative, often a difference such as `width - 2.0 * wall` |
 | `SelfCrossing`, `BadInset` | An outline crosses itself, or a radius or inset is larger than the shape allows |
-| `CrossesAxis` | The profile of `revolve` reaches below x = 0, where x is the radius |
+| `CrossesAxis` | The profile of `revolve` reaches below x = 0, where x is the radius: [recipes.md](recipes.md#a-round-part) |
 | `Mismatch`, `Folded` | The sections of a loft differ in their number of edges, or are out of order. `loft_shaped` joins outlines with different edges |
 | `EdgeTooLarge` | The bevel of `extrude_beveled` does not fit the height |
 | `FeatureError.Unclear` | Several edges or faces meet at the point that you gave. Take a point in the middle of the one you mean |

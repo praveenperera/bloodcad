@@ -18,6 +18,21 @@ fn perforated() -> cad.Solid fails { cad.ShapeError, cad.DrawingError } {
 }
 ```
 
+## A round part
+
+`revolve` turns one half of the cross section around the z axis. In the drawing, x is the distance from that axis and y
+the height, so no point may have an x below zero:
+
+```blood
+/// A sleeve with a hole of 12 mm that narrows from 20 mm at the bottom to 16 mm at the top
+fn sleeve() -> cad.Solid fails { cad.ShapeError } {
+    let half = cad.Loop.polygon([cad.v2(6.0, 0.0), cad.v2(10.0, 0.0), cad.v2(8.0, 30.0), cad.v2(6.0, 30.0)])?
+    cad.revolve(cad.Profile.new(half)?)?
+}
+```
+
+Start at x = 0 for a part without a hole. `Sheet.revolve` turns a drawing around any other axis.
+
 ## A screw hole from the top
 
 `at` is the mouth of the hole, and `axis` the way that the drill moves. From the top that is downward:
@@ -106,6 +121,10 @@ fn has_even_gap(base: cad.Solid, lid: cad.Solid, gap: f64, lift: f64) -> bool fa
 
 In a test, `has_even_gap(made.solid("base")?, made.solid("lid")?, 0.2, 2.0)?` asks it for the starter. With two files,
 load both parts from their places in the finished object.
+
+To see a number while you work, wrap it in `dbg(...)`, as in `let volume = dbg(part.volume())`, and run the test with
+`blood test bitstand --show-output`. There is no `print` function. A program writes text with
+`std.sys.Stdio.eprintln("...")`, and names `std.sys.Stdio` after `needs`.
 
 A wall counts where two faces are within 30 degrees of parallel. So the check says `a sharp edge` where they meet, as
 at the tip of a wedge or in the corner of a letter. That hides the thinnest wall elsewhere, so look at a cut then.
