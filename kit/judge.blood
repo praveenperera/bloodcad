@@ -22,7 +22,7 @@ namespace kit
     Overhang
     /// Points and edges that start in the air between steep sides, which no slicer marks as an overhang
     MidAir
-    /// How firmly a part stands on the bed for its height
+    /// How a part stands on the bed: firmly enough for its height, and with its weight over what lies there
     Foot
     /// The gap between parts on one plate
     PlateGap
@@ -278,7 +278,7 @@ fn Laid.check_lying(l: Laid, there: cad.Solid, printer: Printer, mut checks: Vec
         kind: .Contact, outcome: if contact >= p.least_contact { .Passed } else { .Failed }, parts: name.clone(), measured: .Some(contact),
         at_least: .Some(p.least_contact), at_most: .None, unit: "mm2", text: "lies on the bed. `print` turns a part onto a flat side",
     })
-    if p.weakest_foot() is .Some(f) { checks.push(p.check_foot(f)) }
+    if p.check_standing()? is .Some(c) { checks.push(c) }
     let hanging = settled(p.whole.overhang(OVERHANG_DEGREES)?)
     let places = overhangs(p.whole)?
     let where = if places.is_empty() { "" } else if places.len() == 1 { " Those faces lie ${inside_lying(places[0].box)}" } else {

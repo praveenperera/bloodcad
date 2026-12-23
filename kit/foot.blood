@@ -24,19 +24,26 @@ const SQUAT: f64 = 5.0
 /// The least side of the square foot that a piece of this height needs
 fn Foot.needed(f: Foot) -> f64 { (f.height * FIRMNESS / SQUARE).cbrt().min(f.height / SQUAT) }
 
-/// How each separate piece stands that touches the bed, on a part that lies on z = 0
-fn feet(s: cad.Solid) -> Vec<Foot> {
-    let points = s.points()
+/// The piece that each point belongs to, as the number of one of its points
+fn pieces_of(s: cad.Solid) -> Vec<u64> {
     let corners = s.corners()
-    let parent: Vec<u64> = [i for i in 0..points.len()]
+    let parent: Vec<u64> = [i for i in 0..s.points().len()]
     for h in 0..corners.len() {
         let a = root(mut parent, corners[h])
         let b = root(mut parent, corners[if h % 3 == 2 { h - 2 } else { h + 1 }])
         parent[a] = b
     }
+    [root(mut parent, i) for i in 0..s.points().len()]
+}
+
+/// How each separate piece stands that touches the bed, on a part that lies on z = 0
+fn feet(s: cad.Solid) -> Vec<Foot> {
+    let points = s.points()
+    let corners = s.corners()
+    let of = pieces_of(s)
     let height: Map<u64, f64> = Map.new()
     for i in 0..points.len() {
-        let piece = root(mut parent, i)
+        let piece = of[i]
         height.insert(piece, points[i].z.max(height.lookup(piece) ?? 0.0))
     }
     // the triangles that lie on the bed, by piece
@@ -45,7 +52,7 @@ fn feet(s: cad.Solid) -> Vec<Foot> {
     for t in 0..(corners.len() / 3) {
         let face = [points[corners[3 * t]], points[corners[3 * t + 1]], points[corners[3 * t + 2]]]
         if face.any({ p => p.z.abs() > cad.ON_BED }) { continue }
-        let piece = root(mut parent, corners[3 * t])
+        let piece = of[corners[3 * t]]
         if place.lookup(piece) is .Some(i) { resting[i].1.push(face) } else {
             place.insert(piece, resting.len())
             resting.push((piece, [face]))
@@ -100,13 +107,30 @@ fn Piece.weakest_foot(p: Piece) -> Option<Foot> {
     worst
 }
 
+/// Whether the part stays where it stands while it prints
+///
+/// There is one warning at most. Weight beside the foot comes first, since a part that is only tall may still print
+fn Piece.check_standing(p: Piece) -> Option<Check> fails { cad.ShapeError } {
+    let weight = p.weight()?
+    let foot = p.weakest_foot()
+    if weight is .Beside { balance, supports } {
+        // supports do nothing for a foot that is also too small, and all the other cures do
+        let is_tall = if foot is .Some(f) { p.check_foot(f, "").outcome != .Passed } else { false }
+        return .Some(p.beside(balance, supports && !is_tall))
+    }
+    let .Some(f) = foot else { return .None }
+    .Some(p.check_foot(f, if weight is .Supported { ". Its weight is beside the foot, and the supports that it asks for hold that" } else { "" }))
+}
+
 /// Whether the part stands firmly for its height. A brim that the part asks for answers it
-fn Piece.check_foot(p: Piece, f: Foot) -> Check {
+fn Piece.check_foot(p: Piece, f: Foot, weight: str) -> Check {
     let held = match p.helpers.brim() { .Some(.Auto) | .Some(.Width(_)) => true, _ => false }
+    let is_firm = held || settled(f.side) >= settled(f.needed())
+    let fault = if is_firm { "" } else { ". That is tall for its foot, so it may come loose or tip over while it prints. `print` lays it down, and `brim: .Some(.Auto)` or `.Some(.Width(5.0))` holds it on the bed" }
     Check {
-        kind: .Foot, outcome: if held || settled(f.side) >= settled(f.needed()) { .Passed } else { .Warned }, parts: [p.id.clone()], measured: .Some(settled(f.side)),
+        kind: .Foot, outcome: if is_firm { .Passed } else { .Warned }, parts: [p.id.clone()], measured: .Some(settled(f.side)),
         // rounded down, as a foot that is just enough must not look too small
         at_least: if held { .None } else { .Some((f.needed() * 100.0).floor() / 100.0) }, at_most: .None, unit: "mm",
-        text: "wide is the square foot that would hold as well as what lies on the bed, ${inside_lying(f.box)}. The part is ${brief(f.height)} mm high, so it may come loose or tip over while it prints. `print` lays it down, and `brim: .Some(.Auto)` or `.Some(.Width(5.0))` holds it on the bed",
+        text: "wide is the square foot that would hold as well as what lies on the bed, ${inside_lying(f.box)}. The part is ${brief(f.height)} mm high$fault$weight",
     }
 }
