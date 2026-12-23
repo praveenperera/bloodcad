@@ -23,14 +23,12 @@ pub fn external_gear(spec: GearSpec, thickness: f64, options: ExternalGearOption
 fails { GearError, ShapeError } {
     let geometry = gear_geometry(spec, .External)?
     let _ = gear_positive(thickness, .BadThickness)?
-    let holes: Vec<Loop> = []
-    if options.bore is .Some(diameter) {
-        let radius = gear_positive(diameter, .BadBore)? / 2.0
-        if radius >= geometry.root { fail GearError.BoreTooLarge }
-        holes.push(Loop.circle(radius)?)
+    let bore: Option<f64> = match options.bore {
+        .Some(diameter) => .Some(gear_positive(diameter, .BadBore)? / 2.0)
+        .None => .None
     }
-    let profile = Profile.with_holes(geometry.outline(options.tolerance)?, holes)?
-    Gear { solid: geometry.wound(profile, thickness, options.tolerance)?, geometry }
+    if bore is .Some(radius) && radius >= geometry.root { fail GearError.BoreTooLarge }
+    Gear { solid: geometry.wound(thickness, bore, options.tolerance)?, geometry }
 }
 
 /// A ring with teeth that point in. brepjs calls this `makeInternalGear`
@@ -40,8 +38,7 @@ fails { GearError, ShapeError } {
     let _ = gear_positive(thickness, .BadThickness)?
     let wall = gear_positive(options.wall ?? 2.0 * spec.module_size, .BadWall)?
     if geometry.pitch + wall <= geometry.root { fail GearError.WallTooThin }
-    let profile = Profile.with_holes(Loop.circle(geometry.pitch + wall)?, [geometry.outline(options.tolerance)?])?
-    Gear { solid: geometry.wound(profile, thickness, options.tolerance)?, geometry }
+    Gear { solid: geometry.wound(thickness, .Some(geometry.pitch + wall), options.tolerance)?, geometry }
 }
 
 /// Whether teeth of these sizes are like those of the gear

@@ -66,9 +66,25 @@ fn GearGeometry.flank(g: GearGeometry, tolerance: Tolerance) -> Vec<V2> fails { 
     out
 }
 
-/// The solid between z = 0 and `thickness`, twisted along the teeth
-fn GearGeometry.wound(g: GearGeometry, profile: Profile, thickness: f64, tolerance: Tolerance) -> Solid fails { ShapeError } {
+/// The solid between z = 0 and `thickness` with teeth that wind, and a round wall that does not
+///
+/// `wall` is the radius of the bore, or of the outside of a ring
+fn GearGeometry.wound(g: GearGeometry, thickness: f64, wall: Option<f64>, tolerance: Tolerance) -> Solid fails { ShapeError } {
+    let teeth = g.outline(tolerance)?
+    let ring = g.kind == .Internal
+    // this also finds a wall that touches the teeth
+    let profile = match wall {
+        .None => Profile.new(teeth)?
+        .Some(radius) => if ring { Profile.with_holes(Loop.circle(radius)?, [teeth.clone()])? } else { Profile.with_holes(teeth, [Loop.circle(radius)?])? }
+    }
     if g.helix == 0.0 { return extrude(profile, thickness, tolerance)? }
+    let turning = g.wound_teeth(Profile.new(teeth)?, thickness, tolerance)?
+    let .Some(radius) = wall else { return turning }
+    gear_with_wall(turning, radius, thickness, ring, tolerance)?
+}
+
+/// The solid inside the outline of the teeth, twisted along them
+fn GearGeometry.wound_teeth(g: GearGeometry, profile: Profile, thickness: f64, tolerance: Tolerance) -> Solid fails { ShapeError } {
     let turns_back = g.spec.lean is .Herringbone { .. }
     let length = if turns_back { thickness / 2.0 } else { thickness }
     let twist = g.twist(length)
