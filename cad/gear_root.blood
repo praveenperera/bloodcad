@@ -1,0 +1,192 @@
+namespace cad
+
+/// How the flanks of a gear run into its root circle
+@derive(Copy) enum GearFoot {
+    /// An external gear has the root that a rack leaves when it rolls along the pitch circle
+    Cut(GearCutter)
+    /// A rack cannot cut a ring. Its tooth spaces get round corners with this radius, around a point at
+    /// this angle from the middle of the space
+    Rounded { radius: f64, angle: f64 }
+}
+
+/// The rounded tip of a rack tooth that cuts the space between two gear teeth
+///
+/// Sizes are in a cut square to the teeth, with v = 0 on the line that rolls along the pitch circle, and
+/// the rack tooth in the middle of the space at u = 0 when it points at the axis of the gear
+@derive(Copy) struct GearCutter {
+    round: f64
+    /// The center of the rounding
+    u: f64, v: f64
+    /// The cosine of the helix angle. A cut across the axis shows the rack wider by its inverse
+    lean: f64
+    pitch: f64
+    /// Half the angle from tooth to tooth
+    space: f64
+    /// The angle around the rounding, from the tip of the rack, where the involute takes over
+    last: f64
+}
+
+/// A point of the root, seen from the axis of the gear with the middle of the space along y
+@derive(Copy) struct GearMark { at: V2, normal: V2, turn: f64 }
+
+/// The root point that the rounding touches where its normal is `around` from the tip of the rack
+///
+/// The normal of a cut always goes through the point where the rack rolls on the gear
+fn GearCutter.mark(c: GearCutter, around: f64) -> GearMark {
+    let (s, k) = std.f64.sin_cos(around)
+    let (u, v) = ((c.u + c.round * s) / c.lean, c.v - c.round * k)
+    let slope = s / k * c.lean
+    let across = -v * slope
+    let turned = (across - u) / c.pitch
+    let (ts, tk) = std.f64.sin_cos(turned)
+    let (at, long) = (v2(across, c.pitch + v), std.f64.hypot(1.0, slope))
+    let normal = v2(slope / long, -1.0 / long)
+    GearMark {
+        at: v2(at.x * tk - at.y * ts, at.x * ts + at.y * tk),
+        normal: v2(normal.x * tk - normal.y * ts, normal.x * ts + normal.y * tk),
+        turn: turned + std.f64.atan(slope),
+    }
+}
+/// Radius and angle from the middle of the tooth
+fn GearCutter.seen(c: GearCutter, at: V2) -> V2 { v2(at.len(), c.space - std.f64.atan2(at.x, at.y)) }
+/// The angle of the point where the root circle ends, from the middle of the tooth
+fn GearCutter.foot(c: GearCutter) -> f64 { c.space - c.u / (c.lean * c.pitch) }
+/// How deep the straight flank of the rack reaches below the line that it rolls on
+fn GearCutter.straight(c: GearCutter, square: f64) -> f64 { c.round * std.f64.sin(square) - c.v }
+
+/// Half the width of an undercut tooth where it is thinnest, or less than 0 if the cuts from both sides meet
+fn GearCutter.waist(c: GearCutter) -> f64 {
+    // the root is hollow, so its normal turns past the line across the tooth only once
+    let (s, k) = std.f64.sin_cos(c.space)
+    let thinnest = c.seen(c.mark(gear_turning(0.0, c.last) { a => c.mark(a).normal.x * s + c.mark(a).normal.y * k < 0.0 }).at)
+    thinnest.x * std.f64.sin(thinnest.y)
+}
+
+/// The value between `low` and `high` where `under` turns from true to false
+fn gear_turning(low: f64, high: f64, under: (f64) -> bool) -> f64 {
+    let (a, b) = (low, high)
+    for _ in 0..60 {
+        let middle = (a + b) / 2.0
+        if under(middle) { a = middle } else { b = middle }
+    }
+    (a + b) / 2.0
+}
+
+/// Rounds the tip of a rack as far as its flank still cuts one module deep, or fully if it is narrow
+///
+/// `space` is the width of the tooth space on the pitch circle and `depth` how far the root lies below it
+fn GearSpec.cutter(s: GearSpec, helix: f64, pitch: f64, space: f64, depth: f64) -> GearCutter fails { GearError } {
+    let square = gear_radians(s.pressure_angle)
+    let (sin, cos) = std.f64.sin_cos(square)
+    let lean = std.f64.cos(helix)
+    let tip = space * lean / 2.0 - depth * std.f64.tan(square)
+    if !(tip > SPECK) { fail .ClosedRoot }
+    let round = (s.clearance * s.module_size / (1.0 - sin)).min(tip * cos / (1.0 - sin))
+    let u = tip + round * std.f64.tan(square) - round / cos
+    GearCutter {
+        round, lean, pitch,
+        // a flat tip too narrow to see is none
+        u: if u > SPECK { u } else { 0.0 }, v: round - depth,
+        space: std.f64.PI / s.teeth.to_f64(), last: std.f64.HALF_PI - square,
+    }
+}
+
+/// Finds where the root of an external gear ends and the involute starts, which is farther out if the rack
+/// undercuts the tooth
+fn GearGeometry.joined(move g: GearGeometry, cutter: GearCutter) -> GearGeometry fails { GearError } {
+    let c = cutter
+    let below = c.straight(gear_radians(g.spec.pressure_angle))
+    let sine = std.f64.sin(g.angle)
+    let start = g.pitch * sine - below / sine
+    if start >= 0.0 {
+        g.flank_start = std.f64.atan(start / g.base)
+        g.foot = .Cut(c)
+    } else {
+        // the root crosses the involute between the base circle and the end of the rounding
+        let at_base = if c.mark(0.0).at.len() >= g.base { 0.0 } else { gear_turning(0.0, c.last) { a => c.mark(a).at.len() < g.base } }
+        let last = gear_turning(at_base, c.last) { a => {
+            let p = c.seen(c.mark(a).at)
+            p.y < g.half_angle(std.f64.acos((g.base / p.x).min(1.0)))
+        } }
+        let end = c.seen(c.mark(last).at)
+        let cut = GearCutter { last, ..c }
+        if !(cut.waist() > SPECK) { fail .CutOffTooth }
+        if end.x >= g.tip { fail .NoFlank }
+        g.flank_start = std.f64.acos((g.base / end.x).min(1.0))
+        g.foot = .Cut(cut)
+    }
+    g
+}
+
+/// Rounds the corners of the tooth spaces of a ring as far as an involute of one module below the pitch
+/// circle remains, or until both corners meet
+fn GearGeometry.rounded(move g: GearGeometry) -> GearGeometry {
+    let needed = g.pitch + g.spec.module_size * (1.0 + g.spec.shift)
+    let long = (needed * needed - g.base * g.base).max(0.0).sqrt()
+    let widest = ((g.root * g.root - needed * needed) / (2.0 * (g.root - long))).max(0.0)
+    let radius = if g.corner_angle(widest) * g.root > SPECK { widest } else { gear_turning(0.0, widest) { r => g.corner_angle(r) > 0.0 } }
+    // corners that meet leave nothing of the circle between them
+    let angle = g.corner_angle(radius)
+    g.foot = .Rounded { radius, angle: if angle * g.root > SPECK { angle } else { 0.0 } }
+    let center = g.root - radius
+    g.flank_end = std.f64.atan(((center * center - g.base * g.base).max(0.0).sqrt() + radius) / g.base)
+    g
+}
+
+/// The angle of the center of a rounding that touches the flank and the root circle of a ring
+fn GearGeometry.corner_angle(g: GearGeometry, radius: f64) -> f64 {
+    // moving a flank in by the radius is the same as turning it, as every offset of an involute is one
+    g.half_angle(std.f64.acos((g.base / (g.root - radius)).min(1.0))) - radius / g.base
+}
+
+/// The corners of a root of an external gear from the inside out, as radius and angle from the middle of
+/// the tooth, without the point on the root circle
+///
+/// The root is hollow, so corners where the tangents of two points meet leave more room for the other gear
+fn GearCutter.corners(c: GearCutter, tolerance: Tolerance) -> Vec<V2> fails { ShapeError } {
+    let first = c.mark(0.0)
+    let end = c.mark(c.last)
+    let sweep = end.turn - first.turn
+    // a rolled point bends with this radius at most, and the slanted rounding is an ellipse
+    let rolled = c.pitch * (end.turn - std.f64.atan(std.f64.tan(c.last) * c.lean))
+    let widest = std.f64.hypot(rolled, c.v) + c.round / (c.lean * c.lean)
+    let steps = tolerance.facets(widest, sweep)
+    if steps > MOST_POINTS { fail .TooFine }
+    let out: Vec<V2> = []
+    let last = first
+    for k in 1..=steps {
+        let goal = first.turn + sweep * k.to_f64() / steps.to_f64()
+        let next = if k == steps { end } else { c.mark(gear_turning(0.0, c.last) { a => c.mark(a).turn < goal }) }
+        out.push(c.seen(gear_corner(last, next)))
+        out.push(c.seen(next.at))
+        last = next
+    }
+    // the touching points between two corners lie on one line with them
+    [out[i] for i in 0..out.len() if i % 2 == 0 || i + 1 == out.len()]
+}
+/// Where the tangents of two points of a curve meet
+fn gear_corner(a: GearMark, b: GearMark) -> V2 {
+    let det = a.normal.x * b.normal.y - a.normal.y * b.normal.x
+    let (p, q) = (a.normal.x * a.at.x + a.normal.y * a.at.y, b.normal.x * b.at.x + b.normal.y * b.at.y)
+    v2((p * b.normal.y - q * a.normal.y) / det, (q * a.normal.x - p * b.normal.x) / det)
+}
+
+/// The corners from the end of the flank of a ring to its root circle, as radius and angle from the middle
+/// of the space
+fn GearGeometry.ring_corners(g: GearGeometry, radius: f64, angle: f64, tolerance: Tolerance) -> Vec<V2> fails { ShapeError } {
+    let out: Vec<V2> = []
+    if radius > SPECK {
+        let center = gear_polar(g.root - radius, angle)
+        let end = gear_polar(g.base / std.f64.cos(g.flank_end), g.half_angle(g.flank_end)).minus(center)
+        let from = std.f64.atan2(end.y, end.x)
+        let steps = tolerance.facets(radius, from - angle)
+        if steps > MOST_POINTS { fail .TooFine }
+        let step = (from - angle) / steps.to_f64()
+        for k in 0..steps {
+            let p = center.plus(gear_polar(radius / std.f64.cos(step / 2.0), from - (k.to_f64() + 0.5) * step))
+            out.push(v2(p.len(), std.f64.atan2(p.y, p.x)))
+        }
+    }
+    out.push(v2(g.root, angle))
+    out
+}

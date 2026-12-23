@@ -16,6 +16,8 @@ namespace cad
     BadShift
     /// A root clearance below 0
     BadClearance
+    /// A tip cut below 0 modules
+    BadTipCut
     /// A thinning that is not finite, or a backlash below 0
     BadBacklash
     /// A thickness that is not above 0
@@ -28,9 +30,11 @@ namespace cad
     BadTorque
     /// The flanks of a tooth, or of the space between ring teeth, meet before the outer circle
     PointedTooth
-    /// The teeth leave no arc between them on the inner circle
+    /// The space between the teeth closes above the inner circle, or a rack that cuts it would need a sharper tip
     ClosedRoot
-    /// The outer circle lies inside the base circle, where an involute cannot reach
+    /// The undercuts on both sides of a tooth meet, so it would fall off
+    CutOffTooth
+    /// Nothing is left of the involute, because the outer circle lies inside the base circle or the undercut
     NoFlank
     /// The bore would cut into the teeth
     BoreTooLarge
@@ -78,6 +82,8 @@ namespace cad
     /// The millimeters taken off each flank along the pitch circle. A tooth between two others then has
     /// the thinning of both gears as its gap on either side
     pub flank_thinning: f64 = 0.0
+    /// How much shorter the teeth are at the tip in modules. A ring needs it when `GearMesh.tip_cut` says so
+    pub tip_cut: f64 = 0.0
     pub lean: Teeth = .Straight
 }
 
@@ -91,7 +97,10 @@ namespace cad
     priv kind: GearKind, priv spec: GearSpec
     priv helix: f64, priv angle: f64
     priv pitch: f64, priv base: f64, priv tip: f64, priv root: f64
-    priv half_tooth: f64, priv inner_roll: f64, priv outer_roll: f64
+    priv half_tooth: f64
+    // how far the involute has rolled where it starts and where it ends
+    priv flank_start: f64, priv flank_end: f64
+    priv foot: GearFoot
 }
 
 /// `tan a - a` for an angle in radians, the turn of an involute
@@ -120,6 +129,7 @@ pub fn gear_geometry(spec: GearSpec, kind: GearKind = .External) -> GearGeometry
     if !std.f64.is_finite(spec.shift) { fail .BadShift }
     if !(spec.clearance >= 0.0 && std.f64.is_finite(spec.clearance)) { fail .BadClearance }
     if !std.f64.is_finite(spec.flank_thinning) { fail .BadBacklash }
+    if !(spec.tip_cut >= 0.0 && std.f64.is_finite(spec.tip_cut)) { fail .BadTipCut }
     let helix = spec.lean.helix()?
     let z = spec.teeth.to_f64()
     let square = std.f64.tan(gear_radians(spec.pressure_angle))
@@ -130,23 +140,29 @@ pub fn gear_geometry(spec: GearSpec, kind: GearKind = .External) -> GearGeometry
     let thinning = spec.flank_thinning / pitch
     let even_half = (std.f64.PI / 2.0 + 2.0 * spec.shift * square) / z
     let (tip, root, half_tooth) = match kind {
-        .External => (pitch + m * (1.0 + spec.shift), pitch - m * (1.0 + spec.clearance - spec.shift), even_half - thinning)
+        .External => (pitch + m * (1.0 + spec.shift - spec.tip_cut), pitch - m * (1.0 + spec.clearance - spec.shift), even_half - thinning)
         // a thinner ring tooth leaves a wider space
-        .Internal => (pitch - m * (1.0 - spec.shift), pitch + m * (1.0 + spec.clearance + spec.shift), even_half + thinning)
+        .Internal => (pitch - m * (1.0 - spec.shift - spec.tip_cut), pitch + m * (1.0 + spec.clearance + spec.shift), even_half + thinning)
     }
     let inner = tip.min(root)
     let outer = tip.max(root)
     if !(inner > 0.0) { fail .ClosedRoot }
+    if (kind == .External) != (tip > root) { fail .NoFlank }
     if outer <= base { fail .NoFlank }
     let g = GearGeometry {
         kind, spec, helix, angle, pitch, base, tip, root, half_tooth,
-        inner_roll: if inner > base { std.f64.acos(base / inner) } else { 0.0 },
-        outer_roll: std.f64.acos(base / outer),
+        flank_start: if inner > base { std.f64.acos(base / inner) } else { 0.0 },
+        flank_end: std.f64.acos(base / outer),
+        foot: .Rounded { radius: 0.0, angle: 0.0 },
     }
     // an edge narrower than a speck would vanish in an operation
-    if !(g.half_angle(g.outer_roll) * outer > SPECK) { fail .PointedTooth }
-    if !((std.f64.PI / z - g.half_angle(g.inner_roll)) * inner > SPECK) { fail .ClosedRoot }
-    g
+    if !(g.half_angle(g.flank_end) * outer > SPECK) { fail .PointedTooth }
+    if kind == .External {
+        let cutter = spec.cutter(helix, pitch, 2.0 * pitch * (std.f64.PI / z - half_tooth), pitch - root)?
+        return (move g).joined(cutter)?
+    }
+    if !((std.f64.PI / z - g.half_angle(g.flank_start)) * inner > SPECK) { fail .ClosedRoot }
+    (move g).rounded()
 }
 
 /// Half the angle of a tooth where the involute has rolled this far
@@ -168,23 +184,41 @@ pub fn GearGeometry.root_radius(g: GearGeometry) -> f64 { g.root }
 pub fn GearGeometry.pressure_angle(g: GearGeometry) -> f64 { g.angle }
 /// Half the angle of a tooth on the pitch circle, with shift and thinning
 pub fn GearGeometry.half_tooth_angle(g: GearGeometry) -> f64 { g.half_tooth }
-/// The pressure angle where the flank meets the outer circle
-pub fn GearGeometry.tip_pressure_angle(g: GearGeometry) -> f64 { g.outer_roll }
+/// The pressure angle of the involute on the outer circle
+pub fn GearGeometry.tip_pressure_angle(g: GearGeometry) -> f64 { std.f64.acos(g.base / g.tip.max(g.root)) }
+/// Where the root ends and the involute starts, or where it ends in a ring
+pub fn GearGeometry.flank_radius(g: GearGeometry) -> f64 {
+    g.base / std.f64.cos(if g.kind == .Internal { g.flank_end } else { g.flank_start })
+}
 /// The angle from one tooth to the next
 pub fn GearGeometry.tooth_pitch(g: GearGeometry) -> f64 { 2.0 * std.f64.PI / g.spec.teeth.to_f64() }
 /// The width of a tooth along the pitch circle in millimeters
 pub fn GearGeometry.tooth_thickness(g: GearGeometry) -> f64 { 2.0 * g.half_tooth * g.pitch }
-/// The shift in modules that is missing to keep a rack from cutting into the root, always 0 for a ring
+/// The shift in modules that is missing to keep a rack from cutting into the flanks, always 0 for a ring
 ///
-/// The kernel does not cut the root of such a gear, so the tips of a partner can run into it
+/// The teeth of such a gear are thinner at the root and touch for a shorter time
 pub fn GearGeometry.undercut(g: GearGeometry) -> f64 {
-    if g.kind == .Internal { return 0.0 }
+    let .Cut(cutter) = g.foot else { return 0.0 }
     let sine = std.f64.sin(g.angle)
-    (1.0 - g.spec.teeth.to_f64() * sine * sine / (2.0 * std.f64.cos(g.helix)) - g.spec.shift).max(0.0)
+    ((cutter.straight(gear_radians(g.spec.pressure_angle)) - g.pitch * sine * sine) / g.spec.module_size).max(0.0)
 }
 
-/// The length of the line of contact from the base circle to the tip circle
-fn GearGeometry.reach(g: GearGeometry) -> f64 { (g.tip * g.tip - g.base * g.base).max(0.0).sqrt() }
+/// How many modules shorter the teeth of a ring must be to end where the involute of this gear starts
+///
+/// Longer ones could not touch the flank there, but would run into the root
+fn GearGeometry.ring_tip_cut(g: GearGeometry, ring: GearGeometry, across: f64) -> f64 {
+    let needed = std.f64.hypot(ring.base, across + g.base * std.f64.tan(g.flank_start))
+    ((needed - ring.tip) / g.spec.module_size).max(0.0)
+}
+
+/// How far the teeth touch along the line of contact, in a cut across the axes
+///
+/// `across` is the distance along that line between the points where it leaves the two base circles
+fn GearGeometry.contact_length(g: GearGeometry, other: GearGeometry, across: f64) -> f64 {
+    let (start, end) = (other.base * std.f64.tan(other.flank_start), other.base * std.f64.tan(other.flank_end))
+    let (from, to) = if other.kind == .Internal { (start - across, end - across) } else { (across - end, across - start) }
+    ((g.base * std.f64.tan(g.flank_end)).min(to) - (g.base * std.f64.tan(g.flank_start)).max(from)).max(0.0)
+}
 /// The distance between teeth along the line of contact
 fn GearGeometry.base_pitch(g: GearGeometry) -> f64 { g.base * g.tooth_pitch() }
 /// How many more teeth touch because they lean, as the contact wanders along them

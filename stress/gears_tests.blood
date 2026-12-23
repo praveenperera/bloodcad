@@ -21,7 +21,7 @@ test "gears from 1 to 400 mm make clean files" {
     let turn: u64 = 0
     for size in [1.0f64, 3.0, 12.0, 60.0, 400.0] {
         for i in 0..LEANS.len() {
-            let teeth = [8u64, 17, 48][turn % 3]
+            let teeth = [5u64, 17, 48][turn % 3]
             turn += 1
             let spec = cad.GearSpec { teeth, module_size: module_for(teeth, size), lean: LEANS[i] }
             let t = cad.Tolerance.new((size / 2000.0).min(0.02), 12.0)?
@@ -32,22 +32,35 @@ test "gears from 1 to 400 mm make clean files" {
     assert bad == []
 }
 
-test "rings with walls and bores down to 0.4 mm make clean files" {
+/// Teeth whose outer diameter is about `size` for the thin walls below, and facets that suit it
+fn thin_gear(size: f64, i: u64) -> (cad.GearSpec, cad.Tolerance) fails { cad.ShapeError } {
+    let teeth: u64 = if i % 2 == 0 { 24 } else { 61 }
+    (cad.GearSpec { teeth, module_size: module_for(teeth, size), lean: LEANS[i] }, cad.Tolerance.new((size / 2000.0).min(0.05), 12.0)?)
+}
+
+test "rings with walls of 0.4 mm make clean files" {
     let bad: Vec<str> = []
     for size in [3.0f64, 30.0, 390.0] {
         for i in 0..LEANS.len() {
-            let teeth: u64 = if i % 2 == 0 { 24 } else { 61 }
-            let spec = cad.GearSpec { teeth, module_size: module_for(teeth, size), lean: LEANS[i] }
-            let t = cad.Tolerance.new((size / 2000.0).min(0.02), 12.0)?
-            let outside = cad.gear_geometry(spec, .External)?
+            let (spec, t) = thin_gear(size, i)?
             let inside = cad.gear_geometry(spec, .Internal)?
             // the wall behind the deepest point of the teeth is 0.4 mm
             let wall = Option.Some(inside.root_radius() - inside.pitch_radius() + 0.4)
-            let ring = flaws(cad.internal_gear(spec, size / 6.0, .{ wall, tolerance: t })?.solid)?
-            if ring != "" { bad.push("ring of $size mm, $teeth teeth, lean $i: $ring") }
-            let bore = Option.Some(2.0 * outside.root_radius() - 0.8)
-            let gear = flaws(cad.external_gear(spec, size / 6.0, .{ bore, tolerance: t })?.solid)?
-            if gear != "" { bad.push("gear of $size mm, $teeth teeth, lean $i: $gear") }
+            let found = flaws(cad.internal_gear(spec, size / 6.0, .{ wall, tolerance: t })?.solid)?
+            if found != "" { bad.push("$size mm, ${spec.teeth} teeth, lean $i: $found") }
+        }
+    }
+    assert bad == []
+}
+
+test "gears with 0.4 mm around the bore make clean files" {
+    let bad: Vec<str> = []
+    for size in [3.0f64, 30.0, 390.0] {
+        for i in 0..LEANS.len() {
+            let (spec, t) = thin_gear(size, i)?
+            let bore = Option.Some(2.0 * cad.gear_geometry(spec, .External)?.root_radius() - 0.8)
+            let found = flaws(cad.external_gear(spec, size / 6.0, .{ bore, tolerance: t })?.solid)?
+            if found != "" { bad.push("$size mm, ${spec.teeth} teeth, lean $i: $found") }
         }
     }
     assert bad == []
