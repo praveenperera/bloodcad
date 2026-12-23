@@ -229,7 +229,10 @@ export function leftOut(object: Placed[], layers: Layer[], raft = false): Findin
       return { top, below, above, printed };
     };
     let all = 0, bare = 0, last: Cells | undefined;
-    const missing: { layer: number; top: number; places: Place[] }[] = [], everywhere: Place[][] = [];
+    // a layer is lost when a place in it is as wide as a line, or goes on in the next layer or in the one before
+    type Missing = { top: number; places: Place[]; lost: boolean };
+    const missing: Missing[] = [];
+    let before: { found: Place[]; missing?: Missing } = { found: [] };
     const reaches = withSkipped(layers, z1 + LEVEL, start).filter(({ top, height }) => top > z0 - height && top - height < z1 + height);
     const none: Cells = { top: 0, below: empty, above: empty, printed: empty };
     let here: Cells = none, next = reaches.length ? cells(reaches[0]) : none;
@@ -241,18 +244,19 @@ export function leftOut(object: Placed[], layers: Layer[], raft = false): Findin
       compare(last, here, next, inside, open);
       if (inside.includes(1)) all++;
       const found = gaps(open, inside, columns, rows), places = found.filter(({ area }) => area >= 1);
-      everywhere.push(found);
+      const now: typeof before = { found };
       if (places.length) {
-        missing.push({ layer: n, top: here.top, places });
+        now.missing = { top: here.top, places, lost: places.some(({ wide }) => wide) || goesOn(places, before.found, columns) };
+        missing.push(now.missing);
         if (2 * count(open) > count(inside)) bare++;
       }
+      if (before.missing && !before.missing.lost) before.missing.lost = goesOn(before.missing.places, found, columns);
+      before = now;
     }
     if (all === 0) problems.push(`${name} is too low for a layer`);
-    // a place that goes on in the next layer is a wall or a rib. So is everything that a body has, if every layer lacks most of it
-    // there, a smaller place counts too, since a rib may get shorter from one layer to the next
-    const goesOn = (places: Place[], layer: number) => places.some((a) => everywhere[layer]?.some((b) => beside(a, b)));
-    const lost = missing.filter(({ layer, places }) => bare === all || places.some(({ wide }) => wide) || goesOn(places, layer - 1) || goesOn(places, layer + 1));
-    const height = (top: number) => +top.toFixed(2), slivers = missing.filter((found) => !lost.includes(found));
+    // everything that a body has is lost, if every layer lacks most of it
+    const lost = missing.filter((found) => bare === all || found.lost), slivers = missing.filter((found) => !lost.includes(found));
+    const height = (top: number) => +top.toFixed(2);
     if (lost.length) problems.push(`${name} is left out by ${paint.length ? "its filaments" : `filament ${slot}`} in ${lost.length} of ${all} layers, first at z = ${height(lost[0].top)}`);
     if (slivers.length) notes.push(`${name} has a sliver narrower than a line, which is not printed, in a single layer at z = ${slivers.slice(0, 3).map(({ top }) => height(top)).join(", ")}${slivers.length > 3 ? ` and ${slivers.length - 3} more` : ""}. That is harmless where a rounding or a slope ends, and a loss where a stroke or a rib should be`);
     for (const color of new Set(paint)) if (!used.has(color)) problems.push(`${name} has faces in filament ${color}, which prints nothing`);
@@ -263,10 +267,19 @@ export function leftOut(object: Placed[], layers: Layer[], raft = false): Findin
 /** How many cells are marked */
 const count = (cells: Uint8Array) => cells.reduce((sum, cell) => sum + (cell ? 1 : 0), 0);
 
-/** A piece of a layer without plastic: its size in mm², the cells of the box around it, and whether a line of plastic fits into it */
-type Place = { area: number; left: number; right: number; front: number; back: number; wide: boolean };
-/** Whether two places in layers above each other may be one, with room for a slope between them */
-const beside = (a: Place, b: Place) => a.left <= b.right + LINE && b.left <= a.right + LINE && a.front <= b.back + LINE && b.front <= a.back + LINE;
+/** A piece of a layer without plastic: its cells and their size in mm², the box around them, and whether a line of plastic fits into it */
+type Place = { cells: number[]; area: number; left: number; right: number; front: number; back: number; wide: boolean };
+/** Whether a place narrower than a line goes on in the layer above or below, as a wall or a rib does. There, a smaller place
+ * counts too, since a rib may get shorter from one layer to the next. Places that share no cell need room for a slope between them */
+const goesOn = (places: Place[], others: Place[], columns: number) => places.some((a) => others.some((b) => beside(a, b, columns)));
+function beside(a: Place, b: Place, columns: number) {
+  if (a.left > b.right + LINE || b.left > a.right + LINE || a.front > b.back + LINE || b.front > a.back + LINE) return false;
+  // the boxes around two slanted places can meet although the places are far apart. No row reaches into the next one
+  const across = columns + 2 * LINE, near = new Set<number>();
+  const at = (cell: number) => Math.floor(cell / columns) * across + (cell % columns) + LINE;
+  for (const cell of a.cells) for (let i = -LINE; i <= LINE; i++) near.add(at(cell) + i);
+  return b.cells.some((cell) => { for (let j = -LINE; j <= LINE; j++) if (near.has(at(cell) + j * across)) return true; return false; });
+}
 /** Cells across a line of 0.42 mm, the usual one of a nozzle of 0.4 mm. A place of 0.4 mm counts as this wide or not, by where the cells lie */
 const LINE = Math.floor(0.42 / CELL);
 /** The cells of a disc that fits into a line at any angle, from the corner between four cells */
@@ -302,7 +315,7 @@ function gaps(open: Uint8Array, inside: Uint8Array, columns: number, rows: numbe
       for (const next of [at - 1, at + 1, at - columns, at + columns]) if (wide[next]) { wide[next] = 0; waiting.push(next); }
     }
     if (!edge) continue;
-    const place: Place = { area: cells.length * CELL * CELL, left: columns, right: 0, front: rows, back: 0, wide: false };
+    const place: Place = { cells, area: cells.length * CELL * CELL, left: columns, right: 0, front: rows, back: 0, wide: false };
     for (const at of cells) {
       const i = at % columns, j = (at - i) / columns;
       place.left = Math.min(place.left, i);
