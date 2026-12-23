@@ -235,13 +235,16 @@ fn Solid.part_of(s: Solid, triangles: [u64]) -> Solid {
 /// corners, so a far end does not hide a fault near the origin
 fn Solid.crosses_itself(s: Solid) -> bool {
     let facets = [read_facet(s.triangle(t)) for t in 0..s.triangle_count()]
-    for h in 0..s.pair.len() {
-        let (a, b) = (facets[h / 3], facets[s.pair[h] / 3])
-        // rounding can turn a needle over
-        if h < s.pair[h] && !a.is_needle() && !b.is_needle() && are_folded(a.at, b.at, a.deep.max(b.deep)) { return true }
-    }
     if lost_wall(facets, s.pair) is .Some(_) { return true }
     let steps = [steps_at(f.at) for f in facets]
+    for h in 0..s.pair.len() {
+        let g = s.pair[h]
+        // the far corner of the neighbor lies on this triangle, facing the other way
+        let (n, blur) = (s.normal(h / 3), steps[h / 3].high(steps[g / 3]))
+        if !(n.dot(s.normal(g / 3)) < 0.0 && s.corner(before(g)).minus(s.corner(h)).dot(n).abs() <= least_depth(blur, n)) { continue }
+        // what lies on each other is no wider than either of them. Cuts leave flat needles, and rounding folds those over
+        if s.is_wide_over(h, blur) && s.is_wide_over(g, blur) { return true }
+    }
     // two boxes that grow by their own steps meet wherever the coarser one counts
     let tree = BoxTree.new([Bounds.of(facets[t].at).grown(SPECK.max(steps[t].x).max(steps[t].y).max(steps[t].z)) for t in 0..facets.len()])
     tree.any_meeting({ t, u =>
@@ -255,6 +258,13 @@ fn Solid.crosses_itself(s: Solid) -> bool {
 fn read_facet(at: [V3; 3]) -> Facet {
     let f = facet_of(at, SPECK)
     Facet { deep: least_depth(steps_at(at), f.normal), ..f }
+}
+
+/// Whether a triangle reaches farther from one of its sides than rounding can move a corner that way
+fn Solid.is_wide_over(s: Solid, side: u64, blur: V3) -> bool {
+    let n = s.normal(side / 3)
+    // the way across the side has the length of the normal times that of the side, which turns the height into this
+    n.dot(n) > least_depth(blur, n.cross(s.corner(after(side)).minus(s.corner(side))))
 }
 
 /// The largest step between 32-bit numbers along each axis at some corners

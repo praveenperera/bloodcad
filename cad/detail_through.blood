@@ -18,6 +18,7 @@ const BEHIND_WALL: f64 = 1.0
 /// with an `extrude` for a hole across a whole part
 pub fn Solid.pierced(s: Solid, drawing: [Profile], on: Skin, tolerance: Tolerance = Tolerance.standard()) -> Solid
 fails { DetailError, ShapeError } {
+    let on = on.fitting(drawing, tolerance)?
     let crest = on.sag + tolerance.chord + DETAIL_REACH
     // a shallow cut tells whether the whole drawing lies on the face. A flat face has no facets to get below, so
     // the cut stays above the other side of any sheet that can be printed
@@ -72,6 +73,15 @@ fn Skin.deepest(k: Skin, s: Solid, area: Profile, tolerance: Tolerance) -> f64 f
     past += 2.0 * BEHIND_WALL
     match k.base {
         .Ball(ball) => if ball.side > 0.0 { MOST_OF_RADIUS * ball.radius } else { past }
+        .Turned(shape) => {
+            let points = [shape.turn.vector(p) for p in area.region(tolerance)?.loops[0]]
+            let (low, high) = (std.f64.INFINITY, std.f64.NEG_INFINITY)
+            for p in points {
+                low = low.min(p.y)
+                high = high.max(p.y)
+            }
+            past.min(shape.room_below(low, high))
+        }
         .Unrolls(.Cylinder { radius, side, .. }) => if side > 0.0 { MOST_OF_RADIUS * radius } else { past }
         .Unrolls(.Cone { sin, cos, side, .. }) => {
             if side < 0.0 { return past }
@@ -99,6 +109,7 @@ fn SkinBase.heights(k: SkinBase, t: [V3; 3], known: f64) -> (f64, f64) {
     }
     match k {
         .Unrolls(.Flat { .. }) => (low, high)
+        .Turned(shape) => shape.heights(t, known)
         .Ball(ball) => {
             let near_center = point_gap2(ball.center, t[0], t[1], t[2]).sqrt() - ball.radius
             if ball.side > 0.0 { (near_center, high) } else { (low, -near_center) }

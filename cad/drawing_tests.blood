@@ -266,3 +266,60 @@ test "separate parts count together for the limit" {
     // here a circle comes out of the Boolean in pieces, which need other numbers of facets
     assert (try Drawing.filled(discs)).err() is .Some(.Shape(.TooManyPoints(_)))
 }
+
+test "corners of different loops on one line leave no flat triangle" {
+    // the upper sides of the notch and of the hole lie on one line, but for a rounding
+    let plate = Loop.polygon([v2(1.0, -1.75), v2(5.0, -1.75), v2(5.0, 4.25), v2(3.0, 4.25), v2(3.0, 1.75), v2(1.0, 1.75)])?.drawing()?
+    let notch = Loop.polygon([v2(4.0, -0.5), v2(6.0, -0.5), v2(6.0, 2.5), v2(4.0, 2.5)])?.drawing()?
+    let hole = Loop.polygon([v2(2.25, -0.50000003), v2(3.75, -0.50000003), v2(3.75, 1.5), v2(2.25, 1.5)])?.drawing()?
+    let r = plate.cut_all([notch, hole])?.regions(Tolerance.standard())?[0]
+    let points: Vec<V2> = []
+    for l in r.loops { for p in l { points.push(p) } }
+    let t = r.triangles()
+    assert r.is_covered(t)
+    for i in 0..(t.len() / 3) { assert flat_height(points, [t[3 * i], t[3 * i + 1], t[3 * i + 2]]) > 0.1 }
+}
+
+test "a strip that closes when its corners are joined is refused with its place" {
+    // a plate with a round corner stands a little over the side of another one, which is cut away
+    let other = Loop.polygon([v2(1.5, 1.0), v2(4.5, 1.0), v2(4.5, 2.5), v2(1.5, 2.5)])?.drawing()?
+    let refused: u64 = 0
+    for i in 0..24u64 {
+        let top = 2.5 + 0.00002 + 0.000002 * i.to_f64()
+        let plate = Path.start(v2(0.0, 0.0))?
+        plate.line_to(v2(3.0, 0.0))?
+        plate.line_to(v2(3.0, top - 0.625))?
+        plate.arc_through(v2(2.375 + 0.625 * 0.7071067811865476, top - 0.625 + 0.625 * 0.7071067811865476), v2(2.375, top))?
+        plate.line_to(v2(0.0, top))?
+        match (try plate.close()?.drawing()?.cut(other)) {
+            .Ok(left) => assert left.extrude(5.0)?.to_stl()?.len() > 84
+            .Err(.Unclear(p)) => {
+                refused += 1
+                assert near(p.y, 2.5, 1e-4) && p.x > 1.5 && p.x < 2.4
+            }
+            .Err(e) => fail e
+        }
+    }
+    assert refused > 0 && refused < 12
+}
+
+test "a strip with short edges that lies on itself is refused" {
+    // its corners are 0.00001 mm apart and no edge of the long sides is over 0.005 mm
+    let points: Vec<V2> = [v2(0.005 * i.to_f64(), 0.0) for i in 0..9u64]
+    for i in 0..9u64 { points.push(v2(0.005 * (8 - i).to_f64(), 0.00001)) }
+    let strip = Loop.polygon(points)?.drawing()?
+    let refused = false
+    match (try strip.moved(Affine2.shift(1.0, 0.0))) {
+        .Ok(_) => {}
+        .Err(.Unclear(p)) => {
+            assert near(p.y, 0.0, 2e-5) && p.x > 0.99 && p.x < 1.05
+            refused = true
+        }
+        .Err(e) => fail e
+    }
+    assert refused
+    // edges as short along a strip that is wide enough are fine
+    let wide: Vec<V2> = [v2(0.005 * i.to_f64(), 0.0) for i in 0..9u64]
+    for i in 0..9u64 { wide.push(v2(0.005 * (8 - i).to_f64(), 0.001)) }
+    assert near(Loop.polygon(wide)?.drawing()?.moved(Affine2.shift(1.0, 0.0))?.area(), 0.00004, 1e-9)
+}

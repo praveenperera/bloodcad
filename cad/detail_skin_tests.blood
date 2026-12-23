@@ -309,7 +309,10 @@ test "a place for a drawing is on one face that unrolls" {
     assert skin_error(cone(10.0, 0.0, 20.0)?, v3(0.0, 0.0, 20.0), Z_AXIS)? == "NoDirection"
     assert skin_error(sphere(5.0)?, v3(5.0, 0.0, 0.0), Z_AXIS)? == "fine"
     assert skin_error(sphere(5.0)?, v3(0.0, 0.0, 5.0), Z_AXIS)? == "NoDirection"
-    assert skin_error(torus(8.0, 2.0)?, v3(10.0, 0.0, 0.0), Z_AXIS)? == "CannotUnroll"
+    assert skin_error(torus(8.0, 2.0)?, v3(10.0, 0.0, 0.0), Z_AXIS)? == "fine"
+    // a straight wall between an ellipse and a circle runs around no axis
+    let oval = loft([Section.at_height(Profile.new(Loop.ellipse(9.0, 5.0)?)?, 0.0), Section.at_height(Profile.new(Loop.circle(5.0)?)?, 10.0)])?
+    assert skin_error(oval, v3(0.0, -5.0, 5.0), Z_AXIS)? == "CannotUnroll"
 }
 
 test "a drawing turns with its upright direction and works on flat faces" {

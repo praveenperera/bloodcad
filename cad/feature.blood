@@ -148,8 +148,11 @@ fn Solid.standing_over(s: Solid, place: Affine, radius: f64, low: f64, tolerance
 /// points up the face, and x to the right seen from outside
 pub fn Solid.sketch_plane(s: Solid, face: Option<ChosenFaces> = .None) -> Plane fails { FeatureError } {
     let on: Vec<u64> = if face is .Some(f) { core(try f.triangles_on(s))?.to_vec() } else { s.highest_face() }
-    let normal = s.normal(on[0]).unit()
-    let through = s.corner(3 * on[0])
+    // a sliver knows its own direction badly
+    let widest = on[0]
+    for t in on { if s.normal(t).len() > (1.0 + 1e-9) * s.normal(widest).len() { widest = t } }
+    let normal = s.normal(widest).unit()
+    let through = s.corner(3 * widest)
     let middle = ORIGIN
     let area: f64 = 0.0
     for t in on {
@@ -238,65 +241,6 @@ pub fn boss(s: Solid, profile: Profile, height: f64, face: Option<ChosenFaces> =
     // a hair into the face, so that rounding on a slanted one leaves no gap
     let tool = core(try face_tool(profile, height, -LEVEL, tolerance)?.moved(Affine.onto(on)))?
     core(try union(s, tool))?.proven()?
-}
-
-/// Moves everything on the front of a plane by `distance` along its normal, and fills the gap
-///
-/// The solid has to run straight along the normal where the plane cuts it. A negative distance takes
-/// a slab of that thickness out, which has to be straight all the way
-pub fn stretch(s: Solid, at: Plane, distance: f64) -> Solid fails { FeatureError } {
-    if !(distance.abs() > SPECK && distance.abs() <= REACH) { fail .BadSize }
-    let normal = at.normal().vector()
-    if distance < 0.0 { return s.shortened(at, -distance)? }
-    let halves = s.halved(at)?
-    let .Some(front) = halves.front else { fail .Missed }
-    let .Some(back) = halves.back else { fail .Missed }
-    // walls that lean would leave a step or a kink
-    if !s.is_straight_between(at, 0.0) { fail .NotFlat }
-    let parts: Vec<Solid> = [back, core(try front.moved(Affine.shift(normal.times(distance))))?]
-    let below = core(try Plane.new(at.origin().minus(normal.times(LEVEL)), at.x(), at.normal()))?
-    parts.push(core(try s.section(at)?.drawing().on(below).extrude(distance + 2.0 * LEVEL))?)
-    // the slab between the halves continues their walls, and has no names of its own
-    let filler = parts[0].face_count() + parts[1].face_count()
-    core(try join_checked(parts)?.without_seams(.Some(filler)))?.proven()?
-}
-
-/// Takes out the slab of a given thickness behind a plane
-///
-/// Works with the plane level, so that both cut faces lie at one height to the last digit. On a
-/// slanted plane rounding would leave them apart here and there, and the halves in two pieces
-fn Solid.shortened(s: Solid, at: Plane, thick: f64) -> Solid fails { FeatureError } {
-    let (x, y, z) = (at.x().vector(), at.y().vector(), at.normal().vector())
-    let level = Affine { x: v3(x.x, y.x, z.x), y: v3(x.y, y.y, z.y), z: v3(x.z, y.z, z.z), origin: ORIGIN }
-    let high = at.origin().dot(z)
-    let low = high - thick
-    let upright = core(try s.moved(level))?
-    let .Some(front) = upright.halved(core(try Plane.named(.Xy, high))?)?.front else { fail .Missed }
-    let .Some(back) = upright.halved(core(try Plane.named(.Xy, low))?)?.back else { fail .Missed }
-    if !s.is_straight_between(at, -thick) { fail .NotFlat }
-    let points = [v3(p.x, p.y, if p.z == high { low } else { p.z - thick }) for p in front.points]
-    let faces = Faces { surfaces: [f.moved(Affine.shift(v3(0.0, 0.0, -thick))) for f in front.faces.surfaces], ..front.faces.clone() }
-    let lowered = Solid { points, corners: front.corners.clone(), pair: front.pair.clone(), faces, at_rest: false }
-    let joined = core(try core(try union(back, lowered))?.without_seams())?
-    core(try joined.moved(Affine { x, y, z, origin: ORIGIN }))?.proven()?
-}
-
-/// Whether every triangle from `low` below a plane up to the plane runs along its normal
-fn Solid.is_straight_between(s: Solid, at: Plane, low: f64) -> bool {
-    let normal = at.normal().vector()
-    // a gap is filled between two walls that meet at the plane, so what lies beside it counts. A slab
-    // that goes away has to be straight only between its ends
-    let margin = if low < 0.0 { -LEVEL } else { LEVEL }
-    for t in 0..s.triangle_count() {
-        let points = [s.corner(3 * t), s.corner(3 * t + 1), s.corner(3 * t + 2)]
-        let heights = [p.minus(at.origin()).dot(normal) for p in points]
-        if heights[0].max(heights[1]).max(heights[2]) <= low - margin || heights[0].min(heights[1]).min(heights[2]) >= margin { continue }
-        let longest = points[0].minus(points[1]).len().max(points[1].minus(points[2]).len()).max(points[2].minus(points[0]).len())
-        // a sliver has no clear direction, but it cannot lead anywhere either
-        let n = s.normal(t)
-        if n.dot(normal).abs() > 1e-4 * n.len() + 1e-5 * longest { return false }
-    }
-    true
 }
 
 /// Heights on a grid as a solid block, such as a landscape or a picture in relief

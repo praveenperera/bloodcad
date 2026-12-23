@@ -48,6 +48,7 @@ exact kernels count a third edge along its side.
 | `.Cone` | `axis` from the tip into the cone, `degrees` between the axis and the side, and `hollow` |
 | `.Sphere` | `center`, `radius` and `hollow` |
 | `.Torus` | `axis`, `ring_radius`, `tube_radius` and `hollow`, as at a rounded rim |
+| `.Turned` | `axis`, `curve` and `off`, for any other curve that runs around an axis, as the side of a vase |
 | `.Free` | Nothing. The face is round and none of the above |
 
 This is the `Surface` that `Solid.surface` gives for the number of a face too. A face never has the last kind, `.Unknown`,
@@ -326,8 +327,10 @@ GLB files are in meters. When an app wrote other lengths, name them: `read_glb(b
 Look at `bounds` before you print.
 
 Most of these models have open borders, so `to_solids` refuses them and `repair` closes them. Holes
-are measured before you make the model smaller. If `repair` fails, `voxel_repair` in
-[fields.md](fields.md) makes a solid from a grid. A dense scan is slow to work with, so take
+are measured before you make the model smaller. At any width, `repair` closes only holes with up to
+200 corners, unless they are flat. The ragged bottom of a phone scan often has more or folds over
+itself, and gives `HoleTooLarge` or `CrossesItself`. Then `voxel_repair` in [fields.md](fields.md)
+makes a solid from a grid, and `cad.cut` with a large box below gives it a flat base. A dense scan is slow to work with, so take
 [triangles away](#fewer-triangles).
 
 `color` on a part is its plain color, and `painted` gives the bodies with the plain colors of
@@ -373,9 +376,12 @@ let part = light.solid
   afterwards, as it has no single plane any more
 - Next to a thin wall or a narrow gap, the surface moves by at most a quarter of the
   thickness. So a wall of 0.4 mm keeps at least 0.2 mm, and never touches the other side
-- On a dense mesh, a distance far larger than the triangles has less effect than it could,
-  as the search for the other side of walls stops early. Calling it again takes more away.
-  The distances of all calls add up
+- A distance far larger than the shape needs takes much longer and hardly takes more away, as
+  every triangle then looks far for the other side of its wall. A ball with a radius of 10 mm
+  and 6,162 triangles keeps 124 of them after 0.1 s when you allow 1 mm, and 122 after 0.9 s
+  when you allow 10 mm. Count on up to 1 ms for each triangle
+- On a dense mesh with corners, that search can stop early, and the surface then moves less
+  than it may. Calling it again takes more away. The distances of all calls add up
 - Thousands of long, thin triangles on one face take seconds. A rod with 1,440 sides needs
   about 7 s when you allow 1 mm
 - Faces keep their numbers. The border around a round face stays, and so does one between

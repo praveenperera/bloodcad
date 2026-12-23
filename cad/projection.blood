@@ -4,7 +4,7 @@ namespace cad
 pub struct FaceOutline { priv skin: Skin, priv outline: Loop }
 
 /// Where the outline lies on the part. Drawings for `Solid.raised` and `Solid.engraved` use its coordinates
-pub fn FaceOutline.skin(u: FaceOutline) -> Skin { u.skin }
+pub fn FaceOutline.skin(u: FaceOutline) -> Skin { u.skin.clone() }
 /// The outer edge, counterclockwise from outside, around the place that was asked for. Openings in the face
 /// are left out
 pub fn FaceOutline.outline(u: FaceOutline) -> view Loop { u.outline }

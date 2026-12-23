@@ -23,3 +23,22 @@ test "a post on a plate gets a blend around its foot" {
         assert (part.volume() - cad.union(plate, post)?.volume() - 80.94).abs() < 1.0
     }
 }
+
+test "a pipe with a slanted branch gets a wall from a grid" {
+    provide { std.tasks.PoolTasks } {
+        let coarse = cad.Tolerance.new(0.05, 15.0)?
+        let arm = cad.cylinder(6.0, 30.0, .{ tolerance: coarse })?.moved(cad.Affine.turn_x(40.0).then(cad.Affine.shift(cad.v3(0.0, 0.0, 15.0))))?
+        let pipes = cad.union(cad.cylinder(8.0, 40.0, .{ tolerance: coarse })?, arm)?
+        // a pipe with a slanted branch, open at the top, with a wall of 1.2 mm
+        let made = cad.any_shell(pipes, pipes.faces_at([cad.v3(0.0, 0.0, 40.0)])?, 1.2)?
+        let note = match made.way {
+            .Exact => "exact"
+            .Grid { cell, error, left_out } => "cells of $cell mm, off by up to $error mm, missing: $left_out mm"
+        }
+        // made.solid is the part
+        assert note.starts_with("cells of 0.3 mm") && note.ends_with("missing: 0.0 mm")
+        // it is open at the top, and its outside is the old one
+        assert made.solid.shell_count() == 1 && (made.solid.bounds().high.z - pipes.bounds().high.z).abs() < 1e-6
+        assert made.solid.volume() < 0.35 * pipes.volume()
+    }
+}

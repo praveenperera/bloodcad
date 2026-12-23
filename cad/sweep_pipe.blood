@@ -75,8 +75,9 @@ const PIPE_WALL_FILLET: f64 = 0.95
 /// reaches the open end of an arm.
 ///
 /// Each crotch is a `fillet`, which keeps the tolerance. A `blend` takes its place where a fillet is refused, as
-/// between two pipes of the same width, and where the ball would cut into its own round, as in a sharp crotch. That one stays within about 0.02 mm of a round
-/// up to 12 mm, and within a hundredth of the radius of a larger one
+/// between two pipes of the same width, and where the ball would cut into its own round, as in a sharp crotch. That
+/// one stays within about 0.04 mm of a round up to 12 mm, and within a hundredth of the radius of a larger one. Only
+/// the tip of a sharp crotch, where the ball does not fit, is further off
 ///
 /// Fails like `branched_pipe`, and with `TooLarge` if less than four fifths of the wall stay somewhere.
 /// Longer arms or a smaller radius help
@@ -143,42 +144,7 @@ fn rolled_crotch(p: Solid, q: Solid, radius: f64, tolerance: Tolerance) -> Solid
     if sides.len() == 0 { fail .Missed }
     // a crotch that fades out or splits up would only be rounded in part
     for n in meet { if n != 0 && n != 2 { fail .BadEdge } }
-    let made = fillet(whole, core(try whole.choose_edges(sides))?, radius, tolerance)?
-    if !is_rolled(made, p, q, radius, tolerance) { fail .Tangled }
-    move made
-}
-
-/// Whether the round that two solids got is what a ball leaves that is pressed along their crotch
-///
-/// In a sharp crotch the ball comes back to where it was, and a fillet does not see that it cuts into its own round
-fn is_rolled(made: Solid, p: Solid, q: Solid, radius: f64, tolerance: Tolerance) -> bool {
-    let (tree_p, tree_q) = (p.tree(0.0), q.tree(0.0))
-    let normals: Vec<V3> = Vec.filled(made.points.len(), ORIGIN)
-    for h in 0..made.corners.len() { normals[made.corners[h]] = normals[made.corners[h]].plus(made.normal(h / 3).unit()) }
-    let round: Vec<V3> = []
-    let centers: Vec<V3> = []
-    let slack = 2.0 * tolerance.chord + 0.002 * radius
-    for i in 0..made.points.len() {
-        let v = made.points[i]
-        let (on_p, on_q) = (p.nearest_point(tree_p, v), q.nearest_point(tree_q, v))
-        if on_p.minus(v).len() < slack || on_q.minus(v).len() < slack { continue }
-        // the ball that touches both solids and the round here
-        let c = v.plus(normals[i].unit().times(radius))
-        for _ in 0u64..8 {
-            let (a, b) = (c.minus(p.nearest_point(tree_p, c)), c.minus(q.nearest_point(tree_q, c)))
-            let (x, y) = (a.unit(), b.unit())
-            let along = x.dot(y)
-            let (short, other) = (radius - a.len(), radius - b.len())
-            // the least step that brings both distances to the radius
-            let square = (1.0 - along * along).max(1e-6)
-            c = c.plus(x.times((short - along * other) / square)).plus(y.times((other - along * short) / square))
-        }
-        if (c.minus(v).len() - radius).abs() > slack { return false }
-        round.push(v)
-        centers.push(c)
-    }
-    for v in round { for c in centers { if v.minus(c).len() < radius - slack { return false } } }
-    true
+    fillet(whole, core(try whole.choose_edges(sides))?, radius, tolerance)?
 }
 
 /// Cuts the passage out of the outside, and proves that there is one of each

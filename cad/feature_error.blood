@@ -35,6 +35,8 @@ namespace cad
     /// The mouth of a hole lies inside the solid, or the axis runs along the surface there. Put the mouth where
     /// the drill enters. For a pipe, an open end lies inside another arm, so its own arm has to be longer
     Buried
+    /// Something reaches into the way from the side, so a part of the surface behind it cannot be seen from the start
+    Hidden
     /// A path bends too tightly for the outline that follows it. All in mm
     ///
     /// `along` is the way from the start of the path to the bend. The outline reaches further to the inside of

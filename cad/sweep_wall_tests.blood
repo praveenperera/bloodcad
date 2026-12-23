@@ -168,3 +168,50 @@ test "a wall fills slots that are narrower than two walls" {
     let within = sweep(stub, up, .{ wall: .Inside(2.0) })?
     assert near(within.volume(), 10.0 * (410.0 - 256.0), 1e-3) && sound(within)
 }
+
+test "a duct from round to oval gets a round at its foot" {
+    let round = Profile.new(Loop.circle(12.0)?)?
+    let stops = [SweepStop { profile: round, at: 0.0 }, SweepStop { profile: Profile.new(Loop.ellipse(7.0, 22.0)?)?, at: 1.0 }]
+    let duct = sweep_between(stops, Wire.line(ORIGIN, v3(0.0, 0.0, 40.0))?, .{ up: Y_AXIS, wall: .Outside(2.4) }, .Straight)?
+    let plate = cut(cylinder(18.0, 3.0, .{ at: v3(0.0, 0.0, -3.0) })?, cylinder(12.0, 5.0, .{ at: v3(0.0, 0.0, -4.0) })?)?
+    let made = provide { std.tasks.PoolTasks } { blend(duct, plate, 2.0, .Some(0.5))? }
+    let sharp = union(duct, plate)?
+    // a round of 2 mm around 14.4 mm fills (1 - pi / 4) 4 mm2 along its way, if the wall stood upright
+    let fill = made.volume() - sharp.volume()
+    assert sound(made) && made.euler() == 0 && fill > 60.0 && fill < 100.0
+    // the wall leans outward there, so its foot is a little wider than 2.4 mm
+    let far = 0.0f64
+    for p in duct.points { if p.z.abs() < 1e-9 && p.x.abs() < 1e-6 { far = far.max(p.y) } }
+    let rolled = fillet(sharp, sharp.edges_at([v3(0.0, far, 0.0)])?, 1.0)?
+    // a quarter of the round of 2 mm
+    assert sound(rolled) && rolled.euler() == 0 && near(rolled.volume() - sharp.volume(), fill / 4.0, 0.15 * fill)
+}
+
+/// Builds a tube around a corner of 45 degrees and measures its wall from the full shape
+fn corner_wall(outline: Loop, move options: SweepOptions) -> (f64, f64) fails { ShapeError, FeatureError, InspectError } {
+    let path = Wire.lines([ORIGIN, v3(0.0, 0.0, 40.0), v3(30.0, 0.0, 70.0)])?
+    let profile = Profile.new(outline.clone())?
+    let tube = sweep(profile.clone(), path, options)?
+    assert sound(tube) && tube.euler() == 0
+    let full = sweep(profile, path, SweepOptions { wall: .Solid, ..options })?
+    let ends = [Plane.named(.Xy)?, wall_level(v3(30.0, 0.0, 70.0), v3(1.0, 0.0, 1.0))?]
+    wall_range(tube, full, ends, 2.0)?
+}
+
+test "a wall that grows or shrinks around a sharp corner keeps its thickness" {
+    for outline in [Loop.circle(8.0)?, Loop.rectangle(16.0, 12.0)?, Loop.rounded_rectangle(16.0, 12.0, 3.0)?] {
+        for end in [0.6f64, 1.6] {
+            let (least, most) = corner_wall(outline, .{ up: Y_AXIS, size: .To(end), wall: .Inside(1.5) })?
+            // around the outside of the corner it goes on to a sharp edge
+            assert least > 1.49 && most < 1.5 / std.f64.cos(std.f64.PI / 8.0) + 0.03
+            assert corner_wall(outline, .{ up: Y_AXIS, size: .To(end), wall: .Outside(1.5) })?.0 > 1.49
+        }
+    }
+}
+
+test "a wall that turns around a sharp corner is nowhere too thin" {
+    for outline in [Loop.circle(8.0)?, Loop.rectangle(16.0, 12.0)?] {
+        let (least, most) = corner_wall(outline, .{ up: Y_AXIS, twist: .Total(40.0), wall: .Inside(1.5) })?
+        assert least > 1.485 && most < 1.65
+    }
+}

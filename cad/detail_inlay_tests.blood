@@ -1,0 +1,191 @@
+namespace cad
+
+/// How far a point is from the surface of a solid
+fn inlay_gap(s: Solid, p: V3) -> f64 {
+    let least = std.f64.INFINITY
+    for t in 0..s.triangle_count() { least = least.min(point_gap2(p, s.corner(3 * t), s.corner(3 * t + 1), s.corner(3 * t + 2))) }
+    least.sqrt()
+}
+
+/// The least and the greatest distance of the floor from the old surface, over the corners and middles of the
+/// triangles of the inlay that look down. Walls stand square to the surface
+fn inlay_depths(part: Solid, inlay: Solid, down: V3) -> (f64, f64) {
+    let (least, most) = (std.f64.INFINITY, 0.0f64)
+    for t in 0..inlay.triangle_count() {
+        let (height, normal) = height_and_normal(inlay.corner(3 * t), inlay.corner(3 * t + 1), inlay.corner(3 * t + 2))
+        if height < 1e-3 || normal.dot(down) < 0.7 { continue }
+        for p in [inlay.corner(3 * t), triangle_middle(inlay.triangle(t))] {
+            let gap = inlay_gap(part, p)
+            least = least.min(gap)
+            most = most.max(gap)
+        }
+    }
+    (least, most)
+}
+
+/// Whether both pieces are sound, fill the part together and share no volume
+fn inlay_fits(part: Solid, i: Inlay) -> bool {
+    let shared = match fit(i.body, i.inlay) { .Unclear => 0.0, .Overlaps { volume } => volume, .Apart { .. } => 1.0 }
+    sound(i.body) && sound(i.inlay) && i.body.self_crossing() is .None && i.inlay.self_crossing() is .None && shared < 1e-6
+        && near(i.body.volume() + i.inlay.volume(), part.volume(), 1e-4) && i.body.bounds().high.minus(part.bounds().high).len() < 1e-9
+}
+
+test "an inlay in a plate has the volume of the drawing and of its lip" {
+    let plate = box(40.0, 30.0, 5.0)?
+    let drawing = Loop.rectangle(10.0, 6.0)?.drawing()?
+    let at = Affine2.shift(20.0, 15.0)
+    let on = plate.skin_at(v3(20.0, 15.0, 5.0), Y_AXIS)?
+    let plane = Plane.named(.Xy, 9.0)?
+    let lip = InlayLip { width: 1.0, below: 0.75 }
+    let wide = polygon_area(drawing.offset(1.0)?.profiles()[0].region(Tolerance.standard())?.loops[0])
+    assert near(wide, 12.0 * 8.0 - 4.0 + std.f64.PI, 0.02)
+    let plain = [plate.inlaid(drawing, on, 2.0)?, plate.inlaid_along(drawing.moved(at)?, plane, 2.0)?]
+    let held = [plate.inlaid(drawing, on, 2.0, .Some(lip))?, plate.inlaid_along(drawing.moved(at)?, plane, 2.0, .Some(lip))?]
+    for i in plain { assert inlay_fits(plate, i) && near(i.inlay.volume(), 120.0, 1e-6) }
+    for i in held {
+        assert inlay_fits(plate, i) && near(i.inlay.volume(), 60.0 * 0.75 + wide * 1.25, 1e-6)
+        assert near(i.inlay.bounds().low.z, 3.0, 1e-9) && near(i.inlay.bounds().high.z, 5.0, 1e-9)
+    }
+}
+
+test "an inlay in a round face has a round floor" {
+    let rod = cylinder(15.0, 30.0)?
+    let on = rod.skin_at(v3(0.0, -15.0, 15.0), Z_AXIS)?
+    let ring = Loop.circle(6.0)?.drawing()?.cut(Loop.circle(3.0)?.drawing()?)?
+    let made = rod.inlaid(ring, on, 2.0, .Some(InlayLip { width: 1.0, below: 0.8 }))?
+    assert inlay_fits(rod, made)
+    // a band between two radii holds its unrolled area times the mean of both arcs, over the radius of the surface
+    let shown = std.f64.PI * 27.0 * (225.0 - 14.2 * 14.2) / 30.0
+    let lip = std.f64.PI * 45.0 * (14.2 * 14.2 - 169.0) / 30.0
+    assert near(made.inlay.volume(), shown + lip, 0.005 * (shown + lip))
+    let least = std.f64.INFINITY
+    for p in made.inlay.points { least = least.min((p.x * p.x + p.y * p.y).sqrt()) }
+    assert near(least, 13.0, 0.02)
+}
+
+test "the floor of an inlay goes on to a sharp corner under a valley" {
+    // two slopes of 30 degrees that meet at the bottom
+    let rise = 20.0 * sin_cos_degrees(30.0).0 / sin_cos_degrees(30.0).1
+    let trough = extrude(Profile.new(Loop.polygon([v2(-20.0, 0.0), v2(20.0, 0.0), v2(20.0, 20.0 + rise), v2(0.0, 20.0), v2(-20.0, 20.0 + rise)])?)?, 30.0)?
+    let from = Plane.new(v3(0.0, 50.0, 15.0), X_AXIS, Y_AXIS)?
+    let made = trough.inlaid_along(Loop.rectangle(10.0, 8.0)?.drawing()?, from, 2.0)?
+    let straight_down = 2.0 / sin_cos_degrees(30.0).1
+    assert inlay_fits(trough, made) && near(made.inlay.volume(), 10.0 * 8.0 * straight_down, 1e-6)
+    assert near(made.inlay.bounds().low.y, 20.0 - straight_down, 1e-9)
+}
+
+test "a small rounding beside an inlay does not get in its way" {
+    // a rounded hole in the middle of a ring, which bends more tightly than the ring is deep
+    let plate = cut(box(24.0, 24.0, 5.0, .Corner(v3(-12.0, -12.0, 0.0)))?, cylinder(2.0, 5.0)?)?
+    let eased = fillet(plate, plate.edges_at([v3(2.0, 0.0, 5.0)])?, 0.5)?
+    let above = Plane.named(.Xy, 9.0)?
+    let radii: [f64] = [2.51, 2.8, 3.0, 4.6]
+    for r in radii {
+        let ring = Loop.circle(7.0)?.drawing()?.cut(Loop.circle(r)?.drawing()?)?
+        let made = eased.inlaid_along(ring, above, 2.0)?
+        assert inlay_fits(eased, made) && near(made.inlay.volume(), std.f64.PI * (49.0 - r * r) * 2.0, 0.5)
+        assert near(made.inlay.bounds().low.z, 3.0, 1e-9)
+    }
+    // over the rounding itself no floor is deep enough
+    let over = Loop.circle(7.0)?.drawing()?.cut(Loop.circle(2.3)?.drawing()?)?
+    let refused = try { eased.inlaid_along(over, above, 2.0)?; false } catch { DetailError.TooDeep(_) => true, _ => ? }
+    assert refused
+}
+
+/// A handle with elliptic cuts that is thicker in the middle
+fn inlay_handle() -> Solid fails { FeatureError, ShapeError } {
+    let cuts: Vec<Section> = []
+    for i in 0..=8u64 {
+        let z = 10.0 * i.to_f64()
+        let slim = (z - 40.0) * (z - 40.0) / 500.0
+        cuts.push(Section.at_height(Profile.new(Loop.ellipse(17.0 - slim, 13.0 - slim)?)?, z))
+    }
+    loft_shaped(cuts, .{ ruled: false })?
+}
+
+test "an inlay in a free shape has an even depth" {
+    let handle = inlay_handle()?
+    let front = Plane.new(v3(0.0, -30.0, 40.0), X_AXIS, Y_AXIS.reversed())?
+    let pad = Loop.rounded_rectangle(14.0, 50.0, 4.0)?.drawing()?
+    let made = handle.inlaid_along(pad, front, 3.0, .Some(InlayLip { width: 1.0, below: 1.8 }))?
+    assert inlay_fits(handle, made)
+    // the top of the lip looks up, so only the floor counts
+    let (least, most) = inlay_depths(handle, made.inlay, Y_AXIS.vector())
+    assert least > 2.97 && most < 3.03
+    // straight sides keep the outline of the drawing, and the lip goes 1 mm past it
+    let (box, plain) = (made.inlay.bounds(), handle.inlaid_along(pad, front, 3.0)?.inlay.bounds())
+    assert near(box.high.x, 8.0, 0.01) && near(box.low.x, -8.0, 0.01) && near(box.low.z, 14.0, 0.01) && near(box.high.z, 66.0, 0.01)
+    assert near(plain.high.x, 7.0, 1e-6) && near(plain.low.x, -7.0, 1e-6) && near(plain.low.z, 15.0, 1e-6) && near(plain.high.z, 65.0, 1e-6)
+    // a projected cut gets shallower where the surface leans
+    assert handle.engraved_along(pad.profiles(), front, 3.0)?.least_depth < 2.85
+}
+
+test "an inlay goes over an edge with its floor at the same depth from both faces" {
+    // two slopes of 20 degrees that meet over x = 0
+    let drop = 20.0 * sin_cos_degrees(20.0).0 / sin_cos_degrees(20.0).1
+    let roof = extrude(Profile.new(Loop.polygon([v2(-20.0, 0.0), v2(20.0, 0.0), v2(20.0, 20.0 - drop), v2(0.0, 20.0), v2(-20.0, 20.0 - drop)])?)?, 30.0)?
+    let from = Plane.new(v3(0.0, 30.0, 15.0), X_AXIS, Y_AXIS)?
+    let made = roof.inlaid_along(Loop.rectangle(10.0, 8.0)?.drawing()?, from, 2.0)?
+    assert inlay_fits(roof, made)
+    // the walls go straight down, and the floor lies 2 / cos(20) below both slopes from there
+    let (_, cosine) = sin_cos_degrees(20.0)
+    assert near(made.inlay.volume(), 10.0 * 8.0 * 2.0 / cosine, 1e-6)
+    let (least, most) = inlay_depths(roof, made.inlay, v3(0.0, -1.0, 0.0))
+    assert near(least, 2.0, 1e-9) && near(most, 2.0, 1e-9)
+}
+
+fn inlay_error(s: Solid, drawing: Drawing, depth: f64, lip: Option<InlayLip>, projected: bool, wall: Option<f64> = .None) -> str
+fails { DetailError, DrawingError, ShapeError } {
+    try {
+        if projected { s.inlaid_along(drawing.moved(Affine2.shift(10.0, 10.0))?, Plane.named(.Xy, 30.0)?, depth, lip, wall)? } else {
+            s.inlaid(drawing, s.skin_at(v3(10.0, 10.0, 4.0), Y_AXIS)?, depth, lip, wall)?
+        }
+        "fine"
+    } catch {
+        DetailError.BadDepth => "BadDepth"
+        DetailError.OffFace(_) => "OffFace"
+        DetailError.ThroughWall => "ThroughWall"
+        DetailError.Loose(_) => "Loose"
+        DrawingError.BadSize => "BadSize"
+        _ => ?
+    }
+}
+
+test "an inlay that does not fit is refused" {
+    let plate = box(20.0, 20.0, 4.0)?
+    let ring = Loop.circle(5.0)?.drawing()?.cut(Loop.circle(1.5)?.drawing()?)?
+    let block = Loop.rectangle(18.0, 6.0)?.drawing()?
+    let held: Option<InlayLip> = .Some(InlayLip { width: 1.0, below: 1.0 })
+    for projected in [false, true] {
+        assert inlay_error(plate, ring, 2.0, held, projected)? == "fine"
+        // the lip closes the hole of 1.5 mm in the ring, so the middle hangs on nothing
+        assert inlay_error(plate, ring, 2.0, .Some(InlayLip { width: 1.6, below: 1.0 }), projected)? == "Loose"
+        // the block fits, but its lip does not
+        assert inlay_error(plate, block, 2.0, .None, projected)? == "fine"
+        assert inlay_error(plate, block, 2.0, .Some(InlayLip { width: 1.5, below: 1.0 }), projected)? == "OffFace"
+        assert inlay_error(plate, ring, 4.5, held, projected)? == "OffFace"
+        assert inlay_error(plate, ring, 2.0, held, projected, .Some(2.0))? == "ThroughWall"
+        assert inlay_error(plate, ring, 0.0, held, projected)? == "BadDepth"
+        assert inlay_error(plate, ring, 1.0, held, projected)? == "BadDepth"
+        assert inlay_error(plate, ring, 2.0, .Some(InlayLip { width: 1.0, below: 0.0 }), projected)? == "BadDepth"
+        assert inlay_error(plate, ring, 2.0, .Some(InlayLip { width: -1.0, below: 1.0 }), projected)? == "BadSize"
+        // a room inside of the plate, 1.2 mm under the surface and only below the lip
+        let hollow = cut(plate, box(1.0, 1.0, 1.0, .Corner(v3(15.2, 9.5, 1.8)))?)?
+        assert inlay_error(hollow, ring, 2.5, held, projected)? == "OffFace"
+        assert inlay_error(hollow, ring, 2.5, .None, projected)? == "fine"
+    }
+}
+
+test "a floor deeper than a free face bends is refused" {
+    // the end of a rod with a radius of 3 mm along the drawing
+    let bar = extrude(Profile.new(Loop.rounded_rectangle(6.0, 20.0, 2.9)?)?, 30.0)?
+    let above = Plane.new(v3(0.0, 20.0, 15.0), X_AXIS, Y_AXIS)?
+    let strip = Loop.rectangle(1.6, 10.0)?.drawing()?
+    assert inlay_fits(bar, bar.inlaid_along(strip, above, 2.0)?)
+    // a floor 2 mm below a bar of 6 mm is 2 mm wide
+    let deep: [(f64, f64)] = [(1.6, 3.5), (2.2, 2.0)]
+    for (width, depth) in deep {
+        let refused = try { bar.inlaid_along(Loop.rectangle(width, 10.0)?.drawing()?, above, depth)?; false } catch { DetailError.TooDeep(p) => p.y > 6.0, _ => ? }
+        assert refused
+    }
+}

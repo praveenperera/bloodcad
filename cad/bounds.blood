@@ -68,8 +68,13 @@ fn Bounds.beyond(b: Bounds, p: V3) -> u8 {
 
 /// Squared distance between two boxes, zero when they meet
 @inline fn Bounds.gap2(a: Bounds, b: Bounds) -> f64 {
-    let x = (a.low.x - b.high.x).max(b.low.x - a.high.x).max(0.0)
-    let y = (a.low.y - b.high.y).max(b.low.y - a.high.y).max(0.0)
-    let z = (a.low.z - b.high.z).max(b.low.z - a.high.z).max(0.0)
+    let x = more_of(more_of(a.low.x - b.high.x, b.low.x - a.high.x), 0.0)
+    let y = more_of(more_of(a.low.y - b.high.y, b.low.y - a.high.y), 0.0)
+    let z = more_of(more_of(a.low.z - b.high.z, b.low.z - a.high.z), 0.0)
     x * x + y * y + z * z
 }
+
+/// The larger of two numbers that are not NaN. Searches ask this for every box they pass, and `max` spends most of its
+/// time on a look for NaN
+@inline fn more_of(a: f64, b: f64) -> f64 { if a > b { a } else { b } }
+@inline fn less_of(a: f64, b: f64) -> f64 { if a < b { a } else { b } }

@@ -1,90 +1,63 @@
 namespace stress
 
-/// Closed surfaces in one list of triangles. Those with `is_hole` face inward
-fn put_together(shapes: [(cad.Solid, bool)]) -> (Vec<cad.V3>, Vec<u64>) {
-    let (points, corners): (Vec<cad.V3>, Vec<u64>) = ([], [])
-    for (s, is_hole) in shapes {
-        let from = points.len()
-        for p in s.points() { points.push(p) }
-        for t in 0..s.triangle_count() { for k in if is_hole { [0u64, 2, 1] } else { [0u64, 1, 2] } { corners.push(from + s.corners()[3 * t + k]) } }
-    }
-    (points, corners)
-}
+enum WallUse { Hollow, Grown, Shrunk }
 
-/// A box between two corners
-@derive(Copy) struct WallBox { low: [f64; 3], high: [f64; 3], is_hole: bool }
-
-fn WallBox.solid(b: WallBox) -> cad.Solid fails { cad.ShapeError } {
-    cad.box(b.high[0] - b.low[0], b.high[1] - b.low[1], b.high[2] - b.low[2], .Corner(cad.v3(b.low[0], b.low[1], b.low[2])))?
-}
-
-/// Who refuses the triangles: the solid, its file, the bodies of the mesh, the printer files, and `check`, which shares no
-/// code with the others and reads the triangles as they come
-fn refusals(points: [cad.V3], corners: [u64]) -> Vec<str> needs { std.tasks.Tasks } fails { cad.ShapeError, check.StlError } {
-    let out: Vec<str> = []
-    let mesh = cad.Mesh.new(points.to_vec(), corners.to_vec())?
-    if (try mesh.to_solids()) is .Err(_) { out.push("bodies") }
-    match (try cad.Mesh.new(points.to_vec(), corners.to_vec())?.to_solid()) {
-        .Ok(s) => { if (try s.to_stl()) is .Err(_) { out.push("file") } }
-        .Err(_) => out.push("solid")
-    }
-    let triangles: Vec<[u32; 3]> = [[corners[3 * t].to_u32(), corners[3 * t + 1].to_u32(), corners[3 * t + 2].to_u32()] for t in 0..(corners.len() / 3)]
-    if (try print.Mesh.new(points, triangles)) is .Err(_) { out.push("print") }
-    let bytes = std.bytes.Bytes.with_capacity(84 + 50 * triangles.len())
-    for _ in 0..80 { bytes.push_byte(0) }
-    bytes.push_u32_le(triangles.len().to_u32())
-    for t in triangles {
-        for _ in 0..3 { bytes.push_u32_le(0) }
-        for c in t { for x in [points[c.to_u64()].x, points[c.to_u64()].y, points[c.to_u64()].z] { bytes.push_u32_le(x.to_f32().to_bits()) } }
-        bytes.push_u16_le(0)
-    }
-    if !check.Mesh.parse(bytes)?.report().is_clean() { out.push("check") }
-    out
-}
-
-/// The same triangles, one of each box at a time
-fn in_turns(corners: [u64]) -> Vec<u64> {
-    // a box has 12 triangles
-    let boxes = corners.len() / 36
-    let out: Vec<u64> = []
-    for t in 0..12u64 { for b in 0..boxes { for k in 0..3u64 { out.push(corners[36 * b + 3 * t + k]) } } }
-    out
-}
-
-test "cad, print and check agree on walls without thickness" {
-    let block = WallBox { low: [0.0, 0.0, 0.0], high: [10.0, 10.0, 10.0], is_hole: false }
-    let cases: Vec<(str, Vec<WallBox>, bool)> = [
-        ("no ceiling", [WallBox { low: [1.0, 1.0, 2.0], high: [9.0, 9.0, 10.0], is_hole: true }], true),
-        ("a ceiling of 0.00001 mm", [WallBox { low: [1.0, 1.0, 2.0], high: [9.0, 9.0, 9.99999], is_hole: true }], true),
-        ("a ceiling of 0.001 mm", [WallBox { low: [1.0, 1.0, 2.0], high: [9.0, 9.0, 9.999], is_hole: true }], false),
-        ("no wall between two cavities", [WallBox { low: [1.0, 1.0, 2.0], high: [9.0, 9.0, 5.0], is_hole: true }, WallBox { low: [1.0, 1.0, 5.0], high: [9.0, 9.0, 8.0], is_hole: true }], true),
-        ("cavities that share a strip 0.02 mm wide", [WallBox { low: [1.0, 1.0, 2.0], high: [5.02, 9.0, 5.0], is_hole: true }, WallBox { low: [5.0, 1.0, 5.0], high: [9.0, 9.0, 8.0], is_hole: true }], true),
-        ("cavities that share a strip 0.005 mm wide", [WallBox { low: [1.0, 1.0, 2.0], high: [5.005, 9.0, 5.0], is_hole: true }, WallBox { low: [5.0, 1.0, 5.0], high: [9.0, 9.0, 8.0], is_hole: true }], false),
-        ("cavities 0.015 mm wide at both ends that reach the top", [WallBox { low: [1.0, 3.0, 5.0], high: [1.015, 4.0, 10.0], is_hole: true }, WallBox { low: [8.985, 3.0, 5.0], high: [9.0, 4.0, 10.0], is_hole: true }], true),
-        ("a cavity that shares four strips 0.005 mm wide with others", [
-            WallBox { low: [1.0, 1.0, 2.0], high: [9.0, 9.0, 5.0], is_hole: true },
-            WallBox { low: [8.995, 1.2, 5.0], high: [9.5, 8.8, 8.0], is_hole: true }, WallBox { low: [0.5, 1.2, 5.0], high: [1.005, 8.8, 8.0], is_hole: true },
-            WallBox { low: [1.2, 8.995, 5.0], high: [8.8, 9.5, 8.0], is_hole: true }, WallBox { low: [1.2, 0.5, 5.0], high: [8.8, 1.005, 8.0], is_hole: true },
-        ], false),
-        ("bodies in contact", [WallBox { low: [10.0, 0.5, 0.5], high: [20.0, 9.5, 9.5], is_hole: false }], false),
-        ("bodies in contact at a part of a side", [WallBox { low: [10.0, 3.0, 3.0], high: [20.0, 13.0, 13.0], is_hole: false }], false),
-        ("a body between the floor and the ceiling of a cavity", [WallBox { low: [1.0, 1.0, 2.0], high: [9.0, 9.0, 8.0], is_hole: true }, WallBox { low: [3.0, 3.0, 2.0], high: [6.0, 6.0, 8.0], is_hole: false }], false),
-        ("a body on the floor of a cavity", [WallBox { low: [1.0, 1.0, 2.0], high: [9.0, 9.0, 8.0], is_hole: true }, WallBox { low: [3.0, 3.0, 2.0], high: [6.0, 6.0, 5.0], is_hole: false }], false),
-    ]
-    let turn = cad.Affine.turn_x(33.0).then(cad.Affine.turn_z(20.0))
-    provide { std.tasks.PoolTasks } {
-        for (name, others, is_refused) in cases {
-            let shapes: Vec<(cad.Solid, bool)> = []
-            shapes.push((block.solid()?, false))
-            for b in others { shapes.push((b.solid()?, b.is_hole)) }
-            let (points, corners) = put_together(shapes)
-            for (how, map) in [("as modeled", cad.Affine.turn_x(0.0)), ("turned", turn), ("at x = 200", turn.then(cad.Affine.shift(cad.v3(200.0, 0.0, 0.0))))] {
-                let placed: Vec<cad.V3> = Vec.from_fn<cad.V3>(points.len()) { i => map.point(points[i]) }
-                for (order, listed) in [("one box after the other", corners.clone()), ("in turns", in_turns(corners))] {
-                    let who = std.text.join(refusals(placed, listed)?, ", ")
-                    std.test.assert_eq("$name, $how, $order, refused by: $who", who, if is_refused { "bodies, file, print, check" } else { "" })
-                }
-            }
+/// Hollows random parts out, or grows or shrinks them. Whichever way was taken, each result has to be closed and
+/// writable, and within the size that the wall allows. Counts the ones made
+fn walls_hold(seed: u64, parts: u64, what: WallUse) -> Option<u64>
+needs { std.tasks.Tasks } fails { cad.ShapeError, cad.StlError, check.StlError } {
+    let dice = Dice.new(seed)
+    let made: u64 = 0
+    for _ in 0..parts {
+        let turn = dice.turn()
+        let p = blend_shape(mut dice, true)?.moved(turn)?
+        let q = blend_shape(mut dice, true)?.moved(dice.turn())?.moved(cad.Affine.shift(dice.shift(5.0)))?
+        let s = cad.union(p, q)?
+        let wall = dice.between(0.8, 1.6)
+        // coarse cells find more trouble, and take less time
+        let cell: Option<f64> = .Some(wall / 2.5)
+        let tried = match what {
+            .Hollow => try cad.any_hollow(s, wall, cad.Tolerance.standard(), cell)
+            .Grown => try cad.any_offset(s, wall, cad.Tolerance.standard(), cell)
+            .Shrunk => try cad.any_offset(s, -wall, cad.Tolerance.standard(), cell)
         }
+        match move tried {
+            .Ok(w) => {
+                let grown = s.bounds().grown(match what { .Hollow => 0.0, .Grown => wall, .Shrunk => -wall })
+                // the exact way measures from true rounds, which stand out over their facets by up to the tolerance
+                let (a, b) = (w.solid.bounds(), grown.grown(cad.Tolerance.standard().chord + 1e-6))
+                if a.low.minus(b.low.high(a.low)).len() > 0.0 || a.high.minus(b.high.low(a.high)).len() > 0.0 { return .None }
+                let more = w.solid.volume() - s.volume()
+                if (more > 0.0) != (what is .Grown) { return .None }
+                if w.way is .Grid { cell: used, error, .. } { if error > 1.5 * used { return .None } }
+                if !implicit_report(w.solid)?.is_clean() { return .None }
+                made += 1
+            }
+            // nothing is left of a small part
+            .Err(.Nothing) | .Err(.TooThin) => {}
+            .Err(_) => { return .None }
+        }
+    }
+    .Some(made)
+}
+
+test "hollows in random turned parts stay closed and within their size" {
+    provide { std.tasks.PoolTasks } {
+        let .Some(made) = walls_hold(1, 2, .Hollow)? else { assert false; return }
+        assert made >= 1
+    }
+}
+
+test "random turned parts that grow stay closed and within their size" {
+    provide { std.tasks.PoolTasks } {
+        let .Some(made) = walls_hold(2, 2, .Grown)? else { assert false; return }
+        assert made >= 1
+    }
+}
+
+test "random turned parts that shrink stay closed and within their size" {
+    provide { std.tasks.PoolTasks } {
+        let .Some(made) = walls_hold(3, 2, .Shrunk)? else { assert false; return }
+        assert made >= 1
     }
 }

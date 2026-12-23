@@ -108,9 +108,7 @@ fn threemf_colors() -> Found fails { Refused } {
 fn threemf() -> Found fails { Refused } {
     // a part prints from z = 0
     let s = shifted(boss()?, 0.0, 0.0, -2.0)?
-    let c = s.corners()
-    let triangles = Vec.from_fn<[u32; 3]>(s.triangle_count()) { t => [c[3 * t].to_u32(), c[3 * t + 1].to_u32(), c[3 * t + 2].to_u32()] }
-    let mesh = printed(try print.Mesh.new(s.points(), triangles))?
+    let mesh = printed(try print.Mesh.of(s))?
     assembly_of(print.Body.new(printed(try print.PartId.new("boss"))?, mesh))?
 }
 fn mesh_of_a_box() -> Found fails { Refused } {

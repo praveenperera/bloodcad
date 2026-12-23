@@ -89,6 +89,8 @@ fn Solid.sag(s: Solid, h: u64, width: f64) -> f64 { width * s.bulge(h).abs() / 8
 fn Solid.is_seam(s: Solid, h: u64) -> bool {
     let from = s.corner(h)
     let (one, other) = (s.faces.of[h / 3], s.faces.of[s.pair[h] / 3])
+    // no need to look for the nearest place on the curve
+    if one == other && s.faces.surfaces[one.index] is .Turned { .. } { return true }
     let middle = midway(from, s.corner(after(h)))
     if s.faces.surfaces[one.index].outward_beside(middle) is .Some(a) && s.faces.surfaces[other.index].outward_beside(middle) is .Some(b) {
         return one == other || a.cross(b).len() < FLAT_EDGE && a.dot(b) > 0.0
@@ -122,6 +124,14 @@ fn Surface.outward_beside(s: Surface, p: V3) -> Option<V3> {
         .Torus { axis, ring_radius, hollow, .. } => {
             let from = p.minus(axis.through)
             (from.minus(squared(from, axis.direction.v).unit().times(ring_radius)), hollow)
+        }
+        .Turned { axis, curve, .. } => {
+            let place = axis.seen(p)
+            let away = squared(p.minus(axis.through), axis.direction.v)
+            let out = curve.heading(curve.nearest(place).t).on_right()
+            // on the axis itself all ways lead away from it
+            if place.x < 1e-9 && out.x.abs() > 1e-6 { return .None }
+            (axis.direction.v.times(out.y).plus(if place.x < 1e-9 { ORIGIN } else { away.unit().times(out.x) }), false)
         }
         .Free | .Unknown { .. } => return .None
     }

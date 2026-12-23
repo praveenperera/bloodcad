@@ -1,8 +1,8 @@
 namespace kit
 
-test "a stroke narrower than the nozzle warns with its body, and a flat inlay does not" {
+test "a stroke that is hardly wider than a line warns with its body, and a flat inlay does not" {
     provide { std.tasks.PoolTasks } {
-        for (width, warns) in [(0.3f64, true), (0.5, false), (4.0, false)] {
+        for (width, warns) in [(0.3f64, true), (0.45, true), (0.5, false), (4.0, false)] {
             let d = Design.new(Printer.unmeasured())
             let (plate, letters) = inlaid(width)?
             // the way it prints does not matter for what is narrow from above
@@ -10,8 +10,21 @@ test "a stroke narrower than the nozzle warns with its body, and a flat inlay do
             let narrow = [c.clone() for c in checks_of(d)? if c.kind == .BodyWidth && c.outcome != .Passed]
             assert narrow.len() == (if warns { 1 } else { 0 })
             if warns {
-                assert is_fault(narrow[0], .BodyWidth, .Warned, 0.3) && narrow[0].text.contains("body \"letters\"") && narrow[0].at_least == .Some(LEAST_BODY_WIDTH)
+                assert is_fault(narrow[0], .BodyWidth, .Warned, width) && narrow[0].text.contains("body \"letters\"") && narrow[0].at_least == .Some(LEAST_BODY_WIDTH)
             }
+        }
+    }
+}
+
+test "a stroke on the bed has to be wider, since lines of the first layer often are" {
+    provide { std.tasks.PoolTasks } {
+        for (width, warns) in [(0.5f64, true), (0.55, false)] {
+            let d = Design.new(Printer.unmeasured())
+            let (plate, letters) = inlaid(width)?
+            // face down
+            let _ = d.part_of_bodies("sign", [Body.new("plate", plate, .Some(white()?)), Body.new("letters", letters, .Some(red()?))], .{ print: cad.Affine.turn_x(180.0) })?
+            let widths = [c.clone() for c in checks_of(d)? if c.kind == .BodyWidth && c.measured is .Some(w) && w < 1.0]
+            assert widths.len() == 1 && widths[0].at_least == .Some(LEAST_BODY_WIDTH_ON_BED) && (widths[0].outcome == .Warned) == warns
         }
     }
 }

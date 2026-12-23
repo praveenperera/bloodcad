@@ -39,7 +39,18 @@ impl std.Show for Mesh {
     }
 }
 
-/// Checks triangles, which name their corners by places in `points`. A `cad.Solid` has both, as `points()` and `corners()`
+/// The mesh of a solid, as it lies. Fails when the solid has a wall too thin for a file
+pub fn Mesh.of(solid: cad.Solid) -> Mesh fails { Error } {
+    let triangles: Vec<[u32; 3]> = [corners_of(solid, t) for t in 0..solid.triangle_count()]
+    Mesh.new(solid.points(), triangles)?
+}
+
+priv fn corners_of(solid: cad.Solid, t: u64) -> [u32; 3] {
+    let c = solid.corners()
+    [c[3 * t].to_u32(), c[3 * t + 1].to_u32(), c[3 * t + 2].to_u32()]
+}
+
+/// Checks triangles, which name their corners by places in `points`. `Mesh.of` takes a `cad.Solid` instead
 ///
 /// Points at the same position become one, so a producer may repeat them along sharp edges. Points that
 /// differ stay apart, since moving them would hide a gap. A triangle with two corners in one position

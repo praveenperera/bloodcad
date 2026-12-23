@@ -1,0 +1,425 @@
+namespace cad
+
+// an inlay is what a part and a tool have in common, and the body is the part without the tool. Both come
+// from the same tool, so they share one surface and leave no gap
+
+/// A part made of two materials: the body with a room under its surface, and the piece that fills this room
+///
+/// Together they have the outside of the part
+pub struct Inlay { pub body: Solid, pub inlay: Solid }
+
+/// A lip that holds an inlay in the body, `width` wider all around than the drawing
+///
+/// It begins `below` mm under the surface and goes down to the floor
+@derive(Copy, Eq) pub struct InlayLip { pub width: f64, pub below: f64 }
+
+/// The tools for the area that shows and for its lip
+struct InlayTools { upper: DetailTool, lower: Option<DetailTool> }
+
+/// The drawing of the lip, `width` wider than what shows
+fn InlayLip.drawing(l: InlayLip, shown: Drawing, depth: f64) -> Drawing fails { DetailError, DrawingError } {
+    if !(l.below > SPECK && l.below < depth - SPECK) { fail DetailError.BadDepth }
+    if !(l.width > 0.0) { fail DrawingError.BadSize }
+    shown.offset(l.width)?
+}
+
+/// How far the tool for the area that shows goes down. It ends inside of the lip, where no two floors meet
+fn upper_depth(depth: f64, lip: Option<InlayLip>) -> f64 { if lip is .Some(l) { (depth + l.below) / 2.0 } else { depth } }
+
+/// The tool for both. The top of the lip counts as a floor, since it has to stay under the surface too
+fn InlayTools.joined(t: InlayTools) -> DetailTool fails { ShapeError } {
+    let .Some(lower) = t.lower else { return DetailTool { solid: t.upper.solid.clone(), lows: t.upper.lows.clone(), highs: t.upper.highs.clone() } }
+    let lows = faces_behind(lower.lows, t.upper.solid)
+    for f in faces_behind(lower.highs, t.upper.solid) { lows.push(f) }
+    DetailTool { solid: union(t.upper.solid, lower.solid)?, lows, highs: t.upper.highs.clone() }
+}
+
+/// Parts a solid into what lies in the tool and what does not
+fn DetailTool.inlay(tool: DetailTool, part: Solid) -> Inlay fails { DetailError, ShapeError } {
+    let body = tool.engrave(part)?
+    let pieces = body.bodies()
+    if pieces.len() > part.bodies().len() {
+        let least: u64 = 0
+        for i in 0..pieces.len() { if pieces[i].volume() < pieces[least].volume() { least = i } }
+        fail .Loose(triangle_middle(pieces[least].triangle(0)))
+    }
+    Inlay { body, inlay: tool.shared(part)? }
+}
+
+/// Lays a drawing into a surface as a piece of its own, for a second material or color
+///
+/// The inlay ends flush with the surface and is `depth` thick everywhere, measured square to the surface.
+/// It fits without a gap, for parts that a printer makes in one go. A `lip` under the surface, wider
+/// than the drawing, keeps it in the body. A part that the lip would cut loose is refused.
+///
+/// Name the thickness of the `wall` to be told when the inlay is as deep
+pub fn Solid.inlaid(s: Solid, drawing: Drawing, on: Skin, depth: f64, lip: Option<InlayLip> = .None, wall: Option<f64> = .None,
+    tolerance: Tolerance = Tolerance.standard()) -> Inlay fails { DetailError, DrawingError, ShapeError } {
+    check_detail_depth(depth, wall)?
+    let wide = if lip is .Some(l) { l.drawing(drawing, depth)? } else { drawing.clone() }
+    let on = on.fitting(wide.profiles(), tolerance)?
+    let lower: Option<DetailTool> = .None
+    if lip is .Some(l) { lower = .Some(on.tool(wide.profiles(), -depth, -l.below, tolerance)?) }
+    let upper = on.tool(drawing.profiles(), -upper_depth(depth, lip), on.sag + tolerance.chord + DETAIL_REACH, tolerance)?
+    let tool = (InlayTools { upper, lower }).joined()?
+    let made = tool.inlay(s)?
+    on.check_way(s, tool)?
+    made
+}
+
+/// Lays a drawing into any surface, such as a handle of a free shape. See `Solid.inlaid`
+///
+/// The drawing lies on `plane` and falls onto the part against the normal of the plane, as in
+/// `Solid.engraved_along`. The sides go on straight in that direction, and the depth is even, measured square to
+/// each face. Below an edge the floors of both faces go on until they meet, so under a valley that corner lies
+/// farther from the edge itself than `depth`. More than `most_stretch` is refused
+pub fn Solid.inlaid_along(s: Solid, drawing: Drawing, plane: Plane, depth: f64, lip: Option<InlayLip> = .None, wall: Option<f64> = .None,
+    most_stretch: f64 = MOST_STRETCH, tolerance: Tolerance = Tolerance.standard()) -> Inlay fails { DetailError, DrawingError, ShapeError } {
+    check_detail_depth(depth, wall)?
+    let wide = if lip is .Some(l) { l.drawing(drawing, depth)? } else { drawing.clone() }
+    let (patches, _) = s.patches_below(wide.profiles(), plane, most_stretch, tolerance)?
+    // the drawing itself can lie on several pieces of the surface where the wide one lies on one
+    if lip is .Some(_) { s.patches_below(drawing.profiles(), plane, most_stretch, tolerance)? }
+    let under = PartBelow {
+        part: s.clone(), plane, drawn: room_below(wide, tolerance)?, depth,
+        least_cosine: 1.0 / most_stretch, ways: Map.new(), joined: Map.new(), kept: Vec.filled(s.triangle_count(), false), gone: Vec.filled(s.triangle_count(), false),
+    }
+    under.keep_around(patches)?
+    let floor = under.trimmed()?
+    let lower: Option<DetailTool> = .None
+    if lip is .Some(l) { lower = .Some(floor.column(wide, plane, -depth, -l.below, tolerance)?) }
+    let upper = floor.column(drawing, plane, -upper_depth(depth, lip), DETAIL_REACH, tolerance)?
+    let tool = (InlayTools { upper, lower }).joined()?
+    let made = tool.inlay(s)?
+    under.check_inlay(made.inlay)?
+    made
+}
+
+/// The part below a projected drawing
+///
+/// `drawn` are the outlines of the drawing on its plane. An edge between faces that lean by less than
+/// `least_cosine` tells does not end the floor. `ways` and `joined` hold what `way_out` and `joined_way` found so
+/// far. `kept` tells which triangles lie under the drawing or over its floor, and `gone` which ones have none
+struct PartBelow { part: Solid, plane: Plane, drawn: Vec<Vec<V2>>, depth: f64, least_cosine: f64, ways: Map<u64, V3>, joined: Map<u64, V3>, kept: Vec<bool>, gone: Vec<bool> }
+
+/// The least cosine of the angle between a triangle and the plane. Steeper ones cannot carry a floor
+const LEAST_FACING: f64 = 0.02
+
+/// What keeps two triangles beside each other together: a smooth edge, one that a floor goes over, or that both are kept
+@derive(Copy, Eq) enum FloorHold { Smooth, Passable, Kept }
+
+/// Whether the triangles on both sides of `h` hang together
+fn PartBelow.holds_over(u: PartBelow, h: u64, by: FloorHold) -> bool {
+    let (t, next) = (h / 3, u.part.pair[h] / 3)
+    if u.gone[t] || u.gone[next] { return false }
+    match by {
+        .Smooth => u.part.is_smooth(h)
+        .Kept => u.kept[t] && u.kept[next]
+        .Passable => {
+            let out = u.plane.normal().vector()
+            let facing = u.part.normal(t).unit().dot(out).min(u.part.normal(next).unit().dot(out))
+            facing > LEAST_FACING && (u.part.is_smooth(h) || facing >= u.least_cosine)
+        }
+    }
+}
+
+/// Finds the triangles that the patches lie on, and those around them that the floor below the drawing needs
+fn PartBelow.keep_around(mut u: PartBelow, patches: [DetailPatch]) fails { DetailError } {
+    let out = u.plane.normal().vector()
+    let tree = u.part.tree(SPECK)
+    let (stack, found): (Vec<u64>, Vec<u64>) = ([], [])
+    let open: Vec<u64> = []
+    for p in patches {
+        // the largest triangle has the clearest place, and one is enough, as each patch hangs together
+        let (largest, middle) = (0.0f64, p.points[0])
+        for t in 0..(p.corners.len() / 3) {
+            let (a, b, c) = (p.points[p.corners[3 * t]], p.points[p.corners[3 * t + 1]], p.points[p.corners[3 * t + 2]])
+            let size = b.minus(a).cross(c.minus(a)).len()
+            if size > largest {
+                largest = size
+                middle = triangle_middle([a, b, c])
+            }
+        }
+        found.clear()
+        tree.collect(Bounds { low: middle, high: middle }.grown(10.0 * SPECK), mut stack, mut found)
+        let (best, gap): (Option<u64>, f64) = (.None, std.f64.INFINITY)
+        for k in found {
+            let here = point_gap2(middle, u.part.corner(3 * k), u.part.corner(3 * k + 1), u.part.corner(3 * k + 2))
+            if u.part.normal(k).dot(out) > 0.0 && here < gap {
+                gap = here
+                best = .Some(k)
+            }
+        }
+        let .Some(first) = best else { fail .OffFace(middle) }
+        if !u.kept[first] {
+            u.kept[first] = true
+            open.push(first)
+        }
+    }
+    while open.try_pop() is .Some(t) {
+        for h in (3 * t)..(3 * t + 3) {
+            let next = u.part.pair[h] / 3
+            if u.kept[next] || !u.holds_over(h, .Passable) || !u.is_needed(next) { continue }
+            u.kept[next] = true
+            open.push(next)
+        }
+    }
+}
+
+/// The outlines of a drawing with straight sides
+fn room_below(d: Drawing, tolerance: Tolerance) -> Vec<Vec<V2>> fails { ShapeError } {
+    let out: Vec<Vec<V2>> = []
+    for r in d.regions(tolerance)? { for l in r.loops { out.push(l.clone()) } }
+    out
+}
+
+/// Whether a triangle or the floor below it can lie under the drawing. Those farther away must not get an inlay
+/// refused, as a small rounding there may bend more tightly than the depth
+fn PartBelow.is_needed(mut u: PartBelow, t: u64) -> bool {
+    let shadow: Vec<V2> = []
+    for h in (3 * t)..(3 * t + 3) {
+        let at = u.part.corner(h)
+        shadow.push(u.plane.to_local(at))
+        shadow.push(u.plane.to_local(at.minus(u.joined_way(h).times(u.depth))))
+    }
+    let (low, high) = (shadow[0], shadow[0])
+    for q in shadow {
+        low = v2(low.x.min(q.x), low.y.min(q.y))
+        high = v2(high.x.max(q.x), high.y.max(q.y))
+    }
+    let middle = low.plus(high).times(0.5)
+    let reach = SPECK
+    for q in shadow { reach = reach.max(q.minus(middle).len() + SPECK) }
+    let inside = false
+    for l in u.drawn {
+        if encloses(l, middle) { inside = !inside }
+        let a = l[l.len() - 1]
+        for b in l {
+            if segment_gap(middle, a, b) <= reach { return true }
+            a = b
+        }
+    }
+    inside
+}
+
+/// The patch without triangles that have no floor at the depth, such as those of a small rounding beside the drawing
+///
+/// The faces that are left go on without them. They have to reach under the whole drawing, which
+/// `DetailPatch.column` checks
+fn PartBelow.trimmed(mut u: PartBelow) -> DetailPatch fails { DetailError } {
+    loop {
+        let patch = u.patch()
+        patch.unfold(u.depth)
+        let floor = patch.floor(u.depth)
+        let kept: Vec<u64> = [t for t in 0..u.kept.len() if u.kept[t]]
+        let flaws: Vec<(u64, V3)> = []
+        for i in 0..kept.len() { if patch.floor_flaw(floor, i) is .Some(at) { flaws.push((kept[i], at)) } }
+        if flaws.is_empty() { return patch }
+        if flaws.len() == kept.len() { fail .TooDeep(flaws[0].1) }
+        for (t, _) in flaws {
+            u.kept[t] = false
+            u.gone[t] = true
+        }
+        u.ways = Map.new()
+        u.joined = Map.new()
+    }
+}
+
+/// The kept triangles as a patch whose ways go square to the surface, so that a floor below them has an even depth
+fn PartBelow.patch(mut u: PartBelow) -> DetailPatch {
+    let none = u.part.corners.len()
+    let id_of = Vec.filled(none, none)
+    let patch = DetailPatch { points: [], ways: [], corners: [], surface: .Free }
+    let face: Option<FaceNumber> = .None
+    for t in 0..u.kept.len() {
+        if !u.kept[t] { continue }
+        let own = u.part.faces.of[t]
+        if face is .Some(first) {
+            // more than one face makes a free surface
+            if first != own { patch.surface = .Free }
+        } else {
+            face = .Some(own)
+            patch.surface = u.part.faces.surfaces[own.index]
+        }
+        for h in (3 * t)..(3 * t + 3) {
+            // pieces of the patch that only share a point get one each
+            if id_of[h] == none {
+                for k in u.corners_around(h, .Kept) { id_of[k] = patch.points.len() }
+                patch.points.push(u.part.corner(h))
+                patch.ways.push(u.joined_way(h))
+            }
+            patch.corners.push(id_of[h])
+        }
+    }
+    patch
+}
+
+/// The way of the start of side `h`, where several faces can meet. The floors of two sides of a sharp edge meet
+/// farther in
+fn PartBelow.joined_way(mut u: PartBelow, h: u64) -> V3 {
+    if u.joined.lookup(h) is .Some(known) { return known }
+    let fit = PlaneFit.new()
+    let around = u.corners_around(h, .Passable)
+    for k in around {
+        let own = u.way_out(k)
+        // rounding would move the place where nearly equal planes meet far to one side
+        if fit.seen.any({ n => n.minus(own.unit()).len() < FLAT_EDGE }) { continue }
+        fit.add(own.unit(), own.len())
+    }
+    let way = if fit.seen.len() > 1 { fit.solve() } else { u.way_out(h) }
+    for k in around { u.joined.insert(k, way) }
+    way
+}
+
+/// Where the start of side `h` goes when the smooth face around it rises by 1 mm
+fn PartBelow.way_out(mut u: PartBelow, h: u64) -> V3 {
+    if u.ways.lookup(h) is .Some(known) { return known }
+    let s = u.part
+    let around = u.corners_around(h, .Smooth)
+    let fit = PlaneFit.new()
+    let main = ORIGIN
+    for k in around {
+        let normal = s.normal(k / 3)
+        if normal.len() > main.len() { main = normal }
+        fit.add(normal.unit(), 1.0)
+    }
+    // one way for all triangles around the point, as the order in which they come changes the last digits, and
+    // which of them is the largest
+    let way = on_level(fit.solve(), main.unit(), 1.0)
+    for k in around { u.ways.insert(k, way) }
+    way
+}
+
+/// The corners at the start of side `h` in all triangles around that point which hang together with the one of `h`, in
+/// their order
+fn PartBelow.corners_around(u: PartBelow, h: u64, by: FloorHold) -> Vec<u64> {
+    let s = u.part
+    let first = h
+    let k = h
+    loop {
+        if !u.holds_over(k, by) { first = k; break }
+        k = after(s.pair[k])
+        if k == h { break }
+    }
+    let around: Vec<u64> = []
+    k = first
+    loop {
+        around.push(k)
+        if !u.holds_over(before(k), by) { break }
+        k = s.pair[before(k)]
+        if k == first { break }
+    }
+    around
+}
+
+/// Refuses an inlay with more of the part on its surface than what the drawing lies on, such as a step or a cavity
+/// that is in the way
+fn PartBelow.check_inlay(u: PartBelow, inlay: Solid) fails { DetailError } {
+    let tree = u.part.tree(SPECK)
+    let (stack, found): (Vec<u64>, Vec<u64>) = ([], [])
+    let (strange, place, largest) = (0.0f64, ORIGIN, 0.0f64)
+    for t in 0..inlay.triangle_count() {
+        if inlay.faces.of[t].index >= u.part.face_count() { continue }
+        let middle = triangle_middle(inlay.triangle(t))
+        found.clear()
+        tree.collect(Bounds { low: middle, high: middle }.grown(10.0 * SPECK), mut stack, mut found)
+        if found.any({ k => u.kept[k] && point_gap2(middle, u.part.corner(3 * k), u.part.corner(3 * k + 1), u.part.corner(3 * k + 2)).sqrt() < 10.0 * SPECK }) { continue }
+        let size = inlay.normal(t).len() / 2.0
+        strange += size
+        if size > largest {
+            place = middle
+            largest = size
+        }
+    }
+    if strange > DETAIL_SPOT { fail .OffFace(place) }
+}
+
+/// The part of the space between two heights over the patch that a drawing covers, with straight sides
+fn DetailPatch.column(p: DetailPatch, drawing: Drawing, plane: Plane, low: f64, high: f64, tolerance: Tolerance) -> DetailTool fails { DetailError, ShapeError } {
+    let slab = p.swept(low, high)?
+    if slab.self_crossing() is .Some(at) { fail .TooDeep(at) }
+    let (from, to) = (std.f64.INFINITY, std.f64.NEG_INFINITY)
+    for q in slab.points {
+        let height = q.minus(plane.origin()).dot(plane.normal().vector())
+        from = from.min(height)
+        to = to.max(height)
+    }
+    let foot = Plane.new(plane.origin().plus(plane.normal().vector().times(from - 1.0)), plane.x(), plane.normal())?
+    let column = drawing.on(foot).extrude(to - from + 2.0, tolerance)?
+    let solid = try { intersect(slab, column)? } catch { ShapeError.Nothing => fail .OffFace(p.points[0]), _ => ? }
+    // the slab has a face on each side and one around it, which only shows where the floor ends before the drawing
+    let rim: [FaceNumber] = [FaceNumber { index: 2 }]
+    if solid.area_of_faces(rim) > DETAIL_SPOT { fail .TooDeep(solid.spot_on(rim) ?? p.points[0]) }
+    DetailTool { solid, lows: [START_FACE], highs: [END_FACE] }
+}
+
+/// How often thin triangles of a floor may swap sides with their neighbors
+const FLOOR_PASSES: u64 = 8
+
+/// Turns the long side of thin triangles that a floor at `depth` would fold
+///
+/// A corner that lies this close to the side across from it can move over it on the way down, as neighbors do
+/// not go quite the same way
+fn DetailPatch.unfold(mut p: DetailPatch, depth: f64) {
+    let floor = p.floor(depth)
+    for _ in 0..FLOOR_PASSES {
+        let sides: Map<(u64, u64), u64> = Map.new()
+        for h in 0..p.corners.len() { sides.insert((p.corners[h], p.corners[after(h)]), h) }
+        let moved = Vec.filled(p.corners.len() / 3, false)
+        let any = false
+        for t in 0..(p.corners.len() / 3) {
+            if moved[t] { continue }
+            let longest = 3 * t
+            let far: f64 = 0.0
+            for h in (3 * t)..(3 * t + 3) {
+                let along = p.points[p.corners[after(h)]].minus(p.points[p.corners[h]]).len()
+                if along > far {
+                    far = along
+                    longest = h
+                }
+            }
+            let (a, b, c) = (p.corners[longest], p.corners[after(longest)], p.corners[before(longest)])
+            let .Some(across) = sides.lookup((b, a)) else { continue }
+            let other = across / 3
+            if moved[other] { continue }
+            let d = p.corners[before(across)]
+            // the direction of a thin triangle says nothing, but the one beside it lies on the same face
+            let normal = space_normal(p.points, (b, a, d)).plus(space_normal(p.points, (a, b, c))).unit()
+            if space_normal(floor, (a, b, c)).dot(normal) > 0.0 { continue }
+            let fits = true
+            for swapped in [(a, d, c), (d, b, c)] {
+                if !(space_normal(floor, swapped).dot(normal) > 0.0 && space_normal(p.points, swapped).dot(normal) > 0.0) { fits = false }
+            }
+            if !fits { continue }
+            let (first, second) = ([a, d, c], [d, b, c])
+            for i in 0..3u64 {
+                p.corners[3 * t + i] = first[i]
+                p.corners[3 * other + i] = second[i]
+            }
+            moved[t] = true
+            moved[other] = true
+            any = true
+        }
+        if !any { return }
+    }
+}
+
+/// Twice the area of a triangle between numbered points, along its normal
+fn space_normal(points: [V3], t: (u64, u64, u64)) -> V3 { points[t.1].minus(points[t.0]).cross(points[t.2].minus(points[t.0])) }
+
+/// Where the points of the patch go at a depth
+fn DetailPatch.floor(p: DetailPatch, depth: f64) -> Vec<V3> { [p.points[i].minus(p.ways[i].times(depth)) for i in 0..p.points.len()] }
+
+/// How much the depth may differ from the one asked for, as a share. The facets of a smooth face stay below
+const DEPTH_SLACK: f64 = 0.04
+
+/// Where triangle `t` of the patch has no floor at the depth, or one that is turned over because the surface bends
+/// more tightly than the depth
+fn DetailPatch.floor_flaw(p: DetailPatch, floor: [V3], t: u64) -> Option<V3> {
+    let corners = (p.corners[3 * t], p.corners[3 * t + 1], p.corners[3 * t + 2])
+    let (height, normal) = height_and_normal(p.points[corners.0], p.points[corners.1], p.points[corners.2])
+    // the corners may be off by a speck, so a sliver has no direction
+    if height <= 50.0 * SPECK { return .None }
+    for i in [corners.0, corners.1, corners.2] { if (p.ways[i].dot(normal) - 1.0).abs() > DEPTH_SLACK { return .Some(p.points[i]) } }
+    if space_normal(floor, corners).dot(normal) <= 0.0 { .Some(p.points[corners.0]) } else { .None }
+}

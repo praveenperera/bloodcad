@@ -168,10 +168,28 @@ test "a bearing seat takes the hole that it is given" {
     assert blind.first.contains(v3(0.0, 0.0, 1.8)) && !blind.first.contains(v3(0.0, 0.0, 2.0)) && blind.first.contains(v3(9.4, 0.0, 2.3))
 }
 
+test "a tongue snaps into a window of its wall and holds it" {
+    let spec = SnapTongueSpec { length: 12.6, thickness: 1.4, width: 8.0, wall: 2.0, grip: 1.2, allowed_strain: 0.02, lead: 45.0 }
+    let s = snap_tongue(spec)?
+    // the underside of the hook is 1.5 x 8 mm, and the roof of the window 2 x 8.6 mm
+    assert joint_flaws(s.joint, 29.2)? == ""
+    // 1.5 x 1.4 x 1.5 / (12.6 x 12.6)
+    assert near(s.joint.strain ?? 0.0, 0.019841, 1e-6)
+    // the hook reaches 1.2 mm into the wall, 0.3 mm from a tongue that is 1.4 mm thick. 1.5 mm of slope come after 1 mm
+    let (b, w) = (s.tongue.bounds(), s.window.bounds())
+    assert near(b.low.y, -1.7, 1e-9) && near(b.high.y, 1.2, 1e-9) && near(b.high.z, 15.1, 1e-9) && near(b.low.z, -1.0, 1e-9) && near(b.high.x, 4.0, 1e-9)
+    assert near(s.tongue.volume(), 8.0 * (1.4 * 16.1 + 1.5 * 1.0 + 1.5 * 1.5 / 2.0), 1e-6)
+    // from 0.2 mm below the hook to 0.5 mm above it
+    assert near(w.low.z, 12.4, 1e-9) && near(w.high.z, 15.6, 1e-9) && near(w.high.x, 4.3, 1e-9) && w.low.y < 0.0 && w.high.y > 2.0
+    // the tip goes on straight from the hook, at a slope of 1.5 x 1.5 / 12.6
+    assert near(s.swing, 1.5 + 1.5 * 1.5 / 12.6 * 2.5, 0.05)
+}
+
 /// The spec of any joint
 @derive(Copy) enum JointAny {
     Pin(HingeSpec), InPlace(HingeSpec), Hook(SnapFitSpec), Ring(SnapRingSpec), Tail(DovetailSpec), Latch(LatchSpec), Ball(BallJointSpec),
     Bayonet(BayonetSpec), Insert(InsertSpec), Nut(NutSpec), Bearing(BearingSpec), Split(BearingSpec),
+    Tongue(SnapTongueSpec),
 }
 fn JointAny.made(j: JointAny) -> Joint fails { ShapeError, JointError } {
     match j {
@@ -187,6 +205,7 @@ fn JointAny.made(j: JointAny) -> Joint fails { ShapeError, JointError } {
         .Nut(s) => nut_pocket(s)?.joint
         .Bearing(s) => bearing_seat(s)?.joint
         .Split(s) => split_bearing_seat(s)?.joint
+        .Tongue(s) => snap_tongue(s)?.joint
     }
 }
 fn JointAny.refused(j: JointAny) -> str fails { ShapeError } {
@@ -210,6 +229,7 @@ test "joints that cannot be printed or put together are refused" {
     let lens = BayonetSpec { diameter: 24.0, grip: 1.2, height: 8.0 }
     let insert = InsertSpec { diameter: 4.6, length: 5.7, hole: 4.0, thread: 3.0 }
     let .Some(nut) = hex_nut(3.0) else { assert false; return }
+    let tongue = SnapTongueSpec { length: 13.0, thickness: 1.4, width: 8.0, wall: 2.0, grip: 1.2, allowed_strain: 0.02 }
     let cases: [(JointAny, str)] = [
         (.Pin(HingeSpec { clearance: 0.01, ..hinge }), "small clearance"),
         (.Pin(HingeSpec { clearance: std.f64.NAN, ..hinge }), "bad clearance"),
@@ -259,6 +279,15 @@ test "joints that cannot be printed or put together are refused" {
         (.Split(BearingSpec { clearance: 0.0, ..BEARING_608 }), "small clearance"),
         // a recess of 0.5 mm in a closed wall leaves 0.8 mm
         (.Split(BearingSpec { closed: true, wall: 1.2, ..BEARING_608 }), "small wall"),
+        (.Tongue(tongue), "made"),
+        // 1.5 x 1.4 x 1.5 / (12.5 x 12.5) is 0.0202
+        (.Tongue(SnapTongueSpec { length: 12.5, ..tongue }), "strain"),
+        (.Tongue(SnapTongueSpec { length: 4.0, ..tongue }), "small length"),
+        (.Tongue(SnapTongueSpec { grip: 0.2, ..tongue }), "no hold"),
+        (.Tongue(SnapTongueSpec { grip: 2.1, ..tongue }), "large grip"),
+        (.Tongue(SnapTongueSpec { thickness: 0.6, ..tongue }), "small thickness"),
+        (.Tongue(SnapTongueSpec { gap: 0.0, ..tongue }), "small gap"),
+        (.Tongue(SnapTongueSpec { lead: 70.0, ..tongue }), "large lead"),
     ]
     let wrong: Vec<str> = []
     for (spec, want) in cases {
