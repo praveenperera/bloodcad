@@ -3,7 +3,7 @@ namespace cad
 // surface detail is built as a tool that reaches a little into the part or out of it, and a Boolean
 // joins the two. Face numbers then prove that no piece of the tool hangs in the air or breaks through
 
-/// Why a detail cannot go on a surface
+/// Why a detail cannot go on a surface. Those with a place tell where on the part, in mm
 @derive(Copy, Eq, std.Show) pub enum DetailError {
     /// No surface within 0.1 mm of the place, or an edge between two faces
     NoFace
@@ -18,20 +18,20 @@ namespace cad
     /// A height or depth of 0.00002 mm or less, or one that is not a number
     BadDepth
     /// The drawing goes all the way around the part, or around the tip of a cone
-    OverlapsItself
-    /// The detail reaches the axis of the part, where all lines meet
-    TooDeep
+    OverlapsItself(V3)
+    /// The detail reaches the axis or the center of the part, where all lines meet
+    TooDeep(V3)
     /// A cut as deep as the wall that the caller named, or deeper
     ThroughWall
     /// Part of the drawing lies beyond the edge of the part, over a hole or under a step, or the cut comes
     /// out on the other side. In a coarse hole, also a height that stays below the facets
-    OffFace
+    OffFace(V3)
     /// The part has more material over the place, which the cut would hit
-    Blocked
+    Blocked(V3)
     /// The surface leans so much that the drawing would stretch more than allowed
-    TooSteep
+    TooSteep(V3)
     /// Two areas of the drawing that overlap, or come so close to each other that they meet when they bend
-    AreasMeet
+    AreasMeet(V3)
     /// A flat face, which a pattern cannot go around, or a texture around a cone, where it does not fit itself
     CannotClose
     /// A pitch that is not a length, or one that leaves fewer than 6 grooves around the part
@@ -72,7 +72,15 @@ fn DetailTool.of(parts: [Solid]) -> DetailTool fails { DetailError, ShapeError }
     }
     let solid = Solid.side_by_side(parts)?
     // areas of one call may still lie on top of each other, or one inside of another
-    if solid.is_tangled() || !solid.has_outside_out() { fail .AreasMeet }
+    if solid.is_tangled() || !solid.has_outside_out() {
+        // an area inside of another one crosses nothing, and is the smaller one
+        let (inner, least) = (parts[0].points[0], std.f64.INFINITY)
+        for p in parts {
+            if p.volume() < least { inner = p.points[0] }
+            least = least.min(p.volume())
+        }
+        fail .AreasMeet(solid.self_crossing() ?? inner)
+    }
     DetailTool { solid, lows, highs }
 }
 
@@ -83,6 +91,29 @@ fn Solid.area_of_faces(s: Solid, wanted: [FaceNumber]) -> f64 {
     let sum: f64 = 0.0
     for t in 0..s.triangle_count() { if is_wanted[s.faces.of[t].index] { sum += s.normal(t).len() / 2.0 } }
     sum
+}
+
+/// The middle of the largest triangle of some faces, for the place of a fault
+fn Solid.spot_on(s: Solid, wanted: [FaceNumber]) -> Option<V3> {
+    let is_wanted = Vec.filled(s.face_count(), false)
+    for f in wanted { is_wanted[f.index] = true }
+    let (best, largest): (Option<V3>, f64) = (.None, 0.0)
+    for t in 0..s.triangle_count() {
+        let size = s.normal(t).len()
+        if !is_wanted[s.faces.of[t].index] || size <= largest { continue }
+        largest = size
+        best = .Some(triangle_middle(s.triangle(t)))
+    }
+    best
+}
+
+fn triangle_middle(t: [V3; 3]) -> V3 { t[0].plus(t[1]).plus(t[2]).times(1.0 / 3.0) }
+
+/// Where some faces of the tool lie inside of the part, or outside of it. The middle of the faces if they do not
+fn DetailTool.spot(tool: DetailTool, faces: [FaceNumber], part: Solid, inside: bool) -> V3 {
+    let rest = if inside { try intersect(tool.solid, part) } else { try cut(tool.solid, part) }
+    let found: Option<V3> = match rest { .Ok(r) => r.spot_on(faces), .Err(_) => .None }
+    found ?? tool.solid.spot_on(faces) ?? tool.solid.points[0]
 }
 
 /// The numbers that faces of the second solid have in the result of a Boolean
@@ -99,9 +130,9 @@ const DETAIL_SPOT: f64 = 1e-6
 /// and its high ones whole, or a step hides them
 fn DetailTool.raise(tool: DetailTool, part: Solid) -> Solid fails { DetailError, ShapeError } {
     let all = union(part, tool.solid)?
-    if all.area_of_faces(faces_behind(tool.lows, part)) > DETAIL_SPOT { fail .OffFace }
+    if all.area_of_faces(faces_behind(tool.lows, part)) > DETAIL_SPOT { fail .OffFace(tool.spot(tool.lows, part, false)) }
     let top = tool.solid.area_of_faces(tool.highs)
-    if all.area_of_faces(faces_behind(tool.highs, part)) < top * (1.0 - 1e-6) - DETAIL_SPOT { fail .OffFace }
+    if all.area_of_faces(faces_behind(tool.highs, part)) < top * (1.0 - 1e-6) - DETAIL_SPOT { fail .OffFace(tool.spot(tool.highs, part, true)) }
     all
 }
 
@@ -110,22 +141,22 @@ fn DetailTool.raise(tool: DetailTool, part: Solid) -> Solid fails { DetailError,
 /// With `whole`, its low faces have to end up whole as the floor
 fn DetailTool.engrave(tool: DetailTool, part: Solid, whole: bool = true) -> Solid fails { DetailError, ShapeError } {
     let left = cut(part, tool.solid)?
-    if left.area_of_faces(faces_behind(tool.highs, part)) > DETAIL_SPOT { fail .Blocked }
+    if left.area_of_faces(faces_behind(tool.highs, part)) > DETAIL_SPOT { fail .Blocked(tool.spot(tool.highs, part, true)) }
     let floor = tool.solid.area_of_faces(tool.lows)
-    if whole && left.area_of_faces(faces_behind(tool.lows, part)) < floor * (1.0 - 1e-6) - DETAIL_SPOT { fail .OffFace }
+    if whole && left.area_of_faces(faces_behind(tool.lows, part)) < floor * (1.0 - 1e-6) - DETAIL_SPOT { fail .OffFace(tool.spot(tool.lows, part, false)) }
     left
 }
 
 /// What a part and the tool have in common. Faces of the part come first
 fn DetailTool.shared(tool: DetailTool, part: Solid) -> Solid fails { DetailError, ShapeError } {
-    try { intersect(part, tool.solid)? } catch { ShapeError.Nothing => fail .OffFace, _ => ? }
+    try { intersect(part, tool.solid)? } catch { ShapeError.Nothing => fail .OffFace(tool.spot(tool.highs, part, false)), _ => ? }
 }
 
 /// Whether the tool goes on behind a triangle of the shared solid
 ///
 /// It does behind a step or a cavity in its way. It does not where a face of the part is flush with its side
 fn DetailTool.goes_on(tool: DetailTool, t: [V3; 3]) -> bool {
-    let middle = t[0].plus(t[1]).plus(t[2]).times(1.0 / 3.0)
+    let middle = triangle_middle(t)
     let (_, normal) = height_and_normal(t[0], t[1], t[2])
     tool.solid.winding_at(middle.plus(normal.times(10.0 * SPECK))) > 0.5
 }

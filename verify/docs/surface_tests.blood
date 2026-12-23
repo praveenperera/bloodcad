@@ -75,3 +75,37 @@ test "a knob gets a grip and a texture that a nozzle can print" {
         assert waves.depth_shows
     }
 }
+
+test "a tube gets a slot and a boss" {
+    let tube = cad.cut(cad.cylinder(15.0, 40.0)?, cad.cylinder(12.0, 42.0, .{ at: cad.v3(0.0, 0.0, -1.0) })?)?
+    let front = tube.skin_at(cad.v3(0.0, -15.0, 20.0), cad.Z_AXIS)?
+    let slot = cad.Loop.rounded_rectangle(14.0, 5.0, 2.5)?.drawing()?
+    let vented = tube.pierced(slot.profiles(), front)?
+    let boss = tube.raised(cad.Loop.circle(4.0)?.drawing()?.profiles(), front, 2.0)?
+    // through 3 mm the slot gets a tenth narrower on average, and the boss wider by a fifteenth
+    assert ((tube.volume() - vented.volume()) / (2.7 * slot.area()) - 1.0).abs() < 0.01 && vented.shell_count() == 1
+    assert ((boss.volume() - tube.volume()) / (2.0 * 16.0 * std.f64.PI * 16.0 / 15.0) - 1.0).abs() < 0.01
+}
+
+test "a star goes on a ball" {
+    let ball = cad.sphere(20.0)?
+    let top = ball.skin_at(cad.v3(0.0, 0.0, 20.0), cad.Y_AXIS)?
+    let star = cad.Loop.polysides(9.0, 5, -2.5)?.drawing()?
+    let starred = ball.engraved(star.profiles(), top, 1.0)?
+    let share = (ball.volume() - starred.volume()) / star.area()
+    assert share > 0.9 && share < 0.96
+}
+
+test "a groove climbs around a rod" {
+    let rod = cad.cylinder(10.0, 30.0)?
+    let around = rod.skin_at(cad.v3(0.0, -10.0, 5.0), cad.Z_AXIS)?
+    let climb = cad.Path.start(cad.v2(0.0, 0.0))?
+    climb.line_to(cad.v2(120.0, 20.0))?
+    let way = climb.on_skin(around)?
+    let groove = cad.cut(rod, cad.sweep(cad.Profile.new(cad.Loop.circle(1.0)?)?, way)?)?
+    // the point 5 mm to the right of the place, 2 mm over the surface
+    let above = around.place(cad.v2(5.0, 0.0), 2.0)
+    // about half of a round rod of 121.7 mm
+    assert (way.length() - 121.655).abs() < 0.01 && ((rod.volume() - groove.volume()) / (121.655 * std.f64.PI / 2.0) - 0.96).abs() < 0.05
+    assert (above.x - 12.0 * std.f64.sin(0.5)).abs() < 1e-9
+}

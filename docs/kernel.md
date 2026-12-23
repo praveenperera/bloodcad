@@ -163,6 +163,14 @@ refused because they close up, come apart or have a short wall beside a cut
 corner. For 486 the drawing touches itself at one of the depths, so there was
 nothing to compare with.
 
+`stress skins` raises, engraves or cuts such a drawing on the wall of a tube, a funnel
+or a hollow ball, outside or inside and turned any way. It compares the volume with
+integrals along the outline, which share no code with the walls, and lets `check` read
+the file. In `stress skins all 1000 3000` none of 9,000 had a wrong volume or a bad
+file: 8,839 were right, and 135 seeds gave no drawing. The other 26 were refused with
+`AreasMeet`. In 24 of them two areas lie closer than 0.02 mm, or an outline has a notch
+with no angle at its tip. The other two are one frame of 0.1 mm that could have worked.
+
 ## Limits
 
 - **Curves are facets.** The default is within 0.01 mm. There are no exact

@@ -6,7 +6,7 @@ namespace cad
 /// A point or direction in space, in millimeters
 ///
 /// Vectors and transforms are plain numbers. The operation that takes one into a shape checks it
-@derive(Copy) pub struct V3 { pub x: f64, pub y: f64, pub z: f64 }
+@derive(Copy, Eq, std.Show) pub struct V3 { pub x: f64, pub y: f64, pub z: f64 }
 
 /// The point where the axes meet
 pub const ORIGIN: V3 = V3 { x: 0.0, y: 0.0, z: 0.0 }

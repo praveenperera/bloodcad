@@ -1,0 +1,162 @@
+namespace cad
+
+/// The surface of a ball with a drawing on it. Each point keeps its distance and its direction from the place
+///
+/// `out` leads from the center to the place, `right` and `up` are the axes of the drawing there. `side` is 1
+/// for a ball and -1 for a hollow
+@derive(Copy) struct BallShape { center: V3, out: V3, right: V3, up: V3, radius: f64, side: f64 }
+
+/// How far around a ball a drawing may reach from its place, in radians
+///
+/// A circle there is 1.25 times shorter than the one of the drawing, the `MOST_STRETCH` of a projection
+const BALL_REACH: f64 = 1.131
+
+fn BallShape.at(center: V3, radius: f64, hollow: bool, at: V3, up: Direction) -> BallShape fails { DetailError } {
+    let away = at.minus(center)
+    if !(away.len() > LEAST_SKIN_RADIUS) { fail .NoDirection }
+    let out = away.unit()
+    let level = up.v.minus(out.times(up.v.dot(out)))
+    if !(level.len() > 1e-6) { fail .NoDirection }
+    let side: f64 = if hollow { -1.0 } else { 1.0 }
+    let along = level.unit()
+    BallShape { center, out, right: along.cross(out).times(side), up: along, radius, side }
+}
+
+/// The direction from the center to a point of the drawing
+fn BallShape.direction(b: BallShape, p: V2) -> V3 {
+    let far = p.len()
+    if far < 1e-12 { return b.out }
+    let (s, c) = std.f64.sin_cos(far / b.radius)
+    b.out.times(c).plus(b.right.times(p.x).plus(b.up.times(p.y)).times(s / far))
+}
+
+/// The place in space of a point of the drawing at a height over the surface
+fn BallShape.over(b: BallShape, p: V2, height: f64) -> V3 { b.center.plus(b.direction(p).times(b.radius + b.side * height)) }
+
+fn BallShape.height_of(b: BallShape, p: V3) -> f64 { b.side * (p.minus(b.center).len() - b.radius) }
+
+/// How far a triangle lies from the surface at most, at its corners or at its place next to the center
+fn BallShape.sag(b: BallShape, t: [V3; 3]) -> f64 {
+    let off = (b.radius - point_gap2(b.center, t[0], t[1], t[2]).sqrt()).abs()
+    for p in t { off = off.max(b.height_of(p).abs()) }
+    off
+}
+
+/// Refuses a drawing that reaches too far around the ball
+fn BallShape.check_reach(b: BallShape, points: [V2]) fails { DetailError } {
+    let most = BALL_REACH * b.radius
+    for p in points { if !(p.len() <= most) { fail .TooSteep(b.over(p.times(most / p.len()), 0.0)) } }
+}
+
+/// Adds the points between `p` and `q` that the great circles between them need to follow the side
+///
+/// A straight line of the drawing that does not go through the place is no great circle
+fn BallShape.follow(b: BallShape, p: V2, q: V2, chord: f64, mut out: Vec<V2>) fails { DetailError } {
+    let normal = b.direction(p).cross(b.direction(q))
+    let off: f64 = 0.0
+    if normal.len() > 1e-12 {
+        for share in [0.25f64, 0.5, 0.75] { off = off.max(b.direction(curve_blend(p, q, share)).dot(normal.unit()).abs()) }
+    }
+    if off * b.radius > chord {
+        let middle = curve_blend(p, q, 0.5)
+        b.follow(p, middle, chord, mut out)?
+        out.push(middle)
+        if out.len() > MOST_DRAWN { fail .TooFine }
+        b.follow(middle, q, chord, mut out)?
+    }
+}
+
+/// A drawing as a cone from the center, between two planes square to the direction of the place
+///
+/// The planes lie at `from` and `to` from the center, `from` on the side of the material. A great circle is a
+/// straight line on both
+fn BallShape.cone_of(b: BallShape, drawing: Profile, from: f64, to: f64, tolerance: Tolerance) -> Solid fails { DetailError, ShapeError } {
+    let facets = drawing.facets(tolerance)
+    let flat = drawing.region_with(facets)?
+    let loops: Vec<Vec<V2>> = []
+    // the wall of each point's side
+    let walls: Vec<Vec<u64>> = []
+    let first: u64 = 0
+    for l in 0..flat.loops.len() {
+        let ring = flat.loops[l]
+        b.check_reach(ring)?
+        let seen: Vec<V2> = []
+        let wall: Vec<u64> = []
+        let i: u64 = 0
+        for e in 0..facets[l].len() {
+            for _ in 0..facets[l][e] {
+                seen.push(ring[i])
+                b.follow(ring[i], ring[(i + 1) % ring.len()], tolerance.chord, mut seen)?
+                while wall.len() < seen.len() { wall.push(first + e) }
+                i += 1
+            }
+        }
+        first += facets[l].len()
+        loops.push([b.on_plane(p) for p in seen])
+        walls.push(wall)
+    }
+    let drawn = Region.new(loops)?
+    let count = drawn.point_count()
+    let soup = Soup { points: [], corners: [] }
+    for far in [from, to] {
+        for l in drawn.loops { for p in l { soup.points.push(b.center.plus(b.out.plus(b.right.times(p.x)).plus(b.up.times(p.y)).times(far))) } }
+    }
+    let cap = drawn.triangles()
+    soup.begin(.Free)
+    for t in 0..(cap.len() / 3) { soup.triangle(cap[3 * t + 2], cap[3 * t + 1], cap[3 * t]) }
+    soup.begin(.Free)
+    for t in 0..(cap.len() / 3) { soup.triangle(count + cap[3 * t], count + cap[3 * t + 1], count + cap[3 * t + 2]) }
+    let start: u64 = 0
+    for l in 0..drawn.loops.len() {
+        let n = drawn.loops[l].len()
+        for i in 0..n {
+            if i == 0 || walls[l][i] != walls[l][i - 1] { soup.begin(.Free) }
+            let (p, q) = (start + i, start + (i + 1) % n)
+            soup.quad(p, q, count + q, count + p)
+        }
+        start += n
+    }
+    (move soup).to_solid()?
+}
+
+/// Where the direction of a point of the drawing meets the plane at the distance 1 from the center
+fn BallShape.on_plane(b: BallShape, p: V2) -> V2 {
+    let far = p.len()
+    if far < 1e-12 { p } else { p.times(std.f64.tan(far / b.radius) / far) }
+}
+
+/// The space between two balls around the same center, a little farther around the place than `reach`
+fn BallShape.shell(b: BallShape, inner: f64, outer: f64, reach: f64, tolerance: Tolerance) -> Solid fails { ShapeError } {
+    // the chords along both directions add up
+    let step = (2.0 * std.f64.acos((1.0 - tolerance.chord / 2.0 / outer).max(-1.0))).min(tolerance.step).min(0.15)
+    let end = reach + step + 0.02
+    let (s, c) = std.f64.sin_cos(end)
+    let edge = Path.start(v2(outer * c, -outer * s))?
+    edge.arc_through(v2(outer, 0.0), v2(outer * c, outer * s))?
+    edge.line_to(v2(inner * c, inner * s))?
+    edge.arc_through(v2(inner, 0.0), v2(inner * c, -inner * s))?
+    let patch = revolve(Profile.new((move edge).close()?)?, 2.0 * end * 180.0 / std.f64.PI, Tolerance { chord: tolerance.chord / 2.0, step })?
+    let start = b.out.times(c).minus(b.up.cross(b.out).times(s))
+    patch.moved(Affine.onto(Plane.new(b.center, Direction.new(start)?, Direction { v: b.up })?))?
+}
+
+/// One drawing as a solid between two heights over the surface
+fn BallShape.wrap(b: BallShape, drawing: Profile, low: f64, high: f64, tolerance: Tolerance) -> Solid fails { DetailError, ShapeError } {
+    let (foot, top) = (b.radius + b.side * low, b.radius + b.side * high)
+    let (inner, outer) = (foot.min(top), foot.max(top))
+    if !(inner > LEAST_SKIN_RADIUS) { fail .TooDeep(b.center.plus(b.out.times(b.radius))) }
+    // the planes stay clear of the shell, whose facets lie a little inside of the balls
+    let (near_plane, far_plane) = (0.9 * inner * std.f64.cos(BALL_REACH), 1.01 * outer)
+    let cone = b.cone_of(drawing, if b.side > 0.0 { near_plane } else { far_plane }, if b.side > 0.0 { far_plane } else { near_plane }, tolerance)?
+    let reach: f64 = 0.0
+    for p in drawing.region(tolerance)?.loops[0] { reach = reach.max(p.len() / b.radius) }
+    let shell = b.shell(inner, outer, reach, tolerance)?
+    let part = intersect(shell, cone)?
+    // the shell has its outer ball at the first wall and its inner one at the third
+    let (ball, hollow) = (FaceNumber.wall(0), FaceNumber.wall(2))
+    let order = if b.side > 0.0 { [hollow, ball] } else { [ball, hollow] }
+    let kept: Vec<FaceNumber> = [f for f in order]
+    for i in 2..cone.face_count() { kept.push(FaceNumber { index: i }.behind(shell)) }
+    let faces = part.faces.renumbered(kept)
+    Solid { faces, ..part }
+}
