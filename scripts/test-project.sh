@@ -42,6 +42,7 @@ for name in match test std build; do stops "Take another name" sh "$start" new "
 # from standard input, as the guide has it
 passes sh -c "sh -s -- new clip --skill < '$start'"
 tells "23 checks passed"
+for tool in check view measure; do [ -x "build/$tool" ] || fail "the start did not build $tool"; done
 cmp -s .claude/skills/bloodcad/SKILL.md "$root/skills/bloodcad/SKILL.md" || fail "no skill file"
 [ "$(cat bloodcad.pin)" = "$one" ] || fail "the pin is not the commit"
 stops "is there already" ./bloodcad.sh new clip

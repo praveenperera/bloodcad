@@ -17,7 +17,8 @@ curl -fsSL https://raw.githubusercontent.com/praveenperera/bloodcad/master/scrip
 ```
 
 This fetches BloodCAD at a fixed commit, installs the compiler, and writes `bitstand/` with a box with a lid as a first
-design, already built and checked. It takes about a minute. If clang or the linker is missing and `sudo` asks for a
+design, already built and checked. It also builds the programs that check, draw and measure parts, so from then on only your
+own design is left to build. All this takes about a minute. If clang or the linker is missing and `sudo` asks for a
 password, it stops and names the command that a person has to run once.
 
 From then on the folder has a `bloodcad.sh` of its own. Run it from there:

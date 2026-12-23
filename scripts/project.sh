@@ -88,8 +88,17 @@ new() {
   if [ -n "$skill" ]; then
     for folder in .agents .claude; do mkdir -p "$folder/skills/bloodcad"; cp bloodcad/skills/bloodcad/SKILL.md "$folder/skills/bloodcad/SKILL.md"; done
   fi
-  [ -z "$first" ] || say "building the first time, which takes about a minute"
+  # the programs that every design needs come now, so that later only the design itself is left to build
+  if [ -n "$first" ]; then
+    say "building the first time, which takes about a minute"
+    step checker checker
+  fi
   check "$name"
+  if [ -n "$first" ]; then
+    for tool in view measure; do step "$tool" build "$tool"; done
+    finish checker view measure >&2
+    [ -z "$failed" ] || exit 1
+  fi
   say
   say "$name/main.blood is a box with a lid. Turn it into your design, and look at the sizes with: ./bloodcad.sh check $name"
   say "Then, before a print: ./bloodcad.sh ready $name. The guide is bloodcad/docs/agents.md"
