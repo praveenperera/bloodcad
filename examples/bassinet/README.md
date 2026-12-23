@@ -1,41 +1,39 @@
 # Doll bassinet
 
 A basket with a rounded rim on two leg frames that plug into its floor, for a
-256 mm print bed.
+256 mm print bed. A full model through `kit`, as [docs/models.md](../../docs/models.md)
+describes: named sizes, a file for OrcaSlicer with two plates, checks and pictures.
 
 ```sh
 . scripts/env.sh && mkdir -p build
 blood build bassinet.main --release -o build/bassinet
-build/bassinet out/bassinet
-build/bassinet out/narrow --rim-width 160
+build/bassinet export --out out/bassinet
+build/bassinet export rim-width=160 fit=loose --out out/narrow
 ```
 
-| Option | Allowed | Default |
+Open `out/bassinet/bassinet.3mf`. The basket is on plate 1 and both frames are on
+plate 2.
+
+| Dimension | Allowed | Default |
 | --- | --- | ---: |
-| `--inside-length` | 160 to under 252.4 mm | 250.8 |
-| `--rim-width` | 148 to under 216 mm | 170 |
-| `--clearance` | 0.05 to 1 mm on each side of a tab | 0.25 |
-| `--chord` | 0.00002 to 10 mm between a curve and its facets | 0.01 |
+| `inside-length` | 160 to 252 mm | 250.8 |
+| `rim-width` | 148 to 215 mm | 170 |
+| `fit` | `press`, `snug`, `sliding`, `loose` | `sliding` |
 
-The program writes nothing unless both frames seat without overlap, the tabs
-have the requested clearance, and both plates fit the bed.
+What it shows beyond the starter:
 
-| File | Contents |
+| In `main.blood` | |
 | --- | --- |
-| `print/basket.stl`, `print/frames.stl` | The two plates |
-| `spare/frame.stl` | One frame |
-| `assembly.stl` | The finished stand, to look at |
-| `parts/*.stl`, `parts.json` | Each printed part by name, with its place on the plate and in the stand |
+| `place` | Each part is modeled the way it prints and then moved to its place in the stand. The left frame is the right one, turned |
+| `spot` and `plate` | The arms of each frame reach beside the feet of the other one, closer than the layout of `kit` can put them |
+| `clearance` with `pull` | The frames lean, so the gap around a tab is measured after pulling a frame halfway out along its legs |
+| `most_overhang` | The model says which overhangs it means to have, so a new one fails |
 
-The parts are `basket`, `frame-left`, and `frame-right`. Names, origins, and
-positions stay unchanged when a dimension changes, so a part can be replaced in place
-in a slicer project. `bassinet-170.json` and `bassinet-160.json` are the
-expected manifests for two rim widths, and the tests compare against them.
+`bassinet-170.json` and `bassinet-160.json` are the `parts.json` files expected for two
+rim widths. They hold a digest of every mesh, and the tests compare against them.
+`scripts/test-bassinet.sh` exports both sizes again after `scripts/test.sh` wrote
+them to `out/`, compares all files byte for byte and checks that the parts keep their
+places across sizes.
 
 The basket leaves 0.8 mm to each end of the bed and the frames 2.2 mm to the
 front and back, so a brim may not fit.
-
-After both sizes have been built in `out/bassinet-160` and `out/bassinet-170`,
-run `scripts/test-bassinet.sh` to repeat the exports. It compares all files
-byte for byte and checks that the print and assembly positions of each part
-stay the same across sizes. The program checks in `scripts/test.sh` include this test.

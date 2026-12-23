@@ -287,5 +287,6 @@ keep each mesh's origin at the same spot on the part.
 in `.print-files.json`. If any file has been modified since, or was written by
 another program, `save` refuses and leaves the folder untouched. If
 writing fails mid-way, it restores the previous files. Files dropped in a new version
-remain in the folder, and `save` lists them. When updating several folders at once, call
+remain in the folder, and `save` lists them. With `.Remove` as its last argument, it deletes those that nobody
+changed since, once the new ones are written. When updating several folders at once, call
 `check_save` on each one first.

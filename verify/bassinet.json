@@ -1,10 +1,10 @@
 {
   "source": "the same model in brepjs 20.32.3 with occt-wasm 5.28.0, 170 mm rim, exact solids",
-  "files": [
-    { "path": "parts/basket.stl", "solids": 1, "volume": 279099.75763807446, "box": [-127.2, -85, 0, 127.2, 85, 54] },
-    { "path": "parts/frame-left.stl", "solids": 1, "volume": 56464.575409001755, "box": [-96, -68.141125, 0, 96, 68.141125, 10] },
-    { "path": "parts/frame-right.stl", "solids": 1, "volume": 56464.575409001755, "box": [-96, -68.141125, 0, 96, 68.141125, 10] },
-    { "path": "print/frames.stl", "solids": 2, "volume": 112929.15081800351, "box": [-105, -125.790611, 0, 105, 125.790611, 10] },
-    { "path": "assembly.stl", "solids": 3, "volume": 392028.90845607797, "box": [-136.20367088, -96, 0, 136.20367088, 96, 150] }
+  "shapes": [
+    { "part": "basket", "solids": 1, "volume": 279099.75763807446, "box": [-127.2, -85, 0, 127.2, 85, 54] },
+    { "part": "frame-left", "solids": 1, "volume": 56464.575409001755, "box": [-96, -68.141125, 0, 96, 68.141125, 10] },
+    { "part": "frame-right", "solids": 1, "volume": 56464.575409001755, "box": [-96, -68.141125, 0, 96, 68.141125, 10] },
+    { "plate": 2, "solids": 2, "volume": 112929.15081800351, "box": [-105, -125.790611, 0, 105, 125.790611, 10] },
+    { "assembled": true, "solids": 3, "volume": 392028.90845607797, "box": [-136.20367088, -96, 0, 136.20367088, 96, 150] }
   ]
 }

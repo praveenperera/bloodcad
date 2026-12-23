@@ -1,0 +1,6 @@
+{
+  "format": "kit-printer",
+  "version": 1,
+  "name": "the clearance of the recorded brepjs model",
+  "fits_mm": { "sliding": 0.25 }
+}

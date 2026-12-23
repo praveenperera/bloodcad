@@ -174,12 +174,10 @@ curves cost time and can fail with `TooFine`. The values above make about four t
 
 ## Measure a part
 
-`check` prints the thinnest wall of each part and where it is. To measure an STL file, build the program in
-`examples/measure`:
+`check` prints the thinnest wall of each part and where it is. To measure an STL file:
 
 ```sh
-blood build measure.main --dev -o build/measure
-build/measure out/bitstand/parts/stand.stl --faces
+./bloodcad.sh measure bitstand/print/parts/stand.stl --faces
 ```
 
 ```
@@ -193,9 +191,12 @@ angles. Passing a second file adds the distance between both parts, or how much 
 `assembled/`, where parts sit in their assembled positions; in `parts/` they are oriented for printing.
 
 When a request has many numbers, verify them all in one run. `examples/facts` is a complete program that checks the
-part from `examples/bracket`:
+part from `examples/bracket`. In a clone of this repository, such as the folder `bloodcad` of your designs:
 
 ```sh
+cd bloodcad
+. scripts/env.sh
+mkdir -p build
 blood build bracket.main --dev -o build/bracket
 build/bracket                   # writes bracket.stl
 blood build facts.main --dev -o build/facts
@@ -209,13 +210,9 @@ ok   thickness of the plate: 5.000, asked for 5.000
 ok   room around a screw of 4 mm: 0.249, asked for 0.250
 ```
 
-Copy it for your own part and put the requested numbers into `measured`. The exit status is 1
-when any check fails:
-
-```sh
-cp -r examples/facts models/standfacts
-sed -i 's/facts/standfacts/g' models/standfacts/*.blood
-```
+For a design of your own, the shorter way is a test in its `main.blood`, with the same calls and the numbers of the request:
+[models.md](models.md#test). For a part that comes as a file, start a design and take `main.blood` of `examples/facts` for it.
+The exit status is 1 when any check fails.
 
 To parse a number from the command line too, use `std.num.parse_f64(text)?`. It fails with `std.Malformed`
 when the text is not a number. `examples/label` shows this.
@@ -257,7 +254,7 @@ In a test, `has_even_gap(made.solid("base")?, made.solid("lid")?, 0.2, 2.0)?` ch
 both from `assembled/`.
 
 To inspect a value while debugging, wrap it in `dbg(...)` (such as `let volume = dbg(part.volume())`) and run the test with
-`blood test bitstand --show-output`. There is no `print` function. A program writes text with
+`./bloodcad.sh test bitstand`. There is no `print` function. A program writes text with
 `std.sys.Stdio.eprintln("...")` and lists `std.sys.Stdio` after `needs`.
 
 A wall is measured where two faces are within 30 degrees of parallel. Where two faces meet directly, such as a wedge tip or the

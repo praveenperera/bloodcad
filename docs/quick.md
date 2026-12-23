@@ -4,7 +4,7 @@ A model is a program in Blood, a young language that is **not Rust**. Start from
 
 ## From nothing to a file
 
-In the repository, after `scripts/setup-blood.sh` has run once ([more](agents.md#set-up)):
+In your own folder, [two commands](agents.md#start) do all this. In a clone, after its [setup](agents.md#set-up):
 
 ```sh
 . scripts/env.sh                # in every new shell
@@ -23,7 +23,7 @@ print fine. Run one `blood` command at a time.
 
 ## A whole model
 
-Lengths are in mm, angles in degrees, and +z is up.
+Lengths are in mm, angles in degrees, +z is up.
 
 ```blood
 namespace sensorbox
@@ -114,10 +114,10 @@ font: its test calls `kit.make<Sizes>([])?`.
 
 ## Measure inside the model
 
-Do not write a second program that measures the file. A line like `let _ = dbg(body.bounds().size())` in `build` prints its
-value at each `check`. So do `body.volume()`, `body.contains(p)` and `cad.closest_points(a, b).distance`. For parts that fit,
-`design.clearance(base, lid, .Sliding)?` checks the gap, as in `models/starter`. Tests need a slow build of their own: run
-`blood test models/mypart` once, at the end.
+Write no second program to measure the file. A line like `let _ = dbg(body.bounds().size())` in `build` prints its
+value at each `check` of a `--dev` build only. So do `body.volume()`, `body.contains(p)` and `cad.closest_points(a, b).distance`. For parts that fit,
+`design.clearance(base, lid, .Sliding)?` checks the gap, as in `models/starter`. Run the tests once, at the
+end: `blood test models/mypart`.
 
 ## Traps
 

@@ -212,6 +212,19 @@ test "a folder is replaced whole, and only when this package wrote it" {
         assert std.sys.Fs.read_text("$folder/a.3mf")? == "a2" && std.sys.Fs.read_text("$folder/sub/b.3mf")? == "b1"
         assert !std.sys.Fs.exists("$folder/$STAGING")?
 
+        // a fresh start takes away what nobody changed, and only inside the folder
+        let fresh = "$base/fresh"
+        let _ = save(fresh, [text_file("a.3mf", "a1")?, text_file("sub/b.3mf", "b1")?, text_file("old.3mf", "old")?])?
+        std.sys.Fs.write("$fresh/old.3mf", std.bytes.of_str("tuned"))?
+        let cleared = save(fresh, [text_file("a.3mf", "a2")?], .Remove)?
+        assert cleared.written == ["a.3mf"] && cleared.removed == ["sub/b.3mf"] && cleared.leftover == ["old.3mf"]
+        assert !std.sys.Fs.exists("$fresh/sub/b.3mf")? && std.sys.Fs.read_text("$fresh/old.3mf")? == "tuned"
+        std.sys.Fs.write("$base/mine.3mf", std.bytes.of_str("b1"))?
+        let list = std.sys.Fs.read_text("$fresh/$RECORD")?.replace("old.3mf", "../mine.3mf").replace(hash(std.bytes.of_str("old")), hash(std.bytes.of_str("b1")))
+        std.sys.Fs.write("$fresh/$RECORD", std.bytes.of_str(list))?
+        assert kind(try save(fresh, [text_file("a.3mf", "a3")?], .Remove)) == .Some(.NotOurs)
+        assert std.sys.Fs.read_text("$base/mine.3mf")? == "b1" && std.sys.Fs.read_text("$fresh/a.3mf")? == "a2"
+
         // a slicer saved its project over the last file. Nothing may change, not even the first file
         std.sys.Fs.write("$folder/c.3mf", std.bytes.of_str("tuned"))?
         let third: Vec<File> = [text_file("a.3mf", "a3")?, text_file("c.3mf", "c3")?]

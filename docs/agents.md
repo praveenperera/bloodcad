@@ -1,46 +1,54 @@
 # Guide for agents
 
-**For a normal part, read [quick.md](quick.md) instead of this page.** It has a whole model, the traps and the calls. This
-page has the way of working, the limits of the printer and the meaning of each error.
+**For a normal part, [start a folder](#start) and then read [quick.md](quick.md) instead of the rest of this page.** It has a
+whole model, the traps and the calls. This page has the commands, the way of working, the limits of the printer and the
+meaning of each error.
 
 How to get from a description of a part to a checked file that OrcaSlicer opens.
-You need this repository, Linux x86-64 and a shell. No other knowledge of BloodCAD
-is assumed.
+You need Linux x86-64 and a shell. No other knowledge of BloodCAD is assumed.
 
-## Set up
+## Start
+
+Make a folder for your designs, outside of this repository, and start the first one:
 
 ```sh
-git clone https://github.com/praveenperera/bloodcad
-cd bloodcad
-sudo scripts/setup-ubuntu.sh    # compiler, linker and npm, for Ubuntu 24.04 or 26.04
-scripts/setup-blood.sh          # Blood 0.0.19
-. scripts/env.sh                # puts Blood on the PATH
-mkdir -p build
+mkdir my-parts
+cd my-parts
+curl -fsSL https://raw.githubusercontent.com/praveenperera/bloodcad/master/scripts/bloodcad.sh | sh -s -- new bitstand
 ```
 
-**Load `scripts/env.sh` in every new shell**, including when each command runs in its own shell:
-`. scripts/env.sh && blood check`. Without it, `blood` is not found.
+This fetches BloodCAD at a fixed commit, installs the compiler, and writes `bitstand/` with a box with a lid as a first
+design, already built and checked. It also builds the programs that check, draw and measure parts, so from then on only your
+own design is left to build. All this takes about a minute. If clang or the linker is missing and `sudo` asks for a
+password, it stops and names the command that a person has to run once.
+
+From then on the folder has a `bloodcad.sh` of its own. Run it from there:
+
+| Command | What it does |
+| --- | --- |
+| `./bloodcad.sh new NAME` | Starts another design beside the first. A name is one word of lowercase letters and digits. One that cannot work, such as `match` or `std`, is refused at once |
+| `./bloodcad.sh check NAME` | Builds it, checks all parts and prints their sizes. For while you work |
+| `./bloodcad.sh test NAME` | Runs its tests |
+| `./bloodcad.sh ready NAME` | **Everything before a print**: lint, tests, all checks, the files with their pictures, and OrcaSlicer |
+| `./bloodcad.sh view`, `./bloodcad.sh measure` | Draws a part, or prints its size and faces |
+| `./bloodcad.sh blood ...` | The compiler, to look something up |
+| `./bloodcad.sh update` | Moves BloodCAD to its newest commit. Nothing changes until you ask for it |
+
+You need no other command, and never copy or rename a file. All of them load the compiler themselves, pick the build that is
+faster for the job, and wait for each other, so two at the same time are fine. Commit everything except what the
+`.gitignore` names. `new NAME --skill` also adds a [skill file](../skills/bloodcad/SKILL.md), which tells agents that open
+the folder later about these commands.
 
 Blood is a young language, and it is not Rust. Read three pages before you write any:
-`blood guide language`, `blood guide effects`, and [the usual traps](blood.md).
-
-To keep your parts in your own folder, see [In your own workspace](#in-your-own-workspace).
+`./bloodcad.sh blood guide language`, `./bloodcad.sh blood guide effects`, and [the usual traps](blood.md).
 
 ## The smallest full program
 
-Start from a copy of the starter, which has the package file that you need:
-
-```sh
-cp -r models/starter models/bitstand
-sed -i 's/starter/bitstand/g' models/bitstand/*.blood
-rm models/bitstand/variants.json
-```
-
-Make a separate copy for every program. In a package, only the `main` named as the entry in
+Give every program a design of its own with `new`. In a package, only the `main` named as the entry in
 `package.blood` can run a model. A second one fails with a message that does not explain why, such as
 `unsupported generics` or `cannot provide layer`.
 
-Put this into `models/bitstand/main.blood`:
+Replace `bitstand/main.blood` with this:
 
 ```blood
 namespace bitstand
@@ -54,7 +62,7 @@ impl kit.Model for Sizes {
 
     fn sizes(mut d: kit.Dimensions) -> Sizes {
         Sizes {
-            bits: d.count("bits", .{ default: 5, min: 1, max: 12, about: "number of holes" }),
+            bits: d.count("bits", .{ default: 8, min: 1, max: 12, about: "number of holes" }),
             bit: d.length("bit", .{ default: 6.35, min: 2.0, max: 13.0, about: "across a drill bit" }),
             space: d.length("space", .{ default: 6.0, min: 1.2, max: 20.0, about: "material around each hole" }),
             height: d.length("height", .{ default: 25.0, min: 10.0, max: 100.0, about: "outside" }),
@@ -97,12 +105,10 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std
 - Dimension names can use dashes (such as `"wall-thickness"`), not underscores.
 - `about` is what the person reads in the output, so write your own.
 
-Build it, check it, and write the files with their pictures:
+Build and check it:
 
 ```sh
-blood build bitstand.main --dev -o build/bitstand
-build/bitstand check
-build/bitstand export bits=8 --out out/bitstand
+./bloodcad.sh check bitstand
 ```
 
 ```
@@ -112,12 +118,30 @@ bitstand
   10 checks passed
 ```
 
-Give the person `out/bitstand/bitstand.3mf` for OrcaSlicer. Changing a dimension needs no new
-build. Two `blood` commands in the same workspace cancel each other, so run one at a time, or give each its own cache with
-`--db FOLDER`. The first build takes about 11 seconds of CPU time and later ones about 2; the first `blood test` takes about 15. On
-a busy machine the first build has taken a minute, so give a command two minutes before treating it as stuck.
-If you change the program repeatedly and `check` takes more than a second or two, [build with
-`--release`](models.md#dev-or-release). That adds about a second to compile time, and `check` runs three to nine times faster.
+Other sizes need no change to the program: `./bloodcad.sh check bitstand bits=5`. When the numbers are right, make the files:
+
+```sh
+./bloodcad.sh ready bitstand
+```
+
+```
+ok   checks and files
+ok   lint
+ok   tests
+ok   parts
+ok   OrcaSlicer
+READY: open bitstand/print/bitstand.3mf in OrcaSlicer
+```
+
+Give the person `bitstand/print/bitstand.3mf` for OrcaSlicer. Only when `READY` stands at the end did everything pass, and
+nothing in `bitstand/print/` changes before that. Above it are the grams, layers and time of each plate, as in
+`74.5 g of PLA in 207 layers, 9 h 35 min at made-up slow speeds`. The person's printer is faster, so give them the grams
+and say that OrcaSlicer shows the time.
+
+`ready` takes about a minute the first time and less than half of that after a change. On a busy machine it has taken
+three, so give it five before treating it as stuck. With other sizes, as in `ready bitstand bits=5`, it is a trial and
+writes to `out/bitstand/` instead. For a design that comes in several sizes, `ready bitstand --file bitstand/sizes.json` writes a folder in
+`bitstand/print/` for each: [models.md](models.md#variants).
 
 ## Way of working
 
@@ -130,11 +154,11 @@ If you change the program repeatedly and `check` takes more than a second or two
    decide it, tell the person which side you chose and why.
 3. **Look up calls, do not guess them.** The first command lists every public call
    with a one-line summary; the second shows the fields and meaning of a name.
-   Both need a workspace without errors, so generate the list before you write:
+   Both need designs without errors, so generate the list before you write:
 
    ```sh
-   blood map --docs 'cad.*' | grep -E '^cad/|^  pub' > build/cad.txt
-   blood show cad.RoundOptions cad.Loop.polysides
+   ./bloodcad.sh blood map --docs 'cad.*' | grep -E '^bloodcad/cad/|^  pub' > build/cad.txt
+   ./bloodcad.sh blood show cad.RoundOptions cad.Loop.polysides
    ```
 
 4. **Build in small steps.** Get the main body through `check`, then add one feature
@@ -159,43 +183,46 @@ If you change the program repeatedly and `check` takes more than a second or two
    ```
 
    ```sh
-   blood test bitstand            # stops a test after 30 seconds. For a slow part, add --release --timeout 300
+   ./bloodcad.sh test bitstand
    ```
+
+   When a test fails, this runs it once more in a dev build, the only one in which `dbg` prints. `check` makes such a build
+   by itself when the design has a `dbg(...)`.
 
    [models.md](models.md#test) says how to test more sizes, and how to see the error behind `returned error unknown`.
 
    To compare an exported file with the request in numbers, copy `examples/facts`:
    [recipes.md](recipes.md#measure-a-part).
-6. **Look at the pictures.** `export` writes images of the finished object, each plate, and each
-   part with a cross-section, here into `out/bitstand/pictures/`. Check each requested feature:
+6. **Look at the pictures.** `ready` writes images of the finished object, each plate, and each
+   part with a cross-section, here into `bitstand/print/pictures/`. Check each requested feature:
    is it there, on the right side, the right way up, and open where it should be?
    The default cut goes through the middle and may run along a wall; if so, render one
    through the feature:
 
    ```sh
-   blood build view.main --release -o build/view
-   build/view out/bitstand/parts/stand.stl --cut z=10 -o out/stand.png
+   ./bloodcad.sh view bitstand/print/parts/stand.stl --cut z=10 -o out/stand.png
    ```
 
-7. **Try the ends of the ranges.** `build/bitstand check --ends` checks every dimension at its smallest and its largest
-   value, one at a time, in a single command. Do not run `check` for each of them, and do not write a `blood test` for it.
+7. **Try the ends of the ranges.** `./bloodcad.sh check bitstand --ends` checks every dimension at its smallest and its largest
+   value, one at a time, in a single command. Do not run `check` for each of them, and do not write a test for it.
    For each `FAIL`, repair the model, make the range smaller, or refuse the size with `kit.bad_combination`.
    Sizes that are extreme together need a [file with variants](models.md#the-ends-of-the-ranges).
-8. **Export**, and look at warnings. An overhang warning is a question: does that place
+8. **Answer the warnings** that `ready` prints. An overhang warning is a question: does that place
    print without supports, or can the part lie another way? See
    [the usual cases](recipes.md#is-this-overhang-fine). If a part needs supports, give it
    `supports: .Some(.Everywhere)`, and if it is tall on a small foot, `brim: .Some(.Width(5.0))`. The 3MF file then turns
    them on for that part, so the person has nothing to set:
-   [models.md](models.md#supports-and-a-brim).
-9. **Open the file in OrcaSlicer.** If you have Docker, this opens and slices it headlessly
-   in OrcaSlicer: `verify/orca/check.sh out/bitstand/bitstand.3mf`. Do not skip it because of the download. Only the
-   first run on a computer needs one, of about 500 MB, and an earlier project may have done it already. If
-   `docker images bloodcad-orca` lists an image, the check most likely starts at once.
-   A plate of four parts takes about 15 seconds.
-   Two lines of it need care:
+   [models.md](models.md#supports-and-a-brim). A project that they saved in OrcaSlicer before keeps its own settings, also after a
+   reload. Tell them to switch supports or the brim on there, or to open the new file as a new project.
+9. **Read what OrcaSlicer says.** `ready` opens and slices the file in the real one, in Docker and without a window. Its first
+   run on a computer downloads about 500 MB, so do not skip it because of that. Without Docker, `--no-slicer` leaves
+   this step out, and the files stay in `out/bitstand/`: tell the person that nobody has sliced them.
+   Three lines of it need care:
 
    - `FAIL … is left out by filament 1`: the slicer prints nothing where the part has material. The cause is
      nearly always a wall, rib or stroke that is too thin, or a sheet of a single layer. Supports do not help. Make it thicker.
+   - `note … has a sliver narrower than a line, which is not printed, in a single layer`: the tip of a sloped or round face that
+     ends between two layers. The layers above and below have it, so nobody will see it.
    - `note … needs supports (…), or has to lie another way`: every layer gets printed, but a part of it in the air.
      Turn the part with `print`, give the place a slope of 45 degrees, or ask for supports with
      `supports: .Some(.Everywhere)`. With supports in the file the note is gone, and another one says how
@@ -210,7 +237,7 @@ These issues cost the most tries:
   printer. The files in `parts/` are oriented for printing, while those in `assembled/` stay where you
   modeled them.
 - To draw a part from the side, use a plane. Sketch x and y follow the letters of its
-  name, but `.Xz` grows toward -y. `.Front` is not the front of the part: `blood show cad.PlaneName`.
+  name, but `.Xz` grows toward -y. `.Front` is not the front of the part: `./bloodcad.sh blood show cad.PlaneName`.
 
 ```blood
 /// A door wedge from the side, 30 mm wide around y = 0
@@ -274,8 +301,9 @@ with a star; the rest are up to you.
 | Bed * | Each part must fit. Multiple parts are distributed across plates automatically: [models.md](models.md#parts). `split` cuts an oversized part into pieces with pins or dovetails: [models.md](models.md#parts-larger-than-the-bed) |
 
 The gaps, hole allowance, and bed size are unmeasured defaults for the person's
-printer. Say so when a fit matters, and offer the calibration plate first. Its
-measurements go into a file for `--printer`: [printers.md](printers.md).
+printer. Say so when a fit matters, and offer the calibration plate first: `./bloodcad.sh calibrate`. Its
+measurements, and a bed of another size, go into a `printer.json` in your folder, which all commands then use:
+[printers.md](printers.md).
 
 ## Which document to open
 
@@ -301,7 +329,8 @@ measurements go into a file for `--printer`: [printers.md](printers.md).
 | Two or more colors in one part | [models.md](models.md#several-filaments), `models/nameplate/` with `lettering=inlaid` |
 | Hinges, also between the flat bars of a clamp, snap fits, slides, latches, ball joints, lids with threads, and pockets for nuts, inserts and bearings | [joints.md](joints.md) |
 | Examples of whole parts: plates, boxes, lids, vents, knobs, threads, snap fits, ribs, hinges, swept bars, lofts, rounded edges, channels | `models/ladder/`. Whole models with named sizes and checks: `models/starter/`, `models/nameplate/`, `models/channel/`, `models/crank/`, `models/handle/`, `models/vase/` |
-| Gears, racks and worms, mates that place parts, and movements in a test | [mechanisms.md](mechanisms.md), `examples/bassinet/` |
+| Gears, racks and worms, mates that place parts, and movements in a test | [mechanisms.md](mechanisms.md) |
+| Parts that lean, that nest on a plate closer than a layout finds, or that are used twice | `examples/bassinet/` |
 | Logos and parts from SVG, DXF, STL, OBJ or 3MF files | [README](../README.md#print) |
 | A model from a scan app or a 3D generator, as a GLB file | [inspect.md](inspect.md#models-from-scan-apps-and-3d-generators) |
 | Pictures: other sides, cuts, zoom, marks | [pictures.md](pictures.md) |
@@ -373,67 +402,66 @@ A refused step or a failed check writes no file. Do not work around it by droppi
 | `FAIL play ... and then it is free` | Nothing retains the part. Add a stop, or ask for `.Free` if it is meant to come out |
 | `FAIL bed` | Turn the part with `print`, make it smaller, or cut it with `split`. A bed of another size goes into the printer profile |
 | `WARN hollows` | A sealed cavity, often a cut that does not reach the outside. The message gives its size and place |
-| `the model needs this file, and it does not exist` | `folder` in `impl kit.Model` is relative to your working directory. Run the program from the repository root |
+| `the model needs this file, and it does not exist` | `folder` in `impl kit.Model` is relative to where the program runs, which is the folder of your designs. So it is `"bitstand"` there |
 | `propagate it with expr? (adding fails { cad.X } to the signature)` | Add `cad.X` after `fails` in both your function and `build` |
 | `this call needs kit.Builder` | Name your layer beside `std.tasks.PoolTasks`: `provide { std.tasks.PoolTasks, Build }` |
+| `source was superseded by a newer owner` | Two Blood commands used one cache at the same time, and the older one gave up. Nothing is wrong with your program: run it again. The commands of `bloodcad.sh` wait for each other instead. When you call `blood` yourself, run one at a time, or give each a cache of its own with `--db FOLDER` |
+| `its files have or had ..., and this version lists ...` | You renamed, removed or moved a part. An OrcaSlicer project that loads these files again would mix them up. If no project uses them yet, add `--fresh`. Otherwise keep the names and the order, and put new parts last |
+| `... changed while this ran` | Somebody saved the design, `printer.json` or the file of sizes during `ready`, so the tests and the files may come from different versions. Run it again |
+| `The plate has nothing to slice` from OrcaSlicer's own command line | An STL file around the origin with `--arrange 0`: [orcaslicer.md](orcaslicer.md#from-the-command-line) |
 | `returned error unknown (tag N)` in a test | A `?` in the test failed. [models.md](models.md#test) says how to see with what |
 | `rejected type_mismatch: build` | `build` must take `chosen: kit.Chosen, printer: kit.Printer`, and its `fails` clause can only include errors listed by `blood show kit.Builder` |
 
-`blood show cad.ShapeError` explains the rest. To find a fault that has a place, mark
-it: `build/view part.stl --point 10,0,5 --zoom 10,0,5,8 -o out/place.png`.
+`./bloodcad.sh blood show cad.ShapeError` explains the rest. To find a fault that has a place, mark
+it: `./bloodcad.sh view part.stl --point 10,0,5 --zoom 10,0,5,8 -o out/place.png`.
 
 ## Without `kit`
 
 A standalone program can use `cad` alone, as `examples/bracket/` and `examples/label/` do.
-Run `check` yourself in that case, since nothing else checks the output:
+Run `check` yourself in that case, since nothing else checks the output. In a clone of this repository, such as the folder
+`bloodcad` of your designs:
 
 ```sh
+cd bloodcad
+. scripts/env.sh                # finds the compiler, in this shell only
+mkdir -p build
 blood build check.main --release -o build/check
 blood build bracket.main --dev -o build/bracket
 build/bracket                   # writes bracket.stl
 build/check bracket.stl         # exit status 1 if the mesh is open or crosses itself
-build/view bracket.stl --overhangs -o out/bracket.png
+cd ..
+./bloodcad.sh view bloodcad/bracket.stl --overhangs -o out/bracket.png
 ```
 
 OrcaSlicer opens STL files as well.
 
-## In your own workspace
+## By hand
 
-Clone the repository into a folder of your workspace. Blood refuses a symbolic link there.
+What `new` writes is an ordinary Blood workspace, so you can also use the compiler in it, or add packages of your own:
+
+| | |
+| --- | --- |
+| `bitstand/` | Your design: `main.blood`, `package.blood`, and after `ready` the files in `print/` |
+| `bloodcad.pin` | The commit of BloodCAD that your designs are made for. Commit it: a fresh clone of your folder fetches the same one again |
+| `bloodcad/` | BloodCAD at that commit. Git ignores it, and `update` refuses to move it over changes of yours |
+| `workspace.blood`, `package.lock` | Your designs and the packages of BloodCAD, side by side |
+| `out/`, `build/` | Trials and programs. Delete them whenever you like, unless you saved an OrcaSlicer project in `out/` |
+
+An error in one design stops the builds of all others in the folder, and a package with no source files fails with
+`matched no files`. Finish a design, or take it out of `workspace.blood`, before you go on with the next one. After you
+delete a design, take its name out of that line too and run `./bloodcad.sh blood pkg lock`.
+
+## Set up
+
+Only for work in a clone of this repository, such as a change to BloodCAD itself, which starts with [design.md](design.md):
 
 ```sh
-mkdir my-parts
-cd my-parts
-git clone https://github.com/praveenperera/bloodcad
-cp -r bloodcad/models/starter mybox
-sed -i 's/starter/mybox/g; s|"../../|"../bloodcad/|' mybox/*.blood
-rm mybox/variants.json          # sizes of the starter. Write your own if you need variants
-echo 'Workspace { members: ["mybox", "bloodcad/cad", "bloodcad/check", "bloodcad/print", "bloodcad/kit", "bloodcad/view", "bloodcad/examples/measure"] }' > workspace.blood
-. bloodcad/scripts/env.sh
-blood pkg lock                  # once
-mkdir -p build
-blood build mybox.main --dev -o build/mybox
-build/mybox export --out out/mybox
+sudo bloodcad/scripts/setup-ubuntu.sh   # compiler, linker and npm, for Ubuntu 24.04 or 26.04
+bloodcad/scripts/setup-blood.sh         # Blood 0.0.19
+. bloodcad/scripts/env.sh               # puts Blood on the PATH, in this shell only
 ```
 
-Each additional part is a sibling package next to the first one. Add it to `workspace.blood` and lock again:
-
-```sh
-cp -r bloodcad/models/starter clip
-sed -i 's/starter/clip/g; s|"../../|"../bloodcad/|' clip/*.blood
-rm clip/variants.json
-sed -i 's/"mybox"/"mybox", "clip"/' workspace.blood
-blood pkg lock
-blood build clip.main --dev -o build/clip
-```
-
-`view.main`, `check.main` and `measure.main` build from this folder too, with the same commands as above. `blood lint mybox`
-checks only your own package. To copy `bloodcad/examples/facts` for your measurements, run the same `sed` command as for
-the starter, with `facts` in place of `starter`.
-
-An error in one package stops every other build in the workspace, and a package with no source files fails with
-`matched no files`. Finish a part, or remove it from
-`workspace.blood`, before building the next one.
+Without `env.sh`, `blood` is not found, so load it again in every new shell.
 
 ## Known limits
 

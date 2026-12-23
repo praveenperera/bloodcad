@@ -23,7 +23,7 @@ fn between(a: Level, b: Level, t: f64) -> Level {
 
 test "basket skins stay within the tolerance of the exact shape" {
     for size in [(250.8f64, 170.0f64), (200.0, 180.0), (160.0, 148.0)] {
-        let d = Dimensions.new(size.0, size.1, 0.25)?
+        let d = Dimensions { inside_length: size.0, rim_width: size.1, fit: .Sliding }
         for skin in 0u64..2 {
             let levels = if skin == 0 { outside_levels() } else { inside_levels() }
             let s = shell(d, levels, cad.Tolerance.new(0.01, 8.0)?)?

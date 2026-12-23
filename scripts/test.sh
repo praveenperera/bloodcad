@@ -26,15 +26,18 @@ pictures() { ./scripts/test-view.sh; }
 kit_starter() { ./scripts/test-kit.sh; }
 agents_guide() { ./scripts/test-guide.sh; }
 quick_guide() { ./scripts/test-quick.sh; }
+own_project() { ./scripts/test-project.sh; }
 # checks the files of one bassinet with code that does not use the library
 bassinet() {
-  ./build/bassinet "out/bassinet-$1" --rim-width "$1" && ./build/check parts "out/bassinet-$1" &&
+  ./build/bassinet export "rim-width=$1" --out "out/bassinet-$1" && ./build/check parts "out/bassinet-$1" &&
     cmp "out/bassinet-$1/parts.json" "examples/bassinet/bassinet-$1.json"
 }
 bassinet_revisions() { ./scripts/test-bassinet.sh; }
 bassinet_160() { bassinet 160; }
 bassinet_170() { bassinet 170; }
-bassinet_brepjs() { $node verify/bassinet.ts out/bassinet-170; }
+bassinet_brepjs() {
+  ./build/bassinet export --printer verify/bassinet-printer.json --out out/bassinet-brepjs && $node verify/bassinet.ts out/bassinet-brepjs
+}
 types() { verify/node_modules/.bin/tsc -p verify; }
 # the gears take brepjs longer than all other areas together
 cases_mechanisms() { $node verify/cases.ts out/cases --only mechanisms; }
@@ -58,7 +61,7 @@ case "${1:-all}" in
   *) echo "usage: scripts/test.sh [library|programs|ladder]" >&2; exit 2 ;;
 esac
 
-rm -rf out/test out/bassinet-160 out/bassinet-170
+rm -rf out/test out/bassinet-160 out/bassinet-170 out/bassinet-brepjs
 mkdir -p build out/test
 # runs checks one after another, and goes on after a failure
 run() {
@@ -71,7 +74,7 @@ all=
 expect() { all="$all $*"; }
 if [ "$library" ]; then expect compiler trait_names quick_page shown_types passed_errors clean_marks units markers joint_examples; fi
 if [ "$programs" ]; then
-  expect build_cases programs print_programs view_programs package_outside print_files pictures kit_starter agents_guide quick_guide
+  expect build_cases programs print_programs view_programs package_outside print_files pictures kit_starter agents_guide quick_guide own_project
   expect guide_examples bassinet_160 bassinet_170 bassinet_revisions bassinet_brepjs types cases_mechanisms cases_others ledger faults
 fi
 if [ "$ladder" ]; then expect ladder_program ladder_types ladder ladder_models; fi
@@ -85,7 +88,7 @@ if [ "$ladder" ]; then run ladder_program; fi
 if [ "$library" ]; then run units markers shown_types passed_errors clean_marks joint_examples & fi
 if [ "$programs" ]; then
   run bassinet_170 pictures bassinet_brepjs types kit_starter &
-  run bassinet_160 print_files cases_others &
+  run bassinet_160 print_files cases_others own_project &
   run cases_mechanisms quick_guide &
   run package_outside guide_examples ledger faults agents_guide &
 fi
