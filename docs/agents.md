@@ -309,6 +309,7 @@ A refused step or a failed check writes no file. Do not work around it by droppi
 | `FeatureError.ShortPiece` | Two corners of a path are too close. Make the piece between them longer than `least` |
 | `FeatureError.MeetsItself` | What follows the path runs into itself at `along` and `other`. Move these places apart, or make the outline smaller |
 | `FeatureError.NoRoom`, `FeatureError.UnevenWall` | The outline is too narrow for the wall there, or changes too fast. Make the wall thinner, the outline larger or the change longer, and round sharp corners of the path |
+| `FeatureError.CoilsTouch` | The coils of a spring are too close. Make it longer, or take fewer turns or thinner wire, until the pitch is `least` or more |
 | `FeatureError.BadEdge` | These edges cannot be worked on together. Do the inner edges first, use one radius per corner, and see [features.md](features.md#edges) |
 | `FreeformError.X` | A smooth surface folds, crosses itself or bends too tightly for its wall. The message names the place, and see [freeform.md](freeform.md#what-is-refused) |
 | `DetailError.X` | A text, grip or texture does not fit on its face. See [surface-detail.md](surface-detail.md#what-is-refused) |

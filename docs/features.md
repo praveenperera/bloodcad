@@ -156,6 +156,25 @@ outline with no room for its wall (`NoRoom`). An outline that twists or grows
 around a sharp corner cannot keep an even wall (`UnevenWall`). Round that corner of
 the path.
 
+## Springs
+
+- `compression_spring`, `extension_spring` and `torsion_spring` take the wire, the
+  coil from the middle of the wire to the middle of the wire, and the turns that
+  move. `solid()` gives the part, and `free_length`, `solid_length` and `pitch` its
+  sizes
+- `rise` of a compression spring is a `.Pitch` or a `.Length`. Its `ends` are
+  `.Open`, `.Closed`, or cut flat to stand on: `.OpenGround` and `.ClosedGround`.
+  A closed end adds one turn that is joined to the next one, because printed coils
+  that only touch would do so anyway
+- `gap` keeps the coils of the other two apart. An extension spring
+  hangs from a `SpringHook` at each end, or `.None`, and a torsion spring has a
+  straight leg there
+- Wire is `.Round` or `.Flat`. Flat wire prints better, since a round one has no
+  flat side to lie on
+
+Refused: coils that touch, with the pitch that works (`CoilsTouch`), and a coil or
+hook that is too narrow for its wire (`TightBend`).
+
 ## Screws
 
 - `threaded_rod` and `thread_cutter` make a screw and the tool that cuts its nut.
