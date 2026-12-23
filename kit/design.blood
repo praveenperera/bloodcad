@@ -1,7 +1,7 @@
 namespace kit
 
 /// How a part prints, where it goes, and what its checks allow
-pub struct PartOptions {
+@derive(std.Show) pub struct PartOptions {
     /// The plate that the part has to be on, counting from 1. Without one, parts go where there is room, and may
     /// turn on the bed when that saves a plate
     pub plate: Option<u64> = .None
@@ -29,6 +29,16 @@ pub struct PartOptions {
     /// How many points and edges may start in the air between steep sides. More than this fails. Without a limit, any
     /// one warns
     pub most_mid_air: Option<u64> = .None
+    /// The least width of a wall, rib or stroke in mm, seen from above. Less than this fails. Without a limit, anything not
+    /// clearly wider than the line of the printer warns, since a slicer may leave it out. A thin wall that you want needs its own width
+    /// here, and 0 allows everything
+    pub least_width: Option<f64> = .None
+    /// Where the slicer puts supports, which goes into the 3MF files: `.Everywhere`, `.FromBed` or `.Off`. Without it, the
+    /// settings of the slicer decide, and most have them off
+    pub supports: Option<print.Supports> = .None
+    /// The ring around the first layer that holds a tall part on the bed, which goes into the 3MF files: `.Auto`,
+    /// `.Width(5.0)` or `.Off`. Without it, the settings of the slicer decide
+    pub brim: Option<print.Brim> = .None
     /// Cuts a step around the first layer, which a printer squeezes wider than the rest
     pub relief: Relief = .No
     /// What it prints with, as `filament` gives it. Without one, OrcaSlicer takes slot 1. A part made with
@@ -82,6 +92,8 @@ struct Piece {
     least_contact: f64
     most_overhang: Option<f64>
     most_mid_air: Option<u64>
+    /// The supports and the brim that the files ask for
+    helpers: print.Helpers
 }
 
 /// The color of every triangle of `Piece.whole` and of `Piece.placed`, and none where nobody chose a filament
@@ -139,7 +151,7 @@ fails { Error, cad.ShapeError } { d.add(id, [Body.new(id, solid, options.filamen
 ///
 /// The bodies print as one object, and each lies where it belongs in the part. They may touch, and must not overlap, so cut
 /// an inlay out of the other body. The checks look at all of them together, and warn when one is too narrow to
-/// show its color. `PartOptions.bodies` counts separate pieces, and not these bodies
+/// print in its color. `PartOptions.bodies` counts separate pieces, and not these bodies
 pub fn Design.part_of_bodies(mut d: Design, id: str, bodies: [Body], options: PartOptions = PartOptions {}) -> PartName
 fails { Error, cad.ShapeError } { d.add(id, with_filaments(id, bodies, options.filament)?, options)? }
 
@@ -149,12 +161,13 @@ fn Design.add(mut d: Design, id: str, bodies: [Body], options: PartOptions) -> P
     let home: Home = if options.spot is .Some(at) { .At(options.plate ?? 1, at) } else if options.plate is .Some(number) { .On(number) } else { .Anywhere }
     if options.plate is .Some(number) && (number < 1 || number > print.MAX_PLATES) { fail problem(.BadModel, id, "it is on plate $number, and plates go from 1 to ${print.MAX_PLATES}") }
     if options.spot is .Some(at) && !(at.x.abs() <= cad.REACH && at.y.abs() <= cad.REACH) { fail problem(.BadModel, id, "its spot is out of reach") }
-    if options.bodies == 0 || !(options.least_contact >= 0.0) || options.most_overhang is .Some(most) && !(most >= 0.0) {
+    if options.bodies == 0 || !(options.least_contact >= 0.0) || options.most_overhang is .Some(most) && !(most >= 0.0) || options.least_width is .Some(least) && !(least >= 0.0) {
         fail problem(.BadModel, id, "it has a limit below zero, or no bodies")
     }
     let apart = d.printer.gap(options.body_gap)
     if options.body_gap == .Press || !(apart >= 0.0 && apart <= cad.REACH) { fail problem(.BadModel, id, "`body_gap` is 0 or more, and not `.Press`, since bodies that print together have to come apart") }
     if options.bed.is_some() && !leaves_all(options.print) { fail problem(.BadModel, id, "give `print` or `bed`, as each says which way the part prints") }
+    let helpers = print.Helpers.new(options.supports, options.brim) catch { print.Error { reason, .. } => fail problem(.BadModel, id, reason) }
     let slots = d.slots.with(id, bodies)?
     // joined before any turn, after which faces in one plane would only nearly be so
     let model = Joined.of(id, bodies)?
@@ -180,7 +193,7 @@ fn Design.add(mut d: Design, id: str, bodies: [Body], options: PartOptions) -> P
     if relief == .Some(0.0) { relief = .None }
     let on_bed = [b.moved(options.print)?.moved(drop)? for b in bodies]
     // before the relief, whose step is narrow on purpose
-    let widths: Vec<Check> = if bodies.len() > 1 { [b.check_width(id) for b in on_bed] } else { [] }
+    let widths = [b.check_width(id, bodies.len() == 1, options.least_width) for b in on_bed]
     let (lying, placed, colors) = (whole.clone(), model.solid.moved(options.place)?, model.colors.clone())
     if relief is .Some(by) {
         let tool = relief_tool(id, whole, layer, by)?
@@ -208,7 +221,7 @@ fn Design.add(mut d: Design, id: str, bodies: [Body], options: PartOptions) -> P
         id: id.clone(), bodies: on_bed, look: Look { whole: model.colors.clone(), placed: colors }, whole, relief, to_bed,
         lying, placed, assemble,
         home, pieces: options.bodies, body_gap: options.body_gap,
-        least_contact: options.least_contact, most_overhang: options.most_overhang, most_mid_air: options.most_mid_air,
+        least_contact: options.least_contact, most_overhang: options.most_overhang, most_mid_air: options.most_mid_air, helpers,
     })
     PartName { id: id.clone() }
 }

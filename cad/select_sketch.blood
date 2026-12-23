@@ -1,7 +1,7 @@
 namespace cad
 
 /// A corner of a sketch outline: the place where one curve ends and the next one starts
-@derive(Copy) pub struct SketchCorner { priv at: V2, priv turn: f64, priv index: u64 }
+@derive(Copy, std.Show) pub struct SketchCorner { priv at: V2, priv turn: f64, priv index: u64 }
 
 /// The place of the corner
 pub fn SketchCorner.at(c: SketchCorner) -> V2 { c.at }

@@ -14,7 +14,7 @@ pub fn linear_pattern(s: Solid, along: Direction, count: u64, spacing: f64) -> S
 }
 
 /// Rows and columns of copies. brepjs has this as `gridPattern` and `rectangularPattern`
-@derive(Copy) pub struct GridOptions {
+@derive(Copy, std.Show) pub struct GridOptions {
     pub x_count: u64
     /// Distance from one copy to the next, not the gap between them
     pub x_spacing: f64

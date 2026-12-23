@@ -23,7 +23,7 @@ mybox
   part base: 60 x 40 x 25 mm, 13632.0 mm3, plate 1, thinnest wall 2 mm at (27, -18, 1)
   part lid: 60 x 40 x 6 mm, 12717.4 mm3, plate 1, thinnest wall 2 mm at (-30, -20, 1)
   ok   clearance base, lid: 0.2 mm (must be 0.18 to 0.22), sliding
-  19 checks passed
+  21 checks passed
 wrote out/mybox/mybox.3mf
 ...
 ```
@@ -165,7 +165,7 @@ Solids come from the `cad` package, in millimeters and degrees:
 | `cad.join_all(solids)?`, `cad.cut_all(solid, tools)?` | Same over a list of solids at once, which is much faster than applying them one by one | `cad.FeatureError` |
 | `cad.chamfer(solid, edges, .Even(size))?`, `cad.fillet(solid, edges, radius)?` | Bevels or rounds edges, where `solid.edges_at([at])?` picks the edge passing through `at`. [features.md](features.md) has more | `cad.FeatureError` |
 | `solid.moved(cad.Affine.shift(cad.v3(x, y, z)))?` | Moves, turns or mirrors | `cad.ShapeError` |
-| `solid.bounds()` | The bounding box, with corners `low` and `high`, and `size()` | |
+| `solid.bounds()` | The bounding box as a `cad.Bounds`, with corners `low` and `high`, and `size()` | |
 
 A cylinder and a cone take an optional last argument `.{ at: cad.v3(x, y, z), axis: cad.X_AXIS, centered: true }`, where any
 of the three fields may be omitted. `at` is the center of the lower face, or of the whole shape when `centered` is true. The type of these
@@ -222,10 +222,24 @@ The user sees the error name. `kit` also resets each changed dimension to its de
 breaks the shape, and reports it:
 
 ```
-error: mybox: a step gave no shape: cad.FeatureError.TooLarge. It works with radius at its default, 3 mm
+error: mybox: a step gave no shape: cad.FeatureError.TooLarge. It works with radius at its default, 3 mm. The cause may still be another number of that step, such as its tolerance. `kit.step` around a call names the step
 ```
 
-When a custom message would help more, catch that error, name the step with `kit.no_shape`, and let all other errors
+Which dimension helps is only a hint. An error of `cad` does not know which call it came from, so name the steps that may fail. Write
+`try` before the call, and `?` after `kit.step`:
+
+```blood
+/// A box whose upright edges are round
+fn soft(width: f64, round: f64) -> cad.Solid fails { kit.Error, cad.ShapeError, cad.FeatureError } {
+    let box = cad.box(width, 40.0, 25.0)?
+    let upright = box.edges_at([cad.v3(0.0, 0.0, 12.5), cad.v3(width, 0.0, 12.5)])?
+    kit.step("the round corners", try cad.fillet(box, upright, round))?
+}
+```
+
+The message then begins with `the round corners: it gave no shape: cad.FeatureError.TooLarge`.
+
+When words of your own help more, catch that error, name the step with `kit.no_shape`, and let all other errors
 propagate with `_ => ?`. This layer from `models/nameplate/main.blood` does that:
 
 ```blood
@@ -352,22 +366,48 @@ twice, call `part` twice with the same solid, two ids, and a `place` for each. T
 | `most_overhang` | none | The maximum overhang in mm². When set, anything larger fails. Without it, anything over 1 mm² warns |
 | `bed` | none | The name of a flat face to place on the bed, such as `.Some(cad.feature("lid").end())`, instead of `print`. [inspect.md](inspect.md#names) explains how faces get names. Refused if part of the solid extends below it |
 | `most_mid_air` | none | How many places may start in mid-air. When set, more than this fails. Without it, any one warns |
+| `least_width` | none | The minimum width of walls, ribs and strokes in mm, seen from above. When set, anything narrower fails. Without it, anything under 0.5 mm warns, or 0.55 mm on the bed. For a wall of one line that you want, give its width, such as `.Some(0.4)`. `.Some(0.0)` allows everything |
+| `supports` | the slicer decides | `.Some(.Everywhere)` turns supports on for this part, `.Some(.FromBed)` lets them stand only on the bed, and `.Some(.Off)` turns them off. See [below](#supports-and-a-brim) |
+| `brim` | the slicer decides | `.Some(.Auto)` lets the slicer choose a brim for this part, `.Some(.Width(5.0))` asks for one of that width, from 0.5 to 100 mm, and `.Some(.Off)` for none |
 | `relief` | `.No` | `.ByPrinter` narrows the first layer by the printer's relief value. `.By(0.2)` sets a fixed amount |
 | `filament` | slot 1 | Which filament slot it prints with; see [Several filaments](#several-filaments) |
 
 `print` and `place` take a `cad.Affine` transform. Both start from the part as modeled, and neither
 affects the other. A mirrored part is a new solid: `solid.moved(cad.Affine.mirror(plane))`.
 
-Parts are distributed across as few plates as the layout finds, with 5 mm between them. They keep the order of the model,
+Parts are distributed across as few plates as the layout finds, with 5 mm between them, and 10 mm between two that ask for supports. They keep the order of the model,
 rotating by 90 degrees or trading places only when that saves a plate. The last part of a model therefore stays last in the files
 too, unless an earlier plate takes it and saves a plate. The layout is good, not always optimal, and
 treats every part as a bounding rectangle.
 `kit.Design.new(printer)` takes the printer passed to `build`, with its bed size. A different bed size goes in the
 [printer profile](printers.md).
 
+### Supports and a brim
+
+Most profiles of slicers print no supports. A part that needs them says so in the model, and the 3MF files tell OrcaSlicer, for this
+part only:
+
+```blood
+// a top of 60 x 40 mm on a stem, as it stands
+let table = cad.union(block(20.0, 20.0, 30.0, 0.0)?, block(60.0, 40.0, 4.0, 28.0)?)?
+let _ = design.part("table", table, .{ supports: .Some(.Everywhere) })?
+let _ = design.part("pole", block(8.0, 8.0, 80.0, 0.0)?, .{ brim: .Some(.Width(5.0)), place: cad.Affine.shift(cad.v3(60.0, 0.0, 0.0)) })?
+```
+
+- `supports` answers the `overhang` warning. With `.FromBed` the check still warns when more than 1 mm² hangs over the part itself,
+  since no support can stand there. A `most_overhang` keeps its limit either way.
+- `mid-air` still warns, because a slicer may leave out an edge or a point. Look at those places in the preview.
+- A `foot` warning means that the part is tall for what it stands on. `brim` answers it, and so does `print` with the part lying down.
+  Loose pins of a `split` part have an automatic brim already.
+- Say `.Off` only when the part must not have any, even if the person has supports or a brim on for everything else. An `overhang` or a `foot` still warns.
+- Without these options, no file mentions supports or a brim, and the settings of the slicer decide.
+- Where supports stand all around the foot, OrcaSlicer prints them in place of the brim.
+- A person who chose the support type "manual" in OrcaSlicer gets none, whatever the file says.
+  [orcaslicer.md](orcaslicer.md#supports-and-a-brim-from-the-file) says what was tested.
+
 ## Several filaments
 
-A filament is a slot in OrcaSlicer, with a human-readable name and color:
+A filament is a slot in OrcaSlicer, with a human-readable name and color. `cad.Color.hex` needs `cad.InspectError` in the `fails` of `build`:
 
 ```blood
 let white = kit.filament(1, "PLA white", cad.Color.hex("#F0F0F0")?)?
@@ -399,7 +439,7 @@ let _ = design.part_of_bodies("tile", [kit.Body.painted("tile", painted, [white,
 - A part or body without a filament prints with slot 1. `filament` in the options of `part_of_bodies` applies to
   bodies that have none, and is refused when all already have one
 - The checks inspect the part as a whole. In addition, `closed` and `crossing` inspect each body, `overlap` finds
-  material that two bodies share, and `body-width` finds strokes and marks that are too narrow for their color
+  material that two bodies share, and `body-width` looks at each body for strokes that are too narrow
 - The pictures show the colors. A part or body without a filament uses slot 1's color if another one defines it. OrcaSlicer needs the filaments configured in the same slots, as
   [printing.md](printing.md#several-filaments) explains
 
@@ -528,10 +568,10 @@ with 0 at the modeled position. Each `check` then reports two things:
 | `moves(part, [...])` | The part turns or slides evenly, by `ratio` degrees or mm per unit of the drive |
 | `follows(part, { value => ... })` | Any other path. The function returns the `cad.Affine` moving the part from its modeled position to its position at `value` |
 | `holds(part)` | Keeps the part fixed in place, such as a table under a base or screws. At least one part needs it |
-| `joins([a, b])` | Glue or screws rigidly join these parts, so they must move together. A `.Press` fit or negative `clearance` gap does this automatically |
+| `joins([a, b])` | Glue or screws rigidly join these parts, so they must move together. A `.Press` fit or negative `clearance` gap does this automatically. The list takes its parts, so pass `a.clone()` for one that you use again |
 | `touches(a, b)` | These two are modeled without a gap between them, or slip in a press fit. They may overlap by up to 0.05 mm, or as far as a press fit allows. `check` samples them every 0.4 mm of relative motion, or less often on paths longer than 288 mm, and reports the step size |
 | `stands("standing", cad.Y_AXIS)` | An orientation in which the object is used, given by its upward direction. Add one per orientation. Without any, it stands as modeled |
-| `skips_rest("reason")` | Skips `rest` and warns with the reason |
+| `skips_rest("reason")` | Skips `rest` and warns with the reason. It cannot fail, so it takes no `?` |
 
 Parts you do not name stay in place and sink like the others. `design.movement(id, drive, options)` accepts
 `.{ gap: 0.2 }` for the minimum gap all moving parts must keep, and `.{ climb: 0.1 }`.
@@ -595,6 +635,7 @@ design.play(lid, .Along(cad.X_AXIS), .Locked(0.5), without: [screw.clone()])?
   axis, with reach in degrees. `cad.Z_AXIS.reversed()` goes the opposite way
 - `with: [knob.clone()]` lists parts that move along with it, and `without` lists parts already removed. All other parts act as obstacles.
   A print-in-place part with multiple bodies moves by its bodies, using `hinge.body_at(...)` as in a movement
+- Only the position that you model is tested. For a part that turns, a test can try [a whole turn](mechanisms.md#how-far-a-part-can-go)
 - Other parts stay fixed, and nothing settles first. A part moves in a single straight line or circle: a part that
   must tilt or turn on its way out will not register as free
 - A press fit from `clearance` holds: neither part moves unless the other is in `with`
@@ -633,7 +674,7 @@ longer fit on the same plate, `export` asks for a new folder. `beam.pieces` and 
 | Joint | What it does |
 | --- | --- |
 | `.Flat` | Flat faces only, for gluing |
-| `.Pins(.{ diameter, depth, count, wall, fit, hole, fixed })` | Round pins across the cut, `count` at each interface where two pieces touch and `depth` into each piece. They are separate parts and print upright. With `fixed: true`, they are part of the piece behind the plane instead |
+| `.Pins(.{ diameter, depth, count, wall, fit, hole, fixed })` | Round pins across the cut, `count` at each interface where two pieces touch and `depth` into each piece. They are separate parts and print upright, with an automatic brim. With `fixed: true`, they are part of the piece behind the plane instead |
 | `.Dovetails(.{ slide, width, depth, count, wall, fit })` | Tails that lock the pieces together. The piece in front of the plane slides in along `slide`. The slots are closed at that end, stopping the piece in place |
 
 "In front of the plane" is the side its normal points toward. The program chooses joint locations automatically. Both joint types keep `wall`
@@ -658,14 +699,15 @@ are checked before that rounding.
 
 | Check | Measures | Limit | Otherwise |
 | --- | --- | --- | --- |
-| `closed` | Open edges and flat triangles, as in the file | 0 | fails |
-| `crossing` | Triangles that pass through each other or lie folded together, and walls without thickness | 0 | fails |
+| `closed` | Open edges and flat triangles, as in the file, and walls, gaps and edges too thin for it | 0 | fails |
+| `crossing` | Triangles that pass through each other or lie folded together. The text gives a place | 0 | fails |
 | `bodies` | Separate bodies in a part | `bodies` | fails |
 | `body-gap` | The smallest gap between two bodies of one part, in mm. Each pair that is too close has its own line | `body_gap` of the part, `.Sliding` | fails |
 | `first-layer` | What the spread of the first layer leaves of the gap between such bodies, in mm | at least 0.03 | **only warns** |
 | `bed` | How far the part sticks out of the printer's space, in mm | 0 | fails |
 | `contact` | Area on the bed in mm² | at least `least_contact` | fails |
-| `body-width` | The narrowest stroke of a body in a part of several, in mm, in cuts between its flat faces and along them. A pointed end does not count. OrcaSlicer leaves out thinner ones, and an empty groove stays, see [orcaslicer.md](orcaslicer.md#several-filaments) | 0.5, and 0.55 for a body on the bed | **only warns** |
+| `foot` | How firmly each separate body stands for its height: the width of the square foot that would hold as well against a push from the weakest side, in mm. A rule of thumb, and not a test in a print | 5 mm up to 25 mm high, 10 mm up to 50, 15 mm up to 132 and 20 mm up to 314. None with a `brim` | **only warns** |
+| `body-width` | The narrowest wall, rib or stroke of each body, in mm, seen from above in cuts between its flat faces, and near both ends where walls lean. Pointed ends and thin floors do not count. OrcaSlicer may leave out thinner ones without a message, see [orcaslicer.md](orcaslicer.md#several-filaments) | 0.5, and 0.55 for one that starts on the bed, or `least_width` | **only warns**, but fails below `least_width` |
 | `overlap` | Material that two parts share in the finished object, in mm³. Also that of two bodies of one part. For pressed parts, how deep they overlap, in mm | 0, or what the model says | fails |
 | `clearance` | A gap that you asked for, in mm. An overlap counts below zero | the gap ± `within` | fails |
 | `fill` | Material of a split part that none of its pieces and pins has, in mm³ | the gaps of its joints | fails |
@@ -673,10 +715,10 @@ are checked before that rounding.
 | `movement` | The smallest gap between parts of a [movement](#parts-that-move), in mm, to within 0.05. For parts that meet, how deep they go into each other | `gap`, or no contact | fails |
 | `rest` | How far a part has to climb in a movement after all have sunk onto each other, in mm | `climb`, 0.05 | fails |
 | `play` | How far a part [can go](#how-far-a-part-can-go) one way before another one stops it, in mm or degrees | the reach that you ask for | fails |
-| `plate-gap` | Gap between the closest parts on a plate, in mm | at least 1 | **only warns**, but fails if they touch |
+| `plate-gap` | Gap between the closest parts on a plate, in mm | at least 1, or 6 between two parts that ask for supports | **only warns**, but fails if they touch |
 | `hollows` | Sealed hollows in a part. The text gives the volume, size and place of the largest ones | 0 | **only warns** |
-| `overhang` | Area above the bed that faces down within 40 degrees of level, in mm². The text counts the places and describes the largest | 1 | **only warns**, but fails above `most_overhang` |
-| `mid-air` | Points and edges that start in the air between steep sides, also with a flat of up to 1 mm². They are no overhang, and a slicer may not mark them. The text gives the length, place and air below of the longest ones. Room below 0.2 mm is no air, or below the first layer of the printer when that is thinner | 0 | **only warns**, but fails above `most_mid_air` |
+| `overhang` | Area above the bed that faces down within 40 degrees of level, in mm². The text counts the places and describes the largest | 1. None with `supports` | **only warns**, but fails above `most_overhang` |
+| `mid-air` | Points and edges that start in the air between steep sides, also with a flat of up to 1 mm². They are no overhang, and a slicer may not mark them or may leave them without a support. The text gives the length, place and air below of the longest ones. Room below 0.2 mm is no air, or below the first layer of the printer when that is thinner | 0 | **only warns**, but fails above `most_mid_air` |
 
 `overlap` checks every pair of parts automatically. Contact is fine, and so is an overlap less than 0.001 mm
 deep. Parts that touch on several sides, such as a peg filling its hole, fail without a number because contact
@@ -833,6 +875,8 @@ Both take a second argument for a custom printer from `kit.Printer.parse(text)?`
   raises the limit. `--release` speeds up test execution but compiles longer (78 s instead of 16 s for one model), so it only
   pays off for long-running tests such as [motion](mechanisms.md#motion).
 - **A name shared with `cad`**, such as `chain`, fails with `ambiguous`. Pass the path instead: `blood test models/chain`.
+- **Values from a release build.** `dbg` prints nothing there, and a test cannot write with `std.sys.Stdio`. But an `assert` that
+  fails prints both sides, so `assert part.volume() == -1.0` shows the volume. Take it out again afterward.
 - **A helper calling `kit.make`** needs `kit.Error, kit.Problems` after `fails`.
 - **`returned error unknown (tag 2)`** means a `?` in the test failed, and Blood does not report which error. For a model,
   `dbg(kit.faults<Sizes>(values))` prints it. For your own function, write

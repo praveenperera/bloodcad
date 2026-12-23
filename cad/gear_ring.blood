@@ -1,7 +1,7 @@
 namespace cad
 
 /// What gives way if teeth of full height would press the tips of a ring on the feet of the gear inside
-@derive(Copy, Eq) pub enum GivesWay {
+@derive(Copy, Eq, std.Show) pub enum GivesWay {
     /// The teeth of the ring get shorter by the `GearMesh.tip_cut`
     RingTips
     /// All teeth keep their height, and the feet of the gear inside are hollowed by the `GearMesh.foot_relief`

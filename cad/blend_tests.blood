@@ -13,7 +13,7 @@ fn blend_ring(wall: f64, r: f64) -> f64 {
 /// surface that is further than `reach` from the other solid
 fn blend_keeps(made: Solid, p: Solid, q: Solid, reach: f64) -> bool fails { ShapeError } {
     let whole = union(p, q)?
-    if !sound(made) || made.is_tangled() || made.shell_count() != 1 || made.volume() < whole.volume() { return false }
+    if !sound(made) || made.self_crossing() is .Some(_) || made.shell_count() != 1 || made.volume() < whole.volume() { return false }
     let (a, b) = (made.bounds(), whole.bounds())
     if a.low.minus(b.low).len() > 1e-9 || a.high.minus(b.high).len() > 1e-9 { return false }
     let (own, other) = (p.bounds().grown(reach), q.bounds().grown(reach))
@@ -113,7 +113,7 @@ test "blends meet in an inner corner without steps" {
         let angle = blend(foot, wall, 3.0)?
         let post = cylinder(5.0, 10.0, .{ at: v3(0.0, 4.0, -1.0) })?
         let made = blend(angle, post, 3.0)?
-        assert sound(made) && !made.is_tangled() && made.shell_count() == 1
+        assert sound(made) && made.self_crossing() is .None && made.shell_count() == 1
         assert made.bounds().size().minus(v3(30.0, 20.0, 16.0)).len() < 1e-9
         // the ball touches foot, wall and post at once, so a place that it cannot reach is solid
         assert made.winding_at(v3(5.0, 5.5, 0.5)) > 0.5 && made.winding_at(v3(8.0, 3.0, 3.0)) < 0.5
@@ -137,7 +137,7 @@ test "a solid from a field blends with an exact one" {
         let ball = Implicit.sphere(7.0)?.moved(Affine.shift(v3(0.0, 0.0, 4.0)))?.to_solid(Sampling.cell(0.8)?)?
         let plate = box(30.0, 30.0, 4.0, .Center(v3(0.0, 0.0, -2.0)))?
         let made = blend(plate, ball, 2.0, .Some(0.4))?
-        assert sound(made) && !made.is_tangled() && made.shell_count() == 1
+        assert sound(made) && made.self_crossing() is .None && made.shell_count() == 1
         assert made.bounds().size().minus(v3(30.0, 30.0, 15.0)).len() < 0.03
         let exact = blend(plate, sphere(7.0, .{ at: v3(0.0, 0.0, 4.0) })?, 2.0, .Some(0.4))?
         assert (made.volume() / exact.volume() - 1.0).abs() < 0.002
@@ -152,7 +152,7 @@ test "a blend beside a leaning wall leaves no loose bits and keeps old cavities"
         let hollow = cut(union(foot, wall)?, box(1.0, 1.0, 1.0, .Center(v3(-8.0, -8.0, -2.0)))?)?
         let turn = Affine.turn_x(53.0).then(Affine.turn_z(34.0)).then(Affine.shift(v3(0.0, 1.0, 2.0)))
         let made = blend(hollow, cylinder(2.5, 24.0, .{ centered: true })?.moved(turn)?, 2.0, .Some(0.4))?
-        assert sound(made) && !made.is_tangled() && made.shell_count() == 2 && made.bodies().len() == 1
+        assert sound(made) && made.self_crossing() is .None && made.shell_count() == 2 && made.bodies().len() == 1
         assert made.winding_at(v3(-8.0, -8.0, -2.0)) < 0.5
     }
 }
@@ -169,7 +169,7 @@ test "a cavity that a blend fills takes along what is loose in it" {
         let p = union(union(part, ball)?, bead)?
         assert p.shell_count() == 6
         let made = blend(p, cylinder(3.0, 6.0, .{ at: v3(0.0, 0.0, -1.0) })?, 3.0, .Some(0.6))?
-        assert sound(made) && !made.is_tangled() && made.shell_count() == 3
+        assert sound(made) && made.self_crossing() is .None && made.shell_count() == 3
         for at in [v3(11.0, 0.0, -2.0), v3(11.45, 0.0, -2.0), v3(8.0, 0.0, -2.0), v3(-12.0, -7.0, -2.0)] {
             assert (made.winding_at(at) - 1.0).abs() < 1e-6
         }

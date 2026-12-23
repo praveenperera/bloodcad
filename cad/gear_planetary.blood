@@ -1,7 +1,7 @@
 namespace cad
 
 /// The teeth and shifts of a planetary train
-@derive(Copy) pub struct PlanetarySpec {
+@derive(Copy, std.Show) pub struct PlanetarySpec {
     pub module_size: f64 = 3.0
     /// How the module and the pressure angle are measured if the teeth lean
     pub plane: ToothPlane = .Normal
@@ -37,7 +37,7 @@ fn planetary_teeth_fit(sun_teeth: u64, planet_teeth: u64, planets: u64) fails { 
 }
 
 /// A planetary train that can be assembled
-pub struct PlanetaryLayout { priv spec: PlanetarySpec, priv center_distance: f64, priv working_angle: f64 }
+@derive(std.Show) pub struct PlanetaryLayout { priv spec: PlanetarySpec, priv center_distance: f64, priv working_angle: f64 }
 
 /// Finds where the planets sit
 pub fn planetary_layout(spec: PlanetarySpec = PlanetarySpec {}) -> PlanetaryLayout fails { GearError } {
@@ -90,7 +90,7 @@ pub fn PlanetaryLayout.ring_teeth(l: PlanetaryLayout) -> u64 { l.spec.sun_teeth 
 pub fn PlanetaryLayout.reduction(l: PlanetaryLayout) -> f64 { 1.0 + l.ring_teeth().to_f64() / l.spec.sun_teeth.to_f64() }
 
 /// Where one planet sits
-@derive(Copy) pub struct PlanetPlacement {
+@derive(Copy, std.Show) pub struct PlanetPlacement {
     /// The turn of the planet around its own axis
     pub degrees: f64
     /// The place of its axis
@@ -119,7 +119,7 @@ pub fn PlanetaryLayout.planet_placements(l: PlanetaryLayout) -> Vec<PlanetPlacem
 }
 
 /// A planetary train with its thickness, holes and load
-@derive(Copy) pub struct PlanetaryGearOptions {
+@derive(Copy, std.Show) pub struct PlanetaryGearOptions {
     pub train: PlanetarySpec = PlanetarySpec {}
     pub thickness: f64
     /// The extra depth of all roots in modules. Without a shift they lie one module and this much from the pitch circle
@@ -140,7 +140,7 @@ pub fn PlanetaryLayout.planet_placements(l: PlanetaryLayout) -> Vec<PlanetPlacem
 }
 
 /// The bending of a loaded tooth
-@derive(Copy) pub struct ToothStress {
+@derive(Copy, std.Show) pub struct ToothStress {
     /// The stress in megapascals at the root by Lewis, with the concentration. It takes the teeth as straight
     pub bending: f64
     /// How much the fillet at the root raises the stress
@@ -148,10 +148,10 @@ pub fn PlanetaryLayout.planet_placements(l: PlanetaryLayout) -> Vec<PlanetPlacem
 }
 
 /// One value for each gear of a planetary train
-@derive(Copy) pub struct TrainStress { pub sun: ToothStress, pub planet: ToothStress, pub ring: ToothStress }
+@derive(Copy, std.Show) pub struct TrainStress { pub sun: ToothStress, pub planet: ToothStress, pub ring: ToothStress }
 
 /// Something that a planetary train works with but may not work well with
-@derive(Copy) pub enum GearWarning {
+@derive(Copy, std.Show) pub enum GearWarning {
     /// Less than 1.2 teeth of sun and planet touch on average
     LowSunContact { ratio: f64 }
     /// Less than 1.2 teeth of planet and ring touch on average

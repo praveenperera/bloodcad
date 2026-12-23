@@ -6,11 +6,12 @@ namespace cad
 /// that strip is 0.001 mm wide, and no one misses it
 const PLACE: f64 = 0.01
 
-/// Whether the triangles of a file lie folded onto each other, and where
+/// Whether a wall, a gap or an edge is too thin for a file, and where
 ///
 /// Rounding to 32 bits can close a thin wall, gap or wedge, and slicers then lose it or fill the wrong side.
 /// `at` has the triangles with rounded corners, and `pair[h]` the other side of the edge from corner
-/// `h % 3` of triangle `h / 3` to its next corner. Only triangles of one connected surface are compared
+/// `h % 3` of triangle `h / 3` to its next corner. The triangles of one connected surface must not lie on each other, and
+/// those of two only where they belong to different bodies, which may touch
 ///
 /// A wedge below 0.1 degrees is close to itself over more than `PLACE`. It passes as long as its triangles
 /// reach into the thicker part, so there it depends on how the faces are cut into triangles
@@ -22,13 +23,19 @@ pub fn fold_in_file(at: [[V3; 3]], pair: [u64]) -> Option<V3> {
 /// A triangle with rounded corners. Nothing is known about it beyond the step between 32-bit numbers
 fn file_facet(at: [V3; 3]) -> Facet { facet_of(at, SPECK.max(grain(at))) }
 
+/// How far rounding can move the triangle across its plane, which is little for a flat wall at z = 10 even when x is large
+fn Facet.across(f: Facet) -> f64 { least_depth(steps_at(f.at), f.normal) }
+
+/// Whether rounding can turn the triangle over, so that its direction says nothing
+fn Facet.is_needle(f: Facet) -> bool { f.height <= 1.5 * f.deep }
+
 /// The search of `fold_in_file`
 ///
 /// Rounding can also turn a triangle lower than the limit any way, so what such a needle seems to
 /// do is a fold only if its surface lies on itself somewhere. A face that consists of nothing but needles
 /// is missed
 fn folded_at(facets: [Facet], pair: [u64]) -> Option<V3> {
-    let is_needle = [f.height <= 1.5 * f.deep for f in facets]
+    let is_needle = [f.is_needle() for f in facets]
     let (shell, count) = shells_of(pair)
     let has_turned: Vec<bool> = Vec.filled(count, false)
     for h in 0..pair.len() {
@@ -43,7 +50,7 @@ fn folded_at(facets: [Facet], pair: [u64]) -> Option<V3> {
     }
     let sides = Sides.of(facets)
     let found: Vec<u64> = []
-    let (flat, close): (Vec<Patch>, Vec<Patch>) = (Vec.filled(count, Patch.none()), Vec.filled(count, Patch.none()))
+    let (flat, close): (Vec<Places>, Vec<Places>) = ([Places.none() for _ in 0..count], [Places.none() for _ in 0..count])
     for t in 0..facets.len() {
         let own = shell[t]
         sides.collect_opposite(facets[t], mut found)
@@ -51,17 +58,73 @@ fn folded_at(facets: [Facet], pair: [u64]) -> Option<V3> {
             if u <= t || shell[u] != own || facets[t].normal.dot(facets[u].normal) > OPPOSITE { continue }
             let (a, b) = (facets[t], facets[u])
             let limit = a.deep.max(b.deep)
-            let .Some(patch) = a.patch_on(b, limit) else { continue }
-            close[own] = close[own].join(patch)
-            if !is_needle[t] && !is_needle[u] && are_folded(a.at, b.at, limit) { flat[own] = flat[own].join(patch) }
-            if flat[own].width() > PLACE || has_turned[own] && close[own].width() > PLACE { return .Some(patch.box.center()) }
+            let .Some(piece) = a.piece_on(b, limit) else { continue }
+            let middle = piece.box.center()
+            if !is_needle[t] && !is_needle[u] && are_folded(a.at, b.at, limit) && flat[own].add(piece.clone(), limit) > PLACE { return .Some(middle) }
+            if has_turned[own] && close[own].add(move piece, limit) > PLACE { return .Some(middle) }
+        }
+    }
+    lost_wall_between(facets, pair, shell, count, mut sides)
+}
+
+/// Two faces count as back to back when the product of their directions is not above this, at 8 degrees
+const OPPOSITE: f64 = -0.99
+
+/// A place where the wall between two surfaces of one body has no thickness, such as between a cavity and the outside
+///
+/// Two faces of it lie back to back there, closer than a file can tell, over more than `PLACE`. Faces of two bodies that
+/// touch look the same and are fine, so this asks which body each surface belongs to
+fn lost_wall(facets: [Facet], pair: [u64]) -> Option<V3> {
+    let (shell, count) = shells_of(pair)
+    if count == 1 { return .None }
+    lost_wall_between(facets, pair, shell, count, mut Sides.of(facets))
+}
+
+fn lost_wall_between(facets: [Facet], pair: [u64], shell: [u64], count: u64, mut sides: Sides) -> Option<V3> {
+    if count == 1 { return .None }
+    let volumes: Vec<f64> = Vec.filled(count, 0.0)
+    let from: Vec<Option<V3>> = Vec.filled(count, .None)
+    for t in 0..facets.len() {
+        let (a, b, c) = (facets[t].at[0], facets[t].at[1], facets[t].at[2])
+        let o = from[shell[t]] ?? a
+        from[shell[t]] = .Some(o)
+        volumes[shell[t]] += a.minus(o).dot(b.minus(o).cross(c.minus(o)))
+    }
+    let thin: Vec<Places> = [Places.none() for _ in 0..count]
+    let found: Vec<u64> = []
+    // hardly any part has such a place, so finding out what belongs together waits for the first one
+    let pieces: Option<Pieces> = .None
+    for t in 0..facets.len() {
+        // one side of such a wall is always a cavity
+        let own = shell[t]
+        if volumes[own] >= 0.0 { continue }
+        sides.collect_opposite(facets[t], mut found)
+        for u in found {
+            let other = shell[u]
+            if other == own || u < t && volumes[other] < 0.0 || facets[t].normal.dot(facets[u].normal) > OPPOSITE { continue }
+            // coarse steps along the wall say nothing about how thick it is
+            let limit = facets[t].across().max(facets[u].across())
+            let .Some(piece) = facets[t].piece_on(facets[u], limit) else { continue }
+            let known = match pieces.take() { .Some(p) => p, .None => Pieces.new(solid_of(facets, pair), shell, count) }
+            let (home, beside) = (known.home(own), known.home(other))
+            pieces = .Some(known)
+            let .Some(body) = home else { continue }
+            if beside != home { continue }
+            let middle = piece.box.center()
+            if thin[body].add(move piece, limit) > PLACE { return .Some(middle) }
         }
     }
     .None
 }
 
-/// Two faces count as back to back when the product of their directions is not above this, at 8 degrees
-const OPPOSITE: f64 = -0.99
+/// The triangles as a solid in which every one has points of its own
+fn solid_of(facets: [Facet], pair: [u64]) -> Solid {
+    let points: Vec<V3> = []
+    for f in facets { for p in f.at { points.push(p) } }
+    let corners: Vec<u64> = Vec.from_fn<u64>(pair.len()) { h => h }
+    let sides: Vec<u64> = pair.to_vec()
+    Solid.from_sides(points, corners, sides)
+}
 
 /// The triangles in six groups, by the axis that they face the most
 ///
@@ -118,6 +181,59 @@ fn Patch.join(a: Patch, b: Patch) -> Patch { Patch { widest: a.widest.max(b.wide
 /// divided by the length of all together tells these apart
 fn Patch.width(p: Patch) -> f64 { if p.area > 0.0 { p.widest.max(p.area / p.box.size().len()) } else { 0.0 } }
 
+/// A flat piece of a place, whose corners go around counterclockwise as seen from the tip of the normal
+struct FlatPiece { outline: Vec<V3>, normal: V3, box: Bounds }
+
+/// Whether two pieces lie beside each other or have a part in common
+///
+/// Their boxes do not tell, since those of narrow strips overlap once the part is turned
+fn FlatPiece.is_beside(a: FlatPiece, b: FlatPiece, near: f64) -> bool { a.box.grown(near).touches(b.box) && !a.has_beyond(b, near) && !b.has_beyond(a, near) }
+
+/// Whether all of the other piece lies beyond one side of this one
+fn FlatPiece.has_beyond(a: FlatPiece, b: FlatPiece, near: f64) -> bool {
+    for i in 0..a.outline.len() {
+        let from = a.outline[i]
+        let side = a.outline[(i + 1) % a.outline.len()].minus(from)
+        // rounding leaves such a side no direction
+        if side.len() <= near { continue }
+        let out = side.cross(a.normal).unit()
+        if b.outline.all({ p => p.minus(from).dot(out) > near }) { return true }
+    }
+    false
+}
+
+/// A place with all its pieces
+struct Place { all: Patch, pieces: Vec<FlatPiece> }
+
+/// Places that do not touch each other, since two narrow ones side by side do not make a wide one
+struct Places { groups: Vec<Place> }
+
+fn Places.none() -> Places { Places { groups: [] } }
+
+/// Adds a piece, and returns how wide the place is that it belongs to. Pieces within `near` are one place
+fn Places.add(mut p: Places, move piece: FlatPiece, near: f64) -> f64 {
+    let one = Place { all: Patch.of(piece.outline), pieces: [piece.clone()] }
+    let i: u64 = 0
+    while i < p.groups.len() {
+        if !p.groups[i].reaches(piece, near) { i += 1; continue }
+        p.groups.swap(i, p.groups.len() - 1)
+        let .Some(met) = p.groups.try_pop() else { break }
+        met.all = met.all.join(one.all)
+        for s in one.pieces { met.pieces.push(s.clone()) }
+        one = met
+    }
+    let width = one.all.width()
+    p.groups.push(one)
+    width
+}
+
+fn Place.reaches(p: Place, piece: FlatPiece, near: f64) -> bool {
+    if !p.all.box.grown(near).touches(piece.box) { return false }
+    // the next piece mostly lies beside one of the last
+    for back in 1..=p.pieces.len() { if p.pieces[p.pieces.len() - back].is_beside(piece, near) { return true } }
+    false
+}
+
 /// The part of `a` that lies straight over or under `b`
 fn Facet.part_over(a: Facet, b: Facet) -> Vec<V3> {
     let p = a.at.to_vec()
@@ -130,19 +246,27 @@ fn Facet.part_over(a: Facet, b: Facet) -> Vec<V3> {
 }
 
 /// Where the front of `a` is within `limit` of the front of `b`
-fn Facet.patch_on(a: Facet, b: Facet, limit: f64) -> Option<Patch> {
+fn Facet.piece_on(a: Facet, b: Facet, limit: f64) -> Option<FlatPiece> {
     let p = a.part_over(b)
     p = part_above(p, { x => limit - b.over(x) })
     p = part_above(p, { x => limit + b.over(x) })
     if p.len() < 3 { return .None }
+    let box = Bounds.of(p)
+    if box.size().len() == 0.0 { .None } else { .Some(FlatPiece { outline: p, normal: a.normal, box }) }
+}
+
+fn Facet.patch_on(a: Facet, b: Facet, limit: f64) -> Option<Patch> { if a.piece_on(b, limit) is .Some(s) { .Some(Patch.of(s.outline)) } else { .None } }
+
+/// The size of a flat, convex outline
+fn Patch.of(outline: [V3]) -> Patch {
     let doubled = v3(0.0, 0.0, 0.0)
     let long: f64 = 0.0
-    for i in 0..p.len() {
-        doubled = doubled.plus(p[i].minus(p[0]).cross(p[(i + 1) % p.len()].minus(p[0])))
-        for q in p { long = long.max(q.minus(p[i]).len()) }
+    for i in 0..outline.len() {
+        doubled = doubled.plus(outline[i].minus(outline[0]).cross(outline[(i + 1) % outline.len()].minus(outline[0])))
+        for q in outline { long = long.max(q.minus(outline[i]).len()) }
     }
     let area = 0.5 * doubled.len()
-    if long > 0.0 { .Some(Patch { widest: area / long, area, box: Bounds.of(p) }) } else { .None }
+    Patch { widest: if long > 0.0 { area / long } else { 0.0 }, area, box: Bounds.of(outline) }
 }
 
 /// The part of a flat, convex outline where a linear measure is not below zero

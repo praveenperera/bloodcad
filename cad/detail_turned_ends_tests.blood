@@ -26,14 +26,14 @@ test "a drawing goes over the far side of a tube but not into itself" {
     // 5 of the 6.28 mm around the tube
     let band = ring.raised([detail_block(2.0, 5.0)?], on, 0.3)?
     let wanted = turned_space(10.0, 2.0 / 11.0, -2.5, 2.5, 1.0, 1.3)
-    assert near(band.volume() - ring.volume(), wanted, 0.03 * wanted) && sound(band) && !band.is_tangled()
+    assert near(band.volume() - ring.volume(), wanted, 0.03 * wanted) && sound(band) && band.self_crossing() is .None
     let refused = try { ring.raised([detail_block(2.0, 6.3)?], on, 0.3)?; false } catch { DetailError.OverlapsItself(_) => true, _ => ? }
     assert refused
     let no_band = try { ring.gripped(on, .{ pitch: 2.0, depth: 0.2, length: 6.5 })?; false } catch { DetailError.BadBand => true, _ => ? }
     assert no_band
     // a band that leaves 0.13 mm free, less than its ends would take up
     let round = ring.gripped(on, .{ pattern: .Straight, pitch: 2.0, depth: 0.2, length: 6.15, low: .RunOut(0.5), high: .RunOut(0.5) })?
-    assert sound(round.solid) && !round.solid.is_tangled() && round.solid.volume() < ring.volume()
+    assert sound(round.solid) && round.solid.self_crossing() is .None && round.solid.volume() < ring.volume()
 }
 
 test "a wire on a sharp ellipse stays on it" {
@@ -84,7 +84,7 @@ test "a drawing and a grip go from a cylinder on to its smooth neighbor" {
     let on = bottle.skin_at(v3(12.0, 0.0, 12.0), Z_AXIS)?
     let raised = bottle.raised([detail_block(2.0, 8.0)?], on, 0.5)?
     // 16 mm2, less where the neighbor gets narrower, and a little more farther out
-    assert near(raised.volume() - bottle.volume(), 16.0 * 0.5 * (1.0 + 0.25 / 12.0), 0.15) && sound(raised) && !raised.is_tangled()
+    assert near(raised.volume() - bottle.volume(), 16.0 * 0.5 * (1.0 + 0.25 / 12.0), 0.15) && sound(raised) && raised.self_crossing() is .None
     assert raised.surface(END_FACE.behind(bottle)) is .Some(.Free)
     // the same place from the other side of the edge gives the same letters
     let from_below = bottle.skin_at(on.place(v2(0.0, -3.0)), Z_AXIS)?
@@ -99,7 +99,7 @@ test "a drawing and a grip go from a cylinder on to its smooth neighbor" {
     // within the neck nothing changes
     let short = bottle.raised([detail_block(2.0, 3.0)?], on, 0.5)?
     assert short.surface(END_FACE.behind(bottle)) is .Some(.Cylinder { radius, .. }) && near(radius, 12.5, 1e-9)
-    // a texture needs the cylinder alone, and an open end goes straight out of the part
+    // an open end goes straight out of the part
     assert bottle.gripped(on, .{ pattern: .Straight, length: 17.0, depth: 0.6, low: .RunOut(1.0), high: .Open })?.solid.volume() < bottle.volume()
 }
 
@@ -111,6 +111,6 @@ test "a grip goes from a ball on to a cylinder" {
     let pill = revolve(Profile.new((move side).close()?)?)?
     let on = pill.skin_at(v3(0.0, -8.0 * sin_cos_degrees(75.0).0, 20.0 + 8.0 * sin_cos_degrees(75.0).1), Z_AXIS)?
     let grip = pill.gripped(on, .{ pattern: .Straight, length: 9.0, depth: 0.5 })?
-    assert sound(grip.solid) && !grip.solid.is_tangled() && grip.solid.bounds().high.z == pill.bounds().high.z
+    assert sound(grip.solid) && grip.solid.self_crossing() is .None && grip.solid.bounds().high.z == pill.bounds().high.z
     assert near(grip.widest_pitch / grip.pitch, 1.0 / sin_cos_degrees(75.0).0, 1e-3)
 }

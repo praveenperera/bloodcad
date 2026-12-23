@@ -16,6 +16,9 @@ fn Facets.new(points: [V3], corners: [u64]) -> Facets {
     Facets { triangles, nodes, moments: [] }
 }
 
+/// The same with a tree that is there already, over all triangles of a solid
+fn Solid.facets_over(s: Solid, tree: BoxTree) -> Facets { Facets { triangles: [s.triangle(t) for t in tree.order], nodes: tree.nodes.clone(), moments: [] } }
+
 fn Solid.facets(s: Solid) -> Facets { Facets.new(s.points, s.corners) }
 
 fn Bounds.from_place2(b: Bounds, p: V3) -> f64 {

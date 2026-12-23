@@ -1,7 +1,7 @@
 namespace cad
 
 /// A profile placed in space for a loft. The sketch plane is the x-y plane before `place`
-pub struct Section { pub profile: Profile, pub place: Affine }
+@derive(std.Show) pub struct Section { pub profile: Profile, pub place: Affine }
 
 /// The profile, level, at height `z`
 pub fn Section.at_height(move profile: Profile, z: f64) -> Section {
@@ -164,7 +164,7 @@ pub fn loft(sections: [Section], tolerance: Tolerance = Tolerance.standard()) ->
     if !forward { flip_corners(mut soup.corners) }
     let s = (move soup).to_solid()?
     // sections that turn too far against each other pull the walls through each other
-    if !is_prism && s.is_tangled() { fail .Tangled }
+    if !is_prism && s.self_crossing() is .Some(_) { fail .Tangled }
     s
 }
 

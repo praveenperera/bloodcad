@@ -1,7 +1,7 @@
 namespace cad
 
 /// A box along the axes
-@derive(Copy) pub struct Bounds {
+@derive(Copy, std.Show) pub struct Bounds {
     /// The corner with the lowest coordinates
     pub low: V3
     /// The corner with the highest coordinates

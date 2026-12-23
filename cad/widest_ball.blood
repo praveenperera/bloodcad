@@ -1,7 +1,7 @@
 namespace cad
 
 /// A ball inside of a solid
-@derive(Copy) pub struct InnerBall { pub center: V3, pub radius: f64 }
+@derive(Copy, std.Show) pub struct InnerBall { pub center: V3, pub radius: f64 }
 
 /// How exact the radius of the widest ball is, in mm
 const BALL_STEP: f64 = 1e-7

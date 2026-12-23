@@ -13,7 +13,7 @@ fn Solid.proven(move s: Solid) -> Solid fails { FeatureError } {
 /// It must also stay free of folds in a file, and there must be no material in front of any triangle
 /// and exactly one layer behind it
 fn Solid.is_sound(s: Solid) -> bool {
-    if s.is_tangled() || s.folds_in_file() { return false }
+    if s.self_crossing() is .Some(_) || s.folds_in_file() { return false }
     let n = s.triangle_count()
     let tree = BoxTree.new([Bounds.of(s.triangle(t)) for t in 0..n])
     let normals = [s.normal(t).unit() for t in 0..n]

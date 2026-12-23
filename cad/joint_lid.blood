@@ -1,7 +1,7 @@
 namespace cad
 
 /// A lid that screws onto a neck
-@derive(Copy) pub struct ScrewLidSpec {
+@derive(Copy, std.Show) pub struct ScrewLidSpec {
     /// Diameter of the neck across the crests of its thread
     pub diameter: f64
     /// How far the thread goes up in one turn, up to half the diameter

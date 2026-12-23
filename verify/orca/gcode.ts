@@ -62,6 +62,22 @@ function withHeights(lines: Map<number, Line[]>, usual: number): Layer[] {
   }).reverse();
 }
 
+/** The length of filament in lines of these features that end in each of some rectangles on the bed, in mm */
+export function filamentIn(gcode: string, feature: RegExp, places: { low: Point; high: Point }[]): number[] {
+  const found = places.map(() => 0);
+  let [x, y, e, type] = [0, 0, 0, ""];
+  for (const line of gcode.split("\n")) {
+    if (line.startsWith(";TYPE:")) type = line.slice(6);
+    const word = (letter: string) => { const at = new RegExp(` ${letter}(-?[\\d.]+)`).exec(line); return at ? +at[1] : undefined; };
+    if (line.startsWith("G92")) e = word("E") ?? e;
+    if (!/^G[0-3] /.test(line)) continue;
+    const [toX, toY, toE] = [word("X") ?? x, word("Y") ?? y, word("E") ?? e];
+    if (toE > e && feature.test(type)) places.forEach(({ low, high }, i) => { if (toX > low[0] && toX < high[0] && toY > low[1] && toY < high[1]) found[i] += toE - e; });
+    [x, y, e] = [toX, toY, toE];
+  }
+  return found;
+}
+
 /** Size of a cell of the grid that a layer is drawn into, in mm */
 const CELL = 0.05;
 /** A face this close to the middle of a layer counts for the slicer or not, by rounding, in mm */

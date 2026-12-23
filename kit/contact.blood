@@ -49,30 +49,33 @@ fn shared(kind: CheckKind, move names: Vec<str>, m: Meeting, place: str) -> Chec
 fn check_plate(parts: [Laid], solids: [cad.Solid], mut checks: Vec<Check>) fails { cad.ShapeError } {
     if parts.len() < 2 { return }
     let boxes = [s.bounds() for s in solids]
-    let least = std.f64.INFINITY
-    let closest: Vec<str> = []
+    // the two with the least room to spare. Two parts that touch are told at once, and the search goes on for more of them
+    let closest: Option<(f64, f64, Vec<str>)> = .None
+    let is_touching = false
     for i in 0..parts.len() { for j in (i + 1)..parts.len() {
-        if box_gap(boxes[i], boxes[j]) >= least { continue }
+        // the supports of two parts must not run into each other
+        let needed = if parts[i].piece.helpers.asks_supports() && parts[j].piece.helpers.asks_supports() { LEAST_SUPPORTED_GAP } else { LEAST_PLATE_GAP }
+        let near = box_gap(boxes[i], boxes[j])
+        if is_touching && near >= 0.0 || closest is .Some(c) && near - needed >= c.0 - c.1 { continue }
         let names: Vec<str> = [parts[i].piece.id.clone(), parts[j].piece.id.clone()]
         match meeting(solids[i], solids[j])? {
             .Apart(gap) => {
-                if gap < least {
-                    least = gap
-                    closest = names
-                }
+                let is_closer = if closest is .Some(c) { gap - needed < c.0 - c.1 } else { true }
+                if is_closer && !is_touching { closest = .Some((gap, needed, names)) }
             }
             other => {
-                least = 0.0
-                closest = []
+                is_touching = true
+                closest = .None
                 checks.push(shared(.PlateGap, names, other, "on plate ${parts[i].spot.plate}. Without `plate` or `spot`, a part goes where there is room"))
             }
         }
     } }
-    if closest.is_empty() { return }
+    let .Some((least, needed, names)) = closest else { return }
+    let why = if needed > LEAST_PLATE_GAP { "Both ask for supports, whose lines may run into each other there. A slicer then refuses the plate" } else { "They may stick together when they are too close" }
     checks.push(Check {
-        kind: .PlateGap, outcome: if settled(least) >= LEAST_PLATE_GAP { .Passed } else if least > TOUCH { .Warned } else { .Failed },
-        parts: closest, measured: .Some(settled(least)), at_least: .Some(LEAST_PLATE_GAP), at_most: .None, unit: "mm",
-        text: "between the two closest parts on plate ${parts[0].spot.plate}. They may stick together when they are too close",
+        kind: .PlateGap, outcome: if settled(least) >= needed { .Passed } else if least > TOUCH { .Warned } else { .Failed },
+        parts: names, measured: .Some(settled(least)), at_least: .Some(needed), at_most: .None, unit: "mm",
+        text: "between the two closest parts on plate ${parts[0].spot.plate}. $why",
     })
 }
 
@@ -150,7 +153,13 @@ fn Design.measure(d: Design, c: Clearance) -> Check fails { cad.ShapeError } {
         .Stuck => 0.0
     }
     let hint = if gap == 0.0 && !c.is_pressed() { ". They touch. If they should rest on each other, give `pull` in the clearance" } else { "" }
-    c.check(names, gap, "$wanted$pulled$hint")
+    let check = c.check(names, gap, "$wanted$pulled$hint")
+    if check.outcome == .Failed && gap > 0.0 {
+        // two parts can be closer in another place than the one that was meant
+        let at = cad.closest_points(side, other.moved(cad.Affine.shift(c.pull))?).first
+        check.text = "$wanted$pulled. The parts are closest at ${point_text(at)}"
+    }
+    check
 }
 
 fn Clearance.check(c: Clearance, move names: Vec<str>, gap: f64, move text: str) -> Check {

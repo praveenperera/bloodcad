@@ -67,10 +67,10 @@ namespace cad
 }
 
 /// Which way the teeth lean. Gears side by side need opposite hands, and a gear in a ring the same
-@derive(Copy, Eq) pub enum GearHand { Right, Left }
+@derive(Copy, Eq, std.Show) pub enum GearHand { Right, Left }
 
 /// How the teeth run along the axis
-@derive(Copy) pub enum Teeth {
+@derive(Copy, std.Show) pub enum Teeth {
     /// A spur gear
     Straight
     /// Teeth that wind around the axis, which run more quietly but push sideways
@@ -83,7 +83,7 @@ namespace cad
 ///
 /// The height of the teeth goes by the same module. So of two gears with the same number, the one measured across the
 /// axis has the taller teeth
-@derive(Copy, Eq) pub enum ToothPlane {
+@derive(Copy, Eq, std.Show) pub enum ToothPlane {
     /// Square to the teeth, as the tools that cut metal gears have it. The gear grows wider as its teeth lean more
     Normal
     /// In a flat cut across the axis, where each tooth takes a module of the pitch diameter however far it leans.
@@ -92,7 +92,7 @@ namespace cad
 }
 
 /// The size of the teeth of one gear
-@derive(Copy) pub struct GearSpec {
+@derive(Copy, std.Show) pub struct GearSpec {
     pub teeth: u64
     /// The pitch diameter of a spur gear in mm for each tooth
     pub module_size: f64
@@ -116,12 +116,12 @@ namespace cad
 }
 
 /// An external gear has teeth that point out, an internal gear is a ring with teeth that point in
-@derive(Copy, Eq) pub enum GearKind { External, Internal }
+@derive(Copy, Eq, std.Show) pub enum GearKind { External, Internal }
 
 /// The circles and angles of a gear that can be drawn, in millimeters and radians, in a cut across its axis
 ///
 /// For a ring, the tooth is the space between its teeth, which has the shape of a mating gear
-@derive(Copy) pub struct GearGeometry {
+@derive(Copy, std.Show) pub struct GearGeometry {
     priv kind: GearKind, priv spec: GearSpec
     // the pressure angle across the axis, and the one square to the teeth
     priv helix: f64, priv angle: f64, priv square: f64

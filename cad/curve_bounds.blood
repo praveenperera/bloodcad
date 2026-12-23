@@ -3,7 +3,7 @@ namespace cad
 /// A box along the sketch axes. It always holds at least one point
 ///
 /// Every package may read the corners. Only `around` and `of` make a box, so none is empty or inside out
-@derive(Copy) pub struct Bounds2 {
+@derive(Copy, std.Show) pub struct Bounds2 {
     /// The corner with the lowest coordinates
     priv low: V2
     /// The corner with the highest coordinates

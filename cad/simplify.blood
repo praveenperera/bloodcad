@@ -13,7 +13,7 @@ namespace cad
 }
 
 /// How `Solid.with_fewer_triangles` treats edges
-@derive(Copy) pub struct FewerOptions {
+@derive(Copy, std.Show) pub struct FewerOptions {
     /// An edge that turns by at least this many degrees stays. Where the faces beside it are narrower than the
     /// allowed distance, the surface around it has to turn too, up to twice that distance away. Noise does not
     pub sharp: f64 = 30.0
@@ -53,7 +53,7 @@ const CAREFUL_ROUNDS: u64 = 2
 pub fn Solid.with_fewer_triangles(s: Solid, within: f64, options: FewerOptions = FewerOptions {}) -> FewerTriangles fails { SimplifyError } {
     if !(within >= LEAST_WITHIN && within <= MOST_WITHIN) { fail .BadDistance }
     if !(options.sharp >= 1.0 && options.sharp <= 90.0) { fail .BadAngle }
-    if s.is_tangled() { fail .Tangled }
+    if s.self_crossing() is .Some(_) { fail .Tangled }
     let ground = Ground.new(s, within, options.sharp)
     let pinned = ground.corners_of_creases()
     let careful: Vec<bool> = Vec.filled(s.triangle_count(), false)
@@ -64,7 +64,7 @@ pub fn Solid.with_fewer_triangles(s: Solid, within: f64, options: FewerOptions =
         let found = ground.judge(solid)
         if found.crossings.len() == 0 && found.far_off.len() == 0 {
             // the search above is the same one, so this only guards the promise of the result
-            if !solid.has_outside_out() || solid.is_tangled() { fail .Unproven }
+            if !solid.has_outside_out() || solid.self_crossing() is .Some(_) { fail .Unproven }
             return FewerTriangles { removed: s.triangle_count() - solid.triangle_count(), solid, farthest: found.farthest }
         }
         // the next round leaves the points around a crossing alone, and checks distances as it goes around a place

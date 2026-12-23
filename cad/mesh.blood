@@ -43,6 +43,18 @@ pub fn Mesh.points(m: Mesh) -> [V3] { m.points }
 pub fn Mesh.corners(m: Mesh) -> [u64] { m.corners }
 /// Number of triangles
 pub fn Mesh.triangle_count(m: Mesh) -> u64 { m.corners.len() / 3 }
+/// The volume that the triangles go around, in mm3. Below zero when they face inward, as those of a cavity do, and
+/// meaningless while the mesh is open
+pub fn Mesh.volume(m: Mesh) -> f64 {
+    // the first point may belong to no triangle
+    if m.corners.is_empty() { 0.0 } else { volume_inside(m.points, m.corners, m.points[m.corners[0]]) }
+}
+/// The box around all triangles. Fails with `Nothing` without any
+pub fn Mesh.bounds(m: Mesh) -> Bounds fails { ShapeError } {
+    if m.corners.len() == 0 { fail .Nothing }
+    let used = [m.points[c] for c in m.corners]
+    Bounds.of(used)
+}
 
 /// Proves that the triangles enclose a volume
 ///
@@ -51,7 +63,7 @@ pub fn Mesh.triangle_count(m: Mesh) -> u64 { m.corners.len() / 3 }
 pub fn Mesh.to_solid(move m: Mesh) -> Solid fails { ShapeError } {
     let Mesh { points, corners } = move m
     let s = Solid.from_triangles(move points, move corners)?
-    if s.is_tangled() { fail .Tangled }
+    if s.self_crossing() is .Some(_) { fail .Tangled }
     s
 }
 

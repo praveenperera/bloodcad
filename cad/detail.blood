@@ -18,8 +18,8 @@ namespace cad
     BadDepth
     /// The drawing goes all the way around the part, or around the tip of a cone
     OverlapsItself(V3)
-    /// The detail reaches the axis or the center of the part, where all lines meet, or a free face bends too
-    /// sharply or ends too early for a floor of even depth
+    /// The detail reaches the axis or the center of the part, where all lines meet, or folds into itself over a sharp
+    /// bend. Or a free face ends too early for a floor of even depth
     TooDeep(V3)
     /// A cut as deep as the wall that the caller named, or deeper
     ThroughWall
@@ -34,7 +34,7 @@ namespace cad
     TooSteep(V3)
     /// Two areas of the drawing that overlap, or come so close to each other that they meet when they bend
     AreasMeet(V3)
-    /// A flat face, which a pattern cannot go around, or a texture around a cone, where it does not fit itself
+    /// A flat or a free face, which a grip, a texture or a whole skin cannot go around
     CannotClose
     /// A pitch that is not a length, or one that leaves fewer than 6 grooves around the part
     BadPitch
@@ -46,7 +46,7 @@ namespace cad
     /// A line outside 0.05 to 5 mm, or layers that are thicker than the line is wide
     BadNozzle
     /// A height map of fewer than 2 x 2 numbers, of numbers outside of 0 to 1 or of uneven rows, or a texture
-    /// without a size
+    /// without a size, or one that runs out over more than half of it
     BadTexture
     /// More triangles than the caller allows, curves that need too many facets, points too close to each other to cut between them, or a drawing too
     /// large to check for a nozzle
@@ -74,14 +74,15 @@ fn DetailTool.of(parts: [Solid]) -> DetailTool fails { DetailError, ShapeError }
     }
     let solid = Solid.side_by_side(parts)?
     // areas of one call may still lie on top of each other, or one inside of another
-    if solid.is_tangled() || !solid.has_outside_out() {
+    if solid.self_crossing() is .Some(at) { fail .AreasMeet(at) }
+    if !solid.has_outside_out() {
         // an area inside of another one crosses nothing, and is the smaller one
         let (inner, least) = (parts[0].points[0], std.f64.INFINITY)
         for p in parts {
             if p.volume() < least { inner = p.points[0] }
             least = least.min(p.volume())
         }
-        fail .AreasMeet(solid.self_crossing() ?? inner)
+        fail .AreasMeet(inner)
     }
     DetailTool { solid, lows, highs }
 }
@@ -152,6 +153,31 @@ fn DetailTool.engrave(tool: DetailTool, part: Solid, whole: bool = true) -> Soli
 /// What a part and the tool have in common. Faces of the part come first
 fn DetailTool.shared(tool: DetailTool, part: Solid) -> Solid fails { DetailError, ShapeError } {
     try { intersect(part, tool.solid)? } catch { ShapeError.Nothing => fail .OffFace(tool.spot(tool.highs, part, false)), _ => ? }
+}
+
+/// Refuses a tool that meets more of the part than its surface, such as a step above it or a cavity below it
+///
+/// `is_surface` tells whether a triangle of the part belongs to the surface. `is_end` gets one that does not, with its face
+/// and its direction, and allows it where the part ends
+fn DetailTool.check_way(tool: DetailTool, part: Solid, is_surface: |[V3; 3]| -> bool, is_end: |[V3; 3], FaceNumber, V3| -> bool) fails { DetailError, ShapeError } {
+    let shared = tool.shared(part)?
+    let strange: f64 = 0.0
+    let (place, largest) = (ORIGIN, 0.0f64)
+    for t in 0..shared.triangle_count() {
+        // faces of the tool come after those of the part
+        if shared.faces.of[t].index >= part.face_count() { continue }
+        let corners = shared.triangle(t)
+        if is_surface(corners) { continue }
+        let normal = shared.normal(t)
+        if is_end(corners, shared.faces.of[t], normal.unit()) || !tool.goes_on(corners) { continue }
+        let size = normal.len() / 2.0
+        strange += size
+        if size > largest {
+            place = triangle_middle(corners)
+            largest = size
+        }
+    }
+    if strange > DETAIL_SPOT { fail .OffFace(place) }
 }
 
 /// Whether the tool goes on behind a triangle of the shared solid
