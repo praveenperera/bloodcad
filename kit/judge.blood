@@ -70,7 +70,7 @@ pub struct Check {
 /// Faces that lean less than this from level count as hanging over. Slopes of 45 degrees do not
 pub const OVERHANG_DEGREES: f64 = 40.0
 /// Overhangs up to this area do not warn, in mm2. Slicers leave out supports for such specks
-pub const SMALL_OVERHANG: f64 = 1.0
+pub const SMALL_OVERHANG: f64 = cad.SMALL_OVERHANG
 /// Parts on a plate closer than this may stick together
 pub const LEAST_PLATE_GAP: f64 = 1.0
 /// Overlaps less deep than this count as contact, in mm
@@ -239,8 +239,8 @@ fn Laid.check_lying(l: Laid, there: cad.Solid, printer: Printer, mut checks: Vec
         text: "faces down within ${plain(OVERHANG_DEGREES)} degrees of level and may need supports, also for a short bridge. `print` turns the part another way up.$where",
     })
     let starts = p.whole.air_starts(OVERHANG_DEGREES, printer.thin_layer()) catch { e => fail problem(.NoShape, p.id, "it could not be searched for places that start in the air: cad.$e") }
-    // the others hang, and count as an overhang already
-    let steep = [a for a in starts if !a.hangs]
+    // the others count as an overhang already
+    let steep = [a for a in starts if a.is_steep()]
     let allowed = p.most_mid_air ?? 0
     checks.push(Check {
         kind: .MidAir, outcome: if steep.len() <= allowed { .Passed } else if p.most_mid_air.is_some() { .Failed } else { .Warned },
@@ -257,7 +257,7 @@ fn listed_starts(starts: [cad.AirStart]) -> str {
     for i in 0..std.num.min(starts.len(), STARTS_SHOWN) {
         let a = starts[i]
         let at = a.box.center()
-        let what = if a.length < 0.05 { "a point" } else { "an edge of ${brief(a.length)} mm" }
+        let what = if a.length < 0.05 { "a point" } else if a.area > 0.0 { "a flat spot ${brief(a.length)} mm long" } else { "an edge of ${brief(a.length)} mm" }
         out.push("${if i == 0 { ": " } else { "; " }}$what at (${plain(settled(at.x))}, ${plain(settled(at.y))}, ${plain(settled(at.z))}) with ${brief(a.gap)} mm of air below${if a.free { "" } else { ", held at an end" }}")
     }
     if starts.len() > STARTS_SHOWN { out.push("; and ${starts.len() - STARTS_SHOWN} shorter ones") }

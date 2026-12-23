@@ -67,7 +67,7 @@ pub struct PrintDirection {
 pub fn PrintDirection.fits(d: PrintDirection) -> bool { d.fit is .Fits }
 
 /// How many places start in the air and are no overhang, so that `support` leaves them out
-pub fn PrintDirection.steep_starts(d: PrintDirection) -> u64 { [a.length for a in d.starts if !a.hangs].len() }
+pub fn PrintDirection.steep_starts(d: PrintDirection) -> u64 { [a.length for a in d.starts if a.is_steep()].len() }
 
 /// What a step of the choice went by
 @derive(Copy) pub enum DirectionTest {
@@ -111,13 +111,33 @@ pub fn PrintDirections.present(d: PrintDirections) -> PrintDirection {
 /// half of the support, and that saves at least a tenth of the volume of the part. Or nothing starts in the air any
 /// more between steep sides, for no more support. The winner can also be the present direction, when the part only
 /// fits the bed after a turn around the vertical axis
-pub fn PrintDirections.clearly_better(d: PrintDirections) -> Option<PrintDirection> {
+pub fn PrintDirections.clearly_better(d: PrintDirections) -> Option<PrintDirection> { if d.clear_gain() is .Some(_) { .Some(d.best()) } else { .None } }
+
+/// Why `clearly_better` names the direction that won
+@derive(Copy) pub enum DirectionGain {
+    /// The present direction does not fit the printer, or only after a turn around the vertical axis
+    Fits
+    /// The present direction falls over too easily
+    Stands
+    /// The present direction has too little contact with the bed
+    Holds
+    /// It needs much less support
+    LessSupport
+    /// Nothing starts in the air between steep sides any more
+    NoStarts
+}
+
+/// The first reason for `clearly_better`, in the order of `DirectionGain`. `None` when that has none either
+pub fn PrintDirections.clear_gain(d: PrintDirections) -> Option<DirectionGain> {
     let (best, now) = (d.best(), d.present())
-    let as_it_lies = d.passes(now) && now.bed_turn == 0.0
-    if best.present && as_it_lies || !d.passes(best) { return .None }
-    let saves = best.support <= CLEAR_SHARE * now.support && now.support - best.support >= CLEAR_SAVING * d.volume
+    if !d.passes(best) { return .None }
+    if !now.fits() || now.bed_turn != 0.0 { return .Some(.Fits) }
+    if !now.stands(d.rules.least_lean) { return .Some(.Stands) }
+    if !d.passes(now) { return .Some(.Holds) }
+    if best.present { return .None }
+    if best.support <= CLEAR_SHARE * now.support && now.support - best.support >= CLEAR_SAVING * d.volume { return .Some(.LessSupport) }
     let lands = best.steep_starts() == 0 && now.steep_starts() > 0 && best.support <= now.support + SUPPORT_SLACK * d.volume
-    if !as_it_lies || saves || lands { .Some(best) } else { .None }
+    if lands { .Some(.NoStarts) } else { .None }
 }
 
 /// Support is clearly less when it is at most this share of what the present direction needs

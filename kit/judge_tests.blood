@@ -143,6 +143,39 @@ test "an edge that starts in the air between steep sides is named" {
     }
 }
 
+test "a blunt start and a bead beside a wall are told apart" {
+    provide { std.tasks.PoolTasks } {
+        // a tip with a flat too small for the overhang check hangs under an arm
+        let arm = cad.union(block(4.0, 4.0, 30.0, cad.v3(0.0, 0.0, 15.0))?, block(20.0, 4.0, 4.0, cad.v3(10.0, 0.0, 28.0))?)?
+        let tip = cad.union(arm, cad.cone(0.5, 1.9, 9.0, .{ at: cad.v3(17.0, 0.0, 18.0) })?)?
+        let d = Design.new(Printer.unmeasured())
+        let _ = d.part("arm", tip, .{ most_overhang: .Some(100.0) })?
+        let said = [c.text.clone() for c in checks_of(d)? if c.kind == .MidAir && c.outcome == .Warned]
+        assert said.len() == 1
+        assert said[0].contains(": a flat spot 1 mm long at (17") && said[0].contains(" with 18 mm of air below, with the part")
+        // the first layer of this one reaches the wall behind it along all of its length
+        let bead = edge_in_the_air(10.3)?.moved(cad.Affine.shift(cad.v3(0.0, 0.1, 0.0)))?
+        let wall = block(12.0, 10.0, 40.0, cad.v3(0.0, 5.2, 20.0))?
+        assert is_fault(fault(bead, .{})?, .MidAir, .Warned, 1.0)
+        let fine = Design.new(Printer.unmeasured())
+        let _ = fine.part("bead", cad.union(bead, wall)?)?
+        assert found(fine)?.is_empty()
+    }
+}
+
+test "a tip names what decided, and no number twice" {
+    provide { std.tasks.PoolTasks } {
+        for deep in [0.01f64, 0.05] {
+            // a ledge on the back of the wall needs a trace of support, which decides nothing
+            let ledge = block(12.0, 1.0, 5.0, cad.v3(-6.0, 15.0 + deep, 10.0))?
+            let d = Design.new(Printer.unmeasured())
+            let _ = d.part("bar", cad.union(edge_in_the_air(10.3)?, ledge)?)?
+            let .Some(better) = d.pieces[0].better_print(d.printer)? else { assert false; return }
+            assert better.text.starts_with("starts nothing in the air, instead of at 1 place") && !better.text.contains("support for 0 mm3, instead of 0")
+        }
+    }
+}
+
 test "a printer with thinner layers sees lower starts" {
     provide { std.tasks.PoolTasks } {
         let s = edge_in_the_air(0.15)?

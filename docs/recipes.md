@@ -245,7 +245,8 @@ When it needs supports, tell the person to switch them on for that part in OrcaS
 ## What to do about mid-air
 
 `mid-air` names an edge or a point that starts with nothing below it, such as the lowest edge of a bar whose sides lean 45
-degrees. The first line of it hangs in the air. It is no overhang, so OrcaSlicer neither warns nor adds supports.
+degrees. The first line of it hangs in the air. It is no overhang, or one of at most 1 mm² such as a blunted tip, so OrcaSlicer
+neither warns nor adds supports.
 
 | What starts in the air | What to do |
 | --- | --- |

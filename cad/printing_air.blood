@@ -16,14 +16,24 @@ namespace cad
     /// Whether it begins with nothing beside it either. An edge that is not free grows out of the part at an end, so
     /// it can print as a bridge or a ledge when it is short
     pub free: bool
-    /// Whether `overhang` counts faces of this place too, as for a level patch or the bottom of a ball
-    pub hangs: bool
+    /// Area of the `OverhangPlace` that it belongs to, in mm2, as for a level patch or the bottom of a ball. 0 when
+    /// `overhang` counts no face of it
+    pub overhang: f64
 }
+
+/// Whether next to nothing of it counts as an overhang, up to `SMALL_OVERHANG`, so that no slicer supports it by itself
+pub fn AirStart.is_steep(a: AirStart) -> bool { a.overhang <= SMALL_OVERHANG }
 
 /// What rises by no more than this from the lowest point belongs to the same place, in mm
 const START_HEIGHT: f64 = 0.01
 /// How far a layer may reach over air along an edge that grows out of the part, in mm
 const SHORT_EDGE: f64 = 2.0
+/// Steps to the side of an edge, in mm, in the search for what its first layer grows out of
+const SIDE_STEP: f64 = 0.05
+/// Pieces of an edge that are searched one by one, in mm
+const EDGE_STEP: f64 = 0.25
+/// How far from the ends of a stretch the search begins, in mm
+const END_INSET: f64 = 1e-4
 
 /// The places where a part that stands on the bed starts in the air, the largest first. Empty when there are none
 ///
@@ -31,8 +41,8 @@ const SHORT_EDGE: f64 = 2.0
 /// - Points, edges and patches that begin as a piece of their own, and grow by at least `layer` before they join
 ///   something that starts lower
 /// - Edges that the part narrows down to and that grow out of it at an end, where a single layer has to reach over more
-///   than 2 mm of air, because they lie nearly level. Those beside a face that hangs are left out, as `overhang`
-///   counts that face
+///   than 2 mm of air, because they lie nearly level. Those that the same layer joins to something lower beside them
+///   are left out, and so are those beside an overhang above `SMALL_OVERHANG`
 ///
 /// A place counts when there is at least one layer of room below it. Fails unless the layer is above 0 and at most
 /// 10 mm, and the angle, which is that of `overhang`, from 0 to 90 degrees
@@ -43,13 +53,20 @@ pub fn Solid.air_starts(s: Solid, degrees: f64, layer: f64 = 0.2) -> Vec<AirStar
 }
 
 fn Solid.starts_with(s: Solid, grid: SupportGrid, hanging: [u64], layer: f64) -> Vec<AirStart> {
-    let hangs: Vec<bool> = Vec.filled(s.triangle_count(), false)
-    for t in hanging { hangs[t] = true }
+    // the place that each face hangs with, and its area
+    let whole: Vec<f64> = Vec.filled(s.points.len(), 0.0)
+    let places = s.joined_corners(hanging)
+    for t in hanging { whole[places.root(s.corners[3 * t])] += s.normal(t).len() / 2.0 }
+    let hangs: Vec<f64> = Vec.filled(s.triangle_count(), 0.0)
+    for t in hanging { hangs[t] = whole[places.root(s.corners[3 * t])] }
     // only the stretches of an edge that have air below them count, joined where they share a corner
     let bridges: Vec<Bridge> = []
     let edges = s.low_edges(hangs, layer / SHORT_EDGE)
     let rests: Vec<Option<f64>> = []
-    for e in edges { rests.push(grid.bridges_along(s, e, layer, mut bridges)) }
+    if !edges.is_empty() {
+        let ceilings = SupportGrid.facing(s, -1.0)
+        for e in edges { rests.push(grid.bridges_along(s, ceilings, e, layer, mut bridges)) }
+    }
     let out: Vec<AirStart> = []
     // corners of pieces that begin with nothing beside them, and whose edges are steep enough to be missed
     let free: Map<u64, u64> = Map.new()
@@ -65,9 +82,9 @@ fn Solid.starts_with(s: Solid, grid: SupportGrid, hanging: [u64], layer: f64) ->
             if start.gap < layer { continue }
             // a piece that meets the ground along its lowest edge within a layer is no piece of its own. The stretches of
             // that edge which have air below them tell the rest
-            if !start.hangs && s.comes_to_rest(corners, lines, edges, rests, s.points[b].z + layer) { continue }
+            if start.is_steep() && s.comes_to_rest(corners, lines, edges, rests, s.points[b].z + layer) { continue }
             out.push(start)
-            if !start.hangs { for c in corners { free.insert(c, out.len() - 1) } }
+            if start.is_steep() { for c in corners { free.insert(c, out.len() - 1) } }
         }
     }
     let sets = FaceSets { parent: Vec.from_fn<u64>(bridges.len()) { i => i }, count: [], breadth: [] }
@@ -81,14 +98,31 @@ fn Solid.starts_with(s: Solid, grid: SupportGrid, hanging: [u64], layer: f64) ->
             } else { at_corner.insert(p, i) }
         }
     }
+    // both borders of a narrow flat are one place, where they run side by side
+    let beside: Map<u64, Vec<u64>> = Map.new()
+    for i in 0..bridges.len() {
+        for c in bridges[i].edge {
+            let p = places.root(c)
+            if whole[p] == 0.0 { continue }
+            let others = beside.lookup(p) ?? []
+            for k in others {
+                if !bridges[i].runs_beside(bridges[k]) { continue }
+                let (a, b) = (sets.root(i), sets.root(k))
+                sets.parent[std.num.max(a, b)] = std.num.min(a, b)
+            }
+            others.push(i)
+            beside.insert(p, others)
+        }
+    }
     let named: Vec<(u64, u64)> = [(sets.root(i), i) for i in 0..bridges.len()]
     let chains = CornerLists.new(bridges.len(), named)
     for name in 0..bridges.len() {
         let chain = [bridges[chains.items[k]] for k in chains.of(name)]
         if chain.is_empty() { continue }
         let whose: Option<u64> = .None
-        let (gap, ends): (f64, Vec<V3>) = (0.0, [])
+        let (gap, ends, overhang): (f64, Vec<V3>, f64) = (0.0, [], 0.0)
         for b in chain {
+            for c in b.edge { overhang = overhang.max(whole[places.root(c)]) }
             for c in b.corners { if c is .Some(p) && free.lookup(p) is .Some(i) { whose = .Some(i) } }
             gap = gap.max(b.gap)
             for p in b.ends { ends.push(p) }
@@ -99,7 +133,7 @@ fn Solid.starts_with(s: Solid, grid: SupportGrid, hanging: [u64], layer: f64) ->
             continue
         }
         let length = reach_of(ends)
-        if length > SHORT_EDGE { out.push(AirStart { box: Bounds.of(ends), length, area: 0.0, gap, free: false, hangs: false }) }
+        if length > SHORT_EDGE { out.push(AirStart { box: Bounds.of(ends), length, area: 0.0, gap, free: false, overhang }) }
     }
     let order: Vec<(f64, u64)> = [(-out[i].length, i) for i in 0..out.len()]
     order.sort_by { a, b => by_key(a, b) }
@@ -129,14 +163,80 @@ fn Solid.comes_to_rest(s: Solid, corners: [u64], lines: CornerLists, edges: [(u6
 /// A stretch of an edge that has room for a layer below all of it
 @derive(Copy) struct Bridge {
     ends: [V3; 2]
+    /// The corners between which its edge runs
+    edge: [u64; 2]
     /// The corners of the edge where it ends, unless it ends on the way between them
     corners: [Option<u64>; 2]
     gap: f64
 }
 
+/// Whether two stretches lie less than a millimeter apart, over more than a touch of their ends
+fn Bridge.runs_beside(b: Bridge, other: Bridge) -> bool {
+    let along = b.ends[1].minus(b.ends[0])
+    let (p, q) = (along.dot(other.ends[0].minus(b.ends[0])) / along.dot(along), along.dot(other.ends[1].minus(b.ends[0])) / along.dot(along))
+    let (from, to) = (p.min(q).max(0.0), p.max(q).min(1.0))
+    if to <= from || p == q { return false }
+    let at = (from + to) / 2.0
+    let there = other.ends[0].plus(other.ends[1].minus(other.ends[0]).times((at - p) / (q - p)))
+    there.minus(b.ends[0].plus(along.times(at))).len() < 1.0
+}
+
+/// Whether a place is inside, from the grids of the faces that look up and of those that look down
+fn Solid.is_inside(s: Solid, up: SupportGrid, down: SupportGrid, at: V2, z: f64) -> bool { up.next_above(s, at, z) < down.next_above(s, at, z) }
+
+/// Whether the layer that starts at a place grows out of something lower on one of its two sides. `side` is the way to one
+fn Solid.holds_beside(s: Solid, up: SupportGrid, down: SupportGrid, at: V3, side: V2, layer: f64) -> bool {
+    s.reaches_lower(up, down, at, side, layer) || s.reaches_lower(up, down, at, side.times(-1.0), layer)
+}
+
+fn Solid.reaches_lower(s: Solid, up: SupportGrid, down: SupportGrid, at: V3, side: V2, layer: f64) -> bool {
+    for i in 1..((SHORT_EDGE / SIDE_STEP).round().to_u64() + 1) {
+        let there = v2(at.x, at.y).plus(side.times(i.to_f64() * SIDE_STEP))
+        // two edges of the same height do not hold each other
+        if s.is_inside(up, down, there, at.z - START_HEIGHT) { return true }
+        if !s.is_inside(up, down, there, at.z + layer) { return false }
+    }
+    false
+}
+
+/// The stretches of a way whose first layer joins nothing lower at its sides, each as shares of the way
+fn Solid.unheld(s: Solid, up: SupportGrid, down: SupportGrid, a: V3, b: V3, layer: f64) -> Vec<(f64, f64)> {
+    let along = b.minus(a)
+    let flat = v2(along.x, along.y)
+    let side = v2(along.y, -along.x).times(1.0 / flat.len())
+    let count = (flat.len() / EDGE_STEP).ceil().max(1.0).to_u64()
+    // right at an end, the face that ends the way would count as beside it
+    let inset = (END_INSET / flat.len()).min(0.25)
+    let out: Vec<(f64, f64)> = []
+    // where the stretch at hand began to be over air
+    let begun: Option<f64> = if s.holds_beside(up, down, a.plus(along.times(inset)), side, layer) { .None } else { .Some(0.0) }
+    let before = inset
+    for i in 1..(count + 1) {
+        let at = (i.to_f64() / count.to_f64()).min(1.0 - inset)
+        if s.holds_beside(up, down, a.plus(along.times(at)), side, layer) == begun.is_none() {
+            before = at
+            continue
+        }
+        // the change lies between two samples, and ten halvings find it
+        let behind = at
+        for _ in 0..10u64 {
+            let half = (before + behind) / 2.0
+            if s.holds_beside(up, down, a.plus(along.times(half)), side, layer) == begun.is_none() { before = half } else { behind = half }
+        }
+        let change = (before + behind) / 2.0
+        before = at
+        if begun is .Some(start) {
+            out.push((start, change))
+            begun = .None
+        } else { begun = .Some(change) }
+    }
+    if begun is .Some(start) { out.push((start, 1.0)) }
+    out
+}
+
 /// Finds the stretches of an edge, between the points with these two numbers, that nothing holds from below. Returns the
 /// lowest height at which something does
-fn SupportGrid.bridges_along(g: SupportGrid, s: Solid, edge: (u64, u64), layer: f64, mut out: Vec<Bridge>) -> Option<f64> {
+fn SupportGrid.bridges_along(g: SupportGrid, s: Solid, ceilings: SupportGrid, edge: (u64, u64), layer: f64, mut out: Vec<Bridge>) -> Option<f64> {
     let (a, b) = (s.points[edge.0], s.points[edge.1])
     let along = b.minus(a)
     // each face below holds one stretch, as its distance to the edge changes evenly
@@ -171,23 +271,29 @@ fn SupportGrid.bridges_along(g: SupportGrid, s: Solid, edge: (u64, u64), layer: 
     let (done, k): (f64, u64) = (0.0, 0)
     for h in held {
         if (h.0 - done) * along.len() > ON_BORDER * 10.0 {
-            let (gap, from): (f64, f64) = (0.0, done)
-            while k < borders.len() && borders[k] <= done { k += 1 }
-            while from < h.0 {
-                let to = if k < borders.len() { borders[k].min(h.0) } else { h.0 }
-                k += 1
-                if to <= from { continue }
-                // between two borders the room is largest near an end. Both ends of a narrow gap count as covered by its sides
-                for at in [from + 1e-6 * (to - from), (from + to) / 2.0, to - 1e-6 * (to - from)] {
-                    let p = a.plus(along.times(at))
-                    gap = gap.max(g.room_beside(s, v2(p.x, p.y), p.z, [edge.0, edge.1]))
+            let (first, last) = (a.plus(along.times(done)), a.plus(along.times(h.0)))
+            for part in s.unheld(g, ceilings, first, last, layer) {
+                // an end that did not move stays exactly where it is
+                let start = if part.0 == 0.0 { done } else { done + (h.0 - done) * part.0 }
+                let end = if part.1 == 1.0 { h.0 } else { done + (h.0 - done) * part.1 }
+                let (gap, from): (f64, f64) = (0.0, start)
+                while k < borders.len() && borders[k] <= start { k += 1 }
+                while from < end {
+                    let to = if k < borders.len() && borders[k] < end { borders[k] } else { end }
+                    if to < end { k += 1 }
+                    if to <= from { continue }
+                    // between two borders the room is largest near an end. Both ends of a narrow gap count as covered by its sides
+                    for at in [from + 1e-6 * (to - from), (from + to) / 2.0, to - 1e-6 * (to - from)] {
+                        let p = a.plus(along.times(at))
+                        gap = gap.max(g.room_beside(s, v2(p.x, p.y), p.z, [edge.0, edge.1]))
+                    }
+                    from = to
                 }
-                from = to
+                out.push(Bridge {
+                    ends: [a.plus(along.times(start)), a.plus(along.times(end))], gap, edge: [edge.0, edge.1],
+                    corners: [if start == 0.0 { .Some(edge.0) } else { .None }, if end == 1.0 { .Some(edge.1) } else { .None }],
+                })
             }
-            out.push(Bridge {
-                ends: [a.plus(along.times(done)), a.plus(along.times(h.0))], gap,
-                corners: [if done == 0.0 { .Some(edge.0) } else { .None }, if h.0 == 1.0 { .Some(edge.1) } else { .None }],
-            })
         }
         done = done.max(h.1)
     }
@@ -232,24 +338,28 @@ fn reach_of(points: [V3]) -> f64 {
     longest
 }
 
-/// The edges from which both faces rise, with material above, that climb by less than `slope`, a sine, beside no face that hangs
-fn Solid.low_edges(s: Solid, hangs: [bool], slope: f64) -> Vec<(u64, u64)> {
+/// The edges from which both faces rise, with material above, that climb by less than `slope`, a sine. `hangs` has the area
+/// of the overhang that each face belongs to. Large ones are left out, and a small one may also be level
+fn Solid.low_edges(s: Solid, hangs: [f64], slope: f64) -> Vec<(u64, u64)> {
     let out: Vec<(u64, u64)> = []
     for h in 0..s.corners.len() {
         let other = s.pair[h]
-        if other < h || hangs[h / 3] || hangs[other / 3] { continue }
+        if other < h || hangs[h / 3] > SMALL_OVERHANG || hangs[other / 3] > SMALL_OVERHANG { continue }
         let (a, b) = (s.corner(h), s.corner(after(h)))
         let along = b.minus(a)
         if along.z.abs() >= slope * along.len() { continue }
         // the way from the edge into each face, at right angles to it
         let (n, m) = (s.normal(h / 3), s.normal(other / 3))
         let (into, over) = (n.cross(along), along.cross(m))
-        if into.z <= WALL_TILT * into.len() || over.z <= WALL_TILT * over.len() { continue }
+        if into.z <= least_climb(hangs[h / 3]) * into.len() || over.z <= least_climb(hangs[other / 3]) * over.len() { continue }
         // material above means that each face lies behind the other one
         if n.dot(over) < 0.0 { out.push((s.corners[h], s.corners[after(h)])) }
     }
     out
 }
+
+/// How a face has to climb away from its lowest edge, as a sine. One that belongs to a small overhang may be level
+fn least_climb(overhang: f64) -> f64 { if overhang > 0.0 { -WALL_TILT } else { WALL_TILT } }
 
 /// The corners from which a part grows by at least `layer` before it joins what started lower, the lowest first
 ///
@@ -306,7 +416,7 @@ fn CornerLists.new(count: u64, pairs: [(u64, u64)]) -> CornerLists {
 fn CornerLists.of(l: CornerLists, i: u64) -> std.Range { l.first[i]..l.first[i + 1] }
 
 /// Measures the place around the lowest corner of a piece, and lists its corners. `None` at the bottom of a pit
-fn Solid.start_at(s: Solid, birth: u64, around: CornerLists, grid: SupportGrid, hangs: [bool]) -> Option<(AirStart, Vec<u64>)> {
+fn Solid.start_at(s: Solid, birth: u64, around: CornerLists, grid: SupportGrid, hangs: [f64]) -> Option<(AirStart, Vec<u64>)> {
     let low = s.points[birth].z
     let top = low + START_HEIGHT
     let seen: Set<u64> = Set.new()
@@ -314,13 +424,13 @@ fn Solid.start_at(s: Solid, birth: u64, around: CornerLists, grid: SupportGrid, 
     let corners: Vec<u64> = [birth]
     let faces: Set<u64> = Set.new()
     let next: u64 = 0
-    let (twice, area, hanging): (f64, f64, bool) = (0.0, 0.0, false)
+    let (twice, area, overhang): (f64, f64, f64) = (0.0, 0.0, 0.0)
     while next < corners.len() {
         for k in around.of(corners[next]) {
             let t = around.items[k]
             if faces.contains(t) { continue }
             faces.insert(t)
-            if hangs[t] { hanging = true }
+            overhang = overhang.max(hangs[t])
             let whole = true
             for h in (3 * t)..(3 * t + 3) {
                 let p = s.corners[h]
@@ -340,5 +450,5 @@ fn Solid.start_at(s: Solid, birth: u64, around: CornerLists, grid: SupportGrid, 
     let gap: f64 = 0.0
     for c in corners { gap = gap.max(grid.room_beside(s, v2(s.points[c].x, s.points[c].y), s.points[c].z, [c])) }
     let places = [s.points[c] for c in corners]
-    .Some((AirStart { box: Bounds.of(places), length: reach_of(places), area, gap, free: true, hangs: hanging }, corners))
+    .Some((AirStart { box: Bounds.of(places), length: reach_of(places), area, gap, free: true, overhang }, corners))
 }

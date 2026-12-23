@@ -15,7 +15,7 @@ test "an edge that starts in the air is found, also between steep sides" {
     let starts = s.air_starts(40.0)?
     assert starts.len() == 1
     let a = starts[0]
-    assert near(a.length, 12.0, 1e-9) && near(a.gap, 10.3, 1e-9) && a.area == 0.0 && !a.hangs && a.free && a.box.center().minus(v3(6.0, 6.0, 10.3)).len() < 1e-9
+    assert near(a.length, 12.0, 1e-9) && near(a.gap, 10.3, 1e-9) && a.area == 0.0 && a.overhang == 0.0 && a.free && a.box.center().minus(v3(6.0, 6.0, 10.3)).len() < 1e-9
     // turned on the bed it is the same place
     let turned = s.moved(Affine.turn_z(33.0))?.air_starts(40.0)?
     assert turned.len() == 1 && near(turned[0].length, 12.0, 1e-9) && near(turned[0].gap, 10.3, 1e-9)
@@ -30,11 +30,11 @@ test "points and patches start in the air, and pits do not" {
     let tips = union(post, beam)?
     for x in [-18.0f64, 18.0] { tips = union(tips, cone(0.0, 1.9, 9.0, .{ at: v3(x, 0.0, 18.0) })?)? }
     let two = tips.air_starts(40.0)?
-    assert two.len() == 2 && two.all({ a => a.length < 0.01 && a.area == 0.0 && !a.hangs && near(a.gap, 18.0, 1e-9) })
+    assert two.len() == 2 && two.all({ a => a.length < 0.01 && a.area == 0.0 && a.overhang == 0.0 && near(a.gap, 18.0, 1e-9) })
     // a table that hangs its leg into the air: a level patch, which is an overhang already
     let leg = union(union(post, beam)?, box(3.0, 3.0, 20.0, .Corner(v3(15.0, -1.5, 8.0)))?)?
     let patch = leg.air_starts(40.0)?
-    assert patch.len() == 1 && near(patch[0].area, 9.0, 1e-9) && patch[0].hangs && near(patch[0].gap, 8.0, 1e-9) && near(patch[0].box.center().x, 16.5, 1e-9)
+    assert patch.len() == 1 && near(patch[0].area, 9.0, 1e-9) && near(patch[0].overhang, 9.0, 1e-9) && !patch[0].is_steep() && near(patch[0].gap, 8.0, 1e-9) && near(patch[0].box.center().x, 16.5, 1e-9)
     // blind holes, pockets with a tip and sealed hollows have low points of their own, but no material starts there
     let block = box(30.0, 30.0, 20.0, .Corner(v3(-15.0, -15.0, 0.0)))?
     let holed = cut(cut(block, cone(0.0, 5.0, 8.0, .{ at: v3(-7.0, 0.0, 12.0) })?)?, box(5.0, 5.0, 5.0, .Center(v3(6.0, 0.0, 10.0)))?)?
@@ -42,7 +42,7 @@ test "points and patches start in the air, and pits do not" {
     for s in [block, sphere(5.0)?.moved(Affine.shift(v3(0.0, 0.0, 5.0)))?] { assert s.air_starts(40.0)?.is_empty() }
     // a ball above the bed is one start, and its bottom hangs
     let ball = sphere(5.0)?.moved(Affine.shift(v3(0.0, 0.0, 9.0)))?.air_starts(40.0)?
-    assert ball.len() == 1 && ball[0].hangs && near(ball[0].gap, 4.0, 0.02)
+    assert ball.len() == 1 && ball[0].overhang > 20.0 && near(ball[0].gap, 4.0, 0.02)
 }
 
 test "a corner whose upper side starts there too is found" {
@@ -61,7 +61,7 @@ test "a long edge that starts at a free corner is one place with it" {
     let bar = laid_prism(side, 12.0)?.moved(Affine { x: Y_AXIS.vector(), y: Z_AXIS.vector(), z: X_AXIS.vector(), origin: ORIGIN }.then(Affine.turn_y(-std.f64.atan2(0.5, 12.0) * 180.0 / std.f64.PI)))?
     let s = union(bar, box(6.0, 20.0, 30.0, .Corner(v3(11.0, -10.0, 0.0)))?)?
     let starts = s.air_starts(40.0)?
-    assert starts.len() == 1 && starts[0].free && !starts[0].hangs && starts[0].length > 11.0 && starts[0].length < 12.0
+    assert starts.len() == 1 && starts[0].free && starts[0].overhang == 0.0 && starts[0].length > 11.0 && starts[0].length < 12.0
 }
 
 test "a print direction is better when less of the part starts in the air" {
@@ -93,7 +93,7 @@ test "a low edge between two posts is a place of its own when it is near level" 
     for rise in [0.0f64, 0.7, 1.9] {
         let s = edge_between_posts(rise)?
         let starts = s.air_starts(40.0)?
-        assert starts.len() == 1 && !starts[0].free && !starts[0].hangs && near(starts[0].length, 20.0, 1e-6)
+        assert starts.len() == 1 && !starts[0].free && starts[0].overhang == 0.0 && near(starts[0].length, 20.0, 1e-6)
         assert near(starts[0].box.low.z, 10.0, 0.01) && near(starts[0].box.size().z, rise, 1e-6) && near(starts[0].gap, 10.0 + rise, 0.01)
     }
     // each layer reaches 1.6 mm farther than the one below it
@@ -105,7 +105,7 @@ test "the upper bar of a leaning link starts in the air" {
     let link = extrude(shape, 4.0)?.moved(Affine.shift(v3(0.0, 0.0, -2.0)).then(Affine.turn_x(45.0)).then(Affine.shift(v3(0.0, 0.0, 7.5))))?
     let s = cut(link, box(80.0, 60.0, 20.0, .Center(v3(0.0, 0.0, -10.0)))?)?
     let starts = s.air_starts(40.0)?
-    assert starts.len() == 1 && !starts[0].free && !starts[0].hangs
+    assert starts.len() == 1 && !starts[0].free && starts[0].overhang == 0.0
     // 12 mm of it are level at the top, and it bends down into both sides
     let top = starts[0].box.high.z
     assert near(top, 7.5 + (6.0 - 2.0) * sin_cos_degrees(45.0).0, 1e-9) && starts[0].length > 12.0 && starts[0].length < 14.0
@@ -165,6 +165,58 @@ test "a free end that rests farther on is held, and its stretches are not told t
             // it rises by a layer before the plate is below it, and then the plate is too far down
             assert starts.len() == 1 && starts[0].free && starts[0].length > 19.0
         }
+    }
+}
+
+/// A bar of 12 mm that starts 10 mm above the bed with a flat `wide`, between two sides of 45 degrees
+fn blunt_bar(wide: f64) -> Solid fails { ShapeError } {
+    laid_prism([v2(-wide / 2.0, 10.0), v2(wide / 2.0, 10.0), v2(wide / 2.0 + 5.0, 15.0), v2(-wide / 2.0 - 5.0, 15.0)], 12.0)?.moved(Affine { x: Y_AXIS.vector(), y: Z_AXIS.vector(), z: X_AXIS.vector(), origin: ORIGIN })?
+}
+
+test "a start with a flat too small for a slicer to support is steep" {
+    let post = box(4.0, 4.0, 30.0, .Corner(v3(-2.0, -2.0, 0.0)))?
+    let beam = union(post, box(20.0, 4.0, 4.0, .Corner(v3(0.0, -2.0, 26.0)))?)?
+    for (radius, steep) in [(0.3f64, true), (0.55, true), (0.6, false), (1.0, false)] {
+        let starts = union(beam, cone(radius, 1.9, 9.0, .{ at: v3(17.0, 0.0, 18.0) })?)?.air_starts(40.0)?
+        assert starts.len() == 1 && starts[0].free && starts[0].is_steep() == steep && near(starts[0].overhang, std.f64.PI * radius * radius, 0.03)
+        assert starts[0].area == starts[0].overhang && near(starts[0].gap, 18.0, 1e-9)
+    }
+    let wall = box(1.0, 12.0, 30.0, .Corner(v3(-0.5, -6.0, 0.0)))?
+    for wide in [0.02f64, 0.08, 1.0] {
+        // free at both ends below a slab on a wall behind it, and held between two walls
+        let free = union(blunt_bar(wide)?, box(12.0, 12.0, 30.0, .Corner(v3(0.0, 4.0, 0.0)))?)?.air_starts(40.0)?
+        let held = union(union(blunt_bar(wide)?, wall)?, wall.moved(Affine.shift(v3(12.0, 0.0, 0.0)))?)?.air_starts(40.0)?
+        if wide == 1.0 {
+            assert free.len() == 1 && !free[0].is_steep() && held.is_empty()
+            continue
+        }
+        assert free.len() == 1 && free[0].free && free[0].is_steep() && near(free[0].length, 12.0, 0.01) && near(free[0].overhang, 12.0 * wide, 1e-6)
+        // both borders of the flat are one place
+        assert held.len() == 1 && !held[0].free && held[0].is_steep() && near(held[0].length, 11.0, 0.01) && near(held[0].overhang, 11.0 * wide, 1e-6)
+    }
+}
+
+/// A wall 60 mm wide with a bead of 40 mm on its front, whose lowest edge is `out` in front of the wall and 17 mm up
+fn bead_on_wall(out: f64) -> Solid fails { ShapeError } {
+    let bead = laid_prism([v2(-out, 17.0), v2(3.0 - out, 20.0), v2(-out, 23.0), v2(-3.0 - out, 20.0)], 40.0)?.moved(Affine { x: Y_AXIS.vector(), y: Z_AXIS.vector(), z: X_AXIS.vector(), origin: ORIGIN })?
+    union(box(60.0, 10.0, 40.0, .Corner(v3(-10.0, 0.0, 0.0)))?, bead)?
+}
+
+test "an edge that its own layer joins to a wall beside it does not start in the air" {
+    for out in [-0.1f64, 0.05, 0.1, 0.19] {
+        let s = bead_on_wall(out)?
+        assert s.air_starts(40.0)?.is_empty() && s.moved(Affine.turn_z(27.0))?.air_starts(40.0)?.is_empty()
+    }
+    // the wall is 0.3 mm away, and a layer of 0.2 mm does not reach it
+    let far = bead_on_wall(0.3)?.air_starts(40.0)?
+    assert far.len() == 1 && near(far[0].length, 40.0, 1e-6) && bead_on_wall(0.3)?.air_starts(40.0, 0.35)?.is_empty()
+    // a window behind 8 mm of the bead leaves that much in the air
+    let window = cut(bead_on_wall(0.1)?, box(8.0, 30.0, 6.0, .Corner(v3(12.0, 0.0, 15.0)))?)?.air_starts(40.0)?
+    assert window.len() == 1 && near(window[0].length, 8.0, 0.3) && near(window[0].box.center().x, 16.0, 0.2) && !window[0].free
+    // ledges so narrow that they count as specks
+    for deep in [0.01f64, 0.08] {
+        let s = union(box(12.0, 4.0, 30.0, .Corner(ORIGIN))?, box(12.0, 1.0, 5.0, .Corner(v3(0.0, -deep, 10.0)))?)?
+        assert near(s.overhang(40.0)?, 12.0 * deep, 1e-9) && s.air_starts(40.0)?.is_empty()
     }
 }
 

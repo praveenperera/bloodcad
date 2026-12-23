@@ -148,7 +148,7 @@ choose by your own rule from `ways.all()`:
 | `contact` | Area on the bed, as `bed_contact` |
 | `overhang`, `places` | Area that `overhang` counts, and where, largest place first |
 | `support` | Volume straight below the overhangs, as `support_volume` |
-| `starts` | Where the part starts in the air, as `air_starts`. `steep_starts()` counts those that are no overhang |
+| `starts` | Where the part starts in the air, as `air_starts`. `steep_starts()` counts those with `is_steep()` |
 | `height` | Height of the part |
 | `margin`, `lean` | How far the center of gravity lies inside of the outline around the contact, in mm, and how far the part can lean before it falls. Of several bodies, the one that falls first |
 | `fit` | Whether it fits the printer. `lay` includes a turn on the bed when only that makes it fit |
@@ -162,7 +162,7 @@ good as the best of those left:
 2. It can lean by 5 degrees without falling over
 3. It has the contact that `PrintRules.least_first_layer` asks for
 4. `LeastSupport`, within 1% of the volume of the part
-5. `FewestStarts`: the fewest places that start in the air and are no overhang
+5. `FewestStarts`: the fewest places that start in the air and count as no overhang, or as one up to 1 mm²
 6. `AlongLayers`, within 5 degrees, when you named loads
 7. `MostContact`, within 10%
 8. `Lowest`
@@ -175,7 +175,8 @@ what is about as good.
 `ways.clearly_better()` gives the best way only when turning the part is worth it: the present
 way does not fit, stand or hold on, or at least half of the support goes, and that is 10% of
 the volume of the part or more, or nothing starts in the air any more. It also gives the present way when
-the part fits only after a turn on the bed. The [kit](models.md#checks) shows it as a tip.
+the part fits only after a turn on the bed. `ways.clear_gain()` names the reason. The
+[kit](models.md#checks) shows both as a tip.
 
 `ways.with_contact({ way => … })` chooses once more by your own measure of the contact, such as
 that of a narrower first layer. Give `None` for a way that cannot be printed,
@@ -202,18 +203,21 @@ An edge or a point that starts in the air is no overhang when its sides are stee
 a chain link, or a cone on its tip under an arm. It still needs support or a bridge, and
 slicers do not warn about it. `Solid.air_starts(degrees)` lists such places, the longest
 first. Each `AirStart` says where it is (`box`), how far it reaches (`length`), how much air is
-below it (`gap`) and whether it is `free` or grows out of the part at an end. `hangs` is true when
-`overhang` counts it too, as for a level patch.
+below it (`gap`) and whether it is `free` or grows out of the part at an end. `overhang` is the
+area that `Solid.overhang` counts there, as for a level patch. Up to 1 mm² of it is a speck that slicers
+leave without support, so `is_steep()` is still true.
 
 It finds every piece that grows by a layer before it joins something lower. Of edges held at
 an end it finds those where one layer reaches more than 2 mm over air. Only the stretch with
 air below it counts, so an edge over two pockets in a plate is two places. It leaves out what
-starts less than a layer above the bed or the part below, and edges beside a face that hangs.
+starts less than a layer above the bed or the part below, edges beside an overhang above 1 mm², and
+edges that their own layer joins to a wall beside them.
 
 In 8,000 random parts, all pieces agree with those that begin in a cut right above each low
 point. A comparison of neighboring layers found 5 edges held at an end that the search missed:
 they rise and fall by about a layer, a little steeper than its limit. For 40,000 edges over
-random blocks, the length and the room of each stretch agree with those of the blocks.
+random blocks, the length and the room of each stretch agree with those of the blocks. A block that holds the
+side of an edge over less than 0.25 mm can be missed, and then two places are told as one.
 
 ## Repair
 
