@@ -245,3 +245,46 @@ test "the sizes of a thread outside and inside" {
     // no thread, and none that far out
     assert thread_sizes(lid, 18.0)? is .None && thread_sizes(lid, 25.0)? is .None
 }
+
+/// A bracket: a plate with a row of holes, a wall with a rounded foot, and a peg on the wall
+fn bracket(width: f64, holes: u64, corner: f64) -> cad.Solid fails { cad.ShapeError, cad.FeatureError, cad.FaceNameError } {
+    let outline = cad.Loop.rounded_rectangle(width, 40.0, corner)?
+    let plate = cad.extrude(cad.Profile.new(outline)?, 5.0)?.named("plate")?
+    // each feature gets its name while it is a solid of its own
+    let wall = cad.box(width - 2.0 * corner - 4.0, 6.0, 31.0, .Corner(cad.v3(2.0 + corner - width / 2.0, 10.0, 4.0)))?.named("wall")?
+    let part = cad.union(plate, wall)?
+    let foot = part.named_edges(cad.feature("wall").side(0, 4), cad.feature("plate").end())?
+    let part = cad.fillet(part, foot, 3.0)?.with_new_faces_named("foot", part)?
+    let tools: Vec<cad.Solid> = []
+    for i in 0..holes {
+        let x = ((i.to_f64() + 0.5) / holes.to_f64() - 0.5) * (width - 10.0)
+        tools.push(cad.cylinder(2.5, 7.0, .{ at: cad.v3(x, -8.0, -1.0) })?.named("holes")?)
+    }
+    let part = cad.cut_all(part, tools)?
+    // the peg starts 1 mm inside of the wall, wherever the front of the wall is
+    let cad.Surface.Flat { through, outward } = part.named_surface(cad.feature("wall").side(0, 4))? else { fail cad.FeatureError.NotFlat }
+    let peg = cad.cylinder(4.0, 13.0, .{ at: cad.v3(0.0, through.y + 1.0, 25.0), axis: outward })?.named("peg")?
+    cad.union(part, peg)?
+}
+
+test "a bracket finds its faces at every size" {
+    for (width, holes, corner) in [(60.0f64, 2u64, 4.0f64), (60.0, 2, 0.0), (100.0, 5, 8.0), (140.0, 7, 0.0), (45.0, 1, 1.0), (60.0, 9, 0.5)] {
+        let part = bracket(width, holes, corner)?
+        let top = cad.feature("plate").end()
+        assert part.named_surface(top)? is .Flat { through, .. } && through.z == 5.0
+        assert part.named_surface(cad.feature("peg").end())? is .Flat { through, outward } && (through.y + 2.0).abs() < 1e-9 && outward.vector().y == -1.0
+        // the front of the plate is side 0 with and without round corners
+        let sides = if corner == 0.0 { 4u64 } else { 8 }
+        assert part.named_surface(cad.feature("plate").side(0, sides))? is .Flat { through, .. } && through.y == -20.0
+        assert (try part.named_surface(cad.feature("plate").side(0, 12 - sides))).err() == .Some(.OtherSides { name: "plate side 0 of ${12 - sides}", sides })
+        let t = part.topology()?
+        assert t.find_faces(cad.face_finder().named(cad.feature("holes")).cylinder().with_radius(2.5))?.count() == holes
+        // the foot of the peg and the round leave the wall in one piece
+        let front = t.named_face(cad.feature("wall").side(0, 4))?
+        assert (front.area() - (width - 2.0 * corner - 4.0) * 27.0 + std.f64.PI * 16.0).abs() < 0.2
+        assert part.shell_count() == 1
+    }
+    // a corner that leaves no room for the wall is refused
+    let refused: Option<cad.Solid> = try bracket(60.0, 2, 28.0)
+    assert refused.is_none()
+}

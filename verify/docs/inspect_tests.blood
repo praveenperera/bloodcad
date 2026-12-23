@@ -40,3 +40,15 @@ test "a table prints on its top, and says why" {
     assert (ready.bed_contact() - 1600.0).abs() < 1e-6 && ready.bounds().low.z.abs() < 1e-9
     std.test.assert_eq("why", reason, "Turn the part so that (0, 0, -1) points up. Of 6 directions, 1 needs no support.")
 }
+
+test "a named face is found again after an edit" {
+    let plate = cad.box(60.0, 40.0, 4.0)?.named("plate")?
+    let boss = cad.cylinder(6.0, 14.0, .{ at: cad.v3(20.0, 20.0, 2.0) })?.named("boss")?
+    let part = cad.union(plate, boss)?
+    let foot = part.named_edges(cad.feature("boss").side(0, 1), cad.feature("plate").end())?
+    let round = cad.fillet(part, foot, 2.0)?.with_new_faces_named("foot", part)?
+    let seat = round.named_surface(cad.feature("boss").end())?
+    assert seat is .Flat { through, .. } && through.z == 16.0
+    let sides = round.topology()?.find_faces(cad.face_finder().named(cad.feature("plate")).facing(cad.X_AXIS))?
+    assert sides.count() == 1
+}
