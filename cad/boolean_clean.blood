@@ -4,38 +4,106 @@ namespace cad
 ///
 /// `face` holds the face number of each triangle. A border between two numbers keeps its corners, so
 /// flush faces stay apart
-struct Workshop { points: Vec<V3>, corners: Vec<u64>, pair: Vec<u64>, face: Vec<FaceNumber>, gone: Vec<bool>, speck: f64, level: f64 }
+///
+/// Whether a repair applies depends on the triangles around the corners of a triangle and of its neighbors. So
+/// where none of them changed since the last look, the answer is the same. `awake` marks the triangles that need another
+/// look, and `near` all those that ever did. Both stay empty when nobody asks. `witness` is the side that ended the
+/// last long walk of `is_corner_beside`
+struct Workshop {
+    points: Vec<V3>
+    corners: Vec<u64>
+    pair: Vec<u64>
+    face: Vec<FaceNumber>
+    gone: Vec<bool>
+    awake: Vec<bool>
+    near: Vec<bool>
+    witness: u64
+    speck: f64
+    level: f64
+}
+
+/// A solid after cleaning. `near` marks the triangles that may be new, and `at_rest` tells that cleaning again would
+/// change nothing
+struct Cleaned { solid: Solid, near: Vec<bool>, at_rest: bool }
 
 /// Removes specks, flat slivers and points that lie inside a flat face or along a straight edge
 ///
 /// Gives nothing back when every surface is thinner than a speck. The surface moves by at most
 /// `SPECK` at specks and `LEVEL` elsewhere, per removed point
 fn Solid.cleaned(s: Solid, speck: f64) -> Option<Solid> {
-    let w = Workshop {
-        points: s.points.clone(), corners: s.corners.clone(), pair: s.pair.clone(),
-        face: s.faces.of.clone(), gone: Vec.filled(s.triangle_count(), false), speck, level: LEVEL.min(speck / 20.0),
-    }
-    w.tidy()
-    // filling a face again can uncover new specks, and removing those another fold
-    for _ in 0..4 {
-        if !w.flatten() { break }
-        w.tidy()
-    }
-    w.finish(s.faces.surfaces)
+    let .Some(c) = s.cleaned_near(Vec.filled(s.triangle_count(), true), speck) else { return .None }
+    .Some(c.solid)
 }
 
-/// Repeats the small repairs until none applies
-fn Workshop.tidy(mut w: Workshop) {
+/// The same for a surface where only the triangles marked in `fresh`, and what lies around them, can need it
+fn Solid.cleaned_near(s: Solid, fresh: [bool], speck: f64) -> Option<Cleaned> {
+    let w = Workshop {
+        points: s.points.clone(), corners: s.corners.clone(), pair: s.pair.clone(),
+        face: s.faces.of.clone(), gone: Vec.filled(s.triangle_count(), false), awake: fresh.to_vec(), near: fresh.to_vec(), witness: 0,
+        speck, level: LEVEL.min(speck / 20.0),
+    }
+    if fresh.any({ f => !f }) {
+        let known: Vec<bool> = Vec.filled(s.points.len(), false)
+        for h in 0..s.corners.len() {
+            if !fresh[h / 3] || known[s.corners[h]] { continue }
+            known[s.corners[h]] = true
+            w.rouse(h)
+        }
+    }
+    let is_tidy = w.tidy()
+    // only a last look that finds no fold puts the surface at rest
+    let at_rest = false
+    // filling a face again can uncover new specks, and removing those another fold
+    for _ in 0..4 {
+        match w.flatten() {
+            .None => {
+                at_rest = is_tidy
+                break
+            }
+            .Kept => { break }
+            .Filled => { is_tidy = w.tidy() }
+        }
+    }
+    w.finish(s.faces.surfaces, at_rest)
+}
+
+/// Marks a triangle for another look
+@inline fn Workshop.wake(mut w: Workshop, t: u64) {
+    w.awake[t] = true
+    w.near[t] = true
+}
+
+/// Wakes the triangles around the start of side `h`, and those across from it
+fn Workshop.rouse(mut w: Workshop, h: u64) {
+    if w.near.len() == 0 { return }
+    let k = h
+    loop {
+        w.wake(k / 3)
+        w.wake(w.pair[after(k)] / 3)
+        k = after(w.pair[k])
+        if k == h { break }
+    }
+}
+
+/// Repeats the small repairs until none applies. Returns whether it came to that
+fn Workshop.tidy(mut w: Workshop) -> bool {
     // every change removes a triangle, a sliver or an overlap, the limits only guard against
     // rounding that lets repairs undo each other
     for _ in 0..10 {
-        for _ in 0..20 { if !w.repair() { break } }
+        let done = false
+        for _ in 0..20 {
+            if !w.repair() {
+                done = true
+                break
+            }
+        }
         // with all specks gone, a doubled edge is a real place where the surface touches itself
-        if !w.has_twins() { break }
+        if !w.has_twins() { return done }
         let cut = false
         for h in 0..w.corners.len() { if !w.gone[h / 3] && w.untangle(h, std.f64.INFINITY) { cut = true } }
         if !cut { break }
     }
+    false
 }
 
 /// Whether any two points have more than one edge between them, or two triangles lie back to back
@@ -44,7 +112,7 @@ fn Workshop.has_twins(w: Workshop) -> bool {
     let seen: Vec<bool> = Vec.filled(w.points.len(), false)
     let from: Vec<u64> = Vec.filled(w.points.len(), w.corners.len())
     for h in 0..w.corners.len() {
-        if w.gone[h / 3] || seen[w.corners[h]] { continue }
+        if w.gone[h / 3] || !w.near[h / 3] || seen[w.corners[h]] { continue }
         seen[w.corners[h]] = true
         let k = h
         let around: u64 = 0
@@ -65,8 +133,13 @@ fn Workshop.has_twins(w: Workshop) -> bool {
 /// Goes over the mesh once and removes specks, slivers, overlaps and needless points
 fn Workshop.repair(mut w: Workshop) -> bool {
     let changed = false
+    let looks = false
     for h in 0..w.corners.len() {
-        if w.gone[h / 3] { continue }
+        if h % 3 == 0 {
+            looks = w.awake[h / 3]
+            w.awake[h / 3] = false
+        }
+        if !looks || w.gone[h / 3] { continue }
         let done = if w.edge(h).len() <= w.speck {
             // a point that lies along an edge goes to the corner next to it, and not the corner to the point
             w.merge(h, false) || w.merge(w.pair[h], false) || w.merge(h, true)
@@ -175,6 +248,11 @@ fn Workshop.merge(mut w: Workshop, h: u64, speck: bool) -> bool {
         across.push(far)
     }
     for i in 0..live.len() { w.pair[live[i]] = across[i] }
+    w.rouse_around(fan)
+    for k in live {
+        w.rouse(k)
+        w.rouse(after(k))
+    }
     // an edge around a neck that has no width leaves two fans at the point, so the surface parts there
     let around: Vec<u64> = []
     for k in live {
@@ -189,22 +267,35 @@ fn Workshop.merge(mut w: Workshop, h: u64, speck: bool) -> bool {
 /// Whether a triangle around the start of `h` clearly faces away from its end, so that the start cannot move there
 ///
 /// A quick answer for most points. A no leaves the question open
-fn Workshop.is_corner_beside(w: Workshop, h: u64) -> bool {
-    let here = w.at(h)
-    let way = w.at(after(h)).minus(here)
+fn Workshop.is_corner_beside(mut w: Workshop, h: u64) -> bool {
+    let way = w.edge(h)
+    // the sides of a hub with thousands of neighbors come up soon after each other, and mostly have the same answer
+    let last = w.witness
+    if w.corners[last] == w.corners[h] && !w.gone[last / 3] && w.faces_away(last, way) { return true }
     let k = h
+    let steps: u64 = 0
     loop {
-        let b = w.at(after(k)).minus(here)
-        let c = w.at(before(k)).minus(here)
-        let n = b.cross(c)
-        let square = n.dot(n)
-        let off = n.dot(way)
-        let longest = b.dot(b).max(c.dot(c)).max(b.minus(c).dot(b.minus(c)))
-        // wider than a speck, and farther off than the level, both with some room for rounding
-        if square > 1.01 * w.speck * w.speck * longest && off * off > 1.01 * w.level * w.level * square { return true }
+        if w.faces_away(k, way) {
+            if steps > 16 { w.witness = k }
+            return true
+        }
+        steps += 1
         k = after(w.pair[k])
         if k == h { return false }
     }
+}
+
+/// Whether the triangle of side `k` is wider than a speck and leaves the start of the side at more than a level from
+/// where `way` leads. Both with some room for rounding
+fn Workshop.faces_away(w: Workshop, k: u64, way: V3) -> bool {
+    let here = w.at(k)
+    let b = w.at(after(k)).minus(here)
+    let c = w.at(before(k)).minus(here)
+    let n = b.cross(c)
+    let square = n.dot(n)
+    let off = n.dot(way)
+    let longest = b.dot(b).max(c.dot(c)).max(b.minus(c).dot(b.minus(c)))
+    square > 1.01 * w.speck * w.speck * longest && off * off > 1.01 * w.level * w.level * square
 }
 
 /// Whether the point at the start of `h` can move to its end without changing a border between faces
@@ -258,7 +349,10 @@ fn Workshop.untangle(mut w: Workshop, h: u64, longest: f64) -> bool {
         w.renumber(b)
         w.renumber(b2)
         changed = true
-        for k in [a, a2, b, b2] { work.push(k) }
+        for k in [a, a2, b, b2] {
+            work.push(k)
+            for side in [k, after(k), before(k)] { w.rouse(side) }
+        }
     }
     changed
 }
@@ -267,7 +361,21 @@ fn Workshop.untangle(mut w: Workshop, h: u64, longest: f64) -> bool {
 fn Workshop.renumber(mut w: Workshop, h: u64) {
     let id = w.points.len()
     w.points.push(w.at(h))
-    for k in w.fan(h) { w.corners[k] = id }
+    let fan = w.fan(h)
+    for k in fan { w.corners[k] = id }
+    w.rouse_around(fan)
+}
+
+/// Wakes everything that depends on the triangles of a fan, or on what is left of them
+fn Workshop.rouse_around(mut w: Workshop, fan: [u64]) {
+    if w.near.len() == 0 { return }
+    let first = true
+    for k in fan {
+        if w.gone[k / 3] { continue }
+        if first { w.rouse(k) }
+        first = false
+        w.rouse(after(k))
+    }
 }
 
 /// Turns the long side of a sliver so it runs from the tip into the neighbor
@@ -343,32 +451,49 @@ fn Workshop.swap_edge(mut w: Workshop, h: u64, first: FaceNumber, second: FaceNu
     w.link(h1, g1)
     w.face[h / 3] = first
     w.face[g / 3] = second
+    for k in [h, h1, before(h), g] { w.rouse(k) }
     true
 }
 
 /// Collects what is left, without surfaces that are thinner than a speck all over
-fn Workshop.finish(w: Workshop, surfaces: [Surface]) -> Option<Solid> {
+fn Workshop.finish(w: Workshop, surfaces: [Surface], at_rest: bool) -> Option<Cleaned> {
     let s = w.packed(surfaces)
+    let near = [w.near[t] for t in 0..w.gone.len() if !w.gone[t]]
     if s.corners.len() == 0 { return .None }
     let (shell, count) = s.shells()
+    let thin = s.thin_shells(shell, count, w.speck)
+    if !thin.contains(true) { return .Some(Cleaned { solid: s, near, at_rest }) }
+    let rest = Workshop {
+        points: s.points.clone(), corners: s.corners.clone(), pair: s.pair.clone(),
+        face: s.faces.of.clone(), gone: [thin[i] for i in shell], awake: [], near: [], witness: 0, speck: w.speck, level: w.level,
+    }
+    let kept = rest.packed(surfaces)
+    if kept.corners.len() == 0 { return .None }
+    .Some(Cleaned { solid: kept, near: [near[t] for t in 0..shell.len() if !thin[shell[t]]], at_rest })
+}
+
+/// Which surfaces are thinner than a speck all over
+fn Solid.thin_shells(s: Solid, shell: [u64], count: u64, speck: f64) -> Vec<bool> {
     let volume: Vec<f64> = Vec.filled(count, 0.0)
     let area: Vec<f64> = Vec.filled(count, 0.0)
+    let triangles: Vec<f64> = Vec.filled(count, 0.0)
     let o = s.points[0]
-    for t in 0..s.triangle_count() {
+    for t in 0..shell.len() {
         let n = s.normal(t)
         volume[shell[t]] += s.corner(3 * t).minus(o).dot(n) / 6.0
         area[shell[t]] += n.len() / 2.0
-        // a needle has next to no area, but is no thicker than a speck either
-        for h in (3 * t)..(3 * t + 3) { area[shell[t]] += w.speck * s.corner(h).minus(s.corner(after(h))).len() }
+        triangles[shell[t]] += 1.0
     }
-    let thin = [volume[i].abs() <= w.speck * area[i] for i in 0..count]
-    if !thin.contains(true) { return .Some(s) }
-    let rest = Workshop {
-        points: s.points.clone(), corners: s.corners.clone(), pair: s.pair.clone(),
-        face: s.faces.of.clone(), gone: [thin[i] for i in shell], speck: w.speck, level: w.level,
+    // a needle has next to no area, but is no thicker than a speck either. So the sides count too, but few surfaces
+    // are so thin that their true length can matter
+    let longest = s.bounds().size().len()
+    let thin = [volume[i].abs() <= 1.01 * speck * (area[i] + 3.0 * speck * longest * triangles[i]) for i in 0..count]
+    if !thin.contains(true) { return thin }
+    for t in 0..shell.len() {
+        if !thin[shell[t]] { continue }
+        for h in (3 * t)..(3 * t + 3) { area[shell[t]] += speck * s.side_length(h) }
     }
-    let kept = rest.packed(surfaces)
-    if kept.corners.len() == 0 { .None } else { .Some(kept) }
+    [thin[i] && volume[i].abs() <= speck * area[i] for i in 0..count]
 }
 
 fn Workshop.packed(w: Workshop, surfaces: [Surface]) -> Solid {

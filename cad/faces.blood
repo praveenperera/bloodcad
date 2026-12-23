@@ -54,7 +54,7 @@ pub fn Solid.with_flush_faces_joined(s: Solid) -> Solid {
         parent[std.num.max(a, b)] = std.num.min(a, b)
     }
     let of = [FaceNumber { index: root_of(parent, f.index) } for f in s.faces.of]
-    Solid { faces: Faces { of, surfaces: s.faces.surfaces.clone() }, ..s.clone() }
+    s.clone().with_faces(Faces { of, surfaces: s.faces.surfaces.clone() })
 }
 
 /// Drops the lines between flush faces, for an operation that puts one shape together from pieces
@@ -75,7 +75,7 @@ fn root_of(parent: [u64], i: u64) -> u64 {
 /// one face with it. Only flat faces get a surface, the others are `Unknown`
 pub fn Solid.with_faces_by_angle(s: Solid, degrees: f64 = SMOOTH) -> Solid fails { ShapeError } {
     if !(degrees >= 0.0 && degrees < 90.0) { fail .BadAngle }
-    Solid { faces: Faces.by_angle(s.points, s.corners, s.pair, degrees), ..s.clone() }
+    s.clone().with_faces(Faces.by_angle(s.points, s.corners, s.pair, degrees))
 }
 
 /// Turns between neighbors up to this many degrees belong to one face when only triangles are known
@@ -156,15 +156,6 @@ fn flat_through(points: [V3], corners: [u64], members: [u64], normals: [V3], siz
         }
     }
     .Some(.Flat { through, outward: Direction { v: normal } })
-}
-
-/// The faces of two solids as one list. The numbers of `next` follow behind those of `first`
-fn Faces.followed_by(first: Faces, next: Faces) -> Faces {
-    let of = first.of.clone()
-    for f in next.of { of.push(FaceNumber { index: first.surfaces.len() + f.index }) }
-    let surfaces = first.surfaces.clone()
-    for s in next.surfaces { surfaces.push(s) }
-    Faces { of, surfaces }
 }
 
 /// The faces of some of the triangles, in the order given, numbered anew without gaps

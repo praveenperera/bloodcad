@@ -13,78 +13,52 @@ namespace cad
 
 /// Two solids, ready for questions about them
 ///
-/// `still` holds the points of the first solid before they moved by a hair along `normals`. `grow` is 1
-/// if they moved outward and -1 if inward, and also settles exact ties
-struct Pairing { p: Solid, q: Solid, still: Vec<V3>, normals: Vec<V3>, grow: f64 }
+/// `moved` holds the points of the first solid after they moved by a hair along `normals`. `grow` is 1 if they
+/// moved outward and -1 if inward, and also settles exact ties
+struct Pairing { p: Cutout, q: Cutout, moved: Vec<V3>, normals: Vec<V3>, grow: f64 }
 
 /// Which solid owns the edge in an edge-triangle question
 @derive(Copy, Eq) enum Role { FirstCuts, SecondCuts }
 
-fn Pairing.new(p: Solid, q: Solid, grow: f64, stuck_reach: f64) -> Pairing {
-    let normals = p.point_normals()
-    let reach = [if is_stuck(x) { stuck_reach } else { 1.0 / x.max(0.25) } for x in p.leanings(normals)]
-    let points = [p.points[i].plus(normals[i].times(grow * HAIR * reach[i])) for i in 0..p.points.len()]
-    Pairing { p: Solid { points, ..p.clone() }, q: q.clone(), still: p.points.clone(), normals, grow }
-}
-
-/// Normals weighted by the angle of each triangle at the point
-fn Solid.point_normals(s: Solid) -> Vec<V3> {
-    let sums: Vec<V3> = Vec.filled(s.points.len(), v3(0.0, 0.0, 0.0))
-    for h in 0..s.corners.len() {
-        let at = s.corner(h)
-        let u = s.corner(after(h)).minus(at)
-        let v = s.corner(before(h)).minus(at)
-        let n = u.cross(v)
-        let angle = std.f64.atan2(n.len(), u.dot(v))
-        sums[s.corners[h]] = sums[s.corners[h]].plus(n.unit().times(angle))
-    }
-    for n in mut sums { n = n.unit() }
-    sums
-}
-
-/// How much the flat around each point that leans away most still looks along the normal, 1 if none leans
+/// `near_p` and `near_q` are the parts of `p` and of the other solid that can meet each other
 ///
-/// A point has to move by one over this so that every flat around it moves by 1 or more. At a needle that
-/// would be far, so 4 is the most
-fn Solid.leanings(s: Solid, normals: [V3]) -> Vec<f64> {
-    let least: Vec<f64> = Vec.filled(s.points.len(), 1.0)
-    for t in 0..s.triangle_count() {
-        let up = s.normal(t).unit()
-        for h in (3 * t)..(3 * t + 3) { least[s.corners[h]] = least[s.corners[h]].min(normals[s.corners[h]].dot(up)) }
-    }
-    least
+/// At a needle a point would have to move far for every flat around it to move by a hair, so 4 hairs are the most
+fn Pairing.new(p: Solid, move near_p: Cutout, move near_q: Cutout, grow: f64, stuck_reach: f64) -> Pairing {
+    let (normals, leanings) = p.outward(near_p)
+    let reach = [if is_stuck(x) { stuck_reach } else { 1.0 / x.max(0.25) } for x in leanings]
+    let moved = [near_p.at[i].plus(normals[i].times(grow * HAIR * reach[i])) for i in 0..near_p.at.len()]
+    Pairing { p: near_p, q: near_q, moved, normals, grow }
 }
-
-/// Whether a flat looks away from the normal by more than rounding
-@inline fn is_stuck(leaning: f64) -> bool { leaning < -1e-9 }
-
-/// Whether some corner has no way outward
-fn Solid.has_stuck_corner(s: Solid) -> bool { s.leanings(s.point_normals()).any({ x => is_stuck(x) }) }
 
 @inline fn one_if(b: bool) -> i64 { if b { 1 } else { 0 } }
 
 /// Whether side `h` is the one that stands for its edge
 @inline fn Solid.leads(s: Solid, h: u64) -> bool { s.corners[h] < s.corners[s.pair[h]] }
-@inline fn Solid.leader(s: Solid, h: u64) -> u64 { if s.leads(h) { h } else { s.pair[h] } }
 
 fn Pairing.nudged(k: Pairing, v: u64, first: bool) -> Nudged {
-    if first { Nudged { at: k.p.points[v], push: k.normals[v].times(k.grow), first } }
-    else { Nudged { at: k.q.points[v], push: ORIGIN, first } }
+    if first { Nudged { at: k.moved[v], push: k.normals[v].times(k.grow), first } }
+    else { Nudged { at: k.q.at[v], push: ORIGIN, first } }
 }
 
 /// The point at the start of side `h` of the first solid or the second
 @inline fn Pairing.point_at(k: Pairing, h: u64, first: bool) -> u64 { if first { k.p.corners[h] } else { k.q.corners[h] } }
 @inline fn Pairing.leads(k: Pairing, h: u64, first: bool) -> bool { if first { k.p.leads(h) } else { k.q.leads(h) } }
-@inline fn Pairing.leader(k: Pairing, h: u64, first: bool) -> u64 { if first { k.p.leader(h) } else { k.q.leader(h) } }
 
-/// How often edge `h` of one solid passes above point `v` of the other in plan, 1 if it heads for
+/// The two ends of the edge at side `h`, in the same order from both sides
+fn Pairing.ends(k: Pairing, h: u64, first: bool) -> (u64, u64) {
+    let (a, b) = (k.point_at(h, first), k.point_at(after(h), first))
+    if a < b { (a, b) } else { (b, a) }
+}
+
+/// How often the edge at side `h` of one solid passes above point `v` of the other in plan, 1 if it heads for
 /// larger x and -1 for smaller. With `FirstCuts` the point is on the first solid, and the edge has to
 /// have the larger y. Otherwise it is on the second, and the edge has to have the smaller y
 fn Pairing.over(k: Pairing, v: u64, h: u64, role: Role) -> i64 {
     let first = role == .FirstCuts
     let at = k.nudged(v, first)
-    let from = k.nudged(k.point_at(h, !first), !first)
-    let to = k.nudged(k.point_at(after(h), !first), !first)
+    let (low, high) = k.ends(h, !first)
+    let from = k.nudged(low, !first)
+    let to = k.nudged(high, !first)
     let s = if first { one_if(is_before(at, to)) - one_if(is_before(at, from)) }
         else { one_if(is_before(from, at)) - one_if(is_before(to, at)) }
     if s == 0 { return 0 }
@@ -92,13 +66,13 @@ fn Pairing.over(k: Pairing, v: u64, h: u64, role: Role) -> i64 {
     if (if first { side < 0 } else { side > 0 }) { s } else { 0 }
 }
 
-/// How edge `a` of the first solid crosses below edge `b` of the second, seen from above
+/// How the edge at side `a` of the first solid crosses below the one at side `b` of the second, seen from above
 fn Pairing.crossed(k: Pairing, a: u64, b: u64) -> i64 {
-    let s = k.over(k.p.corners[after(a)], b, .FirstCuts) - k.over(k.p.corners[a], b, .FirstCuts)
-        + k.over(k.q.corners[after(b)], a, .SecondCuts) - k.over(k.q.corners[b], a, .SecondCuts)
+    let (from_a, to_a) = k.ends(a, true)
+    let (from_b, to_b) = k.ends(b, false)
+    let s = k.over(to_a, b, .FirstCuts) - k.over(from_a, b, .FirstCuts) + k.over(to_b, a, .SecondCuts) - k.over(from_b, a, .SecondCuts)
     if s == 0 { return 0 }
-    let side = side_of_plane(k.nudged(k.p.corners[a], true), k.nudged(k.p.corners[after(a)], true),
-        k.nudged(k.q.corners[after(b)], false), k.nudged(k.q.corners[b], false))
+    let side = side_of_plane(k.nudged(from_a, true), k.nudged(to_a, true), k.nudged(to_b, false), k.nudged(from_b, false))
     if side * s < 0 { s } else { 0 }
 }
 
@@ -108,7 +82,7 @@ fn Pairing.above(k: Pairing, v: u64, t: u64, role: Role) -> i64 {
     let first = role == .FirstCuts
     let s: i64 = 0
     for h in (3 * t)..(3 * t + 3) {
-        let o = k.over(v, k.leader(h, !first), role)
+        let o = k.over(v, h, role)
         s += if first == k.leads(h, !first) { -o } else { o }
     }
     if s == 0 { return 0 }
@@ -136,8 +110,7 @@ fn Pairing.pierce(k: Pairing, edge: u64, face: u64, role: Role) -> Option<Hit> {
     let s = k.above(from, face, role) - k.above(to, face, role)
     if !first { s = -s }
     for h in (3 * face)..(3 * face + 3) {
-        let other = k.leader(h, !first)
-        let c = if first { k.crossed(edge, other) } else { k.crossed(other, edge) }
+        let c = if first { k.crossed(edge, h) } else { k.crossed(h, edge) }
         s -= if k.leads(h, !first) { c } else { -c }
     }
     if s == 0 { return .None }
@@ -186,7 +159,7 @@ fn Pairing.settled(k: Pairing, edge: u64, face: u64, first: bool, at: V3) -> V3 
 }
 
 fn Pairing.still_at(k: Pairing, h: u64, first: bool) -> V3 {
-    if first { k.still[k.p.corners[h]] } else { k.q.points[k.q.corners[h]] }
+    if first { k.p.at[k.p.corners[h]] } else { k.q.at[k.q.corners[h]] }
 }
 
 fn Solid.tree(s: Solid, grow: f64) -> BoxTree {
@@ -207,10 +180,10 @@ fn Pairing.hits(k: Pairing, tree: BoxTree, role: Role) -> Vec<Hit> {
     for h in 0..sides {
         let probe = if role == .FirstCuts {
             if !k.p.leads(h) { continue }
-            Bounds.of([k.p.corner(h), k.p.corner(after(h))])
+            Bounds.of([k.moved[k.p.corners[h]], k.moved[k.p.corners[after(h)]]])
         } else {
             if !k.q.leads(h) { continue }
-            Bounds.of([k.q.corner(h), k.q.corner(after(h))])
+            Bounds.of([k.q.at[k.q.corners[h]], k.q.at[k.q.corners[after(h)]]])
         }
         // in order, so that the result does not depend on how the tree was built
         tree.neighbors(probe, mut stack, mut near)
@@ -222,39 +195,61 @@ fn Pairing.hits(k: Pairing, tree: BoxTree, role: Role) -> Vec<Hit> {
 /// How many times the other solid surrounds each point of the one that `role` names
 ///
 /// The number changes along an edge by nothing but its crossings, exactly as counted. So one search for each
-/// connected piece is enough, and the rest follows from point to point
+/// connected piece is enough, and the rest follows from point to point. Points outside of the box around the
+/// other solid need no search
 fn Pairing.winding(k: Pairing, tree: BoxTree, role: Role, hits: [Hit]) -> Vec<i64> {
-    let first = role == .FirstCuts
-    let n = if first { k.p.points.len() } else { k.q.points.len() }
-    let sides = if first { k.p.corners.len() } else { k.q.corners.len() }
-    let change: Vec<i32> = Vec.filled(sides, 0i32)
+    if role == .FirstCuts { k.winding_along(k.p, k.moved, k.q.bounds, tree, role, hits) }
+    else { k.winding_along(k.q, k.q.at, k.p.bounds, tree, role, hits) }
+}
+
+/// Whether side `h` is the one that stands for its edge among those here
+@inline fn Cutout.stands(c: Cutout, h: u64) -> bool { c.pair[h] == .None || c.leads(h) }
+
+fn Pairing.winding_along(k: Pairing, own: Cutout, at: [V3], other: Bounds, tree: BoxTree, role: Role, hits: [Hit]) -> Vec<i64> {
+    let n = at.len()
+    let change: Vec<i32> = Vec.filled(own.corners.len(), 0i32)
     for h in hits { change[h.edge] += h.s.to_i32() }
-    // a side that leaves each point
-    let leaving: Vec<u64> = Vec.filled(n, 0u64)
-    for h in 0..sides { leaving[k.point_at(h, first)] = h }
+    // one side for every edge, listed at both of its ends
+    let first: Vec<u64> = Vec.filled(n + 1, 0u64)
+    for h in 0..own.corners.len() {
+        if !own.stands(h) { continue }
+        first[own.corners[h] + 1] += 1
+        first[own.corners[after(h)] + 1] += 1
+    }
+    for v in 0..n { first[v + 1] += first[v] }
+    let next = first.clone()
+    let sides: Vec<u64> = Vec.filled(first[n], 0u64)
+    for h in 0..own.corners.len() {
+        if !own.stands(h) { continue }
+        for v in [own.corners[h], own.corners[after(h)]] {
+            sides[next[v]] = h
+            next[v] += 1
+        }
+    }
     let result: Vec<i64> = Vec.filled(n, 0i64)
     let known: Vec<bool> = Vec.filled(n, false)
     let stack: Vec<u64> = []
     let near: Vec<u64> = []
     let work: Vec<u64> = []
-    for start in 0..n {
-        if known[start] { continue }
-        result[start] = k.winding_at(start, tree, role, mut stack, mut near)
-        known[start] = true
-        work.push(start)
-        while work.try_pop() is .Some(v) {
-            let h = leaving[v]
-            loop {
-                let to = k.point_at(after(h), first)
-                if !known[to] {
+    // the hair moves a point by 4 of its lengths at most
+    let around = other.grown(8.0 * HAIR)
+    for searches in [false, true] {
+        for start in 0..n {
+            if known[start] { continue }
+            if searches { result[start] = k.winding_at(start, tree, role, mut stack, mut near) }
+            else if around.touches(Bounds { low: at[start], high: at[start] }) { continue }
+            known[start] = true
+            work.push(start)
+            while work.try_pop() is .Some(v) {
+                for i in first[v]..first[v + 1] {
+                    let h = sides[i]
+                    let step = change[h].to_i64()
+                    let (to, value) = if own.corners[h] == v { (own.corners[after(h)], result[v] - step) } else { (own.corners[h], result[v] + step) }
+                    if known[to] { continue }
                     known[to] = true
-                    let e = k.leader(h, first)
-                    let step = change[e].to_i64()
-                    result[to] = if e == h { result[v] - step } else { result[v] + step }
+                    result[to] = value
                     work.push(to)
                 }
-                h = after(if first { k.p.pair[h] } else { k.q.pair[h] })
-                if h == leaving[v] { break }
             }
         }
     }
@@ -263,7 +258,7 @@ fn Pairing.winding(k: Pairing, tree: BoxTree, role: Role, hits: [Hit]) -> Vec<i6
 
 fn Pairing.winding_at(k: Pairing, v: u64, tree: BoxTree, role: Role, mut stack: Vec<u64>, mut near: Vec<u64>) -> i64 {
     let first = role == .FirstCuts
-    let at = if first { k.p.points[v] } else { k.q.points[v] }
+    let at = if first { k.moved[v] } else { k.q.at[v] }
     // the first solid looks up and the second looks down, as in the crossing test
     let probe = if first { Bounds { low: at, high: v3(at.x, at.y, std.f64.INFINITY) } }
         else { Bounds { low: v3(at.x, at.y, std.f64.NEG_INFINITY), high: at } }

@@ -1,16 +1,21 @@
 namespace cad
 
-/// Fills flat faces again whose triangles lie on top of each other. Returns whether it changed any
+/// What came of the search for folds in flat faces
+@derive(Copy, Eq) enum Folds { None, Kept, Filled }
+
+/// Fills flat faces again whose triangles lie on top of each other
 ///
 /// When two faces agree only up to rounding, the line where they cut each other has no true place.
 /// It wanders over the common plane, and the pieces between can overlap. The outline of the whole
 /// flat face is still right, so this keeps the outline and drops what is inside
-fn Workshop.flatten(mut w: Workshop) -> bool {
-    let changed = false
-    let patch: Vec<u64> = Vec.filled(w.gone.len(), 0u64)
+fn Workshop.flatten(mut w: Workshop) -> Folds {
+    let found = Folds.None
+    let patch: Vec<u64> = []
     let number: u64 = 0
     for h in 0..w.corners.len() {
-        if w.gone[h / 3] || !w.is_fold(h) { continue }
+        if w.gone[h / 3] || !w.near[h / 3] || !w.is_fold(h) { continue }
+        if found == .None { found = .Kept }
+        while patch.len() < w.gone.len() { patch.push(0) }
         let mine = h / 3
         let other = w.pair[h] / 3
         // the larger triangle gives the more reliable plane
@@ -20,13 +25,12 @@ fn Workshop.flatten(mut w: Workshop) -> bool {
             let normal = w.area_vector(seed).unit()
             let members = w.spread(seed, normal, mut patch, number)
             if w.refill(members, patch, number, normal) {
-                while patch.len() < w.gone.len() { patch.push(0) }
-                changed = true
+                found = .Filled
                 break
             }
         }
     }
-    changed
+    found
 }
 
 /// Whether the triangles at side `h` lie on each other and face opposite ways
@@ -246,7 +250,11 @@ fn Workshop.refill(mut w: Workshop, members: [u64], patch: [u64], number: u64, n
     let known = w.numbers_of(members, first / 3, normal)
     for f in known { w.face.push(f) }
     while w.pair.len() < w.corners.len() { w.pair.push(0) }
-    while w.gone.len() < w.corners.len() / 3 { w.gone.push(false) }
+    while w.gone.len() < w.corners.len() / 3 {
+        w.gone.push(false)
+        w.awake.push(true)
+        w.near.push(true)
+    }
     for t in members { w.gone[t] = true }
 
     // the triangles outside have to be cut at the crossings too
@@ -281,6 +289,11 @@ fn Workshop.refill(mut w: Workshop, members: [u64], patch: [u64], number: u64, n
             done.insert(k)
             w.corners[k] = id
         }
+    }
+    // everything that borders on the new triangles needs another look
+    for o in outside {
+        let h = resolve(moved, o.0)
+        for k in [h, after(h), before(h)] { w.rouse(k) }
     }
     // a triangle outside can have been cut right at its own corner, which leaves nothing of it
     for o in outside {
@@ -475,6 +488,8 @@ fn Workshop.notch(mut w: Workshop, h: u64, vertex: u64, mut moved: Map<u64, u64>
     for v in [vertex, b, c] { w.corners.push(v) }
     for _ in 0..3 { w.pair.push(0) }
     w.gone.push(false)
+    w.awake.push(true)
+    w.near.push(true)
     w.face.push(w.face[h / 3])
     w.corners[h1] = vertex
     w.link(fresh + 1, w.pair[h1])

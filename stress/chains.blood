@@ -1,0 +1,79 @@
+namespace stress
+
+// Runs of Booleans on one part. After the first one the kernel knows that the part is clean and looks only at what a
+// tool changes. A moved part has lost that knowledge, so moving it by nothing makes the kernel look everywhere, and
+// both ways have to give the very same solid
+
+/// `steps` counts the Booleans, `kept` those that left a part to go on with, and `refused` those that refused both ways
+struct ChainVerdict { faults: Vec<str>, steps: u64, kept: u64, refused: u64 }
+
+/// Where two solids differ first
+fn difference(a: cad.Solid, b: cad.Solid) -> Option<str> {
+    if a.triangle_count() != b.triangle_count() { return .Some("${a.triangle_count()} triangles instead of ${b.triangle_count()}") }
+    if a.corners() != b.corners() { return .Some("other corners") }
+    let (p, q) = (a.points(), b.points())
+    for i in 0..p.len() { if p[i] != q[i] { return .Some("point $i is off") } }
+    if a.face_numbers() != b.face_numbers() { .Some("other faces") } else { .None }
+}
+
+/// Joins, cuts and intersects a part with the tools of a few hard cases. The same tools come back, so their faces meet
+/// those that they left before
+fn chain_judge(family: Family, seed: u64) -> ChainVerdict {
+    let v = ChainVerdict { faults: [], steps: 0, kept: 0, refused: 0 }
+    let .Ok(first) = (try build(family, seed)) else { return v }
+    let tools: Vec<cad.Solid> = [first.q.clone()]
+    for i in 1u64..4 { if (try build(family, seed + 7919 * i)).ok() is .Some(c) { tools.push(c.q.clone()) } }
+    let d = Dice.new(seed)
+    let part = first.p.clone()
+    for i in 0u64..8 {
+        let tool = tools[d.pick(tools.len())]
+        // most of what a part goes through is cutting, and an intersection takes nearly everything away
+        let way = d.pick(8)
+        let fresh = (try part.moved(cad.Affine.identity())).ok() ?? part.clone()
+        let (name, quick, slow) = if way < 4 { ("cut", answer(try cad.cut(part, tool)), answer(try cad.cut(fresh, tool))) }
+            else if way < 7 { ("union", answer(try cad.union(part, tool)), answer(try cad.union(fresh, tool))) }
+            else { ("intersect", answer(try cad.intersect(part, tool)), answer(try cad.intersect(fresh, tool))) }
+        v.steps += 1
+        match (quick, slow) {
+            (.Solid(a), .Solid(b)) => {
+                if difference(a, b) is .Some(what) {
+                    v.faults.push("step $i $name: $what")
+                    return v
+                }
+                part = a.clone()
+                v.kept += 1
+            }
+            (.Nothing, .Nothing) => {}
+            (.Refused, .Refused) => { v.refused += 1 }
+            _ => {
+                v.faults.push("step $i $name: another answer")
+                return v
+            }
+        }
+    }
+    v
+}
+
+fn chain_all(name: str, first: u64, count: u64) -> Option<u64> needs { std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    let bad: u64 = 0
+    let known = false
+    for f in FAMILIES {
+        if name != "all" && name != f.0 { continue }
+        known = true
+        let seeds = Vec.from_fn<u64>(count) { i => first + i }
+        let verdicts = std.tasks.par_map_dynamic(seeds, 4, { s => chain_judge(f.1, s) })
+        let (steps, kept, refused, wrong) = (0u64, 0u64, 0u64, 0u64)
+        for i in 0..verdicts.len() {
+            let v = verdicts[i]
+            steps += v.steps
+            kept += v.kept
+            refused += v.refused
+            if v.faults.len() == 0 { continue }
+            wrong += 1
+            if wrong <= 12 { std.sys.Stdio.write_out("  ${f.0} ${seeds[i]} ${std.text.join(v.faults, ", ")}\n")? }
+        }
+        std.sys.Stdio.write_out("${f.0}: $count parts in $steps steps, $kept kept, $refused refused, $wrong different\n")?
+        bad += wrong
+    }
+    if known { .Some(bad) } else { .None }
+}

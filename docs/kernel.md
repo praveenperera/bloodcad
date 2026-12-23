@@ -24,6 +24,13 @@ fills it again. Cleaning can damage a wall that is about as thin as a speck. The
 kernel notices, and cleans again with a speck of 0.000002 mm and then 0.0000002
 mm.
 
+**Large parts and small tools.** Only the triangles next to the other solid, and those above or
+below it, go through these steps. All others are copied, in the same order. A solid that a
+Boolean returns also remembers that it is clean and sound. The next Boolean then cleans and
+searches only around what it changed. Moving a solid, giving its faces other numbers or
+reading it from a file takes that back, and the next Boolean looks at all of it once more. The
+result is the same either way, corner for corner.
+
 ## Faces that should meet
 
 `1.1 + 0.6` and `1.7` differ in the last digit, so a post can miss the block below
@@ -124,6 +131,12 @@ mm from that face, or looks another way and is wider than that. The surface itse
 is right in these cases. They come from flush faces, equal only up to rounding, that folded over
 each other. The kernel fills both as one patch, and the border between them can
 move.
+
+**Cuts one after the other.** `stress chains` joins, cuts and intersects one part eight times with
+the hard shapes above, and takes the same tools again and again. It makes each step twice,
+once with a part that remembers that it is clean and once with one that does not, and both have
+to give the same corners, triangles and face numbers. In `stress chains all 1000 6000` all 54,000
+parts did, over 432,000 steps.
 
 **Fewer triangles.** `stress simplify all 1000 180` takes triangles away from solids of
 these families and from fields made of them, each within a random distance. Code that
@@ -227,11 +240,11 @@ with no angle at its tip. The other two are one frame of 0.1 mm that could have 
   or 0.001 mm for bodies of one part. A thinner overlap, or one that misses all spots,
   stays unseen. A body of 0.03 mm that is barely thick enough can miss them. `print`
   searches everywhere, and refuses such bodies before it writes the file
-- **A Boolean looks at both solids as a whole**, however small the cut. So 400 cuts
-  one after the other take far longer than one `cut_all` with 400 tools
-- **Round faces with thousands of strips are slow to cut.** A bore through a cylinder
-  with 20,000 triangles takes about 1 second, and with 40,000 about 8. The normal
-  tolerances give a few hundred strips
+- **Many cuts one after the other** still copy the part each time, 0.1 to 0.2 seconds for a
+  million triangles. One `cut_all` with all tools is faster
+- **A face at an angle with thousands of narrow strips around it is slow to cut.** A bore
+  through an upright cylinder with 10,000 strips takes half a second, and through one that is turned
+  every way about 8 seconds. The normal tolerances give a few hundred strips
 
 ## Speed
 
@@ -242,13 +255,17 @@ On a 16-core desktop processor with other work running, in a release build:
 | Build and check the bassinet, 12 Booleans, 6,740 and 1,680 triangles | 0.13 s |
 | 24,000 stress pairs with their judge, on all cores | 25 s |
 
-Large parts, as processor time on one core. A ball is made and cut by its copy:
+Large parts, as processor time on one core:
 
 | Step | Time | Memory |
 | --- | ---: | ---: |
-| Two balls of 100,000 triangles each | 0.3 s | 70 MB |
-| Two balls of 1,000,000 triangles each | 4.1 s | 600 MB |
-| Join 125 balls of 1,300 triangles each with `join_all` | 3.4 s | 125 MB |
+| Make a ball of 100,000 triangles and cut it by its copy | 0.3 s | 70 MB |
+| The same with 1,000,000 triangles | 4.1 s | 600 MB |
+| Make a ball of 1,000,000 triangles and cut 200 pits into it, one after the other | 27 s | 530 MB |
+| The same with a lattice of 1,000,000 triangles | 38 s | 570 MB |
+| Join 1,000 separate balls of 2,000 triangles each with `join_all` | 34 s | 900 MB |
+| Join 1,000 balls that touch their neighbors | 28 s | 800 MB |
+| Bore through an upright cylinder with 10,000 strips | 0.5 s | 33 MB |
 
 Tested on Linux x86-64 only.
 

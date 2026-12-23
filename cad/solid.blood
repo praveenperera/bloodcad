@@ -7,7 +7,14 @@ namespace cad
 /// Private fields keep every `Solid` closed and within `REACH`: each edge has exactly two triangles.
 /// A solid may have several separate surfaces, but no operation joins solids without checking them.
 /// `faces` remembers for every triangle which face of the model it came from
-pub struct Solid { priv points: Vec<V3>, priv corners: Vec<u64>, priv pair: Vec<u64>, priv faces: Faces }
+///
+/// `at_rest` says that a Boolean cleaned this very surface, found nothing more to do anywhere and no flaw. The next
+/// Boolean then looks only at what it changes. Only `proven_clean` may say so, and any other change of a solid takes
+/// it back
+pub struct Solid { priv points: Vec<V3>, priv corners: Vec<u64>, priv pair: Vec<u64>, priv faces: Faces, priv at_rest: bool }
+
+/// The same triangles with other face numbers. Without a border between them, faces may have points to clean away
+fn Solid.with_faces(move s: Solid, move faces: Faces) -> Solid { Solid { faces, at_rest: false, ..s } }
 
 /// The next side of the same triangle
 fn after(h: u64) -> u64 { if h % 3 == 2 { h - 2 } else { h + 1 } }
@@ -123,7 +130,7 @@ fn Solid.from_sides(points: [V3], corners: [u64], move pair: Vec<u64>, move face
     }
     let known = match move faces { .Some(f) => f, .None => Faces.by_angle(kept, fresh, pair, SMOOTH) }
     assert known.of.len() * 3 == fresh.len()
-    Solid { points: kept, corners: fresh, pair, faces: known }
+    Solid { points: kept, corners: fresh, pair, faces: known, at_rest: false }
 }
 
 /// The corner points of the triangles
@@ -185,28 +192,34 @@ pub fn Solid.centroid(s: Solid) -> V3 {
 /// Number of each triangle's connected surface, and how many there are
 fn Solid.shells(s: Solid) -> (Vec<u64>, u64) { shells_of(s.pair) }
 
+/// The triangle at the end of the way down from `t`. Shortens the way for the next time
+fn lowest(mut lower: Vec<u64>, t: u64) -> u64 {
+    let k = t
+    while lower[k] != k {
+        lower[k] = lower[lower[k]]
+        k = lower[k]
+    }
+    k
+}
+
 /// The same for the pairs of edges of a file
 fn shells_of(pair: [u64]) -> (Vec<u64>, u64) {
-    let none = pair.len() / 3
-    let shell: Vec<u64> = Vec.filled(none, none)
-    let count: u64 = 0
-    let stack: Vec<u64> = []
-    for t in 0..none {
-        if shell[t] != none { continue }
-        stack.push(t)
-        shell[t] = count
-        while stack.try_pop() is .Some(k) {
-            for h in (3 * k)..(3 * k + 3) {
-                let other = pair[h] / 3
-                if shell[other] == none {
-                    shell[other] = count
-                    stack.push(other)
-                }
-            }
-        }
-        count += 1
+    // every triangle leads to one with a lower number in its surface, and the lowest one to itself. Going over the
+    // sides in order stays close in memory, where a walk from neighbor to neighbor jumps
+    let lower = Vec.from_fn<u64>(pair.len() / 3) { t => t }
+    for h in 0..pair.len() {
+        if pair[h] >= h { continue }
+        let (a, b) = (lowest(mut lower, h / 3), lowest(mut lower, pair[h] / 3))
+        if a < b { lower[b] = a } else { lower[a] = b }
     }
-    (shell, count)
+    let count: u64 = 0
+    for t in 0..lower.len() {
+        if lower[t] == t {
+            lower[t] = count
+            count += 1
+        } else { lower[t] = lower[lower[t]] }
+    }
+    (lower, count)
 }
 
 /// Number of separate closed surfaces. A sealed cavity counts as one
@@ -231,7 +244,7 @@ pub fn Solid.moved(s: Solid, m: Affine) -> Solid fails { ShapeError } {
     }
     let faces = Faces { of: s.faces.of.clone(), surfaces: [f.moved(m) for f in s.faces.surfaces] }
     let result = if m.mirrors() { s.mirrored_onto(move points, move faces) } else {
-        Solid { points, corners: s.corners.clone(), pair: s.pair.clone(), faces }
+        Solid { points, corners: s.corners.clone(), pair: s.pair.clone(), faces, at_rest: false }
     }
     if result.volume() <= 0.0 { fail .Singular }
     result
@@ -251,5 +264,5 @@ fn Solid.mirrored_onto(s: Solid, move points: Vec<V3>, move faces: Faces) -> Sol
             pair.push(other / 3 * 3 + 2 - other % 3)
         }
     }
-    Solid { points, corners, pair, faces }
+    Solid { points, corners, pair, faces, at_rest: false }
 }
