@@ -19,7 +19,10 @@ const NEEDLE: f64 = 1.5 * SPECK
 /// Refusing a sound solid is worse than missing a flaw too small to see, so damage near the size of a
 /// speck passes. A solid that touches itself passes too. The search looks for edges that go through
 /// the inside of a triangle, so it misses surfaces that cross at nothing but edges and corners
-fn Solid.is_tangled(s: Solid) -> bool {
+fn Solid.is_tangled(s: Solid) -> bool { s.tangle().is_some() }
+
+/// A place where the surface passes through itself, by the rules of `is_tangled`
+fn Solid.tangle(s: Solid) -> Option<V3> {
     let facets: Vec<Facet> = Vec.with_capacity<Facet>(s.triangle_count())
     for t in 0..s.triangle_count() {
         let at = s.triangle(t)
@@ -28,7 +31,7 @@ fn Solid.is_tangled(s: Solid) -> bool {
     }
     for h in 0..s.corners.len() {
         let (a, b) = (facets[h / 3], facets[s.pair[h] / 3])
-        if s.leads(h) && a.height >= NEEDLE && b.height >= NEEDLE && are_folded(a.at, b.at, CREASE) { return true }
+        if s.leads(h) && a.height >= NEEDLE && b.height >= NEEDLE && are_folded(a.at, b.at, CREASE) { return .Some(s.corner(h)) }
     }
     let tree = s.tree(0.0)
     let stack: Vec<u64> = []
@@ -38,10 +41,11 @@ fn Solid.is_tangled(s: Solid) -> bool {
         tree.collect(tree.boxes[t], mut stack, mut found)
         for other in found {
             if other <= t { continue }
-            if facets[t].is_pierced_by(facets[other]) || facets[other].is_pierced_by(facets[t]) { return true }
+            if facets[t].pierced_at(facets[other]) is .Some(x) { return .Some(x) }
+            if facets[other].pierced_at(facets[t]) is .Some(x) { return .Some(x) }
         }
     }
-    false
+    .None
 }
 
 /// Whether two triangles that share an edge face opposite ways and lie within `limit` of each other
@@ -58,17 +62,18 @@ fn are_folded(a: [V3; 3], b: [V3; 3], limit: f64) -> bool {
 /// Height of a point over the plane of the triangle
 fn Facet.over(a: Facet, p: V3) -> f64 { p.minus(a.at[0]).dot(a.normal) }
 
-/// Whether an edge of `b` goes through the inside of `a`
-fn Facet.is_pierced_by(a: Facet, b: Facet) -> bool {
+/// Where an edge of `b` goes through the inside of `a`
+fn Facet.pierced_at(a: Facet, b: Facet) -> Option<V3> {
     let height = [a.over(b.at[0]), a.over(b.at[1]), a.over(b.at[2])]
     for k in 0..3 {
         let p = height[k]
         let q = height[(k + 1) % 3]
         if !(p > DEEP && q < -DEEP || p < -DEEP && q > DEEP) { continue }
         let from = b.at[k]
-        if a.holds(from.plus(b.at[(k + 1) % 3].minus(from).times(p / (p - q)))) { return true }
+        let at = from.plus(b.at[(k + 1) % 3].minus(from).times(p / (p - q)))
+        if a.holds(at) { return .Some(at) }
     }
-    false
+    .None
 }
 
 /// Whether a point of the plane lies deeper than `DEEP` inside all three edges
