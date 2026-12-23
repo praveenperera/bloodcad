@@ -132,12 +132,22 @@ build() { blood_in release build "$1.main" --release -o "build/$1"; }
 # the measured printer of the person, once there is one
 printer() { if [ -f printer.json ]; then case " $* " in *" --printer "*) ;; *) echo printer.json ;; esac; fi; }
 
+# whether the design has a dbg outside of its tests, which a check does not run
+prints() {
+  find "$name" -name '*.blood' ! -name '*_tests.blood' -exec awk '
+    /^test .*[^}]$/ { inside = 1 }
+    !inside && !/^test / && /dbg\(/ { found = 1 }
+    /^}/ { inside = 0 }
+    END { exit !found }
+  ' {} +
+}
+
 check() {
   design "$@"
   shift
   local own made=build/$name
   # only a dev build prints what dbg gets
-  if grep -q 'dbg(' "$name"/*.blood; then
+  if prints; then
     made=build/$name-dev
     say "a dev build, which is slower, so that dbg prints"
     blood_in dev build "$name.main" --dev -o "$made" >"$logs/build" 2>&1 || { cat "$logs/build" >&2; exit 1; }

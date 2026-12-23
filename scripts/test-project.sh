@@ -80,6 +80,8 @@ tells "a note of the slicer"
 
 # dbg prints in a check, although other checks are release builds
 cp clip/main.blood "$work/main.blood"
+passes ./bloodcad.sh check clip width=78
+if grep 'a dev build' "$work/log"; then fail "took a dbg in a test for one in the model"; fi
 sed -i 's/^        let design = kit.Design.new(printer)$/        let _ = dbg(w * 1000.0)\n&/' clip/main.blood
 passes ./bloodcad.sh check clip width=77
 tells ": 77000.0"
