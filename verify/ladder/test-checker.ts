@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { check, readDelivery, type Fact, type Target } from "./facts.ts";
 import { gapBetween } from "./gap.ts";
-import { corner, moved, readStl, sectionOf, sharpLength, solidOf, thinShare, writeStl, type Triangles } from "./mesh.ts";
+import { corner, moved, readStl, sectionOf, sharpLength, solidOf, thinnestWall, thinShare, writeStl, type Triangles } from "./mesh.ts";
 import { blocked, bodies, bounds, free, gap, holes, line, overhang, points, section, tunnels, volume } from "./say.ts";
 import { add, place, scale, shift, sub, then, turn, type Vec } from "./vec.ts";
 
@@ -78,6 +78,15 @@ for (const strips of [1, 40, 160, 400]) {
 }
 const thinOf = (height: number, limit: number) => thinShare(solidOf(box([0, 0, 0], [10, 10, height])), limit, 2000);
 say([0.0005, 0.01, 1.7].every((height) => thinOf(height, 1.8) > 0.7) && thinOf(1.9, 1.8) === 0 && thinOf(1.7, 1.6) === 0, "a sheet is thin at 0.0005, 0.01 and 1.7 mm, and not at 1.9 mm");
+
+/** A long wedge that is 0 mm thick at one end and `high` at the other */
+const wedge = (high: number): Triangles => {
+  const p: Vec[] = [[0, 0, 0], [10, 0, 0], [10, 0, high], [0, 10, 0], [10, 10, 0], [10, 10, high]];
+  return Float64Array.from([[0, 1, 2], [3, 5, 4], [0, 3, 4], [0, 4, 1], [1, 4, 5], [1, 5, 2], [0, 2, 5], [0, 5, 3]].flatMap((t) => t.flatMap((i) => p[i])));
+};
+const wallOf = (mesh: Triangles, low: Vec = [-99, -99, -99], high: Vec = [99, 99, 99]) => thinnestWall(solidOf(mesh), 4, 4000, low, high);
+say(near(wallOf(box([0, 0, 0], [10, 10, 1.7])), 1.7) && wallOf(box([0, 0, 0], [10, 10, 10])) === 4, "the wall of a sheet is as thick as the sheet, and a block has no thin wall");
+say(wallOf(wedge(17.4), [0, 0, 0], [4, 10, 7]) === 4 && wallOf(wedge(5.8)) < 0.2 && Math.abs(wallOf(wedge(5.8), [5, 0, 0], [10, 10, 9]) - 2.9) < 0.05, "an edge of 60° is no thin wall, one of 30° is, and only the space asked for counts");
 
 // how far apart two meshes are
 const cube = solidOf(box([0, 0, 0], [2, 2, 2])).tree;

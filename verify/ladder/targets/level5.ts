@@ -1,6 +1,6 @@
 import type { Motion, Pose, Target } from "../facts.ts";
 import { disk, gearArea, hexagon, ringOpening, sum, toothAngle } from "../hand.ts";
-import { FLAT, bed, blocked, bodies, bounds, free, gap, holes, line, overhang, points, posts, section, teeth, thin, thread, tunnels, volume } from "../say.ts";
+import { FLAT, bed, blocked, bodies, bounds, free, gap, holes, line, overhang, points, posts, section, teeth, thin, thread, tunnels, volume, wall } from "../say.ts";
 import { shift, then, turn, type Vec } from "../vec.ts";
 
 const X: Vec = [1, 0, 0], Z: Vec = [0, 0, 1];
@@ -222,6 +222,7 @@ export const level5: Target[] = [
       holes("inlet", 10, "x", [[-39, 0, 10], [-20, 0, 10]]), holes("outlets", 10, "x", [[39.9, 16, 10], [39.9, -16, 10]]), holes("arch at the faces", 10, "y", [[-12, -29.9, 10], [-12, 29.9, 10]]), holes("top of the arch", 10, "y", [[-12, 0, 22.5]]),
       ...[1, -1].map((way) => holes(`turning point of the branch toward ${way > 0 ? "+" : "-"}y`, 10, slope(40, 16, way), [[20, 8 * way, 10]])),
       ...[1, -1].map((way) => { const [along, rise] = slope(30, 12.5, way); return holes(`turning point of the arch at y = ${-15 * way}`, 10, [0, along, rise], [[-12, -15 * way, 16.25]]); }),
+      wall(2.4, "The flows are 2.5 mm apart where they cross, and flat pieces may cost 0.05 mm on each side. The space ends before the branches part, since the wedge between them belongs to one flow.", [[-40, -30, 0], [0, 30, 30]]),
       thin(2.2, 0.004, "The thinnest places are 2.5 mm above and below the arch. 0.4% covers the sharp wedge where the branches part."),
       overhang(1700, "The ceilings of the lying round channels hang more than 50° from upright over 7 mm of their 31 mm around. That is 190 mm of channel and prints as a small arch."),
     ],

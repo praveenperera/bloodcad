@@ -35,6 +35,7 @@ export const teeth = (piece: string, count: number, floor: number, radii: number
   ({ kind: "teeth", id: id("teeth", piece), piece, at, count, radii: [floor, ...radii], widths: [undefined, ...radii.map(width)], heights, turned, tolerance: 0.08, why: "Flat pieces cost up to 0.053 mm along the circle on each flank, so a tooth may be 0.11 mm wider or narrower. The teeth may point in any direction, and one of them sets the place of the others. The roots may be rounded, so near them only the gaps count." });
 export const points = (name: string, inside: Vec[], outside: Vec[], why: string, file = "part"): Fact => ({ kind: "points", id: id("points", name), file, inside, outside, why });
 export const thin = (limit: number, share: number, why: string, file = "part"): Fact => ({ kind: "thin", id: id("thin", file), file, limit, share, why });
+export const wall = (atLeast: number, why: string, between?: [low: Vec, high: Vec], file = "part"): Fact => ({ kind: "wall", id: id("wall", file), file, atLeast, between, why });
 export const sharp = (length: number, why: string, file = "part", degrees = 45): Fact => ({ kind: "sharp", id: id("sharp", file), file, degrees, length, why });
 export const overhang = (area: number, why: string, file = "part", degrees = 50): Fact => ({ kind: "overhang", id: id("overhang", file), file, degrees, area, why });
 export const bed = (area: number, why: string, file = "part"): Fact => ({ kind: "bed", id: id("bed", file), file, area, why });

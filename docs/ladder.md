@@ -258,7 +258,7 @@ A saddle that holds a 25 mm pipe against the wall: a half-round strap with a fla
 
 **Printing.** The part prints with +y up, without supports.
 
-<details><summary>12 facts</summary>
+<details><summary>13 facts</summary>
 
 | Fact | Wanted | Why these numbers |
 | --- | --- | --- |
@@ -272,6 +272,7 @@ A saddle that holds a 25 mm pipe against the wall: a half-round strap with a fla
 | line: foot at x = -28 | part from -28, 5, -2 to -28, 5, 10: 4 material, after 2 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
 | line: foot at x = 28 | part from 28, 5, -2 to 28, 5, 10: 4 material, after 2 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
 | holes: screw holes | part: round holes along z at (-25, 0, 2) (25, 0, 2), with only air 2.35 mm and only material 2.65 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
+| points: room around the pipe | part: material at (12.46, 5, 3.339) (9.122, 5, 9.122) (3.339, 5, 12.46) (-3.339, 5, 12.46) (-9.122, 5, 9.122) (-12.46, 5, 3.339), air at (12.219, 5, 3.274) (10.955, 5, 6.325) (8.945, 5, 8.945) (6.325, 5, 10.955) (3.274, 5, 12.219) (0, 5, 12.65) (-3.274, 5, 12.219) (-6.325, 5, 10.955) (-8.945, 5, 8.945) (-10.955, 5, 6.325) (-12.219, 5, 3.274) | The pipe has a 12.5 mm radius and the strap 12.75 mm. The points lie 0.1 mm inside the edge and 0.15 mm outside it, and flat pieces cost 0.05 mm. |
 | points: round strap | part: material at (12.774, 5, 7.375) (7.375, 5, 12.774) (0, 5, 14.75) (-7.375, 5, 12.774) (-12.774, 5, 7.375), air at (10.869, 5, 6.275) (14.679, 5, 8.475) (6.275, 5, 10.869) (8.475, 5, 14.679) (0, 5, 12.55) (0, 5, 16.95) (-6.275, 5, 10.869) (-8.475, 5, 14.679) (-10.869, 5, 6.275) (-14.679, 5, 8.475) | The points lie in the middle of the strap and 0.2 mm outside it on both sides, more than flat pieces cost. |
 | overhang: part | at most 40 mm² of part hangs more than 50° from upright | Printed on its side, only the tops of the two screw holes hang, 14 mm² each. They are short arches. |
 
@@ -422,7 +423,7 @@ The lower half of a housing that is pleasant to hold: rounded upright corners, a
 | line: upright corner at -50, 32 | part from -40, 22, 15 to -49, 31, 15: 2 material, after 8 of air, within 0.1 | The curve becomes flat pieces up to 0.05 mm inside or outside the true circle on each side, so 0.1 mm covers both sides. |
 | line: upright corner at -50, -32 | part from -40, -22, 15 to -49, -31, 15: 2 material, after 8 of air, within 0.1 | The curve becomes flat pieces up to 0.05 mm inside or outside the true circle on each side, so 0.1 mm covers both sides. |
 | points: roundings | part: material at (48.5, 0, 1.5) (46, 28, 15), air at (49.5, 0, 0.5) (0, 31.5, 0.5) (48.5, 30.5, 15) | Each point is at least 0.3 mm from the true surface, more than flat pieces cost. |
-| thin: part | at most 0.2% of the surface of part has less than 1.8 mm behind it | The walls are 2 mm. 1.8 mm leaves room for flat pieces on both sides, and 0.2% for edges of the slots. |
+| wall: part | no wall of part is thinner than 1.9 mm | The walls are 2 mm. Flat pieces may cost 0.05 mm on each side. |
 | overhang: part | at most 800 mm² of part hangs more than 60° from upright | The rounding on the bed hangs more than 60° from upright over the last 30° of its curve, 2.1 mm long, around 290 mm of edge. That is 610 mm², all within 0.6 mm of the bed, so it prints. Coarse flat pieces may each cover 18° and add up to 9° of the curve. No other face may hang. |
 | bed: part | at least 4500 mm² of part on the bed | The flat underside inside the rounding is 92 x 56 mm less the slots, about 4,640 mm². |
 
@@ -446,7 +447,7 @@ A tag to hang on a storage box. It says BOX 8 in bold raised letters without ser
 
 **Printing.** The part prints as placed, without supports.
 
-<details><summary>12 facts</summary>
+<details><summary>13 facts</summary>
 
 | Fact | Wanted | Why these numbers |
 | --- | --- | --- |
@@ -456,6 +457,7 @@ A tag to hang on a storage box. It says BOX 8 in bold raised letters without ser
 | volume: part | part of 5015 to 5325 mm³ | The letters add between 100 and 370 mm³, which depends on the typeface. 3% allows for all of that and nothing more. |
 | section: tag | part cut at z = 1.5: 1630 to 1663 mm², 1 outline, 1 hole | 1% covers curves cut into flat pieces. A missing or wrongly sized feature changes this area by more. |
 | section: letters | part cut at z = 3.6: 94.5 to 325.5 mm², 4 outlines, 5 holes, with 2, 1, 0, 2 holes from left to right, y from -6 to 6 within 0.4 | Strokes of 1.6 to 3 mm give 95 to 325 mm² for these letters. B and 8 have two openings, O has one and X none, in any typeface that fits the request. Round letters may stand 0.4 mm above and below the straight ones. |
+| wall: part | no wall of part is thinner than 1.5 mm, from -24.5, -7, 3.1 to 32.5, 7, 4.15 | Strokes are at least 1.6 mm wide, and flat pieces may cost 0.05 mm on each side. |
 | letters: part | part cut at z = 3.6 shows B (material at (0.05, 0.03) (0.05, 0.5) (0.05, 0.97), air at (0.97, 0.03) (0.97, 0.97)), O (air at (0.03, 0.03) (0.97, 0.03) (0.03, 0.97) (0.97, 0.97) (0.5, 0.35) (0.5, 0.5) (0.5, 0.65)), X (material at (0.5, 0.5), air at (0.05, 0.5) (0.95, 0.5) (0.5, 0.05) (0.5, 0.95)), 8 (air at (0.03, 0.03) (0.97, 0.03) (0.03, 0.97) (0.97, 0.97)), as shares of the width and height of each letter | Together with the openings, these places tell the letters apart in any bold typeface without serifs. A B has a straight stem on its left, where an 8 has round corners, and an X is open on all four sides. How well the text looks takes an eye. |
 | line: tag thickness | part from 0, 9, -2 to 0, 9, 8: 3 material, after 2 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
 | holes: string hole | part: a round hole along z at (-29, 0, 1.5), with only air 2.35 mm and only material 2.65 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
@@ -514,7 +516,7 @@ A round grille for a fan with a honeycomb of six-sided holes and a solid edge ar
 | line: row 6 at 120° | part from 10.6, -51.615, 1.5 to -39.4, 34.987, 1.5: 18.615 material, 8 air, 1.6 material, 8 air, 1.6 material, 8 air, 1.6 material, 8 air, 1.6 material, 8 air, 18.615 material, after 8.185 of air, within 0.1 | The curve becomes flat pieces up to 0.05 mm inside or outside the true circle on each side, so 0.1 mm covers both sides. |
 | line: row 7 at 120° | part from 3.4, -55.772, 1.5 to -46.6, 30.831, 1.5: 19.056 material, 8 air, 1.6 material, 8 air, 1.6 material, 8 air, 1.6 material, 8 air, 19.056 material, after 12.544 of air, within 0.1 | The curve becomes flat pieces up to 0.05 mm inside or outside the true circle on each side, so 0.1 mm covers both sides. |
 | holes: holes | part: round holes along z at (-28.8, 0, 1.5) (-24, 8.314, 1.5) (-19.2, 16.628, 1.5) (-14.4, 24.942, 1.5) (-24, -8.314, 1.5) (-19.2, 0, 1.5) (-14.4, 8.314, 1.5) (-9.6, 16.628, 1.5) (-4.8, 24.942, 1.5) (-19.2, -16.628, 1.5) (-14.4, -8.314, 1.5) (-9.6, 0, 1.5) and 25 more like them, with only air 3.85 mm and only material 4.8 mm from the middle | A circle just inside the flat sides has to be open. A circle outside the corners, which lie 4.62 mm from the middle, has to be solid. |
-| thin: part | at most 0.2% of the surface of part has less than 1.5 mm behind it | The bars are 1.6 mm thick. 0.2% covers samples that fall on an edge. |
+| wall: part | no wall of part is thinner than 1.55 mm | The bars are 1.6 mm thick with flat sides, so 0.05 mm is enough for rounding. |
 | overhang: part | at most 1 mm² of part hangs more than 50° from upright | Everything rises straight up from the bed. 1 mm² covers slivers in the mesh. |
 
 </details>
@@ -630,7 +632,7 @@ A straight connector that joins a wide hose to a narrow one. Each end has three 
 | posts: collar | part: a round post along z at (0, 0, 30), with only material 14.35 mm and only air 14.65 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
 | holes: bore | part: round holes along z at (0, 0, 2) (0, 0, 20), with only air 7.35 mm and only material 7.65 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
 | holes: narrow bore | part: round holes along z at (0, 0, 38) (0, 0, 54), with only air 4.35 mm and only material 4.65 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
-| thin: part | at most 2% of the surface of part has less than 1.9 mm behind it | The thinnest walls are 2 mm straight through, and 2.06 mm where the bore narrows. Flat pieces cost up to 0.05 mm on each side, and 2% covers the sharp tips of the barbs. |
+| wall: part | no wall of part is thinner than 1.9 mm | The wall is 2 mm at the thin end of each barb, and 2.06 mm where the bore narrows. Flat pieces may cost 0.05 mm on each side. |
 | overhang: part | at most 100 mm² of part hangs more than 50° from upright | The two upper barbs start with a ledge 1 mm wide, 44 mm² each. That is one line of plastic, which prints without support. |
 
 </details>
@@ -1460,7 +1462,7 @@ A block that carries two separate flows of water past each other. One comes in a
 
 **Printing.** The part prints as placed, without supports.
 
-<details><summary>22 facts</summary>
+<details><summary>23 facts</summary>
 
 | Fact | Wanted | Why these numbers |
 | --- | --- | --- |
@@ -1484,6 +1486,7 @@ A block that carries two separate flows of water past each other. One comes in a
 | holes: turning point of the branch toward -y | part: a round hole along (0.724, -0.69, 0) at (20, -8, 10), with only air 4.85 mm and only material 5.15 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
 | holes: turning point of the arch at y = -15 | part: a round hole along (0, 0.704, 0.71) at (-12, -15, 16.25), with only air 4.85 mm and only material 5.15 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
 | holes: turning point of the arch at y = 15 | part: a round hole along (0, 0.704, -0.71) at (-12, 15, 16.25), with only air 4.85 mm and only material 5.15 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
+| wall: part | no wall of part is thinner than 2.4 mm, from -40, -30, 0 to 0, 30, 30 | The flows are 2.5 mm apart where they cross, and flat pieces may cost 0.05 mm on each side. The space ends before the branches part, since the wedge between them belongs to one flow. |
 | thin: part | at most 0.4% of the surface of part has less than 2.2 mm behind it | The thinnest places are 2.5 mm above and below the arch. 0.4% covers the sharp wedge where the branches part. |
 | overhang: part | at most 1700 mm² of part hangs more than 50° from upright | The ceilings of the lying round channels hang more than 50° from upright over 7 mm of their 31 mm around. That is 190 mm of channel and prints as a small arch. |
 

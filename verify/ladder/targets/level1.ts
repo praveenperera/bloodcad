@@ -104,7 +104,7 @@ export const level1: Target[] = [
       line("opening", [-20, 0, 6], [20, 0, 6], [Math.sqrt(16.75 ** 2 - 36) - Math.sqrt(12.75 ** 2 - 36), 2 * Math.sqrt(12.75 ** 2 - 36), Math.sqrt(16.75 ** 2 - 36) - Math.sqrt(12.75 ** 2 - 36)], 0.13, "part", "The line meets the curves at a slant, which stretches the 0.05 mm of flat pieces on each side to 0.06 mm."),
       line("strap at the top", [0, 0, -1], [0, 0, 20], [4], 0.1, "part", ROUND, 13.75),
       ...[-28, 28].map((x) => line(`foot at x = ${x}`, [x, 5, -2], [x, 5, 10], [4], 0.05, "part", FLAT, 2)),
-      holes("screw holes", 5, "z", [[-25, 0, 2], [25, 0, 2]]), points("round strap", [30, 60, 90, 120, 150].map((a) => ARC(14.75, a)), [30, 60, 90, 120, 150].flatMap((a) => [ARC(12.55, a), ARC(16.95, a)]), "The points lie in the middle of the strap and 0.2 mm outside it on both sides, more than flat pieces cost."),
+      holes("screw holes", 5, "z", [[-25, 0, 2], [25, 0, 2]]), points("room around the pipe", [15, 45, 75, 105, 135, 165].map((a) => ARC(12.9, a)), [15, 30, 45, 60, 75, 90, 105, 120, 135, 150, 165].map((a) => ARC(12.65, a)), "The pipe has a 12.5 mm radius and the strap 12.75 mm. The points lie 0.1 mm inside the edge and 0.15 mm outside it, and flat pieces cost 0.05 mm."), points("round strap", [30, 60, 90, 120, 150].map((a) => ARC(14.75, a)), [30, 60, 90, 120, 150].flatMap((a) => [ARC(12.55, a), ARC(16.95, a)]), "The points lie in the middle of the strap and 0.2 mm outside it on both sides, more than flat pieces cost."),
       overhang(40, "Printed on its side, only the tops of the two screw holes hang, 14 mm² each. They are short arches."),
     ],
   },
