@@ -61,7 +61,7 @@ fn frame() -> cad.Solid fails { cad.ShapeError, cad.DrawingError } {
 - A distance or radius of 0 leaves the drawing unchanged, so a clearance of 0
   needs no case of its own
 - `thin_parts(width)` finds the parts that are narrower than `width`, such as
-  strokes of a letter that a nozzle cannot print
+  strokes of a letter that a nozzle cannot print.
   [Drawing.widths](text.md#strokes-and-gaps) gives the width of the thinnest
   stroke instead
 - `cut_parts` is a `cut` that returns every part as a drawing of its own. It also
