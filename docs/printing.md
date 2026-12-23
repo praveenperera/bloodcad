@@ -46,9 +46,9 @@ namespace my_parts
 /// A block that stands on z = 0, around the middle of the plate
 fn block(width: f64, depth: f64, height: f64) -> print.Mesh fails { print.Error } {
     let (x, y) = (width / 2.0, depth / 2.0)
-    let points: Vec<print.Point> = []
+    let points: Vec<cad.V3> = []
     for z in [0.0f64, height] {
-        for (px, py) in [(-x, -y), (x, -y), (x, y), (-x, y)] { points.push(print.Point { x: px, y: py, z }) }
+        for (px, py) in [(-x, -y), (x, -y), (x, y), (-x, y)] { points.push(cad.v3(px, py, z)) }
     }
     // counterclockwise seen from outside
     let triangles: [[u32; 3]; 12] = [
@@ -71,7 +71,7 @@ fn write(folder: str, width: f64) needs { std.sys.Fs } fails { print.Error } {
 ```
 
 `print/example/` is the same program with a command line. In a workspace of your
-own, depend on `print` by path and run `blood pkg lock` once, since `print` uses
+own, depend on `cad` and `print` by path and run `blood pkg lock` once, since `print` uses
 Blood's `zip` package.
 
 - A `Mesh` is closed, faces outward and has no flat triangles, or it is refused.
