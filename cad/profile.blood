@@ -95,23 +95,38 @@ fn facets_apart<T>(meet: () -> bool, build: u64 -> Result<T, ShapeError>) -> T f
     fail first ?? .SelfCrossing
 }
 
+/// One curve of several loops
+@derive(Copy) struct LoopCurve { of: u64, index: u64, curve: Curve }
+
 /// Whether two curves of the loops touch or cross anywhere but at the corner that joins them
-fn loops_meet(loops: [Loop]) -> bool {
-    let all: Vec<(u64, u64, Curve, Bounds2)> = []
+///
+/// Without `own`, only curves of different loops count
+fn loops_meet(loops: [Loop], own: bool = true) -> bool {
+    let all: Vec<LoopCurve> = []
+    let boxes: Vec<Bounds> = []
     for i in 0..loops.len() {
         for k in 0..loops[i].curves.len() {
             let c = loops[i].curves[k]
-            all.push((i, k, c, c.bounds()))
+            let b = c.bounds()
+            all.push(LoopCurve { of: i, index: k, curve: c })
+            boxes.push(Bounds { low: v3(b.low.x - MEET, b.low.y - MEET, 0.0), high: v3(b.high.x + MEET, b.high.y + MEET, 0.0) })
         }
     }
-    for a in 0..all.len() {
-        let (i, k, c, box) = all[a]
-        for b in (a + 1)..all.len() {
-            let (j, m, d, other) = all[b]
-            if !box.comes_within(other, MEET) { continue }
-            for p in c.meeting(d).points {
-                let after = i == j && loops[i].runs_on(k, m) && c.same_until(d, p.s, 1.0)
-                let before = i == j && loops[i].runs_on(m, k) && c.same_until(d, p.s, 0.0)
+    let tree = BoxTree.new(move boxes)
+    let stack: Vec<u64> = []
+    let near: Vec<u64> = []
+    for x in 0..all.len() {
+        let a = all[x]
+        near.clear()
+        tree.collect(tree.boxes[x], mut stack, mut near)
+        for y in near {
+            let b = all[y]
+            let same = a.of == b.of
+            if y <= x || same && !own { continue }
+            for p in a.curve.meeting(b.curve).points {
+                let l = loops[a.of]
+                let after = same && l.runs_on(a.index, b.index) && a.curve.same_until(b.curve, p.s, 1.0)
+                let before = same && l.runs_on(b.index, a.index) && a.curve.same_until(b.curve, p.s, 0.0)
                 if !after && !before { return true }
             }
         }

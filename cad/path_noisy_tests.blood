@@ -156,6 +156,18 @@ test "the last points may lie close together" {
     assert (try Wire.near_points([ORIGIN, v3(1e-5, 0.0, 0.0)], 0.01)).err() == .Some(ShapeError.Degenerate)
 }
 
+test "a scanner that stands still changes nothing" {
+    let points: Vec<V2> = []
+    let still: Vec<V2> = []
+    for i in 0u64..60 {
+        let p = toward(6.0 * i.to_f64()).times(if i % 2 == 0 { 20.0 } else { 20.05 })
+        points.push(p)
+        for _ in 0u64..(if i == 15 { 100 } else { 1 }) { still.push(p) }
+    }
+    let (l, m) = (Loop.near_points(points, 0.03)?, Loop.near_points(still, 0.03)?)
+    assert l.area() == m.area() && noisy_distance(l, points) <= 0.033
+}
+
 test "points that cannot be smoothed are refused" {
     let ring = [toward(20.0 * i.to_f64()).times(5.0) for i in 0..18]
     for bad in [0.0f64, -1.0, std.f64.NAN, 1.5] { assert (try Loop.near_points(ring, bad)).err() == .Some(ShapeError.BadTolerance) }

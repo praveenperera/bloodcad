@@ -406,6 +406,7 @@ fn noisy_curves(points: [V3], noise: f64, closed: bool) -> Vec<[V3; 4]> fails { 
 /// `noise` is how far a point typically lies from the true outline, in mm. The curve is the smoothest one
 /// whose distance from the points has that root mean square. So it keeps details that are larger than the
 /// noise and drops the rest, and too much noise rounds off more than it has to. Corners become round.
+/// A point that repeats the one before it counts once, as a scanner that stands still says nothing new.
 /// Needs at least 6 points. Fails with `BadTolerance` when the noise is over a tenth of the size, or when
 /// no curve comes out whose distance is below 1.1 times the noise
 pub fn Loop.near_points(points: [V2], noise: f64) -> Loop fails { ShapeError } {

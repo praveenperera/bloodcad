@@ -192,4 +192,10 @@ test "loose loops may lie closer than the chord" {
         let out = hole.moved(Affine2.shift(x, 0.0))?
         assert (try Drawing.from_loops([Loop.circle(50.0)?, out])).err() == .Some(DrawingError.Touching)
     }
+    // also halfway between two corners of the facets, where those stay apart
+    for (far, apart) in [(9.999f64, false), (10.0, false), (10.0001, true)] {
+        let beside = Loop.circle(5.0)?.moved(Affine2.shift(toward(3.0).x * far, toward(3.0).y * far))?
+        let made = try Drawing.from_loops([Loop.circle(5.0)?, beside])
+        if apart { assert made?.profiles().len() == 2 } else { assert made.err() == .Some(DrawingError.Touching) }
+    }
 }

@@ -23,7 +23,9 @@ const MOST_SIDES: u64 = 2_000_000
 /// a copy of a letter inside another one, changes nothing and is left out
 pub fn Drawing.from_loops(loops: [Loop], rule: FillRule = .EvenOdd) -> Drawing fails { DrawingError } {
     if loops.len() == 0 { fail .Nothing }
-    let shapes = match (try facets_apart({ => loops_meet(loops) }, { times => try outlines_apart(loops, times) })) {
+    // facets can stay apart where the curves touch
+    if loops_meet(loops, false) { fail .Touching }
+    let shapes = match (try facets_apart({ => false }, { times => try outlines_apart(loops, times) })) {
         .Ok(shapes) => shapes
         .Err(.SelfCrossing) => fail .Touching
         .Err(e) => fail .Shape(e)
