@@ -288,7 +288,10 @@ fn Model.gap(m: Model, pairs: [(Subject, Subject)], room: Limit, when: [Move]) -
             }
         } }
         if shared is .Some(at) { bad.push("$name overlap at ${at.show_brief()}"); continue }
-        let .Some(x) = least else { continue }
+        let .Some(x) = least else {
+            if !room.holds(limit) { bad.push("$name are more than ${brief(limit)} mm apart") }
+            continue
+        }
         let said = "$name are ${brief(x.far)} mm apart at ${x.at.show_brief()}"
         if !room.holds(x.far) { bad.push(said); continue }
         let closer = if closest is .Some(c) { x.far < c.0 } else { true }

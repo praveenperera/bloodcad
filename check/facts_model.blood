@@ -1,7 +1,7 @@
 namespace check
 
 /// What is known about one mesh before anything is asked of it
-struct Health { open: u64, troubles: str, volume: f64, skins: Skins }
+struct Health { open: u64, flat: u64, troubles: str, volume: f64, skins: Skins }
 
 /// The closed surfaces of a mesh. A body has one that faces outward and one more for each hollow inside
 struct Skins { of: Vec<u64>, all: Vec<Skin> }
@@ -171,7 +171,10 @@ fn load_listed(folder: str) -> Vec<Loaded> needs { std.sys.Fs } fails { std.sys.
 
 fn Mesh.health(m: Mesh) -> Health {
     let r = m.report_here()
-    Health { open: r.bad_edges, troubles: r.troubles(), volume: r.volume, skins: if r.bad_edges_open(m) { Skins { of: [], all: [] } } else { m.skins() } }
+    // a triangle without area does no harm in a printed part, and other programs write some
+    let flat = r.flat
+    r.flat = 0
+    Health { open: r.bad_edges, flat, troubles: r.troubles(), volume: r.volume, skins: if r.bad_edges_open(m) { Skins { of: [], all: [] } } else { m.skins() } }
 }
 
 /// Whether some edge has more triangles on one side than on the other, so that no inside can be told

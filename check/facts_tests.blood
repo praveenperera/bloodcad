@@ -197,6 +197,50 @@ volume 3300 to 4300")
     ])
 }
 
+test "a movement takes each limit once" {
+    let parts = [("a", block(1.0, 1.0, 1.0)), ("b", shifted(block(1.0, 1.0, 1.0), 11.0, 0.0, 0.0))]
+    for line in ["free a slide 1 0 0 min 20 min 0", "gap a b 10 within 0.1 within 9", "stopped a slide 20 0 0 after 5 after 10"] {
+        assert told(parts, line).contains("stands here twice")
+    }
+    expect_wrong(parts, [("gap all max 1", "a and b are more than 2 mm apart"), ("gap all 1", "a and b are more than 2.05 mm apart"), ("gap all 1 to 3", "a and b are more than 4 mm apart")])
+    expect_right(parts, "gap all min 9\ngap all 9 to 11\ngap all max 10.1")
+}
+
+test "a radius counts on all of the surface between two heights" {
+    // a thin shoulder near the lower end, a taper and a pin with a disk on its end
+    let shoulder = [("a", lathe([(0.0, 0.0), (5.0, 0.0), (5.0, 0.2), (15.0, 0.2), (15.0, 0.4), (5.0, 0.4), (5.0, 10.0), (0.0, 10.0)]))]
+    expect_wrong(shoulder, [("farthest r 5 at 0 0 from 0 to 10", "the farthest surface is r 15 at 13.858, 5.74, 0.2, not at r 5")])
+    expect_right(shoulder, "farthest r 15 at 0 0 from 0 to 10\nfarthest r 5 at 0 0 from 0.4 to 10\nnearest r 5 at 0 0 from 0.4 to 10")
+    expect_right([("a", lathe([(0.0, 0.0), (5.0, 0.0), (15.0, 10.0), (0.0, 10.0)]))], "farthest r 15 at 0 0 from 0 to 10\nnearest r 5 at 0 0 from 0 to 10")
+    // the top lies 0.04 mm low, which is within the tolerance
+    expect_right([("a", lathe([(0.0, 0.0), (5.0, 0.0), (5.0, 9.96), (0.0, 9.96)]))], "nearest r 5 at 0 0 from 0 to 10")
+    // a floor in between is the nearest surface
+    expect_wrong([("cup", cup())], [("nearest d 8 at 0 0 from 2 to 11", "the nearest surface is r 0 at 0, 0, 3, not at r 4")])
+}
+
+test "a triangle without area is no fault" {
+    let solid = block(10.0, 10.0, 10.0)
+    let (a, b) = (Point { x: 0.0, y: 0.0, z: 0.0 }, Point { x: 10.0, y: 0.0, z: 0.0 })
+    let middle = Point { x: 5.0, y: 0.0, z: 0.0 }
+    // the edge from a to b gets a point in its middle on one side, and a triangle without area closes the gap
+    let out: Vec<Point> = []
+    let split = false
+    for k in 0..(solid.len() / 3) {
+        let (p, q, r) = (solid[3 * k], solid[3 * k + 1], solid[3 * k + 2])
+        let turned = [[p, q, r], [q, r, p], [r, p, q]]
+        let found = false
+        for t in turned {
+            if split || t[0].minus(a).len() > 0.0 || t[1].minus(b).len() > 0.0 { continue }
+            split = true
+            found = true
+            for x in [a, middle, t[2], middle, b, t[2], a, b, middle] { out.push(x) }
+        }
+        if !found { for x in [p, q, r] { out.push(x) } }
+    }
+    let said = told([("a", out)], "bodies 1\nvolume 1000")
+    assert said.starts_with("ok        a: closed and clean. Triangles without area, which do no harm: 1\n") && said.ends_with("all 3 facts hold\n")
+}
+
 test "the bodies of one file get names" {
     let solid = cup()
     for p in shifted(block(4.0, 4.0, 4.0), -2.0, -2.0, 5.0) { solid.push(p) }
@@ -249,6 +293,8 @@ right is, for example:
         ("bounds 10 10 12 to 0 0 0", "the lowest corner comes first"),
         ("volume 10 to 5", "the smaller number comes first"),
         ("volume min 5 within 1%", "so `within` cannot follow"),
+        ("volume 1 within inf%", "a tolerance lies above 0% and below 100%"),
+        ("volume 1 within 100%", "a tolerance lies above 0% and below 100%"),
         ("size 1 2 3 within 1%", "a length has its tolerance in mm, not in %"),
         ("hole d 8 at 0 0 6", "has two numbers, x and y, and here are 3"),
         ("hole d 8 at 0 0 from 3", "here comes `to`"),

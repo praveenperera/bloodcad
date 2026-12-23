@@ -75,7 +75,9 @@ fn Model.measure_all(mut m: Model, text: str) -> (str, bool) needs { std.tasks.T
     for p in ready.parts {
         let troubles = [ready.health[i].troubles.clone() for i in ready.names.lookup(p) ?? [] if !ready.health[i].troubles.is_empty()]
         count += 1
-        if troubles.is_empty() { out.push("ok        $p: closed and clean\n") }
+        let flat: u64 = 0
+        for i in ready.names.lookup(p) ?? [] { flat += ready.health[i].flat }
+        if troubles.is_empty() { out.push("ok        $p: closed and clean${if flat > 0 { ". Triangles without area, which do no harm: $flat" } else { "" }}\n") }
         else { bad += 1; out.push("FAIL      $p: closed and clean\n          ${std.text.join(troubles, ", ")}\n") }
     }
     for k in 0..asked.len() {

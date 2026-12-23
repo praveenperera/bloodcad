@@ -163,7 +163,7 @@ fn Words.margin(mut w: Words) -> Margin fails { BadFact } {
         let at = w.place()
         let share: Option<f64> = try { .Some(std.num.parse_f64(word[0..(word.len() - 1)])?) } catch { std.Malformed { .. } => .None }
         let .Some(x) = share else { fail w.bad_at(at, "`$word` is no share, such as 0.5%") }
-        if !(x > 0.0) { fail w.bad_at(at, "a tolerance has to be above 0") }
+        if !(x > 0.0 && x < 100.0) { fail w.bad_at(at, "a tolerance lies above 0% and below 100%") }
         w.next += 1
         return .Share(x / 100.0)
     }
@@ -589,12 +589,14 @@ struct Tail { against: Vec<str>, when: Vec<Move>, after: Option<Rough>, least: f
 fn Words.tail(mut w: Words, kind: Kind, known: [str]) -> Tail fails { BadFact } {
     let t = Tail { against: [], when: [], after: .None, least: 0.0, within: .None }
     let takes = kind.words.split(" ")
+    let seen: Set<str> = Set.new()
     while !w.at_end() {
         let (at, word) = (w.place(), w.peek())
         if !takes.contains(word) || word == "turn" || word == "slide" {
             let rest = [k.clone() for k in takes if k != "turn" && k != "slide"]
             fail w.bad("`${kind.name}` does not take `$word` here. After it may come: ${std.text.join(rest, ", ")}")
         }
+        if !seen.insert(word.clone()) { fail w.bad("`$word` stands here twice") }
         w.next += 1
         match word {
             "min" => {

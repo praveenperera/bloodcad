@@ -96,27 +96,62 @@ fn Shape.has_face_at(s: Shape, k: u64, at: f64) -> bool {
     false
 }
 
-/// How far the surface is from an axis between two heights, at nine of them
+/// How far the surface is from an axis between two heights. Both ends have the tolerance too, so a face that ends
+/// what is asked may lie a little farther in
 fn Shape.reach(s: Shape, far: bool, radius: f64, l: Line, within: f64) -> One {
     let f = l.frame
+    let said = ""
+    for r in l.ranges {
+        let ok = false
+        for shorter in [2.0 * SPECK, (within + SPECK).min((r.high() - r.low()) / 4.0)] {
+            let .Some((d, p)) = s.farthest(f, r.low() + shorter, r.high() - shorter, far) else { return .Wrong("there is no surface around ${f.show(f.at)} from ${brief(r.low())} to ${brief(r.high())}") }
+            if ok { break }
+            ok = (d - radius).abs() <= within + SPECK
+            if ok || shorter == 2.0 * SPECK { said = "r ${brief(d)} at ${p.show_brief()}" }
+        }
+        if !ok { return .Wrong("the ${if far { "farthest" } else { "nearest" }} surface is $said, not at r ${brief(radius)}") }
+    }
+    .Right(said)
+}
+
+/// The place of the surface between two heights that is farthest from the axis or nearest to it
+fn Shape.farthest(s: Shape, f: Frame, low: f64, high: f64, far: bool) -> Option<(f64, Point)> {
     let best: Option<(f64, Point)> = .None
-    for r in l.ranges { for i in 0..9u64 {
-        let up = r.low() + (r.high() - r.low()) * (i.to_f64() + 0.5) / 9.0
-        for loop_ in s.loops(f, up) { for k in 0..loop_.points.len() {
-            let (p, q) = (loop_.points[k], loop_.points[(k + 1) % loop_.points.len()])
-            let (dx, dy) = (q.0 - p.0, q.1 - p.1)
-            let long = dx * dx + dy * dy
+    for m in s.solids { for t in m.tree.triangles {
+        let up = [t.at[0].minus(f.at).dot(f.way), t.at[1].minus(f.at).dot(f.way), t.at[2].minus(f.at).dot(f.way)]
+        if up[0].max(up[1]).max(up[2]) < low || up[0].min(up[1]).min(up[2]) > high { continue }
+        // what lies between the heights, as places beside the axis and along it
+        let piece: Vec<Point> = [Point { x: p.minus(f.at).dot(f.u), y: p.minus(f.at).dot(f.v), z: p.minus(f.at).dot(f.way) } for p in t.at]
+        for (height, side) in [(low, 1.0f64), (high, -1.0f64)] {
+            let kept: Vec<Point> = []
+            for k in 0..piece.len() {
+                let (p, q) = (piece[k], piece[(k + 1) % piece.len()])
+                let (a, b) = ((p.z - height) * side, (q.z - height) * side)
+                if a >= 0.0 { kept.push(p) }
+                if a >= 0.0 != b >= 0.0 { kept.push(p.along(q.minus(p), a / (a - b))) }
+            }
+            piece = kept
+            if piece.is_empty() { break }
+        }
+        let around: f64 = 0.0
+        for k in 0..piece.len() {
+            let (p, q) = (piece[k], piece[(k + 1) % piece.len()])
+            let way = q.minus(p)
+            let long = way.x * way.x + way.y * way.y
             // the nearest place of a side may lie between its ends
-            let t = if far || long == 0.0 { 0.0 } else { (-(p.0 * dx + p.1 * dy) / long).max(0.0).min(1.0) }
-            let (x, y) = (p.0 + dx * t, p.1 + dy * t)
-            let d = (x * x + y * y).sqrt()
+            let at = p.along(way, if far || long == 0.0 { 0.0 } else { (-(p.x * way.x + p.y * way.y) / long).max(0.0).min(1.0) })
+            around += std.f64.atan2(p.x * q.y - p.y * q.x, p.x * q.x + p.y * q.y)
+            let d = (at.x * at.x + at.y * at.y).sqrt()
             let better = if best is .Some(b) { if far { d > b.0 } else { d < b.0 } } else { true }
-            if better { best = .Some((d, f.at.along(f.way, up).along(f.u, x).along(f.v, y))) }
-        } }
+            if better { best = .Some((d, f.at.along(f.u, at.x).along(f.v, at.y).along(f.way, at.z))) }
+        }
+        // the axis goes through this triangle
+        if !far && piece.len() >= 3 && around.abs() > std.f64.PI {
+            let (a, n) = (t.at[0].minus(f.at), t.at[1].minus(t.at[0]).cross(t.at[2].minus(t.at[0])))
+            best = .Some((0.0, f.at.along(f.way, a.dot(n) / f.way.dot(n))))
+        }
     } }
-    let .Some((d, p)) = best else { return .Wrong("there is no material around ${f.show(f.at)} between these heights") }
-    let said = "r ${brief(d)} at ${p.show_brief()}"
-    if (d - radius).abs() <= within + SPECK { .Right(said) } else { .Wrong("the ${if far { "farthest" } else { "nearest" }} surface is $said, not at r ${brief(radius)}") }
+    best
 }
 
 /// A place on a line where it goes through a ridge
