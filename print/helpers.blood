@@ -40,6 +40,8 @@ pub fn Helpers.new(supports: Option<Supports> = .None, brim: Option<Brim> = .Non
 }
 /// Where supports go, if the part says so
 pub fn Helpers.supports(h: Helpers) -> Option<Supports> { h.supports }
+/// Whether the slicer has to put supports somewhere
+pub fn Helpers.asks_supports(h: Helpers) -> bool { h.supports == .Some(.Everywhere) || h.supports == .Some(.FromBed) }
 /// The brim, if the part says one
 pub fn Helpers.brim(h: Helpers) -> Option<Brim> { h.brim }
 

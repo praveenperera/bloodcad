@@ -22,6 +22,8 @@ namespace kit
     Overhang
     /// Points and edges that start in the air between steep sides, which no slicer marks as an overhang
     MidAir
+    /// How firmly a part stands on the bed for its height
+    Foot
     /// The gap between parts on one plate
     PlateGap
     /// Material that parts share in the finished object, or that bodies of one part share
@@ -54,6 +56,7 @@ fn CheckKind.name(k: CheckKind) -> str {
         .Contact => "contact"
         .Overhang => "overhang"
         .MidAir => "mid-air"
+        .Foot => "foot"
         .PlateGap => "plate-gap"
         .Overlap => "overlap"
         .BodyWidth => "body-width"
@@ -148,7 +151,7 @@ fn project_of(id: str, bed: Bed, move plates: Vec<Vec<print.Part>>) -> print.Pro
 
 /// The part for the files. Absent after a failed check, which looks at how its bodies fit
 fn Laid.file(l: Laid, bodies: [print.Body], mut checks: Vec<Check>) -> Option<print.Part> fails { Error } {
-    let part = try { print.Part.of_bodies(print.PartId.new(l.piece.id)?, bodies.to_vec(), pose(l.spot.map())?, l.piece.assemble)? } catch {
+    let part = try { print.Part.of_bodies(print.PartId.new(l.piece.id)?, bodies.to_vec(), pose(l.spot.map())?, l.piece.assemble)?.with_helpers(l.piece.helpers) } catch {
         print.Error { kind, subject, reason } => {
             let failed: CheckKind = match kind {
                 .Overlap => .Overlap
@@ -273,17 +276,27 @@ fn Laid.check_lying(l: Laid, there: cad.Solid, printer: Printer, mut checks: Vec
         kind: .Contact, outcome: if contact >= p.least_contact { .Passed } else { .Failed }, parts: name.clone(), measured: .Some(contact),
         at_least: .Some(p.least_contact), at_most: .None, unit: "mm2", text: "lies on the bed. `print` turns a part onto a flat side",
     })
+    if p.weakest_foot() is .Some(f) { checks.push(p.check_foot(f)) }
     let hanging = settled(p.whole.overhang(OVERHANG_DEGREES)?)
-    let most = p.most_overhang ?? SMALL_OVERHANG
     let places = overhangs(p.whole)?
     let where = if places.is_empty() { "" } else if places.len() == 1 { " Those faces lie ${inside_lying(places[0].box)}" } else {
         let largest = places[0]
         " Those faces are in ${places.len()} places. The largest has ${plain(settled(largest.area))} mm2 and lies ${inside_lying(largest.box)}"
     }
+    // supports from the bed end where the part itself is in the way
+    let missed = if p.helpers.supports() == .Some(.FromBed) { settled(p.whole.overhang_above_itself(OVERHANG_DEGREES)?) } else { 0.0 }
+    let (most, asks): (Option<f64>, str) = match (p.most_overhang, p.helpers.supports()) {
+        (.Some(limit), _) => (.Some(limit), "")
+        (.None, .Some(.Everywhere)) => (.None, "")
+        (.None, .Some(.FromBed)) if missed <= SMALL_OVERHANG => (.None, "")
+        (.None, .Some(.FromBed)) => (.Some(SMALL_OVERHANG), " and get supports from the bed only, which cannot stand below ${brief(missed)} mm2 with the part under them. `supports: .Some(.Everywhere)` lets them stand on the part")
+        (.None, _) => (.Some(SMALL_OVERHANG), " and may need supports, also for a short bridge. `print` turns the part another way up, and `supports` turns them on in the 3MF file")
+    }
+    let fine = if most is .Some(limit) { hanging <= limit } else { true }
     checks.push(Check {
-        kind: .Overhang, outcome: if hanging <= most { .Passed } else if p.most_overhang.is_some() { .Failed } else { .Warned },
-        parts: name, measured: .Some(hanging), at_least: .None, at_most: .Some(most), unit: "mm2",
-        text: "faces down within ${plain(OVERHANG_DEGREES)} degrees of level and may need supports, also for a short bridge. `print` turns the part another way up.$where",
+        kind: .Overhang, outcome: if fine { .Passed } else if p.most_overhang.is_some() { .Failed } else { .Warned },
+        parts: name, measured: .Some(hanging), at_least: .None, at_most: most, unit: "mm2",
+        text: "faces down within ${plain(OVERHANG_DEGREES)} degrees of level$asks.$where",
     })
     let starts = p.whole.air_starts(OVERHANG_DEGREES, printer.thin_layer()) catch { e => fail problem(.NoShape, p.id, "it could not be searched for places that start in the air: cad.$e") }
     // the others count as an overhang already
@@ -292,7 +305,7 @@ fn Laid.check_lying(l: Laid, there: cad.Solid, printer: Printer, mut checks: Vec
     checks.push(Check {
         kind: .MidAir, outcome: if steep.len() <= allowed { .Passed } else if p.most_mid_air.is_some() { .Failed } else { .Warned },
         parts: [p.id.clone()], measured: .Some(steep.len().to_f64()), at_least: .None, at_most: .Some(allowed.to_f64()), unit: "places",
-        text: "start in the air between sides too steep to count as an overhang. They need supports or a bridge, and a slicer may not say so${listed_starts(steep)}",
+        text: "start in the air between sides too steep to count as an overhang. ${if p.helpers.asks_supports() { "The supports that the part asks for may leave them out, so look below them in the preview of the slicer, and paint a support where one is missing" } else { "They need supports or a bridge, and a slicer may not say so" }}${listed_starts(steep)}",
     })
 }
 
