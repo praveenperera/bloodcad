@@ -89,7 +89,8 @@ build/view bracket.stl -o bracket.png
 The package `print` writes named parts as 3MF files: one project with every plate
 for OrcaSlicer, and one file per plate for any slicer. It takes parts from Blood
 code, or from a folder that another program wrote, and never replaces a file that
-you changed. See [docs/printing.md](docs/printing.md).
+you changed. A part may consist of bodies in several filaments, such as letters in
+another color. See [docs/printing.md](docs/printing.md).
 
 Reading files gives meshes and outlines, which turn into solids:
 
@@ -128,7 +129,7 @@ To read 3MF or SVG files, add `bloodcad/files` in the same way and run
 | `cad/` | The library |
 | `files/` | Reads 3MF and SVG files. Needs two more Blood packages, `xml` and `zip` |
 | `check/` | Checks and compares STL files, with code of its own |
-| `print/` | Writes named parts as 3MF files |
+| `print/` | Writes named parts as 3MF files, also in several filaments |
 | `kit/` | Dimensions, parts and checks of a model behind one command |
 | `models/starter/` | A box with a lid, to copy for a new model |
 | `models/nameplate/` | A plate with your text, raised or engraved, from a font file |
@@ -188,7 +189,8 @@ To read 3MF or SVG files, add `bloodcad/files` in the same way and run
 - Pin hinges, hinges that print in place, snap fits, dovetails, latches, ball joints,
   bayonets, and pockets for inserts, nuts and bearings
 - STL files, checked the way a slicer reads them before they are written, and OBJ files
-- Reading STL, OBJ and 3MF files as solids, with units, names, colors and places
+- Reading STL, OBJ and 3MF files as solids, with units, names, colors, filaments and
+  places
 - Reading outlines from DXF and SVG files, to extrude or cut. Curves stay curves.
   Damaged files are refused with the line where they go wrong
 
