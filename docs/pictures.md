@@ -30,7 +30,8 @@ missing. The sheet is 1500 pixels wide, so that the small print stays readable.
 - Paper that shows inside a part is a hole that goes through. A pocket has a floor in
   the color of the part, with soft shade along its walls.
 - Yellow with hatching is material that the cut went through. Dark lines are outlines
-  and edges sharper than 30 degrees.
+  and edges sharper than 30 degrees. Lines so close that they would run into each other,
+  as on hundreds of narrow facets, are left out. `--zoom` brings them back.
 
 | Mark | Meaning |
 | --- | --- |

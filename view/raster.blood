@@ -191,7 +191,15 @@ fn Layer.close_cut(mut l: Layer, blade: Blade, tally: Tally, part: u32, slack: f
 }
 
 /// Lines over a layer, one level per sample. A higher level paints over a lower one
-struct Ink { width: u64, height: u64, level: Vec<u8> }
+///
+/// `tiles` tells which squares of `TILE` pixels have any, in rows of `tiles_across`
+struct Ink { width: u64, height: u64, level: Vec<u8>, tiles: Vec<bool>, tiles_across: u64 }
+
+fn Ink.new(width: u64, height: u64) -> Ink {
+    let side = TILE * FINE
+    let tiles_across = (width + side - 1) / side
+    Ink { width, height, level: Vec.filled(width * height, NO_INK), tiles: Vec.filled(tiles_across * ((height + side - 1) / side), false), tiles_across }
+}
 
 const NO_INK: u8 = 0
 /// An edge behind the surface of a see-through part
@@ -228,7 +236,10 @@ fn Ink.stamp(mut k: Ink, x: i64, y: i64, level: u8) {
         let (px, py) = (x + u, y + v)
         if px < 0 || py < 0 || px >= k.width.to_i64() || py >= k.height.to_i64() { continue }
         let i = py.to_u64() * k.width + px.to_u64()
-        if k.level[i] < level { k.level[i] = level }
+        if k.level[i] < level {
+            k.level[i] = level
+            k.tiles[py.to_u64() / (TILE * FINE) * k.tiles_across + px.to_u64() / (TILE * FINE)] = true
+        }
     } }
 }
 
