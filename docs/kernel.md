@@ -29,23 +29,22 @@ fold a wall, a gap or an edge.
 
 | Family | Shapes | Pairs | Faulty | Refused | Too thin |
 | --- | --- | ---: | ---: | ---: | ---: |
-| `mixed` | Blocks, cylinders, balls, rings at random angles | 6,000 | 0 | 0 | 2 |
+| `mixed` | Blocks, cylinders, balls, rings at random angles | 6,000 | 0 | 0 | 1 |
 | `turned-grid` | Blocks with shared faces, turned so nothing is exact | 6,000 | 0 | 0 | 0 |
-| `nearly-flush` | Shared faces that miss by 1e-13 to 1e-3 mm | 6,000 | 1 | 0 | 1 |
+| `nearly-flush` | Shared faces that miss by 1e-13 to 1e-3 mm | 6,000 | 1 | 1 | 1 |
 | `touching` | Contact at a corner, an edge, a face or a tangent | 6,000 | 0 | 0 | 0 |
-| `thin` | Slabs, rods and wedges down to 0.001 mm | 6,000 | 0 | 0 | 1 |
+| `thin` | Slabs, rods and wedges down to 0.001 mm | 6,000 | 0 | 0 | 0 |
 | `curved` | Equal cylinders, balls and rings on or through each other | 6,000 | 0 | 0 | 2 |
-| `echo` | A shape and its copy, turned by up to 1 degree and moved by up to 0.1 mm | 6,000 | 0 | 19 | 193 |
-| `scale` | Sizes from 0.1 to 300 times, up to about 10 m from the origin | 6,000 | 0 | 0 | 2 |
+| `echo` | A shape and its copy, turned by up to 1 degree and moved by up to 0.1 mm | 6,000 | 3 | 17 | 187 |
+| `scale` | Sizes from 0.1 to 300 times, up to about 10 m from the origin | 6,000 | 0 | 0 | 1 |
 
 **A damaged result is an error, not a solid.** After each operation the kernel
 looks for triangles that pass through each other or fold back onto a neighbor,
 and fails with `Tangled`. That takes about 30% of the time of the Boolean. In
-the runs above it refused 19 results. 18 of them are damaged. The last one
-touches itself, so the judge could not look at its triangles.
+the runs above it refused 18 results.
 
-One faulty result got through: its triangles cross by about 0.00002 mm, the size
-below which the test does not look. A finer test would refuse sound solids. No
+Four faulty results got through, with triangles that cross. Three were looked at,
+and cross by less than 0.0001 mm. The test does not look below 0.00002 mm. A finer test would refuse sound solids. No
 result had a wrong volume, a point on the wrong side or an open mesh. The pairs
 are built to be hard, so ordinary parts should do better, but that rate has not
 been measured.
@@ -67,14 +66,14 @@ per pair by summing angles, and lets `check` read the file of every solid. This 
 | --- | --- | ---: | ---: |
 | `grid` | Blocks and round bars on a common grid | 3,000 | 0 |
 | `turned` | The same, turned so nothing is exact | 3,000 | 0 |
-| `flush` | Shared edges that miss by 1e-10 to 0.1 mm | 3,000 | 4 |
+| `flush` | Shared edges that miss by 1e-10 to 0.1 mm | 3,000 | 5 |
 | `walls` | Frames with walls from 0.4 to 0.6 mm | 3,000 | 0 |
 | `sizes` | Large and small shapes in one drawing | 3,000 | 1 |
 | `bent` | Ellipses, dented polygons and smooth curves | 3,000 | 2 |
 
-In 6 of the 7 a step was refused, though a result exists. In one the solid of a
-strip about 0.00002 mm thick came out folded, without an error. No area and no
-point was wrong. Besides these, 748 results were refused because outlines met in a
+In all 8 a step failed with an error, though a result exists. Most have a strip or
+an arc far thinner than a printer can show. No area and no point was wrong, and no
+solid was damaged. Besides these, 748 results were refused because outlines met in a
 single corner.
 
 ## Limits
@@ -87,7 +86,7 @@ single corner.
   32-bit numbers, so at 1 m a coordinate moves in steps of 0.00006 mm
 - **A result that touches itself** along an edge or at a point is a valid solid
   here, but `to_stl` refuses it, because the file cannot express it. That
-  happened for 573 results above, mostly for `turned-grid`
+  happened for 577 results above, mostly for `turned-grid`
 - **Holes that nearly touch** are compared as facets. Curves that cross by less
   than the chord can pass in a `Profile`. A sweep with a finer tolerance then
   fails with `SelfCrossing`
