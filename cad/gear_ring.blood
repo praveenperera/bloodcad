@@ -22,6 +22,12 @@ const GEAR_SLIP: f64 = 1e-4
 const GEAR_MOST_RELIEF: u64 = 1500
 const GEAR_STRIDE: u64 = 50
 
+/// How far apart the line of contact leaves the two base circles
+fn GearRingFit.across(f: GearRingFit) -> f64 {
+    let apart = f.ring.base - f.gear.base
+    (f.distance * f.distance - apart * apart).max(0.0).sqrt()
+}
+
 /// Half the room between the flanks on both sides of a tooth, square to them
 fn GearRingFit.flank_gap(f: GearRingFit) -> f64 {
     let (g, r) = (f.gear, f.ring)
@@ -94,8 +100,7 @@ fn GearGeometry.side_gap(g: GearGeometry, foot: [V2], radius: f64, angle: f64) -
 /// Teeth that end where the involute of the gear starts still touch all of it. The foot below is not as steep as the
 /// flank, which costs a wide gap about 2% there
 fn GearRingFit.tip_cut(f: GearRingFit) -> f64 {
-    let lean = std.f64.acos(((f.ring.base - f.gear.base) / f.distance).min(1.0))
-    let needed = std.f64.hypot(f.ring.base, f.distance * std.f64.sin(lean) + f.gear.base * std.f64.tan(f.gear.flank_start))
+    let needed = std.f64.hypot(f.ring.base, f.across() + f.gear.base * std.f64.tan(f.gear.flank_start))
     let missing = needed - f.ring.tip
     // a ring that got this cut already may miss it by a rounding
     if missing <= JOIN || f.clears() { 0.0 } else { missing / f.gear.spec.module_size }
