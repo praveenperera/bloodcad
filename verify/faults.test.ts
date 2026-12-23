@@ -1,0 +1,262 @@
+// proves that the harness and the ledger checker catch deliberate faults
+// it changes copies of the real results, so run scripts/parity.sh first
+import assert from "node:assert/strict";
+import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { after, describe, test } from "node:test";
+import type { Area } from "./areas.ts";
+import { compareAll, loadCases, refuses, type Cases } from "./harness.ts";
+import { checkLedger, countTable, docs, readWorld, withTable } from "./ledger.ts";
+import { difference, distance, count } from "./measure.ts";
+import { readStl, type Triangle, type Vec } from "./mesh.ts";
+
+const out = fileURLToPath(new URL("../out/", import.meta.url));
+const temporary = mkdtempSync(join(tmpdir(), "bloodcad-faults-"));
+after(() => rmSync(temporary, { recursive: true }));
+
+/** A few cases of each kind, so that the faults stay quick as cases are added */
+const SAMPLE: Partial<Record<Area, string[]>> = {
+  foundation: ["gap-between-boxes", "sheared", "box-without-width"],
+  "curves-2d": ["polygon", "corner-too-large"],
+  solids: ["fuse", "cut", "cylinder"],
+  io: ["stl-box"],
+};
+
+describe("cases", async () => {
+  const all = await loadCases();
+  const cases = new Map(Object.entries(SAMPLE).map(([area, names]) =>
+    [area as Area, Object.fromEntries(names.map((name) => [name, all.get(area as Area)![name]!]))]));
+  const sample = join(temporary, "sample");
+  for (const [area, names] of Object.entries(SAMPLE)) {
+    const saved = JSON.parse(readFileSync(`${out}cases/${area}/cases.json`, "utf8")).filter((c: any) => names.includes(c.name));
+    assert.equal(saved.length, names.length, `every sample case of ${area} exists`);
+    mkdirSync(`${sample}/${area}`, { recursive: true });
+    writeFileSync(`${sample}/${area}/cases.json`, JSON.stringify(saved));
+    for (const { name, outcome } of saved) if (outcome.Built) cpSync(`${out}cases/${area}/${name}`, `${sample}/${area}/${name}`, { recursive: true });
+  }
+  let copies = 0;
+  /** Compares a changed copy of the sample, and returns only what failed */
+  const failures = async (change: (folder: string) => void, theirs: Map<Area, Cases> = cases) => {
+    const folder = join(temporary, String(copies++));
+    cpSync(sample, folder, { recursive: true });
+    change(folder);
+    return (await compareAll(folder, theirs)).filter((v) => v.problems.length > 0);
+  };
+  const edit = (area: string, change: (cases: any[]) => unknown) => (folder: string) => {
+    const file = `${folder}/${area}/cases.json`;
+    const all = JSON.parse(readFileSync(file, "utf8"));
+    const next = change(all);
+    writeFileSync(file, JSON.stringify(Array.isArray(next) ? next : all));
+  };
+  const named = (all: any[], name: string) => all.find((c) => c.name === name)!;
+
+  test("the unchanged sample passes", async () => assert.deepEqual(await failures(() => {}), []));
+
+  test("a wrong volume", async () => {
+    const found = await failures(edit("solids", (all) => { named(all, "fuse").outcome.Built.parts[0].volume *= 1.00001; }));
+    assert.deepEqual(found.map((v) => v.name), ["solids/fuse"]);
+    assert.match(found[0]!.problems.join(), /^part volume is [^\n]* outside the tolerance,part.stl has another volume than the part$/);
+  });
+
+  test("a wrong distance", async () => {
+    const found = await failures(edit("foundation", (all) => { named(all, "gap-between-boxes").outcome.Built.values[0].is.Distance["0"] = 5.0001; }));
+    assert.deepEqual(found, [{ name: "foundation/gap-between-boxes", problems: ["gap is 5.0001, expected 5, which is outside the tolerance"] }]);
+  });
+
+  test("the mesh of another shape", async () => {
+    const found = await failures((folder) => copyFileSync(`${folder}/solids/cut/part.stl`, `${folder}/solids/fuse/part.stl`));
+    assert.deepEqual(found.map((v) => v.name), ["solids/fuse"]);
+    for (const what of ["volume", "area", "bounds", "center", "has a place", "leaves out"]) assert.match(found[0]!.problems.join("\n"), new RegExp(`^part.stl ${what} `, "m"));
+  });
+
+  test("a wrong count of tunnels or surfaces", async () => {
+    const found = await failures(edit("solids", (all) => { Object.assign(named(all, "cut").outcome.Built.parts[0], { euler: 0, surfaces: 2 }); }));
+    assert.deepEqual(found, [{ name: "solids/cut", problems: ["part surfaces is 2, expected 1", "part euler is 0, expected 2"] }]);
+  });
+
+  /** Rewrites the triangles of a real mesh, three corners each, and returns what is wrong with it then */
+  const remesh = async (change: (triangles: Triangle[]) => Triangle[], name = "io/stl-box/box.stl") => {
+    const found = await failures((folder) => {
+      const next = change(readStl(readFileSync(`${folder}/${name}`)));
+      const written = Buffer.alloc(84 + next.length * 50);
+      written.writeUInt32LE(next.length, 80);
+      next.forEach((triangle, i) => triangle.flat().forEach((x, j) => written.writeFloatLE(x, 96 + i * 50 + j * 4)));
+      writeFileSync(`${folder}/${name}`, written);
+    });
+    assert.deepEqual(found.map((v) => v.name), [name.slice(0, name.lastIndexOf("/"))]);
+    return found[0]!.problems.join("\n");
+  };
+  const flipped = ([a, b, c]: Triangle): Triangle => [b, a, c];
+
+  test("a mesh with a hole", async () => assert.match(await remesh((all) => all.slice(1)), /^box.stl has 3 open edges$/m));
+  test("a mesh with one triangle turned over", async () =>
+    assert.match(await remesh((all) => [flipped(all[0]!), ...all.slice(1)]), /^box.stl has 3 turned edges$/m));
+  test("a mesh that faces in", async () => assert.match(await remesh((all) => all.map(flipped)), /^box.stl volume is -48, expected 48/m));
+  test("a mesh with a flat triangle", async () =>
+    assert.match(await remesh((all) => [...all, [[0, 0, 0], [1, 1, 1], [2, 2, 2]]]), /^box.stl has 1 flat triangles$/m));
+  test("a mesh with a triangle twice", async () =>
+    assert.match(await remesh((all) => [...all, all[0]!]), /^box.stl has 3 crowded edges$/m));
+  test("a mesh in inches", async () =>
+    assert.match(await remesh((all) => all.map((t) => t.map((q) => q.map((x) => x / 25.4)) as Triangle)), /^box.stl bounds is .* outside the tolerance$/m));
+
+  test("a dent that the volume and the size do not show", async () => {
+    // one point of the side wall moves in by five times the allowed gap
+    const found = await remesh((all) => {
+      const dent = all.flat().find((q) => q[2] === 5 && q[0] > 1 && q[1] > 1)!;
+      const inner = (q: Vec): Vec => String(q) === String(dent) ? [q[0] * 0.975, q[1] * 0.975, q[2]] : q;
+      return all.map((t) => t.map(inner) as Triangle);
+    }, "solids/cylinder/part.stl");
+    assert.deepEqual(found.replace(/0\.0\d+/g, "N").split("\n"), [
+      "part.stl has a place N mm away from the brepjs shape", "part.stl leaves out a place of the brepjs shape by N mm",
+      "part.stl has another volume than the part",
+    ]);
+  });
+
+  test("a flat part that is slightly too large, which brepjs keeps as free-form surfaces", async () => {
+    const found = await remesh((all) => all.map((t) => t.map((q) => q.map((x) => x * 1.001)) as Triangle), "foundation/sheared/part.stl");
+    for (const what of ["volume", "area", "bounds", "center"]) assert.match(found, new RegExp(`^part.stl ${what} `, "m"));
+  });
+
+  test("a case that only brepjs has", async () => {
+    const found = await failures(edit("solids", (all) => all.filter((c) => c.name !== "cut")));
+    assert.deepEqual(found, [{ name: "solids/cut", problems: ["the case is missing from BloodCAD"] }]);
+  });
+
+  test("a case that only BloodCAD has", async () => {
+    const { cut: _, ...rest } = cases.get("solids")!;
+    const found = await failures(() => {}, new Map(cases).set("solids", rest));
+    assert.deepEqual(found, [{ name: "solids/cut", problems: ["the case is missing from brepjs"] }]);
+  });
+
+  test("an area that BloodCAD did not write", async () => {
+    const found = await failures((folder) => rmSync(`${folder}/io`, { recursive: true }));
+    assert.deepEqual(found, [{ name: "io", problems: ["the area is missing from BloodCAD"] }]);
+  });
+
+  test("a value that one side left out", async () => {
+    const found = await failures(edit("foundation", (all) => { named(all, "gap-between-boxes").outcome.Built.values = []; }));
+    assert.deepEqual(found, [{ name: "foundation/gap-between-boxes", problems: ["value gap is missing from BloodCAD"] }]);
+  });
+
+  test("an unexpected success", async () => {
+    const found = await failures(edit("foundation", (all) => {
+      named(all, "box-without-width").outcome = { Built: { values: [], parts: [], files: [] } };
+    }));
+    assert.deepEqual(found, [{ name: "foundation/box-without-width", problems: ["BloodCAD built it, but must refuse it"] }]);
+  });
+
+  test("an unexpected refusal, and a refusal for another reason", async () => {
+    const found = await failures(edit("curves-2d", (all) => {
+      named(all, "polygon").outcome = { Refused: { "0": "wire: broken" } };
+      named(all, "corner-too-large").outcome = { Refused: { "0": "wire: broken" } };
+    }));
+    assert.deepEqual(found.map((v) => v.name), ["curves-2d/polygon", "curves-2d/corner-too-large"]);
+    assert.deepEqual(found[0]!.problems, ["BloodCAD refused it: wire: broken"]);
+    assert.match(found[1]!.problems[0]!, /does not match/);
+  });
+
+  test("an error in brepjs that has nothing to do with the refusal", async () => {
+    const other: Cases = { ...cases.get("foundation"), "box-without-width": refuses(/Degenerate/, /^makeBox: /, () => { throw new Error("out of memory"); }) };
+    const found = await failures(() => {}, new Map(cases).set("foundation", other));
+    assert.deepEqual(found, [{ name: "foundation/box-without-width", problems: ['the reason "out of memory" of brepjs does not match /^makeBox: /'] }]);
+  });
+
+  test("a mistake in the brepjs side of a case, which is not a refusal", async () => {
+    const broken: Cases = { ...cases.get("foundation"), "box-without-width": refuses(/^box: /, /box/, () => (undefined as any).box()) };
+    await assert.rejects(failures(() => {}, new Map(cases).set("foundation", broken)), TypeError);
+  });
+
+  test("results that are not finite or repeat a name", async () => {
+    await assert.rejects(failures(edit("solids", (all) => { named(all, "fuse").outcome.Built.parts[0].volume = null; })), /expected a finite number/);
+    await assert.rejects(failures(edit("solids", (all) => [...all, all[0]])), /two cases are called/);
+    assert.ok(difference(distance(NaN), distance(1)));
+    assert.ok(difference(count(1), distance(1)));
+  });
+});
+
+describe("ledger", async () => {
+  const world = await readWorld(`${out}blood-map.json`);
+  const ledger = readFileSync(docs("parity.tsv"), "utf8");
+  const lines = ledger.split("\n");
+  const at = (name: string) => lines.findIndex((line) => line.split("\t")[2] === name);
+  /** Checks a copy of the ledger where one row has other cells, or is gone */
+  const problems = (name: string, change: (cells: string[]) => string[][]) => {
+    const index = at(name);
+    assert.ok(index > 0, `${name} has a row`);
+    const next = lines.toSpliced(index, 1, ...change(lines[index]!.split("\t")).map((cells) => cells.join("\t")));
+    return checkLedger(next.join("\n"), world).problems;
+  };
+  const only = (found: string[], expected: RegExp) => {
+    assert.equal(found.length, 1, found.join("\n"));
+    assert.match(found[0]!, expected);
+  };
+  const cell = (column: number, text: string) => (cells: string[]) => [cells.with(column, text)];
+  // a row of the test's own, so that progress on the real rows cannot break the test
+  const claim = (status: string, blood: string, tests: string, note: string) => (cells: string[]) => [[cells[0]!, status === "n/a" ? "later" : cells[1]!, ...cells.slice(2, 4), status, blood, tests, note]];
+  const test1 = [...world.tests][0]!;
+
+  test("the real ledger passes", () => assert.deepEqual(checkLedger(ledger, world).problems, []));
+  test("options in lists, in constructors and in other options have rows", () => {
+    const names = new Set(world.items.filter((item) => item.kind === "options").map((item) => item.name));
+    for (const name of [
+      "ShapeOptions{alpha color name shape}", "SweepSectionConfig{location wire}", "StepExportPart{color name shape}",
+      "Sketch(options){defaultDirection defaultOrigin}", "LoftOptions.start{face kind weight}",
+    ]) assert.ok(names.has(name), name);
+  });
+  test("the API list has the types of a namespace", () =>
+    assert.equal(world.items.find((item) => item.name === "csg.EvaluatorOptions")?.kind, "type"));
+  test("an export without a row", () => only(problems("loft", () => []), /^loft from operations\/api has no row$/));
+  test("an export with two rows", () => only(problems("loft", (cells) => [cells, cells]), /loft already has a row/));
+  test("a name that brepjs does not have", () => {
+    const found = problems("loft", cell(2, "lofty"));
+    assert.deepEqual(found.map((p) => p.replace(/^line \d+: /, "")), ["lofty is not public in brepjs", "loft from operations/api has no row"]);
+  });
+  test("a Blood name that does not exist", () => only(problems("loft", claim("done", "cad.lofty", test1, "")), /names cad.lofty, which blood map does not know/));
+  test("a Blood name that is private", () => {
+    const hidden = [...world.symbols].find(([name, { isPublic }]) => name.startsWith("cad.") && !isPublic)![0];
+    only(problems("loft", claim("done", hidden, test1, "")), /which is not public/);
+  });
+  test("a test and a case that do not exist", () => {
+    only(problems("loft", claim("partial", "cad.loft", "cad.no such test", "x")), /names a test that does not exist: cad.no such test/);
+    only(problems("loft", claim("done", "cad.loft", "case:solids/no-such-case", "")), /names a test that does not exist: case:solids/);
+  });
+  test("a claim without evidence", () => {
+    only(problems("loft", claim("done", "cad.loft", "", "")), /is done without a test or case/);
+    only(problems("loft", claim("partial", "", test1, "x")), /is partial without a Blood name/);
+  });
+  test("a claim about something that needs exact surfaces", () =>
+    only(problems("exportSTEP", claim("exact-only", "cad.loft", test1, "x")), /is exact-only, but names Blood code or tests/));
+  test("a status without a note", () => {
+    only(problems("loft", claim("partial", "cad.loft", test1, "")), /is partial without a note/);
+    only(problems("loft", claim("missing", "", "", "")), /is missing without a note/);
+    only(problems("loft", claim("n/a", "", "", "")), /is n\/a without a note/);
+    only(problems("loft", claim("exact-only", "", "", "")), /is exact-only without a note/);
+  });
+  test("a partial option object that does not say which option", () => {
+    const name = world.items.find((item) => item.name.startsWith("LoftOptions{"))!.name;
+    only(problems(name, claim("partial", "cad.loft", test1, "some are left")), /names none of the options/);
+  });
+  test("an unknown status, an unknown area and a row in the wrong place", () => {
+    assert.match(problems("loft", cell(4, "finished")).join("\n"), /unknown status "finished"/);
+    assert.match(problems("loft", cell(0, "shapes")).join("\n"), /unknown area "shapes"/);
+    assert.match(problems("loft", cell(0, "foundation")).join("\n"), /foundation rows belong above solids/);
+  });
+  test("a target that is unknown, or that counts something with no meaning in Blood", () => {
+    assert.match(problems("loft", cell(1, "someday")).join("\n"), /unknown target "someday"/);
+    only(problems("loft", (cells) => [[cells[0]!, "printing", ...cells.slice(2, 4), "n/a", "", "", "x"]]), /is n\/a, so printing cannot need it/);
+  });
+  test("a table that is out of date", () => {
+    const page = readFileSync(docs("parity.md"), "utf8");
+    assert.notEqual(withTable(page, "| old |"), page);
+    assert.throws(() => withTable("no markers", "| |"), /needs/);
+  });
+  test("counts that show what needs exact surfaces apart from what is done", () => {
+    const { rows } = checkLedger(ledger, world);
+    const exact = rows.filter((row) => row.status === "exact-only" && row.target === "printing" && row.area === "io");
+    assert.ok(exact.length > 0);
+    const io = countTable(rows, world.items).split("\n").find((line) => line.startsWith("| io |"))!.split(" | ");
+    assert.equal(Number(io[4]), exact.length);
+  });
+});
