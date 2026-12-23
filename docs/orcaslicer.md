@@ -89,7 +89,8 @@ replace with more than one volume".
 ## From the command line
 
 OrcaSlicer also slices without a window. `verify/orca/check.sh FILE.3mf` does it for the files of `print`, in Docker, and
-`./bloodcad.sh ready` calls it for you. For another bed than 256 x 256 mm, pass it as in `--bed 220x220x250`, or plates after
+`./bloodcad.sh ready` calls it for you. The grams and the time that it tells are for 2 walls, or as many as in `--walls 3`, which `ready`
+takes too. For another bed than 256 x 256 mm, pass it as in `--bed 220x220x250`, or plates after
 the first one lie in the wrong place.
 
 With your own call of OrcaSlicer, `--arrange` decides where a part goes. We sliced a part around the origin, as an STL file from

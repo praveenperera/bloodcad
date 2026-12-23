@@ -13,6 +13,9 @@ import { move, writePortable, zip, type Item } from "./write.ts";
 const bed = (process.env.BED ?? "256x256x256").split("x").map(Number);
 if (bed.length !== 3 || !bed.every((mm) => mm >= 20 && mm <= 5000)) throw new Error(`the bed is ${process.env.BED}, where three sizes from 20 to 5000 mm belong, as in a printer profile, such as 256x256x256`);
 const [width, depth, height] = bed;
+// what check.sh passes on too. Most profiles print two
+const walls = +(process.env.WALLS ?? 2);
+if (!Number.isInteger(walls) || walls < 1 || walls > 50) throw new Error(`the number of walls is ${process.env.WALLS}, where a whole number from 1 to 50 belongs`);
 // the app places plates this far apart, to the right and to the back
 const pitch = [width * 1.2, depth * 1.2];
 const folder = mkdtempSync("/tmp/check-");
@@ -25,14 +28,14 @@ writeFileSync(machine, JSON.stringify({
 }));
 writeFileSync(process_, JSON.stringify({
   type: "process", name: "check", from: "User", instantiation: "true", version: "2.5.4.0", compatible_printers: ["check printer"],
-  layer_height: "0.2", wall_loops: "2", sparse_infill_density: "15%", skirt_loops: "0", brim_type: "no_brim",
+  layer_height: "0.2", wall_loops: `${walls}`, sparse_infill_density: "15%", skirt_loops: "0", brim_type: "no_brim",
 }));
 
 // every place of a body gets a line, so what stays empty was left out. "Classic" walls and these widths are what most
 // profiles for a nozzle of 0.4 mm use. Two filaments are enough for the samples
 const filled = join(folder, "filled.json");
 writeFileSync(filled, JSON.stringify({
-  ...JSON.parse(readFileSync(process_, "utf8")), sparse_infill_density: "100%", sparse_infill_pattern: "zig-zag", wall_generator: "classic", detect_thin_wall: "0",
+  ...JSON.parse(readFileSync(process_, "utf8")), wall_loops: "2", sparse_infill_density: "100%", sparse_infill_pattern: "zig-zag", wall_generator: "classic", detect_thin_wall: "0",
   line_width: "0.42", outer_wall_line_width: "0.42", inner_wall_line_width: "0.45", sparse_infill_line_width: "0.45", internal_solid_infill_line_width: "0.42", top_surface_line_width: "0.42", initial_layer_line_width: "0.5",
 }));
 const spools = (count: number) => Array.from({ length: count }, (_, i) => {
@@ -164,7 +167,7 @@ const slotProblems = async (path: string): Promise<string[]> => { const { proble
 /** Plastic, layers and time of each plate, in words */
 const plateLines = (plates: Plate[]): string[] => plates.map(({ weight, layer_count, time }, i) => {
   const minutes = Math.round(time / 60);
-  return `plate ${i + 1}: ${weight.toFixed(1)} g of PLA in ${layer_count} layers, ${Math.floor(minutes / 60)} h ${minutes % 60} min at made-up slow speeds, with 2 walls and 15% infill`;
+  return `plate ${i + 1}: ${weight.toFixed(1)} g of PLA in ${layer_count} layers, ${Math.floor(minutes / 60)} h ${minutes % 60} min at made-up slow speeds, with ${walls} ${walls === 1 ? "wall" : "walls"} and 15% infill`;
 });
 
 const text = (p: Point) => p.map((x) => +x.toFixed(3)).join(" x ");
