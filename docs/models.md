@@ -373,7 +373,7 @@ at the parts as the files hold them, where every point is rounded by about 0.000
 | `overlap` | Material that two parts share in the finished object, in mm³. For pressed parts, how deep they overlap, in mm | 0, or what the model says | fails |
 | `clearance` | A gap that you asked for, in mm. An overlap counts below zero | the gap ± `within` | fails |
 | `plate-gap` | Gap between the closest parts on a plate, in mm | at least 1 | **only warns**, but fails if they touch |
-| `hollows` | Sealed hollows in a part | 0 | **only warns** |
+| `hollows` | Sealed hollows in a part. The text gives the volume, size and place of the largest ones | 0 | **only warns** |
 | `overhang` | Area above the bed that faces down within 40 degrees of level, in mm². The text counts the places and describes the largest | 1 | **only warns**, but fails above `most_overhang` |
 
 `overlap` looks at every pair of parts, without being asked. Contact is fine, and so is an overlap less than 0.001 mm
@@ -486,6 +486,9 @@ test "the box and its lid have exact volumes and fit" {
     }
 }
 ```
+
+`made.passed()` is true when nothing failed, also when a check warned. To refuse warnings too, add
+`assert !made.checks().to_vec().any({ c => c.outcome != .Passed })`.
 
 `blood test mybox` runs it. A model with files gets them as a third input, from `kit.files_of<Sizes>()?` with `std.sys.Host`
 in the `provide`, or from `kit.File.new(path, bytes)`. Each of `made.parts()` has `id`, `plate`, `size` (with `.x`, `.y` and `.z`, the way it prints),

@@ -276,7 +276,7 @@ A refused step or a failed check writes no file. Do not work around it by droppi
 | `FAIL contact` | The part stands on a point or an edge. Turn it with `print` |
 | `FAIL overlap`, `FAIL clearance` | Two parts are in each other's way, or their gap has another size. Look at it with `--zoom` |
 | `FAIL bed` | Turn the part with `print`, or make it smaller. A bed of another size goes into the printer profile |
-| `WARN hollows` | A sealed cavity, often a cut that does not reach the outside |
+| `WARN hollows` | A sealed cavity, often a cut that does not reach the outside. The message gives its size and place |
 | `the model needs this file, and it does not exist` | `folder` in `impl kit.Model` is a path from where you run the program. Run it from the folder of the repository |
 | `propagate it with expr? (adding fails { cad.X } to the signature)` | Add `cad.X` after `fails`, also in `build` |
 | `this call needs kit.Builder` | Name your layer beside `std.tasks.PoolTasks`: `provide { std.tasks.PoolTasks, Build }` |
