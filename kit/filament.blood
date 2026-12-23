@@ -13,6 +13,12 @@ pub fn filament(slot: u64, name: str, color: cad.Color) -> print.Material fails 
 /// The color that `shape` has as a whole is that of the body in the pictures
 pub struct Body { priv id: str, priv shape: cad.Painted, priv ink: Ink }
 
+impl std.Show for Body {
+    fn show(b: Body, mut s: str) {
+        s.push("Body(${b.id}, ${b.shape.solid().triangle_count()} triangles, slots ${std.text.join(["$n" for n in b.slots()], " and ")})")
+    }
+}
+
 /// What a body prints with
 enum Ink {
     /// One filament, or that of the part

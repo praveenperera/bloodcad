@@ -149,6 +149,11 @@ its library, also for programs that never use the trait. When `kit.Model.sizes` 
 
 `scripts/test-names.sh` refuses such a name.
 
+## What `dbg` prints
+
+Every public type of `kit`, `check`, `print` and `files` has `std.Show`, so that `dbg` prints it. Derive it, or write a
+short text by hand for a type that holds a mesh or the bytes of a file. `scripts/test-show.sh` refuses a type without it.
+
 ## Adding an operation
 
 1. Put it in a file of your area. Functions that make a solid are free

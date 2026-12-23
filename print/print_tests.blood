@@ -43,6 +43,7 @@ fn sample(width: f64) -> Project fails { Error } {
 
 test "a closed mesh is accepted and measured" {
     let mesh = Mesh.new(corners(at(-1.0, -2.0, 0.0), at(1.0, 2.0, 3.0)), faces())?
+    std.test.assert_eq("shown", std.text.show(mesh), "Mesh(12 triangles from (-1, -2, 0) to (1, 2, 3))")
     assert mesh.triangle_count() == 12 && mesh.volume() == 24.0
     assert mesh.bounds().low == at(-1.0, -2.0, 0.0) && mesh.bounds().high == at(1.0, 2.0, 3.0)
 

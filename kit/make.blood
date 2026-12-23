@@ -24,7 +24,7 @@ pub struct PartFact {
 }
 
 /// A body of a part
-pub struct BodyFact { pub id: str, pub slots: Vec<u64>, pub volume: f64 }
+@derive(std.Show) pub struct BodyFact { pub id: str, pub slots: Vec<u64>, pub volume: f64 }
 
 /// A model built with one set of values, with the result of every check
 pub struct Made {
@@ -43,6 +43,15 @@ pub struct Made {
     /// A better way to print each piece
     priv better: Vec<Option<BetterPrint>>
     priv verdict: Verdict
+}
+
+/// The parts, and every check that did not pass
+impl std.Show for Made {
+    fn show(m: Made, mut s: str) {
+        s.push("Made(${if m.passed() { "passed" } else { "failed" }}, parts: ${std.text.join([l.piece.id.clone() for l in m.pieces], ", ")}")
+        for c in m.checks() { if c.outcome != .Passed { s.push("; ${c.line().trim()}") } }
+        s.push(")")
+    }
 }
 
 /// Whether no check failed. Only then `export` writes files

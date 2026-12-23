@@ -1,7 +1,7 @@
 namespace print
 
 /// A position, move or size in millimeters
-@derive(Copy, Eq) pub struct Point { pub x: f64, pub y: f64, pub z: f64 }
+@derive(Copy, Eq, std.Show) pub struct Point { pub x: f64, pub y: f64, pub z: f64 }
 
 priv fn plus(a: Point, b: Point) -> Point { Point { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z } }
 priv fn minus(a: Point, b: Point) -> Point { Point { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z } }
@@ -18,7 +18,7 @@ priv fn short(x: f64) -> str {
 }
 
 /// The smallest box around something, with sides along the axes
-@derive(Copy) pub struct Box3 { pub low: Point, pub high: Point }
+@derive(Copy, std.Show) pub struct Box3 { pub low: Point, pub high: Point }
 
 priv fn box_of(points: [Point]) -> Box3 {
     let box = Box3 { low: points[0], high: points[0] }
@@ -48,6 +48,14 @@ pub const MAX_DISTANCE: f64 = 100_000.0
 /// with a wall too thin for the file. Surfaces that cross and different surfaces that touch are not looked
 /// for, and a cavity is only tested at one of its points
 pub struct Mesh { priv points: Vec<Point>, priv triangles: Vec<[u32; 3]> }
+
+/// How many triangles it has and where, since a list of all points tells nobody anything
+impl std.Show for Mesh {
+    fn show(m: Mesh, mut s: str) {
+        let box = m.bounds()
+        s.push("Mesh(${m.triangles.len()} triangles from ${show(box.low)} to ${show(box.high)})")
+    }
+}
 
 /// Checks triangles, which name their corners by places in `points`
 ///

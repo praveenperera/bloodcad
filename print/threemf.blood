@@ -3,6 +3,9 @@ namespace print
 /// A file to save, by its path inside the output folder
 pub struct File { priv path: str, priv bytes: Vec<u8> }
 
+/// The path and the size, without the bytes
+impl std.Show for File { fn show(f: File, mut s: str) { s.push("File(${f.path}, ${f.bytes.len()} bytes)") } }
+
 /// Checks a path such as `print/basket.stl`: names divided by `/`, that start with a letter or digit
 pub fn File.new(path: str, move bytes: Vec<u8>) -> File fails { Error } {
     if !is_plain_path(path) { fail problem(.BadName, "file \"${cut(path)}\"", "it is not a plain path inside the output folder") }

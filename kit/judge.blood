@@ -1,7 +1,7 @@
 namespace kit
 
 /// What a check looks at
-@derive(Copy, Eq) pub enum CheckKind {
+@derive(Copy, Eq, std.Show) pub enum CheckKind {
     /// Every edge of the file's triangles joins two of them
     Closed
     /// Triangles pass through each other or lie folded onto each other
@@ -67,10 +67,10 @@ fn CheckKind.name(k: CheckKind) -> str {
 }
 
 /// What a check found. Only `Failed` keeps files from being written
-@derive(Copy, Eq) pub enum Outcome { Passed, Warned, Failed }
+@derive(Copy, Eq, std.Show) pub enum Outcome { Passed, Warned, Failed }
 
 /// One check with its numbers
-pub struct Check {
+@derive(std.Show) pub struct Check {
     pub kind: CheckKind
     pub outcome: Outcome
     pub parts: Vec<str>

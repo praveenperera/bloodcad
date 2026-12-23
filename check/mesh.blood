@@ -1,6 +1,6 @@
 namespace check
 
-@derive(Copy) pub struct Point { pub x: f64, pub y: f64, pub z: f64 }
+@derive(Copy, std.Show) pub struct Point { pub x: f64, pub y: f64, pub z: f64 }
 
 pub fn Point.minus(p: Point, q: Point) -> Point { Point { x: p.x - q.x, y: p.y - q.y, z: p.z - q.z } }
 pub fn Point.along(p: Point, d: Point, t: f64) -> Point { Point { x: p.x + d.x * t, y: p.y + d.y * t, z: p.z + d.z * t } }
@@ -11,10 +11,10 @@ pub fn Point.cross(p: Point, q: Point) -> Point {
 pub fn Point.len(p: Point) -> f64 { p.dot(p).sqrt() }
 
 /// A triangle with its box and the numbers of its corners. Equal positions have equal numbers
-@derive(Copy) pub struct Triangle { pub at: [Point; 3], pub ids: [u64; 3], pub low: Point, pub high: Point }
+@derive(Copy, std.Show) pub struct Triangle { pub at: [Point; 3], pub ids: [u64; 3], pub low: Point, pub high: Point }
 
 /// Why a file is not a binary STL file that can be checked
-@derive(Copy, Eq) pub enum StlError {
+@derive(Copy, Eq, std.Show) pub enum StlError {
     /// Another number of bytes than the triangle count asks for, or a file in text form
     WrongLength
     /// No triangles
@@ -25,6 +25,17 @@ pub fn Point.len(p: Point) -> f64 { p.dot(p).sqrt() }
 
 /// A parsed binary STL file with at least one triangle
 pub struct Mesh { priv triangles: Vec<Triangle>, priv corners: u64 }
+
+/// How many triangles it has and where, since a list of all points tells nobody anything
+impl std.Show for Mesh {
+    fn show(m: Mesh, mut s: str) {
+        if m.triangles.is_empty() { s.push("Mesh(no triangles)"); return }
+        let (low, high) = (m.triangles[0].low, m.triangles[0].high)
+        for t in m.triangles { low = lowest(low, t.low); high = highest(high, t.high) }
+        let place = [std.text.join([fixed(x, 4) for x in [p.x, p.y, p.z]], ", ") for p in [low, high]]
+        s.push("Mesh(${m.triangles.len()} triangles from (${place[0]}) to (${place[1]}))")
+    }
+}
 
 fn number(data: [u8], at: u64) -> u32 {
     data[at].to_u32() | data[at + 1].to_u32() << 8 | data[at + 2].to_u32() << 16 | data[at + 3].to_u32() << 24
@@ -91,7 +102,7 @@ fn Mesh.placed(m: Mesh, by: [f64]) -> Vec<Point> requires by.len == 12 {
 }
 
 /// What a slicer needs to know about a file
-@derive(Copy) pub struct Report {
+@derive(Copy, std.Show) pub struct Report {
     pub triangles: u64
     /// Edges without exactly one triangle in each direction
     pub bad_edges: u64
@@ -313,7 +324,7 @@ fn Triangle.pierced_by(a: Triangle, b: Triangle, deep: f64) -> bool {
     false
 }
 
-@derive(Copy) pub struct Deviation { pub samples: u64, pub mean: f64, pub largest: f64, pub at: Point }
+@derive(Copy, std.Show) pub struct Deviation { pub samples: u64, pub mean: f64, pub largest: f64, pub at: Point }
 
 /// Distance from points spread over one mesh to the nearest place on the other
 pub fn Mesh.deviation(m: Mesh, other: Mesh, spacing: f64) -> Deviation needs { std.tasks.Tasks } {

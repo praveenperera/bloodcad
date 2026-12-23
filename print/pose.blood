@@ -1,7 +1,7 @@
 namespace print
 
 /// A turn followed by a move, so a placed part keeps its size and is not mirrored
-pub struct Pose { priv x: Point, priv y: Point, priv z: Point, priv shift: Point }
+@derive(std.Show) pub struct Pose { priv x: Point, priv y: Point, priv z: Point, priv shift: Point }
 
 /// Leaves a part where it is
 pub const STILL: Pose = Pose {
