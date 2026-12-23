@@ -135,6 +135,16 @@ test "a loft holds large boxes with small round corners" {
     }
 }
 
+test "a guide that is given more than once counts once, unless its copies part" {
+    let rings = [Wire.circle(20.0)?, Wire.circle(20.0, .{ at: v3(0.0, 0.0, 60.0) })?]
+    let (low, high) = (v3(20.0, 0.0, 0.0), v3(20.0, 0.0, 60.0))
+    let bow = Wire.arc_through(low, v3(26.0, 0.0, 30.0), high)?
+    let s = FreeSurface.loft(rings, .{ guides: [bow.clone(), Wire.arc_through(high, v3(26.0, 0.0, 30.0), low)?, bow.clone()] })?
+    assert near(s.spot(0.0, 0.5)?.at.x, 26.0, 0.012)
+    let .Some(FreeformError.Astray { x, z, .. }) = (try FreeSurface.loft(rings, .{ guides: [bow, Wire.line(low, high)?] })).err() else { assert false; return }
+    assert x > 19.9 && x < 26.1 && z > 0.0 && z < 60.0
+}
+
 test "a guide may miss an outline by a hair" {
     let (low, high) = (Wire.circle(20.0)?, Wire.circle(20.0, .{ at: v3(0.0, 0.0, 60.0) })?)
     for off in [0.0007f64, 0.003, 0.009] {

@@ -38,7 +38,8 @@ namespace cad
     Crowded { x: f64, y: f64, z: f64 }
     /// The direction that a neighbor of a patch gives here is not square to the loop
     Askew { x: f64, y: f64, z: f64 }
-    /// A guide of a loft does not touch an outline or a tip here
+    /// A guide of a loft does not touch an outline or a tip here, or two guides that touch every outline in the same
+    /// places part here
     Astray { x: f64, y: f64, z: f64 }
     /// The surface is no closed one, and an open end of it is not flat
     NotClosed

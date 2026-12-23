@@ -106,19 +106,27 @@ fn LoftPlan.guided(p: LoftPlan, marks: LoftMarks) -> LoftPlan fails { FreeformEr
     let net = p.surface()?.net
     let columns = p.columns.at.len()
     let spans = p.rows.len() - 1
-    let guides: Vec<LoftGuide> = marks.guides.clone()
+    let all: Vec<LoftGuide> = marks.guides.clone()
     // counted from the first column, as the columns are
-    for g in mut guides { g.u = marks.place(g.u, p.closed) }
-    guides.sort_by_key { g => g.u }
+    for g in mut all { g.u = marks.place(g.u, p.closed) }
+    all.sort_by_key { g => g.u }
+    let guides: Vec<LoftGuide> = []
     let own: Vec<u64> = []
     let off: Vec<Vec<V3>> = []
-    for g in mut guides {
+    for g in mut all {
         let at: (f64, u64) = (std.f64.INFINITY, 0)
         for j in 0..columns { if (p.columns.at[j] - g.u).abs() < at.0 { at = ((p.columns.at[j] - g.u).abs(), j) } }
-        own.push(at.1)
-        off.push([g.curve.along(g.passes[i]).minus(p.rows[i][at.1]) for i in 0..=spans])
+        let missed = [g.curve.along(g.passes[i]).minus(p.rows[i][at.1]) for i in 0..=spans]
         let stops = [LoftStop { u: net.stops_up[i], share: g.passes[i], before: 0.0, after: 0.0 } for i in 0..=spans]
         g.curve.stops = free_onward(move stops, Vec.filled(spans + 1, false), false)
+        if own.len() > 0 && own[own.len() - 1] == at.1 {
+            // two guides in one place are one guide, or they contradict each other
+            if guides[guides.len() - 1].curve.parting(g.curve) is .Some(q) { fail .Astray { x: q.x, y: q.y, z: q.z } }
+            continue
+        }
+        own.push(at.1)
+        off.push(missed)
+        guides.push(g.clone())
     }
     let steps = LoftRows.first(guides, net.stops_up)
     let pull = LoftPull { net, columns: p.columns.at.clone(), closed: p.closed, guides, own, off, early: .None, late: .None }
@@ -159,6 +167,15 @@ fn LoftPlan.guided(p: LoftPlan, marks: LoftMarks) -> LoftPlan fails { FreeformEr
         steps = steps.split(coarse)
     }
     fail .TooFine
+}
+
+/// Where two curves that pass the outlines in the same places lie apart between them
+fn LoftRing.parting(r: LoftRing, other: LoftRing) -> Option<V3> {
+    for i in 0u64..=64 {
+        let (p, q) = (r.at(i.to_f64() / 64.0), other.at(i.to_f64() / 64.0))
+        if q.minus(p).len() > LOFT_TOUCH { return .Some(q) }
+    }
+    .None
 }
 
 /// Whether a row is a single point

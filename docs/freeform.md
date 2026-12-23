@@ -231,7 +231,7 @@ A border that is closed or a tip has no wall.
 | `Overlaps` | Seen from the plane, the border crosses itself. For a patch, name another direction in `facing` |
 | `NotClosed` | `filled` needs rings, and each end must be flat or one point. The outlines of a loft are all closed or all open, and `.Leaning` and `.Round` need closed ones that are not straight |
 | `Outside`, `Crowded` | A point or guide of a patch lies outside of the loop, or right above another one or the loop, seen square to its mean plane |
-| `Astray` | A guide passes an outline or a tip at this place without touching it. It may miss by 0.01 mm |
+| `Astray` | A guide passes an outline or a tip at this place without touching it. It may miss by 0.01 mm. Or two guides touch every outline at the same places, and part here |
 | `Askew` | The direction that `meeting` gives at this place is not square to the loop. In a corner it has to be square to both sides. A guide of a loft has to be level where it ends in a `.Round` tip |
 | `Uneven`, `Doubled` | Rows of different lengths or too few points, or a row that lies on the next one. A loft of one outline needs a tip |
 | `BadDegree`, `BadKnots`, `BadWeight`, `BadSize` | A number is out of its range. The comment on the variant says which one works |
