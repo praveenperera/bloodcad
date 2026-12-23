@@ -55,8 +55,8 @@ pub struct Grip {
     pub crest: f64
     /// The lean of the grooves in degrees. A diamond changes it a little, so that whole rows fill the band
     pub degrees: f64
-    /// How far the steepest flank leans out from the straight up direction of the surface, in degrees. The
-    /// ends count too
+    /// How far the steepest flank leans out over the layers below it when the part stands upright, with the up
+    /// direction of the skin upwards. In degrees, with the lean of a cone. The ends count too
     pub overhang: f64
 }
 
@@ -164,7 +164,7 @@ fn GripNet.new(o: GripOptions, grooves: u64, least: u64, radius: f64, step: f64)
                 let (from, to) = (stops[k - 1], stops[k])
                 // where a groove gets narrower, its edge moves on by one point in each row
                 let runs = o.end_share(from) != o.end_share(to)
-                let count = if runs { halves.to_f64() } else { std.f64.ceil((to - from) * slope.abs() / step).max(1.0) }
+                let count = if runs { halves.to_f64() } else { std.f64.ceil((to - from) * slope.abs() / (step - std.f64.TAU / around.to_f64()).max(0.5 * step)).max(1.0) }
                 if !(((rows.len()).to_f64() + count) * (2 * around).to_f64() <= MOST_TRIANGLES.to_f64()) { fail .TooFine }
                 for n in 1..(count.to_u64() + 1) { rows.push(from + (to - from) * n.to_f64() / count) }
             }
@@ -206,40 +206,37 @@ fails { DetailError, ShapeError } {
     let ends = [on.shape.radius_at(v2(0.0, on.shape.middle() + side * o.length), 0.0) for side in [-0.5f64, 0.5]]
     let (narrow, widest) = (ends[0].min(ends[1]), ends[0].max(ends[1]))
     let step = (2.0 * std.f64.acos((1.0 - tolerance.chord / widest).max(-1.0))).min(tolerance.step)
-    let halves = std.f64.ceil((std.f64.PI / count).max(o.steepest_run() / radius) / step).to_u64()
+    // a triangle reaches over one point around and over the turn between two rows, together a step at most
+    let twist = if o.pattern is .Diagonal(_) { (o.steepest_run() / radius).max(std.f64.PI / count) } else { 0.0 }
+    let halves = std.f64.ceil((std.f64.PI / count + twist) / step).to_u64()
     let net = GripNet.new(o, grooves, halves, radius, step)?
     let tool = net.tool(on, crest, o.depth, tolerance.chord)?
     let whole = o.low is .RunOut(_) && o.high is .RunOut(_)
     let solid = tool.engrave(s, whole)?
     if whole { on.check_way(s, tool)? }
-    // along the surface, a flank rises by the depth over half a groove, and an end over its run
     let pitch = std.f64.TAU * radius / count
     let narrowest = pitch * narrow / radius
     let overhang = on.shape.overhang(solid, START_FACE.behind(s))
     Grip { solid, grooves, pitch, narrowest_pitch: narrowest, depth: o.depth, crest, degrees: net.degrees, overhang }
 }
 
-/// How far the steepest triangle of a face leans out from the straight lines of the surface, in degrees
+/// How far the steepest triangle of a face leans out over the ones below it, in degrees from upright
+///
+/// The axis of a round surface stands upright, with the end up that the skin points to. A skin that points
+/// around the part leaves the end open, so the worse one counts. A flat face stands upright with the skin
 fn SkinShape.overhang(k: SkinShape, s: Solid, face: FaceNumber) -> f64 {
+    let (up, rises) = match k {
+        .Flat { plane } => (plane.normal.v.cross(plane.x.v), 1.0f64)
+        .Cylinder { up, turn, .. } => (up, turn.y.y)
+        .Cone { axis, turn, .. } => (axis, turn.y.y)
+    }
     let steepest: f64 = 0.0
     for t in 0..s.triangle_count() {
         if s.faces.of[t] != face { continue }
-        let c = s.triangle(t)
-        steepest = steepest.max(s.normal(t).unit().dot(k.line_at(c[0].plus(c[1]).plus(c[2]).times(1.0 / 3.0))).abs())
+        let down = -s.normal(t).unit().dot(up)
+        steepest = steepest.max(if rises.abs() < 1e-9 { down.abs() } else if rises > 0.0 { down } else { -down })
     }
     std.f64.asin(steepest.min(1.0)) * 180.0 / std.f64.PI
-}
-
-/// The direction of the straight line of the surface next to a place
-fn SkinShape.line_at(k: SkinShape, p: V3) -> V3 {
-    match k {
-        .Flat { plane } => plane.normal.v.cross(plane.x.v)
-        .Cylinder { up, .. } => up
-        .Cone { tip, axis, sin, cos, .. } => {
-            let arm = p.minus(tip)
-            arm.minus(axis.times(arm.dot(axis))).unit().times(sin).plus(axis.times(cos))
-        }
-    }
 }
 
 /// Where the place lies along the straight lines of the surface
@@ -266,8 +263,9 @@ fn GripNet.tool(n: GripNet, on: Skin, crest: f64, depth: f64, chord: f64) -> Det
         }
     }
     if !(thinnest > LEAST_SKIN_RADIUS) { fail .TooDeep }
-    // the facets of the outer surface sag towards the part, and those of a hole towards the axis
-    let over = on.sag + widest * (1.0 - std.f64.cos(turn / 2.0)) + chord + DETAIL_REACH
+    // the facets of the outer surface sag towards the part, and those of a hole towards the axis. The rings
+    // of the lid can be turned by half a point against each other
+    let over = on.sag + widest * (1.0 - std.f64.cos(0.75 * turn)) + chord + DETAIL_REACH
     if !(k.radius_at(v2(0.0, k.middle() + n.rows[0]), over) > LEAST_SKIN_RADIUS && k.radius_at(v2(0.0, k.middle() + n.rows[last]), over) > LEAST_SKIN_RADIUS) { fail .TooDeep }
     // the ends lean by 45 degrees, so no step stays where the band begins
     let lid = soup.points.len()

@@ -114,16 +114,25 @@ test "grips fit cones and holes" {
     }
 }
 
+test "steep grooves stay below the wall of a hole" {
+    let tube = cut(cylinder(14.0, 20.0)?, cylinder(10.0, 30.0, .{ at: v3(0.0, 0.0, -5.0) })?)?
+    let on = tube.skin_at(v3(10.0, 0.0, 10.0), Z_AXIS)?
+    for (degrees, pitch, end) in [(65.0f64, 5.2f64, GripEnd.RunOut(1.0)), (-65.0, 5.2, .Open), (60.0, 3.0, .RunOut(1.0))] {
+        let g = tube.gripped(on, .{ pattern: .Diagonal(degrees), pitch, depth: 0.8, length: 12.0, low: end, high: end })?
+        assert sound(g.solid) && g.solid.shell_count() == 1
+    }
+}
+
 test "a groove gets narrower as it gets shallower" {
-    let part = cylinder(20.0, 30.0, .{ tolerance: DETAIL_FINE })?
-    let on = part.skin_at(v3(0.0, -20.0, 15.0), Z_AXIS)?
+    let part = cylinder(10.0, 30.0, .{ tolerance: DETAIL_FINE })?
+    let on = part.skin_at(v3(0.0, -10.0, 15.0), Z_AXIS)?
     for (pattern, low, high) in [(GripPattern.Straight, 4.0f64, 6.0f64), (.Diagonal(20.0), 6.0, 4.0)] {
         let g = part.gripped(on, .{ pattern, pitch: 4.0, depth: 0.8, length: 20.0, low: .RunOut(low), high: .RunOut(high) }, DETAIL_FINE)?
         // over a run the middle section of a wedge that shrinks both ways is a third of the full one
         let deep = 0.8 - g.crest
         let mean = g.crest + deep * (10.0 / 2.0 + 10.0 / 6.0) / 20.0
         let square = deep * deep * (10.0 / 3.0 + 10.0 / 12.0) / 20.0
-        assert near(part.volume() - g.solid.volume(), grip_volume(20.0, 20.0, mean, square), 0.01 * 20.0 * std.f64.TAU * 20.0 * mean)
+        assert near(part.volume() - g.solid.volume(), grip_volume(10.0, 20.0, mean, square), 0.01 * 20.0 * std.f64.TAU * 10.0 * mean)
     }
 }
 

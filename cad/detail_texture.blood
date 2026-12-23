@@ -71,8 +71,9 @@ pub struct Texture {
     /// How far the map stays off the surface where it comes closest, in mm, so that no scraps of the old
     /// surface show. The map runs from here to the full relief
     pub margin: f64
-    /// How far the steepest triangle leans out from the straight lines of a round surface, or from the up
-    /// direction on a flat one, in degrees. The edges of the texture do not count
+    /// How far the steepest triangle leans out over the ones below it when a round part or the flat face stands
+    /// upright, with the up direction of the skin upwards. In degrees, with the lean of a cone. The edges of the
+    /// texture do not count
     pub overhang: f64
     priv net: TextureNet
 }
