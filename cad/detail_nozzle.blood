@@ -57,7 +57,7 @@ pub fn Nozzle.relief(n: Nozzle, depth: f64, face: PrintedFace) -> ReliefPrint {
     pub depth_left: f64
     /// How far the steepest flank leans out over the layers below it, in degrees from upright
     pub overhang: f64
-    /// At least half of the depth and 0.2 mm are left, and nothing leans out by more than 45 degrees
+    /// At least half of the depth and 0.2 mm are left, and `overhang` is at most 45 degrees
     pub holds: bool
 }
 
@@ -83,7 +83,7 @@ pub fn Nozzle.grip(n: Nozzle, grip: Grip) -> GripPrint {
     /// How far the steepest flank leans out over the layers below it, in degrees from upright. Zero on a face
     /// that looks up
     pub overhang: f64
-    /// The depth shows, at least half of the detail is left, and nothing leans out by more than 45 degrees
+    /// The depth shows, at least half of the detail is left, and `overhang` is at most 45 degrees
     pub holds: bool
 }
 

@@ -320,3 +320,41 @@ fn sensor_housing() -> Vec<Piece> fails { cad.ShapeError, cad.DrawingError, cad.
     }
     [Piece { name: "housing", solids: [housing] }, Piece { name: "plate", solids: [plate] }]
 }
+
+/// `picture-vase`: a vase with an even wall, and a picture engraved all the way around it
+fn picture_vase() -> Vec<Piece> fails { cad.ShapeError, cad.DetailError, cad.FeatureError } {
+    let hollow = cad.cut(cad.revolve(vase_side(0.0, 0.0, 100.0)?)?, cad.revolve(vase_side(3.0, 3.0, 101.0)?)?)?
+
+    // the map starts and ends behind the place, which puts the angle 0 on the +x side
+    let around = hollow.whole_skin_at(cad.v3(-30.0, 0.0, 35.0), cad.Z_AXIS)?
+    let height = around.length - 10.0
+    let rows: Vec<Vec<f64>> = []
+    for r in 0..500u64 {
+        // from the top down, as in a PNG file
+        let up = 1.0 - (r.to_f64() + 0.5) / 500.0
+        rows.push([1.0 - vase_picture((c.to_f64() + 0.5) / 720.0, up) / 2.3 for c in 0..720u64])
+    }
+    let lit = hollow.engraved_texture(cad.HeightMap.new(rows)?, around.skin, .{ span: .Around(1), height, relief: 2.3, cell: 0.5, fade: 10.0, wall: .Some(3.0) })?
+    [Piece { name: "part", solids: [lit.solid] }]
+}
+
+/// Half a cut through the vase between two heights, `depth` mm below its outside
+fn vase_side(depth: f64, low: f64, high: f64) -> cad.Profile fails { cad.ShapeError } {
+    // the outside bulges around (-50, 35) with 80 mm, and above that it bends the other way around (48, `neck`) with 30 mm. Both
+    // arcs meet on the line between their middles, at every depth
+    let neck = 35.0 + std.f64.sqrt(110.0 * 110.0 - 98.0 * 98.0)
+    let (belly, bend) = (80.0 - depth, 30.0 + depth)
+    let joint = cad.v2(-50.0 + 98.0 * belly / 110.0, 35.0 + (neck - 35.0) * belly / 110.0)
+    let side = cad.Path.start(cad.v2(0.0, low))?
+    side.line_to(cad.v2(std.f64.sqrt(belly * belly - (low - 35.0) * (low - 35.0)) - 50.0, low))?
+    side.arc_through(cad.v2(belly - 50.0, 35.0), joint)?
+    side.arc_through(cad.v2(48.0 - bend, neck), cad.v2(48.0 - std.f64.sqrt(bend * bend - (high - neck) * (high - neck)), high))?
+    side.line_to(cad.v2(0.0, high))?
+    cad.Profile.new(side.close()?)?
+}
+
+/// How deep the picture is, for a share of the way around and up
+fn vase_picture(around: f64, up: f64) -> f64 {
+    let turn = std.f64.TAU * around
+    1.2 + 0.7 * std.f64.sin(4.0 * turn - 2.0 * std.f64.TAU * up) + 0.4 * std.f64.cos(turn) * std.f64.sin(std.f64.PI * up)
+}

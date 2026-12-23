@@ -36,6 +36,34 @@ fn joint_in_place() -> Joint fails { ShapeError, JointError } {
 }
 test "a hinge that prints in place turns" { assert joint_flaws(Joint { holds: [], ..joint_in_place()? })? == "" }
 test "a hinge that prints in place holds" { assert joint_flaws(Joint { travel: .None, ..joint_in_place()? })? == "" }
+fn joint_flat() -> FlatHingeSpec {
+    FlatHingeSpec { pin: 16.0, neck: 6.0, width: 10.0, reach: 30.0, thickness: 8.0, from: -20.0, to: 60.0, at: 40.0 }
+}
+test "a hinge of two flat bars turns" { assert joint_flaws(Joint { holds: [], ..flat_hinge(joint_flat())? })? == "" }
+test "a hinge of two flat bars holds" { assert joint_flaws(Joint { travel: .None, ..flat_hinge(joint_flat())? })? == "" }
+test "a hinge of two flat bars has its sizes" {
+    let j = flat_hinge(joint_flat())?
+    // the bar is as thick as asked for, and the first one ends in the pin on the axis
+    let (a, b) = (j.first.bounds(), j.second.bounds())
+    assert near(a.low.x, -30.0, 1e-9) && near(a.high.x, 8.0, 0.01) && near(a.high.z, 8.0, 1e-9) && near(b.high.z, 8.0, 1e-9)
+    // it prints at 40 degrees, so the far corner of the second bar is at 30 cos 40 + 5 sin 40
+    let (s, c) = sin_cos_degrees(40.0)
+    assert near(b.high.x, 30.0 * c + 5.0 * s, 1e-9) && near(b.high.y, 30.0 * s + 5.0 * c, 1e-9)
+    // the gap across the slope of the pin
+    let gap = closest_points(j.first, j.second).distance
+    assert gap > 0.2499 && gap < 0.262
+    // it keeps its clearance at both ends, also where the facets of the socket end at the opening
+    for at in [-20.0f64, 60.0] {
+        let end = flat_hinge(FlatHingeSpec { at, ..joint_flat() })?
+        assert closest_points(end.first, end.second).distance >= 0.25
+    }
+    // 1 degree past both ends, the neck runs into the socket or comes closer than the clearance
+    let .Some(t) = j.travel else { assert false; return }
+    for (from, to) in [(-21.0f64, -20.0f64), (60.0, 61.0)] {
+        let past = Joint { travel: .Some(JointTravel { from, to, ..t.clone() }), holds: [], ..j.clone() }
+        assert joint_flaws(past)?.starts_with("jams")
+    }
+}
 test "a cantilever snap fit bends within its strain and holds" {
     let spec = SnapFitSpec { length: 15.0, thickness: 1.6, width: 6.0, grip: 0.8, allowed_strain: 0.02 }
     let j = snap_fit(spec)?
@@ -189,7 +217,7 @@ test "a tongue snaps into a window of its wall and holds it" {
 @derive(Copy) enum JointAny {
     Pin(HingeSpec), InPlace(HingeSpec), Hook(SnapFitSpec), Ring(SnapRingSpec), Tail(DovetailSpec), Latch(LatchSpec), Ball(BallJointSpec),
     Bayonet(BayonetSpec), Insert(InsertSpec), Nut(NutSpec), Bearing(BearingSpec), Split(BearingSpec),
-    Tongue(SnapTongueSpec),
+    Tongue(SnapTongueSpec), Flat(FlatHingeSpec),
 }
 fn JointAny.made(j: JointAny) -> Joint fails { ShapeError, JointError } {
     match j {
@@ -206,6 +234,7 @@ fn JointAny.made(j: JointAny) -> Joint fails { ShapeError, JointError } {
         .Bearing(s) => bearing_seat(s)?.joint
         .Split(s) => split_bearing_seat(s)?.joint
         .Tongue(s) => snap_tongue(s)?.joint
+        .Flat(s) => flat_hinge(s)?
     }
 }
 fn JointAny.refused(j: JointAny) -> str fails { ShapeError } {
@@ -230,6 +259,7 @@ test "joints that cannot be printed or put together are refused" {
     let insert = InsertSpec { diameter: 4.6, length: 5.7, hole: 4.0, thread: 3.0 }
     let .Some(nut) = hex_nut(3.0) else { assert false; return }
     let tongue = SnapTongueSpec { length: 13.0, thickness: 1.4, width: 8.0, wall: 2.0, grip: 1.2, allowed_strain: 0.02 }
+    let flat = joint_flat()
     let cases: [(JointAny, str)] = [
         (.Pin(HingeSpec { clearance: 0.01, ..hinge }), "small clearance"),
         (.Pin(HingeSpec { clearance: std.f64.NAN, ..hinge }), "bad clearance"),
@@ -288,6 +318,22 @@ test "joints that cannot be printed or put together are refused" {
         (.Tongue(SnapTongueSpec { thickness: 0.6, ..tongue }), "small thickness"),
         (.Tongue(SnapTongueSpec { gap: 0.0, ..tongue }), "small gap"),
         (.Tongue(SnapTongueSpec { lead: 70.0, ..tongue }), "large lead"),
+        (.Flat(flat), "made"),
+        // the opening would be so wide that the pin slips out
+        (.Flat(FlatHingeSpec { to: 75.0, ..flat }), "no hold"),
+        // the bars would meet beside the socket
+        (.Flat(FlatHingeSpec { from: 100.0, to: 150.0, at: 120.0, ..flat }), "large to"),
+        (.Flat(FlatHingeSpec { from: -150.0, to: -100.0, at: -120.0, ..flat }), "large from"),
+        (.Flat(FlatHingeSpec { at: 61.0, ..flat }), "bad at"),
+        (.Flat(FlatHingeSpec { to: -20.0, ..flat }), "bad to"),
+        (.Flat(FlatHingeSpec { from: std.f64.NAN, ..flat }), "bad from"),
+        (.Flat(FlatHingeSpec { grip: 0.7, ..flat }), "no hold"),
+        (.Flat(FlatHingeSpec { grip: 4.1, ..flat }), "large grip"),
+        (.Flat(FlatHingeSpec { neck: 10.5, ..flat }), "large neck"),
+        (.Flat(FlatHingeSpec { width: 21.0, ..flat }), "large width"),
+        (.Flat(FlatHingeSpec { reach: 10.0, ..flat }), "small reach"),
+        (.Flat(FlatHingeSpec { pin: 3.0, ..flat }), "small pin"),
+        (.Flat(FlatHingeSpec { clearance: 0.1, ..flat }), "small clearance"),
     ]
     let wrong: Vec<str> = []
     for (spec, want) in cases {

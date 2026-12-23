@@ -114,6 +114,17 @@ test "a patch of texture lies on a cylinder and a cone at any angle" {
     }
 }
 
+test "a texture that runs out keeps its middle with cells as large as the map" {
+    let tile = box(20.0, 20.0, 5.0)?
+    let on = tile.skin_at(v3(10.0, 10.0, 5.0), Y_AXIS)?
+    let even = texture_map(2, 2) { _, _ => 1.0 }?
+    // one corner in the middle stands 1 mm high and the edges lie on the face. Each cell is a pyramid over half of its square
+    let t = tile.raised_texture(even, on, .{ span: .Width(12.0), height: 12.0, relief: 1.0, cell: 20.0, fade: 2.0 })?
+    assert sound(t.solid) && t.cell == v2(6.0, 6.0) && near(t.solid.volume() - tile.volume(), 24.0, 1.0)
+    let deep = tile.engraved_texture(texture_map(2, 2) { _, _ => 0.0 }?, on, .{ span: .Width(12.0), height: 12.0, relief: 1.0, cell: 20.0, fade: 2.0 })?
+    assert sound(deep.solid) && near(tile.volume() - deep.solid.volume(), 24.0, 1.0)
+}
+
 test "textures that do not fit are refused with the reason" {
     let part = cylinder(12.0, 20.0)?
     let on = part.skin_at(v3(0.0, -12.0, 10.0), Z_AXIS)?

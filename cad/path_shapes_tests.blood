@@ -74,3 +74,44 @@ test "smooth curves run through their points" {
     assert (try Loop.through([v2(0.0, 0.0), v2(1.0, 0.0)])).err() == .Some(ShapeError.Degenerate)
     assert (try p.through([v2(std.f64.NAN, 0.0)])).err() == .Some(ShapeError.OutOfReach)
 }
+
+test "a rectangle starts at the corner that it is given" {
+    let corners = loop_corners(Loop.rectangle(130.0, 12.0, .Corner(v2(-50.0, -30.0)))?)
+    assert corners == [v2(-50.0, -30.0), v2(80.0, -30.0), v2(80.0, -18.0), v2(-50.0, -18.0)]
+    assert loop_corners(Loop.rectangle(4.0, 2.0, .Center(v2(10.0, 5.0)))?) == [v2(8.0, 4.0), v2(12.0, 4.0), v2(12.0, 6.0), v2(8.0, 6.0)]
+    assert loop_corners(Loop.rectangle(4.0, 2.0)?) == [v2(-2.0, -1.0), v2(2.0, -1.0), v2(2.0, 1.0), v2(-2.0, 1.0)]
+    let round = Loop.rounded_rectangle(30.0, 20.0, 4.0, .Corner(v2(5.0, 7.0)))?
+    assert round.curves().len() == 8 && near(round.area(), 600.0 - (4.0 - std.f64.PI) * 16.0, 1e-9)
+    let (low, high) = (Profile.new(round)?.bounds().low, Profile.new(Loop.rounded_rectangle(30.0, 20.0, 0.0, .Corner(v2(5.0, 7.0)))?)?.bounds().high)
+    assert path_close(low, 5.0, 7.0, 1e-9) && path_close(high, 35.0, 27.0, 1e-9)
+    // corners that use up a side
+    assert path_close(Profile.new(Loop.rounded_rectangle(20.0, 5.0, 2.5, .Corner(v2(1.0, 2.0)))?)?.bounds().low, 1.0, 2.0, 1e-9)
+    assert (try Loop.rectangle(1.0, 1.0, .Corner(v2(1e7, 0.0)))).err() == .Some(ShapeError.OutOfReach)
+    assert (try Loop.rounded_rectangle(4.0, 4.0, 1.0, .Center(v2(std.f64.NAN, 0.0)))).err() == .Some(ShapeError.OutOfReach)
+}
+
+test "a sector goes counterclockwise from one angle to the other" {
+    let pi = std.f64.PI
+    let quarter = Loop.sector(10.0, 0.0, 90.0)?
+    assert near(quarter.area(), 25.0 * pi, 1e-9) && quarter.curves().len() == 3
+    assert loop_corners(quarter) == [v2(0.0, 0.0), v2(10.0, 0.0), v2(0.0, 10.0)]
+    // over 0, and more than half a turn
+    let over = Loop.sector(13.0, 288.0, 25.0)?
+    assert near(over.area(), 169.0 * pi * 97.0 / 360.0, 1e-9)
+    assert near(over.curves()[1].at(0.5).minus(toward(336.5).times(13.0)).len(), 0.0, 1e-9)
+    assert near(Loop.sector(3.0, -45.0, 225.0)?.area(), 9.0 * pi * 0.75, 1e-9)
+    let ring = Loop.sector(10.0, 90.0, 180.0, 6.0)?
+    assert near(ring.area(), 16.0 * pi, 1e-9) && ring.curves().len() == 4
+    assert near(ring.curves()[3].at(0.5).minus(toward(135.0).times(6.0)).len(), 0.0, 1e-9)
+    let solid = ring.drawing()?.extrude(2.0)?
+    assert near(solid.volume(), 32.0 * pi, 0.1) && near(solid.bounds().low.x, -10.0, 1e-9) && near(solid.bounds().high.x, 0.0, 1e-9)
+    for (from, to) in [(0.0f64, 0.0f64), (0.0, 360.0), (10.0, 380.0), (90.0, 90.0), (0.0, 1e-9), (0.0, 359.9999999999)] {
+        assert (try Loop.sector(1.0, from, to)).err() == .Some(ShapeError.Degenerate)
+    }
+    assert (try Loop.sector(5.0, 0.0, 90.0, 5.0)).err() == .Some(ShapeError.Degenerate)
+    assert (try Loop.sector(5.0, 0.0, 90.0, -1.0)).err() == .Some(ShapeError.Degenerate)
+    assert (try Loop.sector(std.f64.NAN, 0.0, 90.0)).err() == .Some(ShapeError.OutOfReach)
+    assert (try Loop.sector(5.0, std.f64.NAN, 90.0)).err() == .Some(ShapeError.OutOfReach)
+}
+
+fn loop_corners(l: Loop) -> Vec<V2> { [c.from_point() for c in l.curves()] }

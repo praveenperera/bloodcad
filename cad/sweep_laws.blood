@@ -14,6 +14,8 @@ pub enum SweepTwist {
     PerMm(f64)
     /// Runs smoothly from stop to stop, and never past one. The stops rise from 0 to 1
     Stops(Vec<TwistStop>)
+    /// Turns at an even rate from each stop to the next, so the rate changes at once at a stop
+    EvenStops(Vec<TwistStop>)
 }
 
 /// The size of the profile at a share of the way along the path, from 0 to 1
@@ -30,6 +32,8 @@ pub enum SweepSize {
     EasedTo(f64)
     /// Runs smoothly from stop to stop, and never past one. The stops rise from 0 to 1
     Stops(Vec<SizeStop>)
+    /// Changes at an even rate from each stop to the next, which can leave an edge at a stop
+    EvenStops(Vec<SizeStop>)
     /// Stretches the profile along sketch x until its largest x lies on a second path
     ///
     /// Measured where that path crosses the plane square to the first one. Sketch x has to look at that
@@ -109,6 +113,15 @@ fn SweepLaw.with_corners(at: [f64], values: [f64], corners: [bool]) -> SweepLaw 
     SweepLaw { knots }
 }
 
+/// Through the stops that a caller gave, smoothly or at an even rate from each to the next
+fn SweepLaw.of_stops(at: [f64], values: [f64], even: bool) -> SweepLaw fails { FeatureError } {
+    check_shares(at)?
+    if !even { return SweepLaw.through(at, values) }
+    // a piece between two corners is straight
+    let corners = Vec.from_fn<bool>(at.len()) { _ => true }
+    SweepLaw.with_corners(at, values, corners)
+}
+
 /// The slope at an end from the first two pieces, without leaving the range of the first one
 fn law_end(h0: f64, h1: f64, near: f64, next: f64) -> f64 {
     let slope = ((2.0 * h0 + h1) * near - h0 * next) / (h0 + h1)
@@ -186,16 +199,18 @@ fn SweepTwist.law(t: SweepTwist, length: f64) -> SweepLaw fails { FeatureError }
         .Total(d) => SweepLaw.even(0.0, d)
         .Eased(d) => SweepLaw.eased(0.0, d)
         .PerMm(d) => SweepLaw.even(0.0, d * length)
-        .Stops(stops) => {
-            let at = [s.at for s in stops]
-            let values = [s.degrees for s in stops]
-            check_shares(at)?
-            for s in stops { if !(s.degrees.abs() <= 360_000.0) { fail .BadAngle } }
-            SweepLaw.through(at, values)
-        }
+        .Stops(stops) => twist_law(stops, false)?
+        .EvenStops(stops) => twist_law(stops, true)?
     }
     for k in law.knots { if !(k.value.abs() <= 360_000.0) { fail .BadAngle } }
     law
+}
+
+fn twist_law(stops: [TwistStop], even: bool) -> SweepLaw fails { FeatureError } {
+    for s in stops { if !(s.degrees.abs() <= 360_000.0) { fail .BadAngle } }
+    let at = [s.at for s in stops]
+    let degrees = [s.degrees for s in stops]
+    SweepLaw.of_stops(at, degrees, even)?
 }
 
 /// The factors for x and y along the path, and how far the profile then moves within its plane, in mm
@@ -223,12 +238,8 @@ fn SweepSize.laws(s: SweepSize) -> SizeLaws fails { FeatureError } {
         .Same => (SweepLaw.even(1.0, 1.0), SweepLaw.even(1.0, 1.0))
         .To(end) => (SweepLaw.even(1.0, end), SweepLaw.even(1.0, end))
         .EasedTo(end) => (SweepLaw.eased(1.0, end), SweepLaw.eased(1.0, end))
-        .Stops(stops) => {
-            let at = [p.at for p in stops]
-            let (x, y) = ([p.x for p in stops], [p.y for p in stops])
-            check_shares(at)?
-            (SweepLaw.through(at, x), SweepLaw.through(at, y))
-        }
+        .Stops(stops) => size_laws(stops, false)?
+        .EvenStops(stops) => size_laws(stops, true)?
         .WidthTo(guide) => return .Guided { guides: .{ right: .Some(guide.clone()) }, both: false }
         .ReachTo(guide) => return .Guided { guides: .{ right: .Some(guide.clone()) }, both: true }
         .Guides(guides) => return .Guided { guides: guides.clone(), both: false }
@@ -236,6 +247,12 @@ fn SweepSize.laws(s: SweepSize) -> SizeLaws fails { FeatureError } {
     check_factors(laws.0)?
     check_factors(laws.1)?
     .Known(SweepSizes.around(laws.0, laws.1))
+}
+
+fn size_laws(stops: [SizeStop], even: bool) -> (SweepLaw, SweepLaw) fails { FeatureError } {
+    let at = [s.at for s in stops]
+    let (x, y) = ([s.x for s in stops], [s.y for s in stops])
+    (SweepLaw.of_stops(at, x, even)?, SweepLaw.of_stops(at, y, even)?)
 }
 
 fn check_factors(l: SweepLaw) fails { FeatureError } { for k in l.knots { if !(k.value > 0.0 && k.value <= 1e3) { fail .BadSize } } }

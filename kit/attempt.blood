@@ -65,6 +65,7 @@ fn attempt(chosen: Chosen, printer: Printer) -> Attempt needs { Builder } {
         cad.DetailError.TooSteep(at) => .Stopped(told(cad.DetailError.TooSteep(at)))
         cad.DetailError.AreasMeet(at) => .Stopped(told(cad.DetailError.AreasMeet(at)))
         cad.DetailError.CannotClose => .Stopped(told(cad.DetailError.CannotClose))
+        cad.DetailError.Creased(at) => .Stopped(told(cad.DetailError.Creased(at)))
         cad.DetailError.BadPitch => .Stopped(told(cad.DetailError.BadPitch))
         cad.DetailError.BadBand => .Stopped(told(cad.DetailError.BadBand))
         cad.DetailError.BadLean => .Stopped(told(cad.DetailError.BadLean))
