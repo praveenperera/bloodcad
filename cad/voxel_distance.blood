@@ -78,6 +78,26 @@ fn Facets.reach(f: Facets, at: [V3; 3], limit: f64, mut stack: Vec<u64>) -> bool
     false
 }
 
+/// Finds all facets up to a squared distance of `limit`. Stops with `false` once there are more than `most`
+fn Facets.collect_near(f: Facets, p: V3, limit: f64, most: u64, mut stack: Vec<u64>, mut out: Vec<u64>) -> bool {
+    stack.clear()
+    stack.push(0)
+    while stack.try_pop() is .Some(i) {
+        if f.nodes[i].bounds.from_place2(p) > limit { continue }
+        match f.nodes[i].kind {
+            .Leaf { first, count } => {
+                for t in first..(first + count) { if facet_gap2(p, f.triangles[t]) <= limit { out.push(t) } }
+                if out.len() > most { return false }
+            }
+            .Branch { right } => {
+                stack.push(right)
+                stack.push(i + 1)
+            }
+        }
+    }
+    true
+}
+
 /// Squared distance to a triangle, by the part of it that is nearest (Ericson, Real-Time Collision Detection, 5.1.5)
 fn facet_gap2(p: V3, t: [V3; 3]) -> f64 {
     let ab = t[1].minus(t[0])
@@ -246,4 +266,20 @@ fn Solid.signed_on(s: Solid, f: Facets, grid: VoxelGrid, rows: FacetHits) -> Vec
 /// Samples the distance to a solid. brepjs calls this `voxelFieldFromShape`
 pub fn Solid.to_field(s: Solid, sampling: Sampling = Sampling.standard()) -> Field needs { std.tasks.Tasks } fails { ImplicitError } {
     s.sampled_on(VoxelGrid.over(s.bounds(), sampling)?)?
+}
+
+/// The value at a place from the eight samples around it. Places beyond the grid count as on its rim
+fn VoxelGrid.between(g: VoxelGrid, of: [f32], p: V3) -> f64 {
+    let q = p.minus(g.first).times(1.0 / g.cell)
+    let (x, y, z) = (within_row(q.x, g.x), within_row(q.y, g.y), within_row(q.z, g.z))
+    let (i, j, k) = (x.to_u64(), y.to_u64(), z.to_u64())
+    let (u, v, w) = (x - i.to_f64(), y - j.to_f64(), z - k.to_f64())
+    let first = (k * g.y + j) * g.x + i
+    let sum = 0.0
+    for corner in 0..8u64 {
+        let (right, back, up) = (corner & 1, corner >> 1 & 1, corner >> 2)
+        let share = if right == 1 { u } else { 1.0 - u } * if back == 1 { v } else { 1.0 - v } * if up == 1 { w } else { 1.0 - w }
+        sum += share * of[first + (up * g.y + back) * g.x + right].to_f64()
+    }
+    sum
 }

@@ -106,6 +106,52 @@ test "a blend ends flush where both solids do" {
     }
 }
 
+test "the top of a post beside a wall stays flat" {
+    provide { std.tasks.PoolTasks } {
+        // the post stands on the foot, against the wall that goes on above it
+        let whole = union(box(30.0, 20.0, 4.0, .Corner(v3(0.0, 0.0, -4.0)))?, box(30.0, 4.0, 20.0, .Corner(v3(0.0, 16.0, 0.0)))?)?
+        let post = box(8.0, 9.0, 12.0, .Corner(v3(11.0, 8.0, -1.0)))?
+        for m in [Affine.shift(ORIGIN), Affine.turn_z(30.0).then(Affine.turn_x(20.0))] {
+            let (p, q) = (whole.moved(m)?, post.moved(m)?)
+            let top = q.faces_at([m.point(v3(15.0, 12.0, 11.0))])?
+            let round = blend(p, q, 2.0)?
+            // the faces can also belong to the first solid
+            for made in [blend(p, q, 2.0, .None, .Some(top.clone()))?, blend(q, p, 2.0, .None, .Some(top.clone()))?] {
+                assert sound(made) && made.self_crossing() is .None && made.shell_count() == 1
+                // open just above the top, and filled beside it just below
+                for x in [11.5f64, 15.0, 18.5] { assert made.winding_at(m.point(v3(x, 15.8, 11.05))) < 0.5 && round.winding_at(m.point(v3(x, 15.8, 11.05))) > 0.5 }
+                for x in [10.7f64, 19.3] { assert made.winding_at(m.point(v3(x, 15.7, 10.9))) > 0.5 && made.winding_at(m.point(v3(x, 15.7, 11.05))) < 0.5 }
+                // the two upright seams to the wall, and what the round above the top takes away
+                let upright = 2.0 * 4.0 * (1.0 - std.f64.PI / 4.0) * 1.0
+                let (high, low) = (round.volume() - made.volume(), 8.0 * 4.0 * (1.0 - std.f64.PI / 4.0))
+                assert high > low && high < low + 2.0 * upright
+            }
+        }
+    }
+}
+
+test "only flat faces of the two solids can stay flat" {
+    provide { std.tasks.PoolTasks } {
+        let plate = box(20.0, 20.0, 4.0, .Center(v3(0.0, 0.0, -2.0)))?
+        let post = cylinder(4.0, 9.0, .{ at: v3(0.0, 0.0, -1.0) })?
+        let side = post.faces_at([v3(4.0, 0.0, 4.0)])?
+        assert (try blend(plate, post, 1.0, .None, .Some(side))).err() == .Some(.Feature(.NotFlat))
+        let other = box(5.0, 5.0, 5.0)?
+        assert (try blend(plate, post, 1.0, .None, .Some(other.faces_at([v3(2.0, 2.0, 5.0)])?))).err() == .Some(.Shape(.WrongSolid))
+    }
+}
+
+test "a small round between large parts needs few places" {
+    provide { std.tasks.PoolTasks } {
+        // the box around the seam has 74 million places, and a narrow ring of it is near both
+        let plate = box(200.0, 200.0, 4.0, .Center(v3(0.0, 0.0, -2.0)))?
+        let disk = cylinder(40.0, 9.0, .{ at: v3(0.0, 0.0, -1.0) })?
+        let grid = VoxelGrid.sized(disk.bounds().grown(1.0), Sampling.cell(0.1)?, MOST_AROUND_SEAM)?
+        let seam = grid.near_both(plate.facets().weighed(), disk.facets().weighed(), 1.0, 0.3)?
+        assert grid.samples() > 50_000_000 && seam.count > 500_000 && seam.count < 3_000_000
+    }
+}
+
 test "blends meet in an inner corner without steps" {
     provide { std.tasks.PoolTasks } {
         let foot = box(30.0, 20.0, 4.0, .Center(v3(0.0, 0.0, -2.0)))?

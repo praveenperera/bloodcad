@@ -232,14 +232,19 @@ fn Field.surface(f: Field) -> FieldSurface needs { std.tasks.Tasks } fails { Imp
     if first[g.z] == 0 { fail .Nothing }
     let patterns = cell_patterns()
     let slabs = std.tasks.par_map(layers, { z => f.slab(z, first, patterns) })
-    let points: Vec<V3> = Vec.with_capacity<V3>(first[g.z])
-    let corners: Vec<u64> = Vec.with_capacity<u64>(6 * first[g.z] + 12)
+    joined_slabs(slabs, first[g.z], g.cell)?
+}
+
+/// Joins the surfaces between all layers, which have `count` points together
+fn joined_slabs(slabs: [Slab], count: u64, cell: f64) -> FieldSurface fails { ImplicitError } {
+    let points: Vec<V3> = Vec.with_capacity<V3>(count)
+    let corners: Vec<u64> = Vec.with_capacity<u64>(6 * count + 12)
     for s in slabs {
         if s.tangled { fail .Tangled }
         for p in s.points { points.push(p) }
         for c in s.corners { corners.push(c) }
     }
-    let trimmed = drop_crumbs(mut points, mut corners, g.cell)
+    let trimmed = drop_crumbs(mut points, mut corners, cell)
     if corners.len() == 0 { fail .Nothing }
     // `Solid.from_triangles` would search for all this again, which takes most of the time for a lattice
     let pair = voxel_pairs(points.len(), corners)
