@@ -10,19 +10,31 @@ pub struct Count { pub default: u64, pub min: u64, pub max: u64, pub about: str 
 pub struct Switch { pub default: bool, pub about: str }
 /// How tight two parts sit, which a user may choose
 pub struct FitChoice { pub default: Fit, pub about: str }
+/// One line of text that a user may set, with at most `max_len` characters
+pub struct Text {
+    pub default: str
+    pub max_len: u64
+    pub about: str
+    /// Whether the text may be left empty, as for a second line that few people need
+    pub may_be_empty: bool = false
+}
+/// One of the values of an enum without fields, which a user may choose. `among` lists them in the order to show
+pub struct OneOf<T> { pub default: T, pub among: Vec<T>, pub about: str }
 
 @derive(Copy, Eq) enum Unit { Millimeters, Degrees }
 
 /// What a dimension accepts
-@derive(Copy, Eq) enum Range {
+@derive(Eq) enum Range {
     Number { unit: Unit, default: f64, min: f64, max: f64 }
     Whole { default: u64, min: u64, max: u64 }
     OnOff { default: bool }
     Fits { default: Fit }
+    Text { default: str, max_len: u64, may_be_empty: bool }
+    OneOf { default: str, names: Vec<str> }
 }
 
 /// The value of a dimension, checked against its range
-@derive(Copy, Eq) enum Value { Number(f64), Whole(u64), OnOff(bool), Fits(Fit) }
+@derive(Eq) enum Value { Number(f64), Whole(u64), OnOff(bool), Fits(Fit), Text(str), OneOf(str) }
 
 /// A dimension as the model declares it
 @derive(Eq) struct Spec { name: str, range: Range, about: str }
@@ -63,11 +75,40 @@ pub fn Dimensions.fit(mut d: Dimensions, name: str, f: FitChoice) -> Fit {
     d.declare(name, .Fits { default: f.default }, f.about)
     if d.values.lookup(name) is .Some(.Fits(fit)) { fit } else { f.default }
 }
+/// Declares a line of text and gives it, without blanks around it
+///
+/// Every character can be shown, but the font of the model may still lack one. Then the refusal names it
+pub fn Dimensions.text(mut d: Dimensions, name: str, t: Text) -> str {
+    d.declare(name, .Text { default: t.default.clone(), max_len: t.max_len, may_be_empty: t.may_be_empty }, t.about)
+    if d.values.lookup(name) is .Some(.Text(text)) { text.clone() } else { t.default.clone() }
+}
+/// Declares a choice from a list and gives the value that was chosen
+///
+/// A user writes the name in the enum with small letters and dashes, so `TwoLines` is `two-lines`
+pub fn Dimensions.choice<T: Copy + std.Show>(mut d: Dimensions, name: str, o: OneOf<T>) -> T {
+    let names = [option_name(v) for v in o.among]
+    d.declare(name, .OneOf { default: option_name(o.default), names: names.clone() }, o.about)
+    if d.values.lookup(name) is .Some(.OneOf(chosen)) { for i in 0..names.len() { if names[i] == chosen { return o.among[i] } } }
+    o.default
+}
+fn option_name<T: std.Show>(v: T) -> str {
+    // `Style.TwoLines` in full
+    let full = "$v"
+    let name = ""
+    for c in std.bytes.of_str(full) {
+        if c == '.' { name = ""; continue }
+        if c >= 'A' && c <= 'Z' {
+            if !name.is_empty() { name.push("-") }
+            name.push_byte(c + 32)
+        } else if c < 128 { name.push_byte(c) }
+    }
+    name
+}
 fn Dimensions.number(mut d: Dimensions, name: str, unit: Unit, default: f64, min: f64, max: f64, about: str) -> f64 {
     d.declare(name, .Number { unit, default, min, max }, about)
     if d.values.lookup(name) is .Some(.Number(x)) { x } else { default }
 }
-fn Dimensions.declare(mut d: Dimensions, name: str, range: Range, about: str) {
+fn Dimensions.declare(mut d: Dimensions, name: str, move range: Range, about: str) {
     d.specs.push(Spec { name: name.clone(), range, about: about.clone() })
 }
 
@@ -88,6 +129,12 @@ fn Declared.of<M: Model>() -> Declared fails { Error } {
             .Whole { default, min, max } => min <= default && default <= max
             .OnOff { .. } => true
             .Fits { default } => !(default is .Gap(_))
+            .Text { default, .. } => (try s.parse(default)) is .Ok(.Text(same)) && same == default
+            .OneOf { default, names } => {
+                let seen: Set<str> = Set.new()
+                for n in names { if !is_name(n) || !seen.insert(n.clone()) { fail problem(.BadModel, s.name, "the names in its list have to be different, and those of an enum without fields") } }
+                names.contains(default)
+            }
         }
         if !good { fail problem(.BadModel, s.name, "the model gives it a default outside of its range, ${s.range.text()}") }
     }
@@ -123,6 +170,8 @@ fn Range.default(r: Range) -> Value {
         .Whole { default, .. } => .Whole(default)
         .OnOff { default } => .OnOff(default)
         .Fits { default } => .Fits(default)
+        .Text { default, .. } => .Text(default.clone())
+        .OneOf { default, .. } => .OneOf(default.clone())
     }
 }
 fn Range.unit(r: Range) -> str {
@@ -132,6 +181,8 @@ fn Range.unit(r: Range) -> str {
         .Whole { .. } => "count"
         .OnOff { .. } => "switch"
         .Fits { .. } => "fit"
+        .Text { .. } => "text"
+        .OneOf { .. } => "choice"
     }
 }
 fn Range.text(r: Range) -> str {
@@ -140,6 +191,8 @@ fn Range.text(r: Range) -> str {
         .Whole { min, max, .. } => "a whole number from $min to $max"
         .OnOff { .. } => "on or off"
         .Fits { .. } => "press, snug, sliding or loose"
+        .Text { max_len, may_be_empty, .. } => "one line of up to $max_len characters${if may_be_empty { ", or nothing" } else { "" }}"
+        .OneOf { names, .. } => one_of(names)
     }
 }
 fn Range.show(r: Range, v: Value) -> str {
@@ -148,7 +201,34 @@ fn Range.show(r: Range, v: Value) -> str {
         .Whole(n) => "$n"
         .OnOff(on) => if on { "on" } else { "off" }
         .Fits(fit) => fit.name()
+        .Text(text) => "\"$text\""
+        .OneOf(name) => name.clone()
     }
+}
+/// The value as a user writes it, without a unit
+fn Value.written(v: Value) -> str {
+    match v {
+        .Number(x) => plain(x)
+        .Whole(n) => "$n"
+        .OnOff(on) => if on { "on" } else { "off" }
+        .Fits(fit) => fit.name()
+        .Text(text) => shell_word(text)
+        .OneOf(name) => name.clone()
+    }
+}
+/// A text as one word of a shell command
+fn shell_word(text: str) -> str {
+    let is_plain = !text.is_empty() && ![c for c in text.chars()].any({ c => is_blank(c) || c < 0x80 && !is_plain_ascii(c) })
+    // a single quote ends the quoted part, so it goes between two such parts
+    if is_plain { text.clone() } else { "'${text.replace("'", "'\\''")}'" }
+}
+/// Letters, digits and `+ , - . / : = @ _`, which mean nothing to a shell
+fn is_plain_ascii(c: u32) -> bool {
+    c >= 0x61 && c <= 0x7a || c >= 0x40 && c <= 0x5a || c >= 0x2b && c <= 0x3a || c == 0x3d || c == 0x5f
+}
+fn one_of(names: Vec<str>) -> str {
+    if names.len() < 2 { return std.text.join(names, "") }
+    "${std.text.join(names[0..names.len() - 1].to_vec(), ", ")} or ${names[names.len() - 1]}"
 }
 
 /// Up to six decimals, without zeros at the end
@@ -197,7 +277,62 @@ fn Spec.parse(s: Spec, text: str) -> Value fails { Error } {
             let .Some(fit) = fit_named(text.trim()) else { fail problem(.WrongValue, s.name, "$told is not a fit, which is ${s.range.text()}") }
             .Fits(fit)
         }
+        .Text { max_len, may_be_empty, .. } => {
+            let line = without_blanks(text)
+            let at: u64 = 0
+            for c in line.chars() {
+                at += 1
+                // the character itself could upset the terminal
+                if !can_show(c) { fail problem(.WrongValue, s.name, "character $at, ${code(c)}, cannot be shown. It takes ${s.range.text()}") }
+            }
+            if at > max_len { fail problem(.OutOfRange, s.name, "$told has $at characters, but it takes ${s.range.text()}") }
+            if at == 0 && !may_be_empty { fail problem(.WrongValue, s.name, "it is empty, but it takes ${s.range.text()}") }
+            .Text(line.clone())
+        }
+        .OneOf { names, .. } => {
+            let word = text.trim()
+            if !names.contains(word) { fail problem(.WrongValue, s.name, "$told is not in its list, which is ${s.range.text()}") }
+            .OneOf(word.clone())
+        }
     }
+}
+/// Whether a character has a place in one line of text. A font may still lack it
+fn can_show(c: u32) -> bool {
+    // control characters, all that Unicode lists as `Default_Ignorable_Code_Point` since they show nothing, marks for
+    // the direction of text, private ones, and those that are none
+    let hidden: [(u32, u32); 20] = [
+        (0, 0x1f), (0x7f, 0x9f), (0xad, 0xad), (0x34f, 0x34f), (0x61c, 0x61c), (0x115f, 0x1160), (0x17b4, 0x17b5), (0x180b, 0x180f),
+        (0x200b, 0x200f), (0x2028, 0x202e), (0x2060, 0x206f), (0x3164, 0x3164), (0xe000, 0xf8ff), (0xfdd0, 0xfdef), (0xfe00, 0xfe0f),
+        (0xfeff, 0xfeff), (0xffa0, 0xffa0), (0xfff0, 0xffff), (0x1bca0, 0x1bca3), (0x1d173, 0x1d17a),
+    ]
+    c < 0xe0000 && !hidden.to_vec().any({ span => c >= span.0 && c <= span.1 })
+}
+/// A text without the blanks around it, which `trim` does only for those of ASCII
+fn without_blanks(text: str) -> str {
+    let at: u64 = 0
+    let (from, to) = (text.len(), 0u64)
+    for c in text.chars() {
+        let end = at + if c < 0x80 { 1u64 } else if c < 0x800 { 2 } else if c < 0x10000 { 3 } else { 4 }
+        if !is_blank(c) && !(c >= 0x9 && c <= 0xd) {
+            from = std.num.min(from, at)
+            to = end
+        }
+        at = end
+    }
+    if to == 0 { "" } else { text[from..to].clone() }
+}
+/// Whether a character only leaves room
+fn is_blank(c: u32) -> bool {
+    c == 0x20 || c == 0xa0 || c == 0x1680 || c >= 0x2000 && c <= 0x200a || c == 0x202f || c == 0x205f || c == 0x2800 || c == 0x3000
+}
+/// The number of a character, as Unicode tables have it
+fn code(c: u32) -> str {
+    let digits = ""
+    for shift in [20u32, 16, 12, 8, 4, 0] {
+        let d = (c >> shift & 15).to_u64()
+        if d > 0 || shift < 16 || !digits.is_empty() { digits.push("0123456789ABCDEF"[d..d + 1]) }
+    }
+    "U+$digits"
 }
 fn Unit.what(u: Unit) -> str { if u == .Millimeters { "a length" } else { "an angle" } }
 

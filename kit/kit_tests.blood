@@ -64,6 +64,10 @@ test "a model gets its defaults and the values that a user sets" {
         assert parts.len() == 2 && parts[0].id == "plate" && parts[0].plate == 1 && parts[1].id == "leg" && parts[1].plate == 2
         assert (parts[0].volume - (60.0 * 20.0 - 2.0 * 36.0) * 4.0).abs() < 1e-6
         assert (parts[1].volume - 3000.0).abs() < 1e-6
+        // in its place below the plate, and not the way it prints
+        assert made.solid("leg")?.bounds().low.z == -30.0
+        let told = try { let _ = made.solid("legs")?; "found" } catch { Error { reason, .. } => reason }
+        std.test.assert_eq("no part", told, "there is no such part. The model has plate, leg")
 
         let wide = make<Shelf>(["width=80 mm", "holes=0", "legs=off", "lean=10deg"])?
         assert wide.parts().len() == 1 && (wide.parts()[0].volume - 6400.0).abs() < 1e-6

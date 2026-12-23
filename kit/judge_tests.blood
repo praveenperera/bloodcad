@@ -78,12 +78,20 @@ test "each fault of a single part is found with its measured value" {
         let mushroom = cad.union(block(10.0, 10.0, 10.0, cad.v3(0.0, 0.0, 5.0))?, block(20.0, 20.0, 5.0, cad.v3(0.0, 0.0, 11.0))?)?
         let over = fault(mushroom, .{})?
         assert is_fault(over, .Overhang, .Warned, 300.0) && over.text.contains("Those faces lie inside 20 x 20 x 0 mm around (0, 0, 8.5)")
+        // ledges of 10 x 2 and 10 x 4 mm on two sides of a block
+        let wings = cad.union(block(10.0, 10.0, 10.0, cad.v3(0.0, 0.0, 5.0))?, block(16.0, 10.0, 5.0, cad.v3(1.0, 0.0, 11.0))?)?
+        let two = fault(wings, .{})?
+        assert is_fault(two, .Overhang, .Warned, 60.0)
+        assert two.text.contains("Those faces are in 2 places. The largest has 40 mm2 and lies inside 4 x 10 x 0 mm around (7, 0, 8.5)")
         // 0.04 mm on each side is a speck that no slicer supports
         let ledge = cad.union(block(10.0, 10.0, 10.0, cad.v3(0.0, 0.0, 5.0))?, block(10.04, 10.04, 5.0, cad.v3(0.0, 0.0, 11.0))?)?
         let speck = Design.new(Printer.unmeasured())
         let _ = speck.part("ledge", ledge)?
         assert found(speck)?.is_empty()
         assert is_fault(fault(mushroom, .{ most_overhang: .Some(299.0) })?, .Overhang, .Failed, 300.0)
+        // a part that allows none is told where even a speck is
+        let nib = cad.union(block(10.0, 10.0, 10.0, cad.v3(0.0, 0.0, 5.0))?, block(1.08, 0.08, 1.0, cad.v3(4.54, 0.0, 5.5))?)?
+        assert fault(nib, .{ most_overhang: .Some(0.0) })?.text.contains("Those faces lie inside 0.08 x 0.08 x 0 mm around (5.04, 0, 5)")
         let turned = Design.new(Printer.unmeasured())
         let _ = turned.part("mushroom", mushroom, .{ print: cad.Affine.turn_x(180.0) })?
         assert found(turned)?.is_empty()

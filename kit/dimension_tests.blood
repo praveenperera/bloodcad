@@ -1,0 +1,105 @@
+namespace kit
+
+@derive(Copy, Eq, std.Show) enum Lettering { Raised, Engraved, CutThrough }
+
+/// Text and a choice, whose sizes show what `build` got
+struct Tag { text: str, note: str, lettering: Lettering }
+impl Model for Tag {
+    fn id() -> str { "tag" }
+    fn about() -> str { "as long as its text" }
+    fn read(mut d: Dimensions) -> Tag {
+        Tag {
+            text: d.text("text", .{ default: "My name", max_len: 12, about: "on the tag" }),
+            note: d.text("note", .{ default: "", max_len: 5, about: "below it", may_be_empty: true }),
+            lettering: d.choice("lettering", .{ default: Lettering.Raised, among: [.Raised, .Engraved, .CutThrough], about: "how letters look" }),
+        }
+    }
+}
+layer BuildTag: Builder {
+    fn build(chosen: Chosen, printer: Printer) -> Design fails { Error, cad.ShapeError, cad.TextError } {
+        let t = chosen.read<Tag>()?
+        for c in t.text.chars() { if c == '?' { fail cad.TextError.Missing { character: c } } }
+        let long = [c for c in t.text.chars()].len().to_f64()
+        let high = match t.lettering { .Raised => 1.0f64, .Engraved => 2.0, .CutThrough => 3.0 }
+        let design = Design.new(printer)
+        let _ = design.part("tag", cad.box(10.0 * long, 10.0 + t.note.len().to_f64(), high)?)?
+        design
+    }
+}
+fn size_with(values: [str]) -> (f64, f64, f64) needs { std.tasks.Tasks, Builder } fails { Error, Problems } {
+    let size = make<Tag>(values)?.parts()[0].size
+    (size.x, size.y, size.z)
+}
+
+test "a model gets its text and its choice" {
+    provide { std.tasks.PoolTasks, BuildTag } {
+        assert size_with([])? == (70.0, 10.0, 1.0)
+        // two characters of two bytes each, and blanks around them
+        assert size_with(["text= Øé ", "note=abc", "lettering=cut-through"])? == (20.0, 13.0, 3.0)
+        assert size_with(["text=x=y", "lettering=engraved"])? == (30.0, 10.0, 2.0)
+        assert size_with(["note="])? == (70.0, 10.0, 1.0)
+        // blanks that ASCII does not have, around a text and in place of one
+        assert size_with(["text=\u{a0}A b\u{3000}\t", "note=\u{2003}"])? == (30.0, 10.0, 1.0)
+    }
+}
+
+test "a text that cannot be shown is refused with the place, and a wrong choice with the list" {
+    provide { std.tasks.PoolTasks, BuildTag } {
+        let cases: [(str, ErrorKind, str); 11] = [
+            ("text=", .WrongValue, "text: it is empty, but it takes one line of up to 12 characters"),
+            ("text=   ", .WrongValue, "text: it is empty, but it takes one line of up to 12 characters"),
+            ("text=\u{2003}\u{a0}\u{2800}", .WrongValue, "text: it is empty, but it takes one line of up to 12 characters"),
+            ("text=\u{115f}", .WrongValue, "text: character 1, U+115F, cannot be shown. It takes one line of up to 12 characters"),
+            ("text=a\u{fe0f}", .WrongValue, "text: character 2, U+FE0F, cannot be shown. It takes one line of up to 12 characters"),
+            ("text=Øéabcdefghijk", .OutOfRange, "text: \"Øéabcdefghijk\" has 13 characters, but it takes one line of up to 12 characters"),
+            ("text=a\nb", .WrongValue, "text: character 2, U+000A, cannot be shown. It takes one line of up to 12 characters"),
+            ("text=\u{1b}[31m", .WrongValue, "text: character 1, U+001B, cannot be shown. It takes one line of up to 12 characters"),
+            ("note=ab\u{200b}", .WrongValue, "note: character 3, U+200B, cannot be shown. It takes one line of up to 5 characters, or nothing"),
+            ("lettering=Raised", .WrongValue, "lettering: \"Raised\" is not in its list, which is raised, engraved or cut-through"),
+            ("text=who?", .NoShape, "tag: a step gave no shape: cad.TextError.Missing, as the font has no \"?\" (U+003F). It works with text at its default, \"My name\""),
+        ]
+        for (value, kind, message) in cases {
+            let found = refusals<Tag>([value.clone()])
+            assert found.len() == 1 && found[0].0 == kind
+            std.test.assert_eq("refusal", found[0].1, message)
+        }
+    }
+}
+
+test "a text in the list can be copied into a shell" {
+    for (text, word) in [
+        ("Ada", "Ada"), ("Øé-1.5/2", "Øé-1.5/2"), ("", "''"), ("A \"B\"", "'A \"B\"'"), ("O'Reilly", "'O'\\''Reilly'"), ("a;b", "'a;b'"), ("~", "'~'"),
+        ("$$HOME", "'$$HOME'"),
+    ] { std.test.assert_eq(text, shell_word(text), word) }
+}
+
+test "the list and the report show a text and a choice" {
+    provide { std.tasks.PoolTasks, BuildTag } {
+        let declared = Declared.of<Tag>()?
+        std.test.assert_eq(
+            "list", declared.list_text<Tag>(),
+            "tag: as long as its text\n  text='My name'  one line of up to 12 characters. on the tag\n  note=''  one line of up to 5 characters, or nothing. below it\n  lettering=raised  raised, engraved or cut-through. how letters look\n"
+        )
+        let list = std.json.decode<ListFile>(declared.list_json<Tag>())?
+        assert list.dimensions[0].unit == "text" && list.dimensions[0].min == .Some(1.0) && list.dimensions[0].max == .Some(12.0)
+        assert list.dimensions[2].unit == "choice" && list.dimensions[2].options == ["raised", "engraved", "cut-through"]
+        let entry = make<Tag>(["text=Ada", "lettering=engraved"])?.entry().dimensions
+        assert entry[0].value is .Str { value: "Ada" } && !entry[0].is_default && entry[1].is_default
+        assert entry[2].value is .Str { value: "engraved" }
+    }
+}
+
+/// A default that its own rule refuses
+struct Mute { text: str }
+impl Model for Mute {
+    fn id() -> str { "mute" }
+    fn about() -> str { "a mistake" }
+    fn read(mut d: Dimensions) -> Mute { Mute { text: d.text("text", .{ default: "", max_len: 5, about: "nothing" }) } }
+}
+
+test "a default text has to follow its own rule" {
+    provide { std.tasks.PoolTasks, BuildTag } {
+        let found = refusals<Mute>([])
+        assert found[0].0 == .BadModel && found[0].1.starts_with("text: the model gives it a default outside of its range")
+    }
+}

@@ -54,7 +54,9 @@ fail with `Foreign`, so search again after each change. So do those from another
 
 - `Solid.volume_props`, `parts_volume_props`: volume, center, inertia and weight
 - `Solid.surface_props`, `Topology.linear_props`, `Solid.main_box`
-- `closest_points`, and `DistanceQuery` for many questions about one part
+- `closest_points(a, b)`, and `DistanceQuery` for many questions about one part. The result has the
+  `distance` in mm, and the points `first` on `a` and `second` on `b`. They are 0 mm apart when the
+  surfaces meet
 - `interference` and `interferences`: whether parts are clear of each other, closer
   than a clearance, touching or overlapping
 
@@ -65,7 +67,8 @@ bed, not on the bed, a small first layer, steep overhangs, thin walls, narrow ga
 several bodies, and a surface that passes through itself. Each check has a function
 of its own too:
 
-- `thinnest_wall` and `narrowest_gap` measure from every point of every face straight
+- `thinnest_wall` and `narrowest_gap` give an `Option` of a `Span`, with its `size` in mm and the points
+  `from` and `to` at its ends. They measure from every point of every face straight
   across to a face that is parallel to within 30 degrees. The answer is exact for the
   triangles, not sampled. A knife edge sharper than 30 degrees has a thickness of 0.
   Where the way leads out through a steeper face, nothing is measured

@@ -30,6 +30,10 @@ sed -i 's/starter/bitstand/g' models/bitstand/*.blood
 rm models/bitstand/variants.json
 ```
 
+Make such a copy for every program. In a package, only the `main` that `package.blood` names as its
+entry can run a model. A second one fails with a message that does not say so, such as
+`unsupported generics` or `cannot provide layer`.
+
 Put this into `models/bitstand/main.blood`:
 
 ```blood
@@ -117,7 +121,26 @@ other. A build takes a few seconds.
    at a time. It is then clear which one a refusal is about.
 4. **Compare the numbers.** `check` prints the size and volume of each part. Work out
    both by hand, at least roughly. A volume that is off by the size of a hole means
-   that the hole is missing.
+   that the hole is missing. To know how thin a wall came out, measure it in a test.
+   `made.solid("stand")` is a part where it goes in the finished object. Put this at the
+   end of `main.blood`:
+
+   ```blood
+   test "no wall is thinner than the space around a hole" {
+       provide { std.tasks.PoolTasks, Build } {
+           let made = kit.make<Sizes>(["space=1.2"])?
+           let .Some(wall) = made.solid("stand")?.thinnest_wall()? else { assert false; return }
+           // `wall.from` and `wall.to` say where it is
+           assert (wall.size - 1.2).abs() < 0.02
+       }
+   }
+   ```
+
+   ```sh
+   blood test bitstand
+   ```
+
+   `narrowest_gap` and `cad.closest_points(a, b)` measure the free space: [inspect.md](inspect.md#measuring).
 5. **Look at the pictures.** `export` writes the finished object, each plate and each
    part with a cut, here into `out/bitstand/pictures/`. Check each feature of the
    request: is it there, on the right side, the right way up, open where it should be?
@@ -185,7 +208,8 @@ fn soft_box() -> cad.Solid fails { kit.Error, cad.ShapeError, cad.FeatureError }
 ```
 
 - Letters, logos and parts from a file: `read` asks for the file with `d.file(path)`, and `build` gets
-  its bytes. `models/nameplate/` is a whole model with raised letters: [models.md](models.md#files-that-a-model-needs).
+  its bytes. `models/nameplate/` is a whole model that puts any text on a plate, raised or engraved:
+  [models.md](models.md#files-that-a-model-needs).
 
 ## Limits of the printer
 
@@ -210,11 +234,12 @@ values go into a file for `--printer`: [printers.md](printers.md).
 
 | Task | Open |
 | --- | --- |
-| Dimensions, several parts, fits, plates, variants, the report as JSON | [models.md](models.md) |
+| Dimensions, also text and choices, several parts, fits, plates, variants, the report as JSON | [models.md](models.md) |
 | Fits, holes and the bed of the person's own printer | [printers.md](printers.md) |
 | Outlines with arcs, holes, offsets, rounded corners, patterns | [drawings.md](drawings.md) |
 | Rounded and beveled edges, hollow parts, holes for screws, threads, sweeps, lofts, patterns | [features.md](features.md) |
 | Lattices, infill inside a wall, smooth blends between shapes, offsets of difficult solids | [fields.md](fields.md) |
+| Sizes, wall thickness, gaps and distances in numbers, picking faces and edges, repair, colors | [inspect.md](inspect.md) |
 | Letters and signs | [text.md](text.md), `models/nameplate/` |
 | Gears, and mates that place parts | [mechanisms.md](mechanisms.md), `examples/bassinet/` |
 | Hinges, snap fits, slides, latches, ball joints, and pockets for nuts, inserts and bearings | [joints.md](joints.md) |

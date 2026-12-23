@@ -133,7 +133,7 @@ fn Declared.choices(d: Declared, id: str, source: Source, sheet: Sheet) -> Vec<C
     for (name, given) in sheet.variants {
         let values = all.clone()
         d.check(id, given, "in variant \"$name\", ", mut values, mut problems)
-        line.for_each { k, v => values.insert(k.clone(), v) }
+        line.for_each { k, v => values.insert(k.clone(), v.clone()) }
         if source.only is .Some(only) && only != name { continue }
         choices.push(Choice { variant: .Some(name.clone()), values })
     }
@@ -145,7 +145,7 @@ fn Declared.choices(d: Declared, id: str, source: Source, sheet: Sheet) -> Vec<C
         }
     }
     if choices.is_empty() {
-        line.for_each { k, v => all.insert(k.clone(), v) }
+        line.for_each { k, v => all.insert(k.clone(), v.clone()) }
         choices.push(Choice { variant: .None, values: all })
     }
     choices
