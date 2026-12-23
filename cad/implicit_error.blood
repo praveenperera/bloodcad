@@ -21,8 +21,10 @@ namespace cad
     /// Two fields that were not sampled on the same grid
     DifferentGrids
     /// A wall, strut or gap too thin for the cells. Use smaller cells
+    ///
+    /// Faces that meet at less than about 8 degrees are such a wall at any size of cells
     TooThin
-    /// An operation that leaves no material on the grid
+    /// An operation that leaves no material on the grid, or a shell whose walls leave no cavity
     Nothing
     /// A mesh without triangles
     EmptyMesh

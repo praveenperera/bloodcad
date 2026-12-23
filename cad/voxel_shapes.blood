@@ -40,7 +40,8 @@ needs { std.tasks.Tasks } fails { ImplicitError } {
     f.to_solid()?
 }
 
-/// Hollows a solid and leaves a wall that goes inward from the surface. The cavity has no opening.
+/// Hollows a solid and leaves a wall that goes inward from the surface. The cavity has no opening,
+/// and a wall that leaves none is refused.
 /// brepjs calls this `shellShape` and `shellMesh`
 pub fn Solid.voxel_shell(s: Solid, wall: f64, sampling: Sampling = Sampling.standard()) -> Solid
 needs { std.tasks.Tasks } fails { ImplicitError } {
@@ -66,7 +67,7 @@ pub fn Solid.infilled(s: Solid, lattice: Implicit, wall: f64, sampling: Sampling
 needs { std.tasks.Tasks } fails { ImplicitError } {
     let whole = s.to_field(sampling)?
     let skin = Field { grid: whole.grid, values: whole.values.clone(), exact: whole.exact }
-    skin.shell(wall)?
+    skin.hollow(wall, false)?
     whole.intersect(lattice.sampled_on(whole.grid)?)?
     skin.union(whole)?
     skin.to_solid()?

@@ -460,3 +460,41 @@ test "sharp edges and gaps are rounded off, not refused" {
         assert (try blade.to_field(Sampling.cell(0.5)?)).err() == .Some(ImplicitError.TooThin)
     }
 }
+
+test "offsets and shells refuse walls and gaps that get too thin" {
+    provide { std.tasks.PoolTasks } {
+        // two blocks joined by a plate, of which 0.2 mm stay
+        let plate = union(centered(30.0, 10.0, 3.2)?, union(box(8.0, 10.0, 10.0, .Center(v3(-14.0, 0.0, 0.0)))?, box(8.0, 10.0, 10.0, .Center(v3(14.0, 0.0, 0.0)))?)?)?
+        let slot = cut(centered(20.0, 12.0, 12.0)?, box(3.2, 20.0, 8.0, .Center(v3(0.0, 0.0, 4.0)))?)?
+        let bar = union(centered(30.0, 3.2, 3.2)?, box(8.0, 10.0, 10.0, .Center(v3(-14.0, 0.0, 0.0)))?)?
+        for turn in [0.0f64, 25.0, 45.0] {
+            let map = Affine.turn_z(turn).then(Affine.turn_y(turn))
+            for cell in [0.8f64, 0.5] {
+                for (part, by) in [(plate.clone(), -1.5f64), (slot.clone(), 1.5), (bar.clone(), -1.5)] {
+                    let made = try part.moved(map)?.voxel_offset(by, Sampling.cell(cell)?)
+                    // a wall that happens to hold samples may stay, but whole
+                    if made is .Ok(s) { assert s.shell_count() == 1 && turn == 0.0 }
+                    else { assert made.err() == .Some(ImplicitError.TooThin) }
+                }
+            }
+        }
+        // two cells hold it in any direction
+        let turned = centered(8.0, 8.0, 3.2)?.moved(Affine.turn_z(25.0).then(Affine.turn_y(25.0)))?
+        assert turned.voxel_offset(-1.5, Sampling.cell(0.1)?)?.shell_count() == 1
+        // what is gone for good is no leftover
+        assert plate.voxel_offset(-1.7, Sampling.cell(0.5)?)?.shell_count() == 2
+        assert slot.voxel_offset(1.7, Sampling.cell(0.5)?)?.shell_count() == 1
+        let flat = centered(20.0, 20.0, 10.0)?
+        assert (try flat.voxel_shell(4.9, Sampling.cell(0.5)?)).err() == .Some(ImplicitError.TooThin)
+        assert (try flat.voxel_shell(6.0, Sampling.cell(0.5)?)).err() == .Some(ImplicitError.Nothing)
+        assert flat.voxel_shell(4.0, Sampling.cell(0.5)?)?.shell_count() == 2
+        // closing a gap leaves a groove that ends sharp, and that is no loss
+        for (radius, cell) in [(2.0f64, 0.4f64), (5.0, 0.4), (8.0, 0.25)] {
+            let block = cut(centered(20.0, 6.0, 16.0)?, box(1.0, 30.0, 10.0, .Center(v3(0.0, 0.0, 6.0)))?)?
+            let f = block.sampled_on(VoxelGrid.over(block.bounds().grown(radius), Sampling.cell(cell)?)?)?
+            f.offset(radius)?
+            f.offset(-radius)?
+            assert voxel_sound(f.to_solid()?)
+        }
+    }
+}

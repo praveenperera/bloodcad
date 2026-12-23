@@ -159,34 +159,65 @@ pub fn Field.cut(mut f: Field, tool: Field) needs { std.tasks.Tasks } fails { Im
 /// Grows the material, or shrinks it for a distance below zero
 ///
 /// Growing by some distance and shrinking by the same closes narrow gaps. The other order removes thin
-/// parts. Fails when the grid has no room left around the result
+/// parts. Fails when the grid has no room left around the result, or when a wall, bar or gap stays that is too
+/// thin for the cells
 pub fn Field.offset(mut f: Field, distance: f64) needs { std.tasks.Tasks } fails { ImplicitError } {
     if !(distance.abs() <= REACH) { fail .BadSize }
     if distance == 0.0 { return }
     let by = distance.to_f32()
     let stale = distance > 0.0 && !f.exact.outside || distance < 0.0 && !f.exact.inside
-    let fresh: Option<Vec<f32>> = if stale { .Some(f.measured()?) } else { .None }
-    // material at the rim would hide where the surface goes. A refused field keeps its old values
-    if fresh is .Some(values) {
-        if f.grid.at_rim(values, by) { fail .LeavesGrid }
-        f.values = values
-    } else if f.grid.at_rim(f.values, by) { fail .LeavesGrid }
+    let old = f.with_distances(stale)?
+    // material at the rim would hide where the surface goes. Growing closes gaps, and shrinking takes walls away
+    let refusal: Option<ImplicitError> = if f.at_rim(by) { .Some(.LeavesGrid) }
+        else if f.leaves_thin(distance, if distance > 0.0 { -1.0 } else { 1.0 }) { .Some(.TooThin) } else { .None }
+    if refusal is .Some(e) {
+        f.put_back(move old)
+        fail e
+    }
     std.tasks.par_for_chunks_mut(mut f.values, f.grid.x, { _, mut out => for v in mut out { v = v - by } })
     f.exact = if distance > 0.0 { Exact { inside: false, outside: true } } else { Exact { inside: true, outside: false } }
 }
 
 /// Hollows the material and leaves a wall of this thickness, measured inward from the surface
 ///
-/// Fails when the wall is thinner than two cells
+/// Fails when the wall is thinner than two cells, and when it leaves no cavity or one too thin for the grid
 pub fn Field.shell(mut f: Field, wall: f64) needs { std.tasks.Tasks } fails { ImplicitError } {
+    f.hollow(wall, true)?
+}
+
+/// Hollows the material. Infill needs no cavity where the walls meet
+fn Field.hollow(mut f: Field, wall: f64, needs_cavity: bool) needs { std.tasks.Tasks } fails { ImplicitError } {
     if !sized(wall) { fail .BadSize }
     if wall < CELLS_PER_WALL * f.grid.cell * (1.0 - 1e-9) { fail .TooThin }
-    if !f.exact.inside { f.measure()? }
+    let old = f.with_distances(!f.exact.inside)?
     let by = wall.to_f32()
+    if needs_cavity {
+        let refusal: Option<ImplicitError> = if f.leaves_thin(-wall, 1.0) { .Some(.TooThin) }
+            else if !f.any_below(-by) { .Some(.Nothing) } else { .None }
+        if refusal is .Some(e) {
+            f.put_back(move old)
+            fail e
+        }
+    }
     std.tasks.par_for_chunks_mut(mut f.values, f.grid.x, { _, mut out =>
         for v in mut out { v = v.max(-(v + by)) }
     })
     f.exact = Exact { inside: false, outside: f.exact.outside }
+}
+
+/// Measures the distances again if they are stale, and returns the old values for `put_back`
+fn Field.with_distances(mut f: Field, stale: bool) -> Option<Vec<f32>> needs { std.tasks.Tasks } fails { ImplicitError } {
+    if !stale { return .None }
+    let fresh = f.measured()?
+    .Some(std.mem.replace(mut f.values, move fresh))
+}
+
+/// A refused step leaves the field as it was
+fn Field.put_back(mut f: Field, move old: Option<Vec<f32>>) { if move old is .Some(values) { f.values = move values } }
+
+fn Field.any_below(f: Field, level: f32) -> bool {
+    for v in f.values { if v < level { return true } }
+    false
 }
 
 /// Measures the distance to the surface again at every place and leaves the surface where it is
@@ -211,13 +242,14 @@ fn Field.measured(f: Field) -> Vec<f32> needs { std.tasks.Tasks } fails { Implic
 }
 
 /// Whether a value on the outermost places is below `level`
-fn VoxelGrid.at_rim(g: VoxelGrid, values: [f32], level: f32) -> bool {
+fn Field.at_rim(f: Field, level: f32) -> bool {
+    let g = f.grid
     for z in 0..g.z {
         for y in 0..g.y {
             let row = (z * g.y + y) * g.x
             let whole = z == 0 || y == 0 || z + 1 == g.z || y + 1 == g.y
-            if whole { for x in 0..g.x { if values[row + x] < level { return true } } }
-            else if values[row] < level || values[row + g.x - 1] < level { return true }
+            if whole { for x in 0..g.x { if f.values[row + x] < level { return true } } }
+            else if f.values[row] < level || f.values[row + g.x - 1] < level { return true }
         }
     }
     false
