@@ -8,13 +8,11 @@ namespace cad
 /// A solid may have several separate surfaces, but no operation joins solids without checking them.
 /// `faces` remembers for every triangle which face of the model it came from
 ///
-/// `at_rest` says that a Boolean cleaned this very surface, found nothing more to do anywhere and no flaw. The next
-/// Boolean then looks only at what it changes. Only `proven_clean` may say so, and any other change of a solid takes
-/// it back
-pub struct Solid { priv points: Vec<V3>, priv corners: Vec<u64>, priv pair: Vec<u64>, priv faces: Faces, priv at_rest: bool }
+/// `clean` is the seal of the surface that a Boolean cleaned, see `Solid.at_rest`
+pub struct Solid { priv points: Vec<V3>, priv corners: Vec<u64>, priv pair: Vec<u64>, priv faces: Faces, priv clean: Option<Seal> }
 
-/// The same triangles with other face numbers. Without a border between them, faces may have points to clean away
-fn Solid.with_faces(move s: Solid, move faces: Faces) -> Solid { Solid { faces, at_rest: false, ..s } }
+/// The same triangles with other face numbers
+fn Solid.with_faces(move s: Solid, move faces: Faces) -> Solid { Solid { faces, ..s } }
 
 /// The next side of the same triangle
 fn after(h: u64) -> u64 { if h % 3 == 2 { h - 2 } else { h + 1 } }
@@ -130,7 +128,7 @@ fn Solid.from_sides(points: [V3], corners: [u64], move pair: Vec<u64>, move face
     }
     let known = match move faces { .Some(f) => f, .None => Faces.by_angle(kept, fresh, pair, SMOOTH) }
     assert known.of.len() * 3 == fresh.len()
-    Solid { points: kept, corners: fresh, pair, faces: known, at_rest: false }
+    Solid { points: kept, corners: fresh, pair, faces: known, clean: .None }
 }
 
 /// The corner points of the triangles
@@ -244,7 +242,7 @@ pub fn Solid.moved(s: Solid, m: Affine) -> Solid fails { ShapeError } {
     }
     let faces = Faces { surfaces: [f.moved(m) for f in s.faces.surfaces], names: s.rows_now(), ..s.faces.clone() }
     let result = if m.mirrors() { s.mirrored_onto(move points, move faces) } else {
-        Solid { points, corners: s.corners.clone(), pair: s.pair.clone(), faces, at_rest: false }
+        Solid { points, corners: s.corners.clone(), pair: s.pair.clone(), faces, clean: .None }
     }
     if result.volume() <= 0.0 { fail .Singular }
     result.with_names_measured()
@@ -264,5 +262,5 @@ fn Solid.mirrored_onto(s: Solid, move points: Vec<V3>, move faces: Faces) -> Sol
             pair.push(other / 3 * 3 + 2 - other % 3)
         }
     }
-    Solid { points, corners, pair, faces, at_rest: false }
+    Solid { points, corners, pair, faces, clean: .None }
 }

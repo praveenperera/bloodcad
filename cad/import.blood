@@ -245,7 +245,7 @@ fn Solid.part_of(s: Solid, triangles: [u64]) -> Solid {
             pair.push(3 * (places.lookup(other / 3) ?? 0) + other % 3)
         }
     }
-    Solid { points, corners, pair, faces: s.faces.taken_from(triangles), at_rest: false }
+    Solid { points, corners, pair, faces: s.faces.taken_from(triangles), clean: .None }
 }
 
 /// Whether two triangles pass through each other or fold onto each other

@@ -159,9 +159,12 @@ and `kit/attempt.blood`, so that a model may pass it on. `scripts/test-errors.sh
 
 ## Solids that are clean
 
-A Boolean marks its result as `at_rest`, and the next one looks only at what it changes. So every function that
-changes the triangles or face numbers of a solid has to take the mark back, with `Solid.with_faces` or `at_rest: false`.
-`scripts/test-rest.sh` refuses one that does not.
+A Boolean seals its result, and the next one looks only at what it changes. The seal is a digest of the points,
+triangles and face numbers in `cad/solid_seal.blood`. So a function that changes any of them breaks it, and need not
+remember to. A new part of `Solid` that a Boolean cleans also has to go into `Solid.seal`.
+
+`scripts/test-both-ways.sh` runs every Boolean of the feature code a second time with nothing left out, and stops where
+the results differ. Run it after a change to `cad/boolean*.blood`: [kernel.md](kernel.md#booleans).
 
 ## Adding an operation
 

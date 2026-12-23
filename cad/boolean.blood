@@ -160,8 +160,25 @@ const NUDGES: [Nudge; 9] = [
     Thin
 }
 
+/// Whether every Boolean runs a second time with `Look.All`, and the program stops where the two results differ. Only
+/// `scripts/test-both-ways.sh` sets this, in a copy of the code, so other builds pay nothing for it
+const BOTH_WAYS: bool = false
+
 /// Joins, cuts or intersects two solids
-fn combine(p: Solid, q: Solid, op: Operation) -> Solid fails { ShapeError } { combine_marked(p, q, op)?.solid }
+fn combine(p: Solid, q: Solid, op: Operation) -> Solid fails { ShapeError } {
+    let quick = (try combine_marked(p, q, op)).map({ move s => s.solid })
+    if BOTH_WAYS {
+        let slow = (try combine_marked(p, q, op, .All)).map({ move s => s.solid })
+        let alike = match (quick, slow) { (.Ok(a), .Ok(b)) => a.is_same_as(b), (.Err(a), .Err(b)) => a == b, _ => false }
+        assert alike
+    }
+    quick?
+}
+
+/// Whether two solids have the same points, triangles and face numbers in the same order
+fn Solid.is_same_as(a: Solid, b: Solid) -> bool {
+    a.points == b.points && a.corners == b.corners && a.pair == b.pair && a.faces.of == b.faces.of
+}
 
 /// How much of two solids a Boolean looks at. `Changed` leaves out what cannot meet the other solid and what is known to
 /// be clean. `All` leaves out nothing, takes much longer on a large part, and has to give the same result
@@ -175,6 +192,7 @@ fn combine_marked(p: Solid, q: Solid, op: Operation, look: Look = .Changed) -> S
     // the best sound result with a blemish so far, for when no other nudge does better
     let best: Option<(Settled, Blemish)> = .None
     let has_stuck: Option<bool> = .None
+    let rest = (p.at_rest(), q.at_rest())
     for n in NUDGES {
         if n.stuck != 4.0 {
             // a corner that has a way outward goes the same way each time
@@ -183,7 +201,7 @@ fn combine_marked(p: Solid, q: Solid, op: Operation, look: Look = .Changed) -> S
             if !known { continue }
         }
         if n.hair == HAIR { if best is .Some((_, .Thin)) { continue } }
-        let s = match (try combine_moved(p, q, op, n, look)) {
+        let s = match (try combine_moved(p, q, rest, op, n, look)) {
             .Ok(done) => done
             .Err(e) => {
                 // a wide hair takes away a film that is all there is, but a smudge is no film
@@ -201,7 +219,7 @@ fn combine_marked(p: Solid, q: Solid, op: Operation, look: Look = .Changed) -> S
     s
 }
 
-fn combine_moved(p: Solid, q: Solid, op: Operation, nudge: Nudge, look: Look) -> Settled fails { ShapeError } {
+fn combine_moved(p: Solid, q: Solid, rest: (bool, bool), op: Operation, nudge: Nudge, look: Look) -> Settled fails { ShapeError } {
     let (a, b) = (p.bounds(), q.bounds())
     let whole = a.join(b)
     let slack = 1e-9 * (whole.size().len() + whole.low.len() + whole.high.len())
@@ -264,8 +282,8 @@ fn combine_moved(p: Solid, q: Solid, op: Operation, nudge: Nudge, look: Look) ->
     let few_p = k.p.triangles.len() < k.q.triangles.len()
     let old_p = if few_p { Vec.filled(faces_p, false) } else { k.p.untouched(kept_p, hits_p, hits_q) }
     let old_q = if few_p { k.q.untouched(kept_q, hits_q, hits_p) } else { Vec.filled(faces - faces_p, false) }
-    together.add(p, k.p, base_p == 1, weave.corners, from, old_p, 0, 0)
-    together.add(q, k.q, base_q == 1, weave.corners, from, old_q, faces_p, p.face_count())
+    together.add(p, rest.0, k.p, base_p == 1, weave.corners, from, old_p, 0, 0)
+    together.add(q, rest.1, k.q, base_q == 1, weave.corners, from, old_q, faces_p, p.face_count())
     let .Some(raw) = together.finish(p, q, weave, rims, op == .Cut) else { fail .Nothing }
     let done = proven_clean(raw.solid, if look == .All { Vec.filled(raw.fresh.len(), true) } else { move raw.fresh })?
     // a skin that came with one of the solids is not for the Boolean to judge
@@ -296,7 +314,7 @@ fn proven_clean(raw: Solid, fresh: [bool]) -> Settled fails { ShapeError } {
         let strict = clean.solid.flaws_near(clean.changed, LEVEL / 10.0, crease, needle)
         if !strict.tangled {
             let solid = clean.solid
-            solid.at_rest = speck == SPECK && clean.at_rest && !strict.doubtful
+            solid.clean = if speck == SPECK && clean.at_rest && !strict.doubtful { .Some(solid.seal()) } else { .None }
             return Settled { solid, skin: strict.skin, changed: clean.changed, smudged: clean.smudged }
         }
         if fair is .Some(_) { continue }
