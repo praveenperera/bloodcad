@@ -79,6 +79,8 @@ With several parts, `part lid` comes before the lines about the lid. `gap`, `fre
 - A number can be a calculation without blanks: `45-3*cos(30)`, `pi*4*4`, `sqrt(2)`. Angles are in degrees.
 - Write all numbers of the request before you look at the answers, with the numbers of the request and not those of the model.
 
+One or several of these in full: `scripts/guide.sh 'facts hole gap'`.
+
 | Line | It says | For example |
 | --- | --- | --- |
 | `part NAME` | The lines below are about this part, up to the next `part`. `part a, b` asks the same of each. `part a + b` measures both as one, for a hole or a room that two halves share | `part bottom + top` |

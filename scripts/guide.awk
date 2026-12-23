@@ -66,6 +66,10 @@ function read_page(line,   level, title) {
   }
   if (line ~ /^!\[/) return
   if (!code) line = plain_links(line)
+  # the kinds of lines are more than one answer can hold, so the section only has their forms
+  if (!code && page == "facts.md" && line ~ /^\| Line \| It says/) { skip = 1; return }
+  if (skip) { skip = 0; return }
+  if (!code && page == "facts.md" && line ~ /^\| *`/ && s_title[sections] == "How to write a line") line = fact_row(line)
   text[sections] = text[sections] line "\n"
   if (!code && page == "topics.md" && line ~ /^\| /) topic_row(line)
   if (!code && (page == "errors.md" || page == "blood.md") && line ~ /^\| / && line !~ /^\| (Message|You see|---)/) error_row(line)
@@ -92,6 +96,13 @@ function topic_row(line,   cell, rest) {
     led[substr(rest, RSTART, RLENGTH)] = led[substr(rest, RSTART, RLENGTH)] " " tolower(cell[1])
     rest = substr(rest, RSTART + RLENGTH)
   }
+}
+# a kind of line of `check facts`, an outline, or a word that goes into a line
+function fact_row(line,   cell, n) {
+  sub(/^\| /, "", line); sub(/ \|$/, "", line)
+  n = split(line, cell, / \| /)
+  facts++; f_form[facts] = cell[1]; f_text[facts] = cell[1] "\n  " cell[2] "\n" (n > 2 ? "  For example: " cell[3] "\n" : "")
+  return n > 2 ? cell[1] : "| " line " |"
 }
 function error_row(line,   at) {
   sub(/^\| /, "", line); sub(/ \|$/, "", line)
@@ -170,6 +181,7 @@ function quoted(what) {
 function answer(q,   out) {
   sub(/^ +/, "", q); sub(/ +$/, "", q); gsub(/`/, "", q)
   if (q ~ /^[^ ]+\.md(#[^ ]*)?$/) return section_named(q)
+  if (q ~ /^(check )?facts( |$)/) return fact_lines(q)
   # a type may have the name of a kind of error, and then its full name means the type
   if (q in call_at) return call(call_at[q])
   out = q ~ /^(FAIL|WARN) [a-z-]+/ ? check_named(q) : ""
@@ -182,6 +194,20 @@ function answer(q,   out) {
   # words would find something else than a name with a mistake
   if (q ~ /^(cad|kit|print|view|files|check)\.[A-Za-z0-9_.]+$/) return ""
   return found(q)
+}
+
+# ---- lines of check facts
+
+# facts hole gap: each word is the first one of a line, or stands in one of its forms
+function fact_lines(q,   word, n, i, k, m, form, out, had) {
+  sub(/^(check )?facts */, "", q); gsub(/[^a-z ]/, " ", q)
+  n = split(q, word, " "); out = ""
+  for (i = 1; i <= n; i++) for (k = 1; k <= facts; k++) {
+    form = f_form[k]; gsub(/[^a-z`]/, " ", form)
+    if (!(k in had) && index(form, "`" word[i] " ") == 1 || index(form " ", ", `" word[i] " ") || form == "`" word[i] "`") { if (!(k in had)) out = out f_text[k]; had[k] = 1 }
+  }
+  if (out == "") return section_named("facts.md#how-to-write-a-line")
+  return out "All kinds, and how to repeat or turn a line: " command("facts.md#how-to-write-a-line") "\n"
 }
 
 # ---- sections

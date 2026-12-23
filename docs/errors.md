@@ -68,6 +68,8 @@ of this repository. Errors of the compiler are in [blood.md](blood.md).
 | `FAIL closed`, `FAIL crossing` | Surfaces touch along an edge, or a wall is thinner than the file can hold. The message gives the place |
 | `FAIL contact` | The part stands on a point or an edge. Turn it with `print` |
 | `FAIL overlap`, `FAIL clearance` | Two parts interfere, or their gap does not match the required size. The message gives the place. Inspect it with `--zoom` |
+| `FAIL side-gap` | The gap on one side is wrong, so the part does not sit in the middle. The message gives the side, the gap there and the place. Move the part by half the difference between two opposite sides: [models.md](models.md#fits) |
+| `FAIL rests-on` | The part hangs in the air above the one it should lie on, or nothing is below it. The message gives how far it would drop. Move it down by that much, or make one of them longer: [models.md](models.md#fits) |
 | `FAIL overlap ... body` | Two bodies of a part share material. Cut one out of the other, see [models.md](models.md#several-filaments) |
 | `WARN body-width` | A wall, rib or stroke is hardly wider than a line of a 0.4 mm nozzle, so the slicer may leave it out without a message. Make it thicker, or the letters larger or bolder. For a thin wall that you want, set `least_width` to its width |
 | `FAIL movement` | Two parts meet while they move. The message has the angle or travel, the place and the depth. Move them apart there, or check the axis that you gave |
@@ -80,6 +82,7 @@ of this repository. Errors of the compiler are in [blood.md](blood.md).
 | `FAIL play ... and then it is free` | Nothing retains the part. Add a stop, or ask for `.Free` if it is meant to come out |
 | `FAIL bed` | Turn the part with `print`, make it smaller, or cut it with `split`. A bed of another size goes into the printer profile |
 | `WARN overhang` | A question: does that place print without supports? Ledges up to 1 mm, bridges up to 20 mm and level round holes up to 8 mm do. If not, turn the part with `print`, slope the place by 45 degrees, or ask for `supports`: [recipes.md](recipes.md#is-this-overhang-fine) |
+| `FAIL overhang-reach` | An overhang reaches farther from the walls that carry it than your `most_reach`. The message gives the place. Put a wall or a rib below it, slope it by 45 degrees, turn the part with `print`, or allow more if your printer can: [recipes.md](recipes.md#is-this-overhang-fine) |
 | `WARN mid-air` | A point or an edge starts in the air, with nothing below it. Give it a flat or a slope that something holds, or supports: [recipes.md](recipes.md#what-to-do-about-mid-air) |
 | `WARN foot` | The part may come loose or fall over while it prints. The message says whether it is too tall for its foot, or leans out: [recipes.md](recipes.md#a-tall-part-on-a-small-foot), [models.md](models.md#supports-and-a-brim) |
 | `WARN plate-gap` | Two parts lie too close on a plate that you chose with `plate` or `spot`. Move one, or leave the places to the layout: [models.md](models.md#parts) |

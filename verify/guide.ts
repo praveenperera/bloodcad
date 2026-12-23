@@ -106,13 +106,15 @@ if (import.meta.main) {
   const checks = named("kit/judge.blood", /^        \.\w+ => "([a-z-]+)"$/gm).map(kind => `FAIL ${kind} lid: 3 mm (must be 0)`);
   const texts = [...pages.values(), readFileSync("scripts/project.sh", "utf8")];
   const written = texts.flatMap(askedIn);
-  if (calls.length < 900 || errors.length < 100 || checks.length !== 20 || written.length < 10 || sections.length < 200) {
+  if (calls.length < 900 || errors.length < 100 || checks.length < 20 || written.length < 10 || sections.length < 200) {
     throw new Error(`this check no longer finds its topics: ${calls.length} calls, ${errors.length} errors, ${checks.length} checks, ${written.length} commands and ${sections.length} sections`);
   }
 
   const awks = installed();
   if (awks.length === 0) throw new Error("there is neither mawk nor gawk");
-  const topics = [...sections, ...calls, ...errors, ...checks];
+  const kinds = [...readFileSync("check/facts_kinds.blood", "utf8").matchAll(/^ +kind\("([a-z]+)"/gm)].map(([, kind = ""]) => `facts ${kind}`);
+  if (kinds.length < 20) throw new Error(`this check finds only ${kinds.length} kinds of facts`);
+  const topics = [...sections, ...calls, ...errors, ...checks, ...kinds];
   const half = Math.ceil(topics.length / 2);
   // two halves for each awk, side by side
   const answers = await Promise.all(awks.flatMap(awk => [topics.slice(0, half), topics.slice(half)].map(async some => ({ awk, all: await ask(awk, some) }))));
@@ -122,7 +124,7 @@ if (import.meta.main) {
       if (size === 0) problems.push(`${awk}: no answer for ${topic}`);
       if (size > MOST) problems.push(`${awk}: ${size} bytes for ${topic}, more than ${MOST}`);
       // an answer about something else would be worse than none
-      const right = topic.includes(".md") ? first === `(${topic})` : topic.startsWith("FAIL") ? new RegExp(`(FAIL|WARN) ${topic.split(" ")[1]}[ \`]`).test(first) : first.includes(topic);
+      const right = topic.startsWith("facts ") ? first.startsWith(`\`${topic.slice(6)} `) : topic.includes(".md") ? first === `(${topic})` : topic.startsWith("FAIL") ? new RegExp(`(FAIL|WARN) ${topic.split(" ")[1]}[ \`]`).test(first) : first.includes(topic);
       if (size > 0 && !right) problems.push(`${awk}: the answer for ${topic} starts with ${first}`);
     }
   }

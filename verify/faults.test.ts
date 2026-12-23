@@ -403,8 +403,8 @@ describe("the page of calls", () => {
     assert.ok(says("Options { depth: Option<f64> = .None, .. }", punch) && !says("Options { depth: Option<f64>, .. }", punch));
   });
   test("collects the code between the lines, but not names, nor what is wrong on purpose", () => {
-    const page = "`before(it)`\n\n`namespace` and `kit.make([])?`\n- `let w: f64 = 2.0`, `d.length(\"a\", ...)`, `cut_all`, not `for x in [-1.0, 1.0]`\n\n## Calls\n\n`after(it)`";
-    assert.deepEqual(inlineCode(page), ["kit.make([])?", "let w: f64 = 2.0", 'd.length("a"']);
+    const page = "`before(it)`\n\n`namespace` and `kit.make([])?`\n- `let w: f64 = 2.0`, `d.length(\"a\", ...)`, `cut_all`, not `for x in [-1.0, 1.0]`\n\n```sh\nnot (this)\n```\n\n`first.clone()`\n\n## Calls\n\n`after(it)`";
+    assert.deepEqual(inlineCode(page), ["kit.make([])?", "let w: f64 = 2.0", 'd.length("a"', "first.clone()"]);
   });
   test("collects the names outside of the signatures", () => {
     const page = "`a.plus(b)`\ncad.Turn.by(x) -> Turn  // also `turn_x`, `turn_y`\nprinter.gap(fit: Fit) -> f64  // `.Press` or `.Loose`\n\n`design.part(id, solid)?` takes `print: up` and `bodies: 2`. Also\n`d.angle` and `d.fit`.\n\n`d.later`";

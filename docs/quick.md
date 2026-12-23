@@ -1,20 +1,33 @@
 # One page for most parts
 
-A model is a program in Blood, a language that is **not Rust**. Change the one below. For the
-rest, `scripts/guide.sh WORDS` prints the answer: a task, a call, an [error](#everything-else).
+A model is a program in Blood, a language that is **not Rust**. Change the one below. This looks up
+the rest. In your own folder it is `./bloodcad.sh guide`:
+
+```sh
+scripts/guide.sh snap fit           # a task
+scripts/guide.sh cad.threaded_rod   # calls or types
+scripts/guide.sh 'FAIL overlap'     # an error
+```
 
 ## From nothing to a file
 
-In your own folder, [two commands](start.md#start) do all this. In a clone, after its [setup](start.md#set-up):
+In your own folder, [once it is set up](start.md#start), with your program in `mypart/main.blood`:
+
+```
+./bloodcad.sh new mypart             # a starter to replace
+./bloodcad.sh check mypart width=90  # sizes, volume, thinnest wall, faults
+./bloodcad.sh ready mypart           # also tests, OrcaSlicer, files in mypart/print/
+```
+
+In a clone, after its [setup](start.md#set-up):
 
 ```sh
-. scripts/env.sh                # in every new shell
+. scripts/env.sh        # in every new shell
 mkdir -p build models/mypart
 sed 's/sensorbox/mypart/g' models/sensorbox/package.blood > models/mypart/package.blood
 # write models/mypart/main.blood, like the one below
 blood build mypart.main --dev -o build/mypart
-build/mypart check              # sizes, volume, thinnest wall, faults
-build/mypart check width=90     # another size
+build/mypart check      # add width=90 for another size
 build/mypart export width=90 --out out/mypart   # the values you checked
 ```
 
@@ -99,11 +112,10 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std
     provide { std.tasks.PoolTasks, Build } { kit.run<Sizes>(std.os.args())? }
 }
 
-test "the box has its size and its holes" {
+test "the box has its holes" {
     provide { std.sys.Host, std.tasks.PoolTasks, Build } {
         let made = kit.make<Sizes>(["vents=5"], .unmeasured(), kit.files_of<Sizes>()?)?
-        let part = made.parts()[0].clone()
-        assert made.passed() && (part.size.x - 70.0).abs() < 0.01 && (part.size.z - 20.0).abs() < 0.01
+        assert made.passed()
         let box = made.solid("box")?
         assert box.contains(cad.v3(2.0, 0.0, 1.0)) && !box.contains(cad.v3(17.5, 0.0, 1.0))
     }
@@ -113,25 +125,38 @@ test "the box has its size and its holes" {
 `namespace`, `id` and `folder` have the name of the folder. Leave out `folder`, `font` and `kit.files_of` in a model without a
 font: its test calls `kit.make<Sizes>([])?`.
 
-## Measure inside the model
+## Compare the files with the request
 
-Write no second program to measure the file. A line like `let _ = dbg(body.bounds().size())` in `build` prints its
-value at each `check` of a `--dev` build only. So do `body.volume()`, `body.contains(p)` and `cad.closest_points(a, b).distance`. For parts that fit,
-`design.clearance(base, lid, .Sliding)?` checks the gap, as in `models/starter`. Run tests once, at the end:
-`blood test models/mypart`.
+Each number of the request is a line. This measures them all, so write no program for it:
+
+```sh
+blood build check.main --release -o build/check  # once
+cat > facts.txt <<'END'
+part box
+bounds -45 -25 0 to 45 25 20
+bodies 1
+solid at 0 8 from 0 to 2          # material along z. Also `air`
+hole d 4 at +-22.5 0 from 0 to 1  # also `post`, and `rect 90 50 corner 5` for `d 4`
+END
+build/check facts out/mypart facts.txt  # or mypart/print
+```
+
+Other lines are `volume`, `wall`, `face`, `edge round`, `thread`, `teeth`, `gap A B 0.2` and `free`: `scripts/guide.sh 'facts hole'`.
+In `build`, `let _ = dbg(body.volume())` prints at each `check`, by hand only with `--dev`. For parts that fit,
+`design.clearance(base, lid, .Sliding)?` checks the gap. Run tests once, at the end: `blood test models/mypart`.
 
 ## Traps
 
 - Dimension names have dashes, never underscores: `d.length("wall-thickness", ...)`. The default lies within `min` and `max`
 - `?` follows every call that can fail, and no other: see the list below. Helpers say
-  `fails { cad.ShapeError, cad.DrawingError, cad.FeatureError }`, and `build` adds `kit.Error`. One too many is fine
+  `fails { cad.ShapeError, cad.DrawingError, cad.FeatureError }`, and `build` adds `kit.Error`.
 - Arguments have no names: `cad.box(10.0, 20.0, 5.0, .Center(p))`. Only fields in `.{ }` have them
 - Numbers do not mix: `n.to_f64() * pitch`, `x.floor().to_u64()`. There is no `as` or `let mut`:
   every `let` may change. A `u64` below zero stops the program: convert before `i - 1`
 - A number that you name needs its type: `let w: f64 = 20.0`, `let (x, y): (f64, f64) = (8.0, 5.0)`. Without it, `[-w, w]` in a
   `for` and `w.sqrt()` are refused. So is `for x in [-1.0, 1.0]`: write `[-1.0f64, 1.0]`
 - A list that grows, or one made with `for`, needs a name and a type first: `let tools: Vec<cad.Solid> = []`,
-  `let points: Vec<cad.V2> = [cad.v2(x, 0.0) for x in xs]`, then `polygon(points)`
+  `let points: Vec<cad.V2> = [cad.v2(x, 0.0) for x in xs]`
 - A list takes the solid itself, so put in `first.clone()` to use it again. Calls only read it
 - Points have no `+`: `a.plus(b)`, `a.minus(b)`, `a.times(2.0)`. An `f64` has `abs`, `sqrt`, `min`, `max` and `pow(2.0)`. Pi is `std.f64.PI`
 - Let cutters stick out by 1 mm, and solids to join overlap: faces that only touch leave skins or loose bodies. Put
@@ -141,7 +166,7 @@ value at each `check` of a `--dev` build only. So do `body.volume()`, `body.cont
 ## Calls
 
 A parameter without a type is an `f64`, a call without an arrow gives a `Solid`, `..` leaves something
-out, and so does every `tolerance`. Arguments go by place, not by name. A small first word is a value, as in `drawing.cut(other)?`.
+out, and so does every `tolerance`. A small first word is a value, as in `drawing.cut(other)?`.
 
 ```calls
 fails cad.ShapeError
@@ -177,7 +202,7 @@ drawing.copies(places: [Affine2]) -> Drawing
 drawing.moved(m: Affine2) -> Drawing
 drawing.offset(distance, join: CornerJoin = .Round) -> Drawing
 drawing.fillet(radius) -> Drawing
-solid.punch(s: Sheet, options: PunchOptions = .{})
+solid.punch(s: Sheet, options: PunchOptions = .{})  // no depth: right through
 
 fails cad.FeatureError
 cad.cut_all(base: Solid, tools: [Solid])
@@ -187,9 +212,6 @@ cad.fillet(s: Solid, edges: ChosenEdges, radius)
 cad.chamfer(s: Solid, edges: ChosenEdges, size: ChamferSize, ..)
 cad.shell(s: Solid, open: ChosenFaces, thickness)
 cad.drill(s: Solid, options: DrillOptions)
-cad.threaded_rod(diameter, pitch, length, clearance = 0.0, ..)
-cad.thread_cutter(diameter, pitch, length, clearance = 0.0, ..)  // its hole, same clearance
-cad.circular_pattern(s: Solid, count: u64, around: Axis = .{}, degrees = 360.0)
 
 fails nothing, so without `?`
 drawing.on(plane: Plane) -> Sheet
@@ -198,8 +220,7 @@ cad.Affine.shift(by: V3) -> Affine  // also `turn_x`, `turn_y`
 cad.Affine.turn_z(degrees) -> Affine
 affine.then(next: Affine) -> Affine
 cad.Affine2.shift(x, y) -> Affine2  // also `turn`
-cad.toward(degrees) -> V2
-printer.hole(diameter) -> f64  // a bit wider
+printer.hole(diameter) -> f64
 printer.gap(fit: Fit) -> f64  // on each side, for `.Press`, `.Snug`, `.Sliding` or `.Loose`
 
 RoundOptions { at: V3 = ORIGIN, axis: Direction = Z_AXIS, centered: bool = false }
@@ -207,19 +228,8 @@ BoxPosition { Corner(V3), Center(V3) }
 DrillOptions { at: V3, axis: Direction = Z_AXIS, radius, depth: Option<f64> = .None, mouth: HoleMouth = .Plain }
 HoleMouth { Plain, Counterbore { radius, depth }, Countersink { radius, degrees } }
 ChamferSize { Even(f64), .. }
-PunchOptions { depth: Option<f64> = .None, .. }  // no depth: right through
 PlaneName { Xy, Yz, Zx, Xz, .. }  // `Xz` faces -y, `Yz` +x, `Zx` +y
 ```
 
 `design.part(id, solid, .{ ... })?` takes `print: cad.Affine.turn_x(180.0)` for a part modeled another way up, and `bodies: 2` for one
 that prints as separate pieces. Dimensions can also be `d.angle`, `d.switch`, `d.fit` and `d.choice`.
-
-## Everything else
-
-```sh
-scripts/guide.sh snap fit             # a task
-scripts/guide.sh cad.threaded_rod     # calls or types
-scripts/guide.sh 'FAIL overlap'       # an error
-```
-
-In your folder: `./bloodcad.sh guide`.

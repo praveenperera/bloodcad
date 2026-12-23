@@ -15,7 +15,7 @@ layer Build: kit.Builder {
     fn build(chosen: kit.Chosen, printer: kit.Printer) -> kit.Design fails { kit.Error, cad.ShapeError, cad.DrawingError, cad.FeatureError } {
         let design = kit.Design.new(printer)
         let body = cad.box(30.0, 20.0, chosen.read<Sizes>()?.wall)?
-        let _ = dbg(body.bounds().size())
+        let _ = dbg(body.volume())
         let base = design.part("plate", body)?
         let lid = design.part("lid", cad.box(30.0, 20.0, 2.0, .Corner(cad.v3(0.0, 0.0, 2.0 + printer.gap(.Sliding))))?)?
         design.clearance(base, lid, .Sliding)?
