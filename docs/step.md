@@ -45,7 +45,7 @@ let file = files.step_parts([plate, bolt], cad.PartName.new("mount")?)?
 | A grille with 1,133 openings | 222,368 | 19.9 MB |
 
 A curved surface costs about 0.7 kB for each facet. A file that would have more than 45 MB lists the corners of each face
-without its edges (`FACETED_BREP`), which takes less than half of the space. `StepFile.form` tells which form it has. Open CASCADE
+without its edges (`POLY_LOOP`), which takes less than half of the space. `StepFile.form` tells which form it has. Open CASCADE
 reads both, and with it FreeCAD. How other programs take the shorter form is not tested. If one refuses it, use a coarser
 `Tolerance` for large curved surfaces, or fewer cells for a texture.
 
@@ -60,7 +60,7 @@ square holes meet.
 | Error | Meaning |
 | --- | --- |
 | `StepError.Empty` | There is no part, or no node of the assembly has a shape |
-| `StepError.TooThin(place)` | Two faces or edges are closer than about 0.0000003 mm there. A program would take them for one and make an open or broken solid of it. Move them apart, or let them overlap |
+| `StepError.TooThin(place)` | An edge there, or the wall beside a hollow, is thinner than about 0.0000003 mm. A program would take both sides for one and make a broken solid of it. Make it thicker, or close it |
 
 Every other solid gives a valid file. `scripts/test.sh` opens the files of hard shapes and of the
 [ladder](ladder.md) with Open CASCADE and compares volume, area, size and number of bodies.

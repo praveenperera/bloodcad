@@ -8,6 +8,10 @@ const STEP_FLAT: f64 = 8e-8
 /// How far apart the sides of a face have to be, except at a corner that they share
 const STEP_APART: f64 = 2.5e-7
 
+/// How many degrees two faces may lean for a wall between them. More would call every sharp edge a wall, and at this one a wall
+/// thinner than `STEP_APART` is less than 0.02 mm wide
+const STEP_TAPER: f64 = 0.001
+
 /// The most corners of a face. Open CASCADE compares each side of a face with every other one, which takes it over a minute for
 /// 5,000 and over a quarter of an hour for a grille with 50,000. Such a face comes in pieces instead
 const STEP_CORNERS: u64 = 1_000
@@ -45,8 +49,13 @@ struct StepMesh {
     Alone
 }
 
-/// Which face each triangle is part of, and the plane of each face
-struct StepGroups { of: Vec<u64>, planes: Vec<(cad.V3, cad.V3)>, sizes: Vec<u64> }
+/// Which face each triangle is part of, and the plane of each face. `order` has the triangles face by face, and those of a face
+/// end where the next one starts
+struct StepGroups { of: Vec<u64>, planes: Vec<(cad.V3, cad.V3)>, order: Vec<u64>, starts: Vec<u64> }
+
+fn StepGroups.members(g: StepGroups, f: u64) -> [u64] {
+    g.order[g.starts[f]..(if f + 1 < g.starts.len() { g.starts[f + 1] } else { g.order.len() })]
+}
 
 fn step_after(h: u64) -> u64 { if h % 3 == 2 { h - 2 } else { h + 1 } }
 
@@ -101,12 +110,11 @@ fn StepMesh.leaves(m: StepMesh, t: u64, plane: (cad.V3, cad.V3)) -> f64 {
 fn StepMesh.grouped(m: StepMesh, join: [StepJoin]) -> StepGroups {
     let none = m.count
     let of: Vec<u64> = Vec.filled(m.count, none)
-    let g = StepGroups { of, planes: [], sizes: [] }
+    let g = StepGroups { of, planes: [], order: [], starts: [] }
     let thin = [m.height(t) < STEP_APART for t in 0..m.count]
     let seeds: Vec<(f64, u64)> = [(if thin[t] { 0.0 } else { -m.normal(t).len() }, t) for t in 0..m.count]
     // the largest triangle knows its plane best, and the thin ones find a face before their own turn comes
     seeds.sort_by { a, b => if a.0 < b.0 { .Less } else if a.0 > b.0 { .Greater } else { a.1.cmp(b.1) } }
-    let members: Vec<u64> = []
     // the last face that has a point
     let last: Vec<u64> = Vec.filled(m.points.len(), none)
     for seed in seeds {
@@ -118,27 +126,27 @@ fn StepMesh.grouped(m: StepMesh, join: [StepJoin]) -> StepGroups {
         if m.known[first] is .Some(k) && m.planes[k].1.dot(own) > 0.9 && m.leaves(first, m.planes[k]) <= STEP_FLAT / 10.0 { plane = m.planes[k] }
         let id = g.planes.len()
         g.of[first] = id
-        members.clear()
-        members.push(first)
+        let start = g.order.len()
+        g.starts.push(start)
+        g.order.push(first)
         for h in (3 * first)..(3 * first + 3) { last[m.corners[h]] = id }
-        let at: u64 = 0
-        while at < members.len() {
-            let t = members[at]
+        let at = start
+        while at < g.order.len() {
+            let t = g.order[at]
             at += 1
             for h in (3 * t)..(3 * t + 3) {
                 let other = m.pair[h] / 3
                 if g.of[other] != none || m.colors[other] != m.colors[first] || m.leaves(other, plane) > STEP_FLAT { continue }
                 if !thin[other] {
                     if join[first] == .Alone || join[other] != join[first] || m.normal(other).dot(plane.1) <= 0.0 { continue }
-                    if join[first] == .Piece && (members.len() >= STEP_PIECE || m.closes_ring(g, last, m.pair[h], id)) { continue }
+                    if join[first] == .Piece && (g.order.len() - start >= STEP_PIECE || m.closes_ring(g, last, m.pair[h], id)) { continue }
                 }
                 g.of[other] = id
-                members.push(other)
+                g.order.push(other)
                 for k in (3 * other)..(3 * other + 3) { last[m.corners[k]] = id }
             }
         }
         g.planes.push(plane)
-        g.sizes.push(members.len())
     }
     g
 }
@@ -323,11 +331,21 @@ fn StepMesh.shells(m: StepMesh) -> StepShells {
     StepShells { of: [if i == outside { 0 } else if i < outside { i + 1 } else { i } for i in of], count: volumes.len(), order }
 }
 
+/// A place where the wall beside a hollow is thinner than `STEP_APART`
+///
+/// Open CASCADE takes the hollow for a second body there. It reads such walls right where both sides are of one surface, and
+/// also a hollow that touches the outside in a point or along an edge
+fn step_lost_wall(s: cad.Solid) -> Option<cad.V3> {
+    if s.shell_count() == 1 { return .None }
+    if (try s.thinnest_wall(STEP_TAPER)).ok() is .Some(.Some(found)) && found.size < STEP_APART { .Some(found.from) } else { .None }
+}
+
 /// The faces of one body, with every one of them proven to be a flat piece with clear borders
 ///
 /// A face that cannot be proven comes apart into pieces, those into triangles, and only a triangle that is no face either is
 /// an error
 fn StepBody.of(s: cad.Solid, colors: [Option<cad.Color>]) -> StepBody fails { StepError } {
+    if step_lost_wall(s) is .Some(at) { fail .TooThin(at) }
     let m = StepMesh.of(s, colors)
     let join: Vec<StepJoin> = Vec.filled(m.count, .Face)
     loop {
@@ -342,7 +360,7 @@ fn StepBody.of(s: cad.Solid, colors: [Option<cad.Color>]) -> StepBody fails { St
         let color: Vec<Option<cad.Color>> = Vec.filled(g.planes.len(), .None)
         for t in 0..m.count { color[g.of[t]] = m.colors[t] }
         for f in 0..g.planes.len() {
-            match m.face(walks[f], g.planes[f], areas[f], color[f]) {
+            match m.face(walks[f], g.members(f), g.planes[f], areas[f], color[f]) {
                 .Ok((face, away)) => { off = off.max(away); faces.push(.Some(face)) }
                 .Err(at) => { faces.push(.None); flaws.push((f, at)) }
             }
@@ -363,7 +381,7 @@ fn StepBody.of(s: cad.Solid, colors: [Option<cad.Color>]) -> StepBody fails { St
         for (f, _) in flaws { bad[f] = true }
         let changed = false
         for t in 0..m.count {
-            if !bad[g.of[t]] || g.sizes[g.of[t]] == 1 || join[t] == .Alone { continue }
+            if !bad[g.of[t]] || g.members(g.of[t]).len() == 1 || join[t] == .Alone { continue }
             join[t] = match join[t] { .Face => .Piece, _ => .Alone }
             changed = true
         }
@@ -398,8 +416,9 @@ fn step_unfit(walks: [Vec<u64>]) -> Option<u64> {
     .None
 }
 
-/// A face out of the walks around it, or a place where it is no clear piece of a plane. Also gives how far it is off
-fn StepMesh.face(m: StepMesh, walks: [Vec<u64>], plane: (cad.V3, cad.V3), area: f64, color: Option<cad.Color>) -> Result<(StepFace, f64), cad.V3> {
+/// A face out of its triangles and the walks around them, or a place where it is no clear piece of a plane. Also gives how far
+/// it is off
+fn StepMesh.face(m: StepMesh, walks: [Vec<u64>], members: [u64], plane: (cad.V3, cad.V3), area: f64, color: Option<cad.Color>) -> Result<(StepFace, f64), cad.V3> {
     if walks.is_empty() { return .Err(plane.0) }
     if step_unfit(walks) is .Some(p) { return .Err(m.points[p]) }
     let (x, y) = step_axes(plane.1)
@@ -434,11 +453,11 @@ fn StepMesh.face(m: StepMesh, walks: [Vec<u64>], plane: (cad.V3, cad.V3), area: 
     let n = outward.unit()
     let anchor = StepAnchor.Corner(walks[outer][0])
     let foot = m.points[walks[outer][0]]
-    let away = m.furthest_off(walks, foot, n)
+    let away = m.furthest_off(members, foot, n)
     if away > STEP_FLAT / 20.0 {
         let p = foot.minus(plane.1.times(foot.minus(plane.0).dot(plane.1)))
         let place = cad.v3(step_round(p.x), step_round(p.y), step_round(p.z))
-        let better = m.furthest_off(walks, place, n)
+        let better = m.furthest_off(members, place, n)
         if better < away { away = better; anchor = .Place(place) }
     }
     // rounding the plane may add a little to what the triangles were allowed
@@ -447,9 +466,10 @@ fn StepMesh.face(m: StepMesh, walks: [Vec<u64>], plane: (cad.V3, cad.V3), area: 
     .Ok((StepFace { at: anchor, outward, decimals, outline: walks[outer].clone(), holes, color }, away))
 }
 
-fn StepMesh.furthest_off(m: StepMesh, walks: [Vec<u64>], through: cad.V3, n: cad.V3) -> f64 {
+/// Points inside of a face count too. The file leaves them out, so nothing else tells how far they were from it
+fn StepMesh.furthest_off(m: StepMesh, members: [u64], through: cad.V3, n: cad.V3) -> f64 {
     let most: f64 = 0.0
-    for w in walks { for p in w { most = most.max(m.points[p].minus(through).dot(n).abs()) } }
+    for t in members { most = most.max(m.leaves(t, (through, n))) }
     most
 }
 

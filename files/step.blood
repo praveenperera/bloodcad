@@ -4,7 +4,7 @@ namespace files
 @derive(Copy, Eq, std.Show) pub enum StepError {
     /// No part to write, or an assembly in which no node has a shape
     Empty
-    /// A wall, a slit or an edge at this place that is thinner than about 0.0000003 mm. Programs that read STEP files take
+    /// An edge or the wall beside a hollow at this place is thinner than about 0.0000003 mm. Programs that read STEP files take
     /// places so close to each other for one
     TooThin(cad.V3)
 }
@@ -13,8 +13,8 @@ namespace files
 @derive(Copy, Eq, std.Show) pub enum StepForm {
     /// Every face with its edges and corners, as `MANIFOLD_SOLID_BREP`. All CAD programs read it
     Edges
-    /// Every face as a row of corners, as `FACETED_BREP`. It takes less than half of the space, so it is there for parts with
-    /// so many facets that the other form would have more than 45 MB
+    /// Every face as a row of corners, as `FACETED_BREP`, or `BREP_WITH_VOIDS` around a hollow. It takes less than half of the
+    /// space, so it is there for parts with so many facets that the other form would have more than 45 MB
     Corners
 }
 
