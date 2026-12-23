@@ -1,0 +1,152 @@
+namespace cad
+
+/// How far two triangles in contact may go on into each other without a look, in mm. It is far less than parts that touch
+/// may share, and more than the rounding of faces that lie on each other
+const LOOKS_SLIP: f64 = 0.01
+/// Most pairs of boxes and triangles that a search for looks takes on. That is about two seconds
+const LOOKS_EFFORT: u64 = 10_000_000
+/// How much farther the looks are apart where no faces cross. Parts that are pressed into each other can still get deeper
+/// there
+const LOOKS_BESIDE: f64 = 4.0
+/// The stride at which a search for looks ends, however many there are
+const LOOKS_WIDEST: f64 = 100.0
+
+/// Where to look at two parts that may touch
+pub struct MotionLooks {
+    /// Values of the drive, from one end to the other
+    pub values: Vec<f64>
+    /// A contact that lasts for longer than this movement of the parts against each other, in mm, is seen at one of them
+    pub stride: f64
+}
+
+/// Values of the drive at which two parts have to be looked at, so that nothing slips through between two of them
+///
+/// They are for parts that touch, which no gap keeps apart. Faces that provably only slide along each other, or stay away
+/// from each other, need few looks, with four times `stride` between them. Where parts are closer, there is one after every
+/// `stride` mm that they move against each other there. When that takes more than `most` looks, the stride is twice as
+/// large, and so on
+pub fn Motion.looks(m: Motion, first: str, second: str, stride: f64, most: u64 = 2880) -> MotionLooks fails { MotionError } {
+    if !(stride >= 0.001 && stride <= REACH) { fail .BadSize }
+    for name in [first.clone(), second.clone()] { if !m.parts.any({ p => p.name == name }) { fail .NoSuchPart { name: name.clone() } } }
+    let (i, j) = (m.index(first), m.index(second))
+    let pair = m.pair(i, j, m.parts[i].solid.tree(0.0), m.parts[j].solid.tree(0.0))
+    let wide = stride
+    loop {
+        match pair.close_by(wide, most) {
+            .Looks(shares) => {
+                for s in pair.sparse_steps(stride * LOOKS_BESIDE, most / 4)?.0 { shares.push(s) }
+                shares.sort_by({ a, b => if a < b { .Less } else if a > b { .Greater } else { .Equal } })
+                let values: Vec<f64> = []
+                for k in 0..shares.len() { if k == 0 || shares[k] > shares[k - 1] { values.push(m.value(shares[k])) } }
+                return MotionLooks { values, stride: wide }
+            }
+            .TooMany => if wide > LOOKS_WIDEST { break }
+            .TooLong => break
+        }
+        wide *= 2.0
+    }
+    // without a proof, the parts are looked at wherever their boxes can meet
+    let (shares, wide) = pair.sparse_steps(stride, most)?
+    MotionLooks { values: [m.value(s) for s in shares], stride: wide }
+}
+
+/// The steps of a stride, or of a larger one that takes no more than `most`, and that stride
+fn MotionParts.sparse_steps(mut p: MotionParts, stride: f64, most: u64) -> (Vec<f64>, f64) fails { MotionError } {
+    let wide = stride
+    loop {
+        let shares = p.steps(wide, MOTION_POSITIONS) catch { MotionStop { share } => {
+            if wide > LOOKS_WIDEST { fail .Unproven { first: p.names.0.clone(), second: p.names.1.clone(), value: p.from + (p.to - p.from) * share } }
+            []
+        } }
+        // a path with many corners has some at each
+        if !shares.is_empty() && (shares.len() <= most || wide > LOOKS_WIDEST) { return (shares, wide) }
+        wide *= 2.0
+    }
+}
+
+/// What came of the search for looks
+enum CloseBy { Looks(Vec<f64>), TooMany, TooLong }
+
+/// The shares of the range at which the parts are too close to prove anything, one for each stretch in which they move by
+/// at most `stride` there. Both ends of each leg are among them
+fn MotionParts.close_by(mut p: MotionParts, stride: f64, most: u64) -> CloseBy {
+    let out: Vec<f64> = [0.0]
+    let work: u64 = 0
+    let left: Vec<MotionPair> = []
+    for k in 0..p.legs.len() {
+        let (low, high) = (p.ends[k], p.ends[k + 1])
+        p.search.leg = p.legs[k].clone()
+        let s = p.search
+        let open: Vec<MotionStretch> = if s.leg.moves() { [MotionStretch { middle: 0.5, half: 0.5, pairs: [.Nodes { a: 0, b: 0 }] }] } else { [] }
+        while open.try_pop() is .Some(now) {
+            let f = s.frame(now.middle, now.half)
+            let pairs = now.pairs.clone()
+            left.clear()
+            // how far the parts move against each other where nothing is proven
+            let moved: f64 = 0.0
+            let last: Option<MotionFacet> = .None
+            while pairs.try_pop() is .Some(pair) {
+                work += 1
+                if work > LOOKS_EFFORT { return .TooLong }
+                match pair {
+                    .Nodes { a, b } => {
+                        let (m, n) = (s.tree.nodes[a], s.other.nodes[b])
+                        let there = f.pace(f.moved(m.bounds))
+                        let (big, small) = (m.bounds.size().len() / 2.0, n.bounds.size().len() / 2.0)
+                        let bend = s.bend(f, m.bounds.center(), big)
+                        if s.keeps_beside(there, n.bounds, bend) { continue }
+                        let travel = (f.speed(f.map.point(m.bounds.center())) + f.spin.len() * big) * f.half + bend
+                        // a shorter time leaves fewer pairs to look at
+                        if travel > ((big + small) * MOTION_STRIDE).max(stride) { left.push(pair); moved = std.f64.INFINITY; continue }
+                        s.open_up(pair, f, there, bend, 0.0, mut pairs)
+                    }
+                    .Facets { a, b } => {
+                        let here = if last is .Some(l) && l.number == a { l } else { s.facet(f, a) }
+                        last = .Some(here)
+                        if s.keeps_beside(here.box, s.other.boxes[b], here.bend) { continue }
+                        let q = s.second.triangle(b)
+                        if here.reach is .Some(r) && r.apart(q) > -LOOKS_SLIP { continue }
+                        if s.reach(f, here.corners, here.bend, motion_normal(q)) is .Some(r) && r.apart(q) > -LOOKS_SLIP { continue }
+                        let t = motion_touch(here.corners, q)
+                        if t.gap > MOTION_TOUCH && s.facets_apart(f, here.corners, q, t, here.bend) > -LOOKS_SLIP { continue }
+                        left.push(pair)
+                        moved = moved.max(f.passes(here, s.other.boxes[b], stride))
+                    }
+                }
+            }
+            if left.is_empty() { continue }
+            if moved <= stride {
+                if out.len() >= most { return .TooMany }
+                out.push(low + (high - low) * now.middle)
+                continue
+            }
+            let half = now.half / 2.0
+            open.push(MotionStretch { middle: now.middle + half, half, pairs: left.clone() })
+            open.push(MotionStretch { middle: now.middle - half, half, pairs: left.clone() })
+        }
+        out.push(high)
+    }
+    .Looks(out)
+}
+
+/// Whether two boxes go no farther into each other than parts that touch may, during the time of the frame
+///
+/// Boxes that overlap already can only be told by an axis along which they do not
+fn MotionSearch.keeps_beside(s: MotionSearch, b: MotionBox, other: Bounds, bend: f64) -> bool {
+    let (box, across) = (b.bounds, s.leg.across)
+    (box.low.x - other.high.x).max(other.low.x - box.high.x) - b.pace.x - bend * across.x > -LOOKS_SLIP
+        || (box.low.y - other.high.y).max(other.low.y - box.high.y) - b.pace.y - bend * across.y > -LOOKS_SLIP
+        || (box.low.z - other.high.z).max(other.low.z - box.high.z) - b.pace.z - bend * across.z > -LOOKS_SLIP
+        || box.gap2(other).sqrt() - b.any - bend > 0.0
+}
+
+/// How far a triangle moves at most during the time of the frame, within the box of the other one that it is close to
+fn MotionFrame.passes(f: MotionFrame, here: MotionFacet, other: Bounds, stride: f64) -> f64 {
+    let own = here.box.bounds.grown(stride)
+    let place = Bounds { low: own.low.high(other.low), high: own.high.low(other.high) }
+    // it comes from farther away than that
+    if place.low.x > place.high.x || place.low.y > place.high.y || place.low.z > place.high.z { place = here.box.bounds }
+    let speed: f64 = 0.0
+    for c in place.corners() { speed = speed.max(f.speed(c)) }
+    2.0 * (speed * f.half + here.bend)
+}

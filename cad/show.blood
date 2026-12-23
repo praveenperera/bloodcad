@@ -120,3 +120,6 @@ impl<T: std.Show> std.Show for Found<T> {
         }
     }
 }
+impl std.Show for MotionLooks {
+    fn show(l: MotionLooks, mut s: str) { s.push("MotionLooks(${l.values.len()} values: ${first_few(l.values)}, stride ${l.stride})") }
+}

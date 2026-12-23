@@ -1,0 +1,76 @@
+namespace check
+
+fn slab(x: (f64, f64), y: (f64, f64), z: (f64, f64)) -> Vec<Point> { shifted(block(x.1 - x.0, y.1 - y.0, z.1 - z.0), x.0, y.0, z.0) }
+fn spun(points: [Point], degrees: f64) -> Vec<Point> {
+    let (sin, cos) = std.f64.sin_cos(degrees * std.f64.PI / 180.0)
+    [Point { x: p.x * cos - p.y * sin, y: p.x * sin + p.y * cos, z: p.z } for p in points]
+}
+
+// the bodies of a part leave a gap between them, as a clean file has no faces that cross
+/// An arm that turns around z above a floor, with a fin of 0.1 mm that goes down to `low`
+fn arm(low: f64) -> Vec<Point> { both(slab((-5.0, 50.0), (-5.0, 5.0), (5.0, 10.0)), slab((42.0, 48.0), (-0.05, 0.05), (low, 4.9))) }
+/// A floor with a nose of 0.1 mm at an angle, which is 1 mm high
+fn floor_with_nose(degrees: f64) -> Vec<Point> { both(slab((-100.0, 100.0), (-100.0, 100.0), (-5.0, 0.0)), spun(slab((44.0, 46.0), (-0.05, 0.05), (0.1, 1.0)), degrees)) }
+
+test "a turn finds a thin nose anywhere on its way" {
+    // the fin and the nose share a place for a quarter of a degree, and one step was 4.5 degrees
+    for at in [3.3f64, 47.1, 91.7, 178.0, 179.9] {
+        for low in [0.0f64, 0.4] {
+            let parts = [("arm", arm(low)), ("floor", floor_with_nose(at))]
+            expect_right(parts, "stopped arm turn 180 around z 0 0 after ${at - 0.2} to ${at - 0.1}")
+            assert wrongs(parts, "free arm turn 180 around z 0 0")[0].contains("arm runs into floor after")
+            // the other way around, and far beyond it
+            expect_right(parts, "stopped arm turn -360 around z 0 0 after ${360.0 - at - 0.2} to ${360.0 - at - 0.1}\nfree arm turn ${at - 0.2} around z 0 0")
+        }
+    }
+    expect_wrong([("arm", arm(1.05)), ("floor", floor_with_nose(91.7))], [
+        ("stopped arm turn 180 around z 0 0", "arm turn 180: nothing stops it"),
+        ("stopped arm turn 720 around z 0 0", "arm turn 720: nothing stops it"),
+    ])
+}
+
+test "a turn tells how close it comes to a thin nose" {
+    let parts = [("arm", arm(1.05)), ("floor", floor_with_nose(91.7))]
+    expect_right(parts, "free arm turn 180 around z 0 0 min 0.04")
+    assert wrongs(parts, "free arm turn 180 around z 0 0 min 0.1")[0].contains("arm and floor are 0.0")
+}
+
+test "a shallow failure of the smallest gap counts" {
+    let parts = [("arm", arm(1.099)), ("floor", floor_with_nose(91.7))]
+    assert wrongs(parts, "free arm turn 180 around z 0 0 min 0.1")[0].contains("arm and floor are 0.099 mm apart after 91.")
+    expect_right(parts, "free arm turn 180 around z 0 0 min 0.0985")
+}
+
+test "a part that begins slowly and gets faster is not lost" {
+    // the slide takes back what the turn does at first, so the sled stands almost still and then leaves
+    let sled = slab((9999.95, 10000.05), (-0.05, 0.05), (0.0, 1.0))
+    let bed = both(slab((9999.0, 10001.0), (-1.0, 1.0), (-5.0, 0.0)), slab((9999.5, 9999.7), (-0.2, 0.2), (0.1, 0.9)))
+    let way = "sled turn 180 around z 0 0 slide 0 -31415.92653589793 0"
+    expect_right([("sled", sled.clone()), ("bed", bed.clone())], "stopped $way after 0.4 to 0.5")
+    assert wrongs([("sled", sled), ("bed", bed)], "free $way")[0].contains("sled runs into bed after 0.4")
+}
+
+test "a slide finds a thin nose anywhere on its way" {
+    let sled = both(slab((0.0, 20.0), (-5.0, 5.0), (4.0, 8.0)), slab((19.9, 20.0), (-5.0, 5.0), (0.0, 3.9)))
+    for at in [21.03f64, 97.41, 219.0, 319.9] {
+        let bed = both(slab((-10.0, 400.0), (-20.0, 20.0), (-5.0, 0.0)), slab((at, at + 0.1), (0.0, 10.0), (0.1, 3.0)))
+        let parts = [("sled", sled.clone()), ("bed", bed)]
+        expect_right(parts, "stopped sled slide 300 0 0 after ${at - 20.0} within 0.05\nfree sled slide ${at - 20.0} 0 0")
+        assert wrongs(parts, "free sled slide 300 0 0")[0].contains("sled runs into bed after")
+        // both move, and meet in the middle
+        expect_right(parts, "free sled slide ${(at - 20.0) / 2.0} 0 0, bed slide ${(20.0 - at) / 2.0} 0 0")
+        assert wrongs(parts, "free sled slide 200 0 0, bed slide -200 0 0")[0].contains("sled runs into bed after")
+        // it goes over the nose
+        expect_right(parts, "free sled slide 300 0 0 when sled slide 0 0 3.2")
+    }
+}
+
+test "a line that takes too long looks at fewer places and says so" {
+    let pace = Pace.new()
+    pace.passed = STRIDE
+    pace.add(MOST_WORK)
+    assert pace.stride == STRIDE && pace.note() == ""
+    pace.add(1)
+    pace.passed = 0.17
+    assert pace.stride == 2.0 * STRIDE && pace.note().contains("a contact that is shorter than 0.17 mm of movement can be there unseen")
+}
