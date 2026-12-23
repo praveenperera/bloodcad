@@ -135,6 +135,9 @@ fn refusal_json(id: str, all: [Error]) -> str {
     "${std.json.encode_pretty(RefusedFile { format: REPORT.clone(), version: 1, model: id.clone(), result: "refused", problems })}\n"
 }
 
+/// Whether it tells how parts move, which is worth reading also when all is right
+fn Check.is_about_motion(c: Check) -> bool { c.kind == .Movement || c.kind == .Rest }
+
 /// The line of a check for a person: what, which parts, and the measured value beside its limit
 fn Check.line(c: Check) -> str {
     let mark = match c.outcome { .Passed => "ok  ", .Warned => "WARN", .Failed => "FAIL" }
@@ -143,7 +146,7 @@ fn Check.line(c: Check) -> str {
     let limit = if c.at_least is .Some(low) {
         if c.at_most is .Some(high) { if low == high { " (must be ${plain(low)})" } else { " (must be ${plain(low)} to ${plain(high)})" } } else { " (must be at least ${plain(low)})" }
     } else if c.at_most is .Some(high) { " (must be at most ${plain(high)})" } else { "" }
-    "  $mark ${c.kind.name()} ${std.text.join(c.parts, ", ")}:$measured$limit${if c.fit is .Some(fit) { ", ${fit.name()}" } else { "" }}${if c.outcome == .Passed { "" } else { " ${c.text}" }}\n"
+    "  $mark ${c.kind.name()} ${std.text.join(c.parts, ", ")}:$measured$limit${if c.fit is .Some(fit) { ", ${fit.name()}" } else { "" }}${if c.outcome == .Passed && !c.is_about_motion() { "" } else { " ${c.text}" }}\n"
 }
 
 /// The parts, the gaps, and what is wrong. `--json` has every check
@@ -152,7 +155,7 @@ fn Made.text(m: Made, id: str) -> str {
     for p in m.parts() { out.push("  part ${p.id}: ${plain(p.size.x)} x ${plain(p.size.y)} x ${plain(p.size.z)} mm, ${std.text.fmt_f64_fixed(p.volume, 1)} mm3, plate ${p.plate}${if p.relief is .Some(by) { ", first layer ${plain(by)} mm narrower on each side" } else { "" }}${wall_text(p.wall, p.relief.is_some())}\n") }
     for c in m.checks() {
         // a gap that somebody asked for is worth reading also when it is right
-        if c.outcome != .Passed || c.kind == .Clearance { out.push(c.line()) }
+        if c.outcome != .Passed || c.kind == .Clearance || c.is_about_motion() { out.push(c.line()) }
     }
     out.push("  ${tally(m.checks())}\n")
     out

@@ -1,0 +1,157 @@
+namespace cad
+
+/// A place where two parts share less than this across the way down holds nothing, in mm. Parts whose sides only touch
+/// share no more than rounding
+const DROP_LEDGE: f64 = 1e-3
+/// A part that is this much too deep in another one still rests on it, in mm
+const DROP_SUNK: f64 = 1e-3
+/// Faces this close to upright hold nothing, as a share of their size
+const DROP_UPRIGHT: f64 = 1e-6
+
+/// How far a part falls until it meets another one, and where they meet then
+@derive(Copy) struct Landing { fall: f64, place: V3 }
+
+/// Turns everything so that `up` points along z
+fn drop_frame(up: Direction) -> Affine {
+    let w = up.vector()
+    let side = if w.x.abs() < 0.6 { X_AXIS.vector() } else { Y_AXIS.vector() }
+    let u = side.cross(w).unit()
+    let v = w.cross(u)
+    Affine { x: v3(u.x, v.x, w.x), y: v3(u.y, v.y, w.y), z: v3(u.z, v.z, w.z), origin: ORIGIN }
+}
+
+/// A part in the place that it has, with the way up along z
+///
+/// `lower` has a box for each node of the tree around its faces that look down, and `upper` around those that look up
+struct Hanging { solid: Solid, tree: BoxTree, faces: Vec<[V3; 3]>, lower: Vec<Bounds>, upper: Vec<Bounds> }
+
+fn Hanging.new(solid: Solid) -> Hanging {
+    let nowhere = Bounds { low: v3(std.f64.INFINITY, std.f64.INFINITY, std.f64.INFINITY), high: v3(-std.f64.INFINITY, -std.f64.INFINITY, -std.f64.INFINITY) }
+    let tree = solid.tree(0.0)
+    let count = tree.nodes.len()
+    let h = Hanging { solid: solid.clone(), tree, faces: [solid.triangle(t) for t in 0..solid.triangle_count()], lower: Vec.filled(count, nowhere), upper: Vec.filled(count, nowhere) }
+    h.put(Affine.identity())
+    h
+}
+
+/// Moves the part to a place
+fn Hanging.put(mut h: Hanging, place: Affine) {
+    let nowhere = Bounds { low: v3(std.f64.INFINITY, std.f64.INFINITY, std.f64.INFINITY), high: v3(-std.f64.INFINITY, -std.f64.INFINITY, -std.f64.INFINITY) }
+    for t in 0..h.faces.len() {
+        let p = h.solid.triangle(t)
+        h.faces[t] = [place.point(p[0]), place.point(p[1]), place.point(p[2])]
+    }
+    // the children of a node come after it
+    for k in 0..h.tree.nodes.len() {
+        let i = h.tree.nodes.len() - 1 - k
+        match h.tree.nodes[i].kind {
+            .Branch { right } => {
+                h.lower[i] = h.lower[i + 1].join(h.lower[right])
+                h.upper[i] = h.upper[i + 1].join(h.upper[right])
+            }
+            .Leaf { first, count } => {
+                let (down, up) = (nowhere, nowhere)
+                for t in h.tree.order[first..(first + count)] {
+                    let p = h.faces[t]
+                    let z = p[1].minus(p[0]).cross(p[2].minus(p[0])).z
+                    if z < 0.0 { down = down.join(Bounds.of(p)) }
+                    if z > 0.0 { up = up.join(Bounds.of(p)) }
+                }
+                h.lower[i] = down
+                h.upper[i] = up
+            }
+        }
+    }
+}
+
+/// How far `a` falls straight down until it rests on `b`, if it ever does and that is less than `limit`
+///
+/// This is the smallest distance along the upright lines through both, from a face of `a` that looks down to one of `b` that
+/// looks up. Faces above each other in another order hold nothing, so sides that touch do not count as a rest
+fn Hanging.landing(a: Hanging, b: Hanging, limit: f64) -> Option<Landing> {
+    let best = limit
+    let found: Option<Landing> = .None
+    let open: Vec<(u64, u64)> = [(0, 0)]
+    while open.try_pop() is .Some(pair) {
+        let (i, j) = pair
+        if !falls_onto(a.lower[i], b.upper[j], best) { continue }
+        match (a.tree.nodes[i].kind, b.tree.nodes[j].kind) {
+            (.Leaf { first, count }, .Leaf { first: second, count: more }) => {
+                for s in b.tree.order[second..(second + more)] {
+                    let q = b.faces[s]
+                    let box = Bounds.of(q)
+                    if !falls_onto(a.lower[i], box, best) { continue }
+                    for t in a.tree.order[first..(first + count)] {
+                        let p = a.faces[t]
+                        if !falls_onto(Bounds.of(p), box, best) { continue }
+                        if facet_landing(p, q) is .Some(l) { if l.fall < best {
+                            best = l.fall
+                            found = .Some(l)
+                        } }
+                    }
+                }
+            }
+            (.Branch { right }, .Leaf { .. }) => a.lower_first(i + 1, right, j, mut open)
+            (.Leaf { .. }, .Branch { right }) => b.higher_first(i, j + 1, right, mut open)
+            (.Branch { right }, .Branch { right: far }) =>
+                if a.lower[i].size().len() >= b.upper[j].size().len() { a.lower_first(i + 1, right, j, mut open) } else { b.higher_first(i, j + 1, far, mut open) }
+        }
+        if best == 0.0 { break }
+    }
+    found
+}
+
+/// Splits a node of the part that falls. The half that is nearer to the ground comes last, and so has its turn first
+fn Hanging.lower_first(a: Hanging, one: u64, two: u64, j: u64, mut open: Vec<(u64, u64)>) {
+    if a.lower[one].low.z <= a.lower[two].low.z { open.push((two, j)); open.push((one, j)) } else { open.push((one, j)); open.push((two, j)) }
+}
+fn Hanging.higher_first(b: Hanging, i: u64, one: u64, two: u64, mut open: Vec<(u64, u64)>) {
+    if b.upper[one].high.z >= b.upper[two].high.z { open.push((i, two)); open.push((i, one)) } else { open.push((i, one)); open.push((i, two)) }
+}
+
+/// Whether something in the first box can fall onto something in the second by less than `best`
+fn falls_onto(a: Bounds, b: Bounds, best: f64) -> bool {
+    a.low.x < b.high.x && b.low.x < a.high.x && a.low.y < b.high.y && b.low.y < a.high.y && a.high.z >= b.low.z - DROP_SUNK && a.low.z - b.high.z < best
+}
+
+/// How far one triangle falls until it meets another one below it
+fn facet_landing(p: [V3; 3], q: [V3; 3]) -> Option<Landing> {
+    let (m, n) = (p[1].minus(p[0]).cross(p[2].minus(p[0])), q[1].minus(q[0]).cross(q[2].minus(q[0])))
+    if m.z >= -DROP_UPRIGHT * m.len() || n.z <= DROP_UPRIGHT * n.len() { return .None }
+    // what both cover, seen from above. The lower one goes around to the left
+    let shape: Vec<V2> = [v2(p[0].x, p[0].y), v2(p[1].x, p[1].y), v2(p[2].x, p[2].y)]
+    for e in 0..3 {
+        let from = v2(q[e].x, q[e].y)
+        let along = v2(q[(e + 1) % 3].x, q[(e + 1) % 3].y).minus(from)
+        let cut: Vec<V2> = []
+        for k in 0..shape.len() {
+            let (here, next) = (shape[k], shape[(k + 1) % shape.len()])
+            let (one, two) = (along.cross(here.minus(from)), along.cross(next.minus(from)))
+            if one >= 0.0 { cut.push(here) }
+            if (one > 0.0 && two < 0.0) || (one < 0.0 && two > 0.0) { cut.push(here.plus(next.minus(here).times(one / (one - two)))) }
+        }
+        shape = cut
+        if shape.len() < 3 { return .None }
+    }
+    let (twice, long) = (0.0f64, 0.0f64)
+    for k in 0..shape.len() {
+        twice += shape[k].minus(shape[0]).cross(shape[(k + 1) % shape.len()].minus(shape[0]))
+        for i in 0..k { long = long.max(shape[k].minus(shape[i]).len()) }
+    }
+    if twice.abs() <= DROP_LEDGE * long { return .None }
+    let falls: Vec<f64> = []
+    for s in shape {
+        let high = p[0].z - (m.x * (s.x - p[0].x) + m.y * (s.y - p[0].y)) / m.z
+        let low = q[0].z - (n.x * (s.x - q[0].x) + n.y * (s.y - q[0].y)) / n.z
+        falls.push(high - low)
+    }
+    let (least, most) = (falls[0], falls[0])
+    for f in falls { least = least.min(f); most = most.max(f) }
+    if most < -DROP_SUNK { return .None }
+    // the middle of the corners that meet first
+    let (sum, count) = (v2(0.0, 0.0), 0.0f64)
+    for k in 0..shape.len() { if falls[k] <= least + 1e-6 { sum = sum.plus(shape[k]); count += 1.0 } }
+    let at = sum.times(1.0 / count)
+    let z = q[0].z - (n.x * (at.x - q[0].x) + n.y * (at.y - q[0].y)) / n.z
+    .Some(Landing { fall: least.max(0.0), place: v3(at.x, at.y, z) })
+}

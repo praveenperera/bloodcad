@@ -1,0 +1,267 @@
+namespace kit
+
+fn walls(x: (f64, f64), y: (f64, f64), z: (f64, f64)) -> cad.Solid fails { cad.ShapeError } { cad.box(x.1 - x.0, y.1 - y.0, z.1 - z.0, .Corner(cad.v3(x.0, y.0, z.0)))? }
+fn stub(radius: f64, height: f64, at: cad.V3) -> cad.Solid fails { cad.ShapeError } { cad.cylinder(radius, height, .{ at, tolerance: cad.Tolerance.new(0.1, 20.0)? })? }
+
+/// Where the slider of a crank of 15 mm with a rod of 50 mm is
+fn slider_at(degrees: f64) -> cad.Affine {
+    let (sin, cos) = cad.sin_cos_degrees(degrees)
+    cad.Affine.shift(cad.v3(15.0 * cos + (2500.0 - 225.0 * sin * sin).sqrt() - 65.0, 0.0, 0.0))
+}
+fn rod_at(degrees: f64) -> cad.Affine {
+    let (sin, cos) = cad.sin_cos_degrees(degrees)
+    let lean = std.f64.asin(15.0 * sin / 50.0) * 180.0 / std.f64.PI
+    cad.Affine.turn(-lean, cad.Axis { through: cad.v3(15.0, 0.0, 0.0) }).then(cad.Affine.shift(cad.v3(15.0 * cos - 15.0, 15.0 * sin, 0.0)))
+}
+
+/// A crank that pushes a slider between two rails, all modeled 0.4 mm above each other. The post and the rails end at
+/// `top`, and the rod starts at `low`
+fn crank_slider(top: f64, low: f64) -> Design fails { Error, cad.ShapeError } {
+    let base = cad.union(walls((-30.0, 110.0), (-25.0, 25.0), (0.0, 5.0))?, stub(4.0, top, cad.ORIGIN)?)?
+    for y in [-14.3f64, 8.3] { base = cad.union(base, walls((24.0, 90.0), (y, y + 6.0), (4.0, top))?)? }
+    let crank = cad.union(stub(20.0, 6.0, cad.v3(0.0, 0.0, 5.4))?, stub(3.0, 9.2, cad.v3(15.0, 0.0, 8.0))?)?
+    crank = cad.cut(crank, stub(4.3, 10.0, cad.v3(0.0, 0.0, 4.0))?)?
+    let rod = walls((9.0, 71.0), (-6.0, 6.0), (low, low + 5.0))?
+    for x in [15.0f64, 65.0] { rod = cad.cut(rod, stub(3.3, 10.0, cad.v3(x, 0.0, 10.0))?)? }
+    let slider = cad.union(walls((53.0, 77.0), (-8.0, 8.0), (5.4, 11.4))?, stub(3.0, 9.2, cad.v3(65.0, 0.0, 8.0))?)?
+    let design = Design.new(Printer.unmeasured())
+    let base = design.part("base", base)?
+    let crank = design.part("crank", crank)?
+    let rod = design.part("rod", rod)?
+    let slider = design.part("slider", slider)?
+    let turning = design.movement("turning", .Degrees(0.0, 360.0))?
+    turning.holds(base)?
+    turning.moves(crank, [.Turn { around: cad.Axis {}, ratio: 1.0 }])?
+    turning.follows(rod, { degrees => rod_at(degrees) })?
+    turning.follows(slider, { degrees => slider_at(degrees) })?
+    design.moves(turning)?
+    design
+}
+
+fn of_kind(checks: [Check], kind: CheckKind) -> Vec<Check> { [c.clone() for c in checks if c.kind == kind] }
+
+test "a crank that jams as soon as gravity closes its gaps keeps its files from being written" {
+    provide { std.tasks.PoolTasks } {
+        let checks = checks_of(crank_slider(11.4, 11.8)?)?
+        let moving = of_kind(checks, .Movement)
+        // as modeled, all is clear
+        assert moving.len() == 1 && moving[0].outcome == .Passed && (moving[0].measured ?? 0.0) > 0.2
+        let resting = of_kind(checks, .Rest)
+        assert resting.len() == 1 && resting[0].outcome == .Failed && resting[0].measured == .Some(0.4)
+        assert std.text.join(resting[0].parts, " ") == "rod base"
+        assert resting[0].text.contains("rod sinks 0.8 mm onto crank") && resting[0].text.contains("degrees of `turning`") && resting[0].text.contains(", 11.4)")
+        let line = resting[0].line()
+        assert line.starts_with("  FAIL rest rod, base: 0.4 mm (must be at most 0.05) to climb at ")
+    }
+}
+
+test "the same crank with lower rails passes and says how far each part sinks" {
+    provide { std.tasks.PoolTasks } {
+        let checks = checks_of(crank_slider(10.6, 11.8)?)?
+        let resting = of_kind(checks, .Rest)
+        assert resting.len() == 1 && resting[0].outcome == .Passed && resting[0].measured == .Some(0.0)
+        assert resting[0].line().ends_with(" to climb in `turning`, as modeled: crank sinks 0.4 mm onto base, rod sinks 0.8 mm onto crank, slider sinks 0.4 mm onto base\n")
+    }
+}
+
+/// Two bars that cross over a floor, and a wall in the way of the upper one, `high` above the floor
+fn sweeper(high: f64, options: MovementOptions) -> (Design, Movement, Vec<PartName>) fails { Error, cad.ShapeError } {
+    let design = Design.new(Printer.unmeasured())
+    let floor = cad.union(walls((-40.0, 40.0), (-40.0, 40.0), (0.0, 4.0))?, stub(4.0, 20.0, cad.ORIGIN)?)?
+    let floor = design.part("floor", floor)?
+    let arm = cad.cut(walls((-6.0, 30.0), (-6.0, 6.0), (4.0, 10.0))?, stub(4.5, 10.0, cad.v3(0.0, 0.0, 2.0))?)?
+    let arm = design.part("arm", arm)?
+    let wall = design.part("wall", walls((-3.0, 3.0), (20.0, 35.0), (4.0, high))?)?
+    let sweep = design.movement("sweep", .Degrees(0.0, 180.0), options)?
+    sweep.moves(arm, [.Turn { around: cad.Axis {}, ratio: 1.0 }])?
+    (design, sweep, [floor, arm, wall])
+}
+
+test "parts that meet are named with the time, the place and how deep they go" {
+    provide { std.tasks.PoolTasks } {
+        // the arm lies on the floor, which the model has to say. Then it runs into the wall
+        let (design, sweep, parts) = sweeper(8.0, .{})?
+        sweep.holds(parts[0])?
+        sweep.holds(parts[2])?
+        let silent = design.clone()
+        silent.moves(sweep)?
+        let two = of_kind(checks_of(silent)?, .Movement)
+        assert two.len() == 2 && two[0].parts[0] == "floor" && two[0].text.contains("They meet before anything moves") && two[0].measured.is_none()
+        sweep.touches(parts[0], parts[1])?
+        design.moves(sweep)?
+        let one = of_kind(checks_of(design)?, .Movement)
+        assert one.len() == 1 && one[0].outcome == .Failed && std.text.join(one[0].parts, " ") == "arm wall"
+        // the left side of the arm, 6 mm from the axis, reaches the corner of the wall at (3, 20)
+        assert one[0].text.contains("They first meet at 64.2 degrees of `sweep`")
+        // over the wall, it is 6 mm wide and 4 mm high in it
+        assert (one[0].measured ?? 0.0) > 3.5 && (one[0].measured ?? 9.0) < 4.5
+        assert one[0].text.contains(" of 25 positions from there to 112.5 degrees")
+    }
+}
+
+/// A block that slides past a post, 0.3 mm away from it
+fn passer(gap: f64, without_rest: bool) -> Design fails { Error, cad.ShapeError } {
+    let design = Design.new(Printer.unmeasured())
+    let post = design.part("post", walls((0.0, 5.0), (0.0, 5.0), (0.0, 20.0))?)?
+    let block = design.part("block", walls((-20.0, -10.0), (5.3, 15.0), (0.0, 10.0))?)?
+    let pass = design.movement("pass", .Millimeters(0.0, 40.0), .{ gap })?
+    pass.moves(block, [.Slide { along: cad.X_AXIS, ratio: 1.0 }])?
+    pass.holds(post)?
+    if without_rest { pass.skips_rest("a hand moves the block") }
+    design.moves(pass)?
+    design
+}
+
+test "a movement can ask for a gap, and a part with nothing under it falls" {
+    provide { std.tasks.PoolTasks } {
+        let loose = checks_of(passer(0.25, false)?)?
+        let gap = of_kind(loose, .Movement)[0].clone()
+        assert gap.outcome == .Passed && gap.measured == .Some(0.3) && gap.at_least == .Some(0.25)
+        let falls = of_kind(loose, .Rest)[0].clone()
+        assert falls.outcome == .Failed && falls.parts[0] == "block" && falls.text.contains("falls off, as nothing is under it at 0.0 mm of `pass`")
+        let tight = checks_of(passer(0.35, true)?)?
+        assert of_kind(tight, .Movement)[0].outcome == .Failed
+        let skipped = of_kind(tight, .Rest)[0].clone()
+        assert skipped.outcome == .Warned && skipped.text.ends_with("The model leaves it out: a hand moves the block")
+    }
+}
+
+/// The axis of the hinges
+const HINGE: cad.Axis = cad.Axis { through: cad.V3 { x: 0.0, y: 0.0, z: 6.0 }, direction: cad.Y_AXIS }
+fn bar(radius: f64, y: (f64, f64)) -> cad.Solid fails { cad.ShapeError } {
+    cad.cylinder(radius, y.1 - y.0, .{ at: cad.v3(0.0, y.0, 6.0), axis: cad.Y_AXIS, tolerance: cad.Tolerance.new(0.05, 15.0)? })?
+}
+/// A leaf to one side of the axis, with barrels from the first to the second number of each pair
+fn leaf(side: f64, barrels: [(f64, f64)]) -> cad.Solid fails { cad.ShapeError } {
+    let out = walls(if side < 0.0 { (-30.0, -6.5) } else { (6.5, 30.0) }, (-15.0, 15.0), (0.0, 4.0))?
+    for y in barrels { out = cad.union(cad.union(out, walls(if side < 0.0 { (-10.0, 0.0) } else { (0.0, 10.0) }, y, (0.0, 4.0))?)?, bar(6.0, y)?)? }
+    out
+}
+
+test "a hinge with a loose pin works lying and standing" {
+    provide { std.tasks.PoolTasks } {
+        let design = Design.new(Printer.unmeasured())
+        let left = design.part("left", cad.cut(leaf(-1.0, [(-15.0, -5.2), (5.2, 15.0)])?, bar(2.7, (-20.0, 20.0))?)?)?
+        let right = design.part("right", cad.cut(leaf(1.0, [(-4.9, 4.9)])?, bar(2.7, (-20.0, 20.0))?)?)?
+        let _ = design.part("pin", cad.union(bar(2.5, (-15.0, 16.0))?, bar(4.5, (15.2, 17.2))?)?, .{ print: cad.Affine.turn_x(-90.0) })?
+        let folding = design.movement("folding", .Degrees(0.0, -180.0))?
+        folding.holds(left)?
+        folding.moves(right, [.Turn { around: HINGE, ratio: 1.0 }])?
+        folding.stands("lying", cad.Z_AXIS)
+        folding.stands("standing", cad.Y_AXIS)
+        design.moves(folding)?
+        let checks = checks_of(design)?
+        assert of_kind(checks, .Movement).all({ c => c.outcome == .Passed })
+        let resting = of_kind(checks, .Rest)
+        assert resting.len() == 2 && resting.all({ c => c.outcome == .Passed })
+        assert resting[0].text.contains("lying: ") && resting[0].text.contains("pin sinks 0.2") && resting[0].text.contains("right sinks 0.4")
+        // on its end, the pin hangs on its head and the leaf on the barrel below it
+        assert resting[1].text.contains("standing: ") && resting[1].text.contains("pin sinks 0.2 mm onto left") && resting[1].text.contains("right sinks 0.3 mm onto left")
+    }
+}
+
+/// A hinge that prints in one piece. A pin of the left leaf has a gap of 0.3 mm in the right one all around
+fn printed_hinge(stop: bool) -> (Design, PartName) fails { Error, cad.ShapeError } {
+    let left = cad.union(leaf(-1.0, [(-15.0, -5.2), (5.2, 15.0)])?, bar(2.5, (-6.0, 6.0))?)?
+    let right = cad.cut(leaf(1.0, [(-4.9, 4.9)])?, bar(2.8, (-20.0, 20.0))?)?
+    // a peg of the right leaf that hits the left one before they lie on each other
+    if stop { right = cad.union(right, walls((18.0, 20.0), (-1.0, 1.0), (3.0, 13.0))?)? }
+    let design = Design.new(Printer.unmeasured())
+    let hinge = design.part("hinge", cad.union(left, right)?, .{ bodies: 2 })?
+    (design, hinge)
+}
+
+test "the bodies of a part that prints in one piece move against each other" {
+    provide { std.tasks.PoolTasks } {
+        for stop in [false, true] {
+            let (design, hinge) = printed_hinge(stop)?
+            let folding = design.movement("folding", .Degrees(0.0, -180.0))?
+            folding.holds(hinge.body_at(cad.v3(-20.0, 0.0, 2.0)))?
+            folding.moves(hinge.body_at(cad.v3(20.0, 0.0, 2.0)), [.Turn { around: HINGE, ratio: 1.0 }])?
+            design.moves(folding)?
+            let checks = checks_of(design)?
+            let moving = of_kind(checks, .Movement)[0].clone()
+            assert moving.parts.len() == 2 && moving.parts.all({ p => p.starts_with("hinge body ") }) && moving.parts[0] != moving.parts[1]
+            if stop {
+                // the far side of the peg is 20 mm from the axis, and its tip 7 mm above it
+                assert moving.outcome == .Failed && moving.text.contains("They first meet at -164.7 degrees")
+                continue
+            }
+            assert moving.outcome == .Passed && ((moving.measured ?? 0.0) - 0.3).abs() < 0.03
+            let rest = of_kind(checks, .Rest)[0].clone()
+            assert rest.outcome == .Passed && rest.parts.len() == 1 && rest.text.contains(" sinks 0.3")
+        }
+    }
+}
+
+test "a movement that says too little or the wrong things is refused" {
+    let (design, sweep, parts) = sweeper(8.0, .{})?
+    assert not_moving(design, sweep).contains("with `holds`")
+    assert not_moving(design, design.movement("empty", .Degrees(0.0, 1.0))?) == "empty: no part moves in it"
+    let other = sweep.clone()
+    assert refusal_of(try other.moves(parts[1], [])).contains("arm moves in two ways")
+    assert refusal_of(try other.holds(PartName { id: "leg" })).contains("no part \"leg\" yet")
+    assert refusal_of(try other.follows(parts[2], { v => cad.Affine.scale(1.0 + v, 1.0, 1.0) })).contains("the path of wall jumps, stretches it")
+    let nowhere = sweep.clone()
+    nowhere.holds(parts[0].body_at(cad.v3(0.0, 0.0, 90.0)))?
+    assert not_moving(design, nowhere).contains("0 bodies of floor have the point (0, 0, 90)")
+    assert refusal_of(try design.clearance(parts[0].body_at(cad.ORIGIN), parts[1], .Snug)).contains("between whole parts")
+    sweep.holds(parts[0])?
+    design.moves(sweep)?
+    assert not_moving(design, sweep).contains("two movements")
+}
+fn refusal_of(r: Result<(), Error>) -> str { if r is .Err(e) { "${e.subject}: ${e.reason}" } else { "" } }
+fn not_moving(d: Design, m: Movement) -> str {
+    let mine = d.clone()
+    refusal_of(try mine.moves(m))
+}
+
+test "pressed and glued parts sink as one" {
+    provide { std.tasks.PoolTasks } {
+        for pressed in [true, false] {
+            // a knob sits on a shaft that turns in a block, 0.5 mm over the ground of its hole
+            let design = Design.new(Printer.unmeasured())
+            let block = design.part("block", cad.cut(walls((-10.0, 10.0), (-10.0, 10.0), (0.0, 20.0))?, stub(3.3, 20.0, cad.v3(0.0, 0.0, 4.0))?)?)?
+            let shaft = design.part("shaft", stub(3.0, 30.0, cad.v3(0.0, 0.0, 4.5))?)?
+            let fit = if pressed { 0.05 } else { -0.05 }
+            let knob = design.part("knob", cad.cut(stub(8.0, 10.0, cad.v3(0.0, 0.0, 25.0))?, walls((-3.0 + fit, 3.0 - fit), (-3.0 + fit, 3.0 - fit), (20.0, 40.0))?)?)?
+            if pressed { design.clearance(shaft, knob, .Gap(-0.05), .{ within: 0.2 })? }
+            let turning = design.movement("turning", .Degrees(0.0, 90.0))?
+            for p in [shaft.clone(), knob.clone()] { turning.moves(p, [.Turn { around: cad.Axis {}, ratio: 1.0 }])? }
+            turning.holds(block)?
+            if !pressed { turning.joins([shaft, knob])? }
+            design.moves(turning)?
+            let checks = checks_of(design)?
+            assert of_kind(checks, .Movement)[0].outcome == .Passed
+            let rest = of_kind(checks, .Rest)[0].clone()
+            assert rest.outcome == .Passed && rest.text.contains("shaft sinks 0.5 mm onto block") && rest.text.contains("knob sinks 0.5 mm onto block")
+        }
+    }
+}
+
+test "a ball in a socket is held by its ring in every way up" {
+    provide { std.tasks.PoolTasks } {
+        // a cup that holds the lower half of a ball, and a ring over it that is wider at its foot
+        let middle = cad.v3(0.0, 0.0, 14.0)
+        let coarse = cad.Tolerance.new(0.02, 10.0)?
+        let cup = cad.cut(cad.cylinder(9.0, 14.0)?, cad.sphere(5.25, .{ at: middle, tolerance: coarse })?)?
+        let ring = cad.cut(cad.cylinder(9.0, 3.4, .{ at: middle })?, cad.sphere(5.25, .{ at: middle, tolerance: coarse })?)?
+        let ball = cad.union(cad.sphere(5.0, .{ at: middle, tolerance: coarse })?, cad.cylinder(2.0, 20.0, .{ at: middle })?)?
+        let design = Design.new(Printer.unmeasured())
+        let cup = design.part("cup", cup)?
+        let ring = design.part("ring", ring)?
+        let ball = design.part("ball", ball)?
+        let tilt = design.movement("tilt", .Degrees(-20.0, 20.0))?
+        tilt.moves(ball, [.Turn { around: cad.Axis { through: middle, direction: cad.X_AXIS }, ratio: 1.0 }])?
+        tilt.holds(cup)?
+        tilt.joins([cup, ring])?
+        tilt.stands("on a table", cad.Z_AXIS)
+        tilt.stands("under a ceiling", cad.Z_AXIS.reversed())
+        design.moves(tilt)?
+        let checks = checks_of(design)?
+        assert of_kind(checks, .Movement)[0].outcome == .Passed
+        let resting = of_kind(checks, .Rest)
+        assert resting.len() == 2 && resting[0].outcome == .Passed && resting[0].text.contains("on a table: ball sinks 0.")
+        assert resting[1].outcome == .Passed && resting[1].text.contains("onto ring")
+    }
+}

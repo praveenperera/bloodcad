@@ -37,7 +37,12 @@ pub struct PartOptions {
 /// The name of a part, to say how it fits with others
 ///
 /// It is no more than the name, so a design takes it for its own part of that name
-pub struct PartName { priv id: str }
+pub struct PartName { priv id: str, priv body: Option<cad.V3> = .None }
+
+/// One body of a part that prints in place, such as a leaf of a hinge, for a `Movement`
+///
+/// `inside` is a point in that body, where the part goes in the finished object
+pub fn PartName.body_at(p: PartName, inside: cad.V3) -> PartName { PartName { id: p.id.clone(), body: .Some(inside) } }
 
 /// A part, already turned the way it prints
 struct Piece {
@@ -81,10 +86,10 @@ fn Clearance.is_pressed(c: Clearance) -> bool { c.gap <= 0.0 || c.fit == .Press 
 ///
 /// Files list the parts by plate, and then in the order of the calls to `part`. Keep that order when sizes
 /// change, and put a part that a switch turns off after all others, or on a `plate` behind them
-pub struct Design { priv printer: Printer, priv pieces: Vec<Piece>, priv clearances: Vec<Clearance>, priv extra: Vec<Check> }
+pub struct Design { priv printer: Printer, priv pieces: Vec<Piece>, priv clearances: Vec<Clearance>, priv movements: Vec<Movement>, priv extra: Vec<Check> }
 
 /// A design without parts, for the printer that `Builder.build` gets
-pub fn Design.new(printer: Printer) -> Design { Design { printer: printer.clone(), pieces: [], clearances: [], extra: [] } }
+pub fn Design.new(printer: Printer) -> Design { Design { printer: printer.clone(), pieces: [], clearances: [], movements: [], extra: [] } }
 
 /// Adds a part
 ///
@@ -139,6 +144,7 @@ fails { Error } {
     let gap = d.printer.gap(fit)
     let names = "${first.id}, ${second.id}"
     if first.id == second.id || !d.has(first.id) || !d.has(second.id) { fail problem(.BadModel, names, "a clearance is between two different parts of one design") }
+    if first.body.is_some() || second.body.is_some() { fail problem(.BadModel, names, "a clearance is between whole parts, not between bodies of them. A movement can ask for a gap between bodies") }
     if !(gap.abs() <= cad.REACH && options.within >= 0.0 && options.pull.in_reach()) { fail problem(.BadModel, names, "its clearance has a number that is out of reach") }
     let allowance = if options.hole { d.printer.hole(0.0) / 2.0 } else { 0.0 }
     let c = Clearance { first: first.id.clone(), second: second.id.clone(), gap: gap + allowance, within: options.within, pull: options.pull, fit, allowance }

@@ -377,6 +377,68 @@ than the number says. It says nothing about the force that you need, or whether 
 around the outline and around every hole. The fits are measured after that, and a place that is too narrow for it is
 refused. Leave it out if your slicer does the same. The pictures leave the step out, since it is too small to see.
 
+## Parts that move
+
+Parts can fit in the model and still jam in the hand, since gravity closes the gaps that you leave between them. Say how
+the parts move, and `check` and `export` look for that:
+
+```blood
+let turning = design.movement("turning", .Degrees(0.0, 360.0))?
+// the base lies on a table. All others lie loose on it and on each other
+turning.holds(base)?
+turning.moves(disc, [.Turn { around: cad.Axis {}, ratio: 1.0 }])?
+turning.follows(rod, { degrees => c.rod_at(degrees) })?
+turning.follows(slider, { degrees => cad.Affine.shift(cad.v3(c.reach(degrees) - c.reach(0.0), 0.0, 0.0)) })?
+design.moves(turning)?
+```
+
+Call `movement` after all parts are there. `.Degrees(from, to)` or `.Millimeters(from, to)` is what drives the movement,
+and it is 0 where the parts are modeled. Each `check` then tells two things:
+
+```
+  ok   movement disc, rod: 0.1899 mm at 302.8 degrees, around (9.4592, -15.4, 16.8). No parts come closer to each other in `turning`
+  FAIL rest rod, base: 0.4 mm (must be at most 0.05) to climb at 15.0 degrees of `turning`, as modeled, where base is in its way around (27.6777, 8.5864, 11.4). Gravity closes the gaps of the model: disc sinks 0.4 mm onto base, rod sinks 0.8 mm onto disc, slider sinks 0.4 mm onto base
+```
+
+- `movement` moves the parts as modeled. No two of them may meet, at any position on the way.
+- `rest` first lets every loose part sink straight down until it rests on another one, also through a chain of parts. In
+  the example, the disc and the rod each have 0.4 mm below them, so the rod ends 0.8 mm lower. From there, nothing may
+  lift a part by more than `climb`, 0.05 mm without another number.
+
+| Call | What it says |
+| --- | --- |
+| `moves(part, [...])` | The part turns or slides evenly, by `ratio` degrees or mm for each one of the drive |
+| `follows(part, { value => ... })` | Any other way. The function gives the `cad.Affine` that takes the part from where it is modeled to where it is at that value |
+| `holds(part)` | Something keeps the part in place, such as the table under a base, or screws. At least one part needs it |
+| `joins([a, b])` | Glue or screws make these parts one. A `.Press` fit from `clearance` does that by itself |
+| `touches(a, b)` | These two are modeled without a gap between them. Then only `rest` looks at them |
+| `stands("standing", cad.Y_AXIS)` | A way up in which the object is used, with the direction that points up. Give one for each. Without any, it stands as modeled |
+| `skips_rest("reason")` | Leaves out `rest`, and warns with the reason |
+
+Parts that you do not name stay where they are, and sink like the others. `design.movement(id, drive, options)` takes
+`.{ gap: 0.2 }` for a gap that all moving parts have to keep, and `.{ climb: 0.1 }`.
+
+A part that prints in one piece but has several bodies, such as a hinge, moves by its bodies. Name each one with a point
+inside of it, where the part goes in the finished object:
+
+```blood
+folding.holds(hinge.body_at(cad.v3(-20.0, 0.0, 2.0)))?
+folding.moves(hinge.body_at(cad.v3(20.0, 0.0, 2.0)), [.Turn { around: axis, ratio: 1.0 }])?
+```
+
+`export` also draws the object at the ends of each movement, or in the middle of a full turn, as
+`pictures/moves/turning-end.png`. `models/crank` is a whole program: a crank that pushes a slider.
+
+What `rest` does not know:
+
+- Parts only go straight down. They do not tilt, shift to a side or roll into a gap. A planetary gearbox on its edge has
+  such parts: each planet lies on the sun above the axis and on the ring below it, and rolls from one to the other. `rest`
+  then says that the planets climb, and fails, although the gears turn. Use `skips_rest` there, and try the real thing.
+- It finds the lowest place of a part at 73 positions of the drive. A dip that is passed between two of them is not seen.
+  Something that lifts a part is found anywhere, but between them only from twice `climb` on.
+- Round parts have facets, which can lift a part by about 0.01 mm, and more where it rests on a steep side, such as a ball
+  that hangs in a narrow ring. A finer `Tolerance` helps.
+
 ## Parts larger than the bed
 
 `design.split(id, solid, seams)` cuts a part by planes and adds the pieces as parts, with joints that line them up:
@@ -439,6 +501,8 @@ of dovetails look at the pieces before that.
 | `clearance` | A gap that you asked for, in mm. An overlap counts below zero | the gap ± `within` | fails |
 | `fill` | Material of a split part that none of its pieces and pins has, in mm³ | the gaps of its joints | fails |
 | `slide` | Material in the way of a dovetail while it slides in, in mm³ | 0 | fails |
+| `movement` | The smallest gap between parts of a [movement](#parts-that-move), in mm, to within 0.05. For parts that meet, how deep they go into each other | `gap`, or no contact | fails |
+| `rest` | How far a part has to climb in a movement after all have sunk onto each other, in mm | `climb`, 0.05 | fails |
 | `plate-gap` | Gap between the closest parts on a plate, in mm | at least 1 | **only warns**, but fails if they touch |
 | `hollows` | Sealed hollows in a part. The text gives the volume, size and place of the largest ones | 0 | **only warns** |
 | `overhang` | Area above the bed that faces down within 40 degrees of level, in mm². The text counts the places and describes the largest | 1 | **only warns**, but fails above `most_overhang` |
@@ -454,7 +518,7 @@ count from the origin of the part as it lies on the bed, before it moves to its 
   FAIL overlap base, lid: 19.2 mm3 (must be at most 0) of shared material in the finished object, inside 60 x 40 x 0.05 mm around (0, 0, 24.975)
 ```
 
-The text shows only clearances and checks that did not pass. `--json` shows all.
+The text shows only clearances, movements and checks that did not pass. `--json` shows all.
 
 ## Variants
 

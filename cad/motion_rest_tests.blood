@@ -1,0 +1,155 @@
+namespace cad
+
+fn rest_box(x: (f64, f64), y: (f64, f64), z: (f64, f64)) -> Solid fails { ShapeError } { box(x.1 - x.0, y.1 - y.0, z.1 - z.0, .Corner(v3(x.0, y.0, z.0)))? }
+fn rest_pin(radius: f64, height: f64, at: V3) -> Solid fails { ShapeError } { cylinder(radius, height, .{ at, tolerance: Tolerance.new(0.1, 20.0)? })? }
+/// What `at_rest` says about a part
+fn rest_of(all: [PartRest], name: str) -> PartRest {
+    for r in all { if r.name == name { return PartRest { name: r.name.clone(), onto: r.onto.clone(), over: r.over.clone(), ..r } } }
+    PartRest { name: "nobody", sinks: -1.0, onto: "", climbs: -1.0, value: 0.0, over: "", place: ORIGIN }
+}
+
+fn rest_refused(m: Motion, held: str, most: f64) -> str fails { ShapeError, MotionError } {
+    try { let _ = m.at_rest([held.clone()], Z_AXIS, most)?; "" } catch { MotionError.NoSuchPart { name } => name.clone(), MotionError.BadSize => "size", _ => ? }
+}
+
+/// Where the slider of a crank of 15 mm with a rod of 50 mm is
+fn rest_slider(degrees: f64) -> Affine {
+    let (sin, cos) = sin_cos_degrees(degrees)
+    Affine.shift(v3(15.0 * cos + (2500.0 - 225.0 * sin * sin).sqrt() - 65.0, 0.0, 0.0))
+}
+fn rest_rod(degrees: f64) -> Affine {
+    let (sin, cos) = sin_cos_degrees(degrees)
+    let lean = std.f64.asin(15.0 * sin / 50.0) * 180.0 / std.f64.PI
+    Affine.turn(-lean, Axis { through: v3(15.0, 0.0, 0.0) }).then(Affine.shift(v3(15.0 * cos - 15.0, 15.0 * sin, 0.0)))
+}
+/// A crank that pushes a slider between two rails, all modeled 0.4 mm above each other. The post and the rails end at `top`
+fn rest_crank_slider(top: f64) -> Motion fails { ShapeError, MotionError } {
+    let base = union(rest_box((-30.0, 110.0), (-25.0, 25.0), (0.0, 5.0))?, rest_pin(4.0, top, ORIGIN)?)?
+    for y in [-14.3f64, 8.3] { base = union(base, rest_box((24.0, 90.0), (y, y + 6.0), (4.0, top))?)? }
+    let crank = union(rest_pin(20.0, 6.0, v3(0.0, 0.0, 5.4))?, rest_pin(3.0, 9.2, v3(15.0, 0.0, 8.0))?)?
+    crank = cut(crank, rest_pin(4.3, 10.0, v3(0.0, 0.0, 4.0))?)?
+    let rod = rest_box((9.0, 71.0), (-6.0, 6.0), (11.8, 16.8))?
+    for x in [15.0f64, 65.0] { rod = cut(rod, rest_pin(3.3, 10.0, v3(x, 0.0, 10.0))?)? }
+    let slider = union(rest_box((53.0, 77.0), (-8.0, 8.0), (5.4, 11.4))?, rest_pin(3.0, 9.2, v3(65.0, 0.0, 8.0))?)?
+    // named from the top down, so that the order says nothing about what rests on what
+    Motion.new(0.0, 360.0)?
+        .with_path("rod", rod, PartPath.new(0.0, 360.0, rod.bounds(), { a => rest_rod(a) })?)?
+        .with_path("slider", slider, PartPath.new(0.0, 360.0, slider.bounds(), { a => rest_slider(a) })?)?
+        .with_part("crank", crank, [MOTION_SPIN])?
+        .with_part("base", base, [])?
+}
+
+test "a rod that sinks onto its crank hits rails that it clears in the model" {
+    let high = rest_crank_slider(11.4)?.at_rest(["base"])?
+    let rod = rest_of(high, "rod")
+    assert near(rod.sinks, 0.8, 1e-9) && near(rod.climbs, 0.4, 1e-9) && rod.over == "base"
+    // while the crank points to the side, the rod leans over a rail. Its end reaches x = 24 and y = 8.3 there
+    assert rod.value > 5.0 && rod.value < 355.0 && near(rod.place.z, 11.4, 1e-9) && rod.place.x >= 24.0 && rod.place.y.abs() >= 8.3
+    assert near(rest_of(high, "crank").sinks, 0.4, 1e-9) && near(rest_of(high, "slider").sinks, 0.4, 1e-9)
+    assert rest_of(high, "crank").onto == "base" && rest_of(high, "crank").climbs < 1e-9
+}
+
+test "with lower rails the same rod goes around" {
+    let low = rest_crank_slider(10.6)?.at_rest(["base"])?
+    assert near(rest_of(low, "rod").sinks, 0.8, 1e-9) && low.all({ r => r.climbs < 1e-9 })
+}
+
+test "a bump between two looked at positions is found" {
+    // a keel of 0.3 mm passes a rib of 0.3 mm, so they meet for 0.6 mm of the way. The positions are 1.39 mm apart
+    let ground = union(rest_box((-10.0, 120.0), (0.0, 10.0), (0.0, 5.0))?, rest_box((50.55, 50.85), (0.0, 10.0), (4.0, 5.2))?)?
+    let sled = union(rest_box((0.0, 10.0), (0.0, 10.0), (6.0, 8.0))?, rest_box((0.0, 0.3), (0.0, 10.0), (5.3, 7.0))?)?
+    let slide = Motion.new(0.0, 100.0)?.with_part("sled", sled, [.Slide { along: X_AXIS, ratio: 1.0 }])?.with_part("ground", ground, [])?
+    let found = rest_of(slide.at_rest(["ground"])?, "sled")
+    assert near(found.sinks, 0.3, 1e-9) && near(found.climbs, 0.2, 1e-9)
+    assert found.value > 50.25 - 1e-3 && found.value < 50.85 && near(found.place.x, 50.55, 0.1) && near(found.place.z, 5.2, 1e-9)
+    // a climb of 0.2 mm is fine for somebody who says so
+    let fine = rest_of(slide.at_rest(["ground"], Z_AXIS, 0.25)?, "sled")
+    assert near(fine.sinks, 0.3, 1e-9) && fine.climbs <= 0.25
+}
+
+test "parts sink through chains, inside each other and next to walls" {
+    let still: Vec<PartMove> = []
+    // a cage holds a block with 0.2 mm below and 0.3 mm above, and hangs 1 mm over the floor. The wall touches the cage
+    let cage = cut(rest_box((0.0, 20.0), (0.0, 20.0), (1.0, 21.0))?, rest_box((5.0, 15.0), (-1.0, 21.0), (5.0, 15.0))?)?
+    let block = rest_box((5.5, 14.5), (0.0, 20.0), (5.2, 14.7))?
+    let floor = rest_box((-20.0, 40.0), (-20.0, 40.0), (-5.0, 0.0))?
+    let wall = rest_box((20.0, 25.0), (0.0, 20.0), (0.0, 30.0))?
+    let all = Motion.new(0.0, 1.0)?.with_part("block", block, still)?.with_part("cage", cage, still)?
+        .with_part("floor", floor, still)?.with_part("wall", wall, still)?
+    let lying = all.at_rest(["floor", "wall"])?
+    assert near(rest_of(lying, "cage").sinks, 1.0, 1e-9) && rest_of(lying, "cage").onto == "floor"
+    assert near(rest_of(lying, "block").sinks, 1.2, 1e-9) && rest_of(lying, "block").onto == "cage"
+    // the other way up, the cage falls on nothing, and the block goes along with it
+    let falls = try { let _ = all.at_rest(["floor", "wall"], Z_AXIS.reversed())?; "" } catch { MotionError.Falls { name, .. } => name.clone(), _ => ? }
+    assert falls == "block"
+    // on its side, the cage rests on the wall that it touches already, and the block falls inside of it
+    let side = all.at_rest(["floor", "wall"], X_AXIS.reversed())?
+    assert near(rest_of(side, "cage").sinks, 0.0, 1e-9) && rest_of(side, "cage").onto == "wall"
+    assert near(rest_of(side, "block").sinks, 0.5, 1e-9)
+    // glued to the block, the cage hangs on it when only the block is held
+    let glued = all.clone().with_joined("cage", "block")?.at_rest(["block", "floor", "wall"])?
+    assert glued.is_empty()
+}
+
+test "a motion refuses what it cannot follow" {
+    let brick = rest_box((0.0, 10.0), (0.0, 10.0), (0.0, 10.0))?
+    let jump = (try PartPath.new(0.0, 10.0, brick.bounds(), { v => Affine.shift(v3(if v < 5.05 { 0.0 } else { 1.0 }, 0.0, 0.0)) })).err()
+    assert jump is .Some(.BadPath { value: at }) && near(at, 5.05, 0.01)
+    let stretched = (try PartPath.new(0.0, 10.0, brick.bounds(), { v => Affine.scale(1.0 + v, 1.0, 1.0) })).err()
+    assert stretched is .Some(.BadPath { .. })
+    let path = PartPath.new(0.0, 10.0, brick.bounds(), { v => Affine.shift(v3(v, 0.0, 0.0)) })?
+    assert (try Motion.new(0.0, 5.0)?.with_path("a", brick, path)).err() is .Some(.BadRange)
+    let two = Motion.new(0.0, 10.0)?.with_path("a", brick, path)?.with_part("b", brick.moved(Affine.shift(v3(0.0, 20.0, 0.0)))?, [])?
+    assert (try two.clone().with_joined("a", "b")).err() is .Some(.Torn { .. })
+    assert (try two.clone().with_joined("a", "c")).err() is .Some(.NoSuchPart { .. })
+    assert rest_refused(two, "c", 0.05)? == "c" && rest_refused(two, "a", 0.0)? == "size"
+}
+
+test "a path finds the same gaps as an even turn" {
+    let key = centered(20.0, 20.0, 4.0)?
+    let post = centered(2.0, 2.0, 4.0)?.moved(Affine.shift(v3(0.0, 15.5, 0.0)))?
+    let even = Motion.new(0.0, 200.0)?.with_part("key", key, [MOTION_SPIN])?.with_part("post", post, [])?
+    // the speed changes on the way, and the places do not
+    let path = PartPath.new(0.0, 200.0, key.bounds(), { v => Affine.turn_z(v * v / 200.0) })?
+    let uneven = Motion.new(0.0, 200.0)?.with_path("key", key, path)?.with_part("post", post, [])?
+    let .Some(one) = motion_gap(even.check(0.002)?) else { assert false; return }
+    let .Some(two) = motion_gap(uneven.check(0.002)?) else { assert false; return }
+    assert near(one.gap, two.gap, 0.006) && one.gap > 0.3
+    // turned on, both reach a post that is nearer, at the same angle
+    let near_post = post.moved(Affine.shift(v3(0.0, -0.5, 0.0)))?
+    let .Some(first) = motion_met(Motion.new(0.0, 200.0)?.with_part("key", key, [MOTION_SPIN])?.with_part("post", near_post, [])?.check()?) else { assert false; return }
+    let .Some(second) = motion_met(Motion.new(0.0, 200.0)?.with_path("key", key, path)?.with_part("post", near_post, [])?.check()?) else { assert false; return }
+    assert near(first.value, second.value * second.value / 200.0, 0.05)
+}
+
+test "a fall ends where the solids start to share a volume" {
+    let dice: Vec<u64> = [7]
+    let landed: u64 = 0
+    for _ in 0..30u64 {
+        let lean = Affine.turn_x(motion_random(mut dice, 0.0, 90.0)).then(Affine.turn_y(motion_random(mut dice, 0.0, 90.0)))
+        let other = Affine.turn_x(motion_random(mut dice, 0.0, 90.0)).then(Affine.turn_y(motion_random(mut dice, 0.0, 90.0)))
+        let above = centered(4.0, 6.0, 8.0)?.moved(lean.then(Affine.shift(v3(motion_random(mut dice, -6.0, 6.0), motion_random(mut dice, -6.0, 6.0), 14.0))))?
+        let below = cut(centered(8.0, 8.0, 8.0)?, centered(5.0, 5.0, 20.0)?)?.moved(other)?
+        let (a, b) = (Hanging.new(above), Hanging.new(below))
+        let fall = if a.landing(b, std.f64.INFINITY) is .Some(l) { l.fall } else { std.f64.INFINITY }
+        if fall == std.f64.INFINITY {
+            for k in 0..60u64 { assert !(fit(above.moved(Affine.shift(v3(0.0, 0.0, -0.5 * k.to_f64())))?, below) is .Overlaps { .. }) }
+            continue
+        }
+        landed += 1
+        for part in [0.3f64, 0.7, 1.0] { assert fit(above.moved(Affine.shift(v3(0.0, 0.0, 0.01 - fall * part)))?, below) is .Apart(_) }
+        assert fit(above.moved(Affine.shift(v3(0.0, 0.0, -0.02 - fall)))?, below) is .Overlaps { .. }
+    }
+    assert landed > 15
+}
+
+test "a loose part under another one counts also when a held one moves away from between them" {
+    // a drawer is pulled out from between two bricks. The upper one then falls onto the lower one, and not through it
+    let bricks = [rest_box((0.0, 10.0), (0.0, 10.0), (6.0, 9.0))?, rest_box((0.0, 10.0), (0.0, 10.0), (0.2, 3.0))?]
+    let drawer = rest_box((-1.0, 11.0), (-1.0, 11.0), (4.0, 5.5))?
+    let ground = rest_box((-5.0, 15.0), (-5.0, 15.0), (-3.0, 0.0))?
+    let pull = Motion.new(0.0, 30.0)?.with_part("upper", bricks[0], [])?.with_part("lower", bricks[1], [])?
+        .with_part("drawer", drawer, [.Slide { along: X_AXIS, ratio: 1.0 }])?.with_part("ground", ground, [])?
+    let upper = rest_of(pull.at_rest(["drawer", "ground"])?, "upper")
+    assert near(upper.sinks, 3.2, 1e-9) && upper.onto == "lower" && near(upper.climbs, 2.7, 1e-9) && upper.over == "drawer" && upper.value == 0.0
+}

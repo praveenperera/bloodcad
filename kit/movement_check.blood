@@ -1,0 +1,272 @@
+namespace kit
+
+/// How many positions tell how deep two parts go into each other
+const DEPTH_LOOKS: u64 = 24
+/// The smallest gap of a movement is right to within this, in mm
+const GAP_ERROR: f64 = 0.05
+
+/// A body that moves on its own, as a part that prints in place has several
+struct Mover { label: str, id: str, solid: cad.Solid, track: Track, moves: bool, held: bool }
+
+/// What came of looking at two bodies over the whole movement
+enum Passing {
+    /// The nearest that they come, if they move against each other
+    Clear(Option<cad.Approach>)
+    Meets { first: cad.Approach, deepest: Option<Deepest>, positions: u64, last: f64 }
+    /// The search gave up at a value of the drive
+    Unproven { first: str, second: str, value: f64 }
+    /// The model asks for something that `cad` refuses
+    Refused(str)
+}
+/// The position in which two bodies share most, among those that were looked at
+struct Deepest { value: f64, depth: f64, volume: f64, at: cad.V3 }
+
+/// How the parts rest on each other one way up
+enum Resting {
+    Rests(Vec<cad.PartRest>)
+    Falls { name: str, value: f64 }
+    Unproven { first: str, second: str, value: f64 }
+    Refused(str)
+}
+
+fn Mover.is_named(b: Mover, name: PartName) -> bool { b.id == name.id && (if name.body is .Some(at) { holds_point(b.solid, at) } else { true }) }
+
+/// Every body on its own. What the model says of a whole part counts for all its bodies, unless it names one of them
+fn movers_of(pieces: [Piece], m: Movement) -> Vec<Mover> {
+    let out: Vec<Mover> = []
+    for p in pieces {
+        let bodies = p.placed.bodies()
+        let before = out.len()
+        for body in bodies {
+            let at = body.bounds().center()
+            let label = if bodies.len() == 1 { p.id.clone() } else { "${p.id} body ${out.len() - before + 1} around (${plain(settled(at.x))}, ${plain(settled(at.y))}, ${plain(settled(at.z))})" }
+            let b = Mover { label, id: p.id.clone(), solid: body.clone(), track: .Moves([]), moves: false, held: false }
+            for is_body in [false, true] { for f in m.followers {
+                if f.name.body.is_some() == is_body && b.is_named(f.name) { b.track = f.track.clone(); b.moves = true }
+            } }
+            b.held = m.held.any({ n => b.is_named(n) })
+            out.push(b)
+        }
+    }
+    out
+}
+
+/// The values of the drive that tell most in a picture, with a name for each: both ends, without those that look like the
+/// finished object as it is modeled. A full turn has no such end, so it shows the middle
+fn Movement.shown(m: Movement, all: [Mover]) -> Vec<(f64, str)> {
+    let (from, to) = m.drive.range()
+    let out: Vec<(f64, str)> = []
+    for (value, name) in [(from, "start"), (to, "end")] { if all.any({ b => b.is_elsewhere(value) }) { out.push((value, name.clone())) } }
+    if out.is_empty() { out.push(((from + to) / 2.0, "middle")) }
+    out
+}
+fn Mover.is_elsewhere(b: Mover, value: f64) -> bool {
+    if !b.moves { return false }
+    let .Some(there) = (try b.at(value)).ok() else { return true }
+    for i in 0..there.points().len() { if there.points()[i].minus(b.solid.points()[i]).len() > 0.01 { return true } }
+    false
+}
+/// The body at a value of the drive
+fn Mover.at(b: Mover, value: f64) -> cad.Solid fails { cad.ShapeError } {
+    let map = match b.track {
+        .Moves(moves) => (cad.placement_at(moves, value) catch { _ => fail cad.ShapeError.OutOfReach }).map()
+        .Path(path) => path.placement_at(value).map()
+    }
+    b.solid.moved(map)?
+}
+
+/// How two bodies may meet
+@derive(Copy, Eq) enum Contact { Never, Touch, Joined }
+/// Two of the bodies of a movement, the one that comes first in the list first
+@derive(Copy) struct Tie { first: u64, second: u64, contact: Contact }
+
+fn is_pair(list: [(PartName, PartName)], a: Mover, b: Mover) -> bool {
+    list.any { p => a.is_named(p.0) && b.is_named(p.1) || a.is_named(p.1) && b.is_named(p.0) }
+}
+
+/// Whether two parts have a press fit
+fn Design.is_press_fit(d: Design, a: str, b: str) -> bool {
+    d.clearances.any { c => c.is_pressed() && (c.first == a && c.second == b || c.first == b && c.second == a) }
+}
+
+fn Design.ties(d: Design, m: Movement, all: [Mover]) -> Vec<Tie> {
+    let out: Vec<Tie> = []
+    for i in 0..all.len() { for j in (i + 1)..all.len() {
+        let (a, b) = (all[i].clone(), all[j].clone())
+        let contact: Contact = if is_pair(m.joined, a, b) { .Joined } else if is_pair(m.touching, a, b) { .Touch }
+            // the press fit is between those bodies of the two parts that reach each other
+            else if d.is_press_fit(a.id, b.id) && !(cad.fit(a.solid, b.solid) is .Apart(_)) { if m.moves_apart(a, b) { .Touch } else { .Joined } }
+            else { .Never }
+        out.push(Tie { first: i, second: j, contact })
+    } }
+    out
+}
+
+/// Whether two bodies move against each other
+fn Movement.moves_apart(m: Movement, a: Mover, b: Mover) -> bool {
+    (try { m.motion([a.clone(), b.clone()], [])?.with_joined(a.label, b.label)? }).is_err()
+}
+
+fn Movement.motion(m: Movement, all: [Mover], ties: [Tie]) -> cad.Motion fails { cad.MotionError } {
+    let (from, to) = m.drive.range()
+    let motion = cad.Motion.new(from, to)?
+    for b in all {
+        motion = match b.track {
+            .Moves(moves) => motion.with_part(b.label, b.solid, moves)?
+            .Path(path) => motion.with_path(b.label, b.solid, path)?
+        }
+    }
+    for t in ties {
+        let (one, two) = (all[t.first].label.clone(), all[t.second].label.clone())
+        motion = match t.contact { .Never => motion, .Touch => motion.with_touching(one, two)?, .Joined => motion.with_joined(one, two)? }
+    }
+    motion
+}
+
+fn place_text(p: cad.V3) -> str { "(${plain(settled(p.x))}, ${plain(settled(p.y))}, ${plain(settled(p.z))})" }
+
+/// Whether parts meet that move against each other, and if not, how they rest one way up after the other
+fn Design.check_movement(d: Design, m: Movement, mut checks: Vec<Check>) needs { std.tasks.Tasks } fails { Error, cad.ShapeError } {
+    let all = movers_of(d.pieces, m)
+    let ties = d.ties(m, all)
+    // a contradiction in the model shows before anything takes time
+    let motion = m.motion(all, ties) catch { e => fail problem(.BadModel, m.id, "cad.$e") }
+    let pairs = [t for t in ties if t.contact == .Never && (all[t.first].moves || all[t.second].moves)]
+    let good = true
+    let closest: Option<cad.Approach> = .None
+    for passing in move std.tasks.par_map(pairs, { t => try m.passing(all[t.first], all[t.second]) }) {
+        match passing? {
+            .Clear(.None) => {}
+            .Clear(.Some(near)) => {
+                let least = if closest is .Some(c) { c.gap } else { std.f64.INFINITY }
+                if near.gap < least { closest = .Some(near.clone()) }
+            }
+            .Refused(why) => fail problem(.BadModel, m.id, why)
+            .Unproven { first, second, value } => { good = false; checks.push(m.unproven(.Movement, [first, second], value)) }
+            .Meets { first, deepest, positions, last } => { good = false; checks.push(m.meets(first, deepest, positions, last)) }
+        }
+    }
+    // parts that run into each other as modeled do so when they sink too, and that would only hide the first fault
+    if !good { return }
+    checks.push(m.passes(all, closest))
+    if m.no_rest is .Some(reason) {
+        checks.push(Check {
+            kind: .Rest, outcome: .Warned, parts: [b.label.clone() for b in all if !b.held], measured: .None, at_least: .None, at_most: .None, unit: "mm",
+            text: "nobody looked at what happens in `${m.id}` when the parts sink onto each other. The model leaves it out: $reason",
+        })
+        return
+    }
+    let stands = m.stands.clone()
+    if stands.is_empty() { stands.push(Standing { name: "as modeled", up: cad.Z_AXIS }) }
+    let held = [b.label.clone() for b in all if b.held]
+    let resting = std.tasks.par_map(stands, { s => try m.resting(motion, held, s.up) })
+    for k in 0..stands.len() { m.rests(resting[k].clone()?, stands[k].name, mut checks)? }
+}
+
+/// Looks at two bodies that move against each other
+fn Movement.passing(m: Movement, a: Mover, b: Mover) -> Passing fails { cad.ShapeError } {
+    let motion = m.motion([a.clone(), b.clone()], []) catch { e => return .Refused("cad.$e") }
+    let accuracy = if m.options.gap > 0.0 { GAP_ERROR.min(m.options.gap / 5.0).max(0.001) } else { GAP_ERROR }
+    let report = try { motion.check(accuracy)? } catch {
+        cad.MotionError.Unproven { first, second, value } => return .Unproven { first, second, value }
+        cad.MotionError.BadRange | cad.MotionError.BadRatio | cad.MotionError.BadSize | cad.MotionError.SameName { .. } | cad.MotionError.NoSuchPart { .. }
+            | cad.MotionError.BadPath { .. } | cad.MotionError.Torn { .. } | cad.MotionError.Falls { .. } | cad.MotionError.Collision { .. } | cad.MotionError.TooClose { .. } =>
+            return .Refused("the parts cannot move like that")
+        _ => ?
+    }
+    match report {
+        .Clear { closest } => .Clear(closest.clone())
+        .Collides(first) => {
+            let (from, to) = m.drive.range()
+            let deepest: Option<Deepest> = .None
+            let (positions, last) = (0u64, first.value)
+            for k in 0..=DEPTH_LOOKS {
+                let value = first.value + (to - first.value) * k.to_f64() / DEPTH_LOOKS.to_f64()
+                let there = meeting(a.at(value)?, b.at(value)?)?
+                let .Shares { volume, space, .. } = there else { continue }
+                positions += 1
+                last = value
+                if deepest is .Some(d) { if d.volume >= volume { continue } }
+                deepest = .Some(Deepest { value, depth: there.depth(), volume, at: space.center() })
+            }
+            .Meets { first: first.clone(), deepest, positions, last }
+        }
+    }
+}
+
+/// Lets the parts sink onto each other one way up
+fn Movement.resting(m: Movement, motion: cad.Motion, held: [str], up: cad.Direction) -> Resting fails { cad.ShapeError } {
+    try { .Rests(motion.at_rest(held, up, m.options.climb)?) } catch {
+        cad.MotionError.Falls { name, value } => .Falls { name, value }
+        cad.MotionError.Unproven { first, second, value } => .Unproven { first, second, value }
+        cad.MotionError.BadRange | cad.MotionError.BadRatio | cad.MotionError.BadSize | cad.MotionError.SameName { .. } | cad.MotionError.NoSuchPart { .. }
+            | cad.MotionError.BadPath { .. } | cad.MotionError.Torn { .. } | cad.MotionError.Collision { .. } | cad.MotionError.TooClose { .. } =>
+            .Refused("the parts cannot rest like that")
+        _ => ?
+    }
+}
+
+fn Movement.unproven(m: Movement, kind: CheckKind, move names: Vec<str>, value: f64) -> Check {
+    Check {
+        kind, outcome: .Failed, parts: names, measured: .None, at_least: .None, at_most: .None, unit: "mm",
+        text: "nothing is proven from ${m.drive.told(value)} on in `${m.id}`, as they come too close for too long. Leave a gap between them, or name them with `touches` if they are meant to slide on each other",
+    }
+}
+
+/// No two parts meet, and `closest` is the smallest gap
+fn Movement.passes(m: Movement, all: [Mover], closest: Option<cad.Approach>) -> Check {
+    let least: Option<f64> = if m.options.gap > 0.0 { .Some(m.options.gap) } else { .None }
+    let .Some(near) = closest else {
+        return Check { kind: .Movement, outcome: .Passed, parts: [b.label.clone() for b in all], measured: .None, at_least: least, at_most: .None, unit: "mm", text: "no part moves against another one in `${m.id}`" }
+    }
+    let gap = settled(near.gap)
+    Check {
+        kind: .Movement, outcome: if gap < m.options.gap { .Failed } else { .Passed }, parts: [near.first.clone(), near.second.clone()],
+        measured: .Some(gap), at_least: least, at_most: .None, unit: "mm",
+        text: "at ${m.drive.told(near.value)}, around ${place_text(near.place)}. No parts come closer to each other in `${m.id}`",
+    }
+}
+
+fn Movement.meets(m: Movement, first: cad.Approach, deepest: Option<Deepest>, positions: u64, last: f64) -> Check {
+    let (from, to) = m.drive.range()
+    let start = if (first.value - from).abs() <= 1e-5 * (to - from).abs() { ". They meet before anything moves, so leave a gap there, or name them with `touches` if they are modeled in contact" } else { "" }
+    let begins = "They first meet at ${m.drive.told(first.value)} of `${m.id}`, around ${place_text(first.place)}$start"
+    let (measured, text) = if deepest is .Some(d) {
+        let again = if positions == 1 { "" } else { ", and share material in $positions of ${DEPTH_LOOKS + 1} positions from there to ${m.drive.told(last)}" }
+        (Option.Some(settled(d.depth)), "deep into each other at ${m.drive.told(d.value)}, around ${place_text(d.at)}, where they share ${plain(settled(d.volume))} mm3. $begins$again")
+    } else { (Option<f64>.None, "as they touch. $begins") }
+    Check { kind: .Movement, outcome: .Failed, parts: [first.first.clone(), first.second.clone()], measured, at_least: .None, at_most: .Some(0.0), unit: "mm", text: "$text. How the parts rest on each other comes after this is right" }
+}
+
+/// What came of the parts sinking onto each other, as one check if all is fine, and one for each part that climbs
+fn Movement.rests(m: Movement, r: Resting, stand: str, mut checks: Vec<Check>) fails { Error } {
+    match r {
+        .Refused(why) => fail problem(.BadModel, m.id, why)
+        .Falls { name, value } => checks.push(Check {
+            kind: .Rest, outcome: .Failed, parts: [name.clone()], measured: .None, at_least: .None, at_most: .None, unit: "mm",
+            text: "falls off, as nothing is under it at ${m.drive.told(value)} of `${m.id}`, $stand. Name what keeps it in place with `holds`, or join it with `joins`",
+        })
+        .Unproven { first, second, value } => checks.push(m.unproven(.Rest, [first.clone(), second.clone()], value))
+        .Rests(all) => {
+            let how = std.text.join(["${p.name} sinks ${plain(settled(p.sinks))} mm onto ${p.onto}" for p in all], ", ")
+            let most: f64 = 0.0
+            for p in all { most = most.max(p.climbs) }
+            if most <= m.options.climb {
+                checks.push(Check {
+                    kind: .Rest, outcome: .Passed, parts: [p.name.clone() for p in all], measured: .Some(rested(most)), at_least: .None, at_most: .Some(m.options.climb), unit: "mm",
+                    text: "to climb in `${m.id}`, $stand${if all.is_empty() { ", as all parts are held" } else { ": $how" }}",
+                })
+                return
+            }
+            for p in all {
+                if p.climbs <= m.options.climb { continue }
+                checks.push(Check {
+                    kind: .Rest, outcome: .Failed, parts: [p.name.clone(), p.over.clone()], measured: .Some(rested(p.climbs)), at_least: .None, at_most: .Some(m.options.climb), unit: "mm",
+                    text: "to climb at ${m.drive.told(p.value)} of `${m.id}`, $stand, where ${p.over} is in its way around ${place_text(p.place)}. Gravity closes the gaps of the model: $how",
+                })
+            }
+        }
+    }
+}
+/// A climb without the noise of rounding
+fn rested(x: f64) -> f64 { (x * 1e4).round() / 1e4 + 0.0 }

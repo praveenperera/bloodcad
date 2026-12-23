@@ -176,6 +176,10 @@ fn turns_freely(first: cad.Gear, second: cad.Gear, mesh: cad.GearMesh) fails { c
 - Parts that touch count as meeting, even if they only slide on each other. Name
   the pairs that are meant to with `with_touching`, which leaves them out
 - Parts do not bend. [Joints](joints.md) that snap in also come with their bent shapes
+- `collisions` gives the first contact of every pair that meets, and not only the first one
+
+In a model of `kit`, a [movement](models.md#parts-that-move) does all this with every
+`check`.
 
 A pair of round parts with a small gap all around takes longest: a pin that turns
 by 90 degrees in its hole needs about 2 seconds in a debug build. `check_clearance`
@@ -192,8 +196,8 @@ than the gap that you built. The proof gets much faster when it has a little to 
 
 ### Parts that do not move in step
 
-Every move in a `Motion` has a fixed ratio to the drive. The slider of a crank has none, so give the model a dimension
-`turn` and place the parts by it:
+The moves of a part have a fixed ratio to the drive. The slider of a crank has none, and neither has the rod between them.
+Give such a part a path, with a function that says where it is:
 
 ```blood
 /// How far the pin of a slider is from the middle of its crank, which is `turn` degrees from pointing at it
@@ -201,16 +205,38 @@ fn slider_at(turn: f64, crank: f64, rod: f64) -> f64 {
     let (sine, cosine) = cad.sin_cos_degrees(turn)
     crank * cosine + (rod * rod - crank * crank * sine * sine).sqrt()
 }
+
+/// The slider while the crank turns all around, in a rail that stands still. Both are modeled with the crank pointing at them
+fn sliding(slider: cad.Solid, rail: cad.Solid, crank: f64, rod: f64) -> cad.Motion fails { cad.MotionError } {
+    let path = cad.PartPath.new(0.0, 360.0, slider.bounds(), { turn => cad.Affine.shift(cad.v3(slider_at(turn, crank, rod) - crank - rod, 0.0, 0.0)) })?
+    cad.Motion.new(0.0, 360.0)?.with_path("slider", slider, path)?.with_part("rail", rail, [])?
+}
 ```
 
-- Prove what does have a ratio with a `Motion` for each pair: the crank in its bearing by a turn, and the slider in its
-  rail by a slide over the whole stroke. The rod turns on two pins, which makes two
-  more pairs
-- For the rest, run `kit.faults` in a test with `turn=0`, `turn=15` and so on. That checks each position, and nothing
-  between them, so take steps that are small beside the gaps
+The function gives the place for each value of the drive, as an `Affine` that starts from where the part is modeled. A path
+that jumps or stretches the part is refused. It is followed to within 0.004 mm. `models/crank` has the rod too.
 
-**Gravity closes gaps.** `kit` and `Motion` look at the parts where you put them, with a gap on every side. In real
-life a loose part lies on the one below. So also check the mechanism with each part sunk onto the next.
+### Parts that sink
+
+`Motion` looks at the parts where you put them, with a gap on every side. In real life a loose part lies on the one below,
+and then may hit what it clears in the model. `at_rest` finds that:
+
+```blood
+/// How deep the loose parts of a mechanism sink, and how much they climb again, with its base on a table
+fn settles(motion: cad.Motion) -> Vec<cad.PartRest> fails { cad.ShapeError, cad.MotionError } { motion.at_rest(["base"])? }
+```
+
+- You name the parts that are held, and which way is up. All others go straight down, as far as the upright distances
+  between their faces let them. The order comes from these distances, also for chains of parts and for parts that lock into
+  each other
+- `sinks` is the deepest place of a part among 73 positions of the drive, and `climbs` how much higher it has to be in
+  another one. The rest of the range is proven: with every part a little above its deepest place, no two may meet on the way.
+  This finds a bump that only shows between two positions, if it is higher than twice the limit
+- A part with nothing under it fails with `Falls`. Parts in a press fit or with glue go together with `with_joined`
+- Nothing tilts, shifts to the side or rolls. The planets of a gearbox on its edge do, on their way around. `at_rest` has no
+  answer there, and says that they climb although the gears turn
+
+It takes one to two seconds for a hinge or a ball mount in a release build.
 
 ## What is missing
 

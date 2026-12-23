@@ -44,10 +44,32 @@ fn slider_at(turn: f64, crank: f64, rod: f64) -> f64 {
     crank * cosine + (rod * rod - crank * crank * sine * sine).sqrt()
 }
 
+/// The slider while the crank turns all around, in a rail that stands still. Both are modeled with the crank pointing at them
+fn sliding(slider: cad.Solid, rail: cad.Solid, crank: f64, rod: f64) -> cad.Motion fails { cad.MotionError } {
+    let path = cad.PartPath.new(0.0, 360.0, slider.bounds(), { turn => cad.Affine.shift(cad.v3(slider_at(turn, crank, rod) - crank - rod, 0.0, 0.0)) })?
+    cad.Motion.new(0.0, 360.0)?.with_path("slider", slider, path)?.with_part("rail", rail, [])?
+}
+
+/// How deep the loose parts of a mechanism sink, and how much they climb again, with its base on a table
+fn settles(motion: cad.Motion) -> Vec<cad.PartRest> fails { cad.ShapeError, cad.MotionError } { motion.at_rest(["base"])? }
+
 test "a slider goes back and forth by twice its crank" {
     assert slider_at(0.0, 10.0, 26.0) == 36.0 && slider_at(180.0, 10.0, 26.0) == 16.0
     // a triangle of 10, 24 and 26 mm
     assert (slider_at(90.0, 10.0, 26.0) - 24.0).abs() < 1e-9
+    // half a turn takes its near side to 14 mm. A stop ends 0.5 mm before that, and another one 0.5 mm after it
+    let slider = cad.box(4.0, 4.0, 4.0, .Center(cad.v3(36.0, 0.0, 3.0)))?
+    let clear = sliding(slider, cad.box(5.0, 20.0, 4.0, .Center(cad.v3(11.0, 0.0, 3.0)))?, 10.0, 26.0)?.check()?
+    assert clear is .Clear { closest: .Some(a) } && (a.gap - 0.5).abs() < 0.02 && (a.value - 180.0).abs() < 5.0
+    let hits = sliding(slider, cad.box(5.0, 20.0, 4.0, .Center(cad.v3(12.0, 0.0, 3.0)))?, 10.0, 26.0)?.check()?
+    assert hits is .Collides(a) && a.value < 180.0 && (slider_at(a.value, 10.0, 26.0) - 16.5).abs() < 0.01
+}
+
+test "a drawer sinks onto its base" {
+    let base = cad.box(40.0, 20.0, 5.0, .Center(cad.v3(0.0, 0.0, 2.5)))?
+    let drawer = cad.box(10.0, 10.0, 5.0, .Center(cad.v3(-10.0, 0.0, 7.8)))?
+    let rests = settles(cad.Motion.new(0.0, 20.0)?.with_part("base", base, [])?.with_part("drawer", drawer, [.Slide { along: cad.X_AXIS, ratio: 1.0 }])?)?
+    assert rests.len() == 1 && (rests[0].sinks - 0.3).abs() < 1e-9 && rests[0].onto == "base" && rests[0].climbs < 1e-9
 }
 
 test "a gearbox on its plate, a rack and two free gears" {

@@ -155,6 +155,9 @@ fn edge_gap2(a: V3, b: V3, c: V3, d: V3) -> f64 {
     e.dot(e)
 }
 
+/// Whether a point is inside. A point on the surface may count as either
+pub fn Solid.contains(s: Solid, p: V3) -> bool { s.winding_at(p) > 0.5 }
+
 /// Shortest distance from a point to the surface, whether the point is inside or outside
 pub fn Solid.distance_to(s: Solid, p: V3) -> f64 {
     let best = std.f64.INFINITY
