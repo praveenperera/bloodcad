@@ -4,7 +4,7 @@ fn block(x: f64, y: f64, z: f64, at: cad.V3) -> cad.Solid fails { cad.ShapeError
 
 /// Every check of a design, whether it passed or not
 fn checks_of(d: Design) -> Vec<Check> needs { std.tasks.Tasks } fails { Error, cad.ShapeError } {
-    match d.judge("sample")? {
+    match d.judge("sample", d.plates([])?)? {
         .Good { checks, .. } => {
             assert !checks.any { c => c.outcome == .Failed }
             checks.clone()
@@ -211,10 +211,12 @@ test "parts on one plate need room between them" {
         let many = Design.new(Printer.unmeasured())
         for i in 0..20u64 { let _ = many.part("block-$i", block(40.0, 30.0, 5.0, cad.v3(50.0 * i.to_f64(), 7.0, 3.0))?)? }
         assert found(many)?.is_empty()
-        let spots = arrange(many.plates()?[0], DEFAULT_BED)
+        let plates = many.plates([])?
+        assert plates.len() == 1
         // five to a row with 5 mm between, 220 mm wide and four rows of 30 mm. Block 0 has its middle at (0, 7)
-        assert (spots[0].x + 90.0).abs() < 1e-9 && (spots[0].y - 52.5 + 7.0).abs() < 1e-9
-        assert (spots[19].x - 90.0 + 950.0).abs() < 1e-9 && (spots[19].y + 52.5 + 7.0).abs() < 1e-9
+        let (first, last) = (plates[0][0].spot.to, plates[0][19].spot.to)
+        assert (first.x + 90.0).abs() < 1e-5 && (first.y + 52.5 + 7.0).abs() < 1e-5
+        assert (last.x - 90.0 + 950.0).abs() < 1e-5 && (last.y - 52.5 + 7.0).abs() < 1e-5
     }
 }
 
@@ -250,7 +252,7 @@ test "a design refuses parts and gaps that make no sense" {
     let cube = block(10.0, 10.0, 10.0, cad.ORIGIN)?
     assert !refused(d, "third", cube, .{})?
     assert refused(d, "left", cube, .{})? && refused(d, "Third", cube, .{})?
-    assert refused(d, "third", cube, .{ plate: 0 })? && refused(d, "third", cube, .{ plate: 37 })?
+    assert refused(d, "third", cube, .{ plate: .Some(0) })? && refused(d, "third", cube, .{ plate: .Some(37) })?
     assert refused(d, "third", cube, .{ bodies: 0 })? && refused(d, "third", cube, .{ least_contact: std.f64.NAN })?
     assert refused(d, "third", cube, .{ place: cad.Affine.scale(1.0, 1.0, 2.0) })?
     assert refused(d, "third", cube, .{ print: cad.Affine.scale(-1.0, 1.0, 1.0) })?
@@ -258,6 +260,6 @@ test "a design refuses parts and gaps that make no sense" {
         assert (try d.clearance(first, second, .Gap(gap))).is_err()
     }
     // plate 2 is missing
-    let _ = d.part("third", cube, .{ plate: 3 })?
-    assert (try d.plates()).is_err()
+    let _ = d.part("third", cube, .{ plate: .Some(3) })?
+    assert (try d.plates([])).is_err()
 }

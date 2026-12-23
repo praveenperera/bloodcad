@@ -17,8 +17,8 @@ impl Model for Blocks {
         let d = Design.new(printer)
         let names: [str; 2] = if b.swapped { ["two", "one"] } else { ["one", "two"] }
         for name in names { let _ = d.part(name, cad.box(b.size, 10.0, 10.0, .Corner(cad.v3(if name == "one" { 0.0 } else { 50.0 }, 0.0, 0.0)))?)? }
-        if b.spare { let _ = d.part("spare", cad.box(10.0, 10.0, 10.0, .Corner(cad.v3(100.0, 0.0, 0.0)))?, .{ plate: 2 })? }
-        if b.other { let _ = d.part("other", cad.box(10.0, 10.0, 10.0, .Corner(cad.v3(150.0, 0.0, 0.0)))?, .{ plate: 2 })? }
+        if b.spare { let _ = d.part("spare", cad.box(10.0, 10.0, 10.0, .Corner(cad.v3(100.0, 0.0, 0.0)))?, .{ plate: .Some(2) })? }
+        if b.other { let _ = d.part("other", cad.box(10.0, 10.0, 10.0, .Corner(cad.v3(150.0, 0.0, 0.0)))?, .{ plate: .Some(2) })? }
         d
     }
 }

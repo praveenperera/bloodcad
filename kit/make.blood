@@ -19,7 +19,7 @@ pub struct Made {
     priv values: Map<str, Value>
     priv printer: Printer
     /// By plate, in the order of the files. Also there when a check failed, since that is when somebody looks
-    priv pieces: Vec<Piece>
+    priv pieces: Vec<Laid>
     priv verdict: Verdict
 }
 
@@ -35,8 +35,8 @@ pub fn Made.checks(m: Made) -> [Check] {
 /// The parts by plate, in the order of the files
 pub fn Made.parts(m: Made) -> Vec<PartFact> {
     [
-        PartFact { id: p.id.clone(), plate: p.plate, size: p.lying.bounds().size(), volume: p.lying.volume(), triangles: p.lying.triangle_count(), relief: p.relief }
-        for p in m.pieces
+        PartFact { id: l.piece.id.clone(), plate: l.spot.plate, size: l.piece.lying.bounds().size(), volume: l.piece.lying.volume(), triangles: l.piece.lying.triangle_count(), relief: l.piece.relief }
+        for l in m.pieces
     ]
 }
 
@@ -49,14 +49,15 @@ pub fn make<M: Model>(values: [str], printer: Printer = Printer.unmeasured()) ->
     let declared = Declared.of<M>()?
     // without a file there is one choice
     let choices = declared.choices(M.id(), source, NO_SHEET)?
-    make_choice<M>(declared, choices[0], printer)?
+    make_choice<M>(declared, choices[0], printer, [])?
 }
 
-fn make_choice<M: Model>(declared: Declared, choice: Choice, printer: Printer) -> Made needs { std.tasks.Tasks } fails { Error } {
+fn make_choice<M: Model>(declared: Declared, choice: Choice, printer: Printer, before: [OrderedPart]) -> Made needs { std.tasks.Tasks } fails { Error } {
     let design = shaped<M>(declared, choice.values, printer)?
-    let pieces: Vec<Piece> = []
-    for plate in design.plates()? { for p in plate { pieces.push(p.clone()) } }
-    let verdict = design.judge(M.id()) catch {
+    let plates = design.plates(before)?
+    let pieces: Vec<Laid> = []
+    for plate in plates { for l in plate { pieces.push(l.clone()) } }
+    let verdict = design.judge(M.id(), plates) catch {
         Error { kind, subject, reason } => fail Error { kind, subject, reason }
         e => fail problem(.NoShape, M.id(), "a check could not move or compare the parts: ${why(e)}")
     }

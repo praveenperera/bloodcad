@@ -29,22 +29,19 @@ fn Scene.draw(s: Scene, m: Made, project: print.Project) -> (str, Vec<u8>) fails
     let (name, sheet) = match s {
         .Assembled => {
             let parts: Vec<view.Part> = []
-            for p in m.pieces { parts.push(p.drawn(p.placed, cad.ORIGIN)?) }
+            for l in m.pieces { parts.push(l.piece.drawn(l.piece.placed, cad.Affine.identity())?) }
             ("assembled", view.Sheet.new("${project.id()}, assembled", parts))
         }
         .Plate(i) => {
             let parts: Vec<view.Part> = []
-            for on_it in project.plates()[i].parts() {
-                let spot = on_it.on_plate().numbers()
-                for p in m.pieces { if p.id == on_it.id() { parts.push(p.drawn(p.lying, cad.v3(spot[9], spot[10], 0.0))?.with_overhangs(HANGING)) } }
-            }
+            for l in m.pieces { if l.spot.plate == i + 1 { parts.push(l.piece.drawn(l.piece.lying, l.spot.map())?.with_overhangs(HANGING)) } }
             let size = m.printer.bed().size()
             let views: Vec<view.View> = [.Top, .Corner]
             ("plate-${i + 1}", view.Sheet.new("${project.id()}, plate ${i + 1} of ${project.plates().len()}", parts).with_views(views).on_bed(view.Bed.new(size.x, size.y)))
         }
         .Single(i) => {
-            let p = m.pieces[i]
-            ("parts/${p.id}", view.Sheet.new("${p.id}, the way it prints", [p.drawn(p.lying, cad.ORIGIN)?.with_overhangs(HANGING)]))
+            let p = m.pieces[i].piece
+            ("parts/${p.id}", view.Sheet.new("${p.id}, the way it prints", [p.drawn(p.lying, cad.Affine.identity())?.with_overhangs(HANGING)]))
         }
     }
     let drawing = sheet.draw() catch { e => fail problem(.NoShape, project.id(), "its picture cannot be drawn: view.$e") }
@@ -54,8 +51,8 @@ fn Scene.draw(s: Scene, m: Made, project: print.Project) -> (str, Vec<u8>) fails
 /// The check counts the angle from level, and a picture counts it from upright
 const HANGING: f64 = 90.0 - OVERHANG_DEGREES
 
-fn Piece.drawn(p: Piece, s: cad.Solid, at: cad.V3) -> view.Part fails { Error } {
-    let points = [view.at(q.x + at.x, q.y + at.y, q.z + at.z) for q in s.points()]
+fn Piece.drawn(p: Piece, s: cad.Solid, by: cad.Affine) -> view.Part fails { Error } {
+    let points = [view.at(q.x, q.y, q.z) for q in [by.point(p) for p in s.points()]]
     try { view.Part.new(p.id, view.Mesh.from_triangles(points, s.corners())?)? } catch {
         e => fail problem(.NoShape, p.id, "its picture cannot be drawn: view.$e")
     }

@@ -1,0 +1,239 @@
+namespace kit
+
+/// Where a part may go
+@derive(Copy) enum Home {
+    /// Wherever there is room
+    Anywhere
+    /// On this plate, where there is room
+    On(u64)
+    /// On this plate, with its origin at this place, counted from the middle of the bed
+    At(u64, cad.V2)
+}
+
+/// Where a part lies: its plate, counting from 1, a turn in degrees around its origin, and then a move
+@derive(Copy) struct Spot { plate: u64, turn: f64, to: cad.V2 }
+
+fn Spot.map(s: Spot) -> cad.Affine { cad.Affine.turn_z(s.turn).then(cad.Affine.shift(cad.v3(s.to.x, s.to.y, 0.0))) }
+
+/// A part with its place on a plate
+struct Laid { piece: Piece, spot: Spot }
+
+/// Free space between parts on a plate, wide enough that no two brims of usual width run together
+const SPACING: f64 = 5.0
+
+/// A rectangle on the bed, seen from above
+@derive(Copy) struct Patch { low: cad.V2, high: cad.V2 }
+
+fn Patch.holds(a: Patch, b: Patch) -> bool { a.low.x <= b.low.x && a.low.y <= b.low.y && a.high.x >= b.high.x && a.high.y >= b.high.y }
+fn Patch.meets(a: Patch, b: Patch) -> bool { a.low.x < b.high.x && b.low.x < a.high.x && a.low.y < b.high.y && b.low.y < a.high.y }
+
+/// The outline of a part after a turn
+@derive(Copy) struct Shape { turn: f64, box: Patch }
+
+fn Shape.size(s: Shape) -> cad.V2 { s.box.high.minus(s.box.low) }
+
+/// A part for the packer
+struct Parcel { home: Home, shapes: Vec<Shape> }
+
+/// Rounding must not refuse a part of exactly the size of the bed
+const SLACK: f64 = 1e-6
+
+/// A bed that fills up. `free` are the largest empty rectangles, which overlap each other. They reach
+/// `SPACING` over the right and back edge, since every part takes that much with it
+struct Deck { free: Vec<Patch> }
+
+fn Deck.new(bed: Bed) -> Deck {
+    let half = cad.v2(bed.width / 2.0, bed.depth / 2.0)
+    Deck { free: [Patch { low: half.times(-1.0), high: half.plus(cad.v2(SPACING + SLACK, SPACING + SLACK)) }] }
+}
+
+/// Takes space away, together with `SPACING` on the right and behind it
+fn Deck.fill(mut s: Deck, taken: Patch) {
+    let next: Vec<Patch> = []
+    for f in s.free {
+        if !f.meets(taken) {
+            next.push(f)
+            continue
+        }
+        if taken.low.x > f.low.x { next.push(Patch { low: f.low, high: cad.v2(taken.low.x, f.high.y) }) }
+        if taken.high.x < f.high.x { next.push(Patch { low: cad.v2(taken.high.x, f.low.y), high: f.high }) }
+        if taken.low.y > f.low.y { next.push(Patch { low: f.low, high: cad.v2(f.high.x, taken.low.y) }) }
+        if taken.high.y < f.high.y { next.push(Patch { low: cad.v2(f.low.x, taken.high.y), high: f.high }) }
+    }
+    s.free = []
+    for i in 0..next.len() {
+        // of two equal ones, the first stays
+        let inside = false
+        for j in 0..next.len() { if i != j && next[j].holds(next[i]) && (j < i || !next[i].holds(next[j])) { inside = true } }
+        if !inside { s.free.push(next[i]) }
+    }
+}
+
+/// The place that keeps the parts closest to the front, and then to the left
+fn Deck.find(s: Deck, shapes: [Shape]) -> Option<(Shape, cad.V2)> {
+    let best: Option<(Shape, cad.V2)> = .None
+    let reach: (f64, f64) = (0.0, 0.0)
+    for shape in shapes { for f in s.free {
+        let size = shape.size()
+        if f.high.x - f.low.x < size.x + SPACING || f.high.y - f.low.y < size.y + SPACING { continue }
+        let far = (f.low.y + size.y, f.low.x)
+        // a turn has to bring something, more than rounding does
+        if best.is_some() && !(far.0 < reach.0 - SLACK || far.0 <= reach.0 + SLACK && far.1 < reach.1 - SLACK) { continue }
+        best = .Some((shape, f.low))
+        reach = far
+    } }
+    best
+}
+
+/// In which order parts go onto the plates, and whether they turn
+@derive(Copy) struct Way { largest_first: bool, turning: bool }
+
+/// Ways that leave more as the model has it come first, and win when another way saves no plate
+const WAYS: [Way; 4] = [
+    Way { largest_first: false, turning: false }, Way { largest_first: false, turning: true },
+    Way { largest_first: true, turning: false }, Way { largest_first: true, turning: true },
+]
+
+/// A finished layout, with the number of parts that had to go where another one is
+struct Packed { spots: Vec<Spot>, plates: u64, crowded: u64 }
+
+fn Way.pack(way: Way, parcels: [Parcel], bed: Bed) -> Packed {
+    let sheets: Vec<Deck> = []
+    let spots: Vec<Option<Spot>> = [no_spot() for _ in parcels]
+    let crowded: u64 = 0
+    // what the model puts somewhere goes first, so that the others find the room that is left
+    for i in 0..parcels.len() {
+        let .At(plate, to) = parcels[i].home else { continue }
+        while sheets.len() < plate { sheets.push(Deck.new(bed)) }
+        let box = parcels[i].shapes[0].box
+        sheets[plate - 1].fill(Patch { low: box.low.plus(to).minus(cad.v2(SPACING, SPACING)), high: box.high.plus(to).plus(cad.v2(SPACING, SPACING)) })
+        spots[i] = .Some(Spot { plate, turn: 0.0, to })
+    }
+    let order = [i for i in 0..parcels.len() if !(parcels[i].home is .At(_, _))]
+    order.sort_by { a, b =>
+        // parts with a plate of their own come first, and equal ones stay in the order of the model
+        let (first, second) = (parcels[a].rank(way.largest_first), parcels[b].rank(way.largest_first))
+        if first.0 != second.0 { first.0.cmp(second.0) }
+        else if first.1 != second.1 { if first.1 > second.1 { Ordering.Less } else { Ordering.Greater } }
+        else { a.cmp(b) }
+    }
+    let boxes: Vec<Option<Patch>> = [no_patch() for _ in parcels]
+    for i in order {
+        let shapes = parcels[i].allowed(bed, way.turning)
+        let found: Option<(u64, Shape, cad.V2)> = .None
+        let only = if parcels[i].home is .On(plate) { plate } else { 0 }
+        if shapes.is_empty() {
+            // larger than the bed in every way, so the check of the bed tells about it. It shares no plate
+            let plate = if only > 0 { only } else { sheets.len() + 1 }
+            while sheets.len() < plate { sheets.push(Deck.new(bed)) }
+            sheets[plate - 1].free = []
+            let shape = parcels[i].shapes[0]
+            let to = shape.box.low.plus(shape.box.high).times(-0.5)
+            spots[i] = .Some(Spot { plate, turn: 0.0, to })
+            continue
+        }
+        for k in 0..sheets.len() {
+            if found.is_some() || only > 0 && k + 1 != only { continue }
+            if sheets[k].find(shapes) is .Some((shape, low)) { found = .Some((k, shape, low)) }
+        }
+        if found.is_none() && (only == 0 || only > sheets.len()) {
+            while sheets.len() + 1 < only { sheets.push(Deck.new(bed)) }
+            sheets.push(Deck.new(bed))
+            if sheets[sheets.len() - 1].find(shapes) is .Some((shape, low)) { found = .Some((sheets.len() - 1, shape, low)) }
+        }
+        let (k, shape, low) = if found is .Some(f) { f } else {
+            // no room on the plate that the model asked for. The check of the plate tells about it
+            crowded += 1
+            (only - 1, shapes[0], shapes[0].size().times(-0.5))
+        }
+        let taken = Patch { low, high: low.plus(shape.size()) }
+        sheets[k].fill(Patch { low, high: taken.high.plus(cad.v2(SPACING, SPACING)) })
+        boxes[i] = .Some(taken)
+        spots[i] = .Some(Spot { plate: k + 1, turn: shape.turn, to: low.minus(shape.box.low) })
+    }
+    let done: Vec<Spot> = []
+    for s in spots { if s is .Some(s) { done.push(s) } }
+    // a plate without a place that the model chose has its parts in the middle
+    for plate in 1..=sheets.len() {
+        if parcels.to_vec().any({ p => p.home is .At(n, _) && n == plate }) { continue }
+        let all: Option<Patch> = .None
+        for i in 0..done.len() {
+            if done[i].plate != plate { continue }
+            let .Some(b) = boxes[i] else { continue }
+            let a = all ?? b
+            all = .Some(Patch { low: cad.v2(a.low.x.min(b.low.x), a.low.y.min(b.low.y)), high: cad.v2(a.high.x.max(b.high.x), a.high.y.max(b.high.y)) })
+        }
+        let .Some(all) = all else { continue }
+        for i in 0..done.len() { if done[i].plate == plate && boxes[i].is_some() { done[i].to = done[i].to.minus(all.low.plus(all.high).times(0.5)) } }
+    }
+    Packed { spots: done, plates: sheets.len(), crowded }
+}
+fn no_spot() -> Option<Spot> { .None }
+fn no_patch() -> Option<Patch> { .None }
+
+/// Parts with a plate before the others, and then maybe by size
+fn Parcel.rank(p: Parcel, by_size: bool) -> (u64, f64) {
+    let size = p.shapes[0].size()
+    (if p.home is .On(_) { 0 } else { 1 }, if by_size { size.x * size.y } else { 0.0 })
+}
+
+/// The turns that fit on an empty bed. Without `turning`, a part only turns when it must
+fn Parcel.allowed(p: Parcel, bed: Bed, turning: bool) -> Vec<Shape> {
+    let out: Vec<Shape> = []
+    for s in p.shapes {
+        let size = s.size()
+        if size.x > bed.width + SLACK || size.y > bed.depth + SLACK { continue }
+        if out.is_empty() || turning { out.push(s) }
+    }
+    out
+}
+
+/// Spreads the parts over as few plates as it finds, and gives them by plate in the order of the files
+///
+/// `before` has the plates of an earlier version of the same files. A part stays on its plate as long as all
+/// parts still fit that way, because a saved OrcaSlicer project knows it by its place in the list
+fn Design.plates(d: Design, before: [OrderedPart]) -> Vec<Vec<Laid>> fails { Error } {
+    if d.pieces.is_empty() { fail problem(.BadModel, "design", "it has no parts") }
+    let bed = d.printer.bed()
+    let parcels = [Parcel { home: p.home, shapes: p.shapes() } for p in d.pieces]
+    let best: Option<Packed> = .None
+    if !before.is_empty() {
+        let kept = parcels.clone()
+        let last: u64 = 1
+        for b in before { last = std.num.max(last, b.plate) }
+        for i in 0..kept.len() {
+            if !(kept[i].home is .Anywhere) { continue }
+            for b in before { if b.id == d.pieces[i].id { kept[i].home = .On(b.plate) } }
+        }
+        // new parts may only follow the old ones, so they stay off all plates before the last
+        for i in 0..kept.len() { if kept[i].home is .Anywhere { kept[i].home = .On(last) } }
+        for way in WAYS {
+            if best.is_some() { break }
+            let packed = way.pack(kept, bed)
+            if packed.crowded == 0 { best = .Some(packed) }
+        }
+    }
+    if best.is_none() { for way in WAYS {
+        let packed = way.pack(parcels, bed)
+        if best is .Some(b) && (packed.crowded > b.crowded || packed.crowded == b.crowded && packed.plates >= b.plates) { continue }
+        best = .Some(packed)
+    } }
+    let .Some(best) = best else { fail problem(.BadModel, "design", "its parts have no layout") }
+    if best.plates > print.MAX_PLATES { fail problem(.BadModel, "design", "its parts need ${best.plates} plates, and a project has up to ${print.MAX_PLATES}") }
+    let plates: Vec<Vec<Laid>> = []
+    for number in 1..=best.plates {
+        let on_it = [Laid { piece: d.pieces[i].clone(), spot: best.spots[i] } for i in 0..d.pieces.len() if best.spots[i].plate == number]
+        if on_it.is_empty() { fail problem(.BadModel, "plate $number", "it has no parts, and a later plate has some") }
+        plates.push(on_it)
+    }
+    plates
+}
+
+/// The part as it lies on the bed, and after a quarter turn
+fn Piece.shapes(p: Piece) -> Vec<Shape> {
+    let box = p.lying.bounds()
+    [
+        Shape { turn: 0.0, box: Patch { low: cad.v2(box.low.x, box.low.y), high: cad.v2(box.high.x, box.high.y) } },
+        Shape { turn: 90.0, box: Patch { low: cad.v2(-box.high.y, box.low.x), high: cad.v2(-box.low.y, box.high.x) } },
+    ]
+}

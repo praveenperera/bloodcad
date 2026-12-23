@@ -216,10 +216,10 @@ twice, call `part` twice with the same solid, two ids, and a `place` for each. T
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `plate` | `1` | The number of the plate. Do not leave out a number |
+| `plate` | where there is room | `.Some(2)` keeps the part on plate 2. Do not leave out a number |
 | `print` | no turn | Turns the part the way it prints. It then drops onto the bed by itself |
 | `place` | no move | Moves the part to its place in the finished object, for a part that is modeled somewhere else, or used twice |
-| `spot` | in rows | `.Some(cad.v2(x, y))` puts the origin of the part there, from the middle of the bed |
+| `spot` | where there is room | `.Some(cad.v2(x, y))` puts the origin of the part there, from the middle of the bed. It is on plate 1 without a `plate` |
 | `bodies` | `1` | How many separate bodies the part has |
 | `least_contact` | `10.0` | The least area on the bed in mm² |
 | `most_overhang` | none | The largest overhang in mm². With this, more of it fails. Without, more than 1 mm² warns |
@@ -228,6 +228,9 @@ twice, call `part` twice with the same solid, two ids, and a `place` for each. T
 `print` and `place` take a `cad.Affine` that turns and moves. Both start from the part as you modeled it, and neither
 changes the other. A mirrored part is a new solid: `solid.moved(cad.Affine.mirror(plane))`.
 
+Parts spread over as few plates as the program finds, with 5 mm between them. They keep the order of the model, and
+turn by 90 degrees or trade places only when that saves a plate. It is a good layout, not always the best one, and it
+sees every part as a rectangle.
 `kit.Design.new(printer)` takes the printer that `build` gets, with its bed. A bed of another size goes into the
 [printer profile](printers.md).
 
@@ -367,9 +370,11 @@ file names in each.
   name of its file and its place in the list, so another order would give a part the settings of another one. `export`
   refuses it for a folder with an earlier version. `part-order.json` remembers every part that the folder ever had,
   since a project that you saved long ago still has the settings of a part that is gone.
-- Add new parts last, on the last plate. The same goes for a part that a switch turns on.
-- Rows are laid out again when a plate gets another part or a part gets another size. Give every part on the plate a
-  `spot` if they must stay where they are, for example beside a part that a switch turns on.
+- Add new parts last. The same goes for a part that a switch turns on.
+- An export into the same folder keeps every part on its plate as long as it fits there, also when fewer plates would do.
+  When the parts no longer fit that way, it is refused. Then write to another folder.
+- The places on a plate change when a part gets another size. Give every part on the plate a `spot` if they must stay
+  where they are.
 - `export` deletes nothing. The file of a part that is gone stays in `parts/`, and `export` lists it as left over from
   an earlier run. Do not print it. The projects and `parts.json` no longer have the part.
 - Keep the origin of a part in the same place on it, since that is where a reload puts it.
@@ -413,5 +418,5 @@ In `mybox/package.blood`, the paths become `../bloodcad/cad` and `../bloodcad/ki
 - The checks look at shapes. They know nothing about strength, wall thickness, or whether a gap fits after printing.
   For that, measure your printer with [the calibration plate](printers.md).
 - Dimensions are numbers and switches. There are none for text or for a choice from a list.
-- Rows of parts are simple. Use `spot` to nest parts closer.
+- The layout puts no part inside the outline of another one. Use `spot` to nest parts closer.
 - A check that fails leaves no pictures, since nothing is written then.

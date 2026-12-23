@@ -46,16 +46,14 @@ fn shared(kind: CheckKind, move names: Vec<str>, m: Meeting, place: str) -> Chec
 }
 
 /// Compares the parts on one plate, and tells about the closest two
-fn check_plate(parts: [Piece], spots: [cad.V2], mut checks: Vec<Check>) fails { cad.ShapeError } {
+fn check_plate(parts: [Laid], solids: [cad.Solid], mut checks: Vec<Check>) fails { cad.ShapeError } {
     if parts.len() < 2 { return }
-    let solids: Vec<cad.Solid> = []
-    for i in 0..parts.len() { solids.push(parts[i].lying.moved(cad.Affine.shift(cad.v3(spots[i].x, spots[i].y, 0.0)))?) }
     let boxes = [s.bounds() for s in solids]
     let least = std.f64.INFINITY
     let closest: Vec<str> = []
     for i in 0..parts.len() { for j in (i + 1)..parts.len() {
         if box_gap(boxes[i], boxes[j]) >= least { continue }
-        let names: Vec<str> = [parts[i].id.clone(), parts[j].id.clone()]
+        let names: Vec<str> = [parts[i].piece.id.clone(), parts[j].piece.id.clone()]
         match meeting(solids[i], solids[j])? {
             .Apart(gap) => {
                 if gap < least {
@@ -66,7 +64,7 @@ fn check_plate(parts: [Piece], spots: [cad.V2], mut checks: Vec<Check>) fails { 
             other => {
                 least = 0.0
                 closest = []
-                checks.push(shared(.PlateGap, names, other, "on plate ${parts[i].plate}"))
+                checks.push(shared(.PlateGap, names, other, "on plate ${parts[i].spot.plate}. Without `plate` or `spot`, a part goes where there is room"))
             }
         }
     } }
@@ -74,7 +72,7 @@ fn check_plate(parts: [Piece], spots: [cad.V2], mut checks: Vec<Check>) fails { 
     checks.push(Check {
         kind: .PlateGap, outcome: if settled(least) >= LEAST_PLATE_GAP { .Passed } else if least > TOUCH { .Warned } else { .Failed },
         parts: closest, measured: .Some(settled(least)), at_least: .Some(LEAST_PLATE_GAP), at_most: .None, unit: "mm",
-        text: "between the two closest parts on plate ${parts[0].plate}. They may stick together when they are too close",
+        text: "between the two closest parts on plate ${parts[0].spot.plate}. They may stick together when they are too close",
     })
 }
 

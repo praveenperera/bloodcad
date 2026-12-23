@@ -77,45 +77,46 @@ enum Verdict {
 }
 
 /// Runs every check, also after one has failed, so that one run shows all faults
-fn Design.judge(d: Design, id: str) -> Verdict needs { std.tasks.Tasks } fails { Error, cad.ShapeError } {
+fn Design.judge(d: Design, id: str, plates: [Vec<Laid>]) -> Verdict needs { std.tasks.Tasks } fails { Error, cad.ShapeError } {
     let checks: Vec<Check> = []
-    let meshes: Map<str, print.Mesh> = Map.new()
+    let parts: Vec<Vec<print.Part>> = []
     // files round every point, so all checks look at the rounded parts
     let filed = Design { printer: d.printer.clone(), pieces: [], clearances: d.clearances.clone() }
-    for p in d.pieces {
-        if p.filed(mut checks)? is .Some(Filed { piece, mesh }) {
-            meshes.insert(p.id.clone(), mesh)
-            filed.pieces.push(piece)
-        } else { filed.pieces.push(p.clone()) }
-    }
-    let plates = filed.plates()?
-    let spots: Vec<Vec<cad.V2>> = []
-    for parts in plates {
-        let on_it = arrange(parts, d.printer.bed())
-        for i in 0..parts.len() { parts[i].check_lying(on_it[i], d.printer.bed(), mut checks)? }
-        check_plate(parts, on_it, mut checks)?
-        spots.push(on_it)
+    for on_it in plates {
+        let there: Vec<Laid> = []
+        let files: Vec<print.Part> = []
+        for l in on_it {
+            let there_too = l.piece.filed(mut checks)?
+            let piece = if there_too is .Some(f) { f.piece.clone() } else { l.piece.clone() }
+            if there_too is .Some(f) { files.push(l.file(f.mesh)?) }
+            filed.pieces.push(piece.clone())
+            there.push(Laid { piece, spot: l.spot })
+        }
+        let lying = [l.piece.lying.moved(l.spot.map())? for l in there]
+        for i in 0..there.len() { there[i].check_lying(lying[i], d.printer.bed(), mut checks)? }
+        check_plate(there, lying, mut checks)?
+        parts.push(files)
     }
     filed.check_overlaps(mut checks)?
     for c in filed.clearances { checks.push(filed.measure(c)?) }
     if checks.any({ c => c.outcome == .Failed }) { return .Bad(checks) }
-    let project = project_of(id, d.printer.bed(), plates, spots, meshes) catch { print.Error { kind, subject, reason } => fail from_print(print.Error { kind, subject, reason }) }
+    let project = project_of(id, d.printer.bed(), parts) catch { print.Error { kind, subject, reason } => fail from_print(print.Error { kind, subject, reason }) }
     .Good { project, checks }
 }
 
-fn project_of(id: str, bed: Bed, plates: [Vec<Piece>], spots: [Vec<cad.V2>], meshes: Map<str, print.Mesh>) -> print.Project fails { print.Error } {
+fn project_of(id: str, bed: Bed, move plates: Vec<Vec<print.Part>>) -> print.Project fails { print.Error } {
     let out: Vec<print.Plate> = []
-    for i in 0..plates.len() {
-        let parts: Vec<print.Part> = []
-        for j in 0..plates[i].len() {
-            let p = plates[i][j]
-            let .Some(mesh) = meshes.lookup(p.id) else { continue }
-            parts.push(print.Part.new(print.PartId.new(p.id)?, mesh.clone(), print.Pose.moved(spots[i][j].x, spots[i][j].y, 0.0)?, p.assemble)?)
-        }
-        let names = std.text.join([p.id.clone() for p in plates[i]], ", ")
-        out.push(print.Plate.new(if names.len() <= 64 { names } else { "plate ${i + 1}" }, parts)?)
+    for parts in move plates {
+        let names = std.text.join([p.id() for p in parts], ", ")
+        out.push(print.Plate.new(if names.len() <= 64 { names } else { "plate ${out.len() + 1}" }, parts)?)
     }
     print.Project.new(id, print.Bed.new(bed.width, bed.depth)?, out)?
+}
+
+fn Laid.file(l: Laid, mesh: print.Mesh) -> print.Part fails { Error } {
+    try { print.Part.new(print.PartId.new(l.piece.id)?, mesh.clone(), pose(l.spot.map())?, l.piece.assemble)? } catch {
+        print.Error { kind, subject, reason } => fail from_print(print.Error { kind, subject, reason })
+    }
 }
 
 /// The part as it goes into the files, looked at with code that shares nothing with `cad`
@@ -183,7 +184,8 @@ fn Piece.rounded(p: Piece) -> Piece fails { cad.ShapeError } {
 }
 
 /// The checks of one part the way it prints
-fn Piece.check_lying(p: Piece, spot: cad.V2, bed: Bed, mut checks: Vec<Check>) fails { cad.ShapeError } {
+fn Laid.check_lying(l: Laid, there: cad.Solid, bed: Bed, mut checks: Vec<Check>) fails { cad.ShapeError } {
+    let p = l.piece
     let name: Vec<str> = [p.id.clone()]
     let (bodies, hollows) = surfaces(p.lying)
     let smallest = bodies[0]
@@ -198,14 +200,14 @@ fn Piece.check_lying(p: Piece, spot: cad.V2, bed: Bed, mut checks: Vec<Check>) f
         kind: .Hollows, outcome: if hollows == 0 { .Passed } else { .Warned }, parts: name.clone(), measured: .Some(hollows.to_f64()),
         at_least: .None, at_most: .Some(0.0), unit: "hollows", text: "sealed hollows, which nobody sees and no support can leave",
     })
-    let box = p.lying.bounds()
+    let box = there.bounds()
     let size = box.size()
-    let over = (box.high.x + spot.x - bed.width / 2.0).max(-box.low.x - spot.x - bed.width / 2.0)
-        .max(box.high.y + spot.y - bed.depth / 2.0).max(-box.low.y - spot.y - bed.depth / 2.0).max(box.high.z - bed.height)
+    let over = (box.high.x - bed.width / 2.0).max(-box.low.x - bed.width / 2.0)
+        .max(box.high.y - bed.depth / 2.0).max(-box.low.y - bed.depth / 2.0).max(box.high.z - bed.height)
     checks.push(Check {
         kind: .Bed, outcome: if over <= TOUCH { .Passed } else { .Failed }, parts: name.clone(), measured: .Some(settled(over.max(0.0))),
         at_least: .None, at_most: .Some(0.0), unit: "mm",
-        text: "over the edge. The part is ${plain(size.x)} x ${plain(size.y)} x ${plain(size.z)} mm on plate ${p.plate}, and the bed ${plain(bed.width)} x ${plain(bed.depth)} mm, ${plain(bed.height)} mm high. A part may go on another `plate`",
+        text: "over the edge. The part is ${plain(size.x)} x ${plain(size.y)} x ${plain(size.z)} mm on plate ${l.spot.plate}, and the bed ${plain(bed.width)} x ${plain(bed.depth)} mm, ${plain(bed.height)} mm high",
     })
     // rounded as people see it, so that noise far below a printer cannot turn a value at its limit into a fault
     let contact = settled(p.lying.bed_contact())

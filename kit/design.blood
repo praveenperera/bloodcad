@@ -2,15 +2,16 @@ namespace kit
 
 /// How a part prints, where it goes, and what its checks allow
 pub struct PartOptions {
-    /// Plates count from 1, and none may be left out
-    pub plate: u64 = 1
+    /// The plate that the part has to be on, counting from 1. Without one, parts go where there is room, and may
+    /// turn on the bed when that saves a plate
+    pub plate: Option<u64> = .None
     /// Turns the part from the way it was modeled to the way it prints. Its height does not matter, since the
     /// lowest point always goes to the bed
     pub print: cad.Affine = cad.Affine.identity()
     /// Moves the part from where it was modeled to its place in the finished object
     pub place: cad.Affine = cad.Affine.identity()
-    /// Where the origin of the part goes on its plate, seen from the middle of the bed. Parts without a spot
-    /// are put in rows
+    /// Where the origin of the part goes on its plate, seen from the middle of the bed. It is on plate 1, unless
+    /// `plate` says another one, and does not turn
     pub spot: Option<cad.V2> = .None
     /// How many separate bodies the part has
     pub bodies: u64 = 1
@@ -51,8 +52,7 @@ struct Piece {
     placed: cad.Solid
     /// Takes `lying` to `placed`
     assemble: print.Pose
-    plate: u64
-    spot: Option<cad.V2>
+    home: Home
     bodies: u64
     least_contact: f64
     most_overhang: Option<f64>
@@ -94,7 +94,9 @@ pub fn Design.part(mut d: Design, id: str, solid: cad.Solid, options: PartOption
 fails { Error, cad.ShapeError } {
     if !is_name(id) { fail problem(.BadModel, quoted(id), "a part id has lowercase letters, digits and single dashes, and starts with a letter") }
     if d.has(id) { fail problem(.BadModel, id, "two parts have this id") }
-    if options.plate < 1 || options.plate > print.MAX_PLATES { fail problem(.BadModel, id, "it is on plate ${options.plate}, and plates go from 1 to ${print.MAX_PLATES}") }
+    let home: Home = if options.spot is .Some(at) { .At(options.plate ?? 1, at) } else if options.plate is .Some(number) { .On(number) } else { .Anywhere }
+    if options.plate is .Some(number) && (number < 1 || number > print.MAX_PLATES) { fail problem(.BadModel, id, "it is on plate $number, and plates go from 1 to ${print.MAX_PLATES}") }
+    if options.spot is .Some(at) && !(at.x.abs() <= cad.REACH && at.y.abs() <= cad.REACH) { fail problem(.BadModel, id, "its spot is out of reach") }
     if options.bodies == 0 || !(options.least_contact >= 0.0) || options.most_overhang is .Some(most) && !(most >= 0.0) {
         fail problem(.BadModel, id, "it has a limit below zero, or no bodies")
     }
@@ -121,7 +123,7 @@ fails { Error, cad.ShapeError } {
     } else { (whole.clone(), solid.moved(options.place)?) }
     d.pieces.push(Piece {
         id: id.clone(), whole, relief, lying, placed, assemble,
-        plate: options.plate, spot: options.spot, bodies: options.bodies,
+        home, bodies: options.bodies,
         least_contact: options.least_contact, most_overhang: options.most_overhang,
     })
     PartName { id: id.clone() }
@@ -144,20 +146,6 @@ fails { Error } {
     d.clearances.push(c)
 }
 
-/// The parts by plate, in the order of the files. Refuses a plate without parts
-fn Design.plates(d: Design) -> Vec<Vec<Piece>> fails { Error } {
-    let last: u64 = 0
-    for p in d.pieces { last = std.num.max(last, p.plate) }
-    if last == 0 { fail problem(.BadModel, "design", "it has no parts") }
-    let plates: Vec<Vec<Piece>> = []
-    for number in 1..=last {
-        let on_it = [p.clone() for p in d.pieces if p.plate == number]
-        if on_it.is_empty() { fail problem(.BadModel, "plate $number", "it has no parts, and a later plate has some") }
-        plates.push(on_it)
-    }
-    plates
-}
-
 fn pose(m: cad.Affine) -> print.Pose fails { print.Error } {
     print.Pose.new([m.x.x, m.x.y, m.x.z, m.y.x, m.y.y, m.y.z, m.z.x, m.z.y, m.z.z, m.origin.x, m.origin.y, m.origin.z])?
 }
@@ -167,48 +155,4 @@ fn undone(m: cad.Affine) -> cad.Affine {
         x: cad.v3(m.x.x, m.y.x, m.z.x), y: cad.v3(m.x.y, m.y.y, m.z.y), z: cad.v3(m.x.z, m.y.z, m.z.z), origin: cad.ORIGIN,
     }
     cad.Affine { origin: back.vector(m.origin).times(-1.0), ..back }
-}
-
-/// Free space between parts in a row, wide enough for a brim on neither side to matter much
-const SPACING: f64 = 5.0
-
-/// Where the origin of each part goes on the plate
-///
-/// Parts without a spot go from left to right, and into a new row where the bed ends. All rows together are
-/// in the middle of the bed. The checks find what does not fit
-fn arrange(parts: [Piece], bed: Bed) -> Vec<cad.V2> {
-    let spots: Vec<cad.V2> = []
-    let rows: Vec<Vec<u64>> = []
-    let used = 0.0
-    for i in 0..parts.len() {
-        spots.push(parts[i].spot ?? cad.v2(0.0, 0.0))
-        if parts[i].spot.is_some() { continue }
-        let width = parts[i].lying.bounds().size().x
-        if rows.is_empty() || used + SPACING + width > bed.width {
-            rows.push([i])
-            used = width
-        } else {
-            rows[rows.len() - 1].push(i)
-            used += SPACING + width
-        }
-    }
-    let depths = [deepest(parts, row) for row in rows]
-    let y = SPACING * (rows.len().to_f64() - 1.0) / 2.0
-    for depth in depths { y += depth / 2.0 }
-    for r in 0..rows.len() {
-        let x = -SPACING * (rows[r].len().to_f64() - 1.0) / 2.0
-        for i in rows[r] { x -= parts[i].lying.bounds().size().x / 2.0 }
-        for i in rows[r] {
-            let box = parts[i].lying.bounds()
-            spots[i] = cad.v2(x - box.low.x, y - depths[r] / 2.0 - box.center().y)
-            x += box.size().x + SPACING
-        }
-        y -= depths[r] + SPACING
-    }
-    spots
-}
-fn deepest(parts: [Piece], row: [u64]) -> f64 {
-    let depth = 0.0
-    for i in row { depth = depth.max(parts[i].lying.bounds().size().y) }
-    depth
 }

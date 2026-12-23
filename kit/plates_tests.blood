@@ -1,0 +1,83 @@
+namespace kit
+
+/// Flat blocks named `p0`, `p1` and so on, on a bed of 256 x 256 mm
+fn blocks(sizes: [(f64, f64)]) -> Design fails { Error, cad.ShapeError } {
+    let d = Design.new(Printer.unmeasured())
+    for i in 0..sizes.len() { let _ = d.part("p$i", cad.box(sizes[i].0, sizes[i].1, 2.0, .Corner(cad.v3(7.0, -9.0, 1.0)))?)? }
+    d
+}
+/// The plates as text, such as `p0 p1 / p2+90`, after checks that no part leaves the bed or comes close to another
+fn layout(d: Design, before: [OrderedPart]) -> str fails { Error, cad.ShapeError } {
+    let out: Vec<str> = []
+    for on_it in d.plates(before)? {
+        let boxes = [l.piece.lying.moved(l.spot.map())?.bounds() for l in on_it]
+        for i in 0..boxes.len() {
+            let b = boxes[i]
+            assert b.low.x >= -128.0 - 1e-5 && b.low.y >= -128.0 - 1e-5 && b.high.x <= 128.0 + 1e-5 && b.high.y <= 128.0 + 1e-5
+            for j in 0..i {
+                let gap = (b.low.x - boxes[j].high.x).max(boxes[j].low.x - b.high.x).max(b.low.y - boxes[j].high.y).max(boxes[j].low.y - b.high.y)
+                assert gap >= SPACING - 1e-5
+            }
+        }
+        out.push(std.text.join(["${l.piece.id}${if l.spot.turn != 0.0 { "+90" } else { "" }}" for l in on_it], " "))
+    }
+    std.text.join(out, " / ")
+}
+
+test "parts share plates, and turn or trade places only when that saves one" {
+    std.test.assert_eq("four", layout(blocks([(120.0, 120.0), (120.0, 120.0), (120.0, 120.0), (120.0, 120.0)])?, [])?, "p0 p1 p2 p3")
+    // 100, 100 and 40 mm deep with 5 mm between are 250 mm, but the last one stands across
+    std.test.assert_eq("turn", layout(blocks([(250.0, 100.0), (250.0, 100.0), (40.0, 250.0)])?, [])?, "p0 p1 p2+90")
+    // a turn that saves nothing does not happen
+    std.test.assert_eq("no turn", layout(blocks([(250.0, 220.0), (40.0, 250.0)])?, [])?, "p0 / p1")
+    // with the small ones first, the large ones would each need another plate
+    std.test.assert_eq("large first", layout(blocks([(120.0, 60.0), (250.0, 185.0), (250.0, 185.0), (120.0, 60.0), (120.0, 60.0), (120.0, 60.0)])?, [])?, "p0 p1 p3 / p2 p4 p5")
+    // exactly the bed, and too large for it
+    std.test.assert_eq("whole bed", layout(blocks([(256.0, 256.0), (10.0, 10.0)])?, [])?, "p0 / p1")
+    let large = blocks([(300.0, 10.0), (10.0, 10.0)])?
+    let plates = large.plates([])?
+    assert plates.len() == 2 && plates[0][0].spot.to.x == -157.0
+}
+
+test "parts stay on the plates of the earlier files as long as they fit" {
+    // two and two, though all four would fit on one plate
+    let before = [OrderedPart { id: "p0", plate: 1 }, OrderedPart { id: "p1", plate: 1 }, OrderedPart { id: "p2", plate: 2 }]
+    let d = blocks([(120.0, 120.0), (120.0, 120.0), (120.0, 120.0), (120.0, 120.0)])?
+    std.test.assert_eq("kept", layout(d, before)?, "p0 p1 / p2 p3")
+    // 130 mm no longer fit beside each other, but behind each other neither. So the layout starts over
+    let wide = blocks([(130.0, 130.0), (130.0, 130.0), (100.0, 100.0), (100.0, 100.0)])?
+    std.test.assert_eq("over", layout(wide, before)?, "p0 p2 p3 / p1")
+}
+
+test "a model may choose plates and places" {
+    let d = Design.new(Printer.unmeasured())
+    let cube = cad.box(20.0, 20.0, 20.0)?
+    let _ = d.part("a", cube)?
+    let _ = d.part("b", cube, .{ plate: .Some(2) })?
+    let _ = d.part("c", cube, .{ spot: .Some(cad.v2(-128.0, -128.0)) })?
+    std.test.assert_eq("plates", layout(d, [])?, "a c / b")
+    let plates = d.plates([])?
+    assert plates[0][1].spot.to.x == -128.0 && plates[0][0].spot.to.x > -109.0
+    // no room on the plate that the model asks for
+    let _ = d.part("d", cad.box(256.0, 256.0, 1.0)?, .{ plate: .Some(2) })?
+    provide { std.tasks.PoolTasks } { assert found(d)?.any({ c => c.kind == .PlateGap && c.outcome == .Failed }) }
+}
+
+test "random parts never meet, and few plates have to do" {
+    let seed: u64 = 7
+    for round in 0..60u64 {
+        let sizes: Vec<(f64, f64)> = []
+        let area: f64 = 0.0
+        for _ in 0..(5 + round % 20) {
+            let two: [f64; 2] = [0.0, 0.0]
+            for k in 0..2u64 {
+                seed = (seed * 48271) % 2147483647
+                two[k] = 5.0 + (seed % 1500).to_f64() / 10.0
+            }
+            sizes.push((two[0], two[1]))
+            area += (two[0] + SPACING) * (two[1] + SPACING)
+        }
+        let plates = layout(blocks(sizes)?, [])?.split(" / ").len()
+        assert plates.to_f64() <= (area / (261.0 * 261.0)).ceil() + 1.0 + (area / (261.0 * 261.0) / 3.0).floor()
+    }
+}

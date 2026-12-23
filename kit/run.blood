@@ -41,7 +41,11 @@ fails { Error, Problems, std.sys.IoError } {
     let printer = if values.printer is .Some(path) { Printer.read(path)? } else { Printer.unmeasured() }
     let all: Vec<Made> = []
     // every variant is built and checked before the first file is written
-    for choice in declared.choices(M.id(), values, sheet)? { all.push(make_choice<M>(declared, choice, printer) catch { Error { kind, subject, reason } => fail in_variant(Error { kind, subject, reason }, choice.variant) }) }
+    for choice in declared.choices(M.id(), values, sheet)? {
+        // parts stay on the plates of the files that this run replaces
+        let before = if folder is .Some(folder) { earlier_order(folder_of(folder, choice.variant))? } else { Order.of([]) }
+        all.push(make_choice<M>(declared, choice, printer, before.parts) catch { Error { kind, subject, reason } => fail in_variant(Error { kind, subject, reason }, choice.variant) })
+    }
     if !json { std.sys.Stdio.write_out(printer.line())? }
     if !json { for m in all { std.sys.Stdio.write_out(m.text(M.id()))? } }
     let good = !all.any { m => !m.passed() }
@@ -53,6 +57,9 @@ fails { Error, Problems, std.sys.IoError } {
     if good { 0 } else { 1 }
 }
 
+/// Each variant has a folder of its own, and the only set of values has `folder` itself
+fn folder_of(folder: str, variant: Option<str>) -> str { if variant is .Some(name) { std.path.join(folder, name) } else { folder.clone() } }
+
 fn in_variant(e: Error, variant: Option<str>) -> Error {
     if variant is .Some(name) { problem(e.kind, e.subject, "in variant \"$name\", ${e.reason}") } else { e.clone() }
 }
@@ -62,7 +69,7 @@ fn export(id: str, all: [Made], folder: str) needs { std.sys.Stdio, std.sys.Fs, 
     let work: Vec<(str, Vec<print.File>)> = []
     for m in all {
         let .Good { project, .. } = m.verdict else { fail problem(.BadModel, id, "it did not pass its checks") }
-        let to = if m.variant is .Some(name) { std.path.join(folder, name) } else { folder.clone() }
+        let to = folder_of(folder, m.variant)
         let order = check_order(to, project)?
         let out = files(id, m, project) catch {
             Error { kind, subject, reason } => fail Error { kind, subject, reason }

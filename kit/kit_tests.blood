@@ -27,7 +27,7 @@ impl Model for Shelf {
             // no box is flat enough for a full turn, so this fails for a lean that is too small to cut
             let leg = slab(10.0, 10.0, 30.0, -30.0)?
             if s.lean != 0.0 { leg = cad.chamfer_edge(leg, cad.v3(5.0, 0.0, 0.0), s.lean)? }
-            let _ = design.part("leg", leg, .{ plate: 2 })?
+            let _ = design.part("leg", leg, .{ plate: .Some(2) })?
         }
         design
     }
