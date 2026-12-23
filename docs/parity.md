@@ -28,16 +28,16 @@ it with every other check.
 | io | 0 | 3 | 17 | 13 | 0 | 33 |
 | text-projection | 0 | 0 | 15 | 0 | 0 | 15 |
 | implicit | 0 | 0 | 67 | 0 | 0 | 67 |
-| mechanisms | 0 | 0 | 24 | 0 | 0 | 24 |
+| mechanisms | 23 | 1 | 0 | 0 | 0 | 24 |
 | csg-history | 0 | 0 | 3 | 0 | 0 | 3 |
-| All | 68 | 28 | 796 | 18 | 0 | 910 |
+| All | 91 | 29 | 772 | 18 | 0 | 910 |
 
 | Kind | done | partial | missing | exact-only | n/a | total |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Exports | 32 | 17 | 417 | 12 | 0 | 478 |
+| Exports | 48 | 17 | 401 | 12 | 0 | 478 |
 | Methods | 23 | 7 | 256 | 1 | 0 | 287 |
-| Option objects | 13 | 4 | 123 | 5 | 0 | 145 |
-| All | 68 | 28 | 796 | 18 | 0 | 910 |
+| Option objects | 20 | 5 | 115 | 5 | 0 | 145 |
+| All | 91 | 29 | 772 | 18 | 0 | 910 |
 
 ### Everything else
 

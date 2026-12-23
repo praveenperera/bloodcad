@@ -1107,26 +1107,26 @@ implicit	printing	repairMesh	voxel/repairFns	missing			no voxel fields or mesh r
 implicit	printing	shapeToMeshInput	voxel/shapeMesh	missing			no voxel fields or mesh repair
 implicit	printing	pointsInside	voxel/signFns	missing			no voxel fields or mesh repair
 implicit	printing	windingNumbers	voxel/signFns	missing			no voxel fields or mesh repair
-mechanisms	printing	ExternalGearParams{bore clearance flankThinning moduleSize pressureAngleDeg samples shift teeth thickness}	gear/gearFns	missing			no gears
-mechanisms	printing	InternalGearParams{clearance flankThinning moduleSize pressureAngleDeg ringWallThickness samples shift teeth thickness}	gear/gearFns	missing			no gears
-mechanisms	printing	PlanetaryGearParams{appliedTorque backlash clearance moduleSize numPlanets planetBore planetShift planetTeeth pressureAngleDeg ringShift ringWallThickness samples sunBore sunShift sunTeeth thickness}	gear/gearFns	missing			no gears
-mechanisms	printing	makeExternalGear	gear/gearFns	missing			no gears
-mechanisms	printing	makeInternalGear	gear/gearFns	missing			no gears
-mechanisms	printing	makePlanetaryGear	gear/gearFns	missing			no gears
-mechanisms	printing	PlanetPlacementParams{moduleSize numPlanets planetShift planetTeeth pressureAngleDeg sunShift sunTeeth}	gear/gearMath	missing			no gears
-mechanisms	printing	gearGeometry	gear/gearMath	missing			no gears
-mechanisms	printing	planetPlacements	gear/gearMath	missing			no gears
-mechanisms	printing	validatePlanetary	gear/gearMath	missing			no gears
-mechanisms	printing	AssemblyNodeOptions{metadata rotate shape translate}	operations/assemblyFns	missing			no assembly tree; stl_file writes placed solids without names
-mechanisms	printing	addChild	operations/assemblyFns	missing			no assembly tree; stl_file writes placed solids without names
-mechanisms	printing	collectShapes	operations/assemblyFns	missing			no assembly tree; stl_file writes placed solids without names
-mechanisms	printing	countNodes	operations/assemblyFns	missing			no assembly tree; stl_file writes placed solids without names
-mechanisms	printing	createAssemblyNode	operations/assemblyFns	missing			no assembly tree; stl_file writes placed solids without names
-mechanisms	printing	findNode	operations/assemblyFns	missing			no assembly tree; stl_file writes placed solids without names
-mechanisms	printing	removeChild	operations/assemblyFns	missing			no assembly tree; stl_file writes placed solids without names
-mechanisms	printing	updateNode	operations/assemblyFns	missing			no assembly tree; stl_file writes placed solids without names
-mechanisms	printing	walkAssembly	operations/assemblyFns	missing			no assembly tree; stl_file writes placed solids without names
-mechanisms	printing	AssemblyNodeOptions.rotate{angle axis}	operations/assemblyFns	missing			no assembly tree; stl_file writes placed solids without names
+mechanisms	printing	ExternalGearParams{bore clearance flankThinning moduleSize pressureAngleDeg samples shift teeth thickness}	gear/gearFns	done	cad.GearSpec; cad.ExternalGearOptions	case:mechanisms/external-gear-with-every-option; case:mechanisms/gear-with-a-wide-bore; cad.gears refuse sizes that leave no body	pressure_angle is in degrees; no bore is None, as a bore of 0 is refused; a tolerance takes the place of samples; helical and herringbone teeth are extra
+mechanisms	printing	InternalGearParams{clearance flankThinning moduleSize pressureAngleDeg ringWallThickness samples shift teeth thickness}	gear/gearFns	done	cad.GearSpec; cad.InternalGearOptions	case:mechanisms/ring-gear-with-every-option; case:mechanisms/ring-gear-with-a-wall-inside-its-teeth	a tolerance takes the place of samples; a wall inside the tooth spaces is refused, where brepjs returns loose teeth
+mechanisms	printing	PlanetaryGearParams{appliedTorque backlash clearance moduleSize numPlanets planetBore planetShift planetTeeth pressureAngleDeg ringShift ringWallThickness samples sunBore sunShift sunTeeth thickness}	gear/gearFns	done	cad.PlanetaryGearOptions; cad.PlanetarySpec	case:mechanisms/planetary-gear-with-every-option; case:mechanisms/planetary-gear	a tolerance takes the place of samples; no bore is None
+mechanisms	printing	makeExternalGear	gear/gearFns	done	cad.external_gear; cad.Gear	case:mechanisms/external-gear; case:mechanisms/undercut-gear; case:mechanisms/large-gear; cad.gears have the volume of the involute formula; stress.gears from 1 to 400 mm make clean files	flanks become facets on the side that adds room; GearGeometry.undercut gives the missing shift
+mechanisms	printing	makeInternalGear	gear/gearFns	done	cad.internal_gear; cad.Gear	case:mechanisms/ring-gear; cad.gears have the volume of the involute formula; stress.rings with walls and bores down to 0.4 mm make clean files	flanks become facets on the side that adds room
+mechanisms	printing	makePlanetaryGear	gear/gearFns	done	cad.planetary_gear; cad.PlanetaryGear.assembly; cad.GearWarning	case:mechanisms/planetary-gear; case:mechanisms/planetary-gear-with-pointed-teeth; cad.a planetary train comes as parts that keep their backlash	gives one planet and its places; assembly makes the named parts
+mechanisms	printing	PlanetPlacementParams{moduleSize numPlanets planetShift planetTeeth pressureAngleDeg sunShift sunTeeth}	gear/gearMath	done	cad.PlanetarySpec	case:mechanisms/planet-placements-with-shift	one struct describes the teeth for the places and for the solids
+mechanisms	printing	gearGeometry	gear/gearMath	done	cad.gear_geometry; cad.GearGeometry	case:mechanisms/gear-geometry; cad.a standard gear has the circles of the textbook	pressure angle in degrees; teeth that cannot exist are refused here, not only when the solid is made
+mechanisms	printing	planetPlacements	gear/gearMath	done	cad.planetary_layout; cad.PlanetaryLayout.planet_placements	case:mechanisms/planet-placements; cad.a planetary train meets its assembly condition and ratio	also gives the whole placement
+mechanisms	printing	validatePlanetary	gear/gearMath	done	cad.validate_planetary	case:mechanisms/uneven-planets; case:mechanisms/planets-that-touch; case:mechanisms/a-single-planet	
+mechanisms	printing	AssemblyNodeOptions{metadata rotate shape translate}	operations/assemblyFns	done	cad.AssemblyNode.with_shape; cad.AssemblyNode.with_placement; cad.AssemblyNode.with_metadata	case:mechanisms/assembly-parts; cad.nodes keep their data and place their solids	one Placement takes the place of rotate and translate, and refuses stretching and mirroring; metadata is text
+mechanisms	printing	addChild	operations/assemblyFns	done	cad.AssemblyNode.add_child	case:mechanisms/assembly-tree; cad.an assembly is a tree of unique names	a name that is already in the tree is refused, as mates and files find parts by name
+mechanisms	printing	collectShapes	operations/assemblyFns	done	cad.AssemblyNode.placed_parts; cad.AssemblyNode.print_parts	case:mechanisms/assembly-parts; case:mechanisms/assembly-tree; cad.parts leave for the printer on the bed and find their way back	solids come with their names and in their places, where brepjs returns them as they were given; print_parts lays them on the bed
+mechanisms	printing	countNodes	operations/assemblyFns	done	cad.AssemblyNode.count_nodes	case:mechanisms/assembly-tree	
+mechanisms	printing	createAssemblyNode	operations/assemblyFns	done	cad.AssemblyNode.new	case:mechanisms/assembly-tree; cad.an assembly is a tree of unique names	names are lowercase letters, digits and single dashes, so they also fit files
+mechanisms	printing	findNode	operations/assemblyFns	done	cad.AssemblyNode.find	case:mechanisms/assembly-tree	
+mechanisms	printing	removeChild	operations/assemblyFns	done	cad.AssemblyNode.remove_child	case:mechanisms/assembly-tree; cad.an assembly is a tree of unique names	a child that is not there is an error, where brepjs changes nothing
+mechanisms	printing	updateNode	operations/assemblyFns	done	cad.AssemblyNode.with_shape; cad.AssemblyNode.with_placement; cad.AssemblyNode.with_metadata	case:mechanisms/assembly-parts; cad.nodes keep their data and place their solids	each part of a node has its own method; metadata is added key by key
+mechanisms	printing	walkAssembly	operations/assemblyFns	done	cad.AssemblyNode.walk	case:mechanisms/assembly-tree	the visitor also gets the placement in the finished object
+mechanisms	printing	AssemblyNodeOptions.rotate{angle axis}	operations/assemblyFns	done	cad.Placement.new; cad.Affine.turn	case:mechanisms/assembly-parts; cad.a placement turns, moves and leads back	the turn is part of the placement
 mechanisms	later	DHOptions{base}	operations/dhFns	missing			no joints
 mechanisms	later	jointsFromDH	operations/dhFns	missing			no joints
 mechanisms	later	DHRow{a alpha d max min name theta type value}	operations/dhFns	missing			no joints
@@ -1157,10 +1157,10 @@ mechanisms	later	revoluteJoint	operations/jointFns	missing			no joints
 mechanisms	later	setJointValue	operations/jointFns	missing			no joints
 mechanisms	later	setJointValues	operations/jointFns	missing			no joints
 mechanisms	later	sphericalJoint	operations/jointFns	missing			no joints
-mechanisms	printing	MateEntity{edge face node point}	operations/mateFns	missing			no mates; the rules of a Sketch only place points in a plane
-mechanisms	printing	addMate	operations/mateFns	missing			no mates; the rules of a Sketch only place points in a plane
-mechanisms	printing	addMate(constraint){angle axisA axisB distance entity entityA entityB type}	operations/mateFns	missing			no mates; the rules of a Sketch only place points in a plane
-mechanisms	printing	solveAssembly	operations/mateFns	missing			no mates; the rules of a Sketch only place points in a plane
+mechanisms	printing	MateEntity{edge face node point}	operations/mateFns	partial	cad.MateGeometry; cad.Solid.mate_faces; cad.Solid.mate_edges	case:mechanisms/mated-points; cad.faces and edges of a solid give planes and axes	planes, axes and points can be given directly; mate_faces and mate_edges read them from a chosen face or edge, but nothing public picks faces and edges yet; a cone needs one of its rims
+mechanisms	printing	addMate	operations/mateFns	done	cad.AssemblyNode.mates; cad.Mates.add_mate; cad.Mates.fix	case:mechanisms/mated-faces; case:mechanisms/mated-chain; case:mechanisms/mated-plane-and-axis; cad.mates without a solution say why	a name that is not in the tree is refused at once
+mechanisms	printing	addMate(constraint){angle axisA axisB distance entity entityA entityB type}	operations/mateFns	done	cad.MateRule; cad.MatePair; cad.Mates.fix	case:mechanisms/mated-faces; case:mechanisms/mated-pin; case:mechanisms/mated-edges; case:mechanisms/mated-points; case:mechanisms/mated-angle; cad.every pair of geometry lands where brepjs puts it	the type is a variant that carries its own values; fixed is Mates.fix
+mechanisms	printing	solveAssembly	operations/mateFns	done	cad.Mates.solve_assembly; cad.MateSolution; cad.AssemblyNode.posed	case:mechanisms/mated-chain; case:mechanisms/assembly-without-mates; case:mechanisms/mates-that-hold-nothing; cad.a loop of parts closes; cad.mates pin a box face to face	solves all mates of a part and closed loops, where brepjs uses only the first mate of each part; tells the real freedom left, where brepjs always says 0; mates that contradict each other are refused
 mechanisms	later	UrdfExportOptions{effort meshes name velocity}	operations/urdfFns	missing			no robot description files
 mechanisms	later	exportURDF	operations/urdfFns	missing			no robot description files
 mechanisms	later	importURDF	operations/urdfFns	missing			no robot description files
