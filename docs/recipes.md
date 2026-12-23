@@ -36,6 +36,23 @@ fn countersunk() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
 The hole goes all the way through. `depth: .Some(4.0)` ends it earlier. For a cap screw, take
 `.Counterbore { radius, depth }`.
 
+## Finer curves
+
+The default is finer than a printer can show, so it is right for nearly all parts. A round wall can lose up to about
+0.02 mm to it. Where the wall is a minimum, ask for that much more, or make the curves finer:
+
+```blood
+/// A tube whose wall of 0.8 mm comes out at most 0.002 mm thinner
+fn exact_tube() -> cad.Solid fails { cad.ShapeError } {
+    // 0.002 mm between curve and facets, which turn by up to 4 degrees
+    let fine = cad.Tolerance.new(0.002, 4.0)?
+    let outside = cad.cylinder(8.0, 20.0, .{ tolerance: fine })?
+    cad.cut(outside, cad.cylinder(7.2, 22.0, .{ at: cad.v3(0.0, 0.0, -1.0), tolerance: fine })?)?
+}
+```
+
+[features.md](features.md#accuracy) has the measured numbers.
+
 ## Measure a part
 
 `check` prints the thinnest wall of each part and where it is. To measure an STL file, or the distance between two
@@ -52,7 +69,8 @@ size: 109.6 x 18.95 x 25 mm, from (-54.8, -9.475, 0) to (54.8, 9.475, 25)
 
 A second file adds the distance between both. The files in `parts/` lie the way they print, so export two parts in
 their places before you compare them, or measure in a test, as [models.md](models.md#test) shows. For other numbers, a
-program of your own reads the file. [inspect.md](inspect.md#measuring) lists what can be measured:
+program of your own reads the file. Its first argument is `std.os.args()[0]`, as the name of the program is not in
+that list. [inspect.md](inspect.md#measuring) lists what can be measured:
 
 ```blood
 /// How far apart the axes of the two upright holes of 5 mm are, in a file that `export` wrote

@@ -74,7 +74,8 @@ grep -qx 'check: cannot read nofile.stl' refused
 
 # every function in the guide makes a solid of the volume worked out by hand, except for the last two, which measure:
 # a wedge of 90 mm from 2 to 20 mm high, a plate of 30 x 50 with a round hole of 9 mm and a slot of 4.5 mm,
-# a rounded box of 60 x 40 x 30 without its inside, a rounded plate with 28 holes, and one with a hole and its cone
+# a rounded box of 60 x 40 x 30 without its inside, a rounded plate with 28 holes, one with a hole and its cone,
+# and a tube
 cp -r models/starter models/guide
 rm models/guide/variants.json
 sed -i 's/starter/guide/g' models/guide/package.blood
@@ -89,6 +90,10 @@ test "guide hanger" { assert volume_near(hanger()?, 4164.0) }
 test "guide soft_box" { assert volume_near(soft_box()?, 11987.6) }
 test "guide perforated" { assert volume_near(perforated()?, 10309.5) }
 test "guide countersunk" { assert volume_near(countersunk()?, 4385.8) }
+test "guide exact_tube" {
+    let tube = exact_tube()?
+    assert volume_near(tube, 764.1) && tube.thinnest_wall()? is .Some(wall) && wall.size < 0.8 && wall.size > 0.798
+}
 test "guide has_even_gap" {
     let base = cad.cut(cad.box(30.0, 20.0, 10.0)?, cad.box(26.0, 16.0, 10.0, .Corner(cad.v3(2.0, 2.0, 2.0)))?)?
     for (off, even) in [(0.0f64, true), (0.1, false)] {

@@ -345,9 +345,9 @@ An error in one package stops the builds of all others in the workspace. So fini
 
 ## Known limits
 
-- Curves are flat facets within 0.01 mm. There are no STEP files.
+- Curves are flat facets within 0.01 mm, or [finer](recipes.md#finer-curves) if you ask. There are no STEP files.
 - `fillet` and `chamfer` refuse corners between curved faces, and corners where edges of
   different sizes meet. [features.md](features.md) lists the limits of each feature.
 - The checks look at shapes. They know nothing about strength or whether a fit works after
-  printing. `check` prints the thinnest wall, but does not judge it.
+  printing. `check` prints the thinnest wall, as `cad.Solid.thinnest_wall` finds it, but does not judge it.
 - Nothing made with BloodCAD has been printed yet.
