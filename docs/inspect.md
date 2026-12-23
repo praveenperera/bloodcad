@@ -304,6 +304,8 @@ are measured before you make the model smaller. If `repair` fails, `voxel_repair
 their faces. Pictures and colors of single corners are not read, so a part that only has those has
 no color.
 
+Hidden meshes are left out, and `scan.skipped` counts them.
+
 What the reader refuses, and what to do:
 
 | Error | Meaning |
@@ -311,7 +313,7 @@ What the reader refuses, and what to do:
 | `Compressed` | Draco or meshopt packed the triangles, and the file has no plain ones beside them. Save it without compression |
 | `Posed` | A skeleton or a blend of shapes bends the mesh. Save it as a mesh in that pose |
 | `OtherFile` | The triangles lie in another file. Save everything in one GLB file |
-| `Unsupported` | The file is not in version 2 of glTF, needs an extension that changes shapes, or repeats a mesh in a way that is not read |
+| `Unsupported` | The file is not in version 2 of glTF, needs an extension that changes shapes, repeats a mesh by the extension for many copies, or gives places as changes to others (sparse) |
 | `WrongLength` | The file was cut short. Download it again |
 | `BadSyntax` | This is no GLB file, or its text is damaged. A `.gltf` file is text, so save it as GLB |
 | `BadEntry` | An entry of the file is damaged. `list` and `index` say which |

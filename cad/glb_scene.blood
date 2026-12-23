@@ -58,7 +58,7 @@ fn glb_scene(data: [u8], chunks: GlbChunks) -> GlbScene fails { ImportError } {
     let buffers = glb_list(top, "buffers")?
     let i: u64 = 0
     while glb_next(mut buffers, i)? is .Some(c) {
-        let (len, own) = try { (glb_whole(c.field("byteLength")?)?, c.opt_field("uri")? is .None) } catch { _ => fail .BadEntry { list: .Buffer, index: i } }
+        let (len, own) = try { (glb_whole(c.field("byteLength")?)?, c.opt_field("uri")? is .None && !glb_is_packed(c)?) } catch { _ => fail .BadEntry { list: .Buffer, index: i } }
         if i == 0 && own && chunks.body.1 > 0 {
             if len > chunks.body.1 { fail .BadEntry { list: .Buffer, index: i } }
             first = .Some(len)
@@ -134,8 +134,8 @@ fn glb_required(top: std.json.Cursor) fails { ImportError } {
         done += 1
         let name = try { e.as_str()? } catch { _ => fail .BadSyntax(1) }
         if name.contains("draco") || name.contains("meshopt") { fail .Compressed }
-        // smaller numbers for places, which the reader knows
-        if name == "KHR_mesh_quantization" { continue }
+        // smaller numbers for places, and hidden nodes, which the reader knows
+        if name == "KHR_mesh_quantization" || name == "KHR_node_visibility" { continue }
         if !GLB_LOOKS.any({ look => name.starts_with(look) }) { fail .Unsupported(1) }
     }
 }
@@ -144,14 +144,18 @@ fn glb_required(top: std.json.Cursor) fails { ImportError } {
 fn glb_view(c: std.json.Cursor, buffers: u64, first: Option<u64>, body: u64) -> GlbView fails { std.json.Bad, GlbMisfit } {
     let buffer = glb_whole(c.field("buffer")?)?
     if buffer >= buffers { fail .Misfit }
-    if glb_extends(c, "EXT_meshopt_compression")? || glb_extends(c, "KHR_meshopt_compression")? { return .Packed }
-    let .Some(most) = first else { return .OtherFile }
-    if buffer != 0 { return .OtherFile }
+    // a packed view may have plain data too, but its buffer stands empty when the file has none
+    let missing = if glb_is_packed(c)? { GlbView.Packed } else { GlbView.OtherFile }
+    let .Some(most) = first else { return missing }
+    if buffer != 0 { return missing }
     let start = glb_whole_at(c, "byteOffset")? ?? 0
     let len = glb_whole(c.field("byteLength")?)?
     if start > most || len > most - start { fail .Misfit }
     .Bytes { start: body + start, len, stride: glb_whole_at(c, "byteStride")? }
 }
+
+/// Whether a view or a buffer belongs to meshopt
+fn glb_is_packed(c: std.json.Cursor) -> bool fails { std.json.Bad } { glb_extends(c, "EXT_meshopt_compression")? || glb_extends(c, "KHR_meshopt_compression")? }
 
 fn glb_run(c: std.json.Cursor, views: [GlbView]) -> GlbRun fails { std.json.Bad, GlbMisfit } {
     if c.opt_field("sparse")? is .Some(_) { return .Patched }
@@ -249,7 +253,8 @@ fn glb_node(c: std.json.Cursor, meshes: [GlbMesh]) -> GlbNode fails { std.json.B
         if mixed || c.opt_field("skin")? is .Some(_) { form = .Posed }
         else if glb_extends(c, "EXT_mesh_gpu_instancing")? { form = .Repeated }
     }
-    GlbNode { name: glb_name(c)?, mesh, children, place: glb_place(c)?, form }
+    let shown = if glb_extension(c, "KHR_node_visibility")? is .Some(e) { e.bool_or("visible", true)? } else { true }
+    GlbNode { name: glb_name(c)?, mesh, children, place: glb_place(c)?, hidden: !shown, form }
 }
 
 /// The place of a node in the one around it: a matrix, or a scale, a turn and a shift in this order
@@ -310,14 +315,16 @@ fn glb_roots(top: std.json.Cursor, nodes: [GlbNode]) -> Vec<u64> fails { ImportE
     out
 }
 
-fn glb_extends(c: std.json.Cursor, name: str) -> bool fails { std.json.Bad } {
-    if c.opt_field("extensions")? is .Some(all) { all.opt_field(name)? is .Some(_) } else { false }
+fn glb_extends(c: std.json.Cursor, name: str) -> bool fails { std.json.Bad } { glb_extension(c, name)? is .Some(_) }
+
+fn glb_extension(c: std.json.Cursor, name: str) -> Option<std.json.Cursor> from { c } fails { std.json.Bad } {
+    if c.opt_field("extensions")? is .Some(all) { all.opt_field(name)? } else { .None }
 }
 
-fn glb_name(c: std.json.Cursor) -> str fails { std.json.Bad, GlbMisfit } {
-    let text = c.str_or("name", "")?
-    if text.len() > GLB_NAME { fail .Misfit }
-    text.trim()
+/// The start of the name, which may be as long as the file
+fn glb_name(c: std.json.Cursor) -> str fails { std.json.Bad } {
+    let text = c.str_or("name", "")?.trim()
+    text[0..text.floor_char_boundary(std.num.min(GLB_NAME, text.len()))].clone()
 }
 
 /// Whether one of the shapes that a mesh can blend into has a share

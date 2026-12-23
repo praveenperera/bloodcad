@@ -174,6 +174,7 @@ test "whole numbers count in any way that JSON writes them, and packed triangles
         ("\"byteLength\":168", "\"byteLength\":168.0"), ("\"componentType\":5123", "\"componentType\":5123.0"),
         // the format lets a file hold both, for programs that do not know the packed form
         ("\"indices\":1", "\"indices\":1,\"extensions\":{\"KHR_draco_mesh_compression\":{\"bufferView\":0,\"attributes\":{\"POSITION\":0}}}"),
+        ("\"byteLength\":96}", "\"byteLength\":96,\"extensions\":{\"EXT_meshopt_compression\":{}}}"),
     ]
     for (from, to) in same { std.test.assert_eq("$from to $to", glb_changed(from, to)?, Option<ImportError>.None) }
 }
@@ -186,7 +187,8 @@ test "GLB files whose shape would be lost are refused with the reason" {
         ("\"asset\"", "\"assets\"", .BadSyntax(1)),
         ("\"scenes\"", "\"extensionsRequired\":[\"KHR_draco_mesh_compression\"],\"scenes\"", .Compressed),
         ("\"scenes\"", "\"extensionsRequired\":[\"EXT_meshopt_compression\"],\"scenes\"", .Compressed),
-        ("\"byteLength\":96}", "\"byteLength\":96,\"extensions\":{\"EXT_meshopt_compression\":{}}}", .Compressed),
+        // the packed view stands in a buffer without data
+        ("168}],\"bufferViews\":[{\"buffer\":0,\"byteLength\":96}", "168},{\"byteLength\":96,\"extensions\":{\"EXT_meshopt_compression\":{\"fallback\":true}}}],\"bufferViews\":[{\"buffer\":1,\"byteLength\":96,\"extensions\":{\"EXT_meshopt_compression\":{}}}", .Compressed),
         ("\"scenes\"", "\"extensionsRequired\":[\"XYZ_curved\"],\"scenes\"", .Unsupported(1)),
         ("\"mesh\":0", "\"mesh\":0,\"extensions\":{\"EXT_mesh_gpu_instancing\":{}}", .Unsupported(1)), ("\"count\":8", "\"count\":8,\"sparse\":{}", .Unsupported(1)),
         ("{\"byteLength\":168}", "{\"byteLength\":168,\"uri\":\"brick.bin\"}", .OtherFile), ("\"mesh\":0", "\"mesh\":0,\"skin\":0", .Posed(0)),
@@ -263,4 +265,29 @@ test "a mesh whose triangles cover nothing is skipped, and a flat needle between
 fn glb_threes(places: [[i64; 3]]) -> Glb fails { ImportError } {
     let bytes = glb_shorts(places)
     read_glb(glb_file("{\"asset\":{\"version\":\"2.0\"},\"buffers\":[{\"byteLength\":${bytes.len()}}],\"bufferViews\":[{\"buffer\":0,\"byteLength\":${bytes.len()},\"byteStride\":8}],\"accessors\":[{\"bufferView\":0,\"componentType\":5122,\"count\":${places.len()},\"type\":\"VEC3\"}],\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0}}]}],\"nodes\":[{\"mesh\":0}]}", bytes), .Millimeter)?
+}
+
+test "what a hidden node holds is counted and not read" {
+    let hide = "\"extensions\":{\"KHR_node_visibility\":{\"visible\":false}}"
+    let show = hide.replace("false", "true")
+    assert glb_names("$GLB_MESH,\"extensionsRequired\":[\"KHR_node_visibility\"],\"nodes\":[{\"mesh\":0,\"name\":\"a\"},{\"children\":[2,3],$hide},{\"mesh\":0,\"skin\":0},{\"mesh\":0,$show},{\"mesh\":0,\"name\":\"b\",$show}]")? == ("a b", 2)
+    assert glb_refused(glb_brick("$GLB_MESH,\"nodes\":[{\"mesh\":0,$hide}]")?) == .Some(.Empty)
+}
+
+test "the largest number of its kind is no corner, also when there are as many places" {
+    // 300 places, so that 255 could be one of them. The first three corners make a triangle
+    let bytes: Vec<u8> = Vec.filled(3600, 0)
+    for (at, byte) in [(14u64, 0x80u8), (15, 0x3F), (30, 0x80), (31, 0x3F)] { bytes[at] = byte }
+    for n in [0u8, 1, 2, 0, 1, 255] { bytes.push(n) }
+    let text = "{\"asset\":{\"version\":\"2.0\"},\"buffers\":[{\"byteLength\":3606}],\"bufferViews\":[{\"buffer\":0,\"byteLength\":3600},{\"buffer\":0,\"byteOffset\":3600,\"byteLength\":6}],\"accessors\":[{\"bufferView\":0,\"componentType\":5126,\"count\":300,\"type\":\"VEC3\"},{\"bufferView\":1,\"componentType\":5121,\"count\":6,\"type\":\"SCALAR\"}],$GLB_MESH,\"nodes\":[{\"mesh\":0}]}"
+    assert glb_refused(glb_file(text, bytes)) == .Some(.BadEntry { list: .Accessor, index: 1 })
+    bytes[3605] = 254
+    assert glb_refused(glb_file(text, bytes)) == .None
+}
+
+test "a long name keeps its start" {
+    let name = "x"
+    for _ in 0..600 { name.push("ø") }
+    let part = read_glb(glb_brick("$GLB_MESH,\"nodes\":[{\"mesh\":0,\"name\":\"$name\"}]")?)?.parts[0]
+    assert part.name == name[0..999]
 }

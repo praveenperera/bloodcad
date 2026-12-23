@@ -4,7 +4,7 @@ namespace cad
 pub struct Glb {
     /// Every placed mesh, in the order of the scene
     pub parts: Vec<GlbPart>
-    /// Placed meshes that are only points or lines, or whose triangles cover nothing
+    /// Placed meshes that are hidden, that are only points or lines, or whose triangles cover nothing
     pub skipped: u64
 }
 
@@ -28,7 +28,7 @@ pub fn GlbPart.painted(p: GlbPart) -> Vec<Painted> fails { ImportError } { p.mes
 const GLB_TEXT: u64 = 67_108_864
 /// Most groups of triangles over all placed meshes
 const GLB_GROUPS: u64 = 100_000
-/// Most bytes in a name
+/// Most bytes of a name that are kept
 const GLB_NAME: u64 = 1000
 /// Extensions that a file may require although the reader leaves them out, since they change no shape
 const GLB_LOOKS: [str; 6] = ["KHR_materials_", "KHR_texture_", "EXT_texture_", "MSFT_texture_", "KHR_lights_", "KHR_xmp"]
@@ -67,7 +67,7 @@ const GLB_LOOKS: [str; 6] = ["KHR_materials_", "KHR_texture_", "EXT_texture_", "
 @derive(Copy, Eq) enum GlbWay { Threes, Strip, Fan }
 /// `mixed` tells that it blends into other shapes, unless a node says otherwise
 struct GlbMesh { name: str, groups: Vec<GlbGroup>, mixed: bool }
-struct GlbNode { name: str, mesh: Option<u64>, children: Vec<u64>, place: Affine, form: GlbForm }
+struct GlbNode { name: str, mesh: Option<u64>, children: Vec<u64>, place: Affine, hidden: bool, form: GlbForm }
 /// Whether the triangles in the file have the form that the scene shows
 @derive(Copy, Eq) enum GlbForm { AsStored, Posed, Repeated }
 
@@ -88,14 +88,20 @@ pub fn read_glb(data: [u8], unit: FileUnit = .Meter) -> Glb fails { ImportError 
     let out = Glb { parts: [], skipped: 0 }
     let seen: Vec<bool> = Vec.filled(scene.nodes.len(), false)
     let left = GlbRoom { groups: GLB_GROUPS, triangles: IMPORT_TRIANGLES }
-    let waiting: Vec<(u64, Affine)> = []
-    glb_wait(scene.roots, upright, mut seen, mut waiting)?
-    while waiting.try_pop() is .Some((i, around)) {
-        let n = scene.nodes[i]
-        let at = n.place.then(around)
-        glb_wait(n.children, at, mut seen, mut waiting)?
+    let waiting: Vec<GlbWaiting> = []
+    glb_wait(scene.roots, upright, false, mut seen, mut waiting)?
+    while waiting.try_pop() is .Some(next) {
+        let n = scene.nodes[next.node]
+        let at = n.place.then(next.around)
+        // a hidden node hides all that it holds
+        let hidden = next.hidden || n.hidden
+        glb_wait(n.children, at, hidden, mut seen, mut waiting)?
         let .Some(m) = n.mesh else { continue }
-        if n.form == .Posed { fail .Posed(i) }
+        if hidden {
+            out.skipped += 1
+            continue
+        }
+        if n.form == .Posed { fail .Posed(next.node) }
         if n.form == .Repeated { fail .Unsupported(1) }
         let mesh = scene.meshes[m]
         match glb_part(data, scene, mesh, move if n.name.is_empty() { mesh.name.clone() } else { n.name.clone() }, at, mut left)? {
@@ -107,14 +113,17 @@ pub fn read_glb(data: [u8], unit: FileUnit = .Meter) -> Glb fails { ImportError 
     out
 }
 
+/// A node that still has to be placed, and what the ones around it say
+@derive(Copy) struct GlbWaiting { node: u64, around: Affine, hidden: bool }
+
 /// Puts nodes on the pile so that the first one comes off first
-fn glb_wait(nodes: [u64], at: Affine, mut seen: Vec<bool>, mut waiting: Vec<(u64, Affine)>) fails { ImportError } {
+fn glb_wait(nodes: [u64], around: Affine, hidden: bool, mut seen: Vec<bool>, mut waiting: Vec<GlbWaiting>) fails { ImportError } {
     for k in 0..nodes.len() {
         let i = nodes[nodes.len() - 1 - k]
         // no node stands in two others, which also rules out one that contains itself
         if seen[i] { fail .BadEntry { list: .Node, index: i } }
         seen[i] = true
-        waiting.push((i, at))
+        waiting.push(GlbWaiting { node: i, around, hidden })
     }
 }
 
@@ -150,7 +159,8 @@ fn glb_part(data: [u8], scene: GlbScene, mesh: GlbMesh, move name: str, at: Affi
             let p: [V3; 3] = [ORIGIN; 3]
             for k in 0..3 {
                 let i = if order is .Some(o) { o.whole(data, c[k]) } else { c[k] }
-                if i >= points.count { fail .BadEntry { list: .Accessor, index: g.order ?? g.places } }
+                // the largest number means a new strip to some programs and a corner to others, so no file may use it
+                if i >= points.count || order is .Some(o) && i == o.kind.largest() { fail .BadEntry { list: .Accessor, index: g.order ?? g.places } }
                 let q = v3(points.number(data, i, 0), points.number(data, i, 1), points.number(data, i, 2))
                 if !(std.f64.is_finite(q.x) && std.f64.is_finite(q.y) && std.f64.is_finite(q.z)) { fail .BadEntry { list: .Accessor, index: g.places } }
                 p[k] = at.point(q)
@@ -201,6 +211,9 @@ fn GlbScene.rows(s: GlbScene, i: u64, width: u64, packed: bool) -> GlbRows fails
 }
 
 fn GlbKind.bytes(k: GlbKind) -> u64 { match k { .Signed8 | .Unsigned8 => 1, .Signed16 | .Unsigned16 => 2, .Unsigned32 | .Float32 => 4 } }
+
+/// The largest whole number of a kind without a sign
+fn GlbKind.largest(k: GlbKind) -> u64 { match k.bytes() { 1 => 0xFF, 2 => 0xFFFF, _ => 0xFFFF_FFFF } }
 
 /// The bits of a number, without its sign
 fn GlbRows.bits(r: GlbRows, data: [u8], row: u64, column: u64) -> u32 {
