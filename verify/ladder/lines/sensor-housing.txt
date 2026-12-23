@@ -1,0 +1,40 @@
+# sensor-housing: a housing with a domed top and slots, and a bottom plate that clicks in
+
+part housing
+bodies 1
+tunnels 11
+bounds -45 -30 0 to 45 30 40
+volume 29931 to 30536
+post rect 90 60 corner 12 at 0 0 from 0 to 13.8
+hole rect 86 56 corner 10 at 0 0 from 0 to 13.8
+# the dome is part of a ball around 0, 0, -110
+solid at 20 0 from sqrt(148*148-20*20)-110 to sqrt(150*150-20*20)-110
+solid at -30 +-15 from sqrt(148*148-30*30-15*15)-110 to sqrt(150*150-30*30-15*15)-110
+wall 2 at 20 0 37.6, 0 25 36.9, -30 15 34.8, 0 28.4 34.8, 43.6 0 31.3 within 0.12
+wall min 1.85 from -45 -30 0 to 45 30 13
+hole slot 2.5 30 at -15 0 through times 7 step 5 0 within 0.15
+post d 7 at +-32 +-18 from 6 to out flat
+hole d 2.5 at +-32 +-18 from 6 to 16 flat
+hole rect 8.6 4.2 along y at +-20 15.9 from -30 to -28, 28 to 30
+
+part plate
+bodies 1
+tunnels 0
+bounds -45 -30 -2.6 to 45 30 17.5
+volume 20724 to 21143
+post rect 90 60 corner 12 at 0 0 from -2.6 to -0.2
+post rect 85.4 55.4 corner 9.7 at 0 0 from -0.2 to 1.4
+solid at 0 0 from -2.6 to 1.4
+within 0.05
+solid along y at +-20 8 from -27.7 to -26.3, 26.3 to 27.7
+solid along y at +-20 14.5 from -29.2 to -26.3, 26.3 to 29.2
+solid along y at +-20 16.25 from -28.45 to -26.3, 26.3 to 28.45
+solid along x at +-27 8 from -24 to -16, 16 to 24
+solid along x at +-28.5 14.5 from -24 to -16, 16 to 24
+solid at +-20 +-28.4 from 14 to 16.333
+solid at +-20 +-27 from -2.6 to 17.5
+overhang max 52
+gap housing plate 0.12 to 0.25
+stopped plate slide +-1 0 0
+stopped plate slide 0 +-1 0
+stopped plate slide 0 0 +-1

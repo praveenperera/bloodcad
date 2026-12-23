@@ -215,6 +215,7 @@ self-intersecting surface. Each check also has its own method:
   `closest_points` between two passages can be [slightly less](recipes.md#measure-a-part)
 - `bed_fit`, `bed_contact`, `first_layer_area`, `section_area`, `overhang`,
   `overhang_places`, `held_from_bed`, `support_volume`, `air_starts`, `bodies`, `self_crossing`
+- `overhang_reach` tells how far an overhang is from the walls that carry it when it is printed, or that it starts in the air
 - `overhang_above_itself` counts only the overhang that has the part itself below it, where supports
   from the bed cannot reach
 

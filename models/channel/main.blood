@@ -45,7 +45,7 @@ layer Build: kit.Builder {
         }
         let design = kit.Design.new(printer)
         // the small roofs of the pin holes, which print on their side, need no supports
-        let options = kit.PartOptions { most_overhang: if c.tails { .None } else { .Some(400.0) } }
+        let options = kit.PartOptions { most_reach: if c.tails { .None } else { .Some(2.5) } }
         if seams.is_empty() { let _ = design.part("channel", whole, options)? } else { let _ = design.split("channel", whole, seams, .{ part: options })? }
         design
     }

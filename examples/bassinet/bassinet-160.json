@@ -1,14 +1,8 @@
 {
   "format": "printable-parts",
   "version": 1,
-  "model": "doll-bassinet",
+  "model": "bassinet",
   "unit": "mm",
-  "parameters": {
-    "inside_length_mm": 250.8,
-    "rim_width_mm": 160.0,
-    "clearance_mm": 0.25,
-    "chord_mm": 0.01
-  },
   "bed_mm": {
     "width": 256.0,
     "depth": 256.0
@@ -17,21 +11,8 @@
     {
       "id": "basket",
       "mesh": "parts/basket.stl",
-      "sha256": "1aac72371225f578b0885c78624634b7a4ab76577506d39cef2d61f51265055c",
-      "triangles": 6740,
-      "volume_mm3": 269180.7262,
-      "low_mm": {
-        "x": -127.2,
-        "y": -80.0,
-        "z": 0.0
-      },
-      "high_mm": {
-        "x": 127.2,
-        "y": 80.0,
-        "z": 54.0
-      },
-      "bed_contact_mm2": 29499.3215,
-      "overhang_45_mm2": 11.362,
+      "sha256": "51df6fd61ef6ccc6fe172b5ce73b73c41b9bf4f71ac876176fc82e07bf493de3",
+      "assembled_mesh": "assembled/basket.stl",
       "print_transform": [
         1.0,
         0.0,
@@ -64,27 +45,14 @@
     {
       "id": "frame-left",
       "mesh": "parts/frame-left.stl",
-      "sha256": "771e5c74c62eedd49b3a1e517cbf760541483cc94a0e0df097bcaec018097681",
-      "triangles": 1680,
-      "volume_mm3": 54559.3662,
-      "low_mm": {
-        "x": -90.997,
-        "y": -68.1411,
-        "z": 0.0
-      },
-      "high_mm": {
-        "x": 90.997,
-        "y": 68.141,
-        "z": 10.0
-      },
-      "bed_contact_mm2": 4530.811,
-      "overhang_45_mm2": 639.7927,
+      "sha256": "1638b809b7840567122bbbb9780a68acfaeff203676c1f9bdb76bd7899106e47",
+      "assembled_mesh": "assembled/frame-left.stl",
       "print_transform": [
-        -1.0,
+        1.0,
         0.0,
         0.0,
         0.0,
-        -1.0,
+        1.0,
         0.0,
         0.0,
         0.0,
@@ -95,11 +63,11 @@
       ],
       "assembly_transform": [
         0.0,
-        -1.0,
+        1.0,
         0.0,
-        0.382683432365,
+        -0.382683432365,
         0.0,
-        0.923879532511,
+        -0.923879532511,
         -0.923879532511,
         0.0,
         0.382683432365,
@@ -111,21 +79,8 @@
     {
       "id": "frame-right",
       "mesh": "parts/frame-right.stl",
-      "sha256": "771e5c74c62eedd49b3a1e517cbf760541483cc94a0e0df097bcaec018097681",
-      "triangles": 1680,
-      "volume_mm3": 54559.3662,
-      "low_mm": {
-        "x": -90.997,
-        "y": -68.1411,
-        "z": 0.0
-      },
-      "high_mm": {
-        "x": 90.997,
-        "y": 68.141,
-        "z": 10.0
-      },
-      "bed_contact_mm2": 4530.811,
-      "overhang_45_mm2": 639.7927,
+      "sha256": "90844713073c11c2bc7752d3d41f63f847de7a718145cc7306d240b5ce1d55aa",
+      "assembled_mesh": "assembled/frame-right.stl",
       "print_transform": [
         1.0,
         0.0,
@@ -162,50 +117,15 @@
       "name": "basket",
       "parts": [
         "basket"
-      ],
-      "size_mm": {
-        "x": 254.4,
-        "y": 160.0,
-        "z": 54.0
-      },
-      "margin_mm": {
-        "left": 0.8,
-        "right": 0.8,
-        "front": 48.0,
-        "back": 48.0
-      },
-      "smallest_margin_mm": 0.8,
-      "smallest_part_gap_mm": null
+      ]
     },
     {
       "number": 2,
-      "name": "frames",
+      "name": "frame-left, frame-right",
       "parts": [
         "frame-left",
         "frame-right"
-      ],
-      "size_mm": {
-        "x": 199.994,
-        "y": 251.5812,
-        "z": 10.0
-      },
-      "margin_mm": {
-        "left": 28.003,
-        "right": 28.003,
-        "front": 2.2094,
-        "back": 2.2094
-      },
-      "smallest_margin_mm": 2.2094,
-      "smallest_part_gap_mm": 5.3342
+      ]
     }
-  ],
-  "fit": {
-    "tab_clearance_mm": 0.25,
-    "measured_left_mm": 0.25,
-    "measured_right_mm": 0.25
-  },
-  "notes": [
-    "Plate 1 (basket) leaves 0.8 mm to the edge of the bed, so a brim or skirt may not fit",
-    "Plate 2 (frames) leaves 2.2 mm to the edge of the bed, so a brim or skirt may not fit"
   ]
 }

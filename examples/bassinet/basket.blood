@@ -70,12 +70,12 @@ fn inside_levels() -> Vec<Level> {
 }
 
 /// The rounded basket with its rim, two stars and four tilted slots
-pub fn basket(d: Dimensions, tolerance: cad.Tolerance) -> cad.Solid fails { cad.ShapeError } {
+fn basket(d: Dimensions, gap: f64, tolerance: cad.Tolerance) -> cad.Solid fails { cad.ShapeError } {
     let outside = shell(d, outside_levels(), tolerance)?
     let inside = shell(d, inside_levels(), tolerance)?
     let body = cad.cut(outside, inside)?
     let slot = cad.box(
-        FRAME_THICKNESS + 2.0 * d.clearance, TAB_WIDTH + 2.0 * d.clearance, 16.0, .Center(cad.ORIGIN))?
+        FRAME_THICKNESS + 2.0 * gap, TAB_WIDTH + 2.0 * gap, 16.0, .Center(cad.ORIGIN))?
     let stamp = star()?
     for end in [-1.0f64, 1.0] {
         // turning around the slot entrance seats the tabs on the underside
