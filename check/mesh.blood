@@ -13,7 +13,15 @@ pub fn Point.len(p: Point) -> f64 { p.dot(p).sqrt() }
 /// A triangle with its box and the numbers of its corners. Equal positions have equal numbers
 @derive(Copy) pub struct Triangle { pub at: [Point; 3], pub ids: [u64; 3], pub low: Point, pub high: Point }
 
-@derive(Copy, Eq) pub enum StlError { WrongLength, Empty, NotFinite }
+/// Why a file is not a binary STL file that can be checked
+@derive(Copy, Eq) pub enum StlError {
+    /// Another number of bytes than the triangle count asks for, or a file in text form
+    WrongLength
+    /// No triangles
+    Empty
+    /// A coordinate that is not a number or is infinite
+    NotFinite
+}
 
 /// A parsed binary STL file with at least one triangle
 pub struct Mesh { priv triangles: Vec<Triangle>, priv corners: u64 }
