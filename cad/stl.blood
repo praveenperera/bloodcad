@@ -87,7 +87,7 @@ pub struct PartName { priv text: str }
 @derive(Copy, Eq, std.Show) pub enum NameError {
     /// Nothing but blanks, or more than 60 bytes
     BadLength
-    /// A line break or another control character
+    /// A line break or another control character, or a backslash at the end, which joins two lines of an OBJ file
     BadCharacter
 }
 
@@ -96,6 +96,7 @@ pub fn PartName.new(name: str) -> PartName fails { NameError } {
     let text = name.trim()
     if text.is_empty() || text.len() > 60 { fail .BadLength }
     for b in std.bytes.of_str(text) { if b < 32 || b == 127 { fail .BadCharacter } }
+    if text.ends_with("\\") { fail .BadCharacter }
     PartName { text }
 }
 
@@ -178,7 +179,8 @@ pub fn read_stl(data: [u8], unit: FileUnit = .Millimeter) -> Mesh fails { Import
     // binary headers may start with the word solid too, so the size decides
     let count: u64 = if data.len() >= 84 { stl_word(data, 80).to_u64() } else { 0 }
     if data.len() >= 84 && data.len() == 84 + 50 * count { return import_mesh(stl_binary(data, count, scale)?)? }
-    if stl_is_text(data) { return import_mesh(stl_text(data, scale)?)? }
+    let text = import_text(data)
+    if stl_is_text(text) { return import_mesh(stl_text(text, scale)?)? }
     if data.len() < 84 { fail .WrongLength { wanted: 84, found: data.len() } }
     fail .WrongLength { wanted: 84 + 50 * count, found: data.len() }
 }

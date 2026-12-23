@@ -21,6 +21,8 @@ pub enum Chain {
 const OUTLINE_JOIN: f64 = SPECK
 /// How far the arcs that stand in for a spline may be from it, in mm
 const OUTLINE_CHORD: f64 = 0.001
+/// Most lines that stand in for one arc whose center is out of reach
+const OUTLINE_STEPS: u64 = 1000
 /// Most curves of one drawing
 pub const IMPORT_CURVES: u64 = 200_000
 
@@ -66,7 +68,19 @@ pub fn ChainPen.arc_to(mut p: ChainPen, to: V2, center: V2, u: V2, v: V2, start:
     p.from = to
     let m = p.place
     let (middle, a, b) = (m.point(center), m.vector(u), m.vector(v))
-    if !(a.in_reach() && b.in_reach() && middle.in_reach()) { fail .Shape(.OutOfReach) }
+    if !(a.in_reach() && b.in_reach() && middle.in_reach()) {
+        // programs write nearly straight sides as arcs around a center far away. Core arcs do not reach
+        // that far, but a few lines follow such a side: over an angle s they leave it by r s² / 8
+        let steps = std.f64.ceil(sweep.abs() * std.f64.sqrt(a.len().max(b.len()) / (8.0 * OUTLINE_CHORD)))
+        if !(steps <= OUTLINE_STEPS.to_f64()) { fail .Shape(.OutOfReach) }
+        let n = steps.to_u64()
+        for i in 1..=n {
+            let (s, k) = std.f64.sin_cos(start + sweep * i.to_f64() / n.to_f64())
+            let end = m.point(if i == n { to } else { center.plus(u.times(k)).plus(v.times(s)) })
+            if end.minus(p.chain.last).len() > OUTLINE_JOIN { p.add(.Line { from: p.chain.last, to: end })? }
+        }
+        return
+    }
     // an arc shorter than the shortest edge has nothing to show
     if !(a.len().max(b.len()) * sweep.abs() > OUTLINE_JOIN) { return }
     p.add(.Arc { from: p.chain.last, to: m.point(to), center: middle, u: a, v: b, start, sweep })?
@@ -254,12 +268,17 @@ pub fn profiles_of(loops: [Loop], rule: FillRule = .EvenOdd) -> Vec<Profile> fai
         boxes.push((low, high))
         shapes.push(points)
     }
-    if outlines_meet(move sides) { fail .OutlinesMeet }
+    if outlines_meet(sides) { fail .OutlinesMeet }
     // the loops do not touch, so any point of a loop tells whether all of it lies inside another one
     let around: Vec<Vec<u64>> = []
+    let tree = BoxTree.new([Bounds { low: v3(b.0.x, b.0.y, 0.0), high: v3(b.1.x, b.1.y, 0.0) } for b in boxes])
+    let stack: Vec<u64> = []
+    let near: Vec<u64> = []
     for i in 0..loops.len() {
         let p = shapes[i][0]
-        around.push([k for k in 0..loops.len() if k != i && p.x > boxes[k].0.x && p.x < boxes[k].1.x && p.y > boxes[k].0.y && p.y < boxes[k].1.y && encloses(shapes[k], p)])
+        near.clear()
+        tree.collect(Bounds { low: v3(p.x, p.y, 0.0), high: v3(p.x, p.y, 0.0) }, mut stack, mut near)
+        around.push([k for k in near if k != i && p.x > boxes[k].0.x && p.x < boxes[k].1.x && p.y > boxes[k].0.y && p.y < boxes[k].1.y && encloses(shapes[k], p)])
     }
     let turns: Vec<i64> = [if polygon_area(p) > 0.0 { 1i64 } else { -1i64 } for p in shapes]
     let holes: Vec<Vec<Loop>> = Vec.from_fn<Vec<Loop>>(loops.len()) { _ => [] }
@@ -291,14 +310,19 @@ pub fn profiles_of(loops: [Loop], rule: FillRule = .EvenOdd) -> Vec<Profile> fai
 }
 
 /// Whether sides of different outlines cross or touch
-fn outlines_meet(move sides: Vec<OutlineSide>) -> bool {
-    sides.sort_by { a, b => by_key((a.from.x.min(a.to.x), a.outline), (b.from.x.min(b.to.x), b.outline)) }
+fn outlines_meet(sides: [OutlineSide]) -> bool {
+    let tree = BoxTree.new([Bounds {
+        low: v3(s.from.x.min(s.to.x) - JOIN, s.from.y.min(s.to.y) - JOIN, 0.0)
+        high: v3(s.from.x.max(s.to.x) + JOIN, s.from.y.max(s.to.y) + JOIN, 0.0)
+    } for s in sides])
+    let stack: Vec<u64> = []
+    let near: Vec<u64> = []
     for i in 0..sides.len() {
         let a = sides[i]
-        let end = a.from.x.max(a.to.x) + JOIN
-        for j in (i + 1)..sides.len() {
+        near.clear()
+        tree.collect(tree.boxes[i], mut stack, mut near)
+        for j in near {
             let b = sides[j]
-            if b.from.x.min(b.to.x) > end { break }
             if a.outline != b.outline && segments_meet(a.from, a.to, b.from, b.to) { return true }
         }
     }

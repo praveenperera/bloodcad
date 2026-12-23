@@ -51,3 +51,17 @@ test "damaged OBJ files are refused with the line" {
     assert obj_refused("# nothing\n") == .Some(ImportError.Empty)
     assert obj_refused("v 0 0 2e6\n") == .Some(ImportError.Shape(.OutOfReach))
 }
+
+test "faces with a doubled corner and objects without a surface do no harm" {
+    let base = "v 0 0 0\nv 10 0 0\nv 10 10 0\nv 0 10 0\nv 5 5 10\n"
+    let pyramid = "o roof\nf 4 3 2 1\nf 1 2 5 5\nf 2 3 5 5\nf 3 4 5 5\nf 5 4 1 5\n"
+    let parts = obj("$base${pyramid}o nothing\nf 1 1 2\nf 1 2 2 1\n")?
+    assert parts.len() == 1 && parts[0].name == "roof"
+    assert near(parts[0].mesh.to_solids()?[0].volume(), 1000.0 / 3.0, 1e-9)
+    assert obj_refused("${base}f 1 1 2\n") == .Some(ImportError.Empty)
+    assert obj("# from C:\\parts\\\n$base$pyramid")?[0].mesh.points().len() == 5
+    // some editors put a mark in front of the text
+    let marked = b"\xef\xbb\xbf".to_vec()
+    for b in std.bytes.of_str("$base$pyramid") { marked.push(b) }
+    assert read_obj(marked)?.len() == 1
+}

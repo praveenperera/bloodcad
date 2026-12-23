@@ -103,4 +103,7 @@ test "part names hold one line of text" {
     assert PartName.new("  left bracket ")?.text() == "left bracket"
     assert (try PartName.new(" ")).err() == .Some(NameError.BadLength)
     assert (try PartName.new("a\nvertex 0 0 0")).err() == .Some(NameError.BadCharacter)
+    // an OBJ file would go on with the name in the next line
+    assert (try PartName.new("clip\\")).err() == .Some(NameError.BadCharacter)
+    assert PartName.new("a\\b")?.text() == "a\\b"
 }

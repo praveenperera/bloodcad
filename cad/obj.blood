@@ -62,6 +62,7 @@ const OBJ_CORNERS: u64 = 10_000
 /// and materials are not read, and neither are free-form curves and surfaces, which are refused
 pub fn read_obj(data: [u8], unit: FileUnit = .Millimeter) -> Vec<MeshPart> fails { ImportError } {
     import_length(data)?
+    let data = import_text(data)
     let scale = unit.millimeters()
     let points: Vec<V3> = []
     let out: Vec<MeshPart> = []
@@ -75,7 +76,9 @@ pub fn read_obj(data: [u8], unit: FileUnit = .Millimeter) -> Vec<MeshPart> fails
         line += 1
         let start = at
         let end = std.bytes.next_line(data, mut at)
-        let more = end > start && data[end - 1] == '\\'
+        // a comment may end in a path of Windows, which does not carry on
+        let note = joined.len() == 0 && std.bytes.trim_ascii_start(data[start..end]).starts_with(b"#")
+        let more = !note && end > start && data[end - 1] == '\\'
         if more || joined.len() > 0 {
             // a backslash at the end carries on in the next line
             for b in data[start..(if more { end - 1 } else { end })] { joined.push(b) }
@@ -120,8 +123,11 @@ fn obj_lists(words: [str], word: str) -> bool {
 }
 
 fn obj_finish(mut out: Vec<MeshPart>, name: str, mut faces: Vec<[V3; 3]>) fails { ImportError } {
-    if faces.len() == 0 { return }
-    out.push(MeshPart { name: name.clone(), mesh: import_mesh(faces)? })
+    // an object whose faces cover nothing is no part, but it does not spoil the others
+    match (try import_mesh(faces)) {
+        .Ok(mesh) => { out.push(MeshPart { name: name.clone(), mesh: move mesh }) }
+        .Err(e) => { if e != ImportError.Empty { fail e } }
+    }
     faces.clear()
 }
 
@@ -143,7 +149,10 @@ fn obj_corners(text: [u8], mut at: u64, points: [V3], line: u64) -> Vec<V3> fail
 }
 
 /// Cuts a flat face into triangles
-fn obj_fan(corners: [V3], line: u64, mut faces: Vec<[V3; 3]>) fails { ImportError } {
+fn obj_fan(all: [V3], line: u64, mut faces: Vec<[V3; 3]>) fails { ImportError } {
+    // programs write a triangle at a pole as a face of four corners, two of them in one place
+    let corners = [all[i] for i in 0..all.len() if !same_corner(all[i], all[(i + 1) % all.len()])]
+    if corners.len() < 3 { return }
     if corners.len() == 3 {
         faces.push([corners[0], corners[1], corners[2]])
         return

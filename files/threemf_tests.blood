@@ -133,3 +133,18 @@ test "a triangle without a color of its own has the one of its object" {
     assert r.parts[0].color is .Some(c) && c[0] == 0 && c[1] == 255
     assert r.parts[1].color is .None
 }
+
+test "an object without triangles is skipped, and points without one cost nothing" {
+    let brick = mesh_xml(cad.box(1.0, 1.0, 1.0)?)
+    let objects = "<object id=\"1\">$brick</object><object id=\"2\"><mesh><vertices/><triangles/></mesh></object>"
+    let r = threemf(model_xml(objects, "<item objectid=\"1\"/><item objectid=\"2\"/>"))?
+    assert r.parts.len() == 1 && r.skipped == 1
+    // 50,000 points placed 2,000 times with 12 triangles
+    let many = "<vertices>"
+    for _ in 0..50_000 { many.push("<vertex x=\"0\" y=\"0\" z=\"0\"/>") }
+    let shifted = brick.replace("</vertices>", "${many.replace("<vertices>", "")}</vertices>")
+    let items = ""
+    for _ in 0..2000 { items.push("<item objectid=\"1\"/>") }
+    let crowd = threemf(model_xml("<object id=\"1\">$shifted</object>", items))?
+    assert crowd.parts.len() == 2000 && crowd.parts[1999].mesh.triangle_count() == 12
+}

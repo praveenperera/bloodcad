@@ -62,7 +62,8 @@ surface through itself has to call `Solid.is_tangled` before it returns.
 A reader of a file returns a `Mesh`, repairs work on a `Mesh`, and `Mesh.to_solid`
 and `Mesh.to_solids` are the only ways from there to a `Solid`. The first
 makes one solid. The second splits a file into its bodies, each with its
-cavities, and also refuses a body that passes through itself. Several parts are a
+cavities, and also refuses walls of no thickness. It has a search for crossings of
+its own, because 32-bit files get coarser far from the origin. Several parts are a
 list of solids. There is no solid that holds parts nobody compared, and `fit`
 tells whether two solids overlap.
 

@@ -128,3 +128,21 @@ test "outlines above each other join at their own heights" {
     assert d.outlines.len() == 4 && d.outlines[3].height == -3.0
     for o in d.outlines { assert o.chain is .Closed(l) && near(l.area().abs(), 25.0, 1e-9) }
 }
+
+test "rounding, dots and invisible entities do not spoil the others" {
+    // a side with a bulge that turns around a center 2500 m away
+    let flat = dxf("0 LWPOLYLINE 8 0 70 1 10 0 20 0 42 0.00001 10 100 20 0 10 100 20 50 10 0 20 50")?
+    assert near(flat.profiles()?[0].area(), 5000.0, 0.1)
+    let noisy = dxf("0 LINE 8 0 10 0 20 0 30 0 11 5 21 0 31 1e-15")?
+    assert noisy.outlines.len() == 1 && noisy.outlines[0].height == 0.0
+    // the third side is shorter than the distance over which ends meet
+    let short = dxf("0 LINE 10 0 20 0 11 10 21 0 0 LINE 10 10 20 0 11 0 21 10 0 LINE 10 0 20 10 11 0 21 9.9995 0 LINE 10 0 20 9.9995 11 0 21 0")?
+    assert short.outlines.len() == 1 && near(short.profiles()?[0].area(), 50.0, 0.01)
+    let dot = dxf("0 LWPOLYLINE 8 0 70 0 10 3 20 3 0 CIRCLE 10 0 20 0 40 5")?
+    assert dot.outlines.len() == 1 && dot.skipped.len() == 0
+    let secret = dxf("0 CIRCLE 10 0 20 0 40 5 0 CIRCLE 60 1 10 0 20 0 40 2")?
+    assert secret.profiles()?[0].loops().len() == 1 && secret.skipped[0].1 == 1
+    let marked = b"\xef\xbb\xbf".to_vec()
+    for b in std.bytes.of_str(dxf_text("0 CIRCLE 10 0 20 0 40 5")) { marked.push(b) }
+    assert read_dxf(marked)?.outlines.len() == 1
+}

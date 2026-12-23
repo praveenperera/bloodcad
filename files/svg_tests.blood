@@ -153,3 +153,11 @@ test "the view box puts the drawing on its page" {
     // without a real size the numbers of the file stay
     assert svg(square, "viewBox=\"10 20 100 100\"")?.shapes[0].chains[0] is .Closed(l) && l.curves()[0].from_point().y == -20.0
 }
+
+test "invisible shapes and the frames of flowing text are not outlines" {
+    let s = svg("<g visibility=\"hidden\"><circle r=\"1\"/><circle r=\"2\" style=\"visibility:visible\"/></g><flowRoot><flowRegion><rect width=\"50\" height=\"50\"/></flowRegion></flowRoot>")?
+    assert s.shapes.len() == 1 && near(s.profiles()?[0].area(), 4.0 * std.f64.PI, 1e-9)
+    assert s.skipped.len() == 1 && s.skipped[0].0 == "flowRoot"
+    assert svg_refused("<g style=\"transform:translate(100px,0)\"><circle r=\"3\"/></g>") == .Some(cad.ImportError.Unsupported(3))
+    assert svg("<g style=\"transform:none\"><circle r=\"3\"/></g>")?.shapes.len() == 1
+}

@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 
 node=verify/node_modules/.bin/node
 compiler() { blood check && blood lint; }
-markers() { ! grep -rnE "^(<{7}|\|{7}|>{7})( |$)" --exclude-dir=node_modules README.md docs scripts cad check print view kit models stress examples verify workspace.blood; }
+markers() { ! grep -rnE "^(<{7}|\|{7}|>{7})( |$)" --exclude-dir=node_modules README.md docs scripts cad files check print view kit models stress examples verify workspace.blood; }
 units() { blood test; }
 programs() { blood build bassinet.main --dev -o build/bassinet && blood build check.main --release -o build/check; }
 print_programs() { blood build print_example.main --dev -o build/print-example && blood build pack.main --dev -o build/pack; }

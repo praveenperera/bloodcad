@@ -45,6 +45,7 @@ struct DxfPiece { order: u64, layer: str, height: f64, path: Path }
 pub fn read_dxf(data: [u8], options: DxfOptions = DxfOptions {}) -> Dxf fails { ImportError } {
     import_length(data)?
     if data.len() >= 18 && data[0..18] == b"AutoCAD Binary DXF" { fail .Unsupported(1) }
+    let data = import_text(data)
     let (entities, unit) = dxf_entities(data)?
     let scale = match options.unit { .Some(u) => u.millimeters(), .None => dxf_unit(unit)? }
     let skipped: Map<str, u64> = Map.new()
@@ -67,8 +68,9 @@ pub fn read_dxf(data: [u8], options: DxfOptions = DxfOptions {}) -> Dxf fails { 
         }
         let layer = match e.group(8) { .Some(g) => import_name(data[g.from..g.to]), .None => "0" }
         if options.layer is .Some(wanted) && wanted != layer { continue }
-        // group 67 marks what belongs to a sheet of paper and not to the model
-        let drawn: Option<(ChainPen, f64)> = if (e.count(data, 67)? ?? 0) == 1 { .None } else { e.draw(data, points, scale)? }
+        // group 67 marks what belongs to a sheet of paper and not to the model, and 60 what is not visible
+        let away = e.count(data, 67)? == .Some(1) || e.count(data, 60)? == .Some(1)
+        let drawn: Option<(ChainPen, f64)> = if away { .None } else { e.draw(data, points, scale)? }
         let .Some(d) = drawn else {
             skipped.insert(e.kind.clone(), (skipped.lookup(e.kind) ?? 0) + 1)
             continue
@@ -80,7 +82,8 @@ pub fn read_dxf(data: [u8], options: DxfOptions = DxfOptions {}) -> Dxf fails { 
         if count > IMPORT_CURVES { fail .TooMany(IMPORT_CURVES) }
         match ChainPen.finish(move pen, false)? {
             .Some(.Closed(l)) => { outlines.push((i, DxfOutline { layer, height, chain: .Closed(l.clone()) })) }
-            .Some(.Open(path)) => { pieces.push(DxfPiece { order: i, layer, height, path: path.clone() }) }
+            // the neighbors of a piece this short meet without it, and its own ends would meet each other
+            .Some(.Open(path)) => { if !dxf_is_dot(path) { pieces.push(DxfPiece { order: i, layer, height, path: path.clone() }) } }
             // an entity without length draws nothing
             .None => {}
         }
@@ -228,7 +231,7 @@ fn DxfEntity.draw(e: DxfEntity, data: [u8], points: [DxfEntity], scale: f64) -> 
             let from = v2(e.number(data, 10)?, e.number(data, 20)?)
             let to = v2(e.number(data, 11)?, e.number(data, 21)?)
             let z = e.number_or(data, 30, 0.0)?
-            if z != e.number_or(data, 31, 0.0)? { fail .Unsupported(e.line) }
+            if !dxf_level(z, e.number_or(data, 31, 0.0)?, scale) { fail .Unsupported(e.line) }
             let pen = ChainPen.new(world, from)?
             pen.line_to(to)?
             .Some((pen, z * scale))
@@ -259,7 +262,7 @@ fn DxfEntity.draw(e: DxfEntity, data: [u8], points: [DxfEntity], scale: f64) -> 
             let flip = e.flipped(data)?
             let c = v2(e.number(data, 10)?, e.number(data, 20)?)
             let u = v2(e.number(data, 11)?, e.number(data, 21)?)
-            if e.number_or(data, 31, 0.0)? != 0.0 { fail .Unsupported(e.line) }
+            if !dxf_level(0.0, e.number_or(data, 31, 0.0)?, scale) { fail .Unsupported(e.line) }
             let ratio = e.number(data, 40)?
             if !(ratio > 0.0 && ratio <= 1.0 && u.len() > 0.0) { fail .BadNumber(e.line) }
             let v = u.left().times(if flip { -ratio } else { ratio })
@@ -302,7 +305,7 @@ fn DxfEntity.draw(e: DxfEntity, data: [u8], points: [DxfEntity], scale: f64) -> 
                 if (p.count(data, 70)? ?? 0) & 16 != 0 { continue }
                 let height = p.number_or(data, 30, 0.0)?
                 if space && places.len() == 0 { z = height }
-                if space && height != z { fail .Unsupported(p.line) }
+                if space && !dxf_level(z, height, scale) { fail .Unsupported(p.line) }
                 places.push((v2(p.number(data, 10)?, p.number(data, 20)?), if space { 0.0 } else { p.number_or(data, 42, 0.0)? }))
             }
             let pen = dxf_bulges(if flip { below } else { world }, places, flags % 2 == 1, e.line)?
@@ -313,10 +316,19 @@ fn DxfEntity.draw(e: DxfEntity, data: [u8], points: [DxfEntity], scale: f64) -> 
     }
 }
 
+/// Whether two heights of the file are the same, apart from rounding
+fn dxf_level(a: f64, b: f64, scale: f64) -> bool { (a - b).abs() * scale <= SPECK }
+
+/// Whether everything of a path is so close together that its ends could not be told apart
+fn dxf_is_dot(p: Path) -> bool {
+    for c in p.curves { if c.to_point().minus(p.first).len() > DXF_JOIN { return false } }
+    true
+}
+
 /// Lines and arcs from point to point. A bulge is the tangent of a quarter of the turn to the next
 /// point, above zero for a left turn
 fn dxf_bulges(place: Affine2, points: [(V2, f64)], closed: bool, line: u64) -> ChainPen fails { ImportError } {
-    if points.len() < 2 { fail .BadSyntax(line) }
+    if points.len() == 0 { fail .BadSyntax(line) }
     let pen = ChainPen.new(place, points[0].0)?
     let n = points.len()
     for i in 0..(if closed { n } else { n - 1 }) {
@@ -358,7 +370,7 @@ fn dxf_spline(e: DxfEntity, data: [u8], place: Affine2, scale: f64) -> (ChainPen
     if !good { fail .BadSyntax(e.line) }
     for i in 1..knots.len() { if knots[i] < knots[i - 1] { fail .BadNumber(e.line) } }
     let z: f64 = if zs.len() > 0 { zs[0] } else { 0.0 }
-    for other in zs { if other != z { fail .Unsupported(e.line) } }
+    for other in zs { if !dxf_level(z, other, scale) { fail .Unsupported(e.line) } }
     let points: Vec<V3> = []
     for i in 0..xs.len() {
         let w: f64 = if weights.len() > 0 { weights[i] } else { 1.0 }

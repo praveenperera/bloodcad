@@ -4,7 +4,8 @@ namespace files
 pub struct ThreeMf {
     /// Every placed mesh, in the order of the build
     pub parts: Vec<ThreeMfPart>
-    /// Placed meshes that are no solid material, such as supports and the modifiers of a slicer
+    /// Placed meshes that are no solid material, such as supports and the modifiers of a slicer, or that
+    /// have no triangles
     pub skipped: u64
 }
 
@@ -350,16 +351,21 @@ fn ThreeMfBuild.place(mut b: ThreeMfBuild, r: ThreeMfRef, around: cad.Affine, ob
             }
             b.triangles += corners.len() / 3
             if b.triangles > cad.IMPORT_TRIANGLES { fail .TooMany(cad.IMPORT_TRIANGLES) }
-            let moved = [at.point(p) for p in points]
             let mirrored = at.mirrors()
             let places: Vec<[cad.V3; 3]> = []
             for t in 0..(corners.len() / 3) {
-                let (p, q, s) = (moved[corners[3 * t]], moved[corners[3 * t + 1]], moved[corners[3 * t + 2]])
+                // only triangles are limited over all placements, so a point without one must cost nothing
+                let (p, q, s) = (at.point(points[corners[3 * t]]), at.point(points[corners[3 * t + 1]]), at.point(points[corners[3 * t + 2]]))
                 places.push(if mirrored { [p, s, q] } else { [p, q, s] })
             }
             let color = threemf_most(model.palettes, colors)
-            let mesh = cad.import_mesh(places)?
-            b.out.parts.push(ThreeMfPart { name, object, color, mesh })
+            match (try cad.import_mesh(places)) {
+                .Ok(mesh) => { b.out.parts.push(ThreeMfPart { name, object, color, mesh: move mesh }) }
+                .Err(e) => {
+                    if e != cad.ImportError.Empty { fail e }
+                    b.out.skipped += 1
+                }
+            }
         }
     }
 }

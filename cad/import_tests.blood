@@ -55,3 +55,13 @@ test "numbers are read in full or refused" {
         assert (try import_number(std.bytes.of_str(bad), 3)).err() == .Some(ImportError.BadNumber(3))
     }
 }
+
+test "a wall without thickness is refused, and a thin one is not" {
+    // a cavity that reaches the top of its cube leaves a lid that is not there
+    let flush = loose([cube(10.0, 0.0, 0.0, 0.0)?])
+    for t in turned_over(loose([cube(6.0, 0.0, 0.0, 2.0)?])) { flush.push(t) }
+    assert bodies_refused(flush) == .Some(ImportError.CrossesItself)
+    let thin = loose([cube(10.0, 0.0, 0.0, 0.0)?])
+    for t in turned_over(loose([cube(6.0, 0.0, 0.0, 1.99)?])) { thin.push(t) }
+    assert near(import_mesh(thin)?.to_solids()?[0].volume(), 784.0, 1e-9)
+}

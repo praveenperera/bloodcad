@@ -44,7 +44,7 @@ const SVG_HIDDEN: [str; 13] = [
     "script", "namedview", "filter",
 ]
 /// Elements that show something the reader does not know
-const SVG_UNKNOWN: [str; 5] = ["text", "use", "image", "foreignObject", "switch"]
+const SVG_UNKNOWN: [str; 6] = ["text", "flowRoot", "use", "image", "foreignObject", "switch"]
 
 fn svg_lists(words: [str], word: str) -> bool {
     for w in words { if w == word { return true } }
@@ -52,13 +52,14 @@ fn svg_lists(words: [str], word: str) -> bool {
 }
 
 /// What an element hands down to the ones inside it
-@derive(Copy) struct SvgState { place: cad.Affine2, rule: cad.FillRule }
+@derive(Copy) struct SvgState { place: cad.Affine2, rule: cad.FillRule, shown: bool }
 
 /// Reads the shapes of an SVG file: paths, rectangles, circles, ellipses, lines and polygons
 ///
-/// Transforms of the elements and the groups around them apply. `display: none` hides an element. Fill
-/// rules count from attributes and `style` attributes, but not from style sheets. Text, images and
-/// copies made with `use` are counted in `skipped`. Fails when nothing is left
+/// Transforms of the elements and the groups around them apply, but one inside a `style` attribute is
+/// refused. `display: none` hides an element, and so does `visibility: hidden`, unless one inside is
+/// visible again. Fill rules count from attributes and `style` attributes, but not from style sheets.
+/// Text, images and copies made with `use` are counted in `skipped`. Fails when nothing is left
 ///
 /// In a file with a real size, the left upper corner of the page is the origin, so everything lies below
 /// it. Otherwise shapes stay at the numbers of the file, apart from the scale and the turned y
@@ -88,14 +89,16 @@ pub fn read_svg(data: [u8], scale: SvgScale = .FromFile) -> Svg fails { cad.Impo
             // its middle is the middle of the window of a browser, which a file does not have
             if w.look(t, "transform") is .Some(_) { fail .Unsupported(w.line) }
         }
-        let state = if depth == 1 { SvgState { place: svg_root(w, t, scale)?, rule: .NonZero } } else { states[depth - 2] }
+        let state = if depth == 1 { SvgState { place: svg_root(w, t, scale)?, rule: .NonZero, shown: true } } else { states[depth - 2] }
         if hidden is .Some(_) {
             states.push(state)
             continue
         }
         if w.look(t, "fill-rule") is .Some(rule) { state.rule = if rule == "evenodd" { cad.FillRule.EvenOdd } else { cad.FillRule.NonZero } }
+        // unlike `display`, an element inside can turn this back on
+        if w.look(t, "visibility") is .Some(v) && v != "inherit" { state.shown = v != "hidden" && v != "collapse" }
         if w.look(t, "display") == .Some("none") || svg_lists(SVG_HIDDEN, name) || svg_lists(SVG_UNKNOWN, name) {
-            if svg_lists(SVG_UNKNOWN, name) && w.look(t, "display") != .Some("none") { skipped.insert(name.clone(), (skipped.lookup(name) ?? 0) + 1) }
+            if svg_lists(SVG_UNKNOWN, name) && w.look(t, "display") != .Some("none") && state.shown { skipped.insert(name.clone(), (skipped.lookup(name) ?? 0) + 1) }
             hidden = .Some(depth)
             states.push(state)
             continue
@@ -106,8 +109,13 @@ pub fn read_svg(data: [u8], scale: SvgScale = .FromFile) -> Svg fails { cad.Impo
             continue
         }
         if name == "svg" { fail .Unsupported(w.line) }
+        // these move the element as well, with lengths and an order of their own
+        for key in ["transform", "translate", "rotate", "scale"] {
+            if w.styled(t, key) is .Some(v) && v != "none" { fail .Unsupported(w.line) }
+        }
         if w.text(t, "transform") is .Some(text) { state.place = svg_transform(text, w.line)?.then(state.place) }
         states.push(state)
+        if !state.shown { continue }
         let pen = SvgPen.new(state.place)
         if !pen.element(w, t, name)? { continue }
         curves += pen.curves
@@ -121,13 +129,18 @@ pub fn read_svg(data: [u8], scale: SvgScale = .FromFile) -> Svg fails { cad.Impo
 
 /// A property from the `style` attribute, which goes before the attribute of the same name
 fn XmlWalk.look(w: XmlWalk, t: xml.Token, name: str) -> Option<str> {
+    if w.styled(t, name) is .Some(text) { return .Some(text) }
+    match w.text(t, name) { .Some(text) => .Some(text.trim()), .None => .None }
+}
+
+fn XmlWalk.styled(w: XmlWalk, t: xml.Token, name: str) -> Option<str> {
     if w.text(t, "style") is .Some(style) {
         for rule in style.split(";") {
             let parts = rule.split(":")
             if parts.len() == 2 && parts[0].trim() == name { return .Some(parts[1].trim()) }
         }
     }
-    match w.text(t, name) { .Some(text) => .Some(text.trim()), .None => .None }
+    .None
 }
 
 /// Millimeters for a length with a unit of its own, or nothing for pixels, percents and plain numbers
