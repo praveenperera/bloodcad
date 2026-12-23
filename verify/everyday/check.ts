@@ -68,22 +68,32 @@ export function check(scene: Scene): Outcome[] {
     const bite = found.room > 0 ? 0 : biteOf(real.most, real.line.place, solids);
     say(`fit: ${real.name}`, found.room >= wish, `at least ${wish} mm of room on every side of the largest one`, found.room > 0 ? `${n(found.room)} mm` : `it runs ${n(bite)} mm into the part`);
   }
+  /** A screw is turned until its head sits, so the play of a small one does not count */
+  const tight = (item: Item): Tree => treeOf(item, STILL, item.kind === "thing" && item.thing.into ? "most" : "least");
+  const drives = (a: Item, b: Item) => a.kind === "thing" && a.thing.into?.name === b.name;
+  for (const real of reals) if (real.thing.into) {
+    const { name, least } = real.thing.into, into = scene.things(name)[0], tip = boundsOf(real.least.triangles).low[2];
+    // how much of the middle line of the screw lies in the wall
+    const deep = into.least.tree.moved(into.line.place).stretches(place(real.line.place, [0.01, 0.02, 0]), place(real.line.place, [0.01, 0.02, tip])).reduce((sum, s) => sum + (s.depth > 0 ? s.to - s.from : 0), 0);
+    say(`fit: ${real.name} in the ${name}`, deep >= least, `at least ${least} mm of it are in the ${name}`, `${n(deep)} mm`);
+  }
   const crowd = items.flatMap((a, i) => items.slice(i + 1).flatMap((b) => {
-    if (request.colors && a.kind === "piece" && b.kind === "piece") return [];
+    if ((request.colors && a.kind === "piece" && b.kind === "piece") || drives(a, b) || drives(b, a)) return [];
     const bite = a.kind === "thing" && b.kind === "piece" || a.kind === "piece" && b.kind === "thing" ? 0 : biteOf(a.kind === "piece" ? a.body : a.least, a.kind === "piece" ? STILL : a.line.place, [{ tree: treeOf(b) }]);
     return bite > 0.05 ? [`${a.name} and ${b.name} by ${n(bite)} mm`] : [];
   }));
   say("fit: nothing in the same place", crowd.length === 0, "no two pieces and no two things overlap", crowd.join(", ") || "nothing does");
 
-  /** All that is there while the item with this number comes out: what is above it in place, and what is below it gone or open */
+  /** All that is there while the item with this number comes out: what is above it in place, and what is below it open or not there yet */
   const around = (index: number, size: "least" | "most" = "least"): Still => items.flatMap((other, i) => {
-    if (i === index || (i > index && isGone(other.line.out))) return [];
-    return [{ tree: treeOf(other, i < index || other.line.out.length === 0 ? STILL : away(other.line), size) }];
+    const { out } = other.line, self = items[index];
+    if (i === index || (i > index && (isGone(out) || out.length === 0)) || (self.kind === "thing" && self.thing.into?.name === other.name)) return [];
+    return [{ tree: treeOf(other, i < index ? STILL : away(other.line), size) }];
   });
   for (const [i, real] of items.entries()) {
-    if (real.kind !== "thing" || real.thing.fixed) continue;
+    if (real.kind !== "thing" || real.thing.fixed || real.thing.stays) continue;
     if (real.line.out.length === 0) { say(`way: ${real.name}`, false, "a way in and out", 'its line has no "out"'); continue; }
-    const body = real.thing.bent ? new Body(real.thing.bent) : real.most, start = real.thing.bent ? real.line.place : rooms.get(real.name)!.move, still = around(i);
+    const body = real.thing.leaves ? new Body(real.thing.leaves) : real.most, start = rooms.get(real.name)!.move, still = around(i);
     const met = firstMeeting(body, start, real, still), gone = isGone(real.line.out);
     say(`way: ${real.name}`, met === undefined && gone, "the largest one comes out without running into anything", met ? `it runs into something at ${met}` : gone ? "free all the way" : "it is not out, as its line ends with a turn");
   }
@@ -106,7 +116,7 @@ export function check(scene: Scene): Outcome[] {
       }
       case "mounted": {
         const fixed = items.filter((i) => rule.on.includes(i.kind === "thing" ? i.thing.name : i.name)), loose = items.filter((i) => !fixed.includes(i));
-        const body = heap(loose), far = Math.max(...rule.ways.map((way) => driftOf(body, STILL, fixed.map((i) => ({ tree: treeOf(i) })), way, rule.most + 0.5).far));
+        const body = heap(loose), far = Math.max(...rule.ways.map((way) => driftOf(body, STILL, fixed.map((i) => ({ tree: tight(i) })), way, rule.most + 0.5).far));
         return [about(far <= rule.most, `everything moves by at most ${rule.most} mm on ${rule.on.join(" and ")}`, far > rule.most ? "it falls off" : `${n(far)} mm`)];
       }
       case "opens": {
@@ -139,10 +149,10 @@ export function check(scene: Scene): Outcome[] {
         return scene.things(rule.thing).map((real) => {
           const load = place(real.line.place, real.least.middle), body = heap(items.filter((i) => !fixed.includes(i)));
           // under its load the part sinks onto what holds it, and there it is held
-          const { move } = driftOf(body, STILL, fixed.map((i) => ({ tree: treeOf(i) })), [0, 0, -1], 5);
-          const hold = touchOf(moved(whole, move), fixed.map((i) => treeOf(i)), 0.1);
+          const { move } = driftOf(body, STILL, fixed.map((i) => ({ tree: tight(i) })), [0, 0, -1], 5);
+          const holders = fixed.map(tight), hold = touchOf(moved(whole, move), holders, 0.1);
           if (!hold) return about(false, `it carries ${rule.newtons} N`, `nothing of the part touches ${rule.on.join(" or ")}`);
-          const parts_ = parts.map((part) => strainOf(part.body.tree, load, hold, rule.newtons, upOf(part))), worst = parts_.reduce((a, b) => (b.used > a.used ? b : a));
+          const parts_ = parts.map((part) => strainOf(part.body.tree, load, hold, holders, rule.newtons, upOf(part))), worst = parts_.reduce((a, b) => (b.used > a.used ? b : a));
           return about(worst.used <= 1, `${rule.newtons} N at ${real.name} take at most all of the strength that solid cuts have`, `${n(worst.used * 100)}%, weakest${spot(worst.at)}`, scene.things(rule.thing).length > 1 ? `, ${real.name}` : "");
         });
       }

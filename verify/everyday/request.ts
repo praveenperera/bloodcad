@@ -18,8 +18,12 @@ export type Thing = {
   grams?: number;
   /** Walls, desks and floors, which stay where they are and need no way out */
   fixed?: true;
-  /** What comes out in place of the largest one, if the thing itself can be squeezed or bent */
-  bent?: Triangles;
+  /** What comes out in place of the largest one: a cable squeezed flat, or a screw with the screwdriver on it */
+  leaves?: Triangles;
+  /** It is driven into this fixed thing, at least so many mm deep along its own -z */
+  into?: { name: string; least: number };
+  /** It never comes out, like a key ring that is wound through */
+  stays?: true;
   /** The least room all around the largest one, in mm. Usually 0.1 */
   room?: number;
   /** How far the true place may be from the one in the file, in mm. Usually 1 */
@@ -100,6 +104,8 @@ for a box that prints upright, a lid that prints upside down, and a pencil that 
   pencil: turn y -90, move 5 10 3, out move 0 0 40
   lid: turn x 180, move 0 0 22, out move 0 0 30
 
+A catch or a thread of plastic that has to give way needs no words. Write the way as if nothing bends.
+
 If pieces print inside each other, such as a hinge that comes out of the printer in one go, their files have to show them that way. Add
 the line "print together: NAME, NAME".
 `;
@@ -110,7 +116,6 @@ export function requestOf(request: Request): string {
   return `${request.after ? `This goes on from the part that you made for "${request.after}". Its files are in ../${request.after}. Hand in the whole changed part.\n\n` : ""}${request.ask}
 
 ${HAND_IN}
-${request.pieces ? `Names of pieces. Give others any name you like:\n${request.pieces.map((p) => `  ${p.name}: ${p.what}`).join("\n")}\n\n` : ""}Things that need a line:
-${request.things.map((t) => `  ${names(t)}: ${t.pose}`).join("\n")}
+${request.pieces ? `Names of pieces. Give others any name you like:\n${request.pieces.map((p) => `  ${p.name}: ${p.what}`).join("\n")}\n\n` : ""}${request.things.length ? `Things that need a line:\n${request.things.map((t) => `  ${names(t)}: ${t.pose}`).join("\n")}` : "Only your pieces need a line."}
 `;
 }

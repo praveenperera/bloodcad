@@ -52,3 +52,25 @@ export const hexagon = (flats: number): [number, number][] => Array.from({ lengt
 /** A rectangle with round corners around the middle */
 export const rounded = (x: number, y: number, radius: number): [number, number][] =>
   [[1, 1], [-1, 1], [-1, -1], [1, -1]].flatMap(([a, b], q) => Array.from({ length: 9 }, (_, i): [number, number] => { const t = ((q * 90 + i * 11.25) * Math.PI) / 180; return [a * (x / 2 - radius) + radius * Math.cos(t), b * (y / 2 - radius) + radius * Math.sin(t)]; }));
+/** A convex outline raised from z = 0, with a round hole through its middle */
+export function bored(outline: [number, number][], hole: number, thick: number): Triangles {
+  const out: number[] = [], AROUND = 48;
+  /** Where a ray from the middle leaves the outline */
+  const edge = (a: number): [number, number] => {
+    const [x, y] = [Math.cos(a), Math.sin(a)];
+    let far = Infinity;
+    outline.forEach(([ax, ay], i) => { const [bx, by] = outline[(i + 1) % outline.length], [dx, dy] = [bx - ax, by - ay], t = (ax * dy - ay * dx) / (x * dy - y * dx); if (t > 0) far = Math.min(far, t); });
+    return [x * far, y * far];
+  };
+  // the corners of the outline get a ray of their own, so that none is cut off
+  const rays = [...new Set([...Array.from({ length: AROUND }, (_, i) => (2 * Math.PI * i) / AROUND), ...outline.map(([x, y]) => (Math.atan2(y, x) + 2 * Math.PI) % (2 * Math.PI))].map((a) => Number(a.toFixed(6))))].sort((a, b) => a - b);
+  rays.forEach((a, i) => {
+    const b = rays[(i + 1) % rays.length], [p, q] = [edge(a), edge(b)], [r, s] = [a, b].map((t): [number, number] => [(hole / 2) * Math.cos(t), (hole / 2) * Math.sin(t)]);
+    const quad = (one: number[], two: number[], three: number[], four: number[]) => out.push(...one, ...two, ...three, ...one, ...three, ...four);
+    quad([...p, 0], [...q, 0], [...q, thick], [...p, thick]);
+    quad([...s, 0], [...r, 0], [...r, thick], [...s, thick]);
+    quad([...r, thick], [...p, thick], [...q, thick], [...s, thick]);
+    quad([...p, 0], [...r, 0], [...s, 0], [...q, 0]);
+  });
+  return Float64Array.from(out);
+}

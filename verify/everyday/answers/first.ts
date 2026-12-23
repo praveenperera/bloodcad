@@ -1,5 +1,6 @@
 // a hook, two boxes and an adapter
 import { block, cone, cut, flip, join, lathe, prism, prismX, prismY, rod, slide, type Shape } from "../../ladder/models/kit.ts";
+import { rounded } from "../shapes.ts";
 import { answer } from "./answer.ts";
 
 const hook = answer<"tight" | "flat" | "thin" | "upright">({
@@ -57,7 +58,7 @@ const adapter = answer<"tight" | "loose" | "shut" | "ledge">({
     tight: { what: "the wide socket is as wide as the pipe is said to be", caughtBy: ["fit: wide pipe", "way: wide pipe"] },
     loose: { what: "the wide socket has 3 mm too much", caughtBy: ["held: the wide pipe sits"] },
     shut: { what: "the middle is only 18 mm wide", caughtBy: ["own: water gets through"] },
-    ledge: { what: "a flat ledge of 6 mm in the socket prints in the air", caughtBy: ["print: adapter hangs on something"], sliced: true },
+    ledge: { what: "a flat ledge of 6 mm in the socket prints in the air", caughtBy: ["print: adapter hangs on something"] },
   },
 });
 
@@ -65,7 +66,8 @@ const cardBox = answer<"tight" | "stuck" | "unhinged" | "unlatched">({
   request: "card-box",
   make: (flaw) => {
     const [x, y] = flaw === "tight" ? [42.8, 27] : [43.6, 27.7], wall = 1.6, high = 6.05, axis = y + wall + 4.6;
-    const tray = cut(block([-x - wall, -y - wall, 0], [x + wall, y + wall, high]), block([-x, -y, wall], [x, y, 20]));
+    // the corners inside are as round as those of a card, and the first layer is narrower, so that it may spread
+    const tray = cut(join(prism(rounded(2 * (x + wall) - 0.8, 2 * (y + wall) - 0.8, 4.2), 0, 0.5), prism(rounded(2 * (x + wall), 2 * (y + wall), 4.6), 0.4, high)), prism(rounded(2 * x, 2 * y, 3), wall, 20));
     // each knuckle leans by 45° below, so that it prints without supports, and has a foot down to the bed
     const knuckle = (from: number, to: number, way: 1 | -1): Shape => {
       const r = 3.6, t = 1.5, outline: [number, number][] = [[0, -r], [way * r, 0], [way * r, t], [way * t, r], [-way * t, r], [-way * r, t], [-way * r, 0]];

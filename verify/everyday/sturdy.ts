@@ -30,9 +30,9 @@ export const ALONG = 12, ACROSS = 6;
 
 /**
  * How much of its strength a weight uses, at the weakest of all straight cuts between the weight and the place where the part is
- * held. Above 1 it may break. `up` is the way in which the layers lie on each other, and the weight pulls toward -z
+ * held. Above 1 it may break. What sits in a hole of a `fixed` body cannot bend there. `up` is the way in which the layers lie on each other, and the weight pulls toward -z
  */
-export function strainOf(tree: Tree, load: Vec, hold: Vec, newtons: number, up: Vec): { used: number; at: Vec } {
+export function strainOf(tree: Tree, load: Vec, hold: Vec, fixed: Tree[], newtons: number, up: Vec): { used: number; at: Vec } {
   const { low, high } = boundsOf(tree.triangles), STEP = 0.5;
   let worst = { used: 0, at: hold };
   for (const axis of [0, 1, 2]) {
@@ -49,6 +49,9 @@ export function strainOf(tree: Tree, load: Vec, hold: Vec, newtons: number, up: 
       const area = columns.reduce((sum, c) => sum + (c.to - c.from) * STEP, 0);
       if (area < 0.1) continue;
       const mu = columns.reduce((sum, c) => sum + c.u * (c.to - c.from) * STEP, 0) / area, mv = columns.reduce((sum, c) => sum + ((c.to ** 2 - c.from ** 2) / 2) * STEP, 0) / area;
+      const middle: Vec = [0, 0, 0];
+      middle[axis] = at; middle[u] = mu; middle[v] = mv;
+      if (enclosed(middle, axis, [u, v], columns.length * STEP, fixed)) continue;
       // in an upright cut the weight bends around the level line, in a level one around the line across its arm
       const arm: Vec = sub(load, [0, 0, 0]), way = axis === 2 ? [arm[u] - mu, arm[v] - mv] : [0, 1], lever = axis === 2 ? Math.hypot(way[0], way[1]) : Math.abs(load[axis] - at);
       const [cu, cv] = axis === 2 && lever > 1e-6 ? [way[0] / lever, way[1] / lever] : axis === 2 ? [1, 0] : [0, 1];
@@ -60,11 +63,18 @@ export function strainOf(tree: Tree, load: Vec, hold: Vec, newtons: number, up: 
         far = Math.max(far, Math.abs(p), Math.abs(q));
       }
       const pull = (newtons * lever * far) / bend + newtons / area, limit = Math.abs(up[axis]) > 0.7 ? ACROSS : ALONG;
-      if (pull / limit > worst.used) { const where: Vec = [0, 0, 0]; where[axis] = at; where[u] = mu; where[v] = mv; worst = { used: pull / limit, at: where }; }
+      if (pull / limit > worst.used) worst = { used: pull / limit, at: middle };
     }
   }
   return worst;
 }
+
+/** Whether other bodies are close on all four sides of a cut, so that it lies in a hole */
+const enclosed = (middle: Vec, axis: number, sides: number[], wide: number, fixed: Tree[]): boolean => sides.every((side) => [1, -1].every((sign) => {
+  const end: Vec = [...middle];
+  end[side] += sign * (wide + 1);
+  return fixed.some((tree) => tree.stretches(middle, end).some((s) => s.depth > 0));
+}));
 
 /** The middle of the places where a surface comes within `near` mm of other bodies */
 export function touchOf(triangles: Triangles, others: Tree[], near: number): Vec | undefined {

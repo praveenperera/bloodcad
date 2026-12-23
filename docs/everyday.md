@@ -72,6 +72,67 @@ These lines are not trusted. They only say where to look, and what counts is mea
 
 For the judge: Does the headband lie on a rounded or wide surface, so that it gets no dent? Does the hook keep out of the way of a person who sits at the desk?
 
+### The hook for a thicker desk and two headphones
+
+`headphone-hook-2`, goes on from `headphone-hook`
+
+> The hook is great! Now I've got a new desk and its top is 38 mm thick. Can you change the hook so it fits that one? And my daughter wants to hang her headphones there too, so please make room for two pairs.
+
+- **goes on the desk**: `hook` comes off, and snaps over at most 1 mm. As before
+- **stays on the desk**: the part with all that is in it moves by at most 5 mm on the desk. As before, with twice the weight
+- **keeps the headphones**: `headphones` moves by at most 80 mm, whichever of 9 ways its weight pulls. A narrow band may slide along the hook until a rim or the other band stops it
+- **is strong enough**: every straight cut between `headphones` and what holds the part is strong enough for 20 N. Two pairs, and somebody pulls at them
+
+For the judge: Can each pair be taken off without moving the other one? Does it still look like the same hook, only changed?
+
+### Wall holder for a roll of tape
+
+`tape-holder`
+
+> I need something for the garage wall that holds a roll of packing tape, the usual 50 mm wide one with the big cardboard core. I want to pull tape off the roll while it hangs there, and changing the roll should be quick. I have two 4 x 40 countersunk wood screws left over.
+
+- **stays on the wall**: the part with all that is in it moves by at most 3 mm on the wall and the screw. The heads of the screws have to hold it
+- **keeps the roll**: `tape` moves by at most 45 mm, whichever of 9 ways its weight pulls. The core is much wider than most pegs, so the roll may move a lot, but not off the peg
+- **is strong enough**: every straight cut between `tape` and what holds the part is strong enough for 25 N. Pulling off tape takes far more force than the roll weighs
+
+For the judge: Can the roll turn while tape is pulled off? Can the roll be changed with one hand, without the screws?
+
+### Little box on the wall for a phone
+
+`wall-bin`
+
+> Can you make me a small open box that I can screw to the wall next to the front door? My phone should go in there standing up, with its case on. I'd use two normal 4 x 40 countersunk screws.
+
+- **stays on the wall**: the part with all that is in it moves by at most 3 mm on the wall and the screw. The heads of the screws have to hold it
+- **keeps the phone**: `phone` moves by at most 60 mm, whichever of 9 ways its weight pulls. The phone may lean and slide inside, but not fall over the rim
+- **is strong enough**: every straight cut between `phone` and what holds the part is strong enough for 15 N. Somebody will lean on it
+
+For the judge: Can a hand get hold of the phone easily? Are the screws out of the way of the phone, so that they cannot scratch it?
+
+### The box on the wall, deeper and with a hole for a cable
+
+`wall-bin-2`, goes on from `wall-bin`
+
+> Thanks, that works. Please make it 20 mm deeper from front to back, so my wallet fits in too, and add a hole in the bottom so I can pull the USB-C cable of my charger up through it. The plug has to fit through. Leave the rest as it is.
+
+- **stays on the wall**: the part with all that is in it moves by at most 3 mm on the wall and the screw. The heads of the screws have to hold it
+- **keeps the phone**: `phone` moves by at most 60 mm, whichever of 9 ways its weight pulls. The phone may lean and slide inside, but not fall over the rim
+- **is strong enough**: every straight cut between `phone` and what holds the part is strong enough for 15 N. Somebody will lean on it
+- **20 mm deeper, and nothing else**: 20 mm more along y than before, and the same along x and z, all within 1.5 mm. The person asked for this change only
+
+For the judge: Is the hole where the cable can reach the lower end of the phone? Does it still look like the same box, only changed?
+
+### Clip for three charging cables
+
+`cable-clip`
+
+> My three charging cables always fall behind the desk. I'd like a clip that sits on the desk top with one 4 x 40 wood screw, where I just press the cables in from above and pull them out again when I need them. They're normal round USB cables.
+
+- **stays on the desk**: the part with all that is in it moves by at most 2 mm on the desk and the screw. The head of the screw has to hold it when a cable is pulled up
+- **keeps the cables**: `cable` moves by at most 6 mm, whichever of 3 ways its weight pulls. A thin cable of 3.5 mm must not jump out when it is pulled
+
+For the judge: Do the cables go in from above without bending them sharply?
+
 ### Box for 8 AA batteries
 
 `battery-box`
@@ -97,6 +158,18 @@ For the judge: Can a finger get hold of a battery to take it out? Is it clear wh
 
 For the judge: Is there a place for a fingernail to open the lid? Can a person get a single card out easily? Is the box flat enough for a pocket?
 
+### Little jar with a screw lid
+
+`screw-jar`
+
+> I keep losing small screws. I'd like a round jar with a real screw-on lid, about 35 mm wide and 40 mm deep on the inside, so that a hundred or so little screws fit in. The lid should go on with a turn or two and stay on when the jar falls off the bench.
+
+- **keeps the screws in**: `content` moves by at most 7 mm, whichever of 6 ways its weight pulls. With the lid on
+- **the lid screws off**: `lid` swings open by 180° or more. Less than half a turn is no screw. Nothing may be in the way while it turns and rises
+- **the lid stays on**: nobody can pull the lid off straight by 2 mm. The thread has to hold it
+
+For the judge: Can a hand get a good grip on the lid? Is the thread coarse enough to print and to use?
+
 ### Adapter between two drain pipes
 
 `pipe-adapter`
@@ -108,3 +181,79 @@ For the judge: Is there a place for a fingernail to open the lid? Can a person g
 - **water gets through**: a ball of 20 mm rolls from one pipe into the other. Leaves must not clog it
 
 For the judge: Does the inside get narrower without a step where leaves would get stuck?
+
+### Knob for a drawer
+
+`drawer-knob`
+
+> A knob of my kitchen drawer broke. The screw is still there, it comes through from the inside and sticks out of the front by 12 mm. It's an M4 screw, and I have the matching hex nuts. Can you make me a new knob, about 30 mm wide?
+
+- **the nut does not turn along**: the smallest nut runs into the knob when it is turned by 30° either way. Otherwise the knob cannot be screwed tight
+- **the nut stays when the knob is pulled**: the smallest nut moves by at most 2 mm toward the drawer, even with the drawer away. The nut has to pull the drawer open
+- **the nut sits on the screw**: all of the nut is on the 12 mm of the screw, around the same line. A nut that the screw does not reach holds nothing
+- **a hand can grip it**: 25 to 38 mm wide, and 15 to 45 mm in front of the drawer. The person asked for about 30 mm
+
+For the judge: Is there a rim or a narrow neck that fingers can pull at?
+
+### Pin that holds a shelf
+
+`shelf-pin`
+
+> One of the little pins that hold up the shelf in my cabinet is gone. The holes in the side of the cabinet are the usual 5 mm ones. Can you make a new one? There are heavy books on that shelf.
+
+- **goes into the hole**: `pin` comes off. A wooden hole does not give way
+- **stays in the hole**: the part with all that is in it moves by at most 2 mm on the side. The weight of the shelf must not lever it out
+- **is strong enough**: every straight cut between `shelf` and what holds the part is strong enough for 40 N. 16 kg of books and boards on four pins
+
+For the judge: Does the shelf lie on a flat surface rather than on a thin edge?
+
+### Coin holder for a market stall
+
+`coin-holder`
+
+> I sell honey at a market and I'm tired of digging for change. I need a holder for euro coins that stands on the table: 2 euro, 1 euro and 50 cent, about 20 of each, each kind in its own place. It has to be quick to grab a few coins, and it shouldn't tip over when I do.
+
+- **keeps the 2 euro coins**: `2 euro coins` moves by at most 12 mm, whichever of 9 ways its weight pulls. A push at the table must not spill the coins
+- **keeps the 1 euro coins**: `1 euro coins` moves by at most 12 mm, whichever of 9 ways its weight pulls. A push at the table must not spill the coins
+- **keeps the 50 cent coins**: `50 cent coins` moves by at most 12 mm, whichever of 9 ways its weight pulls. A push at the table must not spill the coins
+- **does not tip over**: it can be tilted by 12° with 2 euro coins and 1 euro coins and 50 cent coins in it before it falls over. Full of coins
+- **does not tip over empty**: it can be tilted by 12° before it falls over. It is light then
+
+For the judge: Can fingers reach the coins without tipping the holder? Is it clear which coin goes where, by size or by a mark?
+
+### Divider for a long drawer
+
+`drawer-divider`
+
+> My kitchen drawer is 420 mm long from front to back on the inside, 300 mm wide and 90 mm high. I want one divider that goes all the way from front to back, so that the spatulas stay on one side. It should stand there by itself, without glue or screws. My printer can't print anything that long, so it will have to come in pieces that hold together.
+
+- **goes from front to back**: 412 to 419 mm long, and 40 to 90 mm high. A drawer is off by up to 1 mm, and nothing should slip through at the ends
+- **stands by itself**: it can be tilted by 8° before it falls over. Spatulas lean on it
+- **the pieces hold together**: no piece can be pulled off level by more than 2 mm, along or across the drawer. It is lifted out in one go for cleaning
+
+For the judge: Is it easy to see how the pieces go together?
+
+### Tag for the spare key
+
+`key-tag`
+
+> Please make a tag for our spare key that says SPARE in capital letters, big enough to read without glasses. It has to go on a normal key ring, and it should survive in a coat pocket.
+
+- **stays on the ring**: `ring` moves by at most 32 mm, whichever of 6 ways its weight pulls. The ring may turn in the hole, but not leave it
+- **says SPARE**: a cut shows 5 letters, and 3 of them have a closed ring, as in P, A and R. This holds for any usual font
+- **fits a pocket**: 35 to 90 mm long, and at most 40 mm wide. Smaller letters cannot be read, and larger ones are in the way
+
+For the judge: Can you read the word SPARE, and is it spelled right? Are the letters large and clear enough?
+
+### Door sign in two colors
+
+`door-sign`
+
+> My son wants a sign for the door of his room with his name on it, LEO. It should be about 15 cm wide, and the letters should have another color than the plate, my printer can do two. I'll stick it on with double-sided tape.
+
+- **says LEO**: the letters are 3 pieces, and 2 of them have no ring, unlike the O. This holds for any usual font
+- **both colors make one part**: each letter lies against the plate, and they do not share any space. A gap would let the letters fall off, and the slicer prints shared space twice
+- **about 15 cm wide**: 130 to 170 mm on its longest side. The person asked for about 15 cm
+- **can be stuck on**: at least 2000 mm² of flat back. The tape needs a surface
+
+For the judge: Can you read the name LEO from a few meters away, and is it spelled right? Do the letters stand out from the plate?

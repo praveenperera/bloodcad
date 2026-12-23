@@ -1,17 +1,21 @@
 // shows that the checker accepts good answers, and refuses wrong ones for the right reason
-// node test.ts [REQUEST ...] [--slice]
+// node test.ts [REQUEST ...] [--slice] [--more FOLDER]
 import { execFile } from "node:child_process";
 import { mkdirSync } from "node:fs";
+import { join } from "node:path";
 import { check } from "./check.ts";
-import type { Answer } from "./answers/answer.ts";
-import { writeAnswer } from "./answers/answer.ts";
+import { answerKit, writeAnswer, type Answer, type AnswerKit } from "./answers/answer.ts";
 import { first } from "./answers/first.ts";
-import { requests } from "./requests/index.ts";
+import { second } from "./answers/second.ts";
+import { third } from "./answers/third.ts";
+import { listsOf, requestsOf } from "./requests/index.ts";
 import { readScene } from "./scene.ts";
 import { sliceOf } from "./slice.ts";
 
-const answers: Answer[] = [...first];
-const args = process.argv.slice(2), slice = args.includes("--slice"), only = args.filter((a) => !a.startsWith("--"));
+const args = process.argv.slice(2), at = args.indexOf("--more"), extra = at >= 0 ? args.splice(at, 2)[1] : undefined;
+// another folder with requests has its answers in a folder of its own
+const requests = await requestsOf(extra), answers = extra ? await listsOf<AnswerKit, Answer>(join(extra, "answers"), "answers", answerKit) : [...first, ...second, ...third];
+const slice = args.includes("--slice"), only = args.filter((a) => !a.startsWith("--"));
 /** Requests that are judged at the same time, each by a program of its own */
 const BESIDE = 4;
 const wished = answers.map((a) => a.request).filter((id) => only.length === 0 || only.includes(id));
@@ -19,7 +23,7 @@ if (wished.length > 1) {
   const left = [...wished];
   let bad = 0;
   await Promise.all(Array.from({ length: BESIDE }, async () => {
-    for (let id = left.shift(); id; id = left.shift()) await new Promise<void>((done) => execFile(process.execPath, [import.meta.filename, id!, ...(slice ? ["--slice"] : [])], { maxBuffer: 1 << 26 }, (error, out, err) => {
+    for (let id = left.shift(); id; id = left.shift()) await new Promise<void>((done) => execFile(process.execPath, [import.meta.filename, id!, ...(slice ? ["--slice"] : []), ...(extra ? ["--more", extra] : [])], { maxBuffer: 1 << 26 }, (error, out, err) => {
       process.stdout.write(out.replace(/^(\d+ answers are judged wrongly|every answer is judged rightly)\n/m, "") + err);
       if (error) bad++;
       done();
@@ -37,9 +41,13 @@ for (const a of answers) {
   for (const flaw of [undefined, ...Object.keys(a.flaws)]) {
     const start = performance.now(), name = flaw ? `${a.request}, ${flaw}` : a.request, folder = `${root}${flaw ? `${a.request}-${flaw}` : a.request}`;
     writeAnswer(folder, a.make(flaw));
-    const facts = check(readScene(request, folder));
+    // a change is measured against the good answer to the request before it
+    const before = request.after ? `${root}before-${request.id}` : undefined;
+    if (before) writeAnswer(before, answers.find((b) => b.request === request.after)!.make());
+    const scene = readScene(request, folder, before ? readScene(requests.find((r) => r.id === request.after)!, before) : undefined);
+    const facts = check(scene);
     const sliced = slice && (!flaw || a.flaws[flaw].sliced);
-    if (sliced) facts.push(...await sliceOf(readScene(request, folder)));
+    if (sliced) facts.push(...await sliceOf(scene));
     const failed = facts.filter((f) => !f.ok), wanted = flaw ? [...a.flaws[flaw].caughtBy, ...(sliced ? ["slice: *"] : [])] : [];
     const fits = (id: string, rule: string) => (rule.endsWith("*") ? id.startsWith(rule.slice(0, -1)) : id === rule);
     const extra = failed.filter((f) => !wanted.some((w) => fits(f.id, w))), missed = wanted.filter((w) => !failed.some((f) => fits(f.id, w)));

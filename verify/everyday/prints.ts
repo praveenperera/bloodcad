@@ -6,8 +6,12 @@ import { scale, type Vec } from "../ladder/vec.ts";
 const CELL = 0.4;
 /** The widest gap that plastic may span between two sides */
 export const BRIDGE = 25;
+/** The widest hole on its side that prints with a round top */
+const ARCH = 12;
 /** How far an underside may step out for each mm that it rises. That is 50° from upright, and a little for the columns */
 const LEAN = Math.tan((50 * Math.PI) / 180);
+/** Beside a bridge, plastic holds on to it this far. So there may be a hole in the bridge */
+const BESIDE = 1.7;
 /** This much of a wall is judged at a time, in mm of height */
 const RISE = 1;
 /** The first layers rest on the bed even where an edge is rounded */
@@ -46,29 +50,41 @@ export function airUnder(tree: Tree): Air {
     return false;
   };
   const bridged = (i: number, j: number, z: number): boolean => {
-    /** How many mm it takes to a place that is held, through material */
-    const side = (cos: number, sin: number): number => {
-      for (let far = 1; far * CELL <= BRIDGE; far++) {
+    /** How many mm it takes to a place that is held, through material or over anything */
+    const side = (cos: number, sin: number, over: boolean): number => {
+      for (let far = 1; far * CELL <= (over ? ARCH : BRIDGE); far++) {
         const [a, b] = [Math.round(i + far * cos), Math.round(j + far * sin)];
-        if (!solid(a, b, z + 0.1, z + 0.1)) return Infinity;
+        if (!over && !solid(a, b, z + 0.1, z + 0.1)) return Infinity;
         if (solid(a, b, Math.max(0.02, z - RISE / 2), z + 0.1)) return far * CELL;
       }
       return Infinity;
     };
+    /** Whether the underside goes down toward this side, as in an arch */
+    const sinks = (cos: number, sin: number) => solid(Math.round(i + 2 * cos), Math.round(j + 2 * sin), z - 0.08, z + 0.1);
     for (let k = 0; k < 12; k++) {
-      const a = (k * Math.PI) / 12, one = side(Math.cos(a), Math.sin(a));
-      if (one < Infinity && one + side(-Math.cos(a), -Math.sin(a)) <= BRIDGE) return true;
+      const [x, y] = [Math.cos((k * Math.PI) / 12), Math.sin((k * Math.PI) / 12)];
+      if (side(x, y, false) + side(-x, -y, false) <= BRIDGE) return true;
+      if ((sinks(x, y) || sinks(-x, -y)) && side(x, y, true) + side(-x, -y, true) <= ARCH) return true;
     }
     return false;
   };
-  let cells = 0, place: Vec | undefined;
+  const loose: { i: number; j: number; z: number }[] = [], bridges = new Map<number, number[]>();
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
     const c = columns[j * nx + i];
     for (let k = 0; k < c.length; k += 2) {
-      if (c[k] < FOOT || held(i, j, c[k]) || bridged(i, j, c[k])) continue;
-      cells++;
-      if (!place || c[k] + floor < place[2]) place = [x(i), y(j), c[k] + floor];
+      if (c[k] < FOOT || held(i, j, c[k])) continue;
+      if (bridged(i, j, c[k])) bridges.set(j * nx + i, [...(bridges.get(j * nx + i) ?? []), c[k]]); else loose.push({ i, j, z: c[k] });
     }
+  }
+  const beside = ({ i, j, z }: { i: number; j: number; z: number }): boolean => {
+    const reach = BESIDE / CELL, most = Math.floor(reach);
+    for (let a = -most; a <= most; a++) for (let b = -most; b <= most; b++) if (a * a + b * b <= reach * reach && bridges.get((j + b) * nx + i + a)?.some((other) => Math.abs(other - z) < 0.1)) return true;
+    return false;
+  };
+  let cells = 0, place: Vec | undefined;
+  for (const it of loose) if (!beside(it)) {
+    cells++;
+    if (!place || it.z + floor < place[2]) place = [x(it.i), y(it.j), it.z + floor];
   }
   return { area: cells * CELL * CELL, at: place, doubled };
 }

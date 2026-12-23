@@ -1,7 +1,9 @@
 // boxes that close
-import { EVERY_WAY } from "../hold.ts";
+import { EVERY_WAY, slideOf } from "../hold.ts";
 import type { Request } from "../request.ts";
-import { AA, cards } from "../things.ts";
+import { AA, cards, sized } from "../things.ts";
+import { rod } from "../shapes.ts";
+import { STILL } from "../../ladder/vec.ts";
 
 export const boxes: Request[] = [{
   id: "battery-box", sort: "box", title: "Box for 8 AA batteries",
@@ -26,4 +28,18 @@ export const boxes: Request[] = [{
     { id: "the lid cannot get lost", kind: "joined", piece: "lid", why: "the hinge has to hold the open lid too" },
   ],
   judge: ["Is there a place for a fingernail to open the lid?", "Can a person get a single card out easily?", "Is the box flat enough for a pocket?"],
+}, {
+  id: "screw-jar", sort: "moves", title: "Little jar with a screw lid",
+  ask: "I keep losing small screws. I'd like a round jar with a real screw-on lid, about 35 mm wide and 40 mm deep on the inside, so that a hundred or so little screws fit in. The lid should go on with a turn or two and stay on when the jar falls off the bench.",
+  things: [{ name: "content", ...sized(([wide, high]: number[]) => rod(wide, high), [33, 36], [34, 38]), grams: 60, pose: "the screws, as a round heap that is a little smaller than the inside. It stands on z = 0 around the z axis" }],
+  pieces: [{ name: "jar", what: "the jar" }, { name: "lid", what: "the lid" }],
+  rules: [
+    { id: "keeps the screws in", kind: "held", what: "content", ways: EVERY_WAY, most: 7, why: "with the lid on" },
+    { id: "the lid screws off", kind: "opens", piece: "lid", degrees: 180, why: "less than half a turn is no screw. Nothing may be in the way while it turns and rises" },
+    { id: "the lid stays on", kind: "own", wanted: "nobody can pull the lid off straight by 2 mm", why: "the thread has to hold it", look: (scene) => {
+      const lid = scene.part("lid"), far = slideOf(lid.body, STILL, [{ tree: scene.part("jar").body.tree }], [0, 0, 1], 2.5);
+      return { ok: far <= 2, measured: far > 2 ? "it comes off" : `${far.toFixed(2)} mm` };
+    } },
+  ],
+  judge: ["Can a hand get a good grip on the lid?", "Is the thread coarse enough to print and to use?"],
 }];
