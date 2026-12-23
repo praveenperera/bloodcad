@@ -3,23 +3,33 @@ namespace step
 /// The longest answer in letters, so that it does not fill the memory of the agent that reads it
 const MOST_LETTERS: u64 = 3900
 
+/// The longest line, so that no single body or hole takes the room of the others
+const MOST_IN_LINE: u64 = 900
+
 /// A body as it is told: the first of those that are alike, with all their numbers and names
 struct Shown {
     numbers: Vec<u64>
     names: Vec<str>
-    /// Where each one is
+    /// Where each one is that looks like the first one
     boxes: Vec<cad.Bounds>
+    /// The others
+    turned: Vec<Turned>
     solid: cad.Solid
     volume: f64
     marks: Vec<FaceMark>
 }
 
+/// Copies of a body that lie another way round than the first one, all of them alike
+struct Turned { by: cad.Affine, boxes: Vec<cad.Bounds> }
+
 /// One line of the answer. The lines with the smallest `rank` come in while there is room, in the order that they have here
-struct Line { rank: f64, text: str }
+///
+/// `under` is the line that it belongs to, without which it would tell about another body
+struct Line { rank: f64, text: str, under: Option<u64> }
 
 /// The bodies of a file at their places, and those that cannot be read
 struct Sorted { shown: Vec<Shown>, missing: Vec<Lost> }
-struct Lost { number: u64, name: str, fault: files.StepFault, box: Option<cad.Bounds> }
+struct Lost { number: u64, name: str, fault: files.StepFault, boxes: Vec<cad.Bounds> }
 
 /// The box around a box after a move
 fn moved_box(b: cad.Bounds, p: cad.Placement) -> cad.Bounds {
@@ -41,26 +51,20 @@ fn sorted(m: files.StepModel, only: Option<u64>) -> Sorted {
         let fault: Option<files.StepFault> = match b.shape {
             .Missing(f) => .Some(f.clone())
             .Solid(p) => {
-                let solid = p.solid()
-                let copies: Vec<cad.Solid> = []
-                let bad: Option<files.StepFault> = .None
-                for at in b.places {
-                    match (try solid.moved(at.map())) {
-                        .Ok(s) => copies.push(s)
-                        .Err(e) => { bad = .Some(.Broken(.Shape(e))) }
+                if b.places.is_empty() { .None } else {
+                    match (try p.solid().moved(b.places[0].map())) {
+                        .Err(e) => .Some(.Broken(.Shape(e)))
+                        .Ok(s) => {
+                            out.take(i + 1, b.name, s, turns_of(p.solid(), b.places))
+                            .None
+                        }
                     }
                 }
-                if bad is .None && !copies.is_empty() { out.take(i + 1, b.name, copies, solid.volume()) }
-                bad
             }
         }
         if fault is .Some(f) {
-            let box: Option<cad.Bounds> = .None
-            if b.span is .Some(s) { for at in b.places {
-                let one = moved_box(s, at)
-                box = .Some(if box is .Some(o) { o.join(one) } else { one })
-            } }
-            out.missing.push(Lost { number: i + 1, name: tidy(b.name), fault: f, box })
+            let boxes: Vec<cad.Bounds> = if b.span is .Some(s) { [moved_box(s, at) for at in b.places] } else { [] }
+            out.missing.push(Lost { number: i + 1, name: tidy(b.name), fault: f, boxes })
         }
     }
     out.shown.sort_by { a, b => if a.weight() > b.weight() { std.Ordering.Less } else if a.weight() < b.weight() { std.Ordering.Greater } else { a.numbers[0].cmp(b.numbers[0]) } }
@@ -68,16 +72,53 @@ fn sorted(m: files.StepModel, only: Option<u64>) -> Sorted {
     out
 }
 
+/// A part of a direction as a whole number, by which equal ones are found
+fn steps(v: f64) -> i64 { (v * 1e6).round().to_i64() }
+
+/// The boxes of all copies, with those together that lie the same way round. The first one is at the first place
+fn turns_of(s: cad.Solid, places: [cad.Placement]) -> Vec<Turned> {
+    let extent = extent_of(s)
+    let out: Vec<Turned> = []
+    // the box of each turn with its origin at zero
+    let at_zero: Vec<cad.Bounds> = []
+    let known: Map<((i64, i64, i64), (i64, i64, i64)), u64> = Map.new()
+    let first = places[0].inverse()
+    for p in places {
+        let c = p.map().columns()
+        let (x, y, origin) = (c[0], c[1], c[3])
+        let key = ((steps(x.x), steps(x.y), steps(x.z)), (steps(y.x), steps(y.y), steps(y.z)))
+        let i = known.lookup(key) ?? out.len()
+        if i == out.len() {
+            known.insert(key, i)
+            let b = extent.box(p.map())
+            at_zero.push(cad.Bounds { low: b.low.minus(origin), high: b.high.minus(origin) })
+            out.push(Turned { by: first.then(p).map(), boxes: [] })
+        }
+        out[i].boxes.push(cad.Bounds { low: at_zero[i].low.plus(origin), high: at_zero[i].high.plus(origin) })
+    }
+    out
+}
+
 /// The room that the body takes, as a thin shell matters as much as a full block
 fn Shown.weight(s: Shown) -> f64 { room_of(s.boxes[0]) }
-fn Lost.room(l: Lost) -> f64 { if l.box is .Some(b) { room_of(b) } else { 0.0 } }
+fn Lost.room(l: Lost) -> f64 { if l.boxes.is_empty() { 0.0 } else { room_of(l.boxes[0]) } }
 fn room_of(b: cad.Bounds) -> f64 { (b.size().x + 0.1) * (b.size().y + 0.1) * (b.size().z + 0.1) }
 
+/// Most ways round that are compared face by face
+const MOST_TURNS: u64 = 8
+
 /// Adds a body, or counts it to one that has the same faces at the same places
-fn Sorted.take(mut s: Sorted, number: u64, name: str, copies: [cad.Solid], volume: f64) {
-    let boxes = [true_box(c) for c in copies]
-    let area = copies[0].area()
-    let marks = marks_of(copies[0], boxes[0].low)
+fn Sorted.take(mut s: Sorted, number: u64, name: str, move solid: cad.Solid, turns: [Turned]) {
+    let boxes = turns[0].boxes.clone()
+    let (area, volume) = (solid.area(), solid.volume())
+    let marks = marks_of(solid, boxes[0].low)
+    let turned: Vec<Turned> = []
+    for i in 1..turns.len() {
+        // a round pin looks the same after a turn around its axis
+        let is_same = i <= MOST_TURNS && turns[i].boxes[0].size().minus(boxes[0].size()).len() < SAME
+            && if (try solid.moved(turns[i].by)).ok() is .Some(m) { are_same(marks, marks_of(m, turns[i].boxes[0].low)) } else { false }
+        if is_same { for b in turns[i].boxes { boxes.push(b) } } else { turned.push(turns[i].clone()) }
+    }
     for i in 0..s.shown.len() {
         let o = s.shown[i].boxes[0].size()
         let is_alike = o.minus(boxes[0].size()).len() < SAME && (s.shown[i].volume - volume).abs() < 1e-5 * volume && (s.shown[i].solid.area() - area).abs() < 1e-5 * area
@@ -85,27 +126,38 @@ fn Sorted.take(mut s: Sorted, number: u64, name: str, copies: [cad.Solid], volum
             s.shown[i].numbers.push(number)
             s.shown[i].names.push(tidy(name))
             s.shown[i].boxes.append_move(boxes)
+            s.shown[i].turned.append_move(turned)
             return
         }
     }
-    s.shown.push(Shown { numbers: [number], names: [tidy(name)], boxes, solid: copies[0].clone(), volume, marks })
+    s.shown.push(Shown { numbers: [number], names: [tidy(name)], boxes, turned, solid, volume, marks })
+}
+
+/// The box around several
+fn around(boxes: [cad.Bounds]) -> Option<cad.Bounds> {
+    let out: Option<cad.Bounds> = .None
+    for one in boxes { out = .Some(if out is .Some(o) { o.join(one) } else { one }) }
+    out
 }
 
 /// The answer about a file. `file` is its name, and `only` the number of one body
 fn listing(m: files.StepModel, file: str, only: Option<u64>) -> str {
     let s = sorted(m, only)
     let lines: Vec<Line> = []
-    let whole: Option<cad.Bounds> = .None
-    for b in s.shown { for one in b.boxes { whole = .Some(if whole is .Some(o) { o.join(one) } else { one }) } }
-    for l in s.missing { if l.box is .Some(one) { whole = .Some(if whole is .Some(o) { o.join(one) } else { one }) } }
+    let all: Vec<cad.Bounds> = []
+    for b in s.shown {
+        for one in b.boxes { all.push(one) }
+        for t in b.turned { for one in t.boxes { all.push(one) } }
+    }
+    for l in s.missing { for one in l.boxes { all.push(one) } }
     let head = if only is .Some(_) { "$file, one of ${m.bodies.len()} bodies" } else if s.missing.is_empty() { "$file: ${counted(m.bodies.len(), "body", "bodies")}" } else {
         "$file: ${counted(m.bodies.len(), "body", "bodies")}, of which ${s.missing.len()} COULD NOT BE READ"
     }
-    lines.push(Line { rank: 0.0, text: "$head. Lengths in mm, places as (x, y, z)" })
+    lines.push(Line { rank: 0.0, text: "$head. Lengths in mm, places as (x, y, z)", under: .None })
     let unknown: u64 = 0
-    for l in s.missing { if l.box is .None { unknown += 1 } }
+    for l in s.missing { if l.boxes.is_empty() { unknown += 1 } }
     let rest = if s.missing.is_empty() { "" } else if unknown == 0 { ", with the edges of what could not be read" } else { ", WITHOUT ${counted(unknown, "body", "bodies")} whose edges could not be read either" }
-    if whole is .Some(b) { if only is .None && s.shown.len() + s.missing.len() > 1 { lines.push(Line { rank: 0.0, text: "whole: ${box_words(b)}$rest" }) } }
+    if around(all) is .Some(b) { if only is .None && all.len() + unknown > 1 { lines.push(Line { rank: 0.0, text: "whole: ${box_words(b)}$rest", under: .None }) } }
     s.lost_lines(mut lines)
     for i in 0..s.shown.len() { s.shown[i].lines(i, only is .Some(_), mut lines) }
     fitted(move lines, only is .Some(_))
@@ -118,16 +170,33 @@ fn Shown.lines(s: Shown, i: u64, is_alone: bool, mut lines: Vec<Line>) {
     let named: Vec<str> = []
     for k in 0..s.names.len() { if s.names[k].is_empty() { named.push("${s.numbers[k]}") } else { named.push("${s.numbers[k]} \"${s.names[k]}\"") } }
     let who = if named.len() == 1 { "body ${named[0]}" } else { "${named.len()} bodies alike, ${some_of(named, 3)}" }
+    let still = cad.v3(0.0, 0.0, 0.0)
     let middles = [b.center() for b in s.boxes]
-    let copies = if s.boxes.len() == 1 { "" } else { ". It is there ${s.boxes.len()} times, with its middle ${pattern(middles, cad.v3(0.0, 0.0, 0.0))}" }
-    lines.push(Line { rank: base, text: "$who: ${box_words(s.boxes[0])}, about ${about(s.volume)} mm3$copies" })
+    let total = s.boxes.len()
+    for t in s.turned { total += t.boxes.len() }
+    let copies = if total == 1 { "" } else if s.turned.is_empty() { ". It is there $total times, with its middle ${pattern(middles, still)}" }
+        else { ". It is there $total times, ${s.boxes.len()} of them this way round${if middles.len() > 1 { ", with its middle ${pattern(middles, still)}" } else { "" }}" }
+    let head = lines.len()
+    lines.push(Line { rank: base, text: "$who: ${box_words(s.boxes[0])}, about ${about(s.volume)} mm3$copies", under: .None })
+    for k in 0..std.num.min(s.turned.len(), 4) {
+        let t = s.turned[k]
+        let c = t.by.columns()
+        let there = [b.center() for b in t.boxes]
+        let where = if t.boxes.len() == 1 { box_words(t.boxes[0]) } else { "${t.boxes.len()} times ${size(t.boxes[0])}, with its middle ${pattern(there, still)}" }
+        lines.push(Line { rank: base + 0.5, text: "  turned, with its +x toward ${way(c[0])} and its +z toward ${way(c[2])}: $where", under: .Some(head) })
+    }
+    if s.turned.len() > 4 {
+        let rest: Vec<cad.Bounds> = []
+        for t in s.turned[4..s.turned.len()] { for b in t.boxes { rest.push(b) } }
+        if around(rest) is .Some(b) { lines.push(Line { rank: base + 0.6, text: "  turned ${s.turned.len() - 4} other ways: ${rest.len()} times, all of them within ${box_words(b)}", under: .Some(head) }) }
+    }
     let rounds = round_features(s.solid)
     rounds.sort_by { a, b => if a.worth > b.worth { std.Ordering.Less } else if a.worth < b.worth { std.Ordering.Greater } else { std.Ordering.Equal } }
-    for k in 0..rounds.len() { lines.push(Line { rank: base + 2.0 + 3.0 * k.to_f64(), text: "  ${rounds[k].text}" }) }
+    for k in 0..rounds.len() { lines.push(Line { rank: base + 2.0 + 3.0 * k.to_f64(), text: "  ${rounds[k].text}", under: .Some(head) }) }
     let flats = flat_features(s.solid)
     flats.sort_by { a, b => if a.worth > b.worth { std.Ordering.Less } else if a.worth < b.worth { std.Ordering.Greater } else { std.Ordering.Equal } }
     let most: u64 = if is_alone { 40 } else if i == 0 { 4 } else if i < 3 { 2 } else { 0 }
-    for k in 0..std.num.min(flats.len(), most) { lines.push(Line { rank: base + 40.0 + 8.0 * k.to_f64(), text: "  ${flats[k].text}" }) }
+    for k in 0..std.num.min(flats.len(), most) { lines.push(Line { rank: base + 40.0 + 8.0 * k.to_f64(), text: "  ${flats[k].text}", under: .Some(head) }) }
 }
 
 /// The largest bodies that cannot be read have a line each, and the others are named by their reason
@@ -135,8 +204,13 @@ fn Sorted.lost_lines(s: Sorted, mut lines: Vec<Line>) {
     let most: u64 = if s.missing.len() <= 4 { 4 } else { 3 }
     for i in 0..std.num.min(s.missing.len(), most) {
         let l = s.missing[i]
-        let edges = if l.box is .Some(b) { ". Its edges span ${box_words(b)}" } else { "" }
-        lines.push(Line { rank: 0.5, text: "NOT READ: body ${l.number} \"${l.name}\", because ${why(l.fault)}$edges" })
+        let sizes = [b.size() for b in l.boxes]
+        let middles = [b.center() for b in l.boxes]
+        let others = [box_words(l.boxes[k]) for k in std.num.min(l.boxes.len(), 1)..std.num.min(l.boxes.len(), 4)]
+        let copies = if l.boxes.len() < 2 { "" } else if sizes.all({ x => x.minus(sizes[0]).len() < SAME }) { ". It is there ${l.boxes.len()} times, with its middle ${pattern(middles, cad.v3(0.0, 0.0, 0.0))}" }
+            else { ". It is there ${l.boxes.len()} times, also as ${some_of(others, 3)}${if l.boxes.len() > 4 { " and ${l.boxes.len() - 4} more" } else { "" }}" }
+        let edges = if l.boxes.is_empty() { "" } else { ". Its edges span ${box_words(l.boxes[0])}$copies" }
+        lines.push(Line { rank: 0.5, text: "NOT READ: body ${l.number} \"${l.name}\", because ${why(l.fault)}$edges", under: .None })
     }
     let (reasons, names): (Vec<str>, Vec<Vec<str>>) = ([], [])
     for i in most..std.num.max(s.missing.len(), most) {
@@ -154,7 +228,7 @@ fn Sorted.lost_lines(s: Sorted, mut lines: Vec<Line>) {
         }
         names[k].push("${l.number} \"${l.name}\"")
     }
-    for k in 0..reasons.len() { lines.push(Line { rank: 0.6, text: "NOT READ: ${counted(names[k].len(), "smaller body", "smaller bodies")}, because ${reasons[k]}: ${some_of(names[k], 6)}" }) }
+    for k in 0..reasons.len() { lines.push(Line { rank: 0.6, text: "NOT READ: ${counted(names[k].len(), "smaller body", "smaller bodies")}, because ${reasons[k]}: ${some_of(names[k], 6)}", under: .None }) }
 }
 
 /// The lines that matter most, as many as there is room for, and a word about the others
@@ -165,8 +239,10 @@ fn fitted(move lines: Vec<Line>, is_alone: bool) -> str {
     let used: u64 = 0
     let left: u64 = 0
     for i in order {
-        // the last line has room of its own
-        if left == 0 && used + lines[i].text.len() + 1 <= MOST_LETTERS - 160 {
+        lines[i].text = cut(lines[i].text, MOST_IN_LINE)
+        let is_orphan = lines[i].under is .Some(k) && !kept[k]
+        // the last line has room of its own. A long line leaves the room to shorter ones
+        if !is_orphan && used + lines[i].text.len() + 1 <= MOST_LETTERS - 160 {
             kept[i] = true
             used += lines[i].text.len() + 1
         } else { left += 1 }

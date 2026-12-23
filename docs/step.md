@@ -74,6 +74,10 @@ the box around its edges. Ask for its drawing, or leave room for that box. Edges
 - Sizes, axes and radii are exact, since each face keeps its surface. The solid itself has flat facets within 0.01 mm of it, and volumes
   and areas are of these facets, so they are given to three digits
 - A hole that is split into two halves is one hole. A rounded corner is no hole, and a slot has its full length
+- `through` means that the axis of a hole leaves the part. Otherwise the line says which way it opens and how much room is behind
+  its round side, such as at a bottom like a ball, or that a narrower opening goes on
+- A `flat` on a shaft reaches from one round side to the other. A `groove or step` is narrower, such as the groove for a key
+- Copies that lie another way round have a line that starts with `turned`, with their own box. The holes and faces are told for the first copy only
 - A corner that lies more than 0.05 mm beside its face is an error of the file, and the body is `NOT READ`
 
 Of 124 files from makers and libraries of parts, 98 are read whole, 17 in part and 9 not at all. The 1,001 bodies that were read agree with Open CASCADE in
@@ -104,6 +108,7 @@ let every = model.solids()?
 | `StepMissing.NoBody` | No body has this name. The error has the names that there are |
 | `StepFault.Surface`, `Curve` | A kind of face or edge that is not read yet, and how many |
 | `StepFault.Loose` | The file has only surfaces or lines there, which enclose nothing |
+| `StepFault.Nested` | The file has only surfaces, one inside another, and does not say which of them is a hollow |
 | `StepFault.Apart` | An edge lies this far beside its face, so the file is wrong |
 | `StepFault.Broken(Tangled(place))` | The body passes through itself near that place. A finer tolerance can help |
 | `StepFault.Broken` | The faces do not close |

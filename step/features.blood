@@ -12,7 +12,9 @@ fn Round.widths(r: Round, back: bool) -> str {
     let (first, last) = r.within()
     let word = if r.hollow { "deep" } else { "long" }
     let n = last - first
-    for i in 0..n {
+    // the ribs of a long screw or a pipe would fill the page
+    let most: u64 = if n > 8 { 5 } else { n }
+    for i in 0..most {
         let p = r.pieces[if back { last - 1 - i } else { first + i }]
         let (start, end) = if back { (p.end, p.start) } else { (p.start, p.end) }
         // the bottom that a drill leaves
@@ -20,6 +22,14 @@ fn Round.widths(r: Round, back: bool) -> str {
         let length = p.length() + (if n == 1 { r.high() - r.low() - p.length() } else { 0.0 })
         out.push(if r.slot is .Some((long, v)) { "${short(start)} wide, ${short(long)} long along ${line(v)} and ${short(length)} deep" }
             else if start == end { "${short(start)} wide and ${short(length)} $word" } else { "a cone from ${short(start)} to ${short(end)} wide and ${short(p.length())} $word" })
+    }
+    if most < n {
+        let (least, wide): (f64, f64) = (std.f64.INFINITY, 0.0)
+        for i in first..last {
+            least = least.min(r.pieces[i].start).min(r.pieces[i].end)
+            wide = wide.max(r.pieces[i].start).max(r.pieces[i].end)
+        }
+        out.push("${n - most} more steps, all between ${short(least)} and ${short(wide)} wide, ${short(r.high() - r.low())} $word in all")
     }
     "${std.text.join(out, ", then ")}${if n < r.pieces.len() && !(n + 1 == r.pieces.len() && r.has_drill_tip()) { ", chamfered" } else { "" }}"
 }
@@ -43,18 +53,35 @@ fn Round.widest(r: Round) -> f64 {
 fn Round.told(r: Round) -> (str, str, cad.V3, cad.V3) {
     let v = r.axis.direction.vector()
     // a hole counts from where it opens, and a shaft from where it ends
-    let back = if r.low_shut == r.high_shut { false } else { r.low_shut }
+    let back = r.high_end.points() > r.low_end.points()
     let (first, last) = if back { (r.place(r.high()), r.place(r.low())) } else { (r.place(r.low()), r.place(r.high())) }
     let kind = if !r.hollow { if r.pieces.any({ p => p.length() >= p.start.max(p.end) }) || r.high() - r.low() >= r.widest() { "shaft" } else { "disc" } }
-        else if r.around { "round groove" }
+        else if r.inside == .Core { "round groove" }
         else if r.slot is .Some(_) { "slot" }
         else { "hole" }
-    let ends = if !r.hollow || r.around { "along ${line(v)}" }
-        else if r.low_shut && r.high_shut { "closed at both ends, along ${line(v)}" }
-        else if r.low_shut || r.high_shut { "open toward ${way(v.times(if back { 1.0 } else { -1.0 }))}" }
-        else { "through, along ${line(v)}" }
+    let ends = if !r.hollow { "along ${line(v)}" } else {
+        let (mouth, bottom) = if back { (r.high_end, r.low_end) } else { (r.low_end, r.high_end) }
+        "${ends_words(mouth, bottom, v.times(if back { 1.0 } else { -1.0 }))}${if r.inside == .Post { ", with something standing in it" } else { "" }}"
+    }
     let part = if r.share < 0.98 { ", round for ${short(360.0 * r.share)} of 360 degrees" } else { "" }
     (kind, "${r.widths(back)}, $ends$part", first, last)
+}
+
+/// How a hole opens toward `v` and what is at its other end. It is only through when nothing of the body follows
+fn ends_words(mouth: Mouth, bottom: Mouth, v: cad.V3) -> str {
+    let toward = match mouth {
+        .Shut => { return "closed at both ends, along ${line(v)}" }
+        .Open { free: .Some(d), .. } => "open toward ${way(v)}, where material follows after about ${about(d)}"
+        .Open { .. } => "open toward ${way(v)}"
+    }
+    match (mouth, bottom) {
+        (.Open { narrow: false, free: .None }, .Open { narrow: false, free: .None }) => "through, along ${line(v)}"
+        (_, .Shut) => toward
+        (_, .Open { narrow: true, free: .None }) => "$toward, and a narrower opening goes through its bottom"
+        (_, .Open { narrow: true, free: .Some(d) }) => "$toward, and a narrower opening goes on in its bottom for about ${about(d)}"
+        (_, .Open { free: .None, .. }) => "$toward, and through"
+        (_, .Open { free: .Some(d), .. }) => "$toward, and free for about ${about(d)} more behind it"
+    }
 }
 
 /// By x, then by y, then by z
@@ -114,24 +141,73 @@ fn flats_on(s: cad.Solid, r: Round) -> str {
         let f = numbers[h / 3].index
         reach[f] = (reach[f].0.min(along), reach[f].1.max(along), reach[f].2.max(d.minus(v.times(along)).len()))
     }
-    // how far from the axis, which way, and from where to where along it
-    let flats: Vec<(f64, cad.V3, f64, f64)> = []
+    let flats: Vec<Flat> = []
     for f in 0..reach.len() {
         let .Some(.Flat { through, outward }) = s.surface(cad.FaceNumber { index: f }) else { continue }
         let (low, high, far) = reach[f]
         let off = through.minus(r.axis.through).dot(outward.vector())
         // a number that another face took over has no triangles
-        if low > high || outward.vector().dot(v).abs() > 1e-6 || off <= 0.0 || far > widest + SAME || low < r.low() - SAME || high > r.high() + SAME { continue }
-        flats.push((off, outward.vector(), low, high))
+        if low > high || outward.vector().dot(v).abs() > 1e-6 || off < SAME || far > widest + SAME || low < r.low() - SAME || high > r.high() + SAME { continue }
+        flats.push(Flat { face: f, off, toward: outward.vector(), low, high, left: std.f64.INFINITY, right: -std.f64.INFINITY })
     }
     if flats.is_empty() { return "" }
-    let (off, toward, low, high) = flats[0]
-    let along = "from ${place(r.place(low))} to ${place(r.place(high))}"
-    // the sides of a square or a hexagon
-    if flats.len() > 2 && flats.all({ f => (f.0 - off).abs() < SAME && (f.2 - low).abs() < SAME && (f.3 - high).abs() < SAME }) {
-        return ", with ${flats.len()} flats ${short(off)} from its middle, one toward ${way(toward)}, $along"
+    let row: Vec<Option<u64>> = Vec.filled(s.face_count(), Option<u64>.None)
+    for i in 0..flats.len() { row[flats[i].face] = .Some(i) }
+    for h in 0..corners.len() {
+        let .Some(i) = row[numbers[h / 3].index] else { continue }
+        let across = points[corners[h]].minus(r.axis.through).dot(v.cross(flats[i].toward))
+        flats[i].left = flats[i].left.min(across)
+        flats[i].right = flats[i].right.max(across)
     }
-    std.text.join([", with a flat ${short(f.0)} from its middle toward ${way(f.1)} from ${place(r.place(f.2))} to ${place(r.place(f.3))}" for f in flats], "")
+    // a flat may come in pieces side by side, which only count as one when they reach across the shaft
+    let whole: Vec<Flat> = []
+    for f in flats {
+        let all = f.clone()
+        for o in flats {
+            if o.toward.minus(f.toward).len() > 1e-5 || !o.is_like(f) { continue }
+            all.left = all.left.min(o.left)
+            all.right = all.right.max(o.right)
+        }
+        if !r.is_flat(all) { whole.push(f.clone()) } else if whole.find_index({ o => o.toward.minus(f.toward).len() < 1e-5 && o.is_like(f) }) is .None { whole.push(all) }
+    }
+    // the sides of a square or a hexagon are told at once, and so are the grooves between teeth
+    let groups: Vec<Vec<Flat>> = []
+    for f in whole {
+        if f.right - f.left < LEAST_FLAT { continue }
+        if groups.find_index({ g => g[0].is_like(f) && r.is_flat(g[0]) == r.is_flat(f) && (r.is_flat(f) || (g[0].right - g[0].left - f.right + f.left).abs() < 2.0 * SAME) }) is .Some(i) { groups[i].push(f.clone()) } else { groups.push([f.clone()]) }
+    }
+    // a flat across the whole shaft matters most
+    let order = [i for i in 0..groups.len() if r.is_flat(groups[i][0])]
+    for i in 0..groups.len() { if !r.is_flat(groups[i][0]) { order.push(i) } }
+    let out = ""
+    for i in order[0..std.num.min(order.len(), 4)] {
+        let f = groups[i][0]
+        let n = groups[i].len()
+        let along = "from ${place(r.place(f.low))} to ${place(r.place(f.high))}"
+        let toward = if n == 1 { "toward ${way(f.toward)}" } else if n == 2 { "toward ${way(f.toward)} and ${way(groups[i][1].toward)}," } else { "one toward ${way(f.toward)}," }
+        out.push(if r.is_flat(f) { if n == 1 { ", with a flat ${short(f.off)} from its middle $toward $along" } else { ", with $n flats ${short(f.off)} from its middle, $toward $along" } } else {
+            // the bottom of a groove for a key ends at a wall before it gets to the round side
+            ", with ${if n == 1 { "a groove or step" } else { "$n grooves or steps" }} ${short(f.right - f.left)} wide, ${if n == 1 { "whose bottom is" } else { "each with its bottom" }} ${short(f.off)} from its middle, $toward $along"
+        })
+    }
+    if order.len() > 4 { out.push(", and with ${order.len() - 4} more kinds of flats or grooves") }
+    out
+}
+
+/// Narrower flat faces on a shaft are left out, in mm
+const LEAST_FLAT: f64 = 0.2
+
+/// A flat face along a shaft: how far it is from the axis, which way, and from where to where along the axis and across it
+struct Flat { face: u64, off: f64, toward: cad.V3, low: f64, high: f64, left: f64, right: f64 }
+
+/// Whether two are as far from the axis, and at the same place along it
+fn Flat.is_like(a: Flat, b: Flat) -> bool { (a.off - b.off).abs() < SAME && (a.low - b.low).abs() < SAME && (a.high - b.high).abs() < SAME }
+
+/// Whether the face takes off one side of the shaft, so that it ends at the round surface on both sides
+fn Round.is_flat(r: Round, f: Flat) -> bool {
+    let wide = r.width_at((f.low + f.high) / 2.0) / 2.0
+    let half = (wide * wide - f.off * f.off).max(0.0).sqrt()
+    (f.right - half).abs() < 5.0 * FACET && (f.left + half).abs() < 5.0 * FACET
 }
 
 /// Lines about the largest flat faces, where things are screwed on

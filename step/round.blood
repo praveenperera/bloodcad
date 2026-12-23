@@ -9,15 +9,23 @@ struct Round {
     /// A hole, which has its material around it
     hollow: bool
     pieces: Vec<Piece>
-    /// Whether material closes the hole at its low and at its high end. For a shaft, whether it goes on there
-    low_shut: bool
-    high_shut: bool
-    /// Something of the same body stands in the middle of the hole
-    around: bool
+    /// How it ends. A shaft is shut where the body goes on
+    low_end: Mouth
+    high_end: Mouth
+    inside: Inside
     /// How much of the circle is there, from 0 to 1. A shaft with a flat has less than 1
     share: f64
     /// How long a slot is over all, and along which way. Its axis goes through its middle
     slot: Option<(f64, cad.V3)>
+}
+
+/// What stands in a hole without touching its wall
+@derive(Copy, Eq) enum Inside {
+    Empty
+    /// Something from one end to the other, so the hole is a groove around it
+    Core
+    /// Something shorter
+    Post
 }
 
 /// Two places are one when they are this close, in mm
@@ -126,48 +134,61 @@ fn RoundFace.piece(f: RoundFace) -> (cad.Axis, Piece) {
     if same { (axis, Piece { from: tip + near, to: tip + far, start: slope * near, end: slope * far }) } else { (axis, Piece { from: tip - far, to: tip - near, start: slope * far, end: slope * near }) }
 }
 
+/// Which parts of the circle are there, seen from the plain axis
+fn RoundFace.plain_parts(f: RoundFace) -> Vec<bool> {
+    // from the other side the circle runs the other way round
+    if plain_axis(f.axis).direction.vector().dot(f.axis.direction.vector()) > 0.0 { f.parts.clone() } else { [f.parts[(PARTS + PARTS / 2 - 1 - p) % PARTS] for p in 0..PARTS] }
+}
+
 /// The holes and shafts of a solid. Roundings of corners, which cover less than half of a circle, are none
 fn rounds_of(s: cad.Solid) -> Vec<Round> {
     let faces = round_faces(s)
-    let out = slots_of(faces)
-    let pieces: Vec<(cad.Axis, bool, Piece, f64)> = []
-    for f in faces {
-        if f.share() < 0.55 { continue }
-        let (axis, piece) = f.piece()
-        pieces.push((axis, f.hollow, piece, f.share()))
+    let (out, used) = slots_of(s, faces)
+    let parts: Vec<Vec<bool>> = [Vec.filled(PARTS, true) for _ in out]
+    let pieces: Vec<(cad.Axis, bool, Piece, u64)> = []
+    for i in 0..faces.len() {
+        // half of a hole is one that a wall cuts through, but half of a shaft is the end of a plate
+        if used[i] || faces[i].share() < (if faces[i].hollow { 0.46 } else { 0.55 }) { continue }
+        let (axis, piece) = faces[i].piece()
+        pieces.push((axis, faces[i].hollow, piece, i))
     }
     pieces.sort_by { a, b => if a.2.from < b.2.from { std.Ordering.Less } else if a.2.from > b.2.from { std.Ordering.Greater } else { std.Ordering.Equal } }
-    for (axis, hollow, piece, share) in pieces {
+    for (axis, hollow, piece, face) in pieces {
         let home: Option<u64> = .None
         for i in 0..out.len() {
             let o = out[i]
             if home is .None && o.slot is .None && o.hollow == hollow && is_same_line(o.axis, axis) && (o.pieces[o.pieces.len() - 1].to - piece.from).abs() < SAME { home = .Some(i) }
         }
+        let own = faces[face].plain_parts()
         if home is .Some(i) {
             out[i].pieces.push(piece)
-            out[i].share = out[i].share.min(share)
-        } else { out.push(Round { axis, hollow, pieces: [piece], low_shut: false, high_shut: false, around: false, share, slot: .None }) }
+            out[i].share = out[i].share.min(faces[face].share())
+            for p in 0..PARTS { if !own[p] { parts[i][p] = false } }
+        } else {
+            out.push(Round { axis, hollow, pieces: [piece], low_end: .Shut, high_end: .Shut, inside: .Empty, share: faces[face].share(), slot: .None })
+            parts.push(own)
+        }
     }
+    let found: Vec<Round> = []
     for i in 0..out.len() {
         // a cone alone is a chamfer, or the bottom that a drill leaves
-        let (low, high) = (out[i].low(), out[i].high())
-        let beyond = 0.01f64.min((high - low) / 4.0)
-        out[i].low_shut = s.contains(out[i].place(low - beyond))
-        out[i].high_shut = s.contains(out[i].place(high + beyond))
-        out[i].around = out[i].hollow && s.contains(out[i].place(low + 0.4 * (high - low)))
+        if !out[i].pieces.any({ p => p.start == p.end || !p.is_chamfer() }) { continue }
+        let r = out[i].clone()
+        r.look(s, parts[i])
+        found.push(r)
     }
-    [r.clone() for r in out if r.pieces.any({ p => p.start == p.end || !p.is_chamfer() })]
+    found
 }
 
-/// Two halves of a hole with straight sides between them
-fn slots_of(faces: [RoundFace]) -> Vec<Round> {
+/// Two halves of a hole with straight sides between them, and which faces are such halves
+fn slots_of(s: cad.Solid, faces: [RoundFace]) -> (Vec<Round>, Vec<bool>) {
     let halves = [i for i in 0..faces.len() if faces[i].hollow && faces[i].degrees == 0.0 && (faces[i].share() - 0.5).abs() < 0.04]
     let out: Vec<Round> = []
     let used: Vec<bool> = Vec.filled(faces.len(), false)
     for i in halves {
         if used[i] { continue }
         let a = faces[i]
-        let best: Option<(u64, f64)> = .None
+        let others: Vec<(f64, u64)> = []
         for j in halves {
             let b = faces[j]
             if j <= i || used[j] || (a.radius - b.radius).abs() > SAME || (a.low - b.low).abs() > SAME || (a.high - b.high).abs() > SAME { continue }
@@ -176,20 +197,45 @@ fn slots_of(faces: [RoundFace]) -> Vec<Round> {
             // the open sides of the two have to look at each other
             let way = b.axis.through.minus(a.axis.through).unit()
             if far < SAME || a.is_there(way) || b.is_there(way.times(-1.0)) || !a.is_there(way.times(-1.0)) || !b.is_there(way) { continue }
-            if best is .Some((_, d)) { if d <= far { continue } }
-            best = .Some((j, far))
+            others.push((far, j))
         }
-        let .Some((j, far)) = best else { continue }
+        others.sort_by { x, y => if x.0 < y.0 { std.Ordering.Less } else if x.0 > y.0 { std.Ordering.Greater } else { x.1.cmp(y.1) } }
+        let .Some(k) = others.find_index({ o => is_open_between(s, a, faces[o.1]) }) else { continue }
+        let (far, j) = others[k]
         used[i] = true
         used[j] = true
         let (p, q) = (a.axis.through, faces[j].axis.through)
         let wide = 2.0 * a.radius
         out.push(Round {
             axis: cad.Axis { through: p.plus(q).times(0.5), direction: a.axis.direction }, hollow: true, pieces: [Piece { from: a.low, to: a.high, start: wide, end: wide }],
-            low_shut: false, high_shut: false, around: false, share: 1.0, slot: .Some((far + wide, q.minus(p).unit())),
+            low_end: .Shut, high_end: .Shut, inside: .Empty, share: 1.0, slot: .Some((far + wide, q.minus(p).unit())),
         })
     }
-    out
+    (out, used)
+}
+
+/// Whether nothing is between two halves of a hole but room, with a wall on either side as far away as in the halves
+fn is_open_between(s: cad.Solid, a: RoundFace, b: RoundFace) -> bool {
+    let middle = a.axis.direction.vector().times((a.low + a.high) / 2.0)
+    let (p, q) = (a.axis.through.plus(middle), b.axis.through.plus(middle))
+    let far = p.distance_to(q)
+    // seen along the slot, which lies in the height of the axis
+    let axis = cad.Axis { through: p, direction: (try cad.Direction.new(q.minus(p))).ok() ?? return false }
+    let sight = sight_along(s, axis, a.radius + SAME)
+    let along = sight.passes(ASIDE, cad.v3(0.0, 0.0, 1.0))
+    if (free_after(along, 0.0) ?? far) < far { return false }
+    let (x, y) = sides_of(axis.direction.vector())
+    let side = axis.direction.vector().cross(a.axis.direction.vector())
+    let across = cad.v3(side.dot(x), side.dot(y), 0.0)
+    for way in [across, across.times(-1.0)] {
+        // another hole may break through the wall at one place
+        let near = [0.25f64, 0.5, 0.75].any({ t =>
+            let free = free_after(sight.passes(cad.v3(0.0, 0.0, t * far + 1.3e-4), way), 0.0)
+            free is .Some(d) && (d - a.radius).abs() < 2.0 * FACET
+        })
+        if !near { return false }
+    }
+    true
 }
 
 /// Whether the face is there on this side of its axis
@@ -202,23 +248,46 @@ fn RoundFace.is_there(f: RoundFace, way: cad.V3) -> bool {
 /// A small cone at the end of something, which only takes off an edge
 fn Piece.is_chamfer(p: Piece) -> bool { p.start != p.end && p.to - p.from <= 0.15 * p.start.max(p.end) && p.start.min(p.end) >= 0.7 * p.start.max(p.end) }
 
-/// A circle around an axis, where a round face ends
-struct Rim { at: cad.V3, v: cad.V3, radius: f64 }
+/// A circle around an axis, where a round face ends. A ring or a ball reaches beyond it by `tube` on all sides
+struct Rim { at: cad.V3, v: cad.V3, radius: f64, tube: f64 }
 
 fn rims_of(faces: [RoundFace]) -> Vec<Rim> {
     let out: Vec<Rim> = []
     for f in faces {
         let (axis, p) = f.piece()
         let v = axis.direction.vector()
-        for (along, wide) in [(p.from, p.start), (p.to, p.end)] { out.push(Rim { at: axis.through.plus(v.times(along)), v, radius: wide / 2.0 }) }
+        for (along, wide) in [(p.from, p.start), (p.to, p.end)] { out.push(Rim { at: axis.through.plus(v.times(along)), v, radius: wide / 2.0, tube: 0.0 }) }
     }
     out
 }
 
-/// The box around a solid with its round faces as they are, which reach a little beyond their facets
-fn true_box(s: cad.Solid) -> cad.Bounds {
+/// What tells the box around a solid at any place
+struct Extent { points: Vec<cad.V3>, rims: Vec<Rim> }
+
+fn extent_of(s: cad.Solid) -> Extent {
     let faces: Vec<RoundFace> = [f.clone() for f in round_faces(s) if !f.hollow]
-    rounded_out(s.bounds(), rims_of(faces))
+    let rims = rims_of(faces)
+    for i in 0..s.face_count() {
+        match s.surface(cad.FaceNumber { index: i }) {
+            .Some(.Sphere { center, radius, hollow: false }) => rims.push(Rim { at: center, v: cad.v3(0.0, 0.0, 1.0), radius: 0.0, tube: radius })
+            .Some(.Torus { axis, ring_radius, tube_radius, hollow: false }) => rims.push(Rim { at: axis.through, v: axis.direction.vector(), radius: ring_radius, tube: tube_radius })
+            _ => {}
+        }
+    }
+    Extent { points: s.points().to_vec(), rims }
+}
+
+/// The box around the solid after a move, with its round faces as they are, which reach a little beyond their facets
+fn Extent.box(e: Extent, by: cad.Affine) -> cad.Bounds {
+    let low = cad.v3(std.f64.INFINITY, std.f64.INFINITY, std.f64.INFINITY)
+    let high = low.times(-1.0)
+    for p in e.points {
+        let q = by.point(p)
+        low = cad.v3(low.x.min(q.x), low.y.min(q.y), low.z.min(q.z))
+        high = cad.v3(high.x.max(q.x), high.y.max(q.y), high.z.max(q.z))
+    }
+    let rims = [Rim { at: by.point(r.at), v: by.vector(r.v), radius: r.radius, tube: r.tube } for r in e.rims]
+    rounded_out(cad.Bounds { low, high }, rims)
 }
 
 /// The box with room for whole circles, where only facets of them were measured
@@ -229,10 +298,10 @@ fn rounded_out(b: cad.Bounds, rims: [Rim]) -> cad.Bounds {
     // only as far as the facets can be off, since a face that is cut at an angle ends earlier
     for r in rims {
         for k in 0u64..3 {
-            let reach = r.radius * (1.0 - r.v.dot(ways[k]) * r.v.dot(ways[k])).max(0.0).sqrt()
+            let reach = r.radius * (1.0 - r.v.dot(ways[k]) * r.v.dot(ways[k])).max(0.0).sqrt() + r.tube
             let (up, down) = (r.at.dot(ways[k]) + reach, r.at.dot(ways[k]) - reach)
-            if up > high[k] && up <= high[k] + FACET { high[k] = up }
-            if down < low[k] && down >= low[k] - FACET { low[k] = down }
+            if up > high[k] && up <= b.high.dot(ways[k]) + FACET { high[k] = up }
+            if down < low[k] && down >= b.low.dot(ways[k]) - FACET { low[k] = down }
         }
     }
     cad.Bounds { low: cad.v3(low[0], low[1], low[2]), high: cad.v3(high[0], high[1], high[2]) }

@@ -40,13 +40,30 @@ fn some_of(words: [str], most: u64) -> str {
     if words.len() > most { "$out and ${words.len() - most} more" } else { out }
 }
 
+/// Whether a letter shows nothing but moves the cursor, colors the terminal or turns the order of the text around
+fn is_hidden(c: std.text.Char) -> bool {
+    c < 32 || (c >= 127 && c < 160) || (c >= 0x200b && c <= 0x200f) || (c >= 0x2028 && c <= 0x202e) || (c >= 0x2060 && c <= 0x206f) || c == 0xfeff
+}
+
+/// The start of a text that is too long, up to its last comma unless that is far off
+fn cut(text: str, most: u64) -> str {
+    if text.len() <= most { return text.clone() }
+    let (out, whole): (str, str) = ("", "")
+    for c in std.text.chars(text) {
+        if out.len() + 8 > most { break }
+        if c == ',' { whole = out.clone() }
+        out.push_char(c)
+    }
+    if 2 * whole.len() < most { "$out ..." } else { "$whole, ..." }
+}
+
 /// A name from a file on one line, and not longer than a line can take
 fn tidy(name: str) -> str {
     let (out, count): (str, u64) = ("", 0)
     for c in std.text.chars(name) {
         count += 1
         if count > 60 { return "$out..." }
-        if c == '\n' || c == '\r' || c == '\t' || c == '"' { out.push(" ") } else { out.push_char(c) }
+        if c == '"' || is_hidden(c) { out.push(" ") } else { out.push_char(c) }
     }
     out
 }
@@ -92,6 +109,7 @@ fn why(f: files.StepFault) -> str {
         .Curve { kind } => "it has an edge of a kind that is not read yet ($kind)"
         .Loose { kind } => "the file has only $kind there, which enclose nothing"
         .Apart { gap } => "an edge lies ${short(gap)} mm beside its face, so the file itself is wrong there"
+        .Nested => "the file has only its surfaces, one inside another, and does not say which of them is a hollow"
         .BadPlace => "its place in the assembly stretches or mirrors it"
         .Broken(.Tangled(p)) => "it passes through itself near ${place(p)} in its own places"
         .Broken(.OpenEdge(p)) => "its surface has a gap at ${place(p)} in its own places"

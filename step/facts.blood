@@ -25,7 +25,7 @@ fn measured(m: files.StepModel) -> str {
     out
 }
 
-/// `--facts FILE [CHORD_MM]` prints the lines of `measured`. verify/step_read.ts compares them with another reader
+/// `--facts FILE [CHORD_MM]` prints the lines of `measured`. verify/step-read.ts compares them with another reader
 fn facts(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError } {
     let tolerance: Option<cad.Tolerance> = match args.len() {
         2 => .Some(cad.Tolerance.standard())
