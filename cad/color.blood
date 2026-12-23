@@ -49,12 +49,15 @@ struct TagNote { tag: str, key: str, value: str }
 ///
 /// Moves and Booleans carry colors and tags along. Every change gives a new value and leaves the old one
 /// as it was. `triangle_colors` gives one color per triangle for a file writer
+///
+/// Each face number of the solid has one paint. When only a part of a face gets a color or a tag, that
+/// part gets a face number of its own, behind all others and with the same surface
 pub struct Painted { priv solid: Solid, priv base: Option<Color>, priv paints: Vec<Paint>, priv paint_of: Vec<u64>,
     priv notes: Vec<TagNote>, priv unsure: f64 }
 
 /// Prepares a solid for colors and tags
 pub fn Solid.painted(s: Solid) -> Painted {
-    Painted { solid: s.clone(), base: .None, paints: [Paint { color: .None, tags: [] }], paint_of: Vec.filled(s.triangle_count(), 0u64), notes: [], unsure: 0.0 }
+    Painted { solid: s.clone(), base: .None, paints: [Paint { color: .None, tags: [] }], paint_of: Vec.filled(s.face_count(), 0u64), notes: [], unsure: 0.0 }
 }
 
 /// Splits a mesh into bodies as `to_solids` does. `colors` has one for each triangle of the mesh
@@ -107,20 +110,33 @@ pub fn Painted.with_tag(p: Painted, faces: ChosenFaces, tag: str) -> Painted fai
     })?
 }
 
+/// The paint of triangle `t`
+fn Painted.paint_at(p: Painted, t: u64) -> u64 { p.paint_of[p.solid.faces.of[t].index] }
+
 /// Gives the chosen triangles the paint that `change` makes of their present one
 fn Painted.changed(p: Painted, faces: ChosenFaces, change: (Paint) -> Paint) -> Painted fails { InspectError } {
     let Ok(triangles) = try faces.triangles_on(p.solid) else { fail .Foreign }
     let q = p.clone()
-    let fresh: Map<u64, u64> = Map.new()
+    // how many triangles of each face are not chosen
+    let left: Vec<i64> = Vec.filled(p.solid.face_count(), 0i64)
+    let chosen: Vec<bool> = Vec.filled(p.solid.face_count(), false)
+    for f in p.solid.faces.of { left[f.index] += 1 }
     for t in triangles {
-        let old = p.paint_of[t]
-        let id = fresh.lookup(old) ?? p.paints.len()
-        if !fresh.contains(old) {
-            id = q.paint_id(change(p.paints[old]))
-            fresh.insert(old, id)
-        }
-        q.paint_of[t] = id
+        left[p.solid.faces.of[t].index] -= 1
+        chosen[p.solid.faces.of[t].index] = true
     }
+    let number = [FaceNumber { index: f } for f in 0..chosen.len()]
+    for f in 0..chosen.len() {
+        if !chosen[f] { continue }
+        let id = q.paint_id(change(p.paints[p.paint_of[f]]))
+        if id == p.paint_of[f] { continue }
+        if left[f] == 0 { q.paint_of[f] = id } else {
+            number[f] = FaceNumber { index: q.paint_of.len() }
+            q.paint_of.push(id)
+            q.solid.faces.surfaces.push(p.solid.faces.surfaces[f])
+        }
+    }
+    for t in triangles { q.solid.faces.of[t] = number[p.solid.faces.of[t].index] }
     q
 }
 
@@ -132,7 +148,7 @@ fn Painted.paint_id(mut p: Painted, move paint: Paint) -> u64 {
 }
 
 /// The color that each triangle shows: its own, or that of the whole solid
-pub fn Painted.triangle_colors(p: Painted) -> Vec<Option<Color>> { [p.shown(i) for i in p.paint_of] }
+pub fn Painted.triangle_colors(p: Painted) -> Vec<Option<Color>> { [p.shown(p.paint_at(t)) for t in 0..p.solid.triangle_count()] }
 
 fn Painted.shown(p: Painted, paint: u64) -> Option<Color> { if p.paints[paint].color is .Some(c) { .Some(c) } else { p.base } }
 
@@ -141,29 +157,29 @@ fn Painted.shown(p: Painted, paint: u64) -> Option<Color> { if p.paints[paint].c
 /// Fails with `Several` when the face has more than one, as after joining two parts with flush faces
 pub fn Painted.face_color(p: Painted, face: Face) -> Option<Color> fails { InspectError } {
     let Ok(triangles) = try face.chosen().triangles_on(p.solid) else { fail .Foreign }
-    let first = p.paints[p.paint_of[triangles[0]]].color
-    for t in triangles { if p.paints[p.paint_of[t]].color != first { fail .Several } }
+    let first = p.paints[p.paint_at(triangles[0])].color
+    for t in triangles { if p.paints[p.paint_at(t)].color != first { fail .Several } }
     first
 }
 
 /// The tags that the whole face has, in alphabetical order. brepjs calls this `getFaceTags`
 pub fn Painted.face_tags(p: Painted, face: Face) -> Vec<str> fails { InspectError } {
     let Ok(triangles) = try face.chosen().triangles_on(p.solid) else { fail .Foreign }
-    let common = p.paints[p.paint_of[triangles[0]]].tags.clone()
-    for t in triangles { common.retain { tag => p.paints[p.paint_of[t]].tags.contains(tag) } }
+    let common = p.paints[p.paint_at(triangles[0])].tags.clone()
+    for t in triangles { common.retain { tag => p.paints[p.paint_at(t)].tags.contains(tag) } }
     common
 }
 
 /// The faces with a tag. Fails with `NotFound` when there are none. brepjs calls this `findFacesByTag`
 pub fn Painted.faces_tagged(p: Painted, tag: str) -> ChosenFaces fails { InspectError } {
-    let triangles = [t for t in 0..p.paint_of.len() if p.paints[p.paint_of[t]].tags.contains(tag)]
+    let triangles = [t for t in 0..p.solid.triangle_count() if p.paints[p.paint_at(t)].tags.contains(tag)]
     let Ok(chosen) = try p.solid.choose_faces(triangles) else { fail .NotFound }
     chosen
 }
 
 /// The faces that show a color. Fails with `NotFound` when there are none
 pub fn Painted.faces_colored(p: Painted, color: Color) -> ChosenFaces fails { InspectError } {
-    let triangles = [t for t in 0..p.paint_of.len() if p.shown(p.paint_of[t]) == .Some(color)]
+    let triangles = [t for t in 0..p.solid.triangle_count() if p.shown(p.paint_at(t)) == .Some(color)]
     let Ok(chosen) = try p.solid.choose_faces(triangles) else { fail .NotFound }
     chosen
 }
@@ -183,11 +199,11 @@ pub fn Painted.tag_note(p: Painted, tag: str, key: str) -> Option<str> {
     .None
 }
 
-/// The area in mm2 around borders between colors or tags that a Boolean could not keep in place, or 0
+/// The area in mm2 of triangles that reach past a face whose color or tags they have, or 0
 ///
-/// That happens when flat faces of both solids lie in one plane that has no exact numbers, such as after
-/// a turn. The shape is right, but a triangle can then show its color past the border. Join the parts
-/// first and turn them afterward to avoid it
+/// The shape is right then, but a triangle shows its color past the border. A Boolean does this at most
+/// where flat faces of both solids lie in one plane that has no exact numbers, such as after a turn.
+/// Join the parts first and turn them afterward to avoid it
 pub fn Painted.unsure_area(p: Painted) -> f64 { p.unsure }
 
 /// How far a triangle may lie off the faces that it got its paint from, in mm
@@ -233,36 +249,35 @@ fn Painted.combined(p: Painted, q: Painted, op: Operation) -> Painted fails { Sh
             out.notes.push(TagNote { tag: n.tag.clone(), key: n.key.clone(), value: n.value.clone() })
         }
     }
-    let marks_q = [fresh[i] for i in q.paint_of]
-    let joined = combine_marked(p.solid, q.solid, op, p.paint_of, marks_q)?
-    let Marked { solid, marks, blended } = move joined
-    out.solid = solid
-    out.paint_of = marks
-    if blended { out.unsure += out.astray(p, q, marks_q) }
+    out.solid = combine(p.solid, q.solid, op)?
+    // the face numbers of the second solid follow behind those of the first
+    out.paint_of = p.paint_of.clone()
+    for i in q.paint_of { out.paint_of.push(fresh[i]) }
+    out.unsure += out.astray(p, q)
     out
 }
 
-/// The area of triangles that reach away from every face whose paint they have
-fn Painted.astray(out: Painted, p: Painted, q: Painted, marks_q: [u64]) -> f64 {
+/// The area of triangles that reach away from every face of `p` and `q` whose paint they have
+fn Painted.astray(out: Painted, p: Painted, q: Painted) -> f64 {
+    let first = p.solid.triangle_count()
+    let paint = [if t < first { out.paint_of[p.solid.faces.of[t].index] } else { out.paint_of[p.solid.face_count() + q.solid.faces.of[t - first].index] }
+        for t in 0..(first + q.solid.triangle_count())]
+    if !paint.any({ x => x != paint[0] }) { return 0.0 }
+    let places = [if t < first { p.solid.triangle(t) } else { q.solid.triangle(t - first) } for t in 0..paint.len()]
+    let tree = BoxTree.new([Bounds.of(x).grown(PAINT_REACH) for x in places])
     let area: f64 = 0.0
     let stack: Vec<u64> = []
     let found: Vec<u64> = []
-    for i in 0..out.paints.len() {
-        let places = [p.solid.triangle(t) for t in 0..p.paint_of.len() if p.paint_of[t] == i]
-        for t in 0..marks_q.len() { if marks_q[t] == i { places.push(q.solid.triangle(t)) } }
-        let boxes = [Bounds.of(x).grown(PAINT_REACH) for x in places]
-        let tree = BoxTree.new(move boxes)
-        for t in 0..out.paint_of.len() {
-            if out.paint_of[t] != i { continue }
-            let x = out.solid.triangle(t)
-            let astray = false
-            for c in [x[0], x[1], x[2], x[0].plus(x[1]).plus(x[2]).times(1.0 / 3.0)] {
-                found.clear()
-                tree.collect(Bounds { low: c, high: c }, mut stack, mut found)
-                let near = found.any { k => point_gap2(c, places[k][0], places[k][1], places[k][2]) <= PAINT_REACH * PAINT_REACH }
-                if !near { astray = true }
-            }
-            if astray { area += out.solid.normal(t).len() / 2.0 }
+    for t in 0..out.solid.triangle_count() {
+        let x = out.solid.triangle(t)
+        for c in [x[0], x[1], x[2], x[0].plus(x[1]).plus(x[2]).times(1.0 / 3.0)] {
+            found.clear()
+            tree.collect(Bounds { low: c, high: c }, mut stack, mut found)
+            let near = found.any { k => paint[k] == out.paint_at(t)
+                && point_gap2(c, places[k][0], places[k][1], places[k][2]) <= PAINT_REACH * PAINT_REACH }
+            if near { continue }
+            area += out.solid.normal(t).len() / 2.0
+            break
         }
     }
     area

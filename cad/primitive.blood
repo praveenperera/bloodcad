@@ -25,6 +25,8 @@ namespace cad
 }
 
 /// A box with sides along the axes
+///
+/// Its walls are front, right, back and left, in this order, where front looks towards negative y
 pub fn box(x: f64, y: f64, z: f64, position: BoxPosition = .Corner(ORIGIN)) -> Solid fails { ShapeError } {
     let size = v3(x, y, z)
     let low = match position {
@@ -56,7 +58,15 @@ fails { ShapeError } {
     if bottom_radius > 0.0 { side.line_to(v2(bottom_radius, 0.0))? }
     if top_radius > 0.0 { side.line_to(v2(top_radius, height))? }
     side.line_to(v2(0.0, height))?
-    let upright = revolve(Profile.new(Path.close(move side)?)?, 360.0, options.tolerance)?
+    let turned = revolve(Profile.new(Path.close(move side)?)?, 360.0, options.tolerance)?
+    // the base and the top are walls of the revolution. A pointed end leaves the number unused
+    let round = FaceNumber.wall(if bottom_radius > 0.0 { 1 } else { 0 })
+    let ends = [
+        if bottom_radius > 0.0 { FaceNumber.wall(0) } else { START_FACE },
+        if top_radius > 0.0 { FaceNumber { index: round.index + 1 } } else { END_FACE },
+    ]
+    let faces = turned.faces.renumbered([ends[0], ends[1], round])
+    let upright = Solid { faces, ..turned }
     upright.stood(options.at, options.axis, if options.centered { height } else { 0.0 })?
 }
 

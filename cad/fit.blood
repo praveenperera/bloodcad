@@ -11,8 +11,8 @@ namespace cad
     Unclear
 }
 
-/// Surfaces this close count as meeting, in mm. Rounding is far smaller, so any larger gap is real
-const MEETING: f64 = 1e-7
+/// Surfaces this close count as meeting, in mm. A Boolean joins them too, so a larger gap stays a gap in both
+const MEETING: f64 = HAIR
 
 /// Compares two solids: do they share volume, or how far apart are they
 pub fn fit(a: Solid, b: Solid) -> Fit {

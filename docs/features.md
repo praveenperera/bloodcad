@@ -3,6 +3,8 @@
 These operations change a solid or make one from outlines. Each is proven before
 it is returned: the surface is closed, faces outward, and neither crosses nor
 folds onto itself. What cannot be built that way fails with a `FeatureError`.
+Faces that a feature leaves alone keep their [face
+numbers](design.md#names-that-survive-an-edit).
 
 ```blood
 fn cup() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {

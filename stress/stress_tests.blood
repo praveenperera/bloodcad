@@ -1,20 +1,34 @@
 namespace stress
 
-/// Seeds that once gave a wrong volume, an open mesh, an endless loop or folded faces
-const FIXED: [(Family, u64); 22] = [
+/// Seeds that once gave a wrong volume, an open mesh, an endless loop, folded or crossing faces, a wrong
+/// face number, or no result at all
+const FIXED: [(Family, u64); 44] = [
     // ran out of memory
-    (.Echo, 12295),
+    (.Echo, 12295), (.Echo, 10929),
     (.TurnedGrid, 10610), (.TurnedGrid, 11103), (.NearlyFlush, 12353), (.TurnedGrid, 52), (.TurnedGrid, 68), (.TurnedGrid, 197), (.TurnedGrid, 524),
     (.NearlyFlush, 18), (.NearlyFlush, 69), (.NearlyFlush, 99), (.NearlyFlush, 229),
     (.Touching, 139), (.Touching, 176), (.Thin, 258), (.Curved, 45), (.Curved, 192), (.Curved, 215),
     (.Echo, 67), (.Echo, 209), (.Echo, 211), (.Scale, 203),
+    // crossed by less than a speck
+    (.NearlyFlush, 10125), (.NearlyFlush, 10469), (.Echo, 10722), (.Echo, 12790), (.Echo, 21418),
+    // crossed only in the file
+    (.Echo, 11303), (.Echo, 21405),
+    // a contact patch at the rim of its face, filled the wrong way around
+    (.TurnedGrid, 10331), (.TurnedGrid, 22119), (.NearlyFlush, 21050),
+    (.TurnedGrid, 1032948), (.TurnedGrid, 1037023), (.TurnedGrid, 1087451),
+    // refused although a result exists
+    (.TurnedGrid, 11684), (.Echo, 10074), (.Echo, 12214),
+    // the name of a face went to its opposite
+    (.NearlyFlush, 22759), (.Echo, 1010158),
+    // could not be read back, or had a triangle that is flat in the file
+    (.Echo, 1085603), (.Echo, 1095590), (.NearlyFlush, 1088369),
 ]
 
 test "seeds that went wrong before stay right" {
     for f in FIXED {
         let v = judge(build(f.0, f.1)?, f.1)
         // few random points come too close to a surface to count
-        assert v.faults.len() == 0 && v.refused == 0 && v.samples >= 40
+        assert v.faults.len() == 0 && v.refused == 0 && v.misnamed == 0 && v.samples >= 40
     }
 }
 
@@ -23,7 +37,7 @@ test "every family of hostile shapes gives sound results" {
     for f in FAMILIES {
         for seed in 2000u64..2012 {
             let v = judge(build(f.1, seed)?, seed)
-            assert v.faults.len() == 0 && v.refused == 0
+            assert v.faults.len() == 0 && v.refused == 0 && v.misnamed == 0 && v.named >= 24
             cases += 1
         }
     }
@@ -35,9 +49,19 @@ test "the judge notices a wrong side, a wrong volume and folded faces" {
     // the block stands on the ground
     assert (surrounds(a, cad.v3(0.5, 0.25, 1.0)) - 1.0).abs() < 1e-9
     assert surrounds(a, cad.v3(0.5, 0.25, 4.5)).abs() < 1e-9
-    let v = Verdict { faults: [], refused: 0, samples: 0, touching: 0, too_thin: 0 }
+    let v = Verdict { faults: [], refused: 0, samples: 0, touching: 0, too_thin: 0, named: 0, misnamed: 0, astray: 0.0 }
     v.expect("union", .Solid(a.clone()), cad.v3(0.0, 0.0, 5.0), true)
     v.expect("union", .Solid(a.clone()), cad.v3(0.0, 0.0, 1.0), true)
     v.expect("intersect", .Nothing, cad.v3(0.0, 0.0, 1.0), true)
     assert v.faults == [("union", Fault.Membership), ("intersect", Fault.Membership)]
+}
+
+test "the judge notices a triangle under the wrong face number" {
+    let c = Case { p: cad.box(4.0, 4.0, 4.0)?, q: cad.box(4.0, 4.0, 4.0, .Corner(cad.v3(1.0, 1.0, 1.0)))? }
+    let v = Verdict { faults: [], refused: 0, samples: 0, touching: 0, too_thin: 0, named: 0, misnamed: 0, astray: 0.0 }
+    v.trace(.Solid(cad.cut(c.p, c.q)?), c, true, 1)
+    assert v.named == 24 && v.misnamed == 0 && v.astray < 1e-9
+    // the same solid with its two inputs exchanged
+    v.trace(.Solid(cad.cut(c.q, c.p)?), c, true, 1)
+    assert v.named == 48 && v.misnamed > 12
 }

@@ -14,13 +14,30 @@ fn Section.stretch(s: Section) -> f64 {
 }
 
 /// Points and triangles under construction
-struct Soup { points: Vec<V3>, corners: Vec<u64> }
+///
+/// `runs` holds the faces in order, each with its surface and its first triangle
+struct Soup { points: Vec<V3>, corners: Vec<u64>, runs: Vec<(Surface, u64)> = [] }
+
+/// Adds a face. The triangles that follow belong to it, up to the next face
+fn Soup.begin(mut s: Soup, surface: Surface) { s.runs.push((surface, s.corners.len() / 3)) }
 
 fn Soup.triangle(mut s: Soup, a: u64, b: u64, c: u64) {
     if a == b || b == c || c == a { return }
     s.corners.push(a)
     s.corners.push(b)
     s.corners.push(c)
+}
+
+/// Proves the surface closed. A soup that began with no face gets its faces by angle
+fn Soup.to_solid(move s: Soup) -> Solid fails { ShapeError } {
+    let Soup { points, corners, runs } = move s
+    if runs.len() == 0 || runs[0].1 > 0 { return Solid.from_triangles(move points, move corners)? }
+    let of: Vec<FaceNumber> = []
+    for i in 0..runs.len() {
+        let end = if i + 1 < runs.len() { runs[i + 1].1 } else { corners.len() / 3 }
+        while of.len() < end { of.push(FaceNumber { index: i }) }
+    }
+    Solid.from_triangles(move points, move corners, .Some(Faces { of, surfaces: [r.0 for r in runs] }))?
 }
 
 /// Fills the quad `a b c d` along its shorter diagonal
@@ -87,34 +104,115 @@ pub fn loft(sections: [Section], tolerance: Tolerance = Tolerance.standard()) ->
         }
     }
     let outline = regions[0].outline()
+    let gaps = [ruled_steps(outline, rows[i], rows[i + 1], tolerance)? for i in 0..last]
     let rings = Rings { outline, places: ruled_rows(outline, rows, tolerance)? }
     let pieces = rings.split_sides(tolerance)?
     let soup = Soup { points: [], corners: [] }
     for row in rings.places { for p in row { soup.points.push(p) } }
+    let wide = rings.places[0].len()
+    let back = up.unit().times(if forward { -1.0 } else { 1.0 })
+    soup.begin(.Flat { through: sections[0].place.origin, outward: Direction { v: back } })
     let cap = regions[0].triangles_split(pieces)?
     for t in 0..(cap.len() / 3) { soup.triangle(cap[3 * t + 2], cap[3 * t + 1], cap[3 * t]) }
-    let wide = rings.places[0].len()
-    let layers = rings.places.len()
-    for i in 0..(layers - 1) {
-        let start = i * wide
-        for n in rings.outline {
-            for k in 0..n {
-                let a = start + k
-                let b = start + (k + 1) % n
-                soup.quad(a, b, b + wide, a + wide)
+    let end = sections[last].place
+    let ahead = end.x.cross(end.y).unit()
+    let away = if ahead.dot(rows[last - 1][0].minus(end.origin)) < 0.0 { ahead } else { ahead.times(-1.0) }
+    soup.begin(.Flat { through: end.origin, outward: Direction { v: away } })
+    let top = (rings.places.len() - 1) * wide
+    let lid = regions[last].triangles_split(pieces)?
+    for t in 0..(lid.len() / 3) { soup.triangle(top + lid[3 * t], top + lid[3 * t + 1], top + lid[3 * t + 2]) }
+    let layer: u64 = 0
+    for i in 0..last {
+        let start = layer * wide
+        // the side of the ring before it was split
+        let side: u64 = 0
+        for l in 0..facets.len() {
+            let n = rings.outline[l]
+            let k: u64 = 0
+            for e in 0..facets[l].len() {
+                // the pieces of a whole circle are one wall
+                let whole = e == 0
+                for s in sections { if !s.profile.loops[l].goes_on(e) { whole = true } }
+                if whole { soup.begin(wall_between(sections[i], sections[i + 1], l, e, forward)) }
+                for _ in 0..facets[l][e] {
+                    for _ in 0..pieces[side] {
+                        for step in 0..gaps[i] {
+                            let a = start + step * wide + k
+                            let b = start + step * wide + (k + 1) % n
+                            soup.quad(a, b, b + wide, a + wide)
+                        }
+                        k += 1
+                    }
+                    side += 1
+                }
             }
             start += n
         }
+        layer += gaps[i]
     }
-    let top = (layers - 1) * wide
-    let lid = regions[last].triangles_split(pieces)?
-    for t in 0..(lid.len() / 3) { soup.triangle(top + lid[3 * t], top + lid[3 * t + 1], top + lid[3 * t + 2]) }
     if !forward { flip_corners(mut soup.corners) }
-    let Soup { points, corners } = move soup
-    let s = Solid.from_triangles(move points, move corners)?
+    let s = (move soup).to_solid()?
     // sections that turn too far against each other pull the walls through each other
     if s.is_tangled() { fail .Tangled }
     s
+}
+
+/// Whether curve `e` only continues the circle or ellipse of the curve before it
+fn Loop.goes_on(l: Loop, e: u64) -> bool {
+    if e == 0 { return false }
+    match (l.curves[e - 1], l.curves[e]) {
+        (.Arc { center: a, u: ua, v: va, .. }, .Arc { center: b, u: ub, v: vb, .. }) =>
+            a.minus(b).len() == 0.0 && ua.minus(ub).len() == 0.0 && va.minus(vb).len() == 0.0
+        _ => false
+    }
+}
+
+/// The surface that edge `e` of loop `l` sweeps from one section straight to the next
+///
+/// The material lies on the left of every edge. `forward` tells whether the sweep runs along the normal
+/// of the sketch plane
+fn wall_between(from: Section, to: Section, l: u64, e: u64, forward: bool) -> Surface {
+    match (from.profile.loops[l].curves[e], to.profile.loops[l].curves[e]) {
+        (.Line { from: a, to: b }, .Line { from: c, to: d }) => {
+            let at = [from.place.flat(a), from.place.flat(b), to.place.flat(c), to.place.flat(d)]
+            let normal = at[3].minus(at[0]).cross(at[2].minus(at[1])).unit()
+            for p in at { if !(p.minus(at[0]).dot(normal).abs() <= LEVEL) { return .Free } }
+            .Flat { through: at[0], outward: Direction { v: if forward { normal } else { normal.times(-1.0) } } }
+        }
+        (.Arc { from: a, center: p, u, v, sweep, .. }, .Arc { from: b, center: q, u: s, v: t, sweep: turn, .. }) => {
+            let low = from.place.flat(p)
+            let high = to.place.flat(q)
+            let (u, v) = (from.place.vector(v3(u.x, u.y, 0.0)), from.place.vector(v3(v.x, v.y, 0.0)))
+            let (s, t) = (to.place.vector(v3(s.x, s.y, 0.0)), to.place.vector(v3(t.x, t.y, 0.0)))
+            if !span_circle(u, v) || !span_circle(s, t) || (sweep - turn).abs() > 1e-9 { return .Free }
+            let along = high.minus(low).unit()
+            let (r, w) = (u.len(), s.len())
+            // both circles have to lie square to the line between their centers and start at one angle
+            for d in [u, v, s, t] { if d.dot(along).abs() > LEVEL { return .Free } }
+            if from.place.flat(a).minus(low).times(w / r).minus(to.place.flat(b).minus(high)).len() > LEVEL { return .Free }
+            // an arc that turns left has the material on the side of its center
+            let hollow = from.profile.loops[l].curves[e].turns_right()
+            let height = high.minus(low).len()
+            if (r - w).abs() <= JOIN { return .Cylinder { axis: Axis { through: low, direction: Direction { v: along } }, radius: r, hollow } }
+            let tip = low.plus(high.minus(low).times(r / (r - w)))
+            let opens = if w > r { along } else { along.times(-1.0) }
+            .Cone { axis: Axis { through: tip, direction: Direction { v: opens } }, degrees: degrees_of(w - r, height), hollow }
+        }
+        _ => .Free
+    }
+}
+
+/// The angle of a slope that goes `across` for every `along`, from 0 to 90 degrees
+fn degrees_of(across: f64, along: f64) -> f64 { std.f64.atan2(across.abs(), along.abs()) * 180.0 / std.f64.PI }
+
+fn Affine.flat(m: Affine, p: V2) -> V3 { m.point(v3(p.x, p.y, 0.0)) }
+
+/// Whether an arc turns clockwise. A line does not turn, and a Bezier can do both
+fn Curve.turns_right(c: Curve) -> bool {
+    match c {
+        .Arc { u, v, sweep, .. } => u.cross(v) * sweep < 0.0
+        _ => false
+    }
 }
 
 fn flip_corners(mut corners: Vec<u64>) {
@@ -186,30 +284,65 @@ pub fn revolve(profile: Profile, degrees: f64 = 360.0, tolerance: Tolerance = To
             }
         }
     }
-    for k in 0..steps {
-        let here = k * count
-        let there = (k + 1) % rings * count
-        let start: u64 = 0
-        for l in shape.loops {
-            let n = l.len()
-            for i in 0..n {
-                let a = start + i
-                let b = start + (i + 1) % n
-                // both ends on the axis sweep no surface
-                if ids[here + a] == ids[there + a] && ids[here + b] == ids[there + b] { continue }
-                soup.quad(ids[here + a], ids[there + a], ids[there + b], ids[here + b])
+    // a full turn has no ends, and leaves their numbers unused
+    let cap = if full { [] } else { shape.triangles() }
+    let end = steps * count
+    let (sin, cos) = sin_cos_degrees(degrees)
+    soup.begin(if full { .Free } else { .Flat { through: ORIGIN, outward: Y_AXIS.reversed() } })
+    for t in 0..(cap.len() / 3) { soup.triangle(ids[cap[3 * t]], ids[cap[3 * t + 1]], ids[cap[3 * t + 2]]) }
+    soup.begin(if full { .Free } else { .Flat { through: ORIGIN, outward: Direction { v: v3(-sin, cos, 0.0) } } })
+    for t in 0..(cap.len() / 3) { soup.triangle(ids[end + cap[3 * t + 2]], ids[end + cap[3 * t + 1]], ids[end + cap[3 * t]]) }
+    let facets = profile.facets(tolerance)
+    let start: u64 = 0
+    for l in 0..facets.len() {
+        let n = shape.loops[l].len()
+        let first: u64 = 0
+        for e in 0..facets[l].len() {
+            let c = profile.loops[l].curves[e]
+            // an edge on the axis sweeps no surface and gets no number
+            if c is .Line { from, to } && from.x <= JOIN && to.x <= JOIN {
+                first += 1
+                continue
             }
-            start += n
+            if !profile.loops[l].goes_on(e) { soup.begin(c.turned_surface()) }
+            for k in 0..steps {
+                let here = k * count
+                let there = (k + 1) % rings * count
+                for i in first..(first + facets[l][e]) {
+                    let a = start + i
+                    let b = start + (i + 1) % n
+                    soup.quad(ids[here + a], ids[there + a], ids[there + b], ids[here + b])
+                }
+            }
+            first += facets[l][e]
         }
+        start += n
     }
-    if !full {
-        let cap = shape.triangles()
-        for t in 0..(cap.len() / 3) {
-            soup.triangle(ids[cap[3 * t]], ids[cap[3 * t + 1]], ids[cap[3 * t + 2]])
-            let end = steps * count
-            soup.triangle(ids[end + cap[3 * t + 2]], ids[end + cap[3 * t + 1]], ids[end + cap[3 * t]])
+    (move soup).to_solid()?
+}
+
+/// The surface that an edge sweeps around the z axis, with the material on its left
+fn Curve.turned_surface(c: Curve) -> Surface {
+    match c {
+        .Line { from, to } => {
+            let d = to.minus(from)
+            let hollow = d.y < 0.0
+            if d.y.abs() <= JOIN {
+                return .Flat { through: v3(0.0, 0.0, from.y), outward: if d.x > 0.0 { Z_AXIS.reversed() } else { Z_AXIS } }
+            }
+            if d.x.abs() <= JOIN { return .Cylinder { axis: Axis {}, radius: from.x, hollow } }
+            let tip = v3(0.0, 0.0, from.y - from.x * d.y / d.x)
+            let opens = if d.x * d.y > 0.0 { Z_AXIS } else { Z_AXIS.reversed() }
+            .Cone { axis: Axis { through: tip, direction: opens }, degrees: degrees_of(d.x, d.y), hollow }
         }
+        .Arc { center, u, v, .. } => {
+            if !span_circle(v3(u.x, u.y, 0.0), v3(v.x, v.y, 0.0)) { return .Free }
+            let at = v3(0.0, 0.0, center.y)
+            let hollow = c.turns_right()
+            if center.x.abs() <= JOIN { return .Sphere { center: at, radius: u.len(), hollow } }
+            if center.x < 0.0 { return .Free }
+            .Torus { axis: Axis { through: at }, ring_radius: center.x, tube_radius: u.len(), hollow }
+        }
+        .Bezier { .. } => .Free
     }
-    let Soup { points, corners } = move soup
-    Solid.from_triangles(move points, move corners)?
 }

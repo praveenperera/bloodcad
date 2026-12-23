@@ -590,9 +590,7 @@ fn Solid.with_bodies_joined(move s: Solid, mut report: RepairReport) -> Solid fa
             group = [if g == high { low } else { g } for g in group]
         }
     }
-    let points: Vec<V3> = []
-    let corners: Vec<u64> = []
-    let pair: Vec<u64> = []
+    let parts: Vec<Solid> = []
     let any = false
     for first in 0..bodies.len() {
         let members = [i for i in 0..bodies.len() if group[i] == first]
@@ -613,22 +611,21 @@ fn Solid.with_bodies_joined(move s: Solid, mut report: RepairReport) -> Solid fa
             report.joined += members.len() - one.bodies().len()
         }
         // the groups are clear of each other or only touch, so their surfaces stand side by side
-        for g in one.pair { pair.push(g + corners.len()) }
-        for c in one.corners { corners.push(c + points.len()) }
-        for p in one.points { points.push(p) }
+        parts.push(one)
     }
-    if any { Solid.from_sides(points, corners, pair) } else { s }
+    if any { sketch_gather(parts) } else { s }
 }
 
 /// The same solid with fewer triangles. brepjs calls this `simplify`
 ///
 /// It merges triangles in one plane and points along a straight edge, and drops surfaces thinner than
 /// a speck of 0.00002 mm. Booleans do this on their own. An imported solid can hold many triangles in
-/// one flat face. Fails with `Nothing` when the whole solid is that thin, and with `CrossesItself` when a
+/// one flat face. Flush faces become one and share the lower face number. Fails with `Nothing` when the whole solid is that thin, and with `CrossesItself` when a
 /// contact is too close to tidy up
 pub fn Solid.simplified(s: Solid) -> Solid fails { InspectError } {
-    let .Some(clean) = s.cleaned([]) else { fail .Nothing }
-    let Marked { solid, .. } = move clean
-    if solid.is_tangled() { fail .CrossesItself }
-    solid
+    let clean = try s.without_seams()
+    match move clean {
+        .Ok(solid) => solid
+        .Err(e) => { if e == .Nothing { fail .Nothing } else { fail .CrossesItself } }
+    }
 }

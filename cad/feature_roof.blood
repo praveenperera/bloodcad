@@ -27,10 +27,10 @@ fails { FeatureError } {
     for t in 0..(base.len() / 3) { soup.triangle(base[3 * t + 2], base[3 * t + 1], base[3 * t]) }
     let slope = std.f64.tan(degrees * std.f64.PI / 180.0)
     for p in mut soup.points { p.z = p.z * slope }
-    let Soup { points, corners } = move soup
+    let Soup { points, corners, .. } = move soup
     let raw = core(try Solid.from_triangles(move points, move corners))?
     // every slope comes in strips, one per meeting of corners on the way up
-    let tidy = (raw.cleaned([]) ?? fail .Flat).solid
+    let tidy = raw.cleaned(SPECK) ?? fail .Flat
     move tidy.proven()?
 }
 

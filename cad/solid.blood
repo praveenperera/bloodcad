@@ -5,8 +5,9 @@ namespace cad
 /// `corners` holds three point numbers per triangle. Side `h` runs from corner `h` to the next
 /// corner of its triangle, and `pair[h]` is the same edge seen from the neighboring triangle.
 /// Private fields keep every `Solid` closed and within `REACH`: each edge has exactly two triangles.
-/// A solid may have several separate surfaces, but no operation joins solids without checking them
-pub struct Solid { priv points: Vec<V3>, priv corners: Vec<u64>, priv pair: Vec<u64> }
+/// A solid may have several separate surfaces, but no operation joins solids without checking them.
+/// `faces` remembers for every triangle which face of the model it came from
+pub struct Solid { priv points: Vec<V3>, priv corners: Vec<u64>, priv pair: Vec<u64>, priv faces: Faces }
 
 /// The next side of the same triangle
 fn after(h: u64) -> u64 { if h % 3 == 2 { h - 2 } else { h + 1 } }
@@ -16,8 +17,9 @@ fn before(h: u64) -> u64 { if h % 3 == 0 { h + 2 } else { h - 1 } }
 ///
 /// Fails unless every edge joins exactly two triangles in opposite directions, and every separate
 /// surface faces outward or lines a cavity. It does not search for triangles that pass through each
-/// other
-fn Solid.from_triangles(move points: Vec<V3>, move corners: Vec<u64>) -> Solid fails { ShapeError } {
+/// other. Without `faces` the triangles get face numbers by angle
+fn Solid.from_triangles(move points: Vec<V3>, move corners: Vec<u64>, move faces: Option<Faces> = .None) -> Solid
+fails { ShapeError } {
     if corners.len() < 12 || corners.len() % 3 != 0 { fail .Degenerate }
     for p in points { if !p.in_reach() { fail .OutOfReach } }
     let n = points.len()
@@ -35,7 +37,7 @@ fn Solid.from_triangles(move points: Vec<V3>, move corners: Vec<u64>) -> Solid f
         let .Some(other) = open.lookup(corners[after(h)] * n + corners[h]) else { fail .Open }
         pair.push(other)
     }
-    let s = Solid.from_sides(points, corners, pair)
+    let s = Solid.from_sides(points, corners, pair, faces)
     if !s.has_outside_out() { fail .InsideOut }
     s
 }
@@ -102,8 +104,9 @@ fn solid_angle(t: [V3; 3], p: V3) -> f64 {
 
 /// Numbers the points so that each belongs to a single fan of triangles
 ///
-/// Surfaces that meet in one point or along one edge come apart into separate points here
-fn Solid.from_sides(points: [V3], corners: [u64], move pair: Vec<u64>) -> Solid {
+/// Surfaces that meet in one point or along one edge come apart into separate points here. Without
+/// `faces` the triangles get face numbers by angle
+fn Solid.from_sides(points: [V3], corners: [u64], move pair: Vec<u64>, move faces: Option<Faces> = .None) -> Solid {
     let none = corners.len()
     let fresh: Vec<u64> = Vec.filled(corners.len(), none)
     let kept: Vec<V3> = Vec.with_capacity<V3>(points.len())
@@ -118,7 +121,9 @@ fn Solid.from_sides(points: [V3], corners: [u64], move pair: Vec<u64>) -> Solid 
             if k == h { break }
         }
     }
-    Solid { points: kept, corners: fresh, pair }
+    let known = match move faces { .Some(f) => f, .None => Faces.by_angle(kept, fresh, pair, SMOOTH) }
+    assert known.of.len() * 3 == fresh.len()
+    Solid { points: kept, corners: fresh, pair, faces: known }
 }
 
 /// The corner points of the triangles
@@ -221,15 +226,16 @@ pub fn Solid.moved(s: Solid, m: Affine) -> Solid fails { ShapeError } {
     for h in 0..s.corners.len() {
         if points[s.corners[h]].minus(points[s.corners[after(h)]]).len() == 0.0 { fail .Singular }
     }
-    let result = if m.mirrors() { s.mirrored_onto(move points) } else {
-        Solid { points, corners: s.corners.clone(), pair: s.pair.clone() }
+    let faces = Faces { of: s.faces.of.clone(), surfaces: [f.moved(m) for f in s.faces.surfaces] }
+    let result = if m.mirrors() { s.mirrored_onto(move points, move faces) } else {
+        Solid { points, corners: s.corners.clone(), pair: s.pair.clone(), faces }
     }
     if result.volume() <= 0.0 { fail .Singular }
     result
 }
 
 /// The solid with its points at their mirrored places
-fn Solid.mirrored_onto(s: Solid, move points: Vec<V3>) -> Solid {
+fn Solid.mirrored_onto(s: Solid, move points: Vec<V3>, move faces: Faces) -> Solid {
     // a mirror swaps two corners of each triangle, so side 3t + k becomes side 3t + (2 - k)
     let corners: Vec<u64> = []
     let pair: Vec<u64> = []
@@ -242,5 +248,5 @@ fn Solid.mirrored_onto(s: Solid, move points: Vec<V3>) -> Solid {
             pair.push(other / 3 * 3 + 2 - other % 3)
         }
     }
-    Solid { points, corners, pair }
+    Solid { points, corners, pair, faces }
 }

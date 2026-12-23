@@ -149,7 +149,7 @@ fn Rings.solid(r: Rings, ends: RingEnds) -> Solid fails { FeatureError } {
 
 /// Proves the triangles closed and free of crossings, whichever way they face
 fn Soup.solid(move s: Soup) -> Solid fails { FeatureError } {
-    let Soup { points, corners } = move s
+    let Soup { points, corners, .. } = move s
     match (try Solid.from_triangles(points.clone(), corners.clone())) {
         .Ok(made) => made.clone().proven()?
         .Err(e) => {

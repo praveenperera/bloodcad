@@ -155,14 +155,20 @@ fn walk_polygon(points: [V2], shares: [f64], stops: [f64]) -> Vec<V2> {
     out
 }
 
+/// How many steps `ruled_rows` takes from one ring to the next
+fn ruled_steps(outline: [u64], low: [V3], high: [V3], tolerance: Tolerance) -> u64 fails { ShapeError } {
+    let wanted = twist_steps(ring_twist(outline, low, high), tolerance)
+    if !(wanted <= MOST_POINTS.to_f64()) { fail .TooFine }
+    wanted.to_u64()
+}
+
 /// Puts rings between the given ones where their sides turn against each other
 fn ruled_rows(outline: [u64], rows: [Vec<V3>], tolerance: Tolerance) -> Vec<Vec<V3>> fails { ShapeError } {
     let out: Vec<Vec<V3>> = [rows[0].clone()]
     for k in 1..rows.len() {
-        let wanted = twist_steps(ring_twist(outline, rows[k - 1], rows[k]), tolerance)
-        if !(wanted <= MOST_POINTS.to_f64()) { fail .TooFine }
-        for j in 1..wanted.to_u64() {
-            let t = j.to_f64() / wanted
+        let steps = ruled_steps(outline, rows[k - 1], rows[k], tolerance)?
+        for j in 1..steps {
+            let t = j.to_f64() / steps.to_f64()
             out.push([rows[k - 1][i].plus(rows[k][i].minus(rows[k - 1][i]).times(t)) for i in 0..rows[k].len()])
         }
         out.push(rows[k].clone())

@@ -116,7 +116,7 @@ test "tags carry notes, and wrong input is refused" {
     assert (try p.cut(centered(50.0, 50.0, 50.0)?.painted())).err() == .Some(ShapeError.Nothing)
 }
 
-test "a border between colors that moved is told" {
+test "flush faces keep their colors after a turn" {
     // two blocks that share the plane z = 2, first with exact numbers and then after a turn
     let red = Color.hex("#ff0000")?
     let blue = Color.hex("#0000ff")?
@@ -129,7 +129,7 @@ test "a border between colors that moved is told" {
     let (one, other) = (a.moved(around)?, b.moved(around)?)
     let turned = one.painted().with_color(red).union(other.painted().with_color(blue))?
     assert near(turned.solid().volume(), 28.0, 1e-6) && sound(turned.solid())
-    // whatever the kernel did inside the common plane, the colors are right or the area says so
+    // the two turns round differently, and still no color may leave its part
     let (made, colors) = (turned.solid(), turned.triangle_colors())
     let wrong: f64 = 0.0
     for t in 0..colors.len() {
@@ -138,7 +138,7 @@ test "a border between colors that moved is told" {
         let own = if colors[t] == .Some(red) { one } else { other }
         if own.distance_to(m) > 1e-4 { wrong += made.normal(t).len() / 2.0 }
     }
-    assert wrong <= turned.unsure_area() + 1e-9
+    assert wrong == 0.0 && turned.unsure_area() == 0.0
 }
 
 test "a part without a color stays without one" {
@@ -166,4 +166,56 @@ test "colors per triangle come back on the bodies of a mesh" {
     assert near(back[0].area_in(.Some(RED)), 6.0, 1e-12) && near(back[0].area_in(.Some(BLUE)), 46.0, 1e-12)
     assert near(back[1].area_in(.Some(GREEN)), 6.0, 1e-12)
     assert back[0].face_color(back[0].solid().topology()?.find_face(face_finder().facing(Z_AXIS))?)? == .Some(RED)
+}
+
+test "colors follow the face numbers of the solid" {
+    let s = box(2.0, 3.0, 4.0)?
+    let whole = s.painted().with_face_color(facing(s, Z_AXIS)?, RED)?
+    // a whole face keeps its number
+    assert whole.solid().face_count() == 6 && whole.solid().face_numbers().to_vec() == s.face_numbers().to_vec()
+    // one of the two triangles of the lid becomes a face of its own, on the same plane
+    let half = [t for t in 0..s.triangle_count() if s.face_numbers()[t] == END_FACE][0]
+    let split = whole.with_face_color(s.choose_faces([half])?, BLUE)?
+    let fresh = FaceNumber { index: 6 }
+    assert split.solid().face_count() == 7 && split.solid().face_numbers()[half] == fresh
+    let (.Some(old), .Some(new)) = (s.surface(END_FACE), split.solid().surface(fresh)) else { fail InspectError.NotFound }
+    assert new.is_flush_with(old)
+    assert near(split.area_in(.Some(RED)), 3.0, 1e-12) && near(split.area_in(.Some(BLUE)), 3.0, 1e-12)
+    // the same color again changes nothing
+    assert split.with_face_color(s.choose_faces([half])?, BLUE)?.solid().face_count() == 7
+    // a Boolean moves the numbers of the second solid behind those of the first, and the colors with them
+    let peg = box(1.0, 1.0, 1.0, .Corner(v3(9.0, 0.0, 0.0)))?
+    let both = peg.painted().union(split)?
+    let numbers = both.solid().face_numbers()
+    let shown = both.triangle_colors()
+    let blue = [t for t in 0..numbers.len() if numbers[t] == fresh.behind(peg)]
+    assert blue.len() == 1 && shown[blue[0]] == .Some(BLUE)
+    for t in 0..numbers.len() { assert (shown[t] == .Some(BLUE)) == (numbers[t] == fresh.behind(peg)) }
+    // tidying up joins the halves of the lid again, and the border goes
+    assert split.solid().simplified()?.triangle_count() == 12
+}
+
+test "a color on half a face changes nothing but the color" {
+    let rod = cylinder(5.0, 12.0)?
+    let lid = [t for t in 0..rod.triangle_count() if rod.face_numbers()[t] == END_FACE]
+    let wall = [t for t in 0..rod.triangle_count() if rod.face_numbers()[t] == FaceNumber.wall(0)]
+    for (half, number) in [(lid[0..(lid.len() / 2)].to_vec(), END_FACE), (wall[0..(wall.len() / 2)].to_vec(), FaceNumber.wall(0))] {
+        let p = rod.painted().with_face_color(rod.choose_faces(half)?, RED)?
+        let s = p.solid()
+        assert s.volume() == rod.volume() && s.mark() == rod.mark()
+        // the part has the exact surface of its face
+        let fresh = s.face_numbers()[half[0]]
+        assert fresh == FaceNumber { index: rod.face_count() }
+        let (.Some(old), .Some(new)) = (rod.surface(number), s.surface(fresh)) else { fail InspectError.NotFound }
+        assert new.is_flush_with(old) && new.is_flush_with(s.surface(number) ?? Surface.Free)
+        let (before, now) = (rod.topology()?, s.topology()?)
+        assert before.faces().len() == 3 && now.faces().len() == 3 && now.edges().len() == before.edges().len()
+        for i in 0..3 { assert now.faces()[i].same(before.faces()[i]) && now.faces()[i].area() == before.faces()[i].area() }
+        assert s.simplified()?.triangle_count() == rod.simplified()?.triangle_count()
+        // a cut through both parts finds the same faces and leaves the same volume with and without color
+        let slot = box(20.0, 2.0, 5.0, .Corner(v3(-10.0, -1.0, 9.0)))?
+        let (with, without) = (p.cut(slot.painted())?.solid(), cut(rod, slot)?)
+        assert near(with.volume(), without.volume(), 1e-9) && sound(with)
+        assert with.topology()?.faces().len() == without.topology()?.faces().len()
+    }
 }

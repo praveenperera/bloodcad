@@ -1,0 +1,278 @@
+namespace cad
+
+/// The area that each face number covers
+fn areas(s: Solid) -> Vec<f64> {
+    let out: Vec<f64> = Vec.filled(s.face_count(), 0.0)
+    for t in 0..s.triangle_count() { out[s.faces.of[t].index] += s.normal(t).len() / 2.0 }
+    out
+}
+
+fn face(i: u64) -> FaceNumber { FaceNumber { index: i } }
+
+/// The largest distance of a corner from the surface that its triangle names
+fn worst_miss(s: Solid) -> f64 {
+    let worst: f64 = 0.0
+    for t in 0..s.triangle_count() {
+        for p in s.triangle(t) {
+            worst = worst.max(match s.faces.surfaces[s.faces.of[t].index] {
+                .Flat { through, outward } => p.minus(through).dot(outward.v)
+                .Cylinder { axis, radius, .. } => p.minus(axis.through).cross(axis.direction.v).len() - radius
+                .Cone { axis, degrees, .. } => {
+                    let arm = p.minus(axis.through)
+                    let (s, c) = sin_cos_degrees(degrees)
+                    arm.cross(axis.direction.v).len() * c - arm.dot(axis.direction.v) * s
+                }
+                .Sphere { center, radius, .. } => p.minus(center).len() - radius
+                .Torus { axis, ring_radius, tube_radius, .. } => {
+                    let arm = p.minus(axis.through)
+                    std.f64.hypot(arm.cross(axis.direction.v).len() - ring_radius, arm.dot(axis.direction.v)) - tube_radius
+                }
+                .Free => std.f64.INFINITY
+            }.abs())
+        }
+    }
+    worst
+}
+
+/// Whether each triangle faces away from the material on the side that its surface tells
+fn faces_out(s: Solid) -> bool {
+    for t in 0..s.triangle_count() {
+        let p = s.triangle(t)
+        let middle = p[0].plus(p[1]).plus(p[2]).times(1.0 / 3.0)
+        let (away, hollow) = match s.faces.surfaces[s.faces.of[t].index] {
+            .Flat { outward, .. } => (outward.v, false)
+            .Cylinder { axis, hollow, .. } | .Cone { axis, hollow, .. } => {
+                let arm = middle.minus(axis.through)
+                (arm.minus(axis.direction.v.times(arm.dot(axis.direction.v))), hollow)
+            }
+            .Sphere { center, hollow, .. } => (middle.minus(center), hollow)
+            .Torus { axis, ring_radius, hollow, .. } => {
+                let arm = middle.minus(axis.through)
+                let flat = arm.minus(axis.direction.v.times(arm.dot(axis.direction.v)))
+                (arm.minus(flat.unit().times(ring_radius)), hollow)
+            }
+            .Free => { return false }
+        }
+        if (s.normal(t).dot(away) > 0.0) == hollow { return false }
+    }
+    true
+}
+
+test "every primitive names its faces and their exact surfaces" {
+    let tilted = RoundOptions { at: v3(3.0, -2.0, 5.0), axis: Direction.new(v3(1.0, 2.0, 3.0))? }
+    let ring = RingOptions { at: v3(3.0, -2.0, 5.0), axis: Direction.new(v3(1.0, 2.0, 3.0))? }
+    let shapes: Vec<(Solid, u64)> = [
+        (box(1.0, 2.0, 3.0)?, 6), (cylinder(2.0, 5.0, tilted)?, 3), (cone(3.0, 1.0, 4.0, tilted)?, 3),
+        (cone(0.0, 2.0, 4.0, tilted)?, 2), (cone(2.0, 0.0, 4.0, tilted)?, 2), (sphere(2.0, ring)?, 1), (torus(5.0, 1.0, ring)?, 1),
+    ]
+    for (s, used) in shapes {
+        let covered: u64 = 0
+        for a in areas(s) { if a > 0.0 { covered += 1 } }
+        assert covered == used
+        assert worst_miss(s) < 1e-9 && faces_out(s)
+    }
+    // bottom, top, front, right, back, left
+    let sides = areas(box(1.0, 2.0, 3.0)?)
+    let wanted: Vec<f64> = [2.0, 2.0, 3.0, 6.0, 3.0, 6.0]
+    for i in 0..6 { assert near(sides[i], wanted[i], 1e-12) }
+    let base = areas(cone(3.0, 0.0, 4.0)?)
+    assert base[0] > 28.0 && base[1] == 0.0 && base[2] > 47.0
+}
+
+test "a hole has the surface of its tool, turned inside out" {
+    let block = box(10.0, 10.0, 4.0)?
+    let drill = cylinder(2.0, 6.0, .{ at: v3(5.0, 5.0, -1.0) })?
+    let part = cut(block, drill)?
+    let hole = FaceNumber.wall(0).behind(block)
+    assert hole.index == 8 && part.face_count() == 9
+    let .Some(.Cylinder { radius, hollow, axis }) = part.surface(hole) else { fail ShapeError.Nothing }
+    assert radius == 2.0 && hollow && axis.through.x == 5.0
+    assert worst_miss(part) < 1e-9 && faces_out(part)
+    let sizes = areas(part)
+    // the lid lost what the bottom lost, and the ends of the drill are gone
+    assert near(sizes[0], sizes[1], 1e-9) && sizes[1] < 100.0 - 12.0
+    assert sizes[6] == 0.0 && sizes[7] == 0.0 && near(sizes[8], 4.0 * std.f64.PI * 4.0, 0.1)
+    // a groove across the lid splits it, and both pieces keep its number
+    let split = areas(cut(block, box(2.0, 20.0, 1.0, .Corner(v3(4.0, -5.0, 3.0)))?)?)
+    assert near(split[1], 80.0, 1e-9) && near(split[0], 100.0, 1e-9)
+    assert part.surface(face(99)) is .None
+}
+
+test "surfaces follow every move that keeps them exact" {
+    let m = Affine.scale(2.0, 2.0, 3.0).then(Affine.turn(40.0, Axis { direction: Direction.new(v3(1.0, 1.0, 0.0))? }))
+        .then(Affine.mirror(Plane.new(v3(1.0, 2.0, 3.0), X_AXIS, Direction.new(v3(0.0, 1.0, 2.0))?)?))
+    // stretching along the axis keeps a cylinder and a cone, but no ball
+    for s in [box(1.0, 2.0, 3.0)?, cylinder(2.0, 5.0)?, cone(3.0, 1.0, 4.0)?, cut(box(4.0, 4.0, 4.0, .Center(ORIGIN))?, cylinder(1.0, 9.0, .{ centered: true })?)?] {
+        let moved = s.moved(m)?
+        assert worst_miss(moved) < 1e-9 && faces_out(moved)
+    }
+    let ball = sphere(1.0)?
+    assert ball.moved(m)?.surface(FaceNumber.wall(0)) is .Some(.Free)
+    let grown = ball.moved(Affine.scale(-3.0, 3.0, 3.0, v3(1.0, 0.0, 0.0)))?
+    assert worst_miss(grown) < 1e-9 && faces_out(grown)
+    let .Some(.Sphere { center, radius, .. }) = grown.surface(FaceNumber.wall(0)) else { fail ShapeError.Nothing }
+    assert near(radius, 3.0, 1e-12) && near(center.x, 4.0, 1e-12)
+}
+
+test "flush faces of two solids stay apart until they are joined" {
+    let a = box(4.0, 4.0, 2.0)?
+    let b = box(4.0, 4.0, 2.0, .Corner(v3(4.0, 0.0, 0.0)))?
+    let both = union(a, b)?
+    let sizes = areas(both)
+    assert near(sizes[1], 16.0, 1e-9) && near(sizes[7], 16.0, 1e-9)
+    assert sizes[3] == 0.0 && sizes[11] == 0.0
+    let one = both.with_flush_faces_joined()
+    let joined = areas(one)
+    assert near(joined[1], 32.0, 1e-9) && joined[7] == 0.0
+    assert near(joined[2], 16.0, 1e-9) && near(joined[9], 8.0, 1e-9)
+    assert one.triangle_count() == both.triangle_count()
+    // the next Boolean sees a single face and drops the points in the middle
+    assert union(one, box(1.0, 1.0, 1.0, .Corner(v3(20.0, 0.0, 0.0)))?)?.triangle_count() == 24
+}
+
+test "a profile with holes and roundings names one wall per edge" {
+    let plate = Profile.with_holes(Loop.rounded_rectangle(20.0, 10.0, 2.0)?, [Loop.circle(1.5)?])?
+    for height in [3.0f64, -3.0] {
+        let s = extrude(plate, height)?
+        assert s.face_count() == 2 + 8 + 1 && worst_miss(s) < 1e-9 && faces_out(s)
+        let .Some(.Cylinder { radius, hollow, .. }) = s.surface(FaceNumber.wall(8)) else { fail ShapeError.Nothing }
+        assert radius == 1.5 && hollow
+        let .Some(.Cylinder { radius: rounding, hollow: inside, .. }) = s.surface(FaceNumber.wall(1)) else { fail ShapeError.Nothing }
+        assert near(rounding, 2.0, 1e-9) && !inside
+    }
+    let beveled = extrude_beveled(plate, 5.0, 0.5)?
+    assert beveled.face_count() == 2 + 3 * 9 && worst_miss(beveled) < 1e-9 && faces_out(beveled)
+    assert beveled.surface(FaceNumber.wall(8)) is .Some(.Cone { hollow: true, .. })
+    // no exact surface runs between a square and a turned one
+    let square = Profile.new(Loop.rectangle(4.0, 4.0)?)?
+    let twisted = loft([Section.at_height(square.clone(), 0.0), Section { profile: square, place: Affine.turn_z(20.0).then(Affine.shift(v3(0.0, 0.0, 5.0))) }])?
+    assert twisted.surface(FaceNumber.wall(0)) is .Some(.Free) && twisted.surface(END_FACE) is .Some(.Flat { .. })
+}
+
+test "a part turn has two ends and a wall for each edge off the axis" {
+    let half = Profile.new(Loop.polygon([v2(0.0, 0.0), v2(3.0, 0.0), v2(2.0, 1.0), v2(2.0, 4.0), v2(0.0, 5.0)])?)?
+    let whole = revolve(half)?
+    assert whole.face_count() == 2 + 4 && worst_miss(whole) < 1e-9 && faces_out(whole)
+    let part = revolve(half, 100.0)?
+    assert part.face_count() == 2 + 4 && worst_miss(part) < 1e-9 && faces_out(part)
+    let sizes = areas(part)
+    assert near(sizes[0], half.area(), 1e-9) && near(sizes[1], half.area(), 1e-9)
+}
+
+test "a mesh from a file gets its faces by angle" {
+    let tube = cylinder(2.0, 5.0)?
+    let read = tube.to_mesh().to_solid()?
+    let sizes = areas(read)
+    sizes.sort_by { a, b => if a < b { Ordering.Less } else { Ordering.Greater } }
+    assert read.face_count() == 3 && near(sizes[0], areas(tube)[0], 1e-9) && near(sizes[2], areas(tube)[2], 1e-9)
+    let fine = read.with_faces_by_angle(1.0)?
+    assert fine.face_count() == 2 + 48
+    assert (try read.with_faces_by_angle(90.0)).err() == .Some(ShapeError.BadAngle)
+    let .Some(.Flat { outward, .. }) = box(1.0, 2.0, 3.0)?.to_mesh().to_solid()?.surface(face(0)) else { fail ShapeError.Nothing }
+    assert near(outward.v.z, -1.0, 1e-12)
+}
+
+test "a file with two bodies gives each its own faces" {
+    let cube_mesh = cube(2.0, 0.0, 0.0, 0.0)?.to_mesh()
+    let points = cube_mesh.points().to_vec()
+    let corners = cube_mesh.corners().to_vec()
+    let rod = cylinder(1.0, 3.0, .{ at: v3(9.0, 0.0, 0.0) })?
+    for c in rod.corners() { corners.push(8 + c) }
+    for p in rod.points() { points.push(p) }
+    let bodies = Mesh.new(points, corners)?.to_solids()?
+    assert bodies.len() == 2 && bodies[0].face_count() == 6 && bodies[1].face_count() == 3
+    let around = areas(bodies[1])
+    around.sort_by { a, b => if a < b { Ordering.Less } else { Ordering.Greater } }
+    assert near(around[2], areas(rod)[2], 1e-9)
+}
+
+test "bodies that are made or taken apart together keep their face numbers" {
+    let d = Drawing.join_all([drawing_plate(4.0, 2.0)?, drawing_plate(4.0, 2.0)?.moved(Affine2.shift(9.0, 0.0))?])?
+    let s = d.extrude(3.0)?
+    // each prism has a bottom, a top and four walls
+    assert s.face_count() == 12 && s.shell_count() == 2
+    let tops: f64 = 0.0
+    for t in 0..s.triangle_count() {
+        let number = s.face_numbers()[t]
+        if number.index % 6 != END_FACE.index { continue }
+        assert near(s.triangle(t)[0].z, 3.0, 1e-12)
+        tops += s.normal(t).len() / 2.0
+    }
+    assert near(tops, 16.0, 1e-12)
+    let bodies = s.bodies()
+    assert bodies.len() == 2
+    for b in bodies {
+        let first = b.face_numbers()[0].index / 6
+        assert b.triangle_count() == 12 && b.face_numbers().to_vec().all { f => f.index / 6 == first }
+    }
+    assert bodies[0].face_numbers()[0].index / 6 != bodies[1].face_numbers()[0].index / 6
+}
+
+/// All triangles with one face number
+fn numbered(s: Solid, f: FaceNumber) -> ChosenFaces fails { ShapeError } {
+    let all = [t for t in 0..s.triangle_count() if s.face_numbers()[t] == f]
+    s.choose_faces(all)?
+}
+
+/// How many faces of a block still have their number, their plane and some area on `made`
+fn kept_faces(s: Solid, made: Solid) -> u64 {
+    let area: Vec<f64> = Vec.filled(s.face_count(), 0.0)
+    for t in 0..made.triangle_count() {
+        let f = made.face_numbers()[t]
+        if f.index >= s.face_count() { continue }
+        let (.Some(old), .Some(.Flat { through, outward })) = (s.surface(f), made.surface(f)) else { return 0 }
+        if !old.is_flush_with(.Flat { through, outward }) { return 0 }
+        for p in made.triangle(t) { if p.minus(through).dot(outward.v).abs() > 1e-5 { return 0 } }
+        area[f.index] += made.normal(t).len() / 2.0
+    }
+    [a for a in area if a > 1.0].len()
+}
+
+test "features keep the numbers of the faces that they leave alone" {
+    let b = centered(20.0, 16.0, 12.0)?
+    let top = numbered(b, END_FACE)?
+    let edge = b.edges_at([v3(10.0, 8.0, 0.0)])?
+    for made in [fillet(b, edge, 2.0)?, chamfer(b, edge, .Even(2.0))?, fillet(b, every_edge(b)?, 2.0)?, shell(b, top, 1.0)?, hollow(b, 1.0)?,
+        drill(b, .{ at: v3(0.0, 0.0, 6.0), radius: 2.0 })?, boss(b, Profile.new(Loop.circle(3.0)?)?, 4.0)?] {
+        // opening the top leaves its rim
+        assert kept_faces(b, made) == 6 && sound(made)
+    }
+    // the hollow of a shell has one face for each wall and the floor, and not one for every piece it was cut with
+    let cup = shell(b, top, 1.0)?
+    let inside: Vec<u64> = []
+    for f in cup.face_numbers() { if f.index >= b.face_count() && !inside.contains(f.index) { inside.push(f.index) } }
+    assert inside.len() == 5
+}
+
+test "moved, tilted and closed faces keep their numbers and get the right surface" {
+    let b = box(20.0, 16.0, 12.0)?
+    let holed = cut(b, cylinder(3.0, 30.0, .{ at: v3(10.0, 8.0, -5.0) })?)?
+    let bore = FaceNumber.wall(0).behind(b)
+    let on = numbered(holed, bore)?
+    // away from the material around it, so the hole gets narrower
+    let tight = move_faces(holed, on, 0.5)?
+    let .Some(.Cylinder { radius, hollow, .. }) = tight.surface(bore) else { assert false; return }
+    assert near(radius, 2.5, 1e-9) && hollow && kept_faces(b, tight) == 6
+    // every corner of the hole lies on the new surface, up to the facets
+    for t in 0..tight.triangle_count() {
+        if tight.face_numbers()[t] != bore { continue }
+        for p in tight.triangle(t) { assert near(std.f64.hypot(p.x - 10.0, p.y - 8.0), 2.5, 0.01) }
+    }
+    let lid = numbered(holed, END_FACE)?
+    let tall = move_faces(holed, lid, 3.0)?
+    let .Some(.Flat { through, .. }) = tall.surface(END_FACE) else { assert false; return }
+    assert near(through.z, 15.0, 1e-9)
+    // closing the hole leaves the six faces of the block, whole again
+    let closed = remove_faces(holed, on)?
+    assert kept_faces(b, closed) == 6 && closed.triangle_count() == 12
+    for f in closed.face_numbers() { assert f != bore }
+    // a wall that leans has a new plane under its old number
+    let wall = numbered(b, FaceNumber.wall(1))?
+    let leaning = draft(b, wall, Plane.named(.Xy)?, 10.0)?
+    let .Some(.Flat { outward, through: at }) = leaning.surface(FaceNumber.wall(1)) else { assert false; return }
+    assert near(outward.v.z, std.f64.sin(10.0 * std.f64.PI / 180.0), 1e-9)
+    for t in 0..leaning.triangle_count() {
+        if leaning.face_numbers()[t] != FaceNumber.wall(1) { continue }
+        for p in leaning.triangle(t) { assert near(p.minus(at).dot(outward.v), 0.0, 1e-9) }
+    }
+}

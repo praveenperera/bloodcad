@@ -171,6 +171,7 @@ To read 3MF or SVG files, add `bloodcad/files` in the same way and run
   and alignment
 - Union, cut and intersection, also with faces that lie on each other
 - Move, turn, mirror, scale and stretch
+- Faces that keep their number and exact surface through all of the above
 - Round and chamfer edges, rims and corners, hollow out, offset, thicken, draft
 - Holes, pockets, bosses, patterns, hulls, roofs, and threads with clearance. See
   [docs/features.md](docs/features.md)
@@ -209,8 +210,8 @@ tests in Blood. [docs/parity.md](docs/parity.md) lists the whole API of
 brepjs and how much of it works here.
 
 In 48,000 pairs of shapes chosen to break Booleans, no result had a wrong
-volume or an open surface. Four pairs gave a solid with crossing triangles, by
-less than 0.0001 mm where measured. In 18 pairs the Boolean failed with an error, and in 192 the
+volume or an open surface. Two pairs gave a solid with crossing triangles, by
+about 0.00002 mm. In 19 pairs the Boolean failed with an error, and in 240 the
 STL writer refused a wall or gap too thin for the file. Most of these came from
 a shape and its own slightly moved copy. [docs/kernel.md](docs/kernel.md) has
 the details and the other limits.

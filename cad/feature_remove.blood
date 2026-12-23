@@ -3,7 +3,8 @@ namespace cad
 /// Takes a hole, pocket or boss away by its faces, and closes the flat faces around it
 ///
 /// Faces that go on smoothly from a chosen one go with it. Every rim of what is taken away has to lie in
-/// one flat face. A round between two faces is refused with `BadEdge`, because its rims lie in both
+/// one flat face. A round between two faces is refused with `BadEdge`, because its rims lie in both. All
+/// other faces keep their face numbers, and the face around a rim covers what was open
 pub fn remove_faces(s: Solid, faces: ChosenFaces) -> Solid fails { FeatureError } {
     let gone: Vec<bool> = Vec.filled(s.triangle_count(), false)
     let work = core(try faces.triangles_on(s))?.to_vec()
@@ -13,11 +14,17 @@ pub fn remove_faces(s: Solid, faces: ChosenFaces) -> Solid fails { FeatureError 
         for h in (3 * t)..(3 * t + 3) { if s.is_smooth(h) { work.push(s.pair[h] / 3) } }
     }
     let corners: Vec<u64> = []
-    for t in 0..gone.len() { if !gone[t] { for h in (3 * t)..(3 * t + 3) { corners.push(s.corners[h]) } } }
+    let of: Vec<FaceNumber> = []
+    for t in 0..gone.len() {
+        if gone[t] { continue }
+        for h in (3 * t)..(3 * t + 3) { corners.push(s.corners[h]) }
+        of.push(s.faces.of[t])
+    }
     if corners.len() == 0 { fail .Mismatch }
     let slack = 1e-6 * (1.0 + s.bounds().size().len())
     let loops: Vec<Vec<u64>> = []
     let levels: Vec<Level> = []
+    let behind: Vec<FaceNumber> = []
     let seen: Vec<bool> = Vec.filled(s.corners.len(), false)
     for h in 0..seen.len() {
         if !gone[h / 3] || gone[s.pair[h] / 3] || seen[h] { continue }
@@ -37,6 +44,7 @@ pub fn remove_faces(s: Solid, faces: ChosenFaces) -> Solid fails { FeatureError 
         }
         loops.push(row)
         levels.push(level)
+        behind.push(s.faces.of[s.pair[h] / 3])
     }
     let areas: Vec<f64> = []
     for i in 0..loops.len() { areas.push(polygon_area(flat_loop(s.points, loops[i], levels[i].normal))) }
@@ -58,6 +66,7 @@ pub fn remove_faces(s: Solid, faces: ChosenFaces) -> Solid fails { FeatureError 
             for v in loops[j] { order.push(v) }
         }
         for c in core(try Region.new(flat))?.triangles() { corners.push(order[c]) }
+        while of.len() < corners.len() / 3 { of.push(behind[i]) }
     }
     if used != loops.len() { fail .BadEdge }
     let tidy: Vec<V3> = []
@@ -69,9 +78,9 @@ pub fn remove_faces(s: Solid, faces: ChosenFaces) -> Solid fails { FeatureError 
         }
         c = number[c]
     }
-    let closed = core(try Solid.from_triangles(move tidy, move corners))?
+    let closed = core(try Solid.from_triangles(move tidy, move corners, .Some(Faces { of, surfaces: s.faces.surfaces.clone() })))?
     // the old rims leave points inside the flat faces
-    (closed.cleaned([]) ?? fail .Shape(.Nothing)).solid.proven()?
+    (closed.cleaned(SPECK) ?? fail .Shape(.Nothing)).proven()?
 }
 
 /// Scales a solid to a size along x, y and z, measured on its bounds. The origin stays where it is
