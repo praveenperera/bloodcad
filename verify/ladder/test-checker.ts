@@ -1,13 +1,14 @@
 // checks the checker on small meshes whose answers are known, without a geometry kernel
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { crc32 } from "node:zlib";
 import { check, readDelivery, type Fact, type Outcome, type Target } from "./facts.ts";
 import { gapBetween } from "./gap.ts";
 import { targets } from "./ladder.ts";
 import { corner, joinNear, moved, readStl, sectionOf, sharpLength, solidOf, startsOf, thinnestWall, seamOf, thinShare, writeStl, type Triangles } from "./mesh.ts";
 import { requestOf } from "./request.ts";
-import { decisive, deliveryOf, scoreOf } from "./score.ts";
+import { decisive, deliveryOf, scoreOf, versionOf } from "./score.ts";
 import { blocked, bodies, bounds, free, gap, holes, line, overhang, points, section, starts, sunk, tunnels, volume } from "./say.ts";
 import { add, place, scale, shift, sub, then, turn, type Vec } from "./vec.ts";
 
@@ -372,5 +373,29 @@ const unclear = targets.filter((t) => { const text = requestOf(t); return /`|und
 say(targets.length > 0 && unclear.length === 0, `every request is plain text that names its files and sizes${unclear.map((t) => `, but not ${t.id}`).join("")}`);
 const page = readFileSync(new URL("../../docs/open-test.md", import.meta.url), "utf8");
 say(page.includes(`\n${targets.length} parts, from`), "the page of the open test says how many parts there are");
+writeStl(`${folder}hollow.stl`, all(box([0, 0, 0], [10, 10, 10]), box([4, 4, 4], [5, 5, 5], true)));
+const lump = target(["part"], [volume(999)]);
+say(failures(lump, `${folder}hollow.stl`) === "clean" && /1 mm³/.test(check(lump, readDelivery(lump, `${folder}hollow.stl`))[1].measured), "a hollow that is sealed inside is found");
+writeStl(`${folder}inches.stl`, box([0, 0, 0], [80 * 25.4, 10, 10]));
+refuses("a mesh that is far too large", /reaches 2.03e\+3 mm from the origin/, () => readDelivery(lump, `${folder}inches.stl`));
+mkdirSync(`${folder}twice`, { recursive: true });
+for (const name of ["part", "other"]) writeStl(`${folder}twice/${name}.stl`, far);
+refuses("two meshes for one piece", /the part has one piece, but there are/, () => readDelivery(farther, `${folder}twice`));
+mkdirSync(`${folder}notes`, { recursive: true });
+writeStl(`${folder}notes/part.stl`, far);
+writeFileSync(`${folder}notes/parts.json`, '{"parts": ["block"]}');
+say(failures(farther, `${folder}notes`) === "", "a parts.json file that somebody else means is passed over");
+pack3mf(`${folder}sliced.3mf`, modelText(objectText(1, "any", brick), `<item objectid="1"/>`).replace("<model ", `<model xmlns:s="http://schemas.microsoft.com/3dmanufacturing/slice/2015/07" requiredextensions="s" `));
+refuses("a 3MF file that needs an extension", /requires the extension http:.*slice/, () => readDelivery(corner3, `${folder}sliced.3mf`));
+
 const files = decisive();
-say(["ladder/score.ts", "ladder/ladder.ts", "ladder/hand.ts", "ladder/targets/level7.ts", "ladder/gap.ts", "ladder/given/fish.svg", "threemf.ts"].every((name) => files.includes(name)) && !files.some((name) => /models|test/.test(name)), "the version of the test covers every file that decides a score");
+say(["ladder/score.ts", "ladder/ladder.ts", "ladder/hand.ts", "ladder/main.ts", "ladder/targets/level7.ts", "ladder/gap.ts", "ladder/given/fish.svg", "threemf.ts"].every((name) => files.includes(name)) && !files.some((name) => /models|test/.test(name)), "the version of the test covers every file that decides a score");
+// only these files, in a folder whose name has a space, give the same score
+const copy = `${folder}another place/verify/`, tests = `${folder}some tests/`;
+for (const file of files) cpSync(new URL(`../${file}`, import.meta.url), `${copy}${file}`, { recursive: true });
+mkdirSync(`${tests}wall-plate`, { recursive: true });
+mkdirSync(`${tests}shelf-bracket`, { recursive: true });
+writeStl(`${tests}wall-plate/plate.stl`, frame());
+writeFileSync(`${tests}shelf-bracket/bracket.stl`, "no mesh");
+const run = spawnSync(process.execPath, [`${copy}ladder/score.ts`, tests, "--json"], { encoding: "utf8" }), result = run.status === 1 ? JSON.parse(run.stdout) : {};
+say(result.version === versionOf() && result.parts === targets.length && result.right === 0 && result.results.map((r: { is: string }) => r.is).filter((is: string) => is !== "missing").sort().join() === "unreadable,wrong", "the files that decide a score are enough to make one");

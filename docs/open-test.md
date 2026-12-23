@@ -24,7 +24,7 @@ finished part there too:
 
 | The part has | Put in its folder |
 |---|---|
-| One piece | One STL or 3MF file with any name |
+| One piece | One STL or 3MF file with any name, and no other mesh |
 | Several pieces | One file per piece with the name from the request, such as `box.stl` and `lid.stl`, or one 3MF file whose objects have these names and that holds nothing else |
 
 Other mesh files in the folder of a part with several pieces are not looked at.
@@ -60,8 +60,8 @@ test version 0123456789ab
 
 These numbers are made up, to show the form.
 
-- **The score is the share of right parts.** A part is right if every fact holds. Parts that are missing or cannot be read count
-  against the score like wrong ones
+- **The score is the share of right parts.** A part is right if every fact holds. Parts that are missing, cannot be read, or are
+  too broken to measure count against the score like wrong ones
 - **The facts only show how far off a tool is.** They are not equally important, and one mistake can break many. If a mesh is
   not closed, none of its facts can be measured, so none hold
 - **Scores compare only within one test version.** It changes when a request, a fact or the checker changes
@@ -72,7 +72,8 @@ These numbers are made up, to show the form.
 
 Each request gives sizes, the place of every piece, what the part has to do and how it prints. The checker measures this on the
 mesh: volumes and cuts, holes and walls, the room between pieces, whether a hinge swings or a lid comes off, and whether the part
-prints without supports where the request asks for that. Each surface must also be closed, clean and small enough for a bed of 256 mm.
+prints without supports where the request asks for that. Each surface must also be closed, clean, without a
+hollow sealed inside, and small enough for a bed of 256 mm.
 
 **Corners that rounding split are joined.** Many programs compute the same corner twice, and the 32-bit numbers in the file
 can then differ in their last digit. The checker joins corners within 0.000001 mm plus one step of a 32-bit number, which is

@@ -45,7 +45,7 @@ Every part must also pass three baseline checks:
 
 - **closed**: every edge joins exactly two triangles with consistent winding
 - **clean**: no overlapping or inverted surfaces (tolerances up to 0.02 mm are
-  allowed for rounding)
+  allowed for rounding), and no hollow sealed inside
 - **fits the printer**: at most 256 mm in each axis, matching the print bed
 
 ## Slicing the parts

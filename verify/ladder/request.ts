@@ -29,7 +29,7 @@ export const RULES = [
   "All sizes are in millimeters, and z points up. The mesh lies where Placement says, not where it fits on a print bed.",
   "Curves are cut into flat pieces that stay within 0.05 mm of the true surface.",
   "Each mesh is closed: every edge joins exactly two triangles, which face the same way.",
-  "No surfaces overlap or are inside out. Bodies that belong together are joined into one.",
+  "No surfaces overlap or are inside out. Bodies that belong together are joined into one, and no hollow is sealed inside.",
   "Each piece is at most 256 mm long in x, y and z the way it prints.",
   "A piece that prints without supports hangs nowhere more than 50° from upright, except for short bridges and arches, ledges up to 1 mm wide, and what is just above the bed. No layer starts in the air, not even at a small edge or point, unless the request names the place.",
 ];

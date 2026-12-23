@@ -149,10 +149,9 @@ export function readDelivery(target: Target, path: string, known = new Known()):
     if (joining) joined.set(file, joining);
     return triangles;
   };
-  const listed = join(path, "parts.json");
-  if (!statSync(path).isFile() && existsSync(listed)) {
-    const list = JSON.parse(readFileSync(listed, "utf8"));
-    if (list?.format !== "printable-parts" || list.version !== 1 || list.unit !== "mm" || !Array.isArray(list.parts)) throw new Error("parts.json is not a list of printable parts, version 1, in mm");
+  const list = listIn(path);
+  if (list) {
+    if (list.version !== 1 || list.unit !== "mm" || !Array.isArray(list.parts)) throw new Error("parts.json is not a list of printable parts, version 1, in mm");
     const meshes = listedMeshes(list.parts);
     const strange = meshes.length > target.files.length ? meshes.filter((m) => !target.files.includes(m.id)) : [];
     if (strange.length) throw new Error(`parts.json has more than the pieces that were asked for: ${strange.map((m) => `"${m.id}"`).join(", ")}`);
@@ -174,6 +173,16 @@ export function readDelivery(target: Target, path: string, known = new Known()):
   return { solids: new Map([...raw].map(([file, mesh]) => [file, known.about("solid", [mesh], () => solidOf(mesh))])), printed, joined };
 }
 
+/** The parts.json file in a folder. A file of that name with other contents says nothing about the part */
+export function listIn(path: string): any {
+  const listed = join(path, "parts.json");
+  if (statSync(path).isFile() || !existsSync(listed)) return undefined;
+  try {
+    const list = JSON.parse(readFileSync(listed, "utf8"));
+    return list?.format === "printable-parts" ? list : undefined;
+  } catch { return undefined; }
+}
+
 /** The mesh files in a folder. Those that came with the request are no answer to it */
 export const meshesIn = (target: Target, path: string): string[] => readdirSync(path).filter((name) => /^[^.].*\.(stl|3mf)$/i.test(name) && !target.given?.some((g) => g.file === name));
 const stem = (name: string) => name.replace(/\.[^.]*$/, "");
@@ -190,6 +199,7 @@ function inFolder(target: Target, path: string): Map<string, Triangles> {
   const names = meshesIn(target, path);
   // the name of an only file does not matter if it can hold everything
   if (names.length === 1 && (target.files.length === 1 || /\.3mf$/i.test(names[0]))) return inOneFile(target, join(path, names[0]));
+  if (names.length > 1 && target.files.length === 1) throw new Error(`the part has one piece, but there are ${names.join(", ")}`);
   return new Map(target.files.map((file) => {
     const own = names.filter((name) => stem(name) === file);
     if (own.length !== 1) throw new Error(own.length ? `both ${own.join(" and ")} could be "${file}"` : `there is no ${file}.stl or ${file}.3mf, only ${names.join(", ") || "no mesh at all"}`);
@@ -258,7 +268,9 @@ export function check(target: Target, delivery: Delivery, effort: Effort = QUICK
   // nothing else can be measured on a surface with holes
   if (open.length) return out;
   const twice = [...solids].map(([file, solid]) => ({ file, most: known.about(`doubled ${effort.lines}`, [solid], () => doubled(solid, effort.lines)) }));
-  out.push({ id: "clean", ok: twice.every((t) => t.most <= 0.02), wanted: "no overlapping or inside-out surfaces", measured: twice.map((t) => `${t.file}: ${n(t.most)} mm covered twice or inside out`).join(", ") });
+  // rounding can leave a crumb of air in a wall, but nobody asked for a hollow that cannot be seen
+  const sealed = [...solids].map(([file, { bodies }]) => ({ file, most: bodies.reduce((most, body) => Math.max(most, body.hollow), 0) })).filter((s) => s.most > 0.01);
+  out.push({ id: "clean", ok: twice.every((t) => t.most <= 0.02) && !sealed.length, wanted: "no overlapping or inside-out surfaces, and no hollow sealed inside", measured: [...twice.map((t) => `${t.file}: ${n(t.most)} mm covered twice or inside out`), ...sealed.map((s) => `${s.file}: a sealed hollow of ${n(s.most)} mm³`)].join(", ") });
   const widest = [...printed].map(([file, mesh]) => { const b = boundsOf(mesh); return { file, size: Math.max(...b.high.map((h, k) => h - b.low[k])) }; });
   out.push({ id: "fits the printer", ok: widest.every((w) => w.size <= 256), wanted: "at most 256 mm each way", measured: widest.map((w) => `${w.file}: ${n(w.size)}`).join(", ") });
 

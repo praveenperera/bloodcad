@@ -7,6 +7,8 @@ import { add, cross, dot, length, place, scale, sub, unit, type Move, type Vec }
 /** Nine numbers per triangle, counterclockwise seen from outside */
 export type Triangles = Float64Array;
 
+/** How far from the origin a corner may be, in mm. All parts are smaller than 256 mm, so this file has another unit or is broken */
+const FARTHEST = 1000;
 /** The most triangles that a mesh may have, so that no file can take the memory of the machine */
 const MOST_TRIANGLES = 3_000_000;
 
@@ -90,6 +92,8 @@ function stlOf(data: Buffer, path: string): Triangles {
 function finite(triangles: Triangles, path: string): Triangles {
   if (triangles.length === 0) throw new Error(`${path} is empty`);
   if (!triangles.every(Number.isFinite)) throw new Error(`${path} has a corner that is not a number`);
+  const far = triangles.reduce((most, x) => Math.max(most, Math.abs(x)), 0);
+  if (far > FARTHEST) throw new Error(`${path} reaches ${far.toPrecision(3)} mm from the origin, and no part is larger than 256 mm. Its unit may be wrong`);
   return triangles;
 }
 
@@ -339,7 +343,15 @@ export class Tree {
 /** One closed skin of a mesh */
 type Skin = { triangles: number[]; volume: number; tunnels: number };
 
-export type Body = { triangles: Triangles; tree: Tree; volume: number; tunnels: number; cavities: number };
+export type Body = {
+  triangles: Triangles;
+  tree: Tree;
+  volume: number;
+  tunnels: number;
+  cavities: number;
+  /** The volume of its largest cavity, in mm³ */
+  hollow: number;
+};
 
 /** Triangles with their equal corners joined: `points` holds each corner once, and `faces` numbers them */
 type Net = { points: number[]; faces: [number, number, number][]; openEdges: number; root: (face: number) => number };
@@ -459,7 +471,7 @@ export function solidOf(raw: Triangles): Solid {
     bodies: bodies.map(({ parts }) => {
       const own = pick(parts.flatMap((skin) => skin.triangles));
       return {
-        triangles: own, tree: new Tree(own), cavities: parts.length - 1,
+        triangles: own, tree: new Tree(own), cavities: parts.length - 1, hollow: parts.reduce((most, skin) => Math.max(most, -skin.volume), 0),
         volume: parts.reduce((sum, skin) => sum + skin.volume, 0), tunnels: parts.reduce((sum, skin) => sum + skin.tunnels, 0),
       };
     }).sort((a, b) => b.volume - a.volume),

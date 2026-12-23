@@ -112,6 +112,8 @@ function coreName(model: Record<string, string>): (name: string) => string {
   };
 }
 
+/** Extensions that a file may require, as they change no shape: materials, sets of triangles, and links to other models, which are refused where they are used */
+const HARMLESS = ["http://schemas.microsoft.com/3dmanufacturing/material/2015/02", "http://schemas.microsoft.com/3dmanufacturing/trianglesets/2021/07", "http://schemas.microsoft.com/3dmanufacturing/production/2015/06"];
 /** What extensions of 3MF add to the shape of an object */
 const SHAPES = ["beamlattice", "booleanshape", "displacementmesh", "levelset"];
 /**
@@ -141,7 +143,13 @@ export function parse3mf(data: Buffer, path: string, lenient = false): ThreeMf {
     const shape = name.replace(/^.*:/, "");
     if (SHAPES.includes(shape)) throw new Error(`${path} has a ${shape}, which is not read`);
     if ((name === "component" || name === "item") && Object.keys(a).some((key) => /(^|:)path$/.test(key))) throw new Error(`${path} takes object ${a.objectid} from another model in the file, which is not read`);
-    if (name === "model") result.unit = a.unit;
+    if (name === "model") {
+      result.unit = a.unit;
+      for (const prefix of (a.requiredextensions ?? "").split(/\s+/).filter(Boolean)) {
+        const extension = a[`xmlns:${prefix}`] ?? prefix;
+        if (!HARMLESS.includes(extension)) throw new Error(`${path} requires the extension ${extension}, which is not read`);
+      }
+    }
     if (name === "metadata") result.metadata.set(a.name, text);
     if (name === "basematerials" || name === "object") {
       if (result.objects.has(a.id) || result.materials.has(a.id)) throw new Error(`number ${a.id} is there twice`);

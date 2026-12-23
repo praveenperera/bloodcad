@@ -5,9 +5,11 @@ import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { joinedText, type Report } from "./check.ts";
-import { meshesIn, type Outcome, type Target } from "./facts.ts";
+import { listIn, meshesIn, type Outcome, type Target } from "./facts.ts";
 import { targets } from "./ladder.ts";
+import { isMain } from "./main.ts";
 import type { Joining } from "./mesh.ts";
 
 /** Every part comes with `closed`, `clean` and `fits the printer` on top of its own facts */
@@ -19,7 +21,7 @@ const PATIENCE = 30 * 60 * 1000;
 export type Scored = { part: string; level: number; facts: number } & (
   | { is: "right"; held: number; joined: Record<string, Joining> }
   | { is: "wrong"; held: number; joined: Record<string, Joining>; failed: Outcome[] }
-  /** The files are there, but are no meshes or not the ones that were asked for */
+  /** The files are there, but are no meshes, not the ones that were asked for, or so broken that nothing could be measured */
   | { is: "unreadable"; held: 0; why: string }
   | { is: "missing"; held: 0 }
 );
@@ -32,7 +34,7 @@ const partOf = (name: string): string | undefined => targets.find((t) => t.id ==
 /** Where the delivery of a part is: a folder or a file with its name */
 export function deliveryOf(folder: string, target: Target): string | { why: string } | undefined {
   // a folder that still holds nothing but its request is no delivery
-  const empty = (path: string) => statSync(path).isDirectory() && !existsSync(join(path, "parts.json")) && meshesIn(target, path).length === 0;
+  const empty = (path: string) => statSync(path).isDirectory() && !listIn(path) && meshesIn(target, path).length === 0;
   const found = readdirSync(folder).filter((name) => partOf(name) === target.id && !empty(join(folder, name)));
   if (found.length > 1) return { why: `there is more than one delivery: ${found.sort().join(", ")}` };
   return found.length ? join(folder, found[0]) : undefined;
@@ -73,9 +75,11 @@ function checked(target: Target, folder: string, full: boolean): Promise<Scored 
   if (path === undefined) return Promise.resolve({ part: target.id, level: target.level, facts: target.facts.length + BASE, is: "missing", held: 0 });
   if (typeof path !== "string") return Promise.resolve(scoreOf(target, { part: target.id, unreadable: path.why }));
   // a program for each part, so that a mesh that ends the checker takes no other part with it
-  return new Promise((done) => execFile(process.execPath, [new URL("check.ts", import.meta.url).pathname, target.id, path, "--json", ...(full ? ["--full"] : [])], { maxBuffer: 1 << 28, timeout: PATIENCE }, (error, out, err) => {
+  return new Promise((done) => execFile(process.execPath, [fileURLToPath(new URL("check.ts", import.meta.url)), target.id, path, "--json", ...(full ? ["--full"] : [])], { maxBuffer: 1 << 28, timeout: PATIENCE }, (error, out, err) => {
     let report: Report | undefined;
-    try { report = JSON.parse(out); } catch { /* the checker ended early, which is said below */ }
+    // a mesh that takes this long is not one of these parts, and the others still get their score
+    if (error?.killed) report = { part: target.id, unreadable: `the checker was not done after ${PATIENCE / 60_000} minutes` };
+    else try { report = JSON.parse(out); } catch { /* the checker ended early, which is said below */ }
     done(report ? scoreOf(target, report) : { part: target.id, is: "unchecked", why: (err || error?.message || "the checker said nothing").trim().split("\n").slice(-3).join(" ") });
   }));
 }
@@ -130,4 +134,4 @@ async function main(): Promise<number> {
   return right === scored.length ? 0 : 1;
 }
 
-if (import.meta.main) process.exitCode = await main();
+if (isMain(import.meta.url)) process.exitCode = await main();
