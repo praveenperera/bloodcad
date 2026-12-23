@@ -1,0 +1,75 @@
+namespace doc_examples.models
+
+/// From the folder of this model
+const FONT: str = "../../fonts/inter/Inter-Bold-subset.ttf"
+
+/// How the letters look
+@derive(Copy, std.Show) enum Lettering { Raised, Engraved }
+
+struct Sizes { width: f64, wall: f64, holes: u64, text: str, lettering: Lettering, font: kit.File }
+
+impl kit.Model for Sizes {
+    fn id() -> str { "examples" }
+    fn about() -> str { "pieces of docs/models.md" }
+    fn folder() -> str { "models/nameplate" }
+    fn sizes(mut d: kit.Dimensions) -> Sizes {
+        Sizes {
+            width: d.length("width", .{ default: 60.0, min: 5.0, max: 100.0, about: "of the plate" }),
+            wall: d.length("wall", .{ default: 2.0, min: 1.0, max: 5.0, about: "on both sides" }),
+            holes: d.count("holes", .{ default: 4, min: 1, max: 9, about: "in a row" }),
+            text: d.text("text", .{ default: "Workshop", max_len: 20, about: "on the plate" }),
+            lettering: d.choice("lettering", .{ default: .Raised, among: [.Raised, .Engraved], about: "whether the letters stand out or go in" }),
+            font: d.file(FONT),
+        }
+    }
+}
+
+layer Build: kit.Builder {
+    fn build(chosen: kit.Chosen, printer: kit.Printer) -> kit.Design fails { kit.Error, cad.ShapeError, cad.FeatureError } {
+        let s = chosen.read<Sizes>()?
+        let walls = s.wall * 2.0
+        if walls >= s.width {
+            fail kit.bad_combination("wall", "both walls take ${std.text.fmt_f64_fixed(walls, 1)} mm, and the box is only ${s.width} mm wide")
+        }
+        let design = kit.Design.new(printer)
+        // a pin of 8 mm that slides in an upright hole
+        let bore = printer.hole(8.0 + 2.0 * printer.gap(.Sliding))
+        let plate = cad.cut(block(20.0, 20.0, 10.0, 0.0)?, cad.cylinder(bore / 2.0, 12.0, .{ at: cad.v3(0.0, 0.0, -1.0) })?)?
+        let plate = design.part("plate", plate)?
+        let pin = design.part("pin", cad.cylinder(4.0, 10.0)?)?
+        design.clearance(plate, pin, .Sliding, .{ hole: true })?
+        let tools: Vec<cad.Solid> = []
+        for i in 0..s.holes {
+            let x = (i.to_f64() + 0.5) * s.width / s.holes.to_f64() - s.width / 2.0
+            tools.push(cad.cylinder(2.0, 6.0, .{ at: cad.v3(x, 0.0, -1.0) })?)
+        }
+        let plate = cad.cut_all(block(s.width, 20.0, 4.0, 0.0)?, tools)?
+        // away from the pin
+        let _ = design.part("row", plate, .{ place: cad.Affine.shift(cad.v3(0.0, 40.0, 0.0)) })?
+        design
+    }
+}
+
+/// A block around the z axis that starts at height `z`
+fn block(width: f64, depth: f64, height: f64, z: f64) -> cad.Solid fails { cad.ShapeError } {
+    cad.box(width, depth, height, .Center(cad.v3(0.0, 0.0, z + height / 2.0)))?
+}
+
+test "a pin fits its hole, a row has its holes, and walls that fill the box are refused" {
+    provide { std.tasks.PoolTasks, Build } {
+        let files: Vec<kit.File> = [kit.File.new(FONT, [0])]
+        assert dbg(kit.faults<Sizes>([], kit.Printer.unmeasured(), files.clone())) == []
+        let made = kit.make<Sizes>([], kit.Printer.unmeasured(), files.clone())?
+        assert made.solid("row")?.euler() == 2 - 2 * 4
+        let refused = kit.faults<Sizes>(["width=8", "wall=4"], kit.Printer.unmeasured(), files)
+        assert dbg(refused) == ["wall: both walls take 8.0 mm, and the box is only 8.0 mm wide"]
+    }
+}
+
+/// A strap whose thickness may be wrong
+priv fn strap(thick: f64) -> cad.Solid fails { cad.ShapeError } { cad.box(40.0, 10.0, thick)? }
+
+test "an error of a function is shown" {
+    let part = strap(2.0) catch { e => fail dbg(e) }
+    assert part.volume() == 800.0
+}

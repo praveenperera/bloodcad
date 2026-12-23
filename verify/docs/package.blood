@@ -1,0 +1,11 @@
+/// `doc_examples`: the examples of the pages in docs/, so that each one builds and does what its page says
+///
+/// `verify/docs.ts` finds every example of a page in these files. The volumes are worked out by hand
+Package {
+    name: "doc_examples"
+    deps: [
+        Dep { name: "cad", source: .Path { path: "../../cad" }, caps: [] }
+        Dep { name: "kit", source: .Path { path: "../../kit" }, caps: [.Fs, .Stdio, .Env, .Scheduler] }
+        Dep { name: "print", source: .Path { path: "../../print" }, caps: [.Fs] }
+    ]
+}

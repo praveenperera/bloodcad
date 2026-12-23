@@ -9,6 +9,7 @@ import { after, describe, test } from "node:test";
 import type { Area } from "./areas.ts";
 import { compareAll, loadCases, refuses, type Cases } from "./harness.ts";
 import { checkLedger, countTable, docs, readWorld, withTable } from "./ledger.ts";
+import { linesOf, missing } from "./docs.ts";
 import { difference, distance, count } from "./measure.ts";
 import { readStl, type Triangle, type Vec } from "./mesh.ts";
 
@@ -259,4 +260,13 @@ describe("ledger", async () => {
     const io = countTable(rows, world.items).split("\n").find((line) => line.startsWith("| io |"))!.split(" | ");
     assert.equal(Number(io[4]), exact.length);
   });
+});
+
+describe("the check of the examples in the guides", () => {
+  const page = ["Text", "", "  ```blood", "  let a = 1", "", "  let b = f(a)", "  ```", "```sh", "ls", "```"].join("\n");
+  const built = 'test "t" {\n        let a = 1\n        let b = f(a)\n}\n';
+  test("takes an example that a file has, whatever its indent", () => assert.deepEqual(missing(page, [linesOf(built)]), []));
+  test("names the line of an example whose call changed", () => assert.deepEqual(missing(page, [linesOf(built.replace("f(a)", "g(a)"))]), [3]));
+  test("refuses an example with a line in between", () => assert.deepEqual(missing(page, [linesOf(built.replace("let b", "a += 1\nlet b"))]), [3]));
+  test("refuses a block without an end", () => assert.throws(() => missing("```blood\nlet a = 1", [])));
 });

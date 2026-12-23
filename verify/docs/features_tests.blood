@@ -1,0 +1,35 @@
+namespace doc_examples.features
+
+fn cup() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
+    let block = cad.box(60.0, 40.0, 30.0)?
+    let upright = [cad.v3(0.0, 0.0, 15.0), cad.v3(60.0, 0.0, 15.0), cad.v3(0.0, 40.0, 15.0), cad.v3(60.0, 40.0, 15.0)]
+    let soft = cad.fillet(block, block.edges_at(upright)?, 8.0)?
+    let open = cad.shell(soft, soft.faces_at([cad.v3(30.0, 20.0, 30.0)])?, 1.6)?
+    cad.drill(open, .{ at: cad.v3(30.0, 20.0, 0.0), radius: 2.0, mouth: .Countersink { radius: 3.0, degrees: 90.0 } })?
+}
+
+fn frame() -> cad.Solid fails { cad.ShapeError, cad.DrawingError } {
+    let plate = cad.Loop.rectangle(60.0, 40.0)?.drawing()?.fillet(6.0)?
+    let ring = plate.cut(plate.offset(-5.0)?)?
+    let screw = cad.Loop.circle(1.6)?.drawing()?
+    let holes = screw.copies([
+        cad.Affine2.shift(27.5, 0.0), cad.Affine2.shift(-27.5, 0.0),
+        cad.Affine2.shift(0.0, 17.5), cad.Affine2.shift(0.0, -17.5),
+    ])?
+    ring.cut(holes)?.extrude(2.0)?
+}
+
+test "a cup with a drilled floor" {
+    let made = cup()?
+    let size = made.bounds().size()
+    assert size.x == 60.0 && size.y == 40.0 && size.z == 30.0
+    // open at the top, and the hole goes through the floor
+    assert made.euler() == 0 && made.thinnest_wall()? is .Some(_)
+}
+test "a frame with four screw holes" {
+    let made = frame()?
+    // the plate, its opening and the holes, with round corners of 6 and 1 mm
+    let corners = 4.0 - std.f64.PI
+    let area = 60.0 * 40.0 - 36.0 * corners - (50.0 * 30.0 - corners) - 4.0 * std.f64.PI * 1.6 * 1.6
+    assert (made.volume() / (2.0 * area) - 1.0).abs() < 0.003 && made.euler() == 2 - 2 * 5
+}

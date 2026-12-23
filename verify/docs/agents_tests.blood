@@ -1,0 +1,37 @@
+namespace doc_examples.agents
+
+/// A door wedge from the side, 30 mm wide around y = 0
+fn wedge() -> cad.Solid fails { cad.ShapeError } {
+    let side = cad.Loop.polygon([cad.v2(0.0, 0.0), cad.v2(90.0, 0.0), cad.v2(90.0, 20.0), cad.v2(0.0, 2.0)])?
+    side.drawing()?.on(cad.Plane.named(.Xz, -15.0)?).extrude(30.0)?
+}
+
+/// A hanger with a keyhole for the head of a screw
+fn hanger() -> cad.Solid fails { cad.ShapeError, cad.DrawingError } {
+    let plate = cad.Loop.rounded_rectangle(30.0, 50.0, 4.0)?.drawing()?
+    let head = cad.Loop.circle(4.5)?.drawing()?
+    let slot = cad.Loop.rectangle(4.5, 12.0)?.drawing()?
+    let keyhole = head.join(slot.moved(cad.Affine2.shift(0.0, 6.0))?)?
+    plate.cut(keyhole)?.extrude(3.0)?
+}
+
+/// An open box with rounded upright edges and walls of 1.6 mm
+fn soft_box() -> cad.Solid fails { kit.Error, cad.ShapeError, cad.FeatureError } {
+    let block = cad.box(60.0, 40.0, 30.0)?
+    // a point in the middle of each edge picks the whole edge
+    let upright = [cad.v3(0.0, 0.0, 15.0), cad.v3(60.0, 0.0, 15.0), cad.v3(0.0, 40.0, 15.0), cad.v3(60.0, 40.0, 15.0)]
+    let soft = cad.fillet(block, block.edges_at(upright)?, 8.0)?
+    cad.shell(soft, soft.faces_at([cad.v3(30.0, 20.0, 30.0)])?, 1.6) catch {
+        // names the step in the message. All other errors go on as they are
+        cad.FeatureError.TooLarge => fail kit.no_shape("walls", "they leave no room inside")
+        _ => ?
+    }
+}
+
+/// Within 0.3 percent, which leaves room for the facets of curves
+priv fn is_near(solid: cad.Solid, volume: f64) -> bool { (solid.volume() - volume).abs() < 0.003 * volume }
+
+test "a wedge from the side, a hanger with a keyhole and an open box" {
+    // from 2 to 20 mm high, a plate of 30 x 50 with a round hole of 9 mm and a slot, and a rounded box without its inside
+    assert is_near(wedge()?, 29700.0) && is_near(hanger()?, 4164.0) && is_near(soft_box()?, 11987.6)
+}
