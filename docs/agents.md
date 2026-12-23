@@ -1,0 +1,277 @@
+# Guide for agents
+
+How to get from a description of a part to a checked file that OrcaSlicer opens.
+You need this repository, Linux x86-64 and a shell. No other knowledge of BloodCAD
+is assumed.
+
+## Set up
+
+```sh
+git clone https://github.com/praveenperera/bloodcad
+cd bloodcad
+sudo scripts/setup-ubuntu.sh    # compiler, linker and npm, for Ubuntu 24.04 or 26.04
+scripts/setup-blood.sh          # Blood 0.0.19
+. scripts/env.sh                # puts Blood on the PATH. Repeat it in every new shell
+mkdir -p build
+```
+
+Blood is a young language, and it is not Rust. Read two pages before you write any:
+`blood guide language` and `blood guide effects`.
+
+To keep your parts in a folder of your own, see [In your own workspace](#in-your-own-workspace).
+
+## The smallest full program
+
+Start from a copy of the starter, which has the package file that you need:
+
+```sh
+cp -r models/starter models/bitstand
+sed -i 's/starter/bitstand/g' models/bitstand/*.blood
+rm models/bitstand/variants.json
+```
+
+Put this into `models/bitstand/main.blood`:
+
+```blood
+namespace bitstand
+
+/// A block with a row of upright holes
+@derive(Copy) struct Sizes { bits: u64, bit: f64, space: f64, height: f64, floor: f64 }
+
+impl kit.Model for Sizes {
+    fn id() -> str { "bitstand" }
+    fn about() -> str { "a stand for drill bits" }
+
+    fn read(mut d: kit.Dimensions) -> Sizes {
+        Sizes {
+            bits: d.count("bits", .{ default: 5, min: 1, max: 12, about: "number of holes" }),
+            bit: d.length("bit", .{ default: 6.35, min: 2.0, max: 13.0, about: "across a drill bit" }),
+            space: d.length("space", .{ default: 6.0, min: 1.2, max: 20.0, about: "material around each hole" }),
+            height: d.length("height", .{ default: 25.0, min: 10.0, max: 100.0, about: "outside" }),
+            floor: d.length("floor", .{ default: 2.0, min: 0.8, max: 5.0, about: "material below the holes" }),
+        }
+    }
+
+    fn build(s: Sizes, printer: kit.Printer) -> kit.Design fails { kit.Error, cad.ShapeError } {
+        // room for the bit to slide, and a little more because holes print too small
+        let across = printer.hole(s.bit + 2.0 * printer.gap(.Sliding))
+        let pitch = across + s.space
+        let (width, depth) = (s.bits.to_f64() * pitch + s.space, across + 2.0 * s.space)
+        let corner = (depth / 2.0 - 0.1).min(3.0)
+        let outline = cad.Loop.rounded_rectangle(width, depth, corner)?
+        let body = cad.extrude(cad.Profile.new(outline)?, s.height)?
+        for i in 0..s.bits {
+            let x = (i.to_f64() + 0.5) * pitch + s.space / 2.0 - width / 2.0
+            // sticks out at the top by 1 mm, so that the cut leaves no skin
+            let hole = cad.cylinder(across / 2.0, s.height - s.floor + 1.0, .{ at: cad.v3(x, 0.0, s.floor) })?
+            body = cad.cut(body, hole)?
+        }
+        let design = kit.Design.new(printer)
+        let _ = design.part("stand", body)?
+        design
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError } {
+    provide { std.tasks.PoolTasks } { kit.run<Sizes>(std.os.args())? }
+}
+```
+
+Build it, check it, and write the files with their pictures:
+
+```sh
+blood build bitstand.main --dev -o build/bitstand
+build/bitstand check
+build/bitstand export bits=8 --out out/bitstand
+```
+
+```
+printer: no profile, so its bed, fits and allowances are defaults. Nobody has measured them on your printer
+bitstand
+  part stand: 109.6 x 18.95 x 25 mm, 44767.4 mm3, plate 1
+  7 of 7 checks passed
+```
+
+Give the person `out/bitstand/bitstand.3mf` for OrcaSlicer. A new size needs no new
+build. Build one program at a time, since two builds in one workspace cancel each
+other. A build takes a few seconds.
+
+## Way of working
+
+1. **Write down the sizes first.** Each number in the request becomes a dimension
+   with a range. Choose what is missing, and tell the person what you chose. Decide
+   where the origin is and which side lies on the bed.
+2. **Look up calls, do not guess them.** The first command lists every public call
+   with one line about it, the second shows the fields and the meaning of a name.
+   Both need a workspace without errors, so make the list before you write:
+
+   ```sh
+   blood map --docs 'cad.*' | grep -E '^cad/|^  pub' > build/cad.txt
+   blood show cad.RoundOptions cad.Loop.polysides
+   ```
+
+3. **Build in small steps.** Get the main body through `check`, then add one feature
+   at a time. It is then clear which one a refusal is about.
+4. **Compare the numbers.** `check` prints the size and volume of each part. Work out
+   both by hand, at least roughly. A volume that is off by the size of a hole means
+   that the hole is missing.
+5. **Look at the pictures.** `export` writes the finished object, each plate and each
+   part with a cut, here into `out/bitstand/pictures/`. Check each feature of the
+   request: is it there, on the right side, the right way up, open where it should be?
+   The usual cut goes through the middle and may run along a wall. Then draw one
+   through the feature:
+
+   ```sh
+   blood build view.main --release -o build/view
+   build/view out/bitstand/parts/stand.stl --cut z=10 -o out/stand.png
+   ```
+
+6. **Try the ends of the ranges.** Run `check` with the smallest and largest values
+   that the person may want.
+7. **Export**, and look at warnings. An overhang warning is a question: can the part
+   lie another way, or are supports fine there?
+8. **Open the file in OrcaSlicer.** If you have Docker, this opens and slices it in
+   the real program, without a window. The first run downloads about 500 MB:
+   `verify/orca/check.sh out/bitstand/bitstand.3mf`.
+
+These places cost the most tries:
+
+- A tool that cuts has to stick out of the solid, and solids that you join have to
+  overlap. Faces that only meet leave skins or separate bodies.
+- Model each part where it goes in the finished object. The option `print` turns it for the
+  printer. The files in `parts/` lie the way they print, `assembly.3mf` shows them
+  together.
+- To draw a part from the side, use a plane. Sketch x and y follow the letters of its
+  name, but `.Xz` grows toward -y. `.Front` is not the front of the part: `blood show cad.PlaneName`.
+
+```blood
+/// A door wedge from the side, 30 mm wide around y = 0
+fn wedge() -> cad.Solid fails { cad.ShapeError } {
+    let side = cad.Loop.polygon([cad.v2(0.0, 0.0), cad.v2(90.0, 0.0), cad.v2(90.0, 20.0), cad.v2(0.0, 2.0)])?
+    side.drawing()?.on(cad.Plane.named(.Xz, -15.0)?).extrude(30.0)?
+}
+```
+
+- Calls that combine drawings fail with `cad.DrawingError`, which `build` cannot pass
+  on. Make the loops first, combine them in one `try`, and hand on the reason:
+
+```blood
+/// A hanger with a keyhole for the head of a screw
+fn hanger() -> cad.Solid fails { kit.Error, cad.ShapeError } {
+    let plate = cad.Loop.rounded_rectangle(30.0, 50.0, 4.0)?.drawing()?
+    let head = cad.Loop.circle(4.5)?.drawing()?
+    let slot = cad.Loop.rectangle(4.5, 12.0)?.drawing()?
+    let face = try {
+        plate.cut(head.join(slot.moved(cad.Affine2.shift(0.0, 6.0))?)?)?
+    } catch { e => fail kit.no_shape("keyhole", "$e") }
+    face.extrude(3.0)?
+}
+```
+
+## Limits of the printer
+
+For a 0.4 mm nozzle and a bed of 256 x 256 mm, 256 mm high. `kit` checks what is marked
+with a star, the rest is up to you.
+
+| | Rule |
+| --- | --- |
+| Walls | At least 0.8 mm, which is two lines. 1.2 mm or more if they carry a load |
+| Floors and lids | At least 0.8 mm |
+| Overhangs * | Up to 50° from upright prints without supports. Turn the part, or bevel the underside at 45° |
+| Gaps between parts * | `printer.gap(.Sliding)` and other fits give the size, and `clearance` checks it: [models.md](models.md#fits) |
+| Round holes | Come out a little small. `printer.hole(8.0)` gives the size to model for an upright hole of 8 mm |
+| Letters | Strokes and gaps of at least 0.4 mm: [text.md](text.md#sizes) |
+| Bed * | Each part has to fit. Several parts spread over plates by themselves: [models.md](models.md#parts) |
+
+The gaps, the hole allowance and the bed are defaults that nobody has measured on the
+person's printer. Say so when a fit matters, and offer the calibration plate first. Its
+values go into a file for `--printer`: [printers.md](printers.md).
+
+## Which document to open
+
+| Task | Open |
+| --- | --- |
+| Dimensions, several parts, fits, plates, variants, the report as JSON | [models.md](models.md) |
+| Fits, holes and the bed of the person's own printer | [printers.md](printers.md) |
+| Outlines with arcs, holes, offsets, rounded corners, patterns | [drawings.md](drawings.md) |
+| Letters and signs | [text.md](text.md), `examples/label/` |
+| Gears, and mates that place parts | [mechanisms.md](mechanisms.md), `examples/bassinet/` |
+| Logos and parts from SVG, DXF, STL, OBJ or 3MF files | [README](../README.md#print) |
+| Pictures: other sides, cuts, zoom, marks | [pictures.md](pictures.md) |
+| What is in the exported folder | [printing.md](printing.md) |
+| A changed part in a project that is already set up in OrcaSlicer | [orcaslicer.md](orcaslicer.md) |
+| How far to trust a result | [kernel.md](kernel.md) |
+| Whether something works at all | [parity.md](parity.md) |
+
+## What a refusal means
+
+A refused step or a failed check writes no file. Do not work around it by dropping the check.
+
+| Message | What to do |
+| --- | --- |
+| `a step gave no solid: cad.ShapeError.X. It works with bit at its default` | That dimension breaks the step. Limit its range, or make the shape follow it |
+| `All dimensions have their defaults, so the model is wrong` | The step fails for every size, and the message cannot say which step. Take features out until it passes, or name the steps: `handle(s) catch { e => fail kit.no_shape("handle", "$e") }` |
+| `Degenerate` | A size is zero or negative, often a difference such as `width - 2.0 * wall` |
+| `SelfCrossing`, `BadInset` | An outline crosses itself, or a radius or inset is larger than the shape allows |
+| `CrossesAxis` | The profile of `revolve` reaches below x = 0, where x is the radius |
+| `Mismatch`, `Folded` | The sections of a loft differ in their number of edges, or are out of order |
+| `NoSuchEdge`, `EdgeTooLarge` | No straight outer edge passes that point, or the chamfer or rounding does not fit beside it |
+| `Nothing` | A cut removed everything, or two shapes do not meet. Check positions |
+| `Tangled`, `Touching`, `TouchingSurfaces`, `FoldedTriangles` | Two surfaces nearly or just touch. Move or resize one by 0.01 mm or more, so that they clearly overlap or clearly stay apart |
+| `FAIL bodies` | Solids that should be one do not overlap. Let them reach into each other |
+| `FAIL closed`, `FAIL crossing` | Surfaces touch along an edge, or a wall is thinner than the file can hold. The message gives the place |
+| `FAIL contact` | The part stands on a point or an edge. Turn it with `print` |
+| `FAIL overlap`, `FAIL clearance` | Two parts are in each other's way, or their gap has another size. Look at it with `--zoom` |
+| `FAIL bed` | Turn the part with `print`, or make it smaller. A bed of another size goes into the printer profile |
+| `WARN hollows` | A sealed cavity, often a cut that does not reach the outside |
+| `two types in one place disagree` for `build` | It has to take `printer: kit.Printer`, and its `fails` must be exactly `{ kit.Error, cad.ShapeError }` |
+| `a place this arm binds is used as a value but never raised` | `catch { e => ... }` works only when the step fails with one type of error. See the keyhole above |
+
+`blood show cad.ShapeError` explains the rest. To find a fault that has a place, mark
+it: `build/view part.stl --point 10,0,5 --zoom 10,0,5,8 -o out/place.png`.
+
+## Without `kit`
+
+A `kit` model cannot read files, so a part with letters or with an imported logo is a
+plain program with `cad` alone. `examples/label/` and `examples/bracket/` show the whole
+of it. Check the file yourself, since nothing else does:
+
+```sh
+blood build check.main --release -o build/check
+blood build bracket.main --dev -o build/bracket
+build/bracket                   # writes bracket.stl
+build/check bracket.stl         # exit status 1 if the mesh is open or crosses itself
+build/view bracket.stl --overhangs -o out/bracket.png
+```
+
+OrcaSlicer opens STL files as well.
+
+## In your own workspace
+
+Clone the repository into a folder of your workspace. Blood refuses a symbolic link there.
+
+```sh
+mkdir my-parts
+cd my-parts
+git clone https://github.com/praveenperera/bloodcad
+cp -r bloodcad/models/starter mybox
+sed -i 's/starter/mybox/g; s|"../../|"../bloodcad/|' mybox/*.blood
+echo 'Workspace { members: ["mybox", "bloodcad/cad", "bloodcad/check", "bloodcad/print", "bloodcad/kit", "bloodcad/view"] }' > workspace.blood
+. bloodcad/scripts/env.sh
+blood pkg lock                  # once
+mkdir -p build
+blood build mybox.main --dev -o build/mybox
+build/mybox export --out out/mybox
+```
+
+## Known limits
+
+- Curves are flat facets within 0.01 mm. There are no STEP files.
+- `chamfer_edge` and `fillet_edge` take one straight outer edge between two flat faces.
+  For all edges of both ends, there is `extrude_beveled`. Round upright corners in the
+  drawing, before you extrude it.
+- `loft` joins outlines with the same number of edges. For a duct from a rounded rectangle
+  to a circle, draw the circle out of eight arcs.
+- The checks look at shapes. They know nothing about strength, thin walls or whether a
+  fit works after printing.
+- Nothing made with BloodCAD has been printed yet.

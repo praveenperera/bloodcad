@@ -149,8 +149,10 @@ take `.{ at: ... }` for their center.
 this list. Make it before you write a model, since it needs a workspace without errors:
 
 ```sh
-blood map --sig 'cad.*' > build/cad.txt
+blood map --docs 'cad.*' > build/cad.txt
 ```
+
+`blood show cad.RoundOptions` shows the fields of a type and what they mean.
 
 Blood is not Rust in all places. Every `let` may change, there is no `let mut` and no `as`, and a count becomes a
 number with `to_f64()`. This drills as many holes as a dimension says:
