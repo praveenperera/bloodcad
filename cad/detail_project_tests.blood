@@ -58,6 +58,13 @@ test "a projection that stretches too much or misses the part is refused" {
     assert detail_project_error(plate, detail_block(4.0, 4.0)?.moved(shift)?, 1.5, false, .Some(2.0))? is .None
 }
 
+test "a projected cut does not go through a cavity" {
+    let part = cut(box(20.0, 20.0, 6.0)?, box(10.0, 10.0, 2.0, .Corner(v3(5.0, 5.0, 2.0)))?)?
+    let block = detail_block(2.0, 2.0)?.moved(Affine2.shift(10.0, 10.0))?
+    for depth in [3.0f64, 5.0] { assert detail_project_error(part, block, depth, false)? == .Some(DetailError.OffFace) }
+    assert detail_project_error(part, block, 1.5, false)? is .None
+}
+
 test "a projection onto a thin shell leaves the inside alone" {
     let shell = cut(sphere(12.0)?, sphere(11.0)?)?
     let block = [detail_block(8.0, 4.0)?]

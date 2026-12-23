@@ -197,6 +197,40 @@ test "letters in a steep hole come out whole" {
     }
 }
 
+test "a step or a cavity in the way of a drawing is refused" {
+    // a step of 1 mm that hides a quarter of the drawing, also when the drawing is higher
+    let step = union(box(20.0, 20.0, 5.0)?, box(10.0, 20.0, 1.0, .Corner(v3(10.0, 0.0, 5.0)))?)?
+    let low = step.skin_at(v3(9.0, 10.0, 5.0), Y_AXIS)?
+    for height in [0.5f64, 1.0, 1.5] { assert detail_raise_error(step, detail_block(4.0, 4.0)?, low, height)? == .Some(DetailError.OffFace) }
+    assert detail_raise_error(step, detail_block(1.0, 4.0)?, low, 0.5)? is .None
+    // a cavity from 2 to 4 mm above the ground, which the cut ends in, goes through and does not reach
+    let hollow = cut(box(20.0, 20.0, 6.0)?, box(10.0, 10.0, 2.0, .Corner(v3(5.0, 5.0, 2.0)))?)?
+    let top = hollow.skin_at(v3(10.0, 10.0, 6.0), Y_AXIS)?
+    for (depth, why) in [(3.0f64, Option<DetailError>.Some(DetailError.OffFace)), (5.0, .Some(DetailError.OffFace)), (1.0, .None)] {
+        assert detail_engrave_error(hollow, detail_block(2.0, 2.0)?, top, depth)? == why
+    }
+    // the same around a part with a hole along its axis
+    let tube = cut(cylinder(10.0, 20.0)?, cut(cylinder(8.0, 30.0, .{ at: v3(0.0, 0.0, -5.0) })?, cylinder(6.0, 40.0, .{ at: v3(0.0, 0.0, -10.0) })?)?)?
+    let side = tube.skin_at(v3(10.0, 0.0, 10.0), Z_AXIS)?
+    assert detail_engrave_error(tube, detail_block(3.0, 3.0)?, side, 5.0)? == .Some(DetailError.OffFace)
+    assert detail_engrave_error(tube, detail_block(3.0, 3.0)?, side, 1.5)? is .None
+}
+
+test "a coarse part takes a fine drawing" {
+    let coarse = Tolerance.new(0.2, 90.0)?
+    let rod = cylinder(15.0, 24.0, .{ at: v3(0.0, 0.0, -2.0), tolerance: coarse })?
+    for part in [cut(cylinder(20.0, 20.0)?, rod)?, rod] {
+        let on = part.skin_at(v3(15.0, 0.0, 10.0), Z_AXIS)?
+        assert on.sag > 0.1
+        let down = part.engraved([detail_block(4.0, 4.0)?], on, 0.5)?
+        assert sound(down) && down.shell_count() == 1 && down.euler() == part.euler()
+        // the facets lie up to 0.2 mm off the true surface, from which the depth counts
+        let taken = part.volume() - down.volume()
+        assert taken > 16.0 * 0.3 && taken < 16.0 * 0.72
+        assert sound(part.raised([detail_block(4.0, 4.0)?], on, 0.5)?)
+    }
+}
+
 /// Why no drawing can be laid at a place
 fn skin_error(s: Solid, at: V3, up: Direction) -> Option<DetailError> fails { DetailError, ShapeError } {
     try {

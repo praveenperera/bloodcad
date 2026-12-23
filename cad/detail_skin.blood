@@ -197,6 +197,37 @@ fn SkinShape.place(k: SkinShape, sweep: f64, along: f64, height: f64) -> V3 {
     }
 }
 
+/// How high a place in space lies over the surface
+fn SkinShape.height_of(k: SkinShape, p: V3) -> f64 {
+    match k {
+        .Flat { plane } => p.minus(plane.origin).dot(plane.normal.v)
+        .Cylinder { at, up, radius, side, .. } => {
+            let arm = p.minus(at)
+            side * (arm.minus(up.times(arm.dot(up))).len() - radius)
+        }
+        .Cone { tip, axis, sin, cos, side, .. } => {
+            let arm = p.minus(tip)
+            let along = arm.dot(axis)
+            side * (arm.minus(axis.times(along)).len() * cos - along * sin)
+        }
+    }
+}
+
+/// Refuses a tool that meets more of the part than the surface itself, such as a step above the surface or
+/// a cavity below it
+fn Skin.check_way(k: Skin, part: Solid, tool: DetailTool) fails { DetailError, ShapeError } {
+    let shared = try { intersect(part, tool.solid)? } catch { ShapeError.Nothing => fail .OffFace, _ => ? }
+    let strange: f64 = 0.0
+    for t in 0..shared.triangle_count() {
+        // faces of the tool come after those of the part
+        if shared.faces.of[t].index >= part.face_count() { continue }
+        let far: f64 = 0.0
+        for p in shared.triangle(t) { far = far.max(k.shape.height_of(p).abs()) }
+        if far > k.sag + SPECK { strange += shared.normal(t).len() / 2.0 }
+    }
+    if strange > DETAIL_SPOT { fail .OffFace }
+}
+
 /// Where a point lies between the lines at two turns: the share of the way, and the distance along them
 fn SkinShape.between(k: SkinShape, p: V2, low: f64, high: f64) -> (f64, f64) {
     match k {
@@ -455,7 +486,10 @@ pub fn Solid.raised(s: Solid, drawing: [Profile], on: Skin, height: f64, toleran
 fails { DetailError, ShapeError } {
     check_detail_depth(height, .None)?
     // the foot has to lie in the material, and facets of the part and of the foot sag
-    on.tool(drawing, -(on.sag + tolerance.chord + DETAIL_REACH), height, tolerance)?.raise(s)?
+    let tool = on.tool(drawing, -(on.sag + tolerance.chord + DETAIL_REACH), height, tolerance)?
+    let all = tool.raise(s)?
+    on.check_way(s, tool)?
+    all
 }
 
 /// Engraves a drawing into a surface to `depth`, measured square to the surface
@@ -465,6 +499,9 @@ fails { DetailError, ShapeError } {
 pub fn Solid.engraved(s: Solid, drawing: [Profile], on: Skin, depth: f64, wall: Option<f64> = .None, tolerance: Tolerance = Tolerance.standard()) -> Solid
 fails { DetailError, ShapeError } {
     check_detail_depth(depth, wall)?
-    // facets between points of the tool sag towards the part
-    on.tool(drawing, -depth, tolerance.chord + DETAIL_REACH, tolerance)?.engrave(s)?
+    // the facets of a hole stand out from its surface, and those of the tool sag towards the part
+    let tool = on.tool(drawing, -depth, on.sag + tolerance.chord + DETAIL_REACH, tolerance)?
+    let left = tool.engrave(s)?
+    on.check_way(s, tool)?
+    left
 }

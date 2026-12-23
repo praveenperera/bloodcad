@@ -123,6 +123,24 @@ fails { DetailError, ShapeError } {
     (patches, least)
 }
 
+/// Whether the change of the volume is what the drawing takes when nothing but the surface is in its way
+fn moves_all(patches: [DetailPatch], plane: Plane, height: f64, before_it: f64, after_it: f64) -> bool {
+    let area: f64 = 0.0
+    for p in patches { area += p.shadow(plane.normal().vector()) }
+    // rounding of the volume of a large part
+    ((after_it - before_it).abs() - area * height).abs() <= DETAIL_SPOT + 1e-6 * area * height + 1e-11 * before_it
+}
+
+/// The area of the patch, seen along the normal of the plane
+fn DetailPatch.shadow(p: DetailPatch, n: V3) -> f64 {
+    let sum: f64 = 0.0
+    for t in 0..(p.corners.len() / 3) {
+        let a = p.points[p.corners[3 * t]]
+        sum += p.points[p.corners[3 * t + 1]].minus(a).cross(p.points[p.corners[3 * t + 2]].minus(a)).dot(n) / 2.0
+    }
+    sum
+}
+
 /// The solids between two heights over the patches
 fn patches_swept(patches: [DetailPatch], plane: Plane, low: f64, high: f64) -> DetailTool fails { DetailError, ShapeError } {
     let parts: Vec<Solid> = []
@@ -143,6 +161,7 @@ pub fn Solid.raised_along(s: Solid, drawing: [Profile], plane: Plane, height: f6
     check_detail_depth(height, .None)?
     let (patches, cosine) = s.patches_below(drawing, plane, most_stretch, tolerance)?
     let solid = patches_swept(patches, plane, -DETAIL_REACH, height)?.raise(s)?
+    if !moves_all(patches, plane, height, s.volume(), solid.volume()) { fail .OffFace }
     Projected { solid, longest_stretch: 1.0 / cosine, least_depth: height * cosine }
 }
 
@@ -154,5 +173,7 @@ pub fn Solid.engraved_along(s: Solid, drawing: [Profile], plane: Plane, depth: f
     check_detail_depth(depth, wall)?
     let (patches, cosine) = s.patches_below(drawing, plane, most_stretch, tolerance)?
     let solid = patches_swept(patches, plane, -depth, DETAIL_REACH)?.engrave(s)?
+    // a cut through a cavity takes less
+    if !moves_all(patches, plane, depth, s.volume(), solid.volume()) { fail .OffFace }
     Projected { solid, longest_stretch: 1.0 / cosine, least_depth: depth * cosine }
 }
