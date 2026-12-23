@@ -32,7 +32,8 @@ function printing(target: Target): string {
   return `\n**Printing.** ${said.join(" ")}\n`;
 }
 
-const direction = (up: readonly number[]) => ["x", "y", "z"].flatMap((axis, k) => (up[k] ? [`${up[k] < 0 ? "-" : "+"}${axis}`] : [])).join("");
+/** An axis by its name, and any other way by its three parts */
+const direction = (up: readonly number[]) => up.filter((x) => Math.abs(x) > 1e-9).length > 1 ? `(${up.map((x) => Number(x.toFixed(4))).join(", ")})` : ["x", "y", "z"].flatMap((axis, k) => (up[k] ? [`${up[k] < 0 ? "-" : "+"}${axis}`] : [])).join("");
 
 function describe(target: Target): string {
   return `### ${target.title}

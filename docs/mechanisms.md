@@ -306,6 +306,8 @@ fn quarter_turns() -> cad.GenevaDrive fails { cad.ShapeError, cad.JointError, ca
 - To change a part, put your own in its place with `drive.wheel = mine`. `motion` then moves that one
 - Many steps in a small drive are refused with `NoHold`, and so is a thin pin, as the disk would let the wheel go before the pin
   has it. The wheel could then stand in the way of the pin
+- The wheel has the most play when the pin is at its rim, just before a step and just after it. With 6 steps, 50 mm between the
+  axes, a pin of 6 mm and a `gap` of 0.4 mm it can turn by about 3° there. The pin then pushes it into place
 
 ## Motion
 
