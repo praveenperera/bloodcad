@@ -66,7 +66,7 @@ Each part has a request in plain words, its sizes, and facts that a finished
 part must meet. All sizes are in millimeters.
 
 Nothing here says how to model a part. The facts only look at the finished mesh,
-so any way of building it is fine. \`models/ladder/\` makes nearly all of them with
+so any way of building it is fine. \`models/ladder/\` makes all of them with
 BloodCAD, and \`scripts/test-models.sh\` checks them.
 
 This file is written by \`verify/ladder/document.ts\` from
