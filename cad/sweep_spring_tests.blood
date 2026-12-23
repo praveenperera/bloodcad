@@ -120,6 +120,8 @@ test "springs that cannot be wound are refused" {
     // 5 turns do not fit into 12 mm
     assert declined(try compression_spring(.{ wire, coil: 20.0, turns: 5.0, rise: .Length(12.0) })) == .Some(.CoilsTouch { pitch: 1.82, least: 2.01 })
     assert declined(try compression_spring(.{ wire, coil: 2.0, turns: 5.0, rise: .Pitch(5.0) })) == .Some(.TightBend { along: 0.0, radius: 1.0, least: 1.01 })
+    // flat wire that is higher than the coil is around
+    assert declined(try compression_spring(.{ wire: .Flat { width: 1.0, height: 40.0 }, coil: 10.0, turns: 3.0, rise: .Pitch(50.0) })) == .Some(.TooLarge)
     assert declined(try compression_spring(.{ wire, coil: 20.0, turns: 0.5, rise: .Pitch(5.0) })) == .Some(.BadSize)
     assert declined(try compression_spring(.{ wire: .Round(0.0), coil: 20.0, turns: 5.0, rise: .Pitch(5.0) })) == .Some(.BadSize)
     // the hook needs a bend with half the radius of the coil

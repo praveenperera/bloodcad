@@ -165,8 +165,10 @@ fn touching_pitch(height: f64, coil: f64) -> f64 {
 fn checked_coil(wire: SpringWire, coil: f64, turns: f64) -> (f64, f64) fails { FeatureError } {
     let (width, height) = wire.size()?
     if !(coil > SPECK && coil <= REACH && turns > 0.0 && turns <= 1000.0) { fail .BadSize }
+    // wire as high as the coil is around leans so far that no pitch keeps its turns apart
+    if height >= std.f64.PI * coil { fail .TooLarge }
     // the inside of the coil needs a hole
-    if coil / 2.0 <= width / 2.0 + SPECK || height >= std.f64.PI * coil {
+    if coil / 2.0 <= width / 2.0 + SPECK {
         fail .TightBend { along: 0.0, radius: sweep_mm(coil / 2.0), least: sweep_mm(width / 2.0) + 0.01 }
     }
     (height, coil / 2.0)
