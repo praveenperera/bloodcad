@@ -50,9 +50,10 @@ export type Fact = { id: string; why: string } & (
   | { kind: "thin"; file: string; limit: number; share: number }
   /**
    * No wall is thinner than this, measured straight through. A wall lies between two surfaces that face away
-   * from each other, so sharp edges do not count. `between` holds two corners of the space to look in
+   * from each other and lean by at most `lean` degrees, 45 if left out, so sharp edges do not count. `between`
+   * holds two corners of the space to look in
    */
-  | { kind: "wall"; file: string; atLeast: number; between?: [low: Vec, high: Vec] }
+  | { kind: "wall"; file: string; atLeast: number; between?: [low: Vec, high: Vec]; lean?: number }
   /** The length of edges that may bend by more than `degrees`, so that everything else has to be smooth */
   | { kind: "sharp"; file: string; degrees: number; length: number }
   /** The area that may hang more than `degrees` from upright when printed */
@@ -320,7 +321,7 @@ export function check(target: Target, delivery: Delivery, effort: Effort = QUICK
       case "thin": { const share = thinShare(solids.get(fact.file)!, fact.limit, effort.points); return say(share <= fact.share, `${n(share * 100)}%`); }
       case "wall": {
         const [low, high] = fact.between ?? [[-FAR_OUT, -FAR_OUT, -FAR_OUT], [FAR_OUT, FAR_OUT, FAR_OUT]], most = 2 * fact.atLeast;
-        const least = thinnestWall(solids.get(fact.file)!, most, 10 * effort.points, low, high);
+        const least = thinnestWall(solids.get(fact.file)!, most, 10 * effort.points, low, high, fact.lean);
         return say(least >= fact.atLeast, least === most ? `${n(most)} mm or more` : `${n(least)} mm`);
       }
       case "sharp": { const long = sharpLength(solids.get(fact.file)!.triangles, fact.degrees); return say(long <= fact.length, `${n(long)} mm`); }
@@ -383,7 +384,7 @@ export function wanted(fact: Fact): string {
     case "thread": return `${fact.file}: a right-hand ridge that rises ${n(fact.pitch)} mm per turn and is ${n(fact.width)} mm wide at ${n(fact.radius)} mm from the middle, between z = ${n(fact.low)} and ${n(fact.high)}, within ${fact.tolerance}`;
     case "letters": return `${fact.file} cut at z = ${n(fact.at)} shows ${fact.letters.map((l) => `${l.name} (${[l.inside.length ? `material at ${l.inside.map((p) => `(${list(p)})`).join(" ")}` : "", l.outside.length ? `air at ${l.outside.map((p) => `(${list(p)})`).join(" ")}` : ""].filter(Boolean).join(", ")})`).join(", ")}, as shares of the width and height of each letter`;
     case "points": return `${fact.file}: ${[fact.inside.length ? `material at ${places(fact.inside)}` : "", fact.outside.length ? `air at ${places(fact.outside)}` : ""].filter(Boolean).join(", ")}`;
-    case "wall": return `no wall of ${fact.file} is thinner than ${fact.atLeast} mm${fact.between ? `, from ${list(fact.between[0])} to ${list(fact.between[1])}` : ""}`;
+    case "wall": return `no wall of ${fact.file} is thinner than ${fact.atLeast} mm${fact.between ? `, from ${list(fact.between[0])} to ${list(fact.between[1])}` : ""}${fact.lean ? `, where its sides are within ${fact.lean}° of parallel` : ""}`;
     case "thin": return `at most ${n(fact.share * 100)}% of the surface of ${fact.file} has less than ${fact.limit} mm behind it`;
     case "sharp": return `at most ${n(fact.length)} mm of edges on ${fact.file} that bend by more than ${fact.degrees}°`;
     case "overhang": return `at most ${n(fact.area)} mm² of ${fact.file} hangs more than ${fact.degrees}° from upright`;

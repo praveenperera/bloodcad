@@ -92,7 +92,7 @@ export const level2: Target[] = [
       { ...volume((rounded(70, 24, 4) - disk(2.5)) * 3 + 230, "part", 0.03, "The letters add between 100 and 370 mm³, which depends on the typeface. 3% allows for all of that and nothing more."), estimate: true } as Target["facts"][number],
       section("tag", "z", 1.5, rounded(70, 24, 4) - disk(2.5), 1, 1),
       { ...section("letters", "z", 3.6, 210, 4, 5, "part", 0.55, "Strokes of 1.6 to 3 mm give 95 to 325 mm² for these letters. B and 8 have two openings, O has one and X none, in any typeface that fits the request. Round letters may stand 0.4 mm above and below the straight ones."), holesInEach: [2, 1, 0, 2], reach: { y: [-6, 6, 0.4] } } as Target["facts"][number],
-      wall(1.5, "Strokes are at least 1.6 mm wide, and flat pieces may cost 0.05 mm on each side.", [[-24.5, -7, 3.1], [32.5, 7, 4.15]]),
+      { ...wall(1.5, "Strokes are at least 1.6 mm wide, and flat pieces may cost 0.05 mm on each side. The pointed ends of slanted strokes do not count, so only sides that are nearly parallel do.", [[-24.5, -7, 3.1], [32.5, 7, 4.15]]), lean: 20 } as Target["facts"][number],
       { kind: "letters", id: "letters: part", file: "part", at: 3.6, letters: [
         { name: "B", inside: [[0.05, 0.03], [0.05, 0.5], [0.05, 0.97]], outside: [[0.97, 0.03], [0.97, 0.97]] },
         { name: "O", inside: [], outside: [...BOX_CORNERS, [0.5, 0.35], [0.5, 0.5], [0.5, 0.65]] },

@@ -27,14 +27,14 @@ export const level2 = {
       "no rim": { what: "the lid has no rim", caughtBy: ["bounds: lid", "volume: lid", "section: rim", "line: rim along x", "line: rim along y", "gap: rim to wall", "blocked: lid stays in place"] },
     },
   }),
-  "vented-shell": model<"even inside" | "thin rounding">({
+  "vented-shell": model<"even inside" | "thin rounding" | "dent">({
     build: (flaw) => {
       const outside = round(plate(100, 64, 10, 0, 28), 4, ([, , z]) => z < 0.01);
       // the wrong version keeps the inside edge sharp, so the wall gets thin in the rounding
-      const inside = flaw === "even inside" ? plate(96, 60, 8, 2, 29) : round(plate(96, 60, 8, 2, 29), flaw ? 1.5 : 2, ([, , z]) => z < 2.01);
-      return { part: cut(outside, inside, ...Array.from({ length: 8 }, (_, i) => slide(plate(2.5, 24, 1.249, -1, 3), (i - 3.5) * 7, 0, 0))) };
+      const inside = flaw === "even inside" ? plate(96, 60, 8, 2, 29) : round(plate(96, 60, 8, 2, 29), flaw === "thin rounding" ? 1.5 : 2, ([, , z]) => z < 2.01), dents = flaw === "dent" ? [block([47.9, 5, 12], [49, 5.25, 12.25])] : [];
+      return { part: cut(outside, inside, ...dents, ...Array.from({ length: 8 }, (_, i) => slide(plate(2.5, 24, 1.249, -1, 3), (i - 3.5) * 7, 0, 0))) };
     },
-    flaws: { "thin rounding": { what: "the inside edge is rounded too little, so the wall is 1.79 mm there", caughtBy: ["line: rounded long edge at *", "line: rounded end at *", "wall: part"] }, "even inside": { what: "the inside edge is sharp, so the wall is thin where the outside is round", caughtBy: ["line: rounded long edge at *", "line: rounded end at *", "wall: part"] } },
+    flaws: { dent: { what: "a dent of 0.25 mm by 0.25 mm leaves 1 mm of the wall", caughtBy: ["wall: part"] }, "thin rounding": { what: "the inside edge is rounded too little, so the wall is 1.79 mm there", caughtBy: ["line: rounded long edge at *", "line: rounded end at *", "wall: part"] }, "even inside": { what: "the inside edge is sharp, so the wall is thin where the outside is round", caughtBy: ["line: rounded long edge at *", "line: rounded end at *", "wall: part"] } },
   }),
   "name-tag": model<"thin strokes" | "filled" | "mirrored" | "other word">({
     build: (flaw) => {
