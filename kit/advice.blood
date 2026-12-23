@@ -11,7 +11,7 @@ pub struct BetterPrint {
 /// Looks for a better way to print each part that `checks` found fault with on the bed
 ///
 /// Others are left out, as it takes seconds for a part with hundreds of thousands of triangles
-fn better_prints(pieces: [Laid], checks: [Check], bed: Bed) -> Vec<Option<BetterPrint>> needs { std.tasks.Tasks } fails { cad.ShapeError } {
+fn better_prints(pieces: [Laid], checks: [Check], bed: Bed) -> Vec<Option<BetterPrint>> needs { std.tasks.Tasks } fails { Error } {
     let asked: Vec<u64> = []
     for i in 0..pieces.len() {
         let id = pieces[i].piece.id
@@ -27,12 +27,15 @@ fn better_prints(pieces: [Laid], checks: [Check], bed: Bed) -> Vec<Option<Better
     out
 }
 
-fn Piece.better_print(p: Piece, bed: Bed) -> Option<BetterPrint> fails { cad.ShapeError } {
+fn Piece.better_print(p: Piece, bed: Bed) -> Option<BetterPrint> fails { Error } {
     let rules = cad.DirectionRules { print: cad.PrintRules {
         room: cad.PrintRoom { width: bed.width, depth: bed.depth, height: bed.height }, margin: 0.0, overhang: OVERHANG_DEGREES, least_first_layer: p.least_contact,
     } }
     // a part of a kilometer cannot be turned at all, and then there is nothing to advise
-    let ways = p.whole.print_directions(rules) catch { _ => return .None }
+    let ways = p.whole.print_directions(rules) catch {
+        cad.InspectError.BadNumber | cad.InspectError.TooThin => return .None
+        e => fail problem(.NoShape, p.id, "its other ways up cannot be compared: cad.$e")
+    }
     let .Some(best) = ways.clearly_better() else { return .None }
     let to_bed = p.to_bed.then(best.lay)
     // the direction of the model that points up in the end. One turn brings it over the x axis, and another one upright
@@ -54,7 +57,8 @@ fn Piece.better_print(p: Piece, bed: Bed) -> Option<BetterPrint> fails { cad.Sha
         turn = turn.then(cad.Affine.turn_y(about_y))
         turns.push("cad.Affine.turn_y(${literal(about_y)})")
     }
-    let fit = p.whole.moved(undone(p.to_bed).then(turn))?.bed_fit(rules.print.room) catch { _ => return .None }
+    let there = p.whole.moved(undone(p.to_bed).then(turn)) catch { e => fail problem(.NoShape, p.id, "it could not be turned another way: ${why(e)}") }
+    let fit = there.bed_fit(rules.print.room) catch { e => fail problem(.NoShape, p.id, "it cannot be compared with the bed: cad.$e") }
     if fit is .FitsTurned(degrees) { turns.push("cad.Affine.turn_z(${literal(degrees)})") }
     let print = if turns.is_empty() { "cad.Affine.identity()" } else { turns[0].clone() }
     for i in 1..turns.len() { print.push(".then(${turns[i]})") }
