@@ -43,7 +43,7 @@ layer Build: kit.Builder {
             .{ profile: mouth.clone(), at: 1.0 - straight }, .{ profile: mouth, at: 1.0 },
         ]
         let duct = cad.sweep_between(stops, path, .{ up: cad.Y_AXIS, wall: .Inside(s.wall) }, .Eased) catch {
-            cad.FeatureError.TightBend { least, .. } => fail kit.bad_combination("bend", "a duct this thick needs a radius of ${std.text.fmt_f64_fixed(least + 0.05, 1)} mm or more")
+            cad.FeatureError.TightBend { least, .. } => fail kit.bad_combination("bend", "a duct this thick needs a radius of ${std.text.fmt_f64_fixed(std.f64.ceil(least * 10.0 - 1e-6) / 10.0, 1)} mm or more")
             cad.FeatureError.UnevenWall { .. } => fail kit.bad_combination("bend", "the duct changes its shape too fast for an even wall. A larger bend or turn makes the way longer, and so does a mouth closer to the size of the hose")
             _ => ?
         }

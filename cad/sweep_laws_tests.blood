@@ -140,11 +140,40 @@ fn law_elbow(radius: f64) -> Wire fails { ShapeError, DrawingError } {
     Wire.joined([Wire.line(ORIGIN, v3(0.0, 0.0, 20.0))?, bend, Wire.line(v3(radius, 0.0, 20.0 + radius), v3(radius + 20.0, 0.0, 20.0 + radius))?])?
 }
 
+/// A bar of 20 mm that grows to 40 mm from a share of the way until the middle
+fn law_collar(at: f64) -> Vec<SweepStop> fails { ShapeError, DrawingError } {
+    let (small, large) = (law_bar(20.0, 20.0)?, law_bar(40.0, 40.0)?)
+    [SweepStop { profile: small.clone(), at: 0.0 }, SweepStop { profile: small, at }, SweepStop { profile: large.clone(), at: 0.5 }, SweepStop { profile: large, at: 1.0 }]
+}
+
+test "stops beside a sharp corner are kept or refused" {
+    let path = Wire.lines([ORIGIN, v3(0.0, 0.0, 50.0), v3(50.0, 0.0, 50.0)])?
+    // the miter reaches back by 20 mm, and the stop is 10 mm before it
+    assert declined(try sweep_between(law_collar(0.4)?, path, .{ up: Y_AXIS }, .Straight)) == .Some(.ShortPiece { along: 45.0, length: 10.0, least: 20.0 })
+    let made = sweep_between(law_collar(0.29)?, path, .{ up: Y_AXIS }, .Straight)?
+    // 29 mm of the small bar, 21 mm that grow and 50 mm of the large one, but for facets that slope to the corner
+    assert near(made.volume(), 400.0 * 29.0 + 21.0 * (400.0 + 800.0 + 1600.0) / 3.0 + 1600.0 * 50.0, 2.0)
+    // so with a size and a twist that turn around there
+    let size = SweepSize.Stops([SizeStop { at: 0.0 }, SizeStop { at: 0.45, x: 2.0, y: 2.0 }, SizeStop { at: 1.0 }])
+    assert declined(try sweep(law_bar(20.0, 20.0)?, path, .{ up: Y_AXIS, size })) is .Some(.ShortPiece { .. })
+    let twist = SweepTwist.Stops([TwistStop { at: 0.0, degrees: 0.0 }, TwistStop { at: 0.45, degrees: 30.0 }, TwistStop { at: 1.0, degrees: 0.0 }])
+    assert declined(try sweep(law_bar(20.0, 20.0)?, path, .{ up: Y_AXIS, twist })) is .Some(.ShortPiece { .. })
+}
+
 test "refusals of bends name the place and the radius that works" {
     let round = Profile.new(Loop.circle(12.0)?)?
     let .Some(.TightBend { along, radius, least }) = declined(try sweep(round, law_elbow(10.0)?)) else { assert false }
-    assert along > 20.0 && along < 20.0 + 5.0 * std.f64.PI && radius == 10.0 && near(least, 12.0, 0.011)
-    assert sweep(round, law_elbow(least + 0.2)?)?.euler() == 2
+    assert along > 20.0 && along < 20.0 + 5.0 * std.f64.PI && radius == 10.0 && near(least, 12.0, 0.021)
+    assert sweep(round, law_elbow(least)?)?.euler() == 2
+    // a wall around the outside needs its own room in the bend, also where the passage alone would fit
+    for r in [8.0f64, 12.5] {
+        let .Some(.TightBend { least, .. }) = declined(try sweep(round, law_elbow(r)?, .{ wall: .Outside(2.0) })) else { assert false }
+        assert near(least, 14.0, 0.031) && sweep(round, law_elbow(least)?, .{ wall: .Outside(2.0) })?.euler() == 0
+    }
+    // a large outline needs more than its own size, as something has to be left on the inside
+    let wide = Profile.new(Loop.circle(50.0)?)?
+    let .Some(.TightBend { least, .. }) = declined(try sweep(wide, law_elbow(50.03)?)) else { assert false }
+    assert least > 50.04 && sweep(wide, law_elbow(least)?)?.euler() == 2
     // a corner on each side of a piece of 6 mm, both with a miter of 5 mm on the inside
     let bar = law_bar(10.0, 10.0)?
     let hook = Wire.lines([ORIGIN, v3(0.0, 0.0, 20.0), v3(6.0, 0.0, 20.0), v3(6.0, 0.0, 0.0)])?

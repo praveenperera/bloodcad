@@ -16,7 +16,7 @@ namespace cad
     Mismatch
     /// The result would pass through itself, so the bend, twist, radius or wall does not fit
     Tangled
-    /// A radius, setback, wall or draft too large for the faces around it
+    /// A radius, setback, wall or draft too large for the faces around it, or wire too high for its coil
     TooLarge
     /// Edges that cannot be rounded or cut: flat ones, or outward and inward ones that meet badly
     BadEdge
@@ -38,15 +38,17 @@ namespace cad
     /// A path bends too tightly for the outline that follows it. All in mm
     ///
     /// `along` is the way from the start of the path to the bend. The outline reaches further to the inside of
-    /// the bend than its `radius`. A radius above `least` works, and so does a smaller outline
+    /// the bend than its `radius`. A radius of `least` works, and so does a smaller outline
     TightBend { along: f64, radius: f64, least: f64 }
-    /// A piece between two corners of a path is too short for the miters or arcs at its ends. All in mm
+    /// A piece between two corners of a path, or between a corner and a stop of an outline, size or twist, is too
+    /// short for the miters or arcs at its ends. All in mm
     ///
     /// `along` is the way from the start of the path to the middle of the piece. It has to be longer than `least`
     ShortPiece { along: f64, length: f64, least: f64 }
     /// What follows a path runs into itself at these two places, in mm from the start of the path
     MeetsItself { along: f64, other: f64 }
-    /// The outline has no room for this wall, `along` mm from the start of the path
+    /// The outline has no room for this wall, `along` mm from the start of the path. Or the wall would close a neck
+    /// of it, and part the passage
     NoRoom { along: f64, wall: f64 }
     /// The wall cannot have this thickness everywhere, as the outline changes too fast `along` mm from the start
     /// of the path

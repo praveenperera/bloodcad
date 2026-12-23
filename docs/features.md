@@ -153,8 +153,9 @@ fn handle() -> cad.Solid fails { cad.ShapeError, cad.DrawingError, cad.FeatureEr
 
 Refused, each with the place in mm along the path: a bend that is tighter than the
 outline is wide, with the radius that works (`TightBend`), two corners that are too
-close (`ShortPiece`), a path that comes too close to itself (`MeetsItself`), and an
-outline with no room for its wall (`NoRoom`). An outline that twists or grows
+close, or a stop too close to a corner (`ShortPiece`), a path that comes too close to
+itself (`MeetsItself`), and an outline with no room for its wall, or with a neck that
+the wall would close (`NoRoom`). A slot narrower than two walls just fills up. An outline that twists or grows
 around a sharp corner cannot keep an even wall (`UnevenWall`). Round that corner of
 the path. The same error stops a tube that flares by more than about 45 degrees
 against its path. Make the way longer, or its two ends more alike. A little less
@@ -177,8 +178,9 @@ nowhere thinner.
 - Wire is `.Round` or `.Flat`. Flat wire prints better, since a round one has no
   flat side to lie on
 
-Refused: coils that touch, with the pitch that works (`CoilsTouch`), and a coil or
-hook that is too narrow for its wire (`TightBend`).
+Refused: coils that touch, with the pitch that works (`CoilsTouch`), a coil or
+hook that is too narrow for its wire (`TightBend`), and flat wire as high as its coil
+is around (`TooLarge`).
 
 ## Pipes with branches
 
