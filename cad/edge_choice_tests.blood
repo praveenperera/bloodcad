@@ -91,6 +91,37 @@ test "shallow edges side by side are found" {
     }
 }
 
+test "the surfaces of two faces tell an edge from a seam" {
+    // three flat faces as close to an arc as its own facets would be
+    let gable = Loop.polygon([v2(-3.0, -3.0), v2(3.0, -3.0), v2(3.0, 0.0), v2(0.5, 0.1), v2(-0.5, 0.1), v2(-3.0, 0.0)])?
+    let roof = extrude(Profile.new(gable)?, 10.0)?
+    for x in [-0.5f64, 0.5] { assert roof.edges_at([v3(x, 0.1, 5.0)])?.sides.len() == 1 }
+    // a cylinder cut by a plane at 5 degrees to its surface, and one that runs into flat sides without an edge
+    let rod = cylinder(10.0, 20.0)?
+    let lean = 5.0 * std.f64.PI / 180.0
+    let y = 10.0 * std.f64.cos(lean)
+    let planed = cut(rod, box(40.0, 10.0, 40.0)?.moved(Affine.shift(v3(-20.0, y, -10.0)))?)?
+    assert planed.edges_at([v3(10.0 * std.f64.sin(lean), y, 10.0)])?.sides.len() >= 1
+    let soft = extrude(Profile.new(Loop.rounded_rectangle(12.0, 8.0, 1.0)?)?, 10.0)?
+    for (x, y) in [(5.0f64, 4.0f64), (6.0, 3.0), (-5.0, -4.0)] {
+        assert (try soft.edges_at([v3(x, y, 5.0)])).err() == .Some(FeatureError.Missed)
+    }
+}
+
+test "a slanted hole starts on the true wall of a bore" {
+    let pipe = cut(cylinder(30.0, 20.0)?, cylinder(20.0, 22.0, .{ at: v3(0.0, 0.0, -1.0) })?)?
+    for degrees in [0.0f64, 1.8, 4.0, 5.3, 11.0] { for rise in [0.4f64, 1.0, 2.5] {
+        let turn = Affine.turn_z(degrees)
+        let axis = Direction.new(turn.vector(v3(1.0, 0.0, rise)))?
+        let at = turn.point(v3(20.0, 0.0, 10.0))
+        let made = drill(pipe, .{ at, axis, radius: 1.0, depth: .Some(4.0) })?
+        let gone = pipe.volume() - made.volume()
+        // the slant takes as much away on one side of the mouth as it leaves on the other
+        assert sound(made) && gone > 12.0 && gone < 12.9
+        assert declined(try drill(pipe, .{ at, axis: axis.reversed(), radius: 1.0, depth: .Some(4.0) })) == .Some(.Backwards)
+    } }
+}
+
 test "a hole starts on the true wall of a coarse bore" {
     for chord in [0.01f64, 0.05, 0.1] {
         let t = Tolerance.new(chord, 8.0)?

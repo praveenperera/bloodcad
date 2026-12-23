@@ -55,7 +55,7 @@ pub fn drill(s: Solid, options: DrillOptions) -> Solid fails { FeatureError } {
     }
     // only a drill that goes through and has no head can start from outside
     let from_outside = o.depth is .None && o.mouth is .Plain
-    if !from_outside { s.check_mouth(o.at, along, 2.0 * o.tolerance.chord.max(0.01).max(s.gap_to_round(o.at)))? }
+    if !from_outside { s.check_mouth(o.at, along, 2.0 * s.gap_to_round(o.at, along, o.tolerance.chord.max(0.01)))? }
     let end = o.depth ?? high + 1.0
     let place = Affine.onto(core(try Plane.facing(o.at, o.axis))?)
     let widest = match o.mouth { .Plain => o.radius, .Counterbore { radius, .. } => radius, .Countersink { radius, .. } => radius }
@@ -89,7 +89,7 @@ fn Solid.share_around(s: Solid, p: V3) -> f64 {
     let sum: f64 = 0.0
     for t in 0..s.triangle_count() {
         // seen from a point on it, a triangle has no side
-        if point_gap2(p, s.corner(3 * t), s.corner(3 * t + 1), s.corner(3 * t + 2)) < 1e-14 { continue }
+        if point_gap2(p, s.corner(3 * t), s.corner(3 * t + 1), s.corner(3 * t + 2)) < LEVEL * LEVEL { continue }
         sum += solid_angle(s.triangle(t), p)
     }
     sum / (4.0 * std.f64.PI)

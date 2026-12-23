@@ -76,12 +76,17 @@ fn Solid.facet(s: Solid, first: u64) -> Vec<u64> {
 /// How far a facet that reaches `width` beside side `h` is from the round face that bends as much there
 fn Solid.sag(s: Solid, h: u64, width: f64) -> f64 { width * s.bulge(h).abs() / 8.0 }
 
-/// Whether side `h` only divides two facets of a round face
+/// Whether side `h` only divides two facets of a round face, or two faces that go over into each other
 ///
-/// Such a face goes on bending the same way at the far side of a facet, and the facet stays close to it. Two
-/// shallow edges further apart than that are edges between flat faces
+/// The surfaces of the two faces tell. Where one is not known, as in a solid from a file, the facets have to:
+/// a round face goes on bending the same way at the far side of a facet, and the facet stays close to it
 fn Solid.is_seam(s: Solid, h: u64) -> bool {
     let from = s.corner(h)
+    let (one, other) = (s.faces.of[h / 3], s.faces.of[s.pair[h] / 3])
+    let middle = midway(from, s.corner(after(h)))
+    if s.faces.surfaces[one.index].outward_beside(middle) is .Some(a) && s.faces.surfaces[other.index].outward_beside(middle) is .Some(b) {
+        return one == other || a.cross(b).len() < FLAT_EDGE && a.dot(b) > 0.0
+    }
     let way = s.along(h)
     for start in [h / 3, s.pair[h] / 3] {
         for t in s.facet(start) { for k in (3 * t)..(3 * t + 3) {
@@ -94,8 +99,30 @@ fn Solid.is_seam(s: Solid, h: u64) -> bool {
     false
 }
 
-/// How far the round face at a point may be from its facets there. A flat face has no such gap
-fn Solid.gap_to_round(s: Solid, at: V3) -> f64 {
+/// The direction out of the material on the surface beside a point, unless the surface is not known
+fn Surface.outward_beside(s: Surface, p: V3) -> Option<V3> {
+    let (out, hollow) = match s {
+        .Flat { outward, .. } => (outward.v, false)
+        .Cylinder { axis, hollow, .. } => (squared(p.minus(axis.through), axis.direction.v), hollow)
+        .Cone { axis, degrees, hollow } => {
+            let angle = degrees * std.f64.PI / 180.0
+            let away = squared(p.minus(axis.through), axis.direction.v).unit()
+            (away.times(std.f64.cos(angle)).minus(axis.direction.v.times(std.f64.sin(angle))), hollow)
+        }
+        .Sphere { center, hollow, .. } => (p.minus(center), hollow)
+        .Torus { axis, ring_radius, hollow, .. } => {
+            let from = p.minus(axis.through)
+            (from.minus(squared(from, axis.direction.v).unit().times(ring_radius)), hollow)
+        }
+        .Free => return .None
+    }
+    if out.len() < 1e-9 { .None } else { .Some(out.unit().times(if hollow { -1.0 } else { 1.0 })) }
+}
+
+/// How far the true face may be from a point on its facets, measured along an axis
+///
+/// It is at least `least` away in the direction of the face. An axis that leans to the face has further to go
+fn Solid.gap_to_round(s: Solid, at: V3, along: V3, least: f64) -> f64 {
     let nearest = std.f64.INFINITY
     let best: u64 = 0
     for t in 0..s.triangle_count() {
@@ -106,14 +133,14 @@ fn Solid.gap_to_round(s: Solid, at: V3) -> f64 {
         }
     }
     let facet = s.facet(best)
-    let most: f64 = 0.0
+    let most = least
     for t in facet { for h in (3 * t)..(3 * t + 3) {
         if s.is_level(h) || !s.is_smooth(h) { continue }
         for o in facet { for k in (3 * o)..(3 * o + 3) {
             most = most.max(s.sag(h, s.corner(k).minus(s.corner(h)).cross(s.along(h)).len()))
         } }
     } }
-    most
+    most / s.normal(best).unit().dot(along).abs().max(0.1)
 }
 
 /// Chooses whole faces by a place on each of them, within 0.01 mm
