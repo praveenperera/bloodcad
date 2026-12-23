@@ -157,3 +157,99 @@ fn joint_cone(foot: f64, high: f64, below: f64, at: V3, axis: Direction, flare: 
     let plane = Plane.facing(start, axis)?
     revolve(Profile.new(side)?)?.moved(Affine.onto(plane))?
 }
+
+/// Two flat bars that turn beside each other on the bed, such as the links of a clamp
+///
+/// All angles are those of the second bar in degrees, counterclockwise from above. At 0 it goes straight on from the first
+@derive(Copy, std.Show) pub struct FlatHingeSpec {
+    /// Diameter of the pin at its widest, halfway up
+    pub pin: f64
+    /// How wide the first bar is where it goes through the socket. A wide one is stronger, a narrow one turns farther
+    pub neck: f64
+    /// How wide both bars are outside of the socket
+    pub width: f64
+    /// How far both bars reach from the axis
+    pub reach: f64
+    /// How thick the bars are, and how high the pin is
+    pub thickness: f64
+    /// The least angle
+    pub from: f64
+    /// The greatest angle
+    pub to: f64
+    /// The angle at which it prints
+    pub at: f64 = 0.0
+    /// By how much the radius of the pin grows from the faces to halfway up, which holds the bars level
+    pub grip: f64 = 1.0
+    /// The material around the pin
+    pub wall: f64 = 1.6
+    pub clearance: f64 = 0.25
+}
+
+/// A hinge for two flat bars in one plane, which prints in one piece and turns as it comes off the bed
+///
+/// The axis is z. The first bar lies towards -x and ends in a pin that is widest halfway up. The second one ends in a
+/// socket that is open on the side of the first bar, so both stay as thick as one bar. A wider opening lets it turn
+/// farther, until the pin would slip out of it. Join your parts to the bars, or put several hinges in a row
+pub fn flat_hinge(spec: FlatHingeSpec) -> Joint fails { ShapeError, JointError } {
+    let (c, t, r) = (spec.clearance, spec.thickness, spec.pin / 2.0)
+    joint_size("clearance", c, JOINT_OPEN)?
+    joint_size("wall", spec.wall, JOINT_WALL)?
+    joint_size("thickness", t, 2.0 * JOINT_WALL)?
+    // the sides of the pin lean by 45 degrees at most
+    joint_size("grip", spec.grip, JOINT_HOLD, t / 2.0)?
+    joint_size("pin", spec.pin, 2.0 * (spec.grip + JOINT_WALL))?
+    // the gap is as wide as the clearance across the slope
+    let lean = 2.0 * spec.grip / t
+    let gap = (c + JOINT_FACET) * (1.0 + lean * lean).sqrt()
+    // the pin may sit against one side of the socket, and still has to be held on the other
+    joint_overlap(spec.grip - 2.0 * gap)?
+    let least = r - spec.grip
+    let outer = r + gap + spec.wall
+    joint_size("width", spec.width, 2.0 * JOINT_WALL, 2.0 * outer)?
+    joint_size("neck", spec.neck, 2.0 * JOINT_WALL, spec.width.min(2.0 * least))?
+    // where the first bar is as wide as the other
+    let start = outer + c
+    joint_size("reach", spec.reach, start + JOINT_WALL)?
+
+    if !(spec.from.abs() < 180.0) { fail .BadSize { name: "from" } }
+    if !(spec.to.abs() < 180.0 && spec.to > spec.from) { fail .BadSize { name: "to" } }
+    if !(spec.at >= spec.from && spec.at <= spec.to) { fail .BadSize { name: "at" } }
+    // farther back, the bars would meet beside the socket
+    let half = spec.width / 2.0
+    let back = std.f64.asin((half + c) / (start * start + half * half).sqrt()) + std.f64.atan2(half, start)
+    let most = 180.0 - back * 180.0 / std.f64.PI
+    for (name, angle) in [("from", spec.from), ("to", spec.to)] { joint_size(name, angle.abs(), 0.0, most)? }
+
+    // the neck comes closest to the opening at the faces, where the socket is narrowest
+    let beside = std.f64.asin(((spec.neck / 2.0 + c) / (least + gap)).min(1.0)) * 180.0 / std.f64.PI
+    let open = ((spec.to - spec.from) / 2.0 + beside).min(90.0)
+    let (aside, ahead) = sin_cos_degrees(open)
+    joint_overlap(r - (r + gap) * aside)?
+    // how far the pin moves into the opening until both sides of it stop it
+    let play = (r + gap) * ahead - (r * r - (r + gap) * (r + gap) * aside * aside).sqrt()
+
+    let pin = joint_lathe([v2(0.0, 0.0), v2(least, 0.0), v2(r, t / 2.0), v2(least, t), v2(0.0, t)])?
+    // both bars lie towards +x until the first one turns to its side
+    let first = union(union(pin, spec.bar(0.0, spec.neck)?)?, spec.bar(start, spec.width)?)?.moved(Affine.turn_z(180.0))?
+    let round = union(cylinder(outer, t)?, spec.bar(0.0, spec.width)?)?
+    let around = least + gap
+    let opening = extrude(Profile.new(Loop.sector(start + 1.0, 180.0 - spec.to - beside, 180.0 - spec.from + beside)?)?, t + 2.0)?
+    let hole = joint_lathe([
+        v2(0.0, -1.0), v2(around, -1.0), v2(around, 0.0), v2(r + gap, t / 2.0), v2(around, t), v2(around, t + 1.0), v2(0.0, t + 1.0),
+    ])?
+    let second = cut(cut(round, opening.moved(Affine.shift(v3(0.0, 0.0, -1.0)))?)?, hole)?.moved(Affine.turn_z(spec.at))?
+
+    let up = gap / lean
+    Joint {
+        first, second, clearance: c, place: Placement.still(), in_place: true,
+        travel: .Some(JointTravel {
+            place: Placement { map: Affine.turn_z(-spec.at) }, from: spec.from, to: spec.to,
+            moves: [.Turn { around: Axis { through: v3(0.0, 0.0, 0.0), direction: Z_AXIS }, ratio: 1.0 }],
+        }),
+        holds: [JointHold { along: d, play: play.max(up) + 0.1 } for d in [X_AXIS, X_AXIS.reversed(), Y_AXIS, Y_AXIS.reversed(), Z_AXIS, Z_AXIS.reversed()]],
+    }
+}
+/// A flat bar along x that starts `from` the axis
+fn FlatHingeSpec.bar(s: FlatHingeSpec, from: f64, width: f64) -> Solid fails { ShapeError } {
+    box(s.reach - from, width, s.thickness, .Corner(v3(from, -width / 2.0, 0.0)))?
+}

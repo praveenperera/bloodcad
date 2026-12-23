@@ -30,6 +30,18 @@ test "hinges from 6 to 400 mm make clean files" {
     assert bad == ""
 }
 
+test "flat hinges from 6 to 200 mm make clean files" {
+    let bad = ""
+    for (pin, thickness, grip, at) in [(6.0f64, 2.0f64, 1.0f64, 0.0f64), (30.0, 12.0, 1.5, 45.0), (200.0, 40.0, 10.0, -33.0)] {
+        let spec = cad.FlatHingeSpec {
+            pin, thickness, grip, at, neck: pin / 3.0, width: pin / 2.0, reach: 2.0 * pin, from: at - 10.0, to: at + 30.0,
+            wall: 0.8 + pin / 10.0, clearance: 0.2,
+        }
+        bad.push(joint_faults("flat hinge of $pin", cad.flat_hinge(spec)?, pin < 50.0)?)
+    }
+    assert bad == ""
+}
+
 test "snap fits from 5 to 200 mm make clean files" {
     let bad = ""
     for (length, thickness, width) in [(8.0f64, 0.8f64, 0.8f64), (30.0, 2.0, 10.0), (200.0, 6.0, 60.0)] {
