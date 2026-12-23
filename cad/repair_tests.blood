@@ -165,3 +165,17 @@ test "what cannot be repaired fails with a reason" {
     assert (try sheet.repair()).err() == .Some(InspectError.Nothing)
     for bad in [-1.0f64, std.f64.NAN] { assert (try s.to_mesh().repair(.{ weld: bad })).err() == .Some(InspectError.BadNumber) }
 }
+
+test "simplifying merges the triangles of flat faces" {
+    // every triangle of a cube cut in three around its middle
+    let s = cube(4.0, 1.0, 2.0, 3.0)?
+    let places: Vec<[V3; 3]> = []
+    for t in 0..12 {
+        let (a, b, c) = (s.triangle(t)[0], s.triangle(t)[1], s.triangle(t)[2])
+        let m = a.plus(b).plus(c).times(1.0 / 3.0)
+        for x in [[a, b, m], [b, c, m], [c, a, m]] { places.push(x) }
+    }
+    let fine = Mesh.from_places(places)?.to_solid()?
+    let plain = fine.simplified()?
+    assert fine.triangle_count() == 36 && plain.triangle_count() == 12 && sound(plain) && near(plain.volume(), 64.0, 1e-9)
+}

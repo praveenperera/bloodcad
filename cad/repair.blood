@@ -139,7 +139,7 @@ pub fn Mesh.repair(m: Mesh, options: RepairOptions = RepairOptions {}) -> Repair
     let kept = whole.without_specks(options.smallest_piece, mut bench.report)?
     let solid = kept.faced_outward(mut bench.report).with_bodies_joined(mut bench.report)?
     if solid.self_crossing() is .Some(_) { fail .CrossesItself }
-    if !(solid.volume() > 0.0) { fail .Nothing }
+    if !solid.has_outside_out() { fail .Misfacing }
     let RepairBench { report, .. } = move bench
     report.volume_after = solid.volume()
     report.area_after = solid.area()
@@ -500,4 +500,15 @@ fn Solid.with_bodies_joined(move s: Solid, mut report: RepairReport) -> Solid fa
     }
     report.joined += bodies.len() - all.bodies().len()
     all
+}
+
+/// The same solid with fewer triangles. brepjs calls this `simplify`
+///
+/// It merges triangles in one plane and points along a straight edge, and drops surfaces thinner than
+/// a speck of 0.00002 mm. Booleans do this on their own. An imported solid can hold many triangles in
+/// one flat face. Fails with `Nothing` when the whole solid is that thin
+pub fn Solid.simplified(s: Solid) -> Solid fails { InspectError } {
+    let .Some(clean) = s.cleaned([]) else { fail .Nothing }
+    let Marked { solid, .. } = move clean
+    solid
 }
