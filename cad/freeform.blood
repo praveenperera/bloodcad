@@ -15,7 +15,7 @@ const MOST_SPOTS: u64 = 1_000_000
 pub struct FreeSurface { priv net: FreeNet, priv closed_rows: bool, priv closed_columns: bool, priv may_crease: bool }
 
 /// How the ends of the rows and columns of a free surface meet
-@derive(Copy) pub struct SurfaceOptions {
+@derive(Copy, std.Show) pub struct SurfaceOptions {
     /// Every row is a ring: its last point goes on smoothly to its first. Do not repeat the first point
     pub closed_rows: bool = false
     /// Every column is a ring: the last row goes on smoothly to the first
@@ -239,7 +239,7 @@ fn FreeLook.front(l: FreeLook) -> Option<V3> {
 }
 
 /// A place on a free surface and the direction that points away from its front
-@derive(Copy) pub struct SurfaceSpot { pub at: V3, pub front: Direction }
+@derive(Copy, std.Show) pub struct SurfaceSpot { pub at: V3, pub front: Direction }
 
 /// The place at shares of the way along the rows and the columns, from 0 to 1
 ///

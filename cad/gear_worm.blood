@@ -1,7 +1,7 @@
 namespace cad
 
 /// A worm and the wheel that it turns, with axes at a right angle
-@derive(Copy) pub struct WormSpec {
+@derive(Copy, std.Show) pub struct WormSpec {
     pub wheel_teeth: u64
     /// The threads of the worm. The wheel moves on by so many teeth for each turn
     pub starts: u64 = 1
@@ -220,6 +220,6 @@ fn worm_screw(spec: WormSpec, half: [V2], pitch: f64, length: f64) -> Solid fail
     if hand < 0.0 { flip_corners(mut soup.corners) }
     let Soup { points, corners } = move soup
     let s = Solid.from_triangles(move points, move corners)?
-    if s.is_tangled() { fail .Tangled }
+    if s.self_crossing() is .Some(_) { fail .Tangled }
     s
 }

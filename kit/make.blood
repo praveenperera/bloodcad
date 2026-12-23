@@ -1,7 +1,7 @@
 namespace kit
 
 /// A part of a finished model, measured the way it prints
-pub struct PartFact {
+@derive(std.Show) pub struct PartFact {
     pub id: str
     pub plate: u64
     pub size: cad.V3

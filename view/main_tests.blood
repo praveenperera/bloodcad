@@ -32,6 +32,13 @@ test "a command line is taken whole or refused by name" {
     assert refusal(["a.stl", "-o", "a.png", "--overhangs", "91"]) == "--overhangs 91"
     assert refusal(["a.stl", "-o", "a.png", "--cut", "x", "--sides", "top"]) == "unused --cut"
     assert refusal(["a.stl", "-o", "a.png", "--cut", "x", "--sides", "top,open"]) == "accepted"
+    assert refusal(["a.stl", "-o", "a.png", "--spin=3"]) == "unknown --spin"
+    assert refusal(["a.stl", "-o", "a.png", "--zoom=1,2"]) == "--zoom 1,2"
+    for angle in ["91", "-5", "", "steep"] { assert refusal(["a.stl", "-o", "a.png", "--overhangs=$angle"]) == "--overhangs $angle" }
+    assert refusal(["a.stl", "-o", "a.png", "--flawed=yes"]) == "unknown --flawed=yes"
+    assert Request.parse(["a.stl", "-o", "a.png", "--overhangs=60"])?.overhangs == .Some(60.0)
+    let e = Request.parse(["a.stl", "-o", "a.png", "--zoom=-104,0,343,30", "--cut=z=4"])?
+    assert e.zoom is .Some(z) && z[0] == -104.0 && z[3] == 30.0 && e.cut is .Some(.Plane(c)) && c.through.z == 4.0
     let r = Request.parse(["a.stl", "--overhangs", "b.stl", "-o", "x.png", "--cut", "-z=4", "--size", "1200"])?
     assert r.source is .Files(files) && files.len() == 2
     assert r.overhangs == .Some(45.0) && r.width == 1200

@@ -34,7 +34,8 @@ test "a plate thicker than a ring is the whole ring" {
 test "a plate or wall that leaves its place is refused" {
     // it would come out of the bottom
     let b = centered(10.0, 8.0, 6.0)?
-    assert declined(try thicken(b, sides_facing(b, UP)?, -7.0)) == .Some(.TooLarge)
+    for by in [-6.03f64, -7.0] { assert declined(try thicken(b, sides_facing(b, UP)?, by)) == .Some(.TooLarge) }
+    assert near(thicken(b, sides_facing(b, UP)?, -6.0)?.volume(), b.volume(), 1e-6)
     assert near(thicken(b, sides_facing(b, UP)?, -5.0)?.volume(), 400.0, 1e-6)
     // there are 4 mm over a hollow inside of this one
     let block = cut(centered(20.0, 20.0, 10.0)?, cube(2.0, 0.0, 0.0, 0.0)?)?

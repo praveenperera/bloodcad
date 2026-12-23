@@ -17,7 +17,7 @@ test "straight grooves have the exact cross section of a star" {
         most = most.max(detail_radius(p))
     }
     assert near(least, 14.2, 1e-9) && near(most, 15.0 - g.crest, 1e-9) && g.crest < 0.03
-    assert sound(s) && !s.is_tangled() && s.shell_count() == 1 && s.euler() == 2
+    assert sound(s) && s.self_crossing() is .None && s.shell_count() == 1 && s.euler() == 2
 }
 
 /// Volume that grooves take from a band around a cylinder, from their mean depth and mean square of it
@@ -42,7 +42,7 @@ test "diamond grooves leave pyramids that close around the part" {
         if near(detail_radius(p), 15.0 - g.crest, 1e-9) { crests += 1 }
     }
     assert crests > 1000 && bottoms > 1000
-    assert sound(g.solid) && !g.solid.is_tangled() && g.solid.shell_count() == 1 && g.solid.euler() == 2
+    assert sound(g.solid) && g.solid.self_crossing() is .None && g.solid.shell_count() == 1 && g.solid.euler() == 2
 }
 
 test "a grip runs out at its ends and leaves the rest of the part alone" {
@@ -62,7 +62,7 @@ test "a grip runs out at its ends and leaves the rest of the part alone" {
             }
         }
         assert near(least, 11.3, 1e-9)
-        assert sound(g.solid) && !g.solid.is_tangled() && g.solid.shell_count() == 1 && g.solid.euler() == 2
+        assert sound(g.solid) && g.solid.self_crossing() is .None && g.solid.shell_count() == 1 && g.solid.euler() == 2
         assert g.solid.to_stl()?.len() > 84
     }
 }
@@ -104,7 +104,7 @@ test "grips fit cones and holes" {
         for pattern in [GripPattern.Straight, .Diagonal(30.0), .Diamond(30.0)] {
             let g = part.gripped(on, .{ pattern, length: 14.0 })?
             assert near(g.pitch * g.grooves.to_f64(), on.turn_length() ?? 0.0, 1e-9)
-            assert sound(g.solid) && !g.solid.is_tangled() && g.solid.shell_count() == 1 && g.solid.euler() == part.euler()
+            assert sound(g.solid) && g.solid.self_crossing() is .None && g.solid.shell_count() == 1 && g.solid.euler() == part.euler()
             assert g.solid.to_stl()?.len() > 84
             // the grooves go into the material, outside and in a hole
             let taken = part.volume() - g.solid.volume()
@@ -187,7 +187,7 @@ test "a short diamond band reaches its depth or is refused" {
         let g = part.gripped(on, .{ length })?
         let least = 18.0f64
         for p in detail_corners(g.solid, START_FACE.behind(part)) { least = least.min(detail_radius(p)) }
-        assert near(least, 17.4, 1e-9) && sound(g.solid) && !g.solid.is_tangled()
+        assert near(least, 17.4, 1e-9) && sound(g.solid) && g.solid.self_crossing() is .None
     }
     // full depth is only reached 0.9001 mm above the lower end, and no row comes there
     assert grip_error(part, on, .{ length: 2.0, low: .RunOut(0.9001), high: .RunOut(1.0999) })? == "BadBand"

@@ -80,7 +80,7 @@ fn wide(p: [f32; 3]) -> V3 { v3(p[0].to_f64(), p[1].to_f64(), p[2].to_f64()) }
 /// The name of a part in a text file: up to 60 bytes in one line
 ///
 /// Names go into text files line by line, so a line break would start a line of its own
-pub struct PartName { priv text: str }
+@derive(std.Show) pub struct PartName { priv text: str }
 
 /// Why a text is no name for a part
 @derive(Copy, Eq, std.Show) pub enum NameError {

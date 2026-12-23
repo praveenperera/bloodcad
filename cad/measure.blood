@@ -4,10 +4,10 @@ namespace cad
 ///
 /// The unit is mm5. `xx` belongs to a turn around x, and `xy` is minus the integral of x times y.
 /// Multiply by a density in g/mm3 for g mm2
-@derive(Copy) pub struct Inertia { pub xx: f64, pub yy: f64, pub zz: f64, pub xy: f64, pub xz: f64, pub yz: f64 }
+@derive(Copy, std.Show) pub struct Inertia { pub xx: f64, pub yy: f64, pub zz: f64, pub xy: f64, pub xz: f64, pub yz: f64 }
 
 /// What the volume of a solid weighs in at. brepjs calls this `measureVolumeProps`
-@derive(Copy) pub struct VolumeProps {
+@derive(Copy, std.Show) pub struct VolumeProps {
     /// Volume in mm3
     pub volume: f64
     /// The point where the solid balances
@@ -17,10 +17,10 @@ namespace cad
 }
 
 /// Area in mm2 and the point where a thin skin balances. brepjs calls this `measureSurfaceProps`
-@derive(Copy) pub struct SurfaceProps { pub area: f64, pub center: V3 }
+@derive(Copy, std.Show) pub struct SurfaceProps { pub area: f64, pub center: V3 }
 
 /// Length in mm and the point where thin wires balance. brepjs calls this `measureLinearProps`
-@derive(Copy) pub struct LinearProps { pub length: f64, pub center: V3 }
+@derive(Copy, std.Show) pub struct LinearProps { pub length: f64, pub center: V3 }
 
 /// Volume, center and inertia in one pass
 pub fn Solid.volume_props(s: Solid) -> VolumeProps {
@@ -124,7 +124,7 @@ pub fn Topology.linear_props(t: Topology) -> LinearProps fails { InspectError } 
 }
 
 /// A box turned along the main axes of a solid
-@derive(Copy) pub struct MainBox {
+@derive(Copy, std.Show) pub struct MainBox {
     /// The middle of the box
     pub center: V3
     /// The directions of its sides, in the order of `size`. Each is at right angles to the others, and

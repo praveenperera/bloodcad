@@ -1,14 +1,14 @@
 namespace cad
 
 /// Which point of a box is given
-@derive(Copy) pub enum BoxPosition {
+@derive(Copy, std.Show) pub enum BoxPosition {
     /// The corner with the lowest coordinates
     Corner(V3)
     Center(V3)
 }
 
 /// Where a cylinder or cone stands
-@derive(Copy) pub struct RoundOptions {
+@derive(Copy, std.Show) pub struct RoundOptions {
     /// The middle of the base, or of the whole shape if `centered`
     pub at: V3 = ORIGIN
     pub axis: Direction = Z_AXIS
@@ -17,7 +17,7 @@ namespace cad
 }
 
 /// Where a sphere or torus sits
-@derive(Copy) pub struct RingOptions {
+@derive(Copy, std.Show) pub struct RingOptions {
     /// The center
     pub at: V3 = ORIGIN
     pub axis: Direction = Z_AXIS

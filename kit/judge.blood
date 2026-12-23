@@ -28,7 +28,7 @@ namespace kit
     PlateGap
     /// Material that parts share in the finished object, or that bodies of one part share
     Overlap
-    /// The narrowest place of a body in a part of several, seen from above
+    /// Walls and strokes of a body that are too narrow for the line of a printer, seen from above
     BodyWidth
     /// A gap that the model asked for
     Clearance
@@ -367,35 +367,11 @@ fn listed_hollows(hollows: [Shell]) -> str {
 
 /// The bodies and the sealed hollows, told apart by the way that each surface faces
 fn surfaces(s: cad.Solid) -> (Vec<Shell>, Vec<Shell>) {
-    let points = s.points()
-    let corners = s.corners()
-    let parent: Vec<u64> = [i for i in 0..points.len()]
-    for h in 0..corners.len() {
-        let a = root(mut parent, corners[h])
-        let b = root(mut parent, corners[if h % 3 == 2 { h - 2 } else { h + 1 }])
-        parent[a] = b
-    }
-    let all: Vec<Shell> = [Shell { volume: 0.0, box: cad.Bounds { low: p, high: p } } for p in points]
-    for t in 0..(corners.len() / 3) {
-        let at = root(mut parent, corners[3 * t])
-        // measured from a point on the same surface, which keeps the sum accurate far from the origin
-        let o = points[at]
-        all[at].volume += points[corners[3 * t]].minus(o).dot(points[corners[3 * t + 1]].minus(o).cross(points[corners[3 * t + 2]].minus(o))) / 6.0
-        for h in (3 * t)..(3 * t + 3) { all[at].box = all[at].box.join(all[corners[h]].box) }
-    }
-    let bodies: Vec<Shell> = []
-    let hollows: Vec<Shell> = []
-    for i in 0..points.len() {
-        if root(mut parent, i) != i { continue }
-        if all[i].volume < 0.0 { hollows.push(Shell { volume: -all[i].volume, box: all[i].box }) } else { bodies.push(all[i]) }
+    let (bodies, hollows): (Vec<Shell>, Vec<Shell>) = ([], [])
+    for m in s.surfaces() {
+        let .Ok(box) = try m.bounds() else { continue }
+        let volume = m.volume()
+        if volume < 0.0 { hollows.push(Shell { volume: -volume, box }) } else { bodies.push(Shell { volume, box }) }
     }
     (bodies, hollows)
-}
-fn root(mut parent: Vec<u64>, of: u64) -> u64 {
-    let at = of
-    while parent[at] != at {
-        parent[at] = parent[parent[at]]
-        at = parent[at]
-    }
-    at
 }

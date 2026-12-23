@@ -37,10 +37,10 @@ baseline) because fonts add overshoot so round letters do not look visually smal
 `round_letters: .Level` scales them to match flat letters' height while leaving accents and descenders
 unchanged.
 
-For a 0.4 mm nozzle, gaps need to be at least 0.4 mm and strokes 0.5 mm: with many
+For a 0.4 mm nozzle, gaps and strokes need to be at least 0.5 mm: with many
 profiles, OrcaSlicer leaves out long raised strokes that are not wider than its line of
-0.42 to 0.45 mm. Bold sans-serif letters such as Inter Bold need a size of about 9 mm for
-that; two lines per stroke print more reliably, which takes about 15 mm.
+0.42 to 0.45 mm. Capitals and digits of a bold sans-serif font such as Inter Bold need a size of about
+9 mm for that, and small letters about 11 mm; two lines per stroke print more reliably, which takes about 15 mm.
 
 ## Strokes and gaps
 
@@ -75,6 +75,9 @@ the height of a capital:
 
 So a name in capitals 12 mm high has strokes of about 1.3 to 3.2 mm. The bar of I is
 2.05 mm wide, and thinner places are mostly joints.
+
+To ask only whether a stroke is too thin, `Drawing.stroke_below(0.5)` gives the thinnest one below that
+width, or nothing. It is much faster for a drawing with many holes.
 
 `Nozzle.legibility` gives the same widths, next to its answer whether a nozzle can draw the
 letters.

@@ -58,8 +58,8 @@ and `face_finder().numbered(cad.START_FACE)` finds the face that a sweep started
 A rounded corner or half of a hole is a `Cylinder` too, with the radius of its arc. The `degrees` of a countersink are half of
 the angle that its screw is sold by: 45 for a screw head of 90 degrees.
 
-`area()` and `center()` work for every surface. `outward()` is the mean direction, and `None` for a face that closes around
-itself, such as the side of a whole pin.
+`area()`, `center()` and `bounds()`, the box around the face, work for every surface. `outward()` is the mean direction,
+and `None` for a face that closes around itself, such as the side of a whole pin.
 
 The areas and lengths are those of the facets. Radius, axis and the direction of a
 cylinder, cone, sphere or torus are those of the surface that the facets follow.
@@ -171,9 +171,9 @@ self-intersecting surface. Each check also has its own method:
 - `overhang_above_itself` counts only the overhang that has the part itself below it, where supports
   from the bed cannot reach
 
-`self_crossing` catches everything Booleans and `Mesh.to_solid` refuse with
-`Tangled`, and also catches surfaces that intersect only along edges, such as two boxes with
-parallel sides merged into one mesh.
+`self_crossing` gives a place where a surface passes through itself or folds back onto itself. `Mesh.to_solid`, lofts, sweeps
+and details run the same search and fail with `Tangled`. It also catches surfaces that intersect only along edges, such as
+two boxes with parallel sides merged into one mesh, which Booleans do not look for.
 
 A 127,000-triangle part takes about half a second per check, and 1.1 seconds for
 `print_problems`.
@@ -282,6 +282,10 @@ and cavities stay open, even one touching the outside. `Repaired.report` lists e
 change: each hole and its size, each dropped piece and its volume, and the volume
 and area before and after.
 
+Where three surfaces meet along an edge, one is too many. Repair drops a loose flap that hangs on an edge, and a
+wall inside a closed body. A flap that is not flat could also be what is left of a body, so the volume it could have
+enclosed counts as doubt, as below. Anything else of this kind is refused with `BranchingEdge`.
+
 It closes holes up to 10 mm wide and drops only zero-volume pieces unless
 `RepairOptions` says otherwise. If the result would still be open, inverted, or
 self-intersecting, repair fails.
@@ -329,11 +333,47 @@ GLB files are in meters. When an app wrote other lengths, name them: `read_glb(b
 Look at `bounds` before you print.
 
 Most of these models have open borders, so `to_solids` refuses them and `repair` closes them. Holes
-are measured before you make the model smaller. At any width, `repair` closes only holes with up to
-200 corners, unless they are flat. The ragged bottom of a phone scan often has more or folds over
-itself, and gives `HoleTooLarge` or `CrossesItself`. Then `voxel_repair` in [fields.md](fields.md)
-makes a solid from a grid, and `cad.cut` with a large box below gives it a flat base. A dense scan is slow to work with, so take
+are measured before you make the model smaller. A dense scan is slow to work with, so take
 [triangles away](#fewer-triangles).
+
+A phone scan is open at the bottom, with a ragged border. Cut that border off, and the scan gets a
+flat base to print on. All other triangles stay exactly as they were scanned:
+
+```blood
+let mesh = scan.parts[0].mesh.clone()
+// the border goes up and down by 5 mm, so the lowest 6 mm go
+let base = cad.Plane.named(.Xy, mesh.bounds()?.low.z + 6.0)?
+let figure = mesh.repair(.{ cut: .Some(base) })?.solid
+```
+
+`cut` keeps what lies in front of the plane, so another plane cuts in another direction. The cut face
+can be as wide as it likes. A hole that crosses the plane is closed above it like any other hole.
+`report.cut` has the area of the face.
+
+When `repair` refuses a model, the error says what to do:
+
+| Error | What the model has | What to do |
+| --- | --- | --- |
+| `HoleTooLarge` | A hole wider than `largest_hole`, which is 10 mm, or one with more than 800 corners that is not flat | Cut a ragged bottom off with `cut`. Otherwise raise `largest_hole`. A model that is meters large needs meters there too |
+| `UncertainVolume` | Holes that could be closed in quite different ways, or a large bent flap, such as a lip without thickness around a face | Raise `largest_doubt`, and look at the result |
+| `CrossesItself` | A surface that passes through itself. Models made for games and pictures often do, as do scans whose border folds over | Try `cut` if the fold is at the bottom. Otherwise use a grid, as below |
+| `BranchingEdge` | Triangles that meet along an edge with no way to tell inside from outside | Use a grid |
+| `OneSided` | A surface with a twist, such as a Möbius band, which has no inside | Cut it off with `cut` if it lies below. Otherwise mend it in the program that made it |
+| `Misfacing` | Surfaces within each other whose directions contradict | Use a grid |
+| `Nothing` | Only flat sheets without thickness | Give it a thickness in the program that made it |
+
+A grid builds a new surface around everything the model surrounds, also when triangles cross, are
+missing or face the wrong way. It cannot help a surface with only one side, and it closes wide
+holes with a skin that is a guess. Choose cells as small as the details that matter to you:
+
+```blood
+let figure = mesh.voxel_repair(cad.Sampling.cell(0.5)?, .LeaveOut)?
+```
+
+Edges get rounded by up to one cell. Without `.LeaveOut`, it refuses a model with any wall, gap or
+grain thinner than about two cells, with `TooThin`, and nearly every model of this kind has one. With it, such
+parts are left out, close up or break into pieces, and no message tells where. So look at the
+result with [`view`](pictures.md), and drop loose pieces with `repair` and `smallest_piece`.
 
 `color` on a part is its plain color, and `painted` gives the bodies with the plain colors of
 their faces. Pictures and colors of single corners are not read, so a part that only has those has

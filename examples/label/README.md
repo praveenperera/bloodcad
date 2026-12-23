@@ -14,6 +14,6 @@ the program from the repository root so it can find its font. It writes
 `label-raised.stl` and `label-engraved.stl`, both lying flat on the bed.
 
 Letters are raised or engraved by 0.8 mm (4 layers of 0.2 mm). Before writing,
-`cad.Nozzle` simulates drawing the letters with a 0.4 mm line; if any stroke would
-break or any gap would close, the program asks for a larger size. "BloodCAD" works
-from about 7 mm up. A sign can be up to 400 mm long. Nothing made with it has been printed yet.
+`cad.Nozzle` simulates drawing the letters with a 0.45 mm line; if any stroke is
+thinner than 0.5 mm or any gap would close, the program asks for a larger size. "BloodCAD" works
+from about 9 mm up. A sign can be up to 400 mm long. Nothing made with it has been printed yet.

@@ -13,7 +13,7 @@ fn every_face(s: Solid) -> Vec<bool> { Vec.filled(s.triangle_count(), true) }
 /// Whether a wall came out whole, and as exact as it says
 fn wall_holds(w: Walled, shells: u64, most: f64) -> bool {
     let .Grid { error, .. } = w.way else { return false }
-    sound(w.solid) && !w.solid.is_tangled() && w.solid.shell_count() == shells && error <= most
+    sound(w.solid) && w.solid.self_crossing() is .None && w.solid.shell_count() == shells && error <= most
 }
 
 /// How much the volume of a wall from the grid differs from the exact one, as a part of it
@@ -22,7 +22,7 @@ needs { std.tasks.Tasks } fails { FeatureError, ImplicitError } {
     let exact = s.exact_layer(kept.to_vec(), what, depth, Tolerance.standard())?
     let made = s.layer_on_grid(kept, what, depth, .None)?
     let .Grid { cell, error, .. } = made.way else { return 1.0 }
-    if !sound(made.solid) || made.solid.is_tangled() || error > cell || made.solid.shell_count() != exact.shell_count() { return 1.0 }
+    if !sound(made.solid) || made.solid.self_crossing() is .Some(_) || error > cell || made.solid.shell_count() != exact.shell_count() { return 1.0 }
     (made.solid.volume() / exact.volume() - 1.0).abs()
 }
 

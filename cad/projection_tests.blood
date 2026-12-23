@@ -109,7 +109,7 @@ test "a frame that follows the edge of a round face goes back onto it" {
         if area is .Some(a) { assert near(frame.area(), a, 1e-6) }
         // the frame is a little longer on its outside
         assert near(s.volume() - solid.volume(), frame.area() * 0.8 * (1.0 + 0.4 / 10.0), 0.012 * frame.area())
-        assert sound(s) && !s.is_tangled() && s.shell_count() == 1 && s.euler() == 2
+        assert sound(s) && s.self_crossing() is .None && s.shell_count() == 1 && s.euler() == 2
     }
 }
 

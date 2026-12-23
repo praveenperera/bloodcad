@@ -1,10 +1,10 @@
 namespace cad
 
 /// The radius of a fillet at a share of the way along each edge, from 0 to 1
-@derive(Copy) pub struct FilletStop { pub share: f64, pub radius: f64 }
+@derive(Copy, std.Show) pub struct FilletStop { pub share: f64, pub radius: f64 }
 
 /// The size of a chamfer on both sides of the edge
-@derive(Copy) pub enum ChamferSize {
+@derive(Copy, std.Show) pub enum ChamferSize {
     /// The same distance along both faces
     Even(f64)
     /// One distance along the reference face and another along the face on the other side
