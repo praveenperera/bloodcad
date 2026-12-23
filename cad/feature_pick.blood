@@ -6,23 +6,37 @@ const PICK: f64 = 0.01
 /// Places this close to each other are the same place, in mm
 const SAME_PLACE: f64 = 1e-6
 
-/// Chooses whole edges by a place on each of them, within 0.01 mm
+/// How far from a sharp edge the picked place may be, in mm. Where two curved faces cross, the facets of
+/// both move the edge
+const PICK_EDGE: f64 = 0.05
+
+/// Edges that turn by less than this are seams between the facets of one round face, as a sine of 8.5 degrees
+const SEAM: f64 = 0.148
+
+/// Chooses whole edges by a place on each of them, within 0.05 mm
 ///
-/// An edge reaches as far as it goes on smoothly between the same two kinds of face. Fails with
-/// `Missed` where there is none, and with `Unclear` at a corner of several edges
+/// An edge reaches as far as it goes on smoothly between the same two kinds of face. A bend of less than
+/// 20 degrees counts within 0.01 mm where no sharper edge is near. Fails with `Missed` where there is none,
+/// and with `Unclear` at a corner of several edges
 pub fn Solid.edges_at(s: Solid, places: [V3]) -> ChosenEdges fails { FeatureError } {
     let sides: Vec<u64> = []
     for at in places {
         let near: Vec<(u64, f64)> = []
         let nearest = PICK
+        let sharp = false
         for h in 0..s.corners.len() {
-            if h > s.pair[h] || s.bulge(h).abs() < FLAT_EDGE { continue }
+            if h > s.pair[h] || s.bulge(h).abs() < SEAM { continue }
+            let smooth = s.is_smooth(h)
             let gap = edge_gap2(at, at, s.corner(h), s.corner(after(h))).sqrt()
-            if gap >= PICK { continue }
+            if gap >= (if smooth { PICK } else { PICK_EDGE }) || sharp && smooth { continue }
+            if !sharp && !smooth {
+                sharp = true
+                near.clear()
+                nearest = PICK_EDGE
+            }
             near.push((h, gap))
             nearest = nearest.min(gap)
         }
-        // the seams between the facets of a round face end at its rim, so the sharpest edge counts
         let best: Option<u64> = .None
         for (h, gap) in near {
             if gap > nearest + SAME_PLACE { continue }
@@ -31,7 +45,7 @@ pub fn Solid.edges_at(s: Solid, places: [V3]) -> ChosenEdges fails { FeatureErro
         }
         let whole = s.whole_edges([best ?? fail .Missed])
         for (h, gap) in near {
-            if gap > nearest + SAME_PLACE || s.is_smooth(h) { continue }
+            if gap > nearest + SAME_PLACE { continue }
             if !whole.contains(h) && !whole.contains(s.pair[h]) { fail .Unclear }
         }
         for h in whole { sides.push(h) }

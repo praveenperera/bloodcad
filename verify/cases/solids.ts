@@ -64,6 +64,18 @@ export default {
   "fillet-every-edge": single(() => { const s = box(6, 5, 4, { centered: true }); return unwrap(fillet(s, 0.5)); }),
   "fillet-rim-of-a-hole": single(() => { const s = holed(); return unwrap(fillet(s, at(s, [1.5, 0, 1]), 0.4)); }),
   "fillet-inner-edge": single(() => { const s = step(); return unwrap(fillet(s, at(s, [3, 2, 2]), 0.8)); }),
+  "fillet-where-cylinders-cross": single(() => {
+    const s = unwrap(fuse(cylinder(13, 60, { centered: true, axis: [1, 0, 0] }), cylinder(9, 30)));
+    return unwrap(fillet(s, at(s, [9, 0, 13]), 4));
+  }),
+  "fillet-boss-beside-the-middle": single(() => {
+    const s = unwrap(fuse(cylinder(20, 40, { centered: true }), cylinder(6, 30, { at: [0, 10, 0], axis: [1, 0, 0] })));
+    return unwrap(fillet(s, at(s, [12, 16, 0]), 2));
+  }),
+  "fillet-of-a-drilled-bar": single(() => {
+    const s = unwrap(cut(cylinder(20, 40, { centered: true }), cylinder(6, 50, { centered: true, axis: [1, 0, 0] })));
+    return unwrap(fillet(s, at(s, [20, 0, 6]), 2));
+  }),
   "fillet-that-grows": single(() => { const s = slab(); return unwrap(variableFillet(s, edge(s)[0]!, [{ param: 0, radius: 0.4 }, { param: 1, radius: 1 }])); }),
   "chamfer-every-edge": single(() => { const s = box(6, 5, 4, { centered: true }); return unwrap(chamfer(s, 0.5)); }),
   "chamfer-rim-of-a-hole": single(() => { const s = holed(); return unwrap(chamfer(s, at(s, [1.5, 0, 1]), 0.4)); }),
