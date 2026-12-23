@@ -124,6 +124,8 @@ test "only warnings that an end adds are told" {
     assert new_warnings(said) == "  WARN wall=1: 2 warnings\n     WARN body-width lid: 0.4 mm"
 }
 
+fn Workspace.names(w: Workspace) -> Vec<str> { [m.name.clone() for m in w.members] }
+
 test "the list of packages changes only where it has to" {
     let text = "// mine\nWorkspace {\n    members: [\n        \"clip\", // the first\n        \"bloodcad/kit\",\n    ]\n}\n"
     let w = Workspace.parse(text)?

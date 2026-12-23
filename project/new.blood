@@ -32,7 +32,7 @@ fn new(name: str, skill: bool) -> u8 needs { Machine, std.sys.Env, std.sys.Signa
         }
     }
     let design = Design.find(name)?
-    let status = if first { start(design) } else { check(design, [])? }
+    let status = if first { start(design) } else { first_check(design) }
     if status != 0 {
         say("$name/ is there, but its check did not pass. After you put right what it says: ./bloodcad.sh check $name")
         return status
@@ -43,6 +43,14 @@ fn new(name: str, skill: bool) -> u8 needs { Machine, std.sys.Env, std.sys.Signa
     0
 }
 
+/// Checks a new design and gives the exit status. A failure is told here, since the design stays all the same
+fn first_check(design: Design) -> u8 needs { Machine } {
+    try { check(design, [])? } catch {
+        std.sys.IoError { kind, path } => { say(trouble(std.sys.IoError { kind, path })); 1 }
+        stop => { stop.explain(); stop.status() }
+    }
+}
+
 /// Checks the first design, and builds the programs that every design needs beside it, so that later only the design is left
 /// to build. Gives the exit status
 fn start(design: Design) -> u8 needs { Machine, std.tasks.Tasks } {
@@ -51,10 +59,7 @@ fn start(design: Design) -> u8 needs { Machine, std.tasks.Tasks } {
         let checker = fork { build_checker() }
         let view = fork { build_tool("view") }
         let measure = fork { build_tool("measure") }
-        let status = try { check(design, [])? } catch {
-            std.sys.IoError { kind, path } => { say(trouble(std.sys.IoError { kind, path })); 1 }
-            stop => { stop.explain(); stop.status() }
-        }
+        let status = first_check(design)
         (status, [("checker", checker.join_ok()), ("view", view.join_ok()), ("measure", measure.join_ok())])
     }
     if status != 0 { return status }

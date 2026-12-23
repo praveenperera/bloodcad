@@ -81,6 +81,13 @@ cp "$work/ignored" .gitignore
 sed -i 's/|| exit 1$/|| exec kill -INT $PPID/' "$work/offline/blood"
 stops "interrupted" env PATH="$work/offline:$PATH" ./bloodcad.sh new other
 [ ! -e other ] && cmp workspace.blood "$work/workspace.blood" && cmp package.lock "$work/package.lock" || fail "a start that was interrupted left something"
+# a design whose first check fails stays, and the command says so
+mkdir "$work/broken"
+printf '#!/bin/sh\n[ "$1" != build ] || exit 1\nexec "%s" "$@"\n' "$(command -v blood)" > "$work/broken/blood"
+chmod +x "$work/broken/blood"
+stops "other/ is there, but its check did not pass" env PATH="$work/broken:$PATH" ./bloodcad.sh new other
+rm -r other
+cp "$work/workspace.blood" "$work/package.lock" .
 echo '/lost/' >> .gitignore
 git init -q
 stops "git ignores lost/" ./bloodcad.sh new lost
@@ -212,6 +219,16 @@ grep -v files package.lock > "$work/lock" || true
 sed '/^    LockedDep {$/,/^    }$/d' "$work/lock" > package.lock
 passes ./bloodcad.sh calibrate rod=4.98
 stops "./bloodcad.sh update $one" ./bloodcad.sh check clip
+# a move that cannot write the pin puts the packages back too. Root may write any file
+chmod a-w bloodcad.pin
+if [ ! -w bloodcad.pin ]; then
+  mkdir "$work/earlier-packages"
+  cp workspace.blood package.lock "$work/earlier-packages"
+  stops "BloodCAD stays at $one" ./bloodcad.sh update "$two"
+  cmp workspace.blood "$work/earlier-packages/workspace.blood" && cmp package.lock "$work/earlier-packages/package.lock" || fail "mixed the packages of two commits"
+  [ "$(cat bloodcad.pin) $(git -C bloodcad rev-parse HEAD)" = "$one $one" ] || fail "moved without its pin"
+fi
+chmod u+w bloodcad.pin
 passes ./bloodcad.sh update "$one"
 tells "has the packages of BloodCAD $one now"
 passes ./bloodcad.sh check clip
