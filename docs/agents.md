@@ -321,6 +321,7 @@ A refused step or a failed check writes no file. Do not work around it by droppi
 | `this call needs kit.Builder` | Name your layer beside `std.tasks.PoolTasks`: `provide { std.tasks.PoolTasks, Build }` |
 | `returned error unknown (tag N)` in a test | A `?` in the test failed. [models.md](models.md#test) says how to see with what |
 | `no method .push on [cad.Solid; 1]` | The list has a fixed length. Give it a type: `let parts: Vec<cad.Solid> = [first]` |
+| ``expected `cad.Loop.polygon<T0>`, found `[cad.V2]` `` | A list made with `for` cannot stand inside a call. Name it first: `let points: Vec<cad.V2> = [cad.v2(x, y) for (x, y) in corners]`, then `polygon(points)` |
 | `rejected type_mismatch: build` | `build` takes `chosen: kit.Chosen, printer: kit.Printer`, and after its `fails` stand only errors that `blood show kit.Builder` lists |
 | `untyped_literal: the float literal has no type` | A bare number needs its type: `let width = 0.0f64`. In a list, the first one is enough: `[(-0.5f64, 1.0f64), (0.5, 2.0)]`, `[0.0f64, 10.0]` |
 | `a place this arm binds is used as a value but never raised` | `catch { e => ... }` works only when the step fails with one type of error. See `soft_box` above |

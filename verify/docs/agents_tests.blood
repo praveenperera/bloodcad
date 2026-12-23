@@ -35,3 +35,8 @@ test "a wedge from the side, a hanger with a keyhole and an open box" {
     // from 2 to 20 mm high, a plate of 30 x 50 with a round hole of 9 mm and a slot, and a rounded box without its inside
     assert is_near(wedge()?, 29700.0) && is_near(hanger()?, 4164.0) && is_near(soft_box()?, 11987.6)
 }
+test "an outline is made from a list of corners" {
+    let corners = [(1.0f64, 0.0f64), (2.0, 0.0), (2.0, 3.0)]
+    let points: Vec<cad.V2> = [cad.v2(x, y) for (x, y) in corners]
+    assert (cad.Loop.polygon(points)?.area() - 1.5).abs() < 1e-9
+}

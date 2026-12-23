@@ -181,6 +181,12 @@ A pair of round parts with a small gap all around takes longest: a pin that turn
 by 90 degrees in its hole needs about 2 seconds in a debug build. `check_clearance`
 is faster than `check`, because it skips everything beyond the gap you ask for.
 
+A screw takes much longer, since its parts stay close everywhere. One turn of the lid in
+[features.md](features.md#sweeps), with 0.2 mm to spare, needed 7 seconds of processor time in a
+release build. A debug build was not done after 50. So test a motion with
+`blood test mybox --release --timeout 300`. For several turns, check each in a `Motion` of its own, and give
+`check_clearance` a coarser `accuracy`, such as 0.05, when the gap is much wider.
+
 ## What is missing
 
 Inertia and robot description files.

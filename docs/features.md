@@ -75,6 +75,23 @@ an opening can fail with `Tangled`. Another thickness or radius helps.
   tolerance
 - `threaded_rod` and `thread_cutter` make a screw and the tool that cuts its nut.
   `clearance` is the gap between them on each side, measured along the radius
+- `thread_ridge` is the tooth alone, for a thread whose shape is given. Join it to a neck, or to the
+  inside of a lid with `inward`. It reaches `half_width` below 0 and above its height, so leave room for that:
+
+```blood
+/// The neck of a jar with a thread outside, and its lid with one inside, screwed on
+fn neck_and_lid() -> (cad.Solid, cad.Solid) fails { cad.ShapeError, cad.FeatureError } {
+    // two turns that rise by 4 mm each. The tooth is 1.5 mm high, 3 mm wide at its foot and 0.8 mm at its crest
+    let tooth = cad.RidgeOptions { depth: .Some(1.5), half_width: .Some(1.5), crest: 0.4 }
+    let neck = cad.cut(cad.cylinder(15.0, 20.0)?, cad.cylinder(13.0, 22.0, .{ at: cad.v3(0.0, 0.0, -1.0) })?)?
+    let outer = cad.thread_ridge(15.0, 4.0, 8.0, tooth)?.moved(cad.Affine.shift(cad.v3(0.0, 0.0, 8.0)))?
+
+    let lid = cad.cut(cad.cylinder(19.0, 16.5, .{ at: cad.v3(0.0, 0.0, 6.0) })?, cad.cylinder(17.0, 15.5, .{ at: cad.v3(0.0, 0.0, 5.0) })?)?
+    // the tooth of the lid points inward, and half a rise higher it lies between the turns of the neck
+    let inner = cad.thread_ridge(17.0, 4.0, 8.0, .{ inward: true, ..tooth })?.moved(cad.Affine.shift(cad.v3(0.0, 0.0, 10.0)))?
+    (cad.union(neck, outer)?, cad.union(lid, inner)?)
+}
+```
 
 ## Other features
 

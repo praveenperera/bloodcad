@@ -215,6 +215,7 @@ These usually print without supports. They are common rules for PLA and a 0.4 mm
 | The top of a round hole that lies on its side, up to about 8 mm wide | None. It sags a little, so give a screw 0.2 mm more room |
 | A wider round hole on its side | Yes, or turn the part, or give the hole a roof at 45 degrees, as `teardrop` below does. Up to about 20 mm it also prints without either when it may be rough and a little too low at the top |
 | A rounded edge that starts level on the bed, up to a radius of about 5 mm | None. Each layer reaches out by less than 1 mm over the one below. The lowest millimeter gets rough. For a clean edge, bevel it at 45 degrees |
+| The underside of a thread, up to about 60 degrees from upright and 1.5 mm wide | None. Each layer rests on most of the last. The underside gets rough. No print has shown this yet |
 | A ledge up to 1 mm wide | None |
 | A flat roof held at both ends or all around, up to about 20 mm across, such as the end of a blind hole | None, it is a bridge. Its underside is rough |
 | A flat roof held at one side, or a wide one in the middle of nowhere | Yes, or turn the part, or bevel it at 45 degrees |
