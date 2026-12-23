@@ -7,10 +7,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { after, describe, test } from "node:test";
+import { box, exportSTEPConfigured, exportSTL, unwrap } from "brepjs/quick";
 import type { Area } from "./areas.ts";
 import { compareAll, loadCases, refuses, type Cases } from "./harness.ts";
 import { checkLedger, countTable, docs, readWorld, withTable } from "./ledger.ts";
 import { linesOf, missing } from "./docs.ts";
+import { compareStep } from "./step.ts";
 import { callOf, inlineCode, mentioned, says, typeOf } from "./quick.ts";
 import { difference, distance, count } from "./measure.ts";
 import { readStl, type Triangle, type Vec } from "./mesh.ts";
@@ -564,5 +566,16 @@ describe("the check of G-code", () => {
   test("still finds a plate that starts one layer too late", () => {
     const read = print(tops.map((top) => ({ top, squares: [wall(top >= 1 ? 5 : 2)] })));
     assert.deepEqual(leftOut([table], read), ["part is left out by filament 1 in 1 of 5 layers, first at z = 0.8"]);
+  });
+});
+
+describe("the check of STEP files", () => {
+  test("finds a tiny solid that should not be there", async () => {
+    const plate = box(10, 10, 10), stl = Buffer.from(await unwrap(exportSTL(plate, { binary: true })).arrayBuffer());
+    const problems = async (...shapes: ReturnType<typeof box>[]) =>
+      (await compareStep(Buffer.from(unwrap(exportSTEPConfigured(shapes.map((shape) => ({ shape }))))), [stl])).problems;
+    assert.deepEqual(await problems(plate), []);
+    // it changes volume and area by less than an STL file rounds
+    assert.deepEqual(await problems(plate, box(0.001, 0.001, 0.001, { at: [5, 5, 5] })), ["it has 2 solids, expected 1"]);
   });
 });

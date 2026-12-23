@@ -21,6 +21,8 @@ export async function compareStep(step: Buffer, stls: Buffer[]): Promise<{ probl
   // an STL file rounds its places to 24 bits, so that much is no fault of the other file
   const far = Math.max(...mesh.box.map(Math.abs)), grain = far / 2 ** 23 + 2e-6;
   if (!got.valid) problems.push("Open CASCADE finds it invalid");
+  // a tiny hollow that became a solid of its own changes no other number enough
+  if (got.solids.length !== mesh.bodies) problems.push(`it has ${got.solids.length} solids, expected ${mesh.bodies}`);
   if (!(Math.abs(got.volume - mesh.volume) <= grain * mesh.area)) problems.push(`its volume is ${got.volume}, expected ${mesh.volume}`);
   if (!(Math.abs(got.area - mesh.area) <= 1e-6 * mesh.area + 1e-6)) problems.push(`its area is ${got.area}, expected ${mesh.area}`);
   // the box of Open CASCADE has a margin of its tolerance on every side
