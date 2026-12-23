@@ -197,7 +197,7 @@ fn Pane.draw(pane: Pane, s: Scene) -> Drawn {
     let slack = s.extent.rounding(pane.camera.toward)
     let solid = Layer.new(width, height)
     let glass = Layer.new(if s.has_glass() { width } else { 0 }, if s.has_glass() { height } else { 0 })
-    let ink = Ink { width, height, level: Vec.filled(width * height, NO_INK) }
+    let ink = Ink.new(width, height)
     let seen = [[pane.sample(q) for q in p.mesh.points] for p in s.parts]
     let colors: Vec<Color> = []
     for i in 0..s.parts.len() {
@@ -228,6 +228,7 @@ fn Pane.draw(pane: Pane, s: Scene) -> Drawn {
     // an edge is a line without width, so the surface beside it may stand in front by its slope
     let beside = 2.0 * slack + 1.0 / (pane.scale * FINE.to_f64())
     for i in 0..s.parts.len() { pane.outline(s.parts[i], seen[i], blade, solid, glass, mut ink, beside) }
+    ink.clear_crowds(solid, glass)
     pane.finish(s, solid, glass, ink, colors)
 }
 
