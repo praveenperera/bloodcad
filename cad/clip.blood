@@ -132,11 +132,13 @@ fn Clipper.visible(c: Clipper, head: u64, m: V2) -> Option<u64> {
     let winner = first
     let slope = std.f64.INFINITY
     let up = target.y >= m.y
+    // where the look right ends in a corner, corners behind it lie on the same line and are hidden
+    let farthest = hit.max(target.x)
     i = head
     loop {
         let p = c.nodes[i].at
         let same = p.x == target.x && p.y == target.y
-        if !same && p.x > m.x {
+        if !same && p.x > m.x && p.x <= farthest {
             let inside = if up {
                 left_of(m, crossing, p) >= -FLAT && left_of(crossing, target, p) >= -FLAT && left_of(target, m, p) >= -FLAT
             } else {
