@@ -57,7 +57,7 @@ fn curve_parts() -> Found fails { Refused } {
 fn curve_on_plane() -> Found fails { Refused } {
     let plane = need(try cad.Plane.new(cad.v3(1.0, 2.0, 3.0), cad.Y_AXIS, cad.X_AXIS))?
     let p = need(try cad.Path.from_curves([flat_leaf()?]))?
-    flat_curve_values(Found.new(), "bezier", need(try p.on(plane))?)?
+    flat_curve_values(Found.new(), "bezier", need(try p.on(plane))?)
 }
 
 fn flat_boxes() -> Found fails { Refused } {

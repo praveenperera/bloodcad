@@ -163,7 +163,7 @@ fn flat_wire_values(move f: Found, name: str, w: cad.Wire) -> Found fails { Refu
         .value("$name-end", spot(w.last_place())).value("$name-middle", spot(middle)).value("$name-way", spot(way))
 }
 /// The same for one curve, with its middle where brepjs has it: at half of the parameter instead of half of the length
-fn flat_curve_values(move f: Found, name: str, w: cad.Wire) -> Found fails { Refused } {
+fn flat_curve_values(move f: Found, name: str, w: cad.Wire) -> Found {
     let c = w.curves()[0]
     (move f).value("$name-length", .Length(w.length())).value("$name-start", spot(w.first_place()))
         .value("$name-end", spot(w.last_place())).value("$name-middle", spot(c.at(0.5))).value("$name-way", spot(c.tangent(0.5).vector()))
@@ -179,8 +179,8 @@ fn flat_wires() -> Found fails { Refused } {
     f = flat_wire_values(move f, "line", need(try cad.Wire.line(cad.v3(1.0, 0.0, 2.0), cad.v3(4.0, 5.0, 6.0)))?)?
     f = flat_wire_values(move f, "arc", need(try cad.Wire.arc_through(cad.v3(1.0, 0.0, 0.0), cad.v3(0.0, 2.0, 1.0), cad.v3(-1.0, 0.0, 3.0)))?)?
     f = flat_wire_values(move f, "tangent", need(try cad.Wire.tangent_arc(cad.v3(1.0, 0.0, 0.0), cad.Z_AXIS, cad.v3(3.0, 1.0, 2.0)))?)?
-    f = flat_curve_values(move f, "bezier", need(try cad.Wire.bezier([cad.ORIGIN, cad.v3(1.0, 2.0, 0.0), cad.v3(3.0, 2.0, 4.0), cad.v3(5.0, 0.0, 1.0)]))?)?
+    f = flat_curve_values(move f, "bezier", need(try cad.Wire.bezier([cad.ORIGIN, cad.v3(1.0, 2.0, 0.0), cad.v3(3.0, 2.0, 4.0), cad.v3(5.0, 0.0, 1.0)]))?)
     let c = need(try cad.Wire.circle(2.0, .{ at: cad.v3(1.0, 1.0, 1.0), axis: cad.Y_AXIS }))?
     let e = need(try cad.Wire.ellipse_arc(4.0, 2.0, 30.0, 120.0, .{ at: cad.v3(1.0, 0.0, 0.0), axis: cad.Y_AXIS, x: .Some(cad.X_AXIS) }))?
-    (flat_curve_values(move f, "ellipse", e)?).value("circle-length", .Length(c.length()))
+    flat_curve_values(move f, "ellipse", e).value("circle-length", .Length(c.length()))
 }

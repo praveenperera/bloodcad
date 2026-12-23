@@ -25,7 +25,8 @@ A change to a core file is small, only adds, and gets its own commit.
 `files/` reads 3MF and SVG files. It is a package of its own because it needs the
 packages `xml` and `zip`, and `cad` builds without downloads. The parts that all
 readers share are in `cad/import*`: the error, the limits, the split of a mesh
-into bodies and the sorting of outlines into profiles.
+into bodies and the pen for outlines. `Drawing.from_loops` sorts the outlines into
+profiles.
 
 `check/` reads STL files and shares no code with `cad`, so a mistake in one does
 not hide in the other. `stress/` tries the Booleans and drawings on random hard

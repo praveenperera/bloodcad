@@ -341,7 +341,7 @@ fn dxf_bulges(place: Affine2, points: [(V2, f64)], closed: bool, line: u64) -> C
             pen.line_to(to)?
             continue
         }
-        let center = middle_of(from, to).plus(d.left().times((1.0 - b * b) / (4.0 * b)))
+        let center = from.plus(to).times(0.5).plus(d.left().times((1.0 - b * b) / (4.0 * b)))
         let u = from.minus(center)
         pen.arc_to(to, center, u, u.left(), 0.0, 4.0 * std.f64.atan(b))?
     }
@@ -440,7 +440,7 @@ fn DxfSpline.follow(s: DxfSpline, mut pen: ChainPen, k: u64, from: f64, to: f64,
     let (a, da, _) = s.at(k, from)
     let (b, db, _) = s.at(k, to)
     let h = (to - from) / 3.0
-    let c = [a, a.plus(da.times(h)), b.minus(db.times(h)), b]
+    let c = Curve.Bezier { from: a, a: a.plus(da.times(h)), b: b.minus(db.times(h)), to: b }
     let off: f64 = 0.0
     // times the weight, the distance is a polynomial, at most three degrees above the spline. Between as
     // many places as it has coefficients, spread like this, it grows to less than three times its size
@@ -449,12 +449,12 @@ fn DxfSpline.follow(s: DxfSpline, mut pen: ChainPen, k: u64, from: f64, to: f64,
     for i in 0..count {
         let t = 0.5 - 0.5 * std.f64.cos((i.to_f64() + 0.5) * std.f64.PI / count.to_f64())
         let (p, _, w) = s.at(k, from + (to - from) * t)
-        off = off.max(3.0 * w * spline_at(c, t).minus(p).len())
+        off = off.max(3.0 * w * c.raw(t).minus(p).len())
     }
     off = off / s.least_weight(k, from, to)
     if !std.f64.is_finite(off) { fail .Shape(.OutOfReach) }
     if off <= chord {
-        pen.cubic_to(c[1], c[2], c[3])?
+        pen.cubic_to(a.plus(da.times(h)), b.minus(db.times(h)), b)?
         return
     }
     if depth == 16 { fail .Shape(.TooFine) }
@@ -504,7 +504,7 @@ fn dxf_join(pieces: [DxfPiece], mut out: Vec<(u64, DxfOutline)>) {
                 used[h / 2] = true
                 let path = pieces[h / 2].path.curves.clone()
                 if h % 2 == 1 { path = [path[path.len() - 1 - i].reversed() for i in 0..path.len()] }
-                if curves.len() > 0 { path[0] = path[0].starting_at(curves[curves.len() - 1].to_point()) }
+                if curves.len() > 0 { path[0] = path[0].pinned(curves[curves.len() - 1].to_point(), path[0].to_point()) }
                 for c in path { curves.push(c) }
                 let .Some(next) = mate[h ^ 1] else { break }
                 if used[next / 2] { break }
@@ -513,7 +513,7 @@ fn dxf_join(pieces: [DxfPiece], mut out: Vec<(u64, DxfOutline)>) {
             let start = curves[0].from_point()
             let end = curves.len() - 1
             let chain: Chain = if curves.len() > 1 && mate[h ^ 1] == .Some(first) {
-                curves[end] = curves[end].ending_at(start)
+                curves[end] = curves[end].pinned(curves[end].from_point(), start)
                 .Closed(Loop { curves })
             } else { .Open(Path { first: start, last: curves[end].to_point(), curves }) }
             out.push((order, DxfOutline { layer: pieces[first / 2].layer.clone(), height: pieces[first / 2].height, chain: move chain }))

@@ -8,23 +8,6 @@ pub fn Profile.drawing(p: Profile) -> Drawing { Drawing { profiles: [p.clone()] 
 /// A drawing of a single outline without holes
 pub fn Loop.drawing(l: Loop) -> Drawing fails { ShapeError } { Profile.new(l)?.drawing() }
 
-/// Sorts loose loops into outlines and holes
-///
-/// A loop inside an outline is a hole, a loop inside that hole is a new outline, and so on. The order
-/// and direction of the loops do not matter, and they may not cross or touch
-pub fn Drawing.from_loops(loops: [Loop]) -> Drawing fails { DrawingError } {
-    if loops.len() == 0 { fail .Nothing }
-    let turned: Vec<Loop> = []
-    for i in 0..loops.len() {
-        let depth: u64 = 0
-        let p = loops[i].curves[0].at(0.5)
-        for k in 0..loops.len() { if k != i && loops[k].winds_around(p)? % 2 != 0 { depth += 1 } }
-        let hole = depth % 2 == 1
-        turned.push(if (loops[i].area() < 0.0) == hole { loops[i].clone() } else { loops[i].reversed() })
-    }
-    Drawing.checked(gather_profiles(turned)?)?
-}
-
 /// Everything that at least one loop goes around, for outlines that overlap or cross themselves
 ///
 /// The winding number decides, so a loop inside another one is a hole if it runs the other way. Fonts

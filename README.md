@@ -163,8 +163,8 @@ To read 3MF or SVG files, add `bloodcad/files` in the same way and run
 - Spur, helical, herringbone, ring and planetary gears with backlash
 - STL files, checked the way a slicer reads them before they are written, and OBJ files
 - Reading STL, OBJ and 3MF files as solids, with units, names, colors and places
-- Reading outlines from DXF and SVG files, to extrude or cut. Splines become arcs
-  within 0.001 mm. Damaged files are refused with the line where they go wrong
+- Reading outlines from DXF and SVG files, to extrude or cut. Curves stay curves.
+  Damaged files are refused with the line where they go wrong
 
 ## Checks
 

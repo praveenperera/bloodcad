@@ -42,6 +42,8 @@ fn frame() -> cad.Solid fails { cad.ShapeError, cad.DrawingError } {
   `polysides` and `polygon` are ready shapes around the origin
 - `Path.along` follows a function, and `Loop.through` runs smoothly through
   points
+- `Drawing.from_loops` sorts loose loops into outlines and holes, and
+  `Drawing.filled` takes loops that overlap, such as letters
 
 ## Change
 
