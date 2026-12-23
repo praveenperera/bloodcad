@@ -72,3 +72,13 @@ test "a flat face between low bevels takes a drawing and has edges" {
     let into = tube.engraved([detail_block(4.0, 4.0)?], tube.skin_at(v3(10.0, 0.0, 10.0), Z_AXIS)?, 0.5)?
     assert near(tube.volume() - into.volume(), 16.0 * 0.5 * 10.25 / 10.0, 0.05)
 }
+
+test "the rounding of a file follows its digits and the place of the part" {
+    let far = [p.plus(v3(500.0, 500.0, 0.0)) for p in cylinder(3.0, 10.0)?.points()]
+    // all digits: a 10 mm part anywhere, and 32-bit numbers: the distance from the origin counts
+    let single = [v3(p.x.to_f32().to_f64(), p.y.to_f32().to_f64(), p.z.to_f32().to_f64()) for p in far]
+    let text = [v3((p.x * 1e3).round() / 1e3, (p.y * 1e3).round() / 1e3, (p.z * 1e3).round() / 1e3) for p in far]
+    assert near(rounding_of(far), 1.04e-6, 1e-9)
+    assert rounding_of(single) >= 5.2e-5 && rounding_of(single) <= 1.2e-4
+    assert rounding_of(text) >= 5e-4 && rounding_of(text) <= 1.1e-3
+}

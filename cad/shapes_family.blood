@@ -159,6 +159,13 @@ fn ShapeNet.claims_beside(net: ShapeNet, claims: [ShapeClaim]) -> Vec<Vec<u64>> 
     out
 }
 
+/// Whether nine out of ten patches belong to a surface
+fn ShapeGrowth.holds_most(g: ShapeGrowth, patches: [u64]) -> bool {
+    let own: Set<u64> = Set.new()
+    for i in g.members { own.insert(i) }
+    10 * [i for i in patches if own.contains(i)].len() >= 9 * patches.len()
+}
+
 /// One claim for two, if one surface fits both
 fn ShapeNet.joined(net: ShapeNet, points: [V3], a: ShapeClaim, b: ShapeClaim) -> Option<ShapeClaim> {
     // a surface that covers a part of a circle is a little off on the other side
@@ -173,7 +180,8 @@ fn ShapeNet.joined(net: ShapeNet, points: [V3], a: ShapeClaim, b: ShapeClaim) ->
     }
     let sag = a.growth.sag.max(b.growth.sag)
     let growth = net.kept_on(points, surface, members, sag, sag)?
-    if 10 * growth.members.len() < 9 * members.len() { return .None }
+    // a small one must not get lost beside a large one
+    if !growth.holds_most(a.growth.members) || !growth.holds_most(b.growth.members) { return .None }
     let proof = net.proof(points, growth)?
     .Some(ShapeClaim { growth, proof })
 }
