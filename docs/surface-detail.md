@@ -312,6 +312,7 @@ let narrow = lamp.least_cell()   // 0.36 mm wide, and largest_cell() is 0.4 mm w
 
 - `whole_skin` covers all of the surface, and `skin_at(along, up)` takes a place by its shares of the
   way, from 0 to 1, as `spot` does. The right of the map runs along the rows, seen from outside.
+  Where the surface ends in a curved edge, make the texture 0.03 mm smaller than `size`.
 - `size` has the lengths of the row and of the column through the place. On those two lines the map is
   true to its size. Elsewhere it gets longer or shorter both ways, since no sheet fits such a surface.
   `Texture.scale` has the factors of the least and the largest cell, and how far a cell leans out of

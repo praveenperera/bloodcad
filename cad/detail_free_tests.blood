@@ -238,3 +238,24 @@ test "a texture does not go over a sharp edge of a free surface" {
     assert why == "Creased" && place is .Some(p) && near(p.x.abs(), p.y.abs(), 0.9)
     assert free_error(part, square.skin_at(0.125, 0.5)?, .{ span: .Width(12.0), height: 12.0, relief: 0.5, cell: 0.8 })?.0 == "fine"
 }
+
+test "a texture covers a surface whose rows and columns are uneven" {
+    let sheet = FreeSurface.along(6, 6) { u, v => v3(20.0 * (u + u * u), 40.0 * (v + u * v * v), 0.0) }?
+    let part = sheet.with_thickness(3.0, .Back)?
+    let on = sheet.whole_skin()?
+    // the place is the middle of the row and of the column through it
+    assert near(on.place.x, 0.5 * on.size().x, 1e-6) && near(on.place.y, 0.5 * on.size().y, 1e-6)
+    let half = texture_map(2, 2) { _, _ => 0.5 }?
+    let t = part.raised_free_texture(half, on, .{ span: .Width(on.size().x - 0.03), height: on.size().y - 0.03, relief: 0.6, cell: 1.0 })?
+    assert sound(t.solid) && near(t.solid.volume() - part.volume(), 800.0 * 19.0 / 6.0 * (0.3 + 0.5 * t.margin), 2.0)
+    let deep = part.engraved_free_texture(half, on, .{ span: .Width(on.size().x), height: on.size().y, relief: 0.6, cell: 1.0, low: .Open, high: .Open })?
+    assert sound(deep.solid) && near(part.volume() - deep.solid.volume(), 800.0 * 19.0 / 6.0 * (0.3 + 0.5 * deep.margin), 2.0)
+}
+
+test "large triangles of a flat map keep to a curved edge" {
+    let sheet = FreeSurface.along(6, 6) { u, v => v3(40.0 * u, 40.0 * v + 4.0 * u * (1.0 - u), 0.0) }?
+    let on = sheet.whole_skin()?
+    let part = sheet.with_thickness(3.0, .Back)?
+    let t = part.raised_free_texture(texture_map(2, 2) { _, _ => 0.5 }?, on, .{ span: .Width(on.size().x - 0.03), height: 39.97, relief: 0.6, cell: 1.0 })?
+    assert sound(t.solid) && near(t.solid.volume() - part.volume(), 40.0 * 40.0 * (0.3 + 0.5 * t.margin), 1.5)
+}

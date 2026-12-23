@@ -87,13 +87,22 @@ pub fn FreeSurface.skin_at(s: FreeSurface, along: f64, up: f64, height: f64 = 0.
 }
 
 /// A place for a texture in the middle between all edges, with `height` as in `skin_at`. A texture of `FreeSkin.size`
-/// then covers the whole surface
+/// then covers the whole surface. Leave 0.03 mm where the surface ends in a curved edge, as the facets of the part cut it
+/// a little short
 pub fn FreeSurface.whole_skin(s: FreeSurface, height: f64 = 0.0) -> FreeSkin fails { FreeformError } {
-    let rough = s.skin_at(0.5, 0.5, height)?
-    let up = rough.column.share_at(0.5 * rough.column.length())
-    let row = FreeWay.new(s.net, up, height)
-    s.skin_at(row.share_at(0.5 * row.length()), up, height)?
+    // the middle of a column depends on where it crosses the row, and the other way around. One place is the middle of both, as
+    // the middle of the column lies above the lowest row and below the highest
+    let (low, high): (f64, f64) = (0.0, 1.0)
+    let along: f64 = 0.5
+    for _ in 0u64..36 {
+        let up = 0.5 * (low + high)
+        along = FreeWay.new(s.net, up, height).middle()
+        if FreeWay.new(s.net.swapped(), along, -height).middle() > up { low = up } else { high = up }
+    }
+    s.skin_at(along, 0.5 * (low + high), height)?
 }
+
+fn FreeWay.middle(w: FreeWay) -> f64 { w.share_at(0.5 * w.length()) }
 
 /// The lengths of the row and of the column through the place, from end to end or once around, in mm
 pub fn FreeSkin.size(k: FreeSkin) -> V2 { v2(k.row.length(), k.column.length()) }

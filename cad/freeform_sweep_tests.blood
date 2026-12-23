@@ -88,3 +88,22 @@ test "a sweep around a sharp corner has no smooth skin" {
     let path = Wire.lines([v3(0.0, 0.0, 0.0), v3(0.0, 0.0, 20.0), v3(20.0, 0.0, 20.0)])?
     assert free_sweep_error([Loop.circle(3.0)?], path, .{})? is .Some(.BadPath)
 }
+
+test "the skin of a sweep has every size and turn that was asked for" {
+    let path = Wire.line(ORIGIN, v3(0.0, 0.0, 100.0))?
+    // a collar of 4 mm, which lies between all even places
+    let collar = SweepLaw.through([0.0, 0.04, 0.06, 0.08, 1.0], [1.0, 1.0, 1.5, 1.0, 1.0])
+    let sizes = [SizeStop { at: k.at, x: k.value, y: k.value } for k in collar.knots]
+    let part = FreeSurface.sweep(Loop.circle(5.0)?, path, .{ size: .Stops(sizes) })?.filled()?
+    for i in 0u64..=100 {
+        let z = i.to_f64() / 10.0
+        let radius = 5.0 * collar.at(z / 100.0)
+        assert z == 0.0 || part.winding_at(v3(radius - 0.02, 0.0, z)) > 0.5 && part.winding_at(v3(radius + 0.02, 0.0, z)) < 0.5
+    }
+    // eight whole turns
+    let screw = FreeSurface.sweep(Loop.ellipse(8.0, 3.0)?, path, .{ twist: .Total(2880.0) })?
+    for i in 0u64..=64 {
+        let (s, c) = sin_cos_degrees(45.0 * i.to_f64())
+        assert screw.spot(0.0, i.to_f64() / 64.0)?.at.minus(v3(8.0 * c, 8.0 * s, 100.0 * i.to_f64() / 64.0)).len() < 0.01
+    }
+}

@@ -157,7 +157,8 @@ fn NetSheet.squares(n: NetSheet, most: u64) -> Vec<(NetSpot, u64)> {
 /// Whether the cells below a triangle lie too far from it. Its long side and its corner are those of `h`
 ///
 /// A place may slide along the triangle as long as its height is right, counted along the line to the same corner of
-/// `other`, the sheet on the far side of the tool. Between the corners and the middles of the cells everything is straight, so no other places can lie farther away
+/// `other`, the sheet on the far side of the tool. On an open edge of the net it may not slide, or the edge would move.
+/// Between the corners and the middles of the cells everything is straight, so no other places can lie farther away
 fn NetSheet.strays(n: NetSheet, other: NetSheet, h: NetHalf, limits: NetLimits) -> bool {
     let (from, first, second) = (n.points[n.index(h.c)], n.points[n.index(h.a)], n.points[n.index(h.b)])
     let (u, v) = (first.minus(from), second.minus(from))
@@ -172,6 +173,7 @@ fn NetSheet.strays(n: NetSheet, other: NetSheet, h: NetHalf, limits: NetLimits) 
     let (low_j, high_j) = (cj + 2 * std.num.min(0, std.num.min(aj, bj)), cj + 2 * std.num.max(0, std.num.max(aj, bj)))
     let chord = limits.chord.max(JOIN)
     let slide = limits.slide.max(chord)
+    let (last_x, last_y) = (2 * n.across.to_i64(), 2 * n.up.to_i64())
     let y = low_j
     while y <= high_j {
         let x = low_i + (y - low_j) % 2
@@ -182,7 +184,8 @@ fn NetSheet.strays(n: NetSheet, other: NetSheet, h: NetHalf, limits: NetLimits) 
                 let here = n.place(x.to_u64(), y.to_u64())
                 let off = here.minus(from).minus(u.times(p.to_f64() / whole.to_f64())).minus(v.times(q.to_f64() / whole.to_f64()))
                 let far = off.dot(off)
-                if far > slide * slide { return true }
+                let on_edge = (!n.closes && (x == 0 || x == last_x)) || (!n.closes_up && ((y == 0 && !n.tips.0) || (y == last_y && !n.tips.1)))
+                if far > slide * slide || (on_edge && far > chord * chord) { return true }
                 if far > chord * chord && (!(size > 0.0) || off.dot(normal).abs() > chord * size) { return true }
             }
             x += 2
