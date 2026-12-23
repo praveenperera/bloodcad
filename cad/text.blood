@@ -337,5 +337,5 @@ pub fn TextOutline.extrude(t: TextOutline, height: f64) -> Solid fails { ShapeEr
         for h in part.pair { pair.push(first_side + h) }
         if corners.len() / 3 > MOST_TRIANGLES { fail .TooFine }
     }
-    Solid { points, corners, pair }
+    Solid.from_sides(points, corners, pair)
 }
