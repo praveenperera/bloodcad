@@ -114,7 +114,7 @@ layer BuildClashing: Builder {
     }
 }
 
-test "check --ends tries sizes together and names the fewest that go wrong" {
+test "check --ends tries sizes together and names only those that it takes" {
     provide { std.sys.MemFs, std.sys.Stdio.Capture, std.tasks.PoolTasks, BuildClashing } {
         assert run<Clashing>(["check", "--ends"])? == 1
         let told = std.sys.Stdio.CaptureControl.stdout_text()?
@@ -135,5 +135,49 @@ test "check --ends tries sizes together and names the fewest that go wrong" {
         std.sys.Stdio.CaptureControl.clear_stdout()
         assert run<Clashing>(["check", "--ends", "--builds", "0"])? == 0
         assert std.sys.Stdio.CaptureControl.stdout_text()?.contains("  Only one dimension moves at a time. ")
+    }
+}
+
+/// Three sizes where the model refuses the lowest ones together, while two of them already give no shape, and a warning that changes its numbers
+@derive(Copy) struct Hiding { a: u64, b: u64, c: u64, tall: bool }
+impl Model for Hiding {
+    fn id() -> str { "hiding" }
+    fn about() -> str { "a failure behind a refusal" }
+    fn sizes(mut d: Dimensions) -> Hiding {
+        Hiding {
+            a: d.count("a", .{ default: 2, min: 1, max: 3, about: "first" }),
+            b: d.count("b", .{ default: 2, min: 1, max: 3, about: "second" }),
+            c: d.count("c", .{ default: 2, min: 1, max: 3, about: "third" }),
+            tall: d.switch("tall", .{ default: false, about: "a post that needs a wider foot" }),
+        }
+    }
+}
+layer BuildHiding: Builder {
+    fn build(chosen: Chosen, printer: Printer) -> Design fails { Error, cad.ShapeError } {
+        let h = chosen.read<Hiding>()?
+        if h.a == 1 && h.b == 1 && h.c == 1 { fail bad_combination("a", "too small together") }
+        if h.a == 1 && h.b == 1 { fail no_shape("rib", "nothing to stand on") }
+        let d = Design.new(printer)
+        let high = if !h.tall { 10.0 } else if h.c == 3 { 120.0 } else { 100.0 }
+        let _ = d.part("post", cad.box(5.0, 5.0, high, .Corner(cad.v3(0.0, 0.0, 0.0)))?)?
+        d
+    }
+}
+
+test "check --ends hides no failure behind a refusal, and counts warnings that come again" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.tasks.PoolTasks, BuildHiding } {
+        // no build is left after the first reduction
+        for most in ["5", "40"] {
+            std.sys.Stdio.CaptureControl.clear_stdout()
+            assert run<Hiding>(["check", "--ends", "--builds", most.clone()])? == 1
+            let told = std.sys.Stdio.CaptureControl.stdout_text()?
+            assert told.contains("  FAIL a=1 b=1") && told.contains("  no   a=1 b=1 c=1: refused, a: too small together")
+        }
+        std.sys.Stdio.CaptureControl.clear_stdout()
+        assert run<Hiding>(["check", "--ends", "--json"])? == 1
+        let file = std.json.decode<EndsFile>(std.sys.Stdio.CaptureControl.stdout_text()?)?
+        // the post with the lone switch has the warning first, and a higher one only changes its numbers
+        assert file.result == "failed" && file.together.warned_again > 0
+        assert ![s.clone() for s in file.together.sets if s.result == "failed"].is_empty()
     }
 }

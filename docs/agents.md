@@ -71,6 +71,9 @@ layer Build: kit.Builder {
         let across = printer.hole(s.bit + 2.0 * printer.gap(.Sliding))
         let pitch = across + s.space
         let (width, depth) = (s.bits.to_f64() * pitch + s.space, across + 2.0 * s.space)
+        // sizes that are fine alone can be too much together
+        let bed = printer.bed().size()
+        if width > bed.x.max(bed.y) { fail kit.bad_combination("bits", "this row is ${std.text.fmt_f64_fixed(width, 0)} mm long, which is more than the bed has") }
         let corner = (depth / 2.0 - 0.1).min(3.0)
         let outline = cad.Loop.rounded_rectangle(width, depth, corner)?
         let body = cad.extrude(cad.Profile.new(outline)?, s.height)?

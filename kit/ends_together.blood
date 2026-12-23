@@ -13,6 +13,11 @@ struct LeverEnd { value: Value, refused: bool }
 /// Two dimensions at their ends, the earlier one first
 @derive(Copy, Eq, Hash) struct Pair { a: Stand, b: Stand }
 
+/// Ends that do not go together, and whether the model itself refuses them
+struct BadSet { row: Vec<Stand>, refused: bool }
+
+fn BadSet.is_in(b: BadSet, row: [Stand]) -> bool { b.row.all { m => row.any { o => o == m } } }
+
 /// What is known about ends that stand together
 struct Together {
     levers: Vec<Lever>
@@ -20,8 +25,10 @@ struct Together {
     left: Set<Pair>
     /// The same in their order, with those that are settled
     pairs: Vec<Pair>
-    /// The fewest ends that fail or are refused together
-    bad: Vec<Vec<Stand>>
+    /// Ends that fail or are refused together, and would not without any one of them
+    bad: Vec<BadSet>
+    /// Builds that only warn about what a line has already, maybe with other numbers
+    warned_again: u64
     builds: u64
     most: u64
 }
@@ -38,7 +45,7 @@ fn Together.of(move levers: Vec<Lever>, most: u64) -> Together {
     for p in late { pairs.push(p) }
     let left: Set<Pair> = Set.new()
     for p in pairs { left.insert(p) }
-    Together { levers, left, pairs, bad: [], builds: 0, most }
+    Together { levers, left, pairs, bad: [], warned_again: 0, builds: 0, most }
 }
 
 fn pairs_in(row: [Stand]) -> Vec<Pair> {
@@ -99,7 +106,7 @@ fn Together.filled(t: Together, start: Vec<Stand>, open: Set<Pair>) -> Vec<Stand
     row
 }
 
-fn Together.has_bad(t: Together, row: [Stand]) -> bool { t.bad.any { b => b.all { m => row.to_vec().contains(m) } } }
+fn Together.has_bad(t: Together, row: [Stand]) -> bool { t.bad.any { b => b.is_in(row) } }
 
 /// The values of a row, beside those that stand as given
 fn Together.moves(t: Together, row: [Stand]) -> Vec<(Spec, Value)> { [(t.levers[m.lever].spec.clone(), t.levers[m.lever].ends[m.end].value.clone()) for m in row] }
@@ -108,7 +115,7 @@ fn Together.moves(t: Together, row: [Stand]) -> Vec<(Spec, Value)> { [(t.levers[
 /// what fails, is refused, or warns about something new
 ///
 /// Pairs share their builds, so ten numbers with 180 pairs need about ten. What goes wrong is then built with fewer ends, until
-/// all that are left are needed for it
+/// it takes all that are left
 fn try_together<M: Model>(mut t: Together, declared: Declared, start: Map<str, Value>, printer: Printer, files: [File], said: [Check], tell: bool) -> Vec<End>
 needs { std.sys.Stdio, std.tasks.Tasks, Builder } fails { std.sys.IoError } {
     let known = said.to_vec()
@@ -124,10 +131,16 @@ needs { std.sys.Stdio, std.tasks.Tasks, Builder } fails { std.sys.IoError } {
         rows.truncate(t.most - t.builds)
         let results = t.build<M>(declared, start, rows, printer, files)
         let next: Vec<Vec<Stand>> = []
-        for i in 0..rows.len() {
-            let (row, result) = (rows[i].clone(), results[i].clone())
+        // what is found on the way goes to the end of the list
+        let work: Vec<(Vec<Stand>, EndResult)> = [(rows[i].clone(), results[i].clone()) for i in 0..rows.len()]
+        let at: u64 = 0
+        while at < work.len() {
+            let (row, result) = work[at].clone()
+            at += 1
             if result.is_good() {
-                if !extremes.contains(row) && !result.has_news(known) { continue }
+                let has_news = result.has_news(known)
+                if !has_news && result.warns() { t.warned_again += 1 }
+                if !extremes.contains(row) && !has_news { continue }
             } else {
                 let fine: Vec<Stand> = [m for m in row if !t.is_refused(m)]
                 if result is .Refused(_) && fine.len() < row.len() {
@@ -137,12 +150,13 @@ needs { std.sys.Stdio, std.tasks.Tasks, Builder } fails { std.sys.IoError } {
                     continue
                 }
                 // another row of the same round may have shown it
-                if t.has_bad(row) { continue }
-                let least = t.least<M>(declared, start, row, result, printer, files)
+                let refused = result is .Refused(_)
+                if t.bad.any({ b => b.refused == refused && b.is_in(row) }) { continue }
+                let least = t.least<M>(declared, start, row, result, printer, files, mut work)
                 row = least.0
                 result = least.1
                 for p in pairs_in(row) { if row.len() == 2 { t.left.remove(p) } }
-                t.bad.push(row.clone())
+                t.bad.push(BadSet { row: row.clone(), refused })
             }
             let end = End { moves: t.moves(row), result }
             if tell { std.sys.Stdio.write_out(end.text(known))? }
@@ -170,20 +184,24 @@ fn Together.build<M: Model>(mut t: Together, declared: Declared, start: Map<str,
     out
 }
 
-/// The fewest ends of a row that still go wrong in the same way, with what comes of them. Gives up when no build is left
-fn Together.least<M: Model>(mut t: Together, declared: Declared, start: Map<str, Value>, row: Vec<Stand>, result: EndResult, printer: Printer, files: [File]) -> (Vec<Stand>, EndResult)
+/// The ends of a row that are all needed for what goes wrong, with what comes of them. Gives up when no build is left
+///
+/// Another result on the way, such as a failure below a refusal, goes to `found`, since nobody builds it again
+fn Together.least<M: Model>(mut t: Together, declared: Declared, start: Map<str, Value>, row: Vec<Stand>, result: EndResult, printer: Printer, files: [File], mut found: Vec<(Vec<Stand>, EndResult)>) -> (Vec<Stand>, EndResult)
 needs { std.tasks.Tasks, Builder } {
     let (now, told) = (row.clone(), result.clone())
     while now.len() > 2 && t.builds + now.len() <= t.most {
         // each left out in turn
         let fewer: Vec<Vec<Stand>> = Vec.from_fn<Vec<Stand>>(now.len()) { k => [now[i] for i in 0..now.len() if i != k] }
         let results = t.build<M>(declared, start, fewer, printer, files)
+        for k in 0..now.len() { if results[k].warns() || results[k].fails() && result is .Refused(_) { found.push((fewer[k].clone(), results[k].clone())) } }
         let needed: Vec<Stand> = [now[k] for k in 0..now.len() if !results[k].is_like(result)]
         if needed.len() == now.len() { break }
         // mostly those that are needed are all that it takes
         if needed.len() > 1 && needed.len() + 1 < now.len() && t.builds < t.most {
             let alone = t.build<M>(declared, start, [needed.clone()], printer, files)
             if alone[0].is_like(result) { return (needed, alone[0].clone()) }
+            if alone[0].warns() || alone[0].fails() { found.push((needed.clone(), alone[0].clone())) }
         }
         for k in 0..now.len() { if results[k].is_like(result) { now = fewer[k].clone(); told = results[k].clone(); break } }
     }
@@ -191,9 +209,13 @@ needs { std.tasks.Tasks, Builder } {
 }
 
 fn EndResult.is_good(r: EndResult) -> bool { r is .Built { passed: true, .. } }
+fn EndResult.fails(r: EndResult) -> bool { !r.is_good() && !(r is .Refused(_)) }
+/// Whether it only warns
+fn EndResult.warns(r: EndResult) -> bool { r is .Built { passed: true, open, .. } && !open.is_empty() }
 /// Whether both fail, or the model refuses both
 fn EndResult.is_like(a: EndResult, b: EndResult) -> bool { !a.is_good() && !b.is_good() && (a is .Refused(_)) == (b is .Refused(_)) }
-/// Whether it warns about something that no line above has
+/// Whether it warns about something that no line above has. The numbers of a warning change with nearly every size, so another number is
+/// no news
 fn EndResult.has_news(r: EndResult, known: [Check]) -> bool {
     match r {
         .Built { open, .. } => open.any { c => !known.any { k => k.kind == c.kind && k.parts == c.parts } }
@@ -210,6 +232,7 @@ fn Together.summary(t: Together, ends: [End]) -> str {
     let out = "  together: ${if t.left.is_empty() { "all ${t.pairs.len()}" } else { "$settled_ of ${t.pairs.len()}" }} pairs of ends in ${t.builds} builds"
     if refused > 0 { out.push(", $refused ${if refused == 1 { "combination" } else { "combinations" }} refused by the model, which is no failure") }
     if failed > 0 { out.push(", $failed ${if failed == 1 { "combination" } else { "combinations" }} failed") }
+    if t.warned_again > 0 { out.push(", ${t.warned_again} with a warning from above, maybe with other numbers") }
     if !t.left.is_empty() { out.push(". `--builds ${2 * t.most}` tries more") }
     out.push("\n  Values between the ends, and three or more ends together, can still go wrong\n")
     out
@@ -220,6 +243,8 @@ fn Together.summary(t: Together, ends: [End]) -> str {
     /// Pairs of ends of two dimensions that do not fail alone, and how many of those were built or found to go wrong
     pairs: u64
     pairs_tried: u64
+    /// Builds that only warn about what `ends` or `sets` have already, maybe with other numbers
+    warned_again: u64
     sets: Vec<SetEntry>
 }
 /// Dimensions that move together. `sets` has all low, all high, and what fails, is refused or warns about something new
@@ -232,5 +257,5 @@ fn Together.entry(t: Together, ends: [End]) -> TogetherEntry {
         let one = e.entry()
         sets.push(SetEntry { dimensions: [MovedEntry { name: m.0.name.clone(), value: m.1.to_json() } for m in e.moves], result: one.result, problem: one.problem, checks: one.checks })
     }
-    TogetherEntry { builds: t.builds, pairs: t.pairs.len(), pairs_tried: t.pairs.len() - t.left.len(), sets }
+    TogetherEntry { builds: t.builds, pairs: t.pairs.len(), pairs_tried: t.pairs.len() - t.left.len(), warned_again: t.warned_again, sets }
 }

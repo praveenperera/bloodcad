@@ -839,14 +839,14 @@ all high, and for what goes wrong:
   no   wall=3 slot=1: refused, slot: no room
 ```
 
-Such a line names the fewest dimensions that it takes, as long as builds are left to find them, and you can give them to
+As long as builds are left, such a line names only dimensions that it takes: leave any one out, and it is gone. You can give them to
 `check` as they are. The last lines say how many of the pairs were tried. The limit is 40 builds. `--builds 80` raises it, and
 `--builds 0` moves one dimension at a time only.
 
 The exit status is 1 if there is a `FAIL`. With `--json`, the report has the format `kit-ends` and lists the `ends`, each with
 its `dimension`, `value`, `result` (`passed`, `failed` or `refused`), the `problem` if there is no object, and the `checks` that did
 not pass. The first one has no `dimension`: there, all of them have the values under `dimensions`. Under `together` are the
-`builds`, the `pairs`, the `pairs_tried`, and as `sets` the lines from above, each with its `dimensions`.
+`builds`, the `pairs`, the `pairs_tried`, how many builds `warned_again` about the same, and as `sets` the lines from above, each with its `dimensions`.
 
 Three sizes that only fail together can stay unseen, and so can a value between the ends. Put the ones that matter, such as
 the widest box with the thinnest wall and the most holes, into a [file with variants](#variants).
