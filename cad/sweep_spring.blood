@@ -235,12 +235,35 @@ fn CompressionSpec.step_at(s: CompressionSpec, share: f64) -> f64 {
 }
 
 /// The pitch at which coils touch that lie `step` further out or in than their neighbor
+///
+/// The turns of a spiral come a little closer to each other than `step`, most of all where it is narrowest
 fn CompressionSpec.touching(s: CompressionSpec, width: f64, height: f64, step: f64, coil: f64) -> f64 {
-    let left = match s.wire {
-        .Round(d) => (d * d - step * step).max(0.0).sqrt()
-        .Flat { .. } => if step.abs() >= width { 0.0 } else { height }
+    if step == 0.0 { return touching_pitch(height, coil) }
+    let radius = coil / 2.0
+    match s.wire {
+        // the wires touch where their middles are one diameter apart
+        .Round(d) => turn_peak({ x => (d * d - turn_gap(radius, step.abs(), x)) / (x * x) }).max(0.0).sqrt()
+        // a strip lies on its neighbor as soon as it reaches over the edge of it
+        .Flat { .. } => if turn_peak({ x => -turn_gap(radius, step.abs(), x) }) <= -width * width { 0.0 } else { touching_pitch(height, coil) }
     }
-    touching_pitch(left, coil)
+}
+
+/// Square of the distance, seen from above, between the inner end of a spiral and its place `x` turns further on
+fn turn_gap(radius: f64, step: f64, x: f64) -> f64 {
+    let out = step * x
+    // the law of cosines, in the form that is exact for places close together
+    let half = std.f64.sin_cos(x * std.f64.PI).0
+    out * out + 4.0 * radius * (radius + out) * half * half
+}
+
+/// The most that a function reaches between half a turn and a whole one, if it has a single peak there
+fn turn_peak(f: (f64) -> f64) -> f64 {
+    let (low, high) = (0.5f64, 1.0f64)
+    for _ in 0u64..80 {
+        let (a, b) = (low + (high - low) / 3.0, high - (high - low) / 3.0)
+        if f(a) < f(b) { low = a } else { high = b }
+    }
+    f(0.5 * (low + high))
 }
 
 /// Winds a compression spring. Fails with `CoilsTouch` if they are no further apart than the wire is high
@@ -302,7 +325,8 @@ pub fn compression_spring(spec: CompressionSpec) -> Spring fails { FeatureError 
     Spring {
         wire: spec.wire, path: Wire { curves }.handed(spec.left_handed), cuts, pitch, free,
         ground: if ground { .Some((0.0, free)) } else { .None },
-        solid: fixed + moving * least + spec.beyond(height, least), tolerance: spec.tolerance,
+        // turns that go into each other are still as high as the wire, unless the grinding leaves less
+        solid: (fixed + moving * least + spec.beyond(height, least)).max(height.min(free)), tolerance: spec.tolerance,
     }
 }
 

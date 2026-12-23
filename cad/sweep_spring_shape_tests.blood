@@ -80,3 +80,31 @@ test "shapes that cannot be wound are refused" {
     // no turn is left between the closed ends of a barrel where it could turn back
     assert declined(try compression_spring(.{ shape: .Barrel { middle: 24.0 }, turns: 1.0, ..spec })) == .Some(.BadSize)
 }
+
+test "a ground spring gets no lower than its wire" {
+    // the turns go into each other, and the grinding takes only the tips
+    let nested = CompressionSpec { wire: .Flat { width: 2.0, height: 2.0 }, coil: 32.0, shape: .Cone { top: 12.0 }, turns: 4.0, rise: .Pitch(5.0), ends: .OpenGround }
+    let s = compression_spring(nested)?
+    assert near(s.free_length(), 20.0, 1e-9) && near(s.solid_length(), 2.0, 1e-9)
+    // half a turn is as high as its wire, and one lower than that is ground on both sides
+    let half = CompressionSpec { wire: .Round(2.0), coil: 20.0, turns: 0.5, rise: .Pitch(5.0), ends: .OpenGround }
+    assert near(compression_spring(half)?.solid_length(), 2.0, 1e-9)
+    assert near(compression_spring(.{ rise: .Pitch(3.0), ..half })?.solid_length(), 1.5, 1e-9)
+}
+
+test "turns of a cone keep apart where the spiral leans most" {
+    // each turn is one wire further in, but a spiral comes closer to itself than that
+    let spec = CompressionSpec { wire: .Round(2.0), coil: 20.0, shape: .Cone { top: 4.0 + 2e-3 }, turns: 4.0, rise: .Pitch(0.01), ends: .Open }
+    assert declined(try compression_spring(spec)) is .Some(.CoilsTouch { .. })
+    assert declined(try compression_spring(.{ wire: .Flat { width: 1.99, height: 2.0 }, ..spec })) is .Some(.CoilsTouch { .. })
+    // the pitch that is asked for in return keeps them apart
+    let least = match declined(try compression_spring(spec)) { .Some(.CoilsTouch { pitch: _, least }) => least, _ => 0.0 }
+    assert least > 0.1 && least < 0.5
+    let s = compression_spring(.{ rise: .Pitch(least), ..spec })?
+    let path = s.path()
+    let nearest = std.f64.INFINITY
+    // the last two turns, where the spiral is narrowest
+    let rows = [path.at(1.0 - i.to_f64() / 4000.0)? for i in 0u64..1600]
+    for i in 0u64..400 { for k in (i + 200)..1600 { nearest = nearest.min(rows[i].minus(rows[k]).len()) } }
+    assert nearest >= 2.0 && nearest < 2.03
+}
