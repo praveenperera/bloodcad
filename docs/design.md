@@ -69,13 +69,16 @@ Lofts, Booleans and `Mesh.to_solid` search for triangles that pass through each
 other or fold back, and fail with `Tangled`. The search is not a proof.
 [kernel.md](kernel.md) says what it misses. A new operation that can bend a
 surface through itself has to call `Solid.is_tangled` before it returns.
+Solids from fields do not: a triangle never leaves its cell, and the ones in a
+cell are chosen apart. Their tests run that search instead.
 
 A reader of a file returns a `Mesh`. `Mesh.to_solid`, `Mesh.to_solids` and
-`Mesh.repair` are the only ways from there to a `Solid`. The first makes one solid and
+`Mesh.repair` are the ways from there to a `Solid`. The first makes one solid and
 changes nothing. `Mesh.repair` reports every change. `Mesh.to_solids` splits a file
 into its bodies, each with its cavities, and also refuses walls of no thickness. It
 has a search for crossings of its own, because 32-bit files get coarser far from the
-origin. Several parts are a list of solids. There is no solid that holds parts
+origin. Only `Mesh.voxel_repair` goes another way, as it builds a new surface on a
+grid. Several parts are a list of solids. There is no solid that holds parts
 nobody compared, and `fit` tells whether two solids overlap.
 
 A selection carries a digest of the solid it was made on. An operation reads it
@@ -169,7 +172,10 @@ the solid knows the exact surface behind each number:
 | `cylinder`, `cone` | Base | Top | 0 is the round side |
 | `sphere`, `torus` | Unused | Unused | 0 is all of it |
 
-`Loop.circle` and `Loop.ellipse` count as one edge.
+`Loop.circle` and `Loop.ellipse` count as one edge. Several bodies made at once, as
+from a sheet or a text, get their numbers one body after the other. `extrude_shaped`,
+`loft_shaped`, sweeps along a path, `hull`, `roof` and `thread_ridge` find their
+faces by angle, as for a file.
 
 **What an edit does.** Numbers never shift, so a list of names kept beside a
 solid stays right:
@@ -181,6 +187,15 @@ solid stays right:
   hollow cylinder
 - A face that is split keeps one number for all pieces, and a face that vanishes
   leaves its number unused. A lookup has to expect several pieces or none
+- `fillet`, `chamfer`, `shell`, `hollow`, `drill`, `boss` and the other features
+  are Booleans with the part first, so the faces that they leave alone keep their
+  numbers. `move_faces`, `draft` and `remove_faces` keep them too, with the surface
+  at its new place. `offset`, `thicken` and `shell_around` make new faces
+
+**Colors use the same numbers.** `Painted` has one color for each. When only a part
+of a face gets a color, that part gets a number behind all others and keeps the
+exact surface. Topology finds the same faces as before, because it looks at the
+triangles.
 
 **Flush faces stay apart.** A union of two blocks side by side has two faces on
 top, with a line between them that costs a few more triangles. To treat them as

@@ -168,6 +168,21 @@ fn hanger() -> cad.Solid fails { kit.Error, cad.ShapeError } {
 }
 ```
 
+- Rounded edges, shells and the other steps of [features.md](features.md) fail with
+  `cad.FeatureError`, which `build` cannot pass on either. Give them a function of their
+  own, and call it with `soft_box(s) catch { e => fail kit.no_shape("box", "$e") }`:
+
+```blood
+/// An open box with rounded upright edges and walls of 1.6 mm
+fn soft_box() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
+    let block = cad.box(60.0, 40.0, 30.0)?
+    // a point in the middle of each edge picks the whole edge
+    let upright = [cad.v3(0.0, 0.0, 15.0), cad.v3(60.0, 0.0, 15.0), cad.v3(0.0, 40.0, 15.0), cad.v3(60.0, 40.0, 15.0)]
+    let soft = cad.fillet(block, block.edges_at(upright)?, 8.0)?
+    cad.shell(soft, soft.faces_at([cad.v3(30.0, 20.0, 30.0)])?, 1.6)?
+}
+```
+
 ## Limits of the printer
 
 For a 0.4 mm nozzle and a bed of 256 x 256 mm, 256 mm high. `kit` checks what is marked
@@ -194,6 +209,8 @@ values go into a file for `--printer`: [printers.md](printers.md).
 | Dimensions, several parts, fits, plates, variants, the report as JSON | [models.md](models.md) |
 | Fits, holes and the bed of the person's own printer | [printers.md](printers.md) |
 | Outlines with arcs, holes, offsets, rounded corners, patterns | [drawings.md](drawings.md) |
+| Rounded and beveled edges, hollow parts, holes for screws, threads, sweeps, lofts, patterns | [features.md](features.md) |
+| Lattices, infill inside a wall, smooth blends between shapes, offsets of difficult solids | [fields.md](fields.md) |
 | Letters and signs | [text.md](text.md), `examples/label/` |
 | Gears, and mates that place parts | [mechanisms.md](mechanisms.md), `examples/bassinet/` |
 | Logos and parts from SVG, DXF, STL, OBJ or 3MF files | [README](../README.md#print) |
@@ -214,8 +231,11 @@ A refused step or a failed check writes no file. Do not work around it by droppi
 | `Degenerate` | A size is zero or negative, often a difference such as `width - 2.0 * wall` |
 | `SelfCrossing`, `BadInset` | An outline crosses itself, or a radius or inset is larger than the shape allows |
 | `CrossesAxis` | The profile of `revolve` reaches below x = 0, where x is the radius |
-| `Mismatch`, `Folded` | The sections of a loft differ in their number of edges, or are out of order |
-| `NoSuchEdge`, `EdgeTooLarge` | No straight outer edge passes that point, or the chamfer or rounding does not fit beside it |
+| `Mismatch`, `Folded` | The sections of a loft differ in their number of edges, or are out of order. `loft_shaped` joins outlines with different edges |
+| `EdgeTooLarge` | The bevel of `extrude_beveled` does not fit the height |
+| `FeatureError.Unclear` | Several edges or faces meet at the point that you gave. Take a point in the middle of the one you mean |
+| `FeatureError.TooLarge` | The rounding, chamfer or wall does not fit on the faces around it, or the part is thin there. Make it smaller |
+| `FeatureError.BadEdge` | These edges cannot be worked on together. Do the inner edges first, use one radius per corner, and see [features.md](features.md#edges) |
 | `Nothing` | A cut removed everything, or two shapes do not meet. Check positions |
 | `Tangled`, `Touching`, `TouchingSurfaces`, `FoldedTriangles` | Two surfaces nearly or just touch. Move or resize one by 0.01 mm or more, so that they clearly overlap or clearly stay apart |
 | `FAIL bodies` | Solids that should be one do not overlap. Let them reach into each other |
@@ -267,11 +287,8 @@ build/mybox export --out out/mybox
 ## Known limits
 
 - Curves are flat facets within 0.01 mm. There are no STEP files.
-- `chamfer_edge` and `fillet_edge` take one straight outer edge between two flat faces.
-  For all edges of both ends, there is `extrude_beveled`. Round upright corners in the
-  drawing, before you extrude it.
-- `loft` joins outlines with the same number of edges. For a duct from a rounded rectangle
-  to a circle, draw the circle out of eight arcs.
+- `fillet` and `chamfer` refuse corners between curved faces, and corners where edges of
+  different sizes meet. [features.md](features.md) lists the limits of each feature.
 - The checks look at shapes. They know nothing about strength, thin walls or whether a
   fit works after printing.
 - Nothing made with BloodCAD has been printed yet.

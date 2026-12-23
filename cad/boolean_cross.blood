@@ -118,8 +118,9 @@ fn Pairing.face_corners(k: Pairing, t: u64, first: bool) -> [Nudged; 3] {
 /// A place where an edge passes through a triangle
 ///
 /// `edge` is the leading side in the solid that `Role` names, `face` a triangle of the other one.
-/// `s` is the winding number at the start of the edge less the one at its end, for this triangle
-@derive(Copy) struct Hit { edge: u64, face: u64, s: i64, at: V3 }
+/// `s` is the winding number at the start of the edge less the one at its end, for this triangle. `nudged`
+/// is the place with the hair, and `at` the one in the result
+@derive(Copy) struct Hit { edge: u64, face: u64, s: i64, at: V3, nudged: V3 }
 
 fn Pairing.pierce(k: Pairing, edge: u64, face: u64, role: Role) -> Option<Hit> {
     let first = role == .FirstCuts
@@ -135,12 +136,14 @@ fn Pairing.pierce(k: Pairing, edge: u64, face: u64, role: Role) -> Option<Hit> {
     if s == 0 { return .None }
     let f = k.face_corners(face, !first)
     let at = meet_plane(k.nudged(from, first), k.nudged(to, first), f[0], f[1], f[2])
-    .Some(Hit { edge, face, s, at: k.settled(edge, face, first, at) })
+    .Some(Hit { edge, face, s, at: k.settled(edge, face, first, at), nudged: at })
 }
 
-/// The crossing `at` as it is without the hair, if that is a place close by
+/// The crossing `at` as it is without the hair
 ///
-/// Nearly parallel faces cross somewhere else without it, or nowhere
+/// An edge that lies in the face crosses it nowhere without the hair. Then the crossing stays where it is
+/// along the edge, but on the edge as it was. One that nearly lies in the face crosses it somewhere else,
+/// and other edges around it do too. There the place with the hair fits them better
 fn Pairing.settled(k: Pairing, edge: u64, face: u64, first: bool, at: V3) -> V3 {
     let g = [k.still_at(3 * face, !first), k.still_at(3 * face + 1, !first), k.still_at(3 * face + 2, !first)]
     let from = k.still_at(edge, first)
@@ -151,7 +154,24 @@ fn Pairing.settled(k: Pairing, edge: u64, face: u64, first: bool, at: V3) -> V3 
     let d = to.minus(from)
     let t = low / (low - high)
     let there = if t < 0.5 { from.plus(d.times(t)) } else { to.plus(d.times(high / (low - high))) }
-    if there.minus(at).len() <= 100.0 * HAIR { there } else { at }
+    if there.minus(at).len() <= 100.0 * HAIR { return there }
+    let (starts, ends) = (low.abs() <= 0.01 * HAIR, high.abs() <= 0.01 * HAIR)
+    // an edge that starts on the face and leaves it crosses there, however flat it leaves
+    if starts && high.abs() > 100.0 * HAIR { return from }
+    if ends && low.abs() > 100.0 * HAIR { return to }
+    if !starts || !ends { return at }
+    // cleaning joins points closer than a speck, whichever is right. So next to an end of the edge or the
+    // border of the face the crossing takes that place
+    let along = std.f64.clamp(at.minus(from).dot(d.unit()), 0.0, d.len())
+    if along <= SPECK { return from }
+    if along >= d.len() - SPECK { return to }
+    for i in 0..3 {
+        let inward = up.cross(g[(i + 1) % 3].minus(g[i]))
+        let start = from.minus(g[i]).dot(inward)
+        let spot = from.plus(d.times(start / (start - to.minus(g[i]).dot(inward))))
+        if spot.minus(at).len() <= SPECK { return spot }
+    }
+    from.plus(d.unit().times(along))
 }
 
 fn Pairing.still_at(k: Pairing, h: u64, first: bool) -> V3 {

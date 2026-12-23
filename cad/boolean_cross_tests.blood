@@ -64,7 +64,7 @@ test "the sign of a volume is right where floats see zero" {
     assert side_of_plane(a, b, c, fixed(0.2, 0.7, 0.099_999_999_999_999_99)) == 1
     assert side_of_plane(a, b, c, fixed(0.2, 0.7, 0.1)) == 0
     // 0.1 + 0.2 is not 0.3, and a difference of products shows it only without rounding
-    let e = Exact.between(0.1, -0.2).minus(Exact.between(0.3, 0.0))
+    let e = Expansion.between(0.1, -0.2).minus(Expansion.between(0.3, 0.0))
     assert e.sign() == 1 && e.rounded() > 2.7e-17 && e.rounded() < 2.8e-17
 }
 

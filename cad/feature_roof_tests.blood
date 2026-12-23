@@ -1,0 +1,36 @@
+namespace cad
+
+test "roofs over blocks, corners, holes and round outlines" {
+    // a hipped roof: half the width is the height, and the ridge is as long as the difference
+    let hip = roof(Profile.new(Loop.rectangle(10.0, 6.0)?)?)?
+    assert near(hip.volume(), 3.0 * 6.0 * (10.0 - 6.0) / 2.0 + 36.0 * 3.0 / 3.0, 1e-9) && sound(hip)
+    assert near(hip.bounds().high.z, 3.0, 1e-9) && hip.triangle_count() == 8
+    // a pyramid with all corners meeting at once
+    let tent = roof(Profile.new(Loop.rectangle(6.0, 6.0)?)?, 60.0)?
+    assert near(tent.volume(), 36.0 * 3.0 * 3.0f64.sqrt() / 3.0, 1e-9) && tent.triangle_count() == 6
+    // an L of even width, whose inner corner meets the outer one at the ridge
+    let ell = Loop.polygon([v2(0.0, 0.0), v2(10.0, 0.0), v2(10.0, 4.0), v2(4.0, 4.0), v2(4.0, 9.0), v2(0.0, 9.0)])?
+    let bent = roof(Profile.new(ell)?)?
+    // straight gables of area 4 with hipped ends, and a corner that adds as much as it takes
+    assert near(bent.volume(), 4.0 * (8.0 + 7.0) - 2.0 * (8.0 - 16.0 / 3.0), 1e-9) && sound(bent)
+    // a wide base with a narrow arm, where the inner corners run into the opposite side
+    let tee = Loop.polygon([v2(0.0, 0.0), v2(20.0, 0.0), v2(20.0, 8.0), v2(12.0, 8.0), v2(12.0, 14.0), v2(9.0, 14.0), v2(9.0, 8.0), v2(0.0, 8.0)])?
+    let cross = roof(Profile.new(tee)?)?
+    assert sound(cross) && cross.euler() == 2 && near(cross.bounds().high.z, 4.0, 1e-9)
+    // a frame of width 2 around a hole
+    let frame = roof(Profile.with_holes(Loop.rectangle(10.0, 8.0)?, [Loop.rectangle(6.0, 4.0)?])?)?
+    assert sound(frame) && frame.euler() == 0 && near(frame.bounds().high.z, 1.0, 1e-9)
+    assert near(frame.volume(), 1.0 * 28.0, 1e-9)
+    let cap = roof(Profile.new(Loop.circle(5.0)?)?, 45.0, Tolerance.new(0.001, 3.0)?)?
+    assert near(cap.volume(), std.f64.PI * 125.0 / 3.0, 0.2) && sound(cap)
+    assert declined(try roof(Profile.new(Loop.rectangle(6.0, 6.0)?)?, 90.0)) == .Some(.BadAngle)
+}
+
+test "the skeleton of a rectangle has a ridge and four hips" {
+    let lines = straight_skeleton(Profile.new(Loop.rectangle(10.0, 6.0)?)?)?
+    assert lines.len() == 5
+    let ridge: f64 = 0.0
+    let hips: f64 = 0.0
+    for l in lines { if l.from.z == l.to.z { ridge += l.to.minus(l.from).len() } else { hips += l.to.minus(l.from).len() } }
+    assert near(ridge, 4.0, 1e-9) && near(hips, 4.0 * 27.0f64.sqrt(), 1e-9)
+}

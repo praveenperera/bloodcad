@@ -134,7 +134,7 @@ test "chains of blocks on a grid match a cell count" (seed: u64) {
                 }
             }
             let volume = if shape is .Some(s) { s.volume() } else { 0.0 }
-            assert near(volume, cells.count().to_f64(), 1e-6)
+            assert near(volume, cells.count().to_f64(), 1e-9)
             if shape is .Some(s) { assert sound(s) }
         }
     }

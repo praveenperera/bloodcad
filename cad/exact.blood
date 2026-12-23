@@ -5,7 +5,7 @@ namespace cad
 /// Sums and products of these are exact (Shewchuk, "Adaptive precision floating-point arithmetic",
 /// 1997), as long as nothing overflows or gets smaller than a float can hold. `REACH` rules out the
 /// first, and the second is far below anything that matters here
-struct Exact { parts: Vec<f64> }
+struct Expansion { parts: Vec<f64> }
 
 /// The sum rounded, and what rounding left over
 @inline fn two_sum(a: f64, b: f64) -> (f64, f64) {
@@ -27,15 +27,15 @@ struct Exact { parts: Vec<f64> }
 }
 
 /// The exact difference of two floats
-fn Exact.between(a: f64, b: f64) -> Exact {
+fn Expansion.between(a: f64, b: f64) -> Expansion {
     let (x, y) = two_sum(a, -b)
-    let e = Exact { parts: Vec.with_capacity<f64>(2) }
+    let e = Expansion { parts: Vec.with_capacity<f64>(2) }
     if y != 0.0 { e.parts.push(y) }
     if x != 0.0 { e.parts.push(x) }
     e
 }
 
-fn Exact.plus_float(mut e: Exact, b: f64) {
+fn Expansion.plus_float(mut e: Expansion, b: f64) {
     let q = b
     let n: u64 = 0
     for i in 0..e.parts.len() {
@@ -50,20 +50,20 @@ fn Exact.plus_float(mut e: Exact, b: f64) {
     if q != 0.0 { e.parts.push(q) }
 }
 
-fn Exact.plus(a: Exact, b: Exact) -> Exact {
+fn Expansion.plus(a: Expansion, b: Expansion) -> Expansion {
     let sum = a.clone()
     for x in b.parts { sum.plus_float(x) }
     sum
 }
 
-fn Exact.minus(a: Exact, b: Exact) -> Exact {
+fn Expansion.minus(a: Expansion, b: Expansion) -> Expansion {
     let sum = a.clone()
     for x in b.parts { sum.plus_float(-x) }
     sum
 }
 
-fn Exact.times(a: Exact, b: Exact) -> Exact {
-    let sum = Exact { parts: Vec.with_capacity<f64>(2 * a.parts.len() * b.parts.len()) }
+fn Expansion.times(a: Expansion, b: Expansion) -> Expansion {
+    let sum = Expansion { parts: Vec.with_capacity<f64>(2 * a.parts.len() * b.parts.len()) }
     for x in a.parts {
         for y in b.parts {
             let (high, low) = two_product(x, y)
@@ -75,29 +75,29 @@ fn Exact.times(a: Exact, b: Exact) -> Exact {
 }
 
 /// The closest float, or one next to it
-fn Exact.rounded(e: Exact) -> f64 {
+fn Expansion.rounded(e: Expansion) -> f64 {
     let sum: f64 = 0.0
     for x in e.parts { sum += x }
     sum
 }
 
 /// -1, 0 or 1. The largest part comes last and outweighs all others
-fn Exact.sign(e: Exact) -> i64 {
+fn Expansion.sign(e: Expansion) -> i64 {
     if e.parts.len() == 0 { 0 } else if e.parts[e.parts.len() - 1] > 0.0 { 1 } else { -1 }
 }
 
 fn sign_of(x: f64) -> i64 { if x > 0.0 { 1 } else if x < 0.0 { -1 } else { 0 } }
 
 /// A vector without rounding
-struct Exact3 { x: Exact, y: Exact, z: Exact }
+struct Expansion3 { x: Expansion, y: Expansion, z: Expansion }
 
-fn Exact3.between(a: V3, b: V3) -> Exact3 {
-    Exact3 { x: Exact.between(a.x, b.x), y: Exact.between(a.y, b.y), z: Exact.between(a.z, b.z) }
+fn Expansion3.between(a: V3, b: V3) -> Expansion3 {
+    Expansion3 { x: Expansion.between(a.x, b.x), y: Expansion.between(a.y, b.y), z: Expansion.between(a.z, b.z) }
 }
 
-fn Exact3.of(a: V3) -> Exact3 { Exact3.between(a, ORIGIN) }
+fn Expansion3.of(a: V3) -> Expansion3 { Expansion3.between(a, ORIGIN) }
 
-fn Exact3.triple(a: Exact3, b: Exact3, c: Exact3) -> Exact {
+fn Expansion3.triple(a: Expansion3, b: Expansion3, c: Expansion3) -> Expansion {
     let x = b.y.times(c.z).minus(b.z.times(c.y)).times(a.x)
     let y = b.z.times(c.x).minus(b.x.times(c.z)).times(a.y)
     let z = b.x.times(c.y).minus(b.y.times(c.x)).times(a.z)
@@ -117,10 +117,10 @@ const ASIDE: V3 = V3 { x: 0.537_691_2, y: 0.261_847_3, z: 0.801_463_9 }
 fn Nudged.aside(s: Nudged) -> V3 { if s.first { ASIDE } else { ORIGIN } }
 
 /// The way from `b` to `a`: as it is, how it changes with the tiny step, and with the tinier one
-struct Arm { at: Exact3, push: Exact3, aside: Exact3 }
+struct Arm { at: Expansion3, push: Expansion3, aside: Expansion3 }
 
 fn Arm.between(a: Nudged, b: Nudged) -> Arm {
-    Arm { at: Exact3.between(a.at, b.at), push: Exact3.between(a.push, b.push), aside: Exact3.between(a.aside(), b.aside()) }
+    Arm { at: Expansion3.between(a.at, b.at), push: Expansion3.between(a.push, b.push), aside: Expansion3.between(a.aside(), b.aside()) }
 }
 
 /// Whether `a` comes before `b` along x
@@ -145,7 +145,7 @@ fn side_of_line(a: Nudged, b: Nudged, p: Nudged) -> i64 {
     s
 }
 
-fn cross_z(a: Exact3, b: Exact3) -> Exact { a.x.times(b.y).minus(a.y.times(b.x)) }
+fn cross_z(a: Expansion3, b: Expansion3) -> Expansion { a.x.times(b.y).minus(a.y.times(b.x)) }
 
 /// Six times the volume of the tetrahedron: `(a - d) . ((b - d) x (c - d))` in floats, and a bound on
 /// its error
@@ -166,22 +166,22 @@ const TERMS: u64 = 7
 ///
 /// Terms 0 to 3 go with powers of the tiny step, and 4 to 6 with the tinier one times such powers. The
 /// tinier step moves all corners of a solid alike, so its square cancels out
-fn volume_term(u: Arm, v: Arm, w: Arm, term: u64) -> Exact {
-    let sum = Exact { parts: [] }
+fn volume_term(u: Arm, v: Arm, w: Arm, term: u64) -> Expansion {
+    let sum = Expansion { parts: [] }
     // each arm counts as it is, with its change by the tiny step, or once with its change by the tinier
     for aside in 0u64..4 {
         if (aside < 3) != (term > 3) { continue }
         for steps in 0u64..8 {
             if aside < 3 && steps >> aside & 1 == 1 { continue }
             if (steps & 1) + (steps >> 1 & 1) + (steps >> 2 & 1) != term % 4 { continue }
-            sum = sum.plus(Exact3.triple(u.part(aside == 0, steps & 1 == 1), v.part(aside == 1, steps >> 1 & 1 == 1),
+            sum = sum.plus(Expansion3.triple(u.part(aside == 0, steps & 1 == 1), v.part(aside == 1, steps >> 1 & 1 == 1),
                 w.part(aside == 2, steps >> 2 & 1 == 1)))
         }
     }
     sum
 }
 
-fn Arm.part(a: Arm, aside: bool, step: bool) -> Exact3 {
+fn Arm.part(a: Arm, aside: bool, step: bool) -> Expansion3 {
     if aside { a.aside.clone() } else if step { a.push.clone() } else { a.at.clone() }
 }
 

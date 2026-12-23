@@ -64,3 +64,20 @@ test "impossible sweeps are refused" {
     let odd = [Section.at_height(square.clone(), 0.0), Section.at_height(Profile.new(Loop.polygon([v2(0.0, 0.0), v2(1.0, 0.0), v2(0.0, 1.0)])?)?, 1.0)]
     assert (try loft(odd, t)).err() == .Some(ShapeError.Mismatch)
 }
+
+test "a blade that turns from section to section keeps its thickness" {
+    let blade = Profile.new(Loop.rectangle(26.0, 3.14)?)?
+    let sections: Vec<Section> = []
+    for i in 0..8 {
+        sections.push(Section { profile: blade.clone(), place: Affine.turn_z(2.5 * i.to_f64()).then(Affine.shift(v3(0.0, 0.0, 10.0 * i.to_f64()))) })
+    }
+    let s = loft(sections)?
+    // halfway between two sections, points on straight lines lie closer to the axis by the cosine of half the turn
+    let shrink = std.f64.cos(1.25 * std.f64.PI / 180.0)
+    for i in 0..7 {
+        let (high, want): (f64, f64) = (10.0 * i.to_f64() + 5.0, 26.0 * 3.14 * shrink * shrink)
+        // the tolerance along both long sides
+        assert near(s.section(Plane.named(.Xy, high)?)?.drawing().area(), want, 0.01 * 2.0 * 29.2)
+    }
+    assert near(s.volume(), 26.0 * 3.14 * 70.0 * (1.0 + 2.0 * shrink * shrink) / 3.0, 0.01 * 58.4 * 70.0) && sound(s)
+}

@@ -1,0 +1,232 @@
+namespace cad
+
+/// A straight line that moves into the outline at an even speed, one mm per mm of time
+@derive(Copy) struct Front { through: V2, along: V2 }
+
+/// A corner of the shrinking outline between the front it ends and the one it starts
+@derive(Copy) struct Eave { at: V2, id: u64, enters: u64, leaves: u64 }
+
+/// The shape that is left while all sides of an outline move in together
+struct Shrinking { fronts: Vec<Front>, rings: Vec<Vec<Eave>>, places: Vec<V3>, time: f64 }
+
+/// A stretch where two or more sides of an outline met while moving in, at height `z`
+@derive(Copy) pub struct SkeletonLine { pub from: V3, pub to: V3 }
+
+/// Closer than this, corners of a shrinking outline have met
+const MET_ROOF: f64 = 1e-7
+
+/// A roof over a profile, with one slope per side that rises by `degrees` from level
+///
+/// Holes work as well, and get slopes that rise away from them. The eaves lie at height 0
+pub fn roof(profile: Profile, degrees: f64 = 45.0, tolerance: Tolerance = Tolerance.standard()) -> Solid
+fails { FeatureError } {
+    if !(degrees >= 1.0 && degrees <= 89.0) { fail .BadAngle }
+    let flat = core(try profile.region(tolerance))?
+    let (soup, _) = shrink_away(flat)?
+    let base = flat.triangles()
+    for t in 0..(base.len() / 3) { soup.triangle(base[3 * t + 2], base[3 * t + 1], base[3 * t]) }
+    let slope = std.f64.tan(degrees * std.f64.PI / 180.0)
+    for p in mut soup.points { p.z = p.z * slope }
+    let Soup { points, corners, .. } = move soup
+    let raw = core(try Solid.from_triangles(move points, move corners))?
+    // every slope comes in strips, one per meeting of corners on the way up
+    let tidy = raw.cleaned(SPECK) ?? fail .Flat
+    move tidy.proven()?
+}
+
+/// The lines that the corners of a profile draw while all its sides move in at the same speed
+///
+/// The height of a point is its distance from the sides. brepjs calls this `computeStraightSkeleton`
+pub fn straight_skeleton(profile: Profile, tolerance: Tolerance = Tolerance.standard()) -> Vec<SkeletonLine>
+fails { FeatureError } {
+    shrink_away(core(try profile.region(tolerance))?)?.1
+}
+
+/// Moves all sides in until nothing is left. Returns the surface that they sweep, with time as its
+/// height, and the lines between the sides
+fn shrink_away(flat: Region) -> (Soup, Vec<SkeletonLine>) fails { FeatureError } {
+    let s = Shrinking { fronts: [], rings: [], places: [], time: 0.0 }
+    for l in flat.loops {
+        let n = l.len()
+        let start = s.fronts.len()
+        let ring: Vec<Eave> = []
+        for i in 0..n {
+            s.fronts.push(Front { through: l[i], along: l[(i + 1) % n].minus(l[i]).times(1.0 / l[(i + 1) % n].minus(l[i]).len()) })
+            ring.push(Eave { at: l[i], id: s.places.len(), enters: start + (i + n - 1) % n, leaves: start + i })
+            s.places.push(v3(l[i].x, l[i].y, 0.0))
+        }
+        s.rings.push(ring)
+    }
+    let soup = Soup { points: [], corners: [] }
+    let lines: Vec<SkeletonLine> = []
+    let limit = 4 * s.fronts.len() + 16
+    for _ in 0..limit {
+        if s.rings.len() == 0 {
+            soup.points = s.places.clone()
+            return (soup, lines)
+        }
+        let step = s.next_meeting()
+        if !std.f64.is_finite(step) { fail .Tangled }
+        s.advance(step, mut soup, mut lines)?
+    }
+    fail .Tangled
+}
+
+/// How a corner moves while both of its fronts move by one
+fn Shrinking.pace(s: Shrinking, e: Eave) -> V2 {
+    let a = s.fronts[e.enters].along
+    let b = s.fronts[e.leaves].along
+    let k = 1.0 + a.dot(b)
+    // fronts that run on in the same direction, or straight back in a spike about to vanish
+    if k < 1e-9 { return a.left() }
+    a.left().plus(b.left()).times(1.0 / k)
+}
+
+/// Time until the next side shrinks to a point or the next inner corner runs into a side
+fn Shrinking.next_meeting(s: Shrinking) -> f64 {
+    let least = std.f64.INFINITY
+    for ring in s.rings {
+        let n = ring.len()
+        for i in 0..n {
+            let a = ring[i]
+            let b = ring[(i + 1) % n]
+            let along = s.fronts[a.leaves].along
+            let closing = s.pace(a).minus(s.pace(b)).dot(along)
+            if closing > 1e-12 { least = least.min((b.at.minus(a.at).dot(along) / closing).max(0.0)) }
+        }
+    }
+    for ring in s.rings { for v in ring {
+        // only corners that point into what is left can run into another side
+        if s.fronts[v.enters].along.cross(s.fronts[v.leaves].along) >= -1e-12 { continue }
+        let pace = s.pace(v)
+        for other in s.rings {
+            let n = other.len()
+            for i in 0..n {
+                let a = other[i]
+                let b = other[(i + 1) % n]
+                if a.id == v.id || b.id == v.id { continue }
+                let side = s.fronts[a.leaves].along
+                let gap = side.left().dot(v.at.minus(a.at))
+                let closing = 1.0 - pace.dot(side.left())
+                if gap < -MET_ROOF || closing <= 1e-12 { continue }
+                let t = gap.max(0.0) / closing
+                if t >= least { continue }
+                let at = v.at.plus(pace.times(t))
+                let from = a.at.plus(s.pace(a).times(t))
+                let to = b.at.plus(s.pace(b).times(t))
+                if at.minus(from).dot(side) >= -MET_ROOF && at.minus(to).dot(side) <= MET_ROOF { least = t }
+            }
+        }
+    } }
+    least
+}
+
+/// One side of the outline after a step, between two numbered places
+@derive(Copy) struct Remnant { from: u64, to: u64, front: u64 }
+
+/// Moves everything by one step, adds the strips that the sides sweep, and sorts out what has met
+fn Shrinking.advance(mut s: Shrinking, step: f64, mut soup: Soup, mut lines: Vec<SkeletonLine>) fails { FeatureError } {
+    s.time += step
+    let first = s.places.len()
+    let moved: Vec<Vec<u64>> = []
+    for ring in s.rings {
+        let ids: Vec<u64> = []
+        for e in ring {
+            let at = e.at.plus(s.pace(e).times(step))
+            // corners that have met become one place
+            let id = s.places.len()
+            for k in first..s.places.len() { if v2(s.places[k].x - at.x, s.places[k].y - at.y).len() <= MET_ROOF { id = k } }
+            if id == s.places.len() { s.places.push(v3(at.x, at.y, s.time)) }
+            ids.push(id)
+            if step > MET_ROOF { lines.push(SkeletonLine { from: s.places[e.id], to: s.places[id] }) }
+        }
+        moved.push(ids)
+    }
+    let sides: Vec<Remnant> = []
+    for r in 0..s.rings.len() {
+        let n = s.rings[r].len()
+        for i in 0..n {
+            let j = (i + 1) % n
+            let from = moved[r][i]
+            let to = moved[r][j]
+            // corners that ran into this side divide it
+            let stops: Vec<(f64, u64)> = []
+            if from != to {
+                let along = s.fronts[s.rings[r][i].leaves].along
+                let start = flat_place(s.places[from])
+                let length = flat_place(s.places[to]).minus(start).dot(along)
+                for k in first..s.places.len() {
+                    if k == from || k == to { continue }
+                    let d = flat_place(s.places[k]).minus(start)
+                    let t = d.dot(along)
+                    if t > 0.0 && t < length && d.cross(along).abs() <= MET_ROOF { stops.push((t, k)) }
+                }
+                stops.sort_by { a, b => by_key(a, b) }
+            }
+            let row: Vec<u64> = [from]
+            for x in stops { row.push(x.1) }
+            if to != from { row.push(to) }
+            let low = s.rings[r][i].id
+            for k in 0..(row.len() - 1) {
+                soup.triangle(low, row[k + 1], row[k])
+                sides.push(Remnant { from: row[k], to: row[k + 1], front: s.rings[r][i].leaves })
+            }
+            soup.triangle(low, s.rings[r][j].id, to)
+        }
+    }
+    s.rings = s.relinked(sides, mut lines)?
+}
+
+fn flat_place(p: V3) -> V2 { v2(p.x, p.y) }
+
+/// Links the sides that are left into rings, with what is left on their left side
+fn Shrinking.relinked(s: Shrinking, sides: [Remnant], mut lines: Vec<SkeletonLine>) -> Vec<Vec<Eave>> fails { FeatureError } {
+    // two sides that met along their length leave a ridge
+    let left: Vec<Remnant> = []
+    let used: Vec<bool> = Vec.filled(sides.len(), false)
+    for i in 0..sides.len() {
+        if used[i] { continue }
+        for j in (i + 1)..sides.len() {
+            if !used[j] && sides[j].from == sides[i].to && sides[j].to == sides[i].from {
+                used[i] = true
+                used[j] = true
+                lines.push(SkeletonLine { from: s.places[sides[i].from], to: s.places[sides[i].to] })
+                break
+            }
+        }
+        if !used[i] { left.push(sides[i]) }
+    }
+    // where several rings touch, each side goes on to the one that bounds the same wedge
+    let next: Vec<u64> = []
+    for a in left {
+        let back = flat_place(s.places[a.from]).minus(flat_place(s.places[a.to]))
+        let best: Option<u64> = .None
+        let least = std.f64.INFINITY
+        for j in 0..left.len() {
+            if left[j].from != a.to { continue }
+            let out = flat_place(s.places[left[j].to]).minus(flat_place(s.places[left[j].from]))
+            let turn = std.f64.rem_euclid(std.f64.atan2(out.cross(back), out.dot(back)), std.f64.TAU)
+            if turn < least {
+                least = turn
+                best = .Some(j)
+            }
+        }
+        next.push(best ?? fail .Tangled)
+    }
+    let seen: Vec<bool> = Vec.filled(left.len(), false)
+    let rings: Vec<Vec<Eave>> = []
+    for start in 0..left.len() {
+        if seen[start] { continue }
+        let ring: Vec<Eave> = []
+        let k = start
+        while !seen[k] {
+            seen[k] = true
+            let after = next[k]
+            ring.push(Eave { at: flat_place(s.places[left[after].from]), id: left[after].from, enters: left[k].front, leaves: left[after].front })
+            k = after
+        }
+        if k != start || ring.len() < 3 { fail .Tangled }
+        rings.push(ring)
+    }
+    rings
+}

@@ -85,7 +85,7 @@ export function inspect(triangles: Triangle[]) {
 }
 
 /** Spreads points evenly over the area of a mesh, the same ones every time */
-function spread(triangles: Triangle[], amount: number): Vec[] {
+export function spread(triangles: Triangle[], amount: number): Vec[] {
   const ends: number[] = [];
   let total = 0;
   for (const triangle of triangles) ends.push(total += size(triangle));
@@ -118,7 +118,7 @@ function squaredDistance(p: Vec, [a, b, c]: Triangle): number {
 }
 
 /** The longest way from any of the points to the nearest place of a mesh */
-function farthest(points: Vec[], triangles: Triangle[]): number {
+export function farthest(points: Vec[], triangles: Triangle[]): number {
   const boxes = triangles.map((t) => [0, 1, 2].flatMap((axis) => {
     const all = t.map((q) => q[axis]!);
     return [Math.min(...all), Math.max(...all)];

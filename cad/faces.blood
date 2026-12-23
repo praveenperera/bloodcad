@@ -57,6 +57,11 @@ pub fn Solid.with_flush_faces_joined(s: Solid) -> Solid {
     Solid { faces: Faces { of, surfaces: s.faces.surfaces.clone() }, ..s.clone() }
 }
 
+/// Drops the lines between flush faces, for an operation that puts one shape together from pieces
+///
+/// Such a line means nothing to the caller, and every one costs triangles
+fn Solid.without_seams(s: Solid) -> Solid fails { ShapeError } { s.with_flush_faces_joined().settled()? }
+
 fn root_of(parent: [u64], i: u64) -> u64 {
     let k = i
     while parent[k] != k { k = parent[k] }

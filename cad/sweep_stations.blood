@@ -1,0 +1,83 @@
+namespace cad
+
+/// A stop along a path. A sharp corner has different directions before and after it
+@derive(Copy) struct Station { at: V3, before: V3, after: V3, share: f64 }
+
+/// Steps along a curve that keep a shape of the given reach around it within the tolerance
+fn SpaceCurve.sweep_steps(c: SpaceCurve, reach: f64, tolerance: Tolerance) -> u64 {
+    if c is .Line { .. } { return 1 }
+    if c is .Turn { u, v, sweep, .. } {
+        if (u.len() - v.len()).abs() <= 1e-9 * u.len() && u.dot(v).abs() <= 1e-9 * u.dot(u) {
+            return tolerance.facets(u.len() + reach, sweep.abs())
+        }
+    }
+    // a step `h` of `t` strays by a chord of the turn it makes, both on the path and around it
+    let most: f64 = 1.0
+    for i in 0..=128 {
+        let v = c.velocity(i.to_f64() / 128.0)
+        let speed = v.len()
+        // where a curve stands still its direction says nothing
+        if speed <= 1e-9 { continue }
+        let turn = v.cross(c.bend(i.to_f64() / 128.0)).len() / (speed * speed)
+        most = most.max(((speed + reach * turn) * turn / (8.0 * tolerance.chord)).sqrt()).max(turn / tolerance.step)
+    }
+    if most > MOST_POINTS.to_f64() { MOST_POINTS + 1 } else { std.f64.ceil(most - 1e-9).to_u64() }
+}
+
+/// The path as stops for a shape of the given reach. The last stop of a closed path is its first
+fn Wire.stations(w: Wire, reach: f64, tolerance: Tolerance) -> Vec<Station> fails { FeatureError } {
+    let out: Vec<Station> = []
+    let way: f64 = 0.0
+    for c in w.curves {
+        let n = c.sweep_steps(reach, tolerance)
+        if n > MOST_POINTS || out.len() + n > MOST_POINTS * 10 { fail .Shape(.TooFine) }
+        for i in 0..=n {
+            let t = i.to_f64() / n.to_f64()
+            let at = c.at(t)
+            let heading = c.tangent(t).vector()
+            if i == 0 && out.len() > 0 {
+                out[out.len() - 1].after = heading
+                continue
+            }
+            if out.len() > 0 { way += at.minus(out[out.len() - 1].at).len() }
+            out.push(Station { at, before: heading, after: heading, share: way })
+        }
+    }
+    if w.is_closed() {
+        let end = out.len() - 1
+        out[0].before = out[end].before
+        out[end].after = out[0].after
+    }
+    for o in mut out { o.share = o.share / way }
+    // a path that turns straight back has no plane between its two directions
+    for o in out { if o.before.dot(o.after) < -0.999 { fail .BadPath } }
+    out
+}
+
+/// The path as stops for a shape that turns by `radians` and changes on the way, see `ScaleLaw.motion`
+fn Wire.stations_with(w: Wire, reach: f64, radians: f64, motion: (f64, f64), tolerance: Tolerance) -> Vec<Station>
+fails { FeatureError } {
+    let moves = 2.0 * (motion.0 + reach * radians)
+    let bends = false
+    for c in w.curves { if !(c is .Line { .. }) { bends = true } }
+    // on a bent path the bend and the change each get half of the tolerance
+    let own = if bends && moves > 0.0 { tolerance.shrunk(2.0) } else { tolerance }
+    let pieces = own.wall_steps(reach, radians, motion)
+    if pieces > MOST_POINTS { fail .Shape(.TooFine) }
+    let stops = w.stations(reach, own.shrunk(1.0 + moves / w.length()))?
+    let out: Vec<Station> = [stops[0]]
+    for i in 1..stops.len() {
+        let a = stops[i - 1]
+        let b = stops[i]
+        let n = std.f64.ceil((b.share - a.share) * pieces.to_f64() - 1e-9).max(1.0).to_u64()
+        for j in 1..n { out.push(a.toward(b, j.to_f64() / n.to_f64())) }
+        out.push(b)
+    }
+    out
+}
+
+/// A stop between two others, `t` of the way
+fn Station.toward(a: Station, b: Station, t: f64) -> Station {
+    let heading = a.after.times(1.0 - t).plus(b.before.times(t)).unit()
+    Station { at: a.at.plus(b.at.minus(a.at).times(t)), before: heading, after: heading, share: a.share + (b.share - a.share) * t }
+}

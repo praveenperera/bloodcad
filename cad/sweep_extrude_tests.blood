@@ -1,0 +1,92 @@
+namespace cad
+
+/// The declined of an operation of this area, if any
+fn declined<T>(move r: Result<T, FeatureError>) -> Option<FeatureError> { match move r { .Ok(_) => .None, .Err(e) => .Some(e) } }
+
+test "twist keeps the volume, scale and taper follow the frustum formula" {
+    let square = Profile.new(Loop.rectangle(10.0, 6.0)?)?
+    let fine = Tolerance.new(0.002, 2.0)?
+    let twisted = extrude_shaped(square, 20.0, .{ twist: 90.0, tolerance: fine })?
+    assert near(twisted.volume(), 1200.0, 0.6) && sound(twisted) && twisted.euler() == 2
+    // the end stands across the start
+    assert near(twisted.bounds().high.z, 20.0, 1e-12) && near(twisted.bounds().high.y, 5.83, 0.01)
+    let scaled = extrude_shaped(square, 12.0, .{ end_scale: 0.5 })?
+    assert near(scaled.volume(), 12.0 / 3.0 * (60.0 + 15.0 + 30.0), 1e-9)
+    // walls that lean by 45 degrees move in by the height
+    let leaning = extrude_shaped(square, 2.0, .{ taper: 45.0 })?
+    assert near(leaning.volume(), 60.0 * 2.0 - 32.0 * 2.0 + 4.0 * 8.0 / 3.0, 1e-9)
+    // an s-shaped law from 1 to 1/2 has the mean square of (1 - s/2) with s = 3t^2 - 2t^3
+    let curved = extrude_shaped(square, 10.0, .{ end_scale: 0.5, law: .SCurve, tolerance: fine })?
+    assert near(curved.volume(), 600.0 * (1.0 - 0.5 + 0.25 * 13.0 / 35.0), 0.1)
+}
+
+test "extrusion runs both ways, down and along a slant" {
+    let ring = Profile.with_holes(Loop.circle(5.0)?, [Loop.rectangle(2.0, 2.0)?])?
+    let area = ring.region(Tolerance.standard())?.loops[0].len().to_f64()
+    let disc = area / 2.0 * 25.0 * std.f64.sin(std.f64.TAU / area) - 4.0
+    let both = extrude_shaped(ring, 4.0, .{ back: 3.0 })?
+    assert near(both.volume(), 7.0 * disc, 1e-9) && both.bounds().low.z == -3.0 && both.bounds().high.z == 4.0
+    assert both.euler() == 0
+    let down = extrude_shaped(ring, -4.0, .{ twist: 30.0 })?
+    assert down.bounds().low.z == -4.0 && down.bounds().high.z == 0.0 && sound(down)
+    let slant = ring.drawing().on(Plane.named(.Xy, 1.0)?).extrude_by(v3(3.0, 0.0, 4.0))?
+    assert near(slant.volume(), 4.0 * disc, 1e-9) && near(slant.bounds().high.x, 8.0, 1e-9)
+    let back = ring.drawing().on(Plane.named(.Xy, 1.0)?).extrude_by(v3(3.0, 0.0, -4.0))?
+    assert near(back.volume(), 4.0 * disc, 1e-9) && near(back.bounds().low.z, -3.0, 1e-9)
+}
+
+test "shaped extrusions refuse sizes without a solid" {
+    let square = Profile.new(Loop.rectangle(10.0, 6.0)?)?
+    assert declined(try extrude_shaped(square, 0.0)) == .Some(.BadSize)
+    assert declined(try extrude_shaped(square, std.f64.NAN)) == .Some(.BadSize)
+    assert declined(try extrude_shaped(square, 5.0, .{ end_scale: 0.0 })) == .Some(.BadSize)
+    assert declined(try extrude_shaped(square, 5.0, .{ taper: 90.0 })) == .Some(.BadAngle)
+    assert declined(try extrude_shaped(square, 5.0, .{ taper: 45.0 })) == .Some(.Shape(.BadInset))
+    // an outline that is one curve from end to end is cut as finely as one made of quarters
+    let quarters = Profile.new(Loop.ellipse(10.0, 2.0)?)?
+    let whole = Profile.new(Loop.from_curves([Curve.ellipse_arc(v2(0.0, 0.0), 10.0, 2.0, 0.0, 360.0)?])?)?
+    let fine = Tolerance.new(0.005, 30.0)?
+    let want = extrude_shaped(quarters, 10.0, .{ twist: 180.0, tolerance: fine })?
+    let made = extrude_shaped(whole, 10.0, .{ twist: 180.0, tolerance: fine })?
+    assert made.triangle_count() * 10 >= want.triangle_count() * 9 && near(made.volume(), want.volume(), 1.0)
+    // a turn never makes a shape run through itself, as every height holds the profile once
+    let bar = Profile.new(Loop.rectangle(10.0, 0.5)?.moved(Affine2.shift(20.0, 0.0))?)?
+    assert near(extrude_shaped(bar, 0.2, .{ twist: 720.0 })?.volume(), 1.0, 0.02)
+}
+
+test "revolution around a leaning axis equals an upright one" {
+    let blade = Profile.new(Loop.rectangle(2.0, 4.0)?.moved(Affine2.shift(6.0, 1.0))?)?
+    let upright = revolve(blade, 120.0)?
+    let up = Direction.new(v3(1.0, 2.0, 2.0))?
+    let plane = Plane.new(v3(3.0, 1.0, -2.0), Direction.new(v3(2.0, -1.0, 0.0))?, Direction.new(v3(2.0, 4.0, -5.0))?)?
+    // sketch y of this plane runs along the axis
+    assert near(plane.y().vector().dot(up.vector()).abs(), 1.0, 1e-12)
+    let leaning = blade.drawing().on(plane).revolve(Axis { through: plane.origin(), direction: up }, 120.0)?
+    assert near(leaning.volume(), upright.volume(), 1e-9) && near(leaning.area(), upright.area(), 1e-9) && sound(leaning)
+    // the same with the profile on the other side
+    let left = blade.moved(Affine2.shift(-12.0, 0.0))?
+    let other = left.drawing().on(plane).revolve(Axis { through: plane.origin(), direction: up }, 120.0)?
+    assert near(other.volume(), upright.volume(), 1e-9)
+    // an axis that leaves the plane of the profile
+    assert (try blade.drawing().on(Plane.named(.Xy)?).revolve(Axis {})).err() == .Some(ShapeError.CrossesAxis)
+}
+
+test "lofts join different outlines, end in tips and run smoothly" {
+    let square = Profile.new(Loop.rectangle(6.0, 6.0)?)?
+    let disc = Profile.new(Loop.circle(2.0)?)?
+    let funnel = loft_shaped([Section.at_height(square.clone(), 0.0), Section.at_height(disc.clone(), 5.0)])?
+    assert sound(funnel) && funnel.euler() == 2 && funnel.volume() > 5.0 * 12.5 && funnel.volume() < 5.0 * 36.0
+    assert near(funnel.bounds().high.x, 3.0, 1e-12) && near(funnel.bounds().low.y, -3.0, 1e-12)
+    let pyramid = loft_shaped([Section.at_height(square.clone(), 0.0)], .{ end_point: .Some(v3(1.0, 0.0, 5.0)) })?
+    assert near(pyramid.volume(), 60.0, 1e-9) && pyramid.triangle_count() == 6
+    let spindle = loft_shaped([Section.at_height(square.clone(), 0.0)], .{ start_point: .Some(v3(0.0, 0.0, -2.0)), end_point: .Some(v3(0.0, 0.0, 5.0)) })?
+    assert near(spindle.volume(), 84.0, 1e-9)
+    // through half widths 3, 2 and 3 at even heights runs the parabola 2 + (z/5 - 1)^2
+    let wide = Section.at_height(square.clone(), 0.0)
+    let waist = [wide, Section.at_height(Profile.new(Loop.rectangle(4.0, 4.0)?)?, 5.0), Section.at_height(square.clone(), 10.0)]
+    let smooth = loft_shaped(waist, .{ ruled: false, tolerance: Tolerance.new(0.0005, 8.0)? })?
+    assert near(smooth.volume(), 4.0 * 10.0 * (4.0 + 4.0 / 3.0 + 0.2), 0.05) && sound(smooth)
+    assert declined(try loft_shaped([Section.at_height(square.clone(), 0.0)])) == .Some(.Mismatch)
+    let holed = Profile.with_holes(Loop.rectangle(6.0, 6.0)?, [Loop.circle(1.0)?])?
+    assert declined(try loft_shaped([Section.at_height(square.clone(), 0.0), Section.at_height(holed, 5.0)])) == .Some(.Mismatch)
+}

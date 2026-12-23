@@ -602,8 +602,7 @@ fn Solid.with_bodies_joined(move s: Solid, mut report: RepairReport) -> Solid fa
 /// one flat face. Flush faces become one and share the lower face number. Fails with `Nothing` when the whole solid is that thin, and with `CrossesItself` when a
 /// contact is too close to tidy up
 pub fn Solid.simplified(s: Solid) -> Solid fails { InspectError } {
-    let joined = s.with_flush_faces_joined()
-    let clean = try joined.settled()
+    let clean = try s.without_seams()
     match move clean {
         .Ok(solid) => solid
         .Err(e) => { if e == .Nothing { fail .Nothing } else { fail .CrossesItself } }

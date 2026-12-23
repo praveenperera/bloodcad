@@ -1,0 +1,194 @@
+namespace cad
+
+/// Rings with the same number of points, to be joined into one surface
+///
+/// `outline` holds the number of points of each loop in a ring. Point `i` of one ring joins point `i`
+/// of the next
+struct Rings { outline: Vec<u64>, places: Vec<Vec<V3>> }
+
+/// How the open ends of stacked rings are closed. Triangles count the points of their ring
+enum RingEnds { Capped { first: Vec<u64>, last: Vec<u64> }, Joined }
+
+/// Twice the most that both triangles of a quad `a b c d` stray from the straight lines between its sides
+fn quad_twist(a: V3, b: V3, c: V3, d: V3) -> f64 {
+    let n = c.minus(a).cross(d.minus(b))
+    if n.len() < 1e-12 { return 0.0 }
+    a.plus(c).minus(b).minus(d).dot(n.unit()).abs() / 2.0
+}
+
+/// The largest twist between two rings with the same outline
+fn ring_twist(outline: [u64], low: [V3], high: [V3]) -> f64 {
+    let most: f64 = 0.0
+    let start: u64 = 0
+    for n in outline {
+        for i in 0..n {
+            let b = start + (i + 1) % n
+            most = most.max(quad_twist(low[start + i], low[b], high[b], high[start + i]))
+        }
+        start += n
+    }
+    most
+}
+
+/// The number of steps from ring to ring that leaves about as much twist to the sides as to the steps
+fn twist_steps(twist: f64, tolerance: Tolerance) -> f64 { std.f64.ceil((twist / tolerance.chord).sqrt() - 1e-9).max(1.0) }
+
+/// Cuts every side of the rings into even pieces, short enough that turning against the next ring
+/// keeps the walls within the tolerance. Returns the number of pieces of each side
+fn Rings.split_sides(mut r: Rings, tolerance: Tolerance) -> Vec<u64> fails { ShapeError } {
+    let pieces: Vec<u64> = []
+    let total: u64 = 0
+    let start: u64 = 0
+    let outline: Vec<u64> = []
+    for n in r.outline {
+        let points: u64 = 0
+        for i in 0..n {
+            let (a, b) = (start + i, start + (i + 1) % n)
+            let most: f64 = 0.0
+            for k in 1..r.places.len() {
+                most = most.max(quad_twist(r.places[k - 1][a], r.places[k - 1][b], r.places[k][b], r.places[k][a]))
+            }
+            let wanted = std.f64.ceil(most / tolerance.chord - 1e-9).max(1.0)
+            if !(wanted <= MOST_POINTS.to_f64()) { fail .TooFine }
+            pieces.push(wanted.to_u64())
+            points += wanted.to_u64()
+        }
+        outline.push(points)
+        total += points
+        start += n
+    }
+    if total == start { return pieces }
+    if 2 * total * r.places.len() > MOST_TRIANGLES { fail .TooFine }
+    let places: Vec<Vec<V3>> = []
+    for row in r.places {
+        let out: Vec<V3> = []
+        let first: u64 = 0
+        for n in r.outline {
+            for i in 0..n {
+                let (a, b) = (row[first + i], row[first + (i + 1) % n])
+                let k = pieces[first + i]
+                for j in 0..k { out.push(a.plus(b.minus(a).times(j.to_f64() / k.to_f64()))) }
+            }
+            first += n
+        }
+        places.push(out)
+    }
+    r.outline = move outline
+    r.places = move places
+    pieces
+}
+
+/// The triangles of a flat ring after `split_sides`
+fn Region.triangles_split(r: Region, pieces: [u64]) -> Vec<u64> fails { ShapeError } {
+    let loops: Vec<Vec<V2>> = []
+    let start: u64 = 0
+    for l in r.loops {
+        let out: Vec<V2> = []
+        for i in 0..l.len() {
+            let (a, b) = (l[i], l[(i + 1) % l.len()])
+            let k = pieces[start + i]
+            for j in 0..k { out.push(a.plus(b.minus(a).times(j.to_f64() / k.to_f64()))) }
+        }
+        start += l.len()
+        loops.push(out)
+    }
+    Region.new(move loops)?.triangles()
+}
+
+/// Builds the solid and proves that it does not pass through itself
+///
+/// Points that share a place with their neighbor in the ring or in the next ring become one, so a
+/// ring may shrink to a point
+fn Rings.solid(r: Rings, ends: RingEnds) -> Solid fails { FeatureError } {
+    let count: u64 = 0
+    for n in r.outline { count += n }
+    let layers = r.places.len()
+    if layers < 2 { fail .Mismatch }
+    if 2 * count * layers > MOST_TRIANGLES { fail .Shape(.TooFine) }
+    let soup = Soup { points: [], corners: [] }
+    // points that lie within a sketch join of each other along the ring or the path are one
+    let ids: Vec<Vec<u64>> = []
+    for k in 0..layers {
+        let row: Vec<u64> = []
+        let start: u64 = 0
+        for n in r.outline {
+            for i in 0..n {
+                let p = r.places[k][start + i]
+                if !p.in_reach() { fail .Shape(.OutOfReach) }
+                let same: Option<u64> = .None
+                if k > 0 && soup.points[ids[k - 1][start + i]].minus(p).len() <= JOIN { same = .Some(ids[k - 1][start + i]) }
+                if i > 0 && soup.points[row[start + i - 1]].minus(p).len() <= JOIN { same = .Some(row[start + i - 1]) }
+                if i + 1 == n && n > 1 && soup.points[row[start]].minus(p).len() <= JOIN { same = .Some(row[start]) }
+                row.push(same ?? soup.points.len())
+                if same is .None { soup.points.push(p) }
+            }
+            start += n
+        }
+        ids.push(row)
+    }
+    let steps = if ends is .Joined { layers } else { layers - 1 }
+    for k in 0..steps {
+        let start: u64 = 0
+        for n in r.outline {
+            for i in 0..n {
+                let a = start + i
+                let b = start + (i + 1) % n
+                let next = (k + 1) % layers
+                soup.quad(ids[k][a], ids[k][b], ids[next][b], ids[next][a])
+            }
+            start += n
+        }
+    }
+    if ends is .Capped { first, last } {
+        for t in 0..(first.len() / 3) { soup.triangle(ids[0][first[3 * t + 2]], ids[0][first[3 * t + 1]], ids[0][first[3 * t]]) }
+        let end = layers - 1
+        for t in 0..(last.len() / 3) { soup.triangle(ids[end][last[3 * t]], ids[end][last[3 * t + 1]], ids[end][last[3 * t + 2]]) }
+    }
+    move soup.solid()?
+}
+
+/// Proves the triangles closed and free of crossings, whichever way they face
+fn Soup.solid(move s: Soup) -> Solid fails { FeatureError } {
+    let Soup { points, corners, .. } = move s
+    match (try Solid.from_triangles(points.clone(), corners.clone())) {
+        .Ok(made) => made.clone().proven()?
+        .Err(e) => {
+            if e != .InsideOut { fail .Shape(e) }
+            flip_corners(mut corners)
+            core(try Solid.from_triangles(move points, move corners))?.proven()?
+        }
+    }
+}
+
+/// Points per loop and the triangles of a flat ring
+fn Region.outline(r: Region) -> Vec<u64> { [l.len() for l in r.loops] }
+
+/// All points of the loops in one row, moved into space
+fn Region.placed(r: Region, by: Affine) -> Vec<V3> {
+    let out: Vec<V3> = []
+    for l in r.loops { for p in l { out.push(by.point(v3(p.x, p.y, 0.0))) } }
+    out
+}
+
+/// The farthest point of a region from the sketch origin
+fn Region.reach(r: Region) -> f64 {
+    let far: f64 = 0.0
+    for l in r.loops { for p in l { far = far.max(p.len()) } }
+    far
+}
+
+/// Facet counts with every curve cut into pieces no longer than `most`
+fn Profile.facets_split(p: Profile, tolerance: Tolerance, most: f64) -> Vec<Vec<u64>> {
+    let counts = p.facets(tolerance)
+    for i in 0..counts.len() {
+        let curves = p.loops[i].curves()
+        for k in 0..curves.len() {
+            let length = curves[k].length()
+            let pieces = std.f64.ceil(length / most - 1e-9)
+            // too many come out as more than every caller accepts
+            let n = if !(pieces <= MOST_POINTS.to_f64()) { MOST_POINTS + 1 } else if pieces >= 1.0 { pieces.to_u64() } else { 1 }
+            if n > counts[i][k] { counts[i][k] = n }
+        }
+    }
+    counts
+}

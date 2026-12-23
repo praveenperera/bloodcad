@@ -312,7 +312,7 @@ test "flat walls whose corners lie on a circle are no cylinder" {
     }
 
     // a rounded corner has an axis, but not together with the walls that it runs into
-    let smooth = fillet_edge(block, v3(10.0, 8.0, 3.0), 3.0)?
+    let smooth = fillet(block, block.edges_at([v3(10.0, 8.0, 3.0)])?, 3.0)?
     let bend: Vec<u64> = [t for t in 0..smooth.triangle_count() if smooth.normal(t).z == 0.0 && smooth.normal(t).x.abs() > 1e-9 && smooth.normal(t).y.abs() > 1e-9]
     assert mate_kind(smooth, smooth.choose_faces(bend)?)? == "axis"
     let more: Vec<u64> = [t for t in 0..smooth.triangle_count() if smooth.normal(t).z == 0.0 && smooth.normal(t).x >= 0.0 && smooth.normal(t).y >= 0.0]

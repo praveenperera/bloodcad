@@ -1,0 +1,207 @@
+namespace cad
+
+/// Neighboring facets that turn by more than this belong to different faces, as a cosine of 20 degrees
+const SAME_FACE: f64 = 0.9396926207859084
+/// An edge flatter than this cannot be rounded, as a sine of one degree
+const FLAT_EDGE: f64 = 0.017
+
+/// Whether the two triangles at side `h` lie on one smooth face
+fn Solid.is_smooth(s: Solid, h: u64) -> bool {
+    s.normal(h / 3).unit().dot(s.normal(s.pair[h] / 3).unit()) >= SAME_FACE
+}
+
+/// Sine of the turn at side `h`: positive where the solid bulges, negative at an inner edge
+fn Solid.bulge(s: Solid, h: u64) -> f64 {
+    s.normal(h / 3).unit().cross(s.normal(s.pair[h] / 3).unit()).dot(s.along(h))
+}
+
+/// The direction of side `h`
+fn Solid.along(s: Solid, h: u64) -> V3 { s.corner(after(h)).minus(s.corner(h)).unit() }
+
+/// Sides that leave the start of `h`, counterclockwise seen from outside, beginning with `h`
+fn Solid.fan(s: Solid, h: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let k = h
+    loop {
+        out.push(k)
+        k = s.pair[before(k)]
+        if k == h { break }
+    }
+    out
+}
+
+/// Sides that leave a corner, from `first` counterclockwise up to the triangle left of `last`
+fn Solid.sector(s: Solid, first: u64, last: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let k = first
+    loop {
+        out.push(k)
+        if k / 3 == last / 3 || out.len() > s.corners.len() { break }
+        k = s.pair[before(k)]
+    }
+    out
+}
+
+/// Where a trail is, the line on the surface where a plane cuts it: at the start of a side, or on a side
+@derive(Copy) enum TrailSpot { Corner(u64), Side(u64) }
+
+/// The first spot of a trail that leaves a corner over the given sides, listed counterclockwise
+///
+/// `rising` tells whether these sides run from the back of the plane to its front
+fn Solid.leave_corner(s: Solid, sector: [u64], normal: V3, rising: bool) -> Option<TrailSpot> {
+    let at = s.corner(sector[0])
+    let slack = 1e-9 * (1.0 + at.len())
+    for k in sector {
+        let b = plane_height(s.corner(after(k)), at, normal, slack)
+        let c = plane_height(s.corner(before(k)), at, normal, slack)
+        if b == 0.0 { return .Some(.Corner(after(k))) }
+        if c == 0.0 { return .Some(.Corner(before(k))) }
+        if (if rising { b < 0.0 && c > 0.0 } else { b > 0.0 && c < 0.0 }) { return .Some(.Side(after(k))) }
+    }
+    .None
+}
+
+/// The first spot of a trail that leaves the middle of a side over the triangle of that side
+fn Solid.leave_side(s: Solid, h: u64, at: V3, normal: V3) -> TrailSpot {
+    let slack = 1e-9 * (1.0 + at.len())
+    let tip = plane_height(s.corner(before(h)), at, normal, slack)
+    if tip == 0.0 { return .Corner(before(h)) }
+    if (tip > 0.0) == (s.corner(h).minus(at).dot(normal) > 0.0) { .Side(after(h)) } else { .Side(before(h)) }
+}
+
+/// Follows the cut of a plane through `at` over one face
+///
+/// `barred` marks the sides that no trail may cross, besides those between two faces
+fn Solid.trail(s: Solid, at: V3, first: Option<TrailSpot>, normal: V3, length: f64, barred: [bool]) -> Vec<V3> {
+    let slack = 1e-9 * (1.0 + at.len())
+    let out: Vec<V3> = [at]
+    let spot = first
+    let way: f64 = 0.0
+    for _ in 0..s.corners.len() {
+        let .Some(now) = spot else { break }
+        let last = out[out.len() - 1]
+        let here = match now {
+            .Corner(h) => s.corner(h)
+            .Side(h) => {
+                let p = s.corner(h)
+                let q = s.corner(after(h))
+                let a = plane_height(p, at, normal, slack)
+                let b = plane_height(q, at, normal, slack)
+                p.plus(q.minus(p).times(a / (a - b)))
+            }
+        }
+        let step = here.minus(last)
+        if step.len() > slack {
+            out.push(here)
+            way += step.len()
+        }
+        if way >= length { break }
+        spot = .None
+        match now {
+            .Side(h) => {
+                if barred[h] || !s.is_smooth(h) { break }
+                let g = s.pair[h]
+                let tip = before(g)
+                let d = plane_height(s.corner(tip), at, normal, slack)
+                if d == 0.0 { spot = .Some(.Corner(tip)) }
+                // the side of the new triangle whose ends lie on both sides of the plane
+                else if (d > 0.0) != (plane_height(s.corner(g), at, normal, slack) > 0.0) { spot = .Some(.Side(tip)) }
+                else { spot = .Some(.Side(after(g))) }
+            }
+            .Corner(h) => {
+                let heading = step.unit()
+                let edge = false
+                let best = 0.0
+                for k in s.fan(h) {
+                    if barred[k] || !s.is_smooth(k) { edge = true }
+                    let b = plane_height(s.corner(after(k)), at, normal, slack)
+                    let c = plane_height(s.corner(before(k)), at, normal, slack)
+                    if b == 0.0 {
+                        let ahead = s.along(k).dot(heading)
+                        // a crease that runs on along the plane belongs to both faces beside it
+                        if ahead > best + 1e-12 {
+                            best = ahead
+                            spot = .Some(.Corner(after(k)))
+                        }
+                    } else if b > 0.0 && c < 0.0 || b < 0.0 && c > 0.0 {
+                        let p = s.corner(after(k))
+                        let q = s.corner(before(k))
+                        let ahead = p.plus(q.minus(p).times(b / (b - c))).minus(here).unit().dot(heading)
+                        if ahead > best + 1e-12 {
+                            best = ahead
+                            spot = .Some(.Side(after(k)))
+                        }
+                    }
+                }
+                if edge && best < 1.0 - 1e-9 { spot = .None }
+            }
+        }
+    }
+    out
+}
+
+/// Height over a plane, with everything within rounding on it
+@inline fn plane_height(p: V3, at: V3, normal: V3, slack: f64) -> f64 {
+    let d = p.minus(at).dot(normal)
+    if d.abs() <= slack { 0.0 } else { d }
+}
+
+/// The two places where a cross-section of an edge starts and ends, and the middle of the ball
+@derive(Copy) struct Touch { a: V2, b: V2, center: V2 }
+
+/// One straight piece of a trail in the cross-section
+@derive(Copy) struct Stride { from: V2, along: V2, length: f64, first: bool, last: bool }
+
+fn strides(points: [V2]) -> Vec<Stride> {
+    let out: Vec<Stride> = []
+    for i in 1..points.len() {
+        let d = points[i].minus(points[i - 1])
+        out.push(Stride { from: points[i - 1], along: d.times(1.0 / d.len()), length: d.len(), first: i == 1, last: i + 1 == points.len() })
+    }
+    out
+}
+
+/// Fits a circle between two lines of straight pieces that leave the same corner
+///
+/// Nothing comes back when it does not fit on them
+fn rolling_ball(a: [V2], b: [V2], radius: f64) -> Option<Touch> {
+    let row = strides(a)
+    let other = strides(b)
+    if row.len() == 0 || other.len() == 0 { return .None }
+    let side: f64 = if row[0].along.cross(other[0].along) > 0.0 { 1.0 } else { -1.0 }
+    let best: Option<Touch> = .None
+    let least = std.f64.INFINITY
+    for p in row { for q in other {
+        let from = p.from.plus(p.along.left().times(radius * side))
+        let to = q.from.plus(q.along.left().times(-radius * side))
+        let turn = p.along.cross(q.along)
+        if turn * side < 1e-9 { continue }
+        let gap = to.minus(from)
+        let u = gap.cross(q.along) / turn
+        let v = gap.cross(p.along) / turn
+        // a little beyond a piece is fine where the next one goes on, as the ball then sits on the bend
+        let past_p = (0.0 - u).max(u - p.length).max(0.0)
+        let past_q = (0.0 - v).max(v - q.length).max(0.0)
+        let room = 1e-7 * (1.0 + radius)
+        if (u < -room && p.first) || (u > p.length + room && p.last) || (v < -room && q.first) || (v > q.length + room && q.last) { continue }
+        if past_p + past_q < least - 1e-12 {
+            least = past_p + past_q
+            best = .Some(Touch {
+                a: p.from.plus(p.along.times(std.f64.clamp(u, 0.0, p.length))),
+                b: q.from.plus(q.along.times(std.f64.clamp(v, 0.0, q.length))),
+                center: from.plus(p.along.times(u)),
+            })
+        }
+    } }
+    if least <= 0.2 * radius { best } else { .None }
+}
+
+/// The point at a distance along a line of straight pieces
+fn walk_along(points: [V2], distance: f64) -> Option<V2> {
+    let rest = distance
+    for p in strides(points) {
+        if rest <= p.length + 1e-7 { return .Some(p.from.plus(p.along.times(rest.min(p.length)))) }
+        rest -= p.length
+    }
+    .None
+}

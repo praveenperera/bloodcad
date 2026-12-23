@@ -1,0 +1,50 @@
+namespace cad
+
+/// Why a sweep, hull, edge, shell, thread, pattern or other feature cannot be built
+@derive(Copy, Eq, std.Show) pub enum FeatureError {
+    /// The core refused an outline, a size, a transform or a Boolean
+    Shape(ShapeError)
+    /// Outlines that make no drawing
+    Outline(DrawingError)
+    /// A length, radius or count that is not a usable number
+    BadSize
+    /// An angle outside the range of the operation
+    BadAngle
+    /// A path with too few points, a doubled point or a full turn back on itself
+    BadPath
+    /// Lists that have to be equally long, or positions that have to rise from 0 to 1
+    Mismatch
+    /// The result would pass through itself, so the bend, twist, radius or wall does not fit
+    Tangled
+    /// A radius, setback, wall or draft too large for the faces around it
+    TooLarge
+    /// Edges that cannot be rounded or cut: flat ones, or outward and inward ones that meet badly
+    BadEdge
+    /// A place where several edges or faces meet, so it does not choose one of them
+    Unclear
+    /// The operation needs a flat face there
+    NotFlat
+    /// The operation needs a shape without hollows or dents
+    NotConvex
+    /// Points or faces that enclose no volume
+    Flat
+    /// The solid does not reach the plane, face or tool
+    Missed
+}
+
+/// Turns a refusal of the core into one of this area
+fn core<T>(move r: Result<T, ShapeError>) -> T fails { FeatureError } {
+    // both areas have a name for a surface that passes through itself, and callers look for one
+    match move r { .Ok(v) => v, .Err(e) => if e == .Tangled { fail .Tangled } else { fail .Shape(e) } }
+}
+
+/// Turns a refusal of the drawings into one of this area
+fn drawn<T>(move r: Result<T, DrawingError>) -> T fails { FeatureError } {
+    match move r {
+        .Ok(v) => v
+        .Err(e) => {
+            if e is .Shape(e) { if e == .Tangled { fail .Tangled } else { fail .Shape(e) } }
+            fail .Outline(e)
+        }
+    }
+}

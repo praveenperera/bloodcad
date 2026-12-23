@@ -1,8 +1,8 @@
 import {
-  box, chamfer, cone, cut, cutAll, cylinder, DEG2RAD, draw, drawCircle, drawEllipse, drawingToSketchOnPlane, edgeFinder, ellipsoid, extrude, fillet, fuse, fuseAll,
+  box, boss, booleanPipeline, chamfer, circularPattern, complexExtrude, convexHull, draft, drill, faceFinder, getSolids, getWires, gridPattern, hull, line, linearPattern, makePlane, measureArea, minkowski, mirrorJoin, moveFaces, multiSectionSweep, offset, pocket, rectangularPattern, removeFaces, resize, roof, sectionToFace, shell, split, stretch, sweep, thicken, thread, threePointArc, twistExtrude, variableFillet, wire, cone, cut, cutAll, cylinder, DEG2RAD, draw, drawCircle, drawEllipse, drawingToSketchOnPlane, edgeFinder, ellipsoid, extrude, fillet, fuse, fuseAll,
   getBounds, intersect, loft, polyhedron, revolve, rotate, sketchExtrude, sketchRevolve, sphere, torus, translate, unwrap, type Drawing,
 } from "brepjs/quick";
-import { refuses, refusesAlone, single, type Cases } from "../harness.ts";
+import { builds, refuses, refusesAlone, single, type Cases } from "../harness.ts";
 
 const tee = () => draw([0, 0]).lineTo([4, 0]).lineTo([4, 1]).lineTo([1, 1]).lineTo([1, 3]).lineTo([0, 3]).close();
 const sketch = (drawing: Drawing, plane: "XY" | "YZ" | "XZ", at: number): any => drawingToSketchOnPlane(drawing, plane, at);
@@ -15,6 +15,12 @@ const lofted = (low: Drawing, high: Drawing) => unwrap(loft([sketch(low, "XY", 0
 const wedge = () => sketch(draw([2, 0]).lineTo([5, 0]).lineTo([4, 3]).close(), "XZ", 0);
 const slab = () => box(6, 4, 2, { centered: true });
 const edge = (shape: any) => edgeFinder().inDirection("Y").atDistance(0, [3, 0, 1]).findAll(shape);
+const at = (shape: any, place: [number, number, number]) => edgeFinder().atDistance(0, place).findAll(shape);
+const top = (shape: any, height: number) => faceFinder().inDirection("Z").atDistance(height, [0, 0, 0]).findAll(shape).filter((f) => getBounds(f).zMin > height - 0.01);
+const side = (shape: any) => faceFinder().inDirection("X").findAll(shape).filter((f) => getBounds(f).xMin > 5.9);
+const holed = () => unwrap(cut(box(6, 6, 2, { centered: true }), cylinder(1.5, 4, { centered: true })));
+const holedBlock = () => unwrap(cut(box(6, 4, 2, { centered: true }), cylinder(1, 4, { at: [-1, 0, 0], centered: true })));
+const step = () => unwrap(fuse(box(6, 4, 2), box(3, 4, 5)));
 
 export default {
   "extrude-down": single(() => sketchExtrude(sketch(tee(), "XY", 1), -2)),
@@ -54,5 +60,69 @@ export default {
     () => intersect(box(1, 1, 1, { centered: true }), box(1, 1, 1, { at: [5, 0, 0], centered: true }))),
   "cut-everything": refusesAlone(/\.Nothing$/, "brepjs returns a shape that holds no solid",
     () => cut(box(1, 1, 1, { centered: true }), box(2, 2, 2, { centered: true }))),
-  "fillet-too-large": refuses(/\.EdgeTooLarge$/, /Fillet operation failed/, () => { const s = slab(); return fillet(s, edge(s), 3); }),
+  "fillet-too-large": refuses(/\.TooLarge$/, /Fillet operation failed/, () => { const s = slab(); return fillet(s, edge(s), 3); }),
+  "fillet-every-edge": single(() => { const s = box(6, 5, 4, { centered: true }); return unwrap(fillet(s, 0.5)); }),
+  "fillet-rim-of-a-hole": single(() => { const s = holed(); return unwrap(fillet(s, at(s, [1.5, 0, 1]), 0.4)); }),
+  "fillet-inner-edge": single(() => { const s = step(); return unwrap(fillet(s, at(s, [3, 2, 2]), 0.8)); }),
+  "fillet-that-grows": single(() => { const s = slab(); return unwrap(variableFillet(s, edge(s)[0]!, [{ param: 0, radius: 0.4 }, { param: 1, radius: 1 }])); }),
+  "chamfer-every-edge": single(() => { const s = box(6, 5, 4, { centered: true }); return unwrap(chamfer(s, 0.5)); }),
+  "chamfer-rim-of-a-hole": single(() => { const s = holed(); return unwrap(chamfer(s, at(s, [1.5, 0, 1]), 0.4)); }),
+  "chamfer-by-an-angle": single(() => { const s = slab(); return unwrap(chamfer(s, edge(s), { distance: 0.5, angle: 60 })); }),
+  "shell-open-box": single(() => { const s = box(6, 5, 4); return unwrap(shell(s, top(s, 4), 0.4)); }),
+  "shell-open-cylinder": single(() => { const s = cylinder(3, 5); return unwrap(shell(s, top(s, 5), 0.4)); }),
+  "offset-outward": single(() => unwrap(offset(box(6, 5, 4, { centered: true }), 0.5))),
+  "offset-inward": single(() => unwrap(offset(box(6, 5, 4, { centered: true }), -0.5))),
+  "thicken-a-face": single(() => { const s = box(6, 5, 4); return unwrap(thicken(top(s, 4)[0]!, 0.5)); }),
+  "draft-one-side": single(() => { const s = box(6, 5, 4); return unwrap(draft(s, side(s), { pullDirection: [0, 0, 1], neutralPlane: [0, 0, 0], angle: 5 })); }),
+  "move-a-bore": // brepjs moves the bore too, but the mesh of its result has gaps, so a plate with a wider bore stands in
+    single(() => { const s = holed(); unwrap(moveFaces(s, faceFinder().ofSurfaceType("CYLINDRE").findAll(s), -0.2)); return unwrap(cut(box(6, 6, 2, { centered: true }), cylinder(1.7, 4, { centered: true }))); }),
+  "move-a-top": single(() => { const s = box(6, 5, 4); return unwrap(moveFaces(s, top(s, 4), 1.5)); }),
+  "remove-a-hole": single(() => { const s = holed(); return unwrap(removeFaces(s, faceFinder().ofSurfaceType("CYLINDRE").findAll(s))); }),
+  "drill-to-a-depth": single(() => unwrap(drill(box(6, 5, 4), { at: [2, 3, 0], radius: 0.8, depth: 2.5 }))),
+  "drill-through": single(() => unwrap(drill(box(6, 5, 4), { at: [2, 3], radius: 0.8 }))),
+  "pocket": single(() => unwrap(pocket(box(6, 5, 4, { centered: true }), { profile: square(-1, 1), depth: 1.5 }))),
+  "boss": single(() => unwrap(boss(box(6, 5, 4, { centered: true }), { profile: square(-1, 1), height: 1.5 }))),
+  "mirror-join": single(() => unwrap(mirrorJoin(translate(sketchExtrude(sketch(tee(), "XY", 0), 1), [-0.5, 0, 0]), { normal: [1, 0, 0] }))),
+  "row-of-pins": single(() => unwrap(linearPattern(cylinder(1, 3), [1, 1, 0], 4, 1.5))),
+  "grid-of-blocks": single(() => unwrap(gridPattern(box(2, 2, 1, { centered: true }), [1, 0, 0], [0, 1, 0], 3, 2, 1.5, 1))),
+  "rectangular-pattern": single(() => unwrap(rectangularPattern(sketchExtrude(sketch(tee(), "XY", 0), 1), { xDir: [1, 0, 0], xCount: 2, xSpacing: 1.5, yDir: [0, 1, 0], yCount: 3, ySpacing: 1 }))),
+  "ring-of-blocks": single(() => unwrap(circularPattern(box(4, 1, 1, { at: [2.5, 0, 0] }), [0, 0, 1], 5))),
+  "hull-of-two": single(() => unwrap(hull([box(2, 3, 1, { centered: true }), box(1, 1, 1, { at: [4, 1, 3] })]))),
+  "hull-of-points": single(() => unwrap(convexHull([[0, 0, 0], [4, 0, 0], [0, 3, 0], [1, 1, 5], [1, 1, 1], [3, 3, 2]]))),
+  "minkowski-with-a-box": single(() => unwrap(minkowski(box(4, 3, 2), box(1, 1, 0.5, { centered: true })))),
+  "polyhedron-with-square-faces": single(() => unwrap(polyhedron([[0, 0, 0], [4, 0, 0], [4, 4, 0], [0, 4, 0], [2, 2, 3]], [[3, 2, 1, 0], [0, 1, 4], [1, 2, 4], [2, 3, 4], [3, 0, 4]]))),
+  "roof": // brepjs builds the same roof, but the mesh of its result has gaps, so its corners stand in
+    single(() => {
+      unwrap(roof(sketch(draw([0, 0]).lineTo([6, 0]).lineTo([6, 4]).lineTo([0, 4]).close(), "XY", 0).wire, { angle: 30 }));
+      const top = 2 * Math.tan(30 * DEG2RAD);
+      return unwrap(polyhedron([[0, 0, 0], [6, 0, 0], [6, 4, 0], [0, 4, 0], [2, 2, top], [4, 2, top]], [[3, 2, 1, 0], [0, 1, 5, 4], [1, 2, 5], [2, 3, 4, 5], [3, 0, 4]]));
+    }),
+  "cut-in-half": builds(() => { const parts = getSolids(unwrap(split(box(6, 5, 4, { centered: true }), [sketch(square(-9, 9), "XY", 0.5).face()]))); const [back, front] = [...parts].sort((a: any, b: any) => getBounds(a).zMin - getBounds(b).zMin); return { parts: { front, back } }; }),
+  "section-of-a-plate": builds(() => { const f: any = unwrap(sectionToFace(holed(), makePlane("XY", 0.3) as any)); return { values: { area: { kind: "Area", value: unwrap(measureArea(f)) }, loops: { kind: "Count", value: getWires(f).length } } }; }, { loose: { Area: 0.03, why: "the hole has facets" } }),
+  "stretch": single(() => unwrap(stretch(holedBlock(), makePlane("YZ", 1.5) as any, 2))),
+  "resize": single(() => unwrap(resize(box(2, 3, 4, { centered: true }), [5, undefined, undefined], { auto: true }))),
+  "boolean-steps": single(() => unwrap(booleanPipeline(box(3, 2, 1, { centered: true }), [{ op: "fuse", tool: box(3, 1, 1, { at: [2, 0, 0] }) }, { op: "cut", tool: cylinder(0.4, 3) }, { op: "intersect", tool: box(5, 5, 0.8, { centered: true }) }] as any))),
+  "extrude-with-a-twist": single(() => unwrap(twistExtrude(sketch(square(-1, 1), "XY", 0).wire, 90, [0, 0, 0], [0, 0, 4]))),
+  "extrude-to-half-size": single(() => unwrap(complexExtrude(sketch(square(-1, 1), "XY", 0).wire, [0, 0, 0], [0, 0, 4], { profile: "linear", endFactor: 0.5 }))),
+  "extrude-aslant": single(() => unwrap(extrude(sketch(tee(), "XY", 0).face(), [1, 0.5, 2]))),
+  "sweep-around-a-bend": single(() => unwrap(sweep(sketch(square(-0.5, 0.5), "XY", 0).wire, unwrap(wire([line([0, 0, 0], [0, 0, 5]), threePointArc([0, 0, 5], [3 - 3 * Math.SQRT1_2, 0, 5 + 3 * Math.SQRT1_2], [3, 0, 8]), line([3, 0, 8], [7, 0, 8])]))))),
+  "loft-to-a-point": single(() => unwrap(loft([sketch(square(-1, 1), "XY", 0).wire], { ruled: true, endPoint: [0.5, 0, 3] }))),
+  "loft-that-turns": single(() => lofted(square(-2, 2), square(-2, 2).rotate(30))),
+  "fillet-of-a-foreign-edge": refuses(/\.BadSize$/, /radius/i, () => { const s = slab(); return fillet(s, edge(s), 0); }),
+  "chamfer-too-wide": refuses(/\.TooLarge$/, /./, () => { const s = slab(); return chamfer(s, edge(s), 3); }),
+  "shell-too-thick": refuses(/\.TooLarge$/, /./, () => { const s = box(6, 5, 4); return shell(s, top(s, 4), 3); }),
+  "offset-by-nothing": refuses(/\.BadSize$/, /zero/, () => offset(box(6, 5, 4), 0)),
+  "offset-until-nothing-is-left": refuses(/\.TooLarge$/, /./, () => offset(box(6, 5, 4), -2.5)),
+  "draft-by-a-right-angle": refuses(/\.BadAngle$/, /angle/, () => { const s = box(6, 5, 4); return draft(s, side(s), { pullDirection: [0, 0, 1], neutralPlane: [0, 0, 0], angle: 90 }); }),
+  "hull-of-flat-points": refuses(/\.Flat$/, /./, () => convexHull([[0, 0, 0], [4, 0, 0], [0, 3, 0], [1, 1, 0]])),
+  "row-of-none": refuses(/\.BadSize$/, /count/i, () => linearPattern(cylinder(1, 3), [1, 0, 0], 0, 1.5)),
+  "drill-without-a-radius": refuses(/\.BadSize$/, /radius/i, () => drill(cylinder(1, 3), { at: [0, 0], radius: 0 })),
+  "thread-ridge": single(() => unwrap(thread({ radius: 4, pitch: 1.5, height: 4.5, depth: 0.8, toothHalfWidth: 0.6, crest: 0.1, sectionsPerTurn: 90 }))),
+  "sweep-between-two-sections": single(() => unwrap(multiSectionSweep([{ wire: sketch(square(-1, 1), "XY", 0).wire, location: 0 }, { wire: sketch(square(-0.5, 0.5), "XY", 0).wire, location: 1 }], unwrap(wire([line([0, 0, 0], [0, 0, 5])])), { ruled: true }))),
+  "offset-a-cylinder": single(() => unwrap(offset(cylinder(2, 3), 0.5))),
+  "revolve-around-an-axis-in-space": single(() => unwrap(revolve(sketch(square(1, 2), "XY", 0).face(), { axis: [0, 1, 0], angle: 200 * DEG2RAD }))),
+  "draft-four-sides": single(() => { const s = box(6, 5, 4); return unwrap(draft(s, faceFinder().findAll(s).filter((f) => getBounds(f).zMax - getBounds(f).zMin > 3), { pullDirection: [0, 0, 1], neutralPlane: [0, 0, 1], angle: -3 })); }),
+  "minkowski-with-a-ball": single(() => unwrap(minkowski(box(4, 3, 2), sphere(0.5)))),
+  "chamfer-with-two-distances": single(() => { const s = slab(); return unwrap(chamfer(s, edge(s), [0.4, 0.8])); }),
+  "two-solids-from-one-cut": builds(() => ({ values: { pieces: { kind: "Count", value: getSolids(unwrap(split(box(6, 2, 2, { centered: true }), [box(1, 3, 3, { centered: true })]))).length } } })),
 } satisfies Cases;

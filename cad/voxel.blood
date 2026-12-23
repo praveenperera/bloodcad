@@ -1,0 +1,256 @@
+namespace cad
+
+/// Most places at which a field is sampled, which takes 512 MB. About 100 mm in each direction at 0.2 mm
+pub const MOST_SAMPLES: u64 = 134_217_728
+/// The smallest cell in mm. Crossings stay a hundredth of a cell apart, well above `SPECK`
+const LEAST_CELL: f64 = 0.01
+/// A wall needs this many cells to come out with its thickness
+const CELLS_PER_WALL: f64 = 2.0
+
+/// How finely a shape is sampled, and how much empty space goes around it
+@derive(Copy) pub struct Sampling { priv detail: SamplingDetail, priv padding: u64 }
+@derive(Copy) enum SamplingDetail { Cell(f64), Across(u64) }
+
+/// Cells of one size in mm. Edges are rounded by up to 0.9 of a cell, and walls need two cells
+pub fn Sampling.cell(size: f64) -> Sampling fails { ImplicitError } {
+    if !(size >= LEAST_CELL && size <= REACH) { fail .BadSampling }
+    Sampling { detail: .Cell(size), padding: 2 }
+}
+/// This many cells along the longest side of the shape. brepjs calls this `resolution`
+pub fn Sampling.across(cells: u64) -> Sampling fails { ImplicitError } {
+    if cells == 0 { fail .BadSampling }
+    if cells > MOST_SAMPLES { fail .TooManySamples }
+    Sampling { detail: .Across(cells), padding: 2 }
+}
+/// 48 cells along the longest side, with 2 empty cells around, like brepjs
+pub fn Sampling.standard() -> Sampling { Sampling { detail: .Across(48), padding: 2 } }
+/// Changes the number of empty cells around the shape. A later outward offset needs room for its distance
+pub fn Sampling.padded(s: Sampling, cells: u64) -> Sampling fails { ImplicitError } {
+    if cells == 0 { fail .BadSampling }
+    if cells > MOST_SAMPLES { fail .TooManySamples }
+    Sampling { detail: s.detail, padding: cells }
+}
+
+/// The places at which shapes are sampled. Fields on the same grid can be combined
+@derive(Copy) pub struct VoxelGrid { priv first: V3, priv cell: f64, priv x: u64, priv y: u64, priv z: u64 }
+
+/// Covers a box and the padding around it
+///
+/// Fails before it takes any memory when that needs more than `MOST_SAMPLES`
+pub fn VoxelGrid.over(bounds: Bounds, sampling: Sampling) -> VoxelGrid fails { ImplicitError } {
+    let size = bounds.size()
+    if !(bounds.low.in_reach() && bounds.high.in_reach()) { fail .BadSize }
+    if !(size.x > 0.0 && size.y > 0.0 && size.z > 0.0) { fail .Nothing }
+    let cell = match sampling.detail {
+        .Cell(size) => size
+        .Across(cells) => size.x.max(size.y).max(size.z) / cells.to_f64()
+    }
+    if !(cell >= LEAST_CELL) { fail .BadSampling }
+    let count: Vec<u64> = []
+    let all = 1.0
+    for length in [size.x, size.y, size.z] {
+        // the small allowance keeps a whole number of cells from gaining one
+        let inside = std.f64.ceil(length / cell - 1e-9).max(1.0)
+        let n = inside + 2.0 * sampling.padding.to_f64()
+        all *= n
+        if !(all <= MOST_SAMPLES.to_f64()) { fail .TooManySamples }
+        count.push(n.to_u64())
+    }
+    // centered, so a symmetric part stays symmetric and flat sides fall between two samples
+    let half = v3((count[0] - 1).to_f64(), (count[1] - 1).to_f64(), (count[2] - 1).to_f64()).times(cell / 2.0)
+    let first = bounds.center().minus(half)
+    if !(first.in_reach() && bounds.center().plus(half).in_reach()) { fail .BadSize }
+    VoxelGrid { first, cell, x: count[0], y: count[1], z: count[2] }
+}
+
+/// The size of a cell in mm
+pub fn VoxelGrid.cell(g: VoxelGrid) -> f64 { g.cell }
+/// Number of places sampled
+pub fn VoxelGrid.samples(g: VoxelGrid) -> u64 { g.x * g.y * g.z }
+
+fn VoxelGrid.place(g: VoxelGrid, x: u64, y: u64, z: u64) -> V3 {
+    v3(g.first.x + x.to_f64() * g.cell, g.first.y + y.to_f64() * g.cell, g.first.z + z.to_f64() * g.cell)
+}
+fn VoxelGrid.same(a: VoxelGrid, b: VoxelGrid) -> bool {
+    a.x == b.x && a.y == b.y && a.z == b.z && a.cell == b.cell && a.first.x == b.first.x && a.first.y == b.first.y
+        && a.first.z == b.first.z
+}
+
+/// A signed distance at every place of a grid
+///
+/// Combinations, offsets and shells change it in place, and `Field.to_solid` builds the surface once at
+/// the end. The field knows where a step has spoiled its distances and measures them again before an
+/// offset or shell that needs them. brepjs calls this a voxel field
+pub struct Field { priv grid: VoxelGrid, priv values: Vec<f32>, priv exact: Exact }
+
+/// Samples a shape on a grid. Parts outside of the grid are left out
+///
+/// Fails when the thinnest wall, bar or gap that the shape was asked for is thinner than two cells
+pub fn Implicit.sampled_on(a: Implicit, grid: VoxelGrid) -> Field needs { std.tasks.Tasks } fails { ImplicitError } {
+    if a.least.wall.min(a.least.gap) < CELLS_PER_WALL * grid.cell * (1.0 - 1e-9) { fail .TooThin }
+    let values: Vec<f32> = Vec.filled(grid.samples(), 0.0f32)
+    std.tasks.par_for_chunks_mut(mut values, grid.x, { i, mut out =>
+        for x in 0..grid.x { out[x] = a.node.at(grid.place(x, i % grid.y, i / grid.y)).to_f32() }
+    })
+    Field { grid, values, exact: a.exact }
+}
+
+/// Samples a shape that has an end. brepjs calls this `rasterize`
+pub fn Implicit.to_field(a: Implicit, sampling: Sampling = Sampling.standard()) -> Field
+needs { std.tasks.Tasks } fails { ImplicitError } {
+    let .Some(reach) = a.reach() else { fail .Unbounded }
+    a.sampled_on(VoxelGrid.over(reach, sampling)?)?
+}
+
+/// Samples the part of a shape inside a box, which may be cut out of a shape without end. brepjs calls
+/// this `rasterizeIn`, and leaves the surface open at the box
+pub fn Implicit.to_field_in(a: Implicit, bounds: Bounds, sampling: Sampling = Sampling.standard()) -> Field
+needs { std.tasks.Tasks } fails { ImplicitError } {
+    let grid = VoxelGrid.over(bounds, sampling)?
+    let size = bounds.size()
+    let block = Implicit.box(size.x, size.y, size.z)?.moved(Affine.shift(bounds.center()))?
+    a.intersect(block).sampled_on(grid)?
+}
+
+/// Builds the solid of a shape that has an end
+///
+/// The surface follows curves to a fraction of a cell and rounds sharp edges by up to 0.9 of one
+pub fn Implicit.to_solid(a: Implicit, sampling: Sampling = Sampling.standard()) -> Solid
+needs { std.tasks.Tasks } fails { ImplicitError } { a.to_field(sampling)?.to_solid()? }
+
+/// The grid of a field
+pub fn Field.grid(f: Field) -> VoxelGrid { f.grid }
+
+/// How two fields become one
+@derive(Copy)
+enum FieldJoin { Union, Intersect, Cut }
+
+fn Field.combine(mut f: Field, other: Field, exact: Exact, how: FieldJoin) needs { std.tasks.Tasks }
+fails { ImplicitError } {
+    if !f.grid.same(other.grid) { fail .DifferentGrids }
+    let row = f.grid.x
+    std.tasks.par_for_chunks_mut(mut f.values, row, { i, mut out =>
+        let more = other.values[(i * row)..((i + 1) * row)]
+        match how {
+            .Union => { for x in 0..row { out[x] = out[x].min(more[x]) } }
+            .Intersect => { for x in 0..row { out[x] = out[x].max(more[x]) } }
+            .Cut => { for x in 0..row { out[x] = out[x].max(-more[x]) } }
+        }
+    })
+    f.exact = exact
+}
+
+/// Adds the material of another field on the same grid
+pub fn Field.union(mut f: Field, other: Field) needs { std.tasks.Tasks } fails { ImplicitError } {
+    let exact = Exact { inside: false, outside: f.exact.outside && other.exact.outside }
+    f.combine(other, exact, .Union)?
+}
+/// Keeps only the material that another field on the same grid has too
+pub fn Field.intersect(mut f: Field, other: Field) needs { std.tasks.Tasks } fails { ImplicitError } {
+    let exact = Exact { inside: f.exact.inside && other.exact.inside, outside: false }
+    f.combine(other, exact, .Intersect)?
+}
+/// Removes the material of another field on the same grid
+pub fn Field.cut(mut f: Field, tool: Field) needs { std.tasks.Tasks } fails { ImplicitError } {
+    let exact = Exact { inside: f.exact.inside && tool.exact.outside, outside: false }
+    f.combine(tool, exact, .Cut)?
+}
+
+/// Grows the material, or shrinks it for a distance below zero
+///
+/// Growing by some distance and shrinking by the same closes narrow gaps. The other order removes thin
+/// parts. Fails when the grid has no room left around the result, or when a wall, bar or gap stays that is too
+/// thin for the cells
+pub fn Field.offset(mut f: Field, distance: f64) needs { std.tasks.Tasks } fails { ImplicitError } {
+    if !(distance.abs() <= REACH) { fail .BadSize }
+    if distance == 0.0 { return }
+    let by = distance.to_f32()
+    let stale = distance > 0.0 && !f.exact.outside || distance < 0.0 && !f.exact.inside
+    let old = f.with_distances(stale)?
+    // material at the rim would hide where the surface goes. Growing closes gaps, and shrinking takes walls away
+    let refusal: Option<ImplicitError> = if f.at_rim(by) { .Some(.LeavesGrid) }
+        else if f.leaves_thin(distance, if distance > 0.0 { -1.0 } else { 1.0 }) { .Some(.TooThin) } else { .None }
+    if refusal is .Some(e) {
+        f.put_back(move old)
+        fail e
+    }
+    std.tasks.par_for_chunks_mut(mut f.values, f.grid.x, { _, mut out => for v in mut out { v = v - by } })
+    f.exact = if distance > 0.0 { Exact { inside: false, outside: true } } else { Exact { inside: true, outside: false } }
+}
+
+/// Hollows the material and leaves a wall of this thickness, measured inward from the surface
+///
+/// Fails when the wall is thinner than two cells, and when it leaves no cavity or one too thin for the grid
+pub fn Field.shell(mut f: Field, wall: f64) needs { std.tasks.Tasks } fails { ImplicitError } {
+    f.hollow(wall, true)?
+}
+
+/// Hollows the material. Infill needs no cavity where the walls meet
+fn Field.hollow(mut f: Field, wall: f64, needs_cavity: bool) needs { std.tasks.Tasks } fails { ImplicitError } {
+    if !sized(wall) { fail .BadSize }
+    if wall < CELLS_PER_WALL * f.grid.cell * (1.0 - 1e-9) { fail .TooThin }
+    let old = f.with_distances(!f.exact.inside)?
+    let by = wall.to_f32()
+    if needs_cavity {
+        let refusal: Option<ImplicitError> = if f.leaves_thin(-wall, 1.0) { .Some(.TooThin) }
+            else if !f.any_below(-by) { .Some(.Nothing) } else { .None }
+        if refusal is .Some(e) {
+            f.put_back(move old)
+            fail e
+        }
+    }
+    std.tasks.par_for_chunks_mut(mut f.values, f.grid.x, { _, mut out =>
+        for v in mut out { v = v.max(-(v + by)) }
+    })
+    f.exact = Exact { inside: false, outside: f.exact.outside }
+}
+
+/// Measures the distances again if they are stale, and returns the old values for `put_back`
+fn Field.with_distances(mut f: Field, stale: bool) -> Option<Vec<f32>> needs { std.tasks.Tasks } fails { ImplicitError } {
+    if !stale { return .None }
+    let fresh = f.measured()?
+    .Some(std.mem.replace(mut f.values, move fresh))
+}
+
+/// A refused step leaves the field as it was
+fn Field.put_back(mut f: Field, move old: Option<Vec<f32>>) { if move old is .Some(values) { f.values = move values } }
+
+fn Field.any_below(f: Field, level: f32) -> bool {
+    for v in f.values { if v < level { return true } }
+    false
+}
+
+/// Measures the distance to the surface again at every place and leaves the surface where it is
+///
+/// Offsets and shells do this when they need it. brepjs calls it `reinit`
+pub fn Field.measure(mut f: Field) needs { std.tasks.Tasks } fails { ImplicitError } {
+    if f.exact == EXACT { return }
+    f.values = f.measured()?
+    f.exact = EXACT
+}
+
+/// The distance to the surface at every place, measured from its triangles
+fn Field.measured(f: Field) -> Vec<f32> needs { std.tasks.Tasks } fails { ImplicitError } {
+    let far = f.to_solid()?.distances_on(f.grid)
+    let row = f.grid.x
+    // the sign stays as it is, as it says which side of the surface a place is on
+    std.tasks.par_for_chunks_mut(mut far, row, { i, mut out =>
+        let old = f.values[(i * row)..((i + 1) * row)]
+        for x in 0..row { if old[x] < 0.0f32 { out[x] = -out[x] } }
+    })
+    far
+}
+
+/// Whether a value on the outermost places is below `level`
+fn Field.at_rim(f: Field, level: f32) -> bool {
+    let g = f.grid
+    for z in 0..g.z {
+        for y in 0..g.y {
+            let row = (z * g.y + y) * g.x
+            let whole = z == 0 || y == 0 || z + 1 == g.z || y + 1 == g.y
+            if whole { for x in 0..g.x { if f.values[row + x] < level { return true } } }
+            else if f.values[row] < level || f.values[row + g.x - 1] < level { return true }
+        }
+    }
+    false
+}

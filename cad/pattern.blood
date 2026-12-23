@@ -1,0 +1,58 @@
+namespace cad
+
+/// The solid and its mirror image, joined into one
+///
+/// By default the mirror stands on the origin and swaps left and right, along world x
+pub fn mirror_join(s: Solid, through: Option<Plane> = .None) -> Solid fails { FeatureError } {
+    let plane = if through is .Some(p) { p } else { core(try Plane.named(.Yz))? }
+    join_all([s.clone(), core(try s.moved(Affine.mirror(plane)))?])?
+}
+
+/// `count` copies in a row, joined into one solid. The count includes the original
+pub fn linear_pattern(s: Solid, along: Direction, count: u64, spacing: f64) -> Solid fails { FeatureError } {
+    grid_pattern(s, GridOptions { x_count: count, x_spacing: spacing, x_along: along })?
+}
+
+/// Rows and columns of copies. brepjs has this as `gridPattern` and `rectangularPattern`
+@derive(Copy) pub struct GridOptions {
+    pub x_count: u64
+    /// Distance from one copy to the next, not the gap between them
+    pub x_spacing: f64
+    pub y_count: u64 = 1
+    pub y_spacing: f64 = 0.0
+    pub x_along: Direction = X_AXIS
+    pub y_along: Direction = Y_AXIS
+}
+
+/// Copies in two directions, joined into one solid. The counts include the original
+pub fn grid_pattern(s: Solid, options: GridOptions) -> Solid fails { FeatureError } {
+    let o = options
+    if o.x_count == 0 || o.y_count == 0 { fail .BadSize }
+    pattern_fits(s, o.x_count, o.y_count)?
+    if o.x_count > 1 && !(o.x_spacing.abs() > SPECK && o.x_spacing.abs() <= REACH) { fail .BadSize }
+    if o.y_count > 1 && !(o.y_spacing.abs() > SPECK && o.y_spacing.abs() <= REACH) { fail .BadSize }
+    let all: Vec<Solid> = []
+    for i in 0..o.x_count { for j in 0..o.y_count {
+        let by = o.x_along.vector().times(o.x_spacing * i.to_f64()).plus(o.y_along.vector().times(o.y_spacing * j.to_f64()))
+        all.push(core(try s.moved(Affine.shift(by)))?)
+    } }
+    join_all(all)?
+}
+
+/// `count` copies around an axis, joined into one solid. The count includes the original
+///
+/// A full circle spaces them evenly. Over a part of the circle, the last copy stands at `degrees`
+pub fn circular_pattern(s: Solid, count: u64, around: Axis = Axis {}, degrees: f64 = 360.0) -> Solid fails { FeatureError } {
+    if count == 0 { fail .BadSize }
+    if !(degrees.abs() > 0.0 && degrees.abs() <= 360.0) { fail .BadAngle }
+    pattern_fits(s, count, 1)?
+    if !around.through.in_reach() { fail .Shape(.OutOfReach) }
+    let gaps = if degrees.abs() == 360.0 || count == 1 { count } else { count - 1 }
+    let all: Vec<Solid> = []
+    for i in 0..count { all.push(core(try s.moved(Affine.turn(degrees * i.to_f64() / gaps.to_f64(), around)))?) }
+    join_all(all)?
+}
+
+fn pattern_fits(s: Solid, a: u64, b: u64) fails { FeatureError } {
+    if a > MOST_TRIANGLES || b > MOST_TRIANGLES || a * b > MOST_TRIANGLES / s.triangle_count() { fail .Shape(.TooFine) }
+}

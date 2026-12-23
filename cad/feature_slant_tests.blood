@@ -1,0 +1,71 @@
+namespace cad
+
+test "a slab comes out of parts at any angle in one piece" {
+    let block = box(30.0, 20.0, 5.0)?
+    let holed = cut(block, cylinder(3.0, 9.0, .{ at: v3(15.0, 10.0, -2.0) })?)?
+    let ways: Vec<Affine> = [Affine.turn_z(3.0 * i.to_f64()) for i in 1..30]
+    ways.push(Affine.turn_x(33.0).then(Affine.turn_z(17.0)))
+    ways.push(Affine.turn_y(71.0).then(Affine.turn_x(-12.0)).then(Affine.shift(v3(40.0, -7.0, 3.0))))
+    for way in ways {
+        let at = Plane.facing(way.point(v3(9.0, 4.0, 1.0)), Direction.new(way.x)?)?
+        let shorter = stretch(block.moved(way)?, at, -4.0)?
+        assert shorter.shell_count() == 1 && near(shorter.volume(), 26.0 * 100.0, 1e-4) && sound(shorter)
+        let with_hole = stretch(holed.moved(way)?, at, -4.0)?
+        assert with_hole.shell_count() == 1 && with_hole.euler() == 0 && near(with_hole.volume(), holed.volume() - 400.0, 1e-4)
+    }
+}
+
+/// A block of 20 x 20 whose top rises from 5 to 15 along x
+fn ramp() -> Solid fails { FeatureError } { relief([[5.0, 15.0], [5.0, 15.0]], .{ width: .Some(20.0), depth: .Some(20.0), base: 5.0 })? }
+
+/// Drills three kinds of holes into the middle of the ramp, after turning it
+fn check_slope(way: Affine) fails { FeatureError, ShapeError } {
+    let t = Tolerance.new(0.002, 5.0)?
+    let pi = std.f64.PI
+    let at = v3(10.0, 10.0, 10.0)
+    let part = ramp()?.moved(way)?
+    let axis = Direction.new(way.z.times(-1.0))?
+    // what stands above the mouth uphill is what is missing below it downhill
+    let blind = drill(part, .{ at: way.point(at), axis, radius: 2.0, depth: .Some(4.0), tolerance: t })?
+    assert near(part.volume() - blind.volume(), 16.0 * pi, 0.1) && blind.euler() == 2 && blind.shell_count() == 1
+    let stepped = drill(part, .{ at: way.point(at), axis, radius: 1.5, mouth: .Counterbore { radius: 4.0, depth: 3.0 }, tolerance: t })?
+    assert near(part.volume() - stepped.volume(), pi * (16.0 * 3.0 + 2.25 * 7.0), 0.2) && stepped.euler() == 0
+    let sunk = drill(part, .{ at: way.point(at), axis, radius: 1.0, mouth: .Countersink { radius: 3.0, degrees: 60.0 }, tolerance: t })?
+    assert sunk.euler() == 0 && sunk.shell_count() == 1
+    let above = cylinder(2.9, 9.0, .{ at: at.plus(v3(0.0, 0.0, 0.01)) })?.moved(way)?
+    for s in [sunk, stepped] { assert (try intersect(s, above)).err() == .Some(.Nothing) }
+}
+
+test "holes on a slope are open to the top" { check_slope(Affine.identity())? }
+
+test "holes on the slope of a turned part are open as well" { check_slope(Affine.turn_x(33.0).then(Affine.turn_z(17.0)))? }
+
+test "an arm above the mouth of a hole stays whole" {
+    let bracket = cut(box(30.0, 10.0, 20.0)?, box(26.0, 10.0, 10.0)?.moved(Affine.shift(v3(4.0, 0.0, 5.0)))?)?
+    let t = Tolerance.new(0.001, 5.0)?
+    let low = drill(bracket, .{ at: v3(20.0, 5.0, 5.0), axis: Z_AXIS.reversed(), radius: 2.0, depth: .Some(3.0), tolerance: t })?
+    assert near(bracket.volume() - low.volume(), 12.0 * std.f64.PI, 0.05)
+}
+
+test "a cavity that touches the outside stays a cavity" {
+    let tips: Vec<V3> = [v3(5.0, 0.0, 0.0), v3(-5.0, 0.0, 0.0), v3(0.0, 5.0, 0.0), v3(0.0, -5.0, 0.0), v3(0.0, 0.0, 5.0), v3(0.0, 0.0, -5.0)]
+    let gem = hull_points(tips)?
+    let part = cut(centered(10.0, 10.0, 10.0)?, gem)?
+    let want = 1000.0 - 500.0 / 3.0
+    assert near(part.volume(), want, 1e-9)
+    assert part.bodies().len() == 1 && near(part.bodies()[0].volume(), want, 1e-9)
+    let sum: f64 = 0.0
+    for p in centered(10.0, 10.0, 10.0)?.split_by([gem])? { sum += p.volume() }
+    assert near(sum, 1000.0, 1e-9)
+}
+
+test "a plane that only touches gives no section on either side" {
+    let block = centered(10.0, 8.0, 6.0)?
+    assert declined(try block.section(Plane.named(.Xy, 3.0)?)) == .Some(.Missed)
+    assert declined(try block.section(Plane.named(.Xy, -3.0)?)) == .Some(.Missed)
+    let tilt = Affine.turn_x(33.0).then(Affine.turn_z(17.0))
+    for z in [3.0f64, -3.0] {
+        let on = Plane.facing(tilt.point(v3(0.0, 0.0, z)), Direction.new(tilt.z)?)?
+        assert declined(try block.moved(tilt)?.section(on)) == .Some(.Missed)
+    }
+}

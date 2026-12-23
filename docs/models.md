@@ -130,7 +130,7 @@ Solids come from the package `cad`, in millimeters and degrees:
 | `cad.sphere(radius)?`, `cad.torus(ring_radius, tube_radius)?` | Around the origin |
 | `cad.extrude(profile, height)?` | Raises an outline. `examples/bracket/` draws one |
 | `cad.union(a, b)?`, `cad.cut(a, b)?`, `cad.intersect(a, b)?` | Joins, takes `b` out of `a`, or keeps what both share |
-| `cad.chamfer_edge(solid, at, size)?`, `cad.fillet_edge(solid, at, radius)?` | Breaks or rounds the straight edge that passes the point `at` |
+| `cad.chamfer(solid, edges, .Even(size))`, `cad.fillet(solid, edges, radius)` | Breaks or rounds edges, where `solid.edges_at([at])` picks the edge that passes the point `at`. They fail with `cad.FeatureError`, like everything in [features.md](features.md) |
 | `solid.moved(cad.Affine.shift(cad.v3(x, y, z)))?` | Moves, turns or mirrors |
 
 A cylinder and a cone take a last input `.{ at: cad.v3(x, y, z), axis: cad.X_AXIS, centered: true }`, where you may leave
@@ -145,7 +145,8 @@ take `.{ at: ... }` for their center.
 | `map.vector(v)`, `map.point(p)` | A direction, or a point, after the turn or move |
 | `cad.sin_cos_degrees(degrees)` | The pair `(sine, cosine)` |
 
-[mechanisms.md](mechanisms.md) describes gears, and mates that place one part against another. Everything else is in
+[mechanisms.md](mechanisms.md) describes gears, and mates that place one part against another, and
+[features.md](features.md) describes shells, rounds, threads, sweeps and patterns. Everything else is in
 this list. Make it before you write a model, since it needs a workspace without errors:
 
 ```sh
@@ -172,11 +173,13 @@ Two rules for shapes:
 - Curves are flat facets on the inside of the true curve, within 0.01 mm. Two round surfaces of the same size can
   leave tiny ledges between their facets, so start a countersink a little inside of its hole.
 
-If you call a step that fails with another kind of error, such as `cad.SketchError`, turn it into one that `build`
-may give:
+If you call a step that fails with another kind of error, such as `cad.SketchError` or `cad.FeatureError`, turn it
+into one that `build` may give:
 
 ```blood
 let solved = sketch.solve() catch { e => fail kit.no_shape("sketch", "$e") }
+let edges = leg.edges_at([cad.v3(5.0, 0.0, 0.0)]) catch { e => fail kit.no_shape("leg", "$e") }
+leg = cad.chamfer(leg, edges, .Even(1.0)) catch { e => fail kit.no_shape("leg", "$e") }
 ```
 
 ## Dimensions

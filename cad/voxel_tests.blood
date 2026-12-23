@@ -1,0 +1,549 @@
+namespace cad
+
+/// The part of a volume by which a solid misses it
+fn voxel_miss(s: Solid, volume: f64) -> f64 { (s.volume() - volume).abs() / volume }
+
+/// Whether a solid is closed and does not pass through itself or fold back
+fn voxel_sound(s: Solid) -> bool { sound(s) && !s.is_tangled() }
+
+/// The greatest distance from the surface of a solid to that of a shape with exact distances
+fn voxel_stray(s: Solid, shape: Implicit) -> f64 {
+    let most = 0.0
+    for t in 0..s.triangle_count() {
+        let a = s.points[s.corners[3 * t]]
+        let b = s.points[s.corners[3 * t + 1]]
+        let c = s.points[s.corners[3 * t + 2]]
+        for p in [a, a.plus(b).times(0.5), a.plus(b).plus(c).times(1.0 / 3.0)] { most = most.max(shape.at(p).abs()) }
+    }
+    most
+}
+
+test "every pattern of a cell has a way to split it that stays apart" {
+    let patterns = cell_patterns()
+    let middle: Vec<V3> = []
+    for e in 0..12u64 {
+        let (from, to) = cell_edge(e)
+        assert edge_between(from, to) == e && edge_between(to, from) == e
+        let p = v3((from & 1).to_f64(), (from >> 1 & 1).to_f64(), (from >> 2).to_f64())
+        let q = v3((to & 1).to_f64(), (to >> 1 & 1).to_f64(), (to >> 2).to_f64())
+        middle.push(p.plus(q).times(0.5))
+    }
+    for full in 0..256u64 {
+        let cut: u64 = 0
+        for e in 0..12u64 {
+            let (from, to) = cell_edge(e)
+            if (full >> from & 1) != (full >> to & 1) { cut += 1 }
+        }
+        let around: u64 = 0
+        for ring in cell_loops(full) {
+            assert ring.len() >= 3
+            around += ring.len()
+        }
+        // every crossed edge lies on exactly one loop
+        assert around == cut
+        assert patterns[full].ways.len() > 0
+        assert patterns[full].best(middle) is .Some(_)
+    }
+}
+
+test "random fields always give a closed solid without crossings" {
+    provide { std.tasks.PoolTasks } {
+        // a value for each place that has nothing to do with its neighbors is the worst case
+        for seed in 1..60u64 {
+            let g = VoxelGrid { first: ORIGIN, cell: 1.0, x: 9, y: 8, z: 7 }
+            let state = seed * 7919
+            let values: Vec<f32> = []
+            for z in 0..g.z { for y in 0..g.y { for x in 0..g.x {
+                state = (state * 1_103_515_245 + 12_345) % 2_147_483_648
+                let v = (state / 65_536 % 2000).to_f64() / 1000.0 - 1.0
+                let rim = x == 0 || y == 0 || z == 0 || x + 1 == g.x || y + 1 == g.y || z + 1 == g.z
+                values.push((if rim { v.abs() + 0.001 } else { v }).to_f32())
+            } } }
+            let s = Field { grid: g, values, exact: INEXACT }.to_solid()?
+            assert voxel_sound(s)
+            assert s.volume() > 0.0
+        }
+    }
+}
+
+test "volumes come closer to the exact ones as cells shrink" {
+    provide { std.tasks.PoolTasks } {
+        let shapes = [
+            (Implicit.sphere(10.0)?, 4000.0 * std.f64.PI / 3.0),
+            (Implicit.cylinder(8.0, 20.0)?, 1280.0 * std.f64.PI),
+            (Implicit.cone(10.0, 20.0)?, 2000.0 * std.f64.PI / 3.0),
+            (Implicit.torus(10.0, 3.0)?, 2.0 * std.f64.PI * std.f64.PI * 90.0),
+            (Implicit.capsule(v3(-8.0, 0.0, 0.0), v3(4.0, 6.0, 3.0), 4.0)?,
+                16.0 * std.f64.PI * 189.0f64.sqrt() + 256.0 * std.f64.PI / 3.0),
+            (Implicit.box(20.0, 14.0, 9.0)?, 2520.0),
+        ]
+        for s in shapes {
+            let misses: Vec<f64> = []
+            for cell in [1.0f64, 0.5, 0.25] {
+                let out = s.0.to_solid(Sampling.cell(cell)?)?
+                assert voxel_sound(out)
+                let miss = voxel_miss(out, s.1)
+                misses.push(miss)
+                assert voxel_stray(out, s.0) <= 0.45 * cell
+            }
+            // rounded edges take a share that shrinks with the square of the cell
+            assert misses[1] < 0.4 * misses[0] || misses[1] < 1e-3
+            assert misses[2] < 0.4 * misses[1] || misses[2] < 1e-3
+            assert misses[2] < 3e-3
+        }
+    }
+}
+
+test "joined, cut and shared solids match the exact kernel" {
+    provide { std.tasks.PoolTasks } {
+        let fine = Sampling.cell(0.25)?
+        let a = centered(12.0, 10.0, 8.0)?
+        // the first tool shares four faces with the part, the second only touches an edge
+        for b in [box(4.0, 10.0, 8.0, .Center(v3(4.0, 0.0, 0.0)))?, cylinder(3.0, 20.0)?.moved(Affine.shift(v3(1.0, 0.0, -10.0)))?] {
+            let both = voxel_union(a, b, fine)?
+            let less = voxel_cut(a, b, fine)?
+            let common = voxel_intersect(a, b, fine)?
+            assert voxel_sound(both) && voxel_sound(less) && voxel_sound(common)
+            assert voxel_miss(both, union(a, b)?.volume()) < 0.01
+            assert voxel_miss(less, cut(a, b)?.volume()) < 0.01
+            assert voxel_miss(common, intersect(a, b)?.volume()) < 0.01
+        }
+    }
+}
+
+test "solids that touch are joined, and nothing left is an error" {
+    provide { std.tasks.PoolTasks } {
+        let (a, fine) = (centered(12.0, 10.0, 8.0)?, Sampling.cell(0.25)?)
+        let corner = box(4.0, 4.0, 4.0, .Corner(v3(6.0, 5.0, 0.0)))?
+        let touching = voxel_union(a, corner, fine)?
+        assert voxel_sound(touching)
+        assert voxel_miss(touching, 1024.0) < 0.01
+        assert (try voxel_intersect(a, cube(2.0, 30.0, 0.0, 0.0)?, fine)).err() == .Some(ImplicitError.Nothing)
+        assert (try voxel_cut(a, centered(14.0, 12.0, 10.0)?, fine)).err() == .Some(ImplicitError.Nothing)
+    }
+}
+
+test "offsets round outer edges and shells keep their wall" {
+    provide { std.tasks.PoolTasks } {
+        let fine = Sampling.cell(0.25)?
+        let a = centered(12.0, 10.0, 8.0)?
+        // a box grown by r: faces, quarter cylinders along the edges and a ball in the corners
+        let r = 2.0
+        let grown = 960.0 + 2.0 * r * (120.0 + 96.0 + 80.0) + std.f64.PI * r * r * 30.0 + 4.0 / 3.0 * std.f64.PI * r * r * r
+        let out = a.voxel_offset(r, fine)?
+        assert voxel_sound(out)
+        assert voxel_miss(out, grown) < 3e-3
+        assert voxel_miss(a.voxel_offset(-r, fine)?, 192.0) < 0.02
+        assert voxel_miss(a.voxel_shell(1.0, fine)?, 960.0 - 480.0) < 0.01
+        assert a.voxel_shell(1.0, fine)?.winding_at(ORIGIN).abs() < 1e-9
+        assert (try a.voxel_offset(-4.5, fine)).err() == .Some(ImplicitError.Nothing)
+        assert (try a.voxel_shell(0.4, fine)).err() == .Some(ImplicitError.TooThin)
+        assert (try a.voxel_shell(0.0, fine)).err() == .Some(ImplicitError.BadSize)
+        assert (try a.voxel_offset(std.f64.NAN, fine)).err() == .Some(ImplicitError.BadSize)
+    }
+}
+
+test "growing and shrinking again closes a slot and keeps the rest" {
+    provide { std.tasks.PoolTasks } {
+        let part = cut(centered(20.0, 12.0, 8.0)?, box(1.0, 20.0, 5.0, .Center(v3(0.0, 0.0, 3.0)))?)?
+        let f = part.sampled_on(VoxelGrid.over(part.bounds().grown(1.0), Sampling.cell(0.25)?)?)?
+        f.offset(1.0)?
+        f.offset(-1.0)?
+        let s = f.to_solid()?
+        assert voxel_sound(s)
+        // 1920 with the slot closed. Its open end keeps a small groove where the two rounded edges met
+        assert s.volume() > 1910.0 && s.volume() < 1921.0
+        assert part.volume() < 1879.0
+    }
+}
+
+test "fields refuse other grids and distances without room" {
+    provide { std.tasks.PoolTasks } {
+        let a = Implicit.sphere(5.0)?.to_field(Sampling.cell(0.5)?)?
+        let b = Implicit.sphere(5.0)?.to_field(Sampling.cell(0.4)?)?
+        assert (try a.union(b)).err() == .Some(ImplicitError.DifferentGrids)
+        assert (try a.offset(3.0)).err() == .Some(ImplicitError.LeavesGrid)
+        // the refused offset changed nothing
+        assert voxel_miss(a.to_solid()?, 500.0 / 3.0 * std.f64.PI) < 0.01
+        a.offset(0.5)?
+        assert voxel_miss(a.to_solid()?, 5.5 * 5.5 * 5.5 * 4.0 / 3.0 * std.f64.PI) < 0.01
+    }
+}
+
+test "grids are refused before they take memory" {
+    let part = Bounds { low: ORIGIN, high: v3(100.0, 100.0, 100.0) }
+    assert VoxelGrid.over(part, Sampling.cell(0.5)?)?.samples() == 204 * 204 * 204
+    assert VoxelGrid.over(part, Sampling.standard())?.samples() == 52 * 52 * 52
+    assert (try VoxelGrid.over(part, Sampling.cell(0.1)?)).err() == .Some(ImplicitError.TooManySamples)
+    assert (try VoxelGrid.over(part, Sampling.across(2000)?)).err() == .Some(ImplicitError.TooManySamples)
+    assert (try VoxelGrid.over(part, Sampling.standard().padded(1_000_000)?)).err() == .Some(ImplicitError.TooManySamples)
+    assert (try Sampling.cell(0.0)).err() == .Some(ImplicitError.BadSampling)
+    assert (try Sampling.cell(std.f64.NAN)).err() == .Some(ImplicitError.BadSampling)
+    assert (try Sampling.across(0)).err() == .Some(ImplicitError.BadSampling)
+    assert (try Sampling.standard().padded(0)).err() == .Some(ImplicitError.BadSampling)
+}
+
+test "thin walls keep their size or are refused" {
+    provide { std.tasks.PoolTasks } {
+        let wall = box(30.0, 0.4, 20.0, .Corner(ORIGIN))?
+        let s = wall.to_field(Sampling.cell(0.2)?)?.to_solid()?
+        assert voxel_sound(s)
+        assert voxel_miss(s, 240.0) < 0.02
+        // cells of 1 mm keep this flat wall if a sample falls in it, and else lose it
+        assert voxel_miss(wall.to_field(Sampling.cell(1.0)?)?.to_solid()?, 240.0) < 0.07
+        let beside = VoxelGrid.over(Bounds { low: v3(0.0, -0.6, 0.0), high: v3(30.0, 1.4, 20.0) }, Sampling.cell(1.0)?)?
+        assert (try wall.sampled_on(beside)).err() == .Some(ImplicitError.TooThin)
+        let slot = cut(centered(20.0, 12.0, 8.0)?, box(0.4, 20.0, 5.0, .Center(v3(0.13, 0.0, 3.0)))?)?
+        assert (try slot.to_field(Sampling.cell(1.0)?)).err() == .Some(ImplicitError.TooThin)
+        assert voxel_miss(slot.to_field(Sampling.cell(0.2)?)?.to_solid()?, slot.volume()) < 0.01
+        let sheet = Implicit.box(20.0, 20.0, 0.4)?
+        assert (try sheet.to_solid(Sampling.cell(0.25)?)).err() == .Some(ImplicitError.TooThin)
+        assert voxel_miss(sheet.to_solid(Sampling.cell(0.2)?)?, 160.0) < 0.02
+    }
+}
+
+test "winding numbers tell inside from outside, and stay useful with holes" {
+    provide { std.tasks.PoolTasks } {
+        let s = cut(sphere(10.0)?, centered(4.0, 4.0, 40.0)?)?
+        let places: Vec<V3> = []
+        for i in 0..40u64 { for j in 0..10u64 {
+            places.push(v3(i.to_f64() * 0.61 - 12.0, j.to_f64() * 2.3 - 11.0, (i * j % 7).to_f64() * 3.1 - 10.0))
+        } }
+        let turns = s.to_mesh().winding_numbers(places)?
+        let inside = s.to_mesh().surrounds(places)?
+        let both: u64 = 0
+        for k in 0..places.len() {
+            let real = s.winding_at(places[k])
+            assert near(turns[k], real, 1e-9)
+            assert inside[k] == (real > 0.5)
+            if inside[k] { both += 1 }
+        }
+        assert both > 50 && both < 350
+        // the cube without its top. The center sees five sixths of a full turn
+        let c = centered(10.0, 10.0, 10.0)?
+        let rest: Vec<u64> = []
+        for t in 0..12u64 {
+            let top = true
+            for k in 0..3 { if c.points[c.corners[3 * t + k]].z < 4.0 { top = false } }
+            if !top { for k in 0..3 { rest.push(c.corners[3 * t + k]) } }
+        }
+        let open = Mesh.new(c.points.clone(), move rest)?
+        assert open.triangle_count() == 10
+        assert near(open.winding_numbers([ORIGIN])?[0], 5.0 / 6.0, 1e-9)
+        assert (try open.winding_numbers([v3(std.f64.NAN, 0.0, 0.0)])).err() is .Some(_)
+        // far away the grouped sum of a field agrees with the exact one
+        let f = Facets.weighed(s.facets())
+        for k in 0..places.len() { assert near(f.winding(places[k], mut []), turns[k], 0.02) }
+    }
+}
+
+test "repair closes holes, turns meshes around and joins crossing shells" {
+    provide { std.tasks.PoolTasks } {
+        let fine = Sampling.cell(0.25)?
+        let c = centered(10.0, 10.0, 10.0)?
+        // one triangle is missing
+        let open = Mesh.new(c.points.clone(), c.corners[3..].to_vec())?
+        assert (try open.clone().to_solid()).err() is .Some(_)
+        let whole = open.voxel_repair(fine)?
+        assert voxel_sound(whole)
+        assert voxel_miss(whole, 1000.0) < 0.06
+        let turned: Vec<u64> = []
+        for t in 0..12u64 { for k in [0u64, 2, 1] { turned.push(c.corners[3 * t + k]) } }
+        assert voxel_miss(Mesh.new(c.points.clone(), move turned)?.voxel_repair(fine)?, 1000.0) < 0.01
+        // two boxes through each other as one bag of triangles
+        let points = c.points.clone()
+        let corners = c.corners.clone()
+        for p in c.points { points.push(p.plus(v3(5.0, 3.0, 2.0))) }
+        for k in c.corners { corners.push(k + c.points.len()) }
+        let joined = Mesh.new(move points, move corners)?.voxel_repair(fine)?
+        assert voxel_sound(joined)
+        assert voxel_miss(joined, 2000.0 - 5.0 * 7.0 * 8.0) < 0.01
+    }
+}
+
+test "sizes from 1 to 400 mm come out the same" {
+    provide { std.tasks.PoolTasks } {
+        for size in [1.0f64, 20.0, 400.0] {
+            let s = Implicit.sphere(size / 2.0)?.moved(Affine.shift(v3(size, -size, size / 3.0)))?.to_solid(Sampling.across(64)?)?
+            assert voxel_sound(s)
+            assert voxel_miss(s, size * size * size * std.f64.PI / 6.0) < 2e-3
+            assert (s.bounds().size().x - size).abs() < 2e-3 * size
+        }
+    }
+}
+
+test "repair joins shells that overlap by a thin film" {
+    provide { std.tasks.PoolTasks } {
+        let a = centered(10.0, 10.0, 10.0)?
+        let (points, corners) = (a.points.clone(), a.corners.clone())
+        // the film is 0.2 mm thick and lies between two samples
+        for p in a.points { points.push(p.plus(v3(9.8, 0.0, 0.0))) }
+        for k in a.corners { corners.push(k + a.points.len()) }
+        let whole = Mesh.new(points.clone(), corners.clone())?.voxel_repair(Sampling.cell(0.62)?)?
+        assert voxel_sound(whole)
+        assert whole.shell_count() == 1
+        assert voxel_miss(whole, 1980.0) < 0.02
+        // with a gap in place of the film, it is refused
+        for k in a.points.len()..points.len() { points[k] = points[k].plus(v3(0.4, 0.0, 0.0)) }
+        assert (try Mesh.new(move points, move corners)?.voxel_repair(Sampling.cell(0.65)?)).err() == .Some(ImplicitError.TooThin)
+    }
+}
+
+test "solids whose shells overlap are sampled as one" {
+    provide { std.tasks.PoolTasks } {
+        let a = centered(10.0, 10.0, 10.0)?
+        // the kernel takes both shells, though some faces of each lie inside of the other
+        for (shift, volume) in [(5.0f64, 1500.0f64), (9.8, 1980.0)] {
+            let (points, corners) = (a.points.clone(), a.corners.clone())
+            for p in a.points { points.push(p.plus(v3(shift, 0.0, 0.0))) }
+            for k in a.corners { corners.push(k + a.points.len()) }
+            let both = Mesh.new(move points, move corners)?.to_solid()?
+            let s = both.to_field(Sampling.cell(0.62)?)?.to_solid()?
+            assert voxel_sound(s)
+            assert s.shell_count() == 1
+            assert voxel_miss(s, volume) < 0.02
+        }
+    }
+}
+
+test "a small grid looks at no more of a huge face than it covers" {
+    let near = Bounds { low: v3(-0.05, -0.05, 499_999.95), high: v3(0.05, 0.05, 500_000.05) }
+    let z = 500_000.0
+    let rows = near.rows_across(v3(-500_000.0, -500_000.0, z), v3(0.0, 1.0, 0.0), 1e6, 1e8)
+    assert rows.1 - rows.0 >= 10 && rows.1 - rows.0 <= 12
+    assert near.rows_across(v3(0.0, 1.0, z), v3(0.0, 1.0, 0.0), 1e6, 1e8) == (0, 0)
+    provide { std.tasks.PoolTasks } {
+        let huge = centered(1e6, 1e6, 1e6)?
+        let f = huge.sampled_on(VoxelGrid.over(near, Sampling.cell(0.01)?)?)?
+        // the rim holds material, as the solid goes on beyond the grid
+        assert (try f.to_solid()).err() == .Some(ImplicitError.LeavesGrid)
+    }
+}
+
+/// Two boxes as meshes, where the second lacks a triangle, and the grid over both
+fn open_boxes() -> (Mesh, Mesh, VoxelGrid) fails { ShapeError, ImplicitError } {
+    let a = centered(12.0, 10.0, 8.0)?
+    let b = centered(12.0, 4.0, 4.0)?.moved(Affine.shift(v3(6.0, 0.0, 0.0)))?
+    let grid = VoxelGrid.over(a.bounds().join(b.bounds()), Sampling.cell(0.25)?)?
+    (Mesh.new(a.points.clone(), a.corners.clone())?, Mesh.new(b.points.clone(), b.corners[3..].to_vec())?, grid)
+}
+
+test "fields on one grid combine like solids" {
+    provide { std.tasks.PoolTasks } {
+        let (a, b, grid) = open_boxes()?
+        assert (try b.clone().to_solid()).err() == .Some(ShapeError.Open)
+        let both = a.sampled_on(grid)?
+        both.union(b.sampled_on(grid)?)?
+        let common = a.sampled_on(grid)?
+        common.intersect(b.sampled_on(grid)?)?
+        let less = a.sampled_on(grid)?
+        less.cut(b.sampled_on(grid)?)?
+        let (x, y, z) = (both.to_solid()?, common.to_solid()?, less.to_solid()?)
+        assert voxel_sound(x) && voxel_sound(y) && voxel_sound(z)
+        // the second box is 192 mm3 with half of it in the first. The skin over its hole bends in a little
+        assert near(x.volume(), 1056.0, 25.0)
+        assert near(y.volume(), 96.0, 15.0)
+        assert near(z.volume(), 864.0, 15.0)
+        assert voxel_miss(z, 960.0 - y.volume()) < 0.01
+    }
+}
+
+test "a mesh with a hole is offset" {
+    provide { std.tasks.PoolTasks } {
+        let c = centered(12.0, 12.0, 12.0)?
+        let open = Mesh.new(c.points.clone(), c.corners[3..].to_vec())?
+        let sampling = Sampling.cell(0.25)?.padded(10)?
+        let plain = open.voxel_repair(sampling)?.volume()
+        let f = open.to_field(sampling)?
+        f.offset(1.0)?
+        let grown = f.to_solid()?
+        assert voxel_sound(grown)
+        // six faces of 144 mm2 move out by 1 mm, and the edges and corners fill up round
+        assert near(grown.volume() - plain, 864.0 + 36.0 * std.f64.PI + 4.0 / 3.0 * std.f64.PI, 60.0)
+    }
+}
+
+test "a mesh with a hole is hollowed" {
+    provide { std.tasks.PoolTasks } {
+        let c = centered(12.0, 12.0, 12.0)?
+        let open = Mesh.new(c.points.clone(), c.corners[3..].to_vec())?
+        let g = open.to_field(Sampling.cell(0.25)?.padded(10)?)?
+        g.shell(1.0)?
+        let wall = g.to_solid()?
+        assert voxel_sound(wall)
+        assert near(wall.volume(), 728.0, 40.0)
+        assert wall.shell_count() == 2
+    }
+}
+
+test "parts and holes that slip between all lines of samples are refused" {
+    provide { std.tasks.PoolTasks } {
+        let coarse = Sampling.cell(1.0)?
+        let part = centered(10.0, 10.0, 10.0)?
+        // the bar passes between four rows of samples
+        let bar = box(8.0, 0.2, 0.2, .Center(v3(8.0, 0.0, 0.0)))?
+        assert (try union(part, bar)?.to_field(coarse)).err() == .Some(ImplicitError.TooThin)
+        assert (try cut(part, box(30.0, 0.2, 0.2, .Center(ORIGIN))?)?.to_field(coarse)).err() == .Some(ImplicitError.TooThin)
+        // no two sides of a bar with three sides oppose each other
+        let sliver = extrude(Profile.new(Loop.polygon([v2(-0.1, -0.1), v2(0.1, -0.1), v2(0.0, 0.1)])?)?, 8.0)?.moved(Affine.turn_y(90.0).then(Affine.shift(v3(4.0, 0.0, 0.0))))?
+        assert (try union(part, sliver)?.to_field(coarse)).err() == .Some(ImplicitError.TooThin)
+        // the same bar of a mesh with a hole
+        let all = union(part, bar)?
+        assert (try Mesh.new(all.points.clone(), all.corners[3..].to_vec())?.to_field(coarse)).err() == .Some(ImplicitError.TooThin)
+        // cells that fit the bar keep it
+        let kept = union(part, box(8.0, 0.8, 0.8, .Center(v3(8.0, 0.0, 0.0)))?)?.to_field(Sampling.cell(0.4)?)?.to_solid()?
+        assert voxel_sound(kept)
+        assert near(kept.bounds().high.x, 12.0, 0.2)
+        // points of cones and shallow grooves are no walls
+        assert voxel_miss(cone(5.0, 0.0, 10.0)?.to_field(coarse)?.to_solid()?, 250.0 / 3.0 * std.f64.PI) < 0.06
+        let marked = cut(part, box(20.0, 0.4, 1.0, .Center(v3(0.0, 0.1, 5.4)))?)?
+        assert voxel_miss(marked.to_field(coarse)?.to_solid()?, 1000.0) < 0.05
+    }
+}
+
+test "thin parts matter only where the result needs them" {
+    provide { std.tasks.PoolTasks } {
+        let coarse = Sampling.cell(1.0)?
+        let part = centered(10.0, 10.0, 10.0)?
+        // outside of the grid, and in the empty cells around the part
+        for x in [20.0f64, 6.0] {
+            let plate = box(0.1, 10.0, 10.0, .Center(v3(x, 0.0, 0.0)))?
+            assert voxel_miss(voxel_cut(part, plate, coarse)?, 1000.0) < 0.05
+            let more = union(plate, centered(4.0, 4.0, 4.0)?)?
+            assert voxel_miss(voxel_intersect(part, more, coarse)?, 64.0) < 0.15
+            assert voxel_miss(voxel_intersect(more, centered(8.0, 8.0, 8.0)?, coarse)?, 64.0) < 0.15
+        }
+        let inside = box(0.1, 10.0, 10.0, .Center(v3(2.2, 0.0, 0.0)))?
+        assert (try voxel_cut(part, inside, coarse)).err() == .Some(ImplicitError.TooThin)
+    }
+}
+
+test "a refused offset leaves every distance as it was" {
+    provide { std.tasks.PoolTasks } {
+        let ball = Implicit.sphere(5.0)?
+        let f = ball.intersect(ball.moved(Affine.shift(v3(2.0, 0.0, 0.0)))?).to_field(Sampling.cell(0.5)?)?
+        let before = f.values.clone()
+        assert (try f.offset(3.0)).err() == .Some(ImplicitError.LeavesGrid)
+        assert f.values == before
+    }
+}
+
+test "repair turns around the one surface that faces the wrong way" {
+    provide { std.tasks.PoolTasks } {
+        let a = centered(10.0, 10.0, 10.0)?
+        let b = centered(6.0, 6.0, 6.0)?.moved(Affine.shift(v3(12.0, 0.0, 0.0)))?
+        let (points, corners) = (a.points.clone(), a.corners.clone())
+        for p in b.points { points.push(p) }
+        for t in 0..12u64 { for k in [0u64, 2, 1] { corners.push(b.corners[3 * t + k] + a.points.len()) } }
+        let s = Mesh.new(move points, move corners)?.voxel_repair(Sampling.cell(0.25)?)?
+        assert voxel_sound(s)
+        assert s.shell_count() == 2
+        assert voxel_miss(s, 1216.0) < 0.01
+    }
+}
+
+test "sharp edges and gaps are rounded off, not refused" {
+    provide { std.tasks.PoolTasks } {
+        for angle in [12.0f64, 20.0, 24.0, 40.0] {
+            let half = 20.0 * std.f64.tan(angle * std.f64.PI / 360.0)
+            let wedge = extrude(Profile.new(Loop.polygon([v2(0.0, 0.0), v2(20.0, -half), v2(20.0, half)])?)?, 6.0)?
+            for turn in [0.0f64, 17.0, 45.0] {
+                let part = wedge.moved(Affine.turn_z(turn).then(Affine.turn_x(turn)))?
+                for cell in [0.8f64, 0.5, 0.3] {
+                    let s = part.to_field(Sampling.cell(cell)?)?.to_solid()?
+                    assert voxel_sound(s)
+                    assert voxel_miss(s, part.volume()) < 0.12 * cell
+                }
+            }
+        }
+    }
+}
+
+test "thin rims and narrow gaps beside a rod are rounded off" {
+    provide { std.tasks.PoolTasks } {
+        let ball = sphere(40.0, .{ at: v3(0.0, 0.0, -39.0) })?
+        let lens = intersect(ball, sphere(40.0, .{ at: v3(0.0, 0.0, 39.0) })?)?
+        for cell in [0.5f64, 0.2] {
+            assert voxel_miss(lens.to_field(Sampling.cell(cell)?)?.to_solid()?, lens.volume()) < 0.15 * cell
+        }
+        // a rod sunk a little into a plate leaves a narrow gap on both sides
+        let rod = union(centered(16.0, 16.0, 4.0)?, cylinder(5.0, 10.0, .{ at: v3(0.0, 0.0, 6.9), axis: X_AXIS, centered: true })?)?
+        for cell in [0.8f64, 0.5, 0.25] {
+            let grown = rod.voxel_offset(1.0, Sampling.cell(cell)?)?
+            assert voxel_sound(grown)
+            assert near(grown.bounds().high.z, 12.9, 0.05)
+        }
+        // faces that hardly meet at an angle are a wall
+        let blade = extrude(Profile.new(Loop.polygon([v2(0.0, 0.0), v2(20.0, -0.4), v2(20.0, 0.4)])?)?, 12.0)?
+        assert (try blade.to_field(Sampling.cell(0.5)?)).err() == .Some(ImplicitError.TooThin)
+    }
+}
+
+/// Offsets a part of which 0.2 mm stay, in three directions. Such a leftover is refused, or stays whole where
+/// it lies along the grid and happens to hold samples
+fn voxel_leftover_safe(part: Solid, by: f64) -> bool needs { std.tasks.Tasks } fails { ShapeError, ImplicitError } {
+    for turn in [0.0f64, 25.0, 45.0] {
+        let turned = part.moved(Affine.turn_z(turn).then(Affine.turn_y(turn)))?
+        for cell in [Sampling.cell(0.8)?, Sampling.cell(0.5)?] {
+            let made = try turned.voxel_offset(by, cell)
+            let safe = if made is .Ok(s) { turn == 0.0 && s.shell_count() == 1 } else { made.err() == .Some(ImplicitError.TooThin) }
+            if !safe { return false }
+        }
+    }
+    true
+}
+
+/// Two blocks joined by a plate of 3.2 mm
+fn thin_waist() -> Solid fails { ShapeError } {
+    let ends = union(box(8.0, 10.0, 10.0, .Center(v3(-14.0, 0.0, 0.0)))?, box(8.0, 10.0, 10.0, .Center(v3(14.0, 0.0, 0.0)))?)?
+    union(centered(30.0, 10.0, 3.2)?, ends)?
+}
+
+/// A block with a slot of 3.2 mm
+fn narrow_slot() -> Solid fails { ShapeError } {
+    cut(centered(20.0, 12.0, 12.0)?, box(3.2, 20.0, 8.0, .Center(v3(0.0, 0.0, 4.0)))?)?
+}
+
+test "an offset refuses a wall that gets too thin" {
+    provide { std.tasks.PoolTasks } { assert voxel_leftover_safe(thin_waist()?, -1.5)? }
+}
+
+test "an offset refuses a gap that gets too thin" {
+    provide { std.tasks.PoolTasks } { assert voxel_leftover_safe(narrow_slot()?, 1.5)? }
+}
+
+test "an offset refuses a bar that gets too thin" {
+    provide { std.tasks.PoolTasks } {
+        assert voxel_leftover_safe(union(centered(30.0, 3.2, 3.2)?, box(8.0, 10.0, 10.0, .Center(v3(-14.0, 0.0, 0.0)))?)?, -1.5)?
+    }
+}
+
+test "an offset keeps a wall of two cells, and what is gone is no leftover" {
+    provide { std.tasks.PoolTasks } {
+        let turned = centered(8.0, 8.0, 3.2)?.moved(Affine.turn_z(25.0).then(Affine.turn_y(25.0)))?
+        assert turned.voxel_offset(-1.5, Sampling.cell(0.1)?)?.shell_count() == 1
+        assert thin_waist()?.voxel_offset(-1.7, Sampling.cell(0.5)?)?.shell_count() == 2
+        assert narrow_slot()?.voxel_offset(1.7, Sampling.cell(0.5)?)?.shell_count() == 1
+    }
+}
+
+test "a shell refuses a cavity that is too thin or missing" {
+    provide { std.tasks.PoolTasks } {
+        let flat = centered(20.0, 20.0, 10.0)?
+        assert (try flat.voxel_shell(4.9, Sampling.cell(0.5)?)).err() == .Some(ImplicitError.TooThin)
+        assert (try flat.voxel_shell(6.0, Sampling.cell(0.5)?)).err() == .Some(ImplicitError.Nothing)
+        assert flat.voxel_shell(4.0, Sampling.cell(0.5)?)?.shell_count() == 2
+    }
+}
+
+test "closing a gap may leave a groove that ends sharp" {
+    provide { std.tasks.PoolTasks } {
+        for (radius, cell) in [(2.0f64, 0.4f64), (5.0, 0.5), (8.0, 0.5)] {
+            let block = cut(centered(20.0, 6.0, 16.0)?, box(1.0, 30.0, 10.0, .Center(v3(0.0, 0.0, 6.0)))?)?
+            let f = block.sampled_on(VoxelGrid.over(block.bounds().grown(radius), Sampling.cell(cell)?)?)?
+            f.offset(radius)?
+            f.offset(-radius)?
+            assert voxel_sound(f.to_solid()?)
+        }
+    }
+}

@@ -1,23 +1,206 @@
 namespace cad
 
-test "chamfer and fillet take the right amount off a block edge" {
-    let b = centered(10.0, 8.0, 6.0)?
-    let edge = v3(5.0, 4.0, 1.0)
-    let flat = chamfer_edge(b, edge, 1.0)?
-    assert near(flat.volume(), 480.0 - 3.0, 1e-9) && sound(flat) && flat.euler() == 2
-    let round = fillet_edge(b, edge, 1.0, Tolerance.new(0.0001, 2.0)?)?
-    assert near(round.volume(), 480.0 - 6.0 * (1.0 - std.f64.PI / 4.0), 1e-3) && sound(round)
-    // a second one across the end of the first
-    let both = fillet_edge(round, v3(0.0, 4.0, 3.0), 1.0, Tolerance.standard())?
-    assert sound(both) && both.euler() == 2 && both.volume() < round.volume()
-    assert (try chamfer_edge(b, v3(0.0, 0.0, 3.0), 1.0)).err() == .Some(ShapeError.NoSuchEdge)
-    assert (try chamfer_edge(b, edge, 9.0)).err() == .Some(ShapeError.EdgeTooLarge)
+fn every_edge(s: Solid) -> ChosenEdges fails { FeatureError } {
+    let sharp: Vec<u64> = []
+    for h in 0..s.corners.len() { if h < s.pair[h] && s.bulge(h).abs() > 0.3 { sharp.push(h) } }
+    core(try s.choose_edges(sharp))?
 }
 
-test "chamfer refuses inside corners and blocked ends" {
-    let step = union(centered(10.0, 10.0, 2.0)?, centered(4.0, 10.0, 6.0)?.moved(Affine.shift(v3(-3.0, 0.0, 2.0)))?)?
-    assert (try chamfer_edge(step, v3(-1.0, 0.0, 1.0), 0.5)).err() == .Some(ShapeError.NoSuchEdge)
-    // the side edge of the slab runs into the wall of the upper block
-    let post = union(centered(10.0, 10.0, 2.0)?, centered(4.0, 12.0, 6.0)?.moved(Affine.shift(v3(-3.0, 0.0, 2.0)))?)?
-    assert (try chamfer_edge(post, v3(2.0, 5.0, 1.0), 0.5)).err() == .Some(ShapeError.EdgeTooLarge)
+/// Volume of a block with a ball rolled over all of its edges
+fn round_block(x: f64, y: f64, z: f64, r: f64) -> f64 {
+    let pi = std.f64.PI
+    let (a, b, c) = (x - 2.0 * r, y - 2.0 * r, z - 2.0 * r)
+    a * b * c + 2.0 * r * (a * b + b * c + c * a) + pi * r * r * (a + b + c) + 4.0 / 3.0 * pi * r * r * r
+}
+
+test "a block is rounded over all edges" {
+    let fine = Tolerance.new(0.0005, 2.0)?
+    let b = centered(10.0, 8.0, 6.0)?
+    let round = fillet(b, every_edge(b)?, 1.0, fine)?
+    assert near(round.volume(), round_block(10.0, 8.0, 6.0, 1.0), 0.03) && sound(round) && round.euler() == 2
+    assert round.bounds().low.x == -5.0 && round.bounds().high.z == b.bounds().high.z
+    let one = fillet(b, b.edges_at([v3(5.0, 4.0, 1.0)])?, 1.0, fine)?
+    assert near(one.volume(), 480.0 - 6.0 * (1.0 - std.f64.PI / 4.0), 1e-3)
+    // three edges in a row around one corner, and a loop around the top
+    let top = b.bounds().high.z
+    let ring = b.edges_at([v3(5.0, 0.0, top), v3(-5.0, 0.0, top), v3(0.0, 4.0, top), v3(0.0, -4.0, top)])?
+    let lid = fillet(b, ring, 1.0, fine)?
+    // the mitered corners of a loop keep more than a ball would
+    assert lid.volume() < 480.0 - 32.0 * (1.0 - std.f64.PI / 4.0) && sound(lid)
+}
+
+test "a block is chamfered over all edges" {
+    let b = centered(10.0, 8.0, 6.0)?
+    let one = chamfer(b, b.edges_at([v3(5.0, 4.0, 1.0)])?, .Even(1.0))?
+    assert near(one.volume(), 480.0 - 3.0, 1e-9) && sound(one)
+    let all = chamfer(b, every_edge(b)?, .Even(1.0))?
+    // a prism along each edge between the corners, and at each corner a cube less the tetrahedra
+    assert near(all.volume(), 480.0 - 2.0 * (8.0 + 6.0 + 4.0) - 8.0 * 5.0 / 6.0, 1e-6) && sound(all)
+}
+
+test "rims of holes and cylinders are rounded" {
+    let pi = std.f64.PI
+    let fine = Tolerance.new(0.001, 3.0)?
+    let rod = cylinder(5.0, 10.0, .{ tolerance: fine })?
+    let round = fillet(rod, rod.edges_at([v3(5.0, 0.0, 10.0)])?, 1.0, fine)?
+    let gone = 2.0 * pi * (4.5 - pi / 4.0 * (4.0 + 4.0 / (3.0 * pi)))
+    assert near(rod.volume() - round.volume(), gone, 0.02) && sound(round)
+    let plate = cut(centered(20.0, 20.0, 4.0)?, cylinder(5.0, 20.0, .{ centered: true, tolerance: fine })?)?
+    let top = plate.bounds().high.z
+    let soft = fillet(plate, plate.edges_at([v3(5.0, 0.0, top)])?, 1.0, fine)?
+    let lost = 2.0 * pi * (5.5 - pi / 4.0 * (6.0 - 4.0 / (3.0 * pi)))
+    assert near(plate.volume() - soft.volume(), lost, 0.02) && sound(soft)
+    let sharp = chamfer(plate, plate.edges_at([v3(5.0, 0.0, top)])?, .Even(1.0))?
+    assert near(plate.volume() - sharp.volume(), pi * (5.0 + 1.0 / 3.0), 0.02) && sound(sharp)
+}
+
+test "inner edges are filled" {
+    let step = union(box(10.0, 10.0, 4.0)?, box(4.0, 10.0, 10.0)?)?
+    let one = fillet(step, step.edges_at([v3(4.0, 5.0, 4.0)])?, 1.0, Tolerance.new(0.0005, 2.0)?)?
+    assert near(one.volume(), step.volume() + 10.0 * (1.0 - std.f64.PI / 4.0), 2e-3) && sound(one)
+    let all = fillet(step, every_edge(step)?, 1.0)?
+    assert sound(all) && all.euler() == 2 && all.volume() < step.volume()
+    // a peg on a plate, joined with a round
+    let peg = union(centered(20.0, 20.0, 4.0)?, cylinder(3.0, 10.0)?)?
+    let foot = fillet(peg, peg.edges_at([v3(3.0, 0.0, peg.bounds().low.z + 4.0)])?, 1.0)?
+    assert foot.volume() > peg.volume() + 2.0 && sound(foot)
+}
+
+test "edges that go on smoothly are rounded as one" {
+    // a slot-shaped plate: straight sides that run into half circles
+    let pill = union(centered(20.0, 10.0, 4.0)?, union(cylinder(5.0, 4.0, .{ at: v3(-10.0, 0.0, -2.0) })?, cylinder(5.0, 4.0, .{ at: v3(10.0, 0.0, -2.0) })?)?)?
+    let low = pill.bounds().low.z
+    assert near(low, -2.0, 1e-12)
+    let round = fillet(pill, pill.edges_at([v3(0.0, 5.0, 2.0)])?, 1.0)?
+    let pi = std.f64.PI
+    let gone = 40.0 * (1.0 - pi / 4.0) + 2.0 * pi * (4.5 - pi / 4.0 * (4.0 + 4.0 / (3.0 * pi)))
+    assert near(pill.volume() - round.volume(), gone, 0.2) && sound(round)
+    // the upright edge of a block, and then the rim that runs over its round
+    let b = centered(10.0, 10.0, 4.0)?
+    let first = fillet(b, b.edges_at([v3(5.0, 5.0, 0.0)])?, 3.0)?
+    let second = fillet(first, first.edges_at([v3(0.0, 5.0, 2.0)])?, 1.0)?
+    assert sound(second) && near(first.volume() - second.volume(), 14.0 * (1.0 - pi / 4.0) + pi / 2.0 * (2.5 - pi / 4.0 * (2.0 + 4.0 / (3.0 * pi))), 0.1)
+    assert second.bounds().high.z == 2.0
+}
+
+test "radii and distances may differ along and across an edge" {
+    let b = centered(10.0, 8.0, 6.0)?
+    let edge = b.edges_at([v3(5.0, 4.0, 1.0)])?
+    let fine = Tolerance.new(0.0005, 2.0)?
+    let stops: Vec<FilletStop> = [FilletStop { share: 0.0, radius: 1.0 }, FilletStop { share: 1.0, radius: 2.0 }]
+    let grown = fillet_varying(b, edge, stops, fine)?
+    // the radius grows from 1 to 2 over 6 mm, so its mean square is 7/3
+    assert near(480.0 - grown.volume(), 6.0 * 7.0 / 3.0 * (1.0 - std.f64.PI / 4.0), 0.01) && sound(grown)
+    // the thick end is where z is greatest
+    assert grown.section(Plane.named(.Xy, b.bounds().low.z + 0.5)?)?.drawing().area() > grown.section(Plane.named(.Xy, b.bounds().low.z + 5.5)?)?.drawing().area() + 0.3
+    let face: Vec<u64> = []
+    for t in 0..b.triangle_count() { if b.normal(t).unit().x > 0.9 { face.push(t) } }
+    let side = b.choose_faces(face)?
+    let uneven = chamfer(b, edge, .Uneven { on: 1.0, across: 2.0 }, .Some(side.clone()))?
+    assert near(480.0 - uneven.volume(), 6.0, 1e-9)
+    assert near(uneven.bounds().high.x, 5.0, 1e-12)
+    let steep = chamfer(b, edge, .Angled { on: 1.0, degrees: 60.0 }, .Some(side.clone()))?
+    assert near(480.0 - steep.volume(), 3.0 * 3.0f64.sqrt(), 1e-9)
+    assert declined(try chamfer(b, edge, .Angled { on: 1.0, degrees: 95.0 }, .Some(side.clone()))) == .Some(.BadAngle)
+    assert declined(try chamfer(b, edge, .Uneven { on: 1.0, across: 2.0 })) == .Some(.Mismatch)
+    assert declined(try fillet_varying(b, edge, [stops[1], stops[0]])) == .Some(.Mismatch)
+}
+
+test "a radius that swells between the ends of an edge" {
+    let b = box(30.0, 30.0, 30.0)?
+    let edge = b.edges_at([v3(0.0, 0.0, 15.0)])?
+    let stops = [FilletStop { share: 0.0, radius: 1.0 }, FilletStop { share: 0.5, radius: 5.0 }, FilletStop { share: 1.0, radius: 1.0 }]
+    let swollen = fillet_varying(b, edge, stops, Tolerance.new(0.0005, 2.0)?)?
+    let gone = 1.0 - std.f64.PI / 4.0
+    assert near(swollen.section(Plane.named(.Xy, 15.0)?)?.drawing().area(), 900.0 - 25.0 * gone, 0.01)
+    assert near(swollen.section(Plane.named(.Xy, 7.5)?)?.drawing().area(), 900.0 - 9.0 * gone, 0.01)
+    // the mean square of a radius that runs evenly from 1 to 5 is 31/3
+    assert near(27000.0 - swollen.volume(), 30.0 * 31.0 / 3.0 * gone, 0.1) && sound(swollen)
+    // a rim has no start where the first radius could be
+    let rod = cylinder(5.0, 10.0)?
+    assert declined(try fillet_varying(rod, rod.edges_at([v3(5.0, 0.0, 10.0)])?, stops)) == .Some(.BadEdge)
+}
+
+test "rounds work on parts of all sizes" {
+    for size in [1.0f64, 4.0, 40.0, 400.0] {
+        let b = box(size, size * 0.8, size * 0.6)?
+        let r = size / 10.0
+        let round = fillet(b, every_edge(b)?, r)?
+        let want = round_block(size, size * 0.8, size * 0.6, r)
+        assert (round.volume() - want).abs() < want * 0.005 && sound(round)
+    }
+    // both rims of a tube with a wall of 0.4 mm
+    let tube = cut(cylinder(5.0, 10.0)?, cylinder(4.6, 10.0)?)?
+    let lips = fillet(tube, tube.edges_at([v3(5.0, 0.0, 10.0), v3(4.6, 0.0, 10.0)])?, 0.15)?
+    assert sound(lips) && lips.bounds().high.z == 10.0 && lips.volume() < tube.volume()
+    // two walls that touch the same flat top
+    let combs = union(box(10.0, 0.4, 5.0)?, box(0.4, 10.0, 5.0)?)?
+    let soft = fillet(combs, every_edge(combs)?, 0.1)?
+    assert sound(soft) && soft.volume() < combs.volume()
+}
+
+test "rounds that do not fit are refused" {
+    let b = centered(10.0, 8.0, 6.0)?
+    let edge = b.edges_at([v3(5.0, 4.0, 1.0)])?
+    assert declined(try fillet(b, edge, 8.5)) == .Some(.TooLarge)
+    assert declined(try fillet(b, every_edge(b)?, 3.5)) == .Some(.TooLarge)
+    assert declined(try chamfer(b, edge, .Even(9.0))) == .Some(.TooLarge)
+    assert declined(try fillet(b, edge, 0.0)) == .Some(.BadSize)
+    assert declined(try fillet(centered(1.0, 1.0, 1.0)?, edge, 0.1)) == .Some(.Shape(.WrongSolid))
+    assert declined(try b.edges_at([v3(0.0, 0.0, 3.0)])) == .Some(.Missed)
+    // two rims that would eat each other's face
+    let rod = cylinder(3.0, 1.5)?
+    assert declined(try fillet(rod, every_edge(rod)?, 1.0)) == .Some(.TooLarge)
+    // the edge of the slab runs into the wall of the upper block, where the round stops
+    let step = union(centered(10.0, 10.0, 2.0)?, centered(4.0, 12.0, 6.0)?.moved(Affine.shift(v3(-3.0, 0.0, 2.0)))?)?
+    let top = step.edges_at([v3(2.0, 5.0, 1.0)])?
+    let made = fillet(step, top, 0.5)?
+    assert near(step.volume() - made.volume(), 6.0 * 0.25 * (1.0 - std.f64.PI / 4.0), 0.01) && sound(made)
+}
+
+test "a place picks the rim and not a seam, and refuses a corner" {
+    // the seam between two facets of the peg ends at the same point of its rim
+    let peg = union(box(3.0, 2.0, 0.4)?, cylinder(0.4, 1.0, .{ at: v3(1.0, 1.0, 0.0) })?)?
+    let round = fillet(peg, peg.edges_at([v3(1.4, 1.0, 1.0)])?, 0.09)?
+    // the area between a corner and its round, once around at its center of mass
+    let quarter = std.f64.PI / 4.0
+    let middle = 0.4 - 0.09 * (10.0 - 12.0 * quarter) / (12.0 - 12.0 * quarter)
+    assert near(peg.volume() - round.volume(), 2.0 * std.f64.PI * middle * (1.0 - quarter) * 0.0081, 1e-4)
+    let b = box(3.0, 2.0, 1.0)?
+    assert (try b.edges_at([ORIGIN])).err() == .Some(FeatureError.Unclear)
+    assert (try b.edges_at([v3(1.0, 1.0, 1.0)])).err() == .Some(FeatureError.Missed)
+    assert (try b.faces_at([v3(3.0, 1.0, 1.0)])).err() == .Some(FeatureError.Unclear)
+    assert (try b.faces_at([v3(1.0, 1.0, 0.5)])).err() == .Some(FeatureError.Missed)
+}
+
+test "work on an edge leaves everything beside it alone" {
+    let b = box(20.0, 20.0, 10.0)?
+    for gap in [0.05f64, 0.2] {
+        // a second body across a narrow gap
+        let pair = join_all([b.clone(), box(20.0, 20.0, 10.0)?.moved(Affine.shift(v3(20.0 + gap, 0.0, 0.0)))?])?
+        let made = try chamfer(pair, pair.edges_at([v3(20.0, 10.0, 10.0)])?, .Even(3.0))
+        match made {
+            .Ok(s) => { assert near(pair.volume() - s.volume(), 90.0, 1e-6) }
+            .Err(e) => { assert gap < 0.1 && e == .TooLarge }
+        }
+    }
+    for floor in [0.05f64, 0.2] {
+        let tray = cut(b, box(30.0, 30.0, 20.0)?.moved(Affine.shift(v3(10.0, -5.0, floor)))?)?
+        let made = try fillet(tray, tray.edges_at([v3(10.0, 10.0, floor)])?, 5.0)
+        match made {
+            .Ok(s) => { assert s.bounds().low.z == 0.0 && near(s.volume() - tray.volume(), 20.0 * 25.0 * (1.0 - std.f64.PI / 4.0), 1.1) }
+            .Err(e) => { assert floor < 0.1 && e == .TooLarge }
+        }
+    }
+}
+
+test "edges and faces that finders pick can be worked on" {
+    let b = box(20.0, 10.0, 6.0)?
+    let t = b.topology()?
+    let top = face_finder().facing(Z_AXIS)
+    let edge = t.find_edge(edge_finder().between(top.clone(), face_finder().facing(X_AXIS)))?
+    assert near(b.volume() - chamfer(b, edge.chosen(), .Even(1.0))?.volume(), 5.0, 1e-6)
+    let rim = t.pick_edges(t.find_edges(edge_finder().beside(top.clone()))?.all()?)?
+    assert near(chamfer(b, rim, .Even(1.0))?.volume(), 20.0 * 10.0 * 5.0 + (200.0 + 144.0 + 4.0 * 19.0 * 9.0) / 6.0, 1e-6)
+    assert near(shell(b, t.find_face(top)?.chosen(), 1.0)?.volume(), 1200.0 - 18.0 * 8.0 * 5.0, 1e-6)
 }

@@ -1,0 +1,33 @@
+namespace cad
+
+/// Why an implicit shape, a lattice or a field cannot be built or turned into a solid
+@derive(Copy, Eq, std.Show) pub enum ImplicitError {
+    /// A size, radius, distance or factor that is not a number, not above zero or beyond `REACH`
+    BadSize
+    /// A clamp whose lower limit is above the upper one, or a value that must stay above zero and may not
+    BadRange
+    /// A sweep path with fewer than two separate points, more than 10,000, or a point out of reach
+    BadSpine
+    /// A map that stretches or shears, so distances would no longer be distances
+    Stretched
+    /// A cell below 0.01 mm, no cells, or no empty cell around the shape
+    BadSampling
+    /// A grid of more than `MOST_SAMPLES`
+    TooManySamples
+    /// A shape without end, such as a lattice or a half space. Give it bounds or intersect it with a part
+    Unbounded
+    /// Material at the rim of the grid, so the surface would be cut open there. Use more padding
+    LeavesGrid
+    /// Two fields that were not sampled on the same grid
+    DifferentGrids
+    /// A wall, strut or gap too thin for the cells. Use smaller cells
+    ///
+    /// Faces that meet at less than about 8 degrees are such a wall at any size of cells
+    TooThin
+    /// An operation that leaves no material on the grid, or a shell whose walls leave no cavity
+    Nothing
+    /// A mesh without triangles
+    EmptyMesh
+    /// A cell whose surface cannot be split into triangles that stay apart. Change the cell size a little
+    Tangled
+}

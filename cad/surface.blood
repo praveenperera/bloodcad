@@ -84,6 +84,32 @@ fn Surface.moved(s: Surface, m: Affine) -> Surface {
     }
 }
 
+/// The surface `by` farther out of the material, or into it for a negative value. `Free` if nothing is left
+fn Surface.grown(s: Surface, by: f64) -> Surface {
+    match s {
+        .Flat { through, outward } => Surface.Flat { through: through.plus(outward.v.times(by)), outward }
+        .Cylinder { axis, radius, hollow } => {
+            let r = if hollow { radius - by } else { radius + by }
+            if r > SPECK { Surface.Cylinder { axis, radius: r, hollow } } else { Surface.Free }
+        }
+        .Cone { axis, degrees, hollow } => {
+            // the tip runs along the axis until the side has moved by the distance
+            let (s, _) = sin_cos_degrees(degrees)
+            let back = if hollow { by / s } else { -by / s }
+            Surface.Cone { axis: Axis { through: axis.through.plus(axis.direction.v.times(back)), direction: axis.direction }, degrees, hollow }
+        }
+        .Sphere { center, radius, hollow } => {
+            let r = if hollow { radius - by } else { radius + by }
+            if r > SPECK { Surface.Sphere { center, radius: r, hollow } } else { Surface.Free }
+        }
+        .Torus { axis, ring_radius, tube_radius, hollow } => {
+            let r = if hollow { tube_radius - by } else { tube_radius + by }
+            if r > SPECK { Surface.Torus { axis, ring_radius, tube_radius: r, hollow } } else { Surface.Free }
+        }
+        .Free => Surface.Free
+    }
+}
+
 /// The same surface with the material on its other side, as a cut leaves it
 fn Surface.flipped(s: Surface) -> Surface {
     match s {

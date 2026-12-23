@@ -1,0 +1,350 @@
+namespace cad
+
+/// What takes the place of an edge
+enum EdgeForm {
+    /// A round whose radius is given at rising shares of the way along the edge, from 0 to 1
+    Round(Vec<(f64, f64)>)
+    /// A flat that starts `left` and `right` of the edge, measured along both faces
+    Flat { left: f64, right: f64 }
+}
+
+/// Edges in a row. `turns` is 1 for outer edges and -1 for inner ones
+struct EdgeChain { sides: Vec<u64>, closed: bool, turns: f64, share: Vec<f64> }
+
+/// A cross-section of the tool that takes an edge away or fills it
+///
+/// All vectors are offsets from `at`, a point of the edge. Unless the section is `loose`, they are
+/// slid along the edge into the plane of the section
+@derive(Copy) struct EdgeCut {
+    at: V3, along: V3, plane: V3, left: V3, right: V3, center: V3, radius: f64,
+    left_out: V3, right_out: V3, ridge: V3, loose: bool,
+}
+
+fn EdgeCut.place(c: EdgeCut, offset: V3) -> V3 {
+    if c.loose { return c.at.plus(offset) }
+    c.at.plus(offset).minus(c.along.times(offset.dot(c.plane) / c.along.dot(c.plane)))
+}
+
+/// The points from the left contact over the round or flat to the right one, and back around the edge
+fn EdgeCut.ring(c: EdgeCut, facets: u64) -> Vec<V3> {
+    let out: Vec<V3> = [c.place(c.center.plus(swing(c.left.minus(c.center), c.right.minus(c.center), i, facets, c.radius))) for i in 0..=facets]
+    for p in [c.right_out, c.ridge, c.left_out] { out.push(c.place(p)) }
+    out
+}
+
+/// The angle that the round covers, in radians
+fn EdgeCut.angle(c: EdgeCut) -> f64 {
+    let a = c.left.minus(c.center)
+    let b = c.right.minus(c.center)
+    if c.radius == 0.0 { 0.0 } else { std.f64.atan2(a.cross(b).len(), a.dot(b)) }
+}
+
+/// The `i`-th of `n` even steps from one vector to another: around a circle, or straight for radius 0
+fn swing(from: V3, to: V3, i: u64, n: u64, radius: f64) -> V3 {
+    if i == 0 { return from }
+    if i == n { return to }
+    let t = i.to_f64() / n.to_f64()
+    let angle = std.f64.atan2(from.cross(to).len(), from.dot(to))
+    if radius == 0.0 || angle < 1e-9 { return from.plus(to.minus(from).times(t)) }
+    let s = std.f64.sin(angle)
+    from.times(std.f64.sin((1.0 - t) * angle) / s).plus(to.times(std.f64.sin(t * angle) / s))
+}
+
+/// A solid with the sides that are to be worked on
+///
+/// `chosen` marks both sides of every edge, and `leads` only the one with the first face on its left
+struct EdgeWork { solid: Solid, chosen: Vec<bool>, leads: Vec<bool>, form: EdgeForm, tolerance: Tolerance }
+
+/// Number of chosen edges at the start of a side
+fn EdgeWork.degree(w: EdgeWork, h: u64) -> u64 {
+    let n: u64 = 0
+    for k in w.solid.fan(h) { if w.chosen[k] { n += 1 } }
+    n
+}
+
+/// Links chosen sides into chains. They end at corners with one or more than two chosen edges
+fn EdgeWork.chains(w: EdgeWork) -> Vec<EdgeChain> fails { FeatureError } {
+    let s = w.solid
+    let used: Vec<bool> = Vec.filled(s.corners.len(), false)
+    let out: Vec<EdgeChain> = []
+    // first from the corners, and then what is left are closed rings
+    for closed in [false, true] {
+        for h in 0..s.corners.len() {
+            if !w.chosen[h] || used[h] || !closed && w.degree(h) == 2 { continue }
+            let sides: Vec<u64> = []
+            let length: Vec<f64> = [0.0]
+            let k = h
+            loop {
+                if s.bulge(k) * s.bulge(h) <= 0.0 || s.bulge(k).abs() < FLAT_EDGE { fail .BadEdge }
+                sides.push(k)
+                length.push(length[length.len() - 1] + s.corner(after(k)).minus(s.corner(k)).len())
+                used[k] = true
+                let back = s.pair[k]
+                used[back] = true
+                if w.degree(back) != 2 { break }
+                let next = back
+                for o in s.fan(back) { if o != back && w.chosen[o] { next = o } }
+                if used[next] { break }
+                k = next
+            }
+            if w.runs_back(sides, closed)? {
+                sides = [s.pair[sides[sides.len() - 1 - i]] for i in 0..sides.len()]
+                let all = length[length.len() - 1]
+                length = [all - length[length.len() - 1 - i] for i in 0..length.len()]
+            }
+            let whole = length[length.len() - 1]
+            out.push(EdgeChain { sides, closed, turns: if s.bulge(h) > 0.0 { 1.0 } else { -1.0 }, share: [l / whole for l in length] })
+        }
+    }
+    out
+}
+
+/// Whether a chain has to be turned around: to bring the first face to its left, or to run
+/// towards greater x, then y, then z
+fn EdgeWork.runs_back(w: EdgeWork, sides: [u64], closed: bool) -> bool fails { FeatureError } {
+    if w.form is .Flat { left, right } {
+        if left == right { return false }
+        let ahead: u64 = 0
+        for h in sides { if w.leads[h] { ahead += 1 } }
+        if ahead != 0 && ahead != sides.len() { fail .BadEdge }
+        return ahead == 0
+    }
+    if closed { return false }
+    let way = w.solid.corner(after(sides[sides.len() - 1])).minus(w.solid.corner(sides[0]))
+    for d in [way.x, way.y, way.z] { if d.abs() > 1e-6 { return d < 0.0 } }
+    false
+}
+
+/// The section at the corner between two sides of a chain
+fn EdgeWork.cut_between(w: EdgeWork, into: u64, out: u64, share: f64) -> EdgeCut fails { FeatureError } {
+    let s = w.solid
+    let plane = s.along(into).plus(s.along(out))
+    // a chain that turns straight back has no plane halfway around
+    if plane.len() < 0.02 { fail .BadEdge }
+    let back = s.pair[into]
+    let n = plane.unit()
+    let left = s.leave_corner(s.sector(out, into), n, false)
+    let right = s.leave_corner(s.sector(back, s.pair[out]), n, true)
+    let first = w.solve_cut(into, s.corner(out), n, left, right, share)?
+    if s.along(into).dot(s.along(out)) < SAME_FACE {
+        // both sides of a sharp corner have to arrive at the same section
+        let second = w.solve_cut(out, s.corner(out), n, left, right, share)?
+        let slack = 0.02 * (first.left.len() + first.right.len())
+        if first.place(first.left).minus(second.place(second.left)).len() > slack
+            || first.place(first.right).minus(second.place(second.right)).len() > slack { fail .BadEdge }
+    }
+    first
+}
+
+/// The section part of the way along a side and square to it. `share` counts along the whole chain
+fn EdgeWork.cut_on(w: EdgeWork, h: u64, way: f64, share: f64) -> EdgeCut fails { FeatureError } {
+    let s = w.solid
+    let at = s.corner(h).times(1.0 - way).plus(s.corner(after(h)).times(way))
+    let n = s.along(h)
+    w.solve_cut(h, at, n, .Some(s.leave_side(h, at, n)), .Some(s.leave_side(s.pair[h], at, n)), share)?
+}
+
+fn EdgeWork.solve_cut(w: EdgeWork, side: u64, at: V3, plane: V3, first_left: Option<TrailSpot>, first_right: Option<TrailSpot>, share: f64)
+-> EdgeCut fails { FeatureError } {
+    let s = w.solid
+    let along = s.along(side)
+    let (reach, radius): (f64, f64) = match w.form {
+        .Round(stops) => {
+            let r = radius_at(stops, share)
+            let na = s.normal(side / 3).unit()
+            let nb = s.normal(s.pair[side] / 3).unit()
+            // on flat faces the ball touches at the radius times the tangent of half the turn
+            let half = std.f64.atan2(na.cross(nb).len(), na.dot(nb)) / 2.0
+            (3.0 * r * std.f64.tan(half) + 2.0 * r, r)
+        }
+        .Flat { left, right } => (left.max(right) * 1.5, 0.0)
+    }
+    let stretch = 1.0 / along.dot(plane)
+    let a = s.trail(at, first_left, plane, reach * stretch, w.chosen)
+    let b = s.trail(at, first_right, plane, reach * stretch, w.chosen)
+    if a.len() < 2 || b.len() < 2 { fail .TooLarge }
+    // both trails, slid into the plane square to the edge
+    let x = squared(a[1].minus(at), along).unit()
+    let y = along.cross(x)
+    let row = [flat_offset(p.minus(at), x, y) for p in a]
+    let other = [flat_offset(p.minus(at), x, y) for p in b]
+    let touch: Touch = match w.form {
+        .Round(_) => rolling_ball(row, other, radius) ?? fail .TooLarge
+        .Flat { left, right } => {
+            let p = walk_along(row, left) ?? fail .TooLarge
+            let q = walk_along(other, right) ?? fail .TooLarge
+            Touch { a: p, b: q, center: v2(0.0, 0.0) }
+        }
+    }
+    let left = x.times(touch.a.x).plus(y.times(touch.a.y))
+    let right = x.times(touch.b.x).plus(y.times(touch.b.y))
+    let center = x.times(touch.center.x).plus(y.times(touch.center.y))
+    let inner = if radius == 0.0 { left.plus(right) } else { center }
+    let na = away_from(x, along, inner)
+    let nb = away_from(squared(b[1].minus(at), along).unit(), along, inner)
+    // where a face bulges between edge and contact, the tool has to clear the bulge
+    let margin = tool_margin(left.len().max(right.len())) + 1.5 * bulge_over(row, touch.a, x, y, na).max(bulge_over(other, touch.b, x, y, nb))
+    EdgeCut {
+        at, along, plane, left, right, center, radius, loose: false,
+        left_out: left.plus(na.times(margin)), right_out: right.plus(nb.times(margin)),
+        // the outer corner lies `margin` off both faces
+        ridge: na.plus(nb).times(margin / (1.0 + na.dot(nb)).max(0.05)),
+    }
+}
+
+/// How far the tool goes on past the surface
+fn tool_margin(size: f64) -> f64 { (0.02 * size + 1e-3).min(0.1) }
+
+fn flat_offset(v: V3, x: V3, y: V3) -> V2 { v2(v.dot(x), v.dot(y)) }
+
+/// A vector slid along the edge into the plane square to it
+fn squared(v: V3, along: V3) -> V3 { v.minus(along.times(v.dot(along))) }
+
+/// The direction square to the edge and to a face, on the side away from the ball
+fn away_from(face: V3, along: V3, inner: V3) -> V3 {
+    let n = along.cross(face).unit()
+    if n.dot(inner) > 0.0 { n.times(-1.0) } else { n }
+}
+
+/// How far a trail rises above the straight line to its contact
+fn bulge_over(points: [V2], contact: V2, x: V3, y: V3, up: V3) -> f64 {
+    let most: f64 = 0.0
+    let n = flat_offset(up, x, y)
+    for p in points {
+        if p.len() >= contact.len() { break }
+        most = most.max(p.dot(n) - contact.dot(n) * p.len() / contact.len())
+    }
+    most
+}
+
+fn radius_at(stops: [(f64, f64)], share: f64) -> f64 {
+    for i in 1..stops.len() {
+        if share <= stops[i].0 {
+            let t = std.f64.clamp((share - stops[i - 1].0) / (stops[i].0 - stops[i - 1].0), 0.0, 1.0)
+            return stops[i - 1].1 + (stops[i].1 - stops[i - 1].1) * t
+        }
+    }
+    stops[stops.len() - 1].1
+}
+
+/// Where three or more chosen edges meet: a patch of a ball, or a flat
+struct EdgeCorner {
+    /// The sides that leave the corner, counterclockwise seen from outside
+    sides: Vec<u64>
+    /// The section where each edge meets the patch, seen along the edge away from the corner
+    cuts: Vec<EdgeCut>
+    /// The middle of the ball, in space
+    center: V3
+    radius: f64
+    /// The outer corner of the tool
+    tip: V3
+}
+
+/// Fits a ball or a flat to a corner of flat faces
+fn EdgeWork.corner_at(w: EdgeWork, h: u64, turns: f64) -> EdgeCorner fails { FeatureError } {
+    let s = w.solid
+    let at = s.corner(h)
+    let sides: Vec<u64> = [k for k in s.fan(h) if w.chosen[k]]
+    let n = sides.len()
+    let normals: Vec<V3> = []
+    for i in 0..n {
+        let own = s.normal(sides[i] / 3).unit()
+        // between two chosen edges there may be only one flat face
+        for k in s.sector(sides[i], s.pair[sides[(i + 1) % n]]) { if s.normal(k / 3).unit().dot(own) < 1.0 - 1e-6 { fail .BadEdge } }
+        normals.push(own)
+    }
+    for k in sides { if s.bulge(k) * turns <= 0.0 { fail .BadEdge } }
+    // the point one mm off all faces, which three of them fix
+    let d = normals[0].dot(normals[1].cross(normals[2]))
+    if d.abs() < 1e-6 { fail .BadEdge }
+    let lift = normals[1].cross(normals[2]).plus(normals[2].cross(normals[0])).plus(normals[0].cross(normals[1])).times(1.0 / d)
+    for m in normals { if (m.dot(lift) - 1.0).abs() > 1e-6 { fail .BadEdge } }
+    let along = [s.along(k) for k in sides]
+    let touch: Vec<V3> = []
+    let radius: f64 = 0.0
+    let center = ORIGIN
+    match w.form {
+        .Round(stops) => {
+            for r in stops { if r.1 != stops[0].1 { fail .BadEdge } }
+            radius = stops[0].1
+            center = lift.times(-radius * turns)
+            for m in normals { touch.push(center.plus(m.times(radius * turns))) }
+        }
+        .Flat { left, right } => {
+            // on an edge with two sizes, every edge would have to know its own left
+            if left != right { fail .BadEdge }
+            for i in 0..n {
+                let a = normals[i].cross(along[i])
+                let b = along[(i + 1) % n].cross(normals[i])
+                let t = (right - left * a.dot(b)) / along[i].dot(b)
+                touch.push(along[i].times(t).plus(a.times(left)))
+            }
+        }
+    }
+    let margin: f64 = 0.0
+    for t in touch { margin = margin.max(tool_margin(t.len())) }
+    let cuts: Vec<EdgeCut> = []
+    for i in 0..n {
+        let before = (i + n - 1) % n
+        // the section stands where the ball leaves the edge
+        let set = if radius > 0.0 { center.dot(along[i]) } else { touch[i].dot(along[i]).max(touch[before].dot(along[i])) }
+        if set <= 0.0 { fail .BadEdge }
+        let shift = along[i].times(set)
+        let na = normals[i].times(turns)
+        let nb = normals[before].times(turns)
+        cuts.push(EdgeCut {
+            at: at.plus(shift), along: along[i], plane: along[i], radius, loose: true,
+            left: touch[i].minus(shift), right: touch[before].minus(shift), center: center.minus(shift),
+            left_out: touch[i].minus(shift).plus(na.times(margin)), right_out: touch[before].minus(shift).plus(nb.times(margin)),
+            ridge: na.plus(nb).times(margin / (1.0 + na.dot(nb)).max(0.05)),
+        })
+    }
+    EdgeCorner { sides, cuts, center: at.plus(center), radius, tip: at.plus(lift.times(margin * turns)) }
+}
+
+/// The same section seen against its direction
+fn EdgeCut.reversed(c: EdgeCut) -> EdgeCut {
+    EdgeCut { along: c.along.times(-1.0), plane: c.plane.times(-1.0), left: c.right, right: c.left, left_out: c.right_out, right_out: c.left_out, ..c }
+}
+
+/// How a chain begins or ends
+enum ChainEnd {
+    /// Past the end by this vector, where there is nothing to work on any more
+    Beyond(V3)
+    /// In the plane with this normal, where a wall stops the tool or the solid ends
+    Flush(V3)
+    /// At a corner patch, with its number and the place of the edge in it
+    Patch(u64, u64)
+}
+
+/// Finds out what the tool meets behind the end of a chain. `h` leaves the end along the chain
+fn EdgeWork.chain_end(w: EdgeWork, h: u64, cut: EdgeCut, turns: f64) -> ChainEnd fails { FeatureError } {
+    let s = w.solid
+    let on = s.along(h).times(-1.0)
+    // leave out the two faces of the edge itself
+    let fan = s.fan(h)
+    let low: u64 = 0
+    while low + 1 < fan.len() && s.is_smooth(fan[low + 1]) { low += 1 }
+    let high = fan.len() - 1
+    while high > low + 1 && s.is_smooth(fan[high]) { high -= 1 }
+    let wall: Option<V3> = .None
+    let open = false
+    let past = tool_margin(cut.left.len().max(cut.right.len()))
+    let farthest: f64 = 0.0
+    for i in (low + 1)..high {
+        let n = s.normal(fan[i] / 3).unit()
+        let slope = n.dot(on)
+        if slope.abs() < 0.02 { continue }
+        if slope * turns < 0.0 {
+            // a tool can end in one flat face only
+            if wall is .Some(other) { if other.dot(n) < 1.0 - 1e-6 { fail .BadEdge } }
+            wall = .Some(n)
+        } else {
+            open = true
+            for p in [cut.left, cut.right, cut.left_out, cut.right_out, cut.ridge] { farthest = farthest.max(-(p.dot(n) / slope)) }
+        }
+    }
+    if wall is .Some(n) { if open { fail .BadEdge } else { return .Flush(n) } }
+    if !open || farthest > 20.0 * (cut.left.len() + cut.right.len()) { fail .BadEdge }
+    .Beyond(on.times(farthest + past))
+}
