@@ -32,7 +32,8 @@ layer Build: kit.Builder {
         let s = chosen.read<Sizes>()?
         if s.height < LEAST_SHAPE * s.width { fail kit.bad_combination("height", "the shoulder of a vase this flat hangs too far over to print. Take at least $LEAST_SHAPE times the width") }
         let side = profile(s.width / 2.0, s.height)?
-        let whole = cad.revolve(side)?
+        // no printer shows 0.02 mm, and the hollow takes a third less time than with the usual 0.01
+        let whole = cad.revolve(side, 360.0, cad.Tolerance.new(0.02, 8.0)?)?
         // the hollow first: it stays smooth, and the picture then takes its depth out of an even wall
         let wall = s.thin + s.relief
         let hollow = cad.shell(whole, whole.faces_at([cad.v3(0.0, 0.0, s.height)])?, wall)?
