@@ -2,6 +2,7 @@ namespace view
 
 const USAGE: str = "usage: view PART.stl [PART.stl ...] -o OUT.png [options]
        view FOLDER -o OUT.png [--plate N] [options]   a folder with parts.json, assembled or on a plate
+  A value may follow a space or an equals sign, as in --size=1200
   --sides LIST      any of top,corner,under,front,right,back,left,bottom,cut,open
   --cut PLACE       where cut and open cut: x, y or z for the middle, or x=MM. A minus before it,
                     as in -x=MM, takes the other side away. NX,NY,NZ@X,Y,Z cuts through a point
