@@ -181,8 +181,9 @@ If you change the program repeatedly and `check` takes more than a second or two
    [the usual cases](recipes.md#is-this-overhang-fine). If a part needs supports, tell the
    person to switch them on in OrcaSlicer, since the exported project does not.
 9. **Open the file in OrcaSlicer.** If you have Docker, this opens and slices it headlessly
-   in OrcaSlicer. The first run downloads about 500 MB:
-   `verify/orca/check.sh out/bitstand/bitstand.3mf`.
+   in OrcaSlicer: `verify/orca/check.sh out/bitstand/bitstand.3mf`. Do not skip it because of the download. Only the
+   first run on a computer needs one, of about 500 MB, and an earlier project may have done it already. If
+   `docker images bloodcad-orca` lists an image, the check most likely starts at once.
 
 These issues cost the most tries:
 

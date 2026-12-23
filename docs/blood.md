@@ -12,6 +12,8 @@ What tripped up people writing their first parts in Blood 0.0.19. `blood guide l
 | A closure in an `if` | Put it in parentheses: `if walls.any({ w => w > 1.0 })` works, while `if walls.any { w => w > 1.0 }` does not |
 | A closure in a variable | Closures cannot be stored in variables. Write a named `fn`, or pass the closure directly to the call |
 | `takes argument 1 by mut, but this argument is view` | A function that changes its argument wants `mut` at the call too: `grow(mut parts)` |
+| ``the operand of `?` is a call that can fail`` | The call cannot fail, so leave out the `?`. Measurements such as `volume()`, `bounds()` and `area()` are of that kind, as are `skips_rest` and `stands` of a movement. `blood show cad.Solid.volume` shows it: a call that can fail has `fails` after its result |
+| `expected 4 arguments, got 5: ... every parameter with no default is required` | Read the two numbers first. If you gave more than expected, one is too many, whatever the rest says. `blood show cad.box` lists them. Most settings belong in the options at the end: `.{ at: ... }` |
 | `literal_out_of_range` in `for i in -29..30` | A range counts in `u64`, so it cannot start below zero. Give it a signed type: `for i in -29..30i64` |
 | `asin`, `acos`, `atan`, `atan2` | `std.f64.asin(x)` and `std.f64.atan2(y, x)` give radians. For degrees, multiply by `180.0 / std.f64.PI`. The other way, `cad.sin_cos_degrees(degrees)` |
 | The characters of a string | `for c in text.chars() { ... }`. Compare with `c == '4'`, and get a string back with `std.text.from_scalar(c)` |

@@ -155,8 +155,8 @@ The hole goes all the way through; `depth: .Some(4.0)` makes it blind. For a cap
 The default is finer than a printer can reproduce, so it works for nearly all parts. The facets of a curved face lie up to
 0.01 mm inside the true curve. When a request gives **exact sizes**, keep those numbers and pass a finer tolerance to each
 call that makes facets of a curve; adding extra material would distort the part. An outline such as `cad.Loop.circle` or
-`cad.Loop.rounded_rectangle` keeps its true arcs and takes no tolerance. The `extrude`, `revolve` or `loft` after it does. Only when a wall is a **minimum** may you instead add
-0.02 mm:
+`cad.Loop.rounded_rectangle` keeps its true arcs and takes no tolerance. The `extrude`, `revolve` or `loft` after it does.
+Only when a wall is a **minimum** may you instead add 0.02 mm:
 
 ```blood
 /// A tube whose wall of 0.8 mm comes out at most 0.002 mm thinner

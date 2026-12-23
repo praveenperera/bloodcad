@@ -176,7 +176,8 @@ that overshoot the drawings by more than `bulge` (0.1 mm by default) are refused
 - `sweep` follows a `Wire` of lines, arcs, curves, or a helix. Sharp path corners are mitered; for rounded
   bends, `Wire.bent` takes corner points and a bend radius. The outline's origin
   lies on the path, and the outline is always square to it, so it leans where the path climbs.
-  `Wire.joined` chains segments that meet end-to-end, and `up` sets which way sketch y points:
+  `Wire.joined` chains segments that meet end-to-end, and `up` sets which way sketch y points. Sketch x then points to
+  the left, as you look along the path with `up` above you: on a path along +x with `up` along +z, it is +y:
 
 ```blood
 /// A pull handle 102 mm long and 35 mm high, of one flat bar with round corners. The bar is 14 mm wide and 6 mm thick
@@ -392,7 +393,8 @@ bend, and wall as dimensions, and reports the minimum working bend when one is t
 - `threaded_rod` and `thread_cutter` create a screw and the cutting tool for its nut.
   `clearance` is the radial gap between them on each side
 - `thread_ridge` creates the thread tooth alone, for custom thread profiles. Join it to a neck, or to the
-  inside of a lid with `inward`. All dimensions are measured at the wall. The middle of the tooth starts at z = 0 on +x and
+  inside of a lid with `inward`. `depth` is the height of the tooth over the wall. `half_width` is half of its width at the
+  wall, and `crest` is half of the flat at its tip. The middle of the tooth starts at z = 0 on +x and
   climbs counterclockwise to the full height. Half of its width sticks out below and above, so leave room for that. Both ends are cut
   off flat, without a slope that runs out:
 
