@@ -13,29 +13,29 @@ pub fn Sheet.plane(s: Sheet) -> Plane { s.plane }
 /// Every outline and hole as a closed wire
 pub fn Sheet.wires(s: Sheet) -> Vec<Wire> { [l.on(s.plane) for l in s.drawing.loops()] }
 
-/// Solids that are known to stay apart, as one
-///
-/// The first solid keeps its face numbers, and those of each next one follow behind, as in a Boolean
-fn sketch_gather(parts: [Solid]) -> Solid {
+/// Puts solids next to each other that neither touch nor overlap. Their faces follow each other
+fn Solid.side_by_side(parts: [Solid]) -> Solid fails { ShapeError } {
     let points: Vec<V3> = []
     let corners: Vec<u64> = []
     let pair: Vec<u64> = []
     let of: Vec<FaceNumber> = []
     let surfaces: Vec<Surface> = []
-    for s in parts {
-        let first_point = points.len()
-        let first_side = corners.len()
-        let first_face = surfaces.len()
-        for p in s.points { points.push(p) }
-        for c in s.corners { corners.push(first_point + c) }
-        for h in s.pair { pair.push(first_side + h) }
-        for f in s.faces.of { of.push(FaceNumber { index: first_face + f.index }) }
-        for x in s.faces.surfaces { surfaces.push(x) }
+    for p in parts {
+        let (first_point, first_side, first_face) = (points.len(), corners.len(), surfaces.len())
+        for at in p.points { points.push(at) }
+        for c in p.corners { corners.push(first_point + c) }
+        for h in p.pair { pair.push(first_side + h) }
+        for f in p.faces.of { of.push(FaceNumber { index: first_face + f.index }) }
+        for s in p.faces.surfaces { surfaces.push(s) }
+        if corners.len() / 3 > MOST_TRIANGLES { fail .TooFine }
     }
     Solid.from_sides(points, corners, pair, .Some(Faces { of, surfaces }))
 }
 
 /// Straight prism on the x-y plane, one separate body per profile
+///
+/// Every profile has its own faces, one profile after the other: `START_FACE`, `END_FACE` and one wall for
+/// each side
 pub fn Drawing.extrude(d: Drawing, height: f64, tolerance: Tolerance = Tolerance.standard()) -> Solid fails { ShapeError } {
     d.on(Plane.named(.Xy)?).extrude(height, tolerance)?
 }
@@ -58,7 +58,7 @@ pub fn Sheet.extrude_by(s: Sheet, way: V3, tolerance: Tolerance = Tolerance.stan
     for p in s.drawing.profiles {
         parts.push(loft([Section { profile: p.clone(), place }, Section { profile: p.clone(), place: far }], tolerance)?)
     }
-    sketch_gather(parts)
+    Solid.side_by_side(parts)?
 }
 
 /// Turns the drawing around an axis that lies in its plane. Angles are in degrees, up to 360
@@ -82,7 +82,7 @@ pub fn Sheet.revolve(s: Sheet, axis: Axis, degrees: f64 = 360.0, tolerance: Tole
     s.drawing.regions(tolerance)?
     let parts: Vec<Solid> = []
     for p in s.drawing.profiles { parts.push(cad.revolve(p.moved(flat)?, degrees, tolerance)?) }
-    sketch_gather(parts).moved(Affine { x: out, y: up.cross(out), z: up, origin: axis.through })?
+    Solid.side_by_side(parts)?.moved(Affine { x: out, y: up.cross(out), z: up, origin: axis.through })?
 }
 
 /// Ruled surface from this sheet to the next ones, in order

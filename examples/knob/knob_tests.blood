@@ -1,6 +1,6 @@
 namespace knob
 
-fn refusal(name: str, size: f64) -> str needs { std.sys.Fs } fails { KnobError, std.sys.IoError, cad.DetailError, cad.FontError, cad.TextError, cad.ShapeError } {
+fn refusal(name: str, size: f64) -> str needs { std.sys.Fs } fails { KnobError, std.sys.IoError, cad.DetailError, cad.DrawingError, cad.FontError, cad.TextError, cad.ShapeError } {
     try {
         knob(load_font()?, name, size)?
         "none"

@@ -35,7 +35,7 @@ fn front_at(z: f64) -> cad.V3 { cad.v3(0.0, -RADIUS, z) }
 
 /// A knob with a name of `size` mm around its foot
 fn knob(font: cad.Font, name: str, size: f64) -> cad.Solid
-fails { KnobError, cad.DetailError, cad.FontError, cad.TextError, cad.ShapeError } {
+fails { KnobError, cad.DetailError, cad.DrawingError, cad.FontError, cad.TextError, cad.ShapeError } {
     let nozzle = cad.Nozzle.standard()
     let letters = font.draw(name, .{ size, align: .Center })?.centered()?
     let readable = nozzle.legibility(letters.profiles())?
@@ -68,7 +68,7 @@ fn complain(message: str) -> u8 needs { std.sys.Stdio } {
 }
 
 pub fn main() -> u8
-needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { cad.DetailError, cad.FontError, cad.TextError, cad.ShapeError, cad.StlError, check.StlError } {
+needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { cad.DetailError, cad.DrawingError, cad.FontError, cad.TextError, cad.ShapeError, cad.StlError, check.StlError } {
     let args = std.os.args()
     if args.len() > 2 { return complain("usage: knob [NAME] [SIZE]") }
     try {

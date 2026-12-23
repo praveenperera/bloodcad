@@ -4,8 +4,8 @@ namespace stress
 fn is_text_printable(s: cad.Solid) -> bool fails { cad.StlError, check.StlError } { check.Mesh.parse(s.to_stl()?)?.report_here().is_clean() }
 
 /// A plate that is a tenth wider than the letters, 0.3 sizes thick, with its upper face at 0
-fn text_plate_under(t: cad.TextOutline, size: f64) -> cad.Solid fails { cad.ShapeError } {
-    let (low, high) = t.bounds()
+fn text_plate_under(t: cad.Drawing, size: f64) -> cad.Solid fails { cad.ShapeError } {
+    let (low, high) = (t.bounds().low(), t.bounds().high())
     let wide = high.minus(low).times(1.1)
     cad.box(wide.x, wide.y, 0.3 * size, .Center(cad.v3((low.x + high.x) / 2.0, (low.y + high.y) / 2.0, -0.15 * size)))?
 }

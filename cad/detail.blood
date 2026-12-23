@@ -11,7 +11,7 @@ namespace cad
     /// stretching. `Solid.raised_along` and `Solid.engraved_along` project onto these
     CannotUnroll
     /// The edge of a face winds back and forth across the line on the far side where
-    /// `Solid.unrolled_outline_at` cuts the face open. Another place moves that line
+    /// `Solid.face_outline_at` cuts the face open. Another place moves that line
     AcrossCut
     /// An upright direction that points straight out of the surface, or the tip of a cone
     NoDirection
@@ -58,25 +58,6 @@ const DETAIL_REACH: f64 = 0.01
 ///
 /// `lows` and `highs` are the faces on the side of the material and on the outside
 struct DetailTool { solid: Solid, lows: Vec<FaceNumber>, highs: Vec<FaceNumber> }
-
-/// Puts solids next to each other that neither touch nor overlap. Their faces follow each other
-fn Solid.side_by_side(parts: [Solid]) -> Solid fails { ShapeError } {
-    let points: Vec<V3> = []
-    let corners: Vec<u64> = []
-    let pair: Vec<u64> = []
-    let of: Vec<FaceNumber> = []
-    let surfaces: Vec<Surface> = []
-    for p in parts {
-        let (first_point, first_side, first_face) = (points.len(), corners.len(), surfaces.len())
-        for at in p.points { points.push(at) }
-        for c in p.corners { corners.push(first_point + c) }
-        for h in p.pair { pair.push(first_side + h) }
-        for f in p.faces.of { of.push(FaceNumber { index: first_face + f.index }) }
-        for s in p.faces.surfaces { surfaces.push(s) }
-        if corners.len() / 3 > MOST_TRIANGLES { fail .TooFine }
-    }
-    Solid.from_sides(points, corners, pair, .Some(Faces { of, surfaces }))
-}
 
 /// Joins the tools of several drawings. Each starts with its low and its high face
 fn DetailTool.of(parts: [Solid]) -> DetailTool fails { DetailError, ShapeError } {

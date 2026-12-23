@@ -1,7 +1,8 @@
 # Text
 
-`Font.draw` turns a text into flat areas, and `TextOutline.extrude` raises them
-to a solid that `union` adds to a part or `cut` takes out of it.
+`Font.draw` turns a text into flat areas, and `Drawing.extrude` raises them
+to a solid that `union` adds to a part or `cut` takes out of it. The areas are a
+[drawing](drawings.md), so offsets, sheets and sweeps take them too.
 
 ```blood
 let font = cad.Font.parse(std.sys.Fs.read("Inter-Bold.ttf")?)?

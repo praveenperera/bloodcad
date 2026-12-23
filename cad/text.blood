@@ -59,9 +59,6 @@ namespace cad
     pub descender: f64
 }
 
-/// The filled area of a text: outlines with holes that neither touch nor overlap
-pub struct TextOutline { priv profiles: Vec<Profile> }
-
 /// Most characters in one text
 const MOST_TEXT_CHARACTERS: u64 = 10_000
 
@@ -148,7 +145,11 @@ fn place_on_line(at: V2, half: f64, start: V2, bend: Option<f64>, scale: f64) ->
 /// Letters read along x. Kerning is applied. A letter with holes keeps them, and letters or parts of
 /// letters that overlap become one area. Parts that only touch in a point come 0.004 mm apart. A line
 /// break starts a new line below
-pub fn Font.draw(f: Font, text: str, options: TextOptions = TextOptions {}) -> TextOutline fails { FontError, TextError, ShapeError } {
+///
+/// Each area has its outline and its holes, made of short lines. `Drawing.extrude` raises them, ready for
+/// `union` with a part or `cut` from one. Let the letters reach into the part a little, and out of the
+/// face for `cut`
+pub fn Font.draw(f: Font, text: str, options: TextOptions = TextOptions {}) -> Drawing fails { FontError, TextError, ShapeError } {
     let scale = f.scale(options.size)?
     let step = text_line_step(f.metrics(options.size)?, options.line_spacing)?
     let groups = TextGroups { groups: [], points: 0 }
@@ -173,7 +174,7 @@ pub fn Font.draw(f: Font, text: str, options: TextOptions = TextOptions {}) -> T
     let profiles: Vec<Profile> = []
     for g in groups.groups { profiles.append_move(text_filled_area(g.contours.clone())?) }
     if profiles.is_empty() { fail .Blank }
-    TextOutline { profiles }
+    Drawing { profiles }
 }
 
 /// Contours whose boxes overlap, so that they have to be filled together
@@ -303,58 +304,4 @@ fn TextCurve.sharpest_turn(c: TextCurve, n: u64) -> f64 {
     if before < TEXT_CORNER { return sharpest }
     let last = c.to.minus(end)
     sharpest.max(2.0 * std.f64.atan2(heading.cross(last), heading.dot(last)).abs())
-}
-
-/// The areas, each an outline with its holes. Use them for `revolve`, `loft` and other sweeps
-pub fn TextOutline.profiles(t: TextOutline) -> [Profile] { t.profiles }
-
-/// The filled area in mm2
-pub fn TextOutline.area(t: TextOutline) -> f64 {
-    let sum: f64 = 0.0
-    for p in t.profiles { sum += p.area() }
-    sum
-}
-
-/// The lowest and the highest corner of the box around the ink
-pub fn TextOutline.bounds(t: TextOutline) -> (V2, V2) {
-    let low = v2(std.f64.INFINITY, std.f64.INFINITY)
-    let high = v2(std.f64.NEG_INFINITY, std.f64.NEG_INFINITY)
-    for p in t.profiles {
-        // holes lie within the outline, which has straight edges
-        for c in p.loops[0].curves {
-            let at = c.from_point()
-            low = v2(low.x.min(at.x), low.y.min(at.y))
-            high = v2(high.x.max(at.x), high.y.max(at.y))
-        }
-    }
-    (low, high)
-}
-
-/// Moves, turns, mirrors or stretches the text
-pub fn TextOutline.moved(t: TextOutline, m: Affine2) -> TextOutline fails { ShapeError } {
-    let profiles: Vec<Profile> = []
-    for p in t.profiles { profiles.push(p.moved(m)?) }
-    TextOutline { profiles }
-}
-
-/// Moves the text so that the middle of the ink lies at a point
-pub fn TextOutline.centered(t: TextOutline, at: V2 = V2 { x: 0.0, y: 0.0 }) -> TextOutline fails { ShapeError } {
-    let (low, high) = t.bounds()
-    let by = at.minus(low.plus(high).times(0.5))
-    t.moved(Affine2.shift(by.x, by.y))?
-}
-
-/// Raises the letters from the x-y plane to `height`, which may be negative
-///
-/// The result is one solid with a surface for each area, ready for `union` with a part or `cut` from
-/// one. To label another face, move it there with `Affine.onto`. Let the letters reach into the part a
-/// little, and out of the face for `cut`
-///
-/// Every area has its own faces, one area after the other: `START_FACE`, `END_FACE` and one wall for
-/// each side
-pub fn TextOutline.extrude(t: TextOutline, height: f64) -> Solid fails { ShapeError } {
-    let parts: Vec<Solid> = []
-    for p in t.profiles { parts.push(cad.extrude(p, height)?) }
-    // the areas keep apart from each other, so their walls do too
-    Solid.side_by_side(parts)?
 }

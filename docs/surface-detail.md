@@ -52,11 +52,11 @@ A stretch above 1.25 is refused, unless you allow more.
 
 ## Drawings that follow the edge
 
-`Solid.unrolled_outline_at` unrolls the outer edge of a round face into a flat drawing
+`Solid.face_outline_at` unrolls the outer edge of a flat or round face into a drawing
 with true lengths. Change the drawing and put it back, for a border or a frame:
 
 ```blood
-let side = part.unrolled_outline_at(cad.v3(0.0, -10.0, 8.0), cad.Z_AXIS)?
+let side = part.face_outline_at(cad.v3(0.0, -10.0, 8.0), cad.Z_AXIS)?
 let border = side.outline().to_owned().drawing()?.offset(-1.0)?
 let frame = border.cut(border.offset(-1.5)?)?
 let framed = part.raised(frame.profiles(), side.skin(), 0.5)?
@@ -64,8 +64,8 @@ let framed = part.raised(frame.profiles(), side.skin(), 0.5)?
 
 A face that goes all the way around is cut open on the far side of the part. A whole
 cylinder gives a rectangle, and a whole cone a slice of a disk. Openings in the face
-are left out, as they are in `face_outline_at` for flat faces. Round edges come as
-short straight lines between the points of the part.
+are left out, but `Solid.sheet` draws flat faces with theirs. Round edges come as short
+straight lines between the points of the part.
 
 ## Grips
 

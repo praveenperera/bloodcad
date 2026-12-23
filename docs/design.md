@@ -57,8 +57,7 @@ cannot fail. Every step that takes numbers into a shape checks them, once:
 | `Loop` | Closed. It may still cross itself | `Path.close`, `Loop.polygon` and others |
 | `Profile` | An outline with holes that neither cross nor touch at the standard tolerance | `Profile.new`, `Profile.with_holes` |
 | `Font` | Tables that lie within the file. A glyph is checked when a text uses it | `Font.parse`, `Fonts.load` |
-| `TextOutline` | At least one area. The areas neither cross nor touch | `Font.draw` |
-| `Drawing` | At least one profile. Profiles neither cross nor touch | `Loop.drawing`, `Drawing.from_loops`, its Booleans and offsets |
+| `Drawing` | At least one profile. Profiles neither cross nor touch | `Loop.drawing`, `Drawing.from_loops`, `Font.draw`, its Booleans and offsets |
 | `Sheet` | A drawing on a plane | `Drawing.on`, `Wire.sheet`, `Solid.sheet` |
 | `Wire` | At least one curve in space, each starting where the last one ends | `Wire.lines`, `Path.on` and others |
 | `Skin` | A place on a flat, cylindrical or conical face | `Solid.skin_at` |
