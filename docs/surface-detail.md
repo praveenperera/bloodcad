@@ -132,7 +132,7 @@ let waves = nozzle.texture(t, .Upright)             // detail_left, depth_shows,
 
 | Check | Passes when |
 | --- | --- |
-| `strokes_hold`, `gaps_hold` | A round line fits into every stroke and every gap, no letter breaks or joins its neighbor, and corners lose less than a tenth |
+| `strokes_hold`, `gaps_hold` | A round line fits into every stroke and every gap, no letter breaks or joins its neighbor, a tip loses at most two lines, a notch at most five, and all corners together less than a tenth of the area |
 | `depth_shows` | The detail is at least two layers deep on a face that looks up, or half a line on an upright face |
 | `ledges_hold` | Letters on an upright face stand out by two lines at most, 0.8 mm here. Farther out their lower side needs support |
 | `holds` for a grip | After the line has rounded crests and grooves, half of the depth and 0.2 mm are left, and no flank leans out by more than 45 degrees |
@@ -140,6 +140,10 @@ let waves = nozzle.texture(t, .Upright)             // detail_left, depth_shows,
 
 The first is geometry. The others are rules of thumb, which no print has tested yet.
 [examples/knob](../examples/knob) uses all of them.
+
+The part stands upright for these checks, with the up direction of the skin upwards. So
+the lean of a cone counts too: one that gets wider towards the top leaves less room for
+flanks, and one that gets narrower leaves more.
 
 ## What is refused
 

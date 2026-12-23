@@ -20,7 +20,7 @@ test "strokes and gaps hold from the width of the line on" {
 
 test "a drawing too large for the picture and a line that is none are refused" {
     let sheet = try { Nozzle.standard().legibility([detail_block(400.0, 300.0)?])?; false } catch { DetailError.TooFine => true, _ => ? }
-    assert sheet && Nozzle.standard().legibility([detail_block(200.0, 100.0)?])?.strokes_hold
+    assert sheet && Nozzle.standard().legibility([detail_block(100.0, 80.0)?])?.strokes_hold
     for (line, layer) in [(0.0f64, 0.1f64), (std.f64.NAN, 0.1), (0.4, 0.5), (0.4, std.f64.NAN), (6.0, 0.2)] {
         assert (try Nozzle.new(line, layer)).err() == .Some(DetailError.BadNozzle)
     }
@@ -60,4 +60,46 @@ test "a grip loses the tips that a round line cannot fill" {
     let taper = cone(18.0, 9.0, 30.0)?
     let g = taper.gripped(taper.skin_at(v3(0.0, -13.5, 15.0), Z_AXIS)?, .{ pattern: .Straight, length: 20.0 })?
     assert near(g.narrowest_pitch, g.pitch * (13.5 - 10.0 * 9.0 / (900.0f64 + 81.0).sqrt()) / 13.5, 1e-9)
+}
+
+/// A rectangle by its corners
+fn nozzle_patch(low: V2, high: V2) -> Drawing fails { ShapeError, DrawingError } {
+    let middle = low.plus(high).times(0.5)
+    detail_block(high.x - low.x, high.y - low.y)?.drawing().moved(Affine2.shift(middle.x, middle.y))?
+}
+
+test "every stroke and every gap is judged on its own" {
+    let n = Nozzle.standard()
+    let block = nozzle_patch(v2(0.0, 0.0), v2(5.0, 5.0))?
+    let dot = nozzle_patch(v2(20.0, 0.0), v2(20.3, 0.3))?
+    let pair = block.join(nozzle_patch(v2(8.0, 0.0), v2(13.0, 5.0))?)?
+    // a bridge breaks while a dot gets lost, so the number of areas stays the same
+    let bridged = pair.join(nozzle_patch(v2(4.0, 2.0), v2(9.0, 2.25))?)?
+    let whole = nozzle_patch(v2(0.0, 0.0), v2(8.0, 8.0))?
+    let cases: [(Drawing, bool, bool)] = [(pair, true, true), (bridged.clone(), false, true), (bridged.join(dot)?, false, true), (block.join(dot)?, false, true),
+        // a tail and a slit, also thinner than the cells of the picture
+        (block.join(nozzle_patch(v2(4.0, 2.0), v2(12.0, 2.25))?)?, false, true), (block.join(nozzle_patch(v2(4.0, 2.01), v2(12.0, 2.02))?)?, false, true),
+        (whole.cut(nozzle_patch(v2(4.0, 4.0), v2(4.25, 9.0))?)?, true, false), (whole.cut(nozzle_patch(v2(4.01, 4.0), v2(4.02, 9.0))?)?, true, false),
+        (whole.cut(nozzle_patch(v2(4.0, 4.0), v2(4.5, 9.0))?)?, true, true),
+        // a wall of 0.2 mm between two holes breaks
+        (whole.cut(nozzle_patch(v2(1.0, 1.0), v2(3.9, 7.0))?)?.cut(nozzle_patch(v2(4.1, 1.0), v2(7.0, 7.0))?)?, false, true)]
+    for (d, strokes_hold, gaps_hold) in cases { assert n.legibility(d.profiles())? == Legibility { strokes_hold, gaps_hold } }
+}
+
+test "the lean of a cone counts as overhang" {
+    // gets wider towards the top by 45 degrees
+    let funnel = cone(8.0, 28.0, 20.0)?
+    let place = v3(0.0, -18.0, 10.0)
+    let n = Nozzle.standard()
+    // the flanks of straight grooves lean a little less than the cone
+    let open = GripOptions { pattern: .Straight, length: 40.0, low: .Open, high: .Open }
+    let straight = funnel.gripped(funnel.skin_at(place, Z_AXIS)?, open)?
+    assert straight.overhang > 40.0 && straight.overhang < 45.1
+    // a pattern leans out farther, and printed the other way around the cone leans inwards
+    let up = funnel.gripped(funnel.skin_at(place, Z_AXIS)?, .{ length: 14.0 })?
+    let down = funnel.gripped(funnel.skin_at(place, Z_AXIS.reversed())?, .{ length: 14.0 })?
+    assert up.overhang > 53.0 && !n.grip(up).holds && down.overhang == 0.0 && n.grip(down).holds
+    let bumps = texture_map(8, 8) { x, y => 0.5 + 0.5 * std.f64.cos(std.f64.TAU * x) * std.f64.cos(std.f64.TAU * y) }?
+    let t = funnel.raised_texture(bumps, funnel.skin_at(place, Z_AXIS)?, .{ span: .Width(8.0), height: 8.0 })?
+    assert t.overhang > 46.0 && !n.texture(t, .Upright).holds
 }
