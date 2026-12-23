@@ -14,7 +14,7 @@ test "sketch rules find a right triangle" {
     s.require(.Distance { a: b, b: c, length: 5.0 })
     let done = s.solve()?
     assert done.freedom == 0
-    assert near(done.place(b).x, 4.0, 1e-8) && near(done.place(c).y, 3.0, 1e-8) && near(done.place(c).x, 0.0, 1e-8)
+    assert near(done.place(b)?.x, 4.0, 1e-8) && near(done.place(c)?.y, 3.0, 1e-8) && near(done.place(c)?.x, 0.0, 1e-8)
     s.require(.Distance { a, b: c, length: 1.0 })
     assert (try s.solve()).err() == .Some(SketchError.Conflict)
 }
@@ -32,6 +32,19 @@ test "sketch rules for lines, lengths and verticals" {
     s.require(.Vertical { a: m, b: top })
     s.require(.Distance { a: m, b: top, length: 2.0 })
     let done = s.solve()?
-    assert near(done.place(m).x, 3.0, 1e-8) && near(done.place(m).y, 0.0, 1e-8)
-    assert near(done.place(top).x, 3.0, 1e-8) && near(done.place(top).y, 2.0, 1e-8)
+    assert near(done.place(m)?.x, 3.0, 1e-8) && near(done.place(m)?.y, 0.0, 1e-8)
+    assert near(done.place(top)?.x, 3.0, 1e-8) && near(done.place(top)?.y, 2.0, 1e-8)
+}
+
+test "a point of another sketch is refused" {
+    let other = Sketch.new()
+    let stranger = other.pin(0.0, 0.0)
+    let s = Sketch.new()
+    let own = s.pin(5.0, 0.0)
+    assert (try s.solve()?.place(stranger)).err() == .Some(SketchError.UnknownPin)
+    let copy = s.clone()
+    s.require(.At { pin: stranger, place: v2(9.0, 0.0) })
+    assert (try s.solve()).err() == .Some(SketchError.UnknownPin)
+    copy.require(.At { pin: own, place: v2(9.0, 0.0) })
+    assert near(copy.solve()?.place(own)?.x, 9.0, 1e-8)
 }

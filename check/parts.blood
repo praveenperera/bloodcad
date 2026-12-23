@@ -54,6 +54,10 @@ fails { std.sys.IoError, StlError, std.Malformed, std.json.Bad } {
                 if list.parts[i].id != id { continue }
                 found = true
                 let here = meshes[i].placed(list.parts[i].print_transform)
+                let lowest = here[0].z
+                for c in here { lowest = lowest.min(c.z) }
+                // each part has to rest on the bed, as another one can hide it from the plate as a whole
+                if lowest.abs() > ROUNDING { faults.push("$id does not lie on plate ${plate.number}") }
                 for c in here { corners.push(c) }
                 together.push(Mesh.from_corners(here))
             }
@@ -68,7 +72,6 @@ fails { std.sys.IoError, StlError, std.Malformed, std.json.Bad } {
         let bed = Mesh.from_corners(corners)
         let r = bed.report()
         if r.crossing > 0 || r.parts != count || overlapping(together) { faults.push("parts on plate ${plate.number} touch or overlap") }
-        if r.low.z.abs() > ROUNDING { faults.push("plate ${plate.number} does not lie at z = 0") }
         let (w, d) = (list.bed_mm.width / 2.0, list.bed_mm.depth / 2.0)
         let margin = (w + r.low.x).min(w - r.high.x).min(d + r.low.y).min(d - r.high.y)
         if margin <= 0.0 { faults.push("plate ${plate.number} runs off the bed") }
@@ -97,10 +100,17 @@ fails { std.sys.IoError, StlError, std.Malformed, std.json.Bad } {
     tell(faults)?
 }
 
-/// How far below a surface the overlap test looks, in mm. Contact leaves these spots outside
-const BELOW: f64 = 0.005
+/// How far below a surface the overlap test looks, in mm. Contact leaves these spots outside, also
+/// after rounding, and thinner overlaps stay unseen
+const BELOW: f64 = 2.0 * ROUNDING
 
-/// Whether material just below a face of `a` lies inside `b`
+/// Where on a triangle the overlap test looks: the middle, near each corner and near each edge
+const SPOTS: [[f64; 3]; 7] = [
+    [0.34, 0.33, 0.33], [0.98, 0.01, 0.01], [0.01, 0.98, 0.01], [0.01, 0.01, 0.98],
+    [0.495, 0.495, 0.01], [0.01, 0.495, 0.495], [0.495, 0.01, 0.495],
+]
+
+/// Whether a spot just below a face of `a` lies inside both
 ///
 /// Crossing triangles miss overlaps along shared planes. The solid angle does not
 fn Mesh.digs_into(a: Mesh, b: Mesh) -> bool needs { std.tasks.Tasks } {
@@ -114,14 +124,14 @@ fn Mesh.digs_into(a: Mesh, b: Mesh) -> bool needs { std.tasks.Tasks } {
     let spots: Vec<Point> = []
     for t in a.triangles {
         let n = t.at[1].minus(t.at[0]).cross(t.at[2].minus(t.at[0]))
-        let middle = Point {
-            x: (t.at[0].x + t.at[1].x + t.at[2].x) / 3.0, y: (t.at[0].y + t.at[1].y + t.at[2].y) / 3.0,
-            z: (t.at[0].z + t.at[1].z + t.at[2].z) / 3.0,
+        for w in SPOTS {
+            let on = Point { x: 0.0, y: 0.0, z: 0.0 }
+            for k in 0..3 { on = on.along(t.at[k], w[k]) }
+            let p = on.along(n, -BELOW / n.len())
+            if p.x > low.x && p.x < high.x && p.y > low.y && p.y < high.y && p.z > low.z && p.z < high.z { spots.push(p) }
         }
-        let p = middle.along(n, -BELOW / n.len())
-        if p.x > low.x && p.x < high.x && p.y > low.y && p.y < high.y && p.z > low.z && p.z < high.z { spots.push(p) }
     }
-    std.tasks.par_map(spots, { p => b.surrounds(p) }).contains(true)
+    std.tasks.par_map(spots, { p => b.surrounds(p) && a.surrounds(p) }).contains(true)
 }
 
 /// Whether the triangles close around a point, from the sum of their solid angles

@@ -39,9 +39,9 @@ cannot fail. Every step that takes numbers into a shape checks them, once:
 | `Direction`, `Plane` | Length one, axes at right angles | `Direction.new`, `Plane.new`, `Plane.facing`, `Plane.named` |
 | `Tolerance` | A chord from 0.00002 to 10 mm, a turn from 0.1 to 90 degrees | `Tolerance.new` |
 | `Loop` | Closed. It may still cross itself | `Path.close`, `Loop.polygon` and others |
-| `Profile` | An outline with holes that neither cross nor touch | `Profile.new`, `Profile.with_holes` |
+| `Profile` | An outline with holes that neither cross nor touch at the standard tolerance | `Profile.new`, `Profile.with_holes` |
 | `Mesh` | Finite points, and every corner has a point. It may be open or empty | `Mesh.new`, `Mesh.from_places` |
-| `Solid` | Closed, within 1 km of the origin, a volume above zero when it is made | `Mesh.to_solid`, sweeps, Booleans, `Solid.moved` |
+| `Solid` | Closed, within 1 km of the origin, every surface facing the right way, a volume above zero | `Mesh.to_solid`, sweeps, Booleans, `Solid.moved` |
 | `ChosenEdges`, `ChosenFaces` | At least one, and bound to one solid | `Solid.choose_edges`, `Solid.choose_faces` |
 
 A `Solid` does not promise that its triangles never pass through each other.

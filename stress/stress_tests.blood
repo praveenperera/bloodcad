@@ -1,8 +1,8 @@
 namespace stress
 
 /// Seeds that once gave a wrong volume, an open mesh, an endless loop or folded faces
-const FIXED: [(Family, u64); 18] = [
-    (.TurnedGrid, 52), (.TurnedGrid, 68), (.TurnedGrid, 197), (.TurnedGrid, 524),
+const FIXED: [(Family, u64); 21] = [
+    (.TurnedGrid, 10610), (.TurnedGrid, 11103), (.NearlyFlush, 12353), (.TurnedGrid, 52), (.TurnedGrid, 68), (.TurnedGrid, 197), (.TurnedGrid, 524),
     (.NearlyFlush, 18), (.NearlyFlush, 69), (.NearlyFlush, 99), (.NearlyFlush, 229),
     (.Touching, 139), (.Touching, 176), (.Thin, 258), (.Curved, 45), (.Curved, 192), (.Curved, 215),
     (.Echo, 67), (.Echo, 209), (.Echo, 211), (.Scale, 203),

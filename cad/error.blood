@@ -38,7 +38,8 @@ namespace cad
     StrayCorner
     /// A mesh edge without exactly one triangle on each side
     Open
-    /// A surface that encloses no volume, or faces inward
+    /// A surface that encloses no volume, faces inward from the open, or faces outward inside of
+    /// another
     InsideOut
     /// An operation or a selection that leaves nothing
     Nothing

@@ -18,3 +18,18 @@ test "tolerances that ask for too many facets are refused" {
     assert (try sphere(50.0, .{ tolerance: half })).err() == .Some(ShapeError.TooFine)
     assert cylinder(20_000.0, 10.0)?.triangle_count() > 10_000
 }
+
+test "a sheared circle keeps the chord on its long radius" {
+    // the farther radius is 1618 mm, though neither of the two vectors is longer than 1415 mm
+    let shear = Affine2 { x: v2(1.0, 0.0), y: v2(1.0, 1.0), origin: v2(0.0, 0.0) }
+    let t = Tolerance.new(0.01, 90.0)?
+    let most: f64 = 0.0
+    for c in Loop.circle(1000.0)?.moved(shear)?.curves() {
+        let n = c.facets(t)
+        for i in 0..n {
+            let (k, all) = (i.to_f64(), n.to_f64())
+            most = most.max(segment_gap(c.at((k + 0.5) / all), c.at(k / all), c.at((k + 1.0) / all)))
+        }
+    }
+    assert most <= 0.01 && most > 0.0098
+}
