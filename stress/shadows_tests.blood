@@ -1,0 +1,14 @@
+namespace stress
+
+test "shadows of random shapes" {
+    for f in FAMILIES { for seed in 1u64..=12 {
+        let v = shadow_judge(f.1, seed)
+        assert v.faults.len() == 0
+        assert v.samples > 100 || v.refused.len() > 0
+    } }
+    // two copies closer together than a drawing can tell apart
+    for seed in [83u64, 219, 973, 1211] {
+        let v = shadow_judge(.Echo, seed)
+        assert v.faults.len() == 0 && v.solids == 1
+    }
+}

@@ -26,18 +26,18 @@ it with every other check.
 | solids | 129 | 20 | 38 | 0 | 0 | 187 |
 | topology | 133 | 19 | 14 | 3 | 0 | 169 |
 | io | 11 | 6 | 3 | 13 | 0 | 33 |
-| text-projection | 14 | 1 | 1 | 0 | 0 | 16 |
+| text-projection | 14 | 2 | 0 | 0 | 0 | 16 |
 | implicit | 67 | 0 | 0 | 0 | 0 | 67 |
 | mechanisms | 24 | 0 | 0 | 0 | 0 | 24 |
 | csg-history | 2 | 0 | 1 | 0 | 0 | 3 |
-| All | 718 | 61 | 91 | 18 | 0 | 888 |
+| All | 718 | 62 | 90 | 18 | 0 | 888 |
 
 | Kind | done | partial | missing | exact-only | n/a | total |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Exports | 347 | 35 | 62 | 12 | 0 | 456 |
+| Exports | 347 | 36 | 61 | 12 | 0 | 456 |
 | Methods | 273 | 8 | 5 | 1 | 0 | 287 |
 | Option objects | 98 | 18 | 24 | 5 | 0 | 145 |
-| All | 718 | 61 | 91 | 18 | 0 | 888 |
+| All | 718 | 62 | 90 | 18 | 0 | 888 |
 
 ### Everything else
 

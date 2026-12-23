@@ -1,5 +1,5 @@
 import {
-  box, cone, cylinder, fuse, intersect, sphere, bsplineApprox, circle, createPlane, curveIsClosed, cut, interpolateCurve, ellipseArc, bezier, draw, drawCircle, drawEllipse, drawParametricFunction, drawPointsInterpolation, drawPolysides, drawRectangle, drawRoundedRectangle,
+  box, cone, cylinder, fuse, intersect, sphere, bsplineApprox, circle, createPlane, curveIsClosed, cut, interpolateCurve, ellipseArc, bezier, draw, drawCircle, drawEllipse, drawParametricFunction, drawProjection, drawPointsInterpolation, drawPolysides, drawRectangle, drawRoundedRectangle,
   drawingChamfer, drawingFillet, helix, extrude, face, faceFinder, importSVGPathD, line, tangentArc, threePointArc, curveLength, curvePointAt, curveTangentAt, curveStartPoint, curveEndPoint,
   getBounds, measureArea, Sketcher, sketchCircle, sketchEllipse, sketchParametricFunction, sketchPolysides, sketchRectangle, sketchRoundedRectangle, measureDistance, measureVolume, polysideInnerRadius, sketchExtrude, sketchFaceOffset, sketchLoft, sketchRevolve, drawingToSketchOnPlane, unwrap, vertex, wireLoop, type Drawing,
 } from "brepjs/quick";
@@ -36,6 +36,8 @@ const leaning = (side: 1 | -1) => builds(() => {
   }
   return { values: { removed: volume(sum * 1.5 / (3 * steps)) } };
 }, { loose: { Volume: 0.006, why: "the facets of the curved walls are within 0.0005 mm" } });
+/** A cap that sticks out on all sides of its stem, with a square hole beside the stem */
+const capped = () => unwrap(cut(unwrap(fuse(box(10, 8, 2, { at: [1, 0.5, 7], centered: true }), box(4, 3, 6.5, { at: [-0.5, 0, 3.25], centered: true }))), box(1, 2, 9, { at: [4, 1, 7], centered: true })));
 const unit = (v: number[]) => v.map((x) => x / Math.hypot(...v));
 /** Length, ends, middle and direction of an edge or wire */
 const wire = (name: string, e: any) => ({
@@ -333,6 +335,15 @@ export default {
   }),
   "punch-nothing": refusesAlone(/\.Nothing$/, "nothing lies below the sheet, and brepjs returns the block without a hole",
     () => cut(box(10, 8, 4, { centered: true }), sketchExtrude(on(at(3, 2, 0, 0), "XY", -9), -1))),
+  "shadow-from-above": single(() => {
+    // brepjs draws every edge of the cap and the hole on its own, so its box gives the outline
+    const box = drawProjection(capped(), "XY").visible.boundingBox, [[x, y], [right, top]] = box.bounds;
+    return sketchExtrude(on(at(right - x, top - y, (x + right) / 2, (y + top) / 2).cut(at(1, 2, 4, 1)), "XY"), 1);
+  }),
+  // from the front the only line inside of the T is the lower edge of the cap, so the T is drawn from its corners
+  "shadow-from-the-front": single(() => sketchExtrude(on(at(10, 2, 1, 7).fuse(at(4, 6.5, -0.5, 3.25)), "XY"), 1)),
+  // brepjs draws the three inner edges too. Its corners lie 2 * sqrt(2/3) from the axis
+  "shadow-of-a-cube-on-its-corner": single(() => sketchExtrude(on(drawPolysides(2 * Math.sqrt(2 / 3), 6), "XY"), 1)),
   "face-outline": single(() => {
     const top = unwrap(faceFinder().atDistance(0, [1, 1, 3]).findUnique(sketchExtrude(on(bent(), "XY"), 3))) as any;
     return sketchExtrude(sketchFaceOffset(top, -0.7), 1);

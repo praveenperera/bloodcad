@@ -87,6 +87,10 @@ meets another one.
   from a flat nozzle to a round hose
 - `Solid.sheet` gives the outline of flat faces, for a lip or a pocket that
   follows them. `Sheet.fitted` stretches a drawing over a face
+- `Solid.shadow` gives the outline of a whole part as seen from one side, with
+  the holes that go through. It takes in all undercuts, so a part fits straight into
+  a pocket of its shadow, as in the tray below. `Solid.section` gives the outline at
+  one height
 - `Solid.punch` cuts a sheet into a solid, all the way or to a depth, and with
   walls that lean. With a `draft` the hole gets narrower on the way down, and at
   each depth it is its outline offset inward. A negative `draft` makes it wider,
@@ -101,6 +105,26 @@ fn slotted() -> cad.Solid fails { cad.ShapeError, cad.DrawingError } {
     // longer than the plate, so that the slot is open at both ends
     let slot = cad.Loop.rectangle(50.0, 8.0)?.drawing()?.on(top)
     plate.punch(slot, .{ depth: .Some(5.0), draft: -15.0, join: .Miter })?
+}
+```
+
+```blood
+/// A screwdriver of 110 mm that lies along x, with its axis on z = 0
+fn screwdriver() -> cad.Solid fails { cad.ShapeError } {
+    let grip = cad.cylinder(10.0, 50.0, .{ at: cad.v3(-50.0, 0.0, 0.0), axis: cad.X_AXIS })?
+    let shaft = cad.cylinder(3.0, 61.0, .{ at: cad.v3(-1.0, 0.0, 0.0), axis: cad.X_AXIS })?
+    cad.union(grip, shaft)?
+}
+
+/// A tray that holds it up to its middle, with 0.3 mm of room around it and 2 mm under it
+fn tool_tray() -> cad.Solid fails { cad.ShapeError, cad.DrawingError } {
+    let tool = screwdriver()?
+    let seen = tool.shadow(cad.Plane.named(.Xy)?)?.drawing()
+    let b = seen.bounds()
+    let block = cad.box(b.width() + 10.0, b.height() + 10.0, 12.0, .Center(cad.v3(b.center().x, b.center().y, -6.0)))?
+    // a gap for a finger, through the wall beside the grip
+    let gap = cad.Loop.circle(9.0)?.drawing()?.moved(cad.Affine2.shift(-25.0, 10.0))?
+    block.punch(seen.offset(0.3)?.join(gap)?.on(cad.Plane.named(.Xy)?), .{ depth: .Some(10.0) })?
 }
 ```
 
