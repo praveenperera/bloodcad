@@ -434,6 +434,11 @@ What `rest` does not know:
 - Parts only go straight down. They do not tilt, shift to a side or roll into a gap. A planetary gearbox on its edge has
   such parts: each planet lies on the sun above the axis and on the ring below it, and rolls from one to the other. `rest`
   then says that the planets climb, and fails, although the gears turn. Use `skips_rest` there, and try the real thing.
+- A rod whose two pins sink by different amounts tilts in real life, and may jam. Here it lies level on the higher one.
+- It knows no friction and no weight. A drive may well push a part up a smooth slope, and `rest` still fails if the part
+  rises by more than `climb`. If the object is meant to do that, give a larger `climb`.
+- Only gravity closes gaps, in the ways up that you name. A clamp or a spring pushes parts along its own direction. To see
+  what that closes, add a `stands` with the direction against the push.
 - It finds the lowest place of a part at 73 positions of the drive. A dip that is passed between two of them is not seen.
   Something that lifts a part is found anywhere, but between them only from twice `climb` on.
 - Round parts have facets, which can lift a part by about 0.01 mm, and more where it rests on a steep side, such as a ball
