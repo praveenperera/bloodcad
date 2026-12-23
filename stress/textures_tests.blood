@@ -16,6 +16,14 @@ test "random bands of texture on tubes take what an integral says" { assert text
 test "random bands of texture on cones take what an integral says" { assert textures_hold(.Band(.Funnel), 1, 1) }
 test "random bands of texture on round walls take what an integral says" { assert textures_hold(.Band(.Shell), 1, 2) && textures_hold(.Band(.Bulge), 1, 3) }
 test "random vases take the texture that an integral says" { assert textures_hold(.Vase, 1, 3) }
+test "a random bowl takes the texture that an integral says" { assert textures_hold(.Bowl, 1, 1) }
+test "a bowl with a flat lower side takes the texture that an integral says" { assert textures_hold(.Bowl, 172, 1) }
+
+test "a bowl whose wall is thinner than its texture is refused" {
+    let v = texture_judge(.Bowl, 208)
+    assert v.faults == [] && v.refused.len() == 1 && v.refused[0].starts_with("OffFace")
+}
+
 test "random closed pods take the texture that an integral says" { assert textures_hold(.Pod, 1, 2) }
 test "a random ring takes the texture that an integral says" { assert textures_hold(.Ring, 3, 1) }
 

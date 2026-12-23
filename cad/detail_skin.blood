@@ -319,7 +319,7 @@ fn SkinShape.height_of(k: SkinShape, p: V3) -> f64 {
 /// Refuses a tool that meets more of the part than the surface itself, such as a step above the surface or
 /// a cavity below it
 fn Skin.check_way(k: Skin, part: Solid, tool: DetailTool) fails { DetailError, ShapeError } {
-    tool.check_way(part, { t => k.is_near(t) }, { at, normal => false })?
+    tool.check_way(part, { t => k.is_near(t) }, { _, _, _ => false })?
 }
 
 /// Whether a triangle of a part lies on the surface, as far as its facets can

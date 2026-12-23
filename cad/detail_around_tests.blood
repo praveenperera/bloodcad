@@ -85,7 +85,9 @@ test "the largest and the least cell tell how a ring stretches a map" {
     let inside = ring.whole_skin_at(v3(0.0, -13.0, 0.0), Z_AXIS)?
     let other = ring.raised_texture(around_bumps(1, 2)?, inside.skin, .{ span: .Around(8), height: on.length, relief: 0.5, cell: 0.8 })?
     assert near(other.largest_cell().x, t.largest_cell().x, 1e-6) && near(other.solid.volume(), t.solid.volume(), 0.02 * ring.area())
-    // a ball gets closer to its axis until nothing is left
+}
+
+test "the cells on a ball get narrower until nothing is left" {
     let ball = sphere(10.0)?
     let whole = ball.whole_skin_at(v3(0.0, -10.0, 0.0), Z_AXIS)?
     assert near(whole.length, 10.0 * std.f64.PI, 1e-9)

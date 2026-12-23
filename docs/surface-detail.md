@@ -204,8 +204,10 @@ let t = knob.raised_texture(map, side, .{ span: .Around(8), height: 12.0, relief
   (0.01 mm by default). A tolerance of 0.03 mm makes a smaller file.
 - `most_triangles` caps the textured face at 200,000 triangles by default; exceeding it fails
   with `TooFine`, so choose a coarser tolerance or a larger `cell`.
-- The entire texture stays at least 0.01 mm off the original surface (slightly more on a curved
-  surface) so its lowest points are never flush with it. `Texture.margin` reports the offset.
+- The entire texture stays at least 0.01 mm off the original surface, so its lowest points are never
+  flush with it. On a curved surface the offset grows by twice the `tolerance` and by how far the
+  facets of the part lie below it: 0.05 mm by default, but 0.15 mm at a tolerance of 0.05 mm.
+  `Texture.margin` reports it.
 - `read_height_map(png, .Brightness)` converts a color image by luminance, and
   `.Red`, `.Green`, or `.Blue` reads a single channel. Without a channel mode, color images fail with
   `NotGray`, since color images usually do not encode height. In a photo, brighter regions become
@@ -237,10 +239,13 @@ let (least, largest) = (relief.least_cell(), relief.largest_cell())   // 0.24 an
 - Along the side the map is true to its size. Around the axis it is as wide as the face there:
   `least_cell` and `largest_cell` tell how much, and `Texture.scale` says the same as factors.
   No cell gets larger than `cell`.
-- A ball or a dome closes at its top. All of the map becomes one height there.
+- A ball or a dome closes at its top. All of the map becomes one height there. A side that ends in a
+  sharp point cannot take a texture up to it, because the relief is deeper than the point is wide.
+- Only faces that one `revolve` made join into one skin. After a `union`, each part keeps its own.
+- After a cut, the skin covers what is left of the face around the place.
 - A ring closes both ways, so the top edge of the map has to fit its bottom edge as well.
-- An `.Open` end may cut through a rim, but not into a hole, a bore or a cavity behind it. That is
-  refused with `OffFace(place)`.
+- An `.Open` end may cut through a rim, but not into a hole, a bore or a cavity behind it. A wall
+  that is thinner than the relief is refused with `OffFace(place)` as well, also next to the rim.
 - A raised texture cannot have `.Open` ends. Leave some space to the end of the part.
 - `TooDeep(place)` tells where the relief is deeper than the surface is round, so that it
   would fold into itself.

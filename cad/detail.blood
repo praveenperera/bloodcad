@@ -154,9 +154,9 @@ fn DetailTool.shared(tool: DetailTool, part: Solid) -> Solid fails { DetailError
 
 /// Refuses a tool that meets more of the part than its surface, such as a step above it or a cavity below it
 ///
-/// `is_surface` tells whether a triangle of the part belongs to the surface. `is_end` gets the place and the direction of
-/// one that does not, and allows it where the part ends
-fn DetailTool.check_way(tool: DetailTool, part: Solid, is_surface: |[V3; 3]| -> bool, is_end: |V3, V3| -> bool) fails { DetailError, ShapeError } {
+/// `is_surface` tells whether a triangle of the part belongs to the surface. `is_end` gets one that does not, with its face
+/// and its direction, and allows it where the part ends
+fn DetailTool.check_way(tool: DetailTool, part: Solid, is_surface: |[V3; 3]| -> bool, is_end: |[V3; 3], FaceNumber, V3| -> bool) fails { DetailError, ShapeError } {
     let shared = tool.shared(part)?
     let strange: f64 = 0.0
     let (place, largest) = (ORIGIN, 0.0f64)
@@ -166,7 +166,7 @@ fn DetailTool.check_way(tool: DetailTool, part: Solid, is_surface: |[V3; 3]| -> 
         let corners = shared.triangle(t)
         if is_surface(corners) { continue }
         let normal = shared.normal(t)
-        if is_end(triangle_middle(corners), normal.unit()) || !tool.goes_on(corners) { continue }
+        if is_end(corners, shared.faces.of[t], normal.unit()) || !tool.goes_on(corners) { continue }
         let size = normal.len() / 2.0
         strange += size
         if size > largest {

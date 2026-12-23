@@ -1,0 +1,118 @@
+namespace cad
+
+/// Dents on the lower fifth of a map, or anywhere else, 1 where the surface stays
+fn open_dents(from: f64, to: f64) -> HeightMap fails { DetailError } {
+    texture_map(24, 100) { x, y => if 1.0 - y > from && 1.0 - y < to && x > 0.3 && x < 0.7 { 0.0 } else { 1.0 } }?
+}
+
+test "an open texture does not go through an even wall that bends" {
+    let slab = box(40.0, 40.0, 22.0, .Center(ORIGIN))?
+    let lamp = intersect(cut(sphere(15.0)?, sphere(13.5)?)?, slab)?
+    let on = lamp.whole_skin_at(v3(0.0, -15.0, 0.0), Z_AXIS)?
+    let o = TextureOptions { span: .Around(4), height: on.length, relief: 2.0, cell: 1.5, low: .Open, high: .Open, tolerance: Tolerance.new(0.03, 8.0)? }
+    for (from, to) in [(0.2f64, 0.35f64), (0.95, 1.1)] {
+        assert texture_error(lamp, open_dents(from, to)?, on.skin, o, false)? == "OffFace"
+        let t = lamp.engraved_texture(open_dents(from, to)?, on.skin, .{ relief: 1.2, ..o })?
+        assert sound(t.solid) && t.solid.euler() == lamp.euler()
+    }
+}
+
+test "an open texture does not go through a wall that runs out" {
+    // a funnel leaves 0.4 mm of the wall at the rim, and another one nothing
+    for top in [9.6f64, 10.0] {
+        let side = Path.start(v2(0.0, 0.0))?
+        side.line_to(v2(10.0, 0.0))?
+        side.line_to(v2(10.0, 20.0))?
+        if top < 10.0 { side.line_to(v2(top, 20.0))? }
+        side.line_to(v2(5.0, 2.0))?
+        side.line_to(v2(0.0, 2.0))?
+        let cup = revolve(Profile.new(side.close()?)?)?
+        let on = cup.whole_skin_at(v3(10.0, 0.0, 9.0), Z_AXIS)?
+        let o = TextureOptions { span: .Around(6), height: on.length, relief: 1.5, cell: 0.8, low: .Open, high: .Open }
+        assert texture_error(cup, texture_map(2, 2) { x, y => 0.0 }?, on.skin, o, false)? == "OffFace"
+        assert texture_error(cup, open_dents(0.8, 0.95)?, on.skin, o, false)? == "OffFace"
+        // next to the floor the wall is thick enough
+        assert texture_error(cup, open_dents(-0.1, 0.3)?, on.skin, o, false)? == "fine"
+    }
+}
+
+test "a texture covers a ball whichever way its facets lie" {
+    let ball = sphere(8.0)?
+    let flat = texture_map(2, 2) { x, y => 1.0 }?
+    for up in [Direction.new(v3(1.0, 1.0, 1.0))?, Direction.new(v3(0.05, 0.0, 1.0))?] {
+        let at = level_to(v3(0.0, 1.0, 0.0), up.v) ?? X_AXIS.v
+        let on = ball.whole_skin_at(at.times(8.0), up)?
+        assert near(on.length, 8.0 * std.f64.PI, 1e-6)
+        let t = ball.raised_texture(flat, on.skin, .{ span: .Around(1), height: on.length, relief: 1.0, cell: 1.5 })?
+        assert sound(t.solid) && t.solid.euler() == 2 && t.margin < 0.06
+        let query = DistanceQuery.new(t.solid)
+        for pole in [up.v.times(9.0), up.v.times(-9.0)] { assert query.nearest(pole)?.minus(pole).len() < 0.02 }
+        // a length with three digits closes just as well
+        assert ball.raised_texture(flat, on.skin, .{ span: .Around(1), height: 25.133, relief: 1.0, cell: 1.5 })?.solid.euler() == 2
+    }
+}
+
+test "a skin ends where a turned face was cut" {
+    let vase = turned_barrel(v2(-6.0, 0.0), 26.0, -60.0, 60.0)?
+    let whole = vase.whole_skin_at(v3(20.0, 0.0, 0.0), Z_AXIS)?
+    assert near(whole.length, 26.0 * 120.0 * std.f64.PI / 180.0, 1e-6)
+    let part = intersect(vase, box(60.0, 60.0, 30.0, .Center(v3(0.0, 0.0, -5.0)))?)?
+    let on = part.whole_skin_at(v3(20.0, 0.0, 0.0), Z_AXIS)?
+    let (low, high) = (std.f64.asin(20.0 / 26.0), std.f64.asin(10.0 / 26.0))
+    assert near(on.length, 26.0 * (low + high), 0.01)
+    assert near(on.skin.place(v2(0.0, 0.5 * on.length)).z, 10.0, 0.01) && near(on.skin.place(v2(0.0, -0.5 * on.length)).z, -20.0, 0.01)
+    let t = part.engraved_texture(around_bumps(1, 1)?, on.skin, .{ span: .Around(8), height: on.length, relief: 0.8, cell: 0.8, low: .Open, high: .Open })?
+    assert sound(t.solid) && t.solid.euler() == part.euler()
+}
+
+test "a skin does not close where a ring was cut" {
+    let ring = revolve(Profile.new(Loop.ellipse(4.0, 6.0)?.moved(Affine2.shift(20.0, 0.0))?)?)?
+    let all = ring.whole_skin_at(v3(24.0, 0.0, 0.0), Z_AXIS)?.length
+    let part = intersect(ring, box(80.0, 80.0, 20.0, .Center(v3(0.0, 0.0, 7.0)))?)?
+    let on = part.whole_skin_at(v3(24.0, 0.0, 0.0), Z_AXIS)?
+    // half of the ring is above the middle, and the rest reaches down to z = -3 on both sides
+    assert all > 31.0 && on.length > 0.5 * all + 6.0 && on.length < 0.5 * all + 7.5
+    assert texture_error(part, texture_map(2, 2) { x, y => 0.0 }?, on.skin, .{ span: .Around(8), height: on.length, relief: 0.6, cell: 0.8, low: .Open, high: .Open }, false)? == "fine"
+}
+
+test "an open texture ends before the tip of a steep cone" {
+    let map = around_bumps(1, 1)?
+    let o = TextureOptions { span: .Around(12), height: 0.0, relief: 1.0, cell: 0.6, low: .Open, high: .Open }
+    let part = cone(20.0, 3.0, 8.0)?
+    let on = part.whole_skin_at(v3(0.0, -11.5, 4.0), Z_AXIS)?
+    let t = part.engraved_texture(map, on.skin, .{ height: on.length, ..o })?
+    assert sound(t.solid) && t.solid.euler() == 2
+    let steep = cone(20.0, 2.0, 12.0)?
+    let side = steep.skin_at(v3(0.0, -11.0, 6.0), Z_AXIS)?
+    let patch = steep.engraved_texture(map, side, .{ span: .Width(1.0), height: std.f64.hypot(18.0, 12.0), ..o })?
+    assert sound(patch.solid) && patch.solid.euler() == 2
+    // here the floor would meet the axis, and the place is on the part
+    let blunt = cone(20.0, 1.0, 8.0)?
+    let top = blunt.whole_skin_at(v3(0.0, -10.5, 4.0), Z_AXIS)?
+    let place = try {
+        let _ = blunt.engraved_texture(map, top.skin, .{ height: top.length, ..o })?
+        ORIGIN
+    } catch { DetailError.TooDeep(p) => p, _ => ? }
+    assert near(place.z, 8.0, 0.5) && near(detail_radius(place), 1.0, 1.2)
+}
+
+test "narrow rows take the mean of all of the map that they cover" {
+    // waves of four pixels, and cells of one pixel. In the middle row each is a quarter as wide
+    let map = texture_map(64, 3) { x, _ => 0.5 + 0.5 * std.f64.cos(16.0 * std.f64.TAU * x) }?
+    let net = map.net(TextureCells { across: 64, up: 2, copies: 1, closes: true, closes_up: false, tips: (false, false), wide: [1.0, 0.25, 1.0] })
+    for i in 0u64..64 { assert near(net.at(i, 1), 0.5, 1e-9) }
+    assert (net.at(0, 0) - net.at(2, 0)).abs() > 0.4 && (net.at(0, 2) - net.at(2, 2)).abs() > 0.4
+}
+
+test "the line of a nozzle covers more cells of a narrow row" {
+    let heights: Vec<f64> = []
+    for _ in 0..3 { for i in 0..32 { heights.push(if i == 10 { 1.0 } else { 0.0 }) } }
+    let net = TextureNet { across: 32, up: 2, closes: true, heights, wide: [1.0, 0.25, 1.0] }
+    let drawn = net.outermost(v2(1.0, 0.4), 1.0)
+    for (j, reach) in [(0u64, 1u64), (1, 4), (2, 1)] {
+        assert near(drawn.at(10 + reach, j), 1.0, 1e-9) && near(drawn.at(10 - reach, j), 1.0, 1e-9) && drawn.at(10 + reach + 2, j) < 0.5
+    }
+    // a row without any width has no part in the surface
+    let odd = TextureNet { across: 4, up: 1, closes: true, heights: [0.0, 2.0, 0.0, 2.0, 50.0, -50.0, 9.0, 0.0], wide: [1.0, 0.0] }
+    assert near(odd.spread(), 1.0, 1e-12)
+}

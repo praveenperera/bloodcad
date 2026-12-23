@@ -134,26 +134,27 @@ fn TextureGround.end_slope(g: TextureGround, y: f64) -> f64 {
     }
 }
 
-/// The lower or the upper edge of a texture next to a place on the part: how far away it is, and the way on past it. `y`
-/// counts from the middle of the map
-fn TextureGround.edge_next_to(g: TextureGround, y: f64, at: V3) -> (f64, V3) {
-    let turned: Option<TurnedShape> = match g {
-        .Turned(k) => .Some(k.clone())
-        .Unrolled(.Flat { .. }) | .Ball(_) => .None
-        .Unrolled(k) => .Some(k.turned())
+/// Whether the tool can go on past the lower or the upper edge of a texture, `x` wide, without a fold
+fn TextureGround.goes_past(g: TextureGround, y: f64, away: f64, x: f64, heights: (f64, f64)) -> bool {
+    let end = if y < 0.0 { y - away } else { y + away }
+    match g {
+        .Unrolled(.Flat { .. }) | .Ball(_) => true
+        .Unrolled(k) => {
+            let .Ok(edge) = (try Loop.polygon([v2(-0.5 * x, y.min(end)), v2(0.5 * x, y.min(end)), v2(0.5 * x, y.max(end)), v2(-0.5 * x, y.max(end))])) else { return false }
+            let .Ok(p) = (try Profile.new(edge)) else { return false }
+            let strips: Option<SkinStrips> = try k.strips(p, heights, Tolerance.standard())
+            strips is .Some(_)
+        }
+        .Turned(k) => {
+            let (from, to) = (std.f64.INFINITY, std.f64.NEG_INFINITY)
+            for p in [v2(-0.5 * x, y), v2(0.5 * x, y), v2(-0.5 * x, end), v2(0.5 * x, end)] {
+                let s = k.turn.vector(p).y
+                from = from.min(s)
+                to = to.max(s)
+            }
+            (try k.check_folds(from, to, heights, (false, false))) is .Ok(_)
+        }
     }
-    if turned is .Some(k) && k.turn.y.x.abs() <= 1e-9 {
-        // the same curve lies all around the axis
-        let s = k.turn.vector(v2(0.0, y)).y
-        let here = k.spot(s)
-        let from = at.minus(k.through)
-        let out = level_to(from, k.up) ?? k.out
-        let way = out.times(here.way.x).plus(k.up.times(here.way.y))
-        return (v2(from.dot(out), from.dot(k.up)).minus(here.at).len(), if s < 0.0 { way.times(-1.0) } else { way })
-    }
-    let edge = g.over(v2(0.0, y), 0.0)
-    let step = if y < 0.0 { -DETAIL_REACH } else { DETAIL_REACH }
-    (at.minus(edge).len(), g.over(v2(0.0, y + step), 0.0).minus(edge).unit())
 }
 
 /// The smooth surface at a height below a texture from `from` to `to` along it. `above` tells that the material of the tool
@@ -197,7 +198,8 @@ pub struct WholeSkin {
 pub fn Solid.whole_skin_at(s: Solid, at: V3, up: Direction) -> WholeSkin fails { DetailError, ShapeError } {
     let face = s.skin_face(at)?
     let .Some(axis) = s.skin_axis(face, up) else { fail .CannotClose }
-    let (shape, faces) = TurnedShape.at(s, face, axis, at, up)?
+    let (whole, faces) = TurnedShape.at(s, face, axis, at, up)?
+    let shape = whole.left_on(s, faces)
     let (first, last) = (shape.line[0].s, shape.line[shape.line.len() - 1].s)
     if shape.lap is .None {
         let middle = 0.5 * (first + last)
@@ -209,4 +211,32 @@ pub fn Solid.whole_skin_at(s: Solid, at: V3, up: Direction) -> WholeSkin fails {
     let sag: f64 = 0.0
     for t in 0..s.triangle_count() { if faces[s.faces.of[t].index] { sag = sag.max(shape.sag(s.triangle(t))) } }
     WholeSkin { skin: Skin { base: .Turned(shape), sag, wide: .None }, length: last - first }
+}
+
+/// The surface as far as some faces of a part still reach along the curve around the place
+fn TurnedShape.left_on(k: TurnedShape, s: Solid, faces: [bool]) -> TurnedShape {
+    let axis = Axis { through: k.through, direction: Direction { v: k.up } }
+    let spans: Vec<(f64, f64)> = []
+    for t in 0..s.triangle_count() {
+        if !faces[s.faces.of[t].index] { continue }
+        let c = s.corners_beside(axis, t)
+        let start = k.nearest(c[0]).0
+        let (low, high) = (start, start)
+        for p in c[1..] {
+            let at = k.nearest(p).0
+            // the short way where the curve closes
+            if k.lap is .Some(lap) { at -= lap * ((at - start) / lap).round() }
+            low = low.min(at)
+            high = high.max(at)
+        }
+        if k.lap is .Some(lap) { for turn in [-1.0f64, 1.0] { spans.push((low + turn * lap, high + turn * lap)) } }
+        spans.push((low, high))
+    }
+    let (low, high) = covered_around(spans, 0.0)
+    let (first, last) = (k.line[0].s, k.line[k.line.len() - 1].s)
+    if k.lap is .Some(lap) && high - low >= lap - SKIN_GAP { return k.clone() }
+    if k.lap is .None && low <= first + SKIN_GAP && high >= last - SKIN_GAP { return k.clone() }
+    let line = k.between(low, high)
+    let own = (k.own.0.max(low), k.own.1.min(high))
+    TurnedShape { bends: line_bends(line), line, own, lap: .None, ..k.clone() }
 }

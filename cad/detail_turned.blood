@@ -143,11 +143,10 @@ fn Solid.turned_curve(s: Solid, f: FaceNumber, axis: Axis, near: V2) -> Option<(
         }
         return .Some((curve.moved(Affine2.shift(0.0, shift)), off))
     }
-    let flat: Vec<[V2; 3]> = []
+    let flat: Vec<Vec<V2>> = []
     for t in 0..s.triangle_count() {
         if s.faces.of[t] != f { continue }
-        let c = s.triangle(t)
-        flat.push([axis.seen(c[0]), axis.seen(c[1]), axis.seen(c[2])])
+        flat.push(s.corners_beside(axis, t))
     }
     if flat.is_empty() { return .None }
     let round: Option<(V2, f64, bool)> = match surface {
@@ -206,6 +205,27 @@ fn Solid.turned_curve(s: Solid, f: FaceNumber, axis: Axis, near: V2) -> Option<(
     if !(high - low > SPECK) { return .None }
     let c = Curve.Line { from: from.plus(way.times(low)), to: from.plus(way.times(high)) }
     .Some((if hollow { c.reversed() } else { c }, 0.0))
+}
+
+/// The corners of a triangle beside an axis, and the pole of a ball below it, which it reaches to as well
+fn Solid.corners_beside(s: Solid, axis: Axis, t: u64) -> Vec<V2> {
+    let c = s.triangle(t)
+    let out: Vec<V2> = [axis.seen(c[0]), axis.seen(c[1]), axis.seen(c[2])]
+    if s.faces.surfaces[s.faces.of[t].index] is .Sphere { center, radius, .. } {
+        for way in [1.0f64, -1.0] {
+            let pole = axis.direction.v.times(way * radius)
+            if is_hit_from(center, pole, c) { out.push(axis.seen(center.plus(pole))) }
+        }
+    }
+    out
+}
+
+/// Whether a line from inside of a ball meets one of its facets, or an edge of it
+fn is_hit_from(center: V3, way: V3, t: [V3; 3]) -> bool {
+    let turns = [t[k].minus(center).cross(t[(k + 1) % 3].minus(center)).dot(way) for k in 0..3]
+    let least = LEVEL * way.len()
+    let same = (turns[0] >= -least && turns[1] >= -least && turns[2] >= -least) || (turns[0] <= least && turns[1] <= least && turns[2] <= least)
+    same && triangle_middle(t).minus(center).dot(way) > 0.0
 }
 
 /// The distance of a point from the axis, and its place along it

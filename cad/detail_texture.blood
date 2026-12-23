@@ -143,7 +143,11 @@ pub fn Solid.engraved_texture(s: Solid, map: HeightMap, on: Skin, options: Textu
 
 /// The least that the end of a part has to look the way that the surface goes on there, as a cosine
 const OPEN_LEAN: f64 = 0.1
-/// The most cells of one texture. Each takes up some 100 bytes on the way
+/// The same for an end that does not meet the surface
+const FAR_OPEN_LEAN: f64 = 0.5
+/// The most places along an open edge that are compared with the ends of the part
+const MOST_EDGE_PLACES: u64 = 256
+/// The most cells of one texture. Each takes up some 300 bytes on the way
 const MOST_TEXTURE_CELLS: f64 = 4e6
 /// The most cells along the side of a square that becomes two triangles
 const MOST_JOINED_CELLS: u64 = 64
@@ -183,17 +187,87 @@ fn Solid.textured(s: Solid, map: HeightMap, on: Skin, o: TextureOptions, up: boo
     let made = layout.tool(net, if up { -margin } else { margin }, o)?
     let whole = o.low == .Inside && o.high == .Inside
     let solid = if up { made.tool.raise(s)? } else { made.tool.engrave(s, whole)? }
-    made.tool.check_way(s, { t => on.is_near(t) }, { at, normal => layout.ends_part(at, normal, o) })?
+    let rim = if whole { [] } else { s.faces_beside { t => on.is_near(t) } }
+    made.tool.check_way(s, { t => on.is_near(t) }, { t, face, normal => ends_part(made.open, t, normal, rim[face.index]) })?
+    // close to an open end the inside of a thin wall can pass for the end of the part, but a hole does not
+    if !whole && (solid.euler() != s.euler() || solid.shell_count() != s.shell_count()) { fail .OffFace(made.tool.break_out(s, made.open) { t => on.is_near(t) }) }
     // the part has to end before an open end does
     let ends: Vec<FaceNumber> = [f.behind(s) for f in made.open_ends]
     if solid.area_of_faces(ends) > DETAIL_SPOT { fail .OffFace(solid.spot_on(ends) ?? layout.ground.over(v2(0.0, half), 0.0)) }
     Texture { solid, cell: layout.cell(), scale: layout.bends.scale, triangles: made.triangles, margin, overhang: made.overhang, net }
 }
 
-/// Whether the part may end with a face at a place: next to an open end, looking the way that the surface goes on there
-fn TextureLayout.ends_part(l: TextureLayout, at: V3, normal: V3, o: TextureOptions) -> bool {
-    let (low, high) = (l.ground.edge_next_to(-0.5 * l.size.y, at), l.ground.edge_next_to(0.5 * l.size.y, at))
-    if low.0 < high.0 { o.low == .Open && low.1.dot(normal) > OPEN_LEAN } else { o.high == .Open && high.1.dot(normal) > OPEN_LEAN }
+/// The open lower or upper edge of a texture
+///
+/// `at` has places along it, and `past` the way on past each of them. The end of the part may lie up to `reach` before it
+struct TextureEdge { at: Vec<V3>, past: Vec<V3>, reach: f64 }
+
+/// Whether the part may end with a triangle: close to the edge, and looking the way that the surface goes on there
+///
+/// `beside` tells that its face meets the surface. Others, such as the lid behind a bevel, have to look that way more
+/// clearly, so that the inside of a wall is no end
+fn TextureEdge.ends_part(e: TextureEdge, t: [V3; 3], normal: V3, beside: bool) -> bool {
+    let least = if beside { OPEN_LEAN } else { FAR_OPEN_LEAN }
+    for p in t {
+        let (gap, ahead, past) = e.next_to(p)
+        if gap > 2.0 * e.reach || ahead < -e.reach || past.dot(normal) < least { return false }
+    }
+    true
+}
+
+/// How far a place is from the nearest one on the edge, how far that is along the way on past it, and this way
+fn TextureEdge.next_to(e: TextureEdge, p: V3) -> (f64, f64, V3) {
+    let (best, gap): (u64, f64) = (0, std.f64.INFINITY)
+    for i in 0..e.at.len() {
+        let far = p.minus(e.at[i]).len()
+        if far < gap {
+            best = i
+            gap = far
+        }
+    }
+    (gap, p.minus(e.at[best]).dot(e.past[best]), e.past[best])
+}
+
+/// The place where the tool comes out of a part farthest before an open end
+fn DetailTool.break_out(tool: DetailTool, part: Solid, open: [TextureEdge], is_surface: |[V3; 3]| -> bool) -> V3 {
+    let (best, least) = (part.points[0], std.f64.INFINITY)
+    let .Ok(shared) = (try intersect(part, tool.solid)) else { return best }
+    for t in 0..shared.triangle_count() {
+        if shared.faces.of[t].index >= part.face_count() || is_surface(shared.triangle(t)) { continue }
+        let middle = triangle_middle(shared.triangle(t))
+        let (gap, ahead) = (std.f64.INFINITY, 0.0f64)
+        for e in open {
+            let (far, along, _) = e.next_to(middle)
+            if far < gap {
+                gap = far
+                ahead = along
+            }
+        }
+        if ahead < least {
+            least = ahead
+            best = middle
+        }
+    }
+    best
+}
+
+fn ends_part(open: [TextureEdge], t: [V3; 3], normal: V3, beside: bool) -> bool {
+    for e in open { if e.ends_part(t, normal, beside) { return true } }
+    false
+}
+
+/// The faces that have an edge in common with a surface, and the surface itself
+fn Solid.faces_beside(s: Solid, is_surface: |[V3; 3]| -> bool) -> Vec<bool> {
+    let near = Vec.filled(s.points.len(), false)
+    for t in 0..s.triangle_count() { if is_surface(s.triangle(t)) { for k in 0u64..3 { near[s.corners[3 * t + k]] = true } } }
+    let out = Vec.filled(s.face_count(), false)
+    for t in 0..s.triangle_count() {
+        // all corners of a lid can lie on the rim, as if it belonged to the surface
+        let shared: u64 = 0
+        for k in 0u64..3 { if near[s.corners[3 * t + k]] { shared += 1 } }
+        if shared > 1 { out[s.faces.of[t].index] = true }
+    }
+    out
 }
 
 /// Lays a map of a size on the skin, with the place in its middle. Also returns the skin that it reaches over
@@ -216,21 +290,24 @@ fn Skin.lay_patch(on: Skin, size: V2, heights: (f64, f64), o: TextureOptions) ->
     (on, TextureLayout { ground, size, cells, bends })
 }
 
-/// How far the height of a texture may be from the length of a dome to its top, in mm
-const TIP_MISS: f64 = 1e-5
+/// How far the height of a texture may be from the length of a dome to its top, in mm. It then ends exactly there
+const TIP_MISS: f64 = 0.001
+/// The same for the other top, after that
+const TIP_ROUNDING: f64 = 1e-5
 
 /// Lays copies of a map all the way around the axis
 fn Skin.lay_around(on: Skin, copies: u64, heights: (f64, f64), o: TextureOptions) -> (Skin, TextureLayout) fails { DetailError, ShapeError } {
-    let half = 0.5 * o.height
-    let on = on.reaching(-half, half)
+    let on = on.reaching(-0.5 * o.height, 0.5 * o.height)
     let k = on.turning()?
+    let (first, last) = (k.line[0], k.line[k.line.len() - 1])
+    let half = 0.5 * o.height
+    for (end, s) in [(last, last.s), (first, -first.s)] { if end.is_tip() && (s - 0.5 * o.height).abs() <= TIP_MISS { half = s } }
     if k.turn.y.x.abs() > 1e-9 { fail .NoDirection }
+    // the curve ends at a tip where the map ends too
+    let is_tip = (first.is_tip() && (first.s + half).abs() <= TIP_ROUNDING, last.is_tip() && (last.s - half).abs() <= TIP_ROUNDING)
     if k.lap is .Some(lap) && o.height > lap + SKIN_GAP { fail .OverlapsItself(k.place(0.0, half, 0.0)) }
     let closes_up = k.lap is .Some(lap) && o.height >= lap - SKIN_GAP
-    let height = if closes_up { k.lap ?? o.height } else { o.height }
-    // the curve ends at a tip where the map ends too
-    let (first, last) = (k.line[0], k.line[k.line.len() - 1])
-    let is_tip = (first.is_tip() && (first.s + half).abs() <= TIP_MISS, last.is_tip() && (last.s - half).abs() <= TIP_MISS)
+    let height = if closes_up { k.lap ?? o.height } else { 2.0 * half }
     let bends = k.around(-0.5 * height, 0.5 * height, heights, is_tip, o.tolerance)?
     let .Around { largest, .. } = bends.scale else { fail .CannotClose }
     let size = v2(std.f64.TAU * k.radius, height)
@@ -264,8 +341,8 @@ fn TextureLayout.run_out(l: TextureLayout, mut net: TextureNet, o: TextureOption
     }
 }
 
-/// The tool for a texture, with the triangles and the overhang of the textured face, and the faces beyond open ends
-struct TextureTool { tool: DetailTool, triangles: u64, overhang: f64, open_ends: Vec<FaceNumber> }
+/// The tool for a texture, with the triangles and the overhang of the textured face, the faces beyond open ends, and those ends
+struct TextureTool { tool: DetailTool, triangles: u64, overhang: f64, open_ends: Vec<FaceNumber>, open: Vec<TextureEdge> }
 
 /// The corners of a sheet at some heights, or at one
 fn TextureLayout.sheet(l: TextureLayout, net: TextureNet, smooth: Option<f64>) -> NetSheet {
@@ -330,10 +407,10 @@ fn TextureLayout.tool(l: TextureLayout, net: TextureNet, smooth: f64, o: Texture
     }
     let solid = build.solid()?
     // over a sharp bend the triangles can cross although the surface does not
-    if !(l.ground is .Unrolled(_)) && solid.is_tangled() { fail .TooDeep(solid.self_crossing() ?? solid.points[0]) }
+    if !(l.ground is .Unrolled(.Flat { .. }) | .Unrolled(.Cylinder { .. })) && solid.is_tangled() { fail .TooDeep(solid.self_crossing() ?? solid.points[0]) }
     let (axis, rises) = l.ground.upright()
     let overhang = sheets[if raised { 1 } else { 0 }].net.steepest_lean(axis, rises)
-    TextureTool { tool: DetailTool { solid, lows: [START_FACE], highs: [END_FACE] }, triangles, overhang, open_ends }
+    TextureTool { tool: DetailTool { solid, lows: [START_FACE], highs: [END_FACE] }, triangles, overhang, open_ends, open: l.open_edges(smooth, o) }
 }
 
 /// Adds the lower sheet, number 0, or the upper one, number 1, and what goes on past the open ends
@@ -375,13 +452,45 @@ fn TextureLayout.past_ends(l: TextureLayout, smooth: f64, o: TextureOptions) -> 
     for (e, end, y) in [(0u64, o.low, -half), (1, o.high, half)] {
         if end == .Inside { continue }
         if l.cells.closes_up || (if e == 0 { l.cells.tips.0 } else { l.cells.tips.1 }) { fail .OffFace(l.ground.over(v2(0.0, y), 0.0)) }
-        // where the surface leans, the end of the part leans over the floor or away from it
-        let away = (o.relief + 2.0 * smooth.abs()) * (1.0 + l.ground.end_slope(y)) + SKIN_PICK
-        if l.ground is .Turned(k) {
-            let (from, to) = (k.turn.vector(v2(0.0, y)).y, k.turn.vector(v2(0.0, if y < 0.0 { y - away } else { y + away })).y)
-            let _ = k.check_folds(from.min(to), from.max(to), (-o.relief, smooth), (false, false))?
+        let heights = (-o.relief, smooth)
+        let away = l.open_reach(y, smooth, o)
+        if !l.ground.goes_past(y, away, l.size.x, heights) {
+            // a cone may end before that. An end that is square to its axis needs no more than this
+            let (least, most) = (o.relief * l.ground.end_slope(y) + SKIN_PICK, away)
+            if !(least < away && l.ground.goes_past(y, least, l.size.x, heights)) { fail .TooDeep(l.ground.over(v2(0.0, y), 0.0)) }
+            let low = least
+            for _ in 0u64..12 {
+                let middle = 0.5 * (low + most)
+                if l.ground.goes_past(y, middle, l.size.x, heights) { low = middle } else { most = middle }
+            }
+            // not all the way to where it closes
+            away = least + 0.9 * (low - least)
         }
         out[e] = .Some(away)
+    }
+    out
+}
+
+/// How far past an open end the tool should reach, and how far before it the part may end
+fn TextureLayout.open_reach(l: TextureLayout, y: f64, smooth: f64, o: TextureOptions) -> f64 {
+    // where the surface leans, the end of the part leans over the floor or away from it
+    (o.relief + 2.0 * smooth.abs()) * (1.0 + l.ground.end_slope(y)) + SKIN_PICK
+}
+
+fn TextureLayout.open_edges(l: TextureLayout, smooth: f64, o: TextureOptions) -> Vec<TextureEdge> {
+    let half = 0.5 * l.size.y
+    let count = std.num.min(l.cells.across, MOST_EDGE_PLACES)
+    let out: Vec<TextureEdge> = []
+    for (end, y) in [(o.low, -half), (o.high, half)] {
+        if end == .Inside { continue }
+        let edge = TextureEdge { at: [], past: [], reach: l.open_reach(y, smooth, o) }
+        for i in 0..=count {
+            let x = l.size.x * (i.to_f64() / count.to_f64() - 0.5)
+            let at = l.ground.over(v2(x, y), 0.0)
+            edge.at.push(at)
+            edge.past.push(l.ground.over(v2(x, if y < 0.0 { y - DETAIL_REACH } else { y + DETAIL_REACH }), 0.0).minus(at).unit())
+        }
+        out.push(edge)
     }
     out
 }
