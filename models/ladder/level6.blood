@@ -269,7 +269,7 @@ fn on_worm(radius: f64, from: f64, to: f64) -> cad.Solid fails { cad.ShapeError 
 }
 
 /// `tool-grip`: a bent handle, and a soft pad that fills its room in the front
-fn tool_grip() -> Vec<Piece> needs { std.tasks.Tasks } fails { cad.ShapeError, cad.DrawingError, cad.FeatureError, cad.ImplicitError } {
+fn tool_grip() -> Vec<Piece> fails { cad.ShapeError, cad.DrawingError, cad.FeatureError } {
     let cuts: Vec<cad.Section> = []
     for i in 0..=24u64 {
         let z = 5.0 * i.to_f64()
@@ -281,8 +281,8 @@ fn tool_grip() -> Vec<Piece> needs { std.tasks.Tasks } fails { cad.ShapeError, c
     // seen from the front, and as deep as the middle of the handle
     let front = cad.Plane.new(cad.v3(0.0, 2.0, 60.0), cad.X_AXIS, cad.Y_AXIS.reversed())?
     let rim = cad.Loop.rounded_rectangle(20.0, 80.0, 6.0)?.drawing()?
-    // `offset` takes a minute for the handle with its round ends
-    let (step, floor) = (cad.any_offset(whole, -1.8)?.solid, cad.any_offset(whole, -3.0)?.solid)
+    // `offset` refuses the handle with its round ends, but the pad stays away from those
+    let (step, floor) = (cad.offset(sharp, -1.8)?, cad.offset(sharp, -3.0)?)
     let pad = cad.intersect(cad.cut(whole, floor)?, rim.on(front).extrude(20.0)?)?
     let lip = cad.intersect(cad.cut(step, floor)?, rim.offset(1.0)?.on(front).extrude(20.0)?)?
     pad = cad.union(pad, lip)?
