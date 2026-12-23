@@ -1,16 +1,39 @@
 namespace cad
 
 /// A mesh being edited in place. Removed triangles stay in the arrays with `gone` set
-struct Workshop { points: Vec<V3>, corners: Vec<u64>, pair: Vec<u64>, gone: Vec<bool> }
+///
+/// `marks` holds a number per triangle, such as a color, or is empty. A border between two numbers stays in
+/// place, so it also keeps the triangles on both sides from being merged
+struct Workshop { points: Vec<V3>, corners: Vec<u64>, pair: Vec<u64>, gone: Vec<bool>, marks: Vec<u64> }
+
+/// A solid with a number per triangle, or no numbers
+struct Marked { solid: Solid, marks: Vec<u64> }
+
+/// The number of a triangle
+fn Workshop.mark(w: Workshop, t: u64) -> u64 { if w.marks.len() == 0 { 0 } else { w.marks[t] } }
+
+fn Workshop.set_mark(mut w: Workshop, t: u64, mark: u64) { if w.marks.len() > 0 { w.marks[t] = mark } }
+
+/// Whether moving the start of `h` along `h` keeps every border between numbers in place
+fn Workshop.keeps_marks(w: Workshop, h: u64, fan: [u64]) -> bool {
+    let border: Vec<u64> = []
+    for k in fan { if w.mark(k / 3) != w.mark(w.pair[k] / 3) { border.push(k) } }
+    if border.len() == 0 { return true }
+    // along a straight border the point is as needless as inside a face
+    if border.len() != 2 || !border.contains(h) { return false }
+    let other = w.edge(if border[0] == h { border[1] } else { border[0] })
+    let along = w.edge(h)
+    other.dot(along) < 0.0 && other.cross(along).len() <= LEVEL * other.minus(along).len()
+}
 
 /// Removes specks, flat slivers and points that lie inside a flat face or along a straight edge
 ///
 /// Gives nothing back when every surface is thinner than a speck. The surface moves by at most
 /// `SPECK` at specks and `LEVEL` elsewhere, per removed point
-fn Solid.cleaned(s: Solid) -> Option<Solid> {
+fn Solid.cleaned(s: Solid, move marks: Vec<u64>) -> Option<Marked> {
     let w = Workshop {
         points: s.points.clone(), corners: s.corners.clone(), pair: s.pair.clone(),
-        gone: Vec.filled(s.triangle_count(), false),
+        gone: Vec.filled(s.triangle_count(), false), marks,
     }
     w.tidy()
     // filling a face again can uncover new specks, and removing those another fold
@@ -88,6 +111,7 @@ fn Workshop.merge(mut w: Workshop, h: u64, speck: bool) -> bool {
     let g = w.pair[h]
     let goal = w.at(after(h))
     let fan = w.fan(h)
+    if !speck && w.marks.len() > 0 && !w.keeps_marks(h, fan) { return false }
     let flips = false
     let area: f64 = 0.0
     let new_area: f64 = 0.0
@@ -212,7 +236,10 @@ fn Workshop.turn(mut w: Workshop, h: u64) -> bool {
         + a.minus(c).dot(b.minus(c)) * a.minus(d).cross(b.minus(d)).len()
     if across >= 0.0 { return false }
     if height_and_normal(a, d, c).1.dot(normal) <= 0.0 || height_and_normal(d, b, c).1.dot(normal) <= 0.0 { return false }
-    w.swap_edge(h)
+    if !w.swap_edge(h) { return false }
+    // both triangles now cover what the neighbor covered
+    w.set_mark(h / 3, w.mark(g / 3))
+    true
 }
 
 /// Closes the short side of a sliver whose tip lies beside one end of the long side `h`
@@ -240,7 +267,11 @@ fn Workshop.unfold(mut w: Workshop, h: u64) -> bool {
     if d.minus(a).dot(n).abs() > LEVEL * n.len() || c.minus(a).dot(m).abs() > LEVEL * m.len() { return false }
     let swapped = d.minus(a).cross(c.minus(a)).len() + b.minus(d).cross(c.minus(d)).len()
     if swapped >= (n.len() + m.len()) * (1.0 - 1e-9) { return false }
-    w.swap_edge(h)
+    if !w.swap_edge(h) { return false }
+    let larger = if n.len() >= m.len() { w.mark(h / 3) } else { w.mark(g / 3) }
+    w.set_mark(h / 3, larger)
+    w.set_mark(g / 3, larger)
+    true
 }
 
 /// Runs the edge at side `h` between the other two corners of its triangles
@@ -265,8 +296,9 @@ fn Workshop.swap_edge(mut w: Workshop, h: u64) -> bool {
 }
 
 /// Collects what is left, without surfaces that are thinner than a speck all over
-fn Workshop.finish(w: Workshop) -> Option<Solid> {
+fn Workshop.finish(w: Workshop) -> Option<Marked> {
     let s = w.packed()
+    let marks = w.packed_marks()
     if s.corners.len() == 0 { return .None }
     let (shell, count) = s.shells()
     let volume: Vec<f64> = Vec.filled(count, 0.0)
@@ -280,12 +312,12 @@ fn Workshop.finish(w: Workshop) -> Option<Solid> {
         for h in (3 * t)..(3 * t + 3) { area[shell[t]] += SPECK * s.corner(h).minus(s.corner(after(h))).len() }
     }
     let thin = [volume[i].abs() <= SPECK * area[i] for i in 0..count]
-    if !thin.contains(true) { return .Some(s) }
+    if !thin.contains(true) { return .Some(Marked { solid: s, marks }) }
     let rest = Workshop {
-        points: s.points.clone(), corners: s.corners.clone(), pair: s.pair.clone(), gone: [thin[i] for i in shell],
+        points: s.points.clone(), corners: s.corners.clone(), pair: s.pair.clone(), gone: [thin[i] for i in shell], marks,
     }
     let kept = rest.packed()
-    if kept.corners.len() == 0 { .None } else { .Some(kept) }
+    if kept.corners.len() == 0 { .None } else { .Some(Marked { solid: kept, marks: rest.packed_marks() }) }
 }
 
 fn Workshop.packed(w: Workshop) -> Solid {
@@ -299,3 +331,6 @@ fn Workshop.packed(w: Workshop) -> Solid {
     for h in 0..w.corners.len() { if !w.gone[h / 3] { pair.push(fresh[w.pair[h]]) } }
     Solid.from_sides(w.points, corners, pair)
 }
+
+/// The numbers of the triangles that `packed` keeps
+fn Workshop.packed_marks(w: Workshop) -> Vec<u64> { [w.marks[t] for t in 0..w.marks.len() if !w.gone[t]] }

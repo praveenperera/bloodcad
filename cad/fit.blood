@@ -276,8 +276,6 @@ pub fn DistanceQuery.nearest(q: DistanceQuery, p: V3) -> V3 fails { InspectError
     at
 }
 
-fn Solid.triangle(s: Solid, t: u64) -> [V3; 3] { [s.corner(3 * t), s.corner(3 * t + 1), s.corner(3 * t + 2)] }
-
 /// How two parts stand to each other when they need room between them
 @derive(Copy) pub enum Interference {
     /// More than the clearance apart
