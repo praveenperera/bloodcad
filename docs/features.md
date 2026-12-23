@@ -76,6 +76,9 @@ Walls may be thicker than the part's fillets. The distance from every new
 corner point to the old surface is measured, and any wall that loses thickness
 fails with `TooLarge`. A wall only slightly thicker than the fillets beside
 an opening can fail with `Tangled`. Adjusting the thickness or radius helps.
+Where no exact wall works, `any_shell`, `any_hollow`, `any_shell_around`, and
+`any_offset` build it on a grid and say how far off it is, see
+[fields.md](fields.md#walls-that-the-exact-way-refuses).
 
 ## Sweeps
 

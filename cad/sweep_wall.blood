@@ -81,7 +81,7 @@ fn wall_cuts(rows: [Vec<V3>], stops: [Station], shift: Option<u64>, thickness: f
 /// zero for the inside. The new rings lie in the planes of the old ones and have as many points. Where a
 /// side has no room left, its points become one. `known` says what an earlier round has done.
 /// Fails with `UnevenWall` where the wall cannot keep its thickness
-fn walled_rows(rows: [Vec<V3>], stops: [Station], known: WallProgress, shift: Option<u64>, thickness: f64, length: f64, tolerance: Tolerance) -> Walled
+fn walled_rows(rows: [Vec<V3>], stops: [Station], known: WallProgress, shift: Option<u64>, thickness: f64, length: f64, tolerance: Tolerance) -> WalledSweep
 fails { FeatureError } {
     let n = rows[0].len()
     let last = rows.len() - 1
@@ -203,7 +203,7 @@ fails { FeatureError } {
         if uneven && !coarse { fail .UnevenWall { along: sweep_mm(stops[k - 1].share * length), wall } }
         gaps.push(WalledGap { coarse: if coarse { .Some(off) } else { .None }, uneven })
     }
-    Walled { rings: out, gaps }
+    WalledSweep { rings: out, gaps }
 }
 
 /// What earlier rounds have done. A ring that stands needs no moving, and so does a gap between two of them
@@ -241,10 +241,10 @@ struct WalledRing {
 }
 
 /// Rings behind a wall
-struct Walled { rings: Vec<WalledRing>, gaps: Vec<WalledGap> }
+struct WalledSweep { rings: Vec<WalledRing>, gaps: Vec<WalledGap> }
 
 /// Halves the gaps that are too long, and keeps the rings that are not beside one. Gives nothing when all are fine
-fn Walled.finer(w: Walled, stops: [Station]) -> Option<(Vec<Station>, WallProgress)> {
+fn WalledSweep.finer(w: WalledSweep, stops: [Station]) -> Option<(Vec<Station>, WallProgress)> {
     let out: Vec<Station> = []
     let done = WallProgress { rings: [], gaps: [] }
     let last = w.gaps.len()
