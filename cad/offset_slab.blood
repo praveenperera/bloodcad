@@ -295,23 +295,28 @@ fn Layer.narrow_slab(l: Layer, p: LayerPlan, t: u64, mut out: Vec<Solid>) fails 
 /// One that bridges a hollow of the surface would leave a thicker wall there
 fn Layer.convex_piece(l: Layer, points: [V3], base: [(V3, V3, V3)]) -> Option<Solid> {
     let .Ok(made) = (try hull_points(points)) else { return .None }
-    let most = l.depth
-    for p in points {
-        let gap = std.f64.INFINITY
-        for k in base { gap = gap.min(point_gap2(p, k.0, k.1, k.2)) }
-        most = most.max(gap.sqrt())
-    }
+    let corners: Vec<V3> = []
+    for t in base { corners.push(t.0); corners.push(t.1); corners.push(t.2) }
+    let facets = Facets.new(corners, Vec.from_fn<u64>(corners.len()) { i => i })
     // smooth faces meet in a corner point that is a little farther away than their planes
-    most = most.min(l.depth * 1.02 + l.tolerance.chord) + BRIDGE * l.tolerance.chord
-    for t in 0..made.triangle_count() {
-        let (a, b, c) = (made.corner(3 * t), made.corner(3 * t + 1), made.corner(3 * t + 2))
-        for p in [a, a.plus(b).times(0.5), a.plus(b).plus(c).times(1.0 / 3.0)] {
-            let near_by = false
-            for k in base { if point_gap2(p, k.0, k.1, k.2) <= most * most { near_by = true; break } }
-            if !near_by { return .None }
-        }
+    let (widest, bridge) = (l.depth * 1.02 + l.tolerance.chord, BRIDGE * l.tolerance.chord)
+    // most hulls of many triangles are too far off in any case, and this finds out with the first point that is
+    if !made.stays_near(facets, widest + bridge) { return .None }
+    let most = l.depth
+    let nodes: Vec<(f64, u64)> = []
+    for p in points { most = most.max(facets.nearest2(p, widest * widest, mut nodes).sqrt()) }
+    if made.stays_near(facets, most + bridge) { .Some(made) } else { .None }
+}
+
+/// Whether corners and middles of all triangles are at most this far from some facets
+fn Solid.stays_near(s: Solid, facets: Facets, most: f64) -> bool {
+    let nodes: Vec<(f64, u64)> = []
+    let limit = most * most * (1.0 + 1e-9)
+    for t in 0..s.triangle_count() {
+        let (a, b, c) = (s.corner(3 * t), s.corner(3 * t + 1), s.corner(3 * t + 2))
+        for p in [a, a.plus(b).times(0.5), a.plus(b).plus(c).times(1.0 / 3.0)] { if facets.nearest2(p, limit, mut nodes) >= limit { return false } }
     }
-    .Some(made)
+    true
 }
 
 fn Layer.plain_slab(l: Layer, p: LayerPlan, patch: [u64]) -> Solid fails { FeatureError } {
