@@ -240,9 +240,10 @@ if (import.meta.main) {
   if (!page.text.startsWith("(step.md)")) problems.push(`the name of a page does not lead to it: ${page.text.slice(0, 200)}`);
   // what an agent looks up while it writes: an option, a name that several types have, and one from another program
   for (const [word, start] of [["most_reach", "kit.PartOptions.most_reach: Option<f64> = .None\n  The farthest"], ["most_reech", 'Nothing about "most_reech". The nearest name is most_reach:\nkit.PartOptions.most_reach'],
-    ["min_wall", 'Nothing about "min_wall". The nearest names:\n  scripts/guide.sh cad.PrintRules.least_wall '], ["radius", "20 types have `radius`:\n  cad.DrillOptions.radius: f64\n"]] as const) {
+    ["min_wall", 'Nothing about "min_wall". The nearest names:\n  scripts/guide.sh cad.PrintRules.least_wall '], ["radius", "N types have `radius`:\n  cad.DrillOptions.radius: f64\n"]] as const) {
     const { text } = await run([word]);
-    if (!text.startsWith(start) || text.length > MOST) problems.push(`${word} gives another answer: ${text.slice(0, 300)}`);
+    // how many types have a name changes with each new one
+    if (!text.replace(/^\d+ types/, "N types").startsWith(start) || text.length > MOST) problems.push(`${word} gives another answer: ${text.slice(0, 300)}`);
   }
   // the start of a word is no name, and a type without a field says so. An error of another package has its own meaning
   for (const [word, status, start] of [["widt", 1, 'Nothing about "widt". The nearest name is width:\n'], ["bde", 1, 'Nothing about "bde". The nearest name is bed:\n'],
