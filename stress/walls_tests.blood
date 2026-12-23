@@ -24,7 +24,8 @@ needs { std.tasks.Tasks } fails { cad.ShapeError, cad.StlError, check.StlError }
         match move tried {
             .Ok(w) => {
                 let grown = s.bounds().grown(match what { .Hollow => 0.0, .Grown => wall, .Shrunk => -wall })
-                let (a, b) = (w.solid.bounds(), grown.grown(1e-6))
+                // the exact way measures from true rounds, which stand out over their facets by up to the tolerance
+                let (a, b) = (w.solid.bounds(), grown.grown(cad.Tolerance.standard().chord + 1e-6))
                 if a.low.minus(b.low.high(a.low)).len() > 0.0 || a.high.minus(b.high.low(a.high)).len() > 0.0 { return .None }
                 let more = w.solid.volume() - s.volume()
                 if (more > 0.0) != (what is .Grown) { return .None }
