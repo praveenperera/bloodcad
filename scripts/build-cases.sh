@@ -5,7 +5,8 @@ cd "$(dirname "$0")/.."
 . ./scripts/env.sh
 mkdir -p build out
 # old results must not stand in for a failed build
-rm -rf out/cases out/blood-map.json
+rm -rf out/cases out/foreign out/blood-map.json
 blood build cases.main --dev -o build/cases
-./build/cases out/cases
+verify/node_modules/.bin/node verify/foreign.ts out/foreign
+./build/cases out/cases out/foreign
 blood map --all --json --limit 1000000 > out/blood-map.json

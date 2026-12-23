@@ -1,6 +1,6 @@
 # Design
 
-BloodCAD is one Blood package, `cad`, that uses only the standard library. A
+The Blood package `cad` is the library, and uses only the standard library. A
 solid is a closed mesh of triangles. Lines, circular and elliptical arcs stay
 exact in 2D and become facets when a profile turns into a solid.
 
@@ -15,12 +15,17 @@ starts with the area's name or with a name from its row.
 | Curves: profiles and sketches | `curve*` `path*` `profile*` `sketch*` `drawing*` |
 | Solids: making and changing them | `sweep*` `edge*` `shell*` `draft*` `offset*` `thread*` `hull*` `pattern*` `feature*` |
 | Topology: selecting, measuring, repairing | `select*` `measure*` `fit*` `printing*` `repair*` `color*` |
-| Files | `stl*` `obj*` `threemf*` `dxf*` `svg*` |
+| Files | `stl*` `obj*` `dxf*` `import*`, and all of `files/` |
 | Text | `text*` `font*` |
 | Implicit: fields, lattices, voxels | `implicit*` `lattice*` `voxel*` |
 | Mechanisms | `placement*` `assembly*` `mate*` `gear*` |
 
 A change to a core file is small, only adds, and gets its own commit.
+
+`files/` reads 3MF and SVG files. It is a package of its own because it needs the
+packages `xml` and `zip`, and `cad` builds without downloads. The parts that all
+readers share are in `cad/import*`: the error, the limits, the split of a mesh
+into bodies and the sorting of outlines into profiles.
 
 `check/` reads STL files and shares no code with `cad`, so a mistake in one does
 not hide in the other. `stress/` tries the Booleans on random hard cases and the
@@ -54,8 +59,11 @@ other or fold back, and fail with `Tangled`. The search is not a proof.
 [kernel.md](kernel.md) says what it misses. A new operation that can bend a
 surface through itself has to call `Solid.is_tangled` before it returns.
 
-A reader of a file returns a `Mesh`, repairs work on a `Mesh`, and
-`Mesh.to_solid` is the only way from there to a `Solid`. Several parts are a
+A reader of a file returns a `Mesh`, repairs work on a `Mesh`, and `Mesh.to_solid`
+and `Mesh.to_solids` are the only ways from there to a `Solid`. The first
+makes one solid. The second splits a file into its bodies, each with its
+cavities, and also refuses walls of no thickness. It has a search for crossings of
+its own, because 32-bit files get coarser far from the origin. Several parts are a
 list of solids. There is no solid that holds parts nobody compared, and `fit`
 tells whether two solids overlap.
 

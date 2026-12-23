@@ -1,0 +1,150 @@
+namespace files
+
+fn near(a: f64, b: f64, slack: f64) -> bool { (a - b).abs() <= slack }
+
+const MODEL_HEAD: str = "<?xml version=\"1.0\"?>\n<model unit=\"UNIT\" xmlns=\"http://schemas.microsoft.com/3dmanufacturing/core/2015/02\" EXTRA>\n<resources>"
+const RELS: str = "<Relationships><Relationship Id=\"a\" Type=\"http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel\" Target=\"/3D/3dmodel.model\"/></Relationships>"
+
+fn mesh_xml(s: cad.Solid) -> str {
+    let out = "<mesh><vertices>"
+    for p in s.points() { out.push("<vertex x=\"${p.x}\" y=\"${p.y}\" z=\"${p.z}\"/>") }
+    out.push("</vertices><triangles>")
+    for t in 0..s.triangle_count() { out.push("<triangle v1=\"${s.corners()[3 * t]}\" v2=\"${s.corners()[3 * t + 1]}\" v3=\"${s.corners()[3 * t + 2]}\"/>") }
+    out.push("</triangles></mesh>")
+    out
+}
+
+fn model_xml(resources: str, build: str, unit: str = "millimeter", extra: str = "") -> str {
+    "${MODEL_HEAD.replace("UNIT", unit).replace("EXTRA", extra)}$resources</resources><build>$build</build></model>"
+}
+
+fn archive_of(files: [(str, str)]) -> Vec<u8> fails { zip.Error } {
+    let a = zip.Archive.new()
+    a.put("_rels/.rels", RELS, .Deflated)?
+    for f in files { a.put(f.0, f.1, .Deflated)? }
+    a.to_bytes()
+}
+
+fn threemf(model: str) -> ThreeMf fails { zip.Error, cad.ImportError } { read_threemf(archive_of([("3D/3dmodel.model", model.clone())])?)? }
+fn threemf_refused(model: str) -> Option<cad.ImportError> fails { zip.Error } { (try read_threemf(archive_of([("3D/3dmodel.model", model.clone())])?)).err() }
+
+fn only_solid(p: ThreeMfPart) -> cad.Solid fails { cad.ImportError } {
+    let all = p.mesh.to_solids()?
+    if all.len() != 1 { fail .Empty }
+    all[0].clone()
+}
+
+test "units, names, turns and nested components put every part in place" {
+    let brick = mesh_xml(cad.box(1.0, 2.0, 3.0)?)
+    let resources = "<object id=\"1\" name=\"a &amp; b\">$brick</object><object id=\"2\" name=\"pair\"><components><component objectid=\"1\" transform=\"1 0 0 0 1 0 0 0 1 10 0 0\"/><component objectid=\"1\" transform=\"-1 0 0 0 1 0 0 0 1 0 0 0\"/></components></object>"
+    // the item turns the pair by 90 degrees around z and lifts it
+    let r = threemf(model_xml(resources, "<item objectid=\"1\"/><item objectid=\"2\" transform=\"0 1 0 -1 0 0 0 0 1 0 0 5\"/>", "inch"))?
+    assert r.parts.len() == 3 && r.skipped == 0
+    assert r.parts[0].name == "a & b" && r.parts[0].object == 0 && r.parts[2].object == 1
+    let k = 25.4
+    let first = only_solid(r.parts[0])?
+    assert near(first.volume(), 6.0 * k * k * k, 1e-6) && near(first.bounds().high.z, 3.0 * k, 1e-12)
+    // x from 10 to 11 turns into y, y from 0 to 2 turns into -x
+    let b = only_solid(r.parts[1])?.bounds()
+    assert near(b.low.x, -2.0 * k, 1e-9) && near(b.low.y, 10.0 * k, 1e-9) && near(b.high.y, 11.0 * k, 1e-9) && near(b.low.z, 5.0 * k, 1e-9)
+    // the mirrored one still faces outward
+    let c = only_solid(r.parts[2])?
+    assert near(c.volume(), 6.0 * k * k * k, 1e-6) && near(c.bounds().low.y, -k, 1e-9)
+}
+
+test "the color of most triangles is the color of the part" {
+    let brick = mesh_xml(cad.box(1.0, 1.0, 1.0)?)
+    let painted = brick.replace("v1=\"0\"", "pid=\"7\" p1=\"1\" v1=\"0\"")
+    let resources = "<basematerials id=\"5\"><base name=\"x\" displaycolor=\"#102030\"/></basematerials><m:colorgroup id=\"7\"><m:color color=\"#FF0000\"/><m:color color=\"#00FF0080\"/></m:colorgroup><object id=\"1\" pid=\"5\" pindex=\"0\">$painted</object><object id=\"2\" pid=\"7\" pindex=\"1\">$brick</object><object id=\"3\">$brick</object>"
+    let r = threemf(model_xml(resources, "<item objectid=\"1\"/><item objectid=\"2\"/><item objectid=\"3\"/>"))?
+    let none: [u8; 4] = [1, 1, 1, 1]
+    assert (r.parts[0].color ?? none) == [16, 32, 48, 255]
+    assert (r.parts[1].color ?? none) == [0, 255, 0, 128]
+    assert r.parts[2].color is .None
+}
+
+test "slicer projects with a file per mesh, names of their own and modifiers are read" {
+    let inner = model_xml("<object id=\"3\" type=\"model\">${mesh_xml(cad.box(4.0, 4.0, 4.0)?)}</object><object id=\"4\" type=\"other\">${mesh_xml(cad.box(1.0, 1.0, 1.0)?)}</object>", "")
+    let outer = model_xml("<object id=\"9\"><components><component p:path=\"/3D/Objects/a.model\" objectid=\"3\" transform=\"1 0 0 0 1 0 0 0 1 0 0 2\"/><component p:path=\"/3D/Objects/a.model\" objectid=\"4\"/></components></object>", "<item objectid=\"9\"/>",
+        "millimeter", "xmlns:p=\"http://schemas.microsoft.com/3dmanufacturing/production/2015/06\" requiredextensions=\"p\"")
+    let config = "<config><object id=\"9\"><metadata key=\"name\" value=\"whole\"/><part id=\"3\" subtype=\"normal_part\"><metadata key=\"name\" value=\"body\"/></part></object></config>"
+    let r = read_threemf(archive_of([("3D/3dmodel.model", outer), ("3D/Objects/a.model", inner), ("Metadata/model_settings.config", config)])?)?
+    assert r.parts.len() == 1 && r.skipped == 1 && r.parts[0].name == "body"
+    assert near(only_solid(r.parts[0])?.bounds().low.z, 2.0, 1e-12)
+}
+
+test "a 3MF without build items gives every mesh" {
+    let r = threemf(model_xml("<object id=\"1\" name=\"one\">${mesh_xml(cad.box(1.0, 1.0, 2.0)?)}</object>", ""))?
+    assert r.parts.len() == 1 && near(only_solid(r.parts[0])?.volume(), 2.0, 1e-12)
+}
+
+test "damaged and hostile 3MF files are refused" {
+    let brick = mesh_xml(cad.box(1.0, 1.0, 1.0)?)
+    let good = "<object id=\"1\">$brick</object>"
+    let item = "<item objectid=\"1\"/>"
+    assert threemf_refused(model_xml(good, item, "mile"))? is .Some(.BadUnit(_))
+    assert threemf_refused(model_xml(good, "<item objectid=\"2\"/>"))? is .Some(.Missing(_))
+    assert threemf_refused(model_xml(good, "<item objectid=\"1\" transform=\"1 0 0\"/>"))? is .Some(.BadNumber(_))
+    assert threemf_refused(model_xml(good, "<item objectid=\"1\" transform=\"1 0 0 0 1 0 0 0 0 0 0 0\"/>"))? == .Some(cad.ImportError.Shape(cad.ShapeError.Singular))
+    assert threemf_refused(model_xml(good.replace("x=\"0.0\"", "x=\"zero\""), item))? is .Some(.BadNumber(_))
+    assert threemf_refused(model_xml(good.replace("v1=\"0\"", "v1=\"8\""), item))? is .Some(.Missing(_))
+    assert threemf_refused(model_xml(good, item, "millimeter", "xmlns:b=\"http://example.com/lattice\" requiredextensions=\"b\""))? == .Some(cad.ImportError.Unsupported(2))
+    assert threemf_refused(model_xml("", ""))? == .Some(cad.ImportError.Empty)
+    let whole = model_xml(good, item)
+    assert threemf_refused(whole[0..(whole.len() - 20)])? is .Some(.Truncated(_))
+    let ring = "<object id=\"1\"><components><component objectid=\"2\"/></components></object><object id=\"2\"><components><component objectid=\"1\"/></components></object>"
+    assert threemf_refused(model_xml(ring, item))? == .Some(cad.ImportError.Cycle)
+    // each level holds the one before ten times, so a few lines ask for a billion bricks
+    let bomb = good.clone()
+    for i in 2..12 {
+        bomb.push("<object id=\"$i\"><components>")
+        for _ in 0..10 { bomb.push("<component objectid=\"${i - 1}\"/>") }
+        bomb.push("</components></object>")
+    }
+    assert threemf_refused(model_xml(bomb, "<item objectid=\"11\"/>"))? == .Some(cad.ImportError.TooMany(100_000))
+}
+
+test "damaged archives are refused" {
+    let good = archive_of([("3D/3dmodel.model", model_xml("", ""))])?
+    assert (try read_threemf(good[0..(good.len() - 10)])).err() == .Some(cad.ImportError.BadArchive)
+    assert (try read_threemf(std.bytes.of_str("not a zip file"))).err() == .Some(cad.ImportError.BadArchive)
+    assert (try read_threemf(archive_of([])?)).err() is .Some(.Missing(_))
+    // a name that climbs out of the folder
+    let raw = archive_of([("aa/evil", "x"), ("3D/3dmodel.model", model_xml("", ""))])?
+    for i in 0..(raw.len() - 7) { if raw[i..(i + 7)] == std.bytes.of_str("aa/evil") { raw[i] = '.'; raw[i + 1] = '.' } }
+    assert (try read_threemf(raw)).err() == .Some(cad.ImportError.BadArchive)
+}
+
+test "each file of a 3MF moves things in its own unit" {
+    let part = model_xml("<object id=\"1\">${mesh_xml(cad.box(2.0, 2.0, 2.0)?)}</object>", "")
+    let production = "xmlns:p=\"http://schemas.microsoft.com/3dmanufacturing/production/2015/06\" requiredextensions=\"p\""
+    let group = "<object id=\"2\"><components><component p:path=\"/3D/part.model\" objectid=\"1\" transform=\"1 0 0 0 1 0 0 0 1 1 0 0\"/></components></object>"
+    let main = model_xml(group, "<item objectid=\"2\"/><item p:path=\"/3D/part.model\" objectid=\"1\" transform=\"1 0 0 0 1 0 0 0 1 0 2 0\"/>", "inch", production)
+    let r = read_threemf(archive_of([("3D/3dmodel.model", main), ("3D/part.model", part)])?)?
+    let a = only_solid(r.parts[0])?.bounds()
+    let b = only_solid(r.parts[1])?.bounds()
+    assert near(a.low.x, 25.4, 1e-9) && near(a.high.x, 27.4, 1e-9) && near(b.low.y, 50.8, 1e-9) && near(b.high.y, 52.8, 1e-9)
+}
+
+test "a triangle without a color of its own has the one of its object" {
+    let brick = mesh_xml(cad.box(1.0, 1.0, 1.0)?).replace("<triangle ", "<triangle pid=\"7\" ")
+    let colors = "<m:colorgroup id=\"7\"><m:color color=\"#FF0000\"/><m:color color=\"#00FF00\"/></m:colorgroup>"
+    let r = threemf(model_xml("$colors<object id=\"1\" pid=\"7\" pindex=\"1\">$brick</object><object id=\"2\">$brick</object>", "<item objectid=\"1\"/><item objectid=\"2\"/>"))?
+    assert r.parts[0].color is .Some(c) && c[0] == 0 && c[1] == 255
+    assert r.parts[1].color is .None
+}
+
+test "an object without triangles is skipped, and points without one cost nothing" {
+    let brick = mesh_xml(cad.box(1.0, 1.0, 1.0)?)
+    let objects = "<object id=\"1\">$brick</object><object id=\"2\"><mesh><vertices/><triangles/></mesh></object>"
+    let r = threemf(model_xml(objects, "<item objectid=\"1\"/><item objectid=\"2\"/>"))?
+    assert r.parts.len() == 1 && r.skipped == 1
+    // 50,000 points placed 2,000 times with 12 triangles
+    let many = "<vertices>"
+    for _ in 0..50_000 { many.push("<vertex x=\"0\" y=\"0\" z=\"0\"/>") }
+    let shifted = brick.replace("</vertices>", "${many.replace("<vertices>", "")}</vertices>")
+    let items = ""
+    for _ in 0..2000 { items.push("<item objectid=\"1\"/>") }
+    let crowd = threemf(model_xml("<object id=\"1\">$shifted</object>", items))?
+    assert crowd.parts.len() == 2000 && crowd.parts[1999].mesh.triangle_count() == 12
+}

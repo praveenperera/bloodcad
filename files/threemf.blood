@@ -1,0 +1,392 @@
+namespace files
+
+/// What a 3MF file places on the bed
+pub struct ThreeMf {
+    /// Every placed mesh, in the order of the build
+    pub parts: Vec<ThreeMfPart>
+    /// Placed meshes that are no solid material, such as supports and the modifiers of a slicer, or that
+    /// have no triangles
+    pub skipped: u64
+}
+
+/// One placed mesh of a 3MF file, in millimeters and at its place on the bed
+pub struct ThreeMfPart {
+    /// The name in the file, or empty
+    pub name: str
+    /// Which object of the build it belongs to, from 0. An object may have several meshes
+    pub object: u64
+    /// The color of most triangles as red, green, blue and opacity from 0 to 255
+    pub color: Option<[u8; 4]>
+    pub mesh: cad.Mesh
+}
+
+/// Most placed objects and components
+const THREEMF_PLACED: u64 = 100_000
+/// Most components inside each other
+const THREEMF_DEPTH: u64 = 64
+/// The namespaces whose content the reader knows, or that carry no shape
+const THREEMF_KNOWN: [str; 3] = [
+    "http://schemas.microsoft.com/3dmanufacturing/core/2015/02",
+    "http://schemas.microsoft.com/3dmanufacturing/material/2015/02",
+    "http://schemas.microsoft.com/3dmanufacturing/production/2015/06",
+]
+
+/// A mesh or a list of other objects, in millimeters
+enum ThreeMfShape { Surface { points: Vec<cad.V3>, corners: Vec<u64>, colors: Map<(u64, u64), u64> }, Group(Vec<ThreeMfRef>) }
+struct ThreeMfObject { name: str, solid: bool, shape: ThreeMfShape }
+/// An object by its file and number, with its place
+struct ThreeMfRef { file: str, id: u64, place: cad.Affine, line: u64 }
+
+/// One model file inside the archive
+struct ThreeMfModel {
+    objects: Map<u64, ThreeMfObject>
+    items: Vec<ThreeMfRef>
+    palettes: Map<u64, Vec<[u8; 4]>>
+}
+
+/// Reads a 3MF file: units, names, colors and the place of every object
+///
+/// Reads the files of slicers that keep each mesh in a file of its own too. Fails when an extension
+/// that the file requires is unknown, since part of the shape would be lost
+pub fn read_threemf(data: [u8]) -> ThreeMf fails { cad.ImportError } {
+    cad.import_length(data)?
+    let options = zip.Options {
+        max_archive_bytes: cad.IMPORT_BYTES, max_entry_bytes: cad.IMPORT_BYTES, max_inflated_bytes: cad.IMPORT_BYTES,
+        max_inflate_bytes: cad.IMPORT_BYTES,
+    }
+    let archive = try { zip.Archive.from_bytes_with(data, options)? } catch { _ => fail .BadArchive }
+    for e in archive.entries() { if !threemf_safe(e.path) { fail .BadArchive } }
+    let start = threemf_start(archive, options)?
+    let models: Map<str, ThreeMfModel> = Map.new()
+    let waiting: Vec<str> = [start.clone()]
+    let bytes: u64 = 0
+    while waiting.try_pop() is .Some(path) {
+        if models.contains(path) { continue }
+        let model = threemf_file(archive, path, options)?
+        bytes += model.len()
+        if bytes > cad.IMPORT_BYTES { fail .TooLong { bytes, most: cad.IMPORT_BYTES } }
+        let read = ThreeMfModel.read(model, path)?
+        for id in read.objects.keys_view() {
+            if read.objects.get_view(id) is .Some(o) && o.shape is .Group(refs) {
+                for r in refs { waiting.push(r.file.clone()) }
+            }
+        }
+        for r in read.items { waiting.push(r.file.clone()) }
+        models.insert(path.clone(), move read)
+    }
+    let names = if threemf_find(archive, "Metadata/model_settings.config") is .Some(_) {
+        threemf_names(threemf_file(archive, "Metadata/model_settings.config", options)?)?
+    } else { ThreeMfNames { objects: Map.new(), parts: Map.new() } }
+
+    let build = ThreeMfBuild { models, names, out: ThreeMf { parts: [], skipped: 0 }, placed: 0, triangles: 0, open: [] }
+    let items = build.first_items(start)
+    for i in 0..items.len() { build.place(items[i], cad.Affine.identity(), i, "")? }
+    let ThreeMfBuild { out, .. } = move build
+    if out.parts.len() == 0 { fail .Empty }
+    out
+}
+
+/// Whether a name stays inside the folder that someone unpacks the archive into
+fn threemf_safe(path: str) -> bool {
+    if path.is_empty() || path.starts_with("/") || path.contains("\\") || path.contains(":") { return false }
+    for step in path.split("/") { if step == ".." { return false } }
+    true
+}
+
+/// Names in packages do not tell capitals from small letters
+fn threemf_find(archive: zip.Archive, path: str) -> Option<u64> {
+    if archive.find(path) is .Some(i) { return .Some(i) }
+    let entries = archive.entries()
+    for i in 0..entries.len() { if std.text.eq_ignore_ascii_case(entries[i].path, path) { return .Some(i) } }
+    .None
+}
+
+fn threemf_file(archive: zip.Archive, path: str, options: zip.Options) -> Vec<u8> fails { cad.ImportError } {
+    let .Some(i) = threemf_find(archive, path) else { fail .Missing(0) }
+    try { archive.bytes_at(i, options)? } catch { _ => fail .BadArchive }
+}
+
+/// The path of the main model, which the list of relationships names
+fn threemf_start(archive: zip.Archive, options: zip.Options) -> str fails { cad.ImportError } {
+    if threemf_find(archive, "_rels/.rels") is .Some(_) {
+        let w = XmlWalk.new(threemf_file(archive, "_rels/.rels", options)?)
+        loop {
+            match w.next()? {
+                .Open(t) => {
+                    if (w.text(t, "Type") ?? "").ends_with("/3dmodel") && w.text(t, "Target") is .Some(path) { return threemf_path(path) }
+                }
+                .Close => {}
+                .End => break
+            }
+        }
+    }
+    "3D/3dmodel.model"
+}
+
+/// Paths in a package begin with a slash, and names in its archive do not
+fn threemf_path(path: str) -> str { if path.starts_with("/") { path[1..path.len()].clone() } else { path.clone() } }
+
+fn threemf_unit(name: str, line: u64) -> f64 fails { cad.ImportError } {
+    let unit: cad.FileUnit = match name {
+        "micron" => .Micron
+        "millimeter" => .Millimeter
+        "centimeter" => .Centimeter
+        "inch" => .Inch
+        "foot" => .Foot
+        "meter" => .Meter
+        _ => fail .BadUnit(line)
+    }
+    unit.millimeters()
+}
+
+/// Twelve numbers: the images of the three axes and of the origin
+fn threemf_place(text: str, line: u64) -> cad.Affine fails { cad.ImportError } {
+    let n: Vec<f64> = []
+    for word in std.text.split_whitespace(text) {
+        if n.len() == 12 { fail .BadNumber(line) }
+        n.push(cad.import_number(std.bytes.of_str(word), line)?)
+    }
+    if n.len() != 12 { fail .BadNumber(line) }
+    let m = cad.Affine { x: cad.v3(n[0], n[1], n[2]), y: cad.v3(n[3], n[4], n[5]), z: cad.v3(n[6], n[7], n[8]), origin: cad.v3(n[9], n[10], n[11]) }
+    if !(m.x.cross(m.y).dot(m.z).abs() > 1e-9 * m.x.len() * m.y.len() * m.z.len()) { fail .Shape(.Singular) }
+    m
+}
+
+/// A color such as `#1E90FF` or `#1E90FF80`
+fn threemf_color(text: str, line: u64) -> [u8; 4] fails { cad.ImportError } {
+    let raw = std.bytes.of_str(text.trim())
+    if raw.len() != 7 && raw.len() != 9 || raw[0] != '#' { fail .BadSyntax(line) }
+    let out: [u8; 4] = [255; 4]
+    for i in 0..((raw.len() - 1) / 2) {
+        let n = try { std.num.parse_u64_radix(text.trim()[(1 + 2 * i)..(3 + 2 * i)], 16)? } catch { _ => fail .BadSyntax(line) }
+        out[i] = n.to_u8()
+    }
+    out
+}
+
+/// Fails when the file requires an extension that the reader does not know
+fn threemf_extensions(w: XmlWalk, t: xml.Token) fails { cad.ImportError } {
+    for prefix in std.text.split_whitespace(w.text(t, "requiredextensions") ?? "") {
+        let space = w.text(t, "xmlns:$prefix") ?? ""
+        let known = false
+        for k in THREEMF_KNOWN { if k == space { known = true } }
+        if !known { fail .Unsupported(w.line) }
+    }
+}
+
+fn ThreeMfModel.read(data: [u8], path: str) -> ThreeMfModel fails { cad.ImportError } {
+    let m = ThreeMfModel { objects: Map.new(), items: [], palettes: Map.new() }
+    let w = XmlWalk.new(data)
+    // millimeters in the unit of this file. Another file may have another unit, so nothing leaves here
+    // without it
+    let scale: f64 = 1.0
+    // the object that is open, with what it has so far
+    let id: u64 = 0
+    let name = ""
+    let solid = true
+    let base: Option<(u64, u64)> = .None
+    let points: Vec<cad.V3> = []
+    let corners: Vec<u64> = []
+    let colors: Map<(u64, u64), u64> = Map.new()
+    let refs: Vec<ThreeMfRef> = []
+    let palette: u64 = 0
+    let found = false
+    loop {
+        let t = match w.next()? {
+            .Open(t) => t
+            .Close => {
+                // the closed element is gone from the list, so an object closed when only its parents are left
+                if w.open.len() == 2 && w.inside(["model", "resources"]) && id > 0 {
+                    if corners.len() > 0 && refs.len() > 0 { fail .BadSyntax(w.line) }
+                    for c in corners { if c >= points.len() { fail .Missing(w.line) } }
+                    let shape: ThreeMfShape = if refs.len() > 0 { .Group(refs.clone()) } else {
+                        .Surface { points: points.clone(), corners: corners.clone(), colors: colors.clone() }
+                    }
+                    if m.objects.contains(id) { fail .BadSyntax(w.line) }
+                    m.objects.insert(id, ThreeMfObject { name: name.clone(), solid, shape: move shape })
+                    points.clear()
+                    corners.clear()
+                    colors = Map.new()
+                    refs.clear()
+                    id = 0
+                }
+                continue
+            }
+            .End => break
+        }
+        let depth = w.open.len()
+        if depth == 1 {
+            if !w.inside(["model"]) { fail .BadSyntax(w.line) }
+            found = true
+            threemf_extensions(w, t)?
+            scale = threemf_unit(w.text(t, "unit") ?? "millimeter", w.line)?
+        } else if w.inside(["triangles", "triangle"]) {
+            if id == 0 { fail .BadSyntax(w.line) }
+            if corners.len() == 3 * cad.IMPORT_TRIANGLES { fail .TooMany(cad.IMPORT_TRIANGLES) }
+            for key in ["v1", "v2", "v3"] {
+                let .Some(v) = w.count(t, key)? else { fail .BadNumber(w.line) }
+                corners.push(v)
+            }
+            // without a `p1` the color of the object counts, also when the triangle names a list
+            let color: Option<(u64, u64)> = match w.count(t, "p1")? {
+                .Some(p) => match (w.count(t, "pid")?, base) {
+                    (.Some(pid), _) => Option.Some((pid, p))
+                    (.None, .Some(b)) => Option.Some((b.0, p))
+                    (.None, .None) => .None
+                }
+                .None => base
+            }
+            if color is .Some(c) { colors.insert(c, (colors.lookup(c) ?? 0) + 1) }
+        } else if w.inside(["vertices", "vertex"]) {
+            if points.len() == 3 * cad.IMPORT_TRIANGLES { fail .TooMany(3 * cad.IMPORT_TRIANGLES) }
+            points.push(cad.v3(w.number(t, "x")?, w.number(t, "y")?, w.number(t, "z")?).times(scale))
+        } else if w.inside(["resources", "object"]) {
+            let .Some(n) = w.count(t, "id")? else { fail .BadNumber(w.line) }
+            if n == 0 { fail .BadNumber(w.line) }
+            id = n
+            name = (w.text(t, "name") ?? "").trim()
+            solid = (w.text(t, "type") ?? "model") == "model"
+            base = match w.count(t, "pid")? { .Some(pid) => .Some((pid, w.count(t, "pindex")? ?? 0)), .None => .None }
+        } else if w.inside(["components", "component"]) || w.inside(["build", "item"]) {
+            let .Some(n) = w.count(t, "objectid")? else { fail .BadNumber(w.line) }
+            let place = match w.text(t, "transform") { .Some(text) => threemf_place(text, w.line)?, .None => cad.Affine.identity() }
+            place.origin = place.origin.times(scale)
+            // the production extension names another file in an attribute with a prefix of its own
+            let file = match t.attr(w.scanner.buffer(), "path") {
+                .Some(a) => threemf_path(a.value(w.scanner.buffer()))
+                .None => path.clone()
+            }
+            let r = ThreeMfRef { file, id: n, place, line: w.line }
+            if w.open[depth - 1] == "item" { m.items.push(move r) } else { refs.push(move r) }
+            if m.items.len() + refs.len() > THREEMF_PLACED { fail .TooMany(THREEMF_PLACED) }
+        } else if w.inside(["resources", "colorgroup"]) || w.inside(["resources", "basematerials"]) {
+            let .Some(n) = w.count(t, "id")? else { fail .BadNumber(w.line) }
+            palette = n
+            m.palettes.insert(palette, [])
+        } else if w.inside(["colorgroup", "color"]) || w.inside(["basematerials", "base"]) {
+            let text = w.text(t, if w.open[depth - 1] == "base" { "displaycolor" } else { "color" })
+            let color: [u8; 4] = match text { .Some(text) => threemf_color(text, w.line)?, .None => [0, 0, 0, 255] }
+            let all = m.palettes.lookup(palette) ?? []
+            all.push(color)
+            m.palettes.insert(palette, all)
+        }
+    }
+    if !found { fail .BadSyntax(1) }
+    m
+}
+
+/// Names that slicers of the Orca and Bambu family keep in a file of their own
+struct ThreeMfNames { objects: Map<u64, str>, parts: Map<u64, ThreeMfRole> }
+struct ThreeMfRole { name: str, solid: bool }
+
+fn threemf_names(data: [u8]) -> ThreeMfNames fails { cad.ImportError } {
+    let names = ThreeMfNames { objects: Map.new(), parts: Map.new() }
+    let w = XmlWalk.new(data)
+    let object: Option<u64> = .None
+    let part: Option<u64> = .None
+    let solid = true
+    loop {
+        let t = match w.next()? { .Open(t) => t, .Close => continue, .End => break }
+        if w.inside(["config", "object"]) { object = w.count(t, "id")? }
+        if w.inside(["object", "part"]) {
+            part = w.count(t, "id")?
+            solid = (w.text(t, "subtype") ?? "normal_part") == "normal_part"
+            if part is .Some(p) { names.parts.insert(p, ThreeMfRole { name: "", solid }) }
+        }
+        if w.text(t, "key") != .Some("name") { continue }
+        let name = (w.text(t, "value") ?? "").trim()
+        if w.inside(["object", "metadata"]) && object is .Some(o) { names.objects.insert(o, name) }
+        else if w.inside(["part", "metadata"]) && part is .Some(p) { names.parts.insert(p, ThreeMfRole { name, solid }) }
+    }
+    names
+}
+
+/// The build while its objects are put in place
+struct ThreeMfBuild {
+    models: Map<str, ThreeMfModel>, names: ThreeMfNames, out: ThreeMf, placed: u64, triangles: u64
+    /// The objects around the one being placed
+    open: Vec<(str, u64)>
+}
+
+/// The build items, or every mesh as it is when there are none
+fn ThreeMfBuild.first_items(b: ThreeMfBuild, start: str) -> Vec<ThreeMfRef> {
+    let .Some(m) = b.models.get_view(start) else { return [] }
+    if m.items.len() > 0 { return m.items.clone() }
+    let out: Vec<ThreeMfRef> = []
+    for id in m.objects.keys_view() {
+        if m.objects.get_view(id) is .Some(o) && o.shape is .Surface { .. } {
+            out.push(ThreeMfRef { file: start.clone(), id, place: cad.Affine.identity(), line: 0 })
+        }
+    }
+    out
+}
+
+fn ThreeMfBuild.place(mut b: ThreeMfBuild, r: ThreeMfRef, around: cad.Affine, object: u64, outer_name: str) fails { cad.ImportError } {
+    if b.open.contains((r.file.clone(), r.id)) { fail .Cycle }
+    if b.open.len() == THREEMF_DEPTH { fail .TooDeep(THREEMF_DEPTH) }
+    b.placed += 1
+    if b.placed > THREEMF_PLACED { fail .TooMany(THREEMF_PLACED) }
+    let at = r.place.then(around)
+    let .Some(model) = b.models.get_view(r.file) else { fail .Missing(r.line) }
+    let .Some(o) = model.objects.get_view(r.id) else { fail .Missing(r.line) }
+    let name = o.name.clone()
+    match o.shape {
+        .Group(refs) => {
+            if name.is_empty() { name = b.names.objects.lookup(r.id) ?? outer_name.clone() }
+            let all = refs.clone()
+            b.open.push((r.file.clone(), r.id))
+            for c in all { b.place(c, at, object, name)? }
+            b.open.truncate(b.open.len() - 1)
+        }
+        .Surface { points, corners, colors } => {
+            let solid = o.solid
+            if b.names.parts.get_view(r.id) is .Some(role) {
+                if name.is_empty() { name = role.name.clone() }
+                if !role.solid { solid = false }
+            }
+            if name.is_empty() { name = b.names.objects.lookup(r.id) ?? outer_name.clone() }
+            if !solid {
+                b.out.skipped += 1
+                return
+            }
+            b.triangles += corners.len() / 3
+            if b.triangles > cad.IMPORT_TRIANGLES { fail .TooMany(cad.IMPORT_TRIANGLES) }
+            let mirrored = at.mirrors()
+            let places: Vec<[cad.V3; 3]> = []
+            for t in 0..(corners.len() / 3) {
+                // only triangles are limited over all placements, so a point without one must cost nothing
+                let (p, q, s) = (at.point(points[corners[3 * t]]), at.point(points[corners[3 * t + 1]]), at.point(points[corners[3 * t + 2]]))
+                places.push(if mirrored { [p, s, q] } else { [p, q, s] })
+            }
+            let color = threemf_most(model.palettes, colors)
+            match (try cad.import_mesh(places)) {
+                .Ok(mesh) => { b.out.parts.push(ThreeMfPart { name, object, color, mesh: move mesh }) }
+                .Err(e) => {
+                    if e != cad.ImportError.Empty { fail e }
+                    b.out.skipped += 1
+                }
+            }
+        }
+    }
+}
+
+/// The color of most triangles
+fn threemf_most(palettes: Map<u64, Vec<[u8; 4]>>, colors: Map<(u64, u64), u64>) -> Option<[u8; 4]> {
+    let best: Option<[u8; 4]> = .None
+    let most: u64 = 0
+    let sums: Map<u64, u64> = Map.new()
+    for key in colors.keys_view() {
+        let .Some(all) = palettes.get_view(key.0) else { continue }
+        if key.1 >= all.len() { continue }
+        let c = all[key.1]
+        let code = c[0].to_u64() << 24 | c[1].to_u64() << 16 | c[2].to_u64() << 8 | c[3].to_u64()
+        // two entries may hold one color
+        let n = (sums.lookup(code) ?? 0) + (colors.lookup(key) ?? 0)
+        sums.insert(code, n)
+        if n > most {
+            most = n
+            best = .Some(c)
+        }
+    }
+    best
+}

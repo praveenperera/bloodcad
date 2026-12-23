@@ -1,8 +1,61 @@
-import { compound, box, cylinder, drawEllipse, drawingToSketchOnPlane, drawRoundedRectangle, exportSTL, rotate, sketchExtrude, translate, unwrap } from "brepjs/quick";
-import { builds, meshOf, refuses, type Cases } from "../harness.ts";
-import { readStl } from "../mesh.ts";
+import {
+  box, compound, cylinder, drawEllipse, drawingToSketchOnPlane, drawRoundedRectangle, exportSTL, extrude, face, getBounds, importDXF, importOBJ, importSTL, importSVG,
+  importSVGPathD, importThreeMF, measureVolume, mesh, rotate, scale, sketchExtrude, translate, unwrap,
+} from "brepjs/quick";
+import { builds, meshOf, refuses, refusesAlone, single, type Cases } from "../harness.ts";
+import { count, text } from "../measure.ts";
+import { COLOR, DRAWING, FOREIGN_CHORD, foreignFiles, LABEL, PATH, plate, wall } from "../foreign.ts";
+import { apply, parse3mf } from "../threemf.ts";
+import { exact, readStl, type Triangle, type Vec } from "../mesh.ts";
 
 const extruded = (drawing: any, height: number): any => sketchExtrude(drawingToSketchOnPlane(drawing, "XY") as any, height);
+
+/** Reads the triangles of an OBJ file by themselves, without the reader of brepjs */
+function readObj(bytes: Buffer): Triangle[] {
+  const lines = bytes.toString().split("\n").map((line) => line.trim().split(/\s+/));
+  const points = lines.filter(([word]) => word === "v").map((line) => line.slice(1, 4).map(Number) as Vec);
+  return lines.filter(([word]) => word === "f").map((line) => line.slice(1).map((corner) => points[parseInt(corner) - 1]!) as Triangle);
+}
+/** Reads the triangles of a text STL file by themselves */
+function readStlText(bytes: Buffer): Triangle[] {
+  const corners = [...bytes.toString().matchAll(/vertex\s+(\S+)\s+(\S+)\s+(\S+)/g)].map((m) => [Number(m[1]), Number(m[2]), Number(m[3])] as Vec);
+  return Array.from({ length: corners.length / 3 }, (_, i) => corners.slice(i * 3, i * 3 + 3) as Triangle);
+}
+/** Reads the triangles of every placed object of a 3MF file by themselves */
+function read3mf(bytes: Buffer): Triangle[] {
+  const { objects, items, unit } = parse3mf(bytes, "the file");
+  if (unit !== "millimeter") throw new Error(`the unit is ${unit}`);
+  const place = ({ id, transform }: { id: string; transform: number[] }): Triangle[] => {
+    const { mesh, components } = objects.get(id)!;
+    const own = mesh ? mesh.triangles.map((t) => t.map((i) => mesh.points[i]!) as Triangle) : components.flatMap(place);
+    return own.map((t) => t.map((p) => apply(transform, p)) as Triangle);
+  };
+  return items.flatMap(place);
+}
+/** Checks a file with a reader of its own and with the import of brepjs, which must make a solid of the same size */
+const bothWays = (read: (bytes: Buffer) => Triangle[], load: (file: Blob) => Promise<any>, shape: any) => async (bytes: Buffer) => {
+  const loaded: any = unwrap(await load(new Blob([new Uint8Array(bytes)])));
+  const size = (of: any) => { const b = getBounds(of); return [unwrap(measureVolume(of) as any) as number, b.xMin, b.yMin, b.zMin, b.xMax, b.yMax, b.zMax]; };
+  const got = size(loaded), want = size(shape), { facts } = await exact(shape, 0.01);
+  const room = [0.01 * (facts.area.value as number), ...Array(6).fill(0.011)];
+  return [
+    ...await meshOf(read, shape)(bytes),
+    ...got.flatMap((x, i) => Math.abs(x - want[i]!) <= room[i]! ? [] : [`imports into brepjs with ${x} in place of ${want[i]}`]),
+  ];
+};
+
+const boss = () => translate(extruded(drawRoundedRectangle(30, 18, 4).translate(12, -5).cut(drawEllipse(5, 3).translate(9, -4)), 6), [0, 0, 2]);
+/** Extrudes a closed wire by 2, less the wires inside it */
+const up = (outline: any, holes: any[] = []): any => unwrap(extrude(unwrap(face(outline, holes)), 2));
+const wire = (outline: any) => outline.sketchOnPlane("XY").wire;
+const foreign = await foreignFiles();
+const file = (name: string) => new Blob([new Uint8Array(foreign[name]!)]);
+const curved = { chord: FOREIGN_CHORD };
+/** Extrudes the outlines of `outlines.dxf`: a slot, the hole in it and a tab */
+const fromDxf = async () => {
+  const [slot, hole, tab] = unwrap(await importDXF(file("outlines.dxf"), { layer: "cut" }));
+  return { parts: { "outline-1": up(slot, [hole]), "outline-2": up(tab) } };
+};
 
 export default {
   "stl-box": builds(() => ({ files: { "box.stl": async (bytes) => [
@@ -17,4 +70,42 @@ export default {
     return { files: { "both.stl": meshOf(readStl, compound([part, translate(rotate(part, 90, { axis: [0, 1, 0] }), [10, 0, 0])])) } };
   }),
   "stl-without-tolerance": refuses(/\.BadTolerance$/, /STL_FILE_READ_ERROR/, async () => unwrap(await exportSTL(cylinder(1, 1), { tolerance: 0, angularTolerance: 0.5 }))),
+  "stl-text": builds(() => ({ files: { "boss.stl": bothWays(readStlText, importSTL, boss()) } })),
+  "obj": builds(() => ({ files: { "boss.obj": bothWays(readObj, importOBJ, boss()) } })),
+  // the finished object stands in the middle of a bed of 100 by 100 mm. brepjs cannot open the file itself,
+  // because it does not read compressed archives
+  "threemf": builds(() => ({ files: { "assembly.3mf": meshOf(read3mf, translate(boss(), [38, 55, -2])) } })),
+  "mesh": builds(() => {
+    const { normals, triangles } = mesh(box(2, 4, 6, { centered: true }));
+    // every corner of a triangle of a box has the normal of its side
+    const facing = (axis: number, sign: number) => count(Array.from(triangles).filter((v, i) => i % 3 === 0 && normals[v * 3 + axis]! * sign > 0.999999).length);
+    return { values: {
+      "triangles": count(triangles.length / 3),
+      "facing x": facing(0, 1), "facing against x": facing(0, -1),
+      "facing y": facing(1, 1), "facing against y": facing(1, -1),
+      "facing z": facing(2, 1), "facing against z": facing(2, -1),
+    } };
+  }),
+  "read-stl": builds(() => ({ parts: { "body-1": plate(), "body-2": wall() } }), curved),
+  "read-stl-text": builds(() => ({ parts: { "body-1": plate(), "body-2": wall() } }), curved),
+  "read-stl-cut-short": refuses(/\.WrongLength/, /Failed to load STL/, () => importSTL(file("cut-short.stl"))),
+  "read-obj": builds(() => ({ parts: { "body-1": plate() } }), curved),
+  "read-obj-bad-face": refusesAlone(/\.Missing/, "a face names a point that the file does not have, and brepjs leaves the face out",
+    () => importOBJ(file("bad-face.obj"))),
+  "read-3mf": builds(() => ({
+    parts: { "body-1": scale(plate(), 25.4) },
+    values: { name: text(LABEL), color: text(COLOR.join(" ")) },
+  }), { chord: FOREIGN_CHORD * 25.4 }),
+  "read-3mf-cut-short": refuses(/\.BadArchive$/, /3MF archive/, () => importThreeMF(file("cut-short.3mf"))),
+  "svg-path": single(() => up(wire(unwrap(importSVGPathD(PATH))))),
+  "svg-path-empty": refuses(/\.Empty$/, /no curves/, () => importSVGPathD("")),
+  "svg-path-arc-cut-short": refuses(/\.(Truncated|BadNumber|BadSyntax)/, /no curves/, () => importSVGPathD("M 0 0 A 5 5 0 0 1 10")),
+  "svg": builds(() => {
+    const [outline, hole, tab] = unwrap(importSVG(DRAWING)).map(wire);
+    return { parts: { "outline-1": up(outline, [hole]), "outline-2": up(tab) } };
+  }),
+  "svg-without-paths": refuses(/\.Empty$/, /No <path>/, () => importSVG("<svg></svg>")),
+  "dxf": builds(() => fromDxf()),
+  "dxf-missing-layer": refusesAlone(/\.Empty$/,
+    "nothing is on the layer, and brepjs returns an empty list", () => importDXF(file("outlines.dxf"), { layer: "no such layer" })),
 } satisfies Cases;

@@ -1,0 +1,524 @@
+namespace cad
+
+/// What to read from a DXF file
+pub struct DxfOptions {
+    /// Only this layer, or all of them
+    pub layer: Option<str> = .None
+    /// The unit of the numbers, whatever the file says. Without it, the file decides, and a file that
+    /// names no unit is in millimeters
+    pub unit: Option<FileUnit> = .None
+}
+
+/// The outlines of a DXF file, in millimeters
+pub struct Dxf {
+    /// In the order of their first entities in the file
+    pub outlines: Vec<DxfOutline>
+    /// Kinds of entities that were left out, such as `TEXT` and `INSERT`, with their number
+    pub skipped: Vec<(str, u64)>
+}
+
+pub struct DxfOutline {
+    /// The layer of its first curve
+    pub layer: str
+    /// The height of the plane that it lies in
+    pub height: f64
+    pub chain: Chain
+}
+
+/// Ends of different entities closer than this belong together, in mm. Programs round what they write
+const DXF_JOIN: f64 = 0.001
+/// How far the cubic pieces that stand in for a rational spline may be from it, in mm
+const DXF_CHORD: f64 = 1e-4
+const DXF_MOST: u64 = 4_000_000
+
+@derive(Copy) struct DxfGroup { code: u64, from: u64, to: u64, line: u64 }
+/// One entity with its groups, which are a code and a value each
+struct DxfEntity { kind: str, line: u64, groups: Vec<DxfGroup> }
+/// Curves that hang together, seen from above. They run at one height
+struct DxfPiece { order: u64, layer: str, height: f64, path: Path }
+
+/// Reads the outlines of a text DXF file: LINE, CIRCLE, ARC, ELLIPSE, LWPOLYLINE, POLYLINE and SPLINE
+///
+/// Curves whose ends meet become one chain, whatever their order and direction. Where more than two
+/// ends meet, the chains stop. An entity that leaves the horizontal plane is refused. Blocks, texts,
+/// hatches and other kinds are counted in `skipped`. Fails when nothing is left
+pub fn read_dxf(data: [u8], options: DxfOptions = DxfOptions {}) -> Dxf fails { ImportError } {
+    import_length(data)?
+    if data.len() >= 18 && data[0..18] == b"AutoCAD Binary DXF" { fail .Unsupported(1) }
+    let data = import_text(data)
+    let (entities, unit) = dxf_entities(data)?
+    let scale = match options.unit { .Some(u) => u.millimeters(), .None => dxf_unit(unit)? }
+    let skipped: Map<str, u64> = Map.new()
+    // with the number of the first entity of each, to give them back in the order of the file
+    let outlines: Vec<(u64, DxfOutline)> = []
+    let pieces: Vec<DxfPiece> = []
+    let count: u64 = 0
+    let i: u64 = 0
+    while i < entities.len() {
+        let e = entities[i].clone()
+        i += 1
+        let points: Vec<DxfEntity> = []
+        if e.kind == "POLYLINE" {
+            while i < entities.len() && entities[i].kind == "VERTEX" {
+                points.push(entities[i].clone())
+                i += 1
+            }
+            if i == entities.len() || entities[i].kind != "SEQEND" { fail .Truncated(e.line) }
+            i += 1
+        }
+        let layer = match e.group(8) { .Some(g) => import_name(data[g.from..g.to]), .None => "0" }
+        if options.layer is .Some(wanted) && wanted != layer { continue }
+        // group 67 marks what belongs to a sheet of paper and not to the model, and 60 what is not visible
+        let away = e.count(data, 67)? == .Some(1) || e.count(data, 60)? == .Some(1)
+        let drawn: Option<(ChainPen, f64)> = if away { .None } else { e.draw(data, points, scale)? }
+        let .Some(d) = drawn else {
+            skipped.insert(e.kind.clone(), (skipped.lookup(e.kind) ?? 0) + 1)
+            continue
+        }
+        let (pen, height) = move d
+        // the points are checked as they are drawn, but the height is not one of them
+        if !(height.abs() <= REACH) { fail .Shape(.OutOfReach) }
+        count += pen.curve_count()
+        if count > IMPORT_CURVES { fail .TooMany(IMPORT_CURVES) }
+        match ChainPen.finish(move pen, false)? {
+            .Some(.Closed(l)) => { outlines.push((i, DxfOutline { layer, height, chain: .Closed(l.clone()) })) }
+            // the neighbors of a piece this short meet without it, and its own ends would meet each other
+            .Some(.Open(path)) => { if !dxf_is_dot(path) { pieces.push(DxfPiece { order: i, layer, height, path: path.clone() }) } }
+            // an entity without length draws nothing
+            .None => {}
+        }
+    }
+    dxf_join(pieces, mut outlines)
+    if outlines.len() == 0 { fail .Empty }
+    outlines.sort_by { a, b => a.0.cmp(b.0) }
+    Dxf { outlines: [o.1.clone() for o in outlines], skipped: [(k.clone(), skipped.lookup(k) ?? 0) for k in skipped.keys_view()] }
+}
+
+/// Every outline and its holes, whatever their layer and height. Fails when a chain is open
+pub fn Dxf.profiles(d: Dxf) -> Vec<Profile> fails { ImportError } {
+    let loops: Vec<Loop> = []
+    for o in d.outlines {
+        match o.chain {
+            .Closed(l) => { loops.push(l.clone()) }
+            .Open(_) => fail .OpenOutline
+        }
+    }
+    profiles_of(loops)?
+}
+
+/// Millimeters for the code of a unit in `$INSUNITS`
+fn dxf_unit(unit: Option<(u64, u64)>) -> f64 fails { ImportError } {
+    let .Some(u) = unit else { return 1.0 }
+    match u.0 {
+        0 | 4 => 1.0
+        1 => 25.4
+        2 => 304.8
+        5 => 10.0
+        6 => 1000.0
+        8 => 0.0000254
+        9 => 0.0254
+        10 => 914.4
+        13 => 0.001
+        14 => 100.0
+        _ => fail .BadUnit(u.1)
+    }
+}
+
+/// The entities in order, and the unit with its line
+fn dxf_entities(data: [u8]) -> (Vec<DxfEntity>, Option<(u64, u64)>) fails { ImportError } {
+    let out: Vec<DxfEntity> = []
+    let unit: Option<(u64, u64)> = .None
+    // the section that is open, or nothing between sections
+    let section = ""
+    let starting = false
+    let variable = ""
+    let at: u64 = 0
+    let line: u64 = 0
+    let groups: u64 = 0
+    while at < data.len() {
+        line += 1
+        let start = at
+        let word = std.bytes.trim_ascii(data[start..std.bytes.next_line(data, mut at)])
+        if word.len() == 0 && at >= data.len() { break }
+        let code = import_code(word, line)?
+        if at >= data.len() { fail .Truncated(line) }
+        line += 1
+        let from = at
+        let to = std.bytes.next_line(data, mut at)
+        let g = DxfGroup { code, from, to, line }
+        if code == 0 {
+            let kind = import_name(data[from..to])
+            if kind == "EOF" { return (out, unit) }
+            if kind == "SECTION" { starting = true } else if kind == "ENDSEC" { section = "" } else if section == "ENTITIES" {
+                out.push(DxfEntity { kind, line, groups: [] })
+            }
+        } else if starting {
+            if code != 2 { fail .BadSyntax(line) }
+            section = import_name(data[from..to])
+            starting = false
+        } else if section == "HEADER" {
+            if code == 9 { variable = import_name(data[from..to]) }
+            if code == 70 && variable == "$$INSUNITS" { unit = .Some((import_code(std.bytes.trim_ascii(data[from..to]), line)?, line)) }
+        } else if section == "ENTITIES" {
+            // a comment may stand anywhere
+            if code == 999 { continue }
+            if out.len() == 0 { fail .BadSyntax(line) }
+            groups += 1
+            if groups > DXF_MOST { fail .TooMany(DXF_MOST) }
+            out[out.len() - 1].groups.push(g)
+        }
+    }
+    // a whole file ends with EOF
+    fail .Truncated(line)
+}
+
+/// A small number from 0 up
+fn import_code(word: [u8], line: u64) -> u64 fails { ImportError } {
+    if word.len() == 0 || word.len() > 9 { fail .BadNumber(line) }
+    let n: u64 = 0
+    for b in word {
+        if !std.text.is_ascii_digit(b) { fail .BadNumber(line) }
+        n = 10 * n + (b - '0').to_u64()
+    }
+    n
+}
+
+fn DxfEntity.group(e: DxfEntity, code: u64) -> Option<DxfGroup> {
+    for g in e.groups { if g.code == code { return .Some(g) } }
+    .None
+}
+
+fn DxfEntity.count(e: DxfEntity, data: [u8], code: u64) -> Option<u64> fails { ImportError } {
+    let .Some(g) = e.group(code) else { return .None }
+    .Some(import_code(std.bytes.trim_ascii(data[g.from..g.to]), g.line)?)
+}
+
+fn DxfGroup.number(g: DxfGroup, data: [u8]) -> f64 fails { ImportError } {
+    import_number(std.bytes.trim_ascii(data[g.from..g.to]), g.line)?
+}
+
+/// A number that has to be there
+fn DxfEntity.number(e: DxfEntity, data: [u8], code: u64) -> f64 fails { ImportError } {
+    let .Some(g) = e.group(code) else { fail .BadNumber(e.line) }
+    g.number(data)?
+}
+
+/// A number that DXF gives a value to when it is missing
+fn DxfEntity.number_or(e: DxfEntity, data: [u8], code: u64, other: f64) -> f64 fails { ImportError } {
+    match e.group(code) { .Some(g) => g.number(data)?, .None => other }
+}
+
+/// All numbers with one code, in order
+fn DxfEntity.numbers(e: DxfEntity, data: [u8], code: u64) -> Vec<f64> fails { ImportError } {
+    let out: Vec<f64> = []
+    for g in e.groups { if g.code == code { out.push(g.number(data)?) } }
+    out
+}
+
+/// Whether the plane of the entity is seen from below. Its x axis then points the other way
+fn DxfEntity.flipped(e: DxfEntity, data: [u8]) -> bool fails { ImportError } {
+    let n = v3(e.number_or(data, 210, 0.0)?, e.number_or(data, 220, 0.0)?, e.number_or(data, 230, 1.0)?).unit()
+    if n.x.abs() > 1e-9 || n.y.abs() > 1e-9 || n.z == 0.0 { fail .Unsupported(e.line) }
+    n.z < 0.0
+}
+
+/// The curves of an entity with their height in mm, or nothing for a kind that the reader skips
+fn DxfEntity.draw(e: DxfEntity, data: [u8], points: [DxfEntity], scale: f64) -> Option<(ChainPen, f64)> fails { ImportError } {
+    let world = Affine2 { x: v2(scale, 0.0), y: v2(0.0, scale), origin: v2(0.0, 0.0) }
+    let below = Affine2 { x: v2(-scale, 0.0), ..world }
+    match e.kind {
+        "LINE" => {
+            let from = v2(e.number(data, 10)?, e.number(data, 20)?)
+            let to = v2(e.number(data, 11)?, e.number(data, 21)?)
+            let z = e.number_or(data, 30, 0.0)?
+            if !dxf_level(z, e.number_or(data, 31, 0.0)?, scale) { fail .Unsupported(e.line) }
+            let pen = ChainPen.new(world, from)?
+            pen.line_to(to)?
+            .Some((pen, z * scale))
+        }
+        "CIRCLE" | "ARC" => {
+            let flip = e.flipped(data)?
+            let c = v2(e.number(data, 10)?, e.number(data, 20)?)
+            let r = e.number(data, 40)?
+            if !(r > 0.0) { fail .BadNumber(e.line) }
+            let start: f64 = 0.0
+            let sweep: f64 = 360.0
+            if e.kind == "ARC" {
+                start = e.number(data, 50)?
+                // an arc runs counterclockwise, so the end may have the smaller angle
+                sweep = std.f64.rem_euclid(e.number(data, 51)? - start, 360.0)
+                if sweep == 0.0 { sweep = 360.0 }
+            }
+            let (s, k) = sin_cos_degrees(start)
+            let (s1, k1) = sin_cos_degrees(start + sweep)
+            let rad = std.f64.PI / 180.0
+            let pen = ChainPen.new(if flip { below } else { world }, c.plus(v2(r * k, r * s)))?
+            pen.arc_to(c.plus(v2(r * k1, r * s1)), c, v2(r, 0.0), v2(0.0, r), start * rad, sweep * rad)?
+            let z = e.number_or(data, 30, 0.0)? * scale
+            .Some((pen, if flip { -z } else { z }))
+        }
+        "ELLIPSE" => {
+            // unlike a circle, an ellipse has its center and axis in the world
+            let flip = e.flipped(data)?
+            let c = v2(e.number(data, 10)?, e.number(data, 20)?)
+            let u = v2(e.number(data, 11)?, e.number(data, 21)?)
+            if !dxf_level(0.0, e.number_or(data, 31, 0.0)?, scale) { fail .Unsupported(e.line) }
+            let ratio = e.number(data, 40)?
+            if !(ratio > 0.0 && ratio <= 1.0 && u.len() > 0.0) { fail .BadNumber(e.line) }
+            let v = u.left().times(if flip { -ratio } else { ratio })
+            let start = e.number_or(data, 41, 0.0)?
+            let sweep = std.f64.rem_euclid(e.number_or(data, 42, std.f64.TAU)? - start, std.f64.TAU)
+            // both ends in one place mean the whole ellipse, also when the numbers were rounded
+            if sweep < 1e-9 || sweep > std.f64.TAU - 1e-6 { sweep = std.f64.TAU }
+            let (s, k) = std.f64.sin_cos(start)
+            let (s1, k1) = std.f64.sin_cos(start + sweep)
+            let first = c.plus(u.times(k)).plus(v.times(s))
+            let last = if sweep == std.f64.TAU { first } else { c.plus(u.times(k1)).plus(v.times(s1)) }
+            let pen = ChainPen.new(world, first)?
+            pen.arc_to(last, c, u, v, start, sweep)?
+            .Some((pen, e.number_or(data, 30, 0.0)? * scale))
+        }
+        "LWPOLYLINE" => {
+            let flip = e.flipped(data)?
+            let z = e.number_or(data, 38, 0.0)? * scale
+            let places: Vec<(V2, f64)> = []
+            for g in e.groups {
+                let last = places.len()
+                if g.code == 10 { places.push((v2(g.number(data)?, 0.0), 0.0)) }
+                if (g.code == 20 || g.code == 42) && last == 0 { fail .BadSyntax(g.line) }
+                if g.code == 20 { places[last - 1].0.y = g.number(data)? }
+                if g.code == 42 { places[last - 1].1 = g.number(data)? }
+            }
+            let closed = (e.count(data, 70)? ?? 0) % 2 == 1
+            .Some((dxf_bulges(if flip { below } else { world }, places, closed, e.line)?, if flip { -z } else { z }))
+        }
+        "POLYLINE" => {
+            let flags = e.count(data, 70)? ?? 0
+            // 16 and 64 mark grids and lists of faces
+            if flags & 80 != 0 { return .None }
+            let space = flags & 8 != 0
+            let flip = !space && e.flipped(data)?
+            let z = e.number_or(data, 30, 0.0)?
+            let places: Vec<(V2, f64)> = []
+            for p in points {
+                // 16 marks a control point of a spline whose curve is there too
+                if (p.count(data, 70)? ?? 0) & 16 != 0 { continue }
+                let height = p.number_or(data, 30, 0.0)?
+                if space && places.len() == 0 { z = height }
+                if space && !dxf_level(z, height, scale) { fail .Unsupported(p.line) }
+                places.push((v2(p.number(data, 10)?, p.number(data, 20)?), if space { 0.0 } else { p.number_or(data, 42, 0.0)? }))
+            }
+            let pen = dxf_bulges(if flip { below } else { world }, places, flags % 2 == 1, e.line)?
+            .Some((pen, if flip { -z * scale } else { z * scale }))
+        }
+        "SPLINE" => .Some(dxf_spline(e, data, world, scale)?)
+        _ => .None
+    }
+}
+
+/// Whether two heights of the file are the same, apart from rounding
+fn dxf_level(a: f64, b: f64, scale: f64) -> bool { (a - b).abs() * scale <= SPECK }
+
+/// Whether everything of a path is so close together that its ends could not be told apart
+fn dxf_is_dot(p: Path) -> bool {
+    for c in p.curves { if c.to_point().minus(p.first).len() > DXF_JOIN { return false } }
+    true
+}
+
+/// Lines and arcs from point to point. A bulge is the tangent of a quarter of the turn to the next
+/// point, above zero for a left turn
+fn dxf_bulges(place: Affine2, points: [(V2, f64)], closed: bool, line: u64) -> ChainPen fails { ImportError } {
+    if points.len() == 0 { fail .BadSyntax(line) }
+    let pen = ChainPen.new(place, points[0].0)?
+    let n = points.len()
+    for i in 0..(if closed { n } else { n - 1 }) {
+        let from = points[i].0
+        let to = points[(i + 1) % n].0
+        let b = points[i].1
+        let d = to.minus(from)
+        // a flat arc is a line once its middle is less than a millionth of its length off
+        if b.abs() < 2e-6 || d.len() == 0.0 {
+            pen.line_to(to)?
+            continue
+        }
+        let center = middle_of(from, to).plus(d.left().times((1.0 - b * b) / (4.0 * b)))
+        let u = from.minus(center)
+        pen.arc_to(to, center, u, u.left(), 0.0, 4.0 * std.f64.atan(b))?
+    }
+    pen
+}
+
+/// A B-spline with a weight for every control point
+struct DxfSpline { degree: u64, knots: Vec<f64>, points: Vec<V3> }
+
+/// Most points and knots of one spline, and its highest degree
+const DXF_SPLINE: u64 = 10_000
+const DXF_DEGREE: u64 = 10
+
+fn dxf_spline(e: DxfEntity, data: [u8], place: Affine2, scale: f64) -> (ChainPen, f64) fails { ImportError } {
+    let degree = e.count(data, 71)? ?? 3
+    let knots = e.numbers(data, 40)?
+    let xs = e.numbers(data, 10)?
+    let ys = e.numbers(data, 20)?
+    let zs = e.numbers(data, 30)?
+    let weights = e.numbers(data, 41)?
+    // a spline may come with only the points that it goes through, and then its shape is a guess
+    if xs.len() == 0 { fail .Unsupported(e.line) }
+    if xs.len() > DXF_SPLINE || degree > DXF_DEGREE { fail .TooMany(DXF_SPLINE) }
+    let good = degree >= 1 && xs.len() > degree && ys.len() == xs.len() && knots.len() == xs.len() + degree + 1
+        && (weights.len() == 0 || weights.len() == xs.len())
+    if !good { fail .BadSyntax(e.line) }
+    for i in 1..knots.len() { if knots[i] < knots[i - 1] { fail .BadNumber(e.line) } }
+    let z: f64 = if zs.len() > 0 { zs[0] } else { 0.0 }
+    for other in zs { if !dxf_level(z, other, scale) { fail .Unsupported(e.line) } }
+    let points: Vec<V3> = []
+    for i in 0..xs.len() {
+        let w: f64 = if weights.len() > 0 { weights[i] } else { 1.0 }
+        if !(w > 0.0) { fail .BadNumber(e.line) }
+        // the third part carries the weight
+        points.push(v3(xs[i] * w, ys[i] * w, w))
+    }
+    let s = DxfSpline { degree, knots, points }
+    let pen: Option<ChainPen> = .None
+    for k in degree..s.points.len() {
+        let (from, to) = (s.knots[k], s.knots[k + 1])
+        if to <= from { continue }
+        let p = match move pen { .Some(p) => p, .None => ChainPen.new(place, s.at(k, from).0)? }
+        s.follow(mut p, k, from, to, DXF_CHORD / scale, 0)?
+        pen = .Some(move p)
+    }
+    let .Some(p) = move pen else { fail .BadSyntax(e.line) }
+    (p, z * scale)
+}
+
+/// The place, the change per knot unit and the weight, from the side of span `k`
+fn DxfSpline.at(s: DxfSpline, k: u64, t: f64) -> (V2, V2, f64) {
+    let p = s.degree
+    let d = [s.points[k - p + i] for i in 0..=p]
+    let slope = ORIGIN
+    for r in 1..=p {
+        for back in 0..(p + 1 - r) {
+            let j = p - back
+            let low = s.knots[j + k - p]
+            let high = s.knots[j + 1 + k - r]
+            // two equal knots this far apart leave a spline without a bend here
+            let a: f64 = if high > low { (t - low) / (high - low) } else { 0.0 }
+            if r == p && high > low { slope = d[j].minus(d[j - 1]).times(p.to_f64() / (high - low)) }
+            d[j] = d[j - 1].times(1.0 - a).plus(d[j].times(a))
+        }
+    }
+    let c = d[p]
+    let place = v2(c.x / c.z, c.y / c.z)
+    (place, v2(slope.x, slope.y).minus(place.times(slope.z)).times(1.0 / c.z), c.z)
+}
+
+/// A bound that the weight stays above between two places of span `k`. It gets closer as they do
+fn DxfSpline.least_weight(s: DxfSpline, k: u64, from: f64, to: f64) -> f64 {
+    let p = s.degree
+    let least = std.f64.INFINITY
+    // these are the weights of the control points that the piece would have as a Bezier curve. The
+    // weights of the whole spline would not do: a tiny one may have no share in the lowest weight
+    for ends in 0..=p {
+        let w = [s.points[k - p + i].z for i in 0..=p]
+        for r in 1..=p {
+            let t = if r <= ends { to } else { from }
+            for back in 0..(p + 1 - r) {
+                let j = p - back
+                let low = s.knots[j + k - p]
+                let high = s.knots[j + 1 + k - r]
+                let a: f64 = if high > low { (t - low) / (high - low) } else { 0.0 }
+                w[j] = w[j - 1] * (1.0 - a) + w[j] * a
+            }
+        }
+        least = least.min(w[p])
+    }
+    least
+}
+
+/// Splits a span until a cubic curve with the same ends and end slopes follows each piece
+fn DxfSpline.follow(s: DxfSpline, mut pen: ChainPen, k: u64, from: f64, to: f64, chord: f64, depth: u64) fails { ImportError } {
+    let (a, da, _) = s.at(k, from)
+    let (b, db, _) = s.at(k, to)
+    let h = (to - from) / 3.0
+    let c = [a, a.plus(da.times(h)), b.minus(db.times(h)), b]
+    let off: f64 = 0.0
+    // times the weight, the distance is a polynomial, at most three degrees above the spline. Between as
+    // many places as it has coefficients, spread like this, it grows to less than three times its size
+    // at them. So no bend can hide between the places
+    let count = s.degree + 4
+    for i in 0..count {
+        let t = 0.5 - 0.5 * std.f64.cos((i.to_f64() + 0.5) * std.f64.PI / count.to_f64())
+        let (p, _, w) = s.at(k, from + (to - from) * t)
+        off = off.max(3.0 * w * spline_at(c, t).minus(p).len())
+    }
+    off = off / s.least_weight(k, from, to)
+    if !std.f64.is_finite(off) { fail .Shape(.OutOfReach) }
+    if off <= chord {
+        pen.cubic_to(c[1], c[2], c[3])?
+        return
+    }
+    if depth == 16 { fail .Shape(.TooFine) }
+    let middle = (from + to) / 2.0
+    s.follow(mut pen, k, from, middle, chord, depth + 1)?
+    s.follow(mut pen, k, middle, to, chord, depth + 1)?
+}
+
+/// Puts pieces together where exactly two of their ends meet at one height
+fn dxf_join(pieces: [DxfPiece], mut out: Vec<(u64, DxfOutline)>) {
+    // end 2i is the start of piece i and end 2i + 1 is its end
+    let cells: Map<(i64, i64, i64), Vec<u64>> = Map.new()
+    let mates: Vec<Vec<u64>> = Vec.from_fn<Vec<u64>>(2 * pieces.len()) { _ => [] }
+    for h in 0..mates.len() {
+        let at = dxf_end(pieces, h)
+        // everything in one cell is close enough to meet
+        let (x, y) = (std.f64.floor(2.0 * at.x / DXF_JOIN).to_i64(), std.f64.floor(2.0 * at.y / DXF_JOIN).to_i64())
+        let z = std.f64.floor(pieces[h / 2].height / DXF_JOIN).to_i64()
+        for i in (x - 2)..(x + 3) { for j in (y - 2)..(y + 3) { for k in (z - 1)..(z + 2) {
+            let .Some(near) = cells.lookup((i, j, k)) else { continue }
+            for g in near {
+                if (pieces[g / 2].height - pieces[h / 2].height).abs() > DXF_JOIN || dxf_end(pieces, g).minus(at).len() > DXF_JOIN { continue }
+                mates[g].push(h)
+                mates[h].push(g)
+            }
+        } } }
+        let here = cells.lookup((x, y, z)) ?? []
+        // three ends already make a place where nothing joins, and a file with all ends at one place
+        // would take forever
+        if here.len() < 3 {
+            here.push(h)
+            cells.insert((x, y, z), here)
+        }
+    }
+    // ends join only when each has the other and nothing else
+    let mate: Vec<Option<u64>> = [if mates[h].len() == 1 && mates[mates[h][0]].len() == 1 { Option.Some(mates[h][0]) } else { Option.None } for h in 0..mates.len()]
+    let used: Vec<bool> = Vec.filled(pieces.len(), false)
+    // chains with loose ends begin at one, and what is left afterwards runs in circles
+    for round in 0..2 {
+        for first in 0..mate.len() {
+            if used[first / 2] || round == 0 && mate[first] is .Some(_) { continue }
+            let curves: Vec<Curve> = []
+            let h = first
+            let order = pieces[first / 2].order
+            loop {
+                order = std.num.min(order, pieces[h / 2].order)
+                used[h / 2] = true
+                let path = pieces[h / 2].path.curves.clone()
+                if h % 2 == 1 { path = [path[path.len() - 1 - i].reversed() for i in 0..path.len()] }
+                if curves.len() > 0 { path[0] = path[0].starting_at(curves[curves.len() - 1].to_point()) }
+                for c in path { curves.push(c) }
+                let .Some(next) = mate[h ^ 1] else { break }
+                if used[next / 2] { break }
+                h = next
+            }
+            let start = curves[0].from_point()
+            let end = curves.len() - 1
+            let chain: Chain = if curves.len() > 1 && mate[h ^ 1] == .Some(first) {
+                curves[end] = curves[end].ending_at(start)
+                .Closed(Loop { curves })
+            } else { .Open(Path { first: start, last: curves[end].to_point(), curves }) }
+            out.push((order, DxfOutline { layer: pieces[first / 2].layer.clone(), height: pieces[first / 2].height, chain: move chain }))
+        }
+    }
+}
+
+fn dxf_end(pieces: [DxfPiece], h: u64) -> V2 { if h % 2 == 0 { pieces[h / 2].path.first } else { pieces[h / 2].path.last } }
