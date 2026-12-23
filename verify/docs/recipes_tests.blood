@@ -226,8 +226,8 @@ test "two passages that cross can be closer than the thinnest wall" {
     assert block.thinnest_wall()? is .Some(wall) && dbg(wall.size) > dbg(least) + 0.001 && (least - 2.5).abs() < 0.01
 }
 test "the sizes of a thread outside and inside" {
-    // half of the width goes from 1.5 mm at a radius of 14.7 mm to 0.4 mm at 16.5 mm
-    let width = 2.0 * (1.5 - 1.1 * 1.05 / 1.8)
+    // half of the width goes from 1.5 mm at a radius of 15 mm to 0.4 mm at 16.5 mm
+    let width = 2.0 * (1.5 - 1.1 * 0.75 / 1.5)
     for left_handed in [false, true] {
         let tooth = cad.RidgeOptions { depth: .Some(1.5), half_width: .Some(1.5), crest: 0.4, left_handed }
         let neck = cad.union(cad.cylinder(15.0, 14.0, .{ at: cad.v3(0.0, 0.0, -3.0) })?, cad.thread_ridge(15.0, 4.0, 8.0, tooth)?)?
