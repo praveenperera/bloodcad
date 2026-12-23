@@ -105,20 +105,20 @@ fn EdgeKind.runs_with(k: EdgeKind, way: Direction) -> bool { k is .Straight(alon
 /// Where a point of a rim goes, and adds the nearest of the faces that it may lie on to those that it has to
 fn Topology.nearest_meeting(t: Topology, mut on: Vec<Vec<u64>>, maybe: [u64], v: u64, slack: f64) -> V3 fails { FeatureError } {
     let from = t.solid.points[v]
-    let sure: Vec<Surface> = [t.faces[f].surface.clone() for f in on[v]]
+    let sure: Vec<Surface> = [t.faces[f].surface for f in on[v]]
     let more = [f for f in maybe if !sure.any({ s => s.is_flush_with(t.faces[f].surface) })]
     if sure.len() >= 2 || more.is_empty() { return meeting(sure, from, slack)? }
     let found: Vec<(f64, u64)> = []
     for f in more {
         let with = sure.clone()
-        with.push(t.faces[f].surface.clone())
+        with.push(t.faces[f].surface)
         let to = try meeting(with, from, slack)
         if to is .Ok(p) { found.push((p.minus(from).len(), f)) }
     }
     found.sort_by { a, b => by_key(a, b) }
     if found.is_empty() { fail .BadEdge }
     // the point where two rounds meet lies equally far from both edges
-    for x in found { if x.0 <= found[0].0 * 1.001 + slack { on[v].push(x.1); sure.push(t.faces[x.1].surface.clone()) } }
+    for x in found { if x.0 <= found[0].0 * 1.001 + slack { on[v].push(x.1); sure.push(t.faces[x.1].surface) } }
     meeting(sure, from, slack)?
 }
 

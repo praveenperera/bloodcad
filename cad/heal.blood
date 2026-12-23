@@ -4,7 +4,7 @@ namespace cad
 struct FaceView { of: Vec<u64>, surfaces: Vec<Surface> }
 
 /// What a search found
-fn Topology.view_of_faces(t: Topology) -> FaceView { FaceView { of: t.face_of.clone(), surfaces: [f.surface.clone() for f in t.faces] } }
+fn Topology.view_of_faces(t: Topology) -> FaceView { FaceView { of: t.face_of.clone(), surfaces: [f.surface for f in t.faces] } }
 
 /// One rim around marked triangles, with the material that stays on its right. Each side is one of a marked triangle
 struct Opening { row: Vec<u64>, sides: Vec<u64> }
@@ -52,7 +52,7 @@ fn Solid.capped(s: Solid, gone: [bool], view: FaceView) -> Solid fails { Feature
     for o in s.openings(gone) { for part in s.rims_apart(o, view, slack, mut points)? { rims.push(part.clone()) } }
     for o in rims {
         let behind = s.pair[o.sides[0]] / 3
-        let surface = view.surfaces[view.of[behind]].clone()
+        let surface = view.surfaces[view.of[behind]]
         let level = if surface is .Flat { through, outward } { Level { normal: outward.v, height: outward.v.dot(through) } } else { level_of(s, behind, 0.0) }
         // the whole rim has to lie in the face behind it
         let round = false
