@@ -72,7 +72,7 @@ fn root_of(parent: [u64], i: u64) -> u64 {
 ///
 /// Neighbors that meet at a turn of at most `degrees` belong to one face. That is how a file gets its
 /// numbers when it becomes a solid, at 15 degrees. A flat face that runs smoothly into a rounding is
-/// one face with it. Only flat faces get a surface
+/// one face with it. Only flat faces get a surface, the others are `Unknown`
 pub fn Solid.with_faces_by_angle(s: Solid, degrees: f64 = SMOOTH) -> Solid fails { ShapeError } {
     if !(degrees >= 0.0 && degrees < 90.0) { fail .BadAngle }
     Solid { faces: Faces.by_angle(s.points, s.corners, s.pair, degrees), ..s.clone() }
@@ -120,7 +120,7 @@ fn Faces.by_angle(points: [V3], corners: [u64], pair: [u64], degrees: f64) -> Fa
                     members.push(next)
                 }
             }
-            surfaces.push(flat_through(points, corners, members, normals, sizes))
+            surfaces.push(flat_through(points, corners, members, normals, sizes) ?? Surface.Unknown { degrees })
         }
         if !wants_sliver { follow_neighbors(pair, mut of, none) }
     }
@@ -144,18 +144,18 @@ fn follow_neighbors(pair: [u64], mut of: Vec<FaceNumber>, none: FaceNumber) {
 }
 
 /// The plane of the largest triangle, if all points lie on it to within a speck
-fn flat_through(points: [V3], corners: [u64], members: [u64], normals: [V3], sizes: [f64]) -> Surface {
+fn flat_through(points: [V3], corners: [u64], members: [u64], normals: [V3], sizes: [f64]) -> Option<Surface> {
     let best = members[0]
     for t in members { if sizes[t] > sizes[best] { best = t } }
-    if sizes[best] == 0.0 { return .Free }
+    if sizes[best] == 0.0 { return .None }
     let through = points[corners[3 * best]]
     let normal = normals[best]
     for t in members {
         for h in (3 * t)..(3 * t + 3) {
-            if points[corners[h]].minus(through).dot(normal).abs() > SPECK { return .Free }
+            if points[corners[h]].minus(through).dot(normal).abs() > SPECK { return .None }
         }
     }
-    .Flat { through, outward: Direction { v: normal } }
+    .Some(.Flat { through, outward: Direction { v: normal } })
 }
 
 /// The faces of two solids as one list. The numbers of `next` follow behind those of `first`
