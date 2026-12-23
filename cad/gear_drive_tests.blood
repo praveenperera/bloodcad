@@ -40,6 +40,26 @@ test "a rack runs with leaning and shifted gears" {
     }
 }
 
+test "a rack and gears with sizes across the axis run together" {
+    let lean = Teeth.Helical { degrees: 35.0, hand: .Right }
+    let spec = GearSpec { teeth: 14, module_size: 2.0, plane: .Transverse, flank_thinning: 0.1, lean }
+    let gear = external_gear(spec, 5.0)?
+    let size = RackSpec { teeth: 5, module_size: 2.0, plane: .Transverse, flank_thinning: 0.1, lean }
+    let d = mesh_rack(gear, gear_rack(size, 5.0)?)?
+    assert near(size.tooth_pitch()?, 2.0 * std.f64.PI, 1e-12) && near(d.place.map().origin.x, 14.0, 1e-12)
+    // the pressure angle square to the teeth is smaller than the 20 degrees across the axis
+    let square = std.f64.atan(std.f64.tan(GEAR_TWENTY) * std.f64.cos(gear_radians(35.0)))
+    let gap = 0.2 * std.f64.cos(square) * std.f64.cos(gear_radians(35.0))
+    assert drive_gap(d, gap)? == ""
+    let mate = external_gear(GearSpec { teeth: 21, lean: lean.mirrored(), ..spec }, 5.0)?
+    let mesh = mesh_gears(gear.geometry, mate.geometry, 5.0)?
+    assert near(mesh.center_distance, 35.0, 1e-12)
+    assert drive_gap(GearDrive { first: gear.solid.clone(), second: mate.solid.clone(), place: mesh.place, follow: mesh.follow, tooth: 360.0 / 14.0, contact: mesh.contact }, gap)? == ""
+    // teeth of another height do not fit, although the numbers are the same
+    assert (try mesh_rack(gear, gear_rack(RackSpec { plane: .Normal, ..size }, 5.0)?)).err() == .Some(.Mismatch)
+    assert (try mesh_gears(gear.geometry, gear_geometry(GearSpec { teeth: 21, lean: lean.mirrored(), plane: .Normal, ..spec })?, 5.0)).err() == .Some(.Mismatch)
+}
+
 test "only teeth that face each other count as contact with a rack" {
     let lean = Teeth.Helical { degrees: 40.0, hand: .Right }
     let gear = external_gear(GearSpec { teeth: 24, module_size: 2.0, lean }, 1.0)?

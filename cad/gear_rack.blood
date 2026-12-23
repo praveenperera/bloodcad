@@ -5,8 +5,9 @@ namespace cad
 /// It runs with every gear of the same module, pressure angle and lean, whatever its number of teeth and shift
 @derive(Copy) pub struct RackSpec {
     pub teeth: u64
-    /// The same as that of the gear, as are the next three
+    /// The same as that of the gear, as are the next four
     pub module_size: f64
+    pub plane: ToothPlane = .Normal
     /// In degrees
     pub pressure_angle: f64 = 20.0
     pub lean: Teeth = .Straight
@@ -28,7 +29,9 @@ pub struct Rack { pub solid: Solid, priv spec: RackSpec, priv helix: f64, priv t
 pub fn Rack.spec(r: Rack) -> RackSpec { r.spec }
 /// The distance from one tooth to the next in mm
 pub fn RackSpec.tooth_pitch(r: RackSpec) -> f64 fails { GearError } {
-    std.f64.PI * gear_positive(r.module_size, .BadModule)? / std.f64.cos(r.lean.helix()?)
+    let flat = std.f64.PI * gear_positive(r.module_size, .BadModule)?
+    let helix = r.lean.helix()?
+    if r.plane == .Normal { flat / std.f64.cos(helix) } else { flat }
 }
 
 /// A rack for gears of this thickness. Up to a lean of 45 degrees, it prints without support
@@ -45,7 +48,8 @@ pub fn gear_rack(spec: RackSpec, thickness: f64) -> Rack fails { GearError, Shap
     let body = gear_positive(spec.body ?? 2.0 * m, .BadWall)?
     let helix = spec.lean.helix()?
     // leaning teeth are wider in a level cut
-    let slope = std.f64.tan(gear_radians(spec.pressure_angle)) / std.f64.cos(helix)
+    let flat = std.f64.tan(gear_radians(spec.pressure_angle))
+    let slope = if spec.plane == .Normal { flat / std.f64.cos(helix) } else { flat }
     let root = m * (1.0 + spec.clearance)
     let half = pitch / 4.0 - spec.flank_thinning
     if !(half - m * slope > SPECK) { fail GearError.PointedTooth }
@@ -86,7 +90,7 @@ pub fn mesh_rack(gear: Gear, rack: Rack) -> GearDrive fails { GearError } {
     let (g, a, b) = (gear.geometry, gear.geometry.spec(), rack.spec)
     if g.kind == .Internal { fail .NoMesh }
     let turns_back = a.lean is .Herringbone { .. }
-    if a.module_size != b.module_size || a.pressure_angle != b.pressure_angle || g.helix != rack.helix || turns_back != (b.lean is .Herringbone { .. }) { fail .Mismatch }
+    if !g.same_teeth(b.module_size, b.pressure_angle, b.plane) || g.helix != rack.helix || turns_back != (b.lean is .Herringbone { .. }) { fail .Mismatch }
     // the teeth of both turn back at half their height
     if turns_back && (gear.solid.bounds().high.z - rack.thickness).abs() > SPECK { fail .Mismatch }
     let pitch = b.tooth_pitch()?
