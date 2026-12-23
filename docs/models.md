@@ -217,7 +217,7 @@ layer Build: kit.Builder {
             cad.FontError.NotAFont => fail kit.no_shape("letters", "the file is not a TTF or OTF font")
             _ => ?
         }
-        let (low, high) = (words.bounds().low(), words.bounds().high())
+        let (low, high) = (words.bounds().low, words.bounds().high)
         let outline = cad.Loop.rounded_rectangle(high.x - low.x + 2.0 * MARGIN, high.y - low.y + 2.0 * MARGIN, 3.0)?
         let plate = cad.extrude(cad.Profile.new(outline)?, THICK)?
         // the letters begin or end 1 mm away from the face of the plate, so that no skin stays between them
@@ -456,6 +456,18 @@ count from the origin of the part as it lies on the bed, before it moves to its 
 
 The text shows only clearances and checks that did not pass. `--json` shows all.
 
+When `overhang`, `contact` or `bed` did not pass for a part, `check` also looks for a better way to print it, and says what to
+type in the options of `design.part`:
+
+```
+  tip  table: with `print: cad.Affine.turn_x(180.0)` it needs no support, instead of support for 67680 mm3
+```
+
+A tip is advice. It changes no outcome and no count. It comes when the other way fits the bed, stands and has enough
+contact while the present one does not, or when it needs at most half of the support and that saves at least 10% of the
+part's volume. For a part with `relief` it counts the contact that is left after it. It looks at shapes only, so keep the part as it is when its layers have to lie that way for strength.
+[inspect.md](inspect.md#which-way-up-to-print) says how the ways are compared.
+
 ## Variants
 
 One file can hold several sets of values. `dimensions` count for all variants, and each variant adds its own. Both
@@ -495,7 +507,7 @@ file names in each.
       "name": null,
       "result": "passed",
       "dimensions": [{ "name": "width", "value": 60.0, "unit": "mm", "is_default": true }],
-      "parts": [{ "id": "base", "plate": 1, "size_mm": [60.0, 40.0, 25.0], "volume_mm3": 13632.0, "triangles": 28, "first_layer_relief_mm": null, "thinnest_wall": { "size_mm": 2.0, "is_sharp_edge": false, "at": [27.0, -18.0, 1.0] } }],
+      "parts": [{ "id": "base", "plate": 1, "size_mm": [60.0, 40.0, 25.0], "volume_mm3": 13632.0, "triangles": 28, "first_layer_relief_mm": null, "thinnest_wall": { "size_mm": 2.0, "is_sharp_edge": false, "at": [27.0, -18.0, 1.0] }, "better_print": null }],
       "checks": [
         {
           "check": "clearance", "outcome": "passed", "parts": ["base", "lid"],
@@ -514,6 +526,7 @@ file names in each.
 - `thinnest_wall` has its size and its place, with the part the way it prints around the origin. It is null for a part
   without two faces that are about parallel, such as a pyramid. With `is_sharp_edge`, two faces meet there, as on a wedge. The size is
   then 0, and that is no wall that is too thin. For a part with `relief`, it leaves out the first layer, which is thinner by twice `first_layer_relief_mm`.
+- `better_print` is the tip for a part, with `print` to type and a `text`, or null when there is none.
 - `name` of a variant is null when the values come from no variant.
 - `files` has the `path`, `sha256` and size in `bytes` of each file that the model needs.
 - `printer` lists every value of the printer, `from` a `profile` or a `default` that nobody has measured. `fit` is null
@@ -563,7 +576,7 @@ test "a wall that leaves no room is refused" {
 ```
 
 ```sh
-blood test mybox --release --timeout 300
+blood test mybox --timeout 300
 ```
 
 | Call | Gives |
@@ -578,7 +591,8 @@ Both take a second input for another printer, from `kit.Printer.parse(text)?`. A
 `kit.files_of<Sizes>()?` with `std.sys.Host` in the `provide`, or from `kit.File.new(path, bytes)`.
 
 - **Time limit.** Each test may run for 30 seconds, which a large model or a busy machine can exceed. `--timeout 300`
-  raises it, and `--release` makes the tests run faster but compile longer.
+  raises it. `--release` makes the tests run faster but compile longer, 78 s in place of 16 s for one model. So it only
+  pays for tests that run long, such as [motion](mechanisms.md#motion).
 - **`returned error unknown (tag 2)`** means that a `?` in the test failed. Blood does not say with which error. For a model,
   `dbg(kit.faults<Sizes>(values))` prints it. For a function of your own, write
   `let part = strap(2.0) catch { e => fail dbg(e) }`, and the test prints the line and `ShapeError.Degenerate`.

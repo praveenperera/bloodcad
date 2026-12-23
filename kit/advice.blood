@@ -1,0 +1,135 @@
+namespace kit
+
+/// Another way to print a part that is clearly better than the one the model asks for
+pub struct BetterPrint {
+    /// What to give as `print` in `PartOptions`, as source code
+    pub print: str
+    /// What is better about it, for a person to read
+    pub text: str
+}
+
+/// Looks for a better way to print each part that `checks` found fault with on the bed
+///
+/// Others are left out, as it takes seconds for a part with hundreds of thousands of triangles
+fn better_prints(pieces: [Laid], checks: [Check], printer: Printer) -> Vec<Option<BetterPrint>> needs { std.tasks.Tasks } fails { Error } {
+    let asked: Vec<u64> = []
+    for i in 0..pieces.len() {
+        let id = pieces[i].piece.id
+        if checks.any({ c => c.outcome != .Passed && (c.kind == .Overhang || c.kind == .Contact || c.kind == .Bed) && c.parts.contains(id) }) { asked.push(i) }
+    }
+    let out: Vec<Option<BetterPrint>> = [.None for _ in pieces]
+    let found = std.tasks.par_map(asked, { i => try pieces[i].piece.better_print(printer) })
+    let next: u64 = 0
+    for f in move found {
+        out[asked[next]] = f?
+        next += 1
+    }
+    out
+}
+
+fn Piece.better_print(p: Piece, printer: Printer) -> Option<BetterPrint> fails { Error } {
+    let bed = printer.bed()
+    let room = cad.PrintRoom { width: bed.width, depth: bed.depth, height: bed.height }
+    // the plates turn a part by a quarter by themselves, unless the model gives its spot
+    let quarter = !(p.home is .At(_, _))
+    if quarter && p.fit_of(p.whole, room)? is .FitsTurned(degrees) && degrees == 90.0 {
+        let turn = cad.Affine.turn_z(90.0)
+        p.turned(turn)?.print_beyond(printer, room, quarter)?
+    } else { p.print_beyond(printer, room, quarter)? }
+}
+
+fn Piece.fit_of(p: Piece, there: cad.Solid, room: cad.PrintRoom) -> cad.BedFit fails { Error } {
+    there.bed_fit(room) catch { e => fail problem(.NoShape, p.id, "it cannot be compared with the bed: cad.$e") }
+}
+
+/// The part as if its model had asked for this turn on the bed too
+fn Piece.turned(p: Piece, turn: cad.Affine) -> Piece fails { Error } {
+    let whole = p.whole.moved(turn) catch { e => fail problem(.NoShape, p.id, "it could not be turned on the bed: ${why(e)}") }
+    Piece { whole, to_bed: p.to_bed.then(turn), ..p.clone() }
+}
+
+/// Looks for a way that is better than the present one, which lies as the plates have it. With `quarter`, a way that fits
+/// the bed after a quarter turn needs no turn from the model
+fn Piece.print_beyond(p: Piece, printer: Printer, room: cad.PrintRoom, quarter: bool) -> Option<BetterPrint> fails { Error } {
+    let rules = cad.DirectionRules { print: cad.PrintRules {
+        room, margin: 0.0, overhang: OVERHANG_DEGREES, least_first_layer: p.least_contact,
+    } }
+    // a part of a kilometer cannot be turned at all, and then there is nothing to advise
+    let ways = p.whole.print_directions(rules) catch {
+        cad.InspectError.BadNumber | cad.InspectError.TooThin => return .None
+        e => fail problem(.NoShape, p.id, "its other ways up cannot be compared: cad.$e")
+    }
+    ways = ways.with_contact({ way => p.contact_of(way, printer.first_layer().0) }) catch { e => fail problem(.NoShape, p.id, "its first layer cannot be measured another way up: cad.$e") }
+    let .Some(best) = ways.clearly_better() else { return .None }
+    let to_bed = p.to_bed.then(best.lay)
+    // the direction of the model that points up in the end. One turn brings it over the x axis, and another one upright
+    let up = cad.v3(to_bed.x.z, to_bed.y.z, to_bed.z.z)
+    let about_x = degrees_of(up.y, up.z)
+    let about_y = degrees_of(-up.x, cad.v2(up.y, up.z).len())
+    if about_x.abs() == 180.0 && about_y != 0.0 || about_y.abs() == 90.0 {
+        // over the x axis already
+        about_x = 0.0
+        about_y = degrees_of(-up.x, up.z)
+    }
+    let turns: Vec<str> = []
+    let turn = cad.Affine.identity()
+    if about_x != 0.0 {
+        turn = turn.then(cad.Affine.turn_x(about_x))
+        turns.push("cad.Affine.turn_x(${literal(about_x)})")
+    }
+    if about_y != 0.0 {
+        turn = turn.then(cad.Affine.turn_y(about_y))
+        turns.push("cad.Affine.turn_y(${literal(about_y)})")
+    }
+    let there = p.whole.moved(undone(p.to_bed).then(turn)) catch { e => fail problem(.NoShape, p.id, "it could not be turned another way: ${why(e)}") }
+    match p.fit_of(there, room)? {
+        .FitsTurned { degrees } => if !quarter || degrees != 90.0 { turns.push("cad.Affine.turn_z(${literal(degrees)})") }
+        .TooWide => {
+            // it fits only just, so it needs the very turn on the bed that the search found
+            let rest = undone(turn).then(to_bed)
+            turns.push("cad.Affine.turn_z(${literal(degrees_of(rest.x.y, rest.x.x))})")
+        }
+        _ => {}
+    }
+    let print = if turns.is_empty() { "cad.Affine.identity()" } else { turns[0].clone() }
+    for i in 1..turns.len() { print.push(".then(${turns[i]})") }
+    .Some(BetterPrint { print, text: gain(ways.present(), best, rules) })
+}
+
+/// The contact with the bed as the check measures it: rounded, and after relief. `None` when `Design.part` would refuse
+/// the part this way
+fn Piece.contact_of(p: Piece, way: cad.PrintDirection, layer: f64) -> Option<f64> {
+    if way.present { return .Some(settled(p.lying.bed_contact())) }
+    let .Some(by) = p.relief else { return .Some(settled(way.contact)) }
+    if way.height <= layer { return .None }
+    let .Some(there) = (try p.whole.moved(way.lay)).ok() else { return .None }
+    let .Some(feet) = (try footprint(there, by)).ok() else { return .None }
+    let sum: f64 = 0.0
+    for foot in feet { sum += foot.area() }
+    .Some(settled(sum))
+}
+
+/// The angle of a point as seen from the origin, in degrees. Rounded to what moves no part off its bed
+fn degrees_of(y: f64, x: f64) -> f64 {
+    let degrees = tidy(std.f64.atan2(y, x) * 180.0 / std.f64.PI)
+    if degrees == -180.0 { 180.0 } else { degrees }
+}
+
+/// A number as Blood reads it back as an `f64`
+fn literal(x: f64) -> str {
+    let text = plain(x)
+    if text.contains(".") { text } else { "$text.0" }
+}
+
+/// What is better, and the price of it when that is more support
+fn gain(now: cad.PrintDirection, best: cad.PrintDirection, rules: cad.DirectionRules) -> str {
+    let support = "support for ${brief(best.support)} mm3, instead of ${brief(now.support)}"
+    let better = if !now.fits() || now.bed_turn != 0.0 { "fits the bed" }
+        else if now.lean < rules.least_lean { "stands until it leans by ${brief(best.lean)} degrees, instead of ${brief(now.lean.max(0.0))}" }
+        else if now.contact < rules.print.least_first_layer { "has ${brief(best.contact)} mm2 on the bed, instead of ${brief(now.contact)}" }
+        else if best.support <= 0.0 { "needs no support, instead of support for ${brief(now.support)} mm3" }
+        else { return "needs $support" }
+    if best.support > now.support { "$better. It then needs $support" } else { better }
+}
+
+fn brief(x: f64) -> str { plain((x * 10.0).round() / 10.0) }

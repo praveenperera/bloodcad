@@ -1,0 +1,172 @@
+namespace kit
+
+/// A top of 60 x 40 mm on four legs
+fn table() -> cad.Solid fails { cad.ShapeError } {
+    let s = cad.box(60.0, 40.0, 4.0, .Corner(cad.v3(0.0, 0.0, 30.0)))?
+    for x in [3.0f64, 51.0] { for y in [2.0f64, 32.0] { s = cad.union(s, cad.box(6.0, 6.0, 31.0, .Corner(cad.v3(x, y, 0.0)))?)? } }
+    s
+}
+
+@derive(Copy) struct Furniture { flipped: bool }
+impl Model for Furniture {
+    fn id() -> str { "furniture" }
+    fn about() -> str { "a table and a cube" }
+    fn sizes(mut d: Dimensions) -> Furniture { Furniture { flipped: d.switch("flipped", .{ default: false, about: "prints the table on its top" }) } }
+}
+
+layer BuildFurniture: Builder {
+    fn build(chosen: Chosen, printer: Printer) -> Design fails { Error, cad.ShapeError } {
+        let f = chosen.read<Furniture>()?
+        let d = Design.new(printer)
+        let _ = d.part("cube", cad.box(20.0, 20.0, 20.0, .Corner(cad.v3(100.0, 0.0, 0.0)))?)?
+        let _ = d.part("table", table()?, .{ print: if f.flipped { cad.Affine.turn_x(180.0) } else { cad.Affine.identity() } })?
+        d
+    }
+}
+
+/// What a turn from the advice does, read from its source code
+fn turn_from(code: str) -> cad.Affine fails { std.Malformed, std.Overflow } {
+    let out = cad.Affine.identity()
+    for word in code.split("cad.Affine.turn_") {
+        if word.is_empty() || word == "cad.Affine.identity()" { continue }
+        let degrees = std.num.parse_f64(word.split("(")[1].split(")")[0])?
+        out = out.then(if word.starts_with("x") { cad.Affine.turn_x(degrees) } else if word.starts_with("y") { cad.Affine.turn_y(degrees) } else { cad.Affine.turn_z(degrees) })
+    }
+    out
+}
+
+/// The advice for a table that is modelled turned by `map` and stands on its legs, after it has been followed
+fn followed(map: cad.Affine) -> str fails { Error, cad.ShapeError, std.Malformed, std.Overflow } {
+    let model = table()?.moved(map)?
+    let d = Design.new(Printer.unmeasured())
+    let _ = d.part("table", model, .{ print: undone(map) })?
+    let .Some(better) = d.pieces[0].better_print(d.printer)? else { return "nothing" }
+    if better.text != "needs no support, instead of support for 67680 mm3" { return better.text }
+    let _ = d.part("again", model, .{ print: turn_from(better.print)? })?
+    let there = d.pieces[1].whole
+    if (there.bed_contact() - 2400.0).abs() < 1e-3 && there.overhang(OVERHANG_DEGREES)? == 0.0 { better.print } else { "it lies wrong after ${better.print}" }
+}
+
+test "a table is told to print on its top" {
+    std.test.assert_eq("as made", followed(cad.Affine.identity())?, "cad.Affine.turn_x(180.0)")
+    std.test.assert_eq("on its side", followed(cad.Affine.turn_x(90.0))?, "cad.Affine.turn_x(90.0)")
+    std.test.assert_eq("on its end", followed(cad.Affine.turn_y(90.0))?, "cad.Affine.turn_y(90.0)")
+}
+
+test "a table that was modelled on its top needs no turn" {
+    std.test.assert_eq("on its top", followed(cad.Affine.turn_x(180.0))?, "cad.Affine.identity()")
+    std.test.assert_eq("tilted", followed(cad.Affine.turn_y(-30.0))?, "cad.Affine.turn_y(-150.0)")
+}
+
+test "a table that was modelled askew is told two turns" {
+    for map in [cad.Affine.turn_x(40.0).then(cad.Affine.turn_y(70.0)), cad.Affine.turn_y(33.3).then(cad.Affine.turn_z(12.3))] {
+        let code = followed(map)?
+        assert code.starts_with("cad.Affine.turn_x(") && code.contains(").then(cad.Affine.turn_y(")
+    }
+}
+
+test "advice says what is better, and what it costs" {
+    let d = Design.new(Printer.unmeasured())
+    // 300 mm fit the bed only lying down, from corner to corner
+    let _ = d.part("stick", cad.box(10.0, 10.0, 300.0)?)?
+    let .Some(stick) = d.pieces[0].better_print(d.printer)? else { assert false; return }
+    assert stick.text == "fits the bed"
+    let there = d.pieces[0].whole.moved(turn_from(stick.print)?)?
+    assert there.bed_fit(cad.PrintRoom { width: 256.0, depth: 256.0, height: 256.0 })? is .Fits
+    // a needle on its end
+    let _ = d.part("needle", cad.box(2.0, 6.0, 100.0)?)?
+    let .Some(needle) = d.pieces[1].better_print(d.printer)? else { assert false; return }
+    std.test.assert_eq("needle", needle.text, "stands until it leans by 71.6 degrees, instead of 1.1")
+    // parts that lie as well as they can
+    let _ = d.part("cube", cad.box(20.0, 20.0, 20.0)?)?
+    assert d.pieces[2].better_print(d.printer)? is .None
+}
+
+test "the report has one line for a part that prints better another way" {
+    provide { std.tasks.PoolTasks, BuildFurniture } {
+        let made = make<Furniture>([])?
+        // advice changes neither the result nor the count of the checks
+        assert made.passed() && made.parts()[0].better is .None
+        let text = made.text("furniture")
+        assert text.contains("  tip  table: with `print: cad.Affine.turn_x(180.0)` it needs no support, instead of support for 67680 mm3\n") && text.split("  tip  ").len() == 2
+        assert text.contains(", 1 warning\n")
+        let json = report_json("furniture", [made])
+        assert json.contains("\"better_print\": null") && json.contains("\"print\": \"cad.Affine.turn_x(180.0)\"")
+        let good = make<Furniture>(["flipped=on"])?
+        assert !good.text("furniture").contains("tip") && good.parts()[1].better is .None
+    }
+}
+
+/// How far the bed check finds a part over the edge that `print` turns
+fn over_edge(d: Design, i: u64) -> f64 {
+    let size = d.pieces[i].lying.bounds().size()
+    (size.x - 256.0).max(size.y - 256.0).max(size.z - 256.0).max(0.0)
+}
+
+test "advice keeps a part on the bed that only just fits" {
+    // a square top of the size of the bed on four legs, modelled askew
+    let s = cad.box(256.0, 256.0, 4.0, .Center(cad.v3(0.0, 0.0, 32.0)))?
+    for x in [-100.0f64, 100.0] { for y in [-100.0f64, 100.0] { s = cad.union(s, cad.box(6.0, 6.0, 31.0, .Center(cad.v3(x, y, 15.5)))?)? } }
+    let map = cad.Affine.turn_x(20.0).then(cad.Affine.turn_y(-25.0)).then(cad.Affine.turn_z(17.0))
+    let d = Design.new(Printer.unmeasured())
+    let _ = d.part("top", s.moved(map)?, .{ print: undone(map) })?
+    let .Some(top) = d.pieces[0].better_print(d.printer)? else { assert false; return }
+    assert top.print.contains("turn_z(")
+    let _ = d.part("again", s.moved(map)?, .{ print: turn_from(top.print)? })?
+    assert over_edge(d, 0) < 1e-4 && over_edge(d, 1) < 1e-4
+    std.test.assert_eq("overhang", d.pieces[1].whole.overhang(OVERHANG_DEGREES)?, 0.0)
+}
+
+test "a part that fits across the bed is told that turn alone" {
+    let d = Design.new(Printer.unmeasured())
+    let _ = d.part("stick", cad.box(300.0, 10.0, 10.0)?)?
+    let .Some(stick) = d.pieces[0].better_print(d.printer)? else { assert false; return }
+    std.test.assert_eq("what it gains", stick.text, "fits the bed")
+    assert stick.print.starts_with("cad.Affine.turn_z(")
+    let _ = d.part("again", cad.box(300.0, 10.0, 10.0)?, .{ print: turn_from(stick.print)? })?
+    assert over_edge(d, 1) == 0.0
+}
+
+test "advice counts the contact that relief leaves" {
+    let d = Design.new(Printer.unmeasured())
+    // 1.7 x 4.9 mm2 are left of its largest side, too little as well
+    let _ = d.part("chip", cad.box(1.0, 2.0, 5.2)?, .{ relief: .By(0.15) })?
+    assert d.pieces[0].better_print(d.printer)? is .None
+    // 9.7 x 1.7 mm2 are left on the largest side of this one, and 9.7 x 0.7 mm2 where it stands
+    let _ = d.part("strip", cad.box(1.0, 10.0, 2.0)?, .{ relief: .By(0.15) })?
+    let .Some(strip) = d.pieces[1].better_print(d.printer)? else { assert false; return }
+    std.test.assert_eq("what it gains", strip.text, "has 16.5 mm2 on the bed, instead of 6.8")
+    let _ = d.part("again", cad.box(1.0, 10.0, 2.0)?, .{ print: turn_from(strip.print)?, relief: .By(0.15) })?
+    assert (d.pieces[2].lying.bed_contact() - 9.7 * 1.7).abs() < 1e-6
+}
+
+test "the plates turn a part by a quarter without advice" {
+    let oblong = Printer.parse("{\"format\": \"kit-printer\", \"version\": 1, \"bed_mm\": {\"width\": 250, \"depth\": 210, \"height\": 250}}")?
+    // a plate of 200 x 230 mm with a ledge of 20 mm2
+    let s = cad.union(cad.box(200.0, 228.0, 10.0, .Corner(cad.ORIGIN))?, cad.box(10.0, 230.0, 4.0, .Corner(cad.v3(0.0, 0.0, 6.0)))?)?
+    let d = Design.new(oblong)
+    let _ = d.part("plate", s)?
+    assert d.pieces[0].better_print(oblong)? is .None
+    // at a spot of its own it never turns, and sticks out
+    let _ = d.part("fixed", s, .{ spot: .Some(cad.v2(-100.0, -115.0)) })?
+    let .Some(fixed) = d.pieces[1].better_print(oblong)? else { assert false; return }
+    std.test.assert_eq("print", fixed.print, "cad.Affine.turn_z(90.0)")
+    std.test.assert_eq("what it gains", fixed.text, "fits the bed")
+    // a table of that size is told what it gains, and the plates turn it there too
+    let table = cad.union(cad.box(200.0, 230.0, 4.0, .Corner(cad.v3(0.0, 0.0, 20.0)))?, cad.box(60.0, 60.0, 21.0, .Corner(cad.v3(70.0, 85.0, 0.0)))?)?
+    let _ = d.part("table", table)?
+    let .Some(better) = d.pieces[2].better_print(oblong)? else { assert false; return }
+    std.test.assert_eq("print", better.print, "cad.Affine.turn_x(180.0)")
+    assert better.text.starts_with("needs no support, instead of support for ")
+}
+
+test "a part at the limit of its contact holds on wherever it was modelled" {
+    for i in 0..7u64 {
+        let by = i.to_f64() / 10.0
+        // 2 x 5 mm is just enough, and turning the part saves little
+        let s = cad.union(cad.box(8.0, 8.0, 8.0, .Corner(cad.v3(-4.0 + by, -4.0 + by, 0.5)))?, cad.box(2.0, 5.0, 1.0, .Corner(cad.v3(-1.0 + by, -2.5 + by, 0.0)))?)?
+        let d = Design.new(Printer.unmeasured())
+        let _ = d.part("foot", s)?
+        assert d.pieces[0].better_print(d.printer)? is .None
+    }
+}

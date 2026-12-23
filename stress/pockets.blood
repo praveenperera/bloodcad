@@ -62,7 +62,7 @@ fn pocket_check(mut v: FlatVerdict, drawn: cad.Drawing, join: cad.CornerJoin, dr
             v.refused.push("punch")
             // it may refuse only what ends or comes apart, and the steps that cut corners leave beside short walls
             if join != .Round && pocket_steps(shape, depth * lean) { return }
-            if e != .Nothing && e != .Touching && !(e == .Unclear && join != .Round) || whole && !near && !pocket_closes(shape, depth * lean)? { v.faults.push("the pocket fails with ${std.text.show(e)} at an offset of ${depth * lean}, ${std.text.show(join)}") }
+            if e != .Nothing && !(e is .Touching(_)) && !(e is .Unclear(_) && join != .Round) || whole && !near && !pocket_closes(shape, depth * lean)? { v.faults.push("the pocket fails with ${std.text.show(e)} at an offset of ${depth * lean}, ${std.text.show(join)}") }
             return
         }
     }

@@ -207,7 +207,7 @@ fn Pose.pruned(p: Pose, rails: [Rail], join: CornerJoin, fit: DraftFit) -> Pose 
         let left: f64 = 0.0
         for i in 0..rails.len() { if p.live[i] { left += if rails[i] is .Line { .. } { p.spans[i] } else { p.spans[i] * rails[i].radius(p.w) } } }
         if left <= 100.0 * SPECK { fail .Nothing }
-        fail .Unclear
+        fail .Unclear(p.starts[0])
     }
     if !q.live.any({ l => l }) { fail .Nothing }
     for i in gone { q.joints[q.from(i)] = .Crosses }
@@ -220,7 +220,7 @@ fn Pose.pruned(p: Pose, rails: [Rail], join: CornerJoin, fit: DraftFit) -> Pose 
     // round corners keep every wall as far from the outline as the others, so the hole closes up here.
     // Other corners can leave a step beside them
     if join == .Round { fail .Nothing }
-    fail .Unclear
+    fail .Unclear(p.starts[gone[0]])
 }
 
 /// How finely the walls are built
@@ -285,7 +285,7 @@ fn draft_walls(rails: [Rail], move first: Pose, depth: f64, join: CornerJoin, fi
         }
         draft_steps(rails, now, fit, mut out)?
     }
-    fail .Unclear
+    fail .Unclear(now.starts[0])
 }
 
 /// The body that a hole with leaning walls takes away, below the x-y plane
@@ -312,15 +312,16 @@ fn Profile.drafted(p: Profile, depth: f64, lean: f64, join: CornerJoin, toleranc
     for w in levels { if kept.len() == 0 || w - kept[kept.len() - 1] > fit.same { kept.push(w) } }
     kept[kept.len() - 1] = depth * lean
     // walls that come closer than the chord can cross as facets, although they stay apart
+    let first: Option<DrawingError> = .None
     for times in FACET_TIMES {
-        let made: Option<Solid> = try { .Some(draft_solid(tracks, all, kept, lean, fit, tolerance, times)?) } catch { e => match e {
-            .Touching => .None
-            _ => if times == 1 { fail e } else { .None }
-        } }
-        let .Some(s) = move made else { continue }
-        return s
+        let made = try draft_solid(tracks, all, kept, lean, fit, tolerance, times)
+        if made.is_ok() { return made? }
+        let .Some(e) = made.err() else { continue }
+        let e = first ?? e
+        if !(e is .Touching(_)) { fail e }
+        first = .Some(e)
     }
-    fail .Touching
+    fail first ?? .Nothing
 }
 
 /// The walls of all loops at all levels, closed at the top and bottom
@@ -334,10 +335,13 @@ fn draft_solid(tracks: [Vec<Rail>], all: [Vec<Pose>], levels: [f64], lean: f64, 
     for i in 0..levels.len() {
         // a loop that meets itself or another one has come apart into several, or has closed up
         let flat: Vec<Vec<V2>> = [[v2(soup.points[id].x, soup.points[id].y) for id in l] for l in floors[i]]
-        let area = try { Region.new(move flat)? } catch { e => match e {
-            .SelfCrossing | .StrayHole => fail .Touching
-            _ => fail .Shape(e)
-        } }
+        let area = match (try Region.new(flat.clone())) {
+            .Ok(r) => r
+            .Err(.SelfCrossing) => fail .Touching(outlines_meeting(flat, true) ?? flat[0][0])
+            // a hole that is not inside has passed through the outline
+            .Err(.StrayHole) => fail .Touching(flat[flat.len() - 1][0])
+            .Err(e) => fail .Shape(e)
+        }
         if i > 0 && i + 1 < levels.len() { continue }
         let ids: Vec<u64> = []
         for l in floors[i] { for id in l { ids.push(id) } }
@@ -350,7 +354,7 @@ fn draft_solid(tracks: [Vec<Rail>], all: [Vec<Pose>], levels: [f64], lean: f64, 
     let Soup { points, corners } = move soup
     let s = drawing_shaped(try Solid.from_triangles(move points, move corners))?
     // walls that ran through each other on the way and apart again
-    if s.is_tangled() { fail .Touching }
+    if s.self_crossing() is .Some(at) { fail .Touching(v2(at.x, at.y)) }
     s
 }
 
@@ -386,7 +390,7 @@ fn draft_mesh(rails: [Rail], walls: [Pose], levels: [f64], lean: f64, fit: Draft
     for k in 0..levels.len() {
         while at + 1 < walls.len() && walls[at + 1].w <= levels[k] + fit.same { at += 1 }
         let pose = if (walls[at].w - levels[k]).abs() <= fit.same { walls[at].clone() } else {
-            let .Some(q) = walls[at].at(rails, levels[k]) else { fail .Unclear }
+            let .Some(q) = walls[at].at(rails, levels[k]) else { fail .Unclear(walls[at].starts[0]) }
             q
         }
         // one number per facet of every rail, where facets without length repeat the number

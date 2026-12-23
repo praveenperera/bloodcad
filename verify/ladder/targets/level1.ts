@@ -1,5 +1,5 @@
 import type { Target } from "../facts.ts";
-import { FLAT, ROUND, at, bodies, bounds, holes, line, overhang, points, posts, section, tunnels, volume } from "../say.ts";
+import { FLAT, ROUND, at, bodies, bounds, holes, line, overhang, points, posts, section, starts, tunnels, volume } from "../say.ts";
 import type { Vec } from "../vec.ts";
 
 const PI = Math.PI;
@@ -46,6 +46,7 @@ export const level1: Target[] = [
       line("shelf screw holes", [45, -25, 3], [45, 25, 3], [5.25, 5.5, 18.5, 5.5, 5.25], 0.1),
       line("wall screw holes", [3, -25, 55], [3, 25, 55], [5.25, 5.5, 18.5, 5.5, 5.25], 0.1),
       overhang(60, HOLE_TOPS),
+      starts(),
     ],
   },
   {
@@ -65,6 +66,7 @@ export const level1: Target[] = [
       ...[-39, 0, 39].flatMap((x) => [-20, 20].map((y) => line(`floor at ${x}, ${y}`, [x, y, -5], [x, y, 35], [2.4], 0.05, "part", FLAT, 5))),
       ...[[-39, 0], [1, 0], [39, 0], [-19.6, -20], [-19.6, 20], [19.6, -20], [19.6, 20]].map(([x, y]) => line(`divider height at ${x}, ${y}`, [x, y, -5], [x, y, 35], [24], 0.05, "part", FLAT, 5)),
       overhang(1, "Walls stand upright on a flat floor, so nothing hangs. 1 mm² covers slivers in the mesh."),
+      starts(),
     ],
   },
   {
@@ -88,6 +90,8 @@ export const level1: Target[] = [
       line("slot width", [-43.75, -35, 16], [-43.75, 35, 16], [23, 14, 23]), ...[-44.8, -42.7].map((x) => line(`slot width at x = ${x}`, [x, -35, 16], [x, 35, 16], [23, 14, 23])),
       line("slot height", [-43.75, 0, -5], [-43.75, 0, 40], [12, 8, 15], 0.05, "part", FLAT, 5),
       overhang(80, "The flat top of the slot is 35 mm² and the arch of the cable hole 22 mm². Both are bridges that print without support."),
+      starts("part", [{ what: "patch", count: 1, height: [19.9, 20.1], length: 14.5 }, { what: "patch", count: 1, height: [26, 26.3], length: 4.5 }],
+        "The flat top of the slot is a bridge 14 mm long that the wall holds at both ends. The round top of the cable hole may close with a flat piece up to 4 mm long."),
     ],
   },
   {
@@ -110,6 +114,7 @@ export const level1: Target[] = [
       points("room around the pipe", STRAP(12.9, [0.2, 4, 8, 12], [15, 45, 75, 105, 135, 165]), STRAP(12.65, [0.2, 4, 8, 12], [15, 30, 45, 60, 75, 90, 105, 120, 135, 150, 165]), "The pipe has a 12.5 mm radius and the opening 12.75 mm. The points lie 0.1 mm inside the edge and 0.15 mm outside it, and flat pieces cost 0.05 mm."),
       points("strap", STRAP(14.75, [6, 9, 12], [30, 60, 90, 120, 150]), [...STRAP(12.55, [6, 9, 12], [30, 60, 90, 120, 150]), ...STRAP(16.95, [6, 9, 12], [30, 60, 90, 120, 150])], "The points lie in the middle of the strap and 0.2 mm outside it on both sides, more than flat pieces cost."),
       overhang(40, "Printed on its side, only the tops of the two screw holes hang, 14 mm² each. They are short arches."),
+      starts(),
     ],
   },
   {
@@ -132,6 +137,7 @@ export const level1: Target[] = [
       posts("hub and flange", 24, "z", [[0, 0, 7], [0, 0, 25]]), posts("flange", 40, "z", [[0, 0, 3]]), holes("bolt hole", 8.4, "z", at([0.2, 1, 18, 19], [[0, 0]])),
       holes("screw holes", 3.4, "z", at([0.2, 3, 5.8], [0, 60, 120, 180, 240, 300].map((a) => [16 * Math.cos((a * PI) / 180), 16 * Math.sin((a * PI) / 180)]))),
       overhang(1, "Every wall is upright and the pocket opens upward. 1 mm² covers slivers in the mesh."),
+      starts(),
     ],
   },
 ];

@@ -229,7 +229,7 @@ struct Wall { corners: [cad.V3; 3], box: cad.Bounds2 }
 
 /// Nothing of the triangle is closer to a line along the pins than this, squared
 fn Wall.least2(w: Wall, at: cad.V2) -> f64 {
-    let (from, to) = (w.box.low(), w.box.high())
+    let (from, to) = (w.box.low, w.box.high)
     let x = (from.x - at.x).max(at.x - to.x).max(0.0)
     let y = (from.y - at.y).max(at.y - to.y).max(0.0)
     x * x + y * y

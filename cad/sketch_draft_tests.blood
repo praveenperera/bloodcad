@@ -82,11 +82,11 @@ test "holes that close or come apart on the way down are refused" {
     assert draft_refusal(neck, 1.1, 45.0)? != .None
     let waist = drawing_disc(4.0, -3.5, 0.0)?.join(drawing_disc(4.0, 3.5, 0.0)?)?
     assert draft_refusal(waist, 1.9, 45.0)? == .None
-    assert draft_refusal(waist, 2.1, 45.0)? == .Some(.Touching)
+    assert draft_refusal(waist, 2.1, 45.0)? is .Some(.Touching(_))
     // a post 2 mm from the wall
     let post = drawing_plate(12.0, 12.0)?.cut(drawing_disc(2.0, 2.0, 0.0)?)?
     assert draft_refusal(post, 0.95, 45.0)? == .None
-    assert draft_refusal(post, 1.05, 45.0)? == .Some(.Touching)
+    assert draft_refusal(post, 1.05, 45.0)? is .Some(.Touching(_))
 }
 
 test "a miter at its limit is the same at every distance" {
@@ -109,7 +109,7 @@ test "creases that bend fast get levels even where the walls hardly lean" {
         .{ depth: .Some(1.0), draft: std.f64.atan(0.001) * 180.0 / std.f64.PI, tolerance: Tolerance.new(0.00002, 0.1)? })?
     assert sound(part)
     // the tips of the lens halfway down
-    let want = draft_lens(0.003)?.offset(-0.0005)?.bounds().high().y
+    let want = draft_lens(0.003)?.offset(-0.0005)?.bounds().high.y
     let slab = intersect(part, centered(20.0, 20.0, 1.0)?.moved(Affine.shift(v3(0.0, 0.0, 1.0)))?)?
     let far: f64 = 0.0
     for p in slab.points() { if (p.z - 1.5).abs() < 1e-9 && p.y < 1.0 { far = far.max(p.y) } }
@@ -149,5 +149,6 @@ test "a wall does not jump to the far side of a circle" {
     // before that, the pocket ends on the outline offset inward
     let part = block.punch(shape.on(plane), .{ depth: .Some(0.28 / slope), draft: lean, join: .Bevel })?
     assert near(part.section_area(-0.2799 / slope)?, 400.0 - shape.offset(-0.2799, .Bevel)?.area(), 0.02)
-    assert (try block.punch(shape.on(plane), .{ depth: .Some(0.5 / slope), draft: lean, join: .Bevel })).err() == .Some(DrawingError.Unclear)
+    let refusal = (try block.punch(shape.on(plane), .{ depth: .Some(0.5 / slope), draft: lean, join: .Bevel })).err()
+    assert refusal is .Some(.Unclear(at)) && at.minus(v2(0.35, 0.34)).len() < 0.8
 }

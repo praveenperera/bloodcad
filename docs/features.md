@@ -66,9 +66,40 @@ an opening can fail with `Tangled`. Another thickness or radius helps.
 
 - `extrude_shaped` twists, tapers and scales, up and down from the sketch.
   [Sheets](drawings.md) go up along any way and turn around any axis in their plane
+- `loft` joins outlines with the same edges at different heights. That is the short way to a block with slanted sides:
+
+```blood
+/// A cover of 60 x 40 mm at its foot and 50 x 30 mm at its top, 12 mm high
+fn slanted_block() -> cad.Solid fails { cad.ShapeError } {
+    let foot = cad.Profile.new(cad.Loop.rectangle(60.0, 40.0)?)?
+    let top = cad.Profile.new(cad.Loop.rectangle(50.0, 30.0)?)?
+    cad.loft([cad.Section.at_height(foot, 0.0), cad.Section.at_height(top, 12.0)])?
+}
+```
+
+Edge joins edge, so a wall stays even from a circle to a rounded rectangle too, if both are drawn with the same edges:
+
+```blood
+/// A duct 60 mm high from a round end, 50 mm wide, to one of 80 x 40 mm. Its wall is 2 mm at every height
+fn duct() -> cad.Solid fails { cad.ShapeError } {
+    let sections: Vec<cad.Section> = []
+    // a radius just under half the width makes a circle that still has the eight edges of the other end
+    for (width, depth, radius, z) in [(50.0f64, 50.0f64, 24.99f64, 0.0f64), (80.0, 40.0, 4.0, 60.0)] {
+        let outside = cad.Loop.rounded_rectangle(width, depth, radius)?
+        let inside = cad.Loop.rounded_rectangle(width - 4.0, depth - 4.0, radius - 2.0)?
+        sections.push(cad.Section.at_height(cad.Profile.with_holes(outside, [inside])?, z))
+    }
+    cad.loft(sections)?
+}
+```
+
+The 2 mm are measured level. Square to a slanted wall it is thinner, here 1.9 mm.
+
 - `loft_shaped` joins outlines with different edges, straight or smooth, and can
   start or end in a point. It takes no rails, and no faces to leave in a given
-  direction
+  direction. It joins unlike outlines by their share of the way around, so a wall between
+  them can be uneven, such as 1.96 to 2.22 mm in place of 2 mm, or be refused with `Tangled`.
+  Use `loft` where the wall counts
 - `sweep` follows a `Wire` of lines, arcs, curves or a helix. `sweep_between`
   changes the outline on the way. Sharp bends are mitered, never rounded
 - Walls that twist, grow or bend, also all at once, are cut into facets within the
@@ -112,8 +143,8 @@ fn plate() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
 - `join_all`, `cut_all`, `boolean_steps`, and `check_boolean`, which names doubts
   before a Boolean
 - `solid.halved`, `split_by`, `section` and `bodies`
-- `hull`, `minkowski` with a convex tool, `polyhedron`, `roof` and
-  `straight_skeleton`
+- `hull` around solids, `hull_points` around the corners of a block with flat sides at any slant,
+  `minkowski` with a convex tool, `polyhedron`, `roof` and `straight_skeleton`
 - `resize` to a size in mm
 
 ## Accuracy

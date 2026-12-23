@@ -86,7 +86,7 @@ fn flat_boxes() -> Found fails { Refused } {
     let far = flat_circle_at(1.0, 9.0, 1.0)?.bounds()
     let both = a.join(b)
     let o = both.outside_point()
-    Found.new().value("both", .Bounds([both.low().x, both.low().y, 0.0, both.high().x, both.high().y, 0.0]))
+    Found.new().value("both", .Bounds([both.low.x, both.low.y, 0.0, both.high.x, both.high.y, 0.0]))
         .value("center", flat_spot(both.center())).value("width", .Length(both.width())).value("height", .Length(both.height()))
         .value("meets", .Flag(a.meets(b))).value("apart", .Flag(a.meets(far)))
         .value("inside", .Flag(both.holds(flat_at(3.0, 0.5)))).value("outside", .Flag(both.holds(flat_at(9.0, 0.5))))
