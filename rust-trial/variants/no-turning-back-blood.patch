@@ -1,0 +1,14 @@
+--- a/cad/boolean_clean.blood
++++ b/cad/boolean_clean.blood
+@@ -393,7 +393,10 @@
+     let across = a.minus(c).cross(b.minus(c)).len() * a.minus(d).dot(b.minus(d))
+         + a.minus(c).dot(b.minus(c)) * a.minus(d).cross(b.minus(d)).len()
+     if across >= 0.0 { return false }
+-    if height_and_normal(a, d, c).1.dot(normal) <= 0.0 || height_and_normal(d, b, c).1.dot(normal) <= 0.0 { return false }
++    let (one, two) = (height_and_normal(a, d, c), height_and_normal(d, b, c))
++    if one.1.dot(normal) <= 0.0 || two.1.dot(normal) <= 0.0 { return false }
++    // with two slivers after this, the rule above would turn the edge back, and so on without end
++    if one.0 <= w.speck && two.0 <= w.speck && b.minus(a).len() < 0.9 * d.minus(c).len() { return false }
+     // the sliver covers next to nothing, so its place goes to the neighbor
+     w.swap_edge(h, w.face[g / 3], w.face[g / 3])
+ }

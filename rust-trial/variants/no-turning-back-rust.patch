@@ -1,0 +1,16 @@
+--- a/rust-trial/kernel/src/clean.rs
++++ b/rust-trial/kernel/src/clean.rs
+@@ -492,7 +492,12 @@
+         if across >= 0.0 {
+             return false;
+         }
+-        if height_and_normal(a, d, c).1.dot(normal) <= 0.0 || height_and_normal(d, b, c).1.dot(normal) <= 0.0 {
++        let (one, two) = (height_and_normal(a, d, c), height_and_normal(d, b, c));
++        if one.1.dot(normal) <= 0.0 || two.1.dot(normal) <= 0.0 {
++            return false;
++        }
++        // with two slivers after this, the rule above would turn the edge back, and so on without end
++        if one.0 <= self.speck && two.0 <= self.speck && b.minus(a).len() < 0.9 * d.minus(c).len() {
+             return false;
+         }
+         self.swap_edge(h, self.face[g / 3], self.face[g / 3])
