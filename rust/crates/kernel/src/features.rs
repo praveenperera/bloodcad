@@ -8,12 +8,14 @@ mod find;
 mod holes;
 mod kinds;
 mod pockets;
+mod remove;
 mod rims;
 mod rolled;
 mod rounds;
 mod rows;
 mod slots;
 mod strips;
+mod unround;
 mod walls;
 
 use std::fmt;

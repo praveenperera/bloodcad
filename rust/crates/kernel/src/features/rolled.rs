@@ -21,7 +21,7 @@ const SIDES: usize = 20;
 
 /// How far the points of a round may lie beside it, in mm and as a share of its radius. A cut
 /// through a round has corners on its flat facets
-const OFF: f64 = 0.02;
+pub(super) const OFF: f64 = 0.02;
 
 /// How far the radius may be off, as a share of it
 const RADIUS_OFF: f64 = 0.03;
@@ -47,23 +47,23 @@ pub(super) struct RolledRound {
 
 /// A ball between two surfaces that rolls along both, and so makes a round between them
 #[derive(Clone, Copy, Debug)]
-struct RollingBall {
-    one: Surface,
-    two: Surface,
+pub(super) struct RollingBall {
+    pub(super) one: Surface,
+    pub(super) two: Surface,
     /// Whether it rolls on the outside of the material, as for the round in a corner. That of an
     /// outer edge rolls inside
-    outside: bool,
+    pub(super) outside: bool,
 }
 
 /// Where the ball lies when a point is on it
 #[derive(Clone, Copy, Debug)]
-struct BallPlace {
-    middle: V3,
+pub(super) struct BallPlace {
+    pub(super) middle: V3,
     radius: f64,
     /// The way to the place where it touches the first surface
     one: V3,
     /// The way to the place where it touches the second one
-    two: V3,
+    pub(super) two: V3,
 }
 
 impl BallPlace {
@@ -75,7 +75,7 @@ impl BallPlace {
 
 impl RollingBall {
     /// The ball of a known radius that lies nearest to a point, in the plane across its way
-    fn of_size(&self, p: V3, radius: f64) -> Option<BallPlace> {
+    pub(super) fn of_size(&self, p: V3, radius: f64) -> Option<BallPlace> {
         self.at(p, Some(radius))
     }
 
@@ -133,7 +133,7 @@ impl RollingBall {
     }
 
     /// How far a point lies from the round, in mm, if the ball touches both surfaces beside it
-    fn gap(&self, p: V3, radius: f64) -> Option<f64> {
+    pub(super) fn gap(&self, p: V3, radius: f64) -> Option<f64> {
         let at = self.of_size(p, radius)?;
         let way = p - at.middle;
         // beyond the places where the ball touches, the surfaces themselves go on

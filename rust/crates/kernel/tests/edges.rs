@@ -1,4 +1,4 @@
-//! Rounds and chamfers of edges, against what the sizes of a part say
+//! Rounds and chamfers of edges, and faces that go away again, against what the sizes of a part say
 
 mod edges {
     mod basics;
@@ -6,8 +6,10 @@ mod edges {
     mod corners;
     mod crossings;
     mod faces;
+    mod openings;
     mod refusals;
     mod room;
+    mod sharp;
     mod sizes;
     mod slants;
     mod support;
