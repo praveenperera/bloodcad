@@ -42,6 +42,7 @@ fn one_mesh(s: Surface, body: Facets, c: Case, wall: f64, grain: Grain, bench: B
     run.must_stay_apart(s, match c.question { .Carries => 1.0, .Opens { by } => by / run.found.way })?
     let found = run.found
     found.means = run.field.means(run.mesh, c, wall)
+    found.fits = run.field.fits(run.mesh, c, wall)
     say("  ${short(grain.coarse)} and ${short(grain.fine)} mm: ${found.points} points, way ${short(found.way)}, along ${std.text.join(["${short(peak.strain.along)}" for peak in found.peaks], " ")}, across ${std.text.join(["${short(peak.strain.across)}" for peak in found.peaks], " ")}")
     found
 }

@@ -119,14 +119,22 @@ fn Surface.face_around(s: Surface, start: u64) -> Vec<u64> {
     out
 }
 
-/// reads what such a program prints: a mark before the question, then `uses A to B% of what ... takes, most along|between the layers at X, Y, Z. The load moves
-/// it C to D mm`. The shares become strains again, by the limit in their direction
+/// The higher share counts single bars this much weaker than their average. The reference has no such bars, so this is taken out again
+const WEAK_BAR: f64 = 1.5
+
+/// Reads what such a program prints: a mark before the question, then `uses A to B% of what ... takes, most along|between the layers at X, Y, Z. The load moves
+/// it C to D mm`. The shares become strains again, by the limit in their direction, and
+/// the verdict is the one for a plastic without weak bars
 pub fn answer_of_facts(said: str, limits: Limits) -> Answer fails { Trouble } {
     let words = words_of(said.replace("\n", " ").replace("%", " % "))
-    let numbers = Numbers { measure: .Mean }
+    let numbers = Numbers { measure: .Fitted }
+    let share: Option<(f64, f64)> = .None
     for i in 0..words.len() {
         if words[i] == "uses" {
-            let (from, to) = span(words, i + 1)?
+            let (from, high) = span(words, i + 1)?
+            let to = high / WEAK_BAR
+            if to < from { fail .Unreadable("the range has no room for weak bars: $said") }
+            share = .Some((from, to))
             let is_between = said.contains("most between the layers")
             if !is_between && !said.contains("most along the layers") { fail .Unreadable("the answer does not say where the largest strain runs: $said") }
             let limit = if is_between { limits.across } else { limits.along }
@@ -135,15 +143,17 @@ pub fn answer_of_facts(said: str, limits: Limits) -> Answer fails { Trouble } {
         }
         if words[i] == "moves" && i + 1 < words.len() && words[i + 1] == "it" { let (from, to) = span(words, i + 2)?; numbers.way = .Some(Range { value: (from + to) / 2.0, from, to }) }
     }
-    let has_strain = numbers.along.is_some() || numbers.across.is_some()
     // other lines have marks of their own, as for a clean file, so only the one that repeats the question counts
     for line in said.split("\n") {
         let own = words_of(line)
         if !own.contains("carries") && !own.contains("opens") { continue }
         match own[0] {
-            "ok" => { if !has_strain { fail .Unreadable("an answer without a number: $said") }; return .Holds { numbers } }
-            "FAIL" => { if !has_strain { fail .Unreadable("an answer without a number: $said") }; return .Fails { numbers } }
-            "NOT" => { if own[1] == "CLEAR" { return .Unclear { numbers } }; if own[1] == "SUPPORTED" { return .Unsupported { why: said.trim() } } }
+            "NOT" if own[1] == "SUPPORTED" => return .Unsupported { why: said.trim() }
+            "ok" | "FAIL" | "NOT" => {
+                // the mark itself follows from the range with the weak bars in it
+                let .Some((from, to)) = share else { fail .Unreadable("an answer without a number: $said") }
+                return if to <= 100.0 { .Holds { numbers } } else if from > 100.0 { .Fails { numbers } } else { .Unclear { numbers } }
+            }
             _ => {}
         }
     }

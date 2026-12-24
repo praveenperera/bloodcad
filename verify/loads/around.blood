@@ -8,8 +8,6 @@ const MOST_CUBES: f64 = 3_000_000.0
 /// The largest mean stress over the stiffness around any place, within some distance of it
 @derive(Copy, Eq, std.Show) pub struct Mean {
     reach: f64, felt: Felt
-    /// The largest `Tensor.whole` and `Felt.between` of a mean, over the stiffness
-    whole: f64, between: f64
 }
 
 /// The stress in small cubes, for a mean around many places
@@ -25,39 +23,28 @@ struct Cubes {
 pub fn Field.means(s: Field, m: Mesh, c: Case, thinnest: f64) -> Vec<Mean> {
     let out: Vec<Mean> = []
     if c.inside is .Core { .. } { return out }
-    let cubes = s.cubes(m, c, thinnest)
+    let cubes = s.cubes(m, c, std.f64.min(0.2, thinnest / 8.0))
     let side = c.up.square_to()
     for far in AROUND {
         let reach = std.f64.min(far, thinnest / 2.0)
         // a ball of fewer cubes would be too rough
         if reach < 2.9 * cubes.size || out.any({ one => one.reach == reach }) { continue }
-        let (most, whole, between) = (Felt {}, 0.0f64, 0.0f64)
-        // points of the mesh are far apart inside of the part, so places in between count too
-        let places = [m.points[a] for a in 0..m.points.len() if s.is_corner[a]]
+        let most = Felt {}
         let step = std.f64.max((reach / 4.0 / cubes.size).floor(), 1.0).to_u64()
-        let few = [(wide + step - 1) / step for wide in cubes.wide]
-        for k in 0..few[2] { for j in 0..few[1] { for i in 0..few[0] {
-            if cubes.is_in[(k * step * cubes.wide[1] + j * step) * cubes.wide[0] + i * step] { places.push(cubes.middle(i * step, j * step, k * step)) }
-        } } }
-        for at in places { if cubes.around(at, reach) is .Some(stress) {
-            let felt = stress.felt(c.up, side)
-            most = most.most(felt.over(c.stuff))
-            whole = std.f64.max(whole, stress.whole() / c.stuff.stiffness)
-            between = std.f64.max(between, felt.between() / c.stuff.stiffness)
-        } }
-        out.push(Mean { reach, felt: most, whole, between })
+        for at in s.places(m, cubes, step) { if cubes.around(at, reach) is .Some(stress) { most = most.most(stress.felt(c.up, side).over(c.stuff)) } }
+        out.push(Mean { reach, felt: most })
     }
     out
 }
 
-fn Field.cubes(s: Field, m: Mesh, c: Case, thinnest: f64) -> Cubes {
+fn Field.cubes(s: Field, m: Mesh, c: Case, wanted: f64) -> Cubes {
     let (low, high) = (m.points[0], m.points[0])
     for a in m.points {
         low = p(std.f64.min(low.x, a.x), std.f64.min(low.y, a.y), std.f64.min(low.z, a.z))
         high = p(std.f64.max(high.x, a.x), std.f64.max(high.y, a.y), std.f64.max(high.z, a.z))
     }
     let room = high.minus(low)
-    let size = std.f64.max(std.f64.min(0.2, thinnest / 8.0), std.f64.cbrt(room.x * room.y * room.z / MOST_CUBES))
+    let size = std.f64.max(wanted, std.f64.cbrt(room.x * room.y * room.z / MOST_CUBES))
     let wide = [(room.x / size).to_u64() + 1, (room.y / size).to_u64() + 1, (room.z / size).to_u64() + 1]
     let count = wide[0] * wide[1] * wide[2]
     let out = Cubes { size, from: low, wide, stress: Vec.filled(count, Tensor {}), is_in: Vec.filled(count, false), before: [], count: [] }
@@ -117,4 +104,78 @@ fn Cubes.around(c: Cubes, at: P, reach: f64) -> Option<Tensor> {
         count += (c.count[row + x.1] - c.count[row + x.0]).to_f64()
     } }
     if count > 0.0 { .Some(Tensor {}.plus(sum, 1.0 / count)) } else { .None }
+}
+
+/// How far the plane reaches that is laid through the stress around a place, in mm, and how many times the thickness of a thin wall
+const FIT: f64 = 2.0
+const FIT_OF_WALL: f64 = 1.15
+
+/// The largest stress that such planes have at their own places, over the stiffness, by `Tensor.whole` and by `Felt.between`
+///
+/// Unlike a mean, a plane keeps the stress at the side of a bent wall. `is_near` counts near places more, down to nothing at the end of its reach
+@derive(Copy, Eq, std.Show) pub struct Fitted { is_near: bool, reach: f64, whole: f64, between: f64 }
+
+/// Both ways to count, since the difference between them is what nobody can blame a solver for. Empty where `Field.means` is
+pub fn Field.fits(s: Field, m: Mesh, c: Case, thinnest: f64) -> Vec<Fitted> {
+    if c.inside is .Core { .. } { return [] }
+    let reach = std.f64.min(FIT, FIT_OF_WALL * thinnest)
+    let cubes = s.cubes(m, c, reach / 6.0)
+    if reach < 3.9 * cubes.size { return [] }
+    let out: Vec<Fitted> = [Fitted { is_near: false, reach, whole: 0.0, between: 0.0 }, Fitted { is_near: true, reach, whole: 0.0, between: 0.0 }]
+    let side = c.up.square_to()
+    for at in s.places(m, cubes, 2) {
+        let ball = cubes.ball(at, reach)
+        for k in 0..2u64 {
+            let .Some(stress) = cubes.plane(ball, if out[k].is_near { reach } else { std.f64.INFINITY }) else { continue }
+            out[k].whole = std.f64.max(out[k].whole, stress.whole() / c.stuff.stiffness)
+            out[k].between = std.f64.max(out[k].between, stress.felt(c.up, side).between() / c.stuff.stiffness)
+        }
+    }
+    out
+}
+
+/// The corners of the mesh, and the middle of each cube of the part that lies some steps after the last one, since corners are far apart inside
+fn Field.places(s: Field, m: Mesh, cubes: Cubes, step: u64) -> Vec<P> {
+    let places = [m.points[a] for a in 0..m.points.len() if s.is_corner[a]]
+    let few = [(wide + step - 1) / step for wide in cubes.wide]
+    for k in 0..few[2] { for j in 0..few[1] { for i in 0..few[0] {
+        if cubes.is_in[(k * step * cubes.wide[1] + j * step) * cubes.wide[0] + i * step] { places.push(cubes.middle(i * step, j * step, k * step)) }
+    } } }
+    places
+}
+
+/// The cubes of the part within a distance of a place, with the way to each from there
+fn Cubes.ball(c: Cubes, at: P, reach: f64) -> Vec<(u64, P)> {
+    let to = at.minus(c.from)
+    let (x, y, z) = (c.span(0, to.x - reach, to.x + reach), c.span(1, to.y - reach, to.y + reach), c.span(2, to.z - reach, to.z + reach))
+    let out: Vec<(u64, P)> = []
+    for k in z.0..z.1 { for j in y.0..y.1 { for i in x.0..x.1 {
+        let own = (k * c.wide[1] + j) * c.wide[0] + i
+        if !c.is_in[own] { continue }
+        let d = c.middle(i, j, k).minus(at)
+        if d.dot(d) <= reach * reach { out.push((own, d)) }
+    } } }
+    out
+}
+
+/// What the plane of least squares through the stress in some cubes has at the place itself. `fade` is where a cube no longer counts
+fn Cubes.plane(c: Cubes, ball: [(u64, P)], fade: f64) -> Option<Tensor> {
+    let (sum, middle) = (0.0f64, p(0.0, 0.0, 0.0))
+    for (_, d) in ball { let w = 1.0 - d.dot(d) / (fade * fade); sum += w; middle = middle.plus(d.times(w)) }
+    if !(sum > 0.0) { return .None }
+    let middle = middle.times(1.0 / sum)
+    // how the cubes spread around their own middle
+    let spread = Tensor {}
+    for (_, d) in ball {
+        let (w, e) = (1.0 - d.dot(d) / (fade * fade), d.minus(middle))
+        spread = spread.plus(Tensor { xx: e.x * e.x, yy: e.y * e.y, zz: e.z * e.z, xy: e.x * e.y, yz: e.y * e.z, zx: e.z * e.x }, w / sum)
+    }
+    let (a, b, d) = (p(spread.xx, spread.xy, spread.zx), p(spread.xy, spread.yy, spread.yz), p(spread.zx, spread.yz, spread.zz))
+    let size = a.dot(b.cross(d))
+    let even = spread.trace() / 3.0
+    // cubes that all lie in one plane or line say nothing about the way out of it
+    let slope = if size > 1e-4 * even * even * even { p(b.cross(d).dot(middle), d.cross(a).dot(middle), a.cross(b).dot(middle)).times(1.0 / size) } else { p(0.0, 0.0, 0.0) }
+    let out = Tensor {}
+    for (own, d) in ball { out = out.plus(c.stress[own], (1.0 - d.dot(d) / (fade * fade)) / sum * (1.0 - slope.dot(d.minus(middle)))) }
+    .Some(out)
 }

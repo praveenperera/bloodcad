@@ -35,15 +35,15 @@ pub fn Expected.apart_from_edges(e: Expected, is_stress: bool) -> (Band, Band) {
     (band(near.along, far.along), band(near.across, far.across))
 }
 pub fn Expected.along(e: Expected, m: Measure) -> Option<Band> {
-    if m is .Mean { return e.evened_band({ one => one.whole }) }
+    if m is .Fitted { return e.fitted_band({ one => one.whole }) }
     .Some(e.apart_from_edges(m is .Stress).0)
 }
 pub fn Expected.across(e: Expected, m: Measure) -> Option<Band> {
-    if m is .Mean { return e.evened_band({ one => one.between }) }
+    if m is .Fitted { return e.fitted_band({ one => one.between }) }
     .Some(e.apart_from_edges(m is .Stress).1)
 }
-/// Between a mean over the smallest distance and one over the largest
-fn Expected.evened_band(e: Expected, pick: (Evened) -> Sure) -> Option<Band> { if e.evened.is_empty() { .None } else { .Some(band(pick(e.evened[0]), pick(e.evened[e.evened.len() - 1]))) } }
+/// Between the two ways to count
+fn Expected.fitted_band(e: Expected, pick: (SureFit) -> Sure) -> Option<Band> { if e.fits.is_empty() { .None } else { .Some(band(pick(e.fits[0]), pick(e.fits[e.fits.len() - 1]))) } }
 
 /// The verdict that follows. Only what strain and stress both say, at both distances, is a must
 pub fn Expected.truth(e: Expected, c: Case) -> Truth {

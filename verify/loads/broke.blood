@@ -137,6 +137,8 @@ pub fn Broke.means_for_each_newton(b: Broke, c: Case, e: Expected) -> Vec<Band> 
     let k = b.size_of_one(c)
     [Band { low: one.along.low() * k, high: one.along.high() * k } for one in e.means]
 }
+/// The same by the planes through the stress around each place, whichever way they count. Push counts as pull does
+pub fn Broke.fit_for_each_newton(b: Broke, c: Case, e: Expected) -> Option<Band> { if e.along(.Fitted) is .Some(own) { .Some(own.times(b.size_of_one(c))) } else { .None } }
 /// How many MPa a strain of 1 stands for when all loads of the case add up to 1 N
 fn Broke.size_of_one(b: Broke, c: Case) -> f64 {
     // the loads of one case all grow together, and the stress with them

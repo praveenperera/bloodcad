@@ -9,8 +9,8 @@ namespace loads
     Strain
     /// The stress over the stiffness
     Stress
-    /// The stress over the stiffness as a mean over about 2 mm around each place.
-    Mean
+    /// The stress over the stiffness at each place of a plane through the stress within 2 mm.
+    Fitted
 }
 
 /// The numbers of a solver. Strains are shares of a length, as 0.01 for 1 %
@@ -30,7 +30,7 @@ namespace loads
 pub fn Answer.numbers(a: Answer) -> Option<Numbers> { match a { .Holds { numbers } | .Fails { numbers } | .Unclear { numbers } => .Some(numbers), .Unsupported { .. } | .Broken { .. } => .None } }
 pub fn Answer.word(a: Answer) -> str { match a { .Holds { .. } => "holds", .Fails { .. } => "fails", .Unclear { .. } => "unclear", .Unsupported { .. } => "unsupported", .Broken { .. } => "broken" } }
 
-/// Reads an answer: one line with `holds`, `fails`, `unclear`, `unsupported` or `broken`, one with `measure strain`, `measure stress` or `measure mean`, and
+/// Reads an answer: one line with `holds`, `fails`, `unclear`, `unsupported` or `broken`, one with `measure strain`, `measure stress` or `measure fitted`, and
 /// lines such as `along 0.0051 from 0.0047 to 0.0056`
 pub fn Answer.parse(text: str) -> Answer fails { Trouble } {
     let (verdict, why, measure): (str, str, Option<Measure>) = ("", "", .None)
@@ -48,7 +48,7 @@ pub fn Answer.parse(text: str) -> Answer fails { Trouble } {
                 why = std.text.join(rest.words[1..rest.words.len()].to_vec(), " ")
                 rest.at = rest.words.len()
             }
-            "measure" => measure = .Some(match rest.word()? { "strain" => Measure.Strain, "stress" => .Stress, "mean" => .Mean, _ => { rest.at -= 1; fail rest.wrong("strain, stress or mean") } })
+            "measure" => measure = .Some(match rest.word()? { "strain" => Measure.Strain, "stress" => .Stress, "fitted" => .Fitted, _ => { rest.at -= 1; fail rest.wrong("strain, stress or fitted") } })
             "way" => numbers.way = .Some(rest.range()?)
             "along" => numbers.along = .Some(rest.range()?)
             "across" => numbers.across = .Some(rest.range()?)
@@ -56,7 +56,7 @@ pub fn Answer.parse(text: str) -> Answer fails { Trouble } {
         }
         if rest.at < rest.words.len() { fail rest.wrong("the end of the line") }
     }
-    if measure is .Some(own) { numbers.measure = own } else if verdict == "holds" || verdict == "fails" { fail .Unreadable("an answer has to say whether it measures strain, stress or a mean") }
+    if measure is .Some(own) { numbers.measure = own } else if verdict == "holds" || verdict == "fails" { fail .Unreadable("an answer has to say whether it measures strain, stress or a fitted one") }
     match verdict {
         "holds" => .Holds { numbers }
         "fails" => .Fails { numbers }
@@ -79,7 +79,7 @@ fn Words.range(mut w: Words) -> Range fails { Trouble } {
 pub fn Answer.text(a: Answer) -> str {
     let out = match a { .Unsupported { why } | .Broken { why } => "${a.word()} ${why.replace("\n", " ").replace("#", "")}\n", .Holds { .. } | .Fails { .. } | .Unclear { .. } => "${a.word()}\n" }
     let .Some(n) = a.numbers() else { return out }
-    out.push("measure ${match n.measure { .Strain => "strain", .Stress => "stress", .Mean => "mean" }}\n")
+    out.push("measure ${match n.measure { .Strain => "strain", .Stress => "stress", .Fitted => "fitted" }}\n")
     for (name, range) in [("way", n.way), ("along", n.along), ("across", n.across)] { if range is .Some(r) { out.push("$name ${short(r.value)} from ${short(r.from)} to ${short(r.to)}\n") } }
     out
 }

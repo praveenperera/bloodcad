@@ -184,17 +184,18 @@ fn published() -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { Trouble, std.sy
     let source = ""
     let (peaks, evenly): (Vec<(Broke, Band)>, Vec<(Broke, Band)>) = ([], [])
     let around: Vec<Vec<(Broke, Band)>> = [[] for _ in AROUND]
+    let fitted: Vec<(Broke, Band)> = []
     for one in Broke.parse(text_of("published/broke.txt")?)? {
         if one.source != source { source = one.source.clone(); tell(source)? }
         let even = one.evenly()
-        let (each, across, means): (Band, Band, Vec<Band>) = match one.case {
+        let (each, across, means, fit): (Band, Band, Vec<Band>, Option<Band>) = match one.case {
             .Some(case) => {
                 let own = stored("published", case)?
                 let (along, across) = one.for_each_newton(own.case, own.expected)
-                (along, across, one.means_for_each_newton(own.case, own.expected))
+                (along, across, one.means_for_each_newton(own.case, own.expected), one.fit_for_each_newton(own.case, own.expected))
             }
             // a plain bar needs no reference
-            .None => (even ?? Band { low: 0.0, high: 0.0 }, Band { low: 0.0, high: 0.0 }, [])
+            .None => (even ?? Band { low: 0.0, high: 0.0 }, Band { low: 0.0, high: 0.0 }, [], .None)
         }
         let (load, count) = (one.mean(), match one.loads { .Each { all } => all.len(), .Mean { count, .. } => count })
         let from = match one.origin { .Printed => "", .Plotted => ", read off a plot", .WorkedOut => ", worked out from a stress" }
@@ -206,6 +207,7 @@ fn published() -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { Trouble, std.sy
             around[k].push((one.clone(), own))
             said.push(". Mean within ${short(AROUND[k])} mm ${own.times(load).words()} MPa")
         } }
+        if fit is .Some(own) { fitted.push((one.clone(), own)); said.push(". By a plane through 2 mm ${own.times(load).words()} MPa") }
         if one.judged_by() is .Some(limit) { said.push(". The rule allows ${digits(limit.low() / SAFETY, 3)} MPa") }
         if one.real is .None { said.push(". The sizes of the single bars are not said") }
         let own = rate([(one.clone(), each)])
@@ -218,6 +220,7 @@ fn published() -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { Trouble, std.sy
         for (way, words) in [(false, "lines that cross, or nobody says it"), (true, "all lines one way, judged by the limit across the layers")] {
             tell("$title, $words")?
             tell("  pulled, by the largest stress: ${rate(kept(peaks, role, way, .Some(false))).words()}\n  pulled, by the mean stress over what is left: ${rate(kept(evenly, role, way, .None)).words()}\n  bent, by the largest stress: ${rate(kept(peaks, role, way, .Some(true))).words()}")?
+            tell("  with a notch, hole or bend, by planes through the stress within ${short(FIT)} mm: ${rate(kept(fitted, role, way, .None)).words()}")?
             for k in 0..AROUND.len() { tell("  with a notch, hole or bend, by the largest mean stress within ${short(AROUND[k])} mm: ${rate(kept(around[k], role, way, .None)).words()}")? }
         }
     }

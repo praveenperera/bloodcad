@@ -28,6 +28,8 @@ pub struct Found {
     core: Vec<Peak>
     /// The largest mean stress around a place
     means: Vec<Mean>
+    /// The largest stress of planes laid through the stress around each place
+    fits: Vec<Fitted>
 }
 
 /// The way of each point, and the strain at each corner as the mean of the pieces that meet there
@@ -78,7 +80,7 @@ pub fn Field.found(s: Field, m: Mesh, c: Case, skin: Skin, sharp: [Sharp]) -> Fo
             if skin.points[a] { peaks[k] = new } else { core[k] = new }
         }
     }
-    Found { points: m.points.len(), way: s.way_of(m, c), farthest, peaks, core, means: [] }
+    Found { points: m.points.len(), way: s.way_of(m, c), farthest, peaks, core, means: [], fits: [] }
 }
 
 fn Felt.over(a: Felt, m: Stuff) -> Felt {
