@@ -19,6 +19,8 @@ pub enum Command {
     Check(CheckArgs),
     /// The same, and write files for a slicer if all of it holds
     Export(ExportArgs),
+    /// Do everything before a print: all checks, the ends of the ranges, and OrcaSlicer without a network. Only then write the files
+    Ready(ReadyArgs),
     /// Say what a model takes: each size with its default, its range and what it is for
     List(ListArgs),
     /// Format models in place
@@ -66,6 +68,7 @@ impl Command {
         match self {
             Self::Check(own) => vec![own.model.file.clone()],
             Self::Export(own) => vec![own.model.file.clone()],
+            Self::Ready(own) => vec![own.model.file.clone()],
             Self::List(own) => vec![own.file.clone()],
             Self::Fmt { files, .. } => files.clone(),
             Self::Listing { file, .. } => vec![file.clone()],
@@ -78,6 +81,7 @@ impl Command {
         match self {
             Self::Check(own) => own.model.json,
             Self::Export(own) => own.model.json,
+            Self::Ready(own) => own.model.json,
             Self::List(own) => own.json,
             Self::Measure(own) => own.json,
             Self::Guide(own) => own.json,
@@ -198,6 +202,27 @@ pub struct ExportArgs {
     /// replaces a file that is there
     #[arg(long, value_name = "FILE", value_parser = step_file)]
     pub step: Option<PathBuf>,
+}
+
+#[derive(ClapArgs)]
+pub struct ReadyArgs {
+    #[command(flatten)]
+    pub model: ModelArgs,
+    /// Lay the parts out as for the first export, and remove the files of parts that are gone
+    #[arg(long)]
+    pub anew: bool,
+    /// The walls that OrcaSlicer prints for the grams and the time, from 1 to 50
+    #[arg(long, value_name = "N", default_value_t = 2, value_parser = value_parser!(u8).range(1..=50), conflicts_with = "no_slicer")]
+    pub walls: u8,
+    /// Do without OrcaSlicer, which runs in Docker. The answer is then never that the part is ready
+    #[arg(long)]
+    pub no_slicer: bool,
+    /// Do not try the sizes at the ends of their ranges
+    #[arg(long)]
+    pub no_ends: bool,
+    /// The most builds of sizes that stand at an end together. Without it, 40
+    #[arg(long, value_name = "N", conflicts_with = "no_ends")]
+    pub builds: Option<usize>,
 }
 
 /// A file for a STEP export. Any other ending may be a slip, and the file of that name would be lost

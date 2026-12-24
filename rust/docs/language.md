@@ -10,7 +10,7 @@ bloodcad calls Solid                                                # what makes
 bloodcad explain open_path                                          # what a code in an error means, with an example
 ```
 
-[The command](command.md) has all of them, with sizes from a file and the ends of the ranges.
+[The command](command.md) has all of them, with sizes from a file, the ends of the ranges and what to do before a print.
 
 The models [starter](../models/starter.bcad), [nameplate](../models/nameplate.bcad), [channel](../models/channel.bcad) and
 [bassinet](../models/bassinet.bcad) show most of it. The last one has curved skins and parts with a spot.

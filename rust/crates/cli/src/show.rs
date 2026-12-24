@@ -80,6 +80,7 @@ pub fn file_hint(fault: &Fault, usual: &str) -> String {
 pub enum Command {
     Check,
     Export,
+    Ready,
 }
 
 /// A model with everything that came of it
@@ -135,7 +136,10 @@ impl Shown<'_> {
         };
         // a design that holds is not to blame while its files wait for another one
         let is_held = |own: &&Done<'_>| {
-            !matches!(self.command, Command::Check) && own.build.is_good() && own.written.is_none()
+            !matches!(self.command, Command::Check)
+                && own.build.is_good()
+                && own.written.is_none()
+                && own.ready.as_ref().is_none_or(|_| own.passes())
         };
         let bad: Vec<String> = all
             .iter()
@@ -155,6 +159,7 @@ impl Shown<'_> {
             let what = match self.command {
                 Command::Check => "hold",
                 Command::Export => "are written",
+                Command::Ready => "are ready",
             };
             writeln!(
                 out,
@@ -174,6 +179,9 @@ impl Shown<'_> {
             ),
             EndsTried::Tried(ends) => ends.text(out),
         }
+        if let Some(ready) = &done.ready {
+            ready.text(out);
+        }
         if let Some(written) = &done.written {
             match &written.result {
                 Ok(files) => files_text(out, written, files),
@@ -184,7 +192,7 @@ impl Shown<'_> {
             // only an export would have written something
             let start = match self.command {
                 Command::Check => "",
-                Command::Export => "nothing was written. ",
+                Command::Export | Command::Ready => "nothing was written. ",
             };
             // what stops an export can also be why nobody can tell, and once is enough
             let is_told = match (done.written.as_ref().map(|own| &own.result), there) {
@@ -239,7 +247,10 @@ impl Shown<'_> {
             let _ = write!(times, ", written in {}", ms(written.time));
         }
         let what = match &build.judged {
-            _ if done.is_good => "ok".to_string(),
+            _ if done.is_good => match (done.pass(), &done.ready) {
+                (Some(pass), Some(ready)) => pass.text(&done.run.out.join(&ready.project)),
+                _ => "ok".to_string(),
+            },
             Judged::ModelRefuses(_) => "refused by the model itself".to_string(),
             Judged::NoDesign => refused(problems),
             Judged::Refused(refused) => {
@@ -257,11 +268,16 @@ impl Shown<'_> {
                 (EndsTried::Tried(ends), _) if !ends.is_good() => {
                     format!("refused: {}", ends.failures())
                 }
+                _ if done.ready.is_some() && done.pass().is_none() => "see each FAIL above".into(),
                 (_, Some(why)) => format!("held back: {why}"),
                 _ => "failed: the files are not written".to_string(),
             },
         };
-        format!("{what}, {times}")
+        let start = match self.command {
+            Command::Ready if !done.is_good => "NOT READY: ",
+            _ => "",
+        };
+        format!("{start}{what}, {times}")
     }
 
     fn build_text(&self, out: &mut String, build: &Build) {
@@ -369,6 +385,10 @@ impl Shown<'_> {
         let there = done.there.as_ref();
         let there = there.map(|there| there_json(&done.run.out, there));
         fields.push(("files_there", there.unwrap_or(Json::Null)));
+        let ready = done.ready.as_ref();
+        // checks that pass are no good without the files that they are about
+        let ready = ready.map(|own| own.json(done.pass().filter(|_| done.is_good)));
+        fields.push(("ready", ready.unwrap_or(Json::Null)));
         fields
     }
 }

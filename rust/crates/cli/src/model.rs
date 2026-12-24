@@ -1,9 +1,11 @@
 //! From a model to a design that is checked, and to its files
 
+use std::collections::BTreeMap;
 use std::io::{self, ErrorKind};
 use std::mem;
 use std::path::{Path, PathBuf};
 use std::slice;
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use bloodcad::{
@@ -21,6 +23,7 @@ use crate::crash::will_write;
 use crate::ends::{self, EndBuild, Ends, MOST_BUILDS, Moved, try_ends};
 use crate::file::{put, read};
 use crate::printer::Chosen;
+use crate::ready::{Checked as ReadyChecked, Pass};
 use crate::show::{Command, Shown, build_json, failure, trouble_text};
 use crate::values::{Sizes, Values};
 use crate::{Answer, End};
@@ -337,6 +340,8 @@ pub struct Session {
     /// Those of a file
     values: Option<Values>,
     runs: Runs,
+    /// The files that the model has read, with what was in them. It is nothing for one that could not be read
+    seen: Mutex<BTreeMap<PathBuf, Option<Vec<u8>>>>,
 }
 
 /// The builds that a caller asks for
@@ -389,7 +394,46 @@ impl Session {
             given: args.sizes.clone(),
             values,
             runs,
+            seen: Mutex::default(),
         })
+    }
+
+    /// The builds that the caller asks for
+    pub fn runs(&self) -> &[Run] {
+        self.runs.all()
+    }
+
+    /// The text of the model
+    pub fn text(&self) -> &str {
+        self.source.text()
+    }
+
+    /// The files that are not as they were when this began: the model, its printer, its sizes and all that it has read
+    pub fn changed(&self, args: &ModelArgs) -> Vec<String> {
+        let mut out = Vec::new();
+        // a file that is gone or broken by now is another one too
+        match Self::open(args) {
+            Err(_) => out.push(format!("{} or a file beside it", self.source.name())),
+            Ok(now) => {
+                if now.text() != self.text() {
+                    out.push(self.source.name().into());
+                }
+                if now.printer.printer != self.printer.printer {
+                    out.push("the profile of the printer".into());
+                }
+                if now.values != self.values
+                    && let Some(values) = &self.values
+                {
+                    out.push(values.path.display().to_string());
+                }
+            }
+        }
+        let seen = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
+        let files = seen
+            .iter()
+            .filter(|(path, bytes)| read(path).ok() != **bytes);
+        out.extend(files.map(|(path, _)| path.display().to_string()));
+        out
     }
 
     fn sizes_of(args: &ModelArgs, values: Option<&Values>, out: PathBuf) -> Result<Runs, Answer> {
@@ -449,7 +493,12 @@ impl Session {
             FileName::OfModel(path) => self.folder.join(path),
             FileName::OfCaller(path) => path.into(),
         };
-        read(&path)
+        let bytes = read(&path);
+        let mut seen = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
+        // the first look counts, so a change between two builds is seen too
+        seen.entry(path)
+            .or_insert_with(|| bytes.as_ref().ok().cloned());
+        bytes
     }
 
     /// What is wrong with a size of the file, also in a variant that nobody asked for and where the command line has the same size.
@@ -644,7 +693,21 @@ pub struct Done<'a> {
     pub written: Option<Written>,
     /// What an earlier export left in its folder. Nothing after a new export
     pub there: Option<FilesThere>,
+    /// What `ready` found out about the files
+    pub ready: Option<ReadyChecked>,
     pub is_good: bool,
+}
+
+impl Done<'_> {
+    /// Whether nothing is wrong but that the files were not written
+    pub fn passes(&self) -> bool {
+        self.build.is_good() && self.ends.is_good() && self.pass().is_some()
+    }
+
+    /// What the checks of `ready` allow
+    pub fn pass(&self) -> Option<Pass> {
+        self.ready.as_ref()?.pass()
+    }
 }
 
 /// What a command has to show
@@ -681,6 +744,7 @@ impl Session {
                     build,
                     ends: EndsTried::NotAsked,
                     written: None,
+                    ready: None,
                     is_good: false,
                 }))
             }
@@ -722,6 +786,7 @@ impl Session {
             build,
             ends,
             written: None,
+            ready: None,
         }
     }
 }
@@ -788,6 +853,7 @@ fn export_all(args: &ExportArgs) -> Result<Answer, Answer> {
             build,
             ends: EndsTried::NotAsked,
             written,
+            ready: None,
             is_good,
         }
     };
