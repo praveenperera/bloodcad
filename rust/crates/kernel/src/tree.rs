@@ -36,7 +36,7 @@ const LEAF: usize = 4;
 
 /// A search for a few boxes gives up after so many nodes for each box that it may find. With 4,
 /// many rows of a thread with thin facets gave up for nothing
-const STEPS_PER_BOX: usize = 16;
+pub(crate) const STEPS_PER_BOX: usize = 16;
 
 /// Where the row between `first` and `end` goes on to the next cell of the largest size that it
 /// spans

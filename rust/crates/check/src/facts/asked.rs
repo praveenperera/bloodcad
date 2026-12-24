@@ -131,6 +131,15 @@ impl Limit {
         }
     }
 
+    /// Whether it is too small, so that no smaller number would do either
+    pub(super) fn is_above(self, x: f64) -> bool {
+        match self {
+            Self::Near { value, within } => x < value - within - HAIR,
+            Self::Between { low, .. } | Self::Least(low) => x < low - HAIR,
+            Self::Most(_) => false,
+        }
+    }
+
     /// The largest number that can still decide something
     pub(super) fn top(self) -> f64 {
         match self {

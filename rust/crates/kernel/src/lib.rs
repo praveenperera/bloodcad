@@ -42,6 +42,7 @@ mod moments;
 mod nearest;
 mod paint;
 mod path;
+mod placement;
 mod plane;
 mod primitive;
 mod printing;
@@ -74,6 +75,7 @@ mod tree;
 pub mod trig;
 mod trimmed;
 mod vector;
+mod walls;
 mod winding;
 mod wire;
 
@@ -127,6 +129,7 @@ pub use path::{
     Arrival, Chain, ChainPen, Corner, CornerCut, EllipseOptions, Loop, Path, RectanglePosition,
     SmoothOptions, polyside_inner_radius, toward,
 };
+pub use placement::{Placement, PlacementError};
 pub use plane::{Axis, Direction, Plane, PlaneName};
 pub use primitive::{
     BoxPosition, RingOptions, RoundOptions, block, cone, cylinder, ellipsoid, sphere, torus,
@@ -161,4 +164,5 @@ pub use trimmed::{
     TrimmedBody, TrimmedEdge, TrimmedFace, TrimmedSurface,
 };
 pub use vector::{ORIGIN, V2, V3, v2, v3};
+pub use walls::{Span, Taper, Thinnest};
 pub use wire::{Hand, SpaceCurve, TurnOptions, Wire};

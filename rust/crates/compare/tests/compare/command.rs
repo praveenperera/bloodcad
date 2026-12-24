@@ -1,5 +1,6 @@
 //! The command line: its status, its text and its JSON
 
+use std::io::pipe;
 use std::path::Path;
 use std::process::{Command, Output};
 
@@ -32,6 +33,26 @@ fn run(a: &Path, b: &Path, more: &[&str]) -> Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_bloodcad-compare"));
     command.arg("exports").arg(a).arg(b).args(more);
     command.output().expect("it can be run")
+}
+
+#[test]
+fn a_reader_that_leaves_early_gets_the_status_of_the_answer() {
+    let one = folder(&[("a.stl", stl(&plate([5.0, 5.0], 8.0, 3.0)))]);
+    let two = folder(&[("a.stl", stl(&plate([5.05, 5.0], 8.0, 3.0)))]);
+    for (other, status) in [(&one, 0), (&two, 1)] {
+        // the other end is closed before the program begins
+        let (reader, writer) = pipe().expect("a pipe can be made");
+        drop(reader);
+        let out = Command::new(env!("CARGO_BIN_EXE_bloodcad-compare"))
+            .arg("exports")
+            .args([one.path(), other.path()])
+            .args(ALL)
+            .stdout(writer)
+            .output()
+            .expect("it can be run");
+        let said = String::from_utf8_lossy(&out.stderr);
+        assert_eq!((out.status.code(), &*said), (Some(status), ""));
+    }
 }
 
 #[test]
