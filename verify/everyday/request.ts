@@ -20,8 +20,10 @@ export type Thing = {
   fixed?: true;
   /** What comes out in place of the largest one: a cable squeezed flat, or a screw with the screwdriver on it */
   leaves?: Triangles;
-  /** The part may be too narrow for the largest one by so many mm on each side, as it springs open or the thing is soft */
+  /** The thing is soft, so the part may be too narrow for the largest one by so many mm on each side */
   squeeze?: number;
+  /** The thing is hard, but the part may be too narrow for it if it springs open. How far it can do that is worked out from its shape */
+  springs?: true;
   /** It is driven into this fixed thing, at least so many mm deep along its own -z */
   into?: { name: string; least: number };
   /** It never comes out, like a key ring that is wound through */
@@ -40,8 +42,8 @@ export type Rule = { id: string; why: string } & (
   | { kind: "held"; what: string; ways: Vec[]; along?: true; most: number }
   /** Everything together stays on these things, which do not move */
   | { kind: "mounted"; on: string[]; ways: Vec[]; most: number }
-  /** A piece comes off or swings open. It may have to snap over something by up to `snap` mm */
-  | { kind: "opens"; piece: string; snap?: number; degrees?: number }
+  /** A piece comes off or swings open. It may have to snap over something, if its shape gives way that far */
+  | { kind: "opens"; piece: string; degrees?: number }
   /** A piece does not come off by itself, whichever way the part is held. A tight fit counts */
   | { kind: "shut"; piece: string; most: number }
   /** A piece that is open still hangs on the rest */

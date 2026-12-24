@@ -7,7 +7,7 @@ const asks = (rule: Rule): string => {
   switch (rule.kind) {
     case "held": return `\`${rule.what}\` moves by at most ${rule.most} mm, whichever of ${rule.ways.length} ways its weight pulls`;
     case "mounted": return `the part with all that is in it moves by at most ${rule.most} mm on the ${rule.on.join(" and the ")}`;
-    case "opens": return `\`${rule.piece}\` ${rule.degrees ? `swings open by ${rule.degrees}° or more` : "comes off"}${rule.snap ? `, and snaps over at most ${rule.snap} mm` : ""}`;
+    case "opens": return `\`${rule.piece}\` ${rule.degrees ? `swings open by ${rule.degrees}° or more` : "comes off"}`;
     case "shut": return `\`${rule.piece}\` moves by at most ${rule.most} mm whichever way is down, or fits tightly`;
     case "joined": return `\`${rule.piece}\` stays on its hinge when it is open`;
     case "stands": return `it can be tilted by ${rule.degrees}°${rule.with.length ? ` with ${rule.with.join(" and ")} in it` : ""} before it falls over`;

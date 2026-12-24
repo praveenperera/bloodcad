@@ -46,7 +46,7 @@ These lines are not trusted. They only say where to look, and what counts is mea
   of them has to hold too while the others stand still. Pieces that only touch are not joined
 - **The way out.** The largest one goes along its way and then on for 300 mm, and must not touch anything. What lies below it in the file
   counts as gone only if it comes off itself, and a piece that stays has to get to its place on some straight way
-- **Lids and hinges.** A lid has to come off or swing open the same way, may snap over a small ridge, and has to stay shut by itself.
+- **Lids and hinges.** A lid has to come off or swing open the same way, may snap over a catch, and has to stay shut by itself.
   Friction counts if at least 10 mm² of it rub with 0.12 mm of room or less when it starts to open.
   A thread holds by itself if its slope, where lid and box rest on each other, is below a friction of 0.15. On a lid 60 mm wide that is
   up to about 28 mm in a turn
@@ -54,8 +54,13 @@ These lines are not trusted. They only say where to look, and what counts is mea
   count half
 - **Screws and cables.** A screw has to reach 20 mm into the wall, and a screwdriver has to reach its head. The smallest head has
   to hold the part as well as the largest. A cable or a pipe that is
-  pressed into a clip leaves through a narrower gap than it needs once it is in, because it or the clip gives way. A clamp may be a
-  little narrower than the desk it grips
+  pressed into a clip leaves through a narrower gap than it needs once it is in, because it or the clip gives way
+- **Springs.** A clamp may be narrower than its desk, and a lid may snap over a catch, if the shape allows it. The checker cuts the piece
+  into about 3000 small cubes, bends it until it fits, and looks at the largest strain. Plastic takes 1% for years and 2% for the moment
+  of a snap, and half of that across its layers. PLA stays bent or cracks a little above 2%. Two pieces share the bend by their
+  stiffness. Against the formulas for beams the strain is off by up to 30%, so only more than 1.3 times the limit fails. A push of more
+  than 250 N fails too, as nobody gets such a thing on or open. A catch has to get out of the way to the side, so a wall right across the
+  way is no catch
 - **Changes.** Some requests go on from an earlier one. Their answer lies in a folder beside the earlier answer and is measured against it
 - **Print.** Closed and clean meshes, one body for each piece, the size of the bed, nothing in the air, walls of 0.8 mm, gaps of 0.2 mm. OrcaSlicer has to slice
   each plate without a warning
@@ -72,11 +77,13 @@ air, walls too thin and others. Some requests have a second good answer with qui
 ## What it cannot see
 
 - Nothing was printed. How well a snap holds, how much it takes to press something in, and how smoothly a thread or a hinge turns is
-  not measured. Whatever overlaps by up to about 1 mm counts as something that snaps, be it a catch or the pin of a hinge
+  not measured. The push that a snap takes is only a lower limit, from friction alone, and the bend knows no fatigue. A cable is soft and
+  gives way itself, so the lips of its clip are not worked out. The pins of a hinge that is put together later may run into their holes by
+  up to 1 mm on the way in, whatever the shape around them
 - Whether a screw lid works itself loose when it is shaken for hours. A thread either holds or runs off
 - Whether something is watertight. Only the pipes are looked at, and there only holes of more than 4 mm count
 - Strength is a rough sum with solid cuts. It knows no notches, no tired plastic, no heat and no thin walls that buckle
-- A thing is loose or it is stuck. Nothing bends, so a cable is a straight stick
+- Apart from springs nothing bends, so a cable is a straight stick
 - The slicer does not warn of every ledge in the air. The checker looks for them itself, but only knows bridges and how far walls lean
 - The smallest and the largest thing are measured, and none in between
 - Whether it looks good, is easy to use and would please the person. That is what the judge is for
@@ -105,7 +112,7 @@ The answers for `test.ts` lie in its folder `answers` in the same way. A tool ca
 
 > I want a hook for my headphones at the front edge of my desk. The desk top is 25 mm thick, and I don't want to drill or glue anything, the hook should just push on. The headphones must not slide off when somebody bumps into the desk.
 
-- **goes on the desk**: `hook` comes off, and snaps over at most 1 mm. A clamp may be up to 1 mm narrower than the desk and spring open
+- **goes on the desk**: `hook` comes off. A clamp may be narrower than the desk if its jaws spring open, and a hand has to get it on
 - **stays on the desk**: the part with all that is in it moves by at most 4 mm on the desk. With the headphones on it, the hook leans by its play and then stays
 - **keeps the headphones**: `headphones` moves by at most 35 mm, whichever of 9 ways its weight pulls. A bump is like a tilt of 12°. A narrow band may slide along a wide hook until a rim stops it
 - **is strong enough**: every straight cut between `headphones` and what holds the part is strong enough for 10 N. Headphones weigh up to 0.5 kg, and somebody pulls at them
@@ -118,7 +125,7 @@ For the judge: Does the headband lie on a rounded or wide surface, so that it ge
 
 > The hook is great! Now I've got a new desk and its top is 38 mm thick. Can you change the hook so it fits that one? And my daughter wants to hang her headphones there too, so please make room for two pairs.
 
-- **goes on the desk**: `hook` comes off, and snaps over at most 1 mm. As before
+- **goes on the desk**: `hook` comes off. As before
 - **stays on the desk**: the part with all that is in it moves by at most 5 mm on the desk. As before, with twice the weight
 - **keeps the headphones**: `headphones` moves by at most 80 mm, whichever of 9 ways its weight pulls. A narrow band may slide along the hook until a rim or the other band stops it
 - **is strong enough**: every straight cut between `headphones` and what holds the part is strong enough for 20 N. Two pairs, and somebody pulls at them
@@ -181,7 +188,7 @@ For the judge: Do the cables go in from above without bending them sharply?
 > I carry spare batteries in my bag and they fly around everywhere. Can you make me a box for 8 AA batteries, with a lid that stays shut in the bag? I should be able to get the batteries out without tools.
 
 - **keeps every battery**: `battery` moves by at most 5 mm, whichever of 6 ways its weight pulls. With the lid on, a battery may rattle a little, whichever way the bag lies
-- **the lid comes off**: `lid` comes off, and snaps over at most 0.8 mm. A wall of plastic gives way by less than 1 mm
+- **the lid comes off**: `lid` comes off. A catch may give way, but it must not break, and a hand has to open it
 - **the lid stays shut**: `lid` moves by at most 2 mm whichever way is down, or fits tightly. A catch, a slide or a tight fit has to hold it
 
 For the judge: Can a finger get hold of a battery to take it out? Is it clear where to pull or push to open the lid?
@@ -193,7 +200,7 @@ For the judge: Can a finger get hold of a battery to take it out? Is it clear wh
 > I'd like a flat little box for 10 plastic cards, the size of bank cards. The lid should be on a hinge so I can't lose it, and it shouldn't open by itself in my pocket. If the whole thing can come out of the printer in one go, even better.
 
 - **keeps the cards**: `cards` moves by at most 5 mm, whichever of 6 ways its weight pulls. With the lid shut, the cards may slide a little
-- **the lid swings open**: `lid` swings open by 90° or more, and snaps over at most 0.8 mm. Below a right angle the lid is in the way of a hand
+- **the lid swings open**: `lid` swings open by 90° or more. Below a right angle the lid is in the way of a hand
 - **the lid stays shut**: `lid` moves by at most 3 mm whichever way is down, or fits tightly. A catch or a tight fit has to hold it
 - **the lid cannot get lost**: `lid` stays on its hinge when it is open. The hinge has to hold the open lid too
 
