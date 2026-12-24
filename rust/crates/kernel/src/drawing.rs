@@ -2,7 +2,7 @@
 
 mod gather;
 mod mix;
-mod offset;
+pub(crate) mod offset;
 mod sort;
 #[cfg(test)]
 mod tests;
@@ -18,6 +18,7 @@ use crate::error::{
     ShapeErrorKind::{NoCorner, Nothing, Unclear},
 };
 use crate::fold::PLACE;
+use crate::ids::Id;
 use crate::path::{Corner, CornerCut, Loop};
 use crate::profile::{FacetCounts, Faceted, Profile, count_points, facets_apart, loops_meet};
 use crate::region::{Region, check_apart};
@@ -27,7 +28,7 @@ use crate::tree::BoxTree;
 use crate::vector::V2;
 
 use gather::gather_profiles;
-use mix::{Contact, Mix, Strand, Winding, check_drawn, mix_strands};
+use mix::{Contact, Member, Mix, Strand, Winding, check_drawn, mix_strands};
 pub use offset::CornerJoin;
 pub use sort::FillRule;
 pub use widths::{DrawingWidths, WidthAt};
@@ -46,11 +47,15 @@ impl From<Profile> for Drawing {
 }
 
 /// The outlines of a drawing as the first operand and those of all others as the second
-fn strands_of(d: &Drawing, others: &[Drawing]) -> Vec<Strand> {
-    let rest = others.iter().flat_map(Drawing::loops);
+fn strands_of(d: &Drawing, others: &[&Drawing]) -> Vec<Strand> {
+    let rest = others.iter().enumerate().flat_map(|(i, other)| {
+        let member = Some(Member::new(i));
+        let strands = other.loops().flat_map(|l| l.strands(Winding::SECOND));
+        strands.map(move |s| Strand { member, ..s })
+    });
     d.loops()
         .flat_map(|l| l.strands(Winding::FIRST))
-        .chain(rest.flat_map(|l| l.strands(Winding::SECOND)))
+        .chain(rest)
         .collect()
 }
 
@@ -78,7 +83,7 @@ impl Drawing {
         Self::checked(gather_profiles(mix_strands(strands, mix, contact)?)?)
     }
 
-    fn mixed(&self, others: &[Self], mix: Mix) -> Result<Self, ShapeError> {
+    fn mixed(&self, others: &[&Self], mix: Mix) -> Result<Self, ShapeError> {
         Self::from_mix(&strands_of(self, others), mix, Contact::Refuse)
     }
 
@@ -86,27 +91,40 @@ impl Drawing {
     ///
     /// Fails with `Touching` where parts meet in a point, as no printer can make that
     pub fn join(&self, other: &Self) -> Result<Self, ShapeError> {
-        self.mixed(std::slice::from_ref(other), Mix::Join)
+        self.mixed(&[other], Mix::Join)
     }
 
     /// What is left of a drawing without the other
     pub fn cut(&self, other: &Self) -> Result<Self, ShapeError> {
-        self.mixed(std::slice::from_ref(other), Mix::Cut)
+        self.mixed(&[other], Mix::Cut)
     }
 
     /// Everything in both drawings
     pub fn common(&self, other: &Self) -> Result<Self, ShapeError> {
-        self.mixed(std::slice::from_ref(other), Mix::Common)
+        self.mixed(&[other], Mix::Common)
     }
 
     /// Everything in any of the drawings, in one step
-    pub fn join_all(drawings: &[Self]) -> Result<Self, ShapeError> {
-        let (first, rest) = drawings.split_first().ok_or(Nothing)?;
-        first.mixed(rest, Mix::Join)
+    ///
+    /// One drawing comes back unchanged, and none at all fails with `Nothing`. The outlines can come
+    /// in another order than after one join after the other. Gaps of about
+    /// 0.00003 mm and less can close in one and stay in the other. Only the whole must not
+    /// touch itself in a point, so this also joins what would do so on the way
+    pub fn join_all(drawings: &[&Self]) -> Result<Self, ShapeError> {
+        match drawings {
+            [] => Err(Nothing.into()),
+            &[one] => Ok(one.clone()),
+            [first, rest @ ..] => first.mixed(rest, Mix::Join),
+        }
     }
 
     /// What is left of a drawing without all the others, in one step
-    pub fn cut_all(&self, others: &[Self]) -> Result<Self, ShapeError> {
+    ///
+    /// No others leave it unchanged. It differs from one cut after the other as `join_all` does
+    pub fn cut_all(&self, others: &[&Self]) -> Result<Self, ShapeError> {
+        if others.is_empty() {
+            return Ok(self.clone());
+        }
         self.mixed(others, Mix::Cut)
     }
 
@@ -118,7 +136,12 @@ impl Drawing {
             .iter()
             .map(|&m| self.moved(m))
             .collect::<Result<_, _>>()?;
-        Self::join_all(&all)
+        Self::join_all(&all.iter().collect::<Vec<_>>())
+    }
+
+    /// A drawing of profiles that are known to stay apart
+    pub(crate) fn of_profiles(profiles: Vec<Profile>) -> Self {
+        Self { profiles }
     }
 
     /// Makes sure that the profiles stay apart, and that no edge lies on another one

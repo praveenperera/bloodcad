@@ -1,0 +1,212 @@
+//! A doll bassinet: a basket with a rounded rim on two leg frames that plug into its floor
+
+/// Of the floor, for the doll. The walls and the rim add 3.6 mm
+input inside_length: Length = 250.8mm in 160mm..=252mm
+/// Outside, across the rim. The frames reach 11 mm farther on each side
+input rim_width: Length = 170mm in 148mm..=215mm
+/// On each side of a tab in its slot
+input clearance: Length = 0.25mm in 0.05mm..=1mm
+
+let floor = 3.2mm
+let basket_height = 54mm
+/// From the ground to the underside of the basket
+let stand_height = 96mm
+/// Of the arms above the underside of the basket
+let arm_height = 27mm
+let frame_thickness = 10mm
+let tab_center = 40mm
+let tab_width = 14mm
+let tab_height = 3mm
+/// Lean of the frames, away from the middle
+let tilt = 22.5deg
+/// Half the distance between the hinges
+let joint = rim_width / 2 - 12mm
+
+fn build() -> Result<Design> {
+    let basket = part("basket", basket()?, place: (0mm, 0mm, stand_height), plate: 1, spot: (0mm, 0mm),
+        // the ceilings of the two stars, which are 0.8 mm deep
+        most_reach: 0.9mm,
+        // the bed has no room for a brim, and supports would only fill the stars
+        supports: .Off, brim: .Off)?
+    let leg = frame()?
+    // from the flat frame to its place under the right end of the basket
+    let stands = turn(90deg - tilt, around: X).then(turn(90deg, around: Z)).then((mount() + stand_height * tan(tilt), 0mm, 0mm))
+    let back = turn(180deg, around: Z)
+    // the arms of each frame reach beside the feet of the other one, closer than boxes around them could lie
+    let apart = (stand_height + (arm_height + tab_height) / 2) / cos(tilt) + frame_thickness * tan(tilt) / 2 + 2mm
+    // the round hinge stubs reach out 2 mm just above the bed, and the beveled edges less
+    let left = part("frame-left", leg, print: back, place: stands.then(back), plate: 2, spot: (-9mm, apart),
+        most_reach: 2.1mm, supports: .Off, brim: .Off)?
+    let right = part("frame-right", leg, place: stands, plate: 2, spot: (9mm, -apart),
+        most_reach: 2.1mm, supports: .Off, brim: .Off)?
+    // halfway out along its legs, the crossbar is farther from the floor than the tabs are from their slots
+    let out = tab_height / 2
+    let (across, down) = (out * sin(tilt), -out * cos(tilt))
+    design(parts: [basket, left, right], fits: [
+        clearance(basket, left, gap: clearance, pulled: (-across, 0mm, down))?,
+        rests_on(basket, left)?,
+        clearance(basket, right, gap: clearance, pulled: (across, 0mm, down))?,
+        rests_on(basket, right)?,
+    ])
+}
+
+/// Distance from the middle of the basket to the slots
+fn mount() -> Length { inside_length / 2 - 34mm }
+
+/// One outline of the basket: its height, how far it reaches past the floor at the ends, how far it stays inside of the rim
+/// at the sides, and the radius of its corners
+struct Level { z: Length, end: Length, side: Length, radius: Length }
+
+/// The rounded basket with its rim, two stars and four tilted slots
+fn basket() -> Result<Solid> {
+    let body = shell(outside_levels(), roundest: 26mm)?.cut(shell(inside_levels(), roundest: 23mm)?)?
+    let room = 2 * clearance
+    let slot = box(width: frame_thickness + room, depth: tab_width + room, height: 16mm, center: (0mm, 0mm, 0mm))?
+    // turning around the entrance of a slot seats the tabs on the underside
+    let slots = for end in [-1, 1] {
+        for side in [-1, 1] { slot.moved(turn(-end * tilt, around: Y))?.moved((end * mount(), side * tab_center, 0mm))? }
+    }
+    let stars = for end in [-1, 1] {
+        star()?.extrude(1.6mm, on: FRONT.moved((0mm, end * rim_width / 2 + 0.8mm, 45.5mm))?)?
+    }
+    body.cut_all(slots.flat().concat(stars))
+}
+
+fn star() -> Result<Loop> {
+    polygon(for i in 0..10 { polar(if i % 2 == 0 { 5.2mm } else { 2.4mm }, 90deg + 36deg * i) })
+}
+
+/// The solid with straight sides from level to level, whose corners have a radius of up to `roundest`
+fn shell(levels: List<Level>, roundest: Length) -> Result<Solid> {
+    ruled(for l in levels {
+        let (x, y) = (inside_length / 2 + l.end - l.radius, rim_width / 2 - l.side - l.radius)
+        let corners = [((x, y), 0deg), ((-x, y), 90deg), ((-x, -y), 180deg), ((x, -y), 270deg)]
+        let ring = for corner in corners {
+            let (center, from) = corner
+            arc_points(center, radius: l.radius, from, by: 90deg, steps: facets(radius: roundest, 90deg))
+        }
+        for p in ring.flat() { (p.x, p.y, l.z) }
+    })
+}
+
+/// The outer skin from the underside to the rim
+fn outside_levels() -> List<Level> {
+    [
+        Level(z: 0mm, end: 1mm, side: 19.8mm, radius: 18mm),
+        Level(z: 0.8mm, end: 1.8mm, side: 19mm, radius: 18.8mm),
+        Level(z: floor, end: 1.8mm, side: 18.4mm, radius: 19mm),
+        Level(z: 25mm, end: 1.8mm, side: 13.4mm, radius: 22mm),
+        Level(z: 33mm, end: 1.8mm, side: 5.6mm, radius: 25mm),
+        Level(z: 34mm, end: 1.8mm, side: 5.6mm, radius: 25mm),
+        Level(z: 35mm, end: 1.45mm, side: 6.2mm, radius: 25mm),
+        Level(z: 40mm, end: 1.8mm, side: 1.3mm, radius: 26mm),
+        Level(z: 41mm, end: 1.8mm, side: 0.7mm, radius: 26mm),
+        Level(z: 42.5mm, end: 1.8mm, side: 0.2mm, radius: 26mm),
+        Level(z: 44mm, end: 1.8mm, side: 0mm, radius: 26mm),
+        Level(z: 48mm, end: 1.8mm, side: 0mm, radius: 26mm),
+        Level(z: 50mm, end: 1.78mm, side: 0.34mm, radius: 25.8mm),
+        Level(z: 52mm, end: 1.68mm, side: 1.53mm, radius: 25.3mm),
+        Level(z: 53.2mm, end: 1.52mm, side: 3mm, radius: 25mm),
+        Level(z: 53.8mm, end: 1.28mm, side: 4.5mm, radius: 24.6mm),
+        Level(z: basket_height, end: 1mm, side: 6mm, radius: 24mm),
+    ]
+}
+
+/// The hollow from the floor to just past the rim
+fn inside_levels() -> List<Level> {
+    [
+        Level(z: floor, end: 0mm, side: 20.2mm, radius: 17.2mm),
+        Level(z: 25mm, end: 0mm, side: 15.2mm, radius: 20.2mm),
+        Level(z: 28mm, end: 0mm, side: 12.4mm, radius: 21mm),
+        Level(z: 33mm, end: 0mm, side: 12.4mm, radius: 21mm),
+        Level(z: 40mm, end: 0mm, side: 14mm, radius: 20.8mm),
+        Level(z: 48mm, end: 0mm, side: 14mm, radius: 20.8mm),
+        Level(z: 50mm, end: 0.02mm, side: 13.66mm, radius: 21mm),
+        Level(z: 52mm, end: 0.12mm, side: 12.47mm, radius: 21.5mm),
+        Level(z: 53.2mm, end: 0.28mm, side: 11mm, radius: 22mm),
+        Level(z: 53.8mm, end: 0.52mm, side: 9.5mm, radius: 22.5mm),
+        Level(z: basket_height, end: 0.8mm, side: 8mm, radius: 23mm),
+        // past the rim, so that the cut leaves it open
+        Level(z: basket_height + 1mm, end: 0.8mm, side: 8mm, radius: 23mm),
+    ]
+}
+
+/// One frame in its own coordinates: flat, centered in x and z, with its feet near y = 0
+fn frame() -> Result<Solid> {
+    let body = rail(.Outline)?.cut(rail(.Opening)?)?
+    for side in [-1, 1] with body = body {
+        let joined = body.join(stub(side, radius: 4.9mm, start: -1.5mm, depth: 9mm)?)?
+        joined.cut(stub(side, radius: 1.7mm, start: 6.6mm, depth: 2mm)?)?
+    }
+}
+
+/// The solid with flat facets from ring to ring. All rings have the same number of points
+fn ruled(rings: List<List<Point3>>) -> Result<Solid> {
+    surface_from_controls(rings, degree_along: 1, degree_up: 1, row_ends: .Ring)?.filled()
+}
+
+/// How many straight steps along an arc stay within 0.01 mm of it
+fn facets(radius: Length, by: Angle) -> Int { ceil(by / (2 * acos(1 - 0.01mm / radius))) }
+
+/// Points along an arc with both of its ends
+fn arc_points(center: Point2, radius: Length, from: Angle, by: Angle, steps: Int) -> List<Point2> {
+    for i in 0..=steps { center + polar(radius, from + by * (i / steps)) }
+}
+
+/// Which outline of the frame a rail follows
+enum Rail { Outline, Opening }
+
+/// An outline as thick as the frame with beveled edges, sheared to make up for the tilt
+///
+/// In the assembled stand the runners and the seats under the basket are level
+fn rail(which: Rail) -> Result<Solid> {
+    let half = frame_thickness / 2
+    // each height, and how far the outline lies inside of its full size there
+    let levels = [(-half, 0.9mm), (1.2mm - half, 0mm), (half - 1.2mm, 0mm), (half, 0.9mm)]
+    ruled(for level in levels {
+        let outline = match which { .Outline => outline(inset: level.y), .Opening => opening(inset: level.y) }
+        for p in outline { (p.x, (p.y - level.x * sin(tilt)) / cos(tilt), level.x) }
+    })
+}
+
+/// Two feet, legs that lean in to the hinges, arms that lean out to round tips, and two tabs on the crossbar
+fn outline(inset: Length) -> List<Point2> {
+    let foot = joint + 18mm
+    let slope = (foot - joint) / (stand_height - 8mm)
+    let flare = 6mm / (arm_height - 2mm)
+    let (leg, arm) = (sqrt(1 + slope * slope), sqrt(1 + flare * flare))
+    let r = 5mm - inset
+    let bend = r * (leg - arm) / (slope + flare)
+    let elbow = (joint + r * leg - slope * bend, stand_height - 3mm + bend)
+    let shoulder = joint + flare * (3mm - inset) - r * arm
+    let roof = stand_height - inset
+    let tab_top = stand_height + tab_height
+    let (outer, inner) = (tab_center + tab_width / 2, tab_center - tab_width / 2)
+    let tip = (joint + 6mm, stand_height + arm_height - 5mm)
+    // the shear makes the round ends a little larger
+    let large = 5mm / cos(tilt)
+    let toe = arc_points(center: (foot, 5mm), radius: r, from: -90deg, by: 90deg + atan(slope), steps: facets(radius: large, 90deg + atan(slope)))
+    let cap = arc_points(center: tip, radius: r, from: -atan(flare), by: 180deg, steps: facets(radius: large, 180deg))
+    let right = [toe, [elbow], cap, [(shoulder, roof), (outer, roof), (outer, tab_top), (inner, tab_top), (inner, roof)]].flat()
+    right.concat(for p in right.reversed() { (-p.x, p.y) })
+}
+
+/// The window between legs, runner and crossbar
+fn opening(inset: Length) -> List<Point2> {
+    let slope = 18mm / (stand_height - 8mm)
+    let (lower, upper) = (8mm - inset, stand_height - 10mm + inset)
+    let edge = joint + 18mm - (5mm - inset) * sqrt(1 + slope * slope)
+    let base = edge - slope * (lower - 5mm)
+    let top = edge - slope * (upper - 5mm)
+    [(-base, lower), (base, lower), (top, upper), (-top, upper)]
+}
+
+/// Round hinge stub square to the arm on one side, from `start` outside of the joint for `depth`
+fn stub(side: Int, radius: Length, start: Length, depth: Length) -> Result<Solid> {
+    let (s, c) = (sin(tilt), cos(tilt))
+    // the shear turns the round hinge into an ellipse on the flat print
+    let round = ellipse(radius_x: radius * sqrt(1 + s) / c, radius_y: radius * sqrt(1 - s) / c)?
+        .turned(tilt / 2 - 45deg)?
+        .moved(((stand_height - 3mm) / c, 0mm))?
+    round.extrude(side * depth, on: SIDE.moved((side * (joint + start), 0mm, 0mm))?)
+}

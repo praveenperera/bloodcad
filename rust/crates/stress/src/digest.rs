@@ -16,6 +16,7 @@ mod skins;
 mod steps;
 mod stored;
 mod stretched;
+mod swept;
 mod thinned;
 mod trimmed;
 mod walls;
@@ -53,6 +54,7 @@ pub use skins::{
 pub use steps::digest_steps;
 pub use stored::{digest_found, digest_stored};
 pub use stretched::digest_stretched;
+pub use swept::{digest_made, digest_swept};
 pub use thinned::digest_thinned;
 pub use trimmed::digest_trimmed;
 pub use walls::digest_walls;
@@ -245,6 +247,7 @@ fn digest_edge_error(e: &CaseError) -> String {
         }
         CaseError::Edge(e) => return format!("{e:?}"),
         CaseError::Pick(e) => return format!("{:?}", e.kind),
+        CaseError::Sweep(e) => return format!("{e:?}"),
     };
     let why = match *why {
         EdgeTrouble::Bend(r) => format!("Bend,{}", bits(r)),

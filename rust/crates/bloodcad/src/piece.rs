@@ -10,7 +10,7 @@ use crate::design::Design;
 use crate::fault::{Fault, FaultCode, InStep, Result};
 use crate::filament::{Color, Filament};
 use crate::name::Name;
-use crate::part::{Body, Make, Part, PartOptions};
+use crate::part::{Body, Part, PartOptions};
 use crate::plates::Plates;
 use crate::point::Point3;
 use crate::printer::Printer;
@@ -73,7 +73,7 @@ pub struct PrintedPiece {
 
 /// Everything of a design that prints, with what the seams of split parts add to its checks
 #[derive(Clone, Debug, Default)]
-pub(crate) struct Assembly {
+pub(crate) struct PieceSet {
     /// In the order of the parts
     pub(crate) pieces: Vec<Piece>,
     /// The gaps in the joints between pieces
@@ -82,7 +82,7 @@ pub(crate) struct Assembly {
     pub(crate) answers: Vec<Answer>,
 }
 
-impl Assembly {
+impl PieceSet {
     /// The pieces with their plates, in the order of the parts
     pub(crate) fn printed(&self, plates: Option<&Plates>) -> Vec<PrintedPiece> {
         let mut found: Vec<Option<usize>> = vec![None; self.pieces.len()];
@@ -209,7 +209,7 @@ fn unused_color(bodies: &[Body]) -> Color {
     colors.find(is_free).unwrap_or(PLAIN_COLOR)
 }
 
-impl Assembly {
+impl PieceSet {
     /// The color of the filament in slot 1, which OrcaSlicer takes where nobody chose one
     pub(crate) fn first_color(&self) -> Option<Color> {
         let bodies = self.pieces.iter().flat_map(|p| &p.bodies);
@@ -221,27 +221,20 @@ impl Assembly {
 
 impl Part {
     /// The pieces of the part, for the printer of the design
-    fn pieces(&self, printer: &Printer) -> Result<Assembly> {
-        let mut out = Assembly::default();
-        match self.make() {
-            Make::Bodies(bodies) => {
-                let piece = Piece::new(self.name().clone(), bodies, self.options())?;
-                out.pieces.push(piece);
-            }
-            Make::Split {
-                whole,
-                seams,
+    fn pieces(&self, printer: &Printer) -> Result<PieceSet> {
+        let mut out = PieceSet::default();
+        if let Some((whole, seams, filament)) = self.cut() {
+            let whole = Whole {
+                name: self.name(),
+                solid: &whole.0,
                 filament,
-            } => {
-                let whole = Whole {
-                    name: self.name(),
-                    solid: &whole.0,
-                    filament: filament.as_ref(),
-                    seams,
-                    options: self.options(),
-                };
-                whole.split_into(printer, &mut out)?;
-            }
+                seams,
+                options: self.options(),
+            };
+            whole.split_into(printer, &mut out)?;
+        } else {
+            let piece = Piece::new(self.name().clone(), &self.bodies(), self.options())?;
+            out.pieces.push(piece);
         }
         Ok(out)
     }
@@ -251,17 +244,17 @@ impl Design {
     /// Lays every part on the bed, and cuts the split ones into their pieces
     ///
     /// A part that cannot be laid or cut is missing among the pieces, and an answer says why
-    pub(crate) fn assembly(&self) -> Assembly {
+    pub(crate) fn piece_set(&self) -> PieceSet {
         let made = in_parallel(&self.parts, |part| {
-            part.pieces(&self.printer).unwrap_or_else(|fault| Assembly {
+            part.pieces(&self.printer).unwrap_or_else(|fault| PieceSet {
                 answers: vec![Answer {
                     parts: vec![part.name().clone()],
                     ..Answer::new(Subject::Pieces, Verdict::Fails, fault.to_string())
                 }],
-                ..Assembly::default()
+                ..PieceSet::default()
             })
         });
-        let mut all = Assembly::default();
+        let mut all = PieceSet::default();
         for one in made {
             all.pieces.extend(one.pieces);
             all.fits.extend(one.fits);

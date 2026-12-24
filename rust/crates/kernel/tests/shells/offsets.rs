@@ -2,9 +2,10 @@
 
 use std::f64::consts::PI;
 
+use bloodcad_kernel::trig::{cos, sin, tan};
 use bloodcad_kernel::{
-    Affine, BoxPosition, Direction, ORIGIN, OffsetError, RingOptions, Solid, Tolerance, V3, block,
-    sphere, v2, v3,
+    Affine, BoxPosition, ChosenFaces, Direction, FaceName, FaceNumber, ORIGIN, OffsetError, Plane,
+    PlaneName, RingOptions, ShapeErrorKind, Solid, Surface, Tolerance, V3, block, sphere, v2, v3,
 };
 
 use super::support::{
@@ -221,4 +222,90 @@ fn thin_parts_that_are_left_of_thicker_ones_stay() {
     let turned = rod(10.0, 20.0, ORIGIN, Tolerance::new(0.1, 20.0).unwrap());
     let mixed = turned.union(&beside(2.2)).unwrap();
     assert_eq!(mixed.offset(-1.0, STANDARD).unwrap().shell_count(), 2);
+}
+
+/// The ground, where the parts stand that come out of a mold
+fn ground() -> Plane {
+    Plane::named(PlaneName::Xy, 0.0).unwrap()
+}
+
+/// The sides of an upright part
+fn upright(s: &Solid) -> ChosenFaces {
+    faces_where(s, |n| n.z.abs() < 0.1)
+}
+
+#[test]
+fn sides_tilt_around_the_neutral_plane() {
+    let b = stood(10.0, 8.0, 6.0);
+    let mold = sound(b.draft(&upright(&b), ground(), 5.0));
+    let k = tan(5.0 * PI / 180.0);
+    // the integral of (10 - 2kz)(8 - 2kz) from 0 to 6
+    let left = 480.0 - 36.0 * k * 18.0 + 4.0 * k * k * 72.0;
+    assert_near(mold.volume(), left, 1e-9);
+    assert_near(mold.bounds().high.x, 10.0, 1e-12);
+    // halfway up, the part gets wider below and narrower above
+    let half = Plane::named(PlaneName::Xy, 3.0).unwrap();
+    let both = sound(b.draft(&upright(&b), half, 5.0));
+    assert_near(both.bounds().high.x, 10.0 + 3.0 * k, 1e-12);
+    // the integral of (10 - 2kz)(8 - 2kz) from -3 to 3
+    assert_near(both.volume(), 480.0 + 4.0 * k * k * 18.0, 1e-9);
+}
+
+#[test]
+fn a_rod_tilts_to_a_cone() {
+    let rod = rod(5.0, 10.0, ORIGIN, STANDARD);
+    let cone = sound(rod.draft(&upright(&rod), ground(), -5.0));
+    // the flat sides of the rod tilt, and they lie a little inside its radius
+    let sides = u32::try_from(rod.triangle_count() / 4 + 1).unwrap();
+    let a = 5.0 * cos(PI / f64::from(sides));
+    let r = a + 10.0 * tan(5.0 * PI / 180.0);
+    let more = (a * a + a * r + r * r) / (3.0 * a * a);
+    assert_near(cone.volume() / rod.volume(), more, 1e-9);
+}
+
+#[test]
+fn drafts_that_no_mold_has_are_refused() {
+    let b = stood(10.0, 8.0, 6.0);
+    let draft = |faces: &_, degrees| refused(b.draft(faces, ground(), degrees));
+    assert_eq!(draft(&sides_facing(&b, UP), 5.0), OffsetError::BadEdge);
+    assert_eq!(draft(&upright(&b), 60.0), OffsetError::TooLarge);
+    for degrees in [0.0, 90.0, -90.0, 89.99, f64::NAN, f64::INFINITY] {
+        let OffsetError::Shape(e) = draft(&upright(&b), degrees) else {
+            panic!("{degrees}");
+        };
+        assert_eq!(e.kind, ShapeErrorKind::BadAngle);
+    }
+}
+
+#[test]
+fn a_face_that_tilts_keeps_its_number_and_name() {
+    let b = stood(20.0, 16.0, 12.0).named("block").unwrap();
+    let side = FaceNumber::wall(1);
+    let wall: Vec<_> = b
+        .triangles()
+        .filter(|&t| b.face_numbers()[t] == side)
+        .collect();
+    let leaning = b
+        .draft(&b.choose_faces(&wall).unwrap(), ground(), 10.0)
+        .unwrap();
+    let Some(Surface::Flat { through, outward }) = leaning.surface(side) else {
+        panic!("{:?}", leaning.surface(side));
+    };
+    assert_near(outward.vector().z, sin(10.0 * PI / 180.0), 1e-9);
+    let on: Vec<V3> = leaning
+        .triangles()
+        .filter(|&t| leaning.face_numbers()[t] == side)
+        .flat_map(|t| leaning.triangle(t))
+        .collect();
+    assert_eq!(on.len(), 6);
+    for p in on {
+        assert_near((p - through).dot(outward.vector()), 0.0, 1e-9);
+    }
+    let name = FaceName::feature("block").side(0, 4);
+    let named = b.choose_named(&name).unwrap();
+    let leaning = b.draft(&named, ground(), 5.0).unwrap();
+    let Surface::Flat { outward, .. } = leaning.named_surface(&name).unwrap() else {
+        panic!("not flat");
+    };
+    assert_near(outward.vector().z, sin(5.0 * PI / 180.0), 1e-9);
 }

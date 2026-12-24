@@ -2,10 +2,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-use bloodcad_kernel::Id;
-use bloodcad_units::Length;
-
-use crate::digest::{Digest, Digester};
+use crate::digest::{Digest, Digester, MARK};
 use crate::fault::{Fault, FaultCode, Result};
 use crate::filament::Filament;
 use crate::name::Name;
@@ -13,7 +10,6 @@ use crate::part::Part;
 use crate::print::is_free_name;
 use crate::printer::Printer;
 use crate::require::{PartFit, Requirement};
-use crate::solid::Solid;
 
 /// Named parts of a finished object, for one printer
 ///
@@ -151,50 +147,18 @@ impl Design {
     /// Of the name, the inputs, the printer, the geometry and the requirements. Any change gives
     /// another one
     pub fn digest(&self) -> Digest {
+        let Self {
+            name,
+            printer,
+            parts,
+            fits,
+            requirements,
+            inputs,
+        } = self;
         let mut d = Digester::default();
-        d.text("bloodcad design 1");
-        d.text(self.name.as_str());
-        d.count(self.inputs.len());
-        for (name, value) in &self.inputs {
-            d.text(name);
-            d.text(value);
-        }
-        let lengths = |d: &mut Digester, all: &[(String, Length)]| {
-            d.count(all.len());
-            for (name, x) in all {
-                d.text(name);
-                d.number(x.in_mm());
-            }
-        };
-        d.text(self.printer.name().unwrap_or_default());
-        lengths(&mut d, &self.printer.values());
-        d.count(self.parts.len());
-        for part in &self.parts {
-            d.text(part.name().as_str());
-            // the text of these values shows every field and every digit
-            d.text(&format!("{:?} {:?}", part.options(), part.seams()));
-            let bodies = part.bodies();
-            d.count(bodies.len());
-            for body in &bodies {
-                d.text(body.name().as_str());
-                d.text(&format!("{:?}", body.filament()));
-                digest_solid(&mut d, body.solid());
-            }
-        }
-        d.text(&format!("{:?} {:?}", self.fits, self.requirements));
+        d.text(MARK);
+        d.all(&[name, inputs, printer, parts, fits, requirements]);
         d.end()
-    }
-}
-
-fn digest_solid(d: &mut Digester, s: &Solid) {
-    let s = s.kernel();
-    d.count(s.points().len());
-    for p in s.points() {
-        [p.x, p.y, p.z].iter().for_each(|&x| d.number(x));
-    }
-    d.count(s.corners().len());
-    for c in s.corners() {
-        d.count(c.row());
     }
 }
 
