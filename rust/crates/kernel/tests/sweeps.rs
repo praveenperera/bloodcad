@@ -7,6 +7,7 @@ mod sweeps {
     mod lofts;
     mod pairs;
     mod paths;
+    mod pipes;
     mod prisms;
     mod support;
     mod until;

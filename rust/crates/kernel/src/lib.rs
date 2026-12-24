@@ -52,6 +52,7 @@ mod order;
 mod paint;
 mod path;
 mod pick;
+mod pipe;
 mod placement;
 mod plane;
 mod plane_fit;
@@ -157,6 +158,7 @@ pub use path::{
     SmoothOptions, polyside_inner_radius, toward,
 };
 pub use pick::FaceReach;
+pub use pipe::{PipeArm, PipeOptions, branched_pipe, rounded_branched_pipe};
 pub use placement::{Placement, PlacementError};
 pub use plane::{Axis, Direction, Plane, PlaneName};
 pub use primitive::{
