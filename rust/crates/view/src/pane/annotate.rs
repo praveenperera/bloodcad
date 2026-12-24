@@ -27,19 +27,29 @@ struct Names {
     range: [f64; 2],
     /// Pixels between the tops of two names above each other
     line: f64,
+    /// Pixels between two names side by side, so that two numbers do not read as one
+    gap: f64,
 }
+
+/// So many lines may a name stand above or below its best place. Farther off it would seem to belong
+/// to another mark
+const MOST_LINES: u32 = 2;
 
 impl Names {
     /// Finds the place of a name next to where it would be best: first above it, then below. With
-    /// no room left it covers others
+    /// no room near its mark it covers others
     fn place(&mut self, left: f64, right: f64, best: f64) -> f64 {
         let [highest, lowest] = self.range;
         let step = |i: u32| f64::from(i) * self.line;
-        let above = (0..).map(|i| best - step(i)).take_while(|&y| y >= highest);
-        let below = (1..).map(|i| best + step(i)).take_while(|&y| y <= lowest);
+        let above = (0..=MOST_LINES)
+            .map(|i| best - step(i))
+            .take_while(|&y| y >= highest);
+        let below = (1..=MOST_LINES)
+            .map(|i| best + step(i))
+            .take_while(|&y| y <= lowest);
         let is_free = |top: f64| {
             let beside = |&[from, to, at]: &[f64; 3]| {
-                right <= from || left >= to || (top - at).abs() >= self.line
+                right + self.gap <= from || left >= to + self.gap || (top - at).abs() >= self.line
             };
             self.taken.iter().all(beside)
         };
@@ -237,6 +247,7 @@ impl Frame {
             taken: Vec::new(),
             range: [f.top, f.bottom - line],
             line,
+            gap: 4.0 * size as f64,
         };
         if self.view.cut().is_none() {
             for (i, o) in s.overlaps.iter().enumerate() {
@@ -443,15 +454,19 @@ mod tests {
     fn names_at_the_same_place_do_not_cover_each_other() {
         let mut names = Names {
             taken: Vec::new(),
-            range: [36.0, 100.0],
+            range: [36.0, 200.0],
             line: 20.0,
+            gap: 8.0,
         };
-        // up while there is room, then down, and without any room in the best place
+        // up while there is room, then two lines down, and else in the best place
         let tops = [0; 5].map(|_| names.place(10.0, 40.0, 60.0));
         assert_eq!(tops, [60.0, 40.0, 80.0, 100.0, 60.0]);
-        // one that begins where others end is free
-        assert_eq!(names.place(40.0, 70.0, 60.0), 60.0);
-        assert_eq!(names.place(65.0, 90.0, 60.0), 40.0);
+        // two numbers side by side have a gap between them
+        assert_eq!(names.place(48.0, 70.0, 60.0), 60.0);
+        assert_eq!(names.place(77.0, 90.0, 60.0), 40.0);
+        // no more than two lines up
+        let tops = [0; 4].map(|_| names.place(210.0, 240.0, 190.0));
+        assert_eq!(tops, [190.0, 170.0, 150.0, 190.0]);
     }
 
     #[test]
