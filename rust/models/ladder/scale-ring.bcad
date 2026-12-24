@@ -1,0 +1,63 @@
+//! A ring for turning a dial, with a scale and grooves for grip on its bulging outside
+
+/// Of the marks and the numbers
+input deep: Length = 0.6mm in 0.4mm..=1mm
+
+/// The outside is part of a circle around this point, seen from the side
+let bulge = 39mm
+let middle = (-6mm, 0mm, 15mm)
+
+fn build() -> Result<Design> {
+    let ring = path(from: (25mm, 0mm))?
+        .line((30mm, 0mm))?
+        .arc(through: (33mm, 15mm), to: (30mm, 30mm))?
+        .line((27mm, 30mm))?
+        .line((27mm, 4mm))?
+        .line((25mm, 4mm))?
+        .close()?
+        .revolve(around: Z, on: FRONT)?
+    let marked = for i in 0..36 with body = ring {
+        let low = if i % 3 == 0 { 18mm } else { 20mm }
+        let mark = rectangle(width: 0.8mm, height: 25mm - low, at: (0mm, (25mm + low) / 2))?
+        let drawing = if i % 3 == 0 { for stroke in number(10 * i)? with all = mark.drawing() { all.join(stroke)? } } else { mark }
+        let turn = 10deg * i
+        let out = direction(toward: (cos(turn) * 1mm, sin(turn) * 1mm, 0mm))?
+        let from = plane(at: (40mm * cos(turn), 40mm * sin(turn), 0mm), facing: out)?
+        // an inlay is equally deep everywhere, also where the surface leans
+        body.inlaid_along(drawing, from: from, depth: deep)?.body
+    }
+    let groove = groove()?
+    let grooves = for i in 0..72 { groove.moved(turn(5deg * i, around: Z))? }
+    design(parts: [part("part", marked.cut_all(grooves)?)?])
+}
+
+/// A V along the bulge from z = 3 to 9
+fn groove() -> Result<Solid> {
+    let around = axis(through: middle, along: -Y)
+    let low = asin(-12mm / bulge)
+    let high = asin(-6mm / bulge)
+    // on a level plane through the middle of the bulge, and then turned down to where it begins
+    let notch = polygon([(bulge - 0.8mm, 0mm), (bulge + 0.2mm, -1mm), (bulge + 0.2mm, 1mm)])?
+    notch.revolve(around: around, angle: high - low, on: GROUND.moved(middle)?)?.moved(turn(low, around: around))
+}
+
+/// The strokes of a number as on a pocket calculator, from z = 12 up
+fn number(value: Int) -> Result<List<Drawing>> {
+    // the strokes at the top, the upper left and right, the middle, the lower left and right, and the bottom
+    let shown = [
+        [1, 1, 1, 0, 1, 1, 1], [0, 0, 1, 0, 0, 1, 0], [1, 0, 1, 1, 1, 0, 1], [1, 0, 1, 1, 0, 1, 1], [0, 1, 1, 1, 0, 1, 0],
+        [1, 1, 0, 1, 0, 1, 1], [1, 1, 0, 1, 1, 1, 1], [1, 0, 1, 0, 0, 1, 0], [1, 1, 1, 1, 1, 1, 1], [1, 1, 1, 1, 0, 1, 1],
+    ]
+    let places = [
+        (0mm, 4.6mm), (-1.1mm, 3.75mm), (1.1mm, 3.75mm), (0mm, 2.5mm), (-1.1mm, 1.25mm), (1.1mm, 1.25mm), (0mm, 0.4mm),
+    ]
+    let digits = if value < 10 { [value] } else if value < 100 { [value.div(10), value % 10] } else { [value.div(100), value.div(10) % 10, value % 10] }
+    let strokes = for i in 0..digits.len() {
+        let shift = 4mm * (i - (digits.len() - 1) / 2)
+        for k in 0..7 if shown[digits[i]][k] == 1 {
+            let at = (shift + places[k].x, 12mm + places[k].y)
+            if k % 3 == 0 { rectangle(width: 3mm, height: 0.8mm, at: at)? } else { rectangle(width: 0.8mm, height: 2.5mm, at: at)? }
+        }
+    }
+    Ok(strokes.flat())
+}

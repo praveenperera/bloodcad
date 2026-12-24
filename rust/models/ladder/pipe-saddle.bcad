@@ -1,0 +1,28 @@
+//! A strap that holds a pipe on the wall
+
+/// How wide the pipe is, with its room
+input pipe: Length = 25.5mm in 10mm..=60mm
+
+let wall = 4mm
+
+fn build() -> Result<Design> {
+    let radius = pipe / 2
+    let feet = rectangle(width: pipe + 36.5mm, height: wall)?.drawing().moved((0mm, wall / 2))?
+    let side = arch(radius: radius + wall, foot: 0mm, up: radius)?.join(feet)?
+    let shape = side.cut(arch(radius, foot: -1mm, up: radius)?)?
+    let saddle = shape.extrude(20mm, on: FRONT.moved((0mm, 10mm, 0mm))?)?
+    let holes = for x in [-1, 1] {
+        cylinder(radius: 2.5mm, height: wall + 2mm, at: (x * (radius + 12.25mm), 0mm, -1mm))?
+    }
+    design(parts: [part("part", saddle.cut_all(holes)?, print: turn(90deg, around: X))?])
+}
+
+/// A half circle at the height of the middle of the pipe, with straight sides that go down
+fn arch(radius: Length, foot: Length, up: Length) -> Result<Drawing> {
+    path(from: (-radius, foot))?
+        .line((radius, foot))?
+        .line((radius, up))?
+        .arc(through: (0mm, up + radius), to: (-radius, up))?
+        .close()?
+        .drawing()
+}

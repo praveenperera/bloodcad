@@ -7,13 +7,10 @@ use std::path::Path;
 use bloodcad_lang::{calls, said_here};
 
 /// Names in advice about steps that the language does not have yet, or in a panic about the engine itself
-const NOT_REACHED: [&str; 12] = [
+const NOT_REACHED: [&str; 9] = [
     "solid()",
-    "Seat::axis",
     "faces_colored",
     "new",
-    "FrameBodies::Several",
-    "bulge",
     "mate",
     "ring_around",
     "root_clearance",
@@ -74,6 +71,7 @@ fn every_name_in_a_hint_of_the_sdk_works_here() {
             // what stands behind `::` is Rust, and a case of an enum begins with a point
             let word = name
                 .trim_start_matches("channel: ")
+                .trim_start_matches("bodies: ")
                 .trim_start_matches("--")
                 .split('(')
                 .next()

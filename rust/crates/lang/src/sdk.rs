@@ -3,10 +3,15 @@
 //! Nothing here computes a shape or judges one. Where the language is wider than the SDK, such as a gap that can be a class or a
 //! length, a small type here holds what the model wrote until a step that can fail takes it
 
+mod assemblies;
 mod details;
+mod edges;
 mod features;
+mod frames;
 mod grids;
 mod imports;
+mod inlays;
+mod surfaces;
 mod textures;
 
 use std::rc::Rc;
@@ -25,10 +30,12 @@ use crate::machine::{Cause, Flow, Machine, Raised, halt};
 use crate::source::Span;
 use crate::types::Type;
 
+pub use assemblies::{Member, MemberPair};
+pub use edges::{EdgeChoice, EdgeRound, FaceChoice};
 pub use features::FeatureFinder;
 pub use grids::{Graded, Implicit};
 pub use imports::File;
-pub use textures::Reach;
+pub use textures::{CutGrip, LaidTexture, Reach};
 
 /// The room between two walls: a class of the printer, or a length that a step still has to check
 #[derive(Clone, Copy, Debug)]
@@ -469,10 +476,15 @@ pub fn registry() -> Registry {
     names(&mut all);
     descriptions(&mut all);
     parts_of_solids(&mut all);
+    edges::register(&mut all);
     features::register(&mut all);
     details::register(&mut all);
     grids::register(&mut all);
     textures::register(&mut all);
+    surfaces::register(&mut all);
+    inlays::register(&mut all);
+    frames::register(&mut all);
+    assemblies::register(&mut all);
     imports::register(&mut all);
     printing(&mut all);
     designs(&mut all);
@@ -561,27 +573,31 @@ fn drawings(all: &mut Registry) {
     );
     all.function(
         "rectangle",
-        "a rectangle around the origin",
-        ["!width", "!height"],
-        Loop::rectangle,
+        "a rectangle around the origin, or around `at`",
+        ["!width", "!height", "at"],
+        |width: Length, height: Length, at: Option<Point2>| {
+            placed(Loop::rectangle(width, height)?, at)
+        },
     );
     all.function(
         "rounded_rectangle",
-        "a rectangle around the origin with round corners",
-        ["!width", "!height", "!radius"],
-        Loop::rounded_rectangle,
+        "a rectangle around the origin, or around `at`, with round corners",
+        ["!width", "!height", "!radius", "at"],
+        |width: Length, height: Length, radius: Length, at: Option<Point2>| {
+            placed(Loop::rounded_rectangle(width, height, radius)?, at)
+        },
     );
     all.function(
         "circle",
-        "a circle around the origin",
-        ["!radius"],
-        Loop::circle,
+        "a circle around the origin, or around `at`",
+        ["!radius", "at"],
+        |radius: Length, at: Option<Point2>| placed(Loop::circle(radius)?, at),
     );
     all.function(
         "ellipse",
-        "an ellipse around the origin with its radii along x and y",
-        ["!radius_x", "!radius_y"],
-        Loop::ellipse,
+        "an ellipse around the origin, or around `at`, with its radii along x and y",
+        ["!radius_x", "!radius_y", "at"],
+        |x: Length, y: Length, at: Option<Point2>| placed(Loop::ellipse(x, y)?, at),
     );
     all.function(
         "with_holes",
@@ -620,6 +636,12 @@ fn drawings(all: &mut Registry) {
         "the smallest box around it",
         ["drawing"],
         |drawing: Drawing| drawing.bounds(),
+    );
+    all.function(
+        "drawing",
+        "the area inside. A loop also works as it is wherever a drawing does",
+        ["outline"],
+        |outline: Loop| outline.drawing(),
     );
     all.function(
         "area_count",
@@ -707,7 +729,7 @@ fn drawings(all: &mut Registry) {
     });
     all.function(
         "revolve",
-        "the solid that the drawing passes over when it turns around an axis in its plane",
+        "the solid that the drawing passes over when it turns around an axis in its plane. `half.revolve(around: Z, on: FRONT)?` is a turned part, from the distance to the axis as x and the height as y",
         ["drawing", "around", "angle", "on"],
         |drawing: Drawing, around: Axis, angle: Option<Angle>, on: Option<Plane>| {
             drawing.revolve_on(
@@ -805,7 +827,7 @@ fn solids(all: &mut Registry) {
     );
     all.function(
         "cylinder",
-        "an upright cylinder that stands on a point",
+        "an upright cylinder that stands on a point. `bar(from, to, radius).solid()?` is one that lies or leans",
         ["!radius", "!height", "!at"],
         |radius: Length, height: Length, at: Point3| Solid::cylinder(radius, height, at),
     );
@@ -841,6 +863,15 @@ fn solids(all: &mut Registry) {
         "everything in any of the solids, in one step. A list needs at least one",
         ["solids"],
         |solids: List<Solid>| Solid::join_all(&solids.0),
+    );
+    all.function(
+        "join_all",
+        "it with all of the others, in one step",
+        ["solid", "others"],
+        |solid: Solid, mut others: List<Solid>| {
+            others.0.insert(0, solid);
+            Solid::join_all(&others.0)
+        },
     );
     all.function("cut_all", "what is left without any of the tools, in one step. For many small tools this is much faster than one cut after the other", ["solid", "tools"], |solid: Solid, tools: List<Solid>| solid.cut_all(&tools.0));
     all.function(
@@ -921,11 +952,48 @@ fn solids(all: &mut Registry) {
     );
 }
 
+/// An outline around a point instead of the origin
+fn placed(outline: Loop, at: Option<Point2>) -> Result<Loop> {
+    match at {
+        Some(at) => outline.moved(at),
+        None => Ok(outline),
+    }
+}
+
+/// A plane where the y of a drawing goes upward, or its x to the right if the plane is level
+///
+/// The SDK alone would turn a drawing on a level plane by a quarter against the ground
+fn upright(at: Point3, facing: Direction) -> Result<Plane> {
+    let (x, y, z) = (Direction::X, Direction::Y, Direction::Z);
+    let plane = Plane::facing(at, facing)?;
+    // the main directions stay exact
+    let known = [(z, x), (-z, x), (-y, x), (y, -x), (x, y), (-x, -y)];
+    if let Some((_, right)) = known.iter().find(|(own, _)| *own == facing) {
+        return plane.with_x(*right);
+    }
+    match plane.with_x(z) {
+        // its x goes upward, and has to become its y
+        Ok(turned) => {
+            let around = Axis {
+                through: at,
+                direction: facing,
+            };
+            turned.moved(Move::turn(Angle::degrees(-90.0), around))
+        }
+        Err(_) => plane.with_x(x),
+    }
+}
+
 fn places(all: &mut Registry) {
     all.constant("X", "the direction to the right, along x", Direction::X);
     all.constant("Y", "the direction to the back, along y", Direction::Y);
     all.constant("Z", "the direction upward, along z", Direction::Z);
     all.constant("GROUND", "the plane at a height of zero that faces upward, where a drawing lies if nothing else is said", Plane::ground());
+    let named = |facing: Direction| {
+        upright(Point3::ORIGIN, facing).expect("a plane through the origin along two axes")
+    };
+    all.constant("FRONT", "the upright plane through the origin that faces -Y. The x of a drawing goes to the right, and its y upward", named(-Direction::Y));
+    all.constant("SIDE", "the upright plane through the origin that faces X. The x of a drawing goes to the back, and its y upward", named(Direction::X));
     all.function(
         "reversed",
         "the other way",
@@ -956,9 +1024,9 @@ fn places(all: &mut Registry) {
     all.widening(|direction: Direction| Axis::from(direction));
     all.function(
         "plane",
-        "a plane through a point that faces a direction",
+        "a plane through a point that faces a direction. The y of a drawing on it goes upward. On a level one its x goes to the right, as on `GROUND`. `with_x` says where the x of a drawing goes. `FRONT` and `SIDE` are the upright ones",
         ["!at", "!facing"],
-        |at: Point3, facing: Direction| Plane::facing(at, facing),
+        upright,
     );
     all.function(
         "with_x",
@@ -1031,7 +1099,10 @@ fn names(all: &mut Registry) {
         "with_faces_named",
         "names faces that were found on it",
         ["solid", "name", "faces"],
-        |solid: Solid, name: String, faces: Faces| solid.with_faces_named(&name, &faces),
+        |solid: Solid, name: String, faces: FaceChoice| {
+            let faces = faces.on(&solid)?;
+            solid.with_faces_named(&name, &faces)
+        },
     );
     all.function(
         "face_names",
@@ -1179,6 +1250,14 @@ fn descriptions(all: &mut Registry) {
         ["finder", "face"],
         |own: FaceFinder, face: FaceFinder| own.with(face, |own, face| own.beside(face)),
     );
+    all.function(
+        "at",
+        "faces that go through a point",
+        ["finder", "place"],
+        |own: FaceFinder, place: Point3| {
+            own.with((), move |own, ()| own.at_distance(Length::ZERO, place))
+        },
+    );
     shared_conditions! { all FaceFinder Face "faces" }
 
     conditions! { all EdgeFinder:
@@ -1210,6 +1289,14 @@ fn descriptions(all: &mut Registry) {
         },
     )
     .in_order();
+    all.function(
+        "at",
+        "edges that go through a point",
+        ["finder", "place"],
+        |own: EdgeFinder, place: Point3| {
+            own.with((), move |own, ()| own.at_distance(Length::ZERO, place))
+        },
+    );
     shared_conditions! { all EdgeFinder Edge "edges" }
 
     conditions! { all CornerFinder:

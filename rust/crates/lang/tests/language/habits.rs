@@ -1,5 +1,6 @@
 //! Calls under the names of other languages and CAD programs. The answer shows what to write here, and it has to be right
 
+use crate::model::{around, printed};
 use bloodcad_lang::check_only;
 use bloodcad_lang::diagnostic::{Code, Severity};
 use bloodcad_lang::source::Source;
@@ -19,6 +20,9 @@ const KNOWN: &str = "    let a = box(width: 1mm, depth: 1mm, height: 1mm, center
     let value = xs.first()
     let other = 3mm
     let place = (0mm, 0mm, 0.5mm)
+    let outline = circle(radius: 1mm)?
+    let side = loft([outline.on(GROUND), wire_circle(radius: 1mm, around: axis(through: place, along: Z))?])?
+    let beam = bar(from: (0mm, 0mm, 0mm), to: place, radius: 1mm)
 ";
 
 fn model(line: &str) -> String {
@@ -28,7 +32,11 @@ fn model(line: &str) -> String {
 }
 
 fn errors(line: &str) -> Vec<(Code, String)> {
-    let source = Source::new("example.bcad", model(line));
+    errors_of(model(line))
+}
+
+fn errors_of(text: String) -> Vec<(Code, String)> {
+    let source = Source::new("example.bcad", text);
     check_only(&source)
         .problems
         .into_iter()
@@ -60,11 +68,13 @@ fn a_known_name_from_elsewhere_gets_code_that_works_here() {
         ("ball(1mm)", "sphere("),
         ("square(1mm)", "rectangle("),
         ("c.linear_extrude(1mm)", "drawing.extrude(1mm)?"),
-        ("c.lathe()", "drawing.revolve(around: Y)?"),
+        ("c.lathe()", "drawing.revolve(around: Z, on: FRONT)?"),
         ("move_to(1mm)", "path(from: (0mm, 0mm))?"),
         ("path.line_to(1mm)", "path.line((1mm, 2mm))?"),
         ("path.bezier(1mm)", "path.curve("),
-        ("a.fillet(1mm)", "drawing.rounded(1mm)?"),
+        ("a.bevel(1mm)", "drawing.beveled(1mm)?"),
+        ("a.fillet_edges(1mm)", "drawing.rounded(1mm)?"),
+        ("a.delete_face(1mm)", "a.without_faces("),
         (
             "a.emboss(1mm)",
             "a.raised(drawing, on: a.skin_at(at: place, up: Z)?, height: 1mm)?",
@@ -137,6 +147,19 @@ fn a_call_on_the_wrong_kind_of_shape_says_what_works_on_it() {
         ("a.offset(1mm)", "bloodcad calls Solid"),
         ("face.normal()", "face.outward()"),
         ("a.cylinder()", "write `solid.faces(faces().cylinder(..))?`"),
+        ("drawing.cut_all([outline])", "`outline.with_holes(loops)?`"),
+        (
+            "direction(toward: (1, 0, 0.5))",
+            "`direction(toward: (1mm, 0mm, 1mm))?`",
+        ),
+        ("drawing.with_holes([outline])", "`drawing.cut(hole)?`"),
+        ("side.join(a)", "`.filled()?`"),
+        ("beam.moved((0mm, 0mm, 1mm))", "`frame(bars)?`"),
+        ("part(\"side\", side)", "`.with_thickness(2mm, .Back)?`"),
+        ("loft([outline, outline])", "`outline.on(GROUND)`"),
+        ("patch(path)", "`path.on(GROUND)?`"),
+        ("drawing.join_all([outline])", "{ all.join(other)? }`"),
+        ("outline.filled()", "leave `.filled()` out"),
         ("a.convex()", "write `solid.edges(edges().convex(..))?`"),
         (
             "a.edges()?.round()",
@@ -153,6 +176,44 @@ fn a_call_on_the_wrong_kind_of_shape_says_what_works_on_it() {
             panic!("`{call}` gives one mismatch: {told:?}");
         };
         assert!(hint.contains(right), "`{call}` is told `{right}`: {hint}");
+    }
+}
+
+#[test]
+fn an_argument_of_another_program_says_what_it_is_here() {
+    let calls = [
+        (
+            "cylinder(radius: 1mm, height: 2mm, at: place, axis: X)",
+            "`bar(from:",
+        ),
+        (
+            "cone(bottom: 1mm, top: 2mm, height: 2mm, at: place, along: X)",
+            "`.moved(turn(90deg, around: Y))?`",
+        ),
+        ("plane(at: place, facing: -Y, right: X)", "?.with_x(X)?`"),
+        ("circle(diameter: 2mm)", "`radius:`"),
+        ("slot(length: 9mm, width: 2mm)", "radius: 1.5mm)?`"),
+        (
+            "box(width: 1mm, depth: 1mm, height: 1mm, at: place)",
+            "`center:`",
+        ),
+        ("cylinder(radius: 1mm, height: 1mm, center: place)", "`at:`"),
+        ("circle(radius: 1mm, center: (1mm, 2mm))", "`at:`"),
+    ];
+    for (call, right) in calls {
+        let told = errors(&format!("dbg({call})"));
+        let (code, hint) = &told[0];
+        assert_eq!(*code, Code::UnknownArgument, "{told:?}");
+        assert!(hint.contains(right), "`{call}` is told `{right}`: {hint}");
+    }
+    // what the hints show works
+    for line in [
+        "dbg(bar(from: (0mm, 0mm, 0mm), to: (9mm, 0mm, 0mm), radius: 1mm).solid()?)",
+        "dbg(cone(bottom: 1mm, top: 2mm, height: 2mm, at: place)?.moved(turn(90deg, around: Y))?)",
+        "dbg(plane(at: (0mm, 0mm, 0mm), facing: -Y)?.with_x(X)?)",
+        "dbg(rounded_rectangle(width: 10mm, height: 3mm, radius: 1.5mm)?)",
+    ] {
+        assert_eq!(errors(line), [], "{line}");
     }
 }
 
@@ -424,4 +485,111 @@ fn a_stray_semicolon_does_not_part_a_size_from_its_text() {
     let checked = check_only(&source);
     assert!(!checked.is_refused(), "{:?}", checked.problems);
     assert_eq!(checked.inputs[0].doc, "Along the plate");
+}
+
+#[test]
+fn a_flat_shape_lies_around_a_point() {
+    for (shape, low, high) in [
+        (
+            "circle(radius: 2mm, at: (10mm, 5mm))",
+            "(8mm, 3mm)",
+            "(12mm, 7mm)",
+        ),
+        (
+            "rectangle(width: 4mm, height: 2mm, at: (10mm, 5mm))",
+            "(8mm, 4mm)",
+            "(12mm, 6mm)",
+        ),
+        (
+            "rounded_rectangle(width: 4mm, height: 2mm, radius: 1mm, at: (10mm, 5mm))",
+            "(8mm, 4mm)",
+            "(12mm, 6mm)",
+        ),
+        (
+            "ellipse(radius_x: 2mm, radius_y: 1mm, at: (10mm, 5mm))",
+            "(8mm, 4mm)",
+            "(12mm, 6mm)",
+        ),
+        ("circle(radius: 2mm)", "(-2mm, -2mm)", "(2mm, 2mm)"),
+    ] {
+        let line = format!("let shape = {shape}?.bounds()\ndbg((shape.low(), shape.high()))");
+        let printed = printed(&line);
+        let [text] = &printed[..] else {
+            panic!("{printed:?}")
+        };
+        assert!(
+            text.ends_with(&format!(" = ({low}, {high})")),
+            "{shape}: {text}"
+        );
+    }
+}
+
+#[test]
+fn from_is_a_name_like_any_other() {
+    let own =
+        "fn way(from: Length, to: Length) -> Length {\n    let all = to - from\n    all * 2\n}\n";
+    assert_eq!(errors_of(around(own)), []);
+    // and still no word of this language
+    let told = errors_of(around("from bloodcad import *"));
+    assert!(
+        told[0].1.contains("All calls are there without it"),
+        "{told:?}"
+    );
+}
+
+#[test]
+fn a_closure_with_a_name_becomes_a_function() {
+    // its calls say nothing on top
+    let told = errors("let at = |x| x * 2\ndbg(at(2mm))\ndbg(at(3mm) + 1mm)");
+    let [(Code::ForeignSyntax, hint)] = &told[..] else {
+        panic!("{told:?}")
+    };
+    assert!(
+        hint.contains("`fn at(x: Length) -> Length { x * 2 }`"),
+        "{hint}"
+    );
+    let told = errors("dbg(lengths.sum(|x| x * 2))");
+    assert!(told[0].1.contains("write a loop"), "{told:?}");
+}
+
+#[test]
+fn a_power_behind_a_unit_names_the_unit() {
+    let told = errors("dbg(200mm^2)");
+    assert_eq!(told, [(Code::ForeignSyntax, "write `200mm2`".to_string())]);
+    assert_eq!(errors("dbg(200mm2)"), []);
+    let told = errors("dbg(width^2)");
+    assert!(told[0].1.contains("`x.squared()`"), "{told:?}");
+}
+
+#[test]
+fn a_list_of_loops_is_one_of_drawings() {
+    let own = "fn two() -> Result<List<Drawing>> {
+    let both = for i in 0..2 { circle(radius: 1mm, at: (5mm * i, 0mm))? }
+    Ok(both)
+}
+fn half(counts: List<Number>) -> Number { counts.sum() / 2 }
+fn use_them() -> Result<()> {
+    dbg(two()?.len())
+    dbg(half([1, 2].reversed()))
+    Ok(())
+}
+";
+    assert_eq!(errors_of(around(own)), []);
+}
+
+#[test]
+fn a_whole_number_from_a_division_is_told_div() {
+    for line in [
+        "let half: Int = 7 / 2\ndbg(half)",
+        "let digits: List<Int> = [7 / 2, 7 % 2]\ndbg(digits)",
+    ] {
+        let told = errors(line);
+        let [(Code::TypeMismatch, hint)] = &told[..] else {
+            panic!("{line}: {told:?}")
+        };
+        assert!(hint.contains("`a.div(b)`"), "{line}: {hint}");
+    }
+    // one branch of whole numbers and one of others are both numbers
+    let line = "let digits = if condition { [7] } else { [17 / 10, 17 % 10] }\ndbg(digits)";
+    assert_eq!(errors(line), []);
 }

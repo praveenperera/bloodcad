@@ -1,16 +1,24 @@
 //! What the SDK advises, in the words of the language
 
-use bloodcad::Fault;
+use bloodcad::{Fault, FaultCode};
+
+/// The usual reason why a drawing crosses its axis: it lies on the ground, and the axis is upright
+const HALF: &str = "a turned part takes half of its section, with the distance from the axis as x and the height as y: `half.revolve(around: Z, on: FRONT)?`";
 
 /// What the SDK says to those who write Rust, and what works in a model or on the command line
-const HERE: [(&str, &str); 4] = [
+const HERE: [(&str, &str); 6] = [
     (
         "take one of `solids`, or join them with `Solid::join_all`",
         "`parts()` gives its parts, and `solids()?` the bodies of a part. Take one of them, or join them with `join_all(solids)?`",
     ),
     ("`Brightness`", "`channel: .Brightness`"),
+    ("`FrameBodies::Several`", "`bodies: .Several`"),
     ("`Off`", "`.Off`"),
     ("`export_anew`", "`--anew`"),
+    (
+        "such as with `Seat::axis`",
+        "as in `axis(through: place, along: Z).seat(of: lid)`",
+    ),
 ];
 
 /// A hint of the SDK as it holds in a model
@@ -22,6 +30,75 @@ pub fn said_here(hint: &str) -> String {
 
 /// All hints of a fault, if it has any
 pub fn hint_of(fault: &Fault) -> Option<String> {
-    let hints: Vec<String> = fault.hints.iter().map(|own| said_here(own)).collect();
+    let mut hints: Vec<String> = fault.hints.iter().map(|own| said_here(own)).collect();
+    if hints.is_empty() && fault.code == FaultCode::CrossesAxis {
+        hints.push(HALF.into());
+    }
     (!hints.is_empty()).then(|| hints.join(". "))
+}
+
+/// A text whose fractions have at most 9 digits that count: `0.2999999999999998mm` is `0.3mm`
+///
+/// The rest of them comes from rounding in the computer, and nobody can print it
+pub fn without_noise(text: &str) -> String {
+    let is_part = |letter: char| letter.is_ascii_digit() || letter == '.';
+    let mut short = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find(|letter: char| letter.is_ascii_digit()) {
+        let (before, number) = rest.split_at(start);
+        let end = number
+            .find(|letter| !is_part(letter))
+            .unwrap_or(number.len());
+        let (number, after) = number.split_at(end);
+        short.push_str(before);
+        let digits = number.trim_start_matches(['0', '.']).len();
+        // what goes on as 1.5e-7 or v1.2 is no plain fraction
+        let is_plain = number.contains('.')
+            && !after.starts_with('e')
+            && !before.ends_with(char::is_alphabetic);
+        match number.parse::<f64>() {
+            Ok(value) if is_plain && digits > 10 => short.push_str(&rounded(value)),
+            _ => short.push_str(number),
+        }
+        rest = after;
+    }
+    short.push_str(rest);
+    short
+}
+
+/// A number with 9 digits that count and no zeros at its end
+fn rounded(value: f64) -> String {
+    let before_point = value.abs().log10().floor() as i32 + 1;
+    let places = usize::try_from(9 - before_point).unwrap_or(0);
+    let text = format!("{value:.places$}");
+    if text.contains('.') {
+        text.trim_end_matches('0').trim_end_matches('.').into()
+    } else {
+        text
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::without_noise;
+
+    #[test]
+    fn only_noise_is_cut() {
+        for (text, short) in [
+            ("0.2999999999999998mm", "0.3mm"),
+            ("only 0.2999999999999998 mm apart.", "only 0.3 mm apart."),
+            (
+                "(3.111269837220811mm, -3.5mm, 2mm)",
+                "(3.11126984mm, -3.5mm, 2mm)",
+            ),
+            ("0.000012345678912345mm", "0.0000123456789mm"),
+            ("99.99999999999999%", "100%"),
+            ("1.2345678912e-7", "1.2345678912e-7"),
+            ("lid-12345678901 has 0.1 mm", "lid-12345678901 has 0.1 mm"),
+            ("0.0mm", "0.0mm"),
+            ("", ""),
+        ] {
+            assert_eq!(without_noise(text), short);
+        }
+    }
 }

@@ -1,11 +1,12 @@
 //! Holes and bosses, drawings on faces, and shapes on a grid
 
+use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
 use crate::model::{around, errors, printed, run_with};
 use bloodcad::{Point3, Printer, Solid, mm, write_stl_text};
 use bloodcad_lang::source::Source;
-use bloodcad_lang::{Job, Limits, run};
+use bloodcad_lang::{Job, Limits, calls, run};
 
 /// What stands behind the equals signs
 fn values_of(lines: &str) -> Vec<String> {
@@ -45,6 +46,55 @@ let _many = dbg(body.features(features().holes()).unwrap_len())
             "2"
         ]
     );
+}
+
+#[test]
+fn a_function_takes_what_a_case_of_the_sdk_holds() {
+    let lines = format!(
+        "fn floor(end: HoleEnd) -> Text {{ match end {{ .Flat => \"flat\", .Open => \"open\", _ => \"other\" }} }}
+{PLATE}let screw = body.find_feature(features().holes().blind())?
+let _ends = dbg(match screw.kind() {{
+    .Hole(mouth, floor: end, ..) => (floor(mouth), floor(end))
+    _ => (\"none\", \"none\")
+}})"
+    );
+    assert_eq!(values_of(&lines), ["(open, flat)"]);
+}
+
+#[test]
+fn every_type_that_a_call_shows_has_a_name_in_a_model() {
+    let mut names = BTreeSet::new();
+    for call in calls(None) {
+        for word in call
+            .signature
+            .split(|own: char| !own.is_alphanumeric() && own != '.')
+        {
+            // `Surface.Flat` has a type in front of the dot, `one.name` a value, and a constant such as `FRONT` no small letter
+            let name = word.split('.').next().unwrap_or_default();
+            let is_type = name.starts_with(|own: char| own.is_ascii_uppercase())
+                && name.contains(|own: char| own.is_ascii_lowercase());
+            if is_type {
+                names.insert(name.to_string());
+            }
+        }
+    }
+    for known in ["HoleEnd", "OutlineShape", "BoreEnd", "Surface", "Solid"] {
+        assert!(names.contains(known), "{known} is not in {names:?}");
+    }
+    for name in &names {
+        let takes = match name.as_str() {
+            "List" | "Option" | "Result" => format!("{name}<Length>"),
+            _ => name.clone(),
+        };
+        let source = Source::new(
+            "example.bcad",
+            around(&format!("fn own(_given: {takes}) -> Int {{ 3 }}")),
+        );
+        let outcome = run_with(&source, &[]);
+        let told = errors(&outcome);
+        let told: Vec<_> = told.iter().map(|own| own.message.as_str()).collect();
+        assert!(told.is_empty(), "{name}: {told:?}");
+    }
 }
 
 #[test]
@@ -141,6 +191,7 @@ let steel = foot.balance(7.8g/cm3)?
 let _mass = dbg(steel.mass())
 let _center = dbg(steel.center())
 let _both = dbg(balance_of([steel, steel])?.mass())
+let _turn = dbg((steel.inertia_around(Z) / 1g / 1mm2).round())
 let long = box(width: 50mm, depth: 6mm, height: 4mm, center: (0mm, 0mm, 0mm))?.moved(turn(30deg, around: Z))?.main_box()
 let _long = dbg((long.length, long.width, long.height))
 let _near = dbg(foot.nearest_to((20mm, 0mm, -2mm))?)";
@@ -150,6 +201,7 @@ let _near = dbg(foot.nearest_to((20mm, 0mm, -2mm))?)";
             "28.08g",
             "(0mm, 0mm, -2mm)",
             "56.16g",
+            "4212",
             "(50mm, 6mm, 4mm)",
             "(15mm, 0mm, -2mm)"
         ]
@@ -318,6 +370,19 @@ let _other = dbg(match file.read_3mf() { Ok(_) => \"read\", Err(own) => if own.c
         told_with(stl.as_bytes(), lines).expect("the file is right"),
         ["(10mm, 20mm, 30mm)", "[1]", "254mm", "bad file"]
     );
+    // its faces and holes are found like those of a part that the model makes
+    let round = Solid::cylinder(mm(3.0), mm(40.0), (mm(0.0), mm(0.0), mm(-20.0))).expect("a pin");
+    let block = Solid::block(mm(20.0), mm(20.0), mm(30.0), Point3::ORIGIN).expect("a block");
+    let drilled = block.cut(&round).expect("a block with a hole");
+    let stl = write_stl_text(&[drilled], "drilled").expect("a file");
+    let lines = "let body = file.read_stl(unit: .Millimeter)?.solid()?
+let hole = body.find_feature(features().holes().through())?
+let _size = dbg((hole.radius().or(0mm) - 3mm).abs() < 0.001mm)
+let _deep = dbg(body.stretched(plane(at: (0mm, 8mm, 0mm), facing: Y)?, by: 5mm)?.bounds().size().y)";
+    assert_eq!(
+        told_with(stl.as_bytes(), lines).expect("the file is right"),
+        ["true", "25mm"]
+    );
     // the format has no unit, and nothing guesses one
     let without = told_with(stl.as_bytes(), "file.read_stl()?").unwrap_err();
     assert!(
@@ -366,4 +431,29 @@ let _all = dbg(join_all(bodies)?.volume())";
         told_with(stl.as_bytes(), lines).expect("the file is right"),
         ["2000mm3"]
     );
+}
+
+#[test]
+fn a_bought_part_gives_its_sizes_and_its_solid() {
+    let motor = include_bytes!("../../../bloodcad/tests/samples/motor.step");
+    let lines = "let bought = file.read_step()?
+let _names = dbg(for body in bought.bodies() { body.name() })
+let motor = bought.body(\"motor\")?
+let holes = motor.solid()?.find_features(features().holes().with_radius(1.25mm))?
+let _count = dbg((holes.len(), motor.places().len(), motor.placed()?.len()))
+let _all = dbg(bought.solids()?.len())
+let _told = dbg(bought.listing()?)
+let _none = dbg(match bought.body(\"gear\") { Ok(_) => \"there\", Err(own) => own.reason() })";
+    let told = told_with(motor, lines).expect("the file is read");
+    let has = |text: &str| told.iter().any(|own| own.contains(text));
+    assert!(
+        has("[\"motor\", \"plug\"]") || has("[motor, plug]"),
+        "{told:?}"
+    );
+    assert!(has("(4, 1, 1)"), "{told:?}");
+    assert!(told.iter().any(|own| own == "2"), "{told:?}");
+    assert!(has("42.3 x 42.3 x 60"), "{told:?}");
+    assert!(has("gear"), "{told:?}");
+    let broken = told_with(b"no step file", "let _bought = file.read_step()?");
+    assert!(broken.is_err(), "{broken:?}");
 }

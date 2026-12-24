@@ -1,0 +1,16 @@
+//! A flat grille for an air vent with staggered rows of round holes
+
+/// The plate
+input thick: Length = 3mm in 2mm..=6mm
+
+fn build() -> Result<Design> {
+    let rows = for row in -18..=18 {
+        // every second row is half a step to the side and has one hole less
+        let most = if row % 2 == 0 { 15 } else { 14.5 }
+        let count = if row % 2 == 0 { 31 } else { 30 }
+        for i in 0..count { circle(radius: 2.5mm, at: (7mm * (i - most), 6mm * row))? }
+    }
+    let screws = for x in [-112mm, 112mm] { for y in [-112mm, 112mm] { circle(radius: 2.25mm, at: (x, y))? } }
+    let plate = rounded_rectangle(width: 240mm, height: 240mm, radius: 10mm)?
+    design(parts: [part("part", plate.with_holes(rows.flat().concat(screws.flat()))?.extrude(thick)?)?])
+}

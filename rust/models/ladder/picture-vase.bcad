@@ -1,0 +1,59 @@
+//! A vase for a light with a picture around it: the wall is thinner where the picture is bright
+
+/// Of the wall, before the picture
+input wall: Length = 3mm in 2.8mm..=4mm
+
+let high = 100mm
+
+/// The two arcs of the outside: the lower one bulges around `belly`, the upper one bends the other way around `waist`
+let belly = 80mm
+let waist = 30mm
+let belly_center = -50mm
+let waist_center = 48mm
+let widest = 35mm
+
+fn build() -> Result<Design> {
+    let hollow = side(inward: 0mm, low: 0mm, high: high)?.cut(side(inward: wall, low: 3mm, high: high + 1mm)?)?
+    // the map starts and ends behind the place, which puts the angle 0 on the +x side
+    let around = hollow.whole_skin_at(at: (-30mm, 0mm, widest), up: Z)?
+    let rows = for r in 0..400 {
+        // from the top down, as in a picture
+        let up = 1 - (r + 0.5) / 400
+        for c in 0..576 { 1 - depth(turn: 360deg * (c + 0.5) / 576, up: up) / 2.3 }
+    }
+    let lit = hollow.engraved_texture(
+        height_map(rows)?,
+        on: around.skin,
+        span: .Around(1),
+        height: around.length - 10mm,
+        relief: 2.3mm,
+        cell: 0.5mm,
+        fade: 10mm,
+    )?
+    design(parts: [part("part", lit.solid)?])
+}
+
+/// The turned solid behind the outside, between two heights
+fn side(inward: Length, low: Length, high: Length) -> Result<Solid> {
+    let apart = waist_center - belly_center
+    let neck = widest + ((belly + waist).squared() - apart.squared()).sqrt()
+    let lower = belly - inward
+    let upper = waist + inward
+    // both arcs meet on the line between their middles
+    let share = lower / (belly + waist)
+    let joint = (belly_center + apart * share, widest + (neck - widest) * share)
+    let foot = belly_center + (lower.squared() - (low - widest).squared()).sqrt()
+    let rim = waist_center - (upper.squared() - (high - neck).squared()).sqrt()
+    path(from: (0mm, low))?
+        .line((foot, low))?
+        .arc(through: (belly_center + lower, widest), to: joint)?
+        .arc(through: (waist_center - upper, neck), to: (rim, high))?
+        .line((0mm, high))?
+        .close()?
+        .revolve(around: Z, on: FRONT)
+}
+
+/// How deep the picture is in mm, for the angle and a share of the way up
+fn depth(turn: Angle, up: Number) -> Number {
+    1.2 + 0.7 * sin(4 * turn - 720deg * up) + 0.4 * cos(turn) * sin(180deg * up)
+}

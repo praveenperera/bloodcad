@@ -491,6 +491,35 @@ fn the_formatter_replaces_a_file_whole_or_not_at_all() {
 }
 
 #[test]
+fn a_step_file_says_what_is_in_it() {
+    let folder = Folder::new("listing", &[("wrong.step", "no such file")]);
+    let motor = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../bloodcad/tests/samples/motor.step"
+    );
+    let (exit, text) = folder.told(&["listing", motor]);
+    assert_eq!(exit, 0);
+    assert_has(
+        &text,
+        &[
+            "2 bodies",
+            "body 1 \"motor\": 42.3 x 42.3 x 60",
+            "4 holes, each 2.5 wide",
+        ],
+    );
+    let (exit, text) = folder.told(&["listing", motor, "plug", "--json"]);
+    assert_eq!((exit, field(&text, "ok")), (0, "true"));
+    assert_has(&text, &["6 x 16 x 10"]);
+    assert!(!text.contains("4 holes"), "{text}");
+    let (exit, text) = folder.told(&["listing", motor, "gear"]);
+    assert_eq!(exit, 2);
+    assert_has(&text, &["error[not_found]", "\"plug\"", "hint: "]);
+    let (exit, text) = folder.told(&["listing", "wrong.step", "--json"]);
+    assert_eq!((exit, field(&text, "ok")), (2, "false"));
+    assert_eq!(folder.told(&["listing", "none.step"]).0, 2);
+}
+
+#[test]
 fn codes_and_calls_can_be_looked_up() {
     let folder = Folder::new("look", &[]);
     let (exit, text) = folder.told(&["explain", "error[open_path]:"]);
@@ -506,7 +535,10 @@ fn codes_and_calls_can_be_looked_up() {
     assert_eq!(exit, 0);
     assert_has(
         &text,
-        &["circle(radius: Length) -> Result<Loop>", "extrude("],
+        &[
+            "circle(radius: Length, at: Option<Point2>) -> Result<Loop>",
+            "extrude(",
+        ],
     );
     // as a model writes it
     let (exit, text) = folder.told(&["calls", "printer.hole"]);
@@ -515,7 +547,7 @@ fn codes_and_calls_can_be_looked_up() {
         &text,
         &["hole(printer: Printer, diameter: Length) -> Length"],
     );
-    let (exit, text) = folder.told(&["calls", "fillet"]);
+    let (exit, text) = folder.told(&["calls", "fillet_edges"]);
     assert_eq!(exit, 2);
     assert_has(&text, &["drawing.rounded(1mm)?"]);
     assert_eq!(folder.told(&["calls", "body.zzz(..)"]).0, 2);

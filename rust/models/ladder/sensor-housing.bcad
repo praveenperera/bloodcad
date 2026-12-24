@@ -1,0 +1,47 @@
+//! A housing with a domed top for an air sensor, and a bottom plate that clicks into its windows
+
+/// Along the housing
+input length: Length = 90mm in 84mm..=110mm
+
+let depth = 60mm
+let wall = 2mm
+let ball = 150mm
+
+fn build() -> Result<Design> {
+    let outside = domed(less: 0mm)?
+    let inside = domed(less: wall)?
+    let post_at = [(-32mm, -18mm), (32mm, -18mm), (-32mm, 18mm), (32mm, 18mm)]
+    // the posts reach into the dome, and what sticks out of it goes away
+    let posts = for (x, y) in post_at { cylinder(radius: 3.5mm, height: 34mm, at: (x, y, 6mm))?.common(outside)? }
+    let screws = for (x, y) in post_at { cylinder(radius: 1.25mm, height: 11mm, at: (x, y, 5mm))? }
+    let slot = rounded_rectangle(width: 2.5mm, height: 30mm, radius: 1.25mm)?.extrude(20mm)?
+    let slots = for i in -3..=3 { slot.moved((i * 5mm, 0mm, 25mm))? }
+    let windows = for x in [-20mm, 20mm] { box(width: 8.6mm, depth: depth + 2mm, height: 4.2mm, center: (x, 0mm, 15.9mm))? }
+    let housing = outside.cut(inside)?.join_all(posts)?.cut_all(screws)?.cut_all(slots)?.cut_all(windows)?
+
+    let foot = rounded_rectangle(width: length, height: depth, radius: 12mm)?.extrude(2.4mm)?.moved((0mm, 0mm, -2.6mm))?
+    let field = rounded_rectangle(width: length - 4.6mm, height: depth - 4.6mm, radius: 9.7mm)?.extrude(2mm)?.moved((0mm, 0mm, -0.6mm))?
+    let tongue = tongue()?
+    let turned = tongue.moved(turn(180deg, around: Z))?
+    let tongues = for x in [-20mm, 20mm] { [tongue.moved((x, 0mm, 0mm))?, turned.moved((x, 0mm, 0mm))?] }.flat()
+    let plate = foot.join(field)?.join_all(tongues)?
+    design(parts: [part("housing", housing, supports: .Everywhere)?, part("plate", plate)?])
+}
+
+/// The housing without a room in it, or the room, which is smaller by the wall on every side
+fn domed(less: Length) -> Result<Solid> {
+    let block = rounded_rectangle(width: length - 2 * less, height: depth - 2 * less, radius: 12mm - less)?.extrude(50mm)?
+    let dome = sphere(radius: ball - less, center: (0mm, 0mm, 40mm - ball))?
+    let body = block.common(dome)?
+    body.fillet(edges().beside(faces().sphere()), radius: 6mm - less)
+}
+
+/// A springy tongue at the edge toward +y, with a hook outside
+fn tongue() -> Result<Solid> {
+    let out = depth / 2 - 2.3mm
+    let side = polygon([
+        (out - 1.4mm, 0mm), (out, 0mm), (out, 14mm), (out + 1.5mm, 14mm), (out + 1.5mm, 15mm), (out, 17.5mm), (out - 1.4mm, 17.5mm),
+    ])?
+    // y of the drawing is up, and its x runs along y
+    side.extrude(8mm, on: plane(at: (-4mm, 0mm, 0mm), facing: X)?)
+}
