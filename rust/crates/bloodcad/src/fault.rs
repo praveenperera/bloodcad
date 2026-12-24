@@ -199,6 +199,32 @@ codes! {
     BadPath = "bad_path",
     /// A move stretches a shape that is given by distances
     Stretched = "stretched",
+    /// The rows of a free surface have different lengths, lie on each other, or are too few
+    BadRows = "bad_rows",
+    /// The degrees, weights or knots of a free surface do not fit its control points
+    BadControls = "bad_controls",
+    /// A free surface has no clear side, because it folds back or is only a line
+    Pinched = "pinched",
+    /// A free surface has a sharp edge, where a wall has no direction
+    Creased = "creased",
+    /// A free surface bends too tightly for the wall
+    BendTooTight = "bend_too_tight",
+    /// Seen from the plane below it, a free surface stands upright, hangs over or covers itself
+    Overhangs = "overhangs",
+    /// A free surface reaches the plane that a block goes down to
+    BelowFloor = "below_floor",
+    /// A point of a patch lies outside of its loop, or over the loop or another point
+    StrayPoint = "stray_point",
+    /// A direction does not fit the loop of a patch or the top of a dome
+    Askew = "askew",
+    /// A guide of a loft does not touch an outline
+    StrayGuide = "stray_guide",
+    /// A loft goes past its outlines by more than allowed
+    Bulges = "bulges",
+    /// A plane has no material on one of its sides, or lies between two bodies
+    Missed = "missed",
+    /// A part leans, bends or ends where it has to run straight
+    NotStraight = "not_straight",
     /// The budget of the run is used up
     OverBudget = "budget",
 }

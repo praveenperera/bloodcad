@@ -17,7 +17,7 @@ pub(super) struct Rings {
 
 /// Twice the most that both triangles of a quad `a b c d` stray from the straight lines between its
 /// sides
-fn quad_twist(a: V3, b: V3, c: V3, d: V3) -> f64 {
+pub(crate) fn quad_twist(a: V3, b: V3, c: V3, d: V3) -> f64 {
     let n = (c - a).cross(d - b);
     if n.len() < 1e-12 {
         0.0

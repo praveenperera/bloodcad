@@ -412,6 +412,19 @@ fn fill_all(
     Ok(Woven { weave, from })
 }
 
+impl Solid {
+    /// The surface without specks, slivers and folds
+    ///
+    /// A wall close to a speck in thickness can get holes when specks are merged away, and its sides
+    /// then pass through each other. So a damaged result is cleaned again with a finer speck
+    pub(crate) fn settled(self) -> Result<Self, ShapeError> {
+        let all = Table::filled(self.triangle_count(), true);
+        let again = self.clone();
+        let done = proven_clean(self.into(), || again.clone().into(), &all)?;
+        Ok(done.solid)
+    }
+}
+
 /// Cleans `raw` in place. `again` makes the same draft once more, as nearly no result needs a
 /// second try. `fresh` marks the triangles that need a look. All others come from a solid at rest
 fn proven_clean(
