@@ -492,7 +492,7 @@ fn a_block_with_steps_stands_wherever_its_value_can() {
             "box(width: 2mm, depth: 2mm, height: 2mm, center: (0mm, #, 0mm))?.bounds().center()",
             "0",
         ),
-        ("polar(1mm, #)", "0"),
+        ("polar(radius: 1mm, angle: #)", "0"),
         ("\"{ # } { # }\"", "4mm"),
         ("[1mm, 2mm][#]", "1"),
         ("# * 5mm", "0"),
