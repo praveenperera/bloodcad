@@ -1,6 +1,7 @@
 //! Every check, on parts whose numbers are known by hand
 
 mod balance;
+mod file;
 mod fits;
 mod foot;
 mod gaps;

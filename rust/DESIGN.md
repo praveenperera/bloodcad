@@ -105,9 +105,14 @@ Inputs (declared sizes with ranges) + Printer
   which the report then shows
 - An answer that holds can be a warning: it keeps nothing from being printed, and a person should look at it, as at a thin wall or
   a tall part on a small foot. It keeps its number, limit and place, which a note has no room for
-- `verify` looks at every part the way the files hold it, with points in single precision, and at the triangles themselves with
-  `check`. Only thin walls and overhangs are looked for in the solid as it was made, since
-  rounding tilts flat faces
+- `verify` looks at every part the way the files hold it, with points in single precision. Only thin walls and overhangs are
+  looked for in the solid as it was made, since rounding tilts flat faces
+- Two proofs that share no code tell whether the triangles of a part are closed and free of crossings: that of the kernel and
+  that of `check`. Both have to pass, and neither excuses the other. Gaps, fits, slides, sizes, volume and mass are the
+  engine's own answers, and `check` stays a second opinion on them
+- This has a cost. For closed triangles, crossings and bodies that overlap in one part, a later run of `bloodcad-check` over the
+  files repeats code that `verify` has run already. It finds faults of writing and of the files, but not a fault of `check`
+  itself. The independent views there are the proof of the kernel and the comparison with the kept results of Blood
 - The checks are those of the Blood packages with the same limits, in `checks`. They judge the whole design in one go, so one
   run shows all faults. A plate layout that only an export makes is checked before the first file is written
 - Every answer gives its assumptions. No years of service from a static strength
