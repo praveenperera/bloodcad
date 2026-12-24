@@ -162,12 +162,9 @@ pub(super) fn check<'a>(
     check_overlaps(filed, &pressed, answers);
     let named = |name: &Name| filed.iter().find(|f| f.piece.name == *name);
     let fits: Vec<&PartFit> = fits.collect();
-    answers.extend(in_parallel(&fits, |fit| {
+    let told = in_parallel(&fits, |fit| {
         let parts = fit.parts();
-        let subject = match fit.rule {
-            FitRule::RestsOn => Subject::RestsOn,
-            FitRule::Clearance { .. } | FitRule::Press => Subject::Clearance,
-        };
+        let subject = fit.subject();
         let [Some(first), Some(second)] = parts.map(named) else {
             let missing = parts.into_iter().find(|n| named(n).is_none());
             let text = format!(
@@ -189,6 +186,10 @@ pub(super) fn check<'a>(
             }
         };
         found.unwrap_or_else(|e: ShapeError| cannot_compare(subject, parts, e))
+    });
+    answers.extend(fits.iter().zip(told).map(|(fit, answer)| Answer {
+        detail: fit.detail(),
+        ..answer
     }));
 }
 

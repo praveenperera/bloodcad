@@ -4,7 +4,7 @@ use bloodcad_check::NamedMesh;
 use bloodcad_kernel::{Mesh as Triangles, ORIGIN, RoundOptions, ShapeErrorKind, cylinder};
 
 use super::super::Outcome::{Failed, Passed};
-use super::super::file::{judged, sharing_bodies};
+use super::super::file::{OfFile, judged, sharing_bodies};
 use super::*;
 
 /// An STL file of triangles, as some other program could write it
@@ -28,8 +28,10 @@ fn triangles_of(blocks: &[Solid]) -> Vec<[V3; 3]> {
 fn read(file: &[u8]) -> (Option<NamedMesh>, Vec<Answer>) {
     let block = thing(&cube(1.0, 1.0, 1.0, ORIGIN));
     let design = Design::new(&Printer::unmeasured(), vec![block], vec![], vec![]).unwrap();
+    let set = design.piece_set();
+    let piece = &set.pieces[0];
     let mut answers = Vec::new();
-    let mesh = judged(file, &design.piece_set().pieces[0], "", &mut answers).unwrap();
+    let mesh = judged(file, OfFile::new(piece, &piece.bodies[0]), &mut answers).unwrap();
     (mesh, answers)
 }
 

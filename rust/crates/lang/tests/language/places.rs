@@ -108,11 +108,17 @@ fn build() -> Result<Design> {
             Ok(verified) => verified.report().clone(),
             Err(refused) => refused.report,
         };
+        // parts that press are not pulled apart before the gap is measured
+        let fit = match class {
+            "Press" => "clearance:plate+peg",
+            _ => "clearance:plate+peg/0,0,",
+        };
+        let ids: Vec<String> = report.answers.iter().map(|own| own.id()).collect();
+        let of_fit = |id: &&String| id.starts_with("clearance:plate+peg");
+        let found: Vec<&String> = ids.iter().filter(of_fit).collect();
         assert!(
-            report
-                .answers
-                .iter()
-                .any(|own| own.id() == "clearance:plate+peg")
+            found.len() == 1 && found[0].starts_with(fit) && (class != "Press" || found[0] == fit),
+            "{class}: {found:?}"
         );
         let open: Vec<_> = report.open().map(|own| own.id()).collect();
         assert!(open.is_empty(), "{class}: {open:?}");

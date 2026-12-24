@@ -178,8 +178,9 @@ pub fn outside_budget<R>(work: impl FnOnce() -> R) -> Result<R, Limit> {
     limit_now().map_or(Ok(made), Err)
 }
 
-/// The limit that the budget of this thread has come to
-fn limit_now() -> Option<Limit> {
+/// The limit that the budget of this thread has come to. It stays, so an error that comes with one may
+/// only say that the work did not finish, and nothing about the shape
+pub fn limit_now() -> Option<Limit> {
     WATCH.with(|w| w.borrow().as_ref().and_then(|w| w.look()))
 }
 

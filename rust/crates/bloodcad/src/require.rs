@@ -1,5 +1,7 @@
 //! What a design asks of its parts
 
+use std::fmt;
+
 use bloodcad_units::{Clearance, Density, Length, Mass, Positive, Typed, Volume};
 
 use crate::digest::{Digested, Digester};
@@ -9,10 +11,27 @@ use crate::name::Name;
 use crate::part::Part;
 use crate::point::Point3;
 use crate::printer::{Fit, Gap, Printer};
-use crate::text::tidy;
+use crate::report::{Detail, Subject};
+use crate::text::{point_text, tidy};
 
 /// How far a measured gap may be off, in mm, which facets of curves take up
 pub(crate) const GAP_WITHIN: f64 = 0.02;
+
+/// What an answer measures, without the limits for it. A design asks each of them once
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct Question {
+    subject: Subject,
+    parts: Vec<Name>,
+    /// How far the second part goes first, as an ID has it
+    pull: String,
+}
+
+impl fmt::Display for Question {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let parts: Vec<&str> = self.parts.iter().map(Name::as_str).collect();
+        write!(f, "{} of {}", self.subject.as_str(), parts.join(", "))
+    }
+}
 
 /// How two parts of the finished object meet
 ///
@@ -312,6 +331,42 @@ impl PartFit {
         )
     }
 
+    /// What the answer to it is about
+    pub(crate) fn subject(&self) -> Subject {
+        match self.rule {
+            FitRule::RestsOn => Subject::RestsOn,
+            FitRule::Clearance { .. } | FitRule::Press => Subject::Clearance,
+        }
+    }
+
+    fn pull(&self) -> Point3 {
+        match self.rule {
+            FitRule::Clearance { pull, .. } => pull,
+            FitRule::Press | FitRule::RestsOn => Point3::ORIGIN,
+        }
+    }
+
+    /// What tells its answer from those of other fits between the same parts
+    pub(crate) fn detail(&self) -> Option<Detail> {
+        let pull = self.pull();
+        (pull != Point3::ORIGIN).then_some(Detail::Pulled(pull))
+    }
+
+    /// What it measures. The gap between two parts is the same from both sides
+    pub(crate) fn question(&self) -> Question {
+        let (subject, pull) = (self.subject(), self.pull());
+        let (first, second, pull) = if subject == Subject::Clearance && self.second < self.first {
+            (&self.second, &self.first, -pull)
+        } else {
+            (&self.first, &self.second, pull)
+        };
+        Question {
+            subject,
+            parts: vec![first.clone(), second.clone()],
+            pull: point_text(pull.into()),
+        }
+    }
+
     /// The names of both parts
     pub fn parts(&self) -> [&Name; 2] {
         [&self.first, &self.second]
@@ -380,6 +435,24 @@ impl Requirement {
         Self {
             part: part.name().clone(),
             rule,
+        }
+    }
+
+    /// What the answer to it is about
+    pub(crate) fn subject(&self) -> Subject {
+        match self.rule {
+            Rule::VolumeAtMost(_) => Subject::VolumeAtMost,
+            Rule::VolumeAtLeast(_) => Subject::VolumeAtLeast,
+            Rule::MassAtMost { .. } => Subject::MassAtMost,
+            Rule::FitsIn(_) => Subject::Size,
+        }
+    }
+
+    pub(crate) fn question(&self) -> Question {
+        Question {
+            subject: self.subject(),
+            parts: vec![self.part.clone()],
+            pull: String::new(),
         }
     }
 

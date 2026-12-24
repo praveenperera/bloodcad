@@ -114,7 +114,10 @@ fn a_model_goes_all_the_way_to_a_report() {
     );
     // 8064 mm³ at 1.24 g/cm³ are 9.999 g
     assert_eq!(
-        (found(Subject::Mass, "lid"), found(Subject::Size, "base")),
+        (
+            found(Subject::MassAtMost, "lid"),
+            found(Subject::Size, "base")
+        ),
         (Verdict::Holds, Verdict::Fails)
     );
     // the lid is in the middle of the base
@@ -126,7 +129,7 @@ fn a_model_goes_all_the_way_to_a_report() {
         (Verdict::Fails, Verdict::Fails)
     );
 
-    let open = ["overlap:base+lid", "clearance:base+lid", "size:base"];
+    let open = ["overlap:base+lid", "clearance:base+lid/0,0,2", "size:base"];
     let verified = design.clone().verify(&Exceptions::named(open)).unwrap();
     assert_eq!(verified.report().exceptions, open);
     assert_eq!(verified.report().digest, design.digest());

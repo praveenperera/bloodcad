@@ -113,7 +113,7 @@ pub use assembly::{
 pub use ball::InnerBall;
 pub use boolean::{BooleanDoubt, Look, Operation};
 pub use bounds::{Bounds, Bounds2};
-pub use budget::{Budget, Limit, check_budget, outside_budget};
+pub use budget::{Budget, Limit, check_budget, limit_now, outside_budget};
 pub use bulge::LOFT_BULGE;
 pub use chosen::{ChosenEdges, ChosenFaces};
 pub use curve::{Curve, CurveKind, OnCurve, Shared};

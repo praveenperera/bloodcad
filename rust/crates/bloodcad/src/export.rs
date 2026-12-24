@@ -9,10 +9,10 @@ pub use files_in::FilesIn;
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
-use bloodcad_kernel::Affine;
+use bloodcad_kernel::{Affine, check_budget};
 
-use crate::checks::{Filed, check_layout};
-use crate::fault::{Fault, FaultCode, Result};
+use crate::checks::check_layout;
+use crate::fault::{Fault, FaultCode, InStep, Result};
 use crate::part::Body;
 use crate::pictures::Pictures;
 use crate::piece::{Piece, PieceSet};
@@ -145,13 +145,14 @@ impl Verified {
     /// The report about another layout than the one that `verify` looked at. Refused when something
     /// is wrong with it
     fn report_on<'l>(&self, plates: impl ExactSizeIterator<Item = &'l [Laid]>) -> Result<Report> {
-        let filed: Vec<Filed<'_>> = self.set.pieces.iter().map(Filed::of).collect();
-        let found = check_layout(&filed, plates, self.design().printer().bed());
+        let found = check_layout(&self.set.filed(), plates, self.design().printer().bed());
         let report = self.report().with_layout(found);
         let open: Vec<String> = report.open().map(ToString::to_string).collect();
         if open.is_empty() {
             return Ok(report);
         }
+        // what nobody could measure in time says nothing about the layout
+        check_budget().step("export")?;
         let reason = format!(
             "the parts lie in the order of the files in the folder, and that layout is not good: {}",
             open.join("; ")
@@ -199,6 +200,9 @@ impl Piece {
             _ => None,
         };
         let mesh = Mesh::of(b.solid().kernel()).map_err(|e| {
+            if e.code == FaultCode::OverBudget {
+                return e;
+            }
             let reason = format!(
                 "in a file, {}. A wall or gap may be too thin, or two surfaces touch along an edge",
                 e.reason

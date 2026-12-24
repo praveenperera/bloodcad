@@ -6,7 +6,7 @@ use std::fmt;
 use bloodcad_kernel::trig::atan2;
 use bloodcad_kernel::{self as kernel, Bounds, Id, Side, Table, V3, find_fold, v3};
 
-use crate::fault::{Fault, FaultCode, Result};
+use crate::fault::{Fault, FaultCode, InStep, Result};
 use crate::text::{short, spot};
 
 /// The most triangles in one mesh
@@ -218,7 +218,7 @@ impl Mesh {
     }
 
     /// The corners of each triangle
-    pub(super) fn places(&self) -> impl ExactSizeIterator<Item = [V3; 3]> {
+    pub(crate) fn places(&self) -> impl ExactSizeIterator<Item = [V3; 3]> {
         self.triangles.iter().map(|&t| self.corners(t))
     }
 
@@ -276,8 +276,8 @@ impl Mesh {
             shell[t] = root(&mut shell, t);
         }
         let places: Vec<[V3; 3]> = self.places().collect();
-        let fold = find_fold(&places, &pair).expect("every edge has two sides");
-        match fold {
+        // a limit of the budget ends the search, and says nothing about the mesh
+        match find_fold(&places, &pair).step("mesh")? {
             Some(place) => Err(refused(format!(
                 "triangles at {} lie folded onto each other. A wall, a gap or an edge is too thin there",
                 spot(place)

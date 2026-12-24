@@ -1,0 +1,81 @@
+use bloodcad_units::{Length, Quantity};
+
+use super::*;
+use crate::name::Name;
+use crate::point::Point3;
+use crate::report::Subject;
+
+fn mm(count: f64) -> Quantity {
+    Length::mm(count).into()
+}
+
+/// A gap between two bodies of a part, which should be 0.2 mm wide
+fn gap(verdict: Verdict, wide: f64, text: &str) -> Answer {
+    Answer {
+        parts: vec![Name::new("chain").unwrap()],
+        measured: Some(mm(wide)),
+        limits: Some(Limits::AtLeast(mm(0.2))),
+        place: Some(Point3::new(Length::mm(wide), Length::ZERO, Length::ZERO)),
+        ..Answer::new(Subject::BodyGap, verdict, text.into())
+    }
+}
+
+#[test]
+fn what_is_found_about_one_question_is_one_answer_that_tells_all_of_it() {
+    let warned = Answer {
+        assumptions: vec!["the nozzle is new".into()],
+        ..Answer::warning(
+            Subject::BodyGap,
+            "wide between c and d at (0.3, 0, 0)".into(),
+        )
+    };
+    let warned = Answer {
+        text: warned.text,
+        is_warning: true,
+        assumptions: warned.assumptions,
+        ..gap(Verdict::Holds, 0.3, "")
+    };
+    let unclear = Answer {
+        measured: None,
+        limits: None,
+        place: None,
+        ..gap(Verdict::NotClear, 0.0, "nobody measured d and e")
+    };
+    let lid = Answer {
+        parts: vec![Name::new("lid").unwrap()],
+        ..gap(Verdict::Holds, 0.5, "between its bodies")
+    };
+    let found = Answers::gather([
+        gap(Verdict::Holds, 0.7, "between nothing"),
+        warned,
+        gap(Verdict::Fails, 0.15, "between a and b."),
+        lid.clone(),
+        unclear,
+        gap(Verdict::Fails, 0.05, "between b and c"),
+    ]);
+    let ids: Vec<String> = found.iter().map(Answer::id).collect();
+    assert_eq!(ids, ["body-gap:chain", "body-gap:lid"]);
+    assert_eq!(found[1], lid);
+    let chain = &found[0];
+    assert_eq!(
+        (chain.verdict, chain.measured, chain.is_warning),
+        (Verdict::Fails, Some(mm(0.05)), true)
+    );
+    assert_eq!(chain.place.unwrap().x, Length::mm(0.05));
+    assert_eq!(
+        chain.text,
+        "between b and c. Also, 0.15mm between a and b, at (0.15, 0, 0). Also, nobody measured d and e. Also, 0.3mm warning: wide between c and d at (0.3, 0, 0)"
+    );
+    assert_eq!(chain.assumptions, ["the nozzle is new"]);
+}
+
+#[test]
+fn a_warning_beside_what_holds_is_the_answer() {
+    let holds = gap(Verdict::Holds, 0.21, "between a and b");
+    let warned = Answer {
+        is_warning: true,
+        ..gap(Verdict::Holds, 0.4, "between b and c")
+    };
+    let found = Answers::gather([holds, warned.clone()]);
+    assert_eq!(found[..], [warned]);
+}

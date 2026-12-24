@@ -212,8 +212,9 @@ fn the_digest_of_a_design_stays_the_same_in_later_versions() {
     let foot = Part::of_bodies("foot", vec![Body::new("sole", &block(30.0), &ink).unwrap()]);
     let foot = foot.unwrap().with_place(Move::shift(up(-10.2))).unwrap();
     let foot = foot.with_plate(2).unwrap().with_most_mid_air(1);
+    let sliding = PartFit::clearance(&bar, &foot, Fit::Sliding).unwrap();
     let fits = vec![
-        PartFit::clearance(&bar, &foot, Fit::Sliding).unwrap(),
+        sliding.pulled(up(-1.0)).unwrap(),
         PartFit::rests_on(&bar, &foot).unwrap(),
         PartFit::press(&foot, &bar).unwrap(),
     ];
@@ -228,6 +229,6 @@ fn the_digest_of_a_design_stays_the_same_in_later_versions() {
     let design = design.with_inputs(vec![("wide".into(), "160mm".into())]);
     assert_eq!(
         design.digest().to_string(),
-        "edee0368c04161ec3443b6941937f0dfb3fb4d74ef2eb822c47d656df13a9c70"
+        "6d519aa800c2aaf14ca041589044263f318a0a8cb1ed63a03d5e51229425fae8"
     );
 }

@@ -165,7 +165,10 @@ fn no_clearance_holds_for_parts_that_touch() {
         );
     }
     let refused = design(0.1, 0.099).unwrap().verify(&Exceptions::none());
-    let answers = of(Subject::Clearance, refused.unwrap_err().report.answers);
+    let answers = of(
+        Subject::Clearance,
+        refused.unwrap_err().report.answers.to_vec(),
+    );
     assert_is(&answers[0], Subject::Clearance, Failed, 0.0);
 }
 

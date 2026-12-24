@@ -54,24 +54,30 @@ fn a_limit_within_the_error_of_a_grid_is_not_clear() {
     // 20 mm to a side have 8000 mm3 and 2400 mm2, so the volume is off by up to 2080 mm3
     let most = |v: f64| Requirement::volume_at_most(&part, Volume::mm3(v)).unwrap();
     let least = |v: f64| Requirement::volume_at_least(&part, Volume::mm3(v)).unwrap();
-    for (what, expected) in [
-        (most(5_000.0), Verdict::Fails),
-        (most(7_000.0), Verdict::NotClear),
-        (most(9_000.0), Verdict::NotClear),
-        (most(10_500.0), Verdict::Holds),
-        (least(5_000.0), Verdict::Holds),
-        (least(7_000.0), Verdict::NotClear),
-        (least(9_000.0), Verdict::NotClear),
-        (least(10_500.0), Verdict::Fails),
+    for (about, what, expected) in [
+        (Subject::VolumeAtMost, most(5_000.0), Verdict::Fails),
+        (Subject::VolumeAtMost, most(7_000.0), Verdict::NotClear),
+        (Subject::VolumeAtMost, most(9_000.0), Verdict::NotClear),
+        (Subject::VolumeAtMost, most(10_500.0), Verdict::Holds),
+        (Subject::VolumeAtLeast, least(5_000.0), Verdict::Holds),
+        (Subject::VolumeAtLeast, least(7_000.0), Verdict::NotClear),
+        (Subject::VolumeAtLeast, least(9_000.0), Verdict::NotClear),
+        (Subject::VolumeAtLeast, least(10_500.0), Verdict::Fails),
     ] {
-        assert_eq!(verdict(&part, what, Subject::Volume), expected);
+        assert_eq!(verdict(&part, what, about), expected);
     }
     let heavy = |grams: f64| {
         let limit = Mass::grams(grams);
         Requirement::mass_at_most(&part, limit, Density::grams_per_cm3(1.0)).unwrap()
     };
-    assert_eq!(verdict(&part, heavy(9.0), Subject::Mass), Verdict::NotClear);
-    assert_eq!(verdict(&part, heavy(10.5), Subject::Mass), Verdict::Holds);
+    assert_eq!(
+        verdict(&part, heavy(9.0), Subject::MassAtMost),
+        Verdict::NotClear
+    );
+    assert_eq!(
+        verdict(&part, heavy(10.5), Subject::MassAtMost),
+        Verdict::Holds
+    );
 }
 
 #[test]
@@ -89,25 +95,29 @@ fn a_volume_is_that_of_the_facets_and_not_of_the_round_shape() {
         let off = (volume.in_mm3() - formula) * side;
         assert!((3.0..10.0).contains(&off), "{off}");
         let speck = Volume::mm3(0.001);
-        for (what, expected) in [
+        for (about, what, expected) in [
             (
+                Subject::VolumeAtLeast,
                 Requirement::volume_at_least(part, volume - speck).unwrap(),
                 Verdict::Holds,
             ),
             (
+                Subject::VolumeAtLeast,
                 Requirement::volume_at_least(part, volume + speck).unwrap(),
                 Verdict::Fails,
             ),
             (
+                Subject::VolumeAtMost,
                 Requirement::volume_at_most(part, volume - speck).unwrap(),
                 Verdict::Fails,
             ),
             (
+                Subject::VolumeAtMost,
                 Requirement::volume_at_most(part, volume + speck).unwrap(),
                 Verdict::Holds,
             ),
         ] {
-            let found = answer(&Printer::unmeasured(), part, vec![what], Subject::Volume);
+            let found = answer(&Printer::unmeasured(), part, vec![what], about);
             assert_eq!(found.verdict, expected);
             assert_eq!(
                 found.assumptions,

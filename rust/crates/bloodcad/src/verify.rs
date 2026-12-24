@@ -5,6 +5,7 @@ use std::fmt;
 use bloodcad_kernel::Limit;
 use bloodcad_units::{Length, Positive, Quantity, Volume};
 
+use crate::answers::Answers;
 use crate::checks::{check_layout, check_without_layout};
 use crate::design::Design;
 use crate::fault::{Fault, FaultCode, Result};
@@ -14,7 +15,7 @@ use crate::piece::{PieceSet, PrintedPiece};
 use crate::place::Move;
 use crate::plates::{Order, Plates};
 use crate::point::Point3;
-use crate::report::{Answer, Limits, Note, Report, Subject, Verdict, in_order};
+use crate::report::{Answer, Limits, Note, Report, Subject, Verdict};
 use crate::require::{Requirement, Rule};
 
 /// The answers that a caller goes on without, by their names as [`Answer::id`] gives them. The
@@ -180,15 +181,17 @@ impl Design {
 
     fn report(&self, set: &PieceSet, plates: &Result<Plates>, exceptions: &Exceptions) -> Report {
         let mut answers: Vec<Answer> = set.answers.clone();
-        let (filed, found) = set
-            .judge(&self.fits, &self.printer)
-            .unwrap_or_else(|limit| (Vec::new(), vec![not_judged(set, limit)]));
-        answers.extend(found);
         let bed = self.printer.bed();
-        answers.extend(match plates {
-            Ok(plates) => check_layout(&filed, plates.iter(), bed),
-            Err(fault) => check_without_layout(&filed, fault, bed),
-        });
+        match set.judge(&self.fits, &self.printer) {
+            Ok((filed, found)) => {
+                answers.extend(found);
+                answers.extend(match plates {
+                    Ok(plates) => check_layout(&filed, plates.iter(), bed),
+                    Err(fault) => check_without_layout(&filed, fault, bed),
+                });
+            }
+            Err(limit) => answers.push(not_judged(set, limit)),
+        }
         for r in &self.requirements {
             answers.extend(
                 self.parts
@@ -207,7 +210,7 @@ impl Design {
             notes.push(Note { part: None, text });
         }
         Report {
-            answers: in_order(answers),
+            answers: Answers::gather(answers),
             exceptions: exceptions.ids().to_vec(),
             notes,
             digest: self.digest(),
@@ -232,12 +235,11 @@ fn meets(part: &Part, r: &Requirement) -> Answer {
     // facets can hold less than a round shape or, around a hole, more, so the answer is about what
     // prints and not about the shape behind it
     let facets = "it is about the facets that print, and round shapes have a little more or less";
-    let (subject, verdict, measured, limits, mut assumptions) = match r.rule {
+    let (verdict, measured, limits, mut assumptions) = match r.rule {
         Rule::VolumeAtMost(limit) => {
             let limit = limit.get();
             let verdict = judge(volume.in_mm3(), error.in_mm3(), limit.in_mm3(), true);
             (
-                Subject::Volume,
                 verdict,
                 Quantity::from(volume),
                 Limits::AtMost(limit.into()),
@@ -248,7 +250,6 @@ fn meets(part: &Part, r: &Requirement) -> Answer {
             let limit = limit.get();
             let verdict = judge(volume.in_mm3(), error.in_mm3(), limit.in_mm3(), false);
             (
-                Subject::Volume,
                 verdict,
                 Quantity::from(volume),
                 Limits::AtLeast(limit.into()),
@@ -265,7 +266,6 @@ fn meets(part: &Part, r: &Requirement) -> Answer {
                 format!("it prints without hollows, at {density}"),
             ];
             (
-                Subject::Mass,
                 verdict,
                 Quantity::from(mass),
                 Limits::AtMost(limit.into()),
@@ -279,7 +279,7 @@ fn meets(part: &Part, r: &Requirement) -> Answer {
             });
             return made.unwrap_or_else(|fault| Answer {
                 parts: vec![part.name().clone()],
-                ..Answer::new(Subject::Size, Verdict::NotClear, fault.to_string())
+                ..Answer::new(r.subject(), Verdict::NotClear, fault.to_string())
             });
         }
     };
@@ -294,7 +294,7 @@ fn meets(part: &Part, r: &Requirement) -> Answer {
         measured: Some(measured),
         limits: Some(limits),
         assumptions,
-        ..Answer::new(subject, verdict, text)
+        ..Answer::new(r.subject(), verdict, text)
     }
 }
 

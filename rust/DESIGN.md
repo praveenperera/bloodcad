@@ -120,6 +120,13 @@ Inputs (declared sizes with ranges) + Printer
   `NotSupported` (the model of the world does not cover it). Export needs `Holds` for all, unless the caller names an exception,
   which the report then shows. An exception that is about nothing refuses the design, as it may be a slip of the pen. The builds
   at the edges of a size ask for the mild form, `Exceptions::IfThere`, as a part may be gone there
+- No two answers of a report have the same ID, so an exception is for one answer. The ID tells the whole question: the subject, the
+  parts, and behind a `/` which named body or way of pulling it is about, as in `closed:sign/letters` or
+  `clearance:base+lid/0,0,2`. It never depends on what else the design asks, and has no numbers from a list. What a check finds in
+  several places without a name, such as loose bodies that are too close, is one answer: `Answers::gather`, the only way into a
+  report, takes the worst verdict with its number and place, and its text tells every other one that does not hold or is a warning.
+  A design that asks the same question twice is refused, as is a part with a name that a piece or a loose pin of a split part could
+  have
 - An answer that holds can be a warning: it keeps nothing from being printed, and a person should look at it, as at a thin wall or
   a tall part on a small foot. It keeps its number, limit and place, which a note has no room for
 - `verify` looks at every part the way the files hold it, with points in single precision. Only thin walls and overhangs are

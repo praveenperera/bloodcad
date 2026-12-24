@@ -546,7 +546,7 @@ fn the_report_goes_with_the_files_and_names_the_design_by_its_digest() {
         let all = report["answers"].as_array().unwrap();
         all.iter().find(|a| a["id"] == id).unwrap().clone()
     };
-    let mass = answer("mass:sign");
+    let mass = answer("mass-at-most:sign");
     assert_eq!(
         (&mass["verdict"], &mass["is_excepted"], &mass["at_most"]),
         (

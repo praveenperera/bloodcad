@@ -20,6 +20,7 @@
 //! # }
 //! ```
 
+mod answers;
 mod assembly;
 mod bounds;
 mod budget;
@@ -79,6 +80,7 @@ mod topology;
 mod verify;
 mod wire;
 
+pub use answers::Answers;
 pub use assembly::{Assembly, Mate, Mated, Seat};
 pub use bloodcad_files::{DxfOptions, FilePlace, FileUnit, GlbList, PictureChannel, ScaleSource};
 pub use bloodcad_kernel::{ControlOptions, LineEnds, SurfaceOptions, WallSide};
@@ -145,7 +147,7 @@ pub use printer::{Bed, Fit, Gap, Printer};
 pub use repair::{
     DroppedPiece, Fewer, FewerTriangles, FilledHole, InnerSurface, Repair, RepairReport, Repaired,
 };
-pub use report::{Answer, Limits, Note, Report, Subject, Verdict};
+pub use report::{Answer, Detail, Limits, Note, Report, Subject, Verdict};
 pub use require::{PartFit, Requirement};
 pub use shell::{WallWay, Walled};
 pub use solid::Solid;

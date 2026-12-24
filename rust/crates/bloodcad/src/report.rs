@@ -4,9 +4,11 @@ use std::fmt;
 
 use bloodcad_units::Quantity;
 
+use crate::answers::Answers;
 use crate::digest::Digest;
 use crate::name::Name;
 use crate::point::Point3;
+use crate::text::plain;
 
 /// What a check looks at
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -56,10 +58,12 @@ pub enum Subject {
     Slide,
     /// The pieces of a split part have all of its material, but for the gaps in the joints
     Fill,
-    /// The volume of a part
-    Volume,
-    /// The weight of a part
-    Mass,
+    /// No more material in a part than this
+    VolumeAtMost,
+    /// No less material in a part than this
+    VolumeAtLeast,
+    /// The weight of a part, which is no more than this
+    MassAtMost,
     /// The size of a part
     Size,
 }
@@ -89,8 +93,9 @@ impl Subject {
             Self::RestsOn => "rests-on",
             Self::Slide => "slide",
             Self::Fill => "fill",
-            Self::Volume => "volume",
-            Self::Mass => "mass",
+            Self::VolumeAtMost => "volume-at-most",
+            Self::VolumeAtLeast => "volume-at-least",
+            Self::MassAtMost => "mass-at-most",
             Self::Size => "size",
         }
     }
@@ -98,7 +103,7 @@ impl Subject {
 
 /// The groups of answers in a report, in their order
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-enum Group {
+pub(crate) enum Group {
     /// Each part and what lies between parts, wherever they print
     Parts,
     /// How the parts lie on the plates
@@ -108,7 +113,7 @@ enum Group {
 }
 
 impl Group {
-    fn of(subject: Subject) -> Self {
+    pub(crate) fn of(subject: Subject) -> Self {
         match subject {
             Subject::Closed
             | Subject::Crossing
@@ -129,16 +134,12 @@ impl Group {
             | Subject::Slide
             | Subject::Fill => Self::Parts,
             Subject::Bed | Subject::Plates | Subject::PlateGap => Self::Layout,
-            Subject::Volume | Subject::Mass | Subject::Size => Self::Requirements,
+            Subject::VolumeAtMost
+            | Subject::VolumeAtLeast
+            | Subject::MassAtMost
+            | Subject::Size => Self::Requirements,
         }
     }
-}
-
-/// The answers in the order of every report, whichever check gave them first. In one group they stay
-/// as they are
-pub(crate) fn in_order(mut answers: Vec<Answer>) -> Vec<Answer> {
-    answers.sort_by_key(|a| Group::of(a.subject));
-    answers
 }
 
 /// The answer to a requirement
@@ -177,6 +178,44 @@ pub enum Limits {
     Between(Quantity, Quantity),
 }
 
+impl fmt::Display for Limits {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::AtLeast(least) => write!(f, "should be at least {least}"),
+            Self::AtMost(most) => write!(f, "should be at most {most}"),
+            Self::Between(least, most) => write!(f, "should be from {least} to {most}"),
+        }
+    }
+}
+
+/// Which of several questions of one subject about the same parts an answer is to
+///
+/// It is the end of [`Answer::id`]
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub enum Detail {
+    /// It is about one of several bodies, as in `closed:sign/letters`
+    Body(Name),
+    /// It is about two of the bodies, as in `overlap:sign/plate+letters`
+    Bodies([Name; 2]),
+    /// The second part goes this way before the gap is measured, as in `clearance:base+lid/0,0,2`.
+    /// The numbers are in mm
+    Pulled(Point3),
+}
+
+impl fmt::Display for Detail {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Body(name) => write!(f, "{name}"),
+            Self::Bodies([one, other]) => write!(f, "{one}+{other}"),
+            Self::Pulled(by) => {
+                let [x, y, z] = [by.x, by.y, by.z].map(|x| plain(x.in_mm()));
+                write!(f, "{x},{y},{z}")
+            }
+        }
+    }
+}
+
 /// What came of one requirement
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
@@ -185,10 +224,13 @@ pub struct Answer {
     pub subject: Subject,
     /// The parts that it is about
     pub parts: Vec<Name>,
+    /// Which question about them it is to, where one subject has several
+    pub detail: Option<Detail>,
     /// Whether it holds
     pub verdict: Verdict,
-    /// Whether it holds, and somebody should look at it before the part prints. Only an answer that
-    /// holds has a warning, as the others keep the design from being printed
+    /// Whether somebody should look at something that holds, before the part prints. An answer that
+    /// does not hold has it too when it is about several bodies or places and one of the others is a
+    /// warning, which its text tells
     pub is_warning: bool,
     /// What was found, if it is a number
     pub measured: Option<Quantity>,
@@ -208,6 +250,7 @@ impl Answer {
         Self {
             subject,
             parts: Vec::new(),
+            detail: None,
             verdict,
             is_warning: false,
             measured: None,
@@ -228,15 +271,20 @@ impl Answer {
         }
     }
 
-    /// The name to except it by, such as `bed:lid`, `clearance:base+lid` or `plates`. Answers with
-    /// the same name are excepted together
+    /// The name to except it by, such as `bed:lid`, `clearance:base+lid` or `plates`
+    ///
+    /// It tells the whole question, so it stays the same whatever else a design asks for. No two
+    /// answers of a report share one, see [`Answers`]
     pub fn id(&self) -> String {
-        let parts: Vec<&str> = self.parts.iter().map(Name::as_str).collect();
-        let subject = self.subject.as_str();
-        if parts.is_empty() {
-            return subject.into();
+        let mut id = String::from(self.subject.as_str());
+        if !self.parts.is_empty() {
+            let parts: Vec<&str> = self.parts.iter().map(Name::as_str).collect();
+            id += &format!(":{}", parts.join("+"));
         }
-        format!("{subject}:{}", parts.join("+"))
+        if let Some(detail) = &self.detail {
+            id += &format!("/{detail}");
+        }
+        id
     }
 }
 
@@ -247,13 +295,8 @@ impl fmt::Display for Answer {
         if let Some(found) = self.measured {
             write!(f, " {found}")?;
         }
-        match self.limits {
-            None => {}
-            Some(Limits::AtLeast(least)) => write!(f, " (should be at least {least})")?,
-            Some(Limits::AtMost(most)) => write!(f, " (should be at most {most})")?,
-            Some(Limits::Between(least, most)) => {
-                write!(f, " (should be from {least} to {most})")?;
-            }
+        if let Some(limits) = self.limits {
+            write!(f, " ({limits})")?;
         }
         write!(f, " {}", self.text)
     }
@@ -273,7 +316,7 @@ pub struct Note {
 #[non_exhaustive]
 pub struct Report {
     /// One for each requirement
-    pub answers: Vec<Answer>,
+    pub answers: Answers,
     /// The names of answers that the caller goes on without
     pub exceptions: Vec<String>,
     /// What else is worth to know
@@ -289,23 +332,32 @@ impl Report {
         let is_other = |a: &&Answer| Group::of(a.subject) != Group::Layout;
         let others = self.answers.iter().filter(is_other).cloned();
         Self {
-            answers: in_order(others.chain(found).collect()),
+            answers: Answers::gather(others.chain(found)),
             ..self.clone()
         }
+    }
+
+    /// Whether the caller goes on without this answer
+    ///
+    /// An exception is for one answer. Should two ever share a name, it is for neither of them, as
+    /// one that nobody has seen could hide behind the other
+    pub fn is_excepted(&self, answer: &Answer) -> bool {
+        let id = answer.id();
+        self.exceptions.contains(&id) && self.answers.iter().filter(|a| a.id() == id).count() == 1
     }
 
     /// The answers that keep the design from being printed
     pub fn open(&self) -> impl Iterator<Item = &Answer> {
         self.answers
             .iter()
-            .filter(|a| a.verdict != Verdict::Holds && !self.exceptions.contains(&a.id()))
+            .filter(|a| a.verdict != Verdict::Holds && !self.is_excepted(a))
     }
 }
 
 impl fmt::Display for Report {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         for a in &self.answers {
-            let excepted = if self.exceptions.contains(&a.id()) {
+            let excepted = if self.is_excepted(a) {
                 " (excepted)"
             } else {
                 ""

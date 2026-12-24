@@ -77,7 +77,7 @@ fn a_body_that_starts_in_the_middle_of_the_first_layer_does_not_end_the_check() 
 }
 
 #[test]
-fn many_bodies_that_are_too_close_get_eight_answers_and_a_count() {
+fn many_bodies_that_are_too_close_are_told_up_to_eight_and_a_count() {
     let mut comb = wall((0.0, 1.0), (0.0, 5.0));
     for i in 1..11 {
         let x = 1.1 * f64::from(i);
@@ -87,11 +87,13 @@ fn many_bodies_that_are_too_close_get_eight_answers_and_a_count() {
         Subject::BodyGap,
         answers(vec![thing(&comb).with_pieces(11).unwrap()]),
     );
-    assert_eq!(gaps.len(), 8);
-    assert!(
-        gaps[7]
-            .text
-            .ends_with(". 2 more pairs of bodies are too close")
+    let [all] = &gaps[..] else {
+        panic!("{gaps:#?}");
+    };
+    assert_is(all, Subject::BodyGap, Failed, 0.1);
+    assert_eq!(
+        all.text.matches("where these bodies come closest").count(),
+        8
     );
-    assert!(!gaps[6].text.contains("more pairs"));
+    assert!(all.text.ends_with(". 2 more pairs of bodies are too close"));
 }
