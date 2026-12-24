@@ -175,7 +175,7 @@ test "a load that would push two walls through each other is refused" {
         for down in [0.2f64, 0.4] {
             let moved: Vec<P> = [p(0.0, 0.0, if a.z > 2.2 && a.x > 10.0 { -down } else { 0.0 }) for a in s.points]
             let found = Found { points: s.points.len(), way: down, farthest: down, peaks: [], core: [], means: [] }
-            let r = Run { mesh: Mesh { points: s.points.clone(), bricks: [], skins: [] }, field: Field { moved, strain: [], is_corner: [] }, found }
+            let r = Run { mesh: Mesh { points: s.points.clone(), bricks: [], skins: [] }, field: Field { moved, strain: [], is_corner: [], within: [] }, found }
             said.push(try { r.must_stay_apart(s, 1.0)?; "apart" } catch { trouble => trouble.why() })
         }
         assert said[0] == "apart" && said[1].contains("closes a gap of 0.3 mm")
@@ -240,7 +240,8 @@ test "the mean stress around a place at a bent side is the one a formula gives" 
         }
     } } }
     let m = Mesh { points: points.clone(), bricks, skins: [] }
-    let field = Field { moved: [], strain, is_corner: Vec.filled(points.len(), true) }
+    let within: Vec<[Tensor; 4]> = [[strain[b[0]], strain[b[1]], strain[b[2]], strain[b[3]]] for b in m.bricks]
+    let field = Field { moved: [], strain, is_corner: Vec.filled(points.len(), true), within }
     let c = Case.parse("part a.stl\n${plans()[1].lines}")?
     let c = Case { stuff: even(2000.0, 0.3), up: p(0.0, 0.0, 1.0), inside: .Solid, ..c }
     // the middle of a half ball lies 3/8 of its radius deep, so of 0.005 there stay 0.925 and 0.85

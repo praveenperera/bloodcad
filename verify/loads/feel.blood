@@ -31,17 +31,22 @@ pub struct Found {
 }
 
 /// The way of each point, and the strain at each corner as the mean of the pieces that meet there
-pub struct Field { moved: Vec<P>, strain: Vec<Tensor>, is_corner: Vec<bool> }
+pub struct Field {
+    moved: Vec<P>, strain: Vec<Tensor>, is_corner: Vec<bool>
+    /// The strain at the four corners of each piece by itself. Only this one keeps the mean over a piece
+    within: Vec<[Tensor; 4]>
+}
 
 pub fn Solved.field(s: Solved, m: Mesh) -> Field {
     let sums: Vec<Tensor> = Vec.filled(m.points.len(), Tensor {})
     let counts: Vec<f64> = Vec.filled(m.points.len(), 0.0f64)
+    let within: Vec<[Tensor; 4]> = [[s.at_corner(i, 0), s.at_corner(i, 1), s.at_corner(i, 2), s.at_corner(i, 3)] for i in 0..m.bricks.len()]
     for i in 0..m.bricks.len() { for k in 0..4u64 {
         let a = m.bricks[i][k]
-        sums[a] = sums[a].plus(s.at_corner(i, k), 1.0)
+        sums[a] = sums[a].plus(within[i][k], 1.0)
         counts[a] += 1.0
     } }
-    Field { moved: s.moved.clone(), strain: [Tensor {}.plus(sums[a], if counts[a] > 0.0 { 1.0 / counts[a] } else { 0.0 }) for a in 0..m.points.len()], is_corner: [n > 0.0 for n in counts] }
+    Field { moved: s.moved.clone(), strain: [Tensor {}.plus(sums[a], if counts[a] > 0.0 { 1.0 / counts[a] } else { 0.0 }) for a in 0..m.points.len()], is_corner: [n > 0.0 for n in counts], within }
 }
 
 /// Looks for the largest strain, in steps of the distance from sharp lines

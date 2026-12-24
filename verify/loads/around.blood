@@ -9,7 +9,11 @@ const MOST_CUBES: f64 = 3_000_000.0
 @derive(Copy, Eq, std.Show) pub struct Mean { reach: f64, felt: Felt }
 
 /// The stress in small cubes, for a mean around many places
-struct Cubes { size: f64, from: P, wide: [u64; 3], stress: Vec<Tensor>, is_in: Vec<bool> }
+struct Cubes {
+    size: f64, from: P, wide: [u64; 3], stress: Vec<Tensor>, is_in: Vec<bool>
+    /// The sum of the stress in all cubes before each one in its row along x, and their count, with one more at the end of a row
+    before: Vec<Tensor>, count: Vec<u32>
+}
 
 /// Looks for the place with the largest mean stress. A notch in a print breaks by such a mean and not by its largest stress
 ///
@@ -24,9 +28,14 @@ pub fn Field.means(s: Field, m: Mesh, c: Case, thinnest: f64) -> Vec<Mean> {
         // a ball of fewer cubes would be too rough
         if reach < 2.9 * cubes.size || out.any({ one => one.reach == reach }) { continue }
         let most = Felt {}
-        for a in 0..m.points.len() {
-            if s.is_corner[a] && cubes.around(m.points[a], reach) is .Some(stress) { most = most.most(stress.felt(c.up, side).over(c.stuff)) }
-        }
+        // points of the mesh are far apart inside of the part, so places in between count too
+        let places = [m.points[a] for a in 0..m.points.len() if s.is_corner[a]]
+        let step = std.f64.max((reach / 4.0 / cubes.size).floor(), 1.0).to_u64()
+        let few = [(wide + step - 1) / step for wide in cubes.wide]
+        for k in 0..few[2] { for j in 0..few[1] { for i in 0..few[0] {
+            if cubes.is_in[(k * step * cubes.wide[1] + j * step) * cubes.wide[0] + i * step] { places.push(cubes.middle(i * step, j * step, k * step)) }
+        } } }
+        for at in places { if cubes.around(at, reach) is .Some(stress) { most = most.most(stress.felt(c.up, side).over(c.stuff)) } }
         out.push(Mean { reach, felt: most })
     }
     out
@@ -42,8 +51,9 @@ fn Field.cubes(s: Field, m: Mesh, c: Case, thinnest: f64) -> Cubes {
     let size = std.f64.max(std.f64.min(0.2, thinnest / 8.0), std.f64.cbrt(room.x * room.y * room.z / MOST_CUBES))
     let wide = [(room.x / size).to_u64() + 1, (room.y / size).to_u64() + 1, (room.z / size).to_u64() + 1]
     let count = wide[0] * wide[1] * wide[2]
-    let out = Cubes { size, from: low, wide, stress: Vec.filled(count, Tensor {}), is_in: Vec.filled(count, false) }
-    for b in m.bricks {
+    let out = Cubes { size, from: low, wide, stress: Vec.filled(count, Tensor {}), is_in: Vec.filled(count, false), before: [], count: [] }
+    for t in 0..m.bricks.len() {
+        let (b, own) = (m.bricks[t], s.within[t])
         let (a, u, v, w) = (m.points[b[0]], m.points[b[1]].minus(m.points[b[0]]), m.points[b[2]].minus(m.points[b[0]]), m.points[b[3]].minus(m.points[b[0]]))
         let (vw, wu, uv) = (v.cross(w), w.cross(u), u.cross(v))
         let all = u.dot(vw)
@@ -54,11 +64,21 @@ fn Field.cubes(s: Field, m: Mesh, c: Case, thinnest: f64) -> Cubes {
             let d = out.middle(i, j, k).minus(a)
             let (f, g, h) = (d.dot(vw) / all, d.dot(wu) / all, d.dot(uv) / all)
             if f < -1e-9 || g < -1e-9 || h < -1e-9 || f + g + h > 1.0 + 1e-9 { continue }
-            let strain = Tensor {}.plus(s.strain[b[0]], 1.0 - f - g - h).plus(s.strain[b[1]], f).plus(s.strain[b[2]], g).plus(s.strain[b[3]], h)
+            let strain = Tensor {}.plus(own[0], 1.0 - f - g - h).plus(own[1], f).plus(own[2], g).plus(own[3], h)
             let at = (k * wide[1] + j) * wide[0] + i
             out.stress[at] = c.stuff.stress(strain, c.up)
             out.is_in[at] = true
         } } }
+    }
+    for row in 0..wide[1] * wide[2] {
+        let (sum, own) = (Tensor {}, 0u32)
+        for i in 0..wide[0] {
+            out.before.push(sum)
+            out.count.push(own)
+            if out.is_in[row * wide[0] + i] { sum = sum.plus(out.stress[row * wide[0] + i], 1.0); own += 1 }
+        }
+        out.before.push(sum)
+        out.count.push(own)
     }
     out
 }
@@ -73,15 +93,19 @@ fn Cubes.middle(c: Cubes, i: u64, j: u64, k: u64) -> P { c.from.plus(p(i.to_f64(
 /// The mean over all of the part that lies within a distance of a place
 fn Cubes.around(c: Cubes, at: P, reach: f64) -> Option<Tensor> {
     let to = at.minus(c.from)
-    let (x, y, z) = (c.span(0, to.x - reach, to.x + reach), c.span(1, to.y - reach, to.y + reach), c.span(2, to.z - reach, to.z + reach))
+    let (y, z) = (c.span(1, to.y - reach, to.y + reach), c.span(2, to.z - reach, to.z + reach))
     let (sum, count) = (Tensor {}, 0.0f64)
-    for k in z.0..z.1 { for j in y.0..y.1 { for i in x.0..x.1 {
-        let own = (k * c.wide[1] + j) * c.wide[0] + i
-        if !c.is_in[own] { continue }
-        let d = c.middle(i, j, k).minus(at)
-        if d.dot(d) > reach * reach { continue }
-        sum = sum.plus(c.stress[own], 1.0)
-        count += 1.0
-    } } }
+    for k in z.0..z.1 { for j in y.0..y.1 {
+        let (dy, dz) = ((j.to_f64() + 0.5) * c.size - to.y, (k.to_f64() + 0.5) * c.size - to.z)
+        let left = reach * reach - dy * dy - dz * dz
+        if left <= 0.0 { continue }
+        // the whole row at once, by the sums before its two ends
+        let x = c.span(0, to.x - left.sqrt(), to.x + left.sqrt())
+        if x.1 <= x.0 { continue }
+        let row = (k * c.wide[1] + j) * (c.wide[0] + 1)
+        if c.count[row + x.1] == c.count[row + x.0] { continue }
+        sum = sum.plus(c.before[row + x.1], 1.0).plus(c.before[row + x.0], -1.0)
+        count += (c.count[row + x.1] - c.count[row + x.0]).to_f64()
+    } }
     if count > 0.0 { .Some(Tensor {}.plus(sum, 1.0 / count)) } else { .None }
 }
