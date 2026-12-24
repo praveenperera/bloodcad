@@ -14,6 +14,7 @@ pub mod digest;
 pub mod drawings;
 pub mod edges;
 pub mod edited;
+pub mod exact;
 pub mod frames;
 pub mod free;
 pub mod grown;
