@@ -6,8 +6,8 @@ use super::cross::Hit;
 use super::cutout::{Borrowed, Cutout, NearPoint, NearSide, NearTriangle};
 use super::which::Which;
 use crate::bounds::Bounds;
-use crate::budget::Limit;
 use crate::clip::{Clipper, EdgeSide, SCANNED, Seam, Weave};
+use crate::error::{ShapeError, ShapeErrorKind::Tangled};
 use crate::ids::{Id, PointId, Side, Table, id};
 use crate::solid::Solid;
 use crate::vector::V3;
@@ -407,6 +407,9 @@ impl<'a> Rings<'a> {
     }
 
     /// Cuts what is left of one input triangle into triangles
+    ///
+    /// The sides close to loops, as the answers about crossings belong to one pair of solids. Should
+    /// they ever contradict each other, this refuses the pair, and another hair is tried
     pub(super) fn fill(
         &self,
         source: Source,
@@ -414,7 +417,7 @@ impl<'a> Rings<'a> {
         normal: V3,
         clipper: &mut Clipper,
         weave: &mut Weave,
-    ) -> Result<(), Limit> {
+    ) -> Result<(), ShapeError> {
         let end = Source::new(source.row() + 1);
         let sides = &self.sides[self.first[source] as usize..self.first[end] as usize];
         let n = sides.len();
@@ -437,12 +440,16 @@ impl<'a> Rings<'a> {
             } else {
                 sides.iter().rposition(|&s| self.start(s) == to)
             };
-            let next = next.expect("the crossing counts balance at every point");
+            let next = next.ok_or_else(|| Tangled.at(points[to]))?;
             follower.push(next);
             let at = points[from].without_axis_of(normal);
             clipper.add(at, from, Seam::Edge(side.across()), next);
         }
         clipper.close_loops(&follower, |_| true);
-        clipper.clip(weave, SCANNED)
+        clipper.clip(weave, SCANNED)?;
+        Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests;

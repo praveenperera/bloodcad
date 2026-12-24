@@ -105,7 +105,7 @@ struct Change<'a> {
     is_there: bool,
 }
 
-/// What one folder will get. Whoever has one knows that nothing in the folder forbids it
+/// What a folder will get. Whoever has one knows that nothing in the folder forbids it
 struct Plan<'a> {
     record: Record,
     changes: Vec<Change<'a>>,
@@ -137,118 +137,77 @@ pub(super) fn save_on(
     files: &[File],
     leftovers: Leftovers,
 ) -> Result<Saved> {
-    let lock = Lock::on(disk, &[folder])?;
-    Ok(lock.save(&[files.to_vec()], leftovers)?.remove(0))
+    Lock::on(disk, folder)?.save(files, leftovers)
 }
 
-/// Folders that no other export can write into, and that this one writes into as a whole
+/// A folder that no other export can write into
 ///
 /// What an earlier export left there can be read while this is held, and still is there when the
 /// new files are written
 pub(crate) struct Lock<'a, D: Disk = Host> {
     disk: &'a D,
-    folders: Vec<PathBuf>,
+    folder: PathBuf,
     _held: Held,
 }
 
 impl<'a> Lock<'a> {
     /// Locks a folder, and makes it if it is not there
     pub(crate) fn of(folder: &Path) -> Result<Self> {
-        Lock::on(&Host, &[folder])
+        Lock::on(&Host, folder)
     }
 }
 
 impl<'a, D: Disk> Lock<'a, D> {
-    /// Locks several folders, none of them inside another
-    pub(super) fn on(disk: &'a D, folders: &[&Path]) -> Result<Self> {
-        let mut held = Held::default();
-        for (i, &folder) in folders.iter().enumerate() {
-            for &other in &folders[..i] {
-                let reason = if other == folder {
-                    "it is there twice"
-                } else if other.starts_with(folder) || folder.starts_with(other) {
-                    "one of the folders is inside another, and both could have a file of the same name"
-                } else {
-                    continue;
-                };
-                return Err(Fault::new(FaultCode::BadName, shown(folder), reason));
-            }
-            let opened = disk.make_dirs(folder).and_then(|()| fs::File::open(folder));
-            let what = "could not write into it, so no file was changed";
-            let file = opened.map_err(|e| no_file(folder, what, &e))?;
-            if !held.alone(file) {
-                let reason = "another export is writing into this folder now, so nothing was replaced. Export again when it is done";
-                return Err(Fault::new(FaultCode::Busy, shown(folder), reason));
-            }
-        }
+    /// The same on another disk
+    pub(super) fn on(disk: &'a D, folder: &Path) -> Result<Self> {
+        let opened = disk.make_dirs(folder).and_then(|()| fs::File::open(folder));
+        let what = "could not write into it, so no file was changed";
+        let file = opened.map_err(|e| no_file(folder, what, &e))?;
+        let Some(held) = Held::alone(file) else {
+            let reason = "another export is writing into this folder now, so nothing was replaced. Export again when it is done";
+            return Err(Fault::new(FaultCode::Busy, shown(folder), reason));
+        };
         Ok(Self {
             disk,
-            folders: folders.iter().map(|&f| f.into()).collect(),
+            folder: folder.into(),
             _held: held,
         })
     }
 
-    /// Writes the files of each folder. A refusal in one keeps all as they are
-    ///
-    /// A disk that fails later on can still leave the first folders with their new files, and the
-    /// error says which ones
+    /// Writes the files into the folder, or none of them when one is refused
     ///
     /// Where the disk fails, the files that nothing needs may be what it has no room for, so the
     /// others get a second try without them
-    pub(crate) fn save(self, files: &[Vec<File>], leftovers: Leftovers) -> Result<Vec<Saved>> {
-        let made = self.save_all(files, leftovers);
-        let has_spare = files.iter().flatten().any(File::is_spare);
-        let first = match made {
-            Err(e) if e.code == FaultCode::File && has_spare => e,
+    pub(crate) fn save(self, files: &[File], leftovers: Leftovers) -> Result<Saved> {
+        let first = match self.save_all(files, leftovers) {
+            Err(e) if e.code == FaultCode::File && files.iter().any(File::is_spare) => e,
             made => return made,
         };
-        let (spare, needed): (Vec<_>, Vec<_>) = files
-            .iter()
-            .map(|files| files.iter().cloned().partition::<Vec<_>, _>(File::is_spare))
-            .unzip();
-        let mut made = self.save_all(&needed, leftovers)?;
-        for (saved, spare) in made.iter_mut().zip(spare) {
-            // an old one may still be there, and it is no leftover of a part that is gone
-            saved
-                .leftover
-                .retain(|path| !spare.iter().any(|f| f.path() == path));
-            saved
-                .skipped
-                .retain(|s| !spare.iter().any(|f| f.path() == s.path));
-            saved.skipped.extend(spare.iter().map(|f| Skipped {
-                path: f.path().into(),
-                reason: first.to_string(),
-            }));
-        }
-        Ok(made)
+        let (spare, needed): (Vec<File>, Vec<File>) =
+            files.iter().cloned().partition(File::is_spare);
+        let mut saved = self.save_all(&needed, leftovers)?;
+        // an old one may still be there, and it is no leftover of a part that is gone
+        saved
+            .leftover
+            .retain(|path| !spare.iter().any(|f| f.path() == path));
+        saved
+            .skipped
+            .retain(|s| !spare.iter().any(|f| f.path() == s.path));
+        saved.skipped.extend(spare.iter().map(|f| Skipped {
+            path: f.path().into(),
+            reason: first.to_string(),
+        }));
+        Ok(saved)
     }
 
-    fn save_all(&self, files: &[Vec<File>], leftovers: Leftovers) -> Result<Vec<Saved>> {
-        let all = self.folders.iter().zip(files);
-        let mut plans = all
-            .map(|(folder, files)| Plan::new(folder, files, leftovers))
-            .collect::<Result<Vec<Plan<'_>>>>()?;
-        for (i, (folder, plan)) in self.folders.iter().zip(&mut plans).enumerate() {
-            let stuck = plan.write(self.disk, folder).map_err(|e| {
-                if i == 0 {
-                    return e;
-                }
-                let done: Vec<String> = self.folders[..i].iter().map(|f| shown(f)).collect();
-                let reason = format!(
-                    "{}. That is about {} alone: {} already has the new files, so export again",
-                    e.reason,
-                    shown(folder),
-                    done.join(", ")
-                );
-                Fault::new(e.code, e.subject.clone(), reason)
-            })?;
-            let saved = &mut plan.saved;
-            saved
-                .removed
-                .retain(|path| !stuck.iter().any(|s| s.path == *path));
-            saved.skipped.extend(stuck);
-        }
-        Ok(plans.into_iter().map(|plan| plan.saved).collect())
+    fn save_all(&self, files: &[File], leftovers: Leftovers) -> Result<Saved> {
+        let plan = Plan::new(&self.folder, files, leftovers)?;
+        let stuck = plan.write(self.disk, &self.folder)?;
+        let mut saved = plan.saved;
+        let is_stuck = |path: &String| stuck.iter().any(|s| s.path == *path);
+        saved.removed.retain(|path| !is_stuck(path));
+        saved.skipped.extend(stuck);
+        Ok(saved)
     }
 }
 
@@ -492,7 +451,7 @@ fn stays(path: &str, why: &str) -> Skipped {
 /// Why nothing but an export of everything may write into a folder
 pub(super) fn mixed(folder: &Path) -> Fault {
     let reason = "an export that replaces all files was cut off here, so files of two designs can be in it. OrcaSlicer could give a part the settings of another one after a reload";
-    let hint = "export anew once more, which replaces them all";
+    let hint = "export anew once more, which replaces all of them that nobody changed by hand";
     Fault::new(FaultCode::OrderChanged, shown(folder), reason).hint(hint)
 }
 

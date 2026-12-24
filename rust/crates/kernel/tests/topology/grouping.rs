@@ -3,9 +3,9 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
 use bloodcad_kernel::{
-    Budget, Direction, Edge, EdgeKind, Face, FaceNumber, FaceSpot, Found, InspectError,
-    InspectErrorKind, Limit, Loop, ORIGIN, Path, RoundOptions, ShapeErrorKind, Solid, Surface,
-    Tolerance, Topology, V2, cone, cylinder, sphere, trig, v2, v3,
+    Budget, Direction, Edge, EdgeFinder, EdgeKind, Face, FaceNumber, FaceSpot, Found, InspectError,
+    InspectErrorKind, Limit, Loop, Mesh, ORIGIN, Path, RoundOptions, ShapeErrorKind, Solid,
+    Surface, Tolerance, Topology, V2, cone, cylinder, sphere, trig, v2, v3,
 };
 
 use super::support::{
@@ -389,4 +389,39 @@ fn a_run_that_was_asked_to_stop_groups_nothing() {
     assert_eq!(limit, Err(Limit::Stopped));
     let kind = ShapeErrorKind::OverBudget(Limit::Stopped);
     assert_eq!(asked.map(|e| e.kind), Some(InspectErrorKind::Shape(kind)));
+}
+
+#[test]
+fn an_edge_whose_ends_the_file_put_at_one_place_runs_nowhere() {
+    // a roof whose ridge has lost its length to cut off decimals
+    let top = v3(5.0, 5.0, 100.0);
+    let points = vec![
+        v3(0.0, 0.0, 0.0),
+        v3(10.0, 0.0, 0.0),
+        v3(10.0, 10.0, 0.0),
+        v3(0.0, 10.0, 0.0),
+        top,
+        top,
+    ];
+    let triangles = vec![
+        [0, 2, 1],
+        [0, 3, 2],
+        [0, 1, 5],
+        [0, 5, 4],
+        [2, 3, 4],
+        [2, 4, 5],
+        [3, 0, 4],
+        [1, 2, 5],
+    ];
+    let roof = Mesh::new(points, triangles).unwrap().to_solid().unwrap();
+    let t = roof.topology().unwrap();
+    let ridge = t.edges().iter().find(|e| e.length() == 0.0).unwrap();
+    let e = ridge.tangent_at(0.5).unwrap_err();
+    assert_eq!((e.kind, e.place), (InspectErrorKind::NoLength, Some(top)));
+    assert_eq!(ridge.point_at(0.5).unwrap(), top);
+    let along = |way| EdgeFinder::new().in_direction(way, 90.0);
+    let found = t.find_edges(&along(Direction::X)).unwrap().count();
+    assert_eq!(found, t.edges().len() - 1);
+    let wires = t.linear_props().unwrap();
+    assert!(wires.length > 40.0 && wires.center.is_finite());
 }

@@ -1,9 +1,12 @@
 //! Loose, turned, doubled and missing triangles
 
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+
 use bloodcad_kernel::{
-    Affine, Axis, Direction, Id, Loop, Mesh, MeshFaults, ORIGIN, Profile, RepairErrorKind,
-    RepairOptions, RingOptions, Solid, Surface, Tolerance, V3, extrude, sphere, torus,
-    trig::sin_cos_degrees, v2, v3,
+    Affine, Axis, Budget, Direction, Id, InnerFacing, Limit, Loop, Mesh, MeshFaults, ORIGIN,
+    Profile, RepairErrorKind, RepairOptions, RingOptions, ShapeErrorKind, Solid, Surface,
+    Tolerance, V3, extrude, sphere, torus, trig::sin_cos_degrees, v2, v3,
 };
 
 use super::soups::{
@@ -205,8 +208,23 @@ fn bodies_that_run_into_each_other_become_one_and_those_that_touch_stay_apart() 
     assert_eq!(r.report.joined, 1);
     assert_near(r.solid.volume(), 16.0 - 1.0 * 1.5 * 1.75, 1e-9);
     assert_near(r.report.volume_before, 16.0, 1e-9);
-    let swallowed = mended(&heap(&[&cube(6.0, 0.0, 0.0, 0.0), &a]));
-    assert_eq!(swallowed.report.joined, 1);
+    // one that lies whole in the other ran into nothing, and it can be a hollow that is inside out
+    let heaped = heap(&[&cube(6.0, 0.0, 0.0, 0.0), &a]);
+    let refused = heaped.repair(&RepairOptions::default()).unwrap_err();
+    assert!(matches!(
+        refused.kind,
+        RepairErrorKind::UncertainVolume { .. }
+    ));
+    let anyway = RepairOptions {
+        largest_doubt: 0.04,
+        ..RepairOptions::default()
+    };
+    let swallowed = mended_with(&heaped, &anyway);
+    assert_eq!(
+        (swallowed.report.joined, swallowed.report.inner.len()),
+        (0, 1)
+    );
+    assert_near(swallowed.report.volume_doubt, 8.0, 1e-9);
     assert_near(swallowed.solid.volume(), 216.0, 1e-9);
     // two cubes on one edge, with common point numbers there
     let pair = soup(&[&a, &cube(2.0, 2.0, 2.0, 0.0)], &[]);
@@ -643,4 +661,101 @@ fn a_part_that_welding_folds_is_mended_with_less_of_it() {
     let r = mended(&soup(&[], &split));
     assert_near(r.solid.volume(), s.volume(), 1e-6);
     assert!(r.report.farthest_move < 0.01);
+}
+
+#[test]
+fn a_speck_that_faces_inward_is_dropped_with_the_volume_that_it_takes_away() {
+    let s = cube(4.0, 0.0, 0.0, 0.0);
+    let hollow = cube(0.1, 0.0, 0.0, 0.0);
+    let mut places: Vec<[V3; 3]> = s.places().collect();
+    places.extend(hollow.places().map(|[a, b, c]| [a, c, b]));
+    let m = Mesh::from_places(&places).unwrap();
+    let kept = mended(&m);
+    assert_near(kept.solid.volume(), 64.0 - 0.001, 1e-9);
+    let coarse = RepairOptions {
+        smallest_piece: 0.01,
+        ..RepairOptions::default()
+    };
+    let r = mended_with(&m, &coarse);
+    let [piece] = r.report.dropped[..] else {
+        panic!("{:?}", r.report.dropped);
+    };
+    assert_near(piece.volume, 0.001, 1e-9);
+    assert_near(r.solid.volume(), 64.0, 1e-9);
+}
+
+#[test]
+fn a_mesh_is_not_mended_again_with_another_weld_once_the_budget_is_used_up() {
+    // a small mesh is done before anybody looks at the budget
+    let ball = sphere(4.0, RingOptions::default()).unwrap();
+    let m = heap(&[&ball]);
+    assert!(m.triangles().len() > 1024);
+    let stopped = Budget {
+        stop: Some(Arc::new(AtomicBool::new(true))),
+        ..Budget::default()
+    };
+    let mut seen = None;
+    let ran = stopped.run(|| seen = m.repair(&RepairOptions::default()).err());
+    assert_eq!(ran, Err(Limit::Stopped));
+    let e = seen.unwrap();
+    let kind = RepairErrorKind::Shape(ShapeErrorKind::OverBudget(Limit::Stopped));
+    assert_eq!((e.kind, e.place), (kind, None));
+}
+
+#[test]
+fn a_surface_in_the_material_is_a_hollow_only_if_its_triangles_say_so() {
+    let whole = cube(20.0, 0.0, 0.0, 0.0);
+    let ball = sphere(3.0, RingOptions::default()).unwrap();
+    let (all, inside) = (ball.triangle_count(), ball.volume());
+    // the first `many` triangles of the ball face outward, and the others line a hollow
+    let soup_with = |many: usize, is_inside_out: bool| {
+        let lining = ball.places().enumerate();
+        let lining = lining.map(|(i, t)| if i < many { t } else { turned(t) });
+        let places: Vec<[V3; 3]> = whole
+            .places()
+            .chain(lining)
+            .map(|t| if is_inside_out { turned(t) } else { t })
+            .collect();
+        Mesh::from_places(&places).unwrap()
+    };
+    let anyway = RepairOptions {
+        largest_doubt: f64::INFINITY,
+        ..RepairOptions::default()
+    };
+    for is_inside_out in [false, true] {
+        for many in [0, all / 10] {
+            let r = mended(&soup_with(many, is_inside_out));
+            assert_near(r.solid.volume(), 8000.0 - inside, 1e-6);
+            assert_eq!((r.report.inner.len(), r.report.volume_doubt), (0, 0.0));
+        }
+        // a program that writes a hollow inside out writes a body in a body
+        for many in [all - all / 10, all] {
+            let m = soup_with(many, is_inside_out);
+            let e = m.repair(&RepairOptions::default()).unwrap_err();
+            assert!(matches!(e.kind, RepairErrorKind::UncertainVolume { .. }));
+            assert!(e.place.unwrap().len() < 0.1);
+            let r = mended_with(&m, &anyway);
+            assert_near(r.solid.volume(), 8000.0, 1e-6);
+            let [inner] = r.report.inner[..] else {
+                panic!("{:?}", r.report.inner);
+            };
+            assert_eq!(inner.facing, InnerFacing::Outward);
+            assert_near(inner.volume, inside, 1e-6);
+            assert_near(r.report.volume_doubt, inside, 1e-6);
+            assert_eq!(r.report.joined, 0);
+        }
+        for many in [4 * all / 10, 6 * all / 10] {
+            let m = soup_with(many, is_inside_out);
+            let e = m.repair(&RepairOptions::default()).unwrap_err();
+            let RepairErrorKind::UncertainVolume { share, most } = e.kind else {
+                panic!("{e:?}");
+            };
+            assert!(share > most, "{share}");
+            // the facets are not even on all sides of the ball
+            assert!(e.place.unwrap().len() < 0.1);
+            let r = mended_with(&m, &anyway);
+            assert_near(r.report.volume_doubt, inside, 1e-6);
+            assert_eq!(r.report.inner[0].facing, InnerFacing::Unclear);
+        }
+    }
 }

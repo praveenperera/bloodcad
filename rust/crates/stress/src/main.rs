@@ -15,16 +15,17 @@ use bloodcad_stress::cuts::{
     CutTimes, cut_judge, large_ball, large_lattice, part_of_off, time_cuts,
 };
 use bloodcad_stress::digest::{
-    digest_any_shells, digest_array, digest_broken, digest_chain, digest_edges, digest_features,
-    digest_file, digest_flat, digest_found, digest_frame, digest_free, digest_grip, digest_grown,
-    digest_inlay, digest_machined, digest_mixed, digest_nozzle, digest_of, digest_pair,
-    digest_parts, digest_picture, digest_printing, digest_shells, digest_sizes, digest_skin,
-    digest_steps, digest_stored, digest_stretched, digest_texture, digest_thinned, digest_trimmed,
-    digest_walls, digest_wire,
+    digest_any_shells, digest_array, digest_broken, digest_chain, digest_edges, digest_edited,
+    digest_features, digest_file, digest_flat, digest_found, digest_frame, digest_free,
+    digest_grip, digest_grown, digest_inlay, digest_machined, digest_mixed, digest_nozzle,
+    digest_of, digest_pair, digest_parts, digest_picture, digest_printing, digest_shells,
+    digest_sizes, digest_skin, digest_steps, digest_stored, digest_stretched, digest_texture,
+    digest_thinned, digest_trimmed, digest_walls, digest_wire,
 };
 use bloodcad_stress::drawings::{Flat, FlatVerdict, flat_judge};
 use bloodcad_stress::edges::family::Edges;
 use bloodcad_stress::edges::verdict::EdgeVerdict;
+use bloodcad_stress::edited::{Edited, EditedVerdict, edited_judge};
 use bloodcad_stress::exact::{ExactVerdict, exact_judge, save_exact};
 use bloodcad_stress::frames::{FrameVerdict, Framed, frame_judge};
 use bloodcad_stress::free::{Free, FreeVerdict, free_judge};
@@ -65,6 +66,7 @@ const USAGE: &str = "usage: stress pairs FAMILY|all FIRST_SEED COUNT           t
        stress frames FAMILY|all FIRST_SEED COUNT          round bars between random points, some of them trimmed
        stress features FAMILY|all FIRST_SEED COUNT        what the finder says about parts with known holes, slots and steps
        stress pictures FAMILY|all FIRST_SEED COUNT        pictures of two solids against rays through all of their triangles
+       stress edits FAMILY|all FIRST_SEED COUNT           features and faces of parts that move or get another size, drills, pockets and roofs
        stress shells any|exact FAMILY|all FIRST_SEED COUNT walls and offsets, measured from the faces of the part
        stress shown FAMILY|all FIRST_SEED COUNT           surfaces found in files against those the part was made with
        stress exact FAMILY|all FIRST_SEED COUNT           STEP files with exact round faces against the surfaces of the part
@@ -77,7 +79,7 @@ const USAGE: &str = "usage: stress pairs FAMILY|all FIRST_SEED COUNT           t
        stress cuts PART COUNT                             pits in a large part, each with and without what the kernel leaves out
        stress time cuts PART COUNT RUNS                   how long the same pits take one after the other and at once
        stress stops NAME|all TRIES                        how soon long work ends after another thread asks it to
-       stress digest pairs|chains|parts|sizes|features|machined|stored|found|broken|simplify|arrays|drawings|skins|wires|grips|inlays|textures|nozzles|fields|free|trimmed|stretched|frames|printing|walls|edges|shells|any-shells|steps|files|mechanisms|pictures FAMILY|all FIRST_SEED COUNT   a line for each seed that changes with any bit
+       stress digest pairs|chains|parts|sizes|features|machined|edits|stored|found|broken|simplify|arrays|drawings|skins|wires|grips|inlays|textures|nozzles|fields|free|trimmed|stretched|frames|printing|walls|edges|shells|any-shells|steps|files|mechanisms|pictures FAMILY|all FIRST_SEED COUNT   a line for each seed that changes with any bit
 A PART is `ball TRIANGLES`, `lattice TRIANGLES` or `file FILE.off`
 The exit status is 0 when nothing is wrong, 1 when something is and 2 for a wrong command line";
 
@@ -207,6 +209,7 @@ enum Task {
     Stretched(Vec<Stretched>),
     Frames(Vec<Framed>),
     Features(Vec<Known>),
+    Edited(Vec<Edited>),
     Shells(Vec<Shells>, WallCalls),
     Shown(Vec<Machined>),
     Exact(Vec<Machined>),
@@ -220,6 +223,7 @@ enum Task {
     DigestSizes(Vec<Family>),
     DigestFeatures(Vec<Family>),
     DigestMachined(Vec<Machined>),
+    DigestEdited(Vec<Edited>),
     DigestStored(Vec<Family>),
     DigestFound(Vec<Machined>),
     DigestBroken(Vec<Damage>),
@@ -266,6 +270,7 @@ fn parse(args: &[String]) -> Option<Command> {
     let stretched = |name: &str| families(&Stretched::ALL, name, Stretched::name);
     let framed = |name: &str| families(&Framed::ALL, name, Framed::name);
     let formats = |name: &str| families(&Written::ALL, name, Written::name);
+    let edited = |name: &str| families(&Edited::ALL, name, Edited::name);
     let known = |name: &str| families(&Known::ALL, name, Known::name);
     let damages = |name: &str| families(&Damage::ALL, name, Damage::name);
     let thinned = |name: &str| families(&Thinned::all(), name, Thinned::name);
@@ -289,6 +294,10 @@ fn parse(args: &[String]) -> Option<Command> {
             (Task::DigestFrames(framed(name)?), first, count)
         }
         ["features", name, first, count] => (Task::Features(known(name)?), first, count),
+        ["edits", name, first, count] => (Task::Edited(edited(name)?), first, count),
+        ["digest", "edits", name, first, count] => {
+            (Task::DigestEdited(edited(name)?), first, count)
+        }
         ["shells", calls, name, first, count] => (
             Task::Shells(shells(name)?, WallCalls::named(calls)?),
             first,
@@ -745,6 +754,47 @@ fn feature_campaign(family: Known, seeds: Seeds) -> Result<usize> {
     Ok(bad)
 }
 
+fn edit_campaign(family: Edited, seeds: Seeds) -> Result<usize> {
+    let name = family.name();
+    let verdicts = seeds.each(|seed| edited_judge(family, seed));
+    let mut out = stdout().lock();
+    let (mut unbuilt, mut samples, mut one_way, mut bad) = (0, 0, 0, 0);
+    // the reasons without their numbers, the most frequent first
+    let mut reasons: BTreeMap<String, (usize, u64)> = BTreeMap::new();
+    for (seed, verdict) in &verdicts {
+        match verdict {
+            EditedVerdict::Unbuilt => unbuilt += 1,
+            EditedVerdict::Refused(why) => {
+                let said = why.rsplit(": ").next().unwrap_or(why);
+                let text = said.split(", near").next().unwrap_or(said).to_owned();
+                reasons.entry(text).or_insert((0, *seed)).0 += 1;
+            }
+            EditedVerdict::Judged(found) => {
+                samples += found.samples;
+                one_way += usize::from(found.is_one_way);
+                if !found.faults.is_empty() {
+                    bad += 1;
+                    if bad <= SHOWN {
+                        writeln!(out, "  {name} {seed} wrong: {}", found.faults.join(", "))?;
+                    }
+                }
+            }
+        }
+    }
+    let refused: usize = reasons.values().map(|(count, _)| count).sum();
+    let mut reasons: Vec<_> = reasons.into_iter().collect();
+    reasons.sort_by_key(|(_, (count, _))| std::cmp::Reverse(*count));
+    for (why, (count, seed)) in reasons.iter().take(SHOWN) {
+        writeln!(out, "  {name} {seed} and {} more refused: {why}", count - 1)?;
+    }
+    writeln!(
+        out,
+        "{name}: {} edits, {unbuilt} not built, {refused} refused, {bad} wrong, {samples} points compared, {one_way} with no way back",
+        seeds.count,
+    )?;
+    Ok(bad)
+}
+
 fn shell_campaign(family: Shells, calls: WallCalls, seeds: Seeds) -> Result<usize> {
     let name = family.name();
     let verdicts = seeds.each(|seed| shell_judge(family, calls, seed));
@@ -1186,6 +1236,11 @@ fn run(task: Task, seeds: Seeds) -> Result<usize> {
                 .map(|f| feature_campaign(f, seeds))
                 .collect::<Result<_>>()?,
         ),
+        Task::Edited(f) => total(
+            f.into_iter()
+                .map(|f| edit_campaign(f, seeds))
+                .collect::<Result<_>>()?,
+        ),
         Task::Shells(f, calls) => total(
             f.into_iter()
                 .map(|f| shell_campaign(f, calls, seeds))
@@ -1229,6 +1284,7 @@ fn run(task: Task, seeds: Seeds) -> Result<usize> {
         Task::DigestSizes(f) => digests(&f, Family::name, seeds, digest_sizes)?,
         Task::DigestFeatures(f) => digests(&f, Family::name, seeds, digest_features)?,
         Task::DigestMachined(f) => digests(&f, Machined::name, seeds, digest_machined)?,
+        Task::DigestEdited(f) => digests(&f, Edited::name, seeds, digest_edited)?,
         Task::DigestStored(f) => digests(&f, Family::name, seeds, digest_stored)?,
         Task::DigestFound(f) => digests(&f, Machined::name, seeds, digest_found)?,
         Task::DigestBroken(f) => digests(&f, Damage::name, seeds, digest_broken)?,

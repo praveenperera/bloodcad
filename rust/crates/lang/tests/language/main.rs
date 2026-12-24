@@ -4,6 +4,7 @@ mod broken;
 mod choosing;
 mod docs;
 mod edges;
+mod editing;
 mod explain;
 mod format;
 mod free;

@@ -40,10 +40,10 @@ impl Verified {
     /// same shape and color are in the file once, as copies with a name each. Refused while a part is
     /// missing that somebody made an exception for
     pub fn step_assembly(&self) -> Result<StepAssembly> {
-        self.assembly.check_whole()?;
+        self.set.check_whole()?;
         let mut shapes = Shapes::default();
         let mut all = StepAssembly::new(self.design().name().as_str())?;
-        for piece in &self.assembly.pieces {
+        for piece in &self.set.pieces {
             let (name, place) = (piece.name.as_str(), piece.options.place);
             all = if let [only] = &piece.modeled[..] {
                 all.with_copies(name, shapes.of(only), [place])?

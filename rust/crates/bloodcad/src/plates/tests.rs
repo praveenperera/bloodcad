@@ -24,9 +24,9 @@ fn part(name: &str, x: f64, y: f64) -> Part {
 
 fn pieces(parts: Vec<Part>) -> Vec<Piece> {
     let design = Design::new(&Printer::unmeasured(), parts, vec![], vec![]);
-    let assembly = design.unwrap().assembly();
-    assert!(assembly.answers.is_empty());
-    assembly.pieces
+    let set = design.unwrap().piece_set();
+    assert!(set.answers.is_empty());
+    set.pieces
 }
 
 /// Flat blocks named `p0`, `p1` and so on, away from the origin
