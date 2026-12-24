@@ -4,10 +4,10 @@ use super::{below_top, beside, by_grid, exact_layer, wall_step};
 use crate::chosen::ChosenEdges;
 use crate::ids::Side;
 use crate::primitive::{BoxPosition, block};
+use crate::shells::WallUse;
 use crate::solid::Solid;
 use crate::tolerance::Tolerance;
 use crate::vector::{ORIGIN, v3};
-use crate::walls::WallUse;
 
 /// Compares the volume of a wall from the grid with the exact one, as a part of it
 #[track_caller]

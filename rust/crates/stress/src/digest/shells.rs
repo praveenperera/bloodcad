@@ -6,9 +6,9 @@ use bloodcad_kernel::{
 };
 
 use super::digest_shape;
-use crate::walls::family::Walls;
-use crate::walls::mixed::MixedPart;
-use crate::walls::{WallCase, WallCaseError};
+use crate::shells::family::Shells;
+use crate::shells::mixed::MixedPart;
+use crate::shells::{WallCase, WallCaseError};
 
 fn bits(x: f64) -> u64 {
     (x + 0.0).to_bits()
@@ -70,7 +70,7 @@ fn digest_any(made: Result<Walled, WallCaseError>) -> String {
 }
 
 /// The parts of a seed and their walls by either way
-pub fn digest_any_walls(family: Walls, seed: u64) -> String {
+pub fn digest_any_shells(family: Shells, seed: u64) -> String {
     digest_cases(family, seed, |c| digest_any(c.any()))
 }
 
@@ -85,7 +85,7 @@ pub fn digest_mixed(seed: u64) -> String {
 }
 
 /// The parts of a seed and their exact walls
-pub fn digest_walls(family: Walls, seed: u64) -> String {
+pub fn digest_shells(family: Shells, seed: u64) -> String {
     digest_cases(family, seed, |c| match c.exact() {
         Ok(s) => digest_shape(&s),
         Err(WallCaseError::Wall(e)) => refusal(e),
@@ -93,7 +93,7 @@ pub fn digest_walls(family: Walls, seed: u64) -> String {
     })
 }
 
-fn digest_cases(family: Walls, seed: u64, wall: impl Fn(&WallCase) -> String) -> String {
+fn digest_cases(family: Shells, seed: u64, wall: impl Fn(&WallCase) -> String) -> String {
     let made: Vec<String> = family
         .cases(seed)
         .unwrap_or_default()

@@ -8,14 +8,14 @@ use super::{
 };
 use crate::affine::Affine;
 use crate::primitive::{BoxPosition, block};
+use crate::shells::level::{Look, Search};
+use crate::shells::miss::{Measured, is_on};
+use crate::shells::reach::{ReachSide, WallReach};
+use crate::shells::{WallUse, Walled};
 use crate::solid::Solid;
 use crate::test_support::stood;
 use crate::trig::hypot;
 use crate::vector::{ORIGIN, V3, v3};
-use crate::walls::level::{Look, Search};
-use crate::walls::miss::{Measured, is_on};
-use crate::walls::reach::{ReachSide, WallReach};
-use crate::walls::{WallUse, Walled};
 
 /// A block whose top is moved sideways by `by`, and how it would go on above and below
 fn slanted_block(size: V3, by: V3, times: f64) -> Solid {

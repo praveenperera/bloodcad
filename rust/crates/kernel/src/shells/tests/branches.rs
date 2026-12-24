@@ -5,8 +5,8 @@ use std::f64::consts::PI;
 use super::{
     assert_near, below_highest, by_grid, crossing_rods, distance, held, section_at, spots,
 };
+use crate::shells::{WallUse, Walled};
 use crate::solid::Solid;
-use crate::walls::{WallUse, Walled};
 
 /// Tries places all over the new faces, and whether one is farther off than the wall says
 #[track_caller]

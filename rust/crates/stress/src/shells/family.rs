@@ -11,7 +11,7 @@ use crate::dice::Dice;
 
 /// A family of shapes that people print
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Walls {
+pub enum Shells {
     /// Vases with an open top
     Vases,
     /// Boxes and rods under a wide dome, open below or closed all around
@@ -43,7 +43,7 @@ fn raised(outline: Loop, height: f64) -> Result<Solid, WallCaseError> {
     )?)
 }
 
-impl Walls {
+impl Shells {
     /// All of them
     pub const ALL: [Self; 4] = [Self::Vases, Self::Domes, Self::Steps, Self::Random];
 

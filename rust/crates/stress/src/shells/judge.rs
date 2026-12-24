@@ -3,7 +3,7 @@
 
 use bloodcad_kernel::{Bounds, Solid, V3, WallWay, v3};
 
-use super::family::Walls;
+use super::family::Shells;
 use super::tree::{Closest, Triangle, TriangleTree, double_area, faces_alike, foot_on, normal};
 use super::{Opening, WallCase, WallWork};
 use crate::dice::Dice;
@@ -381,7 +381,7 @@ pub struct WallVerdict {
 }
 
 /// Builds and measures the walls of a seed. A seed without a shape gives an empty verdict
-pub fn wall_judge(family: Walls, calls: WallCalls, seed: u64) -> WallVerdict {
+pub fn shell_judge(family: Shells, calls: WallCalls, seed: u64) -> WallVerdict {
     let mut v = WallVerdict::default();
     for case in family.cases(seed).unwrap_or_default() {
         let made = match calls {

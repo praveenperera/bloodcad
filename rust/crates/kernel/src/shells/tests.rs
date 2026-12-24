@@ -11,11 +11,11 @@ use crate::affine::Affine;
 use crate::ids::{Table, Triangle};
 use crate::offset::{LayerEffort, LayerPlace};
 use crate::primitive::{RoundOptions, cylinder};
+use crate::shells::{GridMade, WallUse, WallWay, Walled};
 use crate::solid::Solid;
 use crate::test_support::stood;
 use crate::tolerance::Tolerance;
 use crate::vector::{ORIGIN, V3, v3};
-use crate::walls::{GridMade, WallUse, WallWay, Walled};
 use crate::winding::Surrounding;
 
 /// Whether each triangle keeps its wall

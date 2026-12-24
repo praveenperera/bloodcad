@@ -7,9 +7,9 @@ use crate::ids::Table;
 use crate::offset::error::{GridWall, OffsetError};
 use crate::offset::even::{EvenBase, Stay};
 use crate::offset::layer::{Layer, LayerEffort, LayerSide, LayerSpec, PlateEnds, is_apart};
+use crate::shells::grid::wall_grid;
 use crate::solid::{Draft, Shell, Solid};
 use crate::tolerance::SPECK;
-use crate::walls::grid::wall_grid;
 
 /// Pieces with more triangles than this can take a minute or more to join, and those with fewer
 /// took 15 s at most

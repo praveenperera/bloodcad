@@ -9,12 +9,12 @@ use crate::offset::{
     GridWall, LayerEffort, LayerPlace, LayerUse, NoExactWall, OffsetError, WallTrouble,
 };
 use crate::pick::FaceReach;
+use crate::shells::{WallWay, Walled};
 use crate::solid::Solid;
 use crate::test_support::stood;
 use crate::tolerance::Tolerance;
 use crate::trig::sin_cos;
 use crate::vector::{ORIGIN, V3, v3};
-use crate::walls::{WallWay, Walled};
 
 const STANDARD: Tolerance = Tolerance::STANDARD;
 

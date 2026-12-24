@@ -2,9 +2,9 @@
 
 use super::{assert_near, beside, by_grid, exact_layer, held, rod};
 use crate::affine::Affine;
+use crate::shells::{WallUse, Walled};
 use crate::solid::Solid;
 use crate::vector::v3;
-use crate::walls::{WallUse, Walled};
 
 /// A pipe with an arm of 30 mm that leans by 40 degrees. `less` makes both thinner all around, but
 /// not at the open top

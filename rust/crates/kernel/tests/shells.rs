@@ -1,12 +1,12 @@
 //! Shells, plates and offsets, against what the sizes of a part say
 
-mod walls {
+mod shells {
     mod any;
     #[path = "../edges/foot.rs"]
     mod foot;
+    mod hollows;
     mod offsets;
     mod plates;
-    mod shells;
     mod support;
     mod tees;
 }

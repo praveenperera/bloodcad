@@ -54,6 +54,7 @@ mod proofs;
 mod region;
 mod section;
 mod sheet;
+mod shells;
 mod side;
 #[expect(
     dead_code,
@@ -76,7 +77,6 @@ mod topology;
 mod tree;
 pub mod trig;
 mod vector;
-mod walls;
 mod winding;
 
 pub use affine::{Affine, Affine2};
@@ -131,6 +131,7 @@ pub use printing::{
 };
 pub use profile::Profile;
 pub use sheet::Sheet;
+pub use shells::{GridMade, WallError, WallWay, Walled};
 pub use side::PointSide;
 pub use skin::{FaceOutline, Skin, SkinError, SkinErrorKind};
 pub use slide::{Slide, SlideError};
@@ -149,4 +150,3 @@ pub use topology::{
     Vertex, VertexFinder, VertexId, VertexRule,
 };
 pub use vector::{ORIGIN, V2, V3, v2, v3};
-pub use walls::{GridMade, WallError, WallWay, Walled};

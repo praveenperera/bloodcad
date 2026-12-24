@@ -5,10 +5,10 @@ use crate::edge::SAME_FACE;
 use crate::field::facets::facet_gap2;
 use crate::gap::segment_gap2;
 use crate::ids::Id;
+use crate::shells::reach::{EndCounts, EndId, Facet, ReachSide, WallEnd, WallPart, WallReach};
 use crate::tolerance::SPECK;
 use crate::trig::hypot;
 use crate::vector::{V3, v3};
-use crate::walls::reach::{EndCounts, EndId, Facet, ReachSide, WallEnd, WallPart, WallReach};
 
 /// Places are looked at from this far beside them. Right above a corner, and in planes that end a
 /// layer, two faces would each leave the place to the other one, and samples of a grid often lie

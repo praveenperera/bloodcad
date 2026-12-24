@@ -7,14 +7,14 @@ use super::{
 use crate::affine::Affine;
 use crate::field::error::FieldErrorKind;
 use crate::primitive::{RoundOptions, cylinder};
+use crate::shells::left::{Faces, Place};
+use crate::shells::level::Search;
+use crate::shells::reach::{ReachSide, WallReach};
+use crate::shells::{Kept, WallUse};
 use crate::solid::Solid;
 use crate::test_support::stood;
 use crate::trig::tan;
 use crate::vector::{ORIGIN, V3, v3};
-use crate::walls::left::{Faces, Place};
-use crate::walls::level::Search;
-use crate::walls::reach::{ReachSide, WallReach};
-use crate::walls::{Kept, WallUse};
 
 #[test]
 fn a_thin_post_that_is_gone_after_shrinking_is_reported() {

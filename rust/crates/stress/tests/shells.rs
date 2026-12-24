@@ -7,9 +7,9 @@ use bloodcad_kernel::{
     Affine, BoxPosition, Loop, Mesh, ORIGIN, Profile, RoundOptions, Solid, Tolerance, V2, V3,
     WallWay, block, cylinder, extrude, v2, v3,
 };
-use bloodcad_stress::walls::family::Walls;
-use bloodcad_stress::walls::judge::{WallCalls, WallLook, wall_judge};
-use bloodcad_stress::walls::{Opening, WallCase, WallWork};
+use bloodcad_stress::shells::family::Shells;
+use bloodcad_stress::shells::judge::{WallCalls, WallLook, shell_judge};
+use bloodcad_stress::shells::{Opening, WallCase, WallWork};
 
 const UP: V3 = v3(0.0, 0.0, 1.0);
 
@@ -143,8 +143,8 @@ fn the_judge_finds_a_wall_without_its_foot_over_an_open_step() {
 }
 
 /// Checks the exact wall of a seed, which another version refused or took minutes for
-fn check_exact_wall(family: Walls, seed: u64) {
-    let v = wall_judge(family, WallCalls::Exact, seed);
+fn check_exact_wall(family: Shells, seed: u64) {
+    let v = shell_judge(family, WallCalls::Exact, seed);
     assert_eq!((v.wrong, v.refused), (Vec::new(), Vec::new()));
     assert_eq!(v.right, 1);
     assert!(v.spots > 3000, "{} places", v.spots);
@@ -152,38 +152,38 @@ fn check_exact_wall(family: Walls, seed: u64) {
 
 #[test]
 fn a_dome_shrinks_by_more_than_the_round_on_its_edge() {
-    check_exact_wall(Walls::Domes, 51);
+    check_exact_wall(Shells::Domes, 51);
 }
 
 #[test]
 fn a_wall_around_a_rounded_box_whose_edge_has_a_narrow_strip_of_facets() {
-    check_exact_wall(Walls::Domes, 63);
+    check_exact_wall(Shells::Domes, 63);
 }
 
 #[test]
 fn a_wall_in_a_domed_box_whose_steps_cannot_all_go_without_bending_flat_facets() {
-    check_exact_wall(Walls::Domes, 50);
+    check_exact_wall(Shells::Domes, 50);
 }
 
 #[test]
 fn a_domed_box_with_a_step_beside_its_corner_grows_evenly() {
-    check_exact_wall(Walls::Domes, 2025);
+    check_exact_wall(Shells::Domes, 2025);
 }
 
 #[test]
 fn a_wall_over_an_open_step_that_leans_out() {
-    check_exact_wall(Walls::Steps, 2);
+    check_exact_wall(Shells::Steps, 2);
 }
 
 #[test]
 fn a_wall_in_a_goblet_whose_foot_is_open_on_top() {
-    check_exact_wall(Walls::Steps, 4);
+    check_exact_wall(Shells::Steps, 4);
 }
 
 #[test]
 fn random_turned_parts_get_walls_and_grow_and_shrink() {
     for seed in 1..=3 {
-        let v = wall_judge(Walls::Random, WallCalls::Any, seed);
+        let v = shell_judge(Shells::Random, WallCalls::Any, seed);
         assert_eq!((v.wrong, v.refused), (Vec::new(), Vec::new()));
         assert_eq!(v.right, 3);
     }

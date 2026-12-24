@@ -5,13 +5,13 @@ use crate::error::ShapeError;
 use crate::field::facets::facet_gap2;
 use crate::gap::triangle_gap2;
 use crate::ids::{Id, Triangle};
+use crate::shells::level::{Look, Search};
+use crate::shells::reach::{WallPart, WallReach};
 use crate::solid::Solid;
 use crate::threads::fill_rows;
 use crate::tolerance::SPECK;
 use crate::tree::TreeKind;
 use crate::vector::{V3, v3};
-use crate::walls::level::{Look, Search};
-use crate::walls::reach::{WallPart, WallReach};
 use crate::winding::Surrounding;
 
 /// How far off a new face may be to get measured, in cells

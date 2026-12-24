@@ -3,9 +3,9 @@
 use crate::error::ShapeError;
 use crate::field::grid::Grid;
 use crate::field::{BallPlace, Exact, Field, Nearest};
+use crate::shells::level::{Look, Search, Seen};
+use crate::shells::reach::{ReachSide, WallReach};
 use crate::threads::fill_rows;
-use crate::walls::level::{Look, Search, Seen};
-use crate::walls::reach::{ReachSide, WallReach};
 
 /// How far a hollow sticks out through an open face, in cells
 const OUT_OF_OPENING: f64 = 1.5;

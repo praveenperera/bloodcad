@@ -4,12 +4,12 @@ use crate::error::ShapeError;
 use crate::field::Field;
 use crate::field::error::{FieldError, FieldErrorKind, ThinSpot};
 use crate::ids::{Table, Triangle};
+use crate::shells::level::{Foot, Look, Search};
+use crate::shells::reach::WallReach;
+use crate::shells::room::OldSolid;
 use crate::solid::Solid;
 use crate::threads::map_all;
 use crate::vector::{ORIGIN, V3, v3};
-use crate::walls::level::{Foot, Look, Search};
-use crate::walls::reach::WallReach;
-use crate::walls::room::OldSolid;
 use crate::winding::Surrounding;
 
 /// A narrow opening that a grid closes is refused if its middle is farther than this from the
