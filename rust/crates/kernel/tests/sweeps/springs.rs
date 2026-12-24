@@ -390,6 +390,9 @@ fn a_cone_narrows_evenly_and_stands_on_closed_ends() {
     // each closed end is a ring of its own size
     assert_near(from_axis(s.path().first_place()), 15.0, 1e-9);
     assert_near(from_axis(s.path().last_place()), 8.0, 1e-9);
+    // whole turns start and end on the x axis
+    assert_near(s.path().first_place().x, 15.0, 1e-9);
+    assert_near(s.path().last_place().x, 8.0, 1e-9);
     assert_eq!((made.shell_count(), made.euler()), (1, -2));
     assert_near(b.high.x, 16.0, 0.05);
     // the coils of an even spring stack to the same height or higher, as no turn of it goes into

@@ -2,11 +2,11 @@
 
 use std::f64::consts::{FRAC_PI_3, PI};
 
-use bloodcad_kernel::trig::{sin, sin_cos};
+use bloodcad_kernel::trig::{cos, sin, sin_cos};
 use bloodcad_kernel::{
     Affine, Affine2, Direction, Drawing, LoftCourse, LoftOptions, Loop, ORIGIN, Path, Plane,
     Profile, RectanglePosition, Section, ShapeErrorKind, Sheet, Solid, SweepChange, SweepError,
-    SweepOptions, SweepStop, Taper, V2, V3, Wire, loft_shaped, sweep_between, v2, v3,
+    SweepOptions, SweepStop, Taper, V2, V3, Wire, loft, loft_shaped, sweep_between, v2, v3,
 };
 
 use super::support::{
@@ -314,8 +314,11 @@ fn like_outlines_join_without_a_twist_from_whichever_corner_they_are_drawn() {
             at,
         });
         let options = SweepOptions::default();
-        let swept = sweep_between(&stops, &up, SweepChange::Straight, &options);
-        assert_near(swept.unwrap().volume(), 230.0 / 3.0, 1e-9);
+        // between two stops a smooth change is a straight one
+        for change in [SweepChange::Straight, SweepChange::SMOOTH] {
+            let swept = sweep_between(&stops, &up, change, &options);
+            assert_near(swept.unwrap().volume(), 230.0 / 3.0, 1e-9);
+        }
         corners.rotate_left(1);
     }
 }
@@ -451,4 +454,27 @@ fn an_empty_place_beside_a_drawing_is_no_way_to_loft() {
     let beside = level(&shifted(&plate(4.0, 4.0), 9.0, 0.0), 0.0);
     let e = refused(level(&plate(4.0, 4.0), 0.0).loft(&[beside], &LoftOptions::default()));
     assert_shape(e, ShapeErrorKind::Folded);
+}
+
+#[test]
+fn a_loft_turns_until_its_walls_pull_through_each_other() {
+    let square = filled(rectangle(4.0, 4.0));
+    let turned = |degrees| {
+        let place = Affine::turn_z(degrees).then(Affine::shift(v3(0.0, 0.0, 6.0)));
+        let top = Section {
+            profile: square.clone(),
+            place,
+        };
+        loft(&[at_height(&square, 0.0), top], super::support::STANDARD)
+    };
+    // straight lines from foot to top leave a waist, which shrinks to a point at half a turn
+    for degrees in [30.0, 90.0, 170.0] {
+        let s = sound(turned(degrees).map_err(SweepError::from));
+        assert_eq!(s.euler(), 2);
+        let wanted = 32.0 * (2.0 + cos(degrees * PI / 180.0));
+        // the tolerance on all four walls
+        assert_near(s.volume(), wanted, 0.01 * 16.0 * 6.0);
+    }
+    let through = turned(180.0).unwrap_err();
+    assert_eq!(through.kind, ShapeErrorKind::Tangled);
 }

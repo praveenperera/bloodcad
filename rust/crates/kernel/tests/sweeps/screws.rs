@@ -79,7 +79,7 @@ fn a_printed_bolt_turns_in_its_nut_with_the_clearance_on_all_sides() {
         let bolt = sound(threaded_rod(size(12.0, clearance), &options));
         bolt.moved(Affine::shift(v3(0.0, 0.0, -2.02))).unwrap()
     };
-    let loose = nut(0.4);
+    let loose = sound(Ok(nut(0.4)));
     assert_eq!((loose.shell_count(), loose.euler()), (1, 0));
     // the gap of 0.4 between crest and groove is half as wide between the flanks
     match seated(0.4).meeting(&loose).unwrap() {
@@ -133,6 +133,7 @@ fn a_ridge_is_as_wide_at_its_wall_as_asked() {
     let inward = tooth(true).intersect(&wall).unwrap();
     assert_near(outward.bounds().high.x, 7.5, 1e-9);
     for shown in [outward, inward] {
+        let shown = sound(Ok(shown));
         assert_near(shown.bounds().low.z, -1.3, 0.005);
         assert_near(shown.bounds().high.z, 11.3, 0.005);
     }
