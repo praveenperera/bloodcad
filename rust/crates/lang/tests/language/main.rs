@@ -17,6 +17,7 @@ mod large;
 mod model;
 mod places;
 mod plates;
+mod printing;
 mod refusals;
 mod repairs;
 mod runs;

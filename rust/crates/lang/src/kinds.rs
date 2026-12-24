@@ -308,6 +308,7 @@ kinds! { $
         Seam Seams seam all_seam: bloodcad::Seam,
         Supports AllSupports supports all_supports: bloodcad::Supports,
         Brim Brims brim all_brim: bloodcad::Brim,
+        Relief Reliefs relief all_relief: bloodcad::Relief,
         Color Colors color all_color: crate::sdk::Color,
         Filament Filaments filament all_filament: bloodcad::Filament,
         Body Bodies body all_body: bloodcad::Body,
