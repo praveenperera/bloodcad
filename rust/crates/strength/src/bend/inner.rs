@@ -21,7 +21,7 @@ pub(crate) fn ask_at_inner_corners(near: &Near, l: &mut Lattice, bits: &Bits) ->
             continue;
         }
         let corners = l.places(&l.cells[cell]);
-        let size = (6.0 * Frame::new(corners).volume).cbrt();
+        let size = bloodcad_trig::cbrt(6.0 * Frame::new(corners).volume);
         let sides: Vec<_> = own
             .iter()
             .map(|p| {
@@ -53,7 +53,8 @@ pub(crate) fn ask_at_inner_corners(near: &Near, l: &mut Lattice, bits: &Bits) ->
         }
         if size > SHARE * least {
             // three halvings make a cell half as wide
-            let times = (3.0 * (size / (SHARE * least)).log2()).ceil();
+            let times =
+                (3.0 * bloodcad_trig::ln(size / (SHARE * least)) / std::f64::consts::LN_2).ceil();
             l.cells[cell].wanted = times.clamp(1.0, 3.0) as u8;
             is_any = true;
         }

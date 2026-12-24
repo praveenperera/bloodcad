@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use bloodcad_strength::Profile;
 
+use crate::digest::{Digested, Digester};
 use crate::fault::{Fault, FaultCode, Result};
 use crate::text::cut;
 
@@ -52,6 +53,13 @@ impl fmt::Display for Color {
     /// As in a web page, such as `#1E50B4`
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "#{:02X}{:02X}{:02X}", self.red, self.green, self.blue)
+    }
+}
+
+impl Digested for Color {
+    fn digest_into(&self, d: &mut Digester) {
+        let Self { red, green, blue } = *self;
+        d.bytes(&[red, green, blue]);
     }
 }
 
@@ -148,5 +156,23 @@ impl Filament {
     /// Its color
     pub fn color(&self) -> Color {
         self.color
+    }
+}
+
+impl Digested for Filament {
+    fn digest_into(&self, d: &mut Digester) {
+        let Self {
+            slot,
+            name,
+            color,
+            profile,
+        } = self;
+        d.all(&[&(*slot as usize), name, color]);
+        // a filament without one keeps the digest that it had before there were profiles, and no text
+        // or list is as long as this
+        if let Some(Known(profile)) = profile {
+            d.count(usize::MAX);
+            d.pieces(&[&**profile]);
+        }
     }
 }

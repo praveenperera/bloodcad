@@ -60,9 +60,9 @@ pub(crate) fn main_values(s: Stress) -> [f64; 3] {
     }
     let [x, y, z, d, e, f] = [a, b, c, s[3], s[4], s[5]].map(|v| v / p);
     let half = (x * (y * z - e * e) - d * (d * z - e * f) + f * (d * e - y * f)) / 2.0;
-    let turn = half.clamp(-1.0, 1.0).acos() / 3.0;
-    let most = mean + 2.0 * p * turn.cos();
-    let least = mean + 2.0 * p * (turn + 2.0 * std::f64::consts::PI / 3.0).cos();
+    let turn = bloodcad_trig::acos(half.clamp(-1.0, 1.0)) / 3.0;
+    let most = mean + 2.0 * p * bloodcad_trig::cos(turn);
+    let least = mean + 2.0 * p * bloodcad_trig::cos(turn + 2.0 * std::f64::consts::PI / 3.0);
     [most, 3.0 * mean - most - least, least]
 }
 
@@ -309,7 +309,7 @@ impl Field<'_> {
         let thick = THICK * long;
         // beside an edge of the part the line moves in, so that all of it lies in the material
         let ring: [V3; 6] = std::array::from_fn(|k| {
-            let (sin, cos) = (k as f64 * std::f64::consts::FRAC_PI_3).sin_cos();
+            let (sin, cos) = bloodcad_trig::sin_cos(k as f64 * std::f64::consts::FRAC_PI_3);
             a * cos + b * sin
         });
         let mut from = from + way * (0.01 * long);
@@ -414,7 +414,7 @@ impl Field<'_> {
         let mut bits: Vec<u32> = evened.weights.iter().map(|w| w.0).collect();
         bits.sort_unstable();
         bits.dedup();
-        let lacks: f64 = bits.iter().map(|&b| miss[b as usize].powi(2)).sum();
+        let lacks: f64 = bits.iter().map(|&b| miss[b as usize]).map(|m| m * m).sum();
         // a plain pull of 1 in the material stores this much
         let pull = 2.0 * e.shear + e.swell;
         (lacks * evened.squares * pull).sqrt()
@@ -567,7 +567,14 @@ mod tests {
                         f64::from(j) * std::f64::consts::PI / 200.0,
                     );
                     let flat = (1.0 - z * z).sqrt();
-                    worst = worst.max(between(s, v3(flat * turn.cos(), flat * turn.sin(), z)));
+                    worst = worst.max(between(
+                        s,
+                        v3(
+                            flat * bloodcad_trig::cos(turn),
+                            flat * bloodcad_trig::sin(turn),
+                            z,
+                        ),
+                    ));
                 }
             }
             let any = between_any(s);

@@ -288,10 +288,8 @@ struct Bands {
 impl Bands {
     fn line(&mut self, from: V2, to: V2, step: Winding) {
         if (from - to).len() > JOIN {
-            self.strands.push(Strand {
-                curve: Curve::Line { from, to },
-                step,
-            });
+            self.strands
+                .push(Strand::new(Curve::Line { from, to }, step));
         }
     }
 
@@ -307,12 +305,10 @@ impl Bands {
             .map(|&c| OffsetEdge::new(c, self.width, self.hand))
             .collect();
         for (i, &e) in all.iter().enumerate() {
-            self.strands.push(Strand {
-                curve: e.curve,
-                step: Winding::FIRST + into,
-            });
+            self.strands
+                .push(Strand::new(e.curve, Winding::FIRST + into));
             if let FarSide::Along(curve) = e.far {
-                self.strands.push(Strand { curve, step: -into });
+                self.strands.push(Strand::new(curve, -into));
             }
             let f = all[(i + 1) % all.len()];
             let corner = e.curve.to_point();
@@ -343,10 +339,10 @@ impl Bands {
     fn wedge(&mut self, e: OffsetEdge, f: OffsetEdge, corner: V2) {
         let step = -self.hand.band();
         match self.join {
-            CornerJoin::Round => self.strands.push(Strand {
-                curve: circle_arc(e.q, f.p, corner, self.hand == Hand::Left),
+            CornerJoin::Round => self.strands.push(Strand::new(
+                circle_arc(e.q, f.p, corner, self.hand == Hand::Left),
                 step,
-            }),
+            )),
             CornerJoin::Bevel => self.line(e.q, f.p, step),
             CornerJoin::Miter => match miter_tip(e.curve.heading(1.0), f.curve.heading(0.0)) {
                 Some(tip) => {

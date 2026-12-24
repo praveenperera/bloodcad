@@ -2,6 +2,7 @@
 
 use bloodcad_units::{Clearance, Density, Length, Mass, Positive, Typed, Volume};
 
+use crate::digest::{Digested, Digester};
 use crate::fault::{Fault, FaultCode, Result};
 use crate::holding::Holding;
 use crate::measure::MaterialDensity;
@@ -35,6 +36,35 @@ pub(crate) enum FitRule {
     },
     Press,
     RestsOn,
+}
+
+impl Digested for PartFit {
+    fn digest_into(&self, d: &mut Digester) {
+        let Self {
+            first,
+            second,
+            rule,
+        } = self;
+        d.all(&[first, second, rule]);
+    }
+}
+
+impl Digested for FitRule {
+    fn digest_into(&self, d: &mut Digester) {
+        match self {
+            Self::Clearance {
+                gap,
+                within,
+                pull,
+                in_round_hole,
+            } => {
+                d.text("clearance");
+                d.all(&[gap, &within.gap(), pull, in_round_hole]);
+            }
+            Self::Press => d.text("press"),
+            Self::RestsOn => d.text("rests on"),
+        }
+    }
 }
 
 /// The gap of a clearance on one printer, in mm. Parts that touch are never within its limits
@@ -308,6 +338,40 @@ pub(crate) enum Rule {
     /// Along x, y and z
     FitsIn([Positive<Length>; 3]),
     Holds(Box<Holding>),
+}
+
+impl Digested for Requirement {
+    fn digest_into(&self, d: &mut Digester) {
+        let Self { part, rule } = self;
+        d.all(&[part, rule]);
+    }
+}
+
+impl Digested for Rule {
+    fn digest_into(&self, d: &mut Digester) {
+        match self {
+            Self::VolumeAtMost(most) => {
+                d.text("volume at most");
+                most.digest_into(d);
+            }
+            Self::VolumeAtLeast(least) => {
+                d.text("volume at least");
+                least.digest_into(d);
+            }
+            Self::MassAtMost { limit, density } => {
+                d.text("mass at most");
+                d.all(&[limit, &density.get()]);
+            }
+            Self::FitsIn(room) => {
+                d.text("fits in");
+                room.digest_into(d);
+            }
+            Self::Holds(holding) => {
+                d.text("holds");
+                holding.digest_into(d);
+            }
+        }
+    }
 }
 
 /// A limit of a requirement. Nothing can be told of a part from one that is no number, and none holds

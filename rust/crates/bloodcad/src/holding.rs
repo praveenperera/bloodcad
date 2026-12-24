@@ -12,6 +12,7 @@ use bloodcad_strength::{
 };
 use bloodcad_units::{Force, Length, Positive, Pressure, Volume};
 
+use crate::digest::{Digested, Digester};
 use crate::fault::{Fault, FaultCode, Result};
 use crate::inexact::volume_error;
 use crate::part::Part;
@@ -66,6 +67,29 @@ pub struct Holding {
     inside: Inside,
     safety: Safety,
     most_move: Option<Positive<Length>>,
+}
+
+impl Digested for Holding {
+    fn digest_into(&self, d: &mut Digester) {
+        let Self {
+            ask,
+            supports,
+            service,
+            inside,
+            safety,
+            most_move,
+        } = self;
+        let Inside {
+            walls,
+            line_width,
+            lids,
+            filled,
+            lines,
+        } = inside;
+        d.pieces(&[ask, supports, service]);
+        d.count(*walls as usize);
+        d.pieces(&[line_width, lids, filled, lines, safety, most_move]);
+    }
 }
 
 impl Holding {

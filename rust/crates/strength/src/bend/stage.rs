@@ -98,7 +98,7 @@ pub(crate) fn weights(
 
 /// About the edge of a cube that is halved into such cells
 pub(crate) fn size_of(volume: f64) -> f64 {
-    (6.0 * volume).cbrt()
+    bloodcad_trig::cbrt(6.0 * volume)
 }
 
 impl Stage {

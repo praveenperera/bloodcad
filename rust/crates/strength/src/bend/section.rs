@@ -127,8 +127,8 @@ impl<'a> Sections<'a> {
                 let way = way.unwrap_or(v3(0.0, 0.0, 1.0));
                 let (a, b) = beside(way);
                 let (aa, ab, bb) = (a.dot(on(s, a)), a.dot(on(s, b)), b.dot(on(s, b)));
-                let turn = 0.5 * (2.0 * ab).atan2(aa - bb);
-                let (sin, cos) = turn.sin_cos();
+                let turn = 0.5 * bloodcad_trig::atan2(2.0 * ab, aa - bb);
+                let (sin, cos) = bloodcad_trig::sin_cos(turn);
                 let main = [a * cos + b * sin, b * cos - a * sin, way];
                 main.into_iter().chain(self.axes).collect()
             }

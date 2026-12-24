@@ -1589,7 +1589,7 @@ fn other_shape(found: &Type, takes: &[Type], name: &str) -> Option<&'static str>
         }
         (Type::Geometry(KindId::Solid), "split") => {
             return Some(
-                "write `split(\"long\", a, seams: [seam(plane, .Flat)?])?` for a part in pieces, and `a.cut(b)?` to keep one side",
+                "write `split(\"long\", a, seams: [seam(plane, .Flat)?])?` for a part in pieces with pins, and `a.halved(plane)?` for both sides of a plane",
             );
         }
         (Type::Geometry(KindId::EdgeFinder), "on")

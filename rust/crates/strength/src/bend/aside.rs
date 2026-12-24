@@ -133,7 +133,7 @@ fn largest(middle: &[f64], beside: &[f64]) -> f64 {
         let mut pivot = 1.0;
         let is_above = (0..middle.len()).any(|n| {
             let before = if n > 0 {
-                beside[n - 1].powi(2) / pivot
+                beside[n - 1] * beside[n - 1] / pivot
             } else {
                 0.0
             };

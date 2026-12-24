@@ -155,7 +155,7 @@ pub(crate) fn judge(stage: &Stage, near: &Near, setup: &Setup, measures: &[Asks]
         };
         let (checked, most) = checks.of(&found);
         // a cell helps as far as it narrows the places that may be the worst
-        let weigh = |c: &Checked| (c.top() / most.max(f64::MIN_POSITIVE)).powi(4);
+        let weigh = |c: &Checked| bloodcad_trig::pow(c.top() / most.max(f64::MIN_POSITIVE), 4.0);
         let sum: f64 = checked.iter().map(weigh).sum();
         for c in &checked {
             let all: f64 = c.each.iter().sum();

@@ -163,6 +163,8 @@ impl Order {
             let old = self.0.iter().rfind(|k| k.id == piece.name.as_str());
             let home = match (old, parcel.home) {
                 (None, Home::Anywhere) => Home::From(last),
+                // a place of the design wins over the one from before
+                (_, Home::At(_)) => parcel.home,
                 // the design may have chosen another plate
                 (Some(old), Home::On(plate)) if plate != old.plate => parcel.home,
                 (Some(old), _) => match old.spot.filter(|_| still) {
@@ -190,7 +192,7 @@ impl Order {
                 now.listed()
             );
             let folder = folder.display().to_string();
-            let hint = "if no OrcaSlicer project uses these files, as with those of a starter that you turned into your own part, export anew, which replaces them all";
+            let hint = "if no OrcaSlicer project uses these files, as with those of a starter that you turned into your own part, export anew, which replaces all of them that nobody changed by hand";
             return Err(Fault::new(FaultCode::OrderChanged, folder, reason).hint(hint));
         }
         let mut all = now.0;

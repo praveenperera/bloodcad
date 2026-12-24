@@ -90,6 +90,21 @@ pub struct ExportArgs {
     /// the files that this replaces, as projects of OrcaSlicer know them by these
     #[arg(long)]
     pub anew: bool,
+    /// Also write the finished object into this STEP file, for a CAD program: every part where it goes, with its name and color. It
+    /// replaces a file that is there
+    #[arg(long, value_name = "FILE", value_parser = step_file)]
+    pub step: Option<PathBuf>,
+}
+
+/// A file for a STEP export. Any other ending may be a slip, and the file of that name would be lost
+fn step_file(text: &str) -> Result<PathBuf, String> {
+    let path = PathBuf::from(text);
+    let ending = path.extension().unwrap_or_default().to_ascii_lowercase();
+    if ending == "step" || ending == "stp" {
+        Ok(path)
+    } else {
+        Err("a STEP file ends in .step or .stp".into())
+    }
 }
 
 fn size(text: &str) -> Result<(String, String), String> {

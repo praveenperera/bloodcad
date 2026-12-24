@@ -87,7 +87,7 @@ impl Rise {
             }
             Self::Edge { power } => {
                 // the end of a crack comes out like a rounding without a radius
-                let slack = (2.0 * FALLS).powf(power);
+                let slack = bloodcad_trig::pow(2.0 * FALLS, power);
                 (slack * beside(power, long, evens)).max(1.0)
             }
             // no edge of the print, so its layers count like the plastic
@@ -156,7 +156,7 @@ impl Reach {
 /// through it
 fn beside(power: f64, long: f64, from: f64) -> f64 {
     let start = 4.0 / (1.0 - power) - 6.0 / (2.0 - power);
-    (long / from).powf(power) / start
+    bloodcad_trig::pow(long / from, power) / start
 }
 
 /// What each side of each triangle is like
@@ -166,7 +166,7 @@ pub(crate) fn rises(s: &Skin) -> Vec<[Rise; 3]> {
     let turns: Vec<[Option<f64>; 3]> = (0..count)
         .map(|t| std::array::from_fn(|side| turn_inward(s, t, side)))
         .collect();
-    let is_shallow = |turn: &f64| turn.cos() > FLAT;
+    let is_shallow = |turn: &f64| bloodcad_trig::cos(*turn) > FLAT;
     // the turning of a triangle over its area, which is 1 over the radius of a cylinder
     let curve = |t: u32| {
         let places = s.places(t);
@@ -222,7 +222,7 @@ fn turn_inward(s: &Skin, t: u32, side: usize) -> Option<f64> {
     let own = s.places(t);
     let along = (own[(side + 1) % 3] - own[side]).unit();
     let sin = -a.cross(b).dot(along);
-    let turn = sin.atan2(a.dot(b));
+    let turn = bloodcad_trig::atan2(sin, a.dot(b));
     // the sides of a slit without a width turn by half a circle, with a sign that rounding decides
     let turn = if a.dot(b) < 0.0 && sin.abs() < NOTHING {
         turn.abs()
@@ -311,11 +311,12 @@ mod tests {
         let end = |x: f64| crack(1.0, x);
         let hole = |x: f64| {
             let a = 1.0 / (1.0 + x);
-            (2.0 + a.powi(2) + 3.0 * a.powi(4)) / 2.0
+            (2.0 + bloodcad_trig::pow(a, 2.0) + 3.0 * bloodcad_trig::pow(a, 4.0)) / 2.0
         };
         let ball = |x: f64| {
             let a = 1.0 / (1.0 + x);
-            1.0 + (4.0 - 5.0 * 0.35) / 10.5 * a.powi(3) + 9.0 / 10.5 * a.powi(5)
+            1.0 + (4.0 - 5.0 * 0.35) / 10.5 * bloodcad_trig::pow(a, 3.0)
+                + 9.0 / 10.5 * bloodcad_trig::pow(a, 5.0)
         };
         let round = Rise::Round {
             radius: 1.0,
@@ -366,7 +367,7 @@ mod tests {
     #[test]
     fn an_edge_counts_with_the_stress_beside_it() {
         for (degrees, power) in POWERS {
-            let of = |x: f64| x.powf(-power);
+            let of = |x: f64| bloodcad_trig::pow(x, -power);
             for long in [0.8, 1.6, 4.0] {
                 let line = fitted(of, long);
                 let edge = |evens: f64| Rise::Edge { power }.times(thick(long), evens) * line;
@@ -420,7 +421,7 @@ mod tests {
             "{all:?}"
         );
         // the walls of this one lean by 10 degrees, and one line parts its floor
-        let wide = 30.0 * 10f64.to_radians().tan();
+        let wide = 30.0 * bloodcad_trig::tan(10f64.to_radians());
         let roof = block(
             v3(60.0, 60.0, 20.0),
             BoxPosition::Center(v3(0.0, 0.0, 10.0)),

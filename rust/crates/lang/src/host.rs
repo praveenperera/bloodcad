@@ -7,12 +7,12 @@ use std::rc::Rc;
 use bloodcad::{
     Axis, BoreEnd, BoreStep, Bounds3, Direction, DrawnWidth, DroppedPiece, EdgeShape, Fault,
     FaultCode, FeatureKind, FewerTriangles, FileUnit, FilledHole, Fit, Follow, FrameBodies,
-    GearHand, GearMesh, GivesWay, GripPrint, Gripped, HoleEnd, Inlaid, LatticeSurface, Legibility,
-    LineEnds, MainBox, MeshFaults, Move, OpenEnds, OutlineShape, PictureChannel, Plane, Point2,
-    Point3, PrintedFace, Printer, Projected, ReliefPrint, RepairReport, Repaired, RoundLetters,
-    RoundRoom, ScaleSource, ShaftFlat, Skin, Solid, Summary, Surface, SurfaceSpot, TextAlign,
-    TextRoom, TexturePrint, Textured, ThinParts, ToothPlane, ToothStress, TrainStress, Undercut,
-    WallSide, WallWay, Walled, WholeSkin,
+    GearHand, GearMesh, GivesWay, GripPrint, Gripped, Halves, HoleEnd, Inlaid, InnerFacing,
+    InnerSurface, LatticeSurface, Legibility, LineEnds, MainBox, MeshFaults, Move, OpenEnds,
+    OutlineShape, PictureChannel, Plane, Point2, Point3, PrintedFace, Printer, Projected,
+    ReliefPrint, RepairReport, Repaired, RoundLetters, RoundRoom, ScaleSource, ShaftFlat, Skin,
+    Solid, Summary, Surface, SurfaceSpot, TextAlign, TextRoom, TexturePrint, Textured, ThinParts,
+    ToothPlane, ToothStress, TrainStress, Undercut, WallSide, WallWay, Walled, WholeSkin,
 };
 use bloodcad_units::{
     Angle, Area, Density, Force, Length, Mass, Pressure, Time, Torque, Typed, Volume,
@@ -333,6 +333,7 @@ closed! {
     BoreEnd [Level, Sloped, Uneven];
     LatticeSurface [Gyroid, SchwarzP, Diamond];
     ThinParts [Refuse, LeaveOut];
+    InnerFacing [Outward, Unclear];
     LineEnds [Open, Ring];
     WallSide [Front, Back, Middle];
     FrameBodies [One, Several];
@@ -538,7 +539,17 @@ open_structs! {
         "the holes that were closed. What stood on a missing face leaves no trace" holes: List<FilledHole> = |own: &Self| List(own.holes.clone());
         "the pieces that were left out" dropped: List<DroppedPiece> = |own: &Self| List(own.dropped.clone());
         "how many bodies ran into others and became one with them" joined: usize = |own: &Self| own.joined;
-        "how much of the volume is a guess, for all holes together" volume_doubt: Volume = |own: &Self| own.volume_doubt;
+        "surfaces inside of the material that are filled, or that may be a hollow" inner: List<InnerSurface> = |own: &Self| List(own.inner.clone());
+        "how much of the volume is a guess, for all holes, flaps and inner surfaces together" volume_doubt: Volume = |own: &Self| own.volume_doubt;
+    }
+    InnerSurface {
+        "its middle" center: Point3 = |own: &Self| own.center;
+        "what it encloses" volume: Volume = |own: &Self| own.volume;
+        "whether it is a body, which is filled, or nothing tells" facing: InnerFacing = |own: &Self| own.facing;
+    }
+    Halves {
+        "what lies on the side that the plane faces. `None` without material" front: Option<Solid> = |own: &Self| own.front.clone();
+        "what lies on the other side" back: Option<Solid> = |own: &Self| own.back.clone();
     }
     FilledHole {
         "its middle" center: Point3 = |own: &Self| own.center;
@@ -953,6 +964,7 @@ callable! { 11 A a B b C c D d E e G g H h I i J j K k L l }
 callable! { 12 A a B b C c D d E e G g H h I i J j K k L l M m }
 callable! { 14 A a B b C c D d E e G g H h I i J j K k L l M m N n O o }
 callable! { 15 A a B b C c D d E e G g H h I i J j K k L l M m N n O o P p }
+callable! { 16 A a B b C c D d E e G g H h I i J j K k L l M m N n O o P p Q q }
 callable! { 18 A a B b C c D d E e G g H h I i J j K k L l M m N n O o P p Q q S s T t }
 
 /// Reads a file of an input

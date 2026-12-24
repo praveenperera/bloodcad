@@ -72,7 +72,7 @@ fn groove(d: &mut Dice) -> Case {
         d.between(2.5, 5.0),
     );
     let deep = t * d.between(0.2, 0.65);
-    let gap = 10f64.powf(d.between(-1.7, 0.4));
+    let gap = bloodcad_trig::pow(10f64, d.between(-1.7, 0.4));
     let at = long * d.between(0.15, 0.6);
     let left = (t - deep).max(0.85);
     let part = boxed(v3(0.0, 0.0, 0.0), v3(long, wide, t));
@@ -106,7 +106,7 @@ fn rounded(d: &mut Dice, bottom: Bottom) -> Case {
     );
     let left = t * d.between(0.35, 0.75);
     let left = left.max(0.85);
-    let r = 10f64.powf(d.between(-0.6, 0.6)).min(t - left);
+    let r = bloodcad_trig::pow(10f64, d.between(-0.6, 0.6)).min(t - left);
     let at = long * d.between(0.25, 0.6);
     let above = |low: f64| boxed(v3(at - r, -1.0, low), v3(at + r, wide + 1.0, t + 1.0));
     let tool = match bottom {
@@ -143,7 +143,7 @@ fn rounded(d: &mut Dice, bottom: Bottom) -> Case {
 /// slit decides
 fn slit(d: &mut Dice) -> Case {
     let (long, wide) = (d.between(12.0, 30.0), d.between(3.0, 10.0));
-    let gap = 10f64.powf(d.between(-2.3, -0.7));
+    let gap = bloodcad_trig::pow(10f64, d.between(-2.3, -0.7));
     let left = d.between(0.85, 2.5);
     let t = left + d.between(0.6, 2.0);
     let at = long * d.between(0.15, 0.5);
@@ -170,7 +170,7 @@ fn hairpin(d: &mut Dice) -> Case {
         d.between(4.0, 10.0),
         d.between(1.2, 3.0),
     );
-    let gap = 10f64.powf(d.between(-1.5, 0.5));
+    let gap = bloodcad_trig::pow(10f64, d.between(-1.5, 0.5));
     let high = 2.0 * t + gap;
     let root = d.between(1.2, 3.0) * t;
     let part = boxed(v3(0.0, 0.0, 0.0), v3(root + long, wide, high));
@@ -209,7 +209,8 @@ fn rib(d: &mut Dice) -> Case {
     );
     let (a, b) = (wide * t, thick * high);
     let middle = (a * t / 2.0 - b * high / 2.0) / (a + b);
-    let own = |w: f64, h: f64, z: f64| w * h * h * h / 12.0 + w * h * (z - middle).powi(2);
+    let own =
+        |w: f64, h: f64, z: f64| w * h * h * h / 12.0 + w * h * bloodcad_trig::pow(z - middle, 2.0);
     let second = own(wide, t, t / 2.0) + own(thick, high, -high / 2.0);
     let far = (middle + high).max(t - middle);
     case(
@@ -322,7 +323,8 @@ fn propped(d: &mut Dice) -> Case {
     let below = boxed(v3(long - foot, 0.0, -1.0), v3(long, wide, 0.5));
     let a = long - foot;
     // a short arm also gives way sideways, which the wall gets less of
-    let share = (a * a / 8.0 - foot * foot / 4.0) / long * (1.0 - 2.0 * (t / a).powi(2));
+    let share =
+        (a * a / 8.0 - foot * foot / 4.0) / long * (1.0 - 2.0 * bloodcad_trig::pow(t / a, 2.0));
     Case {
         against: vec![face(long - foot / 2.0, wide / 2.0, -1.0)],
         ..case(
@@ -372,7 +374,8 @@ fn tube(d: &mut Dice) -> Case {
     };
     let part = round(r, 0.0, long);
     let middle = (r + inner) / 2.0;
-    let second = std::f64::consts::PI * (r.powi(4) - inner.powi(4)) / 4.0;
+    let second =
+        std::f64::consts::PI * (bloodcad_trig::pow(r, 4.0) - bloodcad_trig::pow(inner, 4.0)) / 4.0;
     case(
         format!("tube of {r:.2} around {inner:.2}, {long:.1} long"),
         part.cut(&round(inner, -1.0, long + 1.0)).unwrap(),
@@ -397,7 +400,7 @@ fn hollow(d: &mut Dice) -> Case {
         ..full()
     };
     let (wall, lid) = (0.4 * f64::from(print.walls), print.lids.get().in_mm());
-    let of = |wide: f64, t: f64| wide.max(0.0) * t.max(0.0).powi(3) / 12.0;
+    let of = |wide: f64, t: f64| wide.max(0.0) * bloodcad_trig::pow(t.max(0.0), 3.0) / 12.0;
     let core = of(wide - 2.0 * wall, t - 2.0 * lid);
     let second = of(wide, t) - (1.0 - print.filled) * core;
     Case {

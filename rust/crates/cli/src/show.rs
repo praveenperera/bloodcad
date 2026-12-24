@@ -10,7 +10,9 @@ use bloodcad_lang::json::Json;
 use bloodcad_lang::source::Source;
 use bloodcad_lang::{InputInfo, hint_of, place_text, without_noise};
 
-use crate::model::{Build, Compared, EdgeBuild, FilesThere, Judged, Misnamed, Written};
+use crate::model::{
+    Build, Compared, EdgeBuild, Files, FilesThere, Judged, Misnamed, StepWritten, Written,
+};
 use crate::{Answer, End};
 
 /// One JSON object on a line of its own
@@ -83,12 +85,18 @@ impl Shown<'_> {
         }
         if let Some(written) = self.written {
             match &written.result {
-                Ok(export) => {
-                    for file in &export.files {
+                Ok(files) => {
+                    for file in &files.export.files {
                         let _ = writeln!(out, "wrote {}", file.display());
                     }
                     for (file, meaning) in written.left() {
                         let _ = writeln!(out, "left {}: {meaning}", file.display());
+                    }
+                    for note in &files.export.notes {
+                        let _ = writeln!(out, "note: {note}");
+                    }
+                    if let Some(step) = &files.step {
+                        step_text(&mut out, step);
                     }
                 }
                 Err(fault) => fault_text(&mut out, fault),
@@ -211,7 +219,7 @@ impl Shown<'_> {
         fields.extend(self.build_json(self.build));
         fields.push(("ends", Json::List(edges.collect())));
         let files = self.written.map(|written| match &written.result {
-            Ok(export) => Json::Object(vec![
+            Ok(Files { export, step }) => Json::Object(vec![
                 ("folder", written.folder.display().to_string().into()),
                 (
                     "files",
@@ -237,6 +245,11 @@ impl Shown<'_> {
                             .collect(),
                     ),
                 ),
+                (
+                    "notes",
+                    Json::List(export.notes.iter().map(|own| own.clone().into()).collect()),
+                ),
+                ("step", step.as_ref().map_or(Json::Null, step_json)),
                 ("write_ms", in_ms(written.time)),
             ]),
             Err(fault) => Json::Object(vec![("problem", fault_json(fault))]),
@@ -423,6 +436,47 @@ fn ms(time: Duration) -> String {
 
 fn in_ms(time: Duration) -> Json {
     Json::Number((time.as_secs_f64() * 1e6).round() / 1e3)
+}
+
+/// What a CAD program finds in a STEP file, as it cannot read a diameter from facets
+fn step_text(out: &mut String, step: &StepWritten) {
+    let own = &step.contents;
+    let (bodies, faces) = (own.body_count(), own.face_count());
+    let exact = own.exact_curve_count();
+    let _ = write!(
+        out,
+        "wrote {}: {bodies} {}, {faces} {}, {exact} exact {}",
+        step.path.display(),
+        counted(bodies, "body", "bodies"),
+        counted(faces, "face", "faces"),
+        counted(exact, "curve", "curves"),
+    );
+    let facets = own.faceted_curve_count();
+    if facets > 0 {
+        let _ = write!(
+            out,
+            ". {facets} curved {} flat facets, so no program can read a size from that",
+            counted(facets, "face is", "faces are"),
+        );
+    }
+    if own.is_short() {
+        out.push_str(
+            ". It lists only corners, as it is above 45 MB, and not every CAD program reads that",
+        );
+    }
+    out.push('\n');
+}
+
+fn step_json(step: &StepWritten) -> Json {
+    let own = &step.contents;
+    Json::Object(vec![
+        ("file", step.path.display().to_string().into()),
+        ("bodies", own.body_count().into()),
+        ("faces", own.face_count().into()),
+        ("exact_curves", own.exact_curve_count().into()),
+        ("faceted_curves", own.faceted_curve_count().into()),
+        ("lists_only_corners", Json::Bool(own.is_short())),
+    ])
 }
 
 /// What to say about each exception that is about nothing
