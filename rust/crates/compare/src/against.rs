@@ -151,10 +151,12 @@ fn one(
             let reason = Finding::same(What::Reason, text(why), text(&other), asked.reasons);
             return vec![whole(vec![both, reason])];
         }
-        (Outcome::Refused(why), _) => {
-            let first = text(&format!("refused: {why}"));
-            let wrong = Finding::same(What::Outcome, first, text("built"), Sameness::Same);
-            return vec![whole(vec![wrong])];
+        (Outcome::Refused(why), said) => {
+            return only_second(why, said.is_some(), folder, limits).unwrap_or_else(|why| {
+                let why = text(&why.to_string());
+                let unread = Finding::same(What::Readable, text("read"), why, Sameness::Same);
+                vec![whole(vec![unread])]
+            });
         }
         (Outcome::Built(_), Some(Said::Refused(why))) => {
             let second = text(&format!("refused: {why}"));
@@ -186,6 +188,52 @@ fn one(
         )),
     }
     out
+}
+
+/// A case that the reference refuses and the other engine builds. The refusal may be a fault of the reference, so only what
+/// is wrong with the bodies by themselves counts against them
+fn only_second(
+    why: &str,
+    has_outcome: bool,
+    folder: &Path,
+    limits: &Limits,
+) -> Result<Vec<Group>, Problem> {
+    let there = listed(folder)?;
+    let first = Value::Text(format!("refused: {why}"));
+    // a folder in which nothing was written is no part that was built
+    let whole = if there.is_empty() && !has_outcome {
+        Finding::same(What::There, first, Value::Missing, Sameness::Same)
+    } else {
+        Finding::unproven(What::Outcome, first, Value::Text("built".to_owned()))
+    };
+    let mut out = vec![Group {
+        about: Subject::Case,
+        findings: vec![whole],
+    }];
+    if has_shapes(&there) {
+        let parts = match read_parts(folder, limits) {
+            Ok(parts) => parts,
+            Err(why) => {
+                let first = Value::Text("read".to_owned());
+                let why = Value::Text(why.to_string());
+                let unread = Finding::same(What::Readable, first, why, Sameness::Same);
+                out[0].findings.push(unread);
+                return Ok(out);
+            }
+        };
+        for part in parts {
+            for (body, mesh) in &part.bodies {
+                out.push(Group {
+                    about: Subject::Body {
+                        part: part.name.clone(),
+                        body: body.clone(),
+                    },
+                    findings: shape::only_second(&Measured::of(mesh)),
+                });
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// Measures that both programs give by name

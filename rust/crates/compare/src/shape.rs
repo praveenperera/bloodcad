@@ -110,6 +110,21 @@ impl State {
     }
 }
 
+/// What the judge says about a body that only the second side has. A part that cannot be made is wrong whoever is right
+pub(crate) fn only_second(b: &Measured) -> Vec<Finding> {
+    let is_sound = b.state == State::Sound;
+    let told = |what, value| Finding::told(what, Value::Missing, value);
+    let mut out = vec![
+        Finding::settled(What::Sound, Value::Missing, b.state.told(), is_sound),
+        told(What::Bounds, Value::Box([b.bounds.low, b.bounds.high])),
+        told(What::Area, Value::Number(b.area)),
+    ];
+    if let Some(i) = b.inside {
+        out.push(told(What::Volume, Value::Number(i.volume)));
+    }
+    out
+}
+
 /// The same triangles in the same order
 pub(crate) fn is_same(first: &Mesh, second: &Mesh) -> bool {
     first.count() == second.count() && first.faces().eq(second.faces())

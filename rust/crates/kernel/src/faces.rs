@@ -1,5 +1,6 @@
 //! Which triangles make up a face of the model, and what keeps a face the same through an edit
 
+pub(crate) mod blur;
 pub(crate) mod names;
 mod naming;
 
@@ -15,6 +16,7 @@ use crate::surface::Surface;
 use crate::tolerance::SPECK;
 use crate::trig::{cos, sin_cos_degrees};
 use crate::vector::V3;
+use blur::Blur;
 use names::{FaceLink, NamePlace, NameRow, face_areas, numbers_in_use, rows_in_use, rows_joined};
 
 pub use naming::{FaceName, FaceNameError, FaceNameErrorKind};
@@ -70,13 +72,14 @@ impl FaceNumber {
 ///
 /// `names` holds the names that `Solid::named` and its relatives gave. `sides` is how many walls
 /// the sweep made that built the solid, as long as nothing but moves changed it. An edit makes its
-/// result out of the old value, so that nothing gets lost
+/// result out of the old value, so that nothing gets lost. `blur` tells which faces a grid made
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Faces {
     pub(crate) of: Table<Triangle, FaceNumber>,
     pub(crate) surfaces: Table<FaceNumber, Surface>,
     pub(crate) names: Vec<NameRow>,
     pub(crate) sides: Option<usize>,
+    pub(crate) blur: Blur,
 }
 
 /// Turns between neighbors up to this many degrees belong to one face when only triangles are known
@@ -171,6 +174,7 @@ impl Faces {
             surfaces,
             names: Vec::new(),
             sides: None,
+            blur: Blur::default(),
         }
     }
 
@@ -194,6 +198,7 @@ impl Faces {
             surfaces,
             names,
             sides: None,
+            blur: self.blur.followed_by(self.surfaces.len(), &next.blur),
         }
     }
 
@@ -214,6 +219,7 @@ impl Faces {
             surfaces: self.surfaces.clone(),
             names,
             sides: None,
+            blur: self.blur.clone(),
         }
     }
 
@@ -245,6 +251,7 @@ impl Faces {
             surfaces,
             names: self.names_gone(),
             sides: None,
+            blur: self.blur.renamed(|f| fresh.get(&f).copied()),
         }
     }
 
@@ -262,6 +269,7 @@ impl Faces {
             surfaces,
             names: Vec::new(),
             sides: Some(order.len() - 2),
+            blur: Blur::default(),
         }
     }
 }
@@ -423,6 +431,7 @@ impl Solid {
             surfaces: faces.surfaces.clone(),
             names,
             sides: None,
+            blur: faces.blur.renamed(|f| Some(root[f])),
         })
     }
 
@@ -445,6 +454,35 @@ impl Solid {
             self.rounding(),
         );
         let names = self.faces().names_gone();
-        Ok(self.clone().with_faces(Faces { names, ..faces }))
+        let blur = self.faces().blur.taken_over(self.face_numbers(), &faces.of);
+        Ok(self.clone().with_faces(Faces {
+            names,
+            blur,
+            ..faces
+        }))
+    }
+
+    /// How far a face may lie off the shape that was asked for because a grid made it, in mm
+    ///
+    /// This is 0 for every other face. No place on the face is farther off than this. The other way
+    /// around, a tip that gets thinner all the way can lose more of its end
+    pub fn grid_error(&self, f: FaceNumber) -> f64 {
+        self.faces().blur.of(f)
+    }
+
+    /// The largest [`Solid::grid_error`] of all faces that have triangles
+    pub fn most_grid_error(&self) -> f64 {
+        let errors = self.face_numbers().iter().map(|&f| self.grid_error(f));
+        errors.fold(0.0, f64::max)
+    }
+
+    /// The same solid as a grid made it, with this error in every face
+    pub(crate) fn with_blur(self, error: f64) -> Self {
+        let blur = Blur::even(self.face_count(), error);
+        let faces = Faces {
+            blur,
+            ..self.faces().clone()
+        };
+        self.with_faces(faces)
     }
 }

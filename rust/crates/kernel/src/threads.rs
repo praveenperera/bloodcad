@@ -1,0 +1,102 @@
+//! Work on several threads at once, within the budget of the thread that asks for it
+//!
+//! Every piece of work gives its result a place of its own, so the outcome is the same for any
+//! number of threads
+
+use rayon::iter::{IndexedParallelIterator, IntoParallelRefIterator, ParallelIterator};
+use rayon::slice::ParallelSliceMut;
+
+use crate::budget::SharedBudget;
+use crate::error::ShapeError;
+
+/// The result of the work for each item, in the order of the items
+pub(crate) fn map_all<T: Sync, R: Send>(
+    items: &[T],
+    work: impl Fn(&T) -> R + Sync,
+) -> Result<Vec<R>, ShapeError> {
+    let budget = SharedBudget::of_this_thread();
+    items
+        .par_iter()
+        .map(|item| budget.within(|| work(item)))
+        .collect()
+}
+
+/// Lets the work fill in each row of a table, by the number of the row
+pub(crate) fn fill_rows<T: Send>(
+    table: &mut [T],
+    row: usize,
+    work: impl Fn(usize, &mut [T]) + Sync,
+) -> Result<(), ShapeError> {
+    let budget = SharedBudget::of_this_thread();
+    table
+        .par_chunks_mut(row)
+        .enumerate()
+        .try_for_each(|(i, out)| budget.within(|| work(i, out)))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::time::Duration;
+
+    use super::{fill_rows, map_all};
+    use crate::budget::{Budget, Limit, check_budget, check_triangles};
+
+    #[test]
+    fn results_stay_in_order() {
+        let items: Vec<usize> = (0..1000).collect();
+        let squares = map_all(&items, |i| i * i).unwrap();
+        assert_eq!(squares[999], 998_001);
+        assert!(squares.is_sorted());
+        let mut table = vec![0; 35];
+        fill_rows(&mut table, 7, |i, row| row.fill(i)).unwrap();
+        assert_eq!(table[6..8], [0, 1]);
+        assert_eq!(table[34], 4);
+    }
+
+    #[test]
+    fn a_budget_holds_in_every_thread() {
+        let items: Vec<usize> = (0..64).collect();
+        let budget = Budget {
+            triangles: Some(10),
+            ..Budget::default()
+        };
+        let refused = budget.run(|| {
+            let found = map_all(&items, |_| check_triangles(11).is_err()).unwrap_or_default();
+            assert!(found.iter().all(|&is| is));
+        });
+        assert_eq!(refused, Err(Limit::Triangles));
+        // the budget ends with its run, also in threads that worked for it
+        assert!(map_all(&items, |_| check_triangles(11)).unwrap()[0].is_ok());
+    }
+
+    #[test]
+    fn work_stops_once_the_budget_is_used_up() {
+        let stop = Arc::new(AtomicBool::new(false));
+        let budget = Budget {
+            stop: Some(stop.clone()),
+            ..Budget::default()
+        };
+        let done = AtomicUsize::new(0);
+        let items: Vec<usize> = (0..100_000).collect();
+        let ended = budget.run(|| {
+            map_all(&items, |_| {
+                done.fetch_add(1, Ordering::Relaxed);
+                stop.store(true, Ordering::Relaxed);
+            })
+            .is_err()
+        });
+        assert_eq!(ended, Err(Limit::Stopped));
+        // each thread may have been in the middle of one piece
+        assert!(done.load(Ordering::Relaxed) <= rayon::current_num_threads());
+        let late = Budget {
+            time: Some(Duration::ZERO),
+            ..Budget::default()
+        };
+        assert_eq!(
+            late.run(|| map_all(&items, |_| check_budget())).err(),
+            Some(Limit::Time)
+        );
+    }
+}

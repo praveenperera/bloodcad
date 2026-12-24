@@ -1,6 +1,8 @@
 //! Closed surfaces, crossings and folds
 
-use bloodcad_check::{Answer, Limits, ReadError, StlError, Unchecked, Verdict, read_bytes};
+use bloodcad_check::{
+    Answer, InsideOut, Limits, ReadError, StlError, Unchecked, Verdict, read_bytes,
+};
 
 use crate::shapes::{P, Shape, all, block, faces, file, inside_out, mesh, moved, wedge};
 
@@ -50,7 +52,7 @@ fn holes_flat_triangles_crossings_and_inside_out_solids_are_all_found() {
     assert!(crossed.crossing.found().is_some_and(|p| p.count > 0) && !crossed.is_clean());
 
     let inward = mesh(&inside_out(&wedge(0.0, 6.0))).report();
-    assert_eq!(inward.inside_out, Answer::Found(()));
+    assert_eq!(inward.inside_out, Answer::Found(InsideOut::Whole));
     assert!(!inward.is_clean());
 }
 

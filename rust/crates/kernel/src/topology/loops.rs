@@ -72,7 +72,7 @@ impl FaceLoop {
     }
 
     /// The doubled area that it goes around, as a vector on the side that sees it counterclockwise
-    fn turned(&self) -> V3 {
+    pub(crate) fn turned(&self) -> V3 {
         let first = self.points[0];
         let next = self.points.iter().cycle().skip(1);
         self.points
