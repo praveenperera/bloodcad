@@ -61,6 +61,7 @@ mod skin;
 mod slide;
 mod solid;
 mod sound;
+mod stretch;
 mod surface;
 mod sweep;
 mod tangle;
@@ -131,6 +132,7 @@ pub use side::PointSide;
 pub use skin::{FaceOutline, Skin, SkinError, SkinErrorKind};
 pub use slide::{Slide, SlideError};
 pub use solid::{ClosedSurface, Solid};
+pub use stretch::{StretchError, StretchErrorKind};
 pub use surface::Surface;
 pub use sweep::{Section, extrude, loft, revolve};
 pub use text::{
