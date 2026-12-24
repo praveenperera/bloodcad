@@ -1,9 +1,11 @@
 //! What a solid still has to prove after a step that the search for crossings alone would pass
 
+use std::collections::HashSet;
+
 use crate::bounds::Bounds;
 use crate::budget::{Limit, step};
 use crate::error::{ShapeError, ShapeErrorKind::Tangled};
-use crate::fold::fold_in_file;
+use crate::fold::{Spotted, fold_in_file, fold_of_new};
 use crate::ids::{Id, Table, Triangle};
 use crate::in_file::point_in_file;
 use crate::solid::Solid;
@@ -88,40 +90,93 @@ const LONG: usize = 2000;
 const LINE: usize = 32;
 
 impl Solid {
-    /// Passes on a solid whose surface neither crosses nor folds onto itself
-    pub(crate) fn proven(self) -> Result<Self, ShapeError> {
-        match self.self_crossing()? {
-            Some(place) => Err(Tangled.at(place)),
-            None => self.proven_made(),
-        }
-    }
-
     /// Passes on the result of a Boolean, which has already passed a stricter search for crossings
     ///
     /// It must also stay free of folds in a file, and there must be no material in front of any
     /// triangle and exactly one layer behind it
     pub(crate) fn proven_made(self) -> Result<Self, ShapeError> {
-        let (folds, is_layered) = both(
-            self.triangle_count() >= LONG,
-            || self.folds_in_file(),
-            || self.is_layered_in(self.bounds()),
-        );
-        if folds? || !is_layered? {
-            return Err(Tangled.into());
-        }
-        Ok(self)
+        let place = self.unsound_place(|| self.fold_place(), self.bounds())?;
+        self.unless_tangled(place)
     }
 
-    /// Whether two triangles lie folded onto each other once coordinates are rounded to 32 bits
+    /// Passes a solid on when its surface neither crosses nor folds onto itself
     ///
-    /// Rounded around the middle of the part, because it is often moved before it is written
-    fn folds_in_file(&self) -> Result<bool, Limit> {
-        let middle = self.bounds().center();
-        let places: Vec<[V3; 3]> = self
-            .places()
+    /// There must also be no material in front of any triangle, and exactly one layer behind it
+    pub(crate) fn proven(self) -> Result<Self, ShapeError> {
+        let place = match self.self_crossing()? {
+            Some(place) => Some(place),
+            None => self.unsound_place(|| self.fold_place(), self.bounds())?,
+        };
+        self.unless_tangled(place)
+    }
+
+    /// Passes on the result of a Boolean that changed `before` only inside of `room`
+    ///
+    /// Flat faces that reach into `room` may have new triangles all over, but they lie where the
+    /// old ones did. What was wrong with `before` elsewhere stays, as nobody asked for a change
+    /// there
+    pub(crate) fn proven_near(self, before: &Self, room: Bounds) -> Result<Self, ShapeError> {
+        let place = self.unsound_place(|| self.fold_since(before), room.grown(SPECK))?;
+        self.unless_tangled(place)
+    }
+
+    /// The place of a fold, or else of a triangle in `room` that faces the wrong way
+    fn unsound_place(
+        &self,
+        fold: impl FnOnce() -> Result<Option<V3>, Limit> + Send,
+        room: Bounds,
+    ) -> Result<Option<V3>, Limit> {
+        let is_long = self.triangle_count() >= LONG;
+        let (fold, unlayered) = both(is_long, fold, || self.unlayered_in(room));
+        Ok(fold?.or(unlayered?))
+    }
+
+    fn unless_tangled(self, place: Option<V3>) -> Result<Self, ShapeError> {
+        match place {
+            Some(p) => Err(Tangled.at(p)),
+            None => Ok(self),
+        }
+    }
+
+    /// The triangles as a file holds them, rounded around the middle of the part, because it is
+    /// often moved before it is written
+    fn in_file(&self, middle: V3) -> Vec<[V3; 3]> {
+        self.places()
             .map(|t| t.map(|p| point_in_file(p - middle)))
-            .collect();
-        Ok(fold_in_file(&places, self.pair())?.is_some())
+            .collect()
+    }
+
+    /// A place where two triangles lie folded onto each other once coordinates are rounded to
+    /// 32 bits
+    fn fold_place(&self) -> Result<Option<V3>, Limit> {
+        let middle = self.bounds().center();
+        let fold = fold_in_file(&self.in_file(middle), self.pair())?;
+        Ok(fold.map(|p| p + middle))
+    }
+
+    /// The same for folds that a triangle takes part in that `before` does not have
+    fn fold_since(&self, before: &Self) -> Result<Option<V3>, Limit> {
+        let middle = self.bounds().center();
+        // around another middle, all corners round to other places
+        if (middle - before.bounds().center()).len() > 0.0 {
+            return self.fold_place();
+        }
+        let fresh = self.fresh_since(before);
+        let fold = fold_of_new(&self.in_file(middle), self.pair(), fresh)?;
+        Ok(fold.map(|p| p + middle))
+    }
+
+    /// Which triangles another solid does not have, by the exact places of their corners
+    fn fresh_since(&self, before: &Self) -> Table<Spotted, bool> {
+        // the same name whichever corner a triangle begins with
+        let name = |t: [V3; 3]| {
+            let mut keys = t.map(V3::key);
+            let first = (0..3).min_by_key(|&k| keys[k]).unwrap_or(0);
+            keys.rotate_left(first);
+            keys
+        };
+        let known: HashSet<[[u64; 3]; 3]> = before.places().map(name).collect();
+        self.places().map(|t| !known.contains(&name(t))).collect()
     }
 
     /// The place inside a triangle from which the search for layers looks. Uneven weights keep the
@@ -131,8 +186,9 @@ impl Solid {
         a * 0.391 + b * 0.276 + c * 0.333
     }
 
-    /// Whether the front of each triangle inside of `room` is outside and its back inside
-    fn is_layered_in(&self, room: Bounds) -> Result<bool, Limit> {
+    /// A place on the first triangle inside of `room` that has material in front of it or none
+    /// behind it
+    fn unlayered_in(&self, room: Bounds) -> Result<Option<V3>, Limit> {
         let rooms = Along::ALL.map(|axis| axis.upward(room));
         // those that a line can meet that starts in `room` and goes up along an axis
         let chosen: Table<Met, Triangle> = self
@@ -152,7 +208,7 @@ impl Solid {
         let size = self.bounds().size();
         let all: Vec<Met> = layers.chosen.ids().collect();
         let rows: Vec<&[Met]> = all.chunks(LONG).collect();
-        let are_layered = in_parallel(&rows, |row| {
+        let places = in_parallel(&rows, |row| {
             let (mut stack, mut found) = (Vec::new(), Vec::new());
             for &i in *row {
                 let p = self.lookout(layers.chosen[i]);
@@ -165,14 +221,17 @@ impl Solid {
                 layers.tree.collect(far, &mut stack, &mut found);
                 step(LINE + found.len())?;
                 if !layers.is_layered(i, p, axis, &found) {
-                    return Ok(false);
+                    return Ok(Some(p));
                 }
             }
-            Ok(true)
+            Ok(None)
         });
-        are_layered
-            .into_iter()
-            .try_fold(true, |all, is| Ok(all && is?))
+        for place in places {
+            if let Some(p) = place? {
+                return Ok(Some(p));
+            }
+        }
+        Ok(None)
     }
 }
 

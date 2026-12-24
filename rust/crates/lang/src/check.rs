@@ -18,6 +18,7 @@ use std::rc::Rc;
 use bloodcad::Design;
 use bloodcad_units::{Dimension, Unit};
 
+pub use self::call::habit;
 pub use self::core::CORE;
 pub use self::input::{InputKind, ProgramInput};
 
@@ -292,6 +293,11 @@ pub fn check(source: &Source, registry: &Registry) -> Report {
                 )
         });
     }
+    // a piece with a problem of its own may be the one that reads a name
+    let is_unread = |problem: &Diagnostic| problem.code == ErrorCode::UnreadFailure;
+    if problems.iter().any(|own| own.is_error() && !is_unread(own)) {
+        problems.retain(|problem| !is_unread(problem));
+    }
     problems.sort_by_key(|problem| (problem.span, problem.severity == Severity::Warning));
     problems.dedup();
     let refused = problems
@@ -438,6 +444,14 @@ impl Checker<'_> {
         }
         for global in self.globals.values().filter(|global| !global.used) {
             let name = self.source.slice(global.span);
+            if let Progress::Done(Ok(ready)) = &global.progress
+                && ready.ty.can_hold_failure()
+                && !name.starts_with('_')
+            {
+                self.problems
+                    .push(unread_failure(name, global.span, &ready.ty));
+                continue;
+            }
             let what = if matches!(global.item, GlobalItem::Input(_)) {
                 "the input"
             } else {
@@ -814,7 +828,7 @@ impl Checker<'_> {
         );
         Err(self.tell(
             Diagnostic::new(ErrorCode::TooDeep, span, message)
-                .hint("put what belongs together into a `struct`, and many of a kind into a list"),
+                .hint("put many of a kind into a list, and hand what does not belong together on by itself"),
         ))
     }
 
@@ -1011,6 +1025,7 @@ impl Checker<'_> {
             }
             Progress::Waiting => item.syntax.take(),
         };
+        let declared = item.span;
         item.progress = Progress::Active;
         let ty = match syntax {
             Some(Item::Struct(own)) => self
@@ -1052,6 +1067,7 @@ impl Checker<'_> {
             }
             _ => Err(Told),
         };
+        let ty = ty.and_then(|ty| self.in_bounds(&ty, declared).map(|()| ty));
         if let Some(item) = self.types.get_mut(name) {
             item.progress = Progress::Done(ty.clone());
         }
@@ -1136,6 +1152,13 @@ impl Checker<'_> {
             if local.used || local.may_be_unused {
                 continue;
             }
+            if let Some((ty, _)) = &local.value
+                && ty.can_hold_failure()
+            {
+                self.problems
+                    .push(unread_failure(&local.name, local.span, ty));
+                continue;
+            }
             let problem = Diagnostic::new(
                 ErrorCode::UnusedBinding,
                 local.span,
@@ -1159,6 +1182,24 @@ impl Checker<'_> {
             self.problems.push(problem.hint(hint));
         }
     }
+}
+
+/// A failure that has a name, so that the step alone does not tell of it
+fn unread_failure(name: &str, span: Span, ty: &Type) -> Diagnostic {
+    let step = if matches!(ty, Type::Result(_)) {
+        "the step"
+    } else {
+        "each step in it that can fail"
+    };
+    Diagnostic::new(
+        ErrorCode::UnreadFailure,
+        span,
+        format!("this can have failed, and nothing reads `{name}`"),
+    )
+    .mismatch("a value that something reads", ty.to_string())
+    .hint(format!(
+        "write `?` behind {step}, or name it `_{name}` if a failure does not matter"
+    ))
 }
 
 /// `a Length` or `an Angle`

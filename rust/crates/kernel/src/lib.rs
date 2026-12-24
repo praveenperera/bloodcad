@@ -19,6 +19,7 @@ mod clip;
 mod curve;
 mod detail;
 mod drawing;
+mod edge;
 mod error;
 mod exact;
 mod faces;
@@ -33,19 +34,24 @@ mod font;
 mod frame;
 mod freeform;
 mod gap;
+mod heal;
+mod hull;
 mod ids;
 mod implicit;
 mod in_file;
 mod inspect_error;
 mod interference;
+mod level;
 mod mass;
 mod mates;
 mod mesh;
 mod moments;
 mod nearest;
+mod offset;
 mod order;
 mod paint;
 mod path;
+mod pick;
 mod placement;
 mod plane;
 mod plane_fit;
@@ -57,6 +63,7 @@ mod proofs;
 mod region;
 mod section;
 mod sheet;
+mod shells;
 mod shown;
 mod side;
 #[expect(
@@ -74,6 +81,7 @@ mod tangle;
 #[cfg(test)]
 mod test_support;
 mod text;
+mod thin;
 mod threads;
 mod tolerance;
 mod topology;
@@ -103,6 +111,9 @@ pub use detail::{
     TextureShape, TextureSpan, WholeSkin,
 };
 pub use drawing::{CornerJoin, Drawing, DrawingWidths, FillRule, WidthAt};
+pub use edge::{
+    ChamferSize, EdgeError, EdgeRound, EdgeTrouble, FilletRoom, FilletStop, LargestEdge, NoEdgeRoom,
+};
 pub use error::{Excess, Place, ShapeError, ShapeErrorKind};
 pub use faces::{END_FACE, FaceName, FaceNameError, FaceNameErrorKind, FaceNumber, START_FACE};
 pub use features::{
@@ -125,6 +136,8 @@ pub use freeform::{
     SurfaceOptions, SurfaceSpot, WallSide,
 };
 pub use gap::{Closest, Meeting, triangle_gap2};
+pub use heal::RemoveError;
+pub use hull::HullError;
 pub use ids::{Id, PointId, Side, Table, Triangle};
 pub use implicit::graded::{Graded, Ramp};
 pub use implicit::lattice::{LatticeSurface, LatticeWall};
@@ -135,12 +148,15 @@ pub use interference::{Clash, Interference};
 pub use mass::{Inertia, LinearProps, MainBox, SurfaceProps, VolumeProps};
 pub use mates::{MateError, MateFailure, MateGeometry, MatePair, MateRule, MateSolution, Mates};
 pub use mesh::Mesh;
+pub use nearest::Nearby;
 pub use nearest::closest_on_triangle;
+pub use offset::{GridWall, NoExactWall, OffsetError, WallTrouble};
 pub use paint::{Color, PaintError, Painted};
 pub use path::{
     Arrival, Chain, ChainPen, Corner, CornerCut, EllipseOptions, Loop, Path, RectanglePosition,
     SmoothOptions, polyside_inner_radius, toward,
 };
+pub use pick::FaceReach;
 pub use placement::{Placement, PlacementError};
 pub use plane::{Axis, Direction, Plane, PlaneName};
 pub use primitive::{
@@ -152,6 +168,7 @@ pub use printing::{
 };
 pub use profile::Profile;
 pub use sheet::Sheet;
+pub use shells::{GridMade, WallError, WallWay, Walled};
 pub use shown::{FoundSurface, Sureness};
 pub use side::PointSide;
 pub use skin::{FaceOutline, Skin, SkinError, SkinErrorKind};

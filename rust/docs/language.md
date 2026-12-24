@@ -74,7 +74,7 @@ fn screw_hole(screw: Screw, thick: Length) -> Result<Solid> {
 
 The order of the items does not matter. `fn build() -> Result<Design>` is where a run starts. Inputs and `printer` can be read
 everywhere. Every input has a text, a default and, where its type has an order, a range that holds both ends. They are plain values that
-read no other input and no `printer`, also not through a function. For a `Text` the range counts characters. A `Font` names a file, seen
+read no other input and no `printer`, also not through a function. For a `Text` the range counts characters. A `Font` or a `File` names a file, seen
 from the folder of the model. A path that the caller gives goes from where the command runs. The digest of a design covers what the file holds.
 
 ## Values and types
@@ -107,7 +107,8 @@ meant as the diameter. `bloodcad calls circle` shows the names. The three parts 
 
 ## Steps that can fail
 
-A call that can fail gives a `Result`. `?` takes the value out, or ends the function with the `Fault`. Leaving a `Result` unused is an error.
+A call that can fail gives a `Result`. `?` takes the value out, or ends the function with the `Fault`. Leaving a `Result` unused is an error,
+also when it has a name that nothing reads or lies in a list or record. A name that begins with `_` says that a failure does not matter.
 A function that returns `Result<T>` may end in a `T` or in a `Result<T>`. `ensure(wall < width / 4, "the walls leave no room")?` refuses sizes
 that do not go together, and `return Err(fault("why"))` ends a function anywhere. To go on after a fault, `match` it:
 
@@ -170,6 +171,81 @@ fn build() -> Result<Design> {
 
 `bloodcad calls FaceFinder` lists all conditions, `bloodcad calls Solid` all questions to a solid, and `bloodcad calls Surface` the cases.
 
+## Holes, bosses and slots
+
+`solid.features()` tells what a part has by its shape alone: holes, slots, pockets, bosses, posts, rounded edges and chamfers.
+
+```bcad
+//! A plate whose holes get a wider mouth, wherever they are
+
+/// Along the plate
+input width: Length = 60mm in 40mm..=200mm
+
+fn build() -> Result<Design> {
+    let plate = box(width, depth: 40mm, height: 8mm, center: (0mm, 0mm, 0mm))?
+    let drill = cylinder(radius: 2.1mm, height: 10mm, at: (0mm, 0mm, -5mm))?
+    let drilled = plate.cut_all([drill.moved((-15mm, 0mm, 0mm))?, drill.moved((15mm, 0mm, 0mm))?])?
+
+    let holes = drilled.find_features(features().holes().through().with_radius(2.1mm))?
+    let part = for hole in holes with part = drilled {
+        match hole.kind() {
+            .Hole(radius, mouth: .Open, ..) => {
+                // from inside of the hole to a little outside of the face
+                let mouth = hole.at()
+                part.cut(cone(bottom: radius, top: radius + 2.5mm, height: 2.5mm, at: (mouth.x, mouth.y, mouth.z - 2mm))?)?
+            }
+            _ => return Err(fault("a hole has a mouth already"))
+        }
+    }
+    design(parts: [part("plate", part)?])
+}
+```
+
+- `find_feature`, `find_features` and `solid.features(..)` work like those of faces. `with_radius` takes a radius and not the diameter of a drill
+- `hole.at()` is the middle of its mouth, `boss.at()` that of its foot. `axis()` is the way that a drill goes, or up the boss
+- `feature.kind()` is an enum with all sizes, `feature.faces()` its walls and floor for a step that works on faces, and `feature.bore()` the whole
+  hole or shaft with all its widths. `solid.flats_on(boss)` gives the flats of a shaft
+- A hole goes through only when a drill could leave on the other side
+
+## Drawings on faces
+
+- `solid.skin_at(at: point, up: Z)?` is a place on a flat face, a cylinder, a cone, a ball, a ring or the side of a vase, from outside or in a hole.
+  `solid.raised(drawing, on: skin, height: 0.6mm)?`, `engraved(.., depth: 0.6mm)` and `pierced(drawing, on: skin)` follow the face from there
+- `solid.raised_along(drawing, from: plane, height)?` and `engraved_along` let a drawing fall onto a part of any shape. The part is the `solid` of
+  what they give, beside `longest_stretch` and `least_depth`
+- `solid.gripped(on: skin, length: 16mm)?` cuts grooves for a hand around a knob, `.Diamond(30deg)`, `.Straight` or `.Diagonal(angle)`.
+  `raised_texture(map, on: skin, span: .Around(12), height)?` and `engraved_texture` lay a picture of heights on a face. The map is a
+  `height_map(rows)` of numbers from 0 to 1, or a picture. The part is the `solid` of what they give
+- `solid.unrolled_at(at, up)?` gives the edge of a face as a flat `outline()`, and its `skin()` lays a changed one back
+- `solid.balance(1.24g/cm3)?` has the `mass()` and the `center()`, and `balance_of([a, b])?` takes two materials as one
+
+## Files of other programs
+
+`input logo: File = "logo.svg"` names a file, which lies beside the model. A call says which format it has:
+
+| File | Call | Then |
+| --- | --- | --- |
+| SVG, DXF | `file.read_svg()?`, `file.read_dxf(layer: "cut")?` | `.drawing()?`, or `.outlines()` one by one |
+| STL, OBJ | `file.read_stl(unit: .Millimeter)?`, `file.read_obj(unit)?` | `.solid()?` for a file with one body, or `.parts()` one by one |
+| 3MF, GLB | `file.read_3mf()?`, `file.read_glb()?` | the same |
+| PNG as heights | `file.read_heights()?` | a map for a texture |
+
+STL and OBJ have no unit, so the model names it. A drawing says in `scale_source()` whether it has one, and in `skipped()` what was left
+out, such as texts. A mesh that is open or passes through itself is refused, and nothing is repaired in silence.
+
+## Blends and lattices
+
+Some shapes have no exact step. These work on a grid of cells:
+
+- `solid.blend(other, radius: 2mm)?` joins two solids with a round seam. `beside: faces` keeps flat faces free
+- `solid.infilled(lattice(.Gyroid, period: 8mm, wall: 1mm)?, wall: 1.2mm, cell: 0.4mm)?` puts a lattice into a closed wall, `latticed` leaves the
+  wall away, and `struts` makes bars. A `wall` can change with the place: `graded_along(axis, from: 0mm, to: 20mm, first: 2mm, last: 1mm)`
+- `voxel_shell` hollows, `voxel_offset` grows or shrinks, and `voxel_join`, `voxel_cut` and `voxel_common` are for solids that the exact steps refuse
+- `implicit_sphere`, `implicit_box`, `capsule`, `sweep` and others are shapes given by distances. They join with `smooth_join(other, width: 2mm)?`
+  and become a solid with `to_solid(cell: 0.4mm)?`. `bloodcad calls Implicit` lists them
+- A wall, bar or gap needs two cells, and a thinner one is refused. Half the cell takes 8 times the memory. The grid rounds sharp edges, so cut
+  holes for screws afterwards. A check that is closer than the error of the grid gets no answer
+
 ## Text and long parts
 
 - `font.draw(text, size, align: .Center)?` gives a `Drawing` from an `input font: Font = "file.ttf"`. Let raised letters begin a little inside of
@@ -193,10 +269,11 @@ fn build() -> Result<Design> {
 
 ## Limits
 
-A run has a budget of steps, list elements, text length, triangles and time. A model that needs more stops with the code of the limit. A number
-that grows past what a computer can hold stops it too. A type holds at most 100 parts, counted all the way down, and a `match` is refused
-when its cases are too many to look through. Files, the clock, the network
-and chance cannot be reached.
+A run has a budget of steps, list elements, text length, triangles, memory and time. A model that needs more stops with the code of the limit. A number
+that grows past what a computer can hold stops it too. A type holds at most 100 values, counted all the way down
+through tuples and records, with a list as one more than what one element has, and a `match` is refused
+when its cases are too many to look through. The clock, the network
+and chance cannot be reached. A model reads only the files that its inputs name.
 
 ## Errors
 

@@ -3,6 +3,12 @@
 //! Nothing here computes a shape or judges one. Where the language is wider than the SDK, such as a gap that can be a class or a
 //! length, a small type here holds what the model wrote until a step that can fail takes it
 
+mod details;
+mod features;
+mod grids;
+mod imports;
+mod textures;
+
 use std::rc::Rc;
 
 use bloodcad::{
@@ -14,10 +20,15 @@ use bloodcad::{
 };
 
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
-use crate::host::{Given, List, Opaque, OrEnd, Outcome, Registry, WhichFault, whole};
+use crate::host::{Given, List, Opaque, OrEnd, Outcome, Registry, WhichFault};
 use crate::machine::{Cause, Flow, Machine, Raised, halt};
 use crate::source::Span;
 use crate::types::Type;
+
+pub use features::FeatureFinder;
+pub use grids::{Graded, Implicit};
+pub use imports::File;
+pub use textures::Reach;
 
 /// The room between two walls: a class of the printer, or a length that a step still has to check
 #[derive(Clone, Copy, Debug)]
@@ -458,6 +469,11 @@ pub fn registry() -> Registry {
     names(&mut all);
     descriptions(&mut all);
     parts_of_solids(&mut all);
+    features::register(&mut all);
+    details::register(&mut all);
+    grids::register(&mut all);
+    textures::register(&mut all);
+    imports::register(&mut all);
     printing(&mut all);
     designs(&mut all);
     all
@@ -609,7 +625,7 @@ fn drawings(all: &mut Registry) {
         "area_count",
         "how many separate areas it has",
         ["drawing"],
-        |drawing: Drawing| whole(drawing.area_count()),
+        |drawing: Drawing| drawing.area_count(),
     );
     all.function(
         "distance_to",
@@ -1047,8 +1063,8 @@ fn names(all: &mut Registry) {
 }
 
 /// The conditions that faces, edges and corners share
-macro_rules! shared_conditions {
-    ($all:ident $finder:ident $part:ident $word:literal) => {
+macro_rules! combined_conditions {
+    ($all:ident $finder:ident $word:literal) => {
         $all.function(
             "any_of",
             concat!($word, " that fit at least one of the descriptions too"),
@@ -1075,6 +1091,13 @@ macro_rules! shared_conditions {
             ["finder", "other"],
             |own: $finder, other: $finder| own.with(other, |own, other| own.or(other)),
         );
+    };
+}
+
+/// Conditions that every description of a part of the surface has
+macro_rules! shared_conditions {
+    ($all:ident $finder:ident $part:ident $word:literal) => {
+        combined_conditions! { $all $finder $word }
         $all.function(
             "within",
             concat!(
@@ -1116,6 +1139,8 @@ macro_rules! conditions {
         );
     )*};
 }
+
+use {combined_conditions, conditions};
 
 fn descriptions(all: &mut Registry) {
     all.function("faces", "a description of all faces, to narrow down as in `faces().flat().facing(Z)`. All conditions have to hold", [], || FaceFinder::all(bloodcad::faces()));
@@ -1502,9 +1527,7 @@ fn printing(all: &mut Registry) {
         "pieces_for",
         "how many pieces a length needs, so that each one fits on the bed with room for the joint",
         ["printer", "length", "joint"],
-        |printer: Printer, length: Length, joint: Joint| {
-            printer.pieces_for(length, &joint.form).map(whole)
-        },
+        |printer: Printer, length: Length, joint: Joint| printer.pieces_for(length, &joint.form),
     );
 
     all.case::<Joint, _, _>("Flat", "flat faces for glue", [], || {

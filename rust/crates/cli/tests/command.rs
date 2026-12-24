@@ -513,5 +513,16 @@ fn codes_and_calls_can_be_looked_up() {
         &text,
         &["circle(radius: Length) -> Result<Loop>", "extrude("],
     );
+    // as a model writes it
+    let (exit, text) = folder.told(&["calls", "printer.hole"]);
+    assert_eq!(exit, 0);
+    assert_has(
+        &text,
+        &["hole(printer: Printer, diameter: Length) -> Length"],
+    );
+    let (exit, text) = folder.told(&["calls", "fillet"]);
+    assert_eq!(exit, 2);
+    assert_has(&text, &["drawing.rounded(1mm)?"]);
+    assert_eq!(folder.told(&["calls", "body.zzz(..)"]).0, 2);
     assert_eq!(folder.told(&["calls", "zzz"]).0, 2);
 }

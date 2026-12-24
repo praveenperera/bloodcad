@@ -169,6 +169,13 @@ impl Solid {
         Ok(parts.into())
     }
 
+    /// The solid of some triangles. They must be whole surfaces
+    pub(crate) fn part_of(&self, triangles: &Vec<Triangle>) -> Result<Self, Limit> {
+        let one = std::iter::once(triangles);
+        let mut made = self.taken_apart(one, |own| self.faces.taken_from(own))?;
+        Ok(made.swap_remove(0))
+    }
+
     /// A solid for each list of triangles. They must be whole surfaces, and none may be in two
     /// lists. `faces` gives the faces of a list
     fn taken_apart<'a>(

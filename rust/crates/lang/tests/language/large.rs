@@ -2,7 +2,9 @@
 
 use std::time::{Duration, Instant};
 
+use bloodcad::Printer;
 use bloodcad_lang::source::Source;
+use bloodcad_lang::{Job, Limits, run};
 
 use crate::model::{around, errors, run_with};
 
@@ -68,20 +70,20 @@ fn a_value_that_holds_another_many_times_prints_one_short_line() {
     let lists = chain("[1, 2, 3, 4, 5, 6, 7, 8]", 20, |own, _| {
         format!("[{own}, {own}, {own}, {own}]")
     });
-    let records: String = (1..=25)
-        .map(|at| format!("struct S{at} {{ a: S{0}, b: S{0} }}\n", at - 1))
+    let records: String = (1..=14)
+        .map(|at| format!("struct S{at} {{ all: List<S{}> }}\n", at - 1))
         .collect();
-    let of_records = chain("S0(a: 1mm)", 25, |own, at| {
-        format!("S{at}(a: {own}, b: {own})")
+    let of_records = chain("S0(a: 1mm)", 14, |own, at| {
+        format!("S{at}(all: [{own}, {own}, {own}, {own}])")
     });
     let models = [
         (around(&format!("{lists}dbg(a20)")), "[[[["),
         (
             format!(
                 "{}\nstruct S0 {{ a: Length }}\n{records}",
-                around(&format!("{of_records}dbg(a25)"))
+                around(&format!("{of_records}dbg(a14)"))
             ),
-            "S25(a: S24(a: S23(",
+            "S14(all: [S13(all: [S12(",
         ),
     ];
     for (model, begins) in models {
@@ -187,4 +189,95 @@ fn a_match_too_large_to_look_through_is_refused_and_never_run() {
         "{codes:?}"
     );
     assert!(outcome.log.is_empty());
+}
+
+#[test]
+fn what_a_loop_keeps_ends_at_the_memory_of_a_run() {
+    let limits = Limits {
+        memory: 200_000_000,
+        ..Limits::default()
+    };
+    // each of these stays far below the limits for steps and for elements
+    let maps = "let row = for i in 0..63 { if i == 0 { 0.0 } else { 1.0 } }
+let grid = for _j in 0..50000 { row }
+let _maps = for _k in 0..400 { height_map(grid)? }";
+    let solids = "let ball = sphere(radius: 20mm, center: (0mm, 0mm, 0mm))?
+let _all = for i in 0..200000 { ball.moved(by: (i * 1mm, 0mm, 0mm))? }";
+    let fields = (0..14).map(|at| format!("f{at}: Direction"));
+    let fields = fields.collect::<Vec<_>>().join(", ");
+    let values = (0..14).map(|at| format!("f{at}: Z"));
+    let values = values.collect::<Vec<_>>().join(", ");
+    let records = format!(
+        "struct Many {{ {fields} }}\nfn many() -> List<Many> {{ for _i in 0..900000 {{ Many({values}) }} }}\nfn build() -> Result<Design> {{ Err(fault(\"{{many().len()}}\")) }}"
+    );
+    for lines in [maps, solids, &records] {
+        let source = Source::new("example.bcad", around(lines));
+        let outcome = run(&Job {
+            source: &source,
+            sizes: &[],
+            printer: Printer::unmeasured(),
+            limits,
+            read: &|_| unreachable!("the model names no file"),
+        });
+        let problems = errors(&outcome);
+        let codes: Vec<&str> = problems.iter().map(|own| own.code.text()).collect();
+        assert_eq!(codes, ["too_much_memory"], "{lines}");
+        assert_eq!(
+            problems[0].message,
+            "the model takes more than 200 MB of memory"
+        );
+    }
+}
+
+#[test]
+fn short_lists_that_a_call_reads_again_and_again_use_the_steps_up() {
+    let lines = "let row = for i in 0..63 { if i == 0 { 0.0 } else { 1.0 } }
+let grid = for _j in 0..500000 { row }
+let _maps = for _k in 0..40 { height_map(grid)? }";
+    let (values, codes) = values_and_codes(lines);
+    assert!(values.is_empty());
+    assert_eq!(codes, ["too_many_steps"]);
+}
+
+#[test]
+fn a_record_holds_as_many_values_as_a_tuple() {
+    let fields = |name: &str, count: usize| {
+        let all = (0..count).map(|at| format!("{name}{at}: Int"));
+        all.collect::<Vec<_>>().join(", ")
+    };
+    let codes = |lines: String| values_and_codes(&lines).1;
+    assert_eq!(
+        codes(format!("struct Wide {{ {} }}", fields("f", 99))),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        codes(format!("struct Wide {{ {} }}", fields("f", 100))),
+        ["too_deep"]
+    );
+    assert_eq!(
+        codes(format!("enum Wide {{ Many({}) }}", fields("f", 100))),
+        ["too_deep"]
+    );
+    // two of these are too many together
+    let nested = format!(
+        "struct Half {{ {} }}\nstruct Whole {{ a: Half, b: Half }}",
+        fields("f", 60)
+    );
+    assert_eq!(codes(nested), ["too_deep"]);
+    // each of these holds the one before twice, so the last holds millions
+    let doubled: String = (1..=25)
+        .map(|at| format!("struct S{at} {{ a: S{0}, b: S{0} }}\n", at - 1))
+        .collect();
+    let refused = codes(format!("struct S0 {{ a: Int }}\n{doubled}"));
+    assert!(
+        !refused.is_empty() && refused.iter().all(|own| own == "too_deep"),
+        "{refused:?}"
+    );
+    // a value has only the fields of its own case
+    let cases = format!(
+        "enum Either {{ A({}), B({}) }}",
+        fields("a", 60),
+        fields("b", 60)
+    );
+    assert_eq!(codes(cases), Vec::<String>::new());
 }

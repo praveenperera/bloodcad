@@ -723,6 +723,23 @@ fn a_project_tells_all_that_a_slicer_reads() {
         "{error:?}"
     );
 
+    // the other corners may repeat the material, and with another one it is not that of the triangle
+    let corners = |more: &str| read(&text.replace("p1=\"1\"", more));
+    let same = corners("p1=\"1\" p2=\"1\" p3=\"1\"").expect("all name one material");
+    assert_eq!(same.items[0].bodies[0].colored, base.colored);
+    for more in [
+        "p1=\"1\" p2=\"1\" p3=\"0\"",
+        "p1=\"1\" p2=\"0\"",
+        "p1=\"1\" p3=\"0\"",
+        "p2=\"1\"",
+    ] {
+        let error = corners(more).expect_err("the corners differ");
+        assert!(
+            matches!(error, ReadError::ThreeMf(ThreeMfError::Mixed)),
+            "{more}: {error:?}"
+        );
+    }
+
     // a plate that names a part which is not there says so
     let lost = read(&text.replace(
         "<item objectid=\"3\" transform=\"1 0 0 0 1 0 0 0 1 50 0 0\"/>",

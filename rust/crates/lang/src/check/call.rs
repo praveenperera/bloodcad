@@ -1585,7 +1585,7 @@ fn unit_habit(name: &str, ty: Option<&Type>) -> Option<String> {
 }
 
 /// What to write for a call that other languages and CAD programs have under another name
-fn habit(name: &str) -> Option<&'static str> {
+pub fn habit(name: &str) -> Option<&'static str> {
     Some(match name {
         "unwrap" | "expect" => {
             "write `?` for a step that can fail, and `value.or(other)` for a value that may be missing"
@@ -1631,6 +1631,19 @@ fn habit(name: &str) -> Option<&'static str> {
         "normal" => "write `face.outward()`",
         "topology" => {
             "ask the solid itself, as in `a.faces()?`, `a.edges(edges().convex())?` or `a.edges_of(face)?`"
+        }
+        "emboss" | "embossed" | "raise_text" | "engrave" | "deboss" | "debossed" => {
+            "write `a.raised(drawing, on: a.skin_at(at: place, up: Z)?, height: 1mm)?`, or `engraved` with a `depth`"
+        }
+        "knurl" | "knurled" | "grip" => {
+            "write `a.gripped(on: a.skin_at(at: place, up: Z)?, length: 10mm)?.solid`"
+        }
+        "shell" | "hollow" | "hollowed" => {
+            "cut the room out with `a.cut(b)?`, or write `a.voxel_shell(wall: 2mm, cell: 0.5mm)?` for a shape with many curves"
+        }
+        "import" | "import_stl" | "import_svg" | "load" | "load_stl" | "load_svg" | "open"
+        | "read_file" => {
+            "declare `input scan: File = \"scan.stl\"` and write `scan.read_stl(unit: .Millimeter)?.solid()?`, or `file.read_svg()?.drawing()?`"
         }
         "text" => "write `font.draw(\"text\", size: 5mm)?`",
         "bounding_box" | "bbox" | "extent" => "write `a.bounds()`",

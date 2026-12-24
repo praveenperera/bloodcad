@@ -5,8 +5,8 @@ use std::fs;
 use bloodcad::{
     Body, Color, Design, Direction, DrawingFile, DxfOptions, Exceptions, Face, Fault, FaultCode,
     FaultPlace, Filament, FilePlace, FileUnit, HeightPicture, Length, MeshFile, Move, Part,
-    PictureChannel, Plane, Point3, Printer, Result, ScaleSource, Solid, StepAssembly, degrees,
-    faces, mm, write_obj, write_step, write_stl_text,
+    PictureChannel, Plane, Point3, Printer, Result, ScaleSource, Solid, StepAssembly, StepFile,
+    degrees, faces, features, mm, write_obj, write_step, write_stl_text,
 };
 use tempfile::TempDir;
 
@@ -297,4 +297,101 @@ fn a_step_file_refuses_a_place_that_changes_the_part_and_a_wall_without_thicknes
         panic!("{thin}")
     };
     assert!(near(at.y, 0.0) && at.x.in_mm().abs() <= 5.0, "{thin}");
+}
+
+/// A motor made up for this project, as Open CASCADE writes it
+const MOTOR: &[u8] = include_bytes!("samples/motor.step");
+
+#[test]
+fn a_bought_motor_gives_its_sizes_and_a_cap_that_fits_it() {
+    let file = StepFile::read(MOTOR).unwrap();
+    assert_eq!(file.unit(), Some(mm(1.0)));
+    let names: Vec<String> = file.bodies().map(|b| b.name().to_owned()).collect();
+    assert_eq!(names, ["motor", "plug"]);
+    let listing = file.listing("motor.step");
+    let lines: Vec<&str> = listing.lines().take(5).collect();
+    assert_eq!(
+        lines,
+        [
+            "motor.step: 2 bodies. Lengths in mm, places as (x, y, z)",
+            "whole: 48.3 x 42.3 x 60, from (-21.15, -21.15, 0) to (27.15, 21.15, 60)",
+            "body 1 \"motor\": 42.3 x 42.3 x 60, from (-21.15, -21.15, 0) to (21.15, 21.15, 60), \
+             about 71300 mm3",
+            "  shaft 5 wide and 18 long, then 22 wide and 2 long, along z, from (0, 0, 60) to \
+             (0, 0, 40), with a flat 2 from its middle toward +x from (0, 0, 45) to (0, 0, 60)",
+            "  4 holes, each 2.5 wide and 4.5 deep, open toward +z, 31 x 31 apart around \
+             (0, 0, 40): (-15.5, -15.5, 40), (-15.5, 15.5, 40), (15.5, -15.5, 40), (15.5, 15.5, 40)",
+        ]
+    );
+    let plug = file.listing_of("motor.step", "plug").unwrap();
+    assert!(
+        plug.contains("6 x 16 x 10") && !plug.contains("shaft"),
+        "{plug}"
+    );
+
+    let motor = file.body("motor").unwrap();
+    assert!(motor.off().unwrap() < mm(1e-6));
+    assert!(near(motor.span().unwrap().size().z, 60.0));
+    let motor = motor.solid().unwrap();
+    // its holes keep the exact size, so a model finds them by it
+    let holes = motor.find_features(&features().holes().with_radius(mm(1.25)));
+    assert_eq!(holes.unwrap().len(), 4);
+    let every = file.solids().unwrap();
+    assert_eq!(every.len(), 2);
+    assert!(near(every[1].bounds().low().x, 21.15));
+}
+
+#[test]
+fn bodies_come_back_from_a_step_file_at_their_places_with_their_colors() {
+    let bolt = Solid::cylinder(mm(2.0), mm(12.0), Point3::ORIGIN).unwrap();
+    let turned = Move::turn(degrees(90.0), Direction::Y).then((mm(-30.0), mm(0.0), mm(0.0)));
+    let written = StepAssembly::new("pair")
+        .and_then(|s| s.with_copies("bolt", bolt.painted().with_color(RED), [Move::NONE, turned]))
+        .and_then(|s| s.with("Bolt box", &block([20.0; 3], [0.0, 0.0, 40.0])))
+        .and_then(|s| s.write())
+        .unwrap();
+    let file = StepFile::read(written.text().as_bytes()).unwrap();
+    let read = file.body("bolt").unwrap();
+    assert_eq!(read.painted().unwrap().color(), Some(RED));
+    assert_eq!(read.places().len(), 2);
+    let [first, second] = &read.placed().unwrap()[..] else {
+        panic!("{:?}", read.places())
+    };
+    assert_eq!(first.volume(), read.solid().unwrap().volume());
+    assert!((first.volume().in_mm3() - bolt.volume().in_mm3()).abs() < 1e-6);
+    let b = second.bounds();
+    assert!(near(b.low().x, -30.0) && near(b.high().x, -18.0) && near(b.high().z, 2.0));
+    assert_eq!(file.solids().unwrap().len(), 3);
+    // by its number and by a part of its name
+    assert_eq!(file.body("2").unwrap().name(), "Bolt box");
+    assert_eq!(file.body("OX").unwrap().name(), "Bolt box");
+    let two = fault(file.body("b"), FaultCode::Several);
+    assert!(two.reason.contains("1 \"bolt\", 2 \"Bolt box\""), "{two}");
+    let none = fault(file.listing_of("pair.step", "nut"), FaultCode::NotFound);
+    assert!(none.reason.contains("\"nut\""), "{none}");
+}
+
+#[test]
+fn a_body_that_cannot_be_read_says_why_and_does_not_stop_the_others() {
+    let text = String::from_utf8(MOTOR.to_vec()).unwrap();
+    let cut = |from: &str, to: &str| {
+        assert!(text.contains(from), "{from}");
+        StepFile::read(text.replacen(from, to, 1).as_bytes())
+    };
+    // the first body has an unknown face now
+    let odd = cut("CYLINDRICAL_SURFACE", "OFFSET_SURFACE").unwrap();
+    assert_eq!(odd.bodies().len(), 2);
+    let unread = fault(odd.body("motor").unwrap().solid(), FaultCode::UnreadContent);
+    assert_eq!(unread.subject, "body motor of the STEP file");
+    assert!(odd.body("motor").unwrap().span().is_some());
+    assert!(odd.body("plug").unwrap().solid().is_ok());
+    fault(odd.solids(), FaultCode::UnreadContent);
+    assert!(
+        odd.listing("motor.step")
+            .contains("NOT READ: body 1 \"motor\"")
+    );
+
+    let damaged = fault(cut("ISO-10303-21;", "SOLID;"), FaultCode::BadFile);
+    assert_eq!(damaged.subject, "STEP file");
+    fault(StepFile::read(&MOTOR[..40_000]), FaultCode::BadFile);
 }

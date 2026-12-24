@@ -19,7 +19,7 @@ pub struct CallInfo {
 /// Everything that a model can use, or what fits a search
 ///
 /// The name of a type finds the calls that work on it and those that make it. Any other word is searched in names, and in the
-/// texts if no name has it
+/// texts if no name has it. A call can also stand as a model writes it, such as `printer.hole`
 pub fn calls(search: Option<&str>) -> Vec<CallInfo> {
     let registry = sdk::registry();
     let of = |function: &Function, signature: String| CallInfo {
@@ -93,12 +93,33 @@ pub fn calls(search: Option<&str>) -> Vec<CallInfo> {
     if !named.is_empty() {
         return named;
     }
-    all.into_iter()
+    let told: Vec<CallInfo> = all
+        .iter()
         .map(|(_, call)| call)
         .filter(|call| {
             call.doc.to_lowercase().contains(&word) || call.signature.to_lowercase().contains(&word)
         })
+        .cloned()
+        .collect();
+    if !told.is_empty() {
+        return told;
+    }
+    let name = bare(&word);
+    all.into_iter()
+        .filter(|(own, _)| own.to_lowercase() == name)
+        .map(|(_, call)| call)
         .collect()
+}
+
+/// What to write for a call that has another name in other languages and CAD programs, such as `fillet`
+pub fn known_elsewhere(name: &str) -> Option<&'static str> {
+    crate::check::habit(&bare(name).to_lowercase())
+}
+
+/// The name in a call as a model writes it, such as `printer.hole` or `part.cut(..)`
+fn bare(word: &str) -> &str {
+    let name = word.split('(').next().unwrap_or_default();
+    name.rsplit_once('.').map_or(name, |(_, name)| name)
 }
 
 /// Every call with its name

@@ -110,6 +110,10 @@ codes! {
     BadOptions = "bad_options",
     /// A joint finds no room in its cut, or a part on the plate that the design puts it on
     NoRoom = "no_room",
+    /// A round or a chamfer does not fit on the edges
+    NoEdgeRoom = "no_edge_room",
+    /// No round or chamfer can follow an edge, or outward and inward edges meet badly
+    BadEdge = "bad_edge",
     /// The bytes are no font that this program reads
     BadFont = "bad_font",
     /// The font has no letter for a character
@@ -184,7 +188,7 @@ codes! {
     LoosePiece = "loose_piece",
     /// A detail is too fine, too flat or too steep for the line of the printer
     Unprintable = "unprintable",
-    /// Nothing can go around the face as a closed band
+    /// Nothing can go around the face as a closed band, or the faces around an opening do not meet
     CannotClose = "cannot_close",
     /// Too few grooves fit around a part, or none
     BadPitch = "bad_pitch",

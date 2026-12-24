@@ -14,7 +14,7 @@ use crate::vector::{V3, v3};
 pub const MOST_SAMPLES: usize = 134_217_728;
 
 /// The smallest cell in mm. Crossings stay a hundredth of a cell apart, well above `SPECK`
-const LEAST_CELL: f64 = 0.01;
+pub(crate) const LEAST_CELL: f64 = 0.01;
 
 /// How many cells the longest side gets unless someone asks for another number
 const STANDARD_ACROSS: usize = 48;
@@ -229,6 +229,25 @@ impl Grid {
     pub(crate) fn row(self, r: usize) -> impl Iterator<Item = V3> {
         let [across, deep, _] = self.count;
         (0..across).map(move |x| self.place([x, r % deep, r / deep]))
+    }
+
+    /// The value at a place from the eight samples around it. Places beyond the grid count as on its
+    /// rim
+    pub(crate) fn between(self, values: &[f32], p: V3) -> f64 {
+        let at = parts((p - self.first) * (1.0 / self.cell));
+        let at = [0, 1, 2].map(|d| at[d].clamp(0.0, (self.count[d] - 1) as f64 - 1e-9));
+        let low = at.map(|x| x as usize);
+        let share = [0, 1, 2].map(|d| at[d] - low[d] as f64);
+        let [_, back, up] = self.steps();
+        let first = self.index(low);
+        (0..8)
+            .map(|corner| {
+                let is_far = [corner & 1, corner >> 1 & 1, corner >> 2].map(|far| far == 1);
+                let part = |d: usize| if is_far[d] { share[d] } else { 1.0 - share[d] };
+                let [x, y, z] = is_far.map(usize::from);
+                part(0) * part(1) * part(2) * f64::from(values[first + z * up + y * back + x])
+            })
+            .sum()
     }
 
     /// The box from the first to the last sample
