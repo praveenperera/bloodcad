@@ -5,9 +5,9 @@
 (***************************************************************************)
 EXTENDS Naturals
 
-CONSTANTS Runs, Last, Folders, Many, Pictures, DiskLocks, MayKill, MostFails, Edits, Fault
+CONSTANTS Runs, Last, Many, Pictures, DiskLocks, MayKill, MostFails, Edits, Fault
 
-VARIABLES disk, list, flag, cut, dir, mark, new, old, next, text, textFlag, held, pc, at, turn, seen, sawFlag, saw, tries, left, mind, told, named, changed, lost, fails,
+VARIABLES disk, list, flag, cut, dir, mark, new, old, next, text, textFlag, held, pc, turn, seen, sawFlag, saw, tries, left, mind, told, named, changed, lost, fails,
     begun, \* how many exports have started in this folder
     kills, \* how many of them were killed
     round  \* counts the folders. It goes around after more of them than steps can be hidden
@@ -55,24 +55,23 @@ Again ==
     /\ begun' = 0
     /\ kills' = 0
     /\ \E some \in BOOLEAN :
-        /\ disk' = [f \in Folders |-> [p \in S!Paths |-> IF some /\ p \in S!OldPaths THEN <<"old", p>> ELSE S!None]]
-        /\ list' = [f \in Folders |-> [p \in S!Paths |-> IF some /\ p \in S!OldPaths THEN {<<"old", p>>} ELSE {}]]
-    /\ dir' = [f \in Folders |-> FALSE]
-    /\ mark' = [f \in Folders |-> FALSE]
-    /\ flag' = [f \in Folders |-> FALSE]
-    /\ cut' = [f \in Folders |-> FALSE]
-    /\ textFlag' = [f \in Folders |-> FALSE]
-    /\ new' = [f \in Folders |-> S!NoCopies]
-    /\ old' = [f \in Folders |-> S!NoCopies]
-    /\ next' = [f \in Folders |-> "no"]
-    /\ text' = [f \in Folders |-> S!NoRecord]
+        /\ disk' = [f \in S!Folders |-> [p \in S!Paths |-> IF some /\ p \in S!OldPaths THEN <<"old", p>> ELSE S!None]]
+        /\ list' = [f \in S!Folders |-> [p \in S!Paths |-> IF some /\ p \in S!OldPaths THEN {<<"old", p>>} ELSE {}]]
+    /\ dir' = [f \in S!Folders |-> FALSE]
+    /\ mark' = [f \in S!Folders |-> FALSE]
+    /\ flag' = [f \in S!Folders |-> FALSE]
+    /\ cut' = [f \in S!Folders |-> FALSE]
+    /\ textFlag' = [f \in S!Folders |-> FALSE]
+    /\ new' = [f \in S!Folders |-> S!NoCopies]
+    /\ old' = [f \in S!Folders |-> S!NoCopies]
+    /\ next' = [f \in S!Folders |-> "no"]
+    /\ text' = [f \in S!Folders |-> S!NoRecord]
     /\ held' = [r \in Runs |-> {}]
     /\ pc' = [r \in Runs |-> "start"]
-    /\ at' = [r \in Runs |-> 1]
     /\ turn' = [r \in Runs |-> 1]
-    /\ sawFlag' = [r \in Runs |-> [f \in Folders |-> FALSE]]
-    /\ seen' = [r \in Runs |-> [f \in Folders |-> S!NoRecord]]
-    /\ saw' = [r \in Runs |-> [f \in Folders |-> S!NoFiles]]
+    /\ sawFlag' = [r \in Runs |-> [f \in S!Folders |-> FALSE]]
+    /\ seen' = [r \in Runs |-> [f \in S!Folders |-> S!NoRecord]]
+    /\ saw' = [r \in Runs |-> [f \in S!Folders |-> S!NoFiles]]
     /\ tries' = [r \in Runs |-> 1]
     /\ left' = [r \in Runs |-> {}]
     /\ mind' = [r \in Runs |-> ""]
@@ -87,7 +86,7 @@ Next ==
         \/ Start(r) \/ Lock(r) \/ Read(r) \/ Look(r) \/ Clear(r) \/ Make(r) \/ Mark(r) \/ NewHalf(r) \/ New(r) \/ OldHalf(r)
         \/ Old(r) \/ DuringHalf(r) \/ DuringWhole(r) \/ DuringMove(r) \/ Move(r) \/ Remove(r) \/ AfterHalf(r) \/ AfterWhole(r)
         \/ AfterMove(r) \/ Back(r) \/ UndoHalf(r) \/ UndoWhole(r) \/ UndoMove(r) \/ Wipe(r) \/ Wiped(r) \/ Fails(r) \/ Kill(r)
-    \/ \E f \in Folders, p \in S!Paths : Edit(f, p)
+    \/ \E f \in S!Folders, p \in S!Paths : Edit(f, p)
     \/ Again
 
 TypeOK == S!TypeOK /\ round \in 0..19 /\ begun \in 0..5 /\ kills \in 0..3

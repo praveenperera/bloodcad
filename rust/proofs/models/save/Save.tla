@@ -15,7 +15,6 @@ EXTENDS Naturals, Sequences, FiniteSets
 CONSTANTS
     Runs,        \* the exports, by name
     Last,        \* the one of them that starts when all others have ended, and that nothing disturbs
-    Folders,     \* the folders that every export writes into
     Many,        \* whether the first design has three files, or two
     Pictures,    \* whether the third of them is a picture, which nothing needs: it stays out where it cannot be written
     DiskLocks,   \* whether the disk knows locks. `Lock::on` goes on without
@@ -30,8 +29,9 @@ CONSTANTS
 DesignOf(r) == IF r = "r2" THEN "second" ELSE "first"
 (* `Leftovers::Remove`, as `export_anew` asks for *)
 Removes(r) == r \in {"r2", "fresh"}
-(* The folders of each export in the order it names them *)
-FoldersOf(r) == IF Cardinality(Folders) = 1 THEN <<"x">> ELSE IF r = "r2" THEN <<"y", "x">> ELSE <<"x", "y">>
+(* The folder that they all write into, by the name that the lists of real steps give it *)
+Folders == {"x"}
+Here(r) == "x"
 
 Paths == {"a", "b", "c"}
 Places == 1..3
@@ -49,7 +49,7 @@ NoCopies == [i \in Places |-> None]
 OldPaths == IF Pictures THEN Paths ELSE {"a", "b"}
 
 VARIABLES
-    disk,     \* the file at each path of each folder
+    disk,     \* the file at each path of the folder
     list,     \* what .print-files.json counts as written by an export at each path
     flag,     \* whether it says that an export which lays the folder out anew is not through
     cut,      \* whether such an export has changed files and is not through
@@ -59,9 +59,8 @@ VARIABLES
     next,     \* the next list in it: "no", "half" while it is written, or "yes"
     text,     \* what the next list says once it is whole
     textFlag, \* and whether that says that such an export is not through
-    held,     \* the folders that each export has locked
+    held,     \* the folder of each export that has locked it
     pc,       \* the next step of each export, "killed" or "ended"
-    at,       \* the folder of that step, by its place in the list
     turn,     \* the file of that step, by its place in the list
     seen,     \* the list that each export read
     sawFlag,  \* whether that said that an export is not through
@@ -79,7 +78,7 @@ outside == <<disk, list, flag, cut>>
 staging == <<dir, mark, new, old, next, text, textFlag>>
 plans == <<seen, sawFlag, saw, tries, left>>
 ends == <<told, mind, named>>
-vars == <<outside, staging, held, pc, at, turn, plans, ends, changed, lost, fails>>
+vars == <<outside, staging, held, pc, turn, plans, ends, changed, lost, fails>>
 
 FilesOf(r) == IF r = "r2" THEN <<"b", "a">> ELSE IF tries[r] = 2 THEN <<"a", "b">> ELSE IF Many THEN <<"a", "b", "c">> ELSE <<"a", "c">>
 IsPicture(p) == Pictures /\ p = "c"
@@ -100,7 +99,6 @@ TypeOK ==
     /\ text \in [Folders -> Records]
     /\ held \in [Runs -> SUBSET Folders]
     /\ pc \in [Runs -> Steps]
-    /\ at \in [Runs -> 1..2]
     /\ turn \in [Runs -> 1..4]
     /\ flag \in [Folders -> BOOLEAN]
     /\ cut \in [Folders -> BOOLEAN]
@@ -134,7 +132,6 @@ Init ==
     /\ text = [f \in Folders |-> NoRecord]
     /\ held = [r \in Runs |-> {}]
     /\ pc = [r \in Runs |-> "start"]
-    /\ at = [r \in Runs |-> 1]
     /\ turn = [r \in Runs |-> 1]
     /\ seen = [r \in Runs |-> [f \in Folders |-> NoRecord]]
     /\ saw = [r \in Runs |-> [f \in Folders |-> NoFiles]]
@@ -148,7 +145,6 @@ Init ==
     /\ fails = 0
 
 Over == {"killed", "ended"}
-Here(r) == FoldersOf(r)[at[r]]
 PathOf(r) == FilesOf(r)[turn[r]]
 Idle == \A r \in Runs : pc[r] \in Over \cup {"start"}
 
@@ -200,7 +196,6 @@ End(r, step, word) ==
     /\ held' = [held EXCEPT ![r] = IF Fault = "keeps lock" THEN @ ELSE {}]
     /\ seen' = [seen EXCEPT ![r] = [f \in Folders |-> NoRecord]]
     /\ saw' = [saw EXCEPT ![r] = [f \in Folders |-> NoFiles]]
-    /\ at' = [at EXCEPT ![r] = 1]
     /\ turn' = [turn EXCEPT ![r] = 1]
     /\ sawFlag' = [sawFlag EXCEPT ![r] = [f \in Folders |-> FALSE]]
     /\ tries' = [tries EXCEPT ![r] = 1]
@@ -215,7 +210,6 @@ Closes(r, word) ==
          /\ seen' = [seen EXCEPT ![r] = [f \in Folders |-> NoRecord]]
          /\ saw' = [saw EXCEPT ![r] = [f \in Folders |-> NoFiles]]
          /\ sawFlag' = [sawFlag EXCEPT ![r] = [f \in Folders |-> FALSE]]
-         /\ at' = [at EXCEPT ![r] = 1]
          /\ turn' = [turn EXCEPT ![r] = 1]
          /\ tries' = [tries EXCEPT ![r] = 2]
          /\ left' = [left EXCEPT ![r] = {p \in Paths : disk[Here(r)][p] \notin {saw[r][Here(r)][p], Mine}}]
@@ -223,27 +217,24 @@ Closes(r, word) ==
     ELSE End(r, "ended", word) /\ UNCHANGED named
 Say(r, word) == mind' = [mind EXCEPT ![r] = word] /\ UNCHANGED told
 
-IsLastFolder(r) == at[r] = Len(FoldersOf(r))
-
 Start(r) ==
     /\ pc[r] = "start"
     /\ r = Last => \A s \in Runs \ {r} : pc[s] \in Over
     /\ Go(r, IF Fault = "lock late" THEN "read" ELSE "lock")
-    /\ UNCHANGED <<outside, staging, held, at, turn, plans, ends, changed, lost, fails>>
+    /\ UNCHANGED <<outside, staging, held, turn, plans, ends, changed, lost, fails>>
 
-(* `Lock::on` takes one folder after the other, and gives up when another export has one *)
+(* `Lock::on` gives up when another export has the folder *)
 Lock(r) ==
     /\ pc[r] = "lock"
     /\ IF DiskLocks /\ \E s \in Runs \ {r} : Here(r) \in held[s]
        THEN End(r, "ended", "busy")
        ELSE /\ held' = [held EXCEPT ![r] = @ \cup {Here(r)}]
-            /\ at' = [at EXCEPT ![r] = IF IsLastFolder(r) THEN 1 ELSE @ + 1]
-            /\ Go(r, IF ~IsLastFolder(r) THEN "lock" ELSE IF Fault = "lock late" THEN "clear" ELSE "read")
+            /\ Go(r, IF Fault = "lock late" THEN "clear" ELSE "read")
             /\ UNCHANGED <<turn, plans, told, mind>>
     /\ UNCHANGED <<outside, staging, named, changed, lost, fails>>
 
-(* `Plan::new`: `Record::read`, `check_staging`, and then `current` and `check_ours` for each file. All folders come before the
-   first change *)
+(* `Plan::new`: `Record::read`, `check_staging`, and then `current` and `check_ours` for each file. All of it comes before the first
+   change *)
 Read(r) ==
     /\ pc[r] = "read"
     /\ IF ~IsOurs(Here(r))
@@ -253,17 +244,15 @@ Read(r) ==
        ELSE /\ sawFlag' = [sawFlag EXCEPT ![r][Here(r)] = flag[Here(r)]]
             /\ seen' = [seen EXCEPT ![r][Here(r)] = list[Here(r)]]
             /\ Go(r, "look")
-            /\ UNCHANGED <<held, at, turn, saw, tries, left, told, mind>>
+            /\ UNCHANGED <<held, turn, saw, tries, left, told, mind>>
     /\ UNCHANGED <<outside, staging, named, changed, lost, fails>>
 Look(r) ==
     /\ pc[r] = "look"
     /\ LET f == Here(r)
-       IN IF Fault # "no question" /\ \E p \in Paths : IsForeign(r, f, p)
+       IN IF Fault \notin {"no question", "asks late"} /\ \E p \in Paths : IsForeign(r, f, p)
           THEN End(r, "ended", "refused")
           ELSE /\ saw' = [saw EXCEPT ![r][f] = disk[f]]
-               /\ IF Fault = "plan late" THEN Go(r, "clear") /\ UNCHANGED at
-                  ELSE /\ at' = [at EXCEPT ![r] = IF IsLastFolder(r) THEN 1 ELSE @ + 1]
-                       /\ Go(r, IF ~IsLastFolder(r) THEN "read" ELSE IF Fault = "lock late" THEN "lock" ELSE "clear")
+               /\ Go(r, IF Fault = "lock late" THEN "lock" ELSE "clear")
                /\ UNCHANGED <<held, turn, seen, sawFlag, tries, left, told, mind>>
     /\ UNCHANGED <<outside, staging, named, changed, lost, fails>>
 
@@ -300,23 +289,16 @@ Clear(r) ==
     /\ pc[r] = "clear"
     /\ dir[Here(r)]
     /\ Take(Here(r))
-    /\ UNCHANGED <<outside, held, pc, at, turn, plans, ends, changed, lost, fails>>
+    /\ UNCHANGED <<outside, held, pc, turn, plans, ends, changed, lost, fails>>
 Wipe(r) ==
     /\ pc[r] = "wipe"
     /\ dir[Here(r)]
     /\ Take(Here(r))
-    /\ UNCHANGED <<outside, held, pc, at, turn, plans, ends, changed, lost, fails>>
-(* What comes after this folder: the next one, or the end *)
+    /\ UNCHANGED <<outside, held, pc, turn, plans, ends, changed, lost, fails>>
 Wiped(r) ==
     /\ pc[r] = "wipe"
     /\ ~dir[Here(r)]
-    /\ IF mind[r] = "done" /\ ~IsLastFolder(r)
-       THEN /\ at' = [at EXCEPT ![r] = @ + 1]
-            /\ turn' = [turn EXCEPT ![r] = 1]
-            /\ Go(r, IF Fault = "plan late" THEN "read" ELSE "clear")
-            /\ Say(r, "")
-            /\ UNCHANGED <<held, plans, named>>
-       ELSE Closes(r, mind[r])
+    /\ Closes(r, mind[r])
     /\ UNCHANGED <<outside, staging, changed, lost, fails>>
 
 (* `Plan::staged` *)
@@ -325,7 +307,7 @@ Make(r) ==
     /\ ~dir[Here(r)]
     /\ dir' = [dir EXCEPT ![Here(r)] = TRUE]
     /\ Go(r, "mark")
-    /\ UNCHANGED <<outside, mark, new, old, next, text, textFlag, held, at, turn, plans, ends, changed, lost, fails>>
+    /\ UNCHANGED <<outside, mark, new, old, next, text, textFlag, held, turn, plans, ends, changed, lost, fails>>
 (* The step after the copies of one file: those of the next one, or the list *)
 ToChange(r, from) ==
     /\ turn' = [turn EXCEPT ![r] = IF NextChange(r, from) = 4 THEN 1 ELSE NextChange(r, from)]
@@ -334,31 +316,31 @@ Mark(r) ==
     /\ pc[r] = "mark"
     /\ mark' = [mark EXCEPT ![Here(r)] = TRUE]
     /\ ToChange(r, 1)
-    /\ UNCHANGED <<outside, dir, new, old, next, text, textFlag, held, at, plans, ends, changed, lost, fails>>
+    /\ UNCHANGED <<outside, dir, new, old, next, text, textFlag, held, plans, ends, changed, lost, fails>>
 NewHalf(r) ==
     /\ pc[r] = "new-half"
     /\ dir[Here(r)]
     /\ new' = [new EXCEPT ![Here(r)][turn[r]] = Half]
     /\ Go(r, "new")
-    /\ UNCHANGED <<outside, dir, mark, old, next, text, textFlag, held, at, turn, plans, ends, changed, lost, fails>>
+    /\ UNCHANGED <<outside, dir, mark, old, next, text, textFlag, held, turn, plans, ends, changed, lost, fails>>
 New(r) ==
     /\ pc[r] = "new"
     /\ dir[Here(r)]
     /\ new' = [new EXCEPT ![Here(r)][turn[r]] = <<DesignOf(r), PathOf(r)>>]
     /\ IF WasThere(r) THEN Go(r, "old-half") /\ UNCHANGED turn ELSE ToChange(r, turn[r] + 1)
-    /\ UNCHANGED <<outside, dir, mark, old, next, text, textFlag, held, at, plans, ends, changed, lost, fails>>
+    /\ UNCHANGED <<outside, dir, mark, old, next, text, textFlag, held, plans, ends, changed, lost, fails>>
 OldHalf(r) ==
     /\ pc[r] = "old-half"
     /\ dir[Here(r)] /\ disk[Here(r)][PathOf(r)] # None
     /\ old' = [old EXCEPT ![Here(r)][turn[r]] = Half]
     /\ Go(r, "old")
-    /\ UNCHANGED <<outside, dir, mark, new, next, text, textFlag, held, at, turn, plans, ends, changed, lost, fails>>
+    /\ UNCHANGED <<outside, dir, mark, new, next, text, textFlag, held, turn, plans, ends, changed, lost, fails>>
 Old(r) ==
     /\ pc[r] = "old"
     /\ dir[Here(r)] /\ disk[Here(r)][PathOf(r)] # None
     /\ old' = [old EXCEPT ![Here(r)][turn[r]] = disk[Here(r)][PathOf(r)]]
     /\ ToChange(r, turn[r] + 1)
-    /\ UNCHANGED <<outside, dir, mark, new, next, text, textFlag, held, at, plans, ends, changed, lost, fails>>
+    /\ UNCHANGED <<outside, dir, mark, new, next, text, textFlag, held, plans, ends, changed, lost, fails>>
 
 (* `Record::write`: written in the staging folder, and then moved over the old list. Before the moves it has the old and the
    new version of each file, after them only the new one, and after a failure it is the old list again *)
@@ -368,7 +350,7 @@ Writes(r, step, whole, record, isCut) ==
     /\ next' = [next EXCEPT ![Here(r)] = IF whole THEN "yes" ELSE "half"]
     /\ text' = [text EXCEPT ![Here(r)] = IF whole THEN record ELSE NoRecord]
     /\ textFlag' = [textFlag EXCEPT ![Here(r)] = whole /\ isCut]
-    /\ UNCHANGED <<outside, dir, mark, new, old, held, at, turn, plans, ends, changed, lost, fails>>
+    /\ UNCHANGED <<outside, dir, mark, new, old, held, turn, plans, ends, changed, lost, fails>>
 Lists(r, step) ==
     /\ pc[r] = step
     /\ next[Here(r)] = "yes"
@@ -377,7 +359,7 @@ Lists(r, step) ==
     /\ textFlag' = [textFlag EXCEPT ![Here(r)] = FALSE]
     /\ next' = [next EXCEPT ![Here(r)] = "no"]
     /\ text' = [text EXCEPT ![Here(r)] = NoRecord]
-    /\ UNCHANGED <<disk, dir, mark, new, old, held, at, plans, named, changed, lost, fails>>
+    /\ UNCHANGED <<disk, dir, mark, new, old, held, plans, named, changed, lost, fails>>
 
 DuringHalf(r) == Writes(r, "during-half", FALSE, NoRecord, FALSE) /\ Go(r, "during")
 DuringWhole(r) == Writes(r, "during", TRUE, During(r, Here(r)), Marks(r) /\ Fault # "no mark") /\ Go(r, "during-move")
@@ -389,6 +371,7 @@ DuringMove(r) == Lists(r, "during-move") /\ ToMove(r, 1) /\ UNCHANGED <<told, mi
 (* `Plan::move_all` and the rest of `Plan::replace` *)
 Move(r) ==
     /\ pc[r] = "move"
+    /\ Fault = "asks late" => ~IsForeign(r, Here(r), PathOf(r))
     /\ LET f == Here(r) IN
        /\ new[f][turn[r]] # None
        /\ disk' = [disk EXCEPT ![f][PathOf(r)] = new[f][turn[r]]]
@@ -397,7 +380,13 @@ Move(r) ==
        /\ changed' = [changed EXCEPT ![r] = TRUE]
        /\ cut' = [cut EXCEPT ![f] = @ \/ Marks(r)]
     /\ ToMove(r, turn[r] + 1)
-    /\ UNCHANGED <<list, flag, dir, mark, old, next, text, textFlag, held, at, plans, ends, fails>>
+    /\ UNCHANGED <<list, flag, dir, mark, old, next, text, textFlag, held, plans, ends, fails>>
+(* A mistake: whose a file is comes up only when it is about to be replaced *)
+AsksLate(r) ==
+    /\ pc[r] = "move"
+    /\ Fault = "asks late" /\ IsForeign(r, Here(r), PathOf(r))
+    /\ End(r, "ended", "refused")
+    /\ UNCHANGED <<outside, staging, named, changed, lost, fails>>
 Remove(r) ==
     /\ pc[r] = "remove"
     /\ LET f == Here(r)
@@ -411,7 +400,7 @@ Remove(r) ==
                /\ changed' = [changed EXCEPT ![r] = TRUE]
                /\ cut' = [cut EXCEPT ![f] = @ \/ Marks(r)]
                /\ UNCHANGED pc
-    /\ UNCHANGED <<list, flag, staging, held, at, turn, plans, ends, fails>>
+    /\ UNCHANGED <<list, flag, staging, held, turn, plans, ends, fails>>
 AfterHalf(r) == Writes(r, "after-half", FALSE, NoRecord, FALSE) /\ Go(r, "after")
 AfterWhole(r) == Writes(r, "after", TRUE, After(r, Here(r)), FALSE) /\ Go(r, "after-move")
 AfterMove(r) ==
@@ -448,7 +437,7 @@ StageFails(r) ==
     /\ Go(r, "wipe")
     /\ Say(r, "unchanged")
     /\ turn' = [turn EXCEPT ![r] = 1]
-    /\ UNCHANGED <<outside, staging, held, at, plans, named, changed, lost>>
+    /\ UNCHANGED <<outside, staging, held, plans, named, changed, lost>>
 (* The way back goes from the last file that moved to the first, over those that cannot go back too. The first one guards the
    others and stays new when one of them does. The names are those of files that stay *)
 PrevChange(r, from) ==
@@ -474,7 +463,7 @@ MoveFails(r) ==
     /\ pc[r] = "move"
     /\ Refuses(r)
     /\ ToBack(r, turn[r] - 1, {})
-    /\ UNCHANGED <<disk, list, flag, staging, held, at, plans, changed, lost>>
+    /\ UNCHANGED <<disk, list, flag, staging, held, plans, changed, lost>>
 Back(r) ==
     /\ pc[r] = "back"
     /\ Needs(r)
@@ -486,12 +475,12 @@ Back(r) ==
             /\ UNCHANGED old
     /\ ToBack(r, turn[r] - 1, named[r])
     /\ lost' = (lost \/ disk[Here(r)][PathOf(r)] = Mine)
-    /\ UNCHANGED <<list, flag, dir, mark, new, next, text, textFlag, held, at, plans, changed, fails>>
+    /\ UNCHANGED <<list, flag, dir, mark, new, next, text, textFlag, held, plans, changed, fails>>
 BackFails(r) ==
     /\ pc[r] = "back"
     /\ Refuses(r)
     /\ ToBack(r, turn[r] - 1, named[r] \cup {PathOf(r)})
-    /\ UNCHANGED <<disk, list, flag, staging, held, at, plans, changed, lost>>
+    /\ UNCHANGED <<disk, list, flag, staging, held, plans, changed, lost>>
 UndoHalf(r) == Writes(r, "undo-half", FALSE, NoRecord, FALSE) /\ Go(r, "undo")
 UndoWhole(r) == Writes(r, "undo", TRUE, seen[r][Here(r)], sawFlag[r][Here(r)]) /\ Go(r, "undo-move")
 UndoMove(r) == Lists(r, "undo-move") /\ Go(r, "wipe") /\ Say(r, "unchanged") /\ UNCHANGED <<turn, cut>>
@@ -500,32 +489,26 @@ UndoFails(r) ==
     /\ Refuses(r)
     /\ Go(r, "wipe")
     /\ Say(r, "unchanged")
-    /\ UNCHANGED <<outside, staging, held, at, turn, plans, named, changed, lost>>
+    /\ UNCHANGED <<outside, staging, held, turn, plans, named, changed, lost>>
 RemoveFails(r) ==
     /\ pc[r] = "remove"
     /\ \E p \in Paths : GoesAway(r, Here(r), p) /\ disk[Here(r)][p] # None
     /\ Refuses(r)
     /\ Go(r, "wipe")
     /\ Say(r, "not removed")
-    /\ UNCHANGED <<outside, staging, held, at, turn, plans, named, changed, lost>>
+    /\ UNCHANGED <<outside, staging, held, turn, plans, named, changed, lost>>
 AfterFails(r) ==
     /\ pc[r] \in {"after-half", "after", "after-move"}
     /\ Refuses(r)
     /\ Go(r, "wipe")
     /\ Say(r, "unlisted")
-    /\ UNCHANGED <<outside, staging, held, at, turn, plans, named, changed, lost>>
+    /\ UNCHANGED <<outside, staging, held, turn, plans, named, changed, lost>>
 (* The last `remove_staging` ends quietly, and the next export goes on with it *)
 WipeFails(r) ==
     /\ pc[r] = "wipe"
     /\ dir[Here(r)]
     /\ Refuses(r)
-    /\ IF mind[r] = "done" /\ ~IsLastFolder(r)
-       THEN /\ at' = [at EXCEPT ![r] = @ + 1]
-            /\ turn' = [turn EXCEPT ![r] = 1]
-            /\ Go(r, "clear")
-            /\ Say(r, "")
-            /\ UNCHANGED <<held, plans, named>>
-       ELSE Closes(r, mind[r])
+    /\ Closes(r, mind[r])
     /\ UNCHANGED <<outside, staging, changed, lost>>
 Fails(r) == \/ ClearFails(r) \/ StageFails(r) \/ MoveFails(r) \/ BackFails(r) \/ UndoFails(r)
             \/ RemoveFails(r) \/ AfterFails(r) \/ WipeFails(r)
@@ -545,12 +528,12 @@ Edit(f, p) ==
     /\ \A g \in Folders, q \in Paths : disk[g][q] # Mine
     /\ ~lost
     /\ disk' = [disk EXCEPT ![f][p] = Mine]
-    /\ UNCHANGED <<list, flag, cut, staging, held, pc, at, turn, plans, ends, changed, lost, fails>>
+    /\ UNCHANGED <<list, flag, cut, staging, held, pc, turn, plans, ends, changed, lost, fails>>
 
 Step(r) ==
     \/ Start(r) \/ Lock(r) \/ Read(r) \/ Look(r) \/ Clear(r) \/ Make(r) \/ Mark(r) \/ NewHalf(r) \/ New(r) \/ OldHalf(r)
     \/ Old(r) \/ DuringHalf(r) \/ DuringWhole(r) \/ DuringMove(r) \/ Move(r) \/ Remove(r) \/ AfterHalf(r) \/ AfterWhole(r)
-    \/ AfterMove(r) \/ Back(r) \/ UndoHalf(r) \/ UndoWhole(r) \/ UndoMove(r) \/ Wipe(r) \/ Wiped(r)
+    \/ AfterMove(r) \/ Back(r) \/ UndoHalf(r) \/ UndoWhole(r) \/ UndoMove(r) \/ Wipe(r) \/ Wiped(r) \/ AsksLate(r)
 
 Finished == (\A r \in Runs : pc[r] \in Over) /\ UNCHANGED vars
 
@@ -566,15 +549,15 @@ Spec == Init /\ [][Next]_vars /\ \A r \in Runs : WF_vars(Step(r) \/ Fails(r))
 (* Under the name of the base is never the lid *)
 RightFile == \A f \in Folders, p \in Paths : disk[f][p] \in {None, Mine} \/ disk[f][p][2] = p
 
-(* An export that says that it is done has written all of its files, and still holds the folders. Pictures that it left out are
+(* An export that says that it is done has written all of its files, and still holds the folder. Pictures that it left out are
    named *)
-SaysDone == \A r \in Runs : pc[r] = "wipe" /\ mind[r] = "done" /\ IsLastFolder(r) =>
+SaysDone == \A r \in Runs : pc[r] = "wipe" /\ mind[r] = "done" =>
     \A f \in Folders, p \in Paths : HasFile(r, p) /\ ~Skips(r, f, p) => disk[f][p] \in {<<DesignOf(r), p>>, Mine}
 
-(* An export that is refused has changed no file in any folder *)
+(* An export that is refused has changed no file *)
 SaysRefused == \A r \in Runs : told[r] \in {"busy", "refused"} => ~changed[r]
 
-(* One that says that it changed no file has left every file of this folder as it found it, or as its last try did *)
+(* One that says that it changed no file has left every file as it found it, or as its last try did *)
 SaysUnchanged == \A r \in Runs : pc[r] = "wipe" /\ mind[r] = "unchanged" =>
     \A p \in Paths : disk[Here(r)][p] \in {saw[r][Here(r)][p], Mine}
 
