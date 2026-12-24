@@ -46,11 +46,6 @@ fn main() -> Result<ExitCode> {
     let args = Args::parse();
     let here = Path::new(env!("CARGO_MANIFEST_DIR"));
     let only = Only(args.only);
-    // another run would clear the lists that this one reads
-    fs::create_dir_all(here.join("target"))?;
-    let lock = fs::File::create(here.join("target/in-use"))?;
-    lock.try_lock()
-        .map_err(|e| eyre!("another run works in this folder: {e}"))?;
     let is_good = match args.work {
         Work::Check => models::check(here, &only, args.jobs)?,
         Work::Logs => logs::compare_all(here, &only, args.jobs)?,
@@ -72,12 +67,23 @@ impl Only {
     }
 }
 
-/// Where the tool puts what it makes
-fn made(here: &Path, name: &str) -> Result<PathBuf> {
-    let folder = here.join("target").join(name);
-    if folder.exists() {
-        fs::remove_dir_all(&folder)?;
+/// An empty folder for what one run makes, which no other run clears while this is there
+struct Made {
+    path: PathBuf,
+    _lock: fs::File,
+}
+
+impl Made {
+    fn new(here: &Path, name: &str) -> Result<Self> {
+        let path = here.join("target").join(name);
+        fs::create_dir_all(here.join("target"))?;
+        let lock = fs::File::create(path.with_extension("lock"))?;
+        lock.try_lock()
+            .map_err(|e| eyre!("another run works in {}: {e}", path.display()))?;
+        if path.exists() {
+            fs::remove_dir_all(&path)?;
+        }
+        fs::create_dir_all(&path)?;
+        Ok(Self { path, _lock: lock })
     }
-    fs::create_dir_all(&folder)?;
-    Ok(folder)
 }

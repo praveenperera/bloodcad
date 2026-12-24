@@ -11,7 +11,7 @@ use color_eyre::eyre::{Result, WrapErr, bail, eyre};
 
 use crate::logs::{RECORDERS, Recorder, lists_in};
 use crate::warpspec::Compared;
-use crate::{Only, made, pool};
+use crate::{Made, Only, pool};
 
 /// How a mistake shows
 #[derive(Clone, Copy)]
@@ -290,14 +290,14 @@ const FAULTS: [Fault; 23] = [
     },
 ];
 
-/// Copies the code that Cargo needs, without what it made and without the proofs
+/// Copies the code that Cargo needs, without what a tool made. Some tests read files of the proofs
 fn copy_all(from: &Path, to: &Path) -> Result<()> {
     fs::create_dir_all(to)?;
     for file in fs::read_dir(from)? {
         let file = file?;
         let (name, next) = (file.file_name(), to.join(file.file_name()));
         if file.file_type()?.is_dir() {
-            if name != "target" && name != "proofs" {
+            if name != "target" && name != ".lake" {
                 copy_all(&file.path(), &next)?;
             }
         } else {
@@ -332,14 +332,15 @@ impl Fault {
     /// Records the steps of the wrong code, and gives how it shows, or nothing when it does not
     fn find(&self, here: &Path, code: &Path, jobs: usize) -> Result<Option<(By, String)>> {
         let recorder = self.recorder()?;
-        let folder = made(here, "wrong-steps")?;
-        let is_good = recorder.record(code, &folder)?;
+        let made = Made::new(here, "wrong-steps")?;
+        let folder = &made.path;
+        let is_good = recorder.record(code, folder)?;
         if let (By::Test, false) = (self.by, is_good) {
             return Ok(Some((By::Test, "a test fails".into())));
         }
         let mut found: Vec<String> = Vec::new();
         let mut stopped = None;
-        let mut all = lists_in(&folder)?;
+        let mut all = lists_in(folder)?;
         // false is before true
         all.sort_by_key(|list| !list.to_string_lossy().contains(self.list));
         for lists in all.chunks(jobs.max(1)) {
@@ -371,10 +372,9 @@ impl Fault {
 
 /// Puts each mistake into a copy of the code, one after the other
 pub(crate) fn find_all(here: &Path, only: &Only, jobs: usize) -> Result<bool> {
-    let code = made(here, "code")?;
-    copy_all(&here.join("../.."), &code)?;
-    // some tests read the lists of steps beside the models
-    copy_all(here, &code.join("proofs/models"))?;
+    let made = Made::new(here, "code")?;
+    let code = &made.path;
+    copy_all(&here.join("../.."), code)?;
     let all = FAULTS
         .iter()
         .filter(|f| only.has(&format!("{}/{}", f.model, f.name)));
@@ -391,7 +391,7 @@ pub(crate) fn find_all(here: &Path, only: &Only, jobs: usize) -> Result<bool> {
             }
         };
         fs::write(&path, wrong)?;
-        let found = fault.find(here, &code, jobs);
+        let found = fault.find(here, code, jobs);
         fs::write(&path, right)?;
         let (is_good, words) = match (fault.by, found) {
             (_, Err(e)) => (false, format!("no answer: {e}")),

@@ -7,7 +7,7 @@ use std::process::Command;
 use color_eyre::eyre::{Result, WrapErr, bail, eyre};
 
 use crate::warpspec::{Compared, conform};
-use crate::{Only, made, pool};
+use crate::{Made, Only, pool};
 
 /// The tests of a crate that write down each step
 pub(crate) struct Recorder {
@@ -111,7 +111,7 @@ pub(crate) fn lists_in(folder: &Path) -> Result<Vec<PathBuf>> {
 /// Records the steps of the real code as it is, and compares all of them
 pub(crate) fn compare_all(here: &Path, only: &Only, jobs: usize) -> Result<bool> {
     let workspace = here.join("../..");
-    let base = made(here, "logs")?;
+    let base = Made::new(here, "logs")?;
     let mut all = Vec::new();
     for recorder in &RECORDERS {
         // a word that is the name of another model leaves this one out
@@ -123,7 +123,7 @@ pub(crate) fn compare_all(here: &Path, only: &Only, jobs: usize) -> Result<bool>
         if only.0.iter().any(is_other) {
             continue;
         }
-        let folder = base.join(recorder.model);
+        let folder = base.path.join(recorder.model);
         fs::create_dir(&folder)?;
         if !recorder.record(&workspace, &folder)? {
             bail!("the tests {} fail", recorder.tests);
