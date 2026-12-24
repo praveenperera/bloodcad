@@ -442,6 +442,24 @@ pub(super) const GROUPS: &[Group] = &[
         }],
     },
     Group {
+        file: "proofs/lean/Proofs/Start.lean",
+        finder: Finder::Lean("Proofs.Start"),
+        faults: &[
+            Fault {
+                name: "proof: lines that meet may run side by side",
+                right: "(lo = 0 ∨ ∃ b ∈ bs, val b lo = val a lo ∧ b.2 < a.2)",
+                wrong: "(lo = 0 ∨ ∃ b ∈ bs, val b lo = val a lo ∧ b.2 ≤ a.2)",
+                says: "breaks first_time",
+            },
+            Fault {
+                name: "proof: the shared place may lie on both surfaces",
+                right: "theorem always_a_start {as bs : List (V3 Rat × Rat)} {z : V3 Rat} (za : ∀ s ∈ as, s.1.dot z < s.2)",
+                wrong: "theorem always_a_start {as bs : List (V3 Rat × Rat)} {z : V3 Rat} (za : ∀ s ∈ as, s.1.dot z ≤ s.2)",
+                says: "breaks always_a_start",
+            },
+        ],
+    },
+    Group {
         file: "proofs/lean/Proofs/Nudge.lean",
         finder: Finder::Lean("Proofs.Ties"),
         faults: &[
