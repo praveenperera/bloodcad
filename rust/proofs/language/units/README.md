@@ -8,9 +8,9 @@ The parts lie where they are needed:
 
 | Where | What |
 | --- | --- |
-| `crates/units/src/{dimension,bounded,quantity,kinds}/proofs.rs` | proofs of Kani on the code itself. [The page about the code](../../code/README.md) lists them |
+| `crates/units/src/{dimension,bounded,quantity,kinds,unit}/proofs.rs` | proofs of Kani on the code itself. [The page about the code](../../code/README.md) lists them |
 | `real/` | proofs of Kani about `lang/src/machine/real.rs`. The file itself is built there, since the crate of the language needs too much memory |
-| `lean/` | proofs of Lean about dimensions of any size, and about the limit of a power |
+| `lean/` | proofs of Lean about dimensions of any size, about the limit of a power, and about the digits of a literal |
 | `src/` | rules of units, written from `docs/language.md` alone, that are compared with the real checker, and tests of the interpreter |
 | `crates/units/tests/{pairs,sizes}.rs` | tests of the types of Rust and of the sizes of units, which run with all others |
 
@@ -25,11 +25,14 @@ The parts lie where they are needed:
 | A quantity becomes a type such as `Length` only when it is one | `Quantity::typed` | `Length`, `Angle` and `Pressure` |
 | Smaller, larger, signs, sums and differences are those of the stored numbers | `units/src/kinds.rs` | `Length`. One macro writes all ten types |
 | A step of a model gives a finite number or ends the run, and no other way makes a number | `Real::new`, `finite`, `abs`, `Neg` in `lang/src/machine/real.rs` | any number. That there is no other way is said by the types: the field is private |
+| No number of a model is a zero with a sign, and every other number stays as it is | the same, and `Real::from` | any number |
+| `a % b` is at least 0 and below the size of `b` | `lifted`, which `Real::remainder` applies to the `%` of Rust | any rest that is smaller than the size. That `%` gives such a one is taken for granted, as the solver cannot follow it |
 | A whole number stays exact as a fraction | `Real::from` | whole numbers up to 2^53 |
+| A whole number times a power of two becomes the nearest `f64`, and the even one of two that are as near | `rounded` in `units/src/unit.rs`, the last step of inches and feet from an `f64` | any whole number of 64 to 128 bits, any power from 2^-1201 to 2^1100 |
 
 ### On a model, with Lean 4.37.1
 
-The model takes the formulas of `dimension.rs` over whole numbers of any size. `lean/Audit.lean` fails when a theorem rests on
+The model takes the formulas of `dimension.rs`, `text.rs` and `unit.rs` over whole numbers of any size. `lean/Audit.lean` fails when a theorem rests on
 anything but the three axioms of Lean, and `sorry` is an error.
 
 | Claim | Theorem |
@@ -41,6 +44,20 @@ anything but the three axioms of Lean, and `sorry` is an error.
 | With the limit of 12, the checker agrees with the plain powers where it takes an expression, and refuses just when a step leaves the limit | `checked_iff`, `taken_alike`, `cube_is` |
 | Brackets can decide whether an expression is taken: `a * b / b` with `a: Length^12` is refused, `a * (b / b)` is not | `brackets_can_decide` |
 | That takes five values or more, as up to four with named types are always taken | `four_fit`, `five_need_not_fit` |
+| **A literal has no step of error, for every unit but the radian**: it is the nearest number to exactly what it says, rounded once. The digits that the code writes are those of the exact product | `literal_is_nearest`, `text_is_exact`, `value_product`, `product_digits` |
+| The same size in two units is the same number, as `3in` and `76.2mm` | `same_size_same_number` |
+| From an `f64`, one bit for the rest of a quotient decides every half as the exact fraction does | `rest_decides` |
+
+What says that a literal has no step of error, and how far each part goes:
+
+| Part | Proof |
+| --- | --- |
+| The digits times the size of the unit are exact | Lean, on the model. The code itself is tested: 20,000 random decimals of each unit against whole numbers of our own |
+| The standard library reads digits as the nearest `f64` | taken for granted, and covered by the same test |
+| An exponent beyond 10^18 is cut to that | by hand: a text is never long enough to bring the number back into range. Tested with some |
+| Inches and feet from an `f64` | Lean for the quotient, Kani on the code for the rounding, and 50,000 random counts of each for the whole |
+| The other units from an `f64` | one product or quotient with an exact number, which the processor rounds once |
+| Radians | not exact, see the gaps |
 
 The proofs of Kani about `Dimension` say that each step of the code gives the exact powers or a refusal, for all inputs. That is
 what the model takes for granted, so together they hold for the code. They do not say that the checker of the language asks
@@ -53,14 +70,19 @@ what the model takes for granted, so together they hold for the code. They do no
 
 ## 3. Actual faults
 
-All four are open, and each has a test that is left out until it is mended:
+One of four is open. Its test is left out until it is mended:
 
 | Fault | Test |
 | --- | --- |
 | Two values without names change places when the type of the first parameter is wider: `tube(at, 3mm, 5mm)` with `inner: Option<Length>, outer: Length` makes the 3 mm the outer one. Only calls of functions, records and cases of the model's own are hit | `two_lengths_do_not_change_places_without_a_word` |
-| A literal is rounded two or three times, so `3in` is not `76.2mm`, and a range that ends at `3in` refuses `76.2mm` | `a_literal_is_the_nearest_number_to_what_it_says`, `the_end_of_a_range_is_in_it_in_every_unit` |
-| A zero with a sign prints as `0mm` and equals it, but `atan2` gives -180 where 0 gives 180 degrees | `a_zero_has_no_sign` |
-| `a % b` gives `b` for a tiny negative `a` | `a_rest_is_smaller_than_its_divisor` |
+
+These are mended, and their tests keep it so:
+
+| Fault | Cure | Test |
+| --- | --- | --- |
+| A literal was rounded two or three times, so `3in` was not `76.2mm`, and a range that ended at `3in` refused `76.2mm` | it is rounded once | `a_literal_is_the_nearest_number_to_what_it_says`, `the_end_of_a_range_is_in_it_in_every_unit` |
+| A zero with a sign printed as `0mm` and equaled it, but `atan2` gave -180 where 0 gives 180 degrees | no number of a model is a zero with a sign | `a_zero_has_no_sign` |
+| `a % b` gave `b` for a tiny negative `a` | it gives 0 | `a_rest_is_smaller_than_its_divisor` |
 
 ## 4. Gaps
 
@@ -70,14 +92,14 @@ All four are open, and each has a test that is left out until it is mended:
 - **`clamp`** takes its two ends in order without names, and with the larger one first it gives that one without a word
 - **Small numbers.** Below 5e-324 of the stored unit a size is 0 without a word, as in `1e-400mm`. Texts and `dbg` show six places,
   so 1e-7 mm shows as 0
-- **Printing.** A mass or a density may come back as its neighbor, as `Quantity` says. A density above 1.8e299 t/mm³ prints with a unit
-  that no literal has
+- **Printing.** That every value reads back as itself is tested with random numbers, not proven
 - **Types of Rust.** `Length::mm(f64::NAN)` is a `Length`. Only `Positive`, `Clearance` and the interpreter refuse it. The compiler
   tells no two lengths apart: 21 functions of the SDK take several of them in a row, such as `block(width, depth, height)`, and
   8 take plain numbers, such as `scaled(times)` and `mm(count)`
 - **Products of any two numbers** are too much for the solver. The code multiplies in one place, which is read and not proven
-- **How far a literal is off** is measured for 80,000 decimals of each unit. For all of them there is an argument by hand: each of two
-  roundings adds at most 2^-53 of the value, `in` and `ft` have a third one in their size, and `rad` a third in pi
+- **Radians** have no exact size. The count, two steps and pi itself are rounded, so a value is up to 4 steps of `f64` off by hand, and
+  2 at most among 80,000 decimals
+- **Makers of Rust** get an `f64`, and `Length::inches(0.1)` gets no exact tenth. So it can be the neighbor of `0.1in`
 - **Whole numbers.** That each place which makes one asks `whole` in `machine.rs` is read and tested, not proven
 
 ## 5. Ties and tests
@@ -88,7 +110,9 @@ All four are open, and each has a test that is left out until it is mended:
 | `no_call_takes_values_that_could_change_places_without_a_name` | every call of the SDK with values that fit each other's places. 67 ask for a name, and the rest are on a list with a reason |
 | `a_bare_zero_…`, `no_step_gives_…`, `whole_numbers_…`, `brackets_decide_…` | the real interpreter with values that somebody wrote down |
 | `the_compiler_takes_right_pairs_and_no_others` in `crates/units/tests/pairs.rs` | every sign between all 121 pairs of types of Rust, as the compiler sees it. It takes no wrong one, and lacks none whose result has a type |
-| `every_unit_has_its_size_…` in `crates/units/tests/sizes.rs` | all 33 units with their definitions, and 80,000 literals of each |
+| `every_unit_has_the_size_…`, `a_literal_is_the_nearest_…` in `crates/units/tests/sizes.rs` | all 33 units with their definitions, and 20,000 literals of each but the radian with the nearest number |
+| `a_count_is_scaled_…`, `the_ends_of_the_numbers_…` there | 50,000 inches and feet from any `f64` and back, ties, the largest and the smallest numbers, and exponents of any length |
+| `printing_gives_a_literal_that_reads_back` in `crates/units/tests/quantities.rs` | random numbers of the whole range of `f64` in all units, bit for bit |
 
 The rules are of our own, so a mistake that both they and the checker make stays hidden. `a_wrong_rule_does_not_agree_with_the_checker`
 shows that a difference is seen.
@@ -107,9 +131,9 @@ cargo run --release --manifest-path proofs/code/run/Cargo.toml -- kani
 cargo run --release --manifest-path proofs/code/run/Cargo.toml -- faults kani
 cargo run --release --manifest-path proofs/code/run/Cargo.toml -- faults lean
 cd proofs/language/units/lean && lake build
-cargo test -p bloodcad-units --test sizes -- --ignored --nocapture
+cargo run --release --manifest-path proofs/code/run/Cargo.toml -- faults tests
 ```
 
-The first one builds the crate of the language, which takes some minutes and about 7 GB. The last one prints the table of units with
-their exact sizes. `cargo run --manifest-path proofs/language/units/Cargo.toml -- pairs` prints how many pairs each place takes, and
-`ask FILE` what the language says to some lines.
+The first one builds the crate of the language, which takes some minutes and about 7 GB.
+`cargo run --manifest-path proofs/language/units/Cargo.toml -- pairs` prints how many pairs each place takes, and `ask FILE` what the
+language says to some lines.

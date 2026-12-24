@@ -164,27 +164,69 @@ fn two_lengths_do_not_change_places_without_a_word() {
     assert_eq!(said(of, "dbg(Tube(\"a\", 3mm, 5mm))"), ["unnamed_argument"]);
 }
 
+/// The ends of a range, its default, a size of the caller and a literal are read alike
 #[test]
-#[ignore = "an open fault: the end of a range is rounded twice, so the same size in another unit lies outside"]
 fn the_end_of_a_range_is_in_it_in_every_unit() {
-    let items = "/// A\ninput l: Length = 5mm in 1mm..=3in\n";
-    assert_eq!(said_with(items, "dbg(l)", &[("l", "76.2mm")]), ["76.2mm"]);
-    all_say(&[("1.005m == 1005mm", "true"), ("12in == 1ft", "true")]);
+    let given = |ty: &str, range: &str, value: &str| {
+        let items = format!("/// A\ninput l: {ty} = {range}\n");
+        said_with(&items, "dbg(l)", &[("l", value)])
+    };
+    for (ty, unit, one, same) in [
+        ("Length", "mm", "3in", "76.2mm"),
+        ("Length", "mm", "1.005m", "1005mm"),
+        ("Length", "mm", "12in", "1ft"),
+        ("Length", "mm", "3ft", "0.9144m"),
+        ("Mass", "kg", "2.1kg", "0.0021t"),
+        ("Angle", "deg", "0.1turn", "36deg"),
+        ("Time", "s", "1.1h", "66min"),
+        ("Density", "g/cm3", "0.7g/cm3", "700kg/m3"),
+    ] {
+        for (end, value) in [(one, same), (same, one)] {
+            let zero = format!("0{unit}");
+            let shown = said("", &format!("dbg({end})"));
+            // as the upper end, as the lower one, and as the default with both
+            for range in [
+                format!("{zero} in {zero}..={end}"),
+                format!("{end} * 2 in {end}..={end} * 3"),
+                format!("{value} in {end}..={end}"),
+            ] {
+                assert_eq!(given(ty, &range, value), shown, "{range} with {value}");
+            }
+            assert_eq!(said("", &format!("dbg({end} == {value})")), ["true"]);
+        }
+    }
+    let outside = given("Length", "1mm in 1mm..=3in", "76.20000000000002mm");
+    assert_eq!(outside, ["size_out_of_range"]);
 }
 
 #[test]
-#[ignore = "an open fault: a zero with a sign prints as 0mm and still turns an angle by a full turn"]
 fn a_zero_has_no_sign() {
     all_say(&[
         ("atan2(-0.0mm, -1mm)", "180deg"),
         ("atan2(0mm * -1, -1mm)", "180deg"),
+        // the sine of a full turn is not quite 0, and the sine of nothing is
+        ("atan2(-sin(0deg) * 1mm, -1mm)", "180deg"),
+        ("atan2(max(-5mm, -0.0mm), -1mm)", "180deg"),
+        ("atan2(Some(-0.0mm).or(1mm), -1mm)", "180deg"),
     ]);
+    let items = "/// A\ninput l: Length = -0.0mm in -0.0mm..=5mm\n";
+    let turn = "dbg((l, atan2(l, -1mm)))";
+    assert_eq!(said(items, turn), ["(0mm, 180deg)"]);
+    for given in ["-0mm", "-0", "-1e-400in"] {
+        let found = said_with(items, turn, &[("l", given)]);
+        assert_eq!(found, ["(0mm, 180deg)"], "{given}");
+    }
 }
 
 #[test]
-#[ignore = "an open fault: the rest of a tiny negative number is rounded up to the divisor"]
 fn a_rest_is_smaller_than_its_divisor() {
-    all_say(&[("(-1e-20mm) % 3mm < 3mm", "true")]);
+    all_say(&[
+        ("(-1e-20mm) % 3mm < 3mm", "true"),
+        ("(-1e-20) % 1 == 0", "true"),
+        ("(-1e-20deg) % 360deg", "0deg"),
+        ("(-4mm) % 3mm", "2mm"),
+        ("(-4) % 3", "2"),
+    ]);
 }
 
 /// A new type has to come into the rules
