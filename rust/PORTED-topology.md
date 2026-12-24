@@ -172,7 +172,7 @@ number of the report agree bit for bit.
 | Blood | Rust (`kernel/src`) | State |
 | --- | --- | --- |
 | `Mesh.faults`, `Mesh.repair`, its options and report in `repair` | `repair.rs`, `repair/report.rs` | same |
-| the bench in `repair`: weld, split, face alike | `repair/bench.rs`, `repair/edges.rs` | same |
+| the bench in `repair`: weld, split, face alike | `repair/bench.rs`, `mesh/alike.rs`, `mesh/edges.rs` | same. All that turns triangles alike or lists edges of a mesh uses the last two |
 | specks, faces outward and joined bodies in `repair` | `repair/bodies.rs` | same |
 | `repair_holes` | `repair/holes.rs` | same |
 | `repair_doubt` | `repair/doubt.rs` | same |
