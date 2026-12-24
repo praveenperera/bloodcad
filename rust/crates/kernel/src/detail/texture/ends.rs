@@ -96,8 +96,8 @@ fn gap_above(p: V3, t: [V3; 3], way: V3, level: f64) -> f64 {
     })
 }
 
-/// The surface under a texture
-struct Rim {
+/// The surface under a texture or a grip
+pub(in super::super) struct Rim {
     points: Vec<V3>,
     /// For each face of the part, whether it has an edge in common with the surface
     beside: Table<FaceNumber, bool>,
@@ -136,7 +136,7 @@ impl OpenEdge {
 }
 
 impl Rim {
-    fn new(part: &Solid, is_surface: impl Fn([V3; 3]) -> bool) -> Self {
+    pub(in super::super) fn new(part: &Solid, is_surface: impl Fn([V3; 3]) -> bool) -> Self {
         let mut near: Table<PointId, bool> = Table::filled(part.points().len(), false);
         for t in part.triangles().filter(|&t| is_surface(part.triangle(t))) {
             for h in t.sides() {
@@ -184,7 +184,7 @@ impl Rim {
     /// surface lies in front of it
     ///
     /// Nothing does at the end of a part, also where it was cut at an angle
-    fn is_hollow(&self, [a, b, c]: [V3; 3]) -> bool {
+    pub(in super::super) fn is_hollow(&self, [a, b, c]: [V3; 3]) -> bool {
         let (height, normal) = height_and_normal(a, b, c);
         if height <= SPECK {
             return false;

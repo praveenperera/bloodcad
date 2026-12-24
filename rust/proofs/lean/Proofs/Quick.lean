@@ -35,6 +35,37 @@ theorem clear_of_size {x : Rat} (f : Fl x) (s : x = 0 ∨ two (-305) ≤ x.abs) 
 
 theorem Clear.good {x : Rat} (c : Clear x) : Good x := ⟨c.1, c.2.1.mono (by decide), c.2.2⟩
 
+theorem Clear.zero : Clear 0 := ⟨⟨0, 0, by decide, by decide, by decide, by decide +kernel⟩, Mul.zero _, by decide +kernel⟩
+
+/-- Any float in reach, also one too small for products -/
+def Raw (x : Rat) : Prop := Fl x ∧ x.abs ≤ two 20
+
+/-- `settle` -/
+def settle (x : Rat) : Rat := if x.abs < two (-305) then 0 else x
+
+theorem settle_clear {x : Rat} (h : Raw x) : Clear (settle x) := by
+  unfold settle
+  split
+  · exact Clear.zero
+  · exact clear_of_size h.1 (Or.inr (by grind)) h.2
+
+/-- What settling changes, which no box of a search tree notices -/
+theorem settle_near (x : Rat) : (settle x - x).abs ≤ two (-305) := by
+  unfold settle
+  have := two_pos (-305)
+  split
+  · rw [show (0 : Rat) - x = -x by grind, Rat.abs_neg]; grind
+  · rw [Rat.sub_self, Rat.abs_zero]; grind
+
+/-- A number that was settled stays as it is, so it does not matter how often it happens -/
+theorem settle_again (x : Rat) : settle (settle x) = settle x := by
+  have := two_pos (-305)
+  simp only [settle]; split
+  · rw [Rat.abs_zero]; split <;> rfl
+  · rfl
+
+def settled (p : V3 Rat) : V3 Rat := ⟨settle p.x, settle p.y, settle p.z⟩
+
 /-- `a - b` for points -/
 def way (R : Rat → Option Rat) (a b : V3 Rat) : Option (V3 Rat) := do
   let x ← R (a.x - b.x)
@@ -85,6 +116,24 @@ def isBefore (a b : Nudged) : Bool :=
 /-- **`is_before` is right** -/
 theorem is_before (a b : Nudged) : isBefore a b = decide ((before a b).answer = 1) := by
   simp only [isBefore, Question.answer, before, List.cons_append, List.nil_append, first, signOf]; grind
+
+/-- `is_before` is **one strict order**: nothing comes before itself, and it goes on from one to the next -/
+theorem one_order (a b c : Nudged) : isBefore a a = false ∧ (isBefore a b → isBefore b c → isBefore a c) := by
+  simp only [isBefore]; grind
+
+/-- And two that come in no order are alike in all that counts, so to be without an order goes on from one to the next as well -/
+theorem no_order {a b : Nudged} (h : isBefore a b = false) (k : isBefore b a = false) :
+    a.at_.x = b.at_.x ∧ a.push.x = b.push.x ∧ a.aside.x = b.aside.x := by
+  simp only [isBefore] at *; grind
+
+/-- `clear_side` in `kernel/boolean/cross.rs`. `c` is the `1e-14` -/
+def clearSide (R : Rat → Option Rat) (c : Rat) (a b p : V3 Rat) : Option Int := do
+  let l ← R ((← R (b.x - a.x)) * (← R (p.y - a.y)))
+  let r ← R ((← R (b.y - a.y)) * (← R (p.x - a.x)))
+  let doubt ← R (c * (← R (l.abs + r.abs)))
+  let off ← R (l - r)
+  let back ← R (r - l)
+  return if off > doubt then 1 else if back > doubt then -1 else 0
 
 /-- A number that is farther from zero than it is from the true one has the sign of that -/
 theorem sign_near {x y e : Rat} (h : (x - y).abs ≤ e) (far : e < x.abs) : signOf x = signOf y ∧ signOf y ≠ 0 := by
@@ -294,6 +343,51 @@ theorem side_of_line {c : Rat} (fc : Fl c) (c0 : 34 / 10 ^ 17 ≤ c) (c1 : c ≤
     rw [← v] at s n
     rw [Question.answer, line, List.cons_append, first_sure n, s]
   · exact exact_line h ha.fine hb.fine hp.fine
+
+/-- **When `clear_side` names a side, it is the true one.** So it never contradicts `side_of_line` -/
+theorem clear_side {c : Rat} (fc : Fl c) (c0 : 34 / 10 ^ 17 ≤ c) (c1 : c ≤ 1) {a b p : V3 Rat} (ha : Clear a.x ∧ Clear a.y ∧ Clear a.z)
+    (hb : Clear b.x ∧ Clear b.y ∧ Clear b.z) (hp : Clear p.x ∧ Clear p.y ∧ Clear p.z) :
+    ∃ side, clearSide R c a b p = some side ∧ (side ≠ 0 → side = signOf (cross2 (b.minus a) (p.minus a))) := by
+  obtain ⟨x, r1, x'⟩ := diff h hb.1 ha.1
+  obtain ⟨y, r2, y'⟩ := diff h hp.2.1 ha.2.1
+  obtain ⟨z, r3, z'⟩ := diff h hb.2.1 ha.2.1
+  obtain ⟨w, r4, w'⟩ := diff h hp.1 ha.1
+  obtain ⟨l, r5, l'⟩ := (x'.times y').round h
+  obtain ⟨r, r6, r'⟩ := (z'.times w').round h
+  obtain ⟨size, r7, size'⟩ := (l'.abs.add r'.abs).round h
+  have far := l'.sub r'
+  rw [← abs_mul, ← abs_mul] at size' far
+  have m0 := size'.m0
+  obtain ⟨s0, s1⟩ := size'.fits (by decide) (by decide)
+  obtain ⟨slack, r8, low⟩ := slack_of h fc (Rat.le_trans (show two (-52) ≤ 34 / 10 ^ 17 by decide +kernel) c0) c1
+    (size'.mul.mono (by decide)) s0 s1
+  have room := Rat.le_trans (far.in_reach (by decide) (by decide)) (two_le (show (1000 : Int) ≤ 1023 by decide))
+  obtain ⟨off, r9, _, near⟩ := h.rel (by decide) (by decide) far.mul room
+  have turned : r - l = -(l - r) := by grind
+  have parts := far.mul.neg
+  rw [← turned] at parts
+  obtain ⟨back, r10, _, near'⟩ := h.rel (by decide) (by decide) parts
+    (by rw [turned, Rat.abs_neg]; exact room)
+  have near' : (-back - (l - r)).abs ≤ 1 / 2 ^ 53 * (l - r).abs := by
+    rw [turned, Rat.abs_neg] at near'
+    rwa [show -back - (l - r) = -(back - -(l - r)) by grind, Rat.abs_neg]
+  have one := near_line c0 m0 far.off size'.off low near
+  have other := near_line c0 m0 far.off size'.off low near'
+  rw [Rat.abs_neg] at other
+  have pos : 0 ≤ slack := by
+    refine Rat.le_trans (Rat.mul_nonneg (by decide +kernel) (Rat.mul_nonneg ?_ s0)) low
+    exact Rat.le_trans (by decide +kernel) c0
+  refine ⟨_, by simp only [clearSide, r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, Option.bind_eq_bind, Option.bind_some, Option.pure_def]; rfl, ?_⟩
+  simp only [cross2, V3.minus]
+  split
+  · rename_i k
+    intro _
+    rcases abs_cases off with ⟨i, j⟩ | ⟨i, j⟩ <;> rw [j] at one <;> simp only [signOf] at * <;> grind
+  · split
+    · rename_i k
+      intro _
+      rcases abs_cases back with ⟨i, j⟩ | ⟨i, j⟩ <;> rw [j] at other <;> simp only [signOf] at * <;> grind
+    · grind
 
 end
 

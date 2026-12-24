@@ -26,7 +26,7 @@ pub(crate) fn fixed(x: f64, decimals: usize) -> String {
 
 /// Decimals that tell the multiples of a round length apart
 pub(crate) fn decimals_of(step: f64) -> usize {
-    (-log10(step) - 1e-9).ceil().clamp(0.0, 9.0) as usize
+    (-log10(step) - 1e-9).ceil().clamp(0.0, 15.0) as usize
 }
 
 /// The smallest length of 1, 2 or 5 times a power of ten that is at least `x`
@@ -64,5 +64,6 @@ mod tests {
         assert_eq!(trimmed(-0.0, 3), "0");
         assert_eq!(trimmed(100.0, decimals_of(50.0)), "100");
         assert_eq!(decimals_of(0.5), 1);
+        assert_eq!(trimmed(2e-10, decimals_of(2e-10)), "0.0000000002");
     }
 }

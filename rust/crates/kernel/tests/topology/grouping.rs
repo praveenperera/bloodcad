@@ -3,9 +3,9 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
 use bloodcad_kernel::{
-    Budget, Direction, Edge, EdgeFinder, EdgeKind, Face, FaceNumber, FaceSpot, Found, InspectError,
-    InspectErrorKind, Limit, Loop, Mesh, ORIGIN, Path, RoundOptions, ShapeErrorKind, Solid,
-    Surface, Tolerance, Topology, V2, cone, cylinder, sphere, trig, v2, v3,
+    Budget, Direction, Drawing, Edge, EdgeFinder, EdgeKind, Face, FaceNumber, FaceSpot, Found,
+    InspectError, InspectErrorKind, Limit, Loop, Mesh, ORIGIN, Path, RoundOptions, ShapeErrorKind,
+    Solid, Surface, Tolerance, Topology, V2, cone, cylinder, sphere, trig, v2, v3,
 };
 
 use super::support::{
@@ -320,7 +320,16 @@ fn walks_go_around_faces_and_a_flat_face_becomes_a_profile() {
     let (profile, plane) = t.profile_of(lid).unwrap();
     assert_near(profile.area(), 576.0, 1e-9);
     assert_near(plane.origin().z, 5.0, 1e-12);
-    assert_near(profile.without_holes().area(), 600.0, 1e-9);
+    let full = profile.without_holes();
+    assert_near(full.area(), 600.0, 1e-9);
+    // a lid on the plate that covers the hole
+    let cover = Drawing::from(full)
+        .on(plane)
+        .extrude(2.0, Tolerance::STANDARD);
+    let cover = cover.unwrap();
+    assert_near(cover.volume(), 1200.0, 1e-9);
+    assert_near(cover.bounds().low.z, 5.0, 1e-12);
+    assert_near(cover.bounds().high.x, 30.0, 1e-12);
     let pin = cylinder(2.0, 3.0, RoundOptions::default()).unwrap();
     let t = pin.topology().unwrap();
     let wall = face_where(&t, |f| is_round(f, 2.0, 0.0));

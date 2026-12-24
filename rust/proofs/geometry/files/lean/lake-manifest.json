@@ -1,0 +1,14 @@
+{"version": "1.3.0",
+ "packagesDir": ".lake/packages",
+ "packages":
+ [{"type": "path",
+   "scope": "",
+   "name": "proofs",
+   "manifestFile": "lake-manifest.json",
+   "inherited": false,
+   "dir": "../../../lean",
+   "copy": false,
+   "configFile": "lakefile.toml"}],
+ "name": "files",
+ "lakeDir": ".lake",
+ "fixedToolchain": false}

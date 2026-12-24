@@ -256,3 +256,38 @@ fn a_line_on_a_face_goes_around_the_part_and_keeps_off_the_tip_of_a_cone() {
     let tip = fault(into.on_skin(&side), FaultCode::DetailTooDeep);
     assert!(matches!(tip.place, Some(FaultPlace::Space(p)) if (p.z - mm(20.0)).abs() < mm(0.01)));
 }
+
+#[test]
+fn a_drawing_lands_below_its_plane_and_a_plane_in_the_material_is_refused() {
+    // a floor up to 4 mm and a roof from 16 to 20 mm on a post at the left
+    let slab = |x: f64, width: f64, low: f64, high: f64| {
+        let middle = at(x, 0.0, f64::midpoint(low, high));
+        Solid::block(mm(width), mm(20.0), mm(high - low), middle).unwrap()
+    };
+    let part = slab(0.0, 20.0, 0.0, 4.0)
+        .join(&slab(-9.0, 2.0, 1.0, 19.0))
+        .unwrap()
+        .join(&slab(0.0, 20.0, 16.0, 20.0))
+        .unwrap();
+    let plane = |z: f64| Plane::facing(at(0.0, 0.0, z), Direction::Z).unwrap();
+    let dot = bar(4.0, 4.0);
+    // from above the bar goes onto the roof, and from in between onto the floor
+    for (from, high) in [(30.0, 21.0), (10.0, 20.0)] {
+        let made = part.raised_along(&dot, plane(from), mm(1.0)).unwrap();
+        assert!((made.solid.bounds().high().z - mm(high)).abs() < mm(1e-6));
+        let more = made.solid.volume() - part.volume();
+        assert!((more / (mm(4.0) * mm(4.0) * mm(1.0)) - 1.0).abs() < 1e-6);
+        let inlay = bloodcad::Inlay::new(mm(1.0));
+        let laid = part.inlaid_along(&dot, plane(from), inlay).unwrap();
+        let top = if from > 20.0 { 20.0 } else { 4.0 };
+        assert!((laid.inlay.bounds().high().z - mm(top)).abs() < mm(1e-6));
+        assert_eq!(laid.inlay.surface_count(), 1);
+    }
+    for from in [2.0, 18.0] {
+        let inside = part.engraved_along(&dot, plane(from), mm(1.0));
+        let inside = fault(inside, FaultCode::Blocked);
+        assert!(inside.to_string().contains("in front of"), "{inside}");
+    }
+    let under = part.raised_along(&dot, plane(-1.0), mm(1.0));
+    fault(under, FaultCode::OffFace);
+}

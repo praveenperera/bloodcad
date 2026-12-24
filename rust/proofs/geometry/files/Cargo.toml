@@ -1,0 +1,24 @@
+# a workspace of its own, so that no other build of the project ever needs it
+[workspace]
+
+[package]
+name = "bloodcad-proofs-files"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+description = "Whether something that BloodCAD has verified is still true in the file that gets printed"
+
+[dependencies]
+bloodcad = { path = "../../../crates/bloodcad" }
+bloodcad-check = { path = "../../../crates/check" }
+bloodcad-kernel = { path = "../../../crates/kernel" }
+tempfile = "3"
+
+[lints.rust]
+missing_docs = "warn"
+unsafe_code = "deny"
+
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"

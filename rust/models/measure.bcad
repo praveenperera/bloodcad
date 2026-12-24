@@ -1,0 +1,57 @@
+//! Tells what is worth knowing about a part from an STL file: its size, its volume, and every face with its place
+
+/// The part, in millimeters
+input file: File = "ladder/given/machine.stl"
+/// Whether to list every face, with its place, direction, radius or angle
+input list_faces: Bool = false
+
+/// Where round surfaces meet, their facets can leave ledges smaller than this. No printer makes them
+let ledge = 0.01mm2
+
+fn build() -> Result<Design> {
+    let solid = file.read_stl(unit: .Millimeter)?.solid()?
+    let bounds = solid.bounds()
+    dbg(bounds.size())
+    dbg(bounds.low())
+    dbg(bounds.high())
+    dbg(solid.volume())
+
+    let listed = if list_faces { solid.faces()? } else { [] }
+    for face in listed if face.area() >= ledge { dbg(told(face)) }
+    let ledges = (for face in listed if face.area() < ledge { face }).len()
+    if ledges > 0 { dbg("{ledges} more faces below {ledge}, between the facets of round ones") }
+    design(parts: [part("part", solid)?])
+}
+
+/// What a face is and where, in the words that a finder of faces would ask for
+fn told(face: Face) -> Text {
+    let shape = match face.surface() {
+        .Flat(plane) => "flat, faces {direction_in_words(plane.normal())}, middle {face.center()}"
+        .Cylinder(axis, radius, hollow) => {
+            let side = if hollow { "hole or inner round" } else { "outer round" }
+            "{side}, radius {radius}, {line_in_words(axis)}"
+        }
+        .Cone(axis, half_angle, hollow) => {
+            let side = if hollow { "hollow cone" } else { "cone" }
+            "{side}, {half_angle} between axis and side, tip {axis.through()}, opens along {direction_in_words(axis.direction())}"
+        }
+        .Sphere(center, radius, hollow) => {
+            let side = if hollow { "hollow ball" } else { "ball" }
+            "{side}, radius {radius}, around {center}"
+        }
+        .Torus(axis, ring, tube, hollow) => {
+            let side = if hollow { "hollow ring" } else { "ring" }
+            "{side}, radius {ring}, tube {tube}, {line_in_words(axis)}"
+        }
+        .Turned(axis) => "curve turned around {line_in_words(axis)}, middle {face.center()}"
+        .Free => "curved, middle {face.center()}"
+    }
+    "{shape}, {face.area()}"
+}
+
+fn line_in_words(axis: Axis) -> Text { "axis through {axis.through()} along {direction_in_words(axis.direction())}" }
+
+fn direction_in_words(way: Direction) -> Text {
+    let tip = way.step(1mm)
+    "({tip.x / 1mm}, {tip.y / 1mm}, {tip.z / 1mm})"
+}

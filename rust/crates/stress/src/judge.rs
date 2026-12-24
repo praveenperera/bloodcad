@@ -421,7 +421,7 @@ fn is_film(a: [V3; 3], up: V3, b: [V3; 3]) -> bool {
     twice.len() > WIDE * longest
 }
 
-fn gap_to_triangle(p: V3, t: [V3; 3]) -> f64 {
+pub(crate) fn gap_to_triangle(p: V3, t: [V3; 3]) -> f64 {
     let up = area_vector(t).unit();
     let mut is_inside = true;
     let mut nearest = f64::INFINITY;
