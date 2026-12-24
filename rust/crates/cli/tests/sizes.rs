@@ -654,6 +654,64 @@ fn a_warning_is_told_once_with_the_size_where_it_is_worst() {
     );
 }
 
+#[test]
+fn a_character_that_nobody_sees_is_refused_with_its_place() {
+    let folder = Folder::new("hidden", &[("tag.bcad", TAG)]);
+    for (words, shown, hint) in [
+        (
+            "ab\u{200b}",
+            "ab\\u{200b}",
+            "character 3, U+200B, cannot be shown",
+        ),
+        ("a\nb", "a\\u{a}b", "character 2, U+000A, cannot be shown"),
+        (
+            "\u{1b}[31m",
+            "\\u{1b}[31m",
+            "character 1, U+001B, cannot be shown",
+        ),
+        // its length is right for whoever counts what they see
+        (
+            "abcdefghijklmnopqrst\u{fe0f}",
+            "abcdefghijklmnopqrst\\u{fe0f}",
+            "character 21, U+FE0F, cannot be shown",
+        ),
+        ("\u{2003}\u{a0}", "\u{2003}\u{a0}", "it has only blanks"),
+    ] {
+        let (exit, text) = folder.told(&["check", "tag.bcad", &format!("words={words}")]);
+        assert_eq!(exit, 1, "{text}");
+        assert_has(
+            &text,
+            &[
+                &format!("error[unreadable_size]: words={shown} is no Text\n"),
+                &format!("--> argument words={shown}\n"),
+                hint,
+            ],
+        );
+        let values = json!({"sizes": {"words": words}}).to_string();
+        fs::write(folder.0.join("sizes.json"), values).expect("a file");
+        let check = ["check", "tag.bcad", "--file", "sizes.json", "--json"];
+        let (exit, text) = folder.told(&check);
+        let problem = &parsed(&text)["problems"][0];
+        assert_eq!((exit, &problem["code"]), (1, &json!("unreadable_size")));
+    }
+    // blanks and letters of any language are fine
+    let (exit, text) = folder.told(&["check", "tag.bcad", "words=Øé 名前"]);
+    assert_eq!(exit, 0, "{text}");
+
+    // a model cannot begin with one either
+    let bad = TAG.replace("O'Reilly & Co", "O'Reilly\\nCo");
+    fs::write(folder.0.join("tag.bcad"), bad).expect("a file");
+    let (exit, text) = folder.told(&["list", "tag.bcad"]);
+    assert_eq!(exit, 1);
+    assert_has(
+        &text,
+        &[
+            "error[bad_input]: the default of `words` is no Text",
+            "character 9, U+000A",
+        ],
+    );
+}
+
 const VARIANTS: &str = r#"{"sizes": {"post": false, "width": "70mm"}, "variants": {"small": {"width": "40mm"}, "plain": {}}}"#;
 
 /// The files in a folder, with what they hold

@@ -16,6 +16,7 @@ use crate::place::{Places, Variable, framed};
 use crate::source::Span;
 use crate::syntax::{Expr, ExprKind, Input};
 use crate::types::Type;
+use crate::visible::{Unseen, unseen, with_codes};
 
 /// More characters than any text on a part has
 const MOST_LETTERS: usize = 10_000;
@@ -90,10 +91,10 @@ impl ProgramInput {
             InputKind::Truth => vec!["false".into(), "true".into()],
             // as many characters as it takes, from the ones that it has
             InputKind::Text(low, high) => {
-                let own = if self.default.is_empty() {
-                    "M"
-                } else {
-                    &self.default
+                // one that begins with blanks would have a low end that only has blanks
+                let own = match self.default.trim() {
+                    "" => "M",
+                    own => own,
                 };
                 [low, high]
                     .map(|count| own.chars().cycle().take(*count).collect())
@@ -117,11 +118,13 @@ impl ProgramInput {
     pub(crate) fn parse(&self, text: &str) -> Result<(AnyCode, String), Box<Diagnostic>> {
         let name = &self.name;
         let bad = |expected: String, hint: String| {
+            let text = with_codes(text);
             let message = format!("{name}={text} is no {}", self.ty);
             let problem = Diagnostic::new(ErrorCode::UnreadableSize, self.span, message);
             Box::new(problem.mismatch(expected, text).hint(hint))
         };
         let outside = |low: String, high: String| {
+            let text = with_codes(text);
             let message = format!("{name}={text} is outside of its range");
             let problem = Diagnostic::new(ErrorCode::SizeOutOfRange, self.span, message);
             let hint =
@@ -194,6 +197,20 @@ impl ProgramInput {
                 )),
             },
             InputKind::Text(low, high) => {
+                // a caller cannot see why a text with a hidden character is too long, so this comes first
+                let hint = match unseen(text) {
+                    Some(Unseen::Hidden { place, character }) => {
+                        let code = u32::from(character);
+                        Some(format!(
+                            "character {place}, U+{code:04X}, cannot be shown. Leave it out"
+                        ))
+                    }
+                    Some(Unseen::Blank) if *low > 0 => Some("it has only blanks".into()),
+                    Some(Unseen::Blank) | None => None,
+                };
+                if let Some(hint) = hint {
+                    return Err(bad("one line of characters that show".into(), hint));
+                }
                 let count = text.chars().count();
                 if !(*low..=*high).contains(&count) {
                     let mut problem = outside(format!("{low}"), format!("{high} characters"));
@@ -253,9 +270,14 @@ impl Checker<'_> {
         }
         if let Err(mut problem) = input.parse(&input.default) {
             problem.span = syntax.default.span;
+            let is_outside = problem.code == ErrorCode::SizeOutOfRange;
             problem.code = ErrorCode::BadInput;
-            problem.message = format!("the default of `{}` is outside of its range", input.name);
-            problem.hint = Some("move the default into the range, or widen the range".into());
+            problem.message = format!("the default of `{}` is no {}", input.name, input.ty);
+            if is_outside {
+                problem.message =
+                    format!("the default of `{}` is outside of its range", input.name);
+                problem.hint = Some("move the default into the range, or widen the range".into());
+            }
             return Err(self.tell(*problem));
         }
         Ok(input)

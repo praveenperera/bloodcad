@@ -13,4 +13,5 @@ does the work of both, since a model needs no compiler and no project around it.
 | `--ends`, one size at a time | `check --ends`, `cli/src/ends.rs` | same. A refusal of the model itself is told apart by the code of its fault, which only words of the model have, and not by its text |
 | `--ends`, sizes together, `--builds N` | the same, `cli/src/ends/search.rs` | same rules: pairs of ends within 40 builds, the fewest ends to blame, and the count of all combinations. Only the limits of a run hold it, as in `check` |
 | warnings of all ends, each once with its worst size | the same, `cli/src/ends/warnings.rs` | same |
+| a text with a character that nobody sees | refused when an input is read, `lang/src/visible.rs` | same list, with the tags beyond U+E0000. Changed: blanks around a text stay, as it is taken as written. Messages show the code of such a character in its place, so that a terminal obeys none |
 | `variants` in VALUES.json, `--variant` | the same, `cli/src/values.rs`, `cli/src/model.rs` | same. Changed: all files are ready before the first is written, so one variant that is refused leaves the files of all others as they were |
