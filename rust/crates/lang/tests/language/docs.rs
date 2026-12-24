@@ -45,6 +45,8 @@ fn the_models_are_right() {
         ),
         ("channel", include_str!("../../../../models/channel.bcad")),
         ("bassinet", include_str!("../../../../models/bassinet.bcad")),
+        ("funnel", include_str!("../../../../models/funnel.bcad")),
+        ("screw", include_str!("../../../../models/screw.bcad")),
     ] {
         assert_right(name, text);
     }
