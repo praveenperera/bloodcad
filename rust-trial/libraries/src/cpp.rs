@@ -65,6 +65,10 @@ impl Library for Cpp {
         self.made(Manifold::batch_boolean(&all, OpType::Subtract))
     }
 
+    fn cut_later(&self, part: &Manifold, tools: &[Manifold]) -> Result<Manifold, Refusal> {
+        self.made(tools.iter().fold(part.clone(), |body, t| body.difference(t)))
+    }
+
     fn give(&self, b: &Manifold) -> Mesh {
         let mesh = b.to_meshgl64();
         Mesh { places: mesh.vert_properties(), corners: mesh.tri_verts(), faces: mesh.face_id() }

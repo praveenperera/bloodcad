@@ -1,6 +1,6 @@
 namespace from_blood
 
-const USAGE: str = "usage: from_blood PART TOOLS COUNT RESULT"
+const USAGE: str = "usage: from_blood PART TOOLS COUNT RESULT [clean]"
 
 /// What counts as nothing in mm, as in `cad`
 const SPECK: f64 = 2e-5
@@ -53,10 +53,42 @@ fn cut_all(part: cad.Solid, tools: [cad.Solid]) -> cad.Solid needs { Shim } fail
     cad.Solid.from_triangles(points, corners, .Some(cad.Faces { of, surfaces, names: [], sides: .None }))?
 }
 
+/// A number for a triangle that is the same whichever corner comes first
+@overflow(wrap) fn key_of(places: [cad.V3], a: u64, b: u64, c: u64) -> u64 {
+    let n: Vec<u64> = []
+    for v in [a, b, c] {
+        let p = places[v]
+        let k: u64 = 14695981039346656037
+        for x in [p.x + 0.0, p.y + 0.0, p.z + 0.0] { k = (k ^ x.to_bits()) * 1099511628211; k = k ^ k >> 29 }
+        n.push(k)
+    }
+    let first: u64 = if n[0] <= n[1] && n[0] <= n[2] { 0 } else if n[1] <= n[2] { 1 } else { 2 }
+    let k = n[first]
+    for i in 1u64..3 { k = (k ^ n[(first + i) % 3]) * 1099511628211; k = k ^ k >> 32 }
+    k
+}
+fn keys_of(s: cad.Solid) -> Vec<u64> {
+    Vec.from_fn<u64>(s.triangle_count()) { t => key_of(s.points, s.corners[3 * t], s.corners[3 * t + 1], s.corners[3 * t + 2]) }
+}
+
+/// Which triangles are not in the part as they are. The library keeps no record of that
+fn fresh_in(made: cad.Solid, part: cad.Solid) -> Vec<bool> {
+    let old = keys_of(part)
+    old.sort()
+    [{
+        let (low, high) = (0u64, old.len())
+        while low < high {
+            let middle = low + (high - low) / 2
+            if old[middle] < k { low = middle + 1 } else { high = middle }
+        }
+        low == old.len() || old[low] != k
+    } for k in keys_of(made)]
+}
+
 pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env }
 fails { std.sys.IoError, std.Malformed, std.Overflow, probe.BadFile, cad.ShapeError, Refused } {
     let args = std.os.args()
-    if args.len() != 4 {
+    if args.len() != 4 && args.len() != 5 {
         std.sys.Stdio.eprintln(USAGE)
         return 2
     }
@@ -69,7 +101,14 @@ fails { std.sys.IoError, std.Malformed, std.Overflow, probe.BadFile, cad.ShapeEr
     for _ in 0..std.num.parse_u64(args[2])? { tools.push(r.solid()?) }
     let start = std.perf.now_ns()
     let made = provide { Shim } { cut_all(part, tools)? }
-    std.sys.Stdio.write_out("{\"wall_ms\":${(std.perf.now_ns() - start) / 1000000},\"triangles\":${made.triangle_count()},\"volume\":${made.volume()}}\n")?
+    let (cut, fresh) = (std.perf.now_ns() - start, 0u64)
+    if args.len() == 5 {
+        // the cleaning and the proof that end our own Booleans
+        let marks = fresh_in(made, part)
+        for m in marks { if m { fresh += 1 } }
+        made = cad.proven_clean(made, marks)?.solid
+    }
+    std.sys.Stdio.write_out("{\"cut_ms\":${cut / 1000000},\"fresh\":$fresh,\"wall_ms\":${(std.perf.now_ns() - start) / 1000000},\"triangles\":${made.triangle_count()},\"volume\":${made.volume()}}\n")?
     let bytes = std.bytes.Bytes.new()
     probe.put_solid(mut bytes, made)?
     std.sys.Fs.write(args[3], std.bytes.Bytes.into_vec(move bytes))?

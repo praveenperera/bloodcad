@@ -4,6 +4,7 @@
 mod cpp;
 #[path = "../../trial/src/error.rs"]
 mod error;
+mod export;
 mod mesh;
 #[cfg(feature = "port")]
 mod port;
@@ -120,6 +121,43 @@ fn chains<L: Library>(l: &L, cases: &str, results: &str) -> Result<Tally, Error>
     Ok(tally)
 }
 
+/// The first solid of every chain without all of its tools at once
+fn batch<L: Library>(l: &L, cases: &str, results: &str) -> Result<Tally, Error> {
+    let bytes = fs::read(cases)?;
+    let mut r = Reader::new(&bytes);
+    let mut out = Writer::default();
+    let mut tally = Tally::default();
+    while !r.is_done() {
+        if r.whole()? == 0 {
+            continue;
+        }
+        let part = r.solid()?;
+        let count = r.whole()?;
+        let tools = (0..count).map(|_| r.solid()).collect::<Result<Vec<Solid>, Error>>()?;
+        for _ in 0..2 * r.whole()? {
+            r.whole()?;
+        }
+        let mut surfaces = part.faces().surfaces.clone();
+        let mut bodies = vec![];
+        for t in &tools {
+            bodies.push(l.take(&Mesh::of(t, surfaces.len())));
+            surfaces.extend(t.faces().surfaces.iter().map(|s| s.flipped()));
+        }
+        let made = bodies
+            .into_iter()
+            .collect::<Result<Vec<_>, _>>()
+            .and_then(|bodies| l.cut_all(&l.take(&Mesh::of(&part, 0))?, &bodies));
+        let (solid, why) = match made {
+            Ok(b) => (l.give(&b).solid(surfaces), None),
+            Err(why) => (Err(ShapeError::Open), Some(why)),
+        };
+        tally.count(&solid, why);
+        out.answer(&solid);
+    }
+    fs::write(results, out.bytes)?;
+    Ok(tally)
+}
+
 /// Processor time of all threads so far, in ms
 fn cpu_ms() -> u64 {
     let text = fs::read_to_string("/proc/self/stat").unwrap_or_default();
@@ -145,7 +183,7 @@ impl Lap {
     }
 }
 
-/// Cuts the tools out of the part, one after the other or all at once, and prints the time of every step from file to file
+/// Cuts the tools out of the part, in one of four ways, and prints the time of every step from file to file
 fn cuts<L: Library>(
     l: &L,
     way: &str,
@@ -177,6 +215,14 @@ fn cuts<L: Library>(
                 body = l.combine(&body, t, Operation::Cut).map_err(refused)?;
             }
         }
+        // as a program does that keeps its own solids: out of the library and in again for every cut
+        "convert" => {
+            for t in &bodies {
+                body = l.combine(&body, t, Operation::Cut).map_err(refused)?;
+                body = l.take(&Mesh::of(&l.give(&body).solid(surfaces.clone())?, 0)).map_err(refused)?;
+            }
+        }
+        "later" => body = l.cut_later(&body, &bodies).map_err(refused)?,
         "all" => body = l.cut_all(&body, &bodies).map_err(refused)?,
         _ => return Err(Error::Usage),
     }
@@ -201,6 +247,7 @@ fn run<L: Library>(l: &L, args: &[String]) -> Result<(), Error> {
     match args.first().map(String::as_str) {
         Some("pairs") if args.len() == 3 => println!("{:?}", pairs(l, &args[1], &args[2])?),
         Some("chains") if args.len() == 3 => println!("{:?}", chains(l, &args[1], &args[2])?),
+        Some("batch") if args.len() == 3 => println!("{:?}", batch(l, &args[1], &args[2])?),
         Some("cuts") if args.len() >= 5 => {
             let count = args[4].parse().map_err(|_| Error::Usage)?;
             cuts(l, &args[1], &args[2], &args[3], count, args.get(5))?;
@@ -248,6 +295,7 @@ fn main() -> Result<(), Error> {
         Some("port-robust") => {
             run(&port::Port { engine: manifold_rust::types::BooleanEngine::Robust, tolerance: 0.0 }, rest)
         }
+        Some("export") if rest.len() == 3 => export::chosen(&rest[0], &rest[1], &rest[2]),
         Some("stl") if rest.len() == 2 => write_stl(&rest[0], &rest[1]),
         _ => Err(Error::Usage),
     }

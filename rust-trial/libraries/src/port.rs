@@ -46,6 +46,11 @@ impl Library for Port {
         sound(|| Manifold::batch_boolean_with_engine(&all, OpType::Subtract, self.engine))
     }
 
+    /// This library puts nothing off
+    fn cut_later(&self, part: &Manifold, tools: &[Manifold]) -> Result<Manifold, Refusal> {
+        tools.iter().try_fold(part.clone(), |body, t| self.combine(&body, t, Operation::Cut))
+    }
+
     fn give(&self, b: &Manifold) -> Mesh {
         let mesh = b.get_mesh_gl64(-1);
         Mesh { places: mesh.vert_properties, corners: mesh.tri_verts, faces: mesh.face_id }

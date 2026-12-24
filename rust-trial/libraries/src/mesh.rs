@@ -51,5 +51,7 @@ pub trait Library: Sync {
     fn combine(&self, p: &Self::Body, q: &Self::Body, op: Operation) -> Result<Self::Body, Refusal>;
     /// The part without all of the tools
     fn cut_all(&self, part: &Self::Body, tools: &[Self::Body]) -> Result<Self::Body, Refusal>;
+    /// The part without one tool after the other, where the library may put all work off until the end
+    fn cut_later(&self, part: &Self::Body, tools: &[Self::Body]) -> Result<Self::Body, Refusal>;
     fn give(&self, b: &Self::Body) -> Mesh;
 }

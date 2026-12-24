@@ -1,6 +1,6 @@
 namespace probe
 
-const USAGE: str = "usage: probe pairs FAMILY|all FIRST COUNT CASES RESULTS | probe judge FAMILY|all FIRST COUNT RESULTS | probe judge-chains CASES RESULTS | probe chains FAMILY|all FIRST COUNT CASES RESULTS | probe part ball|lattice THOUSANDS CUTS PART TOOLS | probe proofs RESULTS VERDICTS | probe cuts one|all|joined PART TOOLS COUNT [RESULT]"
+const USAGE: str = "usage: probe pairs FAMILY|all FIRST COUNT CASES RESULTS | probe judge FAMILY|all FIRST COUNT RESULTS | probe judge-chains CASES RESULTS | probe judge-batch CASES RESULTS | probe batch CASES RESULTS | probe clean 1|3 RESULTS CLEANED | probe chains FAMILY|all FIRST COUNT CASES RESULTS | probe part ball|lattice THOUSANDS CUTS PART TOOLS | probe proofs RESULTS VERDICTS | probe cuts one|all|joined PART TOOLS COUNT [RESULT]"
 
 fn put_answer(mut b: std.bytes.Bytes, a: stress.Answer) fails { BadFile } {
     match a {
@@ -163,6 +163,11 @@ needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, Ba
             steps.push(Step { c, op, answer, name: "chain $chain step $i", seed: 8 * chain + i })
         }
     }
+    judge_steps(steps, "chains")?
+}
+
+/// Judges steps on their own. Returns how many are faulty
+fn judge_steps(steps: Vec<Step>, what: str) -> u64 needs { std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
     let verdicts = std.tasks.par_map_dynamic(steps, 4, { x =>
         let v = stress.Verdict { faults: [], refused: 0, samples: 0, touching: 0, too_thin: 0, named: 0, misnamed: 0, astray: 0.0 }
         v.inspect("step", x.answer, x.c)
@@ -184,8 +189,94 @@ needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, Ba
             std.sys.Stdio.write_out("  ${steps[i].name}$list\n")?
         }
     }
-    std.sys.Stdio.write_out("chains: ${steps.len()} steps, $faulty faulty, $refused refused, $thin too thin, $touching touching, $misnamed misnamed, $samples points\n")?
+    std.sys.Stdio.write_out("$what: ${steps.len()} steps, $faulty faulty, $refused refused, $thin too thin, $touching touching, $misnamed misnamed, $samples points\n")?
     faulty
+}
+
+/// Every solid of the answers after the cleaning and the proof that end our own Booleans, where all triangles count as new
+fn clean_all(path: str, out: str, chosen: u64) needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, BadFile, cad.ShapeError } {
+    let r = Reader { bytes: std.sys.Fs.read(path)?, at: 0 }
+    // a pair has three answers behind a mark whether it could be built, and the cuts with all tools have one and no mark
+    let rows: Vec<Option<Vec<stress.Answer>>> = []
+    while r.at < r.bytes.len() {
+        if chosen == 3 && r.whole()? == 0 { rows.push(.None); continue }
+        let row: Vec<stress.Answer> = []
+        for _ in 0..chosen { row.push(r.answer()?) }
+        rows.push(.Some(row))
+    }
+    let bytes = std.bytes.Bytes.new()
+    for b in std.tasks.par_map_dynamic(rows, 4, { row =>
+        let own = std.bytes.Bytes.new()
+        if row is .Some(all) {
+            if chosen == 3 { own.push_u64_le(1) }
+            for a in all {
+                let next = if a is .Solid(s) { stress.answer((try cad.proven_clean(s, Vec.filled(s.triangle_count(), true))).map({ move c => c.solid })) } else { a.clone() }
+                let _ = try put_answer(mut own, next)
+            }
+        } else { own.push_u64_le(0) }
+        own
+    }) { bytes.push_bytes(b) }
+    std.sys.Fs.write(out, std.bytes.Bytes.into_vec(move bytes))?
+}
+
+/// The first solid of a chain and the tools that all go out of it at once
+struct Batch { part: cad.Solid, tools: Vec<cad.Solid> }
+
+fn read_batches(cases: str) -> Vec<Batch> needs { std.sys.Fs } fails { std.sys.IoError, BadFile, cad.ShapeError } {
+    let r = Reader { bytes: std.sys.Fs.read(cases)?, at: 0 }
+    let all: Vec<Batch> = []
+    while r.at < r.bytes.len() {
+        if r.whole()? == 0 { continue }
+        let part = r.solid()?
+        let tools: Vec<cad.Solid> = []
+        for _ in 0..r.whole()? { tools.push(r.solid()?) }
+        for _ in 0..(2 * r.whole()?) { let _ = r.whole()? }
+        all.push(.{ part, tools })
+    }
+    all
+}
+
+/// Our own cuts with all tools at once
+fn dump_batches(cases: str, results: str) needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, BadFile, cad.ShapeError } {
+    let bytes = std.bytes.Bytes.new()
+    for b in std.tasks.par_map_dynamic(read_batches(cases)?, 4, { b =>
+        let own = std.bytes.Bytes.new()
+        let a = match (try cad.cut_all(b.part, b.tools)) {
+            .Ok(s) => stress.Answer.Solid(s)
+            .Err(e) => if e == .Shape(.Nothing) { stress.Answer.Nothing } else { stress.Answer.Refused }
+        }
+        let _ = try put_answer(mut own, a)
+        own
+    }) { bytes.push_bytes(b) }
+    std.sys.Fs.write(results, std.bytes.Bytes.into_vec(move bytes))?
+}
+
+/// The tools as one list of triangles with their faces numbered one after the other. They may pass through each other,
+/// which the judge does not mind
+fn heap(tools: [cad.Solid]) -> cad.Solid {
+    let (points, corners, pair): (Vec<cad.V3>, Vec<u64>, Vec<u64>) = ([], [], [])
+    let (of, surfaces): (Vec<cad.FaceNumber>, Vec<cad.Surface>) = ([], [])
+    for t in tools {
+        let (first, sides, faces) = (points.len(), corners.len(), surfaces.len())
+        for p in t.points { points.push(p) }
+        for c in t.corners { corners.push(first + c) }
+        for h in t.pair { pair.push(sides + h) }
+        for f in t.faces.of { of.push(cad.FaceNumber { index: faces + f.index }) }
+        for f in t.faces.surfaces { surfaces.push(f) }
+    }
+    cad.Solid.from_sides(points, corners, pair, .Some(cad.Faces { of, surfaces, names: [], sides: .None }))
+}
+
+/// Judges cuts with all tools at once. Returns how many are faulty
+fn judge_batches(cases: str, results: str) -> u64
+needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, BadFile, cad.ShapeError } {
+    let made = Reader { bytes: std.sys.Fs.read(results)?, at: 0 }
+    let steps: Vec<Step> = []
+    for b in read_batches(cases)? {
+        let n = steps.len()
+        steps.push(Step { c: stress.Case { p: b.part.clone(), q: heap(b.tools) }, op: .Cut, answer: made.answer()?, name: "part $n", seed: n })
+    }
+    judge_steps(steps, "all tools at once")?
 }
 
 /// Judges the results in a file against the cases that the seeds make. Returns how many are faulty
@@ -316,6 +407,9 @@ fails { std.sys.IoError, std.Malformed, std.Overflow, BadFile, cad.ShapeError, c
         if args.len() == 5 && args[0] == "judge" {
             return if judge_all(args[1], std.num.parse_u64(args[2])?, std.num.parse_u64(args[3])?, args[4])? == 0 { 0 } else { 1 }
         }
+        if args.len() == 3 && args[0] == "judge-batch" { return if judge_batches(args[1], args[2])? == 0 { 0 } else { 1 } }
+        if args.len() == 3 && args[0] == "batch" { dump_batches(args[1], args[2])?; return 0 }
+        if args.len() == 4 && args[0] == "clean" { clean_all(args[2], args[3], std.num.parse_u64(args[1])?)?; return 0 }
         if args.len() == 3 && args[0] == "judge-chains" { return if judge_chains(args[1], args[2])? == 0 { 0 } else { 1 } }
         if args.len() == 6 && args[0] == "part" {
             return if dump_part(args[1], std.num.parse_f64(args[2])?, std.num.parse_u64(args[3])?, args[4], args[5])? { 0 } else { 2 }

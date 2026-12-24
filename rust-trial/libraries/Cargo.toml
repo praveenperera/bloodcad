@@ -9,6 +9,7 @@ publish = false
 
 [dependencies]
 kernel = { path = "../kernel" }
+flate2 = "=1.1.11"
 manifold3d = { version = "=0.5.1", optional = true }
 manifold-rust = { version = "=0.19.10", optional = true }
 

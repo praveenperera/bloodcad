@@ -10,8 +10,8 @@ the language differs. Nothing in the rest of the repository needs it.
 | `shape` | builds one box and writes STL and 3MF | `box` |
 | `bend` | bends beams, rings and plates with known answers | `strength` with `bend/blood` |
 | `variants` | patches for other data layouts, more cores, a quicker way to cut one by one, a rule against turning an edge back and forth, and a search tree that is split where its curve enters the other half of a cell (the last four in both languages) | |
-| `libraries` | Manifold in C++ and its Rust port on the same cases, judged by `probe judge` and `probe judge-chains` | |
-| `from-blood` | Blood calls the C++ Manifold through its C interface, with no Rust between. Its `vendor` folder holds what `manifold3d-sys` built and is not kept | |
+| `libraries` | Manifold in C++ and its Rust port on the same cases, judged by `probe judge`, `probe judge-chains` and `probe judge-batch`. `probe clean` puts our own cleaning and proof behind them, and `export` writes them for a slicer | |
+| `from-blood` | Blood calls the C++ Manifold through its C interface, with no Rust between, and with `clean` lets our own cleaning and proof follow. Its `vendor` folder holds what `manifold3d-sys` built and is not kept | |
 | `curved` | drilled and rounded blocks with Truck, to STEP and back | |
 | `blocks` | the same blocks with BloodCAD | |
 | `verus` | a proof of how corners are numbered | |
