@@ -1,10 +1,11 @@
 //! `bloodcad-check`, which judges finished files
 
 use std::ffi::OsString;
-use std::io::{Read, stdin};
+use std::fmt::Write as _;
+use std::io::{ErrorKind, Read, Write as _, stderr, stdin, stdout};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::{fs::File, io};
+use std::{fmt, fs::File, io};
 
 use bloodcad_check::{
     Answer, BadFacts, Deviation, Fault, InsideOut, Limits, Mesh, Model, NamedMesh, Point,
@@ -162,6 +163,8 @@ enum Failure {
     Several { path: PathBuf, count: usize },
     #[error(transparent)]
     NotMeasured(#[from] NotMeasured),
+    #[error("the answer could not be written: {0}")]
+    Write(io::Error),
 }
 
 /// Why no fact was measured
@@ -182,31 +185,67 @@ enum NotMeasured {
 /// The exit status for a wrong command line, and when nothing was measured
 const NOTHING_DONE: u8 = 2;
 
+/// What the program has to say, and whether all is well
+struct Said {
+    text: String,
+    is_well: bool,
+}
+
+impl Said {
+    fn well(text: impl Into<String>) -> Self {
+        Self {
+            text: text.into(),
+            is_well: true,
+        }
+    }
+
+    /// Prints it. Whoever reads only the first lines and leaves, such as `head`, still gets the status of the answer
+    fn print(&self) -> io::Result<()> {
+        let mut out = stdout().lock();
+        match out
+            .write_all(self.text.as_bytes())
+            .and_then(|()| out.flush())
+        {
+            Err(why) if why.kind() != ErrorKind::BrokenPipe => Err(why),
+            _ => Ok(()),
+        }
+    }
+}
+
+/// Nobody can be told that a complaint has no reader
+fn complain(why: &str) {
+    let _ = writeln!(stderr(), "{why}");
+}
+
 fn main() -> ExitCode {
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
     let command = match Command::parse(&args) {
         Ok(command) => command,
         Err(Misused(usage)) => {
-            eprintln!("{usage}");
+            complain(usage);
             return ExitCode::from(NOTHING_DONE);
         }
     };
-    match run(&command) {
+    let done = run(&command).and_then(|said| {
+        said.print().map_err(Failure::Write)?;
+        Ok(said.is_well)
+    });
+    match done {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::FAILURE,
         Err(Failure::NotMeasured(why)) => {
-            eprintln!("{why}");
+            complain(&why.to_string());
             ExitCode::from(NOTHING_DONE)
         }
         Err(why) => {
-            eprintln!("check: {why}");
+            complain(&format!("check: {why}"));
             ExitCode::FAILURE
         }
     }
 }
 
 /// Whether a part has all that a list of facts says
-fn measure(part: &Path, list: &List) -> Result<bool, NotMeasured> {
+fn measure(part: &Path, list: &List) -> Result<Said, NotMeasured> {
     let text = match list {
         List::StandardInput => read_text(stdin().lock(), Path::new("-"))?,
         List::File(path) => read_text(
@@ -215,8 +254,10 @@ fn measure(part: &Path, list: &List) -> Result<bool, NotMeasured> {
         )?,
     };
     let judged = Model::load(part, &Limits::USUAL)?.measure(&text)?;
-    print!("{}", judged.told);
-    Ok(judged.holds())
+    Ok(Said {
+        is_well: judged.holds(),
+        text: judged.told,
+    })
 }
 
 fn read_text(from: impl io::Read, path: &Path) -> Result<String, NotMeasured> {
@@ -230,72 +271,68 @@ fn read_text(from: impl io::Read, path: &Path) -> Result<String, NotMeasured> {
     String::from_utf8(bytes).map_err(|_| NotMeasured::NotText(path.to_owned()))
 }
 
-/// Whether all is well
-fn run(command: &Command) -> Result<bool, Failure> {
-    match command {
-        Command::Help => {
-            println!("{USAGE}");
-            Ok(true)
-        }
-        Command::HelpOnFacts => {
-            println!("{FACTS_USAGE}");
-            Ok(true)
-        }
-        Command::Kinds => {
-            print!("{}", kinds());
-            Ok(true)
-        }
-        Command::Facts { part, list } => Ok(measure(part, list)?),
-        Command::File(path) => Ok(judge(&read_file(path, &Limits::USUAL)?)),
+fn run(command: &Command) -> Result<Said, Failure> {
+    let mut text = String::new();
+    let is_well = match command {
+        Command::Help => return Ok(Said::well(format!("{USAGE}\n"))),
+        Command::HelpOnFacts => return Ok(Said::well(format!("{FACTS_USAGE}\n"))),
+        Command::Kinds => return Ok(Said::well(kinds())),
+        Command::Facts { part, list } => return Ok(measure(part, list)?),
+        Command::File(path) => judge(&mut text, &read_file(path, &Limits::USUAL)?),
         Command::Compare { a, b, limits } => {
             let (a, b) = (single(a)?, single(b)?);
             let (there, back) = (
                 a.deviation(&b, limits.spacing)?,
                 b.deviation(&a, limits.spacing)?,
             );
-            println!(
+            let _ = writeln!(
+                text,
                 "{}\n{}",
                 told("first to second", &there),
                 told("second to first", &back)
             );
-            Ok(limits.holds(&there, &back))
+            limits.holds(&there, &back)
         }
         Command::Over { a, b, limits } => {
             let found = single(a)?.laid_over(&single(b)?, limits.spacing)?;
             let (first, second) = (100.0 * found.shares.0, 100.0 * found.shares.1);
-            println!("the first part is {}", found.lay);
-            println!(
+            let _ = writeln!(text, "the first part is {}", found.lay);
+            let _ = writeln!(
+                text,
                 "{} % of the first surface and {} % of the second are within {SAME:.2} mm of the other one",
                 fixed(first, 1),
                 fixed(second, 1)
             );
             if first.min(second) < 50.0 {
-                println!(
+                let _ = writeln!(
+                    text,
                     "little of them is the same. Either the part has changed all over, or it is turned by more than quarter \
                      turns, which are all that was tried"
                 );
             }
-            println!(
+            let _ = writeln!(
+                text,
                 "{}\n{}",
                 told("first to second", &found.there),
                 told("second to first", &found.back)
             );
-            Ok(limits.holds(&found.there, &found.back))
+            limits.holds(&found.there, &found.back)
         }
         Command::Parts(folder) => {
             let report = check_parts(folder, &Limits::USUAL)?;
             for note in &report.notes {
-                println!("{note}");
+                let _ = writeln!(text, "{note}");
             }
             for fault in &report.faults {
-                println!("fault: {fault}");
+                let _ = writeln!(text, "fault: {fault}");
             }
             if report.is_sound() {
-                println!("no faults found");
+                let _ = writeln!(text, "no faults found");
             }
-            Ok(report.is_sound())
+            report.is_sound()
         }
-    }
+    };
+    Ok(Said { text, is_well })
 }
 
 /// The only mesh of a file
@@ -329,28 +366,30 @@ fn told(name: &str, d: &Deviation) -> String {
 }
 
 /// Says what there is in a file, and whether each mesh is clean and none shares material with another one
-fn judge(all: &[NamedMesh]) -> bool {
+fn judge(out: &mut String, all: &[NamedMesh]) -> bool {
     let mut is_well = true;
     for m in all {
         let report = m.mesh.report();
         if all.len() > 1 {
-            print!("{}: ", m.name);
+            let _ = write!(out, "{}: ", m.name);
         }
-        describe(&m.mesh, &report);
+        // nothing goes wrong when text is added to text
+        let _ = describe(out, &m.mesh, &report);
         is_well &= report.is_clean();
     }
     for (i, j) in overlapping(all) {
-        println!("{} and {} share material", all[i].name, all[j].name);
+        let _ = writeln!(out, "{} and {} share material", all[i].name, all[j].name);
         is_well = false;
     }
     is_well
 }
 
-fn describe(mesh: &Mesh, r: &Report) {
+fn describe(out: &mut String, mesh: &Mesh, r: &Report) -> fmt::Result {
     let size = r.bounds.size();
     let crossing = counted(&r.crossing, |p| p.count);
     let (folded, skins) = (counted(&r.folded, |&n| n), counted(&r.skins, |p| p.count));
-    println!(
+    writeln!(
+        out,
         "{} triangles, {} parts, euler {}, {} x {} x {} mm, {} mm3, {} bad edges, {} flat, {crossing} crossing, \
          {folded} folded, {skins} without thickness",
         r.triangles,
@@ -362,38 +401,47 @@ fn describe(mesh: &Mesh, r: &Report) {
         fixed(r.sum, 2),
         counted(&r.edges, |&n| n),
         counted(&r.flat, |&n| n),
-    );
+    )?;
     // the list of pairs below ends after a few, which may all be crossings
     if let Some(p) = r.skins.found() {
-        println!(
+        writeln!(
+            out,
             "the widest wall without thickness is around {}",
             spot(p.at, 3)
-        );
+        )?;
     }
     if r.crossing.found().is_some() || r.folded.found().is_some() || r.skins.found().is_some() {
-        print!("{}", mesh.explain(4));
+        write!(out, "{}", mesh.explain(4))?;
     }
     // the reference shows these two only as a minus before the volume, or not at all
     match r.inside_out {
         Answer::Found(InsideOut::Whole) => {
-            println!("inside out: the triangles face inward, so the material is outside");
+            writeln!(
+                out,
+                "inside out: the triangles face inward, so the material is outside"
+            )?;
         }
-        Answer::Found(InsideOut::Pieces(n)) => println!(
+        Answer::Found(InsideOut::Pieces(n)) => writeln!(
+            out,
             "inside out: {n} of the closed surfaces face inward with no material around them"
-        ),
-        Answer::Passed if r.hollows > 0 => println!("note: sealed hollows inside: {}", r.hollows),
+        )?,
+        Answer::Passed if r.hollows > 0 => {
+            writeln!(out, "note: sealed hollows inside: {}", r.hollows)?
+        }
         Answer::Passed | Answer::NotChecked(_) => {}
     }
     if let Some(shared) = r.faults().iter().find(|f| matches!(f, Fault::Shared(_))) {
-        println!("overlapping: {shared}");
+        writeln!(out, "overlapping: {shared}")?;
     }
     match r.unchecked() {
-        Some(why @ Unchecked::Open) => println!(
+        Some(why @ Unchecked::Open) => writeln!(
+            out,
             "not all was checked: {why}, so it was not looked for crossings that run along edges"
-        ),
-        Some(why) => println!("not all was checked: {why}"),
+        )?,
+        Some(why) => writeln!(out, "not all was checked: {why}")?,
         None => {}
     }
+    Ok(())
 }
 
 /// How many there are. An open surface has none of the crossings that can be told without an inside
