@@ -92,6 +92,7 @@ enum Fact {
     /// Every way in `ways` is a movement of its own. Without names in `against`, all other parts count
     Free { ways: Vec<Vec<Move>>, least: f64, against: Vec<str>, when: Vec<Move> }
     Stopped { ways: Vec<Vec<Move>>, after: Option<Limit>, against: Vec<str>, when: Vec<Move> }
+    Carries(Burden)
 }
 
 /// A fact with the line that asks for it
@@ -639,13 +640,13 @@ struct BadFacts { all: Vec<BadFact> }
 /// How the lines below a heading are read
 ///
 /// `apart` counts the parts and the bodies that lines name, which are what moves and what `gap all` compares
-struct Reader { names: Vec<str>, apart: u64, heading: Option<BadFact>, used: bool, about: Vec<Subject>, length: f64, facts: Vec<Asked> }
+struct Reader { names: Vec<str>, apart: u64, heading: Option<BadFact>, used: bool, about: Vec<Subject>, length: f64, material: Option<strength.Material>, facts: Vec<Asked> }
 
 /// Reads all lines. `parts` are the parts that there are, and `bodies` the names of bodies in them
 fn read_facts(text: str, parts: [str], bodies: [str]) -> Vec<Asked> fails { BadFacts } {
     let names = parts.to_vec()
     for b in bodies { names.push(b.clone()) }
-    let r = Reader { names, apart: parts.len(), heading: .None, used: false, about: if parts.len() == 1 { [Subject { names: parts.to_vec() }] } else { [] }, length: LENGTH_WITHIN, facts: [] }
+    let r = Reader { names, apart: parts.len(), heading: .None, used: false, about: if parts.len() == 1 { [Subject { names: parts.to_vec() }] } else { [] }, length: LENGTH_WITHIN, material: .None, facts: [] }
     let bad: Vec<BadFact> = []
     let line: u64 = 0
     for t in text.split("\n") {
@@ -684,6 +685,8 @@ fn Reader.line(mut r: Reader, text: str, line: u64) fails { BadFact } {
             r.used = false
         }
         "within" => { r.length = w.above_zero("the tolerance in mm")?; w.done()? }
+        "material" => { r.material = .Some(w.material()?) }
+        "carries" | "opens" => { let fact = w.burden(name == "opens", r.material)?; r.add(w, fact)? }
         "body" => {
             let at = w.place()
             let own = w.take("a name for the body")?
@@ -713,7 +716,7 @@ fn Words.done(w: Words) fails { BadFact } { if !w.at_end() { fail w.bad("the lin
 fn Reader.add(mut r: Reader, w: Words, fact: Fact) fails { BadFact } {
     if r.about.is_empty() { fail BadFact { line: w.line, text: w.text.clone(), at: 0, why: "which part is this about? There is ${std.text.join(r.names, ", ")}. A line with `part` and the name comes before it", example: "part ${r.names[0]}" } }
     if fact is .Body { .. } && r.about.len() > 1 { fail w.bad_at(0, "a body is named in one part, and the heading has several") }
-    let whole = match fact { .Bodies(_) | .Tunnels(_) | .Cut { .. } | .Overhang { .. } | .Bed { .. } => true, _ => false }
+    let whole = match fact { .Bodies(_) | .Tunnels(_) | .Cut { .. } | .Overhang { .. } | .Bed { .. } | .Carries(_) => true, _ => false }
     if whole { for s in r.about { if s.names.len() > 1 { fail w.bad_at(0, "this is asked of one part at a time, and the heading joins ${s.name()}") } } }
     r.used = true
     for s in r.about { r.facts.push(Asked { line: w.line, text: w.text.trim().clone(), about: s.clone(), fact: fact.clone() }) }

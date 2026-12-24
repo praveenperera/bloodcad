@@ -67,7 +67,9 @@ fn Model.measure_all(mut m: Model, text: str) -> (str, bool) needs { std.tasks.T
     for a in asked { found.push(if a.fact is .Body { name, at } { .Some(m.name_body(a.about, name, at)) } else { .None }) }
     m.take_bodies_apart()
     let ready = m
-    let rest = std.tasks.par_map(asked, { a => if a.fact is .Body { .. } { right("") } else { ready.measure(a) } })
+    let rest = std.tasks.par_map(asked, { a => if a.fact is .Body { .. } || a.fact is .Carries(_) { right("") } else { ready.measure(a) } })
+    // each of these may take 400 MB, so they come one after the other
+    for k in 0..asked.len() { if asked[k].fact is .Carries(_) { rest[k] = ready.measure(asked[k]) } }
     let (out, bad, count): (str, u64, u64) = ("", 0, 0)
     let used: Set<str> = Set.new()
     for a in asked { for n in a.names() { used.insert(n.clone()) } }
@@ -137,6 +139,7 @@ fn Model.measure(m: Model, a: Asked) -> Found {
             for w in ways { all.push(m.stopped(w, after, against, when)) }
             return together(all)
         }
+        .Carries(b) => return m.carries(a.about, b)
         .Volume(limit) => {
             let sum: f64 = 0.0
             for i in m.solids_of(a.about) { sum += m.health[i].volume }

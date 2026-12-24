@@ -327,7 +327,7 @@ but not for the current one.
 
 What the choice does not know:
 
-- **Strength.** Load angle is purely geometric, not a strength calculation.
+- **Strength.** Load angle is purely geometric, not a strength calculation. [strength.md](strength.md) has one.
   Specify the internal stress directions: a shelf load bends its bracket along both legs,
   so list both
 - **Bridges.** A horizontal face between two walls often prints without support, yet counts as an

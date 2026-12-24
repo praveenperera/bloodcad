@@ -1,0 +1,42 @@
+namespace check
+
+fn at(p: (f64, f64), y: f64) -> Point { Point { x: p.0, y, z: p.1 } }
+/// Why these lines about the arm are refused
+fn why(lines: str) -> str { told([("arm", arm_part())], lines).split("\n")[0].clone() }
+
+/// A plate on the wall with an arm: 5 mm thick, 8 mm wide and 40 mm long
+fn arm_part() -> Vec<Point> {
+    // against the clock, seen from the side
+    let side: Vec<(f64, f64)> = [(0.0, 0.0), (5.0, 0.0), (5.0, 25.0), (45.0, 25.0), (45.0, 30.0), (0.0, 30.0)]
+    let out: Vec<Point> = []
+    for i in 0..side.len() {
+        let (p, q) = (side[i], side[(i + 1) % side.len()])
+        for c in [at(q, 0.0), at(p, 0.0), at(q, 8.0), at(q, 8.0), at(p, 0.0), at(p, 8.0)] { out.push(c) }
+    }
+    for (a, b, c) in [(0u64, 1u64, 2u64), (0, 2, 5), (2, 3, 4), (2, 4, 5)] {
+        for k in [a, b, c] { out.push(at(side[k], 0.0)) }
+        for k in [c, b, a] { out.push(at(side[k], 8.0)) }
+    }
+    out
+}
+
+test "a part carries what beams of its size carry" {
+    let part = [("arm", arm_part())]
+    // 5 N on an arm of 40 mm: 6 * 5 * 38 / (8 * 5 * 5) = 5.7 N/mm2 at its root, over 1900 a strain of 0.3%, which is 38% of 0.8%
+    let light = told(part, "material own stiffness 1900 strain 0.008 across 0.5\ncarries 5 at 43 4 30 held on 0 4 15")
+    assert light.contains("ok      2 carries 5 at 43 4 30 held on 0 4 15") && light.contains("all 2 facts hold")
+    assert light.contains("% of what the plastic takes for years, most ")
+    let wrong = wrongs(part, "material petg\ncarries 100 at 43 4 30 held on 0 4 15")
+    assert wrong[0].starts_with("uses ") && wrong[0].contains("% of what petg takes for years")
+    assert wrong[1..wrong.len()].to_vec() == ["it is too weak", "a sharp inner corner is there. Rounding it helps"]
+}
+
+test "lines about strength that say nothing are refused" {
+    assert why("carries 5 at 43 4 30 held on 0 4 15") == "line 1 of the facts: of which plastic is it? A line with `material` comes before this one"
+    assert why("material wood\ncarries 5 at 43 4 30 held on 0 4 15") == "line 1 of the facts: there are no numbers for `wood`. There is pla, petg, abs, asa, tpu, or `own` with yours"
+    assert why("material own stiffness 1900 strain 0.8 across 0.5") == "line 1 of the facts: a strain is a share: 0.8% is 0.008"
+    assert why("material pla\ncarries 5 at 43 4 30") == "line 2 of the facts: here comes `held`, but the line ends"
+    assert why("material pla\ncarries 5 at 43 4 30 held on 0 4 15 sag 3") == "line 2 of the facts: here comes `max`, but there is `3`"
+    assert why("material pla\nopens 1 between 43 4 30 and 43 4 30") == "line 2 of the facts: these are the same place"
+    assert wrongs([("arm", arm_part())], "material pla\ncarries 5 at 43 4 60 held on 0 4 15") == ["no surface is at 43, 4, 60, so nothing can push or hold there"]
+}

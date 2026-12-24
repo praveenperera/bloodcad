@@ -4,5 +4,5 @@ Package {
     version: "0.1.0"
     entry: "check.main"
     caps: [.Fs, .Stdio, .Env, .Scheduler]
-    deps: [Dep { name: "xml", source: .Blood }, Dep { name: "zip", source: .Blood }]
+    deps: [Dep { name: "strength", source: .Path { path: "../strength" }, caps: [.Stdio, .Env] }, Dep { name: "xml", source: .Blood }, Dep { name: "zip", source: .Blood }]
 }

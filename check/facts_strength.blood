@@ -1,0 +1,130 @@
+namespace check
+
+/// How far around a place something touches when the line has no width, in mm
+const TOUCH_WIDE: f64 = 5.0
+
+/// What a part of some plastic carries. The pushes are 1 N together
+struct Burden {
+    material: strength.Material
+    span: strength.Span
+    /// The share of the inside that is printed
+    filled: f64
+    pushes: Vec<strength.Push>
+    holds: Vec<strength.Spot>
+    ask: strength.Ask
+    /// How far the load may move the part, in mm
+    sag: f64
+}
+
+fn three(p: Point) -> [f64; 3] { [p.x, p.y, p.z] }
+fn point_of(p: [f64; 3]) -> Point { Point { x: p[0], y: p[1], z: p[2] } }
+
+/// `material petg`, or `material own stiffness 1900 strain 0.008 across 0.4`
+fn Words.material(mut w: Words) -> strength.Material fails { BadFact } {
+    let at = w.place()
+    let name = w.take("the name of a plastic")?
+    if name != "own" {
+        let names = [m.name.clone() for m in strength.materials()]
+        let .Some(m) = strength.material_named(name) else { fail w.bad_at(at, "there are no numbers for `$name`. There is ${std.text.join(names, ", ")}, or `own` with yours") }
+        w.done()?
+        return m
+    }
+    w.need("stiffness")?
+    let stiff = w.above_zero("the stiffness in N/mm2")?
+    w.need("strain")?
+    let place = w.place()
+    let strain = w.above_zero("the strain that it takes, as 0.008 for 0.8%")?
+    if strain > 0.5 { fail w.bad_at(place, "a strain is a share: 0.8% is 0.008") }
+    w.need("across")?
+    let place = w.place()
+    let across = w.above_zero("the share of the strain that it takes between layers")?
+    if across > 1.0 { fail w.bad_at(place, "between layers a print takes less than along them, so this is a share of at most 1") }
+    w.done()?
+    strength.Material { name: "the plastic", stiff, years: strain, moment: strain, across }
+}
+
+/// Places that something touches: `on` with places in smooth faces, all of which count, or `at` with places and how wide
+fn Words.touched(mut w: Words) -> Vec<strength.Spot> fails { BadFact } {
+    let faces = w.skip("on")
+    if !faces && !w.skip("at") { fail w.bad("here comes `at` with a place, or `on` with a place in a face, but ${w.here()}") }
+    let out: Vec<strength.Spot> = []
+    loop {
+        out.push(if faces { .Face(three(w.point("a place in the face")?)) } else { w.spot()? })
+        if !w.skip(",") { return out }
+    }
+}
+fn Words.spot(mut w: Words) -> strength.Spot fails { BadFact } {
+    let at = w.point("the place")?
+    .Around { at: three(at), wide: if w.skip("d") { w.above_zero("how wide the place is")? } else { TOUCH_WIDE } }
+}
+
+/// `toward -z` or `toward 1 0 1`. Without it, loads pull down
+fn Words.toward(mut w: Words) -> Point fails { BadFact } {
+    if !w.skip("toward") { return Point { x: 0.0, y: 0.0, z: -1.0 } }
+    let name = w.peek()
+    for (word, x, y, z) in [("x", 1.0f64, 0.0f64, 0.0f64), ("y", 0.0, 1.0, 0.0), ("z", 0.0, 0.0, 1.0), ("-x", -1.0, 0.0, 0.0), ("-y", 0.0, -1.0, 0.0), ("-z", 0.0, 0.0, -1.0)] {
+        if name == word { w.next += 1; return Point { x, y, z } }
+    }
+    let at = w.place()
+    let way = w.point("a direction")?
+    if !(way.len() > 0.0) { fail w.bad_at(at, "a direction cannot be 0 0 0") }
+    way.unit()
+}
+
+/// The rest of `carries` and `opens`, after their name
+fn Words.burden(mut w: Words, opens: bool, material: Option<strength.Material>) -> Fact fails { BadFact } {
+    let .Some(m) = material else { fail BadFact { line: w.line, text: w.text.clone(), at: 0, why: "of which plastic is it? A line with `material` comes before this one", example: "material petg" } }
+    let much = w.above_zero(if opens { "how far it opens in mm" } else { "the load in N" })?
+    let pushes: Vec<strength.Push> = []
+    let apart = opens && w.skip("between")
+    if apart {
+        let at = w.place()
+        let (a, _, one) = w.end_of_gap()?
+        w.need("and")?
+        let (b, _, two) = w.end_of_gap()?
+        let way = a.minus(b)
+        if !(way.len() > 0.0) { fail w.bad_at(at, "these are the same place") }
+        pushes = [strength.Push { spot: one, way: three(way.unit()) }, strength.Push { spot: two, way: three(way.unit().times(-1.0)) }]
+    } else {
+        let spots = w.touched()?
+        let way = w.toward()?.times(1.0 / spots.len().to_f64())
+        for s in spots { pushes.push(strength.Push { spot: s, way: three(way) }) }
+    }
+    let holds: Vec<strength.Spot> = if apart && w.peek() != "held" { [] } else { w.need("held")?; w.touched()? }
+    let out = Burden { material: m.clone(), span: .Years, filled: 1.0, pushes, holds, ask: if opens { .Move(much) } else { .Force(much) }, sag: std.f64.INFINITY }
+    let seen: Set<str> = Set.new()
+    while !w.at_end() {
+        let word = w.peek()
+        if !seen.insert(word.clone()) { fail w.bad("`$word` stands here twice") }
+        if w.skip("for") {
+            if w.skip("years") { out.span = .Years } else if w.skip("moment") { out.span = .Moment } else { fail w.bad("here comes `years` or `moment`, but ${w.here()}") }
+        } else if w.skip("filled") {
+            let at = w.place()
+            let .Share(x) = w.margin()? else { fail w.bad_at(at, "how much is filled is a share, as 40%") }
+            out.filled = x
+        } else if !opens && w.skip("sag") {
+            w.need("max")?
+            out.sag = w.above_zero("how far the load may move it in mm")?
+        } else { fail w.bad("after the places may come: `for years`, `for moment`, `filled` with a share${if opens { "" } else { ", `sag max` with mm" }}, but ${w.here()}") }
+    }
+    .Carries(out)
+}
+fn Words.end_of_gap(mut w: Words) -> (Point, u64, strength.Spot) fails { BadFact } {
+    let place = w.place()
+    let s = w.spot()?
+    let at = match s { .Face(p) => p, .Around { at, .. } => at }
+    (point_of(at), place, s)
+}
+
+fn Model.carries(m: Model, about: Subject, b: Burden) -> Found {
+    let corners: Vec<[f64; 3]> = []
+    let own = m.solids_of(about)
+    for i in own { for t in m.solids[i].mesh.triangles { for p in t.at { corners.push(three(p)) } } }
+    let .Some(skin) = strength.Skin.new(corners) else { return wrong("this has no volume") }
+    let answer: strength.Answer = try { skin.bends(b.holds, b.pushes, three(m.ups[own[0]]))? } catch { t =>
+        return wrong("${t.why()}${if t is .Both(_) { ". `at X Y Z d W` takes a part of it" } else { "" }}")
+    }
+    let t = answer.told(b.material, b.span, b.filled, b.ask)
+    let notes = t.faults(b.sag)
+    Found { ok: notes.is_empty(), said: t.says(b.material.name, b.span, b.ask), notes }
+}

@@ -46,7 +46,7 @@ fn followed(pages: [str]) -> Followed fails { Fault } {
     Followed { script, output }
 }
 
-/// Follows docs/start.md, docs/working.md, docs/recipes.md and docs/facts.md in a copy of the repository: runs their commands in order, builds
+/// Follows docs/start.md, docs/working.md, docs/recipes.md, docs/strength.md and docs/facts.md in a copy of the repository: runs their commands in order, builds
 /// the program that they make, and compares the output that they show. The other examples are in verify/docs
 fn agents_guide(room: Room) -> str needs { Shop } fails { Fault, std.sys.IoError } {
     let work = room.work.clone()
@@ -57,7 +57,7 @@ fn agents_guide(room: Room) -> str needs { Shop } fails { Fault, std.sys.IoError
     for one in [StandIn.Curl, StandIn.Docker, StandIn.Sudo] { one.put(room, "$work/bin")? }
     let variables: Vec<(str, str)> = [("BLOODCAD_COMMIT", commit), ("BLOODCAD_URL", "file://$work/source"), ("PATH", "$work/bin:${room.path}"), ("RUN", "$work/run"), (STAND_INS, "$work/stand-ins")]
 
-    let pages: Vec<str> = [room.read("docs/$page.md")? for page in ["start", "working", "recipes", "facts"]]
+    let pages: Vec<str> = [room.read("docs/$page.md")? for page in ["start", "working", "recipes", "strength", "facts"]]
     let guide = followed(pages)?
     steps.save("$work/guide.sh", guide.script)?
     let ran = steps.run(at(with_variables(capped(steps.child("sh", ["-eu", "$work/guide.sh"]), LARGE, 1800), variables), "$work/run"))
@@ -92,7 +92,7 @@ fn agents_guide(room: Room) -> str needs { Shop } fails { Fault, std.sys.IoError
         if line.starts_with("## Tolerances") { table = false }
     }
     let _ = must_refuse(checker(parts, ["nofile.stl"]), "check: cannot read nofile.stl", "took a file that is not there")?
-    "ok: docs/start.md, docs/working.md, docs/recipes.md and docs/facts.md work from the first command to the last"
+    "ok: docs/start.md, docs/working.md, docs/recipes.md, docs/strength.md and docs/facts.md work from the first command to the last"
 }
 
 fn checker(folder: str, args: [str]) -> std.sys.Command { at(capped(steps.child("build/check", args), SMALL, 60), folder) }
