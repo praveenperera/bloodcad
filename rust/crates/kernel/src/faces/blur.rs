@@ -54,6 +54,14 @@ impl Blur {
         }
     }
 
+    /// The errors when the surface moved once more, each face by up to `moved` of its number
+    ///
+    /// Here `count` is how many faces there are
+    pub(crate) fn moved_on(&self, count: usize, moved: impl Fn(FaceNumber) -> f64) -> Self {
+        let faces = (0..count).map(FaceNumber::new);
+        Self::of_faces(faces.map(|f| (f, self.of(f) + moved(f))))
+    }
+
     /// The errors after face `f` became `now[f]`, or went away
     pub(crate) fn renamed(&self, now: impl Fn(FaceNumber) -> Option<FaceNumber>) -> Self {
         Self::of_faces(self.rows.iter().filter_map(|&(f, e)| Some((now(f)?, e))))

@@ -8,18 +8,17 @@ mod plane_sum;
 mod proof;
 mod thinning;
 
+use crate::faces::Faces;
 use crate::ids::Table;
 use crate::solid::Solid;
+use crate::surface::Surface;
+use crate::tolerance::SPECK;
 use crate::vector::V3;
 
 pub use error::{SimplifyError, SimplifyErrorKind};
 
 use ground::Ground;
 use thinning::{Caution, Thinning};
-
-/// The least distance that can be asked for, in mm. Below it, `Solid::simplified` is the right tool
-const LEAST_WITHIN: f64 = 1e-4;
-const MOST_WITHIN: f64 = 10.0;
 
 /// How often places where the proof fails are pinned before the call gives up
 const THINNING_ROUNDS: usize = 12;
@@ -37,6 +36,14 @@ pub struct FewerOptions {
     pub sharp: f64,
 }
 
+impl FewerOptions {
+    /// The least distance that can be asked for, in mm. Below it, [`Solid::simplified`] is the right
+    /// tool
+    pub const LEAST_WITHIN: f64 = 1e-4;
+    /// The largest distance that can be asked for, in mm
+    pub const MOST_WITHIN: f64 = 10.0;
+}
+
 impl Default for FewerOptions {
     fn default() -> Self {
         Self { sharp: 30.0 }
@@ -46,7 +53,8 @@ impl Default for FewerOptions {
 /// A solid with fewer triangles, and how far that moved its surface
 #[derive(Clone, Debug)]
 pub struct FewerTriangles {
-    /// The new solid. Its points are points of the old one
+    /// The new solid. Its points are points of the old one, and [`Solid::grid_error`] of every face
+    /// that is not flat has grown by `farthest`
     pub solid: Solid,
     /// How many triangles went
     pub removed: usize,
@@ -73,7 +81,7 @@ impl Solid {
         within: f64,
         options: &FewerOptions,
     ) -> Result<FewerTriangles, SimplifyError> {
-        if !(LEAST_WITHIN..=MOST_WITHIN).contains(&within) {
+        if !(FewerOptions::LEAST_WITHIN..=FewerOptions::MOST_WITHIN).contains(&within) {
             return Err(SimplifyErrorKind::BadDistance.into());
         }
         if !(1.0..=90.0).contains(&options.sharp) {
@@ -105,7 +113,7 @@ impl Solid {
                 return Ok(FewerTriangles {
                     removed: self.triangle_count() - solid.triangle_count(),
                     farthest: found.farthest,
-                    solid,
+                    solid: solid.moved_by(found.farthest),
                 });
             }
             // the next round leaves the points around a crossing alone, and checks distances as it
@@ -132,5 +140,25 @@ impl Solid {
             kind: SimplifyErrorKind::Unproven,
             place: fault,
         })
+    }
+
+    /// Adds how far the surface moved to the error of each face. A flat one stayed in its plane, and
+    /// less than a speck is what every step may do
+    fn moved_by(self, farthest: f64) -> Self {
+        if farthest <= SPECK {
+            return self;
+        }
+        let old = self.faces();
+        let blur = old
+            .blur
+            .moved_on(self.face_count(), |f| match old.surfaces[f] {
+                Surface::Flat { .. } => 0.0,
+                _ => farthest,
+            });
+        let faces = Faces {
+            blur,
+            ..old.clone()
+        };
+        self.with_faces(faces)
     }
 }
