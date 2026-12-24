@@ -553,7 +553,7 @@ impl<'a> Layout<'a> {
             let to = from + out(1.0)? * by;
             curves.push(SpaceCurve::Line { from, to });
         }
-        Ok(Wire::chained(curves))
+        Ok(Wire::chained(curves)?)
     }
 }
 
