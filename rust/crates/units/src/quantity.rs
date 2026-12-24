@@ -209,3 +209,6 @@ fn shortest(stored: f64, unit: &Unit) -> String {
         count.to_string()
     }
 }
+
+#[cfg(kani)]
+mod proofs;

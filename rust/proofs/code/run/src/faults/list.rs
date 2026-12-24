@@ -1,6 +1,6 @@
 //! All faults, by the place of what they break
 
-use super::By::{Kani, Test, Verus};
+use super::By::{Kani, Lean, Test, Verus};
 use super::Fault;
 
 const UNITS: &str = "bloodcad-units";
@@ -8,6 +8,12 @@ const KERNEL: &str = "bloodcad-kernel";
 const CHECK: &str = "bloodcad-check";
 const FILES: &str = "bloodcad-files";
 const SDK: &str = "bloodcad";
+/// The numbers of a running model, in a crate that takes in their file
+const REAL: &str = "bloodcad-proofs-real";
+/// The proofs of Lean about units, and their two files
+const UNITS_IN_LEAN: &str = "proofs/language/units/lean";
+const ALGEBRA: &str = "proofs/language/units/lean/Proofs/Dimension.lean";
+const LIMIT: &str = "proofs/language/units/lean/Proofs/Bounded.lean";
 
 const fn fault(
     name: &'static str,
@@ -58,6 +64,122 @@ pub(super) const FAULTS: &[Fault] = &[
         "crates/units/src/dimension.rs",
         ("self.time / 2", "self.time"),
         Kani(UNITS, "a_root_squared_is_the_dimension_itself"),
+        "assertion failed",
+    ),
+    fault(
+        "a sum takes any two quantities",
+        "crates/units/src/quantity.rs",
+        (
+            "self.value + other.expect(self.dimension)?",
+            "self.value + other.value",
+        ),
+        Kani(UNITS, "a_sum_takes_like_quantities_and_no_others"),
+        "is_like",
+    ),
+    fault(
+        "a quantity may be infinite",
+        "crates/units/src/quantity.rs",
+        ("if value.is_finite()", "if !value.is_nan()"),
+        Kani(UNITS, "a_sum_takes_like_quantities_and_no_others"),
+        "is_like",
+    ),
+    fault(
+        "a difference is the other way round",
+        "crates/units/src/quantity.rs",
+        (
+            "self.value - other.expect(self.dimension)?",
+            "other.expect(self.dimension)? - self.value",
+        ),
+        Kani(UNITS, "a_difference_takes_like_quantities_and_no_others"),
+        "is_like",
+    ),
+    fault(
+        "quantities of any kind have an order",
+        "crates/units/src/quantity.rs",
+        (
+            "partial_cmp(&other.expect(self.dimension)?)",
+            "partial_cmp(&other.value)",
+        ),
+        Kani(UNITS, "only_like_quantities_have_an_order"),
+        "a.dimension == b.dimension",
+    ),
+    fault(
+        "a quotient has the dimension of a product",
+        "crates/units/src/quantity.rs",
+        (
+            "self.dimension.over(other.dimension)?",
+            "self.dimension.times(other.dimension)?",
+        ),
+        Kani(UNITS, "a_product_and_a_quotient_carry_their_dimension"),
+        "is_of(a.over(b)",
+    ),
+    fault(
+        "a quantity becomes any type",
+        "crates/units/src/quantity.rs",
+        (
+            "if self.dimension == expected {",
+            "if self.dimension == expected || expected == Dimension::ANGLE {",
+        ),
+        Kani(UNITS, "a_quantity_becomes_only_the_type_that_it_is"),
+        "assertion failed",
+    ),
+    fault(
+        "the smaller one is the larger one",
+        "crates/units/src/kinds.rs",
+        ("self.0.min(other.0)", "self.0.max(other.0)"),
+        Kani(UNITS, "the_smaller_and_the_larger_one_are_one_of_both"),
+        "small <= a",
+    ),
+    fault(
+        "a size keeps its sign",
+        "crates/units/src/kinds.rs",
+        ("Self(self.0.abs())", "Self(self.0)"),
+        Kani(UNITS, "a_sign_changes_nothing_else"),
+        "a.abs() >= Length::ZERO",
+    ),
+    fault(
+        "a running sum forgets what it had",
+        "crates/units/src/kinds.rs",
+        ("self.0 += other.0", "self.0 = other.0"),
+        Kani(UNITS, "sums_are_those_of_the_stored_numbers"),
+        "assertion failed",
+    ),
+    fault(
+        "a running difference adds",
+        "crates/units/src/kinds.rs",
+        ("self.0 -= other.0", "self.0 += other.0"),
+        Kani(UNITS, "differences_are_those_of_the_stored_numbers"),
+        "assertion failed",
+    ),
+    fault(
+        "a degree is half a degree",
+        "crates/units/src/unit.rs",
+        (
+            r#""degrees", Dimension::ANGLE, 1.0, 1.0"#,
+            r#""degrees", Dimension::ANGLE, 1.0, 2.0"#,
+        ),
+        Kani(UNITS, "the_stored_units_change_nothing"),
+        "assertion failed",
+    ),
+    fault(
+        "a step of a model may give an infinite number",
+        "crates/lang/src/machine/real.rs",
+        ("value.is_finite().then_some", "(!value.is_nan()).then_some"),
+        Kani(REAL, "a_step_gives_a_finite_number_or_ends_the_run"),
+        "x.is_finite()",
+    ),
+    fault(
+        "a number of a model may be infinite",
+        "crates/lang/src/machine/real.rs",
+        ("value.is_finite().then_some", "(!value.is_nan()).then_some"),
+        Kani(REAL, "a_written_number_is_finite"),
+        "assertion failed",
+    ),
+    fault(
+        "a whole number goes through single precision",
+        "crates/lang/src/machine/real.rs",
+        ("Self(whole as f64)", "Self(f64::from(whole as f32))"),
+        Kani(REAL, "a_whole_number_of_a_model_stays_exact_as_a_fraction"),
         "assertion failed",
     ),
     fault(
@@ -540,5 +662,50 @@ pub(super) const FAULTS: &[Fault] = &[
         (".skip(all.len())", ".skip(all.len() + 1)"),
         Test(SDK, "orders_follow_each_other_as_in_the_model_for_verus"),
         "assertion `left == right` failed",
+    ),
+    fault(
+        "a product adds one angle more",
+        ALGEBRA,
+        ("a.angle + b.angle⟩", "a.angle + b.angle + 1⟩"),
+        Lean(UNITS_IN_LEAN, "Proofs/Dimension.lean"),
+        "omega could not prove the goal",
+    ),
+    fault(
+        "a quotient forgets the angle below the line",
+        ALGEBRA,
+        ("a.angle - b.angle⟩", "a.angle⟩"),
+        Lean(UNITS_IN_LEAN, "Proofs/Dimension.lean"),
+        "omega could not prove the goal",
+    ),
+    fault(
+        "a root keeps the power of the angle",
+        ALGEBRA,
+        ("a.angle / 2⟩", "a.angle⟩"),
+        Lean(UNITS_IN_LEAN, "Proofs/Dimension.lean"),
+        "omega could not prove the goal",
+    ),
+    fault(
+        "the limit of a power is 13",
+        LIMIT,
+        ("def most : Int := 12", "def most : Int := 13"),
+        Lean(UNITS_IN_LEAN, "Proofs/Bounded.lean"),
+        "decide",
+    ),
+    fault(
+        "the limit of a power is 11",
+        LIMIT,
+        ("def most : Int := 12", "def most : Int := 11"),
+        Lean(UNITS_IN_LEAN, "Proofs/Bounded.lean"),
+        "omega could not prove the goal",
+    ),
+    fault(
+        "a step past the limit is taken",
+        LIMIT,
+        (
+            "if d.Fits then some d else none",
+            "if d.Fits then some d else some d",
+        ),
+        Lean(UNITS_IN_LEAN, "Proofs/Bounded.lean"),
+        "error",
     ),
 ];

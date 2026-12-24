@@ -349,3 +349,6 @@ impl Angle {
         sin / cos
     }
 }
+
+#[cfg(kani)]
+mod proofs;
