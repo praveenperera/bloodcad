@@ -39,12 +39,23 @@ const EXACT: f64 = 0.003;
 /// How far such a value may be from the reference, in mm
 const COARSE: f64 = 0.02;
 
-/// A value that follows from the words of the request, where the reference leaves out more than it
-/// may differ by
+/// A part that the reference does not decide alone, because its files differ there from the request
 ///
-/// The part has to have it within [`EXACT`]. Every other number keeps its usual limit
-struct Exact {
+/// Three things have to hold in its place: every value here that follows from the words of the
+/// request, all else within the usual limits, and the facts of the request in the checker of the
+/// reference, `verify/ladder/check.ts` on the branch `blood-frozen`. That one runs by hand, so the
+/// entry says when all of them held, and a change of the model asks for a new run
+struct Listed {
     case: &'static str,
+    /// Why the reference differs
+    reason: &'static str,
+    /// How many facts held, and on which day
+    facts: (usize, &'static str),
+    values: Vec<Exact>,
+}
+
+/// A value where the reference is off by more than the usual limits
+struct Exact {
     body: &'static str,
     value: ExactValue,
 }
@@ -56,66 +67,130 @@ enum ExactValue {
     Center([f64; 3]),
     /// A place of the reference that is not on the surface, and how far it is from there
     Beside { place: [f64; 3], apart: f64 },
+    /// How far the volume or the area may be from the reference, in percent, where no words give
+    /// its value
+    Share { what: What, most: f64 },
 }
 
 const TOP: usize = 5;
 const BACK: usize = 4;
 
-/// None of these numbers comes from the engine
-fn exact_values() -> [Exact; 5] {
+/// None of the exact numbers comes from the engine
+fn listed() -> [Listed; 5] {
     // the tongue ends at 76 degrees. It is the inner 1.1 mm of a wall of 2.4 mm, whose outer radius
     // grows from 26 mm at 42 degrees to 34 mm at 138 degrees, around a middle that is 330 mm from
-    // the axle. The facets of the reference end 0.0115 mm lower
+    // the axle
     let outer = 26.0 + 8.0 * (76.0 - 42.0) / (138.0 - 42.0);
     let tongue = (330.0 + outer - (2.4 - 1.1)) * 76.0_f64.to_radians().sin();
+    let one = |body, value| vec![Exact { body, value }];
     [
-        Exact {
+        Listed {
             case: "bike-fender",
-            body: "front",
-            value: ExactValue::Side {
-                which: TOP,
-                at: tongue,
-            },
+            reason: "the facets of the reference end 0.0115 mm below the end of the tongue",
+            facts: (37, "Dec 24, 2026"),
+            values: one(
+                "front",
+                ExactValue::Side {
+                    which: TOP,
+                    at: tongue,
+                },
+            ),
         },
         // the pad ends 3 mm below the ellipses of the handle, measured square to them. It reaches
-        // farthest back where the round corner of its lower layer begins to turn, at z = 25.75. The
-        // facets of the reference end 0.0099 mm behind it
-        Exact {
+        // farthest back where the round corner of its lower layer begins to turn, at z = 25.75
+        Listed {
             case: "tool-grip",
-            body: "pad",
-            value: ExactValue::Side {
-                which: BACK,
-                at: -0.7241,
-            },
+            reason: "the facets of the reference end 0.0099 mm behind the pad",
+            facts: (19, "Dec 24, 2026"),
+            values: one(
+                "pad",
+                ExactValue::Side {
+                    which: BACK,
+                    at: -0.7241,
+                },
+            ),
         },
         // the areas of the room and of the wall around it follow from the spiral, those of the pipe
-        // from its corners, and all of them add up to this middle. The wall of the reference is
-        // 0.0054 mm too thick on average, as the facets of its room lie inside of the spiral
-        Exact {
+        // from its corners, and all of them add up to this middle. The way out starts at y = 0, and
+        // below that the wall follows the spiral
+        Listed {
             case: "blower",
-            body: "housing",
-            value: ExactValue::Center([11.7966, 17.1597, 9.0729]),
+            reason: "the wall of the reference is 0.0054 mm too thick on average, as the facets of its room lie inside of the spiral. It starts the way out 1 mm too early, so its wall has a round corner around (45, -1) where none belongs, from y = -1.67 to -1, and two places are on that",
+            facts: (65, "Dec 24, 2026"),
+            values: vec![
+                Exact {
+                    body: "housing",
+                    value: ExactValue::Center([11.7966, 17.1597, 9.0729]),
+                },
+                Exact {
+                    body: "housing",
+                    value: ExactValue::Beside {
+                        place: [47.4, -1.0, 0.0],
+                        apart: 0.0488,
+                    },
+                },
+                Exact {
+                    body: "housing",
+                    value: ExactValue::Beside {
+                        place: [47.350956, -1.446408, 24.4],
+                        apart: 0.0293,
+                    },
+                },
+            ],
         },
-        // the way out starts at y = 0, and below that the wall follows the spiral. The reference starts
-        // it 1 mm too early, so its wall has a round corner around (45, -1) where none belongs, from
-        // y = -1.67 to -1. Two places are on that corner
-        Exact {
-            case: "blower",
-            body: "housing",
-            value: ExactValue::Beside {
-                place: [47.4, -1.0, 0.0],
-                apart: 0.0488,
-            },
+        // the distance to the nearest point of the half ellipses that the request gives for each
+        // place along the spine, found by a search on that formula alone
+        Listed {
+            case: "scraper-handle",
+            reason: "the skin of the reference bulges out before its end, up to 0.0885 mm near 124 mm along the spine",
+            facts: (42, "Dec 24, 2026"),
+            values: one(
+                "skin",
+                ExactValue::Beside {
+                    place: [112.97634, 13.583833, -43.49755],
+                    apart: 0.0642,
+                },
+            ),
         },
-        Exact {
-            case: "blower",
-            body: "housing",
-            value: ExactValue::Beside {
-                place: [47.350956, -1.446408, 24.4],
-                apart: 0.0293,
-            },
+        // nothing in the request says how the feet of so few teeth make room for the tips of the
+        // ring. The sun and the ring have the same cuts in both
+        Listed {
+            case: "planetary-gearbox",
+            reason: "the feet of the planets are hollowed for the tips of the ring, and those of the reference are not",
+            facts: (39, "Dec 24, 2026"),
+            values: vec![
+                Exact {
+                    body: "part",
+                    value: ExactValue::Share {
+                        what: What::Volume,
+                        most: 0.4,
+                    },
+                },
+                Exact {
+                    body: "part",
+                    value: ExactValue::Share {
+                        what: What::Area,
+                        most: 1.0,
+                    },
+                },
+            ],
         },
     ]
+}
+
+impl std::fmt::Display for Listed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let Self {
+            case,
+            reason,
+            facts: (facts, day),
+            ..
+        } = self;
+        write!(
+            f,
+            "{case} (listed as {reason}. All {facts} facts held on {day})"
+        )
+    }
 }
 
 /// The corners of a box, or a place, as numbers
@@ -134,6 +209,7 @@ impl ExactValue {
             Self::Side { .. } => What::Bounds,
             Self::Center(_) => What::Center,
             Self::Beside { .. } => What::SurfaceThere,
+            Self::Share { what, .. } => *what,
         }
     }
 
@@ -159,6 +235,7 @@ impl ExactValue {
                 let found = finding.apart.expect("a distance");
                 (found.by - apart).abs() <= EXACT
             }
+            Self::Share { most, .. } => finding.apart.expect("a distance").by <= *most,
         }
     }
 }
@@ -197,31 +274,35 @@ fn compared(mut frozen: Frozen, placed: &Path, is_here: impl Fn(&str) -> bool) -
         let all = against(frozen, placed, None, is_chosen, &asked(), &Limits::USUAL);
         all.expect("an answer").cases
     };
-    let exact = exact_values();
+    let listed = listed();
     // a place that is not on the surface is judged alone, so that it hides no other one
     let mut beside = Vec::new();
-    for own in &exact {
-        if let ExactValue::Beside { place, .. } = &own.value {
-            let mut alone = frozen.clone();
-            *places(&mut alone, own.case, own.body) = vec![*place];
-            let mut all = answers(&alone, &|id| id == own.case);
-            let found = finding(&mut all, own.case, own.body, own.value.what());
-            assert!(own.value.holds(found), "{}: {found:#?}", own.case);
-            beside.push((own, *place));
+    for on in &listed {
+        for own in &on.values {
+            if let ExactValue::Beside { place, .. } = &own.value {
+                let mut alone = frozen.clone();
+                *places(&mut alone, on.case, own.body) = vec![*place];
+                let mut all = answers(&alone, &|id| id == on.case);
+                let found = finding(&mut all, on.case, own.body, own.value.what());
+                assert!(own.value.holds(found), "{on}: {found:#?}");
+                beside.push((on, own.body, *place));
+            }
         }
     }
-    for (own, place) in beside {
-        let all = places(&mut frozen, own.case, own.body);
+    for (on, body, place) in beside {
+        let all = places(&mut frozen, on.case, body);
         let before = all.len();
         all.retain(|at| far(at, &place) > 0.0001);
-        assert_eq!(all.len(), before - 1, "{}: {place:?} is there", own.case);
+        assert_eq!(all.len(), before - 1, "{on}: {place:?} is there");
     }
     let mut all = answers(&frozen, &is_here);
-    for own in &exact {
-        if !matches!(own.value, ExactValue::Beside { .. }) {
-            let found = finding(&mut all, own.case, own.body, own.value.what());
-            let holds = own.value.holds(found);
-            found.held = if holds { Held::Holds } else { Held::Fails };
+    for on in &listed {
+        for own in &on.values {
+            if !matches!(own.value, ExactValue::Beside { .. }) {
+                let found = finding(&mut all, on.case, own.body, own.value.what());
+                assert!(own.value.holds(found), "{on}: {found:#?}");
+                found.held = Held::Holds;
+            }
         }
     }
     all
@@ -273,7 +354,7 @@ fn the_ladder_agrees_with_the_reference() {
         let name = path.file_stem().expect("a name").to_string_lossy();
         models.push((name.into_owned(), path.clone()));
     }
-    assert!(models.len() >= 36, "{models:?}");
+    assert!(models.len() >= 38, "{models:?}");
 
     let out = TempDir::new().expect("a folder");
     thread::scope(|scope| {
