@@ -8,7 +8,8 @@ use bloodcad_lang::diagnostic::Code;
 use bloodcad_lang::json::Json;
 use bloodcad_lang::source::Source;
 use bloodcad_lang::{
-    Limits, calls as calls_of, codes, explain as explanation_of, format, known_elsewhere,
+    Explanation, Limits, calls as calls_of, codes, explain as explanation_of, format,
+    known_elsewhere,
 };
 
 use crate::file::{read, replace};
@@ -108,11 +109,21 @@ fn format_file(path: &Path, name: &str, only_check: bool) -> Formatted {
     }
 }
 
+/// The same for a caller that reads JSON
+pub fn explanation_fields(own: &Explanation) -> Vec<(&'static str, Json)> {
+    vec![
+        ("code", own.code.into()),
+        ("text", own.text.into()),
+        ("wrong", Json::text_or_null(own.wrong)),
+        ("right", Json::text_or_null(own.right)),
+    ]
+}
+
 pub fn explain(code: Option<&str>, json: bool) -> Answer {
     let Some(code) = code else {
         let all: Vec<_> = codes().filter_map(explanation_of).collect();
         let text = if json {
-            let row = |own: &bloodcad_lang::Explanation| {
+            let row = |own: &Explanation| {
                 Json::Object(vec![("code", own.code.into()), ("text", own.text.into())])
             };
             line(vec![("codes", Json::List(all.iter().map(row).collect()))])
@@ -141,27 +152,27 @@ pub fn explain(code: Option<&str>, json: bool) -> Answer {
         );
     };
     let text = if json {
-        line(vec![
-            ("code", own.code.into()),
-            ("text", own.text.into()),
-            ("wrong", Json::text_or_null(own.wrong)),
-            ("right", Json::text_or_null(own.right)),
-        ])
+        line(explanation_fields(&own))
     } else {
-        let mut text = format!("{}: {}\n", own.code, own.text);
-        for (title, lines) in [("wrong", own.wrong), ("right", own.right)] {
-            let Some(lines) = lines else { continue };
-            let _ = writeln!(text, "\n{title}:");
-            for line in lines.lines() {
-                let _ = writeln!(text, "    {line}");
-            }
-        }
-        text
+        explanation_text(&own)
     };
     Answer {
         text,
         end: End::Done,
     }
+}
+
+/// The meaning of a code with a mistake and its cure
+pub fn explanation_text(own: &Explanation) -> String {
+    let mut text = format!("{}: {}\n", own.code, own.text);
+    for (title, lines) in [("wrong", own.wrong), ("right", own.right)] {
+        let Some(lines) = lines else { continue };
+        let _ = writeln!(text, "\n{title}:");
+        for line in lines.lines() {
+            let _ = writeln!(text, "    {line}");
+        }
+    }
+    text
 }
 
 pub fn listing(path: &Path, body: Option<&str>, json: bool) -> Answer {

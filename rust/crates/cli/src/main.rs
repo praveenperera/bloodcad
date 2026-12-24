@@ -4,6 +4,7 @@ mod args;
 mod crash;
 mod ends;
 mod file;
+mod guide;
 mod list;
 mod look;
 mod measure;
@@ -67,6 +68,7 @@ fn answer(command: Command) -> Answer {
         Command::Export(job) => model::export(&job),
         Command::List(job) => list::list(&job),
         Command::Measure(job) => measure::measure(&job),
+        Command::Guide(job) => guide::guide(&job),
         Command::New(job) => new::new(&job),
         Command::Fmt { files, check, json } => look::fmt(&files, check, json),
         Command::Explain { code, json } => look::explain(code.as_deref(), json),

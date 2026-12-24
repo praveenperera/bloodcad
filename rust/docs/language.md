@@ -325,6 +325,7 @@ fn build() -> Result<Design> {
 - `feature.kind()` is an enum with all sizes, `feature.faces()` its walls and floor for a step that works on faces, and `feature.bore()` the whole
   hole or shaft with all its widths. `solid.flats_on(boss)` gives the flats of a shaft
 - A hole goes through only when a drill could leave on the other side
+- To make a hole for a screw, with room for its head, `drill` is the step, as in [changes of a finished part](#changes-of-a-finished-part)
 
 ## Drawings on faces
 

@@ -14,6 +14,7 @@ bloodcad explain open_path                                          # what a cod
 bloodcad listing motor.step                                         # what is in a STEP file: bodies, sizes, holes, shafts
 bloodcad measure out/starter/parts/lid.stl                           # size, volume, thinnest wall and narrowest gap of a file
 bloodcad new cable-clip                                             # cable-clip.bcad, a box with a lid to start from
+bloodcad guide round edges                                          # the section of these pages about a task, a call or an error
 bloodcad fmt models/starter.bcad                                    # format in place
 ```
 
@@ -125,3 +126,13 @@ has named. Only a changed picture just stays. Lines that begin with `left` name 
 and `measure A B` how far two parts are apart or how much of them overlaps. `--features` lists holes, slots, pockets, bosses, rounds and
 chamfers, and `--faces` the faces. Take parts that go together from the folder `assembled` of an export. An STL or an OBJ has no unit, and
 is taken in mm. What cannot be measured is `unknown` with a reason, never zero.
+
+## Looking something up
+
+`guide` finds what these pages, the list of calls and the explanations say about some words. Loose words are one topic, and each name,
+section or quoted text is one of its own. An answer has at most 6000 bytes, and all of a command 12000. What had no room is named, in the
+JSON in `left_out`. A topic without an answer names the nearest ones and exits with 2. In the JSON each of `topics` has `topic`, `found`,
+`unknown_words`, `codes`, `advice`, `sections`, `calls` and `more_calls`, and `text` of a section is `null` where only its name fits.
+
+Every page of `rust/docs` is in it as soon as it lies there. The words of a title find its section, and the name of a call those that use it.
+So a page for models needs titles in the words of the task, and examples marked `bcad`: those with examples in Rust alone come later.
