@@ -10,89 +10,71 @@ real runs, which are evidence and no proof. Nothing here is needed to build, tes
 | Model | Question | Production code |
 |---|---|---|
 | [save](save/Save.tla) | How files get into a folder, or none of them | `print/save.rs`: `save`, `Lock`, `Plan`, `Record` |
-| [folder](folder/Folder.tla) | Whether a folder belongs to the design, its report and its order of parts | `verify.rs`, `export.rs`, `plates/order.rs`, `FilesThere::look` of the command |
+| [folder](folder/Folder.tla) | Whether a folder belongs to the design, its report and its order of parts | `verify.rs`, `export.rs`, `plates/order.rs` |
+| [order](order/Order.tla) | How `part-order.json` goes in and out so that it knows every part beside it | `Plan::move_all`, its way back and the mark in `Record`; `Order` |
+| [there](there/There.tla) | Which files of a folder are of this design, which are old or gone, which a person changed, and when nobody can tell | `Design::files_in`, `print/listed.rs` |
+| [look](look/Look.tla) | What `files_in` says while an export writes | the shared lock of `Reading::of` |
 | [budget](budget/Budget.tla) | What becomes of work on several threads when a limit is reached | kernel `budget.rs`, `threads.rs` |
-| [order](order/Order.tla) | How `part-order.json` goes in and out so that it knows every part beside it | `Plan::move_all` and its way back, `Order`; the repair on its way |
-| [there](there/There.tla) | Which files of a folder are of this design, which are old or gone, which a person changed, and when nobody can tell | `Design::files_in`, on its way |
-| [look](look/Look.tla) | What a `check` says while an export writes | `FilesThere::look`; `files_in` with its shared lock, which is on its way |
 | [replace](replace/Replace.tla) | `fmt` of one model file by several programs | `file::replace` of the command |
 
 ## Proven, within the bounds
 
-A file named `holds_…` has the bounds, and WarpSpec has looked at every state in them. "Runs" are exports.
+A file named `holds_…` has the bounds, and WarpSpec has looked at every state in them. "Runs" are exports, and each may be
+killed after any step.
 
 | Claim | Property | Bounds, distinct states and depth |
 |---|---|---|
-| No file ever has the contents of another path | `RightFile` | 3 runs of 2 or 3 files, killed after any step: 220,956, depth 112. Two folders and 2 runs: 1,069,094, depth 155 |
+| No file ever has the contents of another path | `RightFile` | save, 3 runs of 2 or 3 files: 179,111, depth 112. Two folders and 2 runs: 882,309, depth 145 |
 | An export that says "done" has written all of its files | `SaysDone` | the same |
-| One that is refused, or says that no file changed, changed none | `SaysRefused`, `SaysUnchanged` | the same, and up to 2 steps that the disk refuses: 64,367, depth 79 |
+| One that is refused, or says that no file changed, changed none | `SaysRefused`, `SaysUnchanged` | the same, and up to 2 steps that the disk refuses: 48,829, depth 79 |
+| When files cannot be put back, the error names every one that stayed new | `SaysMixed` | the same |
+| When one stays new, the order of parts stays new with it. An export anew that was cut off leaves its mark | `GuardStays`, `CutIsMarked` | the same, and in a folder that is laid out anew: 56,841, depth 79 |
 | After a kill at any step the next export works, and takes no file of its own for foreign | `Knows`, `Clears`, `LastWorks` | the same |
-| Work that a person saves between two exports is never written over | `KeepsWork` | up to 2 failures: 111,188, depth 87 |
-| Every export ends, and the last one ends well, if the system gives each program its turn | `AllEnd`, `LastEndsWell` | 103,821, depth 90 |
-| Only the design that was verified last goes into a folder, and never one that changed since | `OnlyVerified` | 6 designs, 4 lists of exceptions, any number of changes: 33,704,138, depth 56 |
+| Work that a person saves between two exports is never written over | `KeepsWork` | save, up to 2 failures: 91,473, depth 87 |
+| Every export ends, and the last one ends well, if the system gives each program its turn | `AllEnd`, `LastEndsWell` | save: 75,444, depth 90 |
+| Only the design that was verified last goes into a folder, and never one that changed since | `OnlyVerified` | folder, 6 designs, 4 lists of exceptions, any number of changes and exports: 6,214,354, depth 43 |
 | An export that is done leaves one design in all of its files | `DoneIsWhole` | the same |
 | The report has every answer that does not hold on the layout beside it, and an exception covers only its own answer | `ReportFits`, `OnlyExcepted` | the same |
+| A folder is told as stale exactly when it is, also after a kill, unless nobody can tell, which is said | `SameIsSame`, `StaleIsStale` | the same |
+| The place of a part never becomes that of another, until somebody lays the folder out anew | `PlaceStays`, `KnowsParts` | the same |
 | After a kill the same export is not refused for the order of its parts | `AgainWorks` | the same |
-| A folder without a kill in its past is told as stale exactly when it is, and keeps the places of its parts | `SameIsSame`, `StaleIsStale`, `PlaceStays` | without kills: 11,569, depth 22 |
-| Work in a budget says "ok" only when each piece was done in full, also when the work hides a refusal | `OkIsWhole`, `OkIsSmall` | 3 runs, one of them inside another, 5 pieces, 2 threads and all limits: 121,604,120, depth 69. 3 threads and one limit at a time: up to 28,645,629, depth 68 |
-| A run tells only a limit of its own or of the run around it | `TellsOwn`, `RightBudget` | the same, for callers outside of the thread pool |
+| No project file has a part at a place that `part-order.json` does not know, unless the folder has the mark, and then only another export anew is taken | `KnownOrMarked`, `NoSwap` | order, any number of exports of 4 designs, up to 3 failures in each: 2,646, depth 19 |
+| Files are called those of this design only when all of them are as its export writes them, and when they are, no other answer comes but that nobody can tell | `FreshIsFresh`, `CannotTellIsSaid`, `FreshIsTold` | there, 4 exports of 3 designs, 2 changes by a person, 2 failures: 987,996, depth 30 |
+| Exactly the files that a person changed are called changed, and no export replaces them. Old and missing ones are called stale | `ChangedIsByHand`, `ChangedIsKept`, `StaleIsNotByHand` | the same. Where the hidden list can get lost, only the row above and `ChangedIsKept`: 1,133,614, depth 30 |
+| A look at a folder says what was so at some moment of it | `SameWasSo`, `StaleWasSo` | look, 3 exports: 253, depth 17 |
+| Work in a budget says "ok" only when each piece was done in full, also when the work hides a refusal | `OkIsWhole`, `OkIsSmall` | budget, 3 runs, one of them inside another, 5 pieces, 2 threads and all limits: 121,604,120, depth 69. 3 threads and one limit at a time: up to 28,645,629, depth 68 |
+| A run tells only a limit of its own or of the run around it, also when both callers are threads of one pool | `TellsOwn`, `RightBudget` | the same; in one pool: 2,352,095, depth 60 |
 | No run gives an answer while a piece of it still works, and each run ends if its threads get their turn | `NobodyLeft`, `AllEnd` | the same; the end with 4 pieces: 736,940, depth 51 |
-| A look that compares every file and keeps exports away says what was so at some moment of it | `SameWasSo`, `StaleWasSo` | 3 exports: 253, depth 17 |
-| A model file is whole at every moment, and `fmt` leaves nothing behind unless it is killed | `Whole`, `Clean` | 3 programs, 2 saves of a person: 43,984, depth 18 |
+| A model file is whole at every moment, and `fmt` leaves nothing behind unless it is killed | `Whole`, `Clean` | replace, 3 programs, 2 saves of a person: 43,984, depth 18 |
 
 More runs, files or parts could still show something that needs all of them at once. For the steps of saving, three files
 are the least that show a failed way back, and three runs the least with a kill of a repair. A fourth of either only
 repeats those steps, but that is a reason and no proof.
 
-## Counterexamples that are real
-
-Each comes from a model, `found_….cfg` shows it, and it was seen in the real code. The tests say what should hold and
-expect to fail. After a repair they pass, which the tests report, and then the mark `should_panic` goes and the
-model follows.
-
-| What happens | Model | Real code |
-|---|---|---|
-| An export is killed after the project file and before `part-order.json`. A later export puts another part in the place of one that the project file already had, and a slicer would give it the settings of that one | `folder/found_place` | `print/tests/replays.rs` |
-| After such a kill, `check` of the design from before calls the folder up to date, though some files are of the other design | `folder/found_same`, `look/found_digest` | `crates/cli/tests/command.rs` |
-| A file cannot be moved, and then one of the others cannot be put back. The rest stay new as well, and the error names only the first | `save/found_mixed` | `print/tests/replays.rs` |
-| Two callers share a thread pool. One gets the limit of the other, because its run began on a thread that waited | `budget/found_in_pool` | `crates/kernel/src/threads/steps.rs` |
-| An export is refused as busy although the one before has ended, when the program starts another program in that moment | not from a model: a test that kills real programs met it | `crates/bloodcad/tests/starting.rs` |
-
-`folder/…_report_last` has the files in the order of a version on its way, whose report comes last and lists all others. The
-first two happen there as well.
-
-## Repairs on their way, proven as models
-
-This code is not in this version yet, so nothing connects these models to it.
-
-`folder/holds_kills_order_first`, `folder/holds_kills_files` and `budget/holds_in_pool_aside…` hold as well.
-
-**The order of parts** (`order/holds_marked`, any number of exports of 4 designs, killed after any step, up to 3 steps that the
-disk refuses in each: 2,646 states, depth 19). No project file has a part at a place that `part-order.json` does not know,
-unless the folder has the mark of an export anew that was cut off, and then only another export anew is taken. It is not enough
-that `part-order.json` goes in first:
+It is not enough that `part-order.json` goes in first. `order/fault_…` shows what each other rule is for:
 
 - What a failed export moved has to go back with the last file first (`fault_first_alone_…`)
-- When the way back goes on after a file that cannot be put back, the order has to stay new as well. Otherwise the next export
-  can put another part in that place, without any kill (`fault_goes_on_swap`). A way back that stops there needs no such rule
-- An export anew needs the mark, since no order of the moves helps it. Without the mark a kill of one lets such a swap in too
-  (`limit_no_mark_swap`)
+- When a file cannot be put back, the order has to stay new as well. Otherwise the next export can put another part in that
+  place, without any kill (`fault_goes_on_swap`)
+- An export anew needs the mark, since no order of the moves helps it (`limit_no_mark_swap`)
 
-After a kill the order can know a part that no file has yet, and a design with another part in its place is refused.
+## Real and still open
 
-**What is in a folder** (`there/holds`, 4 exports of 3 designs, 2 changes by a person, 2 steps that the disk refuses: 987,996
-states, depth 30; `there/holds_lost_list`, where the hidden list can get lost: 1,133,614, depth 30):
+`budget/found_in_pool`: a thread that waits with its budget on can take on a whole run of another caller, which then counts for
+the wrong budget. The kernel takes the budget off while it waits, and there the claims above hold. The judge of the
+files, `bloodcad-check`, has threads of its own that know nothing of that, and `verify` calls it with the budget on. So in a
+program that verifies several designs on the threads of one pool, one without any limit can be refused with the limit of
+another. It was seen in the real code after 13 of them.
 
-| Claim | Property |
-|---|---|
-| Files are called those of this design only when all of them are as its export writes them | `FreshIsFresh`, `CannotTellIsSaid` |
-| When they are, no other answer comes, but that nobody can tell after an export anew that was cut off. With the list | `FreshIsTold` |
-| Exactly the files that a person changed are called changed. With the list | `ChangedIsByHand` |
-| Old and missing files are called stale, and changed ones never. With the list | `StaleIsNotByHand` |
-| No export replaces a file that is called changed | `ChangedIsKept` |
+The tests found another one, which no model shows. A second export of a design with a requirement writes `report.json` anew although nothing
+changed, since the answers about the layout move behind those about requirements. When the hidden list of files is lost, that export
+is even refused, as if something else had written the report. The models take the reports of one design as the same file, so `there` uses
+designs without a requirement (`a_second_export_of_a_design_with_a_requirement_changes_no_file`).
 
-Where nobody can tell (no report, a broken one, the mark of an export anew) the answer is a refusal of its own. A folder that an export
-writes into is refused too, which is in `look`.
+Earlier versions had four more, which these models or their ties found. They are repaired, and each is a mistake here
+now that has to be found, or an ordinary test: a part in the place of another after a kill (`folder/fault_order_last`), a
+folder of two designs that counted as up to date (`folder/fault_digest_alone`), files that stayed new and were not named
+(`models faults`), and a folder that stayed locked after its export (`crates/bloodcad/tests/starting.rs`).
 
 ## Known limits
 
@@ -101,11 +83,14 @@ They are in the models as `limit_….cfg`, and no fault of the steps:
 - Work that a person saves in the moments while an export or `fmt` already replaces that file is lost
 - A disk that knows no locks, such as some network drives, lets two exports write at once. Then a folder can end with
   files of both
+- After an export that was killed, the folder can remember a part that no file has yet. A design with another part in that place
+  is refused, and so is every design after an export anew that was killed. `export_anew`, or `--anew` of the command, gets out of
+  both. The tests do that after a kill between any two files
 - "Stale, and nothing changed by hand" does not promise that the next export goes through. A file of the design that the report
   does not name can still be changed by hand, and then the export is refused (`there/limit_replaced`)
 - An export that lays a folder out anew keeps a file that a person changed, and the numbers of the parts in it no longer fit
 - In a copy of a folder without its hidden list, a changed report that still can be read counts as the one of the export
-- A look that compares every file but keeps no export away can call a folder good that never was as a whole
+- A look at a folder on a disk without locks can call it good although it never was as a whole
 
 ## Not proven
 
@@ -123,17 +108,19 @@ They are in the models as `limit_….cfg`, and no fault of the steps:
 
 | Tie | Covers | Does not cover |
 |---|---|---|
-| `models logs` runs tests that write down each step of the real code, on the usual disk and in memory, and WarpSpec finds the same steps in the model | save: a kill before every step, one and two refusals of the disk, a second export at each step, work of a person. folder: a kill between any two moves, all pairs of designs, exceptions. budget: real threads that share pieces | a second folder in one export; looks of the command; a layout that is refused; `replace` |
-| `models faults` puts 15 mistakes into a copy of the real code, and each has to be found where it is | that these comparisons can fail | |
+| `models logs` runs tests that write down each step of the real code, on the usual disk and in memory, and WarpSpec finds the same steps in the model | save: a kill before every step, one and two refusals of the disk, a second export at each step, work of a person, folders laid out anew. folder: a kill between any two moves, all pairs of designs, exceptions, and what `files_in` says after each. there: exports, files that a person changes or removes, a lost list, and which files `files_in` calls stale or changed. budget: real threads that share pieces | a second folder in one export; a layout that is refused; `order`, `look` and `replace` by themselves |
+| `models faults` puts 23 mistakes into a copy of the real code, and each has to be found where it is | that these comparisons can fail | |
 | Ordinary tests compare the steps with [save/steps.txt](save/steps.txt) and [folder/files.txt](folder/files.txt), so a change of the code that the models do not follow fails without any tool | the order of the steps and files | the budget, whose steps have no list; `models faults` stops when their place in the code is gone |
 | Real programs are killed while they export (`crates/bloodcad/tests/dying.rs`) and lay out a model (`crates/cli/tests/at_once.rs`) | the locks and files of the system itself | which step a kill hits is left to chance |
 
-The lists of steps are of the version beside this file. The models of `look` and `replace` have only the tests in the last row and `found_same`.
+The steps of `order` are those of `save` for three files, whose comparison has the same order, way back and mark. In `folder` a
+killed export writes the files of one that ended, on a disk that is gone after some moves. In `there` no export is killed or fails,
+since `folder` and `save` have that. The lists of steps are of the version beside this file.
 
 Against an earlier version in another language, whose model was the start of this one, the steps of saving differ so: a link
 in the way is refused instead of followed; the list of files is written in the staging folder and moved, instead of beside
-the files; a new copy can be there half under its own name, since only the staging folder has it; and all folders are locked
-one after the other before any is read. The order of the other steps is the same.
+the files; a new copy can be there half under its own name, since only the staging folder has it; all folders are locked
+one after the other before any is read; the order of parts goes in first and out last; and what cannot be put back is named in full.
 
 ## Running them
 
