@@ -1038,6 +1038,25 @@ fn inner(one: Length) -> Text {
             "0",
             "write `gap: 0`",
         ),
+        // other calls have these names too, for values of other types
+        (
+            "fn row(one: Seat, two: Seat) -> Result<Mate> { distance(one, two, gap: 1mm) }",
+            "1mm",
+            "one, two",
+            "write `stays: one, moves: two`",
+        ),
+        (
+            "fn row(one: Seat, two: Seat) -> Result<Mate> { angle(one, two, angle: 9deg) }",
+            "1mm",
+            "one, two",
+            "write `stays: one, moves: two`",
+        ),
+        (
+            "fn row(one: FaceFinder, two: FaceFinder) -> FaceFinder { beside(one, two) }",
+            "1mm",
+            "one, two",
+            "write `finder: one, face: two`",
+        ),
         (
             "struct Tube { at: Point2, inner: Option<Length>, outer: Length }",
             "Tube((0mm, 0mm), 3mm, 5mm)",

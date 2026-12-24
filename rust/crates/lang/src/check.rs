@@ -4,6 +4,7 @@
 //! so their order does not matter, and one that needs itself is found
 
 mod call;
+mod choose;
 mod core;
 mod expr;
 mod fit;
@@ -23,7 +24,7 @@ use bloodcad::Design;
 use bloodcad_units::{Dimension, Unit};
 
 pub use self::call::habit;
-pub use self::core::CORE;
+pub use self::core::{CORE, CoreFunction};
 pub use self::input::{InputKind, ProgramInput};
 use self::named::Declared;
 

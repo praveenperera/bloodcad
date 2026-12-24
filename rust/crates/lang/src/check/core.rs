@@ -172,7 +172,7 @@ impl CoreFunction {
     }
 
     /// The names of its parameters
-    pub(super) fn names(&self) -> impl Iterator<Item = &'static str> {
+    pub(crate) fn names(&self) -> impl Iterator<Item = &'static str> {
         self.parameters().map(|(name, _)| name)
     }
 

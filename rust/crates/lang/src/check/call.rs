@@ -1,11 +1,11 @@
 //! Calls: which function is meant, and which value goes to which parameter
 
-use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use bloodcad_units::UNITS;
 
+use super::choose::Values;
 use super::core::Rest;
 use super::fit::{listed_hint, solid_hint};
 use super::show::debugged;
@@ -72,7 +72,7 @@ impl Checker<'_> {
         let candidates: Vec<Function> = self.registry.named(&name.text).cloned().collect();
         let of_core = core::find(&name.text);
         if let (None, [only]) = (of_core, candidates.as_slice()) {
-            return self.call_host(only, None, arguments, span);
+            return self.call_host(only, None, Values::new(arguments), span);
         }
         if let (Some(own), []) = (of_core, candidates.as_slice()) {
             let values = self.in_order(own, 0, arguments, span)?;
@@ -96,70 +96,10 @@ impl Checker<'_> {
                 None => Err(self.wrong_receiver(&receiver, name, &candidates)),
             };
         }
-        // some names make a shape and narrow a description too, such as `cylinder`. Without a dot they make the shape
-        let makes = |function: &&Function| match function.parameters.first() {
-            Some(first) => first.name_needed,
-            None => arguments.is_empty(),
-        };
-        if let Some(own) = candidates.iter().find(makes) {
-            return self.call_host(own, None, arguments, span);
-        }
-        // more than one, or a function for any type: the value of the first parameter decides, as the one before a dot does. It is
-        // the one with that name, or else the first one without a name
-        let is_first = |written: &Name| {
-            let of_sdk = candidates
-                .iter()
-                .filter_map(|function| function.parameters.first())
-                .any(|first| first.name == written.text);
-            of_sdk || of_core.and_then(|own| own.names().next()) == Some(&*written.text)
-        };
-        let first = arguments
-            .iter()
-            .position(|own| own.name.as_ref().is_some_and(is_first))
-            .or_else(|| arguments.iter().position(|own| own.name.is_none()));
-        if let (false, Some(first)) = (candidates.is_empty(), first) {
-            let argument = &arguments[first];
-            let rest = if first == 0 {
-                Cow::Borrowed(&arguments[1..])
-            } else {
-                Cow::Owned([&arguments[..first], &arguments[first + 1..]].concat())
-            };
-            let value = match self.expr(&argument.value, None) {
-                Ok(value) => value,
-                Err(told) => {
-                    self.check_loose(&rest);
-                    return Err(told);
-                }
-            };
-            let receiver = Receiver {
-                value,
-                expr: &argument.value,
-                name: argument.name.as_ref(),
-            };
-            return self.call_on(receiver, name, &rest, span);
+        if !candidates.is_empty() {
+            return self.call_one_of(name, &candidates, arguments, span);
         }
         self.check_loose(arguments);
-        if !candidates.is_empty() {
-            // the one that works on a value and knows most of the written names
-            let known = |function: &&Function| {
-                let has = |name: &Name| function.parameters.iter().any(|own| own.name == name.text);
-                let names = arguments.iter().filter_map(|own| own.name.as_ref());
-                names.filter(|name| has(name)).count()
-            };
-            let shown = candidates
-                .iter()
-                .filter(|function| !function.parameters.is_empty())
-                .rev()
-                .max_by_key(known)
-                .map(Function::signature)
-                .unwrap_or_default();
-            let problem = Diagnostic::new(
-                ErrorCode::MissingArgument,
-                span,
-                format!("`{}` needs a value that it works on", name.text),
-            );
-            return Err(self.tell(problem.hint(format!("write it first: `{shown}`"))));
-        }
         Err(self.unknown_call(name, None))
     }
 
@@ -278,7 +218,7 @@ impl Checker<'_> {
     }
 
     /// A call whose first value is known
-    fn call_on(
+    pub(super) fn call_on(
         &mut self,
         receiver: Receiver<'_>,
         name: &Name,
@@ -300,7 +240,7 @@ impl Checker<'_> {
         if let Some(function) =
             exact.or_else(|| candidates.iter().find(|function| fits(self, function)))
         {
-            return self.call_host(function, Some(receiver), arguments, span);
+            return self.call_host(function, Some(receiver), Values::new(arguments), span);
         }
         // a list of faces takes no conditions on faces, and `flat` is one of them besides what it is for lists of lists
         let is_described = !matches!(&ty, Type::List(inner) if matches!(**inner, Type::List(_)))
@@ -587,7 +527,7 @@ impl Checker<'_> {
             &name.text,
             &signature.parameters,
             receiver,
-            arguments,
+            Values::new(arguments),
             span,
             None,
         );
@@ -754,18 +694,18 @@ impl Checker<'_> {
         })
     }
 
-    fn call_host(
+    pub(super) fn call_host(
         &mut self,
         function: &Function,
         receiver: Option<Receiver<'_>>,
-        arguments: &[Argument],
+        values: Values<'_>,
         span: Span,
     ) -> Checked {
         let codes = self.arguments(
             function.name,
             &function.parameters,
             receiver,
-            arguments,
+            values,
             span,
             Some(function),
         );
@@ -795,7 +735,14 @@ impl Checker<'_> {
                 name_needed: false,
             })
             .collect();
-        let codes = self.arguments(&record.name, &parameters, None, arguments, span, None);
+        let codes = self.arguments(
+            &record.name,
+            &parameters,
+            None,
+            Values::new(arguments),
+            span,
+            None,
+        );
         let code = codes
             .and_then(|codes| fields_code(&parameters, codes))
             .map(Kind::any);
@@ -846,7 +793,14 @@ impl Checker<'_> {
                     name_needed: false,
                 })
                 .collect();
-            let codes = self.arguments(&case.text, &parameters, None, arguments, span, None);
+            let codes = self.arguments(
+                &case.text,
+                &parameters,
+                None,
+                Values::new(arguments),
+                span,
+                None,
+            );
             let code = codes.and_then(|codes| fields_code(&parameters, codes));
             let code =
                 code.map(|fields| Kind::any(fields.map(move |fields| Variant { tag, fields })));
@@ -858,7 +812,7 @@ impl Checker<'_> {
             .find(|own| *own.name == *case.text)
             .cloned();
         match own {
-            Some(own) => self.call_host(&own, None, arguments, span),
+            Some(own) => self.call_host(&own, None, Values::new(arguments), span),
             None => {
                 self.check_loose(arguments);
                 Err(self.unknown_case(case, &ty))
@@ -1099,10 +1053,14 @@ impl Checker<'_> {
         function: &str,
         parameters: &[Parameter],
         receiver: Option<Receiver<'_>>,
-        arguments: &[Argument],
+        values: Values<'_>,
         span: Span,
         host: Option<&Function>,
     ) -> Option<Vec<AnyCode>> {
+        let Values {
+            written: arguments,
+            mut seen,
+        } = values;
         let before = self.problems.len();
         if let (Some(receiver), []) = (&receiver, parameters) {
             let problem = Diagnostic::new(
@@ -1135,11 +1093,6 @@ impl Checker<'_> {
             .map(|own| format!("{}: {}", own.name, own.ty))
             .collect::<Vec<_>>()
             .join(", ");
-        if let Some(name) = receiver.as_ref().and_then(|receiver| receiver.name)
-            && names.first() != Some(&&*name.text)
-        {
-            self.unknown_argument(function, &names, &signature, name, &open);
-        }
         let mut places = self.named_places(function, &names, &signature, arguments, &mut open);
         // a variable that is named like a parameter
         let mut elsewhere: Vec<(usize, usize)> = Vec::new();
@@ -1170,10 +1123,11 @@ impl Checker<'_> {
         let mut told = false;
         for (at, argument) in arguments.iter().enumerate() {
             let named = argument.name.is_some();
-            let place = match places[at] {
-                Some(place) => place,
+            let seen = seen[at].take();
+            let (place, seen) = match places[at] {
+                Some(place) => (place, seen),
                 None if named => {
-                    let _ = self.value(&argument.value);
+                    self.check_alone(seen, &argument.value);
                     continue;
                 }
                 None => {
@@ -1183,7 +1137,7 @@ impl Checker<'_> {
                     let only = match left.as_slice() {
                         _ if is_first => Some(0),
                         [] => {
-                            let _ = self.value(&argument.value);
+                            self.check_alone(seen, &argument.value);
                             let problem = Diagnostic::new(
                                 ErrorCode::UnknownArgument,
                                 argument.value.span,
@@ -1222,13 +1176,13 @@ impl Checker<'_> {
                     match only {
                         Some(only) if by_name.is_empty() => {
                             by_place |= is_first;
-                            only
+                            (only, seen)
                         }
                         _ => {
                             let nameless = only.map_or(nameless.clone(), |only| vec![only]);
                             let left = only.map_or(left, |only| vec![only]);
                             let taken = self.by_type(
-                                &argument.value,
+                                (&argument.value, seen),
                                 parameters,
                                 &nameless,
                                 &by_name,
@@ -1242,19 +1196,12 @@ impl Checker<'_> {
                                     if self.needs_name(parameter, argument) {
                                         unclear.push((at, vec![place]));
                                     }
-                                    codes[place] = Some(match value {
-                                        Some(value) => self.fitted(
-                                            &value,
-                                            &argument.value,
-                                            &parameter.ty,
-                                            &format!("`{}` of `{function}`", parameter.name),
-                                        ),
-                                        None => self.value_of(
-                                            &argument.value,
-                                            &parameter.ty,
-                                            &format!("`{}` of `{function}`", parameter.name),
-                                        ),
-                                    });
+                                    codes[place] = Some(self.given(
+                                        value,
+                                        &argument.value,
+                                        &parameter.ty,
+                                        &format!("`{}` of `{function}`", parameter.name),
+                                    ));
                                     continue;
                                 }
                                 ByType::Several(all) => {
@@ -1275,7 +1222,8 @@ impl Checker<'_> {
             if !named && self.needs_name(parameter, argument) {
                 unclear.push((at, vec![place]));
             }
-            codes[place] = Some(self.value_of(
+            codes[place] = Some(self.given(
+                seen,
                 &argument.value,
                 &parameter.ty,
                 &format!("`{}` of `{function}`", parameter.name),
@@ -1319,6 +1267,27 @@ impl Checker<'_> {
         filled.collect()
     }
 
+    /// The code of a value for a parameter, which the choice of the call may have checked already
+    fn given(
+        &mut self,
+        seen: Option<Typed>,
+        value: &Expr,
+        ty: &Type,
+        place: &str,
+    ) -> Option<AnyCode> {
+        match seen {
+            Some(seen) => self.fitted(&seen, value, ty, place),
+            None => self.value_of(value, ty, place),
+        }
+    }
+
+    /// Checks a value that no parameter takes, for problems of its own
+    fn check_alone(&mut self, seen: Option<Typed>, value: &Expr) {
+        if seen.is_none() {
+            let _ = self.value(value);
+        }
+    }
+
     /// The parameters that written names say. Tells about names that no parameter has, or that come twice
     pub(super) fn named_places(
         &mut self,
@@ -1355,7 +1324,7 @@ impl Checker<'_> {
     }
 
     /// Whether a variable can go to a parameter that is named like it, without saying anything if not
-    fn fits_name(&mut self, name: &Name, ty: &Type) -> bool {
+    pub(super) fn fits_name(&mut self, name: &Name, ty: &Type) -> bool {
         let own = self
             .body
             .locals
@@ -1390,7 +1359,7 @@ impl Checker<'_> {
     /// its name, though it stands at another place
     fn by_type(
         &mut self,
-        value: &Expr,
+        (value, seen): (&Expr, Option<Typed>),
         parameters: &[Parameter],
         nameless: &[usize],
         by_name: &[usize],
@@ -1403,10 +1372,14 @@ impl Checker<'_> {
             .map(|at| self.has_form(value, &parameters[*at].ty, Around::Outer))
             .collect();
         let (fits, checked) = match by_form {
-            Some(fits) => (fits, None),
-            None => {
-                let Ok(checked) = self.expr(value, None) else {
-                    return ByType::Told;
+            Some(fits) if seen.is_none() => (fits, None),
+            _ => {
+                let checked = match seen {
+                    Some(seen) => seen,
+                    None => match self.expr(value, None) {
+                        Ok(checked) => checked,
+                        Err(Told) => return ByType::Told,
+                    },
                 };
                 let fits = could
                     .iter()
@@ -1435,7 +1408,7 @@ impl Checker<'_> {
     }
 
     /// Whether a value that gets its type from its parameter can have this one. None for a value with a type of its own
-    fn has_form<'a>(&self, value: &'a Expr, ty: &Type, around: Around) -> Option<bool> {
+    pub(super) fn has_form<'a>(&self, value: &'a Expr, ty: &Type, around: Around) -> Option<bool> {
         let inner = match ty {
             Type::Option(inner) => inner,
             _ => ty,
@@ -1515,7 +1488,7 @@ impl Checker<'_> {
 
     /// Whether a value in a list, a tuple or a branch may have a type there. It is not checked yet, so a doubt is a yes: then the call asks for
     /// a name that it could do without, and takes none for another one
-    fn could_be(&self, value: &Expr, ty: &Type, around: Around) -> bool {
+    pub(super) fn could_be(&self, value: &Expr, ty: &Type, around: Around) -> bool {
         if let Some(could) = self.has_form(value, ty, around) {
             return could;
         }
@@ -1760,7 +1733,7 @@ enum ByType {
 
 /// Where a value stands that is looked at before it is checked
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Around {
+pub(super) enum Around {
     /// All names in it are those around the call
     Outer,
     /// It may use names from a pattern or a block in the value, which nobody knows yet
