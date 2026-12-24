@@ -31,9 +31,11 @@ struct Together {
     warned_again: u64
     builds: u64
     most: u64
+    /// Those of every build so far
+    warnings: Warnings
 }
 
-fn Together.of(move levers: Vec<Lever>, most: u64) -> Together {
+fn Together.of(move levers: Vec<Lever>, most: u64, move warnings: Warnings) -> Together {
     let (pairs, late): (Vec<Pair>, Vec<Pair>) = ([], [])
     for a in 0..levers.len() { for b in (a + 1)..levers.len() {
         for i in 0..levers[a].ends.len() { for j in 0..levers[b].ends.len() {
@@ -45,7 +47,7 @@ fn Together.of(move levers: Vec<Lever>, most: u64) -> Together {
     for p in late { pairs.push(p) }
     let left: Set<Pair> = Set.new()
     for p in pairs { left.insert(p) }
-    Together { levers, left, pairs, bad: [], warned_again: 0, builds: 0, most }
+    Together { levers, left, pairs, bad: [], warned_again: 0, builds: 0, most, warnings }
 }
 
 fn pairs_in(row: [Stand]) -> Vec<Pair> {
@@ -187,6 +189,7 @@ fn Together.build<M: Model>(mut t: Together, declared: Declared, start: Map<str,
         at += some.len()
         t.builds += some.len()
         for r in move std.tasks.par_map(some, { moves => outcome<M>(declared, start, moves, printer, files) }) {
+            t.warnings.add(End { moves: t.moves(rows[out.len()]), result: r.clone() })
             if r.is_good() { for p in pairs_in(rows[out.len()]) { t.left.remove(p) } }
             out.push(r)
         }
@@ -224,11 +227,10 @@ fn EndResult.fails(r: EndResult) -> bool { !r.is_good() && !(r is .Refused(_)) }
 fn EndResult.warns(r: EndResult) -> bool { r is .Built { passed: true, open, .. } && !open.is_empty() }
 /// Whether both fail, or the model refuses both
 fn EndResult.is_like(a: EndResult, b: EndResult) -> bool { !a.is_good() && !b.is_good() && (a is .Refused(_)) == (b is .Refused(_)) }
-/// Whether it warns about something that no line above has. The numbers of a warning change with nearly every size, so another number is
-/// no news
+/// Whether it warns about something that no line above has
 fn EndResult.has_news(r: EndResult, known: [Check]) -> bool {
     match r {
-        .Built { open, .. } => open.any { c => !known.any { k => k.kind == c.kind && k.parts == c.parts } }
+        .Built { open, .. } => open.any { c => !known.any { k => k.is_same_trouble(c) } }
         _ => false
     }
 }
@@ -242,7 +244,6 @@ fn Together.summary(t: Together, ends: [End]) -> str {
     let out = "  together: ${if t.left.is_empty() { "all ${t.pairs.len()}" } else { "$settled_ of ${t.pairs.len()}" }} pairs of ends in ${t.builds} builds"
     if refused > 0 { out.push(", $refused ${if refused == 1 { "combination" } else { "combinations" }} refused by the model, which is no failure") }
     if failed > 0 { out.push(", $failed ${if failed == 1 { "combination" } else { "combinations" }} failed") }
-    if t.warned_again > 0 { out.push(", ${t.warned_again} with a warning from above, maybe with other numbers") }
     if !t.left.is_empty() { out.push(". `--builds ${2 * t.most}` tries more") }
     out.push("\n  Values between the ends, and three or more ends together, can still go wrong\n")
     out

@@ -73,16 +73,15 @@ layer BuildReaching: Builder {
     }
 }
 
-test "check --ends says as above only for the same words" {
+test "check --ends has one line for each warning, with the sizes that have it" {
     provide { std.sys.MemFs, std.sys.Stdio.Capture, std.tasks.PoolTasks, BuildReaching } {
         assert run<Reaching>(["check", "--ends"])? == 0
-        let lines = [l.clone() for l in std.sys.Stdio.CaptureControl.stdout_text()?.split("\n") if l.contains("WARN foot thing: ")]
-        // as given, the longest arm, another block that changes nothing for the post, an arm to the other side, and all high
-        assert lines.len() == 5 && lines[0].contains("That is tall for its foot")
-        assert lines[1].contains(" degrees ") && lines[1].contains("The weight of the part is beside its foot") && !lines[1].contains("as above")
-        assert lines[2].contains(" mm ") && lines[2].ends_with(", as above")
-        assert lines[4].contains("The weight of the part is beside its foot") && !lines[4].contains("as above")
-        assert lines[3].contains("That is tall for its foot") && !lines[3].contains("as above")
+        let lines = [l.clone() for l in std.sys.Stdio.CaptureControl.stdout_text()?.split("\n") if l.contains("WARN foot thing")]
+        // as given, with another block and with an arm to the other side the post is tall for its foot. With the longest arm, alone and with
+        // all high, its weight is beside the foot
+        assert lines.len() == 3 && lines[0].contains("WARN foot thing: ") && lines[0].contains("That is tall for its foot")
+        std.test.assert_eq("again", lines[1], "  WARN foot thing, as above at 3 of 5 sizes")
+        assert lines[2].starts_with("  WARN foot thing, at 2 of 5 sizes, first with reach=60: -0.7768 degrees ") && lines[2].contains("The weight of the part is beside its foot")
     }
 }
 

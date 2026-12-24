@@ -149,6 +149,8 @@ fn Check.is_about_motion(c: Check) -> bool { c.kind == .Movement || c.kind == .R
 
 /// The line of a check for a person: what, which parts, the measured value beside its limit, and what is wrong
 fn Check.line(c: Check) -> str { "${c.short_line()}${if c.outcome == .Passed && !c.is_about_motion() { "" } else { " ${c.text}" }}\n" }
+/// What it checks, and of which parts
+fn Check.about(c: Check) -> str { "${c.kind.name()} ${std.text.join(c.parts, ", ")}" }
 /// The line without the words about what is wrong
 fn Check.short_line(c: Check) -> str {
     let mark = match c.outcome { .Passed => "ok  ", .Warned => "WARN", .Failed => "FAIL" }
@@ -157,7 +159,7 @@ fn Check.short_line(c: Check) -> str {
     let limit = if c.at_least is .Some(low) {
         if c.at_most is .Some(high) { if low == high { " (must be ${plain(low)})" } else { " (must be ${plain(low)} to ${plain(high)})" } } else { " (must be at least ${plain(low)})" }
     } else if c.at_most is .Some(high) { " (must be at most ${plain(high)})" } else { "" }
-    "  $mark ${c.kind.name()} ${std.text.join(c.parts, ", ")}:$measured$limit${if c.fit is .Some(fit) { ", ${fit.name()}" } else { "" }}"
+    "  $mark ${c.about()}:$measured$limit${if c.fit is .Some(fit) { ", ${fit.name()}" } else { "" }}"
 }
 
 /// The parts, the gaps, and what is wrong. `--json` has every check

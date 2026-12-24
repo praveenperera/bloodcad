@@ -869,7 +869,7 @@ all of theirs. Texts and files stay as they are. The others keep their defaults,
 | Line | Meaning |
 | --- | --- |
 | `ok` | It was built, and no check complains |
-| `WARN` | A check warns, with its line below. `as above` marks one whose words the first line has too |
+| `WARN` | A check warns. For the sizes as given, its line follows |
 | `FAIL` | A check fails, or a step gives no shape. Repair the model, or make the range smaller |
 | `no` | The model refuses the size with `kit.bad_combination`. That is an answer, so it is no failure |
 
@@ -887,6 +887,16 @@ all high, and for what goes wrong:
 As long as builds are left, such a line names only dimensions that it takes: leave any one out, and it is gone. You can give them to
 `check` as they are. The last lines say how many of the pairs were tried. The limit is 40 builds. `--builds 80` raises it, and
 `--builds 0` moves one dimension at a time only.
+
+At the end, each warning has one line, with how many sizes have it. The words are those of the first one:
+
+```
+  WARN body-width box, at 3 of 21 sizes, first with wall=0.8: 0.42 mm (must be at least 0.5) wide at the narrowest place...
+  WARN foot box, as above at 15 of 21 sizes, worst with height=200 (5.2 mm)
+```
+
+`as above` stands for a warning that the sizes as given have too. `worst` names the size where it is farthest from its limit.
+`ready` shows only the lines that tell something new: a warning that the given sizes do not have, or one that gets worse.
 
 The exit status is 1 if there is a `FAIL`. With `--json`, the report has the format `kit-ends` and lists the `ends`, each with
 its `dimension`, `value`, `result` (`passed`, `failed` or `refused`), the `problem` if there is no object, and the `checks` that did

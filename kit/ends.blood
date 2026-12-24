@@ -49,6 +49,8 @@ fails { Error, Problems, std.sys.IoError } {
     let first = End { moves: [], result: built(judged<M>(declared, start, printer, files, [])?.verdict) }
     if !json { std.sys.Stdio.write_out("${printer.line()}${M.id()}, each dimension at the ends of its range\n${first.text([])}")? }
     let known = if first.result is .Built { open, .. } { open.clone() } else { [] }
+    let warnings = Warnings.new()
+    warnings.add(first)
     let all: Vec<End> = [first]
     let left: Vec<(Spec, Value)> = []
     for s in declared.specs { for v in s.range.ends(start.lookup(s.name) ?? s.range.default()) { left.push((s.clone(), v.clone())) } }
@@ -58,6 +60,7 @@ fails { Error, Problems, std.sys.IoError } {
         at += some.len()
         for end in move std.tasks.par_map(some, { m => End { moves: [m.clone()], result: outcome<M>(declared, start, [m.clone()], printer, files) } }) {
             if !json { std.sys.Stdio.write_out(end.text(known))? }
+            warnings.add(end)
             all.push(end)
         }
     }
@@ -69,13 +72,13 @@ fails { Error, Problems, std.sys.IoError } {
     }
     let said: Vec<Check> = []
     for e in all { if e.result is .Built { open, .. } { for c in open { said.push(c.clone()) } } }
-    let together = Together.of(move levers, most)
+    let together = Together.of(move levers, most, move warnings)
     let sets = try_together<M>(mut together, declared, start, printer, files, said, !json)?
     let good = !all.any { e => e.failed() } && !sets.any { e => e.failed() }
     if json {
         let file = EndsFile { format: "kit-ends", version: 1, model: M.id(), result: result(good), printer: printer.entry(), files: [f.entry() for f in files], dimensions: value_entries(declared.specs, start), ends: [e.entry() for e in all], together: together.entry(sets) }
         std.sys.Stdio.write_out("${std.json.encode_pretty(file)}\n")?
-    } else { std.sys.Stdio.write_out(together.summary(sets))? }
+    } else { std.sys.Stdio.write_out("${together.summary(sets)}${together.warnings.text()}")? }
     all.append_move(move sets)
     hint(topics_at(all))
     if good { 0 } else {
@@ -110,7 +113,7 @@ fn End.failed(e: End) -> bool { e.result is .Broken(_) || e.result is .Built { p
 
 /// As the user would give it to `check`
 fn End.name(e: End) -> str {
-    if e.moves.is_empty() { return "as given" }
+    if e.moves.is_empty() { return AS_GIVEN.clone() }
     let all: Vec<str> = ["${m.0.name}=${m.1.written()}" for m in e.moves]
     std.text.join(all, " ")
 }
@@ -120,7 +123,8 @@ fn Check.is_like(a: Check, b: Check) -> bool {
     a.kind == b.kind && a.outcome == b.outcome && a.parts == b.parts && a.text == b.text
 }
 
-/// One line, and one for each check that did not pass. What `known` has got its words already
+/// One line, and one for each check that fails. What `known` has got its words already. Those that only warn come once for all sizes, and
+/// here just for the sizes as given
 fn End.text(e: End, known: [Check]) -> str {
     match e.result {
         .Refused(why) => "  no   ${e.name()}: refused, ${why.message()}\n"
@@ -128,6 +132,7 @@ fn End.text(e: End, known: [Check]) -> str {
         .Built { passed, open, tally } => {
             let out = "  ${if !passed { "FAIL" } else if open.is_empty() { "ok  " } else { "WARN" }} ${e.name()}: $tally\n"
             for c in open {
+                if c.outcome == .Warned && !e.moves.is_empty() { continue }
                 let is_known = known.any { k => k.is_like(c) }
                 out.push("     ${if is_known { "${c.short_line()}, as above\n" } else { c.line() }}")
             }

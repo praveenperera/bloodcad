@@ -159,17 +159,8 @@ fn try_ends(program: str, made: Made, folder: str, args: [str]) -> steps.Outcome
     run_all(commands)
 }
 
-/// The ends with a warning that the sizes themselves do not have. The kit marks the others with "as above"
+/// The warnings that the sizes themselves do not have, or that get worse at an end. The kit has one line for each, with how many sizes
+/// have it
 fn new_warnings(said: str) -> str {
-    let out: Vec<str> = []
-    let head = ""
-    for line in said.lines() {
-        if line.starts_with("     ") {
-            if !head.is_empty() && !line.ends_with(", as above") {
-                if out.is_empty() || !out.contains(head) { out.push(head.clone()) }
-                out.push(line.clone())
-            }
-        } else { head = if line.starts_with("  WARN ") && !line.starts_with("  WARN as given") { line.clone() } else { "" } }
-    }
-    std.text.join(out, "\n")
+    std.text.join([line.clone() for line in said.lines() if line.starts_with("  WARN ") && (line.contains(" sizes, first with ") || line.contains(" sizes, worst with "))], "\n")
 }
