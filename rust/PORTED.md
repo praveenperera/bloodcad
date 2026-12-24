@@ -4,9 +4,9 @@ This table is for people who port the rest of the kernel, and for people who com
 for each file of the Blood package `cad` which module of `crates/kernel/src` holds it, and in what it differs. Whoever ports
 a function changes its row in the same commit.
 
-Five areas have tables of their own: [choosing, measuring and features](PORTED-topology.md), [fields, lattices and free-form
-surfaces](PORTED-fields.md), [files of other programs](PORTED-files.md), [surface detail](PORTED-detail.md), and
-[assemblies, gears, joints and motion](PORTED-mechanisms.md).
+Six areas have tables of their own: [choosing, measuring and features](PORTED-topology.md), [fields, lattices and free-form
+surfaces](PORTED-fields.md), [files of other programs](PORTED-files.md), [surface detail](PORTED-detail.md),
+[assemblies, gears, joints and motion](PORTED-mechanisms.md), and [pictures](PORTED-pictures.md).
 
 - **Ported**: every function that something ported needs is there, with the same method, constants and order of steps.
   What is missing of such a file stands in its row

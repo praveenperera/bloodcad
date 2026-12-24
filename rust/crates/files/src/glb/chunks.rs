@@ -74,3 +74,6 @@ pub(super) fn word(data: &[u8], at: usize) -> u32 {
     let bytes = [data[at], data[at + 1], data[at + 2], data[at + 3]];
     u32::from_le_bytes(bytes)
 }
+
+#[cfg(kani)]
+mod proofs;

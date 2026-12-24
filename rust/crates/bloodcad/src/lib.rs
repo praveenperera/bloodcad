@@ -52,6 +52,7 @@ mod name;
 mod painted;
 mod part;
 mod path;
+mod pictures;
 mod piece;
 mod pieces;
 mod place;
@@ -123,11 +124,12 @@ pub use name::Name;
 pub use painted::Painted;
 pub use part::{Body, Brim, Part, Supports};
 pub use path::Path;
+pub use pictures::Pictures;
 pub use piece::PrintedPiece;
 pub use pieces::{Halves, Resize};
 pub use place::{Axis, Direction, Move, Plane};
 pub use point::{Point2, Point3, polar};
-pub use print::{File, Leftovers, Project, Saved, save};
+pub use print::{File, Leftovers, Project, Saved, Skipped, save};
 pub use printer::{Bed, Fit, Gap, Printer};
 pub use repair::{
     DroppedPiece, Fewer, FewerTriangles, FilledHole, InnerSurface, Repair, RepairReport, Repaired,
@@ -214,6 +216,10 @@ struct StretchGuide;
 #[cfg(doctest)]
 #[doc = include_str!("../../../docs/frames.md")]
 struct FramesGuide;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/pictures.md")]
+struct PicturesGuide;
 
 #[cfg(doctest)]
 #[doc = include_str!("../../../docs/editing.md")]

@@ -7,7 +7,7 @@ use std::process::ExitCode;
 use bloodcad_check::Limits;
 use bloodcad_compare::{
     Asked, AskedOfCases, CaseAnswers, Comparison, Frozen, FrozenError, Limit, MakeError, Maker,
-    Precision, Problem, Sameness, Set, Verdict, against, compare,
+    PictureProblem, Precision, Problem, Sameness, Set, Verdict, against, compare, compare_pictures,
 };
 use clap::{Args, Parser, Subcommand};
 use mimalloc::MiMalloc;
@@ -69,6 +69,19 @@ enum What {
         /// The words with which a case is refused: `same` or `any`
         #[arg(long, value_name = "same|any")]
         reasons: Sameness,
+        /// Prints JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// Compares two PNG files pixel by pixel, or all of two folders by their names
+    Pictures {
+        /// The picture or the folder to compare with
+        first: PathBuf,
+        /// The picture or the folder to judge
+        second: PathBuf,
+        /// Most pixels of a picture that may differ, or `any`
+        #[arg(long, value_name = "COUNT")]
+        pixels: Limit,
         /// Prints JSON
         #[arg(long)]
         json: bool,
@@ -167,6 +180,8 @@ enum Failure {
     #[error("nothing was compared: {0}")]
     Exports(#[from] Problem),
     #[error("nothing was compared: {0}")]
+    Pictures(#[from] PictureProblem),
+    #[error("nothing was compared: {0}")]
     Frozen(#[from] FrozenError),
     #[error("the reference was not made: {0}")]
     Make(#[from] MakeError),
@@ -255,6 +270,15 @@ fn run(what: What) -> Result<Verdict, Failure> {
                 &Limits::USUAL,
             )?;
             tell("bloodcad-frozen-comparison", all.verdict(), &all, json)
+        }
+        What::Pictures {
+            first,
+            second,
+            pixels,
+            json,
+        } => {
+            let all = compare_pictures(&first, &second, pixels)?;
+            tell("bloodcad-picture-comparison", all.verdict(), &all, json)
         }
         What::Make {
             blood,
