@@ -21,6 +21,7 @@ pub mod judge;
 pub mod known;
 pub mod machined;
 pub mod mechanisms;
+pub mod pictures;
 pub mod shells;
 pub mod shown;
 pub mod skins;
