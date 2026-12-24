@@ -76,6 +76,9 @@ The corners between pressed walls are left out on purpose, as no limit for the w
   room that the code leaves (`CLEAR`, `MEET`, `TOUCH`) and on tests with random parts, and not on a proof
 - `decide.rs` takes the answers about two triangles as right. These are `look_into`,
   `unclear` and `keeps_off`
+- `decide.rs` is about the search for a first contact only. The one for the smallest gap has no model, and it leaves out what is
+  smaller than the limit by less than its accuracy. So `Motion::check` in the SDK, whose accuracy is a tenth of the gap,
+  passes parts that come up to a tenth closer than asked for
 - Skins (`with_touching`, `with_joined`) and the ways down of loose parts (`at_rest`) have no model here
 - `slide_to` has a search of its own, which nothing here is about
 - Where a movement is given as a path, it starts from 37 pieces, and each is compared with the path at three places. A bump
