@@ -1,7 +1,7 @@
-//! Angles that come out the same on every machine
+//! Functions of plain numbers that come out the same on every machine
 //!
 //! The functions of the standard library leave the last bit to the system, so the same program
-//! would make other triangles on another one. `clippy.toml` keeps them out of this crate. These
+//! would make other triangles on another one. `clippy.toml` keeps them out of all crates. These
 //! come with the program instead, and are right to within a unit in the last place
 
 /// Sine and cosine of an angle in radians

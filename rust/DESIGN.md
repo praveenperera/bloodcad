@@ -8,15 +8,18 @@ repository stay as the reference that results are compared with.
 
 | Crate | Holds | May use |
 | --- | --- | --- |
-| `units` | quantities, dimensions, the table of units | nothing here |
-| `kernel` | solids, drawings, Booleans, rounds, text outlines, measuring. Plain `f64` in mm and degrees | nothing here |
+| `trig` | sines, roots and powers of plain numbers, with the same bits on every machine | nothing here |
+| `units` | quantities, dimensions, the table of units | `trig` |
+| `kernel` | solids, drawings, Booleans, rounds, text outlines, measuring. Plain `f64` in mm and degrees | `trig` |
 | `files` | readers and writers for the files of other programs. Plain `f64` in mm | `kernel` |
 | `bloodcad` (SDK) | typed geometry, sizes, printers and fits, designs, requirements, verification, files, pictures of a design | `units`, `kernel`, `files`, `check`, `view` |
 | `check` | reads finished files and judges them against facts | nothing here, on purpose |
 | `view` | pictures of parts as PNG files, and the program that draws them | `kernel`, `files` |
-| `compare` | compares the exports of two engines, and exports with frozen results of the reference | `check` |
+| `compare` | compares the exports of two engines, and exports with frozen results of the reference | `check`, `trig` |
 | `lang` | syntax, types, evaluator, diagnostics | `units`, `bloodcad` |
 | `cli` | the `bloodcad` command | all |
+| `models` | three of the models in `models/` as Rust programs, to compare both ways | `bloodcad` |
+| `stress` | random parts that are judged against exact surfaces, and digests to compare two engines | `kernel`, `files`, `check` |
 
 `check` shares no code with `kernel`, so a fault in one does not hide in the other. `lang` holds no geometry, no
 requirement and no verdict: if a model needs one, it goes into the SDK, where Rust models get it too.
