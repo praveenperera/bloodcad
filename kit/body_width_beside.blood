@@ -1,0 +1,97 @@
+namespace kit
+
+/// Up to this far from a narrow place, in mm, the wider part that it belongs to is worth a word
+const WIDER_WITHIN: f64 = 3.0
+/// The steps on the way there, in mm
+const WIDER_STEP: f64 = 0.02
+/// Ways around a narrow place, over half a turn
+const WAYS_AROUND: u64 = 36
+
+/// What comes next on the way from a narrow place, and how far it is
+@derive(Copy) enum Beside { Wide(f64), Air(f64), Nothing }
+
+/// Says what a narrow place is part of when that is wider, so that nobody takes a groove for a wall of the whole part. Empty for others
+fn beside_text(solid: cad.Solid, found: Stroke, least: f64) -> str {
+    // the middle of a stroke can lie on the border to what is behind it, where nothing tells the two apart
+    for (x, y) in [(0.0f64, 0.0f64), (0.0, -1.0), (0.0, 1.0), (-1.0, 0.0), (1.0, 0.0)] {
+        let stroke = Stroke { size: found.size, at: found.at.plus(cad.v3(x, y, 0.0).times(WIDER_STEP / 2.0)) }
+        if across_level(solid, stroke) is .Some(across) { return beside_words(solid, stroke, across, least) }
+    }
+    ""
+}
+
+fn beside_words(solid: cad.Solid, stroke: Stroke, across: cad.V3, least: f64) -> str {
+    let along = cad.v3(-across.y, across.x, 0.0)
+    let up = cad.v3(0.0, 0.0, 1.0)
+    match (beside(solid, stroke.at, along, across, least), beside(solid, stroke.at, along.times(-1.0), across, least)) {
+        (.Wide(near), .Wide(far)) => return ". A hole or a mark comes close to another side there, and ${brief(near.max(far))} mm beside it the wall is wide enough"
+        (.Wide(near), .Air(far)) | (.Air(far), .Wide(near)) => return out_of_text(near + far)
+        _ => {}
+    }
+    match (beside(solid, stroke.at, up, across, least), beside(solid, stroke.at, up.times(-1.0), across, least)) {
+        (.Wide(near), .Air(far)) | (.Air(far), .Wide(near)) => out_of_text(near + far)
+        _ => ""
+    }
+}
+
+fn out_of_text(far: f64) -> str { ". It reaches only ${brief(far)} mm out of a wider place, as a raised stroke does, or what is left between two marks" }
+
+/// The level way across a stroke. A cut that leans may show one that no level way crosses at its width
+fn across_level(solid: cad.Solid, stroke: Stroke) -> Option<cad.V3> {
+    let slack = ASIDE.min(0.2 * stroke.size)
+    // several ways next to each other fit, and the true one is in their middle. Twice the angle, as a way and its opposite are one
+    let (x, y) = (0.0f64, 0.0f64)
+    for i in 0..WAYS_AROUND {
+        let degrees = 180.0 * i.to_f64() / WAYS_AROUND.to_f64()
+        let (sin, cos) = cad.sin_cos_degrees(degrees)
+        let way = cad.v3(cos, sin, 0.0)
+        let (inner, outer) = (way.times(stroke.size / 2.0 - slack), way.times(stroke.size / 2.0 + slack))
+        if ![inner, inner.times(-1.0)].all({ d => solid.contains(stroke.at.plus(d)) }) || [outer, outer.times(-1.0)].any({ d => solid.contains(stroke.at.plus(d)) }) { continue }
+        let (twice_sin, twice_cos) = cad.sin_cos_degrees(2.0 * degrees)
+        x += twice_cos
+        y += twice_sin
+    }
+    if x.abs() + y.abs() < 1e-6 { return .None }
+    let middle = std.f64.atan2(y, x) / 2.0
+    .Some(cad.v3(std.f64.cos(middle), std.f64.sin(middle), 0.0))
+}
+
+fn beside(solid: cad.Solid, from: cad.V3, way: cad.V3, across: cad.V3, least: f64) -> Beside {
+    // where the material starts to be as long across as it has to be wide
+    let start: Option<f64> = .None
+    for i in 1..=(WIDER_WITHIN / WIDER_STEP).to_u64() {
+        let far = WIDER_STEP * i.to_f64()
+        let at = from.plus(way.times(far))
+        if !solid.contains(at) {
+            // a stroke that bends or leans goes on beside its middle
+            for k in 1..=i {
+                let aside = across.times(WIDER_STEP * k.to_f64())
+                if solid.contains(at.plus(aside)) || solid.contains(at.minus(aside)) { return .Nothing }
+            }
+            return .Air(far - WIDER_STEP / 2.0)
+        }
+        let (left, right) = (material_along(solid, at, across.times(-1.0), least), material_along(solid, at, across, least))
+        if left + right < least { start = .None; continue }
+        if start.is_none() { start = .Some(far - WIDER_STEP / 2.0) }
+        // another thin stroke that crosses this one is long too
+        let middle = at.plus(across.times((right - left) / 2.0))
+        if fits(solid, middle, 0.95 * least) { return .Wide(start ?? far) }
+    }
+    .Nothing
+}
+
+/// How far the material goes from a place, up to `most`
+fn material_along(solid: cad.Solid, at: cad.V3, way: cad.V3, most: f64) -> f64 {
+    let far: f64 = 0.0
+    while far < most && solid.contains(at.plus(way.times(far + WIDER_STEP))) { far += WIDER_STEP }
+    far
+}
+
+/// Whether a level circle of this width around a place is all material
+fn fits(solid: cad.Solid, at: cad.V3, wide: f64) -> bool {
+    for i in 0..8u64 {
+        let (sin, cos) = cad.sin_cos_degrees(45.0 * i.to_f64())
+        if !solid.contains(at.plus(cad.v3(cos, sin, 0.0).times(wide / 2.0))) { return false }
+    }
+    true
+}

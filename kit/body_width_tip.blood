@@ -32,7 +32,7 @@ fn runs_out(solid: cad.Solid, plane: cad.Plane, stroke: cad.WidthAt, least: f64)
             let sides = sides_in(near, at.plus(along.times(aside * stroke.width)), across, up, along)
             let .Some(room) = room_at(sides, 0.0, 0.0) else { continue }
             if (room.to - room.from - stroke.width).abs() > 0.1 * stroke.width { continue }
-            return [1.0f64, -1.0].any { way => is_tip(sides, room, way, least, reach, at.z, up.z) }
+            if [1.0f64, -1.0].any({ way => is_tip(sides, room, way, least, reach, at.z, up.z) }) { return true }
         }
     }
     false

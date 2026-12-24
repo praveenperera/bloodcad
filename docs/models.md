@@ -381,7 +381,7 @@ twice, call `part` twice with the same solid, two ids, and a `place` for each. T
 | `bodies` | `1` | How many separate bodies the part has. A sign with letters on it has 1, even when they are `kit.Body` values |
 | `body_gap` | `.Sliding` | The minimum gap between those bodies, as a fit or as `.Gap(0.3)`. See [below](#parts-that-print-linked-in-one-piece) |
 | `least_contact` | `10.0` | The minimum contact area on the bed in mm² |
-| `most_overhang` | none | The maximum overhang in mm². When set, anything larger fails. Without it, anything over 1 mm² warns |
+| `most_overhang` | none | The maximum overhang in mm². When set, anything larger fails, also what prints without supports. Without it, more than 1 mm² that may need supports warns |
 | `most_reach` | none | How far an overhang may reach out from the walls that carry it, in mm. When set, anything farther fails, and the area has no limit unless `most_overhang` gives one. It [fits all sizes](recipes.md#is-this-overhang-fine) of a model |
 | `bed` | none | The name of a flat face to place on the bed, such as `.Some(cad.feature("lid").end())`, instead of `print`. [inspect.md](inspect.md#names) explains how faces get names. Refused if part of the solid extends below it |
 | `most_mid_air` | none | How many places may start in mid-air. When set, more than this fails. Without it, any one warns |
@@ -413,7 +413,7 @@ let _ = design.part("table", table, .{ supports: .Some(.Everywhere) })?
 let _ = design.part("pole", block(8.0, 8.0, 80.0, 0.0)?, .{ brim: .Some(.Width(5.0)), place: cad.Affine.shift(cad.v3(60.0, 0.0, 0.0)) })?
 ```
 
-- `supports` answers the `overhang` warning. With `.FromBed` the check still warns when more than 1 mm² hangs over the part itself,
+- `supports` answers the `overhang` warning. With `.FromBed` the check still warns when more than 1 mm² hangs over the part itself and something may need supports,
   since no support can stand there. A `most_overhang` or `most_reach` keeps its limit either way.
 - `mid-air` still warns, because a slicer may leave out an edge or a point. Look at those places in the preview.
 - A `foot` warning means that the part may come loose or fall over while it prints. There is one at most, and it says which of the two reasons it has:
@@ -750,8 +750,8 @@ as long as the tail. Dovetails need a gap and cannot use `.Press`.
 
 The gap comes from `fit` (defaulting to `.Snug`), and every joint gets its `clearance` check. With `hole: true`,
 pin holes also get the hole allowance, which is meant for vertical holes. A horizontal hole gets a small roof that the
-`overhang` check counts. Up to about 8 mm wide, most printers bridge it without supports; set `most_reach` in
-`part` to half of that width. The end of a dovetail leans at 45 degrees, so it needs no supports when `slide` points straight
+`overhang` check counts. Up to 8 mm wide it prints without supports, and `check` does not warn. For a wider one, set `most_reach` in
+`part` to half of its width. The end of a dovetail leans at 45 degrees, so it needs no supports when `slide` points straight
 down or up.
 
 ## Checks
@@ -770,7 +770,7 @@ are checked before that rounding.
 | `bed` | How far the part sticks out of the printer's space, in mm | 0 | fails |
 | `contact` | Area on the bed in mm². A round part on its side has next to none, and `least_contact: 0.0` accepts that | at least `least_contact` | fails |
 | `foot` | How firmly each separate body stands for its height: the width of the square foot that would hold as well against a push from the weakest side, in mm. A rule of thumb, and not a test in a print | 5 mm up to 25 mm high, 10 mm up to 50, 15 mm up to 132 and 20 mm up to 314. None with a `brim`. When the weight is beside the foot, the check instead gives how far the part can lean until it falls over, in degrees, and wants 5, or 10 for a body more than 30 mm wide | **only warns** |
-| `body-width` | The narrowest wall, rib or stroke of each body, in mm, seen from above in cuts between its flat faces, and near both ends where walls lean. Pointed ends, wedges such as those between the strokes of a letter in a wall, and thin floors do not count. OrcaSlicer may leave out thinner ones without a message, see [orcaslicer.md](orcaslicer.md#several-filaments) | 0.5, and 0.55 for one that starts on the bed, or `least_width` | **only warns**, but fails below `least_width` |
+| `body-width` | The narrowest wall, rib or stroke of each body, in mm, seen from above in cuts between its flat faces, and near both ends where walls lean. Pointed ends, wedges such as those between the strokes of a letter in a wall, and thin floors do not count. The text says when the place belongs to something wider, and by how much it sticks out. OrcaSlicer may leave out thinner ones without a message, see [orcaslicer.md](orcaslicer.md#several-filaments) | 0.5, and 0.55 for one that starts on the bed, or `least_width` | **only warns**, but fails below `least_width` |
 | `overlap` | Material that two parts share in the finished object, in mm³. Also that of two bodies of one part. For pressed parts, how deep they overlap, in mm | 0, or what the model says | fails |
 | `clearance` | A gap that you asked for, in mm. An overlap counts below zero | the gap ± `within` | fails |
 | `side-gap` | The same gap on one side, for a clearance with `sides` | the gap ± `within` | fails |
@@ -782,7 +782,7 @@ are checked before that rounding.
 | `play` | How far a part [can go](#how-far-a-part-can-go) one way before another one stops it, in mm or degrees | the reach that you ask for | fails |
 | `plate-gap` | Gap between the closest parts on a plate, in mm | at least 1, 6 between two parts that ask for supports, or the width of the brims that the two ask for | **only warns**, but fails if they touch |
 | `hollows` | Sealed hollows in a part. The text gives the volume, size and place of the largest ones | 0 | **only warns** |
-| `overhang` | Area above the bed that faces down within 40 degrees of level, in mm². The text counts the places and describes the largest | 1. None with `supports` | **only warns**, but fails above `most_overhang`. Without a limit with `most_reach` |
+| `overhang` | Area above the bed that faces down within 40 degrees of level, in mm². The text says how much of it may need supports, counts those places and describes the largest. [What prints without](recipes.md#is-this-overhang-fine) passes | 1. None with `supports`, or when all of it prints without | **only warns**, but fails above `most_overhang`. Without a limit with `most_reach` |
 | `overhang-reach` | How far an overhang reaches out from the walls that carry it, in mm, seen from above. A bridge counts half its length. What is within the first layer lies on the bed, as for `mid-air`, and reaches nowhere. Left out without `most_reach` | `most_reach` | fails, and also for an overhang that starts in the air, as a roof that sags between its walls |
 | `mid-air` | Points and edges that start in the air between steep sides, also with a flat of up to 1 mm². They are no overhang, and a slicer may not mark them or may leave them without a support. The text gives the length, place and air below of the longest ones. Room below 0.2 mm is no air, or below the first layer of the printer when that is thinner | 0 | **only warns**, but fails above `most_mid_air` |
 
@@ -869,7 +869,7 @@ all of theirs. Texts and files stay as they are. The others keep their defaults,
 | Line | Meaning |
 | --- | --- |
 | `ok` | It was built, and no check complains |
-| `WARN` | A check warns, with its line below. `as above` marks one whose words the first line has too |
+| `WARN` | A check warns. For the sizes as given, its line follows |
 | `FAIL` | A check fails, or a step gives no shape. Repair the model, or make the range smaller |
 | `no` | The model refuses the size with `kit.bad_combination`. That is an answer, so it is no failure |
 
@@ -887,6 +887,16 @@ all high, and for what goes wrong:
 As long as builds are left, such a line names only dimensions that it takes: leave any one out, and it is gone. You can give them to
 `check` as they are. The last lines say how many of the pairs were tried. The limit is 40 builds. `--builds 80` raises it, and
 `--builds 0` moves one dimension at a time only.
+
+At the end, each warning has one line, with how many sizes have it. The words are those of the first one:
+
+```
+  WARN body-width box, at 3 of 21 sizes, first with wall=0.8: 0.42 mm (must be at least 0.5) wide at the narrowest place...
+  WARN foot box, as above at 15 of 21 sizes, worst with height=200 (5.2 mm, must be at least 14.1)
+```
+
+`as above` stands for a warning that the sizes as given have too. `worst` names the size where it is farthest from its limit.
+`ready` shows only the lines that tell something new: a warning that the given sizes do not have, or one that gets worse.
 
 The exit status is 1 if there is a `FAIL`. With `--json`, the report has the format `kit-ends` and lists the `ends`, each with
 its `dimension`, `value`, `result` (`passed`, `failed` or `refused`), the `problem` if there is no object, and the `checks` that did

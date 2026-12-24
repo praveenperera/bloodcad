@@ -1,0 +1,70 @@
+namespace kit
+
+/// The warnings of all sizes that were built, each once, however often it comes
+struct Warnings { list: Vec<Repeat>, built: Set<str> }
+
+/// A warning with the sizes that it holds for
+struct Repeat {
+    /// As the first of those sizes has it, and the name of that size
+    first: (Check, str)
+    /// The one that is farthest from its limit
+    worst: (Check, str)
+    times: u64
+    /// The last of those sizes. One size can have the same warning at two places
+    last: str
+}
+
+fn Warnings.new() -> Warnings { Warnings { list: [], built: Set.new() } }
+
+/// The name that the sizes have which the others start from
+const AS_GIVEN: str = "as given"
+
+fn Warnings.add(mut w: Warnings, e: End) {
+    let .Built { open, .. } = e.result else { return }
+    let name = e.name()
+    // two ways to look for what goes wrong can lead to one set of sizes
+    if !w.built.insert(name.clone()) { return }
+    for c in open {
+        if c.outcome != .Warned { continue }
+        let i: u64 = 0
+        while i < w.list.len() && !w.list[i].first.0.is_same_trouble(c) { i += 1 }
+        if i == w.list.len() { w.list.push(Repeat { first: (c.clone(), name.clone()), worst: (c.clone(), name.clone()), times: 1, last: name.clone() }); continue }
+        if w.list[i].last != name { w.list[i].times += 1; w.list[i].last = name.clone() }
+        if c.is_worse(w.list[i].worst.0) { w.list[i].worst = (c.clone(), name.clone()) }
+    }
+}
+
+/// Whether both warn about the same thing. Its numbers and places change with nearly every size
+fn Check.is_same_trouble(a: Check, b: Check) -> bool {
+    a.kind == b.kind && a.parts == b.parts && a.unit == b.unit && a.measured.is_some() == b.measured.is_some() && first_words(a.text) == first_words(b.text)
+}
+/// The first sentence without its numbers. Those in a name, which has quotes around it, stay
+fn first_words(text: str) -> str {
+    let sentence = text[0..text.find(". ") catch { std.NotFound {} => text.len() }].clone()
+    let pieces = sentence.split("\"")
+    std.text.join([if i % 2 == 0 { without_numbers(pieces[i].clone()) } else { pieces[i].clone() } for i in 0..pieces.len()], "\"")
+}
+
+/// How far it is beyond its limit, which can change with the sizes too
+fn Check.excess(c: Check) -> Option<f64> {
+    match (c.measured, c.at_least, c.at_most) {
+        (.Some(x), .Some(low), _) if x < low => .Some(low - x)
+        (.Some(x), _, .Some(high)) => .Some(x - high)
+        _ => .None
+    }
+}
+fn Check.is_worse(a: Check, b: Check) -> bool { a.excess() is .Some(x) && b.excess() is .Some(y) && settled(x) > settled(y) }
+
+/// One line for each warning. The sizes as given have their lines already
+fn Warnings.text(w: Warnings) -> str {
+    let out = ""
+    for r in w.list {
+        let (c, at) = r.first
+        if at == AS_GIVEN && r.times == 1 { continue }
+        let holds = "at ${r.times} of ${w.built.len()} sizes"
+        let worst = if r.worst.1 == at { "" } else { ", worst with ${r.worst.1} (${plain(settled(r.worst.0.measured ?? 0.0))} ${c.unit}${if r.worst.0.wanted() is .Some(words) { ", must be $words" } else { "" }})" }
+        // the sizes come before the words, which can be long
+        out.push(if at == AS_GIVEN { "  WARN ${c.about()}, as above $holds$worst\n" } else { c.line().replace(" ${c.about()}:", " ${c.about()}, $holds, first with $at$worst:") })
+    }
+    out
+}

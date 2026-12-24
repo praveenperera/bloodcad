@@ -33,6 +33,28 @@ test "one limit in mm fits a shelf of any length" {
     }
 }
 
+test "an overhang that prints without help warns only with a limit" {
+    provide { std.tasks.PoolTasks } {
+        let (narrow, wide) = (shelf_of(0.6, 60.0)?, shelf_of(3.0, 20.0)?)
+        let fine = hanging(narrow, .{})?
+        assert fine.len() == 1 && is_fault(fine[0], .Overhang, .Passed, 36.0) && fine[0].at_most is .None && fine[0].text.contains("all of it prints without supports")
+        // the limits count what they always did
+        assert is_fault(hanging(narrow, .{ most_overhang: .Some(35.0) })?[0], .Overhang, .Failed, 36.0)
+        assert hanging(narrow, .{ most_reach: .Some(0.5) })?[1].outcome == .Failed
+        assert is_fault(hanging(wide, .{})?[0], .Overhang, .Warned, 60.0)
+        // supports from the bed cannot stand on the foot of the shelf, and here none is needed
+        for (shelf, outcome) in [(narrow.clone(), Outcome.Passed), (wide, .Warned)] {
+            let both = cad.union(shelf, span_block((0.0, 30.0), (0.0, 60.0), (0.0, 5.0))?)?
+            assert hanging(both, .{ supports: .Some(.FromBed) })?[0].outcome == outcome
+        }
+        // beside another one the measured area is still all of it, as a limit would count it, and the place is the one that needs help
+        let mixed = cad.union(narrow, span_block((-5.0, 10.0), (10.0, 20.0), (25.0, 30.0))?)?
+        let c = hanging(mixed, .{})?[0]
+        assert is_fault(c, .Overhang, .Warned, 86.0)
+        assert c.text.contains(", and 50 mm2 of it may need supports.") && c.text.contains("Those faces lie inside 5 x 10 x 0 mm around (-2.5, 15, 25)")
+    }
+}
+
 test "an overhang that starts in the air fails any limit in mm" {
     provide { std.tasks.PoolTasks } {
         // the tip of a hook comes down again from its arm

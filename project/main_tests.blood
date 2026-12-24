@@ -121,9 +121,10 @@ test "a part that prints in the air is refused until the model says how it print
     assert notes(steps.Outcome.Passed(said)) == "note clip.3mf: OrcaSlicer adds 3 mm³ of supports"
 }
 
-test "only warnings that an end adds are told" {
-    let said = "defaults\nclip, each dimension at the ends of its range\n  WARN as given: 1 warning\n     WARN overhang lid: 30 mm2\n  WARN width=20: 1 warning\n     WARN overhang lid: 30 mm2, as above\n  ok   width=90: 9 checks passed\n  WARN wall=1: 2 warnings\n     WARN overhang lid: 30 mm2, as above\n     WARN body-width lid: 0.4 mm\n  4 builds: 4 passed\n"
-    assert new_warnings(said) == "  WARN wall=1: 2 warnings\n     WARN body-width lid: 0.4 mm"
+test "only warnings that an end adds or makes worse are told" {
+    let news = "  WARN foot lid, as above at 3 of 4 sizes, worst with wall=1 (5 mm)\n  WARN body-width lid, at 1 of 4 sizes, first with wall=1: 0.4 mm"
+    let said = "defaults\nclip, each dimension at the ends of its range\n  WARN as given: 2 warnings\n       WARN overhang lid: 30 mm2\n       WARN foot lid: 9 mm\n  WARN width=20: 1 warning\n  ok   width=90: 9 checks passed\n  WARN wall=1: 3 warnings\n  4 builds: 4 passed\n  WARN overhang lid, as above at 3 of 4 sizes\n$news\n"
+    assert new_warnings(said) == news
 }
 
 fn Workspace.names(w: Workspace) -> Vec<str> { [m.name.clone() for m in w.members] }

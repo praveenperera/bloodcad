@@ -36,6 +36,7 @@ test "thin walls between strokes in a wall still count" {
         for lean in [0.0f64, 4.0] {
             let bar = part_width(engraved(strokes(0.4, 0.4, lean))?)?
             assert bar.outcome == .Warned && bar.measured is .Some(w) && w > 0.38 && w < 0.401
+            std.test.assert_eq("$lean", if bar.text.contains("It reaches only 0.8 mm out of a wider place, as a raised stroke does, or what is left between two marks") { "" } else { bar.text.clone() }, "")
         }
         // one that closes so slowly that 5 mm of it are too thin
         assert part_width(engraved(strokes(2.0, 0.05))?)?.outcome == .Warned
@@ -43,5 +44,39 @@ test "thin walls between strokes in a wall still count" {
         let wedge = cad.extrude(cad.Profile.new(cad.Loop.polygon([cad.v2(-0.22, 0.0), cad.v2(0.22, 0.0), cad.v2(0.15, 0.7), cad.v2(-0.15, 0.7)])?)?, 30.0)?
         let rib = wedge.moved(cad.Affine.turn_x(90.0).then(cad.Affine.shift(cad.v3(0.0, 15.0, 2.99))))?
         assert part_width(cad.union(cad.box(40.0, 40.0, 3.0, .Center(cad.v3(0.0, 0.0, 1.5)))?, rib)?)?.outcome == .Warned
+    }
+}
+
+test "a narrow place says what wider part it belongs to" {
+    provide { std.tasks.PoolTasks } {
+        let plate = cad.box(40.0, 20.0, 3.0, .Center(cad.v3(0.0, 0.0, 1.5)))?
+        let raised = cad.box(12.0, 0.4, 1.6, .Center(cad.v3(0.0, 0.0, 3.0)))?
+        // a bore 0.3 mm away from the side of the plate, and one far from it
+        let bored = cad.cut(plate, cad.cylinder(2.0, 5.0, .{ at: cad.v3(0.0, 7.7, -1.0) })?)?
+        let post = cad.box(12.0, 0.4, 8.0, .Center(cad.v3(0.0, 0.0, 6.0)))?
+        let cases = [
+            (cad.union(plate, raised)?, "nothing in its place. It reaches only 0.8 mm out of a wider place, as a raised stroke does, or what is left between two marks. `least_width`")
+            (bored, "nothing in its place. A hole or a mark comes close to another side there, and 1 mm beside it the wall is wide enough. `least_width`")
+            (cad.union(plate, post)?, "nothing in its place. `least_width`")
+        ]
+        for (part, words) in cases {
+            let c = part_width(part)?
+            std.test.assert_eq("$words", (c.outcome, c.text.contains(words), if c.text.contains(words) { "" } else { c.text.clone() }), (Outcome.Warned, true, ""))
+        }
+    }
+}
+
+test "the tip of a wedge between levels that lie close together is no thin wall" {
+    provide { std.tasks.PoolTasks } {
+        // steps of 0.1 mm beside the wedge, as the short sides of a round letter give, so that no level has a wall that leans for long
+        let stairs: Vec<cad.V2> = [cad.v2(6.0, 10.0)]
+        for i in 0..30u64 {
+            stairs.push(cad.v2(8.0 + 0.05 * i.to_f64(), 10.0 + 0.1 * i.to_f64()))
+            stairs.push(cad.v2(8.0 + 0.05 * i.to_f64(), 10.1 + 0.1 * i.to_f64()))
+        }
+        stairs.push(cad.v2(6.0, 13.0))
+        let marks: Vec<Vec<cad.V2>> = [m.clone() for m in strokes(0.1, 8.0)]
+        marks.push(stairs)
+        std.test.assert_eq("wedge", part_width(engraved(marks)?)?.outcome, Outcome.Passed)
     }
 }

@@ -24,7 +24,7 @@ namespace kit
     /// The least area on the bed in mm2. Less than this fails
     pub least_contact: f64 = 10.0
     /// The largest area that hangs over in mm2. More than this fails. Without a limit, more than
-    /// `SMALL_OVERHANG` only warns
+    /// `SMALL_OVERHANG` that may need supports only warns
     pub most_overhang: Option<f64> = .None
     /// The farthest that anything may hang out from the walls that carry it, in mm. More than this fails, and so does an overhang
     /// that starts in the air. A ledge counts its width and a bridge half its length, so one number fits all sizes of a model. With

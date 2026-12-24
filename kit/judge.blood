@@ -292,7 +292,13 @@ fn Laid.check_lying(l: Laid, there: cad.Solid, printer: Printer, mut checks: Vec
     })
     if p.check_standing()? is .Some(c) { checks.push(c) }
     let hanging = settled(p.whole.overhang(OVERHANG_DEGREES)?)
-    let places = overhangs(p.whole)?
+    // a limit from the model counts all of it, as it always did
+    let is_limited = p.most_overhang.is_some() || p.most_reach.is_some() || p.helpers.supports() == .Some(.Everywhere)
+    let needs_help = if is_limited || hanging <= SMALL_OVERHANG { Vec<cad.OverhangPlace>.new() } else { p.whole.overhang_in_need(OVERHANG_DEGREES, printer.thin_layer())? }
+    let need: f64 = 0.0
+    for o in needs_help { need += o.area }
+    let prints_alone = !is_limited && hanging > SMALL_OVERHANG && need <= SMALL_OVERHANG
+    let places = if is_limited || need <= SMALL_OVERHANG { overhangs(p.whole)? } else { [o for o in needs_help if o.area >= SPECK_OF_OVERHANG] }
     let where = if places.is_empty() { "" } else if places.len() == 1 { " Those faces lie ${inside_lying(places[0].box)}" } else {
         let largest = places[0]
         " Those faces are in ${places.len()} places. The largest has ${plain(settled(largest.area))} mm2 and lies ${inside_lying(largest.box)}"
@@ -303,9 +309,10 @@ fn Laid.check_lying(l: Laid, there: cad.Solid, printer: Printer, mut checks: Vec
         (.Some(limit), _) => (.Some(limit), "")
         (.None, _) if p.most_reach.is_some() => (.None, "")
         (.None, .Some(.Everywhere)) => (.None, "")
+        (.None, _) if prints_alone => (.None, ", and all of it prints without supports, as short ledges, short bridges and small round holes do")
         (.None, .Some(.FromBed)) if missed <= SMALL_OVERHANG => (.None, "")
-        (.None, .Some(.FromBed)) => (.Some(SMALL_OVERHANG), " and get supports from the bed only, which cannot stand below ${brief(missed)} mm2 with the part under them. `supports: .Some(.Everywhere)` lets them stand on the part")
-        (.None, _) => (.Some(SMALL_OVERHANG), " and may need supports, also for a short bridge. `print` turns the part another way up, and `supports` turns them on in the 3MF file")
+        (.None, .Some(.FromBed)) => (.Some(SMALL_OVERHANG), ", and gets supports from the bed only, which cannot stand below ${brief(missed)} mm2 with the part under them. `supports: .Some(.Everywhere)` lets them stand on the part")
+        (.None, _) => (.Some(SMALL_OVERHANG), ", and ${brief(settled(need))} mm2 of it may need supports. `print` turns the part another way up, and `supports` turns them on in the 3MF file")
     }
     let fine = if most is .Some(limit) { hanging <= limit } else { true }
     let hold = if p.most_reach.is_some() || !fine { p.whole.overhang_reach(OVERHANG_DEGREES, printer.thin_layer())? } else { Option<cad.OverhangHold>.None }

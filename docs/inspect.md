@@ -264,6 +264,8 @@ self-intersecting surface. Each check also has its own method:
   `overhang_places`, `held_from_bed`, `support_volume`, `air_starts`, `bodies`, `self_crossing`
 - `overhang_reach` tells how far an overhang is from the walls that carry it when it is printed, or that it starts in the air. What the
   first layer prints lies on the bed and carries the rest
+- `overhang_in_need` gives the places of an overhang that may need supports, and leaves out short ledges, short bridges and small round holes,
+  which [print without](recipes.md#is-this-overhang-fine)
 - `overhang_above_itself` counts only the overhang that has the part itself below it, where supports
   from the bed cannot reach
 

@@ -277,7 +277,7 @@ fn stiff_latch() -> cad.SnapLatch fails { cad.ShapeError, cad.JointError } {
 }
 ```
 
-The level part of the nose prints without support, but `kit` warns about its overhang. `most_reach: .Some(1.0)` for that part answers it.
+The level part of the nose prints without support.
 For an arm that is used every day, stay below half of the strain that the data sheet allows. To print in one piece with a flat
 lid, the barrel of the hinge is as wide as the shut box is high. For a box deeper than about 25 mm, print the lid beside it instead, on a
 [`box_hinge`](#box_hinge).

@@ -446,8 +446,14 @@ its axis is not the z axis.
 
 ## Is this overhang fine?
 
-`kit` warns—and reports the location in print orientation—when more than 1 mm² of a part faces downward within 40 degrees of horizontal, because it cannot know what supports it.
-The first matching row says what to do. These are common rules for PLA and a 0.4 mm nozzle, not tests of this project:
+`kit` looks at what faces downward within 40 degrees of horizontal. It says nothing when all of that prints without supports:
+
+- a ledge up to 0.6 mm wide, or 1 mm where it is no longer than 10 mm, as in letters 0.8 mm deep
+- a level bridge up to 20 mm long that is held at both ends
+- a horizontal round hole up to 8 mm wide, plain or countersunk
+
+It warns when more than 1 mm² of the rest is left, and reports the largest place in print orientation. A ledge or a round edge that is a
+little over these limits may still print, so the first matching row says what to do. These are common rules for PLA and a 0.4 mm nozzle, not tests of this project:
 
 | What hangs | What it needs |
 | --- | --- |
@@ -478,7 +484,8 @@ fn teardrop() -> cad.Solid fails { cad.ShapeError, cad.DrawingError } {
 }
 ```
 
-When an overhang is acceptable, record it in the model with slightly more than the warned area so any new overhang still
+When you accept an overhang that `check` warns about, record it in the model with slightly more than the area that the line starts with. That is all
+that hangs, also what prints without supports, so any new overhang still
 shows up: `design.part("bracket", solid, .{ most_overhang: .Some(60.0) })?`. Tell the person what you accepted.
 
 In a model with dimensions the area changes with the size. Give `most_reach` instead: how far the overhang may reach out from the
