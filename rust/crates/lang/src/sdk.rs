@@ -29,6 +29,7 @@ use bloodcad::{
     TextOptions, TextRoom, Verified, Volume,
 };
 
+use crate::asks::{About, Asked};
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
 use crate::host::{Given, List, Opaque, OrEnd, Outcome, Registry, WhichFault};
 use crate::machine::{Cause, Flow, Machine, Raised, halt};
@@ -39,6 +40,7 @@ pub use assemblies::{Member, MemberPair};
 pub use edges::{EdgeChoice, EdgeRound, FaceChoice};
 pub use editing::DrillHead;
 pub use features::FeatureFinder;
+pub use fits::Side;
 pub use grids::{Graded, Implicit};
 pub use imports::File;
 pub use textures::{CutGrip, LaidTexture, Reach};
@@ -376,8 +378,8 @@ describe! {
     Filament: own => format!("Filament(slot: {}, name: {:?}, color: {})", own.slot(), own.name(), own.color());
     Body: own => format!("Body({}, {})", own.name(), own.solid().describe());
     Part: own => format!("Part({}, {} bodies, {} seams)", own.name(), own.bodies().len(), own.seams().len());
-    PartFit: own => format!("PartFit({}, {})", own.parts()[0], own.parts()[1]);
-    Requirement: own => format!("{own:?}");
+    Asked<PartFit>: own => format!("PartFit({}, {})", own.ask.parts()[0], own.ask.parts()[1]);
+    Asked<Requirement>: own => format!("{:?}", own.ask);
     Printer: own => format!("Printer({})", own.name().unwrap_or("not measured"));
     Design: own => format!("Design({} parts, {} fits, {} requirements)", own.parts().len(), own.fits().len(), own.requirements().len());
     Verified: own => format!("Verified({} answers)", own.report().answers.len());
@@ -391,13 +393,19 @@ describe! {
     Edges: _own => "Edges".into();
 }
 
+/// What the elements of a list ask for, or nothing where it is left out
+fn asks<T>(all: Option<List<Asked<T>>>) -> Vec<T> {
+    let all = all.map(|own| own.0).unwrap_or_default();
+    all.into_iter().map(|own| own.ask).collect()
+}
+
 macro_rules! opaque {
     ($($ty:ty)*) => { $(impl Opaque for $ty {})* };
 }
 
 opaque! {
-    Raised Path Loop Drawing Solid Direction Axis Plane Move Bounds2 Bounds3 Gap Joint Seam Supports Brim Color Filament Body Part PartFit
-    Requirement Printer Design Verified Font Order FaceName Face Edge Corner Faces Edges
+    Raised Path Loop Drawing Solid Direction Axis Plane Move Bounds2 Bounds3 Gap Joint Seam Supports Brim Color Filament Body Part Asked<PartFit>
+    Asked<Requirement> Printer Design Verified Font Order FaceName Face Edge Corner Faces Edges
 }
 
 /// How a part prints and what its checks allow, as the last arguments of a call that makes one
@@ -436,7 +444,9 @@ impl Wishes {
             (None, None) => part,
             (Some(plate), None) => part.with_plate(plate)?,
             (Some(plate), Some(spot)) => part.with_spot(plate, spot)?,
-            (None, Some(_)) => {
+            (None, Some(spot)) => {
+                // a part that can have no spot at all says so first, before anybody adds a plate in vain
+                part.with_spot(1, spot)?;
                 let subject = format!("part {}", part.name());
                 let fault = Fault::new(FaultCode::BadOptions, subject, "its spot is on no plate");
                 return Err(fault.hint("name the plate too, as in `plate: 1`"));
@@ -527,13 +537,15 @@ fn values(all: &mut Registry) {
         "how far two points of a drawing are apart",
         ["from", "to"],
         |a: Point2, b: Point2| a.distance_to(b),
-    );
+    )
+    .in_order();
     all.function(
         "distance_to",
         "how far two points are apart",
         ["from", "to"],
         |a: Point3, b: Point3| a.distance_to(b),
-    );
+    )
+    .in_order();
 }
 
 fn drawings(all: &mut Registry) {
@@ -679,7 +691,8 @@ fn drawings(all: &mut Registry) {
         "the smallest distance to another drawing",
         ["drawing", "other"],
         |drawing: Drawing, other: Drawing| drawing.distance_to(&other),
-    );
+    )
+    .in_order();
     all.function(
         "moved",
         "moves it in its plane",
@@ -715,19 +728,22 @@ fn drawings(all: &mut Registry) {
         "everything in either drawing",
         ["drawing", "other"],
         |drawing: Drawing, other: Drawing| drawing.join(&other),
-    );
+    )
+    .in_order();
     all.function(
         "cut",
         "what is left without the other",
         ["drawing", "other"],
         |drawing: Drawing, other: Drawing| drawing.cut(&other),
-    );
+    )
+    .in_order();
     all.function(
         "common",
         "everything that is in both",
         ["drawing", "other"],
         |drawing: Drawing, other: Drawing| drawing.common(&other),
-    );
+    )
+    .in_order();
     all.function(
         "offset",
         "moves all edges outward, or inward by a negative distance",
@@ -882,13 +898,15 @@ fn solids(all: &mut Registry) {
         "everything in either solid",
         ["solid", "other"],
         |solid: Solid, other: Solid| solid.join(&other),
-    );
+    )
+    .in_order();
     all.function(
         "cut",
         "what is left without the other",
         ["solid", "other"],
         |solid: Solid, other: Solid| solid.cut(&other),
-    );
+    )
+    .in_order();
     all.function(
         "join_all",
         "everything in any of the solids, in one step. A list needs at least one",
@@ -910,7 +928,8 @@ fn solids(all: &mut Registry) {
         "everything that is in both",
         ["solid", "other"],
         |solid: Solid, other: Solid| solid.common(&other),
-    );
+    )
+    .in_order();
     all.function(
         "moved",
         "moves it by three lengths, or as a `turn`, `mirror` or `stretch` says",
@@ -1018,7 +1037,8 @@ fn places(all: &mut Registry) {
         "the angle between two directions, from 0deg to 180deg",
         ["direction", "other"],
         |direction: Direction, other: Direction| direction.angle_to(other),
-    );
+    )
+    .in_order();
     all.function(
         "direction",
         "the way from the origin to a point",
@@ -1174,19 +1194,22 @@ macro_rules! combined_conditions {
             concat!($word, " that do not fit the other description"),
             ["finder", "other"],
             |own: $finder, other: $finder| own.with(other, |own, other| own.not(other)),
-        );
+        )
+        .in_order();
         $all.function(
             "and",
             concat!($word, " that fit both descriptions"),
             ["finder", "other"],
             |own: $finder, other: $finder| own.with(other, |own, other| own.and(other)),
-        );
+        )
+        .in_order();
         $all.function(
             "or",
             concat!($word, " that fit this description or the other one"),
             ["finder", "other"],
             |own: $finder, other: $finder| own.with(other, |own, other| own.or(other)),
-        );
+        )
+        .in_order();
     };
 }
 
@@ -1539,7 +1562,8 @@ fn parts_of_solids(all: &mut Registry) {
         "whether both are the same face of equal solids",
         ["face", "other"],
         |face: Face, other: Face| face.is_same(&other),
-    );
+    )
+    .in_order();
     all.function(
         "shape",
         "the curve that it follows, for a `match` with cases such as `.Straight(along)`",
@@ -1577,14 +1601,16 @@ fn parts_of_solids(all: &mut Registry) {
         "whether both are the same edge of equal solids",
         ["edge", "other"],
         |edge: Edge, other: Edge| edge.is_same(&other),
-    );
+    )
+    .in_order();
     all.function("at", "its place", ["corner"], |corner: Corner| corner.at());
     all.function(
         "is_same",
         "whether both are the same corner of equal solids",
         ["corner", "other"],
         |corner: Corner, other: Corner| corner.is_same(&other),
-    );
+    )
+    .in_order();
 }
 
 fn printing(all: &mut Registry) {
@@ -1757,27 +1783,33 @@ fn designs(all: &mut Registry) {
         "volume_at_most",
         "the part has at most this much material",
         ["part", "limit"],
-        |part: Part, limit: Volume| Requirement::volume_at_most(&part, limit),
+        |part: Part, limit: Volume| {
+            Requirement::volume_at_most(&part, limit).map(|own| About::new(own, [&part]))
+        },
     );
     all.function(
         "volume_at_least",
         "the part has at least this much material",
         ["part", "limit"],
-        |part: Part, limit: Volume| Requirement::volume_at_least(&part, limit),
+        |part: Part, limit: Volume| {
+            Requirement::volume_at_least(&part, limit).map(|own| About::new(own, [&part]))
+        },
     );
     all.function(
         "mass_at_most",
         "the part weighs at most this much, printed without hollows",
         ["part", "limit", "density"],
         |part: Part, limit: Mass, density: Density| {
-            Requirement::mass_at_most(&part, limit, density)
+            Requirement::mass_at_most(&part, limit, density).map(|own| About::new(own, [&part]))
         },
     );
     all.function(
         "fits_in",
         "the part as modeled is no larger than this along x, y and z",
         ["part", "size"],
-        |part: Part, size: Point3| Requirement::fits_in(&part, size),
+        |part: Part, size: Point3| {
+            Requirement::fits_in(&part, size).map(|own| About::new(own, [&part]))
+        },
     );
     all.function(
         "design",
@@ -1785,14 +1817,9 @@ fn designs(all: &mut Registry) {
         ["printer", "parts", "fits", "requirements"],
         |printer: Printer,
          parts: List<Part>,
-         fits: Option<List<PartFit>>,
-         requirements: Option<List<Requirement>>| {
-            Design::new(
-                &printer,
-                parts.0,
-                fits.map(|own| own.0).unwrap_or_default(),
-                requirements.map(|own| own.0).unwrap_or_default(),
-            )
+         fits: Option<List<Asked<PartFit>>>,
+         requirements: Option<List<Asked<Requirement>>>| {
+            Design::new(&printer, parts.0, asks(fits), asks(requirements))
         },
     )
     .with_printer();

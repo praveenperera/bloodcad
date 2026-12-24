@@ -178,3 +178,25 @@ fn a_part_rests_where_its_weight_pulls_it() {
         "{text}"
     );
 }
+
+#[test]
+fn a_fit_between_bodies_that_gets_lost_is_told() {
+    // each of them is about parts that the design has, and nothing would check it
+    for lost in [
+        "left.clearance(right, gap: 0.3mm)?",
+        "left.rests_on(right, down: X)?",
+    ] {
+        let shown = format!("    let fits = [{lost}]\n    dbg(fits)\n    design(");
+        let model = HINGE.replace("    design(", &shown).replace("FIT", "");
+        let outcome = run_with(&Source::new("example.bcad", around(&model)), &[]);
+        let [only] = &errors(&outcome)[..] else {
+            panic!("one problem: {:?}", errors(&outcome));
+        };
+        assert_eq!(only.code_text(), "lost_requirement");
+        assert!(
+            only.message.contains("the fit between `hinge` and `hinge`"),
+            "{}",
+            only.message
+        );
+    }
+}
