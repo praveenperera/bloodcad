@@ -104,7 +104,7 @@ pub use skin::{FaceOutline, Skin, SkinError, SkinErrorKind};
 pub use solid::Solid;
 pub use surface::Surface;
 pub use sweep::{Section, extrude, loft, revolve};
-pub use tolerance::{REACH, Tolerance};
+pub use tolerance::{REACH, SPECK, Tolerance};
 pub use topology::{
     Curvature, Edge, EdgeFinder, EdgeId, EdgeKind, EdgeRule, EdgeShape, Face, FaceFinder, FaceId,
     FaceLoop, FaceRule, FaceShape, FaceSpot, Finder, FinderOrder, Found, LoopFinder, LoopRule,
