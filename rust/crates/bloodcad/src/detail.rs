@@ -1,20 +1,23 @@
-//! Drawings on the faces of a solid: raised, engraved and cut through the wall
+//! Drawings, grips and textures on the faces of a solid
+
+mod fault;
+mod grip;
+mod texture;
 
 use std::sync::Arc;
 
-use bloodcad_kernel::{
-    self as kernel, DetailError, DetailErrorKind, MOST_STRETCH, Room, Tolerance,
-};
+use bloodcad_kernel::{self as kernel, DetailErrorKind, MOST_STRETCH, Tolerance};
 use bloodcad_units::{Length, Quantity};
 
 use crate::drawing::Drawing;
-use crate::fault::{Fault, FaultCode, Result, coded};
+use crate::fault::{Fault, FaultCode, Result};
 use crate::place::{Direction, Plane};
 use crate::point::{Point2, Point3};
 use crate::solid::Solid;
+use fault::Step;
 
-/// The sizes that a fault recommends are whole steps of so many mm
-const SIZE_STEP: f64 = 0.01;
+pub use grip::{Grip, GripEnd, GripPattern, Gripped};
+pub use texture::{HeightMap, OpenEnds, Texture, TextureSpan, Textured, WholeSkin};
 
 /// A place on a face where a flat drawing lies
 ///
@@ -40,6 +43,15 @@ impl Skin {
     /// The point of the drawing for a place, straight under it on the surface
     pub fn point(&self, place: impl Into<Point3>) -> Point2 {
         self.0.point(place.into().into()).into()
+    }
+
+    /// The radius for [`TextOptions::bend`](crate::TextOptions::bend) that keeps a line of text level
+    /// around a cone, where a straight line climbs away from the edge of the part. `None` on other
+    /// faces, and where the text does not stand upright on the cone
+    ///
+    /// Leave the text at its start, which then lies at the place
+    pub fn bend(&self) -> Option<Length> {
+        self.0.bend().map(Length::mm)
     }
 
     /// The length of one turn around the part at the origin. `None` on a flat face and on a ball
@@ -108,15 +120,6 @@ impl Projected {
     }
 }
 
-type Made<T> = std::result::Result<T, DetailError>;
-
-/// Which way a detail goes from the surface
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Way {
-    Out,
-    In,
-}
-
 /// Drawings on its faces
 impl Solid {
     /// Finds the face at a place, up to 0.1 mm away, to lay a drawing onto it. `up` is the direction
@@ -137,10 +140,11 @@ impl Solid {
     /// All areas that belong together go into one call, which keeps them apart
     pub fn raised(&self, drawing: &Drawing, on: &Skin, height: Length) -> Result<Self> {
         let areas = drawing.0.profiles();
-        at_depth("raise", Way::Out, height, |mm| {
-            self.0.raised(areas, &on.0, mm, Tolerance::STANDARD)
-        })
-        .map(|s| Self(Arc::new(s)))
+        Step::Raise
+            .at_depth(height, |mm| {
+                self.0.raised(areas, &on.0, mm, Tolerance::STANDARD)
+            })
+            .map(|s| Self(Arc::new(s)))
     }
 
     /// Engraves a drawing into a face. The depth is the same everywhere, square to the face
@@ -149,10 +153,11 @@ impl Solid {
     /// deepest one that does not
     pub fn engraved(&self, drawing: &Drawing, on: &Skin, depth: Length) -> Result<Self> {
         let areas = drawing.0.profiles();
-        at_depth("engrave", Way::In, depth, |mm| {
-            self.0.engraved(areas, &on.0, mm, Tolerance::STANDARD)
-        })
-        .map(|s| Self(Arc::new(s)))
+        Step::Engrave
+            .at_depth(depth, |mm| {
+                self.0.engraved(areas, &on.0, mm, Tolerance::STANDARD)
+            })
+            .map(|s| Self(Arc::new(s)))
     }
 
     /// Cuts a drawing through the wall below a face, such as a slot into a tube
@@ -160,12 +165,11 @@ impl Solid {
     /// It goes in square to the face and ends in the first space behind the wall, so the far side
     /// of a tube stays whole
     pub fn pierced(&self, drawing: &Drawing, on: &Skin) -> Result<Self> {
-        let step = "cut through a wall";
         let made = self
             .0
             .pierced(drawing.0.profiles(), &on.0, Tolerance::STANDARD);
         made.map(|s| Self(Arc::new(s))).map_err(|e| {
-            let fault = detail_fault(step, e);
+            let fault = Step::Pierce.fault(e);
             match e.kind {
                 DetailErrorKind::TooDeep => fault
                     .hint("there is no space behind it. Cut a long solid out of the part instead"),
@@ -188,11 +192,12 @@ impl Solid {
             most_stretch,
         } = by.into();
         let areas = drawing.0.profiles();
-        at_depth("raise along", Way::Out, height, |mm| {
-            self.0
-                .raised_along(areas, plane.0, mm, most_stretch, Tolerance::STANDARD)
-        })
-        .map(Projected::of_kernel)
+        Step::RaiseAlong
+            .at_depth(height, |mm| {
+                self.0
+                    .raised_along(areas, plane.0, mm, most_stretch, Tolerance::STANDARD)
+            })
+            .map(Projected::of_kernel)
     }
 
     /// Engraves a drawing that falls onto a part of any shape. The depth is along the fall
@@ -209,154 +214,11 @@ impl Solid {
             most_stretch,
         } = by.into();
         let areas = drawing.0.profiles();
-        at_depth("engrave along", Way::In, depth, |mm| {
-            self.0
-                .engraved_along(areas, plane.0, mm, most_stretch, Tolerance::STANDARD)
-        })
-        .map(Projected::of_kernel)
-    }
-}
-
-/// Makes a detail, or says which height or depth would have worked
-fn at_depth<T>(step: &str, way: Way, asked: Length, make: impl Fn(f64) -> Made<T>) -> Result<T> {
-    use DetailErrorKind as Kind;
-    let e = match make(asked.in_mm()) {
-        Ok(made) => return Ok(made),
-        Err(e) => e,
-    };
-    let could_fit = matches!(e.kind, Kind::OffFace | Kind::TooDeep | Kind::AreasMeet);
-    let most = could_fit.then(|| most_that_works(asked, make)).flatten();
-    let Some(most) = most else {
-        return Err(detail_fault(step, e));
-    };
-    // less would have worked, so all of the drawing lies on the face, and something is wrong only
-    // at the other end of the detail
-    let fault = match (e.kind, way) {
-        (Kind::OffFace, Way::In) => placed(
-            Fault::new(
-                FaultCode::ThroughWall,
-                step,
-                "the cut comes out on another side of the part",
-            ),
-            e,
-        ),
-        (Kind::OffFace, Way::Out) => detail_fault(
-            step,
-            DetailError {
-                kind: Kind::Blocked,
-                ..e
-            },
-        ),
-        _ => detail_fault(step, e),
-    };
-    Err(fault.measured(asked, most).hint(match way {
-        Way::Out => "use a smaller height",
-        Way::In => "use a smaller depth, and leave enough of the wall to print",
-    }))
-}
-
-/// The largest height or depth below `asked` that has been made without a fault
-fn most_that_works<T>(asked: Length, make: impl Fn(f64) -> Made<T>) -> Option<Length> {
-    let at = |steps: f64| steps * SIZE_STEP;
-    let works = |steps: f64| make(at(steps)).is_ok();
-    let (mut least, mut most) = (1.0, (asked.in_mm() / SIZE_STEP).ceil());
-    let has_room = least < most;
-    if !has_room || !works(least) {
-        return None;
-    }
-    while most - least > 1.0 {
-        let middle = ((least + most) / 2.0).floor();
-        if works(middle) {
-            least = middle;
-        } else {
-            most = middle;
-        }
-    }
-    Some(Length::mm(at(least)))
-}
-
-fn placed(fault: Fault, e: DetailError) -> Fault {
-    match e.place {
-        Some(place) => fault.at(place.into()),
-        None => fault,
-    }
-}
-
-/// Names the step, the place and the size that fits
-fn detail_fault(step: &str, e: DetailError) -> Fault {
-    use DetailErrorKind as Kind;
-    let (code, hint) = match e.kind {
-        Kind::Shape(kind) => coded(kind),
-        // a model has its skin before it draws on it
-        Kind::Skin(_) => (FaultCode::NotFound, None),
-        Kind::BadDepth => (
-            FaultCode::BadSize,
-            Some("give a height or a depth above zero"),
-        ),
-        Kind::OverlapsItself => (
-            FaultCode::OverlapsItself,
-            Some("make the drawing shorter, or keep it away from the tip of a cone"),
-        ),
-        Kind::TooDeep => (FaultCode::DetailTooDeep, None),
-        Kind::OffFace => (
-            FaultCode::OffFace,
-            Some("move the drawing or make it smaller, so that all of it lies on the face"),
-        ),
-        Kind::Blocked => (
-            FaultCode::Blocked,
-            Some("move the drawing away from the step or the narrow space there"),
-        ),
-        Kind::TooSteep => (
-            FaultCode::TooSteep,
-            Some("make the drawing smaller, or place it where the surface faces it"),
-        ),
-        Kind::AreasMeet => (
-            FaultCode::AreasMeet,
-            Some("move the areas apart, or join them into one"),
-        ),
-        Kind::CannotClose => (FaultCode::CannotClose, None),
-        Kind::BadPitch => (
-            FaultCode::BadPitch,
-            Some("use a smaller pitch, or a wider part"),
-        ),
-        Kind::BadBand => (
-            FaultCode::BadBand,
-            Some(
-                "make the band longer than its two ends together, and shorter than the way around",
-            ),
-        ),
-        Kind::BadLean => (
-            FaultCode::OutOfRange,
-            Some("lean the grooves by 5 to 85 degrees, or use straight ones"),
-        ),
-        Kind::BadTexture => (
-            FaultCode::BadSize,
-            Some("give sizes above zero, and a fade of up to half of the width and of the height"),
-        ),
-        Kind::TooFine => (
-            FaultCode::TooFine,
-            Some("use a simpler or a smaller drawing"),
-        ),
-    };
-    let fault = placed(Fault::new(code, step, e.kind.to_string()), e);
-    let fault = match e.room {
-        Some(Room::Length { found, most } | Room::Reach { found, most }) => {
-            // one step less where it is a whole one, so that the number itself works
-            let works = ((most / SIZE_STEP).ceil() - 1.0) * SIZE_STEP;
-            fault.measured(Length::mm(found), Length::mm(works))
-        }
-        Some(Room::Depth { found, least }) => {
-            // one step more where it is a whole one, so that the number itself works
-            let works = ((least / SIZE_STEP).floor() + 1.0) * SIZE_STEP;
-            fault.measured(Length::mm(found), Length::mm(works))
-        }
-        Some(Room::Stretch { found, most }) => {
-            fault.measured(Quantity::number(found), Quantity::number(most))
-        }
-        None => fault,
-    };
-    match hint {
-        Some(hint) => fault.hint(hint),
-        None => fault,
+        Step::EngraveAlong
+            .at_depth(depth, |mm| {
+                self.0
+                    .engraved_along(areas, plane.0, mm, most_stretch, Tolerance::STANDARD)
+            })
+            .map(Projected::of_kernel)
     }
 }
