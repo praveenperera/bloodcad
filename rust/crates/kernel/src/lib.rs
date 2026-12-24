@@ -85,8 +85,8 @@ pub use mass::{Inertia, LinearProps, MainBox, SurfaceProps, VolumeProps};
 pub use mesh::Mesh;
 pub use nearest::closest_on_triangle;
 pub use path::{
-    Arrival, Corner, CornerCut, EllipseOptions, Loop, Path, RectanglePosition, SmoothOptions,
-    polyside_inner_radius, toward,
+    Arrival, Chain, ChainPen, Corner, CornerCut, EllipseOptions, Loop, Path, RectanglePosition,
+    SmoothOptions, polyside_inner_radius, toward,
 };
 pub use plane::{Axis, Direction, Plane, PlaneName};
 pub use primitive::{
