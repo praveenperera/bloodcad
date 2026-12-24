@@ -102,7 +102,8 @@ fn main() -> bloodcad::Result<()> {
 
 `check` covers the whole way and not some places of it. Call it again once all of your own parts are on.
 
-- The halves go together, bent if they have to bend. A pin goes in last, and stays in unless it needs glue
+- The halves go together, bent if they have to bend. They come straight from outside of all that is on the first half, so nothing gets into
+  a room without a door. A pin goes in last, from outside too, and stays in unless it needs glue. It may turn with either half
 - All parts keep `clearance` over the whole travel, and no hold gives way. That is all that these joints do:
 
 | Joint | What is proven |

@@ -9,6 +9,7 @@ mod fault;
 mod flat_hinge;
 mod hinge;
 mod latch;
+mod outside;
 mod pin;
 mod pocket;
 mod shape;
@@ -381,6 +382,8 @@ impl Joint {
     }
 
     /// How the second half gets to its place, one movement after the other
+    ///
+    /// The first one starts outside of the first half with all that you joined to it
     pub fn way_in(&self) -> &[JointTravel] {
         &self.way_in
     }
@@ -478,7 +481,7 @@ impl Joint {
             JointHalf::First => new.first = changed,
             JointHalf::Second => new.second = changed,
         }
-        Ok(new)
+        Ok(new.from_outside())
     }
 
     /// The joint in motion, with the parts `first`, `second` and `extra`

@@ -183,6 +183,10 @@ impl Joint {
 
     /// Proves that the third part goes in last, that it cannot leave the way it came or go on
     /// through, and that both halves close around it
+    ///
+    /// A loose pin may turn with either half. It is round but for the flat side that it prints on, and
+    /// that side is open over less than 180 degrees. The second half goes around by 180, so it has met
+    /// the round side of a pin that stands still wherever it could catch on one that turns
     fn check_extra(&self, e: &JointExtra, t: &JointTravel, step: usize) -> Result<(), JointFault> {
         let other = self.second.moved(self.place.map())?;
         let open;

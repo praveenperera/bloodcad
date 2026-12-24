@@ -3,6 +3,7 @@
 use bloodcad_kernel::{BearingSpec, bearing_seat};
 
 use super::super::*;
+use super::shapes::tail;
 
 #[test]
 fn a_stop_that_is_added_to_a_round_joint_is_found_at_its_far_angle() {
@@ -24,6 +25,68 @@ fn a_stop_that_is_added_to_a_round_joint_is_found_at_its_far_angle() {
         panic!("{}", verdict(&stopped))
     };
     assert!((60.0..95.0).contains(&value), "{value}");
+}
+
+/// A small foot below the first half, on which it stands `high` above a floor
+fn on_a_foot(j: &Joint, high: f64) -> Joint {
+    let own = j.first().bounds();
+    let at = own.center();
+    let low = own.low.z - high - 1.0;
+    let foot = boxed(1.0, 1.0, high + 1.5, v3(at.x - 0.5, at.y - 0.5, low));
+    j.join(JointHalf::First, &foot).unwrap()
+}
+
+/// A room without a door around both halves, from the start of the way in to its end. The first one
+/// stands on its floor
+fn in_a_room(j: &Joint, around: f64) -> Joint {
+    let start = j.way_in()[0].clone();
+    let there = j.second().moved(start.at(start.from).map()).unwrap();
+    let all = j.first().bounds().join(there.bounds());
+    let all = all.join(placed(j).bounds());
+    let wide = v3(around, around, around);
+    let (low, size) = (all.low - wide, all.size() + wide * 2.0);
+    let thick = v3(2.0, 2.0, 2.0);
+    let (big, corner) = (size + thick * 2.0, low - thick);
+    let room = boxed(big.x, big.y, big.z, corner)
+        .cut(&boxed(size.x, size.y, size.z, low))
+        .unwrap();
+    let stands = on_a_foot(j, around + j.first().bounds().low.z - all.low.z);
+    stands.join(JointHalf::First, &room).unwrap()
+}
+
+#[test]
+fn nothing_goes_into_a_room_without_a_door() {
+    for j in [
+        dovetail(tail()).unwrap(),
+        snap_fit(hook()).unwrap(),
+        pin_hinge(small_hinge(), None).unwrap(),
+    ] {
+        assert_verdict(&on_a_foot(&j, 3.0), "ok");
+        assert_verdict(&in_a_room(&j, 3.0), "blocked 0");
+    }
+}
+
+#[test]
+fn a_way_in_starts_behind_all_of_your_own_parts() {
+    let j = dovetail(tail()).unwrap();
+    let was = j.way_in()[0].clone();
+    // a beam over the way that the slider came from, and one that is higher than the slider
+    let far = placed(&j).bounds().high.x + 40.0;
+    for (under, want) in [(3.0, "blocked 0"), (12.0, "ok")] {
+        let floor = boxed(far, 4.0, 1.0, v3(0.0, -2.0, 0.0));
+        let beam = boxed(2.0, 60.0, 40.0 - under, v3(far - 2.0, -30.0, under));
+        let post = boxed(2.0, 4.0, 40.0, v3(far - 2.0, 26.0, 0.0));
+        let foot = boxed(2.0, 60.0, 1.0, v3(far - 2.0, -30.0, 0.0));
+        let gate = [beam, post, foot]
+            .iter()
+            .fold(floor, |all, s| all.union(s).unwrap());
+        let gated = j.join(JointHalf::First, &gate).unwrap();
+        assert_verdict(&gated, want);
+        let way = &gated.way_in()[0];
+        let start = gated.second().moved(way.at(way.from).map()).unwrap();
+        assert!(way.from < was.from);
+        assert_near(start.bounds().low.x, far + 1.0, 1e-9);
+    }
 }
 
 #[test]

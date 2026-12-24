@@ -246,6 +246,9 @@ said the same about seeds 1 to 40 of each kind, 360 of 360, before the changes b
 - **The sweep of a latch.** The lid has to pass the arm at every place between rest and pulled. The steps between these places left out some
   of the arc of the tab, up to 0.02 mm for a short arm of 1.6 mm, and now 0.005 mm. No verdict in seeds 1 to 300 changed
 - **Faults say where.** Those that come from two parts near each other carry the gap and the place
+- **A way in comes from outside.** Blood starts it just where the bare halves are apart. With your own parts on them that can be inside of a
+  closed room, and the check passed. `joint/outside.rs` starts the way behind everything on the first half, and that of a pin behind both
+  halves. The joints without your own parts start where they did
 - **Angles and counts.** A slope or a turn outside its limits was reported in mm, and a wrong number of knuckles, fingers or lugs without the
   numbers that work
 
