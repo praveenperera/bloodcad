@@ -556,3 +556,6 @@ pub(crate) fn parts(v: V3) -> [f64; 3] {
 pub(crate) fn of_parts([x, y, z]: [f64; 3]) -> V3 {
     v3(x, y, z)
 }
+
+#[cfg(test)]
+mod tests;
