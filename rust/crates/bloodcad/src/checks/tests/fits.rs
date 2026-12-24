@@ -198,6 +198,30 @@ fn a_pressed_part_overlaps_as_much_as_the_printer_needs_and_no_more() {
 }
 
 #[test]
+#[ignore = "the depth is told where the places on the faces are, and the corner goes deeper"]
+fn a_pressed_part_that_leans_is_not_deeper_than_it_may_be() {
+    let tight = Printer::unmeasured()
+        .with_gap(Fit::Press, mm(-0.1))
+        .unwrap();
+    let ground = cube(20.0, 20.0, 20.0, v3(0.0, 0.0, -10.0));
+    let lean = Affine::turn_x(3.0).then(Affine::turn_y(2.0));
+    let block = cube(10.0, 10.0, 5.0, v3(0.0, 0.0, 2.5))
+        .moved(lean)
+        .unwrap();
+    // a ball of 0.19 mm fits in at the corner, and pressed parts may overlap by 0.12 mm
+    let down = Affine::shift(v3(0.0, 0.0, -0.2 - block.bounds().low.z));
+    let (a, b) = (
+        part("ground", &ground),
+        part("block", &block.moved(down).unwrap()),
+    );
+    let fit = PartFit::press(&a, &b).unwrap();
+    let mut all = answers_with(&tight, vec![a, b], vec![fit]);
+    // a block that leans is also told to print badly, which is not asked here
+    all.retain(|a| matches!(a.subject, Subject::Clearance | Subject::Overlap));
+    assert!(!found(all.clone()).is_empty(), "{all:?}");
+}
+
+#[test]
 fn each_class_of_a_lid_asks_for_what_the_printer_leaves() {
     let printer = Printer::unmeasured();
     for class in Fit::ALL {

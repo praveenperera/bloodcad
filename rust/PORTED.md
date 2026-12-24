@@ -16,7 +16,8 @@ surfaces](PORTED-fields.md), [files of other programs](PORTED-files.md), [surfac
 ## Comparing results
 
 - Rust takes sine, cosine and all other functions of angles from the `libm` crate, so that a part is the same on every
-  computer. Blood has formulas of its own. Results of Blood differ from those of Rust in the last digit for some inputs,
+  computer. They are in the crate `trig`, for the kernel and the units alike, and `clippy.toml` refuses those of the standard
+  library, whose last bit depends on the system. Blood has formulas of its own. Results of Blood differ from those of Rust in the last digit for some inputs,
   unless Blood is built with the same formulas. Compare bit by bit only with such a build
 - The last digit can decide which triangles are looked at. In a cut into a rod of 2000 corners, Blood compares 44,813 pairs
   of triangles with its own formulas and 76,557 with those of `libm`. Rust compares 76,557
@@ -67,7 +68,7 @@ surfaces](PORTED-fields.md), [files of other programs](PORTED-files.md), [surfac
 | `fold_near` | `boolean/thin.rs`, `in_file.rs` | Ported |
 | `font`, `font_cff`, `font_kerning`, `font_outline` | `font.rs`, `font/*` | Ported |
 | `import` | `solid/bodies.rs`, `mesh.rs`, `in_file.rs` | Ported, see [PORTED-files.md](PORTED-files.md). Changed: all bodies are taken apart in one pass, not one after the other |
-| `math` | `vector.rs`, `trig.rs` | Changed: functions of angles come from `libm`, see above |
+| `math` | `vector.rs`, the crate `trig` | Changed: functions of angles come from `libm`, see above |
 | `mesh` | `mesh.rs` | Ported |
 | `motion_play`, `motion_search` | `slide.rs`, `slide/{contact,thin,touch}.rs` | Changed: only a straight slide against one other solid. Blood compares the two every 0.2 mm once they touch, and says that a part slides through a wall that is thinner than that. Here each such wall gets a look of its own. Turns, several neighbors and drives of several parts not yet. A slide has no turn, so what the search adds for one is left out, which changes no number |
 | `path` | `path.rs`, `path/tidy.rs` | Changed: a curve gets into a path or loop only with all of its numbers within 1,000,000 mm, also the center of an arc. An arc through points that lie almost on one line is refused as straight. Blood makes such an arc, with its middle off by as much as its height, and then refuses it in `Loop.from_curves` |

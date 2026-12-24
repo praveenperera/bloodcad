@@ -6,7 +6,7 @@
 use std::f64::consts::PI;
 
 use bloodcad_kernel::V3;
-use bloodcad_kernel::trig::{cos, sin};
+use bloodcad_kernel::trig::{cos, hypot, sin};
 
 use crate::ink::FINE;
 use crate::layer::{Seen, Spare};
@@ -448,7 +448,7 @@ fn a_hole_of_four_tenths_is_seen_at_its_place_and_nowhere_else() {
     for v in pane.top()..pane.top() + pane.height() {
         for u in 0..with.picture.width() {
             if with.picture.pixel(u, v) != without.picture.pixel(u, v) {
-                let from = (u as f64 + 0.5 - x).hypot(v as f64 + 0.5 - y);
+                let from = hypot(u as f64 + 0.5 - x, v as f64 + 0.5 - y);
                 // soft shade reaches 8 pixels from the rim
                 assert!(from < far + 8.0 * 2.0_f64.sqrt() + 2.0, "{u} {v}");
                 other += 1;
