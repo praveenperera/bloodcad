@@ -304,6 +304,11 @@ fn about(code: Code) -> (&'static str, &'static str, &'static str) {
             "let low = 5mm\nlet high = 2mm\nlet size = clamp(3mm, low, high)",
             "let low = 2mm\nlet high = 5mm\nlet size = clamp(3mm, low, high)",
         ),
+        Code::UnansweredCheck => (
+            "`ensure`, or another step that gives no value, failed while the model ran, and no line that ran answered it, as with one element of a list that is left out. It has nothing else to tell than that something is wrong, so no design comes out. Write `?` behind it, look at it with `match`, or give it a name such as `_fits` where it does not matter. `_` alone only says that this line does not need it.",
+            "let checks = [ensure(width > 1m, \"it is too small\"), ensure(width > 0mm, \"it is nothing\")]\nchecks[1]?",
+            "let checks = [ensure(width < 1m, \"it is too large\"), ensure(width > 0mm, \"it is nothing\")]\nfor check in checks { check? }",
+        ),
         Code::LostRequirement => (
             "The model made a fit or a requirement about parts of the design, and the design did not get it, as with one element of a list that is left out. So the files would look as if it held. Hand it to `design`, or give it a name such as `_limit` where it does not have to hold. `_` alone in a `let`, a loop or a pattern, and what a pattern leaves out, only says that this line does not need it.",
             "struct Lid { part: Part, limits: List<Requirement> }\nfn lid() -> Result<Lid> {\n    let own = part(\"lid\", box(width, depth: 5mm, height: 5mm, center: (0mm, 0mm, 0mm))?)?\n    Lid(part: own, limits: [volume_at_most(own, 9cm3)?, volume_at_least(own, 0.1cm3)?])\n}\nfn build() -> Result<Design> {\n    let lid = lid()?\n    design(parts: [lid.part], requirements: [lid.limits[0]])\n}",

@@ -16,7 +16,7 @@ use crate::host::{Given, Opaque};
 use crate::kinds::{
     AnyCode, Code, Elements, Kind, KindId, Record, Shared, Variant, each, of_element,
 };
-use crate::machine::{Flow, Machine, Raised};
+use crate::machine::{Flow, Machine, Raised, Wanted};
 use crate::place::{Place, Places, alone};
 use crate::source::Span;
 use crate::types::{MustUse, Type};
@@ -309,9 +309,9 @@ impl Asks {
 /// What a name says that nobody has to use
 #[derive(Clone, Copy)]
 enum Meant {
-    /// A failure, which nobody looks at. All that `_` alone says: another line may name the same fit or requirement and lose it there
+    /// A failure to make a value. All that `_` alone says: another line may name the same fit, requirement or check and lose it there
     Failures,
-    /// A fit and a requirement too, as somebody wrote a name such as `_limit` for them
+    /// A fit, a requirement and a check such as `ensure` too, as somebody wrote a name such as `_limit` for them
     All,
 }
 
@@ -375,7 +375,10 @@ fn give_up(meant: Meant, ty: &Type, held: &Record, machine: &mut Machine, span: 
             if value.tag == Variant::OK {
                 return give_up(meant, inner, &value.fields, machine, span);
             }
-            value.only::<Raised>()?.mark_answered();
+            match (meant, Wanted::of(inner)) {
+                (Meant::Failures, Wanted::Nothing) => {}
+                _ => value.only::<Raised>()?.mark_answered(),
+            }
             Ok(())
         }
         // each element of a list of lists lies in a record of its own

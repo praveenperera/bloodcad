@@ -156,6 +156,10 @@ whether that line runs: the `?` may stand in a branch that is not taken or in a 
 An answer is a `?` that ends the run or whose function has a caller that answers, a `match` that comes to its `Err`, or a name with `_` in front.
 `dbg` is none. So no failure passes without a word.
 
+A failed check is more than that. `ensure`, and any other step whose `Result` holds no value, has nothing else to tell than that the model is
+wrong. If no line that ran answered it, the run ends with the error `unanswered_check` and no design comes out. A name such as `_fits` says that
+it does not matter, and `_` alone does not. A function that would give a value stays a warning, as a model may try several ways and need one.
+
 The same rules hold for a fit and a requirement, and for a list or a record with one in it: only a design that has it is checked for it. What the
 checker cannot see, such as one element of a list that is left out, ends the run with `lost_requirement`. So the design that `build` returns
 has every fit and requirement that the model made about its parts, each with all that it asks for: a loose limit does not stand for a strict one.

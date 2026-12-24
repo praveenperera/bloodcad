@@ -16,7 +16,7 @@ use crate::host::{Function, Parameter};
 use crate::kinds::{
     AnyCode, Banks, Code, Kind, KindId, Record as RecordValue, Text, Variant, each, of_kind,
 };
-use crate::machine::{Cause, Flow, Machine, Raised, Real, Stop};
+use crate::machine::{Cause, Flow, Machine, Raised, Real, Stop, Wanted};
 use crate::nearest::nearest;
 use crate::place::{Place, Places, Store, record};
 use crate::source::Span;
@@ -693,8 +693,12 @@ impl Checker<'_> {
             span,
         };
         let name = Rc::clone(function);
-        let code = match body {
-            AnyCode::Variant(body) if matches!(ty, Type::Result(_)) => {
+        let wanted = match &ty {
+            Type::Result(inner) => Some(Wanted::of(inner)),
+            _ => None,
+        };
+        let code = match (body, wanted) {
+            (AnyCode::Variant(body), Some(wanted)) => {
                 Kind::any(Code::<Variant>::new(move |machine| {
                     // a fault of an argument belongs to the caller, so it is not caught here
                     let frame = call.frame(machine)?;
@@ -707,10 +711,12 @@ impl Checker<'_> {
                         value => return value,
                     };
                     // the `?` inside answered for it only up to here
-                    raised.through(&name, span).into_value(machine, span)
+                    raised
+                        .through(&name, span)
+                        .into_value(wanted, machine, span)
                 }))
             }
-            body => each!(body, body => Kind::any(Code::new(move |machine| {
+            (body, _) => each!(body, body => Kind::any(Code::new(move |machine| {
                 let frame = call.frame(machine)?;
                 machine.within(frame, |machine| body.run(machine))
             }))),
@@ -993,11 +999,12 @@ impl Checker<'_> {
                 );
                 return Err(self.tell(problem.hint("write the type: `let size: Result<Length> = Err(..)`. At the end of a function its result says so")));
             };
+            let wanted = Wanted::of(&inner);
             return Ok(Typed {
                 ty: inner.result(),
                 code: code.map(|code| {
                     Kind::any(Code::<Variant>::new(move |machine| {
-                        code.run(machine)?.into_value(machine, span)
+                        code.run(machine)?.into_value(wanted, machine, span)
                     }))
                 }),
             });
@@ -1706,7 +1713,7 @@ impl Checker<'_> {
                 return Ok(Variant::of(Variant::OK, ()));
             }
             let reason = reason.run(machine)?;
-            Raised::new(Cause::Own(reason), span).into_value(machine, span)
+            Raised::new(Cause::Own(reason), span).into_value(Wanted::Nothing, machine, span)
         })
     }
 }

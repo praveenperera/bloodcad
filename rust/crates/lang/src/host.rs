@@ -23,7 +23,7 @@ use crate::diagnostic::{Code as ErrorCode, Diagnostic};
 use crate::hint::{hint_of, place_text, without_noise};
 use crate::kinds::{AnyCode, Code, Element, Elements, Kind, KindId, Shared, Text, Variant};
 use crate::lexer::MOST_INT;
-use crate::machine::{Cause, Flow, GrowingList, Machine, Raised, Real, halt};
+use crate::machine::{Cause, Flow, GrowingList, Machine, Raised, Real, Wanted, halt};
 use crate::place::{Place, alone, record};
 use crate::sdk::{CutGrip, LaidTexture};
 use crate::source::Span;
@@ -85,7 +85,11 @@ impl<T: Given> Outcome for Result<T, Fault> {
             Err(fault) if fault.code == FaultCode::OverBudget => {
                 halt(raised_problem(&Raised::new(Cause::Step(fault), span)))
             }
-            Err(fault) => Raised::new(Cause::Step(fault), span).into_value(machine, span),
+            Err(fault) => Raised::new(Cause::Step(fault), span).into_value(
+                Wanted::of(&T::ty()),
+                machine,
+                span,
+            ),
         }
     }
 }

@@ -10,7 +10,7 @@ use super::{Checker, Faults, Told, usual_unit};
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
 use crate::host::ReadFile;
 use crate::kinds::{AnyCode, Code, Kind, Text, Variant};
-use crate::machine::{Limits, Machine, Real, Stop};
+use crate::machine::{Limits, Machine, Ran, Real, Stop};
 use crate::nearest::nearest;
 use crate::place::{Places, Variable, framed};
 use crate::source::Span;
@@ -466,8 +466,15 @@ impl Checker<'_> {
                 value = Some(code.run(&mut machine));
                 Ok(())
             });
-        for warning in machine.unanswered() {
-            let _ = self.tell(warning);
+        let ran = match &value {
+            Some(Ok(_)) => Ran::Through,
+            _ => Ran::UpToAnError,
+        };
+        for problem in machine.unanswered(ran) {
+            if problem.is_error() {
+                return Err(self.tell(problem));
+            }
+            let _ = self.tell(problem);
         }
         // the caller reads the declarations before any run, so nobody would see the line
         if let Some((place, _)) = machine.into_log().first() {

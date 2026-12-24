@@ -1,4 +1,5 @@
-//! A step that failed in a run, and that nothing answered, is told at its end. The files are written all the same
+//! A step that failed in a run, and that nothing answered, is told at its end. The files are written all the same, unless it was a check
+//! such as `ensure`, which has nothing else to tell than that the model is wrong
 
 use bloodcad_lang::source::Source;
 use bloodcad_lang::{Limits, Outcome};
@@ -162,11 +163,165 @@ fn an_answered_failure_is_not_told() {
     );
 }
 
+/// Place and text of each error of a run that comes to its end and makes no design, as checks failed
+fn failed_checks(items: &str, lines: &str) -> Vec<(String, String)> {
+    let (source, outcome) = made(items, lines);
+    let problems = &outcome.checked.problems;
+    let texts: Vec<String> = problems.iter().map(|own| own.render(&source)).collect();
+    assert!(outcome.design.is_none(), "{lines}\n{}", texts.join("\n"));
+    problems
+        .iter()
+        .zip(texts)
+        .filter(|(own, _)| own.is_error())
+        .map(|(own, text)| {
+            assert_eq!(own.code_text(), "unanswered_check", "{text}");
+            (source.slice(own.span).to_string(), text)
+        })
+        .collect()
+}
+
+#[test]
+fn a_failed_check_that_no_line_answers_leaves_no_design() {
+    const THIN: &str = "ensure(1mm > 2mm, \"the wall is too thin\")";
+    for (items, lines, words) in [
+        // one element of a list
+        (
+            "",
+            "let checks = [ensure(1mm > 2mm, \"the wall is too thin\"), ensure(3mm > 2mm, \"the lid is too thin\")]\nchecks[1]?",
+            "error[unanswered_check]: this check failed, and nothing answered it: the wall is too thin",
+        ),
+        // a function that ended before the look
+        (
+            "fn wall() -> Result<Length> {
+    let thick = ensure(1mm > 2mm, \"the wall is too thin\")
+    if 2 > 1 { return 1mm }
+    thick?
+    2mm
+}",
+            "dbg(wall()?)",
+            "nothing answered it: the wall is too thin",
+        ),
+        // a branch that is not taken
+        (
+            "",
+            "let thick = ensure(1mm > 2mm, \"the wall is too thin\")\nif 1 > 2 { thick? }",
+            "nothing answered it",
+        ),
+        // a loop up to a smaller count
+        (
+            "",
+            "let checks = for i in 0..=2 { if i < 2 { ensure(true, \"no\") } else { ensure(1mm > 2mm, \"the wall is too thin\") } }
+for i in 0..2 { checks[i]? }",
+            "nothing answered it",
+        ),
+        // a function that gives no value is a check as well, and so is a step in it
+        (
+            "fn thick() -> Result<()> { ensure(1mm > 2mm, \"the wall is too thin\")? }",
+            "let own = thick()\nif 1 > 2 { own? }",
+            "in `thick`, called here",
+        ),
+        // `_` alone says that this line does not need it
+        (
+            "",
+            "let _ = ensure(1mm > 2mm, \"the wall is too thin\")",
+            "A name such as `_fits` says that it does not matter, which `_` alone does not",
+        ),
+        (
+            "",
+            "for _ in [ensure(1mm > 2mm, \"the wall is too thin\")] { dbg(1) }",
+            "nothing answered it",
+        ),
+        (
+            "",
+            "let (size, _) = (1mm, ensure(1mm > 2mm, \"the wall is too thin\"))\ndbg(size)",
+            "nothing answered it",
+        ),
+        (
+            "fn size(_: Result<()>) -> Length { 1mm }",
+            "dbg(size(ensure(1mm > 2mm, \"the wall is too thin\")))",
+            "nothing answered it",
+        ),
+        (
+            "",
+            "let own = dbg(ensure(1mm > 2mm, \"the wall is too thin\"))\nif 1 > 2 { own? }",
+            "it was printed, but never answered",
+        ),
+    ] {
+        let found = failed_checks(items, lines);
+        assert_eq!(found.len(), 1, "{lines}\n{found:?}");
+        let (place, text) = &found[0];
+        assert_eq!(place, THIN, "{text}");
+        assert!(text.contains(words), "{text}");
+    }
+
+    // a step of the geometry in a function without a value
+    let found = failed_checks(
+        "fn fits() -> Result<()> { dbg(bad()?.volume()) }",
+        "let own = fits()\nif 1 > 2 { own? }",
+    );
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].0, HOLLOW, "{}", found[0].1);
+
+    // the design lacks a requirement as well, and both are told
+    let source = Source::new(
+        "example.bcad",
+        "//! An example
+
+fn build() -> Result<Design> {
+    let own = part(\"own\", box(width: 1mm, depth: 1mm, height: 1mm, center: (0mm, 0mm, 0mm))?)?
+    let _ = ensure(1mm > 2mm, \"the wall is too thin\")
+    let _ = volume_at_most(own, 9mm3)?
+    design(parts: [own])
+}
+",
+    );
+    let outcome = run_with(&source, &[]);
+    let problems = &outcome.checked.problems;
+    let codes: Vec<&str> = problems.iter().map(|own| own.code_text()).collect();
+    assert_eq!(codes, ["lost_requirement", "unanswered_check"]);
+    assert!(outcome.design.is_none());
+}
+
+#[test]
+fn a_check_that_is_answered_or_never_ran_is_not_told() {
+    for (items, lines) in [
+        ("", "let _fits = ensure(1 > 2, \"no\")"),
+        (
+            "",
+            "let _checks = [ensure(1 > 2, \"no\"), ensure(2 > 1, \"no\")]",
+        ),
+        ("", "for _own in [ensure(1 > 2, \"no\")] { dbg(1) }"),
+        (
+            "",
+            "dbg(match ensure(1 > 2, \"no\") { Ok(_) => 1, Err(_) => 2 })",
+        ),
+        (
+            "fn holds(own: Result<()>) -> Bool { match own { Ok => true, Err => false } }",
+            "dbg(1 > 2 && holds(ensure(1 > 2, \"no\")))\ndbg(holds(ensure(1 > 2, \"no\")))",
+        ),
+        (
+            "",
+            "let own = if 1 > 2 { ensure(1 > 2, \"no\") } else { ensure(2 > 1, \"no\") }\nif 1 > 2 { own? }",
+        ),
+        ("", "for i in 0..0 { ensure(i > 2, \"no\")? }"),
+    ] {
+        let found = warnings(items, lines);
+        assert!(found.is_empty(), "{lines}\n{found:?}");
+    }
+    // a function that would make a value may be one of several ways
+    let found = warnings(
+        "fn size(own: Length) -> Result<Length> {\nensure(own > 2mm, \"too thin\")?\nown\n}",
+        "let all = [size(1mm), size(3mm)]\ndbg(all[1]?)",
+    );
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].0, "ensure(own > 2mm, \"too thin\")");
+}
+
 #[test]
 fn many_failures_are_told_by_their_places() {
     let many = "let all = for i in 0..100000 { ensure(i < 0, \"{i} is not below zero\") }
 if 1 > 2 { all[0]? }";
-    let found = warnings("", many);
+    let found = failed_checks("", many);
     assert_eq!(found.len(), 1, "{found:?}");
     let (place, text) = &found[0];
     assert_eq!(place, "ensure(i < 0, \"{i} is not below zero\")");
@@ -177,24 +332,47 @@ if 1 > 2 { all[0]? }";
 
     // 23 places
     let steps: Vec<String> = (0..23).map(|at| format!("bad_{at}()")).collect();
-    let items: Vec<String> = (0..23)
-        .map(|at| format!("fn bad_{at}() -> Result<()> {{ ensure(1 > 2, \"number {at}\") }}"))
-        .collect();
-    let lines = format!("let all = [{}]\nif 1 > 2 {{ all[0]? }}", steps.join(", "));
-    let found = warnings(&items.join("\n"), &lines);
-    assert_eq!(found.len(), 21, "{found:?}");
-    assert!(found[19].1.contains("number 19"), "{}", found[19].1);
-    assert!(
-        found[20].1.contains("steps at 3 more places failed"),
-        "{}",
-        found[20].1
+    let lines = format!(
+        "let all = [{}]\nif 1 > 2 {{ dbg(all[0]?) }}",
+        steps.join(", ")
     );
+    let items = |ty: &str, value: &str| {
+        let one = |at| {
+            format!("fn bad_{at}() -> Result<{ty}> {{ ensure(1 > 2, \"number {at}\")?\n{value} }}")
+        };
+        (0..23).map(one).collect::<Vec<_>>().join("\n")
+    };
+    let as_steps = warnings(&items("Int", "1"), &lines);
+    let as_checks = failed_checks(
+        &items("()", "dbg(1)"),
+        &lines.replace("dbg(all[0]?)", "all[0]?"),
+    );
+    for (found, rest) in [
+        (as_steps, "steps at 3 more places failed"),
+        (as_checks, "checks at 3 more places failed"),
+    ] {
+        assert_eq!(found.len(), 21, "{found:?}");
+        assert!(found[19].1.contains("number 19"), "{}", found[19].1);
+        assert!(found[20].1.contains(rest), "{}", found[20].1);
+    }
+
+    // however many steps failed before it, a check stays an error
+    let found = failed_checks(
+        &items("Int", "1"),
+        &format!("{lines}\nlet _ = ensure(1 > 2, \"the last one\")"),
+    );
+    assert_eq!(found.len(), 1, "{found:?}");
 }
 
 #[test]
 fn a_failure_without_an_answer_is_told_below_what_ended_the_run() {
     for (last, code) in [
         ("ensure(1 > 2, \"one is less\")?", "refused"),
+        // nothing says that the lines behind would not have answered it
+        (
+            "let fits = ensure(1 > 2, \"no\")\nif 1 > 2 { fits? }\ndbg([1, 2][r_place()])",
+            "bad_index",
+        ),
         ("dbg([1, 2][r_place()])", "bad_index"),
         (
             "let sum = for i in 0..10000000 with sum = 0 { sum + i }\ndbg(sum)",

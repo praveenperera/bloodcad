@@ -851,6 +851,22 @@ fn a_failure_without_an_answer_is_a_warning_and_the_files_are_written() {
         &json,
         &[r#""code":"unanswered_failure""#, r#""severity":"warning""#],
     );
+    // a check that failed is an error, and there is no file
+    let text = BLOCK.replace(
+        "    design(parts: [part(\"block\", block)?], requirements: [])",
+        "    let _ = ensure(1mm > 2mm, \"the wall is too thin\")
+    design(parts: [part(\"block\", block)?], requirements: [])",
+    );
+    let folder = Folder::new("unanswered-check", &[("block.bcad", &text)]);
+    let (exit, text) = folder.told(&["export", "block.bcad", "--out", "made"]);
+    assert_eq!(exit, 1, "{text}");
+    assert_has(
+        &text,
+        &[
+            "error[unanswered_check]: this check failed, and nothing answered it: the wall is too thin",
+        ],
+    );
+    assert!(!folder.0.join("made").exists(), "{text}");
 }
 
 #[test]

@@ -15,7 +15,7 @@ use crate::place::Places;
 use crate::source::Span;
 
 pub use self::made::{Elements, GrowingList, GrowingText, Shared, Text};
-pub use self::raised::{Cause, Failures, Raised};
+pub use self::raised::{Cause, Failures, Raised, Ran, Wanted};
 pub use self::real::Real;
 
 /// The value of a step, or why there is none
@@ -144,9 +144,9 @@ impl Machine {
         Ok(())
     }
 
-    /// A warning for each place whose failures nobody answered
-    pub fn unanswered(&self) -> Vec<Diagnostic> {
-        self.failures.unanswered()
+    /// A problem for each place whose failures nobody answered
+    pub fn unanswered(&self, ran: Ran) -> Vec<Diagnostic> {
+        self.failures.unanswered(ran)
     }
 
     /// What `dbg` printed

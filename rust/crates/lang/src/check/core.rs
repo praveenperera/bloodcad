@@ -14,7 +14,7 @@ use crate::kinds::{
     AnyCode, Code, Elements, Kind, KindId, Record as RecordValue, Text, Variant, each, of_element,
     of_kind,
 };
-use crate::machine::{Cause, GrowingList, Machine, Raised, Real, halt, whole};
+use crate::machine::{Cause, GrowingList, Machine, Raised, Real, Wanted, halt, whole};
 use crate::place::Place;
 use crate::source::Span;
 use crate::syntax::{Argument, Expr, ExprKind};
@@ -677,13 +677,14 @@ impl Checker<'_> {
                 let reason = self
                     .value_of(rest[0], &Type::Text, "the reason of `ok_or`")
                     .and_then(Text::known);
-                let kind = inner.kind();
+                let (kind, wanted) = (inner.kind(), Wanted::of(inner));
                 let code = own.code::<Variant>().zip(reason).map(|(own, reason)| {
                     Kind::any(Code::new(move |machine: &mut Machine| {
                         let own = own.run(machine)?;
                         if own.tag != Variant::SOME {
                             let reason = reason.run(machine)?;
-                            return Raised::new(Cause::Own(reason), span).into_value(machine, span);
+                            let raised = Raised::new(Cause::Own(reason), span);
+                            return raised.into_value(wanted, machine, span);
                         }
                         of_kind!(kind, K => Ok(Variant::of(Variant::OK, own.only::<K>()?)))
                     }))
