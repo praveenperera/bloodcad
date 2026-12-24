@@ -1,0 +1,78 @@
+# From the verified solid to the printed file
+
+Is what `verify` said about a solid still true of the file that gets printed? This folder looks for cases where it is not, keeps each as a
+replay, and proves what was left.
+
+It is a workspace of its own, so no other build needs it. In this folder:
+
+```sh
+cargo test                                          # what holds
+cargo test --test walls -- --ignored                # mistakes that are still open, each of which fails
+cargo test --release --test numbers -- --ignored    # all 1.2 billion numbers that a file can hold, in minutes
+STLS=list.txt cargo test --release --test survey -- --nocapture    # the checks for thin walls on files of your own, one path in each line
+```
+
+## What is checked on what
+
+A check speaks of the geometry that it looked at. What comes after it can change that. "Step" is the distance between two numbers of 32 bits
+at a place: 0.000015 mm at 256 mm, and 0.0078 mm at 100,000 mm, the farthest that a file may hold.
+
+| Property | Checked on | What comes after | Can that break it |
+| --- | --- | --- | --- |
+| Closed, not flat | The bytes of each STL file | Text in 3MF, a pose | No. The text reads back as the same number, for every 1009th of all numbers so far. A pose turns and moves all points alike |
+| No crossing, no fold | The bytes of each STL file | The same | No |
+| The same in `assembled/` | Closed and folds, on the points there | Nothing | Crossings are not looked for there. None was found in 800 parts, see below. Nothing prints from these files |
+| Bodies share nothing | The rounded bodies, up to 0.0009 mm | A pose | No |
+| Volume, mass, size | The solid before it is rounded, "as modeled" | Rounding to 32 bits | A size by one step, a volume by about its area times half a step. Nobody says so |
+| Gaps, fits, separate bodies, the bed | The rounded points in 64 bits | A pose with 12 decimals | By less than a millionth of a mm |
+| Thinnest wall, `least_width` | The solid before it is rounded, in cuts at chosen heights | Rounding | By one step. But the cuts miss walls, see below |
+| Thinnest wall, `wall min` | The file | Nothing | No. But it misses walls, see below |
+| What a repair changed | The result, by the kernel and by `verify` | Nothing | No |
+
+## 1. Proven
+
+| Claim | Function | How, and its bounds |
+| --- | --- | --- |
+| A question that nobody could answer never passes. "Closed" and "no crossing" hold only when all of their three questions passed | `closed` and `crossing` in `crates/bloodcad/src/checks/file.rs` | On the production code, by all 468 combinations of answers there are. Of how many faults were found it takes two numbers. The test `what_the_judge_does_not_know_never_passes` lies beside the code |
+
+## 2. Counterexamples of tools
+
+None yet. No tool has run here so far.
+
+## 3. Mistakes in the code
+
+Each has a replay in `tests/walls.rs`, which is ignored with its reason while the mistake is open.
+
+| Mistake | Replay | In the frozen reference |
+| --- | --- | --- |
+| **The SDK passes thin walls off its cuts.** `check_widths` cuts halfway between flat faces. Two level bores 0.2 mm apart hold at any other height, and so does a wall with a groove for a snap | `two_level_bores_side_by_side_are_too_close_at_any_height`, `a_groove_for_a_snap_makes_a_wall_too_thin` | The same |
+| **The SDK drops levels without a word.** It looks at the 256 largest, and what lies beside the others holds | `a_neck_beside_a_stair_with_many_steps_is_too_thin` | The same code by reading, not run |
+| **The SDK takes a wall on a thin foot for a pointed tip.** `checks/width/tip.rs` lets a stroke end in a jump to wide material as if it ended in air. A wall beside a dovetail slot stands on 0.25 mm without a warning | `a_wall_beside_a_dovetail_stands_on_a_thin_foot` | The same |
+| **`wall min` passes grooves and corners.** It looks straight in from faces, and leaves out a far side that leans by more than 45 degrees. A groove that leaves 0.05 mm of a plate passes for 1 mm | `a_groove_that_nearly_cuts_a_plate_leaves_a_thin_wall`, `pockets_corner_to_corner_leave_a_thin_wall` | The same |
+
+How often this happens on finished parts: `tests/survey.rs` compares both checks with `src/narrow.rs`, which finds every place where the way
+through material is shorter than any beside it. It shares no code with either. Of 502 finished files it measured 391, among them 162 parts that
+somebody made to use.
+
+- At its usual limit of 0.5 mm the SDK misses one wall, 0.24 mm thick, which stands on its thin end
+- With the limit set 0.1 mm above the thinnest place that a level cut shows, the SDK passes 15 files. Seven are walls that it misses beside its
+  cuts: a basket (in two files), three lids with grooves for a snap, and both halves of a track. One is the wall on a thin
+  foot. The rest are ridges, points and ends that the check leaves out on purpose, or feather edges at a rim, where the comparison itself
+  finds a wall that is none
+- `wall min` misses three places for certain, all in parts made to test the kernel. Three more are undecided
+
+## 4. What is still open
+
+- `verify` can pass a part whose export then refuses, as `assembled/` is rounded once more. It took gaps of 0.0001 mm in a part 2 m from the
+  origin, or 0.00003 mm near it. The refusal says why, and no file is written
+- A repair fills a cavity whose triangles face outward and calls it "1 body ran into another one and joined it"
+- The survey stopped at a time limit, with about 90 of 502 files not looked at. 20 more are no single solid
+
+## 5. Tests and ties
+
+| Test | What it compares |
+| --- | --- |
+| `tests/numbers.rs` | Each number with what its text in a 3MF file reads back as, in 32 and in 64 bits |
+| `tests/read_back.rs` | The triangles of a 3MF file with those of the STL files, and both with the model, up to 99,000 mm |
+| `tests/placed.rs` | 800 parts with slots down to 0.00003 mm in `assembled/`, up to 20 m from the origin |
+| `tests/survey.rs`, `tests/profile.rs` | Both checks for thin walls with `src/narrow.rs` on files of your own, and what a narrow place looks like above, below and beside it |
