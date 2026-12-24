@@ -1,13 +1,12 @@
 //! What a running model has: its variables, its budget and its ways to stop
 
 mod made;
+mod raised;
 mod real;
 
-use std::fmt;
-use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use bloodcad::{Fault, Printer};
+use bloodcad::Printer;
 
 use crate::asks::Asks;
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
@@ -16,6 +15,7 @@ use crate::place::Places;
 use crate::source::Span;
 
 pub use self::made::{Elements, GrowingList, GrowingText, Text};
+pub use self::raised::{Cause, Failures, Raised};
 pub use self::real::Real;
 
 /// The value of a step, or why there is none
@@ -27,57 +27,6 @@ pub enum Stop {
     Fail(Raised),
     /// The whole run ends. A model cannot catch it
     Halt(Diagnostic),
-}
-
-/// What a fault is about
-pub enum Cause {
-    /// A step of the SDK gave nothing
-    Step(Fault),
-    /// The model refused something by itself
-    Own(Text),
-}
-
-/// What is wrong, for a person to read
-impl fmt::Display for Cause {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Step(fault) => write!(f, "{}: {}", fault.subject, fault.reason),
-            Self::Own(reason) => f.write_str(reason.letters()),
-        }
-    }
-}
-
-/// A fault with the places in the source that led to it
-#[derive(Clone)]
-pub struct Raised {
-    /// What went wrong
-    pub cause: Rc<Cause>,
-    /// The call that failed
-    pub span: Span,
-    /// The functions around it with the places of their calls, the innermost first
-    pub calls: Rc<[(Rc<str>, Span)]>,
-}
-
-impl Raised {
-    /// A fault of the call at a place
-    pub fn new(cause: Cause, span: Span) -> Self {
-        Self {
-            cause: Rc::new(cause),
-            span,
-            calls: [].into(),
-        }
-    }
-
-    /// The same as the caller of a function sees it
-    pub fn through(self, function: &Rc<str>, call: Span) -> Self {
-        let calls = self
-            .calls
-            .iter()
-            .cloned()
-            .chain([(Rc::clone(function), call)])
-            .collect();
-        Self { calls, ..self }
-    }
 }
 
 /// How much a run may use. Every limit ends in an error of its own
@@ -123,6 +72,7 @@ pub struct Machine {
     pub printer: Option<Printer>,
     /// The fits and requirements that it made
     pub asks: Asks,
+    failures: Failures,
     log: Vec<(Span, String)>,
     limits: Limits,
     left: Limits,
@@ -170,6 +120,7 @@ impl Machine {
             globals: globals.empty(),
             printer,
             asks: Asks::default(),
+            failures: Failures::default(),
             log: Vec::new(),
             limits,
             left: limits,
@@ -191,6 +142,11 @@ impl Machine {
         self.letters(line.len(), span)?;
         self.log.push((span, line));
         Ok(())
+    }
+
+    /// A warning for each place whose failures nobody answered
+    pub fn unanswered(&self) -> Vec<Diagnostic> {
+        self.failures.unanswered()
     }
 
     /// What `dbg` printed

@@ -84,10 +84,7 @@ impl<T: Given> Outcome for Result<T, Fault> {
             Err(fault) if fault.code == FaultCode::OverBudget => {
                 halt(raised_problem(&Raised::new(Cause::Step(fault), span)))
             }
-            Err(fault) => Ok(Variant::of(
-                Variant::ERR,
-                Raised::new(Cause::Step(fault), span),
-            )),
+            Err(fault) => Raised::new(Cause::Step(fault), span).into_value(machine, span),
         }
     }
 }
@@ -112,13 +109,13 @@ impl<T: Given> Outcome for OrEnd<T> {
 
 /// A fault as a problem at its call
 pub fn raised_problem(raised: &Raised) -> Diagnostic {
-    let mut problem = match &*raised.cause {
+    let mut problem = match raised.cause() {
         Cause::Own(reason) => Diagnostic::new(ErrorCode::Refused, raised.span, reason.letters()),
         Cause::Step(fault) => {
             let mut problem = Diagnostic::new(
                 ErrorCode::Geometry,
                 raised.span,
-                without_noise(&raised.cause.to_string()),
+                without_noise(&raised.cause().to_string()),
             );
             problem.details.push(("code", fault.code.as_str().into()));
             let found = fault.measured.map(|found| found.to_string());

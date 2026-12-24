@@ -129,7 +129,9 @@ fn write_held(ty: &Type, held: &Record, line: &mut Line) -> Flow<()> {
                 write_fields([(None, &**inner)], &value.fields, line)?;
             } else {
                 line.push("Err(");
-                line.write(&value.only::<Raised>()?.cause);
+                let raised: Raised = value.only()?;
+                raised.mark_printed();
+                line.write(raised.cause());
                 line.push(")");
             }
         }

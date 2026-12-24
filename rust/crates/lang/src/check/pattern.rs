@@ -8,7 +8,7 @@ use super::{Checked, Checker, Steps, Told, Typed, article};
 use crate::asks::given_up;
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
 use crate::kinds::{AnyCode, Code, Kind, KindId, Record as RecordValue, Text, Variant, each};
-use crate::machine::{Flow, Machine};
+use crate::machine::{Flow, Machine, Raised};
 use crate::nearest::nearest;
 use crate::place::Place;
 use crate::source::Span;
@@ -427,6 +427,15 @@ impl Checker<'_> {
                         .clone()
                         .map(|place| place.map(move |own| own.tag == tag)),
                 );
+                if matches!(ty, Type::Result(_)) && tag == Variant::ERR {
+                    // the arm answers for the failure, also with `Err(_)`
+                    look.steps.drop_value(place.clone().map(|place| {
+                        Kind::any(Code::<()>::new(move |machine| {
+                            place.run(machine)?.only::<Raised>()?.mark_answered();
+                            Ok(())
+                        }))
+                    }));
+                }
                 let fields = &all[tag].1;
                 let inside: Option<Code<RecordValue>> =
                     place.map(|place| place.map(|own| own.fields));
@@ -443,7 +452,7 @@ impl Checker<'_> {
                         Some(part) => {
                             // a `_` for the whole value stands for all other cases, and one in here for this very value
                             if matches!(part.kind, PatternKind::Any)
-                                && types[at].holds(MustUse::Ask)
+                                && types[at].must_use().is_some()
                                 && let Some(place) = place.clone()
                             {
                                 let place = given_up(&types[at], place, part.span);

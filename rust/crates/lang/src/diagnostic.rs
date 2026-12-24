@@ -107,6 +107,8 @@ codes! {
     // warnings
     /// A binding that nothing reads
     UnusedBinding "unused_binding"
+    /// A step that failed in a run, and that nothing answered
+    UnansweredFailure "unanswered_failure"
     // while running
     /// A size of the caller that no input has
     UnknownSize "unknown_size"

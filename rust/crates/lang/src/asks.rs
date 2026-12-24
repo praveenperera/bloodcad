@@ -13,10 +13,10 @@ use bloodcad::{Design, Name, Part, PartFit, Requirement};
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
 use crate::host::{Given, Opaque};
 use crate::kinds::{AnyCode, Code, Elements, Kind, KindId, Record, Variant, each, of_element};
-use crate::machine::{Flow, Machine};
+use crate::machine::{Flow, Machine, Raised};
 use crate::place::{Place, Places, alone};
 use crate::source::Span;
-use crate::types::{MustUse, Type};
+use crate::types::Type;
 
 /// The most places that one problem names
 const MOST_TOLD: usize = 6;
@@ -207,9 +207,9 @@ impl Asks {
     }
 }
 
-/// The same value. What it asks for does not have to hold any more, as somebody gave it a name with `_` in front
+/// The same value under a name with `_` in front. What it asks for does not have to hold any more, and a failure in it does not matter
 pub fn given_up(ty: &Type, code: AnyCode, span: Span) -> AnyCode {
-    if !ty.holds(MustUse::Ask) {
+    if ty.must_use().is_none() {
         return code;
     }
     let ty = ty.clone();
@@ -220,12 +220,12 @@ pub fn given_up(ty: &Type, code: AnyCode, span: Span) -> AnyCode {
     })))
 }
 
-/// Looks for asks in the only value of a record, by its type
+/// Looks for asks and failures in the only value of a record, by its type
 fn give_up(ty: &Type, held: &Record, machine: &mut Machine, span: Span) -> Flow<()> {
     fn of<K: Kind>(held: &Record) -> Flow<K> {
         Place::only(K::ID).read(held)
     }
-    if !ty.holds(MustUse::Ask) {
+    if ty.must_use().is_none() {
         return Ok(());
     }
     match ty {
@@ -249,8 +249,9 @@ fn give_up(ty: &Type, held: &Record, machine: &mut Machine, span: Span) -> Flow<
         Type::Result(inner) => {
             let value: Variant = of(held)?;
             if value.tag == Variant::OK {
-                give_up(inner, &value.fields, machine, span)?;
+                return give_up(inner, &value.fields, machine, span);
             }
+            value.only::<Raised>()?.mark_answered();
             Ok(())
         }
         // each element of a list of lists lies in a record of its own
@@ -290,7 +291,7 @@ fn give_up_fields<'t>(
 ) -> Flow<()> {
     let (_, places) = Places::of_fields(types.clone());
     for (ty, place) in types.zip(places) {
-        if !ty.holds(MustUse::Ask) {
+        if ty.must_use().is_none() {
             continue;
         }
         give_up(ty, &place.alone(fields)?, machine, span)?;

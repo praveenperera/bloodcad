@@ -356,7 +356,7 @@ fn way(own: Direction) -> String {
 }
 
 describe! {
-    Raised: own => own.cause.to_string();
+    Raised: own => own.cause().to_string();
     Path: own => format!("Path(end: {}, heading: {:.3})", flat_corner(own.end()), own.heading());
     Loop: own => format!("Loop({}, area: {:.3})", own.bounds().describe(), own.area());
     Drawing: own => format!("Drawing({}, area: {:.3}, areas: {})", own.bounds().describe(), own.area(), own.area_count());
@@ -510,13 +510,13 @@ fn values(all: &mut Registry) {
         "code",
         "which fault it is, for a `match` with cases such as `.NothingLeft`. One of the model's own is `.Refused`",
         ["fault"],
-        |fault: Raised| match &*fault.cause {
+        |fault: Raised| match fault.cause() {
             Cause::Step(fault) => WhichFault::Step(fault.code),
             Cause::Own(_) => WhichFault::Refused,
         },
     );
     all.function("reason", "what a fault says", ["fault"], |fault: Raised| {
-        fault.cause.to_string()
+        fault.cause().to_string()
     });
     all.function("polar", "the point at a distance from the origin, in a direction that turns counterclockwise from +x", ["radius", "angle"], bloodcad::polar);
     all.function(

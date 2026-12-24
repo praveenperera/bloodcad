@@ -147,9 +147,11 @@ To count is not to look. `len`, `is_empty`, `is_some` and `is_none` are refused 
 or a requirement. Write `?` behind the steps first, as in `for one in all { one? }`, and count what that gives. In a `match`, a `_` that could take a failure is refused unless an arm before it names that
 failure: `Err(_) => ..` says that it is meant.
 
-What the checker does promise: every name, field and parameter that can hold a failure is read somewhere, by more than a count. What it
-does not see is one element of a list. `all[1]?` looks at `all`, and says nothing of a failed `all[0]`. Write `?` behind each step while the list is
-made, or go through it with `for one in all { one? }`.
+The checker promises that every name, field and parameter that can hold a failure is read in some line, by more than a count. It does not see
+whether that line runs: the `?` may stand in a branch that is not taken or in a loop without rounds, and `all[1]?` says nothing of a failed
+`all[0]`. So a run ends with a warning, `unanswered_failure`, for each place whose step failed and had no answer. The files are written all the same.
+An answer is a `?` that ends the run or whose function has a caller that answers, a `match` that comes to its `Err`, or a name with `_` in front.
+`dbg` is none. So no failure passes without a word.
 
 The same rules hold for a fit and a requirement, and for a list or a record with one in it: only a design that has it is checked for it. What the
 checker cannot see, such as one element of a list that is left out, ends the run with `lost_requirement`. So the design that `build` returns

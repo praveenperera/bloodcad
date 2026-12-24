@@ -643,7 +643,8 @@ impl Checker<'_> {
                         },
                         value => return value,
                     };
-                    Ok(Variant::of(Variant::ERR, raised.through(&name, span)))
+                    // the `?` inside answered for it only up to here
+                    raised.through(&name, span).into_value(machine, span)
                 }))
             }
             body => each!(body, body => Kind::any(Code::new(move |machine| {
@@ -931,8 +932,11 @@ impl Checker<'_> {
             };
             return Ok(Typed {
                 ty: inner.result(),
-                code: code
-                    .map(|code| Kind::any(code.map(|fault| Variant::of(Variant::ERR, fault)))),
+                code: code.map(|code| {
+                    Kind::any(Code::<Variant>::new(move |machine| {
+                        code.run(machine)?.into_value(machine, span)
+                    }))
+                }),
             });
         }
         let checked = self.expr(value, inner.as_ref())?;
@@ -1588,10 +1592,7 @@ impl Checker<'_> {
                 return Ok(Variant::of(Variant::OK, ()));
             }
             let reason = reason.run(machine)?;
-            Ok(Variant::of(
-                Variant::ERR,
-                Raised::new(Cause::Own(reason), span),
-            ))
+            Raised::new(Cause::Own(reason), span).into_value(machine, span)
         })
     }
 }

@@ -469,7 +469,7 @@ impl Checker<'_> {
         match (value, kept) {
             (Some(Err(stop)), _) => Err(self.tell(match *stop {
                 Stop::Halt(problem) => problem,
-                Stop::Fail(raised) => refused(raised.cause.to_string()),
+                Stop::Fail(raised) => refused(raised.cause().to_string()),
             })),
             (_, Err(fault)) => Err(self.tell(refused(fault.to_string()))),
             (Some(Ok(value)), Ok(())) => Ok(value),

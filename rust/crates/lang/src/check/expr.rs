@@ -11,7 +11,7 @@ use crate::kinds::{
     AnyCode, Code, Element, Elements, Kind, KindId, Record as RecordValue, Variant, each,
     of_element, of_kind,
 };
-use crate::machine::{Flow, GrowingList, Machine, Raised, Real, Stop, halt};
+use crate::machine::{Flow, GrowingList, Machine, Raised, Real, halt};
 use crate::nearest::nearest;
 use crate::place::{Place, Variable, alone, misplaced, record};
 use crate::source::Span;
@@ -418,7 +418,7 @@ impl Checker<'_> {
                             let code = part(from.clone());
                             if &*name.text != "_" {
                                 self.keep(name, Typed { ty, code }, steps);
-                            } else if ty.holds(MustUse::Ask) {
+                            } else if ty.must_use().is_some() {
                                 let code = code.map(|code| given_up(&ty, code, name.span));
                                 steps.drop_value(code);
                             }
@@ -598,7 +598,7 @@ impl Checker<'_> {
         let code = code.map(|fault| {
             of_kind!(want.kind(), K => K::any(Code::new(move |machine: &mut Machine| {
                 let fault = fault.run(machine)?;
-                Err(Box::new(Stop::Fail(fault)))
+                Err(fault.into_stop())
             })))
         });
         Ok(Typed {
@@ -1443,7 +1443,7 @@ fn handed_on(result: &Typed, ty: &Type) -> Typed {
         of_kind!(ty.kind(), K => K::any(Code::new(move |machine: &mut Machine| {
             let value = code.run(machine)?;
             if value.tag == Variant::ERR {
-                return Err(Box::new(Stop::Fail(value.only()?)));
+                return Err(value.only::<Raised>()?.into_stop());
             }
             value.only::<K>()
         })))

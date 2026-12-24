@@ -617,8 +617,7 @@ impl Checker<'_> {
                         let own = own.run(machine)?;
                         if own.tag != Variant::SOME {
                             let reason = reason.run(machine)?;
-                            let fault = Raised::new(Cause::Own(reason), span);
-                            return Ok(Variant::of(Variant::ERR, fault));
+                            return Raised::new(Cause::Own(reason), span).into_value(machine, span);
                         }
                         of_kind!(kind, K => Ok(Variant::of(Variant::OK, own.only::<K>()?)))
                     }))
