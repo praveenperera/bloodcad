@@ -302,7 +302,9 @@ impl Filed<'_> {
         };
         // supports that stand on the part itself add nothing to what holds it. Both kinds are the
         // same where they stand on the bed
-        let held = self.lying.held_from_bed(overhang_angle());
+        // nothing holds the step of a relief, which is as high as the first layer
+        let hanging = self.piece.before.as_ref().map_or(&self.lying, |b| &b.lying);
+        let held = hanging.held_from_bed(overhang_angle());
         let with_them = balances(&self.lying, brim, &held);
         let helped = least_steady(&with_them);
         match (self.asks_supports(), helped) {

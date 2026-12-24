@@ -4,10 +4,10 @@ use std::sync::Arc;
 
 use bloodcad_kernel::{self as kernel, Affine, ORIGIN, Painted, in_parallel, v3};
 
-use bloodcad_units::Volume;
+use bloodcad_units::{Length, Volume};
 
 use crate::design::Design;
-use crate::fault::{Fault, FaultCode, InStep, Result};
+use crate::fault::{Fault, FaultCode, FaultPlace, InStep, Result};
 use crate::filament::{Color, Filament};
 use crate::name::Name;
 use crate::part::{Body, Part, PartOptions};
@@ -37,6 +37,8 @@ pub(crate) enum Colors {
 pub(crate) struct Piece {
     /// The name in files and reports
     pub(crate) name: Name,
+    /// The part of the design that it is, or that it is a piece or a loose pin of
+    pub(crate) part: Name,
     /// What it is made of, each body where it was modeled. `place` of the options takes it to the
     /// finished object
     pub(crate) modeled: Vec<Body>,
@@ -48,10 +50,14 @@ pub(crate) struct Piece {
     pub(crate) placed: Arc<kernel::Solid>,
     /// What the triangles of both look like
     pub(crate) colors: Colors,
+    /// Lifts or lowers it onto the bed after its turn
+    drop: Affine,
     /// Takes `lying` to `placed`
     pub(crate) assemble: Affine,
     /// What its checks allow, and what the files ask of the slicer. `print` and `place` are done
     pub(crate) options: PartOptions,
+    /// How it was before a relief, if it has one. All shapes above are the narrowed ones
+    pub(crate) before: Option<Unrelieved>,
 }
 
 /// One object that prints: a whole part, or a piece or a loose pin of a split one
@@ -106,14 +112,70 @@ impl PieceSet {
     }
 }
 
+/// A piece before its first layer got narrower
+#[derive(Clone, Debug)]
+pub(crate) struct Unrelieved {
+    /// The way it prints, on z = 0
+    pub(crate) lying: Arc<kernel::Solid>,
+    /// How much narrower the first layer is now on each side
+    pub(crate) width: Length,
+}
+
 impl Piece {
-    /// Lays a part on the bed and puts it in its place in the finished object
-    pub(crate) fn new(name: Name, bodies: &[Body], options: &PartOptions) -> Result<Self> {
+    /// Lays a part, or a piece of one, on the bed and puts it in its place in the finished object.
+    /// `part` is the part of the design that it belongs to
+    ///
+    /// A relief narrows its first layer, so that everything after this is about what prints
+    pub(crate) fn new(
+        name: Name,
+        part: &Name,
+        bodies: &[Body],
+        options: &PartOptions,
+        printer: &Printer,
+    ) -> Result<Self> {
+        let whole = Self::laid(name, part, bodies, options, None)?;
+        let Some(step) = options.relief.and_then(|relief| relief.step(printer)) else {
+            return Ok(whole);
+        };
+        let back = undone(options.print.0.then(whole.drop));
+        let at_part = |e: Fault| {
+            e.moved(|p| back.point(p))
+                .about(format!("part {}", whole.name))
+        };
+        let tool = step.tool(&whole.lying).map_err(at_part)?;
+        // cut before the turn too, and for the same reason
+        let tool = tool.moved(back).step("relief")?;
+        let narrow = |b: &Body| {
+            let cut = b.solid().kernel().cut(&tool).map_err(|e| {
+                let what = format!("part {}, body {}, relief", whole.name, b.name());
+                Fault::of_shape(&what, e)
+            })?;
+            Ok(b.with_solid(cut))
+        };
+        let bodies: Vec<Body> = bodies.iter().map(narrow).collect::<Result<_>>()?;
+        let narrowed = Self::laid(whole.name, part, &bodies, options, Some(whole.drop))?;
+        Ok(Self {
+            before: Some(Unrelieved {
+                lying: whole.lying,
+                width: step.width(),
+            }),
+            ..narrowed
+        })
+    }
+
+    /// The same as it was modeled. Without a `drop`, its lowest point goes to the bed
+    fn laid(
+        name: Name,
+        part: &Name,
+        bodies: &[Body],
+        options: &PartOptions,
+        drop: Option<Affine>,
+    ) -> Result<Self> {
         // joined before any turn, after which faces in one plane would only nearly be so
         let (model, colors) = joined(&name, bodies)?;
         let step = "print";
         let turned = model.moved(options.print.0).step(step)?;
-        let drop = Affine::shift(v3(0.0, 0.0, -turned.bounds().low.z));
+        let drop = drop.unwrap_or_else(|| Affine::shift(v3(0.0, 0.0, -turned.bounds().low.z)));
         let lay = |s: &kernel::Solid| s.moved(options.print.0)?.moved(drop);
         let to_bed = options.print.0.then(drop);
         Ok(Self {
@@ -125,10 +187,21 @@ impl Piece {
             lying: Arc::new(turned.moved(drop).step(step)?),
             placed: Arc::new(model.moved(options.place.0).step("place")?),
             colors,
+            drop,
             assemble: undone(to_bed).then(options.place.0),
+            before: None,
             options: options.clone(),
+            part: part.clone(),
             name,
         })
+    }
+
+    /// The piece the way it prints, without the step of a relief
+    ///
+    /// The first layer spreads over that step again, so nothing hangs there. All other questions are
+    /// for `lying`
+    pub(crate) fn without_step(&self) -> &kernel::Solid {
+        self.before.as_ref().map_or(&self.lying, |b| &b.lying)
     }
 }
 
@@ -214,6 +287,21 @@ fn unused_color(bodies: &[Body]) -> Color {
 }
 
 impl PieceSet {
+    /// How much material the reliefs of a part take away. None while nobody knows, since the part could
+    /// not be laid on the bed or narrowed
+    pub(crate) fn taken_by_relief(&self, part: &Part) -> Option<Volume> {
+        if part.options().relief.is_none() {
+            return Some(Volume::ZERO);
+        }
+        let own: Vec<&Piece> = self
+            .pieces
+            .iter()
+            .filter(|p| p.part == *part.name())
+            .collect();
+        let taken = |p: &&Piece| p.without_step().volume() - p.lying.volume();
+        (!own.is_empty()).then(|| Volume::mm3(own.iter().map(taken).sum()))
+    }
+
     /// The color of the filament in slot 1, which OrcaSlicer takes where nobody chose one
     pub(crate) fn first_color(&self) -> Option<Color> {
         let bodies = self.pieces.iter().flat_map(|p| &p.bodies);
@@ -225,7 +313,7 @@ impl PieceSet {
 
 impl Part {
     /// The pieces of the part, for the printer of the design
-    fn pieces(&self, printer: &Printer) -> Result<PieceSet> {
+    pub(crate) fn pieces(&self, printer: &Printer) -> Result<PieceSet> {
         let mut out = PieceSet::default();
         if let Some((whole, seams, filament)) = self.cut() {
             let whole = Whole {
@@ -237,7 +325,8 @@ impl Part {
             };
             whole.split_into(printer, &mut out)?;
         } else {
-            let piece = Piece::new(self.name().clone(), &self.bodies(), self.options())?;
+            let name = self.name();
+            let piece = Piece::new(name.clone(), name, &self.bodies(), self.options(), printer)?;
             out.pieces.push(piece);
         }
         Ok(out)
@@ -253,6 +342,10 @@ impl Design {
             part.pieces(&self.printer).unwrap_or_else(|fault| PieceSet {
                 answers: vec![Answer {
                     parts: vec![part.name().clone()],
+                    place: match fault.place {
+                        Some(FaultPlace::Space(at)) => Some(at),
+                        Some(FaultPlace::Drawing(_)) | None => None,
+                    },
                     ..Answer::new(Subject::Pieces, Verdict::Fails, fault.to_string())
                 }],
                 ..PieceSet::default()

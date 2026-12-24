@@ -460,6 +460,15 @@ Parts keep 5 mm between the boxes around them. Some can lie closer, such as fram
 the bed. Nothing moves or turns it there, and other parts go around the box of it. The report measures the real gap between the shapes, and tells
 when a part hangs over the bed. A spot needs a `plate`, and the pieces of a `split` part have none in common.
 
+## How a part prints
+
+- `part("lid", lid, print: turn(180deg, around: X), brim: .Width(5mm))?` turns it on the bed and asks for a brim. `supports:` and limits such as
+  `most_overhang:` go there too. A `split` and a `part_of_bodies` take the same
+- `relief: .ByPrinter` narrows the first layer by what the printer spreads it, `printer.first_layer_spread()`, and `.By(0.2mm)` by so much. Fits,
+  contact and files are those of the narrower part, and a place without room for it is refused. Leave it out if the slicer does the same
+- Pieces that print in one part need `pieces: 2` and a gap. `body_gap:` is the least one, a class such as `.Loose` or a length. Without it
+  a sliding fit counts
+
 ## Text and long parts
 
 - `font.draw(text, size, align: .Center)?` gives a `Drawing` from an `input font: Font = "file.ttf"`. Let raised letters begin a little inside of

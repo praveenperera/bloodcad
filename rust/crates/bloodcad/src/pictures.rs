@@ -203,8 +203,14 @@ impl Album<'_> {
     /// The piece the way it prints, with the overhangs that the check counts
     fn on_bed(&self, p: &Piece, by: Affine) -> Result<Part> {
         let part = self.part(p, &p.lying, by)?;
-        part.with_overhangs(HANGING)
-            .map_err(refused(format!("part {}", p.name)))
+        let part = match &p.before {
+            None => part.with_overhangs(HANGING),
+            Some(before) => {
+                let whole = Mesh::of_solid_at(&before.lying, by).map_err(undrawn(p))?;
+                part.with_overhangs_of(HANGING, &whole)
+            }
+        };
+        part.map_err(refused(format!("part {}", p.name)))
     }
 
     fn part(&self, p: &Piece, solid: &kernel::Solid, by: Affine) -> Result<Part> {
@@ -221,6 +227,7 @@ impl Album<'_> {
         let shown = |c: Option<Color>| c.or(self.first).unwrap_or(PLAIN_COLOR).into();
         match colors {
             Colors::One(None) if self.first.is_none() => part,
+            Colors::Each(each) if self.first.is_none() && each.iter().all(Option::is_none) => part,
             Colors::One(one) => part.with_color(shown(*one)),
             Colors::Each(each) => {
                 // the name beside the picture has the color of the first triangle
