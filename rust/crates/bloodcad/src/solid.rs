@@ -56,7 +56,7 @@ impl Solid {
         )
     }
 
-    /// An upright cylinder that stands on a point
+    /// An upright cylinder that stands on a point. Its facets stay within 0.01 mm of the true one
     pub fn cylinder(radius: Length, height: Length, at: impl Into<Point3>) -> Result<Self> {
         let options = RoundOptions {
             at: at.into().into(),
@@ -88,7 +88,8 @@ impl Solid {
         )
     }
 
-    /// An upright cone that stands on a point. One of the radii may be zero
+    /// An upright cone that stands on a point. One of the radii may be zero. Its facets
+    /// stay within 0.01 mm of the true one
     pub fn cone(
         bottom: Length,
         top: Length,
@@ -115,7 +116,8 @@ impl Solid {
     }
 
     /// A ring that lies flat around a point, with the radius of its middle line and that of its
-    /// tube
+    /// tube. The middle of a facet lies up to 0.02 mm inside of the true ring, and around the hole
+    /// up to 0.01 mm outside
     pub fn torus(ring: Length, tube: Length, center: impl Into<Point3>) -> Result<Self> {
         let options = RingOptions {
             at: center.into().into(),

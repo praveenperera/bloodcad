@@ -163,6 +163,9 @@ pub fn cone(
 }
 
 /// A ball
+///
+/// Its corners lie on the true ball. The middle of a facet lies up to two chords of the tolerance
+/// inside of it, which is 0.02 mm at the standard one
 pub fn sphere(radius: f64, options: RingOptions) -> Result<Solid, ShapeError> {
     check_sizes([radius])?;
     let mut p = Path::start(v2(0.0, -radius))?;
@@ -176,6 +179,10 @@ pub fn sphere(radius: f64, options: RingOptions) -> Result<Solid, ShapeError> {
 }
 
 /// A ring with the radius of its center line and the radius of its tube
+///
+/// Its corners lie on the true ring. The middle of a facet lies up to two chords of the tolerance
+/// inside of it, and around the hole up to one chord outside. That is 0.02 mm and 0.01 mm at the
+/// standard one
 pub fn torus(
     ring_radius: f64,
     tube_radius: f64,

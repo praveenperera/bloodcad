@@ -4,8 +4,8 @@ use std::f64::consts::PI;
 
 use bloodcad_kernel::{
     Affine, Affine2, BoxPosition, Drawing, Loop, ORIGIN, Path, Plane, PlaneName, Profile,
-    RectanglePosition, RingOptions, RoundOptions, Section, ShapeErrorKind, Solid, Tolerance, block,
-    cone, cylinder, ellipsoid, extrude, loft, revolve, sphere, torus, v2, v3,
+    RectanglePosition, RingOptions, RoundOptions, Section, ShapeErrorKind, Solid, Tolerance, V3,
+    block, cone, cylinder, ellipsoid, extrude, loft, revolve, sphere, torus, v2, v3,
 };
 
 const FINE: Tolerance = Tolerance::STANDARD;
@@ -63,6 +63,56 @@ fn round_shapes_come_close_to_their_formulas() {
         let used: std::collections::HashSet<_> = s.face_numbers().iter().collect();
         assert_eq!(used.len(), faces);
     }
+}
+
+/// How far the facets of a solid leave its true surface, into the material and out of it
+fn farthest(s: &Solid, height: impl Fn(V3) -> f64) -> (f64, f64) {
+    const PARTS: u32 = 12;
+    let mesh = s.to_mesh();
+    let places = mesh.triangles().iter().flat_map(|corners| {
+        let [a, b, c] = corners.map(|corner| mesh.points()[corner]);
+        (0..=PARTS).flat_map(move |i| {
+            (0..=PARTS - i).map(move |j| {
+                let [u, v] = [i, j].map(|part| f64::from(part) / f64::from(PARTS));
+                a + (b - a) * u + (c - a) * v
+            })
+        })
+    });
+    places
+        .map(height)
+        .fold((0.0, 0.0), |(inside, outside), height| {
+            (f64::max(inside, -height), f64::max(outside, height))
+        })
+}
+
+#[test]
+fn facets_of_a_ball_and_a_ring_lie_close_to_the_true_surface() {
+    let options = RingOptions::default();
+    let deepest = [1.0, 4.0, 5.0, 10.0, 100.0].map(|radius| {
+        let ball = sphere(radius, options).unwrap();
+        let (inside, outside) = farthest(&ball, |p| p.len() - radius);
+        assert!(outside < 1e-12, "ball of {radius}: {outside}");
+        inside
+    });
+    let deepest = deepest.into_iter().fold(0.0, f64::max);
+    assert!((0.0197..0.02).contains(&deepest), "{deepest}");
+
+    let sizes = [(3.0, 1.0), (10.0, 9.5), (50.0, 30.0), (100.0, 1.0)];
+    let rings = sizes.map(|(ring, tube)| {
+        let made = torus(ring, tube, options).unwrap();
+        farthest(&made, |p| v2(v2(p.x, p.y).len() - ring, p.z).len() - tube)
+    });
+    let deepest = rings
+        .map(|(inside, _)| inside)
+        .into_iter()
+        .fold(0.0, f64::max);
+    assert!((0.0195..0.02).contains(&deepest), "{deepest}");
+    // around its hole a ring curves two ways, so the chords there run outside of it
+    let highest = rings
+        .map(|(_, outside)| outside)
+        .into_iter()
+        .fold(0.0, f64::max);
+    assert!((0.0097..0.01).contains(&highest), "{highest}");
 }
 
 #[test]
