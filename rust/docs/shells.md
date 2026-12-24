@@ -49,7 +49,12 @@ fn main() -> bloodcad::Result<()> {
 
 ## How even a wall is
 
-- Every place on the new surface is at the thickness from the old one, up to the usual 0.01 mm of facets on both sides
+- Every place on the new surface is at the thickness from the old one, up to the usual 0.01 mm of facets on both sides. On balls facets take
+  up to 0.02 mm
+- The sides of a plate from `thicken` go on along the faces beside it, so it lies flush with them and is no straight prism. Beside a face that
+  turns by less than 20 degrees they stand upright on the edge. The end of a wall from `shell_around` beside an open face does the same
+- A face ends at the next edge, however little the one behind it leans. Only a face that goes on without an edge, as a round into its walls, is
+  taken with it
 - Where two faces bend by less than 30 degrees, their walls meet in a corner without a round. It stands out by up to 4 percent of the
   thickness
 - A wall that cannot be even is refused. The fault has the place, how thick the wall would be there, and the call that can still build it

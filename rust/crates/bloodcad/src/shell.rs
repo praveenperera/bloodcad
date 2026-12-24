@@ -93,7 +93,7 @@ impl Solid {
     /// Moves faces outward, or inward for a distance below zero
     ///
     /// The faces around them grow or shrink to meet them, and edges stay sharp. What goes on
-    /// smoothly from a chosen face moves with it. For more room in a hole, or a taller boss
+    /// without an edge from a chosen face moves with it. For more room in a hole, or a taller boss
     pub fn move_faces(&self, faces: impl Into<Faces>, distance: Length) -> Result<Self> {
         self.move_all_faces(faces, distance, Length::ZERO)
     }

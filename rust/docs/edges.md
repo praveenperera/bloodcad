@@ -37,8 +37,11 @@ fn main() -> bloodcad::Result<()> {
 }
 ```
 
-- A round is the surface that a ball leaves which rolls along both faces, up to 0.01 mm. An edge that goes on smoothly is one edge, so
-  the rim of a hole or the outline of a rounded box needs one place only
+- A round is the surface that a ball leaves which rolls along both faces, up to 0.01 mm. The corners of large rounds in a pocket can be a
+  little farther off, 0.025 mm for a radius of 7 mm
+- An edge that goes on smoothly is one edge, so the rim of a hole or the outline of a rounded box needs one place only. It ends where one of
+  its two faces ends, however little the next one leans, and the round runs out over that one. Only in a part from a file, whose faces are
+  not known, facets that turn by less than 20 degrees count as one face
 - Choose all edges that meet at a corner in one step. Then the ball rounds the corner too, or a smooth patch does where outward and inward
   edges meet. One after the other gives another corner, or none
 - `fillet_each` takes edges with radii of their own. Two of them that meet beside a sharp edge cross in a line. `fillet_varying` changes the

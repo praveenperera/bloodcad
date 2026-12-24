@@ -78,8 +78,8 @@ impl Solid {
             &found
         };
         let edges = clean.edges_at(&bare.edges)?;
-        // where the edge goes on in line as that of another face, such as the lower side of a wider
-        // chamfer, it would change too
+        // where the edge goes on between the same two faces and is still sharp there, that part would
+        // change too
         let sides = edges.sides_on(clean)?;
         let length = sides.iter().fold(0.0, |sum, &h| {
             sum + (clean.corner(h.after()) - clean.corner(h)).len()

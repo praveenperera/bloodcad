@@ -37,6 +37,10 @@ Models use these through `bloodcad`: `fillet`, `fillet_each`, `fillet_varying`, 
   tolerance count with what they do to the place of the ball, so some of these rounds are refused
 - **A round goes on around the blunt end of a thread ridge.** Blood refuses it. The corner is one of the curved corners above, and at 110
   places in it the round is less than 0.015 mm off the lower of both balls
+- **An edge ends where one of its two faces ends**, and so do faces that are moved, opened or thickened. Blood goes on over every bend of
+  less than 20 degrees, also onto another flat face. In a part from a file, whose faces are not known, it stays that way. Rims with 18 or
+  more flat walls get exact corners for that reason, and a fifth of the triangles. Walls and offsets still take one corner point for both
+  faces there, as Blood does. A thin fan between them made more of the random walls fail
 - **A search ends.** `RollingBall::at` in Blood can run forever where the ball finds no way, and stops here after 30 steps
 - The back of a tool is judged by whole patches of the result and not by single triangles, so a step as thin as a facet is no fault
 
@@ -109,6 +113,7 @@ them.
 - Walls from a grid use the cube root of the kernel. One of 48 steps differs by one unit in the last place for that reason
 
 ### Known limits
+- **Chosen faces end at an edge**, see "an edge ends" above
 
 - The walls of faces that bend by less than 30 degrees meet in a corner without a round, which stands out by up to 4 percent of the thickness.
   Blood does the same
