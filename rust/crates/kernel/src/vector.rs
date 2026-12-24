@@ -3,6 +3,7 @@
 use std::ops::{Add, Mul, Neg, Sub};
 
 use crate::tolerance::REACH;
+use crate::trig::hypot;
 
 /// A point or direction in a sketch plane, in millimeters
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -79,7 +80,7 @@ impl V2 {
     /// The distance from the origin
     #[inline]
     pub fn len(self) -> f64 {
-        self.x.hypot(self.y)
+        hypot(self.x, self.y)
     }
 
     /// How far apart two points are
@@ -202,6 +203,22 @@ impl V3 {
         v3(self.x.max(b.x), self.y.max(b.y), self.z.max(b.z))
     }
 
+    /// The point in a plane with this normal, without the axis closest to the normal
+    ///
+    /// Outlines keep the direction in which they turn as seen from the tip of the normal
+    #[inline]
+    pub(crate) fn without_axis_of(self, normal: Self) -> V2 {
+        let (x, y, z) = (normal.x.abs(), normal.y.abs(), normal.z.abs());
+        let (is_forward, a, b) = if z >= x && z >= y {
+            (normal.z >= 0.0, self.x, self.y)
+        } else if x >= y {
+            (normal.x >= 0.0, self.y, self.z)
+        } else {
+            (normal.y >= 0.0, self.z, self.x)
+        };
+        if is_forward { v2(a, b) } else { v2(b, a) }
+    }
+
     /// The bits of all parts, for places that count as one only when they are exactly equal
     ///
     /// Adding zero turns -0 into 0, so equal places get equal bits
@@ -212,23 +229,5 @@ impl V3 {
             (self.y + 0.0).to_bits(),
             (self.z + 0.0).to_bits(),
         ]
-    }
-}
-
-/// Sine and cosine of an angle in degrees, exact at quarter turns
-///
-/// Exact quarter turns keep coplanar faces coplanar after a rotation
-pub fn sin_cos_degrees(degrees: f64) -> (f64, f64) {
-    let turn = degrees.rem_euclid(360.0);
-    if turn == 0.0 {
-        (0.0, 1.0)
-    } else if turn == 90.0 {
-        (1.0, 0.0)
-    } else if turn == 180.0 {
-        (0.0, -1.0)
-    } else if turn == 270.0 {
-        (-1.0, 0.0)
-    } else {
-        (turn * std::f64::consts::PI / 180.0).sin_cos()
     }
 }

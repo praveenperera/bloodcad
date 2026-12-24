@@ -1,0 +1,18 @@
+disallowed-methods = [
+    { path = "f64::sin_cos", replacement = "crate::trig::sin_cos", reason = "the last bit depends on the system" },
+    { path = "f64::sin", replacement = "crate::trig::sin", reason = "the last bit depends on the system" },
+    { path = "f64::cos", replacement = "crate::trig::cos", reason = "the last bit depends on the system" },
+    { path = "f64::tan", replacement = "crate::trig::tan", reason = "the last bit depends on the system" },
+    { path = "f64::asin", replacement = "crate::trig::asin", reason = "the last bit depends on the system" },
+    { path = "f64::acos", replacement = "crate::trig::acos", reason = "the last bit depends on the system" },
+    { path = "f64::atan", replacement = "crate::trig::atan", reason = "the last bit depends on the system" },
+    { path = "f64::atan2", replacement = "crate::trig::atan2", reason = "the last bit depends on the system" },
+    { path = "f64::hypot", replacement = "crate::trig::hypot", reason = "the last bit depends on the system" },
+    { path = "f64::powf", replacement = "crate::trig::pow", reason = "the last bit depends on the system" },
+    { path = "f64::powi", replacement = "crate::trig::pow", reason = "the last bit depends on the compiler" },
+    { path = "f64::exp", reason = "the last bit depends on the system" },
+    { path = "f64::ln", reason = "the last bit depends on the system" },
+    { path = "f64::log2", reason = "the last bit depends on the system" },
+    { path = "f64::log10", replacement = "crate::trig::log10", reason = "the last bit depends on the system" },
+    { path = "f64::cbrt", reason = "the last bit depends on the system" },
+]

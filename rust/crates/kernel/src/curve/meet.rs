@@ -3,6 +3,7 @@
 use super::{Curve, by_place, is_round, quadratic_zeros};
 use crate::region::{segment_gap, segments_meet};
 use crate::tolerance::{JOIN, REACH, SPECK};
+use crate::trig::{asin, atan2};
 use crate::vector::V2;
 
 /// Points of two curves closer than this are one point, in mm
@@ -53,7 +54,7 @@ impl Bow {
 
     /// The half angle between the headings at both ends, in radians
     fn turn(self) -> f64 {
-        self.h0.cross(self.h1).atan2(self.h0.dot(self.h1)).abs() / 2.0
+        atan2(self.h0.cross(self.h1), self.h0.dot(self.h1)).abs() / 2.0
     }
 
     fn middle(self) -> f64 {
@@ -438,9 +439,8 @@ impl Meeting {
             }
             let lean = a.p1 - a.p0;
             let other = b.p1 - b.p0;
-            let angle = (lean.cross(other).abs() / (lean.len() * other.len()).max(1e-300))
-                .min(1.0)
-                .asin();
+            let angle =
+                asin((lean.cross(other).abs() / (lean.len() * other.len()).max(1e-300)).min(1.0));
             // then the pieces can cross only once
             if angle > 1.5 * (a.turn() + b.turn()) * 2.0 + 1e-7
                 && let Some(at) = c.crossing(d, a, b)

@@ -107,6 +107,32 @@ impl Bounds {
             .fold(0, |all, (bit, &is)| all | u8::from(is) << bit)
     }
 
+    /// Whether the line through two points clearly misses the box, looking along one of the axes. A
+    /// no leaves the question open
+    pub(crate) fn is_passed_by(self, from: V3, to: V3) -> bool {
+        let d = to - from;
+        let c = self.center() - from;
+        let half = (self.high - self.low) * 0.5;
+        let (x, y, z) = (d.x.abs(), d.y.abs(), d.z.abs());
+        (c.x * d.y - c.y * d.x).abs() > half.x * y + half.y * x
+            || (c.y * d.z - c.z * d.y).abs() > half.y * z + half.z * y
+            || (c.z * d.x - c.x * d.z).abs() > half.z * x + half.x * z
+    }
+
+    /// The square of the distance between two boxes, zero when they meet
+    #[inline]
+    pub(crate) fn gap2(self, b: Self) -> f64 {
+        // `max` spends most of its time on a look for NaN, and searches ask this for every box
+        let more_of = |a: f64, b: f64| if a > b { a } else { b };
+        let gap = |low: f64, high: f64, other_low: f64, other_high: f64| {
+            more_of(more_of(low - other_high, other_low - high), 0.0)
+        };
+        let x = gap(self.low.x, self.high.x, b.low.x, b.high.x);
+        let y = gap(self.low.y, self.high.y, b.low.y, b.high.y);
+        let z = gap(self.low.z, self.high.z, b.low.z, b.high.z);
+        x * x + y * y + z * z
+    }
+
     /// Whether a ray from `o` along `d` can come within `MEET` of the box, seen from above
     ///
     /// Also true for some boxes beside the start of the ray. This runs for every box of a tree, so

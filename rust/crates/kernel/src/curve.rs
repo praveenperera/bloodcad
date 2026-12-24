@@ -10,6 +10,7 @@ use crate::affine::Affine2;
 use crate::bounds::Bounds2;
 use crate::error::{ShapeError, ShapeErrorKind};
 use crate::tolerance::{Tolerance, longest_reach, whole_steps};
+use crate::trig::{acos, atan2, hypot, sin, sin_cos};
 use crate::vector::{V2, v2};
 
 pub(crate) use meet::MEET;
@@ -140,7 +141,7 @@ impl Curve {
                 sweep,
                 ..
             } => {
-                let (s, k) = (start + sweep * t).sin_cos();
+                let (s, k) = sin_cos(start + sweep * t);
                 center + u * k + v * s
             }
             Self::Bezier { from, a, b, to } => blossom([from, a, b, to], t, t, t),
@@ -154,7 +155,7 @@ impl Curve {
             Self::Arc {
                 u, v, start, sweep, ..
             } => {
-                let (s, k) = (start + sweep * t).sin_cos();
+                let (s, k) = sin_cos(start + sweep * t);
                 (v * k - u * s) * sweep
             }
             Self::Bezier { from, a, b, to } => {
@@ -172,7 +173,7 @@ impl Curve {
             Self::Arc {
                 u, v, start, sweep, ..
             } => {
-                let (s, k) = (start + sweep * t).sin_cos();
+                let (s, k) = sin_cos(start + sweep * t);
                 (u * k + v * s) * (-sweep * sweep)
             }
             Self::Bezier { from, a, b, to } => {
@@ -357,7 +358,7 @@ impl Curve {
                 v,
                 sweep,
                 ..
-            } => from.cross(to) + u.cross(v) * (sweep - sweep.sin()),
+            } => from.cross(to) + u.cross(v) * (sweep - sin(sweep)),
             Self::Bezier { from, a, b, to } => {
                 (6.0 * from.cross(a)
                     + 3.0 * from.cross(b)
@@ -398,7 +399,7 @@ impl Curve {
             Self::Arc {
                 u, v, start, sweep, ..
             } => {
-                let first = v.dot(n).atan2(u.dot(n));
+                let first = atan2(v.dot(n), u.dot(n));
                 let mut found = arc_places(start, sweep, first);
                 found.extend(arc_places(start, sweep, first + PI));
                 found
@@ -479,12 +480,12 @@ impl Curve {
                 let k = d.cross(center - o);
                 let a = d.cross(u);
                 let b = d.cross(v);
-                let r = a.hypot(b);
+                let r = hypot(a, b);
                 if k.abs() >= r {
                     return Vec::new();
                 }
-                let middle = b.atan2(a);
-                let half = (-k / r).acos();
+                let middle = atan2(b, a);
+                let half = acos(-k / r);
                 let mut out = arc_places(start, sweep, middle + half);
                 out.extend(arc_places(start, sweep, middle - half));
                 out

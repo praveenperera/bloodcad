@@ -15,6 +15,7 @@ use crate::error::{
     ShapeErrorKind::{BadInset, BadMirror, Degenerate, OutOfReach, Singular, StraightArc},
 };
 use crate::tolerance::{JOIN, MOST_POINTS, REACH, Tolerance, is_off, whole_steps};
+use crate::trig::atan2;
 use crate::vector::{V2, v2};
 
 pub use corner::{Corner, CornerCut};
@@ -64,7 +65,7 @@ impl RectanglePosition {
 pub(crate) fn circle_arc(from: V2, to: V2, center: V2, clockwise: bool) -> Curve {
     let a = from - center;
     let b = to - center;
-    let angle = a.cross(b).atan2(a.dot(b));
+    let angle = atan2(a.cross(b), a.dot(b));
     // measuring from the start point keeps that point exact
     Curve::Arc {
         from,

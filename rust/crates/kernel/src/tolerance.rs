@@ -3,6 +3,7 @@
 use std::f64::consts::PI;
 
 use crate::error::{ShapeError, ShapeErrorKind::BadTolerance};
+use crate::trig::{acos, hypot};
 
 /// The farthest a coordinate may be from zero, in mm. Beyond this, rounding comes too close to
 /// `SPECK`
@@ -27,6 +28,10 @@ pub(crate) const FINEST: f64 = 2e-7;
 /// Faces closer than this count as meeting. It is well above the rounding of any sum of
 /// coordinates, so faces meant to be flush end up on one side of each other, and far below a speck
 pub(crate) const HAIR: f64 = 1e-6;
+
+/// The hair for when `HAIR` leaves a wall or gap that no file can hold. It goes away with this one,
+/// and what a file can hold stays
+pub(crate) const WIDE_HAIR: f64 = SPECK;
 
 /// Most points along one curve or path
 pub(crate) const MOST_POINTS: usize = 10_000;
@@ -87,7 +92,7 @@ impl Tolerance {
     ///
     /// Far too many come out as one more than `MOST_POINTS`, which every caller refuses
     pub(crate) fn facets(self, radius: f64, sweep: f64) -> usize {
-        let by_chord = 2.0 * (1.0 - self.chord / radius).max(-1.0).acos();
+        let by_chord = 2.0 * acos((1.0 - self.chord / radius).max(-1.0));
         // the small allowance keeps an exact quarter turn from gaining a facet
         whole_steps((sweep / by_chord.min(self.step) - 1e-9).ceil())
     }
@@ -115,5 +120,5 @@ pub(crate) fn is_off(size: f64) -> bool {
 /// The longest radius of the ellipse that two vectors span, from their products with themselves and
 /// with each other
 pub(crate) fn longest_reach(uu: f64, vv: f64, uv: f64) -> f64 {
-    ((uu + vv + (uu - vv).hypot(2.0 * uv)) / 2.0).sqrt()
+    ((uu + vv + hypot(uu - vv, 2.0 * uv)) / 2.0).sqrt()
 }
