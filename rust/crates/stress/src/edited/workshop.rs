@@ -3,9 +3,10 @@
 //! Nothing says what the part would be with other sizes from the start, so the judge asks points
 //! near the change, and takes the edit back
 
+use bloodcad_kernel::trig::hypot;
 use bloodcad_kernel::{
-    Bounds, EdgeFinish, FaceReach, Feature, FeatureKind, RoundRow, RowEnd, Solid, Triangle, V3,
-    closest_on_triangle, v3,
+    Bounds, EdgeFinish, FaceReach, Feature, FeatureKind, HoleEnd, RoundRow, RowEnd, Solid, Surface,
+    Topology, Triangle, V3, closest_on_triangle, v3,
 };
 
 use super::{FACETS, Findings, Source, Tried, Wanted, other_features};
@@ -58,7 +59,7 @@ impl Change {
         if all.is_empty() {
             return None;
         }
-        let feature = all.iter().nth(d.row(all.len()))?.clone();
+        let feature = all.get(d.row(all.len()))?.clone();
         Some(match (kind, feature.kind()) {
             (
                 _,
@@ -232,11 +233,11 @@ impl Work {
         }
         match &self.change {
             Change::Resize { feature, radius } => match plain_row(feature) {
-                Some(row) => resized(row, *radius, p),
+                Some(row) => resized(&Room::of(feature, row), *radius, p),
                 None => Wanted::Unsaid,
             },
             Change::Move { feature, by } => match feature.row() {
-                Some(row) if is_all_of(feature, row) => moved(row, *by, p),
+                Some(row) if is_all_of(feature, row) => moved(&Room::of(feature, row), *by, p),
                 _ => Wanted::Unsaid,
             },
             Change::Push { at, out, by } if self.is_clear => pushed(*at, *out, *by, p),
@@ -264,6 +265,10 @@ impl Work {
                 FeatureKind::Round { radius, .. } => (radius - size).abs() < 0.02,
                 _ => false,
             }),
+            // beside a short wall a bevel is only a side of its pocket, so its width is what counts
+            EdgeFinish::Bevel(size) if matches!(feature.kind(), FeatureKind::Round { .. }) => {
+                has_bevel(&t, feature, size)
+            }
             EdgeFinish::Bevel(_) => near.any(|f| {
                 matches!(
                     f.kind(),
@@ -350,21 +355,63 @@ fn on_axis(row: &RoundRow, p: V3) -> (f64, f64) {
 /// Farther than this from a wall, a point is clear of its facets
 const CLEAR: f64 = 2.0 * FACETS;
 
-fn resized(row: &RoundRow, radius: f64, p: V3) -> Wanted {
-    let (along, radial) = on_axis(row, p);
-    let old = row.steps[0].from;
-    let ends = along.min(row.length() - along);
-    let [thin, thick] = if radius < old {
-        [radius, old]
-    } else {
-        [old, radius]
+/// Whether a flat face cuts a right corner where an edge was, this far along both walls
+fn has_bevel(t: &Topology, edge: &Feature, size: f64) -> bool {
+    let (Some(axis), FeatureKind::Round { length, .. }) = (edge.axis(), edge.kind()) else {
+        return false;
     };
-    let within = (radial - thin).min(thick - radial).min(ends);
-    if within.abs() < CLEAR {
+    let want = size * 2f64.sqrt() * length;
+    t.faces().iter().any(|f| {
+        matches!(f.surface(), Surface::Flat { outward, .. }
+            if outward.vector().dot(axis.vector()).abs() < 1e-3)
+            && (f.center() - edge.at()).len() < 4.0
+            && (f.area() / want - 1.0).abs() < 0.02
+    })
+}
+
+/// The room that a round hole or boss takes up
+struct Room<'a> {
+    row: &'a RoundRow,
+    /// Whether half a ball of the same radius goes on where the wall ends
+    has_ball: bool,
+}
+
+impl<'a> Room<'a> {
+    fn of(feature: &Feature, row: &'a RoundRow) -> Self {
+        let has_ball = matches!(
+            feature.kind(),
+            FeatureKind::Hole {
+                floor: HoleEnd::Ball,
+                ..
+            }
+        );
+        Self { row, has_ball }
+    }
+
+    /// How deep a point lies in it with this radius. Below zero outside
+    fn depth(&self, radius: f64, p: V3) -> f64 {
+        let (along, radial) = on_axis(self.row, p);
+        let beyond = along - self.row.length();
+        if self.has_ball && beyond > 0.0 {
+            return radius - hypot(radial, beyond);
+        }
+        let wall = (radius - radial).min(along);
+        if self.has_ball {
+            wall
+        } else {
+            wall.min(-beyond)
+        }
+    }
+}
+
+fn resized(room: &Room, radius: f64, p: V3) -> Wanted {
+    let was = room.depth(room.row.steps[0].from, p);
+    let is = room.depth(radius, p);
+    if was.abs() < CLEAR || is.abs() < CLEAR {
         Wanted::Unsaid
-    } else if within < 0.0 {
+    } else if (was > 0.0) == (is > 0.0) {
         Wanted::AsBefore(p)
-    } else if row.hollow == (radius > old) {
+    } else if room.row.hollow == (is > 0.0) {
         Wanted::Nothing
     } else {
         Wanted::Material
@@ -386,26 +433,22 @@ fn pushed(at: V3, out: V3, by: f64, p: V3) -> Wanted {
     }
 }
 
-fn moved(row: &RoundRow, by: V3, p: V3) -> Wanted {
-    let widest = row
-        .steps
-        .iter()
-        .fold(0.0, |w: f64, s| w.max(s.from).max(s.to));
-    let depth = |p: V3| {
-        let (along, radial) = on_axis(row, p);
-        (widest - radial).min(along).min(row.length() - along)
-    };
-    let (there, here) = (depth(p - by), depth(p));
+fn moved(room: &Room, by: V3, p: V3) -> Wanted {
+    let steps = &room.row.steps;
+    let widest = steps.iter().fold(0.0, |w: f64, s| w.max(s.from).max(s.to));
+    let is_one_wide = steps.iter().all(|s| s.from == widest && s.to == widest);
+    let (there, here) = (room.depth(widest, p - by), room.depth(widest, p));
     if there.abs() < CLEAR || here.abs() < CLEAR {
-        Wanted::Unsaid
-    } else if there > 0.0 {
-        Wanted::AsBefore(p - by)
-    } else if here < 0.0 {
-        Wanted::AsBefore(p)
-    } else if row.hollow {
-        Wanted::Material
-    } else {
-        Wanted::Nothing
+        return Wanted::Unsaid;
+    }
+    match (there > 0.0, here > 0.0) {
+        (false, false) => Wanted::AsBefore(p),
+        // holes in a boss stay where they are
+        (true, true) if !room.row.hollow && is_one_wide => Wanted::AsBefore(p),
+        (true, false) if !room.row.hollow && is_one_wide => Wanted::Material,
+        (true, _) => Wanted::AsBefore(p - by),
+        (false, true) if room.row.hollow => Wanted::Material,
+        (false, true) => Wanted::Nothing,
     }
 }
 
@@ -431,4 +474,28 @@ fn grown(b: Bounds, by: f64) -> Bounds {
 
 fn holds(b: Bounds, p: V3) -> bool {
     b.holds(Bounds { low: p, high: p })
+}
+
+#[cfg(test)]
+mod tests {
+    use bloodcad_kernel::EdgeFinish;
+
+    use super::{Change, Source, Work};
+
+    #[test]
+    fn the_judge_notices_a_bevel_of_another_size() {
+        for seed in [199, 359] {
+            let mut w = Work::of(seed, Source::Built).unwrap();
+            assert!(w.judged(seed).unwrap().faults.is_empty(), "{seed}");
+            let Change::Finish {
+                finish: EdgeFinish::Bevel(size),
+                ..
+            } = &mut w.change
+            else {
+                panic!("{seed} bevels no edge");
+            };
+            *size *= 1.05;
+            assert_eq!(w.judged(seed).unwrap().faults.len(), 1, "{seed}");
+        }
+    }
 }

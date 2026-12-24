@@ -35,6 +35,30 @@ fn parts_from_a_workshop_change_only_where_they_should() {
 }
 
 #[test]
+fn edits_that_are_hard_to_judge_are_judged() {
+    let hard = [
+        // holes with a round floor that move, and one that gets wider
+        (Edited::Workshop, vec![65, 168, 290, 378, 391]),
+        // a wide boss moves, and the holes in it stay
+        (Edited::Workshop, vec![112, 314]),
+        // a bevel beside a wall too short for it to be a chamfer
+        (Edited::Workshop, vec![199, 359]),
+        // the middle of a round is told somewhere else after the way back
+        (Edited::Workshop, vec![216, 250, 263]),
+        // a bevel wide enough to be a cone stays where it is
+        (Edited::Soft, vec![126, 130, 220, 274, 345]),
+    ];
+    for (family, seeds) in hard {
+        for seed in seeds {
+            let EditedVerdict::Judged(found) = edited_judge(family, seed) else {
+                panic!("no edit of {} {seed}", family.name());
+            };
+            assert_eq!(found.faults, [""; 0], "{} {seed}", family.name());
+        }
+    }
+}
+
+#[test]
 fn tools_take_and_leave_what_they_say() {
     all_right(Edited::Tools, 30, 24);
 }

@@ -2,7 +2,7 @@
 
 use bloodcad_kernel::{
     BoxPosition, ChamferSize, Direction, DrillHead, DrillOptions, FaceReach, FeatureFinder,
-    RoundOptions, Solid, Tolerance, V3, block, cylinder, v3,
+    FeatureKind, RoundOptions, Solid, Tolerance, V3, block, cylinder, v3,
 };
 
 use super::{Findings, Source, Tried, other_features};
@@ -34,7 +34,8 @@ struct Soft {
 /// A plate with one size turned, and the same plate built with it
 pub(super) struct Turned {
     pub(super) tried: Tried,
-    want: Solid,
+    /// None when no plate has the new size
+    want: Option<Solid>,
     is_soft_file: bool,
 }
 
@@ -94,6 +95,14 @@ impl Dial {
     }
 }
 
+fn has_boss_cone(part: &Solid) -> bool {
+    part.topology().is_ok_and(|t| {
+        let all = t.features();
+        let mut kinds = all.iter().map(|f| f.kind());
+        kinds.any(|k| matches!(k, FeatureKind::Cone { hollow: false, .. }))
+    })
+}
+
 impl Turned {
     pub(super) fn plain(seed: u64, source: Source) -> Option<Self> {
         Self::of(seed, source, |_| None)
@@ -126,7 +135,7 @@ impl Turned {
         let place = d.place(90.0);
         let by = d.between(-0.9, 3.0);
         let kind = d.pick(7);
-        let new = match kind {
+        let mut new = match kind {
             0 => Dial {
                 hole: old.hole + by / 2.0,
                 ..old
@@ -160,7 +169,17 @@ impl Turned {
         };
         let laid = |dial: Dial| source.hold(dial.made()?.moved(place).ok()?).ok();
         let part = laid(old)?;
-        let want = laid(new)?;
+        // a bevel that is wide for its boss is a cone of its own, and a cone stays where it is
+        if let Some(soft) = &mut new.soft
+            && has_boss_cone(&part)
+        {
+            soft.lid += match kind {
+                2 => by / 2.0,
+                3 => by,
+                _ => 0.0,
+            };
+        }
+        let want = laid(new);
         let feature = |finder: FeatureFinder, at: V3| {
             let t = part.topology().map_err(|e| e.to_string())?;
             let all = t.features();
@@ -212,19 +231,23 @@ impl Turned {
         };
         let mut v = Findings::default();
         v.check_soundness(what, made);
-        let share = made.volume() / self.want.volume() - 1.0;
+        let Some(want) = &self.want else {
+            v.faults.push(format!("{what}: no plate has this size"));
+            return Ok(v);
+        };
+        let share = made.volume() / want.volume() - 1.0;
         // round walls can have fewer facets than those of a new part
         if share.abs() > 2e-4 {
             v.faults.push(format!("{what}: volume off by {share}"));
         }
-        let (a, b) = (made.bounds(), self.want.bounds());
+        let (a, b) = (made.bounds(), want.bounds());
         let off = (a.low - b.low).len() + (a.high - b.high).len();
         if off > 1e-3 {
             v.faults.push(format!("{what}: box off by {off} mm"));
         }
         // rounds that follow the facets of a file are of no ring that the finder knows
         if !self.is_soft_file
-            && let Some(difference) = other_features(made, &self.want)
+            && let Some(difference) = other_features(made, want)
         {
             v.faults.push(format!("{what}: {difference}"));
         }

@@ -6,7 +6,7 @@ mod roofs;
 mod tools;
 mod workshop;
 
-use bloodcad_kernel::{ShapeError, Solid, V3, closest_on_triangle};
+use bloodcad_kernel::{Feature, FeatureKind, ShapeError, Solid, V3, closest_on_triangle};
 
 use crate::dice::Dice;
 use crate::judge::{Filed, in_file, surrounds};
@@ -226,64 +226,69 @@ fn is_near_surface(s: &Solid, p: V3) -> bool {
 
 /// The features that only one of two solids has. None when both have the same at the same places
 fn other_features(a: &Solid, b: &Solid) -> Option<String> {
-    let told = |s: &Solid| -> Vec<Line> {
+    let told = |s: &Solid| -> Vec<Feature> {
         match s.topology() {
-            Ok(t) => t
-                .features()
-                .iter()
-                .map(|f| Line::of(&f.to_string()))
-                .collect(),
+            Ok(t) => t.features().iter().cloned().collect(),
             Err(_) => Vec::new(),
         }
     };
     let (ours, theirs) = (told(a), told(b));
-    let only = |a: &[Line], b: &[Line]| -> Vec<String> {
-        let is_missing = |x: &&Line| !b.iter().any(|y| y.is_like(x));
-        a.iter().filter(is_missing).map(Line::text).collect()
+    let only = |a: &[Feature], b: &[Feature]| -> Vec<String> {
+        let is_missing = |x: &&Feature| !b.iter().any(|y| is_like(x, y));
+        a.iter()
+            .filter(is_missing)
+            .map(ToString::to_string)
+            .collect()
     };
     let (more, less) = (only(&ours, &theirs), only(&theirs, &ours));
     let is_same = more.is_empty() && less.is_empty() && ours.len() == theirs.len();
     (!is_same).then(|| format!("{more:?} and not {less:?}"))
 }
 
-/// A feature in words, with its numbers apart as they are rounded
-struct Line {
+/// Whether two features are of one kind and size and at one place
+fn is_like(a: &Feature, b: &Feature) -> bool {
+    let near = |(x, y): (f64, f64)| (x - y).abs() < 3e-3 + 1e-3 * x.abs().min(y.abs());
+    let (ours, theirs) = (Told::of(a.kind()), Told::of(b.kind()));
+    if ours.words != theirs.words || !ours.numbers.into_iter().zip(theirs.numbers).all(near) {
+        return false;
+    }
+    let axis = match (a.axis(), b.axis()) {
+        (Some(x), Some(y)) if x.vector().dot(y.vector()) > 0.99999 => x.vector(),
+        (None, None) => V3::default(),
+        _ => return false,
+    };
+    let gap = b.at() - a.at();
+    let along = gap.dot(axis);
+    // the place of an edge is the middle of one of its facets, which one may be any
+    let leave = match a.kind() {
+        FeatureKind::Round { length, .. } | FeatureKind::Chamfer { length, .. } => length / 2.0,
+        _ => PLACE,
+    };
+    along.abs() <= leave && (gap - axis * along).len() <= PLACE
+}
+
+/// Features this close to each other are at one place. The middle of a round goes with its facets
+const PLACE: f64 = 0.02;
+
+/// A kind of feature in words, with all digits of its numbers apart
+struct Told {
     words: Vec<String>,
     numbers: Vec<f64>,
 }
 
-impl Line {
-    fn of(text: &str) -> Self {
-        let mut line = Self {
+impl Told {
+    fn of(kind: FeatureKind) -> Self {
+        let mut told = Self {
             words: Vec::new(),
             numbers: Vec::new(),
         };
-        for word in text.split_whitespace() {
-            let bare = word.trim_matches(|c| matches!(c, '(' | ')' | ','));
-            match bare.parse() {
-                Ok(x) => {
-                    line.numbers.push(x);
-                    line.words.push("#".into());
-                }
-                Err(_) => line.words.push(word.into()),
+        for word in format!("{kind:?}").split_whitespace() {
+            match word.trim_end_matches(',').parse() {
+                Ok(x) => told.numbers.push(x),
+                Err(_) => told.words.push(word.into()),
             }
         }
-        line
-    }
-
-    fn is_like(&self, other: &Self) -> bool {
-        // the texts have three decimals, or four digits for a length
-        let near = |(a, b): (&f64, &f64)| (a - b).abs() < 3e-3 + 1e-3 * a.abs().min(b.abs());
-        self.words == other.words && self.numbers.iter().zip(&other.numbers).all(near)
-    }
-
-    fn text(&self) -> String {
-        let mut numbers = self.numbers.iter();
-        let words = self.words.iter().map(|w| match w.as_str() {
-            "#" => numbers.next().map(ToString::to_string).unwrap_or_default(),
-            word => word.to_owned(),
-        });
-        words.collect::<Vec<_>>().join(" ")
+        told
     }
 }
 
