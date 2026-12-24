@@ -5,6 +5,7 @@ use bloodcad_certificates::bytes;
 use bloodcad_certificates::checker::read::{Step, certificate};
 use bloodcad_certificates::checker::{Claim, Mesh, No, check, steps_of};
 use bloodcad_certificates::dice::Dice;
+use bloodcad_certificates::engine::{Said, relation};
 use bloodcad_certificates::maker::{NotMade, apart, touch};
 use bloodcad_certificates::pairs::{FAMILIES, Family, pair};
 use bloodcad_check::{Model, Point};
@@ -103,6 +104,30 @@ fn gaps_of_the_engine_are_shown() {
         }
     }
     assert!(shown >= 20, "{shown}");
+}
+
+/// All pairs that `hunt` ever found where neither the engine nor a certificate knows. A user has to hear that, and never a yes
+#[test]
+fn pairs_that_nobody_can_tell_are_not_clear() {
+    for seed in [
+        100_067,
+        100_148,
+        100_266,
+        100_386,
+        7_487_106_609_484_474_774,
+        8_417_231_521_975_908_106,
+    ] {
+        let [a, b] = pair(Family::Thin, seed).unwrap();
+        assert_eq!(a.gap_to(&b).unwrap(), None, "{seed}");
+        let words = "they touch on several sides in the finished object, so an overlap cannot be ruled out. Leave a gap between them";
+        assert_eq!(
+            relation(&a, &b).unwrap(),
+            Said::NotClear(words.to_owned()),
+            "{seed}"
+        );
+        assert!(!is_shown(&a, &b, touches(0.001)), "{seed}");
+        assert!(!is_shown(&a, &b, at_least(1e-6)), "{seed}");
+    }
 }
 
 #[test]
