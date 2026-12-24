@@ -1,7 +1,16 @@
 //! Proofs that Kani checks about the verdicts on sizes, volumes and masses
 
+use std::fmt::Arguments;
+
+use bloodcad_units::{Density, Length, Mass, Positive, Typed, Volume};
+
 use super::{judge, judge_sides};
+use crate::measure::MaterialDensity;
 use crate::report::Verdict;
+
+fn no_text(_: Arguments<'_>) -> String {
+    String::new()
+}
 
 /// Rounding that a size may have over its limit, in mm
 const SLACK: f64 = 1e-9;
@@ -31,14 +40,38 @@ fn a_size_holds_when_all_three_axes_surely_fit() {
     kani::cover!(found == Verdict::NotClear && axis == 1);
 }
 
-/// A known fault: a limit that is no number holds, and hides an axis that is too long
+/// A known gap: a measured size that is no number would hold, and hide an axis that is too long. No
+/// solid has such a size, as its points are all in reach
 #[kani::proof]
 #[kani::unwind(8)]
 #[kani::should_panic]
-fn a_limit_that_is_no_number_still_holds() {
+fn a_size_that_is_no_number_would_still_hold() {
     let over: [f64; 3] = kani::any();
     kani::assume(over.iter().any(|x| x.is_nan()) && over[2] > 1.0);
     assert_ne!(judge_sides(over, over).0, Verdict::Holds);
+}
+
+/// What a requirement takes as a limit or as a density is finite and above zero, so neither can turn
+/// a verdict around
+#[kani::proof]
+#[kani::unwind(8)]
+#[kani::stub(std::fmt::format, no_text)]
+fn limits_and_densities_are_finite_and_above_zero() {
+    let x: f64 = kani::any();
+    let is_good = x > 0.0 && x.is_finite();
+    assert_eq!(Positive::new(Volume::from_stored(x)).is_ok(), is_good);
+    assert_eq!(Positive::new(Mass::from_stored(x)).is_ok(), is_good);
+    assert_eq!(Positive::new(Length::from_stored(x)).is_ok(), is_good);
+    let density = MaterialDensity::new(String::new(), Density::from_stored(x));
+    let is_taken = density.is_ok();
+    match density {
+        Ok(density) => assert!(is_good && density.get().stored() == x),
+        // freeing the texts of a fault is too much for the solver, and says nothing about the density
+        Err(fault) => std::mem::forget(fault),
+    }
+    kani::cover!(is_taken);
+    kani::cover!(!is_taken && x.is_nan());
+    kani::cover!(!is_taken && x < 0.0);
 }
 
 /// A value or a limit that is no number is told as not clear, and never holds

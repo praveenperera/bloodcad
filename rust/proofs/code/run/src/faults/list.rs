@@ -273,11 +273,18 @@ pub(super) const FAULTS: &[Fault] = &[
         "assertion failed",
     ),
     fault(
-        "the known fault of limits that are no numbers is repaired",
+        "the known gap of sizes that are no numbers is closed",
         "crates/bloodcad/src/verify.rs",
         ("if sure[is_out] > slack", "if !(sure[is_out] <= slack)"),
-        Kani(SDK, "a_limit_that_is_no_number_still_holds"),
+        Kani(SDK, "a_size_that_is_no_number_would_still_hold"),
         "encountered no panics",
+    ),
+    fault(
+        "a density may be negative",
+        "crates/kernel/src/mass.rs",
+        ("density > 0.0 && density <=", "density <="),
+        Kani(SDK, "limits_and_densities_are_finite_and_above_zero"),
+        "assertion failed",
     ),
     fault(
         "what is not above the limit is within it",
@@ -292,7 +299,7 @@ pub(super) const FAULTS: &[Fault] = &[
     fault(
         "an error counts only upward",
         "crates/bloodcad/src/verify.rs",
-        ("let low = found - error;", "let low = found;"),
+        ("(found - error, found + error)", "(found, found + error)"),
         Kani(SDK, "a_verdict_is_about_all_that_a_value_may_be"),
         "least",
     ),

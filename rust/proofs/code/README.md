@@ -18,6 +18,7 @@ there is.
 | A size holds exactly when all three axes surely fit, and the axis that is named is the worst | `judge_sides` in `bloodcad/src/verify.rs` | any numbers but NaN. 1e-9 mm over the limit still fits |
 | A volume or mass, an error or a limit that is not a number is told as not clear | `judge` in `verify.rs` | no infinite volume or error |
 | A volume or mass holds only when all that it may be is within the limit, and fails only when nothing is | `judge` in `verify.rs` | numbers of 24 bits, from zero up |
+| Limits and densities of a requirement are finite and above zero, or are refused | `Positive::new`, `MaterialDensity::new` | any numbers. That each requirement goes through them is said by its types |
 | A box has room exactly when it lies on the bed | `over_the_edge` in `checks/layout.rs` | finite numbers |
 | Boxes with a gap between them share no point | `box_gap` in `checks.rs` | finite numbers |
 | The checker calls a surface clean only when every question passed, and faulty whenever something was found | `Report::verdict` in `check/src/report.rs` | all answers, with one fault of each kind |
@@ -62,20 +63,21 @@ two functions are replaced for it: `alloc::fmt::format` gives an empty text, and
 
 ## 3. Faults in the product
 
-Each has a proof that expects it, and that fails once the fault is repaired.
-
-- `Requirement::fits_in` with a limit that is not a number holds, and hides another axis that is too long.
-  `a_limit_that_is_no_number_still_holds`
-- `Dimension::power` panics when a power comes to exactly -128, as with `Dimension::AREA.power(-64)`.
-  `a_power_of_minus_128_still_panics`
+- **Still there.** `Dimension::power` panics when a power comes to exactly -128, as with `Dimension::AREA.power(-64)`. It
+  should be refused with `TooManyPowers`. `a_power_of_minus_128_still_panics` expects this, and fails once it is repaired
+- **Repaired since.** `Requirement::fits_in` with a room of (NaN, 10, 10) mm held for a block of 60 x 40 x 25 mm, and a
+  mass at a density of -1 g/cm³ was within every limit. Both are refused now when the requirement is made
 
 ## 4. What stays open
 
 - **Geometry.** Nothing here says that a Boolean, a round or a shell is right. Exact sums and products are not covered
 - **Long products.** `judge` is proven for numbers of 24 bits only. That two points are no closer than their boxes was too
   much for the solver, also with whole numbers of 16 bits
-- **Mass.** A negative density gives a negative mass, which is within every limit. The proof is about the comparison
+- **Sizes that are not numbers.** `judge_sides` would let one hold, and hide another axis that is too long. No solid has
+  such a size, as its points are all in reach. That is read, not proven. `a_size_that_is_no_number_would_still_hold` tells
+  when the function refuses them itself
 - **Joins of the clipper.** Kani ran out of memory on the function itself, with 6 seams. So there is only the model
+- **Budgets.** That every long loop asks for its budget, and in time
 - **What comes before a verdict.** How sizes, volumes and boxes are measured
 - **`shared` in the report of the checker.** `check_body` in `checks/file.rs` never asks for it. A body within a body was
   refused before that on every way that we tried: from a file, and from triangles in the kernel
@@ -119,5 +121,5 @@ or two. A name behind them picks some. `kani` also tells when a condition of a p
 was left out.
 
 `faults` changes one place in a copy of the code or of a model, and the proof or test has to refuse it for the reason
-that is written beside it in [the list](run/src/faults/list.rs). Each proof has at least one, and all 53 are found. After
+that is written beside it in [the list](run/src/faults/list.rs). Each proof has at least one, and all 54 are found. After
 a look at a changed function and its model, `stamps --write` records it.
