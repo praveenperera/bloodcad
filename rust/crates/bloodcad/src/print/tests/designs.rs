@@ -12,6 +12,7 @@ use tempfile::TempDir;
 
 use super::super::file::File;
 use super::super::save::{Leftovers, RECORD, save_on};
+use super::drawn::{export_as, files_of};
 use super::lists::{keep, wanted};
 use super::moves::Moves;
 use super::{FaultCode, Result};
@@ -219,7 +220,7 @@ impl Desk {
             return None;
         }
         // which of them guard the others or are spare is what the code itself says
-        let own = self.verified.as_ref().unwrap().files().unwrap();
+        let own = files_of(self.verified.as_ref().unwrap());
         let files = made.files.iter().map(|path| {
             let inner = path.strip_prefix(copy.path()).unwrap().to_str().unwrap();
             let file = File::new(inner, fs::read(path).unwrap()).unwrap();
@@ -285,14 +286,6 @@ impl Drop for Desk {
         if !self.lines.is_empty() {
             keep("folder", std::mem::take(&mut self.lines));
         }
-    }
-}
-
-fn export_as(verified: &Verified, folder: &Path, is_anew: bool) -> Result<Export> {
-    if is_anew {
-        verified.export_anew(folder)
-    } else {
-        verified.export(folder)
     }
 }
 

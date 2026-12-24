@@ -13,6 +13,7 @@ use tempfile::TempDir;
 use super::super::save::RECORD;
 use super::FaultCode;
 use super::designs::design_of;
+use super::drawn::{export_as, files_of};
 use super::lists::{keep, wanted};
 use crate::export::FilesIn;
 use crate::verify::{Exceptions, Verified};
@@ -59,7 +60,7 @@ impl Known {
             .collect();
         let mut contents = BTreeMap::new();
         for (design, number) in designs.iter().zip(1..) {
-            for file in design.files().unwrap() {
+            for file in files_of(design).iter() {
                 if let Some((name, _)) = FILES[..3].iter().find(|f| f.1 == file.path()) {
                     let bytes = file.bytes().to_vec();
                     contents.entry((*name, bytes)).or_insert(number);
@@ -152,11 +153,7 @@ impl<'a> Place<'a> {
         let action = match what {
             Does::Export { design, is_anew } => {
                 let verified = &self.known.designs[design - 1];
-                let made = if is_anew {
-                    verified.export_anew(self.folder.path())
-                } else {
-                    verified.export(self.folder.path())
-                };
+                let made = export_as(verified, self.folder.path(), is_anew);
                 let is = if is_anew { "TRUE" } else { "FALSE" };
                 match made {
                     Ok(_) => {

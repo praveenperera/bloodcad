@@ -1,6 +1,7 @@
 //! What the reference tests about files, on parts that need no design
 
 mod designs;
+mod drawn;
 mod folder;
 mod listed_steps;
 mod lists;
