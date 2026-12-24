@@ -67,3 +67,48 @@ fn a_large_drawing_of_arcs_says_when_it_has_too_many() {
         }),
     );
 }
+
+/// The farthest that points of the first drawing lie from the edges of the second
+fn farthest(a: &Drawing, b: &Drawing) -> f64 {
+    let points = a.loops().flat_map(Loop::curves);
+    let points = points.flat_map(|c| (0..=40).map(|i| c.at(f64::from(i) / 40.0)));
+    let gap = |p: V2| {
+        let gaps = b.loops().map(|l| l.nearest(p).distance);
+        gaps.fold(f64::INFINITY, f64::min)
+    };
+    points.map(gap).fold(0.0, f64::max)
+}
+
+#[test]
+fn a_nearly_straight_side_stays_within_the_fit() {
+    let side = |rise: f64| {
+        let mut p = Path::start(v2(0.0, 0.0)).unwrap();
+        p.line_to(v2(200.0, 0.0)).unwrap();
+        p.cubic_to(v2(260.0, 0.0), v2(330.0, rise / 2.0), v2(400.0, rise))
+            .unwrap();
+        p.line_to(v2(400.0, 10.0)).unwrap();
+        p.line_to(v2(0.0, 10.0)).unwrap();
+        Drawing::filled(&[p.close().unwrap()]).unwrap()
+    };
+    // the radii go from 2e5 to 1e10 mm
+    for rise in [0.1, 0.02, 5e-3, 1e-3, 1e-4, 1e-6] {
+        let d = side(rise);
+        for fit in [1e-4, 1e-3, 0.1] {
+            let arcs = d.as_arcs(fit, 10_000).unwrap();
+            assert!(
+                arcs.loops()
+                    .flat_map(Loop::curves)
+                    .all(|c| !matches!(c, bloodcad_kernel::Curve::Bezier { .. }))
+            );
+            let off = farthest(&arcs, &d).max(farthest(&d, &arcs));
+            assert!(off <= fit, "{off} with a rise of {rise} and a fit of {fit}");
+            // the arcs can be taken again
+            for l in arcs.loops() {
+                Loop::from_curves(l.curves()).unwrap();
+            }
+        }
+        assert_eq!(d.thin_parts(0.5).unwrap().len(), 0);
+        let grown = d.offset(1.0, ROUND).unwrap().area();
+        assert_near(grown, d.area() + d.edge_length() + PI, 0.05);
+    }
+}

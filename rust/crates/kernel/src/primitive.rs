@@ -1,7 +1,10 @@
 //! Ready-made solids
 
 use crate::affine::{Affine, Affine2};
-use crate::error::{ShapeError, ShapeErrorKind::Degenerate};
+use crate::error::{
+    ShapeError,
+    ShapeErrorKind::{Degenerate, OutOfReach},
+};
 use crate::faces::{END_FACE, FaceNumber, START_FACE};
 use crate::path::{Loop, Path};
 use crate::plane::{Direction, Plane};
@@ -192,6 +195,10 @@ pub fn torus(
 pub fn ellipsoid(radii: V3, center: V3, tolerance: Tolerance) -> Result<Solid, ShapeError> {
     let V3 { x, y, z } = radii;
     check_sizes([x, y, z])?;
+    // the tolerance for the ball below means nothing without an end to the radii
+    if !radii.is_in_reach() {
+        return Err(OutOfReach.into());
+    }
     let round = sphere(
         1.0,
         RingOptions {

@@ -68,7 +68,8 @@ fn two_arcs(b: Bow) -> Vec<Curve> {
     vec![first, second]
 }
 
-/// The arc from a point in a direction to another point, or a line if that lies straight ahead
+/// The arc from a point in a direction to another point, or a line if that lies straight ahead or
+/// the center would be out of reach
 fn tangent_arc(from: V2, heading: V2, to: V2) -> Curve {
     let chord = to - from;
     let side = 2.0 * heading.left().dot(chord);
@@ -76,5 +77,8 @@ fn tangent_arc(from: V2, heading: V2, to: V2) -> Curve {
         return Curve::Line { from, to };
     }
     let center = from + heading.left() * (chord.dot(chord) / side);
+    // the line can be too far from the curve, and then the caller takes shorter pieces of it
     circle_arc(from, to, center, side < 0.0)
+        .if_in_reach()
+        .unwrap_or(Curve::Line { from, to })
 }

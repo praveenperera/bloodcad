@@ -169,7 +169,7 @@ impl fmt::Display for ShapeErrorKind {
             Self::BadAngle => "an angle is outside the range of the operation",
             Self::Singular => "a transform flattens the shape",
             Self::ParallelAxes => "the x direction of a plane runs along its normal",
-            Self::StraightArc => "the three points of an arc lie on one line",
+            Self::StraightArc => "the three points of an arc lie on one line, or almost",
             Self::SelfCrossing => "an outline crosses or touches itself or a hole",
             Self::StrayHole => "a hole lies outside the outline or inside another hole",
             Self::BadMirror => "the mirror line has no length",

@@ -56,7 +56,7 @@ codes! {
     Flattened = "flattened",
     /// Two directions run along each other where they have to differ
     ParallelDirections = "parallel_directions",
-    /// The three points of an arc lie on one line
+    /// The three points of an arc lie on one line, or almost
     StraightArc = "straight_arc",
     /// A path does not end where it starts, or a curve does not start where the last one ends
     OpenOutline = "open_outline",

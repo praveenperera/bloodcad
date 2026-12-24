@@ -148,6 +148,10 @@ fn offset_loops(
     for edges in loops {
         bands.add(edges);
     }
+    let is_in_reach = |s: &Strand| s.curve.if_in_reach().is_some();
+    if !bands.strands.iter().all(is_in_reach) {
+        return Err(OutOfReach.into());
+    }
     Drawing::from_mix(&bands.strands, mix, Contact::Refuse)
 }
 
