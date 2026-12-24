@@ -137,8 +137,13 @@ fn time_cuts(way: Way, part: &str, tools: &str, count: usize, result: Option<&St
         Way::All => part = cut_all(&part, &tools)?,
         Way::Joined => part = cut_all_unproven(&part, &tools)?,
         Way::One => {
-            for t in &tools {
+            for (i, t) in tools.iter().enumerate() {
+                let before = cpu_ns();
                 part = cut(&part, t)?;
+                if std::env::var_os("TRIAL_STEPS").is_some() {
+                    let ms = (cpu_ns() - before) / 1_000_000;
+                    eprintln!("{i} {ms} ms, at rest {}", part.is_at_rest());
+                }
             }
         }
     }
