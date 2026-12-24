@@ -76,6 +76,7 @@ mod resize;
 mod roof;
 mod section;
 mod sheet;
+mod shadow;
 mod shells;
 mod shown;
 mod side;
