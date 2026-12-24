@@ -291,9 +291,6 @@ impl<T> InFreeStep<T> for std::result::Result<T, FreeformError> {
     }
 }
 
-/// The part of a bend that a wall can take up and still stay apart from itself
-const MOST_OF_BEND: f64 = 0.998;
-
 /// The fault for a wall, with the thickest one that the bend takes
 fn of_wall(e: FreeformError, wall: Length, side: WallSide) -> Fault {
     let fault = of_free("wall along a surface", e);
@@ -304,7 +301,7 @@ fn of_wall(e: FreeformError, wall: Length, side: WallSide) -> Fault {
         WallSide::Front | WallSide::Back => 1.0,
         WallSide::Middle => 2.0,
     };
-    fault.measured(wall, Length::mm(MOST_OF_BEND * layers * radius))
+    fault.at_most(wall, Length::mm(kernel::MOST_OF_BEND * layers * radius))
 }
 
 fn of_free(step: &str, e: FreeformError) -> Fault {
