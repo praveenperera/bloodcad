@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 use std::num::NonZeroUsize;
 
-use bloodcad_kernel::V3;
+use bloodcad_kernel::{Bounds, V3};
 
 use super::extras::Extras;
 use super::material::{Material, filaments};
@@ -102,6 +102,21 @@ impl Body {
             faces: Vec::new(),
             pieces,
         }
+    }
+
+    /// Its name in files
+    pub(crate) fn id(&self) -> &str {
+        self.id.as_str()
+    }
+
+    /// Its triangles, the way it prints
+    pub(crate) fn mesh(&self) -> &Mesh {
+        &self.mesh
+    }
+
+    /// The slot of its filament, if somebody chose one
+    pub(crate) fn slot(&self) -> Option<u32> {
+        self.material.as_ref().map(Material::slot)
     }
 
     /// Checks the faces with a filament of their own, whose numbers count all triangles that the
@@ -223,8 +238,18 @@ impl Part {
         format!("part \"{}\"", self.id.as_str())
     }
 
+    /// Its name in files
+    pub(crate) fn id(&self) -> &str {
+        self.id.as_str()
+    }
+
+    /// The box around all bodies the way they print
+    pub(crate) fn bounds(&self) -> Bounds {
+        box_of(self.placed_corners(Pose::STILL))
+    }
+
     /// The bodies in order, lying the way they print
-    pub(super) fn bodies(&self) -> &[Body] {
+    pub(crate) fn bodies(&self) -> &[Body] {
         &self.bodies
     }
 
@@ -277,7 +302,7 @@ impl Plate {
     }
 
     /// The parts in order
-    pub(super) fn parts(&self) -> &[Part] {
+    pub(crate) fn parts(&self) -> &[Part] {
         &self.parts
     }
 }
@@ -311,7 +336,7 @@ pub struct Project {
     pub(super) id: PartId,
     pub(super) bed: Bed,
     plates: Vec<Plate>,
-    pub(super) filaments: Vec<Material>,
+    filaments: Vec<Material>,
 }
 
 /// Whether a project can have this name, as its file with all plates is named by it
@@ -372,8 +397,13 @@ impl Project {
     }
 
     /// The plates in order
-    pub(super) fn plates(&self) -> &[Plate] {
+    pub(crate) fn plates(&self) -> &[Plate] {
         &self.plates
+    }
+
+    /// The filaments of all bodies by slot
+    pub(crate) fn filaments(&self) -> &[Material] {
+        &self.filaments
     }
 
     /// The parts of all plates in order

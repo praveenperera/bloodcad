@@ -22,6 +22,7 @@ pub(crate) struct Piece {
     pub(crate) bodies: Vec<Body>,
     /// All bodies as one solid that lies on z = 0. Bodies that lie on each other are joined in it
     pub(crate) lying: Arc<kernel::Solid>,
+    #[expect(dead_code, reason = "the checks between parts are not ported yet")]
     /// The same solid where it goes in the finished object
     pub(crate) placed: Arc<kernel::Solid>,
     /// Takes `lying` to `placed`
@@ -35,6 +36,7 @@ pub(crate) struct Piece {
 pub(crate) struct Assembly {
     /// In the order of the parts
     pub(crate) pieces: Vec<Piece>,
+    #[expect(dead_code, reason = "the checks between parts are not ported yet")]
     /// The gaps in the joints between pieces
     pub(crate) fits: Vec<PartFit>,
     /// What only the maker of the joints can tell, such as whether material got lost

@@ -10,6 +10,7 @@ use crate::fault::{Fault, FaultCode, Result};
 use crate::filament::Filament;
 use crate::name::Name;
 use crate::part::Part;
+use crate::print::{check_brim, is_free_name};
 use crate::printer::Printer;
 use crate::require::{PartFit, Requirement};
 use crate::solid::Solid;
@@ -20,6 +21,7 @@ use crate::solid::Solid;
 /// to files
 #[derive(Clone, Debug)]
 pub struct Design {
+    name: Name,
     pub(crate) printer: Printer,
     pub(crate) parts: Vec<Part>,
     pub(crate) fits: Vec<PartFit>,
@@ -30,8 +32,8 @@ pub struct Design {
 impl Design {
     /// Puts parts together, with the fits between them and what else has to hold
     ///
-    /// Names are unique, a slot stands for one filament, and every fit and requirement is about a
-    /// part of this design
+    /// Names are unique, a slot stands for one filament, a brim is as wide as a slicer can print
+    /// it, and every fit and requirement is about a part of this design
     pub fn new(
         printer: &Printer,
         parts: Vec<Part>,
@@ -51,6 +53,9 @@ impl Design {
                     format!("part {}", part.name()),
                     reason,
                 ));
+            }
+            if let Some(brim) = part.options().brim {
+                check_brim(brim).map_err(|e| e.about(format!("part {}, brim", part.name())))?;
             }
             for filament in part.bodies().iter().filter_map(|b| b.filament()) {
                 let known = slots
@@ -84,6 +89,7 @@ impl Design {
             }
         }
         Ok(Self {
+            name: Name::new("design")?,
             printer: printer.clone(),
             parts,
             fits,
@@ -92,11 +98,34 @@ impl Design {
         })
     }
 
+    /// The same with a name for its file with all plates, in place of `design`
+    pub fn with_name(self, name: &str) -> Result<Self> {
+        let name = Name::new(name)?;
+        if !is_free_name(name.as_str()) {
+            let reason = "a file of each design has this name already";
+            return Err(Fault::new(
+                FaultCode::BadName,
+                format!("design {name}"),
+                reason,
+            ));
+        }
+        Ok(Self { name, ..self })
+    }
+
     /// The same with the names and values of the sizes that it was made with, which the digest
     /// covers
     #[must_use]
     pub fn with_inputs(self, inputs: Vec<(String, String)>) -> Self {
         Self { inputs, ..self }
+    }
+
+    /// Its name, which its file with all plates has too
+    pub fn name(&self) -> &Name {
+        &self.name
+    }
+
+    pub(crate) fn inputs(&self) -> &[(String, String)] {
+        &self.inputs
     }
 
     /// The printer that it is for
@@ -119,10 +148,12 @@ impl Design {
         &self.requirements
     }
 
-    /// Of the inputs, the printer, the geometry and the requirements. Any change gives another one
+    /// Of the name, the inputs, the printer, the geometry and the requirements. Any change gives
+    /// another one
     pub fn digest(&self) -> Digest {
         let mut d = Digester::default();
         d.text("bloodcad design 1");
+        d.text(self.name.as_str());
         d.count(self.inputs.len());
         for (name, value) in &self.inputs {
             d.text(name);

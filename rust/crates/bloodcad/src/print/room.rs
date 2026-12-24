@@ -326,7 +326,7 @@ fn stride(count: usize) -> usize {
     let steps = [7919, 7907, 104_729];
     steps
         .into_iter()
-        .find(|step| count % step != 0)
+        .find(|step| !count.is_multiple_of(*step))
         .unwrap_or(1)
 }
 

@@ -37,6 +37,21 @@ impl Material {
         }
         Ok(Self { slot, name, color })
     }
+
+    /// The number of the filament, from 1
+    pub(crate) fn slot(&self) -> u32 {
+        self.slot
+    }
+
+    /// What it is, if somebody said so
+    pub(crate) fn name(&self) -> Option<&str> {
+        self.name.as_deref()
+    }
+
+    /// Its color, if somebody said so
+    pub(crate) fn color(&self) -> Option<Color> {
+        self.color
+    }
 }
 
 impl From<&Filament> for Material {

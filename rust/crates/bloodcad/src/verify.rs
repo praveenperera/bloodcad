@@ -6,11 +6,12 @@ use bloodcad_units::{Length, Quantity};
 
 use crate::bounds::Bounds3;
 use crate::design::Design;
-use crate::fault::{Fault, FaultCode};
+use crate::fault::{Fault, FaultCode, Result};
 use crate::name::Name;
 use crate::part::{Part, bounds_of};
 use crate::piece::{Assembly, Piece};
 use crate::place::Move;
+use crate::plates::{Order, Plates};
 use crate::point::Point3;
 use crate::report::{Answer, Limits, Note, Report, Subject, Verdict};
 use crate::require::{Requirement, Rule};
@@ -37,11 +38,9 @@ impl Exceptions {
 #[derive(Clone, Debug)]
 pub struct Verified {
     design: Design,
-    #[expect(
-        dead_code,
-        reason = "the files that hold the pieces are not ported yet"
-    )]
     pub(crate) assembly: Assembly,
+    /// Why there can be no files, for a design that somebody made an exception for
+    pub(crate) plates: Result<Plates>,
     report: Report,
 }
 
@@ -94,7 +93,8 @@ impl Design {
     /// Gives a design that can be exported when all answers hold, or are among the exceptions
     pub fn verify(self, exceptions: &Exceptions) -> std::result::Result<Verified, Box<Refused>> {
         let assembly = self.assembly();
-        let report = self.report(&assembly, exceptions);
+        let plates = assembly.plates(self.printer.bed(), &Order::default());
+        let report = self.report(&assembly, &plates, exceptions);
         if report.open().next().is_some() {
             Err(Box::new(Refused {
                 design: self,
@@ -104,12 +104,18 @@ impl Design {
             Ok(Verified {
                 design: self,
                 assembly,
+                plates,
                 report,
             })
         }
     }
 
-    fn report(&self, assembly: &Assembly, exceptions: &Exceptions) -> Report {
+    fn report(
+        &self,
+        assembly: &Assembly,
+        plates: &Result<Plates>,
+        exceptions: &Exceptions,
+    ) -> Report {
         let mut answers: Vec<Answer> = assembly.answers.clone();
         for piece in &assembly.pieces {
             answers.push(sound(piece));
@@ -117,6 +123,7 @@ impl Design {
             let text = "the checks of walls, contact, overhangs and gaps do not exist in the Rust engine yet";
             answers.push(unknown(Subject::Printing, &piece.name, text.into()));
         }
+        answers.push(on_plates(plates));
         for fit in &self.fits {
             let parts = fit.parts().map(Clone::clone).to_vec();
             let text = "the check of a fit does not exist in the Rust engine yet";
@@ -188,6 +195,19 @@ fn unknown(subject: Subject, part: &Name, text: String) -> Answer {
         parts: vec![part.clone()],
         ..Answer::new(subject, Verdict::NotSupported, text)
     }
+}
+
+/// Whether all parts found a place
+fn on_plates(plates: &Result<Plates>) -> Answer {
+    let (verdict, text) = match plates {
+        Ok(plates) => {
+            let count = plates.iter().len();
+            let word = if count == 1 { "plate" } else { "plates" };
+            (Verdict::Holds, format!("the parts take {count} {word}"))
+        }
+        Err(fault) => (Verdict::Fails, fault.to_string()),
+    };
+    Answer::new(Subject::Plates, verdict, text)
 }
 
 /// A solid is closed and sound by its type

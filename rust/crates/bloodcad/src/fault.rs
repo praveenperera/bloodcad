@@ -106,7 +106,7 @@ codes! {
     BadCount = "bad_count",
     /// The options of a part or a seam do not go together
     BadOptions = "bad_options",
-    /// A joint finds no room in the cut
+    /// A joint finds no room in its cut, or a part on the plate that the design puts it on
     NoRoom = "no_room",
     /// The bytes are no font that this program reads
     BadFont = "bad_font",

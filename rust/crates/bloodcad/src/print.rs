@@ -25,5 +25,6 @@ pub use save::{Leftovers, Saved, save};
 pub(crate) use extras::{Extras, check_brim};
 pub(crate) use mesh::Mesh;
 pub(crate) use pose::Pose;
-pub(crate) use project::{Bed, Body, MOST_PLATES, Part, PartId, Plate};
+pub(crate) use project::{Bed, Body, MOST_PLATES, Part, PartId, Plate, is_free_name};
 pub(crate) use save::Lock;
+

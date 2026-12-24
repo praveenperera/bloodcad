@@ -18,6 +18,8 @@ pub enum Subject {
     Pieces,
     /// The part has room on the bed
     Bed,
+    /// All parts have a place on a plate, with room between them
+    Plates,
     /// What a file, a slicer and a printer make of the part: walls, bodies, contact, overhangs and
     /// gaps
     Printing,
@@ -38,6 +40,7 @@ impl Subject {
             Self::Sound => "sound",
             Self::Pieces => "pieces",
             Self::Bed => "bed",
+            Self::Plates => "plates",
             Self::Printing => "printing",
             Self::Fit => "fit",
             Self::Volume => "volume",
@@ -120,11 +123,15 @@ impl Answer {
         }
     }
 
-    /// The name to except it by, such as `bed:lid` or `fit:base+lid`. Answers with the same name
-    /// are excepted together
+    /// The name to except it by, such as `bed:lid`, `fit:base+lid` or `plates`. Answers with
+    /// the same name are excepted together
     pub fn id(&self) -> String {
         let parts: Vec<&str> = self.parts.iter().map(Name::as_str).collect();
-        format!("{}:{}", self.subject.as_str(), parts.join("+"))
+        let subject = self.subject.as_str();
+        if parts.is_empty() {
+            return subject.into();
+        }
+        format!("{subject}:{}", parts.join("+"))
     }
 }
 
@@ -147,7 +154,7 @@ pub struct Report {
     pub exceptions: Vec<String>,
     /// What else is worth to know
     pub notes: Vec<Note>,
-    /// Of the inputs, the printer, the geometry and the requirements
+    /// Of the name, the inputs, the printer, the geometry and the requirements
     pub digest: Digest,
 }
 

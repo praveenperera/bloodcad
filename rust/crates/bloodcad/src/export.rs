@@ -1,22 +1,155 @@
 //! Files for slicers
 
+mod report;
+
 use std::path::{Path, PathBuf};
 
-use crate::fault::{Fault, Result};
+use bloodcad_kernel::Affine;
+
+use crate::fault::{Fault, FaultCode, Result};
+use crate::piece::{Assembly, Piece};
+use crate::plates::{Laid, Order, Plates, Spot};
+use crate::print::{self, Extras, File, Leftovers, Lock, Mesh, PartId, Pose, Project, Saved};
+use crate::printer::Bed;
+use crate::report::{Subject, Verdict};
 use crate::verify::Verified;
 
-/// The files of a design that was written
+/// What an export did with the files of a folder
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Export {
-    /// All files, in the order they were written
+    /// All files of the design, in the order they were made
     pub files: Vec<PathBuf>,
+    /// Which of them are new, and what else is in the folder, with paths inside of it
+    pub saved: Saved,
+}
+
+impl Assembly {
+    /// Lays the pieces on plates. Refused while one is missing, as files would lack it too
+    pub(crate) fn plates(&self, bed: Bed, before: &Order) -> Result<Plates> {
+        let is_missing = |a: &&crate::report::Answer| {
+            a.subject == Subject::Pieces && a.verdict != Verdict::Holds
+        };
+        if let Some(missing) = self.answers.iter().find(is_missing) {
+            let reason = format!(
+                "a part is missing, and files without it would not be this design: {}",
+                missing.text
+            );
+            return Err(Fault::new(FaultCode::NotVerified, missing.id(), reason));
+        }
+        Plates::of(&self.pieces, bed, before)
+    }
 }
 
 impl Verified {
-    /// Writes a 3MF file for each plate, an STL file for each part, and the report with the digest
-    /// into a folder
-    pub fn export(&self, _folder: &Path) -> Result<Export> {
-        Err(Fault::not_ported("export"))
+    /// Writes 3MF files, an STL file for each body, and the report with the digest into a folder
+    ///
+    /// - `<design>.3mf` has all plates, for OrcaSlicer
+    /// - `plate-1.3mf` and so on have one plate each, for any slicer
+    /// - `assembly.3mf` has the finished object, to look at
+    /// - `parts/` has the bodies the way they print, and `assembled/` where they go in the finished
+    ///   object
+    /// - `parts.json` says which file is which part and where it goes, `report.json` what the
+    ///   checks found, and `part-order.json` which parts the folder ever had
+    ///
+    /// All files are made before the first one is written, so a refusal changes none. The parts
+    /// stay on the plates of the files that this replaces, and new ones follow at the end, since
+    /// OrcaSlicer knows a part by its place in the list. Another order is refused with
+    /// [`FaultCode::OrderChanged`], and a file that somebody changed with [`FaultCode::NotOurs`].
+    /// Files that this design no longer has stay
+    pub fn export(&self, folder: &Path) -> Result<Export> {
+        self.export_as(folder, Leftovers::Keep)
+    }
+
+    /// The same as the first export of a folder: the parts go on any plates, in any order, and
+    /// files of parts that are gone are taken away, unless somebody changed them
+    ///
+    /// Only for a folder whose files no OrcaSlicer project uses
+    pub fn export_anew(&self, folder: &Path) -> Result<Export> {
+        self.export_as(folder, Leftovers::Remove)
+    }
+
+    fn export_as(&self, folder: &Path, leftovers: Leftovers) -> Result<Export> {
+        // the order of the parts is read while nobody else can write there, so it is still true for
+        // the last file
+        let lock = Lock::of(folder)?;
+        let before = match leftovers {
+            Leftovers::Keep => Order::read(folder)?,
+            Leftovers::Remove => Order::default(),
+        };
+        let plates = if before.is_empty() {
+            self.plates.clone()?
+        } else {
+            self.assembly
+                .plates(self.design().printer().bed(), &before)?
+        };
+        let order = before.followed_by(Order::of(&plates, &self.assembly.pieces), folder)?;
+        let files = self.files_on(&plates, &order)?;
+        let paths = files.iter().map(|f| folder.join(f.path())).collect();
+        let saved = lock.save(&[files], leftovers)?.remove(0);
+        Ok(Export {
+            files: paths,
+            saved,
+        })
+    }
+
+    /// The files of the first export of a folder, without writing them. The same design gives the
+    /// same bytes
+    pub fn files(&self) -> Result<Vec<File>> {
+        let plates = self.plates.clone()?;
+        let order = Order::of(&plates, &self.assembly.pieces);
+        self.files_on(&plates, &order)
+    }
+
+    fn files_on(&self, plates: &Plates, order: &Order) -> Result<Vec<File>> {
+        let project = self.project(plates)?;
+        let mut files = project.threemf_files()?;
+        files.extend(project.parts_files()?);
+        files.push(report::file(self, &project)?);
+        files.push(order.file()?);
+        Ok(files)
+    }
+
+    fn project(&self, plates: &Plates) -> Result<Project> {
+        let part = |l: &Laid| self.assembly.pieces[l.piece].part(l.spot);
+        let plates = plates.iter().enumerate().map(|(i, on_it)| {
+            let parts = on_it.iter().map(part).collect::<Result<_>>()?;
+            print::Plate::of_parts(i + 1, parts)
+        });
+        let bed = self.design().printer().bed();
+        let bed = print::Bed::new(bed.width.in_mm(), bed.depth.in_mm())?;
+        let id = PartId::from(self.design().name());
+        Project::new(id, bed, plates.collect::<Result<_>>()?)
+    }
+}
+
+impl Piece {
+    /// The piece for files, at its place on a plate
+    fn part(&self, spot: Spot) -> Result<print::Part> {
+        // how many pieces each of several bodies has is not known, so the file of one leaves it out
+        let pieces = match &self.bodies[..] {
+            [_] => self.options.pieces.try_into().ok(),
+            _ => None,
+        };
+        let bodies = self.bodies.iter().map(|b| {
+            let mesh = Mesh::of(b.solid().kernel()).map_err(|e| {
+                let reason = format!(
+                    "in a file, {}. A wall or gap may be too thin, or two surfaces touch along an edge",
+                    e.reason
+                );
+                let subject = format!("part {}, body {}", self.name, b.name());
+                Fault::new(e.code, subject, reason)
+            })?;
+            let material = b.filament().map(Into::into);
+            Ok(print::Body::new(b.name().into(), mesh, material, pieces))
+        });
+        let pose = |m: Affine| Pose::of(m).map_err(|e| e.about(format!("part {}", self.name)));
+        print::Part::new(
+            PartId::from(&self.name),
+            bodies.collect::<Result<_>>()?,
+            pose(spot.map())?,
+            pose(self.assemble)?,
+            Extras::new(self.options.supports, self.options.brim)?,
+        )
     }
 }

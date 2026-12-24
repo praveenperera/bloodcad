@@ -96,7 +96,7 @@ impl Project {
     /// nothing about a slot makes it add filaments up to there, and leaves those that the user has
     /// as they are. It counts no further than the list of colors, whose values it does not use
     fn marks(&self) -> String {
-        let last = self.filaments.last().map_or(1, |m| m.slot);
+        let last = self.filaments().last().map_or(1, |m| m.slot);
         let mut out = String::from(PLATES_MARK);
         if last > 1 {
             let before = last - 1;
@@ -172,7 +172,7 @@ impl Project {
 
     /// The filaments with a color, which the 3MF standard asks for
     fn colored(&self) -> impl Iterator<Item = &Material> {
-        self.filaments.iter().filter(|m| m.color.is_some())
+        self.filaments().iter().filter(|m| m.color.is_some())
     }
 
     fn palette_place(&self, material: &Material) -> Option<usize> {

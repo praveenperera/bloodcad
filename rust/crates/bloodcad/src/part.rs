@@ -11,6 +11,7 @@ use crate::filament::Filament;
 use crate::joint::Seam;
 use crate::name::Name;
 use crate::place::Move;
+use crate::print::MOST_PLATES;
 use crate::solid::Solid;
 
 /// A piece of a part in a filament of its own, such as the letters on a sign
@@ -133,9 +134,6 @@ struct PartData {
 /// same part with one more wish
 #[derive(Clone, Debug)]
 pub struct Part(Arc<PartData>);
-
-/// The most plates of a design
-const MOST_PLATES: usize = 100;
 
 /// The most cuts through one part
 const MOST_SEAMS: usize = 20;

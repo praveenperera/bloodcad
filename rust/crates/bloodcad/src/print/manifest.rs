@@ -504,12 +504,12 @@ pub(super) fn read_body(folder: &Path, part: &str, r: RawBody, room: &mut Room) 
     let faces = faces.collect::<Result<Vec<Faces>>>()?;
     let id = PartId::new("body", &r.id)?;
     let pieces = pieces.map(|n| usize::try_from(n).ok().and_then(NonZeroUsize::new).ok_or(n));
-    let pieces = pieces.transpose().or_else(|n| {
+    let pieces = pieces.transpose().map_err(|n| {
         let reason = format!(
             "the mesh of its body \"{}\" should have {n} pieces, and needs at least 1",
             id.as_str()
         );
-        Err(Fault::new(FaultCode::BadFile, part, reason))
+        Fault::new(FaultCode::BadFile, part, reason)
     })?;
     Body::faced(id, Traced::read_stl(&bytes)?, material, faces, pieces)
 }

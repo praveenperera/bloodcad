@@ -34,12 +34,9 @@ mod json;
 mod name;
 mod part;
 mod path;
-#[expect(
-    dead_code,
-    reason = "the files and most checks that read a piece are not ported yet"
-)]
 mod piece;
 mod place;
+mod plates;
 mod point;
 mod print;
 mod printer;
@@ -68,6 +65,7 @@ pub use part::{Body, Brim, Part, Supports};
 pub use path::Path;
 pub use place::{Axis, Direction, Move, Plane};
 pub use point::{Point2, Point3, polar};
+pub use print::{File, Leftovers, Project, Saved, save};
 pub use printer::{Bed, Fit, Gap, Printer};
 pub use report::{Answer, Limits, Note, Report, Subject, Verdict};
 pub use require::{PartFit, Requirement};
