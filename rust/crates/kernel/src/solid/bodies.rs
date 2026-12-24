@@ -144,7 +144,7 @@ impl Solid {
     }
 
     /// The solid of some triangles. They must be whole surfaces
-    fn part_of(&self, triangles: &[Triangle]) -> Self {
+    pub(crate) fn part_of(&self, triangles: &[Triangle]) -> Self {
         let places: HashMap<Triangle, Triangle> = triangles
             .iter()
             .enumerate()
