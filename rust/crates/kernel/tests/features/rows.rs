@@ -1,5 +1,5 @@
 use bloodcad_kernel::{
-    Affine, Direction, FeatureKind, InspectErrorKind, ORIGIN, RowEnd, Solid, v3,
+    Affine, Direction, FeatureKind, InspectErrorKind, ORIGIN, RoundOptions, RowEnd, Solid, cone, v3,
 };
 
 use super::super::support::{around, assert_at, assert_near, shifted, stood};
@@ -255,4 +255,33 @@ fn a_hole_through_a_thin_plate_that_leans_is_as_deep_as_the_plate_there() {
     assert_eq!(r.ends, SLOPED);
     assert_near(r.at.z.abs(), 0.05 * lean, 1e-6);
     assert!(hole.axis().unwrap().vector().dot(UP.vector()).abs() > 0.999);
+}
+
+#[test]
+fn the_list_of_all_rows_has_each_once_with_its_flats() {
+    let s = motor_front();
+    let t = s.topology().unwrap();
+    let all = t.features();
+    let shaft = all.one(&any().bosses().with_radius(2.5)).unwrap();
+    assert_eq!(all.rows(), [shaft.row().unwrap().clone()]);
+    let flats = t.flats_along(&all.rows()[0]);
+    assert_eq!(flats, t.flats_on(shaft).unwrap());
+    assert_eq!(flats.len(), 1);
+
+    let s = drilled(&stood(30.0, 30.0, 30.0), v3(15.0, 15.0, 30.0), 3.0, None);
+    let t = s.topology().unwrap();
+    let all = t.features();
+    assert_eq!(all.rows().len(), 1);
+    assert!(all.rows()[0].hollow && t.flats_along(&all.rows()[0]).is_empty());
+
+    // a pin with a cone at its end is two features and one row
+    let tip = cone(5.0, 4.0, 1.0, RoundOptions::default()).unwrap();
+    let s = joined(&[pin(5.0, 19.0, ORIGIN), shifted(&tip, 0.0, 0.0, 19.0)]);
+    let t = s.topology().unwrap();
+    let all = t.features();
+    assert_eq!(all.len(), 2);
+    let [row] = all.rows() else {
+        panic!("{:?}", all.rows())
+    };
+    assert_eq!(row.steps.len(), 2);
 }

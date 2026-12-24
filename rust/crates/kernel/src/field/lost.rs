@@ -225,7 +225,7 @@ impl Surrounding {
     }
 
     /// Whether a place lies in the material
-    fn encloses(&self, p: V3, stack: &mut Vec<u32>) -> bool {
+    pub(crate) fn encloses(&self, p: V3, stack: &mut Vec<u32>) -> bool {
         self.winding(p, stack).abs() > 0.5
     }
 

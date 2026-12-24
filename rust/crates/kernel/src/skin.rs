@@ -282,32 +282,6 @@ impl Unrolled {
         }
     }
 
-    /// The spot of the surface where a point of the drawing lies
-    fn spot(&self, p: V2) -> Spot {
-        match *self {
-            Self::Flat(_) => Spot {
-                sweep: p.x / FLAT_SPREAD,
-                along: p.y,
-            },
-            Self::Cylinder { radius, turn, .. } => {
-                let q = turn.vector(p);
-                Spot {
-                    sweep: q.x / radius,
-                    along: q.y,
-                }
-            }
-            Self::Cone {
-                sin, start, turn, ..
-            } => {
-                let q = turn.vector(p) + v2(0.0, start);
-                Spot {
-                    sweep: atan2(q.x, q.y) / sin,
-                    along: q.len(),
-                }
-            }
-        }
-    }
-
     /// Where a spot lies in the drawing
     fn drawn(&self, s: Spot) -> V2 {
         match *self {

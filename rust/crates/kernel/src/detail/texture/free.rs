@@ -470,14 +470,7 @@ impl Solid {
         let cast = layout.cast(map, sag, relief, &o)?;
         let smooth = cast.smooth_side(relief);
         let far = cast.made.away + sag + 2.0 * tolerance.chord + SPECK;
-        let is_surface = |t: [V3; 3]| t.iter().all(|&p| smooth.reaches(p, far));
+        let is_surface = |t: [V3; 3]| t.iter().all(|&p| smooth.is_within(p, far));
         layout.put_on(self, cast, relief, &o, is_surface)
-    }
-}
-
-impl Surrounding {
-    /// Whether a triangle is up to `far` away from a place
-    fn reaches(&self, p: V3, far: f64) -> bool {
-        self.nearest2(p, 4.0 * far * far, &mut Vec::new()) <= far * far
     }
 }

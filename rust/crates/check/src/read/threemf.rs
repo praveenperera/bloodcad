@@ -113,6 +113,9 @@ pub enum ThreeMfError {
         "a triangle of the 3MF file names the material {0}, and neither it nor its object names a list"
     )]
     NoList(u32),
+    /// The corners of a triangle name different materials, which only other lists than those of base materials allow
+    #[error("the corners of a triangle of the 3MF file do not all name one material")]
+    Mixed,
     /// Nothing to measure
     #[error("the 3MF file places no mesh")]
     NoMesh,
@@ -173,6 +176,8 @@ enum OwnMaterial {
     Listed(MaterialNumber),
     /// A place in the list that its object names
     InTheListOfTheObject(u32),
+    /// Its corners name different ones, or only the second or third one names any
+    Mixed,
 }
 
 /// An object that is placed, by the file of the archive that it is in and its number there
@@ -543,7 +548,7 @@ fn triangle(
     strokes: &mut FxHashSet<Rc<str>>,
 ) -> Result<([u32; 3], Option<Mark>)> {
     let mut out = [None; 3];
-    let (mut paint, mut list, mut place) = (None, None, None);
+    let (mut paint, mut list, mut place, mut others) = (None, None, None, [None; 2]);
     for attribute in attributes(element) {
         let attribute = attribute?;
         let value = value_of(&attribute)?;
@@ -553,6 +558,8 @@ fn triangle(
             "v3" => out[2] = Some(whole(&value)?),
             "pid" => list = Some(whole(&value)?),
             "p1" => place = Some(whole(&value)?),
+            "p2" => others[0] = Some(whole(&value)?),
+            "p3" => others[1] = Some(whole(&value)?),
             "paint_color" if !value.is_empty() => {
                 paint = Some(strokes.get(&*value).cloned().unwrap_or_else(|| {
                     let new: Rc<str> = value.into();
@@ -563,7 +570,11 @@ fn triangle(
             _ => {}
         }
     }
+    let is_mixed = others
+        .iter()
+        .any(|other| other.is_some() && *other != place);
     let material = match (list, place) {
+        _ if is_mixed => Some(OwnMaterial::Mixed),
         (Some(list), place) => Some(OwnMaterial::Listed([list, place.unwrap_or(0)])),
         (None, Some(place)) => Some(OwnMaterial::InTheListOfTheObject(place)),
         (None, None) => None,

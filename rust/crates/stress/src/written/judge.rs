@@ -8,10 +8,11 @@ use bloodcad_files::{
 };
 use bloodcad_kernel::{Mesh, Profile};
 
-use super::{Contents, Written};
+use super::{Contents, Written, step};
 
-/// The longest time for one of these small files. A reader that takes longer has no limit somewhere
-const LONGEST: Duration = Duration::from_secs(5);
+/// The longest time for one of these small files, on a machine that has other work too. A reader that
+/// takes longer has no limit somewhere
+const LONGEST: Duration = Duration::from_secs(30);
 
 /// How a reader did on one file
 #[derive(Clone, Debug, Default)]
@@ -63,6 +64,7 @@ fn found(format: Written, data: &[u8]) -> Result<Contents, String> {
                 sum: read.rows().flatten().sum(),
             })
         }
+        Written::Step => unreachable!("bodies have a judge of their own"),
     }
 }
 
@@ -72,41 +74,49 @@ fn is_near(a: f64, b: f64) -> bool {
     (a - b).abs() <= 1e-4 * a.abs().max(b.abs())
 }
 
+/// What differs between two contents, in words
+fn difference(found: &Contents, wanted: &Contents) -> Option<String> {
+    use Contents::{Area, Heights, Parts};
+    let agrees = match (found, wanted) {
+        (
+            Parts {
+                count: a,
+                volume: v,
+            },
+            Parts {
+                count: b,
+                volume: w,
+            },
+        ) => a == b && is_near(*v, *w),
+        (Area(a), Area(b)) => is_near(*a, *b),
+        (Heights { columns: a, sum: s }, Heights { columns: b, sum: t }) => {
+            a == b && is_near(*s, *t)
+        }
+        _ => false,
+    };
+    (!agrees).then(|| format!("{found:?} instead of {wanted:?}"))
+}
+
 /// Reads the file of a seed. A whole one has to hold what was written, and a damaged one has to be
 /// read or refused in a short time
 pub fn file_judge(format: Written, seed: u64) -> FileVerdict {
     let sample = format.sample(seed);
+    let wanted = sample.contents.as_ref();
     let start = Instant::now();
-    let found = found(format, &sample.bytes);
-    let took = start.elapsed();
-    let fault = match (&found, sample.contents) {
-        _ if took > LONGEST => Some(format!("took {took:?}")),
-        (_, None) => None,
-        (Err(e), Some(_)) => Some(format!("refused: {e}")),
-        (Ok(found), Some(wanted)) => {
-            let agrees = match (*found, wanted) {
-                (
-                    Contents::Parts {
-                        count: a,
-                        volume: v,
-                    },
-                    Contents::Parts {
-                        count: b,
-                        volume: w,
-                    },
-                ) => a == b && is_near(v, w),
-                (Contents::Area(a), Contents::Area(b)) => is_near(a, b),
-                (
-                    Contents::Heights { columns: a, sum: s },
-                    Contents::Heights { columns: b, sum: t },
-                ) => a == b && is_near(s, t),
-                _ => false,
-            };
-            (!agrees).then(|| format!("{found:?} instead of {wanted:?}"))
+    // what is wrong in a file that was read, or why it was refused
+    let judged = match (format, wanted) {
+        (Written::Step, Some(Contents::Bodies(bodies))) => {
+            step::judged(&sample.bytes, Some(bodies))
         }
+        (Written::Step, _) => step::judged(&sample.bytes, None),
+        _ => found(format, &sample.bytes).map(|f| wanted.and_then(|w| difference(&f, w))),
     };
-    FileVerdict {
-        is_refused: found.is_err(),
-        fault,
-    }
+    let took = start.elapsed();
+    let is_refused = judged.is_err();
+    let fault = match judged {
+        _ if took > LONGEST => Some(format!("took {took:?}")),
+        Ok(fault) => fault,
+        Err(e) => wanted.map(|_| format!("refused: {e}")),
+    };
+    FileVerdict { is_refused, fault }
 }

@@ -89,7 +89,7 @@ These hold what a STEP file holds: exact surfaces, cut out along edges. A reader
 | `trimmed` | `trimmed.rs`, `trimmed/{surface,rings,work,fill,flat,facets,detail,error}.rs` | same |
 | `trimmed_curve` | `trimmed/{curve,edge_spline,knots}.rs` | same |
 | `trimmed_roll`, `trimmed_sheet` | `trimmed/{roll,unroll,sheet,way}.rs` | same but for three better rules |
-| `trimmed_spline`, `trimmed_swept` | `trimmed/{surface,swept,knots}.rs` | same, without the search for a plainer surface |
+| `trimmed_spline`, `trimmed_swept` | `trimmed/{surface,swept,knots,simplest}.rs` | same |
 | `trimmed_sew` | `trimmed/sew.rs` | same |
 
 Before the three rules below, all 1,500 bodies of five families were the same in both engines. With them the bodies from flat and round
@@ -106,12 +106,6 @@ ball in halves whose rim does not say which half is meant.
 - **The search for a place on a surface goes on where its steps ran out**, and does not take the last one for an answer. In Blood an edge
   can lie 0.00006 mm beside its surface
 - More refusals carry a place
-
-### Not here yet
-
-- `simplest`, which finds the plane, cylinder or cone behind a spline, and `follows`. They need the fits for the faces of files. Until
-  then such a face is `Free`, and its triangles are right
-- The tests for these: `a plain surface that is written as a spline gets its sizes back` and parts of three others
 
 ## Frames and trusses
 

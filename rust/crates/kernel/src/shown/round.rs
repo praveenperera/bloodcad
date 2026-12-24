@@ -11,7 +11,7 @@ use crate::vector::{ORIGIN, V3};
 
 /// A cylinder, a cone, a ball or a ring, so every place has a distance from it
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Round(Surface);
+pub(crate) struct Round(Surface);
 
 /// The numbers of a round surface that a fit may change, seen from a point beside the data
 #[derive(Clone, Copy)]
@@ -47,7 +47,7 @@ enum Sizes {
 const MOST_SIZES: usize = 7;
 
 /// More points than this make a fit slower and no better
-pub(super) const FIT_POINTS: usize = 600;
+pub(crate) const FIT_POINTS: usize = 600;
 
 const FIT_STEPS: usize = 40;
 
@@ -56,7 +56,7 @@ type Row = [f64; MOST_SIZES];
 
 impl Round {
     /// `None` for a surface of another kind
-    pub(super) fn new(s: Surface) -> Option<Self> {
+    pub(crate) fn new(s: Surface) -> Option<Self> {
         let is_round = match s {
             Surface::Cylinder { .. }
             | Surface::Cone { .. }
@@ -70,7 +70,7 @@ impl Round {
         is_round.then_some(Self(s))
     }
 
-    pub(super) fn cylinder(axis: Axis, radius: f64, hollow: bool) -> Self {
+    pub(crate) fn cylinder(axis: Axis, radius: f64, hollow: bool) -> Self {
         Self(Surface::Cylinder {
             axis,
             radius,
@@ -78,7 +78,7 @@ impl Round {
         })
     }
 
-    pub(super) fn cone(axis: Axis, degrees: f64, hollow: bool) -> Self {
+    pub(crate) fn cone(axis: Axis, degrees: f64, hollow: bool) -> Self {
         Self(Surface::Cone {
             axis,
             degrees,
@@ -86,7 +86,7 @@ impl Round {
         })
     }
 
-    pub(super) fn ball(center: V3, radius: f64, hollow: bool) -> Self {
+    pub(crate) fn ball(center: V3, radius: f64, hollow: bool) -> Self {
         Self(Surface::Sphere {
             center,
             radius,
@@ -94,7 +94,7 @@ impl Round {
         })
     }
 
-    pub(super) fn ring(axis: Axis, ring_radius: f64, tube_radius: f64, hollow: bool) -> Self {
+    pub(crate) fn ring(axis: Axis, ring_radius: f64, tube_radius: f64, hollow: bool) -> Self {
         Self(Surface::Torus {
             axis,
             ring_radius,
@@ -103,27 +103,27 @@ impl Round {
         })
     }
 
-    pub(super) fn surface(self) -> Surface {
+    pub(crate) fn surface(self) -> Surface {
         self.0
     }
 
     /// How far a place is off, see [`Surface::round_gap`]
-    pub(super) fn gap(self, p: V3) -> RoundGap {
+    pub(crate) fn gap(self, p: V3) -> RoundGap {
         self.0.round_gap(p).expect("a round surface has a formula")
     }
 
     /// How far a place is off on either side
-    pub(super) fn off(self, p: V3) -> f64 {
+    pub(crate) fn off(self, p: V3) -> f64 {
         self.gap(p).off.abs()
     }
 
     /// The way out of the material, where `way` is that of a [`RoundGap`]
-    pub(super) fn turned_out(self, way: V3) -> V3 {
+    pub(crate) fn turned_out(self, way: V3) -> V3 {
         if self.0.is_hollow() { way * -1.0 } else { way }
     }
 
     /// The same one with its material on the side that a patch with this normal has it on
-    pub(super) fn facing(self, middle: V3, normal: V3) -> Self {
+    pub(crate) fn facing(self, middle: V3, normal: V3) -> Self {
         if self.gap(middle).way.dot(normal) < 0.0 {
             Self(self.0.flipped())
         } else {
@@ -132,12 +132,12 @@ impl Round {
     }
 
     /// Whether it bends in both directions, so that its facets change their depth from row to row
-    pub(super) fn curves_doubly(self) -> bool {
+    pub(crate) fn curves_doubly(self) -> bool {
         matches!(self.0, Surface::Sphere { .. } | Surface::Torus { .. })
     }
 
     /// The axis of a cylinder or a cone
-    pub(super) fn strip_axis(self) -> Option<Axis> {
+    pub(crate) fn strip_axis(self) -> Option<Axis> {
         match self.0 {
             Surface::Cylinder { axis, .. } | Surface::Cone { axis, .. } => Some(axis),
             _ => None,
@@ -145,7 +145,7 @@ impl Round {
     }
 
     /// The axis of anything but a ball
-    pub(super) fn axis(self) -> Option<Axis> {
+    pub(crate) fn axis(self) -> Option<Axis> {
         match self.0 {
             Surface::Torus { axis, .. } => Some(axis),
             _ => self.strip_axis(),
@@ -153,7 +153,7 @@ impl Round {
     }
 
     /// How sharply it curves at a place, as the radius of the tightest circle in it
-    pub(super) fn tightest(self, p: V3) -> f64 {
+    pub(crate) fn tightest(self, p: V3) -> f64 {
         match self.0 {
             Surface::Cylinder { radius, .. } | Surface::Sphere { radius, .. } => radius,
             Surface::Torus { tube_radius, .. } => tube_radius,
@@ -165,7 +165,7 @@ impl Round {
     }
 
     /// Whether two are of one kind and size, with the material on the same side
-    pub(super) fn is_like(self, b: Self, within: f64) -> bool {
+    pub(crate) fn is_like(self, b: Self, within: f64) -> bool {
         let near = |a: f64, b: f64| (a - b).abs() <= within;
         let sizes = match (self.0, b.0) {
             (Surface::Cylinder { radius, .. }, Surface::Cylinder { radius: size, .. })
@@ -193,7 +193,7 @@ impl Round {
     }
 
     /// The root of the mean square of the distances of some points
-    pub(super) fn scatter(self, points: &[V3]) -> f64 {
+    pub(crate) fn scatter(self, points: &[V3]) -> f64 {
         let squares = points.iter().fold(0.0, |sum, &p| {
             let off = self.gap(p).off;
             sum + off * off
@@ -206,13 +206,13 @@ impl Round {
     /// Least squares over the distances of `most` of the points, by the steps of Levenberg and
     /// Marquardt. With `within` it gives up after a few steps that end far from it, which saves most
     /// of the time on a scan
-    pub(super) fn fitted_to(self, all: &[V3], most: usize, within: Option<f64>) -> Option<Self> {
+    pub(crate) fn fitted_to(self, all: &[V3], most: usize, within: Option<f64>) -> Option<Self> {
         self.fitted(all, most, within, None)
     }
 
     /// The same for a cone whose tip is known. It counts like another point, by its distance from the
     /// tip of the fit
-    pub(super) fn fitted_with_tip(self, all: &[V3], most: usize, tip: Option<V3>) -> Option<Self> {
+    pub(crate) fn fitted_with_tip(self, all: &[V3], most: usize, tip: Option<V3>) -> Option<Self> {
         self.fitted(all, most, None, tip)
     }
 
@@ -280,7 +280,7 @@ impl Round {
 
 impl Axis {
     /// The same axis, named by its point nearest to `p`
-    pub(super) fn beside(self, p: V3) -> Self {
+    pub(crate) fn beside(self, p: V3) -> Self {
         let way = self.direction.vector();
         Self {
             through: self.through + way * (p - self.through).dot(way),
@@ -541,7 +541,7 @@ fn solve_damped(square: &[Row; MOST_SIZES], right: Row, n: usize, damp: f64) -> 
 
 /// The circle through three places, as the axis through its middle that it turns around. `None` on a
 /// line
-pub(super) fn circle_around(a: V3, b: V3, c: V3) -> Option<Axis> {
+pub(crate) fn circle_around(a: V3, b: V3, c: V3) -> Option<Axis> {
     let (u, v) = (b - a, c - a);
     let up = u.cross(v);
     let size = up.dot(up);
@@ -555,7 +555,7 @@ pub(super) fn circle_around(a: V3, b: V3, c: V3) -> Option<Axis> {
 }
 
 /// The ball that some points lie on, by a linear fit: its center and radius
-pub(super) fn ball_through(places: &[V3]) -> Option<(V3, f64)> {
+pub(crate) fn ball_through(places: &[V3]) -> Option<(V3, f64)> {
     // points around a center satisfy 2 c.p = p.p + const, which is linear once the means are taken
     // off
     let o = places[0];
