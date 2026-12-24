@@ -47,6 +47,8 @@ fn main() -> bloodcad::Result<()> {
 
 - `faces()`, `edges()` and `corners()` start a description. Each call narrows it: `edges().round().with_radius(mm(3.0)).on_plane(top)`
 - `find_face` and `find_edge` want exactly one. `find_faces` and `find_edges` want at least one, for a step that works on all of them
+- `facing` goes by the mean direction of a round face, so a dome on top faces up. A face that goes all the way around, such as the shoulder
+  of a bottle or a rounded rim, faces nowhere and does not come along
 - `not`, `or` and `any_of` combine descriptions. `beside` and `between` go by the faces next to it
 - `solid.topology()` answers more questions about one solid: `edges_of`, `faces_of`, `names_of`, `drawing_of`, `first_face`
 

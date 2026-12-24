@@ -1,0 +1,197 @@
+//! Which round faces look along a direction, and which go around it and look nowhere
+
+use bloodcad_kernel::{
+    Affine, ChamferSize, Direction, FaceFinder, FinderOrder, Loop, Mesh, ORIGIN, Profile,
+    RingOptions, RoundOptions, Solid, Surface, Tolerance, Topology, V3, cone, cylinder, revolve,
+    sphere, torus, v2, v3,
+};
+
+use super::support::{assert_near, rod, shifted, stood};
+
+const UP: Direction = Direction::Z;
+const STANDARD: Tolerance = Tolerance::STANDARD;
+
+fn facing(way: Direction) -> FaceFinder {
+    FaceFinder::new().facing(way, 0.0)
+}
+
+/// The areas of the faces that look exactly along a direction, the largest first
+fn areas_facing(t: &Topology<'_>, way: Direction) -> Vec<f64> {
+    let found = t.find_faces(&facing(way)).unwrap();
+    let mut all: Vec<f64> = found.as_slice().iter().map(|f| f.area()).collect();
+    all.sort_by(|a, b| b.total_cmp(a));
+    all
+}
+
+/// The part that something joined on top, whose foot is at the height `at`
+fn topped(s: &Solid, top: &Solid, at: f64) -> Solid {
+    s.union(&shifted(top, 0.0, 0.0, at)).unwrap()
+}
+
+/// The outline of a bottle turned around its axis: a foot with a radius of 20, a shoulder and a neck
+/// with a radius of 10, each 10 mm high
+fn bottle() -> Solid {
+    let side = [
+        (0.0, 0.0),
+        (20.0, 0.0),
+        (20.0, 10.0),
+        (10.0, 20.0),
+        (10.0, 30.0),
+        (0.0, 30.0),
+    ];
+    let outline = Loop::polygon(&side.map(|(x, y)| v2(x, y))).unwrap();
+    revolve(&Profile::new(outline).unwrap(), 360.0, STANDARD).unwrap()
+}
+
+/// The same triangles without what the solid knows about them
+fn as_from_a_file(s: &Solid) -> Solid {
+    let all: Vec<[V3; 3]> = s.triangles().map(|t| s.triangle(t)).collect();
+    Mesh::from_places(&all).unwrap().to_solid().unwrap()
+}
+
+#[test]
+fn the_shoulder_of_a_bottle_looks_nowhere() {
+    let bottle = bottle();
+    for s in [&bottle, &as_from_a_file(&bottle)] {
+        let t = s.topology().unwrap();
+        let shoulder = t.find_face(&FaceFinder::new().cone()).unwrap();
+        // it is the largest face around the axis, and its directions add up to one straight up
+        assert_eq!(shoulder.outward(), None);
+        let lid = t.find_face(&facing(UP)).unwrap();
+        assert_near(lid.area(), 314.0, 0.5);
+        assert_near(lid.bounds().low.z, 30.0, 1e-9);
+        let both = t.find_faces(&FaceFinder::new().in_direction(UP, 0.0));
+        assert_eq!(both.unwrap().count(), 2);
+        // not with an angle that the mean direction would be within either
+        let wide = t.find_faces(&FaceFinder::new().facing(UP, 45.0)).unwrap();
+        assert_eq!(wide.count(), 1);
+    }
+    // a wall of 1 mm everywhere but in the mouth
+    let t = bottle.topology().unwrap();
+    let mouth = t.find_faces(&facing(UP)).unwrap().all().unwrap();
+    let open = t.pick_faces(mouth).unwrap();
+    let shell = bottle.shell(&open, 1.0, STANDARD).unwrap();
+    assert_eq!(shell.bodies().unwrap().len(), 1);
+}
+
+#[test]
+fn a_cap_over_its_axis_looks_along_it() {
+    let foot = cylinder(20.0, 10.0, RoundOptions::default()).unwrap();
+    let ball = sphere(20.0, RingOptions::default()).unwrap();
+    let domed = topped(&foot, &ball, 10.0);
+    let tip = topped(
+        &foot,
+        &cone(20.0, 0.0, 10.0, RoundOptions::default()).unwrap(),
+        10.0,
+    );
+    // a hole beside the axis changes the mean, and does not make a ring of the dome
+    let beside = rod(2.0, 100.0, v3(12.0, 0.0, 0.0), UP);
+    for (name, s, is_straight) in [
+        ("dome", domed.clone(), true),
+        ("tip", tip, true),
+        ("dome with a hole", domed.cut(&beside).unwrap(), false),
+    ] {
+        let t = s.topology().unwrap();
+        let high = FinderOrder::Farthest(UP);
+        let cap = t
+            .first_face(&FaceFinder::new().round(), high)
+            .unwrap()
+            .outward();
+        let cap = cap.unwrap_or_else(|| panic!("{name} looks nowhere"));
+        assert!(cap.vector().z > 0.98, "{name}: {cap:?}");
+        assert_eq!(cap.angle_to(UP) < 1e-6, is_straight, "{name}: {cap:?}");
+    }
+    // with a neck in the middle the dome goes around it
+    let neck = cylinder(5.0, 40.0, RoundOptions::default()).unwrap();
+    let t_of = topped(&domed, &neck, 0.0);
+    let t = t_of.topology().unwrap();
+    let dome = t.find_face(&FaceFinder::new().sphere()).unwrap();
+    assert_eq!(dome.outward(), None);
+    assert_eq!(areas_facing(&t, UP).len(), 1);
+}
+
+#[test]
+fn a_broken_rim_does_not_come_along_with_its_top() {
+    let rod = cylinder(10.0, 10.0, RoundOptions::default()).unwrap();
+    let t = rod.topology().unwrap();
+    let rim = t
+        .edges_of(t.find_face(&facing(UP)).unwrap())
+        .unwrap()
+        .all()
+        .unwrap();
+    let rim = t.pick_edges(rim).unwrap();
+    let sharp = rod.chamfer(&rim, ChamferSize::Even(2.0), None).unwrap();
+    let round = rod.fillet(&rim, 2.0, STANDARD).unwrap();
+    // a rim like that of a cup, which turns over from the inside to the outside
+    let tube = rod.cut(&cylinder(6.0, 20.0, RoundOptions::default()).unwrap());
+    let ring = torus(8.0, 2.0, RingOptions::default()).unwrap();
+    let cup = topped(&tube.unwrap(), &ring, 10.0);
+    for (name, s, tops) in [("chamfer", sharp, 1), ("fillet", round, 1), ("cup", cup, 0)] {
+        for (from, s) in [("built", &s), ("file", &as_from_a_file(&s))] {
+            let t = s.topology().unwrap();
+            let round = t.faces().iter().filter(|f| {
+                let is_flat = matches!(f.surface(), Surface::Flat { .. });
+                !is_flat && f.outward().is_some()
+            });
+            assert_eq!(round.count(), 0, "{name}, {from}");
+            let areas = areas_facing(&t, UP);
+            assert_eq!(areas.len(), tops, "{name}, {from}: {areas:?}");
+        }
+    }
+}
+
+#[test]
+fn a_part_of_a_cone_keeps_its_direction() {
+    let whole = cone(20.0, 10.0, 10.0, RoundOptions::default()).unwrap();
+    let quarter = whole.intersect(&stood(30.0, 30.0, 30.0)).unwrap();
+    let t = quarter.topology().unwrap();
+    let side = t.find_face(&FaceFinder::new().cone()).unwrap();
+    let out = side.outward().unwrap().vector();
+    assert_near(out.x, out.y, 1e-9);
+    // over a quarter turn the mean of the cosine is 2 / pi, and the side leans by 45 degrees
+    let flat = 2.0 / std::f64::consts::PI;
+    assert_near(out.x / out.z, flat, 1e-3);
+}
+
+#[test]
+fn a_wall_around_a_line_looks_nowhere_with_holes_and_slanted_ends() {
+    // without its hole the directions of the wall add up to nothing
+    let pipe = rod(10.0, 40.0, ORIGIN, UP);
+    let side = rod(3.0, 20.0, v3(10.0, 0.0, 0.0), Direction::X);
+    let drilled = pipe.cut(&side).unwrap();
+    let half = stood(100.0, 100.0, 100.0);
+    let slant = Affine::shift(v3(-50.0, -50.0, 5.0)).then(Affine::turn_x(30.0));
+    let slanted = pipe.cut(&half.moved(slant).unwrap()).unwrap();
+    for (name, s) in [("hole", drilled), ("slant", slanted)] {
+        let t = s.topology().unwrap();
+        let wall = FaceFinder::new().cylinder().with_radius(10.0);
+        let wall = t.find_face(&wall).unwrap();
+        assert_eq!(wall.outward(), None, "{name}");
+    }
+}
+
+#[test]
+fn a_shoulder_without_a_known_axis_looks_nowhere() {
+    let oval = bottle()
+        .moved(Affine::scale(1.0, 1.4, 1.0, ORIGIN))
+        .unwrap();
+    let t = oval.topology().unwrap();
+    let shoulder = t
+        .faces()
+        .iter()
+        .filter(|f| matches!(f.surface(), Surface::Free));
+    // the foot, the shoulder and the neck
+    assert_eq!(shoulder.clone().count(), 3);
+    for f in shoulder {
+        assert_eq!(f.outward(), None, "{f}");
+    }
+    assert_eq!(areas_facing(&t, UP).len(), 1);
+    // an oval dome is a cap still
+    let ball = sphere(20.0, RingOptions::default()).unwrap();
+    let ball = ball.moved(Affine::scale(1.0, 1.4, 0.5, ORIGIN)).unwrap();
+    let dome = ball.intersect(&shifted(&stood(80.0, 80.0, 80.0), -40.0, -40.0, 0.0));
+    let dome = dome.unwrap();
+    let t = dome.topology().unwrap();
+    let cap = t.find_face(&facing(UP)).unwrap();
+    assert!(matches!(cap.surface(), Surface::Free), "{cap}");
+}

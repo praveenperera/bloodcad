@@ -6,5 +6,6 @@ mod topology {
     mod names;
     mod names_kept;
     mod near;
+    mod rings;
     mod support;
 }

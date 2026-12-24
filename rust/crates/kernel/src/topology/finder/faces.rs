@@ -144,8 +144,8 @@ impl FaceFinder {
 
     /// Faces that look along a direction, up to `degrees` off
     ///
-    /// A round face counts by its mean direction. One that closes around itself has none and never
-    /// fits
+    /// A round face counts by its mean direction. One that goes all the way around a line and
+    /// leaves it free, such as the shoulder of a bottle or a rounded rim, has none and never fits
     #[must_use]
     pub fn facing(self, way: Direction, degrees: f64) -> Self {
         self.with(FaceRule::Facing {

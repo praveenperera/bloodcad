@@ -395,6 +395,8 @@ pub(super) struct TracedEdge {
 pub(super) struct Traced {
     pub(super) edges: Table<EdgeId, TracedEdge>,
     pub(super) tips: Table<VertexId, PointId>,
+    /// Which mesh sides have another face on their other side
+    pub(super) on: Table<Side, bool>,
 }
 
 /// Mesh sides that lie on the border between two faces
@@ -475,7 +477,7 @@ impl<'a> Borders<'a> {
     }
 
     /// Collects the edges and corners between the faces
-    pub(super) fn trace(&self) -> Traced {
+    pub(super) fn trace(self) -> Traced {
         let s = self.solid;
         let mut edges = Table::new();
         let mut tips: Table<VertexId, PointId> = Table::new();
@@ -514,7 +516,11 @@ impl<'a> Borders<'a> {
                 edges.push(TracedEdge { sides, ends });
             }
         }
-        Traced { edges, tips }
+        Traced {
+            edges,
+            tips,
+            on: self.on,
+        }
     }
 }
 

@@ -35,6 +35,10 @@ answer. [docs/faces.md](docs/faces.md) shows them.
 - **An edge that goes on level is neither convex nor concave.** `convex` and `concave` of Blood both take an edge of 180 degrees, as its
   range of angles has 0.0001 degrees of room at both ends
 - **An edge without a length has no direction.** It fails with `NoLength`, where Blood gives the direction (0, 0, 0)
+- **A ring looks nowhere.** The shoulder of a bottle, a chamfered rim and every other face that goes all the way around a line and
+  leaves it free have no direction. In Blood their mean direction counts, which points along the line although no part of the face does.
+  So `facing` took the shoulder along with the lid, and a shell stayed open there. A cap over the line, such as a dome, keeps its direction.
+  `stress digest parts` compares the mean itself, which is the same in both
 
 ### Left out
 

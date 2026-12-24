@@ -2,8 +2,8 @@
 
 use bloodcad_kernel::{
     Direction, EdgeFinder, EdgeKind, EdgeRule, FaceFinder, FaceName, FaceNameErrorKind, FaceRule,
-    FinderOrder, Id, InspectErrorKind, LoopFinder, LoopRule, Plane, Solid, Surface, Topology, V3,
-    VertexFinder, v3,
+    FinderOrder, Id, InspectErrorKind, LoopFinder, LoopRule, ORIGIN, Plane, Solid, Surface,
+    Topology, V3, VertexFinder, v3,
 };
 
 use super::Hash;
@@ -131,8 +131,13 @@ fn digest_faces(t: &Topology<'_>) -> String {
         for k in f.triangles() {
             h.add(k.row() as u64);
         }
-        if let Some(d) = f.outward() {
-            h.place(d.vector());
+        // the reference gives the mean of a ring as its direction, and the engine gives none
+        let mean = f
+            .triangles()
+            .iter()
+            .fold(ORIGIN, |sum, &k| sum + t.solid().normal(k) * 0.5);
+        if mean.len() > 1e-6 * f.area() {
+            h.place(Direction::new(mean).unwrap().vector());
         }
         h.surface(f.surface());
     }

@@ -143,8 +143,11 @@ impl Face {
         Bounds3(self.0.bounds())
     }
 
-    /// The mean direction away from the material. A face that closes around itself, such as the
-    /// side of a whole cylinder, has none
+    /// The mean direction away from the material
+    ///
+    /// A face that goes all the way around a line and leaves it free has none, such as the side of a
+    /// whole cylinder, the shoulder of a bottle or a rounded rim. A cap over the line has one, such
+    /// as a dome
     pub fn outward(&self) -> Option<Direction> {
         self.0.outward().map(Direction)
     }
