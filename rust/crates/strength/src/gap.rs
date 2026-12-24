@@ -69,6 +69,13 @@ pub enum Unfit {
         /// What was tested
         tested: Known<String>,
     },
+    /// It is of another grade of the line, or the source does not say of which
+    OtherGrade {
+        /// What prints
+        asked: Known<String>,
+        /// What was tested
+        tested: Known<String>,
+    },
     /// The bars were not printed, or the source does not say that they were
     NotPrinted,
     /// The bars had hollows, or the source does not say that they had none
@@ -96,6 +103,9 @@ impl fmt::Display for Unfit {
             Self::OtherProduct(name) => write!(f, "it is of another product, {name}"),
             Self::OtherVariant { asked, tested } => {
                 write!(f, "it is of variant {tested}, and this one is {asked}")
+            }
+            Self::OtherGrade { asked, tested } => {
+                write!(f, "it is of grade {tested}, and this one is {asked}")
             }
             Self::NotPrinted => f.write_str("nothing says that the bars were printed"),
             Self::NotSolid(filled) => {
@@ -134,8 +144,17 @@ pub struct UnfitData {
 /// What the model does not cover
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Beyond {
-    /// There is no solver yet
-    NoSolver,
+    /// Something in the part, or all of it, can move away freely
+    Loose,
+    /// A load or a hold touches no surface
+    NothingThere,
+    /// A place that somebody named lies off the surface
+    OffSurface {
+        /// The place
+        at: V3,
+        /// How far off it is
+        off: Length,
+    },
     /// A wall that is thinner than two printed lines
     ThinWall {
         /// How thick it is
@@ -145,12 +164,12 @@ pub enum Beyond {
         /// Where
         at: V3,
     },
-    /// The part moves so far that it gets another shape
+    /// The part bends so far that it gets another shape
     LargeBend {
-        /// How far it may move
-        moves: Length,
+        /// How far some piece of it may turn, in degrees
+        turns: f64,
         /// Up to where the model holds
-        most: Length,
+        most: f64,
     },
     /// The part may jump aside under a push
     Buckling {
@@ -162,15 +181,21 @@ pub enum Beyond {
 impl fmt::Display for Beyond {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NoSolver => f.write_str("nothing can compute this yet"),
+            Self::Loose => f.write_str("something in the part can move away freely"),
+            Self::NothingThere => f.write_str("a load or a hold touches nothing"),
+            Self::OffSurface { at, off } => write!(
+                f,
+                "{:.2}, {:.2}, {:.2} lies {off:.2} off the surface",
+                at.x, at.y, at.z
+            ),
             Self::ThinWall { wall, least, at } => write!(
                 f,
                 "a wall of {wall:.2} at {:.1}, {:.1}, {:.1} is thinner than the {least:.2} that the model needs",
                 at.x, at.y, at.z
             ),
-            Self::LargeBend { moves, most } => write!(
+            Self::LargeBend { turns, most } => write!(
                 f,
-                "the part moves by up to {moves:.2}, and beyond {most:.2} it gets another shape"
+                "a piece of the part turns by up to {turns:.0} degrees with the safety, and beyond {most:.0} it carries in another way"
             ),
             Self::Buckling { times } => write!(
                 f,

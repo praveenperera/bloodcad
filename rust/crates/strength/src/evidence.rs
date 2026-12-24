@@ -253,10 +253,12 @@ impl Property {
 /// Which filament a measurement is of
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum WhoseData {
-    /// The product line of the profile, in this color or variant
+    /// The product line of the profile, in this grade and in this color or variant
     ThisLine {
         /// As the source names it
         variant: Known<String>,
+        /// As the source names it
+        grade: Known<String>,
     },
     /// Another product. It is there to be read, and never a limit
     Another(String),

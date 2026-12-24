@@ -52,6 +52,7 @@ fn measured(property: Property) -> Measurement {
         },
         of: WhoseData::ThisLine {
             variant: Known::Is("black".into()),
+            grade: Known::NotSaid,
         },
         specimen: Known::Is(Specimen::Printed(settings)),
         method: Known::NotSaid,
@@ -77,6 +78,11 @@ fn profile(measurements: Vec<Measurement>) -> Profile {
     Profile::new("test", kind, measurements).unwrap()
 }
 
+/// Without the last digits, as a careful end is rounded down
+fn rounded(x: f64) -> f64 {
+    (1e9 * x).round() / 1e9
+}
+
 /// Why the only measurement of a profile is no limit
 fn reasons(gap: Gap) -> Vec<Unfit> {
     let Gap::Evidence { unfit, .. } = gap else {
@@ -92,7 +98,7 @@ fn the_careful_end_is_the_weakest_bar_or_two_thirds_of_the_average() {
         let p = profile(vec![measured(Property::Strength(CROSSED, values))]);
         let limit = p.strength_in_layers(Lines::Crossed, room(Lasts::Moment));
         let range = limit.unwrap().range();
-        (range.careful(), range.average())
+        (rounded(range.careful()), range.average())
     };
     assert_eq!(of(average(45.0)), (30.0, 45.0));
     assert_eq!(of(Values::Each(vec![mpa(44.0), mpa(46.0)])), (30.0, 45.0));
@@ -152,7 +158,10 @@ fn a_measurement_that_does_not_fit_is_no_limit() {
 #[test]
 fn another_variant_or_an_unnamed_one_is_a_gap() {
     let tested = |variant| Measurement {
-        of: WhoseData::ThisLine { variant },
+        of: WhoseData::ThisLine {
+            variant,
+            grade: Known::NotSaid,
+        },
         ..measured(Property::Strength(CROSSED, average(45.0)))
     };
     let limit = |asked: Known<String>, variant: Known<String>| {
@@ -193,7 +202,7 @@ fn a_load_that_stays_needs_a_test_as_long_as_that() {
         all.extend(tests);
         profile(all).strength_in_layers(Lines::Crossed, room(hours(long)))
     };
-    let careful = |tests, long| limit(tests, long).unwrap().range().careful();
+    let careful = |tests, long| rounded(limit(tests, long).unwrap().range().careful());
     let held = |stress, long| test(stress, long, Outcome::Held);
     let broke = |stress, long| test(stress, long, Outcome::Broke);
     assert_eq!(careful(vec![held(15.0, 100.0)], 100.0), 10.0);
@@ -204,6 +213,10 @@ fn a_load_that_stays_needs_a_test_as_long_as_that() {
     assert_eq!(careful(mixed[..2].to_vec(), 100.0), 10.0);
     assert_eq!(careful(mixed[..2].to_vec(), 101.0), 8.0);
     assert_eq!(careful(mixed, 101.0), 6.0);
+    // bars that broke just when the time was over did not last that long
+    let just = vec![held(15.0, 100.0), broke(9.0, 100.0)];
+    assert_eq!(careful(just.clone(), 100.0), 6.0);
+    assert_eq!(careful(just, 99.0), 10.0);
 
     let gap = limit(vec![held(15.0, 100.0)], 100.5).unwrap_err();
     assert_eq!(reasons(gap.clone()), [Unfit::TooShort]);
@@ -223,7 +236,7 @@ fn lines_that_run_one_way_have_the_limit_of_layers() {
     ]);
     let careful = |lines| {
         let limit = p.strength_in_layers(lines, room(Lasts::Moment));
-        limit.unwrap().range().careful()
+        rounded(limit.unwrap().range().careful())
     };
     assert_eq!(careful(Lines::Crossed), 30.0);
     assert_eq!(careful(Lines::OneWay), 10.0);
@@ -292,4 +305,26 @@ fn an_answer_names_the_missing_layers() {
             is_usual: true
         }
     );
+}
+
+#[test]
+fn another_grade_is_another_plastic() {
+    let of = |grade: &str| {
+        let mut m = measured(Property::Strength(CROSSED, average(45.0)));
+        m.of = WhoseData::ThisLine {
+            variant: Known::Is("black".into()),
+            grade: Known::Is(grade.into()),
+        };
+        let kind = ProfileKind::Users(Product {
+            grade: Known::Is("Pro".into()),
+            ..product(Known::Is("black".into()))
+        });
+        let p = Profile::new("test", kind, vec![m]).unwrap();
+        p.strength_in_layers(Lines::Crossed, room(Lasts::Moment))
+    };
+    assert!(of("pro ").is_ok());
+    assert!(matches!(
+        &reasons(of("Basic").unwrap_err())[..],
+        [Unfit::OtherGrade { .. }]
+    ));
 }

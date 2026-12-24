@@ -1,38 +1,584 @@
 //! From a question to its answer
 
-use crate::answer::{Answer, Numbers};
-use crate::decide::{Coverage, Finding, Findings};
-use crate::gap::{Beyond, Gap};
-use crate::question::Question;
+use bloodcad_kernel::V3;
+use bloodcad_units::Length;
+
+use crate::answer::{Answer, Numbers, Weakest};
+use crate::bend::{
+    Asks, Bent, Bonds, Effort, Elastic, HOLLOW, Mistakes, Near, Patch, Setup, Shell, Skin, Trouble,
+    Turn, bend, thinnest,
+};
+use crate::decide::{Coverage, Finding, Findings, LimitRange, Range, Safety, Standing};
+use crate::gap::{Beyond, Gap, Need};
+use crate::limit::{Limit, Stiffness};
+use crate::question::{Ask, Lasts, Place, Question, Stacked};
+
+/// How much thinner a bar gets when it is pulled longer, as a share. Printed plastics have 0.3 to
+/// 0.4, and what stress a load makes hardly depends on it
+const THINNER: f64 = 0.35;
+
+/// A place that somebody named may lie so far off the surface, in mm
+const OFF: f64 = 0.05;
+
+/// Up to this angle, in radians, a turned piece still carries like one that is not turned. Its
+/// cosine is 0.97
+const TURNS: f64 = 0.25;
+
+/// Under this share of the load at which it would jump aside, a part stays
+const STAYS: f64 = 1.0 / 3.0;
+
+/// Printed lines that lie side by side in the thinnest wall that counts
+const LINES: f64 = 2.0;
+
+/// The usual work for an answer: some seconds
+const EFFORT: Effort = Effort { nodes: 20_000 };
+
+/// How hard the loads are, for how they are in the solver
+#[derive(Clone, Copy, Debug)]
+struct Scale {
+    /// The force, as a number of times that in the solver
+    force: Range,
+    /// The force over the stiffness, in 1/MPa
+    soft: Range,
+}
+
+impl Scale {
+    fn of(q: &Question, stiffness: &Stiffness, bent: &Bent) -> Option<Self> {
+        let (least, most) = (stiffness.least(), stiffness.most());
+        match q.ask() {
+            Ask::Carries(_) => Some(Self {
+                force: Range::new(1.0, 1.0)?,
+                soft: Range::new(1.0 / most, 1.0 / least)?,
+            }),
+            Ask::Opens { by, .. } => {
+                // the part is as stiff as it is, so the way that it is bent asks for a force
+                let by = by.get().in_mm();
+                let soft = Range::new(by / bent.work.high(), by / bent.work.low())?;
+                Some(Self {
+                    force: Range::new(soft.low() * least, soft.high() * most)?,
+                    soft,
+                })
+            }
+        }
+    }
+}
+
+fn times(a: Range, b: Range) -> Option<Range> {
+    Range::new(a.low() * b.low(), a.high() * b.high())
+}
+
+/// What the numbers say about the question
+struct Judged {
+    coverage: Coverage,
+    lines: Finding,
+    bonds: Finding,
+    moves: Option<Finding>,
+    weakest: Option<Weakest>,
+    far: Option<Range>,
+    takes: Option<f64>,
+    beyond: Vec<Beyond>,
+}
+
+/// Everything that the profile knows for a question
+struct Known<'a> {
+    lines: Option<&'a Limit>,
+    bonds: Option<&'a Limit>,
+    stiffness: Option<&'a Stiffness>,
+}
+
+impl Known<'_> {
+    fn judge(&self, q: &Question, bent: Option<&Bent>) -> Judged {
+        let limit = |l: Option<&Limit>| l.map(Limit::range);
+        let limits = [limit(self.lines), limit(self.bonds)];
+        let unknown = |l: Option<LimitRange>| match l {
+            Some(_) => Finding::NoRange,
+            None => Finding::NoLimit,
+        };
+        let mut out = Judged {
+            coverage: Coverage::Unclear,
+            lines: unknown(limits[0]),
+            bonds: unknown(limits[1]),
+            moves: q.most_move().map(|_| Finding::NoRange),
+            weakest: None,
+            far: None,
+            takes: None,
+            beyond: Vec::new(),
+        };
+        // without a stiffness nobody knows whether the part keeps its shape
+        let Some(stiffness) = self.stiffness else {
+            out.moves = Some(Finding::NoLimit);
+            return out;
+        };
+        let is_long = matches!(q.service().lasts, Lasts::For(_));
+        if is_long && q.most_move().is_some() {
+            out.moves = Some(Finding::NoLimit);
+        }
+        let Some(bent) = bent else { return out };
+        let Some(scale) = Scale::of(q, stiffness, bent) else {
+            return out;
+        };
+        let safety = q.safety().times();
+        // a part that is opened goes no further than it is opened
+        let more = match q.ask() {
+            Ask::Carries(_) => safety,
+            Ask::Opens { .. } => 1.0,
+        };
+        out.far = times(bent.moves, scale.soft);
+        let turned = bent.turns * scale.soft.high() * more;
+        let aside = bent.stays_at * scale.soft.high() * more;
+        out.coverage = Coverage::Within;
+        if turned > TURNS {
+            out.coverage = Coverage::Outside;
+            out.beyond.push(Beyond::LargeBend {
+                turns: turned.to_degrees(),
+                most: TURNS.to_degrees(),
+            });
+        }
+        if aside > STAYS {
+            out.coverage = Coverage::Outside;
+            let times = more / aside;
+            out.beyond.push(Beyond::Buckling { times });
+        }
+        // a push that brings the part nearer to jumping aside also bends it more
+        let more_bent = 1.0 / (1.0 - aside.min(STAYS));
+        let mut used: f64 = (turned / TURNS).max(aside / STAYS) / more;
+        for (k, limit) in limits.into_iter().enumerate() {
+            let Some(limit) = limit else {
+                used = f64::INFINITY;
+                continue;
+            };
+            let peak = &bent.peaks[k];
+            let Some(stress) = times(peak.range, scale.force)
+                .and_then(|r| Range::new(r.low(), r.high() * more_bent))
+            else {
+                continue;
+            };
+            let finding = Finding::Stands(Standing::of(stress, q.safety(), limit));
+            *[&mut out.lines, &mut out.bonds][k] = finding;
+            let share = safety / limit.careful();
+            // more load also brings the part nearer to jumping aside
+            let plain = stress.high() / more_bent;
+            used = used.max(plain / limit.careful() + aside / more);
+            let uses = Range::new(stress.low() * share, stress.high() * share);
+            if let Some(uses) = uses
+                && out.weakest.is_none_or(|w| w.uses.high() < uses.high())
+            {
+                out.weakest = Some(Weakest {
+                    at: peak.at,
+                    what: peak.what,
+                    stress,
+                    uses,
+                });
+            }
+        }
+        if let (Some(most), Some(far), false) = (q.most_move(), out.far, is_long) {
+            let most = most.get().in_mm();
+            used = used.max(far.high() / most / safety);
+            out.moves = LimitRange::new(most, most)
+                .zip(Safety::new(1.0))
+                .map(|(limit, once)| Finding::Stands(Standing::of(far, once, limit)));
+        }
+        if let Ask::Carries(loads) = q.ask()
+            && let [load] = &loads[..]
+        {
+            let takes = load.force.get().in_newtons() / (used * safety);
+            out.takes = (takes.is_finite() && takes > 0.0).then_some(takes);
+        }
+        out
+    }
+}
+
+/// Why nothing can be computed
+enum Stop {
+    /// The model does not cover it
+    Beyond(Beyond),
+    /// No range came out
+    NoRange,
+}
 
 impl Question {
     /// Answers the question
     ///
-    /// There is no solver yet, so the answer is always `NotSupported`, with what is missing in the
-    /// profile beside that
+    /// This bends the part in the computer in finer and finer cells, until the answer is clear or
+    /// some seconds are over. The latter is `NotClear`
     pub fn answer(&self) -> Answer {
-        let print = self.print();
+        self.answer_with(EFFORT, Mistakes::default())
+    }
+
+    pub(crate) fn answer_with(&self, effort: Effort, mistakes: Mistakes) -> Answer {
         let service = self.service();
-        let lines = self.profile().strength_in_layers(print.lines, service);
+        let lines = self
+            .profile()
+            .strength_in_layers(self.print().lines, service);
         let bonds = self.profile().strength_across_layers(service);
+        let stiffness = self.profile().stiffness(service);
+        let known = Known {
+            lines: lines.as_ref().ok(),
+            bonds: bonds.as_ref().ok(),
+            stiffness: stiffness.as_ref().ok(),
+        };
         let mut numbers = Numbers::default();
-        numbers.gaps.push(Gap::Model(Beyond::NoSolver));
-        let mut finding = |limit| match limit {
-            Ok(limit) => {
-                numbers.limits.push(limit);
-                Finding::NoRange
-            }
-            Err(gap) => {
-                numbers.gaps.push(gap);
-                Finding::NoLimit
+        let bent = match self.bent(&known, effort, mistakes) {
+            Ok(bent) => bent,
+            Err(Stop::NoRange) => None,
+            Err(Stop::Beyond(beyond)) => {
+                numbers.gaps.push(Gap::Model(beyond));
+                None
             }
         };
+        let judged = known.judge(self, bent.as_ref());
+        let is_outside = !numbers.gaps.is_empty();
+        numbers
+            .gaps
+            .extend(judged.beyond.into_iter().map(Gap::Model));
+        numbers
+            .limits
+            .extend([&lines, &bonds].into_iter().flatten().cloned());
+        let missing = [lines.err(), bonds.err(), stiffness.err()];
+        for gap in missing.into_iter().flatten() {
+            // with all lines one way, both limits are the same one
+            if !numbers.gaps.contains(&gap) {
+                numbers.gaps.push(gap);
+            }
+        }
+        if self.most_move().is_some() && matches!(service.lasts, Lasts::For(_)) {
+            numbers.gaps.push(Gap::Evidence {
+                need: Need::StiffnessAfter(service.lasts),
+                unfit: Vec::new(),
+            });
+        }
+        numbers.weakest = judged.weakest;
+        numbers.moves = judged.far;
+        numbers.takes = judged.takes;
         let findings = Findings {
-            coverage: Coverage::Outside,
-            lines: finding(lines),
-            bonds: finding(bonds),
-            moves: self.most_move().map(|_| Finding::NoRange),
+            coverage: if is_outside {
+                Coverage::Outside
+            } else {
+                judged.coverage
+            },
+            lines: judged.lines,
+            bonds: judged.bonds,
+            moves: judged.moves,
         };
         Answer::new(self, findings, numbers)
+    }
+
+    /// How the part bends, over all ways that its filling may count. Nothing if that is not clear
+    fn bent(
+        &self,
+        known: &Known,
+        effort: Effort,
+        mistakes: Mistakes,
+    ) -> Result<Option<Bent>, Stop> {
+        let filled = self.print().filled;
+        // walls that carry everything, and walls that the filling helps as much as it can
+        let fillings: &[f64] = if filled < 1.0 {
+            &[HOLLOW, filled]
+        } else {
+            &[1.0]
+        };
+        let is_clear = |b: &Bent| {
+            let judged = known.judge(self, Some(b));
+            let is = |f: Finding| f != Finding::Stands(Standing::Crosses) && f != Finding::NoRange;
+            is(judged.lines) && is(judged.bonds) && judged.moves.is_none_or(is)
+        };
+        let holds = |b: &Bent| {
+            let judged = known.judge(self, Some(b));
+            let below = Finding::Stands(Standing::Below);
+            judged.lines == below
+                && judged.bonds == below
+                && judged.moves.is_none_or(|m| m == below)
+        };
+        let mut all: Option<Bent> = None;
+        // nobody hears that a part holds before cells that lie in another way say the same
+        let mut confirmed = 0;
+        for number in 0..Turn::COUNT {
+            let each = fillings.iter().map(|&filling| {
+                let setup = self.setup(Turn::number(number), filling, mistakes)?;
+                let near = Near::new(&setup.skin);
+                if number == 0 {
+                    self.check_walls(&near)?;
+                }
+                match bend(&setup, &near, &self.measures(&setup.skin), effort, is_clear) {
+                    Ok(Some(bent)) => Ok(Some(bent)),
+                    Ok(None) | Err(Trouble::Unsettled) => Err(Stop::NoRange),
+                    Err(Trouble::TooClose) => Ok(None),
+                    Err(Trouble::Loose) => Err(Stop::Beyond(Beyond::Loose)),
+                    Err(Trouble::NothingThere) => Err(Stop::Beyond(Beyond::NothingThere)),
+                }
+            });
+            let each: Vec<Option<Bent>> = each.collect::<Result<_, Stop>>()?;
+            let Some(each) = each.into_iter().collect::<Option<Vec<Bent>>>() else {
+                continue;
+            };
+            all = each.into_iter().chain(all).reduce(|a, b| a.hull(&b));
+            confirmed += 1;
+            if confirmed == 2 || !all.as_ref().is_some_and(holds) {
+                return Ok(all);
+            }
+        }
+        Err(Stop::NoRange)
+    }
+
+    fn check_walls(&self, near: &Near) -> Result<(), Stop> {
+        let least = LINES * self.print().line_width.get().in_mm();
+        // a wall of just two lines counts
+        match thinnest(near, least * (1.0 - 1e-3)) {
+            Some((wall, at)) => Err(Stop::Beyond(Beyond::ThinWall {
+                wall: Length::mm(wall),
+                least: Length::mm(least),
+                at: near.skin.turn.back(at),
+            })),
+            None => Ok(()),
+        }
+    }
+
+    fn ups(&self) -> Vec<V3> {
+        match self.print().stacked {
+            Stacked::Along(way) => vec![way.vector()],
+            Stacked::Unknown => vec![
+                bloodcad_kernel::v3(1.0, 0.0, 0.0),
+                bloodcad_kernel::v3(0.0, 1.0, 0.0),
+                bloodcad_kernel::v3(0.0, 0.0, 1.0),
+            ],
+        }
+    }
+
+    fn measures(&self, skin: &Skin) -> [Asks; 2] {
+        let has_walls = self.print().walls > 0;
+        let bonds = |up| Bonds {
+            up: skin.turn.there(up),
+            has_walls,
+        };
+        let bonds = self.ups().into_iter().map(bonds).collect();
+        [Asks::Lines, Asks::Bonds(bonds)]
+    }
+
+    fn setup(&self, turn: Turn, filling: f64, mistakes: Mistakes) -> Result<Setup, Stop> {
+        let skin = Skin::new(self.part(), turn);
+        let patch = |place: &Place| {
+            let (patch, off) = Patch::new(self.part(), &skin, *place);
+            if off > OFF {
+                return Err(Stop::Beyond(Beyond::OffSurface {
+                    at: place.at(),
+                    off: Length::mm(off),
+                }));
+            }
+            Ok(patch)
+        };
+        let patches = |places: &[Place]| places.iter().map(patch).collect::<Result<Vec<_>, _>>();
+        let mut loads = Vec::new();
+        match self.ask() {
+            Ask::Carries(all) => {
+                for load in all {
+                    let force = load.toward.vector() * load.force.get().in_newtons();
+                    loads.push((turn.there(force), patches(&load.on)?));
+                }
+            }
+            Ask::Opens {
+                toward,
+                at,
+                against,
+                ..
+            } => {
+                // a force of 1 N, which is scaled to the way that it bends the part
+                let way = turn.there(toward.vector());
+                loads.push((way, vec![patch(at)?]));
+                if let Some(against) = against {
+                    loads.push((-way, vec![patch(against)?]));
+                }
+            }
+        }
+        let print = self.print();
+        let shell = (print.filled < 1.0).then(|| Shell {
+            up: match print.stacked {
+                Stacked::Along(way) => Some(turn.there(way.vector())),
+                Stacked::Unknown => None,
+            },
+            walls: f64::from(print.walls) * print.line_width.get().in_mm(),
+            lids: print.lids.get().in_mm(),
+        });
+        Ok(Setup {
+            held: patches(&self.supports().held)?,
+            against: patches(&self.supports().against)?,
+            loads,
+            elastic: Elastic::new(THINNER),
+            shell,
+            filling,
+            mistakes,
+            skin,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    //! The two failures of an earlier solver. Each test makes its mistake again on purpose, and
+    //! sees that the answer is wrong with it and right without it
+
+    use std::sync::Arc;
+
+    use bloodcad_kernel::{BoxPosition, Direction, Solid, block, v3};
+    use bloodcad_units::{Force, Positive, Pressure};
+
+    use super::*;
+    use crate::bend::held_moves;
+    use crate::decide::Verdict;
+    use crate::evidence::{
+        Date, Known as Said, LineWay, Measurement, PrintSettings, Property, Pulled, Source,
+        Specimen, Temperature, Values, WhoseData,
+    };
+    use crate::profile::{Profile, ProfileKind};
+    use crate::question::{Lines, Load, Print, Service, Supports};
+
+    /// The careful end of both limits, in MPa
+    const LIMIT: f64 = 30.0;
+
+    fn plastic() -> Arc<Profile> {
+        let settings = PrintSettings {
+            filled_percent: Said::Is(100),
+            ..PrintSettings::NOT_SAID
+        };
+        let line = Said::Is(LineWay::Crossed);
+        let of = |mpa: f64| Values::Average {
+            of: Positive::new(Pressure::mpa(mpa)).unwrap(),
+            deviation: Said::NotSaid,
+            weakest: Said::NotSaid,
+        };
+        let strong = of(1.5 * LIMIT + 1e-6);
+        let all = [
+            Property::Strength(Pulled::InLayers(line.clone()), strong.clone()),
+            Property::Strength(Pulled::AcrossLayers, strong),
+            Property::Stiffness(Pulled::InLayers(line), of(3000.0)),
+        ];
+        let all = all.map(|property| Measurement {
+            property,
+            source: Source {
+                document: "bars of the test".into(),
+                place: "this file".into(),
+                revision: Said::NotSaid,
+                read_on: Date::new(2026, 12, 24).unwrap(),
+            },
+            of: WhoseData::ThisLine {
+                variant: Said::NotSaid,
+                grade: Said::NotSaid,
+            },
+            specimen: Said::Is(Specimen::Printed(settings.clone())),
+            method: Said::NotSaid,
+            conditioning: Said::NotSaid,
+            temperature: Said::Is(Temperature::ROOM),
+            bars: Said::Is(5),
+        });
+        let kind = ProfileKind::Generic("generic plastic of the test".into());
+        Arc::new(Profile::new("test", kind, all.to_vec()).unwrap())
+    }
+
+    fn boxed(low: V3, high: V3) -> Solid {
+        block(high - low, BoxPosition::Center((low + high) * 0.5)).unwrap()
+    }
+
+    fn asked(part: Solid, held: Vec<Place>, on: Place, newtons: f64, mistakes: Mistakes) -> Answer {
+        let load = Load {
+            force: Positive::new(Force::newtons(newtons)).unwrap(),
+            toward: Direction::Z,
+            on: vec![on],
+        };
+        let print = Print {
+            stacked: Stacked::Along(Direction::Z),
+            lines: Lines::Crossed,
+            walls: 2,
+            line_width: Positive::new(Length::mm(0.4)).unwrap(),
+            lids: Positive::new(Length::mm(0.8)).unwrap(),
+            filled: 1.0,
+        };
+        let supports = Supports {
+            held,
+            against: Vec::new(),
+        };
+        let service = Service {
+            lasts: Lasts::Moment,
+            warmest: Temperature::ROOM,
+        };
+        let ask = Ask::Carries(vec![load]);
+        let once = Safety::new(1.0).unwrap();
+        Question::new(&Arc::new(part), ask, supports, service, print, &plastic())
+            .unwrap()
+            .with_safety(once)
+            .answer_with(Effort { nodes: 8000 }, mistakes)
+    }
+
+    /// 0.1 mm wide and 1.4 of 3 mm deep. What is left takes 6 F l / (w t^2)
+    #[test]
+    fn a_deep_narrow_groove_is_not_glued() {
+        let (long, wide, left) = (12.0, 8.0, 1.6);
+        let part = boxed(v3(0.0, 0.0, 0.0), v3(20.0, wide, 3.0));
+        let part = part
+            .cut(&boxed(v3(8.0, -1.0, left), v3(8.1, wide + 1.0, 4.0)))
+            .unwrap();
+        let formula = LIMIT * wide * left * left / (6.0 * long);
+        let of = |share: f64, mistakes| {
+            let held = vec![Place::Face {
+                at: v3(0.0, 4.0, 0.5),
+            }];
+            let on = Place::Face {
+                at: v3(20.0, 4.0, 1.5),
+            };
+            asked(part.clone(), held, on, share * formula, mistakes)
+        };
+        let glued = Mistakes {
+            is_glued: true,
+            ..Mistakes::default()
+        };
+        assert_eq!(of(1.1, glued).verdict(), Verdict::Holds);
+        assert_ne!(of(1.1, Mistakes::default()).verdict(), Verdict::Holds);
+        assert_eq!(of(0.5, Mistakes::default()).verdict(), Verdict::Holds);
+    }
+
+    /// A strip between two held faces, with an even load on top, takes F l / (2 w t^2) at both of
+    /// them
+    #[test]
+    fn a_held_face_takes_what_the_formula_says() {
+        let (long, wide, t) = (30.0, 12.0, 3.0);
+        let part = boxed(v3(0.0, 0.0, 0.0), v3(long, wide, t));
+        let formula = LIMIT * 2.0 * wide * t * t / long;
+        let of = |share: f64| {
+            let face = |at| Place::Face { at };
+            let held = vec![face(v3(0.0, 6.0, 1.5)), face(v3(long, 6.0, 1.5))];
+            let on = face(v3(long / 2.0, 6.0, 0.0));
+            asked(part.clone(), held, on, share * formula, Mistakes::default())
+        };
+        assert_eq!(of(0.6).verdict(), Verdict::Holds);
+        let more = of(1.05);
+        assert_eq!(more.verdict(), Verdict::NotClear);
+        let at = more.weakest().unwrap().at;
+        assert!(at.x.min(long - at.x) < 0.5, "{at:?}");
+    }
+
+    /// The most that any spot of a held face moves, as a share of the most that the part moves
+    #[test]
+    fn a_held_face_is_held_at_every_spot() {
+        let part = boxed(v3(0.0, 0.0, 0.0), v3(20.0, 8.0, 4.0));
+        let of = |holds_on_average| {
+            let skin = Skin::new(&part, Turn::number(0));
+            let patch = |at| Patch::new(&part, &skin, Place::Face { at }).0;
+            let held = patch(v3(0.0, 4.0, 2.0));
+            let load = patch(v3(20.0, 4.0, 2.0));
+            let setup = Setup {
+                held: vec![held.clone()],
+                against: Vec::new(),
+                loads: vec![(skin.turn.there(v3(0.0, 0.0, 1.0)), vec![load])],
+                elastic: Elastic::new(THINNER),
+                shell: None,
+                filling: 1.0,
+                mistakes: Mistakes {
+                    holds_on_average,
+                    ..Mistakes::default()
+                },
+                skin,
+            };
+            held_moves(&setup, &held)
+        };
+        assert!(of(false) < 0.001, "{}", of(false));
+        assert!(of(true) > 0.005, "{}", of(true));
     }
 }

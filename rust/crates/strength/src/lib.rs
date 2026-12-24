@@ -18,6 +18,7 @@
 //! says more than that a part holds within the model
 
 mod answer;
+mod bend;
 mod decide;
 mod evidence;
 mod gap;

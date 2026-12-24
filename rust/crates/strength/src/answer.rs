@@ -58,6 +58,8 @@ pub enum Assumption {
         /// Whether it is the usual one
         is_usual: bool,
     },
+    /// The safety counts for what breaks, and not for how far the part moves
+    MovesWithoutSafety,
     /// The filament is a mixture of several makers
     Generic(String),
     /// The numbers of the filament are the user's own
@@ -79,7 +81,7 @@ pub enum Assumption {
     },
     /// The plastic is as stiff across the layers as along them, and springs back
     Elastic,
-    /// It is printed as well as the bars that were tested
+    /// It is printed as well as the bars that were tested, and does not get much colder
     PrintedLikeTheBars,
     /// Nobody has printed a part and broken it to test this model
     NothingBroken,
@@ -91,6 +93,9 @@ impl fmt::Display for Assumption {
             Self::Safety { times, is_usual } => {
                 write!(f, "safety {}", times.times())?;
                 f.write_str(if *is_usual { " as usual" } else { "" })
+            }
+            Self::MovesWithoutSafety => {
+                f.write_str("the safety is for what breaks, and not for how far the part moves")
             }
             Self::Generic(name) => write!(
                 f,
@@ -119,7 +124,7 @@ impl fmt::Display for Assumption {
                 "the plastic springs back, and is as stiff across the layers as along them",
             ),
             Self::PrintedLikeTheBars => {
-                f.write_str("it is printed as well as the bars that were tested")
+                f.write_str("it is printed as well as the bars that were tested, and gets no colder than they were")
             }
             Self::NothingBroken => {
                 f.write_str("nobody has printed parts and broken them to test this model")
@@ -168,6 +173,9 @@ impl Answer {
             times: q.safety(),
             is_usual: q.safety() == Safety::USUAL,
         });
+        if q.most_move().is_some() {
+            assumptions.push(Assumption::MovesWithoutSafety);
+        }
         let service = q.service();
         assumptions.push(Assumption::Service(service.lasts, service.warmest));
         let print = q.print();
@@ -189,8 +197,13 @@ impl Answer {
             Assumption::PrintedLikeTheBars,
             Assumption::NothingBroken,
         ]);
+        // a gap beside it would mean that something was overlooked
+        let verdict = match decide(findings) {
+            Verdict::Holds if !numbers.gaps.is_empty() => Verdict::NotSupported,
+            verdict => verdict,
+        };
         Self {
-            verdict: decide(findings),
+            verdict,
             findings,
             profile: q.profile().clone(),
             safety: q.safety(),

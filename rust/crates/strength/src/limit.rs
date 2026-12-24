@@ -52,7 +52,7 @@ impl Stiffness {
 
     /// The most that counts, which is 1.5 times the average
     pub fn most(&self) -> f64 {
-        self.range.average() * SCATTER
+        (self.range.average() * SCATTER).min(f64::MAX)
     }
 
     /// The measurements that it rests on. Never empty
@@ -76,7 +76,10 @@ fn ends<Q: Typed>(values: &Values<Q>) -> Option<LimitRange> {
         }
         Values::Unnamed(_) => return None,
     };
-    let careful = (average / SCATTER).min(weakest.unwrap_or(f64::INFINITY));
+    // rounded down, as a third of all quotients would be rounded up otherwise
+    let careful = (average / SCATTER)
+        .next_down()
+        .min(weakest.unwrap_or(f64::INFINITY));
     LimitRange::new(careful, average)
 }
 
@@ -190,7 +193,9 @@ impl Profile {
             return Ok(Limit { range, evidence });
         };
         let (carried, tests) = self.carried(wanted, time.get(), service)?;
-        let careful = range.careful().min(carried.in_mpa() / SCATTER);
+        let careful = range
+            .careful()
+            .min((carried.in_mpa() / SCATTER).next_down());
         evidence.extend(tests);
         LimitRange::new(careful, range.average())
             .map(|range| Limit { range, evidence })
@@ -216,11 +221,12 @@ impl Profile {
                 continue;
             };
             reasons.extend(self.unfit(m, service.warmest));
-            // bars that broke later than that tell nothing about this time
             let is_long_enough = test.time.get() >= time;
+            // bars that broke later than that tell nothing about this time. Those that broke just
+            // then did not carry it that long
             match test.outcome {
                 Outcome::Held if !is_long_enough => reasons.push(Unfit::TooShort),
-                Outcome::Broke if is_long_enough => continue,
+                Outcome::Broke if test.time.get() > time => continue,
                 _ => {}
             }
             tests.add(m, reasons, Some(*test));
@@ -280,10 +286,18 @@ impl Profile {
             // a mixture has no variants, and says that it is one in every answer
             (WhoseData::ThisLine { .. }, ProfileKind::Generic(_)) => {}
             (
-                WhoseData::ThisLine { variant },
+                WhoseData::ThisLine { variant, grade },
                 ProfileKind::Published(product) | ProfileKind::Users(product),
             ) => {
                 let plain = |name: &String| name.trim().to_lowercase();
+                // a line without grades has none to compare
+                let wanted = product.grade.said().map(plain);
+                if wanted.is_some() && wanted != grade.said().map(plain) {
+                    reasons.push(Unfit::OtherGrade {
+                        asked: product.grade.clone(),
+                        tested: grade.clone(),
+                    });
+                }
                 let asked = product.variant.said().map(plain);
                 if asked.is_none() || asked != variant.said().map(plain) {
                     reasons.push(Unfit::OtherVariant {

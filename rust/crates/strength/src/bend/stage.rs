@@ -1,0 +1,294 @@
+//! One answer in one lattice
+
+use bloodcad_kernel::V3;
+
+use crate::bend::cut::{Bits, TooClose};
+use crate::bend::equations::{Factor, Lower};
+use crate::bend::filling::Shell;
+use crate::bend::lattice::{Frame, Lattice};
+use crate::bend::skin::Skin;
+use crate::bend::space::{Space, counts};
+use crate::bend::stiff::{Elastic, Stress, resistance, slopes, stress_at_corners};
+use crate::bend::touch::{Dot, Patch};
+
+/// How hard a held place is held at every spot, as if a layer of the plastic itself lay between it
+/// and something that never moves, thinner than a cell by this factor
+const HOLD: f64 = 1000.0;
+
+/// How hard a part that nothing holds is kept from floating away
+const SOFT: f64 = 1e-7;
+
+/// How often a guess of what lifts off a support may be wrong
+const GUESSES: usize = 25;
+
+/// Mistakes of an earlier solver. Tests make them again, to see that they are caught
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Mistakes {
+    /// Takes all material in a cell as one bit, so that the sides of a slot are glued
+    pub(crate) is_glued: bool,
+    /// Holds a place only on average over each cell, and not at every spot
+    pub(crate) holds_on_average: bool,
+}
+
+/// What touches a part, in the frame of the lattice
+pub(crate) struct Setup {
+    pub(crate) skin: Skin,
+    /// Places that do not move
+    pub(crate) held: Vec<Patch>,
+    /// Places that something stiff stops, and on which they slide
+    pub(crate) against: Vec<Patch>,
+    /// A force and where it is spread out evenly
+    pub(crate) loads: Vec<(V3, Vec<Patch>)>,
+    pub(crate) elastic: Elastic,
+    /// Where the part is full, if it has hollows
+    pub(crate) shell: Option<Shell>,
+    /// How stiff the filling is, as a share of full plastic
+    pub(crate) filling: f64,
+    pub(crate) mistakes: Mistakes,
+}
+
+/// Why there is no answer
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Trouble {
+    /// The surface runs through a corner of the lattice, so that rounding decides
+    TooClose,
+    /// Something in the part can move freely
+    Loose,
+    /// A load or a hold touches nothing
+    NothingThere,
+    /// No guess of what lifts off a support was right
+    Unsettled,
+}
+
+impl From<TooClose> for Trouble {
+    fn from(_: TooClose) -> Self {
+        Self::TooClose
+    }
+}
+
+/// How a part bends, for a plastic of stiffness 1
+pub(crate) struct Stage {
+    pub(crate) lattice: Lattice,
+    pub(crate) bits: Bits,
+    pub(crate) space: Space,
+    pub(crate) factor: Factor,
+    pub(crate) load: Vec<f64>,
+    pub(crate) moves: Vec<f64>,
+}
+
+/// The nodes that a place in a bit hangs on, and how much each counts
+fn weights(space: &Space, bit: u32, shares: [f64; 4]) -> impl Iterator<Item = (usize, f64)> + '_ {
+    let much = counts(shares);
+    (0..10).flat_map(move |n| {
+        let terms = space.terms(bit as usize, n).iter();
+        terms.map(move |&(node, x)| (node as usize, x * much[n]))
+    })
+}
+
+/// About the edge of a cube that is halved into such cells
+pub(crate) fn size_of(volume: f64) -> f64 {
+    (6.0 * volume).cbrt()
+}
+
+impl Stage {
+    /// Solves for the movement in cells whose bits are known
+    pub(crate) fn new(setup: &Setup, lattice: Lattice, bits: Bits) -> Result<Self, Trouble> {
+        let s = &setup.skin;
+        let space = Space::new(&lattice, &bits);
+        let all_dots = |patches: &[Patch]| {
+            let mut out: Vec<Dot> = Vec::new();
+            for patch in patches {
+                let dots = patch.dots(s, &lattice, &bits);
+                if dots.is_empty() {
+                    return Err(Trouble::NothingThere);
+                }
+                out.extend(dots);
+            }
+            Ok(out)
+        };
+        let mut held: Vec<Vec<Dot>> = vec![Vec::new(); bits.all.len()];
+        for d in all_dots(&setup.held)? {
+            held[d.bit as usize].push(d);
+        }
+        let mut load = vec![0.0; 3 * space.places.len()];
+        for (force, patches) in &setup.loads {
+            let dots = all_dots(patches)?;
+            let area: f64 = dots.iter().map(|d| d.area).sum();
+            for d in &dots {
+                for (node, much) in weights(&space, d.bit, d.shares) {
+                    let much = much * d.area / area;
+                    for (to, x) in load[3 * node..].iter_mut().zip([force.x, force.y, force.z]) {
+                        *to += much * x;
+                    }
+                }
+            }
+        }
+        let stops = all_dots(&setup.against)?;
+        let mut stops_of: Vec<Vec<usize>> = vec![Vec::new(); bits.all.len()];
+        for (n, d) in stops.iter().enumerate() {
+            stops_of[d.bit as usize].push(n);
+        }
+        let hold = |bit: u32| {
+            let frame =
+                Frame::new(lattice.places(&lattice.cells[bits.all[bit as usize].cell as usize]));
+            HOLD / size_of(frame.volume)
+        };
+        // a part that is opened with nothing to hold it would float away on the smallest rounding
+        let soft = if setup.held.is_empty() { SOFT } else { 0.0 };
+        // everything presses at first. Then only what the part moves into, until that is so
+        let mut presses = vec![true; stops.len()];
+        for _ in 0..GUESSES {
+            let table = |b: usize| {
+                let f = Frame::new(lattice.places(&lattice.cells[bits.all[b].cell as usize]));
+                let mut out = resistance(&bits.all[b], &f, setup.elastic);
+                let hold = HOLD / size_of(f.volume);
+                for (n, row) in out.iter_mut().enumerate() {
+                    row[n] += soft * size_of(f.volume);
+                }
+                add_held(&mut out, &held[b], hold, setup.mistakes.holds_on_average);
+                for &n in stops_of[b].iter().filter(|&&n| presses[n]) {
+                    let d = &stops[n];
+                    let (c, way) = (counts(d.shares), [d.out.x, d.out.y, d.out.z]);
+                    for i in 0..30 {
+                        for j in 0..30 {
+                            out[i][j] +=
+                                hold * d.area * c[i / 3] * way[i % 3] * c[j / 3] * way[j % 3];
+                        }
+                    }
+                }
+                out
+            };
+            let lower = Lower::new(&space, bits.all.len(), table);
+            let factor = Factor::new(&lower).ok_or(Trouble::Loose)?;
+            let mut moves = load.clone();
+            factor.solve(&mut moves, 1);
+            let (mut wrong, mut all) = (0.0, 0.0);
+            for (d, presses) in stops.iter().zip(&mut presses) {
+                let mut far = 0.0;
+                for (node, much) in weights(&space, d.bit, d.shares) {
+                    let m = &moves[3 * node..3 * node + 3];
+                    far += much * (m[0] * d.out.x + m[1] * d.out.y + m[2] * d.out.z);
+                }
+                let force = hold(d.bit) * d.area * far.abs();
+                if (far > 0.0) != *presses {
+                    wrong += force;
+                    *presses = far > 0.0;
+                }
+                all += force;
+            }
+            if wrong <= 1e-4 * all {
+                return Ok(Self {
+                    lattice,
+                    bits,
+                    space,
+                    factor,
+                    load,
+                    moves,
+                });
+            }
+        }
+        Err(Trouble::Unsettled)
+    }
+
+    /// The work of the loads on some movements
+    pub(crate) fn work(&self, moves: &[f64]) -> f64 {
+        moves.iter().zip(&self.load).map(|(a, b)| a * b).sum()
+    }
+
+    pub(crate) fn frame(&self, bit: usize) -> Frame {
+        let cell = &self.lattice.cells[self.bits.all[bit].cell as usize];
+        Frame::new(self.lattice.places(cell))
+    }
+
+    /// The load whose work on any movement is a sum of stresses there: each kind of stress counts
+    /// `much` of it, and each place its weight
+    pub(crate) fn pull_of(
+        &self,
+        e: Elastic,
+        weights: &[(u32, [f64; 4], f64)],
+        much: Stress,
+    ) -> Vec<f64> {
+        let mut out = vec![0.0; self.load.len()];
+        let swell = e.swell * (much[0] + much[1] + much[2]);
+        let g = e.shear;
+        for &(bit, shares, weight) in weights {
+            let of = slopes(&self.frame(bit as usize));
+            for (n, slopes) in of.iter().enumerate() {
+                let s = (0..4).fold(V3::default(), |sum, k| sum + slopes[k] * shares[k]) * weight;
+                let force = [
+                    s.x * (swell + 2.0 * g * much[0]) + g * (s.y * much[3] + s.z * much[5]),
+                    s.y * (swell + 2.0 * g * much[1]) + g * (s.x * much[3] + s.z * much[4]),
+                    s.z * (swell + 2.0 * g * much[2]) + g * (s.y * much[4] + s.x * much[5]),
+                ];
+                for &(node, x) in self.space.terms(bit as usize, n) {
+                    for (to, f) in out[3 * node as usize..].iter_mut().zip(force) {
+                        *to += x * f;
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// The stress at the corners of the cell of each bit
+    pub(crate) fn stress(&self, moves: &[f64], e: Elastic) -> Vec<[Stress; 4]> {
+        let of = |b| stress_at_corners(&self.frame(b), &self.space.moves_of(b, moves), e);
+        (0..self.bits.all.len()).map(of).collect()
+    }
+
+    /// How far a place of a bit moves
+    pub(crate) fn move_at(&self, bit: u32, shares: [f64; 4]) -> V3 {
+        let moves = self.space.moves_of(bit as usize, &self.moves);
+        let at = counts(shares).into_iter().zip(moves);
+        at.fold(V3::default(), |sum, (c, m)| sum + m * c)
+    }
+
+    /// The farthest that any place of the surface moves
+    pub(crate) fn farthest(&self) -> f64 {
+        let each = self.bits.pieces.iter();
+        let each = each.flat_map(|p| p.outline.iter().map(|&s| self.move_at(p.bit, s).len()));
+        each.fold(0.0, f64::max)
+    }
+
+    /// The most that any bit turns, on average over its cell
+    pub(crate) fn most_turn(&self) -> f64 {
+        let of = |b: usize| {
+            let moves = self.space.moves_of(b, &self.moves);
+            let mut turn = V3::default();
+            for (slopes, m) in slopes(&self.frame(b)).iter().zip(moves) {
+                let mean = (slopes[0] + slopes[1] + slopes[2] + slopes[3]) * 0.25;
+                turn = turn + mean.cross(m) * 0.5;
+            }
+            turn.len()
+        };
+        (0..self.bits.all.len()).map(of).fold(0.0, f64::max)
+    }
+}
+
+fn add_held(out: &mut crate::bend::stiff::Table, dots: &[Dot], hold: f64, on_average: bool) {
+    let mut add = |c: [f64; 10], much: f64| {
+        for i in 0..10 {
+            for j in 0..10 {
+                for axis in 0..3 {
+                    out[3 * i + axis][3 * j + axis] += much * c[i] * c[j];
+                }
+            }
+        }
+    };
+    if on_average {
+        let area: f64 = dots.iter().map(|d| d.area).sum();
+        let mut mean = [0.0; 10];
+        for d in dots {
+            for (to, c) in mean.iter_mut().zip(counts(d.shares)) {
+                *to += c * d.area / area;
+            }
+        }
+        if area > 0.0 {
+            add(mean, hold * area);
+        }
+        return;
+    }
+    for d in dots {
+        add(counts(d.shares), hold * d.area);
+    }
+}
