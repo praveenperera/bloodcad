@@ -94,6 +94,14 @@ fn a_known_name_from_elsewhere_gets_code_that_works_here() {
             "a.shell(open: faces().facing(Z), wall: 2mm)?",
         ),
         ("load_stl(1)", "scan.read_stl(unit: .Millimeter)?.solid()?"),
+        (
+            "a.fill_holes()",
+            "scan.read_stl(unit: .Millimeter)?.parts()[0].repaired()?.solid",
+        ),
+        (
+            "a.decimate(0.5)",
+            "a.with_fewer_triangles(within: 0.05mm)?.solid",
+        ),
         ("a.select(1)", "a.find_face(faces().facing(Z))?"),
         ("a.select_edges()", "a.find_edges(edges().convex())?"),
         ("a.topology()", "a.edges_of(face)?"),

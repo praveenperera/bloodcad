@@ -14,7 +14,7 @@ const HERE: [(&str, &str); 9] = [
     ),
     (
         "take `repaired` of the part, which says what it changed",
-        "repair the file in the program that made it, since a model cannot repair it yet",
+        "take `repaired()?` of one of its `parts()`, which says what it changed",
     ),
     (
         "take one of `solids`, or join them with `Solid::join_all`",

@@ -13,6 +13,7 @@ mod hints;
 mod large;
 mod model;
 mod refusals;
+mod repairs;
 mod runs;
 mod shapes;
 mod together;

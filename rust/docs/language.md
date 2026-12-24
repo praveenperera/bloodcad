@@ -331,6 +331,13 @@ room: a printed pocket needs about 0.3 mm on every side.
 
 STL and OBJ have no unit, so the model names it. A drawing says in `scale_source()` whether it has one, and in `skipped()` what was left
 out, such as texts. A mesh that is open or passes through itself is refused, and nothing is repaired in silence.
+
+- `file.parts()[0].repaired()?` makes a sound solid of a broken mesh. `.solid` is the part, and `.report` says what was changed: `.told` in words,
+  `.holes` and `.dropped` one by one. It closes holes up to 10 mm wide. `close_holes: 30mm` allows wider ones, and `cut_at: plane` cuts the
+  ragged bottom of a scan flat and keeps what lies in front of the plane
+- `part.voxel_repaired(cell: 0.5mm)?` builds what that refuses anew from cells. It closes every hole without a word, so ask `part.faults()` first
+- `solid.with_fewer_triangles(within: 0.05mm)?` makes a dense scan lighter. No point of its surface moves farther than that
+
 Holes, faces and edges of a solid from a file are found like those of a part that the model makes, and `stretched` works on it too.
 
 ## Blends and lattices

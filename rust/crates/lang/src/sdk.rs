@@ -12,6 +12,7 @@ mod gears;
 mod grids;
 mod imports;
 mod inlays;
+mod repairs;
 mod surfaces;
 mod textures;
 mod walls;
@@ -488,6 +489,7 @@ pub fn registry() -> Registry {
     frames::register(&mut all);
     assemblies::register(&mut all);
     gears::register(&mut all);
+    repairs::register(&mut all);
     walls::register(&mut all);
     imports::register(&mut all);
     printing(&mut all);

@@ -365,6 +365,10 @@ impl Checker<'_> {
                 .map(Type::to_string)
                 .collect::<Vec<_>>()
                 .join(" or ");
+            let expected = match &takes[..] {
+                [_] => known,
+                _ => format!("one of {known}"),
+            };
             let problem = Diagnostic::new(
                 ErrorCode::TypeMismatch,
                 receiver.expr.span,
@@ -386,11 +390,7 @@ impl Checker<'_> {
                     };
                     format!("{there} lists what works on it")
                 });
-            return self.tell(
-                problem
-                    .mismatch(format!("one of {known}"), found)
-                    .hint(hint),
-            );
+            return self.tell(problem.mismatch(expected, found).hint(hint));
         }
         if verified {
             let problem = Diagnostic::new(
@@ -1565,6 +1565,11 @@ fn other_shape(found: &Type, takes: &[Type], name: &str) -> Option<&'static str>
         );
     }
     match (found, name) {
+        (Type::Geometry(KindId::MeshFile), "repaired" | "voxel_repaired" | "faults" | "solids") => {
+            return Some(
+                "`parts()` gives its parts. Take one, as in `file.parts()[0].repaired()?`, or go through all of them with `for part in file.parts() { part.repaired()?.solid }`",
+            );
+        }
         (Type::Geometry(KindId::Solid), "mirror") => {
             return Some("write `a.moved(mirror(through: plane))?`");
         }
@@ -1767,6 +1772,12 @@ pub fn habit(name: &str) -> Option<&'static str> {
         }
         "planetary" | "planetary_gear" | "epicyclic" => {
             "write `planetary_gears(sun_teeth: 18, planet_teeth: 18, planets: 3, module: 2mm, backlash: 0.2mm, thickness: 8mm, rim: 4mm)?`. For gears that print in their places, `planetary_set` takes a `gap` instead of the `backlash`, and a `lean`"
+        }
+        "repair" | "fix" | "heal" | "make_manifold" | "make_watertight" | "fill_holes" => {
+            "a part of a file is repaired as in `scan.read_stl(unit: .Millimeter)?.parts()[0].repaired()?.solid`"
+        }
+        "decimate" | "decimated" | "simplify" | "reduce" | "remesh" => {
+            "write `a.with_fewer_triangles(within: 0.05mm)?.solid`, or `a.simplified()?` to move nothing"
         }
         "linear_extrude" | "extruded" => "write `drawing.extrude(1mm)?`",
         "rotate_extrude" | "lathe" => "write `drawing.revolve(around: Z, on: FRONT)?`",

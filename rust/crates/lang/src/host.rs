@@ -5,12 +5,13 @@
 use std::rc::Rc;
 
 use bloodcad::{
-    Axis, BoreEnd, BoreStep, Bounds3, Direction, DrawnWidth, EdgeShape, Fault, FaultCode,
-    FaultPlace, FeatureKind, FileUnit, Fit, Follow, FrameBodies, GearHand, GearMesh, GivesWay,
-    GripPrint, Gripped, HoleEnd, Inlaid, LatticeSurface, Legibility, LineEnds, MainBox, Move,
-    OpenEnds, OutlineShape, PictureChannel, Plane, Point2, Point3, PrintedFace, Printer, Projected,
-    ReliefPrint, RoundLetters, RoundRoom, ScaleSource, ShaftFlat, Skin, Solid, Summary, Surface,
-    SurfaceSpot, TextAlign, TextRoom, TexturePrint, Textured, ToothPlane, ToothStress, TrainStress,
+    Axis, BoreEnd, BoreStep, Bounds3, Direction, DrawnWidth, DroppedPiece, EdgeShape, Fault,
+    FaultCode, FaultPlace, FeatureKind, FewerTriangles, FileUnit, FilledHole, Fit, Follow,
+    FrameBodies, GearHand, GearMesh, GivesWay, GripPrint, Gripped, HoleEnd, Inlaid, LatticeSurface,
+    Legibility, LineEnds, MainBox, MeshFaults, Move, OpenEnds, OutlineShape, PictureChannel, Plane,
+    Point2, Point3, PrintedFace, Printer, Projected, ReliefPrint, RepairReport, Repaired,
+    RoundLetters, RoundRoom, ScaleSource, ShaftFlat, Skin, Solid, Summary, Surface, SurfaceSpot,
+    TextAlign, TextRoom, TexturePrint, Textured, ThinParts, ToothPlane, ToothStress, TrainStress,
     Undercut, WallSide, WallWay, Walled, WholeSkin,
 };
 use bloodcad_units::{
@@ -293,6 +294,7 @@ closed! {
     OpenEnds, "OpenEnds", [OpenEnds::None, OpenEnds::Low, OpenEnds::High, OpenEnds::Both].map(|own| (own, format!("{own:?}")));
     BoreEnd, "BoreEnd", [BoreEnd::Level, BoreEnd::Sloped, BoreEnd::Uneven].map(|own| (own, format!("{own:?}")));
     LatticeSurface, "LatticeSurface", [LatticeSurface::Gyroid, LatticeSurface::SchwarzP, LatticeSurface::Diamond].map(|own| (own, format!("{own:?}")));
+    ThinParts, "ThinParts", [ThinParts::Refuse, ThinParts::LeaveOut].map(|own| (own, format!("{own:?}")));
     LineEnds, "LineEnds", [LineEnds::Open, LineEnds::Ring].map(|own| (own, format!("{own:?}")));
     WallSide, "WallSide", [WallSide::Front, WallSide::Back, WallSide::Middle].map(|own| (own, format!("{own:?}")));
     FrameBodies, "FrameBodies", [FrameBodies::One, FrameBodies::Several].map(|own| (own, format!("{own:?}")));
@@ -476,6 +478,46 @@ open_structs! {
     Walled {
         "the part" solid: Solid = |own: &Self| own.solid.clone();
         "how it was made, and how exact it is" way: WallWay = |own: &Self| own.way;
+    }
+    MeshFaults {
+        "edges with a triangle on one side only, as around a hole" open_edges: usize = |own: &Self| own.open_edges;
+        "edges with three or more triangles" crowded_edges: usize = |own: &Self| own.crowded_edges;
+        "edges whose two triangles face opposite ways" turned_edges: usize = |own: &Self| own.turned_edges;
+        "triangles that use a point twice" collapsed: usize = |own: &Self| own.collapsed;
+    }
+    Repaired {
+        "the part, as sound as any other solid" solid: Solid = |own: &Self| own.solid.clone();
+        "what was changed. Look at its `holes` and `dropped` before you go on" report: RepairReport = |own: &Self| own.report.clone();
+    }
+    RepairReport {
+        "all of it in words, a line for each change" told: String = |own: &Self| own.to_string();
+        "the mesh already was a sound solid" unchanged: bool = |own: &Self| own.is_unchanged();
+        "how many points moved onto another one" welded: usize = |own: &Self| own.welded;
+        "the farthest that one of them moved" farthest_move: Length = |own: &Self| own.farthest_move;
+        "how many triangles came twice or had no area" removed: usize = |own: &Self| own.removed;
+        "how many edges were cut in two at a point of the other side" split_edges: usize = |own: &Self| own.split_edges;
+        "how many triangles were turned over" flipped: usize = |own: &Self| own.flipped;
+        "the area of the face that `cut_at` left" cut: Option<Area> = |own: &Self| own.cut;
+        "the holes that were closed. What stood on a missing face leaves no trace" holes: List<FilledHole> = |own: &Self| List(own.holes.clone());
+        "the pieces that were left out" dropped: List<DroppedPiece> = |own: &Self| List(own.dropped.clone());
+        "how many bodies ran into others and became one with them" joined: usize = |own: &Self| own.joined;
+        "how much of the volume is a guess, for all holes together" volume_doubt: Volume = |own: &Self| own.volume_doubt;
+    }
+    FilledHole {
+        "its middle" center: Point3 = |own: &Self| own.center;
+        "the diagonal of the box around it" width: Length = |own: &Self| own.width;
+        "the area of the cover" area: Area = |own: &Self| own.area;
+        "how much the volume differs between the covers that fit, as an estimate" volume_doubt: Volume = |own: &Self| own.volume_doubt;
+    }
+    DroppedPiece {
+        "its middle" center: Point3 = |own: &Self| own.center;
+        "what it encloses, or could enclose if it is open" volume: Volume = |own: &Self| own.volume;
+        "how many triangles it had" triangles: usize = |own: &Self| own.triangles;
+    }
+    FewerTriangles {
+        "the new solid. Checks know how far its faces may be off" solid: Solid = |own: &Self| own.solid.clone();
+        "how many triangles are gone" removed: usize = |own: &Self| own.removed;
+        "no point of the new surface is farther than this from the old one, and the other way around" farthest: Length = |own: &Self| own.farthest;
     }
     SurfaceSpot {
         "the place" at: Point3 = |own: &Self| own.at;
