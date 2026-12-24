@@ -73,3 +73,9 @@ fn a_file_that_cannot_be_read_stays_as_it_is() {
         format(&Source::new("example.bcad", "fn build( {}")).expect_err("the bracket is open");
     assert_eq!(problems[0].code_text(), "unexpected_token");
 }
+
+#[test]
+fn a_sign_and_a_comparison_have_their_spaces() {
+    let lines = "let a = -(1mm)\nlet b = a > (b + c)\nlet c = a > -1mm\nlet d: List<Length> = [-(a), 2 * -(b)]\nlet e = a - (b)\nlet f = [a] > [-b]\n";
+    assert_eq!(formatted(lines), lines);
+}

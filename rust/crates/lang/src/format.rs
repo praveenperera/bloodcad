@@ -254,14 +254,16 @@ impl Writer<'_> {
                     | Sign::DotDotEquals,
                 ),
             ) => false,
+            // a sign before a value, as in `-x` and `-(a + b)`
+            (Kind::Sign(Sign::Minus | Sign::Plus), _) if !self.before.is_some_and(ends_value) => {
+                false
+            }
             // `.Case` behind a word or an operator, and `x.field`
             (_, Kind::Sign(Sign::Dot | Sign::Colons)) => !ends,
             (_, Kind::Sign(Sign::OpenRound | Sign::OpenSquare)) => !ends,
             (Kind::Sign(Sign::Less), _) if self.in_generic() => false,
             (_, Kind::Sign(Sign::Less)) if self.is_generic() => false,
             (_, Kind::Sign(Sign::More)) if self.in_generic() => false,
-            // a sign before a value, as in `-x`
-            (Kind::Sign(Sign::Minus | Sign::Plus), _) => self.before.is_some_and(ends_value),
             _ => true,
         }
     }
@@ -293,7 +295,7 @@ fn ends_value(kind: Kind) -> bool {
         | Kind::Word(Word::True | Word::False) => true,
         Kind::Sign(sign) => matches!(
             sign,
-            Sign::CloseRound | Sign::CloseSquare | Sign::CloseCurly | Sign::Question | Sign::More
+            Sign::CloseRound | Sign::CloseSquare | Sign::CloseCurly | Sign::Question
         ),
         _ => false,
     }

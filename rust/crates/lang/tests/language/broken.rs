@@ -148,7 +148,9 @@ fn broken(random: &mut Random, seeds: &[String], words: &[String]) -> String {
 
 /// The text without the space that a formatter may change
 fn without_space(text: &str) -> String {
-    text.chars().filter(|own| !own.is_whitespace()).collect()
+    text.chars()
+        .filter(|own| !(own.is_whitespace() || *own == '\u{feff}'))
+        .collect()
 }
 
 fn answers(text: &str) -> usize {
