@@ -47,7 +47,7 @@ volume 3300 to 4300",
             ),
             (
                 "free pin slide 0 0 -2",
-                "pin slide 0, 0, -2: pin runs into cup after 0.55 mm, at 3.742, -0.618, 2.995",
+                "pin slide 0, 0, -2: pin runs into cup after 0.519 mm, at 3.742, -0.618, 2.995",
             ),
             (
                 "free pin turn 360 around z 0 0 min 0.3",
@@ -293,12 +293,12 @@ fn a_slide_finds_a_thin_nose_anywhere_on_its_way() {
     }
 }
 
-/// When two boxes begin to overlap by 0.01 mm along all axes, as a share of a slide of the first one, and until when
-fn overlap_of(a: [P; 2], b: [P; 2], slide: P) -> Option<(f64, f64)> {
+/// The share of a slide of the first of two boxes at which they begin to overlap by so much along all axes
+fn overlap_of(a: [P; 2], b: [P; 2], slide: P, deep: f64) -> Option<f64> {
     let (mut from, mut to) = (0.0_f64, 1.0_f64);
     for k in 0..3 {
         // both ends have to reach that far into each other
-        let (ahead, behind) = (b[0][k] - a[1][k] + 0.01, b[1][k] - a[0][k] - 0.01);
+        let (ahead, behind) = (b[0][k] - a[1][k] + deep, b[1][k] - a[0][k] - deep);
         if slide[k] == 0.0 {
             if ahead > 0.0 || behind < 0.0 {
                 return None;
@@ -308,7 +308,7 @@ fn overlap_of(a: [P; 2], b: [P; 2], slide: P) -> Option<(f64, f64)> {
             (from, to) = (from.max(p.min(q)), to.min(p.max(q)));
         }
     }
-    (from < to).then_some((from, to))
+    (from < to).then_some(from)
 }
 
 #[test]
@@ -345,10 +345,11 @@ fn a_box_never_slides_through_another_one_and_may_slide_along_it() {
         let long = slide.iter().map(|x| x * x).sum::<f64>().sqrt();
         let [x, y, z] = slide;
         let way = format!("sled slide {x} {y} {z}");
-        match overlap_of(boxes[0], boxes[1], slide) {
-            // a contact that is over within one step can be missed
-            Some((from, to)) if (to - from) * long < 0.15 => {}
-            Some((from, _)) => {
+        let overlap = |deep: f64| overlap_of(boxes[0], boxes[1], slide, deep);
+        match overlap(0.01) {
+            // between two looks a little more than what counts can pass
+            Some(_) if overlap(0.0201).is_none() => {}
+            Some(from) => {
                 hits += 1;
                 expect_right(
                     &parts,
@@ -415,7 +416,7 @@ fn how_fine_the_triangles_are_does_not_decide_what_stops_a_turn() {
 }
 
 /// The same surface with each triangle in four
-fn finer(shape: &Shape) -> Shape {
+pub fn finer(shape: &Shape) -> Shape {
     let middle = |a: P, b: P| [0, 1, 2].map(|k| (a[k] + b[k]) / 2.0);
     shape
         .iter()

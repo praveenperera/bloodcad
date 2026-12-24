@@ -147,7 +147,8 @@ For example:
     solid at 30 20 from 0 to 3
     hole d 4.4 at +-20 0 from 0 to 3 through
 
-The exit status is 0 when all facts hold, 1 when one does not, and 2 when nothing was measured";
+The exit status is 0 when all facts hold, 1 when one does not or cannot be told, and 2 when nothing
+was measured";
 
 /// The most bytes that a list of facts may have
 const MOST_TEXT: u64 = 16 << 20;
