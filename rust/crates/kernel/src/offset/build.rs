@@ -3,7 +3,6 @@
 use crate::boolean::{Look, Operation, Take, Task, combine_marked};
 use crate::budget::Limit;
 use crate::error::ShapeErrorKind::{Nothing, Tangled};
-use crate::file_mesh::FileMesh;
 use crate::ids::Table;
 use crate::offset::error::{GridWall, OffsetError};
 use crate::offset::even::{EvenBase, Stay};
@@ -344,7 +343,7 @@ impl<'a> Layer<'a> {
                 Err(e) if e.kind == Tangled => continue,
                 Err(e) => return Err(e.into()),
             };
-            if FileMesh::new([&solid]).is_ok() {
+            if solid.keeps_every_triangle_in_file() {
                 return Ok(Tidied {
                     solid,
                     for_file: true,
@@ -464,7 +463,7 @@ fn without_parts(s: &Solid, parts: &[Solid]) -> Result<Solid, OffsetError> {
 
 #[cfg(test)]
 mod tests {
-    use super::{FileMesh, LayerPace, LayerUse, Take, count_triangles, joined_parts};
+    use super::{LayerPace, LayerUse, Take, count_triangles, joined_parts};
     use crate::affine::Affine;
     use crate::offset::error::GridWall;
     use crate::offset::layer::{Layer, LayerSide, LayerSpec};
@@ -509,7 +508,7 @@ mod tests {
         let t = handle_fineness();
         let s = waisted_handle(t);
         let made = s.offset(-3.0, t).unwrap();
-        assert!(FileMesh::new([&made]).is_ok() && made.shell_count() == 1);
+        assert!(made.keeps_every_triangle_in_file() && made.shell_count() == 1);
         assert_eq!(made.self_crossing(), Ok(None));
         let kept = s.all_kept();
         let spec = LayerSpec::new(LayerSide::Inside, 3.0, t).unwrap();

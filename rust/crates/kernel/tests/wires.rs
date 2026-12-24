@@ -4,8 +4,9 @@ use std::f64::consts::{PI, TAU};
 
 use bloodcad_kernel::trig::sin_cos_degrees;
 use bloodcad_kernel::{
-    Affine, Direction, Hand, Loop, ORIGIN, Plane, PlaneName, RectanglePosition, ShapeErrorKind,
-    Tolerance, TurnOptions, V3, Wire, v3,
+    Affine, Direction, FreePatch, FreeSurface, GuidedLoftOptions, Hand, Loop, ORIGIN, PatchOptions,
+    Path, Plane, PlaneName, RectanglePosition, ShapeErrorKind, Tolerance, TurnOptions, V3,
+    WallSide, Wire, v2, v3,
 };
 
 fn is_near(a: f64, b: f64, slack: f64) -> bool {
@@ -209,6 +210,85 @@ fn sketches_become_wires_on_a_plane() {
     assert!(is_near(moved.first_place().y, 1.0, 1e-12));
     let flat = up.moved(Affine::scale(1.0, 0.0, 1.0, ORIGIN));
     assert_eq!(kind(flat), ShapeErrorKind::Singular);
+}
+
+#[test]
+fn a_wire_stays_within_the_reach_between_its_points_too() {
+    let far = TurnOptions {
+        at: v3(999_999.0, 0.0, 0.0),
+        ..TurnOptions::default()
+    };
+    // it begins within the reach and leaves it by 499 mm
+    assert_eq!(kind(Wire::circle(500.0, far)), ShapeErrorKind::OutOfReach);
+    assert_eq!(
+        kind(Wire::helix(10.0, 5.0, 500.0, Hand::Right, far)),
+        ShapeErrorKind::OutOfReach
+    );
+    // both ends, the middle and all control points but one lie within it
+    let edge = 1e6 - 1.0;
+    let bow = [
+        v3(edge, 0.0, 0.0),
+        v3(edge + 0.9, 1.0, 0.0),
+        v3(edge + 0.9, 2.0, 0.0),
+        v3(edge, 3.0, 0.0),
+    ];
+    assert!(Wire::bezier(&bow).is_ok());
+    let circle = Wire::circle(500.0, TurnOptions::default()).unwrap();
+    for (x, y) in [(999_999.0, 0.0), (0.0, 999_999.0), (0.0, -999_501.0)] {
+        let e = circle.moved(Affine::shift(v3(x, y, 0.0)));
+        assert_eq!(kind(e), ShapeErrorKind::OutOfReach, "{x} {y}");
+    }
+    // right up to it
+    let at_edge = circle
+        .moved(Affine::shift(v3(0.0, 999_500.0, 0.0)))
+        .unwrap();
+    assert!(is_near(at_edge.at(0.25).unwrap().y, 1e6, 1e-6));
+    let path = {
+        let mut path = Path::start(v2(0.0, 0.0)).unwrap();
+        path.line_to(v2(9e5, 0.0)).unwrap();
+        path
+    };
+    let away = Plane::new(v3(9e5, 0.0, 0.0), Direction::X, Direction::Z).unwrap();
+    assert_eq!(kind(path.on(away)), ShapeErrorKind::OutOfReach);
+    // a function whose peak lies 1 um past the reach, between all places that are looked at
+    let peak = |t: f64| {
+        let past = t - 0.3137;
+        v3(1e6 + 1e-3 - 1e4 * past * past, 100.0 * t, 0.0)
+    };
+    let over = Wire::along(0.0, 1.0, Tolerance::STANDARD, peak);
+    assert_eq!(kind(over), ShapeErrorKind::OutOfReach);
+}
+
+#[test]
+fn a_wire_is_never_shorter_than_a_speck() {
+    let short = Wire::line(ORIGIN, v3(0.001, 0.0, 0.0)).unwrap();
+    let shrunk = |by: f64| short.moved(Affine::scale(by, by, by, ORIGIN));
+    assert_eq!(kind(shrunk(1e-3)), ShapeErrorKind::Degenerate);
+    assert!(is_near(shrunk(0.05).unwrap().length(), 5e-5, 1e-12));
+    // one curve of several gets lost
+    let bent = Wire::through(&[ORIGIN, v3(0.01, 0.0, 0.0), v3(10.0, 5.0, 0.0)]).unwrap();
+    let e = bent.moved(Affine::scale(1e-3, 1e-3, 1e-3, ORIGIN));
+    assert_eq!(kind(e), ShapeErrorKind::Degenerate);
+    let speck = [ORIGIN, v3(1e-6, 0.0, 0.0), v3(1e-6, 1e-6, 0.0)];
+    assert_eq!(kind(Wire::bezier(&speck)), ShapeErrorKind::Degenerate);
+}
+
+#[test]
+fn a_loop_past_the_reach_makes_neither_a_surface_nor_another_wire() {
+    // the one way to a wire that cannot fail
+    let far = |z: f64| {
+        let plane = Plane::new(v3(999_990.0, 0.0, z), Direction::X, Direction::Z).unwrap();
+        Loop::circle(20.0).unwrap().on(plane)
+    };
+    let ring = far(0.0);
+    let patched = FreePatch::across(&ring, &PatchOptions::default())
+        .and_then(|s| s.with_thickness(1.0, WallSide::Front, Tolerance::STANDARD));
+    assert!(patched.is_err());
+    let lofted = FreeSurface::loft(&[ring.clone(), far(9.0)], &GuidedLoftOptions::default());
+    let walled = lofted.and_then(|s| s.with_thickness(1.0, WallSide::Front, Tolerance::STANDARD));
+    assert!(walled.is_err());
+    let still = ring.moved(Affine::shift(v3(1.0, 0.0, 0.0)));
+    assert_eq!(kind(still), ShapeErrorKind::OutOfReach);
 }
 
 /// The farthest that a wire lies from a function, looked at in many places

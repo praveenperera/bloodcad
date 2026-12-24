@@ -348,8 +348,8 @@ fn build() -> Result<Design> {
 
 - `solid.skin_at(at: point, up: Z)?` is a place on a flat face, a cylinder, a cone, a ball, a ring or the side of a vase, from outside or in a hole.
   `solid.raised(drawing, on: skin, height: 0.6mm)?`, `engraved(.., depth: 0.6mm)` and `pierced(drawing, on: skin)` follow the face from there
-- `solid.raised_along(drawing, from: plane, height)?` and `engraved_along` let a drawing fall onto a part of any shape. The part is the `solid` of
-  what they give, beside `longest_stretch` and `least_depth`
+- `solid.raised_along(drawing, from: plane, height)?` and `engraved_along` let a drawing fall onto a part of any shape, onto the
+  first surface below the plane. The part is the `solid` of what they give, beside `longest_stretch` and `least_depth`
 - `solid.inlaid(drawing, on: skin, depth: 2mm, fit: .Lip(width: 1mm, below: 0.8mm))?` lays a drawing into a face as a piece of a second material.
   It gives the `body` and the `inlay`, which go into one part as two bodies. `.Gap(0.15mm)` leaves room for a piece that goes in later, and without
   a `fit` only the bond of the materials holds it. `inlaid_along` lets the drawing fall

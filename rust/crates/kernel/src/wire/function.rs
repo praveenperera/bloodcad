@@ -158,6 +158,6 @@ impl Wire {
             }
             _ => return Err(Degenerate.at(end)),
         }
-        Ok(Self { curves })
+        Self::checked(curves)
     }
 }

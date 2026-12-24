@@ -18,7 +18,7 @@ fn all_faces(s: &Solid) -> ChosenFaces {
 
 /// A plate over every face
 fn plate_of_all(s: &Solid, by: f64, tolerance: Tolerance) -> Solid {
-    s.thicken(&all_faces(s), by, tolerance).unwrap()
+    sound(s.thicken(&all_faces(s), by, tolerance))
 }
 
 /// The faces that are neither level nor nearly so

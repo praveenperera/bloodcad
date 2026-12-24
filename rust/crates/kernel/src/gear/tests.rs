@@ -78,6 +78,7 @@ fn slack(s: &Solid) -> f64 {
 
 #[test]
 fn flanks_follow_a_string_that_unwinds_from_the_base_circle() {
+    assert_near(involute(TWENTY), 0.014_904_383_867_3, 1e-12);
     for (kind, teeth) in [
         (GearKind::External, 24),
         (GearKind::External, 60),
@@ -232,14 +233,14 @@ fn both_ways_to_measure_a_leaning_tooth_describe_the_same_gear() {
         (a.base, b.base),
         (a.tip, b.tip),
         (a.root, b.root),
-        (a.half_tooth, b.half_tooth),
-        (a.angle, b.angle),
         // they lean over the same number of teeth
         (a.overlap(6.0), b.overlap(6.0)),
         (a.overlap(6.0), 6.0 * 0.5 / (2.0 * PI)),
     ] {
         assert_near(x, y, 1e-9);
     }
+    assert_near(a.half_tooth, b.half_tooth, 1e-12);
+    assert_near(a.angle, b.angle, 1e-12);
     // with all sizes in one module, the teeth across the axis are taller, which `tip_cut` cannot ask
     // for
     let tall = GearSpec {
