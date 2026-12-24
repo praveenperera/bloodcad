@@ -1,5 +1,12 @@
 # Changes of the engineering supplement
 
+## 1.3.0
+
+- `confirmed.json` keeps apart the 740 values of the catalog whose words stand in their document, and the 5 that were
+  only seen there by eye
+
+No number changed.
+
 ## 1.2.0
 
 - The ten numbers that were read off graphs were read a second time by somebody who did not know the first reading. Both

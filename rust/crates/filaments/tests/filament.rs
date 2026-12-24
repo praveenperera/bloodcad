@@ -4,8 +4,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use bloodcad_filaments::{
     Bars, Catalog, Confirmed, Conflict, Contents, Direction, Fact, Filament, FilamentError, Kind,
-    Of, Process, Supplement, TakesWater, Tested, Totals, Treated, UsersFile, Water, Way, What,
-    layers,
+    Lacks, Of, Process, Question, Supplement, TakesWater, Tested, Totals, Treated, UsersFile,
+    Water, Way, What, layers, outlook,
 };
 use bloodcad_strength::{
     Gap, Known, Lasts, LineWay, Lines, Measurement, Need, ProfileKind, Property, Pulled, Service,
@@ -657,11 +657,7 @@ fn a_value_that_nobody_found_in_its_source_is_evidence_for_nothing() {
     assert!(matches!(&notch.confirmed, Confirmed::NotFound(why) if why.contains("cannot be read")));
     let others = filament.facts().iter().filter(|f| f.id != notch.id);
     assert!(others.clone().count() == 7);
-    assert!(
-        others
-            .into_iter()
-            .all(|f| matches!(f.confirmed, Confirmed::Is(_)))
-    );
+    assert!(others.into_iter().all(|f| f.confirmed.is_found()));
 
     let inland = Filament::choose("inland/PETG/petg_regular", None, &[]).unwrap();
     assert_eq!(inland.facts().len(), 2);
@@ -702,7 +698,9 @@ fn a_color_named_after_a_metal_gets_nothing_from_the_line() {
 #[test]
 fn prints_are_the_weakest_across_their_layers_wherever_somebody_tested_both() {
     let all = layers().unwrap();
-    assert_eq!(all.len(), 53);
+    let pulls = all.iter().filter(|l| l.what == What::Strength).count();
+    let bends = all.iter().filter(|l| l.what == What::BendingStrength);
+    assert_eq!((pulls, bends.count(), all.len()), (53, 19, 72));
     let stronger: Vec<String> = all
         .iter()
         .filter(|l| !l.is_weakest_across())
@@ -712,7 +710,7 @@ fn prints_are_the_weakest_across_their_layers_wherever_somebody_tested_both() {
     // the closest one
     let petg = all
         .iter()
-        .find(|l| l.product == "overture/PETG/petg")
+        .find(|l| l.product == "overture/PETG/petg" && l.what == What::Strength)
         .unwrap();
     assert_eq!((petg.along.1.round(), petg.across.1.round()), (48.0, 46.0));
     // only one source has crossed lines beside bars across the layers
@@ -723,6 +721,39 @@ fn prints_are_the_weakest_across_their_layers_wherever_somebody_tested_both() {
                 .into_iter()
                 .all(|l| l.product == "primacreator/PETG/primaselect_petg")
     );
+}
+
+/// The table of the guide on what one more test would bring
+#[test]
+fn the_guide_says_which_single_test_helps() {
+    let all = outlook().unwrap();
+    let of = |question: Question| {
+        let one = &all[&question];
+        assert_eq!(one.lacks.values().sum::<usize>(), 2324);
+        let by_the_rules = one.by_the_rules.len();
+        assert_eq!(
+            one.lacks.get(&Lacks::Nothing).copied().unwrap_or(0),
+            by_the_rules
+        );
+        let mut lacks = one.lacks.clone();
+        lacks.remove(&Lacks::Nothing);
+        (
+            one.today,
+            by_the_rules,
+            lacks.into_iter().collect::<Vec<_>>(),
+        )
+    };
+    let word = (Lacks::AWordOnTreatment, 9);
+    let along = vec![word, (Lacks::PullAlong, 2303)];
+    assert_eq!(of(Question::Along), (0, 12, along.clone()));
+    assert_eq!(of(Question::Bends), (0, 12, along));
+    let across = vec![word, (Lacks::PullAcross, 2303)];
+    assert_eq!(of(Question::Across), (0, 12, across));
+    let stays = |test| vec![(test, 12), (Lacks::TwoTests, 2312)];
+    let along = (0, 0, stays(Lacks::StayAlong));
+    assert_eq!(of(Question::AlongForAnHour), along);
+    let across = (0, 0, stays(Lacks::StayAcross));
+    assert_eq!(of(Question::AcrossForAnHour), across);
 }
 
 /// What the guide says that the data hold for a load of a moment across the layers, by the rules in it
@@ -758,7 +789,7 @@ fn the_guide_counts_what_the_data_hold() {
                 )
             };
             f.of == Of::TheLine
-                && matches!(f.confirmed, Confirmed::Is(_))
+                && f.confirmed.is_found()
                 && f.stress.as_ref().is_some_and(spread)
                 && f.measurement.as_ref().is_some_and(has_heat)
                 && (filament.takes_water().is_none() || f.water == Known::Is(Water::Damp))

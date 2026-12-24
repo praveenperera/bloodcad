@@ -11,11 +11,13 @@ use crate::filament::{Bars, Fact, Filament, FilamentError, What, average, of_rec
 use crate::report::Way;
 use crate::supplement::{Supplement, Tested};
 
-/// Strength of printed bars of one plastic in one state, along its layers and across them
+/// Strength in a pull or in a bend of printed bars of one plastic in one state, along its layers and across them
 #[derive(Clone, Debug, PartialEq)]
 pub struct Layers {
     /// The product, or the words of a source that names none
     pub product: String,
+    /// A strength in a pull or in a bend
+    pub what: What,
     /// How the lines ran in the bars that were pulled along the layers
     pub way: Way,
     /// The value along the layers, by its id and in MPa
@@ -35,6 +37,7 @@ impl fmt::Display for Layers {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let Self {
             product,
+            what,
             way,
             along: (one, along),
             across: (other, across),
@@ -42,7 +45,7 @@ impl fmt::Display for Layers {
         let percent = 100.0 * across / along;
         write!(
             f,
-            "{product}: across {across:.1} MPa ({other}), {way} {along:.1} MPa ({one}), so {percent:.0} %"
+            "{product}, {what}: across {across:.1} MPa ({other}), {way} {along:.1} MPa ({one}), so {percent:.0} %"
         )
     }
 }
@@ -75,9 +78,9 @@ pub fn layers() -> Result<Vec<Layers>, FilamentError> {
 }
 
 fn pairs_of(product: &str, facts: &[Fact]) -> Vec<Layers> {
-    let strengths = facts
-        .iter()
-        .filter(|f| f.what == What::Strength && f.bars == Bars::Printed);
+    let strengths = facts.iter().filter(|f| {
+        matches!(f.what, What::Strength | What::BendingStrength) && f.bars == Bars::Printed
+    });
     let value = |f: &Fact| Some((f.id.clone(), average(f.stress.as_ref()?)));
     let mut pairs = Vec::new();
     for across in strengths
@@ -88,6 +91,7 @@ fn pairs_of(product: &str, facts: &[Fact]) -> Vec<Layers> {
             if let (Some(a), Some(b)) = (value(along), value(across)) {
                 pairs.push(Layers {
                     product: product.into(),
+                    what: along.what,
                     way: Way::of(&along.pulled),
                     along: a,
                     across: b,
@@ -103,7 +107,8 @@ fn is_pair(along: &Fact, across: &Fact) -> bool {
     let (Some(a), Some(b)) = (&along.measurement, &across.measurement) else {
         return false;
     };
-    matches!(along.pulled, Known::Is(Pulled::InLayers(_)))
+    along.what == across.what
+        && matches!(along.pulled, Known::Is(Pulled::InLayers(_)))
         && along.of == across.of
         && along.conditioning == across.conditioning
         && a.source.document == b.source.document

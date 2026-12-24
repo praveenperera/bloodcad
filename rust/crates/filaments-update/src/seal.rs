@@ -1,6 +1,6 @@
 //! Puts the files of the engineering supplement under a new version, and says what changed
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::fs;
 use std::path::Path;
@@ -130,20 +130,22 @@ pub fn compared(
     folder: &Path,
     addresses: &[String],
     on: &str,
+    by_eye: &BTreeSet<String>,
     not_found: &BTreeMap<String, String>,
 ) -> Result<usize> {
     let catalog = Catalog::bundled()?;
     let mut list = comparisons(folder)?;
     let mut count = 0;
-    let mut left = not_found.clone();
+    let mut left: BTreeSet<&String> = not_found.keys().chain(by_eye).collect();
     for address in addresses {
         let own = values_from(catalog, address);
-        let own = not_found.iter().filter(|(value, _)| own.contains(*value));
-        let own: BTreeMap<_, _> = own.map(|(v, why)| (v.clone(), why.clone())).collect();
-        left.retain(|value, _| !own.contains_key(value));
-        count += list.add(catalog, address, on, own)?;
+        left.retain(|value| !own.contains(*value));
+        let seen = by_eye.intersection(&own).cloned().collect();
+        let missed = not_found.iter().filter(|(value, _)| own.contains(*value));
+        let missed = missed.map(|(v, why)| (v.clone(), why.clone())).collect();
+        count += list.add(catalog, address, on, seen, missed)?;
     }
-    if let Some(value) = left.keys().next() {
+    if let Some(value) = left.first() {
         bail!("the catalog has no \"{value}\" from these addresses");
     }
     fs::write(folder.join(CONFIRMED), list.to_text())?;

@@ -76,6 +76,9 @@ enum Command {
         /// The day, such as `2026-12-24`
         #[arg(long)]
         on: String,
+        /// A value that you saw there, though the text does not give the words of the catalog, in the words of `unread`
+        #[arg(long)]
+        by_eye: Vec<String>,
         /// A value that is not there, in the words of `unread`, then `=` and why
         #[arg(long, value_parser = not_found)]
         not_found: Vec<(String, String)>,
@@ -127,11 +130,13 @@ fn main() -> Result<()> {
         Command::Compared {
             addresses,
             on,
+            by_eye,
             not_found,
             supplement,
         } => {
+            let by_eye = by_eye.into_iter().collect();
             let not_found = not_found.into_iter().collect();
-            let count = compared(&supplement, &addresses, &on, &not_found)?;
+            let count = compared(&supplement, &addresses, &on, &by_eye, &not_found)?;
             println!(
                 "{count} values compared on {on}, {} not found",
                 not_found.len()

@@ -526,7 +526,13 @@ fn a_value_that_changed_after_the_comparison_is_not_confirmed() {
     let address = &catalog().product(path).unwrap().mechanical[0].source_url;
     let mut list = Comparisons::default();
     let none = BTreeMap::new();
-    let count = list.add(catalog(), address, "2026-12-24", none.clone());
+    let count = list.add(
+        catalog(),
+        address,
+        "2026-12-24",
+        BTreeSet::new(),
+        none.clone(),
+    );
     assert_eq!(count.unwrap(), 12);
 
     let strength = |catalog: &Catalog| {
@@ -538,7 +544,7 @@ fn a_value_that_changed_after_the_comparison_is_not_confirmed() {
             .clone()
     };
     let value = strength(catalog());
-    let day = Confirmed::Is(Date::new(2026, 12, 24).unwrap());
+    let day = Confirmed::WordForWord(Date::new(2026, 12, 24).unwrap());
     assert_eq!(list.clone().current(catalog()).of(path, &value), day);
 
     // the same address in a later snapshot, with two digits the other way round
@@ -557,9 +563,15 @@ fn a_value_that_changed_after_the_comparison_is_not_confirmed() {
     assert!(open[address].iter().any(|line| line.contains("63.5")));
     assert!(!list.open(catalog()).contains_key(address));
 
-    let nobody = list.add(catalog(), "https://example.com", "2026-12-24", none.clone());
+    let nobody = list.add(
+        catalog(),
+        "https://example.com",
+        "2026-12-24",
+        BTreeSet::new(),
+        none.clone(),
+    );
     assert!(nobody.unwrap_err().to_string().contains("no value from"));
-    let day = list.add(catalog(), address, "2026-12-32", none);
+    let day = list.add(catalog(), address, "2026-12-32", BTreeSet::new(), none);
     assert!(day.unwrap_err().to_string().contains("is no day"));
 }
 

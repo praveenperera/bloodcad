@@ -265,15 +265,24 @@
   },
   "https://mosaicmfg.com/wp-content/uploads/2026/01/MMTDS-ABS.pdf": {
     "on": "2026-12-24",
-    "values": "216d7c34d90a1f539bc6e4fa08e24a108bebaebe29f0a309714d64d972a6a871"
+    "values": "216d7c34d90a1f539bc6e4fa08e24a108bebaebe29f0a309714d64d972a6a871",
+    "by_eye": [
+      "mosaic/ABS/abs heat deflection at 1.8 MPa direction not said: 97.9 °C"
+    ]
   },
   "https://mosaicmfg.com/wp-content/uploads/2026/01/MMTDS-ASA.pdf": {
     "on": "2026-12-24",
-    "values": "485137825aea4064fe57874875731b98becae7047d78ce000c36e6988be555e0"
+    "values": "485137825aea4064fe57874875731b98becae7047d78ce000c36e6988be555e0",
+    "by_eye": [
+      "mosaic/ASA/asa heat deflection at 1.8 MPa direction not said: 99.8 °C"
+    ]
   },
   "https://mosaicmfg.com/wp-content/uploads/2026/01/MMTDS-PLA.pdf": {
     "on": "2026-12-24",
-    "values": "5a96cdb1a25d586fd0986467d84d0b34fcd7e9c7f8cdd253e0f4f665f6d04e83"
+    "values": "5a96cdb1a25d586fd0986467d84d0b34fcd7e9c7f8cdd253e0f4f665f6d04e83",
+    "by_eye": [
+      "mosaic/PLA/pla heat deflection at 1.8 MPa direction not said: 51.8 °C"
+    ]
   },
   "https://ninjatek.com/wp-content/uploads/Cheetah-TDS.pdf": {
     "on": "2026-12-24",
@@ -414,6 +423,9 @@
   "https://www.arianeplast.com/en/index.php?controller=attachment&id_attachment=152": {
     "on": "2026-12-24",
     "values": "02e6ce93c11112f00533e6575be79df1dba1c53a7e4deae1f03a843bba3737e3",
+    "by_eye": [
+      "arianeplast/PLA/cf_pla heat deflection at 1.8 MPa direction not said: 60 °C"
+    ],
     "not_found": {
       "arianeplast/PLA/cf_pla impact strength with a notch direction not said: 4 kJ/m2": "the row is there, and its number cannot be read"
     }
@@ -444,7 +456,10 @@
   },
   "https://www.fiberthree.de/downloads/F3-PA-Ortho_TDB_EN_v12-2024.pdf": {
     "on": "2026-12-24",
-    "values": "5c35be5f11eaccf30163c39b4a0d768d44c5df6813187e47bc5fb8f4c22bf6e6"
+    "values": "5c35be5f11eaccf30163c39b4a0d768d44c5df6813187e47bc5fb8f4c22bf6e6",
+    "by_eye": [
+      "fiberthree/PA6/f3_pa_ortho strength in a pull along the layers: 49 MPa"
+    ]
   },
   "https://www.fiberthree.de/downloads/F3-PA-Pure-Pro_TDB_EN_v12-2024.pdf": {
     "on": "2026-12-24",

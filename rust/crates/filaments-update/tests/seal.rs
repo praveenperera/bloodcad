@@ -1,6 +1,6 @@
 //! The supplement gets a new version only with a change list, and no number changes in silence
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::PathBuf;
 
@@ -123,12 +123,19 @@ fn a_comparison_is_noted_and_sealed() {
     };
     assert!(is_open());
     let wrong = BTreeMap::from([("a value".to_string(), "a reason".to_string())]);
-    let refused = compared(&folder.0, &addresses, "2026-12-24", &wrong).unwrap_err();
+    let refused = compared(
+        &folder.0,
+        &addresses,
+        "2026-12-24",
+        &BTreeSet::new(),
+        &wrong,
+    )
+    .unwrap_err();
     assert!(refused.to_string().contains("no \"a value\""), "{refused}");
     assert!(is_open());
 
     assert_eq!(
-        compared(&folder.0, &addresses, "2026-12-24", &none).unwrap(),
+        compared(&folder.0, &addresses, "2026-12-24", &BTreeSet::new(), &none).unwrap(),
         8
     );
     assert!(!is_open());

@@ -10,10 +10,10 @@ use bloodcad_strength::{
 use bloodcad_units::Pressure;
 
 use crate::catalog::Catalog;
-use crate::confirmed::Confirmed;
 use crate::contents::Contents;
 use crate::filament::{Bars, Fact, Filament, FilamentError, Of, What};
 use crate::layers::{Layers, layers};
+use crate::outlook::{Lacks, Outlook, Question, outlook};
 use crate::published::Kind;
 use crate::state::Treated;
 
@@ -434,7 +434,7 @@ fn write_fact(f: &mut fmt::Formatter<'_>, fact: &Fact, source: usize) -> fmt::Re
         f.write_str(", which only tells about a part that is treated in the same way")?;
     }
     write!(f, ", {}", fact.of)?;
-    if !matches!(fact.confirmed, Confirmed::Is(_)) {
+    if !fact.confirmed.is_found() {
         write!(f, ", {}", fact.confirmed)?;
     }
     writeln!(f, " [{source}: {}]", fact.id)
@@ -530,6 +530,8 @@ pub struct Totals {
     pub unconfirmed: Vec<String>,
     /// Products that count as damp unless somebody says that they stay dry
     pub take_water: usize,
+    /// For how many products each kind of question can be answered, and what the others lack
+    pub outlook: BTreeMap<Question, Outlook>,
     /// Strength along the layers and across them, wherever somebody tested both on the same plastic
     pub layers: Vec<Layers>,
 }
@@ -540,6 +542,7 @@ impl Totals {
         let catalog = Catalog::bundled()?;
         let mut totals = Self {
             products: catalog.products().len(),
+            outlook: outlook()?,
             layers: layers()?,
             ..Self::default()
         };
@@ -551,7 +554,7 @@ impl Totals {
             }
             totals.with_a_value += 1;
             for fact in filament.facts() {
-                if !matches!(fact.confirmed, Confirmed::Is(_)) {
+                if !fact.confirmed.is_found() {
                     let Fact {
                         id, what, printed, ..
                     } = fact;
@@ -590,6 +593,7 @@ impl fmt::Display for Totals {
             unconfirmed,
             take_water,
             layers,
+            outlook,
         } = self;
         writeln!(
             f,
@@ -613,6 +617,20 @@ impl fmt::Display for Totals {
             }
             for (reasons, count) in &standing.short_of {
                 writeln!(f, "  not for {count}: {}", reasons.join(", "))?;
+            }
+        }
+        for (question, one) in outlook {
+            writeln!(
+                f,
+                "{question}, for a part that was not treated: {} products with an answer of the solver today, {} by the rules",
+                one.today,
+                one.by_the_rules.len()
+            )?;
+            for product in &one.by_the_rules {
+                writeln!(f, "  {product}")?;
+            }
+            for (lacks, count) in one.lacks.iter().filter(|(l, _)| **l != Lacks::Nothing) {
+                writeln!(f, "  {count} lack {lacks}")?;
             }
         }
         writeln!(f, "values that do not go together: {}", conflicts.len())?;

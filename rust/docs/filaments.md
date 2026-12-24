@@ -70,8 +70,9 @@ cargo run -p bloodcad-filaments-update -- compared ADDRESS --on 2026-12-24 \
   --not-found "arianeplast/PLA/cf_pla impact strength with a notch direction not said: 4 kJ/m2=it cannot be read"
 ```
 
-Then seal the supplement as below. A value that is not confirmed stays in the report with that word, and the solver does
-not get it.
+A value whose words do not stand in the document as they are, but that somebody saw there, say in a picture, is named
+with `--by-eye "…"`. The report keeps the two kinds apart. Then seal the supplement as below. A value that is not
+confirmed stays in the report with that word, and the solver does not get it.
 
 ## The engineering supplement
 
@@ -144,7 +145,7 @@ Open the document itself and read all of it. A number from a search result, a sh
 Write the file into `sources`, tell the change in `CHANGES.md` under the new version, and seal it:
 
 ```sh
-cargo run -p bloodcad-filaments-update -- seal 1.3.0
+cargo run -p bloodcad-filaments-update -- seal 1.4.0
 ```
 
 This reads every file, looks for its products in the catalog, prints which records are new, changed or gone, and writes
@@ -197,7 +198,7 @@ line and the color that your file gives it.
 
 ## What the data can answer today
 
-Counted on 2026-12-24 with `coverage`, for the catalog of commit `c2834d9b` and the supplement 1.2.0:
+Counted on 2026-12-24 with `coverage`, for the catalog of commit `c2834d9b` and the supplement 1.3.0:
 
 | Of 2,324 products | Products |
 | --- | --- |
@@ -228,13 +229,24 @@ hold for it:
   number without a spread. The test on PETG PrimaSelect was on a color that the paper does not name clearly
 - The other products have no printed bars that were pulled across the layers, or their sheets do not say the direction
 
+`coverage` also counts for each question what the solver answers today, what it can answer once it has all rules of this
+page, and which single test the others lack. A test here is one of three printed bars or more with everything about them
+told. The part is not treated and stays at 23 °C:
+
+| Question | Today | By the rules | What the others lack |
+| --- | --- | --- | --- |
+| a load of a moment along the layers | 0 | 12 | 9 a word on treatment, 2,303 a pull with crossed lines |
+| a load of a moment across the layers | 0 | 12 | 9 a word on treatment, 2,303 a pull of bars printed standing up |
+| how far a part bends | 0 | 12 | 9 a word on treatment, 2,303 a pull with crossed lines |
+| a load that stays for an hour, along | 0 | 0 | 12 one load that stays, 2,312 a pull and a load that stays |
+| the same across | 0 | 0 | 12 one load that stays, 2,312 a pull and a load that stays |
+
 ### Where the catalog says less than its sources
 
-122 documents are behind the 748 values. 121 could be opened, and 740 of the quotes stand in them word for word. Six
-more were compared by eye. For one of these, the impact strength of Arianeplast CF PLA, the row is there and the number
-could not be made out. Two values, of `inland/PETG/petg_regular`, are on a page that did not open. These three are not
-confirmed. No value had its
-directions mixed up. What the sheets say and the catalog leaves out is in the supplement:
+122 documents are behind the 748 values. 121 could be opened, and 740 of the quotes stand in them word for word. Five
+more were found there by eye. For the impact strength of Arianeplast CF PLA the row is there, but its number cannot be
+made out. Two values, of `inland/PETG/petg_regular`, are on a page that did not open. These last three are not confirmed.
+No value had its directions mixed up. What the sheets say and the catalog leaves out is in the supplement:
 
 - **Wet nylon.** Overture Easy Nylon takes 50.3 MPa across the layers when it is dry, and 14.4 MPa after 15 days in air
   of 50 % humidity. PolyMide CoPA takes 45.8 and 13.7 MPa. The catalog has the dry values only, and for CoPA not even
@@ -249,8 +261,8 @@ directions mixed up. What the sheets say and the catalog leaves out is in the su
 
 ### Are prints always the weakest across their layers?
 
-In every test that we have, yes. `layers` lists all 53 pairs of tests along and across the layers on the same plastic in
-the same state. Across them the bars took 5 % to 88 % less, and never more:
+In every test that we have, yes. `layers` lists all 72 pairs of tests along and across the layers on the same plastic in
+the same state, 53 of pulls and 19 of bends. Across them the bars took 5 % to 88 % less, and never more:
 
 ```sh
 cargo run -p bloodcad-filaments-update -- layers

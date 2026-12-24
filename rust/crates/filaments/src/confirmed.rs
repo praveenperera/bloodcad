@@ -21,18 +21,28 @@ pub(crate) const FILE: &str = "confirmed.json";
 /// Whether a number stands in its source
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Confirmed {
-    /// Somebody found it there on this day
-    Is(Date),
+    /// It stands there word for word, as compared on this day
+    WordForWord(Date),
+    /// Somebody looked at the document on this day and saw it, though its text does not give the words of the catalog
+    ByEye(Date),
     /// Somebody opened the document and did not find it, for this reason
     NotFound(String),
     /// Nobody has opened the document for these values
     NotCompared,
 }
 
+impl Confirmed {
+    /// Whether somebody found the number in its source, in either way
+    pub fn is_found(&self) -> bool {
+        matches!(self, Self::WordForWord(_) | Self::ByEye(_))
+    }
+}
+
 impl fmt::Display for Confirmed {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Is(day) => write!(f, "found in its source on {day}"),
+            Self::WordForWord(day) => write!(f, "found in its source word for word on {day}"),
+            Self::ByEye(day) => write!(f, "seen in its source by eye on {day}"),
             Self::NotFound(why) => write!(f, "NOT CONFIRMED: {why}"),
             Self::NotCompared => {
                 f.write_str("NOT CONFIRMED: nobody has compared it with its source")
@@ -49,6 +59,9 @@ pub struct Compared {
     pub on: String,
     /// The digest of the values that the catalog had from there on that day
     pub values: String,
+    /// Those that somebody saw there by eye, and not word for word
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub by_eye: BTreeSet<String>,
     /// Those that are not there, or that could not be read, each with why
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub not_found: BTreeMap<String, String>,
@@ -119,6 +132,14 @@ impl Comparisons {
                 let place = format!("{FILE}, {address}, not_found, {value}");
                 return Err(DataError::at(place, &"it has to say why"));
             }
+            if let Some(value) = compared
+                .by_eye
+                .iter()
+                .find(|v| compared.not_found.contains_key(*v))
+            {
+                let place = format!("{FILE}, {address}, by_eye, {value}");
+                return Err(DataError::at(place, &"it is in not_found too"));
+            }
         }
         Ok(list)
     }
@@ -137,6 +158,7 @@ impl Comparisons {
         catalog: &Catalog,
         address: &str,
         on: &str,
+        by_eye: BTreeSet<String>,
         not_found: BTreeMap<String, String>,
     ) -> Result<usize, DataError> {
         let FromThere { lines, digest } = FromThere::of(catalog, address);
@@ -146,7 +168,8 @@ impl Comparisons {
                 &"the catalog has no value from there",
             ));
         }
-        if let Some(value) = not_found.keys().find(|v| !lines.contains(*v)) {
+        let mut exceptions = not_found.keys().chain(&by_eye);
+        if let Some(value) = exceptions.find(|v| !lines.contains(*v)) {
             return Err(DataError::at(
                 address,
                 &format!("the catalog has no \"{value}\" from there"),
@@ -155,6 +178,7 @@ impl Comparisons {
         let compared = Compared {
             on: on.into(),
             values: digest,
+            by_eye,
             not_found,
         };
         self.0.insert(address.into(), compared);
@@ -188,6 +212,9 @@ impl Comparisons {
     pub(crate) fn lines(&self) -> impl Iterator<Item = (String, String)> {
         self.0.iter().map(|(address, compared)| {
             let mut says = format!("compared on {}, values {}", compared.on, compared.values);
+            for value in &compared.by_eye {
+                says += &format!(", by eye: {value}");
+            }
             for (value, why) in &compared.not_found {
                 says += &format!(", not found: {value} ({why})");
             }
@@ -206,10 +233,13 @@ impl Current {
         let Some(compared) = self.0.0.get(&value.source_url) else {
             return Confirmed::NotCompared;
         };
-        let why = compared.not_found.get(&line(product, value));
+        let line = line(product, value);
+        let is_by_eye = compared.by_eye.contains(&line);
+        let why = compared.not_found.get(&line);
         match (why, date(&compared.on)) {
             (Some(why), _) => Confirmed::NotFound(why.clone()),
-            (None, Some(day)) => Confirmed::Is(day),
+            (None, Some(day)) if is_by_eye => Confirmed::ByEye(day),
+            (None, Some(day)) => Confirmed::WordForWord(day),
             (None, None) => Confirmed::NotCompared,
         }
     }

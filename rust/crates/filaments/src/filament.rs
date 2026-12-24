@@ -513,7 +513,7 @@ fn of_sheet(choice: Choice<'_>, value: &Published, number: usize, supplement: &S
         other => What::Sheet(other),
     };
     let property = match (&pulled, &confirmed) {
-        (Known::Is(pulled), Confirmed::Is(_)) => {
+        (Known::Is(pulled), Confirmed::WordForWord(_) | Confirmed::ByEye(_)) => {
             values(value).and_then(|v| property(what, pulled, v))
         }
         _ => None,
@@ -760,7 +760,10 @@ pub(crate) fn of_record(choice: Option<Choice<'_>>, document: &Document, record:
         conditioning: record.conditioning.clone(),
         treated: record.treated.clone(),
         water: record.water.clone(),
-        confirmed: Confirmed::Is(document.read_on),
+        confirmed: match record.reading {
+            Reading::Printed => Confirmed::WordForWord(document.read_on),
+            Reading::OffAGraph { .. } => Confirmed::ByEye(document.read_on),
+        },
         printed: record.measured.as_printed().into(),
         stress: match &record.measured {
             Measured::Strength(r)
