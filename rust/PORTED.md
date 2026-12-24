@@ -119,7 +119,7 @@ None of these is started. They stand by what they are for.
 | Curves and paths | `curve_function`, `curve_space`, `path_noisy`, `path_text` |
 | Sketches with rules, lofts and leaning walls | `sketch`, `sketch_draft`, `sketch_loft`, `sketch_nest`, `sketch_round`, `sketch_shadow`, `sketch_walls`, `sketch_wire` |
 | Sweeps | `sweep_bends`, `sweep_extrude`, `sweep_frames`, `sweep_laws`, `sweep_match`, `sweep_path`, `sweep_pipe`, `sweep_spring`, `sweep_stations`, `sweep_until`, `sweep_wall` |
-| Features of a part | `drag`, `draft`, `lap`, `pattern`, `round_faces`, `thread` |
+| Features of a part | `drag`, `draft`, `lap`, `round_faces`, `thread` |
 | Joints | `joint`, `joint_ball`, `joint_bayonet`, `joint_box_hinge`, `joint_hinge`, `joint_hinge_pin`, `joint_latch`, `joint_latch_change`, `joint_lid`, `joint_pocket`, `joint_slide`, `joint_snap`, `joint_tongue` |
 | Motion | `motion`, `motion_drop`, `motion_looks`, `motion_path`, `motion_rest` |
 | Measuring and printing | `printing_direction` |

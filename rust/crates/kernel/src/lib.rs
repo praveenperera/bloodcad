@@ -56,6 +56,7 @@ mod offset;
 mod order;
 mod paint;
 mod path;
+mod pattern;
 mod pick;
 mod placement;
 mod plane;
@@ -182,6 +183,7 @@ pub use path::{
     Arrival, Chain, ChainPen, Corner, CornerCut, EllipseOptions, Loop, Path, RectanglePosition,
     SmoothOptions, polyside_inner_radius, toward,
 };
+pub use pattern::{CopyCircle, CopyRow};
 pub use pick::FaceReach;
 pub use placement::{Placement, PlacementError};
 pub use plane::{Axis, Direction, Plane, PlaneName};
