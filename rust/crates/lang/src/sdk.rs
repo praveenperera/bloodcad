@@ -125,6 +125,12 @@ impl Color {
     }
 }
 
+impl From<bloodcad::Color> for Color {
+    fn from(own: bloodcad::Color) -> Self {
+        Self([own.red, own.green, own.blue].map(i64::from))
+    }
+}
+
 /// The most conditions of one description, those of the descriptions in it included
 const MOST_CONDITIONS: usize = 1000;
 
@@ -803,6 +809,22 @@ fn drawings(all: &mut Registry) {
     );
 }
 
+/// The one character of a text
+fn only_character(text: &str) -> Result<char> {
+    let mut all = text.chars();
+    match (all.next(), all.next()) {
+        (Some(only), None) => Ok(only),
+        _ => Err(Fault::new(
+            FaultCode::BadCount,
+            "character",
+            format!(
+                "a text of one character is needed, and this has {}",
+                text.chars().count()
+            ),
+        )),
+    }
+}
+
 fn text(all: &mut Registry) {
     all.file(Font::parse);
     all.case::<TextAlign, _, _>("Left", "each line starts at the origin", [], || {
@@ -863,6 +885,12 @@ fn text(all: &mut Registry) {
             };
             font.measure(&text, size, &options)
         },
+    );
+    all.function(
+        "has",
+        "whether the font has a letter for a character, which is a text of one",
+        ["font", "character"],
+        |font: Font, character: String| font.has(only_character(&character)?),
     );
     all.function(
         "capital_height",
@@ -1060,6 +1088,24 @@ fn places(all: &mut Registry) {
         |direction: Direction, other: Direction| direction.angle_to(other),
     )
     .in_order();
+    all.function(
+        "x",
+        "how much of it goes to the right, from -1 to 1. The squares of its three shares add up to 1",
+        ["direction"],
+        |direction: Direction| direction.x(),
+    );
+    all.function(
+        "y",
+        "how much of it goes to the back, from -1 to 1",
+        ["direction"],
+        |direction: Direction| direction.y(),
+    );
+    all.function(
+        "z",
+        "how much of it goes up, from -1 to 1",
+        ["direction"],
+        |direction: Direction| direction.z(),
+    );
     all.function(
         "direction",
         "the way from the origin to a point",

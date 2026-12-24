@@ -135,7 +135,8 @@ shows the names. Arguments of type `Option<T>` may be left out, and take a plain
   drawing goes up on every plane that is not level, and `.with_x(X)?` turns it there
 - `half.revolve(around: Z, on: FRONT)?` makes a turned part from half of its section, with the distance from the axis as x and the height as y
 - `cylinder` and `cone` stand upright at a point. `cylinder_along(from: a, to: b, radius: 2mm)?` lies or leans, as for a hole from the side
-- `at + Z * 5mm` is the point 5 mm above another, and `axis.at(5mm)` one along an axis. `way.angle_to(other)` is the angle between two directions
+- `at + Z * 5mm` is the point 5 mm above another, and `axis.at(5mm)` one along an axis. `way.angle_to(other)` is the angle between two directions,
+  and `way.x()`, `way.y()` and `way.z()` are its shares, from -1 to 1
 - `solid.moved((0mm, 0mm, 5mm))?` shifts, `solid.moved(turn(30deg, around: Z))?` turns, and `mirror(through: plane)` mirrors
 
 ## Steps that can fail
@@ -416,6 +417,8 @@ room: a printed pocket needs about 0.3 mm on every side.
 STL and OBJ have no unit, so the model names it. A drawing says in `scale_source()` whether it has one, and in `skipped()` what was left
 out, such as texts. A mesh that is open or passes through itself is refused, and nothing is repaired in silence.
 
+- A part of a mesh file has a `name()`, and tells its `color()` and its `material()` where the file gives them.
+  `triangle_count()` says how dense it is
 - `file.parts()[0].repaired()?` makes a sound solid of a broken mesh. `.solid` is the part, and `.report` says what was changed: `.told` in words,
   `.holes` and `.dropped` one by one. It closes holes up to 10 mm wide. `close_holes: 30mm` allows wider ones, and `cut_at: plane` cuts the
   ragged bottom of a scan flat and keeps what lies in front of the plane
@@ -474,7 +477,7 @@ when a part hangs over the bed. A spot needs a `plate`, and the pieces of a `spl
 ## Text and long parts
 
 - `font.draw(text, size, align: .Center)?` gives a `Drawing` from an `input font: Font = "file.ttf"`. Let raised letters begin a little inside of
-  the part, and engraved ones end a little outside of its face
+  the part, and engraved ones end a little outside of its face. `font.has("é")?` tells whether it has a letter for a character
 - `split("rail", solid, seams: solid.seams(along: X, pieces: 3, joint)?)?` cuts a part that is longer than the bed. A `joint` is `.Pins()`,
   `.Dovetails(slide: Z)` or `.Flat`, and `printer.pieces_for(length, joint)` counts the pieces
 - `solid.cut_all(tools)?` and `join_all(solids)?` take a list in one step, which is faster for many small ones
