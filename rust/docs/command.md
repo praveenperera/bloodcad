@@ -8,6 +8,7 @@ bloodcad check models/starter.bcad width=80mm                       # check, bui
 bloodcad check models/starter.bcad --file sizes.json                # sizes from a file
 bloodcad check models/starter.bcad --ends                           # also with the sizes at the ends of their ranges
 bloodcad export models/starter.bcad width=80mm --out out/starter    # the same, then write the files
+bloodcad ready models/starter.bcad                                   # everything before a print, with OrcaSlicer. Only then the files
 bloodcad export models/starter.bcad --step starter.step               # also a STEP file of the finished object, for a CAD program
 bloodcad calls Solid                                                # what makes a Solid and what works on one
 bloodcad explain open_path                                          # what a code in an error means, with an example
@@ -112,7 +113,7 @@ that was killed.
 
 ## The time of a build
 
-A build may take 120 s, and its checks as long again. `--seconds N` of `check` and `export` changes that, up to 3600. The limits of
+A build may take 120 s, and its checks as long again. `--seconds N` of `check`, `export` and `ready` changes that, up to 3600. The limits of
 memory and steps stay.
 
 ## The files of an export
@@ -125,6 +126,27 @@ know them by it. `--anew` lays them out as for the first time and removes the fi
 never replaced: the export is refused then, also where `check` had only called the files stale, as it does not know of files that no export
 has named. Only a changed picture just stays. Lines that begin with `left` name files of an earlier export that are still there. After
 `--anew` such a file no longer fits the new ones, so do not open it together with them.
+
+## Before a print
+
+`ready` does everything before a print and writes the files only if all of it passes: the checks, the files of the parts as another program
+reads them, the ends of the ranges as `check --ends` does, and OrcaSlicer. That opens the file and slices every plate in a container of
+Docker without a network. The first time downloads about 500 MB. It has settings of its own for the bed of the printer in use, and never
+sees your projects or settings.
+
+- Every part has to keep its name, size, place, filament, paint and supports, and with walls and infill everywhere no place of it may stay
+  without plastic
+- A part that would print in the air fails, unless the model says itself how it prints: `supports: .Everywhere`, or `.Off` with a
+  `most_reach`
+- Each plate comes with its grams and its time, for `--walls N` walls and 15% infill at slow speeds, so your own slicer says less
+- `--no-ends` and `--no-slicer` leave a step out. Only a file that OrcaSlicer sliced is ever called ready. Without Docker the answer is that
+  slicing was not done, with exit code 2
+
+In the JSON `ready` is `null` for the other commands, and when the checks do not get that far. `verdict` is `ready`, `not_ready`,
+`not_sliced`, or `still_the_starter` for a model of `bloodcad new` that nobody changed. `project` is the file to open in the folder of the
+export. `slicer` has `state`, which is `done`, `refused`, `not_done` or `left_out`, with `reason`, `walls`, `plates` with `grams`, `layers`,
+`seconds` and `support_mm3`, `problems`, `in_the_air` and `notes`. `faults` and `notes` are about the files of the parts, and `changed`
+names files that somebody changed while it ran.
 
 ## Measuring a file
 

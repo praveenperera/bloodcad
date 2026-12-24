@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 bloodcad = { workspace = true }
+bloodcad-check = { workspace = true }
 bloodcad-kernel = { workspace = true }
 bloodcad-lang = { workspace = true }
 bloodcad-trig = { workspace = true }
@@ -17,12 +18,11 @@ mimalloc = { workspace = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
 sha2 = { workspace = true }
+tempfile = "3"
 
 [dev-dependencies]
-bloodcad-check = { workspace = true }
 bloodcad-compare = { path = "../compare" }
 bloodcad-models = { path = "../models" }
-tempfile = "3"
 
 [lints]
 workspace = true

@@ -12,6 +12,7 @@ mod measure;
 mod model;
 mod new;
 mod printer;
+mod ready;
 mod show;
 mod values;
 
@@ -68,6 +69,7 @@ fn answer(command: Command) -> Answer {
         Command::Check(job) => model::check(&job),
         Command::Export(job) => model::export(&job),
         Command::List(job) => list::list(&job),
+        Command::Ready(job) => ready::ready(&job),
         Command::Measure(job) => measure::measure(&job),
         Command::Guide(job) => guide::guide(&job),
         Command::New(job) => new::new(&job),
