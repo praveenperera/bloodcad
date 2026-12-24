@@ -511,6 +511,7 @@ Order and names
   only in a function
 - Arguments run in the order of the parameters. The other value of `or` and the reasons of `ok_or` and `ensure` run only where they are needed
 - A value and a function may have the same name, as a call always means the function. `printer` is taken
+- A function of the model goes before a call of the language with the same name: with a `fn size` of your own, `bounds.size()` means yours
 - The default and the range of an input may do arithmetic and call functions, and `dbg` is an error in them
 - On the command line, the case of an enum goes with or without its dot, in letters of any size: `mouth=plain`
 - `printer.hole(4mm)` is 4 mm and the hole allowance of the profile, which is 0.2 mm where nobody measured it

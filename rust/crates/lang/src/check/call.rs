@@ -579,6 +579,10 @@ impl Checker<'_> {
                 return Err(told);
             }
         };
+        if let Some(problem) = self.hides(name, &signature, receiver.as_ref(), arguments) {
+            self.check_loose(arguments);
+            return Err(self.tell(problem));
+        }
         let codes = self.arguments(
             &name.text,
             &signature.parameters,
@@ -588,6 +592,64 @@ impl Checker<'_> {
             None,
         );
         self.call_with(function, &signature, codes, name.span, span)
+    }
+
+    /// The problem of a call that was meant for one of the language, where the model has a function with the same name
+    fn hides(
+        &self,
+        name: &Name,
+        signature: &Signature,
+        receiver: Option<&Receiver<'_>>,
+        arguments: &[Argument],
+    ) -> Option<Diagnostic> {
+        let mut hidden = self.registry.named(&name.text);
+        let has = |parameters: &[Parameter], written: &Name| {
+            parameters.iter().any(|own| own.name == written.text)
+        };
+        let problem = match receiver {
+            Some(receiver) => {
+                let found = &receiver.value.ty;
+                let takes = |parameters: &[Parameter]| {
+                    let first = parameters.first();
+                    first.is_some_and(|first| self.stands_for(found, &first.ty))
+                };
+                let of_core = core::find(&name.text).is_some_and(|own| own.takes(found));
+                let is_hidden = of_core || hidden.any(|own| takes(&own.parameters));
+                if !is_hidden || takes(&signature.parameters) {
+                    return None;
+                }
+                let expected = match signature.parameters.first() {
+                    Some(first) => first.ty.to_string(),
+                    None => "nothing".into(),
+                };
+                let text = format!(
+                    "`{}` is a function of this model, and it does not work on {}",
+                    name.text,
+                    article(found)
+                );
+                Diagnostic::new(ErrorCode::TypeMismatch, receiver.expr.span, text)
+                    .mismatch(expected, found.to_string())
+            }
+            None => {
+                let names = || arguments.iter().filter_map(|own| own.name.as_ref());
+                let odd = names().find(|own| !has(&signature.parameters, own))?;
+                if !hidden.any(|own| names().all(|written| has(&own.parameters, written))) {
+                    return None;
+                }
+                let text = format!(
+                    "`{}` is a function of this model, and it has no `{}`",
+                    name.text, odd.text
+                );
+                Diagnostic::new(ErrorCode::UnknownArgument, odd.span, text)
+            }
+        };
+        let place = self.functions.get(&name.text)?.syntax.name.span;
+        let hint = format!(
+            "for the `{}` of the language, give the function of the model another name",
+            name.text
+        );
+        let note = "the function of the model, which hides the other one";
+        Some(problem.hint(hint).note(place, note))
     }
 
     /// A call of a function of the model whose values are ready
