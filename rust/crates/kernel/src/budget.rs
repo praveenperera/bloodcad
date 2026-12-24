@@ -154,3 +154,6 @@ impl SharedBudget {
         work()
     }
 }
+
+#[cfg(kani)]
+mod proofs;

@@ -296,5 +296,7 @@ pub(crate) fn rank_of(x: f64) -> u64 {
     }
 }
 
+#[cfg(kani)]
+mod proofs;
 #[cfg(test)]
 mod tests;

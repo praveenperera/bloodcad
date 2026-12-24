@@ -26,7 +26,7 @@ sha2 = "0.10"
 [workspace.lints.rust]
 missing_docs = "warn"
 unsafe_code = "deny"
-unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] }
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)", "cfg(verus_keep_ghost)"] }
 
 [profile.release]
 # a wrong index or an overflow in geometry must stop, not make a wrong part

@@ -81,3 +81,6 @@ impl fmt::Display for Clearance {
         self.0.fmt(f)
     }
 }
+
+#[cfg(kani)]
+mod proofs;

@@ -225,3 +225,6 @@ fn product(factors: impl Iterator<Item = (&'static str, i8)>, nothing: &str) -> 
         more => format!("{above} / ({})", more.join(" * ")),
     }
 }
+
+#[cfg(kani)]
+mod proofs;

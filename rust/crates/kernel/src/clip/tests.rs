@@ -1,7 +1,7 @@
 use std::f64::consts::PI;
 
-use super::{Clipper, SCANNED, Seam, Weave};
-use crate::ids::{Id, PointId};
+use super::{Clipper, SCANNED, Seam, Weave, settle_joins};
+use crate::ids::{Id, PointId, Side};
 use crate::region::{Region, polygon_area};
 use crate::trig::sin_cos;
 use crate::vector::{V2, v2};
@@ -303,4 +303,53 @@ fn an_index_finds_the_same_outlines_and_ears_where_loops_touch() {
             assert_eq!(indexed.corners, looked.corners);
         }
     }
+}
+
+/// Calls `look` with every order of the first `count` numbers
+fn every_order(count: usize, look: &mut impl FnMut(&[usize])) {
+    fn from(at: usize, order: &mut Vec<usize>, look: &mut impl FnMut(&[usize])) {
+        if at == order.len() {
+            look(order);
+            return;
+        }
+        for k in at..order.len() {
+            order.swap(at, k);
+            from(at + 1, order, look);
+            order.swap(at, k);
+        }
+    }
+    from(0, &mut (0..count).collect(), look);
+}
+
+/// Every way to join both sides of some edges and the sides of triangles in pairs, with up to 8 of
+/// them in all
+#[test]
+fn each_side_gets_one_partner_that_leads_back_whatever_lies_between_them() {
+    let mut looked = 0;
+    for (edges, sides) in [(0, 2), (0, 8), (1, 2), (1, 6), (2, 2), (2, 4), (3, 2)] {
+        let seam = |k: usize| {
+            if k < 2 * edges {
+                Seam::edge(k / 2, k % 2 == 1)
+            } else {
+                Seam::Side(Side::new(k - 2 * edges))
+            }
+        };
+        every_order(2 * edges + sides, &mut |order| {
+            let joins: Vec<(Seam, Seam)> = order
+                .chunks(2)
+                .map(|two| (seam(two[0]), seam(two[1])))
+                .collect();
+            let mut partner = vec![None; sides];
+            for (one, other) in settle_joins(&joins) {
+                assert_eq!(partner[one.row()].replace(other), None);
+            }
+            for h in (0..sides).map(Side::new) {
+                let other = partner[h.row()].expect("every side has a partner");
+                assert_ne!(other, h);
+                assert_eq!(partner[other.row()], Some(h));
+            }
+            looked += 1;
+        });
+    }
+    assert_eq!(looked, 2 + 40320 + 24 + 40320 + 720 + 40320 + 40320);
 }
