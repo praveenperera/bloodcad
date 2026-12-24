@@ -59,6 +59,7 @@ test "a dome shrinks by more than the round on its edge" { check_exact_wall("dom
 test "a wall around a rounded box whose edge has a narrow strip of facets" { check_exact_wall("domes", 63)? }
 test "a wall in a short pipe whose oval is little wider than its round end" { check_exact_wall("pipes", 1016)? }
 test "a wall in a domed box whose steps cannot all go without bending flat facets" { check_exact_wall("domes", 50)? }
+test "a domed box with a step beside its corner grows evenly" { check_exact_wall("domes", 2025)? }
 
 test "a handle whose narrow facets only have to turn grows without a grid" {
     let c = hollow_case("handles", 42)?
