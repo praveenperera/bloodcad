@@ -27,9 +27,14 @@ dependencies = [
 name = "bloodcad"
 version = "0.1.0"
 dependencies = [
+ "bloodcad-check",
  "bloodcad-kernel",
  "bloodcad-units",
+ "serde",
+ "serde_json",
  "sha2",
+ "tempfile",
+ "zip",
 ]
 
 [[package]]

@@ -30,15 +30,18 @@ mod fault;
 mod filament;
 mod font;
 mod joint;
+mod json;
 mod name;
 mod part;
 mod path;
 mod place;
 mod point;
+mod print;
 mod printer;
 mod report;
 mod require;
 mod solid;
+mod text;
 mod verify;
 
 pub use bloodcad_units::{
