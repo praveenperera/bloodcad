@@ -41,6 +41,7 @@ mod moments;
 mod nearest;
 mod paint;
 mod path;
+mod placement;
 mod plane;
 mod primitive;
 mod printing;
@@ -111,6 +112,7 @@ pub use path::{
     Arrival, Chain, ChainPen, Corner, CornerCut, EllipseOptions, Loop, Path, RectanglePosition,
     SmoothOptions, polyside_inner_radius, toward,
 };
+pub use placement::{Placement, PlacementError};
 pub use plane::{Axis, Direction, Plane, PlaneName};
 pub use primitive::{
     BoxPosition, RingOptions, RoundOptions, block, cone, cylinder, ellipsoid, sphere, torus,

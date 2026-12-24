@@ -80,6 +80,7 @@ free-form surfaces](PORTED-fields.md), and [files of other programs](PORTED-file
 | `printing_reach` | `printing/{reach,bridges}.rs` | Ported |
 | `printing_unaided` | `printing/unaided.rs` | Ported |
 | `printing_walls` | `walls.rs`, `walls/across.rs`, `walls/floor.rs` | Ported. A `Taper` proves its angle once, so the measurements themselves cannot fail |
+| `placement` | `placement.rs` | Ported |
 | `profile` | `profile.rs` | Ported |
 | `region` | `region.rs` | Ported |
 | `sketch_sheet` | `sheet.rs` | Ported. `Sheet.wires`, `Solid.punch` and `Solid.sheet` not yet |
@@ -117,7 +118,7 @@ None of these is started. They stand by what they are for.
 | Exact bodies of CAD programs | `trimmed`, `trimmed_curve`, `trimmed_roll`, `trimmed_sew`, `trimmed_sheet`, `trimmed_spline`, `trimmed_swept` |
 | Gears | `gear`, `gear_bevel`, `gear_drive`, `gear_in_place`, `gear_planetary`, `gear_profile`, `gear_rack`, `gear_ring`, `gear_root`, `gear_solid`, `gear_wall`, `gear_worm`, `geneva` |
 | Joints | `joint`, `joint_ball`, `joint_bayonet`, `joint_box_hinge`, `joint_hinge`, `joint_hinge_pin`, `joint_latch`, `joint_latch_change`, `joint_lid`, `joint_pocket`, `joint_slide`, `joint_snap`, `joint_tongue` |
-| Assemblies and motion | `assembly`, `assembly_check`, `mates`, `mates_geometry`, `mates_linear`, `mates_solve`, `mates_together`, `motion`, `motion_drop`, `motion_looks`, `motion_path`, `motion_rest`, `placement` |
+| Assemblies and motion | `assembly`, `assembly_check`, `mates`, `mates_geometry`, `mates_linear`, `mates_solve`, `mates_together`, `motion`, `motion_drop`, `motion_looks`, `motion_path`, `motion_rest` |
 | Measuring and printing | `printing_direction` |
 | Repair, and surfaces found in files | `heal`, `heal_edge`, `repair`, `repair_cut`, `repair_doubt`, `repair_flaps`, `repair_holes`, `shapes`, `shapes_faces`, `shapes_family`, `shapes_fit`, `shapes_grow`, `shapes_net`, `shapes_proof`, `shapes_rolled`, `shapes_scatter`, `shapes_snap`, `simplify`, `simplify_ground`, `simplify_proof`, `simplify_thin` |
 | Files, colors and messages | `color`, `dxf`, `glb`, `glb_scene`, `import_outline`, `obj`, `show` |
