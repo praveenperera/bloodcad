@@ -358,7 +358,7 @@ impl Bands {
 
 /// Where the lines to the left of a corner at the origin meet, both at distance one. `None` when
 /// that is over four away
-fn miter_tip(before: V2, after: V2) -> Option<V2> {
+pub(crate) fn miter_tip(before: V2, after: V2) -> Option<V2> {
     let (a, b) = (before.left(), after.left());
     let middle = a.dot(b);
     if middle <= -1.0 + 1e-9 {
@@ -371,7 +371,7 @@ fn miter_tip(before: V2, after: V2) -> Option<V2> {
 }
 
 /// Positive where the way from one edge into the next turns left, and negative where it turns right
-fn corner_turn(c: Curve, d: Curve) -> f64 {
+pub(crate) fn corner_turn(c: Curve, d: Curve) -> f64 {
     let h = c.heading(1.0);
     let turn = h.cross(d.heading(0.0));
     if turn.abs() > 1e-2 || h.dot(d.heading(0.0)) > 0.0 {

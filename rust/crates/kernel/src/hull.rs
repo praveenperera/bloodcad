@@ -1,5 +1,7 @@
 //! The smallest convex solid around points
 
+mod sums;
+
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 
@@ -21,6 +23,8 @@ pub enum HullError {
     Empty,
     /// All points lie in one plane, so they enclose no volume
     Flat,
+    /// The tool of a Minkowski sum has a dent
+    NotConvex,
 }
 
 impl fmt::Display for HullError {
@@ -29,6 +33,7 @@ impl fmt::Display for HullError {
             Self::Shape(e) => e.fmt(f),
             Self::Empty => f.write_str("there are no points to go around"),
             Self::Flat => f.write_str("all points lie in one plane"),
+            Self::NotConvex => f.write_str("the tool is not convex"),
         }
     }
 }
