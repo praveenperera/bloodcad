@@ -10,7 +10,7 @@ use bloodcad_kernel::{Direction, Solid, V3};
 use bloodcad_units::{Force, Length, Positive, Time};
 
 use crate::decide::Safety;
-use crate::evidence::Temperature;
+use crate::evidence::{Known, PrintSettings, Temperature, Treated, Water};
 use crate::profile::Profile;
 
 /// A place on the surface of a part, in the coordinates of its solid, in mm
@@ -98,13 +98,34 @@ impl fmt::Display for Lasts {
     }
 }
 
-/// How a part is used
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// How a part is used, and with that what bars must have been like to tell something about it
+#[derive(Clone, Debug, PartialEq)]
 pub struct Service {
     /// How long the load stays
     pub lasts: Lasts,
     /// The warmest that the part gets while it is loaded
     pub warmest: Temperature,
+    /// Whether it takes water. Where nobody says it, a part counts as damp if its plastic is known to
+    /// get weaker by that
+    pub water: Known<Water>,
+    /// What is done to it after the print
+    pub treated: Treated,
+    /// The way in which it prints, as far as somebody named it. A load that stays is judged by bars that
+    /// were printed in this way, and in every way that anybody tested if none is named
+    pub way: PrintSettings,
+}
+
+impl Service {
+    /// A part that is not treated after the print, and nothing else is said about it
+    pub const fn new(lasts: Lasts, warmest: Temperature) -> Self {
+        Self {
+            lasts,
+            warmest,
+            water: Known::NotSaid,
+            treated: Treated::No,
+            way: PrintSettings::NOT_SAID,
+        }
+    }
 }
 
 /// The way in which the layers of a part are stacked
@@ -112,7 +133,7 @@ pub struct Service {
 pub enum Stacked {
     /// Up from the bed, in the coordinates of the solid
     Along(Direction),
-    /// Nobody said it, so the worst of x, y and z counts
+    /// Nobody said it, so the worst of all directions counts
     Unknown,
 }
 
@@ -277,8 +298,8 @@ impl Question {
     }
 
     /// How it is used
-    pub fn service(&self) -> Service {
-        self.service
+    pub fn service(&self) -> &Service {
+        &self.service
     }
 
     /// How it prints

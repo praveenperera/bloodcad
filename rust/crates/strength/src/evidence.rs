@@ -100,8 +100,27 @@ pub struct Source {
     pub place: String,
     /// Its version, or its own date
     pub revision: Known<String>,
-    /// When somebody read it for this profile
-    pub read_on: Date,
+    /// Whether somebody read it there for this profile
+    pub read: Reading,
+}
+
+/// Whether somebody saw a value in its document
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Reading {
+    /// Somebody read it there on this day
+    On(Date),
+    /// Somebody looked on this day and could not find or read it. It may still count against a part, and
+    /// none holds by it
+    NotFound(Date),
+}
+
+impl fmt::Display for Reading {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::On(day) => write!(f, "read {day}"),
+            Self::NotFound(day) => write!(f, "not found there on {day}"),
+        }
+    }
 }
 
 impl fmt::Display for Source {
@@ -110,12 +129,9 @@ impl fmt::Display for Source {
             document,
             place,
             revision,
-            read_on,
+            read,
         } = self;
-        write!(
-            f,
-            "{document}, revision {revision}, {place}, read {read_on}"
-        )
+        write!(f, "{document}, revision {revision}, {place}, {read}")
     }
 }
 
@@ -155,6 +171,9 @@ pub enum Pulled {
     InLayers(Known<LineWay>),
     /// Layer from layer, as with a bar that prints standing up
     AcrossLayers,
+    /// The source does not say which. Its values may lower what a part is known to take in every
+    /// direction, and carry none
+    NotSaid,
 }
 
 /// How a bar was printed. Fields that no limit depends on are here for the reader
@@ -188,6 +207,99 @@ impl PrintSettings {
         fan: Known::NotSaid,
         walls: Known::NotSaid,
     };
+
+    /// What both sides say about each setting. The filling is not among them, as it has a rule of its
+    /// own
+    fn both<'a>(&'a self, other: &'a Self) -> [(&'a Known<String>, &'a Known<String>); 6] {
+        [
+            (&self.nozzle, &other.nozzle),
+            (&self.bed, &other.bed),
+            (&self.speed, &other.speed),
+            (&self.layer, &other.layer),
+            (&self.fan, &other.fan),
+            (&self.walls, &other.walls),
+        ]
+    }
+
+    /// Whether they name no setting
+    pub fn is_silent(&self) -> bool {
+        *self == Self::NOT_SAID
+    }
+
+    /// Whether these bars were printed in the way that is asked for: each setting that `asked` names is
+    /// the same here
+    pub(crate) fn is_way(&self, asked: &Self) -> bool {
+        let each = self.both(asked);
+        each.iter()
+            .all(|(own, asked)| asked.said().is_none() || own == asked)
+    }
+
+    /// Whether a setting that both name differs, so that these bars were printed in another way for sure
+    pub(crate) fn is_other_way(&self, asked: &Self) -> bool {
+        let each = self.both(asked);
+        let differs = |a: &Known<String>, b: &Known<String>| matches!((a, b), (Known::Is(a), Known::Is(b)) if a != b);
+        each.iter().any(|(own, asked)| differs(own, asked))
+    }
+}
+
+impl fmt::Display for PrintSettings {
+    /// All that is named, such as `0.2 mm layers, 60 mm/s`
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut said: Vec<String> = Vec::new();
+        for (known, before, after) in [
+            (&self.layer, "layers of ", ""),
+            (&self.speed, "", ""),
+            (&self.nozzle, "nozzle at ", ""),
+            (&self.bed, "bed at ", ""),
+            (&self.fan, "fan ", ""),
+            (&self.walls, "", " walls"),
+        ] {
+            said.extend(known.said().map(|what| format!("{before}{what}{after}")));
+        }
+        if let Known::Is(filled) = self.filled_percent {
+            said.push(format!("{filled}% full"));
+        }
+        if said.is_empty() {
+            return f.write_str("settings not said");
+        }
+        f.write_str(&said.join(", "))
+    }
+}
+
+/// What was done to a print beyond drying it before and leaving it in the air of a room
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Treated {
+    /// Nothing
+    No,
+    /// It was annealed or changed in another way, in these words
+    Was(String),
+}
+
+impl fmt::Display for Treated {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::No => f.write_str("not treated"),
+            Self::Was(how) => f.write_str(how),
+        }
+    }
+}
+
+/// How much water is in a print
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Water {
+    /// It was dried and stays dry
+    Dry,
+    /// It took water from the air or lay in it
+    Damp,
+}
+
+impl fmt::Display for Water {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Dry => "dry",
+            Self::Damp => "damp",
+        })
+    }
 }
 
 /// What was tested
@@ -253,10 +365,21 @@ impl Property {
 /// Which filament a measurement is of
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum WhoseData {
-    /// The product line of the profile, in this color or variant
+    /// The product line of the profile, in the words of its maker, who names no color
+    TheLine {
+        /// As the source names it
+        grade: Known<String>,
+        /// The revision of the recipe, as the source names it
+        revision: Known<String>,
+    },
+    /// One spool of the line, in this color or variant
     ThisLine {
         /// As the source names it
         variant: Known<String>,
+        /// As the source names it
+        grade: Known<String>,
+        /// The revision of the recipe, as the source names it
+        revision: Known<String>,
     },
     /// Another product. It is there to be read, and never a limit
     Another(String),
@@ -275,8 +398,12 @@ pub struct Measurement {
     pub specimen: Known<Specimen>,
     /// The rules of the test, such as `ISO 527`
     pub method: Known<String>,
-    /// Dried, annealed or aged before the test, in the words of the source
+    /// What was done to the bars before the test, in the words of the source
     pub conditioning: Known<String>,
+    /// Whether that changed the plastic. `No` only if the source tells all that was done
+    pub treated: Known<Treated>,
+    /// How much water was in them
+    pub water: Known<Water>,
     /// How warm the bars were in the test
     pub temperature: Known<Temperature>,
     /// How many bars

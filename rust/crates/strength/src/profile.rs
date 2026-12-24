@@ -2,7 +2,9 @@
 
 use std::fmt;
 
-use crate::evidence::{Known, Measurement, Property, Values};
+use bloodcad_units::Pressure;
+
+use crate::evidence::{Known, Measurement, Property, Values, Water};
 
 /// A filament that somebody sells
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -66,6 +68,7 @@ pub struct Profile {
     id: String,
     kind: ProfileKind,
     measurements: Vec<Measurement>,
+    takes_water: Option<String>,
 }
 
 /// Why something is no profile
@@ -147,11 +150,29 @@ impl Profile {
         if measurements.iter().any(is_empty) {
             return Err(ProfileError::NoBars);
         }
+        let takes_water = is_named_polyamide(&kind).or_else(|| weaker_when_damp(&measurements));
         Ok(Self {
             id: id.into(),
             kind,
             measurements,
+            takes_water,
         })
+    }
+
+    /// The same for a plastic that gets weaker by water, with a text that says how that is known. Names
+    /// of polyamides and tests of damp bars tell it without this
+    #[must_use]
+    pub fn that_takes_water(self, why: &str) -> Self {
+        Self {
+            takes_water: Some(why.into()),
+            ..self
+        }
+    }
+
+    /// Why a part of it counts as damp unless somebody says that it stays dry. Nothing means that nobody
+    /// has shown it, and not that water does it no harm
+    pub fn takes_water(&self) -> Option<&str> {
+        self.takes_water.as_deref()
     }
 
     /// The name that a design selects it by
@@ -168,6 +189,58 @@ impl Profile {
     pub fn measurements(&self) -> &[Measurement] {
         &self.measurements
     }
+}
+
+/// Whether a name says that the plastic is a polyamide (nylon) or has one in it
+fn is_named_polyamide(kind: &ProfileKind) -> Option<String> {
+    let name = match kind {
+        ProfileKind::Published(product) | ProfileKind::Users(product) => &product.line,
+        ProfileKind::Generic(name) => name,
+    };
+    let small = name.to_lowercase();
+    // a support for PA12 goes with a polyamide, and is none
+    let small = small.split(" for ").next().unwrap_or_default();
+    let mut words = small.split(|c: char| !c.is_ascii_alphanumeric());
+    let is_one = words.any(|word| {
+        let is_numbered = |rest: &str| rest.bytes().all(|b| b.is_ascii_digit());
+        // PEBA is made of blocks, and some of them are polyamide
+        matches!(word, "ppa" | "paht" | "copa" | "peba" | "polyamide")
+            || word.contains("nylon")
+            || word.strip_prefix("pa").is_some_and(is_numbered)
+    });
+    is_one.then(|| format!("{name} is a polyamide or has one in it"))
+}
+
+/// Whether damp bars were weaker than dry ones that were tested in the same way
+fn weaker_when_damp(all: &[Measurement]) -> Option<String> {
+    let average = |values: &Values<Pressure>| match values {
+        Values::Average { of, .. } | Values::Unnamed(of) => of.get().in_mpa(),
+        Values::Each(bars) => {
+            bars.iter().map(|b| b.get().in_mpa()).sum::<f64>() / bars.len() as f64
+        }
+    };
+    let of = |m: &Measurement| match &m.property {
+        Property::Strength(_, v) => Some((0, average(v))),
+        Property::Stiffness(_, v) => Some((1, average(v))),
+        Property::BendingStrength(_, v) => Some((2, average(v))),
+        Property::BendingStiffness(_, v) => Some((3, average(v))),
+        Property::Endured(..) => None,
+    };
+    let with = |water: Water| {
+        let own = all.iter().filter(move |m| m.water == Known::Is(water));
+        own.filter_map(|m| Some((m, of(m)?)))
+    };
+    with(Water::Damp).find_map(|(damp, (kind, weak))| {
+        let is_pair = |dry: &Measurement| {
+            dry.property.pulled() == damp.property.pulled()
+                && dry.of == damp.of
+                && dry.treated == damp.treated
+                && std::mem::discriminant(&dry.specimen) == std::mem::discriminant(&damp.specimen)
+        };
+        let mut stronger = with(Water::Dry).filter(|(dry, _)| is_pair(dry));
+        let is_weaker = stronger.any(|(_, (other, strong))| other == kind && weak < strong);
+        is_weaker.then(|| format!("damp bars were weaker than dry ones: {}", damp.source))
+    })
 }
 
 impl fmt::Display for Profile {
