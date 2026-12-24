@@ -1,3 +1,5 @@
+mod whole;
+
 use std::f64::consts::PI;
 
 use bloodcad_kernel::{
@@ -391,8 +393,8 @@ fn a_round_bar_has_room_for_two_pins_however_large_or_fine() {
     }
 }
 
-fn split_a_tube(x: f64, y: f64, turn: f64) {
-    // a tube with a cone inside, and a side hole that ends right beside the cut
+/// A tube with a cone inside, and a side hole that ends right beside the cut
+fn tube(turn: f64) -> kernel::Solid {
     let at = |at: V3, axis: Direction, centered: bool| RoundOptions {
         at,
         axis,
@@ -407,9 +409,13 @@ fn split_a_tube(x: f64, y: f64, turn: f64) {
     )
     .unwrap();
     let side = cylinder(4.0, 100.0, at(v3(0.0, 0.0, 14.0), Direction::X, false)).unwrap();
-    let whole = cylinder(45.0, 120.0, at(ORIGIN, Direction::Z, true))
+    cylinder(45.0, 120.0, at(ORIGIN, Direction::Z, true))
         .and_then(|s| s.cut(&hollow)?.cut(&side)?.moved(Affine::turn_z(turn)))
-        .unwrap();
+        .unwrap()
+}
+
+/// Joints for its walls, with how many pieces they leave
+fn tube_joints() -> [(Joint, usize); 2] {
     let tails = Joint::Dovetails(Dovetails {
         width: mm(5.0),
         depth: mm(4.0),
@@ -422,9 +428,13 @@ fn split_a_tube(x: f64, y: f64, turn: f64) {
         gap: Fit::Sliding.into(),
         ..Pins::default()
     });
-    for (joint, pieces) in [(tails, 2), (three, 5)] {
+    [(tails, 2), (three, 5)]
+}
+
+fn split_a_tube(x: f64, y: f64, turn: f64) {
+    for (joint, pieces) in tube_joints() {
         let cut = seam(v3(1.0, 2.0, -3.0), v3(x, y, 1.0), joint);
-        let a = split("tube", whole.clone(), vec![cut]);
+        let a = split("tube", tube(turn), vec![cut]);
         assert_eq!(a.pieces.len(), pieces);
     }
 }

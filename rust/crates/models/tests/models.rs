@@ -4,7 +4,7 @@ use std::f64::consts::PI;
 use std::fs;
 use std::path::Path;
 
-use bloodcad::{Bed, Exceptions, Font, Printer, Subject, Verified, mm};
+use bloodcad::{Bed, Exceptions, Fit, Font, Printer, Subject, Verified, mm};
 use bloodcad_check::{Limits, Verdict, check_parts, read_file};
 use bloodcad_models::{Calibration, Channel, Funnel, Inputs, Model, Nameplate, Screw, Starter};
 use rayon::ThreadPoolBuilder;
@@ -134,6 +134,30 @@ fn a_box_and_its_lid_have_exact_volumes_and_fit() {
     assert!((volumes[0] - base).abs() < 1e-6, "{volumes:?}");
     assert!((volumes[1] - lid).abs() < 1e-6, "{volumes:?}");
     assert_eq!(exported(&made).len(), 2);
+}
+
+#[test]
+fn boxes_of_other_sizes_have_exact_volumes_on_a_measured_printer() {
+    // files have single precision, which holds all of these sizes exactly
+    let printer = Printer::unmeasured();
+    let printer = printer.with_gap(Fit::Loose, mm(0.25)).unwrap();
+    for (sizes, volumes) in [
+        (&["width=80"][..], [17072.0, 17121.0]),
+        (&["width=40", "depth=30"], [8472.0, 6021.0]),
+        (&["width=120", "depth=80", "wall=2.5"], [45937.5, 58121.0]),
+    ] {
+        let inputs = Inputs::parse(sizes.iter().chain(&["fit=loose"])).unwrap();
+        let design = Starter::design(inputs, &printer).unwrap();
+        let parts = exported(&design.verify(&Exceptions::none()).unwrap());
+        let found: Vec<f64> = parts
+            .iter()
+            .map(|p| p["volume_mm3"].as_f64().unwrap())
+            .collect();
+        assert_eq!(found.len(), 2);
+        for (found, wanted) in found.iter().zip(volumes) {
+            assert!((found - wanted).abs() < 1e-6, "{sizes:?}: {found}");
+        }
+    }
 }
 
 #[test]
