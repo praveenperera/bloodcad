@@ -99,7 +99,7 @@ from the folder of the model. A path that the caller gives goes from where the c
 - Quantities: `Length`, `Area`, `Volume`, `Angle`, `Mass`, `Time`, `Temperature`, `Force`, `Pressure`, `Density`, `Torque`. A product or
   a power of them is a type too, as in `Length^4`. Arithmetic keeps track: `2mm * 3mm` is an `Area`, `6mm / 3mm` a `Number`.
   No power goes past 12, up or down, and no step on the way to a result may either. So with `a: Length^12`, `a * 1mm / 1mm` is refused
-  and `a * (1mm / 1mm)` is not. Up to four quantities with a name never get there
+  and `a * (1mm / 1mm)` is not. `*` and `/` of up to four quantities with a name never get there, and a power can, as `volume.cubed().squared()`
 - An `Angle` is no number. `turn.radians()` makes one, and `sin(turn)` takes the angle itself
 - `Int` fits where a `Number` is expected. `/` always gives a `Number`, so `i / 7` is exact. `a.div(b)` and `a % b` stay whole. A list fits where its elements do
 - `a % b` is at least 0 and below the size of `b`, so `-10deg % 360deg` is `350deg`. A zero has no sign, and `-0mm` is `0mm`

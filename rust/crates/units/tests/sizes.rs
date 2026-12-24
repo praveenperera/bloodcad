@@ -76,7 +76,8 @@ const SIZES: &[Size] = &[
 
 /// How far a value is from `exact / 10^places` in halves of its own last bit, or nothing where the numbers here are too short for it
 ///
-/// Both are whole numbers after a multiplication, so nothing is rounded. A half is allowed, and then only for an even value
+/// Both are whole numbers after a multiplication, so nothing is rounded. A half is allowed, and then only for an even value. Below a
+/// power of two the steps are half as long
 fn is_nearest(value: f64, exact: u128, places: u32) -> Option<bool> {
     let bits = value.to_bits();
     let power = i32::try_from(bits >> 52).ok()? - 1075;
@@ -91,7 +92,8 @@ fn is_nearest(value: f64, exact: u128, places: u32) -> Option<bool> {
         let bit = ten.checked_mul(1_u128.checked_shl(power.unsigned_abs())?)?;
         (whole.checked_mul(bit)?, exact, bit)
     };
-    let twice = own.abs_diff(exact).checked_mul(2)?;
+    let short = whole == 1 << 52 && exact < own;
+    let twice = own.abs_diff(exact).checked_mul(if short { 4 } else { 2 })?;
     Some(twice < bit || (twice == bit && whole % 2 == 0))
 }
 
@@ -227,7 +229,8 @@ fn is_quotient(value: f64, above: u128, below: u128) -> bool {
     } else {
         ((whole * below) << power, above, below << power)
     };
-    let twice = own.abs_diff(above) * 2;
+    let short = whole == 1 << 52 && above < own;
+    let twice = own.abs_diff(above) * if short { 4 } else { 2 };
     twice < bit || twice == bit && whole % 2 == 0
 }
 
@@ -273,6 +276,25 @@ fn the_ends_of_the_numbers_are_read_as_they_stand() {
             "{text}"
         );
     }
+    // more places than the standard library reads in an exponent
+    let zeros = "0".repeat(700_000);
+    let long = [
+        (format!("2.{zeros}mm"), 2.0),
+        (format!("2.{zeros}in"), 50.8),
+        (format!("0.{zeros}1{zeros}mm"), 0.0),
+        (format!("0.{zeros}25e700001in"), 63.5),
+        (format!("{zeros}3e-0_3m"), 3.0),
+        (format!("1{zeros}e-700000mm"), 1.0),
+        (format!("1{zeros}.5e-700_003m"), 1.0),
+    ];
+    for (text, value) in &long {
+        let read = Quantity::parse(text).map(|q| q.value);
+        assert_eq!(read, Ok(*value), "{} places", text.len());
+    }
+    assert_eq!(
+        Quantity::parse(&format!("1{zeros}mm")),
+        Err(ParseError::TooLarge)
+    );
     // a tie goes to the even one, and one digit far behind decides otherwise
     let tie = "9007199254740993";
     assert_eq!(
@@ -292,6 +314,7 @@ fn the_ends_of_the_numbers_are_read_as_they_stand() {
         "1e306m",
         "1e99999999999999999999999mm",
         "1.7976931348623159e311um",
+        "1e400foo",
     ] {
         assert_eq!(Quantity::parse(text), Err(ParseError::TooLarge), "{text}");
     }

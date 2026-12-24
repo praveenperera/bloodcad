@@ -92,7 +92,7 @@ impl<'a> Scanned<'a> {
     /// So many of a unit, unless that is too large for a number
     ///
     /// It is the `f64` nearest to exactly what the text says, in the stored system. So `3in` is `76.2mm`. A radian has no exact size, and
-    /// is up to 4 steps of `f64` off
+    /// is up to 4 steps of `f64` off, or more below 1e-300
     pub fn of(&self, unit: &Unit) -> Option<Quantity> {
         let value = unit.read(&self.decimal());
         value
@@ -111,6 +111,9 @@ impl<'a> Scanned<'a> {
     }
 }
 
+/// A power of ten that no `f64` comes near
+const FAR: i64 = 1000;
+
 /// The parts of a decimal number, which may still have `_` between their digits
 pub(crate) struct Decimal<'a> {
     whole: &'a str,
@@ -124,30 +127,50 @@ impl Decimal<'_> {
     /// The product is exact, with all of its digits, and only the reader of the standard library rounds
     pub(crate) fn nearest(&self, times: u32, places: u8) -> f64 {
         let written = self.whole.bytes().chain(self.fraction.bytes());
+        // the last one first, with room for what the size and the exponent add
         let mut digits = Vec::with_capacity(self.whole.len() + self.fraction.len() + 32);
         let mut carried = 0_u64;
         for digit in written.rev().filter(u8::is_ascii_digit) {
             carried += u64::from(digit - b'0') * u64::from(times);
-            digits.push(char::from(b'0' + (carried % 10) as u8));
+            digits.push(b'0' + (carried % 10) as u8);
             carried /= 10;
         }
         while carried > 0 {
-            digits.push(char::from(b'0' + (carried % 10) as u8));
+            digits.push(b'0' + (carried % 10) as u8);
             carried /= 10;
         }
-        let mut text: String = digits.iter().rev().collect();
-        let behind = self.fraction.bytes().filter(u8::is_ascii_digit).count();
-        // the digits before an exponent of 18 places cannot make up for it, as no text is that long
+        while digits.last() == Some(&b'0') {
+            digits.pop();
+        }
+        let Some(first) = digits.pop() else {
+            return 0.0;
+        };
+        let fraction = self.fraction.bytes().filter(u8::is_ascii_digit).count();
+        let power = self.power() - fraction as i64 - i64::from(places) + digits.len() as i64;
+        // the point stands behind the first digit that counts. So a power of three places is out of reach either way, and one of a
+        // long text never comes to the reader, which stops in an exponent once it is past 65536
+        let power = power.clamp(-FAR, FAR);
+        digits.extend([b'.', first]);
+        digits.reverse();
+        let mut text = String::from_utf8(digits).unwrap_or_default();
+        text += &format!("e{power}");
+        text.parse().unwrap_or(f64::NAN)
+    }
+
+    /// The exponent. One of more than 18 places is cut, as no text has so many digits before it that they make up for it
+    fn power(&self) -> i64 {
         let most = 10_i64.pow(18);
-        let exponent = self.exponent.replace('_', "");
-        let exponent = exponent.parse().unwrap_or(if exponent.starts_with('-') {
+        let parsed = if self.exponent.contains('_') {
+            self.exponent.replace('_', "").parse()
+        } else {
+            self.exponent.parse()
+        };
+        let cut = if self.exponent.starts_with('-') {
             -most
         } else {
             most
-        });
-        let exponent = exponent.clamp(-most, most) - behind as i64 - i64::from(places);
-        text += &format!("e{exponent}");
-        text.parse().unwrap_or(f64::NAN)
+        };
+        parsed.unwrap_or(cut).clamp(-most, most)
     }
 }
 
@@ -162,7 +185,10 @@ impl Quantity {
         let unit = if symbol.is_empty() {
             &Unit::PLAIN
         } else {
-            Unit::find(symbol).ok_or_else(|| ParseError::NoSuchUnit(symbol.to_string()))?
+            Unit::find(symbol).ok_or_else(|| match number.number() {
+                Some(_) => ParseError::NoSuchUnit(symbol.to_string()),
+                None => ParseError::TooLarge,
+            })?
         };
         let quantity = number.of(unit).ok_or(ParseError::TooLarge)?;
         Ok(if unsigned.is_some() {
