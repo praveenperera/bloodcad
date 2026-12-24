@@ -31,7 +31,18 @@ pub struct ChosenEdges { priv of: Mark, priv sides: Vec<u64> }
 ///
 /// A flat or curved face of a model is many triangles, and the selection holds all of them. It works
 /// on the solid it came from and on an exact copy, and every other solid refuses it
-pub struct ChosenFaces { priv of: Mark, priv triangles: Vec<u64> }
+pub struct ChosenFaces { priv of: Mark, priv triangles: Vec<u64>, priv from: FacesFrom }
+
+/// How faces were chosen. A choice by places also has the faces that go on smoothly from the ones there, and an operation
+/// that moves faces has to know which of them were meant
+enum FacesFrom {
+    /// Each face by itself
+    Faces
+    /// The faces of one feature. They surround a `hollow` one, such as a hole or a rounded corner that was cut away, or hold material
+    Feature { hollow: bool }
+    /// For each place the triangles right at it
+    Places(Vec<Vec<u64>>)
+}
 
 /// Picks edges by triangle side, for the finders in `select*.blood`. Either side of an edge will do
 fn Solid.choose_edges(s: Solid, sides: [u64]) -> ChosenEdges fails { ShapeError } {
@@ -43,13 +54,56 @@ fn Solid.choose_edges(s: Solid, sides: [u64]) -> ChosenEdges fails { ShapeError 
 /// Picks faces by triangle number, for the finders in `select*.blood`
 fn Solid.choose_faces(s: Solid, triangles: [u64]) -> ChosenFaces fails { ShapeError } {
     if triangles.len() == 0 { fail .Nothing }
-    ChosenFaces { of: s.mark(), triangles: sorted_once(triangles.to_vec()) }
+    ChosenFaces { of: s.mark(), triangles: sorted_once(triangles.to_vec()), from: .Faces }
 }
 
 /// One triangle side for every chosen edge, in rising order
 fn ChosenEdges.sides_on(e: ChosenEdges, s: Solid) -> [u64] fails { ShapeError } {
     if e.of != s.mark() { fail .WrongSolid }
     e.sides
+}
+
+/// The faces that the choice points at, in rising order, without those that only go on smoothly from them
+///
+/// Pieces that go on in the same plane or cylinder count as one face. Fails with `Unclear` for a place on the edge between two
+fn ChosenFaces.meant_on(f: ChosenFaces, t: Topology) -> Vec<u64> fails { FeatureError } {
+    let chosen: Set<u64> = Set.new()
+    for k in core(try f.triangles_on(t.solid))? { chosen.insert(t.face_of[k]) }
+    let out: Vec<u64> = []
+    match f.from {
+        .Faces | .Feature { .. } => { for x in 0..t.faces.len() { if chosen.contains(x) { out.push(x) } } }
+        .Places(places) => {
+            let rims = t.rims()
+            for at in places {
+                let face: Vec<u64> = [t.face_of[at[0]]]
+                let next: u64 = 0
+                while next < face.len() {
+                    let own = t.faces[face[next]].surface
+                    for r in rims.of[face[next]] {
+                        let other = t.faces[r.other].surface
+                        if chosen.contains(r.other) && !face.contains(r.other) && (own.is_flush_with(other) || t.is_one_round(face[next], r.other)) { face.push(r.other) }
+                    }
+                    next += 1
+                }
+                if at.any({ k => !face.contains(t.face_of[k]) }) { fail .Unclear }
+                for x in face { out.push(x) }
+            }
+        }
+    }
+    sorted_once(move out)
+}
+
+/// Whether two round faces are pieces of the same surface: the corners of one lie on that of the other, as exactly as those
+/// of the file. Arcs of nearly the same radius that go on from each other are two faces
+fn Topology.is_one_round(t: Topology, a: u64, b: u64) -> bool {
+    let (one, two) = (t.faces[a].surface, t.faces[b].surface)
+    one.is_band_with(two) && (t.lies_on(a, two) || t.lies_on(b, one))
+}
+
+fn Topology.lies_on(t: Topology, f: u64, wall: Surface) -> bool {
+    let s = t.solid
+    let slack = 10.0 * s.rounding()
+    t.faces[f].triangles.all({ k => [s.corner(3 * k), s.corner(3 * k + 1), s.corner(3 * k + 2)].all({ p => wall.round_gap(p).0.abs() <= slack }) })
 }
 
 /// The chosen triangles, in rising order

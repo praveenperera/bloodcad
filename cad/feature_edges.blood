@@ -51,9 +51,11 @@ fn FeatureSearch.edge_sides(s: FeatureSearch, t: Topology, f: u64) -> f64 {
     for r in s.rims.of[f] {
         if !r.smooth { continue }
         let path = t.edges[r.edge].path
-        // an end of a cylinder goes around it, and is no side
+        // an end of a cylinder goes around it, and is no side. In a file the side along a wall can turn a little at its ends, where
+        // a facet of the next piece counts as one of this. Beside a free face that can be any piece of a curve
         if surface is .Cylinder { axis, .. } {
-            if !(t.edges[r.edge].kind is .Straight(along)) || along.v.dot(axis.direction.v).abs() < 0.99 { continue }
+            if path[path.len() - 1].minus(path[0]).dot(axis.direction.v).abs() < 0.99 * t.edges[r.edge].length { continue }
+            if t.faces[r.other].surface is .Free | .Unknown { .. } && !(t.edges[r.edge].kind is .Straight(_)) { continue }
         }
         if surface.edge_way(path[path.len() / 2]) is .Some(w) { ways.push(w) }
         if !(t.faces[r.other].surface is .Free | .Unknown { .. }) { known = true }
@@ -68,18 +70,29 @@ fn FeatureSearch.add_rounds(mut s: FeatureSearch, t: Topology) {
     let n = t.faces.len()
     let fits: Vec<bool> = Vec.filled(n, false)
     let cover: Vec<f64> = Vec.filled(n, 0.0)
+    // the radius of each face that can be part of a round, and those that only a rolling ball tells
+    let size: Vec<Option<(f64, bool)>> = [x.surface.edge_radius() for x in t.faces]
+    let rolled: Vec<Option<RolledRound>> = Vec.from_fn<Option<RolledRound>>(n) { _ => .None }
     for f in 0..n {
-        if s.owner[f].is_some() || t.faces[f].surface.edge_radius().is_none() || t.faces[f].surface is .Sphere { .. } { continue }
+        if s.owner[f].is_some() { continue }
+        if t.faces[f].surface is .Free | .Unknown { .. } {
+            let .Some(r) = t.rolled_round(s.rims, f) else { continue }
+            fits[f] = r.degrees >= 8.0 && r.degrees <= FEATURE_WHOLE
+            size[f] = .Some((r.radius, r.inner))
+            rolled[f] = .Some(r)
+            continue
+        }
+        if size[f].is_none() || t.faces[f].surface is .Sphere { .. } { continue }
         cover[f] = t.edge_cover(f)
         // two faces that lie almost in line have no edge between them to round
         fits[f] = cover[f] >= 8.0 && cover[f] <= FEATURE_WHOLE && s.edge_sides(t, f) >= 0.6 * cover[f]
     }
     let parent: Vec<u64> = Vec.from_fn<u64>(n) { i => i }
     for f in 0..n { for r in s.rims.of[f] {
-        if !r.smooth || !fits[f] { continue }
-        let .Some((one, inner)) = t.faces[f].surface.edge_radius() else { continue }
-        let .Some((two, other)) = t.faces[r.other].surface.edge_radius() else { continue }
-        if inner != other || (one - two).abs() > 1e-3 + 1e-3 * one || s.owner[r.other].is_some() { continue }
+        if !fits[f] || !r.smooth && !s.is_mitered(f, r.other) { continue }
+        let (.Some((one, inner)), .Some((two, other))) = (size[f], size[r.other]) else { continue }
+        let slack = if rolled[f].is_some() || rolled[r.other].is_some() { 0.02 * one } else { 1e-3 + 1e-3 * one }
+        if inner != other || (one - two).abs() > slack || s.owner[r.other].is_some() { continue }
         // a corner between rounded edges is a piece of a ball
         if !fits[r.other] && !(t.faces[r.other].surface is .Sphere { .. }) { continue }
         parent[root_of(parent, r.other)] = root_of(parent, f)
@@ -97,20 +110,37 @@ fn FeatureSearch.add_rounds(mut s: FeatureSearch, t: Topology) {
     for root in order {
         let chain = chains.lookup(root) ?? []
         if !chain.any({ f => fits[f] }) { continue }
-        s.add_round(t, chain, cover)
+        // a spot that is wider than long can be a piece of anything
+        if chain.all({ f => rolled[f].is_some() }) {
+            let (long, wide): (f64, f64) = (0.0, 0.0)
+            for f in chain { if rolled[f] is .Some(r) { long += r.length; wide = wide.max(r.radius * r.degrees * std.f64.PI / 180.0) } }
+            if long < wide { continue }
+        }
+        s.add_round(t, chain, cover, rolled)
     }
 }
 
-fn FeatureSearch.add_round(mut s: FeatureSearch, t: Topology, chain: [u64], cover: [f64]) {
+/// Whether two rounds meet in a sharp line but run along the same face, as at the corners of a square post on a plate
+fn FeatureSearch.is_mitered(s: FeatureSearch, a: u64, b: u64) -> bool {
+    s.rims.of[a].any({ r => r.smooth && s.rims.of[b].any({ q => q.smooth && q.other == r.other }) })
+}
+
+fn FeatureSearch.add_round(mut s: FeatureSearch, t: Topology, chain: [u64], cover: [f64], rolled: [Option<RolledRound>]) {
     let length: f64 = 0.0
     let best: Option<u64> = .None
     for f in chain {
-        let .Some((radius, _)) = t.faces[f].surface.edge_radius() else { continue }
-        if cover[f] == 0.0 { continue }
-        length += t.faces[f].area / (radius * cover[f] * std.f64.PI / 180.0)
+        if rolled[f] is .Some(r) { length += r.length } else {
+            let .Some((radius, _)) = t.faces[f].surface.edge_radius() else { continue }
+            if cover[f] == 0.0 { continue }
+            length += t.faces[f].area / (radius * cover[f] * std.f64.PI / 180.0)
+        }
         if best is .None || best is .Some(b) && t.faces[f].area > 1.001 * t.faces[b].area { best = .Some(f) }
     }
     let .Some(f) = best else { return }
+    if rolled[f] is .Some(r) {
+        s.add(FeatureFind { kind: .Round { radius: r.radius, inner: r.inner, length }, at: r.at, axis: if chain.len() == 1 { r.axis } else { .None }, faces: chain.to_vec() })
+        return
+    }
     let .Some((radius, inner)) = t.faces[f].surface.edge_radius() else { return }
     let way = t.edge_middle(f)
     let (at, axis): (V3, Option<Direction>) = match t.faces[f].surface {

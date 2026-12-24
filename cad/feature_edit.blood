@@ -41,15 +41,15 @@ fn Topology.edge_strips(t: Topology, heads: bool) -> Vec<bool> {
 /// grow or shrink. Rounds and chamfers keep their size and follow the faces that they run between, and so does the countersink
 /// of a screw hole. So a plate gets thicker, a boss longer, or a pocket wider, however many holes and rounds are in it
 ///
-/// All other faces stay, where `move_faces` takes along what goes on smoothly from the chosen ones. Fails with `BadEdge` where
+/// All other faces stay, where `move_faces` takes along what goes on smoothly from the chosen ones. So of a choice by places only
+/// the faces right there move, and it fails with `Unclear` when a place lies on an edge. Fails with `BadEdge` where
 /// a face between cannot follow, and with `TooLarge` when a face would vanish or run into another one
 pub fn push_faces(s: Solid, faces: ChosenFaces, distance: f64) -> Solid fails { FeatureError } {
     if !(distance.abs() <= REACH) || distance == 0.0 { fail .BadSize }
     let t = s.known_topology()?
     let moves: Vec<FaceMove> = Vec.filled(t.faces.len(), FaceMove.none())
     let strips = t.edge_strips(true)
-    for k in core(try faces.triangles_on(s))? {
-        let f = t.face_of[k]
+    for f in faces.meant_on(t)? {
         strips[f] = false
         moves[f] = match t.faces[f].surface {
             .Flat { outward, .. } => FaceMove { shift: outward.v.times(distance), wider: 0.0 }
@@ -179,11 +179,15 @@ pub fn change_edge(s: Solid, feature: Feature, shape: EdgeShape) -> Solid fails 
         let piece: Vec<bool> = [band[f.id] || f.surface is .Free | .Unknown { .. } for f in t.faces]
         t.sharpened(s.spread_over(round, { h => s.is_smooth(h) && piece[t.face_of[s.pair[h] / 3]] }))?
     }
-    if shape == .Sharp { return bare.solid }
+    if shape == .Sharp { return bare.as_edge()? }
     // a round beside a wall follows the wall, which a file does not tell
     let clean = if bare.solid.faces.surfaces.any({ f => f is .Unknown { .. } }) { core(try bare.solid.with_surfaces_found())? } else { bare.solid.clone() }
     // the caller chose a feature and no edge, so the refusal names no edge
     let sides = core(try clean.edges_at(bare.edges)?.sides_on(clean))?
+    // where the edge goes on in line as that of another face, such as the lower side of a wider chamfer, it would change too
+    let length: f64 = 0.0
+    for h in sides { length += clean.corner(after(h)).minus(clean.corner(h)).len() }
+    if length > 1.01 * bare.length + SPECK { fail .BadEdge }
     match shape {
         .Round { radius } => worked_edges(clean, sides, .Round([(0.0, radius), (1.0, radius)]), Tolerance.standard())?
         .Bevel { size } => worked_edges(clean, sides, .Flat { left: size, right: size }, Tolerance.standard())?

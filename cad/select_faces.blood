@@ -42,7 +42,7 @@ pub fn Face.bounds(f: Face) -> Bounds { f.box }
 /// Triangle numbers in rising order
 pub fn Face.triangles(f: Face) -> [u64] { f.triangles }
 /// The face as a selection for operations such as shelling
-pub fn Face.chosen(f: Face) -> ChosenFaces { ChosenFaces { of: f.of.solid, triangles: f.triangles.clone() } }
+pub fn Face.chosen(f: Face) -> ChosenFaces { ChosenFaces { of: f.of.solid, triangles: f.triangles.clone(), from: .Faces } }
 
 /// The mean direction away from the material. A face that closes around itself, such as the side
 /// of a whole cylinder, has none

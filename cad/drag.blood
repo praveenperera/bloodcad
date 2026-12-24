@@ -42,7 +42,7 @@ fn FaceMove.asks(m: FaceMove, s: Surface, p: V3, own: bool) -> Vec<(V3, f64)> {
 fn Topology.dragged(t: Topology, moves: [FaceMove], strips: [bool]) -> Solid fails { FeatureError } {
     let s = t.solid
     let marked = [strips[f] for f in t.face_of]
-    let sides = t.sides_of_strips(marked)?
+    let sides = t.sides_of_strips(t.rims(), marked)?
     let at: Vec<Vec<u64>> = Vec.from_fn<Vec<u64>>(s.points.len()) { _ => [] }
     let own: Vec<Vec<u64>> = at.clone()
     for h in 0..s.corners.len() {

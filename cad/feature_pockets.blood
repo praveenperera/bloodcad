@@ -19,7 +19,7 @@ fn FeatureSearch.add_pockets(mut s: FeatureSearch, t: Topology) {
         // the walk around the outside goes the other way
         if twice.dot(outward.v) >= 0.0 { continue }
         let (sum, walls): (f64, Vec<u64>) = (0.0, [])
-        let upright = true
+        let (upright, direct) = (true, true)
         for r in s.rims.of[f] {
             if !loop_of.edges.contains(r.edge) { continue }
             sum += if r.convex { t.edges[r.edge].length } else { -t.edges[r.edge].length }
@@ -27,13 +27,15 @@ fn FeatureSearch.add_pockets(mut s: FeatureSearch, t: Topology) {
                 walls.push(r.other)
                 continue
             }
+            direct = false
             // a rounded or cut edge lies between the face and the wall
             if !s.is_softened(r.other) { upright = false }
             for next in s.rims.of[r.other] { if next.other != f && t.faces[next.other].surface.is_upright(outward.v) { walls.push(next.other) } }
         }
         let walls = sorted_once(move walls)
         if !upright || walls.is_empty() || walls.any({ w => s.is_opening(w) }) { continue }
-        let .Some((shape, middle)) = t.outline_shape(walls, outward) else { continue }
+        let mouth: Vec<V3> = if direct { p.clone() } else { [] }
+        let .Some((shape, middle)) = t.outline_shape(walls, outward, mouth) else { continue }
         let line = Axis { through: middle, direction: outward }
         let ends = s.straight_ends(t, walls, line)
         let post = sum < 0.0
@@ -65,8 +67,18 @@ fn FeatureSearch.is_opening(s: FeatureSearch, f: u64) -> bool {
     }
 }
 
+/// How far some points reach along a direction
+fn span_along(points: [V3], way: Direction) -> (f64, f64) {
+    let (low, high) = (std.f64.INFINITY, -std.f64.INFINITY)
+    for p in points { low = low.min(p.dot(way.v)); high = high.max(p.dot(way.v)) }
+    (low, high)
+}
+
 /// The outline that upright walls make, and the middle of it. `None` when no wall is flat
-fn Topology.outline_shape(t: Topology, walls: [u64], up: Direction) -> Option<(OutlineShape, V3)> {
+///
+/// `mouth` is the line where they start, or empty when rounded edges lie between. Behind it a wall can go on wider, as that of
+/// a groove below the hole
+fn Topology.outline_shape(t: Topology, walls: [u64], up: Direction, mouth: [V3]) -> Option<(OutlineShape, V3)> {
     // the direction along the wall and its length
     let flats: Vec<(V3, f64, V3)> = []
     for w in walls {
@@ -79,7 +91,8 @@ fn Topology.outline_shape(t: Topology, walls: [u64], up: Direction) -> Option<(O
     let long = flats[0]
     for f in flats { if f.1 > long.1 * 1.0001 { long = f } }
     let (u, v) = (Direction { v: long.0 }, Direction { v: up.v.cross(long.0).unit() })
-    let (x, y) = (t.reach_along(walls, Axis { through: ORIGIN, direction: u }), t.reach_along(walls, Axis { through: ORIGIN, direction: v }))
+    let (x, y) = if mouth.is_empty() { (t.reach_along(walls, Axis { through: ORIGIN, direction: u }), t.reach_along(walls, Axis { through: ORIGIN, direction: v })) }
+        else { (span_along(mouth, u), span_along(mouth, v)) }
     let middle = u.v.times((x.0 + x.1) / 2.0).plus(v.v.times((y.0 + y.1) / 2.0))
     let (length, width) = ((x.1 - x.0).max(y.1 - y.0), (x.1 - x.0).min(y.1 - y.0))
     let sides = flats.len()

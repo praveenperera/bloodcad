@@ -61,6 +61,16 @@ pub fn HoleEnd.is_open(e: HoleEnd) -> bool { match e { .Open | .Counterbore { ..
     Arc { radius: f64, degrees: f64, height: f64, hollow: bool }
 }
 
+/// Whether material is missing there, so that the part gets more without the feature
+fn FeatureKind.is_hollow(k: FeatureKind) -> bool {
+    match k {
+        .Hole { .. } | .Slot { .. } | .Pocket { .. } => true
+        .Boss { .. } | .Post { .. } => false
+        .Round { inner, .. } | .Chamfer { inner, .. } => !inner
+        .Cone { hollow, .. } | .Ball { hollow, .. } | .Ring { hollow, .. } | .Arc { hollow, .. } => hollow
+    }
+}
+
 /// A hole, boss, rounded edge or the like, as `Topology.features` found it
 pub struct Feature {
     priv of: Grouping
@@ -85,7 +95,7 @@ pub fn Feature.at(f: Feature) -> V3 { f.at }
 pub fn Feature.axis(f: Feature) -> Option<Direction> { f.axis }
 /// Its faces, for the operations that take a choice of them: the walls with a flat floor or top, but not the rounds beside
 /// them, which are features of their own
-pub fn Feature.faces(f: Feature) -> ChosenFaces { ChosenFaces { of: f.of.solid, triangles: f.triangles.clone() } }
+pub fn Feature.faces(f: Feature) -> ChosenFaces { ChosenFaces { of: f.of.solid, triangles: f.triangles.clone(), from: .Feature { hollow: f.kind.is_hollow() } } }
 /// Whether two values are the same feature of equal solids that fall into the same faces
 pub fn Feature.same(a: Feature, b: Feature) -> bool { a.of == b.of && a.number == b.number }
 

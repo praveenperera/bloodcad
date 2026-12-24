@@ -1,0 +1,196 @@
+namespace cad
+
+/// A part with a sharp foot, a place on each edge of it, and the radius for it
+struct FootPart { name: str, sharp: Solid, at: Vec<V3>, radius: f64 }
+
+fn FootPart.rounded(p: FootPart, radius: f64) -> Solid fails { ShapeError, FeatureError } { fillet(p.sharp, p.sharp.edges_at(p.at)?, radius)? }
+
+fn flat_feet() -> Vec<FootPart> fails { ShapeError, DrawingError } {
+    let floor = box(80.0, 60.0, 5.0)?
+    let soft = extrude(Profile.new(Loop.rounded_rectangle(40.0, 10.0, 3.0)?.moved(Affine2.shift(40.0, 30.0))?)?, 15.0)?.moved(Affine.shift(v3(0.0, 0.0, 4.0)))?
+    let post = cylinder(6.0, 20.0, .{ at: v3(40.0, 30.0, 4.0) })?
+    let angle = union(box(5.0, 30.0, 15.0, .Corner(v3(20.0, 20.0, 4.0)))?, box(30.0, 5.0, 15.0, .Corner(v3(20.0, 20.0, 4.0)))?)?
+    let rib = box(40.0, 4.0, 15.0, .Corner(v3(20.0, 28.0, 4.0)))?
+    [
+        FootPart { name: "post", sharp: union(floor, post)?, at: [v3(46.0, 30.0, 5.0)], radius: 2.0 }
+        FootPart { name: "rib", sharp: union(floor, rib)?, at: [v3(40.0, 28.0, 5.0)], radius: 2.0 }
+        FootPart { name: "square post", sharp: union(floor, box(12.0, 9.0, 15.0, .Corner(v3(30.0, 20.0, 4.0)))?)?, at: [v3(36.0, 20.0, 5.0), v3(42.0, 24.0, 5.0), v3(36.0, 29.0, 5.0), v3(30.0, 24.0, 5.0)], radius: 2.0 }
+        FootPart { name: "angle", sharp: union(floor, angle)?, at: [v3(20.0, 40.0, 5.0), v3(40.0, 20.0, 5.0), v3(50.0, 22.0, 5.0), v3(40.0, 25.0, 5.0), v3(25.0, 40.0, 5.0), v3(22.0, 50.0, 5.0)], radius: 2.0 }
+        FootPart { name: "wall to the rim", sharp: union(floor, box(5.0, 60.0, 15.0, .Corner(v3(30.0, 0.0, 4.0)))?)?, at: [v3(30.0, 30.0, 5.0)], radius: 2.0 }
+        FootPart { name: "pocket", sharp: cut(box(80.0, 60.0, 12.0)?, box(30.0, 20.0, 12.0, .Corner(v3(20.0, 20.0, 5.0)))?)?, at: [v3(35.0, 20.0, 5.0), v3(50.0, 30.0, 5.0), v3(35.0, 40.0, 5.0), v3(20.0, 30.0, 5.0)], radius: 2.0 }
+        FootPart { name: "soft rib", sharp: union(floor, soft)?, at: [v3(40.0, 25.0, 5.0)], radius: 2.0 }
+    ]
+}
+
+fn feet_on_a_rod() -> Vec<FootPart> fails { ShapeError } {
+    let rod = cylinder(15.0, 80.0, .{ axis: X_AXIS })?
+    let post = cylinder(5.0, 25.0, .{ at: v3(40.0, 0.0, 2.0) })?
+    let rib = box(40.0, 4.0, 25.0, .Corner(v3(20.0, -2.0, 2.0)))?
+    [
+        FootPart { name: "post", sharp: union(rod, post)?, at: [v3(45.0, 0.0, 15.0)], radius: 2.0 }
+        FootPart { name: "rib", sharp: union(rod, rib)?, at: [v3(40.0, 2.0, 14.866)], radius: 2.0 }
+    ]
+}
+
+/// Whether the part has one inner round, of this radius
+fn Solid.has_foot(s: Solid, size: f64, slack: f64 = 1e-3) -> bool fails { InspectError } {
+    let found: Vec<f64> = []
+    for x in s.topology()?.features() { if x.kind() is .Round { radius, inner: true, .. } { found.push(radius) } }
+    found.len() == 1 && (found[0] - size).abs() <= slack
+}
+
+fn Solid.rounds(s: Solid) -> u64 fails { InspectError } { [x.number for x in s.topology()?.features() if x.kind() is .Round { .. }].len() }
+
+fn Solid.inner_rounds(s: Solid) -> u64 fails { InspectError } { [x.number for x in s.topology()?.features() if x.kind() is .Round { inner: true, .. }].len() }
+
+/// The only inner round of a part
+fn Solid.foot(s: Solid) -> Feature fails { InspectError, FeatureError } {
+    for x in s.topology()?.features() { if x.kind() is .Round { inner: true, .. } { return x.clone() } }
+    fail .Mismatch
+}
+
+test "a round at a foot has its radius in the list" {
+    for p in flat_feet()? {
+        let part = p.rounded(p.radius)?
+        assert part.has_foot(2.0)?
+        assert read_back(part)?.has_foot(2.0)?
+        assert text_file(part, 4)?.has_foot(2.0)?
+        // three decimals leave the radius open by a tenth of a percent
+        assert text_file(part, 3)?.has_foot(2.0, 0.003)?
+    }
+}
+
+test "a round at a foot on a rod has its radius in the list" {
+    for p in feet_on_a_rod()? {
+        let part = p.rounded(p.radius)?
+        assert part.has_foot(2.0)?
+        assert read_back(part)?.has_foot(2.0)?
+        assert text_file(part, 4)?.has_foot(2.0)?
+        // coarse facets leave an odd radius a little open
+        assert p.rounded(1.37)?.has_foot(1.37, 0.005)?
+        // the facets of the rod stray as far as a small round can
+        for radius in [0.5f64, 1.0] {
+            assert p.rounded(radius)?.has_foot(radius, 0.005)?
+        }
+    }
+}
+
+test "a round at a foot has an odd radius too" {
+    for radius in [0.8f64, 1.37, 1.23457, 3.15] { for p in flat_feet()? {
+        let part = p.rounded(radius)?
+        assert part.has_foot(radius)?
+        assert read_back(part)?.has_foot(radius)?
+    } }
+}
+
+test "a foot that is flattened has no radius" {
+    for p in flat_feet()? {
+        let round = p.rounded(p.radius)?
+        for share in [0.75f64, 0.93, 0.96, 0.98] {
+            let part = round.moved(Affine.scale(1.0, 1.0, share))?
+            assert part.inner_rounds()? == 0
+            assert read_back(part)?.inner_rounds()? == 0
+        }
+        // arcs of a few facets each fit an ellipse too when a text file rounds them, as at the corners of the soft rib
+        if p.name != "soft rib" { assert text_file(round.moved(Affine.scale(1.0, 1.0, 0.93))?, 3)?.inner_rounds()? == 0 }
+    }
+}
+
+test "the strips of a squeezed pocket have no radius" {
+    // the strips along two walls stay round, and share corners with those that the squeeze flattened
+    for p in flat_feet()? {
+        if p.name != "pocket" && p.name != "square post" { continue }
+        let part = p.rounded(p.radius)?.moved(Affine.scale(0.9, 1.0, 1.0))?
+        for s in [part.clone(), read_back(part)?] {
+            for x in s.topology()?.features() {
+                if !(x.kind() is .Round { inner: true, .. }) { continue }
+                assert x.kind() is .Round { radius, .. } && near(radius, 2.0, 1e-3)
+                assert x.axis is .Some(way) && way.v.dot(X_AXIS.v).abs() > 0.999
+            }
+        }
+    }
+}
+
+test "a round whose radius changes along the edge has no radius" {
+    // over a short edge too
+    let short = box(4.0, 40.0, 20.0)?
+    let grown = fillet_varying(short, short.edges_at([v3(2.0, 0.0, 20.0)])?, [.{ share: 0.0, radius: 2.0 }, .{ share: 1.0, radius: 2.04 }])?
+    assert grown.rounds()? == 0
+    assert read_back(grown)?.rounds()? == 0
+    let b = box(60.0, 40.0, 20.0)?
+    let edge = b.edges_at([v3(30.0, 0.0, 20.0)])?
+    for to in [2.02f64, 2.04, 2.5] {
+        let part = fillet_varying(b, edge, [.{ share: 0.0, radius: 2.0 }, .{ share: 1.0, radius: to }])?
+        assert part.rounds()? == 0
+        assert read_back(part)?.rounds()? == 0
+    }
+    // the same radius at both ends makes a common round
+    assert fillet_varying(b, edge, [.{ share: 0.0, radius: 2.0 }, .{ share: 1.0, radius: 2.0 }])?.rounds()? == 1
+}
+
+test "the round at a foot goes away" {
+    for p in flat_feet()? {
+        let part = p.rounded(p.radius)?
+        for (s, slack) in [(part.clone(), 1e-6f64), (read_back(part)?, 2e-3)] {
+            assert (change_edge(s, s.foot()?, .Sharp)?.volume() - p.sharp.volume()).abs() < slack
+        }
+    }
+}
+
+test "the round at a foot gets another radius" {
+    for p in flat_feet()? {
+        let part = p.rounded(p.radius)?
+        for radius in [1.0f64, 3.0] {
+            let want = p.rounded(radius)?.volume()
+            for s in [part.clone(), read_back(part)?] {
+                let made = change_edge(s, s.foot()?, .Round { radius })?
+                assert (made.volume() - want).abs() < 2e-3
+                assert made.has_foot(radius)?
+            }
+        }
+    }
+}
+
+test "the round at a foot becomes a chamfer" {
+    for p in flat_feet()? {
+        let part = p.rounded(p.radius)?
+        let want = chamfer(p.sharp, p.sharp.edges_at(p.at)?, .Even(1.5))?.volume()
+        for s in [part.clone(), read_back(part)?] { assert (change_edge(s, s.foot()?, .Bevel { size: 1.5 })?.volume() - want).abs() < 2e-3 }
+    }
+}
+
+test "the round at a foot on a rod does not change alone" {
+    for p in feet_on_a_rod()? {
+        let part = p.rounded(p.radius)?
+        assert (try change_edge(part, part.foot()?, .Sharp)) is .Err(.BadEdge)
+    }
+}
+
+test "a small hole through a foot leaves its radius in the list" {
+    for p in flat_feet()? {
+        if p.name != "pocket" && p.name != "square post" && p.name != "angle" { continue }
+        let at = if p.name == "pocket" { v3(50.0, 25.0, 0.0) } else { p.at[0] }
+        for radius in [0.5f64, 1.0, 1.5] {
+            let part = cut(p.rounded(p.radius)?, cylinder(radius, 60.0, .{ at: v3(at.x, at.y, -30.0) })?)?
+            for s in [part.clone(), read_back(part)?] {
+                assert s.topology()?.features().any({ x => x.kind() is .Round { radius: size, inner: true, length } && near(size, 2.0, 3e-3) && length > 40.0 })
+            }
+        }
+    }
+}
+
+test "a fine round on a coarse wall goes away without a trace" {
+    let coarse = Tolerance.new(0.02, 10.0)?
+    let post = cylinder(6.0, 20.0, .{ tolerance: coarse })?
+    let slab = box(40.0, 40.0, 5.0, .Center(v3(0.0, 0.0, -2.5)))?
+    let floor = cut(box(40.0, 40.0, 20.0, .Center(v3(0.0, 0.0, 10.0)))?, cylinder(6.0, 20.0, .{ at: v3(0.0, 0.0, 8.0), tolerance: coarse })?)?
+    for (sharp, z) in [(post.clone(), 20.0f64), (union(slab, post)?, 20.0), (floor.clone(), 8.0)] {
+        let part = fillet(sharp, sharp.edges_at([v3(6.0, 0.0, z)])?, 2.0)?
+        for s in [part.clone(), read_back(part)?] {
+            let round = s.topology()?.find_feature(feature_finder().rounded())?
+            assert near(change_edge(s, round, .Sharp)?.volume(), sharp.volume(), 2e-3)
+            let half = fillet(sharp, sharp.edges_at([v3(6.0, 0.0, z)])?, 1.0)?.volume()
+            assert near(change_edge(s, round, .Round { radius: 1.0 })?.volume(), half, 2e-3)
+        }
+    }
+}

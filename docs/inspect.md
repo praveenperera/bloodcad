@@ -107,8 +107,12 @@ What is not found:
 - Gear teeth, letters, threads and free curves are no features. Their faces are `Free`
 - A hole with 3 to 14 sides is a pocket with so many sides. From 9 sides on, the line says `maybe a coarse circle`
 - A round or cone of one or two facets stays flat
-- A round edge whose file has points beside the round. `fillet` in BloodCAD makes a few such points on some round rims, up to
-  0.01 mm off, and then the round is `Free`
+- A blend whose radius changes by 1 percent or more along it, and a round that scaling in one direction squeezed by 2 percent or
+  more along one of its walls. Squeezed toward the middle of the edge, it stays within 0.05 percent of a round one for longer,
+  up to 10 percent, and then the list has the radius that fits. In a text file a squeezed round can still show as rounds of
+  nearly its size
+- In a file, a round of about 1 mm or less along a round wall, as at the foot of a boss on a pipe. Larger ones are in the list,
+  and those of the part that you built, too. Coarse facets leave the radius open by up to 2 percent there
 - A pocket whose walls lean, or whose mouth is no closed line in one plane
 - In a text file with two decimals, small holes, countersinks and rounds. Three decimals are enough for most parts. Where a part
   has slivers, such few decimals can fold them over each other, and then `to_solid` fails with `Tangled`
@@ -139,19 +143,22 @@ let done = cad.change_edge(thick, corner, .Round { radius: 5.0 })?
 | `stretch_face(part, face, distance)` | Makes the part longer behind a flat face, and moves all that is on that end |
 
 `push_faces` and `move_faces` differ in the rounds: `move_faces` moves what goes on smoothly from a face with it. `stretch`
-makes the part longer in the middle.
+makes the part longer in the middle. Of the faces that `faces_at` gives, `push_faces` and `stretch_face` move only those right
+at the places, not the walls behind a round. To make a slot with round ends wider all around, push `feature.faces()`.
 
 After a change, find the next feature in the new part. The old ones belong to the part before it, and fail with `WrongSolid`.
 
 An edit that cannot give a clean solid fails, and the part stays as it was:
 
-- `BadEdge`: a face beside the feature cannot follow, such as a round wall that another one runs into. Holes in round walls work
+- `BadEdge`: a face beside the feature cannot follow, such as a round wall that another one runs into. Holes in round walls work.
+  A round that turns nearly all the way back cannot get `.Sharp`, and an edge cannot get another size where that of a wider
+  chamfer goes on in line with it
 - `TooLarge`: the feature would run over an edge or into another one, or a hole would start or end in another face than before
 - `Mismatch`: that kind of feature has no such size
 
 One chamfer of several that meet in a corner cannot change alone. Choose the faces of all of them and use `remove_faces`,
-then `chamfer` the edges again. In a file, a round at the foot of a boss is often not in the list, but goes along when the
-boss changes.
+then `chamfer` the edges again. A pocket with two depths closes when you choose both floors and the step between them too. A round at the foot of a boss, a post or a wall is one feature all around, and `change_edge`
+gives it another radius. Where it runs along a round wall that fails with `BadEdge`. `move_feature` takes it along.
 
 ## Finders
 
