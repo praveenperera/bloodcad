@@ -1,0 +1,148 @@
+//! Puts the files of the engineering supplement under a new version, and says what changed
+
+use std::collections::BTreeMap;
+use std::fmt;
+use std::fs;
+use std::path::Path;
+
+use bloodcad_filaments::{Catalog, Index, Supplement};
+use color_eyre::Result;
+use color_eyre::eyre::{WrapErr, bail, ensure};
+
+/// The differences between two versions of the supplement
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct SupplementChanges {
+    /// Records that are only in the new one
+    pub added: Vec<String>,
+    /// Records that say something else now, or are gone. These change answers
+    pub changed: Vec<String>,
+    /// Files that changed while each of their records says the same, as with a note
+    pub described: Vec<String>,
+}
+
+impl SupplementChanges {
+    /// From the old one to the new one
+    pub fn between(old: &Index, new: &Index) -> Self {
+        let mut changes = Self::default();
+        for (id, was) in &old.records {
+            match new.records.get(id) {
+                Some(is) if is == was => {}
+                Some(is) => changes.changed.push(format!("{id}: {was} -> {is}")),
+                None => changes.changed.push(format!("{id}: was {was} and is gone")),
+            }
+        }
+        let fresh = |(id, _): &(&String, &String)| !old.records.contains_key(*id);
+        let added = new.records.iter().filter(fresh);
+        changes.added = added.map(|(id, is)| format!("{id}: {is}")).collect();
+        let is_told = |file: &str| {
+            let own = format!("{file}/");
+            let all = changes.added.iter().chain(&changes.changed);
+            all.into_iter().any(|line| line.starts_with(&own))
+        };
+        changes.described = old
+            .files
+            .iter()
+            .filter(|(name, digest)| new.files.get(*name) != Some(*digest) && !is_told(name))
+            .map(|(name, _)| name.clone())
+            .collect();
+        changes
+    }
+}
+
+impl fmt::Display for SupplementChanges {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for (name, list) in [
+            (
+                "records changed or gone, which changes answers",
+                &self.changed,
+            ),
+            ("new records", &self.added),
+            (
+                "files with other words around the same records",
+                &self.described,
+            ),
+        ] {
+            writeln!(f, "{name}: {}", list.len())?;
+            for line in list {
+                writeln!(f, "  {line}")?;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Seals the files in `folder` as this version. Nothing is written unless all of them can be read, the change list has
+/// the version, and no record changed without `accept_changed_values`
+pub fn seal(
+    folder: &Path,
+    version: &str,
+    accept_changed_values: bool,
+) -> Result<SupplementChanges> {
+    let files = sources(&folder.join("sources"))?;
+    let files: Vec<(&str, &str)> = files.iter().map(|(n, t)| (&**n, &**t)).collect();
+    let new = Index::of(version, &files)?;
+    // it has to be a dataset that the program takes, with products that are in the catalog
+    Supplement::read(&new.to_text(), &files, Catalog::bundled()?)?;
+
+    let list = read(&folder.join("CHANGES.md"))?;
+    ensure!(
+        list.lines().any(|line| line == format!("## {version}")),
+        "CHANGES.md has no \"## {version}\" that tells what changed"
+    );
+    let index = folder.join("index.json");
+    let mut changes = SupplementChanges::between(&Index::default(), &new);
+    if index.exists() {
+        let old = Index::read(&read(&index)?)?;
+        changes = SupplementChanges::between(&old, &new);
+        ensure!(
+            old == new || old.version != new.version,
+            "the files are not those of {version} any more, so they need another version\n{changes}"
+        );
+    }
+    if !changes.changed.is_empty() && !accept_changed_values {
+        bail!(
+            "nothing was written: {} records would change or go. Read them, then add --accept-changed-values\n{changes}",
+            changes.changed.len()
+        );
+    }
+    fs::write(folder.join("files.in"), files_in(&files))?;
+    fs::write(index, new.to_text())?;
+    Ok(changes)
+}
+
+/// The list of files as the library includes it
+fn files_in(files: &[(&str, &str)]) -> String {
+    let line = |(name, _): &(&str, &str)| {
+        format!("    (\"{name}\", include_str!(\"sources/{name}.json\")),\n")
+    };
+    let lines: String = files.iter().map(line).collect();
+    format!("[\n{lines}]\n")
+}
+
+/// Every source with its name, in the order of the names
+fn sources(folder: &Path) -> Result<BTreeMap<String, String>> {
+    let entries = fs::read_dir(folder).wrap_err_with(|| folder.display().to_string())?;
+    let mut all = BTreeMap::new();
+    for entry in entries {
+        let path = entry?.path();
+        let name = path.file_name().and_then(|n| n.to_str());
+        let stem = name.and_then(|n| n.strip_suffix(".json"));
+        // the name goes into a list that the compiler reads, so it may hold nothing that ends a text there
+        let plain = stem.filter(|s| {
+            let is_plain = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-';
+            !s.is_empty() && s.bytes().all(is_plain)
+        });
+        let Some(stem) = plain else {
+            bail!(
+                "{}: a source is called like petg-creep-2025.json",
+                path.display()
+            );
+        };
+        all.insert(stem.to_string(), read(&path)?);
+    }
+    Ok(all)
+}
+
+fn read(path: &Path) -> Result<String> {
+    fs::read_to_string(path).wrap_err_with(|| path.display().to_string())
+}

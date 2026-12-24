@@ -1,14 +1,17 @@
-//! Makes the snapshot of the Open Filament Database that `bloodcad-filaments` carries
+//! Makes the two datasets that `bloodcad-filaments` carries: the snapshot of the Open Filament Database, and the
+//! engineering supplement under its version
 //!
 //! `rust/docs/filaments.md` says how to use it
 
 mod changes;
+mod seal;
 mod source;
 
 use bloodcad_filaments::{Catalog, Pin, sha256};
 use color_eyre::Result;
 
 pub use changes::Changes;
+pub use seal::{SupplementChanges, seal};
 pub use source::Source;
 
 /// Where the host gives out the archive of a commit

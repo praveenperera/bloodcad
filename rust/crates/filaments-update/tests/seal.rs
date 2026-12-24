@@ -1,0 +1,107 @@
+//! The supplement gets a new version only with a change list, and no number changes in silence
+
+use std::fs;
+use std::path::PathBuf;
+
+use bloodcad_filaments::Index;
+use bloodcad_filaments_update::seal;
+
+const SHEET: &str =
+    include_str!("../../filaments/data/supplement/sources/overture-easy-nylon.json");
+
+/// A folder of a supplement with one source, which goes away with it
+struct Folder(PathBuf);
+
+impl Folder {
+    fn new(name: &str) -> Self {
+        let id = std::process::id();
+        let path = std::env::temp_dir().join(format!("bloodcad-seal-{name}-{id}"));
+        fs::create_dir_all(path.join("sources")).unwrap();
+        let folder = Self(path);
+        folder.write("sources/nylon.json", SHEET);
+        folder.write("CHANGES.md", "# Changes\n\n## 1.0.0\n\nThe first one\n");
+        folder
+    }
+
+    fn write(&self, name: &str, text: &str) {
+        fs::write(self.0.join(name), text).unwrap();
+    }
+
+    fn read(&self, name: &str) -> String {
+        fs::read_to_string(self.0.join(name)).unwrap()
+    }
+
+    fn refused(&self, version: &str, accept: bool) -> String {
+        let before = self.read("index.json");
+        let error = format!("{:#}", seal(&self.0, version, accept).unwrap_err());
+        assert_eq!(self.read("index.json"), before);
+        error
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        // a folder that stays behind harms nobody
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn a_changed_number_needs_a_version_a_word_and_a_yes() {
+    let folder = Folder::new("changed");
+    let first = seal(&folder.0, "1.0.0", false).unwrap();
+    assert_eq!((first.added.len(), first.changed.len()), (6, 0));
+    let index = Index::read(&folder.read("index.json")).unwrap();
+    assert_eq!((index.version.as_str(), index.files.len()), ("1.0.0", 1));
+    assert!(
+        folder
+            .read("files.in")
+            .contains(r#"("nylon", include_str!("sources/nylon.json"))"#)
+    );
+    // the same files again are the same version
+    assert!(seal(&folder.0, "1.0.0", false).unwrap().added.is_empty());
+
+    folder.write("sources/nylon.json", &SHEET.replacen("14.4", "41.4", 1));
+    let same = folder.refused("1.0.0", true);
+    assert!(same.contains("they need another version"), "{same}");
+    let untold = folder.refused("1.1.0", true);
+    assert!(
+        untold.contains("CHANGES.md has no \"## 1.1.0\""),
+        "{untold}"
+    );
+    folder.write("CHANGES.md", "## 1.1.0\n\nAnother number\n\n## 1.0.0\n");
+    let silent = folder.refused("1.1.0", false);
+    assert!(silent.contains("1 records would change or go"), "{silent}");
+    assert!(
+        silent.contains("strength 14.4 ± 1.8 MPa, across") && silent.contains("41.4 ± 1.8"),
+        "{silent}"
+    );
+    assert_eq!(seal(&folder.0, "1.1.0", true).unwrap().changed.len(), 1);
+}
+
+#[test]
+fn a_note_is_told_and_a_lost_file_counts_as_change() {
+    let folder = Folder::new("lost");
+    seal(&folder.0, "1.0.0", false).unwrap();
+    folder.write("CHANGES.md", "## 1.0.0\n## 1.0.1\n## 1.0.2\n");
+    folder.write(
+        "sources/nylon.json",
+        &SHEET.replacen("Overture 3D", "Overture", 1),
+    );
+    let changes = seal(&folder.0, "1.0.1", false).unwrap();
+    assert_eq!(changes.described, ["nylon"]);
+    assert!(changes.added.is_empty() && changes.changed.is_empty());
+
+    let bad = SHEET.replacen("overture/PA6/easy_nylon", "overture/PA6/hard_nylon", 1);
+    folder.write("sources/nylon.json", &bad);
+    let unknown = folder.refused("1.0.2", true);
+    assert!(unknown.contains("hard_nylon\" is no"), "{unknown}");
+    folder.write("sources/nylon.json", SHEET);
+    fs::rename(
+        folder.0.join("sources/nylon.json"),
+        folder.0.join("sources/other.json"),
+    )
+    .unwrap();
+    let lost = folder.refused("1.0.2", false);
+    assert!(lost.contains("and is gone"), "{lost}");
+}

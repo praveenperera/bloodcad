@@ -1,10 +1,10 @@
-//! `filaments-update`: makes and checks the snapshot of the Open Filament Database
+//! `filaments-update`: makes and checks the two datasets about filaments
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use bloodcad_filaments::{Catalog, Pin};
-use bloodcad_filaments_update::{Changes, Made, make};
+use bloodcad_filaments_update::{Changes, Made, make, seal};
 use clap::{Parser, Subcommand};
 use color_eyre::Result;
 use color_eyre::eyre::{WrapErr, bail, ensure};
@@ -13,10 +13,13 @@ use mimalloc::MiMalloc;
 #[global_allocator]
 static ALLOCATOR: MiMalloc = MiMalloc;
 
+/// The folder of the engineering supplement in this repository
+const SUPPLEMENT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../filaments/data/supplement");
+
 /// The folder of the snapshot in this repository
 const DATA: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../filaments/data/ofd");
 
-/// Makes and checks the snapshot of the Open Filament Database. It never uses the network: get the archive first
+/// Makes and checks the two datasets about filaments. It never uses the network: get the archive first
 #[derive(Parser)]
 #[command(version)]
 struct Args {
@@ -47,6 +50,17 @@ enum Command {
         #[arg(long)]
         accept_changed_values: bool,
     },
+    /// Puts the files of the engineering supplement under a new version, and says what changed
+    Seal {
+        /// Such as `1.1.0`. The change list has to have it
+        version: String,
+        /// Also when records change or go. Read them first
+        #[arg(long)]
+        accept_changed_values: bool,
+        /// The folder with sources, files.in, index.json and CHANGES.md
+        #[arg(long, default_value = SUPPLEMENT)]
+        supplement: PathBuf,
+    },
 }
 
 fn main() -> Result<()> {
@@ -62,6 +76,15 @@ fn main() -> Result<()> {
             archive,
             accept_changed_values,
         } => take(&data, &archive, accept_changed_values),
+        Command::Seal {
+            version,
+            accept_changed_values,
+            supplement,
+        } => {
+            print!("{}", seal(&supplement, &version, accept_changed_values)?);
+            println!("sealed as {version}");
+            Ok(())
+        }
     }
 }
 
