@@ -179,6 +179,8 @@ draft, pipe, rounded_pipe, threaded_rod, thread_cutter, thread_ridge, hull, hull
 
 - **Rounded pipes.** The rounds in the crotches have a face each, so a flat end is one face and has fewer triangles. Points differ by at most
   8e-12 mm, 12 of 29,435 in two pipes
+- **Free walls are known.** Along a helix or a free curve the walls are on record as free surfaces, unless they are flat. `topology` looked
+  for cylinders in all of their facets, which took 5.7 s for a coil of 33,000 triangles and takes 2 ms now
 - **A thread ridge with too many steps is refused** with `TooFine`. The check of Blood for that comes after the work and never answers
 - **Refusals say what was missed.** `FacesMissed` of a lap, `Degenerate` for a polyhedron with too few points or faces, `TooLarge` for a
   bevel. A lap that runs out of its budget says so and does not claim that the tongue cannot follow the wall
@@ -189,8 +191,7 @@ draft, pipe, rounded_pipe, threaded_rod, thread_cutter, thread_ridge, hull, hull
 - **A sharp corner of the path under an outline that twists or changes its size.** The rings that the miter reaches past are left out, so the
   walls run straight over that stretch, whatever tolerance is asked for. Of 150 random bars 139 are within 0.03 mm of a build that is ten
   times finer, and 11 are 0.07 to 0.54 mm off. Blood builds the same solids. A path with an arc at the corner has no such stretch
-- Sweeps, lofts and punches record flat ends but not the surfaces of their walls. `topology` finds them from the triangles, which takes 6 to
-  18 s for a helix of 20,000 triangles
+- Sweeps, lofts and punches do not record the surfaces of their walls. `topology` finds them from the triangles and calls them not exact
 
 ### Checks
 
