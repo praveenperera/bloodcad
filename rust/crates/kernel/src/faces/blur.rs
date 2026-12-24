@@ -35,6 +35,14 @@ impl Blur {
             .map_or(0.0, |i| self.rows[i].1)
     }
 
+    /// The same with every error raised to at least this one
+    pub(crate) fn raised(&self, least: f64) -> Self {
+        let rows = self.rows.iter().map(|&(f, error)| (f, error.max(least)));
+        Self {
+            rows: rows.collect(),
+        }
+    }
+
     /// The same errors when the solid has grown by a map
     pub(crate) fn stretched(&self, by: f64) -> Self {
         Self {
