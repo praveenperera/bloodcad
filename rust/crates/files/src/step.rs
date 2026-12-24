@@ -2,7 +2,9 @@
 
 mod flat;
 mod lines;
+mod read;
 mod text;
 mod write;
 
+pub use read::{StepBody, StepFault, StepMissing, StepModel, StepShape, read_step};
 pub use write::{StepChild, StepFile, StepForm, StepGroup, StepPart, StepWriteError, write_step};

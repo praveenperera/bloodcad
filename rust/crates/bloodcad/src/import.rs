@@ -21,7 +21,7 @@ pub use step::{StepAssembly, WrittenStep, write_step};
 fn refused(format: &str, e: ImportError) -> Fault {
     use ImportErrorKind as Kind;
     let (code, hint) = match e.kind {
-        Kind::TooLong { .. } | Kind::TooMany { .. } | Kind::TooDeep { .. } => (
+        Kind::TooLong { .. } | Kind::TooMany { .. } | Kind::TooDeep { .. } | Kind::Repeated => (
             FaultCode::FileTooLarge,
             "export fewer objects or a coarser mesh",
         ),

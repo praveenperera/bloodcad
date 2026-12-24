@@ -5,6 +5,9 @@ mod files {
     mod glb;
     mod obj;
     mod picture;
+    mod step_read;
+    mod step_sample;
+    mod step_spline;
     mod step_write;
     mod stl;
     mod support;
