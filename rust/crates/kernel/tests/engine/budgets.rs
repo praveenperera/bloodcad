@@ -1,11 +1,13 @@
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Barrier};
+use std::thread;
 use std::time::Duration;
 
 use bloodcad_kernel::{
-    BoxPosition, Budget, Limit, ORIGIN, RoundOptions, ShapeErrorKind, Tolerance, block,
-    check_budget, cylinder, extrude, in_parallel, v3,
+    Affine, BoxPosition, Budget, Limit, ORIGIN, RoundOptions, ShapeError, ShapeErrorKind, Solid,
+    Tolerance, block, check_budget, cylinder, extrude, in_parallel, v3,
 };
+use rayon::ThreadPoolBuilder;
 
 use crate::support::{assert_refused, circle, cornered, profile};
 
@@ -85,4 +87,106 @@ fn work_on_other_threads_counts_for_the_budget_that_asked_for_it() {
     let volumes = in_parallel(&sizes, |&r| round(r).unwrap());
     let alone: Vec<f64> = sizes.iter().map(|&r| round(r).unwrap()).collect();
     assert_eq!(volumes, alone);
+}
+
+/// Cuts a hole into a block on each of four threads at once, within a budget. Every thread waits
+/// for the others and does `before` first
+fn cut_on_every_thread(
+    budget: &Budget,
+    before: impl Fn() + Sync,
+) -> (Result<(), Limit>, Vec<Result<usize, ShapeError>>) {
+    const THREADS: usize = 4;
+    let pool = ThreadPoolBuilder::new().num_threads(THREADS).build();
+    let solid = block(v3(10.0, 10.0, 10.0), BoxPosition::Center(ORIGIN)).unwrap();
+    let drill = cylinder(2.0, 30.0, RoundOptions::default()).unwrap();
+    let everyone = Barrier::new(THREADS);
+    let mut made = Vec::new();
+    let ended = pool.unwrap().install(|| {
+        budget.run(|| {
+            made = in_parallel(&[(); THREADS], |()| {
+                // no thread can take two of the cuts
+                everyone.wait();
+                before();
+                solid.cut(&drill).map(|s| s.triangle_count())
+            });
+        })
+    });
+    (ended, made)
+}
+
+#[test]
+fn every_limit_ends_a_cut_on_another_thread() {
+    let (ended, made) = cut_on_every_thread(&Budget::default(), || {});
+    let count = *made[0].as_ref().unwrap();
+    assert!(count > 100);
+    assert_eq!((ended, made), (Ok(()), vec![Ok(count); 4]));
+
+    let stop = Arc::new(AtomicBool::new(false));
+    let time = Duration::from_millis(50);
+    let tight = |limit| match limit {
+        Limit::Time => Budget {
+            time: Some(time),
+            ..Budget::default()
+        },
+        Limit::Triangles => Budget {
+            triangles: Some(count - 1),
+            ..Budget::default()
+        },
+        Limit::Stopped => Budget {
+            stop: Some(stop.clone()),
+            ..Budget::default()
+        },
+    };
+    for limit in [Limit::Time, Limit::Triangles, Limit::Stopped] {
+        // time and stop come while the threads are at work already
+        let (ended, made) = cut_on_every_thread(&tight(limit), || match limit {
+            Limit::Time => thread::sleep(time),
+            Limit::Triangles => {}
+            Limit::Stopped => stop.store(true, Ordering::Relaxed),
+        });
+        assert_eq!(ended, Err(limit));
+        for one in made {
+            assert_eq!(one.unwrap_err().kind, ShapeErrorKind::OverBudget(limit));
+        }
+    }
+}
+
+#[test]
+fn time_and_a_stop_end_one_cut_with_many_tools() {
+    let plate = block(v3(400.0, 400.0, 5.0), BoxPosition::Center(ORIGIN)).unwrap();
+    let drill = cylinder(2.0, 30.0, RoundOptions::default()).unwrap();
+    let at = |i: i32| {
+        Affine::shift(v3(
+            f64::from(i % 30 - 15) * 9.0,
+            f64::from(i / 30 - 15) * 9.0,
+            -9.0,
+        ))
+    };
+    let drills: Vec<Solid> = (0..900).map(|i| drill.moved(at(i)).unwrap()).collect();
+    let tools: Vec<&Solid> = drills.iter().collect();
+    let late = Budget {
+        time: Some(Duration::from_millis(5)),
+        ..Budget::default()
+    };
+    let mut seen = None;
+    let ended = late.run(|| seen = plate.cut_all(&tools).err());
+    assert_eq!(ended, Err(Limit::Time));
+    assert_eq!(seen.unwrap().kind, ShapeErrorKind::OverBudget(Limit::Time));
+
+    let stop = Arc::new(AtomicBool::new(false));
+    let stoppable = Budget {
+        stop: Some(stop.clone()),
+        ..Budget::default()
+    };
+    let mut seen = None;
+    let ended = thread::scope(|s| {
+        s.spawn(|| {
+            thread::sleep(Duration::from_millis(5));
+            stop.store(true, Ordering::Relaxed);
+        });
+        stoppable.run(|| seen = plate.cut_all(&tools).err())
+    });
+    assert_eq!(ended, Err(Limit::Stopped));
+    let kind = seen.unwrap().kind;
+    assert_eq!(kind, ShapeErrorKind::OverBudget(Limit::Stopped));
 }
