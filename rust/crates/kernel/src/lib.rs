@@ -37,6 +37,7 @@ mod mass;
 mod mesh;
 mod moments;
 mod nearest;
+mod paint;
 mod path;
 mod plane;
 mod primitive;
@@ -86,6 +87,7 @@ pub use inspect_error::{InspectError, InspectErrorKind};
 pub use mass::{Inertia, LinearProps, MainBox, SurfaceProps, VolumeProps};
 pub use mesh::Mesh;
 pub use nearest::closest_on_triangle;
+pub use paint::{Color, PaintError, Painted};
 pub use path::{
     Arrival, Chain, ChainPen, Corner, CornerCut, EllipseOptions, Loop, Path, RectanglePosition,
     SmoothOptions, polyside_inner_radius, toward,
