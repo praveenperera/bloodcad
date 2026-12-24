@@ -67,6 +67,8 @@ mod profile;
 mod proofs;
 mod region;
 mod repair;
+mod resize;
+mod roof;
 mod section;
 mod sheet;
 mod shells;
@@ -105,7 +107,7 @@ pub use assembly::{
     Assembly, AssemblyError, ClearanceError, PartFit, PlacedPart, PrintPart, Visited,
 };
 pub use ball::InnerBall;
-pub use boolean::{Look, Operation};
+pub use boolean::{BooleanDoubt, Look, Operation};
 pub use bounds::{Bounds, Bounds2};
 pub use budget::{Budget, Limit, check_budget};
 pub use bulge::LOFT_BULGE;
@@ -193,6 +195,9 @@ pub use repair::{
     CutFace, DroppedPiece, FilledHole, InnerFacing, InnerSurface, MeshFaults, RepairError,
     RepairErrorKind, RepairOptions, RepairReport, Repaired,
 };
+pub use resize::Resize;
+pub use roof::SkeletonLine;
+pub use section::Halves;
 pub use sheet::Sheet;
 pub use shells::{GridMade, WallError, WallWay, Walled};
 pub use shown::{FoundSurface, Sureness};

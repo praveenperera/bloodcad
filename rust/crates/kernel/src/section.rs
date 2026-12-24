@@ -3,7 +3,7 @@
 use crate::affine::Affine;
 use crate::curve::{Curve, MEET};
 use crate::drawing::{Drawing, FillRule};
-use crate::error::{ShapeError, ShapeErrorKind::Nothing};
+use crate::error::ShapeError;
 use crate::ids::{PointId, Side, Table, Triangle};
 use crate::path::Loop;
 use crate::path::tidy::tidy_curves;
@@ -15,6 +15,12 @@ use crate::solid::Solid;
 use crate::sweep::extrude;
 use crate::tolerance::{LEVEL, Tolerance};
 use crate::vector::{V2, V3, v2};
+
+mod halves;
+
+pub use halves::Halves;
+
+use halves::unless_empty;
 
 /// A corner closer to a plane than this counts as on it, in mm
 const CLEAR_OF_PLANE: f64 = 1e-4;
@@ -42,9 +48,8 @@ impl Solid {
         if !self.points().iter().any(|&p| height(p) < -LEVEL) {
             return Ok(None);
         }
-        let half = match self.intersect(&self.half_space(on)?) {
-            Err(e) if e.kind == Nothing => return Ok(None),
-            half => half?.proven_made()?,
+        let Some(half) = unless_empty(self.intersect(&self.half_space(on)?))? else {
+            return Ok(None);
         };
         let down = on.normal().vector() * -1.0;
         let lies: Table<Triangle, bool> = half
