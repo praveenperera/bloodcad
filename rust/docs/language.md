@@ -193,8 +193,8 @@ gives up all fits and requirements in its value, however deep they lie, as a `le
 of them, and neither does what a pattern leaves out: it says that this line does not need the value, and the design still has to get it from
 another one. A fit or a requirement about a part whose name is not in the design may stay behind, as a part that is not
 made needs no limit. One about an earlier shape of a part, as in a search over sizes, may stay behind too if the design has one of the same sort
-for the last shape: from the same call, such as `volume_at_most`, for the part of the same name, or for a fit for both names. Without one it is
-lost. So finish the part first, and ask for its limits then. A search in which only some of the sizes ask for a second sort is refused if the size
+for the last shape: from the same call, such as `volume_at_most`, for the part of the same name, or for a fit for both names,
+where `rests_on(a, b)` does not stand in for `rests_on(b, a)`. Without one it is lost. So finish the part first, and ask for its limits then. A search in which only some of the sizes ask for a second sort is refused if the size
 that it takes did not ask for it: ask after the search, or give it a name such as `_limit`. The numbers of the two are not compared.
 A `match` that takes a whole case with a name such as `_other` does not read what is in it: the field of a case that can hold a requirement still
 has to be read somewhere.
