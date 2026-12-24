@@ -20,6 +20,7 @@
 //! # }
 //! ```
 
+mod assembly;
 mod bounds;
 mod budget;
 mod checks;
@@ -59,6 +60,7 @@ mod text;
 mod topology;
 mod verify;
 
+pub use assembly::{Assembly, Mate, Mated, Seat};
 pub use bloodcad_files::{DxfOptions, FilePlace, FileUnit, GlbList, PictureChannel, ScaleSource};
 pub use bloodcad_kernel::{FaceName, LatticeSurface, PathEnds, ThinParts};
 pub use bloodcad_kernel::{RoundLetters, TextAlign};
@@ -124,6 +126,10 @@ struct FacesGuide;
 #[cfg(doctest)]
 #[doc = include_str!("../../../docs/features.md")]
 struct FeaturesGuide;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/mechanisms.md")]
+struct MechanismsGuide;
 
 #[cfg(doctest)]
 #[doc = include_str!("../../../docs/measuring.md")]

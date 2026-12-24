@@ -195,7 +195,7 @@ pub enum MateFailure {
         /// The node above it
         moves: String,
     },
-    /// No placement satisfies every mate, and this one misses by the most
+    /// The search found no placement that satisfies every mate, and this one misses by the most
     Conflict {
         /// The part that stays
         stays: String,
@@ -229,7 +229,7 @@ impl fmt::Display for MateFailure {
             ),
             Self::Conflict { stays, moves, miss } => write!(
                 f,
-                "no place satisfies every mate. The one between {stays} and {moves} misses by {miss} mm or radians"
+                "found no place that satisfies every mate. The one between {stays} and {moves} misses by {miss} mm or radians"
             ),
             Self::Shape(e) => e.fmt(f),
         }

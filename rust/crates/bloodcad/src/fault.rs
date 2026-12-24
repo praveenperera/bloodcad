@@ -97,7 +97,7 @@ codes! {
     BadName = "bad_name",
     /// Two things have the same name
     NameTaken = "name_taken",
-    /// A fit or a requirement is about a part that the design does not have
+    /// A name stands for a part that the design or the assembly does not have
     UnknownPart = "unknown_part",
     /// A fit asks for contact or an overlap where it needs a gap
     NoGap = "no_gap",
@@ -125,7 +125,7 @@ codes! {
     NotVerified = "not_verified",
     /// The triangles of a body bound nothing that a file can hold, such as a wall that is too thin
     BadMesh = "bad_mesh",
-    /// Two bodies of one part share material
+    /// Two bodies of one part, or two parts, share material
     Overlap = "overlap",
     /// A part does not lie flat on its bed, or its place does more than turn and move it
     BadPlace = "bad_place",
@@ -199,6 +199,14 @@ codes! {
     BadPath = "bad_path",
     /// A move stretches a shape that is given by distances
     Stretched = "stretched",
+    /// Two parts come closer to each other than they may
+    TooClose = "too_close",
+    /// A mate joins two things that no mate can join
+    BadMate = "bad_mate",
+    /// Mates want different places for one part, so nothing satisfies them all
+    Conflict = "conflict",
+    /// Parts hang together, and nothing joins them to a part that stands still
+    Loose = "loose",
     /// The budget of the run is used up
     OverBudget = "budget",
 }
