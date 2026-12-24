@@ -100,6 +100,7 @@ fn the_shapes_are_as_thin_as_they_are_meant_to_be() {
     for (s, size) in [
         (two_bores(5.0, 0.2), 0.2),
         (grooved(0.3), 0.3),
+        (grooved(0.05), 0.05),
         (corner_to_corner(0.3), 0.3),
         (stair(300), 0.05),
         (dovetailed(0.25), 0.25),
@@ -123,7 +124,7 @@ fn what_each_check_does_find() {
 }
 
 #[test]
-#[ignore = "open: the SDK cuts only halfway between flat faces"]
+#[ignore = "open: the SDK cuts halfway between flat faces and beside them, and nowhere else"]
 fn two_level_bores_side_by_side_are_too_close_at_any_height() {
     assert_eq!(width(&two_bores(5.0, 0.2)), Verdict::Fails);
 }
@@ -137,7 +138,8 @@ fn a_neck_beside_a_stair_with_many_steps_is_too_thin() {
 #[test]
 #[ignore = "open: `wall min` passes over a far side that leans by more than 45 degrees"]
 fn a_groove_that_nearly_cuts_a_plate_leaves_a_thin_wall() {
-    assert!(!judge_passes(&grooved(0.3)));
+    let passed = [0.3, 0.05].map(|web| judge_passes(&grooved(web)));
+    assert_eq!(passed, [false; 2]);
 }
 
 #[test]
@@ -147,7 +149,7 @@ fn pockets_corner_to_corner_leave_a_thin_wall() {
 }
 
 #[test]
-#[ignore = "open: the SDK cuts only halfway between flat faces"]
+#[ignore = "open: the SDK cuts halfway between flat faces and beside them, and nowhere else"]
 fn a_groove_for_a_snap_makes_a_wall_too_thin() {
     let asked = part(&notched()).with_least_width(mm(1.2)).unwrap();
     assert_eq!(about(asked, Subject::BodyWidth)[0].verdict, Verdict::Fails);
