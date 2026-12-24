@@ -148,3 +148,17 @@ test "a block that only the tab or only the middle of the arm meets is found" {
         assert joint_verdict(latch_with_stop(latch, stop)?)?.starts_with(want)
     }
 }
+
+test "a hook on the lid that the arm meets on its way is found" {
+    let latch = snap_latch(SnapLatchSpec { tab: 30.0, least_force: 0.0, ..LATCH_TESTED })?
+    let plain = latch_with_stop(latch, box(1.0, 1.0, 1.0, .Corner(v3(0.0, -20.0, 0.0)))?)?
+    let .Some(t) = plain.travel else { assert false; return }
+    // it hangs on the shut lid and reaches around the end of the tab. The arm is more than 1 mm away from it at rest and once it is out,
+    // and runs through it in between
+    let bar = extrude(Profile.new(Loop.polygon([v2(68.0, -99.0), v2(68.6, -98.4), v2(80.0, -109.8), v2(79.4, -110.4)])?)?, 2.0)?.moved(Affine.shift(v3(0.0, 0.0, 10.4)))?
+    let hook = union(union(box(0.6, 0.6, 2.0, .Corner(v3(68.0, -99.0, 10.4)))?, bar)?, box(0.8, 43.4, 2.0, .Corner(v3(79.4, -110.4, 10.4)))?)?
+    let place = joint_shift(12.0, -69.0, 0.0).map()
+    assert solid_gap(latch.arm.moved(place)?, hook) > 1.0 && solid_gap(latch.pulled.moved(place)?, hook) > 1.0
+    let hooked = plain.join_second(hook.moved(t.at(t.to).inverse().map())?)?
+    assert joint_verdict(plain)? == "ok" && joint_verdict(hooked)?.starts_with("blocked at 0.0")
+}

@@ -273,19 +273,19 @@ fn Joint.check_arms(j: Joint, l: JointLatched) fails { ShapeError, JointFault } 
         // the arms of other latches are in the way too
         let others: Vec<Solid> = [l.rest.clone()]
         for m in 0..l.latches.len() { if m != k { others.push(l.latches[m].arm.clone()) } }
-        latch.check_way(others)?
+        latch.check_way(others, JOINT_OPEN)?
     }
 }
-/// Proves that the arm is free at rest, and meets nothing on its way out
+/// Proves that the arm meets nothing on its way out. At rest it has to be `rest` mm away from everything
 ///
 /// The lid pushes the nose aside as it comes down, and a finger pulls behind the nose, at the end of the tab or anywhere between.
 /// The arm bows out most for the first and its tab goes out farthest for the last, so these two leave out nothing
-fn JointLatch.check_way(l: JointLatch, others: [Solid]) fails { ShapeError, JointFault } {
+fn JointLatch.check_way(l: JointLatch, others: [Solid], rest: f64) fails { ShapeError, JointFault } {
     let long = l.shape.spec.length
-    for to in [long, long + l.shape.spec.nose + l.shape.spec.tab] { l.check_push(others, to)? }
+    for to in [long, long + l.shape.spec.nose + l.shape.spec.tab] { l.check_push(others, rest, to)? }
 }
 /// The same for a push at one place
-fn JointLatch.check_push(l: JointLatch, others: [Solid], to: f64) fails { ShapeError, JointFault } {
+fn JointLatch.check_push(l: JointLatch, others: [Solid], rest: f64, to: f64) fails { ShapeError, JointFault } {
     let out = l.shape.spec.grip + l.shape.spec.clearance
     let way = l.shape.way(out, to)
     let share: f64 = 0.0
@@ -293,7 +293,7 @@ fn JointLatch.check_push(l: JointLatch, others: [Solid], to: f64) fails { ShapeE
         let free = l.shape.free(share * out, to)?.moved(l.place.map())?
         let gap = std.f64.INFINITY
         for o in others { gap = gap.min(solid_gap(free, o)) }
-        if gap < (if share == 0.0 { JOINT_OPEN - 1e-6 } else { LATCH_PASSES }) { fail JointFault.ArmBlocked { gap } }
+        if gap < (if share == 0.0 { rest - 1e-6 } else { LATCH_PASSES }) { fail JointFault.ArmBlocked { gap } }
         if share >= 1.0 { return }
         // no place of the arm can cross the gap before that
         share = (share + gap / way).min(1.0)
@@ -338,5 +338,7 @@ fn Joint.check_latches(j: Joint, l: JointLatched, t: JointTravel) fails { ShapeE
         let arm = intersect(latch.arm, j.first)?.moved(Affine.shift(latch.out.vector().times(play + JOINT_HOLD)))?
         let back = Motion.new(t.to, far)?.with_part("arm", arm, [])?.with_part("second", j.second.moved(t.place.map())?, t.moves)?
         if !(back.check()? is .Collides(_)) { fail JointFault.Unlatched { value: far } }
+        // the lid is still shut while a finger pulls, and a part of yours on it may reach around the arm
+        latch.check_way([lid.clone()], j.clearance)?
     }
 }
