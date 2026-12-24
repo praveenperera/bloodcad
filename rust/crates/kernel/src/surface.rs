@@ -1,5 +1,7 @@
 //! The exact shape behind the triangles of a face
 
+pub(crate) mod beside;
+
 use std::f64::consts::PI;
 
 use crate::affine::{Affine, Affine2};
@@ -324,6 +326,16 @@ impl Surface {
                 off: -off,
             },
             Self::Free | Self::Unknown { .. } => self,
+        }
+    }
+
+    /// Whether two solids can have this surface for one and the same face. Nothing tells two free
+    /// shapes apart
+    pub(crate) fn is_unchanged(self, other: Self) -> bool {
+        match (self, other) {
+            (Self::Free, Self::Free) => true,
+            (Self::Unknown { degrees, .. }, Self::Unknown { degrees: turn, .. }) => degrees == turn,
+            _ => self.is_flush_with(other),
         }
     }
 

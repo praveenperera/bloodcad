@@ -2,6 +2,7 @@
 
 pub(crate) mod blur;
 pub(crate) mod names;
+mod naming;
 
 use std::collections::HashMap;
 use std::f64::consts::PI;
@@ -16,7 +17,9 @@ use crate::tolerance::SPECK;
 use crate::trig::{cos, sin_cos_degrees};
 use crate::vector::V3;
 use blur::Blur;
-use names::{FaceLink, NameRow, face_areas, numbers_in_use, rows_in_use, rows_joined};
+use names::{FaceLink, NamePlace, NameRow, face_areas, numbers_in_use, rows_in_use, rows_joined};
+
+pub use naming::{FaceName, FaceNameError, FaceNameErrorKind};
 
 id! {
     /// The number of a model face, such as the lid of a box or the round side of a hole
@@ -222,7 +225,11 @@ impl Faces {
 
     /// The names without any face, for an operation that makes all faces anew
     pub(crate) fn names_gone(&self) -> Vec<NameRow> {
-        rows_in_use(&self.names, &Table::filled(self.surfaces.len(), false))
+        let mut rows = rows_in_use(&self.names, &Table::filled(self.surfaces.len(), false));
+        for r in &mut rows {
+            r.place = NamePlace::Gone(None);
+        }
+        rows
     }
 
     /// The faces of some of the triangles, in the order given, numbered anew without gaps

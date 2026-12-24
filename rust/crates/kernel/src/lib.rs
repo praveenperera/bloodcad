@@ -15,6 +15,7 @@ mod affine;
 mod boolean;
 mod bounds;
 mod budget;
+mod chosen;
 mod clip;
 mod curve;
 mod drawing;
@@ -25,10 +26,13 @@ mod facet;
 mod field;
 mod file_mesh;
 mod fold;
+mod gap;
 mod ids;
 mod implicit;
 mod in_file;
+mod inspect_error;
 mod mesh;
+mod moments;
 mod nearest;
 mod path;
 mod plane;
@@ -45,6 +49,7 @@ mod tangle;
 mod test_support;
 mod threads;
 mod tolerance;
+mod topology;
 mod tree;
 pub mod trig;
 mod vector;
@@ -54,10 +59,11 @@ pub use affine::{Affine, Affine2};
 pub use boolean::{Look, Operation};
 pub use bounds::{Bounds, Bounds2};
 pub use budget::{Budget, Limit, check_budget};
+pub use chosen::{ChosenEdges, ChosenFaces};
 pub use curve::{Curve, CurveKind, OnCurve};
 pub use drawing::{CornerJoin, Drawing, FillRule};
 pub use error::{Excess, Place, ShapeError, ShapeErrorKind};
-pub use faces::{END_FACE, FaceNumber, START_FACE};
+pub use faces::{END_FACE, FaceName, FaceNameError, FaceNameErrorKind, FaceNumber, START_FACE};
 pub use field::error::{CellLimit, FieldError, FieldErrorKind, ThinSpot};
 pub use field::grid::{Grid, MOST_SAMPLES, Sampling};
 pub use field::{Field, ThinParts, voxel_cut, voxel_intersect, voxel_union};
@@ -66,7 +72,9 @@ pub use ids::{Id, PointId, Side, Table, Triangle};
 pub use implicit::graded::{Graded, Ramp};
 pub use implicit::lattice::{LatticeSurface, LatticeWall};
 pub use implicit::{Implicit, PathEnds};
+pub use inspect_error::{InspectError, InspectErrorKind};
 pub use mesh::Mesh;
+pub use nearest::Nearby;
 pub use path::{
     Arrival, Corner, CornerCut, EllipseOptions, Loop, Path, RectanglePosition, SmoothOptions,
     polyside_inner_radius, toward,
@@ -82,4 +90,10 @@ pub use solid::Solid;
 pub use surface::Surface;
 pub use sweep::{Section, extrude, loft, revolve};
 pub use tolerance::{REACH, Tolerance};
+pub use topology::{
+    Curvature, Edge, EdgeFinder, EdgeId, EdgeKind, EdgeRule, EdgeShape, Face, FaceFinder, FaceId,
+    FaceLoop, FaceRule, FaceShape, FaceSpot, Finder, FinderOrder, Found, LoopFinder, LoopRule,
+    Miss, NearMiss, Outlines, Rule, SIZE_SLACK, Size, SizeGap, SolidSummary, Test, Topology,
+    Vertex, VertexFinder, VertexId, VertexRule,
+};
 pub use vector::{ORIGIN, V2, V3, v2, v3};

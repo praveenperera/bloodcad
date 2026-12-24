@@ -1,5 +1,7 @@
 //! One short text for each result, to compare two engines bit for bit
 
+mod parts;
+
 use std::fmt::Write as _;
 
 use bloodcad_kernel::{Curve, Drawing, Id, Solid};
@@ -9,6 +11,8 @@ use crate::arrays::{Array, Plan};
 use crate::cases::{Case, Family};
 use crate::chains::{CHAIN, Chain, Lined};
 use crate::drawings::{Flat, Sizes, Work};
+
+pub use parts::digest_parts;
 
 /// A number that changes with any bit of what is added to it
 struct Hash(u64);
