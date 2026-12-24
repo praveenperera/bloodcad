@@ -7,6 +7,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use folder::{Folder, assert_has};
+use serde_json::Value;
 
 const BLOCK: &str = r#"//! A block
 
@@ -323,7 +324,7 @@ fn a_check_tells_files_that_a_killed_export_of_another_design_left() {
     let list = ".print-files.json";
     let hash = |own: &Path| {
         let all = fs::read(own.join(list)).expect("the list");
-        let all: serde_json::Value = serde_json::from_slice(&all).expect("JSON");
+        let all: Value = serde_json::from_slice(&all).expect("JSON");
         let files = all["files"].as_array().expect("files").iter();
         let mut own = files.filter(|file| file["path"] == "block.3mf");
         own.next().expect("the project")["sha256"][0]
@@ -702,6 +703,38 @@ fn a_split_part_says_what_it_prints_as() {
 }
 
 #[test]
+fn a_wrong_argument_is_told_in_json_too() {
+    let folder = Folder::new("misused", &[("block.bcad", BLOCK)]);
+    for (arguments, told) in [
+        (&["check", "block.bcad", "width"][..], "width"),
+        (&["check", "block.bcad", "--seconds", "0"], "--seconds"),
+        (&["check", "block.bcad", "--nope"], "--nope"),
+        (&["check"], "required"),
+        (&["nope"], "nope"),
+    ] {
+        let output = folder.run(&[arguments, &["--json"]].concat());
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
+        assert!(output.stderr.is_empty(), "{output:?}");
+        let text = String::from_utf8(output.stdout).expect("text");
+        assert_eq!(text.lines().count(), 1, "{text}");
+        let answer: Value = serde_json::from_str(&text).expect("one JSON object");
+        assert_eq!(answer["ok"], false);
+        let problem = &answer["problems"][0];
+        assert_eq!(problem["code"], "bad_command");
+        let message = problem["message"].as_str().expect("a message");
+        assert!(message.contains(told), "{message}");
+
+        // for a person it stays as it is
+        let output = folder.run(arguments);
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
+        assert!(output.stdout.is_empty(), "{output:?}");
+        assert!(!output.stderr.is_empty(), "{output:?}");
+    }
+    let help = folder.run(&["check", "--help", "--json"]);
+    assert_eq!(help.status.code(), Some(0), "{help:?}");
+}
+
+#[test]
 fn a_step_file_holds_the_finished_object_for_a_cad_program() {
     let round = BLOCK.replace(
         "box(width, depth: 5mm, height: 5mm, center: (0mm, 0mm, 2.5mm))?",
@@ -724,13 +757,23 @@ fn a_step_file_holds_the_finished_object_for_a_cad_program() {
     assert_eq!(slip.status.code(), Some(2));
     let kept = fs::read_to_string(folder.0.join("disk.bcad")).expect("the model");
     assert_eq!(kept, round);
-    let (exit, text) = folder.told(&["export", "disk.bcad", "--step", "none/disk.step"]);
+    let nowhere = [
+        "export",
+        "disk.bcad",
+        "--out",
+        "new",
+        "--step",
+        "none/disk.step",
+    ];
+    let (exit, text) = folder.told(&nowhere);
+    assert!(!folder.0.join("new/disk.3mf").exists());
     assert_eq!(exit, 2, "{text}");
     assert_has(
         &text,
         &[
             "STEP file none/disk.step",
-            "the files for the slicer are written",
+            "name a file in a folder that is there",
+            "failed: the files are not written, ",
         ],
     );
 

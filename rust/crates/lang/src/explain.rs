@@ -119,6 +119,11 @@ fn about(code: Code) -> (&'static str, &'static str, &'static str) {
             "enum Side {}",
             "enum Side { Left, Right }",
         ),
+        Code::BadCommand => (
+            "The command line has an argument that is not known, that has a wrong value, or that is missing. Nothing was read or written. `bloodcad check --help` lists what `check` takes, and so for each other command.",
+            "",
+            "",
+        ),
         Code::UnknownException => (
             "`--except` takes the name of an answer in the report, such as bed:lid, and no answer has this one. A slip of the pen would go unseen otherwise.",
             "",

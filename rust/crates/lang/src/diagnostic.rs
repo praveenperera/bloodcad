@@ -142,6 +142,8 @@ codes! {
     /// A step of the geometry that failed. The report has its own code
     Geometry "geometry"
     // of the command
+    /// An argument that is wrong, missing or not known
+    BadCommand "bad_command"
     /// A name for an exception that no requirement has
     UnknownException "unknown_exception"
     /// A code that does not exist, looked up

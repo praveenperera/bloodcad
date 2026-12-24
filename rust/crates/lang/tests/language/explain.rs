@@ -6,13 +6,14 @@ use bloodcad_lang::{calls, codes, explain};
 use crate::model::{around, run_with};
 
 /// These have no example, as they need a command, or a file or a run beyond any size. Other tests give them
-const WITHOUT: [&str; 15] = [
+const WITHOUT: [&str; 16] = [
     "too_deep",
     "too_long",
     "unknown_size",
     "unreadable_size",
     "size_out_of_range",
     "missing_file",
+    "bad_command",
     "unknown_exception",
     "unknown_code",
     "unknown_topic",

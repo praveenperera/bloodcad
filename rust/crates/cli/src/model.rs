@@ -152,6 +152,8 @@ fn warnings(report: &Report) -> Vec<bloodcad::Answer> {
 pub enum EndsTried {
     /// Nobody asked for them
     NotAsked,
+    /// The caller does without them where they belong to it
+    LeftOut,
     /// The sizes as given do not hold, so each end would only tell the same
     Skipped,
     Tried(Ends),
@@ -160,7 +162,7 @@ pub enum EndsTried {
 impl EndsTried {
     pub fn is_good(&self) -> bool {
         match self {
-            Self::NotAsked => true,
+            Self::NotAsked | Self::LeftOut => true,
             Self::Skipped => false,
             Self::Tried(ends) => ends.is_good(),
         }
@@ -298,15 +300,15 @@ impl ReadyFiles {
         for file in export.files() {
             will_write(&folder.join(file.path()), file.bytes());
         }
-        let export = export.write()?;
+        // before the others, so that a refusal of it leaves none of them behind
         if let Some(step) = &step {
             put(&step.path, step.contents.text()).map_err(|error| {
                 let what = format!("STEP file {}", step.path.display());
-                Fault::new(FaultCode::File, what, error.to_string()).hint(
-                    "the files for the slicer are written. Name a file in a folder that is there",
-                )
+                Fault::new(FaultCode::File, what, error.to_string())
+                    .hint("name a file in a folder that is there")
             })?;
         }
+        let export = export.write()?;
         Ok(Files { export, step })
     }
 }

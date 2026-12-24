@@ -20,7 +20,9 @@ mod values;
 use std::io::{self, Write as _};
 use std::process::ExitCode;
 
+use bloodcad_lang::diagnostic::Code;
 use clap::Parser as _;
+use clap::error::ErrorKind;
 use mimalloc::MiMalloc;
 
 use crate::args::{Args, Command};
@@ -49,9 +51,17 @@ pub(crate) enum End {
 }
 
 fn main() -> ExitCode {
-    let command = Args::parse().command;
-    let (files, json) = (command.files(), command.is_json());
-    let answer = crash::guarded(&files, json, || answer(command));
+    let answer = match Args::try_parse() {
+        Ok(Args { command }) => {
+            let (files, json) = (command.files(), command.is_json());
+            crash::guarded(&files, json, || answer(command))
+        }
+        // nothing was parsed, so whether the caller wants JSON is only in the words themselves
+        Err(error) if is_mistake(&error) && std::env::args_os().any(|own| own == "--json") => {
+            misused(&error)
+        }
+        Err(error) => error.exit(),
+    };
     let mut out = io::stdout().lock();
     // a reader that closes early, such as `head`, has what it wants
     match out
@@ -63,6 +73,26 @@ fn main() -> ExitCode {
         }
         _ => ExitCode::from(answer.end as u8),
     }
+}
+
+/// Whether the caller wrote something wrong, and did not ask for the help or the version
+fn is_mistake(error: &clap::Error) -> bool {
+    !matches!(
+        error.kind(),
+        ErrorKind::DisplayHelp | ErrorKind::DisplayVersion
+    )
+}
+
+/// The refusal of a command line, for a program
+fn misused(error: &clap::Error) -> Answer {
+    let text = error.render().to_string();
+    // the first lines have the mistake, and an empty one parts them from the usage
+    let lines = text.lines().take_while(|own| !own.trim().is_empty());
+    let lines: Vec<&str> = lines.map(str::trim).collect();
+    let message = lines.join(" ");
+    let message = message.strip_prefix("error: ").unwrap_or(&message);
+    let hint = "`bloodcad --help` lists the commands, and with the name of a command before `--help` its options";
+    show::failure(Code::BadCommand, message, hint, true)
 }
 
 fn answer(command: Command) -> Answer {
