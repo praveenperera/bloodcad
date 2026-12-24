@@ -203,7 +203,10 @@ draft, pipe, rounded_pipe, threaded_rod, thread_cutter, thread_ridge, hull, hull
   flank loses that much of the gap, and more goes to the facets. A fine thread touched its rod. Here the groove stays where the rod has it,
   and the facets of the cutter lie around the true thread, so half of the clearance is left between all flanks
 - **Refusals name limits that work.** The length of a piece between two sharp corners was 0.1% too short to be taken. Where several bends or
-  pieces are refused, the radius or length is enough for all of them
+  pieces are refused, the radius or length is enough for all of them. The pitch at which the coils of a spring
+  touch took the neighbor for a straight wire, which was up to 0.2% of the wire too little for a coil hardly wider than it
+- **Smooth sweeps with equal outlines.** Blood divides by how far two outlines are apart to find the rings between them. For equal ones that is
+  the rounding of the last digits, so most of these sweeps were refused with `TooFine`
 
 ### Known limits
 
