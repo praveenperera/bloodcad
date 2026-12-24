@@ -4,8 +4,7 @@
 (* folders one after the other. `of` is the design of each file, as the    *)
 (* files themselves show it. `begun` counts what somebody asked for. After *)
 (* each of those comes a rest of a few steps, so that the search between   *)
-(* two lines never tries many of them in a row. A look at a folder is not  *)
-(* in the lists.                                                           *)
+(* two lines never tries many of them in a row.                            *)
 (***************************************************************************)
 EXTENDS Naturals, Sequences, FiniteSets
 
@@ -34,6 +33,7 @@ List == F!List /\ Shows
 Move == F!Move /\ Shows
 Finish == F!Finish /\ Shows
 Kill == F!Kill /\ Shows
+Check == F!Check /\ Shows
 
 (* The next folder of the list is a new one *)
 Again ==
@@ -57,7 +57,7 @@ Again ==
     /\ begun' = 0
     /\ rest' = 3
 
-Next == Change \/ Verify \/ Export \/ ExportAnew \/ List \/ Move \/ Finish \/ Kill \/ Rest \/ Again
+Next == Change \/ Verify \/ Export \/ ExportAnew \/ List \/ Move \/ Finish \/ Kill \/ Check \/ Rest \/ Again
 
 OnlyVerified == F!OnlyVerified
 DoneIsWhole == F!DoneIsWhole
@@ -66,4 +66,6 @@ OnlyExcepted == F!OnlyExcepted
 PlaceStays == F!PlaceStays
 KnowsParts == F!KnowsParts
 AgainWorks == F!AgainWorks
+SameIsSame == F!SameIsSame
+StaleIsStale == F!StaleIsStale
 =============================================================================

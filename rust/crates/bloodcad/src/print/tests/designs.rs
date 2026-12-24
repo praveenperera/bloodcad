@@ -16,7 +16,7 @@ use super::lists::{keep, wanted};
 use super::moves::Moves;
 use super::{FaultCode, Result};
 use crate::design::Design;
-use crate::export::Export;
+use crate::export::{Export, FilesIn};
 use crate::mm;
 use crate::part::Part;
 use crate::point::Point3;
@@ -187,6 +187,7 @@ impl Desk {
         ));
         if said == "done" {
             self.write_down(Some("Finish"), said);
+            assert_eq!(self.look(), "same");
         } else {
             // it was refused at once
             self.lines.pop();
@@ -230,7 +231,24 @@ impl Desk {
         save_on(&Moves::until(moves), self.folder.path(), &files, leftovers).unwrap_err();
         let said = ["killed", "killed anew"][usize::from(is_anew)];
         self.write_down(Some("Kill"), said);
+        let found = self.look();
+        // an answer about a folder with the mark would be a guess
+        assert_eq!(found == "cannot tell", self.is_marked());
+        assert!(found != "same" || self.is_whole());
         Some(())
+    }
+
+    /// What `files_in` says about the folder and the design
+    fn look(&mut self) -> &'static str {
+        let found = self::design(self.design).files_in(self.folder.path());
+        let said = match found {
+            Ok(FilesIn::OfThis(_)) => "same",
+            Ok(FilesIn::Stale { changed, .. }) if changed.is_empty() => "stale",
+            Err(fault) if fault.code == FaultCode::OrderChanged => "cannot tell",
+            other => panic!("the model has no word for {other:?}"),
+        };
+        self.write_down(Some("Check"), said);
+        said
     }
 
     /// Whether every file is of the design
@@ -339,6 +357,10 @@ fn a_folder_after_a_kill_takes_a_design_whose_parts_go_with_what_it_remembers() 
                         break;
                     };
                     assert!(desk.turn_to(third, needed(third)));
+                    let found = desk.look();
+                    assert!(found != "same" || desk.is_whole(), "{moves} {third}");
+                    // nothing has moved yet, so the files of the first design are all there
+                    assert!(moves > 0 || (found == "same") == (third == first));
                     let remembered = desk.remembered();
                     let own = design(third);
                     let own = own.parts().iter().map(|p| p.name().as_str());
