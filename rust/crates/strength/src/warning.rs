@@ -4,7 +4,7 @@ use std::fmt;
 
 use bloodcad_units::Pressure;
 
-use crate::evidence::Pulled;
+use crate::evidence::{Known, Pulled};
 
 /// Something about a filament that changes no verdict, and that every answer about it has to show
 ///
@@ -35,6 +35,30 @@ pub enum Warning {
         /// Where it can be read
         place: String,
     },
+    /// Editions of the data sheet give the same results for bars that were printed in other ways. The results are those
+    /// of the same bars, and nobody but the maker knows which edition tells right how they were printed
+    EditionsDiffer(Vec<EditionsDiffer>),
+}
+
+/// A thing on which editions of a data sheet contradict each other. It counts as not said
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EditionsDiffer {
+    /// What it is, such as `heat of the bed`
+    pub what: String,
+    /// What the present edition says
+    pub now: Known<String>,
+    /// The version of each other edition that says something, and what it says
+    pub others: Vec<(String, String)>,
+}
+
+impl fmt::Display for EditionsDiffer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self { what, now, others } = self;
+        let now = now.said().map(|value| format!("{value} now"));
+        let others = (others.iter()).map(|(edition, value)| format!("{value} in {edition}"));
+        let said: Vec<String> = now.into_iter().chain(others).collect();
+        write!(f, "{what} {}", said.join(", "))
+    }
 }
 
 /// What bars of a plastic took and what bars of the one take that replaces it
@@ -120,6 +144,14 @@ impl fmt::Display for Warning {
                 f,
                 "the melt index is {now} g/10 min now and {other} in {edition}, with the same strengths and no reason given. So it is not sure that they were measured again ({place})"
             ),
+            Self::EditionsDiffer(differ) => {
+                let differ: Vec<String> = differ.iter().map(ToString::to_string).collect();
+                write!(
+                    f,
+                    "editions of the data sheet give the same results and contradict each other on how the bars were printed, so this counts as not said: {}",
+                    differ.join("; ")
+                )
+            }
         }
     }
 }

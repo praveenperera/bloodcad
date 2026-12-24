@@ -45,4 +45,4 @@ pub use profile::{Product, Profile, ProfileError, ProfileKind};
 pub use question::{
     Ask, Lasts, Lines, Load, Place, Print, Question, QuestionError, Service, Stacked, Supports,
 };
-pub use warning::{OldAndNew, Warning};
+pub use warning::{EditionsDiffer, OldAndNew, Warning};
