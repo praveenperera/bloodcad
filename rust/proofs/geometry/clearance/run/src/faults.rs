@@ -83,6 +83,58 @@ const FAULTS: &[Fault] = &[
         ("            open.push(second);\n", ""),
     ),
     fault(
+        "decide",
+        "a contact is told where nothing was near",
+        (
+            "if parts.is_most(gap, meet) {",
+            "if !parts.is_most(gap, meet) {",
+        ),
+    ),
+    fault(
+        "decide",
+        "a later contact takes the place of the first one",
+        ("if !parts.is_most(until, middle) {", "if true {"),
+    ),
+    fault(
+        "nearest",
+        "pairs are left out by the smallest number of all",
+        (
+            "if parts.is_kept(pair, of_use) {",
+            "if parts.is_kept(pair, zero) {",
+        ),
+    ),
+    fault(
+        "nearest",
+        "triangles that may come closer are dropped",
+        (
+            "if !parts.stays_apart(middle, half, pair, enough) {",
+            "if parts.stays_apart(middle, half, pair, enough) {",
+        ),
+    ),
+    fault(
+        "nearest",
+        "a larger gap takes the place of a smaller one",
+        (
+            "if !parts.is_most(of_use, gap) {",
+            "if parts.is_most(of_use, gap) {",
+        ),
+    ),
+    fault(
+        "nearest",
+        "what needs a shorter time counts as apart",
+        ("Look::Later => left.push(pair),", "Look::Later => {},"),
+    ),
+    fault(
+        "nearest",
+        "a gap is told when the effort is used up",
+        ("return Err(Stop::TooMuch);", "return Ok(found);"),
+    ),
+    fault(
+        "nearest",
+        "the second half of a time is lost",
+        ("            open.push(second);\n", ""),
+    ),
+    fault(
         "pruned",
         "a pair of nodes that may be nearer is dropped",
         ("if near >= best {", "if near < best {"),
