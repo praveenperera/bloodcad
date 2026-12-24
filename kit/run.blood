@@ -89,31 +89,19 @@ fn export(id: str, all: [Made], folder: str, fresh: bool, step: bool) needs { st
         work.push((folder_of(folder, m.variant), out, notes))
     }
     let folders: Vec<str> = [w.0.clone() for w in work]
-    // the order of the parts is read from there too, so another export must not change it between that and the last file
-    print.hold(folders, { held => save_all(held, all, work, fresh)? }) catch {
+    // the order of the parts is read while nobody else can write there, so it is still true for the last file
+    let all_saved = print.save_all(folders, if fresh { .Remove } else { .Keep }, { i =>
+        let (to, files, _) = work[i].clone()
+        let order = if fresh { Order.of(listed(all[i].pieces)) } else { check_order(to, listed(all[i].pieces))? }
+        files.push(order.file()?)
+        files
+    }) catch {
         Error { kind, subject, reason } => fail Error { kind, subject, reason }
         print.Error { kind, subject, reason } => fail from_print(print.Error { kind, subject, reason })
     }
-}
-
-/// Writes all variants, or none when one of them may not replace a file
-fn save_all(held: print.Held, all: [Made], work: [(str, Vec<print.File>, Vec<str>)], fresh: bool) needs { std.sys.Stdio, std.sys.Fs } fails { Error, print.Error } {
-    let ready: Vec<(str, Vec<print.File>, Vec<str>)> = []
     for i in 0..work.len() {
-        let (to, files, notes) = work[i].clone()
-        let order = if fresh { Order.of(listed(all[i].pieces)) } else { check_order(to, listed(all[i].pieces))? }
-        files.push(order.file()?)
-        // a file that may not be replaced in the last folder keeps the first one from changing too
-        held.check(to, files)?
-        ready.push((to, files, notes))
-    }
-    let done: Vec<str> = []
-    for (to, files, notes) in ready {
-        let saved = held.save(to, files, if fresh { .Remove } else { .Keep }) catch { print.Error { kind, subject, reason } => {
-            let before = if done.is_empty() { "" } else { ". That is about $to alone: ${std.text.join(done, ", ")} already has the new files, so export again" }
-            fail print.Error { kind, subject, reason: "$reason$before" }
-        } }
-        done.push(to.clone())
+        let (to, _, notes) = work[i].clone()
+        let saved = all_saved[i].clone()
         for path in saved.written { std.sys.Stdio.eprintln("wrote $to/$path") }
         for path in saved.unchanged { std.sys.Stdio.eprintln("unchanged $to/$path") }
         for path in saved.removed { std.sys.Stdio.eprintln("removed $to/$path") }

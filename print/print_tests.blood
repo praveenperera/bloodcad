@@ -228,7 +228,6 @@ test "a folder is replaced whole, and only when this package wrote it" {
         // a slicer saved its project over the last file. Nothing may change, not even the first file
         std.sys.Fs.write("$folder/c.3mf", std.bytes.of_str("tuned"))?
         let third: Vec<File> = [text_file("a.3mf", "a3")?, text_file("c.3mf", "c3")?]
-        assert said(try hold([folder.clone()], { h => h.check(folder, third)? })).starts_with("$folder/c.3mf: it changed since it was written")
         assert said(try save(folder, third)).starts_with("$folder/c.3mf: it changed since it was written, and may be a project that you tuned.")
         assert std.sys.Fs.read_text("$folder/a.3mf")? == "a2" && std.sys.Fs.read_text("$folder/c.3mf")? == "tuned"
 

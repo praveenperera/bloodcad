@@ -168,6 +168,12 @@ test "copies that an earlier version left without their mark are known by their 
             else { assert got is .Err(Error { kind: .NotOurs, .. }) && whose("lid.stl")?.0 == "old" && std.sys.Fs.list("$OUT/$STAGING")?.len() == names.len() }
         }
     }
+    // without a list of files that a run wrote, the names alone say nothing
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("$OUT/$STAGING")?
+        std.sys.Fs.write("$OUT/$STAGING/old-1", std.bytes.of_str("mine"))?
+        assert (try save(OUT, files_of("next", ["base.stl"])?)) is .Err(Error { kind: .NotOurs, .. }) && std.sys.Fs.read_text("$OUT/$STAGING/old-1")? == "mine"
+    }
     // a folder with the name of a copy is somebody's
     provide { std.sys.MemFs } {
         std.sys.Fs.make_dir_all("$OUT/$STAGING/old-1")?
@@ -181,19 +187,29 @@ test "a second export is told to wait, and the lock goes away with the first" {
         defer std.r#test.TempDir.close_quiet(move t)
         let (one, two): (str, str) = ("${t.path()}/one", "${t.path()}/two")
         let files = files_of("first", ["base.stl"])?
-        hold([one.clone(), two.clone()], { held =>
-            held.check(one, files)?
+        let saved = save_all([one.clone(), two.clone()], .Keep, { i =>
             // another export into the last of the folders, which would find the first one free
             assert (try save(two, files)) is .Err(e) && e.kind == .Busy && e.message() == "$two: another export is writing into this folder now, so nothing was replaced. Export again when it is done"
-            assert held.save(one, files)?.written == ["base.stl"] && held.save(two, files)?.written == ["base.stl"]
-            // a folder that nobody holds
-            assert (try held.save(t.path(), files)) is .Err(e) && e.kind == .BadName
+            assert i > 0 || !std.sys.Fs.exists("$one/base.stl")?
+            files.clone()
         })?
-        assert save(two, files)?.unchanged == ["base.stl"]
+        assert saved.len() == 2 && saved.all({ s => s.written == ["base.stl"] }) && save(two, files)?.unchanged == ["base.stl"]
         // one that failed keeps no lock either
-        let failed = try hold([one.clone()], { held => held.save(one, [files[0].clone(), files[0].clone()])? })
-        assert failed.is_err() && save(one, files)?.unchanged == ["base.stl"]
-        // a folder that is named twice does not wait for itself
-        assert hold([one.clone(), two.clone(), one.clone()], { held => held.save(one, files)? })?.unchanged == ["base.stl"]
+        assert (try save(one, [files[0].clone(), files[0].clone()])) is .Err(e) && e.kind == .BadName
+        assert (try save_all([one.clone(), one.clone()], .Keep, { _ => files.clone() })) is .Err(e) && e.kind == .BadName
+        assert save(one, files)?.unchanged == ["base.stl"]
+    }
+}
+
+test "anything that forbids to write into the last folder keeps the first one as it is" {
+    for path in ["base.stl", ".print-staging/notes.txt", ".print-files.json"] {
+        provide { std.sys.MemFs } {
+            let folders: [str; 2] = ["one", "two"]
+            let _ = save_all(folders, .Keep, { _ => files_of("old", ["base.stl"])? })?
+            std.sys.Fs.make_dir_all("two/$STAGING")?
+            std.sys.Fs.write("two/$path", std.bytes.of_str("mine"))?
+            assert (try save_all(folders, .Keep, { _ => files_of("next", ["base.stl"])? })) is .Err(Error { kind: .NotOurs, .. })
+            assert std.sys.Fs.read_text("one/base.stl")?.starts_with("old") && std.sys.Fs.read_text("two/$path")? == "mine"
+        }
     }
 }

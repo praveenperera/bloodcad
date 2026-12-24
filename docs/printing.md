@@ -295,5 +295,5 @@ another one is still writing, and changes nothing. The lock goes away with the p
 stopped, so there is nothing to clean up. Some network drives know no locks, so do not export into one from two
 computers at the same time.
 
-To update several folders at once, or none of them, call `hold` with their names. It locks all of them and gives you a `Held`:
-ask its `check` for each folder first, and then write with its `save`.
+To update several folders at once, call `save_all` with their names and a function that gives the files of each. It locks all of
+them, and a refusal in one keeps all of them as they are.
