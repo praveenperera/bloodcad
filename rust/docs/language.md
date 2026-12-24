@@ -161,6 +161,8 @@ has every fit and requirement that the model made about its parts, each with all
 A design that the model tried and replaced does not count, so what it asked for goes into the new one or is given up. A name with `_` in front
 gives up all fits and requirements in its value, however deep they lie, as a `let`, a parameter, a field or in a pattern. A `_` alone for all other
 cases of a `match` gives up nothing. A fit or a requirement about a part that is not in the design, as in a search over sizes, may stay behind.
+A part is known by its name and its solids there. So a requirement that was made before the solid changed is about another part, and the run does not
+tell that it stayed behind. Finish the part first, and ask for its limits then.
 
 A function that returns `Result<T>` may end in a `T` or in a `Result<T>`. `ensure(wall < width / 4, "the walls leave no room")?` refuses sizes
 that do not go together, and `return Err(fault("why"))` ends a function early, as the last line of an `if`. A value that may be missing, an
