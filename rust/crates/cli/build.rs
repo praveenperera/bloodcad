@@ -1,4 +1,4 @@
-//! Takes the pages of the guide into the program, so that no list of them has to be kept by hand
+//! Takes the pages of the guide and the notices of others into the program, so that no list of them has to be kept by hand
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -24,6 +24,21 @@ fn main() {
     }
     code.push_str("]\n");
     fs::write(out.join("pages.rs"), code).expect("Cargo gives a folder to write into");
+
+    // Cargo would build all again each time for a file that is not there. Whatever brings work of others into the program changes
+    // the lock file too
+    println!(
+        "cargo::rerun-if-changed={}",
+        root.join("Cargo.lock").display()
+    );
+    let notices = root.join("NOTICES.md");
+    let code = if notices.is_file() {
+        println!("cargo::rerun-if-changed={}", notices.display());
+        format!("Some(include_str!({}))\n", quoted(&notices))
+    } else {
+        "None\n".into()
+    };
+    fs::write(out.join("notices.rs"), code).expect("Cargo gives a folder to write into");
 }
 
 /// A path as a text of Rust

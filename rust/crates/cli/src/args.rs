@@ -54,6 +54,11 @@ pub enum Command {
     Guide(GuideArgs),
     /// Start a model from a box with a lid
     New(NewArgs),
+    /// Print the notices of others whose work is in this program, as their licences want
+    Notices {
+        #[arg(long)]
+        json: bool,
+    },
     /// List what a model can call: all of it, what works on a type such as Solid, or what has a word in it
     Calls {
         word: Option<String>,
@@ -73,7 +78,11 @@ impl Command {
             Self::Fmt { files, .. } => files.clone(),
             Self::Listing { file, .. } => vec![file.clone()],
             Self::Measure(own) => own.files.clone(),
-            Self::New(_) | Self::Guide(_) | Self::Explain { .. } | Self::Calls { .. } => Vec::new(),
+            Self::New(_)
+            | Self::Guide(_)
+            | Self::Notices { .. }
+            | Self::Explain { .. }
+            | Self::Calls { .. } => Vec::new(),
         }
     }
 
@@ -88,6 +97,7 @@ impl Command {
             Self::New(own) => own.json,
             Self::Fmt { json, .. }
             | Self::Explain { json, .. }
+            | Self::Notices { json }
             | Self::Listing { json, .. }
             | Self::Calls { json, .. } => *json,
         }

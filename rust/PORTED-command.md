@@ -19,7 +19,7 @@ does the work of both, since a model needs no compiler and no project around it.
 | `new NAME` | the same, `cli/src/new.rs` | changed: one file beside you, since a model needs no folder, no tests and no build around it |
 | no limit of its own | `--seconds N` of `check`, `export` and `ready`, `cli/src/args.rs` | new: from 1 to 3600, for a build and again for its checks, and the hint about time names it |
 | a trace of the program | exit code 3, `cli/src/crash.rs` | new: told as a mistake of bloodcad, with its place and the files that were written |
-| `guide WORDS` | the same, `cli/src/guide.rs` | same rules for topics, lengths and near names. Changed: the pages are in the program, words that nothing has are named, and an answer with something left out fails |
+| `guide WORDS` | the same, `cli/src/guide.rs` | same rules for topics, lengths and near names. Changed: the pages are in the program, each file of `rust/docs` by itself, words that nothing has are named, and an answer with something left out fails |
 | `ready` of a project | `bloodcad ready`, `cli/src/ready.rs` | same steps, without the lint and the tests of a project. Changed: nothing is written before all passes, and sizes that differ from the defaults are no trial, as the files name their design. The starter as it came still is one |
 | `verify/orca/check.ts`: files | `cli/src/ready/orca.rs`, `same.rs`, `gcode.rs`, `cover.rs` | same comparison and the same rules for places without plastic. Changed: the container has only OrcaSlicer, and a body beyond 500 x 500 mm is refused, as nobody could tell |
 | `verify/orca/check.ts`: its own samples | not yet | they test OrcaSlicer itself: settings and paint of a saved project, files of other programs, rafts and brims |

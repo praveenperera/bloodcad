@@ -17,6 +17,7 @@ bloodcad measure out/starter/parts/lid.stl                           # size, vol
 bloodcad new cable-clip                                             # cable-clip.bcad, a box with a lid to start from
 bloodcad guide round edges                                          # the section of these pages about a task, a call or an error
 bloodcad fmt models/starter.bcad                                    # format in place
+bloodcad notices                                                    # whose work is in the program, with its licences
 ```
 
 ## The printer
@@ -164,3 +165,7 @@ JSON in `left_out`. A topic without an answer names the nearest ones and exits w
 
 Every page of `rust/docs` is in it as soon as it lies there. The words of a title find its section, and the name of a call those that use it.
 So a page for models needs titles in the words of the task, and examples marked `bcad`: those with examples in Rust alone come later.
+
+`notices` prints whose work is in the program, with the licences, from `rust/NOTICES.md` as it was when the program was built. A program that
+was built without the file says so and exits with 2. With `--json`, the text is in `notices`. The
+licences of the libraries in the program lie beside it in the archive of a release, which `libraries` says.
