@@ -1,4 +1,5 @@
-//! Three parts as Rust programs: a nameplate, a box with a lid, and a curved channel in pieces
+//! Five parts as Rust programs: a nameplate, a box with a lid, a curved channel in pieces, a lofted
+//! funnel, and a screw with its nut
 //!
 //! Each program takes a folder for its files, and sizes to change:
 //!
@@ -10,13 +11,17 @@
 //! in the modeling language are in `rust/models`
 
 mod channel;
+mod funnel;
 mod inputs;
 mod nameplate;
 mod run;
+mod screw;
 mod starter;
 
 pub use channel::Channel;
+pub use funnel::Funnel;
 pub use inputs::Inputs;
 pub use nameplate::{Lettering, Nameplate};
 pub use run::{Model, run};
+pub use screw::Screw;
 pub use starter::Starter;

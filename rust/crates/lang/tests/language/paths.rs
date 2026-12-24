@@ -269,7 +269,13 @@ let turn = wire_helix(radius: 5mm, pitch: 2mm, height: 4mm, around: Z)?
 let _quarter = dbg(turn.at(0.125)?.y > 4.9mm)
 let _past = dbg(match curve.at(1.5) { Ok(_) => \"made\", Err(own) => \"{own.code}\" })";
     let found = printed(lines);
-    let ends = ["(7.5mm, 2.5mm, 0mm)", "(1, 0, 0)", "true", "true", "OutOfReach"];
+    let ends = [
+        "(7.5mm, 2.5mm, 0mm)",
+        "(1, 0, 0)",
+        "true",
+        "true",
+        "OutOfReach",
+    ];
     for (found, end) in found.iter().zip(ends) {
         assert!(found.ends_with(end), "{found} and not {end}");
     }

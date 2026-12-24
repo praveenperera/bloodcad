@@ -32,7 +32,8 @@ it does not know of files that no export has named. Only a changed picture just 
 After `--anew` such a file no longer fits the new ones, so do not open it together with them.
 
 The models [starter](../models/starter.bcad), [nameplate](../models/nameplate.bcad), [channel](../models/channel.bcad) and
-[bassinet](../models/bassinet.bcad) show most of it. The last one has curved skins and parts with a spot.
+[bassinet](../models/bassinet.bcad) show most of it. The last one has curved skins and parts with a spot. A loft makes the
+[funnel](../models/funnel.bcad), and the [screw](../models/screw.bcad) turns in its nut.
 
 An export draws the design too. Look at `pictures/overview.png` in its folder first, and at `pictures/assembled.png`, which has the finished object from
 six sides and cut open: a wall that is missing shows there and in no number. `note:` in the answer says what a picture found, or why there is none.
