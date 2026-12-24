@@ -1,8 +1,9 @@
 //! Families of parts as a workshop makes them: a blank with holes, pockets, bosses and steps
 
 use bloodcad_kernel::{
-    Affine, Affine2, BoxPosition, Direction, Loop, Path, Profile, RingOptions, RoundOptions,
-    ShapeError, Solid, Tolerance, V2, V3, block, cone, cylinder, extrude, sphere, torus, v2, v3,
+    Affine, Affine2, BoxPosition, Direction, Loop, Path, Profile, RectanglePosition, RingOptions,
+    RoundOptions, ShapeError, Solid, Tolerance, V2, V3, block, cone, cylinder, extrude, sphere,
+    torus, v2, v3,
 };
 
 use crate::dice::Dice;
@@ -175,7 +176,7 @@ impl Bench {
                 self.cut(&prism(outline, 0.0, v3(30.0, y, h - deep), deep + OVER)?);
             }
             9 => {
-                let outline = Loop::soft_rectangle(long, 2.0 * r, 0.0, 0.0)?;
+                let outline = Loop::rectangle(long, 2.0 * r, RectanglePosition::default())?;
                 self.cut(&prism(outline, turn, floor, deep + OVER)?);
             }
             10 => {

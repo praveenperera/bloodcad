@@ -78,3 +78,45 @@ Models use these through `bloodcad`: `Solid::{balance, main_box, nearest_to, unr
 
 `a frame that follows the edge of a round face goes back onto it` and the raised part of `the outline of a flat face lies on
 the face` need raised surfaces.
+
+## Features
+
+Both engines list the same features with the same bits: `stress digest machined all 1 2999` makes 11,996 parts as a workshop does,
+with steps that cross each other, and compares every kind, size, place, face, row and flat. `stress digest features all 1 300`
+does so for 2,700 pairs of solids and their Booleans. No line differs.
+
+`stress features all 1 5000` judges the finder by itself. It makes 10,000 plates and shafts from known holes, slots, pockets, bosses
+and steps. All 130,739 features come out with their sizes, places and directions within 0.000001 mm, and nothing else is found.
+
+| Blood | Rust (`kernel/src`) | State |
+| --- | --- | --- |
+| `feature_list` | `features.rs`, `features/{kinds,holes,slots,pockets,strips,cones,rounds,walls}.rs` | same |
+| `feature_rims` | `features/rims.rs` | same |
+| `feature_rows` | `features/rows.rs` | same |
+| the rolled surfaces in `feature_edges` | `features/rolled.rs` | same, but see "a turned neighbor" |
+| `part_features` | `Topology::features`, one finder for all | same |
+| the search in `feature_list` | `features/find.rs` | same, with near misses |
+| `feature`, `feature_drill`, `feature_edit`, `feature_remove`, `feature_join`, `feature_pick`, `feature_roof` | none yet | edits of a found feature, after rounds |
+| `repair*`, `simplify*` | none yet | they work on triangles of files, so they come after `shapes*` |
+
+Models use these through `bloodcad`: `Solid::{features, find_feature, find_features}`, `Topology::{nearest_feature, flats_on}` and
+`features()` for descriptions. [docs/features.md](docs/features.md) shows them.
+
+### Changed on purpose
+
+- **A turned neighbor is measured.** Blood takes the distance from a rounded edge to a neighbor of the kind `Turned` as endless, so any
+  such face passes. Rust measures its height over that surface
+- **A search without a result has a near miss** with the size that it has, as for faces
+- **The features are a value of their own**, so one search of the solid answers more than one question
+- **Rows are called bores in `bloodcad`** and carry no numbers of features. A model points at a feature by what it is
+
+### Known limits, the same in Blood
+
+- A countersink that was cut with a cone of other facets than its hole is in the kind of the hole, but its row begins below the cone
+  and ends unevenly. Cut both with one tool to get both steps
+- The length of a rounded edge comes from the area of its facets and is up to 1 % short
+
+### Tests of Blood that wait
+
+Those that start from rounds, chamfers, a hull that is not a slot, a file or `drill`. The cases with `drill` are here with cylinders and
+cones in its place.
