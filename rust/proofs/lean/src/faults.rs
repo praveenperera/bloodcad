@@ -21,6 +21,8 @@ enum Finder {
     Check(&'static str),
     /// Lean, when it builds this
     Lean(&'static str),
+    /// Kani, when it runs this proof of the kernel on every float
+    Kani(&'static str),
 }
 
 impl Finder {
@@ -34,6 +36,15 @@ impl Finder {
                 let (is_good, said) = lean::lake(&folder, &["build", part])?;
                 let broken = lean::broken(&folder, &said);
                 return Ok((is_good, format!("{said}\n{broken}")));
+            }
+            Self::Kani(proof) => {
+                return heard(
+                    Command::new("cargo")
+                        .args(["kani", "-p", "bloodcad-kernel", "-Z", "stubbing"])
+                        .args(["--harness", proof])
+                        .env("CARGO_TARGET_DIR", copy.built.join("kani"))
+                        .current_dir(&copy.rust),
+                );
             }
         };
         let (is_good, said) = heard(

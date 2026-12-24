@@ -159,9 +159,13 @@ impl Filed<'_> {
 
     fn check_width(&self, lying: &Body, is_only: bool) -> Answer {
         let asked = self.piece.options.least_width.map(|x| x.in_mm());
+        // a limit is about the wall, and a relief makes its first layer narrower on purpose. Without a
+        // limit the line of a slicer decides, which leaves out a first layer too narrow for it
+        let step = self.piece.before.as_ref();
+        let taken = step.map_or(0.0, |b| 2.0 * b.width.in_mm());
         let least = asked.map_or(Least::STANDARD, |x| Least {
             above: x,
-            on_bed: x,
+            on_bed: (x - taken).max(0.0),
         });
         let parts = [&self.piece.name];
         let limits = |x: f64| Some(Limits::AtLeast(mm(x)));

@@ -6,6 +6,7 @@ use crate::bounds::Bounds;
 use crate::error::{ShapeError, ShapeErrorKind};
 use crate::facet::DEEP;
 use crate::ids::{Id, Table, Triangle};
+use crate::paint::Color;
 use crate::path::Loop;
 use crate::primitive::{BoxPosition, RingOptions, RoundOptions, block, cylinder, sphere};
 use crate::profile::Profile;
@@ -65,6 +66,18 @@ fn a_boolean_knows_that_its_result_is_clean_and_any_change_of_it_takes_that_back
         assert!(!s.is_at_rest());
         assert_eq!(s.triangle_count(), less.triangle_count());
     }
+    // a color on a part of a face gives that part a number of its own
+    let some: Vec<Triangle> = less.triangles().take(3).collect();
+    let some = less.choose_faces(&some).unwrap();
+    let color = Color {
+        red: 1,
+        green: 2,
+        blue: 3,
+    };
+    let painted = less.painted().with_face_color(&some, color);
+    let painted = painted.unwrap();
+    assert_eq!(painted.solid().face_count(), less.face_count() + 1);
+    assert!(!painted.solid().is_at_rest());
 }
 
 #[test]

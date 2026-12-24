@@ -14,17 +14,17 @@ let glue = 0.2mm
 let half = (wall - glue) / 2
 
 fn build() -> Result<Design> {
-    let first = piece(from: front, to: 74deg)?.cut(over_tongue(74deg)?)?
-    let second = piece(from: 74deg + slit, to: 106deg)?.cut_all([over_tongue(106deg)?, under_start(74deg)?])?
-    let third = arch(from: 106deg + slit, to: rear, outer: 0mm, inner: wall, side: 70deg)?.cut(under_start(106deg)?)?
+    let forward = piece(from: front, to: 74deg)?.cut(over_tongue(74deg)?)?
+    let middle = piece(from: 74deg + slit, to: 106deg)?.cut_all([over_tongue(106deg)?, under_start(74deg)?])?
+    let back = arch(from: 106deg + slit, to: rear, outer: 0mm, inner: wall, side: 70deg)?.cut(under_start(106deg)?)?
     let lugs = for y in [-22mm, 27mm] { lug(y)? }
 
-    let first = part("front", first, print: turn(front, around: Y))?
-    let second = part("middle", second.join_all(lugs)?, print: turn(74deg + slit, around: Y), supports: .Everywhere, most_overhang: 1000mm2)?
-    let third = part("rear", third, print: turn(rear - 180deg, around: Y))?
+    let forward = part("front", forward, print: turn(front, around: Y))?
+    let middle = part("middle", middle.join_all(lugs)?, print: turn(74deg + slit, around: Y), supports: .Everywhere, most_overhang: 1000mm2)?
+    let back = part("rear", back, print: turn(rear - 180deg, around: Y))?
     design(
-        parts: [first, second, third],
-        fits: [clearance(first, second, gap: 0.2mm)?, clearance(second, third, gap: 0.2mm)?],
+        parts: [forward, middle, back],
+        fits: [clearance(forward, middle, gap: 0.2mm)?, clearance(middle, back, gap: 0.2mm)?],
     )
 }
 

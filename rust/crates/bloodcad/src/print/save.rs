@@ -1,5 +1,6 @@
 //! Writing files into a folder without losing anything in it
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::ErrorKind;
@@ -44,6 +45,9 @@ pub(super) struct Record {
 struct Entry {
     path: String,
     sha256: Vec<String>,
+    /// Nothing needs it, so it stops no export
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    is_spare: bool,
 }
 
 /// What writing into a folder did, with paths inside of it
@@ -62,7 +66,8 @@ pub struct Saved {
     /// Files of an earlier run that this one no longer has and took away, with
     /// [`Leftovers::Remove`]
     pub removed: Vec<String>,
-    /// Files that nothing needs and that could not be written, as [`File::spare`] allows
+    /// Files that nothing needs and that could not be written or taken away, as [`File::spare`]
+    /// allows
     pub skipped: Vec<Skipped>,
 }
 
@@ -191,8 +196,12 @@ impl<'a, D: Disk> Lock<'a, D> {
         leftovers: Leftovers,
     ) -> std::result::Result<Saved, Unsaved> {
         let plan = Plan::new(&self.folder, files, leftovers).map_err(Unsaved::refused)?;
-        plan.write(self.disk, &self.folder)?;
-        Ok(plan.saved)
+        let stuck = plan.write(self.disk, &self.folder)?;
+        let mut saved = plan.saved;
+        let is_stuck = |path: &String| stuck.iter().any(|s| s.path == *path);
+        saved.removed.retain(|path| !is_stuck(path));
+        saved.skipped.extend(stuck);
+        Ok(saved)
     }
 }
 
@@ -253,8 +262,8 @@ impl<'a> Plan<'a> {
                     is_there,
                 });
             }
-            during.push(path, hashes);
-            after.push(path, vec![new]);
+            during.push(file, hashes);
+            after.push(file, vec![new]);
         }
         // in place before all others, and back after them
         changes.sort_by_key(|c: &Change<'_>| !c.file.guards());
@@ -265,13 +274,19 @@ impl<'a> Plan<'a> {
         {
             during.files.push(e.clone());
             if leftovers == Leftovers::Remove {
-                match current(folder, &e.path)? {
-                    None => continue,
-                    Some(now) if e.sha256.contains(&now) => {
+                match current(folder, &e.path) {
+                    Ok(None) => continue,
+                    Ok(Some(now)) if e.sha256.contains(&now) => {
                         saved.removed.push(e.path.clone());
                         continue;
                     }
-                    Some(_) => {}
+                    Ok(Some(_)) => {}
+                    Err(fault) if e.is_spare => {
+                        saved.skipped.push(stays(&e.path, &fault.reason));
+                        after.files.push(e.clone());
+                        continue;
+                    }
+                    Err(fault) => return Err(fault),
                 }
             }
             saved.leftover.push(e.path.clone());
@@ -286,7 +301,8 @@ impl<'a> Plan<'a> {
         })
     }
 
-    fn write(&self, disk: &impl Disk, folder: &Path) -> std::result::Result<(), Unsaved> {
+    /// Gives the files that nothing needs and that could not be taken away
+    fn write(&self, disk: &impl Disk, folder: &Path) -> std::result::Result<Vec<Skipped>, Unsaved> {
         let staging = folder.join(STAGING);
         // what a run left that was cut off, when each file outside was already a complete old or
         // new one
@@ -320,27 +336,46 @@ impl<'a> Plan<'a> {
         self.during.write(disk, folder)
     }
 
-    fn replace(&self, disk: &impl Disk, folder: &Path) -> std::result::Result<(), Unsaved> {
+    fn replace(
+        &self,
+        disk: &impl Disk,
+        folder: &Path,
+    ) -> std::result::Result<Vec<Skipped>, Unsaved> {
         self.move_all(disk, folder)?;
         let mut changed = Changed {
             written: self.saved.written.clone(),
             removed: Vec::new(),
         };
+        let mut stuck = Vec::new();
+        let mut after = Cow::Borrowed(&self.after);
         // the list still has them here, so a run that stops now leaves nothing that a later one
         // takes for foreign
         for gone in &self.saved.removed {
             let path = folder.join(gone);
-            if let Err(e) = disk.remove(&path).at(&path) {
-                let why = Failure::NotRemoved(e);
-                return Err(Unsaved { why, changed });
+            let Err(e) = disk.remove(&path).at(&path) else {
+                changed.removed.push(gone.clone());
+                continue;
+            };
+            let entry = self.record.files.iter().find(|e| e.path == *gone);
+            if let Some(entry) = entry.filter(|e| e.is_spare) {
+                stuck.push(stays(
+                    gone,
+                    &format!("it could not be removed: {}", why(&e.error)),
+                ));
+                after.to_mut().files.push(entry.clone());
+                continue;
             }
-            changed.removed.push(gone.clone());
+            let why = Failure::NotRemoved(e);
+            return Err(Unsaved { why, changed });
         }
         // where this fails, the list from before the moves still counts the new files as written here
-        self.after.write(disk, folder).map_err(|e| Unsaved {
-            why: Failure::NotListed(e),
-            changed,
-        })
+        match after.write(disk, folder) {
+            Ok(()) => Ok(stuck),
+            Err(e) => Err(Unsaved {
+                why: Failure::NotListed(e),
+                changed,
+            }),
+        }
     }
 
     /// Moves the new files into place, and the old ones back if a move fails
@@ -516,7 +551,14 @@ impl Unsaved {
                 .cloned()
                 .collect(),
             removed: removed.into_iter().chain(second.removed.clone()).collect(),
-            skipped: second.skipped.iter().cloned().chain(skipped).collect(),
+            // what the second try says of a spare one is about the old one
+            skipped: second
+                .skipped
+                .iter()
+                .filter(|s| !spare.clone().any(|own| own == s.path))
+                .cloned()
+                .chain(skipped)
+                .collect(),
         }
     }
 
@@ -605,6 +647,14 @@ impl Unsaved {
     }
 }
 
+/// An old file that nothing needs, and that is still there though it should be gone
+fn stays(path: &str, why: &str) -> Skipped {
+    Skipped {
+        path: path.into(),
+        reason: format!("it is of an earlier export and stays: {why}"),
+    }
+}
+
 /// Why nothing but an export of everything may write into a folder
 pub(super) fn mixed(folder: &Path) -> Fault {
     let reason = "an export that replaces all files was cut off here, so files of two designs can be in it. OrcaSlicer could give a part the settings of another one after a reload";
@@ -657,10 +707,11 @@ impl Record {
         }
     }
 
-    fn push(&mut self, path: &str, sha256: Vec<String>) {
+    fn push(&mut self, file: &File, sha256: Vec<String>) {
         self.files.push(Entry {
-            path: path.into(),
+            path: file.path().into(),
             sha256,
+            is_spare: file.is_spare(),
         });
     }
 

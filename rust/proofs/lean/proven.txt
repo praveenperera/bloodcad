@@ -1,15 +1,15 @@
 # What the proofs are about: file, function or constant, its digest when somebody last compared it with the proof, and the
 # theorems. `name#2` is the second one of that name in the file. `cargo run -- changed` finds what is no longer the same
 
-crates/kernel/src/exact.rs two_sum e1536899fadf9433 Float.Steps:two_sum
-crates/kernel/src/exact.rs two_product 0366fce6603d5de2 Float.Times:two_product
+crates/kernel/src/exact.rs two_sum 438954bbaa4ba05e Float.Steps:two_sum
+crates/kernel/src/exact.rs two_product 1e20f5fbf5db3695 Float.Times:two_product
 crates/kernel/src/exact.rs SPLIT 626a3e141f84374a Float.Halves:Near.halves
 crates/kernel/src/exact.rs between#1 6ac54e2609af5587 Float.Exact:between_ok
 crates/kernel/src/exact.rs add 57b26dc0b93e6752 Float.Exact:Ok.add_ok
 crates/kernel/src/exact.rs plus 3ad2da6f42bad0dd Float.Exact:Ok.plus_ok
 crates/kernel/src/exact.rs minus 3ec4dc8d3d14ab74 Float.Exact:Ok.minus_ok
 crates/kernel/src/exact.rs times b2871b2f869a34b3 Float.Exact:Ok.times_ok
-crates/kernel/src/exact.rs sign 8dddf31b4818367e Float.Exact:Ok.sign_ok
+crates/kernel/src/exact.rs sign 6b064ab40966c587 Float.Exact:Ok.sign_ok
 crates/kernel/src/exact.rs of ccca0fd60f3fd6f5 Float.Exact:Ok.sign_ok
 crates/kernel/src/exact.rs count 2bd19dd556500c82 Pieces:sign_one
 crates/kernel/src/exact.rs or 020ce64ba1cb3326 Ties:first_append
@@ -17,9 +17,18 @@ crates/kernel/src/exact.rs between#2 36d7befc5158fe2a Sides:between3_holds
 crates/kernel/src/exact.rs triple adfed1b781ca4f87 Sides:tripled_holds
 crates/kernel/src/exact.rs ASIDE f41b860e5c860a06 Program:all_answers_fit
 crates/kernel/src/exact.rs aside 74ece22cea778640 Program:Corner.along
+crates/kernel/src/exact.rs LEAST b9974ea3b2996da0 Quick:settle_clear
+crates/kernel/src/exact.rs MOST e217ad8826e2b86c Program:reach_and_hairs
+crates/kernel/src/exact.rs MOST_AT d3422046d4d31469 Program:reach_and_hairs
+crates/kernel/src/exact.rs settle dd72d8d84e8b32d2 Quick:settle_clear Quick:settle_near Quick:settle_again
+crates/kernel/src/exact.rs settled 2b9bb1f14e432d10 Program:settled_clear
+crates/kernel/src/exact.rs moving 44acc4b363fb0fb9 Program:Corner.Given.sharp
+crates/kernel/src/exact.rs still 9c562f6b6c8d7cb9 Program:Corner.Given.sharp
+crates/kernel/src/exact.rs new 65b53271baf14a3e Program:Corner.Given.sharp Program:one_corner
+crates/kernel/src/exact.rs at d77e9dd4e6283e83 Program:clear_side_agrees
 crates/kernel/src/exact.rs between#3 8d829f4cf622aa95 Sides:arms_for
 crates/kernel/src/exact.rs part 845e2f45a4b7b281 Sides:Arms.For.part
-crates/kernel/src/exact.rs is_before ac7bcad7efabe662 Quick:is_before
+crates/kernel/src/exact.rs is_before ac7bcad7efabe662 Quick:is_before Quick:one_order Quick:no_order Program:never_level
 crates/kernel/src/exact.rs side_of_line 53603c6bb922dfb1 Quick:side_of_line
 crates/kernel/src/exact.rs exact_side_of_line 231a6ee43765fc5d Sides:exact_line
 crates/kernel/src/exact.rs volume_near 4d08be999e8bce3b Quick:volume_near Quick:enough
@@ -30,6 +39,7 @@ crates/kernel/src/exact.rs exact_side_of_plane 2cc4d6dbfc614b54 Sides:exact_plan
 crates/kernel/src/vector.rs sub#2 01a52cd94401867a Quick:way_holds
 crates/kernel/src/vector.rs dot#2 4bee0f3598e47923 Mesh:volume_anywhere
 crates/kernel/src/vector.rs cross#2 359a9fb6e42e3325 Mesh:volume_anywhere
+crates/kernel/src/boolean/cross.rs clear_side cb45c49844177b96 Quick:clear_side Program:clear_side_agrees
 crates/kernel/src/boolean/cross.rs ends 04c943d69bcad61b Pieces:sign_back
 crates/kernel/src/boolean/cross.rs over 3961d39235942bd8 Pieces:over_back
 crates/kernel/src/boolean/cross.rs crossed 374e65357fb718ec Pieces:changes_are

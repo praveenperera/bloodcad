@@ -2,16 +2,16 @@
 
 use super::Numbers;
 use crate::exact::{
-    ASIDE, Arm, Expansion, Nudged, Sign, TERMS, exact_side_of_line, exact_side_of_plane, is_before,
-    side_of_line, side_of_plane, two_product, two_sum, volume_near, volume_term,
+    ASIDE, Arm, Expansion, LEAST, Nudged, TERMS, exact_side_of_line, exact_side_of_plane,
+    is_before, settled, side_of_line, side_of_plane, two_product, two_sum, volume_near,
+    volume_term,
 };
-use crate::proven::{examples, whole};
+use crate::proven::{EXACT, examples, whole};
 use crate::solid::Solid;
+use crate::test_support::cube;
 use crate::tolerance::REACH;
 use crate::trig::pow;
 use crate::vector::{ORIGIN, V3, v3};
-
-const EXACT: &str = include_str!("../../../../../proofs/lean/examples/exact.txt");
 
 fn floats(words: &[&str]) -> Vec<f64> {
     whole(words).into_iter().map(f64::from_bits).collect()
@@ -26,10 +26,20 @@ fn bits(x: f64) -> u64 {
 fn corners<const N: usize>(words: &[&str]) -> [Nudged; N] {
     let corner = |w: &[&str; 7]| {
         let n = floats(&w[..6]);
-        Nudged {
-            at: v3(n[0], n[1], n[2]),
-            push: v3(n[3], n[4], n[5]),
-            moves: w[6] == "1",
+        let (at, push) = (v3(n[0], n[1], n[2]), v3(n[3], n[4], n[5]));
+        let moves = w[6] == "1";
+        // the proofs go up to 2^20, and a debug build refuses what is beyond the reach of a solid
+        if n[..3].iter().any(|x| x.abs() > 1e6) || n[3..].iter().any(|x| x.abs() > 1.0) {
+            return Nudged {
+                at: settled(at),
+                push: settled(push),
+                moves,
+            };
+        }
+        if moves {
+            Nudged::moving(at, push)
+        } else {
+            Nudged::still(at)
         }
     };
     let all: Vec<Nudged> = words.as_chunks::<7>().0.iter().map(corner).collect();
@@ -190,8 +200,8 @@ fn all_answers_are_true_for_one_and_the_same_moved_solid() {
     assert!(ties > 5_000, "only {ties} ties");
 }
 
-/// A corner of a solid that stays
-fn still(at: V3) -> Nudged {
+/// A corner of a solid that stays, with its numbers as they are
+fn fixed(at: V3) -> Nudged {
     Nudged {
         at,
         push: ORIGIN,
@@ -202,9 +212,10 @@ fn still(at: V3) -> Nudged {
 /// Down to 2^-305 no product of three differences loses a bit. The bound on the error may still be
 /// rounded to zero, and the proofs say that no quick answer is wrong because of it
 #[test]
-fn sides_are_right_down_to_the_least_coordinates_that_the_proofs_allow() {
+fn a_side_is_the_same_for_corners_that_are_2_to_the_305_times_as_large() {
     let mut numbers = Numbers(77);
     let (low, up) = (pow(2.0, -305.0), pow(2.0, 305.0));
+    assert_eq!(low, LEAST);
     let bit = low * f64::EPSILON;
     let mut quick = 0;
     for round in 0..40_000 {
@@ -212,7 +223,7 @@ fn sides_are_right_down_to_the_least_coordinates_that_the_proofs_allow() {
         let mut near = || low + (numbers.next() % most) as f64 * bit;
         let p: [V3; 4] = std::array::from_fn(|_| v3(near(), near(), near()));
         let sides = |k: f64| {
-            let [a, b, c, d] = p.map(|q| still(q * k));
+            let [a, b, c, d] = p.map(|q| fixed(q * k));
             let plane = [side_of_plane(a, b, c, d), exact_side_of_plane(a, b, c, d)];
             (plane, [side_of_line(a, b, c), exact_side_of_line(a, b, c)])
         };
@@ -225,25 +236,67 @@ fn sides_are_right_down_to_the_least_coordinates_that_the_proofs_allow() {
     assert!(quick > 1_000, "only {quick} bounds are zero");
 }
 
-/// Coordinates below 2^-305 are not covered by the proofs, and this is one of the reasons
+/// The proofs are for the numbers that count, however small those are that a corner is given. So
+/// both ways to an answer have to be about the corner without the numbers below 2^-305
 #[test]
-#[ignore = "fails: the bound on the error of so small numbers rounds to zero"]
-fn a_quick_side_is_right_for_the_smallest_coordinates() {
-    let up = pow(2.0, 500.0);
-    let u = v3(1.0, 1.0, 1.0);
-    let v = v3(1e-160, -1e-160, 0.0);
-    let w = v3(
-        -6.916_919_041_777_451_5e-164,
-        0.0,
-        -2.964_393_875_047_479e-164,
-    );
-    let side = |v, w| side_of_plane(still(u), still(v), still(w), still(ORIGIN));
-    assert_eq!(side(v * up, w * up), Sign::Minus);
-    assert_eq!(side(v, w), Sign::Minus);
+fn quick_and_exact_answers_are_for_the_same_settled_corners() {
+    let mut numbers = Numbers(305);
+    let (mut quick, mut hidden) = (0, 0);
+    for round in 0..200_000 {
+        let mut is_hidden = false;
+        let mut one = || {
+            let whole = (numbers.next() % 5) as f64 / 2.0 - 1.0;
+            let share = (numbers.next() >> 11) as f64 / pow(2.0, 54.0) + 0.5;
+            let sign = [-1.0, 1.0][(numbers.next() % 2) as usize];
+            let power = match (round % 3, numbers.next() % 4) {
+                (_, 0) => return whole,
+                (0, _) => 300 + numbers.next() % 10,
+                (1, _) => 10 + numbers.next() % 1_060,
+                _ => numbers.next() % 120,
+            };
+            sign * share * pow(2.0, -(power as f64))
+        };
+        let given: [(Nudged, Nudged); 4] = std::array::from_fn(|k| {
+            let (at, push) = ([one(), one(), one()], [one(), one(), one()]);
+            let place = |p: [f64; 3]| v3(p[0], p[1], p[2]);
+            // told from the bits and not by the code that is looked at
+            let own = |p: [f64; 3]| {
+                place(p.map(|x| {
+                    if x.to_bits() >> 52 & 0x7ff < 718 {
+                        0.0
+                    } else {
+                        x
+                    }
+                }))
+            };
+            is_hidden |= own(at) != place(at);
+            if k % 2 == round / 3 % 2 {
+                let settled = Nudged {
+                    at: own(at),
+                    push: own(push),
+                    moves: true,
+                };
+                (Nudged::moving(place(at), place(push)), settled)
+            } else {
+                (Nudged::still(place(at)), fixed(own(at)))
+            }
+        });
+        let [a, b, c, d] = given.map(|(p, _)| p);
+        let [e, f, g, h] = given.map(|(_, p)| p);
+        let plane = exact_side_of_plane(e, f, g, h);
+        assert_eq!(side_of_plane(a, b, c, d), plane, "{a:?} {b:?} {c:?} {d:?}");
+        assert_eq!(exact_side_of_plane(a, b, c, d), plane);
+        let line = exact_side_of_line(e, f, g);
+        assert_eq!(side_of_line(a, b, c), line, "{a:?} {b:?} {c:?}");
+        assert_eq!(is_before(a, b), is_before(e, f), "{a:?} {b:?}");
+        let (det, slack) = volume_near(a.at, b.at, c.at, d.at);
+        quick += usize::from(det.abs() > slack);
+        hidden += usize::from(is_hidden);
+    }
+    assert!(quick > 40_000 && hidden > 40_000, "{quick} {hidden}");
 }
 
 #[test]
-#[ignore = "fails with an open surface: products of coordinates below 2^-305 lose bits"]
 fn a_hull_goes_around_points_with_tiny_coordinates() {
     let hull = |tiny: f64| {
         let points = [
@@ -256,8 +309,26 @@ fn a_hull_goes_around_points_with_tiny_coordinates() {
         ];
         Solid::hull_of_points(&points).map(|s| (s.volume() * 6.0).round())
     };
-    assert_eq!(hull(2e-90), Ok(1.0));
-    assert_eq!(hull(2e-110), Ok(1.0));
+    for tiny in [2e-90, 2e-92, 1e-92, 2e-110, 2e-160, 5e-324] {
+        assert_eq!(hull(tiny), Ok(1.0), "{tiny:e}");
+    }
+}
+
+/// `Corner.Given` asks for numbers up to 2^20. A debug build ends when a corner goes farther than a
+/// solid can, or than 4 hairs beyond, so this looks at that for solids at the end of the reach
+#[test]
+fn solids_at_the_end_of_the_reach_ask_nothing_that_the_proofs_do_not_cover() {
+    for (x, y, z) in [(1.0, 1.0, 1.0), (-1.0, 1.0, -1.0), (-1.0, -1.0, -1.0)] {
+        let far = |size: f64| v3(x, y, z) * (REACH - size / 2.0);
+        let [p, q] = [4.0, 2.0].map(|size| cube(size, far(size).x, far(size).y, far(size).z));
+        assert_eq!(p.union(&q).map(|s| s.volume().round()), Ok(64.0));
+        assert_eq!(p.cut(&q).map(|s| s.volume().round()), Ok(56.0));
+        assert_eq!(p.intersect(&q).map(|s| s.volume().round()), Ok(8.0));
+        let ends = [v3(x, y, z), v3(-x, y, z), v3(x, -y, z), v3(x, y, -z)].map(|p| p * REACH);
+        // three edges of a box twice as wide as the reach span a sixth of it
+        let part = Solid::hull_of_points(&ends).unwrap().volume() / pow(2.0 * REACH, 3.0);
+        assert!((part - 1.0 / 6.0).abs() < 1e-12, "{part}");
+    }
 }
 
 /// The middle of many points that are close together is only as good as their sum, so a push of a hull

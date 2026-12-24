@@ -20,6 +20,8 @@ use crate::vector::{ORIGIN, V3, v3};
 const MAPS: &str = include_str!("../../../proofs/lean/examples/maps.txt");
 const SOLIDS: &str = include_str!("../../../proofs/lean/examples/solids.txt");
 const GAPS: &str = include_str!("../../../proofs/lean/examples/gaps.txt");
+/// The examples of `exact.rs`, with numbers as the bits of floats
+pub(crate) const EXACT: &str = include_str!("../../../proofs/lean/examples/exact.txt");
 
 /// What a line of an example gives, and what Lean found
 pub(crate) type Example<'a> = (Vec<&'a str>, Vec<&'a str>);

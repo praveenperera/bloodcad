@@ -107,6 +107,8 @@ codes! {
     // warnings
     /// A binding that nothing reads
     UnusedBinding "unused_binding"
+    /// A step that failed in a run, and that nothing answered
+    UnansweredFailure "unanswered_failure"
     // while running
     /// A size of the caller that no input has
     UnknownSize "unknown_size"
@@ -122,6 +124,8 @@ codes! {
     WholeTooLarge "whole_too_large"
     /// A place behind the end of a list
     BadIndex "bad_index"
+    /// `clamp` with its low end above its high one
+    NothingBetween "nothing_between"
     /// A fit or a requirement about parts of the design that did not reach it
     LostRequirement "lost_requirement"
     /// `ensure` that did not hold

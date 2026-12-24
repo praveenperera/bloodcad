@@ -532,6 +532,85 @@ fn a_spare_file_that_the_disk_has_no_room_for_stays_out_alone() {
     assert_eq!(text(out, "base.stl"), "b");
 }
 
+/// A disk where nothing in the folder `pictures` can be replaced or taken away
+struct Closed;
+
+impl Closed {
+    fn check(path: &Path) -> io::Result<()> {
+        if path.components().any(|c| c.as_os_str() == "pictures") {
+            return Err(ErrorKind::PermissionDenied.into());
+        }
+        Ok(())
+    }
+}
+
+impl Disk for Closed {
+    fn make_dirs(&self, path: &Path) -> io::Result<()> {
+        Host.make_dirs(path)
+    }
+
+    fn write(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {
+        Host.write(path, bytes)
+    }
+
+    fn copy(&self, from: &Path, to: &Path) -> io::Result<()> {
+        Host.copy(from, to)
+    }
+
+    fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
+        Self::check(to).and_then(|()| Host.rename(from, to))
+    }
+
+    fn remove(&self, path: &Path) -> io::Result<()> {
+        Self::check(path).and_then(|()| Host.remove(path))
+    }
+
+    fn remove_all(&self, path: &Path) -> io::Result<()> {
+        Host.remove_all(path)
+    }
+}
+
+#[test]
+fn an_old_spare_file_that_cannot_be_removed_stops_no_export_of_everything() {
+    let base = TempDir::new().unwrap();
+    let out = base.path();
+    let picture = |name: &str, text| file(&format!("pictures/{name}.png"), text).spare();
+    let old = [
+        file("base.stl", "a"),
+        picture("all", "a"),
+        picture("lid", "a"),
+    ];
+    let new = [file("base.stl", "b"), picture("all", "b")];
+    save(out, &old, KEEP).unwrap();
+    let saved = save_on(&Closed, out, &new, Leftovers::Remove).unwrap();
+    assert_eq!(saved.written, ["base.stl"]);
+    assert_eq!((&saved.removed, &saved.leftover), (&vec![], &vec![]));
+    let mut skipped: Vec<&str> = saved.skipped.iter().map(|s| s.path.as_str()).collect();
+    skipped.sort_unstable();
+    assert_eq!(skipped, ["pictures/all.png", "pictures/lid.png"]);
+    // it came to its end, so the next one goes on, and the old pictures are still known
+    let saved = save(out, &new, KEEP).unwrap();
+    assert_eq!(saved.written, ["pictures/all.png"]);
+    assert_eq!(saved.leftover, ["pictures/lid.png"]);
+    let saved = save(out, &new, Leftovers::Remove).unwrap();
+    assert_eq!(saved.removed, ["pictures/lid.png"]);
+
+    // a folder in the place of an old one is not looked into, and stays
+    save(out, &old, KEEP).unwrap();
+    fs::remove_file(out.join("pictures/lid.png")).unwrap();
+    fs::create_dir(out.join("pictures/lid.png")).unwrap();
+    let saved = save(out, &new, Leftovers::Remove).unwrap();
+    assert_eq!(saved.skipped[0].path, "pictures/lid.png");
+    assert!(out.join("pictures/lid.png").is_dir());
+
+    // a file that is needed still stops it
+    let needed = [file("base.stl", "b"), file("pictures/lid.stl", "b")];
+    let other = TempDir::new().unwrap();
+    save(other.path(), &needed, KEEP).unwrap();
+    let refused = save_on(&Closed, other.path(), &needed[..1], Leftovers::Remove).unwrap_err();
+    assert_eq!(refused.code, FaultCode::File);
+}
+
 #[test]
 fn a_spare_file_that_somebody_changed_stays_and_the_others_are_replaced() {
     let base = TempDir::new().unwrap();
