@@ -59,7 +59,7 @@ pub(in super::super) fn digest_gear(seed: u64) -> String {
     }
 }
 
-fn moves_text(moves: &[PartMove]) -> String {
+pub(in super::super) fn moves_text(moves: &[PartMove]) -> String {
     let numbers = moves.iter().flat_map(|m| {
         let (at, way, ratio) = match *m {
             PartMove::Turn { around, ratio } => (around.through, around.direction, ratio),

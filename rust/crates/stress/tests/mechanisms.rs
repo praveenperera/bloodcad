@@ -1,6 +1,6 @@
 //! Assemblies and mechanisms against places and shapes that are known from how they were made
 
-use bloodcad_stress::mechanisms::Mechanism;
+use bloodcad_stress::mechanisms::{JointKind, Mechanism};
 use rayon::prelude::*;
 
 /// Judges the seeds of a family, and gives how many were refused and how many things were compared
@@ -108,4 +108,39 @@ fn sleds_rest_on_the_highest_rib_under_them_and_run_into_no_other() {
 fn a_round_knob_goes_as_far_in_its_hole_as_the_judge_of_files_says() {
     let (refused, compared) = judged(Mechanism::Knobs, 2001..2013);
     assert!(refused == 0 && compared > 12, "{refused} {compared}");
+}
+
+/// Every kind of joint, and how many of 60 seeds have sizes that cannot be
+const JOINTS: [(JointKind, usize); 9] = [
+    (JointKind::Hinges, 28),
+    (JointKind::Flaps, 39),
+    (JointKind::Lids, 20),
+    (JointKind::Hooks, 28),
+    (JointKind::Slides, 13),
+    (JointKind::Balls, 19),
+    (JointKind::Lugs, 22),
+    (JointKind::Pockets, 12),
+    (JointKind::Latches, 22),
+];
+
+#[test]
+fn joints_of_random_sizes_print_without_support_and_keep_their_clearance() {
+    for (kind, none) in JOINTS {
+        let (refused, compared) = judged(Mechanism::Joints(kind), 0..60);
+        assert!(
+            refused == none && compared > 120,
+            "{kind:?}: {refused} {compared}"
+        );
+    }
+}
+
+#[test]
+fn proofs_of_joints_agree_with_the_judge_of_files() {
+    for (kind, _) in JOINTS {
+        // round parts in round sockets take the judge long
+        let is_round = matches!(kind, JointKind::Balls | JointKind::Lugs);
+        let seeds = if is_round { 1..3 } else { 1..6 };
+        let (_, compared) = judged(Mechanism::Checked(kind), seeds);
+        assert!(compared > 10, "{kind:?}: {compared}");
+    }
 }

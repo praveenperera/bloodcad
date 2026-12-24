@@ -54,7 +54,7 @@ impl Placed {
     }
 
     /// Whether every line of facts holds. What the judge cannot tell counts as wrong too
-    fn hold(self, v: &mut MechanismVerdict, facts: &str) {
+    pub(in super::super) fn hold(self, v: &mut MechanismVerdict, facts: &str) {
         let told = self.measure(facts);
         Self::take(v, told);
     }
@@ -72,7 +72,7 @@ impl Placed {
     }
 
     /// Whether the parts stay clear of each other on their whole way, by this many mm
-    fn are_free(self, v: &mut MechanismVerdict, moves: &[&Move], least: f64) {
+    pub(in super::super) fn are_free(self, v: &mut MechanismVerdict, moves: &[&Move], least: f64) {
         let way = |from: f64, share: f64| {
             let all = |share: f64| {
                 let all: Vec<_> = moves.iter().map(|m| m.written(share)).collect();

@@ -2,9 +2,12 @@
 
 mod boxes;
 mod gears;
+mod joints;
 mod mated;
 mod motions;
 mod trees;
+
+pub use joints::JointKind;
 
 use mated::MateRun;
 use motions::{ArmCase, KnobCase, RailCase, SledCase, SwingCase};
@@ -50,6 +53,10 @@ pub enum Mechanism {
     Sleds,
     /// A round knob with a key in a hole with thin posts around it
     Knobs,
+    /// Joints of random sizes
+    Joints(JointKind),
+    /// The proofs of such joints, as they are and with a bar or a cut of their own
+    Checked(JointKind),
 }
 
 /// What came out of one case
@@ -75,7 +82,7 @@ impl MechanismVerdict {
 
 impl Mechanism {
     /// Every family
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 37] = [
         Self::Chains,
         Self::Loops,
         Self::Linkages,
@@ -95,6 +102,24 @@ impl Mechanism {
         Self::Swings,
         Self::Sleds,
         Self::Knobs,
+        Self::Joints(JointKind::Hinges),
+        Self::Joints(JointKind::Flaps),
+        Self::Joints(JointKind::Lids),
+        Self::Joints(JointKind::Hooks),
+        Self::Joints(JointKind::Slides),
+        Self::Joints(JointKind::Balls),
+        Self::Joints(JointKind::Lugs),
+        Self::Joints(JointKind::Pockets),
+        Self::Joints(JointKind::Latches),
+        Self::Checked(JointKind::Hinges),
+        Self::Checked(JointKind::Flaps),
+        Self::Checked(JointKind::Lids),
+        Self::Checked(JointKind::Hooks),
+        Self::Checked(JointKind::Slides),
+        Self::Checked(JointKind::Balls),
+        Self::Checked(JointKind::Lugs),
+        Self::Checked(JointKind::Pockets),
+        Self::Checked(JointKind::Latches),
     ];
 
     /// The name on the command line
@@ -119,6 +144,8 @@ impl Mechanism {
             Self::Swings => "swings",
             Self::Sleds => "sleds",
             Self::Knobs => "knobs",
+            Self::Joints(kind) => kind.name(),
+            Self::Checked(kind) => kind.checked_name(),
         }
     }
 
@@ -144,6 +171,8 @@ impl Mechanism {
             Self::Swings => SwingCase::new(seed).judge(),
             Self::Sleds => SledCase::new(seed).judge(),
             Self::Knobs => KnobCase::new(seed).judge(),
+            Self::Joints(kind) => joints::judge_joint(kind, seed),
+            Self::Checked(kind) => joints::judge_checked(kind, seed),
         }
     }
 
@@ -169,6 +198,8 @@ impl Mechanism {
             Self::Swings => SwingCase::new(seed).digest(),
             Self::Sleds => SledCase::new(seed).digest(),
             Self::Knobs => KnobCase::new(seed).digest(),
+            Self::Joints(kind) => joints::digest_joint(kind, seed),
+            Self::Checked(kind) => joints::digest_checked(kind, seed),
         }
     }
 }
