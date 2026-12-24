@@ -1,0 +1,179 @@
+namespace stress
+
+/// The farthest that one of these points lies off a surface
+fn farthest_off(s: cad.Solid, points: [cad.V3]) -> f64 fails { cad.InspectError } {
+    let query = cad.DistanceQuery.new(s)
+    let most: f64 = 0.0
+    for p in points { most = most.max(query.nearest(p)?.minus(p).len()) }
+    most
+}
+
+/// Points on a ball around `center`, on the way between the two directions in which it touches the faces
+fn add_ball(mut out: Vec<cad.V3>, center: cad.V3, one: cad.V3, two: cad.V3, r: f64) {
+    let angle = std.f64.acos(one.dot(two))
+    for i in 0u64..=8 {
+        let t = i.to_f64() / 8.0
+        let way = one.times(std.f64.sin((1.0 - t) * angle)).plus(two.times(std.f64.sin(t * angle)))
+        out.push(center.plus(way.times(r / std.f64.sin(angle))))
+    }
+}
+
+/// A place of an outline and the way that it faces
+@derive(Copy) struct OutlinePlace { x: f64, y: f64, nx: f64, ny: f64 }
+
+/// A round corner of an outline that turns counterclockwise through a quarter, beginning at `start` degrees
+fn quarter_turn(x: f64, y: f64, soft: f64, start: f64) -> Vec<OutlinePlace> {
+    let out: Vec<OutlinePlace> = []
+    for i in 0u64..=12 {
+        let a = (start + 7.5 * i.to_f64()) * std.f64.PI / 180.0
+        let (nx, ny) = (std.f64.cos(a), std.f64.sin(a))
+        out.push(OutlinePlace { x: x + soft * nx, y: y + soft * ny, nx, ny })
+    }
+    out
+}
+
+/// A post of 2x by 2y mm that stands in a slab, turned about z and then tilted about x
+///
+/// `soft` has the radius of each upright, counterclockwise from the one at +x +y
+struct LeaningPost { x: f64, y: f64, soft: Vec<f64>, stands: cad.Affine }
+
+fn LeaningPost.random(mut d: Dice, tilt: f64) -> LeaningPost {
+    let (x, y) = (d.between(4.0, 14.0), d.between(4.0, 26.0))
+    let soft = [d.between(0.2, 3.0).min(0.8 * x.min(y)) for _ in 0u64..4]
+    LeaningPost { x, y, soft, stands: cad.Affine.turn_z(d.between(0.0, 360.0)).then(cad.Affine.turn_x(d.between(0.0, 1.0) * tilt)) }
+}
+
+/// Where the uprights are, before they are rounded
+fn LeaningPost.corners(p: LeaningPost) -> Vec<cad.V3> {
+    [cad.v3(p.x, p.y, 10.0), cad.v3(-p.x, p.y, 10.0), cad.v3(-p.x, -p.y, 10.0), cad.v3(p.x, -p.y, 10.0)]
+}
+
+/// The place `z` above the slab that lies above a point of the outline
+fn LeaningPost.at_height(p: LeaningPost, x: f64, y: f64, z: f64) -> cad.V3 {
+    let low = p.stands.point(cad.v3(x, y, 0.0))
+    let up = p.stands.vector(cad.Z_AXIS.vector())
+    low.plus(up.times((z - low.z) / up.z))
+}
+
+fn LeaningPost.on_slab(p: LeaningPost) -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
+    let post = cad.box(2.0 * p.x, 2.0 * p.y, 50.0, .Center(cad.v3(0.0, 0.0, 10.0)))?
+    let at = p.corners()
+    for k in 0u64..4 { post = cad.fillet(post, post.edges_at([at[k]])?, p.soft[k])? }
+    cad.union(cad.box(200.0, 200.0, 40.0, .Center(cad.v3(0.0, 0.0, -20.0)))?, post.moved(p.stands)?)?
+}
+
+/// Points of the exact foot, on the balls that touch slab and post
+///
+/// The way of the center comes from the outline alone, so nothing here depends on facets or on the code under test
+fn LeaningPost.exact_foot(p: LeaningPost, r: f64) -> Vec<cad.V3> {
+    let at = p.corners()
+    let row: Vec<OutlinePlace> = []
+    for k in 0u64..4 {
+        let inner = p.soft[k]
+        let around = quarter_turn(at[k].x - (if at[k].x < 0.0 { 0.0 - inner } else { inner }), at[k].y - (if at[k].y < 0.0 { 0.0 - inner } else { inner }), inner, 90.0 * k.to_f64())
+        for place in around { row.push(place) }
+    }
+    // along the side behind each upright
+    let n = row.len()
+    for k in 0u64..4 {
+        let (from, to) = (row[13 * k + 12], row[(13 * k + 13) % n])
+        for i in 1u64..8 {
+            let t = i.to_f64() / 8.0
+            row.push(OutlinePlace { x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t, ..from })
+        }
+    }
+    let out: Vec<cad.V3> = []
+    for on in row {
+        let center = p.at_height(on.x + r * on.nx, on.y + r * on.ny, r)
+        add_ball(mut out, center, p.stands.vector(cad.v3(-on.nx, -on.ny, 0.0)), cad.v3(0.0, 0.0, -1.0), r)
+    }
+    out
+}
+
+/// Rounds the feet of random posts that lean by up to `tilt` degrees, and measures the surface of each
+///
+/// None may be wrong, and no more than `most_refused` refused
+fn leaning_posts(seed: u64, count: u64, tilt: f64, most_refused: u64) -> str fails { cad.ShapeError, cad.FeatureError, cad.InspectError } {
+    let d = Dice.new(seed)
+    let said = ""
+    let refused: u64 = 0
+    for i in 0..count {
+        let p = LeaningPost.random(mut d, tilt)
+        let foot = d.between(0.5, 6.0)
+        let s = p.on_slab()?
+        let ring = s.edges_at([p.at_height(p.x, 0.0, 0.0), p.at_height(0.0, p.y, 0.0), p.at_height(-p.x, 0.0, 0.0), p.at_height(0.0, -p.y, 0.0)])?
+        match (try cad.fillet(s, ring, foot)) {
+            .Ok(m) => {
+                let off = farthest_off(m, p.exact_foot(foot))?
+                if off > 0.02 || !m.is_sound() || m.euler() != 2 { said = "${said}\npost ${i} of seed ${seed}, foot ${foot}: ${off} off" }
+            }
+            .Err(e) => if e is .NoEdgeRoom { .. } { refused += 1 } else { said = "${said}\npost ${i} of seed ${seed}, foot ${foot}: ${e}" }
+        }
+    }
+    if refused > most_refused { said = "${said}\n${refused} of ${count} refused" }
+    said
+}
+test "the feet of leaning posts are on their balls: 1" { assert leaning_posts(1, 40, 25.0, 4)? == "" }
+test "the feet of leaning posts are on their balls: 2" { assert leaning_posts(2, 40, 25.0, 4)? == "" }
+test "the feet of leaning posts are on their balls: 3" { assert leaning_posts(3, 40, 25.0, 4)? == "" }
+test "the feet of leaning posts are on their balls: 4" { assert leaning_posts(4, 40, 25.0, 4)? == "" }
+test "the feet of leaning posts are on their balls: 5" { assert leaning_posts(5, 40, 25.0, 4)? == "" }
+test "the feet of leaning posts are on their balls: 6" { assert leaning_posts(6, 40, 25.0, 4)? == "" }
+test "the feet of upright posts are on their balls" { assert leaning_posts(7, 40, 0.0, 0)? == "" }
+
+/// A lid of 90 x 60 mm with rounded uprights under a dome of 150 mm, whose rim gets a round
+struct DomedLid { corner: f64, body: cad.Solid }
+
+fn DomedLid.new(corner: f64) -> DomedLid fails { cad.ShapeError, cad.FeatureError } {
+    let upright = cad.Loop.rounded_rectangle(90.0, 60.0, corner)?.drawing()?.on(cad.Plane.named(.Xy, 0.0)?).extrude(50.0)?
+    DomedLid { corner, body: cad.intersect(upright, cad.sphere(150.0, .{ at: cad.v3(0.0, 0.0, -110.0) })?)? }
+}
+
+/// Points of the exact round, for a radius up to that of the uprights
+///
+/// The ball is `r` away from the walls and from the dome, so its center runs along the outline moved in by `r`, on a
+/// sphere that is smaller by `r`
+fn DomedLid.exact_round(l: DomedLid, r: f64) -> Vec<cad.V3> {
+    let (x, y) = (45.0 - l.corner, 30.0 - l.corner)
+    // a quarter of the outline: half of a short side, an upright and half of a long side. The rest is its mirror image
+    let row = quarter_turn(x, y, l.corner - r, 0.0)
+    for i in 0u64..6 {
+        let t = i.to_f64() / 6.0
+        row.push(OutlinePlace { x: x + l.corner - r, y: y * t, nx: 1.0, ny: 0.0 })
+        row.push(OutlinePlace { x: x * t, y: y + l.corner - r, nx: 0.0, ny: 1.0 })
+    }
+    let small = 150.0 - r
+    let quarter: Vec<cad.V3> = []
+    for on in row {
+        let center = cad.v3(on.x, on.y, (small * small - on.x * on.x - on.y * on.y).sqrt() - 110.0)
+        add_ball(mut quarter, center, cad.v3(on.nx, on.ny, 0.0), center.plus(cad.v3(0.0, 0.0, 110.0)).unit(), r)
+    }
+    let out: Vec<cad.V3> = []
+    for p in quarter { for (a, b) in [(1.0f64, 1.0f64), (-1.0, 1.0), (1.0, -1.0), (-1.0, -1.0)] { out.push(cad.v3(a * p.x, b * p.y, p.z)) } }
+    out
+}
+
+/// Rounds the rim of a lid by any radius up to that of its corners, which no ball that is as large fits into
+fn domed_lids(corner: f64) -> str fails { cad.ShapeError, cad.FeatureError, cad.InspectError } {
+    let l = DomedLid.new(corner)?
+    let rim = l.body.edges_at([cad.v3(0.0, -30.0, 21600.0f64.sqrt() - 110.0)])?
+    let said = ""
+    for i in 0u64..12 {
+        let r = corner * (0.31 + 0.061 * i.to_f64())
+        match (try cad.fillet(l.body, rim, r)) {
+            .Ok(m) => {
+                let off = farthest_off(m, l.exact_round(r))?
+                // the facets of the dome and those of the round are both up to 0.01 mm off
+                if off > 0.03 || !m.is_sound() || m.euler() != 2 { said = "${said}\n${r}: ${off} off" }
+            }
+            .Err(e) => { said = "${said}\n${r}: ${e}" }
+        }
+    }
+    for share in [1.0f64, 1.025, 1.2] {
+        if !((try cad.fillet(l.body, rim, share * corner)) is .Err(.NoEdgeRoom { .. })) { said = "${said}\n${share * corner} is not refused" }
+    }
+    said
+}
+test "the round of a lid under a dome is on its balls: corners of 8 mm" { assert domed_lids(8.0)? == "" }
+test "the round of a lid under a dome is on its balls: corners of 12 mm" { assert domed_lids(12.0)? == "" }
+test "the round of a lid under a dome is on its balls: corners of 16 mm" { assert domed_lids(16.0)? == "" }

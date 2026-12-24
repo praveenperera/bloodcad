@@ -136,29 +136,3 @@ test "a foot that comes to the edge of the slab is refused, with the largest tha
     assert radius > 8.9 && radius <= 9.0 && (at.x.abs() - 6.0).abs() < 1e-6 && at.z.abs() < 1e-6
     assert cad.fillet(post, ring, radius)?.is_sound()
 }
-
-/// Rounds the rim of a lid under a dome, whose walls have corners of `corner`, by any radius up to a little more than that
-///
-/// Such a round takes off a little less than the square of its radius, and the share changes slowly
-fn domed_lids(corner: f64) -> str fails { cad.ShapeError, cad.FeatureError } {
-    let upright = cad.Loop.rounded_rectangle(90.0, 60.0, corner)?.drawing()?.on(cad.Plane.named(.Xy, 0.0)?).extrude(50.0)?
-    let lid = cad.intersect(upright, cad.sphere(150.0, .{ at: cad.v3(0.0, 0.0, -110.0) })?)?
-    let rim = lid.edges_at([cad.v3(0.0, -30.0, 21600.0f64.sqrt() - 110.0)])?
-    let said = ""
-    let last: Option<f64> = .None
-    for i in 0u64..12 {
-        let r = corner * (0.31 + 0.065 * i.to_f64())
-        match (try cad.fillet(lid, rim, r)) {
-            .Ok(m) => {
-                let share = (lid.volume() - m.volume()) / (r * r)
-                if !m.is_sound() || m.euler() != 2 || last is .Some(l) && (share / l - 1.0).abs() > 0.02 { said = "${said}\n${r}: ${share} after ${last ?? 0.0}" }
-                last = .Some(share)
-            }
-            .Err(e) => { said = "${said}\n${r}: ${e}" }
-        }
-    }
-    said
-}
-test "a lid under a dome gets any round on its rim: corners of 8 mm" { assert domed_lids(8.0)? == "" }
-test "a lid under a dome gets any round on its rim: corners of 12 mm" { assert domed_lids(12.0)? == "" }
-test "a lid under a dome gets any round on its rim: corners of 16 mm" { assert domed_lids(16.0)? == "" }
