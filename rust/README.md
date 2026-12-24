@@ -35,6 +35,7 @@ bloodcad-stress -- skins all 1 1000`.
 | install BloodCAD and make a first part | [docs/start.md](docs/start.md) |
 | make most parts after one page | [docs/quick.md](docs/quick.md) |
 | copy a short program for a lid, a hinge, a sign or a gear | [docs/recipes.md](docs/recipes.md) |
+| measure your printer, so that fits come out right | [docs/printers.md](docs/printers.md) |
 | know what a printer can do, and what no check tells you | [docs/limits.md](docs/limits.md) |
 | make parts as a coding assistant | [docs/agents.md](docs/agents.md) |
 | look up the whole language | [docs/language.md](docs/language.md), and the models in `models/` |

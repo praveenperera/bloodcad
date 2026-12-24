@@ -6,6 +6,7 @@ use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::{iter, thread};
 
+use bloodcad_models::{Calibration, Inputs, Model as _};
 use tempfile::TempDir;
 
 const QUICK: Page = Page {
@@ -33,11 +34,17 @@ const RECIPES: Page = Page {
     text: include_str!("../../../docs/recipes.md"),
 };
 
-/// What a page tells somebody to type that a test cannot run, since it changes the machine or needs a network
-const BY_HAND: [&str; 3] = [
+/// The program that makes the calibration plate, which has a test of its own
+const PLATE: &str =
+    "cargo run --release -p bloodcad-models --bin calibration -- out/calibration rod=4.98";
+
+/// What a page tells somebody to type that the command does not do. No test can run the first three, since
+/// they change the machine or need a network
+const BY_HAND: [&str; 4] = [
     "git clone https://github.com/praveenperera/bloodcad",
     "cd bloodcad/rust",
     "cargo install --locked --path crates/cli",
+    PLATE,
 ];
 
 /// A part with one hole, as somebody else would send it
@@ -371,8 +378,8 @@ fn recipes_make_their_parts() {
 }
 
 #[test]
-fn start_makes_a_part_and_a_gauge() {
-    assert_programs(START, 2);
+fn start_makes_a_part() {
+    assert_programs(START, 1);
     assert_commands(START);
     assert_links(START);
 }
@@ -445,26 +452,24 @@ fn start_knows_the_values_of_a_printer() {
     }
 }
 
-/// The number of a slot or hole times 0.05 mm is its gap
+/// The program of the plate writes the file that the page opens
 #[test]
-fn the_gauge_of_start_has_the_steps_that_it_says() {
-    let blocks = START.blocks();
-    let gauge = blocks.iter().find(|block| block.file == Some("gauge.bcad"));
-    let gauge = gauge.expect("the gauge").text;
-    let measure = "
-    for i in 0..9 {
-        let gap = (slots[i].bounds().width - 10mm) / 2
-        ensure(abs(gap - i * 0.05mm) < 0.000001mm, \"another gap\")?
-        let hole = plate.find_feature(features().holes().through().with_radius((rod + i * 0.05mm) / 2))?
-        ensure(abs(hole.at().x - (7.5mm + i * 15mm)) < 0.000001mm, \"another place\")?
-    }
-";
-    let (start, end) = gauge.split_once("    let key = box(").expect("the key");
+fn start_makes_the_calibration_plate() {
+    assert!(START.text.contains(PLATE));
+    let mut words = PLATE.split(" -- ").nth(1).expect("its options").split(' ');
+    let out = words.next().expect("a folder");
     let folder = Folder::new();
-    let text = format!("{start}{measure}    let key = box({end}");
-    folder.write("measured.bcad", text.as_bytes());
-    let (exit, text) = folder.run(["check", "measured.bcad", "rod=5.98mm"]);
-    assert_eq!(exit, 0, "{text}");
+    let sizes = Inputs::parse(words).expect("the sizes");
+    let printer = bloodcad::Printer::unmeasured();
+    let design = Calibration::design(sizes, &printer).expect("the plate");
+    let Ok(verified) = design.verify(&bloodcad::Exceptions::none()) else {
+        panic!("the plate does not hold")
+    };
+    verified
+        .export(&folder.path().join(out))
+        .expect("the files");
+    let file = "out/calibration/calibration.3mf";
+    assert!(START.text.contains(file) && folder.path().join(file).is_file());
 }
 
 #[test]
