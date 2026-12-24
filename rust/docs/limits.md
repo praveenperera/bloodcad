@@ -1,0 +1,86 @@
+# Limits
+
+What a printer can do, and what BloodCAD does not know. **The checks look at the shape only.** A part that passes them can still break, or
+not do its job.
+
+## What no check tells you
+
+| Nobody warns you | What to do |
+| --- | --- |
+| A part, a hook or a clip is too weak | Print it, and load it with care. Parts split most easily between two layers, so let the load run along the layers |
+| A clip does not bend far enough, or breaks | Print the clip alone first |
+| A spring is too soft or too stiff | Print it and try |
+| A hinge, a slide or a lid jams on its way | Check `clearance` in more than one position, which you model yourself. The check looks at the position in the model and at no other |
+| A floor or a lid is too thin | At least 0.8 mm. A floor of 0.1 mm passes every check, so look at the cut in the picture |
+| A hole is in the wrong place, or missing | Compare the volume, and look at the picture |
+| A cutter ended just below the surface | Let it stick out by 1 mm. The skin that stays is as thin as you left it, and passes |
+| The plastic gets soft in a hot car | Choose another material |
+
+As far as we know, nobody has printed a part that BloodCAD made yet. The numbers on this page come from the program, or are common rules
+where the page says so.
+
+## What the checks warn about
+
+For a nozzle of 0.4 mm. A warning does not stop the export, and stands in a line that starts with `holds`:
+
+| | From where on | What to do |
+| --- | --- | --- |
+| `overhang` | More than 1 mm2 of a part looks down, is within 40 degrees of level, and is none of the short places below | [The table below](#does-it-need-supports) |
+| `mid-air` | An edge or a tip starts with nothing below it | Turn the part, connect it with a slope, or ask for supports |
+| `body-width` | A wall or a stroke of a letter is narrower than 0.5 mm, or 0.55 mm on the bed, seen from above | Make it wider. A wall that carries something needs 1.2 mm or more |
+| `foot` | A part is tall for what it stands on, see below | Lay it down with `print:`, or give it `brim: .Width(5mm)` |
+| `foot` | The weight of a part higher than 25 mm is not over its foot | Turn it, or use the brim that the warning names |
+| `hollows` | A hollow is closed on all sides | Cut an opening, or leave it when nothing has to come out |
+
+A part of 25 mm height needs a foot about 5 mm wide, one of 50 mm a foot of 10 mm, and one of 130 mm a foot of 15 mm.
+
+These stop the export:
+
+| | What it means |
+| --- | --- |
+| `bodies` | The part falls into pieces |
+| `contact` | Less than 10 mm2 of the part lies on the bed. Turn it onto a flat side |
+| `overlap` | Two parts are in the same place |
+| `clearance` | The gap between two parts is more than 0.02 mm away from what you asked for |
+| `bed` | The part is larger than the bed. It has to lie along the sides of the bed, so a long bar that would fit from corner to corner is refused too. [Cut it into pieces](recipes.md#longer-than-the-bed) |
+
+## Does it need supports?
+
+These places print without supports, and `overhang` does not warn about them:
+
+- A flat roof between two walls that are up to 20 mm apart
+- A ledge that is held at one side and reaches 0.6 mm out, or 1 mm when it is no longer than 10 mm
+- A round hole from the side, up to about 8.5 mm wide
+
+For all others, the first row that fits says what to do. **These are common rules for PLA and a nozzle of 0.4 mm, and no tests of this
+project:**
+
+| What hangs | What it needs |
+| --- | --- |
+| A round hole from the side, up to 20 mm wide | Nothing, if a rough top is fine. Otherwise [a roof of 45 degrees](recipes.md#a-large-hole-from-the-side) |
+| A round hole from the side, wider than 20 mm | A roof of 45 degrees, or supports |
+| A round edge on the bed, up to 5 mm radius | Nothing, but its lowest part gets rough. A bevel of 45 degrees stays clean |
+| A round edge on the bed, more than 5 mm radius | A bevel of 45 degrees below it, or supports |
+| A ledge that is held at one side, up to 3 mm wide, such as the hook of a clip | A slope of 45 degrees below it |
+| The same, wider than 3 mm | A slope of 45 degrees, another way up, or supports |
+| A flat roof that is longer than 20 mm from wall to wall | Supports, or another way up |
+| The ceiling of a closed hollow | An opening, since supports cannot be taken out. Or make the ceiling a cone |
+
+When a place is fine as it is, say so in the model. `part("jar", jar, most_reach: 2mm)?` takes what reaches up to 2 mm out from the wall that
+holds it, where a flat roof between two walls counts with half its length. `most_overhang: 60mm2` takes so much area. **Anything larger
+then stops the export.** For supports, write `supports: .Everywhere`.
+
+## What the program cannot do
+
+- **Curves are flat pieces.** They stay within 0.01 mm of the true curve, or a little more on a ball or a ring, which curves both ways. So a
+  round part has slightly less volume than the formula says, and no setting makes the pieces finer
+- **Rounds need room.** `fillet` and `chamfer` refuse a size that does not fit. Choose all edges that meet at a corner in one step, since a
+  second round across the first one is often refused
+- **`shell` refuses some shapes.** `any_shell` tries it too, and then builds the wall on a grid. Its `.way` says how far off that is
+- **No joints and movements.** There is no call for a hinge, a clip or a ball joint yet, so you draw them, as in [recipes.md](recipes.md). No check
+  moves a part. Only `mesh` proves that two gears turn
+- **The program stops a model** that builds for more than 120 seconds, makes a solid of more than 4 million triangles or needs more than
+  4 GB of memory. The error says which limit it was
+- **A design has at most 36 plates**, since OrcaSlicer opens no more in one file
+
+Gaps, holes and the bed are guesses until you [measure your printer](start.md#measure-your-printer).

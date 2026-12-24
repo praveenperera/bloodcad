@@ -23,6 +23,11 @@ const AGENTS: Page = Page {
     text: include_str!("../../../docs/agents.md"),
 };
 
+const LIMITS: Page = Page {
+    name: "limits.md",
+    text: include_str!("../../../docs/limits.md"),
+};
+
 const RECIPES: Page = Page {
     name: "recipes.md",
     text: include_str!("../../../docs/recipes.md"),
@@ -503,6 +508,214 @@ fn agents_says_what_a_run_tells() {
     ] {
         assert_eq!(folder.run(words).0, code, "{words:?}");
     }
+}
+
+/// Each number of the page has a part right before it, and one right behind it
+#[test]
+fn limits_are_where_the_page_says() {
+    assert_programs(LIMITS, 0);
+    assert_commands(LIMITS);
+    assert_links(LIMITS);
+
+    let block = |x: &str, y: &str, z: &str| {
+        format!("box(width: {x}, depth: {y}, height: {z}, center: (0mm, 0mm, {z} / 2))?")
+    };
+    // a ball or bar that starts at another height
+    let above = |x: &str, y: &str, z: &str, from: &str| {
+        format!("{}.moved((0mm, 0mm, {from}))?", block(x, y, z))
+    };
+    let post = |side: &str, height: &str| block(side, side, height);
+    let cone = |degrees: &str| {
+        let top = format!("10mm + 20mm * tan(90deg - {degrees})");
+        format!("cone(bottom: 10mm, top: {top}, height: 20mm, at: (0mm, 0mm, 0mm))?")
+    };
+    // a wall on a plate, and one that starts on the bed
+    let rib = |wide: &str| format!("a.join({})?", above("30mm", wide, "6mm", "4mm"));
+    let on_bed = |wide: &str| {
+        let round = "cylinder(radius: 8mm, height: 5mm, at: (0mm, 0mm, 0mm))?";
+        format!("{round}.join({})?", block("40mm", wide, "3mm"))
+    };
+    // a ledge at one side of a block, so long and so far out
+    let ledge = |long: &str, out: &str| {
+        let ledge = format!(
+            "box(width: {long}, depth: 5mm + {out}, height: 5mm, center: (0mm, 10mm + {out} / 2, 9mm))?"
+        );
+        format!("{}.join({ledge})?", block("25mm", "25mm", "10mm"))
+    };
+    let roof = |wide: &str| {
+        format!(
+            "{}.cut({})?",
+            block("50mm", "30mm", "20mm"),
+            above(wide, "32mm", "12mm", "-1mm")
+        )
+    };
+    let hole = |across: &str| {
+        let hole = format!(
+            "cylinder_along(radius: {across} / 2, from: (0mm, -11mm, 10mm), to: (0mm, 11mm, 10mm))?"
+        );
+        format!("{}.cut({hole})?", post("20mm", "20mm"))
+    };
+    // a weight far beside a foot that is wide enough by itself
+    let leaning = |height: &str| {
+        let arm = format!(
+            "box(width: 60mm, depth: 12mm, height: 5mm, center: (30mm, 0mm, {height} - 2.5mm))?"
+        );
+        format!("{}.join({arm})?", post("12mm", height))
+    };
+    let feet = |side: &str| {
+        let foot = block(side, side, "2mm");
+        format!("{foot}.join({})?", above("8mm", "8mm", "4mm", "1mm"))
+    };
+    let hollow = |high: &str| {
+        format!(
+            "{}.cut({})?",
+            post("20mm", "20mm"),
+            above("10mm", "10mm", high, "5mm")
+        )
+    };
+
+    let cases = [
+        ("overhang", cone("40.1deg"), cone("39.9deg")),
+        ("overhang", roof("20mm"), roof("20.1mm")),
+        ("overhang", ledge("25mm", "0.6mm"), ledge("25mm", "0.62mm")),
+        ("overhang", ledge("10mm", "1mm"), ledge("10mm", "1.02mm")),
+        ("overhang", ledge("10mm", "1mm"), ledge("10.1mm", "1mm")),
+        ("overhang", hole("8.5mm"), hole("9mm")),
+        ("body-width", rib("0.51mm"), rib("0.49mm")),
+        ("body-width", on_bed("0.56mm"), on_bed("0.54mm")),
+        ("foot", post("5mm", "25mm"), post("4.9mm", "25mm")),
+        ("foot", post("10mm", "50mm"), post("9.9mm", "50mm")),
+        ("foot", post("15mm", "130mm"), post("14.8mm", "130mm")),
+        ("foot", leaning("25mm"), leaning("26mm")),
+        ("hollows", hollow("20mm"), hollow("10mm")),
+    ];
+    for_each(&cases, |(id, fine, warned)| {
+        assert_eq!(judged(fine, id), "holds", "{fine}");
+        assert_eq!(judged(warned, id), "warning", "{warned}");
+    });
+
+    let refused = [
+        ("contact", feet("3.2mm"), feet("3.1mm")),
+        (
+            "bed",
+            block("256mm", "10mm", "9mm"),
+            block("257mm", "10mm", "9mm"),
+        ),
+        // from corner to corner the bed has 362 mm
+        (
+            "bed",
+            block("9mm", "256mm", "9mm"),
+            block("340mm", "9mm", "9mm"),
+        ),
+        (
+            "bodies",
+            format!("a.join({})?", above("9mm", "9mm", "9mm", "5mm")),
+            format!("a.join({})?", above("9mm", "9mm", "9mm", "5.1mm")),
+        ),
+    ];
+    for_each(&refused, |(id, fine, fails)| {
+        assert_eq!(judged(fine, id), "holds", "{fine}");
+        assert_eq!(judged(fails, id), "fails", "{fails}");
+    });
+}
+
+/// What the check of this name says about a shape
+fn judged(shape: &str, id: &str) -> &'static str {
+    let (exit, text) = on_a_plate(&format!("let b = {shape}"));
+    let name = format!(" {id}:p: ");
+    let line = text.lines().find(|line| line.contains(&name));
+    let line = line.unwrap_or_else(|| panic!("{shape} has no {id}: {text}"));
+    match (
+        exit,
+        line.starts_with("holds "),
+        line.contains(" warning: "),
+    ) {
+        (0, true, false) => "holds",
+        (0, true, true) => "warning",
+        (1, false, false) => "fails",
+        _ => panic!("{shape}: {text}"),
+    }
+}
+
+/// Two parts with a gap, and the ends of what a run and a design may take
+#[test]
+fn limits_knows_what_stops_a_design() {
+    let two = |gap: &str, fit: &str| {
+        asked(&format!(
+            "let block = box(width, depth: 9mm, height: 9mm, center: (0mm, 0mm, 4.5mm))?
+            let (a, b) = (part(\"a\", block)?, part(\"b\", block.moved((width + {gap}, 0mm, 0mm))?)?)
+            design(parts: [a, b], {fit})"
+        ))
+    };
+    let asks = "fits: [clearance(a, b, 0.2mm)?]";
+    for (gap, is_right) in [
+        ("0.185mm", true),
+        ("0.215mm", true),
+        ("0.175mm", false),
+        ("0.225mm", false),
+    ] {
+        let (exit, text) = two(gap, asks);
+        assert_eq!(exit == 0, is_right, "{gap}: {text}");
+        assert_eq!(text.contains("\nfails clearance:a+b"), !is_right, "{text}");
+    }
+    let (exit, text) = two("-1mm", "fits: []");
+    assert!(exit == 1 && text.contains("\nfails overlap:a+b"), "{text}");
+
+    let limits = bloodcad_lang::Limits::default();
+    assert_eq!(limits.time.as_secs(), 120);
+    assert_eq!(
+        (limits.triangles, limits.memory),
+        (4_000_000, 4_000_000_000)
+    );
+
+    let plate = "let a = box(width, depth: 9mm, height: 9mm, center: (0mm, 0mm, 4.5mm))?";
+    let many = |count: usize| {
+        asked(&format!(
+            "{plate}\ndesign(parts: for i in 1..={count} {{ part(\"p{{i}}\", a.moved((0mm, 10mm * i, 0mm))?, plate: i)? }})"
+        ))
+    };
+    let (exit, text) = many(36);
+    assert_eq!(exit, 0, "{text}");
+    let (exit, text) = many(37);
+    assert!(exit == 1 && text.contains("36"), "{text}");
+}
+
+/// What nobody warns about, and how the model takes an overhang that is fine
+#[test]
+fn limits_says_what_passes() {
+    let floor =
+        "let b = a.cut(box(width: 20mm, depth: 20mm, height: 5mm, center: (0mm, 0mm, 2.6mm))?)?";
+    let (exit, text) = on_a_plate(floor);
+    assert!(exit == 0 && !text.contains("warning"), "{text}");
+
+    let bridge = |reach: &str| {
+        asked(&format!(
+            "let a = box(width: width + 10mm, depth: 40mm, height: 20mm, center: (0mm, 0mm, 10mm))?
+            let b = a.cut(box(width: 26mm, depth: 42mm, height: 24mm, center: (0mm, 0mm, 0mm))?)?
+            design(parts: [part(\"rail\", b{reach})?])"
+        ))
+    };
+    for (reach, is_right) in [
+        ("most_reach: 12.9mm", false),
+        ("most_reach: 13mm", true),
+        ("most_overhang: 1039mm2", false),
+        ("most_overhang: 1041mm2", true),
+    ] {
+        let (exit, text) = bridge(&format!(", {reach}"));
+        assert_eq!(exit == 0, is_right, "{reach}: {text}");
+        assert_eq!(text.contains("\nfails overhang"), !is_right, "{text}");
+        assert!(!text.contains("warning:"), "{text}");
+    }
+    let (exit, text) = bridge("");
+    assert!(exit == 0 && text.contains("warning:"), "{text}");
+
+    // facets of a round part are inside of it, by up to 0.01 mm
+    let (exit, text) = on_a_plate(
+        "let b = cylinder(radius: 20mm, height: 10mm, at: (0mm, 0mm, 0mm))?
+        let share = b.volume() / (3.14159265 * 20mm * 20mm * 10mm)
+        ensure(share < 1 && share > 0.999, \"another share\")?",
+    );
+    assert_eq!(exit, 0, "{text}");
 }
 
 /// A model whose `build` has these lines

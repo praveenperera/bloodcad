@@ -71,5 +71,6 @@ object. A warning there has the verdict `holds` too, and its `text` begins with 
 - Every warning has an answer: another way up, `supports:`, a `brim:`, or a reason that you tell the person
 - `bloodcad export ledge.bcad` wrote the files after your last change, with the same sizes and the same `--printer` as in your last check
 - You looked at `pictures/overview.png` in `out/ledge`. Each feature of the request is there, on the right side, and open where it should be
-- Tell the person which sizes you chose yourself, which side lies on the bed, and which file to open. Say
-  that no check knows whether a part is strong enough, and that fits are guesses until [their printer is measured](start.md#measure-your-printer)
+- Tell the person which sizes you chose yourself, which side lies on the bed, and which file to open. Say what
+  [no check can know](limits.md#what-no-check-tells-you), and that fits are guesses until
+  [their printer is measured](start.md#measure-your-printer)
