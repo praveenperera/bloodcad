@@ -55,7 +55,7 @@ fn Shape.size(s: Shape, low: Point, high: Point, within: f64, corners: bool) -> 
         }
     }
     let said = if corners { "${s.low.show_brief()} to ${s.high.show_brief()}" } else { "${s.high.minus(s.low).show_brief()}" }
-    if off.is_empty() { right(said) } else { Found { ok: false, said, notes: off } }
+    if off.is_empty() { right(said) } else { Found { stand: .Fails, said, notes: off } }
 }
 
 fn frame_of(axis: AxisName) -> Frame { let (i, j) = axis.others(); Frame { at: ORIGIN, way: axis_vector(axis.number()), u: axis_vector(i), v: axis_vector(j) } }
@@ -87,7 +87,7 @@ fn Shape.cut(s: Shape, axis: AxisName, at: f64, area: Option<Limit>, outlines: O
         let listed = [l.describe(f) for l in loops if l.area < 0.0]
         if holes.is_some() && listed.len() > 0 { notes.push("its holes: ${std.text.join([listed[i].clone() for i in 0..listed.len() if i < 6], "; ")}${if listed.len() > 6 { " and ${listed.len() - 6} more" } else { "" }}") }
     }
-    Found { ok, said, notes }
+    Found { stand: stands(ok), said, notes }
 }
 
 /// Whether a flat face of the part lies in this plane

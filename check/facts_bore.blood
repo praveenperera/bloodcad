@@ -3,11 +3,15 @@ namespace check
 /// What was found at one place
 enum One { Right(str), Wrong(str) }
 
+/// Whether a fact holds. A doubt is neither a yes nor a no, and only `Holds` is good
+@derive(Copy, Eq) enum Stand { Holds, Fails, NotClear, NotSupported }
+fn stands(ok: bool) -> Stand { if ok { .Holds } else { .Fails } }
+
 /// What a fact found at all of its places
-struct Found { ok: bool, said: str, notes: Vec<str> }
-fn right(said: str) -> Found { Found { ok: true, said: said.clone(), notes: [] } }
-fn wrong(said: str) -> Found { Found { ok: false, said: said.clone(), notes: [] } }
-fn verdict(ok: bool, said: str) -> Found { Found { ok, said: said.clone(), notes: [] } }
+struct Found { stand: Stand, said: str, notes: Vec<str> }
+fn right(said: str) -> Found { verdict(true, said) }
+fn wrong(said: str) -> Found { verdict(false, said) }
+fn verdict(ok: bool, said: str) -> Found { Found { stand: stands(ok), said: said.clone(), notes: [] } }
 
 /// Puts the places of one line together. The wrong ones come first, each with what is there
 fn together(all: [One]) -> Found {
@@ -17,7 +21,7 @@ fn together(all: [One]) -> Found {
     let notes = [bad[k].clone() for k in 1..bad.len() if k < 4]
     if bad.len() > 4 { notes.push("${bad.len() - 4} more are wrong") }
     if !good.is_empty() { notes.push("${good.len()} of ${all.len()} are right") }
-    Found { ok: false, said: bad[0].clone(), notes }
+    Found { stand: .Fails, said: bad[0].clone(), notes }
 }
 
 /// A place on an outline, the way out from it, and how many degrees around the middle it stands for

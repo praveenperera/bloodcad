@@ -18,7 +18,8 @@ struct Known {
 /// Solid all through, with its layers stacked along z
 fn solid() -> Print { Print { up: .Along(Z), walls: .None, filled: .Some(1.0) } }
 /// A plastic for which the share that is used is the strain, of stiffness 1
-fn plain() -> Material { Material { name: "plain", stiff: 1.0, years: 1.0, moment: 1.0, across: 1.0 } }
+fn plain() -> Material { Material { name: "plain", stiff: 1.0, breaks: 1.0, across: 1.0, endured: [] } }
+fn plain_limit() -> Limit { Limit { fine: 1.0, breaks: 1.0, left: .Some(1.0), tested: .None } }
 
 /// The shape turned against the cubes, with 1 N on it
 fn Known.case(k: Known, turn: [[f64; 3]; 3]) -> Option<(Skin, Case)> {
@@ -27,7 +28,7 @@ fn Known.case(k: Known, turn: [[f64; 3]; 3]) -> Option<(Skin, Case)> {
     .Some((skin, Case {
         holds: [h.after(turn) for h in k.holds], against: [a.after(turn) for a in k.against],
         pushes: [Push { spot: p.spot.after(turn), way: turned(turn, p.way) } for p in k.pushes],
-        print: Print { up, walls: k.print.walls, filled: k.print.filled }, material: plain(), span: .Moment, ask: .Force(1.0),
+        print: Print { up, walls: k.print.walls, filled: k.print.filled }, material: plain(), span: .Moment, ask: .Force(1.0), safety: .Some(1.0), sag: .None,
     }))
 }
 

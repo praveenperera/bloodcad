@@ -5,6 +5,10 @@ fn shape(name: str, z: f64, x: f64) -> Option<(Skin, Case, Known)> {
     for k in known() { if k.name == name { let (s, c) = k.case(turn_of(z, x))?; return .Some((s, c, k.clone())) } }
     .None
 }
+/// An answer that has numbers, and why there are none otherwise
+fn numbers(s: Skin, k: Case) -> Told fails { Mistake, Unknown } {
+    match s.under(k)? { .Holds(t) | .Fails(t) | .NotClear(t) | .NotSupported { now: .Some(t), .. } => t, .NotSupported { why, now: .None } => { fail why } }
+}
 fn at_size(s: Skin, k: Case, size: f64) -> Bent fails { Trouble } {
     let c = Cubes.new(s, size)
     let p = Plan.new(c)
@@ -21,9 +25,9 @@ test "the range of an answer has the known one in it, whichever way the part is 
             let .Some((s, asked)) = k.case(turn_of(z, x)) else { assert false; return }
             looked += 1
             let .Ok(a) = try s.bends(asked, 2.5e8) else { bad.push("${k.name} turned $z $x: no answer"); continue }
-            let t = a.told(asked)
+            let t = a.told(asked, plain_limit())
             if k.strain is .Some(strain) { if strain < t.uses.low || strain > t.uses.high { bad.push("${k.name} turned $z $x: $strain is not in ${std.text.show(t.uses)}") } }
-            if k.gives < t.moves.low || k.gives > t.moves.high { bad.push("${k.name} turned $z $x: ${k.gives} is not in ${std.text.show(t.moves)}") }
+            if k.gives < t.first.low || k.gives > t.first.high { bad.push("${k.name} turned $z $x: ${k.gives} is not in ${std.text.show(t.first)}") }
             // a range that has everything in it would say nothing
             if k.strain.is_some() && t.uses.high > 3.5 * t.uses.low { bad.push("${k.name} turned $z $x: ${std.text.show(t.uses)} is too wide") }
         }
@@ -51,12 +55,12 @@ test "a slanted slot that is much narrower than a cube stays open" {
 test "a slot that the cubes may close is refused, and one that they see widens the range of the movement" {
     let .Some((s, asked, known)) = shape("hairpin 40 x 5 x 3 slot 0.5", 30.0, 0.0) else { assert false; return }
     // 20 million multiplications only allow cubes that are thicker than the arms
-    let shut = try { let _ = s.bends(asked, 2e7)?; false } catch { t => t is .Slot { .. } }
+    let shut = try { let _ = s.bends(asked, 2e7)?; false } catch { t => t is .Unknown(.Slot { .. }) }
     assert shut
-    let t = s.under(asked)?
+    let t = numbers(s, asked)?
     let .Some(strain) = known.strain else { assert false; return }
     assert t.uses.low < strain && strain < t.uses.high
-    assert t.moves.low < known.gives && known.gives < t.moves.high
+    assert t.first.low < known.gives && known.gives < t.first.high
 }
 
 /// An arm of 30 x 6 x 2 mm along x that is held at x = 0, with this much space below a block, or without one
@@ -69,7 +73,7 @@ fn beside_wall(gap: Option<f64>) -> Vec<[f64; 3]> {
 
 test "an arm beside a wall bends as it does alone" {
     // cubes of 1.7 mm reach over the 0.3 mm between the two, and must not hang one on the other
-    let case = Case { holds: [.Face([0.0, 0.0, 0.0])], against: [], pushes: [Push { spot: .Face([30.0, 0.0, 0.0]), way: [0.0, 0.0, -1.0] }], print: solid(), material: plain(), span: .Moment, ask: .Force(1.0) }
+    let case = Case { holds: [.Face([0.0, 0.0, 0.0])], against: [], pushes: [Push { spot: .Face([30.0, 0.0, 0.0]), way: [0.0, 0.0, -1.0] }], print: solid(), material: plain(), span: .Moment, ask: .Force(1.0), safety: .Some(1.0), sag: .None }
     let .Some(alone) = Skin.new(beside_wall(.None)) else { assert false; return }
     let .Some(beside) = Skin.new(beside_wall(.Some(0.3))) else { assert false; return }
     for size in [1.0f64, 1.7] {
@@ -86,7 +90,7 @@ test "a wall that leaves only a sliver in a cube is no weaker or stronger for it
         let all: Vec<[f64; 3]> = [[p[0], p[1], p[2] + lift] for p in swept(oblong(6.0, 2.0), straight(24.0), false)]
         for p in swept(oblong(3.0, 14.0), straight(3.0), false) { all.push([p[0] + 40.0, p[1], p[2] + 2.0]) }
         let .Some(s) = Skin.new(all) else { assert false; return }
-        let case = Case { holds: [.Face([0.0, 0.0, lift])], against: [], pushes: [Push { spot: .Face([24.0, 0.0, lift]), way: Z }], print: solid(), material: plain(), span: .Moment, ask: .Force(1.0) }
+        let case = Case { holds: [.Face([0.0, 0.0, lift])], against: [], pushes: [Push { spot: .Face([24.0, 0.0, lift]), way: Z }], print: solid(), material: plain(), span: .Moment, ask: .Force(1.0), safety: .Some(1.0), sag: .None }
         let b = at_size(s, case, 1.4)?
         strains.push(b.along.much)
         moves.push(b.gives)
@@ -103,30 +107,30 @@ test "the place right under a load does not decide on its own" {
     let .Some(s) = Skin.new(swept(oblong(8.0, 8.0), straight(50.0), false)) else { assert false; return }
     let used: Vec<f64> = []
     for wide in [2.5f64, 8.0] {
-        let t = s.under(Case { holds: [.Face([0.0, 0.0, 0.0])], against: [], pushes: [Push { spot: .Around { at: [45.0, 0.0, 4.0], wide }, way: [0.0, 0.0, -1.0] }], print: solid(), material: plain(), span: .Moment, ask: .Force(1.0) })?
+        let t = numbers(s, Case { holds: [.Face([0.0, 0.0, 0.0])], against: [], pushes: [Push { spot: .Around { at: [45.0, 0.0, 4.0], wide }, way: [0.0, 0.0, -1.0] }], print: solid(), material: plain(), span: .Moment, ask: .Force(1.0), safety: .Some(1.0), sag: .None })?
         assert t.at[0] < 5.0 && t.near == .Hold
         used.push(t.uses.high)
     }
     assert (used[0] / used[1] - 1.0).abs() < 0.05
 }
 
-/// Why nothing can be said about a load that pushes down
-fn trouble(s: Skin, holds: [Spot], against: [Spot], at: Spot) -> Option<Trouble> {
-    try { let _ = s.under(Case { holds: holds.to_vec(), against: against.to_vec(), pushes: [Push { spot: at, way: [0.0, 0.0, -1.0] }], print: solid(), material: plain(), span: .Moment, ask: .Force(1.0) })?; .None } catch { t => .Some(t) }
+/// Why a load that pushes down cannot be asked for
+fn mistake(s: Skin, holds: [Spot], against: [Spot], at: Spot) -> Option<Mistake> {
+    try { let _ = s.under(Case { holds: holds.to_vec(), against: against.to_vec(), pushes: [Push { spot: at, way: [0.0, 0.0, -1.0] }], print: solid(), material: plain(), span: .Moment, ask: .Force(1.0), safety: .Some(1.0), sag: .None })?; .None } catch { t => .Some(t) }
 }
 
 test "a push or a hold that does nothing is refused" {
     let .Some((s, asked, _)) = shape("arm 40 x 8 x 2", 0.0, 0.0) else { assert false; return }
-    assert trouble(s, asked.holds.clone(), [], .Around { at: [20.0, 0.0, 9.0], wide: 4.0 }) == .Some(.NothingThere([20.0, 0.0, 9.0]))
-    assert trouble(s, [.Face([20.0, 0.0, -1.0])], [], .Around { at: [30.0, 0.0, -1.0], wide: 4.0 }) == .Some(.Both([30.0, 0.0, -1.0]))
-    assert trouble(s, asked.holds.clone(), [], asked.pushes[0].spot) == .None
+    assert mistake(s, asked.holds.clone(), [], .Around { at: [20.0, 0.0, 9.0], wide: 4.0 }) == .Some(.NothingThere([20.0, 0.0, 9.0]))
+    assert mistake(s, [.Face([20.0, 0.0, -1.0])], [], .Around { at: [30.0, 0.0, -1.0], wide: 4.0 }) == .Some(.Both([30.0, 0.0, -1.0]))
+    assert mistake(s, asked.holds.clone(), [], asked.pushes[0].spot) == .None
     // what only lies on something is not held
-    assert trouble(s, [], [.Face([20.0, 0.0, -1.0])], .Around { at: [30.0, 0.0, 1.0], wide: 4.0 }) == .Some(.Loose)
+    assert mistake(s, [], [.Face([20.0, 0.0, -1.0])], .Around { at: [30.0, 0.0, 1.0], wide: 4.0 }) == .Some(.Loose)
     // two bars, of which only one is held
     let two = s.corners.clone()
     for p in s.corners { two.push([p[0], p[1] + 20.0, p[2]]) }
     let .Some(s) = Skin.new(two) else { assert false; return }
-    assert trouble(s, asked.holds.clone(), [], .Around { at: [30.0, 20.0, 1.0], wide: 4.0 }) == .Some(.Loose)
+    assert mistake(s, asked.holds.clone(), [], .Around { at: [30.0, 20.0, 1.0], wide: 4.0 }) == .Some(.Loose)
 }
 
 test "layers that are pulled apart take less, and an unknown way of printing counts as the worst" {
@@ -134,24 +138,21 @@ test "layers that are pulled apart take less, and an unknown way of printing cou
     let .Some((s, asked, known)) = shape("arm 40 x 8 x 2", 0.0, 0.0) else { assert false; return }
     let .Some(petg) = material_named("PETG") else { assert false; return }
     asked.material = petg
-    asked.span = .Years
-    let lying = s.under(asked)?
+    let lying = numbers(s, asked)?
     asked.print.up = .Along([1.0, 0.0, 0.0])
-    let standing = s.under(asked)?
+    let standing = numbers(s, asked)?
     asked.print.up = .Unknown
-    let unknown = s.under(asked)?
+    let unknown = numbers(s, asked)?
     assert !lying.layers && standing.layers && unknown.layers
     let .Some(strain) = known.strain else { assert false; return }
-    let used = strain / asked.material.stiff / asked.material.years
+    let used = strain / asked.material.stiff / asked.material.breaks
     assert lying.uses.low < used && used < lying.uses.high
     assert standing.uses.low < used / asked.material.across && used / asked.material.across < standing.uses.high
-    assert unknown.uses == standing.uses && unknown.up == [1.0, 0.0, 0.0]
-    assert unknown.says(asked).ends_with("The layers are stacked along x, the worst way, as nothing says how it prints")
+    assert unknown.uses == standing.uses && unknown.taken.up == [1.0, 0.0, 0.0] && !unknown.taken.up_known && standing.taken.up_known
     // a place that is moved takes the force that the formula says
-    asked.span = .Moment
     asked.ask = .Move(2.0)
-    let moved = s.under(asked)?
-    assert moved.force.low < 2.0 * asked.material.stiff / known.gives && 2.0 * asked.material.stiff / known.gives < moved.force.high
+    let moved = numbers(s, asked)?
+    assert moved.first.low < 2.0 * asked.material.stiff / known.gives && 2.0 * asked.material.stiff / known.gives < moved.first.high
 }
 
 test "a thick part carries less with little inside, and a thin one does not" {
@@ -159,12 +160,93 @@ test "a thick part carries less with little inside, and a thin one does not" {
     for (name, thick) in [("arm 15 x 6 x 1.2", false), ("hollow arm 120 x 20 x 20", true)] {
         let .Some((s, asked, _)) = shape(name, 0.0, 0.0) else { assert false; return }
         asked.print = solid()
-        let full = s.under(asked)?
+        let full = numbers(s, asked)?
         asked.print = print
-        let usual = s.under(asked)?
-        if thick {
-            assert usual.inside > 0.6 && usual.uses.low > 1.5 * full.uses.low
-            assert usual.says(asked).ends_with("The layers are stacked along z, with 3 walls and 15% inside, as nothing says otherwise")
-        } else { assert usual.uses == full.uses && usual.says(asked).ends_with("The layers are stacked along z") }
+        let usual = numbers(s, asked)?
+        if thick { assert usual.taken.inside == .Some((.Usual(3.0), .Usual(0.15))) && usual.uses.low > 1.5 * full.uses.low }
+        else { assert usual.uses == full.uses && usual.taken.inside == .None }
     }
+}
+
+/// Which of the four a verdict is
+fn which(v: Verdict) -> str { match v { .Holds(_) => "holds", .Fails(_) => "fails", .NotClear(_) => "not clear", .NotSupported { .. } => "not supported" } }
+
+test "a load gets one of four answers, and one that stays only as long as somebody has tested the plastic" {
+    // 6 L / (w t^2) = 7.5 N/mm2 for each N at the root of this arm
+    let .Some((s, asked, known)) = shape("arm 40 x 8 x 2", 0.0, 0.0) else { assert false; return }
+    let .Some(strain) = known.strain else { assert false; return }
+    let .Some(petg) = material_named("petg") else { assert false; return }
+    asked.material = petg
+    asked.safety = .None
+    let .Ok(a) = try s.bends(asked, MOST_WORK) else { assert false; return }
+    // the load in N that breaks petg at once
+    let all = asked.material.breaks * asked.material.stiff / strain
+    let day = Span.Stays { hours: 24.0 }
+    for (share, safety, span, answer) in [
+        // the usual safety is 2
+        (0.35f64, Option<f64>.None, Span.Moment, "holds"), (0.5, .None, .Moment, "not clear"), (0.7, .None, .Moment, "fails"),
+        (0.7, .Some(1.0), .Moment, "holds"), (0.35, .Some(4.0), .Moment, "fails"),
+        // bars of petg carried a quarter of their strength for a week, and half of it for 20
+        (0.09, .None, day, "holds"), (0.2, .None, day, "not clear"), (0.2, .None, .Stays { hours: 20.0 }, "holds"), (0.7, .None, day, "fails"),
+        (0.09, .None, .Stays { hours: 169.0 }, "not supported"), (0.7, .None, .Stays { hours: 169.0 }, "fails"),
+    ] {
+        asked.ask = .Force(share * all)
+        asked.safety = safety
+        asked.span = span
+        std.test.assert_eq("$share of the strength", which(a.verdict(asked)), answer)
+    }
+    // how long others were tested is said as well
+    asked.ask = .Force(0.09 * all)
+    asked.material = Plastic.Abs.material()
+    asked.span = .Stays { hours: 100.0 }
+    let .NotSupported { why: .Untested { longest, others, .. }, now: .Some(now) } = a.verdict(asked) else { assert false; return }
+    assert longest == .Some(3.0) && others == ["pla", "petg"] && now.taken.span == .Moment
+    // a movement that nobody has measured is not supported either, and one that is too large at first fails
+    asked.material = Plastic.Petg.material()
+    asked.material.endured = [Endured { hours: 1000.0, strain: 0.006, left: .None }]
+    let .Force(n) = asked.ask else { assert false; return }
+    let first = known.gives * n / asked.material.stiff
+    for (most, answer) in [(3.0f64, "not supported"), (0.5, "fails")] {
+        asked.sag = .Some(most * first)
+        std.test.assert_eq("$most times the movement", which(a.verdict(asked)), answer)
+    }
+    // an arm of tpu that bends by half of its length is no straight arm any more
+    let .Some(tpu) = material_named("tpu") else { assert false; return }
+    asked.material = tpu
+    asked.sag = .None
+    asked.span = .Moment
+    asked.ask = .Force(20.0 * asked.material.stiff / known.gives)
+    let .NotSupported { why: .BendsFar { long, .. }, .. } = a.verdict(asked) else { assert false; return }
+    assert long == 40.0
+}
+
+fn thick_arm(thick: f64) -> Vec<[f64; 3]> { swept(oblong(8.0, thick), straight(40.0), false) }
+
+test "what is said to help does help" {
+    let case = Case { holds: [.Face([0.0, 0.0, 0.0])], against: [], pushes: [Push { spot: .Face([40.0, 0.0, 0.0]), way: [0.0, 0.0, -1.0] }], print: solid(), material: Plastic.Petg.material(), span: .Moment, ask: .Force(10.0), safety: .None, sag: .None }
+    let .Some(s) = Skin.new(thick_arm(3.0)) else { assert false; return }
+    // too weak, and too soft
+    for (n, sag) in [(8.0f64, Option<f64>.None), (2.0, .Some(1.0))] {
+        case.ask = .Force(n)
+        case.sag = sag
+        let v = s.under(case)?
+        assert !(v is .Holds(_))
+        let .Some(t) = v.told() else { assert false; return }
+        let more = for h in t.helps { if h is .Thicker(x) { break x } } else { 0.0 }
+        assert more > 0.1 && more < 3.0
+        // with so much more it holds, and with half of that it does not
+        for (part, holds) in [(1.1f64, true), (0.5, false)] {
+            let .Some(s) = Skin.new(thick_arm(3.0 + part * more)) else { assert false; return }
+            assert s.under(case)? is .Holds(_) == holds
+        }
+    }
+    // standing on its end it is weak between the layers, and lying it uses about what it is said to
+    case.ask = .Force(3.0)
+    case.sag = .None
+    case.print.up = .Along([1.0, 0.0, 0.0])
+    let .Some(t) = s.under(case)?.told() else { assert false; return }
+    let .Sideways { up, uses } = t.helps[0] else { assert false; return }
+    case.print.up = .Along(up)
+    let turned = numbers(s, case)?
+    assert t.uses.high > 1.0 && turned.uses.high < 1.0 && (uses / turned.uses.high - 1.0).abs() < 0.02
 }

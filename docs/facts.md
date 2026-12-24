@@ -57,7 +57,9 @@ FAIL    1 solid at 0 0 from 0 to 3
 1 of 2 facts do not hold
 ```
 
-The exit status is 0 when all facts hold and 1 when one does not. It is 2 when a file or a line cannot be read. Then nothing is measured,
+A line about a [load](strength.md#four-answers) can also be `NOT CLEAR` or `NOT SUPPORTED`, which is no `ok` either.
+
+The exit status is 0 when all facts hold and 1 otherwise. It is 2 when a file or a line cannot be read. Then nothing is measured,
 and the message shows every such line, the place in it and a line that is right. That each part is closed and clean is always the first fact.
 
 ## The files
@@ -109,9 +111,9 @@ One or several of these in full: `scripts/guide.sh 'facts hole gap'`.
 | `gap A B MM` | The smallest distance between two parts. Also `min MM`, `max MM` and `A to B`. `min 0` lets them touch but not overlap, and `gap all min 0` asks that of every two parts. Bodies count there once `body` has named them. `when` moves parts first | `gap worm wheel 0.08 to 0.25` |
 | `free A turn DEG around z X Y` | The part moves that far without running into another one. `slide X Y Z` moves it straight, and `turn 540 around z 0 0 slide 0 0 7.5`, without a comma, is a screw. More parts follow after a comma. `min MM` is the distance it keeps, `against B, C` leaves out the others, and `when` moves parts first | `free worm turn 360 around x -34 16, wheel turn -15 around z 0 0 min 0.05` |
 | `stopped A slide X Y Z` | The part runs into another one on this way. `after A to B` is how far it gets, in mm or degrees. `against` and `when` as for `free` | `stopped lid slide +-1 0 0` |
-| `material NAME` | The plastic of the lines below: `pla`, `petg`, `abs`, `asa` or `tpu`. With numbers of yours, `material own stiffness E strain S across A`: E in N/mm2, the strain that it takes as a share, and how much of that it takes between layers | `material petg` |
-| `carries N at X Y Z held at X Y Z` | The part takes this load in N for years without breaking (1 kg pulls with 10 N). `at X Y Z d W` is the surface up to W/2 mm around a place, 5 mm wide without `d`. In the middle of a screw hole, it is the hole and what is around it. `on X Y Z` is the whole flat or round face there. Several places after a comma share the load. It pulls down unless `toward -x` or `toward 1 0 1` follows. `against on X Y Z`: it leans on something there, which pushes and never pulls. `walls 4 filled 20%`: how it is printed, 3 and 15% if not said. `up y`: the side that is up on the printer, for a file that does not know. `for moment`: only now and then. `sag max MM`: and it moves no farther. More in strength.md | `carries 20 at 30 0 5 held at 0 -10 40 d 8, 0 10 40 d 8` |
-| `opens MM between X Y Z and X Y Z` | The part can be bent so far without breaking, and the answer says how much force that takes. The two places go apart. `opens MM at X Y Z toward x held on X Y Z` moves one place instead. The rest as for `carries` | `opens 1 between 10 0 5 and -10 0 5 for moment` |
+| `material NAME` | The plastic of the lines below: `pla`, `petg`, `abs`, `asa` or `tpu`. With numbers of yours, `material own stiffness E strain S across A`: E in N/mm2, the strain at which it breaks as a share, and how much of that it takes between layers. `stays S for 1000 h` after them: a strain that it carried for so long in a test | `material petg` |
+| `carries N at X Y Z held at X Y Z for TIME` | The part takes this load in N without breaking (1 kg pulls with 10 N). `for moment`: it comes and goes. `for 100 h`: it stays that long, in `h`, `days`, `weeks`, `months` or `years`. Say one of them. `safety 3`: it would take 3 times as much, 2 if not said. `at X Y Z d W` is the surface up to W/2 mm around a place, 5 mm wide without `d`. In the middle of a screw hole, it is the hole and what is around it. `on X Y Z` is the whole flat or round face there. Several places after a comma share the load. It pulls down unless `toward -x` or `toward 1 0 1` follows. `against on X Y Z`: it leans on something there, which pushes and never pulls. `walls 4 filled 20%`: how it is printed, 3 and 15% if not said. `up y`: the side that is up on the printer, for a file that does not know. `sag max MM`: and it moves no farther. More in strength.md | `carries 20 at 30 0 5 held at 0 -10 40 d 8, 0 10 40 d 8 for 5 days` |
+| `opens MM between X Y Z and X Y Z for TIME` | The part can be bent so far without breaking, and the answer says how much force that takes. The two places go apart. `opens MM at X Y Z toward x held on X Y Z` moves one place instead. The rest as for `carries` | `opens 1 between 10 0 5 and -10 0 5 for moment` |
 
 These outlines work for `hole` and `post`:
 

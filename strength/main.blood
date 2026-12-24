@@ -35,12 +35,12 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } fails { std.sys.IoError
             let start = std.perf.now_ns()
             let said = try {
                 let a = s.bends(asked, most)?
-                let t = a.told(asked)
+                let t = a.told(asked, plain_limit())
                 let strain = k.strain ?? t.uses.high
                 ranges += 1
-                let (good, moved) = (t.uses.low <= strain && strain <= t.uses.high, t.moves.low <= k.gives && k.gives <= t.moves.high)
+                let (good, moved) = (t.uses.low <= strain && strain <= t.uses.high, t.first.low <= k.gives && k.gives <= t.first.high)
                 if !good || !moved { misses += 1 }
-                "strain ${short(t.uses.low / strain)} to ${short(t.uses.high / strain)}${if good { "" } else { " MISSES" }} gives ${short(t.moves.low / k.gives)} to ${short(t.moves.high / k.gives)}${if moved { "" } else { " MISSES" }}, ${short(a.fine.wall() / a.fine.size)} cubes, ms ${(std.perf.now_ns() - start) / 1000000}"
+                "strain ${short(t.uses.low / strain)} to ${short(t.uses.high / strain)}${if good { "" } else { " MISSES" }} gives ${short(t.first.low / k.gives)} to ${short(t.first.high / k.gives)}${if moved { "" } else { " MISSES" }}, ${short(a.fine.wall() / a.fine.size)} cubes, ms ${(std.perf.now_ns() - start) / 1000000}"
             } catch { e => "no answer: ${std.text.show(e)}" }
             std.sys.Stdio.write_out("$name work ${short(most / 1e6)} $said\n")?
         }
@@ -51,8 +51,8 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } fails { std.sys.IoError
         if count % of != own { continue }
         let .Some(s) = Skin.new(b.skin) else { std.sys.Stdio.write_out("${b.name} has no volume\n")?; return 1 }
         let said = try {
-            let t = s.under(Case { holds: [], against: [], pushes: b.pushes.clone(), print: solid(), material: Material { name: "", stiff: 1.0, years: b.strength, moment: b.strength, across: 1.0 }, span: .Moment, ask: .Force(1.0) })?
-            "broke at ${short(b.force)} N, is said to hold ${short(t.times)} N and to break by ${short(1.0 / t.uses.low)} N"
+            let v = s.under(Case { holds: [], against: [], pushes: b.pushes.clone(), print: solid(), material: Material { name: "", stiff: 1.0, breaks: b.strength, across: 1.0, endured: [] }, span: .Moment, ask: .Force(1.0), safety: .Some(1.0), sag: .None })?
+            if v.told() is .Some(t) { "broke at ${short(b.force)} N, is said to hold ${short(t.most)} N and to break by ${short(1.0 / t.uses.low)} N" } else { "no numbers: ${v.says()}" }
         } catch { e => "no answer: ${std.text.show(e)}" }
         std.sys.Stdio.write_out("${b.name}: $said\n")?
     }

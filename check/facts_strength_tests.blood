@@ -22,40 +22,59 @@ fn arm_part() -> Vec<Point> {
 
 test "a part carries what beams of its size carry" {
     let part = [("arm", arm_part())]
-    // 5 N on an arm of 40 mm: 6 * 5 * 38 / (8 * 5 * 5) = 5.7 N/mm2 at its root, over 1900 a strain of 0.3%, which is 38% of 0.8%
-    let light = told(part, "material own stiffness 1900 strain 0.008 across 0.5\ncarries 5 at 43 4 30 held on 0 4 15 filled 100% up y")
-    assert light.contains("ok      2 carries 5 at 43 4 30 held on 0 4 15 filled 100% up y") && light.contains("all 2 facts hold")
-    assert light.contains("% of what the plastic takes for years, most ")
-    let wrong = wrongs(part, "material petg\ncarries 100 at 43 4 30 held on 0 4 15 filled 100% up y")
-    assert wrong[0].starts_with("uses ") && wrong[0].contains("% of what petg takes for years")
-    assert wrong[1..wrong.len()].to_vec() == ["it is too weak", "a sharp inner corner is there. Rounding it helps"]
+    // 5 N on an arm of 40 mm: 6 * 5 * 38 / (8 * 5 * 5) = 5.7 N/mm2 at its root, over 1900 a strain of 0.3%, which is 38% of half of 1.6%
+    let light = told(part, "material own stiffness 1900 strain 0.016 across 0.5\ncarries 5 at 43 4 30 held on 0 4 15 filled 100% up y for moment")
+    assert light.contains("ok      2 carries 5 at 43 4 30 held on 0 4 15 filled 100% up y for moment") && light.contains("all 2 facts hold")
+    assert light.contains("% of what the plastic takes for a moment, most ") && light.contains("Taken for this: safety 2 as usual, layers stacked along y")
+    let wrong = wrongs(part, "material petg\ncarries 100 at 43 4 30 held on 0 4 15 filled 100% up y for moment")
+    assert wrong[0].starts_with("uses ") && wrong[1] == "it is too weak"
+    assert wrong[2] == "a sharp inner corner is there. A rounding of 2.5 mm takes about a tenth off" && wrong[3].ends_with(" mm more material there helps")
+}
+
+test "a doubt is no yes and no no" {
+    let part = [("arm", arm_part())]
+    let line = "carries 5 at 43 4 30 held on 0 4 15 filled 100% up y"
+    // a strain of 0.3%, and half of what bars of petg carried for a week is 0.3% as well
+    let dim = told(part, "material petg\n$line for 5 days")
+    assert dim.contains("NOT CLEAR    2 $line for 5 days") && dim.ends_with("none of 2 facts fails, 1 is not clear\n")
+    assert dim.contains("it may hold, but bars of petg were only tested for so long with less than that")
+    let dark = told(part, "material petg\n$line for 2 years\n$line safety 20 for moment\n$line for moment")
+    assert dark.contains("NOT SUPPORTED    2 $line for 2 years\n          no test is known in which petg carried a load for 2 years, only for 168 hours. At once it uses ")
+    assert dark.contains("FAIL    3 ") && dark.contains("ok      4 ") && dark.ends_with("1 of 4 facts do not hold, 1 is not supported\n")
+    let own = "material own stiffness 1900 strain 0.024 across 0.4 stays 0.012 for 2 weeks"
+    assert told(part, "$own\n$line for 300 h").contains("all 2 facts hold")
 }
 
 test "the way a part prints decides what it carries, and a file that does not know it gets the worst" {
     let part = [("arm", arm_part())]
-    let line = "material petg\ncarries 7 at 43 4 30 held on 0 4 15 filled 100%"
+    let line = "material petg\ncarries 7 at 43 4 30 held on 0 4 15 filled 100% safety 3 for moment"
     // on its side, the layers run along the arm. Standing up along x, the load pulls them apart
     let side = told(part, "$line up y")
-    assert side.contains("all 2 facts hold") && side.contains("most along the layers at") && side.contains("The layers are stacked along y")
+    assert side.contains("all 2 facts hold") && side.contains("most along the layers at") && side.contains("layers stacked along y")
     let standing = wrongs(part, "$line up x")
-    assert standing[0].contains("most between the layers at") && standing[0].ends_with("The layers are stacked along x")
+    assert standing[0].contains("most between the layers at") && standing[0].contains("safety 3, layers stacked along x")
     let unknown = wrongs(part, line)
-    assert unknown[0].ends_with("The layers are stacked along x, the worst way, as nothing says how it prints")
-    assert unknown[0].split(" The layers")[0] == standing[0].split(" The layers")[0]
+    assert unknown[0].ends_with("layers stacked along x, the worst way, as nothing says how it prints")
+    assert unknown[0].split(" Taken for")[0] == standing[0].split(" Taken for")[0]
+    // the last note says how to print it instead
+    assert unknown.any({ n => n.starts_with("layers are pulled apart there. Printed with ") })
 }
 
 test "a wall stops what leans on it and lets go of what is pulled off it" {
     // the arm is at the upper end of the plate, and the screw at the lower one
     let part = [("arm", arm_part())]
-    let rest = "held at 0 4 5 d 6 against on 0 4 15 sag max 2.5 filled 100% up y"
+    let rest = "held at 0 4 5 d 6 against on 0 4 15 sag max 1.3 filled 100% up y for moment"
     // pushed up, the plate lies against the wall
     assert told(part, "material petg\ncarries 5 at 43 4 30 toward z $rest").contains("all 2 facts hold")
     // pulled down, it tilts off the wall and only the screw is left
-    assert wrongs(part, "material petg\ncarries 5 at 43 4 30 $rest")[1] == "the load may move it more than 2.5 mm"
-    assert told(part, "material petg\ncarries 5 at 43 4 30 held on 0 4 15 sag max 2.5 filled 100% up y").contains("all 2 facts hold")
+    assert wrongs(part, "material petg\ncarries 5 at 43 4 30 $rest")[1] == "the load moves it more than 1.3 mm"
+    assert told(part, "material petg\ncarries 5 at 43 4 30 held on 0 4 15 sag max 1.3 filled 100% up y for moment").contains("all 2 facts hold")
 }
 
 test "lines about strength that say nothing are refused" {
+    assert why("material pla\ncarries 5 at 43 4 30 held on 0 4 15") == "line 2 of the facts: how long does the load stay? Say `for moment` when it comes and goes, or how long, as `for 100 h`"
+    assert why("material pla\ncarries 5 at 43 4 30 held on 0 4 15 for 3") == "line 2 of the facts: here comes `h`, `days`, `weeks`, `months` or `years`, but the line ends"
+    assert why("material pla\ncarries 5 at 43 4 30 held on 0 4 15 safety 0.5") == "line 2 of the facts: with a safety below 1 it would not even take the load itself"
     assert why("carries 5 at 43 4 30 held on 0 4 15") == "line 1 of the facts: of which plastic is it? A line with `material` comes before this one"
     assert why("material wood\ncarries 5 at 43 4 30 held on 0 4 15") == "line 1 of the facts: there are no numbers for `wood`. There is pla, petg, abs, asa, tpu, or `own` with yours"
     assert why("material own stiffness 1900 strain 0.8 across 0.5") == "line 1 of the facts: a strain is a share: 0.8% is 0.008"
@@ -65,5 +84,5 @@ test "lines about strength that say nothing are refused" {
     assert why("material pla\ncarries 5 at 43 4 30 held on 0 4 15 filled 2%") == "line 2 of the facts: a print is filled from 5% to 100%, which is solid"
     assert why("material pla\nopens 1 between 43 4 30 and 43 4 20 against on 0 4 15") == "line 2 of the facts: a part that is not `held` anywhere slides off what it lies against"
     assert why("material pla\nopens 1 between 43 4 30 and 43 4 30") == "line 2 of the facts: these are the same place"
-    assert wrongs([("arm", arm_part())], "material pla\ncarries 5 at 43 4 60 held on 0 4 15") == ["no surface is at 43, 4, 60, so nothing can push or hold there"]
+    assert wrongs([("arm", arm_part())], "material pla\ncarries 5 at 43 4 60 held on 0 4 15 for moment") == ["no surface is at 43, 4, 60, so nothing can push or hold there"]
 }

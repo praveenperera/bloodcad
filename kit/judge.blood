@@ -98,6 +98,8 @@ fn CheckKind.name(k: CheckKind) -> str {
     pub text: str
     /// The class of a clearance that did not ask for a number
     pub fit: Option<Fit> = .None
+    /// All that is known about a load, for `Carries`. A load that is not clear or not supported counts as `Failed`
+    pub load: Option<strength.Verdict> = .None
 }
 
 /// Faces that lean less than this from level count as hanging over. Slopes of 45 degrees do not

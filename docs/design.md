@@ -80,7 +80,7 @@ that the area owns. Two areas that both add `fn trim(...)` will not merge.
 
 `strength/` answers how a part bends, for `check facts` and for `design.carries` of `kit`. It knows triangles and nothing else of the others. The way goes from
 lines through the material (`lines.blood`) to bits of cubes that hang together (`cubes.blood`), their stiffness (`stiff.blood`), an elimination
-that divides the part again and again (`fronts.blood`), what is softer behind the walls of the print (`printed.blood`), what only leans on something (`lean.blood`), the stress and where it is highest (`bend.blood`), and the range with its margins (`answer.blood`). A change to any of these
+that divides the part again and again (`fronts.blood`), what is softer behind the walls of the print (`printed.blood`), what only leans on something (`lean.blood`), the stress and where it is highest (`bend.blood`), the range with its margins (`answer.blood`), and which of four answers that is (`verdict.blood`). All of that is numbers and types, and only `words.blood` makes text of them. A change to any of these
 needs `blood run strength.main --release`, which compares hundreds of answers with formulas and with parts that broke, and the table in
 [strength.md](strength.md#how-good-the-answers-are) with it. The margins in `off` come from there.
 

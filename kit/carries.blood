@@ -7,16 +7,20 @@ namespace kit
     Abs
     Asa
     Tpu
-    /// Stiffness in N/mm2, the strain that it takes as a share, 0.008 for 0.8%, and how much of that it takes between layers
-    Own { stiffness: f64, strain: f64, across: f64 }
+    /// Stiffness in N/mm2, the strain at which it breaks as a share, 0.024 for 2.4%, and how much of that it takes between layers. With
+    /// a test of yours in `stays`, also what it carries for a long time
+    Own { stiffness: f64, strain: f64, across: f64, stays: Option<LongTest> }
 }
+
+/// The strain, as a share, that bars of a plastic had carried for so many hours without breaking
+@derive(Copy, std.Show) pub struct LongTest { pub strain: f64, pub hours: f64 }
 
 /// How long a load lasts
 @derive(Copy, std.Show) pub enum LoadTime {
-    /// It hangs there all the time, which plastic takes much worse
-    Years
-    /// It comes now and then, as for a clip that snaps in
+    /// It comes and goes, as when somebody pulls, or for a clip that snaps in
     Moment
+    /// It stays there for so many hours, which plastic takes much worse. The check fails for longer than anybody has tested the plastic
+    Hours(f64)
 }
 
 /// Where a load or a hold touches a part, where the part goes in the finished object
@@ -39,7 +43,10 @@ namespace kit
     pub plastic: Plastic
     /// Straight down in the finished object unless you say otherwise
     pub toward: cad.Direction = straight_down()
-    pub lasts: LoadTime = .Years
+    /// There is no usual time, as a hook that holds for a moment may fall down after a week
+    pub lasts: LoadTime
+    /// How many times the load it has to take. Without a number, 2 counts
+    pub safety: Option<f64> = .None
     /// Lines around the outline of each layer. Without a number, 3 count
     pub walls: Option<u64> = .None
     /// The share of the inside that is printed, and 1 for a solid part. Without a number, 0.15 counts
@@ -51,13 +58,14 @@ namespace kit
 /// A load on one part
 ///
 /// The case knows no way of printing yet, as `print` may still change
-struct Burden { part: PartName, newtons: f64, case: strength.Case, sag: f64 }
+struct Burden { part: PartName, newtons: f64, case: strength.Case }
 
 impl std.Show for Burden { fn show(b: Burden, mut s: str) { s.push("${plain(b.newtons)} N on ${b.part.told()}") } }
 
 /// Asks that a part carries a load, as a bracket that holds a shelf
 ///
-/// The check bends the part and compares the strain with what the plastic takes. It fails also when it is only not sure that the part holds.
+/// The check bends the part and compares the strain with what the plastic takes. It fails also when that is not
+/// clear, or when nobody knows it, as for a load that stays longer than the plastic was tested. `Check.load` tells these apart.
 /// See docs/strength.md for how good that is, and for what it cannot know, such as how well the layers stick together. It takes a few
 /// seconds, so ask for the one or two loads that matter
 pub fn Design.carries(mut d: Design, part: PartName, load: Load) fails { Error } {
@@ -68,13 +76,16 @@ pub fn Design.carries(mut d: Design, part: PartName, load: Load) fails { Error }
     if load.walls is .Some(n) && (n < 1 || n > 50) { fail problem(.BadModel, name, "a print has from 1 to 50 walls") }
     if load.on.is_empty() || load.held.is_empty() { fail problem(.BadModel, name, "a load needs places in `on`, and `held` needs places that do not move") }
     if load.most_sag is .Some(most) && !(most > 0.0) { fail problem(.BadModel, name, "`most_sag` is more than 0 mm") }
+    if load.safety is .Some(x) && !(x >= 1.0 && x <= 100.0) { fail problem(.BadModel, name, "`safety` is how many times the load the part has to take, from 1 to 100") }
+    if load.lasts is .Hours(h) && !(h > 0.0) { fail problem(.BadModel, name, "a load that stays does so for more than 0 hours") }
     let way = load.toward.vector().times(1.0 / load.on.len().to_f64())
     let pushes: Vec<strength.Push> = [strength.Push { spot: s, way: [way.x, way.y, way.z] } for s in spots_of(load.on, name)?]
     let case = strength.Case {
         holds: spots_of(load.held, name)?, against: spots_of(load.against, name)?, pushes, print: strength.Print { up: .Unknown, walls: load.walls, filled: load.filled },
-        material: load.plastic.material(name)?, span: match load.lasts { .Years => .Years, .Moment => .Moment }, ask: .Force(load.newtons),
+        material: load.plastic.material(name)?, span: match load.lasts { .Moment => .Moment, .Hours(hours) => .Stays { hours } }, ask: .Force(load.newtons),
+        safety: load.safety, sag: load.most_sag,
     }
-    d.burdens.push(Burden { part: part.clone(), newtons: load.newtons, case, sag: load.most_sag ?? std.f64.INFINITY })
+    d.burdens.push(Burden { part: part.clone(), newtons: load.newtons, case })
 }
 
 fn spots_of(all: [Touched], name: str) -> Vec<strength.Spot> fails { Error } {
@@ -98,9 +109,14 @@ fn Plastic.material(p: Plastic, name: str) -> strength.Material fails { Error } 
         .Abs => strength.Plastic.Abs.material()
         .Asa => strength.Plastic.Asa.material()
         .Tpu => strength.Plastic.Tpu.material()
-        .Own { stiffness, strain, across } => {
-            if !(stiffness > 0.0 && strain > 0.0 && strain <= 0.5 && across > 0.0 && across <= 1.0) { fail problem(.BadModel, name, "a plastic has a stiffness in N/mm2, a strain as a share, 0.008 for 0.8%, and `across` as a share of that") }
-            strength.Material { name: "the plastic", stiff: stiffness, years: strain, moment: strain, across }
+        .Own { stiffness, strain, across, stays } => {
+            if !(stiffness > 0.0 && strain > 0.0 && strain <= 0.5 && across > 0.0 && across <= 1.0) { fail problem(.BadModel, name, "a plastic has a stiffness in N/mm2, a strain as a share, 0.024 for 2.4%, and `across` as a share of that") }
+            let endured: Vec<strength.Endured> = []
+            if stays is .Some(t) {
+                if !(t.strain > 0.0 && t.strain <= strain && t.hours > 0.0) { fail problem(.BadModel, name, "a plastic takes no more strain for a long time than what breaks it at once, and a test takes more than 0 hours") }
+                endured.push(strength.Endured { hours: t.hours, strain: t.strain, left: .None })
+            }
+            strength.Material { name: "the plastic", stiff: stiffness, breaks: strain, across, endured }
         }
     }
 }
@@ -123,14 +139,15 @@ fn Design.check_load(d: Design, b: Burden) -> Check {
     case.print.up = .Along([up.x, up.y, up.z])
     let .Some(skin) = strength.Skin.new(corners) else { out.text = "$start: it has no volume"; return out }
     let asked = try skin.under(case)
-    let told = match asked {
-        .Ok(told) => told
+    let v = match move asked {
+        .Ok(v) => v
         .Err(t) => { out.text = "$start: ${t.why()}"; return out }
     }
-    let faults = told.faults(b.sag)
-    out.measured = .Some((told.uses.high * 100.0).ceil())
-    if faults.is_empty() { out.outcome = .Passed }
-    out.text = "$start: ${told.says(case)}"
-    for f in faults { out.text.push("; ${f}") }
+    if v.told() is .Some(told) { out.measured = .Some((told.uses.high * 100.0).ceil()) }
+    if v is .Holds(_) { out.outcome = .Passed }
+    let doubt = match v { .Holds(_) | .Fails(_) => "", .NotClear(_) => "not clear, ", .NotSupported { .. } => "not supported, " }
+    out.text = "$start: $doubt${v.says()}"
+    for f in v.faults(case.sag) { out.text.push("; ${f}") }
+    out.load = .Some(v)
     out
 }

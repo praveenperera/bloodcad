@@ -396,7 +396,7 @@ fn Model.gap(m: Model, pairs: [(Subject, Subject)], room: Limit, when: [Move]) -
     }
     if bad.is_empty() { return right(if closest is .Some(c) { c.1 } else { "all are more than ${brief(limit)} mm apart" }) }
     let notes = [bad[k].clone() for k in 1..bad.len()]
-    Found { ok: false, said: bad[0].clone(), notes }
+    Found { stand: .Fails, said: bad[0].clone(), notes }
 }
 
 /// Everything that takes part in a movement: who moves, and which pairs could meet

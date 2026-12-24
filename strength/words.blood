@@ -25,55 +25,102 @@ fn way_of(v: [f64; 3]) -> str {
     s
 }
 
-/// What the answer takes for granted about the print, and whether anybody said it
-fn Told.taken(t: Told, p: Print) -> str {
-    let out = "The layers are stacked along ${way_of(t.up)}${if p.up is .Unknown { ", the worst way, as nothing says how it prints" } else { "" }}"
-    // walls and filling change nothing in a part that is all skin
-    if t.inside < HOLLOW || p.share() >= 1.0 { return out }
-    let (walls, filled) = (p.walls ?? USUAL_WALLS, percent(p.share()))
-    let own = match (p.walls, p.filled) { (.None, .None) => ", as nothing says otherwise", (.None, _) => ", with the walls as usual", (_, .None) => ", with the inside as usual", _ => "" }
-    "$out, with $walls wall${if walls == 1 { "" } else { "s" }} and $filled% inside$own"
+/// A time in the unit that fits it, exact as far as somebody said it
+fn hours_told(hours: f64) -> str {
+    let (n, unit) = if hours >= 2.0 * YEAR { (hours / YEAR, "year") } else if hours > 1000.0 { ((hours / 24.0).round(), "day") } else { (hours, "hour") }
+    let s = ""
+    std.text.push_f64_trimmed(mut s, n, 1)
+    "$s $unit${if s == "1" { "" } else { "s" }}"
 }
+/// The hours in a year
+pub const YEAR: f64 = 8766.0
 
-/// Says what a load does, for a person to read. The case is the one that this is the answer to
-pub fn Told.says(t: Told, k: Case) -> str {
-    let (material, span, ask) = (k.material.name.clone(), k.span, k.ask)
-    let long = match span { .Years => "for years", .Moment => "for a moment" }
-    let out = "uses ${percent(t.uses.low)} to ${percent(t.uses.high)}% of what $material takes $long, most ${if t.layers { "between the layers" } else { "along the layers" }} at ${place_of(t.at)}. "
-    match ask {
-        .Force(n) => { out.push("The load moves it ${t.moves.told("mm")}${if span == .Years { " over the years" } else { "" }}. It carries up to ${coarse(n * t.times)} N") }
-        .Move(x) => { out.push("It takes ${t.force.told("N")}. It can open up to ${coarse(x * t.times)} mm") }
-    }
-    "$out. ${t.taken(k.print)}"
-}
-
-/// What is wrong with a part that may not take its load, or that moves more than `sag` mm, and what helps. Empty when all is right
-pub fn Told.faults(t: Told, sag: f64) -> Vec<str> {
-    let out: Vec<str> = []
-    if t.uses.high > 1.0 {
-        out.push(if t.uses.low <= 1.0 { "it may hold, but this is not sure" } else { "it is too weak" })
-        match t.near {
-            .Inside => out.push("that is behind the walls, where only some of the part is filled. More walls or a denser filling help")
-            .SharpCorner => out.push("a sharp inner corner is there. Rounding it helps")
-            .Load => out.push("that is where the load pushes. Spreading it over more of the part helps")
-            .Hold => out.push("that is where the part is held. Holding more of it helps, as a wider washer does")
-            .Nothing => {}
-        }
-        if t.layers { out.push("layers are pulled apart there. Printing the part on another side may help more than a thicker wall") }
-    }
-    if t.moves.high > sag { out.push("the load may move it more than ${coarse(sag)} mm") }
+fn Said.beside(s: Said, text: str) -> str { "$text${if s is .Usual(_) { " as usual" } else { "" }}" }
+/// What the answer takes for granted, and what of it nobody said
+fn Taken.says(t: Taken) -> str {
+    let out = "Taken for this: ${t.safety.beside("safety ${coarse(t.safety.value())}")}, layers stacked along ${way_of(t.up)}${if t.up_known { "" } else { ", the worst way, as nothing says how it prints" }}"
+    if t.inside is .Some((walls, filled)) { out.push(", ${walls.beside("${coarse(walls.value())} wall${if walls.value() == 1.0 { "" } else { "s" }}")}, ${filled.beside("${percent(filled.value())}% inside")}") }
     out
 }
 
-/// Why there is no answer, for a person to read
-pub fn Trouble.why(t: Trouble) -> str {
-    match t {
+/// What the load does, in one line
+fn Told.says(t: Told) -> str {
+    let long = match t.taken.span { .Moment => "for a moment", .Stays { hours } => "for ${hours_told(hours)}" }
+    let out = "uses ${percent(t.uses.low)} to ${percent(t.uses.high)}% of what ${t.taken.plastic} takes $long, most ${if t.layers { "between the layers" } else { "along the layers" }} at ${place_of(t.at)}. "
+    let (unit, limit) = match t.asked { .Force(_) => ("mm", "N"), .Move(_) => ("N", "mm") }
+    out.push(match t.asked { .Force(_) => "The load moves it ${t.first.told("mm")}", .Move(_) => "It takes ${t.first.told("N")}" })
+    match t.later {
+        .Same => {}
+        .Known(b) => out.push(match t.asked { .Force(_) => " at first, and up to ${coarse(b.high)} $unit in the end", .Move(_) => " at first, and ${coarse(b.low)} $unit or more in the end" })
+        .Unknown => out.push(" at first, and how that goes on is not known")
+    }
+    "$out. It is known to take ${coarse(t.most)} $limit. ${t.taken.says()}"
+}
+
+fn Help.says(h: Help) -> str {
+    match h {
+        .Thicker(x) => "about ${coarse(x)} mm more material there helps"
+        .Thinner(x) => "about ${coarse(x)} mm less material there helps, or a longer arm"
+        .Rounding(r) => "a sharp inner corner is there. A rounding of ${coarse(r)} mm takes about a tenth off"
+        .Sideways { up, uses } => "layers are pulled apart there. Printed with ${way_of(up)} up, it would use about ${percent(uses)}%"
+        .Walls(n) => "that is behind the walls, where only some of the part is filled. $n walls reach it, or take a denser filling"
+        .Filling => "that is behind the walls, where only some of the part is filled. A denser filling helps"
+        .WiderLoad => "that is where the load pushes. Spreading it over more of the part helps"
+        .WiderHold => "that is where the part is held. Holding more of it helps, as a wider washer does"
+    }
+}
+
+/// What is wrong with a part that may not take its load, or that moves too far, and what helps
+fn Told.faults(t: Told, sag: Option<f64>) -> Vec<str> {
+    let out: Vec<str> = []
+    match t.strong() {
+        .Over => out.push("it is too weak")
+        .Across => out.push(if t.uses_at_best <= 1.0 { "it may hold, but bars of ${t.taken.plastic} were only tested for so long with less than that" } else { "it may hold, but this is not sure" })
+        .Within => {}
+    }
+    if sag is .Some(most) {
+        match t.still(sag) {
+            .Some(.Over) => out.push("the load moves it more than ${coarse(most)} mm")
+            .Some(.Across) => out.push("the load may move it more than ${coarse(most)} mm")
+            _ => {}
+        }
+    }
+    for h in t.helps { out.push(h.says()) }
+    out
+}
+
+/// What can be said, in one line for a person to read
+pub fn Verdict.says(v: Verdict) -> str {
+    match v {
+        .Holds(t) | .Fails(t) | .NotClear(t) => t.says()
+        .NotSupported { why, now: .Some(t) } => "${why.says()}. ${if t.taken.span == .Moment { "At once it" } else { "It" }} ${t.says()}"
+        .NotSupported { why, now: .None } => why.says()
+    }
+}
+/// What keeps the part from holding, and what helps. Empty for one that holds
+pub fn Verdict.faults(v: Verdict, sag: Option<f64>) -> Vec<str> {
+    match v { .Holds(_) => [], .Fails(t) | .NotClear(t) => t.faults(sag), .NotSupported { now: .Some(t), .. } => t.faults(sag), .NotSupported { now: .None, .. } => [] }
+}
+
+pub fn Mistake.why(m: Mistake) -> str {
+    match m {
         .NothingThere(p) => "no surface is at ${place_of(p)}, so nothing can push or hold there"
         .Both(p) => "the load at ${place_of(p)} lies on a place that is held, so it does nothing there. A whole face also goes on around a round part"
         .Loose => "what is loaded does not hang together with what is held"
+    }
+}
+
+fn Unknown.says(u: Unknown) -> str {
+    match u {
         .TooThin { wall, size } => "the wall that matters is about ${coarse(wall)} mm thick. A part this large can only be looked at in cubes of about ${coarse(size)} mm, which is too coarse for it, so nothing is known. A wall of ${coarse(1.1 * FEWEST * size)} mm would do, or a file with only the piece around the load"
         .Slot { wide, size } => "it has a slot about ${coarse(wide)} mm wide. A part this large can only be looked at in cubes of about ${coarse(size)} mm, which may close the slot, and then the part would seem stronger than it is. A file with only the piece around the load may do"
         .Restless => "what presses on what could not be found out. Take `held` for the places that it leans on"
         .Open => "its surface crosses itself or does not close, so its inside is not clear"
+        .Untested { plastic, hours, longest, others } => {
+            let out = if longest is .Some(x) { "no test is known in which $plastic carried a load for ${hours_told(hours)}, only for ${hours_told(x)}" } else { "no test is known in which $plastic carried a load that stays" }
+            if others.is_empty() { out } else { "$out. There are such tests of ${std.text.join(others, " and ")}" }
+        }
+        .Creep { plastic } => "how much further $plastic bends while a load stays is not known, and so the movement in the end"
+        .BendsFar { moves, long } => "it moves up to ${coarse(moves)} mm, which is a lot for a part ${coarse(long)} mm long. Its shape is then another one than what was looked at"
     }
 }

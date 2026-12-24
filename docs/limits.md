@@ -31,7 +31,7 @@ measurements, and a bed of another size, go into a `printer.json` in your folder
   [features.md](features.md) lists the limits of each feature. `blend` rounds the seam between any two solids, see [fields.md](fields.md#smooth-joins).
 - `shell` and `offset` refuse a few parts, about 1 in 100 vases, pipes, handles and domed boxes. The error names
   the call that builds the wall on a grid instead, and that one says how far off it is.
-- A load is only looked at where you ask for it, with `carries` or `opens`: [strength.md](strength.md). All other checks only inspect geometry.
+- A load is only looked at where you ask for it, with `carries` or `opens`: [strength.md](strength.md). For a load that stays there are only tests of printed bars for a week for PLA and PETG, and for 3 hours for ABS, so nothing is said about months and years, nor about heat, blows, or loads that come thousands of times. All other checks only inspect geometry.
   None knows how well the layers of a print stick together, when a part wears out, or whether a fit works after printing. `check` prints the thinnest wall found by `cad.Solid.thinnest`. It judges only walls and
   strokes that are too thin seen from above, not thin floors or lids.
 - Nothing made with BloodCAD has been printed yet.

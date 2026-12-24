@@ -92,7 +92,7 @@ enum Fact {
     /// Every way in `ways` is a movement of its own. Without names in `against`, all other parts count
     Free { ways: Vec<Vec<Move>>, least: f64, against: Vec<str>, when: Vec<Move> }
     Stopped { ways: Vec<Vec<Move>>, after: Option<Limit>, against: Vec<str>, when: Vec<Move> }
-    Carries(Burden)
+    Carries(strength.Case)
 }
 
 /// A fact with the line that asks for it

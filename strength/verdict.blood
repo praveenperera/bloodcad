@@ -1,0 +1,162 @@
+namespace strength
+
+/// How many times the load a part has to take when nobody says anything else
+pub const USUAL_SAFETY: f64 = 2.0
+/// A part that bends by more than this share of its longest side bends otherwise than the model says, as its load and holds then
+/// turn with it
+const FAR: f64 = 0.3
+
+/// What can be said about a part under its load. The four are apart, so that nobody takes a doubt for a yes or for a no
+@derive(std.Show) pub enum Verdict {
+    /// It takes the load as far as the model goes, at the careful end too
+    Holds(Told)
+    /// It does not even at the kind end
+    Fails(Told)
+    /// A limit lies within the range of the answer
+    NotClear(Told)
+    /// The model does not know this. If it knows what happens at first, when the load comes, that is `now`
+    NotSupported { why: Unknown, now: Option<Told> }
+}
+
+/// What was asked cannot be: the file or the place is wrong, and not the part
+@derive(Copy, Eq, std.Show) pub enum Mistake {
+    /// No surface lies at this place
+    NothingThere([f64; 3])
+    /// A load lies on a place that is held, where it would do nothing
+    Both([f64; 3])
+    /// What is pushed does not hang together with what is held
+    Loose
+}
+
+/// What the model does not know
+@derive(std.Show) pub enum Unknown {
+    /// The part is so large that its cubes are larger than the wall that matters is thick
+    TooThin { wall: f64, size: f64 }
+    /// A slot that is so much narrower than the cubes of a part this large that they may close it
+    Slot { wide: f64, size: f64 }
+    /// The surface does not close, so what is inside is not clear
+    Open
+    /// What the part leans on never came to rest
+    Restless
+    /// The load stays longer than anybody has tested the plastic. `longest` is the longest test in hours, and `others` are the plastics
+    /// that were tested for long enough
+    Untested { plastic: str, hours: f64, longest: Option<f64>, others: Vec<str> }
+    /// How much further it goes while the load stays, which nobody has measured
+    Creep { plastic: str }
+    /// It moves so far, in mm, that a part this long bends otherwise than the model says
+    BendsFar { moves: f64, long: f64 }
+}
+
+/// Why there is no number
+@derive(std.Show) enum Trouble { Asked(Mistake), Unknown(Unknown) }
+
+/// What is at the worst place along the layers or between them, if that has a remedy of its own
+///
+/// On paper, the stress there has no end, so what counts is that of the neighborhood, as everywhere
+@derive(Copy, Eq, std.Show) pub enum Near {
+    Nothing
+    /// Behind the skin, in what is only partly filled
+    Inside
+    SharpCorner
+    Load
+    Hold
+}
+
+/// A number that lies somewhere between two others
+@derive(Copy, Eq, std.Show) pub struct Between { pub low: f64, pub high: f64 }
+
+/// What becomes of a movement or a force while the load stays
+@derive(Copy, Eq, std.Show) pub enum Later {
+    /// The load does not stay
+    Same
+    /// This at the end
+    Known(Between)
+    /// It goes on, but nobody has measured how far
+    Unknown
+}
+
+/// Something that would help, about as much as needed. Each on its own, and all but `Sideways` with the print as it is
+@derive(Copy, Eq, std.Show) pub enum Help {
+    /// So many mm more material at the worst place
+    Thicker(f64)
+    /// So many mm less there, for a part that is bent by some mm
+    Thinner(f64)
+    /// A rounding of this radius in the sharp inner corner. Half as large as the arm is thick, it took 12% off for the arm of the tests
+    Rounding(f64)
+    /// Layers that are stacked this way, which would use so much of the material
+    Sideways { up: [f64; 3], uses: f64 }
+    /// This many walls, which then reach the worst place, or a denser filling
+    Walls(u64)
+    Filling
+    /// More of the part under the load, or under what holds it
+    WiderLoad
+    WiderHold
+}
+
+/// What an answer takes for granted. What nobody said is what usually is, or the worst
+@derive(std.Show) pub struct Taken {
+    pub plastic: str
+    pub span: Span
+    /// For how many hours bars of the plastic carried what is known to be fine
+    pub tested: Option<f64>
+    pub safety: Said
+    /// The way in which the layers are stacked, and whether anybody said it
+    pub up: [f64; 3]
+    pub up_known: bool
+    /// Walls and the share of the inside that is filled. Absent for a part that is all skin, in which they change nothing
+    pub inside: Option<(Said, Said)>
+}
+/// A number that somebody said, or the usual one
+@derive(Copy, Eq, std.Show) pub enum Said { Given(f64), Usual(f64) }
+pub fn Said.value(s: Said) -> f64 { match s { .Given(x) => x, .Usual(x) => x } }
+
+/// What a load does to a part, in numbers
+@derive(std.Show) pub struct Told {
+    pub asked: Ask
+    /// The share of what the material takes that is used, with the safety. Above 1, it is too much
+    pub uses: Between
+    /// The high end if the plastic took as much for so long as it does at once. Where only this one is below 1, a test is missing
+    pub uses_at_best: f64
+    /// Whether the pull between layers decides, and not all stress together
+    pub layers: bool
+    /// The place that is used the most
+    pub at: [f64; 3]
+    pub near: Near
+    /// How far the load moves its places when it comes, in mm, or the force in N when places are moved
+    pub first: Between
+    pub later: Later
+    /// The largest load that is known to be fine, in N, or in mm when places are moved
+    pub most: f64
+    pub taken: Taken
+    /// What would help a part that may not hold
+    pub helps: Vec<Help>
+}
+
+@derive(Copy, Eq) enum Side { Within, Across, Over }
+fn Between.beside(b: Between, limit: f64) -> Side { if b.high <= limit { .Within } else if b.low > limit { .Over } else { .Across } }
+
+pub fn Told.strong(t: Told) -> Side { t.uses.beside(1.0) }
+/// Where the movement lies beside its limit. `.None` when nobody knows
+pub fn Told.still(t: Told, sag: Option<f64>) -> Option<Side> {
+    let (.Some(most), .Force(_)) = (sag, t.asked) else { return .Some(.Within) }
+    match t.later {
+        .Same => .Some(t.first.beside(most))
+        .Known(b) => .Some(b.beside(most))
+        .Unknown => if t.first.low > most { .Some(.Over) } else { .None }
+    }
+}
+
+/// The verdict on a part of which all numbers are known. `long` is its longest side
+fn Told.judged(move t: Told, sag: Option<f64>, long: f64) -> Verdict {
+    let (strong, still) = (t.strong(), t.still(sag))
+    if strong == .Over || still is .Some(.Over) { return .Fails(t) }
+    let far = match t.asked { .Force(_) => t.first.high, .Move(x) => x }
+    if far > FAR * long { return .NotSupported { why: .BendsFar { moves: far, long }, now: .Some(t) } }
+    let .Some(still) = still else { return .NotSupported { why: .Creep { plastic: t.taken.plastic.clone() }, now: .Some(t) } }
+    if strong == .Within && still == .Within { .Holds(t) } else { .NotClear(t) }
+}
+
+/// The numbers, if there are any
+pub fn Verdict.told(v: Verdict) -> Option<Told> {
+    match v { .Holds(t) | .Fails(t) | .NotClear(t) => .Some(t.clone()), .NotSupported { now, .. } => now.clone() }
+}

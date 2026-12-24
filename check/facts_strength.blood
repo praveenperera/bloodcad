@@ -3,13 +3,11 @@ namespace check
 /// How far around a place something touches when the line has no width, in mm
 const TOUCH_WIDE: f64 = 5.0
 
-/// What a part of some plastic carries, and how far the load may move it, in mm
-struct Burden { case: strength.Case, sag: f64 }
-
 fn three(p: Point) -> [f64; 3] { [p.x, p.y, p.z] }
 fn point_of(p: [f64; 3]) -> Point { Point { x: p[0], y: p[1], z: p[2] } }
 
-/// `material petg`, or `material own stiffness 1900 strain 0.008 across 0.4`
+/// `material petg`, or `material own stiffness 1900 strain 0.024 across 0.4`, and after that `stays 0.006 for 120 h` from a test of how long it
+/// carries a load
 fn Words.material(mut w: Words) -> strength.Material fails { BadFact } {
     let at = w.place()
     let name = w.take("the name of a plastic")?
@@ -22,15 +20,33 @@ fn Words.material(mut w: Words) -> strength.Material fails { BadFact } {
     w.need("stiffness")?
     let stiff = w.above_zero("the stiffness in N/mm2")?
     w.need("strain")?
-    let place = w.place()
-    let strain = w.above_zero("the strain that it takes, as 0.008 for 0.8%")?
-    if strain > 0.5 { fail w.bad_at(place, "a strain is a share: 0.8% is 0.008") }
+    let breaks = w.strain("the strain at which it breaks, its strength over its stiffness, as 0.024 for 2.4%")?
     w.need("across")?
     let place = w.place()
     let across = w.above_zero("the share of the strain that it takes between layers")?
     if across > 1.0 { fail w.bad_at(place, "between layers a print takes less than along them, so this is a share of at most 1") }
+    let endured: Vec<strength.Endured> = []
+    if w.skip("stays") {
+        let place = w.place()
+        let strain = w.strain("the strain that it was tested with, as 0.006 for 0.6%")?
+        if strain > breaks { fail w.bad_at(place, "it cannot take more for a long time than what breaks it at once") }
+        w.need("for")?
+        endured.push(strength.Endured { hours: w.hours()?, strain, left: .None })
+    }
     w.done()?
-    strength.Material { name: "the plastic", stiff, years: strain, moment: strain, across }
+    strength.Material { name: "the plastic", stiff, breaks, across, endured }
+}
+fn Words.strain(mut w: Words, what: str) -> f64 fails { BadFact } {
+    let place = w.place()
+    let x = w.above_zero(what)?
+    if x > 0.5 { fail w.bad_at(place, "a strain is a share: 0.8% is 0.008") }
+    x
+}
+/// `100 h`, `5 days`, `6 weeks`, `3 months` or `2 years`
+fn Words.hours(mut w: Words) -> f64 fails { BadFact } {
+    let n = w.above_zero("how long it stays")?
+    for (unit, long) in [("h", 1.0f64), ("days", 24.0), ("weeks", 168.0), ("months", strength.YEAR / 12.0), ("years", strength.YEAR)] { if w.skip(unit) { return n * long } }
+    fail w.bad("here comes `h`, `days`, `weeks`, `months` or `years`, but ${w.here()}")
 }
 
 /// Places that something touches: `on` with places in smooth faces, all of which count, or `at` with places and how wide
@@ -84,32 +100,38 @@ fn Words.burden(mut w: Words, opens: bool, material: Option<strength.Material>) 
     }
     let holds: Vec<strength.Spot> = if apart && w.peek() != "held" { [] } else { w.need("held")?; w.touched()? }
     let print = strength.Print { up: .Unknown, walls: .None, filled: .None }
-    let case = strength.Case { holds, against: [], pushes, print, material: m.clone(), span: .Years, ask: if opens { .Move(much) } else { .Force(much) } }
-    let out = Burden { case, sag: std.f64.INFINITY }
+    let out = strength.Case { holds, against: [], pushes, print, material: m.clone(), span: .Moment, ask: if opens { .Move(much) } else { .Force(much) }, safety: .None, sag: .None }
     let seen: Set<str> = Set.new()
     while !w.at_end() {
         let word = w.peek()
         if !seen.insert(word.clone()) { fail w.bad("`$word` stands here twice") }
         if w.skip("for") {
-            if w.skip("years") { out.case.span = .Years } else if w.skip("moment") { out.case.span = .Moment } else { fail w.bad("here comes `years` or `moment`, but ${w.here()}") }
+            out.span = if w.skip("moment") { .Moment } else { .Stays { hours: w.hours()? } }
+        } else if w.skip("safety") {
+            let at = w.place()
+            let n = w.above_zero("how many times the load it has to take")?
+            if n < 1.0 { fail w.bad_at(at, "with a safety below 1 it would not even take the load itself") }
+            out.safety = .Some(n)
         } else if w.skip("against") {
-            if out.case.holds.is_empty() { fail w.bad("a part that is not `held` anywhere slides off what it lies against") }
-            out.case.against = w.touched()?
+            if out.holds.is_empty() { fail w.bad("a part that is not `held` anywhere slides off what it lies against") }
+            out.against = w.touched()?
         } else if w.skip("walls") {
             let at = w.place()
             let n = w.count("how many walls it prints with")?
             if n < 1 || n > 50 { fail w.bad_at(at, "a print has from 1 to 50 walls") }
-            out.case.print.walls = .Some(n)
+            out.print.walls = .Some(n)
         } else if w.skip("filled") {
-            out.case.print.filled = .Some(w.filling()?)
+            out.print.filled = .Some(w.filling()?)
         } else if w.skip("up") {
             let way = w.direction()?
-            out.case.print.up = .Along(three(way))
+            out.print.up = .Along(three(way))
         } else if !opens && w.skip("sag") {
             w.need("max")?
-            out.sag = w.above_zero("how far the load may move it in mm")?
-        } else { fail w.bad("after the places may come: `against` with places, `walls` with a number, `filled` with a share, `up` with a direction, `for years`, `for moment`${if opens { "" } else { ", `sag max` with mm" }}, but ${w.here()}") }
+            out.sag = .Some(w.above_zero("how far the load may move it in mm")?)
+        } else { fail w.bad("after the places may come: `against` with places, `walls` with a number, `filled` with a share, `up` with a direction, `safety` with a number, `for moment`, `for` with a time${if opens { "" } else { ", `sag max` with mm" }}, but ${w.here()}") }
     }
+    // a hook that holds for a moment may fall down after a week, so there is no usual time
+    if !seen.contains("for") { fail w.bad("how long does the load stay? Say `for moment` when it comes and goes, or how long, as `for 100 h`") }
     .Carries(out)
 }
 /// `filled 20%`, up to 100% for a solid part
@@ -128,17 +150,14 @@ fn Words.end_of_gap(mut w: Words) -> (Point, u64, strength.Spot) fails { BadFact
     (point_of(at), place, s)
 }
 
-fn Model.carries(m: Model, about: Subject, b: Burden) -> Found {
+fn Model.carries(m: Model, about: Subject, asked: strength.Case) -> Found {
     let corners: Vec<[f64; 3]> = []
     let own = m.solids_of(about)
     for i in own { for t in m.solids[i].mesh.triangles { for p in t.at { corners.push(three(p)) } } }
     let .Some(skin) = strength.Skin.new(corners) else { return wrong("this has no volume") }
-    let case = b.case.clone()
+    let case = asked.clone()
     // what the line says about the print counts, and otherwise what the file knows
     if case.print.up is .Unknown { if m.ups[own[0]] is .Some(up) { case.print.up = .Along(three(up)) } }
-    let t: strength.Told = try { skin.under(case)? } catch { t =>
-        return wrong("${t.why()}${if t is .Both(_) { ". `at X Y Z d W` takes a part of it" } else { "" }}")
-    }
-    let notes = t.faults(b.sag)
-    Found { ok: notes.is_empty(), said: t.says(case), notes }
+    let v: strength.Verdict = try { skin.under(case)? } catch { t => return wrong("${t.why()}${if t is .Both(_) { ". `at X Y Z d W` takes a part of it" } else { "" }}") }
+    Found { stand: match v { .Holds(_) => .Holds, .Fails(_) => .Fails, .NotClear(_) => .NotClear, .NotSupported { .. } => .NotSupported }, said: v.says(), notes: v.faults(case.sag) }
 }

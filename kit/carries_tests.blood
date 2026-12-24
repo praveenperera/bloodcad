@@ -1,27 +1,33 @@
 namespace kit
 
 /// An arm of 40 x 8 x 5 mm that sticks out of a plate on a wall, printed on its side or standing, with a load at its tip
-fn arm(print: cad.Affine, newtons: f64, most_sag: Option<f64>) -> Vec<str> needs { std.tasks.Tasks } fails { Error, cad.ShapeError } {
+fn arm(print: cad.Affine, newtons: f64, lasts: LoadTime, most_sag: Option<f64>) -> Check needs { std.tasks.Tasks } fails { Error, cad.ShapeError } {
     let solid = cad.union(walls((0.0, 5.0), (0.0, 8.0), (0.0, 30.0))?, walls((4.0, 45.0), (0.0, 8.0), (25.0, 30.0))?)?
     let d = Design.new(Printer.unmeasured())
     let part = d.part("arm", solid, .{ print, brim: .Some(.Width(5.0)) })?
-    d.carries(part, .{ newtons, on: [.Around { at: cad.v3(43.0, 4.0, 30.0), wide: 4.0 }], held: [.Face(cad.v3(0.0, 4.0, 15.0))], plastic: .Petg, filled: .Some(1.0), most_sag })?
-    lines_of(checks_of(d)?, .Carries)
+    d.carries(part, .{ newtons, on: [.Around { at: cad.v3(43.0, 4.0, 30.0), wide: 4.0 }], held: [.Face(cad.v3(0.0, 4.0, 15.0))], plastic: .Petg, filled: .Some(1.0), lasts, most_sag })?
+    let all = [c.clone() for c in checks_of(d)? if c.kind == .Carries]
+    all[0].clone()
 }
 
 test "a load that a part carries passes, and one that is too much fails with what helps" {
     provide { std.tasks.PoolTasks } {
         let side = cad.Affine.turn_x(90.0)
-        // 5 N pull 5.7 N/mm2 along the root of the arm, a strain of 0.3%, and PETG takes 0.8% for years
-        let lying = arm(side, 5.0, .None)?
-        assert lying.len() == 1 && lying[0].starts_with("  ok   carries arm: ") && lying[0].contains("(must be at most 100) 5 N: uses ") && lying[0].contains(" of what petg takes for years, most along the layers at ") && lying[0].contains("The layers are stacked along y")
+        // 5 N pull 5.7 N/mm2 along the root of the arm, a strain of 0.3%, and half of what breaks PETG is 1.2%
+        let lying = arm(side, 5.0, .Moment, .None)?
+        assert lying.outcome == .Passed && lying.at_most == .Some(100.0) && lying.load is .Some(.Holds(_))
+        assert lying.text.starts_with("5 N: uses ") && lying.text.contains(" of what petg takes for a moment, most along the layers at ") && lying.text.contains("layers stacked along y")
         // the same load pulls the layers apart when the plate lies on the bed, and 0.4 of the strain is all that they take
-        let standing = arm(cad.Affine.turn_y(-90.0), 5.0, .None)?
-        assert standing[0].contains("most between the layers at ") && standing[0].contains("The layers are stacked along x")
-        let heavy = arm(side, 100.0, .None)?
-        assert heavy[0].starts_with("  FAIL carries arm: ") && heavy[0].contains("along y; it is too weak; a sharp inner corner is there. Rounding it helps")
-        let soft = arm(side, 5.0, .Some(0.1))?
-        assert soft[0].starts_with("  FAIL carries arm: ") && soft[0].contains("the load may move it more than 0.1 mm")
+        let standing = arm(cad.Affine.turn_y(-90.0), 5.0, .Moment, .None)?
+        assert standing.text.contains("most between the layers at ") && standing.text.contains("layers stacked along x")
+        let heavy = arm(side, 100.0, .Moment, .None)?
+        assert heavy.outcome == .Failed && heavy.load is .Some(.Fails(_)) && heavy.text.contains("; it is too weak; a sharp inner corner is there. A rounding of 2.5 mm takes about a tenth off; about ")
+        let soft = arm(side, 5.0, .Moment, .Some(0.1))?
+        assert soft.outcome == .Failed && soft.text.contains("; the load moves it more than 0.1 mm")
+        // for two weeks no test of petg is known, which keeps files from being written as well
+        let long = arm(side, 1.0, .Hours(336.0), .None)?
+        assert long.outcome == .Failed && long.load is .Some(.NotSupported { .. }) && long.text.starts_with("1 N: not supported, no test is known in which petg carried a load for 336 hours, only for 168 hours. At once it uses ")
+        assert arm(side, 1.0, .Hours(168.0), .None)?.load is .Some(.Holds(_))
     }
 }
 
@@ -29,8 +35,8 @@ test "a load that says nothing is refused" {
     let d = Design.new(Printer.unmeasured())
     let part = d.part("arm", walls((0.0, 40.0), (0.0, 8.0), (0.0, 5.0))?)?
     let (tip, wall): (Touched, Touched) = (.Face(cad.v3(40.0, 4.0, 2.0)), .Face(cad.v3(0.0, 4.0, 2.0)))
-    std.test.assert_eq("no load", told_refusal(try d.carries(part, .{ newtons: 0.0, on: [tip], held: [wall], plastic: .Pla })), "a load is more than 0 N, and at most a million")
-    std.test.assert_eq("no hold", told_refusal(try d.carries(part, .{ newtons: 5.0, on: [tip], held: [], plastic: .Pla })), "a load needs places in `on`, and `held` needs places that do not move")
-    std.test.assert_eq("a percentage", told_refusal(try d.carries(part, .{ newtons: 5.0, on: [tip], held: [wall], plastic: .Pla, filled: .Some(40.0) })), "`filled` is a share from 0.05 to 1: 0.2 for an infill of 20%")
-    std.test.assert_eq("a strain in percent", told_refusal(try d.carries(part, .{ newtons: 5.0, on: [tip], held: [wall], plastic: .Own { stiffness: 2000.0, strain: 0.8, across: 0.5 } })), "a plastic has a stiffness in N/mm2, a strain as a share, 0.008 for 0.8%, and `across` as a share of that")
+    std.test.assert_eq("no load", told_refusal(try d.carries(part, .{ newtons: 0.0, on: [tip], held: [wall], plastic: .Pla, lasts: .Moment })), "a load is more than 0 N, and at most a million")
+    std.test.assert_eq("no hold", told_refusal(try d.carries(part, .{ newtons: 5.0, on: [tip], held: [], plastic: .Pla, lasts: .Moment })), "a load needs places in `on`, and `held` needs places that do not move")
+    std.test.assert_eq("a percentage", told_refusal(try d.carries(part, .{ newtons: 5.0, on: [tip], held: [wall], plastic: .Pla, lasts: .Moment, filled: .Some(40.0) })), "`filled` is a share from 0.05 to 1: 0.2 for an infill of 20%")
+    std.test.assert_eq("a strain in percent", told_refusal(try d.carries(part, .{ newtons: 5.0, on: [tip], held: [wall], plastic: .Own { stiffness: 2000.0, strain: 0.8, across: 0.5, stays: .None }, lasts: .Moment })), "a plastic has a stiffness in N/mm2, a strain as a share, 0.024 for 2.4%, and `across` as a share of that")
 }

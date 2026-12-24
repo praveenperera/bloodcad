@@ -2,10 +2,20 @@ namespace strength
 
 /// How long a load lasts
 @derive(Copy, Eq, std.Show) pub enum Span {
-    /// It hangs there all the time. Plastic then goes on bending slowly, and breaks at much less than it takes at once
-    Years
-    /// It comes now and then for a moment, as for a clip that snaps in
+    /// It comes for a moment, as when somebody pulls or a clip snaps in
     Moment
+    /// It stays there for so many hours. Plastic then goes on bending slowly, and breaks at much less than it takes at once
+    Stays { hours: f64 }
+}
+
+/// What printed bars of a plastic have carried for a long time
+@derive(Copy, std.Show) pub struct Endured {
+    /// How long the test took. Nothing is known about longer times
+    pub hours: f64
+    /// The strain when the load came, along the layers. The bars had not broken at the end, so it may take more than that
+    pub strain: f64
+    /// The share of the stiffness that is left at the end, if somebody measured it
+    pub left: Option<f64>
 }
 
 /// What a printed plastic takes. Stresses are in N/mm2, and strains are shares of a length: 0.01 is 1%
@@ -13,12 +23,12 @@ namespace strength
     pub name: str
     /// Stress for each strain, for small strains
     pub stiff: f64
-    /// The strain that it takes all the time, along the layers
-    pub years: f64
-    /// The strain that it takes now and then
-    pub moment: f64
-    /// How much of these it takes where layers are pulled apart
+    /// The strain at which bars broke when they were pulled once, along the layers: their strength over the stiffness
+    pub breaks: f64
+    /// How much of that it takes where layers are pulled apart
     pub across: f64
+    /// What is known about loads that stay, the shortest test first. Without any, nothing is said about them
+    pub endured: Vec<Endured>
 }
 
 /// A plastic with known numbers
@@ -29,20 +39,22 @@ pub const PLASTICS: [Plastic; 5] = [.Pla, .Petg, .Abs, .Asa, .Tpu]
 ///
 /// - `stiff`: a lower one of those measured. PLA 3250 (UltiMaker), 3427 (PolyLite), 2580 (Bambu Basic). PETG 1939, 2117, 1810
 ///   (Bambu HF). ABS 1962, 2247, 2200. ASA 2379 (Polymaker), 2450 (Bambu). TPU 95A 67 (UltiMaker)
-/// - `moment`: 60% of the strength over the stiffness, as Bayer's snap-fit guide allows for clips that are used often. The
-///   strengths are 52 for PLA, 46 for PETG, 38 for ABS, 43 for ASA, 23.7 for TPU
-/// - `years`: 0.8% for plastics like PETG, ABS and ASA, a common rule of designers (Kunz 2022, by way of imt.ch). For PLA, half of
-///   that, which is about a fifth of its strength: pure PLA is expected to break after some months at a quarter of it (Engels and
-///   others 2010). Nothing is published for TPU, so it gets a quarter of its strength
+/// - `breaks`: the strength over that stiffness: 52 for PLA, 46 for PETG, 38 for ABS, 43 for ASA, 23.7 for TPU
 /// - `across`: strength of bars printed standing over that of bars printed lying. PLA 0.63 to 0.89, PETG 0.41 to 0.84,
 ///   ABS 0.50 to 0.89, ASA 0.73 to 0.84 (an older one of Prusament 0.21), TPU 0.27
+/// - `endured`: only tests of printed bars count. Groups of five of PLA and PETG carried a quarter of their strength for 168 hours
+///   (Polymers 13, 4132) and 120 hours (Polymers 13, 4467). After a week they had stretched 1.8 and 2.1 times as far as after two hours, and in
+///   another print of PLA, which was looked at from the start, 56% of the stiffness was left (arXiv 2302.11240). So `left` counts a tenth
+///   for the first two hours. PETG carried half of its strength for 20 hours, and got 10% longer than at first (Polymers 17, 2075). PLA and ABS
+///   carried 20 N/mm2 for 3 hours, at 40 degrees Celsius as well, and both broke at 60 (Strojniski vestnik 68, 451). No such test was found for ASA
+///   and TPU
 pub fn Plastic.material(p: Plastic) -> Material {
     match p {
-        .Pla => Material { name: "pla", stiff: 2900.0, years: 0.004, moment: 0.010, across: 0.6 }
-        .Petg => Material { name: "petg", stiff: 1900.0, years: 0.008, moment: 0.014, across: 0.4 }
-        .Abs => Material { name: "abs", stiff: 2000.0, years: 0.008, moment: 0.011, across: 0.5 }
-        .Asa => Material { name: "asa", stiff: 2300.0, years: 0.008, moment: 0.011, across: 0.5 }
-        .Tpu => Material { name: "tpu", stiff: 67.0, years: 0.08, moment: 0.20, across: 0.25 }
+        .Pla => Material { name: "pla", stiff: 2900.0, breaks: 0.018, across: 0.6, endured: [Endured { hours: 3.0, strain: 0.0069, left: .None }, Endured { hours: 168.0, strain: 0.0045, left: .Some(0.5) }] }
+        .Petg => Material { name: "petg", stiff: 1900.0, breaks: 0.024, across: 0.4, endured: [Endured { hours: 20.0, strain: 0.012, left: .Some(0.9) }, Endured { hours: 168.0, strain: 0.006, left: .Some(0.43) }] }
+        .Abs => Material { name: "abs", stiff: 2000.0, breaks: 0.019, across: 0.5, endured: [Endured { hours: 3.0, strain: 0.010, left: .None }] }
+        .Asa => Material { name: "asa", stiff: 2300.0, breaks: 0.018, across: 0.5, endured: [] }
+        .Tpu => Material { name: "tpu", stiff: 67.0, breaks: 0.35, across: 0.25, endured: [] }
     }
 }
 
@@ -54,9 +66,28 @@ pub fn material_named(name: str) -> Option<Material> {
     .None
 }
 
-/// The strain that a material takes for so long, along its layers
-pub fn Material.takes(m: Material, span: Span) -> f64 { match span { .Years => m.years, .Moment => m.moment } }
+/// How much strain is known to be fine, how much breaks it, and what it takes in between nobody knows
+@derive(Copy) struct Limit {
+    fine: f64
+    breaks: f64
+    /// The share of the stiffness that is left after that time
+    left: Option<f64>
+    /// How long the test took that says so
+    tested: Option<f64>
+}
 
-/// A load that hangs for a long time bends plastic about twice as far as at first. Of printed PLA, 56% of the stiffness was left
-/// after a week (arXiv 2302.11240), and of ABS 68% after 1000 hours (Novodur)
-pub const CREEP: f64 = 2.0
+/// What a material takes when the load comes, along its layers
+fn Material.at_once(m: Material) -> Limit { Limit { fine: m.breaks, breaks: m.breaks, left: .Some(1.0), tested: .None } }
+/// What a material takes for so long, along its layers. `.None` for longer than anybody has tested it
+fn Material.limit(m: Material, span: Span) -> Option<Limit> {
+    match span {
+        .Moment => .Some(m.at_once())
+        .Stays { hours } => {
+            for e in m.endured { if e.hours >= hours { return .Some(Limit { fine: e.strain, breaks: m.breaks, left: e.left, tested: .Some(e.hours) }) } }
+            .None
+        }
+    }
+}
+
+/// The longest time that anybody has tested it, in hours
+fn Material.longest(m: Material) -> Option<f64> { if m.endured.is_empty() { .None } else { .Some(m.endured[m.endured.len() - 1].hours) } }

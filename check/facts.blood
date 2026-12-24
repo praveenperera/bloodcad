@@ -13,7 +13,8 @@ For example:
     solid at 30 20 from 0 to 3
     hole d 4.4 at +-20 0 from 0 to 3 through
 
-The exit status is 0 when all facts hold, 1 when one does not, and 2 when nothing was measured"
+The exit status is 0 when all facts hold, 1 when one does not or nobody can tell, and 2 when nothing was
+measured"
 
 /// Measures parts against a list of facts. Returns the exit status
 ///
@@ -70,7 +71,8 @@ fn Model.measure_all(mut m: Model, text: str) -> (str, bool) needs { std.tasks.T
     let rest = std.tasks.par_map(asked, { a => if a.fact is .Body { .. } || a.fact is .Carries(_) { right("") } else { ready.measure(a) } })
     // each of these may take 400 MB, so they come one after the other
     for k in 0..asked.len() { if asked[k].fact is .Carries(_) { rest[k] = ready.measure(asked[k]) } }
-    let (out, bad, count): (str, u64, u64) = ("", 0, 0)
+    // how many do not hold, how many are not clear, and how many nobody can tell
+    let (out, bad, dim, dark, count): (str, u64, u64, u64, u64) = ("", 0, 0, 0, 0)
     let used: Set<str> = Set.new()
     for a in asked { for n in a.names() { used.insert(n.clone()) } }
     // a surface that is not whole makes all else doubtful, so it comes first
@@ -87,15 +89,21 @@ fn Model.measure_all(mut m: Model, text: str) -> (str, bool) needs { std.tasks.T
         let f = if found[k] is .Some(x) { x.clone() } else { rest[k].clone() }
         let about = if ready.parts.len() == 1 && ready.names.len() == 1 || a.about.names.is_empty() { "" } else { "${a.about.name()}: " }
         count += 1
-        out.push("${if f.ok { "ok  " } else { "FAIL" }} ${padded(a.line)} $about${a.text}\n          ${f.said}\n")
-        if f.ok { continue }
-        bad += 1
+        let mark = match f.stand {
+            .Holds => "ok  "
+            .Fails => { bad += 1; "FAIL" }
+            .NotClear => { dim += 1; "NOT CLEAR" }
+            .NotSupported => { dark += 1; "NOT SUPPORTED" }
+        }
+        out.push("$mark ${padded(a.line)} $about${a.text}\n          ${f.said}\n")
         for n in f.notes { out.push("          $n\n") }
     }
     let quiet = [p.clone() for p in ready.parts if !used.contains(p)]
     if quiet.len() > 0 && ready.parts.len() > 1 { out.push("note: no fact is about ${std.text.join(quiet, ", ")}\n") }
-    out.push(if bad == 0 { "all $count facts hold\n" } else { "$bad of $count facts do not hold\n" })
-    (out, bad == 0)
+    let doubts = "${if dim > 0 { ", $dim ${if dim == 1 { "is" } else { "are" }} not clear" } else { "" }}${if dark > 0 { ", $dark ${if dark == 1 { "is" } else { "are" }} not supported" } else { "" }}"
+    let good = bad + dim + dark == 0
+    out.push(if good { "all $count facts hold\n" } else if bad > 0 { "$bad of $count facts do not hold$doubts\n" } else { "none of $count facts fails$doubts\n" })
+    (out, good)
 }
 
 /// Every part that a line names

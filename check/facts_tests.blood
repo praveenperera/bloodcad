@@ -680,12 +680,12 @@ test "the table of kinds shows lines that can be read" {
     let names: [str; 9] = ["bottom", "top", "worm", "wheel", "lid", "a", "b", "lever-frame", "c"]
     let before = ""
     for k in kinds() {
-        // an example may be a heading, or need one
-        let lines = if k.name == "part" { "${k.example}\nvolume 1" } else if k.name == "within" { "part a\n${k.example}\nbodies 1" } else { "part a\nbodies 1\n${k.example}" }
+        // an example may be a heading, or need one, and a load needs a plastic
+        let lines = if k.name == "part" { "${k.example}\nvolume 1" } else if k.name == "within" { "part a\n${k.example}\nbodies 1" } else { "part a\nmaterial petg\nbodies 1\n${k.example}" }
         try { assert read_facts(lines, names, [])?.len() > 0 } catch { BadFacts { all } => std.test.fail_msg(all[0].explain()) }
         assert k.form.starts_with(k.name) && kinds_table().contains("| `${k.form}` |")
         // every word that it takes is explained beside it or in one of the tables for all kinds
-        let said = "${k.form} ${k.about}${if k.about.starts_with("The same") { before.clone() } else { "" }}$CHANGES$REPEATS"
+        let said = "${k.form} ${k.about}${if k.about.starts_with("The same") || k.about.contains("The rest as for") { before.clone() } else { "" }}$CHANGES$REPEATS"
         for word in k.words.split(" ") { if !word.is_empty() && word != "within" && !said.contains(word) { std.test.fail_msg("nothing explains `$word` of `${k.name}`") } }
         before = said
     }
