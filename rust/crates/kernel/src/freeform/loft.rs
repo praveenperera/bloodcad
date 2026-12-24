@@ -120,7 +120,11 @@ impl FreeSurface {
     ///
     /// Fails with [`Astray`](super::error::FreeformErrorKind::Astray) where a guide does not touch
     /// an outline. brepjs calls guides `rails`
-    pub fn loft(outlines: &[Wire], options: &GuidedLoftOptions) -> Result<Self, FreeformError> {
+    pub fn loft<'a>(
+        outlines: impl IntoIterator<Item = &'a Wire>,
+        options: &GuidedLoftOptions,
+    ) -> Result<Self, FreeformError> {
+        let outlines: Vec<&Wire> = outlines.into_iter().collect();
         if outlines.is_empty() || !options.has_good_sizes() {
             return Err(BadSize.into());
         }
