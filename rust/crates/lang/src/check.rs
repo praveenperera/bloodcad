@@ -11,7 +11,7 @@ mod operator;
 mod pattern;
 mod show;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use bloodcad::Design;
@@ -23,6 +23,7 @@ pub use self::input::{InputKind, ProgramInput};
 use crate::diagnostic::{Code as ErrorCode, Diagnostic, Severity};
 use crate::host::{Parameter, Registry};
 use crate::kinds::{AnyCode, Banks, Code, Kind, KindId, Variant, each};
+use crate::lexer::{Kind as LexedKind, Sign, Word, lex};
 use crate::machine::{Flow, Machine};
 use crate::nearest::nearest;
 use crate::source::{Source, Span};
@@ -83,6 +84,7 @@ struct Steps {
 }
 
 impl Steps {
+    /// Puts a value at the end of its bank. The caller declares the variable that takes this place
     fn store(&mut self, code: Option<AnyCode>) {
         let Some(code) = code else {
             self.broken = true;
@@ -97,6 +99,19 @@ impl Steps {
             }));
             self.pops.push(pop);
         });
+    }
+
+    /// Runs a step whose value nobody takes. It leaves nothing behind, as no name counts a place for it
+    fn drop_value(&mut self, code: Option<AnyCode>) {
+        let Some(code) = code else {
+            self.broken = true;
+            return;
+        };
+        self.run
+            .push(each!(code, value => Rc::new(move |machine: &mut Machine| {
+                value.run(machine)?;
+                Ok(())
+            })));
     }
 
     /// The value behind the steps
@@ -274,20 +289,19 @@ pub fn check(source: &Source, registry: &Registry) -> Report {
         body: Body::new(Faults::EndTheRun),
         problems: parsed.problems,
     };
-    // the names of a file with broken items are not all known, so an unknown one says nothing
+    // names that a broken piece of the text declares are not known here, and that says nothing
     let broken = !checker.problems.is_empty();
     let program = checker.file(parsed.file, broken);
     let mut problems = checker.problems;
     if broken {
+        let lost = declared(source);
         problems.retain(|problem| {
-            !matches!(
-                problem.code,
-                ErrorCode::UnknownName
-                    | ErrorCode::UnknownCall
-                    | ErrorCode::UnknownType
-                    | ErrorCode::NoBuild
-                    | ErrorCode::UnusedBinding
-            )
+            let is_lost = lost.contains(source.slice(problem.span));
+            !is_lost
+                || !matches!(
+                    problem.code,
+                    ErrorCode::UnknownName | ErrorCode::UnknownCall | ErrorCode::UnknownType
+                )
         });
     }
     problems.sort_by_key(|problem| (problem.span, problem.severity == Severity::Warning));
@@ -295,10 +309,48 @@ pub fn check(source: &Source, registry: &Registry) -> Report {
     let refused = problems
         .iter()
         .any(|problem| problem.severity == Severity::Error);
+    if program.is_none() && !refused {
+        // a place that gives up has to say why, so this is a mistake in the checker
+        let message = "the checker found no way through this file, and no reason for that";
+        let problem = Diagnostic::new(ErrorCode::Internal, Span::default(), message);
+        problems
+            .push(problem.hint("this is a mistake in BloodCAD. Please report it with the file"));
+    }
+    if refused {
+        // what nobody reads is worth a look once the rest holds
+        problems.retain(|problem| problem.code != ErrorCode::UnusedBinding);
+    }
     Report {
         program: program.filter(|_| !refused),
         problems,
     }
+}
+
+/// All names that some place of the text declares, also in pieces that could not be read
+fn declared(source: &Source) -> HashSet<&str> {
+    let tokens = lex(source.text(), 0).tokens;
+    let mut names = HashSet::new();
+    let mut takes = false;
+    for token in &tokens {
+        match token.kind {
+            LexedKind::Word(
+                Word::Let
+                | Word::Fn
+                | Word::Input
+                | Word::Struct
+                | Word::Enum
+                | Word::For
+                | Word::With,
+            ) => takes = true,
+            LexedKind::Name | LexedKind::BigName if takes => {
+                _ = names.insert(source.slice(token.span))
+            }
+            // `let (a, b) = ..`, and the parameters of a function
+            LexedKind::Sign(Sign::Equals | Sign::OpenCurly) | LexedKind::Word(_) => takes = false,
+            _ => {}
+        }
+    }
+    names
 }
 
 struct Checker<'a> {
@@ -995,8 +1047,25 @@ impl Checker<'_> {
 
     // variables
 
-    /// Makes a variable known, and gives its place in the bank of its kind
-    fn declare(&mut self, name: &Name, ty: Result<Type, Told>, may_be_unused: bool) {
+    /// Puts a value into the frame under a name, and gives its place there.
+    ///
+    /// Both happen in this one step, as a value without a place would shift all that come after it
+    fn keep(&mut self, name: &Name, value: Typed, steps: &mut Steps, may_be_unused: bool) -> usize {
+        steps.store(value.code);
+        self.declare(name, Ok(value.ty), may_be_unused)
+    }
+
+    /// Puts a value into the frame that no name reads, and gives its place there
+    fn keep_hidden(&mut self, value: Typed, steps: &mut Steps) -> usize {
+        let name = Name {
+            text: "_".into(),
+            span: Span::default(),
+        };
+        self.keep(&name, value, steps, true)
+    }
+
+    /// Makes a variable known whose value is there already, such as a parameter, or that has none
+    fn declare(&mut self, name: &Name, ty: Result<Type, Told>, may_be_unused: bool) -> usize {
         let place = ty.as_ref().map_or(0, |ty| self.body.places.next(ty.kind()));
         self.body.locals.push(Local {
             name: Rc::clone(&name.text),
@@ -1006,6 +1075,7 @@ impl Checker<'_> {
             used: false,
             may_be_unused: may_be_unused || name.text.starts_with('_'),
         });
+        place
     }
 
     /// Runs inside of a block of its own, whose variables end with it
@@ -1070,6 +1140,10 @@ impl Checker<'_> {
                 inner
                     .code
                     .map(|code| each!(code, code => Kind::any(code.map(Variant::some))))
+            }
+            (Type::Whole, other) if matches!(from.kind, ExprKind::Whole(0)) => {
+                let make = self.registry.widen(&Type::LENGTH, other)?;
+                make(vec![Kind::any(Code::constant(0.0_f64))], from.span)
             }
             (own, other) => {
                 let make = self.registry.widen(own, other)?;
@@ -1142,7 +1216,7 @@ impl Checker<'_> {
             }
             (Type::Geometry(KindId::Verified), Type::Geometry(KindId::Design)) => (
                 ErrorCode::VerifiedDesign,
-                Some("make a new `design(..)` from the parts, and verify that".to_string()),
+                Some("give the design from before `verify`. The command verifies what `build` gives, and a new `design(..)` holds other parts".to_string()),
             ),
             (Type::Option(inner), _) if **inner == *expected => (
                 ErrorCode::TypeMismatch,

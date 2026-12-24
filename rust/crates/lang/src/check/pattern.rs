@@ -64,10 +64,10 @@ impl Checker<'_> {
             // the value lies in the frame, and patterns look at it there
             let subject = match value {
                 Ok(value) => {
-                    let place = own.hidden(&value.ty);
-                    let code = local(value.ty.kind(), place);
-                    around.store(value.code);
-                    Ok((value.ty, code))
+                    let ty = value.ty.clone();
+                    let place = own.keep_hidden(value, &mut around);
+                    let code = local(ty.kind(), place);
+                    Ok((ty, code))
                 }
                 Err(Told) => Err(Told),
             };
@@ -199,7 +199,9 @@ impl Checker<'_> {
     /// Makes the names of a pattern known whose value has a problem
     fn declare_told(&mut self, pattern: &Pattern) {
         match &pattern.kind {
-            PatternKind::Name(name) => self.declare(name, Err(Told), true),
+            PatternKind::Name(name) => {
+                self.declare(name, Err(Told), true);
+            }
             PatternKind::Case { parts, .. } => parts
                 .iter()
                 .for_each(|part| self.declare_told(&part.pattern)),
@@ -257,8 +259,11 @@ impl Checker<'_> {
                     );
                     return None;
                 }
-                look.steps.store(place);
-                self.declare(name, Ok(ty.clone()), false);
+                let value = Typed {
+                    ty: ty.clone(),
+                    code: place,
+                };
+                self.keep(name, value, &mut look.steps, false);
                 Some(Pat::Any)
             }
             PatternKind::Bool(value) => {

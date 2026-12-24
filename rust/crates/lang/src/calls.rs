@@ -93,13 +93,12 @@ fn everything() -> Vec<(String, CallInfo)> {
         };
         (case.name.to_string(), call)
     });
-    let constants = registry.constant_names().filter_map(|name| {
-        let (ty, _) = registry.constant_named(name)?;
+    let constants = registry.constants().map(|(name, doc, ty)| {
         let call = CallInfo {
             signature: format!("{name}: {ty}"),
-            doc: "a value of the language".into(),
+            doc: doc.into(),
         };
-        Some((name.to_string(), call))
+        (name.to_string(), call)
     });
     let core = CORE.iter().map(|own| {
         let call = CallInfo {
@@ -108,10 +107,15 @@ fn everything() -> Vec<(String, CallInfo)> {
         };
         (own.name.to_string(), call)
     });
+    let print = CallInfo {
+        signature: "dbg(value: T) -> T".into(),
+        doc: "prints a value with its place in the text, and gives it back".into(),
+    };
     functions
         .chain(cases)
         .chain(constants)
         .chain(core)
+        .chain([("dbg".to_string(), print)])
         .collect()
 }
 

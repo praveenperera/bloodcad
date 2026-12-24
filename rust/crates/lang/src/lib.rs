@@ -3,6 +3,7 @@
 mod calls;
 mod check;
 pub mod diagnostic;
+mod explain;
 mod format;
 mod host;
 pub mod json;
@@ -18,6 +19,7 @@ mod syntax;
 mod types;
 
 pub use calls::{CallInfo, calls};
+pub use explain::{Explanation, codes, explain};
 pub use format::format;
 pub use machine::Limits;
 pub use run::{Checked, FileName, InputInfo, Job, Outcome, ReadFile, check_only, run};

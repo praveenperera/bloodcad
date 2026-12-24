@@ -90,6 +90,9 @@ impl Checker<'_> {
             Want::Hint(ty) => self.expr(expr, Some(ty)),
             Want::End(ty) => {
                 let value = self.expr(expr, Some(ty))?;
+                if *ty == Type::Nothing && value.ty != Type::Nothing {
+                    return self.dropped(expr, value);
+                }
                 let code = self.fitted(&value, expr, ty, "the value of the function");
                 Ok(Typed {
                     ty: ty.clone(),
@@ -108,6 +111,11 @@ impl Checker<'_> {
                 if value.ty == whole {
                     return Ok(value);
                 }
+                let value = if *inner == Type::Nothing && value.ty != Type::Nothing {
+                    self.dropped(expr, value)?
+                } else {
+                    value
+                };
                 // a `Result` of something that can stand for the value, such as an outline for a drawing
                 let value = match &value.ty {
                     Type::Result(own)
@@ -211,7 +219,7 @@ impl Checker<'_> {
                 continue;
             };
             self.unused(expr, &step.ty);
-            steps.store(step.code);
+            steps.drop_value(step.code);
         }
         let value = match result {
             Some(
@@ -272,12 +280,26 @@ impl Checker<'_> {
         }
     }
 
-    /// Tells about a step whose value nobody takes
-    fn unused(&mut self, expr: &Expr, ty: &Type) {
+    /// A step in the place of nothing: `dbg` may stand there, and everything else tells
+    fn dropped(&mut self, expr: &Expr, value: Typed) -> Checked {
+        if !self.unused(expr, &value.ty) {
+            let code = value
+                .code
+                .map(|code| each!(code, code => Kind::any(code.map(|_| ()))));
+            return Ok(Typed {
+                ty: Type::Nothing,
+                code,
+            });
+        }
+        Err(Told)
+    }
+
+    /// Tells about a step whose value nobody takes, if that matters
+    fn unused(&mut self, expr: &Expr, ty: &Type) -> bool {
         let printed = matches!(&expr.kind, ExprKind::Call { name, .. } | ExprKind::Method { name, .. } if &*name.text == "dbg");
         let problem = match ty {
-            Type::Nothing => return,
-            _ if printed => return,
+            Type::Nothing => return false,
+            _ if printed => return false,
             Type::Result(_) => {
                 let hint = if matches!(self.body.faults, Faults::NotAllowed(..)) {
                     "write `?` behind it, and let the function give a `Result<..>`"
@@ -304,6 +326,7 @@ impl Checker<'_> {
             }
         };
         self.tell(problem);
+        true
     }
 
     fn let_step(&mut self, binding: &Binding, steps: &mut Steps) {
@@ -329,8 +352,7 @@ impl Checker<'_> {
         };
         match target {
             Target::Name(name) => {
-                steps.store(value.code);
-                self.declare(name, Ok(value.ty), false);
+                self.keep(name, value, steps, false);
             }
             Target::Parts(names, place) => {
                 let parts = self.parts_of(&value.ty, names.len(), *place, span);
@@ -339,9 +361,8 @@ impl Checker<'_> {
                     span: *place,
                 };
                 let kind = value.ty.kind();
-                steps.store(value.code);
-                self.declare(&whole, Ok(value.ty), true);
-                let from = local(kind, self.body.locals.last().map_or(0, |own| own.place));
+                let at = self.keep(&whole, value, steps, true);
+                let from = local(kind, at);
                 match parts {
                     Err(Told) => {
                         steps.broken = true;
@@ -354,8 +375,8 @@ impl Checker<'_> {
                             if &*name.text == "_" {
                                 continue;
                             }
-                            steps.store(part(from.clone()));
-                            self.declare(name, Ok(ty), false);
+                            let code = part(from.clone());
+                            self.keep(name, Typed { ty, code }, steps, false);
                         }
                     }
                 }
@@ -433,7 +454,7 @@ impl Checker<'_> {
                 name,
                 arguments,
             } => return self.method(target, name, arguments, want, span),
-            ExprKind::Field { target, name } => return self.field(target, name, want, span),
+            ExprKind::Field { target, name } => return self.field(target, name, span),
             ExprKind::Index { target, index } => return self.index(target, index, span),
             ExprKind::Unary(operator, value) => return self.unary(*operator, value, span),
             ExprKind::Binary {
@@ -613,7 +634,12 @@ impl Checker<'_> {
             .chain(self.globals.keys().cloned())
             .collect();
         let mut known: Vec<&str> = known.iter().map(|name| &**name).collect();
-        for constant in self.registry.constant_names().chain(["printer"]) {
+        for constant in self
+            .registry
+            .constants()
+            .map(|(name, ..)| name)
+            .chain(["printer"])
+        {
             known.push(constant);
         }
         let found = nearest(own, known).map(str::to_string);
@@ -949,8 +975,8 @@ impl Checker<'_> {
     fn for_each(&mut self, step: &For, want: Option<&Type>, span: Span) -> Checked {
         self.in_block(|own| {
             let mut around = Steps::default();
-            let round = own.hidden(&Type::Whole);
-            around.store(Some(Kind::any(Code::constant(0_i64))));
+            let first = Typed::new(Type::Whole, Code::constant(0_i64));
+            let round = own.keep_hidden(first, &mut around);
             let source = own.source(&step.source, &mut around, round);
             let (element, count) = match source {
                 Ok((element, count)) => (Ok(element), count),
@@ -1013,8 +1039,11 @@ impl Checker<'_> {
                 let to = self
                     .value_of(to, &Type::Whole, "the end of a range")
                     .and_then(i64::known);
-                let place = self.hidden(&Type::Whole);
-                around.store(from);
+                let from = Typed {
+                    ty: Type::Whole,
+                    code: from,
+                };
+                let place = self.keep_hidden(from, around);
                 let element = Code::new(move |machine: &mut Machine| {
                     let whole = i64::bank(&machine.frame);
                     Ok(whole[place] + whole[round])
@@ -1044,8 +1073,7 @@ impl Checker<'_> {
                     return Err(self.tell(problem.hint(hint)));
                 };
                 let element = (**element).clone();
-                let place = self.hidden(&value.ty);
-                around.store(value.code);
+                let place = self.keep_hidden(value, around);
                 let (code, count) = of_element!(element_kind(&element), K => (
                     K::any(Code::new(move |machine: &mut Machine| {
                         let at = i64::bank(&machine.frame)[round] as usize;
@@ -1075,9 +1103,8 @@ impl Checker<'_> {
         });
         match value {
             Ok(value) => {
-                around.store(value.code);
-                self.declare(name, Ok(value.ty.clone()), false);
-                Ok((value.ty, self.body.locals.last().map_or(0, |own| own.place)))
+                let ty = value.ty.clone();
+                Ok((ty, self.keep(name, value, around, false)))
             }
             Err(told) => {
                 self.declare(name, Err(told), true);
@@ -1125,19 +1152,6 @@ impl Checker<'_> {
             .as_deref()
             .and_then(|last| self.widen(&body, last, wanted));
         Ok(wider.unwrap_or(body))
-    }
-
-    /// A place in the frame that no name reads
-    pub(super) fn hidden(&mut self, ty: &Type) -> usize {
-        self.declare(
-            &Name {
-                text: "_".into(),
-                span: Span::default(),
-            },
-            Ok(ty.clone()),
-            true,
-        );
-        self.body.locals.last().map_or(0, |own| own.place)
     }
 }
 

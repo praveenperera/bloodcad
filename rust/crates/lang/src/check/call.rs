@@ -98,11 +98,48 @@ impl Checker<'_> {
         Err(self.unknown_call(name, None))
     }
 
-    /// Checks values that no parameter takes, for problems of their own
+    /// Checks values that no parameter takes, for problems of their own. A name alone may be one that only the wrong call knows
     fn check_loose(&mut self, arguments: &[Argument]) {
         for argument in arguments {
-            let _ = self.value(&argument.value);
+            if !matches!(argument.value.kind, ExprKind::Name(_)) {
+                let _ = self.value(&argument.value);
+            }
         }
+    }
+
+    /// What gives a value of a type, for those who look for its constructor
+    fn how_to_make(&self, name: &str) -> String {
+        const MOST_NAMES: usize = 4;
+        let Some(ty) = self.registry.type_named(name) else {
+            return format!(
+                "write its value: `{name} {{ field: value }}` for a struct, `{name}.Case` for an enum"
+            );
+        };
+        let mut names: Vec<&str> = Vec::new();
+        for own in self.registry.functions() {
+            let gives = own.result == ty || own.result == ty.clone().result();
+            let from_itself = own
+                .parameters
+                .first()
+                .is_some_and(|first| first.ty == ty || first.ty == ty.clone().list());
+            if gives && !from_itself && !names.contains(&own.name) {
+                names.push(own.name);
+            }
+        }
+        if names.is_empty() {
+            return format!("`bloodcad calls {name}` lists what works with one");
+        }
+        let more = if names.len() > MOST_NAMES {
+            format!(". `bloodcad calls {name}` lists more")
+        } else {
+            String::new()
+        };
+        let names: Vec<String> = names
+            .iter()
+            .take(MOST_NAMES)
+            .map(|name| format!("`{name}(..)`"))
+            .collect();
+        format!("these make one: {}{more}", names.join(", "))
     }
 
     pub(super) fn method(
@@ -119,22 +156,19 @@ impl Checker<'_> {
         {
             self.check_loose(arguments);
             let owner = &ty.text;
-            let known = ["new", "start", "make", "create", "of", "default"].contains(&&*name.text);
-            let own = if known {
-                owner.to_lowercase()
-            } else {
-                name.text.to_string()
-            };
-            let hint = if self.registry.named(&own).next().is_some()
-                || self.functions.contains_key(&*own)
+            let makes =
+                ["new", "start", "make", "create", "of", "from", "default"].contains(&&*name.text);
+            let hint = if makes {
+                self.how_to_make(owner)
+            } else if self.registry.named(&name.text).next().is_some()
+                || self.functions.contains_key(&name.text)
             {
-                format!("write `{own}(..)`")
+                format!("write `{}(..)`", name.text)
             } else {
-                let near = self.nearest_call(&own, None);
-                near.map_or_else(
-                    || format!("write `{own}(..)`"),
-                    |near| format!("write `{near}(..)`"),
-                )
+                match self.nearest_call(&name.text, None) {
+                    Some(near) => format!("write `{near}(..)`"),
+                    None => self.how_to_make(owner),
+                }
             };
             return Err(self.tell(
                 Diagnostic::new(
@@ -238,11 +272,14 @@ impl Checker<'_> {
             .map(|first| first.ty.clone())
             .collect();
         let open_path = receiver.value.ty == Type::Geometry(KindId::Path);
+        let verified = receiver.value.ty == Type::Geometry(KindId::Verified);
         let drawing = Type::Geometry(KindId::Drawing);
         let expected = if open_path && takes.contains(&drawing) {
             Some(&drawing)
         } else {
-            takes.first().filter(|_| takes.len() == 1)
+            takes
+                .first()
+                .filter(|_| takes.len() == 1 && (open_path || verified))
         };
         if let Some(expected) = expected {
             let found = receiver.value.ty.clone();
@@ -253,21 +290,29 @@ impl Checker<'_> {
                 &format!("the value that `{}` works on", name.text),
             ));
         }
-        if !takes.is_empty() && receiver.value.ty != Type::Geometry(KindId::Verified) {
+        if !takes.is_empty() && !verified {
             let known = takes
                 .iter()
                 .map(Type::to_string)
                 .collect::<Vec<_>>()
-                .join(", ");
+                .join(" or ");
             let problem = Diagnostic::new(
                 ErrorCode::TypeMismatch,
                 receiver.expr.span,
                 format!("`{}` does not work on a {}", name.text, receiver.value.ty),
             );
-            return Err(self
-                .tell(problem.mismatch(format!("one of {known}"), receiver.value.ty.to_string())));
+            let found = receiver.value.ty.to_string();
+            let hint = habit(&name.text, false).map_or_else(
+                || format!("`bloodcad calls {found}` lists what works on it"),
+                String::from,
+            );
+            return Err(self.tell(
+                problem
+                    .mismatch(format!("one of {known}"), found)
+                    .hint(hint),
+            ));
         }
-        if receiver.value.ty == Type::Geometry(KindId::Verified) {
+        if verified {
             let problem = Diagnostic::new(
                 ErrorCode::VerifiedDesign,
                 name.span,
@@ -282,13 +327,7 @@ impl Checker<'_> {
         Err(self.unknown_call(name, Some(&receiver.value.ty)))
     }
 
-    pub(super) fn field(
-        &mut self,
-        target: &Expr,
-        name: &Name,
-        want: Option<&Type>,
-        span: Span,
-    ) -> Checked {
+    pub(super) fn field(&mut self, target: &Expr, name: &Name, span: Span) -> Checked {
         let value = self.value(target)?;
         let at = |fields: &[(Rc<str>, Type)]| fields.iter().position(|(own, _)| *own == name.text);
         let known: Vec<String> = match &value.ty {
@@ -335,10 +374,10 @@ impl Checker<'_> {
             _ => Vec::new(),
         };
         // a call that takes nothing more reads like a field
-        let is_call = self.functions.contains_key(&name.text)
-            || self.registry.named(&name.text).next().is_some()
-            || core::find(&name.text).is_some();
-        if is_call || matches!(value.ty, Type::Result(_)) {
+        let calls = self.calls_on(&value.ty);
+        let is_call =
+            self.functions.contains_key(&name.text) || calls.iter().any(|own| *own == *name.text);
+        if is_call || known.is_empty() {
             return self.call_on(
                 Receiver {
                     value,
@@ -349,8 +388,6 @@ impl Checker<'_> {
                 span,
             );
         }
-        let _ = want;
-        let calls = self.calls_on(&value.ty);
         let near = nearest(
             &name.text,
             known
@@ -360,8 +397,7 @@ impl Checker<'_> {
         );
         let hint = match near {
             Some(near) => format!("write `.{near}`"),
-            None if !known.is_empty() => format!("it has {}", known.join(", ")),
-            None => format!("`bloodcad calls {}` lists what works on it", value.ty),
+            None => format!("it has {}", known.join(", ")),
         };
         Err(self.tell(
             Diagnostic::new(
@@ -402,31 +438,9 @@ impl Checker<'_> {
 
     fn unknown_call(&mut self, name: &Name, ty: Option<&Type>) -> Told {
         let own: &str = &name.text;
-        let list = matches!(ty, Some(Type::List(_)));
-        let known = match own {
-            "map" | "filter" | "for_each" | "forEach" | "iter" if list => Some("write a loop, which gives a list: `for x in list if x > 0mm { x * 2 }`".to_string()),
-            "fold" | "reduce" if list => Some("write `for x in list with sum = 0mm { sum + x }`".to_string()),
-            "push" | "append" | "add" | "extend" if list => Some("a list does not change. A loop gives one, `for x in xs { f(x) }`, and `a.concat(b)` puts two together".to_string()),
-            "unwrap" | "expect" => Some("write `?` for a step that can fail, and `.or(..)` for a value that may be missing".to_string()),
-            "unwrap_or" => Some("write `.or(..)`".to_string()),
-            "clone" | "to_owned" | "borrow" => Some("leave it out. Values do not change, so any number of places can use one".to_string()),
-            "union" | "add" | "merge" | "fuse" => Some("write `a.join(b)?`".to_string()),
-            "subtract" | "difference" | "minus" => Some("write `a.cut(b)?`".to_string()),
-            "intersection" => Some("write `a.intersect(b)?`".to_string()),
-            "translate" | "shift" | "move" | "translated" | "position" => Some("write `a.moved((0mm, 0mm, 5mm))?`".to_string()),
-            "rotate" | "rotated" | "turned" => Some("write `a.moved(turn(30deg, around: Z))?`".to_string()),
-            "println" | "print" | "echo" | "log" => Some("write `dbg(value)`".to_string()),
-            "to_f64" | "as_f64" | "f64" => Some("leave it out. A whole number fits wherever a number does".to_string()),
-            "to_int" | "int" | "to_i64" => Some("write `.floor()`, `.round()` or `.ceil()`".to_string()),
-            "vec2" | "v2" | "point2" | "xy" => Some("write `(1mm, 2mm)`".to_string()),
-            "vec3" | "v3" | "point3" | "point" | "xyz" => Some("write `(1mm, 2mm, 3mm)`".to_string()),
-            "mm" | "cm" | "inch" | "deg" => Some(format!("write the unit right behind the number: `5{}`, or multiply by it: `x * 1{}`", if own == "inch" { "in" } else { own }, if own == "inch" { "in" } else { own })),
-            "assert" | "require" | "check" => Some("write `ensure(condition, \"reason\")?`".to_string()),
-            _ => None,
-        };
         let is_field = matches!(ty, Some(Type::Struct(record)) if record.fields.iter().any(|(field, _)| **field == *own));
-        let hint = match known {
-            Some(known) => known,
+        let hint = match habit(own, matches!(ty, Some(Type::List(_)))) {
+            Some(known) => known.to_string(),
             None if is_field => format!("`{own}` is a field: leave out the brackets"),
             None => match self.nearest_call(own, ty) {
                 Some(near) => format!("write `{near}`"),
@@ -953,6 +967,8 @@ impl Checker<'_> {
             }
         }
         let mut unclear: Vec<(usize, Vec<usize>)> = Vec::new();
+        // the problem of a value is told, and nobody knows where it goes
+        let mut told = false;
         for (at, argument) in arguments.iter().enumerate() {
             let named = argument.name.is_some();
             let place = match places[at] {
@@ -997,7 +1013,9 @@ impl Checker<'_> {
                                 ByType::One(place, value) => {
                                     open[place] = false;
                                     let parameter = &parameters[place];
-                                    self.name_if_needed(function, parameter, argument);
+                                    if self.needs_name(parameter, argument) {
+                                        unclear.push((at, vec![place]));
+                                    }
                                     codes[place] = Some(match value {
                                         Some(value) => self.fitted(
                                             &value,
@@ -1017,7 +1035,10 @@ impl Checker<'_> {
                                     unclear.push((at, all));
                                     continue;
                                 }
-                                ByType::Told => continue,
+                                ByType::Told => {
+                                    told = true;
+                                    continue;
+                                }
                             }
                         }
                     }
@@ -1025,8 +1046,8 @@ impl Checker<'_> {
             };
             open[place] = false;
             let parameter = &parameters[place];
-            if !named {
-                self.name_if_needed(function, parameter, argument);
+            if !named && self.needs_name(parameter, argument) {
+                unclear.push((at, vec![place]));
             }
             codes[place] = Some(self.value_of(
                 &argument.value,
@@ -1036,12 +1057,13 @@ impl Checker<'_> {
         }
         if !unclear.is_empty() {
             self.unnamed(function, parameters, arguments, &unclear, &open);
-        } else if self.problems.len() == before {
+        } else if self.problems.len() == before && !told {
             self.missing(function, parameters, &open, span, host);
         }
-        if self.problems[before..]
-            .iter()
-            .any(|problem| problem.severity == crate::diagnostic::Severity::Error)
+        if told
+            || self.problems[before..]
+                .iter()
+                .any(|problem| problem.severity == crate::diagnostic::Severity::Error)
         {
             return None;
         }
@@ -1080,20 +1102,11 @@ impl Checker<'_> {
         self.widen(&Typed::told(own), &expr, ty).is_some()
     }
 
-    fn name_if_needed(&mut self, function: &str, parameter: &Parameter, argument: &Argument) {
+    /// Whether a reader could take a value for another one without its name
+    fn needs_name(&self, parameter: &Parameter, argument: &Argument) -> bool {
         let same =
             matches!(&argument.value.kind, ExprKind::Name(name) if name.text == parameter.name);
-        if parameter.name_needed && !same {
-            let written = self.slice(argument.value.span).to_string();
-            let problem = Diagnostic::new(
-                ErrorCode::UnnamedArgument,
-                argument.value.span,
-                format!(
-                    "`{function}` needs the name of this value, as a reader could take it for another one"
-                ),
-            );
-            self.tell(problem.hint(format!("write `{}: {written}`", parameter.name)));
-        }
+        parameter.name_needed && !same
     }
 
     /// Finds the parameter for a value without a name by the type of the value
@@ -1217,7 +1230,7 @@ impl Checker<'_> {
         self.tell(problem.hint(hint));
     }
 
-    /// Values that could go to more than one parameter
+    /// Values that need a name, in one problem
     fn unnamed(
         &mut self,
         function: &str,
@@ -1230,7 +1243,7 @@ impl Checker<'_> {
         let mut left: Vec<usize> = (0..parameters.len()).filter(|at| open[*at]).collect();
         let mut written = Vec::new();
         let mut span: Option<Span> = None;
-        for (at, _) in unclear {
+        for (at, places) in unclear {
             let value = &arguments[*at].value;
             span = Some(span.map_or(value.span, |span| span.to(value.span)));
             let text = self.slice(value.span);
@@ -1239,10 +1252,10 @@ impl Checker<'_> {
             } else {
                 text
             };
-            let name = if left.is_empty() {
-                None
-            } else {
-                Some(&parameters[left.remove(0)].name)
+            let name = match places.as_slice() {
+                [only] => Some(&parameters[*only].name),
+                _ if left.is_empty() => None,
+                _ => Some(&parameters[left.remove(0)].name),
             };
             written.push(name.map_or(text.to_string(), |name| format!("{name}: {text}")));
         }
@@ -1255,11 +1268,17 @@ impl Checker<'_> {
         let problem = Diagnostic::new(
             ErrorCode::UnnamedArgument,
             span.unwrap_or_default(),
-            format!("this could be {names} of `{function}`"),
+            if unclear[0].1.len() > 1 {
+                format!("this could be {names} of `{function}`")
+            } else {
+                format!(
+                    "this is {names} of `{function}`, and a reader could take it for something else"
+                )
+            },
         );
         self.tell(
             problem
-                .mismatch("the name of the parameter", "a value alone")
+                .mismatch("a name for each", "a value alone")
                 .hint(format!("write `{}`", written.join(", "))),
         );
     }
@@ -1334,4 +1353,84 @@ enum ByType {
     Several(Vec<usize>),
     /// It has a problem of its own
     Told,
+}
+
+/// What to write for a call that other languages and CAD programs have under another name
+fn habit(name: &str, on_list: bool) -> Option<&'static str> {
+    let of_list = match name {
+        "map" | "filter" | "for_each" | "forEach" | "iter" | "flat_map" => {
+            Some("write a loop, which gives a list: `for x in list if x > 0mm { x * 2 }`")
+        }
+        "fold" | "reduce" => Some("write `for x in list with sum = 0mm { sum + x }`"),
+        "push" | "append" | "add" | "extend" => Some(
+            "a list does not change. A loop gives one, `for x in xs { f(x) }`, and `a.concat(b)` puts two together",
+        ),
+        "length" | "size" | "count" => Some("write `list.len()`"),
+        "get" | "at" => Some("write `list[0]`"),
+        "reverse" | "rev" => Some("write `list.reversed()`"),
+        "flatten" => Some("write `list.flat()`"),
+        "min" | "max" => {
+            Some("write `for x in list with most = 0mm { max(most, x) }`, or the same with `min`")
+        }
+        _ => None,
+    };
+    if let Some(hint) = of_list.filter(|_| on_list) {
+        return Some(hint);
+    }
+    Some(match name {
+        "unwrap" | "expect" => {
+            "write `?` for a step that can fail, and `value.or(other)` for a value that may be missing"
+        }
+        "unwrap_or" | "unwrap_or_else" => "write `value.or(other)`",
+        "clone" | "to_owned" | "borrow" | "copy" => {
+            "leave it out. Values do not change, so any number of places can use one"
+        }
+        "union" | "add" | "merge" | "fuse" | "combine" => "write `a.join(b)?`",
+        "subtract" | "difference" | "minus" | "remove" => "write `a.cut(b)?`",
+        "intersection" | "intersect" => "write `a.common(b)?`",
+        "translate" | "shift" | "move" | "translated" | "position" | "moved_by" => {
+            "write `a.moved((0mm, 0mm, 5mm))?`"
+        }
+        "rotate" | "rotated" | "turned" => {
+            "write `a.moved(turn(30deg, around: Z))?` for a solid, and `drawing.turned(30deg)?` for a drawing"
+        }
+        "scale" | "scaled" => {
+            "write `a.moved(stretch(x: 2, y: 2, z: 2, center: (0mm, 0mm, 0mm)))?` for a solid, and `drawing.scaled(2)?` for a drawing"
+        }
+        "mirrored" | "flip" | "flipped" => {
+            "write `a.moved(mirror(through: plane))?` for a solid, and `drawing.mirrored()?` for a drawing"
+        }
+        "cube" | "cuboid" | "block" => {
+            "write `box(width: 1mm, depth: 1mm, height: 1mm, center: (0mm, 0mm, 0mm))?`"
+        }
+        "ball" => "write `sphere(radius: 1mm, center: (0mm, 0mm, 0mm))?`",
+        "square" | "rect" => "write `rectangle(width: 1mm, height: 1mm)?`",
+        "linear_extrude" | "extruded" => "write `drawing.extrude(1mm)?`",
+        "rotate_extrude" | "lathe" => "write `drawing.revolve(around: Y)?`",
+        "move_to" | "start" | "begin" => "write `path(from: (0mm, 0mm))?`",
+        "line_to" => "write `path.line((1mm, 2mm))?`",
+        "curve_to" | "bezier" | "spline" => {
+            "write `path.curve(leave: (1mm, 0mm), arrive: (2mm, 1mm), to: (2mm, 2mm))?`"
+        }
+        "fillet" | "chamfer" | "bevel" | "rounded" | "beveled" => {
+            "round the drawing before it becomes a solid: `drawing.rounded(1mm)?`, or `drawing.beveled(1mm)?` for straight corners"
+        }
+        "text" => "write `font.draw(\"text\", size: 5mm)?`",
+        "bounding_box" | "bbox" | "extent" => "write `a.bounds()`",
+        "println" | "print" | "echo" | "log" => "write `dbg(value)`",
+        "to_f64" | "as_f64" | "f64" => "leave it out. A whole number fits wherever a number does",
+        "to_int" | "int" | "to_i64" => "write `x.floor()`, `x.round()` or `x.ceil()`",
+        "powi" | "powf" => "write `x.pow(2)`, and `x.squared()` for a quantity",
+        "vec2" | "v2" | "point2" | "xy" => "write `(1mm, 2mm)`",
+        "vec3" | "v3" | "point3" | "point" | "xyz" => "write `(1mm, 2mm, 3mm)`",
+        "mm" => "write the unit right behind the number: `5mm`, or multiply by it: `x * 1mm`",
+        "cm" => "write the unit right behind the number: `5cm`, or multiply by it: `x * 1cm`",
+        "inch" => "write the unit right behind the number: `5in`, or multiply by it: `x * 1in`",
+        "deg" | "degrees" => {
+            "write the unit right behind the number: `5deg`, or multiply by it: `x * 1deg`"
+        }
+        "assert" | "require" | "check" => "write `ensure(condition, \"reason\")?`",
+        "fail" | "error" | "panic" | "raise" | "throw" => "write `return Err(fault(\"reason\"))`",
+        _ => return None,
+    })
 }

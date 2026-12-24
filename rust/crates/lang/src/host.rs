@@ -333,7 +333,7 @@ pub type ReadFile = Rc<dyn Fn(&[u8]) -> Result<AnyCode, Fault>>;
 #[derive(Default)]
 pub struct Registry {
     functions: Vec<Function>,
-    constants: Vec<(&'static str, Type, AnyCode)>,
+    constants: Vec<(&'static str, &'static str, Type, AnyCode)>,
     cases: Vec<(Type, Function)>,
     widenings: Vec<(Type, Type, Make)>,
     files: Vec<(Type, ReadFile)>,
@@ -395,10 +395,19 @@ impl Registry {
         self
     }
 
-    /// Adds a value with a name
-    pub fn constant<T: Value>(&mut self, name: &'static str, value: T) -> &mut Self {
-        self.constants
-            .push((name, T::ty(), Kind::any(Code::constant(value.to_held()))));
+    /// Adds a value with a name, and one sentence for a reader
+    pub fn constant<T: Value>(
+        &mut self,
+        name: &'static str,
+        doc: &'static str,
+        value: T,
+    ) -> &mut Self {
+        self.constants.push((
+            name,
+            doc,
+            T::ty(),
+            Kind::any(Code::constant(value.to_held())),
+        ));
         self
     }
 
@@ -436,12 +445,14 @@ impl Registry {
         self.constants
             .iter()
             .find(|(own, ..)| *own == name)
-            .map(|(_, ty, code)| (ty, code))
+            .map(|(_, _, ty, code)| (ty, code))
     }
 
-    /// The names of all values
-    pub fn constant_names(&self) -> impl Iterator<Item = &'static str> {
-        self.constants.iter().map(|(name, ..)| *name)
+    /// The names of all values with what they are
+    pub fn constants(&self) -> impl Iterator<Item = (&'static str, &'static str, &Type)> {
+        self.constants
+            .iter()
+            .map(|(name, doc, ty, _)| (*name, *doc, ty))
     }
 
     /// All cases with their types
@@ -500,7 +511,7 @@ impl Registry {
         let others = self
             .constants
             .iter()
-            .map(|(_, ty, _)| ty)
+            .map(|(_, _, ty, _)| ty)
             .chain(self.files.iter().map(|(ty, _)| ty));
         of_functions
             .chain(others)

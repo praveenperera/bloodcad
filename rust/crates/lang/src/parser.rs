@@ -269,12 +269,27 @@ impl<'a> Parser<'a> {
             return Err(Told);
         }
         let found = self.shown(token);
-        let problem = if token.kind == Kind::End {
-            Diagnostic::new(
-                Code::Unclosed,
-                open,
-                format!("`{}` has no `{}`", self.slice(open), sign.text()),
-            )
+        let is_other_end = matches!(
+            token.kind,
+            Kind::Sign(Sign::CloseRound | Sign::CloseCurly | Sign::CloseSquare)
+        );
+        // what comes next cannot stand in a bracket, so the end is missing above it
+        let begins = token.starts_line
+            && matches!(
+                token.kind,
+                Kind::Word(
+                    Word::Let | Word::Fn | Word::Struct | Word::Enum | Word::Input | Word::Return
+                )
+            );
+        let problem = if token.kind == Kind::End || is_other_end || begins {
+            let message = format!("`{}` has no `{}`", self.slice(open), sign.text());
+            let problem = Diagnostic::new(Code::Unclosed, open, message)
+                .hint(format!("write `{}` where it ends", sign.text()));
+            if token.kind == Kind::End {
+                problem
+            } else {
+                problem.note(token.span, "it has to end before this")
+            }
         } else {
             Diagnostic::new(
                 Code::UnexpectedToken,
@@ -831,6 +846,15 @@ impl<'a> Parser<'a> {
             && self.token().kind != Kind::End
             && self.problems.len() < MOST_PROBLEMS
         {
+            // a function in the first column belongs to the file
+            let token = self.token();
+            let is_item = matches!(
+                token.kind,
+                Kind::Word(Word::Fn | Word::Struct | Word::Enum | Word::Input)
+            );
+            if token.starts_line && is_item && self.indent(token) == 0 {
+                break;
+            }
             // an earlier result was only a step after all
             if let Some(value) = result.take() {
                 statements.push(Statement::Do(value));
@@ -844,6 +868,8 @@ impl<'a> Parser<'a> {
             };
             if read.and_then(|()| self.line_ends()).is_err() {
                 failed = true;
+                // half of a statement is no value
+                result = None;
                 self.skip_statement(first);
                 // items in the first column mean that the rest of the block is lost
                 let token = self.token();

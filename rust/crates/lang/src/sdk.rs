@@ -607,10 +607,10 @@ fn solids(all: &mut Registry) {
 }
 
 fn places(all: &mut Registry) {
-    all.constant("X", Direction::X);
-    all.constant("Y", Direction::Y);
-    all.constant("Z", Direction::Z);
-    all.constant("GROUND", Plane::ground());
+    all.constant("X", "the direction to the right, along x", Direction::X);
+    all.constant("Y", "the direction to the back, along y", Direction::Y);
+    all.constant("Z", "the direction upward, along z", Direction::Z);
+    all.constant("GROUND", "the plane at a height of zero that faces upward, where a drawing lies if nothing else is said", Plane::ground());
     all.function(
         "reversed",
         "the other way",

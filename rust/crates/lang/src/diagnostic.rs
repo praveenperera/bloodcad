@@ -128,6 +128,8 @@ codes! {
     TextTooLong "text_too_long"
     /// A step of the geometry that failed. The report has its own code
     Geometry "geometry"
+    /// A mistake in BloodCAD itself
+    Internal "internal"
 }
 
 /// Whether a run goes on
