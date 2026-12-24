@@ -1,0 +1,8 @@
+/// `loads`: judges how much a part carries against gmsh and CalculiX, against formulas and against published tests.
+/// It is a workspace of its own, so nothing else of BloodCAD builds it
+Package {
+    name: "loads"
+    version: "0.1.0"
+    entry: "loads.main"
+    caps: [.Fs, .Stdio, .Env, .Process, .Scheduler]
+}

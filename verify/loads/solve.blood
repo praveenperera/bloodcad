@@ -1,0 +1,150 @@
+namespace loads
+
+/// The input of CalculiX for a mesh with its holds and loads
+///
+/// The loads become forces on points here and not in CalculiX, so the sum of them can be checked against what the holds push back
+/// `pushed` is the sum of the loads on all points that no hold has
+pub struct Deck { text: str, pushed: P, forces: Map<u64, P> }
+
+pub fn Mesh.deck(m: Mesh, c: Case) -> Deck fails { Trouble } {
+    let out = std.bytes.Bytes.with_capacity(m.points.len() * 64 + m.bricks.len() * 80)
+    out.push_str("*NODE, NSET=ALL\n")
+    for i in 0..m.points.len() { let a = m.points[i]; out.push_str("${i + 1},${card(a.x)},${card(a.y)},${card(a.z)}\n") }
+    out.push_str("*ELEMENT, TYPE=C3D10, ELSET=BODY\n")
+    for i in 0..m.bricks.len() {
+        out.push_u64(i + 1)
+        for a in m.bricks[i] { out.push_byte(','); out.push_u64(a + 1) }
+        out.push_byte('\n')
+    }
+    out.push_str("*MATERIAL, NAME=PLASTIC\n*ELASTIC\n${c.stuff.stiffness},${c.stuff.ratio}\n*SOLID SECTION, ELSET=BODY, MATERIAL=PLASTIC\n*BOUNDARY\n")
+    let fixed: Set<(u64, u64)> = Set.new()
+    for (six, label) in m.skins {
+        if label >= c.holds.len() { continue }
+        let (first, last): (u64, u64) = match c.holds[label].1 {
+            .Fixed => (1, 3)
+            .Slides => {
+                let .Flat { facing, .. } = c.holds[label].0 else { fail .Unreadable("only a flat face can slide") }
+                let axis: u64 = if facing.x.abs() > 0.99999 { 1 } else if facing.y.abs() > 0.99999 { 2 } else if facing.z.abs() > 0.99999 { 3 } else { fail .Unreadable("a face that slides has to be square to x, y or z") }
+                (axis, axis)
+            }
+        }
+        for a in six { for axis in first..=last { if fixed.insert((a, axis)) { out.push_str("${a + 1},$axis,$axis\n") } } }
+    }
+    if fixed.is_empty() { fail .Contradiction("the mesh lost its holds") }
+    let held: Set<u64> = Set.new()
+    for (a, _) in fixed.items_view() { let _ = held.insert(a) }
+    out.push_str("*NSET, NSET=HELD\n")
+    for a in held.items_view() { out.push_str("${a + 1}\n") }
+    let forces: Map<u64, P> = Map.new()
+    for i in 0..c.loads.len() { m.push_on(i + c.holds.len(), c.loads[i].1, mut forces)? }
+    let pushed = p(0.0, 0.0, 0.0)
+    out.push_str("*STEP\n*STATIC\n*CLOAD\n")
+    forces.for_each({ a, way =>
+        // CalculiX counts a load on a held point with what that point pushes back
+        if !held.contains(a) { pushed = pushed.plus(way) }
+        if way.x.abs() > 1e-12 { out.push_str("${a + 1},1,${card(way.x)}\n") }
+        if way.y.abs() > 1e-12 { out.push_str("${a + 1},2,${card(way.y)}\n") }
+        if way.z.abs() > 1e-12 { out.push_str("${a + 1},3,${card(way.z)}\n") }
+    })
+    out.push_str("*NODE PRINT, NSET=ALL\nU\n*NODE PRINT, NSET=HELD, TOTALS=ONLY\nRF\n*EL PRINT, ELSET=BODY\nE\n*END STEP\n")
+    Deck { text: out.to_str() catch { std.Malformed { .. } => fail .Tool("the input of CalculiX is no text") }, pushed, forces }
+}
+
+/// Shares of a triangle with six points at which a sum is exact for the square of the shapes: a place and its weight
+const SPOTS: [(f64, f64, f64); 6] = [
+    (0.445_948_490_915_965, 0.445_948_490_915_965, 0.223_381_589_678_011), (0.445_948_490_915_965, 0.108_103_018_168_070, 0.223_381_589_678_011)
+    (0.108_103_018_168_070, 0.445_948_490_915_965, 0.223_381_589_678_011), (0.091_576_213_509_771, 0.091_576_213_509_771, 0.109_951_743_655_322)
+    (0.091_576_213_509_771, 0.816_847_572_980_459, 0.109_951_743_655_322), (0.816_847_572_980_459, 0.091_576_213_509_771, 0.109_951_743_655_322)
+]
+/// How much each of the six points has to say at a place
+fn shapes(b: f64, c: f64) -> [f64; 6] {
+    let a = 1.0 - b - c
+    [a * (2.0 * a - 1.0), b * (2.0 * b - 1.0), c * (2.0 * c - 1.0), 4.0 * a * b, 4.0 * b * c, 4.0 * c * a]
+}
+
+/// Spreads a load over the points of its patch, so that it does the same work as on the surface
+fn Mesh.push_on(m: Mesh, label: u64, push: Push, mut forces: Map<u64, P>) fails { Trouble } {
+    let (area, turned) = (0.0f64, 0.0f64)
+    for (six, own) in m.skins { if own == label {
+        let size = m.skin(six).len() / 2.0
+        area += size
+        if push is .Twist { at, axis, .. } {
+            for (b, c, w) in SPOTS { let to = m.within(six, b, c).minus(at); let far = to.minus(axis.times(to.dot(axis))).len(); turned += w * size * far * far }
+        }
+    } }
+    if !(area > 0.0) { fail .Contradiction("the mesh lost a load") }
+    for (six, own) in m.skins { if own == label {
+        let around = m.skin(six)
+        let size = around.len() / 2.0
+        for (b, c, w) in SPOTS {
+            let pull = match push {
+                .Force { way } => way.times(1.0 / area)
+                .Pressure { size } => around.unit().times(-size)
+                .Twist { at, axis, moment } => axis.cross(m.within(six, b, c).minus(at)).times(moment / turned)
+            }
+            let shape = shapes(b, c)
+            for k in 0..6u64 { let old = forces.lookup(six[k]) ?? p(0.0, 0.0, 0.0); forces.insert(six[k], old.plus(pull.times(w * size * shape[k]))) }
+        }
+    } }
+}
+/// The way out of a piece of the surface, twice as long as its area
+fn Mesh.skin(m: Mesh, six: [u64; 6]) -> P { let a = m.points[six[0]]; m.points[six[1]].minus(a).cross(m.points[six[2]].minus(a)) }
+fn Mesh.within(m: Mesh, six: [u64; 6], b: f64, c: f64) -> P { let a = m.points[six[0]]; a.plus(m.points[six[1]].minus(a).times(b)).plus(m.points[six[2]].minus(a).times(c)) }
+
+/// What CalculiX found: the way of each point, and the strain at four places inside of each piece
+pub struct Solved { moved: Vec<P>, strain: Vec<[Tensor; 4]> }
+
+/// Reads the file that CalculiX prints, and refuses it when the holds do not push back what the loads push
+pub fn Solved.read(move bytes: Vec<u8>, m: Mesh, deck: Deck, stuff: Stuff) -> Solved fails { Trouble } {
+    let r = Reader.new(move bytes)
+    if !r.skip_to("displacements") { fail .Tool("CalculiX found no solution") }
+    r.line_end()
+    let moved: Vec<P> = Vec.with_capacity(m.points.len())
+    for i in 0..m.points.len() {
+        if r.whole()? != i + 1 { fail .Tool("CalculiX left out a point") }
+        moved.push(p(r.real()?, r.real()?, r.real()?))
+    }
+    if !r.skip_to("total force") { fail .Tool("CalculiX did not say what the holds push back") }
+    r.line_end()
+    let back = p(r.real()?, r.real()?, r.real()?)
+    let slack = 1e-4 * (deck.pushed.len() + back.len()) + 1e-6
+    // loads that add up to nothing leave nothing to compare with
+    if back.plus(deck.pushed).len() > slack { fail .Contradiction("the holds push back ${back.show()} N against loads of ${deck.pushed.show()} N") }
+    if !r.skip_to("strains") { fail .Tool("CalculiX printed no strain") }
+    r.line_end()
+    let strain: Vec<[Tensor; 4]> = Vec.with_capacity(m.bricks.len())
+    for i in 0..m.bricks.len() {
+        let four = [Tensor {}; 4]
+        for k in 0..4u64 {
+            if r.whole()? != i + 1 || r.whole()? != k + 1 { fail .Tool("CalculiX left out a piece") }
+            four[k] = Tensor { xx: r.real()?, yy: r.real()?, zz: r.real()?, xy: r.real()?, zx: r.real()?, yz: r.real()? }
+        }
+        strain.push(four)
+    }
+    let out = Solved { moved, strain }
+    out.must_keep_energy(m, deck, stuff)?
+    out
+}
+
+/// The strain at one of the four corners of a piece. It changes evenly inside of a piece with straight sides, so the four places
+/// that CalculiX prints say it exactly. Those lie at 0.5854 of one corner and 0.1382 of the others
+fn Solved.at_corner(s: Solved, brick: u64, corner: u64) -> Tensor {
+    let (near, far) = (0.585_410_196_624_968_5f64, 0.138_196_601_125_010_5f64)
+    let four = s.strain[brick]
+    let sum = Tensor {}
+    // the place number k + 1 of CalculiX is the one next to corner number k + 1
+    for k in 0..4u64 { sum = sum.plus(four[k], if k == corner { (1.0 - far) / (near - far) } else { -far / (near - far) }) }
+    sum
+}
+
+/// Refuses a strain that does not hold the work that the loads have done. This also proves that points, pieces and places were read in the
+/// right order
+fn Solved.must_keep_energy(s: Solved, m: Mesh, deck: Deck, stuff: Stuff) fails { Trouble } {
+    let (kept, done) = (0.0f64, 0.0f64)
+    for i in 0..m.bricks.len() { for strain in s.strain[i] { kept += m.size_of(i) / 4.0 * stuff.stress(strain).with(strain) } }
+    deck.forces.for_each({ a, way => done += way.dot(s.moved[a]) })
+    if !((kept - done).abs() < 0.001 * done) { fail .Contradiction("the strain holds ${short(kept)} N mm, but the loads did ${short(done)}") }
+}
+
+/// A number for CalculiX, which reads 20 characters and no more
+fn card(x: f64) -> str { digits(x, 12) }

@@ -1,0 +1,95 @@
+namespace loads
+
+/// A mistake that a solver could make, put into what it gets. So it works on any solver, and the expected answers stay as they are
+@derive(Copy, Eq, std.Show) pub enum Seed { WrongLayers, TooStiff, SlotClosed, MetersForMm, PushedBack, WrongPlace }
+
+pub fn all_seeds() -> Vec<Seed> { [.WrongLayers, .TooStiff, .SlotClosed, .MetersForMm, .PushedBack, .WrongPlace] }
+pub fn Seed.name(seed: Seed) -> str {
+    match seed {
+        .WrongLayers => "layers in the wrong direction", .TooStiff => "stiffness 1.5 times too high", .SlotClosed => "a slot closed by mistake"
+        .MetersForMm => "sizes a thousand times too large", .PushedBack => "a load that pushes from the other side", .WrongPlace => "a load 15 mm beside its place"
+    }
+}
+
+/// The part and the case with the mistake in them, or nothing where it cannot happen
+pub fn Seed.on(seed: Seed, one: Plan, s: Surface, c: Case) -> Option<(Surface, Case)> {
+    let same = Surface { points: s.points.clone(), corners: s.corners.clone() }
+    match seed {
+        .WrongLayers => .Some((same, Case { up: p(c.up.y, c.up.z, c.up.x), ..c.clone() }))
+        .TooStiff => .Some((same, Case { stuff: Stuff { stiffness: 1.5 * c.stuff.stiffness, ratio: c.stuff.ratio }, ..c.clone() }))
+        .SlotClosed => {
+            if one.part != "hairpin" { return .None }
+            // the outside of the part, without the slot between its two walls
+            let solid = box_surface(50.0, 10.0, 4.3)
+            let points: Vec<P> = [match one.turn { .None => a, .Some(turn) => turn.of(a) } for a in solid.points]
+            .Some((Surface { points, corners: solid.corners.clone() }, c.clone()))
+        }
+        .MetersForMm => {
+            let holds: Vec<(Patch, Grip)> = [(patch.larger(1000.0), grip) for (patch, grip) in c.holds]
+            let loads: Vec<(Patch, Push)> = [(patch.larger(1000.0), push) for (patch, push) in c.loads]
+            .Some((Surface { points: [a.times(1000.0) for a in s.points], corners: s.corners.clone() }, Case { holds, loads, ..c.clone() }))
+        }
+        .PushedBack => {
+            let loads: Vec<(Patch, Push)> = []
+            for (patch, push) in c.loads { loads.push((patch, match push {
+                .Force { way } => Push.Force { way: way.times(-1.0) }
+                .Pressure { size } => .Pressure { size: -size }
+                .Twist { at, axis, moment } => .Twist { at, axis, moment: -moment }
+            })) }
+            .Some((same, Case { loads, ..c.clone() }))
+        }
+        .WrongPlace => {
+            let loads: Vec<(Patch, Push)> = []
+            let middle = s.bounds().0.plus(s.bounds().1).times(0.5)
+            for (patch, push) in c.loads {
+                let .Flat { at, facing, first, wide, deep } = patch else { return .None }
+                // toward the middle of the part, so that it still lies on the same face
+                let side = if middle.minus(at).dot(first) < 0.0 { -1.0 } else { 1.0 }
+                loads.push((Patch.Flat { at: at.plus(first.times(15.0 * side)), facing, first, wide, deep }, push))
+            }
+            .Some((same, Case { loads, ..c.clone() }))
+        }
+    }
+}
+fn Patch.larger(patch: Patch, k: f64) -> Patch {
+    match patch {
+        .Flat { at, facing, first, wide, deep } => Patch.Flat { at: at.times(k), facing, first, wide: wide * k, deep: deep * k }
+        .Round { at, axis, radius, long } => Patch.Round { at: at.times(k), axis, radius: radius * k, long: long * k }
+    }
+}
+
+/// A box from the origin, as twelve triangles
+pub fn box_surface(x: f64, y: f64, z: f64) -> Surface {
+    let points: Vec<P> = [p(0.0, 0.0, 0.0), p(x, 0.0, 0.0), p(x, y, 0.0), p(0.0, y, 0.0), p(0.0, 0.0, z), p(x, 0.0, z), p(x, y, z), p(0.0, y, z)]
+    let corners: Vec<[u64; 3]> = []
+    for f in [[0u64, 3, 2, 1], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]] { corners.push([f[0], f[1], f[2]]); corners.push([f[0], f[2], f[3]]) }
+    Surface { points, corners }
+}
+
+/// Who gives the answers
+pub enum Subject {
+    /// The reference itself with one coarse mesh, to try the comparison without any other solver. It says that it is good to 12 %
+    Rough { image: str }
+    /// Files with the answers of any solver, one for each case, named as the case with `.answer` behind
+    Files { folder: str }
+}
+
+pub fn Subject.answer(subject: Subject, name: str, s: Surface, c: Case, work: str) -> Answer needs { Machine } fails { Trouble, std.sys.IoError } {
+    match subject {
+        .Files { folder } => Answer.parse(text_of("$folder/$name.answer")?)?
+        .Rough { image } => {
+            let patches = c.patches()
+            let size = std.f64.max(s.thinnest(), std.f64.cbrt(s.volume() / 700.0))
+            // 0.4 mm for a part of usual size, and as much of a part of any other size
+            let fine = std.f64.min(size, 0.4 * std.f64.max(1.0, std.f64.cbrt(s.volume()) / 30.0))
+            let found = solve(s.scored(patches).facets(patches)?, c, Grain { coarse: size, fine }, Bench { image: image.clone(), folder: work.clone() })?.found
+            let times = match c.question { .Carries => 1.0, .Opens { by } => by / found.way }
+            // half a mm away from an edge, or as far as the part has points
+            let strain = found.peaks[2].strain.times(times)
+            let numbers = Numbers { measure: .Strain, way: .Some(around(found.way * times)), along: .Some(around(strain.along)), across: .Some(around(strain.across)) }
+            if strain.along > c.limits.along || strain.across > c.limits.across { .Fails { numbers } } else { .Holds { numbers } }
+        }
+    }
+}
+/// A range of 12 % to both sides, also for a number below 0
+fn around(x: f64) -> Range { Range { value: x, from: x - 0.12 * x.abs(), to: x + 0.12 * x.abs() } }

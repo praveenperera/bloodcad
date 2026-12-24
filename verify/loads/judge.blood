@@ -1,0 +1,54 @@
+namespace loads
+
+/// One mesh with its solution
+pub struct Run { mesh: Mesh, field: Field, found: Found }
+
+/// Lets gmsh fill a body and CalculiX solve it
+pub fn solve(body: Facets, c: Case, grain: Grain, bench: Bench) -> Run needs { Machine } fails { Trouble, std.sys.IoError } {
+    let lines = body.lines(c.held())?
+    std.sys.Fs.make_dir_all(bench.folder)?
+    // an old result must not stand in for a failed run
+    for old in ["part.msh", "part.dat"] { if std.sys.Fs.exists("${bench.folder}/$old")? { std.sys.Fs.remove_tree("${bench.folder}/$old")? } }
+    std.sys.write_text("${bench.folder}/part.geo", body.geo(lines, grain)?)?
+    let _ = bench.run(["gmsh", "-3", "-order", "2", "-format", "msh22", "-v", "2", "part.geo", "-o", "part.msh"])?
+    let mesh = Mesh.read(std.sys.Fs.read("${bench.folder}/part.msh")?)?
+    if (mesh.volume() / body.volume() - 1.0).abs() > 1e-4 { fail .Contradiction("the mesh has ${short(mesh.volume())} mm3, and the part ${short(body.volume())}") }
+    let deck = mesh.deck(c)?
+    std.sys.write_text("${bench.folder}/part.inp", deck.text)?
+    let _ = bench.run(["ccx", "part"])?
+    let solved = Solved.read(std.sys.Fs.read("${bench.folder}/part.dat")?, mesh, deck, c.stuff)?
+    let sharp: Vec<Sharp> = [Sharp { from: body.points[lines.ends[i].0], to: body.points[lines.ends[i].1] } for i in 0..lines.ends.len() if lines.sharp[i]]
+    let field = solved.field(mesh)
+    let found = field.found(mesh, c, sharp)
+    Run { mesh, field, found }
+}
+
+/// The volume between flat faces
+pub fn Facets.volume(f: Facets) -> f64 {
+    let (sum, start) = (0.0f64, f.points[f.faces[0].loops[0][0]])
+    for face in f.faces { for chain in face.loops { for k in 0..chain.len() {
+        sum += f.points[chain[0]].minus(start).cross(f.points[chain[k]].minus(start)).dot(f.points[chain[(k + 1) % chain.len()]].minus(start)) / 6.0
+    } } }
+    sum
+}
+
+/// The strain at a place inside of the body, between the corners of the piece around it
+pub fn Run.at(r: Run, place: P) -> Tensor fails { Trouble } {
+    for b in r.mesh.bricks {
+        let (a, u, v, w) = (r.mesh.points[b[0]], r.mesh.points[b[1]], r.mesh.points[b[2]], r.mesh.points[b[3]])
+        let (du, dv, dw, d) = (u.minus(a), v.minus(a), w.minus(a), place.minus(a))
+        let all = du.cross(dv).dot(dw)
+        let (s, t, q) = (d.cross(dv).dot(dw) / all, du.cross(d).dot(dw) / all, du.cross(dv).dot(d) / all)
+        if s < -1e-6 || t < -1e-6 || q < -1e-6 || s + t + q > 1.000001 { continue }
+        return Tensor {}.plus(r.field.strain[b[0]], 1.0 - s - t - q).plus(r.field.strain[b[1]], s).plus(r.field.strain[b[2]], t).plus(r.field.strain[b[3]], q)
+    }
+    fail .Contradiction("no piece of the mesh lies at ${place.show()}")
+}
+fn Run.near(r: Run, place: P) -> u64 {
+    let best: u64 = 0
+    for i in 0..r.mesh.points.len() { if r.mesh.points[i].minus(place).len() < r.mesh.points[best].minus(place).len() { best = i } }
+    best
+}
+/// The point of the mesh that is nearest to a place, and how it moves
+pub fn Run.nearest(r: Run, place: P) -> P { r.mesh.points[r.near(place)] }
+pub fn Run.moved_at(r: Run, place: P) -> P { r.field.moved[r.near(place)] }

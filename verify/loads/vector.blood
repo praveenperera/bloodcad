@@ -1,0 +1,80 @@
+namespace loads
+
+/// A place or a way, in mm
+@derive(Copy, Eq, std.Show) pub struct P { x: f64, y: f64, z: f64 }
+
+pub fn p(x: f64, y: f64, z: f64) -> P { P { x, y, z } }
+pub fn P.plus(a: P, b: P) -> P { p(a.x + b.x, a.y + b.y, a.z + b.z) }
+pub fn P.minus(a: P, b: P) -> P { p(a.x - b.x, a.y - b.y, a.z - b.z) }
+pub fn P.times(a: P, k: f64) -> P { p(a.x * k, a.y * k, a.z * k) }
+pub fn P.dot(a: P, b: P) -> f64 { a.x * b.x + a.y * b.y + a.z * b.z }
+pub fn P.cross(a: P, b: P) -> P { p(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x) }
+pub fn P.len(a: P) -> f64 { a.dot(a).sqrt() }
+/// The same way with length one. Who asks has made sure that it has a length
+pub fn P.unit(a: P) -> P { a.times(1.0 / a.len()) }
+/// Some way at a right angle to this one, with length one
+pub fn P.square_to(a: P) -> P {
+    let other = if a.x.abs() < 0.6 * a.len() { p(1.0, 0.0, 0.0) } else { p(0.0, 1.0, 0.0) }
+    a.cross(other).unit()
+}
+/// The distance from this place to the nearest place between two others
+pub fn P.to_segment(a: P, from: P, to: P) -> f64 {
+    let way = to.minus(from)
+    let share = std.f64.clamp(a.minus(from).dot(way) / way.dot(way), 0.0, 1.0)
+    a.minus(from.plus(way.times(share))).len()
+}
+
+/// A symmetric tensor: strain with its shear as half of the change of the angle, or stress in MPa
+@derive(Copy, std.Show) pub struct Tensor { xx: f64 = 0.0, yy: f64 = 0.0, zz: f64 = 0.0, xy: f64 = 0.0, yz: f64 = 0.0, zx: f64 = 0.0 }
+
+pub fn Tensor.plus(a: Tensor, b: Tensor, k: f64) -> Tensor {
+    Tensor { xx: a.xx + k * b.xx, yy: a.yy + k * b.yy, zz: a.zz + k * b.zz, xy: a.xy + k * b.xy, yz: a.yz + k * b.yz, zx: a.zx + k * b.zx }
+}
+/// What it does to a way
+pub fn Tensor.on(t: Tensor, v: P) -> P { p(t.xx * v.x + t.xy * v.y + t.zx * v.z, t.xy * v.x + t.yy * v.y + t.yz * v.z, t.zx * v.x + t.yz * v.y + t.zz * v.z) }
+pub fn Tensor.trace(t: Tensor) -> f64 { t.xx + t.yy + t.zz }
+/// The sum of all products of two tensors, as in stress times strain
+pub fn Tensor.with(a: Tensor, b: Tensor) -> f64 { a.xx * b.xx + a.yy * b.yy + a.zz * b.zz + 2.0 * (a.xy * b.xy + a.yz * b.yz + a.zx * b.zx) }
+
+/// A plastic that is equally stiff in every direction
+@derive(Copy, Eq, std.Show) pub struct Stuff { stiffness: f64, ratio: f64 }
+
+pub fn Stuff.stress(m: Stuff, strain: Tensor) -> Tensor {
+    let shear = m.stiffness / (1.0 + m.ratio)
+    let even = shear * m.ratio / (1.0 - 2.0 * m.ratio) * strain.trace()
+    Tensor {}.plus(strain, shear).plus(Tensor { xx: 1.0, yy: 1.0, zz: 1.0 }, even)
+}
+
+/// What the layers of a print feel of a tensor. Each number is positive when it is there
+@derive(Copy, Eq, std.Show) pub struct Felt {
+    /// The strongest pull in any direction along the layers
+    along: f64 = 0.0
+    /// The strongest push in any direction along the layers
+    along_push: f64 = 0.0
+    /// The pull that takes layers apart
+    across: f64 = 0.0
+    across_push: f64 = 0.0
+    /// The slide of one layer on the next
+    slide: f64 = 0.0
+}
+
+/// Splits a tensor into what is along and across the layers, when `up` is the direction of the print
+pub fn Tensor.felt(t: Tensor, up: P, side: P) -> Felt {
+    let front = up.cross(side)
+    let (on_up, on_side, on_front) = (t.on(up), t.on(side), t.on(front))
+    let (a, b, c) = (on_side.dot(side), on_front.dot(front), on_side.dot(front))
+    let (middle, reach) = ((a + b) / 2.0, std.f64.hypot((a - b) / 2.0, c))
+    let across = on_up.dot(up)
+    Felt {
+        along: std.f64.max(middle + reach, 0.0), along_push: std.f64.max(reach - middle, 0.0)
+        across: std.f64.max(across, 0.0), across_push: std.f64.max(-across, 0.0), slide: std.f64.hypot(on_up.dot(side), on_up.dot(front))
+    }
+}
+
+pub fn Felt.most(a: Felt, b: Felt) -> Felt {
+    Felt {
+        along: std.f64.max(a.along, b.along), along_push: std.f64.max(a.along_push, b.along_push), across: std.f64.max(a.across, b.across)
+        across_push: std.f64.max(a.across_push, b.across_push), slide: std.f64.max(a.slide, b.slide)
+    }
+}
+pub fn Felt.times(a: Felt, k: f64) -> Felt { Felt { along: a.along * k, along_push: a.along_push * k, across: a.across * k, across_push: a.across_push * k, slide: a.slide * k } }

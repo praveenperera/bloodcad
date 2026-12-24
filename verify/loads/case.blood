@@ -1,0 +1,178 @@
+namespace loads
+
+/// How a part of the surface is held
+@derive(Copy, Eq, std.Show) pub enum Grip {
+    /// It does not move at all
+    Fixed
+    /// It stays in its plane and slides there, as on a mirror. Only for a face square to x, y or z
+    Slides
+}
+/// What pulls or pushes a part of the surface
+@derive(Copy, Eq, std.Show) pub enum Push {
+    /// A force in N, the same on each mm2
+    Force { way: P }
+    /// MPa toward the surface
+    Pressure { size: f64 }
+    /// A moment in N mm around an axis, as slides that grow with the distance from it
+    Twist { at: P, axis: P, moment: f64 }
+}
+/// What is asked about a part
+@derive(Copy, Eq, std.Show) pub enum Question {
+    /// Does it hold these loads?
+    Carries
+    /// Does it hold when the first load moves its place so many mm along the load? The size of the load does not matter then
+    Opens { by: f64 }
+}
+
+/// How much strain a plastic takes, along and across its layers
+@derive(Copy, Eq, std.Show) pub struct Limits { along: f64, across: f64 }
+
+/// A part with its holds and loads, as a file of `cases/` says it
+pub struct Case {
+    /// The STL file beside the text
+    part: str
+    stuff: Stuff
+    limits: Limits
+    /// The direction in which the printer adds layers
+    up: P
+    holds: Vec<(Patch, Grip)>
+    loads: Vec<(Patch, Push)>
+    question: Question
+}
+
+/// Reads the text of a case. Each line begins with a word that says what it is, and a `#` starts a comment
+pub fn Case.parse(text: str) -> Case fails { Trouble } {
+    let (stuff, limits, up): (Option<Stuff>, Option<Limits>, Option<P>) = (.None, .None, .None)
+    let (holds, loads): (Vec<(Patch, Grip)>, Vec<(Patch, Push)>) = ([], [])
+    let question = Question.Carries
+    let part = ""
+    let row: u64 = 0
+    for line in text.lines() {
+        row += 1
+        let words = words_of(line.split("#")[0])
+        if words.is_empty() { continue }
+        let rest = Words { words, at: 1, row }
+        match rest.words[0] {
+            "part" => part = rest.word()?
+            "stiffness" => { let s = rest.above("a stiffness in MPa")?; rest.want("ratio")?; stuff = .Some(Stuff { stiffness: s, ratio: rest.number()? }) }
+            "allowed" => { rest.want("along")?; let a = rest.above("a strain")?; rest.want("across")?; limits = .Some(Limits { along: a, across: rest.above("a strain")? }) }
+            "up" => up = .Some(rest.way()?)
+            "hold" => holds.push((rest.patch()?, .Fixed))
+            "slide" => holds.push((rest.patch()?, .Slides))
+            "load" => {
+                let patch = rest.patch()?
+                let push = match rest.word()? {
+                    "force" => Push.Force { way: rest.place()? }
+                    "pressure" => Push.Pressure { size: rest.number()? }
+                    "twist" => { let moment = rest.number()?; rest.want("around")?; let at = rest.place()?; rest.want("along")?; Push.Twist { at, axis: rest.way()?, moment } }
+                    _ => fail rest.wrong("force, pressure or twist")
+                }
+                loads.push((patch, push))
+            }
+            "opens" => question = .Opens { by: rest.above("a way in mm")? }
+            _ => { rest.at = 0; fail rest.wrong("stiffness, allowed, up, part, hold, slide, load or opens") }
+        }
+        if rest.at < rest.words.len() { fail rest.wrong("the end of the line") }
+    }
+    let (Option.Some(stuff), Option.Some(limits), Option.Some(up)) = (stuff, limits, up) else { fail .Unreadable("a case needs the lines stiffness, allowed and up") }
+    if !(stuff.ratio >= 0.0 && stuff.ratio < 0.49) { fail .Unreadable("the ratio has to be from 0 to 0.49") }
+    if holds.is_empty() || loads.is_empty() { fail .Unreadable("a case needs a hold and a load") }
+    if question is .Opens { .. } && !(loads[0].1 is .Force { .. }) { fail .Unreadable("opens needs a force as its first load") }
+    if part.is_empty() || part.contains("/") { fail .Unreadable("a case needs a line with its part, a file in the same folder") }
+    Case { part, stuff, limits, up, holds, loads, question }
+}
+
+/// All patches, first those of the holds and then those of the loads. Their places in this list are the labels of a mesh
+pub fn Case.patches(c: Case) -> Vec<Patch> {
+    let out = [hold.0 for hold in c.holds]
+    for load in c.loads { out.push(load.0) }
+    out
+}
+pub fn Case.held(c: Case) -> Vec<u64> { [i for i in 0..c.holds.len()] }
+
+struct Words { words: Vec<str>, at: u64, row: u64 }
+fn Words.wrong(w: Words, wanted: str) -> Trouble { Trouble.Unreadable("line ${w.row}: ${if w.at < w.words.len() { w.words[w.at].clone() } else { "nothing" }} stands where $wanted belongs") }
+fn Words.word(mut w: Words) -> str fails { Trouble } {
+    if w.at >= w.words.len() { fail w.wrong("a word") }
+    w.at += 1
+    w.words[w.at - 1].clone()
+}
+fn Words.want(mut w: Words, word: str) fails { Trouble } { if w.at >= w.words.len() || w.words[w.at] != word { fail w.wrong(word) }; w.at += 1 }
+fn Words.number(mut w: Words) -> f64 fails { Trouble } {
+    if w.at >= w.words.len() { fail w.wrong("a number") }
+    w.at += 1
+    real_of(w.words[w.at - 1]) catch { trouble => { w.at -= 1; fail w.wrong("a number") } }
+}
+fn Words.above(mut w: Words, what: str) -> f64 fails { Trouble } { let x = w.number()?; if !(x > 0.0) { w.at -= 1; fail w.wrong("$what above 0") }; x }
+fn Words.place(mut w: Words) -> P fails { Trouble } { p(w.number()?, w.number()?, w.number()?) }
+fn Words.way(mut w: Words) -> P fails { Trouble } { let v = w.place()?; if !(v.len() > 1e-9) { w.at -= 3; fail w.wrong("a direction") }; v.unit() }
+/// `face X Y Z facing A B C size U V along D E F`, or `round d D at X Y Z along A B C long L`
+fn Words.patch(mut w: Words) -> Patch fails { Trouble } {
+    match w.word()? {
+        "face" => {
+            let at = w.place()?
+            w.want("facing")?
+            let facing = w.way()?
+            w.want("size")?
+            let (wide, deep) = (w.above("a size")?, w.above("a size")?)
+            w.want("along")?
+            let first = w.way()?
+            if first.dot(facing).abs() > 1e-6 { w.at -= 3; fail w.wrong("a direction in the face") }
+            Patch.Flat { at, facing, first, wide, deep }
+        }
+        "round" => {
+            w.want("d")?
+            let d = w.above("a diameter")?
+            w.want("at")?
+            let at = w.place()?
+            w.want("along")?
+            let axis = w.way()?
+            w.want("long")?
+            Patch.Round { at, axis, radius: d / 2.0, long: w.above("a length")? }
+        }
+        _ => { w.at -= 1; fail w.wrong("face or round") }
+    }
+}
+
+fn P.words(a: P) -> str { "${digits(a.x, 9)} ${digits(a.y, 9)} ${digits(a.z, 9)}" }
+fn Patch.words(patch: Patch) -> str {
+    match patch {
+        .Flat { at, facing, first, wide, deep } => "face ${at.words()} facing ${facing.words()} size ${short(wide)} ${short(deep)} along ${first.words()}"
+        .Round { at, axis, radius, long } => "round d ${short(2.0 * radius)} at ${at.words()} along ${axis.words()} long ${short(long)}"
+    }
+}
+/// The lines of a case, as `Case.parse` reads them
+pub fn Case.words(c: Case) -> str {
+    let out = "part ${c.part}\nstiffness ${short(c.stuff.stiffness)} ratio ${short(c.stuff.ratio)}\nallowed along ${short(c.limits.along)} across ${short(c.limits.across)}\nup ${c.up.words()}\n"
+    for (patch, grip) in c.holds { out.push("${match grip { .Fixed => "hold", .Slides => "slide" }} ${patch.words()}\n") }
+    for (patch, push) in c.loads {
+        out.push("load ${patch.words()} ")
+        out.push(match push {
+            .Force { way } => "force ${way.words()}\n"
+            .Pressure { size } => "pressure ${short(size)}\n"
+            .Twist { at, axis, moment } => "twist ${short(moment)} around ${at.words()} along ${axis.words()}\n"
+        })
+    }
+    if c.question is .Opens { by } { out.push("opens ${short(by)}\n") }
+    out
+}
+
+fn Turn.patch(turn: Turn, patch: Patch) -> Patch {
+    match patch {
+        .Flat { at, facing, first, wide, deep } => Patch.Flat { at: turn.of(at), facing: turn.of(facing), first: turn.of(first), wide, deep }
+        .Round { at, axis, radius, long } => Patch.Round { at: turn.of(at), axis: turn.of(axis), radius, long }
+    }
+}
+/// The same case for a part that lies another way in its file. Nothing about the answer changes
+pub fn Case.turned(c: Case, turn: Turn) -> Case {
+    let loads: Vec<(Patch, Push)> = []
+    for (patch, push) in c.loads {
+        let new = match push {
+            .Force { way } => Push.Force { way: turn.of(way) }
+            .Pressure { size } => Push.Pressure { size }
+            .Twist { at, axis, moment } => Push.Twist { at: turn.of(at), axis: turn.of(axis), moment }
+        }
+        loads.push((turn.patch(patch), new))
+    }
+    Case { part: c.part.clone(), stuff: c.stuff, limits: c.limits, up: turn.of(c.up), holds: [(turn.patch(patch), grip) for (patch, grip) in c.holds], loads, question: c.question }
+}

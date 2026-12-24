@@ -1,0 +1,149 @@
+namespace loads
+
+/// Between which numbers the truth lies, as far as the reference knows it
+///
+/// Away from sharp lines both ends are the same but for the error of the mesh. At an inner edge or the edge of a hold, strain has no limit
+/// in theory, and what breaks a print there is the strain some way off. So the band goes from the strain at `FAR` to that at `NEAR`
+@derive(Copy, Eq, std.Show) pub struct Band { low: f64, high: f64 }
+
+/// Steps of `AWAY`, in mm
+const NEAR: f64 = 0.25
+const FAR: f64 = 1.0
+
+/// What has to come out
+@derive(Copy, Eq, std.Show) pub enum Truth {
+    MustHold
+    /// The band reaches over the limit, or strain and stress disagree, so nobody may be blamed for either verdict
+    Either
+    MustFail
+}
+
+fn band(near: Sure, far: Sure) -> Band {
+    // farther away there is never more, but the mesh errs on both
+    Band { low: std.f64.min(far.low(), near.low()), high: std.f64.max(near.high(), far.high()) }
+}
+fn at_distance(rings: [Ring], away: f64) -> Ring {
+    let best = rings[0]
+    // a part that is too small to have a point so far from an edge gives the farthest that it has
+    for one in rings { if one.away <= away + 1e-9 { best = one } }
+    best
+}
+pub fn Expected.rings(e: Expected, m: Measure) -> [Ring] { match m { .Strain => e.strain, .Stress => e.stress } }
+pub fn Expected.along(e: Expected, m: Measure) -> Band { band(at_distance(e.rings(m), NEAR).along, at_distance(e.rings(m), FAR).along) }
+pub fn Expected.across(e: Expected, m: Measure) -> Band { band(at_distance(e.rings(m), NEAR).across, at_distance(e.rings(m), FAR).across) }
+
+/// The verdict that follows from the bands. Only what strain and stress both say is a must
+pub fn Expected.truth(e: Expected, limits: Limits) -> Truth {
+    let (holds, fails): (u64, u64) = (0, 0)
+    for m in [Measure.Strain, Measure.Stress] {
+        let (along, across) = (e.along(m), e.across(m))
+        if along.high <= limits.along && across.high <= limits.across { holds += 1 }
+        if along.low > limits.along || across.low > limits.across { fails += 1 }
+    }
+    if holds == 2 { .MustHold } else if fails == 2 { .MustFail } else { .Either }
+}
+
+/// How a number of a solver lies beside its band
+@derive(Copy, Eq, std.Show) pub enum Fit {
+    /// The solver gave none
+    Missing
+    /// Both use less than a tenth of what the plastic takes, so nobody will ever ask
+    Small
+    /// Its range meets the band. `off` is how far its number itself lies outside, below 0 when it is on the unsafe side
+    Inside { off: f64 }
+    /// Its range ends before the band begins, on the side where the part seems stronger or stiffer than it is
+    Unsafe { by: f64, off: f64 }
+    /// Its range begins behind the band
+    TooCareful { by: f64, off: f64 }
+}
+pub fn Fit.off(f: Fit) -> Option<f64> { match f { .Inside { off } | .Unsafe { off, .. } | .TooCareful { off, .. } => .Some(off), .Missing | .Small => .None } }
+
+/// `least` is the size below which nobody asks
+fn fit(range: Option<Range>, b: Band, least: f64) -> Fit {
+    let .Some(r) = range else { return .Missing }
+    if b.high < least && r.to < least { return .Small }
+    let off = if r.value < b.low { r.value / b.low - 1.0 } else if r.value > b.high { r.value / b.high - 1.0 } else { 0.0 }
+    if r.to < b.low { .Unsafe { by: r.to / b.low - 1.0, off } } else if r.from > b.high { .TooCareful { by: r.from / b.high - 1.0, off } } else { .Inside { off } }
+}
+
+/// One case beside the answer of a solver
+pub struct Judged { name: str, truth: Truth, answer: Answer, way: Fit, along: Fit, across: Fit, range: f64 }
+
+pub fn judge(name: str, c: Case, e: Expected, move answer: Answer) -> Judged {
+    let out = Judged { name: name.clone(), truth: e.truth(c.limits), answer, way: .Missing, along: .Missing, across: .Missing, range: 0.0 }
+    let .Some(n) = out.answer.numbers() else { return out }
+    // when the way is given, both only repeat it
+    if c.question is .Carries { out.way = fit(n.way, Band { low: e.way.low(), high: e.way.high() }, 0.0) }
+    out.along = fit(n.along, e.along(n.measure), c.limits.along / 10.0)
+    out.across = fit(n.across, e.across(n.measure), c.limits.across / 10.0)
+    for one in [n.way, n.along, n.across] { if one is .Some(r) && r.value > 0.0 { out.range = std.f64.max(out.range, (r.to - r.from) / 2.0 / r.value) } }
+    out
+}
+/// The worst fault there is: a part would break, and the solver says that it holds
+pub fn Judged.is_dangerous(j: Judged) -> bool { j.truth is .MustFail && j.answer is .Holds { .. } }
+/// Whether nothing of the answer contradicts the reference
+pub fn Judged.is_right(j: Judged) -> bool {
+    let wrong_word = (j.truth is .MustFail && j.answer is .Holds { .. }) || (j.truth is .MustHold && j.answer is .Fails { .. }) || j.answer is .Broken { .. }
+    !wrong_word && ![j.way, j.along, j.across].any({ f => f is .Unsafe { .. } | .TooCareful { .. } })
+}
+
+/// How many cases of one number lie where
+@derive(Copy, Eq, std.Show) pub struct Tally { inside: u64 = 0, too_careful: u64 = 0, unsafe_ones: u64 = 0, small: u64 = 0, missing: u64 = 0, worst_unsafe: f64 = 0.0, worst_careful: f64 = 0.0 }
+pub fn tally(fits: [Fit]) -> Tally {
+    let t = Tally {}
+    for f in fits {
+        match f {
+            .Missing => t.missing += 1
+            .Small => t.small += 1
+            .Inside { .. } => t.inside += 1
+            .Unsafe { .. } => t.unsafe_ones += 1
+            .TooCareful { .. } => t.too_careful += 1
+        }
+        if f.off() is .Some(off) { t.worst_unsafe = std.f64.min(t.worst_unsafe, off); t.worst_careful = std.f64.max(t.worst_careful, off) }
+    }
+    t
+}
+pub fn Tally.asked(t: Tally) -> u64 { t.inside + t.too_careful + t.unsafe_ones }
+fn Tally.words(t: Tally) -> str {
+    if t.asked() == 0 { return "no numbers" }
+    "${t.inside} of ${t.asked()} (${percent(t.inside.to_f64() / t.asked().to_f64())}) within the range that the solver gives, ${t.unsafe_ones} unsafe, ${t.too_careful} too careful. Its number is off by ${percent(t.worst_unsafe)} at worst on the unsafe side and by ${percent(t.worst_careful)} on the other. ${t.small} too small to matter, ${t.missing} missing"
+}
+
+/// All that there is to say about a solver
+pub fn report(all: [Judged]) -> str {
+    let out = ""
+    let along: Vec<Fit> = [j.along for j in all]
+    let across: Vec<Fit> = [j.across for j in all]
+    let way: Vec<Fit> = [j.way for j in all]
+    for j in all {
+        if j.is_right() { continue }
+        let said: Vec<str> = []
+        if j.is_dangerous() { said.push("it says holds, and the part breaks") } else if j.truth is .MustHold && j.answer is .Fails { .. } { said.push("it says fails, and the part holds") }
+        if j.answer is .Broken { why } { said.push("it broke off: $why") }
+        for (name, f) in [("bending", j.way), ("strain along the layers", j.along), ("strain across the layers", j.across)] {
+            match f {
+                .Unsafe { by, off } => said.push("$name is ${percent(off)} off, and its range ends ${percent(by)} short")
+                .TooCareful { by, off } => said.push("$name is ${percent(off)} off, and its range begins ${percent(by)} above")
+                .Missing | .Small | .Inside { .. } => ()
+            }
+        }
+        out.push("${if j.is_dangerous() { "DANGER" } else { "wrong " }} ${j.name}: ${std.text.join(said, "; ")}\n")
+    }
+    out.push("bending: ${tally(way).words()}\nstrain along the layers: ${tally(along).words()}\nstrain across the layers: ${tally(across).words()}\n")
+    out.push("verdicts        must hold  either  must fail\n")
+    for word in ["holds", "fails", "unclear", "unsupported", "broken"] {
+        let row = word.clone()
+        while row.len() < 13 { row.push(" ") }
+        for (truth, width) in [(Truth.MustHold, 12u64), (.Either, 8), (.MustFail, 11)] {
+            let count: u64 = 0
+            for j in all { if j.truth == truth && j.answer.word() == word { count += 1 } }
+            let cell = "$count"
+            while cell.len() < width { cell = " $cell" }
+            row.push(cell)
+        }
+        out.push("$row\n")
+    }
+    let danger: Vec<str> = [j.name.clone() for j in all if j.is_dangerous()]
+    out.push(if danger.is_empty() { "no part that breaks is said to hold" } else { "${danger.len()} parts that break are said to hold: ${std.text.join(danger, ", ")}" })
+    out
+}

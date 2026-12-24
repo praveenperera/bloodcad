@@ -1,0 +1,167 @@
+namespace loads
+
+/// How large the pieces of a mesh are, in mm: far from sharp lines, and at them
+@derive(Copy, Eq, std.Show) pub struct Grain { coarse: f64, fine: f64 }
+
+/// The points from which a piece of the surface or of the body gets its strain
+pub struct Mesh {
+    points: Vec<P>
+    /// Ten points each: four corners, then the middles of the edges 12, 23, 31, 14, 24, 34, as CalculiX counts them
+    bricks: Vec<[u64; 10]>
+    /// Six points each, with the number of the hold or load
+    skins: Vec<([u64; 6], u64)>
+}
+
+/// The input of gmsh for a body between flat faces
+pub fn Facets.geo(f: Facets, lines: Lines, grain: Grain) -> str fails { Trouble } {
+    let out = std.bytes.Bytes.new()
+    out.push_str("Mesh.MshFileVersion = 2.2;\nMesh.SecondOrderLinear = 1;\nMesh.MeshSizeExtendFromBoundary = 0;\nMesh.MeshSizeFromPoints = 0;\nGeneral.NumThreads = 2;\n")
+    let used: Set<u64> = Set.new()
+    for (a, b) in lines.ends { for at in [a, b] {
+        if used.insert(at) { let place = f.points[at]; out.push_str("Point(${at + 1}) = {${place.x}, ${place.y}, ${place.z}};\n") }
+    } }
+    for i in 0..lines.ends.len() { out.push_str("Line(${i + 1}) = {${lines.ends[i].0 + 1}, ${lines.ends[i].1 + 1}};\n") }
+    let chains: u64 = 0
+    for i in 0..f.faces.len() {
+        let face = f.faces[i]
+        let names: Vec<(f64, str)> = []
+        for chain in face.loops {
+            chains += 1
+            let words: Vec<str> = []
+            let around = p(0.0, 0.0, 0.0)
+            for k in 0..chain.len() {
+                let (a, b) = (chain[k], chain[(k + 1) % chain.len()])
+                let .Some(id) = lines.id.lookup(edge_of(a, b)) else { fail .Shape("a face has an edge without a line") }
+                words.push(if a < b { "${id + 1}" } else { "-${id + 1}" })
+                around = around.plus(f.points[a].minus(f.points[chain[0]]).cross(f.points[b].minus(f.points[chain[0]])))
+            }
+            out.push_str("Curve Loop($chains) = {${std.text.join(words, ", ")}};\n")
+            names.push((around.dot(face.normal), "$chains"))
+        }
+        // gmsh wants the outline first, which is the one that runs around the face the right way
+        names.sort_by({ a, b => b.0.cmp(a.0) })
+        if names.len() > 1 && names[1].0 > 0.0 { fail .Shape("a face has two outlines at ${f.points[face.loops[0][0]].show()}") }
+        let list: Vec<str> = [name.1.clone() for name in names]
+        out.push_str("Plane Surface(${i + 1}) = {${std.text.join(list, ", ")}};\n")
+    }
+    let shells = f.shells()
+    for i in 0..shells.len() { out.push_str("Surface Loop(${i + 1}) = {${listed(shells[i])}};\n") }
+    let all: Vec<u64> = [i for i in 0..shells.len()]
+    out.push_str("Volume(1) = {${listed(all)}};\nPhysical Volume(1000) = {1};\n")
+    let labels: Map<u64, Vec<u64>> = Map.new()
+    for i in 0..f.faces.len() { if f.faces[i].label is .Some(label) {
+        let own = labels.lookup(label) ?? []
+        own.push(i)
+        labels.insert(label, own)
+    } }
+    labels.for_each({ label, own => out.push_str("Physical Surface(${label + 1}) = {${listed(own)}};\n") })
+    let sharp: Vec<u64> = [i for i in 0..lines.sharp.len() if lines.sharp[i]]
+    let bulk = short(grain.coarse)
+    if sharp.is_empty() { out.push_str("Mesh.MeshSizeMax = $bulk;\n") } else {
+        out.push_str("Field[1] = Distance;\nField[1].CurvesList = {${listed(sharp)}};\nField[1].Sampling = 200;\n")
+        out.push_str("Field[2] = Threshold;\nField[2].InField = 1;\nField[2].SizeMin = ${short(grain.fine)};\nField[2].SizeMax = $bulk;\n")
+        out.push_str("Field[2].DistMin = ${short(1.5 * grain.fine)};\nField[2].DistMax = ${short(1.5 * grain.fine + 2.5 * (grain.coarse - grain.fine))};\nBackground Field = 2;\nMesh.MeshSizeMax = $bulk;\n")
+    }
+    out.to_str() catch { std.Malformed { .. } => fail .Shape("the input of gmsh is no text") }
+}
+fn listed(ids: [u64]) -> str { let words: Vec<str> = ["${id + 1}" for id in ids]; std.text.join(words, ", ") }
+
+/// The faces of each closed shell. A hollow has one of its own. The outer one comes first
+fn Facets.shells(f: Facets) -> Vec<Vec<u64>> {
+    let faces_at: Map<u64, Vec<u64>> = Map.new()
+    for i in 0..f.faces.len() { for chain in f.faces[i].loops { for a in chain {
+        let own = faces_at.lookup(a) ?? []
+        own.push(i)
+        faces_at.insert(a, own)
+    } } }
+    let seen: Vec<bool> = [false for _ in f.faces]
+    let out: Vec<(f64, Vec<u64>)> = []
+    for start in 0..f.faces.len() {
+        if seen[start] { continue }
+        seen[start] = true
+        let shell: Vec<u64> = [start]
+        let (at, right) = (0u64, std.f64.NEG_INFINITY)
+        while at < shell.len() {
+            for chain in f.faces[shell[at]].loops { for a in chain {
+                right = std.f64.max(right, f.points[a].x)
+                for next in faces_at.lookup(a) ?? [] { if !seen[next] { seen[next] = true; shell.push(next) } }
+            } }
+            at += 1
+        }
+        out.push((right, shell))
+    }
+    out.sort_by({ a, b => b.0.cmp(a.0) })
+    [one.1.clone() for one in out]
+}
+
+/// Reads the numbers of a file one after the other, without a list of words
+pub struct Reader { bytes: Vec<u8>, at: u64 }
+pub fn Reader.new(move bytes: Vec<u8>) -> Reader { Reader { bytes, at: 0 } }
+/// Goes behind the next place of a text, and says whether it is there
+pub fn Reader.skip_to(mut r: Reader, mark: str) -> bool {
+    let found = std.bytes.find(r.bytes, r.at, r.bytes.len(), std.bytes.of_str(mark))
+    if found >= r.bytes.len() { return false }
+    r.at = found + mark.len()
+    true
+}
+/// The next word that blanks or line ends stand around, or nothing at the end
+fn Reader.word(mut r: Reader) -> (u64, u64) {
+    while r.at < r.bytes.len() && r.bytes[r.at] <= ' ' { r.at += 1 }
+    let from = r.at
+    while r.at < r.bytes.len() && r.bytes[r.at] > ' ' { r.at += 1 }
+    (from, r.at)
+}
+pub fn Reader.whole(mut r: Reader) -> u64 fails { Trouble } {
+    let (from, to) = r.word()
+    if from == to { fail .Tool("a file of gmsh or CalculiX ends too early") }
+    let value: u64 = 0
+    for k in from..to {
+        let b = r.bytes[k]
+        if b < '0' || b > '9' || value > 1_000_000_000_000 { fail .Tool("a file of gmsh or CalculiX has no whole number where one belongs") }
+        value = value * 10 + (b - '0').to_u64()
+    }
+    value
+}
+pub fn Reader.real(mut r: Reader) -> f64 fails { Trouble } {
+    let (from, to) = r.word()
+    std.num.parse_f64_bytes(r.bytes.view_of()[from..to]) catch { std.Malformed { .. } => fail .Tool("a file of gmsh or CalculiX has no number where one belongs") }
+}
+/// Goes to the next line, and says whether it is empty
+pub fn Reader.line_end(mut r: Reader) { while r.at < r.bytes.len() && r.bytes[r.at] != '\n' { r.at += 1 }; if r.at < r.bytes.len() { r.at += 1 } }
+
+/// Reads the mesh that gmsh wrote in its format 2.2
+pub fn Mesh.read(move bytes: Vec<u8>) -> Mesh fails { Trouble } {
+    let r = Reader.new(move bytes)
+    if !r.skip_to("$$Nodes") { fail .Tool("gmsh wrote no points") }
+    let count = r.whole()?
+    let ids: Map<u64, u64> = Map.new()
+    let points: Vec<P> = Vec.with_capacity(count)
+    for i in 0..count { ids.insert(r.whole()?, i); points.push(p(r.real()?, r.real()?, r.real()?)) }
+    if !r.skip_to("$$Elements") { fail .Tool("gmsh wrote no elements") }
+    let out = Mesh { points, bricks: [], skins: [] }
+    for _ in 0..r.whole()? {
+        let _ = r.whole()?
+        let (kind, tags, label) = (r.whole()?, r.whole()?, r.whole()?)
+        for _ in 1..tags { let _ = r.whole()? }
+        if kind == 9 {
+            let six = [0u64; 6]
+            for k in 0..6u64 { six[k] = ids.lookup(r.whole()?) ?? 0 }
+            out.skins.push((six, label - 1))
+        } else if kind == 11 {
+            let ten = [0u64; 10]
+            // gmsh counts the last two the other way round
+            for k in [0u64, 1, 2, 3, 4, 5, 6, 7, 9, 8] { ten[k] = ids.lookup(r.whole()?) ?? 0 }
+            out.bricks.push(ten)
+        } else { fail .Tool("gmsh wrote an element of kind $kind") }
+    }
+    if out.bricks.is_empty() { fail .Tool("gmsh filled the body with nothing") }
+    out
+}
+
+pub fn Mesh.size_of(m: Mesh, brick: u64) -> f64 {
+    let b = m.bricks[brick]
+    let a = m.points[b[0]]
+    m.points[b[1]].minus(a).cross(m.points[b[2]].minus(a)).dot(m.points[b[3]].minus(a)) / 6.0
+}
+pub fn Mesh.volume(m: Mesh) -> f64 { let sum = 0.0f64; for i in 0..m.bricks.len() { sum += m.size_of(i) }; sum }
+pub fn Grain.times(g: Grain, k: f64) -> Grain { Grain { coarse: g.coarse * k, fine: g.fine * k } }

@@ -1,0 +1,6 @@
+part block.stl
+stiffness 2000 ratio 0.36
+allowed along 0.012 across 0.005
+up 1 0 0
+hold face 0 5 5 facing -1 0 0 size 10 10 along 0 1 0
+load face 20 5 5 facing 1 0 0 size 10 10 along 0 1 0 force 1500 0 0

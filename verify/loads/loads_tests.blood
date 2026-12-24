@@ -1,0 +1,168 @@
+namespace loads
+
+/// How far two numbers are apart, as a share of the second one
+fn near(a: f64, b: f64, share: f64) -> bool { (a - b).abs() <= share * b.abs() }
+
+/// Two boxes that make an angle, as a file has it
+fn angle_file() -> Vec<u8> {
+    let outline: Vec<(f64, f64)> = [(0.0f64, 0.0f64), (60.0, 0.0), (60.0, 30.0), (30.0, 30.0), (30.0, 60.0), (0.0, 60.0)]
+    // six points and two fans of triangles
+    let points: Vec<P> = []
+    for z in [0.0f64, 4.0] { for (x, y) in outline { points.push(p(x, y, z)) } }
+    let corners: Vec<[u64; 3]> = []
+    for t in [[0u64, 1, 2], [0, 2, 3], [0, 3, 4], [0, 4, 5]] { corners.push([t[0], t[2], t[1]]); corners.push([t[0] + 6, t[1] + 6, t[2] + 6]) }
+    for i in 0..6u64 { let j = (i + 1) % 6; corners.push([i, j, j + 6]); corners.push([i, j + 6, i + 6]) }
+    Surface { points, corners }.to_stl()
+}
+
+test "a file becomes a closed surface, or an error" {
+    let s = Surface.read(angle_file())?
+    assert s.points.len() == 12 && s.corners.len() == 20
+    assert near(s.volume(), 2700.0 * 4.0, 1e-12) && near(s.area(), 2.0 * 2700.0 + 240.0 * 4.0, 1e-12)
+    assert near(s.thinnest(), 4.0, 1e-9)
+    let open = angle_file()
+    open.truncate(open.len() - 50)
+    open[80] = 19
+    let why = try { let _ = Surface.read(open)?; "" } catch { trouble => trouble.why() }
+    assert why.starts_with("the surface is open at ")
+    let why_text = try { let _ = Surface.read(std.bytes.of_str("solid\nvertex 1 2 x\nendsolid"))?; "" } catch { trouble => trouble.why() }
+    assert why_text == "x is no number"
+}
+
+test "triangles that face any way are turned out" {
+    let s = Surface.read(angle_file())?
+    for t in [0u64, 3, 7, 8, 15] { let c = s.corners[t]; s.corners[t] = [c[0], c[2], c[1]] }
+    let refused = try { s.must_be_closed()?; false } catch { trouble => trouble is .Shape { .. } }
+    assert refused
+    assert near(s.oriented()?.volume(), 10800.0, 1e-12)
+}
+
+test "a patch is cut out of a face without a change of the shape" {
+    let s = Surface.read(angle_file())?
+    let patch = Patch.Flat { at: p(50.0, 15.0, 4.0), facing: p(0.0, 0.0, 1.0), first: p(0.8, 0.6, 0.0), wide: 8.0, deep: 5.0 }
+    let end = Patch.Flat { at: p(60.0, 15.0, 2.0), facing: p(1.0, 0.0, 0.0), first: p(0.0, 1.0, 0.0), wide: 99.0, deep: 99.0 }
+    let scored = s.scored([patch, end])
+    scored.must_be_closed()?
+    assert near(scored.volume(), s.volume(), 1e-9) && near(scored.area(), s.area(), 1e-9)
+    assert near(patch.area(scored), 40.0, 1e-6)
+    // the other one reaches over the end of its face
+    assert near(end.area(scored), 120.0, 1e-9)
+    let body = scored.facets([patch, end])?
+    // 8 sides, and the patch
+    assert body.faces.len() == 9 && near(body.volume(), 10800.0, 1e-9)
+    // four edges around the hold, and the inner edge
+    let lines = body.lines([1])?
+    let sharp: Vec<bool> = [yes for yes in lines.sharp if yes]
+    assert sharp.len() == 5
+    let without: Vec<bool> = [yes for yes in body.lines([])?.sharp if yes]
+    assert without.len() == 1
+    let refused = try { let _ = scored.facets([Patch.Flat { at: p(0.0, 0.0, 9.0), facing: p(0.0, 0.0, 1.0), first: p(1.0, 0.0, 0.0), wide: 1.0, deep: 1.0 }])?; false } catch { trouble => trouble is .Unreadable { .. } }
+    assert refused
+}
+
+test "strain is split along and across the layers" {
+    // 1 % longer along x and 0.4 % thinner along y and z
+    let pulled = Tensor { xx: 0.01, yy: -0.004, zz: -0.004 }
+    let flat_print = pulled.felt(p(0.0, 0.0, 1.0), p(1.0, 0.0, 0.0))
+    assert near(flat_print.along, 0.01, 1e-12) && near(flat_print.along_push, 0.004, 1e-12) && flat_print.across == 0.0 && near(flat_print.across_push, 0.004, 1e-12)
+    let upright = pulled.felt(p(1.0, 0.0, 0.0), p(0.0, 1.0, 0.0))
+    assert upright.along == 0.0 && near(upright.across, 0.01, 1e-12)
+    // a slide in the plane of the layers is a pull at 45 degrees, and between two layers it is none
+    let slid = Tensor { xy: 0.005 }
+    assert near(slid.felt(p(0.0, 0.0, 1.0), p(1.0, 0.0, 0.0)).along, 0.005, 1e-12)
+    let between = slid.felt(p(1.0, 0.0, 0.0), p(0.0, 1.0, 0.0))
+    assert between.along < 1e-15 && near(between.slide, 0.005, 1e-12)
+    // a bar in one direction has the stress of its stiffness
+    let stress = Stuff { stiffness: 2000.0, ratio: 0.4 }.stress(pulled)
+    assert near(stress.xx, 20.0, 1e-9) && stress.yy.abs() < 1e-9
+}
+
+test "every case reads back as it was written, also when it is turned" {
+    for one in plans() {
+        let c = Case.parse("part a.stl\n${one.lines}")?
+        assert Case.parse(c.words())?.words() == c.words()
+        let turned = c.turned(Turn { axis: p(1.0, 2.0, 3.0), degrees: 40.0 }).turned(Turn { axis: p(1.0, 2.0, 3.0), degrees: -40.0 })
+        assert near(turned.up.dot(c.up), 1.0, 1e-12)
+    }
+    for (bad, why) in [("up 0 0 0", "line 1: 0 stands where a direction belongs"), ("lift 1", "line 1: lift stands where stiffness, allowed, up, part, hold, slide, load or opens belongs"), ("part a.stl b", "line 1: b stands where the end of the line belongs"), ("part a.stl", "a case needs the lines stiffness, allowed and up")] {
+        let said = try { let _ = Case.parse(bad)?; "" } catch { trouble => trouble.why() }
+        assert said == why
+    }
+}
+
+const SURE: Sure = Sure { value: 0.0, off: 0.0 }
+/// An expected answer with pull along the layers at 0.25 and at 1 mm from an edge
+fn wanted(near_edge: f64, away: f64) -> Expected {
+    let rings: Vec<Ring> = []
+    for (at, x) in [(0.0f64, 9.0f64), (0.25, near_edge), (0.5, near_edge), (1.0, away)] { rings.push(Ring { away: at, along: Sure { value: x, off: 0.0 }, along_push: SURE, across: SURE, across_push: SURE, slide: SURE }) }
+    Expected { digest: "x", points: [1, 2], times: 1.0, way: Sure { value: 2.0, off: 0.02 }, farthest: Sure { value: 2.5, off: 0.0 }, strain: rings.clone(), stress: rings }
+}
+fn said(verdict: str, way: f64, along: f64) -> Answer fails { Trouble } {
+    Answer.parse("$verdict\nmeasure strain\nway $way from ${0.9 * way} to ${1.1 * way}\nalong $along from ${0.9 * along} to ${1.1 * along}\nacross 0 from 0 to 0.0001\n")?
+}
+
+test "an answer is judged by what the reference knows, and by no more" {
+    let c = Case.parse("part a.stl\n${plans()[1].lines}")?
+    assert c.limits.along == 0.012
+    let (holds, either, fails) = (wanted(0.011, 0.01), wanted(0.02, 0.01), wanted(0.02, 0.015))
+    assert holds.truth(c.limits) == .MustHold && either.truth(c.limits) == .Either && fails.truth(c.limits) == .MustFail
+    let good = judge("a", c, holds, said("holds", 2.0, 0.0105)?)
+    assert good.is_right() && good.along == .Inside { off: 0.0 } && good.across == .Small
+    // the worst fault there is
+    let bad = judge("b", c, fails, said("holds", 2.0, 0.0118)?)
+    assert bad.is_dangerous() && !bad.is_right() && bad.along is .Unsafe { by, off } && near(by, 0.01298 / 0.015 - 1.0, 1e-3) && near(off, 0.0118 / 0.015 - 1.0, 1e-3)
+    // too careful is wrong and not dangerous
+    let careful = judge("c", c, holds, said("fails", 2.0, 0.013)?)
+    assert !careful.is_right() && !careful.is_dangerous() && careful.along is .TooCareful { .. }
+    // inside of the band nobody is blamed
+    assert judge("d", c, either, said("holds", 2.0, 0.0119)?).is_right() && judge("d", c, either, said("fails", 2.0, 0.0125)?).is_right()
+    // a part that bends more than the solver says
+    let soft = judge("e", c, holds, said("holds", 1.6, 0.0105)?)
+    assert soft.way is .Unsafe { .. } && !soft.is_right() && !soft.is_dangerous()
+    let silent = judge("f", c, fails, Answer.parse("unsupported a twist # and more")?)
+    assert silent.is_right() && silent.answer == .Unsupported("a twist") && silent.along == .Missing
+    let broken = judge("g", c, fails, .Broken("no file"))
+    assert !broken.is_right() && !broken.is_dangerous()
+    let text = report([good, bad, careful, soft, silent, broken])
+    assert text.contains("DANGER b: it says holds, and the part breaks; ")
+    let rows: Vec<str> = [std.text.join(words_of(line), " ") for line in text.lines()]
+    for row in ["holds 2 0 1", "fails 1 0 0", "unclear 0 0 0", "unsupported 0 0 1", "broken 0 0 1"] { assert rows.contains(row) }
+    assert text.ends_with("1 parts that break are said to hold: b")
+}
+
+test "an answer without a clear meaning is refused" {
+    for bad in ["", "holds", "holds\nfails\nmeasure strain", "holds\nmeasure strain\nalong 2 from 3 to 4", "holds\nmeasure strain\nalong 2", "maybe", "measure strain"] {
+        let refused = try { let _ = Answer.parse(bad)?; false } catch { trouble => trouble is .Unreadable { .. } }
+        assert refused
+    }
+    let text = "fails\nmeasure stress\nway 2 from 1.5 to 2.5\nacross 0.01 from 0.008 to 0.012\n"
+    assert Answer.parse(text)?.text() == text
+}
+
+test "an expected answer reads back, and belongs to one part and one text" {
+    let e = wanted(0.02, 0.015)
+    assert Expected.parse(e.text())?.text() == e.text()
+    let refused = try { let _ = Expected.parse("digest x\npoints 1 2\ntimes 1\nway 1 0\n")?; false } catch { trouble => trouble is .Unreadable { .. } }
+    assert refused
+    let c = Case.parse("part a.stl\n${plans()[1].lines}")?
+    let other = Case { up: p(1.0, 0.0, 0.0), ..c.clone() }
+    assert digest([1, 2], c) != digest([1, 3], c) && digest([1, 2], c) != digest([1, 2], other)
+    assert digest([1, 2], c) == digest([1, 2], Case.parse("# a word\n${c.words()}")?)
+}
+
+test "loads become forces that add up, and turn as they should" {
+    // one brick with a loaded side in the plane z = 1, whose corners come first
+    let m = Mesh {
+        points: [p(0.0, 0.0, 1.0), p(6.0, 0.0, 1.0), p(0.0, 4.0, 1.0), p(3.0, 0.0, 1.0), p(3.0, 2.0, 1.0), p(0.0, 2.0, 1.0)], bricks: [], skins: [([0, 1, 2, 3, 4, 5], 0)]
+    }
+    let forces: Map<u64, P> = Map.new()
+    m.push_on(0, .Pressure { size: 0.5 }, mut forces)?
+    // 12 mm2, all of it on the middles of the edges
+    let middle = forces.lookup(4) ?? p(0.0, 0.0, 0.0)
+    assert near(middle.z, -2.0, 1e-9)
+    let twisted: Map<u64, P> = Map.new()
+    m.push_on(0, .Twist { at: p(1.0, 1.0, 0.0), axis: p(0.0, 0.0, 1.0), moment: 10.0 }, mut twisted)?
+    let moment = 0.0f64
+    twisted.for_each({ a, way => moment += m.points[a].minus(p(1.0, 1.0, 0.0)).cross(way).z })
+    assert near(moment, 10.0, 1e-9)
+}

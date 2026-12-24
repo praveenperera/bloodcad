@@ -1,0 +1,6 @@
+part hairpin.stl
+stiffness 1900 ratio 0.38
+allowed along 0.015 across 0.008
+up 0 1 0
+hold face 25 5 0 facing 0 0 -1 size 50 10 along 1 0 0
+load face 45 5 4.3 facing 0 0 1 size 10 10 along 1 0 0 force 0 0 -0.7

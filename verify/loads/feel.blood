@@ -1,0 +1,85 @@
+namespace loads
+
+/// How far from a sharp line the strain is looked at, in mm. The first one leaves nothing out
+pub const AWAY: [f64; 5] = [0.0, 0.25, 0.5, 1.0, 2.0]
+
+/// The largest strain of a part in one step of the distance from sharp lines
+@derive(std.Show) pub struct Peak {
+    /// By the strain itself
+    strain: Felt
+    /// By the stress over the stiffness, which is what a bar under the same stress would show
+    stress: Felt
+    /// Where the pull along the layers, and the one across them, is largest
+    along_at: P
+    across_at: P
+    /// Points that were looked at. Without any, the rest says nothing
+    points: u64
+}
+
+/// All that one mesh says about a case. Loads and strain belong together, so the answer for another load is a multiple
+pub struct Found {
+    points: u64
+    /// How far the place of the first load moves along that load, as its mean, in mm
+    way: f64
+    /// How far any point moves
+    farthest: f64
+    peaks: Vec<Peak>
+}
+
+/// The way of each point, and the strain at each corner as the mean of the pieces that meet there
+pub struct Field { moved: Vec<P>, strain: Vec<Tensor>, is_corner: Vec<bool> }
+
+pub fn Solved.field(s: Solved, m: Mesh) -> Field {
+    let sums: Vec<Tensor> = Vec.filled(m.points.len(), Tensor {})
+    let counts: Vec<f64> = Vec.filled(m.points.len(), 0.0f64)
+    for i in 0..m.bricks.len() { for k in 0..4u64 {
+        let a = m.bricks[i][k]
+        sums[a] = sums[a].plus(s.at_corner(i, k), 1.0)
+        counts[a] += 1.0
+    } }
+    Field { moved: s.moved.clone(), strain: [Tensor {}.plus(sums[a], if counts[a] > 0.0 { 1.0 / counts[a] } else { 0.0 }) for a in 0..m.points.len()], is_corner: [n > 0.0 for n in counts] }
+}
+
+/// Looks for the largest strain, in steps of the distance from sharp lines
+pub fn Field.found(s: Field, m: Mesh, c: Case, sharp: [Sharp]) -> Found {
+    let empty = Peak { strain: Felt {}, stress: Felt {}, along_at: p(0.0, 0.0, 0.0), across_at: p(0.0, 0.0, 0.0), points: 0 }
+    let peaks: Vec<Peak> = [empty.clone() for _ in 0..AWAY.len()]
+    let side = c.up.square_to()
+    let farthest = 0.0f64
+    for a in 0..m.points.len() {
+        farthest = std.f64.max(farthest, s.moved[a].len())
+        if !s.is_corner[a] { continue }
+        let far = std.f64.INFINITY
+        for line in sharp { far = std.f64.min(far, m.points[a].to_segment(line.from, line.to)) }
+        let strain = s.strain[a]
+        let (by_strain, by_stress) = (strain.felt(c.up, side), c.stuff.stress(strain).felt(c.up, side).times(1.0 / c.stuff.stiffness))
+        for k in 0..AWAY.len() {
+            // a point on the edge of a circle of this size counts
+            if far < AWAY[k] - 1e-9 { continue }
+            let old = peaks[k].clone()
+            peaks[k] = Peak {
+                strain: old.strain.most(by_strain), stress: old.stress.most(by_stress), points: old.points + 1
+                along_at: if by_strain.along > old.strain.along { m.points[a] } else { old.along_at }
+                across_at: if by_strain.across > old.strain.across { m.points[a] } else { old.across_at }
+            }
+        }
+    }
+    Found { points: m.points.len(), way: s.way_of(m, c), farthest, peaks }
+}
+
+fn Field.way_of(s: Field, m: Mesh, c: Case) -> f64 {
+    let label = c.holds.len()
+    let (area, sum) = (0.0f64, p(0.0, 0.0, 0.0))
+    for (six, own) in m.skins { if own == label {
+        let size = m.skin(six).len() / 2.0
+        area += size
+        // over a triangle, the shapes of the corners add up to nothing
+        for k in 3..6u64 { sum = sum.plus(s.moved[six[k]].times(size / 3.0)) }
+    } }
+    let mean = sum.times(1.0 / area)
+    match c.loads[0].1 {
+        .Force { way } => mean.dot(way.unit())
+        // along the way out of the patch, or into it for a push
+        .Pressure { .. } | .Twist { .. } => mean.len()
+    }
+}

@@ -1,0 +1,6 @@
+part strip.stl
+stiffness 30 ratio 0.45
+allowed along 0.15 across 0.1
+up 0 0 1
+hold face 0 6 0.6 facing -1 0 0 size 12 1.2 along 0 1 0
+load face 55 6 1.2 facing 0 0 1 size 10 12 along 1 0 0 force 0 0 -0.08

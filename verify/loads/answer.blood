@@ -1,0 +1,83 @@
+namespace loads
+
+/// A number of a solver, and the range in which it says that the true one lies
+@derive(Copy, Eq, std.Show) pub struct Range { value: f64, from: f64, to: f64 }
+
+/// What a solver means by strain
+@derive(Copy, Eq, std.Show) pub enum Measure {
+    /// How much the plastic is longer there
+    Strain
+    /// The stress over the stiffness
+    Stress
+}
+
+/// The numbers of a solver. Strains are shares of a length, as 0.01 for 1 %
+@derive(Eq, std.Show) pub struct Numbers { measure: Measure, way: Option<Range> = .None, along: Option<Range> = .None, across: Option<Range> = .None }
+
+/// What a solver says about a case
+@derive(Eq, std.Show) pub enum Answer {
+    Holds { numbers: Numbers }
+    Fails { numbers: Numbers }
+    /// It cannot tell. The numbers may still be there
+    Unclear { numbers: Numbers }
+    /// It does not take such a case
+    Unsupported { why: str }
+    /// It ended without any answer
+    Broken { why: str }
+}
+pub fn Answer.numbers(a: Answer) -> Option<Numbers> { match a { .Holds { numbers } | .Fails { numbers } | .Unclear { numbers } => .Some(numbers), .Unsupported { .. } | .Broken { .. } => .None } }
+pub fn Answer.word(a: Answer) -> str { match a { .Holds { .. } => "holds", .Fails { .. } => "fails", .Unclear { .. } => "unclear", .Unsupported { .. } => "unsupported", .Broken { .. } => "broken" } }
+
+/// Reads an answer: one line with `holds`, `fails`, `unclear`, `unsupported` or `broken`, one with `measure strain` or `measure stress`, and
+/// lines such as `along 0.0051 from 0.0047 to 0.0056`
+pub fn Answer.parse(text: str) -> Answer fails { Trouble } {
+    let (verdict, why, measure): (str, str, Option<Measure>) = ("", "", .None)
+    let numbers = Numbers { measure: .Strain }
+    let row: u64 = 0
+    for line in text.lines() {
+        row += 1
+        let words = words_of(line.split("#")[0])
+        if words.is_empty() { continue }
+        let rest = Words { words, at: 1, row }
+        match rest.words[0] {
+            "holds" | "fails" | "unclear" | "unsupported" | "broken" => {
+                if !verdict.is_empty() { fail .Unreadable("line $row: an answer has one verdict") }
+                verdict = rest.words[0].clone()
+                why = std.text.join(rest.words[1..rest.words.len()].to_vec(), " ")
+                rest.at = rest.words.len()
+            }
+            "measure" => measure = .Some(match rest.word()? { "strain" => Measure.Strain, "stress" => .Stress, _ => { rest.at -= 1; fail rest.wrong("strain or stress") } })
+            "way" => numbers.way = .Some(rest.range()?)
+            "along" => numbers.along = .Some(rest.range()?)
+            "across" => numbers.across = .Some(rest.range()?)
+            _ => { rest.at = 0; fail rest.wrong("a line of an answer") }
+        }
+        if rest.at < rest.words.len() { fail rest.wrong("the end of the line") }
+    }
+    if measure is .Some(own) { numbers.measure = own } else if verdict == "holds" || verdict == "fails" { fail .Unreadable("an answer has to say whether it measures strain or stress") }
+    match verdict {
+        "holds" => .Holds { numbers }
+        "fails" => .Fails { numbers }
+        "unclear" => .Unclear { numbers }
+        "unsupported" => .Unsupported { why }
+        "broken" => .Broken { why }
+        _ => fail .Unreadable("an answer lacks its verdict")
+    }
+}
+fn Words.range(mut w: Words) -> Range fails { Trouble } {
+    let value = w.number()?
+    w.want("from")?
+    let from = w.number()?
+    w.want("to")?
+    let to = w.number()?
+    if !(from <= value && value <= to) { fail .Unreadable("line ${w.row}: the number does not lie in its own range") }
+    Range { value, from, to }
+}
+/// The lines of an answer, as `Answer.parse` reads them
+pub fn Answer.text(a: Answer) -> str {
+    let out = match a { .Unsupported { why } | .Broken { why } => "${a.word()} ${why.replace("\n", " ").replace("#", "")}\n", .Holds { .. } | .Fails { .. } | .Unclear { .. } => "${a.word()}\n" }
+    let .Some(n) = a.numbers() else { return out }
+    out.push("measure ${match n.measure { .Strain => "strain", .Stress => "stress" }}\n")
+    for (name, range) in [("way", n.way), ("along", n.along), ("across", n.across)] { if range is .Some(r) { out.push("$name ${short(r.value)} from ${short(r.from)} to ${short(r.to)}\n") } }
+    out
+}

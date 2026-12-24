@@ -1,0 +1,154 @@
+namespace loads
+
+/// One number that a formula knows. Limits are shares, and were set before the first run
+@derive(std.Show) pub struct Known { what: str, wanted: f64, got: f64, limit: f64 }
+pub fn Known.off(k: Known) -> f64 { k.got / k.wanted - 1.0 }
+pub fn Known.is_right(k: Known) -> bool { k.off().abs() <= k.limit }
+
+/// The bodies that have a formula
+@derive(Copy, Eq, std.Show) pub enum Formula { PulledTurned, PulledSliding, Beam, ThickBeam, Disc, ThickRing, OpenRing, RoundRod, SquareRod, Hole, Corner }
+
+pub fn all_formulas() -> Vec<Formula> { [.PulledTurned, .PulledSliding, .Beam, .ThickBeam, .Disc, .ThickRing, .OpenRing, .RoundRod, .SquareRod, .Hole, .Corner] }
+pub fn Formula.name(f: Formula) -> str {
+    match f {
+        .PulledTurned => "a block that is pulled, turned oddly", .PulledSliding => "a block that is pulled and gets thinner", .Beam => "a slender beam held at one end"
+        .ThickBeam => "a short thick beam", .Disc => "a round plate held at its rim", .ThickRing => "a thick ring with pressure inside", .OpenRing => "a quarter of a ring, bent open"
+        .RoundRod => "a round rod, twisted", .SquareRod => "a square rod, twisted", .Hole => "a plate with a hole, pulled", .Corner => "a sharp inner corner"
+    }
+}
+
+const UP: P = P { x: 0.0, y: 0.0, z: 1.0 }
+/// A patch that nothing asks for its place, since these bodies come with their faces already marked
+fn flat(facing: P) -> Patch { Patch.Flat { at: p(0.0, 0.0, 0.0), facing, first: facing.square_to(), wide: 1.0, deep: 1.0 } }
+fn case_of(stiffness: f64, ratio: f64, holds: [(Patch, Grip)], push: Push) -> Case {
+    Case { part: "", stuff: Stuff { stiffness, ratio }, limits: Limits { along: 0.01, across: 0.005 }, up: UP, holds: holds.to_vec(), loads: [(flat(UP), push)], question: .Carries }
+}
+
+/// Solves one body, and sets each number beside that of its formula
+pub fn Formula.known(f: Formula, scale: f64, bench: Bench) -> Vec<Known> needs { Machine } fails { Trouble, std.sys.IoError } {
+    let (x, y) = (p(1.0, 0.0, 0.0), p(0.0, 1.0, 0.0))
+    let e = 2000.0f64
+    match f {
+        .PulledTurned => {
+            // without a ratio nothing gets thinner, so a full hold leaves the block in a plain pull
+            let turn = Turn { axis: p(1.0, 2.0, 3.0), degrees: 37.0 }
+            let body = Facets.prism([rectangle(20.0, 6.0)], 4.0).labeled(5, 6, 0).labeled(3, 4, 1).turned(turn)
+            let r = solve(body, case_of(e, 0.0, [(flat(x), .Fixed)], .Force { way: turn.of(x).times(48.0) }), Grain { coarse: 2.0, fine: 2.0 }.times(scale), bench)?
+            let strain = r.at(turn.of(p(10.0, 3.0, 2.0)))?
+            [Known { what: "movement of the end, mm", wanted: 0.02, got: r.found.way, limit: 1e-4 }, Known { what: "strain along the pull", wanted: 0.001, got: strain.on(turn.of(x)).dot(turn.of(x)), limit: 1e-4 }]
+        }
+        .PulledSliding => {
+            let body = Facets.prism([rectangle(20.0, 6.0)], 4.0).labeled(5, 6, 0).labeled(2, 3, 1).labeled(0, 1, 2).labeled(3, 4, 3)
+            let r = solve(body, case_of(e, 0.35, [(flat(x), .Slides), (flat(y), .Slides), (flat(UP), .Slides)], .Force { way: x.times(48.0) }), Grain { coarse: 2.0, fine: 2.0 }.times(scale), bench)?
+            let strain = r.at(p(10.0, 3.0, 2.0))?
+            [Known { what: "movement of the end, mm", wanted: 0.02, got: r.found.way, limit: 1e-4 }, Known { what: "strain across the pull", wanted: -0.00035, got: strain.yy, limit: 1e-4 }]
+        }
+        .Beam => beam(100.0, 10.0, 5.0, 10.0, Grain { coarse: 2.0, fine: 1.0 }.times(scale), 0.01, 0.01, bench)?
+        .ThickBeam => beam(20.0, 5.0, 10.0, 100.0, Grain { coarse: 1.2, fine: 0.6 }.times(scale), 0.02, 0.02, bench)?
+        .Disc => {
+            let (a, t, q, ratio, n) = (25.0f64, 1.5f64, 0.01f64, 0.35f64, 120u64)
+            let rim = arc(a, 0.0, 360.0, n)
+            rim.truncate(rim.len() - 1)
+            let body = Facets.prism([rim], t).labeled(2, 2 + n, 0).labeled(1, 2, 1)
+            let r = solve(body, case_of(e, ratio, [(flat(x), .Fixed)], .Pressure { size: q }), Grain { coarse: 1.1, fine: 0.5 }.times(scale), bench)?
+            let stiff = e * t * t * t / (12.0 * (1.0 - ratio * ratio))
+            // the second part is the shear of a plate that is not thin (Mindlin)
+            let sag = q * std.f64.pow(a, 4.0) / (64.0 * stiff) + q * a * a / (4.0 * 5.0 / 6.0 * e / (2.0 * (1.0 + ratio)) * t)
+            let stress = 6.0 * (1.0 + ratio) * q * a * a / 16.0 / (t * t)
+            [
+                Known { what: "movement of the middle, mm", wanted: sag, got: -r.moved_at(p(0.0, 0.0, 0.0)).z, limit: 0.01 }
+                Known { what: "strain in the middle, below", wanted: stress * (1.0 - ratio) / e, got: r.at(p(0.0, 0.0, 0.001))?.xx, limit: 0.03 }
+            ]
+        }
+        .ThickRing => {
+            let (inner, outer, q, ratio, n) = (10.0f64, 20.0f64, 5.0f64, 0.35f64, 48u64)
+            let outline = arc(outer, 0.0, 90.0, n)
+            outline.append_copy(arc(inner, 90.0, 0.0, n))
+            // the edges: n outside, the end at 90 degrees, n inside, the end at 0 degrees
+            let body = Facets.prism([outline], 5.0).labeled(2 + n, 3 + n, 0).labeled(3 + 2 * n, 4 + 2 * n, 1).labeled(0, 1, 2).labeled(3 + n, 3 + 2 * n, 3)
+            let r = solve(body, case_of(e, ratio, [(flat(x), .Slides), (flat(y), .Slides), (flat(UP), .Slides)], .Pressure { size: q }), Grain { coarse: 1.4, fine: 1.4 }.times(scale), bench)?
+            let (squares, less) = (outer * outer + inner * inner, outer * outer - inner * inner)
+            let hoop = q / e * (squares / less + ratio)
+            [
+                Known { what: "movement of the inside, mm", wanted: inner * hoop, got: r.moved_at(p(inner, 0.0, 0.0)).x, limit: 0.01 }
+                Known { what: "strain around the inside", wanted: hoop, got: r.at(p(inner + 0.001, 0.001, 2.5))?.yy, limit: 0.03 }
+                Known { what: "strain around the outside", wanted: 2.0 * q * inner * inner / less / e, got: r.at(p(outer - 0.001, 0.001, 2.5))?.yy, limit: 0.03 }
+            ]
+        }
+        .OpenRing => {
+            // Timoshenko and Goodier, Theory of Elasticity, bending of a curved bar by a force at the end
+            let (a, b, wide, force, n) = (18.0f64, 22.0f64, 6.0f64, 5.0f64, 48u64)
+            let outline = arc(b, 0.0, 90.0, n)
+            outline.append_copy(arc(a, 90.0, 0.0, n))
+            let body = Facets.prism([outline], wide).labeled(2 + n, 3 + n, 0).labeled(3 + 2 * n, 4 + 2 * n, 1)
+            let r = solve(body, case_of(e, 0.0, [(flat(x), .Fixed)], .Force { way: x.times(force) }), Grain { coarse: 1.5, fine: 1.0 }.times(scale), bench)?
+            let (line, sum) = (force / wide, a * a + b * b)
+            let n0 = a * a - b * b + sum * std.f64.ln(b / a)
+            let (k1, k2, k3) = (line / (2.0 * n0), -line * a * a * b * b / (2.0 * n0), -line * sum / n0)
+            let half = std.f64.sqrt(0.5)
+            let stress = (6.0 * k1 * a + 2.0 * k2 / (a * a * a) + k3 / a) * half
+            let place = p((a + 0.001) * half, (a + 0.001) * half, wide / 2.0)
+            let along = p(-half, half, 0.0)
+            [
+                Known { what: "movement of the end, mm", wanted: std.f64.PI * line * sum / (e * n0), got: r.found.way, limit: 0.01 }
+                Known { what: "strain around the inside", wanted: stress.abs() / e, got: r.at(place)?.on(along).dot(along).abs(), limit: 0.03 }
+            ]
+        }
+        .RoundRod => {
+            let (radius, long, moment, ratio, n) = (5.0f64, 40.0f64, 1000.0f64, 0.35f64, 64u64)
+            let rim = arc(radius, 0.0, 360.0, n)
+            rim.truncate(rim.len() - 1)
+            let body = Facets.prism([rim], long).labeled(0, 1, 0).labeled(1, 2, 1)
+            let r = solve(body, case_of(e, ratio, [(flat(UP), .Fixed)], .Twist { at: p(0.0, 0.0, 0.0), axis: UP, moment }), Grain { coarse: 1.5, fine: 1.5 }.times(scale), bench)?
+            let (polar, shear) = (std.f64.PI * std.f64.pow(radius, 4.0) / 2.0, e / (2.0 * (1.0 + ratio)))
+            [
+                Known { what: "movement of the rim, mm", wanted: moment * long / (polar * shear) * radius, got: r.moved_at(p(radius, 0.0, long)).y, limit: 0.01 }
+                Known { what: "slide at the surface, half an angle", wanted: moment * radius / (polar * shear) / 2.0, got: r.at(p(radius - 0.001, 0.0, long / 2.0))?.yz, limit: 0.03 }
+            ]
+        }
+        .SquareRod => {
+            let (side, long, moment, ratio) = (10.0f64, 60.0f64, 1000.0f64, 0.35f64)
+            let body = Facets.prism([rectangle(side, side)], long).labeled(0, 1, 0).labeled(1, 2, 1)
+            let r = solve(body, case_of(e, ratio, [(flat(UP), .Fixed)], .Twist { at: p(side / 2.0, side / 2.0, 0.0), axis: UP, moment }), Grain { coarse: 1.5, fine: 1.0 }.times(scale), bench)?
+            let shear = e / (2.0 * (1.0 + ratio))
+            // the numbers of a square in the theory of Saint-Venant
+            let turned = (r.moved_at(p(side, 0.0, 40.0)).minus(r.moved_at(p(side, 0.0, 20.0)))).dot(p(1.0, 1.0, 0.0).unit())
+            let places = r.nearest(p(side, 0.0, 40.0)).minus(r.nearest(p(side, 0.0, 20.0))).z
+            [
+                Known { what: "turn for each mm of length", wanted: moment / (0.140_577 * std.f64.pow(side, 4.0) * shear), got: turned / places / (side * std.f64.sqrt(0.5)), limit: 0.01 }
+                Known { what: "slide in the middle of a side", wanted: moment / (0.208_17 * side * side * side * shear) / 2.0, got: r.at(p(side - 0.001, side / 2.0, long / 2.0))?.yz, limit: 0.03 }
+            ]
+        }
+        .Hole => {
+            let (half, radius, stress, t, n) = (50.0f64, 5.0f64, 4.0f64, 1.0f64, 48u64)
+            let outline: Vec<(f64, f64)> = [(75.0f64, 0.0f64), (75.0, half), (0.0, half)]
+            outline.append_copy(arc(radius, 90.0, 0.0, n))
+            // the edges: the far end, the free side, the cut at x = 0, the hole, the cut at y = 0
+            let body = Facets.prism([outline], t).labeled(4, 5, 0).labeled(5 + n, 6 + n, 1).labeled(0, 1, 2).labeled(2, 3, 3)
+            let r = solve(body, case_of(e, 0.35, [(flat(x), .Slides), (flat(y), .Slides), (flat(UP), .Slides)], .Force { way: x.times(stress * half * t) }), Grain { coarse: 1.6, fine: 1.6 }.times(scale), bench)?
+            // Peterson, Stress Concentration Factors, a round hole in a long plate, by the stress far from it
+            let left = 1.0 - radius / half
+            let more = 0.284 + 2.0 / left - 0.6 * left + 1.32 * left * left
+            [Known { what: "strain at the hole", wanted: more * stress / e, got: r.at(p(0.001, radius + 0.001, 0.0))?.xx, limit: 0.03 }]
+        }
+        .Corner => {
+            // strain near an inner corner of 90 degrees grows with the distance to the power of -0.4555 (Williams)
+            let outline: Vec<(f64, f64)> = [(0.0f64, 0.0f64), (60.0, 0.0), (60.0, 30.0), (30.0, 30.0), (30.0, 60.0), (0.0, 60.0)]
+            let body = Facets.prism([outline], 4.0).labeled(6, 7, 0).labeled(3, 4, 1)
+            let r = solve(body, case_of(e, 0.0, [(flat(y), .Fixed)], .Force { way: p(0.0, -50.0, 0.0) }), Grain { coarse: 3.0, fine: 0.12 }.times(scale), bench)?
+            [Known { what: "strain at 0.25 mm over that at 0.5 mm", wanted: std.f64.pow(2.0, 0.4555), got: r.found.peaks[1].strain.along / r.found.peaks[2].strain.along, limit: 0.05 }]
+        }
+    }
+}
+
+/// A beam that is held at one end and pushed at the other, with its shear (Timoshenko)
+fn beam(long: f64, wide: f64, high: f64, force: f64, grain: Grain, way_limit: f64, strain_limit: f64, bench: Bench) -> Vec<Known> needs { Machine } fails { Trouble, std.sys.IoError } {
+    let e = 2000.0f64
+    let body = Facets.prism([rectangle(long, wide)], high).labeled(5, 6, 0).labeled(3, 4, 1)
+    let r = solve(body, case_of(e, 0.0, [(flat(p(-1.0, 0.0, 0.0)), .Fixed)], .Force { way: p(0.0, 0.0, -force) }), grain, bench)?
+    let inertia = wide * high * high * high / 12.0
+    [
+        Known { what: "movement of the end, mm", wanted: force * long * long * long / (3.0 * e * inertia) + force * long / (5.0 / 6.0 * e / 2.0 * wide * high), got: r.found.way, limit: way_limit }
+        Known { what: "strain above, halfway", wanted: force * long / 2.0 * high / 2.0 / (e * inertia), got: r.at(p(long / 2.0, wide / 2.0, high - 0.001))?.xx, limit: strain_limit }
+    ]
+}

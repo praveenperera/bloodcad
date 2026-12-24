@@ -1,0 +1,49 @@
+namespace loads
+
+/// A body between two equal outlines, from height 0 up. The outline runs counterclockwise, and holes run clockwise. Face 0 is the
+/// bottom, 1 the top, and then comes one for each edge, those of the outline first
+pub fn Facets.prism(outlines: [Vec<(f64, f64)>], height: f64) -> Facets {
+    let points: Vec<P> = []
+    let (low, high): (Vec<Vec<u64>>, Vec<Vec<u64>>) = ([], [])
+    let sides: Vec<Face> = []
+    for outline in outlines {
+        let (from, n) = (points.len(), outline.len())
+        for (x, y) in outline { points.push(p(x, y, 0.0)); points.push(p(x, y, height)) }
+        low.push([from + 2 * (n - 1 - i) for i in 0..n])
+        high.push([from + 2 * i + 1 for i in 0..n])
+        for i in 0..n {
+            let (a, b) = (from + 2 * i, from + 2 * ((i + 1) % n))
+            let way = points[b].minus(points[a])
+            sides.push(Face { label: .None, normal: p(way.y, -way.x, 0.0).unit(), loops: [[a, b, b + 1, a + 1]] })
+        }
+    }
+    let faces: Vec<Face> = [Face { label: .None, normal: p(0.0, 0.0, -1.0), loops: low }, Face { label: .None, normal: p(0.0, 0.0, 1.0), loops: high }]
+    faces.append_move(move sides)
+    Facets { points, faces }
+}
+/// Gives faces the number of a hold or a load
+pub fn Facets.labeled(move f: Facets, from: u64, to: u64, label: u64) -> Facets {
+    for i in from..to { f.faces[i].label = .Some(label) }
+    f
+}
+/// Points on an arc around the middle, both ends with it, in degrees
+pub fn arc(radius: f64, from: f64, to: f64, pieces: u64) -> Vec<(f64, f64)> {
+    let out: Vec<(f64, f64)> = []
+    for i in 0..=pieces {
+        let angle = (from + (to - from) * i.to_f64() / pieces.to_f64()) * std.f64.PI / 180.0
+        out.push((radius * angle.cos(), radius * angle.sin()))
+    }
+    out
+}
+pub fn rectangle(x: f64, y: f64) -> Vec<(f64, f64)> { [(0.0f64, 0.0f64), (x, 0.0), (x, y), (0.0, y)] }
+
+/// A turn around an axis through the origin, in degrees
+@derive(Copy, std.Show) pub struct Turn { axis: P, degrees: f64 }
+pub fn Turn.of(turn: Turn, v: P) -> P {
+    let (s, c) = ((turn.degrees * std.f64.PI / 180.0).sin(), (turn.degrees * std.f64.PI / 180.0).cos())
+    let k = turn.axis.unit()
+    v.times(c).plus(k.cross(v).times(s)).plus(k.times(k.dot(v) * (1.0 - c)))
+}
+pub fn Facets.turned(f: Facets, turn: Turn) -> Facets {
+    Facets { points: [turn.of(a) for a in f.points], faces: [Face { label: face.label, normal: turn.of(face.normal), loops: face.loops.clone() } for face in f.faces] }
+}

@@ -1,0 +1,228 @@
+namespace loads
+
+/// A part of the surface, by its place and not by its triangles, so that it means the same after a change of the file
+@derive(Copy, Eq, std.Show) pub enum Patch {
+    /// A rectangle on a flat face, with its middle, the way out of the face, and its two sizes, the first of them along `first`. It ends where the face ends
+    Flat { at: P, facing: P, first: P, wide: f64, deep: f64 }
+    /// The wall of a round hole, or of a round post, around an axis
+    Round { at: P, axis: P, radius: f64, long: f64 }
+}
+
+/// How far off its place a corner may lie, since files keep numbers with 32 bits
+const SLACK: f64 = 0.0005
+
+/// Whether the plane of a flat patch is that of a triangle
+fn Patch.is_level_with(patch: Patch, s: Surface, t: u64) -> bool {
+    let .Flat { at, facing, .. } = patch else { return false }
+    s.normal(t).dot(facing) > 0.99999 && s.corners[t].to_vec().all({ c => s.points[c].minus(at).dot(facing).abs() < 10.0 * SLACK })
+}
+
+fn Patch.has(patch: Patch, s: Surface, t: u64) -> bool {
+    match patch {
+        .Flat { at, facing, first, wide, deep } => {
+            let off = s.middle(t).minus(at)
+            patch.is_level_with(s, t) && off.dot(first).abs() < wide / 2.0 && off.dot(facing.cross(first)).abs() < deep / 2.0
+        }
+        .Round { at, axis, radius, long } => {
+            let (n, off) = (s.normal(t), s.middle(t).minus(at))
+            // the corners lie on the circle, and the middle of a facet a little off it. Triangles of other programs lean a little, and those of a
+            // flat end look along the axis
+            n.dot(axis).abs() < 0.5 && off.dot(axis).abs() < long / 2.0 && s.corners[t].to_vec().all({ c =>
+                let to = s.points[c].minus(at)
+                (to.minus(axis.times(to.dot(axis))).len() - radius).abs() < 0.002 * radius + 10.0 * SLACK
+            })
+        }
+    }
+}
+
+/// Cuts triangles along the edges of flat patches, so that each triangle is inside or outside of them. The shape stays the same
+pub fn Surface.scored(s: Surface, patches: [Patch]) -> Surface {
+    let out = Surface { points: s.points.clone(), corners: s.corners.clone() }
+    for patch in patches {
+        let .Flat { at, facing, first, wide, deep } = patch else { continue }
+        let second = facing.cross(first)
+        for (way, half) in [(first, wide / 2.0), (first.times(-1.0), wide / 2.0), (second, deep / 2.0), (second.times(-1.0), deep / 2.0)] {
+            out = out.cut_along(patch, at.plus(way.times(half)), way)
+        }
+    }
+    out
+}
+
+/// Cuts the faces that are level with a patch along one line. Their neighbors get the new points too
+fn Surface.cut_along(s: Surface, patch: Patch, at: P, way: P) -> Surface {
+    let side: Vec<f64> = [{ let d = a.minus(at).dot(way); if d.abs() < SLACK { 0.0 } else { d } } for a in s.points]
+    let points = s.points.clone()
+    let halves: Map<(u64, u64), u64> = Map.new()
+    for t in 0..s.corners.len() {
+        if !patch.is_level_with(s, t) { continue }
+        for k in 0..3u64 {
+            let (a, b) = edge_of(s.corners[t][k], s.corners[t][(k + 1) % 3])
+            if side[a] * side[b] < 0.0 && !halves.contains((a, b)) {
+                halves.insert((a, b), points.len())
+                points.push(s.points[a].plus(s.points[b].minus(s.points[a]).times(side[a] / (side[a] - side[b]))))
+            }
+        }
+    }
+    let corners: Vec<[u64; 3]> = []
+    for c in s.corners {
+        let new: Vec<Option<u64>> = [halves.lookup(edge_of(c[k], c[(k + 1) % 3])) for k in 0..3u64]
+        // turned so that the first edge has a new point, and the last one has none
+        let start: u64 = if new[0].is_some() && new[2].is_none() { 0 } else if new[1].is_some() && new[0].is_none() { 1 } else if new[2].is_some() { 2 } else { 3 }
+        if start == 3 { corners.push(c); continue }
+        let (a, b, d) = (c[start], c[(start + 1) % 3], c[(start + 2) % 3])
+        let .Some(half) = new[start] else { continue }
+        if new[(start + 1) % 3] is .Some(next) {
+            corners.push([half, b, next])
+            corners.push([a, half, next])
+            corners.push([a, next, d])
+        } else {
+            corners.push([a, half, d])
+            corners.push([half, b, d])
+        }
+    }
+    Surface { points, corners }
+}
+fn edge_of(a: u64, b: u64) -> (u64, u64) { if a < b { (a, b) } else { (b, a) } }
+
+/// A flat face with the lines around it and around its holes
+pub struct Face { label: Option<u64>, normal: P, loops: Vec<Vec<u64>> }
+/// A body between flat faces, which is what gmsh gets
+pub struct Facets { points: Vec<P>, faces: Vec<Face> }
+
+/// Joins triangles that lie in one plane and belong to the same patch. `patches` have to be scored into the surface before
+pub fn Surface.facets(s: Surface, patches: [Patch]) -> Facets fails { Trouble } {
+    let labels: Vec<Option<u64>> = [.None for _ in s.corners]
+    for i in 0..patches.len() {
+        let found = false
+        for t in 0..s.corners.len() {
+            if !patches[i].has(s, t) { continue }
+            if labels[t].is_some() { fail .Unreadable("two holds or loads lie on each other at ${s.middle(t).show()}") }
+            labels[t] = .Some(i)
+            found = true
+        }
+        if !found { fail .Unreadable("no surface lies at the place of hold or load number ${i + 1}") }
+    }
+    let owner: Map<(u64, u64), u64> = Map.new()
+    for t in 0..s.corners.len() { for k in 0..3u64 { owner.insert((s.corners[t][k], s.corners[t][(k + 1) % 3]), t) } }
+    let normals: Vec<P> = [s.normal(t) for t in 0..s.corners.len()]
+    let group: Vec<Option<u64>> = [.None for _ in s.corners]
+    // the largest triangles know their plane best
+    let order: Vec<u64> = [t for t in 0..s.corners.len()]
+    let sizes: Vec<f64> = [s.around(t).len() for t in 0..s.corners.len()]
+    order.sort_by({ a, b => sizes[b].cmp(sizes[a]) })
+    let heads: Vec<u64> = []
+    for seed in order {
+        if group[seed].is_some() { continue }
+        let id = heads.len()
+        heads.push(seed)
+        group[seed] = .Some(id)
+        let open: Vec<u64> = [seed]
+        while !open.is_empty() {
+            let t = open.pop() ?? seed
+            for k in 0..3u64 {
+                let next = owner.lookup((s.corners[t][(k + 1) % 3], s.corners[t][k])) ?? t
+                if group[next].is_some() || labels[next] != labels[seed] { continue }
+                let level = s.corners[next].to_vec().all({ c => s.points[c].minus(s.points[s.corners[seed][0]]).dot(normals[seed]).abs() < SLACK / 2.0 })
+                // a flat triangle has no direction of its own
+                if level && (normals[next].dot(normals[seed]) > 0.9999 || sizes[next] < 1e-6) { group[next] = .Some(id); open.push(next) }
+            }
+        }
+    }
+    let next_of: Vec<Map<u64, u64>> = [Map.new() for _ in heads]
+    for t in 0..s.corners.len() {
+        let mine = group[t] ?? 0
+        for k in 0..3u64 {
+            let (a, b) = (s.corners[t][k], s.corners[t][(k + 1) % 3])
+            if group[owner.lookup((b, a)) ?? t] == .Some(mine) { continue }
+            if next_of[mine].contains(a) { fail .Shape("a face touches itself at ${s.points[a].show()}") }
+            next_of[mine].insert(a, b)
+        }
+    }
+    let faces: Vec<Face> = []
+    for id in 0..heads.len() {
+        let loops: Vec<Vec<u64>> = []
+        let seen: Set<u64> = Set.new()
+        for start in next_of[id].keys_view() {
+            if seen.contains(start) { continue }
+            let chain: Vec<u64> = []
+            let at = start
+            while seen.insert(at) { chain.push(at); at = next_of[id].lookup(at) ?? start }
+            loops.push(chain)
+        }
+        faces.push(Face { label: labels[heads[id]], normal: normals[heads[id]], loops })
+    }
+    let out = Facets { points: s.points.clone(), faces }
+    out.without_needless_points()
+}
+
+/// Drops points that lie on a straight line between their only two neighbors
+fn Facets.without_needless_points(f: Facets) -> Facets {
+    let around: Map<u64, Set<u64>> = Map.new()
+    for face in f.faces { for chain in face.loops { for i in 0..chain.len() {
+        let (a, b) = (chain[i], chain[(i + 1) % chain.len()])
+        for (one, other) in [(a, b), (b, a)] {
+            let near = around.lookup(one) ?? Set.new()
+            let _ = near.insert(other)
+            around.insert(one, near)
+        }
+    } } }
+    let straight: Set<u64> = Set.new()
+    around.for_each({ a, near =>
+        let sides = near.items_view()
+        if sides.len() == 2 {
+            let (to, from) = (f.points[sides[0]].minus(f.points[a]), f.points[sides[1]].minus(f.points[a]))
+            if to.dot(from) < 0.0 && to.cross(from).len() < SLACK * std.f64.min(to.len(), from.len()) { let _ = straight.insert(a) }
+        }
+    })
+    let faces: Vec<Face> = []
+    for face in f.faces { faces.push(Face { label: face.label, normal: face.normal, loops: [[a for a in chain if !straight.contains(a)] for chain in face.loops] }) }
+    Facets { points: f.points.clone(), faces }
+}
+
+/// A line where strain has no limit in theory: an inner edge, or the edge of a hold
+@derive(Copy, std.Show) pub struct Sharp { from: P, to: P }
+
+/// All lines of a body, once each
+pub struct Lines { ends: Vec<(u64, u64)>, id: Map<(u64, u64), u64>, sharp: Vec<bool> }
+
+/// An inner corner that turns by less than this many degrees is a facet of a curve
+const FACET: f64 = 20.0
+
+/// Finds the lines, and which of them are sharp. `holds` are the labels of the faces that do not move
+pub fn Facets.lines(f: Facets, holds: [u64]) -> Lines fails { Trouble } {
+    let out = Lines { ends: [], id: Map.new(), sharp: [] }
+    let faces_of: Map<(u64, u64), u64> = Map.new()
+    for i in 0..f.faces.len() { for chain in f.faces[i].loops { for k in 0..chain.len() {
+        let (a, b) = (chain[k], chain[(k + 1) % chain.len()])
+        if faces_of.contains((a, b)) { fail .Shape("two faces have the same edge at ${f.points[a].show()}") }
+        faces_of.insert((a, b), i)
+        if out.id.contains(edge_of(a, b)) { continue }
+        out.id.insert(edge_of(a, b), out.ends.len())
+        out.ends.push(edge_of(a, b))
+    } } }
+    for (a, b) in out.ends {
+        let (Option.Some(left), Option.Some(right)) = (faces_of.lookup((a, b)), faces_of.lookup((b, a))) else { fail .Shape("a face has no neighbor at ${f.points[a].show()}") }
+        let (mine, other) = (f.faces[left].label, f.faces[right].label)
+        let is_held = is_one_of(mine, holds) != is_one_of(other, holds)
+        out.sharp.push(is_held || is_inner(f.points[a], f.points[b], f.faces[left].normal, f.faces[right].normal))
+    }
+    out
+}
+
+fn is_one_of(label: Option<u64>, all: [u64]) -> bool { label is .Some(own) && all.any({ one => one == own }) }
+
+/// Whether material fills more than half of the space around an edge, by more than a facet of a curve does. `one` is the way out of
+/// the face that has the edge from `a` to `b`
+fn is_inner(a: P, b: P, one: P, two: P) -> bool {
+    let turn = std.f64.atan2(one.cross(two).dot(b.minus(a).unit()), one.dot(two)) * 180.0 / std.f64.PI
+    turn < -FACET
+}
+
+/// The area of a patch on a surface that is scored for it
+pub fn Patch.area(patch: Patch, s: Surface) -> f64 {
+    let sum = 0.0f64
+    for t in 0..s.corners.len() { if patch.has(s, t) { sum += s.around(t).len() / 2.0 } }
+    sum
+}
+/// The area that a patch has when nothing of it is missing. A flat one may reach over the end of its face, so it only has a most
+pub fn Patch.whole(patch: Patch) -> f64 { match patch { .Flat { wide, deep, .. } => wide * deep, .Round { radius, long, .. } => std.f64.TAU * radius * long } }

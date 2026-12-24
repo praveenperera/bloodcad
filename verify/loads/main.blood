@@ -1,0 +1,138 @@
+namespace loads
+
+const USAGE: str = "usage, in verify/loads: blood run loads.main -- formulas [NUMBER ...]          sets the reference beside formulas
+       ... cases                                                       makes the parts and texts in cases/
+       ... list                                                        shows them, without a container
+       ... reference [CASE ...]                                        finds the expected answers
+       ... compare files FOLDER | compare rough [CASE ...]             sets answers beside the expected ones
+       ... faults rough [CASE ...]                                     shows whether seeded mistakes are noticed"
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        try {
+            let args = std.os.args()
+            if args.len() >= 1 && args[0] == "formulas" { return formulas(args)? }
+            if args.len() == 1 && args[0] == "cases" { tell("${write_cases(".", "cases", "../../out/loads/parts")?} cases")?; return 0 }
+            if args.len() == 3 && args[0] == "compare" && args[1] == "files" { return compare(.Files { folder: args[2].clone() }, [])? }
+            if args.len() >= 2 && args[0] == "compare" && args[1] == "rough" { return compare(.Rough { image: image(".")? }, args[2..args.len()])? }
+            if args.len() >= 2 && args[0] == "faults" && args[1] == "rough" { return faults(.Rough { image: image(".")? }, args[2..args.len()])? }
+            if args.len() == 1 && args[0] == "list" { return list()? }
+            if args.len() >= 1 && args[0] == "reference" { return reference(args)? }
+            say(USAGE)
+            2
+        } catch {
+            std.sys.IoError { kind, path } => { say("$path: $kind"); 1 }
+            Trouble.Unreadable { why } | Trouble.Shape { why } | Trouble.Tool { why } | Trouble.Contradiction { why } => { say(why); 1 }
+        }
+    }
+}
+
+/// Shows for each formula what the reference finds
+fn formulas(args: [str]) -> u8 needs { Machine } fails { Trouble, std.sys.IoError } {
+    let wrong: u64 = 0
+    let all = all_formulas()
+    for i in 0..all.len() {
+        if args.len() > 1 && !args[1..args.len()].to_vec().contains("${i + 1}") { continue }
+        let bench = Bench { image: image(".")?, folder: "../../out/loads/formula-${i + 1}" }
+        let (rough, fine) = (all[i].known(1.0, bench)?, all[i].known(0.7, bench)?)
+        for k in 0..fine.len() {
+            let known = fine[k]
+            if !known.is_right() { wrong += 1 }
+            tell("${if known.is_right() { "ok  " } else { "FAIL" }} ${all[i].name()}: ${known.what} ${short(known.got)}, formula ${short(known.wanted)}, off by ${percent(known.off())}, and ${percent(rough[k].off())} on a mesh 1.4 times as coarse. Limit ${percent(known.limit)}")?
+        }
+    }
+    if wrong > 0 { 1 } else { 0 }
+}
+fn percent(share: f64) -> str { "${std.text.fmt_f64_fixed(100.0 * share, 2)} %" }
+
+/// Finds the expected answers of cases. Without names, of all that have none or an old one
+fn reference(args: [str]) -> u8 needs { Machine } fails { Trouble, std.sys.IoError } {
+    let failed: u64 = 0
+    for one in plans() {
+        if args.len() > 1 && !args[1..args.len()].to_vec().contains(one.name) { continue }
+        let c = Case.parse(text_of("cases/${one.name}.txt")?)?
+        let stl = std.sys.Fs.read("cases/${c.part}")?
+        let (mark, file) = (digest(stl, c), "cases/${one.name}.expected")
+        if args.len() == 1 && std.sys.Fs.exists(file)? && Expected.parse(text_of(file)?)?.digest == mark { continue }
+        say(one.name)
+        let bench = Bench { image: image(".")?, folder: "../../out/loads/reference/${one.name}" }
+        try { std.sys.write_text(file, refine(Surface.read(stl)?, c, mark, bench)?.text())? } catch {
+            Trouble.Unreadable { why } | Trouble.Shape { why } | Trouble.Tool { why } | Trouble.Contradiction { why } => { say("FAIL ${one.name}: $why"); failed += 1 }
+            std.sys.IoError { kind, path } => fail std.sys.IoError { kind, path }
+        }
+    }
+    if failed > 0 { 1 } else { 0 }
+}
+
+/// Shows the size of each part and that its holds and loads lie on its surface, which takes no container
+fn list() -> u8 needs { Machine } fails { Trouble, std.sys.IoError } {
+    let wrong: u64 = 0
+    for one in plans() {
+        let c = Case.parse(text_of("cases/${one.name}.txt")?)?
+        let s = Surface.read(std.sys.Fs.read("cases/${c.part}")?)?
+        let (low, high) = s.bounds()
+        let said = try {
+            let body = s.scored(c.patches()).facets(c.patches())?
+            let lines = body.lines(c.held())?
+            let sharp: Vec<bool> = [yes for yes in lines.sharp if yes]
+            "${s.corners.len()} triangles, ${body.faces.len()} faces, ${sharp.len()} sharp lines, thinnest ${short(s.thinnest())} mm, patches ${std.text.join(["${short(patch.area(s.scored(c.patches())))}" for patch in c.patches()], " ")} mm2"
+        } catch { Trouble.Unreadable { why } | Trouble.Shape { why } | Trouble.Tool { why } | Trouble.Contradiction { why } => { wrong += 1; "FAIL $why" } }
+        tell("${one.name}: ${low.show()} to ${high.show()}, ${short(s.volume())} mm3, $said")?
+    }
+    if wrong > 0 { 1 } else { 0 }
+}
+
+/// A case from its files, with the expected answer that belongs to exactly these files
+struct Stored { surface: Surface, case: Case, expected: Expected }
+fn stored(name: str) -> Stored needs { std.sys.Fs } fails { Trouble, std.sys.IoError } {
+    let case = Case.parse(text_of("cases/$name.txt")?)?
+    let stl = std.sys.Fs.read("cases/${case.part}")?
+    let expected = Expected.parse(text_of("cases/$name.expected")?)?
+    if expected.digest != digest(stl, case) { fail .Contradiction("cases/$name.expected belongs to another part or text. Run `reference $name`") }
+    Stored { surface: Surface.read(stl)?, case, expected }
+}
+fn chosen(names: [str]) -> Vec<Plan> { [one.clone() for one in plans() if names.is_empty() || names.to_vec().contains(one.name)] }
+
+/// An answer, also when the solver breaks off
+fn answer(subject: Subject, name: str, s: Surface, c: Case) -> Answer needs { Machine } fails { std.sys.IoError } {
+    subject.answer(name, s, c, "../../out/loads/try/$name") catch {
+        Trouble.Unreadable { why } | Trouble.Shape { why } | Trouble.Tool { why } | Trouble.Contradiction { why } => Answer.Broken { why }
+        std.sys.IoError { kind, path } => fail std.sys.IoError { kind, path }
+    }
+}
+
+/// Sets the answers of a solver beside those of the reference
+fn compare(subject: Subject, names: [str]) -> u8 needs { Machine } fails { Trouble, std.sys.IoError } {
+    let all: Vec<Judged> = []
+    for one in chosen(names) {
+        let own = stored(one.name)?
+        all.push(judge(one.name, own.case, own.expected, answer(subject, one.name, own.surface, own.case)?))
+    }
+    if all.is_empty() { fail .Unreadable("no case has such a name") }
+    tell(report(all))?
+    if all.any({ j => j.is_dangerous() }) { 1 } else { 0 }
+}
+
+/// Puts each mistake into cases that the solver gets right without it, and shows how many of them the comparison notices
+fn faults(subject: Subject, names: [str]) -> u8 needs { Machine } fails { Trouble, std.sys.IoError } {
+    let right: Vec<(Plan, Stored)> = []
+    for one in chosen(names) {
+        let own = stored(one.name)?
+        let judged = judge(one.name, own.case, own.expected, answer(subject, one.name, own.surface, own.case)?)
+        if judged.is_right() { right.push((one.clone(), own)) } else { say("${one.name} is wrong even without a mistake, so it shows nothing") }
+    }
+    let missed: u64 = 0
+    for seed in all_seeds() {
+        let (tried, dangerous, caught): (u64, u64, Vec<str>) = (0, 0, [])
+        for (one, own) in right {
+            let .Some((surface, case)) = seed.on(one, own.surface, own.case) else { continue }
+            tried += 1
+            let judged = judge(one.name, own.case, own.expected, answer(subject, one.name, surface, case)?)
+            if !judged.is_right() { caught.push("${one.name}${if judged.answer is .Broken { .. } { " (broke off)" } else { "" }}") }
+            if judged.is_dangerous() { dangerous += 1 }
+        }
+        if caught.is_empty() { missed += 1 }
+        tell("${if caught.is_empty() { "MISSED" } else { "caught" }} ${seed.name()}: ${caught.len()} of $tried cases, $dangerous of them a part that breaks and is said to hold. ${std.text.join(caught, ", ")}")?
+    }
+    if missed > 0 { 1 } else { 0 }
+}

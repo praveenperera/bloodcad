@@ -1,0 +1,174 @@
+namespace loads
+
+/// A closed surface of triangles, whose corners share their points
+pub struct Surface { points: Vec<P>, corners: Vec<[u64; 3]> }
+
+/// Why a file cannot be judged
+@derive(Eq, std.Show) pub enum Trouble {
+    /// A file or a line that says nothing usable
+    Unreadable { why: str }
+    /// Something that no mesh can be made of
+    Shape { why: str }
+    /// gmsh, CalculiX or Docker did not do its work
+    Tool { why: str }
+    /// A result that contradicts itself, so nothing may be built on it
+    Contradiction { why: str }
+}
+
+/// What a trouble says
+pub fn Trouble.why(trouble: Trouble) -> str { match trouble { .Unreadable { why } | .Shape { why } | .Tool { why } | .Contradiction { why } => why.clone() } }
+
+/// Reads an STL file, binary or text, and refuses one that is not closed
+pub fn Surface.read(bytes: [u8]) -> Surface fails { Trouble } {
+    let surface = triangles(bytes)?
+    surface.must_be_closed()?
+    surface
+}
+fn triangles(bytes: [u8]) -> Surface fails { Trouble } {
+    let made = Welder { surface: Surface { points: [], corners: [] }, known: Map.new() }
+    let count: u64 = if bytes.len() >= 84 { whole32(bytes, 80) } else { 0 }
+    // the length tells a binary file. Some programs begin those with the word "solid" as well
+    if bytes.len() >= 84 && bytes.len() == 84 + 50 * count {
+        for t in 0..count {
+            let at = 84 + 50 * t + 12
+            let c = [made.point(p(number32(bytes, at + 12 * k), number32(bytes, at + 12 * k + 4), number32(bytes, at + 12 * k + 8))) for k in 0..3]
+            made.surface.corners.push([c[0], c[1], c[2]])
+        }
+    } else {
+        let text = std.text.from_utf8_slice(bytes) catch { std.Malformed { .. } => fail .Unreadable("the STL file is neither binary nor text") }
+        let open: Vec<u64> = []
+        for line in text.lines() {
+            let words = words_of(line)
+            if words.len() == 4 && words[0] == "vertex" { open.push(made.point(p(real_of(words[1])?, real_of(words[2])?, real_of(words[3])?))) }
+            if open.len() == 3 { made.surface.corners.push([open[0], open[1], open[2]]); open.clear() }
+        }
+    }
+    let Welder { surface, .. } = move made
+    surface
+}
+
+struct Welder { surface: Surface, known: Map<(u64, u64, u64), u64> }
+fn Welder.point(mut w: Welder, at: P) -> u64 {
+    // adding zero turns -0 into 0
+    let key = ((at.x + 0.0).to_bits(), (at.y + 0.0).to_bits(), (at.z + 0.0).to_bits())
+    if w.known.lookup(key) is .Some(id) { return id }
+    let id = w.surface.points.len()
+    w.known.insert(key, id)
+    w.surface.points.push(at)
+    id
+}
+
+fn whole32(b: [u8], at: u64) -> u64 { b[at].to_u64() | b[at + 1].to_u64() << 8 | b[at + 2].to_u64() << 16 | b[at + 3].to_u64() << 24 }
+fn number32(b: [u8], at: u64) -> f64 { std.f32.from_bits(whole32(b, at).to_u32()).to_f64() }
+
+/// The words of a line, without the blanks between them
+pub fn words_of(line: str) -> Vec<str> { [word.clone() for word in line.replace("\t", " ").trim().split(" ") if !word.is_empty()] }
+/// A finite number, or the reason why it is none
+pub fn real_of(word: str) -> f64 fails { Trouble } {
+    let value = std.num.parse_f64(word) catch { std.Malformed { .. } => fail .Unreadable("$word is no number") }
+    if !value.is_finite() { fail .Unreadable("$word is no finite number") }
+    value
+}
+
+/// Writes the surface as a binary STL file
+pub fn Surface.to_stl(s: Surface) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    for _ in 0..80 { out.push_byte(0) }
+    out.push_u32_le(s.corners.len().to_u32())
+    for t in 0..s.corners.len() {
+        let c = s.corners[t]
+        let n = s.normal(t)
+        for at in [n, s.points[c[0]], s.points[c[1]], s.points[c[2]]] { for x in [at.x, at.y, at.z] { out.push_u32_le(x.to_f32().to_bits()) } }
+        out.push_u16_le(0)
+    }
+    std.bytes.Bytes.into_vec(move out)
+}
+
+fn Surface.must_be_closed(s: Surface) fails { Trouble } {
+    if s.corners.is_empty() { fail .Unreadable("the STL file has no triangles") }
+    let edges: Set<(u64, u64)> = Set.new()
+    for c in s.corners {
+        for k in 0..3u64 {
+            if !edges.insert((c[k], c[(k + 1) % 3])) { fail .Shape("the surface touches itself at ${s.points[c[k]].show()}") }
+        }
+    }
+    for c in s.corners { for k in 0..3u64 { if !edges.contains((c[(k + 1) % 3], c[k])) { fail .Shape("the surface is open at ${s.points[c[k]].show()}") } } }
+    if !(s.volume() > 0.0) { fail .Shape("the surface is inside out") }
+}
+
+fn P.show(a: P) -> str { "${short(a.x)}, ${short(a.y)}, ${short(a.z)}" }
+/// A number with six digits that matter, without zeros at its end
+pub fn short(x: f64) -> str { digits(x, 6) }
+fn digits(x: f64, count: i64) -> str {
+    if x == 0.0 { return "0" }
+    if !x.is_finite() { return "none" }
+    let size = std.f64.log10(x.abs()).floor().to_i64()
+    let after = std.num.clamp(count - 1 - size, 0, 14).to_u64()
+    let text = std.text.fmt_f64_fixed(x, after)
+    if !text.contains(".") { return text }
+    let end = text.len()
+    while text.byte(end - 1) == '0' { end -= 1 }
+    if text.byte(end - 1) == '.' { end -= 1 }
+    let cut = text[0..end].clone()
+    if cut == "-0" { "0" } else { cut }
+}
+
+fn Surface.around(s: Surface, t: u64) -> P {
+    let c = s.corners[t]
+    s.points[c[1]].minus(s.points[c[0]]).cross(s.points[c[2]].minus(s.points[c[0]]))
+}
+/// The way out of a triangle, or no way when it is flat
+pub fn Surface.normal(s: Surface, t: u64) -> P { let n = s.around(t); if n.len() > 0.0 { n.unit() } else { n } }
+pub fn Surface.middle(s: Surface, t: u64) -> P { let c = s.corners[t]; s.points[c[0]].plus(s.points[c[1]]).plus(s.points[c[2]]).times(1.0 / 3.0) }
+pub fn Surface.volume(s: Surface) -> f64 {
+    let sum = 0.0f64
+    for c in s.corners { sum += s.points[c[0]].minus(s.points[0]).cross(s.points[c[1]].minus(s.points[0])).dot(s.points[c[2]].minus(s.points[0])) }
+    sum / 6.0
+}
+pub fn Surface.area(s: Surface) -> f64 {
+    let sum = 0.0f64
+    for t in 0..s.corners.len() { sum += s.around(t).len() / 2.0 }
+    sum
+}
+/// The lowest and the highest corner
+pub fn Surface.bounds(s: Surface) -> (P, P) {
+    let (low, high) = (s.points[0], s.points[0])
+    for a in s.points {
+        low = p(std.f64.min(low.x, a.x), std.f64.min(low.y, a.y), std.f64.min(low.z, a.z))
+        high = p(std.f64.max(high.x, a.x), std.f64.max(high.y, a.y), std.f64.max(high.z, a.z))
+    }
+    (low, high)
+}
+
+/// The same surface with all triangles facing out. gmsh writes some faces the other way round
+pub fn Surface.oriented(s: Surface) -> Surface fails { Trouble } {
+    let of_edge: Map<(u64, u64), Vec<u64>> = Map.new()
+    for t in 0..s.corners.len() { for k in 0..3u64 {
+        let key = edge_of(s.corners[t][k], s.corners[t][(k + 1) % 3])
+        let own = of_edge.lookup(key) ?? []
+        own.push(t)
+        of_edge.insert(key, own)
+    } }
+    let out = Surface { points: s.points.clone(), corners: s.corners.clone() }
+    let seen: Vec<bool> = [false for _ in s.corners]
+    seen[0] = true
+    let open: Vec<u64> = [0u64]
+    while !open.is_empty() {
+        let t = open.pop() ?? 0
+        for k in 0..3u64 {
+            let (a, b) = (out.corners[t][k], out.corners[t][(k + 1) % 3])
+            for next in of_edge.lookup(edge_of(a, b)) ?? [] {
+                if seen[next] { continue }
+                let c = out.corners[next]
+                // a neighbor goes along the common edge the other way
+                if (c[0] == a && c[1] == b) || (c[1] == a && c[2] == b) || (c[2] == a && c[0] == b) { out.corners[next] = [c[0], c[2], c[1]] }
+                seen[next] = true
+                open.push(next)
+            }
+        }
+    }
+    if !seen.all({ yes => yes }) { fail .Shape("the surface has several pieces") }
+    if out.volume() < 0.0 { for t in 0..out.corners.len() { let c = out.corners[t]; out.corners[t] = [c[0], c[2], c[1]] } }
+    out.must_be_closed()?
+    out
+}

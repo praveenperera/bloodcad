@@ -1,0 +1,51 @@
+namespace loads
+
+/// What the judge uses of the machine
+pub bundle Machine = { std.sys.Fs, std.sys.Process, std.sys.Stdio }
+
+pub fn say(text: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln(text) }
+pub fn tell(text: str) needs { std.sys.Stdio } fails { std.sys.IoError } { std.sys.Stdio.write_out("$text\n")? }
+
+/// Runs a program to its end, and gives what it said
+pub fn launch(program: str, args: [str]) -> str needs { Machine } fails { Trouble, std.sys.IoError } {
+    let command = std.sys.command(program)
+    for arg in args { command.args.push(arg.clone()) }
+    command.stderr = .MergeStdout
+    let output = std.sys.Process.run_status(command)?
+    if output.status is .Code(0) { return output.stdout.clone() }
+    let said = output.stdout.trim()
+    let from = said.floor_char_boundary(if said.len() > 1500 { said.len() - 1500 } else { 0 })
+    fail .Tool("$program ${std.text.join(args.to_vec(), " ")}\n${said[from..said.len()]}")
+}
+
+/// The image with gmsh and CalculiX, which is built when it is not there. `home` is the folder of this package
+pub fn image(home: str) -> str needs { Machine } fails { Trouble, std.sys.IoError } {
+    // the tag follows the Dockerfile, so a change to it builds a new image
+    let hash = std.enc.hex_str(std.crypto.sha256(std.sys.Fs.read("$home/tools/Dockerfile")?))
+    let name = "bloodcad-loads:2.21-${hash[0..12]}"
+    let is_there = try { let _ = launch("docker", ["image", "inspect", name.clone()])?; true } catch { Trouble.Tool { .. } => false, other => fail other }
+    if is_there { return name }
+    say("building the image with gmsh and CalculiX, which downloads about 300 MB")
+    let _ = launch("docker", ["build", "-t", name.clone(), "$home/tools"])?
+    name
+}
+
+/// A place where the tools may work: an image, and a folder that the container sees as /work
+pub struct Bench { image: str, folder: str, seconds: u64 = 900, threads: u64 = 2 }
+
+/// Runs gmsh or CalculiX in a container without a network, which ends after some time and with a limit for its memory
+pub fn Bench.run(b: Bench, words: [str]) -> str needs { Machine } fails { Trouble, std.sys.IoError } {
+    let who = launch("id", ["-u"])?.trim()
+    let group = launch("id", ["-g"])?.trim()
+    let args: Vec<str> = [
+        "run", "--rm", "--init", "--network", "none", "--memory", "16g", "--cpus", "${b.threads}", "--user", "$who:$group", "-e", "HOME=/tmp"
+        "-e", "OMP_NUM_THREADS=${b.threads}", "-v", "${std.sys.Fs.resolve(b.folder)?}:/work", "-w", "/work", b.image.clone(), "nice", "-n", "10", "timeout", "${b.seconds}"
+    ]
+    for word in words { args.push(word.clone()) }
+    launch("docker", args)?
+}
+
+/// The text of a file
+pub fn text_of(path: str) -> str needs { std.sys.Fs } fails { Trouble, std.sys.IoError } {
+    std.sys.Fs.read_text(path) catch { std.sys.IoError { kind, path: at } => fail std.sys.IoError { kind, path: at }, std.Malformed { .. } => fail Trouble.Unreadable("$path is no text") }
+}

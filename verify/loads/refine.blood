@@ -1,0 +1,78 @@
+namespace loads
+
+/// A change between two meshes that counts as standing still
+const STILL_WAY: f64 = 0.005
+const STILL_STRAIN: f64 = 0.02
+/// The largest mesh, in points. CalculiX needs about 10 GB for it
+const MOST_POINTS: u64 = 160_000
+
+/// Solves a case on finer and finer meshes until the way and the strain stand still. `each` gets every mesh
+pub fn refine(s: Surface, c: Case, digest: str, bench: Bench) -> Expected needs { Machine } fails { Trouble, std.sys.IoError } {
+    let patches = c.patches()
+    let body = s.scored(patches).facets(patches)?
+    let (wall, volume) = (s.thinnest(), s.volume())
+    // a piece as large as the wall is thick, and at first no more than about 12,000 points
+    let grain = Grain { coarse: std.f64.max(wall, std.f64.cbrt(volume / 1000.0)), fine: 0.35 }
+    if grain.coarse < grain.fine { grain.fine = grain.coarse }
+    let runs: Vec<Found> = []
+    while true {
+        let found = solve(body, c, grain, bench)?.found
+        say("  ${short(grain.coarse)} and ${short(grain.fine)} mm: ${found.points} points, way ${short(found.way)}, along ${std.text.join(["${short(peak.strain.along)}" for peak in found.peaks], " ")}, across ${std.text.join(["${short(peak.strain.across)}" for peak in found.peaks], " ")}")
+        let points = found.points
+        runs.push(found)
+        let n = runs.len()
+        if n >= 3 && runs[n - 1].is_still(runs[n - 2]) { break }
+        // the next mesh has about 2.5 times as many points
+        if points * 5 / 2 > MOST_POINTS { break }
+        grain = grain.times(0.7)
+    }
+    Expected.from(runs, c, digest)?
+}
+
+/// Whether nothing that matters changed since the mesh before
+fn Found.is_still(now: Found, before: Found) -> bool {
+    let largest = std.f64.max(now.peaks[1].strain.along, now.peaks[1].strain.across)
+    let still = (now.way - before.way).abs() < STILL_WAY * now.way.abs()
+    // right at a sharp line it never stands still, so the first distance does not count
+    for k in 1..AWAY.len() {
+        if now.peaks[k].points == 0 { continue }
+        for (a, b) in [(now.peaks[k].strain.along, before.peaks[k].strain.along), (now.peaks[k].strain.across, before.peaks[k].strain.across)] {
+            // a small number beside a large one does not have to be as good
+            if (a - b).abs() > STILL_STRAIN * std.f64.max(a, 0.2 * largest) { still = false }
+        }
+    }
+    still
+}
+
+/// The thinnest wall, looked for straight behind the middle of each larger triangle
+pub fn Surface.thinnest(s: Surface) -> f64 {
+    let best = std.f64.INFINITY
+    for t in 0..s.corners.len() {
+        // slivers of a curve say nothing that their neighbors do not say
+        if s.around(t).len() < 0.2 { continue }
+        let (from, way) = (s.middle(t), s.normal(t).times(-1.0))
+        let near = std.f64.INFINITY
+        for other in 0..s.corners.len() {
+            if other == t { continue }
+            // a wall has two sides that look away from each other, and an edge has not
+            if s.normal(other).dot(way) < 0.7 { continue }
+            if s.hit(other, from, way) is .Some(far) && far > 1e-6 && far < near { near = far }
+        }
+        best = std.f64.min(best, near)
+    }
+    best
+}
+/// How far away a ray meets a triangle
+fn Surface.hit(s: Surface, t: u64, from: P, way: P) -> Option<f64> {
+    let c = s.corners[t]
+    let (a, u, v) = (s.points[c[0]], s.points[c[1]].minus(s.points[c[0]]), s.points[c[2]].minus(s.points[c[0]]))
+    let across = way.cross(v)
+    let size = u.dot(across)
+    if size.abs() < 1e-12 { return .None }
+    let off = from.minus(a)
+    let i = off.dot(across) / size
+    let turned = off.cross(u)
+    let j = way.dot(turned) / size
+    if i < 0.0 || j < 0.0 || i + j > 1.0 { return .None }
+    .Some(v.dot(turned) / size)
+}

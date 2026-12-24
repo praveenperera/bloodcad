@@ -1,0 +1,100 @@
+namespace loads_parts
+
+/// An outline from points
+fn outline(points: [(f64, f64)]) -> cad.Profile fails { cad.ShapeError } {
+    let corners: Vec<cad.V2> = [cad.v2(x, y) for (x, y) in points]
+    cad.Profile.new(cad.Loop.polygon(corners)?)?
+}
+/// A box from its lowest to its highest corner
+fn block(x: f64, y: f64, z: f64, to_x: f64, to_y: f64, to_z: f64) -> cad.Solid fails { cad.ShapeError } {
+    cad.box(to_x - x, to_y - y, to_z - z, .Corner(cad.v3(x, y, z)))?
+}
+/// Takes an extrusion whose outline was drawn in x and z, and stands it up, with its width along y
+fn stood_up(part: cad.Solid, width: f64) -> cad.Solid fails { cad.ShapeError } { part.moved(cad.Affine.turn_x(90.0).then(cad.Affine.shift(cad.v3(0.0, width, 0.0))))? }
+
+/// An arm that gets thinner to its end, with a nose and a rounded foot, as it springs into a hole
+fn snap_arm() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
+    let side = cad.Path.start(cad.v2(0.0, 0.0))?
+    for (x, z) in [(38.0f64, 0.0f64), (38.0, 1.8), (36.0, 3.3), (34.5, 3.3), (34.0, 2.0), (12.0, 3.0)] { side.line_to(cad.v2(x, z))? }
+    side.line_to(cad.v2(11.0, 3.045))?
+    side.tangent_arc_to(cad.v2(8.0, 6.0))?
+    for (x, z) in [(8.0f64, 14.0f64), (0.0, 14.0)] { side.line_to(cad.v2(x, z))? }
+    stood_up(cad.extrude(cad.Profile.new(cad.Path.close(move side)?)?, 8.0)?, 8.0)?
+}
+
+/// An angle with a rounded inner corner and two screw holes in its wall
+fn shelf_bracket(radius: f64) -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
+    let side = cad.Path.start(cad.v2(0.0, 0.0))?
+    side.line_to(cad.v2(5.0, 0.0))?
+    side.line_to(cad.v2(5.0, 45.0 - radius))?
+    side.tangent_arc_to(cad.v2(5.0 + radius, 45.0))?
+    for (x, z) in [(45.0f64, 45.0f64), (45.0, 50.0), (0.0, 50.0)] { side.line_to(cad.v2(x, z))? }
+    let part = stood_up(cad.extrude(cad.Profile.new(cad.Path.close(move side)?)?, 24.0)?, 24.0)?
+    for z in [10.0f64, 28.0] { part = cad.cut(part, cad.cylinder(2.2, 7.0, .{ at: cad.v3(-1.0, 12.0, z), axis: cad.X_AXIS })?)? }
+    part
+}
+
+/// The same angle with a sharp corner and two ribs
+fn rib_bracket() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
+    let part = cad.union(block(0.0, 0.0, 0.0, 4.0, 30.0, 50.0)?, block(0.0, 0.0, 46.0, 45.0, 30.0, 50.0)?)?
+    for y in [3.0f64, 24.0] {
+        // the rib reaches into both plates, so that nothing only touches
+        let rib = stood_up(cad.extrude(outline([(3.0, 14.0), (4.0, 14.0), (36.0, 46.0), (36.0, 47.0), (3.0, 47.0)])?, 3.0)?, 3.0)?
+        part = cad.union(part, rib.moved(cad.Affine.shift(cad.v3(0.0, y, 0.0)))?)?
+    }
+    part
+}
+
+/// An arm with a seat for a bearing at one end and two screw holes at the other
+fn bearing_arm() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
+    let part = cad.union(block(0.0, -10.0, 0.0, 70.0, 10.0, 8.0)?, cad.cylinder(15.0, 8.0, .{ at: cad.v3(70.0, 0.0, 0.0) })?)?
+    part = cad.cut(part, cad.cylinder(11.0, 10.0, .{ at: cad.v3(70.0, 0.0, -1.0) })?)?
+    for x in [8.0f64, 24.0] { part = cad.cut(part, cad.cylinder(2.5, 10.0, .{ at: cad.v3(x, 0.0, -1.0) })?)? }
+    part
+}
+
+fn channel() -> cad.Solid fails { cad.ShapeError } {
+    let side = outline([(0.0, 0.0), (20.0, 0.0), (20.0, 15.0), (18.4, 15.0), (18.4, 1.6), (1.6, 1.6), (1.6, 15.0), (0.0, 15.0)])?
+    // drawn in y and z, and long along x
+    cad.extrude(side, 80.0)?.moved(cad.Affine.turn_z(90.0).then(cad.Affine.turn_y(90.0)))?
+}
+fn i_beam() -> cad.Solid fails { cad.ShapeError } {
+    let side = outline([(0.0, 0.0), (16.0, 0.0), (16.0, 2.0), (9.0, 2.0), (9.0, 14.0), (16.0, 14.0), (16.0, 16.0), (0.0, 16.0), (0.0, 14.0), (7.0, 14.0), (7.0, 2.0), (0.0, 2.0)])?
+    cad.extrude(side, 100.0)?.moved(cad.Affine.turn_z(90.0).then(cad.Affine.turn_y(90.0)))?
+}
+fn tube() -> cad.Solid fails { cad.ShapeError } { cad.cut(cad.cylinder(10.0, 80.0)?, cad.cylinder(8.4, 82.0, .{ at: cad.v3(0.0, 0.0, -1.0) })?)? }
+
+/// A pin on a plate. With a radius, its foot is rounded
+fn post(radius: f64) -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
+    let side = cad.Path.start(cad.v2(0.0, 0.0))?
+    for (x, y) in [(15.0f64, 0.0f64), (15.0, 4.0)] { side.line_to(cad.v2(x, y))? }
+    side.line_to(cad.v2(4.0 + radius, 4.0))?
+    if radius > 0.0 { side.tangent_arc_to(cad.v2(4.0, 4.0 + radius))? }
+    for (x, y) in [(4.0f64, 40.0f64), (0.0, 40.0)] { side.line_to(cad.v2(x, y))? }
+    // a flat place at its end takes the load
+    let whole = cad.revolve(cad.Profile.new(cad.Path.close(move side)?)?)?
+    cad.cut(whole, block(3.0, -10.0, 32.0, 10.0, 10.0, 50.0)?)?
+}
+
+/// An open box with thin walls
+fn cup() -> cad.Solid fails { cad.ShapeError } { cad.cut(block(0.0, 0.0, 0.0, 50.0, 40.0, 30.0)?, block(1.6, 1.6, 2.0, 48.4, 38.4, 31.0)?)? }
+/// A block with a closed room inside
+fn hollow_block() -> cad.Solid fails { cad.ShapeError } { cad.cut(block(0.0, 0.0, 0.0, 60.0, 30.0, 12.0)?, block(2.0, 2.0, 2.0, 58.0, 28.0, 10.0)?)? }
+/// A long arm with holes that make it lighter
+fn long_arm() -> cad.Solid fails { cad.ShapeError } {
+    let part = block(0.0, 0.0, 0.0, 200.0, 6.0, 20.0)?
+    for i in 0..6u64 { part = cad.cut(part, cad.cylinder(6.0, 8.0, .{ at: cad.v3(30.0 + 28.0 * i.to_f64(), -1.0, 10.0), axis: cad.Y_AXIS })?)? }
+    part
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { cad.ShapeError, cad.FeatureError, cad.StlError, std.sys.IoError } {
+    let args = std.os.args()
+    if args.len() != 1 { std.sys.Stdio.eprintln("usage: parts FOLDER"); return 2 }
+    let all: Vec<(str, cad.Solid)> = [
+        ("snap-arm", snap_arm()?), ("shelf-bracket", shelf_bracket(6.0)?), ("shelf-bracket-tight", shelf_bracket(1.0)?), ("rib-bracket", rib_bracket()?)
+        ("bearing-arm", bearing_arm()?), ("channel", channel()?), ("i-beam", i_beam()?), ("tube", tube()?), ("post", post(0.0)?), ("post-round", post(3.0)?)
+        ("cup", cup()?), ("hollow-block", hollow_block()?), ("long-arm", long_arm()?)
+    ]
+    for (name, part) in all { std.sys.Fs.write("${args[0]}/$name.stl", part.to_stl()?)? }
+    0
+}

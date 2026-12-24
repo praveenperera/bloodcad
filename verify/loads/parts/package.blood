@@ -1,0 +1,9 @@
+/// `loads_parts`: makes those parts of the cases that come from `cad`, as STL files. `loads.main -- parts` builds it beside a copy of `cad`,
+/// so the judge itself knows nothing of `cad`
+Package {
+    name: "loads_parts"
+    version: "0.1.0"
+    entry: "loads_parts.main"
+    caps: [.Fs, .Stdio, .Env]
+    deps: [Dep { name: "cad", source: .Path { path: "../cad" }, caps: [] }]
+}
