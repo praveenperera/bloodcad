@@ -1,9 +1,12 @@
 use std::f64::consts::{PI, TAU};
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 
 use bloodcad_kernel::trig::{cos, sin};
 use bloodcad_kernel::{
-    Affine, Axis, Direction, Loop, Mesh, ORIGIN, Path, RingOptions, RoundOptions, ShapeErrorKind,
-    Solid, Sureness, Surface, Tolerance, V2, V3, block, cone, cylinder, sphere, torus, v2, v3,
+    Affine, Axis, Budget, Direction, Limit, Loop, Mesh, ORIGIN, Path, RingOptions, RoundOptions,
+    ShapeErrorKind, SkinErrorKind, Solid, Sureness, Surface, Tolerance, V2, V3, block, cone,
+    cylinder, sphere, torus, v2, v3,
 };
 use bloodcad_kernel::{BoxPosition, Profile, revolve};
 
@@ -491,4 +494,27 @@ fn the_inner_side_of_a_ring_is_found_where_its_two_curves_run_against_each_other
     assert_eq!(*sureness, Sureness::Sure);
     assert_near(*ring_radius, 28.0, 1e-4);
     assert_near(*tube_radius, 10.0, 1e-4);
+}
+
+#[test]
+fn the_search_ends_with_the_budget() {
+    let read = stored(&rod(3.0, 8.0, ORIGIN, Direction::Z));
+    let over = ShapeErrorKind::OverBudget(Limit::Stopped);
+    let stopped = Budget {
+        stop: Some(Arc::new(AtomicBool::new(true))),
+        ..Budget::default()
+    };
+    let mut seen = Vec::new();
+    let ran = stopped.run(|| {
+        seen.push(read.find_surfaces(None).unwrap_err().kind);
+        seen.push(read.with_surfaces_found(None).unwrap_err().kind);
+    });
+    assert_eq!(ran, Err(Limit::Stopped));
+    assert_eq!(seen, [over, over]);
+    // a place on the rod asks for the surfaces of the file too
+    let mut laid = None;
+    let place = v3(3.0, 0.0, 0.0);
+    let ran = stopped.run(|| laid = read.skin_at(place, Direction::Z).err());
+    assert_eq!(ran, Err(Limit::Stopped));
+    assert_eq!(laid.unwrap().kind, SkinErrorKind::Shape(over));
 }
