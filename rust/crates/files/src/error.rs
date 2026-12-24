@@ -59,6 +59,12 @@ pub enum ImportErrorKind {
         /// The most that is read
         most: usize,
     },
+    /// Elements or components inside each other beyond a limit
+    #[error("the file has more than {most} elements inside each other")]
+    TooDeep {
+        /// The most that is read
+        most: usize,
+    },
     /// A file whose size does not match what it says about it, such as a binary STL or GLB file
     /// that was cut short
     #[error("the file has {found} bytes instead of {wanted}")]

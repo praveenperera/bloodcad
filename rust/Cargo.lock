@@ -129,6 +129,7 @@ name = "bloodcad-files"
 version = "0.1.0"
 dependencies = [
  "bloodcad-kernel",
+ "quick-xml",
  "thiserror",
 ]
 

@@ -5,12 +5,11 @@ mod entity;
 mod join;
 mod spline;
 
-use std::collections::HashMap;
-
 use bloodcad_kernel::{Chain, Drawing, FillRule, Loop, Path, REACH, ShapeErrorKind::OutOfReach};
 
 use crate::error::{ImportError, ImportErrorKind};
 use crate::outline::{check_curves, drawing_of};
+use crate::skipped::Skipped;
 use crate::text::{check_length, name, without_mark};
 use crate::unit::{FileUnit, Scale};
 
@@ -68,23 +67,6 @@ impl Dxf {
     }
 }
 
-/// Kinds of entities that were left out, in the order in which they come up
-#[derive(Debug, Default)]
-struct Skipped<'a> {
-    places: HashMap<&'a [u8], usize>,
-    counts: Vec<(String, usize)>,
-}
-
-impl<'a> Skipped<'a> {
-    fn add(&mut self, kind: &'a [u8]) {
-        let place = *self.places.entry(kind).or_insert_with(|| {
-            self.counts.push((name(kind), 0));
-            self.counts.len() - 1
-        });
-        self.counts[place].1 += 1;
-    }
-}
-
 /// Reads the outlines of a text DXF file: LINE, CIRCLE, ARC, ELLIPSE, LWPOLYLINE, POLYLINE and
 /// SPLINE
 ///
@@ -131,7 +113,7 @@ pub fn read_dxf(data: &[u8], options: &DxfOptions) -> Result<Dxf, ImportError> {
             kind.draw(e, &points, scale.millimeters)?
         };
         let Some((pen, height)) = drawn else {
-            skipped.add(e.kind);
+            skipped.add(&name(e.kind), 1);
             continue;
         };
         // the points are checked as they are drawn, but the height is not one of them
@@ -168,7 +150,7 @@ pub fn read_dxf(data: &[u8], options: &DxfOptions) -> Result<Dxf, ImportError> {
     outlines.sort_by_key(|&(order, _)| order);
     Ok(Dxf {
         outlines: outlines.into_iter().map(|(_, o)| o).collect(),
-        skipped: skipped.counts,
+        skipped: skipped.into_counts(),
         scale,
     })
 }

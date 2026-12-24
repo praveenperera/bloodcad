@@ -5,4 +5,5 @@ mod files {
     mod obj;
     mod stl;
     mod support;
+    mod svg;
 }

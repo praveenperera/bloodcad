@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 bloodcad-kernel = { workspace = true }
+quick-xml = "0.42"
 thiserror = "2"
 
 [lints]
