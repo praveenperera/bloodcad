@@ -499,29 +499,25 @@ impl FreePatch<'_> {
     fn rims(&self, t: &mut EdgeTool) -> (Vec<Rim>, Vec<Rim>) {
         let cuts = &self.corner.cuts;
         let n = cuts.len();
+        // both ends of a round come from its center, to the last digit as in the rows that join them
+        let ends: Vec<[V3; 2]> = cuts
+            .iter()
+            .map(|cut| [0, self.facets].map(|k| cut.on_round(k, self.facets)))
+            .collect();
         // the points over both contacts of an edge lie on the side of the tool
         let over: Vec<[V3; 2]> = cuts
             .iter()
             .zip(self.turns)
-            .map(|(cut, &turn)| {
+            .zip(&ends)
+            .map(|((cut, &turn), &[left, right])| {
                 if turn == self.turn {
                     [cut.place(cut.left_out), cut.place(cut.right_out)]
                 } else {
-                    let [a, b] = cut.contacts();
                     [
-                        a - (cut.left_out - cut.left),
-                        b - (cut.right_out - cut.right),
+                        left - (cut.left_out - cut.left),
+                        right - (cut.right_out - cut.right),
                     ]
                 }
-            })
-            .collect();
-        let ends: Vec<[V3; 2]> = cuts
-            .iter()
-            .map(|cut| {
-                [
-                    cut.on_round(0, self.facets),
-                    cut.on_round(self.facets, self.facets),
-                ]
             })
             .collect();
         let mut rim = |on: V3, over: V3| Rim {
