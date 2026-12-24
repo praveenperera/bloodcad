@@ -33,7 +33,7 @@ fn a_limit_within_the_error_of_a_grid_is_not_clear() {
     let part = Part::new("rough", &rough()).unwrap();
     let size = part.bodies()[0].solid().bounds().size();
     assert!((size.x - mm(20.0)).abs() < mm(0.05));
-    let room = |width: f64| Requirement::fits_in(&part, (mm(width), mm(30.0), mm(30.0)));
+    let room = |width: f64| Requirement::fits_in(&part, (mm(width), mm(30.0), mm(30.0))).unwrap();
     for (width, expected) in [
         (18.0, Verdict::Fails),
         (19.0, Verdict::NotClear),
@@ -52,8 +52,8 @@ fn a_limit_within_the_error_of_a_grid_is_not_clear() {
     }
 
     // 20 mm to a side have 8000 mm3 and 2400 mm2, so the volume is off by up to 2080 mm3
-    let most = |v: f64| Requirement::volume_at_most(&part, Volume::mm3(v));
-    let least = |v: f64| Requirement::volume_at_least(&part, Volume::mm3(v));
+    let most = |v: f64| Requirement::volume_at_most(&part, Volume::mm3(v)).unwrap();
+    let least = |v: f64| Requirement::volume_at_least(&part, Volume::mm3(v)).unwrap();
     for (what, expected) in [
         (most(5_000.0), Verdict::Fails),
         (most(7_000.0), Verdict::NotClear),
@@ -68,7 +68,7 @@ fn a_limit_within_the_error_of_a_grid_is_not_clear() {
     }
     let heavy = |grams: f64| {
         let limit = Mass::grams(grams);
-        Requirement::mass_at_most(&part, limit, Density::grams_per_cm3(1.0))
+        Requirement::mass_at_most(&part, limit, Density::grams_per_cm3(1.0)).unwrap()
     };
     assert_eq!(verdict(&part, heavy(9.0), Subject::Mass), Verdict::NotClear);
     assert_eq!(verdict(&part, heavy(10.5), Subject::Mass), Verdict::Holds);
@@ -91,19 +91,19 @@ fn a_volume_is_that_of_the_facets_and_not_of_the_round_shape() {
         let speck = Volume::mm3(0.001);
         for (what, expected) in [
             (
-                Requirement::volume_at_least(part, volume - speck),
+                Requirement::volume_at_least(part, volume - speck).unwrap(),
                 Verdict::Holds,
             ),
             (
-                Requirement::volume_at_least(part, volume + speck),
+                Requirement::volume_at_least(part, volume + speck).unwrap(),
                 Verdict::Fails,
             ),
             (
-                Requirement::volume_at_most(part, volume - speck),
+                Requirement::volume_at_most(part, volume - speck).unwrap(),
                 Verdict::Fails,
             ),
             (
-                Requirement::volume_at_most(part, volume + speck),
+                Requirement::volume_at_most(part, volume + speck).unwrap(),
                 Verdict::Holds,
             ),
         ] {
@@ -122,9 +122,9 @@ fn only_the_faces_of_a_grid_blur_a_size() {
     let plate = Solid::block(mm(40.0), mm(10.0), mm(4.0), Point3::ORIGIN).unwrap();
     let part = Part::new("both", &plate.join(&rough()).unwrap()).unwrap();
     let limits = (mm(40.0), mm(30.0), mm(30.0));
-    let along_plate = Requirement::fits_in(&part, limits);
+    let along_plate = Requirement::fits_in(&part, limits).unwrap();
     assert_eq!(verdict(&part, along_plate, Subject::Size), Verdict::Holds);
-    let along_box = Requirement::fits_in(&part, (mm(40.0), mm(20.0), mm(30.0)));
+    let along_box = Requirement::fits_in(&part, (mm(40.0), mm(20.0), mm(30.0))).unwrap();
     assert_eq!(verdict(&part, along_box, Subject::Size), Verdict::NotClear);
 }
 

@@ -104,7 +104,7 @@ impl Model for Channel {
         };
         // along the outside, which is the longest way
         let outer = self.radius + self.width / 2.0;
-        let pieces = printer.pieces_for(outer * self.turn.radians(), &joint);
+        let pieces = printer.pieces_for(outer * self.turn.radians(), &joint)?;
         // each cut stands straight across the channel
         let start = Plane::facing((self.radius, Length::ZERO, Length::ZERO), Direction::Y)?;
         let seams = (1..pieces)

@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use bloodcad_units::{Length, Quantity, Volume};
+use bloodcad_units::{Length, Positive, Quantity, Volume};
 
 use crate::checks::{check_layout, check_without_layout};
 use crate::design::Design;
@@ -185,6 +185,7 @@ fn meets(part: &Part, r: &Requirement) -> Answer {
     };
     let (subject, verdict, measured, limits, mut assumptions) = match r.rule {
         Rule::VolumeAtMost(limit) => {
+            let limit = limit.get();
             let verdict = judge(volume.in_mm3(), error.in_mm3(), limit.in_mm3(), true);
             (
                 Subject::Volume,
@@ -195,6 +196,7 @@ fn meets(part: &Part, r: &Requirement) -> Answer {
             )
         }
         Rule::VolumeAtLeast(limit) => {
+            let limit = limit.get();
             let verdict = judge(volume.in_mm3(), error.in_mm3(), limit.in_mm3(), false);
             (
                 Subject::Volume,
@@ -205,6 +207,7 @@ fn meets(part: &Part, r: &Requirement) -> Answer {
             )
         }
         Rule::MassAtMost { limit, density } => {
+            let (limit, density) = (limit.get(), density.get());
             let mass = volume * density;
             let error = error * density;
             let verdict = judge(mass.in_grams(), error.in_grams(), limit.in_grams(), true);
@@ -223,7 +226,7 @@ fn meets(part: &Part, r: &Requirement) -> Answer {
         Rule::FitsIn(room) => {
             let made = bounds_of(&bodies, Move::NONE).map(|b| {
                 let range = SizeRange::of(&bodies, Move::NONE);
-                fits_in(part, b.size(), range, room)
+                fits_in(part, b.size(), range, room.map(Positive::get))
             });
             return made.unwrap_or_else(|fault| Answer {
                 parts: vec![part.name().clone()],
@@ -247,10 +250,10 @@ fn meets(part: &Part, r: &Requirement) -> Answer {
 }
 
 /// Compares the axis that is the farthest over its limit, or the closest to it
-fn fits_in(part: &Part, size: Point3, range: SizeRange, room: Point3) -> Answer {
+fn fits_in(part: &Part, size: Point3, range: SizeRange, room: [Length; 3]) -> Answer {
     let axes = ["x", "y", "z"];
     let sides = |of: Point3| [of.x, of.y, of.z];
-    let (size, room) = (sides(size), sides(room));
+    let size = sides(size);
     // how far each axis is over its limit
     let over = |of: Point3| {
         let of = sides(of);

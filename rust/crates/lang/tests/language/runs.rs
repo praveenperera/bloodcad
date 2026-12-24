@@ -245,7 +245,7 @@ fn whole_numbers_stay_exact() {
 #[test]
 fn an_empty_list_takes_its_type_from_where_it_goes() {
     let lines = "let block = part(\"block\", sphere(radius: 5mm, center: (0mm, 0mm, 0mm))?)?
-let made = design(parts: [block], fits: [], requirements: for i in 0..0 { volume_at_most(block, 1cm3) })?
+let made = design(parts: [block], fits: [], requirements: for i in 0..0 { volume_at_most(block, 1cm3)? })?
 match made.verify() {
     Ok(_) => dbg(\"judged\"),
     Err(_) => dbg(\"judged\"),
@@ -446,7 +446,7 @@ let _bad = dbg([wrapped(false), plain(false), of(.Odd)])";
 
 #[test]
 fn a_count_without_an_end_still_ends_the_loop() {
-    let lines = "let many = printer.pieces_for(100000000000000000m, .Flat)
+    let lines = "let many = printer.pieces_for(100000000000000000m, .Flat)?
 let _all = for i in -1..=many with sum = 0 { sum + i }";
     let source = Source::new("example.bcad", around(lines));
     let outcome = run_with(&source, &[]);

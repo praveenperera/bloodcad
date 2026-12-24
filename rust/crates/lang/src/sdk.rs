@@ -422,7 +422,7 @@ impl Wishes {
         let part = also(part, self.supports, |part, supports| {
             Ok(part.with_supports(supports))
         })?;
-        also(part, self.brim, |part, brim| Ok(part.with_brim(brim)))
+        also(part, self.brim, |part, brim| part.with_brim(brim))
     }
 }
 
@@ -1417,7 +1417,7 @@ fn printing(all: &mut Registry) {
         "how many pieces a length needs, so that each one fits on the bed with room for the joint",
         ["printer", "length", "joint"],
         |printer: Printer, length: Length, joint: Joint| {
-            whole(printer.pieces_for(length, &joint.form))
+            printer.pieces_for(length, &joint.form).map(whole)
         },
     );
 

@@ -1,6 +1,6 @@
 //! What a design asks of its parts
 
-use bloodcad_units::{Clearance, Density, Length, Mass, Volume};
+use bloodcad_units::{Clearance, Density, Length, Mass, Positive, Typed, Volume};
 
 use crate::fault::{Fault, FaultCode, Result};
 use crate::name::Name;
@@ -278,12 +278,23 @@ pub struct Requirement {
 /// What a requirement asks for
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Rule {
-    VolumeAtMost(Volume),
-    VolumeAtLeast(Volume),
-    MassAtMost { limit: Mass, density: Density },
-    FitsIn(Point3),
+    VolumeAtMost(Positive<Volume>),
+    VolumeAtLeast(Positive<Volume>),
+    MassAtMost {
+        limit: Positive<Mass>,
+        density: Positive<Density>,
+    },
+    /// Along x, y and z
+    FitsIn([Positive<Length>; 3]),
 }
 
+/// A limit of a requirement. Nothing can be told of a part from one that is no number, and none holds
+/// at zero or below
+fn limit<Q: Typed>(part: &Part, what: &str, value: Q) -> Result<Positive<Q>> {
+    Positive::new(value).map_err(|e| Fault::from(e).about(format!("part {}, {what}", part.name())))
+}
+
+/// Every limit has to be a finite number above zero
 impl Requirement {
     fn of(part: &Part, rule: Rule) -> Self {
         Self {
@@ -296,23 +307,35 @@ impl Requirement {
     ///
     /// Volumes and masses are those of the facets that print. The facets of a round hole leave a
     /// little more material than its circle, and those of a ball a little less than the ball
-    pub fn volume_at_most(part: &Part, limit: Volume) -> Self {
-        Self::of(part, Rule::VolumeAtMost(limit))
+    pub fn volume_at_most(part: &Part, most: Volume) -> Result<Self> {
+        let most = limit(part, "most volume", most)?;
+        Ok(Self::of(part, Rule::VolumeAtMost(most)))
     }
 
     /// The part has at least this much material, in the facets that print
-    pub fn volume_at_least(part: &Part, limit: Volume) -> Self {
-        Self::of(part, Rule::VolumeAtLeast(limit))
+    pub fn volume_at_least(part: &Part, least: Volume) -> Result<Self> {
+        let least = limit(part, "least volume", least)?;
+        Ok(Self::of(part, Rule::VolumeAtLeast(least)))
     }
 
     /// The part weighs at most this much, printed without hollows
-    pub fn mass_at_most(part: &Part, limit: Mass, density: Density) -> Self {
-        Self::of(part, Rule::MassAtMost { limit, density })
+    pub fn mass_at_most(part: &Part, most: Mass, density: Density) -> Result<Self> {
+        let rule = Rule::MassAtMost {
+            limit: limit(part, "most mass", most)?,
+            density: limit(part, "density", density)?,
+        };
+        Ok(Self::of(part, rule))
     }
 
     /// The part as modeled is no larger than this along x, y and z
-    pub fn fits_in(part: &Part, size: impl Into<Point3>) -> Self {
-        Self::of(part, Rule::FitsIn(size.into()))
+    pub fn fits_in(part: &Part, size: impl Into<Point3>) -> Result<Self> {
+        let Point3 { x, y, z } = size.into();
+        let room = [
+            limit(part, "room along x", x)?,
+            limit(part, "room along y", y)?,
+            limit(part, "room along z", z)?,
+        ];
+        Ok(Self::of(part, Rule::FitsIn(room)))
     }
 
     /// The name of the part

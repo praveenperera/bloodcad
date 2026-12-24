@@ -128,6 +128,7 @@ fn mixed() -> Design {
         .unwrap();
     let base = base
         .with_brim(Brim::Width(mm(4.0)))
+        .unwrap()
         .with_supports(Supports::Off);
     design(vec![base, peg, sign]).with_name("holder").unwrap()
 }
@@ -458,8 +459,8 @@ fn the_report_goes_with_the_files_and_names_the_design_by_its_digest() {
     let made = |sign: Part| {
         let density = Density::grams_per_cm3(1.24);
         let rules = vec![
-            Requirement::mass_at_most(&sign, Mass::grams(5.0), density),
-            Requirement::fits_in(&sign, (mm(50.0), mm(19.0), mm(4.0))),
+            Requirement::mass_at_most(&sign, Mass::grams(5.0), density).unwrap(),
+            Requirement::fits_in(&sign, (mm(50.0), mm(19.0), mm(4.0))).unwrap(),
         ];
         let made = Design::new(&printer, vec![sign], vec![], rules).unwrap();
         let made = made.with_name("holder").unwrap();
@@ -554,12 +555,10 @@ fn a_design_has_a_free_name_and_brims_that_print() {
     for name in ["plate-1", "assembly", "Shelf", ""] {
         assert_eq!(named(name).unwrap_err().code, FaultCode::BadName, "{name}");
     }
-    let brim = |wide: Length| {
-        let part = cube("one", 10.0).with_brim(Brim::Width(wide));
-        Design::new(&Printer::unmeasured(), vec![part], vec![], vec![])
-    };
+    let brim = |wide: Length| cube("one", 10.0).with_brim(Brim::Width(wide));
     assert!(brim(mm(0.5)).is_ok() && brim(mm(100.0)).is_ok());
-    for wide in [mm(0.49), mm(100.1), Length::ZERO] {
+    let none = mm(f64::NAN);
+    for wide in [mm(0.49), mm(100.1), Length::ZERO, mm(-5.0), none, -none] {
         let refused = brim(wide).unwrap_err();
         assert_eq!(
             (refused.code, refused.subject.as_str()),

@@ -4,7 +4,7 @@ use std::f64::consts::PI;
 use std::fs;
 use std::path::Path;
 
-use bloodcad::{Exceptions, Font, Printer, Verified, mm};
+use bloodcad::{Exceptions, Font, Printer, Subject, Verified, mm};
 use bloodcad_check::{Limits, Verdict, check_parts, read_file};
 use bloodcad_models::{Channel, Inputs, Model, Nameplate, Starter};
 use rayon::ThreadPoolBuilder;
@@ -196,4 +196,18 @@ fn any_number_of_threads_gives_the_same_files() {
             );
         }
     }
+}
+
+#[test]
+fn a_lid_can_press_into_its_box() {
+    let made = made::<Starter>(&["fit=press"]);
+    let answers = &made.report().answers;
+    let overlap = answers.iter().find(|a| a.subject == Subject::Overlap);
+    let overlap = overlap.unwrap();
+    assert_eq!(overlap.verdict, bloodcad::Verdict::Holds);
+    assert!(overlap.text.contains("except for pressed ones"));
+    // the lip is as wide as the room, 56 x 36 mm, and the plate is 60 x 40
+    let lid = volumes(&made)[1];
+    assert!((lid - (4.0 * 56.0 * 36.0 + 2.0 * 60.0 * 40.0)).abs() < 1e-3);
+    assert_eq!(exported(&made).len(), 2);
 }
