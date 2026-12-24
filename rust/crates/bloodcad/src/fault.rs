@@ -3,6 +3,7 @@
 use std::fmt;
 use std::ops::Deref;
 
+use bloodcad_files::FilePlace;
 use bloodcad_kernel::{Limit, Place, ShapeError, ShapeErrorKind};
 use bloodcad_units::{NotPositive, Quantity};
 
@@ -118,6 +119,12 @@ codes! {
     MissingGlyph = "missing_glyph",
     /// The text cannot be drawn, such as an empty one
     BadText = "bad_text",
+    /// A file has more bytes, triangles or levels than the engine reads
+    FileTooLarge = "file_too_large",
+    /// A file has no shape that the reader knows
+    EmptyFile = "empty_file",
+    /// A file has content that the reader does not know, and the shape would be wrong without it
+    UnreadContent = "unread_content",
     /// A requirement does not hold, or nothing can tell
     NotVerified = "not_verified",
     /// The triangles of a body bound nothing that a file can hold, such as a wall that is too thin
@@ -130,7 +137,7 @@ codes! {
     TooLarge = "too_large",
     /// A file cannot be read or written
     File = "file",
-    /// A file holds something else than what this program reads
+    /// A file is damaged, or holds something else than what this program reads
     BadFile = "bad_file",
     /// Somebody else made or changed a file that an export would replace
     NotOurs = "not_ours",
@@ -174,8 +181,16 @@ codes! {
     TooSteep = "too_steep",
     /// Two areas of one drawing meet on the surface
     AreasMeet = "areas_meet",
+    /// A piece of the part would come loose, as inside a ring whose lip closes under it
+    LoosePiece = "loose_piece",
+    /// A detail is too fine, too flat or too steep for the line of the printer
+    Unprintable = "unprintable",
     /// Nothing can go around the face as a closed band, or the faces around an opening do not meet
     CannotClose = "cannot_close",
+    /// Too few grooves fit around a part, or none
+    BadPitch = "bad_pitch",
+    /// A band is too short for its ends, or longer than the surface that it goes around
+    BadBand = "bad_band",
     /// Nothing can tell the answer to this question
     Undecided = "undecided",
     /// A wall, bar or gap is too thin for the cells of a grid
@@ -192,6 +207,42 @@ codes! {
     BadPath = "bad_path",
     /// A move stretches a shape that is given by distances
     Stretched = "stretched",
+    /// The rows of a free surface have different lengths, lie on each other, or are too few
+    BadRows = "bad_rows",
+    /// The degrees, weights or knots of a free surface do not fit its control points
+    BadControls = "bad_controls",
+    /// A free surface has no clear side, because it folds back or is only a line
+    Pinched = "pinched",
+    /// A free surface has a sharp edge, where a wall has no direction
+    Creased = "creased",
+    /// A free surface bends too tightly for the wall
+    BendTooTight = "bend_too_tight",
+    /// Seen from the plane below it, a free surface stands upright, hangs over or covers itself
+    Overhangs = "overhangs",
+    /// A free surface reaches the plane that a block goes down to
+    BelowFloor = "below_floor",
+    /// A point of a patch lies outside of its loop, or over the loop or another point
+    StrayPoint = "stray_point",
+    /// A direction does not fit the loop of a patch or the top of a dome
+    Askew = "askew",
+    /// A guide of a loft does not touch an outline
+    StrayGuide = "stray_guide",
+    /// A loft goes past its outlines by more than allowed
+    Bulges = "bulges",
+    /// A plane has no material on one of its sides, or lies between two bodies
+    Missed = "missed",
+    /// A part leans, bends or ends where it has to run straight
+    NotStraight = "not_straight",
+    /// Two bars of a frame go between the same points
+    SameBar = "same_bar",
+    /// Two points of a frame are nearly in one place
+    ClosePoints = "close_points",
+    /// A bar of a frame passes a point where others end
+    PassesPoint = "passes_point",
+    /// The ball at a point of a frame does not cover the ends of its bars
+    SmallBall = "small_ball",
+    /// What has to be one body falls into several
+    Apart = "apart",
     /// The budget of the run is used up
     OverBudget = "budget",
 }
@@ -232,6 +283,8 @@ pub struct FaultDetails {
     pub reason: String,
     /// A place that shows it
     pub place: Option<FaultPlace>,
+    /// The line or the entry of the file that is to blame, which `reason` names as well
+    pub in_file: Option<FilePlace>,
     /// What was found
     pub measured: Option<Quantity>,
     /// What would have been right, as the nearest value that works
@@ -261,6 +314,7 @@ impl Fault {
             subject: subject.into(),
             reason: reason.into(),
             place: None,
+            in_file: None,
             measured: None,
             required: None,
             hints: Vec::new(),
@@ -271,6 +325,13 @@ impl Fault {
     #[must_use]
     pub fn at(mut self, place: FaultPlace) -> Self {
         self.0.place = Some(place);
+        self
+    }
+
+    /// The same with the place in the file that is to blame
+    #[must_use]
+    pub(crate) fn in_file(mut self, place: Option<FilePlace>) -> Self {
+        self.0.in_file = place;
         self
     }
 
@@ -319,6 +380,10 @@ pub(crate) fn coded(kind: ShapeErrorKind) -> (FaultCode, Option<&'static str>) {
         Kind::TooFine | Kind::TooManyPoints(_) => (
             FaultCode::TooFine,
             Some("use fewer holes or edges, or a coarser tolerance"),
+        ),
+        Kind::TooManySurfaces(_) => (
+            FaultCode::TooFine,
+            Some("leave out loose parts, or split them over several meshes"),
         ),
         Kind::BadAngle => (FaultCode::BadAngle, None),
         Kind::Singular | Kind::BadMirror => (FaultCode::Flattened, None),

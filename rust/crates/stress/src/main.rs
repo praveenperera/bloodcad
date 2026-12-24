@@ -1,8 +1,8 @@
 //! `stress`, which runs whole families of hard cases
 
-use std::fs::read_to_string;
+use std::fs::{create_dir_all, read_to_string, write};
 use std::io::{Write as _, stdout};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use bloodcad_kernel::Solid;
@@ -13,20 +13,29 @@ use bloodcad_stress::cuts::{
     CutTimes, cut_judge, large_ball, large_lattice, part_of_off, time_cuts,
 };
 use bloodcad_stress::digest::{
-    digest_any_shells, digest_array, digest_chain, digest_edges, digest_features, digest_flat,
-    digest_grown, digest_machined, digest_mixed, digest_of, digest_pair, digest_parts,
-    digest_printing, digest_shells, digest_sizes, digest_skin,
+    digest_any_shells, digest_array, digest_chain, digest_edges, digest_features, digest_file,
+    digest_flat, digest_found, digest_frame, digest_free, digest_grip, digest_grown, digest_inlay,
+    digest_machined, digest_mixed, digest_nozzle, digest_of, digest_pair, digest_parts,
+    digest_printing, digest_shells, digest_sizes, digest_skin, digest_steps, digest_stored,
+    digest_stretched, digest_texture, digest_trimmed, digest_walls,
 };
 use bloodcad_stress::drawings::{Flat, FlatVerdict, flat_judge};
 use bloodcad_stress::edges::family::Edges;
 use bloodcad_stress::edges::verdict::EdgeVerdict;
+use bloodcad_stress::frames::{FrameVerdict, Framed, frame_judge};
+use bloodcad_stress::free::{Free, FreeVerdict, free_judge};
 use bloodcad_stress::grown::{Grown, GrownVerdict, grown_judge};
 use bloodcad_stress::judge::{Verdict, judge};
 use bloodcad_stress::known::{Known, KnownVerdict, known_judge};
 use bloodcad_stress::machined::Machined;
 use bloodcad_stress::shells::family::Shells;
 use bloodcad_stress::shells::judge::{WallCalls, WallVerdict, shell_judge};
-use bloodcad_stress::skins::{Host, SkinVerdict, skin_judge};
+use bloodcad_stress::shown::{ShownVerdict, shown_judge};
+use bloodcad_stress::skins::{Host, SkinRun, SkinVerdict, TextureRun};
+use bloodcad_stress::stored::Digits;
+use bloodcad_stress::stretched::{StretchVerdict, Stretched, stretch_judge};
+use bloodcad_stress::trimmed::{Trimmed, TrimmedVerdict, trimmed_judge};
+use bloodcad_stress::written::{FileVerdict, Written, file_judge};
 use eyre::{Result, bail};
 use mimalloc::MiMalloc;
 use rayon::prelude::*;
@@ -39,13 +48,21 @@ const USAGE: &str = "usage: stress pairs FAMILY|all FIRST_SEED COUNT           t
        stress arrays FAMILY|all FIRST_SEED COUNT          parts of many steps with an exact volume, area and number of shells
        stress drawings FAMILY|all FIRST_SEED COUNT        Booleans, offsets and cut corners of flat drawings
        stress edges FAMILY|all FIRST_SEED COUNT           rounds and flats against their exact surfaces
-       stress skins FAMILY|all FIRST_SEED COUNT           random drawings raised from round walls, engraved and cut through
+       stress skins FAMILY|all FIRST_SEED COUNT           drawings, grips and inlays on random round walls
+       stress textures FAMILY|all FIRST_SEED COUNT        textures on random round walls and on whole turned faces
        stress fields FAMILY|all FIRST_SEED COUNT          offsets, lattices, sweeps, repairs and blends from a grid
+       stress free FAMILY|all FIRST_SEED COUNT            walls, blocks and filled solids from free surfaces, patches and lofts
+       stress trimmed FAMILY|all FIRST_SEED COUNT         bodies of exact surfaces that are cut out along edges
+       stress stretched FAMILY|all FIRST_SEED COUNT       parts that get longer or shorter where they run straight
+       stress frames FAMILY|all FIRST_SEED COUNT          round bars between random points, some of them trimmed
        stress features FAMILY|all FIRST_SEED COUNT        what the finder says about parts with known holes, slots and steps
        stress shells any|exact FAMILY|all FIRST_SEED COUNT walls and offsets, measured from the faces of the part
+       stress shown FAMILY|all FIRST_SEED COUNT           surfaces found in files against those the part was made with
+       stress files FORMAT|all FIRST_SEED COUNT           files of other programs, one in four whole and the others damaged
+       stress save FORMAT|all FIRST_SEED COUNT FOLDER     the files of these seeds, for another program to read
        stress cuts PART COUNT                             pits in a large part, each with and without what the kernel leaves out
        stress time cuts PART COUNT RUNS                   how long the same pits take one after the other and at once
-       stress digest pairs|chains|parts|sizes|features|machined|arrays|drawings|skins|fields|printing|edges|shells|any-shells FAMILY|all FIRST_SEED COUNT   a line for each seed that changes with any bit
+       stress digest pairs|chains|parts|sizes|features|machined|stored|found|arrays|drawings|skins|grips|inlays|textures|nozzles|fields|free|trimmed|stretched|frames|printing|walls|edges|shells|any-shells|steps|files FAMILY|all FIRST_SEED COUNT   a line for each seed that changes with any bit
 A PART is `ball TRIANGLES`, `lattice TRIANGLES` or `file FILE.off`
 The exit status is 0 when nothing is wrong, 1 when something is and 2 for a wrong command line";
 
@@ -91,6 +108,12 @@ fn families<F: Copy>(all: &[F], name: &str, name_of: impl Fn(F) -> &'static str)
 /// What to do
 enum Command {
     Families(Task, Seeds),
+    /// Writes the files of seeds into a folder
+    Save {
+        formats: Vec<Written>,
+        seeds: Seeds,
+        folder: PathBuf,
+    },
     Cuts {
         part: LargePart,
         count: u32,
@@ -147,25 +170,45 @@ enum Task {
     Arrays(Vec<Array>),
     Drawings(Vec<Flat>),
     Edges(Vec<Edges>),
-    Skins(Vec<Host>),
+    Skins(Vec<SkinRun>),
+    Textures(Vec<TextureRun>),
     Fields(Vec<Grown>),
+    Free(Vec<Free>),
+    Trimmed(Vec<Trimmed>),
+    Stretched(Vec<Stretched>),
+    Frames(Vec<Framed>),
     Features(Vec<Known>),
     Shells(Vec<Shells>, WallCalls),
+    Shown(Vec<Machined>),
+    Files(Vec<Written>),
     DigestPairs(Vec<Family>),
     DigestChains(Vec<Family>),
     DigestParts(Vec<Family>),
     DigestSizes(Vec<Family>),
     DigestFeatures(Vec<Family>),
     DigestMachined(Vec<Machined>),
+    DigestStored(Vec<Family>),
+    DigestFound(Vec<Machined>),
     DigestArrays(Vec<Array>),
     DigestDrawings(Vec<Flat>),
     DigestEdges(Vec<Edges>),
     DigestPrinting(Vec<Family>),
+    DigestWalls(Vec<Family>),
+    DigestSteps(Vec<Family>),
     DigestSkins(Vec<Host>),
+    DigestGrips(Vec<Host>),
+    DigestTextures(Vec<TextureRun>),
+    DigestInlays,
+    DigestNozzles(Vec<Flat>),
     DigestFields(Vec<Grown>),
     DigestShells(Vec<Shells>),
     DigestMixed,
     DigestAnyShells(Vec<Shells>),
+    DigestFree(Vec<Free>),
+    DigestTrimmed(Vec<Trimmed>),
+    DigestStretched(Vec<Stretched>),
+    DigestFrames(Vec<Framed>),
+    DigestFiles(Vec<Written>),
 }
 
 fn parse(args: &[String]) -> Option<Command> {
@@ -175,8 +218,15 @@ fn parse(args: &[String]) -> Option<Command> {
     let machined = |name: &str| families(&Machined::ALL, name, Machined::name);
     let flats = |name: &str| families(&Flat::ALL, name, Flat::name);
     let edges = |name: &str| families(&Edges::ALL, name, Edges::name);
+    let skins = |name: &str| families(&SkinRun::ALL, name, SkinRun::name);
     let hosts = |name: &str| families(&Host::ALL, name, Host::name);
+    let textures = |name: &str| families(&TextureRun::ALL, name, TextureRun::name);
     let grown = |name: &str| families(&Grown::ALL, name, Grown::name);
+    let free = |name: &str| families(&Free::ALL, name, Free::name);
+    let trimmed = |name: &str| families(&Trimmed::ALL, name, Trimmed::name);
+    let stretched = |name: &str| families(&Stretched::ALL, name, Stretched::name);
+    let framed = |name: &str| families(&Framed::ALL, name, Framed::name);
+    let formats = |name: &str| families(&Written::ALL, name, Written::name);
     let known = |name: &str| families(&Known::ALL, name, Known::name);
     let shells = |name: &str| families(&Shells::ALL, name, Shells::name);
     let (task, first, count) = match *words.as_slice() {
@@ -185,25 +235,53 @@ fn parse(args: &[String]) -> Option<Command> {
         ["arrays", name, first, count] => (Task::Arrays(arrays(name)?), first, count),
         ["drawings", name, first, count] => (Task::Drawings(flats(name)?), first, count),
         ["edges", name, first, count] => (Task::Edges(edges(name)?), first, count),
-        ["skins", name, first, count] => (Task::Skins(hosts(name)?), first, count),
+        ["skins", name, first, count] => (Task::Skins(skins(name)?), first, count),
+        ["textures", name, first, count] => (Task::Textures(textures(name)?), first, count),
         ["fields", name, first, count] => (Task::Fields(grown(name)?), first, count),
+        ["free", name, first, count] => (Task::Free(free(name)?), first, count),
+        ["trimmed", name, first, count] => (Task::Trimmed(trimmed(name)?), first, count),
+        ["stretched", name, first, count] => (Task::Stretched(stretched(name)?), first, count),
+        ["frames", name, first, count] => (Task::Frames(framed(name)?), first, count),
+        ["digest", "frames", name, first, count] => {
+            (Task::DigestFrames(framed(name)?), first, count)
+        }
         ["features", name, first, count] => (Task::Features(known(name)?), first, count),
         ["shells", calls, name, first, count] => (
             Task::Shells(shells(name)?, WallCalls::named(calls)?),
             first,
             count,
         ),
+        ["shown", name, first, count] => (Task::Shown(machined(name)?), first, count),
+        ["files", name, first, count] => (Task::Files(formats(name)?), first, count),
+        ["digest", "files", name, first, count] => {
+            (Task::DigestFiles(formats(name)?), first, count)
+        }
+        ["save", name, first, count, folder] => {
+            return Some(Command::Save {
+                formats: formats(name)?,
+                seeds: Seeds::parse(first, count)?,
+                folder: folder.into(),
+            });
+        }
         ["digest", "pairs", name, first, count] => (Task::DigestPairs(pairs(name)?), first, count),
         ["digest", "chains", name, first, count] => {
             (Task::DigestChains(pairs(name)?), first, count)
         }
         ["digest", "parts", name, first, count] => (Task::DigestParts(pairs(name)?), first, count),
         ["digest", "sizes", name, first, count] => (Task::DigestSizes(pairs(name)?), first, count),
+        ["digest", "walls", name, first, count] => (Task::DigestWalls(pairs(name)?), first, count),
+        ["digest", "steps", name, first, count] => (Task::DigestSteps(pairs(name)?), first, count),
         ["digest", "features", name, first, count] => {
             (Task::DigestFeatures(pairs(name)?), first, count)
         }
         ["digest", "machined", name, first, count] => {
             (Task::DigestMachined(machined(name)?), first, count)
+        }
+        ["digest", "stored", name, first, count] => {
+            (Task::DigestStored(pairs(name)?), first, count)
+        }
+        ["digest", "found", name, first, count] => {
+            (Task::DigestFound(machined(name)?), first, count)
         }
         ["digest", "arrays", name, first, count] => {
             (Task::DigestArrays(arrays(name)?), first, count)
@@ -216,6 +294,14 @@ fn parse(args: &[String]) -> Option<Command> {
             (Task::DigestPrinting(pairs(name)?), first, count)
         }
         ["digest", "skins", name, first, count] => (Task::DigestSkins(hosts(name)?), first, count),
+        ["digest", "grips", name, first, count] => (Task::DigestGrips(hosts(name)?), first, count),
+        ["digest", "textures", name, first, count] => {
+            (Task::DigestTextures(textures(name)?), first, count)
+        }
+        ["digest", "inlays", "all", first, count] => (Task::DigestInlays, first, count),
+        ["digest", "nozzles", name, first, count] => {
+            (Task::DigestNozzles(flats(name)?), first, count)
+        }
         ["digest", "fields", name, first, count] => {
             (Task::DigestFields(grown(name)?), first, count)
         }
@@ -225,6 +311,13 @@ fn parse(args: &[String]) -> Option<Command> {
         }
         ["digest", "shells", name, first, count] => {
             (Task::DigestShells(shells(name)?), first, count)
+        }
+        ["digest", "free", name, first, count] => (Task::DigestFree(free(name)?), first, count),
+        ["digest", "trimmed", name, first, count] => {
+            (Task::DigestTrimmed(trimmed(name)?), first, count)
+        }
+        ["digest", "stretched", name, first, count] => {
+            (Task::DigestStretched(stretched(name)?), first, count)
         }
         ["cuts", kind, part, count] => {
             return Some(Command::Cuts {
@@ -386,10 +479,13 @@ fn edge_campaign(family: Edges, seeds: Seeds) -> Result<usize> {
     Ok(bad)
 }
 
-fn skin_campaign(host: Host, seeds: Seeds) -> Result<usize> {
-    let name = host.name();
+fn skin_campaign(
+    name: &str,
+    judge: impl Fn(u64) -> SkinVerdict + Sync,
+    seeds: Seeds,
+) -> Result<usize> {
     let mut out = stdout().lock();
-    let verdicts = seeds.each(|seed| skin_judge(host, seed));
+    let verdicts = seeds.each(judge);
     let count = |is: fn(&SkinVerdict) -> bool| verdicts.iter().filter(|(_, v)| is(v)).count();
     let faulty = || verdicts.iter().filter(|(_, v)| !v.faults.is_empty());
     for (seed, v) in faulty().take(SHOWN) {
@@ -432,6 +528,95 @@ fn field_campaign(family: Grown, seeds: Seeds) -> Result<usize> {
         sum(|v| v.no_file),
         sum(|v| v.samples),
         verdicts.iter().fold(0f64, |far, (_, v)| far.max(v.worst)),
+    )?;
+    Ok(bad)
+}
+
+fn free_campaign(family: Free, seeds: Seeds) -> Result<usize> {
+    let name = family.name();
+    let verdicts = seeds.each(|seed| free_judge(family, seed));
+    let mut out = stdout().lock();
+    let sum = |of: fn(&FreeVerdict) -> usize| verdicts.iter().map(|(_, v)| of(v)).sum::<usize>();
+    let faulty = || verdicts.iter().filter(|(_, v)| !v.faults.is_empty());
+    for (seed, v) in faulty().take(SHOWN) {
+        writeln!(out, "  {name} {seed}: {}", v.faults.join(", "))?;
+    }
+    let bad = faulty().count();
+    writeln!(
+        out,
+        "{name}: {} surfaces, {} not built, {bad} wrong, {} solids, {} refused, {} places compared, {} without a side",
+        seeds.count,
+        sum(|v| usize::from(v.is_unbuilt)),
+        sum(|v| v.solids),
+        sum(|v| v.refused),
+        sum(|v| v.samples),
+        sum(|v| v.unclear),
+    )?;
+    Ok(bad)
+}
+
+fn stretch_campaign(family: Stretched, seeds: Seeds) -> Result<usize> {
+    let name = family.name();
+    let verdicts = seeds.each(|seed| stretch_judge(family, seed));
+    let mut out = stdout().lock();
+    let sum = |of: fn(&StretchVerdict) -> usize| verdicts.iter().map(|(_, v)| of(v)).sum::<usize>();
+    let faulty = || verdicts.iter().filter(|(_, v)| !v.faults.is_empty());
+    for (seed, v) in faulty().take(SHOWN) {
+        writeln!(out, "  {name} {seed}: {}", v.faults.join(", "))?;
+    }
+    let bad = faulty().count();
+    writeln!(
+        out,
+        "{name}: {} parts, {bad} wrong, {} solids, {} refused, {} that no file holds, {} places compared",
+        seeds.count,
+        sum(|v| v.solids),
+        sum(|v| v.refused),
+        sum(|v| v.no_file),
+        sum(|v| v.samples),
+    )?;
+    Ok(bad)
+}
+
+fn frame_campaign(family: Framed, seeds: Seeds) -> Result<usize> {
+    let name = family.name();
+    let verdicts = seeds.each(|seed| frame_judge(family, seed));
+    let mut out = stdout().lock();
+    let count = |of: fn(&FrameVerdict) -> bool| verdicts.iter().filter(|(_, v)| of(v)).count();
+    let faulty = || verdicts.iter().filter(|(_, v)| !v.faults.is_empty());
+    for (seed, v) in faulty().take(SHOWN) {
+        writeln!(out, "  {name} {seed}: {}", v.faults.join(", "))?;
+    }
+    let bad = faulty().count();
+    writeln!(
+        out,
+        "{name}: {} frames, {bad} wrong, {} solids, {} refused, {} that no file holds, {} places compared",
+        seeds.count,
+        count(|v| v.is_solid),
+        count(|v| v.is_refused),
+        count(|v| v.has_no_file),
+        verdicts.iter().map(|(_, v)| v.samples).sum::<usize>(),
+    )?;
+    Ok(bad)
+}
+
+fn trimmed_campaign(family: Trimmed, seeds: Seeds) -> Result<usize> {
+    let name = family.name();
+    let verdicts = seeds.each(|seed| trimmed_judge(family, seed));
+    let mut out = stdout().lock();
+    let sum = |of: fn(&TrimmedVerdict) -> usize| verdicts.iter().map(|(_, v)| of(v)).sum::<usize>();
+    let faulty = || verdicts.iter().filter(|(_, v)| !v.faults.is_empty());
+    for (seed, v) in faulty().take(SHOWN) {
+        writeln!(out, "  {name} {seed}: {}", v.faults.join(", "))?;
+    }
+    let bad = faulty().count();
+    writeln!(
+        out,
+        "{name}: {} bodies, {} not built, {bad} wrong, {} solids, {} refused, {} places compared",
+        seeds.count,
+        sum(|v| usize::from(v.is_unbuilt)),
+        sum(|v| usize::from(v.is_solid)),
+        sum(|v| usize::from(v.is_refused)),
+        sum(|v| v.samples),
     )?;
     Ok(bad)
 }
@@ -492,6 +677,80 @@ fn shell_campaign(family: Shells, calls: WallCalls, seeds: Seeds) -> Result<usiz
         verdicts.iter().fold(0f64, |far, (_, v)| far.max(v.share)),
     )?;
     Ok(bad)
+}
+
+fn shown_campaign(family: Machined, seeds: Seeds) -> Result<usize> {
+    let name = family.name();
+    let mut out = stdout().lock();
+    let mut bad = 0;
+    let kinds = [
+        ("binary", Digits::Binary),
+        ("4 decimals", Digits::Decimal(4)),
+        ("3 decimals", Digits::Decimal(3)),
+    ];
+    for (file, digits) in kinds {
+        let verdicts: Vec<(u64, ShownVerdict)> = seeds
+            .each(|seed| shown_judge(family, seed, digits).ok())
+            .into_iter()
+            .filter_map(|(seed, v)| Some((seed, v?)))
+            .collect();
+        let faulty = || verdicts.iter().filter(|(_, v)| !v.faults.is_empty());
+        for (seed, v) in faulty().take(SHOWN) {
+            writeln!(out, "  {name} {seed} {file} {}", v.faults.join(", "))?;
+        }
+        for (seed, v) in verdicts
+            .iter()
+            .filter(|(_, v)| !v.missed.is_empty())
+            .take(SHOWN)
+        {
+            writeln!(out, "  {name} {seed} {file} missed {}", v.missed.join(", "))?;
+        }
+        let sum =
+            |of: fn(&ShownVerdict) -> usize| verdicts.iter().map(|(_, v)| of(v)).sum::<usize>();
+        writeln!(
+            out,
+            "{name}, {file}: {} parts, {} are no solids, {} round faces, {} missed, {} alike, {} parts wrong",
+            seeds.count,
+            seeds.count - verdicts.len() as u64,
+            sum(|v| v.faces),
+            sum(|v| v.missed.len()),
+            sum(|v| v.alike),
+            faulty().count(),
+        )?;
+        bad += faulty().count();
+    }
+    Ok(bad)
+}
+
+fn file_campaign(format: Written, seeds: Seeds) -> Result<usize> {
+    let name = format.name();
+    let verdicts = seeds.each(|seed| file_judge(format, seed));
+    let count = |is: fn(&FileVerdict) -> bool| verdicts.iter().filter(|(_, v)| is(v)).count();
+    let mut out = stdout().lock();
+    let faults = verdicts
+        .iter()
+        .filter_map(|(seed, v)| Some((seed, v.fault.as_ref()?)));
+    for (seed, fault) in faults.take(SHOWN) {
+        writeln!(out, "  {name} {seed} {fault}")?;
+    }
+    let bad = count(|v| v.fault.is_some());
+    writeln!(
+        out,
+        "{name}: {} files, {bad} wrong, {} refused",
+        seeds.count,
+        count(|v| v.is_refused),
+    )?;
+    Ok(bad)
+}
+
+fn save(formats: &[Written], seeds: Seeds, folder: &Path) -> Result<()> {
+    create_dir_all(folder)?;
+    for &format in formats {
+        for (seed, bytes) in seeds.each(|seed| format.sample(seed).bytes) {
+            write(folder.join(format!("{}-{seed}", format.name())), bytes)?;
+        }
+    }
+    Ok(())
 }
 
 fn digests<F: Copy + Sync>(
@@ -558,6 +817,14 @@ fn main() -> Result<ExitCode> {
             time_campaign(&part, count, runs)?;
             0
         }
+        Some(Command::Save {
+            formats,
+            seeds,
+            folder,
+        }) => {
+            save(&formats, seeds, &folder)?;
+            0
+        }
         Some(Command::Families(task, seeds)) => run(task, seeds)?,
     };
     Ok(ExitCode::from(u8::from(bad > 0)))
@@ -597,12 +864,37 @@ fn run(task: Task, seeds: Seeds) -> Result<usize> {
         ),
         Task::Skins(f) => total(
             f.into_iter()
-                .map(|f| skin_campaign(f, seeds))
+                .map(|f| skin_campaign(f.name(), |seed| f.judge(seed), seeds))
+                .collect::<Result<_>>()?,
+        ),
+        Task::Textures(f) => total(
+            f.into_iter()
+                .map(|f| skin_campaign(f.name(), |seed| f.judge(seed), seeds))
                 .collect::<Result<_>>()?,
         ),
         Task::Fields(f) => total(
             f.into_iter()
                 .map(|f| field_campaign(f, seeds))
+                .collect::<Result<_>>()?,
+        ),
+        Task::Free(f) => total(
+            f.into_iter()
+                .map(|f| free_campaign(f, seeds))
+                .collect::<Result<_>>()?,
+        ),
+        Task::Trimmed(f) => total(
+            f.into_iter()
+                .map(|f| trimmed_campaign(f, seeds))
+                .collect::<Result<_>>()?,
+        ),
+        Task::Stretched(f) => total(
+            f.into_iter()
+                .map(|f| stretch_campaign(f, seeds))
+                .collect::<Result<_>>()?,
+        ),
+        Task::Frames(f) => total(
+            f.into_iter()
+                .map(|f| frame_campaign(f, seeds))
                 .collect::<Result<_>>()?,
         ),
         Task::Features(f) => total(
@@ -615,20 +907,43 @@ fn run(task: Task, seeds: Seeds) -> Result<usize> {
                 .map(|f| shell_campaign(f, calls, seeds))
                 .collect::<Result<_>>()?,
         ),
+        Task::Shown(f) => total(
+            f.into_iter()
+                .map(|f| shown_campaign(f, seeds))
+                .collect::<Result<_>>()?,
+        ),
+        Task::Files(f) => total(
+            f.into_iter()
+                .map(|f| file_campaign(f, seeds))
+                .collect::<Result<_>>()?,
+        ),
+        Task::DigestFiles(f) => digests(&f, Written::name, seeds, digest_file)?,
         Task::DigestPairs(f) => digests(&f, Family::name, seeds, digest_pair)?,
         Task::DigestChains(f) => digests(&f, Family::name, seeds, digest_chain)?,
         Task::DigestParts(f) => digests(&f, Family::name, seeds, digest_parts)?,
         Task::DigestSizes(f) => digests(&f, Family::name, seeds, digest_sizes)?,
         Task::DigestFeatures(f) => digests(&f, Family::name, seeds, digest_features)?,
         Task::DigestMachined(f) => digests(&f, Machined::name, seeds, digest_machined)?,
+        Task::DigestStored(f) => digests(&f, Family::name, seeds, digest_stored)?,
+        Task::DigestFound(f) => digests(&f, Machined::name, seeds, digest_found)?,
         Task::DigestArrays(f) => digests(&f, Array::name, seeds, digest_array)?,
         Task::DigestDrawings(f) => digests(&f, Flat::name, seeds, digest_flat)?,
         Task::DigestEdges(f) => digests(&f, Edges::name, seeds, digest_edges)?,
         Task::DigestPrinting(f) => digests(&f, Family::name, seeds, digest_printing)?,
+        Task::DigestWalls(f) => digests(&f, Family::name, seeds, digest_walls)?,
+        Task::DigestSteps(f) => digests(&f, Family::name, seeds, digest_steps)?,
         Task::DigestSkins(f) => digests(&f, Host::name, seeds, digest_skin)?,
+        Task::DigestGrips(f) => digests(&f, Host::name, seeds, digest_grip)?,
+        Task::DigestTextures(f) => digests(&f, TextureRun::name, seeds, digest_texture)?,
+        Task::DigestInlays => digests(&[()], |()| "inlay", seeds, |(), seed| digest_inlay(seed))?,
+        Task::DigestNozzles(f) => digests(&f, Flat::name, seeds, digest_nozzle)?,
         Task::DigestFields(f) => digests(&f, Grown::name, seeds, digest_grown)?,
         Task::DigestShells(f) => digests(&f, Shells::name, seeds, digest_shells)?,
         Task::DigestAnyShells(f) => digests(&f, Shells::name, seeds, digest_any_shells)?,
         Task::DigestMixed => digests(&[()], |()| "mixed", seeds, |(), seed| digest_mixed(seed))?,
+        Task::DigestFree(f) => digests(&f, Free::name, seeds, digest_free)?,
+        Task::DigestTrimmed(f) => digests(&f, Trimmed::name, seeds, digest_trimmed)?,
+        Task::DigestStretched(f) => digests(&f, Stretched::name, seeds, digest_stretched)?,
+        Task::DigestFrames(f) => digests(&f, Framed::name, seeds, digest_frame)?,
     })
 }

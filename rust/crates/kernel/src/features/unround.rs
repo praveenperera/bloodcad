@@ -13,9 +13,10 @@ use crate::topology::FaceId;
 use crate::trig::sin;
 use crate::vector::{ORIGIN, V3, v3};
 
-use super::rims::{Rims, by_key};
+use super::rims::Rims;
 use super::rolled::{OFF, RollingBall};
 use super::rounds::LEAST_TURN;
+use crate::order::by_key;
 use joined::{FacetFill, SharpEdges};
 use strips::{StripSides, Strips};
 

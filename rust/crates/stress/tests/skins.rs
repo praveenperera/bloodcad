@@ -1,0 +1,45 @@
+//! Details on round walls take up what integrals over the exact surface say
+
+use bloodcad_stress::skins::{Host, SkinRun, SkinVerdict};
+
+/// Judges cases of one kind, and tells how many gave a solid
+#[track_caller]
+fn solids(run: SkinRun, seeds: impl IntoIterator<Item = u64>) -> usize {
+    let judged = |seed: u64| {
+        let v = run.judge(seed);
+        assert_eq!(v.faults, [""; 0], "{} {seed}", run.name());
+        v
+    };
+    let is_built = |v: &SkinVerdict| v.is_built;
+    seeds.into_iter().map(judged).filter(is_built).count()
+}
+
+#[test]
+fn drawings_on_tubes_and_funnels() {
+    // the drawing of seed 7 touches itself, so there is none
+    assert_eq!(solids(SkinRun::Wall(Host::Tube), 1..13), 11);
+    assert_eq!(solids(SkinRun::Wall(Host::Funnel), 1..13), 11);
+}
+
+#[test]
+fn drawings_on_hollow_balls_barrels_waists_and_rings() {
+    // the drawing of seed 7 touches itself here too
+    assert_eq!(solids(SkinRun::Wall(Host::Shell), 1..13), 11);
+    assert_eq!(solids(SkinRun::Wall(Host::Bulge), 1..13), 11);
+}
+
+#[test]
+fn grips_on_barrels_waists_and_rings() {
+    assert_eq!(solids(SkinRun::Grip, 1..21), 20);
+}
+
+#[test]
+fn drawings_whose_walls_once_crossed_because_neighbors_bent_to_different_sides() {
+    let thin = [1025, 1031, 1041, 1153, 1650, 1658];
+    assert_eq!(solids(SkinRun::Wall(Host::Tube), thin), thin.len());
+}
+
+#[test]
+fn inlays_with_and_without_a_lip() {
+    assert_eq!(solids(SkinRun::Inlay, 1..41), 40);
+}

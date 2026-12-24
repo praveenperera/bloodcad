@@ -2,10 +2,18 @@
 
 mod features;
 mod fields;
+mod files;
+mod frames;
+mod free;
 mod parts;
 mod shells;
 mod sizes;
 mod skins;
+mod steps;
+mod stored;
+mod stretched;
+mod trimmed;
+mod walls;
 
 use std::fmt::Write as _;
 
@@ -24,10 +32,18 @@ use crate::edges::family::{Edges, Worked};
 
 pub use features::{digest_features, digest_machined};
 pub use fields::digest_grown;
+pub use files::digest_file;
+pub use frames::digest_frame;
+pub use free::digest_free;
 pub use parts::digest_parts;
 pub use shells::{digest_any_shells, digest_mixed, digest_shells};
 pub use sizes::digest_sizes;
-pub use skins::digest_skin;
+pub use skins::{digest_grip, digest_inlay, digest_nozzle, digest_skin, digest_texture};
+pub use steps::digest_steps;
+pub use stored::{digest_found, digest_stored};
+pub use stretched::digest_stretched;
+pub use trimmed::digest_trimmed;
+pub use walls::digest_walls;
 
 /// A number that changes with any bit of what is added to it
 struct Hash(u64);

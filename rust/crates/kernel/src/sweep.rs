@@ -24,6 +24,7 @@ use walls::wall_between;
 
 pub use revolve::revolve;
 pub(crate) use revolve::{revolve_with, turn_steps};
+pub(crate) use rings::quad_twist;
 
 /// A profile placed in space for a loft. The sketch plane is the x-y plane before `place`
 #[derive(Clone, Debug, PartialEq)]
@@ -89,6 +90,11 @@ impl Soup {
         }
     }
 
+    /// How many triangles there are so far
+    pub(crate) fn triangle_count(&self) -> usize {
+        self.triangles.len()
+    }
+
     /// Fills the quad `a b c d` along its shorter diagonal
     pub(crate) fn quad(&mut self, [a, b, c, d]: [PointId; 4]) {
         let ac = (self.points[a] - self.points[c]).len();
@@ -107,6 +113,14 @@ impl Soup {
     pub(crate) fn flip(&mut self) {
         for t in &mut self.triangles {
             t.swap(1, 2);
+        }
+    }
+
+    /// Turns every triangle over, and the surfaces of the faces with them
+    pub(crate) fn turn_over(&mut self) {
+        self.flip();
+        for run in &mut self.runs {
+            run.surface = run.surface.flipped();
         }
     }
 

@@ -39,6 +39,9 @@ the second number. That one is proven for the whole surface and not only for sam
 hide. When the limit lies between the two, the finding is undecided until `--precision` is finer. Below the limit nobody
 looks closer, so the second number can then be as large as the limit.
 
+A line of facts that the reference keeps and that `bloodcad-check facts` cannot tell, such as a long movement of parts that
+scrape along each other, is undecided too.
+
 An area that the first file has none of cannot differ by a share of it. Then only the two areas are told, and the finding
 fails under any limit.
 

@@ -6,8 +6,9 @@ use crate::plane::Direction;
 use crate::surface::Surface;
 use crate::topology::{EdgeKind, FaceId};
 
-use super::super::rims::{FaceRim, Rims, by_key};
+use super::super::rims::{FaceRim, Rims};
 use super::add_once;
+use crate::order::by_key;
 
 /// The faces beside one that goes away
 #[derive(Clone, Debug)]

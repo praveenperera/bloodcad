@@ -172,7 +172,7 @@ impl Hash {
 }
 
 /// Each feature in words, with a number that changes with any bit of it
-fn digest_solid(s: &Solid) -> String {
+pub(super) fn digest_solid(s: &Solid) -> String {
     let t = match s.topology() {
         Ok(t) => t,
         Err(e) => return error(e.kind),

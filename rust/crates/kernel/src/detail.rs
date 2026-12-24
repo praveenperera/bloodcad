@@ -6,17 +6,28 @@
 mod cells;
 mod cone;
 mod error;
+mod grip;
+mod heights;
+mod inlay;
+mod lean;
 mod net;
+mod nozzle;
 mod project;
 mod stretch;
 mod strips;
+mod texture;
 mod through;
 mod tool;
 mod whole;
 
 pub use error::{DetailError, DetailErrorKind, Room};
+pub use grip::{Grip, GripEnd, GripOptions, GripPattern, Groove};
+pub use heights::{HeightMap, HeightMapError};
+pub use inlay::{Inlay, InlayLip};
+pub use nozzle::{GripPrint, Legibility, Nozzle, PrintedFace, ReliefPrint, TexturePrint};
 pub use project::Projected;
 pub use stretch::MOST_STRETCH;
+pub use texture::{Texture, TextureEnd, TextureOptions, TextureScale, TextureShape, TextureSpan};
 pub use whole::WholeSkin;
 
 use std::f64::consts::TAU;

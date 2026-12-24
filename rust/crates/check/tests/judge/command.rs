@@ -1,7 +1,7 @@
 //! What the program prints and how it ends, which scripts rely on
 
 use std::fs::write;
-use std::io::Write as _;
+use std::io::{Write as _, pipe};
 use std::path::Path;
 use std::process::{Command, Stdio};
 
@@ -30,6 +30,37 @@ fn run(folder: &Path, args: &[&str], input: &[u8]) -> (i32, String, String) {
         text(out.stdout),
         text(out.stderr),
     )
+}
+
+#[test]
+fn a_reader_that_leaves_early_gets_the_status_of_the_answer() {
+    let folder = tempfile::tempdir().expect("there is room for a folder");
+    let at = folder.path();
+    write(at.join("cube.stl"), file(&block([10.0; 3], [0.0; 3]))).expect("it can be written");
+    write(at.join("right.txt"), "bodies 1").expect("it can be written");
+    write(at.join("wrong.txt"), "bodies 2").expect("it can be written");
+    let cases: [(&[&str], i32); 7] = [
+        (&["--help"], 0),
+        (&["facts", "--help"], 0),
+        (&["facts", "--kinds"], 0),
+        (&["cube.stl"], 0),
+        (&["cube.stl", "cube.stl", "0.1"], 0),
+        (&["facts", "cube.stl", "right.txt"], 0),
+        (&["facts", "cube.stl", "wrong.txt"], 1),
+    ];
+    for (args, status) in cases {
+        // the other end is closed before the program begins
+        let (reader, writer) = pipe().expect("a pipe can be made");
+        drop(reader);
+        let out = Command::new(env!("CARGO_BIN_EXE_bloodcad-check"))
+            .args(args)
+            .current_dir(at)
+            .stdout(writer)
+            .output()
+            .expect("the program starts");
+        let said = String::from_utf8_lossy(&out.stderr);
+        assert_eq!((out.status.code(), &*said), (Some(status), ""), "{args:?}");
+    }
 }
 
 #[test]

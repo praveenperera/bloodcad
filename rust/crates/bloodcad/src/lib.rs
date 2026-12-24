@@ -36,12 +36,16 @@ mod field;
 mod filament;
 mod finder;
 mod font;
+mod frame;
+mod free;
 mod implicit;
+mod import;
 mod inexact;
 mod joint;
 mod json;
 mod measure;
 mod name;
+mod painted;
 mod part;
 mod path;
 mod piece;
@@ -54,11 +58,15 @@ mod report;
 mod require;
 mod solid;
 mod split;
+mod stretch;
 mod text;
 mod topology;
 mod verify;
+mod wire;
 
-pub use bloodcad_kernel::{FaceName, LatticeSurface, PathEnds, ThinParts};
+pub use bloodcad_files::{DxfOptions, FilePlace, FileUnit, GlbList, PictureChannel, ScaleSource};
+pub use bloodcad_kernel::{ControlOptions, LineEnds, SurfaceOptions, WallSide};
+pub use bloodcad_kernel::{FaceName, FrameBodies, LatticeSurface, PathEnds, ThinParts};
 pub use bloodcad_kernel::{RoundLetters, TextAlign};
 pub use bloodcad_units::{
     Angle, Area, Clearance, Density, Dimension, Force, Length, Mass, Positive, Pressure, Quantity,
@@ -67,7 +75,11 @@ pub use bloodcad_units::{
 pub use bounds::{Bounds2, Bounds3};
 pub use budget::Budget;
 pub use design::Design;
-pub use detail::{Projected, Projection, Skin};
+pub use detail::{
+    DrawnWidth, Grip, GripEnd, GripPattern, GripPrint, Gripped, HeightMap, Inlaid, Inlay, InlayFit,
+    InlayLip, Legibility, Nozzle, OpenEnds, PrintedFace, Projected, Projection, ReliefPrint, Skin,
+    Texture, TexturePrint, TextureSpan, Textured, WholeSkin,
+};
 pub use digest::Digest;
 pub use drawing::{Drawing, Loop};
 pub use edge::{Across, RadiusAt, RoundRoom};
@@ -82,10 +94,16 @@ pub use field::{Blend, Sampling};
 pub use filament::{Color, Filament};
 pub use finder::{CornerFinder, EdgeFinder, FaceFinder, Order, corners, edges, faces};
 pub use font::{Font, TextOptions, TextRoom};
+pub use frame::{Bar, FrameOptions};
+pub use free::{FreePatch, FreeSurface, GuidedLoft, LoftEnd, PatchOptions, SurfaceSpot};
 pub use implicit::{Graded, Implicit, Ramp};
+pub use import::{
+    DrawingFile, FileOutline, HeightPicture, MeshFile, ScannedPart, write_obj, write_stl_text,
+};
 pub use joint::{Dovetails, Joint, Pins, Seam};
 pub use measure::{Balance, MainBox, Unrolled};
 pub use name::Name;
+pub use painted::Painted;
 pub use part::{Body, Brim, Part, Supports};
 pub use path::Path;
 pub use place::{Axis, Direction, Move, Plane};
@@ -97,6 +115,7 @@ pub use require::{PartFit, Requirement};
 pub use solid::Solid;
 pub use topology::{Summary, Topology};
 pub use verify::{Exceptions, Refused, Verified};
+pub use wire::Wire;
 
 /// So many millimeters
 pub fn mm(count: f64) -> Length {
@@ -126,9 +145,33 @@ struct MeasuringGuide;
 struct DetailGuide;
 
 #[cfg(doctest)]
+#[doc = include_str!("../../../docs/textures.md")]
+struct TexturesGuide;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/inlays.md")]
+struct InlaysGuide;
+
+#[cfg(doctest)]
 #[doc = include_str!("../../../docs/fields.md")]
 struct FieldsGuide;
 
 #[cfg(doctest)]
 #[doc = include_str!("../../../docs/edges.md")]
 struct EdgesGuide;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/files.md")]
+struct FilesGuide;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/surfaces.md")]
+struct SurfacesGuide;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/stretch.md")]
+struct StretchGuide;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/frames.md")]
+struct FramesGuide;

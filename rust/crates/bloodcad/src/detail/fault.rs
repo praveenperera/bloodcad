@@ -1,0 +1,324 @@
+//! What a model hears when a detail does not fit, and the search for a size that does
+
+use bloodcad_kernel::{DetailError, DetailErrorKind, Room, ShapeErrorKind, SkinErrorKind};
+use bloodcad_units::{Length, Quantity};
+
+use crate::fault::{Fault, FaultCode, Result, coded};
+
+/// The sizes that a fault recommends are whole steps of so many mm
+pub(super) const SIZE_STEP: f64 = 0.01;
+
+/// What the kernel answers
+pub(super) type Made<T> = std::result::Result<T, DetailError>;
+
+/// Which way a detail goes from the surface
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Way {
+    Out,
+    In,
+}
+
+/// A step that puts a detail on a face
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Step {
+    Raise,
+    Engrave,
+    Pierce,
+    RaiseAlong,
+    EngraveAlong,
+    Grip,
+    RaiseTexture,
+    EngraveTexture,
+    Inlay,
+    InlayAlong,
+}
+
+/// What a detail is made of, for a hint that names it
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    Drawing,
+    Inlay,
+    Grip,
+    Texture,
+}
+
+impl Step {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Raise => "raise",
+            Self::Engrave => "engrave",
+            Self::Pierce => "cut through a wall",
+            Self::RaiseAlong => "raise along",
+            Self::EngraveAlong => "engrave along",
+            Self::Grip => "grip",
+            Self::RaiseTexture => "raise a texture",
+            Self::EngraveTexture => "engrave a texture",
+            Self::Inlay => "inlay",
+            Self::InlayAlong => "inlay along",
+        }
+    }
+
+    fn way(self) -> Way {
+        match self {
+            Self::Raise | Self::RaiseAlong | Self::RaiseTexture => Way::Out,
+            Self::Engrave
+            | Self::Pierce
+            | Self::EngraveAlong
+            | Self::Grip
+            | Self::EngraveTexture
+            | Self::Inlay
+            | Self::InlayAlong => Way::In,
+        }
+    }
+
+    fn kind(self) -> Kind {
+        match self {
+            Self::Raise | Self::Engrave | Self::Pierce | Self::RaiseAlong | Self::EngraveAlong => {
+                Kind::Drawing
+            }
+            Self::Grip => Kind::Grip,
+            Self::RaiseTexture | Self::EngraveTexture => Kind::Texture,
+            Self::Inlay | Self::InlayAlong => Kind::Inlay,
+        }
+    }
+
+    /// Makes a detail, or says which height or depth would have worked
+    pub(super) fn at_depth<T>(self, asked: Length, make: impl Fn(f64) -> Made<T>) -> Result<T> {
+        self.at_depth_over(Length::mm(0.0), asked, make)
+    }
+
+    /// The same for a detail that has to be deeper than `over`, as an inlay with a lip
+    pub(super) fn at_depth_over<T>(
+        self,
+        over: Length,
+        asked: Length,
+        make: impl Fn(f64) -> Made<T>,
+    ) -> Result<T> {
+        use DetailErrorKind as Error;
+        let e = match make(asked.in_mm()) {
+            Ok(made) => return Ok(made),
+            Err(e) => e,
+        };
+        let could_fit = match e.kind {
+            Error::OffFace | Error::TooDeep | Error::AreasMeet => true,
+            // deep grooves side by side cut into each other
+            Error::Shape(ShapeErrorKind::Tangled | ShapeErrorKind::SelfCrossing) => {
+                self.kind() == Kind::Grip
+            }
+            _ => false,
+        };
+        let most = could_fit
+            .then(|| most_that_works(over, asked, make))
+            .flatten();
+        let Some(most) = most else {
+            return Err(self.fault(e));
+        };
+        // less would have worked, so all of the detail lies on the face, and something is wrong only
+        // at the other end of it
+        let fault = match (e.kind, self.way()) {
+            (Error::OffFace, Way::In) => placed(
+                Fault::new(
+                    FaultCode::ThroughWall,
+                    self.name(),
+                    "the cut comes out on another side of the part",
+                ),
+                e,
+            ),
+            (Error::OffFace, Way::Out) => self.fault(DetailError {
+                kind: Error::Blocked,
+                ..e
+            }),
+            _ => self.fault(e),
+        };
+        Err(fault.measured(asked, most).hint(match self.way() {
+            Way::Out => "use a smaller height",
+            Way::In => "use a smaller depth, and leave enough of the wall to print",
+        }))
+    }
+
+    /// Names the step, the place and the size that fits
+    pub(super) fn fault(self, e: DetailError) -> Fault {
+        let (code, hint) = self.code_and_hint(e.kind);
+        let fault = placed(Fault::new(code, self.name(), e.kind.to_string()), e);
+        let fault = match e.room {
+            Some(Room::Length { found, most } | Room::Reach { found, most }) => {
+                // one step less where it is a whole one, so that the number itself works
+                let works = ((most / SIZE_STEP).ceil() - 1.0) * SIZE_STEP;
+                fault.measured(Length::mm(found), Length::mm(works))
+            }
+            Some(Room::Depth { found, least }) => {
+                let works = shown_from(least) * SIZE_STEP;
+                fault.measured(Length::mm(found), Length::mm(works))
+            }
+            Some(Room::Triangles { found, most }) => fault.measured(
+                Quantity::number(found as f64),
+                Quantity::number(most as f64),
+            ),
+            Some(Room::Stretch { found, most }) => {
+                fault.measured(Quantity::number(found), Quantity::number(most))
+            }
+            None => fault,
+        };
+        match hint {
+            Some(hint) => fault.hint(hint),
+            None => fault,
+        }
+    }
+
+    fn code_and_hint(self, kind: DetailErrorKind) -> (FaultCode, Option<&'static str>) {
+        use DetailErrorKind as Error;
+        match kind {
+            Error::Shape(kind) => coded(kind),
+            Error::Skin(SkinErrorKind::NoDirection) => (
+                FaultCode::ParallelDirections,
+                Some("let the up direction of the skin run along the axis of the part"),
+            ),
+            // a model has its skin before it draws on it
+            Error::Skin(_) => (FaultCode::NotFound, None),
+            Error::BadDepth => (
+                FaultCode::BadSize,
+                Some("give a height or a depth above zero, and one that shows on the facets"),
+            ),
+            Error::OverlapsItself => (
+                FaultCode::OverlapsItself,
+                Some(match self.kind() {
+                    Kind::Drawing | Kind::Inlay | Kind::Grip => {
+                        "make the drawing shorter, or keep it away from the tip of a cone"
+                    }
+                    Kind::Texture => {
+                        "make the texture smaller, or let it go all the way around the part"
+                    }
+                }),
+            ),
+            Error::TooDeep => (FaultCode::DetailTooDeep, None),
+            Error::OffFace => (
+                FaultCode::OffFace,
+                Some(match self.kind() {
+                    Kind::Drawing => {
+                        "move the drawing or make it smaller, so that all of it lies on the face"
+                    }
+                    Kind::Inlay => {
+                        "move the drawing or make it smaller, so that all of it lies on the face, and the lip around it too"
+                    }
+                    Kind::Grip => {
+                        "make the band shorter, or leave its end open where it passes the end of the part"
+                    }
+                    Kind::Texture => {
+                        "make the texture smaller, so that all of it lies on the face. An engraved one with an open end has to pass the end of the part"
+                    }
+                }),
+            ),
+            Error::Blocked => (
+                FaultCode::Blocked,
+                Some(match self.kind() {
+                    Kind::Drawing | Kind::Inlay => {
+                        "move the drawing away from the step or the narrow space there"
+                    }
+                    Kind::Grip | Kind::Texture => {
+                        "end it before the step or the narrow space there"
+                    }
+                }),
+            ),
+            Error::TooSteep => (
+                FaultCode::TooSteep,
+                Some(match self.kind() {
+                    Kind::Drawing | Kind::Inlay | Kind::Grip => {
+                        "make the drawing smaller, or place it where the surface faces it"
+                    }
+                    Kind::Texture => "make the texture smaller, or let it go all the way around",
+                }),
+            ),
+            Error::AreasMeet => (
+                FaultCode::AreasMeet,
+                Some("move the areas apart, or join them into one"),
+            ),
+            Error::Loose => (
+                FaultCode::LoosePiece,
+                Some(
+                    "make the lip narrower, or leave wider bridges between the parts of the drawing",
+                ),
+            ),
+            Error::BadNozzle => (FaultCode::OutOfRange, None),
+            Error::CannotClose => (
+                FaultCode::CannotClose,
+                Some("choose a face that turns around an axis, such as a cylinder"),
+            ),
+            Error::BadPitch => (
+                FaultCode::BadPitch,
+                Some("use a smaller pitch above zero, or a wider part"),
+            ),
+            Error::BadBand => (
+                FaultCode::BadBand,
+                Some(
+                    "make the band longer than its two ends together, and shorter than the way around",
+                ),
+            ),
+            Error::BadLean => (
+                FaultCode::OutOfRange,
+                Some("lean the grooves by 5 to 85 degrees, or use straight ones"),
+            ),
+            Error::BadTexture => (
+                FaultCode::BadSize,
+                Some(
+                    "give sizes above zero, at least one copy, and a fade of up to half of the width and of the height",
+                ),
+            ),
+            Error::TooFine => (
+                FaultCode::TooFine,
+                Some(match self.kind() {
+                    Kind::Drawing | Kind::Inlay => "use a simpler or a smaller drawing",
+                    Kind::Grip => "use a larger pitch",
+                    Kind::Texture => {
+                        "use larger cells or a smaller texture, or allow more triangles"
+                    }
+                }),
+            ),
+        }
+    }
+}
+
+/// The first whole step above a depth that does not show yet
+fn shown_from(least: f64) -> f64 {
+    (least / SIZE_STEP).floor() + 1.0
+}
+
+/// The largest height or depth between both that has been made without a fault
+fn most_that_works<T>(
+    over: Length,
+    asked: Length,
+    make: impl Fn(f64) -> Made<T>,
+) -> Option<Length> {
+    let at = |steps: f64| steps * SIZE_STEP;
+    let works = |steps: f64| make(at(steps)).is_ok();
+    let first = shown_from(over.in_mm());
+    // the facets of a coarse part hide the first few
+    let mut least = match make(at(first)) {
+        Ok(_) => first,
+        Err(DetailError {
+            room: Some(Room::Depth { least, .. }),
+            ..
+        }) => shown_from(least),
+        Err(_) => return None,
+    };
+    let mut most = (asked.in_mm() / SIZE_STEP).ceil();
+    let has_room = least < most;
+    if !has_room || (least > first && !works(least)) {
+        return None;
+    }
+    while most - least > 1.0 {
+        let middle = ((least + most) / 2.0).floor();
+        if works(middle) {
+            least = middle;
+        } else {
+            most = middle;
+        }
+    }
+    Some(Length::mm(at(least)))
+}
+
+fn placed(fault: Fault, e: DetailError) -> Fault {
+    match e.place {
+        Some(place) => fault.at(place.into()),
+        None => fault,
+    }
+}

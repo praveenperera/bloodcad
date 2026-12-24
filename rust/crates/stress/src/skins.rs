@@ -1,4 +1,8 @@
-//! Drawings on random round walls, judged by integrals over the exact surface
+//! Drawings, grips, inlays and textures on random round parts, judged by integrals over the exact surface
+
+mod grips;
+mod inlays;
+mod textures;
 
 use std::f64::consts::PI;
 
@@ -12,6 +16,10 @@ use bloodcad_kernel::{
 
 use crate::dice::Dice;
 use crate::drawings::{Flat, gap};
+
+pub use grips::GripCase;
+pub use inlays::InlayCase;
+pub use textures::{LaidTexture, Relief, TextureRun, Turning};
 
 /// The round faces that a drawing goes on
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -37,6 +45,47 @@ impl Host {
             Self::Funnel => "funnel",
             Self::Shell => "shell",
             Self::Bulge => "bulge",
+        }
+    }
+}
+
+/// What a family of cases does
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SkinRun {
+    /// A drawing raised from a wall, engraved or cut through
+    Wall(Host),
+    /// A grip around a bulge
+    Grip,
+    /// An inlay in a wall, square to the face or projected onto it
+    Inlay,
+}
+
+impl SkinRun {
+    /// All of them
+    pub const ALL: [Self; 6] = [
+        Self::Wall(Host::Tube),
+        Self::Wall(Host::Funnel),
+        Self::Wall(Host::Shell),
+        Self::Wall(Host::Bulge),
+        Self::Grip,
+        Self::Inlay,
+    ];
+
+    /// The word for it on the command line
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Wall(host) => host.name(),
+            Self::Grip => "grip",
+            Self::Inlay => "inlay",
+        }
+    }
+
+    /// Makes the case of a seed and judges it
+    pub fn judge(self, seed: u64) -> SkinVerdict {
+        match self {
+            Self::Wall(host) => skin_judge(host, seed),
+            Self::Grip => grips::grip_judge(seed),
+            Self::Inlay => inlays::inlay_judge(seed),
         }
     }
 }
@@ -353,7 +402,7 @@ impl SkinCase {
 pub struct SkinVerdict {
     /// What is wrong
     pub faults: Vec<String>,
-    /// Why the drawing was refused, rightly or not
+    /// Why the detail was refused, rightly or not
     pub refused: Option<DetailError>,
     /// Whether a solid was judged
     pub is_built: bool,
@@ -403,7 +452,7 @@ pub fn check_file(solid: &Solid) -> Result<(), String> {
 }
 
 /// Puts a random drawing on a random wall, and judges what it adds or takes
-pub fn skin_judge(host: Host, seed: u64) -> SkinVerdict {
+fn skin_judge(host: Host, seed: u64) -> SkinVerdict {
     let mut v = SkinVerdict::default();
     let case = match SkinCase::new(host, seed) {
         Ok(case) => case,

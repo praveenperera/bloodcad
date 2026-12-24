@@ -416,7 +416,7 @@ fn a_bare_zero_fits_every_quantity_on_either_side() {
     let lines = "let cube = box(width: 2mm, depth: 2mm, height: 2mm, center: (0, 0, 0))?
 dbg(cube.moved((0, 0, 0))?.volume())
 let one = part(\"one\", cube)?
-let _gap = clearance(one, one, gap: 0.2mm, pull: (0, 0, 0))";
+let _gap = clearance(one, one, gap: 0.2mm, pulled: (0, 0, 0))";
     assert_eq!(printed(lines), ["cube.moved((0, 0, 0))?.volume() = 8mm3"]);
 }
 
@@ -707,4 +707,46 @@ fn a_file_with_other_bytes_makes_another_design() {
     let opentype = include_bytes!("../../../../../fonts/inter/Inter-Bold-subset.otf");
     assert_eq!(digest(truetype), digest(truetype));
     assert_ne!(digest(truetype), digest(opentype));
+}
+
+#[test]
+fn many_solids_go_through_one_step() {
+    let lines = "let block = box(width: 40mm, depth: 10mm, height: 10mm, center: (0mm, 0mm, 5mm))?
+let tools = for i in 0..3 { box(width: 2mm, depth: 2mm, height: 20mm, center: (10mm * (i - 1), 0mm, 5mm))? }
+let _cut = dbg(block.cut_all(tools)?.volume())
+let _all = dbg(join_all(tools)?.summary()?.bodies)
+let joint: Joint = .Pins()
+let _seams = dbg(block.seams(along: X, pieces: 4, joint)?.len())
+let _one = dbg(block.seams(along: X, pieces: 1, joint)?.len())";
+    assert_eq!(values_of(lines), ["3880mm3", "3", "3", "0"]);
+}
+
+#[test]
+fn text_is_set_as_its_options_say() {
+    let lines = "let left = font.draw(\"HH\", size: 10mm)?.bounds()
+let right = font.draw(\"HH\", size: 10mm, align: .Right)?.bounds()
+let middle = font.draw(\"HH\", size: 10mm, align: .Center)?.bounds()
+let _sides = dbg(left.low().x > 0mm && right.high().x < 0mm)
+let _middle = dbg(abs(middle.low().x + middle.high().x) < 0.001mm)
+let wide = font.draw(\"HH\", size: 10mm, letter_spacing: 3mm)?.bounds()
+let _wide = dbg(abs(wide.width() - left.width() - 3mm) < 0.001mm)
+let size = font.size_for_capitals(10mm)?
+let _height = dbg(abs(font.capital_height(size)? - 10mm) < 0.001mm)
+let _tall = dbg(abs(font.draw(\"H\", size)?.bounds().height() - 10mm) < 0.001mm)
+let room = font.measure(\"HH\", size: 10mm)?
+let _room = dbg(room.width > left.width() && abs(room.above + room.below - room.height) < 0.001mm)";
+    let text = around(&format!(
+        "/// Letters\ninput font: Font = \"any.ttf\"\nfn all() -> Result<Bool> {{\n{lines}\ntrue\n}}\nlet _all = all()"
+    ));
+    let source = Source::new("example.bcad", text.as_str());
+    let outcome = run(&Job {
+        source: &source,
+        sizes: &[],
+        printer: Printer::unmeasured(),
+        limits: Limits::default(),
+        read: &|_| Ok(include_bytes!("../../../../../fonts/inter/Inter-Bold-subset.ttf").to_vec()),
+    });
+    let told: Vec<&str> = outcome.log.iter().map(|(_, text)| &**text).collect();
+    assert_eq!(told.len(), 6, "{told:?} {:?}", outcome.checked.problems);
+    assert!(told.iter().all(|own| own.ends_with(" = true")), "{told:#?}");
 }

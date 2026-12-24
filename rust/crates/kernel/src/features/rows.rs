@@ -11,9 +11,10 @@ use crate::topology::{FaceId, Topology};
 use crate::trig::tan;
 use crate::vector::V3;
 
-use super::rims::{Arc, End, Reach, by_size, turned};
+use super::rims::{Arc, End, Reach, turned};
 use super::walls::RoundWall;
 use super::{Feature, FeatureKind, Find, NEAR, Search, WHOLE};
+use crate::order::by_size;
 
 /// Less of a circle than this is an arc in a wall, and not half of a hole that somebody cut through
 const HALF_HOLE: f64 = 160.0;
@@ -164,6 +165,10 @@ pub(super) struct Rows {
     pub(super) homes: Table<FaceId, Option<RowId>>,
 }
 
+/// Two walls have one direction when it differs by less than this in radians, or moves the end of the
+/// shorter one by less than this in mm
+const LEAN: f64 = 1e-4;
+
 /// One round wall on the way to a row
 #[derive(Clone, Debug)]
 struct RowPiece {
@@ -187,9 +192,38 @@ impl RowPiece {
 
     /// Whether a piece starts where this one ends, on the same axis and the same side
     fn leads_to(&self, next: &Self) -> bool {
+        let gap = next.axis.at(next.reach.low) - self.axis.at(self.reach.high);
         self.hollow == next.hollow
-            && (self.reach.high - next.reach.low).abs() <= NEAR
-            && self.axis.is_near(next.axis, NEAR)
+            && gap.dot(self.axis.direction.vector()).abs() <= NEAR
+            && self.shares_axis(next)
+    }
+
+    /// Whether both have one axis, as seen where the other one starts
+    ///
+    /// The axis of a wall from a file leans a little, and the more the shorter the wall is. That is
+    /// nothing at the wall, and much at the origin when the part is far from it
+    fn shares_axis(&self, next: &Self) -> bool {
+        let way = self.axis.direction.vector();
+        let gap = next.axis.at(next.reach.low) - self.axis.through;
+        let lean = way.cross(next.axis.direction.vector()).len();
+        let long = |p: &Self| p.reach.high - p.reach.low;
+        gap.cross(way).len() <= NEAR && lean * long(self).min(long(next)).min(1.0) <= LEAN
+    }
+
+    /// Where it lies along the axis of the row that it is in
+    ///
+    /// In a part from a file its own axis leans a little against that one, so that both count from
+    /// other places
+    fn reach_on(&self, axis: Axis) -> Reach {
+        let way = axis.direction.vector();
+        if way.cross(self.axis.direction.vector()).len() <= 1e-9 {
+            return self.reach;
+        }
+        let along = |at: f64| self.axis.at(at).dot(way);
+        Reach {
+            low: along(self.reach.low),
+            high: along(self.reach.high),
+        }
     }
 
     /// How far the width jumps from this piece to the next one
@@ -374,13 +408,14 @@ impl Search<'_, '_> {
             RowEnd::Level | RowEnd::Uneven => (end, own),
         };
         let (start_end, start) = end_of(first, low, first.reach.low);
-        let (stop_end, stop) = end_of(last, high, last.reach.high);
+        let (stop_end, stop) = end_of(last, high, last.reach_on(axis).high);
         let step = |(i, p): (usize, &&RowPiece)| {
-            let from = if i == 0 { start } else { p.reach.low };
+            let own = p.reach_on(axis);
+            let from = if i == 0 { start } else { own.low };
             let to = if i + 1 == pieces.len() {
                 stop
             } else {
-                p.reach.high
+                own.high
             };
             RoundStep {
                 from: p.start,
@@ -394,7 +429,7 @@ impl Search<'_, '_> {
                 return false;
             }
             let reach = self.t().reach_along(&w.faces, axis);
-            reach.low < first.reach.low + NEAR && reach.high > last.reach.high - NEAR
+            reach.low < first.reach.low + NEAR && reach.high > last.reach_on(axis).high - NEAR
         };
         // where several stand in each other, the last one
         let core = walls.iter().rfind(is_core).filter(|_| hollow);
@@ -523,9 +558,8 @@ fn grouped(pieces: &[RowPiece]) -> Vec<Vec<usize>> {
                 continue;
             }
             // and two can start there
-            let is_closer = |q: &RowPiece| {
-                q.hollow == p.hollow && last.step_to(q) < step && q.axis.is_near(p.axis, NEAR)
-            };
+            let is_closer =
+                |q: &RowPiece| q.hollow == p.hollow && last.step_to(q) < step && q.shares_axis(p);
             let mut beside = pieces[i + 1..]
                 .iter()
                 .take_while(|q| q.reach.low - p.reach.low <= NEAR);

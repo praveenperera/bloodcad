@@ -12,7 +12,7 @@ use crate::topology::{Face, FaceId, Topology};
 use crate::vector::{V2, V3};
 
 use super::RimCorner;
-use crate::features::rims::by_key;
+use crate::order::by_key;
 
 /// How a facet of a wall meets the new points along one of its sides, which lie beside its plane
 /// where the wall is round

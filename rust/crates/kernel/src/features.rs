@@ -7,6 +7,7 @@ mod cones;
 mod find;
 mod holes;
 mod kinds;
+mod passage;
 mod pockets;
 mod remove;
 mod rims;
@@ -22,12 +23,14 @@ use std::fmt;
 
 use crate::chosen::{ChosenFaces, FacesFrom, sorted_once};
 use crate::ids::{Id, Table, Triangle, id};
+use crate::order::by_key;
 use crate::plane::{Axis, Direction};
 use crate::topology::{FaceId, Grouping, Topology};
 use crate::vector::V3;
 
 use kinds::{Spot, Way};
-use rims::{Rims, by_key};
+use passage::Inside;
+use rims::Rims;
 use rows::Rows;
 
 pub use find::{FeatureFinder, FeatureRule, FeatureShape, Features};
@@ -145,6 +148,7 @@ struct Search<'t, 's> {
     rims: Rims<'t, 's>,
     owner: Table<FaceId, Option<FindId>>,
     finds: Table<FindId, Find>,
+    inside: Inside,
 }
 
 impl<'s> Topology<'s> {
@@ -236,6 +240,7 @@ impl<'t, 's> Search<'t, 's> {
             rims: Rims::new(t),
             owner: Table::filled(t.faces().len(), None),
             finds: Table::new(),
+            inside: Inside::default(),
         }
     }
 

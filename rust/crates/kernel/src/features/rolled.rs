@@ -10,8 +10,9 @@ use crate::topology::{FaceId, Topology, angle_between};
 use crate::trig::{cos, sin};
 use crate::vector::{V2, V3, v2, v3};
 
-use super::rims::{Rims, by_key, by_size};
+use super::rims::Rims;
 use super::rounds::LEAST_TURN;
+use crate::order::{by_key, by_size};
 
 /// How many points of a face tell its radius
 const POINTS: usize = 300;

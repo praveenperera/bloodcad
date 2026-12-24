@@ -23,16 +23,16 @@ fn spot(center: V2, radius: f64, degrees: f64) -> V2 {
 }
 
 /// An arc around a point of the sketch, turned around the z axis
-struct Barrel {
-    center: V2,
-    radius: f64,
+pub(super) struct Barrel {
+    pub(super) center: V2,
+    pub(super) radius: f64,
     /// The angles at the ends in degrees
-    ends: [f64; 2],
+    pub(super) ends: [f64; 2],
 }
 
 impl Barrel {
     /// The material lies towards the axis, up to 1 mm from it
-    fn build(&self, tolerance: Tolerance) -> Solid {
+    pub(super) fn build(&self, tolerance: Tolerance) -> Solid {
         let [low, high] = self.ends;
         let at = |degrees: f64| spot(self.center, self.radius, degrees);
         let (first, last) = (at(low), at(high));
@@ -47,7 +47,7 @@ impl Barrel {
     }
 }
 
-fn barrel(x: f64, radius: f64, ends: [f64; 2]) -> Solid {
+pub(super) fn barrel(x: f64, radius: f64, ends: [f64; 2]) -> Solid {
     let center = v2(x, 0.0);
     Barrel {
         center,
@@ -57,7 +57,7 @@ fn barrel(x: f64, radius: f64, ends: [f64; 2]) -> Solid {
     .build(PLAIN)
 }
 
-fn turned(side: Path, tolerance: Tolerance) -> Solid {
+pub(super) fn turned(side: Path, tolerance: Tolerance) -> Solid {
     let outline = Profile::new(side.close().unwrap()).unwrap();
     revolve(&outline, 360.0, tolerance).unwrap()
 }
@@ -122,9 +122,9 @@ fn worst_miss(s: &Solid, face: FaceNumber) -> f64 {
 /// A barrel, a waist or a part of a ring, with a place on its arc
 struct Bulge {
     ring: f64,
-    radius: f64,
+    pub(super) radius: f64,
     at: f64,
-    ends: [f64; 2],
+    pub(super) ends: [f64; 2],
     /// 1 where the material lies around the middle of the arc
     side: f64,
 }
@@ -339,7 +339,7 @@ fn a_drawing_goes_over_the_far_side_of_a_tube_but_not_into_itself() {
 }
 
 /// A bottle whose side goes on into a straight neck at a height of 10 mm
-fn bottle() -> Solid {
+pub(super) fn bottle() -> Solid {
     let mut side = Path::start(v2(0.0, 0.0)).unwrap();
     side.line_to(v2(10.0, 0.0))
         .unwrap()

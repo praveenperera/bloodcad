@@ -12,6 +12,7 @@ use crate::fault::{InStep, Result};
 use crate::place::{Axis, Plane};
 use crate::point::Point2;
 use crate::solid::Solid;
+use crate::wire::Wire;
 
 /// One closed outline that does not cross or touch itself
 #[derive(Clone, Debug, PartialEq)]
@@ -74,6 +75,11 @@ impl Loop {
         Bounds2(self.0.bounds())
     }
 
+    /// Lays it on a plane in space, as an outline of a loft or the loop of a patch
+    pub fn on(&self, plane: Plane) -> Wire {
+        Wire(self.0.loops()[0].on(plane.0))
+    }
+
     /// The area inside as a drawing
     pub fn drawing(&self) -> Drawing {
         Drawing(Arc::new((*self.0).clone().into()))
@@ -118,6 +124,12 @@ impl From<Loop> for Drawing {
 /// One or more areas with holes that do not touch each other. A drawing is never empty
 #[derive(Clone, Debug, PartialEq)]
 pub struct Drawing(pub(crate) Arc<kernel::Drawing>);
+
+impl From<kernel::Drawing> for Drawing {
+    fn from(drawing: kernel::Drawing) -> Self {
+        Self(Arc::new(drawing))
+    }
+}
 
 impl Drawing {
     fn made(
