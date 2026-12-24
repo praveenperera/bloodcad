@@ -139,4 +139,83 @@ example : writes (judged false [⟨"volume:lid", true⟩, ⟨"volume:lid", false
 /-- A design whose only exception is about nothing is not written, also if all of it holds -/
 example : writes (judged false [⟨"volume:lid", true⟩] ["volume:box"]) = false := by decide
 
+/-!
+What the names have to be for `--except`: no two answers of one report share one. The checks of today do not keep to it, as the example above
+says, so what follows is about reports that do
+-/
+
+/-- Whether each answer has a name of its own -/
+def Unique (answers : List Answer) : Prop := (answers.map Answer.id).Nodup
+
+theorem Unique.same {answers : List Answer} (h : Unique answers) : ∀ a ∈ answers, ∀ b ∈ answers, a.id = b.id → a = b := by
+  induction answers with
+  | nil => simp
+  | cons c rest ih =>
+    simp only [Unique, List.map_cons, List.nodup_cons, List.mem_map, not_exists, not_and] at h
+    intro a ha b hb hid
+    rcases List.mem_cons.mp ha with ha1 | ha1 <;> rcases List.mem_cons.mp hb with hb1 | hb1
+    · exact ha1.trans hb1.symm
+    · exact absurd (ha1 ▸ hid).symm (h.1 b hb1)
+    · exact absurd (hb1 ▸ hid) (h.1 a ha1)
+    · exact ih h.2 a ha1 b hb1 hid
+
+/-- An exception that the command takes is about exactly one answer -/
+theorem one_exception_one_answer {over answers exceptions} (h : Unique answers) (hw : writes (judged over answers exceptions)) :
+    ∀ e ∈ exceptions, ∃ a ∈ answers, a.id = e ∧ ∀ b ∈ answers, b.id = e → b = a := by
+  intro e he
+  simp only [writes, judged] at hw
+  split at hw
+  · simp at hw
+  split at hw
+  · simp at hw
+  rename_i hm
+  simp only [List.any_eq_true, Bool.not_eq_true', List.contains_eq_mem, decide_eq_false_iff_not, not_exists, not_and,
+    Decidable.not_not] at hm
+  obtain ⟨a, ha, hid⟩ := List.mem_map.mp (hm e he)
+  exact ⟨a, ha, hid, fun b hb hb2 => h.same b hb a ha (hb2.trans hid.symm)⟩
+
+/-- One more exception lets one more answer through at most -/
+theorem opens_one {answers : List Answer} (h : Unique answers) (exceptions : List String) (e : String) :
+    (opened answers exceptions).length ≤ (opened answers (e :: exceptions)).length + 1 := by
+  induction answers with
+  | nil => simp [opened]
+  | cons a rest ih =>
+    simp only [Unique, List.map_cons, List.nodup_cons, List.mem_map, not_exists, not_and] at h
+    by_cases ha : a.id = e
+    · -- none of the others has this name, so the exception changes nothing for them
+      have same : opened rest (e :: exceptions) = opened rest exceptions := by
+        refine List.filter_congr fun b hb => ?_
+        have : b.id ≠ e := fun hb2 => h.1 b hb (hb2.trans ha.symm)
+        simp [this]
+      simp only [opened, List.filter_cons] at same ⊢
+      rw [same]
+      split <;> split <;> (try simp only [List.length_cons]) <;> omega
+    · have ih := ih h.2
+      simp only [opened, List.filter_cons, List.contains_cons, beq_eq_false_iff_ne.mpr ha, Bool.false_or] at ih ⊢
+      split <;> (try simp only [List.length_cons]) <;> omega
+
+/-- Files are there only if somebody named as many exceptions as there are answers that do not hold -/
+theorem written_means_each_is_named {over answers exceptions} (h : Unique answers) (hw : writes (judged over answers exceptions)) :
+    (answers.filter fun a => !a.holds).length ≤ exceptions.length := by
+  have all : ∀ exceptions, (answers.filter fun a => !a.holds).length ≤ (opened answers exceptions).length + exceptions.length := by
+    intro exceptions
+    induction exceptions with
+    | nil => simp [opened]
+    | cons e rest ih => have := opens_one h rest e; simp only [List.length_cons]; omega
+  have := all exceptions
+  simp only [writes, judged] at hw
+  split at hw
+  · simp at hw
+  split at hw
+  · simp at hw
+  split at hw
+  · rename_i hopen
+    simp only [List.isEmpty_iff] at hopen
+    simpa [hopen] using this
+  · simp at hw
+
+/-- With two answers of one name this is false: one exception, and two that do not hold -/
+example : ((([⟨"volume:lid", false⟩, ⟨"volume:lid", false⟩] : List Answer).filter fun a => !a.holds).length ≤ ["volume:lid"].length) = False
+    ∧ writes (judged false [⟨"volume:lid", false⟩, ⟨"volume:lid", false⟩] ["volume:lid"]) = true := by decide
+
 end Asked
