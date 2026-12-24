@@ -173,8 +173,8 @@ pub use mass::{Inertia, LinearProps, MainBox, MaterialDensity, SurfaceProps, Vol
 pub use mates::{MateError, MateFailure, MateGeometry, MatePair, MateRule, MateSolution, Mates};
 pub use mesh::Mesh;
 pub use motion::{
-    Approach, Motion, MotionError, MotionReport, PartMove, PartPath, PartRest, Play, PlayStop,
-    placement_at, play_of, screw_moves,
+    Approach, MayTouch, Motion, MotionError, MotionPart, MotionReport, PartMove, PartPath,
+    PartRest, Play, PlayStop, placement_at, play_of, screw_moves,
 };
 pub use nearest::Nearby;
 pub use nearest::closest_on_triangle;

@@ -187,6 +187,35 @@ fn main() -> bloodcad::Result<()> {
 - Parts are rigid. Nothing here tells about forces or wear
 - `GearDrive`, `StepDrive` and `PlanetaryGears` have a `motion`, and `PlanetarySet::check` also proves that its teeth hold it together
 
+A design can ask for a motion as it asks for a fit. The report then says the gap that was found, and there are no files without it:
+
+```rust
+use bloodcad::{Axis, Design, Direction, Exceptions, Follow, Motion, Part, Point3, Printer, Solid, degrees, mm};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let flap = Solid::block(mm(30.0), mm(20.0), mm(2.0), Point3::new(mm(15.0), mm(0.0), mm(0.0)))?;
+    let wall = Solid::block(mm(2.0), mm(20.0), mm(20.0), Point3::new(mm(-4.0), mm(0.0), mm(10.0)))?;
+    let (flap, wall) = (Part::new("flap", &flap)?, Part::new("wall", &wall)?);
+    let hinge = Axis { through: Point3::ORIGIN, direction: -Direction::Y };
+    let opens = Motion::new(degrees(0.0), degrees(90.0))?
+        .with_part(&flap, &[Follow::around(hinge)])?
+        .with_part(&wall, &[])?;
+    let rules = vec![opens.keeps_clear(mm(0.5))?];
+    let design = Design::new(&Printer::unmeasured(), vec![flap, wall], vec![], rules)?;
+    let done = design.verify(&Exceptions::none())?;
+    // motion:flap+wall: 2mm (should be at least 0.5mm) from 0deg to 90deg, flap and wall come closest at 90deg
+    assert!(done.report().answers.iter().any(|a| a.id() == "motion:flap+wall"));
+    Ok(())
+}
+```
+
+- `with_part` adds a part of the design where it goes in the finished object. A motion that has another solid under the name of a part is
+  refused, so a proof is never about another shape than the one in the files
+- `keeps_clear` asks for a gap as `check` does, and `stays_down` for a climb as `check_rest` does. Exceptions name them `motion:flap+wall` and
+  `rest:sled+table`
+- The report names the parts of the motion that are not in the design, such as a screw that you buy, and the parts of the design that the
+  motion does not have
+
 What the proof counts as in the way:
 
 - Parts that may not touch: everything, down to a gap of 0.0001 mm, and a part that lies wholly inside another one. The gap that you

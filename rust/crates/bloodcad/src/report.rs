@@ -62,6 +62,10 @@ pub enum Subject {
     Mass,
     /// The size of a part
     Size,
+    /// The gap that parts keep while they move
+    Motion,
+    /// How far loose parts climb while they move
+    Rest,
 }
 
 impl Subject {
@@ -92,6 +96,8 @@ impl Subject {
             Self::Volume => "volume",
             Self::Mass => "mass",
             Self::Size => "size",
+            Self::Motion => "motion",
+            Self::Rest => "rest",
         }
     }
 }

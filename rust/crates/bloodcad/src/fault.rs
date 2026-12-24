@@ -150,7 +150,8 @@ codes! {
     OrderChanged = "order_changed",
     /// Another export is writing into the same folder
     Busy = "busy",
-    /// A face or an edge was picked on another solid
+    /// A face or an edge was picked on another solid, or a motion moves another solid than the part
+    /// of a design with the same name
     WrongSolid = "wrong_solid",
     /// No face, edge or corner fits the description
     NotFound = "not_found",

@@ -56,6 +56,13 @@ pub enum MotionError {
         /// Nothing is proven about them from this place of the drive on
         value: f64,
     },
+    /// A loose part climbs by so nearly as much as it may that nothing is proven
+    CloseClimb {
+        /// Its name
+        name: String,
+        /// Where the drive is when it is highest
+        value: f64,
+    },
     /// Two parts meet
     Collision(Approach),
     /// Two parts come closer than they may
@@ -113,6 +120,11 @@ impl fmt::Display for MotionError {
             } => write!(
                 f,
                 "nothing is known about {first} and {second} from {} of the drive on, as they stay too close for too long",
+                Short(*value)
+            ),
+            Self::CloseClimb { name, value } => write!(
+                f,
+                "{name} climbs by about as much as it may when the drive is at {}, which is too near to tell",
                 Short(*value)
             ),
             Self::Collision(a) => write!(

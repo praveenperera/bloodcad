@@ -2,7 +2,6 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-use bloodcad_kernel::Id;
 use bloodcad_units::Length;
 
 use crate::digest::{Digest, Digester};
@@ -12,8 +11,7 @@ use crate::name::Name;
 use crate::part::Part;
 use crate::print::is_free_name;
 use crate::printer::Printer;
-use crate::require::{PartFit, Requirement};
-use crate::solid::Solid;
+use crate::require::{PartFit, PartRule, Requirement};
 
 /// Named parts of a finished object, for one printer
 ///
@@ -32,8 +30,9 @@ pub struct Design {
 impl Design {
     /// Puts parts together, with the fits between them and what else has to hold
     ///
-    /// Names are unique, a slot stands for one filament, and every fit and requirement is about a part of this design. A clearance is large enough
-    /// on this printer to tell it from parts that touch
+    /// Names are unique, a slot stands for one filament, and every fit and requirement is about a part of this design. A
+    /// motion has a part of this design, and all of its parts with such a name are the same solids.
+    /// A clearance is large enough on this printer to tell it from parts that touch
     pub fn new(
         printer: &Printer,
         parts: Vec<Part>,
@@ -74,7 +73,7 @@ impl Design {
         let wanted = fits
             .iter()
             .flat_map(PartFit::parts)
-            .chain(requirements.iter().map(Requirement::part));
+            .chain(requirements.iter().filter_map(Requirement::part));
         for name in wanted {
             if !names.contains(name) {
                 let fault = Fault::new(
@@ -87,6 +86,9 @@ impl Design {
         }
         for fit in &fits {
             fit.limits(printer)?;
+        }
+        for motion in requirements.iter().filter_map(Requirement::motion) {
+            motion.check_parts(&parts)?;
         }
         Ok(Self {
             name: Name::new("design")?,
@@ -178,23 +180,20 @@ impl Design {
             for body in &bodies {
                 d.text(body.name().as_str());
                 d.text(&format!("{:?}", body.filament()));
-                digest_solid(&mut d, body.solid());
+                d.solid(body.solid().kernel());
             }
         }
-        d.text(&format!("{:?} {:?}", self.fits, self.requirements));
+        let own: Vec<&PartRule> = self
+            .requirements
+            .iter()
+            .filter_map(Requirement::rule)
+            .collect();
+        d.text(&format!("{:?} {own:?}", self.fits));
+        // a design without motions has the digest that it had before there were any
+        for motion in self.requirements.iter().filter_map(Requirement::motion) {
+            motion.digested(&mut d);
+        }
         d.end()
-    }
-}
-
-fn digest_solid(d: &mut Digester, s: &Solid) {
-    let s = s.kernel();
-    d.count(s.points().len());
-    for p in s.points() {
-        [p.x, p.y, p.z].iter().for_each(|&x| d.number(x));
-    }
-    d.count(s.corners().len());
-    for c in s.corners() {
-        d.count(c.row());
     }
 }
 

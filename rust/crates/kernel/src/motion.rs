@@ -16,6 +16,7 @@ mod search;
 mod skin;
 mod support;
 
+use std::fmt;
 use std::sync::Arc;
 
 use crate::affine::Affine;
@@ -102,6 +103,40 @@ pub struct Motion {
     bonds: Vec<Bond>,
     /// Most pairs of triangles that one search looks at
     effort: u64,
+}
+
+/// One part of a [`Motion`] as it was added
+///
+/// As a debug text it is the name with every digit of how the part moves, without its triangles
+#[derive(Clone, Copy)]
+pub struct MotionPart<'a> {
+    /// Its name
+    pub name: &'a str,
+    /// Its shape, where it is when the drive is at 0
+    pub solid: &'a Arc<Solid>,
+    track: &'a PartTrack,
+}
+
+impl MotionPart<'_> {
+    /// Whether it goes along a [`PartPath`], which was only looked at in many places
+    pub fn is_on_path(&self) -> bool {
+        matches!(self.track, PartTrack::Path(_))
+    }
+}
+
+impl fmt::Debug for MotionPart<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{:?} {:?}", self.name, self.track)
+    }
+}
+
+/// What two parts of a [`Motion`] may do besides staying apart
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum MayTouch {
+    /// They may be this deep in each other, in mm, which is never less than 0.02
+    UpTo(f64),
+    /// Something holds them together, and they are not compared
+    Joined,
 }
 
 /// Where two parts are nearest to each other
@@ -244,6 +279,26 @@ impl Motion {
         Ok(self)
     }
 
+    /// Its parts, in the order in which they were added
+    pub fn parts(&self) -> impl Iterator<Item = MotionPart<'_>> {
+        self.parts.iter().map(|p| MotionPart {
+            name: &p.name,
+            solid: &p.solid,
+            track: &p.track,
+        })
+    }
+
+    /// The pairs of parts that may touch
+    pub fn touching(&self) -> impl Iterator<Item = ([&str; 2], MayTouch)> {
+        self.pairs().filter_map(|pair| {
+            let may = match self.contact(pair)? {
+                Contact::Touch { deep } => MayTouch::UpTo(deep.max(LEAST_DEEP)),
+                Contact::Joined => MayTouch::Joined,
+            };
+            Some((pair.map(|i| &*self.part(i).name), may))
+        })
+    }
+
     /// Whether a part leaves its place on another one
     fn slips(&self, [i, j]: [PartNumber; 2]) -> bool {
         let both = self
@@ -322,7 +377,7 @@ impl Motion {
 
     /// Proves that all parts that move against each other keep `gap` mm apart over the whole range,
     /// and tells one that is too small to within a tenth of it
-    pub(crate) fn check_gap(&self, gap: f64) -> Result<(), MotionError> {
+    pub fn check_gap(&self, gap: f64) -> Result<(), MotionError> {
         self.check_clearance(gap, (gap / 10.0).clamp(0.001, 1.0))
     }
 

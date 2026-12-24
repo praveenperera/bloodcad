@@ -2,6 +2,7 @@
 
 use std::fmt;
 
+use bloodcad_kernel::{Id, Solid};
 use sha2::{Digest as _, Sha256};
 
 /// The SHA-256 digest of everything that decides what files hold
@@ -41,6 +42,18 @@ impl Digester {
 
     pub(crate) fn number(&mut self, x: f64) {
         self.0.update(x.to_bits().to_le_bytes());
+    }
+
+    /// Every point and triangle, to the last digit
+    pub(crate) fn solid(&mut self, s: &Solid) {
+        self.count(s.points().len());
+        for p in s.points() {
+            [p.x, p.y, p.z].iter().for_each(|&x| self.number(x));
+        }
+        self.count(s.corners().len());
+        for c in s.corners() {
+            self.count(c.row());
+        }
     }
 
     pub(crate) fn end(self) -> Digest {

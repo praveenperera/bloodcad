@@ -152,6 +152,13 @@ fn a_climb_is_proven_to_what_was_asked_for_and_not_to_twice_that() {
             Err(e) => panic!("{high}: {e}"),
         }
     }
+    // a rib that is nearly as high as that is neither refused nor let through
+    let floor = floor_with(None, Some((0.3, 0.8, 0.1 - 1e-9)));
+    let m = all(&[("sled", &sled), ("floor", &floor)], &[ALONG_X], 100.0);
+    match m.at_rest(&["floor"], Direction::Z, 0.1) {
+        Err(MotionError::CloseClimb { name, .. }) => assert_eq!(name, "sled"),
+        other => panic!("{other:?}"),
+    }
 }
 
 #[test]

@@ -15,7 +15,7 @@ use crate::place::Move;
 use crate::plates::{Order, Plates};
 use crate::point::Point3;
 use crate::report::{Answer, Limits, Note, Report, Subject, Verdict};
-use crate::require::{Requirement, Rule};
+use crate::require::{PartRule, Rule};
 
 /// The answers that a caller goes on without, by their names. The report shows them
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -146,12 +146,11 @@ impl Design {
             Err(fault) => check_without_layout(&filed, fault, bed),
         });
         for r in &self.requirements {
-            answers.extend(
-                self.parts
-                    .iter()
-                    .find(|p| p.name() == r.part())
-                    .map(|part| meets(part, r)),
-            );
+            answers.extend(r.motion().map(|m| m.answer(&self.parts)));
+            answers.extend(r.rule().and_then(|rule| {
+                let part = self.parts.iter().find(|p| *p.name() == rule.part)?;
+                Some(meets(part, rule))
+            }));
         }
         let missing = self.printer.defaults();
         let mut notes = Vec::new();
@@ -192,7 +191,7 @@ fn not_judged(assembly: &Assembly, limit: Limit) -> Answer {
     }
 }
 
-fn meets(part: &Part, r: &Requirement) -> Answer {
+fn meets(part: &Part, r: &PartRule) -> Answer {
     let bodies = part.bodies();
     let volume = bodies.iter().map(|b| b.solid().volume()).sum::<Volume>();
     let error = volume_error(&bodies);

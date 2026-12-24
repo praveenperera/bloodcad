@@ -114,7 +114,9 @@ impl SledCase {
                 let numbers = [r.sinks, r.climbs, r.value, r.place.x, r.place.y, r.place.z];
                 format!("rests {}", hash_of(numbers))
             }
-            Err(MotionError::Unproven { value, .. }) => format!("unproven {}", hash_of([value])),
+            Err(MotionError::Unproven { value, .. } | MotionError::CloseClimb { value, .. }) => {
+                format!("unproven {}", hash_of([value]))
+            }
             Err(e) => format!("refused {e}"),
         }
     }

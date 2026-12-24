@@ -123,7 +123,9 @@ impl HubCase {
                     format!("it sinks by {} and not by {low} to {high}", r.sinks)
                 });
             }
-            Err(e @ MotionError::Unproven { .. }) => v.refused = Some(e.to_string()),
+            Err(e @ (MotionError::Unproven { .. } | MotionError::CloseClimb { .. })) => {
+                v.refused = Some(e.to_string())
+            }
             Err(e) => v.faults.push(e.to_string()),
         }
         v
@@ -132,7 +134,9 @@ impl HubCase {
     pub(in super::super) fn digest(&self) -> String {
         match self.run() {
             Ok(r) => format!("rests {}", hash_of([r.sinks, r.climbs, r.value])),
-            Err(MotionError::Unproven { value, .. }) => format!("unproven {}", hash_of([value])),
+            Err(MotionError::Unproven { value, .. } | MotionError::CloseClimb { value, .. }) => {
+                format!("unproven {}", hash_of([value]))
+            }
             Err(e) => format!("refused {e}"),
         }
     }

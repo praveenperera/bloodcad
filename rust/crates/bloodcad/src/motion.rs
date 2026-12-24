@@ -13,14 +13,21 @@ use crate::place::{Axis, Direction, Move};
 use crate::point::Point3;
 use crate::solid::Solid;
 
+pub(crate) mod rule;
+
 mod sealed {
-    use super::{Angle, Length, PartMove};
+    use super::rule::AnyMotion;
+    use super::{Angle, Drive, Length, Motion, PartMove};
 
     /// What the kernel counts for a drive
     pub trait Counted: Copy {
         /// In degrees or mm
         fn count(self) -> f64;
         fn of_count(count: f64) -> Self;
+        /// The motion without its drive in the type
+        fn any(m: Motion<Self>) -> AnyMotion
+        where
+            Self: Drive;
     }
 
     impl Counted for Angle {
@@ -31,6 +38,10 @@ mod sealed {
         fn of_count(count: f64) -> Self {
             Self::degrees(count)
         }
+
+        fn any(m: Motion<Self>) -> AnyMotion {
+            AnyMotion::Turns(m)
+        }
     }
 
     impl Counted for Length {
@@ -40,6 +51,10 @@ mod sealed {
 
         fn of_count(count: f64) -> Self {
             Self::mm(count)
+        }
+
+        fn any(m: Motion<Self>) -> AnyMotion {
+            AnyMotion::Slides(m)
         }
     }
 
@@ -296,10 +311,8 @@ impl<D: Drive> Motion<D> {
     ///
     /// A proof is much faster where there is some more room than what is asked for
     pub fn check(&self, gap: Length) -> Result<()> {
-        // this is only how well a gap that is too small gets told, and the limit itself is exact
-        let accuracy = (gap.in_mm() / 10.0).clamp(0.001, 1.0);
         self.made
-            .check_clearance(gap.in_mm(), accuracy)
+            .check_gap(gap.in_mm())
             .map_err(|e| Fault::of_motion::<D>(e, gap))
     }
 
@@ -482,6 +495,15 @@ impl Fault {
                 ),
             )
             .hint("leave a wider gap between them, or let them touch with `with_touching`"),
+            MotionError::CloseClimb { name, value } => Self::new(
+                FaultCode::Undecided,
+                &name,
+                format!(
+                    "{name} climbs by about as much as it may when the drive is at {}, which is too near to tell",
+                    at(value)
+                ),
+            )
+            .hint("allow a little more climb, or make the way under the part more even"),
             MotionError::Falls { name, value } => Self::new(
                 FaultCode::Falls,
                 &name,

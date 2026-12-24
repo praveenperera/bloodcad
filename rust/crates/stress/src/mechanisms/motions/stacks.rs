@@ -175,7 +175,7 @@ impl StackCase {
                 v.check(falls(0.0), || format!("{name} falls, and has a floor"));
                 return v;
             }
-            Err(e @ MotionError::Unproven { .. }) => {
+            Err(e @ (MotionError::Unproven { .. } | MotionError::CloseClimb { .. })) => {
                 v.refused = Some(e.to_string());
                 return v;
             }
@@ -216,7 +216,9 @@ impl StackCase {
                 let numbers = rests.iter().flat_map(|r| [r.sinks, r.climbs, r.value]);
                 format!("rests {}", hash_of(numbers))
             }
-            Err(MotionError::Unproven { value, .. }) => format!("unproven {}", hash_of([value])),
+            Err(MotionError::Unproven { value, .. } | MotionError::CloseClimb { value, .. }) => {
+                format!("unproven {}", hash_of([value]))
+            }
             Err(e) => format!("refused {e}"),
         }
     }

@@ -1,9 +1,12 @@
 //! What a design asks of its parts
 
+use std::fmt;
+
 use bloodcad_units::{Clearance, Density, Length, Mass, Positive, Typed, Volume};
 
 use crate::fault::{Fault, FaultCode, Result};
 use crate::measure::MaterialDensity;
+use crate::motion::rule::MotionRule;
 use crate::name::Name;
 use crate::part::Part;
 use crate::point::Point3;
@@ -288,11 +291,35 @@ impl PartFit {
     }
 }
 
-/// Something that has to hold for a part, beside what every part needs to print
+/// Something that has to hold for a part or for parts that move, beside what every part needs to
+/// print
+///
+/// [`Motion::keeps_clear`](crate::Motion::keeps_clear) and
+/// [`Motion::stays_down`](crate::Motion::stays_down) make those for parts that move
 #[derive(Clone, Debug, PartialEq)]
-pub struct Requirement {
+pub struct Requirement(Asked);
+
+#[derive(Clone, Debug, PartialEq)]
+enum Asked {
+    OfPart(PartRule),
+    OfMotion(Box<MotionRule>),
+}
+
+/// What has to hold for one part
+#[derive(Clone, PartialEq)]
+pub(crate) struct PartRule {
     pub(crate) part: Name,
     pub(crate) rule: Rule,
+}
+
+/// This text goes into the digest of a design, so it is the one from before there were motions
+impl fmt::Debug for PartRule {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Requirement")
+            .field("part", &self.part)
+            .field("rule", &self.rule)
+            .finish()
+    }
 }
 
 /// What a requirement asks for
@@ -317,10 +344,14 @@ fn limit<Q: Typed>(part: &Part, what: &str, value: Q) -> Result<Positive<Q>> {
 /// Every limit has to be a finite number above zero
 impl Requirement {
     fn of(part: &Part, rule: Rule) -> Self {
-        Self {
+        Self(Asked::OfPart(PartRule {
             part: part.name().clone(),
             rule,
-        }
+        }))
+    }
+
+    pub(crate) fn of_motion(rule: MotionRule) -> Self {
+        Self(Asked::OfMotion(Box::new(rule)))
     }
 
     /// The part has at most this much material
@@ -360,8 +391,22 @@ impl Requirement {
         Ok(Self::of(part, Rule::FitsIn(room)))
     }
 
-    /// The name of the part
-    pub fn part(&self) -> &Name {
-        &self.part
+    /// The name of the part, or none for a motion, which is about several
+    pub fn part(&self) -> Option<&Name> {
+        self.rule().map(|r| &r.part)
+    }
+
+    pub(crate) fn rule(&self) -> Option<&PartRule> {
+        match &self.0 {
+            Asked::OfPart(rule) => Some(rule),
+            Asked::OfMotion(_) => None,
+        }
+    }
+
+    pub(crate) fn motion(&self) -> Option<&MotionRule> {
+        match &self.0 {
+            Asked::OfPart(_) => None,
+            Asked::OfMotion(motion) => Some(motion),
+        }
     }
 }

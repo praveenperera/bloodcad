@@ -120,7 +120,7 @@ New for models in `bloodcad`: `Gear` (`external`, `ring`, `mate`, `ring_around`,
 | `motion_drop` | `motion/drop.rs`, `motion/support.rs` | changed, see "held up all the way" |
 | `motion_rest` | `motion/rest.rs` | changed, see below |
 | `motion_looks`, `Motion.positions` | | left out. They give places to look at, and the proof needs none |
-| `kit/movement`, `kit/play` | | left out. A model calls `Motion::check` itself, and a design has no list of movements yet |
+| `kit/movement`, `kit/play` | | left out. A model calls `Motion::check` itself, and a design takes `Motion::keeps_clear` and `Motion::stays_down` as requirements |
 
 ### Changed on purpose
 
@@ -161,8 +161,9 @@ same bits, except for two gaps of swings that differ by less than the accuracy t
 | arms | 270 | 28 | a thin post stops the arm, which 14 times came free before |
 | | | 2 | the begin of the stop is 0.05 degrees more exact |
 | swings | 298 | 2 | another gap within the accuracy |
-| sleds | 187 | 75 | a rib is in the way, and Blood let the sled rest behind it |
+| sleds | 197 | 52 | a rib is in the way, and Blood let the sled rest behind it |
 | | | 38 | a rib is in the way, and Blood said that nothing is proven |
+| | | 13 | the same height, told at another place of the same rib or floor |
 
 Places can differ among the same results. Where parts meet along a whole edge, any place of it is right, and the search tree of the
 core finds another one first.
@@ -187,8 +188,8 @@ of 0.02 to 1 mm on ways of up to 1,000 mm. Knobs are round parts in snug holes b
   1/1000 of the range may stay unseen. The reference looks only at the three places and misses bumps of 1/100 of the range
 - A search that takes too many steps answers `Unproven` with the place that it got to
 
-New for models in `bloodcad`: `Motion` (`with_moving`, `with_still`, `with_path`, `with_assembly`, `with_touching`, `with_joined`, `check`,
-`closest`, `collisions`, `check_rest`), `Follow::around`, `Pushed`, `Solid::play_along`, `Solid::play_around`, `motion` of `GearDrive`, `StepDrive` and
+New for models in `bloodcad`: `Motion` (`with_part`, `with_moving`, `with_still`, `with_path`, `with_assembly`, `with_touching`, `with_joined`,
+`check`, `closest`, `collisions`, `check_rest`, `keeps_clear` and `stays_down` for a design), `Follow::around`, `Pushed`, `Solid::play_along`, `Solid::play_around`, `motion` of `GearDrive`, `StepDrive` and
 `PlanetaryGears`, and `PlanetarySet::check`.
 
 ## Joints

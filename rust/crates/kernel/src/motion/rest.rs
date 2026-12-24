@@ -141,7 +141,7 @@ impl Motion {
     ///
     /// It fails with [`MotionError::Falls`] for a part with nothing under it, with
     /// [`MotionError::Collision`] when two parts run into each other from the side, which nothing
-    /// lifts them over, and with [`MotionError::Unproven`] where the climb is too near to `most` to
+    /// lifts them over, and with [`MotionError::CloseClimb`] where the climb is too near to `most` to
     /// tell. `most` is in mm, from 0.01 to 10
     ///
     /// Parts go straight down only. They do not tilt, roll or shift to the side, as a round part
@@ -172,7 +172,8 @@ impl Motion {
         let mut room = f64::INFINITY;
         // how far apart two parts stood along the way down when they were proven clear
         let mut proven = BTreeMap::new();
-        let mut last = ([0, 0], 0.0);
+        // the last two parts that stood in the way of a proof
+        let mut last = None;
         for _ in 0..TRIES {
             r.check_lowest(&looks)?;
             let rests = r.rests(&looks);
@@ -192,6 +193,7 @@ impl Motion {
             let hops = level.iter().map(|d| d.hops).max().unwrap_or(0);
             room = room.min(half / f64::from(hops.max(1)));
             let Some(there) = r.raised(&looks, most - half, &mut room) else {
+                last = None;
                 break;
             };
             let Some(hit) = r.first_hit(&there, &mut proven)? else {
@@ -201,13 +203,13 @@ impl Motion {
                 let Some(Drop { part, share }) = r.first_drop(&low)? else {
                     return Ok(rests);
                 };
-                last = ([part, level[part].onto.unwrap_or(part)], share);
+                last = Some(([part, level[part].onto.unwrap_or(part)], share));
                 if !r.look_after(&mut looks, share)? {
                     break;
                 }
                 continue;
             };
-            last = (hit.parts, hit.share);
+            last = Some((hit.parts, hit.share));
             r.look_after(&mut looks, hit.share)?;
             let (now, _) = r.settle(&least_falls(&looks), 0.0);
             // nothing new, so the parts only had too little room
@@ -224,11 +226,19 @@ impl Motion {
         }
         // running into each other is a better reason than not knowing
         r.check_model()?;
-        let [first, second] = last.0.map(|i| self.parts[i].name.clone());
+        let Some((parts, share)) = last else {
+            let rests = r.rests(&looks).into_iter();
+            let highest = rests.max_by(|a, b| a.climbs.total_cmp(&b.climbs));
+            // without a loose part nothing climbs
+            return highest.map_or(Ok(Vec::new()), |PartRest { name, value, .. }| {
+                Err(MotionError::CloseClimb { name, value })
+            });
+        };
+        let [first, second] = parts.map(|i| self.parts[i].name.clone());
         Err(MotionError::Unproven {
             first,
             second,
-            value: self.value(last.1),
+            value: self.value(share),
         })
     }
 
