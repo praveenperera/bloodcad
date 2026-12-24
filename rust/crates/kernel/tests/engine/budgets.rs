@@ -52,6 +52,58 @@ fn nobody_goes_on_by_hiding_the_error_or_with_a_wider_budget_inside() {
     assert_eq!(made, Err(Limit::Triangles));
 }
 
+/// Every budget is told of a solid that is too large for it, also when one inside of it refuses the
+/// solid first and the work between the two hides that
+#[test]
+fn each_of_three_budgets_keeps_its_own_limit_when_the_work_hides_the_others() {
+    let few = |triangles| Budget {
+        triangles: Some(triangles),
+        ..Budget::default()
+    };
+    let rod = || cylinder(2.0, 5.0, RoundOptions::default()).map(|s| s.triangle_count());
+    let count = rod().unwrap();
+    let (tight, wide) = (count - 1, count);
+    for outer in [tight, wide] {
+        for middle in [tight, wide] {
+            for inner in [tight, wide] {
+                let mut ended = [None; 2];
+                let outermost = few(outer).run(|| {
+                    let made = few(middle).run(|| {
+                        let made = few(inner).run(|| rod().is_ok());
+                        ended[1] = made.err();
+                    });
+                    ended[0] = made.err();
+                });
+                let told = [outermost.err(), ended[0], ended[1]];
+                // one is over by itself or with one around it, and never for one inside of it
+                let is_over = [outer, outer.min(middle), outer.min(middle).min(inner)]
+                    .map(|most| (most < count).then_some(Limit::Triangles));
+                assert_eq!(told, is_over, "{outer}, {middle}, {inner} of {count}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_stop_that_is_taken_back_still_ends_the_run_around_one_that_is_over() {
+    let stop = Arc::new(AtomicBool::new(false));
+    let stoppable = Budget {
+        stop: Some(stop.clone()),
+        ..Budget::default()
+    };
+    let over = Budget {
+        time: Some(Duration::ZERO),
+        ..Budget::default()
+    };
+    let ended = stoppable.run(|| {
+        stop.store(true, Ordering::Relaxed);
+        let inner = over.run(check_budget);
+        assert_eq!(inner, Err(Limit::Time));
+        stop.store(false, Ordering::Relaxed);
+    });
+    assert_eq!(ended, Err(Limit::Stopped));
+}
+
 #[test]
 fn time_and_a_stop_from_outside_end_the_work() {
     let over = Budget {

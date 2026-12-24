@@ -204,8 +204,8 @@ pub(super) const FAULTS: &[Fault] = &[
         "a limit further out is not asked",
         "crates/kernel/src/budget.rs",
         (
-            "self.outer.as_ref()?.look_at(triangles)",
-            "self.outer.as_ref()?.look_at(0 * triangles)",
+            "w.look_at(triangles)",
+            "w.look_at(0 * triangles)",
         ),
         Kani(KERNEL, "too_many_triangles_are_told_and_never_forgotten"),
         "assertion failed",
