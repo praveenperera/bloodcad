@@ -11,7 +11,9 @@ mod pair;
 mod path;
 mod play;
 mod rest;
+mod ring;
 mod search;
+mod skin;
 
 use std::sync::Arc;
 
@@ -21,8 +23,9 @@ use crate::solid::Solid;
 use crate::tolerance::REACH;
 use crate::vector::{ORIGIN, V3};
 use moves::map_of;
-use pair::PartNumber;
+use pair::{PartNumber, Together};
 use search::{EFFORT, Facets, Near, TOUCH};
+use skin::Skin;
 
 pub use error::MotionError;
 pub use moves::{PartMove, placement_at, screw_moves};
@@ -32,6 +35,10 @@ pub use rest::PartRest;
 
 /// The accuracy of a smallest gap may lie between these, in mm
 const MOST_ACCURACY: f64 = 10.0;
+
+/// Parts are never proven to be in each other by less than this, in mm. The facets of round parts
+/// that touch reach into each other by about half as much
+const LEAST_DEEP: f64 = 0.02;
 
 /// How far joined parts may move against each other, in mm. A path is only right to within 0.004 mm
 const JOIN_SLIP: f64 = 0.02;
@@ -54,6 +61,12 @@ struct MovingPart {
     track: PartTrack,
     /// How far the part is from there on top of its moves
     sunk: V3,
+}
+
+/// How deep in two parts nothing may meet when they may be in each other by this much, in mm. A
+/// little less than half of it, so that something exactly as thin still has something that deep
+fn skin_depth(deep: f64) -> f64 {
+    deep.max(LEAST_DEEP) * 0.495
 }
 
 /// Why two parts may touch
@@ -183,10 +196,11 @@ impl Motion {
         Ok(self)
     }
 
-    /// Leaves two parts out of the check, because they are meant to touch or to press on each other
+    /// Allows two parts to touch or to press on each other
     ///
-    /// `deep` is how far they reach into each other then, in mm, by a press fit or by the facets of
-    /// round faces
+    /// `deep` is how far they may reach into each other then, in mm, by a press fit or by the
+    /// facets of round faces. That is measured by the widest ball in what they share, so something
+    /// thinner than `deep` never counts as too deep. Less than 0.02 mm counts as 0.02 mm
     pub fn with_touching(
         mut self,
         first: &str,
@@ -274,6 +288,9 @@ impl Motion {
     ///
     /// Two parts that do not move against each other may touch, as they may be joined. They only
     /// meet if they share a volume. An overlap too thin for the kernel to measure counts as contact
+    ///
+    /// Two parts that may touch meet where they go deeper into each other than they may. That is
+    /// proven for the whole range too, and no gap is told for them
     pub fn check(&self, accuracy: f64) -> Result<MotionReport, MotionError> {
         self.closest(accuracy, f64::INFINITY)
     }
@@ -304,10 +321,18 @@ impl Motion {
         // a later pair only matters if it meets sooner, or if nothing meets and it comes closer
         let mut until = 1.0;
         for [i, j] in self.pairs() {
-            if self.may_touch([i, j]) {
-                continue;
-            }
             let pair = self.together([i, j], [&facets[i.0], &facets[j.0]]);
+            match self.contact([i, j]) {
+                Some(Contact::Joined) => continue,
+                Some(Contact::Touch { deep }) => {
+                    if let Some(meets) = self.sink([i, j], &pair, deep, until)? {
+                        until = meets.share;
+                        collision = Some(self.approach([i, j], meets));
+                    }
+                    continue;
+                }
+                None => {}
+            }
             let mut near = None;
             if collision.is_none() {
                 let least = closest.as_ref().map_or(limit, |c| c.gap);
@@ -339,6 +364,45 @@ impl Motion {
         })
     }
 
+    /// Where two parts that move against each other are first in each other by more than their
+    /// contact allows
+    fn sink(
+        &self,
+        parts: [PartNumber; 2],
+        pair: &Together<'_>,
+        deep: f64,
+        until: f64,
+    ) -> Result<Option<Near>, MotionError> {
+        if !pair.moves() {
+            return Ok(None);
+        }
+        let [mut one, mut two] = parts.map(|i| Skin::of(&self.part(i).solid, skin_depth(deep)));
+        pair.first_sink([&mut one, &mut two], [0.0, until])
+    }
+
+    /// The first place at which two parts are in each other by more than `deep`, however much they
+    /// touch, or a proof that they never are
+    ///
+    /// This is for parts that lie on each other or slide along each other, for which
+    /// [`Motion::check`] only finds that they touch. `deep` is the diameter of a ball in what both
+    /// share, in mm, from 0.02 on. One that is up to a tenth smaller can count too
+    pub fn sinks(
+        &self,
+        first: &str,
+        second: &str,
+        deep: f64,
+    ) -> Result<Option<Approach>, MotionError> {
+        let parts = [self.number(first)?, self.number(second)?];
+        let is_size = (LEAST_DEEP..=REACH).contains(&deep) && parts[0] != parts[1];
+        if !is_size {
+            return Err(MotionError::BadSize);
+        }
+        let facets = parts.map(|i| Facets::of(&self.part(i).solid));
+        let pair = self.together(parts, [&facets[0], &facets[1]]);
+        let sink = self.sink(parts, &pair, deep, 1.0)?;
+        Ok(sink.map(|near| self.approach(parts, near)))
+    }
+
     /// Every pair of parts that meets, with the first time that it does
     ///
     /// [`Motion::check`] stops at the first pair of all, and this one looks at each pair on its own
@@ -346,11 +410,13 @@ impl Motion {
         let facets = self.facets();
         let mut out = Vec::new();
         for [i, j] in self.pairs() {
-            if self.may_touch([i, j]) {
-                continue;
-            }
             let pair = self.together([i, j], [&facets[i.0], &facets[j.0]]);
-            if let Some(meets) = pair.first_contact(1.0)? {
+            let meets = match self.contact([i, j]) {
+                Some(Contact::Joined) => continue,
+                Some(Contact::Touch { deep }) => self.sink([i, j], &pair, deep, 1.0)?,
+                None => pair.first_contact(1.0)?,
+            };
+            if let Some(meets) = meets {
                 out.push(self.approach([i, j], meets));
             }
         }
@@ -379,11 +445,26 @@ impl Motion {
     }
 
     fn may_touch(&self, parts: [PartNumber; 2]) -> bool {
-        self.bonds.iter().any(|b| b.is_of(parts))
+        self.contact(parts).is_some()
+    }
+
+    /// Why two parts may touch, by the bond that allows the most
+    fn contact(&self, parts: [PartNumber; 2]) -> Option<Contact> {
+        let own = self.bonds.iter().filter(|b| b.is_of(parts));
+        own.map(|b| b.contact).reduce(|a, b| match (a, b) {
+            (Contact::Touch { deep }, Contact::Touch { deep: other }) => Contact::Touch {
+                deep: deep.max(other),
+            },
+            _ => Contact::Joined,
+        })
     }
 
     fn value(&self, share: f64) -> f64 {
         self.from + (self.to - self.from) * share
+    }
+
+    fn share(&self, value: f64) -> f64 {
+        (value - self.from) / (self.to - self.from)
     }
 
     /// Where a part is at a share of the range

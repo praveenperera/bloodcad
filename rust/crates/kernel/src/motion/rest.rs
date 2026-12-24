@@ -3,12 +3,14 @@
 //! Parts are modeled with gaps, and gravity closes them. A rod that hangs on its pin may then hit
 //! what it clears in the model
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::drop::{Hanging, SUNK, Touchdown, frame_with};
 use super::pair::PartNumber;
-use super::search::Facets;
-use super::{Contact, Motion, MotionError, PartTrack};
+use super::play::SKIN;
+use super::search::{Facets, Near};
+use super::skin::Skin;
+use super::{Approach, Contact, Motion, MotionError, PartTrack};
 use crate::affine::Affine;
 use crate::placement::Placement;
 use crate::plane::Direction;
@@ -24,7 +26,7 @@ const TRIES: u32 = 24;
 const LEAST_ROOM: f64 = 0.002;
 
 /// How far a part moves at most against one that it may touch before the next look at the two, in
-/// mm. Printed parts have nothing as narrow as that
+/// mm. These looks find most of what lifts a part, and the proof finds all that is narrower
 const STRIDE: f64 = 0.2;
 
 /// A contact shows only a little later, when the parts would go into each other. These shares of
@@ -75,11 +77,12 @@ struct Look {
     depths: Vec<Depth>,
 }
 
-/// Two parts that meet, and when
+/// Two parts that meet, when, and where that is
 #[derive(Clone, Copy)]
 struct Hit {
     parts: [usize; 2],
     share: f64,
+    place: V3,
 }
 
 /// Parts that stand one way up
@@ -96,6 +99,13 @@ struct Resting<'a> {
     still: Vec<bool>,
     /// The first look, which knows all about parts that never move
     known: Option<Look>,
+    /// Of the parts that may touch another one
+    skins: Vec<Option<Skin<'a>>>,
+    /// Two parts that share a skin where nothing holds the one up, and are only proven to pass each
+    /// other with some room too
+    loose: BTreeSet<[usize; 2]>,
+    /// The shares, as bits, at which no part has gone into the side of another one
+    checked: BTreeSet<u64>,
 }
 
 impl PartTrack {
@@ -118,8 +128,9 @@ impl Motion {
     /// This looks at 73 positions, and then proves for all others too that no part climbs by more
     /// than twice `most` from the deepest place that it had. A part that climbs by more than `most`
     /// in one of the positions is the answer already, and nothing is proven about the others then.
-    /// It fails with [`MotionError::Falls`] for a part with nothing under it. `most` is in mm, from
-    /// 0.01 to 10
+    /// It fails with [`MotionError::Falls`] for a part with nothing under it, and with
+    /// [`MotionError::Collision`] when two parts run into each other from the side, which nothing
+    /// lifts them over. `most` is in mm, from 0.01 to 10
     ///
     /// Parts go straight down only. They do not tilt, roll or shift to the side, as a round part
     /// between the teeth of gears does
@@ -143,7 +154,7 @@ impl Motion {
         for k in 0..=LOOKS {
             looks.push(r.look(f64::from(k) / f64::from(LOOKS))?);
         }
-        for share in r.lifts(&looks)? {
+        for share in r.lifts(&looks) {
             looks.push(r.look(share)?);
         }
         let mut room = f64::INFINITY;
@@ -152,10 +163,14 @@ impl Motion {
         let mut last = Hit {
             parts: [0, 0],
             share: 0.0,
+            place: ORIGIN,
         };
         for _ in 0..TRIES {
+            r.check_lowest(&looks)?;
             let rests = r.rests(&looks);
             if rests.iter().any(|p| p.climbs > most) {
+                // parts that run into each other as they are modeled have no place to climb from
+                r.check_model()?;
                 return Ok(rests);
             }
             let level = r.settle(&least_falls(&looks), 0.0);
@@ -182,9 +197,18 @@ impl Motion {
             let now = r.settle(&least_falls(&looks), 0.0);
             // nothing new, so the parts only had too little room
             if now.iter().zip(&there).all(|(n, t)| n.sinks >= t.sinks) {
-                room /= 4.0;
+                let may_touch = self.may_touch(hit.parts.map(PartNumber));
+                if may_touch && !r.loose.insert(hit.parts) {
+                    r.check_side(hit, |p| there[p].sinks)?;
+                    break;
+                }
+                if !may_touch {
+                    room /= 4.0;
+                }
             }
         }
+        // running into each other is a better reason than not knowing
+        r.check_model()?;
         let [first, second] = last.parts.map(|i| self.parts[i].name.clone());
         Err(MotionError::Unproven {
             first,
@@ -234,6 +258,9 @@ impl<'a> Resting<'a> {
             bodies,
             still: parts.map(|p| p.track.is_still()).collect(),
             known: None,
+            skins: vec![None; motion.parts.len()],
+            loose: BTreeSet::new(),
+            checked: BTreeSet::new(),
         }
     }
 
@@ -304,16 +331,13 @@ impl<'a> Resting<'a> {
 
     /// Where parts that may touch have the shortest way down to each other, if that is between the
     /// positions of `looks`
-    fn lifts(&mut self, looks: &[Look]) -> Result<Vec<f64>, MotionError> {
+    fn lifts(&mut self, looks: &[Look]) -> Vec<f64> {
         let n = self.count();
         let least = least_falls(looks);
         let mut out = Vec::new();
         for [i, j] in self.motion.pairs() {
             let parts = [i.0, j.0];
-            if parts.iter().all(|&p| self.held[p])
-                || self.bodies[i.0] == self.bodies[j.0]
-                || !self.motion.may_touch([i, j])
-            {
+            if !self.may_meet(parts) || !self.motion.may_touch([i, j]) {
                 continue;
             }
             let pair = self.motion.together([i, j], parts.map(|p| &self.facets[p]));
@@ -330,8 +354,8 @@ impl<'a> Resting<'a> {
                     (a, b, fall, None)
                 })
                 .collect();
-            let shares = pair.steps(STRIDE).map_err(|share| pair.unproven(share))?;
-            for share in shares {
+            // the proof does without them on a way that is far too long
+            for share in pair.steps(STRIDE).unwrap_or_default() {
                 // nothing is less than no way at all
                 if ways.iter().all(|w| w.2 == 0.0) {
                     break;
@@ -350,7 +374,7 @@ impl<'a> Resting<'a> {
             }
             out.extend(ways.into_iter().filter_map(|w| w.3));
         }
-        Ok(out)
+        out
     }
 
     /// How deep everything goes when each part can fall onto each other one by `falls`, with `room`
@@ -373,8 +397,15 @@ impl<'a> Resting<'a> {
             for i in 0..n {
                 for j in 0..n {
                     let Some(l) = falls[i * n + j] else { continue };
-                    let touch = self.motion.may_touch([i, j].map(PartNumber));
-                    let sinks = depth[j].sinks + l.fall - if touch { 0.0 } else { room };
+                    let parts = [i, j];
+                    let spare = if !self.motion.may_touch(parts.map(PartNumber)) {
+                        room
+                    } else if self.loose.contains(&[i.min(j), i.max(j)]) {
+                        room.min(self.motion.depth(parts))
+                    } else {
+                        0.0
+                    };
+                    let sinks = depth[j].sinks + l.fall - spare;
                     // two infinite ways are no reason either
                     let is_shorter = sinks < depth[i].sinks - SAME;
                     if !is_shorter {
@@ -429,26 +460,20 @@ impl<'a> Resting<'a> {
             .collect()
     }
 
-    /// The first time that two parts meet while each stays as deep as `there` says. Remembers in
-    /// `proven` which pairs do not
+    /// The first time that two parts meet while each stays as deep as `there` says, or for parts
+    /// that may touch, the first time that they go deeper into each other. Remembers in `proven`
+    /// which pairs do not
     fn first_hit(
-        &self,
+        &mut self,
         there: &[Depth],
         proven: &mut BTreeMap<[usize; 2], f64>,
     ) -> Result<Option<Hit>, MotionError> {
-        let back = Placement::of_rigid(self.up).inverse().map();
-        let mut sunk = self.motion.clone();
-        for (part, depth) in sunk.parts.iter_mut().zip(there) {
-            part.sunk = back.vector(v3(0.0, 0.0, -depth.sinks));
-        }
+        let sunk = self.sunk(there);
         let mut first = None;
         let mut until = 1.0;
         for [i, j] in sunk.pairs() {
             let parts = [i.0, j.0];
-            if parts.iter().all(|&p| self.held[p])
-                || self.bodies[i.0] == self.bodies[j.0]
-                || sunk.may_touch([i, j])
-            {
+            if !self.may_meet(parts) {
                 continue;
             }
             let apart = there[i.0].sinks - there[j.0].sinks;
@@ -456,17 +481,152 @@ impl<'a> Resting<'a> {
                 continue;
             }
             let pair = sunk.together([i, j], parts.map(|p| &self.facets[p]));
-            if let Some(near) = pair.first_contact(until)? {
+            let met = if sunk.may_touch([i, j]) {
+                self.first_sink(&sunk, [i, j], until)?
+            } else {
+                pair.first_contact(until)?
+            };
+            if let Some(near) = met {
                 until = near.share;
                 first = Some(Hit {
                     parts,
                     share: near.share,
+                    place: sunk.pose(j, near.share).point(near.place),
                 });
             } else if until == 1.0 {
                 proven.insert(parts, apart);
             }
         }
         Ok(first)
+    }
+}
+
+impl<'a> Resting<'a> {
+    /// The first time before `until` that two parts of `there` go into each other by more than
+    /// their skins. `there` has the same solids as the motion
+    fn first_sink(
+        &mut self,
+        there: &Motion,
+        pair: [PartNumber; 2],
+        until: f64,
+    ) -> Result<Option<Near>, MotionError> {
+        self.wrap(pair);
+        let parts = pair.map(|p| p.0);
+        there
+            .together(pair, parts.map(|p| &self.facets[p]))
+            .first_sink(self.skins_of(parts), [0.0, until])
+    }
+
+    /// Fails when two parts run into each other where they are modeled
+    fn check_model(&mut self) -> Result<(), MotionError> {
+        let motion: &'a Motion = self.motion;
+        for pair in motion.pairs() {
+            let parts = pair.map(|p| p.0);
+            if !self.may_meet(parts) {
+                continue;
+            }
+            if let Some(near) = self.first_sink(motion, pair, 1.0)? {
+                let place = motion.pose(pair[1], near.share).point(near.place);
+                let share = near.share;
+                let hit = Hit {
+                    parts,
+                    share,
+                    place,
+                };
+                self.check_side(hit, |_| 0.0)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Fails when a part went into another one where it is the deepest. Nothing lifts it there when
+    /// it has gone into the side of the other one
+    fn check_lowest(&mut self, looks: &[Look]) -> Result<(), MotionError> {
+        let motion: &'a Motion = self.motion;
+        let mut shares = BTreeMap::new();
+        for i in (0..self.count()).filter(|&i| !self.held[i]) {
+            let look = lowest(looks, i);
+            shares.insert(look.share.to_bits(), look);
+        }
+        for look in shares.into_values() {
+            if !self.checked.insert(look.share.to_bits()) {
+                continue;
+            }
+            let there = self.sunk(&look.depths);
+            for pair in motion.pairs() {
+                let parts = pair.map(|p| p.0);
+                if !self.may_meet(parts) {
+                    continue;
+                }
+                self.wrap(pair);
+                let near = there
+                    .together(pair, parts.map(|p| &self.facets[p]))
+                    .deep_at(self.skins_of(parts).map(|s| &*s), look.share)?;
+                if let Some(near) = near {
+                    let place = there.pose(pair[1], near.share).point(near.place);
+                    let hit = Hit {
+                        parts,
+                        share: near.share,
+                        place,
+                    };
+                    self.check_side(hit, |p| look.depths[p].sinks)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether the two parts are not one, and not both held
+    fn may_meet(&self, [i, j]: [usize; 2]) -> bool {
+        !(self.held[i] && self.held[j]) && self.bodies[i] != self.bodies[j]
+    }
+
+    /// The motion with each part as deep as it goes
+    fn sunk(&self, there: &[Depth]) -> Motion {
+        let back = Placement::of_rigid(self.up).inverse().map();
+        let mut sunk = self.motion.clone();
+        for (part, depth) in sunk.parts.iter_mut().zip(there) {
+            part.sunk = back.vector(v3(0.0, 0.0, -depth.sinks));
+        }
+        sunk
+    }
+
+    /// Makes the skins of two parts, if that has not been done
+    fn wrap(&mut self, pair: [PartNumber; 2]) {
+        let motion: &'a Motion = self.motion;
+        for part in pair {
+            let solid = &*motion.part(part).solid;
+            self.skins[part.0].get_or_insert_with(|| Skin::of(solid, SKIN));
+        }
+    }
+
+    fn skins_of(&mut self, parts: [usize; 2]) -> [&mut Skin<'a>; 2] {
+        let both = self.skins.get_disjoint_mut(parts);
+        let both = both.expect("a pair is of two parts");
+        both.map(|skin| skin.as_mut().expect("the parts are wrapped"))
+    }
+
+    /// Fails when two parts are in each other by more than one of them can rest on the other, with
+    /// each as deep as `sinks` says
+    fn check_side(&mut self, hit: Hit, sinks: impl Fn(usize) -> f64) -> Result<(), MotionError> {
+        let at = self.up.point(hit.place);
+        let [one, two] = hit.parts.map(|p| {
+            self.put(p, hit.share);
+            let own = at + v3(0.0, 0.0, sinks(p));
+            self.hanging[p].span_at(own).map(|z| z - own.z)
+        });
+        let shared = one[1].min(two[1]) - one[0].max(two[0]);
+        if shared <= self.motion.depth(hit.parts) + 2.0 * SKIN {
+            return Ok(());
+        }
+        let [first, second] = hit.parts.map(|i| self.motion.parts[i].name.clone());
+        Err(MotionError::Collision(Approach {
+            first,
+            second,
+            gap: 0.0,
+            value: self.motion.value(hit.share),
+            place: hit.place,
+        }))
     }
 }
 
@@ -485,12 +645,17 @@ fn least_falls(looks: &[Look]) -> Falls {
     out
 }
 
-fn deepest(looks: &[Look], i: usize) -> Depth {
-    looks.iter().skip(1).fold(looks[0].depths[i], |best, look| {
-        if look.depths[i].sinks > best.sinks {
-            look.depths[i]
+/// The first look where a part is the deepest
+fn lowest(looks: &[Look], i: usize) -> &Look {
+    looks.iter().skip(1).fold(&looks[0], |low, look| {
+        if look.depths[i].sinks > low.depths[i].sinks {
+            look
         } else {
-            best
+            low
         }
     })
+}
+
+fn deepest(looks: &[Look], i: usize) -> Depth {
+    lowest(looks, i).depths[i]
 }

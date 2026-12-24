@@ -12,6 +12,7 @@ mod motion {
     mod paths;
     mod plays;
     mod rests;
+    mod ways;
 }
 
 const Z_AXIS: Axis = Axis {

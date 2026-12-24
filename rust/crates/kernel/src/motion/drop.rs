@@ -102,6 +102,32 @@ impl<'a> Hanging<'a> {
         }
     }
 
+    /// From where to where it is solid on the upright line through a place inside of it
+    pub(super) fn span_at(&self, p: V3) -> [f64; 2] {
+        let mut span = [f64::NEG_INFINITY, f64::INFINITY];
+        for q in &self.faces {
+            let beside = |e: usize| {
+                let (from, to) = (q[e], q[(e + 1) % 3]);
+                let (along, there) = (to - from, p - from);
+                along.x * there.y - along.y * there.x
+            };
+            let sides = [beside(0), beside(1), beside(2)];
+            // a line through an edge meets both of its triangles
+            let is_through = sides.iter().all(|&s| s >= 0.0) || sides.iter().all(|&s| s <= 0.0);
+            let across = (q[1] - q[0]).cross(q[2] - q[0]);
+            if !is_through || across.z == 0.0 {
+                continue;
+            }
+            let z = q[0].z - (across.x * (p.x - q[0].x) + across.y * (p.y - q[0].y)) / across.z;
+            if z <= p.z {
+                span[0] = span[0].max(z);
+            } else {
+                span[1] = span[1].min(z);
+            }
+        }
+        span
+    }
+
     /// How far it falls straight down until it rests on `other`, if it ever does and that is less
     /// than `limit`
     ///

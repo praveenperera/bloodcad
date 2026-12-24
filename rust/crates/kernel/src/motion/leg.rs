@@ -5,6 +5,7 @@
 use std::f64::consts::PI;
 
 use super::moves::PartMove;
+use super::ring::Axle;
 use crate::affine::Affine;
 use crate::bounds::Bounds;
 use crate::placement::Placement;
@@ -218,6 +219,31 @@ impl Leg {
     /// Whether the parts move against each other
     pub(super) fn moves(&self) -> bool {
         self.links.iter().any(|l| l.moves())
+    }
+
+    /// The line that the parts turn around as the second one sees it, if nothing else moves them
+    pub(super) fn axle(&self) -> Option<Axle> {
+        let mut axle: Option<Axle> = None;
+        for l in &self.links {
+            if l.slide.len() > 0.0 {
+                return None;
+            }
+            if l.spin.len() > 0.0 {
+                if axle.is_some() {
+                    return None;
+                }
+                axle = Some(Axle {
+                    through: l.center,
+                    along: l.spin.unit(),
+                });
+            } else if let (Some(a), Step::Fixed(place)) = (&mut axle, l.step) {
+                *a = Axle {
+                    through: place.point(a.through),
+                    along: place.vector(a.along),
+                };
+            }
+        }
+        axle
     }
 
     pub(super) fn frame(&self, share: f64, half: f64) -> Frame<'_> {
