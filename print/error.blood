@@ -22,6 +22,8 @@ namespace print
     TooLarge,
     /// A file changed since it was written, or something else wrote it
     NotOurs,
+    /// Another export is writing into the same folder
+    Busy,
     /// The system could not read or write a file
     FileSystem,
 }

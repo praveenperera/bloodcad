@@ -21,8 +21,11 @@ test "a latch bends by its beam and holds its lid" {
     // at rest the nose is over the lid, and once pulled it is 0.2 mm in front of it
     assert l.arm.contains(v3(29.0, 0.85, 12.7)) && !l.arm.contains(v3(29.0, 0.85, 12.5)) && !l.pulled.contains(v3(26.2, -0.1, 12.7))
     assert l.pulled.contains(v3(26.2, -0.25, 12.7))
-    // 2 x 1.1 x 40^3 / (26^2 x (3 x 40 - 26)), and the arm that is pulled at its nose stays within that
-    assert near(l.swing, 2.21576, 1e-4) && b.low.y - l.pulled.bounds().low.y < l.swing
+    // 2 x 1.1 x 40^3 / (26^2 x (3 x 40 - 26))
+    assert near(l.swing, 2.21576, 1e-4)
+    // the tab gets there. Its outer corner is 1.13 mm before the end and turns a little, which takes off 0.12 mm
+    let went = b.low.y - l.pulled.bounds().low.y
+    assert went < l.swing && near(went, 2.09, 0.02)
 }
 
 const LATCH_HINGE: HingeSpec = HingeSpec { length: 92.0, pin: 8.0, wall: 2.2, leaf: 12.0, thickness: 2.0, knuckles: 5, clearance: 0.3 }
@@ -113,4 +116,69 @@ test "an arm that is not on its wall or has something in its way is found" {
     // the same flange with a slot around the arm
     let slotted = cut(box(92.0, 14.0, 2.0, .Corner(v3(0.0, -82.0, 0.0)))?, box(48.0, 12.0, 4.0, .Corner(v3(26.0, -81.0, -1.0)))?)?
     assert joint_verdict(tray.join_first(union(slotted, box(92.0, 1.0, 2.0, .Corner(v3(0.0, -82.0, 0.0)))?)?)?)? == "ok"
+}
+
+/// A box whose latch starts 12 mm from its corner, with something in front of the arm
+fn latch_with_stop(latch: SnapLatch, stop: Solid) -> Joint fails { ShapeError, JointError } {
+    print_in_place_hinge(LATCH_HINGE)?.join_first(box(92.0, 61.0, 10.1, .Corner(v3(0.0, -69.0, 0.0)))?)?.join_first(stop)?
+        .join_second(box(92.0, 61.0, 2.0, .Corner(v3(0.0, 8.0, 0.0)))?)?.with_latch(latch, joint_shift(12.0, -69.0, 0.0))?
+}
+
+test "a block that only the tab or only the middle of the arm meets is found" {
+    let latch = snap_latch(SnapLatchSpec { tab: 30.0, least_force: 0.0, ..LATCH_TESTED })?
+    // the usual tab of 8 mm on a short arm goes out much farther than its nose too
+    let short = snap_latch(SnapLatchSpec { length: 10.0, thickness: 1.0, ..LATCH_TESTED })?
+    // an angle that comes from the wall and ends in front of the tab, whose end goes out by this once the nose has gone out by its grip:
+    // 2 x 0.9 x 62^3 / (26^2 x (3 x 62 - 26)) and 2 x 0.9 x 24^3 / (10^2 x (3 x 24 - 10)). A push at the
+    // nose alone gets it out by no more than 3.38 and 3.41 mm, even with the clearance
+    assert near(latch.swing * 0.9 / 1.1, 3.96626, 1e-4) && near(short.swing * 0.9 / 1.1, 4.01342, 1e-4)
+    // the outer edge of a tab that leans over is up to 0.4 mm behind that
+    for (latch, stops) in [(latch.clone(), 3.57f64), (short, 3.41)] {
+        for (away, want) in [(latch.swing + 1.0, "ok"), (stops, "blocked"), (3.0, "blocked")] {
+            let (front, from) = (-69.0 + latch.arm.bounds().low.y - away, 12.0 + latch.arm.bounds().high.x - 10.0)
+            let stop = union(box(92.0 - from, 2.0, 5.0, .Corner(v3(from, front - 2.0, 0.0)))?, box(4.0, -66.0 - front, 5.0, .Corner(v3(88.0, front - 2.0, 0.0)))?)?
+            assert joint_verdict(latch_with_stop(latch, stop)?)?.starts_with(want)
+        }
+    }
+    // an angle in front of the arm, up to 15 mm from its start. A finger at the tab moves the arm by 0.39 mm there, and the lid
+    // that pushes the nose by 1.1 x (3 x (15 / 26)^2 - (15 / 26)^3) / 2 = 0.44 mm
+    for (away, want) in [(0.5f64, "ok"), (0.43, "blocked")] {
+        let front = -69.0 - 0.4 - 1.6 - away
+        let stop = union(box(27.0, 2.0, 5.0, .Corner(v3(0.0, front - 2.0, 0.0)))?, box(3.0, -66.0 - front, 5.0, .Corner(v3(0.0, front - 2.0, 0.0)))?)?
+        assert joint_verdict(latch_with_stop(latch, stop)?)?.starts_with(want)
+    }
+}
+
+test "a hook on the lid that the arm meets on its way is found" {
+    let latch = snap_latch(SnapLatchSpec { tab: 30.0, least_force: 0.0, ..LATCH_TESTED })?
+    let plain = latch_with_stop(latch, box(1.0, 1.0, 1.0, .Corner(v3(0.0, -20.0, 0.0)))?)?
+    let .Some(t) = plain.travel else { assert false; return }
+    // it hangs on the shut lid and reaches around the end of the tab. The arm is more than 1 mm away from it at rest and once it is out,
+    // and runs through it in between
+    let bar = extrude(Profile.new(Loop.polygon([v2(68.0, -99.0), v2(68.6, -98.4), v2(80.0, -109.8), v2(79.4, -110.4)])?)?, 2.0)?.moved(Affine.shift(v3(0.0, 0.0, 10.4)))?
+    let hook = union(union(box(0.6, 0.6, 2.0, .Corner(v3(68.0, -99.0, 10.4)))?, bar)?, box(0.8, 43.4, 2.0, .Corner(v3(79.4, -110.4, 10.4)))?)?
+    let place = joint_shift(12.0, -69.0, 0.0).map()
+    assert solid_gap(latch.arm.moved(place)?, hook) > 1.0 && solid_gap(latch.pulled.moved(place)?, hook) > 1.0
+    let hooked = plain.join_second(hook.moved(t.at(t.to).inverse().map())?)?
+    assert joint_verdict(plain)? == "ok"
+    let verdict = joint_verdict(hooked)?
+    std.test.assert_msg(verdict.starts_with("jams at 17"), verdict)
+}
+
+test "a hook on the lid that meets the arm while the lid pushes it is found" {
+    // the latch stands 3 mm above the bed, so that a hook gets below its nose
+    let latch = snap_latch(SnapLatchSpec { height: 9.4, tab: 30.0, least_force: 0.0, ..LATCH_TESTED })?
+    let plain = print_in_place_hinge(LATCH_HINGE)?.join_first(box(92.0, 61.0, 10.1, .Corner(v3(0.0, -69.0, 0.0)))?)?
+        .join_second(box(92.0, 61.0, 2.0, .Corner(v3(0.0, 8.0, 0.0)))?)?.with_latch(latch, joint_shift(12.0, -69.0, 3.0))?
+    let .Some(t) = plain.travel else { assert false; return }
+    // a bar in front of the arm, which hangs on the lid. At 178.5 degrees it is clear of an arm that a finger pulls at the tab, and not
+    // of one that the lid pushes at the nose
+    let front = union(box(16.0, 0.5, 1.0, .Corner(v3(70.0, -102.68, 1.0)))?, box(1.0, 33.18, 1.0, .Corner(v3(85.0, -102.68, 1.0)))?)?
+    let hook = union(front, union(box(1.0, 0.5, 10.5, .Corner(v3(85.0, -70.0, 1.0)))?, box(1.0, 1.5, 0.6, .Corner(v3(85.0, -70.0, 10.8)))?)?)?
+    let hooked = plain.join_second(hook.moved(t.at(t.to).inverse().map())?)?
+    let bent = latch.proof.shape.arm(1.1, 26.0)?.moved(joint_shift(12.0, -69.0, 3.0).map())?
+    assert solid_gap(bent, hooked.second().moved(t.at(178.5).map())?) == 0.0
+    assert joint_verdict(plain)? == "ok"
+    let verdict = joint_verdict(hooked)?
+    std.test.assert_msg(verdict.starts_with("jams at 17"), verdict)
 }

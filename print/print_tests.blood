@@ -228,7 +228,6 @@ test "a folder is replaced whole, and only when this package wrote it" {
         // a slicer saved its project over the last file. Nothing may change, not even the first file
         std.sys.Fs.write("$folder/c.3mf", std.bytes.of_str("tuned"))?
         let third: Vec<File> = [text_file("a.3mf", "a3")?, text_file("c.3mf", "c3")?]
-        assert said(try check_save(folder, third)).starts_with("$folder/c.3mf: it changed since it was written")
         assert said(try save(folder, third)).starts_with("$folder/c.3mf: it changed since it was written, and may be a project that you tuned.")
         assert std.sys.Fs.read_text("$folder/a.3mf")? == "a2" && std.sys.Fs.read_text("$folder/c.3mf")? == "tuned"
 
@@ -279,7 +278,7 @@ test "a failed or interrupted save loses nothing" {
         std.sys.Fs.make_dir_all("$folder/$STAGING")?
         std.sys.Fs.write("$folder/$STAGING/notes.txt", std.bytes.of_str("mine"))?
         let fourth: Vec<File> = [text_file("a.3mf", "a4")?]
-        assert said(try save(folder, fourth)).starts_with("$folder/$STAGING: something else made it.")
+        assert said(try save(folder, fourth)).starts_with("$folder/$STAGING: it has files that this program did not put there.")
         assert std.sys.Fs.read_text("$folder/$STAGING/notes.txt")? == "mine" && std.sys.Fs.read_text("$folder/a.3mf")? == "a3"
         // an empty one is what a run leaves that was cut off at its first step
         std.sys.Fs.remove("$folder/$STAGING/notes.txt")?

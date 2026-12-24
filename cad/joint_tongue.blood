@@ -64,7 +64,7 @@ pub fn snap_tongue(spec: SnapTongueSpec) -> SnapTongue fails { ShapeError, Joint
     joint_strain(strain, spec.allowed_strain)?
 
     let end = long + spec.land + hook / std.f64.tan(spec.lead * std.f64.PI / 180.0)
-    let bend = SnapBend { long, down: hook, middle: t / 2.0 }
+    let bend = SnapBend { long, to: long, down: hook, middle: t / 2.0 }
     // the beam lies along x with its hook toward +y, as in `snap_fit`, and then stands up beside the wall
     let beam: Vec<V2> = [v2(-1.0, 0.0), v2(end, 0.0), v2(end, t), v2(long + spec.land, t + hook), v2(long, t + hook), v2(long, t), v2(-1.0, t)]
     let half = spec.width / 2.0

@@ -974,6 +974,8 @@ the widest box with the thinnest wall and the most holes, into a [file with vari
 - Keep a part's origin in the same place on the part, since that is where a reload anchors it.
 - `export` never overwrites a file modified by another program, such as a project saved by OrcaSlicer. Save yours under
   another name.
+- Two exports into one folder at the same time do not mix: the second one says that another export is writing, and changes nothing.
+  Some network drives know no locks and cannot tell, so run one at a time there.
 
 ## Test
 

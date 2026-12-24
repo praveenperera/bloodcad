@@ -65,7 +65,7 @@ fn case() -> cad.Joint fails { cad.ShapeError, cad.JointError, cad.MotionError, 
 
 `Joint.check` verifies the halves using the [motion](mechanisms.md#motion) checker. It
 proves that they assemble, keep their clearance across the full range of motion, and
-hold in every direction of `holds`. With a latch, the lid moves while the arm is pulled out, and has to stay shut
+hold in every direction of `holds`. With a latch, the lid stays clear of the arm wherever a finger or the lid itself pushes it, and has to stay shut
 once the arm is at rest, also after it has slid back as far as the hinge lets it. The pin of a hinge has to go in last and
 stay in, unless it is the one of `pin_hinge` that you glue. Call it again after joining your own
 parts. It takes about a second in a release build and several seconds in a debug build. Round
@@ -268,7 +268,8 @@ box: 200 g push with 2 N as they turn upside down, and with 20 N in a jolt of 10
 | `WrongForce` below `least`, or it opens in a bag | A thicker or shorter arm, or a shorter `tab`. Twice the thickness takes eight times the force to open |
 | `JointFault.Unlatched` from `check`: the lid lifts | `height` is the top of the shut lid above the bed, and the edge of the lid ends flush with the front wall. The hinge lets the lid slide back a little, and 0.3 mm of the grip have to be left then. A smaller `clearance` of the hinge helps |
 | `JointFault.ArmLoose` from `check` | The foot needs a wall behind it. It goes on for 2 thicknesses from the start of the arm toward -x, so keep that far from a corner of the box |
-| `JointFault.ArmBlocked` from `check` | Your own part or another latch is in the way of the arm or one with it, such as a base plate that is wider than the box. Leave a slot of 0.4 mm around the arm, and `latch.swing` in front of its tab |
+| `JointFault.ArmBlocked` from `check` | Your own part or another latch is in the way of the arm or one with it, such as a base plate that is wider than the box. Leave a slot of 0.4 mm around the arm, and `latch.swing` in front of its tab, which goes out farther than the nose when a finger pulls there |
+| `JointFault.Jams` from `check`, on a box that opens without the latch | A part of yours on the lid, such as a hook, meets the arm at some place of its way out. Keep it as far from the arm as the box |
 
 ```blood
 /// The same latch at twice the thickness, which is refused with `WrongForce`: a finger would have to pull with 17.6 N

@@ -20,7 +20,7 @@ namespace cad
 @derive(Copy, std.Show) pub enum JointFault {
     /// The halves cannot be put together, as they meet or come too close on the way
     Blocked { step: u64 }
-    /// The joint does not move freely through its range
+    /// The joint does not move freely through its range. With a latch, its arm may be what the second half meets
     Jams { value: f64 }
     /// The halves are too close or share space once they are together. The gap is 0 if they touch or overlap
     Tight { gap: f64 }
@@ -208,8 +208,8 @@ fn Motion.with_extra(move m: Motion, extra: Option<JointExtra>) -> Motion fails 
 
 /// Proves that the halves go together, move through their range with their clearance, and hold each other
 ///
-/// Halves that bend, stretch or melt on the way in only have to pass. A latch is pulled out while the second half moves, and at
-/// rest in the end. This takes seconds
+/// Halves that bend, stretch or melt on the way in only have to pass. While the second half moves, the arm of a latch is out and
+/// may be anywhere on its way, and it is at rest in the end. This takes seconds
 pub fn Joint.check(j: Joint) fails { ShapeError, MotionError, JointFault } {
     if j.latched is .Some(l) { j.check_arms(l)? }
     if j.first.bodies().len() > 1 { fail JointFault.InPieces { half: .First } }
@@ -229,7 +229,8 @@ pub fn Joint.check(j: Joint) fails { ShapeError, MotionError, JointFault } {
     if j.extra is .Some(e) { if e.way_in is .Some(t) { j.check_extra(e, t, step)? } }
     if j.travel is .Some(t) {
         let end = if t.repeats is .Some(r) { t.from + r } else { t.to }
-        let m = joint_motion(j.pulled(), j.second, j.extra, JointTravel { place: t.place, from: t.from, to: end, moves: t.moves.clone() })?
+        // nobody knows how far out an arm is while the lid moves: the lid pushes it, and a finger may let go
+        let m = joint_motion(j.swept()?, j.second, j.extra, JointTravel { place: t.place, from: t.from, to: end, moves: t.moves.clone() })?
         let value = m.first_fault(j.clearance)?
         if value is .Some(value) { fail JointFault.Jams { value } }
         if j.latched is .Some(l) { j.check_latches(l, t)? }
