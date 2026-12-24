@@ -484,7 +484,7 @@ fn Workshop.finish(w: Workshop, faces: Faces, at_rest: bool) -> Option<Cleaned> 
     if s.corners.len() == 0 { return .None }
     let (shell, count) = s.shells()
     let thin = s.thin_shells(shell, count, w.speck)
-    for i in s.lost_crumbs(shell, count, changed, w.speck) { thin[i] = true }
+    for i in s.lost_crumbs(shell, count, changed) { thin[i] = true }
     if !thin.contains(true) { return .Some(Cleaned { solid: s, changed, at_rest, smudged: w.smudged }) }
     let rest = Workshop {
         points: s.points.clone(), corners: s.corners.clone(), pair: s.pair.clone(),
@@ -495,24 +495,20 @@ fn Workshop.finish(w: Workshop, faces: Faces, at_rest: bool) -> Option<Cleaned> 
     .Some(Cleaned { solid: kept, changed: [changed[t] for t in 0..shell.len() if !thin[shell[t]]], at_rest, smudged: w.smudged })
 }
 
-/// Loose crumbs inside of the material, and tiny hollows in the open
+/// Loose crumbs and needles inside of the material, and such hollows in the open
 ///
 /// Cleaning moves points by up to a speck, so a surface can pass over a crumb beside it. The crumb then touches nothing,
-/// and no search for crossings finds it. Only surfaces that are new all over and no larger than a hundred specks count
-fn Solid.lost_crumbs(s: Solid, shell: [u64], count: u64, changed: [bool], speck: f64) -> Vec<u64> {
+/// and no search for crossings finds it. Only surfaces that are new all over and thinner than ten specks count, as a
+/// larger one on the wrong side is no crumb but a fault. A finer cleaning leaves larger crumbs, so the limit is always
+/// that of the first
+fn Solid.lost_crumbs(s: Solid, shell: [u64], count: u64, changed: [bool]) -> Vec<u64> {
     if count == 1 { return [] }
-    let first: Vec<u64> = Vec.filled(count, shell.len())
-    let tiny: Vec<bool> = Vec.filled(count, true)
-    for t in 0..shell.len() {
-        let i = shell[t]
-        if !tiny[i] { continue }
-        if first[i] == shell.len() { first[i] = t }
-        let start = s.corner(3 * first[i])
-        for h in (3 * t)..(3 * t + 3) { if !changed[t] || s.corner(h).minus(start).len() > 100.0 * speck { tiny[i] = false } }
-    }
-    if !tiny.contains(true) { return [] }
+    let found = s.thin_shells(shell, count, 10.0 * SPECK)
+    if !found.contains(true) { return [] }
+    for t in 0..shell.len() { if !changed[t] { found[shell[t]] = false } }
+    if !found.contains(true) { return [] }
     let all = s.shell_boxes(shell, count)
-    [i for i in 0..count if tiny[i] && !s.is_right_way(all, i)]
+    [i for i in 0..count if found[i] && !s.is_right_way(all, i)]
 }
 
 /// Which surfaces are thinner than a speck all over. A sheet has two sides, so its volume is half its area times that

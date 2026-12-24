@@ -99,11 +99,13 @@ test "a flaw that a file holds does not make a Boolean close walls and gaps" {
     }
 }
 
-test "cleaning moves no surface over a crumb beside it" {
-    let c = build(.Echo, 12580)?
-    let done = cad.cut(c.p, c.q)?
-    // a crumb of 0.0002 mm was left inside of the material
-    assert done.shell_count() == 32 && done.to_mesh().to_solid()?.triangle_count() == done.triangle_count()
+test "cleaning moves no surface over a crumb or needle beside it" {
+    // these left a crumb of 0.0002 mm and a needle of 0.55 mm inside of the material
+    let echo = build(.Echo, 12580)?
+    let corner = build(.Corner, 70030312)?
+    for (s, shells) in [(cad.cut(echo.p, echo.q)?, 32u64), (cad.union(corner.p, corner.q)?, 1)] {
+        assert s.shell_count() == shells && s.to_mesh().to_solid()?.triangle_count() == s.triangle_count()
+    }
 }
 
 test "flush faces stay with the first solid, even if only a move of the second one leaves no flaw" {

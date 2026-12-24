@@ -33,8 +33,8 @@ are and maybe not after a move, and walls, gaps and edges too thin for a file. W
 you get the solid with the mildest flaw, or `Tangled` when no result was sound.
 
 A cleanup pass then removes specks and slivers below 0.00002 mm, and separate pieces that are thinner than that all
-over. It also removes crumbs of up to 0.002 mm that ended up inside of the material, and hollows of that size in the
-open. Where pieces of a flat face overlap, it extracts their outline, splits self-intersections, and
+over. It also removes loose crumbs and needles thinner than 0.0002 mm that ended up inside of the material, and
+hollows like that in the open. Where pieces of a flat face overlap, it extracts their outline, splits self-intersections, and
 retriangulates. Cleanup can damage a wall roughly as thin as a speck; when the
 kernel detects that, it retries with a speck threshold of 0.000002 mm and then 0.0000002
 mm.
@@ -106,7 +106,7 @@ surface under the number of another face.
 | `touching` | Contact at a corner, an edge, a face or a curve | 6,000 | 0 | 0 | 0 | 0 |
 | `thin` | Needles, sheets and wedges down to a micron | 6,000 | 0 | 0 | 0 | 0 |
 | `curved` | Round shapes that share an axis, a radius or a center | 6,000 | 0 | 0 | 0 | 0 |
-| `echo` | A shape and its own copy, moved or turned by almost nothing | 6,000 | 0 | 0 | 48 | 0 |
+| `echo` | A shape and its own copy, moved or turned by almost nothing | 6,000 | 0 | 0 | 76 | 0 |
 | `scale` | Tiny and huge shapes, and shapes far from the origin | 6,000 | 0 | 0 | 0 | 0 |
 | `corner` | Blocks that meet in one corner from all sides, against others that miss them by almost nothing | 6,000 | 0 | 0 | 0 | 0 |
 

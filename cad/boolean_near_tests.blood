@@ -128,21 +128,26 @@ test "surfaces get their numbers in the order of their first triangles" {
     assert sheet.thin_shells(shell, count, SPECK) == [false, false, true]
 }
 
-test "a crumb inside of the material goes away, and one in the open stays" {
+test "a crumb inside of the material goes away, and one in the open or a large one stays" {
     let block = cube(10.0, 0.0, 0.0, 0.0)?
-    let crumb = cube(0.0002, 0.0, 0.0, 0.0)?
-    for (place, shells) in [(v3(1.0, 2.0, 3.0), 1u64), (v3(1.0, 2.0, 5.5), 2)] {
+    let speck = v3(0.0002, 0.0002, 0.0002)
+    let needle = v3(0.0002, 0.0002, 0.5)
+    let large = v3(0.1, 0.1, 0.1)
+    let inside = v3(1.0, 2.0, 3.0)
+    let above = v3(1.0, 2.0, 5.5)
+    for (size, place, shells) in [(speck, inside, 1u64), (speck, above, 2), (needle, inside, 1), (needle, above, 2), (large, inside, 2)] {
+        let crumb = box(size.x, size.y, size.z, .Center(place))?
         let n = block.points.len()
         let points = block.points.clone()
         let corners = block.corners.clone()
         let pair = block.pair.clone()
-        for p in crumb.points { points.push(p.plus(place)) }
+        for p in crumb.points { points.push(p) }
         for c in crumb.corners { corners.push(c + n) }
         for h in crumb.pair { pair.push(h + block.pair.len()) }
         let s = Solid.from_sides(points, corners, pair, .None)
-        assert s.shell_count() == 2 && s.has_outside_out() == (shells == 2)
+        assert s.shell_count() == 2 && s.has_outside_out() == (place == above)
         let .Some(clean) = s.cleaned(SPECK) else { assert false; return }
-        assert clean.shell_count() == shells && clean.has_outside_out() && (clean.volume() - 1000.0).abs() < 1e-9
+        assert clean.shell_count() == shells && (clean.volume() - s.volume()).abs() < 1e-7
         // a surface that a Boolean did not touch is not looked at
         let .Some(old) = s.cleaned_near(Vec.filled(s.triangle_count(), false), SPECK) else { assert false; return }
         assert old.solid.shell_count() == 2
