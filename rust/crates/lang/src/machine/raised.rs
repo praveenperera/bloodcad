@@ -264,7 +264,7 @@ impl Failures {
         let checks = checks.problems(
             ErrorCode::UnansweredCheck,
             "check",
-            "write `?` behind it, so that the run ends there and says why. A name such as `_fits` says that it does not matter, which `_` alone does not",
+            "write `?` behind it, so that the run ends there and says why. If it counts only on some way, as inside of an `if`, make it there. A name such as `_fits` says that it does not matter, which `_` alone does not",
         );
         let steps = steps.problems(
             ErrorCode::UnansweredFailure,

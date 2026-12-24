@@ -226,7 +226,7 @@ fn a_failed_check_that_no_line_answers_leaves_no_design() {
         (
             "",
             "let thick = ensure(1mm > 2mm, \"the wall is too thin\")\nif 1 > 2 { thick? }",
-            "nothing answered it",
+            "If it counts only on some way, as inside of an `if`, make it there",
         ),
         // a loop up to a smaller count
         (
@@ -509,4 +509,45 @@ if 1 > 2 { dbg(again?) }",
     );
     assert_eq!(found.len(), 1, "{found:?}");
     assert!(found[0].1.contains("no way"), "{}", found[0].1);
+}
+
+#[test]
+fn a_model_may_try_a_thin_lid_and_make_a_thicker_one() {
+    let made = |lines: &str| {
+        let source = Source::new(
+            "example.bcad",
+            format!(
+                "//! An example
+
+fn attempt(wall: Length) -> Result<(Part, Requirement)> {{
+    let own = part(\"lid\", box(width: 20mm, depth: 20mm, height: 4mm, center: (0mm, 0mm, 0mm))?)?
+    let limit = volume_at_most(own, wall * 5cm2)?
+    let checks = [ensure(wall > 5mm, \"too thin for a screw\"), ensure(wall > 3mm, \"too thin to print\")]
+    for check in checks {{ check? }}
+    (own, limit)
+}}
+
+fn build() -> Result<Design> {{
+    {lines}
+    design(parts: [lid], requirements: [limit])
+}}
+"
+            ),
+        );
+        let outcome = run_with(&source, &[]);
+        let problems = &outcome.checked.problems;
+        let texts: Vec<String> = problems.iter().map(|own| own.render(&source)).collect();
+        (outcome.design.is_some(), texts)
+    };
+    // all tries make the same lid, and the limit of a failed one would not hold for it
+    for lines in [
+        "let (lid, limit) = match attempt(2mm) { Ok(good) => good, Err(_) => attempt(6mm)? }",
+        "let (lid, limit) = match attempt(2mm) { Ok(good) => good, Err(_) => match attempt(4mm) { Ok(good) => good, Err(_) => attempt(6mm)? } }",
+    ] {
+        let (has_design, texts) = made(lines);
+        assert!(has_design && texts.is_empty(), "{}", texts.join("\n"));
+    }
+    let (has_design, texts) = made("let (lid, limit) = attempt(2mm)?");
+    assert!(!has_design && texts.len() == 1, "{}", texts.join("\n"));
+    assert!(texts[0].contains("too thin for a screw"), "{}", texts[0]);
 }
