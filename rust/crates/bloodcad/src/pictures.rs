@@ -227,6 +227,7 @@ impl Album<'_> {
         let shown = |c: Option<Color>| c.or(self.first).unwrap_or(PLAIN_COLOR).into();
         match colors {
             Colors::One(None) if self.first.is_none() => part,
+            Colors::Each(each) if self.first.is_none() && each.iter().all(Option::is_none) => part,
             Colors::One(one) => part.with_color(shown(*one)),
             Colors::Each(each) => {
                 // the name beside the picture has the color of the first triangle

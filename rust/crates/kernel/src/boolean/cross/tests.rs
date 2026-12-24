@@ -6,10 +6,13 @@ use crate::boolean::Operation;
 use crate::boolean::cutout::{NearPoint, NearTriangle};
 use crate::boolean::which::{Both, Which};
 use crate::bounds::Bounds;
-use crate::exact::{Nudged, side_of_plane};
-use crate::ids::Table;
+use crate::error::ShapeErrorKind::Nothing;
+use crate::exact::{Nudged, side_of_line, side_of_plane};
+use crate::ids::{PointId, Table};
+use crate::proven::{EXACT, examples, whole};
 use crate::solid::Solid;
 use crate::test_support::cube;
+use crate::tolerance::HAIR;
 use crate::vector::{ORIGIN, V3, v3};
 
 /// Two solids that meet with all of their triangles
@@ -214,4 +217,155 @@ fn an_edge_crosses_a_triangle_just_where_five_volumes_say_so() {
         }
     }
     assert!(crossed > 1_500 && beside > 40_000, "{crossed} {beside}");
+}
+
+/// `clear_side_agrees` in `rust/proofs/lean`: a side that the quick look names is never another one
+/// than that of the exact questions
+#[test]
+fn a_clear_side_is_that_of_the_proofs() {
+    let (mut clear, mut close) = (0, 0);
+    for (given, found) in examples(EXACT, "line", 200) {
+        let places = given.as_chunks::<7>().0.iter().map(|w| {
+            let at: Vec<f64> = whole(&w[..3]).into_iter().map(f64::from_bits).collect();
+            v3(at[0], at[1], at[2])
+        });
+        let places: Vec<V3> = places.collect();
+        // the proofs go farther than a solid can
+        if places.iter().any(|p| !p.is_in_reach()) {
+            continue;
+        }
+        let side = clear_side([0, 1, 2].map(|k| Nudged::still(places[k]))).count();
+        assert_eq!(side.to_string(), found[2], "{given:?}");
+        clear += usize::from(side != 0);
+        close += usize::from(side == 0 && found[0] != "0");
+    }
+    assert!(clear > 40 && close > 40, "{clear} {close}");
+    // the examples have few points that are a rounding away from the line. Rounding never swaps two
+    // products, so a side can be wrong only where the differences are rounded too, and that takes
+    // places of different sizes
+    let (mut named, mut left_open) = (0, 0);
+    for i in 0..20_000 {
+        let spread = |step: f64| (f64::from(i) * step).fract() - 0.5;
+        let from = v3(spread(0.754_877_666), spread(0.569_840_291), 0.0) * 0.01;
+        let to = v3(spread(0.362_917_53), spread(0.819_172_513), 0.0);
+        let on = from + (to - from) * (spread(0.671_043_606) + 0.5);
+        let at = v3(on.x, on.y + f64::from(i % 40) * 1e-16, 0.0);
+        let ends = [from, to, at].map(Nudged::still);
+        let side = clear_side(ends);
+        if side == Sign::Zero {
+            left_open += 1;
+        } else {
+            named += 1;
+            assert_eq!(side, side_of_line(ends[0], ends[1], ends[2]), "{ends:?}");
+        }
+    }
+    assert!(named > 1_000 && left_open > 1_000, "{named} {left_open}");
+}
+
+/// A box whose sides have a point wherever two of the levels of its axes meet
+fn layered(levels: [[f64; 4]; 3]) -> Solid {
+    let mut points: Table<PointId, V3> = Table::new();
+    let mut numbers = HashMap::new();
+    let mut triangles = Vec::new();
+    for (axis, end) in [(0, 0), (0, 3), (1, 0), (1, 3), (2, 0), (2, 3)] {
+        for cell in 0..9 {
+            let corner = |i: usize, j: usize| {
+                let mut at = [0; 3];
+                at[axis] = end;
+                at[(axis + 1) % 3] = cell % 3 + i;
+                at[(axis + 2) % 3] = cell / 3 + j;
+                at
+            };
+            let mut number = |at: [usize; 3]| {
+                let [x, y, z] = std::array::from_fn(|k| levels[k][at[k]]);
+                *numbers
+                    .entry(at)
+                    .or_insert_with(|| points.push(v3(x, y, z)))
+            };
+            let [a, b, c, d] =
+                [corner(0, 0), corner(1, 0), corner(1, 1), corner(0, 1)].map(&mut number);
+            let two = if end == 3 {
+                [[a, b, c], [a, c, d]]
+            } else {
+                [[a, c, b], [a, d, c]]
+            };
+            triangles.extend(two);
+        }
+    }
+    Solid::from_triangles(points, triangles, None).unwrap()
+}
+
+/// Numbers around the least one that counts, which is 2^-305, and on both sides far from it
+const TINY: [f64; 8] = [
+    0.0,
+    5e-324,
+    1e-160,
+    f64::from_bits((718 << 52) - 1),
+    f64::from_bits(718 << 52),
+    f64::from_bits((718 << 52) + 1),
+    1e-60,
+    1e-20,
+];
+
+/// Many corners of these boxes count as one place, or as one with corners of the other box
+#[test]
+fn corners_that_settle_onto_each_other_contradict_nothing() {
+    let mut state = 9u64;
+    let mut below = |n: usize| {
+        state = state
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1);
+        (state >> 33) as usize % n
+    };
+    let mut met = 0;
+    for round in 0..100 {
+        let mut levels = || {
+            let mut one = |far: [f64; 2]| match below(5) {
+                0 | 1 => TINY[below(8)],
+                2 | 3 => -TINY[below(8)],
+                _ => far[below(2)],
+            };
+            let mut all = [one([-1.0, -2.0]), one([-0.5, 0.5]), one([-0.5, 0.5]), 0.0];
+            all[3] = 1.0 + below(2) as f64;
+            all.sort_unstable_by(f64::total_cmp);
+            all
+        };
+        let boxes = [(); 2].map(|()| [levels(), levels(), levels()]);
+        let [p, q] = boxes.map(layered);
+        for op in [Operation::Union, Operation::Cut, Operation::Intersect] {
+            for mover in Which::BOTH {
+                let (count, hits) = contradictions(&p, &q, op, mover);
+                assert_eq!(count, 0, "{round} {op:?} moving {mover:?}: {boxes:?}");
+                met += hits;
+            }
+        }
+        let volume = |low: [f64; 3], high: [f64; 3]| -> f64 {
+            (0..3).map(|k| (high[k] - low[k]).max(0.0)).product()
+        };
+        let [[a, b], [c, d]] = boxes.map(|b| [b.map(|l| l[0]), b.map(|l| l[3])]);
+        let both = volume(
+            std::array::from_fn(|k| a[k].max(c[k])),
+            std::array::from_fn(|k| b[k].min(d[k])),
+        );
+        let (first, second) = (volume(a, b), volume(c, d));
+        // points closer than a speck are no sound solid, and there a crossing may stay a hair off
+        let slack = HAIR * (p.area() + q.area());
+        for (made, wanted) in [
+            (p.union(&q), first + second - both),
+            (p.cut(&q), first - both),
+            (q.cut(&p), second - both),
+            (p.intersect(&q), both),
+        ] {
+            let made = match made {
+                Ok(s) => s.volume(),
+                Err(e) if e.kind == Nothing => 0.0,
+                Err(e) => panic!("{round}: {e} for {boxes:?}"),
+            };
+            assert!(
+                (made - wanted).abs() <= slack,
+                "{round}: {made}, not {wanted}: {boxes:?}"
+            );
+        }
+    }
+    assert!(met > 10_000, "{met}");
 }

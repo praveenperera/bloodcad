@@ -12,10 +12,13 @@ mod fits;
 mod frames;
 mod gears;
 mod grids;
+mod hulls;
 mod imports;
 mod inlays;
 mod repairs;
+mod springs;
 mod surfaces;
+mod sweeps;
 mod textures;
 mod walls;
 
@@ -32,7 +35,7 @@ use bloodcad::{
 use crate::asks::{About, Asked};
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
 use crate::host::{Given, List, Opaque, OrEnd, Outcome, Registry, WhichFault};
-use crate::machine::{Cause, Flow, Machine, Raised, halt};
+use crate::machine::{Cause, Flow, Machine, Raised, Shared, halt};
 use crate::source::Span;
 use crate::types::Type;
 
@@ -43,6 +46,8 @@ pub use features::FeatureFinder;
 pub use fits::{Item, Side};
 pub use grids::{Graded, Implicit};
 pub use imports::File;
+pub use springs::SpringTip;
+pub use sweeps::Section;
 pub use textures::{CutGrip, LaidTexture, Reach};
 
 /// The room between two walls: a class of the printer, or a length that a step still has to check
@@ -172,13 +177,13 @@ impl<F: Clone + 'static> Outcome for Wider<F>
 where
     Description<F>: Opaque,
 {
-    type Held = Description<F>;
+    type Held = <Description<F> as Opaque>::Kept;
 
     fn ty() -> Type {
         <Description<F> as Given>::ty()
     }
 
-    fn held(self, machine: &mut Machine, span: Span) -> Flow<Description<F>> {
+    fn held(self, machine: &mut Machine, span: Span) -> Flow<Self::Held> {
         let Size { conditions, listed } = self.size;
         if conditions > MOST_CONDITIONS {
             let message = format!("this description has more than {MOST_CONDITIONS} conditions");
@@ -189,10 +194,11 @@ where
             );
         }
         machine.elements(conditions.saturating_add(listed), span)?;
-        Ok(Description {
+        let wider = Description {
             finder: Rc::new((self.make)()),
             size: self.size,
-        })
+        };
+        Ok(wider.keep())
     }
 }
 
@@ -294,8 +300,6 @@ impl<T: 'static> Load for Among<T> {
 
 macro_rules! described {
     ($($name:ident)*) => {$(
-        impl Opaque for $name {}
-
         impl Describe for $name {
             fn describe(&self) -> String {
                 self.finder.to_string()
@@ -320,6 +324,12 @@ fn counted(what: &str, count: i64) -> Result<usize> {
 pub trait Describe {
     /// In a few words
     fn describe(&self) -> String;
+}
+
+impl<T: Describe> Describe for Shared<T> {
+    fn describe(&self) -> String {
+        T::describe(self)
+    }
 }
 
 macro_rules! describe {
@@ -358,7 +368,7 @@ fn way(own: Direction) -> String {
 }
 
 describe! {
-    Raised: own => own.cause.to_string();
+    Raised: own => own.cause().to_string();
     Path: own => format!("Path(end: {}, heading: {:.3})", flat_corner(own.end()), own.heading());
     Loop: own => format!("Loop({}, area: {:.3})", own.bounds().describe(), own.area());
     Drawing: own => format!("Drawing({}, area: {:.3}, areas: {})", own.bounds().describe(), own.area(), own.area_count());
@@ -398,15 +408,6 @@ describe! {
 fn asks<T>(all: Option<List<Asked<T>>>) -> Vec<T> {
     let all = all.map(|own| own.0).unwrap_or_default();
     all.into_iter().map(|own| own.ask).collect()
-}
-
-macro_rules! opaque {
-    ($($ty:ty)*) => { $(impl Opaque for $ty {})* };
-}
-
-opaque! {
-    Raised Path Loop Drawing Solid Direction Axis Plane Move Bounds2 Bounds3 Gap Joint Seam Supports Brim Relief Color Filament Body Part Asked<PartFit>
-    Asked<Requirement> Printer Design Verified Font Order FaceName Face Edge Corner Faces Edges
 }
 
 /// How a part prints and what its checks allow, as the last arguments of a call that makes one
@@ -519,6 +520,9 @@ pub fn registry() -> Registry {
     gears::register(&mut all);
     editing::register(&mut all);
     repairs::register(&mut all);
+    sweeps::register(&mut all);
+    hulls::register(&mut all);
+    springs::register(&mut all);
     walls::register(&mut all);
     imports::register(&mut all);
     printing(&mut all);
@@ -531,13 +535,13 @@ fn values(all: &mut Registry) {
         "code",
         "which fault it is, for a `match` with cases such as `.NothingLeft`. One of the model's own is `.Refused`",
         ["fault"],
-        |fault: Raised| match &*fault.cause {
+        |fault: Raised| match fault.cause() {
             Cause::Step(fault) => WhichFault::Step(fault.code),
             Cause::Own(_) => WhichFault::Refused,
         },
     );
     all.function("reason", "what a fault says", ["fault"], |fault: Raised| {
-        fault.cause.to_string()
+        fault.cause().to_string()
     });
     all.function("polar", "the point at a distance from the origin, in a direction that turns counterclockwise from +x", ["radius", "angle"], bloodcad::polar);
     all.function(

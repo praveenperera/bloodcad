@@ -180,7 +180,7 @@ pub fn stacked(rows: &[Vec<Picture>]) -> Option<Picture> {
         .iter()
         .map(|row| row.iter().map(Picture::width).sum())
         .max()?;
-    let height = 1 + rows.iter().map(|row| high(row)).sum::<usize>();
+    let height = rows.iter().map(|row| high(row)).sum::<usize>();
     if !(1..=MOST_PIXELS).contains(&(width * height)) {
         return None;
     }
