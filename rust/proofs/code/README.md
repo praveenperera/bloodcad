@@ -94,9 +94,8 @@ All of them are repaired since.
 - **Budgets.** That every long loop asks for its budget, and in time, and that threads that work for each other keep to
   the right one
 - **What comes before a verdict.** How sizes, volumes and boxes are measured
-- **`shared` in the report of the checker.** `check_body` in `checks/file.rs` never asks for it. A body within a body was
-  refused before that on both ways that we tried, from a file and from triangles in the kernel. That is evidence and no
-  proof
+- **Shared material.** `judged` in `checks/file.rs` asks the checker whether bodies share material in one file. No proof says that its
+  search finds every such place
 - **Limits of the language.** Its steps, letters and elements are counted down with `checked_sub`. That is read, not proven
 - **Readers.** Whole archives, XML, JSON, STEP and the text form of STL
 - **Other searches of the tree.** `collect_few`, which gives up after some steps, `collect_unless` when it skips nodes,

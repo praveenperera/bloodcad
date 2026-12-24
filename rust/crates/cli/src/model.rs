@@ -40,6 +40,27 @@ pub struct Misnamed {
     pub exceptions: Vec<(String, Option<String>)>,
 }
 
+impl Misnamed {
+    fn of(refused: Refused) -> Self {
+        let Refused {
+            design,
+            report,
+            unknown,
+            ..
+        } = refused;
+        let ids: Vec<String> = report.answers.iter().map(bloodcad::Answer::id).collect();
+        let with_nearest = |own: String| {
+            let near = nearest(&own, ids.iter().map(String::as_str)).map(String::from);
+            (own, near)
+        };
+        Self {
+            design,
+            exceptions: unknown.into_iter().map(with_nearest).collect(),
+            report,
+        }
+    }
+}
+
 /// One build of a model
 pub struct Build {
     /// What the language says
@@ -261,7 +282,7 @@ impl Session {
         })
     }
 
-    fn build(&self, sizes: &[(String, String)]) -> Build {
+    fn build(&self, sizes: &[(String, String)], exceptions: &Exceptions) -> Build {
         let limits = Limits::default();
         let read = |name: FileName<'_>| match name {
             FileName::OfModel(path) => read(&self.folder.join(path)),
@@ -280,8 +301,7 @@ impl Session {
             None => Judged::NoDesign,
             Some(design) => {
                 let budget = Budget::new().time(limits.time).triangles(limits.triangles);
-                let exceptions = Exceptions::named(&self.exceptions);
-                match budget.run(|| Ok(design.with_name(&self.name)?.verify(&exceptions))) {
+                match budget.run(|| Ok(design.with_name(&self.name)?.verify(exceptions))) {
                     Err(fault) => Judged::Stopped(fault),
                     Ok(Err(refused)) => Judged::Refused(refused),
                     Ok(Ok(verified)) => Judged::Verified(Box::new(verified)),
@@ -299,44 +319,19 @@ impl Session {
     ///
     /// At the edges of a size a part or a fit may be gone, so they count only here
     fn main_build(&self) -> Build {
-        let build = self.build(&self.sizes);
+        let build = self.build(&self.sizes, &Exceptions::named(&self.exceptions));
         let judged = match build.judged {
-            Judged::Refused(refused) => match self.misnamed(&refused.report) {
-                Some(exceptions) => Judged::Misnamed(Box::new(Misnamed {
-                    design: refused.design,
-                    report: refused.report,
-                    exceptions,
-                })),
-                None => Judged::Refused(refused),
-            },
-            Judged::Verified(verified) => match self.misnamed(verified.report()) {
-                Some(exceptions) => Judged::Misnamed(Box::new(Misnamed {
-                    design: verified.design().clone(),
-                    report: verified.report().clone(),
-                    exceptions,
-                })),
-                None => Judged::Verified(verified),
-            },
+            Judged::Refused(refused) if !refused.unknown.is_empty() => {
+                Judged::Misnamed(Box::new(Misnamed::of(*refused)))
+            }
             other => other,
         };
         Build { judged, ..build }
     }
 
-    /// The exceptions that no answer has the name of
-    fn misnamed(&self, report: &Report) -> Option<Vec<(String, Option<String>)>> {
-        let ids: Vec<String> = report.answers.iter().map(bloodcad::Answer::id).collect();
-        let wrong = self.exceptions.iter().filter(|own| !ids.contains(own));
-        let wrong: Vec<_> = wrong
-            .map(|own| {
-                let near = nearest(own, ids.iter().map(String::as_str));
-                (own.clone(), near.map(String::from))
-            })
-            .collect();
-        (!wrong.is_empty()).then_some(wrong)
-    }
-
     /// Builds with every size at the edges of its range, and the others as they are
     fn edges(&self, inputs: &[InputInfo]) -> Vec<EdgeBuild> {
+        let exceptions = Exceptions::if_there(&self.exceptions);
         let mut builds = Vec::new();
         for input in inputs {
             for edge in &input.edges {
@@ -345,7 +340,7 @@ impl Session {
                 sizes.push((input.name.clone(), edge.clone()));
                 builds.push(EdgeBuild {
                     size: format!("{}={edge}", input.name),
-                    build: self.build(&sizes),
+                    build: self.build(&sizes, &exceptions),
                 });
             }
         }

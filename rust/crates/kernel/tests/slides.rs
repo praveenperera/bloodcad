@@ -1,5 +1,7 @@
 //! How far a solid slides until another one stops it, and how wide a ball fits into a solid
 
+use std::f64::consts::SQRT_2;
+
 use bloodcad_kernel::{
     Affine, BoxPosition, Direction, ShapeErrorKind, Slide, SlideError, Solid, V3, block, v3,
 };
@@ -138,6 +140,99 @@ fn the_widest_ball_is_as_wide_as_a_wall_and_stays_inside() {
     assert!(thick.radius > 0.45 && thick.center.x < 3.0, "{thick:?}");
     assert_eq!(step.widest_ball(0.6, f64::INFINITY), None);
     assert_near(step.widest_ball(0.0, 0.3).unwrap().radius, 0.3, 1e-6);
+}
+
+/// What two solids share, after a proof that a ball of this radius fits into both of them
+#[track_caller]
+fn shared_around(a: &Solid, b: &Solid, middle: V3, radius: f64) -> Solid {
+    for s in [a, b] {
+        assert!(s.contains(middle), "{middle:?}");
+        let away = (s.nearest(middle).unwrap() - middle).len();
+        assert!(away > radius - 1e-6, "{away} instead of {radius}");
+    }
+    a.intersect(b).unwrap()
+}
+
+fn told(shared: &Solid) -> f64 {
+    shared.widest_ball(0.0, f64::INFINITY).unwrap().radius
+}
+
+/// How much wider than the skin of two walls a ball is in the corner where they meet
+const TWO_WALLS: f64 = 2.0 * SQRT_2 / (1.0 + SQRT_2);
+
+#[test]
+fn corners_between_pressed_walls_are_left_out() {
+    let three_walls = 2.0 * 3.0_f64.sqrt() / (1.0 + 3.0_f64.sqrt());
+    let block = rest((-20.0, 20.0), (-20.0, 20.0), (0.0, 12.0));
+    for skin in [0.1, 0.5] {
+        let wide = (-10.0 - skin, 10.0 + skin);
+        // a hole that goes through, and one with a floor that is pressed too
+        for (floor, peg, times) in [(-1.0, 0.0, TWO_WALLS), (2.0, 2.0 - skin, three_walls)] {
+            let hole = block
+                .cut(&rest((-10.0, 10.0), (-10.0, 10.0), (floor, 13.0)))
+                .unwrap();
+            let peg = rest(wide, wide, (peg, 12.0));
+            let radius = times * skin / 2.0;
+            let aside = 10.0 + skin - radius;
+            let up = if floor > 0.0 {
+                2.0 - skin + radius
+            } else {
+                6.0
+            };
+            let shared = shared_around(&hole, &peg, v3(aside, aside, up), radius);
+            assert_near(2.0 * told(&shared), skin, 1e-6);
+        }
+    }
+}
+
+#[test]
+#[ignore = "the places on a large face are at most half of the way to its deep corner"]
+fn a_block_that_leans_is_told_as_deep_as_its_corner() {
+    let ground = rest((-10.0, 10.0), (-10.0, 10.0), (-20.0, 0.0));
+    let mut off = Vec::new();
+    for (x, y, deep) in [(0.75, 0.35, 0.05), (3.0, 2.0, 0.2)] {
+        let lean = Affine::turn_x(x).then(Affine::turn_y(y));
+        let block = rest((-5.0, 5.0), (-5.0, 5.0), (0.0, 5.0));
+        let (up_x, up_y, up_z) = (
+            lean.vector(v3(1.0, 0.0, 0.0)).z,
+            lean.vector(v3(0.0, 1.0, 0.0)).z,
+            lean.vector(v3(0.0, 0.0, 1.0)).z,
+        );
+        // the ball that touches the three faces at the lowest corner and the top of the ground
+        let radius = deep / (1.0 + up_x.abs() + up_y.abs() + up_z);
+        let inside = v3(
+            (radius - 5.0) * up_x.signum(),
+            (radius - 5.0) * up_y.signum(),
+            radius,
+        );
+        let low = lean
+            .point(v3(-5.0 * up_x.signum(), -5.0 * up_y.signum(), 0.0))
+            .z;
+        let set_down = lean.then(Affine::shift(v3(0.0, 0.0, -deep - low)));
+        let block = block.moved(set_down).unwrap();
+        let shared = shared_around(&ground, &block, set_down.point(inside), radius);
+        off.push((told(&shared) / radius, deep));
+    }
+    assert!(off.iter().all(|x| x.0 > 0.99), "{off:?}");
+}
+
+#[test]
+#[ignore = "the places on a large face are at most three quarters of the way to its deep edge"]
+fn a_tapered_peg_is_told_as_deep_as_its_wide_end() {
+    // it fits at the bottom and is 0.5 mm too wide on each side at the top
+    let hole = rest((-20.0, 20.0), (-20.0, 20.0), (0.0, 5.0))
+        .cut(&rest((-10.0, 10.0), (-10.0, 10.0), (-1.0, 6.0)))
+        .unwrap();
+    let corners = |half: f64, z: f64| {
+        [(1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0)].map(|(x, y)| v3(x * half, y * half, z))
+    };
+    let peg = Solid::hull_of_points(&[corners(10.0, 0.0), corners(10.5, 5.0)].concat()).unwrap();
+    // the ball that touches both leaning sides, the edge of the hole and the top
+    let radius = 0.5 / (0.1 + 1.01_f64.sqrt() + SQRT_2 / 2.0);
+    let aside = 10.0 + radius / SQRT_2;
+    let shared = shared_around(&hole, &peg, v3(aside, aside, 5.0 - radius), radius);
+    let found = told(&shared);
+    assert!(found > radius / TWO_WALLS, "{found} instead of {radius}");
 }
 
 #[test]

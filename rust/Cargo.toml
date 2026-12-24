@@ -15,6 +15,7 @@ bloodcad-check = { path = "crates/check" }
 bloodcad-files = { path = "crates/files" }
 bloodcad-kernel = { path = "crates/kernel" }
 bloodcad-lang = { path = "crates/lang" }
+bloodcad-trig = { path = "crates/trig" }
 bloodcad-units = { path = "crates/units" }
 bloodcad-view = { path = "crates/view" }
 clap = { version = "4.6", features = ["derive"] }
