@@ -2,11 +2,13 @@
 
 use std::f64::consts::PI;
 
-use bloodcad_kernel::{Direction, ORIGIN, OffsetError, Solid, Tolerance, v3};
+use bloodcad_kernel::{
+    Affine, Direction, ORIGIN, OffsetError, RingOptions, Solid, Tolerance, V3, sphere, v2, v3,
+};
 
 use super::support::{
-    STANDARD, UP, assert_near, bar, centered, faces_where, fine, refused, rod, round_block, shaped,
-    sides_facing, sound, step, stood,
+    STANDARD, UP, assert_near, bar, centered, faces_where, fine, raised, refused, rod, round_block,
+    shaped, sides_facing, sound, step, stood,
 };
 
 #[test]
@@ -117,4 +119,75 @@ fn faces_that_nobody_chose_do_not_move() {
     let wider = sound(b.move_faces(&sides, 1.5, 0.0));
     assert_near(wider.bounds().low.x, -1.5, 1e-12);
     assert_near(wider.volume(), 13.0 * 8.0 * 6.0, 1e-9);
+}
+
+/// The farthest corner of a grown part from the part, in shares of how far it grew
+fn farthest(part: &Solid, grown: &Solid, by: f64) -> f64 {
+    let near = part.nearby();
+    let gaps = grown
+        .points()
+        .iter()
+        .map(|&p| near.nearest(p).distance_to(p));
+    gaps.fold(0.0, f64::max) / by
+}
+
+#[test]
+fn a_shallow_valley_between_two_balls_grows_evenly() {
+    let ball = |radius, at| {
+        sphere(
+            radius,
+            RingOptions {
+                at,
+                ..RingOptions::default()
+            },
+        )
+        .unwrap()
+    };
+    let part = ball(6.8, ORIGIN)
+        .union(&ball(7.8, v3(-2.5, 1.0, 0.4)))
+        .unwrap();
+    let by = 1.4;
+    let made = shaped(part.offset(by, STANDARD), 1, 2);
+    let most = farthest(&part, &made, by);
+    assert!(most < 1.02, "{most}");
+}
+
+#[test]
+fn flat_faces_beside_a_shallow_valley_stay_flat() {
+    // a valley along y, whose floor rises by 0.02 along it. At the origin three planes meet, and the
+    // place at 1 mm over all of them is 1 mm off to the side
+    let up = Affine::turn_x(90.0);
+    let valley = [
+        v2(-10.0, -10.0),
+        v2(10.0, -10.0),
+        v2(10.0, 2.0),
+        v2(0.0, 0.0),
+        v2(-10.0, 2.0),
+    ];
+    let valley = raised(&valley, 20.0)
+        .moved(up.then(Affine::shift(v3(0.0, 10.0, 0.0))))
+        .unwrap();
+    let floor = [
+        v2(-10.0, -10.0),
+        v2(10.0, -10.0),
+        v2(10.0, 0.2),
+        v2(-10.0, -0.2),
+    ];
+    let along = up
+        .then(Affine::turn_z(90.0))
+        .then(Affine::shift(v3(-10.0, 0.0, 0.0)));
+    let floor = raised(&floor, 20.0).moved(along).unwrap();
+    let part = valley.union(&floor).unwrap();
+    let made = shaped(part.offset(1.0, STANDARD), 1, 2);
+    for way in [v3(0.2, 0.0, 1.0), v3(-0.2, 0.0, 1.0), v3(0.0, -0.02, 1.0)].map(V3::unit) {
+        let heights: Vec<f64> = made
+            .triangles()
+            .filter(|&t| made.normal(t).unit().dot(way) > 1.0 - 1e-4)
+            .flat_map(|t| made.triangle(t).map(|p| p.dot(way)))
+            .collect();
+        assert!(!heights.is_empty());
+        for h in heights {
+            assert_near(h, 1.0, 1e-9);
+        }
+    }
 }
