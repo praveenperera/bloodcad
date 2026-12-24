@@ -288,5 +288,12 @@ in `.print-files.json`. If any file has been modified since, or was written by
 another program, `save` refuses and leaves the folder untouched. If
 writing fails mid-way, it restores the previous files. Files dropped in a new version
 remain in the folder, and `save` lists them. With `.Remove` as its last argument, it deletes those that nobody
-changed since, once the new ones are written. When updating several folders at once, call
-`check_save` on each one first.
+changed since, once the new ones are written.
+
+While it writes, `save` keeps a lock on the folder. A second export into the same folder fails at once with `Busy`, says that
+another one is still writing, and changes nothing. The lock goes away with the program that holds it, also when that is
+stopped, so there is nothing to clean up. Some network drives know no locks, so do not export into one from two
+computers at the same time.
+
+To update several folders at once, or none of them, call `hold` with their names. It locks all of them and gives you a `Held`:
+ask its `check` for each folder first, and then write with its `save`.

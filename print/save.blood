@@ -31,11 +31,61 @@ const MARK: str = "made-by-print"
 
 struct Change { path: str, place: u64, old: Option<str> }
 
+/// Folders that no other export can write into until `hold` is done with them
+@derive(std.Show) pub struct Held { priv folders: Vec<str> }
+
+/// Keeps other exports out of some folders, from before their files are looked at until all is written
+///
+/// For somebody who fills several folders and wants all of them or none: ask `Held.check` for each one, and then write with
+/// `Held.save`. Makes the folders that are not there. When another export writes into one of them at this moment, it fails with
+/// `Busy` and changes nothing. A disk that knows no locks, such as some network drives, cannot tell that
+pub fn hold<R>(folders: [str], work: |Held| -> R from { work } fails E) -> R needs { std.sys.Fs } fails { Error, E } {
+    hold_rest(folders, 0, work)?
+}
+priv fn hold_rest<R>(folders: [str], at: u64, work: |Held| -> R from { work } fails E) -> R needs { std.sys.Fs } fails { Error, E } {
+    if at == folders.len() { return work(Held { folders: folders.to_vec() })? }
+    // a folder that is named twice would wait for itself
+    if folders[..at].any({ f => f == folders[at] }) { return hold_rest(folders, at + 1, work)? }
+    let folder = folders[at]
+    // the lock is on the folder itself and goes away with this program, so none can stay behind
+    let file = opened(folder)?
+    defer std.sys.Fs.close_quiet(move file)
+    std.sys.Fs.lock(file, .ExclusiveNonBlocking) catch { std.sys.IoError { kind, .. } =>
+        if kind == .WouldBlock { fail problem(.Busy, folder, "another export is writing into this folder now, so nothing was replaced. Export again when it is done") }
+    }
+    hold_rest(folders, at + 1, work)?
+}
+priv fn opened(folder: str) -> std.os.Fd from {} needs { std.sys.Fs } fails { Error } {
+    try {
+        std.sys.Fs.make_dir_all(folder)?
+        std.sys.Fs.open(folder, .Read)?
+    } catch { std.sys.IoError { kind, .. } => fail problem(.FileSystem, folder, "could not write into it, so no file was changed: ${why(kind)}") }
+}
+
+/// Writes all files into one of the folders as `save` does
+pub fn Held.save(h: Held, folder: str, files: [File], leftovers: Leftovers = .Keep) -> Saved needs { std.sys.Fs } fails { Error } {
+    h.expect(folder)?
+    save_held(folder, files, leftovers)?
+}
+/// Refuses files that `Held.save` may not replace, and writes nothing
+pub fn Held.check(h: Held, folder: str, files: [File]) needs { std.sys.Fs } fails { Error } {
+    h.expect(folder)?
+    let record = read_record(folder)?
+    for f in files {
+        if current(folder, f.path)? is .Some(now) && now != hash(f.bytes) { check_ours(folder, f.path, now, record)? }
+    }
+}
+fn Held.expect(h: Held, folder: str) fails { Error } { if !h.folders.contains(folder) { fail problem(.BadName, folder, "`hold` does not hold this folder") } }
+
 /// Writes all files into a folder, or none when one of them fails
 ///
 /// A file that changed since `save` wrote it may be somebody's work, such as a project saved by a slicer.
-/// `save` then refuses with `NotOurs` before it writes anything, and also for a file that it never wrote
+/// `save` then refuses with `NotOurs` before it writes anything, and also for a file that it never wrote. While another export
+/// writes into the folder, it refuses with `Busy`
 pub fn save(folder: str, files: [File], leftovers: Leftovers = .Keep) -> Saved needs { std.sys.Fs } fails { Error } {
+    hold([folder.clone()], { h => h.save(folder, files, leftovers)? })?
+}
+priv fn save_held(folder: str, files: [File], leftovers: Leftovers) -> Saved needs { std.sys.Fs } fails { Error } {
     let record = read_record(folder)?
     let saved = Saved { written: [], unchanged: [], leftover: [], removed: [] }
     let changes: Vec<Change> = []
@@ -93,16 +143,6 @@ pub fn save(folder: str, files: [File], leftovers: Leftovers = .Keep) -> Saved n
     saved
 }
 
-/// Refuses files that `save` may not replace, and writes nothing
-///
-/// For somebody who fills several folders and wants all of them or none. A disk may still fail later
-pub fn check_save(folder: str, files: [File]) needs { std.sys.Fs } fails { Error } {
-    let record = read_record(folder)?
-    for f in files {
-        if current(folder, f.path)? is .Some(now) && now != hash(f.bytes) { check_ours(folder, f.path, now, record)? }
-    }
-}
-
 priv fn check_ours(folder: str, path: str, now: str, record: Record) fails { Error } {
     for e in record.files {
         if e.path != path { continue }
@@ -148,8 +188,19 @@ priv fn write_record(folder: str, entries: Vec<Entry>) needs { std.sys.Fs } fail
 /// Removes the copies of a run that was cut off, when each file outside was already a complete old or new one
 priv fn clear_staging(path: str) needs { std.sys.Fs } fails { std.sys.IoError, Error } {
     if !std.sys.Fs.exists(path)? { return }
-    let ours = std.sys.Fs.stat(path)?.kind == .Dir && (std.sys.Fs.exists("$path/$MARK")? || std.sys.Fs.list(path)?.len() == 0)
-    if !ours { fail problem(.NotOurs, path, "something else made it. Nothing was replaced. Move it away, or write to another folder") }
+    let ours = std.sys.Fs.stat(path)?.kind == .Dir && (std.sys.Fs.exists("$path/$MARK")? || !std.sys.Fs.list(path)?.any({ e => !is_copy(e) }))
+    if !ours { fail problem(.NotOurs, path, "it has files that this program did not put there. Nothing was replaced. Look at them, move the folder away, or write to another one") }
+    remove_staging(path)?
+}
+/// Whether it has the name of a copy that `stage` makes. An earlier version could be cut off when only some of these were left
+priv fn is_copy(e: std.sys.DirEntry) -> bool {
+    let number = if e.name.starts_with("new-") || e.name.starts_with("old-") { e.name[4..e.name.len()].clone() } else { "" }
+    e.kind == .File && !number.is_empty() && number.len() == number.skip_bytes(0, { b => b >= '0' && b <= '9' })
+}
+/// The mark goes last, so that a run which is cut off here still leaves a folder that the next one knows
+priv fn remove_staging(path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    for e in std.sys.Fs.list(path)? { if e.name != MARK { std.sys.Fs.remove_tree("$path/${e.name}")? } }
+    std.sys.Fs.remove_tree("$path/$MARK")?
     std.sys.Fs.remove_tree(path)?
 }
 
@@ -183,4 +234,4 @@ priv fn put_back(folder: str, c: Change, first: std.sys.IoKind) needs { std.sys.
     }
 }
 // a failure leaves copies behind, which the next run removes
-priv fn discard(path: str) needs { std.sys.Fs } { std.sys.Fs.remove_tree(path) ?? () }
+priv fn discard(path: str) needs { std.sys.Fs } { remove_staging(path) ?? () }

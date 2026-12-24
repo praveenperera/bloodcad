@@ -1,0 +1,190 @@
+namespace print
+
+// Tries `save` in every order of its steps. A layer stands between it and the disk, and does something before one of the
+// steps: it stops the export as `kill -9` does, or lets a second export into the same folder
+
+/// What happens before a step of an export
+enum Meddle { Stop, Export { files: Vec<File>, stop: u64 } }
+
+/// Counts the steps that change the disk, and meddles before the one with the number `at`
+struct Steps { at: u64, meddle: Meddle, done: std.sync.Atomic<u64> }
+fn Steps.new(at: u64, move meddle: Meddle) -> Steps { Steps { at, meddle, done: std.sync.Atomic.new(0) } }
+fn Steps.count(s: Steps) -> u64 { s.done.load(.Relaxed) }
+
+/// Goes on to the next step, or fails like a program that does nothing more
+fn Steps.next(s: Steps, path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let step = s.done.fetch_add(1, .Relaxed)
+    match s.meddle {
+        .Stop => if step >= s.at { fail std.sys.IoError { kind: .Denied, path: path.clone() } }
+        .Export { files, stop } => if step == s.at { let _ = stopped(OUT, files, stop, .Stop) }
+    }
+}
+
+layer Meddled(steps: Steps): std.sys.Fs needs { std.sys.Fs } {
+    fn make_dir_all(path: str) fails { std.sys.IoError } { steps.next(path)?; std.sys.Fs.make_dir_all(path)? }
+    fn write(path: str, bytes: Vec<u8>) fails { std.sys.IoError } { steps.next(path)?; std.sys.Fs.write(path, bytes)? }
+    fn remove(path: str) fails { std.sys.IoError } { steps.next(path)?; std.sys.Fs.remove(path)? }
+    fn remove_os(path: std.path.OsPath) fails { std.sys.IoError } { steps.next("a file")?; std.sys.Fs.remove_os(path)? }
+    fn rename(from: str, to: str) fails { std.sys.IoError } { steps.next(to)?; std.sys.Fs.rename(from, to)? }
+    fn rename_os(from: std.path.OsPath, to: std.path.OsPath) fails { std.sys.IoError } { steps.next("a file")?; std.sys.Fs.rename_os(from, to)? }
+    fn copy_file_with(from: str, to: str, opts: std.sys.CopyOptions) -> u64 fails { std.sys.IoError } { steps.next(to)?; std.sys.Fs.copy_file_with(from, to, opts)? }
+    fn remove_tree(path: str) fails { std.sys.IoError } {
+        steps.next(path)?
+        std.sys.Fs.remove_tree(path)?
+    }
+    ..
+}
+
+/// Runs an export that stops before the step `at`. Gives whether it came to its end before
+fn stopped(folder: str, files: [File], at: u64, move meddle: Meddle) -> bool needs { std.sys.Fs } {
+    meddled(folder, files, Steps.new(at, move meddle))
+}
+fn meddled(folder: str, files: [File], steps: Steps) -> bool needs { std.sys.Fs } {
+    provide { Meddled(steps) } { try { let _ = save(folder, files)?; true } catch { Error { .. } => false } }
+}
+
+/// In memory, so each order begins with the same empty disk
+const OUT: str = "/out"
+
+/// The files of an export. The text of each says whose it is and which path it was made for
+fn files_of(by: str, paths: [str]) -> Vec<File> fails { Error } { [text_file(path, "$by $path")? for path in paths] }
+
+/// Whose file is at a path now, and which path it was made for
+fn whose(path: str) -> (str, str) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let words = std.sys.Fs.read_text("$OUT/$path")?.split(" ")
+    (words[0].clone(), words[1].clone())
+}
+
+test "wherever an export stops, each file is whole, and the next export repairs all" {
+    let paths: Vec<str> = ["a.stl", "b.stl", "parts/c.stl"]
+    let ends: u64 = 0
+    for at in 0..100 {
+        provide { std.sys.MemFs } {
+            let _ = save(OUT, files_of("old", paths)?)?
+            let good = stopped(OUT, files_of("new", paths)?, at, .Stop)
+            for path in paths {
+                let (by, made_for) = whose(path)?
+                assert made_for == path && (by == "old" || by == "new")
+            }
+            let _ = save(OUT, files_of("next", paths)?)?
+            for path in paths { assert whose(path)?.0 == "next" }
+            assert !std.sys.Fs.exists("$OUT/$STAGING")?
+            // the record still knows a file that somebody changed
+            std.sys.Fs.write("$OUT/b.stl", std.bytes.of_str("my work"))?
+            assert (try save(OUT, files_of("last", paths)?)) is .Err(Error { kind: .NotOurs, .. })
+            assert whose("b.stl")?.0 == "my" && whose("a.stl")?.0 == "next"
+            if good { ends += 1 }
+        }
+        if ends > 0 { break }
+    }
+    // the last round came to its end, so every step before was one to stop at
+    assert ends == 1
+}
+/// What an order of the steps left in the folder
+enum Harm { WrongFile { path: str, made_for: str, by: str }, Mixed { all: str }, NextRefused { why: str } }
+
+/// Tries one export inside another at each step, where the inner one also stops at each step. Gives the harm in the first
+/// order that has it. The two list the same files, and the inner one in another order when `turned`
+fn harm_of_two(turned: bool, wanted: |Harm| -> bool) -> Option<(u64, u64, str)> fails { Error, std.sys.IoError, std.Malformed } {
+    let paths: Vec<str> = ["base.stl", "lid.stl"]
+    let other: Vec<str> = if turned { ["lid.stl", "base.stl"] } else { paths.clone() }
+    for at in 0..30 { for stop in 0..30 {
+        provide { std.sys.MemFs } {
+            let _ = save(OUT, files_of("old", paths)?)?
+            let good = stopped(OUT, files_of("first", paths)?, at, .Export { files: files_of("second", other)?, stop })
+            for harm in harms(good)? { if wanted(harm) { return .Some((at, stop, harm.words())) } }
+        }
+    } }
+    .None
+}
+
+fn harms(good: bool) -> Vec<Harm> needs { std.sys.Fs } fails { Error, std.sys.IoError, std.Malformed } {
+    let out: Vec<Harm> = []
+    let (base, base_for) = whose("base.stl")?
+    let (lid, lid_for) = whose("lid.stl")?
+    if base_for != "base.stl" { out.push(.WrongFile { path: "base.stl", made_for: base_for.clone(), by: base.clone() }) }
+    if lid_for != "lid.stl" { out.push(.WrongFile { path: "lid.stl", made_for: lid_for.clone(), by: lid.clone() }) }
+    // the outer export says that it wrote all of its files
+    if good && base != lid { out.push(.Mixed { all: "$base, $lid" }) }
+    if (try save(OUT, files_of("next", ["base.stl", "lid.stl"])?)) is .Err(e) { out.push(.NextRefused { why: e.message() }) }
+    out
+}
+fn Harm.words(harm: Harm) -> str {
+    match harm {
+        .WrongFile { path, made_for, by } => "$path holds the $made_for of the $by export"
+        .Mixed { all } => "an export that ended well left files of $all"
+        .NextRefused { why } => "the next export is refused: $why"
+    }
+}
+
+test "two exports into one folder never put a file under the name of another" {
+    assert harm_of_two(true, { harm => harm is .WrongFile { .. } })? == .None
+}
+
+test "an export that ended well never left a mix with the files of another" {
+    assert harm_of_two(false, { harm => harm is .Mixed { .. } })? == .None
+}
+
+test "after two exports into one folder the next one is not refused" {
+    assert harm_of_two(false, { harm => harm is .NextRefused { .. } })? == .None
+}
+
+test "an export that stops while it clears its copies does not stop the next one" {
+    let paths: Vec<str> = ["base.stl", "lid.stl"]
+    let halfway: u64 = 0
+    for at in 0..30 {
+        provide { std.sys.MemFs } {
+            let _ = save(OUT, files_of("old", paths)?)?
+            let _ = stopped(OUT, files_of("new", paths)?, at, .Stop)
+            // whatever is left there still says whose it is
+            let left = if std.sys.Fs.exists("$OUT/$STAGING")? { [e.name.clone() for e in std.sys.Fs.list("$OUT/$STAGING")?] } else { [] }
+            assert left.is_empty() || left.contains(MARK)
+            if left.len() == 2 { halfway += 1 }
+            let _ = save(OUT, files_of("next", paths)?)?
+        }
+    }
+    assert halfway > 0
+}
+
+test "copies that an earlier version left without their mark are known by their names, and nothing else is" {
+    // it took the mark away first
+    for (names, ours) in [(["new-0", "old-0", "old-11"].to_vec(), true), (["old-1"].to_vec(), true), (["old-1", "notes.txt"].to_vec(), false), (["new-"].to_vec(), false), (["old-1a"].to_vec(), false)] {
+        provide { std.sys.MemFs } {
+            let paths: Vec<str> = ["base.stl", "lid.stl"]
+            let _ = save(OUT, files_of("old", paths)?)?
+            std.sys.Fs.make_dir_all("$OUT/$STAGING")?
+            for name in names { std.sys.Fs.write("$OUT/$STAGING/$name", std.bytes.of_str("a copy"))? }
+            let got = try save(OUT, files_of("next", paths)?)
+            if ours { assert got.is_ok() && whose("lid.stl")?.0 == "next" && !std.sys.Fs.exists("$OUT/$STAGING")? }
+            else { assert got is .Err(Error { kind: .NotOurs, .. }) && whose("lid.stl")?.0 == "old" && std.sys.Fs.list("$OUT/$STAGING")?.len() == names.len() }
+        }
+    }
+    // a folder with the name of a copy is somebody's
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("$OUT/$STAGING/old-1")?
+        assert (try save(OUT, files_of("next", ["base.stl"])?)) is .Err(Error { kind: .NotOurs, .. })
+    }
+}
+
+test "a second export is told to wait, and the lock goes away with the first" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let (one, two): (str, str) = ("${t.path()}/one", "${t.path()}/two")
+        let files = files_of("first", ["base.stl"])?
+        hold([one.clone(), two.clone()], { held =>
+            held.check(one, files)?
+            // another export into the last of the folders, which would find the first one free
+            assert (try save(two, files)) is .Err(e) && e.kind == .Busy && e.message() == "$two: another export is writing into this folder now, so nothing was replaced. Export again when it is done"
+            assert held.save(one, files)?.written == ["base.stl"] && held.save(two, files)?.written == ["base.stl"]
+            // a folder that nobody holds
+            assert (try held.save(t.path(), files)) is .Err(e) && e.kind == .BadName
+        })?
+        assert save(two, files)?.unchanged == ["base.stl"]
+        // one that failed keeps no lock either
+        let failed = try hold([one.clone()], { held => held.save(one, [files[0].clone(), files[0].clone()])? })
+        assert failed.is_err() && save(one, files)?.unchanged == ["base.stl"]
+        // a folder that is named twice does not wait for itself
+        assert hold([one.clone(), two.clone(), one.clone()], { held => held.save(one, files)? })?.unchanged == ["base.stl"]
+    }
+}

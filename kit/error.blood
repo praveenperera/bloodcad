@@ -24,6 +24,8 @@ namespace kit
     OrderChanged
     /// A file changed since it was written, or something else wrote it
     NotOurs
+    /// Another export is writing into the same folder
+    Busy
     /// The system could not read or write a file
     FileSystem
 }
@@ -42,6 +44,7 @@ fn ErrorKind.name(k: ErrorKind) -> str {
         .NoShape => "no-shape"
         .OrderChanged => "order-changed"
         .NotOurs => "not-ours"
+        .Busy => "busy"
         .FileSystem => "file-system"
     }
 }
@@ -98,6 +101,7 @@ pub fn step<T, E: std.Show>(name: str, move made: Result<T, E>) -> T fails { Err
 fn from_print(e: print.Error) -> Error {
     let kind: ErrorKind = match e.kind {
         .NotOurs => .NotOurs
+        .Busy => .Busy
         .FileSystem => .FileSystem
         _ => .BadModel
     }
