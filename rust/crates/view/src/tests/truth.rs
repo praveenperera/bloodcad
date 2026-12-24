@@ -414,9 +414,9 @@ fn an_overlap_of_a_tenth_is_marked_and_parts_that_touch_have_no_mark() {
     let [overlap] = &sunk.overlaps[..] else {
         panic!("{:?}", sunk.problems)
     };
-    // one or two rows of rays go through a layer this thin, so the volume is rough
+    // one or two rows of rays go through a layer this thin from its edge, and very many from above
     let volume = 20.0 * 16.0 * 0.1;
-    assert!(is_near(overlap.volume, volume, 0.3 * volume));
+    assert!(is_near(overlap.volume, volume, 0.02 * volume));
     assert!(is_near(overlap.size.z, 0.1, 0.01) && is_near(overlap.middle.z, 9.95, 0.01));
     assert!(sunk.problems[0].starts_with("collision 1: box and ball share about "));
     assert!(reds(&sunk) > 500);

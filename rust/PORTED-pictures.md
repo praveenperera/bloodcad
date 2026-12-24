@@ -69,6 +69,8 @@ they are written. With 2 threads that is 0.8 s, 1.5 s and 130 MB.
 - **Pictures side by side end where the last one ends.** Blood adds one empty row of pixels
 - **The upright ruler names the top of the parts.** In Blood that number fell out of the field in each view that a part fills
 - **A word longer than a line goes on in the next one.** Blood breaks at spaces only, so a long name ran off the picture
+- **The volume of an overlap comes from the direction that sees its largest side**, and not from the one that finds the most. For a layer of
+  0.1 mm between two boxes that was off by a third, and now by less than 2 of 100
 - The program is `bloodcad-view` and not `view`. `clap` reads its options, so its help and its errors look as in the other programs
 
 ## Left out
@@ -78,5 +80,5 @@ they are written. With 2 threads that is 0.8 s, 1.5 s and 130 MB.
 
 ## Not proven
 
-- The volume of an overlap is an estimate, as in Blood. For common space that is only as thick as the distance between two rays it can be
-  off by a third. The place and the marks are right
+- The volume of an overlap is an estimate from 256 rays along its longer side. For common space that is about as thin as the distance
+  between two rays in two directions, such as a needle, it stays rough. The place and the marks are right
