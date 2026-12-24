@@ -21,6 +21,9 @@ What the [language](language.md) may get after the first release. Nothing here w
   and use bounds and proofs for lengths. It has to say which part of the range is proven, which is only sampled, and which is open
 - **Search for the best sizes.** Sizes that make a part lighter or faster to print while every requirement holds. Each result is
   built and checked like any other model, and the search says when its limit ended it
+- **Names of faces where a wall vanishes.** When a wall thinner than 0.00002 mm goes away between two flush faces, a triangle can cover both
+  and have the name of only one, up to some millimeters away from it. The shape is right. The old border would have to be drawn into
+  the face when it is filled again
 
 ## To decide first
 

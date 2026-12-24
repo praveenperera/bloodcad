@@ -3,11 +3,11 @@ use std::collections::HashSet;
 use super::{Look, Operation, Settled, Take, Task, combine_marked};
 use crate::affine::Affine;
 use crate::bounds::Bounds;
-use crate::error::ShapeErrorKind;
+use crate::error::{ShapeError, ShapeErrorKind};
 use crate::facet::DEEP;
 use crate::ids::{Id, Table, Triangle};
 use crate::path::Loop;
-use crate::primitive::{RingOptions, RoundOptions, cylinder, sphere};
+use crate::primitive::{BoxPosition, RingOptions, RoundOptions, block, cylinder, sphere};
 use crate::profile::Profile;
 use crate::solid::{Draft, Solid};
 use crate::sweep::extrude;
@@ -457,6 +457,31 @@ fn a_run_of_short_edges_stays_where_it_is_however_many_there_are() {
             off < 5e-6 + 2.0 * SPECK * wedge.area(),
             "{count} corners: {off}"
         );
+    }
+}
+
+#[test]
+fn a_sheet_of_about_a_speck_can_count_as_nothing_in_one_order_only() {
+    let between = |low: V3, high: V3| block(high - low, BoxPosition::Corner(low)).unwrap();
+    let sheets = |thin: f64| {
+        let one = between(
+            v3(4.92446, 0.41796, 0.0435578),
+            v3(4.92446 + thin, 2.55398, 4.263679),
+        );
+        let other = between(
+            v3(0.692134, 0.417945, 0.0435578),
+            v3(4.92446, 0.417945 + thin, 4.263679),
+        );
+        [one.union(&other), other.union(&one)]
+    };
+    let thin = sheets(1.3 * SPECK).map(|s| s.map(|s| s.volume() > 0.0));
+    let nothing =
+        |r: &Result<bool, ShapeError>| matches!(r, Err(e) if e.kind == ShapeErrorKind::Nothing);
+    assert!(nothing(&thin[0]) && thin[1] == Ok(true), "{thin:?}");
+    for thick in [3.0 * SPECK, 10.0 * SPECK] {
+        for both in sheets(thick) {
+            assert!(both.is_ok(), "{thick}: {both:?}");
+        }
     }
 }
 

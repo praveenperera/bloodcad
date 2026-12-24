@@ -18,6 +18,10 @@ use crate::solid::Solid;
 /// The meshes of an STL, OBJ, 3MF or GLB file, in millimeters and in place
 ///
 /// A mesh is not a solid yet. [`ScannedPart::solids`] proves that it is closed, or says where not
+///
+/// Scale the part to millimeters before you cut it. A cut made at a thousandth of the size, as with a
+/// file in meters, can move surfaces by a few tenths of a millimeter where the points lie closer than
+/// 0.02 mm
 #[derive(Clone, Debug)]
 pub struct MeshFile {
     parts: Vec<ScannedPart>,

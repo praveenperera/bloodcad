@@ -85,6 +85,9 @@ impl Affine {
     }
 
     /// Stretches along the world axes and keeps `center` in place. Negative factors mirror
+    ///
+    /// Scale the part to millimeters before you cut it. A cut made at a thousandth of the size can move
+    /// surfaces by a few tenths of a millimeter where the points lie closer than 0.02 mm
     pub fn scale(x: f64, y: f64, z: f64, center: V3) -> Self {
         Self {
             x: v3(x, 0.0, 0.0),

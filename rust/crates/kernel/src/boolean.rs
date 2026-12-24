@@ -146,17 +146,23 @@ impl Solid {
     ///
     /// Solids that stay apart end up as separate surfaces. Like the other two, this fails with
     /// `Nothing` when all that is left is thinner than a speck, and with `Tangled` instead of
-    /// returning a damaged surface
+    /// returning a damaged surface. Solids thinner than about two specks may count as nothing in
+    /// all three, and this can depend on the order of the two
+    ///
+    /// In all three, where a wall thinner than a speck vanishes between two flush faces, a triangle can
+    /// cover places of both and have the number of only one. The shape is right there
     pub fn union(&self, other: &Self) -> Result<Self, ShapeError> {
         self.combine(other, Operation::Union, Look::Changed)
     }
 
-    /// Material in this solid and not in the other
+    /// Material in this solid and not in the other. A solid thinner than about two specks may count as
+    /// nothing, on either side
     pub fn cut(&self, tool: &Self) -> Result<Self, ShapeError> {
         self.combine(tool, Operation::Cut, Look::Changed)
     }
 
-    /// Material in both. Fails with `Nothing` when the solids share none
+    /// Material in both. Fails with `Nothing` when the solids share none. What is thinner than about
+    /// two specks may count as nothing, and this can depend on the order
     pub fn intersect(&self, other: &Self) -> Result<Self, ShapeError> {
         self.combine(other, Operation::Intersect, Look::Changed)
     }
