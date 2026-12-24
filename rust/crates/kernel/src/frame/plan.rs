@@ -207,7 +207,7 @@ impl Plan {
         ball: Option<f64>,
         tolerance: Tolerance,
     ) -> Result<Vec<Solid>, FrameError> {
-        if ball.is_some_and(|size| size.is_nan() || size > REACH) {
+        if ball.is_some_and(|size| !(size > 0.0 && size <= REACH)) {
             return Err(BadBall.into());
         }
         let balls = self.balls(ball, tolerance)?;

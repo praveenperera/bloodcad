@@ -292,7 +292,14 @@ fn errors_name_the_bar_or_the_point_and_its_place() {
     }
     let count = Kind::BadCount { bars: 2, radii: 1 };
     assert_eq!(with(BarRadius::Each(&[1.0]), None).kind, count);
-    for ball in [2.0 * REACH, f64::NAN, f64::INFINITY] {
+    for ball in [
+        2.0 * REACH,
+        f64::NAN,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        -1.5,
+        0.0,
+    ] {
         let e = with(BarRadius::Even(1.0), Some(ball));
         assert_eq!(e.kind, Kind::BadBall);
     }
