@@ -42,6 +42,7 @@ mod mass;
 mod mesh;
 mod moments;
 mod nearest;
+mod offset;
 mod path;
 mod pick;
 mod plane;
@@ -75,6 +76,7 @@ mod topology;
 mod tree;
 pub mod trig;
 mod vector;
+mod walls;
 mod winding;
 
 pub use affine::{Affine, Affine2};
@@ -113,6 +115,7 @@ pub use mass::{Inertia, LinearProps, MainBox, SurfaceProps, VolumeProps};
 pub use mesh::Mesh;
 pub use nearest::Nearby;
 pub use nearest::closest_on_triangle;
+pub use offset::{GridWall, NoExactWall, OffsetError, WallTrouble};
 pub use path::{
     Arrival, Corner, CornerCut, EllipseOptions, Loop, Path, RectanglePosition, SmoothOptions,
     polyside_inner_radius, toward,
