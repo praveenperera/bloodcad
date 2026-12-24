@@ -40,6 +40,9 @@ const CURVED: f64 = 0.99;
 /// What stands out of a surface by less than this share of its thickness is a step in it and no wall
 const STEP: f64 = 0.05;
 
+/// The same for a flap or a ridge that is hardly thicker than nothing, in mm
+const LOW_STEP: f64 = 0.02;
+
 /// How far beside a wall without thickness there has to be air, in mm
 const NEAR: f64 = 0.01;
 
@@ -416,7 +419,7 @@ impl Search<'_> {
     /// Whether a way goes through what stands out of a surface by next to nothing, such as the rim that is left where two
     /// curves in flat pieces nearly meet
     fn is_step(&self, way: Way) -> bool {
-        let reach = STEP * way.thick;
+        let reach = (STEP * way.thick).max(LOW_STEP);
         let across = (way.to - way.from) * (1.0 / way.thick);
         let middle = way.thin().at;
         // at a corner of the surface each face beside it can be the one that stands out
@@ -428,13 +431,15 @@ impl Search<'_> {
             if out.len() < 0.5 {
                 return false;
             }
-            // behind a step there is more material past both ends of the way or one of them, and behind the end of a wedge
-            // there is hardly more
-            let behind = middle.along(out.unit(), -reach);
-            let past = (0.5 + 2.0 * STEP) * way.thick;
-            [past, -past]
-                .iter()
-                .any(|&past| self.shape.holds(behind.along(across, past)))
+            let out = out.unit();
+            // behind a step there is more material past both ends of the way or one of them. Behind the end of a wedge there
+            // is more too, but less than this. And below the bottom of a groove there is as much in front as behind
+            let behind = middle.along(out, -reach);
+            let past = way.thick / 2.0 + 2.0 * reach;
+            !self.shape.holds(middle.along(out, 1.01 * reach))
+                && [past, -past]
+                    .iter()
+                    .any(|&past| self.shape.holds(behind.along(across, past)))
         })
     }
 

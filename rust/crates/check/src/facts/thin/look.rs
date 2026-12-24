@@ -431,6 +431,9 @@ impl<'a, 'b> Look<'a, 'b> {
                 let [x, y] = ends.map(|w| w.dot(into) * sign + beside);
                 all = all.above_zero(x, y, End::Dent);
             }
+            let Some(out) = s.way_out(side) else { return };
+            let [x, y] = ends.map(|w| w.dot(out) * sign);
+            all = all.above_zero(x, y, End::Dent);
         }
         let across = (self.ways[0] + self.ways[1]).unit();
         self.along_line(&line, all, across, |way, is_last| {

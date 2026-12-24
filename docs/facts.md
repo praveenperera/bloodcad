@@ -171,7 +171,7 @@ flat piece is more than 0.05 mm off the true circle. Models from `cad` stay with
 - **What does count** beside a tip: the end of a wedge that is cut off blunt, with the thickness that it has there, and sides that run together more slowly
   than 1 mm in 10 mm, down to the edge where they meet. An edge that turns by more than 50 degrees is an end. One that is cut
   off to less than 0.02 mm counts as sharp.
-- **A step is no wall.** What stands out of a surface by less than a twentieth of its thickness, such as the rim that is left where two round faces in flat
+- **A step is no wall.** What stands out of a surface by less than a twentieth of its thickness, or by less than 0.02 mm, such as the rim that is left where two round faces in flat
   pieces nearly meet, is only looked at together with what is behind it.
 
 No wall is thinner than MM when no way that counts is shorter. This speaks of the shape alone. How its flat faces are cut into triangles changes nothing.

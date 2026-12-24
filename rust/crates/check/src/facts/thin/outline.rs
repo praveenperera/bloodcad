@@ -113,6 +113,7 @@ impl Surface<'_> {
             return;
         };
         let mut looks = self.normal(face);
+        let first = side;
         loop {
             let here = plane.spot(through(side));
             let last = out.last().map_or(0.0, |s| s[0]);
@@ -136,6 +137,10 @@ impl Surface<'_> {
             let Some(next) = crossed(entry.face).find(|&s| s != entry) else {
                 return;
             };
+            // a plane cuts a closed surface in closed lines. One around faces too low to have a direction meets no other end
+            if next == first {
+                return;
+            }
             side = next;
         }
     }
