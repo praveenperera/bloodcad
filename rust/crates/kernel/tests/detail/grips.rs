@@ -1,7 +1,7 @@
 use std::f64::consts::{PI, TAU};
 
 use bloodcad_kernel::{
-    DetailError, DetailErrorKind as Kind, Direction, FileMesh, Grip, GripEnd,
+    Affine, DetailError, DetailErrorKind as Kind, Direction, FileMesh, Grip, GripEnd,
     GripEnd::{Open, RunOut},
     GripOptions,
     GripPattern::{self, Diagonal, Diamond, Straight},
@@ -544,4 +544,120 @@ fn a_grip_goes_from_a_ball_on_to_a_cylinder() {
     assert_sound(&g.solid);
     assert_near(g.solid.bounds().high.z, pill.bounds().high.z, 0.0);
     assert_near(g.widest_pitch / g.pitch, 1.0 / s, 1e-3);
+}
+
+/// A turned part from the corners of its half in the xz plane
+fn lathe(corners: &[(f64, f64)]) -> Solid {
+    let mut side = Path::start(v2(0.0, corners[0].1)).unwrap();
+    for &(r, z) in corners {
+        side.line_to(v2(r, z)).unwrap();
+    }
+    side.line_to(v2(0.0, corners[corners.len() - 1].1)).unwrap();
+    turned(side, PLAIN)
+}
+
+/// Grooves of 0.8 mm over all of a part of 20 mm, with these ends
+fn deep(pattern: GripPattern, low: GripEnd, high: GripEnd) -> GripOptions {
+    GripOptions {
+        depth: 0.8,
+        ..ending(grip(pattern, 22.0), low, high)
+    }
+}
+
+const ALL_OPEN: [(GripPattern, GripEnd, GripEnd); 3] = [
+    (Straight, Open, Open),
+    (Diamond(30.0), Open, Open),
+    (Diamond(30.0), RunOut(1.0), Open),
+];
+
+#[test]
+fn an_open_end_lets_no_groove_through_a_wall_or_over_a_hole() {
+    let rod = upright(10.0, 20.0);
+    // 0.5 mm of wall below grooves of 0.8 mm
+    let thin = rod.cut(&post(9.5, 30.0, -5.0, PLAIN)).unwrap();
+    // the same with a bottom and with a wide mouth, where the wall ends in an edge
+    let cup = rod.cut(&post(9.5, 30.0, 10.0, PLAIN)).unwrap();
+    let mouth = rod
+        .cut(
+            &pointed(0.0, 11.0, 11.0, PLAIN)
+                .moved(Affine::shift(v3(0.0, 0.0, 10.0)))
+                .unwrap(),
+        )
+        .unwrap();
+    // from side to side below the middle, where the pattern has its full depth
+    let bored = rod
+        .cut(&drill(1.0, v3(-12.0, 0.0, 6.0), Direction::X))
+        .unwrap();
+    // the seat of a seal around the middle, and a step of 0.3 mm to a thinner end
+    let seat = lathe(&[
+        (10.0, 0.0),
+        (10.0, 9.0),
+        (8.5, 9.0),
+        (8.5, 11.0),
+        (10.0, 11.0),
+        (10.0, 20.0),
+    ]);
+    let stepped = lathe(&[(10.0, 0.0), (10.0, 16.0), (9.7, 16.0), (9.7, 20.0)]);
+    let parts = [
+        ("thin", &thin, 10.0),
+        ("cup", &cup, 5.0),
+        ("mouth", &mouth, 5.0),
+        ("bored", &bored, 10.0),
+        ("seat", &seat, 5.0),
+        ("stepped", &stepped, 5.0),
+    ];
+    for (name, part, z) in parts {
+        let on = standing(part, v3(0.0, -10.0, z));
+        let shift = 2.0 * (10.0 - z);
+        for (pattern, low, high) in ALL_OPEN {
+            let o = GripOptions {
+                length: 22.0 + shift,
+                ..deep(pattern, low, high)
+            };
+            let e = refusal(part, &on, o);
+            assert_eq!(e.kind, Kind::OffFace, "{name} {pattern:?}");
+            let at = e.spot().unwrap();
+            assert!((9.0..10.1).contains(&radius_of(at)), "{name}: {at:?}");
+        }
+    }
+    // less deep than the wall and the step it goes through all of it
+    for (part, z) in [(&thin, 10.0), (&stepped, 5.0)] {
+        let on = standing(part, v3(0.0, -10.0, z));
+        let o = GripOptions {
+            depth: 0.25,
+            length: 22.0 + 2.0 * (10.0 - z),
+            ..deep(Straight, Open, Open)
+        };
+        assert_one_body(&cut(part, &on, o).solid, part);
+    }
+}
+
+#[test]
+fn an_open_end_goes_out_through_a_lid_a_bevel_a_shoulder_and_a_slanted_end() {
+    let rod = upright(10.0, 20.0);
+    let beveled = lathe(&[(9.0, 0.0), (10.0, 1.0), (10.0, 19.0), (9.0, 20.0)]);
+    let necked = lathe(&[(10.0, 0.0), (10.0, 14.0), (7.0, 16.0), (7.0, 20.0)]);
+    let tube = rod.cut(&post(8.0, 30.0, -5.0, PLAIN)).unwrap();
+    // cut off at 20 degrees
+    let away = pointed(40.0, 40.0, 20.0, PLAIN)
+        .moved(Affine::shift(v3(0.0, 0.0, 16.0)))
+        .unwrap()
+        .moved(Affine::turn_x(20.0))
+        .unwrap();
+    let slanted = [&rod, &tube].map(|s| s.cut(&away).unwrap());
+    for part in [&rod, &beveled, &necked, &tube, &slanted[0], &slanted[1]] {
+        let on = standing(part, v3(0.0, -10.0, 8.0));
+        for (pattern, low, high) in ALL_OPEN {
+            let o = GripOptions {
+                length: 26.0,
+                ..deep(pattern, low, high)
+            };
+            let g = cut(part, &on, o);
+            assert_one_body(&g.solid, part);
+            assert_saves(&g.solid);
+            // half of the depth over a circle of 63 mm and at least 12 mm of height
+            let taken = part.volume() - g.solid.volume();
+            assert!(taken > 0.3 * 63.0 * 12.0, "{taken}");
+        }
+    }
 }
