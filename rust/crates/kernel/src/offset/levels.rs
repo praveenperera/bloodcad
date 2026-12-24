@@ -71,7 +71,7 @@ impl Solid {
 
     /// The solid whose points and triangles have moved to `points` and `levels`, where flat faces
     /// get new triangles
-    fn refaced(
+    pub(crate) fn refaced(
         &self,
         points: Table<PointId, V3>,
         levels: &Table<Triangle, Level>,
