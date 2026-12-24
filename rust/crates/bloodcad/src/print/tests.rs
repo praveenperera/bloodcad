@@ -1,8 +1,11 @@
 //! What the reference tests about files, on parts that need no design
 
+mod designs;
 mod folder;
+mod lists;
 mod mesh;
 mod model;
+mod moves;
 mod overlap;
 mod parts;
 mod reference;

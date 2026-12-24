@@ -17,6 +17,7 @@ CONSTANTS
     MayKill,      \* whether exports are killed
     Look,         \* "digest" as the command compares, or "files" as `exported_in` does
     OrderFirst,   \* whether part-order.json goes into the folder before the files whose order it remembers
+    Crowded,      \* whether `spare` lies badly beside parts that keep their places
     Fault         \* a mistake put into the steps, or "none"
 
 (* What is in a design. `small` and `large` differ by a size, `spare` and `other` add a part at the same place, `turned` has the
@@ -31,12 +32,12 @@ Parts == {"base", "lid", "spare", "other"}
 (* The names of the answers that do not hold. One is there on every layout, and `plates` only where the parts lie as in the
    files from before *)
 OpenOn(d, isFirst) ==
-    CASE d = "loose" -> {"foot:base"}
-      [] d = "spare" -> IF isFirst THEN {} ELSE {"plate-gap:lid+spare"}
+    CASE d = "loose" -> {"size:base"}
+      [] d = "spare" -> IF isFirst \/ ~Crowded THEN {} ELSE {"plate-gap:lid+spare"}
       [] OTHER -> {}
-Names == {"foot:base", "plate-gap:lid+spare", "bed:lid"}
+Names == {"size:base", "plate-gap:lid+spare", "bed:lid"}
 (* The exceptions that somebody may give: none, one that is about something else, and the right ones *)
-Exceptions == {{}, {"bed:lid"}, {"foot:base"}, {"plate-gap:lid+spare"}}
+Exceptions == {{}, {"bed:lid"}, {"size:base"}, {"plate-gap:lid+spare"}}
 
 (* The digest of a design. Exceptions and the layout are not in it *)
 Digest(d) == IF Fault = "digest misses" /\ d = "large" THEN "small" ELSE d

@@ -8,7 +8,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::{self, ErrorKind, Write as _};
+use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
@@ -17,6 +17,7 @@ use tempfile::TempDir;
 use super::super::disk::{Disk, Host, hash};
 use super::super::file::File;
 use super::super::save::{Leftovers, MARK, RECORD, STAGING, Saved, save, save_on};
+use super::lists::keep;
 use super::{FaultCode, Result};
 
 const PATHS: [&str; 3] = ["a", "b", "c"];
@@ -386,65 +387,21 @@ fn happen(name: &str, is_long: bool, has_old: bool, events: &[Event]) -> Seen {
                 }
                 Event::Edit(path) => seen.edit(path),
             }
-            // under the name of one file is never what was made for another
-            for path in PATHS {
-                let found = content(&seen.folder().join(path));
-                let made_for = found["#tup"][1].as_str().unwrap();
-                assert!(made_for.is_empty() || made_for == path, "{name}: {found}");
-                assert_ne!(found["#tup"][0], "half", "{name}");
-            }
         }
         all.push(seen);
     }
-    let last = all.pop().unwrap();
-    keep(&last);
-    last
-}
-
-/// How many folders are in one list, so that no list takes long to compare
-const IN_LIST: usize = 100;
-
-/// The model counts the folders up to this number, and starts again
-const ROUNDS: usize = 20;
-
-thread_local! {
-    /// How many folders this test has added to its two lists
-    static KEPT: Cell<[usize; 2]> = const { Cell::new([0; 2]) };
-}
-
-/// Adds what happened in one folder to the list of this test, if somebody asked for it
-fn keep(seen: &Seen) {
-    let Some(folder) = std::env::var_os("BLOODCAD_STEP_LOGS") else {
-        return;
-    };
-    let which = usize::from(seen.is_long);
-    let mut kept = KEPT.get();
-    let round = kept[which];
-    kept[which] += 1;
-    KEPT.set(kept);
-    let test = std::thread::current();
-    let test = test
-        .name()
-        .and_then(|name| name.rsplit(':').next())
-        .unwrap();
-    let kind = ["two", "three"][which];
-    let path = Path::new(&folder).join(format!("{kind}-{test}-{}.jsonl", round / IN_LIST));
-    let round = round % IN_LIST;
-    let mut lines = seen.lines.borrow().clone();
-    lines[0]["state"]["round"] = (round % ROUNDS).into();
-    if round > 0 {
-        lines[0]["action"] = "Again".into();
+    let kind = if is_long { "three" } else { "two" };
+    keep(kind, all.last().unwrap().lines.borrow().clone());
+    // under the name of one file is never what was made for another, at no step
+    for line in all.iter().flat_map(|seen| seen.lines.borrow().clone()) {
+        for path in PATHS {
+            let found = &line["state"]["disk"]["x"][path]["#tup"];
+            let made_for = found[1].as_str().unwrap();
+            assert!(made_for.is_empty() || made_for == path, "{name}: {found}");
+            assert_ne!(found[0], "half", "{name}");
+        }
     }
-    let mut file = fs::OpenOptions::new();
-    let file = if round > 0 {
-        file.append(true)
-    } else {
-        file.write(true).create(true).truncate(true)
-    };
-    let mut file = file.open(path).unwrap();
-    for line in lines {
-        writeln!(file, "{line}").unwrap();
-    }
+    all.pop().unwrap()
 }
 
 fn usual(run: Run) -> Event {
