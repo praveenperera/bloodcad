@@ -136,3 +136,6 @@ impl Sides {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

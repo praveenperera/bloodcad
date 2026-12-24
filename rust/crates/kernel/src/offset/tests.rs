@@ -108,6 +108,20 @@ fn over_the_foot_of_a_boss() {
     assert!(triangles_on(&more, ring) > 1000);
 }
 
+#[test]
+fn a_rod_that_ends_in_half_a_ball_knows_it_also_inside_of_a_wall() {
+    let made = round(&rod(5.0, 20.0, ORIGIN), v3(5.0, 0.0, 20.0), 5.0);
+    let ball = |radius| Surface::Sphere {
+        center: v3(0.0, 0.0, 15.0),
+        radius,
+        hollow: false,
+    };
+    assert!(triangles_on(&made, ball(5.0)) > 500);
+    let inside = made.offset(-1.0, STANDARD).unwrap();
+    assert!(triangles_on(&inside, ball(4.0)) > 500);
+    assert!(worst(&inside) < 1e-9);
+}
+
 /// A vase with a curved side, full
 fn vase(tolerance: Tolerance) -> Solid {
     let mut side = Path::start(v2(0.0, 0.0)).unwrap();

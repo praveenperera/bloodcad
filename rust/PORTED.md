@@ -41,7 +41,7 @@ motion](PORTED-mechanisms.md), [pictures](PORTED-pictures.md), and [options of p
 | Blood file | Rust module | State |
 | --- | --- | --- |
 | `affine` | `affine.rs` | Ported |
-| `boolean` | `boolean.rs`, `boolean/seams.rs`, `boolean/which.rs`, `clip.rs` (`settle_joins`) | Changed: the two solids are told apart by a type instead of flags, and the budget is asked between tries and every 4096 triangles. A Boolean cleans a draft in place, and walks only around points beside new triangles instead of around all. `BOTH_WAYS` left out: a test compares the results with and without shortcuts from outside. `union_of_pieces` not yet |
+| `boolean` | `boolean.rs`, `boolean/seams.rs`, `boolean/which.rs`, `clip.rs` (`settle_joins`) | Changed: the two solids are told apart by a type instead of flags, and the budget is asked between tries and every 4096 triangles. A Boolean cleans a draft in place, and walks only around points beside new triangles instead of around all. A wall or floor thinner than 0.00002 mm that a Boolean would leave opens, as no file can hold it. Blood keeps such a floor. `BOTH_WAYS` left out: a test compares the results with and without shortcuts from outside. `union_of_pieces` not yet |
 | `boolean_clean` | `boolean/clean.rs`, `boolean/clean/{merge,crumbs,untangle}.rs` | Ported |
 | `boolean_cross` | `boolean/cross.rs` | Ported |
 | `boolean_flatten` | `boolean/clean/{flatten,outline}.rs` | Ported |
