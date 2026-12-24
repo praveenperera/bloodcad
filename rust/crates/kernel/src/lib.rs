@@ -12,18 +12,21 @@
 )]
 
 mod affine;
+mod beside;
 mod boolean;
 mod bounds;
 mod budget;
 mod clip;
 mod curve;
 mod drawing;
+mod edge;
 mod error;
 mod exact;
 mod faces;
 mod facet;
 mod file_mesh;
 mod fold;
+mod gap2;
 mod ids;
 mod in_file;
 mod mesh;
@@ -32,6 +35,7 @@ mod path;
 mod plane;
 mod primitive;
 mod profile;
+mod proof;
 mod region;
 mod sheet;
 mod side;
@@ -41,6 +45,7 @@ mod sweep;
 mod tangle;
 #[cfg(test)]
 mod test_support;
+mod thin;
 mod tolerance;
 mod tree;
 pub mod trig;
@@ -53,6 +58,9 @@ pub use bounds::{Bounds, Bounds2};
 pub use budget::{Budget, Limit, check_budget};
 pub use curve::{Curve, CurveKind, OnCurve};
 pub use drawing::{CornerJoin, Drawing, FillRule};
+pub use edge::{
+    ChamferSize, EdgeError, EdgeRound, EdgeTrouble, FilletRoom, FilletStop, LargestEdge, NoEdgeRoom,
+};
 pub use error::{Excess, Place, ShapeError, ShapeErrorKind};
 pub use faces::{END_FACE, FaceNumber, START_FACE};
 pub use file_mesh::{FileError, FileMesh};
