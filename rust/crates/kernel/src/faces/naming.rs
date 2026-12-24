@@ -432,6 +432,39 @@ impl Solid {
         sorted_names(self.faces().names.iter())
     }
 
+    /// The parts of a feature that are still there, whole or not, in the order in which they were made
+    pub fn parts_of(&self, feature: &str) -> Vec<FaceName> {
+        let here = self
+            .faces()
+            .names
+            .iter()
+            .filter(|r| *r.feature == *feature && r.place.number().is_some());
+        let mut out: Vec<FaceName> = Vec::new();
+        for r in here {
+            let name = FaceName {
+                feature: r.feature.clone(),
+                part: r.part,
+            };
+            if !out.contains(&name) {
+                out.push(name);
+            }
+        }
+        out
+    }
+
+    /// The surface of a face with a name that has nothing left
+    pub(crate) fn gone_surface(&self, name: &FaceName) -> Option<Surface> {
+        let mut own = self
+            .faces()
+            .names
+            .iter()
+            .filter(|r| r.feature == name.feature);
+        own.find_map(|r| match r.place {
+            NamePlace::Gone(Some(was)) if name.fits(r) => self.surface(was),
+            _ => None,
+        })
+    }
+
     /// The names that all of some faces have as a whole, in alphabetical order
     pub(crate) fn names_on(&self, faces: &[FaceNumber]) -> Vec<Arc<str>> {
         let mut wanted = Table::filled(self.face_count(), false);
@@ -617,7 +650,7 @@ impl PlacedRow {
             NamePlace::Whole(n) => (n, Covers::Whole),
             NamePlace::Within { face, .. } => (face, Covers::Within),
             NamePlace::Unsure(n) => (n, Covers::Unsure),
-            NamePlace::Gone => return None,
+            NamePlace::Gone(_) => return None,
         };
         Some(Self { face, covers })
     }
@@ -655,6 +688,27 @@ impl Topology<'_> {
         } else {
             Err(s.joined(name, &strangers))
         }
+    }
+
+    /// What a face is called: every name with a part of it, and the features that it is a piece of
+    pub fn names_of(&self, f: &Face) -> Result<Vec<FaceName>, InspectError> {
+        self.own_face(f)?;
+        let s = self.solid();
+        let mut on = Table::filled(s.face_count(), false);
+        for &t in f.triangles() {
+            on[s.faces().of[t]] = true;
+        }
+        let mut out: Vec<FaceName> = Vec::new();
+        for r in &s.faces().names {
+            let name = FaceName {
+                feature: r.feature.clone(),
+                part: r.part,
+            };
+            if r.place.number().is_some_and(|n| on[n]) && !out.contains(&name) {
+                out.push(name);
+            }
+        }
+        Ok(out)
     }
 
     /// Which face numbers a name covers, for finders. A name that the solid does not have is

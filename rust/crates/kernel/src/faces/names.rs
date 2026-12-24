@@ -42,8 +42,9 @@ pub(crate) enum NamePlace {
     /// A part of this face, unless it was that part that went away when the face lost some of its
     /// area
     Unsure(FaceNumber),
-    /// No triangle is left
-    Gone,
+    /// No triangle is left. The number that the face had still tells which surface it was on, unless
+    /// all faces were made anew since
+    Gone(Option<FaceNumber>),
 }
 
 impl NamePlace {
@@ -51,7 +52,15 @@ impl NamePlace {
     pub(crate) fn number(self) -> Option<FaceNumber> {
         match self {
             Self::Whole(n) | Self::Unsure(n) | Self::Within { face: n, .. } => Some(n),
-            Self::Gone => None,
+            Self::Gone(_) => None,
+        }
+    }
+
+    /// The place after its last triangle went away
+    fn emptied(self) -> Self {
+        match self {
+            Self::Whole(n) | Self::Unsure(n) | Self::Within { face: n, .. } => Self::Gone(Some(n)),
+            Self::Gone(_) => self,
         }
     }
 
@@ -65,7 +74,7 @@ impl NamePlace {
                 group,
             },
             Self::Unsure(_) => Self::Unsure(n),
-            Self::Gone => Self::Gone,
+            Self::Gone(_) => self,
         }
     }
 
@@ -79,7 +88,7 @@ impl NamePlace {
                 group: group.later(by),
             },
             Self::Unsure(n) => Self::Unsure(n.later(by)),
-            Self::Gone => Self::Gone,
+            Self::Gone(was) => Self::Gone(was.map(|n| n.later(by))),
         }
     }
 }
@@ -157,7 +166,7 @@ pub(crate) fn rows_in_use(rows: &[NameRow], used: &Table<FaceNumber, bool>) -> V
         if r.place.number().is_some_and(|n| used[n]) {
             out.push(r.clone());
         } else if gone.insert(r.key()) {
-            out.push(r.at(NamePlace::Gone));
+            out.push(r.at(r.place.emptied()));
         }
     }
     out
