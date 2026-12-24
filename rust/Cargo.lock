@@ -218,6 +218,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "bloodcad-release"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+]
+
+[[package]]
 name = "bloodcad-stress"
 version = "0.1.0"
 dependencies = [
