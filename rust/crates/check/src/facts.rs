@@ -43,19 +43,21 @@ pub struct Judged {
     pub told: String,
     /// How many facts there are, with one for each part that it is closed and clean. At least one
     pub count: usize,
-    /// How many of them do not hold
-    pub wrong: usize,
+    /// Those that do not hold, each with its line in the list, its part and its words
+    pub missed: Vec<String>,
 }
 
 impl Judged {
     /// Whether every fact holds
     pub fn holds(&self) -> bool {
-        self.wrong == 0
+        self.missed.is_empty()
     }
 
     fn add(&mut self, holds: bool, about: &str, told: &str, notes: &[String]) {
         self.count += 1;
-        self.wrong += usize::from(!holds);
+        if !holds {
+            self.missed.push(about.trim_start().to_owned());
+        }
         let ok = if holds { "ok  " } else { "FAIL" };
         let _ = write!(self.told, "{ok} {about}\n          {told}\n");
         for n in notes {
@@ -95,7 +97,7 @@ impl Model {
         let mut out = Judged {
             told: String::new(),
             count: 0,
-            wrong: 0,
+            missed: Vec::new(),
         };
         // a surface that is not whole makes all else doubtful, so it comes first
         for p in &self.parts {
@@ -128,7 +130,8 @@ impl Model {
         let _ = if out.holds() {
             writeln!(out.told, "all {} facts hold", out.count)
         } else {
-            writeln!(out.told, "{} of {} facts do not hold", out.wrong, out.count)
+            let wrong = out.missed.len();
+            writeln!(out.told, "{wrong} of {} facts do not hold", out.count)
         };
         Ok(out)
     }

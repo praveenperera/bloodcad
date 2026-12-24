@@ -138,6 +138,8 @@ codes! {
     NotBeside = "not_beside",
     /// Only triangles tell where a face is, and no exact surface
     NotExact = "not_exact",
+    /// A face bulges, so no flat drawing lies on it without a stretch
+    CannotUnroll = "cannot_unroll",
     /// Nothing can tell the answer to this question
     Undecided = "undecided",
     /// The budget of the run is used up
