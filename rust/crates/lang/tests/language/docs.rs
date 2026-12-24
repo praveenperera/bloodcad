@@ -26,7 +26,7 @@ fn the_page_shows_a_right_model() {
         .skip(1)
         .map(|rest| rest.split("```").next().expect("its end"))
         .collect();
-    assert_eq!(models.len(), 2);
+    assert_eq!(models.len(), 3);
     for model in models {
         assert_right("language.md", model);
         let source = Source::new("language.md", model);

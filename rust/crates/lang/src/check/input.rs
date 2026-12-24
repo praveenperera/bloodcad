@@ -26,6 +26,7 @@ const DECLARATION: Limits = Limits {
     elements: 100_000,
     letters: 1_000_000,
     triangles: 100_000,
+    memory: 1_000_000_000,
     time: Duration::from_secs(10),
 };
 
@@ -364,7 +365,7 @@ impl Checker<'_> {
                     "a caller cannot write a value of this type",
                 )
                 .mismatch(
-                    "a quantity, Number, Int, Bool, Text, Font, or an enum without values inside",
+                    "a quantity, Number, Int, Bool, Text, Font, File, or an enum without values inside",
                     ty.to_string(),
                 );
                 return Err(self

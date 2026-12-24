@@ -5,18 +5,21 @@
 use std::rc::Rc;
 
 use bloodcad::{
-    Axis, Bounds3, Direction, EdgeShape, Fault, FaultCode, FaultPlace, Fit, Plane, Point2, Point3,
-    Printer, RoundLetters, Summary, Surface, TextAlign, TextRoom,
+    Axis, BoreEnd, BoreStep, Bounds3, Direction, EdgeShape, Fault, FaultCode, FaultPlace,
+    FeatureKind, FileUnit, Fit, Gripped, HoleEnd, LatticeSurface, MainBox, OpenEnds, OutlineShape,
+    PictureChannel, Plane, Point2, Point3, Printer, Projected, RoundLetters, ScaleSource,
+    ShaftFlat, Skin, Solid, Summary, Surface, TextAlign, TextRoom, Textured, WholeSkin,
 };
 use bloodcad_units::{
     Angle, Area, Density, Force, Length, Mass, Pressure, Time, Torque, Typed, Volume,
 };
 
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
+use crate::hint::hint_of;
 use crate::kinds::{AnyCode, Code, Element, Elements, Kind, KindId, Text, Variant};
 use crate::lexer::MOST_INT;
 use crate::machine::{Cause, Flow, GrowingList, Machine, Raised, Real, halt};
-use crate::place::record;
+use crate::place::{Place, alone, record};
 use crate::source::Span;
 use crate::types::{Choice, Record, Type};
 
@@ -117,7 +120,7 @@ pub fn raised_problem(raised: &Raised) -> Diagnostic {
                 FaultPlace::Space(at) => at.to_string(),
             });
             problem.details.extend(place.map(|place| ("near", place)));
-            problem.hint = (!fault.hints.is_empty()).then(|| fault.hints.join(". "));
+            problem.hint = hint_of(fault);
             problem
         }
     };
@@ -269,6 +272,12 @@ macro_rules! closed {
 }
 
 closed! {
+    FileUnit, "FileUnit", [FileUnit::Micron, FileUnit::Millimeter, FileUnit::Centimeter, FileUnit::Inch, FileUnit::Foot, FileUnit::Meter].map(|own| (own, format!("{own:?}")));
+    ScaleSource, "ScaleSource", [ScaleSource::File, ScaleSource::Caller, ScaleSource::Assumed].map(|own| (own, format!("{own:?}")));
+    PictureChannel, "PictureChannel", [PictureChannel::Gray, PictureChannel::Brightness, PictureChannel::Red, PictureChannel::Green, PictureChannel::Blue].map(|own| (own, format!("{own:?}")));
+    OpenEnds, "OpenEnds", [OpenEnds::None, OpenEnds::Low, OpenEnds::High, OpenEnds::Both].map(|own| (own, format!("{own:?}")));
+    BoreEnd, "BoreEnd", [BoreEnd::Level, BoreEnd::Sloped, BoreEnd::Uneven].map(|own| (own, format!("{own:?}")));
+    LatticeSurface, "LatticeSurface", [LatticeSurface::Gyroid, LatticeSurface::SchwarzP, LatticeSurface::Diamond].map(|own| (own, format!("{own:?}")));
     WhichFault, "FaultCode", WhichFault::all();
     Fit, "Fit", Fit::ALL.map(|fit| (fit, format!("{fit:?}")));
     TextAlign, "TextAlign", [TextAlign::Left, TextAlign::Center, TextAlign::Right].map(|own| (own, format!("{own:?}")));
@@ -346,6 +355,44 @@ open_enums! {
             Round(center: Point3, axis: Direction, radius: Length, whole: bool) [EdgeShape::Round { center, axis, radius, whole }];
         "any other curve" Curved() [EdgeShape::Curved];
     }
+    FeatureKind {
+        "a round hole. `depth` runs from the mouth to the floor without its tip, or to the other side"
+            Hole(radius: Length, depth: Length, mouth: HoleEnd, floor: HoleEnd) [FeatureKind::Hole { radius, depth, mouth, floor }];
+        "a hole with two half circles as ends. `length` is all of it, and an `open` one leaves the part on one side"
+            Slot(width: Length, length: Length, depth: Length, through: bool, open: bool) [FeatureKind::Slot { width, length, depth, through, open }];
+        "another hole with upright walls" Pocket(shape: OutlineShape, depth: Length, through: bool) [FeatureKind::Pocket { shape, depth, through }];
+        "a round pin, or a part that is round itself" Boss(radius: Length, height: Length) [FeatureKind::Boss { radius, height }];
+        "another block with upright walls on a flat face" Post(shape: OutlineShape, height: Length) [FeatureKind::Post { shape, height }];
+        "a rounded edge. An `inner` one fills a corner between two walls"
+            Round(radius: Length, inner: bool, length: Length) [FeatureKind::Round { radius, inner, length }];
+        "an edge that was cut off, `width` across. An `inner` one fills a corner"
+            Chamfer(width: Length, inner: bool, length: Length) [FeatureKind::Chamfer { width, inner, length }];
+        "the side of a cone from the radius `from` at its place to the other one"
+            Cone(from: Length, to: Length, height: Length, around: Angle, hollow: bool) [FeatureKind::Cone { from, to, height, around, hollow }];
+        "a ball or a part of one" Ball(radius: Length, hollow: bool) [FeatureKind::Ball { radius, hollow }];
+        "a ring or a bent pipe, with the radius of its middle line and that of the tube"
+            Ring(ring: Length, tube: Length, hollow: bool) [FeatureKind::Ring { ring, tube, hollow }];
+        "a part of a cylinder that is neither a hole nor a rounded edge"
+            Arc(radius: Length, angle: Angle, height: Length, hollow: bool) [FeatureKind::Arc { radius, angle, height, hollow }];
+    }
+    HoleEnd {
+        "it opens there" Open() [HoleEnd::Open];
+        "a flat step for the head of a cap screw" Counterbore(radius: Length, depth: Length) [HoleEnd::Counterbore { radius, depth }];
+        "a cone for a flat head screw, with the radius at its mouth and its full angle"
+            Countersink(radius: Length, angle: Angle) [HoleEnd::Countersink { radius, angle }];
+        "a flat floor" Flat() [HoleEnd::Flat];
+        "the tip that a drill leaves, with its full angle" Pointed(angle: Angle) [HoleEnd::Pointed { angle }];
+        "a floor like the inside of a ball" Ball() [HoleEnd::Ball];
+        "a step into a narrower hole on the same axis. It is `open` when a drill could leave through that one"
+            Narrower(radius: Length, open: bool) [HoleEnd::Narrower { radius, open }];
+        "closed by something else, such as a slope" Closed() [HoleEnd::Closed];
+    }
+    OutlineShape {
+        "equal sides at equal angles, with the size from flat to flat" Regular(sides: usize, across: Length) [OutlineShape::Regular { sides, across }];
+        "`width` is the shorter side" Rectangle(width: Length, length: Length) [OutlineShape::Rectangle { width, length }];
+        "anything else with so many flat sides, and the box along its longest side"
+            Other(sides: usize, width: Length, length: Length) [OutlineShape::Other { sides, width, length }];
+    }
 }
 
 macro_rules! open_structs {
@@ -374,12 +421,12 @@ macro_rules! open_structs {
 
 open_structs! {
     Summary {
-        "separate bodies" bodies: i64 = |own: &Self| whole(own.bodies);
-        "separate surfaces, with those around cavities" surfaces: i64 = |own: &Self| whole(own.surfaces);
-        "faces" faces: i64 = |own: &Self| whole(own.faces);
-        "edges between faces" edges: i64 = |own: &Self| whole(own.edges);
-        "corners where edges end" corners: i64 = |own: &Self| whole(own.corners);
-        "triangles" triangles: i64 = |own: &Self| whole(own.triangles);
+        "separate bodies" bodies: usize = |own: &Self| own.bodies;
+        "separate surfaces, with those around cavities" surfaces: usize = |own: &Self| own.surfaces;
+        "faces" faces: usize = |own: &Self| own.faces;
+        "edges between faces" edges: usize = |own: &Self| own.edges;
+        "corners where edges end" corners: usize = |own: &Self| own.corners;
+        "triangles" triangles: usize = |own: &Self| own.triangles;
         "the smallest box around it" bounds: Bounds3 = |own: &Self| own.bounds;
     }
     TextRoom {
@@ -388,12 +435,70 @@ open_structs! {
         "from the first baseline up to the top of the first line" above: Length = |own: &Self| own.above;
         "from the last baseline down to the bottom of the last line, above zero" below: Length = |own: &Self| own.below;
     }
+    BoreStep {
+        "the radius where it starts" from: Length = |own: &Self| own.from;
+        "the radius where it ends, another one only on a cone" to: Length = |own: &Self| own.to;
+        "how long it is along the axis" length: Length = |own: &Self| own.length;
+    }
+    ShaftFlat {
+        "how far it is from the axis" off: Length = |own: &Self| own.off;
+        "the way that it looks" toward: Direction = |own: &Self| own.toward;
+        "where it starts along the axis" from: Length = |own: &Self| own.along[0];
+        "where it ends along the axis" to: Length = |own: &Self| own.along[1];
+        "how wide it is across the shaft" width: Length = |own: &Self| own.width;
+        "whether it reaches from one round side to the other" whole: bool = |own: &Self| own.whole;
+    }
+    Projected {
+        "the part with the drawing" solid: Solid = |own: &Self| own.solid.clone();
+        "how many times as long a line gets where the surface leans the most" longest_stretch: f64 = |own: &Self| own.longest_stretch;
+        "the least height or depth, measured square to the surface" least_depth: Length = |own: &Self| own.least_depth;
+    }
+    MainBox {
+        "its middle" center: Point3 = |own: &Self| own.center;
+        "the way along its longest side" along: Direction = |own: &Self| own.axes[0];
+        "the way along its middle side" across: Direction = |own: &Self| own.axes[1];
+        "the way along its shortest side" up: Direction = |own: &Self| own.axes[2];
+        "its longest side" length: Length = |own: &Self| own.size[0];
+        "its middle side" width: Length = |own: &Self| own.size[1];
+        "its shortest side" height: Length = |own: &Self| own.size[2];
+    }
+    Gripped {
+        "the part with the grooves" solid: Solid = |own: &Self| own.solid.clone();
+        "how many grooves go around, in each direction" grooves: usize = |own: &Self| own.grooves;
+        "from one groove to the next at the place, so that whole ones fit" pitch: Length = |own: &Self| own.pitch;
+        "the same where the band is narrowest" narrowest_pitch: Length = |own: &Self| own.narrowest_pitch;
+        "the same where it is widest" widest_pitch: Length = |own: &Self| own.widest_pitch;
+        "how far the crests lie below the old surface" crest: Length = |own: &Self| own.crest;
+        "how far the grooves lean" lean: Angle = |own: &Self| own.lean;
+        "how far the steepest flank leans out when the part stands upright" overhang: Angle = |own: &Self| own.overhang;
+    }
+    WholeSkin {
+        "a skin with its place in the middle between both ends" skin: Skin = |own: &Self| own.skin.clone();
+        "from end to end along the surface, or once around where the face closes" length: Length = |own: &Self| own.length;
+    }
+    Textured {
+        "the part with the texture" solid: Solid = |own: &Self| own.solid.clone();
+        "width and height of the cells at the place" cell: Point2 = |own: &Self| own.cell;
+        "the same of the smallest cells" least_cell: Point2 = |own: &Self| own.least_cell;
+        "the same of the largest cells" largest_cell: Point2 = |own: &Self| own.largest_cell;
+        "how many triangles the textured face has" triangles: usize = |own: &Self| own.triangles;
+        "how far the map stays off the surface where it comes closest" margin: Length = |own: &Self| own.margin;
+        "how far the steepest cell leans out when the part stands upright" overhang: Angle = |own: &Self| own.overhang;
+    }
 }
 
 /// A count of the SDK
-pub fn whole(count: usize) -> i64 {
-    // the SDK gives its largest number for a count without an end, and a model can still add to the largest one here
-    i64::try_from(count).unwrap_or(MOST_INT).min(MOST_INT)
+impl Given for usize {
+    type Held = i64;
+
+    fn ty() -> Type {
+        Type::Whole
+    }
+
+    fn to_held(self, _: &mut Machine, _: Span) -> Flow<i64> {
+        // the SDK gives its largest number for a count without an end, and a model can still add to the largest one here
+        Ok(i64::try_from(self).unwrap_or(MOST_INT).min(MOST_INT))
+    }
 }
 
 /// Two answers of one call
@@ -463,6 +568,46 @@ where
         let all = held.read(machine, span)?.iter().cloned();
         let all: Flow<Vec<T>> = all.map(|one| T::from_held(one, machine, span)).collect();
         all.map(Self)
+    }
+}
+
+/// Lists in a list. The language holds each of them in a record of its own
+pub struct Lists<T>(pub Vec<List<T>>);
+
+impl<T: Given> Given for Lists<T>
+where
+    T::Held: Element,
+    Elements<T::Held>: Kind,
+{
+    type Held = Elements<crate::kinds::Record>;
+
+    fn ty() -> Type {
+        <List<T> as Given>::ty().list()
+    }
+
+    fn to_held(self, machine: &mut Machine, span: Span) -> Flow<Self::Held> {
+        let mut all = GrowingList::default();
+        for list in self.0 {
+            let list = alone(list.to_held(machine, span)?);
+            all.push(machine, list, span)?;
+        }
+        Ok(all.done())
+    }
+}
+
+impl<T: Value> Value for Lists<T>
+where
+    T::Held: Element,
+    Elements<T::Held>: Kind,
+{
+    fn from_held(held: Self::Held, machine: &mut Machine, span: Span) -> Flow<Self> {
+        let place = Place::only(<Elements<T::Held>>::ID);
+        let all = held.read(machine, span)?.iter();
+        let all: Vec<Elements<T::Held>> = all.map(|list| place.read(list)).collect::<Flow<_>>()?;
+        let all = all
+            .into_iter()
+            .map(|list| <List<T>>::from_held(list, machine, span));
+        all.collect::<Flow<_>>().map(Self)
     }
 }
 
@@ -594,7 +739,7 @@ macro_rules! callable {
                     let _ = codes;
                     let call = Rc::clone(&call);
                     Some(Kind::any(Code::new(move |machine| {
-                        machine.step(span)?;
+                        machine.call(span)?;
                         $(let $code = $value::from_held($code.run(machine)?, machine, span)?;)*
                         call($($code),*).held(machine, span)
                     })))
@@ -613,6 +758,8 @@ callable! { 5 A a B b C c D d E e }
 callable! { 6 A a B b C c D d E e G g }
 callable! { 7 A a B b C c D d E e G g H h }
 callable! { 8 A a B b C c D d E e G g H h I i }
+callable! { 9 A a B b C c D d E e G g H h I i J j }
+callable! { 10 A a B b C c D d E e G g H h I i J j K k }
 callable! { 14 A a B b C c D d E e G g H h I i J j K k L l M m N n O o }
 callable! { 15 A a B b C c D d E e G g H h I i J j K k L l M m N n O o P p }
 

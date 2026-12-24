@@ -161,8 +161,8 @@ impl<'a> Couple<'a> {
                 reach,
             );
             pace.add(take(&mut self.moved.work));
+            pace.pass(share + gone, next.passed);
             gone += next.time;
-            pace.passed = pace.passed.max(next.passed);
             if next.passed > 0.0 || gone >= until * (1.0 - 1e-9) {
                 return gone.min(until);
             }
@@ -529,23 +529,21 @@ impl Model {
             || "nothing comes closer than 3 mm".to_owned(),
             |(_, said)| said,
         );
-        match pace.doubt() {
+        match pace.doubt(1.0) {
             None => Finding::Right(said),
             Some(doubt) => Finding::Untold(format!("{}: {said}. {doubt}", told_way(way))),
         }
     }
 
-    /// Whether something stops one way, and where
-    pub(super) fn stopped(
+    /// The first place at which something stops a part, as the share of the way and in words, or what overlaps before
+    /// anything moves. `first` is one that is known, and nothing after it is looked at
+    fn first_contact(
         &self,
         way: &[Move],
-        after: Option<Limit>,
-        movement: &Movement,
-        mut pace: Pace,
-    ) -> Finding {
-        let names: Vec<String> = way.iter().map(|v| v.part.name()).collect();
-        let ride = self.ride(way, &names, movement, &self.places(&movement.when));
-        let mut first: Option<(f64, String)> = None;
+        ride: &Ride,
+        mut first: Option<(f64, String)>,
+        pace: &mut Pace,
+    ) -> Result<Option<(f64, String)>, String> {
         for &(i, j) in &ride.pairs {
             let (a, b) = (&ride.riders[i], &ride.riders[j]);
             let mut couple = Couple::new(a, b).with_rings(0.0);
@@ -555,7 +553,7 @@ impl Model {
                     Meeting::Clear => FAR,
                     Meeting::Close(x) => x.far,
                     Meeting::Overlap(p) if share == 0.0 => {
-                        return Finding::Wrong(format!(
+                        return Err(format!(
                             "{}: {} and {} overlap before anything moves, at {}",
                             told_way(way),
                             a.name,
@@ -585,14 +583,44 @@ impl Model {
                         break;
                     }
                 };
-                if share >= 1.0 {
+                // nobody needs to know what comes after the place where another part stops it already
+                let until = first.as_ref().map_or(1.0, |(hit, _)| *hit);
+                if share >= until {
                     break;
                 }
                 before = share;
-                share = couple.next(share, room, 0.0, 1.0, &mut pace);
+                share = couple.next(share, room, 0.0, until, pace);
             }
         }
-        let doubt = pace.doubt();
+        Ok(first)
+    }
+
+    /// Whether something stops one way, and where
+    pub(super) fn stopped(
+        &self,
+        way: &[Move],
+        after: Option<Limit>,
+        movement: &Movement,
+        mut pace: Pace,
+    ) -> Finding {
+        let names: Vec<String> = way.iter().map(|v| v.part.name()).collect();
+        let ride = self.ride(way, &names, movement, &self.places(&movement.when));
+        let start = Pace { ..pace };
+        let mut first = match self.first_contact(way, &ride, None, &mut pace) {
+            Ok(first) => first,
+            Err(overlap) => return Finding::Wrong(overlap),
+        };
+        // much of the work may have gone into what comes after this place, so all before it is looked at once more
+        if let Some((hit, _)) = &first
+            && pace.doubt(*hit).is_some()
+        {
+            pace = start;
+            first = match self.first_contact(way, &ride, first, &mut pace) {
+                Ok(first) => first,
+                Err(overlap) => return Finding::Wrong(overlap),
+            };
+        }
+        let doubt = pace.doubt(first.as_ref().map_or(1.0, |(hit, _)| *hit));
         let Some((share, said)) = first else {
             let said = format!("{}: nothing stops it", told_way(way));
             return match doubt {
@@ -621,7 +649,10 @@ mod tests {
     /// The answer to a line when only so many pairs of faces may be compared
     fn asked(model: &Model, line: &str, most: u64) -> Finding {
         let asked = read_facts(line, &model.parts, &model.bodies).expect("the line can be read");
-        let pace = Pace::with_most(most);
+        let pace = Pace {
+            most,
+            ..Pace::START
+        };
         match &asked[0].question {
             Question::Measure(Measure::Free { movement, least }) => {
                 model.free(&movement.ways[0], *least, movement, pace)
@@ -690,6 +721,31 @@ mod tests {
                 };
                 assert_eq!(is, wish, "{line} with {most}: {found:?}");
             }
+        }
+    }
+
+    #[test]
+    fn what_comes_after_the_place_where_a_part_is_stopped_is_not_asked() {
+        // the wheel screws up into the roof after 5 of 100 mm. The other post, which nothing can tell quickly, is 45 mm on
+        let mut other = post(48, 10.0, 50.0, 55.0);
+        for p in other.iter_mut().flatten() {
+            p.x += 19.993;
+        }
+        let roof = brick([5.0, -1.0, 10.0], [8.0, 1.0, 12.0]).to_vec();
+        let parts = [
+            ("wheel".to_owned(), post(48, 10.0, 0.0, 5.0)),
+            ("roof".to_owned(), roof),
+            ("other".to_owned(), other),
+        ];
+        let way = "wheel turn 3600 around z 0 0 slide 0 0 100";
+        for order in [[0, 1, 2], [0, 2, 1]] {
+            let parts = order.map(|i| parts[i].clone()).to_vec();
+            let model = Model::from_corners(parts).expect("each has an area");
+            let free = asked(&model, &format!("free {way} against other"), 100_000);
+            assert!(matches!(free, Finding::Untold(_)), "{free:?}");
+            let line = format!("stopped {way} after 180");
+            let found = asked(&model, &line, 100_000);
+            assert!(matches!(found, Finding::Right(_)), "{order:?}: {found:?}");
         }
     }
 

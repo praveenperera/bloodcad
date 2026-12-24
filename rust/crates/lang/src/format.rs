@@ -253,11 +253,13 @@ impl Writer<'_> {
                     | Sign::Comma
                     | Sign::Semicolon
                     | Sign::Colon
-                    | Sign::Question
-                    | Sign::DotDot
-                    | Sign::DotDotEquals,
+                    | Sign::Question,
                 ),
             ) => false,
+            // `0..5`, and the rest of a pattern as in `.Hole(radius, ..)`
+            (last, Kind::Sign(Sign::DotDot | Sign::DotDotEquals)) => {
+                last == Kind::Sign(Sign::Comma)
+            }
             // a sign before a value, as in `-x` and `-(a + b)`
             (Kind::Sign(Sign::Minus | Sign::Plus), _) if !self.before.is_some_and(ends_value) => {
                 false

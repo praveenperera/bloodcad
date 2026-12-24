@@ -773,3 +773,51 @@ fn an_unused_name_is_told_beside_an_arm_that_waits() {
         .collect();
     assert_eq!(told, ["dead"]);
 }
+
+#[test]
+fn a_failure_with_a_name_that_nothing_reads_is_refused() {
+    let cases = [
+        ("let q = circle(radius: 0mm)", "q", "behind the step,"),
+        ("let q = dbg(circle(radius: 0mm))", "q", "name it `_q`"),
+        (
+            "let many = [circle(radius: 0mm)]",
+            "many",
+            "behind each step in it that can fail",
+        ),
+        ("let pair = (1mm, circle(radius: 0mm))", "pair", "`_pair`"),
+        ("let q = Some(circle(radius: 0mm))", "q", "`_q`"),
+        (
+            "struct Held { ring: Result<Loop> }\nstruct Outer { held: Held }\nlet outer = Outer(held: Held(ring: circle(radius: 0mm)))",
+            "outer",
+            "`_outer`",
+        ),
+        (
+            "fn w() -> Length { let inner = circle(radius: 0mm)\n5mm }",
+            "inner",
+            "`_inner`",
+        ),
+    ];
+    for (lines, at, hint) in cases {
+        let found = told_by(lines);
+        assert_eq!(found.len(), 1, "{lines}: {found:?}");
+        let (code, place, help) = &found[0];
+        assert_eq!((code.as_str(), place.as_str()), ("unread_failure", at));
+        assert!(help.contains(hint), "{lines}: {help}");
+    }
+
+    let printed = told_by("fn w() -> Length { dbg([circle(radius: 0mm)])\n5mm }");
+    assert_eq!(printed[0].0, "ignored_failure", "{printed:?}");
+    // what reads the name has a problem of its own, which is the one to tell
+    let elsewhere = told_by("let q = circle(radius: 0mm)\nlet _r = q.nothing_like_it()");
+    assert!(
+        elsewhere.iter().all(|own| own.0 != "unread_failure"),
+        "{elsewhere:?}"
+    );
+    for meant in [
+        "let _q = circle(radius: 0mm)",
+        "let _ = circle(radius: 0mm)",
+        "let q = circle(radius: 0mm)\nlet _r = match q { Ok(_) => 1, Err(_) => 2 }",
+    ] {
+        assert_eq!(told_by(meant), [], "{meant}");
+    }
+}

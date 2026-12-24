@@ -8,6 +8,7 @@
 
 mod affine;
 mod around;
+mod assembly;
 mod ball;
 mod boolean;
 mod bounds;
@@ -36,7 +37,9 @@ mod ids;
 mod implicit;
 mod in_file;
 mod inspect_error;
+mod interference;
 mod mass;
+mod mates;
 mod mesh;
 mod moments;
 mod nearest;
@@ -83,6 +86,9 @@ mod winding;
 mod wire;
 
 pub use affine::{Affine, Affine2};
+pub use assembly::{
+    Assembly, AssemblyError, ClearanceError, PartFit, PlacedPart, PrintPart, Visited,
+};
 pub use ball::InnerBall;
 pub use boolean::{Look, Operation};
 pub use bounds::{Bounds, Bounds2};
@@ -125,7 +131,9 @@ pub use implicit::lattice::{LatticeSurface, LatticeWall};
 pub use implicit::{Implicit, PathEnds};
 pub use in_file::point_in_file;
 pub use inspect_error::{InspectError, InspectErrorKind};
+pub use interference::{Clash, Interference};
 pub use mass::{Inertia, LinearProps, MainBox, SurfaceProps, VolumeProps};
+pub use mates::{MateError, MateFailure, MateGeometry, MatePair, MateRule, MateSolution, Mates};
 pub use mesh::Mesh;
 pub use nearest::closest_on_triangle;
 pub use paint::{Color, PaintError, Painted};

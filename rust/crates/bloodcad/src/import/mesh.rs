@@ -217,9 +217,12 @@ impl ScannedPart {
     }
 }
 
-fn name_of(name: &str) -> Result<PartName> {
-    name.parse()
-        .map_err(|e: files::NameError| Fault::new(FaultCode::BadName, name, e.to_string()))
+/// A name for text files
+pub(super) fn name_of(name: &str) -> Result<PartName> {
+    name.parse().map_err(|e: files::NameError| {
+        Fault::new(FaultCode::BadName, format!("{name:?}"), e.to_string())
+            .hint("use one line of up to 60 letters")
+    })
 }
 
 fn unwritten(format: &str, e: FileError) -> Fault {

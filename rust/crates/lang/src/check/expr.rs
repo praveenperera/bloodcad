@@ -344,7 +344,7 @@ impl Checker<'_> {
         let printed = is_dbg(expr);
         let problem = match ty {
             Type::Nothing => return false,
-            Type::Result(_) => {
+            _ if matches!(ty, Type::Result(_)) || printed && ty.can_hold_failure() => {
                 let hint = if printed {
                     "write `?` behind the step in it, as in `dbg(step()?)`, so that the function ends with the fault"
                 } else if matches!(self.body.faults, Faults::NotAllowed(..)) {
