@@ -57,6 +57,7 @@ mod section;
 mod sheet;
 mod shown;
 mod side;
+mod simplify;
 #[expect(
     dead_code,
     reason = "the rest of surface detail needs it, which is not here yet"
@@ -151,6 +152,7 @@ pub use repair::{
 pub use sheet::Sheet;
 pub use shown::{FoundSurface, Sureness};
 pub use side::PointSide;
+pub use simplify::{FewerOptions, FewerTriangles, SimplifyError, SimplifyErrorKind};
 pub use skin::{FaceOutline, Skin, SkinError, SkinErrorKind};
 pub use slide::{Slide, SlideError};
 pub use solid::{ClosedSurface, Solid};
