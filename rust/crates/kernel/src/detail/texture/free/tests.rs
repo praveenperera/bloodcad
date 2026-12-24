@@ -24,7 +24,7 @@ fn assert_near(found: f64, wanted: f64, off: f64) {
 /// Asserts one sound body with as many holes as the part had
 #[track_caller]
 fn assert_one_body(s: &Solid, part: &Solid) {
-    assert_eq!(s.self_crossing(), None);
+    assert_eq!(s.self_crossing(), Ok(None));
     assert_eq!((s.shell_count(), s.euler()), (1, part.euler()));
 }
 
@@ -169,7 +169,7 @@ fn a_texture_on_the_back_of_a_wall_is_not_mirrored() {
         ..TextureOptions::new(TextureSpan::Width(size.x), size.y)
     };
     let t = part.raised_free_texture(&ramp, &on, o, PLAIN).unwrap();
-    assert_eq!(t.solid.self_crossing(), None);
+    assert_eq!(t.solid.self_crossing(), Ok(None));
     // the rows run the other way there, and the rows of the map count from above
     let more = on.space_between(
         size,
