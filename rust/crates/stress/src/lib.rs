@@ -11,6 +11,7 @@ pub mod cuts;
 pub mod dice;
 pub mod digest;
 pub mod drawings;
+pub mod frames;
 pub mod free;
 pub mod grown;
 pub mod judge;
