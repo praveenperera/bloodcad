@@ -3,7 +3,7 @@
 
 use crate::dice::{Dice, rounds};
 use crate::shapes::{P, Shape, all, block, faces, inside_out};
-use crate::thin::{Flat, plate, rect, round, thinnest, turned};
+use crate::thin::{Flat, all_thinnest, plate, rect, round, turned};
 
 fn between(dice: &mut Dice, low: f64, high: f64) -> f64 {
     low + (high - low) * dice.roll(1 << 20) as f64 / f64::from(1 << 20)
@@ -89,6 +89,13 @@ fn between_bodies(one: &[[P; 3]], two: &[[P; 3]]) -> f64 {
     least
 }
 
+/// Whether one of the upright faces of two bores has all of the other one on its outer side
+fn are_bores_apart(one: &[[P; 3]], two: &[[P; 3]]) -> bool {
+    one.iter()
+        .chain(two)
+        .any(|t| is_apart_along(cross(from_to(t[0], t[1]), from_to(t[0], t[2])), one, two))
+}
+
 /// Whether one of the faces of two bodies without dents has all of the other one on its outer side, or a plane along an edge
 /// of each has them on both sides
 fn are_apart(one: &[[P; 3]], two: &[[P; 3]]) -> bool {
@@ -97,41 +104,43 @@ fn are_apart(one: &[[P; 3]], two: &[[P; 3]]) -> bool {
             .flat_map(|t| [0, 1, 2].map(|k| from_to(t[k], t[(k + 1) % 3])))
             .collect()
     };
-    let normal = |t: &[P; 3]| cross(from_to(t[0], t[1]), from_to(t[0], t[2]));
-    let mut ways: Vec<P> = one.iter().chain(two).map(normal).collect();
-    for u in sides(one) {
-        ways.extend(sides(two).into_iter().map(|v| cross(u, v)));
+    are_bores_apart(one, two)
+        || sides(one).into_iter().any(|u| {
+            sides(two)
+                .into_iter()
+                .any(|v| is_apart_along(cross(u, v), one, two))
+        })
+}
+
+/// Whether some room is left between two bodies along a way
+fn is_apart_along(way: P, one: &[[P; 3]], two: &[[P; 3]]) -> bool {
+    let size = dot(way, way).sqrt();
+    if size < 1e-6 {
+        return false;
     }
-    ways.into_iter().any(|w| {
-        let size = dot(w, w).sqrt();
-        if size < 1e-6 {
-            return false;
-        }
-        let ends = |s: &[[P; 3]]| {
-            s.iter()
-                .flatten()
-                .map(|&p| dot(p, w) / size)
-                .fold([f64::INFINITY, f64::NEG_INFINITY], |[l, h], x| {
-                    [l.min(x), h.max(x)]
-                })
-        };
-        let ([a, b], [c, d]) = (ends(one), ends(two));
-        b + 0.02 < c || d + 0.02 < a
-    })
+    let ends = |s: &[[P; 3]]| {
+        s.iter()
+            .flatten()
+            .map(|&p| dot(p, way) / size)
+            .fold([f64::INFINITY, f64::NEG_INFINITY], |[l, h], x| {
+                [l.min(x), h.max(x)]
+            })
+    };
+    let ([a, b], [c, d]) = (ends(one), ends(two));
+    b + 0.02 < c || d + 0.02 < a
 }
 
 /// Fails unless the thinnest wall is found with a limit above it and with one far above it, and none with one below it
 #[track_caller]
 fn expect(shape: &[[P; 3]], thick: f64, what: &str) {
-    for most in [thick + 0.002, 1.5 * thick] {
-        let found = thinnest(shape, most);
+    let found = all_thinnest(shape, &[thick - 0.002, thick + 0.002, 1.5 * thick]);
+    assert_eq!(found[0], None, "{what}: {thick}");
+    for f in &found[1..] {
         assert!(
-            found.is_some_and(|t| (t - thick).abs() < 0.0011),
-            "{what}: {found:?} in place of {thick}"
+            f.is_some_and(|t| (t - thick).abs() < 0.0011),
+            "{what}: {f:?} in place of {thick}"
         );
     }
-    let found = thinnest(shape, thick - 0.002);
-    assert_eq!(found, None, "{what}: {thick}");
 }
 
 /// A turn that is none in one of three rounds
@@ -175,7 +184,7 @@ fn plates_with_bores_and_pockets() {
         }
         let walls: Vec<Shape> = outlines.iter().map(|o| upright(o)).collect();
         // bores that meet are left out, and all that is so near that it is no wall
-        let apart = (1..walls.len()).all(|i| (1..i).all(|j| are_apart(&walls[i], &walls[j])));
+        let apart = (1..walls.len()).all(|i| (1..i).all(|j| are_bores_apart(&walls[i], &walls[j])));
         if !apart {
             continue;
         }
@@ -211,7 +220,7 @@ fn plates_with_grooves_from_both_sides() {
         let upper = groove(high - 0.05).map(|[x, y]| [x, high - y]);
         let lower = groove(high - 0.05);
         let (one, two) = (upright(&upper), upright(&lower));
-        if !are_apart(&one, &two) {
+        if !are_bores_apart(&one, &two) {
             continue;
         }
         let thick = between_bodies(&one, &two)

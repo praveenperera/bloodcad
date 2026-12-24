@@ -323,6 +323,13 @@ fn walls(shape: &Shape, least: f64, within: Option<Bounds>) -> Found {
         Searched::Unfinished(None) => Found::untold(
             "to look at all walls takes too long, and none that is too thin was found until then",
         ),
+        Searched::Unclear(Some(t)) => Found::wrong(too_thin(t)),
+        Searched::Unclear(None) => Found::untold(
+            "the sides of some faces do not come in clear pairs, so the walls cannot be measured",
+        ),
+        Searched::Joined => Found::untold(
+            "each solid is thick enough by itself, but some of them touch, and walls that go through a joint are not measured. Ask about each part alone",
+        ),
         Searched::NoSurface => {
             let there = within.map_or_else(String::new, |b| {
                 format!(" from {} to {}", spot(b.low), spot(b.high))

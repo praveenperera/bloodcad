@@ -1,9 +1,9 @@
 //! One start of ways through walls, and all that they can end at
 
-use super::further::{AT_ONCE, NOTHING, SLOW};
+use super::further::{AT_ONCE, NOTHING, SHARP, SLOW};
 use super::line::{BESIDE, End, Line, Shortest, Stretch};
 use super::plate::{Flat, Piece, Plate, Rim, Slope, long, mixed};
-use super::surface::{Side, Surface};
+use super::surface::Side;
 use super::{Best, FACING, Follow, Search, Start, Walls, Way, Work, holds};
 use crate::point::{Bounds, Point};
 
@@ -13,10 +13,11 @@ const ASIDE: f64 = 0.01;
 /// One start of ways, with all that decides how far it is worth to look
 pub(super) struct Look<'a, 'b> {
     search: &'a Search<'b>,
-    skin: usize,
     start: Start,
     work: &'a Work<'a>,
     limit: f64,
+    /// How far beside its border a place may lie by rounding
+    room: f64,
     pub best: Best,
     /// The box around the start
     from: Bounds,
@@ -31,12 +32,11 @@ pub(super) struct Look<'a, 'b> {
 impl<'a, 'b> Look<'a, 'b> {
     pub(super) fn new(
         search: &'a Search<'b>,
-        skin: usize,
         start: Start,
         limit: f64,
         work: &'a Work<'a>,
     ) -> Option<Self> {
-        let s = &search.skins[skin];
+        let s = &search.surface;
         let within = search.asked.within;
         let mut planes = Vec::new();
         let mut ways = Vec::new();
@@ -87,10 +87,10 @@ impl<'a, 'b> Look<'a, 'b> {
         };
         Some(Self {
             search,
-            skin,
             start,
             work,
             limit,
+            room: BESIDE.max(4.0 * s.rounding),
             best: None,
             from,
             planes,
@@ -104,7 +104,7 @@ impl<'a, 'b> Look<'a, 'b> {
         // what lies beside a plane by rounding is not left out
         let is_ahead = |&(way, least): &(Point, f64)| {
             let most = |k: usize| (way.part(k) * b.low.part(k)).max(way.part(k) * b.high.part(k));
-            most(0) + most(1) + most(2) >= least - 1e-6 * way.len()
+            most(0) + most(1) + most(2) >= least - self.room * way.len()
         };
         b.apart2(self.from) < self.limit * self.limit
             && self.planes.iter().all(is_ahead)
@@ -119,8 +119,8 @@ impl<'a, 'b> Look<'a, 'b> {
     }
 
     /// Looks at all of a surface that ways can end at
-    pub(super) fn through(&mut self, other: usize) {
-        let s = &self.search.skins[other];
+    pub(super) fn through(&mut self) {
+        let s = &self.search.surface;
         let tree = &s.solid.tree;
         let mut at = 0;
         while let Some(c) = tree.cells.get(at) {
@@ -135,7 +135,7 @@ impl<'a, 'b> Look<'a, 'b> {
                 for &j in &tree.order[c.range()] {
                     let j = j as usize;
                     if self.work.take(1) && self.may_reach(&s.face(j).bounds) {
-                        self.meet(other, j);
+                        self.meet(j);
                     }
                 }
             }
@@ -143,38 +143,38 @@ impl<'a, 'b> Look<'a, 'b> {
         }
     }
 
-    fn meet(&mut self, other: usize, j: usize) {
-        let s = &self.search.skins[other];
+    fn meet(&mut self, j: usize) {
+        let s = &self.search.surface;
         match self.start {
             Start::Face(i) => {
-                if (self.skin, i) != (other, j) {
-                    self.face_to_face(i, other, j);
+                if i != j {
+                    self.face_to_face(i, j);
                 }
                 for k in 0..3 {
                     let side = Side::new(j, k);
                     if s.has_dent(side) || s.has_ridge(side) {
-                        self.face_to_edge(i, other, side);
+                        self.face_to_edge(i, side);
                     }
                     if s.has_pit(side) || s.has_top(side) {
-                        self.face_to_corner(other, side);
+                        self.face_to_corner(side);
                     }
                 }
             }
             Start::Edge(e) => {
-                let is_dent = self.search.skins[self.skin].has_dent(e);
+                let is_dent = self.search.surface.has_dent(e);
                 for k in 0..3 {
                     let side = Side::new(j, k);
                     if !is_dent {
                         if s.has_ridge(side) {
-                            self.ridge_to_ridge(e, other, side);
+                            self.ridge_to_ridge(e, side);
                         }
                         continue;
                     }
                     if s.has_dent(side) {
-                        self.edge_to_edge(e, other, side);
+                        self.edge_to_edge(e, side);
                     }
                     if s.has_pit(side) {
-                        self.edge_to_pit(e, other, side);
+                        self.edge_to_pit(e, side);
                     }
                 }
             }
@@ -182,7 +182,7 @@ impl<'a, 'b> Look<'a, 'b> {
                 for k in 0..3 {
                     let side = Side::new(j, k);
                     if s.has_pit(side) {
-                        self.pit_to_pit(c, other, side);
+                        self.pit_to_pit(c, side);
                     }
                 }
             }
@@ -209,13 +209,13 @@ impl<'a, 'b> Look<'a, 'b> {
             return;
         }
         let way = Way { from, to, thick };
-        if self.search.blocker(way, self.work).is_none() && !self.search.is_step(way) {
+        if self.search.blocker(way, self.work).is_none() && self.search.stands(way) {
             self.keep(way);
         }
     }
 
-    fn face_to_face(&mut self, i: usize, other: usize, j: usize) {
-        let s = &self.search.skins[other];
+    fn face_to_face(&mut self, i: usize, j: usize) {
+        let s = &self.search.surface;
         let (Some((plate, Some(own))), Some(out)) = (&self.plate, s.normal(j)) else {
             return;
         };
@@ -233,7 +233,7 @@ impl<'a, 'b> Look<'a, 'b> {
         else {
             return;
         };
-        let narrow = 4.0 * s.rounding.max(self.search.skins[self.skin].rounding);
+        let narrow = self.room;
         let plate = *plate;
         let mut waiting = vec![piece];
         while let Some(piece) = waiting.pop() {
@@ -263,7 +263,7 @@ impl<'a, 'b> Look<'a, 'b> {
                     continue;
                 }
                 if let Some(b) = self.search.blocker(way, self.work) {
-                    let t = self.search.skins[b.skin].face(b.face);
+                    let t = self.search.surface.face(b);
                     let shadow = plate.shadow(t);
                     // a face that a way goes through has a shadow. The rest of the piece has other thin places
                     if let Some(shadow) = shadow {
@@ -290,12 +290,11 @@ impl<'a, 'b> Look<'a, 'b> {
                     second: Follow::Face { number: j, at: to },
                     is_cut: rim == Rim::Box,
                     is_flat: true,
-                    skins: [self.skin, other],
                 };
                 if !self.search.counts(&walls, self.work) {
                     continue;
                 }
-                if !self.search.is_step(way) {
+                if self.search.stands(way) {
                     self.keep(Way { thick, ..way });
                     break;
                 }
@@ -312,9 +311,9 @@ impl<'a, 'b> Look<'a, 'b> {
     }
 
     /// The edge of a dent or of a curve, straight below the face. Its depth changes evenly along it
-    fn face_to_edge(&mut self, i: usize, other: usize, side: Side) {
+    fn face_to_edge(&mut self, i: usize, side: Side) {
         let search = self.search;
-        let s = &search.skins[other];
+        let s = &search.surface;
         let Some((plate, _)) = self.plate else { return };
         let ends = s.ends(side);
         let [a, b] = ends.map(|p| plate.below(p));
@@ -334,18 +333,18 @@ impl<'a, 'b> Look<'a, 'b> {
             return;
         }
         let mut all = Stretch::WHOLE.above_zero(a.1, b.1, End::Side);
+        let beside = self.room;
         for half in plate.borders() {
             let (x, y) = (half.of(a.0), half.of(b.0));
             // an edge along the border may be off by rounding. For one that goes over it that would be a way beside the face
-            let room = if (x - y).abs() > 100.0 * BESIDE {
+            let room = if (x - y).abs() > 100.0 * beside {
                 0.0
             } else {
-                BESIDE
+                beside
             };
             all = all.above_zero(x + room, y + room, End::Side);
         }
         let line = Line::new([plate.place(a.0), plate.place(b.0)], ends, far);
-        let skin = self.skin;
         self.along_line(&line, all, plate.out, |way, is_last| Walls {
             way,
             least: way.thick,
@@ -358,20 +357,20 @@ impl<'a, 'b> Look<'a, 'b> {
             second: Follow::Edge(if is_last { side } else { s.across(side) }),
             is_cut: false,
             is_flat: false,
-            skins: [skin, other],
         });
     }
 
-    fn face_to_corner(&mut self, other: usize, corner: Side) {
-        let s = &self.search.skins[other];
+    fn face_to_corner(&mut self, corner: Side) {
+        let s = &self.search.surface;
         let Some((plate, _)) = &self.plate else {
             return;
         };
         let to = s.ends(corner)[0];
         let (at, depth) = plate.below(to);
+        let beside = self.room;
         if depth > 0.0
             && depth < self.limit
-            && plate.borders().iter().all(|h| h.of(at) >= -BESIDE)
+            && plate.borders().iter().all(|h| h.of(at) >= -beside)
             && (s.has_pit(corner) && s.is_nearest_corner(corner, -plate.out)
                 || s.has_top(corner) && s.is_nearest_corner(corner, plate.out))
         {
@@ -381,20 +380,20 @@ impl<'a, 'b> Look<'a, 'b> {
     }
 
     /// Two edges of curves that cross each other. Those of one direction have a face on the other side
-    fn ridge_to_ridge(&mut self, e: Side, other: usize, f: Side) {
-        let (own, s) = (&self.search.skins[self.skin], &self.search.skins[other]);
-        if let Some((from, to)) = square_to_both(own.ends(e), s.ends(f)) {
+    fn ridge_to_ridge(&mut self, e: Side, f: Side) {
+        let s = &self.search.surface;
+        if let Some((from, to)) = square_to_both(s.ends(e), s.ends(f), self.room) {
             let way = (to - from).unit();
-            if own.is_nearest_edge(e, way) && s.is_nearest_edge(f, -way) {
+            if s.is_nearest_edge(e, way) && s.is_nearest_edge(f, -way) {
                 self.keep_if_clear(from, to);
             }
         }
     }
 
-    fn edge_to_edge(&mut self, e: Side, other: usize, f: Side) {
+    fn edge_to_edge(&mut self, e: Side, f: Side) {
         let search = self.search;
-        let (own, s) = (&search.skins[self.skin], &search.skins[other]);
-        let ([a, b], [mut c, mut d]) = (own.ends(e), s.ends(f));
+        let s = &search.surface;
+        let ([a, b], [mut c, mut d]) = (s.ends(e), s.ends(f));
         let mut f = f;
         if a == c || a == d || b == c || b == d {
             return;
@@ -408,9 +407,9 @@ impl<'a, 'b> Look<'a, 'b> {
         let lean = u.dot(v);
         let (from, to) = ((c - a).dot(u), (d - a).dot(u));
         if lean < FACING {
-            if let Some((from, to)) = square_to_both([a, b], [c, d]) {
+            if let Some((from, to)) = square_to_both([a, b], [c, d], self.room) {
                 let way = (to - from).unit();
-                if own.is_nearest_edge(e, -way) && s.is_nearest_edge(f, way) {
+                if s.is_nearest_edge(e, -way) && s.is_nearest_edge(f, way) {
                     self.keep_if_clear(from, to);
                 }
             }
@@ -423,63 +422,63 @@ impl<'a, 'b> Look<'a, 'b> {
             .above_zero(-from, long - from, End::Side)
             .above_zero(to, to - long, End::Side);
         let ends = line.ways();
-        for (skin, side, sign) in [(own, e, -1.0), (s, f, 1.0)] {
-            for side in [side, skin.across(side)] {
-                let Some((into, _)) = skin.way_to_face(side) else {
+        let beside = self.room;
+        for (side, sign) in [(e, -1.0), (f, 1.0)] {
+            for side in [side, s.across(side)] {
+                let Some((into, _)) = s.way_to_face(side) else {
                     return;
                 };
-                let [x, y] = ends.map(|w| w.dot(into) * sign + BESIDE);
+                let [x, y] = ends.map(|w| w.dot(into) * sign + beside);
                 all = all.above_zero(x, y, End::Dent);
             }
         }
-        let skins = [self.skin, other];
         let across = (self.ways[0] + self.ways[1]).unit();
         self.along_line(&line, all, across, |way, is_last| {
-            let turned = |s: &Surface, side: Side| if is_last { side } else { s.across(side) };
+            let turned = |side: Side| if is_last { side } else { s.across(side) };
             Walls {
                 way,
                 least: way.thick,
                 on: u * if is_last { 1.0 } else { -1.0 },
                 fall: 0.0,
-                first: Follow::Edge(turned(own, e)),
-                second: Follow::Edge(turned(s, f)),
+                first: Follow::Edge(turned(e)),
+                second: Follow::Edge(turned(f)),
                 is_cut: false,
                 is_flat: false,
-                skins,
             }
         });
     }
 
-    fn edge_to_pit(&mut self, e: Side, other: usize, corner: Side) {
-        let (own, s) = (&self.search.skins[self.skin], &self.search.skins[other]);
-        let [a, b] = own.ends(e);
+    fn edge_to_pit(&mut self, e: Side, corner: Side) {
+        let s = &self.search.surface;
+        let [a, b] = s.ends(e);
         let to = s.ends(corner)[0];
         if to == a || to == b {
             return;
         }
         let along = b - a;
         let share = (to - a).dot(along) / along.dot(along);
-        if !(0.0..=1.0).contains(&share) {
+        let room = self.room / along.len();
+        if share < -room || share > 1.0 + room {
             return;
         }
         let from = a.along(along, share);
         let way = (to - from).unit();
-        if own.is_nearest_edge(e, -way) && s.is_nearest_corner(corner, way) {
+        if s.is_nearest_edge(e, -way) && s.is_nearest_corner(corner, way) {
             self.keep_if_clear(from, to);
         }
     }
 
-    fn pit_to_pit(&mut self, first: Side, other: usize, corner: Side) {
-        let (own, s) = (&self.search.skins[self.skin], &self.search.skins[other]);
-        let (from, to) = (own.ends(first)[0], s.ends(corner)[0]);
+    fn pit_to_pit(&mut self, first: Side, corner: Side) {
+        let s = &self.search.surface;
+        let (from, to) = (s.ends(first)[0], s.ends(corner)[0]);
         if from == to {
             return;
         }
         let way = (to - from).unit();
-        if own.is_nearest_corner(first, -way)
+        if s.is_nearest_corner(first, -way)
             && s.is_nearest_corner(corner, way)
             // two peaks across a gap look the same from each other
-            && own.solid.tree.has_inside((from + to) * 0.5)
+            && s.solid.tree.has_inside((from + to) * 0.5)
         {
             self.keep_if_clear(from, to);
         }
@@ -517,7 +516,7 @@ impl<'a, 'b> Look<'a, 'b> {
                 continue;
             }
             if let Some(b) = search.blocker(way, self.work) {
-                let t = search.skins[b.skin].face(b.face).at;
+                let t = search.surface.face(b).at;
                 let stands_in = |w: &Way| holds(t, w.from, w.to - w.from);
                 waiting.extend(line.without(&part, least.share, stands_in));
                 continue;
@@ -538,14 +537,14 @@ impl<'a, 'b> Look<'a, 'b> {
             let others = [0.5, ASIDE, 1.0 - ASIDE]
                 .map(|share| line.at(part.low + (part.high - part.low) * share));
             let own = Way { thick, ..way };
-            if !search.is_step(own) {
+            if search.stands(own) {
                 self.keep(own);
                 continue;
             }
             let stands_out = |way: &Way| {
                 way.thick < self.limit
                     && search.blocker(*way, self.work).is_none()
-                    && !search.is_step(*way)
+                    && search.stands(*way)
             };
             if let Some(way) = others.into_iter().find(stands_out) {
                 self.keep(way);
@@ -555,7 +554,7 @@ impl<'a, 'b> Look<'a, 'b> {
 }
 
 /// Both ends of the way that is square to two edges, when it meets both of them
-fn square_to_both([a, b]: [Point; 2], [c, d]: [Point; 2]) -> Option<(Point, Point)> {
+fn square_to_both([a, b]: [Point; 2], [c, d]: [Point; 2], beside: f64) -> Option<(Point, Point)> {
     let (long, far) = ((b - a).len(), (d - c).len());
     let (u, v) = ((b - a) * (1.0 / long), (d - c) * (1.0 / far));
     let lean = u.dot(v);
@@ -563,7 +562,7 @@ fn square_to_both([a, b]: [Point; 2], [c, d]: [Point; 2]) -> Option<(Point, Poin
     let apart = c - a;
     let (x, y) = (apart.dot(u), apart.dot(v));
     let (p, q) = ((x - lean * y) / spread, (lean * x - y) / spread);
-    let is_on = |p: f64, long: f64| p >= -BESIDE && p <= long + BESIDE;
+    let is_on = |p: f64, long: f64| p >= -beside && p <= long + beside;
     (spread > 1e-6 && is_on(p, long) && is_on(q, far)).then(|| (a.along(u, p), c.along(v, q)))
 }
 
@@ -614,8 +613,20 @@ fn thin_places(piece: &Piece, slope: &Slope, least: f64) -> Vec<(f64, Flat, Rim)
             } else {
                 (b, a)
             };
-            // a way on from here leaves through this side and no other one
-            let near = mixed(low, high, 2.0 * ASIDE);
+            // where the side is an end that gets sharp, it is one from the first place on that is not
+            let (thin, thick) = (slope.at(low), slope.at(high));
+            if thick <= SHARP {
+                return None;
+            }
+            let low = if thin < SHARP {
+                mixed(low, high, (SHARP - thin) / (thick - thin))
+            } else {
+                low
+            };
+            // a way on from here leaves through this side and no other one. It is hardly thicker than the one right at the
+            // corner, which it stands for
+            let share = ASIDE * slope.at(low) / (thick - slope.at(low)).max(f64::MIN_POSITIVE);
+            let near = mixed(low, high, share.min(2.0 * ASIDE));
             // so near to the side that what ends there is seen to end at once
             let inside = (ASIDE / 2.0 * size * through)
                 .min(ASIDE * wide)

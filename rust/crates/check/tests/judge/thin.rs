@@ -7,29 +7,44 @@ use crate::shapes::{P, Shape, all, block, faces, inside_out, moved};
 
 /// What `wall min` says about a shape: how thin its thinnest wall is and where, or nothing when all are as thick as asked
 fn thinnest_in(shape: &[[P; 3]], line: &str) -> Option<(f64, P)> {
-    let said = told(&[("a", shape.to_vec())] as &Parts, line);
-    assert!(said.contains("a: closed and clean"), "{said}");
-    if said.contains("no wall is thinner than") {
-        assert!(said.contains("ok      1 wall min"), "{said}");
-        return None;
-    }
-    let (_, rest) = said
-        .split_once("a wall is only ")
-        .unwrap_or_else(|| panic!("neither thick nor thin: {said}"));
-    assert!(said.contains("FAIL    1 wall min"), "{said}");
-    let (thick, rest) = rest.split_once(" mm thick at ").unwrap();
-    let at: Vec<f64> = rest
-        .lines()
-        .next()
-        .unwrap()
-        .split(", ")
-        .map(|x| x.parse().unwrap())
-        .collect();
-    Some((thick.parse().unwrap(), [at[0], at[1], at[2]]))
+    all_in(shape, line)[0]
 }
 
-pub fn thinnest(shape: &[[P; 3]], least: f64) -> Option<f64> {
-    thinnest_in(shape, &format!("wall min {least}")).map(|(thick, _)| thick)
+/// The same for each of some lines
+fn all_in(shape: &[[P; 3]], lines: &str) -> Vec<Option<(f64, P)>> {
+    let said = told(&[("a", shape.to_vec())] as &Parts, lines);
+    assert!(said.contains("a: closed and clean"), "{said}");
+    let own = said.lines().filter_map(|l| {
+        if l.trim_start().starts_with("a wall is only ") {
+            let words: Vec<&str> = l.split_whitespace().collect();
+            let number = |k: usize| words[k].trim_end_matches(',').parse().unwrap();
+            return Some(Some((number(4), [number(8), number(9), number(10)])));
+        }
+        l.contains("no wall is thinner than").then_some(None)
+    });
+    let found: Vec<Option<(f64, P)>> = own.collect();
+    assert_eq!(found.len(), lines.lines().count(), "{said}");
+    let is_right = |l: &str| l.starts_with("ok") && l.contains(" wall min ");
+    let right = said.lines().filter(|l| is_right(l)).count();
+    assert_eq!(
+        right,
+        found.iter().filter(|f| f.is_none()).count(),
+        "{said}"
+    );
+    found
+}
+
+fn thinnest(shape: &[[P; 3]], least: f64) -> Option<f64> {
+    all_thinnest(shape, &[least])[0]
+}
+
+/// How thin the thinnest wall is, for each of some limits
+pub fn all_thinnest(shape: &[[P; 3]], limits: &[f64]) -> Vec<Option<f64>> {
+    let lines: Vec<String> = limits.iter().map(|l| format!("wall min {l}")).collect();
+    all_in(shape, &lines.join("\n"))
+        .into_iter()
+        .map(|found| found.map(|(thick, _)| thick))
+        .collect()
 }
 
 /// A turn by three angles in degrees, and a step to somewhere else
@@ -529,4 +544,39 @@ fn the_place_is_in_the_middle_of_the_wall() {
     let (thick, [x, y, z]) = thinnest_in(&cup(), "wall min 4").unwrap();
     assert_eq!((thick, z), (3.0, 1.5));
     assert!(x.hypot(y) < 4.01, "{x} {y} {z}");
+}
+
+#[test]
+fn walls_that_go_through_a_joint_are_not_known() {
+    let half = |x: f64| block([10.0, 8.0, 6.0], [x, 0.0, 0.0]);
+    let ask = |b: Shape, line: &str| {
+        let parts = [("a", half(0.0)), ("b", b)];
+        told(&parts as &Parts, &format!("part a + b\n{line}"))
+    };
+    // beside each other, on each other at a joint, and one through the other
+    let apart = ask(half(10.5), "wall min 5.5");
+    assert!(apart.contains("no wall is thinner than 5.5 mm"), "{apart}");
+    for x in [10.0, 10.0005, 7.0] {
+        let said = ask(half(x), "wall min 5.5");
+        assert!(
+            said.contains("????") && !said.contains("no wall is thinner"),
+            "{said}"
+        );
+        // the joint is no side of a wall, and the upper and the lower side of both are
+        let said = ask(half(x), "wall min 11");
+        assert!(said.contains("a wall is only 6 mm thick"), "{said}");
+    }
+    // a plate on another one is thin alone and not with it
+    let plates = |thick: f64| {
+        let parts = [
+            ("a", block([20.0, 20.0, thick], [0.0; 3])),
+            ("b", block([20.0, 20.0, 5.0], [0.0, 0.0, thick])),
+        ];
+        told(&parts as &Parts, "part a + b\nwall min 3")
+    };
+    let said = plates(1.0);
+    assert!(
+        said.contains("????") && !said.contains("a wall is only"),
+        "{said}"
+    );
 }

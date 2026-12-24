@@ -7,16 +7,19 @@
 //! corner of what they have across from each other
 
 use std::cell::Cell;
+use std::ops::ControlFlow;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use rayon::prelude::*;
 
-use self::further::{Further, SLOW, Spot, further};
+use self::further::{Further, NOTHING, SHARP, SLOW, Spot, further};
 use self::look::Look;
 use self::outline::InPlane;
 use self::plate::Plate;
 use self::surface::{Side, Surface};
-use super::shape::Shape;
+use super::shape::{JOINT, Shape};
+use crate::mesh::{Triangle, edges_apart};
+use crate::overlap::Solid;
 use crate::point::{Bounds, Point};
 use crate::tree::Passage;
 
@@ -65,6 +68,10 @@ pub(super) enum Searched {
     /// The work ran out. A thin wall that was found until then is one, but there may be thinner ones. Without one nobody
     /// knows
     Unfinished(Option<Thin>),
+    /// The sides of some faces do not come in pairs, so nobody knows how the surface goes on
+    Unclear(Option<Thin>),
+    /// Every wall of each solid is, but some of them touch, and nobody knows how thick what goes through a joint is
+    Joined,
     /// There is no surface to begin at
     NoSurface,
 }
@@ -161,8 +168,6 @@ struct Walls {
     is_cut: bool,
     /// Whether both sides are faces, whose pieces of a curve are not as thick as the curve
     is_flat: bool,
-    /// The skins that both sides belong to
-    skins: [usize; 2],
 }
 
 /// The least thickness and a place of it, of one start
@@ -176,16 +181,10 @@ fn thinner(a: Best, b: Best) -> Best {
     }
 }
 
-/// Which triangle stands in a way
-#[derive(Clone, Copy)]
-struct Blocker {
-    skin: usize,
-    face: usize,
-}
-
 struct Search<'a> {
     shape: &'a Shape<'a>,
-    skins: Vec<Surface<'a>>,
+    /// Of one solid. A way ends where it comes out of it
+    surface: Surface<'a>,
     asked: Asked,
 }
 
@@ -204,62 +203,113 @@ pub(super) fn thinnest(
     if within.is_some_and(|b| !is_there(&b)) {
         return Searched::NoSurface;
     }
-    let skins: Option<Vec<Surface>> = shape.solids.iter().map(|s| Surface::new(s)).collect();
-    let Some(skins) = skins else {
-        return Searched::Unfinished(None);
-    };
-    Search {
-        shape,
-        skins,
-        asked: Asked { most, within },
+    let is_joined = has_joints(&shape.solids);
+    let mut spent = 0;
+    let mut found: Best = None;
+    for solid in &shape.solids {
+        let Some(surface) = Surface::new(solid) else {
+            return Searched::Unclear(found);
+        };
+        let search = Search {
+            shape,
+            surface,
+            asked: Asked { most, within },
+        };
+        match search.run(found, &mut spent, work) {
+            (best, true) => found = best,
+            (best, false) => return Searched::Unfinished(best),
+        }
     }
-    .run(work)
+    match found {
+        Some(thin) => Searched::Thinnest(thin),
+        None if is_joined => Searched::Joined,
+        None => Searched::AllThick,
+    }
+}
+
+/// Whether some of these solids come so near to each other that they count as one
+fn has_joints(solids: &[&Solid]) -> bool {
+    let is_joint = |one: &Solid, two: &Solid| {
+        let near = |b: &Bounds, other: Bounds| b.apart2(other) <= JOINT * JOINT;
+        let meets_two = |t: &Triangle| {
+            let look = |u: &Triangle| {
+                if are_near(t, u) {
+                    ControlFlow::Break(())
+                } else {
+                    ControlFlow::Continue(())
+                }
+            };
+            let found = two.tree.search_until(|b| near(b, t.bounds), |_, u| look(u));
+            found.is_some()
+        };
+        near(&one.bounds(), two.bounds()) && one.mesh.triangles().par_iter().any(meets_two)
+    };
+    (1..solids.len()).any(|i| (0..i).any(|j| is_joint(solids[i], solids[j])))
+}
+
+/// Whether two triangles meet or come as near as at a joint
+fn are_near(t: &Triangle, u: &Triangle) -> bool {
+    let least = JOINT * JOINT;
+    let sides = |t: &Triangle| [0, 1, 2].map(|k| [t.at[k], t.at[(k + 1) % 3]]);
+    let goes_through = |t: &Triangle, u: &Triangle| {
+        sides(t).iter().any(|&[a, b]| {
+            matches!(Passage::of(u, a, b - a), Passage::Through { far, .. } if (0.0..=1.0).contains(&far))
+        })
+    };
+    t.at.iter().any(|&p| u.distance2(p) <= least)
+        || u.at.iter().any(|&p| t.distance2(p) <= least)
+        || sides(t).iter().any(|&e| {
+            sides(u).iter().any(|&f| {
+                let (p, q) = edges_apart(e, f);
+                (p - q).dot(p - q) <= least
+            })
+        })
+        || goes_through(t, u)
+        || goes_through(u, t)
 }
 
 impl Search<'_> {
-    fn run(&self, work: u64) -> Searched {
-        let mut found: Best = None;
-        let mut spent = 0;
-        for (skin, s) in self.skins.iter().enumerate() {
-            let count = s.solid.mesh.count();
-            let (mut from, mut room) = (0, LEAST_AT_ONCE);
-            while from < count {
-                let to = (from + room).min(count);
-                let limit = found.map_or(self.asked.most, |f| f.thick);
-                // all of them have one limit, and whether the work runs out depends on their sum alone. So neither the
-                // number of threads nor their order can change the answer
-                let all = AtomicU64::new(spent);
-                let best = (from..to)
-                    .into_par_iter()
-                    .map(|i| {
-                        let own = Work::new(&all, work);
-                        let best = self.triangle(skin, i, limit, &own);
-                        own.hand_in();
-                        best
-                    })
-                    .reduce(|| None, thinner);
-                spent = all.into_inner();
-                if spent > work {
-                    return Searched::Unfinished(found);
-                }
-                if best.is_some() {
-                    (found, room) = (best, LEAST_AT_ONCE);
-                } else {
-                    room = (2 * room).min(MOST_AT_ONCE);
-                }
-                from = to;
+    /// The thinnest wall of the solid that is thinner than the one so far, and whether all was looked at
+    fn run(&self, so_far: Best, spent: &mut u64, work: u64) -> (Best, bool) {
+        let mut found = so_far;
+        let count = self.surface.solid.mesh.count();
+        let (mut from, mut room) = (0, LEAST_AT_ONCE);
+        while from < count {
+            let to = (from + room).min(count);
+            let limit = found.map_or(self.asked.most, |f| f.thick);
+            // all of them have one limit, and whether the work runs out depends on their sum alone. So neither the number of
+            // threads nor their order can change the answer
+            let all = AtomicU64::new(*spent);
+            let best = (from..to)
+                .into_par_iter()
+                .map(|i| {
+                    let own = Work::new(&all, work);
+                    let best = self.triangle(i, limit, &own);
+                    own.hand_in();
+                    best
+                })
+                .reduce(|| None, thinner);
+            *spent = all.into_inner();
+            if *spent > work {
+                return (found, false);
             }
+            if best.is_some() {
+                (found, room) = (best, LEAST_AT_ONCE);
+            } else {
+                room = (2 * room).min(MOST_AT_ONCE);
+            }
+            from = to;
         }
-        found.map_or(Searched::AllThick, Searched::Thinnest)
+        (found, true)
     }
 
     /// The thinnest wall that begins at a triangle, at its sides or at its corners
-    fn triangle(&self, skin: usize, i: usize, limit: f64, work: &Work) -> Best {
-        let s = &self.skins[skin];
+    fn triangle(&self, i: usize, limit: f64, work: &Work) -> Best {
+        let s = &self.surface;
         let mut best = None;
         let mut try_from = |start| {
             let limit = best.map_or(limit, |b: Thin| b.thick);
-            best = self.ways_of(skin, start, limit, work).or(best);
+            best = self.ways_of(start, limit, work).or(best);
         };
         if s.normal(i).is_some() {
             try_from(Start::Face(i));
@@ -277,20 +327,19 @@ impl Search<'_> {
         best
     }
 
-    fn ways_of(&self, skin: usize, start: Start, limit: f64, work: &Work) -> Best {
-        let mut look = Look::new(self, skin, start, limit, work)?;
-        for other in 0..self.skins.len() {
-            look.through(other);
-        }
+    fn ways_of(&self, start: Start, limit: f64, work: &Work) -> Best {
+        let mut look = Look::new(self, start, limit, work)?;
+        look.through();
         look.best
     }
 
     /// The first face that a way comes out at before its end
-    fn blocker(&self, way: Way, work: &Work) -> Option<Blocker> {
+    fn blocker(&self, way: Way, work: &Work) -> Option<usize> {
         let d = (way.to - way.from) * (1.0 / way.thick);
         let along = Bounds::around(&[way.from, way.to]);
-        let mut first: Option<(f64, Blocker)> = None;
-        for (skin, s) in self.skins.iter().enumerate() {
+        let mut first: Option<(f64, usize)> = None;
+        let s = &self.surface;
+        {
             let edge = 1e-3 * way.thick + 2.0 * s.rounding;
             s.solid.tree.search(
                 |b| work.take(1) && b.meets(along) && passes(way.from, d, way.thick, b),
@@ -309,7 +358,7 @@ impl Search<'_> {
                         return;
                     }
                     if far > edge && far < way.thick - edge && first.is_none_or(|(f, _)| far < f) {
-                        first = Some((far, Blocker { skin, face }));
+                        first = Some((far, face));
                     }
                 },
             );
@@ -326,6 +375,9 @@ impl Search<'_> {
         if is_slow && (is_clear || w.fall < 1e-4) {
             return true;
         }
+        if w.least < SHARP && !is_slow {
+            return false;
+        }
         let across = (w.way.to - w.way.from) * (1.0 / thick);
         let plane = InPlane {
             at: w.way.from,
@@ -334,8 +386,8 @@ impl Search<'_> {
             side: w.on.cross(across),
             reach: thick / SLOW,
         };
-        let one = self.outline(w.skins[0], &plane, w.first, work);
-        let other = self.outline(w.skins[1], &plane, w.second, work);
+        let one = self.outline(&plane, w.first, work);
+        let other = self.outline(&plane, w.second, work);
         let _ = work.take((one.len() + other.len()) as u64);
         match (further(&one, &other, thick, w.least), w.is_cut) {
             (Further::Nothing, _) | (Further::Thinner, false) => false,
@@ -344,6 +396,21 @@ impl Search<'_> {
             (_, true) => true,
             (Further::Same, false) => !w.is_flat || is_slow || is_clear,
         }
+    }
+
+    /// Whether a way goes through a wall of the whole shape
+    fn stands(&self, way: Way) -> bool {
+        !self.is_step(way) && self.is_free(way)
+    }
+
+    /// Whether both ends of a way are in the open. At a joint the material of another solid goes on from there
+    fn is_free(&self, way: Way) -> bool {
+        if self.shape.solids.len() < 2 {
+            return true;
+        }
+        let past = (way.to - way.from) * (2.0 * JOINT / way.thick.max(NOTHING));
+        let is_open = |end: Point| !self.shape.holds(end) && self.shape.nearest(end).far > JOINT;
+        is_open(way.from - past) && is_open(way.to + past)
     }
 
     /// Whether a way goes through what stands out of a surface by next to nothing, such as the rim that is left where two
@@ -381,8 +448,8 @@ impl Search<'_> {
     }
 
     /// How a side of a wall goes on in a plane, until it bends too much or is far enough
-    fn outline(&self, skin: usize, plane: &InPlane, from: Follow, work: &Work) -> Vec<Spot> {
-        let s = &self.skins[skin];
+    fn outline(&self, plane: &InPlane, from: Follow, work: &Work) -> Vec<Spot> {
+        let s = &self.surface;
         let mut out = Vec::new();
         let (face, at) = match from {
             Follow::Face { number, at } => {

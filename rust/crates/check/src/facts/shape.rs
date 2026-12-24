@@ -13,7 +13,7 @@ use crate::trig::sin_cos;
 pub(super) const SPECK: f64 = 1e-4;
 
 /// Halves that lie on each other are not farther apart than this, in mm
-const JOINT: f64 = 1e-3;
+pub(super) const JOINT: f64 = 1e-3;
 
 /// One mesh, or several that are measured as if they were one part
 pub(super) struct Shape<'a> {

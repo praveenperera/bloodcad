@@ -332,7 +332,7 @@ impl<'a> Surface<'a> {
         let at = self.ends(s)[0];
         self.around(s).all(|e| {
             let beside = self.ends(e)[1] - at;
-            beside.dot(way) >= -EVEN * beside.len()
+            beside.dot(way) >= -EVEN * beside.len() - 4.0 * self.rounding
         })
     }
 

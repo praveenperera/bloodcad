@@ -12,6 +12,10 @@ pub(super) const ALONG: f64 = 0.173_648_177_666_930_33;
 /// A wall that is thinner than this is nothing, as it comes from rounding, in mm
 pub(super) const NOTHING: f64 = 1e-4;
 
+/// An end that is thinner than this is sharp, in mm. Files cut the sharp edges of curves off by some microns, and no printer
+/// can tell
+pub(super) const SHARP: f64 = 0.02;
+
 /// How far a side may go on before its end, as a share of the thickness, for a wall that ends where it is
 pub(super) const AT_ONCE: f64 = 0.01;
 
@@ -41,7 +45,7 @@ pub(super) fn further(first: &[Spot], second: &[Spot], thick: f64, least: f64) -
     let one = thinnest_from(first, second, thick, least);
     let other = thinnest_from(&mirrored(second), &mirrored(first), thick, least);
     let found = one.min(other);
-    if found <= NOTHING.min(least / 2.0) {
+    if found <= SHARP {
         return Further::Nothing;
     }
     if found.is_finite() {
@@ -91,9 +95,7 @@ fn thinnest_from(from: &[Spot], to: &[Spot], thick: f64, least: f64) -> f64 {
             for at in [low, high] {
                 let across = near + (far - near) * (at - s) / (t - s);
                 let along = (ax + at * dx).max(0.0);
-                if across >= -NOTHING
-                    && across < least - (SLOW * along).max(NOTHING.min(least / 2.0) / 2.0)
-                {
+                if across >= -NOTHING && across < least - (SLOW * along).max(NOTHING / 2.0) {
                     found = found.min(across.max(0.0));
                 }
             }
