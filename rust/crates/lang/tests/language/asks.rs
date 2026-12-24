@@ -295,20 +295,6 @@ fn build() -> Result<Design> {
             "volume_at_most(own, 1cm3)",
             "the requirement on `lid`",
         ),
-        // a step behind it fails, and the model goes on without both
-        (
-            "fn limits(own: Part) -> Result<List<Requirement>> {
-    let light = volume_at_most(own, 1cm3)?
-    [light, volume_at_least(own, 0cm3)?]
-}
-fn build() -> Result<Design> {
-    let own = lid()?
-    let limits = match limits(own) { Ok(all) => all, Err(_) => [] }
-    design(parts: [own], requirements: limits)
-}",
-            "volume_at_most(own, 1cm3)",
-            "the requirement on `lid`",
-        ),
         // another design has it, and nobody makes files of that one
         (
             "fn limited(own: Part) -> Result<Design> { design(parts: [own], requirements: [volume_at_most(own, 1cm3)?]) }
@@ -440,6 +426,16 @@ fn build() -> Result<Design> {
     }
     let best = tries[1]
     design(parts: [best.lid, low], fits: [best.gap], requirements: [best.limit])
+}",
+        // the function that made it failed behind it, so the model goes on as if it had not tried
+        "fn limits(own: Part) -> Result<List<Requirement>> {
+    let light = volume_at_most(own, 1cm3)?
+    [light, volume_at_least(own, 0cm3)?]
+}
+fn build() -> Result<Design> {
+    let own = lid()?
+    let limits = match limits(own) { Ok(all) => all, Err(_) => [] }
+    design(parts: [own], requirements: limits)
 }",
         // the first design does not hold, and nobody asks for its gap in the second one
         "fn build() -> Result<Design> {
@@ -666,5 +662,42 @@ fn build() -> Result<Design> {
             panic!("{lines}\n{}", told.join("\n"));
         };
         assert_eq!(design.requirements().len(), count, "{lines}");
+    }
+}
+
+#[test]
+fn a_function_that_failed_takes_only_its_own_requirements_along() {
+    // one from before the call, one of an argument, and one from after it
+    for (before, argument, after) in [
+        ("1cm3", "9cm3", "9cm3"),
+        ("9cm3", "1cm3", "9cm3"),
+        ("9cm3", "9cm3", "1cm3"),
+    ] {
+        let lines = format!(
+            "fn tried(own: Part, _limits: List<Requirement>) -> Result<Requirement> {{
+    let _inside = volume_at_most(own, 2cm3)?
+    let inside = [volume_at_most(own, 3cm3)?]
+    dbg(inside)
+    volume_at_least(own, 0cm3)
+}}
+fn both(limits: List<Requirement>) -> List<Requirement> {{ dbg(limits) }}
+fn build() -> Result<Design> {{
+    let own = lid()?
+    let before = both([volume_at_most(own, {before})?])
+    dbg(before)
+    let argument = [volume_at_most(own, {argument})?]
+    let found = match tried(own, _limits: []) {{ Ok(own) => [own], Err(_) => argument }}
+    dbg(found)
+    let after = [volume_at_most(own, {after})?]
+    dbg(after)
+    design(parts: [own], requirements: [volume_at_most(own, 9cm3)?])
+}}"
+        );
+        let (code, place, text) = refusal(&lines);
+        assert_eq!(
+            (code.as_str(), place.as_str()),
+            ("lost_requirement", "volume_at_most(own, 1cm3)"),
+            "{text}"
+        );
     }
 }

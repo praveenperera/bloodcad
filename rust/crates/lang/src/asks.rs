@@ -16,10 +16,10 @@ use crate::host::{Given, Opaque};
 use crate::kinds::{
     AnyCode, Code, Elements, Kind, KindId, Record, Shared, Variant, each, of_element,
 };
-use crate::machine::{Flow, Machine, Raised, Wanted};
+use crate::machine::{Flow, Machine, Raised};
 use crate::place::{Place, Places, alone};
 use crate::source::Span;
-use crate::types::{MustUse, Type};
+use crate::types::Type;
 
 #[cfg(test)]
 mod tests;
@@ -230,6 +230,16 @@ impl Pace<'_> {
 }
 
 impl Asks {
+    /// How many there are
+    pub fn count(&self) -> usize {
+        self.0.len()
+    }
+
+    /// Forgets all but the first ones. Nobody may have the others any more
+    pub fn keep_first(&mut self, count: usize) {
+        self.0.truncate(count);
+    }
+
     /// The problem of the design that `build` returns, if it lacks some of them though it has the parts that they are about. They are
     /// compared with all that they ask for, so a loose limit in the design does not stand for a strict one that got lost
     ///
@@ -306,93 +316,67 @@ impl Asks {
     }
 }
 
-/// What a name says that nobody has to use
-#[derive(Clone, Copy)]
-enum Meant {
-    /// A failure to make a value. All that `_` alone says: another line may name the same fit, requirement or check and lose it there
-    Failures,
-    /// A fit, a requirement and a check such as `ensure` too, as somebody wrote a name such as `_limit` for them
-    All,
-}
-
-impl Meant {
-    /// Whether it says anything of a value of this type
-    fn is_about(self, ty: &Type) -> bool {
-        match self {
-            Self::Failures => ty.holds(MustUse::Failure),
-            Self::All => ty.must_use().is_some(),
-        }
-    }
-}
-
-/// The same value under this name of a variable, a parameter or a field, which may begin with `_`. Then a failure in it does not matter,
-/// and with more than `_` alone, what it asks for does not have to hold any more
+/// The same value under this name of a variable, a parameter or a field, which may be one such as `_limit`. Then a failure in it does not
+/// matter, and what it asks for does not have to hold any more. `_` alone is no name and says nothing: another line may take the same value
 pub fn given_up(name: &str, ty: &Type, code: AnyCode, span: Span) -> AnyCode {
-    let meant = match name.strip_prefix('_') {
-        None => return code,
-        Some("") => Meant::Failures,
-        Some(_) => Meant::All,
-    };
-    if !meant.is_about(ty) {
+    let is_meant = name.starts_with('_') && name != "_";
+    if !is_meant || ty.must_use().is_none() {
         return code;
     }
     let ty = ty.clone();
     each!(code, code => Kind::any(Code::new(move |machine| {
         let value = code.run(machine)?;
-        give_up(meant, &ty, &alone(value.clone()), machine, span)?;
+        give_up(&ty, &alone(value.clone()), machine, span)?;
         Ok(value)
     })))
 }
 
 /// Looks for asks and failures in the only value of a record, by its type
-fn give_up(meant: Meant, ty: &Type, held: &Record, machine: &mut Machine, span: Span) -> Flow<()> {
+fn give_up(ty: &Type, held: &Record, machine: &mut Machine, span: Span) -> Flow<()> {
     fn of<K: Kind>(held: &Record) -> Flow<K> {
         Place::only(K::ID).read(held)
     }
-    if !meant.is_about(ty) {
+    if ty.must_use().is_none() {
         return Ok(());
     }
     match ty {
-        Type::Tuple(parts) => give_up_fields(meant, parts.iter(), &of(held)?, machine, span),
+        Type::Tuple(parts) => give_up_fields(parts.iter(), &of(held)?, machine, span),
         Type::Struct(record) => {
             let types = record.fields.iter().map(|(_, ty)| ty);
-            give_up_fields(meant, types, &of(held)?, machine, span)
+            give_up_fields(types, &of(held)?, machine, span)
         }
         Type::Enum(choice) => {
             let value: Variant = of(held)?;
             let types = choice.cases[value.tag].fields.iter().map(|(_, ty)| ty);
-            give_up_fields(meant, types, &value.fields, machine, span)
+            give_up_fields(types, &value.fields, machine, span)
         }
         Type::Option(inner) => {
             let value: Variant = of(held)?;
             if value.tag == Variant::SOME {
-                give_up(meant, inner, &value.fields, machine, span)?;
+                give_up(inner, &value.fields, machine, span)?;
             }
             Ok(())
         }
         Type::Result(inner) => {
             let value: Variant = of(held)?;
             if value.tag == Variant::OK {
-                return give_up(meant, inner, &value.fields, machine, span);
+                return give_up(inner, &value.fields, machine, span);
             }
-            match (meant, Wanted::of(inner)) {
-                (Meant::Failures, Wanted::Nothing) => {}
-                _ => value.only::<Raised>()?.mark_answered(),
-            }
+            value.only::<Raised>()?.mark_answered();
             Ok(())
         }
         // each element of a list of lists lies in a record of its own
         Type::List(element) if element.kind().is_list() => {
             let list: Elements<Record> = of(held)?;
             for inner in list.read(machine, span)? {
-                give_up(meant, element, inner, machine, span)?;
+                give_up(element, inner, machine, span)?;
             }
             Ok(())
         }
         Type::List(element) => of_element!(element.kind(), E => {
             let list: Elements<E> = of(held)?;
             for value in list.read(machine, span)? {
-                give_up(meant, element, &alone(value.clone()), machine, span)?;
+                give_up(element, &alone(value.clone()), machine, span)?;
             }
             Ok(())
         }),
@@ -411,7 +395,6 @@ fn give_up(meant: Meant, ty: &Type, held: &Record, machine: &mut Machine, span: 
 }
 
 fn give_up_fields<'t>(
-    meant: Meant,
     types: impl Iterator<Item = &'t Type> + Clone,
     fields: &Record,
     machine: &mut Machine,
@@ -419,10 +402,10 @@ fn give_up_fields<'t>(
 ) -> Flow<()> {
     let (_, places) = Places::of_fields(types.clone());
     for (ty, place) in types.zip(places) {
-        if !meant.is_about(ty) {
+        if ty.must_use().is_none() {
             continue;
         }
-        give_up(meant, ty, &place.alone(fields)?, machine, span)?;
+        give_up(ty, &place.alone(fields)?, machine, span)?;
     }
     Ok(())
 }

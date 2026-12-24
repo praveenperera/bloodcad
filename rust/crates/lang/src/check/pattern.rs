@@ -5,7 +5,6 @@ use std::slice;
 
 use super::expr::{Branch, Want, same_kind};
 use super::{Checked, Checker, Steps, Told, Typed, article};
-use crate::asks::given_up;
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
 use crate::kinds::{AnyCode, Code, Kind, KindId, Record as RecordValue, Text, Variant, each};
 use crate::machine::{Flow, Machine, Raised};
@@ -484,17 +483,7 @@ impl Checker<'_> {
                     let field = Place::of_field(&types, at).zip(inside.clone());
                     let place = field.map(|(place, inside)| place.of_record(inside));
                     pats.push(match part {
-                        Some(part) => {
-                            // a `_` for the whole value stands for all other cases, and one in here for this very value
-                            if matches!(part.kind, PatternKind::Any)
-                                && types[at].must_use().is_some()
-                                && let Some(place) = place.clone()
-                            {
-                                let place = given_up("_", &types[at], place, part.span);
-                                look.steps.drop_value(Some(place));
-                            }
-                            self.pattern(part, &types[at], place, look, names)?
-                        }
+                        Some(part) => self.pattern(part, &types[at], place, look, names)?,
                         // the name of the field says already that nobody has to use it
                         None if fields[at].0.starts_with('_') => Pat::Any(None),
                         None => {

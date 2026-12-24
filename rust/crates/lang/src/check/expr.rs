@@ -4,7 +4,6 @@ use std::rc::Rc;
 
 use super::fit::listed_hint;
 use super::{Checked, Checker, Faults, Steps, Told, Typed, article};
-use crate::asks::given_up;
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
 use crate::host::caller_printer;
 use crate::kinds::{
@@ -418,10 +417,6 @@ impl Checker<'_> {
                             let code = part(from.clone());
                             if !name.is_nothing() {
                                 self.keep(name, Typed { ty, code }, steps);
-                            } else if ty.must_use().is_some() {
-                                let code =
-                                    code.map(|code| given_up(&name.text, &ty, code, name.span));
-                                steps.drop_value(code);
                             }
                         }
                     }

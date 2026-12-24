@@ -20,6 +20,9 @@ use crate::kinds::Variant;
 use crate::source::Span;
 use crate::types::Type;
 
+#[cfg(test)]
+mod tests;
+
 /// The most places that a run tells one by one
 const MOST_TOLD: usize = 20;
 
@@ -50,12 +53,12 @@ type Calls = Rc<[(Rc<str>, Span)]>;
 /// Who has a failure, and so who has to answer for it
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Holder {
-    /// The model has it as a `Fault`, or gave it up by a name with `_`. So it has heard of it
+    /// The model has it as a `Fault`, or gave it up by a name such as `_other`. So it has heard of it
     Model,
-    /// It lies in a `Result` that nobody has looked into
-    Value,
-    /// It is on its way out of a function, whose caller gets it as a `Result` again
-    Stop,
+    /// It lies in a `Result` that nobody has looked into, since the run gave out this number
+    Value { since: u64 },
+    /// It is on its way out of a function, whose caller gets it as a `Result` again. The number stays if it had one
+    Stop { since: Option<u64> },
 }
 
 /// What a `Result` with a failure would hold without it
@@ -93,9 +96,19 @@ struct Failure {
     // of the `Result` that it became a value in last
     wanted: Cell<Wanted>,
     is_printed: Cell<bool>,
-    is_listed: Cell<bool>,
     // the way to the place where it became a value last, which is where an answer is missing
     way: RefCell<Calls>,
+}
+
+impl Failure {
+    /// Whether it needs an answer since this number, also while it is on its way to a caller
+    fn waits_since(&self, number: u64) -> bool {
+        match self.holder.get() {
+            Holder::Model => false,
+            Holder::Value { since } => since == number,
+            Holder::Stop { since } => since == Some(number),
+        }
+    }
 }
 
 /// A fault with the places in the source that led to it
@@ -118,7 +131,6 @@ impl Raised {
                 holder: Cell::new(Holder::Model),
                 wanted: Cell::new(Wanted::Value),
                 is_printed: Cell::new(false),
-                is_listed: Cell::new(false),
                 way: RefCell::new(Rc::clone(&calls)),
             }),
             span,
@@ -144,20 +156,28 @@ impl Raised {
 
     /// The `Err` of a `Result`. Whoever gets it has to answer for it, also where a line before had looked at the fault
     pub fn into_value(self, wanted: Wanted, machine: &mut Machine, span: Span) -> Flow<Variant> {
-        self.failure.holder.set(Holder::Value);
+        let since = match self.failure.holder.get() {
+            Holder::Value { since } | Holder::Stop { since: Some(since) } => since,
+            Holder::Model | Holder::Stop { since: None } => {
+                // the list of them grows like one of the model
+                machine.elements(1, span)?;
+                machine.failures.add(&self)
+            }
+        };
+        self.failure.holder.set(Holder::Value { since });
         self.failure.wanted.set(wanted);
         self.failure.way.replace(Rc::clone(&self.calls));
-        if !self.failure.is_listed.replace(true) {
-            // the list of them grows like one of the model
-            machine.elements(1, span)?;
-            machine.failures.add(&self);
-        }
         Ok(Variant::of(Variant::ERR, self))
     }
 
     /// The end of the function that runs
     pub fn into_stop(self) -> Box<Stop> {
-        self.failure.holder.set(Holder::Stop);
+        let since = match self.failure.holder.get() {
+            Holder::Value { since } => Some(since),
+            Holder::Stop { since } => since,
+            Holder::Model => None,
+        };
+        self.failure.holder.set(Holder::Stop { since });
         Box::new(Stop::Fail(self))
     }
 
@@ -175,7 +195,9 @@ impl Raised {
 /// The failures of a run that may still need an answer
 #[derive(Default)]
 pub struct Failures {
-    listed: Vec<Raised>,
+    // by their numbers, as the list is thinned out from time to time. One that had an answer and came back is in it anew
+    listed: Vec<(u64, Raised)>,
+    count: u64,
     next_look: usize,
 }
 
@@ -190,23 +212,48 @@ struct Place<'f> {
 struct Told<'f>(BTreeMap<Span, Place<'f>>);
 
 impl Failures {
-    fn add(&mut self, own: &Raised) {
+    /// Puts one in the list, and gives the number that its holder has from now on
+    fn add(&mut self, own: &Raised) -> u64 {
         if self.listed.len() >= self.next_look.max(FEW) {
-            // one with an answer comes back only through somebody who still has it
-            self.listed.retain(|own| {
-                own.failure.holder.get() == Holder::Value || Rc::strong_count(&own.failure) > 1
-            });
+            self.listed
+                .retain(|(since, own)| own.failure.waits_since(*since));
             self.next_look = self.listed.len() * 2;
         }
-        self.listed.push(own.clone());
+        let since = self.count;
+        self.listed.push((since, own.clone()));
+        self.count += 1;
+        since
+    }
+
+    /// How many a run had so far
+    pub fn count(&self) -> u64 {
+        self.count
+    }
+
+    /// Forgets those behind the first ones, except the one that comes out of the function that made them
+    pub fn keep_first(&mut self, count: u64, out: &Raised) {
+        let start = self.listed.partition_point(|(since, _)| *since < count);
+        let mut coming_out = None;
+        for (since, own) in self.listed.drain(start..) {
+            if !own.failure.waits_since(since) {
+                continue;
+            }
+            if Rc::ptr_eq(&own.failure, &out.failure) {
+                coming_out = Some((since, own));
+            } else {
+                // whoever has its fault from before may make a `Result` of it again, which then counts anew
+                own.mark_answered();
+            }
+        }
+        self.listed.extend(coming_out);
     }
 
     /// A problem for each place whose failures nobody answered. Those of checks come first, and are errors if the run came to its end:
     /// before that, a line that did not run any more could have answered them
     pub fn unanswered(&self, ran: Ran) -> Vec<Diagnostic> {
         let (mut checks, mut steps) = (Told::default(), Told::default());
-        for own in &self.listed {
-            if own.failure.holder.get() != Holder::Value {
+        for (since, own) in &self.listed {
+            if own.failure.holder.get() != (Holder::Value { since: *since }) {
                 continue;
             }
             match (own.failure.wanted.get(), ran) {
@@ -222,7 +269,7 @@ impl Failures {
         let steps = steps.problems(
             ErrorCode::UnansweredFailure,
             "step",
-            "write `?` behind it on every way, `match` it, or give it a name with `_` in front if a failure does not matter",
+            "write `?` behind it on every way, `match` it, or give it a name such as `_other` if a failure does not matter, which `_` alone does not say",
         );
         checks.chain(steps.map(Diagnostic::warning)).collect()
     }

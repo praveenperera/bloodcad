@@ -80,6 +80,13 @@ pub struct Machine {
     memory: Memory,
 }
 
+/// How many fits, requirements and failures a run had at some step
+#[derive(Clone, Copy, Debug)]
+pub struct Marks {
+    asks: usize,
+    failures: u64,
+}
+
 /// What the process takes, looked at from time to time
 struct Memory {
     before: u64,
@@ -142,6 +149,21 @@ impl Machine {
         self.letters(line.len(), span)?;
         self.log.push((span, line));
         Ok(())
+    }
+
+    /// What the run has to come back to, up to here
+    pub fn marks(&self) -> Marks {
+        Marks {
+            asks: self.asks.count(),
+            failures: self.failures.count(),
+        }
+    }
+
+    /// Forgets the fits, requirements and failures since then, as the function that made them ended with this failure. Nothing else comes
+    /// out of it, so nobody has them any more, and the model goes on as if it had not tried
+    pub fn forget(&mut self, since: Marks, out: &Raised) {
+        self.asks.keep_first(since.asks);
+        self.failures.keep_first(since.failures, out);
     }
 
     /// A problem for each place whose failures nobody answered

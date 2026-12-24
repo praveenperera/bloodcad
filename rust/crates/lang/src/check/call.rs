@@ -693,6 +693,8 @@ impl Checker<'_> {
             span,
         };
         let name = Rc::clone(function);
+        // where `build` fails, the run ends, and whoever repairs the model wants to hear of all failures at once
+        let has_caller = &**function != "build";
         let wanted = match &ty {
             Type::Result(inner) => Some(Wanted::of(inner)),
             _ => None,
@@ -702,6 +704,7 @@ impl Checker<'_> {
                 Kind::any(Code::<Variant>::new(move |machine| {
                     // a fault of an argument belongs to the caller, so it is not caught here
                     let frame = call.frame(machine)?;
+                    let since = machine.marks();
                     let raised = match machine.within(frame, |machine| body.run(machine)) {
                         Ok(value) if value.tag == Variant::ERR => value.only::<Raised>()?,
                         Err(stop) => match *stop {
@@ -710,6 +713,9 @@ impl Checker<'_> {
                         },
                         value => return value,
                     };
+                    if has_caller {
+                        machine.forget(since, &raised);
+                    }
                     // the `?` inside answered for it only up to here
                     raised
                         .through(&name, span)

@@ -104,6 +104,27 @@ fn a_failure_that_no_line_answers_is_told_after_the_run() {
             "let r = dbg(bad())\nif 1 > 2 { dbg(r?.volume()) }",
             "it was printed, but never answered",
         ),
+        // `_` alone says that this line does not need it
+        (
+            "",
+            "let _ = bad()",
+            "give it a name such as `_other` if a failure does not matter, which `_` alone does not say",
+        ),
+        (
+            "",
+            "let (size, _) = (1mm, bad())\ndbg(size)",
+            "nothing answered it",
+        ),
+        (
+            "",
+            "for _ in [good(), bad()] { dbg(1) }",
+            "nothing answered it",
+        ),
+        (
+            "fn one(_: Result<Solid>) -> Int { 1 }",
+            "dbg(one(bad()))",
+            "nothing answered it",
+        ),
     ] {
         let found = warnings(items, lines);
         assert_eq!(found.len(), 1, "{lines}\n{found:?}");
@@ -135,9 +156,9 @@ fn an_answered_failure_is_not_told() {
             "let r = on(on(bad()))\ndbg(match r { Ok(own) => own.volume(), _other => 1mm3 })",
         ),
         ("", "let _r = bad()"),
-        ("", "let _ = [[bad()], [good(), bad()]]"),
-        ("", "let (size, _) = (1mm, bad())\ndbg(size)"),
-        ("", "for _ in [bad(), bad()] { dbg(1) }"),
+        ("", "let _r = [[bad()], [good(), bad()]]"),
+        ("", "let (size, _r) = (1mm, bad())\ndbg(size)"),
+        ("", "for _r in [bad(), bad()] { dbg(1) }"),
         (
             "",
             "let kept = Kept(size: 1mm, _made: [good(), bad()])\ndbg(kept.size)",
@@ -379,17 +400,104 @@ fn a_failure_without_an_answer_is_told_below_what_ended_the_run() {
             "too_many_steps",
         ),
     ] {
-        let (source, outcome) = made(
-            "fn r_place() -> Int { 7 }",
-            &format!("let r = bad()\nif 1 > 2 {{ dbg(r?.volume()) }}\n{last}"),
+        let source = Source::new(
+            "example.bcad",
+            format!(
+                "//! An example\n\n{STEPS}fn r_place() -> Int {{ 7 }}\nfn build() -> Result<Design> {{
+let r = bad()\nif 1 > 2 {{ dbg(r?.volume()) }}\n{last}\nErr(fault(\"it goes on\"))\n}}\n"
+            ),
         );
+        let outcome = run_with(&source, &[]);
         let problems = &outcome.checked.problems;
         let texts: Vec<String> = problems.iter().map(|own| own.render(&source)).collect();
-        assert_eq!(problems.len(), 2, "{texts:?}");
         assert_eq!(problems[0].code_text(), code, "{texts:?}");
         assert!(problems[0].is_error(), "{texts:?}");
-        assert_eq!(problems[1].code_text(), "unanswered_failure", "{texts:?}");
-        assert_eq!(source.slice(problems[1].span), HOLLOW);
+        assert_eq!(source.slice(problems[1].span), HOLLOW, "{texts:?}");
+        let rest = &problems[1..];
+        assert_eq!(
+            rest.len(),
+            1 + last.matches("let fits").count(),
+            "{texts:?}"
+        );
+        assert!(
+            rest.iter()
+                .all(|own| own.code_text() == "unanswered_failure" && !own.is_error()),
+            "{texts:?}"
+        );
     }
     assert!(Limits::default().steps < 10_000_000);
+}
+
+const LID: &str = "fn lid(wall: Length) -> Result<Length> {
+    let checks = [ensure(wall > 1mm, \"the wall is thin\"), ensure(wall > 2mm, \"the rim is thin\")]
+    let made = [box(width: wall - 1mm, depth: 1mm, height: 1mm, center: (0mm, 0mm, 0mm))]
+    for check in checks { check? }
+    if 1 > 2 { for own in made { dbg(own?.volume()) } }
+    wall
+}
+fn attempt(why: Fault) -> Result<Int> {
+    let first: Result<Int> = Err(why)
+    ensure(1 > 2, \"no\")?
+    first
+}
+fn last(wall: Length) -> Result<Length> {
+    let checks = [ensure(wall > 1mm, \"the wall is thin\"), ensure(wall > 2mm, \"the rim is thin\")]
+    if 1 > 2 { checks[0]? }
+    match checks[1] { Ok(_) => Ok(1mm), Err(fault) => Err(fault) }
+}
+";
+
+#[test]
+fn a_function_that_failed_takes_its_other_failures_along() {
+    // a thin lid has two failed checks and a body without a size, and a thicker one is good
+    for lines in [
+        "dbg(match lid(1mm) { Ok(own) => own, Err(_) => lid(3mm)? })",
+        "let walls = for i in 1..=3 { lid(i * 1mm) }\nfor wall in walls { dbg(match wall { Ok(own) => own, Err(_) => 0mm }) }",
+        // its last value is the failure, without a `?`
+        "dbg(match last(1mm) { Ok(own) => own, Err(_) => 3mm })",
+        "let why = fault(\"no\")\ndbg(match attempt(why) { Ok(_) => 1, Err(_) => 2 })",
+    ] {
+        let found = warnings(LID, lines);
+        assert!(found.is_empty(), "{lines}\n{found:?}");
+    }
+
+    // the one that comes out needs its answer, through any number of functions
+    let found = warnings(
+        &format!("{LID}fn outer(wall: Length) -> Result<Length> {{ lid(wall)? }}"),
+        "let own = outer(1mm)\nif 1 > 2 { dbg(own?) }",
+    );
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].0, "ensure(wall > 1mm, \"the wall is thin\")");
+    assert!(
+        found[0].1.contains("in `outer`, called here"),
+        "{}",
+        found[0].1
+    );
+
+    // one that was made before the call, for an argument of it or behind it stays
+    for lines in [
+        "let r = bad()\ndbg(match lid(1mm) { Ok(own) => own, Err(_) => 3mm })\nif 1 > 2 { dbg(r?.volume()) }",
+        "fn kept(all: List<Result<Solid>>) -> Result<Length> { if 1 > 2 { for own in all { dbg(own?.volume()) } }\nlid(1mm) }
+dbg(match kept([bad()]) { Ok(own) => own, Err(_) => 3mm })",
+        "dbg(match lid(1mm) { Ok(own) => own, Err(_) => 3mm })\nlet r = bad()\nif 1 > 2 { dbg(r?.volume()) }",
+    ] {
+        let (items, lines) = match lines.split_once("lid(1mm) }\n") {
+            Some((items, lines)) => (format!("{LID}{items}lid(1mm) }}"), lines),
+            None => (LID.to_string(), lines),
+        };
+        let found = warnings(&items, lines);
+        assert_eq!(found.len(), 1, "{lines}\n{found:?}");
+        assert_eq!(found[0].0, HOLLOW);
+    }
+
+    // its fault was there before the call, and becomes a `Result` again behind it
+    let found = warnings(
+        LID,
+        "let why = fault(\"no way\")
+dbg(match attempt(why) { Ok(_) => 1, Err(_) => 2 })
+let again: Result<Int> = Err(why)
+if 1 > 2 { dbg(again?) }",
+    );
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].1.contains("no way"), "{}", found[0].1);
 }

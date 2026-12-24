@@ -142,8 +142,8 @@ shows the names. Arguments of type `Option<T>` may be left out, and take a plain
 A call that can fail gives a `Result`. `?` takes the value out, or ends the function with the `Fault`. Leaving a `Result` unused is an error,
 also when it has a name that nothing reads or lies in a list or record. The same holds for a parameter
 that takes a `Result` and never looks at it, and for a field that no place of the model reads while it reads others beside it. That goes by
-the type: where the field is read from one value, nothing is said about another value of the same type whose field nobody reads. A name that
-begins with `_` says that a failure does not matter.
+the type: where the field is read from one value, nothing is said about another value of the same type whose field nobody reads. A name such
+as `_other` says that a failure does not matter, and `_` alone does not.
 
 To count is not to look. `len`, `is_empty`, `is_some` and `is_none` are refused for a list or an `Option` whose values can hold a failure, a fit
 or a requirement. Write `?` behind the steps first, as in `for one in all { one? }`, and count what that gives. In a `match`, a `_` that could take a failure is refused unless an arm before it names that
@@ -153,12 +153,15 @@ a `_` at the name of its case.
 The checker promises that every name, field and parameter that can hold a failure is read in some line, by more than a count. It does not see
 whether that line runs: the `?` may stand in a branch that is not taken or in a loop without rounds, and `all[1]?` says nothing of a failed
 `all[0]`. So a run ends with a warning, `unanswered_failure`, for each place whose step failed and had no answer. The files are written all the same.
-An answer is a `?` that ends the run or whose function has a caller that answers, a `match` that comes to its `Err`, or a name with `_` in front.
-`dbg` is none. So no failure passes without a word.
+An answer is a `?` that ends the run or whose function has a caller that answers, a `match` that comes to its `Err`, or a name such as `_other`.
+`dbg` is none, and neither is `_` alone, which only leaves the value out of this line. So no failure passes without a word.
 
 A failed check is more than that. `ensure`, and any other step whose `Result` holds no value, has nothing else to tell than that the model is
 wrong. If no line that ran answered it, the run ends with the error `unanswered_check` and no design comes out. A name such as `_fits` says that
 it does not matter, and `_` alone does not. A function that would give a value stays a warning, as a model may try several ways and need one.
+
+A function that ends with a failure gives nothing else to its caller. So all fits, requirements and failures that it made on the way are
+forgotten, and the caller answers the one that comes out: `match lid(1mm) { Ok(own) => own, Err(_) => lid(2mm)? }`.
 
 The same rules hold for a fit and a requirement, and for a list or a record with one in it: only a design that has it is checked for it. What the
 checker cannot see, such as one element of a list that is left out, ends the run with `lost_requirement`. So the design that `build` returns
