@@ -39,7 +39,7 @@ fn round_rims(seed: u64, low: f64, high: f64, spare: u64) -> str fails { cad.Sha
                 let off = (whole.volume() - right.volume()).abs() / (s.volume() - right.volume())
                 if !(off < 4e-3) || !whole.is_sound() { said.push("block $i with $chosen of $n edges and $r mm is off by $off") }
             }
-            .Err(e) => if e == .TooLarge { refused += 1 } else { said.push("block $i with $r mm: $e") }
+            .Err(e) => if e is .NoEdgeRoom { .. } { refused += 1 } else { said.push("block $i with $r mm: $e") }
         }
     }
     if refused > spare { said.push("$refused blocks refused") }

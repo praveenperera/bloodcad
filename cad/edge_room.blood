@@ -11,79 +11,22 @@ namespace cad
 
 /// Finds the largest radius up to `most` that `fillet` takes on these edges, and the place that limits it
 ///
-/// Tries the fillet many times, so it takes about ten times as long. It is meant for a fillet that failed with
-/// `TooLarge`. Fails with the error of the fillet when even a radius of 0.01 mm does not work
+/// Tries the fillet many times, so it takes about ten times as long. `NoEdgeRoom`, the refusal of a fillet that is too
+/// large, says the same. Fails with the error of the fillet when even a radius of 0.01 mm does not work
 pub fn fillet_room(s: Solid, edges: ChosenEdges, most: f64, tolerance: Tolerance = Tolerance.standard()) -> FilletRoom
 fails { FeatureError } {
     if !(most > LEAST_ROOM && most <= REACH) { fail .BadSize }
     let sides = core(try edges.sides_on(s))?
     if sides.len() == 0 { return .Enough }
-    if s.takes_round(sides, most, tolerance) { return .Enough }
-    worked_edges(s, sides, round_of(LEAST_ROOM), tolerance)?
-    let (fits, fails_at) = (LEAST_ROOM, most)
-    while fails_at - fits > (0.01 * fits).max(LEAST_ROOM) {
-        let middle = 0.5 * (fits + fails_at)
-        if s.takes_round(sides, middle, tolerance) { fits = middle } else { fails_at = middle }
-    }
-    .Limited { radius: fits, at: s.tight_spot(s.edge_chains(sides), fails_at, tolerance) }
+    let search = EdgeSearch.new(s, sides, .Round(most), tolerance)
+    // whoever asks for the room waits for it
+    search.tries = 100
+    if search.works(s, sides, .Round(most)) { return .Enough }
+    let (spot, largest) = search.limit(s)
+    if largest is .Radius(radius) { return .Limited { radius, at: spot.at } }
+    wished_edges(s, sides, .Round(LEAST_ROOM), tolerance)?
+    .Limited { radius: LEAST_ROOM, at: spot.at }
 }
 
 /// The smallest round that `fillet_room` tries, in mm
 const LEAST_ROOM: f64 = 0.01
-
-fn round_of(radius: f64) -> EdgeForm { .Round([(0.0, radius), (1.0, radius)]) }
-
-fn Solid.takes_round(s: Solid, sides: [u64], radius: f64, tolerance: Tolerance) -> bool {
-    (try worked_edges(s, sides, round_of(radius), tolerance)) is .Ok(_)
-}
-
-/// The sides in groups that go on without a corner
-fn Solid.edge_chains(s: Solid, sides: [u64]) -> Vec<Vec<u64>> {
-    let seen: Vec<bool> = Vec.filled(s.corners.len(), false)
-    let out: Vec<Vec<u64>> = []
-    for h in sides {
-        if seen[h] { continue }
-        let chain = s.whole_edges([h])
-        for k in chain {
-            seen[k] = true
-            seen[s.pair[k]] = true
-        }
-        out.push(chain)
-    }
-    out
-}
-
-/// Where a radius that fails on all chains together does so
-///
-/// Looks for a few chains that fail without the others. The last chain of the shortest start of the list that fails
-/// is one of them. The chains before it are searched again together with those found
-fn Solid.tight_spot(s: Solid, chains: [Vec<u64>], radius: f64, tolerance: Tolerance) -> V3 {
-    let found: Vec<u64> = []
-    let rest = chains.len()
-    loop {
-        let own: Vec<u64> = []
-        for i in found { for h in chains[i] { own.push(h) } }
-        if rest == 0 || found.len() > 0 && !s.takes_round(own, radius, tolerance) { break }
-        // the first `low` chains work and the first `high` do not
-        let (low, high) = (0u64, rest)
-        while high - low > 1 {
-            let middle = (low + high) / 2
-            let some = own.clone()
-            for i in 0..middle { for h in chains[i] { some.push(h) } }
-            if s.takes_round(some, radius, tolerance) { low = middle } else { high = middle }
-        }
-        found.push(high - 1)
-        rest = high - 1
-    }
-    for h in chains[found[0]] { for p in [s.corners[h], s.corners[after(h)]] {
-        if found.len() > 1 && chains[found[1]].any({ k => s.corners[k] == p || s.corners[after(k)] == p }) { return s.points[p] }
-    } }
-    s.chain_middle(chains[found[0]])
-}
-
-/// The middle of the longest side of a chain
-fn Solid.chain_middle(s: Solid, chain: [u64]) -> V3 {
-    let h = chain[0]
-    for k in chain { if s.side_length(k) > s.side_length(h) { h = k } }
-    midway(s.corner(h), s.corner(after(h)))
-}

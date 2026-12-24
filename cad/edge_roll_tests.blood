@@ -76,7 +76,7 @@ fn rolled_arms(seed: u64, arms: u64, low: f64, high: f64) -> (u64, str) fails { 
                     if !sound(m) || off > 0.02 + 0.003 * radius { wrong = "$wrong| $pipe $arm $lean $radius: off $off" }
                 }
                 .Err(e) => {
-                    if e != .TooLarge && e != .Tangled { wrong = "$wrong| $pipe $arm $lean $radius: $e" }
+                    if !(e is .NoEdgeRoom { .. }) && e != .Tangled { wrong = "$wrong| $pipe $arm $lean $radius: $e" }
                     break
                 }
             }

@@ -1,0 +1,66 @@
+namespace stress
+
+/// Asks for sizes that do not fit on some edges of random shapes, until `count` refusals named one that does. That one has
+/// to be smaller and to work, and the place has to be on one of the edges
+fn sizes_named(shape: CornerShape, seed: u64, count: u64) -> str fails { cad.ShapeError, cad.FeatureError } {
+    let d = Dice.new(seed)
+    let (named, unnamed): (u64, u64) = (0, 0)
+    let wrong: Vec<str> = []
+    while named < count && unnamed < count {
+        let part = shape.build(mut d, 30.0)?.moved(d.turn())?
+        let all = flat_edges(part)
+        // one edge, a few, or now and then all of them
+        let first = d.pick(all.len())
+        let some: Vec<cad.V3> = [all[first]]
+        let share = d.pick(8)
+        for i in 0..all.len() { if i != first && share > 2 && (share == 7 || d.pick(6) == 0) { some.push(all[i]) } }
+        let edges = part.edges_at(some)?
+        let r = d.between(4.0, 16.0)
+        let radii: Vec<f64> = [d.between(1.0, 12.0) for _ in some]
+        let made = match d.pick(3) {
+            0 => try cad.fillet(part, edges, r)
+            1 => try cad.chamfer(part, edges, .Even(r))
+            _ => try cad.fillet_each(part, each_round(part, some, radii)?)
+        }
+        if made is .Err(.TooLarge) { wrong.push("a refusal does not say why") }
+        let .Err(.NoEdgeRoom { x, y, z, largest, .. }) = made else { continue }
+        let label = "${some.len()} edges with $r or ${std.text.show(radii)} take $largest"
+        let again = match largest {
+            .Radius(size) => {
+                if size >= r { wrong.push("$label, which is not less") }
+                try cad.fillet(part, edges, size)
+            }
+            .Chamfer(size) => {
+                if !(size is .Even(on) && on < r) { wrong.push("$label, which is not less") }
+                try cad.chamfer(part, edges, size)
+            }
+            .InPlaceOf { old, radius } => {
+                if radius >= old || !radii.contains(old) { wrong.push("$label, which is not less") }
+                let less: Vec<f64> = [if x == old { radius } else { x } for x in radii]
+                try cad.fillet_each(part, each_round(part, some, less)?)
+            }
+            .Every(share) => {
+                if share >= 1.0 { wrong.push("$label, which is not less") }
+                let less: Vec<f64> = [x * share for x in radii]
+                try cad.fillet_each(part, each_round(part, some, less)?)
+            }
+            .NotFound | .Unsure => { unnamed += 1; continue }
+        }
+        named += 1
+        if again is .Err(e) { wrong.push("$label, which fails: $e") }
+        // in a corner several edges meet
+        let there = try part.edges_at([cad.v3(x, y, z)])
+        if there is .Err(e) && e != .Unclear { wrong.push("$label, at a place off the edges: $e") }
+    }
+    if named < count { wrong.push("only $named refusals name a size") }
+    std.text.join(wrong, "\n")
+}
+
+fn each_round(part: cad.Solid, places: [cad.V3], radii: [f64]) -> Vec<cad.EdgeRound> fails { cad.FeatureError } {
+    [cad.EdgeRound { edges: part.edges_at([places[i]])?, radius: radii[i] } for i in 0..places.len()]
+}
+
+test "the size that a refusal names works on a block" { std.test.assert_eq("block", sizes_named(.Block, 1, 60)?, "") }
+test "the size that a refusal names works in a pocket" { std.test.assert_eq("pocket", sizes_named(.Pocket, 2, 60)?, "") }
+test "the size that a refusal names works on crossed bars" { std.test.assert_eq("bars", sizes_named(.Bars, 3, 50)?, "") }
+test "the size that a refusal names works on a post" { std.test.assert_eq("post", sizes_named(.Post, 4, 50)?, "") }

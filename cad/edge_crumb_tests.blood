@@ -18,7 +18,7 @@ fn slanted_work(degrees: f64, t: Tolerance) -> u64 fails { ShapeError, FeatureEr
         let made = if flat { try chamfer(s, edges, .Even(size)) } else { try fillet(s, edges, size, t) }
         match made {
             .Ok(m) => { assert m.shell_count() == 1 && m.euler() == 2 && sound(m) }
-            .Err(e) => { assert e == .TooLarge || e == .Tangled; refused += 1 }
+            .Err(e) => { assert e is .NoEdgeRoom { .. } || e == .Tangled; refused += 1 }
         }
     } } }
     refused

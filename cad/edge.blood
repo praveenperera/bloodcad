@@ -4,7 +4,7 @@ namespace cad
 @derive(Copy, std.Show) pub struct FilletStop { pub share: f64, pub radius: f64 }
 
 /// The size of a chamfer on both sides of the edge
-@derive(Copy, std.Show) pub enum ChamferSize {
+@derive(Copy, Eq, std.Show) pub enum ChamferSize {
     /// The same distance along both faces
     Even(f64)
     /// One distance along the reference face and another along the face on the other side
@@ -18,14 +18,15 @@ namespace cad
 /// Outer edges lose material and inner edges gain some. An edge that goes on smoothly is rounded as a
 /// whole, also around the rim of a hole. Where three or more chosen edges meet, the ball rounds the
 /// corner between them, or a smooth patch does where two inner edges meet two outer ones. Fails with
-/// `TooLarge` when the round does not fit on its faces, and with `BadEdge` at corners that it cannot follow.
-/// `blend` may work instead of a round that is `TooLarge` on an inner edge, if it runs between two solids
-/// that are not joined yet. A radius of 0 changes nothing
+/// `NoEdgeRoom` when the round does not fit on its faces, and with `BadEdge` at corners that it cannot follow
+///
+/// `NoEdgeRoom` says where, why, and which radius works. On an inner edge between two solids that are not joined yet,
+/// `blend` may work instead. A radius of 0 changes nothing
 pub fn fillet(s: Solid, edges: ChosenEdges, radius: f64, tolerance: Tolerance = Tolerance.standard()) -> Solid
 fails { FeatureError } {
     if is_off(radius) { return unworked(s, edges)? }
     if !(radius > SPECK && radius <= REACH) { fail .BadSize }
-    worked_edges(s, core(try edges.sides_on(s))?, .Round([(0.0, radius), (1.0, radius)]), tolerance)?
+    wished_edges(s, core(try edges.sides_on(s))?, .Round(radius), tolerance)?
 }
 
 /// Rounds edges with a radius that changes evenly from stop to stop along each of them
@@ -43,7 +44,7 @@ fails { FeatureError } {
         if i > 0 && !(stops[i].share > stops[i - 1].share) { fail .Mismatch }
     }
     if off { return unworked(s, edges)? }
-    worked_edges(s, core(try edges.sides_on(s))?, .Round([(x.share, x.radius) for x in stops]), tolerance)?
+    wished_edges(s, core(try edges.sides_on(s))?, .Stops([(x.share, x.radius) for x in stops]), tolerance)?
 }
 
 /// Some edges and the radius of the round that they get
@@ -73,7 +74,7 @@ pub fn fillet_each(s: Solid, rounds: [EdgeRound], tolerance: Tolerance = Toleran
     }
     if sides.len() == 0 { return s.clone() }
     for h in s.whole_edges(sides) { if sharp[h] || sharp[s.pair[h]] { fail .BadEdge } }
-    worked_edges(s, sides, .Rounds(radii), tolerance)?
+    wished_edges(s, sides, .Each(radii), tolerance)?
 }
 
 /// Replaces the chosen edges by flats
@@ -83,27 +84,32 @@ pub fn fillet_each(s: Solid, rounds: [EdgeRound], tolerance: Tolerance = Toleran
 pub fn chamfer(s: Solid, edges: ChosenEdges, size: ChamferSize, reference: Option<ChosenFaces> = .None) -> Solid
 fails { FeatureError } {
     let sides = core(try edges.sides_on(s))?.to_vec()
-    let tolerance = Tolerance.standard()
     let off = match size {
         .Even(d) => is_off(d)
         .Uneven { on, across } => is_off(on) && is_off(across)
         .Angled { on, degrees } => is_off(on) && degrees > 0.0 && degrees < 90.0
     }
     if off { return s.clone() }
-    if size is .Even(d) {
-        if !(d > SPECK && d <= REACH) { fail .BadSize }
-        return worked_edges(s, sides, .Flat { left: d, right: d }, tolerance)?
+    if !(size is .Even(_)) {
+        let .Some(faces) = reference else { fail .Mismatch }
+        let marked: Vec<bool> = Vec.filled(s.triangle_count(), false)
+        for t in core(try faces.triangles_on(s))? { marked[t] = true }
+        // turn every side so that the reference face lies on its left
+        for h in mut sides {
+            if marked[h / 3] == marked[s.pair[h] / 3] { fail .Mismatch }
+            if !marked[h / 3] { h = s.pair[h] }
+        }
     }
-    let .Some(faces) = reference else { fail .Mismatch }
-    let marked: Vec<bool> = Vec.filled(s.triangle_count(), false)
-    for t in core(try faces.triangles_on(s))? { marked[t] = true }
-    // turn every side so that the reference face lies on its left
-    for h in mut sides {
-        if marked[h / 3] == marked[s.pair[h] / 3] { fail .Mismatch }
-        if !marked[h / 3] { h = s.pair[h] }
-    }
-    let form: EdgeForm = match size {
-        .Even(_) => fail .Mismatch
+    wished_edges(s, sides, .Flat(size), Tolerance.standard())?
+}
+
+/// The flat of a chamfer on these sides, which have the reference face on their left
+fn Solid.flat_form(s: Solid, sides: [u64], size: ChamferSize) -> EdgeForm fails { FeatureError } {
+    match size {
+        .Even(d) => {
+            if !(d > SPECK && d <= REACH) { fail .BadSize }
+            .Flat { left: d, right: d }
+        }
         .Uneven { on, across } => {
             if !(on > SPECK && across > SPECK && on <= REACH && across <= REACH) { fail .BadSize }
             .Flat { left: on, right: across }
@@ -125,7 +131,18 @@ fails { FeatureError } {
             .Flat { left: on, right: on * std.f64.sin(angle) / std.f64.sin(rest) }
         }
     }
-    worked_edges(s, sides, form, tolerance)?
+}
+
+/// How wide it is along the reference face
+fn ChamferSize.on(size: ChamferSize) -> f64 { match size { .Even(on) | .Uneven { on, .. } | .Angled { on, .. } => on } }
+
+/// A chamfer of the same shape with another width along the reference face
+fn ChamferSize.with(size: ChamferSize, width: f64) -> ChamferSize {
+    match size {
+        .Even(_) => .Even(width)
+        .Uneven { on, across } => .Uneven { on: width, across: thousandths(across * width / on) }
+        .Angled { degrees, .. } => .Angled { on: width, degrees }
+    }
 }
 
 /// The solid as it is, once it is certain that the edges are its own

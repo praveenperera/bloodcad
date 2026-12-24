@@ -67,7 +67,7 @@ test "a round under a dome may be wider than the corners of the walls" {
         let more = block.volume() - made.volume() - taken
         assert more > 0.0 && more < 0.01 * 3500.0
     }
-    assert (try fillet(block, rim, 16.0)) is .Err(.TooLarge)
+    assert (try fillet(block, rim, 16.0)) is .Err(.NoEdgeRoom { .. })
 }
 
 test "a pocket with a curved wall is rounded in its corners" {

@@ -1,7 +1,10 @@
 namespace cad
 
 /// The declined of an operation of this area, if any
-fn declined<T>(move r: Result<T, FeatureError>) -> Option<FeatureError> { match move r { .Ok(_) => .None, .Err(e) => .Some(e) } }
+/// The refusal. Without room on an edge it is `TooLarge` too, as many tests ask only whether the size is
+fn declined<T>(move r: Result<T, FeatureError>) -> Option<FeatureError> {
+    match move r { .Ok(_) => .None, .Err(.NoEdgeRoom { .. }) => .Some(.TooLarge), .Err(e) => .Some(e) }
+}
 
 test "twist keeps the volume, scale and taper follow the frustum formula" {
     let square = Profile.new(Loop.rectangle(10.0, 6.0)?)?

@@ -83,7 +83,7 @@ export default {
     () => intersect(box(1, 1, 1, { centered: true }), box(1, 1, 1, { at: [5, 0, 0], centered: true }))),
   "cut-everything": refusesAlone(/\.Nothing$/, "brepjs returns a shape that holds no solid",
     () => cut(box(1, 1, 1, { centered: true }), box(2, 2, 2, { centered: true }))),
-  "fillet-too-large": refuses(/\.TooLarge$/, /Fillet operation failed/, () => { const s = slab(); return fillet(s, edge(s), 3); }),
+  "fillet-too-large": refuses(/\.NoEdgeRoom \{/, /Fillet operation failed/, () => { const s = slab(); return fillet(s, edge(s), 3); }),
   "fillet-every-edge": single(() => { const s = box(6, 5, 4, { centered: true }); return unwrap(fillet(s, 0.5)); }),
   "fillet-rim-of-a-hole": single(() => { const s = holed(); return unwrap(fillet(s, at(s, [1.5, 0, 1]), 0.4)); }),
   "fillet-inner-edge": single(() => { const s = step(); return unwrap(fillet(s, at(s, [3, 2, 2]), 0.8)); }),
@@ -206,7 +206,7 @@ export default {
   "loft-to-a-point": single(() => unwrap(loft([sketch(square(-1, 1), "XY", 0).wire], { ruled: true, endPoint: [0.5, 0, 3] }))),
   "loft-that-turns": single(() => lofted(square(-2, 2), square(-2, 2).rotate(30))),
   "fillet-of-a-foreign-edge": refuses(/\.BadSize$/, /radius/i, () => { const s = slab(); return fillet(s, edge(s), -0.5); }),
-  "chamfer-too-wide": refuses(/\.TooLarge$/, /./, () => { const s = slab(); return chamfer(s, edge(s), 3); }),
+  "chamfer-too-wide": refuses(/\.NoEdgeRoom \{/, /./, () => { const s = slab(); return chamfer(s, edge(s), 3); }),
   "shell-too-thick": refuses(/\.TooLarge$/, /./, () => { const s = box(6, 5, 4); return shell(s, top(s, 4), 3); }),
   // brepjs refuses 0, where BloodCAD leaves the solid as it is
   "offset-by-nothing": single(() => box(6, 5, 4, { centered: true })),

@@ -234,6 +234,7 @@ fn attempt(chosen: Chosen, printer: Printer) -> Attempt needs { Builder } {
         cad.FeatureError.Mismatch => .Stopped(told(cad.FeatureError.Mismatch))
         cad.FeatureError.Tangled => .Stopped(told(cad.FeatureError.Tangled))
         cad.FeatureError.TooLarge => .Stopped(told(cad.FeatureError.TooLarge))
+        cad.FeatureError.NoEdgeRoom { x, y, z, why, largest } => .Stopped(told(cad.FeatureError.NoEdgeRoom { x, y, z, why, largest }))
         cad.FeatureError.BadEdge => .Stopped(told(cad.FeatureError.BadEdge))
         cad.FeatureError.Unclear => .Stopped(told(cad.FeatureError.Unclear))
         cad.FeatureError.NotFlat => .Stopped(told(cad.FeatureError.NotFlat))

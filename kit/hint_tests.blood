@@ -2,6 +2,7 @@ namespace kit
 
 test "a message leads to the errors that it names" {
     assert errors_in("a step gave no shape: cad.FeatureError.TooLarge. It works with fit at its default") == ["FeatureError.TooLarge"]
+    assert errors_in("cad.FeatureError.NoEdgeRoom { x: 5.0, y: 0.0, z: 0.0, why: the edge bends with a radius of 0.4 mm there, largest: .Even(0.4) }.") == ["FeatureError.NoEdgeRoom"]
     assert errors_in("its walls cannot be measured: cad.TextError.Missing, as the font has no ? and cad.Solid is none") == ["TextError.Missing"]
     assert errors_in("the parts of cad. are fine") == []
     // the cause inside of an error, as a program prints it
