@@ -4,7 +4,7 @@ use super::*;
 use crate::mesh::Mesh;
 use crate::printing::LayerHeight;
 use crate::printing::bridges::{Bridge, LowEdge, Surroundings};
-use crate::test_support::ringed_plate;
+use crate::test_support::{ringed_plate, stood};
 use crate::vector::v3;
 
 /// The highest face that looks up at `z` or lower, or the bed, and the next faces above `z` that
@@ -56,6 +56,27 @@ fn the_room_below_and_above_a_place_is_what_a_look_at_all_faces_finds() {
         inside += usize::from(next_up < next_down);
     }
     assert!(held > 50 && inside > 10, "{held} {inside}");
+}
+
+#[test]
+fn the_low_part_of_a_tall_face_is_found_below_a_lower_top() {
+    // a ramp that climbs from 1 to 50 mm, with a small plate over its low end
+    let outline = [(0.0, 0.0), (10.0, 0.0), (0.0, 1.0), (10.0, 50.0)];
+    let corners = outline.map(|(x, z)| [0.0, 4.0].map(|y| v3(x, y, z)));
+    let ramp = Solid::hull_of_points(corners.as_flattened()).unwrap();
+    let s = ramp
+        .union(&stood(0.5, 4.0, 1.0, v3(0.0, 0.0, 4.0)))
+        .unwrap();
+    let up = SupportGrid::new(&s, Facing::Up);
+    let down = SupportGrid::new(&s, Facing::Down);
+    for x in [0.1, 0.2, 0.4] {
+        let (at, high) = (v2(x, 1.7), 1.0 + 4.9 * x);
+        assert!((up.next_above(at, 0.5) - high).abs() < 1e-9);
+        assert!((up.next_above(at, 3.5) - 5.0).abs() < 1e-9);
+        assert!((up.room_at(v3(x, 1.7, 3.5)) - (3.5 - high)).abs() < 1e-9);
+        assert!((up.room_at(v3(x, 1.7, 6.0)) - 1.0).abs() < 1e-9);
+        assert!(up.is_inside(&down, at, 0.5) && !up.is_inside(&down, at, 3.5));
+    }
 }
 
 #[test]
