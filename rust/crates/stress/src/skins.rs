@@ -1,6 +1,7 @@
-//! Drawings on random round walls, judged by integrals over the exact surface
+//! Drawings, grips and textures on random round parts, judged by integrals over the exact surface
 
 mod grips;
+mod textures;
 
 use std::f64::consts::PI;
 
@@ -16,6 +17,7 @@ use crate::dice::Dice;
 use crate::drawings::{Flat, gap};
 
 pub use grips::GripCase;
+pub use textures::{LaidTexture, Relief, TextureRun, Turning};
 
 /// The round faces that a drawing goes on
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

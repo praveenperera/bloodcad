@@ -85,6 +85,9 @@ pub enum DetailErrorKind {
     BadBand,
     /// Grooves that lean less than 5 or more than 85 degrees
     BadLean,
+    /// A texture whose size, cell or fade is zero, not a number or does not fit the others, or that
+    /// has no copies of its map
+    BadTexture,
     /// More triangles than the caller allows, curves that need too many facets, or points too close
     /// to each other to cut between them
     TooFine,
@@ -159,6 +162,7 @@ impl fmt::Display for DetailErrorKind {
             Self::BadPitch => "the pitch leaves fewer than 6 grooves around the part",
             Self::BadBand => "the band is too short for its ends, or longer than the face",
             Self::BadLean => "grooves can lean from 5 to 85 degrees",
+            Self::BadTexture => "the sizes of the texture do not fit each other",
             Self::TooFine => "the detail needs too many facets",
         })
     }

@@ -66,8 +66,9 @@ pub use budget::{Budget, Limit, check_budget};
 pub use chosen::{ChosenEdges, ChosenFaces};
 pub use curve::{Curve, CurveKind, OnCurve};
 pub use detail::{
-    DetailError, DetailErrorKind, Grip, GripEnd, GripOptions, GripPattern, MOST_STRETCH, Projected,
-    Room, WholeSkin,
+    DetailError, DetailErrorKind, Grip, GripEnd, GripOptions, GripPattern, HeightMap,
+    HeightMapError, MOST_STRETCH, Projected, Room, Texture, TextureEnd, TextureOptions,
+    TextureScale, TextureSpan, WholeSkin,
 };
 pub use drawing::{CornerJoin, Drawing, FillRule};
 pub use error::{Excess, Place, ShapeError, ShapeErrorKind};

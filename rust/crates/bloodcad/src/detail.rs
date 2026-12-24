@@ -329,6 +329,10 @@ fn detail_fault(step: &str, e: DetailError) -> Fault {
             FaultCode::OutOfRange,
             Some("lean the grooves by 5 to 85 degrees, or use straight ones"),
         ),
+        Kind::BadTexture => (
+            FaultCode::BadSize,
+            Some("give sizes above zero, and a fade of up to half of the width and of the height"),
+        ),
         Kind::TooFine => (
             FaultCode::TooFine,
             Some("use a simpler or a smaller drawing"),

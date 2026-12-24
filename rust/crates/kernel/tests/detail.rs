@@ -11,6 +11,9 @@ mod detail {
     mod projected;
     mod refused;
     mod room;
+    mod textures;
+    mod textures_around;
+    mod textures_open;
     mod through;
     mod turned;
     mod unrolled;
