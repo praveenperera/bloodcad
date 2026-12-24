@@ -344,6 +344,16 @@ pub(super) const FAULTS: &[Fault] = &[
         "least",
     ),
     fault(
+        "the most that a value may be has to stay below its limit",
+        "crates/bloodcad/src/verify.rs",
+        (
+            "(high <= limit, low > limit)",
+            "(high < limit, low > limit)",
+        ),
+        Kani(SDK, "a_verdict_on_whole_numbers_is_the_exact_one"),
+        "assertion failed",
+    ),
+    fault(
         "a gap goes from far end to far end",
         "crates/bloodcad/src/checks.rs",
         ("axis(b.low) - axis(a.high)", "axis(b.high) - axis(a.low)"),

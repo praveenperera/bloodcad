@@ -17,7 +17,8 @@ there is.
 | --- | --- | --- |
 | A size holds exactly when all three axes surely fit, and the axis that is named is the worst | `judge_sides` in `bloodcad/src/verify.rs` | any numbers, and one that is NaN is not clear. 1e-9 mm over the limit still fits |
 | A volume or mass, an error or a limit that is not a number is told as not clear | `judge` in `verify.rs` | no infinite volume or error |
-| A volume or mass holds only when all that it may be is within the limit, and fails only when nothing is | `judge` in `verify.rs` | numbers with the 24 bits and the range of `f32`, from zero up |
+| A volume or mass holds only when all that it may be is within the limit, and fails only when nothing is | `judge` in `verify.rs` | numbers with the 24 bits and the range of `f32`, from zero up. What it may be is taken as `f64` rounds it, see list 4 |
+| The same without any rounding, and it is not clear only when neither is so | `judge` in `verify.rs` | whole numbers below 2^16 |
 | Limits and densities of a requirement are finite and above zero, or are refused | `Positive::new`, `MaterialDensity::new` | any numbers. That each requirement goes through them is said by its types |
 | A mass is a number and not below zero | `MaterialDensity::new` in `measure.rs`, the product of `Volume` and `Density` in `units/src/kinds.rs` | any density, any finite volume from zero up |
 | A box has room exactly when it reaches over no side of the bed and not above it | `over_the_edge` in `checks/layout.rs` | finite numbers, and a bed with sizes above zero. A box below the bed is not asked about |
@@ -33,15 +34,15 @@ there is.
 | Corners have one order along x, and those of two solids never tie | `is_before` in `exact.rs` | finite numbers. Each corner has a push of its own |
 | A sum of two numbers and what rounding took from it are exact together | `two_sum` in `exact.rs` | whole numbers of 24 bits, one of them 38 bits higher, so the sum has up to 62 |
 | The first sign that is not zero counts, and a sign is that of its number | `Sign` in `exact.rs` | no NaN |
-| Sides go around their triangle, and each triangle has its three | `Side::after`, `before`, `triangle`, `Triangle::sides` in `kernel/src/ids.rs` | any triangle but the last number of 32 bits |
+| Sides go around their triangle, and each triangle has its three | `Side::after`, `before`, `triangle`, `Triangle::sides` in `kernel/src/ids.rs` | triangles below (2^32 - 1) / 3, as each has three sides that are counted in 32 bits |
 | Keys sort as numbers do, and bits of the curve go where they belong | `rank_of`, `every_third_bit` in `tree.rs` | any numbers but NaN, and places on the curve below 2^21, which is all that it has |
-| A joined box holds both, and meets what either meets | `Bounds::join`, `touches`, `holds` in `bounds.rs` | any numbers but NaN |
+| A joined box holds both, and meets what either meets | `Bounds::join`, `touches`, `holds` in `bounds.rs` | any numbers but NaN, also boxes around nothing |
 | Too many triangles are told, by the inner and the outer limit, and never forgotten | `Watch` in `budget.rs` | one limit inside of another, without a clock |
 | Chunks of a GLB file lie in the file, whatever it says | `split` in `files/src/glb/chunks.rs` | up to 40 bytes. Whether the text is UTF-8 is left out |
 | Rows of numbers end before their buffer does, and no row is read from outside of it | `BufferView::checked`, `Accessor::checked` in `glb/scene.rs`, `rows.rs` | any numbers in one view and one accessor of the only buffer, up to the 512 MiB that a file may have. Rows of one or three numbers. The reads themselves with 14 bytes |
-| Corners of a binary STL file are those at their places, in mm, or are refused | `read_binary` in `files/src/stl.rs` | one triangle, any unit |
+| Corners of a binary STL file are those at their places, in mm, or are refused | `read_binary` in `files/src/stl.rs` | one triangle, in a unit of half a mm. The real units only change the factor |
 | The checker reads a binary STL file as it stands, or refuses it | `binary` in `check/src/read/stl.rs` | a file of 134 bytes, which is one triangle |
-| A table of a font lies in the file, and a search finds the last entry up to the wanted one | `Span`, `Data::search` in `kernel/src/font/data.rs` | parts of 14 bytes, read two at a time. Sorted lists of 5 entries, with short and long keys |
+| A table of a font lies in the file, and a search finds the last entry up to the wanted one | `Span`, `Data::search` in `kernel/src/font/data.rs` | parts of 14 bytes, read two at a time. Sorted lists of up to 5 entries with 4 bytes each, from the third byte on, with short and long keys |
 | Products, quotients, powers and roots of dimensions are exact or refused | `units/src/dimension.rs` | but for the known fault in list 3 |
 | `Positive` and `Clearance` hold only finite values above zero | `units/src/bounded.rs` | any numbers |
 
@@ -51,11 +52,11 @@ Any number of boxes, sides, edges or parts that fits the numbers of the code, wh
 
 | Claim | Model, and the functions that it is of | Assumptions |
 | --- | --- | --- |
-| A search finds every box that meets the probe, once, in the order of the row, and no other | `verus/tree.rs` of `BoxTree::new`, `split`, `turn_of`, `collect` and `collect_unless` in `kernel/src/tree.rs`, `Bounds::touches` and `join` | up to 2^31 - 1 boxes. Coordinates are whole numbers. The row comes sorted, with each box once |
+| A search finds every box that meets the probe, once, in the order of the row, and no other | `verus/tree.rs` of `BoxTree::new`, `split`, `turn_of` and `collect` in `kernel/src/tree.rs`, `Bounds::touches` and `join` | `collect` is `collect_unless` that skips nothing, and a search that skips has no model. Up to 2^31 - 1 boxes. Coordinates are whole numbers. The row comes sorted, with each box once |
 | Sides are paired exactly when each edge joins two triangles in opposite directions. Each side leads back from its partner | `weave` in `verus/sides.rs` of `Weaving::of` in `kernel/src/solid.rs` | fewer than 2^32 - 1 sides. The function also refuses fewer than 4 triangles, points out of reach and a budget that is used up, and the model does not. A search through all sides stands for the hash map |
-| Each fan of triangles gets a point of its own at its old place, and the walk around it ends | `part_fans` in `verus/sides.rs` of `part_fans` in `solid.rs` | the same number of sides. Sides are paired. A point that is not marked as loose has one fan, which the callers have to know |
+| Each fan of triangles gets a point of its own at its old place, and the walk around it ends | `part_fans` in `verus/sides.rs` of the function `part_fans` in `solid.rs`, not of `Draft::part_fans` | the same number of sides. Sides are paired. A point that is not marked as loose has one fan, which the callers have to know |
 | Joins through any number of edges lead from each side to one other side, and back | `verus/joins.rs` of `settle_joins` in `kernel/src/clip.rs` | fewer than 2^31 - 1 joins. No seam is joined twice, and both sides of an edge are joined |
-| No part is missing from a layout, each is on its plate once and in order, and an old list of files stays the start of the new one | `verus/lists.rs` of `Way::pack` and `center` in `plates/pack.rs`, `Plates::of` in `plates.rs`, `Order::followed_by` in `plates/order.rs` | Which plate a part takes comes from outside. Names are numbers |
+| No part is missing from a layout, each is on its plate once and in order, and an old list of files stays the start of the new one | `verus/lists.rs` of `Way::pack` in `plates/pack.rs`, `Plates::of` in `plates.rs`, `Order::followed_by` in `plates/order.rs` | Which plate a part takes comes from outside. `center`, which only moves parts, is left out. Names are numbers |
 
 No proof has an `assume`, an `admit` or a trusted function of its own. The assumptions of Kani are those in the tables, and
 two functions are replaced for it: `alloc::fmt::format` gives an empty text, and `from_utf8` takes every text.
@@ -80,8 +81,11 @@ two functions are replaced for it: `alloc::fmt::format` gives an empty text, and
 - **Exact arithmetic.** For `two_product` the solver was too slow beyond three bits at each end of a number, which a test
   covers as well. For `Expansion`, which adds many parts, it ran out of memory with three parts of two bits. A test
   compares both with whole numbers of 128 bits
-- **Long products.** `judge` is proven for numbers of 24 bits only. That two points are no closer than their boxes was too
-  much for the solver, also with whole numbers of 16 bits
+- **Small errors.** `judge` adds and subtracts in `f64`. An error below about 1e-16 of the value is lost, so 10,000 mm³
+  that may be off by 1e-13 mm³ holds at a limit of 10,000 mm³
+- **Long numbers.** `judge` is proven for numbers of 24 bits only, and without rounding for 16. With 32 the solver had no
+  answer after five minutes, and none after 24 minutes for the inches of an STL file. That two points are no closer than
+  their boxes was too much for it, also with whole numbers of 16 bits
 - **Joins of the clipper.** Kani ran out of memory on the function itself, with 4 seams already, as its list has a length
   that the solver has to guess. A test runs it on every order of up to 8 seams, which leaves nothing out at that size.
   For more there is only the model
@@ -93,7 +97,9 @@ two functions are replaced for it: `alloc::fmt::format` gives an empty text, and
   proof
 - **Limits of the language.** Its steps, letters and elements are counted down with `checked_sub`. That is read, not proven
 - **Readers.** Whole archives, XML, JSON, STEP and the text form of STL
-- **`collect_few`** in `tree.rs`, which gives up after some steps, has no model
+- **Other searches of the tree.** `collect_few`, which gives up after some steps, `collect_unless` when it skips nodes,
+  and `any_meeting` with `any_meeting_unless`, which look for pairs, have no model
+- **`Draft::part_fans`** in `solid.rs`, which Booleans use, has no model
 
 ## 5. Ties and tests
 
@@ -131,5 +137,5 @@ or two. A name behind them picks some. `kani` also tells when a condition of a p
 was left out.
 
 `faults` changes one place in a copy of the code or of a model, and the proof or test has to refuse it for the reason
-that is written beside it in [the list](run/src/faults/list.rs). Each proof has at least one, and all 58 are found. After
+that is written beside it in [the list](run/src/faults/list.rs). Each proof has at least one, and all 59 are found. After
 a look at a changed function and its model, `stamps --write` records it.

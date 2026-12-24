@@ -99,7 +99,9 @@ fn a_value_that_is_no_number_never_holds() {
 
 /// A value only holds when all that it may be is within its limit, and only fails when nothing is
 ///
-/// The numbers have 24 bits, as the solver does not get through sums and products of longer ones
+/// The numbers have 24 bits, as the solver does not get through sums and products of longer ones.
+/// All that it may be is taken as `f64` rounds it here, so this looks at the comparisons. The next
+/// proof takes sums that are exact
 #[kani::proof]
 fn a_verdict_is_about_all_that_a_value_may_be() {
     let [found, error, limit]: [f32; 3] = kani::any();
@@ -119,4 +121,33 @@ fn a_verdict_is_about_all_that_a_value_may_be() {
     kani::cover!(verdict == Verdict::Holds && is_most && error > 0.0);
     kani::cover!(verdict == Verdict::Fails && !is_most && error > 0.0);
     kani::cover!(verdict == Verdict::NotClear && error > 0.0);
+}
+
+/// The verdict is the one of whole numbers, which nothing rounds: it holds when all that the value may
+/// be is within the limit, fails when nothing is, and is not clear in between. They have 16 bits, as
+/// longer ones are too much for the solver
+#[kani::proof]
+#[kani::solver(kissat)]
+fn a_verdict_on_whole_numbers_is_the_exact_one() {
+    let [found, error, limit]: [u16; 3] = kani::any();
+    let is_most: bool = kani::any();
+    let verdict = judge(found.into(), error.into(), limit.into(), is_most);
+    let [found, error, limit] = [found, error, limit].map(i64::from);
+    // how far the closest and the farthest that it may be are over the limit, or below the least
+    let over = if is_most {
+        found - limit
+    } else {
+        limit - found
+    };
+    let wanted = if over + error <= 0 {
+        Verdict::Holds
+    } else if over - error > 0 {
+        Verdict::Fails
+    } else {
+        Verdict::NotClear
+    };
+    assert_eq!(verdict, wanted);
+    kani::cover!(over + error == 0 && error > 0);
+    kani::cover!(over == error && error > 0);
+    kani::cover!(verdict == Verdict::Fails && !is_most && error > 0);
 }

@@ -70,15 +70,19 @@ fn each_bit_goes_to_the_third_place_of_it() {
     assert_eq!((spread >> bit & 1) as u32, wanted);
 }
 
-/// A point with coordinates that are numbers
+/// A point with coordinates that are numbers, however large
 fn any_point() -> V3 {
     let p = v3(kani::any(), kani::any(), kani::any());
-    kani::assume(p.x.is_finite() && p.y.is_finite() && p.z.is_finite());
+    kani::assume(!p.x.is_nan() && !p.y.is_nan() && !p.z.is_nan());
     p
 }
 
+/// Any box, also one around nothing, whose low corner is above the high one
 fn any_box() -> Bounds {
-    Bounds::point(any_point()).with(any_point())
+    Bounds {
+        low: any_point(),
+        high: any_point(),
+    }
 }
 
 #[kani::proof]
@@ -91,6 +95,8 @@ fn a_joined_box_holds_both_and_meets_what_either_meets() {
         assert!(both.touches(probe));
     }
     assert_eq!(a.touches(probe), probe.touches(a));
+    assert_eq!(Bounds::NONE.join(a), a);
+    kani::cover!(a.low.x > a.high.x && both.touches(probe));
 }
 
 #[kani::proof]
