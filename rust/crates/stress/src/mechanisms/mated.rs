@@ -136,7 +136,7 @@ fn rule_between(d: &mut Dice, a: Affine, b: Affine) -> MateRule {
 }
 
 fn back(at: Affine) -> Affine {
-    Placement::try_from(at)
+    Placement::new(at)
         .expect("a turn and a move")
         .inverse()
         .map()
@@ -244,7 +244,7 @@ impl MateRun {
         let mut tree = Assembly::new("all").expect("a good name");
         for (name, &at) in NAMES.iter().zip(&self.starts) {
             let part = Assembly::new(name).expect("a good name");
-            let at = Placement::try_from(at).expect("a turn and a move");
+            let at = Placement::new(at).expect("a turn and a move");
             let part = part.with_placement(at);
             tree = tree.with_child(part).expect("every name is new");
         }

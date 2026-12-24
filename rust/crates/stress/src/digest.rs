@@ -6,6 +6,8 @@ mod files;
 mod parts;
 mod sizes;
 mod skins;
+mod steps;
+mod walls;
 
 use std::fmt::Write as _;
 
@@ -26,6 +28,8 @@ pub use files::digest_file;
 pub use parts::digest_parts;
 pub use sizes::digest_sizes;
 pub use skins::{digest_grip, digest_skin, digest_texture};
+pub use steps::digest_steps;
+pub use walls::digest_walls;
 
 /// A number that changes with any bit of what is added to it
 pub(crate) struct Hash(u64);

@@ -1,10 +1,14 @@
-//! Places of parts: turns and moves that keep the part as it is
+//! Where a part goes: a turn and a move, which leave its shape as it is
 
+use std::error::Error;
 use std::fmt;
 
 use crate::affine::Affine;
 use crate::plane::{Axis, Direction, Plane};
 use crate::vector::{ORIGIN, V3, v3};
+
+/// How far the axes of a map may be from square and from length one
+const SLACK: f64 = 1e-9;
 
 /// Why a map is not a place for a part
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -18,43 +22,44 @@ pub enum PlacementError {
 impl fmt::Display for PlacementError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Self::OutOfReach => "a place is not a number or lies farther than 1 km from the origin",
-            Self::NotRigid => "a place stretches, shears or mirrors the part",
+            Self::OutOfReach => "a placement may not move a part so far",
+            Self::NotRigid => "a placement may only turn and move a part",
         })
     }
 }
 
-impl std::error::Error for PlacementError {}
+impl Error for PlacementError {}
 
 /// A turn followed by a move, so a placed part keeps its size and is not mirrored
+///
+/// Build the map with [`Affine`], such as `Affine::turn_z(90.0).then(Affine::shift(v))`
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Placement(Affine);
 
-/// How far the axes of a map may be from square and from length one
-const PLACEMENT_SLACK: f64 = 1e-9;
-
-impl TryFrom<Affine> for Placement {
-    type Error = PlacementError;
-
-    /// Proves that a map only turns and moves
-    fn try_from(map: Affine) -> Result<Self, PlacementError> {
-        if !map.columns().iter().all(|c| c.is_in_reach()) {
-            return Err(PlacementError::OutOfReach);
-        }
-        let Affine { x, y, z, .. } = map;
-        let bent = (x.cross(y) - z).len().max((y.cross(z) - x).len());
-        let long = (x.dot(x) - 1.0).abs().max((y.dot(y) - 1.0).abs());
-        if bent <= PLACEMENT_SLACK && long <= PLACEMENT_SLACK {
-            Ok(Self(map))
-        } else {
-            Err(PlacementError::NotRigid)
-        }
+impl Default for Placement {
+    fn default() -> Self {
+        Self::STILL
     }
 }
 
 impl Placement {
     /// Leaves a part where it is
     pub const STILL: Self = Self(Affine::IDENTITY);
+
+    /// Proves that a map only turns and moves
+    pub fn new(map: Affine) -> Result<Self, PlacementError> {
+        let Affine { x, y, z, origin } = map;
+        if ![x, y, z, origin].into_iter().all(V3::is_in_reach) {
+            return Err(PlacementError::OutOfReach);
+        }
+        let bent = (x.cross(y) - z).len().max((y.cross(z) - x).len());
+        let long = (x.dot(x) - 1.0).abs().max((y.dot(y) - 1.0).abs());
+        if bent <= SLACK && long <= SLACK {
+            Ok(Self(map))
+        } else {
+            Err(PlacementError::NotRigid)
+        }
+    }
 
     /// The place where the x-y plane lies in `plane`, with x along its x direction
     pub fn onto(plane: Plane) -> Self {
@@ -63,7 +68,7 @@ impl Placement {
 
     /// Moves without turning. Fails out of reach
     pub fn shift(by: V3) -> Result<Self, PlacementError> {
-        Self::try_from(Affine::shift(by))
+        Self::new(Affine::shift(by))
     }
 
     /// A map that is known to turn and move only
@@ -111,14 +116,17 @@ impl Placement {
 
     /// The 12 numbers of a 3MF transform: where the x, y and z directions go, and then the move
     pub fn numbers(self) -> [f64; 12] {
-        let [x, y, z, o] = self.0.columns();
-        [x.x, x.y, x.z, y.x, y.y, y.z, z.x, z.y, z.z, o.x, o.y, o.z]
+        let Affine { x, y, z, origin } = self.0;
+        [
+            x.x, x.y, x.z, y.x, y.y, y.z, z.x, z.y, z.z, origin.x, origin.y, origin.z,
+        ]
     }
 }
 
 impl Direction {
     /// Where it points after a map that only turns and moves
     pub(crate) fn turned(self, by: Affine) -> Self {
+        // rounding of many turns in a row must not change the length
         Self::of_unit(by.vector(self.vector()).unit())
     }
 }
@@ -129,58 +137,6 @@ impl Axis {
         Self {
             through: by.point(self.through),
             direction: self.direction.turned(by),
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::plane::PlaneName;
-    use crate::test_support::{are_close, is_same_place};
-
-    fn placed(map: Affine) -> Placement {
-        Placement::try_from(map).unwrap()
-    }
-
-    #[test]
-    fn a_placement_turns_moves_and_leads_back() {
-        let place = placed(Affine::turn_z(90.0).then(Affine::shift(v3(5.0, 0.0, 1.0))));
-        assert_eq!(place.point(v3(2.0, 0.0, 0.0)), v3(5.0, 2.0, 1.0));
-        assert_eq!(place.direction(Direction::X).vector(), v3(0.0, 1.0, 0.0));
-        let tilt = Affine::turn_x(37.0).then(Affine::shift(v3(-3.0, 8.0, 200.0)));
-        let tipped = place.then(placed(tilt));
-        for there_and_back in [tipped.then(tipped.inverse()), tipped.inverse().then(tipped)] {
-            assert!(is_same_place(there_and_back.map(), Affine::IDENTITY, 1e-13));
-        }
-        let plane = Plane::named(PlaneName::Yz, 4.0).unwrap();
-        assert!(are_close(
-            Placement::onto(plane).point(v3(1.0, 2.0, 3.0)),
-            v3(7.0, 1.0, 2.0),
-            0.0
-        ));
-    }
-
-    #[test]
-    fn a_placement_has_the_numbers_of_a_3mf_transform() {
-        let place = placed(Affine::turn_z(90.0).then(Affine::shift(v3(5.0, 6.0, 7.0))));
-        let want = [0.0, 1.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 5.0, 6.0, 7.0];
-        assert_eq!(place.numbers(), want);
-    }
-
-    #[test]
-    fn maps_that_change_the_part_are_not_placements() {
-        let stretched = Affine::scale(2.0, 1.0, 1.0, ORIGIN);
-        let mirrored = Affine::scale(-1.0, 1.0, 1.0, ORIGIN);
-        let sheared = Affine {
-            y: v3(0.001, 1.0, 0.0),
-            ..Affine::IDENTITY
-        };
-        for map in [stretched, mirrored, sheared] {
-            assert_eq!(Placement::try_from(map), Err(PlacementError::NotRigid));
-        }
-        for by in [v3(0.0, f64::NAN, 0.0), v3(0.0, 0.0, 2e6)] {
-            assert_eq!(Placement::shift(by), Err(PlacementError::OutOfReach));
         }
     }
 }

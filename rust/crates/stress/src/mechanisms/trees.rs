@@ -53,8 +53,7 @@ fn tree_below(nodes: &[Node], own: usize) -> Assembly {
         Some(row) => {
             let n = &nodes[row];
             let solid = block(n.size, BoxPosition::Corner(ORIGIN)).expect("a box has a size");
-            let [at, bed] =
-                [n.at, n.bed].map(|m| Placement::try_from(m).expect("a turn and a move"));
+            let [at, bed] = [n.at, n.bed].map(|m| Placement::new(m).expect("a turn and a move"));
             start
                 .with_shape(solid)
                 .with_placement(at)

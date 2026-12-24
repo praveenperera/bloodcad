@@ -12,7 +12,7 @@ fn node(name: &str) -> Assembly {
 }
 
 fn placed(map: Affine) -> Placement {
-    Placement::try_from(map).unwrap()
+    Placement::new(map).unwrap()
 }
 
 fn shift(x: f64, y: f64, z: f64) -> Placement {
