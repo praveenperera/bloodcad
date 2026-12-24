@@ -144,6 +144,13 @@ fn an_edge_that_misses_a_face_a_little_still_closes_the_body() {
     });
     near(b.off(Tolerance::STANDARD).unwrap(), 0.004, 1e-9);
     near(solid(&b, fine()).volume(), 7.0 * PI * 121.0, 2.0);
+    // a gap that cannot be told is no gap of nothing
+    b.faces[face(2)].surface = TrimmedSurface::Plain(Surface::Cylinder {
+        axis: Z_LINE,
+        radius: f64::NAN,
+        hollow: false,
+    });
+    assert_eq!(b.off(Tolerance::STANDARD), Ok(f64::INFINITY));
 }
 
 #[test]
