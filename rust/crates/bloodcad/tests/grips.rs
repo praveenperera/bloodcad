@@ -7,6 +7,7 @@ use bloodcad::{
     LineEnds, OpenEnds, Point3, Quantity, Result, Skin, Solid, SurfaceOptions, TextOptions,
     Texture, TextureSpan, WallSide, degrees, mm,
 };
+use bloodcad_trig::{cos, sin};
 
 fn at(x: f64, y: f64, z: f64) -> Point3 {
     Point3::new(mm(x), mm(y), mm(z))
@@ -283,7 +284,7 @@ fn a_name_stays_level_around_a_cone() {
 /// A sheet of 30 by 20 mm that is raised in the middle like a roof with a round ridge
 fn ridge(high: f64) -> FreeSurface {
     FreeSurface::along(3, 9, SurfaceOptions::default(), |along, up| {
-        let z = high * (PI * along).sin();
+        let z = high * sin(PI * along);
         at(30.0 * along, 20.0 * up, z)
     })
     .unwrap()
@@ -297,8 +298,8 @@ fn a_shade_of_no_simple_shape_takes_a_texture_on_both_sides() {
     };
     let shade = FreeSurface::along(5, 24, rings, |along, up| {
         let turn = TAU * along;
-        let radius = 25.0 - 8.0 * up * up + 2.0 * (3.0 * turn).sin() * (1.0 - up);
-        at(radius * turn.cos(), radius * turn.sin(), 40.0 * up)
+        let radius = 25.0 - 8.0 * up * up + 2.0 * sin(3.0 * turn) * (1.0 - up);
+        at(radius * cos(turn), radius * sin(turn), 40.0 * up)
     })
     .unwrap();
     let wall = shade.with_thickness(mm(2.0), WallSide::Back).unwrap();
@@ -308,7 +309,7 @@ fn a_shade_of_no_simple_shape_takes_a_texture_on_both_sides() {
     let round = on.size().x;
     assert!(round > mm(TAU * 23.0) && round < mm(TAU * 26.0), "{round}");
 
-    let waves = HeightMap::from_formula(24, 2, |x, _| 0.5 - 0.5 * (TAU * x).cos()).unwrap();
+    let waves = HeightMap::from_formula(24, 2, |x, _| 0.5 - 0.5 * cos(TAU * x)).unwrap();
     let flutes = Texture::new(TextureSpan::Around(20), high - mm(0.1));
     let outside = wall.raised_free_texture(&waves, &on, flutes).unwrap();
     assert!(outside.least_cell.x < outside.cell.x && outside.largest_cell.x > outside.cell.x);
