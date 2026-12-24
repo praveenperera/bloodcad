@@ -824,7 +824,7 @@ fn a_failure_with_a_name_that_nothing_reads_is_refused() {
     }
 
     // a value that is looked into, but not where it holds the failure
-    let hollow = "box(width: 0mm, depth: 1mm, height: 1mm, center: ORIGIN)";
+    let hollow = "box(width: 0mm, depth: 1mm, height: 1mm, center: (0mm, 0mm, 0mm))";
     for (lines, at, hint) in [
         (
             format!(
