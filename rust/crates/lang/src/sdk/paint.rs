@@ -3,7 +3,7 @@
 use bloodcad::{Body, Color as Shown, Filament, Move, Painted, Solid};
 
 use super::{Color, Describe, FaceChoice};
-use crate::host::{List, Opaque, Registry};
+use crate::host::{List, Registry};
 
 impl Describe for Painted {
     fn describe(&self) -> String {
@@ -12,8 +12,6 @@ impl Describe for Painted {
         format!("Painted({}, {color})", self.solid().describe())
     }
 }
-
-impl Opaque for Painted {}
 
 pub(super) fn register(all: &mut Registry) {
     shapes(all);

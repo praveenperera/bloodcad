@@ -144,9 +144,10 @@ impl Cut {
     }
 
     /// Cuts through a place and takes away the side that `away` points to. Fails if that has no
-    /// length
+    /// length, or one that is no number
     pub fn plane(through: V3, away: V3) -> Result<Self, SheetError> {
-        if !through.is_finite() || !away.is_finite() || away.len() < 1e-9 {
+        // the square of a very long one is no number any more
+        if !through.is_finite() || !(1e-9..f64::INFINITY).contains(&away.len()) {
             return Err(SheetError::NoDirection);
         }
         Ok(Self {

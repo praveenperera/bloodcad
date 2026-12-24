@@ -27,6 +27,29 @@ pub(super) struct Paint {
     of: Arc<[usize]>,
 }
 
+impl Paint {
+    /// The same filaments on what an edit left of the shape, or None if only the main one is left
+    fn on(&self, shape: kernel::Painted) -> Option<Self> {
+        let place_of = |color: kernel::Color| {
+            let mut all = self.filaments.iter();
+            all.position(|f| kernel::Color::from(f.color()) == color)
+        };
+        let colors = shape.triangle_colors();
+        // the whole has a color, so every face has one of these
+        let of = colors.iter().map(|c| c.and_then(place_of));
+        let of: Vec<usize> = of.map(|own| own.unwrap_or(self.main)).collect();
+        let is_left = |i: &usize| *i == self.main || of.contains(i);
+        let left: Vec<usize> = (0..self.filaments.len()).filter(is_left).collect();
+        let number = |i: usize| left.partition_point(|&own| own < i);
+        (left.len() > 1).then(|| Self {
+            filaments: left.iter().map(|&i| self.filaments[i].clone()).collect(),
+            main: number(self.main),
+            of: of.iter().map(|&i| number(i)).collect(),
+            shape,
+        })
+    }
+}
+
 impl Body {
     /// A body with faces in several filaments. Every color that the shape shows needs the filament
     /// with the same color in `filaments`
@@ -122,6 +145,26 @@ impl Body {
                 (solid, Some(Paint { shape, ..paint }))
             }
             None => (self.solid.0.moved(by)?, None),
+        };
+        Ok(Self {
+            solid: Solid(Arc::new(solid)),
+            paint,
+            ..self.clone()
+        })
+    }
+
+    /// The same body without the material in `tool`
+    ///
+    /// The new faces have the filament of the body. A filament whose faces are all gone goes with them
+    pub(crate) fn without(&self, tool: &kernel::Solid) -> std::result::Result<Self, ShapeError> {
+        let (solid, paint) = match &self.paint {
+            Some(paint) => {
+                // new faces look like the tool
+                let color = paint.filaments[paint.main].color();
+                let shape = paint.shape.cut(&tool.painted().with_color(color.into()))?;
+                (shape.solid().clone(), paint.on(shape))
+            }
+            None => (self.solid.0.cut(tool)?, None),
         };
         Ok(Self {
             solid: Solid(Arc::new(solid)),

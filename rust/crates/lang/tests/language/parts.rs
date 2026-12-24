@@ -1,7 +1,7 @@
 //! What a part is told about how it prints, all the way into its files
 
 use bloodcad::{Exceptions, Export};
-use bloodcad_check::{Limits, read_file, read_project};
+use bloodcad_check::{Limits, Verdict, read_file, read_project};
 use bloodcad_lang::source::Source;
 use tempfile::TempDir;
 
@@ -230,4 +230,28 @@ fn values_without_a_name_go_where_they_went_before_there_was_a_bed() {
         let told: Vec<String> = told.collect();
         assert!(told.is_empty(), "{}", told.join("\n"));
     }
+}
+
+#[test]
+fn a_relief_goes_with_a_bed_with_turns_and_with_painted_faces() {
+    let bar = "split(\"bar\", bar, seams: [middle], bed: \"bar\".side(0, of: 4), prints: [as_modeled], relief: .By(0.5mm))?";
+    let (folder, _) = export(&model(BAR, bar), &[]);
+    // the first piece stands on 50 x 20 mm, and the other one on 50 x 10 mm
+    for (number, deep) in [(1, 20.0), (2, 10.0)] {
+        let file = folder.path().join(format!("parts/bar-{number}.stl"));
+        let mesh = &read_file(&file, &Limits::USUAL).unwrap()[0].mesh;
+        let Verdict::Clean(sound) = mesh.report().verdict() else {
+            panic!("bar-{number} has a fault");
+        };
+        let wanted = 10_000.0 - 0.2 * (50.0 * deep - 49.0 * (deep - 1.0));
+        assert!((sound.volume() - wanted).abs() < 0.01, "{number}");
+    }
+
+    let tile = "part_of_bodies(\"tile\", [painted_body(\"tile\", shape, [white, red])?], relief: .By(0.3mm))?";
+    let (_folder, made) = export(&model(TILE, tile), &[]);
+    let project = read_project(&made.files[0], &Limits::USUAL).unwrap();
+    let body = &project.items[0].bodies[0];
+    assert_eq!(body.material.as_ref().unwrap().name, "white");
+    let colored: Vec<(&str, f64)> = body.colored.iter().map(|(m, a)| (&*m.name, *a)).collect();
+    assert_eq!(colored, [("red", 800.0)]);
 }

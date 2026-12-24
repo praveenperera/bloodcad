@@ -857,6 +857,35 @@ fn the_filaments_of_painted_faces_are_told_beside_the_one_of_the_body() {
 }
 
 #[test]
+fn a_failure_without_an_answer_is_a_warning_and_the_files_are_written() {
+    let steps = "    let holes = for i in 0..=1 { circle(radius: i * 2mm) }
+    dbg(holes[1]?.area())
+    design(parts: [part(\"block\", block)?], requirements: [])";
+    let text = BLOCK.replace(
+        "    design(parts: [part(\"block\", block)?], requirements: [])",
+        steps,
+    );
+    let folder = Folder::new("unanswered", &[("block.bcad", &text)]);
+    let (exit, text) = folder.told(&["export", "block.bcad", "--out", "made"]);
+    assert_eq!(exit, 0, "{text}");
+    assert_has(
+        &text,
+        &[
+            "warning[unanswered_failure]: this step failed, and nothing answered it",
+            "circle(radius: i * 2mm)",
+            "\nok, ",
+        ],
+    );
+    assert!(folder.0.join("made/block.3mf").exists(), "{text}");
+    let (exit, json) = folder.told(&["check", "block.bcad", "--json"]);
+    assert_eq!(exit, 0, "{json}");
+    assert_has(
+        &json,
+        &[r#""code":"unanswered_failure""#, r#""severity":"warning""#],
+    );
+}
+
+#[test]
 fn one_text_gives_the_same_errors_in_every_process() {
     // each of them could be told in more than one way: which type holds itself, the order of the enums that have a case, and which
     // of two names that are as near is meant

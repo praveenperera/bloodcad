@@ -17,6 +17,9 @@ use crate::name::Name;
 use crate::place::Move;
 use crate::point::Point2;
 use crate::print::{MOST_PLATES, check_brim};
+use crate::printer::{Fit, Gap};
+use crate::relief::{Relief, check_relief};
+use crate::require::{GAP_WITHIN, GapLimits};
 use crate::solid::Solid;
 use crate::split::Whole;
 
@@ -192,6 +195,8 @@ pub(crate) struct PartOptions {
     pub(crate) place: Move,
     pub(crate) berth: Berth,
     pub(crate) pieces: usize,
+    /// The room that the pieces need to come apart
+    pub(crate) body_gap: Gap,
     pub(crate) least_contact: Area,
     pub(crate) most_overhang: Option<Area>,
     pub(crate) most_reach: Option<Length>,
@@ -199,7 +204,11 @@ pub(crate) struct PartOptions {
     pub(crate) least_width: Option<Length>,
     pub(crate) supports: Option<Supports>,
     pub(crate) brim: Option<Brim>,
+    pub(crate) relief: Option<Relief>,
 }
+
+/// The room between bodies that print together, where nobody asks for another one
+const USUAL_BODY_GAP: Gap = Gap::Fit(Fit::Sliding);
 
 impl Default for PartOptions {
     fn default() -> Self {
@@ -209,6 +218,7 @@ impl Default for PartOptions {
             place: Move::NONE,
             berth: Berth::Anywhere,
             pieces: 1,
+            body_gap: USUAL_BODY_GAP,
             least_contact: Area::mm2(10.0),
             most_overhang: None,
             most_reach: None,
@@ -216,6 +226,7 @@ impl Default for PartOptions {
             least_width: None,
             supports: None,
             brim: None,
+            relief: None,
         }
     }
 }
@@ -228,6 +239,7 @@ impl Digested for PartOptions {
             place,
             berth,
             pieces,
+            body_gap,
             least_contact,
             most_overhang,
             most_reach,
@@ -235,6 +247,7 @@ impl Digested for PartOptions {
             least_width,
             supports,
             brim,
+            relief,
         } = self;
         // a part without one is written as it always was
         if let Some(face) = bed {
@@ -255,6 +268,11 @@ impl Digested for PartOptions {
             supports,
             brim,
         ]);
+        d.added(
+            "body gap",
+            Some(body_gap).filter(|&&gap| gap != USUAL_BODY_GAP),
+        );
+        d.added("relief", relief.as_ref());
     }
 }
 
@@ -470,6 +488,29 @@ impl Part {
         Ok(self.with(|o| o.pieces = count))
     }
 
+    /// The least gap between those pieces, as a class or a [`Clearance`](crate::Clearance). Without
+    /// this it is that of a sliding fit
+    ///
+    /// Pieces that print together have to come apart, so `Press` is refused, and so is a length that
+    /// pieces which touch would pass
+    pub fn with_body_gap(&self, gap: impl Into<Gap>) -> Result<Self> {
+        let gap = gap.into();
+        match gap {
+            Gap::Fit(Fit::Press) => {
+                let reason =
+                    "a press fit has no gap, and pieces that print together have to come apart";
+                let fault = self.refused(FaultCode::NoGap, reason);
+                return Err(fault.hint("ask for a class with a gap, or for a length"));
+            }
+            Gap::Fit(_) => {}
+            Gap::Exact(gap) => {
+                GapLimits::new(gap.gap().in_mm(), 0.0, GAP_WITHIN)
+                    .map_err(|e| e.about(format!("part {}, body gap", self.name())))?;
+            }
+        }
+        Ok(self.with(|o| o.body_gap = gap))
+    }
+
     /// The least area on the bed, in place of 10 mm²
     pub fn with_least_contact(&self, area: Area) -> Result<Self> {
         let area = self.limit(area)?;
@@ -513,6 +554,19 @@ impl Part {
     pub fn with_brim(&self, brim: Brim) -> Result<Self> {
         check_brim(brim).map_err(|e| e.about(format!("part {}, brim", self.name())))?;
         Ok(self.with(|o| o.brim = Some(brim)))
+    }
+
+    /// Narrows its first layer, which a printer squeezes wider than the rest. Without this it prints as
+    /// modeled
+    ///
+    /// Fits, contact, sizes and files are those of the narrowed part. The step itself is no overhang.
+    /// Of a split part it narrows the pieces, and not the loose pins. A part with a place that is too
+    /// narrow for it does not hold, and the report says where. `By` zero is the same as none
+    pub fn with_relief(&self, relief: Relief) -> Result<Self> {
+        check_relief(relief).map_err(|e| e.about(format!("part {}, relief", self.name())))?;
+        // nothing to take is no relief, so the design and its files stay the same
+        let is_none = matches!(relief, Relief::By(width) if width == Length::ZERO);
+        Ok(self.with(|o| o.relief = (!is_none).then_some(relief)))
     }
 
     /// The filament of the bodies that have none of their own. The last call counts

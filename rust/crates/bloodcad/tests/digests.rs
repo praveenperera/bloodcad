@@ -3,7 +3,7 @@
 use bloodcad::{
     Area, Body, Brim, Clearance, Color, Density, Design, Direction, Dovetails, FaceName, Filament,
     Fit, Joint, Length, Mass, Move, Painted, Part, PartFit, Pins, Plane, Point2, Point3, Printer,
-    Requirement, Seam, Solid, Supports, Volume, degrees, mm,
+    Relief, Requirement, Seam, Solid, Supports, Volume, degrees, mm,
 };
 
 fn block(x: f64) -> Solid {
@@ -147,6 +147,12 @@ fn different() -> Vec<Design> {
         with_base(base().with_brim(Brim::Width(mm(2.0))).unwrap()),
         with_base(base().with_brim(Brim::Width(mm(3.0))).unwrap()),
         with_base(base().with_brim(Brim::Off).unwrap()),
+        with_base(base().with_body_gap(Fit::Loose).unwrap()),
+        with_base(base().with_body_gap(within(0.2)).unwrap()),
+        with_base(base().with_body_gap(within(0.3)).unwrap()),
+        with_base(base().with_relief(Relief::ByPrinter).unwrap()),
+        with_base(base().with_relief(Relief::By(mm(0.2))).unwrap()),
+        with_base(base().with_relief(Relief::By(mm(0.3))).unwrap()),
         // filaments
         with_ink(1, "Red", 3),
         with_ink(2, "Red", 3),
@@ -221,6 +227,12 @@ fn everything_that_makes_a_design_another_one_is_in_its_digest() {
     }
     let again: Vec<String> = different().iter().map(|d| d.digest().to_string()).collect();
     assert_eq!(digests, again);
+}
+
+#[test]
+fn a_choice_that_is_the_usual_one_changes_no_digest() {
+    let asked = base().with_body_gap(Fit::Sliding).unwrap();
+    assert_eq!(with_base(asked).digest(), with_base(base()).digest());
 }
 
 /// Exports are known by their digest, so it may not change with the code

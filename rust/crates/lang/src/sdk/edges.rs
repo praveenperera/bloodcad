@@ -5,7 +5,7 @@ use bloodcad::{
 };
 
 use super::{Describe, EdgeFinder, FaceFinder};
-use crate::host::{List, Opaque, Registry};
+use crate::host::{List, Registry};
 
 /// The edges that a step works on: those that were found already, or a description of them
 #[derive(Clone)]
@@ -91,12 +91,6 @@ impl Describe for Across {
         }
     }
 }
-
-impl Opaque for Across {}
-impl Opaque for EdgeChoice {}
-impl Opaque for FaceChoice {}
-impl Opaque for EdgeRound {}
-impl Opaque for RadiusAt {}
 
 pub(super) fn register(all: &mut Registry) {
     all.widening(EdgeChoice::Found);

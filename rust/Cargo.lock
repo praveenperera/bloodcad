@@ -200,6 +200,7 @@ version = "0.1.0"
 dependencies = [
  "bloodcad",
  "bloodcad-check",
+ "bloodcad-trig",
  "bloodcad-units",
  "memory-stats",
  "sha2",

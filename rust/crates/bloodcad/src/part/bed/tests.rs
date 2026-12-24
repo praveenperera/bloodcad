@@ -9,6 +9,7 @@ use crate::part::{Body, Part};
 use crate::piece::PieceSet;
 use crate::place::{Direction, Move, Plane};
 use crate::printer::Printer;
+use crate::relief::Relief;
 use crate::report::Verdict;
 use crate::solid::Solid;
 use crate::{Color, Design, Filament, Point3, mm};
@@ -289,4 +290,27 @@ fn turns_are_the_shortest() {
         turn.point(kernel::v3(0.0, 1.0, 0.0)),
         kernel::v3(0.0, 1.0, 0.0)
     ));
+}
+
+#[test]
+fn a_relief_narrows_the_first_layer_on_the_face_for_the_bed() {
+    let plate = block("plate", [40.0, 20.0, 3.0], at(0.0, 0.0, 1.5));
+    let letters = block("letters", [20.0, 4.0, 0.8], at(0.0, 0.0, 2.6));
+    let bodies = vec![
+        Body::new("plate", &plate.cut(&letters).unwrap(), None).unwrap(),
+        Body::new("letters", &letters, None).unwrap(),
+    ];
+    let sign = Part::of_bodies("sign", bodies).unwrap();
+    let sign = sign.with_bed(&face("plate").end()).unwrap();
+    let sign = sign.with_relief(Relief::By(mm(0.3))).unwrap();
+    let made = pieces(sign);
+    let piece = &made.pieces[0];
+    let step = 0.2 * (800.0 - 39.4 * 19.4);
+    assert!((piece.lying.volume() - (2400.0 - step)).abs() < 1e-6);
+    // the letters looked up, and are in the first layers now
+    let low = piece.bodies[1].solid().kernel().bounds();
+    assert!(low.low.z.abs() < 1e-9 && (low.high.z - 0.8).abs() < 1e-9);
+    // the narrow layer is on top where it was modeled
+    let area = piece.placed.section_area(2.9).unwrap();
+    assert!((area - 39.4 * 19.4).abs() < 1e-6, "{area}");
 }

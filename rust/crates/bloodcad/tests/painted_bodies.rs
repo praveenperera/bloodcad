@@ -6,9 +6,9 @@ use std::path::Path;
 
 use bloodcad::{
     Body, Color, Design, Direction, Exceptions, FaceName, Fault, FaultCode, Filament, Move,
-    Painted, Part, Point3, Printer, Solid, Verified, degrees, mm,
+    Painted, Part, Point3, Printer, Relief, Solid, Verified, degrees, mm,
 };
-use bloodcad_check::{Limits, read_file, read_project};
+use bloodcad_check::{Limits, Verdict, read_file, read_project};
 use serde_json::Value;
 use tempfile::TempDir;
 
@@ -307,4 +307,52 @@ fn a_step_file_and_the_pictures_show_the_colors_of_the_faces() {
         fs::read(folder.path().join("pictures/parts/tile.png")).unwrap()
     };
     assert!(picture(&painted) != picture(&plain));
+}
+
+#[test]
+fn the_step_around_the_first_layer_has_the_filament_of_most_faces() {
+    let shape = with_faces(&plate().painted(), &["top"], RED);
+    let shape = with_faces(&shape, &["front"], BLUE);
+    let shape = with_faces(&shape, &["bottom", "right", "back", "left"], WHITE);
+    for filaments in [
+        [blue(), red(), white()],
+        [white(), red(), blue()],
+        [red(), blue(), white()],
+    ] {
+        let body = Body::painted("tile", &shape, &filaments).unwrap();
+        let part = part(body).with_relief(Relief::By(mm(0.3))).unwrap();
+        let folder = TempDir::new().unwrap();
+        verified(part).export(folder.path()).unwrap();
+        // the front loses its lowest 0.2 mm, and neither the new wall there nor the ledge is blue
+        let areas = [("PLA blue", 40.0 * 2.8), ("PLA red", 800.0)];
+        assert_shown(&shown(&folder.path().join("tile.3mf")), "PLA white", &areas);
+        let blue = heights_of_slot(folder.path(), 3);
+        assert!(blue.iter().all(|z| *z > 0.19), "{blue:?}");
+        let file = folder.path().join("parts/tile.stl");
+        let mesh = &read_file(&file, &Limits::USUAL).unwrap()[0].mesh;
+        let Verdict::Clean(sound) = mesh.report().verdict() else {
+            panic!("the file has a fault");
+        };
+        let volume = sound.volume();
+        let step = 0.2 * (800.0 - 39.4 * 19.4);
+        assert!((volume - (2400.0 - step)).abs() < 0.01, "{volume}");
+    }
+}
+
+#[test]
+fn a_filament_whose_faces_the_relief_takes_away_is_in_no_file() {
+    // a lip that reaches out 0.2 mm at one end, lower than the first layer
+    let at = Point3::new(mm(10.1), mm(0.0), mm(0.05));
+    let lip = Solid::block(mm(20.2), mm(10.0), mm(0.1), at).unwrap();
+    let solid = plate().join(&lip.named("lip").unwrap()).unwrap();
+    let end = solid.named_faces(&FaceName::feature("lip").side(1, 4));
+    let shape = solid.painted().with_color(WHITE);
+    let shape = shape.with_face_color(end.unwrap(), RED).unwrap();
+    let body = Body::painted("tile", &shape, &[red(), white()]).unwrap();
+    for (relief, areas) in [(0.0, &[("PLA red", 1.0)][..]), (0.3, &[])] {
+        let part = part(body.clone()).with_relief(Relief::By(mm(relief)));
+        let folder = TempDir::new().unwrap();
+        verified(part.unwrap()).export(folder.path()).unwrap();
+        assert_shown(&shown(&folder.path().join("tile.3mf")), "PLA white", areas);
+    }
 }

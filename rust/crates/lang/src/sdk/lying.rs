@@ -7,7 +7,7 @@
 use bloodcad::{FaceName, Move};
 
 use super::Describe;
-use crate::host::{List, Opaque, Registry};
+use crate::host::{List, Registry};
 
 /// The named face that a part stands on
 #[derive(Clone, Debug)]
@@ -28,9 +28,6 @@ impl Describe for PieceTurns {
         format!("PieceTurns({})", self.0.len())
     }
 }
-
-impl Opaque for BedFace {}
-impl Opaque for PieceTurns {}
 
 pub(super) fn register(all: &mut Registry) {
     all.widening(BedFace);

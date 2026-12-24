@@ -11,6 +11,7 @@ use crate::part::{Body, Brim, PartOptions};
 use crate::piece::{Piece, PieceSet};
 use crate::place::Move;
 use crate::point::Point3;
+use crate::printer::Printer;
 use crate::report::{Answer, Limits, Subject, Verdict};
 use crate::require::{FitRule, GAP_WITHIN, GapLimits, PartFit};
 
@@ -60,6 +61,7 @@ impl Whole<'_> {
         joints: &[Joints],
         cells: &Cells,
         pieces: &Pieces,
+        printer: &Printer,
         set: &mut PieceSet,
     ) -> Result<()> {
         self.check_prints(pieces.len())?;
@@ -77,7 +79,8 @@ impl Whole<'_> {
         for id in pieces.ids() {
             let name = out.names[id].clone();
             let body = Body::plain(name.clone(), pieces[id].clone(), self.filament.cloned());
-            let piece = Piece::new(name.clone(), &[body], &self.options_of(id))
+            let options = self.options_of(id);
+            let piece = Piece::new(name.clone(), self.name, &[body], &options, printer)
                 .map_err(|e| e.about(format!("part {name}")))?;
             set.pieces.push(piece);
             out.left -= pieces[id].volume();
@@ -85,7 +88,7 @@ impl Whole<'_> {
                 match joints {
                     Joints::Flat => {}
                     Joints::Pins(tool, places) => {
-                        out.add_pins(id, cutter, tool, places, set)?;
+                        out.add_pins(id, cutter, (tool, places), printer, set)?;
                     }
                     Joints::Tails(tool, places) => {
                         out.add_tails(id, cutter, tool, places, set)?;
@@ -141,8 +144,8 @@ impl Finish<'_> {
         &mut self,
         id: CellId,
         cutter: &Cutter,
-        tool: &PinTool,
-        places: &[Pin],
+        (tool, places): (&PinTool, &[Pin]),
+        printer: &Printer,
         set: &mut PieceSet,
     ) -> Result<()> {
         let step = cutter.step();
@@ -183,7 +186,13 @@ impl Finish<'_> {
                 let fit = Self::pin_fit(tool, piece, &name, Point3::ORIGIN)?;
                 set.fits.push(fit);
             }
-            set.pieces.push(Piece::new(name, &[body], &options)?);
+            set.pieces.push(Piece::new(
+                name,
+                self.whole.name,
+                &[body],
+                &options,
+                printer,
+            )?);
         }
         Ok(())
     }

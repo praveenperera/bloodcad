@@ -8,6 +8,7 @@ use crate::part::Part;
 use crate::piece::PieceSet;
 use crate::place::{Direction, Move, Plane};
 use crate::printer::Printer;
+use crate::relief::Relief;
 use crate::report::{Subject, Verdict};
 use crate::solid::Solid;
 use crate::{Design, FaceName, Point3, mm};
@@ -131,4 +132,16 @@ fn turns_that_would_do_nothing_or_change_the_shape_are_refused() {
         refused.reason.contains("may only turn and move"),
         "{refused}"
     );
+}
+
+#[test]
+fn a_relief_goes_around_each_piece_the_way_it_lies() {
+    let bar = bar(2, &Joint::Flat).with_prints(vec![turn(90.0)]).unwrap();
+    let made = cut(&bar.with_relief(Relief::By(mm(0.5))).unwrap());
+    // the first one stands on a side of 150 x 10 mm, and the other one lies on 150 x 20 mm
+    for (piece, deep) in made.pieces.iter().zip([10.0, 20.0]) {
+        let step = 0.2 * (150.0 * deep - 149.0 * (deep - 1.0));
+        let lost = 30_000.0 - piece.lying.volume();
+        assert!((lost - step).abs() < 1e-6, "{}: {lost}", piece.name);
+    }
 }

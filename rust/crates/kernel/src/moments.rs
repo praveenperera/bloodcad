@@ -184,7 +184,33 @@ mod tests {
     }
 
     #[test]
+    fn main_axes_and_solving_give_back_the_matrix_they_came_from() {
+        let m = Moments {
+            xx: 4.0,
+            yy: 3.0,
+            zz: 7.0,
+            xy: 1.0,
+            xz: -2.0,
+            yz: 0.5,
+        };
+        let axes = m.main_axes();
+        assert!(axes[0].value > axes[1].value && axes[1].value > axes[2].value);
+        let sum: f64 = axes.iter().map(|a| a.value).sum();
+        assert!((sum - 14.0).abs() < 1e-12, "{sum}");
+        for a in &axes {
+            assert!((a.axis.len() - 1.0).abs() < 1e-12, "{a:?}");
+            let off = m.times(a.axis) - a.axis * a.value;
+            assert!(off.len() < 1e-12, "{a:?}");
+        }
+        let x = v3(1.0, -2.0, 3.0);
+        assert!((m.solve(m.times(x)).unwrap() - x).len() < 1e-12);
+    }
+
+    #[test]
     fn a_flat_spread_has_no_single_answer() {
+        let mut line = Moments::default();
+        line.add(v3(1.0, 2.0, 3.0), 2.0);
+        assert_eq!(line.solve(v3(1.0, 1.0, 1.0)), None);
         let mut m = Moments::default();
         m.add(v3(1.0, 0.0, 0.0), 1.0);
         m.add(v3(0.0, 1.0, 0.0), 1.0);

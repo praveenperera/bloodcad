@@ -4,10 +4,10 @@ This table is for people who port the rest of the kernel, and for people who com
 for each file of the Blood package `cad` which module of `crates/kernel/src` holds it, and in what it differs. Whoever ports
 a function changes its row in the same commit.
 
-Seven areas have tables of their own: [choosing, measuring and features](PORTED-topology.md), [rounds, shells, sweeps, springs
+Eight areas have tables of their own: [choosing, measuring and features](PORTED-topology.md), [rounds, shells, sweeps, springs
 and threads](PORTED-curves.md), [fields, lattices and free-form surfaces](PORTED-fields.md), [files of other
 programs](PORTED-files.md), [surface detail](PORTED-detail.md), [assemblies, gears, joints and
-motion](PORTED-mechanisms.md), and [pictures](PORTED-pictures.md).
+motion](PORTED-mechanisms.md), [pictures](PORTED-pictures.md), and [options of parts](PORTED-kit.md).
 
 - **Ported**: every function that something ported needs is there, with the same method, constants and order of steps.
   What is missing of such a file stands in its row
@@ -41,7 +41,7 @@ motion](PORTED-mechanisms.md), and [pictures](PORTED-pictures.md).
 | Blood file | Rust module | State |
 | --- | --- | --- |
 | `affine` | `affine.rs` | Ported |
-| `boolean` | `boolean.rs`, `boolean/seams.rs`, `boolean/which.rs`, `clip.rs` (`settle_joins`) | Changed: the two solids are told apart by a type instead of flags, and the budget is asked between tries and every 4096 triangles. A Boolean cleans a draft in place, and walks only around points beside new triangles instead of around all. `BOTH_WAYS` left out: a test compares the results with and without shortcuts from outside. `union_of_pieces` not yet |
+| `boolean` | `boolean.rs`, `boolean/seams.rs`, `boolean/which.rs`, `clip.rs` (`settle_joins`) | Changed: the two solids are told apart by a type instead of flags, and the budget is asked between tries and every 4096 triangles. A Boolean cleans a draft in place, and walks only around points beside new triangles instead of around all. A wall or floor thinner than 0.00002 mm that a Boolean would leave opens, as no file can hold it. Blood keeps such a floor. `BOTH_WAYS` left out: a test compares the results with and without shortcuts from outside. `union_of_pieces` not yet |
 | `boolean_clean` | `boolean/clean.rs`, `boolean/clean/{merge,crumbs,untangle}.rs` | Ported |
 | `boolean_cross` | `boolean/cross.rs` | Ported |
 | `boolean_flatten` | `boolean/clean/{flatten,outline}.rs` | Ported |
@@ -135,7 +135,7 @@ These files of the package `kit` say how a part prints and what it is made of. T
 | --- | --- | --- |
 | `bed` | `part/bed.rs` | Changed: the bodies are looked through one by one and are not joined for it, so a name that is another face in another body is refused. The fault points at the lowest place. For a split part each piece is checked as in Blood, and the turn comes from the whole, so all pieces turn alike |
 | `filament` (a body without one) | `part.rs` (`Body::new`, `Part::with_filament`) | Changed: a filament for a part whose bodies all have their own is taken and does nothing. Blood refuses it |
-| `filament` (`Body.painted`), `print/project` (`Body.painted`) | `part/paint.rs`, `print/paint.rs` | Changed: colors and filaments are compared where the body is made and not when it goes into a part, and a body that shows one color is a plain one. `Body.without`, for the relief of the first layer, not yet |
+| `filament` (`Body.painted`), `print/project` (`Body.painted`) | `part/paint.rs`, `print/paint.rs` | Changed: colors and filaments are compared where the body is made and not when it goes into a part, and a body that shows one color is a plain one. Under a relief, a filament whose faces are all gone goes with them, as there |
 | `split` (`prints`) | `part.rs` (`Part::with_prints`), `split/prints.rs` | Changed: more turns than pieces are refused. Blood leaves the rest out without a word |
 
 ## A fault of Blood that Rust does not have
