@@ -1,16 +1,22 @@
 //! Many parts whose stress a formula gives, asked at loads around their limit
 //!
 //! `cargo test --release -p bloodcad-strength --test sweep -- --ignored --nocapture` prints how
-//! often each answer comes, and fails on a part that holds more than its formula allows. The
-//! formulas leave out what a corner adds, so the true stress is never below them
+//! often each answer comes, for `CASES` parts of each kind from `SEED` on, and fails on a part that
+//! holds more than its formula allows. The formulas leave out what a corner adds, so the true stress
+//! is never below them
 
 mod common;
 
 use std::fmt::Write;
+use std::sync::Arc;
 
-use bloodcad_kernel::{Direction, RoundOptions, Solid, V3, cylinder, v3};
-use bloodcad_strength::{Place, Verdict};
-use common::{around, boxed, face, loaded, plastic};
+use bloodcad_kernel::{Affine, Direction, RoundOptions, Solid, V3, cylinder, v3};
+use bloodcad_strength::{
+    Ask, Lasts, Load, Place, Print, Question, Safety, Service, Stacked, Supports, Temperature,
+    Verdict,
+};
+use bloodcad_units::{Force, Length, Positive};
+use common::{around, boxed, face, full, plastic};
 
 /// The careful end of both limits, in MPa
 const LIMIT: f64 = 30.0;
@@ -20,9 +26,26 @@ struct Case {
     name: String,
     part: Solid,
     held: Vec<Place>,
+    against: Vec<Place>,
     on: Place,
     toward: V3,
+    /// In newtons, for an even limit
     most: f64,
+    print: Print,
+}
+
+/// What all kinds share: the stress of the formula pulls along x
+fn case(name: String, part: Solid, held: Vec<Place>, on: Place, toward: V3, most: f64) -> Case {
+    Case {
+        name,
+        part,
+        held,
+        against: Vec::new(),
+        on,
+        toward,
+        most,
+        print: full(),
+    }
 }
 
 /// Numbers that look random and are the same each time
@@ -53,14 +76,14 @@ fn groove(d: &mut Dice) -> Case {
     let slot = boxed(v3(at, -1.0, left), v3(at + gap, wide + 1.0, t + 1.0));
     let of = |arm: f64, t: f64| LIMIT * wide * t * t / (6.0 * arm);
     let up = if d.between(0.0, 1.0) > 0.5 { 1.0 } else { -1.0 };
-    Case {
-        name: format!("groove {gap:.2} wide, {left:.2} of {t:.2} left at {at:.1} of {long:.1}"),
-        part: part.cut(&slot).unwrap(),
-        held: vec![face(0.0, wide / 2.0, t / 4.0)],
-        on: face(long, wide / 2.0, t / 4.0),
-        toward: v3(0.0, 0.0, up),
-        most: of(long, t).min(of(long - at, left)),
-    }
+    case(
+        format!("groove {gap:.2} wide, {left:.2} of {t:.2} left at {at:.1} of {long:.1}"),
+        part.cut(&slot).unwrap(),
+        vec![face(0.0, wide / 2.0, t / 4.0)],
+        face(long, wide / 2.0, t / 4.0),
+        v3(0.0, 0.0, up),
+        of(long, t).min(of(long - at, left)),
+    )
 }
 
 /// Two arms with a narrow gap between them, which are pulled apart at their ends
@@ -78,14 +101,14 @@ fn hairpin(d: &mut Dice) -> Case {
         v3(root, -1.0, t),
         v3(root + long + 1.0, wide + 1.0, t + gap),
     );
-    Case {
-        name: format!("hairpin with {gap:.2} between arms of {t:.2}, {long:.1} long"),
-        part: part.cut(&slot).unwrap(),
-        held: vec![face(root + long / 2.0, wide / 2.0, 0.0)],
-        on: face(root + long, wide / 2.0, high - t / 2.0),
-        toward: v3(0.0, 0.0, 1.0),
-        most: LIMIT * wide * t * t / (6.0 * long),
-    }
+    case(
+        format!("hairpin with {gap:.2} between arms of {t:.2}, {long:.1} long"),
+        part.cut(&slot).unwrap(),
+        vec![face(root + long / 2.0, wide / 2.0, 0.0)],
+        face(root + long, wide / 2.0, high - t / 2.0),
+        v3(0.0, 0.0, 1.0),
+        LIMIT * wide * t * t / (6.0 * long),
+    )
 }
 
 /// An arm with a rib below it. The end of the rib is farthest from the middle of the section
@@ -107,14 +130,14 @@ fn rib(d: &mut Dice) -> Case {
     let own = |w: f64, h: f64, z: f64| w * h * h * h / 12.0 + w * h * (z - middle).powi(2);
     let second = own(wide, t, t / 2.0) + own(thick, high, -high / 2.0);
     let far = (middle + high).max(t - middle);
-    Case {
-        name: format!("rib {thick:.2} by {high:.2} below {wide:.1} by {t:.2}, {long:.1} long"),
-        part: plate.union(&rib).unwrap(),
-        held: vec![face(0.0, y, t / 2.0)],
-        on: face(long, y, t / 2.0),
-        toward: v3(0.0, 0.0, 1.0),
-        most: LIMIT * second / (far * long),
-    }
+    case(
+        format!("rib {thick:.2} by {high:.2} below {wide:.1} by {t:.2}, {long:.1} long"),
+        plate.union(&rib).unwrap(),
+        vec![face(0.0, y, t / 2.0)],
+        face(long, y, t / 2.0),
+        v3(0.0, 0.0, 1.0),
+        LIMIT * second / (far * long),
+    )
 }
 
 /// A strip between two held sides with an even load, which takes F l / (2 w t^2) beside them
@@ -124,17 +147,17 @@ fn strip(d: &mut Dice) -> Case {
         d.between(5.0, 25.0),
         d.between(1.5, 4.0),
     );
-    Case {
-        name: format!("strip {long:.1} by {wide:.1} by {t:.2} between two walls"),
-        part: boxed(v3(0.0, 0.0, 0.0), v3(long, wide, t)),
-        held: vec![
+    case(
+        format!("strip {long:.1} by {wide:.1} by {t:.2} between two walls"),
+        boxed(v3(0.0, 0.0, 0.0), v3(long, wide, t)),
+        vec![
             face(0.0, wide / 2.0, t / 2.0),
             face(long, wide / 2.0, t / 2.0),
         ],
-        on: face(long / 2.0, wide / 2.0, t),
-        toward: v3(0.0, 0.0, -1.0),
-        most: LIMIT * 2.0 * wide * t * t / long,
-    }
+        face(long / 2.0, wide / 2.0, t),
+        v3(0.0, 0.0, -1.0),
+        LIMIT * 2.0 * wide * t * t / long,
+    )
 }
 
 /// A plate between two held sides far apart, loaded on a spot. Beside the walls it takes at least
@@ -143,14 +166,14 @@ fn plate(d: &mut Dice) -> Case {
     let (a, t) = (d.between(20.0, 40.0), d.between(1.6, 3.5));
     let wide = 2.2 * a;
     let spot = d.between(0.12, 0.25) * a;
-    Case {
-        name: format!("plate {a:.1} by {wide:.1} by {t:.2} with a load on {spot:.1}"),
-        part: boxed(v3(0.0, 0.0, 0.0), v3(a, wide, t)),
-        held: vec![face(0.0, wide / 2.0, t / 2.0), face(a, wide / 2.0, t / 2.0)],
-        on: around(a / 2.0, wide / 2.0, t, spot),
-        toward: v3(0.0, 0.0, -1.0),
-        most: LIMIT * t * t / (6.0 * 0.155),
-    }
+    case(
+        format!("plate {a:.1} by {wide:.1} by {t:.2} with a load on {spot:.1}"),
+        boxed(v3(0.0, 0.0, 0.0), v3(a, wide, t)),
+        vec![face(0.0, wide / 2.0, t / 2.0), face(a, wide / 2.0, t / 2.0)],
+        around(a / 2.0, wide / 2.0, t, spot),
+        v3(0.0, 0.0, -1.0),
+        LIMIT * t * t / (6.0 * 0.155),
+    )
 }
 
 /// A strip with a hole that is pulled along its length. What is left beside the hole takes it
@@ -166,15 +189,145 @@ fn hole(d: &mut Dice) -> Case {
         ..RoundOptions::default()
     };
     let pin = cylinder(r, t + 2.0, options).unwrap();
-    Case {
-        name: format!("hole of {r:.2} in {wide:.1} by {t:.2}"),
-        part: boxed(v3(0.0, 0.0, 0.0), v3(long, wide, t))
+    case(
+        format!("hole of {r:.2} in {wide:.1} by {t:.2}"),
+        boxed(v3(0.0, 0.0, 0.0), v3(long, wide, t))
             .cut(&pin)
             .unwrap(),
-        held: vec![face(0.0, wide / 2.0, t / 2.0)],
-        on: face(long, wide / 2.0, t / 2.0),
-        toward: v3(1.0, 0.0, 0.0),
-        most: LIMIT * (wide - 2.0 * r) * t,
+        vec![face(0.0, wide / 2.0, t / 2.0)],
+        face(long, wide / 2.0, t / 2.0),
+        v3(1.0, 0.0, 0.0),
+        LIMIT * (wide - 2.0 * r) * t,
+    )
+}
+
+/// An arm with a sharp notch from above
+fn notch(d: &mut Dice) -> Case {
+    let (long, wide, t) = (
+        d.between(18.0, 40.0),
+        d.between(4.0, 12.0),
+        d.between(2.5, 5.0),
+    );
+    let left = (t * d.between(0.35, 0.8)).max(0.85);
+    let at = long * d.between(0.2, 0.6);
+    let turn = Affine::turn_y(45.0).then(Affine::shift(v3(at, 0.0, left)));
+    let wedge = boxed(v3(-t, -1.0, 0.0), v3(0.0, wide + 1.0, t));
+    let wedge = wedge.moved(turn).unwrap();
+    let of = |arm: f64, t: f64| LIMIT * wide * t * t / (6.0 * arm);
+    let up = if d.between(0.0, 1.0) > 0.5 { 1.0 } else { -1.0 };
+    case(
+        format!("notch, {left:.2} of {t:.2} left at {at:.1} of {long:.1}"),
+        boxed(v3(0.0, 0.0, 0.0), v3(long, wide, t))
+            .cut(&wedge)
+            .unwrap(),
+        vec![face(0.0, wide / 2.0, t / 4.0)],
+        face(long, wide / 2.0, t / 4.0),
+        v3(0.0, 0.0, up),
+        of(long, t).min(of(long - at, left)),
+    )
+}
+
+/// An arm that lies on a support near its end, with an even load. The support takes most when it
+/// pushes at its near edge, and that leaves q a^2 / 8 - q c^2 / 4 at the wall
+fn propped(d: &mut Dice) -> Case {
+    let (long, wide, t) = (
+        d.between(20.0, 40.0),
+        d.between(5.0, 12.0),
+        d.between(1.5, 3.0),
+    );
+    let foot = d.between(1.5, 3.0);
+    let part = boxed(v3(0.0, 0.0, 0.0), v3(long, wide, t));
+    let below = boxed(v3(long - foot, 0.0, -1.0), v3(long, wide, 0.5));
+    let a = long - foot;
+    // a short arm also gives way sideways, which the wall gets less of
+    let share = (a * a / 8.0 - foot * foot / 4.0) / long * (1.0 - 2.0 * (t / a).powi(2));
+    Case {
+        against: vec![face(long - foot / 2.0, wide / 2.0, -1.0)],
+        ..case(
+            format!("arm {long:.1} by {wide:.1} by {t:.2} on a foot of {foot:.1}"),
+            part.union(&below).unwrap(),
+            vec![face(0.0, wide / 2.0, t / 2.0)],
+            face(long / 2.0, wide / 2.0, t),
+            v3(0.0, 0.0, -1.0),
+            LIMIT * wide * t * t / 6.0 / share,
+        )
+    }
+}
+
+/// An arm that ends in an upright, with a sharp corner between them, pushed along at its top
+fn ell(d: &mut Dice) -> Case {
+    let (long, wide, t) = (
+        d.between(10.0, 25.0),
+        d.between(5.0, 15.0),
+        d.between(1.5, 4.0),
+    );
+    let high = t + d.between(8.0, 25.0);
+    let lying = boxed(v3(0.0, 0.0, 0.0), v3(long, wide, t));
+    let upright = boxed(v3(long - t, 0.0, 0.0), v3(long, wide, high));
+    let arm = high - t / 2.0;
+    case(
+        format!("corner of {t:.2} by {wide:.1}, {long:.1} long and {high:.1} high"),
+        lying.union(&upright).unwrap(),
+        vec![face(0.0, wide / 2.0, t / 2.0)],
+        face(long - t / 2.0, wide / 2.0, high),
+        v3(1.0, 0.0, 0.0),
+        LIMIT * wide * t / (6.0 * arm / t + 1.0),
+    )
+}
+
+/// A round tube that is held at one end and pulled to the side at the other
+fn tube(d: &mut Dice) -> Case {
+    let (long, r) = (d.between(20.0, 40.0), d.between(3.0, 6.0));
+    let inner = r - d.between(0.9, 1.8);
+    let round = |r: f64, from: f64, to: f64| {
+        let part = cylinder(r, to - from, RoundOptions::default()).unwrap();
+        let low = part.bounds().low.z;
+        let lie = Affine::shift(v3(0.0, 0.0, from - low)).then(Affine::turn_y(90.0));
+        part.moved(lie).unwrap()
+    };
+    let part = round(r, 0.0, long);
+    let middle = (r + inner) / 2.0;
+    let second = std::f64::consts::PI * (r.powi(4) - inner.powi(4)) / 4.0;
+    case(
+        format!("tube of {r:.2} around {inner:.2}, {long:.1} long"),
+        part.cut(&round(inner, -1.0, long + 1.0)).unwrap(),
+        vec![face(0.0, middle, 0.0)],
+        face(long, middle, 0.0),
+        v3(0.0, 0.0, 1.0),
+        LIMIT * second / (r * long),
+    )
+}
+
+/// An arm with a filling. At most, the filling is as stiff as its share of the plastic
+fn hollow(d: &mut Dice) -> Case {
+    let (long, wide, t) = (
+        d.between(25.0, 45.0),
+        d.between(6.0, 14.0),
+        d.between(4.0, 9.0),
+    );
+    let print = Print {
+        filled: d.between(0.05, 0.5),
+        walls: d.between(2.0, 5.0) as u32,
+        lids: Positive::new(Length::mm(d.between(0.6, 1.4))).unwrap(),
+        ..full()
+    };
+    let (wall, lid) = (0.4 * f64::from(print.walls), print.lids.get().in_mm());
+    let of = |wide: f64, t: f64| wide.max(0.0) * t.max(0.0).powi(3) / 12.0;
+    let core = of(wide - 2.0 * wall, t - 2.0 * lid);
+    let second = of(wide, t) - (1.0 - print.filled) * core;
+    Case {
+        print,
+        ..case(
+            format!(
+                "arm {long:.1} by {wide:.1} by {t:.2}, {:.0}% full in {wall:.1} and {lid:.2}",
+                100.0 * print.filled
+            ),
+            boxed(v3(0.0, 0.0, 0.0), v3(long, wide, t)),
+            vec![face(0.0, wide / 2.0, t / 2.0)],
+            face(long, wide / 2.0, t / 2.0),
+            v3(0.0, 0.0, -1.0),
+            LIMIT * second / (t / 2.0) / long,
+        )
     }
 }
 
@@ -185,29 +338,62 @@ fn turned(c: Case, d: &mut Dice) -> Case {
         Place::Face { at } => Place::Face { at: turn(at) },
         Place::Around { at, wide } => Place::Around { at: turn(at), wide },
     };
+    let way = |v: V3| turn(v) - turn(V3::default());
+    let stacked = match c.print.stacked {
+        Stacked::Along(up) => Stacked::Along(Direction::new(way(up.vector())).unwrap()),
+        Stacked::Unknown => Stacked::Unknown,
+    };
     Case {
         name: format!("{}, turned", c.name),
         part,
         held: c.held.into_iter().map(place).collect(),
+        against: c.against.into_iter().map(place).collect(),
         on: place(c.on),
-        toward: turn(c.toward) - turn(V3::default()),
+        toward: way(c.toward),
         most: c.most,
+        print: Print { stacked, ..c.print },
     }
+}
+
+/// Layers that take less than the lines in them, and how the part lies in the printer. Gives the
+/// limit of the layers
+fn layered(c: &mut Case, d: &mut Dice) -> f64 {
+    let layers = LIMIT * d.between(0.3, 0.8);
+    let how = d.between(0.0, 4.0) as u32;
+    if c.print.filled < 1.0 || how == 0 {
+        return LIMIT;
+    }
+    if how == 1 {
+        c.name += &format!(", layers with {layers:.0} MPa");
+        return layers;
+    }
+    // the stress of the formula pulls the layers apart
+    c.most *= layers / LIMIT;
+    if how == 2 {
+        c.print.stacked = Stacked::Along(Direction::X);
+        c.name += &format!(", standing layers with {layers:.0} MPa");
+    } else {
+        c.print.stacked = Stacked::Unknown;
+        c.name += &format!(", layers with {layers:.0} MPa in no known way");
+    }
+    layers
 }
 
 /// Asks many cases of one kind, and says how the answers fell
 fn sweep(kind: &str, make: fn(&mut Dice) -> Case, seed: u64) {
-    let count: u32 = std::env::var("CASES").map_or(8, |n| n.parse().unwrap());
-    let mut d = Dice(seed);
+    let read = |name: &str, plain: u32| {
+        std::env::var(name).map_or(plain, |n| n.parse().expect("a whole number"))
+    };
+    let count = read("CASES", 8);
+    let mut d = Dice(seed + 100 * u64::from(read("SEED", 0)));
     let (mut out, mut wrong) = (String::new(), 0);
     let mut tally = [[0; 4]; 3];
     for n in 0..count {
-        let case = make(&mut d);
-        let case = if n % 2 == 1 {
-            turned(case, &mut d)
-        } else {
-            case
-        };
+        let mut case = make(&mut d);
+        let layers = layered(&mut case, &mut d);
+        if n % 2 == 1 {
+            case = turned(case, &mut d);
+        }
         // well below the formula, below it, and above it
         let band = (n as usize / 2) % 3;
         let share = [
@@ -215,17 +401,27 @@ fn sweep(kind: &str, make: fn(&mut Dice) -> Case, seed: u64) {
             d.between(0.5, 0.95),
             d.between(1.02, 1.4),
         ][band];
-        let toward = Direction::new(case.toward).unwrap();
-        let force = share * case.most;
+        let load = Load {
+            force: Positive::new(Force::newtons(share * case.most)).unwrap(),
+            toward: Direction::new(case.toward).unwrap(),
+            on: vec![case.on],
+        };
+        let supports = Supports {
+            held: case.held,
+            against: case.against,
+        };
+        let service = Service::new(Lasts::Moment, Temperature::ROOM);
         let begun = std::time::Instant::now();
-        let answer = loaded(
-            case.part,
-            case.held,
-            case.on,
-            toward,
-            force,
-            &plastic(LIMIT, LIMIT),
+        let answer = Question::new(
+            &Arc::new(case.part),
+            Ask::Carries(vec![load]),
+            supports,
+            service,
+            case.print,
+            &plastic(LIMIT, layers),
         )
+        .unwrap()
+        .with_safety(Safety::new(1.0).unwrap())
         .answer();
         let verdict = answer.verdict();
         tally[band][verdict as usize] += 1;
@@ -285,4 +481,34 @@ fn plates() {
 #[ignore = "takes minutes"]
 fn holes() {
     sweep("holes", hole, 6);
+}
+
+#[test]
+#[ignore = "takes minutes"]
+fn notches() {
+    sweep("notches", notch, 7);
+}
+
+#[test]
+#[ignore = "takes minutes"]
+fn props() {
+    sweep("props", propped, 8);
+}
+
+#[test]
+#[ignore = "takes minutes"]
+fn corners() {
+    sweep("corners", ell, 9);
+}
+
+#[test]
+#[ignore = "takes minutes"]
+fn tubes() {
+    sweep("tubes", tube, 10);
+}
+
+#[test]
+#[ignore = "takes minutes"]
+fn fillings() {
+    sweep("fillings", hollow, 11);
 }
