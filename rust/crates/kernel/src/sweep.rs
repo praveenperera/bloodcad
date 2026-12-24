@@ -12,6 +12,7 @@ mod prism;
 mod revolve;
 mod rings;
 mod round;
+mod screw;
 mod shaped;
 mod shares;
 mod smooth;
@@ -49,6 +50,9 @@ pub use prism::{ExtrudeOptions, ScaleLaw, extrude_beveled, extrude_shaped};
 pub use revolve::revolve;
 pub(crate) use revolve::{revolve_with, turn_steps};
 pub(crate) use rings::quad_twist;
+pub use screw::{
+    RidgeOptions, ThreadOptions, ThreadSize, thread_cutter, thread_ridge, threaded_rod,
+};
 pub(crate) use shaped::loft_paired;
 pub use shaped::{LoftCourse, LoftOptions, loft_shaped};
 pub use wall::SweepWall;
