@@ -401,6 +401,38 @@ fn an_end_of_a_grip_that_lies_beyond_the_part_does_not_count() {
     assert_eq!(refusal(&part, &on, endless).kind, Kind::TooFine);
 }
 
+#[test]
+fn slanted_grooves_keep_their_depth_between_their_ends() {
+    let part = upright(10.0, 30.0);
+    let on = standing(&part, v3(10.0, 0.0, 15.0));
+    // the full depth begins at a place whose share of it comes out as 1 or as the number before 1.
+    // The first two gave long triangles once, whose middle lay 0.09 mm deeper than the grooves
+    for run in [0.7, 1.9, 1.0, 1.3] {
+        for degrees in [-45.0, 30.0] {
+            for ends in [(RunOut(run), RunOut(run)), (RunOut(run), Open)] {
+                let o = GripOptions {
+                    pitch: 1.0,
+                    depth: 0.4,
+                    ..ending(grip(Diagonal(degrees), 20.0), ends.0, ends.1)
+                };
+                let g = cut(&part, &on, o);
+                let floor = START_FACE.behind(&part);
+                let deepest = g
+                    .solid
+                    .triangles()
+                    .filter(|&t| g.solid.face_numbers()[t] == floor)
+                    .flat_map(|t| {
+                        let [a, b, c] = g.solid.triangle(t);
+                        [(a, b), (b, c), (c, a)].map(|(p, q)| radius_of((p + q) * 0.5))
+                    })
+                    .fold(f64::INFINITY, f64::min);
+                // a facet lies up to a chord of 0.01 mm below its corners
+                assert!(deepest > 9.59 - 1e-9, "{run} {degrees} {deepest}");
+            }
+        }
+    }
+}
+
 /// A part from an arc around a point of the sketch, `ring` from the axis
 struct Bent {
     part: Solid,
