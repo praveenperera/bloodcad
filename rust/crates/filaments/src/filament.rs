@@ -16,10 +16,11 @@ use crate::catalog::{Catalog, Choice, DataError, DatasetVersion, NoProduct};
 use crate::confirmed::Confirmed;
 use crate::contents::Contents;
 use crate::digest::sha256;
+use crate::outlook::fits_untreated;
 use crate::published::{Condition, Direction, Kind, Process, Published, SourceType, Specimen};
 use crate::state::{TakesWater, Treated, Water, is_polyamide, of_words};
 use crate::supplement::{
-    CatalogBars, Color, Document, Made, Measured, Reading, Record, Settings, SourceFile,
+    CatalogBars, Color, Document, Made, Meaning, Measured, Reading, Record, Settings, SourceFile,
     SourceKind, Supplement, Tested, Whose, date, in_words,
 };
 
@@ -141,6 +142,8 @@ pub struct Fact {
     pub printed: String,
     /// The same as stresses, for every strength and stiffness, also where nothing else is known about the test
     pub stress: Option<Values<Pressure>>,
+    /// The number behind `±` as a stress, and what the source means by it
+    pub spread: Option<(Pressure, Known<Meaning>)>,
     /// Where it can be read
     pub source: Source,
     /// What a reader has to know before relying on it
@@ -238,6 +241,7 @@ pub enum FilamentError {
 pub struct Filament {
     selection: Selection,
     profile: Profile,
+    for_untreated: Profile,
     contents: Contents,
     takes_water: Option<TakesWater>,
     facts: Vec<Fact>,
@@ -380,13 +384,23 @@ impl Filament {
             Some(name) => Some(TakesWater::Polyamide(name.clone())),
             None => weaker_when_damp(&facts),
         };
+        let fits = |f: &&Fact| fits_untreated(f, takes_water.is_some());
+        let fitting = facts.iter().filter(fits);
+        let fitting = fitting.filter_map(|f| f.measurement.clone()).collect();
         Ok(Self {
             selection,
+            for_untreated: Profile::new(id, kind.clone(), fitting)?,
             profile: Profile::new(id, kind, measurements)?,
             contents,
             takes_water,
             facts,
         })
+    }
+
+    /// Only the measurements that may carry an answer for a part that was not treated. The types of the solver do not
+    /// tell them apart from the others
+    pub(crate) fn for_untreated(&self) -> &Profile {
+        &self.for_untreated
     }
 
     /// What was chosen, and from which data
@@ -569,6 +583,8 @@ fn of_sheet(choice: Choice<'_>, value: &Published, number: usize, supplement: &S
         confirmed,
         printed: value.as_printed(),
         stress: values(value),
+        spread: (value.plus_minus)
+            .and_then(|spread| Some((value.unit.stress(spread)?, Known::NotSaid))),
         source,
         note: join(&[
             told.and_then(|(_, bars)| bars.note.said()),
@@ -787,6 +803,13 @@ pub(crate) fn of_record(choice: Option<Choice<'_>>, document: &Document, record:
         temperature: record.temperature.clone(),
         bars: known(record.bars.said().and_then(|b| u32::try_from(*b).ok())),
     });
+    let results = match &record.measured {
+        Measured::Strength(r)
+        | Measured::Stiffness(r)
+        | Measured::BendingStrength(r)
+        | Measured::BendingStiffness(r) => Some(r),
+        _ => None,
+    };
     Fact {
         id: record.id.clone(),
         whose: record.whose.clone(),
@@ -806,13 +829,8 @@ pub(crate) fn of_record(choice: Option<Choice<'_>>, document: &Document, record:
             Reading::OffAGraph { .. } => Confirmed::ByEye(document.read_on),
         },
         printed: record.measured.as_printed().into(),
-        stress: match &record.measured {
-            Measured::Strength(r)
-            | Measured::Stiffness(r)
-            | Measured::BendingStrength(r)
-            | Measured::BendingStiffness(r) => Some(r.values.clone()),
-            _ => None,
-        },
+        stress: results.map(|r| r.values.clone()),
+        spread: results.and_then(|r| r.spread.clone()),
         source,
         note: join(&[reading.as_ref(), record.note.said(), document.note.said()]),
         measurement,

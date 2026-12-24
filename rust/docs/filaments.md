@@ -174,16 +174,21 @@ together, and what keeps the rest from being evidence. These rules hold:
 
 - A value of a maker is of the line, and every report and measurement says "measured on the line, not on one color"
 - A test of one color is of that color. If a paper does not say the color, it is of no color
-- A variant with something else in it than the line gets the values of the line as those of another product
+- A variant with something else in it than the line gets the values of the line as those of another product. That it
+  wears out a nozzle is nothing else if the line has fibers
 - A value without a direction, or from molded bars, is in the report and never becomes a limit
 - A number that nobody found in its document is in the report, marked, and never becomes a limit
 - Bars that were annealed or treated in another way tell only about a part that is treated in the same way. The report
   and every fact say so
 - The last lines of the report are for a part that was not treated. Treated bars, bars without a word on it, dry ones of
-  a plastic that takes water, and fewer than three without a `±` give no limit there. The `profile` still has them, with
-  their state in words, for whoever prints and treats a part in the same way
+  a plastic that takes water, fewer than three bars, and an average without its `±` or its weakest bar give no limit
+  there. If full bars of which the treatment or the number is not enough took less than the careful end of the good
+  ones, there is no limit at all. The `profile` still has them, with their state in words, for whoever prints and treats
+  a part in the same way
 - A polyamide (nylon, also with fibers) counts as damp unless its user says that it stays dry, and so does any filament
   whose damp bars were weaker. `Filament::takes_water` gives the reason
+- The report says what each `±` is, or that its source does not say it. The solver takes it as the standard deviation
+  only if the source calls it that or nothing
 - Two values that lie further apart than their `±` are both kept and shown, with what the tests differ in. For bars that
   are wet or printed fast, the report shows them next to the ones of the catalog
 - An answer has to hold the `selection`. When a dataset changes, its digest changes, and so an old answer is stale
@@ -254,7 +259,9 @@ They are never in the same number as the first 12.
 **No product has enough for a load that stays**, not even for an hour. For the first 12 products one test would change
 that: at least three printed bars of the product, not treated, that hold a load at 23 °C for as long as somebody asks.
 For a load along the layers these are flat bars with crossed lines, and for a load across the layers bars printed
-standing up. All others need a pull test as well.
+standing up. The 9 of Polymaker need the word on treatment as well, and all others a pull test. A way
+of printing (speed, nozzle, height or angles of the lines) that a source names needs a test of its own, and bars that
+broke within the time under no more stress count against the ones that held.
 
 ### Where the catalog says less than its sources
 

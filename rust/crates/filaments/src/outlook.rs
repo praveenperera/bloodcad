@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use bloodcad_strength::{
-    Known, Lasts, LineWay, Lines, Outcome, Pulled, Service, Temperature, Values,
+    Endured, Known, Lasts, LineWay, Lines, Outcome, Property, Pulled, Service, Temperature, Values,
 };
 use bloodcad_units::{Positive, Pressure, Time};
 
@@ -122,13 +122,16 @@ impl Filament {
             Fit::No => test,
         };
         let stay = |pull: Fit, across: bool, test: Lacks| match (pull, self.stays(across)) {
-            (Fit::Whole, true) => Lacks::Nothing,
-            (Fit::Whole, false) => test,
-            (_, true) => match across {
-                true => Lacks::PullAcross,
-                false => Lacks::PullAlong,
-            },
-            (_, false) => Lacks::TwoTests,
+            (Fit::Whole, Fit::Whole) => Lacks::Nothing,
+            (Fit::Whole | Fit::TreatmentNotSaid, Fit::Whole | Fit::TreatmentNotSaid) => {
+                Lacks::AWordOnTreatment
+            }
+            (Fit::Whole, Fit::No) => test,
+            (Fit::No, Fit::Whole) if across => Lacks::PullAcross,
+            (Fit::No, Fit::Whole) => Lacks::PullAlong,
+            (Fit::No, Fit::TreatmentNotSaid) | (Fit::TreatmentNotSaid | Fit::No, Fit::No) => {
+                Lacks::TwoTests
+            }
         };
         match question {
             Question::Along => pull(&|part| self.along(part), Lacks::PullAlong),
@@ -164,51 +167,40 @@ impl Filament {
         let facts = self.facts().iter().filter(|f| f.what == what);
         let right = facts.filter(|f| f.pulled.said().is_some_and(&is_right));
         right
-            .map(|f| self.fit(f, part, true))
+            .map(|f| fit(f, part, self.takes_water().is_some()))
             .min()
             .unwrap_or(Fit::No)
     }
 
-    /// Whether bars held a load for an hour
-    fn stays(&self, across: bool) -> bool {
-        self.facts().iter().any(|f| {
-            let Some(bloodcad_strength::Property::Endured(pulled, test)) =
-                f.measurement.as_ref().map(|m| &m.property)
-            else {
-                return false;
-            };
-            let is_right = match pulled {
-                Pulled::AcrossLayers => across,
-                Pulled::InLayers(Known::Is(LineWay::Crossed | LineWay::Square)) => !across,
-                Pulled::InLayers(_) => false,
-            };
-            is_right
-                && test.outcome == Outcome::Held
-                && test.time.get() >= Time::minutes(60.0)
-                && self.fit(f, &Treated::No, false) == Fit::Whole
-        })
-    }
-
-    fn fit(&self, fact: &Fact, part: &Treated, needs_spread: bool) -> Fit {
-        let has_heat = fact.measurement.as_ref().is_some_and(|m| {
-            let is_set = |method: &String| SET_THE_HEAT.iter().any(|name| method.contains(name));
-            match m.temperature {
-                Known::Is(heat) => heat >= Temperature::ROOM,
-                Known::NotSaid => needs_spread && m.method.said().is_some_and(is_set),
-            }
-        });
-        let is_right_water = self.takes_water().is_none() || fact.water == Known::Is(Water::Damp);
-        let fits = fact.bars == Bars::Printed
-            && matches!(fact.of, Of::TheLine | Of::ThisColor)
-            && fact.confirmed.is_found()
-            && (!needs_spread || fact.stress.as_ref().is_some_and(has_careful_end))
-            && has_heat
-            && is_right_water;
-        match (&fact.treated, fits) {
-            (Known::Is(state), true) if state == part => Fit::Whole,
-            (Known::NotSaid, true) if *part == Treated::No => Fit::TreatmentNotSaid,
-            _ => Fit::No,
-        }
+    /// Whether bars held a load for an hour, in every way of printing that somebody tested. One that nobody tested for
+    /// so long may be weaker
+    fn stays(&self, across: bool) -> Fit {
+        let is_right = |f: &&Fact| match f.pulled.said() {
+            Some(Pulled::AcrossLayers) => across,
+            Some(Pulled::InLayers(lines)) => !across && *lines != Known::Is(LineWay::Along),
+            None => false,
+        };
+        let is_plain =
+            |f: &&Fact| is_own_print(f) && !matches!(f.treated.said(), Some(Treated::Was(_)));
+        let own = self.facts().iter().filter(is_right).filter(is_plain);
+        let own: Vec<&Fact> = own.collect();
+        let takes_water = self.takes_water().is_some();
+        let held = |way: &Fact| {
+            let long = own.iter().filter(|f| {
+                endured(f).is_some_and(|test| {
+                    let is_long = test.time.get() >= Time::minutes(60.0);
+                    let is_known = way_of_lines_is_known(f);
+                    let broke = |other: &&Fact| broke_within_an_hour(other, test.stress.get());
+                    test.outcome == Outcome::Held && is_long && is_known && !own.iter().any(broke)
+                }) && !is_other_way(f, way)
+            });
+            let fits = long.map(|f| fit(f, &Treated::No, takes_water));
+            fits.min().unwrap_or(Fit::No)
+        };
+        let ways = own
+            .iter()
+            .filter(|f| matches!(f.what, What::Strength | What::Endured));
+        ways.map(|way| held(way)).max().unwrap_or(Fit::No)
     }
 
     /// Whether the solver of this version answers it
@@ -233,10 +225,95 @@ impl Filament {
     }
 }
 
-/// Three bars or more, or an average with a `±` that leaves something of it
-fn has_careful_end(values: &Values<Pressure>) -> bool {
+/// Whether a value may carry an answer for a part that was not treated
+pub(crate) fn fits_untreated(fact: &Fact, takes_water: bool) -> bool {
+    fit(fact, &Treated::No, takes_water) == Fit::Whole
+}
+
+fn fit(fact: &Fact, part: &Treated, takes_water: bool) -> Fit {
+    let stays = fact.what == What::Endured;
+    let has_heat = fact.measurement.as_ref().is_some_and(|m| {
+        let is_set = |method: &String| SET_THE_HEAT.iter().any(|name| method.contains(name));
+        match m.temperature {
+            Known::Is(heat) => heat >= Temperature::ROOM,
+            Known::NotSaid => !stays && m.method.said().is_some_and(is_set),
+        }
+    });
+    let fits = is_own_print(fact)
+        && (stays || has_careful_end(fact))
+        && has_heat
+        && (!takes_water || fact.water == Known::Is(Water::Damp));
+    match (&fact.treated, fits) {
+        (Known::Is(state), true) if state == part => Fit::Whole,
+        (Known::NotSaid, true) if *part == Treated::No => Fit::TreatmentNotSaid,
+        _ => Fit::No,
+    }
+}
+
+/// Printed bars of the chosen filament or of its line, with a value that stands in its source
+pub(crate) fn is_own_print(fact: &Fact) -> bool {
+    fact.bars == Bars::Printed
+        && matches!(fact.of, Of::TheLine | Of::ThisColor)
+        && fact.confirmed.is_found()
+}
+
+fn endured(fact: &Fact) -> Option<&Endured> {
+    match &fact.measurement.as_ref()?.property {
+        Property::Endured(_, test) => Some(test),
+        _ => None,
+    }
+}
+
+fn way_of_lines_is_known(fact: &Fact) -> bool {
+    fact.pulled.said() != Some(&Pulled::InLayers(Known::NotSaid))
+}
+
+/// Whether bars broke in an hour or less under no more than this. Only a test that was warmer than a room says nothing
+fn broke_within_an_hour(fact: &Fact, stress: Pressure) -> bool {
+    let is_warmer = (fact.measurement.as_ref())
+        .and_then(|m| m.temperature.said())
+        .is_some_and(|heat| *heat > Temperature::ROOM);
+    endured(fact).is_some_and(|test| {
+        test.outcome == Outcome::Broke
+            && test.stress.get() <= stress
+            && test.time.get() <= Time::minutes(60.0)
+            && !is_warmer
+    })
+}
+
+/// Whether both were printed in ways that are known to differ, in what changes how long a print holds
+fn is_other_way(a: &Fact, b: &Fact) -> bool {
+    fn differs<T: PartialEq>(a: &Known<T>, b: &Known<T>) -> bool {
+        a.said().zip(b.said()).is_some_and(|(a, b)| a != b)
+    }
+    a.settings
+        .said()
+        .zip(b.settings.said())
+        .is_some_and(|(a, b)| {
+            differs(&a.speed, &b.speed)
+                || differs(&a.layer, &b.layer)
+                || differs(&a.nozzle, &b.nozzle)
+                || differs(&a.nozzle_heat, &b.nozzle_heat)
+                || differs(&a.raster, &b.raster)
+        })
+}
+
+/// Three bars or more, or an average with its weakest bar or with a `±` that leaves something of it. Fewer than three
+/// bars tell nothing about how far others are from them
+fn has_careful_end(fact: &Fact) -> bool {
+    let bars = fact.measurement.as_ref().and_then(|m| m.bars.said());
+    if bars.is_some_and(|bars| *bars < 3) {
+        return false;
+    }
+    let Some(values) = &fact.stress else {
+        return false;
+    };
     match values {
         Values::Each(bars) => bars.len() >= 3,
+        Values::Average {
+            weakest: Known::Is(_),
+            ..
+        } if bars.is_some() => true,
         Values::Average {
             of,
             deviation: Known::Is(deviation),

@@ -129,7 +129,7 @@ fn a_value_of_the_line_never_becomes_a_test_of_a_color() {
         .report()
         .to_string();
     assert!(
-        shown.contains("49.8 ± 0.4 MPa, printed bars, measured on the line, not on one color"),
+        shown.contains("49.8 ± 0.4 MPa (the source does not say what ± means), printed bars, measured on the line, not on one color"),
         "{shown}"
     );
 }
@@ -899,4 +899,246 @@ fn the_guide_counts_what_the_data_hold() {
         ("too little", 8),
     ];
     assert_eq!(counts, BTreeMap::from(expected));
+}
+
+/// One record of a file of a paper about the Own Blend of a workshop, with its state, its speed and what was measured
+fn a_record(
+    id: &str,
+    direction: &str,
+    treated: &str,
+    speed: &str,
+    bars: u8,
+    measured: &str,
+) -> String {
+    format!(
+        r#"{{"id": "{id}", "direction": "{direction}", "treated": "{treated}", "bars": {bars}, "measured": {measured},
+          "print": {{"printer": "not said", "nozzle_mm": 0.4, "layer_mm": 0.2, "walls": 2, "infill_percent": 100, "pattern": "not said",
+            "raster": "±45°", "nozzle_celsius": "not said", "bed_celsius": "not said", "speed_mm_s": {speed}}}}}"#
+    )
+}
+
+fn a_blend(records: &[String]) -> Filament {
+    let text = format!(
+        r#"{{"source": {{"kind": "paper", "title": "Bars made for this test", "by": "a test", "address": "tests/filament.rs",
+          "published": "not said", "revision": "not said", "licence": "not said", "read_on": "2026-12-24", "note": "not said"}},
+        "shared": {{"product": {{"maker": "Workshop", "line": "Own Blend", "variant": "grey"}}, "made": "printed",
+          "standard": "not said", "conditioning": "not said", "water": "not said", "test_celsius": 23,
+          "humidity_percent": "not said", "found": "here", "reading": "printed", "note": "not said"}},
+        "records": [{}], "catalog_bars": []}}"#,
+        records.join(", ")
+    );
+    let file = [UsersFile::read("blend.json", &text).unwrap()];
+    Filament::from_files("Workshop", "Own Blend", Some("grey"), &file).unwrap()
+}
+
+const EACH: &str = r#"{"kind": "strength", "unit": "MPa", "each": [30, 33, 24, 31, 32]}"#;
+
+#[test]
+fn a_limit_rests_only_on_bars_that_fit() {
+    let up = |id: &str, treated: &str, bars: u8, each: &str| {
+        let measured = format!(r#"{{"kind": "strength", "unit": "MPa", "each": {each}}}"#);
+        a_record(id, "across the layers", treated, "40", bars, &measured)
+    };
+    let good = up("good", "no", 5, "[30, 33, 24, 31, 32]");
+    let limit = |others: &[String]| {
+        let records = [std::slice::from_ref(&good), others].concat();
+        a_blend(&records).report().enough.across_layers
+    };
+    let alone = limit(&[]).unwrap();
+    assert!((alone.range().average() - 30.0).abs() < 1e-9);
+    // stronger or weaker, neither annealed bars nor two of them change what the good ones give
+    for other in [
+        up("annealed", "annealed at 100 °C for 2 h", 3, "[60, 62, 64]"),
+        up("annealed", "annealed at 100 °C for 2 h", 3, "[10, 11, 12]"),
+        up("two", "no", 2, "[60, 62]"),
+        up("unknown", "not said", 3, "[60, 62, 64]"),
+    ] {
+        assert_eq!(limit(&[other]).unwrap(), alone);
+    }
+    // too little is known about these for a limit, and still they took less than its careful end of 20 MPa
+    for (id, treated, bars, each) in [
+        ("two", "no", 2, "[18, 40]"),
+        ("unknown", "not said", 3, "[18, 19, 40]"),
+    ] {
+        let ids = vec![format!("blend.json/{id}")];
+        assert_eq!(
+            limit(&[up(id, treated, bars, each)]),
+            Err(NotEnough::OthersTookLess(ids))
+        );
+    }
+
+    // the sheet of the line fits by the rules, which must not open the door for the annealed bars of a user
+    let black = r#"{"catalog": "overture/PLA/pla", "variant": "black"}"#;
+    let text = own_bars(black).replacen(
+        r#""treated": "not said""#,
+        r#""treated": "annealed at 100 °C""#,
+        1,
+    );
+    let file = [UsersFile::read("bars.json", &text).unwrap()];
+    let own = Filament::choose("overture/PLA/pla", Some("black"), &file).unwrap();
+    assert_eq!(own.lacks(Question::Across), Lacks::Nothing);
+    assert!(own.profile().strength_across_layers(MOMENT).is_ok());
+    let found = own.report().enough;
+    assert!(
+        matches!(found.across_layers, Err(NotEnough::Gap(_))),
+        "{found:?}"
+    );
+    assert!(
+        matches!(found.in_layers, Err(NotEnough::Gap(_))),
+        "{found:?}"
+    );
+}
+
+/// Every product that the guide counts for its line has a variant that gets the same, if the catalog has any of it
+#[test]
+fn what_a_line_is_enough_for_reaches_a_variant_of_it() {
+    let filled = filament("bambu_lab/PPS/pps_cf", Some("black"));
+    assert_eq!(filled.contents(), &Contents::AsLine);
+    assert_eq!(filled.lacks(Question::Across), Lacks::Nothing);
+
+    let all = outlook().unwrap();
+    let mut without = Vec::new();
+    for lacks in [
+        Lacks::Nothing,
+        Lacks::AWordOnTreatment,
+        Lacks::UntreatedBars,
+    ] {
+        let products = all[&Question::Across].lacking(lacks);
+        assert!(!products.is_empty());
+        for path in products {
+            let variants = &catalog().product(path).unwrap().variants;
+            if variants.is_empty() {
+                without.push(path.as_str());
+                continue;
+            }
+            let mut own = variants.iter().map(|v| filament(path, Some(&v.id)));
+            assert!(own.any(|f| f.lacks(Question::Across) == lacks), "{path}");
+        }
+    }
+    assert_eq!(
+        without,
+        ["overture/PETG/petg_refill", "overture/PA6/easy_nylon"]
+    );
+    // without fibers in the line, a color that wears out a nozzle has something in it
+    let glow = catalog().products().iter().find_map(|p| {
+        let is_it = |tags: &[String]| {
+            tags.iter().any(|t| t == "abrasive") && tags.iter().any(|t| t == "glow")
+        };
+        let variant = p.variants.iter().find(|v| is_it(&v.traits))?;
+        p.variants
+            .iter()
+            .any(|v| v.traits.is_empty())
+            .then_some((p, variant))
+    });
+    let (product, variant) = glow.unwrap();
+    assert!(
+        matches!(filament(&product.path, Some(&variant.id)).contents(), Contents::More(m) if m.contains(&"abrasive".into()))
+    );
+}
+
+#[test]
+fn the_weakest_bar_is_a_careful_end_from_three_bars_on() {
+    let up = |bars: u8, weakest: &str| {
+        let measured = format!(
+            r#"{{"kind": "strength", "unit": "MPa", "average": 36, "plus_minus": "not said", "weakest": {weakest}}}"#
+        );
+        a_blend(&[a_record(
+            "up",
+            "across the layers",
+            "no",
+            "40",
+            bars,
+            &measured,
+        )])
+    };
+    let limit = up(5, "30").report().enough.across_layers.unwrap();
+    assert!((limit.range().careful() - 24.0).abs() < 1e-9);
+    for few in [up(2, "30"), up(5, r#""not said""#)] {
+        assert_eq!(few.lacks(Question::Across), Lacks::PullAcross);
+    }
+}
+
+#[test]
+fn what_a_spread_means_stays_with_its_value() {
+    let with = |id: &str, average: f64, means: &str| {
+        let measured = format!(
+            r#"{{"kind": "strength", "unit": "MPa", "average": {average}, "plus_minus": 1.0, "means": "{means}", "weakest": "not said"}}"#
+        );
+        a_record(id, "across the layers", "no", "40", 5, &measured)
+    };
+    for (means, shown) in [
+        ("half of the range", "(± is the half of the range)"),
+        ("standard error", "(± is the standard error)"),
+        ("not said", "(the source does not say what ± means)"),
+    ] {
+        let two = a_blend(&[with("a", 40.0, means), with("b", 40.8, means)]);
+        let report = two.report();
+        assert_eq!(report.conflicts, [], "{means}");
+        assert!(report.to_string().contains(shown), "{report}");
+        let apart = a_blend(&[with("a", 40.0, means), with("b", 43.0, means)]);
+        assert_eq!(apart.report().conflicts.len(), 1, "{means}");
+    }
+}
+
+#[test]
+fn a_load_that_stays_needs_a_test_in_every_way_of_printing() {
+    let pull = |id: &str, treated: &str, speed: &str| {
+        a_record(id, "across the layers", treated, speed, 5, EACH)
+    };
+    let stay = |id: &str, treated: &str, speed: &str, stress: u8, minutes: u16, outcome: &str| {
+        let measured = format!(
+            r#"{{"kind": "endured", "stress": {stress}, "unit": "MPa", "time": {minutes}, "time_unit": "min", "outcome": "{outcome}"}}"#
+        );
+        a_record(id, "across the layers", treated, speed, 3, &measured)
+    };
+    let lacks = |records: &[String]| a_blend(records).lacks(Question::AcrossForAnHour);
+    let slow = pull("slow", "no", "40");
+    let held = stay("held", "no", "40", 20, 120, "held");
+    assert_eq!(lacks(&[slow.clone(), held.clone()]), Lacks::Nothing);
+    assert_eq!(lacks(std::slice::from_ref(&held)), Lacks::PullAcross);
+    assert_eq!(lacks(std::slice::from_ref(&slow)), Lacks::StayAcross);
+    assert_eq!(
+        lacks(&[slow.clone(), stay("short", "no", "40", 20, 50, "held")]),
+        Lacks::StayAcross
+    );
+
+    // fast prints were pulled, and nobody knows for how long they hold
+    let fast = pull("fast", "no", "200");
+    assert_eq!(
+        lacks(&[slow.clone(), fast.clone(), held.clone()]),
+        Lacks::StayAcross
+    );
+    let both = stay("fast-held", "no", "200", 5, 120, "held");
+    assert_eq!(
+        lacks(&[slow.clone(), fast, held.clone(), both]),
+        Lacks::Nothing
+    );
+
+    // bars that broke in the hour under no more than that
+    for (stress, minutes, lack) in [
+        (20, 10, Lacks::StayAcross),
+        (15, 10, Lacks::StayAcross),
+        (25, 10, Lacks::Nothing),
+        (20, 90, Lacks::Nothing),
+    ] {
+        let broke = stay("broke", "no", "40", stress, minutes, "broke");
+        assert_eq!(
+            lacks(&[slow.clone(), held.clone(), broke]),
+            lack,
+            "{stress} MPa, {minutes} min"
+        );
+    }
+
+    // one word on treatment is all that these lack
+    let unknown = stay("held", "not said", "40", 20, 120, "held");
+    assert_eq!(
+        lacks(&[slow.clone(), unknown.clone()]),
+        Lacks::AWordOnTreatment
+    );
+    assert_eq!(
+        lacks(&[pull("slow", "not said", "40"), unknown]),
+        Lacks::AWordOnTreatment
+    );
+    let annealed = stay("held", "annealed at 100 °C", "40", 20, 120, "held");
+    assert_eq!(lacks(&[slow, annealed]), Lacks::StayAcross);
 }

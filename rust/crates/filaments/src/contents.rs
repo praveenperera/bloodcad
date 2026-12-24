@@ -98,6 +98,13 @@ const WORDS: [(&str, &str); 64] = [
     ("zinc", PERHAPS_METAL),
 ];
 
+/// Fibers wear out a nozzle, so a line that has them is abrasive in every color
+const FIBERS: [&str; 3] = [
+    "contains_carbon_fiber",
+    "contains_glass_fiber",
+    "contains_kevlar",
+];
+
 /// What a variant is, next to its line
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Contents {
@@ -131,6 +138,9 @@ fn of_line(product: &Product) -> BTreeSet<&str> {
         let mut shared = tags(&first.traits);
         shared.retain(|tag| others.iter().all(|v| v.traits.iter().any(|own| own == tag)));
         line.extend(shared);
+    }
+    if FIBERS.iter().any(|fiber| line.contains(fiber)) {
+        line.insert("abrasive");
     }
     line
 }

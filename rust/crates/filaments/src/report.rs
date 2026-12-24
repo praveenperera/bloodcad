@@ -4,8 +4,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use bloodcad_strength::{
-    Gap, Known, Lasts, Limit, LineWay, Lines, Pulled, Service, Source, Stiffness, Temperature,
-    Unfit, Values,
+    Gap, Known, Lasts, Limit, LineWay, Lines, Profile, Pulled, Service, Source, Stiffness,
+    Temperature, Unfit, Values,
 };
 use bloodcad_units::Pressure;
 
@@ -13,9 +13,9 @@ use crate::catalog::Catalog;
 use crate::contents::Contents;
 use crate::filament::{Bars, Fact, Filament, FilamentError, Of, What};
 use crate::layers::{Layers, layers};
-use crate::outlook::{Lacks, Outlook, Question, outlook};
+use crate::outlook::{Lacks, Outlook, Question, is_own_print, outlook};
 use crate::published::Kind;
-use crate::state::Treated;
+use crate::state::{Treated, Water};
 
 /// How bars were pulled, as far as limits tell it apart
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -143,6 +143,9 @@ pub enum NotEnough {
     /// that was not treated: bars that were treated, or dry ones of a plastic that takes water, or fewer than three
     /// without a `±`
     ByTheRules(Lacks),
+    /// Other printed bars of the filament took less than what the good ones give at their careful end. Too little is said
+    /// about these for a limit, but they count against a part. Their ids
+    OthersTookLess(Vec<String>),
 }
 
 /// What the filament is enough for, for a load that comes and goes at once, in a room, on a part that was not treated
@@ -175,29 +178,63 @@ impl Filament {
             lasts: Lasts::Moment,
             warmest: Temperature::ROOM,
         };
-        let profile = self.profile();
         Report {
             filament: self,
             missing: missing(self.facts()),
             conflicts: conflicts(self.facts()),
             enough: Enough {
-                in_layers: self.by_the_rules(
-                    Question::Along,
-                    profile.strength_in_layers(Lines::Crossed, service),
-                ),
+                in_layers: self
+                    .by_the_rules(Question::Along, |p| {
+                        p.strength_in_layers(Lines::Crossed, service)
+                    })
+                    .and_then(|limit| self.unless_others_took_less(limit, false)),
                 across_layers: self
-                    .by_the_rules(Question::Across, profile.strength_across_layers(service)),
-                stiffness: self.by_the_rules(Question::Bends, profile.stiffness(service)),
+                    .by_the_rules(Question::Across, |p| p.strength_across_layers(service))
+                    .and_then(|limit| self.unless_others_took_less(limit, true)),
+                stiffness: self.by_the_rules(Question::Bends, |p| p.stiffness(service)),
             },
         }
     }
 
-    /// The solver of this version knows nothing of treatment and water, so what it finds is checked again
-    fn by_the_rules<T>(&self, question: Question, found: Result<T, Gap>) -> Result<T, NotEnough> {
-        let found = found.map_err(NotEnough::Gap)?;
+    /// The solver of this version knows nothing of treatment and water, so it gets only the bars that fit. Its reasons
+    /// against all bars go first, since they say more
+    fn by_the_rules<T>(
+        &self,
+        question: Question,
+        find: impl Fn(&Profile) -> Result<T, Gap>,
+    ) -> Result<T, NotEnough> {
+        find(self.profile()).map_err(NotEnough::Gap)?;
         match self.lacks(question) {
-            Lacks::Nothing => Ok(found),
+            Lacks::Nothing => find(self.for_untreated()).map_err(NotEnough::Gap),
             lacks => Err(NotEnough::ByTheRules(lacks)),
+        }
+    }
+
+    fn unless_others_took_less(&self, limit: Limit, across: bool) -> Result<Limit, NotEnough> {
+        let careful = limit.range().careful();
+        let is_right = |f: &&Fact| match f.pulled.said() {
+            Some(Pulled::AcrossLayers) => across,
+            Some(Pulled::InLayers(_)) => !across,
+            None => false,
+        };
+        // bars that were treated or dry are of another state, and hollow ones or warm ones take less for that reason
+        let is_against = |f: &&Fact| {
+            let is_full = f.settings.said().and_then(|s| s.infill_percent.said());
+            let heat = f.measurement.as_ref().and_then(|m| m.temperature.said());
+            f.what == What::Strength
+                && is_own_print(f)
+                && !matches!(f.treated, Known::Is(Treated::Was(_)))
+                && !(self.takes_water().is_some() && f.water == Known::Is(Water::Dry))
+                && is_full.is_some_and(|percent| *percent >= 100.0)
+                && heat.is_none_or(|heat| *heat <= Temperature::ROOM)
+        };
+        let least = |f: &Fact| f.stress.as_ref().map(least);
+        let own = self.facts().iter().filter(is_right).filter(is_against);
+        let less = own.filter(|f| least(f).is_some_and(|least| least < careful));
+        let less: Vec<String> = less.map(|f| f.id.clone()).collect();
+        match less.is_empty() {
+            true => Ok(limit),
+            false => Err(NotEnough::OthersTookLess(less)),
         }
     }
 }
@@ -234,13 +271,26 @@ fn missing(facts: &[Fact]) -> Vec<Missing> {
     missing
 }
 
-/// The value and what stands behind its `±`, in MPa
-fn spread(values: &Values<Pressure>) -> (f64, f64) {
+/// The least that a bar is known to have taken, or else the average, in MPa
+fn least(values: &Values<Pressure>) -> f64 {
     match values {
-        Values::Average { of, deviation, .. } => {
-            let spread = deviation.said().copied().map_or(0.0, Pressure::in_mpa);
-            (of.get().in_mpa(), spread)
-        }
+        Values::Average {
+            weakest: Known::Is(weakest),
+            ..
+        } => weakest.get().in_mpa(),
+        Values::Each(bars) => bars
+            .iter()
+            .map(|b| b.get().in_mpa())
+            .fold(f64::INFINITY, f64::min),
+        Values::Average { of, .. } | Values::Unnamed(of) => of.get().in_mpa(),
+    }
+}
+
+/// The value and what stands behind its `±`, whatever the source means by it, in MPa
+fn spread(fact: &Fact) -> Option<(f64, f64)> {
+    let behind = fact.spread.as_ref().map_or(0.0, |(s, _)| s.in_mpa());
+    Some(match fact.stress.as_ref()? {
+        Values::Average { of, .. } => (of.get().in_mpa(), behind),
         Values::Each(bars) => {
             let bars: Vec<f64> = bars.iter().map(|b| b.get().in_mpa()).collect();
             let average = bars.iter().sum::<f64>() / bars.len() as f64;
@@ -248,7 +298,7 @@ fn spread(values: &Values<Pressure>) -> (f64, f64) {
             (average, furthest.fold(0.0, f64::max))
         }
         Values::Unnamed(of) => (of.get().in_mpa(), 0.0),
-    }
+    })
 }
 
 /// A value that nobody found in its document is compared too, since a gap to another one may show that it is wrong
@@ -262,10 +312,9 @@ fn conflicts(facts: &[Fact]) -> Vec<Conflict> {
             if a.what != b.what || way != Way::of(&b.pulled) {
                 continue;
             }
-            let (Some(first), Some(second)) = (&a.stress, &b.stress) else {
+            let (Some((x, dx)), Some((y, dy))) = (spread(a), spread(b)) else {
                 continue;
             };
-            let ((x, dx), (y, dy)) = (spread(first), spread(second));
             // sheets round to about three digits
             if (x - y).abs() > dx + dy + 0.005 * x.max(y) {
                 conflicts.push(Conflict::Values {
@@ -284,12 +333,8 @@ fn conflicts(facts: &[Fact]) -> Vec<Conflict> {
     for y in yields {
         let same = |f: &&Fact| f.what == What::Strength && f.pulled == y.pulled && f.of == y.of;
         for s in facts.iter().filter(same) {
-            let is_above = |(y, s)| spread(y).0 > 1.005 * spread(s).0;
-            if y.stress
-                .as_ref()
-                .zip(s.stress.as_ref())
-                .is_some_and(is_above)
-            {
+            let is_above = |((y, _), (s, _))| y > 1.005 * s;
+            if spread(y).zip(spread(s)).is_some_and(is_above) {
                 conflicts.push(Conflict::YieldAboveStrength {
                     yields: named(y),
                     breaks: named(s),
@@ -457,7 +502,13 @@ fn write_fact(f: &mut fmt::Formatter<'_>, fact: &Fact, source: usize) -> fmt::Re
         Bars::NotPrinted => "bars that were not printed",
         Bars::NotSaid => "bars of an unknown kind",
     };
-    write!(f, "    {}, {made}", fact.printed)?;
+    write!(f, "    {}", fact.printed)?;
+    match &fact.spread {
+        Some((_, Known::Is(means))) => write!(f, " (± is the {means})")?,
+        Some((_, Known::NotSaid)) => f.write_str(" (the source does not say what ± means)")?,
+        None => {}
+    }
+    write!(f, ", {made}")?;
     if let Known::Is(conditioning) = &fact.conditioning {
         write!(f, ", before the test {conditioning}")?;
     }
@@ -501,6 +552,7 @@ fn closest(gap: &NotEnough) -> Option<Vec<&'static str>> {
         NotEnough::Gap(Gap::Evidence { unfit, .. }) => unfit,
         NotEnough::Gap(_) => return None,
         NotEnough::ByTheRules(_) => return Some(vec![NOT_BY_THE_RULES]),
+        NotEnough::OthersTookLess(_) => return Some(vec!["other bars of it took less"]),
     };
     let reasons = unfit.iter().map(|data| {
         let mut reasons: Vec<_> = data.reasons.iter().map(short).collect();
@@ -526,6 +578,10 @@ fn brief(gap: &NotEnough) -> String {
         }
         NotEnough::Gap(gap) => gap.to_string(),
         NotEnough::ByTheRules(lacks) => format!("missing: {lacks}{short}"),
+        NotEnough::OthersTookLess(ids) => format!(
+            "no limit, since other printed bars took less than the good ones give: {}",
+            ids.join(", ")
+        ),
     }
 }
 
