@@ -8,6 +8,7 @@ mod files;
 mod folders;
 mod lines;
 mod meshes;
+mod planted;
 mod shapes;
 mod skins;
 mod walls;
