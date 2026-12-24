@@ -33,6 +33,9 @@ namespace cad
 pub fn box_hinge(spec: BoxHingeSpec) -> Joint fails { ShapeError, JointError } {
     let c = spec.clearance
     let small = HingeSpec { length: spec.length, pin: spec.pin, leaf: 0.0, thickness: spec.lid, wall: spec.wall, knuckles: spec.knuckles, clearance: c }
+    joint_size("lid", spec.lid, JOINT_WALL, small.hole() + spec.wall - c / 2.0)?
+    // the head of a screw is about twice as wide as the screw, and has to clear a box that is longer than the hinge
+    if spec.held is .Screw { .. } { joint_size("wall", spec.wall, spec.pin * JOINT_ROUND - small.hole())? }
     // a strip that is as wide as nothing else needs, for your own lid to overlap
     let leaf = (small.hole() + spec.wall) / JOINT_ROUND + c + 1.0
     let h = HingeSpec { leaf, ..small }.shape(small.hole(), c, JOINT_GAP)?

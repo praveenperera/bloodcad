@@ -75,6 +75,13 @@ fn HingeShape.pin_fit(h: HingeShape, move bore: Solid, move pin: Solid, axis: Pi
     PinFit { bore, extra: JointExtra { solid: pin, place, way_in: .Some(joint_slide_in(place, X_AXIS, long + 1.0)), kept } }
 }
 
+/// The part of a pin on each side of the middle of the hinge
+fn HingeShape.pin_ends(h: HingeShape, pin: Solid) -> Vec<Solid> fails { ShapeError } {
+    let far = 2.0 * h.spec.length + 100.0
+    let side = box(far, far, far, .Corner(v3(h.spec.length / 2.0, -far / 2.0, -1.0)))?
+    [cut(pin, side)?, intersect(pin, side)?]
+}
+
 /// A pin whose end is split. Its prongs bend toward each other along the bed, and so along their layers
 fn HingeShape.snap_pin(h: HingeShape, allowed: f64, axis: PinAxis) -> PinFit fails { ShapeError, JointError } {
     let (c, r, end) = (h.spec.clearance, h.spec.pin / 2.0, h.spec.length)
@@ -94,8 +101,9 @@ fn HingeShape.snap_pin(h: HingeShape, allowed: f64, axis: PinAxis) -> PinFit fai
     if !(allowed > 0.0 && allowed < 1.0) { fail .BadSize { name: "allowed strain" } }
     // just as long as the strain asks for, and the slot has to end before the first knuckle does
     let long = (1.5 * thick * out / allowed).sqrt().max(3.0 * thick)
-    let most = catch_at - slot / 2.0 - h.start(1)
-    if long > most { fail .TooMuchStrain { strain: 1.5 * thick * out / (most * most), allowed } }
+    let missing = long - (catch_at - slot / 2.0 - h.start(1))
+    // a longer hinge gives all of its length but that of the first knuckle to them
+    if missing > 0.0 { fail .TooSmall { name: "length", size: end, least: end + missing / (1.0 - 1.0 / h.spec.knuckles.to_f64()) } }
 
     // from above, the barbs end in a tip that finds the hole
     let tip = r - PIN_TIP
@@ -121,8 +129,9 @@ fn HingeShape.snap_pin(h: HingeShape, allowed: f64, axis: PinAxis) -> PinFit fai
     let squeezed = union(shaft, intersect(pin_bar(r, catch_at, end)?, from_above)?)?
 
     let bore = union(axis.hole(h.spec.hole(), -1.0, end + 1.0)?, axis.hole(room, step, end + 1.0)?)?
-    let kept = JointKept.Caught { on_way: h.flat_pin(squeezed)?, play: 2.0 * c + 0.1 }
-    PinFit { strain: .Some(1.5 * thick * out / (long * long)), ..h.pin_fit(bore, h.flat_pin(pin)?, axis, h.spec.pin_low(), end, kept) }
+    let flat = h.flat_pin(pin)?
+    let kept = JointKept.Caught { on_way: h.flat_pin(squeezed)?, ends: h.pin_ends(flat)? }
+    PinFit { strain: .Some(1.5 * thick * out / (long * long)), ..h.pin_fit(bore, flat, axis, h.spec.pin_low(), end, kept) }
 }
 
 /// A piece of filament with a melted head at both ends
@@ -135,7 +144,9 @@ fn HingeShape.melted_pin(h: HingeShape, axis: PinAxis) -> PinFit fails { ShapeEr
     let both = union(one, pin_bar(head, end + c, end + c + JOINT_WALL)?)?
     let on_way = union(one, pin_bar(r, end, end + c + stock)?)?
     let up = Affine.shift(v3(0.0, 0.0, head))
-    h.pin_fit(axis.hole(h.spec.hole(), -1.0, end + 1.0)?, both.moved(up)?, axis, head, end + stock + c, .Caught { on_way: on_way.moved(up)?, play: 2.0 * c + 0.1 })
+    let pin = both.moved(up)?
+    let kept = JointKept.Caught { on_way: on_way.moved(up)?, ends: h.pin_ends(pin)? }
+    h.pin_fit(axis.hole(h.spec.hole(), -1.0, end + 1.0)?, pin, axis, head, end + stock + c, kept)
 }
 
 /// A metal pin or a screw that makes its own way into the last knuckle, whose hole is `narrow` mm wide
@@ -153,5 +164,7 @@ fn HingeShape.biting_pin(h: HingeShape, narrow: f64, closed: bool, axis: PinAxis
     let low = if closed { r } else { 2.0 * r }
     let there = Affine.shift(v3(0.0, axis.y, axis.z))
     let grip = cut(pin_bar(r, bite, stop)?.moved(there)?, tight)?
-    h.pin_fit(bore, shaft.moved(Affine.shift(v3(0.0, 0.0, low)))?, axis, low, end, .Bites { room: axis.hole(h.spec.hole(), bite - 0.1, past)?, grip })
+    let pin = shaft.moved(Affine.shift(v3(0.0, 0.0, low)))?
+    let kept = JointKept.Bites { room: axis.hole(h.spec.hole(), bite - 0.1, past)?, grip, ends: h.pin_ends(pin)? }
+    h.pin_fit(bore, pin, axis, low, end, kept)
 }

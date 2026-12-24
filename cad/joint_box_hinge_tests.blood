@@ -60,12 +60,22 @@ test "a pin that lost its hold falls out" {
     let open = joint_bar(joint_round(0.0, 0.0, 3.5)?, 27.0, 41.0)?
     for spec in deep_pins() {
         let j = box_hinge(spec)?
-        let .Some(e) = j.extra else { assert false; return }
-        let axis = e.place.map().point(e.solid.bounds().center())
+        // the wall of 1.8 mm around the hole ends flush with the lid, 62.25 mm above the bed
+        let barrel = spec.pin / 2.0 + 0.26 + 1.8
+        let axis = v3(0.0, barrel / JOINT_ROUND + 0.25, 62.25 - barrel)
         let bored = j.cut_first(open.moved(Affine.shift(v3(0.0, axis.y, axis.z)))?)?
-        // a slot behind the last knuckle, which is loose after that
-        let off = j.cut_first(box(14.0, 0.5, 70.0, .Corner(v3(26.0, 0.1, 0.0)))?)?
-        assert off.first().bodies().len() == 2 && joint_verdict(off)? == "falls out"
+        // a slot behind the last knuckle or the first one, and one between lid and knuckle. What is loose holds nothing
+        for x in [26.0f64, -1.0] {
+            let off = j.cut_first(box(15.0, 0.5, 70.0, .Corner(v3(x, 0.1, 0.0)))?)?
+            assert off.first().bodies().len() == 2 && joint_verdict(off)? == "first in pieces"
+        }
+        assert joint_verdict(j.cut_second(box(60.0, 0.1, 70.0, .Corner(v3(-10.0, -0.2, -1.0)))?)?)? == "second in pieces"
+        // both knuckles or one of them open from above, where the lid takes a loose pin along, or tilts it
+        for (from, to) in [(-10.0f64, 60.0f64), (-10.0, 20.0), (20.0, 60.0)] {
+            assert joint_verdict(j.cut_first(box(to - from, 30.0, 20.0, .Corner(v3(from, 0.1, axis.z)))?)?)? == "falls out"
+        }
+        // a block closes the hole of the last knuckle
+        assert joint_verdict(j.join_first(box(12.0, 5.0, 5.0, .Corner(v3(28.0, axis.y - 2.5, axis.z - 2.5)))?)?)? == "blocked 1"
         // melted filament has nothing to hold on to but the last knuckle
         assert joint_verdict(if spec.held is .Filament { j.cut_first(far)? } else { bored })? == "falls out"
     }
@@ -88,7 +98,6 @@ fn deep_said(spec: BoxHingeSpec) -> str fails { ShapeError, JointError } {
         JointError.TooSmall { name, .. } => "small $name"
         JointError.TooLarge { name, .. } => "large $name"
         JointError.BadSize { name } => "bad $name"
-        JointError.TooMuchStrain { .. } => "strain"
         _ => ?
     }
 }
@@ -98,11 +107,25 @@ test "a box hinge refuses what cannot hold or print" {
     assert deep_said(BoxHingeSpec { pin: 2.8, ..snaps })? == "small pin"
     assert deep_said(BoxHingeSpec { wall: 1.2, ..snaps })? == "small wall"
     assert deep_said(BoxHingeSpec { length: 8.0, ..snaps })? == "small length of a knuckle"
-    assert deep_said(BoxHingeSpec { held: .Snaps { allowed_strain: 0.001 }, ..snaps })? == "strain"
+    assert deep_said(BoxHingeSpec { held: .Snaps { allowed_strain: 0.001 }, ..snaps })? == "small length"
+    assert deep_said(BoxHingeSpec { lid: 3.0, pin: 1.75, held: .Filament, ..snaps })? == "large lid"
+    // the head of an M5 screw would meet the wall of a longer box
+    let screw = BoxHingeSpec { pin: 5.0, held: .Screw { hole: 4.2 }, ..snaps }
+    assert deep_said(screw)? == "small wall" && joint_verdict(deep_box(BoxHingeSpec { wall: 1.9, ..screw })?)? == "ok"
     assert deep_said(BoxHingeSpec { height: 4.0, ..snaps })? == "small height"
     assert deep_said(BoxHingeSpec { knuckles: 4, ..snaps })? == "bad knuckles"
     assert deep_said(BoxHingeSpec { held: .Screw { hole: 4.0 }, ..snaps })? == "large hole of the screw"
     assert deep_said(BoxHingeSpec { held: .Pressed { by: 0.0 }, ..snaps })? == "small press"
+}
+
+test "a hinge that is too short for its prongs says how long it has to be" {
+    let short = BoxHingeSpec { length: 26.0, height: 60.0, lid: 2.0, pin: 12.0, wall: 2.5, held: .Snaps { allowed_strain: 0.02 } }
+    let least = try { box_hinge(short)?; 0.0 } catch {
+        JointError.TooSmall { name, least, .. } => if name == "length" { least } else { 0.0 }
+        _ => ?
+    }
+    assert least > 27.0 && least < 28.0
+    assert deep_said(BoxHingeSpec { length: least + 0.001, ..short })? == "made"
 }
 
 test "the pin of a hinge for two flat parts holds in every way too" {

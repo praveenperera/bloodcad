@@ -13,6 +13,7 @@ fn joint_flaws(j: Joint, bridges: f64 = 0.0) -> str fails { ShapeError, MotionEr
         JointFault.ArmLoose => "the arm is loose. "
         JointFault.ArmBlocked { gap } => "the arm has $gap. "
         JointFault.FallsOut => "the pin falls out. "
+        JointFault.InPieces { half } => "$half is in pieces. "
         MotionError.Unproven { first, second, value } => "nothing is proven for $first and $second from $value on. "
         _ => ?
     }
@@ -385,6 +386,7 @@ fn joint_verdict(j: Joint) -> str fails { ShapeError, MotionError } {
         JointFault.Tight { .. } => "tight"
         JointFault.ArmLoose => "loose"
         JointFault.FallsOut => "falls out"
+        JointFault.InPieces { half } => if half == .First { "first in pieces" } else { "second in pieces" }
         JointFault.ArmBlocked { gap } => "blocked at ${std.text.fmt_f64_fixed(gap, 2)}"
         JointFault.Unlatched { value } => "open at ${std.text.fmt_f64_fixed(value, 0)}"
         _ => ?

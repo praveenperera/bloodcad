@@ -73,6 +73,8 @@ halves check one facet of rotation on their own, and the full range once you att
 3 seconds for a 20 mm ring and up to 30 seconds for a 200 mm ring in a release build. A screw lid
 takes about 2 seconds per turn until closed.
 
+Each half has to be one piece, and a pin has to be held at both ends. `check` moves parts straight and does not tilt them.
+
 Functions refuse unworkable dimensions, naming the parameter in the error:
 
 - A wall under 0.8 mm (two lines of a 0.4 mm nozzle)
@@ -170,7 +172,7 @@ To keep the lid shut, add a [`snap_latch`](#snap_latch) whose `height` is that o
 | --- | --- |
 | Box | `design.part("box", whole.first())` |
 | Lid | `design.part("lid", whole.second(), .{ place: whole.place.map() })` shuts it in the finished object |
-| Pin | `design.part("pin", pin.solid, .{ place: pin.place.map() })` with `if whole.extra is .Some(pin)`. A bought pin is no part |
+| Pin | `design.part("pin", pin.solid, .{ place: pin.place.map() })` with `if whole.extra is .Some(pin)`. A bought pin is no part. Say `opening.holds(lid)?` in the movement then, as nothing else carries the open lid |
 
 ### `flat_hinge`
 
