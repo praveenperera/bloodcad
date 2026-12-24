@@ -5,3 +5,6 @@ import Proofs.Float.Steps
 import Proofs.Float.Times
 import Proofs.Float.Expand
 import Proofs.Float.Exact
+import Proofs.Mesh
+import Proofs.Nudge
+import Proofs.Ties
