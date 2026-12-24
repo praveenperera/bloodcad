@@ -1,8 +1,10 @@
 //! What models of an export found about a folder where one was cut off, in the real code
 
 use std::cell::Cell;
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, ErrorKind};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::slice;
 
@@ -10,7 +12,7 @@ use tempfile::TempDir;
 
 use super::super::disk::{Disk, Host};
 use super::super::file::File;
-use super::super::save::{Leftovers, RECORD, save, save_on};
+use super::super::save::{Leftovers, RECORD, STAGING, save, save_on};
 use super::FaultCode;
 use crate::design::Design;
 use crate::export::FilesIn;
@@ -67,6 +69,62 @@ impl Disk for Moves<'_> {
     fn remove_all(&self, path: &Path) -> io::Result<()> {
         self.is_dead().and_then(|()| Host.remove_all(path))
     }
+}
+
+/// The disk of a program that panics where another one would be killed
+struct Panics(Moves<'static>);
+
+impl Panics {
+    fn at(at: usize) -> Self {
+        Self(killed_at(at))
+    }
+
+    fn or_panic<T>(&self, done: io::Result<T>) -> io::Result<T> {
+        if self.0.is_dead().is_err() {
+            panic!("a fault of the program");
+        }
+        done
+    }
+}
+
+impl Disk for Panics {
+    fn make_dirs(&self, path: &Path) -> io::Result<()> {
+        self.or_panic(self.0.make_dirs(path))
+    }
+    fn write(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {
+        self.or_panic(self.0.write(path, bytes))
+    }
+    fn copy(&self, from: &Path, to: &Path) -> io::Result<()> {
+        self.or_panic(self.0.copy(from, to))
+    }
+    fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
+        self.or_panic(self.0.rename(from, to))
+    }
+    fn remove(&self, path: &Path) -> io::Result<()> {
+        self.or_panic(self.0.remove(path))
+    }
+    fn remove_all(&self, path: &Path) -> io::Result<()> {
+        self.or_panic(self.0.remove_all(path))
+    }
+}
+
+/// Every file in a folder, also those of a run that was cut off
+fn all_in(folder: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+    let mut found = BTreeMap::new();
+    let mut open = vec![folder.to_path_buf()];
+    while let Some(next) = open.pop() {
+        for entry in fs::read_dir(&next).unwrap() {
+            let path = entry.unwrap().path();
+            let inner = path.strip_prefix(folder).unwrap().to_path_buf();
+            if path.is_dir() {
+                found.insert(inner, Vec::new());
+                open.push(path);
+            } else {
+                found.insert(inner, fs::read(&path).unwrap());
+            }
+        }
+    }
+    found
 }
 
 fn blocks(names: &[&str]) -> Verified {
@@ -251,6 +309,41 @@ fn only_another_fresh_export_follows_one_that_was_cut_off() {
     assert_eq!(done, (moved, gone.len(), false));
     // one more place to stop at than there are moves, and the mark comes and goes
     assert_eq!(states.len(), moved + gone.len() + 3);
+}
+
+#[test]
+fn an_export_that_panics_leaves_the_folder_as_one_that_is_killed_there() {
+    let first = blocks(&["one", "two"]).files().unwrap();
+    let second = blocks(&["two", "more"]);
+    let files = second.files().unwrap();
+    for leftovers in [Leftovers::Keep, Leftovers::Remove] {
+        let mut seen = 0;
+        let end = (0..60).find(|&at| {
+            let killed = folder_with(&first);
+            let is_killed = save_on(&killed_at(at), killed.path(), &files, leftovers).is_err();
+            let panicked = folder_with(&first);
+            let disk = Panics::at(at);
+            let export = || save_on(&disk, panicked.path(), &files, leftovers);
+            let is_panic = catch_unwind(AssertUnwindSafe(export)).is_err();
+            let (left, same) = (all_in(panicked.path()), all_in(killed.path()));
+            // the last move and the end of the run have one place more to panic at
+            if is_killed {
+                assert!(is_panic, "{at}");
+                assert_eq!(
+                    left.keys().collect::<Vec<_>>(),
+                    same.keys().collect::<Vec<_>>()
+                );
+                assert!(left == same, "other contents at {at}");
+                seen += 1;
+            }
+            // nothing is locked, and the next run goes on from there
+            save(panicked.path(), &files, Leftovers::Remove).unwrap();
+            assert!(has_project(panicked.path(), &files));
+            assert!(!panicked.path().join(STAGING).exists());
+            !is_killed
+        });
+        assert!(end.is_some() && seen > 6, "{seen} of {end:?}");
+    }
 }
 
 #[test]

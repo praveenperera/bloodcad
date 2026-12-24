@@ -16,6 +16,7 @@ use bloodcad_lang::source::Source;
 use bloodcad_lang::{Checked, FileName, Job, Limits, Outcome, check_sizes, hint_of, run};
 
 use crate::args::{CheckArgs, ExportArgs, ModelArgs};
+use crate::crash::will_write;
 use crate::ends::{self, EndBuild, Ends, MOST_BUILDS, Moved, try_ends};
 use crate::file::{put, read};
 use crate::printer::Chosen;
@@ -251,7 +252,8 @@ pub struct Wanted<'a> {
 
 /// All files of an export, which their folder takes. Nothing is written yet
 pub struct ReadyFiles {
-    export: ReadyExport,
+    pub export: ReadyExport,
+    folder: PathBuf,
     step: Option<StepWritten>,
     /// How long it took to make them
     time: Duration,
@@ -274,13 +276,22 @@ impl ReadyFiles {
         let export = verified.ready_export(folder, leftovers)?;
         Ok(Self {
             export,
+            folder: folder.into(),
             step,
             time: Duration::ZERO,
         })
     }
 
     fn write(self) -> Result<Files, Fault> {
-        let Self { export, step, .. } = self;
+        let Self {
+            export,
+            folder,
+            step,
+            ..
+        } = self;
+        for file in export.files() {
+            will_write(&folder.join(file.path()), file.bytes());
+        }
         let export = export.write()?;
         if let Some(step) = &step {
             put(&step.path, step.contents.text()).map_err(|error| {

@@ -36,6 +36,11 @@ pub struct ReadyExport {
 }
 
 impl ReadyExport {
+    /// The files as they will be, for somebody who looks at them first
+    pub fn files(&self) -> &[File] {
+        &self.files
+    }
+
     /// Writes the files, as [`Verified::export`] does
     pub fn write(self) -> Result<Export> {
         let Self {

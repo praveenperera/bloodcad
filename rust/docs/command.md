@@ -94,6 +94,12 @@ All commands take `--json` and then print one object on one line. The exit codes
 | 0 | all is well |
 | 1 | the model, its sizes or its design are refused |
 | 2 | an argument is wrong, a name is unknown, or a file cannot be read or written |
+| 3 | bloodcad itself failed |
+
+Exit code 3 is a mistake in bloodcad and says nothing about the model. The answer begins with `error[internal]`, and has the place in
+bloodcad and the files that were written before it, or that there are none. In the JSON `crashed` is `true`, `files` are what the command
+worked on, and `place`, `problems` and `written` say the rest. A folder where an export failed like this takes the next export as after one
+that was killed.
 
 ## The time of a build
 
