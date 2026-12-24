@@ -18,6 +18,11 @@ const START: Page = Page {
     text: include_str!("../../../docs/start.md"),
 };
 
+const AGENTS: Page = Page {
+    name: "agents.md",
+    text: include_str!("../../../docs/agents.md"),
+};
+
 const RECIPES: Page = Page {
     name: "recipes.md",
     text: include_str!("../../../docs/recipes.md"),
@@ -126,20 +131,25 @@ impl Folder {
 
     /// The exit code of the command and what it prints
     fn run<'a>(&self, words: impl IntoIterator<Item = &'a str>) -> (i32, String) {
-        let output = Command::new(env!("CARGO_BIN_EXE_bloodcad"))
-            .args(words)
-            .current_dir(self.path())
-            .output()
-            .expect("the command runs");
-        let text = String::from_utf8([output.stdout, output.stderr].concat()).expect("text");
-        (output.status.code().expect("an exit code"), text)
+        self.told(Command::new(env!("CARGO_BIN_EXE_bloodcad")).args(words))
     }
 
-    /// The same for a line of a page
+    /// The same for a line of a page, in a shell as somebody would type it
     fn typed(&self, line: &str) -> (i32, String) {
-        let line = line.split(" #").next().unwrap_or_default().trim();
-        let words = line.strip_prefix("bloodcad ").expect("the command");
-        self.run(words.split_whitespace())
+        assert!(line.starts_with("bloodcad "), "{line} is not tested");
+        let command = Path::new(env!("CARGO_BIN_EXE_bloodcad"));
+        let folder = command.parent().expect("its folder");
+        let old = std::env::var_os("PATH").unwrap_or_default();
+        let all = iter::once(folder.to_owned()).chain(std::env::split_paths(&old));
+        let path = std::env::join_paths(all).expect("a path");
+        self.told(Command::new("sh").args(["-c", line]).env("PATH", path))
+    }
+
+    fn told(&self, command: &mut Command) -> (i32, String) {
+        let output = command.current_dir(self.path()).output();
+        let output = output.expect("the command runs");
+        let text = String::from_utf8([output.stdout, output.stderr].concat()).expect("text");
+        (output.status.code().expect("an exit code"), text)
     }
 }
 
@@ -263,7 +273,8 @@ fn assert_commands(page: Page) {
         match block.kind {
             "sh" => {
                 assert_fine(asked.take());
-                let lines = block.text.lines().filter(|line| !BY_HAND.contains(line));
+                let lines = block.text.trim().lines().map(str::trim);
+                let lines = lines.filter(|line| !BY_HAND.contains(line));
                 asked = Some(lines.map(|line| folder.typed(line)).collect());
             }
             "text" => {
@@ -449,6 +460,49 @@ fn the_gauge_of_start_has_the_steps_that_it_says() {
     folder.write("measured.bcad", text.as_bytes());
     let (exit, text) = folder.run(["check", "measured.bcad", "rod=5.98mm"]);
     assert_eq!(exit, 0, "{text}");
+}
+
+#[test]
+fn agents_says_what_a_run_tells() {
+    assert_programs(AGENTS, 1);
+    assert_commands(AGENTS);
+    assert_links(AGENTS);
+
+    let folder = AGENTS.folder();
+    let (_, calls) = folder.run(["calls"]);
+    assert!(calls.lines().count() > 1700);
+
+    // a warning in the object, and the change that takes both away
+    let (exit, json) = folder.run(["check", "ledge.bcad", "--json"]);
+    let json: serde_json::Value = serde_json::from_str(&json).expect("one object");
+    let answers = json["report"]["answers"].as_array().expect("the answers");
+    let warnings = answers.iter().filter(|own| {
+        let text = own["text"].as_str().unwrap_or_default();
+        text.starts_with("warning:") && own["verdict"] == "holds"
+    });
+    assert_eq!((exit, warnings.count()), (0, 2));
+    let text = AGENTS
+        .blocks()
+        .iter()
+        .find(|own| own.kind == "bcad")
+        .expect("a program")
+        .text;
+    let (old, new) = (
+        r#"part("ledge", body)?"#,
+        r#"part("ledge", body, print: turn(180deg, around: X))?"#,
+    );
+    assert!(AGENTS.text.contains(new) && text.contains(old));
+    folder.write("ledge.bcad", text.replace(old, new).as_bytes());
+    let (exit, text) = folder.run(["check", "ledge.bcad"]);
+    assert!(exit == 0 && !text.contains("warning"), "{text}");
+
+    for (words, code) in [
+        (["check", "ledge.bcad", "width=1mm"], 1),
+        (["check", "ledge.bcad", "--what"], 2),
+        (["check", "no.bcad", "--ends"], 2),
+    ] {
+        assert_eq!(folder.run(words).0, code, "{words:?}");
+    }
 }
 
 /// A model whose `build` has these lines

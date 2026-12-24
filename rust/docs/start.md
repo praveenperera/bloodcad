@@ -227,8 +227,9 @@ note nobody has measured these values of the printer, so they are defaults: firs
 ok, ..
 ```
 
-The stand got narrower, since the holes need less room now. So the files from before are stale: `export` again. What you leave out of the file stays a default, and the note names it. Give
-`--printer printer.json` at every run, also to `export`. Make another file for another printer, nozzle or material.
+The stand got narrower, since the holes need less room now. So the files from before are stale: `export` again. What you leave out of
+the profile stays a default, and the note names it. Give `--printer printer.json` at every run, also to `export`. Make another file for
+another printer, nozzle or material.
 
 ## Go on
 
