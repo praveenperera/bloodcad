@@ -1,5 +1,6 @@
 //! Grooves around a turned face, for a hand that turns the part
 
+mod exits;
 mod net;
 
 use std::f64::consts::{PI, TAU};
@@ -15,7 +16,8 @@ use crate::skin::{Base, Skin, SkinErrorKind, Span};
 use crate::solid::Solid;
 use crate::tolerance::{MOST_POINTS, REACH, SPECK, Tolerance};
 use crate::trig::tan;
-use crate::vector::v2;
+use crate::vector::{V3, v2};
+use exits::Exits;
 use net::{GripNet, NetLimits};
 
 /// How the grooves of a grip run, as seen from outside with the skin upright
@@ -254,8 +256,12 @@ impl Solid {
     /// surface, so the part still fits where it fitted before. Where a turned face gets wider or
     /// narrower, so do the grooves, and [`Grip`] tells how much. On a ball they run around the axis
     /// that the skin points along. The floor of the grip gets [`START_FACE`](crate::START_FACE),
-    /// counted behind the faces of the part. A band whose end is `Open` may reach past the end of
-    /// the part, and is then not checked for holes and steps below it
+    /// counted behind the faces of the part
+    ///
+    /// The grooves have to stay in the surface: over a hole, a step or a groove around the part, or
+    /// where they come out on the other side of a wall, they are refused with `OffFace`. A band with
+    /// an `Open` end may reach past the ends of the part, and goes out through a lid, a bevel or a
+    /// shoulder there
     pub fn gripped(
         &self,
         on: &Skin,
@@ -322,8 +328,12 @@ impl Solid {
             Floor::Open
         };
         let solid = tool.engrave(self, floor)?;
-        if floor == Floor::Whole {
-            on.check_way(self, &tool)?;
+        match floor {
+            Floor::Whole => on.check_way(self, &tool)?,
+            Floor::Open => {
+                let is_surface = |t: [V3; 3]| on.is_near(t);
+                Exits::new(self, &shape, band, is_surface).check(&tool, &solid, is_surface)?;
+            }
         }
         let pitch = TAU * radius / count;
         let upright = Upright {

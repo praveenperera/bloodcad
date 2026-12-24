@@ -5,7 +5,10 @@ use bloodcad_files::{
     PictureError::{self, NotGray, TooLarge, TooSmall, Transparent, Unreadable},
     read_height_picture,
 };
+use bloodcad_kernel::{Direction, HeightMap, TextureOptions, TextureSpan, Tolerance, V3, v3};
 use png::{BitDepth, ColorType, Encoder};
+
+use super::support::plate;
 
 fn png_with(size: (u32, u32), color: ColorType, depth: BitDepth, bytes: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
@@ -58,6 +61,27 @@ fn a_gray_picture_gives_heights_from_its_upper_left_corner() {
 }
 
 #[test]
+fn the_upper_right_pixel_is_the_upper_right_corner_of_a_texture() {
+    let picture = png((3, 2), &[0, 51, 255, 102, 0, 0].map(gray));
+    let map = HeightMap::new(&heights(&picture, Gray).unwrap()).unwrap();
+    assert_eq!((map.columns(), map.rows()), (3, 2));
+    // on a plate, with cells as large as the pixels
+    let block = plate(10.0, 10.0, 2.0);
+    let up = Direction::new(v3(0.0, 1.0, 0.0)).unwrap();
+    let on = block.skin_at(v3(5.0, 5.0, 2.0), up).unwrap();
+    let options = TextureOptions {
+        relief: 1.01,
+        cell: 2.0,
+        ..TextureOptions::new(TextureSpan::Width(6.0), 4.0)
+    };
+    let made = block.raised_texture(&map, &on, options, Tolerance::STANDARD);
+    let solid = made.unwrap().solid;
+    let highest = |a: V3, b: V3| if b.z > a.z { b } else { a };
+    let corner = solid.points().iter().copied().reduce(highest).unwrap();
+    assert!(corner.distance_to(v3(8.0, 7.0, 3.01)) < 1e-9, "{corner:?}");
+}
+
+#[test]
 fn pictures_without_heights_are_refused() {
     let error = |data: &[u8]| heights(data, Gray).err();
     let nine = gray(9);
@@ -81,6 +105,11 @@ fn pictures_without_heights_are_refused() {
     assert_eq!(error(&long), Some(TooSmall));
     assert_eq!(error(b""), Some(Unreadable));
     assert_eq!(error(b"BM\x46\0\0\0"), Some(Unreadable));
+    // a whole picture of another kind: 2 by 2 white pixels of 32 bits as a BMP file
+    let long = |n: u32| n.to_le_bytes();
+    let numbers = [70, 0, 54, 40, 2, 2, 1 | 32 << 16, 0, 16, 0, 0, 0, 0].map(long);
+    let bmp = [b"BM", numbers.as_flattened(), &[255; 16]].concat();
+    assert_eq!((bmp.len(), error(&bmp)), (70, Some(Unreadable)));
     for n in 0..good.len() {
         assert_eq!(error(&good[..n]), Some(Unreadable), "{n} bytes");
     }

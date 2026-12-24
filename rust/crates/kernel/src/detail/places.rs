@@ -233,7 +233,7 @@ impl Skin {
 
     fn wire(&self, curves: &[Curve]) -> Result<Wire, DetailError> {
         if let Base::Unrolls(Unrolled::Flat(plane)) = self.base {
-            return Ok(Wire::on_plane(curves, plane));
+            return Ok(Wire::on_plane(curves, plane)?);
         }
         let mut out = Vec::new();
         for &curve in curves {
@@ -244,7 +244,7 @@ impl Skin {
             };
             self.follow(whole, &mut out)?;
         }
-        Ok(Wire::chained(out))
+        Ok(Wire::chained(out)?)
     }
 
     /// Adds the curves that follow a piece of a drawing
