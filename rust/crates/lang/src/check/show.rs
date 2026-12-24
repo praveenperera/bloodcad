@@ -6,14 +6,18 @@ use bloodcad_units::Quantity;
 
 use super::{Checker, Typed, article};
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
-use crate::kinds::{Banks, Code, Kind, Text, Variant, of_element, of_kind};
-use crate::machine::Machine;
+use crate::kinds::{Code, Elements, Kind, Record, Text, Variant, of_element, of_kind};
+use crate::machine::{Flow, GrowingText, Machine, Raised};
+use crate::place::{Place, alone};
 use crate::source::Span;
 use crate::syntax::Piece;
-use crate::types::{Places, Type};
+use crate::types::Type;
 
 /// Writes one value of a kind
-type Show<K> = Rc<dyn Fn(&K) -> String>;
+type Show<K> = Rc<dyn Fn(&K) -> Flow<String>>;
+
+/// Writes a record, or one field of it
+type ShowRecord = Rc<dyn Fn(&Record) -> Flow<String>>;
 
 /// The largest number of elements that `dbg` prints
 const MOST_SHOWN: usize = 12;
@@ -21,122 +25,105 @@ const MOST_SHOWN: usize = 12;
 /// How a value of a type prints. The kind is the one of the type
 fn show<K: Kind>(ty: &Type) -> Show<K> {
     /// The same function under the kind that it is for
-    fn of<K: Kind, L: Kind>(write: impl Fn(&L) -> String + 'static) -> Show<K> {
-        // both are the kind of the same type, so the value moves through a bank of that kind
-        Rc::new(move |value: &K| {
-            let mut banks = Banks::default();
-            K::bank_mut(&mut banks).push(value.clone());
-            L::bank(&banks).first().map(&write).unwrap_or_default()
-        })
+    fn of<K: Kind, L: Kind>(write: impl Fn(L) -> Flow<String> + 'static) -> Show<K> {
+        // both are the kind of the same type, so the value moves through a record with one field
+        Rc::new(move |value| write(Place::only(L::ID).read(&alone(value.clone()))?))
     }
     match ty {
         Type::Quantity(dimension) => {
             let dimension = *dimension;
-            of(move |value: &f64| format!("{:.6}", Quantity::new(*value, dimension)))
+            of(move |value: f64| Ok(format!("{:.6}", Quantity::new(value, dimension))))
         }
-        Type::Whole => of(|value: &i64| value.to_string()),
-        Type::Truth => of(|value: &bool| value.to_string()),
-        Type::Text => of(|value: &Text| value.to_string()),
-        Type::Nothing => of(|(): &()| "()".to_string()),
-        Type::Point2 => of(|point: &[f64; 2]| lengths(point)),
-        Type::Point3 => of(|point: &[f64; 3]| lengths(point)),
+        Type::Whole => of(|value: i64| Ok(value.to_string())),
+        Type::Zero => of(|(): ()| Ok("0".to_string())),
+        Type::Truth => of(|value: bool| Ok(value.to_string())),
+        Type::Text => of(|value: Text| Ok(value.to_string())),
+        Type::Nothing => of(|(): ()| Ok("()".to_string())),
+        Type::Point2 => of(|point: [f64; 2]| Ok(lengths(&point))),
+        Type::Point3 => of(|point: [f64; 3]| Ok(lengths(&point))),
         Type::Tuple(parts) => {
-            let fields: Vec<_> = (0..parts.len())
-                .map(|at| field(&parts[at], Places::of_field(parts.iter(), at)))
-                .collect();
-            of(move |record: &crate::kinds::Record| {
-                format!(
-                    "({})",
-                    fields
-                        .iter()
-                        .map(|field| field(record))
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                )
+            let fields: Vec<_> = (0..parts.len()).map(|at| field(parts, at)).collect();
+            of(move |record: Record| {
+                let fields: Flow<Vec<String>> = fields.iter().map(|field| field(&record)).collect();
+                Ok(format!("({})", fields?.join(", ")))
             })
         }
         Type::Struct(record) => {
             let write = named_fields(record);
-            of(move |own: &crate::kinds::Record| write(own))
+            of(move |own: Record| write(&own))
         }
         Type::Enum(choice) => {
             let cases: Vec<_> = choice.cases.iter().map(|case| named_fields(case)).collect();
-            of(move |value: &Variant| cases[value.tag](&value.fields))
+            of(move |value: Variant| cases[value.tag](&value.fields))
         }
         Type::Option(inner) => {
-            let inner = field(inner, 0);
-            of(move |value: &Variant| {
+            let inner = field(std::slice::from_ref(&**inner), 0);
+            of(move |value: Variant| {
                 if value.tag == Variant::NONE {
-                    "None".to_string()
-                } else {
-                    format!("Some({})", inner(&value.fields))
+                    return Ok("None".to_string());
                 }
+                Ok(format!("Some({})", inner(&value.fields)?))
             })
         }
         Type::Result(inner) => {
-            let inner = field(inner, 0);
-            of(move |value: &Variant| {
+            let inner = field(std::slice::from_ref(&**inner), 0);
+            of(move |value: Variant| {
                 if value.tag == Variant::OK {
-                    format!("Ok({})", inner(&value.fields))
-                } else {
-                    format!("Err({})", value.only::<crate::machine::Raised>().cause)
+                    return Ok(format!("Ok({})", inner(&value.fields)?));
                 }
+                Ok(format!("Err({})", value.only::<Raised>()?.cause))
             })
         }
         Type::List(element) if element.kind().is_list() => {
-            let element = field(element, 0);
-            of(move |list: &Rc<[crate::kinds::Record]>| listed(list, |record| element(record)))
+            let element = field(std::slice::from_ref(&**element), 0);
+            of(move |list: Elements<Record>| listed(&list, |record| element(record)))
         }
         Type::List(element) => of_element!(element.kind(), E => {
             let element = show::<E>(element);
-            of(move |list: &Rc<[E]>| listed(list, |value| element(value)))
+            of(move |list: Elements<E>| listed(&list, |value| element(value)))
         }),
-        Type::Geometry(_) => Rc::new(K::describe),
+        Type::Geometry(_) => Rc::new(|value| Ok(value.describe())),
     }
 }
 
-fn field(ty: &Type, place: usize) -> Rc<dyn Fn(&crate::kinds::Record) -> String> {
-    of_kind!(ty.kind(), K => {
-        let write = show::<K>(ty);
-        Rc::new(move |record| write(&K::bank(record)[place]))
+/// How a field of a record with these types prints
+fn field(types: &[Type], at: usize) -> ShowRecord {
+    let Some(place) = Place::of_field(types, at) else {
+        unreachable!("the field is one of them")
+    };
+    of_kind!(types[at].kind(), K => {
+        let write = show::<K>(&types[at]);
+        Rc::new(move |record| write(&place.read(record)?))
     })
 }
 
-fn named_fields(own: &crate::types::Record) -> Rc<dyn Fn(&crate::kinds::Record) -> String> {
+fn named_fields(own: &crate::types::Record) -> ShowRecord {
     let types: Vec<Type> = own.fields.iter().map(|(_, ty)| ty.clone()).collect();
-    let fields: Vec<_> = own
-        .fields
-        .iter()
-        .enumerate()
-        .map(|(at, (name, ty))| (Rc::clone(name), field(ty, Places::of_field(&types, at))))
+    let names = own.fields.iter().enumerate();
+    let fields: Vec<_> = names
+        .map(|(at, (name, _))| (Rc::clone(name), field(&types, at)))
         .collect();
     let name = Rc::clone(&own.name);
     Rc::new(move |record| {
         if fields.is_empty() {
-            return name.to_string();
+            return Ok(name.to_string());
         }
-        let fields: Vec<String> = fields
+        let fields: Flow<Vec<String>> = fields
             .iter()
-            .map(|(name, write)| format!("{name}: {}", write(record)))
+            .map(|(name, write)| Ok(format!("{name}: {}", write(record)?)))
             .collect();
-        format!("{name}({})", fields.join(", "))
+        Ok(format!("{name}({})", fields?.join(", ")))
     })
 }
 
-fn listed<T>(list: &[T], write: impl Fn(&T) -> String) -> String {
+fn listed<T>(list: &[T], write: impl Fn(&T) -> Flow<String>) -> Flow<String> {
     let more = if list.len() > MOST_SHOWN {
         format!(", .. {} in all", list.len())
     } else {
         String::new()
     };
-    format!(
-        "[{}{more}]",
-        list.iter()
-            .take(MOST_SHOWN)
-            .map(write)
-            .collect::<Vec<_>>()
-            .join(", ")
-    )
+    let shown: Flow<Vec<String>> = list.iter().take(MOST_SHOWN).map(write).collect();
+    Ok(format!("[{}{more}]", shown?.join(", ")))
 }
 
 fn lengths(parts: &[f64]) -> String {
@@ -152,14 +139,28 @@ fn lengths(parts: &[f64]) -> String {
     format!("({})", parts.join(", "))
 }
 
+/// One part of a text with values inside
+enum Part {
+    Letters(Rc<str>),
+    Value(Code<String>),
+}
+
 impl Checker<'_> {
     /// Letters with values inside
     pub(super) fn text(&mut self, pieces: &[Piece], span: Span) -> Typed {
-        let mut parts: Vec<Code<Text>> = Vec::new();
+        // letters alone are a constant, and `"{text}"` is a new text like any other
+        if let [] | [Piece::Letters(_)] = pieces {
+            let letters = match pieces {
+                [Piece::Letters(letters)] => letters.as_str(),
+                _ => "",
+            };
+            return Typed::new(Type::Text, Code::constant(Text::of_source(letters)));
+        }
+        let mut parts: Vec<Part> = Vec::new();
         let mut broken = false;
         for piece in pieces {
             match piece {
-                Piece::Letters(letters) => parts.push(Code::constant(letters.as_str().into())),
+                Piece::Letters(letters) => parts.push(Part::Letters(letters.as_str().into())),
                 Piece::Value(expr) => {
                     let Ok(value) = self.value(expr) else {
                         broken = true;
@@ -190,7 +191,7 @@ impl Checker<'_> {
                         self.tell(problem.hint("`dbg(value)` prints anything"));
                     }
                     match self.shown(&value) {
-                        Some(code) if plain => parts.push(code.map(Text::from)),
+                        Some(code) if plain => parts.push(Part::Value(code)),
                         _ => broken = true,
                     }
                 }
@@ -199,18 +200,18 @@ impl Checker<'_> {
         if broken {
             return Typed::told(Type::Text);
         }
-        // letters alone are made once, and `"{text}"` is a new text like any other
-        if let ([only], [Piece::Letters(_)]) = (parts.as_slice(), pieces) {
-            return Typed::new(Type::Text, only.clone());
-        }
         let code = Code::new(move |machine: &mut Machine| {
-            let mut all = String::new();
+            let mut all = GrowingText::default();
             for part in &parts {
-                let part = part.run(machine)?;
-                machine.letters(part.len(), span)?;
-                all.push_str(&part);
+                match part {
+                    Part::Letters(letters) => all.push(machine, letters, span)?,
+                    Part::Value(value) => {
+                        let letters = value.run(machine)?;
+                        all.push(machine, &letters, span)?;
+                    }
+                }
             }
-            Ok(Text::from(all))
+            Ok(all.done())
         });
         Typed::new(Type::Text, code)
     }
@@ -224,7 +225,8 @@ impl Checker<'_> {
     pub(super) fn shown(&self, value: &Typed) -> Option<Code<String>> {
         of_kind!(value.ty.kind(), K => {
             let write = show::<K>(&value.ty);
-            Some(value.code::<K>()?.map(move |value| write(&value)))
+            let code = value.code::<K>()?;
+            Some(Code::new(move |machine| write(&code.run(machine)?)))
         })
     }
 }

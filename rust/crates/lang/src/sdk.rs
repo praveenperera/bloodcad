@@ -13,10 +13,11 @@ use bloodcad::{
 };
 
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
-use crate::host::{List, Opaque, OrEnd, Registry, WhichFault, whole};
+use crate::host::{Given, List, Opaque, OrEnd, Outcome, Registry, WhichFault, whole};
 use crate::kinds::Text;
 use crate::machine::{Cause, Flow, Machine, Raised, halt};
 use crate::source::Span;
+use crate::types::Type;
 
 /// The room between two walls: a class of the printer, or a length that a step still has to check
 #[derive(Clone, Copy, Debug)]
@@ -102,9 +103,30 @@ const MOST_CONDITIONS: usize = 1000;
 #[derive(Clone)]
 pub struct Description<F> {
     finder: Rc<F>,
+    size: Size,
+}
+
+/// What a description holds, those in it included
+#[derive(Clone, Copy)]
+struct Size {
+    // each description is one by itself, so that many empty ones count too
     conditions: usize,
     // faces, edges and corners in its lists
     listed: usize,
+}
+
+impl Size {
+    const ONE: Self = Self {
+        conditions: 1,
+        listed: 0,
+    };
+
+    fn and(self, other: Self) -> Self {
+        Self {
+            conditions: self.conditions.saturating_add(other.conditions),
+            listed: self.listed.saturating_add(other.listed),
+        }
+    }
 }
 
 /// A description of faces
@@ -114,59 +136,25 @@ pub type EdgeFinder = Description<bloodcad::EdgeFinder>;
 /// A description of corners
 pub type CornerFinder = Description<bloodcad::CornerFinder>;
 
-impl<F: Clone> Description<F> {
-    fn all(finder: F) -> Self {
-        Self {
-            finder: Rc::new(finder),
-            conditions: 0,
-            listed: 0,
-        }
+/// A description that is wider than another one. It copies all that it holds, so the call pays for that before it is made
+struct Wider<F> {
+    size: Size,
+    make: Box<dyn FnOnce() -> F>,
+}
+
+impl<F: Clone + 'static> Outcome for Wider<F>
+where
+    Description<F>: Opaque,
+{
+    type Held = Description<F>;
+
+    fn ty() -> Type {
+        <Description<F> as Given>::ty()
     }
 
-    /// With one more condition
-    fn with(self, change: impl FnOnce(F) -> F) -> Self {
-        Self {
-            finder: Rc::new(change(Rc::unwrap_or_clone(self.finder))),
-            conditions: self.conditions + 1,
-            ..self
-        }
-    }
-
-    /// With one more condition that another description is a part of
-    fn with_other<G: Clone>(self, other: Description<G>, change: impl FnOnce(F, G) -> F) -> Self {
-        let inner = Rc::unwrap_or_clone(other.finder);
-        let made = self.with(|own| change(own, inner));
-        Self {
-            conditions: made.conditions + other.conditions,
-            listed: made.listed + other.listed,
-            ..made
-        }
-    }
-
-    fn with_others(self, others: Vec<Self>, change: impl FnOnce(F, Vec<F>) -> F) -> Self {
-        let sum = |of: fn(&Self) -> usize| others.iter().map(of).sum::<usize>();
-        let (conditions, listed) = (sum(|own| own.conditions), sum(|own| own.listed));
-        let inner = others
-            .into_iter()
-            .map(|own| Rc::unwrap_or_clone(own.finder));
-        let made = self.with(|own| change(own, inner.collect()));
-        Self {
-            conditions: made.conditions + conditions,
-            listed: made.listed + listed,
-            ..made
-        }
-    }
-
-    fn with_list<T>(self, list: Vec<T>, change: impl FnOnce(F, &[T]) -> F) -> Self {
-        let made = self.with(|own| change(own, &list));
-        Self {
-            listed: made.listed + list.len(),
-            ..made
-        }
-    }
-
-    fn worth_of(&self, machine: &mut Machine, span: Span) -> Flow<()> {
-        if self.conditions > MOST_CONDITIONS {
+    fn held(self, machine: &mut Machine, span: Span) -> Flow<Description<F>> {
+        let Size { conditions, listed } = self.size;
+        if conditions > MOST_CONDITIONS {
             let message = format!("this description has more than {MOST_CONDITIONS} conditions");
             return halt(
                 Diagnostic::new(ErrorCode::ListTooLong, span, message).hint(
@@ -174,17 +162,74 @@ impl<F: Clone> Description<F> {
                 ),
             );
         }
-        machine.elements(self.conditions + self.listed, span)
+        machine.elements(conditions.saturating_add(listed), span)?;
+        Ok(Description {
+            finder: Rc::new((self.make)()),
+            size: self.size,
+        })
+    }
+}
+
+impl<F: Clone + 'static> Description<F> {
+    fn all(finder: F) -> Self {
+        Self {
+            finder: Rc::new(finder),
+            size: Size::ONE,
+        }
+    }
+
+    fn take(self) -> F {
+        Rc::unwrap_or_clone(self.finder)
+    }
+
+    fn wider(self, more: Size, change: impl FnOnce(F) -> F + 'static) -> Wider<F> {
+        Wider {
+            size: self.size.and(more),
+            make: Box::new(move || change(self.take())),
+        }
+    }
+
+    /// With one more condition
+    fn with(self, change: impl FnOnce(F) -> F + 'static) -> Wider<F> {
+        self.wider(Size::ONE, change)
+    }
+
+    /// With one more condition that another description is a part of
+    fn with_other<G: Clone + 'static>(
+        self,
+        other: Description<G>,
+        change: impl FnOnce(F, G) -> F + 'static,
+    ) -> Wider<F> {
+        self.wider(other.size, move |own| change(own, other.take()))
+    }
+
+    fn with_others(
+        self,
+        others: Vec<Self>,
+        change: impl FnOnce(F, Vec<F>) -> F + 'static,
+    ) -> Wider<F> {
+        let size = others.iter().fold(Size::ONE, |sum, own| sum.and(own.size));
+        self.wider(size, move |own| {
+            change(own, others.into_iter().map(Self::take).collect())
+        })
+    }
+
+    fn with_list<T: 'static>(
+        self,
+        list: Vec<T>,
+        change: impl FnOnce(F, &[T]) -> F + 'static,
+    ) -> Wider<F> {
+        let size = Size {
+            listed: list.len(),
+            ..Size::ONE
+        };
+        self.wider(size, move |own| change(own, &list))
     }
 }
 
 macro_rules! described {
     ($($name:ident)*) => {$(
-        impl Opaque for $name {
-            fn worth(&self, machine: &mut Machine, span: Span) -> Flow<()> {
-                self.worth_of(machine, span)
-            }
-        }
+        impl Opaque for $name {}
 
         impl Describe for $name {
             fn describe(&self) -> String {
@@ -385,7 +430,7 @@ fn values(all: &mut Registry) {
         },
     );
     all.function("reason", "what a fault says", ["fault"], |fault: Raised| {
-        Text::from(fault.cause.to_string())
+        fault.cause.to_string()
     });
     all.function("polar", "the point at a distance from the origin, in a direction that turns counterclockwise from +x", ["radius", "angle"], bloodcad::polar);
     all.function(
@@ -843,7 +888,7 @@ fn names(all: &mut Registry) {
         "face_names",
         "every name that it knows, in alphabetical order. The faces of some can be gone",
         ["solid"],
-        |solid: Solid| List(solid.face_names().into_iter().map(Text::from).collect()),
+        |solid: Solid| List(solid.face_names()),
     );
     all.function(
         "feature",
@@ -904,7 +949,7 @@ macro_rules! shared_conditions {
                 " that lie wholly in a box between two opposite corners"
             ),
             ["finder", "a", "b"],
-            |own: $finder, a: Point3, b: Point3| own.with(|own| own.within(a, b)),
+            |own: $finder, a: Point3, b: Point3| own.with(move |own| own.within(a, b)),
         )
         .in_order();
         $all.function(
@@ -915,7 +960,7 @@ macro_rules! shared_conditions {
             ),
             ["finder", "distance", "from"],
             |own: $finder, distance: Length, from: Point3| {
-                own.with(|own| own.at_distance(distance, from))
+                own.with(move |own| own.at_distance(distance, from))
             },
         );
         $all.function(
@@ -934,7 +979,7 @@ macro_rules! conditions {
             stringify!($name),
             $doc,
             ["finder" $(, stringify!($value))*],
-            |own: $finder $(, $value: $ty)*| own.with(|own| own.$name($($value),*)),
+            |own: $finder $(, $value: $ty)*| own.with(move |own| own.$name($($value),*)),
         );
     )*};
 }
@@ -962,13 +1007,13 @@ fn descriptions(all: &mut Registry) {
         "faces that lie in a plane, whichever way they look" on_plane(plane: Plane);
     }
     all.function("facing", "faces that look along a direction, exactly or up to an angle off. A face that closes around itself, such as the wall of a hole, looks nowhere", ["finder", "way", "up_to"], |own: FaceFinder, way: Direction, up_to: Option<Angle>| {
-        own.with(|own| own.facing_up_to(way, up_to.unwrap_or(Angle::ZERO)))
+        own.with(move |own| own.facing_up_to(way, up_to.unwrap_or(Angle::ZERO)))
     });
     all.function(
         "named",
         "pieces of the faces with this name. Several names find the faces that have all of them",
         ["finder", "name"],
-        |own: FaceFinder, name: FaceName| own.with(|own| own.named(&name)),
+        |own: FaceFinder, name: FaceName| own.with(move |own| own.named(&name)),
     );
     all.function(
         "beside",
@@ -1003,14 +1048,7 @@ fn descriptions(all: &mut Registry) {
         "edges with a face that fits the first description on one side, and one that fits the second on the other side",
         ["finder", "one", "other"],
         |own: EdgeFinder, one: FaceFinder, other: FaceFinder| {
-            let other_face = (*other.finder).clone();
-            // the second one counts too
-            let own = own.with_other(one, |own, one| own.between(one, other_face));
-            EdgeFinder {
-                conditions: own.conditions + other.conditions,
-                listed: own.listed + other.listed,
-                ..own
-            }
+            own.wider(one.size.and(other.size), move |own| own.between(one.take(), other.take()))
         },
     )
     .in_order();

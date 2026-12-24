@@ -13,9 +13,10 @@ use bloodcad_units::{
 };
 
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
-use crate::kinds::{AnyCode, Banks, Code, Element, Kind, KindId, Text, Variant};
+use crate::kinds::{AnyCode, Code, Element, Elements, Kind, KindId, Text, Variant};
 use crate::lexer::MOST_INT;
-use crate::machine::{Cause, Flow, Machine, Raised, halt};
+use crate::machine::{Cause, Flow, GrowingList, Machine, Raised, halt};
+use crate::place::record;
 use crate::source::Span;
 use crate::types::{Choice, Record, Type};
 
@@ -27,19 +28,14 @@ pub trait Given: Sized + 'static {
     /// Its type in the language
     fn ty() -> Type;
 
-    /// To what a model holds
-    fn to_held(self) -> Self::Held;
-
-    /// Takes what it is worth from the budget of the run, if it can grow without an end
-    fn pay(&self, _: &mut Machine, _: Span) -> Flow<()> {
-        Ok(())
-    }
+    /// To what a model holds. What can grow without an end is paid for on the way
+    fn to_held(self, machine: &mut Machine, span: Span) -> Flow<Self::Held>;
 }
 
 /// A Rust type that calls also take
 pub trait Value: Given {
     /// From what a model holds
-    fn from_held(held: Self::Held) -> Self;
+    fn from_held(held: Self::Held) -> Flow<Self>;
 }
 
 /// What a function gives back: a value, or a `Result` of one
@@ -50,7 +46,7 @@ pub trait Outcome: 'static {
     /// Its type in the language
     fn ty() -> Type;
 
-    /// To what a model holds, once it is paid for
+    /// To what a model holds
     fn held(self, machine: &mut Machine, span: Span) -> Flow<Self::Held>;
 }
 
@@ -62,8 +58,7 @@ impl<T: Given> Outcome for T {
     }
 
     fn held(self, machine: &mut Machine, span: Span) -> Flow<T::Held> {
-        self.pay(machine, span)?;
-        Ok(self.to_held())
+        self.to_held(machine, span)
     }
 }
 
@@ -137,11 +132,11 @@ macro_rules! typed {
         impl Given for $ty {
             type Held = f64;
             fn ty() -> Type { Type::Quantity(<$ty as Typed>::DIMENSION) }
-            fn to_held(self) -> f64 { self.stored() }
+            fn to_held(self, _: &mut Machine, _: Span) -> Flow<f64> { Ok(self.stored()) }
         }
 
         impl Value for $ty {
-            fn from_held(held: f64) -> Self { Self::from_stored(held) }
+            fn from_held(held: f64) -> Flow<Self> { Ok(Self::from_stored(held)) }
         }
     )*};
 }
@@ -153,11 +148,11 @@ macro_rules! as_it_is {
         impl Given for $held {
             type Held = $held;
             fn ty() -> Type { $ty }
-            fn to_held(self) -> $held { self }
+            fn to_held(self, _: &mut Machine, _: Span) -> Flow<$held> { Ok(self) }
         }
 
         impl Value for $held {
-            fn from_held(held: $held) -> Self { held }
+            fn from_held(held: $held) -> Flow<Self> { Ok(held) }
         }
     )*};
 }
@@ -169,6 +164,20 @@ as_it_is! {
     () => Type::Nothing;
 }
 
+/// Letters of the SDK
+impl Given for String {
+    type Held = Text;
+
+    fn ty() -> Type {
+        Type::Text
+    }
+
+    fn to_held(self, machine: &mut Machine, span: Span) -> Flow<Text> {
+        Text::new(machine, &self, span)
+    }
+}
+
+/// Letters of the model, as a call takes them
 impl Given for Text {
     type Held = Self;
 
@@ -176,18 +185,14 @@ impl Given for Text {
         Type::Text
     }
 
-    fn to_held(self) -> Self {
-        self
-    }
-
-    fn pay(&self, machine: &mut Machine, span: Span) -> Flow<()> {
-        machine.letters(self.len(), span)
+    fn to_held(self, _: &mut Machine, _: Span) -> Flow<Self> {
+        Ok(self)
     }
 }
 
 impl Value for Text {
-    fn from_held(held: Self) -> Self {
-        held
+    fn from_held(held: Self) -> Flow<Self> {
+        Ok(held)
     }
 }
 
@@ -196,11 +201,11 @@ macro_rules! points {
         impl Given for $ty {
             type Held = [f64; $count];
             fn ty() -> Type { Type::$ty }
-            fn to_held(self) -> [f64; $count] { [$(self.$axis.stored()),*] }
+            fn to_held(self, _: &mut Machine, _: Span) -> Flow<[f64; $count]> { Ok([$(self.$axis.stored()),*]) }
         }
 
         impl Value for $ty {
-            fn from_held([$($axis),*]: [f64; $count]) -> Self { Self::new($(Length::from_stored($axis)),*) }
+            fn from_held([$($axis),*]: [f64; $count]) -> Flow<Self> { Ok(Self::new($(Length::from_stored($axis)),*)) }
         }
     )*};
 }
@@ -244,15 +249,15 @@ macro_rules! closed {
                 Type::Enum(CHOICE.with(Rc::clone))
             }
 
-            fn to_held(self) -> Variant {
+            fn to_held(self, _: &mut Machine, _: Span) -> Flow<Variant> {
                 let tag = $all.iter().position(|(own, _)| *own == self);
-                Variant { tag: tag.expect("the list has all cases"), fields: Default::default() }
+                Ok(Variant { tag: tag.expect("the list has all cases"), fields: Default::default() })
             }
         }
 
         impl Value for $ty {
-            fn from_held(held: Variant) -> Self {
-                $all[held.tag].0
+            fn from_held(held: Variant) -> Flow<Self> {
+                Ok($all[held.tag].0)
             }
         }
     )*};
@@ -269,13 +274,17 @@ pub trait Open: Given {
     const PARTS: &'static [(&'static str, &'static str)];
 }
 
-/// What stands in the banks of a record, from values in the order of its fields
-macro_rules! banked {
-    ($($value:expr),*) => {{
-        #[allow(unused_mut, reason = "a case can be without fields")]
-        let mut banks = Banks::default();
-        $(Kind::bank_mut(&mut banks).push($value.to_held());)*
-        Rc::new(banks)
+/// A field of a record: its type, and what gives its value
+fn field<T: Given>(value: T, machine: &mut Machine, span: Span) -> Flow<(Type, AnyCode)> {
+    let held = value.to_held(machine, span)?;
+    Ok((T::ty(), Kind::any(Code::constant(held))))
+}
+
+/// A record that holds values in the order of its fields
+macro_rules! record_of {
+    ($machine:ident, $span:ident, $($value:expr),*) => {{
+        let fields = vec![$(field($value, $machine, $span)?),*];
+        record(fields).expect("each value has the kind of its type").run($machine)?
     }};
 }
 
@@ -298,12 +307,12 @@ macro_rules! open_enums {
                 Type::Enum(CHOICE.with(Rc::clone))
             }
 
-            fn to_held(self) -> Variant {
+            fn to_held(self, machine: &mut Machine, span: Span) -> Flow<Variant> {
                 let (case, fields) = match self {
-                    $($($shape)* => (stringify!($case), banked!($($field),*)),)*
+                    $($($shape)* => (stringify!($case), record_of!(machine, span, $($field),*)),)*
                 };
                 let tag = Self::PARTS.iter().position(|(own, _)| *own == case);
-                Variant { tag: tag.expect("the list has all cases"), fields }
+                Ok(Variant { tag: tag.expect("the list has all cases"), fields })
             }
         }
 
@@ -350,9 +359,9 @@ macro_rules! open_structs {
                 Type::Struct(RECORD.with(Rc::clone))
             }
 
-            fn to_held(self) -> crate::kinds::Record {
+            fn to_held(self, machine: &mut Machine, span: Span) -> Flow<crate::kinds::Record> {
                 $(let $field: $held = ($value)(&self);)*
-                banked!($($field),*)
+                Ok(record_of!(machine, span, $($field),*))
             }
         }
 
@@ -388,23 +397,13 @@ impl<A: Given, B: Given> Given for (A, B) {
         Type::Tuple([A::ty(), B::ty()].into())
     }
 
-    fn to_held(self) -> Self::Held {
-        banked!(self.0, self.1)
-    }
-
-    fn pay(&self, machine: &mut Machine, span: Span) -> Flow<()> {
-        self.0.pay(machine, span)?;
-        self.1.pay(machine, span)
+    fn to_held(self, machine: &mut Machine, span: Span) -> Flow<Self::Held> {
+        Ok(record_of!(machine, span, self.0, self.1))
     }
 }
 
-/// An opaque value of the SDK
-pub trait Opaque: Kind {
-    /// Takes what it is worth from the budget of the run, if it can grow without an end
-    fn worth(&self, _: &mut Machine, _: Span) -> Flow<()> {
-        Ok(())
-    }
-}
+/// An opaque value of the SDK, which does not grow by itself. What does is made by an [`Outcome`] of its own that pays for it
+pub trait Opaque: Kind {}
 
 impl<T: Opaque> Given for T {
     type Held = T;
@@ -413,18 +412,14 @@ impl<T: Opaque> Given for T {
         Type::Geometry(T::ID)
     }
 
-    fn to_held(self) -> T {
-        self
-    }
-
-    fn pay(&self, machine: &mut Machine, span: Span) -> Flow<()> {
-        self.worth(machine, span)
+    fn to_held(self, _: &mut Machine, _: Span) -> Flow<T> {
+        Ok(self)
     }
 }
 
 impl<T: Opaque> Value for T {
-    fn from_held(held: T) -> Self {
-        held
+    fn from_held(held: T) -> Flow<Self> {
+        Ok(held)
     }
 }
 
@@ -434,31 +429,32 @@ pub struct List<T>(pub Vec<T>);
 impl<T: Given> Given for List<T>
 where
     T::Held: Element,
-    Rc<[T::Held]>: Kind,
+    Elements<T::Held>: Kind,
 {
-    type Held = Rc<[T::Held]>;
+    type Held = Elements<T::Held>;
 
     fn ty() -> Type {
         T::ty().list()
     }
 
-    fn to_held(self) -> Self::Held {
-        self.0.into_iter().map(T::to_held).collect()
-    }
-
-    fn pay(&self, machine: &mut Machine, span: Span) -> Flow<()> {
-        machine.elements(self.0.len(), span)?;
-        self.0.iter().try_for_each(|value| value.pay(machine, span))
+    fn to_held(self, machine: &mut Machine, span: Span) -> Flow<Self::Held> {
+        let mut all = GrowingList::default();
+        for value in self.0 {
+            let value = value.to_held(machine, span)?;
+            all.push(machine, value, span)?;
+        }
+        Ok(all.done())
     }
 }
 
 impl<T: Value> Value for List<T>
 where
     T::Held: Element,
-    Rc<[T::Held]>: Kind,
+    Elements<T::Held>: Kind,
 {
-    fn from_held(held: Self::Held) -> Self {
-        Self(held.iter().cloned().map(T::from_held).collect())
+    fn from_held(held: Self::Held) -> Flow<Self> {
+        let all: Flow<Vec<T>> = held.iter().cloned().map(T::from_held).collect();
+        all.map(Self)
     }
 }
 
@@ -470,19 +466,20 @@ impl<T: Given> Given for Option<T> {
         T::ty().option()
     }
 
-    fn to_held(self) -> Variant {
-        self.map_or_else(Variant::none, |value| Variant::some(value.to_held()))
-    }
-
-    fn pay(&self, machine: &mut Machine, span: Span) -> Flow<()> {
-        self.as_ref()
-            .map_or(Ok(()), |value| value.pay(machine, span))
+    fn to_held(self, machine: &mut Machine, span: Span) -> Flow<Variant> {
+        Ok(match self {
+            Some(value) => Variant::some(value.to_held(machine, span)?),
+            None => Variant::none(),
+        })
     }
 }
 
 impl<T: Value> Value for Option<T> {
-    fn from_held(held: Variant) -> Self {
-        (held.tag == Variant::SOME).then(|| T::from_held(held.only()))
+    fn from_held(held: Variant) -> Flow<Self> {
+        if held.tag == Variant::NONE {
+            return Ok(None);
+        }
+        T::from_held(held.only()?).map(Some)
     }
 }
 
@@ -499,7 +496,7 @@ pub struct Parameter {
 
 /// Turns the codes of the arguments into the code of the call. It gives none if a code has another kind than its parameter, which
 /// the checker has ruled out before
-type Make = Rc<dyn Fn(Vec<AnyCode>, Span) -> Option<AnyCode>>;
+pub type Make = Rc<dyn Fn(Vec<AnyCode>, Span) -> Option<AnyCode>>;
 
 /// A function of the SDK as the checker sees it
 #[derive(Clone)]
@@ -541,9 +538,17 @@ impl Function {
     }
 }
 
-/// The printer of the run, which lies before all other values of the outermost level
-pub fn caller_printer() -> Code<Printer> {
-    Code::new(|machine| Ok(Printer::bank(&machine.globals)[0].clone()))
+/// The printer of the run
+pub fn caller_printer(span: Span) -> Code<Printer> {
+    Code::new(move |machine| match &machine.printer {
+        Some(printer) => Ok(printer.clone()),
+        // the checker refuses this where a value has to be known without a run
+        None => halt(Diagnostic::new(
+            ErrorCode::Internal,
+            span,
+            "there is no printer here",
+        )),
+    })
 }
 
 /// A Rust function that takes and gives values of the language
@@ -582,7 +587,7 @@ macro_rules! callable {
                     let call = Rc::clone(&call);
                     Some(Kind::any(Code::new(move |machine| {
                         machine.step(span)?;
-                        $(let $code = $value::from_held($code.run(machine)?);)*
+                        $(let $code = $value::from_held($code.run(machine)?)?;)*
                         call($($code),*).held(machine, span)
                     })))
                 })
@@ -649,7 +654,7 @@ impl Registry {
             let make = Rc::clone(&last.make);
             last.make = Rc::new(move |codes, span| {
                 make(
-                    [Kind::any(caller_printer())]
+                    [Kind::any(caller_printer(span))]
                         .into_iter()
                         .chain(codes)
                         .collect(),
@@ -715,7 +720,7 @@ impl Registry {
     }
 
     /// Adds a value with a name, and one sentence for a reader
-    pub fn constant<T: Value>(
+    pub fn constant<T: Opaque>(
         &mut self,
         name: &'static str,
         doc: &'static str,
@@ -724,8 +729,8 @@ impl Registry {
         self.constants.push((
             name,
             doc,
-            T::ty(),
-            Kind::any(Code::constant(value.to_held())),
+            <T as Given>::ty(),
+            Kind::any(Code::constant(value)),
         ));
         self
     }
@@ -737,13 +742,12 @@ impl Registry {
     }
 
     /// Adds a type that an input reads from a file
-    pub fn file<T: Value>(
+    pub fn file<T: Opaque>(
         &mut self,
         read: impl Fn(&[u8]) -> Result<T, Fault> + 'static,
     ) -> &mut Self {
-        let read =
-            move |bytes: &[u8]| read(bytes).map(|value| Kind::any(Code::constant(value.to_held())));
-        self.files.push((T::ty(), Rc::new(read)));
+        let read = move |bytes: &[u8]| read(bytes).map(|value| Kind::any(Code::constant(value)));
+        self.files.push((<T as Given>::ty(), Rc::new(read)));
         self
     }
 

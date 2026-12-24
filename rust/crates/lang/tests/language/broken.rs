@@ -13,6 +13,36 @@ const TEXTS: u64 = 3_000;
 /// More than any text here takes to check, by far: the largest is some 200 lines, and the build may be a slow one
 const LONGEST_CHECK: Duration = Duration::from_secs(2);
 
+/// Forms of a zero, which takes its type from its place
+const ZEROS: [&str; 9] = [
+    "0",
+    "{ 0 }",
+    "(if true { 0 } else { 0 })",
+    "(match true { true => 0, false => { 0 } })",
+    "[0, 0][0]",
+    "(0, 0)",
+    "[0, 0]",
+    "Some(0)",
+    "(for _i in 0..2 { 0 })",
+];
+
+/// Lines with values of one kind in blocks, rounds and arms, and zeros in all that can hold one
+const NESTED: &str = "let wide = width > 1mm
+let corner = if wide { (0, 0) } else { (1mm, 2mm) }
+let rows = if wide { [[0], []] } else { [[1mm]] }
+let named = if wide { [(0, \"a\")] } else { [(5mm, \"b\")] }
+let found = if wide { Some(0) } else { Some(5mm) }
+let kept = for i in 0..3 with sum = 10mm { let x = i * 1mm
+let y = if i == 1 { let z = x + 100mm
+z } else { x }
+sum + y + x }
+let f = match found { Some(g) => { let h = g + corner.x
+h } None => kept }
+let turned: List<(Text, Angle)> = [(\"a\", 0)]
+for i in { let n = 2
+n }..{ let m = 5
+m } { dbg((i, turned[0], f, rows, named)) }";
+
 /// Random numbers that are the same in every run
 struct Random(u64);
 
@@ -50,6 +80,7 @@ fn seeds() -> Vec<String> {
     let shown = page.split("```bcad\n").skip(1);
     seeds.extend(shown.filter_map(|rest| rest.split_once("```").map(|(text, _)| text.into())));
     seeds.sort();
+    seeds.push(super::model::around(NESTED));
     for code in codes() {
         let explanation = explain(code).expect("every code has an explanation");
         for lines in [explanation.wrong, explanation.right].into_iter().flatten() {
@@ -89,10 +120,14 @@ fn vocabulary() -> Vec<String> {
     words
 }
 
+fn is_number(piece: &str) -> bool {
+    piece.starts_with(|c: char| c.is_ascii_digit())
+}
+
 fn broken(random: &mut Random, seeds: &[String], words: &[String]) -> String {
     let seed = random.one(seeds).clone();
     let mut pieces = pieces(&seed);
-    match random.below(12) {
+    match random.below(14) {
         // nothing of a model at all
         0 => {
             let count = random.below(60);
@@ -105,6 +140,17 @@ fn broken(random: &mut Random, seeds: &[String], words: &[String]) -> String {
             return (0..count)
                 .filter_map(|_| char::from_u32(random.below(0x3000) as u32))
                 .collect();
+        }
+        // zeros alone, in a model that often still runs
+        12 | 13 => {
+            let mut pieces = self::pieces(&super::model::around(NESTED));
+            for _ in 0..=random.below(4) {
+                let numbers: Vec<usize> = (0..pieces.len())
+                    .filter(|at| is_number(&pieces[*at]))
+                    .collect();
+                pieces[*random.one(&numbers)] = random.one(&ZEROS).to_string();
+            }
+            return pieces.concat();
         }
         // much of one thing
         2 => {
@@ -122,13 +168,19 @@ fn broken(random: &mut Random, seeds: &[String], words: &[String]) -> String {
             for _ in 0..=random.below(4) {
                 let at = random.below(pieces.len());
                 let other = random.below(pieces.len());
-                match random.below(6) {
+                match random.below(7) {
                     0 => {
                         pieces.remove(at);
                     }
                     1 => pieces[at] = random.one(words).clone(),
                     2 => pieces.insert(at, random.one(words).clone()),
                     3 => pieces.swap(at, other),
+                    // a zero in one of its forms in the place of a number
+                    6 => {
+                        if let Some(next) = pieces[at..].iter().position(|piece| is_number(piece)) {
+                            pieces[at + next] = random.one(&ZEROS).to_string();
+                        }
+                    }
                     // a stretch goes, or comes twice
                     4 => {
                         let end = (at + random.below(12)).min(pieces.len());

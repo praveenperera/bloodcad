@@ -3,14 +3,15 @@
 use std::rc::Rc;
 use std::slice;
 
-use super::expr::{Branch, Want, field_code, same_kind};
-use super::{Checked, Checker, Steps, Told, Typed, article, local};
+use super::expr::{Branch, Want, same_kind};
+use super::{Checked, Checker, Steps, Told, Typed, article};
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
 use crate::kinds::{AnyCode, Code, Kind, KindId, Record as RecordValue, Text, Variant, each};
 use crate::nearest::nearest;
+use crate::place::Place;
 use crate::source::Span;
 use crate::syntax::{Arm, Expr, Name, Pattern, PatternKind, PatternPart};
-use crate::types::{Places, Type};
+use crate::types::Type;
 
 /// Steps of the search for a missing case, which no sensible `match` comes near
 const MOST_LOOKS: u32 = 50_000;
@@ -66,9 +67,7 @@ impl Checker<'_> {
             let subject = match value {
                 Ok(value) => {
                     let ty = value.ty.clone();
-                    let place = own.keep_hidden(value, &mut around);
-                    let code = local(ty.kind(), place);
-                    Ok((ty, code))
+                    Ok((ty, own.keep_hidden(value, &mut around).code()))
                 }
                 Err(Told) => Err(Told),
             };
@@ -80,8 +79,9 @@ impl Checker<'_> {
             for arm in arms {
                 let (pattern, test, steps, checked) =
                     own.arm(arm, &subject, wanted.as_ref(), want, false);
+                // a bare zero says nothing about the others
                 if let (Some(Ok(value)), None) = (&checked, &wanted) {
-                    wanted = Some(value.ty.clone());
+                    wanted = Some(value.ty.clone()).filter(|ty| !ty.is_open());
                 }
                 patterns.push(pattern);
                 match checked {
@@ -92,6 +92,8 @@ impl Checker<'_> {
                     }
                 }
             }
+            let known = taken.iter().find_map(|(.., checked)| checked.as_ref().ok());
+            wanted = wanted.or(known.map(|value| value.ty.clone()));
             for at in vague {
                 let (_, test, steps, checked) =
                     own.arm(&arms[at], &subject, wanted.as_ref(), want, true);
@@ -208,7 +210,7 @@ impl Checker<'_> {
     fn declare_told(&mut self, pattern: &Pattern) {
         match &pattern.kind {
             PatternKind::Name(name) => {
-                self.declare(name, Err(Told), true);
+                self.declare_broken(name);
             }
             PatternKind::Case { parts, .. } => parts
                 .iter()
@@ -313,7 +315,7 @@ impl Checker<'_> {
                 look.tests.extend(
                     place
                         .and_then(Text::known)
-                        .map(|place| place.map(move |value| value == own)),
+                        .map(|place| place.map(move |value| *value == *own)),
                 );
                 Some(Pat::Text(letters))
             }
@@ -408,9 +410,8 @@ impl Checker<'_> {
                 let types: Vec<Type> = fields.iter().map(|(_, ty)| ty.clone()).collect();
                 let mut pats = Vec::new();
                 for (at, part) in parts.into_iter().enumerate() {
-                    let place = inside.clone().map(|inside| {
-                        field_code(inside, types[at].kind(), Places::of_field(&types, at))
-                    });
+                    let field = Place::of_field(&types, at).zip(inside.clone());
+                    let place = field.map(|(place, inside)| place.of_record(inside));
                     pats.push(match part {
                         Some(part) => self.pattern(part, &types[at], place, look, names)?,
                         None => Pat::Any,

@@ -1,7 +1,5 @@
 //! Functions for any quantity and any list, which no Rust function with fixed types could be
 
-use std::rc::Rc;
-
 use bloodcad_units::{Angle, Dimension};
 
 use super::call::Receiver;
@@ -9,9 +7,10 @@ use super::expr::{element_kind, same_kind};
 use super::{Checked, Checker, Told, Typed, article};
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
 use crate::kinds::{
-    AnyCode, Banks, Code, Kind, KindId, Record as RecordValue, Text, Variant, each, of_element,
+    AnyCode, Code, Elements, Kind, KindId, Record as RecordValue, Text, Variant, each, of_element,
 };
-use crate::machine::{Cause, Machine, Raised, finite, whole};
+use crate::machine::{Cause, GrowingList, Machine, Raised, finite, whole};
+use crate::place::Place;
 use crate::source::Span;
 use crate::syntax::{Argument, Expr, ExprKind};
 use crate::types::Type;
@@ -105,7 +104,8 @@ impl CoreFunction {
         match self.on {
             On::Quantity => ty.dimension().is_some(),
             On::Number => ty.dimension() == Some(Dimension::NONE),
-            On::Angle => ty.dimension() == Some(Dimension::ANGLE),
+            // a bare zero is an angle too
+            On::Angle => *ty == Type::Zero || ty.dimension() == Some(Dimension::ANGLE),
             On::List => matches!(ty, Type::List(_)) || self.name == "len" && *ty == Type::Text,
             On::Option => matches!(ty, Type::Option(_)),
             On::Text => *ty == Type::Text,
@@ -203,8 +203,7 @@ impl Checker<'_> {
         ))
     }
 
-    /// Values that have to be of one type, which the first one with more than a bare zero says. Whole numbers stay whole among each
-    /// other
+    /// Values that have to be of one type, which the first one says that is no bare zero. Whole numbers stay whole among each other
     fn alike(
         &mut self,
         receiver: &Receiver<'_>,
@@ -212,10 +211,10 @@ impl Checker<'_> {
         place: &str,
     ) -> Result<(Type, Vec<Option<AnyCode>>), Told> {
         let mut values = vec![(receiver.value.clone(), receiver.expr)];
-        let mut ty = is_more_than_zero(receiver.expr).then(|| receiver.value.ty.clone());
+        let mut ty = Some(receiver.value.ty.clone()).filter(|ty| !ty.is_open());
         for &expr in rest {
             let value = self.expr(expr, ty.as_ref())?;
-            if ty.is_none() && is_more_than_zero(expr) && value.ty.dimension().is_some() {
+            if ty.is_none() && !value.ty.is_open() && value.ty.dimension().is_some() {
                 ty = Some(value.ty.clone());
             }
             values.push((value, expr));
@@ -240,18 +239,6 @@ impl Checker<'_> {
         span: Span,
     ) -> Option<Checked> {
         let name = function.name;
-        // a bare zero is an angle too
-        let zero = (function.on == On::Angle && !is_more_than_zero(receiver.expr))
-            .then(|| {
-                self.widen(
-                    &receiver.value,
-                    receiver.expr,
-                    &Type::Quantity(Dimension::ANGLE),
-                )
-            })
-            .flatten()
-            .map(|value| Receiver { value, ..*receiver });
-        let receiver = zero.as_ref().unwrap_or(receiver);
         let ty = receiver.value.ty.clone();
         if !function.takes(&ty) {
             // an angle for a number, a length for an angle: the units say best what is wrong
@@ -302,6 +289,17 @@ impl Checker<'_> {
         rest: &[&Expr],
         span: Span,
     ) -> Checked {
+        // these bring all of their values to one type, and the others need to know what they work on
+        let value = match (function.name, function.on) {
+            ("min" | "max" | "clamp" | "hypot" | "atan2", _) => receiver.value.clone(),
+            (_, On::Angle) => {
+                let angle = Type::Quantity(Dimension::ANGLE);
+                let value = self.turned(&receiver.value, &angle, receiver.expr.span);
+                value.ok_or(Told)?
+            }
+            _ => self.closed(receiver.value.clone(), receiver.expr.span),
+        };
+        let receiver = &Receiver { value, ..*receiver };
         let own = &receiver.value;
         let real = |value: &Typed| match value.ty {
             Type::Whole => value
@@ -502,7 +500,7 @@ impl Checker<'_> {
                 let code = own.code::<Variant>().zip(other).map(|(own, other)| {
                     each!(other, other => Kind::any(Code::new(move |machine| {
                         let own = own.run(machine)?;
-                        if own.tag == Variant::SOME { Ok(own.only()) } else { other.run(machine) }
+                        if own.tag == Variant::SOME { own.only() } else { other.run(machine) }
                     })))
                 });
                 Typed { ty: inner, code }
@@ -530,10 +528,14 @@ impl Checker<'_> {
             },
             "chars" => {
                 let code = own.code::<Text>().map(|code| {
-                    Code::<Rc<[Text]>>::new(move |machine| {
+                    Code::<Elements<Text>>::new(move |machine| {
                         let text = code.run(machine)?;
-                        machine.elements(text.chars().count(), span)?;
-                        Ok(text.chars().map(|c| Text::from(c.to_string())).collect())
+                        let mut all = GrowingList::default();
+                        for letter in text.chars() {
+                            let letter = Text::new(machine, letter.encode_utf8(&mut [0; 4]), span)?;
+                            all.push(machine, letter, span)?;
+                        }
+                        Ok(all.done())
                     })
                 });
                 Typed {
@@ -584,8 +586,7 @@ impl Checker<'_> {
         let code = own.code::<Text>().map(|code| {
             Code::new(move |machine: &mut Machine| {
                 let text = change(&code.run(machine)?);
-                machine.letters(text.len(), span)?;
-                Ok(Text::from(text))
+                Text::new(machine, &text, span)
             })
         });
         Typed {
@@ -650,7 +651,7 @@ impl Checker<'_> {
         };
         if name == "sum" {
             let code = if element == Type::Whole {
-                <Rc<[i64]>>::known(code).map(|code| {
+                <Elements<i64>>::known(code).map(|code| {
                     Kind::any(Code::<i64>::new(move |machine| {
                         let list = code.run(machine)?;
                         whole(
@@ -661,7 +662,7 @@ impl Checker<'_> {
                     }))
                 })
             } else {
-                <Rc<[f64]>>::known(code).map(|code| {
+                <Elements<f64>>::known(code).map(|code| {
                     Kind::any(Code::<f64>::new(move |machine| {
                         finite(code.run(machine)?.iter().sum(), span)
                     }))
@@ -671,42 +672,31 @@ impl Checker<'_> {
         }
         if name == "flat" {
             let kind = element.kind();
-            let code = <Rc<[RecordValue]>>::known(code).map(|code| flat(kind, code, span));
+            let code = <Elements<RecordValue>>::known(code).map(|code| flat(kind, code, span));
             return Ok(Typed { ty, code });
         }
-        let wrapped = element.kind();
+        let is_list = element.kind().is_list();
         let code = of_element!(element_kind(&element), K => {
-            <Rc<[K]>>::known(code).and_then(|code| match name {
+            <Elements<K>>::known(code).and_then(|code| match name {
                 "len" => Some(Kind::any(code.map(|list| list.len() as i64))),
                 "is_empty" => Some(Kind::any(code.map(|list| list.is_empty()))),
-                "reversed" => Some(Kind::any(Code::<Rc<[K]>>::new(move |machine| {
+                "reversed" => Some(Kind::any(Code::<Elements<K>>::new(move |machine| {
                     let list = code.run(machine)?;
-                    machine.elements(list.len(), span)?;
-                    Ok(list.iter().rev().cloned().collect())
+                    Elements::new(machine, list.iter().rev().cloned(), span)
                 }))),
                 "concat" => {
                     let more = same_kind(&code, more?)?;
-                    Some(Kind::any(Code::<Rc<[K]>>::new(move |machine| {
+                    Some(Kind::any(Code::<Elements<K>>::new(move |machine| {
                         let (list, more) = (code.run(machine)?, more.run(machine)?);
-                        machine.elements(list.len() + more.len(), span)?;
-                        Ok(list.iter().chain(more.iter()).cloned().collect())
+                        Elements::new(machine, list.iter().chain(more.iter()).cloned(), span)
                     })))
                 }
                 _ => {
                     let first = name == "first";
                     let one = code.map(move |list| if first { list.first().cloned() } else { list.last().cloned() });
-                    let is_list = wrapped.is_list();
-                    Some(Kind::any(one.map(move |one| match one {
-                        None => Variant::none(),
-                        // the record around an inner list is just what a case holds
-                        Some(one) if is_list => {
-                            let mut banks = Banks::default();
-                            K::bank_mut(&mut banks).push(one);
-                            let around = RecordValue::bank(&banks).first().cloned();
-                            Variant { tag: Variant::SOME, fields: around.unwrap_or_default() }
-                        }
-                        Some(one) => Variant::some(one),
-                    })))
+                    let one = one.map(|one| one.map_or_else(Variant::none, Variant::some));
+                    // an inner list lies in a record of its own
+                    Some(Kind::any(if is_list { unwrapped(one) } else { one }))
                 }
             })
         });
@@ -714,34 +704,30 @@ impl Checker<'_> {
     }
 }
 
-/// The inner lists one behind the other
-fn flat(inner: KindId, code: Code<Rc<[RecordValue]>>, span: Span) -> AnyCode {
-    /// Joins lists of any kind that lie in records
-    trait Joined: Kind {
-        fn joined(lists: Vec<Self>) -> Self;
-        fn count(&self) -> usize;
-    }
-    impl<K: crate::kinds::Element> Joined for Rc<[K]>
-    where
-        Rc<[K]>: Kind,
-    {
-        fn joined(lists: Vec<Self>) -> Self {
-            lists.iter().flat_map(|list| list.iter().cloned()).collect()
+/// A case that holds what the record in it holds
+fn unwrapped(own: Code<Variant>) -> Code<Variant> {
+    Code::new(move |machine| {
+        let own = own.run(machine)?;
+        if own.tag == Variant::NONE {
+            return Ok(own);
         }
-        fn count(&self) -> usize {
-            self.len()
-        }
-    }
-    of_element!(inner.element(), K => Kind::any(Code::<Rc<[K]>>::new(move |machine| {
-        let lists: Vec<Rc<[K]>> = code.run(machine)?.iter().map(|record| <Rc<[K]>>::bank(record)[0].clone()).collect();
-        machine.elements(lists.iter().map(Joined::count).sum(), span)?;
-        Ok(Joined::joined(lists))
-    })))
+        let fields = own.only()?;
+        Ok(Variant { fields, ..own })
+    })
 }
 
-/// Whether an expression says of which type it is. A bare zero stands for a zero of any quantity
-fn is_more_than_zero(expr: &Expr) -> bool {
-    !expr.is_zero()
+/// The inner lists one behind the other
+fn flat(inner: KindId, code: Code<Elements<RecordValue>>, span: Span) -> AnyCode {
+    of_element!(inner.element(), K => Kind::any(Code::<Elements<K>>::new(move |machine| {
+        let mut all = GrowingList::default();
+        for list in code.run(machine)?.iter() {
+            let list: Elements<K> = Place::only(inner).read(list)?;
+            for element in list.iter() {
+                all.push(machine, element.clone(), span)?;
+            }
+        }
+        Ok(all.done())
+    })))
 }
 
 /// The code of `min`, `max` and `clamp`

@@ -12,9 +12,10 @@ use sha2::{Digest as _, Sha256};
 use crate::check::{InputKind, Program, ProgramInput, check};
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
 use crate::host::{ReadFile as ParseFile, raised_problem};
-use crate::kinds::{AnyCode, Kind, Variant};
+use crate::kinds::{AnyCode, Variant};
 use crate::machine::{Limits, Machine, Raised, Stop};
 use crate::nearest::nearest;
+use crate::place::{Step, Variable};
 use crate::sdk;
 use crate::source::{Source, Span};
 
@@ -176,8 +177,8 @@ fn checked(program: Option<&Program>, problems: Vec<Diagnostic>) -> Checked {
     }
 }
 
-/// Values for all inputs, and the same as texts for the digest
-type Sizes = (Vec<AnyCode>, Vec<(String, String)>);
+/// Values for all inputs with the places where they go, and the same as texts for the digest
+type Sizes = (Vec<(Variable, AnyCode)>, Vec<(String, String)>);
 
 /// The values of all inputs, from the caller or from the model
 fn sizes(program: &Program, job: &Job<'_>) -> Result<Sizes, Vec<Diagnostic>> {
@@ -224,7 +225,7 @@ fn sizes(program: &Program, job: &Job<'_>) -> Result<Sizes, Vec<Diagnostic>> {
         };
         match value {
             Ok((value, same)) => {
-                values.push(value);
+                values.push((input.variable, value));
                 texts.push((input.name.to_string(), same));
             }
             Err(problem) => problems.push(match given {
@@ -283,10 +284,10 @@ type Log = Vec<(Span, String)>;
 fn build(
     program: &Program,
     job: &Job<'_>,
-    values: Vec<AnyCode>,
+    values: Vec<(Variable, AnyCode)>,
 ) -> (Result<Design, Diagnostic>, Log) {
-    let mut machine = Machine::new(job.limits, values);
-    Printer::bank_mut(&mut machine.globals).push(job.printer.clone());
+    let printer = Some(job.printer.clone());
+    let mut machine = Machine::new(job.limits, &program.outermost, printer);
     let budget = Budget::new()
         .time(job.limits.time)
         .triangles(job.limits.triangles);
@@ -294,7 +295,7 @@ fn build(
     // a call that uses the budget up has ended the run with its place already, so what the budget says is only for a step that
     // no call belongs to
     let kept = budget.run(|| {
-        made = Some(steps(program, &mut machine));
+        made = Some(steps(program, values, &mut machine));
         Ok(())
     });
     let design = match (made, kept) {
@@ -306,25 +307,34 @@ fn build(
         (Some(Ok(design)), Ok(())) => Ok(design),
         (None, Ok(())) => unreachable!("the budget runs its work"),
     };
-    (design, machine.log)
+    (design, machine.into_log())
 }
 
-fn steps(program: &Program, machine: &mut Machine) -> Result<Design, Box<Diagnostic>> {
+fn steps(
+    program: &Program,
+    values: Vec<(Variable, AnyCode)>,
+    machine: &mut Machine,
+) -> Result<Design, Box<Diagnostic>> {
     let ended = |stop: Box<Stop>| {
         Box::new(match *stop {
             Stop::Halt(problem) => problem,
             Stop::Fail(raised) => raised_problem(&raised),
         })
     };
-    for step in &program.globals {
+    // a value of another kind than its input stays out, and whoever reads the input then ends the run
+    let inputs: Vec<Step> = values
+        .into_iter()
+        .filter_map(|(variable, value)| variable.takes(value))
+        .collect();
+    for step in inputs.iter().chain(&program.globals) {
         step(machine).map_err(ended)?;
     }
     let made = program.build.run(machine).map_err(ended)?;
     if made.tag == Variant::OK {
-        return Ok(made.only());
+        return made.only().map_err(ended);
     }
     // nobody in the file calls `build`
-    let raised: Raised = made.only();
+    let raised: Raised = made.only().map_err(ended)?;
     let calls = raised.calls[..raised.calls.len().saturating_sub(1)].into();
     Err(Box::new(raised_problem(&Raised { calls, ..raised })))
 }

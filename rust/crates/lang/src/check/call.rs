@@ -4,18 +4,18 @@ use std::borrow::Cow;
 use std::rc::Rc;
 
 use super::core::Rest;
-use super::expr::{field_code, record_code, store_in};
-use super::{Checked, Checker, Signature, Store, Told, Typed, article, core};
+use super::{Checked, Checker, Signature, Told, Typed, article, core};
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
 use crate::host::{Function, Parameter};
 use crate::kinds::{
     AnyCode, Banks, Code, Kind, KindId, Record as RecordValue, Text, Variant, each, of_kind,
 };
-use crate::machine::{Cause, Machine, Raised, Stop};
+use crate::machine::{Cause, Flow, Machine, Raised, Stop};
 use crate::nearest::nearest;
+use crate::place::{Place, Places, Store, record};
 use crate::source::Span;
 use crate::syntax::{Argument, Expr, ExprKind, Name};
-use crate::types::{Choice, Places, Record, Type};
+use crate::types::{Choice, Record, Type};
 
 /// The value before the dot of a call
 pub(super) struct Receiver<'s> {
@@ -68,7 +68,7 @@ impl Checker<'_> {
             let Some((first, rest)) = values.split_first() else {
                 return Err(self.unknown_call(name, None));
             };
-            let value = match self.value(first) {
+            let value = match self.expr(first, None) {
                 Ok(value) => value,
                 Err(told) => {
                     rest.iter().for_each(|value| _ = self.value(value));
@@ -113,7 +113,7 @@ impl Checker<'_> {
             } else {
                 Cow::Owned([&arguments[..first], &arguments[first + 1..]].concat())
             };
-            let value = match self.value(&argument.value) {
+            let value = match self.expr(&argument.value, None) {
                 Ok(value) => value,
                 Err(told) => {
                     self.check_loose(&rest);
@@ -224,7 +224,7 @@ impl Checker<'_> {
                 .hint(hint),
             ));
         }
-        let value = match self.value(target) {
+        let value = match self.expr(target, None) {
             Ok(value) => value,
             Err(told) => {
                 self.check_loose(arguments);
@@ -261,17 +261,13 @@ impl Checker<'_> {
         }
         let candidates: Vec<Function> = self.registry.named(&name.text).cloned().collect();
         let fits = |own: &Self, function: &Function| match function.parameters.first() {
-            Some(first) => own
-                .widen(&receiver.value, receiver.expr, &first.ty)
-                .is_some(),
+            Some(first) => own.stands_for(&receiver.value.ty, &first.ty),
             None => false,
         };
-        let exact = candidates.iter().find(|function| {
-            function
-                .parameters
-                .first()
-                .is_some_and(|first| first.ty == receiver.value.ty)
-        });
+        let ty = receiver.value.ty.closed();
+        let exact = candidates
+            .iter()
+            .find(|function| matches!(function.parameters.first(), Some(first) if first.ty == ty));
         if let Some(function) =
             exact.or_else(|| candidates.iter().find(|function| fits(self, function)))
         {
@@ -294,12 +290,9 @@ impl Checker<'_> {
         candidates: &[Function],
     ) -> Told {
         if let Type::Result(inner) = &receiver.value.ty {
-            let inside = Typed::told((**inner).clone());
             let known = candidates.iter().any(|function| {
-                function
-                    .parameters
-                    .first()
-                    .is_some_and(|first| self.widen(&inside, receiver.expr, &first.ty).is_some())
+                let first = function.parameters.first();
+                first.is_some_and(|first| self.stands_for(inner, &first.ty))
             });
             if known
                 || core::names_for(inner).any(|own| own == &*name.text)
@@ -397,15 +390,14 @@ impl Checker<'_> {
         let known: Vec<String> = match &value.ty {
             Type::Struct(record) => {
                 if let Some(at) = at(&record.fields) {
-                    let types: Vec<&Type> = record.fields.iter().map(|(_, ty)| ty).collect();
-                    let (ty, place) = (
-                        types[at].clone(),
-                        Places::of_field(types.iter().copied(), at),
-                    );
-                    let code = value
-                        .code::<RecordValue>()
-                        .map(|record| field_code(record, ty.kind(), place));
-                    return Ok(Typed { ty, code });
+                    let place = Place::of_field(record.fields.iter().map(|(_, ty)| ty), at);
+                    let whole = value.code::<RecordValue>();
+                    return Ok(Typed {
+                        ty: record.fields[at].1.clone(),
+                        code: place
+                            .zip(whole)
+                            .map(|(place, whole)| place.of_record(whole)),
+                    });
                 }
                 record
                     .fields
@@ -589,54 +581,37 @@ impl Checker<'_> {
         let Some((body, codes)) = ready.code.zip(codes) else {
             return Ok(Typed::told(ty));
         };
-        let stores: Vec<_> = codes.into_iter().map(store_in).collect();
-        let can_fail = matches!(ty, Type::Result(_));
+        let places = ready.parameters.iter().zip(codes);
+        let stores: Option<Vec<Store>> = places.map(|(place, code)| place.store(code)).collect();
+        let Some(values) = stores else {
+            return Ok(Typed::told(ty));
+        };
+        let call = Call {
+            values,
+            frame: ready.frame,
+            span,
+        };
         let name = Rc::clone(function);
-        // runs the body with a frame of its own
-        fn framed<K: Kind>(
-            machine: &mut Machine,
-            stores: &[Store],
-            body: &Code<K>,
-            span: Span,
-        ) -> crate::machine::Flow<K> {
-            machine.step(span)?;
-            let mut frame = Banks::default();
-            for store in stores {
-                store(machine, &mut frame)?;
-            }
-            let before = std::mem::replace(&mut machine.frame, frame);
-            let result = body.run(machine);
-            machine.frame = before;
-            result
-        }
         let code = match body {
-            AnyCode::Variant(body) if can_fail => Kind::any(Code::<Variant>::new(move |machine| {
-                // a fault of an argument belongs to the caller, so it is not caught here
-                machine.step(span)?;
-                let mut frame = Banks::default();
-                for store in &stores {
-                    store(machine, &mut frame)?;
-                }
-                let before = std::mem::replace(&mut machine.frame, frame);
-                let result = body.run(machine);
-                machine.frame = before;
-                match result {
-                    Ok(value) if value.tag == Variant::ERR => Ok(Variant::of(
-                        Variant::ERR,
-                        value.only::<Raised>().through(&name, span),
-                    )),
-                    Err(stop) => match *stop {
-                        Stop::Fail(raised) => {
-                            Ok(Variant::of(Variant::ERR, raised.through(&name, span)))
-                        }
-                        halted => Err(Box::new(halted)),
-                    },
-                    value => value,
-                }
-            })),
-            body => {
-                each!(body, body => Kind::any(Code::new(move |machine| framed(machine, &stores, &body, span))))
+            AnyCode::Variant(body) if matches!(ty, Type::Result(_)) => {
+                Kind::any(Code::<Variant>::new(move |machine| {
+                    // a fault of an argument belongs to the caller, so it is not caught here
+                    let frame = call.frame(machine)?;
+                    let raised = match machine.within(frame, |machine| body.run(machine)) {
+                        Ok(value) if value.tag == Variant::ERR => value.only::<Raised>()?,
+                        Err(stop) => match *stop {
+                            Stop::Fail(raised) => raised,
+                            halted @ Stop::Halt(_) => return Err(Box::new(halted)),
+                        },
+                        value => return value,
+                    };
+                    Ok(Variant::of(Variant::ERR, raised.through(&name, span)))
+                }))
             }
+            body => each!(body, body => Kind::any(Code::new(move |machine| {
+                let frame = call.frame(machine)?;
+                machine.within(frame, |machine| body.run(machine))
+            }))),
         };
         Ok(Typed {
             ty,
@@ -710,7 +685,7 @@ impl Checker<'_> {
             .collect();
         let codes = self.arguments(&record.name, &parameters, None, arguments, span, None);
         let code = codes
-            .and_then(|codes| record_code(codes.into_iter().map(Some).collect()))
+            .and_then(|codes| fields_code(&parameters, codes))
             .map(Kind::any);
         Ok(Typed { ty, code })
     }
@@ -760,7 +735,7 @@ impl Checker<'_> {
                 })
                 .collect();
             let codes = self.arguments(&case.text, &parameters, None, arguments, span, None);
-            let code = codes.and_then(|codes| record_code(codes.into_iter().map(Some).collect()));
+            let code = codes.and_then(|codes| fields_code(&parameters, codes));
             let code =
                 code.map(|fields| Kind::any(fields.map(move |fields| Variant { tag, fields })));
             return Ok(Typed { ty, code });
@@ -988,9 +963,8 @@ impl Checker<'_> {
                     // the kind is the one of the type, so there is a code
                     let Some(code) = &code else { return crate::machine::halt(Diagnostic::new(ErrorCode::Geometry, span, "nothing to print")) };
                     let value = code.run(machine)?;
-                    let line = format!("{written} = {}", write(&value));
-                    machine.letters(line.len(), span)?;
-                    machine.log.push((span, line));
+                    let line = format!("{written} = {}", write(&value)?);
+                    machine.print(line, span)?;
                     Ok(value)
                 }))
             })
@@ -1219,7 +1193,7 @@ impl Checker<'_> {
             .iter()
             .rev()
             .find(|own| own.name == name.text)
-            .map(|own| own.ty.clone());
+            .map(|own| own.value.as_ref().map(|(ty, _)| ty.clone()));
         let own = match own {
             Some(own) => own,
             None if self.globals.contains_key(&name.text) => self
@@ -1230,8 +1204,7 @@ impl Checker<'_> {
         };
         // a variable with a problem says nothing more
         let Some(own) = own else { return true };
-        let expr = Expr::new(ExprKind::Name(name.clone()), name.span);
-        self.widen(&Typed::told(own), &expr, ty).is_some()
+        self.stands_for(&own, ty)
     }
 
     /// Whether a reader could take a value for another one without its name
@@ -1255,9 +1228,7 @@ impl Checker<'_> {
                 ExprKind::List(_) => Some(matches!(ty, Type::List(_))),
                 // with a state it gives that, and not a list
                 ExprKind::For(step) if step.state.is_none() => Some(matches!(ty, Type::List(_))),
-                ExprKind::Text(_) => {
-                    Some(*ty == Type::Text || self.registry.widen(&Type::Text, ty).is_some())
-                }
+                ExprKind::Text(_) => Some(self.stands_for(&Type::Text, ty)),
                 ExprKind::Bool(_) => Some(*ty == Type::Truth),
                 ExprKind::Tuple(parts) => Some(match ty {
                     Type::Tuple(types) => types.len() == parts.len(),
@@ -1287,18 +1258,19 @@ impl Checker<'_> {
                 _ => ByType::Several(fits),
             };
         }
-        let Ok(checked) = self.value(value) else {
+        let Ok(checked) = self.expr(value, None) else {
             return ByType::Told;
         };
+        let ty = checked.ty.closed();
         let exact: Vec<usize> = open
             .iter()
             .copied()
-            .filter(|at| parameters[*at].ty == checked.ty)
+            .filter(|at| parameters[*at].ty == ty)
             .collect();
         let fits = if exact.is_empty() {
             open.iter()
                 .copied()
-                .filter(|at| self.widen(&checked, value, &parameters[*at].ty).is_some())
+                .filter(|at| self.stands_for(&checked.ty, &parameters[*at].ty))
                 .collect()
         } else {
             exact
@@ -1465,6 +1437,30 @@ impl Checker<'_> {
             ))
         })
     }
+}
+
+/// A call of a function of the model
+struct Call {
+    values: Vec<Store>,
+    frame: Places,
+    span: Span,
+}
+
+impl Call {
+    /// The frame of the function with the values of its parameters, which are computed in the frame of the caller
+    fn frame(&self, machine: &mut Machine) -> Flow<Banks> {
+        machine.step(self.span)?;
+        let mut frame = self.frame.empty();
+        for value in &self.values {
+            value(machine, &mut frame)?;
+        }
+        Ok(frame)
+    }
+}
+
+/// A record or a case from the values of its fields
+fn fields_code(fields: &[Parameter], codes: Vec<AnyCode>) -> Option<Code<RecordValue>> {
+    record(fields.iter().map(|own| own.ty.clone()).zip(codes).collect())
 }
 
 /// What the type of a value says about its parameter

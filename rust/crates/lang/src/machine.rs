@@ -1,14 +1,19 @@
 //! What a running model has: its variables, its budget and its ways to stop
 
+mod made;
+
 use std::fmt;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use bloodcad::Fault;
+use bloodcad::{Fault, Printer};
 
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
-use crate::kinds::{AnyCode, Banks, Kind, Text, each};
+use crate::kinds::Banks;
+use crate::place::Places;
 use crate::source::Span;
+
+pub use self::made::{Elements, GrowingList, GrowingText, Text};
 
 /// The value of a step, or why there is none
 pub type Flow<T> = Result<T, Box<Stop>>;
@@ -103,12 +108,11 @@ impl Default for Limits {
 pub struct Machine {
     /// Variables of the function that runs
     pub frame: Banks,
-    /// Inputs, the printer and values of the outermost level
+    /// Inputs and values of the outermost level
     pub globals: Banks,
-    /// What `dbg` printed
-    pub log: Vec<(Span, String)>,
-    // the values of the caller in the order of the declarations
-    inputs: Vec<AnyCode>,
+    /// The printer of the caller. What is known while a file is checked has none
+    pub printer: Option<Printer>,
+    log: Vec<(Span, String)>,
     limits: Limits,
     left: Limits,
     end: Instant,
@@ -116,30 +120,37 @@ pub struct Machine {
 
 impl Machine {
     /// Before its first step
-    pub fn new(limits: Limits, inputs: Vec<AnyCode>) -> Self {
+    pub fn new(limits: Limits, globals: &Places, printer: Option<Printer>) -> Self {
         let end = Instant::now() + limits.time;
         Self {
             frame: Banks::default(),
-            globals: Banks::default(),
+            globals: globals.empty(),
+            printer,
             log: Vec::new(),
-            inputs,
             limits,
             left: limits,
             end,
         }
     }
 
-    /// Puts the value of an input into the outermost level
-    pub fn take_input(&mut self, at: usize) -> Flow<()> {
-        // a run starts with a value for each input
-        let Some(input) = self.inputs.get(at).cloned() else {
-            return Ok(());
-        };
-        each!(input, code => {
-            let value = code.run(self)?;
-            Kind::bank_mut(&mut self.globals).push(value);
-        });
+    /// Runs with another frame in the place of this one
+    pub fn within<T>(&mut self, frame: Banks, run: impl FnOnce(&mut Self) -> T) -> T {
+        let before = std::mem::replace(&mut self.frame, frame);
+        let result = run(self);
+        self.frame = before;
+        result
+    }
+
+    /// Prints a line for `dbg`, and pays for its letters
+    pub fn print(&mut self, line: String, span: Span) -> Flow<()> {
+        self.letters(line.len(), span)?;
+        self.log.push((span, line));
         Ok(())
+    }
+
+    /// What `dbg` printed
+    pub fn into_log(self) -> Vec<(Span, String)> {
+        self.log
     }
 
     /// Pays for a call or a round of a loop
@@ -163,7 +174,7 @@ impl Machine {
         Ok(())
     }
 
-    /// Pays for new elements of a list
+    /// Pays for new elements. A list does this by itself, so it is only for what else holds elements
     pub fn elements(&mut self, count: usize, span: Span) -> Flow<()> {
         let Some(left) = self.left.elements.checked_sub(count as u64) else {
             let message = format!(
@@ -180,7 +191,7 @@ impl Machine {
     }
 
     /// Pays for new letters of a text
-    pub fn letters(&mut self, count: usize, span: Span) -> Flow<()> {
+    fn letters(&mut self, count: usize, span: Span) -> Flow<()> {
         let Some(left) = self.left.letters.checked_sub(count as u64) else {
             let message = format!(
                 "the texts of the model have more than {} letters in all",

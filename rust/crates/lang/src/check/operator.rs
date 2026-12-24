@@ -106,9 +106,9 @@ impl Checker<'_> {
                 | Binary::More
                 | Binary::AtLeast
         );
-        let a = self.value(left);
+        let a = self.expr(left, None);
         // the left side of a comparison tells what `.Case` is one of
-        let hint = a.as_ref().ok().map(|a| a.ty.clone()).filter(|_| compares);
+        let hint = a.as_ref().ok().map(|a| a.ty.closed()).filter(|_| compares);
         let b = self.expr(right, hint.as_ref());
         let (a, b) = (a?, b?);
         for (value, expr) in [(&a, left), (&b, right)] {
@@ -127,31 +127,23 @@ impl Checker<'_> {
                 })));
             }
         }
-        // zero fits the other side, whatever its unit. A factor of zero has none, as any other number
-        let (a, b) = if matches!(operator, Binary::Multiply | Binary::Divide) {
-            (a, b)
-        } else {
-            let a = self.zero_as(&a, left, &b.ty);
-            let b = self.zero_as(&b, right, &a.ty);
-            (a, b)
-        };
+        // a bare zero takes the unit of the other side. As a factor it is a number like any other
+        let of_one_kind = !matches!(operator, Binary::Multiply | Binary::Divide);
+        let (one, other) = (a.ty.closed(), b.ty.closed());
+        let a = self.operand(a, left, of_one_kind.then_some(&other));
+        let b = self.operand(b, right, of_one_kind.then_some(&one));
         if compares {
             return self.compare(operator, sign, (&a, left), (&b, right), span);
         }
         self.arithmetic(operator, sign, (&a, left), (&b, right), span)
     }
 
-    fn zero_as(&self, value: &Typed, from: &Expr, other: &Type) -> Typed {
-        let zero =
-            from.is_zero() && matches!(other, Type::Quantity(dimension) if !dimension.is_none());
-        if zero {
-            Typed {
-                ty: other.clone(),
-                code: value.real(),
-            }
-        } else {
-            value.clone()
-        }
+    /// One side of a sign. A bare zero is a zero of the other side, if that is a quantity
+    fn operand(&mut self, value: Typed, from: &Expr, other: Option<&Type>) -> Typed {
+        let zero = other
+            .filter(|other| value.ty == Type::Zero && other.dimension().is_some())
+            .and_then(|other| self.turned(&value, other, from.span));
+        zero.unwrap_or_else(|| self.closed(value, from.span))
     }
 
     fn reals(&self, a: &Typed, b: &Typed) -> Reals {

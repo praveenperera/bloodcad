@@ -1,5 +1,7 @@
 //! How a model points at faces, edges and corners, and what it hears when they are not there
 
+use std::time::{Duration, Instant};
+
 use bloodcad_lang::diagnostic::Severity;
 use bloodcad_lang::source::Source;
 use bloodcad_lang::{calls, check_only};
@@ -334,14 +336,47 @@ fn a_description_cannot_grow_without_an_end() {
 
 #[test]
 fn the_longest_description_still_finds_its_faces() {
-    let lines = "let ring = for i in 0..998 with all = faces().facing(Z) { faces().beside(all) }
-dbg(part.faces(ring)?.len())
-let same = for i in 0..998 with all = faces().facing(Z) { faces().and(all) }
-dbg(part.faces(same)?.len())";
-    assert_eq!(
-        printed(&with_plate(lines)),
-        ["part.faces(ring)?.len() = 7", "part.faces(same)?.len() = 1"]
-    );
+    for (condition, count) in [("beside", 7), ("and", 1)] {
+        let lines = format!(
+            "let all = for i in 0..998 with all = faces().facing(Z) {{ faces().{condition}(all) }}
+dbg(part.faces(all)?.len())"
+        );
+        assert_eq!(
+            printed(&with_plate(&lines)),
+            [format!("part.faces(all)?.len() = {count}")]
+        );
+    }
+}
+
+#[test]
+fn a_description_pays_before_it_copies_what_it_holds() {
+    // a list holds one description many times without a copy, and `any_of` would copy each of them
+    let of_faces = "let one = part.find_face(faces().facing(Z))?
+let these = for _i in 0..20000 { one }
+let some = faces().among(these)
+let many = for _i in 0..2000 { some }
+let _all = faces().any_of(many)";
+    let of_conditions = "let long = for _i in 0..998 with all = faces() { all.flat() }
+let many = for _i in 0..100000 { long }
+let _all = faces().any_of(many)";
+    // descriptions without conditions take room too
+    let of_nothing = "let empty = for _i in 0..20000 { faces() }
+let _all = faces().any_of(empty)";
+    for (lines, at) in [
+        (of_faces, "faces().any_of(many)"),
+        (of_conditions, "faces().any_of(many)"),
+        (of_nothing, "faces().any_of(empty)"),
+    ] {
+        let source = Source::new("example.bcad", around(&with_plate(lines)));
+        let start = Instant::now();
+        let outcome = run_with(&source, &[]);
+        assert!(start.elapsed() < Duration::from_secs(5), "{at}");
+        let [problem] = errors(&outcome)[..] else {
+            panic!("one error for `{at}`");
+        };
+        assert_eq!(problem.code_text(), "list_too_long");
+        assert_eq!(source.slice(problem.span), at);
+    }
 }
 
 #[test]

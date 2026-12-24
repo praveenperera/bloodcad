@@ -182,15 +182,6 @@ impl Expr {
     pub fn height(&self) -> u32 {
         self.height
     }
-
-    /// Whether it is a bare zero, which stands for a zero of any unit, or a block that ends in one
-    pub fn is_zero(&self) -> bool {
-        match &self.kind {
-            ExprKind::Whole(0) => true,
-            ExprKind::Block(block) => block.result.as_deref().is_some_and(Self::is_zero),
-            _ => false,
-        }
-    }
 }
 
 impl Block {

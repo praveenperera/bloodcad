@@ -14,6 +14,8 @@ pub enum Type {
     Quantity(Dimension),
     /// A whole number
     Whole,
+    /// A bare zero, which has not taken a type yet. It becomes a zero of any quantity, and an `Int` where nothing asks for one
+    Zero,
     /// `true` or `false`
     Truth,
     /// Letters
@@ -71,6 +73,7 @@ impl PartialEq for Type {
             (Self::Enum(a), Self::Enum(b)) => Rc::ptr_eq(a, b),
             (Self::Geometry(a), Self::Geometry(b)) => a == b,
             (Self::Whole, Self::Whole)
+            | (Self::Zero, Self::Zero)
             | (Self::Truth, Self::Truth)
             | (Self::Text, Self::Text)
             | (Self::Nothing, Self::Nothing)
@@ -121,7 +124,8 @@ impl Type {
             Self::Whole => KindId::Whole,
             Self::Truth => KindId::Truth,
             Self::Text => KindId::Text,
-            Self::Nothing => KindId::Nothing,
+            // nothing has to be known of a zero
+            Self::Nothing | Self::Zero => KindId::Nothing,
             Self::Point2 => KindId::Point2,
             Self::Point3 => KindId::Point3,
             Self::List(element) => element.kind().list(),
@@ -131,11 +135,35 @@ impl Type {
         }
     }
 
+    /// Whether a bare zero is in it that has not taken a type yet
+    pub fn is_open(&self) -> bool {
+        match self {
+            Self::Zero => true,
+            Self::List(inner) | Self::Option(inner) | Self::Result(inner) => inner.is_open(),
+            Self::Tuple(parts) => parts.iter().any(Self::is_open),
+            // a declaration names the types of what it holds
+            _ => false,
+        }
+    }
+
+    /// The same with an `Int` for each bare zero
+    pub fn closed(&self) -> Self {
+        match self {
+            Self::Zero => Self::Whole,
+            other if !other.is_open() => other.clone(),
+            Self::List(inner) => inner.closed().list(),
+            Self::Option(inner) => inner.closed().option(),
+            Self::Result(inner) => inner.closed().result(),
+            Self::Tuple(parts) => Self::Tuple(parts.iter().map(Self::closed).collect()),
+            other => other.clone(),
+        }
+    }
+
     /// Whether it is a quantity or a plain number, whole ones included
     pub fn dimension(&self) -> Option<Dimension> {
         match self {
             Self::Quantity(dimension) => Some(*dimension),
-            Self::Whole => Some(Dimension::NONE),
+            Self::Whole | Self::Zero => Some(Dimension::NONE),
             _ => None,
         }
     }
@@ -160,7 +188,7 @@ impl fmt::Display for Type {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Quantity(dimension) => write!(f, "{dimension}"),
-            Self::Whole => f.write_str("Int"),
+            Self::Whole | Self::Zero => f.write_str("Int"),
             Self::Truth => f.write_str("Bool"),
             Self::Text => f.write_str("Text"),
             Self::Nothing => f.write_str("()"),
@@ -183,36 +211,5 @@ impl fmt::Display for Type {
             Self::Enum(choice) => f.write_str(&choice.name),
             Self::Geometry(kind) => f.write_str(&Self::geometry_name(*kind)),
         }
-    }
-}
-
-/// Counts values by their kind, which gives each one its place in a bank
-#[derive(Clone, Debug, Default)]
-pub struct Places(Vec<(KindId, usize)>);
-
-impl Places {
-    /// The place of the next value of a kind
-    pub fn next(&mut self, kind: KindId) -> usize {
-        match self.0.iter_mut().find(|(own, _)| *own == kind) {
-            Some((_, count)) => {
-                *count += 1;
-                *count - 1
-            }
-            None => {
-                self.0.push((kind, 1));
-                0
-            }
-        }
-    }
-
-    /// The place of a field among these types
-    pub fn of_field<'a>(types: impl IntoIterator<Item = &'a Type>, field: usize) -> usize {
-        let mut places = Self::default();
-        types
-            .into_iter()
-            .take(field + 1)
-            .map(|ty| places.next(ty.kind()))
-            .last()
-            .unwrap_or(0)
     }
 }

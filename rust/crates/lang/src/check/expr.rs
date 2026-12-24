@@ -2,19 +2,21 @@
 
 use std::rc::Rc;
 
-use super::{Checked, Checker, Faults, Steps, Store, Told, Typed, global, local};
+use super::{Checked, Checker, Faults, Steps, Told, Typed};
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
+use crate::host::caller_printer;
 use crate::kinds::{
-    AnyCode, Banks, Code, Element, Kind, KindId, Record as RecordValue, Variant, each, of_element,
-    of_kind,
+    AnyCode, Code, Element, Elements, Kind, KindId, Record as RecordValue, Variant, each,
+    of_element, of_kind,
 };
-use crate::machine::{Flow, Machine, Raised, Stop, halt};
+use crate::machine::{Flow, GrowingList, Machine, Raised, Stop, halt};
 use crate::nearest::nearest;
+use crate::place::{Place, Variable, alone, record};
 use crate::source::Span;
 use crate::syntax::{
     Argument, Binding, Block, Expr, ExprKind, For, Name, Series, Statement, Target,
 };
-use crate::types::{Places, Type};
+use crate::types::Type;
 
 /// `if done { return x }` before the rest of a function, one inside of the other
 const MOST_EARLY_ENDS: u32 = 60;
@@ -58,9 +60,10 @@ impl Checker<'_> {
         self.block(body, want).ok()?.code
     }
 
-    /// An expression by itself
+    /// An expression by itself. Nothing asks for a type, so a bare zero in it is a whole number
     pub(super) fn value(&mut self, expr: &Expr) -> Checked {
-        self.expr(expr, None)
+        let value = self.expr(expr, None)?;
+        Ok(self.closed(value, expr.span))
     }
 
     /// The code of an expression that has to be of a type. `place` says what takes it
@@ -151,12 +154,7 @@ impl Checker<'_> {
                 };
                 // a `Result` of something that can stand for the value, such as an outline for a drawing
                 let value = match &value.ty {
-                    Type::Result(own)
-                        if **own != *inner
-                            && self
-                                .widen(&Typed::told((**own).clone()), expr, inner)
-                                .is_some() =>
-                    {
+                    Type::Result(own) if **own != *inner && self.stands_for(own, inner) => {
                         handed_on(&value, own)
                     }
                     Type::Result(_) if !matches!(inner, Type::Result(_)) => {
@@ -386,9 +384,7 @@ impl Checker<'_> {
                     Target::Name(name) => std::slice::from_ref(name),
                     Target::Parts(names, _) => names,
                 };
-                for name in names {
-                    self.declare(name, Err(Told), true);
-                }
+                names.iter().for_each(|name| self.declare_broken(name));
                 return;
             }
         };
@@ -402,15 +398,11 @@ impl Checker<'_> {
                     text: "_".into(),
                     span: *place,
                 };
-                let kind = value.ty.kind();
-                let at = self.keep(&whole, value, steps, true);
-                let from = local(kind, at);
+                let from = self.keep(&whole, value, steps, true).code();
                 match parts {
                     Err(Told) => {
                         steps.broken = true;
-                        for name in names {
-                            self.declare(name, Err(Told), true);
-                        }
+                        names.iter().for_each(|name| self.declare_broken(name));
                     }
                     Ok(parts) => {
                         for (name, (ty, part)) in names.iter().zip(parts) {
@@ -481,6 +473,8 @@ impl Checker<'_> {
                 Type::Quantity(quantity.dimension),
                 Code::constant(quantity.value),
             ),
+            // it has the type that its place asks for, and only the place knows that
+            ExprKind::Whole(0) => Typed::new(Type::Zero, Code::constant(())),
             ExprKind::Whole(value) => Typed::new(Type::Whole, Code::constant(*value)),
             ExprKind::Bool(value) => Typed::new(Type::Truth, Code::constant(*value)),
             ExprKind::Text(pieces) => self.text(pieces, span),
@@ -603,9 +597,11 @@ impl Checker<'_> {
         {
             let own = &mut self.body.locals[at];
             own.used = true;
-            let ty = own.ty.clone().ok_or(Told)?;
-            let code = Some(local(ty.kind(), own.place));
-            return Ok(Typed { ty, code });
+            let (ty, variable) = own.value.clone().ok_or(Told)?;
+            return Ok(Typed {
+                ty,
+                code: Some(variable.code()),
+            });
         }
         if let Some((ty, code)) = self.registry.constant_named(&name.text)
             && !self.globals.contains_key(&name.text)
@@ -621,14 +617,16 @@ impl Checker<'_> {
         if self.globals.contains_key(&name.text) {
             let ready = self.global_item(&name.text, name.span, true)?;
             self.needs(ready.calls, &name.text, name.span)?;
-            let code = Some(global(ready.ty.kind(), ready.place));
-            return Ok(Typed { ty: ready.ty, code });
+            return Ok(Typed {
+                ty: ready.ty,
+                code: Some(ready.variable.code()),
+            });
         }
         match &*name.text {
             "printer" => {
                 return Ok(Typed {
                     ty: Type::Geometry(KindId::Printer),
-                    code: Some(global(KindId::Printer, 0)),
+                    code: Some(Kind::any(caller_printer(name.span))),
                 });
             }
             "None" => {
@@ -764,7 +762,7 @@ impl Checker<'_> {
         let element = (**element).clone();
         let code = list.code.clone().zip(index).and_then(|(list, index)| {
             of_element!(element_kind(&element), K => {
-                let list = <Rc<[K]>>::known(list)?;
+                let list = <Elements<K>>::known(list)?;
                 Some(from_element(&element, K::any(Code::new(move |machine: &mut Machine| {
                     let (list, at) = (list.run(machine)?, index.run(machine)?);
                     match usize::try_from(at).ok().and_then(|at| list.get(at)) {
@@ -792,7 +790,7 @@ impl Checker<'_> {
                     self.tell(problem.hint("write the type: `let holes: List<Solid> = []`"))
                 );
             };
-            let code = of_element!(element_kind(element), K => Kind::any(Code::<Rc<[K]>>::constant([].into())));
+            let code = of_element!(element_kind(element), K => Kind::any(Code::<Elements<K>>::constant(Elements::none())));
             return Ok(Typed {
                 ty: element.clone().list(),
                 code: Some(code),
@@ -805,7 +803,7 @@ impl Checker<'_> {
             // the element is the better place for this than the whole list
             let mut told = None;
             for (part, expr) in parts.iter().zip(values) {
-                if matches!(&part.ty, Type::Result(inner) if self.widen(&Typed::told((**inner).clone()), expr, wanted).is_some())
+                if matches!(&part.ty, Type::Result(inner) if self.stands_for(inner, wanted))
                     && !matches!(wanted, Type::Result(_))
                 {
                     told = Some(self.mismatch(expr, &part.ty, wanted, "every element of the list"));
@@ -830,9 +828,13 @@ impl Checker<'_> {
         let code = codes.and_then(|codes| {
             of_element!(element_kind(&element), K => {
                 let codes: Vec<Code<K>> = codes.into_iter().map(K::known).collect::<Option<_>>()?;
-                Some(Kind::any(Code::<Rc<[K]>>::new(move |machine| {
-                    machine.elements(codes.len(), span)?;
-                    codes.iter().map(|code| code.run(machine)).collect()
+                Some(Kind::any(Code::<Elements<K>>::new(move |machine| {
+                    let mut all = GrowingList::default();
+                    for code in &codes {
+                        let value = code.run(machine)?;
+                        all.push(machine, value, span)?;
+                    }
+                    Ok(all.done())
                 })))
             })
         });
@@ -848,9 +850,8 @@ impl Checker<'_> {
             Some(Type::Option(inner)) => Some(&**inner),
             other => other,
         };
-        let stands_for = |own: &Self, point: &Type| {
-            plain.is_some_and(|ty| ty == point || own.registry.widen(point, ty).is_some())
-        };
+        let stands_for =
+            |own: &Self, point: &Type| plain.is_some_and(|ty| own.stands_for(point, ty));
         let is_point_wanted = match parts.len() {
             2 => stands_for(self, &Type::Point2),
             3 => stands_for(self, &Type::Point3),
@@ -877,22 +878,19 @@ impl Checker<'_> {
             return Ok(Typed::new(Type::Nothing, Code::constant(())));
         }
         // zeros beside a length are lengths too
-        let lengths: Vec<Option<Typed>> = values
-            .iter()
-            .zip(parts)
-            .map(|(value, part)| self.widen(value, part, &Type::LENGTH))
-            .collect();
         let is_point = matches!(parts.len(), 2 | 3)
             && wanted.is_empty()
             && values.iter().any(|value| value.ty == Type::LENGTH)
-            && lengths.iter().all(Option::is_some);
+            && values
+                .iter()
+                .all(|value| self.stands_for(&value.ty, &Type::LENGTH));
         if is_point {
-            return Ok(point(
-                lengths
-                    .into_iter()
-                    .map(|length| length.and_then(|length| length.code))
-                    .collect(),
-            ));
+            let lengths = values
+                .iter()
+                .zip(parts)
+                .map(|(value, part)| self.fitted(value, part, &Type::LENGTH, "a part of a point"))
+                .collect();
+            return Ok(point(lengths));
         }
         // a point that lacks a unit is likelier than a tuple of a length and a number
         if matches!(parts.len(), 2 | 3)
@@ -919,9 +917,14 @@ impl Checker<'_> {
         }
         let _ = span;
         let ty = Type::Tuple(widened.iter().map(|value| value.ty.clone()).collect());
-        let code =
-            record_code(widened.into_iter().map(|value| value.code).collect()).map(Kind::any);
-        Ok(Typed { ty, code })
+        let fields = widened
+            .into_iter()
+            .map(|value| Some((value.ty, value.code?)));
+        let code = fields.collect::<Option<_>>().and_then(record);
+        Ok(Typed {
+            ty,
+            code: code.map(Kind::any),
+        })
     }
 
     // branches
@@ -951,11 +954,14 @@ impl Checker<'_> {
                     continue;
                 }
                 let checked = self.branch(branch, ty.as_ref());
+                // a bare zero says nothing about the others
                 if let (Ok(own), true) = (&checked, ty.is_none()) {
-                    ty = Some(own.ty.clone());
+                    ty = Some(own.ty.clone()).filter(|ty| !ty.is_open());
                 }
                 *value = Some(checked);
             }
+            let known = values.iter().flatten().flatten().next();
+            ty = ty.or(known.map(|own| own.ty.clone()));
         }
         let values: Vec<Typed> = values.into_iter().flatten().collect::<Result<_, _>>()?;
         self.fit_branches(values, branches, want, place)
@@ -997,9 +1003,7 @@ impl Checker<'_> {
     fn joined(&self, values: &[Typed], branches: &[Branch<'_>], want: Option<&Type>) -> Type {
         let fits_all = |ty: &Type| {
             values.iter().zip(branches).all(|(value, branch)| {
-                branch.last().map_or(value.ty == *ty, |last| {
-                    self.widen(value, last, ty).is_some()
-                })
+                value.ty == *ty || branch.last().is_some() && self.stands_for(&value.ty, ty)
             })
         };
         let own = values.iter().map(|value| &value.ty);
@@ -1026,11 +1030,8 @@ impl Checker<'_> {
     fn for_each(&mut self, step: &For, want: Option<&Type>, span: Span) -> Checked {
         self.in_block(|own| {
             let mut around = Steps::default();
-            let first = Typed::new(Type::Whole, Code::constant(0_i64));
-            let round = own.keep_hidden(first, &mut around);
-            let source = own.source(&step.source, &mut around, round);
-            let (element, count) = match source {
-                Ok((element, count)) => (Ok(element), Some(count)),
+            let (element, rounds) = match own.source(&step.source, &mut around) {
+                Ok(Over { element, round, count }) => (Ok(element), Some((round, count))),
                 Err(Told) => (Err(Told), None),
             };
             let state = step.state.as_ref().map(|(name, start)| own.state(name, start, want, &mut around));
@@ -1051,11 +1052,11 @@ impl Checker<'_> {
                 body.map(|body| (body, inner, guard.flatten()))
             });
             let (body, inner, guard) = each_round?;
-            let rounds = count.filter(|_| !inner.broken).map(|count| Rounds { round, count, inner, guard, span });
+            let rounds = rounds.filter(|_| !inner.broken).map(|(round, count)| Rounds { round, count, inner, guard, span });
             let (ty, code) = match state {
                 Some(state) => {
-                    let (ty, place) = state?;
-                    let code = rounds.zip(body.code).map(|(rounds, body)| each!(body, body => Kind::any(rounds.hand_on(place, body))));
+                    let (ty, variable) = state?;
+                    let code = rounds.zip(body.code).map(|(rounds, body)| each!(body, body => Kind::any(rounds.hand_on(variable, body))));
                     (ty, code)
                 }
                 None if body.ty == Type::Nothing => {
@@ -1077,16 +1078,10 @@ impl Checker<'_> {
         })
     }
 
-    /// What a loop goes over: the element of the running round, and how many rounds there are
-    fn source(
-        &mut self,
-        source: &Series,
-        around: &mut Steps,
-        round: usize,
-    ) -> Result<(Typed, Code<i64>), Told> {
+    /// What a loop goes over
+    fn source(&mut self, source: &Series, around: &mut Steps) -> Result<Over, Told> {
         match source {
             Series::Range { from, to, with_end } => {
-                // each end takes its place before the next one is checked, so that places are counted in the order of the run
                 let mut end = |expr: &Expr, what: &str| {
                     let value = Typed {
                         ty: Type::Whole,
@@ -1096,16 +1091,19 @@ impl Checker<'_> {
                 };
                 let start = end(from, "the start of a range");
                 let end = end(to, "the end of a range");
+                let round = self.round();
                 let element = Code::new(move |machine: &mut Machine| {
-                    let whole = i64::bank(&machine.frame);
-                    Ok(whole[start] + whole[round])
+                    Ok(start.read::<i64>(machine)? + round.read::<i64>(machine)?)
                 });
                 let more = i64::from(*with_end);
                 let count = Code::new(move |machine: &mut Machine| {
-                    let whole = i64::bank(&machine.frame);
-                    Ok(whole[end] - whole[start] + more)
+                    Ok(end.read::<i64>(machine)? - start.read::<i64>(machine)? + more)
                 });
-                Ok((Typed::new(Type::Whole, element), count))
+                Ok(Over {
+                    element: Typed::new(Type::Whole, element),
+                    round,
+                    count,
+                })
             }
             Series::List(list) => {
                 let value = self.value(list)?;
@@ -1124,18 +1122,35 @@ impl Checker<'_> {
                     return Err(self.tell(problem.hint(hint)));
                 };
                 let element = (**element).clone();
-                let place = self.keep_hidden(value, around);
-                let (code, count) = of_element!(element_kind(&element), K => (
-                    K::any(Code::new(move |machine: &mut Machine| {
-                        let at = i64::bank(&machine.frame)[round] as usize;
-                        Ok(<Rc<[K]>>::bank(&machine.frame)[place][at].clone())
-                    })),
-                    Code::new(move |machine: &mut Machine| Ok(<Rc<[K]>>::bank(&machine.frame)[place].len() as i64)),
-                ));
-                let code = Some(from_element(&element, code));
-                Ok((Typed { ty: element, code }, count))
+                Ok(self.over_list(value, &element, around))
             }
         }
+    }
+
+    /// Goes over a list with elements of a type
+    pub(super) fn over_list(&mut self, list: Typed, element: &Type, around: &mut Steps) -> Over {
+        let list = self.keep_hidden(list, around);
+        let round = self.round();
+        let (code, count) = of_element!(element_kind(element), K => (
+            K::any(Code::new(move |machine: &mut Machine| {
+                let at = round.read::<i64>(machine)? as usize;
+                Ok(list.read::<Elements<K>>(machine)?[at].clone())
+            })),
+            Code::new(move |machine: &mut Machine| Ok(list.read::<Elements<K>>(machine)?.len() as i64)),
+        ));
+        Over {
+            element: Typed {
+                ty: element.clone(),
+                code: Some(from_element(element, code)),
+            },
+            round,
+            count,
+        }
+    }
+
+    /// Where a loop writes the number of its round
+    fn round(&mut self) -> Variable {
+        Variable::Local(self.body.places.next(KindId::Whole))
     }
 
     /// The value that goes from round to round, before the first one
@@ -1145,12 +1160,12 @@ impl Checker<'_> {
         start: &Expr,
         want: Option<&Type>,
         around: &mut Steps,
-    ) -> Result<(Type, usize), Told> {
-        let hint = want.filter(|want| **want != Type::Nothing);
+    ) -> Result<(Type, Variable), Told> {
+        let hint = want.filter(|want| **want != Type::Nothing && !want.is_open());
         let value = self.expr(start, hint);
         let value = value.map(|value| {
-            hint.and_then(|hint| self.widen(&value, start, hint))
-                .unwrap_or(value)
+            hint.and_then(|hint| self.turned(&value, hint, start.span))
+                .unwrap_or_else(|| self.closed(value, start.span))
         });
         match value {
             Ok(value) => {
@@ -1158,7 +1173,7 @@ impl Checker<'_> {
                 Ok((ty, self.keep(name, value, around, false)))
             }
             Err(told) => {
-                self.declare(name, Err(told), true);
+                self.declare_broken(name);
                 Err(told)
             }
         }
@@ -1203,7 +1218,7 @@ impl Checker<'_> {
             .body
             .result
             .as_deref()
-            .and_then(|last| self.widen(&body, last, wanted));
+            .and_then(|last| self.turned(&body, wanted, last.span));
         Ok(wider.unwrap_or(body))
     }
 }
@@ -1221,13 +1236,20 @@ fn element_wanted(want: Option<&Type>) -> Option<&Type> {
     }
 }
 
-/// The rounds of a loop. Its number of the round lies in the frame, where the code of the element reads it
-struct Rounds {
-    round: usize,
-    count: Code<i64>,
-    inner: Steps,
-    guard: Option<Code<bool>>,
-    span: Span,
+/// What a loop goes over: the element of the running round, where the number of that lies, and how many there are
+pub(super) struct Over {
+    pub element: Typed,
+    pub round: Variable,
+    pub count: Code<i64>,
+}
+
+/// The rounds of a loop
+pub(super) struct Rounds {
+    pub round: Variable,
+    pub count: Code<i64>,
+    pub inner: Steps,
+    pub guard: Option<Code<bool>>,
+    pub span: Span,
 }
 
 impl Rounds {
@@ -1241,18 +1263,14 @@ impl Rounds {
         let count = self.count.run(machine)?;
         for round in 0..count {
             machine.step(self.span)?;
-            i64::bank_mut(&mut machine.frame)[self.round] = round;
-            for step in &self.inner.run {
-                step(machine)?;
-            }
-            let runs = match &self.guard {
-                Some(guard) => guard.run(machine)?,
-                None => true,
-            };
-            let value = if runs { Some(body.run(machine)?) } else { None };
-            for pop in self.inner.pops.iter().rev() {
-                pop(machine);
-            }
+            self.round.write(machine, round)?;
+            let value = self.inner.around(machine, |machine| {
+                let runs = match &self.guard {
+                    Some(guard) => guard.run(machine)?,
+                    None => true,
+                };
+                runs.then(|| body.run(machine)).transpose()
+            })?;
             if let Some(value) = value {
                 take(machine, value)?;
             }
@@ -1261,30 +1279,25 @@ impl Rounds {
     }
 
     /// The value of the last round, or the start without one
-    fn hand_on<K: Kind>(self, place: usize, body: Code<K>) -> Code<K> {
+    fn hand_on<K: Kind>(self, state: Variable, body: Code<K>) -> Code<K> {
         Code::new(move |machine| {
-            self.each(machine, &body, |machine, value| {
-                K::bank_mut(&mut machine.frame)[place] = value;
-                Ok(())
-            })?;
-            Ok(K::bank(&machine.frame)[place].clone())
+            self.each(machine, &body, |machine, value| state.write(machine, value))?;
+            state.read(machine)
         })
     }
 
     /// The values of all rounds
-    fn collect<K: Element>(self, body: Code<K>) -> Code<Rc<[K]>>
+    pub(super) fn collect<K: Element>(self, body: Code<K>) -> Code<Elements<K>>
     where
-        Rc<[K]>: Kind,
+        Elements<K>: Kind,
     {
         Code::new(move |machine| {
-            let mut all = Vec::new();
+            let mut all = GrowingList::default();
             let span = self.span;
             self.each(machine, &body, |machine, value| {
-                machine.elements(1, span)?;
-                all.push(value);
-                Ok(())
+                all.push(machine, value, span)
             })?;
-            Ok(all.into())
+            Ok(all.done())
         })
     }
 
@@ -1339,7 +1352,7 @@ impl<'s> Branch<'s> {
             ExprKind::Name(name) => &*name.text == "None",
             ExprKind::Call { name, .. } => &*name.text == "Err",
             ExprKind::List(parts) => parts.is_empty(),
-            ExprKind::Whole(0) | ExprKind::Return(_) | ExprKind::Case { ty: None, .. } => true,
+            ExprKind::Return(_) | ExprKind::Case { ty: None, .. } => true,
             _ => false,
         })
     }
@@ -1379,9 +1392,9 @@ fn handed_on(result: &Typed, ty: &Type) -> Typed {
         of_kind!(ty.kind(), K => K::any(Code::new(move |machine: &mut Machine| {
             let value = code.run(machine)?;
             if value.tag == Variant::ERR {
-                return Err(Box::new(Stop::Fail(value.only())));
+                return Err(Box::new(Stop::Fail(value.only()?)));
             }
-            Ok(value.only::<K>())
+            value.only::<K>()
         })))
     });
     Typed {
@@ -1406,42 +1419,15 @@ fn part_of(ty: &Type, at: usize) -> Part {
             ))
         }),
         Type::Tuple(parts) => {
-            let (kind, place) = (parts[at].kind(), Places::of_field(parts.iter(), at));
-            Box::new(move |code| Some(field_code(RecordValue::known(code)?, kind, place)))
+            let place = Place::of_field(parts.iter(), at);
+            Box::new(move |code| Some(place?.of_record(RecordValue::known(code)?)))
         }
         _ => Box::new(|_| None),
     }
 }
 
-/// Reads a field of a record
-pub(super) fn field_code(record: Code<RecordValue>, kind: KindId, place: usize) -> AnyCode {
-    of_kind!(kind, K => K::any(record.map(move |record| K::bank(&record)[place].clone())))
-}
-
-/// Makes a record from the values of its fields
-pub(super) fn record_code(fields: Vec<Option<AnyCode>>) -> Option<Code<RecordValue>> {
-    let fields: Vec<AnyCode> = fields.into_iter().collect::<Option<_>>()?;
-    let stores: Vec<Store> = fields.into_iter().map(store_in).collect();
-    Some(Code::new(move |machine| {
-        let mut banks = Banks::default();
-        for store in &stores {
-            store(machine, &mut banks)?;
-        }
-        Ok(Rc::new(banks))
-    }))
-}
-
-/// Computes a value and puts it at the end of its bank
-pub(super) fn store_in(code: AnyCode) -> Store {
-    each!(code, code => Rc::new(move |machine, banks| {
-        let value = code.run(machine)?;
-        Kind::bank_mut(banks).push(value);
-        Ok(())
-    }))
-}
-
 /// Two or three lengths as a point
-fn point(parts: Vec<Option<AnyCode>>) -> Typed {
+pub(super) fn point(parts: Vec<Option<AnyCode>>) -> Typed {
     let ty = if parts.len() == 2 {
         Type::Point2
     } else {
@@ -1473,18 +1459,14 @@ pub(super) fn to_element(element: &Type, code: AnyCode) -> AnyCode {
     if !element.kind().is_list() {
         return code;
     }
-    each!(code, code => Kind::any(code.map(|list| {
-        let mut banks = Banks::default();
-        Kind::bank_mut(&mut banks).push(list);
-        RecordValue::new(banks)
-    })))
+    each!(code, code => Kind::any(code.map(alone)))
 }
 
 /// Takes a value out of the form that a list holds
 pub(super) fn from_element(element: &Type, code: AnyCode) -> AnyCode {
     match code {
         AnyCode::Record(record) if element.kind().is_list() => {
-            field_code(record, element.kind(), 0)
+            Place::only(element.kind()).of_record(record)
         }
         code => code,
     }

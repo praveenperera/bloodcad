@@ -6,12 +6,13 @@ use std::time::Duration;
 use bloodcad::Budget;
 use bloodcad_units::{Dimension, ParseError, Quantity};
 
-use super::{Checker, Told, usual_unit};
+use super::{Checker, Faults, Told, usual_unit};
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
 use crate::host::ReadFile;
 use crate::kinds::{AnyCode, Code, Kind, Text, Variant};
 use crate::machine::{Limits, Machine, Stop};
 use crate::nearest::nearest;
+use crate::place::{Places, Variable, framed};
 use crate::source::Span;
 use crate::syntax::{Expr, ExprKind, Input};
 use crate::types::Type;
@@ -59,6 +60,7 @@ pub struct ProgramInput {
     /// Where it is declared
     pub span: Span,
     pub(crate) kind: InputKind,
+    pub(crate) variable: Variable,
 }
 
 impl ProgramInput {
@@ -193,7 +195,9 @@ impl ProgramInput {
                     problem.found = Some(format!("{count} characters"));
                     return Err(problem);
                 }
-                Ok((Kind::any(Code::constant(Text::from(text))), text.into()))
+                let (letters, span) = (text.to_string(), self.span);
+                let code = Code::new(move |machine| Text::new(machine, &letters, span));
+                Ok((Kind::any(code), text.into()))
             }
             InputKind::Choice(names) => {
                 let text = text.trim().trim_start_matches('.');
@@ -222,7 +226,37 @@ impl ProgramInput {
 
 impl Checker<'_> {
     /// Reads the declaration of an input. Its default and its range are values that need nothing else, so they are known now
-    pub(super) fn input(&mut self, syntax: &Input, ty: &Type) -> Result<ProgramInput, Told> {
+    pub(super) fn input(
+        &mut self,
+        syntax: &Input,
+        ty: &Type,
+        variable: Variable,
+    ) -> Result<ProgramInput, Told> {
+        let (default, kind) = self.default_and_kind(syntax, ty)?;
+        let input = ProgramInput {
+            name: Rc::clone(&syntax.name.text),
+            doc: syntax.doc.clone(),
+            ty: ty.to_string(),
+            default,
+            span: syntax.name.span,
+            kind,
+            variable,
+        };
+        // a choice has its default from its cases, and a file is read when the model runs
+        if matches!(input.kind, InputKind::Choice(_) | InputKind::File(_)) {
+            return Ok(input);
+        }
+        if let Err(mut problem) = input.parse(&input.default) {
+            problem.span = syntax.default.span;
+            problem.code = ErrorCode::BadInput;
+            problem.message = format!("the default of `{}` is outside of its range", input.name);
+            problem.hint = Some("move the default into the range, or widen the range".into());
+            return Err(self.tell(*problem));
+        }
+        Ok(input)
+    }
+
+    fn default_and_kind(&mut self, syntax: &Input, ty: &Type) -> Result<(String, InputKind), Told> {
         if syntax.doc.is_empty() {
             let name = &syntax.name.text;
             let problem = Diagnostic::new(
@@ -275,13 +309,13 @@ impl Checker<'_> {
                 let first = &choices[0].0;
                 return Err(self.tell(problem.hint(format!("write a case, such as `.{first}`"))));
             };
-            return Ok(self.program_input(syntax, ty, default, InputKind::Choice(choices)));
+            return Ok((default, InputKind::Choice(choices)));
         }
         if let Some(read) = self.registry.file_reader(ty).cloned() {
             self.no_range(syntax)?;
             let path = self.constant_of(&syntax.default, &Type::Text)?;
             let path: Text = self.computed(path, syntax.default.span)?;
-            return Ok(self.program_input(syntax, ty, path.to_string(), InputKind::File(read)));
+            return Ok((path.to_string(), InputKind::File(read)));
         }
         let kind = match ty {
             Type::Truth => {
@@ -346,32 +380,7 @@ impl Checker<'_> {
                 .computed::<bool>(code, syntax.default.span)?
                 .to_string(),
         };
-        let input = self.program_input(syntax, ty, default, kind);
-        if let Err(mut problem) = input.parse(&input.default) {
-            problem.span = syntax.default.span;
-            problem.code = ErrorCode::BadInput;
-            problem.message = format!("the default of `{}` is outside of its range", input.name);
-            problem.hint = Some("move the default into the range, or widen the range".into());
-            return Err(self.tell(*problem));
-        }
-        Ok(input)
-    }
-
-    fn program_input(
-        &self,
-        syntax: &Input,
-        ty: &Type,
-        default: String,
-        kind: InputKind,
-    ) -> ProgramInput {
-        ProgramInput {
-            name: Rc::clone(&syntax.name.text),
-            doc: syntax.doc.clone(),
-            ty: ty.to_string(),
-            default,
-            span: syntax.name.span,
-            kind,
-        }
+        Ok((default, kind))
     }
 
     fn no_range(&mut self, syntax: &Input) -> Result<(), Told> {
@@ -419,10 +428,11 @@ impl Checker<'_> {
 
     /// A value that needs neither inputs nor variables, as a caller could write it
     fn constant_of(&mut self, expr: &Expr, ty: &Type) -> Result<AnyCode, Told> {
-        let before = self.constant.replace("the declaration of an input");
-        let code = self.value_of(expr, ty, "the input");
-        self.constant = before;
-        let code = code.ok_or(Told)?;
+        let (code, body) = self.in_body(Faults::EndTheRun, |own| {
+            own.constant = Some("the declaration of an input");
+            own.value_of(expr, ty, "the input")
+        });
+        let code = framed(code.ok_or(Told)?, body.places);
         Ok(match (ty, f64::known(code.clone())) {
             (Type::Quantity(dimension), Some(real)) => {
                 let dimension = *dimension;
@@ -443,7 +453,7 @@ impl Checker<'_> {
             .time(DECLARATION.time)
             .triangles(DECLARATION.triangles)
             .run(|| {
-                value = Some(code.run(&mut Machine::new(DECLARATION, Vec::new())));
+                value = Some(code.run(&mut Machine::new(DECLARATION, &Places::default(), None)));
                 Ok(())
             });
         let refused = |reason: String| Diagnostic::new(ErrorCode::BadInput, span, reason);
