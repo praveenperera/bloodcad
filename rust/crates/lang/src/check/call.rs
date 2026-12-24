@@ -1,6 +1,7 @@
 //! Calls: which function is meant, and which value goes to which parameter
 
 use std::borrow::Cow;
+use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use bloodcad_units::UNITS;
@@ -1066,7 +1067,8 @@ impl Checker<'_> {
         }
         let mut places = self.named_places(function, &names, &signature, arguments, &mut open);
         // a variable that is named like a parameter
-        for (place, argument) in places.iter_mut().zip(arguments) {
+        let mut elsewhere: Vec<(usize, usize)> = Vec::new();
+        for (index, (place, argument)) in places.iter_mut().zip(arguments).enumerate() {
             if let (None, None, ExprKind::Name(name)) =
                 (&argument.name, &place, &argument.value.kind)
                 && let Some(at) = parameters.iter().position(|own| own.name == name.text)
@@ -1075,8 +1077,14 @@ impl Checker<'_> {
             {
                 open[at] = false;
                 *place = Some(at);
+                // the value before the dot is the first one
+                if at != index + usize::from(receiver.is_some()) {
+                    elsewhere.push((index, at));
+                }
             }
         }
+        // a reader may take one of these for the value at its place, as `7` in `div(7, count)`
+        let by_name: Vec<usize> = elsewhere.iter().map(|(_, at)| *at).collect();
         let mut unclear: Vec<(usize, Vec<usize>)> = Vec::new();
         // whether the first value went by its place alone. Another one that this parameter could take may be meant for it
         let mut by_place = false;
@@ -1097,11 +1105,8 @@ impl Checker<'_> {
                     // the first value of a call without one before the dot needs no name
                     let is_first = at == 0 && receiver.is_none() && open.first() == Some(&true);
                     let left: Vec<usize> = (0..parameters.len()).filter(|own| open[*own]).collect();
-                    match left.as_slice() {
-                        _ if is_first => {
-                            by_place = true;
-                            0
-                        }
+                    let only = match left.as_slice() {
+                        _ if is_first => Some(0),
                         [] => {
                             let _ = self.value(&argument.value);
                             let problem = Diagnostic::new(
@@ -1133,14 +1138,30 @@ impl Checker<'_> {
                         }
                         [next, ..] if host.is_some_and(|host| host.in_order) => {
                             let mut plain = left.iter().filter(|at| !parameters[**at].name_needed);
-                            *plain.next().unwrap_or(next)
+                            Some(*plain.next().unwrap_or(next))
                         }
                         // the call has no other parameter without a name
-                        [only] if nameless.len() == 1 => *only,
+                        [only] if nameless.len() == 1 => Some(*only),
+                        _ => None,
+                    };
+                    match only {
+                        Some(only) if by_name.is_empty() => {
+                            by_place |= is_first;
+                            only
+                        }
                         _ => {
-                            let taken = self.by_type(&argument.value, parameters, &nameless, &left);
+                            let nameless = only.map_or(nameless.clone(), |only| vec![only]);
+                            let left = only.map_or(left, |only| vec![only]);
+                            let taken = self.by_type(
+                                &argument.value,
+                                parameters,
+                                &nameless,
+                                &by_name,
+                                &left,
+                            );
                             match taken {
                                 ByType::One(place, value) => {
+                                    by_place |= is_first;
                                     open[place] = false;
                                     let parameter = &parameters[place];
                                     if self.needs_name(parameter, argument) {
@@ -1185,6 +1206,15 @@ impl Checker<'_> {
                 &format!("`{}` of `{function}`", parameter.name),
             ));
         }
+        // where a value could be meant for the parameter of such a variable, both need their names
+        for &(index, at) in &elsewhere {
+            if let Some((_, all)) = unclear.iter().find(|(_, all)| all.contains(&at)) {
+                let all = all.clone();
+                unclear.push((index, all));
+                open[at] = true;
+            }
+        }
+        unclear.sort_by_key(|(index, _)| *index);
         let meant_for_first = unclear.iter().find(|(_, all)| by_place && all.contains(&0));
         if let Some((_, all)) = meant_for_first
             && !unclear.iter().any(|(at, _)| *at == 0)
@@ -1194,7 +1224,7 @@ impl Checker<'_> {
             open[0] = true;
         }
         if !unclear.is_empty() {
-            self.unnamed(function, parameters, arguments, &unclear, &open);
+            let _ = self.unnamed(function, &names, arguments, &unclear, &open, &elsewhere);
         } else if !told && !self.has_error_since(before) {
             self.missing(function, parameters, &open, span, host);
         }
@@ -1284,16 +1314,19 @@ impl Checker<'_> {
     /// Finds the parameter for a value without a name by the type of the value
     ///
     /// It is the only one of `nameless` that could take the value in any way, so also as an `Option`, a wider number or another type
-    /// that the value can stand for. `left` are those of them that no earlier value took
+    /// that the value can stand for. `left` are those of them that no earlier value took, and `by_name` those that a variable took by
+    /// its name, though it stands at another place
     fn by_type(
         &mut self,
         value: &Expr,
         parameters: &[Parameter],
         nameless: &[usize],
+        by_name: &[usize],
         left: &[usize],
     ) -> ByType {
+        let could: BTreeSet<usize> = nameless.iter().chain(by_name).copied().collect();
         // some values only know their type from the parameter
-        let by_form: Option<Vec<bool>> = nameless
+        let by_form: Option<Vec<bool>> = could
             .iter()
             .map(|at| self.has_form(value, &parameters[*at].ty, Around::Outer))
             .collect();
@@ -1303,17 +1336,19 @@ impl Checker<'_> {
                 let Ok(checked) = self.expr(value, None) else {
                     return ByType::Told;
                 };
-                let fits = nameless
+                let fits = could
                     .iter()
                     .map(|at| self.stands_for(&checked.ty, &parameters[*at].ty));
                 (fits.collect(), Some(checked))
             }
         };
-        let fits = nameless.iter().zip(fits).filter(|(_, fits)| *fits);
+        let fits = could.iter().zip(fits).filter(|(_, fits)| *fits);
         let fits: Vec<usize> = fits.map(|(at, _)| *at).collect();
         // one that always takes its name takes no value without it, and is only told where nothing else is meant
         let plain = fits.iter().copied();
-        let plain: Vec<usize> = plain.filter(|at| !parameters[*at].name_needed).collect();
+        let plain: Vec<usize> = plain
+            .filter(|at| !parameters[*at].name_needed || by_name.contains(at))
+            .collect();
         let fits = if plain.is_empty() { fits } else { plain };
         match fits.as_slice() {
             [only] if left.contains(only) => ByType::One(*only, checked),
@@ -1478,45 +1513,30 @@ impl Checker<'_> {
     }
 
     /// Values that need a name, in one problem
-    fn unnamed(
+    pub(super) fn unnamed(
         &mut self,
         function: &str,
-        parameters: &[Parameter],
+        parameters: &[&str],
         arguments: &[Argument],
         unclear: &[(usize, Vec<usize>)],
         open: &[bool],
-    ) {
-        // the order of the call is the best guess for the hint
-        let mut left: Vec<usize> = (0..parameters.len()).filter(|at| open[*at]).collect();
-        let mut written = Vec::new();
-        let mut span: Option<Span> = None;
-        for (at, places) in unclear {
-            let value = &arguments[*at].value;
-            span = Some(span.map_or(value.span, |span| span.to(value.span)));
-            let text = self.slice(value.span);
-            let text = if text.len() > 40 || text.contains('\n') {
-                ".."
-            } else {
-                text
-            };
-            let name = match places.as_slice() {
-                [only] => Some(&parameters[*only].name),
-                _ => {
-                    let next = left.iter().position(|own| places.contains(own));
-                    next.map(|next| &parameters[left.remove(next)].name)
-                }
-            };
-            written.push(name.map_or(text.to_string(), |name| format!("{name}: {text}")));
-        }
+        elsewhere: &[(usize, usize)],
+    ) -> Told {
+        let spans = unclear.iter().map(|(at, _)| arguments[*at].value.span);
+        let span = spans.reduce(Span::to).unwrap_or_default();
+        // the order of the call is the best guess for the hint, unless a variable that stands elsewhere is meant by its name
+        let free = || (0..parameters.len()).filter(|at| open[*at]).collect();
+        let by_place = self.with_names(parameters, arguments, unclear, free(), &[]);
+        let by_name = self.with_names(parameters, arguments, unclear, free(), elsewhere);
         let names = unclear[0]
             .1
             .iter()
-            .map(|at| format!("`{}`", parameters[*at].name))
+            .map(|at| format!("`{}`", parameters[*at]))
             .collect::<Vec<_>>()
             .join(" or ");
         let problem = Diagnostic::new(
             ErrorCode::UnnamedArgument,
-            span.unwrap_or_default(),
+            span,
             if unclear[0].1.len() > 1 {
                 format!("this could be {names} of `{function}`")
             } else {
@@ -1525,11 +1545,46 @@ impl Checker<'_> {
                 )
             },
         );
-        self.tell(
-            problem
-                .mismatch("a name for each", "a value alone")
-                .hint(format!("write `{}`", written.join(", "))),
-        );
+        self.tell(problem.mismatch("a name for each", "a value alone").hint(
+            if by_name == by_place {
+                format!("write `{by_place}`")
+            } else {
+                format!("write `{by_place}`, or `{by_name}` if that is meant")
+            },
+        ))
+    }
+
+    /// Values without a name, each with one of the names that are free. The variables in `elsewhere` get their own
+    fn with_names(
+        &self,
+        parameters: &[&str],
+        arguments: &[Argument],
+        unclear: &[(usize, Vec<usize>)],
+        mut free: Vec<usize>,
+        elsewhere: &[(usize, usize)],
+    ) -> String {
+        free.retain(|at| !elsewhere.iter().any(|(_, own)| own == at));
+        let mut written = Vec::new();
+        for (index, places) in unclear {
+            let text = self.slice(arguments[*index].value.span);
+            let text = if text.len() > 40 || text.contains('\n') {
+                ".."
+            } else {
+                text
+            };
+            let own = elsewhere.iter().find(|(variable, _)| variable == index);
+            let place = match (own, places.as_slice()) {
+                (Some((_, own)), _) => Some(*own),
+                (None, [only]) => Some(*only),
+                (None, _) => {
+                    let next = free.iter().position(|own| places.contains(own));
+                    next.map(|next| free.remove(next))
+                }
+            };
+            written
+                .push(place.map_or(text.to_string(), |at| format!("{}: {text}", parameters[at])));
+        }
+        written.join(", ")
     }
 
     fn missing(

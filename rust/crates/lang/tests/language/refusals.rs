@@ -1015,6 +1015,79 @@ fn inner(one: Length) -> Text {
         assert!(help.contains(names), "{call}: {help}");
     }
 
+    // a variable goes by its name, and the value beside it could be meant for that parameter
+    let sizes = "fn sizes(width: Length, height: Length, count: Int) -> Text { \"{width} {height} {count}\" }
+fn shares(share: Number, count: Int) -> Text { \"{share} {count}\" }
+struct Plate { width: Length, height: Option<Length> }";
+    for (call, at, names) in [
+        (
+            "div(7, count)",
+            "7, count",
+            "write `count: 7, by: count`, or `by: 7, count: count` if that is meant",
+        ),
+        (
+            "div(by, 7)",
+            "by, 7",
+            "write `count: by, by: 7`, or `by: by, count: 7` if that is meant",
+        ),
+        (
+            "clamp(9mm, high, low)",
+            "9mm, high, low",
+            "or `x: 9mm, high: high, low: low` if that is meant",
+        ),
+        (
+            "9mm.clamp(high, 1mm)",
+            "high, 1mm",
+            "write `low: high, high: 1mm`, or `high: high, low: 1mm`",
+        ),
+        (
+            "pow(exponent, 3)",
+            "exponent, 3",
+            "write `x: exponent, exponent: 3`",
+        ),
+        (
+            "sizes(3mm, width, 2)",
+            "3mm, width",
+            "write `width: 3mm, height: width`, or `height: 3mm, width: width` if that is meant",
+        ),
+        (
+            "3mm.sizes(count, 0)",
+            "count, 0",
+            "or `count: count, height: 0` if that is meant",
+        ),
+        (
+            "shares(2, share)",
+            "2, share",
+            "write `share: 2, count: share`",
+        ),
+        (
+            "Plate(3mm, width)",
+            "3mm, width",
+            "write `width: 3mm, height: width`",
+        ),
+        (
+            "Plate(height, 3mm)",
+            "height, 3mm",
+            "write `width: height, height: 3mm`",
+        ),
+    ] {
+        let found = told_by(&format!(
+            "{sizes}
+fn example_of(count: Int, by: Int, exponent: Number, low: Length, high: Length, width: Length, height: Length, share: Number) -> Result<()> {{
+    dbg((count, by, exponent, low, high, width, height, share))
+    let _made = {call}
+}}"
+        ));
+        assert_eq!(found.len(), 1, "{call}: {found:?}");
+        let (code, place, help) = &found[0];
+        assert_eq!(
+            (code.as_str(), place.as_str()),
+            ("unnamed_argument", at),
+            "{help}"
+        );
+        assert!(help.contains(names), "{call}: {help}");
+    }
+
     // in a case of the SDK too, whose type comes from the call around it
     for (head, names) in [
         ("4mm, 3mm", "write `radius: 4mm, depth: 3mm`"),

@@ -1,5 +1,7 @@
 //! Functions for any quantity and any list, which no Rust function with fixed types could be
 
+use std::collections::BTreeMap;
+
 use bloodcad_trig::{acos, asin, atan, atan2, exp, hypot, ln, pow};
 use bloodcad_units::{Angle, Dimension};
 
@@ -171,15 +173,17 @@ impl CoreFunction {
 
     /// The names of its parameters
     pub(super) fn names(&self) -> impl Iterator<Item = &'static str> {
+        self.parameters().map(|(name, _)| name)
+    }
+
+    /// The names of its parameters with their types as the signature writes them
+    fn parameters(&self) -> impl Iterator<Item = (&'static str, &'static str)> {
         let inside = self
             .signature
             .split_once('(')
             .and_then(|(_, rest)| rest.split_once(')'))
             .map_or("", |(inside, _)| inside);
-        inside
-            .split(", ")
-            .filter_map(|one| one.split_once(':'))
-            .map(|(name, _)| name)
+        inside.split(", ").filter_map(|one| one.split_once(": "))
     }
 }
 
@@ -213,8 +217,10 @@ impl Checker<'_> {
             arguments,
             &mut open,
         );
-        let mut left: Vec<&Expr> = Vec::new();
-        for (argument, place) in arguments.iter().zip(places) {
+        let mut left: Vec<usize> = Vec::new();
+        // variables that go by their name to another place than the one they stand at
+        let mut elsewhere: Vec<(usize, usize)> = Vec::new();
+        for (index, (argument, place)) in arguments.iter().zip(places).enumerate() {
             let of_variable = match &argument.value.kind {
                 ExprKind::Name(name) if argument.name.is_none() => {
                     names.iter().position(|own| *own == &*name.text)
@@ -225,13 +231,28 @@ impl Checker<'_> {
                 Some(at) => {
                     open[at] = false;
                     values[at] = Some(&argument.value);
+                    if argument.name.is_none() && at != index + first {
+                        elsewhere.push((index, at));
+                    }
                 }
-                None => left.push(&argument.value),
+                None => left.push(index),
             }
         }
         let mut left = left.into_iter();
-        for (value, _) in values.iter_mut().zip(&open).filter(|(_, open)| **open) {
-            *value = left.next();
+        let types: Vec<&str> = function.parameters().map(|(_, ty)| ty).collect();
+        // values that could change places with such a variable, and those variables
+        let mut unclear: BTreeMap<usize, &str> = BTreeMap::new();
+        for at in (0..names.len()).filter(|at| open[*at]) {
+            let Some(index) = left.next() else { break };
+            values[at] = Some(&arguments[index].value);
+            for (variable, own) in elsewhere.iter().filter(|(_, own)| types[*own] == types[at]) {
+                unclear.extend([(index, types[at]), (*variable, types[*own])]);
+            }
+        }
+        if !unclear.is_empty() && left.len() == 0 {
+            let refused =
+                self.unnamed_core(function, &names, arguments, &unclear, &elsewhere, first);
+            return Err(refused);
         }
         let values: Vec<&Expr> = values.into_iter().flatten().collect();
         let wrong_name = self.has_error_since(before);
@@ -257,6 +278,34 @@ impl Checker<'_> {
                 .mismatch(count.to_string(), (arguments.len() + first).to_string())
                 .hint(format!("the call is `{}`", function.signature)),
         ))
+    }
+
+    /// Refuses values that go to other places than they stand at, though a reader could take one for another
+    fn unnamed_core(
+        &mut self,
+        function: &CoreFunction,
+        names: &[&str],
+        arguments: &[Argument],
+        unclear: &BTreeMap<usize, &str>,
+        elsewhere: &[(usize, usize)],
+        first: usize,
+    ) -> Told {
+        let all: Vec<(usize, Vec<usize>)> = unclear
+            .iter()
+            .map(|(index, ty)| {
+                let alike = function.parameters().enumerate().skip(first);
+                let alike = alike.filter(|(_, (_, own))| own == ty);
+                (*index, alike.map(|(at, _)| at).collect())
+            })
+            .collect();
+        let open: Vec<bool> = (0..names.len())
+            .map(|at| {
+                let has_name =
+                    |own: &Argument| own.name.as_ref().is_some_and(|own| &*own.text == names[at]);
+                at >= first && !arguments.iter().any(has_name)
+            })
+            .collect();
+        self.unnamed(function.name, names, arguments, &all, &open, elsewhere)
     }
 
     /// Values that have to be of one type, which the first one says that is no bare zero. Whole numbers stay whole among each other
