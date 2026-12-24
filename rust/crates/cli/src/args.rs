@@ -48,6 +48,8 @@ pub enum Command {
     /// Measure the parts of an STL, 3MF, OBJ, GLB or STEP file: size, volume, thinnest wall and narrowest gap, and between two parts how far
     /// apart they are
     Measure(MeasureArgs),
+    /// Start a model from a box with a lid
+    New(NewArgs),
     /// List what a model can call: all of it, what works on a type such as Solid, or what has a word in it
     Calls {
         word: Option<String>,
@@ -66,7 +68,7 @@ impl Command {
             Self::Fmt { files, .. } => files.clone(),
             Self::Listing { file, .. } => vec![file.clone()],
             Self::Measure(own) => own.files.clone(),
-            Self::Explain { .. } | Self::Calls { .. } => Vec::new(),
+            Self::New(_) | Self::Explain { .. } | Self::Calls { .. } => Vec::new(),
         }
     }
 
@@ -76,6 +78,7 @@ impl Command {
             Self::Export(own) => own.model.json,
             Self::List(own) => own.json,
             Self::Measure(own) => own.json,
+            Self::New(own) => own.json,
             Self::Fmt { json, .. }
             | Self::Explain { json, .. }
             | Self::Listing { json, .. }
@@ -104,6 +107,15 @@ pub struct MeasureArgs {
     /// Also list each face with its place, direction, radius or angle
     #[arg(long)]
     pub faces: bool,
+    /// Print one JSON object
+    #[arg(long)]
+    pub json: bool,
+}
+
+#[derive(ClapArgs)]
+pub struct NewArgs {
+    /// The name of the part, such as cable-clip. It makes cable-clip.bcad
+    pub name: PathBuf,
     /// Print one JSON object
     #[arg(long)]
     pub json: bool,

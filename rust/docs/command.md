@@ -13,6 +13,7 @@ bloodcad calls Solid                                                # what makes
 bloodcad explain open_path                                          # what a code in an error means, with an example
 bloodcad listing motor.step                                         # what is in a STEP file: bodies, sizes, holes, shafts
 bloodcad measure out/starter/parts/lid.stl                           # size, volume, thinnest wall and narrowest gap of a file
+bloodcad new cable-clip                                             # cable-clip.bcad, a box with a lid to start from
 bloodcad fmt models/starter.bcad                                    # format in place
 ```
 
