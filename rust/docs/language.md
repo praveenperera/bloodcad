@@ -107,7 +107,8 @@ meant as the diameter. `bloodcad calls circle` shows the names. The three parts 
 
 ## Steps that can fail
 
-A call that can fail gives a `Result`. `?` takes the value out, or ends the function with the `Fault`. Leaving a `Result` unused is an error.
+A call that can fail gives a `Result`. `?` takes the value out, or ends the function with the `Fault`. Leaving a `Result` unused is an error,
+also when it has a name that nothing reads or lies in a list or record. A name that begins with `_` says that a failure does not matter.
 A function that returns `Result<T>` may end in a `T` or in a `Result<T>`. `ensure(wall < width / 4, "the walls leave no room")?` refuses sizes
 that do not go together, and `return Err(fault("why"))` ends a function anywhere. To go on after a fault, `match` it:
 

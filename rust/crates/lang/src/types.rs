@@ -51,6 +51,7 @@ pub struct Record {
     pub fields: Vec<(Rc<str>, Type)>,
     /// How many values lie inside of each other in it
     depth: u32,
+    can_hold_failure: bool,
 }
 
 impl Record {
@@ -58,10 +59,12 @@ impl Record {
     pub fn new(name: Rc<str>, fields: Vec<(Rc<str>, Type)>) -> Self {
         let depths = fields.iter().map(|(_, ty)| ty.depth());
         let depth = depths.max().unwrap_or(0).saturating_add(1);
+        let can_hold_failure = fields.iter().any(|(_, ty)| ty.can_hold_failure());
         Self {
             name,
             fields,
             depth,
+            can_hold_failure,
         }
     }
 }
@@ -192,6 +195,18 @@ impl Type {
     pub const MOST_PARTS: usize = 100;
     /// The most values that lie inside of each other
     pub const MOST_DEPTH: u32 = 32;
+
+    /// Whether it is a `Result`, or has one somewhere in it
+    pub fn can_hold_failure(&self) -> bool {
+        match self {
+            Self::Result(_) => true,
+            Self::List(inner) | Self::Option(inner) => inner.can_hold_failure(),
+            Self::Tuple(parts) => parts.iter().any(Self::can_hold_failure),
+            Self::Struct(record) => record.can_hold_failure,
+            Self::Enum(choice) => choice.cases.iter().any(|case| case.can_hold_failure),
+            _ => false,
+        }
+    }
 
     /// Whether a bare zero is in it that has not taken a type yet
     pub fn is_open(&self) -> bool {

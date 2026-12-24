@@ -194,6 +194,11 @@ fn about(code: Code) -> (&'static str, &'static str, &'static str) {
             "let ring: Loop = circle(radius: width)",
             "let ring: Loop = circle(radius: width)?",
         ),
+        Code::UnreadFailure => (
+            "A name has the Result of a step, or a value with one in it, and nothing reads the name. So nobody would hear of a fault. Write `?` behind the step, or begin the name with `_` where a fault does not matter.",
+            "let ring = circle(radius: width)",
+            "let ring = circle(radius: width)?",
+        ),
         Code::UnusedValue => (
             "Nothing changes a value after it is made, so a step whose value nobody takes does nothing. `solid.moved(..)` gives a new solid, and leaves the old one where it is.",
             "width * 2",

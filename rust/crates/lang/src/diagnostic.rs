@@ -78,6 +78,8 @@ codes! {
     VerifiedDesign "verified_design"
     /// A `Result` that nobody looks at
     IgnoredFailure "ignored_failure"
+    /// A name for something that can have failed, and that nothing reads
+    UnreadFailure "unread_failure"
     /// A value that nobody uses
     UnusedValue "unused_value"
     /// A block that has to end in a value
