@@ -1,0 +1,21 @@
+//! Reads the files of other programs, and writes some of them
+//!
+//! Nobody trusts what comes in here. A reader checks the size of a file before it takes memory for
+//! it, says the line or the entry of a fault, and never guesses what is missing. All lengths are in
+//! millimeters after reading
+
+mod error;
+mod mesh;
+mod obj;
+mod part_name;
+mod stl;
+mod text;
+mod unit;
+
+pub use error::{FilePlace, ImportError, ImportErrorKind};
+pub use mesh::{MOST_TRIANGLES, MeshPart, mesh_of};
+pub use obj::{read_obj, write_obj};
+pub use part_name::{NameError, PartName};
+pub use stl::{read_stl, write_stl_text};
+pub use text::MOST_BYTES;
+pub use unit::FileUnit;

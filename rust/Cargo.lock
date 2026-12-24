@@ -125,6 +125,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "bloodcad-files"
+version = "0.1.0"
+dependencies = [
+ "bloodcad-kernel",
+ "thiserror",
+]
+
+[[package]]
 name = "bloodcad-kernel"
 version = "0.1.0"
 dependencies = [
