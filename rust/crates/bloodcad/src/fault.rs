@@ -177,6 +177,10 @@ codes! {
     TooSteep = "too_steep",
     /// Two areas of one drawing meet on the surface
     AreasMeet = "areas_meet",
+    /// A piece of the part would come loose, as inside a ring whose lip closes under it
+    LoosePiece = "loose_piece",
+    /// A detail is too fine, too flat or too steep for the line of the printer
+    Unprintable = "unprintable",
     /// Nothing can go around the face as a closed band
     CannotClose = "cannot_close",
     /// Too few grooves fit around a part, or none

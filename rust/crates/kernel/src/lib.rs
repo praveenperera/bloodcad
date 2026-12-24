@@ -44,6 +44,7 @@ mod paint;
 mod path;
 mod placement;
 mod plane;
+mod plane_fit;
 mod primitive;
 mod printing;
 mod profile;
@@ -88,9 +89,10 @@ pub use bulge::LOFT_BULGE;
 pub use chosen::{ChosenEdges, ChosenFaces};
 pub use curve::{Curve, CurveKind, OnCurve, Shared};
 pub use detail::{
-    DetailError, DetailErrorKind, Grip, GripEnd, GripOptions, GripPattern, HeightMap,
-    HeightMapError, MOST_STRETCH, Projected, Room, Texture, TextureEnd, TextureOptions,
-    TextureScale, TextureSpan, WholeSkin,
+    DetailError, DetailErrorKind, Grip, GripEnd, GripOptions, GripPattern, GripPrint, Groove,
+    HeightMap, HeightMapError, Inlay, InlayLip, Legibility, MOST_STRETCH, Nozzle, PrintedFace,
+    Projected, ReliefPrint, Room, Texture, TextureEnd, TextureOptions, TexturePrint, TextureScale,
+    TextureShape, TextureSpan, WholeSkin,
 };
 pub use drawing::{CornerJoin, Drawing, DrawingWidths, FillRule, WidthAt};
 pub use error::{Excess, Place, ShapeError, ShapeErrorKind};
