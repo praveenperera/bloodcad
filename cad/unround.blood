@@ -25,7 +25,7 @@ fn Topology.sharpened(t: Topology, gone: [bool]) -> Sharpened fails { FeatureErr
     let size = t.sizes_of_strips(all, gone)
     let rim: Vec<bool> = Vec.filled(s.points.len(), false)
     for h in 0..s.corners.len() { if gone[h / 3] { rim[s.corners[h]] = true } }
-    let at: Vec<RimPlace> = Vec.from_fn<RimPlace>(s.points.len()) { _ => RimPlace { own: [], across: [], maybe: [], ball: .None } }
+    let at: Vec<RimPlace> = Vec.from_fn<RimPlace>(s.points.len()) { _ => RimPlace { own: [], beside: [], across: [], maybe: [], ball: .None } }
     let lines: Vec<Vec<(u64, u64)>> = Vec.from_fn<Vec<(u64, u64)>>(t.faces.len()) { _ => [] }
     for h in 0..s.corners.len() {
         let v = s.corners[h]
@@ -33,6 +33,7 @@ fn Topology.sharpened(t: Topology, gone: [bool]) -> Sharpened fails { FeatureErr
         let f = t.face_of[h / 3]
         if !gone[h / 3] {
             if !at[v].own.contains(f) { at[v].own.push(f) }
+            at[v].beside.push(h / 3)
             if gone[s.pair[h] / 3] { lines[f].push((v, s.corners[after(h)])) }
             continue
         }
@@ -136,13 +137,14 @@ fn EdgeKind.runs_with(k: EdgeKind, way: Direction) -> bool { k is .Straight(alon
 
 /// The faces at a point of a rim: those that it is on, the other sides of the strips there, and those that may be the other
 /// side where one strip runs along several edges. `ball` is the radius of the round there
-struct RimPlace { own: Vec<u64>, across: Vec<u64>, maybe: Vec<u64>, ball: Option<f64> }
+struct RimPlace { own: Vec<u64>, beside: Vec<u64>, across: Vec<u64>, maybe: Vec<u64>, ball: Option<f64> }
 
 /// Where the faces that stay end at the strips
 struct StripRims { all: Rims, lines: Vec<Vec<(u64, u64)>>, at: Vec<RimPlace> }
 
-/// How far the place where a ball touches a face lies from the rim of that face, and the point where the rim ends before it
-@derive(Copy) struct RimTouch { gap: f64, end: Option<u64> }
+/// How far the place where a ball touches a face lies from the rim of that face, the nearest point of the rim, and that point
+/// again where the rim ends before the place
+@derive(Copy) struct RimTouch { gap: f64, near: u64, end: Option<u64> }
 
 fn Topology.touch(t: Topology, rims: StripRims, v: u64, f: u64) -> Option<RimTouch> {
     let at = rims.at[v]
@@ -158,7 +160,7 @@ fn Topology.touch(t: Topology, rims: StripRims, v: u64, f: u64) -> Option<RimTou
             let way = points[b].minus(points[a])
             let along = touch.minus(points[a]).dot(way) / way.dot(way)
             let gap = touch.minus(points[a].plus(way.times(along.clamp(0.0, 1.0)))).len()
-            if best is .None || best is .Some(least) && gap < least.gap { best = .Some(RimTouch { gap, end: if along <= 0.0 { .Some(a) } else if along >= 1.0 { .Some(b) } else { .None } }) }
+            if best is .None || best is .Some(least) && gap < least.gap { best = .Some(RimTouch { gap, near: if along < 0.5 { a } else { b }, end: if along <= 0.0 { .Some(a) } else if along >= 1.0 { .Some(b) } else { .None } }) }
         }
     } }
     best
@@ -183,7 +185,7 @@ fn Topology.corner_of(t: Topology, rims: StripRims, v: u64, slack: f64) -> (V3, 
         }
         if !t.has_flush(on, next) { on.push(next) }
     }
-    let sure: Vec<Surface> = [t.faces[f].surface for f in on]
+    let sure: Vec<Surface> = [t.wall_at(rims, v, f, slack) for f in on]
     // faces that run smoothly into each other have no edge between them
     let bent = sure.any({ a => sure.any({ b => !a.touches(b, from) }) })
     let more = [f for f in at.maybe if !t.has_flush(on, f)]
@@ -193,7 +195,7 @@ fn Topology.corner_of(t: Topology, rims: StripRims, v: u64, slack: f64) -> (V3, 
         for f in more { if t.touch(rims, v, f) is .Some(near) && (nearest is .None || nearest is .Some(best) && near.gap < best.0) { nearest = .Some((near.gap, f)) } }
         if nearest is .Some((_, f)) {
             let with = sure.clone()
-            with.push(t.faces[f].surface)
+            with.push(t.wall_at(rims, v, f, slack))
             let to = try meeting(with, from, slack)
             if to is .Ok(p) { on.push(f); return (p, on) }
         }
@@ -202,7 +204,7 @@ fn Topology.corner_of(t: Topology, rims: StripRims, v: u64, slack: f64) -> (V3, 
     let (found, held): (Vec<(f64, u64)>, Vec<(f64, u64)>) = ([], [])
     for f in more {
         let with = sure.clone()
-        with.push(t.faces[f].surface)
+        with.push(t.wall_at(rims, v, f, slack))
         let to = try meeting(with, from, slack)
         if to is .Ok(p) && !sure.any({ s => s.touches(t.faces[f].surface, p) }) {
             found.push((p.minus(from).len(), f))
@@ -216,11 +218,11 @@ fn Topology.corner_of(t: Topology, rims: StripRims, v: u64, slack: f64) -> (V3, 
     let (all, first) = (on.clone(), on.clone())
     // the point where two rounds meet lies equally far from both edges
     for x in found { if x.0 <= found[0].0 * 1.001 + slack { all.push(x.1) } }
-    let every: Vec<Surface> = [t.faces[f].surface for f in all]
+    let every: Vec<Surface> = [t.wall_at(rims, v, f, slack) for f in all]
     let joint = try meeting(every, from, slack)
     if joint is .Ok(p) { return (p, all) }
     first.push(found[0].1)
-    let least: Vec<Surface> = [t.faces[f].surface for f in first]
+    let least: Vec<Surface> = [t.wall_at(rims, v, f, slack) for f in first]
     (meeting(least, from, slack)?, first)
 }
 
@@ -236,9 +238,33 @@ fn Topology.within_rims(t: Topology, rims: StripRims, v: u64, move found: (V3, V
         for o in rims.at[end].own { if !t.has_flush(all, o) { all.push(o) } }
     }
     if all.len() == found.1.len() { return found }
-    let every: Vec<Surface> = [t.faces[f].surface for f in all]
+    let every: Vec<Surface> = [t.wall_at(rims, v, f, slack) for f in all]
     let corner = try meeting(every, t.solid.points[v], slack)
     if corner is .Ok(p) { (p, all) } else { found }
+}
+
+/// What a point beside a strip lies on: the surface of a wall, or one of its flat facets
+///
+/// A round can have finer steps than the wall that it ends on. Then its rim has points in the middle of a facet of the wall, and
+/// the edge comes back only when they stay on that facet. A point on the other rim goes to the facet of the one across from it
+fn Topology.wall_at(t: Topology, rims: StripRims, v: u64, f: u64, slack: f64) -> Surface {
+    let surface = t.faces[f].surface
+    if !(surface is .Cylinder { .. } | .Cone { .. }) { return surface }
+    let own = if rims.at[v].own.contains(f) { v } else {
+        let .Some(near) = t.touch(rims, v, f) else { return surface }
+        near.near
+    }
+    let s = t.solid
+    let from = s.points[own]
+    if surface.round_gap(from).0.abs() <= slack { return surface }
+    let facets: Vec<u64> = [k for k in rims.at[own].beside if t.face_of[k] == f]
+    let largest: Option<u64> = .None
+    for k in facets { if largest is .None || largest is .Some(o) && s.normal(k).len() > s.normal(o).len() { largest = .Some(k) } }
+    let .Some(k) = largest else { return surface }
+    let outward = s.normal(k).unit()
+    // on a ridge between two facets the point belongs to both
+    if facets.any({ o => [s.corner(3 * o), s.corner(3 * o + 1), s.corner(3 * o + 2)].any({ p => p.minus(from).dot(outward).abs() > slack }) }) { return surface }
+    .Flat { through: from, outward: Direction { v: outward } }
 }
 
 /// The radius of the round that each marked face is, where it is one
