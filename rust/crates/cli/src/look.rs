@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use bloodcad_lang::diagnostic::Code;
 use bloodcad_lang::json::Json;
 use bloodcad_lang::source::Source;
-use bloodcad_lang::{calls as calls_of, codes, explain as explanation_of, format};
+use bloodcad_lang::{calls as calls_of, codes, explain as explanation_of, format, known_elsewhere};
 
 use crate::file::{read, replace};
 use crate::show::{failure, line};
@@ -168,7 +168,8 @@ pub fn calls(word: Option<&str>, json: bool) -> Answer {
         return failure(
             Code::UnknownCall,
             &message,
-            "`bloodcad calls` lists all",
+            word.and_then(known_elsewhere)
+                .unwrap_or("`bloodcad calls` lists all"),
             json,
         );
     }

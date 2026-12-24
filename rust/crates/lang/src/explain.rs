@@ -95,7 +95,7 @@ fn about(code: Code) -> (&'static str, &'static str, &'static str) {
             "",
         ),
         Code::BadInput => (
-            "An input is a size that the caller may change. It has a text for the reader, a default, and a range with both ends that all work. For a Text the range counts characters. Bool, Font and enums have none.",
+            "An input is a size that the caller may change. It has a text for the reader, a default, and a range with both ends that all work. For a Text the range counts characters. Bool, Font, File and enums have none.",
             "input depth: Length = 5mm",
             "/// Outside, from front to back\ninput depth: Length = 5mm in 1mm..=9mm",
         ),
@@ -193,6 +193,11 @@ fn about(code: Code) -> (&'static str, &'static str, &'static str) {
             "A step that can fail gives a Result. `?` takes the value out, and ends the function with the fault if there is one. To go on after a fault, `match` it with Ok(x) and Err(fault).",
             "let ring: Loop = circle(radius: width)",
             "let ring: Loop = circle(radius: width)?",
+        ),
+        Code::UnreadFailure => (
+            "A name has the Result of a step, or a value with one in it, and nothing reads the name. So nobody would hear of a fault. Write `?` behind the step, or begin the name with `_` where a fault does not matter.",
+            "let ring = circle(radius: width)",
+            "let ring = circle(radius: width)?",
         ),
         Code::UnusedValue => (
             "Nothing changes a value after it is made, so a step whose value nobody takes does nothing. `solid.moved(..)` gives a new solid, and leaves the old one where it is.",
@@ -308,6 +313,11 @@ fn about(code: Code) -> (&'static str, &'static str, &'static str) {
             "All texts of a run together may have 10 million letters. A loop that puts a text into itself doubles it each time.",
             "let long = for i in 0..60 with long = \"ab\" { \"{long}{long}\" }",
             "let long = for i in 0..5 with long = \"ab\" { \"{long}{long}\" }",
+        ),
+        Code::TooMuchMemory => (
+            "A run may take 4 GB of memory. A loop that keeps many solids, height maps or files in a list needs that much. Read a file once and use its value again.",
+            "",
+            "",
         ),
         Code::Geometry => (
             "A step of the geometry gave a fault, whose own code says more.",

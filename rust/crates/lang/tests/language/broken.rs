@@ -219,6 +219,7 @@ fn outcome_of(source: &Source) -> Outcome {
             elements: 20_000,
             letters: 100_000,
             triangles: 20_000,
+            memory: 1_000_000_000,
             time: Duration::from_secs(5),
         },
         read: &|_| Err(std::io::ErrorKind::NotFound.into()),
