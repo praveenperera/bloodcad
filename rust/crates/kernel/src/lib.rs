@@ -66,6 +66,7 @@ pub use affine::{Affine, Affine2};
 pub use boolean::{Look, Operation};
 pub use bounds::{Bounds, Bounds2};
 pub use budget::{Budget, Limit, check_budget};
+pub use bulge::LOFT_BULGE;
 pub use chosen::{ChosenEdges, ChosenFaces};
 pub use curve::{Curve, CurveKind, OnCurve};
 pub use drawing::{CornerJoin, Drawing, FillRule};
@@ -77,8 +78,8 @@ pub use field::{Blend, Field, ThinParts, voxel_cut, voxel_intersect, voxel_union
 pub use file_mesh::{FileError, FileMesh};
 pub use freeform::error::{FreeformError, FreeformErrorKind};
 pub use freeform::{
-    ControlOptions, FreePatch, FreeSurface, LineEnds, PatchOptions, SurfaceOptions, SurfaceSpot,
-    WallSide,
+    ControlOptions, FreePatch, FreeSurface, GuidedLoftOptions, LineEnds, LoftEnd, PatchOptions,
+    SurfaceOptions, SurfaceSpot, WallSide,
 };
 pub use ids::{Id, PointId, Side, Table, Triangle};
 pub use implicit::graded::{Graded, Ramp};

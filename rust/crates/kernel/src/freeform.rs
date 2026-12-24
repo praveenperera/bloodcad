@@ -8,6 +8,7 @@ mod controls;
 pub(crate) mod error;
 mod fold;
 mod grid;
+mod loft;
 mod mesh;
 mod near;
 pub(crate) mod net;
@@ -19,6 +20,7 @@ mod wall;
 pub(crate) mod web;
 
 pub use controls::ControlOptions;
+pub use loft::{GuidedLoftOptions, LoftEnd};
 pub use patch::{FreePatch, PatchOptions};
 pub use wall::WallSide;
 

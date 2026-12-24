@@ -9,6 +9,10 @@ use bloodcad_kernel::{
 
 #[path = "freeform/controls.rs"]
 mod controls;
+#[path = "freeform/guides.rs"]
+mod guides;
+#[path = "freeform/lofts.rs"]
+mod lofts;
 #[path = "freeform/patches.rs"]
 mod patches;
 #[path = "freeform/surfaces.rs"]
