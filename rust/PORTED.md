@@ -89,7 +89,7 @@ motion](PORTED-mechanisms.md), [pictures](PORTED-pictures.md), and [options of p
 | `placement` | `placement.rs` | Ported |
 | `profile` | `profile.rs` | Ported |
 | `region` | `region.rs` | Ported |
-| `sketch_sheet` | `sheet.rs`, `sheet/{punch,drafted}.rs` | Ported. `Sheet.wires` and `Solid.sheet` not yet |
+| `sketch_sheet` | `sheet.rs`, `sheet/{punch,drafted}.rs` | Ported, `Sheet.wires` and `Solid.sheet` in `sheet/wires.rs` |
 | `solid` | `solid.rs`, `solid/shells.rs` | Ported |
 | `solid_seal` | `solid.rs` (`Rest`) | Changed: a plain mark instead of a digest. In Blood anyone can write into a solid, so it has to notice that. In Rust nobody can |
 | `stl` | `file_mesh.rs`, `in_file.rs` | Binary STL with all its checks ported. Text STL, reading, part names and units not yet |
@@ -119,8 +119,6 @@ These files have no Rust code yet. They stand by what they are for.
 
 | For | Blood files |
 | --- | --- |
-| Curves and paths | `path_noisy`, `path_text` |
-| Sketches with rules, shadows and drawings from wires | `sketch`, `sketch_shadow`, `sketch_wire` |
 | Free surfaces | `freeform_sweep` |
 | Joints | `joint`, `joint_ball`, `joint_bayonet`, `joint_box_hinge`, `joint_hinge`, `joint_hinge_pin`, `joint_latch`, `joint_latch_change`, `joint_lid`, `joint_pocket`, `joint_slide`, `joint_snap`, `joint_tongue` |
 | Measuring and printing | `printing_direction` |

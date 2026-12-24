@@ -113,10 +113,10 @@ them.
   that had to leave out, so a check that needs it more exact answers `not_clear`
 - **Large trees are split another way**, as in the rest of the kernel, so some hulls of many facets come in another order. With the split of
   Blood, 300 of 300 random walls from a grid have the same triangles
+- **Chosen faces end at an edge**, see "an edge ends" above
 - Walls from a grid use the cube root of the kernel. One of 48 steps differs by one unit in the last place for that reason
 
 ### Known limits
-- **Chosen faces end at an edge**, see "an edge ends" above
 
 - The walls of faces that bend by less than 30 degrees meet in a corner without a round, which stands out by up to 4 percent of the thickness.
   Blood does the same
@@ -256,3 +256,20 @@ under other face numbers, and 151 differ. And
 | Pipes with round crotches | 4 | 4 | 2, see "rounded pipes" |
 
 Trees are split another way here, see above. These runs used the split of Blood, which changes the order of facets and nothing else
+
+## Sketches, shadows and scanned outlines
+
+| Blood | Rust (`kernel/src`) | State |
+| --- | --- | --- |
+| `sketch` | `sketch.rs`, `sketch/solve.rs` | see "rules" |
+| `sketch_shadow` | `shadow.rs`, `drawing/seen.rs` | same method |
+| `sketch_wire`, `Sheet.wires`, `Solid.sheet` | `sheet/wires.rs` | same method |
+| `path_noisy` | `path/noisy.rs`, `path/noisy/{band,beziers}.rs` | same method. Of 900 random rows of points 717 come out bit for bit, the others within 3e-10 mm |
+| `path_text` | `path/svg.rs` | same |
+
+Models use these through `bloodcad`: `Sketch`, `SketchRule`, `Solid::{shadow, outline}`, `Wire::{area_inside, near_points, ring_near_points}`,
+`Loop::near_points`, `Path::near_points` and `Drawing::svg_path`. [docs/sketches.md](docs/sketches.md) shows them.
+
+### Changed on purpose
+
+- **Rules of a sketch are values.** `SketchRule` has a case for each rule, and a conflict gives back the rule that is farthest from being met
