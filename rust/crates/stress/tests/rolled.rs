@@ -81,6 +81,7 @@ fn a_round_between_coarse_facets_is_right_as_far_as_they_are() {
             beside.off < 0.165 && beside.places > 1000,
             "{r}: {beside:?}"
         );
+        assert!(made.to_mesh().to_solid().is_ok() && made.shell_count() == 1);
     }
 }
 
