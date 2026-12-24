@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use bloodcad_kernel::{BoxPosition, Direction, Solid, V3, block, v3};
+use bloodcad_kernel::{Affine, BoxPosition, Direction, Solid, V3, block, v3};
 use bloodcad_strength::{
     Answer, Ask, Date, Known, Lasts, LineWay, Lines, Load, Measurement, Place, Print,
     PrintSettings, Product, Profile, ProfileKind, Property, Pulled, Question, Safety, Service,
@@ -156,4 +156,13 @@ pub fn told(a: &Answer) -> String {
             .map(|m| m.map(|x| (x.in_mm() * 1000.0).round() / 1000.0)),
         a.takes().map(|f| f.in_newtons().round())
     )
+}
+
+/// A part turned around x, y and z by these angles, and the way in which its points went
+pub fn turned(part: &Solid, degrees: [f64; 3]) -> (Solid, impl Fn(V3) -> V3 + Copy + use<>) {
+    let [x, y, z] = degrees;
+    let m = Affine::turn_x(x)
+        .then(Affine::turn_y(y))
+        .then(Affine::turn_z(z));
+    (part.moved(m).unwrap(), move |p| m.point(p))
 }
