@@ -197,6 +197,8 @@ test "a second export is told to wait, and the lock goes away with the first" {
         // one that failed keeps no lock either
         assert (try save(one, [files[0].clone(), files[0].clone()])) is .Err(e) && e.kind == .BadName
         assert (try save_all([one.clone(), one.clone()], .Keep, { _ => files.clone() })) is .Err(e) && e.kind == .BadName
+        // neither can one be inside another, whichever comes first
+        for pair in [[one.clone(), "$one/parts"], ["$one/parts", one.clone()]] { assert (try save_all(pair, .Keep, { _ => files.clone() })) is .Err(e) && e.kind == .BadName && !e.message().contains("twice") }
         assert save(one, files)?.unchanged == ["base.stl"]
     }
 }

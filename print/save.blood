@@ -49,7 +49,7 @@ pub fn save(folder: str, files: [File], leftovers: Leftovers = .Keep) -> Saved n
     save_all([folder.clone()], leftovers, { _ => files.to_vec() })?[0].clone()
 }
 
-/// Writes the files of several folders as `save` does. A refusal in one of them keeps all of them as they are
+/// Writes the files of several folders as `save` does, none of them inside another. A refusal in one keeps all as they are
 ///
 /// `files` gives those of a folder by its place in `folders`. It runs when no other export can write into any of them any
 /// more, so it may read what an earlier one left there. A disk that fails later on can still leave the first folders with
@@ -63,7 +63,10 @@ pub fn save_all(folders: [str], leftovers: Leftovers, files: |u64| -> Vec<File> 
 priv fn lock_and_save(folders: [str], at: u64, leftovers: Leftovers, files: |u64| -> Vec<File> from { files } fails E) -> Vec<Saved> needs { std.sys.Fs } fails { Error, E } {
     if at < folders.len() {
         let folder = folders[at]
-        if folders[..at].any({ f => f == folder }) { fail problem(.BadName, folder, "it is there twice") }
+        for f in folders[..at] {
+            if f == folder { fail problem(.BadName, folder, "it is there twice") }
+            if folder.starts_with("$f/") || f.starts_with("$folder/") { fail problem(.BadName, folder, "one of the folders is inside another, and both could have a file of the same name") }
+        }
         // the lock is on the folder itself and goes away with this program, so none can stay behind
         let file = opened(folder)?
         defer std.sys.Fs.close_quiet(move file)
