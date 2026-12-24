@@ -110,7 +110,7 @@ fn save_all(held: print.Held, all: [Made], work: [(str, Vec<print.File>, Vec<str
     let done: Vec<str> = []
     for (to, files, notes) in ready {
         let saved = held.save(to, files, if fresh { .Remove } else { .Keep }) catch { print.Error { kind, subject, reason } => {
-            let before = if done.is_empty() { "" } else { ". ${std.text.join(done, ", ")} already has the new files, so export again" }
+            let before = if done.is_empty() { "" } else { ". That is about $to alone: ${std.text.join(done, ", ")} already has the new files, so export again" }
             fail print.Error { kind, subject, reason: "$reason$before" }
         } }
         done.push(to.clone())

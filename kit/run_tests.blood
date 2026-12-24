@@ -126,6 +126,24 @@ test "an export into a folder that another one is writing into says so and chang
     }
 }
 
+/// A disk that refuses one file
+layer Refuses(at: str): std.sys.Fs needs { std.sys.Fs } {
+    fn rename(from: str, to: str) fails { std.sys.IoError } {
+        if to == at { fail std.sys.IoError { kind: .Denied, path: to.clone() } }
+        std.sys.Fs.rename(from, to)?
+    }
+    ..
+}
+test "an export that fails in a later folder says which ones already have the new files" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.tasks.PoolTasks, BuildBlocks } {
+        std.sys.Fs.write("v.json", std.bytes.of_str("{\"variants\": {\"small\": {\"size\": 5}, \"plain\": {}}}"))?
+        let (status, _, told) = provide { Refuses("out/plain/blocks.3mf") } { ran(["export", "--file", "v.json", "--out", "out"])? }
+        assert status == 1 && told.contains("so no file was changed: permission denied. That is about out/plain alone: out/small already has the new files, so export again")
+        assert std.sys.Fs.exists("out/small/blocks.3mf")? && !std.sys.Fs.exists("out/plain/plate-1.3mf")?
+        assert ran(["export", "--file", "v.json", "--out", "out"])?.0 == 0
+    }
+}
+
 /// A bench on two legs that print lying down
 @derive(Copy) struct Bench { legs: u64 }
 impl Model for Bench {
