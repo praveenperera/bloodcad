@@ -343,11 +343,12 @@ impl Fault {
         self
     }
 
-    /// The same with what was found and the nearest value that works
+    /// The same with what was found and the nearest value that works. What was asked for may be no
+    /// number at all, and then no value is nearest
     #[must_use]
     pub fn measured(mut self, found: impl Into<Quantity>, required: impl Into<Quantity>) -> Self {
         self.0.measured = Some(found.into());
-        self.0.required = Some(required.into());
+        self.0.required = Some(required.into()).filter(|q| q.value.is_finite());
         self
     }
 

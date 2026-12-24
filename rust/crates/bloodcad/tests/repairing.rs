@@ -274,3 +274,17 @@ fn a_written_and_broken_file_of_two_parts_is_repaired_part_by_part() {
     assert_eq!(made.solid.surface_count(), 2);
     assert_eq!(made.report.joined, 0);
 }
+
+#[test]
+fn a_distance_that_is_no_number_gets_no_nearest_one() {
+    let fault = cube()
+        .with_fewer_triangles(Fewer::within(mm(f64::NAN)))
+        .unwrap_err();
+    assert_eq!(fault.code, FaultCode::OutOfRange);
+    assert_eq!(fault.required, None);
+    assert!(!fault.to_string().contains("NaN mm works"), "{fault}");
+    let far = cube()
+        .with_fewer_triangles(Fewer::within(mm(20.0)))
+        .unwrap_err();
+    assert_eq!(far.required, Some(mm(10.0).into()));
+}
