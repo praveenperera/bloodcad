@@ -4,6 +4,7 @@ mod files {
     mod dxf;
     mod glb;
     mod obj;
+    mod picture;
     mod stl;
     mod support;
     mod svg;
