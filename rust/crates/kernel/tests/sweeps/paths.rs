@@ -5,8 +5,8 @@ use std::f64::consts::PI;
 use bloodcad_kernel::trig::{hypot, sin_cos, sin_cos_degrees};
 use bloodcad_kernel::{
     Affine, Direction, ExtrudeOptions, Hand, LoftOptions, Loop, ORIGIN, Path, Plane, PlaneName,
-    Profile, RoundOptions, Section, ShapeErrorKind, Solid, SweepChange, SweepError, SweepFrame,
-    SweepOptions, SweepSize, SweepTwist, Tolerance, TurnOptions, V3, Wire, cylinder,
+    Profile, RoundOptions, Section, ShapeErrorKind, Solid, Surface, SweepChange, SweepError,
+    SweepFrame, SweepOptions, SweepSize, SweepTwist, Tolerance, TurnOptions, V3, Wire, cylinder,
     extrude_beveled, extrude_shaped, loft_shaped, sweep, sweep_between, v2, v3,
 };
 
@@ -519,4 +519,95 @@ fn a_bar_follows_a_function_that_starts_slowly() {
     let slow = slow.unwrap();
     let rod = sweep(&filled(circle(1.0)), &slow, &plain()).unwrap();
     assert_near(rod.volume(), PI, 0.02);
+}
+
+#[test]
+fn a_coil_is_one_free_face_between_its_ends() {
+    for hand in [Hand::Right, Hand::Left] {
+        let made = sound(sweep(&filled(circle(1.5)), &helix(hand), &plain()));
+        let t = made.topology().unwrap();
+        assert_eq!(t.faces().len(), 3);
+        let [wall] = t
+            .faces()
+            .iter()
+            .filter(|f| f.surface() == Surface::Free)
+            .collect::<Vec<_>>()[..]
+        else {
+            panic!("the wall is not one free face");
+        };
+        // it is on record, so nobody looks for cylinders in thousands of facets
+        assert!(wall.is_exact());
+    }
+}
+
+#[test]
+fn a_bar_on_a_table_stays_flat_above_and_below() {
+    let way = Wire::through(&[
+        ORIGIN,
+        v3(20.0, 6.0, 0.0),
+        v3(40.0, 0.0, 0.0),
+        v3(60.0, 9.0, 0.0),
+    ])
+    .unwrap();
+    let made = sound(sweep(&bar(4.0, 2.0), &way, &plain()));
+    let walls = made.topology().unwrap();
+    let mut levels: Vec<f64> = Vec::new();
+    let mut free = 0;
+    for f in walls.faces() {
+        match f.surface() {
+            Surface::Flat { through, outward } if outward.vector().z.abs() > 0.5 => {
+                levels.push(through.z * outward.vector().z);
+            }
+            Surface::Free => free += 1,
+            _ => {}
+        }
+    }
+    assert_eq!(levels, [1.0, 1.0]);
+    assert_eq!((walls.faces().len(), free), (6, 2));
+}
+
+#[test]
+fn a_straight_piece_beside_a_curve_keeps_its_cylinder() {
+    let leg = Wire::line(v3(-30.0, 0.0, 0.0), ORIGIN).unwrap();
+    let bend = Wire::bezier(&[
+        ORIGIN,
+        v3(15.0, 0.0, 0.0),
+        v3(30.0, 5.0, 8.0),
+        v3(40.0, 20.0, 10.0),
+    ])
+    .unwrap();
+    let way = Wire::joined(&[leg, bend]).unwrap();
+    let made = sound(sweep(&filled(circle(3.0)), &way, &plain()));
+    let t = made.topology().unwrap();
+    assert_eq!(t.faces().len(), 4);
+    let radii: Vec<f64> = t
+        .faces()
+        .iter()
+        .filter_map(|f| match f.surface() {
+            Surface::Cylinder { radius, .. } => Some(radius),
+            _ => None,
+        })
+        .collect();
+    let [radius] = radii[..] else {
+        panic!("{radii:?}");
+    };
+    assert_near(radius, 3.0, 1e-6);
+}
+
+#[test]
+fn a_ring_along_a_free_curve_is_one_face() {
+    let places = [
+        v3(20.0, 0.0, 0.0),
+        v3(0.0, 15.0, 3.0),
+        v3(-20.0, 0.0, 0.0),
+        v3(0.0, -15.0, 3.0),
+    ];
+    let made = sound(sweep(
+        &filled(circle(2.0)),
+        &Wire::ring_through(&places).unwrap(),
+        &plain(),
+    ));
+    let t = made.topology().unwrap();
+    let surfaces: Vec<Surface> = t.faces().iter().map(|f| f.surface()).collect();
+    assert_eq!(surfaces, [Surface::Free]);
 }

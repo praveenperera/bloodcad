@@ -3,7 +3,7 @@
 use std::f64::consts::TAU;
 
 use super::error::SweepError;
-use super::rings::{RingEnds, Rings};
+use super::rings::{RingEnds, Rings, Way};
 use super::{Soup, revolve};
 use crate::affine::Affine;
 use crate::error::ShapeErrorKind::TooFine;
@@ -391,8 +391,9 @@ pub fn thread_ridge(
     };
     let fan = (2..tooth.len()).map(|k| [0, k - 1, k].map(PointId::new));
     let cap: Vec<[PointId; 3]> = fan.collect();
-    rings.solid(&RingEnds::Capped {
+    let ends = RingEnds::Capped {
         first: cap.clone(),
         last: cap,
-    })
+    };
+    rings.solid_along(&ends, |_| Way::Free)
 }

@@ -3,9 +3,10 @@
 use super::error::{SweepError, in_hundredths, up_to_hundredths};
 use super::laws::{Motion, SweepLaw, SweepSizes};
 use super::outline::SweepOutline;
-use super::rings::ring_twist;
+use super::rings::{Way, ring_twist};
 use super::wall::WALL_SLACK;
 use crate::error::ShapeErrorKind::TooFine;
+use crate::surface::span_circle;
 use crate::tolerance::{MOST_POINTS, Tolerance, whole_steps};
 use crate::vector::V3;
 use crate::wire::{SpaceCurve, Wire};
@@ -62,7 +63,34 @@ impl Station {
     }
 }
 
+impl Wire {
+    /// What the rings of a sweep follow from each of these stops to the next
+    pub(super) fn ways(&self, stops: &[Station]) -> Vec<Way> {
+        let mut far = 0.0;
+        let mut pieces = Vec::with_capacity(self.curves().len());
+        for c in self.curves() {
+            far += c.length();
+            let is_simple = c.is_line() || c.is_circle();
+            pieces.push((far, if is_simple { Way::Simple } else { Way::Free }));
+        }
+        let way = |w: &[Station]| {
+            let middle = (w[0].share + w[1].share) / 2.0 * far;
+            let piece = pieces.partition_point(|&(end, _)| end < middle);
+            pieces[piece.min(pieces.len() - 1)].1
+        };
+        stops.windows(2).map(way).collect()
+    }
+}
+
 impl SpaceCurve {
+    /// Whether it is a part of a circle
+    fn is_circle(self) -> bool {
+        match self {
+            Self::Turn { u, v, rise, .. } => span_circle(u, v) && rise.len() == 0.0,
+            Self::Line { .. } | Self::Bezier { .. } => false,
+        }
+    }
+
     /// Steps along the curve that keep a shape of the given reach around it within the tolerance
     fn sweep_steps(self, reach: f64, tolerance: Tolerance) -> usize {
         match self {

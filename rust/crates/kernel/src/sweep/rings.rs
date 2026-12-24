@@ -1,6 +1,7 @@
 //! Rings with the same number of points, to be joined into one surface
 
 mod meeting;
+mod sides;
 
 use super::Soup;
 use super::error::SweepError;
@@ -15,6 +16,8 @@ use crate::solid::Solid;
 use crate::tolerance::{JOIN, MOST_POINTS, MOST_TRIANGLES, SPECK, Tolerance, whole_steps};
 use crate::trig::atan2;
 use crate::vector::V3;
+
+pub(super) use sides::Way;
 
 /// How the open ends of stacked rings are closed
 pub(super) enum RingEnds {
@@ -239,6 +242,16 @@ impl Rings {
     /// Points that share a place with their neighbor in the ring or in the next ring become one, so
     /// a ring may shrink to a point
     pub(super) fn solid(&self, ends: &RingEnds) -> Result<Solid, SweepError> {
+        self.solid_along(ends, |_| Way::Simple)
+    }
+
+    /// The same, where `way` tells for the gap after each ring what the rings follow there. The last
+    /// ring has one only when it goes on to the first
+    pub(super) fn solid_along(
+        &self,
+        ends: &RingEnds,
+        way: impl Fn(usize) -> Way,
+    ) -> Result<Solid, SweepError> {
         let count: usize = self.outline.iter().sum();
         let layers = self.places.len();
         if layers < 2 {
@@ -249,9 +262,11 @@ impl Rings {
         }
         let mut soup = Soup::default();
         let ids = self.numbered(&mut soup)?;
-        for w in ids.windows(2) {
-            for (a, b) in sides_of(&self.outline) {
+        let mut free = self.free_sides(ends, way);
+        for (k, w) in ids.windows(2).enumerate() {
+            for (side, (a, b)) in sides_of(&self.outline).enumerate() {
                 soup.quad([w[0][a], w[0][b], w[1][b], w[1][a]]);
+                free.mark(k, side, soup.triangle_count());
             }
         }
         let (bottom, top) = (&ids[0], &ids[layers - 1]);
@@ -266,6 +281,7 @@ impl Rings {
                             bottom[start + (on + 1) % n],
                             bottom[start + on],
                         ]);
+                        free.mark(layers - 1, start + i, soup.triangle_count());
                     }
                 }
             }
@@ -278,7 +294,10 @@ impl Rings {
                 }
             }
         }
-        Ok(soup.proven_either_way()?)
+        let count = soup.triangle_count();
+        let made = soup.proven_either_way()?;
+        debug_assert_eq!(count, made.triangle_count());
+        Ok(free.told(made))
     }
 
     /// Adds the points of all rings, and gives the number of each

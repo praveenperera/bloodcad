@@ -382,8 +382,9 @@ impl SweepOutline {
                 (rings, ends, made.stops)
             }
         };
+        let ways = path.ways(&stops);
         rings
-            .solid(&ends)
+            .solid_along(&ends, |k| ways[k])
             .map_err(|e| refusal(e, &rings, &stops, side, length))
     }
 }
