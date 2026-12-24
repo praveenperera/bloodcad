@@ -1,0 +1,10 @@
+/// `blocks`: the parts of `curved`, made by BloodCAD
+Package {
+    name: "blocks"
+    entry: "blocks.main"
+    caps: [.Fs, .Stdio, .Env, .Clock, .Scheduler]
+    deps: [
+        Dep { name: "cad", source: .Path { path: "../../cad" } }
+        Dep { name: "files", source: .Path { path: "../../files" } }
+    ]
+}

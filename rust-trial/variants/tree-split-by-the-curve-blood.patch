@@ -1,0 +1,67 @@
+diff --git a/cad/tree.blood b/cad/tree.blood
+index 8c469dcd..614b0ee2 100644
+--- a/cad/tree.blood
++++ b/cad/tree.blood
+@@ -12,8 +12,8 @@ const LEAF: u64 = 4
+ /// thin facets gave up for nothing
+ const STEPS_PER_BOX: u64 = 16
+ 
+-/// Puts the boxes in the order of a curve that fills space and stays close to where it was, and then halves
+-/// that row again and again. This needs a single sort
++/// Puts the boxes in the order of a curve that fills space and stays close to where it was, and then cuts that row
++/// again and again where the curve enters the other half of its cell. This needs a single sort
+ fn BoxTree.new(move boxes: Vec<Bounds>) -> BoxTree {
+     let n = boxes.len()
+     if n == 0 { return BoxTree { boxes, order: [], nodes: [] } }
+@@ -35,7 +35,7 @@ fn BoxTree.new(move boxes: Vec<Bounds>) -> BoxTree {
+     // equal places keep the order of their numbers
+     keyed.sort()
+     let t = BoxTree { boxes, order: [k.1 for k in keyed], nodes: Vec.with_capacity<TreeNode>(n) }
+-    t.split(0, n)
++    t.split([k.0 for k in keyed], 0, n)
+     t
+ }
+ 
+@@ -50,7 +50,7 @@ fn every_third_bit(x: f64) -> u64 {
+ }
+ 
+ /// Adds the node over a piece of the row, and the nodes below it. Returns its box
+-fn BoxTree.split(mut t: BoxTree, first: u64, end: u64) -> Bounds {
++fn BoxTree.split(mut t: BoxTree, keys: Vec<u64>, first: u64, end: u64) -> Bounds {
+     let at = t.nodes.len()
+     let bounds = t.boxes[t.order[first]]
+     t.nodes.push(TreeNode { bounds, kind: .Leaf { first, count: end - first } })
+@@ -59,14 +59,30 @@ fn BoxTree.split(mut t: BoxTree, first: u64, end: u64) -> Bounds {
+         t.nodes[at].bounds = bounds
+         return bounds
+     }
+-    let middle = first + (end - first) / 2
+-    let left = t.split(first, middle)
++    let middle = other_half(keys, first, end)
++    let left = t.split(keys, first, middle)
+     let right = t.nodes.len()
+-    bounds = left.join(t.split(middle, end))
++    bounds = left.join(t.split(keys, middle, end))
+     t.nodes[at] = TreeNode { bounds, kind: .Branch { right } }
+     bounds
+ }
+ 
++/// Where a piece of a sorted row enters the other half of the smallest cell around it. Boxes in one place are halved
++///
++/// Halves by count would put boxes from both sides of a cell under one node, and such a node meets more probes
++fn other_half(keys: Vec<u64>, first: u64, end: u64) -> u64 {
++    let differ = keys[first] ^ keys[end - 1]
++    if differ == 0 { return first + (end - first) / 2 }
++    let bit = 63 - differ.leading_zeros()
++    let edge = keys[end - 1] >> bit << bit
++    let (low, high) = (first, end)
++    while low < high {
++        let middle = low + (high - low) / 2
++        if keys[middle] < edge { low = middle + 1 } else { high = middle }
++    }
++    low
++}
++
+ /// A whole number that grows with x, as those sort faster than positions
+ fn rank_of(x: f64) -> u64 {
+     // adding 0 makes one zero of both

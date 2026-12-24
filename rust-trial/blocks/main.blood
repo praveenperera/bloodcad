@@ -1,0 +1,132 @@
+namespace blocks
+
+/// How far the triangles may be off, in mm
+const TOLERANCE: f64 = 0.01
+
+/// A part, the volume it should have, and the area of its curved faces
+struct Case { solid: cad.Solid, volume: f64, curved: f64 }
+
+const NAMES: [str; 17] = ["block", "rod", "drilled", "drilled-fine", "drilled-flush", "drilled-blind", "drilled-blind-flush",
+    "drilled-skew", "drilled-near-side", "drilled-touching-side", "drilled-through-edge", "drilled-crossed", "drilled-nine",
+    "boss", "boss-flush", "rounded", "rounded-by-cuts"]
+
+fn rod(foot: cad.V3, way: cad.V3, radius: f64) -> cad.Solid fails { cad.ShapeError } {
+    cad.cylinder(radius, way.dot(way).sqrt(), cad.RoundOptions { at: foot, axis: cad.Direction.new(way)? })?
+}
+
+/// An upright hole at x and y
+fn hole(x: f64, y: f64, from: f64, to: f64, r: f64) -> cad.Solid fails { cad.ShapeError } {
+    rod(cad.v3(x, y, from), cad.v3(0.0, 0.0, to - from), r)?
+}
+
+/// The plate with an upright hole of 8 mm, which takes `share` of a circle from it over a depth of `deep`
+fn drilled(x: f64, from: f64, to: f64, deep: f64, share: f64) -> Case fails { cad.ShapeError } {
+    let solid = cad.cut(cad.box(40.0, 30.0, 10.0)?, hole(x, 15.0, from, to, 4.0)?)?
+    let wall = share * deep * 8.0 * std.f64.PI
+    Case { solid, volume: 12000.0 - 2.0 * wall, curved: wall }
+}
+
+fn made(name: str) -> Case fails { cad.ShapeError } {
+    let pi = std.f64.PI
+    let plate = cad.box(40.0, 30.0, 10.0)?
+    let (whole, r, hollow, wall): (f64, f64, f64, f64) = (12000.0, 4.0, 16.0 * pi, 8.0 * pi)
+    match name {
+        "block" => Case { solid: plate, volume: whole, curved: 0.0 }
+        "rod" => Case { solid: hole(0.0, 0.0, 0.0, 10.0, r)?, volume: 10.0 * hollow, curved: 10.0 * wall }
+        "drilled" | "drilled-fine" => drilled(20.0, -1.0, 11.0, 10.0, 1.0)?
+        "drilled-flush" => drilled(20.0, 0.0, 10.0, 10.0, 1.0)?
+        "drilled-blind" => drilled(20.0, 4.0, 11.0, 6.0, 1.0)?
+        "drilled-blind-flush" => drilled(20.0, 4.0, 10.0, 6.0, 1.0)?
+        "drilled-near-side" => drilled(4.2, -1.0, 11.0, 10.0, 1.0)?
+        "drilled-touching-side" => drilled(4.0, -1.0, 11.0, 10.0, 1.0)?
+        "drilled-through-edge" => drilled(0.0, -1.0, 11.0, 10.0, 0.5)?
+        "drilled-skew" => {
+            // leaned by 30 degrees, so its way through the plate is longer by 1 / cos 30
+            let way = cad.v3(0.5, 0.0, 0.75f64.sqrt())
+            let long = 10.0 / 0.75f64.sqrt()
+            let tool = rod(cad.v3(20.0, 15.0, 5.0).minus(way.times(12.0)), way.times(24.0), r)?
+            Case { solid: cad.cut(plate, tool)?, volume: whole - long * hollow, curved: long * wall }
+        }
+        "drilled-crossed" => {
+            // two holes of the same size through a taller block, their axes meet
+            let one = cad.cut(cad.box(40.0, 30.0, 20.0)?, hole(20.0, 15.0, -1.0, 21.0, r)?)?
+            let two = cad.cut(one, rod(cad.v3(20.0, -1.0, 10.0), cad.v3(0.0, 32.0, 0.0), r)?)?
+            Case { solid: two, volume: 24000.0 - 50.0 * hollow + 16.0 / 3.0 * r * r * r, curved: 50.0 * wall }
+        }
+        "drilled-nine" => {
+            let s = plate
+            for i in 0..9 {
+                s = cad.cut(s, hole(8.0 + 12.0 * (i % 3).to_f64(), 5.0 + 10.0 * (i / 3).to_f64(), -1.0, 11.0, 2.0)?)?
+            }
+            Case { solid: s, volume: whole - 360.0 * pi, curved: 360.0 * pi }
+        }
+        "boss" => Case { solid: cad.union(plate, hole(20.0, 15.0, 5.0, 18.0, r)?)?, volume: whole + 8.0 * hollow, curved: 8.0 * wall }
+        "boss-flush" => Case { solid: cad.union(plate, hole(20.0, 15.0, 10.0, 18.0, r)?)?, volume: whole + 8.0 * hollow, curved: 8.0 * wall }
+        _ => {
+            // what stands beside a round of 5 mm along the top edge is cut away: a square bar without a rod
+            let bar = cad.box(42.0, 6.0, 6.0, .Corner(cad.v3(-1.0, -1.0, 5.0)))?
+            let waste = cad.cut(bar, rod(cad.v3(-2.0, 5.0, 5.0), cad.v3(44.0, 0.0, 0.0), 5.0)?)?
+            Case { solid: cad.cut(plate, waste)?, volume: whole - 40.0 * (4.0 - pi) * 25.0 / 4.0, curved: 100.0 * pi }
+        }
+    }
+}
+
+/// A block with rounded upright edges
+fn rounded() -> Case fails { cad.FeatureError } {
+    let plate = try { cad.box(40.0, 30.0, 10.0)? } catch { e => fail .Shape(e) }
+    let upright = plate.edges_at([cad.v3(0.0, 0.0, 5.0), cad.v3(40.0, 0.0, 5.0), cad.v3(40.0, 30.0, 5.0), cad.v3(0.0, 30.0, 5.0)])?
+    let pi = std.f64.PI
+    Case { solid: cad.fillet(plate, upright, 5.0)?, volume: 12000.0 - 10.0 * (4.0 - pi) * 25.0, curved: 100.0 * pi }
+}
+
+/// What went wrong in words, as a `try` holds one kind of error only
+fn tried(name: str) -> Result<Case, str> {
+    if name == "rounded" { return try { .Ok(rounded()?) } catch { e => .Err("${e}") } }
+    try { .Ok(made(name)?) } catch { e => .Err("${e}") }
+}
+
+fn line(what: str, s: cad.Solid, c: Case) -> str {
+    let right = (s.volume() - c.volume).abs() <= c.curved * TOLERANCE + 1e-6
+    "  ${what}: ${s.triangle_count()} triangles, volume ${s.volume()} of ${c.volume} (${if right { "right" } else { "WRONG" }})"
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    let args = std.os.args()
+    if args.len() != 1 {
+        std.sys.Stdio.eprintln("usage: blocks FOLDER")
+        return 2
+    }
+    for name in NAMES {
+        let start = std.perf.now_ns()
+        let c = match tried(name) {
+            .Ok(c) => c
+            .Err(e) => {
+                std.sys.Stdio.write_out("${name}: refused, ${e}\n")?
+                continue
+            }
+        }
+        std.sys.Stdio.write_out("${name}: made in ${(std.perf.now_ns() - start) / 1000} us\n")?
+        std.sys.Stdio.write_out("${line("triangles", c.solid, c)}\n")?
+        let stl = try c.solid.to_stl()
+        match stl {
+            .Ok(stl) => std.sys.Fs.write("${args[0]}/${name}.stl", stl)?
+            .Err(e) => std.sys.Stdio.write_out("  no STL: ${e}\n")?
+        }
+        let written = try files.step(c.solid)
+        match written {
+            .Err(e) => std.sys.Stdio.write_out("  no STEP: ${e}\n")?
+            .Ok(f) => {
+                std.sys.Fs.write("${args[0]}/${name}.step", f.bytes())?
+                let back = try files.read_step(f.bytes())
+                match back {
+                    .Err(e) => std.sys.Stdio.write_out("  own STEP not read: ${e}\n")?
+                    .Ok(m) => match (try m.bodies[0].solid()) {
+                        .Ok(s) => std.sys.Stdio.write_out("${line("from its STEP", s, c)}\n")?
+                        .Err(_) => std.sys.Stdio.write_out("  own STEP has no solid\n")?
+                    }
+                }
+            }
+        }
+    }
+    0
+}

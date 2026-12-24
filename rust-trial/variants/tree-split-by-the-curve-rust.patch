@@ -1,0 +1,53 @@
+diff --git a/rust-trial/kernel/src/tree.rs b/rust-trial/kernel/src/tree.rs
+index 0c1da8cc..ccfa042d 100644
+--- a/rust-trial/kernel/src/tree.rs
++++ b/rust-trial/kernel/src/tree.rs
+@@ -35,6 +35,19 @@ fn every_third_bit(x: f64) -> u64 {
+     (b | b << 2) & 0x1249_2492_4924_9249
+ }
+ 
++/// Where a piece of a sorted row enters the other half of the smallest cell around it. Boxes in one place are halved
++///
++/// Halves by count would put boxes from both sides of a cell under one node, and such a node meets more probes
++fn other_half(keys: &[u64], first: usize, end: usize) -> usize {
++    let differ = keys[first] ^ keys[end - 1];
++    if differ == 0 {
++        return first + (end - first) / 2;
++    }
++    let bit = 63 - differ.leading_zeros();
++    let edge = keys[end - 1] >> bit << bit;
++    first + keys[first..end].partition_point(|&k| k < edge)
++}
++
+ /// Orders by position and then by number, so equal positions keep a fixed order
+ pub fn by_key(a: (f64, usize), b: (f64, usize)) -> Ordering {
+     if a.0 < b.0 {
+@@ -71,11 +84,12 @@ impl BoxTree {
+         keyed.sort();
+         let order = keyed.iter().map(|k| k.1).collect();
+         let mut t = BoxTree { boxes, order, nodes: Vec::with_capacity(n) };
+-        t.split(0, n);
++        let keys: Vec<u64> = keyed.iter().map(|k| k.0).collect();
++        t.split(&keys, 0, n);
+         t
+     }
+ 
+-    fn split(&mut self, first: usize, end: usize) -> Bounds {
++    fn split(&mut self, keys: &[u64], first: usize, end: usize) -> Bounds {
+         let at = self.nodes.len();
+         let mut bounds = self.boxes[self.order[first]];
+         self.nodes.push(TreeNode { bounds, kind: TreeKind::Leaf { first, count: end - first } });
+@@ -86,10 +100,10 @@ impl BoxTree {
+             self.nodes[at].bounds = bounds;
+             return bounds;
+         }
+-        let middle = first + (end - first) / 2;
+-        let left = self.split(first, middle);
++        let middle = other_half(keys, first, end);
++        let left = self.split(keys, first, middle);
+         let right = self.nodes.len();
+-        bounds = left.join(self.split(middle, end));
++        bounds = left.join(self.split(keys, middle, end));
+         self.nodes[at] = TreeNode { bounds, kind: TreeKind::Branch { right } };
+         bounds
+     }
