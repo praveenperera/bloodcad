@@ -642,7 +642,7 @@ fn the_totals_are_those_of_the_guide() {
         totals.across_layers.short_of.values().sum::<usize>(),
         42 - 19 + 30 + 19
     );
-    assert_eq!(totals.conflicts.len(), 28);
+    assert_eq!(totals.conflicts.len(), 30);
     let yields = catalog().products().iter().flat_map(|p| &p.mechanical);
     assert_eq!(
         yields.filter(|v| v.property == Kind::YieldStrength).count(),
@@ -967,7 +967,7 @@ fn prints_are_the_weakest_across_their_layers_wherever_somebody_tested_both() {
     let all = layers().unwrap();
     let pulls = all.iter().filter(|l| l.what == What::Strength).count();
     let bends = all.iter().filter(|l| l.what == What::BendingStrength);
-    assert_eq!((pulls, bends.count(), all.len()), (54, 20, 74));
+    assert_eq!((pulls, bends.count(), all.len()), (54, 22, 76));
     let stronger: Vec<String> = all
         .iter()
         .filter(|l| !l.is_weakest_across())
@@ -1005,9 +1005,9 @@ fn the_guide_says_which_single_test_helps() {
     let treated = (Lacks::UntreatedBars, 11);
     let along = vec![word, treated, (Lacks::PullAlong, 2292)];
     assert_eq!(of(Question::Along), (19, along));
-    // the sheets of Overture have no stiffness across the layers and do not say how the lines ran
-    let bends = vec![word, (Lacks::UntreatedBars, 10), (Lacks::PullAlong, 2303)];
-    assert_eq!(of(Question::Bends), (9, bends));
+    // of the sheets of Overture only those of PETG have a stiffness across the layers, and none says how the lines ran
+    let bends = vec![word, (Lacks::UntreatedBars, 10), (Lacks::PullAlong, 2301)];
+    assert_eq!(of(Question::Bends), (11, bends));
     let across = vec![word, treated, (Lacks::PullAcross, 2292)];
     assert_eq!(of(Question::Across), (19, across));
     let stays = |test| vec![(test, 19), (Lacks::TwoTests, 2305)];

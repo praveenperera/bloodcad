@@ -1,5 +1,15 @@
 # Changes of the engineering supplement
 
+## 1.8.0
+
+- Overture PETG and its refill have a stiffness across the layers, 2200.1 ± 52.4 MPa, and a strength in a bend there,
+  57.6 ± 5.6 MPa. The text behind the page has a blank inside both numbers, so the catalog left them out. With them the
+  solver can judge parts of these two products
+- American Filament Tough Pro PLA+ has the stiffness of its other two columns, 2865 and 2477 MPa in a pull and 2414 and
+  2352 MPa in a bend. They are numbers without a spread, so no part holds by them
+
+No value that was there before changed.
+
 ## 1.7.0
 
 - An edition of a sheet has the standards of its tests and the sizes of the bars that it draws. The reader compares both
