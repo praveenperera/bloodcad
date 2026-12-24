@@ -218,18 +218,16 @@ impl Desk {
         if moves > made.saved.written.len() + 1 {
             return None;
         }
-        // which of them come first is what the code itself says about the files of this design
+        // which of them guard the others or are spare is what the code itself says
         let own = self.verified.as_ref().unwrap().files().unwrap();
-        let guards = own
-            .iter()
-            .filter(|f| f.guards())
-            .map(|f| f.path().to_owned());
-        let guards: Vec<String> = guards.collect();
         let files = made.files.iter().map(|path| {
             let inner = path.strip_prefix(copy.path()).unwrap().to_str().unwrap();
             let file = File::new(inner, fs::read(path).unwrap()).unwrap();
-            if guards.iter().any(|path| path == inner) {
+            let own = own.iter().find(|f| f.path() == inner).unwrap();
+            if own.guards() {
                 file.guarding()
+            } else if own.is_spare() {
+                file.spare()
             } else {
                 file
             }

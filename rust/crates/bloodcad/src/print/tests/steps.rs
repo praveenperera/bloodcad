@@ -17,7 +17,8 @@ use tempfile::TempDir;
 use super::super::disk::{Disk, Host, hash};
 use super::super::file::File;
 use super::super::save::{Leftovers, MARK, RECORD, STAGING, Saved, save, save_on};
-use super::lists::keep;
+use super::lists::{keep, wanted};
+use super::moves::Moves;
 use super::{FaultCode, Result};
 
 const PATHS: [&str; 3] = ["a", "b", "c"];
@@ -37,6 +38,48 @@ enum Run {
     Fresh,
 }
 
+/// The files of an export in the model
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Shape {
+    /// The first design has `a` and `c`
+    Two,
+    /// It has `b` too
+    Three,
+    /// And `c` is a picture, which nothing needs
+    Picture,
+}
+
+impl Shape {
+    /// The name of the configuration of the model
+    fn name(self) -> &'static str {
+        match self {
+            Self::Two => "two",
+            Self::Three => "three",
+            Self::Picture => "picture",
+        }
+    }
+
+    /// The files of an earlier export
+    fn old(self) -> Vec<File> {
+        let paths = if self == Self::Picture {
+            &PATHS[..]
+        } else {
+            &PATHS[..2]
+        };
+        let old = |p: &&str| self.file("old", p);
+        paths.iter().map(old).collect()
+    }
+
+    fn file(self, design: &str, path: &str) -> File {
+        let file = File::new(path, format!("{design} {path}").into()).unwrap();
+        if self == Self::Picture && path == "c" {
+            file.spare()
+        } else {
+            file
+        }
+    }
+}
+
 impl Run {
     const ALL: [Self; 4] = [Self::First, Self::Second, Self::Last, Self::Fresh];
 
@@ -49,14 +92,13 @@ impl Run {
         }
     }
 
-    fn files(self, is_long: bool) -> Vec<File> {
-        let (design, paths): (_, &[&str]) = match (self, is_long) {
+    fn files(self, shape: Shape) -> Vec<File> {
+        let (design, paths): (_, &[&str]) = match (self, shape) {
             (Self::Second, _) => ("second", &["b", "a"]),
-            (_, true) => ("first", &["a", "b", "c"]),
-            (_, false) => ("first", &["a", "c"]),
+            (_, Shape::Three | Shape::Picture) => ("first", &["a", "b", "c"]),
+            (_, Shape::Two) => ("first", &["a", "c"]),
         };
-        let file = |path: &&str| File::new(*path, format!("{design} {path}").into_bytes());
-        let mut files: Vec<File> = paths.iter().map(|p| file(p).unwrap()).collect();
+        let mut files: Vec<File> = paths.iter().map(|p| shape.file(design, p)).collect();
         // it is the first one in the list already, so the numbers of the copies stay in order
         let guard = files.remove(0).guarding();
         files.insert(0, guard);
@@ -109,7 +151,7 @@ fn word(outcome: &Result<Saved>) -> &'static str {
 /// The folder with everything that was seen in it
 struct Seen {
     base: TempDir,
-    is_long: bool,
+    shape: Shape,
     lines: RefCell<Vec<Value>>,
     /// How often the disk refused, in all exports
     refused: Cell<usize>,
@@ -121,15 +163,14 @@ struct Seen {
 }
 
 impl Seen {
-    fn new(parent: &Path, is_long: bool, has_old: bool) -> Self {
+    fn new(parent: &Path, shape: Shape, has_old: bool) -> Self {
         let base = TempDir::new_in(parent).unwrap();
         if has_old {
-            let old = ["a", "b"].map(|p| File::new(p, format!("old {p}").into()).unwrap());
-            save(base.path(), &old, Leftovers::Keep).unwrap();
+            save(base.path(), &shape.old(), Leftovers::Keep).unwrap();
         }
         let seen = Self {
             base,
-            is_long,
+            shape,
             lines: RefCell::default(),
             refused: Cell::new(0),
             begun: Cell::new(0),
@@ -203,7 +244,7 @@ impl Seen {
             is_dead: Cell::new(false),
         };
         let folder = self.folder();
-        let outcome = save_on(&disk, folder, &run.files(self.is_long), run.leftovers());
+        let outcome = save_on(&disk, folder, &run.files(self.shape), run.leftovers());
         if disk.is_dead.get() {
             // the program is gone, so nobody hears what it would have said
             self.killed.set(self.killed.get() + 1);
@@ -394,10 +435,10 @@ fn places() -> Vec<PathBuf> {
 }
 
 /// Lets the events happen in a new folder, and keeps the list of steps if somebody asked for it
-fn happen(name: &str, is_long: bool, has_old: bool, events: &[Event]) -> Seen {
+fn happen(name: &str, shape: Shape, has_old: bool, events: &[Event]) -> Seen {
     let mut all = Vec::new();
     for place in places() {
-        let seen = Seen::new(&place, is_long, has_old);
+        let seen = Seen::new(&place, shape, has_old);
         for event in events {
             match event {
                 Event::Export(run, trouble) => {
@@ -408,8 +449,7 @@ fn happen(name: &str, is_long: bool, has_old: bool, events: &[Event]) -> Seen {
         }
         all.push(seen);
     }
-    let kind = if is_long { "three" } else { "two" };
-    keep(kind, all.last().unwrap().lines.borrow().clone());
+    keep(shape.name(), all.last().unwrap().lines.borrow().clone());
     // under the name of one file is never what was made for another, at no step
     for line in all.iter().flat_map(|seen| seen.lines.borrow().clone()) {
         for path in PATHS {
@@ -443,9 +483,9 @@ fn refused(run: Run, steps: &[usize]) -> Event {
 }
 
 /// The numbers of the steps of an export into a folder with these events before it
-fn steps_of(run: Run, is_long: bool, has_old: bool, before: &[Event]) -> std::ops::Range<usize> {
+fn steps_of(run: Run, shape: Shape, has_old: bool, before: &[Event]) -> std::ops::Range<usize> {
     let place = std::env::temp_dir();
-    let seen = Seen::new(&place, is_long, has_old);
+    let seen = Seen::new(&place, shape, has_old);
     for event in before {
         if let Event::Export(run, trouble) = event {
             seen.export(*run, trouble.clone());
@@ -458,7 +498,14 @@ fn steps_of(run: Run, is_long: bool, has_old: bool, before: &[Event]) -> std::op
     0..count
 }
 
-const STARTS: [(bool, bool); 4] = [(false, false), (false, true), (true, false), (true, true)];
+const STARTS: [(Shape, bool); 6] = [
+    (Shape::Two, false),
+    (Shape::Two, true),
+    (Shape::Three, false),
+    (Shape::Three, true),
+    (Shape::Picture, false),
+    (Shape::Picture, true),
+];
 
 /// The exports to disturb, with what comes before them. After the first one, the second one also has
 /// a file to take away
@@ -503,13 +550,13 @@ fn next_of(seen: &Seen, name: &str) -> &'static str {
 #[test]
 fn after_a_kill_at_any_step_the_next_export_writes_all_of_its_files() {
     let mut cut_off = 0;
-    for (is_long, has_old) in STARTS {
+    for (shape, has_old) in STARTS {
         for (which, run, before) in exports() {
-            for at in steps_of(run, is_long, has_old, &before) {
+            for at in steps_of(run, shape, has_old, &before) {
                 let name = format!("kill-{which}-{at}");
                 let next = [killed(run, at), usual(Run::Last), usual(Run::Fresh)];
                 let events = [&before[..], &next].concat();
-                let seen = happen(&name, is_long, has_old, &events);
+                let seen = happen(&name, shape, has_old, &events);
                 let is_cut_off = next_of(&seen, &name) == "cut off";
                 assert!(!is_cut_off || run == Run::Second);
                 cut_off += usize::from(is_cut_off);
@@ -521,9 +568,9 @@ fn after_a_kill_at_any_step_the_next_export_writes_all_of_its_files() {
 
 #[test]
 fn after_two_kills_in_a_row_the_next_export_writes_all_of_its_files() {
-    for first in steps_of(Run::First, false, true, &[]) {
+    for first in steps_of(Run::First, Shape::Two, true, &[]) {
         let before = [killed(Run::First, first)];
-        for second in steps_of(Run::Second, false, true, &before) {
+        for second in steps_of(Run::Second, Shape::Two, true, &before) {
             let name = format!("kills-{first}-{second}");
             let events = [
                 before[0].clone(),
@@ -531,7 +578,7 @@ fn after_two_kills_in_a_row_the_next_export_writes_all_of_its_files() {
                 usual(Run::Last),
                 usual(Run::Fresh),
             ];
-            next_of(&happen(&name, false, true, &events), &name);
+            next_of(&happen(&name, Shape::Two, true, &events), &name);
         }
     }
 }
@@ -539,21 +586,21 @@ fn after_two_kills_in_a_row_the_next_export_writes_all_of_its_files() {
 #[test]
 fn an_export_that_the_disk_refuses_a_step_says_what_is_true() {
     let mut said = BTreeMap::<&str, usize>::new();
-    for (is_long, has_old) in STARTS {
+    for (shape, has_old) in STARTS {
         for (which, run, before) in exports() {
-            let there = happen("before", is_long, has_old, &before);
+            let there = happen("before", shape, has_old, &before);
             let there = PATHS.map(|p| there.at(p));
-            for at in steps_of(run, is_long, has_old, &before) {
+            for at in steps_of(run, shape, has_old, &before) {
                 let name = format!("refuse-{which}-{at}");
                 let events = [before.clone(), vec![refused(run, &[at])]].concat();
-                let seen = happen(&name, is_long, has_old, &events);
+                let seen = happen(&name, shape, has_old, &events);
                 let word = seen.told.borrow()[run.name()];
                 *said.entry(word).or_default() += 1;
                 if word == "unchanged" {
                     assert_eq!(PATHS.map(|p| seen.at(p)), there, "{name}");
                 }
                 let events = [events, vec![usual(Run::Last), usual(Run::Fresh)]].concat();
-                let next = happen(&format!("{name}-next"), is_long, has_old, &events);
+                let next = happen(&format!("{name}-next"), shape, has_old, &events);
                 next_of(&next, &name);
             }
         }
@@ -565,7 +612,7 @@ fn an_export_that_the_disk_refuses_a_step_says_what_is_true() {
 #[test]
 fn an_export_that_the_disk_refuses_twice_leaves_a_folder_that_the_next_one_repairs() {
     let (mut mixed, mut both) = ([0, 0], 0);
-    let steps = steps_of(Run::First, true, true, &[]);
+    let steps = steps_of(Run::First, Shape::Three, true, &[]);
     for one in steps.clone() {
         // the way back after a failure is a little longer than the way on
         for two in one + 1..steps.end + 4 {
@@ -575,7 +622,7 @@ fn an_export_that_the_disk_refuses_twice_leaves_a_folder_that_the_next_one_repai
                 usual(Run::Last),
                 usual(Run::Fresh),
             ];
-            let seen = happen(&name, true, true, &events);
+            let seen = happen(&name, Shape::Three, true, &events);
             let is_mixed = seen.told.borrow()["r1"] == "mixed";
             mixed[usize::from(is_mixed)] += 1;
             // the file that guards the others is new when one of them is, and both are named
@@ -588,13 +635,13 @@ fn an_export_that_the_disk_refuses_twice_leaves_a_folder_that_the_next_one_repai
 
 #[test]
 fn a_second_export_is_refused_at_every_step_of_the_first_one() {
-    for at in steps_of(Run::First, false, true, &[]) {
+    for at in steps_of(Run::First, Shape::Two, true, &[]) {
         let trouble = Trouble {
             other: Some((at, Run::Second)),
             ..Trouble::default()
         };
         let events = [Event::Export(Run::First, trouble), usual(Run::Last)];
-        let seen = happen(&format!("busy-{at}"), false, true, &events);
+        let seen = happen(&format!("busy-{at}"), Shape::Two, true, &events);
         assert_eq!(
             Run::ALL.map(|r| seen.told.borrow()[r.name()]),
             ["done", "busy", "done", ""]
@@ -604,16 +651,69 @@ fn a_second_export_is_refused_at_every_step_of_the_first_one() {
 
 #[test]
 fn work_of_a_person_between_two_exports_stays() {
-    for path in PATHS {
-        for at in steps_of(Run::First, true, true, &[]) {
+    for (shape, path) in [Shape::Three, Shape::Picture]
+        .into_iter()
+        .flat_map(|s| PATHS.map(|p| (s, p)))
+    {
+        for at in steps_of(Run::First, shape, true, &[]) {
             let events = [
                 killed(Run::First, at),
                 Event::Edit(path),
                 usual(Run::Last),
                 usual(Run::Second),
             ];
-            let seen = happen(&format!("edit-{path}-{at}"), true, true, &events);
+            let seen = happen(&format!("edit-{path}-{at}"), shape, true, &events);
             assert_eq!(seen.at(path).as_deref(), Some("my"), "{path} {at}");
         }
     }
+}
+
+#[test]
+fn an_export_with_a_picture_that_the_disk_refuses_twice_leaves_a_folder_that_the_next_one_repairs()
+{
+    let steps = steps_of(Run::First, Shape::Picture, true, &[]);
+    let mut said = BTreeMap::<&str, usize>::new();
+    // all pairs when somebody compares the steps, which are as many again in the second try
+    let apart = if wanted().is_some() { 1 } else { 5 };
+    for one in steps.clone().step_by(apart) {
+        for two in one + 1..2 * steps.end + 4 {
+            let name = format!("refuse-picture-{one}-{two}");
+            let events = [
+                refused(Run::First, &[one, two]),
+                usual(Run::Last),
+                usual(Run::Fresh),
+            ];
+            let seen = happen(&name, Shape::Picture, true, &events);
+            let word = seen.told.borrow()["r1"];
+            *said.entry(word).or_default() += 1;
+            assert_eq!(next_of(&seen, &name), "done");
+        }
+    }
+    assert!(said["done"] > 10 && said["unchanged"] > 10, "{said:?}");
+}
+
+/// The first number of moves after which a disk is gone and the export says that it changed no file
+/// although it did
+fn false_word(shape: Shape) -> Option<usize> {
+    let has_lied = |&most: &usize| {
+        let seen = Seen::new(&std::env::temp_dir(), shape, true);
+        let found = || PATHS.map(|p| seen.at(p));
+        let before = found();
+        let files = Run::First.files(shape);
+        let ended = save_on(&Moves::until(most), seen.folder(), &files, Leftovers::Keep);
+        ended.is_err() && word(&ended) == "unchanged" && found() != before
+    };
+    (0..12).find(has_lied)
+}
+
+#[test]
+fn an_export_onto_a_disk_that_is_gone_says_which_files_changed() {
+    assert_eq!(false_word(Shape::Three), None);
+}
+
+// the second try without the pictures says what it did itself, and nobody hears of the first one
+#[test]
+#[should_panic(expected = "left: Some(")]
+fn an_export_with_a_picture_onto_a_disk_that_is_gone_says_which_files_changed() {
+    assert_eq!(false_word(Shape::Picture), None);
 }

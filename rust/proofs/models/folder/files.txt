@@ -6,3 +6,7 @@ parts/base.stl
 assembled/base.stl
 parts.json
 report.json
+pictures/assembled.png
+pictures/plate-1.png
+pictures/parts/base.png
+pictures/overview.png
