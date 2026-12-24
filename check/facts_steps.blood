@@ -1,0 +1,293 @@
+namespace check
+
+/// The movement between two looks near a place where parts touch, or are as close as they may get, in mm. A contact that
+/// lasts longer than this is seen
+const STRIDE: f64 = 0.1
+
+/// How many pairs of faces one line compares before it looks at places twice as far apart, and says so. That takes about
+/// 10 s
+const MOST_WORK: u64 = 30000000
+
+/// How closely a line looks. `stride` grows when that takes too long. `passed` is the longest movement between two looks
+/// near a place where parts were close
+struct Pace { stride: f64, work: u64, passed: f64 }
+
+fn Pace.new() -> Pace { Pace { stride: STRIDE, work: 0, passed: 0.0 } }
+
+fn Pace.add(mut p: Pace, work: u64) {
+    p.work += work
+    // from then on, less is left for each stride
+    if p.work > MOST_WORK { p.work = MOST_WORK / 4 * 3; p.stride *= 2.0 }
+}
+
+/// What a line has to say about its own answer
+fn Pace.note(p: Pace) -> str {
+    if p.passed <= STRIDE * 1.001 { return "" }
+    ". This takes long, so a contact that is shorter than ${brief(p.passed)} mm of movement can be there unseen. A shorter way, or `against` with the part that matters, is looked at more closely"
+}
+
+/// How far into each other, or how much closer than they may, two faces can come between two looks without a new look, in
+/// mm. It is half of a `BITE`, since the faces of parts that touch lie some tiny way in each other
+const GRAZE: f64 = 0.005
+
+/// How much less than the smallest gap of a line two parts may keep, in mm. It is only for rounding
+const SHORT: f64 = 1e-6
+
+/// The gap to prove for a smallest gap. Parts that may touch lie some tiny way in each other, and others keep all of it
+fn proven_gap(least: f64) -> f64 { if least > 0.0 { least - SHORT } else { -GRAZE } }
+
+/// The largest turn between two looks, in radians, which keeps the bound on a curved way simple
+const MOST_TURN: f64 = 0.2
+
+/// How a body moves at one moment, for a share of the way that grows by 1
+@derive(Copy) struct Flow { slide: Point, spin: Point, at: Point }
+
+const STILL: Flow = Flow { slide: ORIGIN, spin: ORIGIN, at: ORIGIN }
+
+fn Rider.flow(r: Rider, share: f64) -> Flow {
+    let .Some(v) = r.travel else { return STILL }
+    Flow { slide: v.slide, spin: v.axis.times(v.degrees * std.f64.PI / 180.0), at: v.at.along(v.slide, share) }
+}
+
+/// How one body moves as seen from another one, which stands still. The speed at a place is `slide` and the cross product of
+/// `spin` with the place. `own` and `other` tell how much the way of a place bends
+@derive(Copy) struct Drift { slide: Point, spin: Point, own: Flow, other: Flow }
+
+/// `back` leads from the world to where the other body stands still
+fn Drift.new(a: Flow, b: Flow, back: Place) -> Drift {
+    let (p, q) = (a.seen(back), b.seen(back))
+    Drift { slide: p.slide.minus(q.slide).minus(p.spin.cross(p.at)).plus(q.spin.cross(q.at)), spin: p.spin.minus(q.spin), own: p, other: q }
+}
+
+fn Flow.seen(f: Flow, back: Place) -> Flow { Flow { slide: back.way(f.slide), spin: back.way(f.spin), at: back.point(f.at) } }
+
+fn Drift.at(d: Drift, p: Point) -> Point { d.slide.plus(d.spin.cross(p)) }
+
+/// How far a place is from the axis of a turn, times the square of its speed
+fn Flow.pull(f: Flow, p: Point, round: f64) -> f64 { f.spin.len() * (f.spin.cross(p.minus(f.at)).len() + f.spin.len() * round) }
+
+/// The most that the speed changes in the ball around a place, for a share that grows by 1. `fast` is the speed there. It
+/// holds as long as no body turns by more than `MOST_TURN`
+fn Drift.bend(d: Drift, p: Point, round: f64, fast: f64) -> f64 {
+    let turning = d.other.spin.len()
+    // seen from a body that turns, a straight way bends too
+    (d.own.pull(p, round) + 2.0 * turning * fast + d.other.pull(p, round)) / (1.0 - 2.0 * MOST_TURN)
+}
+
+/// When a gap is used up that opens at a speed, which may fall by `bend`
+fn used_up(gap: f64, speed: f64, bend: f64) -> f64 {
+    if gap < 0.0 { return 0.0 }
+    if bend <= 1e-12 { return if speed >= 0.0 { std.f64.INFINITY } else { -gap / speed } }
+    let root = (speed * speed + 2.0 * bend * gap).sqrt()
+    if speed >= 0.0 { (speed + root) / bend } else { 2.0 * gap / (root - speed) }
+}
+
+/// What a box does: its middle, half of its size, the speed of its middle, and the bend
+@derive(Copy) struct Swept { middle: Point, half: Point, way: Point, bend: f64 }
+
+fn Drift.sweep(d: Drift, low: Point, high: Point) -> Swept {
+    let (middle, half) = (low.plus(high).times(0.5), high.minus(low).times(0.5))
+    let way = d.at(middle)
+    let round = half.len()
+    Swept { middle, half, way, bend: d.bend(middle, round, way.len() + d.spin.len() * round) }
+}
+
+/// The time in which a box stays `gap` away from another one along one of the axes
+fn Drift.clear_of(d: Drift, s: Swept, low: Point, high: Point, gap: f64) -> f64 {
+    let most: f64 = 0.0
+    for k in 0..3u64 {
+        let (at, half, way) = (s.middle.part(k), s.half.part(k), s.way.part(k))
+        // other places of the box are slower or faster by this
+        let more = d.spin.part((k + 1) % 3).abs() * s.half.part((k + 2) % 3) + d.spin.part((k + 2) % 3).abs() * s.half.part((k + 1) % 3)
+        let (below, above) = (low.part(k) - at - half - gap, at - half - high.part(k) - gap)
+        if below >= 0.0 { most = most.max(used_up(below, -way - more, s.bend)) }
+        if above >= 0.0 { most = most.max(used_up(above, way - more, s.bend)) }
+    }
+    most
+}
+
+fn Triangle.top(t: Triangle, n: Point) -> f64 { n.dot(t.at[0]).max(n.dot(t.at[1])).max(n.dot(t.at[2])) }
+
+/// How long something stays clear. A look has to follow when `passed` is more than 0. The parts are then so close that
+/// nothing proves the time, and it is how far they move against each other in it
+@derive(Copy) struct Steady { time: f64, passed: f64 }
+
+/// How long two triangles stay clear for sure. When that is shorter than was asked, `speed` is how fast they move against
+/// each other where they are close, and `bend` how much that changes
+@derive(Copy) struct Kept { sure: f64, speed: f64, bend: f64 }
+
+/// The time in which something moves by `way` that may become faster by `bend`
+fn time_of(way: f64, speed: f64, bend: f64) -> f64 {
+    let least = speed + (speed * speed + 2.0 * bend * way).sqrt()
+    if least > 0.0 { 2.0 * way / least } else { std.f64.INFINITY }
+}
+
+/// A face that moves, with its normal and the speed of its corners
+@derive(Copy) struct Runner { face: Triangle, normal: Point, ways: [Point; 3], box: Swept }
+
+fn Drift.runner(d: Drift, t: Triangle) -> Runner {
+    let n = t.at[1].minus(t.at[0]).cross(t.at[2].minus(t.at[0]))
+    let long = n.len()
+    Runner { face: t, normal: if long > 0.0 { n.times(1.0 / long) } else { ORIGIN }, ways: [d.at(t.at[0]), d.at(t.at[1]), d.at(t.at[2])], box: d.sweep(t.low, t.high) }
+}
+
+/// The time in which it stays beyond a plane with this normal, which `level` is the place of
+fn Runner.beyond(r: Runner, n: Point, level: f64) -> f64 {
+    let least = std.f64.INFINITY
+    for k in 0..3 { least = least.min(used_up(n.dot(r.face.at[k]) - level, n.dot(r.ways[k]), r.box.bend)) }
+    least
+}
+
+/// How long a triangle stays `gap` away from `b`. Looks no further than `until`, and for the speed no further than `stride`
+/// around the place where both can meet
+fn Drift.keeps(d: Drift, r: Runner, b: Triangle, gap: f64, stride: f64, until: f64) -> Kept {
+    let (a, best) = (r.face, d.clear_of(r.box, b.low, b.high, gap))
+    if best >= until { return Kept { sure: best, speed: 0.0, bend: 0.0 } }
+    let q = b.at[1].minus(b.at[0]).cross(b.at[2].minus(b.at[0]))
+    let long = q.len()
+    for n in [if long > 0.0 { q.times(1.0 / long) } else { ORIGIN }, r.normal] {
+        if n.dot(n) == 0.0 { continue }
+        // the side on which it lies
+        let m = if n.dot(a.at[0]) > n.dot(b.at[0]) { n } else { n.times(-1.0) }
+        best = best.max(r.beyond(m, b.top(m) + gap))
+        if best >= until { return Kept { sure: best, speed: 0.0, bend: 0.0 } }
+    }
+    if a.closest(b, std.f64.INFINITY) is .Some((far, x, y)) { if far > 1e-9 {
+        let m = x.minus(y).times(1.0 / far)
+        best = best.max(r.beyond(m, b.top(m) + gap))
+    } }
+    if best >= until { return Kept { sure: best, speed: 0.0, bend: 0.0 } }
+    // the speed where both can meet, which for a large face may be far less than at its ends. That is on the one that
+    // stands still
+    let reach = stride + gap.max(0.0)
+    let (low, high) = (highest(a.low.minus(Point { x: reach, y: reach, z: reach }), b.low), lowest(a.high.plus(Point { x: reach, y: reach, z: reach }), b.high))
+    if low.x > high.x || low.y > high.y || low.z > high.z { low = a.low; high = a.high }
+    let near = d.sweep(low, high)
+    Kept { sure: best, speed: near.way.len() + d.spin.len() * near.half.len(), bend: near.bend }
+}
+
+/// Whether the planes of all faces in a small cell alone keep a box away for this time
+fn Moved.stays(mut m: Moved, a: Tree, c: Cell, box: Cell, d: Drift, gap: f64, time: f64) -> bool {
+    let (middle, half) = (box.low.plus(box.high).times(0.5), box.high.minus(box.low).times(0.5))
+    for k in c.first..c.end {
+        let r = d.runner(m.triangle(a, a.order[k]))
+        let n = r.normal
+        if n.dot(n) == 0.0 { return false }
+        if n.dot(middle.minus(r.face.at[0])) > 0.0 { n = n.times(-1.0) }
+        let level = n.dot(middle) + n.x.abs() * half.x + n.y.abs() * half.y + n.z.abs() * half.z + gap
+        if r.beyond(n, level) < time { return false }
+    }
+    true
+}
+
+/// How long everything of `a` stays `least` away from `b`, in shares of the way, up to `until`. Where the two are as close
+/// as that already, it is the time in which they move by `stride` there.
+fn Moved.steady(mut m: Moved, a: Tree, b: Tree, rings: Option<(Rings, Rings)>, d: Drift, least: f64, stride: f64, until: f64) -> Steady {
+    let gap = proven_gap(least)
+    // what is sure for all faces, and the most that any of those that are close moves
+    let (best, sure, fast, bend) = (until, until, 0.0f64, 0.0f64)
+    let first = m.cell(a, 0)
+    let stack: Vec<(f64, u64, u64)> = [(d.clear_of(d.sweep(first.low, first.high), b.cells[0].low, b.cells[0].high, gap), 0, 0)]
+    while stack.try_pop() is .Some((t, i, j)) {
+        if t >= best { continue }
+        if rings is .Some(o) { if o.0.cells[i].apart(o.1.cells[j]) >= gap { continue } }
+        let (c, n) = (m.cell(a, i), b.cells[j])
+        if c.right == 0 && n.right == 0 {
+            for k in c.first..c.end {
+                let s = d.runner(m.triangle(a, a.order[k]))
+                if d.clear_of(s.box, n.low, n.high, gap) >= best { continue }
+                for l in n.first..n.end {
+                    let o = b.triangles[b.order[l]]
+                    if rings is .Some(x) { if x.0.triangles[a.order[k]].apart(x.1.triangles[b.order[l]]) >= gap { continue } }
+                    m.work += 1
+                    let next = d.keeps(s, o, gap, stride, best)
+                    if next.sure >= best { continue }
+                    best = best.min(next.sure.max(time_of(stride, next.speed, next.bend)))
+                    sure = sure.min(next.sure)
+                    fast = fast.max(next.speed)
+                    bend = bend.max(next.bend)
+                }
+            }
+            continue
+        }
+        // a box around a turned face is much larger than the face
+        if c.right == 0 && m.stays(a, c, n, d, gap, best) { continue }
+        let ours = n.right == 0 || c.right != 0 && c.spread() >= n.spread()
+        let (p, q) = if ours { ((i + 1, j), (c.right, j)) } else { ((i, j + 1), (i, n.right)) }
+        let (x, y) = (m.cell(a, p.0), m.cell(a, q.0))
+        let (tp, tq) = (d.clear_of(d.sweep(x.low, x.high), b.cells[p.1].low, b.cells[p.1].high, gap), d.clear_of(d.sweep(y.low, y.high), b.cells[q.1].low, b.cells[q.1].high, gap))
+        // the sooner one comes from the stack first
+        if tp < tq { stack.push((tq, q.0, q.1)); stack.push((tp, p.0, p.1)) } else { stack.push((tp, p.0, p.1)); stack.push((tq, q.0, q.1)) }
+    }
+    Steady { time: best, passed: if sure < best { stride.min(fast * best + bend * best * best / 2.0) } else { 0.0 } }
+}
+
+/// How far from an axis something lies, and where along it
+@derive(Copy) struct Ringed { near: f64, far: f64, from: f64, to: f64 }
+
+fn Ringed.with(a: Ringed, b: Ringed) -> Ringed { Ringed { near: a.near.min(b.near), far: a.far.max(b.far), from: a.from.min(b.from), to: a.to.max(b.to) } }
+
+/// How far two of them are apart however one of them turns around the axis. Less than 0 is how far they reach into each
+/// other
+fn Ringed.apart(a: Ringed, b: Ringed) -> f64 {
+    let (r, z) = ((a.near - b.far).max(b.near - a.far), (a.from - b.to).max(b.from - a.to))
+    if r > 0.0 && z > 0.0 { (r * r + z * z).sqrt() } else { r.max(z) }
+}
+
+/// The rings of all cells and triangles of two bodies, for a turn of one of them. Both keep them on the whole way
+struct Rings { cells: Vec<Ringed>, triangles: Vec<Ringed> }
+
+/// Whether anything of two bodies can come closer than `gap`, however far one of them turns
+fn Rings.may_meet(r: Rings, a: Tree, s: Rings, b: Tree, gap: f64) -> bool {
+    let stack: Vec<(u64, u64)> = [(0, 0)]
+    while stack.try_pop() is .Some((i, j)) {
+        if r.cells[i].apart(s.cells[j]) >= gap { continue }
+        let (c, n) = (a.cells[i], b.cells[j])
+        if c.right == 0 && n.right == 0 {
+            for k in c.first..c.end { for l in n.first..n.end { if r.triangles[a.order[k]].apart(s.triangles[b.order[l]]) < gap { return true } } }
+        }
+        else if n.right == 0 || c.right != 0 && c.end - c.first >= n.end - n.first { stack.push((c.right, j)); stack.push((i + 1, j)) }
+        else { stack.push((i, n.right)); stack.push((i, j + 1)) }
+    }
+    false
+}
+
+fn Tree.rings(t: Tree, place: Place, v: Travel) -> Rings {
+    let (u, w) = (across(v.axis), v.axis.cross(across(v.axis)))
+    let triangles: Vec<Ringed> = []
+    for f in t.triangles {
+        let flat: Vec<(f64, f64)> = []
+        let out = Ringed { near: std.f64.INFINITY, far: 0.0, from: std.f64.INFINITY, to: -std.f64.INFINITY }
+        for p in f.at {
+            let q = place.point(p).minus(v.at)
+            let (x, y, z) = (q.dot(u), q.dot(w), q.dot(v.axis))
+            flat.push((x, y))
+            out.far = out.far.max((x * x + y * y).sqrt())
+            out.from = out.from.min(z)
+            out.to = out.to.max(z)
+        }
+        // the axis goes through it, or an edge is closest to the axis
+        let (left, right) = (false, false)
+        for k in 0..3u64 {
+            let (a, b) = (flat[k], flat[(k + 1) % 3])
+            let (x, y) = (b.0 - a.0, b.1 - a.1)
+            let part = (-(a.0 * x + a.1 * y) / (x * x + y * y).max(1e-300)).max(0.0).min(1.0)
+            let (p, q) = (a.0 + x * part, a.1 + y * part)
+            out.near = out.near.min((p * p + q * q).sqrt())
+            if a.0 * b.1 - a.1 * b.0 >= 0.0 { left = true }
+            if a.0 * b.1 - a.1 * b.0 <= 0.0 { right = true }
+        }
+        if !(left && right) { out.near = 0.0 }
+        triangles.push(out)
+    }
+    let cells: Vec<Ringed> = [Ringed { near: 0.0, far: 0.0, from: 0.0, to: 0.0 } for _ in t.cells]
+    // both halves of a cell come after it
+    for back in 0..t.cells.len() {
+        let i = t.cells.len() - 1 - back
+        let c = t.cells[i]
+        if c.right != 0 { cells[i] = cells[i + 1].with(cells[c.right]); continue }
+        cells[i] = triangles[t.order[c.first]]
+        for k in (c.first + 1)..c.end { cells[i] = cells[i].with(triangles[t.order[k]]) }
+    }
+    Rings { cells, triangles }
+}

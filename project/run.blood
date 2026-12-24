@@ -1,0 +1,80 @@
+namespace bloodcad
+
+/// The kinds of work with Blood. Two commands with one cache cancel each other, and a change to one design makes Blood
+/// compile the others in its cache from the beginning, so each program has caches of its own
+enum Cache { Release { design: str }, Dev { design: str }, Test { design: str }, TestDev { design: str }, Tool { name: str }, Lint }
+
+fn Cache.folder(cache: Cache) -> str {
+    let name = match cache {
+        .Release { design } => "release-$design"
+        .Dev { design } => "dev-$design"
+        .Test { design } => "test-$design"
+        .TestDev { design } => "test-dev-$design"
+        .Tool { name } => "tool-$name"
+        .Lint => "lint"
+    }
+    "build/db/$name"
+}
+
+/// Uses one of the caches, while no other command does
+fn with_cache<R>(folder: str, f: || -> R from { f } fails E) -> R needs { steps.Machine } fails { std.sys.IoError, E } {
+    steps.alone("$folder.lock", "waiting for another command that uses the same cache", f)?
+}
+
+/// Runs Blood in the project
+fn blood_in(cache: Cache, args: [str]) -> steps.Outcome needs { steps.Machine } {
+    let folder = cache.folder()
+    try {
+        with_cache(folder, { =>
+            let command = steps.child("blood", args)
+            command.args.push("--db")
+            command.args.push(folder.clone())
+            steps.run(command)
+        })?
+    } catch { std.sys.IoError { kind, path } => .Failed(steps.trouble(std.sys.IoError { kind, path })) }
+}
+
+/// Builds the program of a design for work
+fn build_design(name: str, to: str) -> steps.Outcome needs { steps.Machine } {
+    blood_in(.Release(name.clone()), ["build", "$name.main", "--release", "-o", to.clone()])
+}
+
+/// Builds a program of BloodCAD to build/
+///
+/// It comes from the workspace of BloodCAD, which stays the same when the project gets another design. Blood compiles
+/// everything in a workspace from the beginning when its members change
+fn build_tool(name: str) -> steps.Outcome needs { steps.Machine } {
+    let folder = Cache.Tool(name.clone()).folder()
+    try {
+        with_cache(folder, { =>
+            let command = steps.child("blood", ["build", "$name.main", "--release", "-o", "../build/$name", "--db", "../$folder"])
+            command.cwd = "bloodcad"
+            steps.run(command)
+        })?
+    } catch { std.sys.IoError { kind, path } => .Failed(steps.trouble(std.sys.IoError { kind, path })) }
+}
+
+/// The program that checks the files of parts
+fn build_checker() -> steps.Outcome needs { steps.Machine } { build_tool("check") }
+
+/// Goes on only when the step passed, and shows what it said otherwise
+fn expect(outcome: steps.Outcome) needs { std.sys.Stdio } fails { Stop } {
+    if outcome is .Failed { said } {
+        steps.say(said.trim())
+        fail .Told
+    }
+}
+
+/// Runs a program with the streams of this one, and gives its exit status
+fn hand_over(program: str, args: [str]) -> u8 needs { steps.Machine } fails { Stop } {
+    steps.hand_over(program, args) catch { std.sys.IoError { .. } => fail .Broken("$program could not be started") }
+}
+
+/// Goes on only when something was built. The message of the compiler may name a call that the guide explains
+fn expect_built(outcome: steps.Outcome) needs { std.sys.Stdio } fails { Stop } {
+    if outcome is .Failed { said } {
+        steps.say(said.trim())
+        steps.say("if the message does not say what to do: ./bloodcad.sh guide 'THE MESSAGE', or guide cad.NAME for a call with all options")
+        fail .Told
+    }
+}

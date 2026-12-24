@@ -65,6 +65,31 @@ fn PlaneFit.solve(f: PlaneFit) -> V3 {
     out
 }
 
+/// The move that lies in the middle of some unit vectors, just long enough to gain 1 along each. `None` if they do not
+/// all lie on one side
+fn middle_way(ways: [V3]) -> Option<V3> {
+    let best: Option<V3> = .None
+    let least: f64 = LEAST_TURN
+    // the smallest cone around them touches two or three
+    for i in 0..ways.len() { for j in 0..i { for k in 0..=j {
+        let (a, b, c) = (ways[i], ways[j], ways[k])
+        let sum = a.plus(b)
+        let axis = if k == j { sum } else { b.minus(a).cross(c.minus(a)) }
+        if axis.len() < 1e-12 { continue }
+        axis = axis.unit()
+        let lean = axis.dot(a)
+        if lean < 0.0 {
+            axis = axis.times(-1.0)
+            lean = -lean
+        }
+        if lean <= least || ways.any({ w => w.dot(axis) < lean - 1e-9 }) { continue }
+        least = lean
+        best = .Some(axis.times(1.0 / lean))
+    } } }
+    if best is .None && ways.len() > 0 && ways.all({ w => w.dot(ways[0]) > 1.0 - 1e-9 }) { return .Some(ways[0]) }
+    best
+}
+
 /// A plane as its unit normal and its height over the origin
 @derive(Copy) struct Level { normal: V3, height: f64 }
 
@@ -88,9 +113,14 @@ fn Solid.on_levels(s: Solid, levels: [Level]) -> Solid fails { FeatureError } {
         for k in fan { if (levels[k / 3].normal.dot(to) - levels[k / 3].height).abs() > 1e-6 * (1.0 + size) { fail .BadEdge } }
         points[v] = to
     }
+    s.refaced(points, levels, s.surfaces_on(levels))?
+}
+
+/// The solid whose points and triangles have moved to `points` and `levels`, where flat faces get new triangles
+fn Solid.refaced(s: Solid, points: [V3], levels: [Level], move surfaces: Vec<Surface>) -> Solid fails { FeatureError } {
     let (corners, of, links) = s.filled_again(points, levels)?
     let names = if s.faces.names.len() == 0 { [] } else { rows_joined(s.rows_without(s.faces_cut_back(points)), links, face_areas(points, corners, of, s.face_count()), s.face_count()) }
-    let faces = Faces { of, surfaces: s.surfaces_on(levels), names, sides: .None }
+    let faces = Faces { of, surfaces, names, sides: .None }
     let used: Vec<u64> = Vec.filled(points.len(), points.len())
     let tidy: Vec<V3> = []
     for c in mut corners {

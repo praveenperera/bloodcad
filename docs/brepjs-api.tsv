@@ -1,4 +1,4 @@
-# public API of brepjs 20.32.3, written by scripts/parity.sh
+# public API of brepjs 20.32.3, written by blood run tests.main -- parity
 name	kind	module	export paths
 BaseSketcher2d	value	2d/blueprints/baseSketcher2d	brepjs brepjs/sketching brepjs/quick
 BaseSketcher2d.bezierCurveTo	member	2d/blueprints/baseSketcher2d	brepjs brepjs/sketching brepjs/quick

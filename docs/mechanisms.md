@@ -396,8 +396,9 @@ fn turns_freely(first: cad.Gear, second: cad.Gear, mesh: cad.GearMesh) fails { c
   If subdivision takes too long, it fails with `Unproven` and the position
   reached
 - Touching parts count as colliding, even when sliding along each other. List
-  intended sliding pairs with `with_touching` to exclude them from continuous collision; `positions` returns drive values to check
-  such pairs at, spaced by at most a given travel distance
+  intended sliding pairs with `with_touching` to exclude them from continuous collision, and look at such pairs yourself: `looks` returns the drive values
+  to do that at. They are close together only where faces of the two may cross, so nothing thin slips through.
+  `positions` returns values that are spaced by at most a given travel distance
 - Parts are rigid. [Joints](joints.md) that snap in also expose their deflected shapes
 - `collisions` returns the first contact for every colliding pair, not just the first one overall
 

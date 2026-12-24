@@ -1,0 +1,9 @@
+/// `cardbox`: a model for the 3D printer, as the text in `about` of its `main.blood` says
+Package {
+    name: "cardbox"
+    entry: "cardbox.main"
+    deps: [
+        Dep { name: "cad", source: .Path { path: "../../cad" }, caps: [] }
+        Dep { name: "kit", source: .Path { path: "../../kit" }, caps: [.Fs, .Stdio, .Env, .Scheduler] }
+    ]
+}

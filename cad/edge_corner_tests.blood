@@ -177,3 +177,21 @@ test "a rod beside a cut one keeps its rounded end" {
     assert sound(made) && made.shell_count() == 2
     assert near(made.volume() - alone.volume(), ball, 0.005 * ball)
 }
+
+test "a foot around sharper uprights is round to the tolerance everywhere" {
+    let part = union(box(30.0, 30.0, 8.0, .Center(v3(0.0, 0.0, -4.0)))?, box(12.0, 12.0, 20.0, .Center(v3(0.0, 0.0, 2.0)))?)?
+    let sharp = fillet(part, part.edges_at([v3(6.0, 6.0, 6.0), v3(-6.0, 6.0, 6.0), v3(6.0, -6.0, 6.0), v3(-6.0, -6.0, 6.0)])?, 1.0)?
+    let made = fillet(sharp, sharp.edges_at([v3(6.0, 0.0, 0.0), v3(-6.0, 0.0, 0.0), v3(0.0, 6.0, 0.0), v3(0.0, -6.0, 0.0)])?, 2.5)?
+    let seen: u64 = 0
+    for t in 0..made.triangle_count() {
+        let p = made.corner(3 * t).plus(made.corner(3 * t + 1)).plus(made.corner(3 * t + 2)).times(1.0 / 3.0)
+        // how far the place is from the wall, which turns by 1 mm around the uprights
+        let (x, y) = ((p.x.abs() - 5.0).max(0.0), (p.y.abs() - 5.0).max(0.0))
+        let away = (x * x + y * y).sqrt() - 1.0
+        if p.z < 1e-6 || p.z > 2.5 || away < 1e-3 || away > 2.5 { continue }
+        let deep = 2.5 - ((2.5 - away) * (2.5 - away) + (2.5 - p.z) * (2.5 - p.z)).sqrt()
+        assert deep.abs() < 0.01
+        seen += 1
+    }
+    assert seen > 200 && sound(made) && made.euler() == 2
+}

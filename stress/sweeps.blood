@@ -103,7 +103,7 @@ fn try_sweep(seed: u64) -> SweepOutcome fails { cad.ShapeError, cad.DrawingError
     let tried = try cad.sweep(c.outline, c.path, c.options)
     if tried is .Err(e) {
         // these tell where and what, and a wall can also be too thick for a whole outline
-        return if e is .TightBend { .. } | .ShortPiece { .. } | .MeetsItself { .. } | .NoRoom { .. } | .UnevenWall { .. } { .Refused("$e, ${c.label}") } else { .Wrong("$e, ${c.label}") }
+        return if e is .TurnsBack { .. } | .TightBend { .. } | .ShortPiece { .. } | .MeetsItself { .. } | .NoRoom { .. } | .UnevenWall { .. } { .Refused("$e, ${c.label}") } else { .Wrong("$e, ${c.label}") }
     }
     let s = match move tried { .Ok(s) => s, .Err(e) => return .Wrong("$e") }
     let judged = try faults_of("sweep", c.volume, .Ok(s.clone()))

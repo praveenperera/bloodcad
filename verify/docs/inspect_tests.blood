@@ -25,6 +25,30 @@ test "the features of a file are listed and picked" {
     assert screw.number() == 1 && near.number() == 2 && near.kind() is .Hole { radius, .. } && (radius - 2.5).abs() < 1e-6
 }
 
+test "a part from a file is changed by its features" {
+    let part = cad.drill(cad.box(50.0, 20.0, 6.0)?, .{ at: cad.v3(10.0, 10.0, 6.0), axis: cad.Z_AXIS.reversed(), radius: 1.6 })?
+    part = cad.union(part, cad.cylinder(3.0, 6.0, .{ at: cad.v3(30.0, 8.0, 5.0) })?)?
+    part = cad.fillet(part, part.edges_at([cad.v3(50.0, 20.0, 3.0)])?, 2.0)?
+    let bytes = part.to_stl()?
+    let plate = cad.read_stl(bytes)?.to_solid()?
+    let screw = plate.topology()?.find_feature(cad.feature_finder().hole().with_radius(1.6))?
+    let wider = cad.resize_feature(plate, screw, 5.0)?
+    let peg = wider.topology()?.find_feature(cad.feature_finder().boss())?
+    let moved = cad.move_feature(wider, peg, cad.v3(0.0, 4.0, 0.0))?
+    let top = moved.faces_at([cad.v3(20.0, 2.0, 6.0)])?
+    let thick = cad.push_faces(moved, top, 2.0)?
+    let corner = thick.topology()?.find_feature(cad.feature_finder().rounded())?
+    let done = cad.change_edge(thick, corner, .Round { radius: 5.0 })?
+    assert [f.in_words() for f in done.topology()?.features()] == [
+        "hole, 5 mm, through, 8 mm long, at (10, 10, 8) along -z",
+        "boss, 6 mm, 3 mm high, at (30, 12, 8) along z",
+        "round, radius 5 mm, 8 mm long, at (48.536, 18.536, 4) along z",
+    ]
+    // a feature belongs to the part before the change
+    let late = try { cad.resize_feature(done, screw, 6.0)?; false } catch { cad.FeatureError.Shape(.WrongSolid) => true, _ => ? }
+    assert late
+}
+
 test "a lid is told to touch, overlap or keep its distance" {
     let base = cad.box(10.0, 10.0, 10.0)?
     for (z, want) in [

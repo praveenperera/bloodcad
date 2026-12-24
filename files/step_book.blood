@@ -1,0 +1,366 @@
+namespace files
+
+/// A STEP file as numbered records. Each is only taken apart when somebody asks for it
+struct StepBook {
+    data: Vec<u8>
+    /// Where the text of each record starts, behind its `=`
+    at: Map<u64, u64>
+    /// The records that start with a word, in the order of the file
+    rows: Vec<Vec<u64>>
+    /// Which of the rows each word has
+    words: Map<str, u64>
+    /// The records with several words, which stand in brackets
+    joined: Vec<u64>
+}
+
+/// A word of a record with its values
+struct StepEntity { word: str, values: Vec<StepValue>, at: u64 }
+
+enum StepValue {
+    /// `$` or `*`
+    Nothing
+    Number(f64)
+    Text(str)
+    /// A word between dots, such as `T` for true
+    Flag(str)
+    Ref(u64)
+    List(Vec<StepValue>)
+    /// A value that says what it is, such as `LENGTH_MEASURE(25.4)`
+    Typed(StepEntity)
+}
+
+/// Most records of a file
+const STEP_RECORDS: u64 = 20_000_000
+/// Most lists inside each other
+const STEP_DEPTH: u64 = 64
+
+fn StepBook.read(data: [u8]) -> StepBook fails { cad.ImportError } {
+    cad.import_length(data)?
+    let b = StepBook { data: data.to_vec(), at: Map.new(), rows: [], words: Map.new(), joined: [] }
+    let at: u64 = 0
+    b.gap(mut at)
+    if !b.follows(at, "ISO-10303-21") { fail .BadSyntax(b.line(at)) }
+    let ended = false
+    // the header has records without numbers, which say nothing about shapes
+    while at < b.data.len() {
+        b.gap(mut at)
+        if at >= b.data.len() { break }
+        if b.follows(at, "END-ISO-10303-21") {
+            ended = true
+            break
+        }
+        if b.data[at] != '#' {
+            b.pass(mut at)?
+            continue
+        }
+        let id = b.number(mut at)?
+        b.gap(mut at)
+        if at >= b.data.len() || b.data[at] != '=' { fail .BadSyntax(b.line(at)) }
+        at += 1
+        b.gap(mut at)
+        if b.at.contains(id) { fail .BadSyntax(b.line(at)) }
+        if b.at.len() >= STEP_RECORDS { fail .TooMany(STEP_RECORDS) }
+        b.at.insert(id, at)
+        let start = at
+        while at < b.data.len() && step_letter(b.data[at]) { at += 1 }
+        if at > start {
+            let word = std.text.from_utf8_lossy(b.data[start..at])
+            let row = b.words.lookup(word) ?? b.rows.len()
+            if row == b.rows.len() {
+                b.words.insert(word, row)
+                b.rows.push([])
+            }
+            b.rows[row].push(id)
+        } else { b.joined.push(id) }
+        b.pass(mut at)?
+    }
+    if !ended { fail .Truncated(b.line(b.data.len())) }
+    b
+}
+
+fn step_letter(c: u8) -> bool { (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' }
+
+/// The line of a byte, from 1
+fn StepBook.line(b: StepBook, at: u64) -> u64 {
+    let n: u64 = 1
+    for i in 0..std.num.min(at, b.data.len()) { if b.data[i] == '\n' { n += 1 } }
+    n
+}
+
+fn StepBook.follows(b: StepBook, at: u64, word: str) -> bool {
+    let w = std.bytes.of_str(word)
+    at + w.len() <= b.data.len() && b.data[at..(at + w.len())] == w
+}
+
+/// Goes on to the next byte that is no blank and in no comment
+fn StepBook.gap(b: StepBook, mut at: u64) {
+    while at < b.data.len() {
+        let c = b.data[at]
+        if c == ' ' || c == '\n' || c == '\r' || c == '\t' {
+            at += 1
+            continue
+        }
+        if c != '/' || at + 1 >= b.data.len() || b.data[at + 1] != '*' { return }
+        at += 2
+        while at < b.data.len() && !(b.data[at] == '*' && at + 1 < b.data.len() && b.data[at + 1] == '/') { at += 1 }
+        at += 2
+    }
+}
+
+/// Goes behind the next semicolon that is in no text and no comment
+fn StepBook.pass(b: StepBook, mut at: u64) fails { cad.ImportError } {
+    let start = at
+    while at < b.data.len() {
+        let c = b.data[at]
+        if c == ';' {
+            at += 1
+            return
+        }
+        if c == '\'' || c == '"' {
+            at += 1
+            while at < b.data.len() && b.data[at] != c { at += 1 }
+            at += 1
+        } else if c == '/' {
+            let before = at
+            b.gap(mut at)
+            if at == before { at += 1 }
+        } else { at += 1 }
+    }
+    fail .Truncated(b.line(start))
+}
+
+/// The number behind `#`
+fn StepBook.number(b: StepBook, mut at: u64) -> u64 fails { cad.ImportError } {
+    let start = at + 1
+    at += 1
+    while at < b.data.len() && std.text.is_ascii_digit(b.data[at]) { at += 1 }
+    if at == start || at - start > 18 { fail .BadNumber(b.line(start)) }
+    let n: u64 = 0
+    for i in start..at { n = n * 10 + (b.data[i] - '0').to_u64() }
+    n
+}
+
+fn StepBook.value(b: StepBook, mut at: u64, depth: u64) -> StepValue fails { cad.ImportError } {
+    if depth > STEP_DEPTH { fail .TooDeep(STEP_DEPTH) }
+    b.gap(mut at)
+    if at >= b.data.len() { fail .Truncated(b.line(at)) }
+    let c = b.data[at]
+    if c == '$' || c == '*' {
+        at += 1
+        return .Nothing
+    }
+    if c == '#' { return .Ref(b.number(mut at)?) }
+    if c == '(' { return .List(b.list(mut at, depth)?) }
+    if c == '\'' || c == '"' { return .Text(b.text(mut at)?) }
+    let start = at
+    if c == '.' {
+        at += 1
+        while at < b.data.len() && step_letter(b.data[at]) { at += 1 }
+        if at >= b.data.len() || b.data[at] != '.' { fail .BadSyntax(b.line(start)) }
+        at += 1
+        return .Flag(std.text.from_utf8_lossy(b.data[(start + 1)..(at - 1)]))
+    }
+    if std.text.is_ascii_digit(c) || c == '-' || c == '+' {
+        while at < b.data.len() && (std.text.is_ascii_digit(b.data[at]) || b.data[at] == '-' || b.data[at] == '+' || b.data[at] == '.' || b.data[at] == 'e' || b.data[at] == 'E') { at += 1 }
+        let x = try { std.num.parse_f64_bytes(step_digits(b.data[start..at]))? } catch { _ => fail .BadNumber(b.line(start)) }
+        if !std.f64.is_finite(x) { fail .BadNumber(b.line(start)) }
+        return .Number(x)
+    }
+    if step_letter(c) { return .Typed(b.entity(mut at, depth)?) }
+    fail .BadSyntax(b.line(at))
+}
+
+/// A number as Blood reads it: without a plus, and with a digit behind the dot, as in `1.` and `1.E-07`
+fn step_digits(word: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for i in 0..word.len() {
+        if i == 0 && word[i] == '+' { continue }
+        out.push(word[i])
+        if word[i] == '.' && (i + 1 == word.len() || !std.text.is_ascii_digit(word[i + 1])) { out.push('0') }
+    }
+    out
+}
+
+/// Values in brackets
+fn StepBook.list(b: StepBook, mut at: u64, depth: u64) -> Vec<StepValue> fails { cad.ImportError } {
+    let out: Vec<StepValue> = []
+    at += 1
+    b.gap(mut at)
+    if at < b.data.len() && b.data[at] == ')' {
+        at += 1
+        return out
+    }
+    loop {
+        out.push(b.value(mut at, depth + 1)?)
+        b.gap(mut at)
+        if at >= b.data.len() { fail .Truncated(b.line(at)) }
+        at += 1
+        if b.data[at - 1] == ')' { return out }
+        if b.data[at - 1] != ',' { fail .BadSyntax(b.line(at - 1)) }
+    }
+}
+
+/// A word and the values behind it
+fn StepBook.entity(b: StepBook, mut at: u64, depth: u64) -> StepEntity fails { cad.ImportError } {
+    let start = at
+    while at < b.data.len() && step_letter(b.data[at]) { at += 1 }
+    let word = std.text.from_utf8_lossy(b.data[start..at])
+    b.gap(mut at)
+    if at == start || at >= b.data.len() || b.data[at] != '(' { fail .BadSyntax(b.line(start)) }
+    StepEntity { word, values: b.list(mut at, depth)?, at: start }
+}
+
+/// A text without its quotes. Signs beyond ASCII are written as `\X2\00E9\X0\` and in three other ways
+fn StepBook.text(b: StepBook, mut at: u64) -> str fails { cad.ImportError } {
+    let quote = b.data[at]
+    let start = at
+    at += 1
+    let out: Vec<u8> = []
+    loop {
+        if at >= b.data.len() { fail .Truncated(b.line(start)) }
+        let c = b.data[at]
+        at += 1
+        if c == quote {
+            if at < b.data.len() && b.data[at] == quote {
+                out.push(quote)
+                at += 1
+                continue
+            }
+            return cad.import_name(out)
+        }
+        if c == '\n' || c == '\r' { continue }
+        if c != '\\' {
+            out.push(c)
+            continue
+        }
+        let wide: u64 = if b.follows(at, "X2\\") { 4 } else if b.follows(at, "X4\\") { 8 } else { 0 }
+        if wide > 0 {
+            at += 3
+            while !b.follows(at, "\\X0\\") {
+                let sign = b.sign(at, wide) ?? fail .BadSyntax(b.line(at))
+                step_sign(sign, mut out)
+                at += wide
+            }
+            at += 4
+        } else if b.follows(at, "X\\") {
+            if b.sign(at + 2, 2) is .Some(sign) { step_sign(sign, mut out) }
+            at += 4
+        } else if b.follows(at, "S\\") { at += 3 }
+        else if b.follows(at, "\\") {
+            out.push('\\')
+            at += 1
+        }
+    }
+}
+
+/// The number of a sign from `wide` hex digits
+fn StepBook.sign(b: StepBook, at: u64, wide: u64) -> Option<u32> {
+    if at + wide > b.data.len() { return .None }
+    let n: u32 = 0
+    for i in at..(at + wide) {
+        let c = b.data[i]
+        let digit = if c >= '0' && c <= '9' { c - '0' } else if c >= 'A' && c <= 'F' { c - 'A' + 10 } else if c >= 'a' && c <= 'f' { c - 'a' + 10 } else { return .None }
+        if n > 0x0fff_ffff { return .None }
+        n = n * 16 + digit.to_u32()
+    }
+    .Some(n)
+}
+
+/// Adds a sign as UTF-8
+fn step_sign(n: u32, mut out: Vec<u8>) {
+    if n < 0x80 {
+        out.push(n.to_u8())
+        return
+    }
+    let more: u32 = if n < 0x800 { 1 } else if n < 0x10000 { 2 } else { 3 }
+    let first: u32 = if more == 1 { 0xc0 } else if more == 2 { 0xe0 } else { 0xf0 }
+    out.push(std.num.min(first + n / (1u32 << (6 * more)), 0xffu32).to_u8())
+    for i in 1..=more { out.push((0x80 + n / (1u32 << (6 * (more - i))) % 64).to_u8()) }
+}
+
+/// All words of a record
+fn StepBook.words_of(b: StepBook, id: u64) -> Vec<StepEntity> fails { cad.ImportError } {
+    let .Some(at) = b.at.lookup(id) else { fail .Missing(0) }
+    if at < b.data.len() && b.data[at] == '(' {
+        let out: Vec<StepEntity> = []
+        at += 1
+        loop {
+            b.gap(mut at)
+            if at < b.data.len() && b.data[at] == ')' { return out }
+            out.push(b.entity(mut at, 0)?)
+        }
+    }
+    [b.entity(mut at, 0)?]
+}
+
+/// A record with a single word
+fn StepBook.only(b: StepBook, id: u64) -> StepEntity fails { cad.ImportError } {
+    let .Some(at) = b.at.lookup(id) else { fail .Missing(0) }
+    b.entity(mut at, 0)?
+}
+
+/// The word of a record, or nothing if it has several
+fn StepBook.word(b: StepBook, id: u64) -> str {
+    let .Some(at) = b.at.lookup(id) else { return "" }
+    let end = at
+    while end < b.data.len() && step_letter(b.data[end]) { end += 1 }
+    std.text.from_utf8_lossy(b.data[at..end])
+}
+
+/// The records that start with a word
+fn StepBook.all(b: StepBook, word: str) -> Vec<u64> { if b.words.lookup(word) is .Some(row) { b.rows[row].clone() } else { [] } }
+
+fn StepBook.ref(b: StepBook, e: StepEntity, i: u64) -> u64 fails { cad.ImportError } {
+    if i < e.values.len() && e.values[i] is .Ref(id) {
+        if !b.at.contains(id) { fail .Missing(b.line(e.at)) }
+        return id
+    }
+    fail .BadSyntax(b.line(e.at))
+}
+
+fn StepBook.real(b: StepBook, e: StepEntity, i: u64) -> f64 fails { cad.ImportError } {
+    if i < e.values.len() && e.values[i].real() is .Some(x) { return x }
+    fail .BadSyntax(b.line(e.at))
+}
+
+fn StepValue.real(v: StepValue) -> Option<f64> {
+    match v {
+        .Number(x) => .Some(x)
+        .Typed(e) => if e.values.len() == 1 { e.values[0].real() } else { .None }
+        _ => .None
+    }
+}
+
+/// Whether a flag is true. One that is left out is not
+fn StepBook.truth(b: StepBook, e: StepEntity, i: u64) -> bool fails { cad.ImportError } {
+    if i < e.values.len() && e.values[i] is .Flag(word) {
+        if word == "T" { return true }
+        if word == "F" || word == "U" { return false }
+    }
+    fail .BadSyntax(b.line(e.at))
+}
+
+fn StepBook.refs(b: StepBook, e: StepEntity, i: u64) -> Vec<u64> fails { cad.ImportError } {
+    if i < e.values.len() && e.values[i] is .List(row) {
+        let out: Vec<u64> = []
+        for v in row {
+            let .Ref(id) = v else { fail .BadSyntax(b.line(e.at)) }
+            if !b.at.contains(id) { fail .Missing(b.line(e.at)) }
+            out.push(id)
+        }
+        return out
+    }
+    fail .BadSyntax(b.line(e.at))
+}
+
+fn StepBook.reals(b: StepBook, e: StepEntity, i: u64) -> Vec<f64> fails { cad.ImportError } {
+    if i < e.values.len() && e.values[i] is .List(row) {
+        let out: Vec<f64> = []
+        for v in row { out.push(v.real() ?? fail .BadSyntax(b.line(e.at))) }
+        return out
+    }
+    fail .BadSyntax(b.line(e.at))
+}
+
+/// A text, or nothing where the file has none
+fn StepEntity.told(e: StepEntity, i: u64) -> str { if i < e.values.len() && e.values[i] is .Text(t) { t.clone() } else { "" } }

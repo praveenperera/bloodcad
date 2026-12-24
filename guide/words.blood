@@ -22,6 +22,13 @@ fn Guide.words_named(g: Guide, q: str) -> Option<str> {
     .Some("Sections about this, best first:\n${std.text.join(lines, "")}$calls")
 }
 
+/// Up to three sections that have some of these words, for a name that is no task
+fn Guide.sections_about(g: Guide, q: str) -> str {
+    let words = [stem(w) for w in words_of(q).split(" ") if !w.is_empty() && !EMPTY_WORDS.contains(" $w ")]
+    let best = best_of(g.points_of(words), 3)
+    if words.is_empty() || best.is_empty() { "" } else { "Sections that may help:\n${std.text.join([g.line_of(i) for i in best], "")}" }
+}
+
 /// Where a section has a word
 @derive(Copy, Eq) enum Found { Nowhere, InText, InTask, InTitle }
 

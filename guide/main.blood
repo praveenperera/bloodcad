@@ -9,13 +9,15 @@ pub fn run(folder: str, command: str, args: [str]) -> u8 needs { std.sys.Fs, std
     if found { 0 } else { 1 }
 }
 
+/// They describe parts to make and how these are judged, and answer no question
+const TESTS: [str; 3] = ["ladder.md", "everyday.md", "open-test.md"]
+
 /// Reads all pages and sources, which takes less time than looking whether an index of them is out of date
 fn Guide.read(folder: str, command: str) -> Guide needs { std.sys.Fs } fails { std.sys.IoError } {
     let pages = Pages { sections: [], tasks: Map.new(), rows: [], facts: [] }
     pages.read("README.md", text_of("$folder/README.md")?)
     for name in names_in("$folder/docs", ".md")? {
-        // it describes parts to make, and answers no question
-        if name != "ladder.md" { pages.read(name, text_of("$folder/docs/$name")?) }
+        if !TESTS.any({ t => t == name }) { pages.read(name, text_of("$folder/docs/$name")?) }
     }
     let calls: Vec<Call> = []
     let spaces = [s.clone() for s in SPACES]

@@ -1,0 +1,184 @@
+namespace bloodcad
+
+const WORKSPACE: str = "workspace.blood"
+const LOCK: str = "package.lock"
+/// The packages that a design uses, and the calibration plate
+const LIBRARY: [str; 8] = [
+    "bloodcad/cad", "bloodcad/check", "bloodcad/files", "bloodcad/print", "bloodcad/kit", "bloodcad/view", "bloodcad/examples/measure", "bloodcad/models/calibration",
+]
+
+/// The text of workspace.blood with its list of packages, which starts behind `open`. Each package has its name and where it stands in the
+/// text, with its quotes
+@derive(Eq, std.Show) struct Workspace { text: str, members: Vec<Member>, open: u64 }
+@derive(Eq, std.Show) struct Member { name: str, from: u64, to: u64 }
+
+fn Workspace.parse(text: str) -> Workspace fails { Stop } {
+    // a package in a comment is none, such as a design that somebody took out for a while
+    let code = without_comments(text)
+    try {
+        let start = code.find("members:")?
+        let open = std.text.find_from(code, "[", start)? + 1
+        let close = std.text.find_from(code, "]", open)?
+        let members: Vec<Member> = []
+        let list = code[0..close].clone()
+        let from = std.text.find_from(list, "\"", open) catch { std.NotFound { .. } => close }
+        while from < close {
+            let end = std.text.find_from(list, "\"", from + 1)?
+            members.push(Member { name: code[from + 1..end].clone(), from, to: end + 1 })
+            from = std.text.find_from(list, "\"", end + 1) catch { std.NotFound { .. } => close }
+        }
+        Workspace { text: text.clone(), members, open }
+    } catch { std.NotFound { .. } => fail .Refused("$WORKSPACE has no line with members: [\"...\"], so it cannot be changed") }
+}
+
+/// The text with spaces for its comments, so that all else keeps its place
+fn without_comments(text: str) -> str {
+    let lines: Vec<str> = []
+    for line in text.split("\n") {
+        let start = line.len()
+        let before: u64 = 0
+        let pieces = line.split("//")
+        for i in 0..pieces.len() {
+            // two slashes between quotes are no comment
+            if i > 0 {
+                let ahead = line[0..before - 2].clone()
+                if ahead.split("\"").len() % 2 == 1 { start = before - 2; break }
+            }
+            before += pieces[i].len() + 2
+        }
+        lines.push("${line[0..start]}${" ".repeat(line.len() - start)}")
+    }
+    std.text.join(lines, "\n")
+}
+
+/// Adds a package behind the others, and leaves the rest of the text as somebody wrote it
+fn Workspace.with(w: Workspace, name: str) -> Workspace fails { Stop } {
+    let (at, new) = if w.members.is_empty() { (w.open, "\"$name\"") } else { (w.members[w.members.len() - 1].to, ", \"$name\"") }
+    Workspace.parse("${w.text[0..at]}$new${w.text[at..w.text.len()]}")?
+}
+
+/// Takes a package out, and leaves the rest of the text as somebody wrote it
+fn Workspace.less(w: Workspace, member: Member) -> Workspace fails { Stop } {
+    let code = without_comments(w.text)
+    let to = member.to
+    // the comma after it, which may stand behind a comment or on the next line, or not be there after the last one
+    while to < code.len() && code[to..to + 1].trim().is_empty() { to += 1 }
+    let rest = if to < code.len() && code[to..to + 1] == "," { "${w.text[member.to..to]}${w.text[to + 1..w.text.len()]}" } else { w.text[member.to..w.text.len()].clone() }
+    // a line that it had for itself goes too
+    let indent = member.from
+    while indent > w.open && w.text[indent - 1..indent] == " " { indent -= 1 }
+    let above = w.text[0..indent].clone()
+    if above.ends_with("\n") && rest.starts_with("\n") { rest = rest[1..rest.len()].clone() } else { above = w.text[0..member.from].clone() }
+    Workspace.parse("$above$rest")?
+}
+
+/// Whether a package is a member, by its own name or as one of all packages in a folder
+fn Workspace.has(w: Workspace, name: str) -> bool {
+    let folder = std.path.parent(name) ?? ""
+    w.members.any({ member => member.name == name || member.name == "$folder/*" })
+}
+
+/// Brings the packages of BloodCAD in the list up to those of the commit in bloodcad/
+fn Workspace.current(w: Workspace) -> Workspace needs { std.sys.Fs } fails { Stop, std.sys.IoError } {
+    let now = w.clone()
+    // from the end, so that the places of those before stay right
+    for back in 0..w.members.len() {
+        let i = w.members.len() - 1 - back
+        let name = w.members[i].name
+        if name.starts_with("bloodcad/") && !name.ends_with("/*") && !std.sys.Fs.exists("$name/package.blood")? { now = now.less(w.members[i])? }
+    }
+    for name in LIBRARY { if !now.has(name) { now = now.with(name)? } }
+    now
+}
+
+/// The files that a change of the packages writes, as they are now. Somebody gets them back when it does not work
+struct Before { workspace: Option<str>, lock: Option<str>, pin: Option<str> }
+
+fn Before.read() -> Before needs { std.sys.Fs } fails { std.sys.IoError } { Before { workspace: kept(WORKSPACE)?, lock: kept(LOCK)?, pin: kept(PIN)? } }
+
+/// The text of a file, or `None` when there is no such file
+fn kept(path: str) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError } { if std.sys.Fs.exists(path)? { .Some(steps.read(path)?) } else { .None } }
+
+/// The packages of the project, or those of BloodCAD alone for a new one
+fn Before.packages(before: Before) -> Workspace needs { std.sys.Fs } fails { Stop, std.sys.IoError } {
+    let text = if before.workspace is .Some(text) { text.clone() } else { "Workspace { members: [] }\n" }
+    Workspace.parse(text)?.current()?
+}
+
+/// Writes the list and locks the packages in it, or leaves both files as they were
+///
+/// `watcher` takes an interrupt, which would otherwise end this before it can put anything back
+fn Before.change(before: Before, to: Workspace, watcher: std.sys.SignalWatcher) needs { steps.Machine, std.sys.Signals } fails { Stop, std.sys.IoError } {
+    errdefer { before.put_back() }
+    if before.workspace != .Some(to.text.clone()) { steps.save(WORKSPACE, to.text)? }
+    let locked = steps.run(steps.child("blood", ["pkg", "lock"]))
+    if std.sys.Signals.try_recv(watcher)?.is_some() { fail .Interrupted }
+    if locked is .Failed { said } {
+        steps.say(said.trim())
+        fail .Broken("could not lock the packages")
+    }
+}
+
+/// Writes only what changed, since a file that nobody may write is as it was
+fn Before.put_back(before: Before) needs { std.sys.Fs, std.sys.Stdio } {
+    for (path, was) in [(WORKSPACE, before.workspace.clone()), (LOCK, before.lock.clone()), (PIN, before.pin.clone())] {
+        try {
+            if kept(path)? == was { continue }
+            if was is .Some(text) { steps.save(path, text)? } else { std.sys.Fs.remove(path)? }
+        } catch { std.sys.IoError { kind, path: at } => steps.say(steps.trouble(std.sys.IoError { kind, path: at })) }
+    }
+}
+
+/// Fetches the locked packages, without which nothing here builds. Later runs need no network
+fn fetch_packages() needs { steps.Machine } fails { Stop, std.sys.IoError } {
+    if steps.run(steps.child("blood", ["pkg", "fetch"])) is .Failed { said } {
+        steps.say(said.trim())
+        let pin = steps.read(PIN)?.trim()
+        fail .Broken("could not fetch the packages. If BloodCAD has other ones than this project knows, this puts it right: ./bloodcad.sh update $pin")
+    }
+}
+
+/// The commit of BloodCAD that the project uses
+const PIN: str = "bloodcad.pin"
+
+/// Moves the project to the commit that bloodcad.sh put into bloodcad/, or puts back the one before. Then says whether the
+/// designs still compile
+fn update() needs { steps.Machine, std.sys.Signals } fails { Stop, std.sys.IoError } {
+    let old = steps.read(PIN)?.trim()
+    let new = commit()?
+    let before = Before.read()?
+    {
+        let watcher = std.sys.Signals.open([.Int, .Term, .Hup])?
+        defer { let _ = try std.sys.Signals.close(move watcher) }
+        // the files too, as writing the pin may fail when the others are written
+        errdefer { before.put_back(); if old != new { go_back(old) } }
+        before.change(before.packages()?, watcher)?
+        if old != new { steps.save(PIN, "$new\n")? }
+    }
+    if old == new && before.workspace == kept(WORKSPACE)? && before.lock == kept(LOCK)? { steps.say("BloodCAD is at $new already"); return }
+    steps.say(if old == new { "The project has the packages of BloodCAD $new now" } else { "BloodCAD moved from $old to $new. To go back: ./bloodcad.sh update $old" })
+    let outcome = blood_in(.Lint, ["check"])
+    if outcome is .Passed { said } { steps.tell_all(said) }
+    if outcome is .Failed { said } {
+        steps.tell_all(said)
+        fail .Broken("your designs do not compile with this version. Fix them, or go back")
+    }
+    steps.say("Your designs still compile. Run ./bloodcad.sh ready NAME for each one before the next print")
+}
+
+/// The commit in bloodcad/
+fn commit() -> str needs { steps.Machine } fails { Stop } {
+    match steps.run(steps.child("git", ["-C", "bloodcad", "rev-parse", "HEAD"])) {
+        .Passed { said } => said.trim()
+        .Failed { said } => fail .Broken("git does not know the commit in bloodcad/: ${said.trim()}")
+        .NotRun => fail .Told
+    }
+}
+
+/// Puts bloodcad/ back at a commit. The next command would do the same, since bloodcad.pin still names it
+fn go_back(to: str) needs { steps.Machine } {
+    match steps.run(steps.child("git", ["-C", "bloodcad", "-c", "advice.detachedHead=false", "checkout", "-q", "--detach", to.clone()])) {
+        .Failed { said } => steps.say(said.trim())
+        .Passed { .. } | .NotRun => steps.say("BloodCAD stays at $to")
+    }
+}

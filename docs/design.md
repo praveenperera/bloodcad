@@ -22,7 +22,7 @@ starts with the area's name or with a name from its row.
 
 A change to a core file is small, only adds, and gets its own commit.
 
-`files/` reads 3MF, SVG, and image files, and writes STEP files. It is its own package because it
+`files/` reads 3MF, SVG, and image files, and reads and writes STEP files. It is its own package because it
 depends on `xml`, `zip`, and `image`, while `cad` builds with no external packages. Shared reader code
 lives in `cad/import*`: the error types, limits, mesh-to-body splitting,
 and outline pen. `Drawing.from_loops` sorts outlines into profiles.
@@ -45,10 +45,20 @@ code is first-layer relief and splitting large parts; `cad` knows nothing about 
 `kit/pictures.blood` renders pictures with `view`.
 `kit/hint.blood` names the command of the guide after a check that did not pass.
 
-`guide/` prints the part of these documents, or the calls of the sources, that somebody asks for. The documents are its only
+`guide/` prints the part of these documents, or the calls, fields and cases of the sources, that somebody asks for. The documents are its only
 source, so advice about an error goes into [errors.md](errors.md), and a fault of the compiler into [blood.md](blood.md). It prints at most 6,000
-bytes. `scripts/guide.sh` builds it from a copy outside of the workspace, so that it still answers while a design has errors. `verify/guide.ts` looks up every heading, public name and error, checks all links, and limits the pages that an agent reads
+bytes. `scripts/guide.sh` builds it from a copy outside of the workspace, so that it still answers while a design has errors. `verify/guide.ts` looks up every heading, public name, field and error, checks all links, and limits the pages that an agent reads
 first. When a section gets too long to print, give its parts headings.
+
+`project/` is the program behind `./bloodcad.sh` in a folder of someone's own designs. `scripts/bloodcad.sh` does only what has to
+happen before Blood runs: it fetches the commit in `bloodcad.pin`, installs the compiler, builds this program and hands over
+to it, with the lock of the folder as open file 9. Each design has a build cache of its own, since Blood compiles a design from the
+beginning when another one in its cache or in `workspace.blood` changes. `check`, `view` and `measure` are built in the workspace
+of BloodCAD for the same reason.
+
+`tests/` runs the checks. `tests/checks.blood` lists each one with its part, those that have to pass before it, and the cache of the
+compiler that it keeps to itself, so a new check needs its line there and a function. `tests/plan.blood` runs up to four at a time.
+`steps/` is what `tests/` and `project/` share: running programs and locks. Shell remains only where Blood may not be there yet.
 
 Printer-dependent numbers have one owner, `kit/printer.blood`: the bed size, fit gaps, and allowances.
 `Builder.build` receives it, and it tracks which values came from a profile so a report cannot present a default as
@@ -80,6 +90,13 @@ that thin beside a hollow, since Open CASCADE takes the hollow for a second body
 repair. Two of these rules exist for Open CASCADE. It breaks some faces that meet themselves at a corner, and it takes minutes for a
 face with thousands of corners. It is also slow when neighbors are far apart in the list, so every face in it touches an earlier one.
 Above 45 MB the file lists the corners of each face without its edges, which takes less than half the space.
+
+Reading goes from text to records (`files/step_book.blood`), from records to an assembly of bodies with places and units
+(`files/step_tree.blood`), and from a body to its corners, edges and faces with exact surfaces (`files/step_draw.blood`).
+`cad/trimmed*.blood` makes a solid of those. Each edge becomes points once, and the faces on both sides use the same points, so
+the solid closes whatever the shapes of the faces are. A round face is rolled out flat, cut open where it closes on itself, and
+filled with triangles, which are split until none is farther from the surface than the tolerance. The exact surface goes into the solid
+beside them, so a finder still sees a cylinder with its radius. A body that cannot be made so is an entry with the reason, and never left out.
 
 ## Where input is checked
 
@@ -179,20 +196,20 @@ the library, even in programs that never use the trait. When `kit.Model.sizes` w
 | `label` | 2932 items, 7.2 s | 516 items, 3.4 s |
 | `starter`, a model | 5494 items, 17.3 s | 1063 items, 5.8 s |
 
-`scripts/test-names.sh` refuses such a name.
+The check `trait_names` refuses such a name.
 
 ## What `dbg` prints
 
 Every type marked `pub` in `cad`, `kit`, `check`, `print` and `files` has `std.Show`, so that `dbg` prints it. Derive it, or
 write a short text by hand for a type that holds a mesh, the bytes of a file or a long list. `cad.first_few` shows the start
-of a list and how many more there are. `scripts/test-show.sh` refuses a type without `std.Show`, and in `cad` and `files` one
+of a list and how many more there are. The check `shown_types` refuses a type without `std.Show`, and in `cad` and `files` one
 that derives it although it holds a list.
 
 In `cad`, whole shapes such as `Solid`, `Mesh` and `Field` have none, as they would print pages of numbers, and neither has a
-type that holds one. The script lists the shapes and finds what holds them.
+type that holds one. `tests/show.blood` lists the shapes and finds what holds them.
 
 A new error type of `cad` also goes into `Builder.build` in `kit/model.blood`
-and `kit/attempt.blood`, so that a model may pass it on. `scripts/test-errors.sh` refuses one that is missing.
+and `kit/attempt.blood`, so that a model may pass it on. The check `passed_errors` refuses one that is missing.
 
 ## Solids that are clean
 
@@ -228,10 +245,10 @@ the results differ. Run it after a change to `cad/boolean*.blood`: [kernel.md](k
   measurement and a stated tolerance.
 - Test one refusal for each way that a step can fail, by its kind.
 - Keep every failure that was fixed as a case with a name or a seed.
-- `scripts/test.sh` runs everything. The bassinet shows changes in the kernel,
-  because its part lists hold a digest of every file.
-- `scripts/test-units.sh`, a part of it, runs all tests as a release and fails if one of them did not run. GitHub runs
-  them in three parts at once, and each part also fails if a test is in none of them. A release keeps
+- `blood run tests.main` runs everything, and `blood run tests.main -- only NAME` one check and what it needs. The bassinet
+  shows changes in the kernel, because its part lists hold a digest of every file.
+- All tests in Blood run as a release, in three parts that GitHub runs at once. A part fails if one of its tests did not run,
+  and `tests_complete` if a test is in none of them. A release keeps
   the checks for overflow, indexes and asserts, but not the names in the trace of a crash: run the test again with
   `blood test PACKAGE -k 'TEXT'` to see them. `Tasks.Deterministic` only works without `--release`, so a test that needs
   it goes into `check`.
@@ -298,6 +315,13 @@ It starts from a few neighboring facets, follows the surface through them as far
 only when enough facets prove it. The slack is the rounding of the file, which `rounding_of` reads from its numbers when the
 mesh becomes a solid. It is at least half a `SPECK`, since the points of a built part lie that far off their surfaces. Each `Unknown` face keeps it as `within`, so moving the part changes nothing. A flat face that can be a
 facet of a coarse circle is `Unknown` too, with `flat` set, and `skin_at` runs the search for it.
+
+**An edit of a feature moves corners.** `Topology.dragged` (`cad/drag.blood`) gives each face a move. Each corner goes to where the moved faces
+around it meet again, and flat faces get new triangles. Rounds and chamfers count as strips that follow the two faces beside
+them. Taking faces away has three ways, in this order: `Solid.capped` (`cad/heal*.blood`) closes each rim in the faces around
+it, `Topology.sharpened` (`cad/unround.blood`) lets the two faces beside a strip grow until they meet, and `closed_across`
+closes the holes that cross a groove too and drills them again. Only drilling is a Boolean, which a hole in a round wall needs too, so all
+other faces keep their triangles and numbers.
 
 **In a new operation**, pass the numbers with the triangles:
 `Solid.from_triangles(points, corners, .Some(Faces { of, surfaces }))`. `Soup`

@@ -103,6 +103,15 @@ let plate = cad.extrude(logo[0], 2.0)?
 `cad` reads STL, OBJ, DXF and GLB, and `files` reads 3MF and SVG. GLB is what 3D generators and
 scan apps write. See [docs/inspect.md](docs/inspect.md#models-from-scan-apps-and-3d-generators).
 
+To build around a motor or bearing you bought, read the STEP file of its maker. This lists its sizes, holes and shafts, and where
+they are:
+
+```sh
+build/step motor.step
+```
+
+Bodies with spline faces cannot be read yet, and are named. See [docs/step.md](docs/step.md).
+
 Writing a STEP file for a CAD program:
 
 ```blood
@@ -134,14 +143,15 @@ other.
 To use the library in your own package, put this repository in a folder inside
 your workspace, as in `Workspace { members: ["bracket", "bloodcad/cad"] }`, and
 depend on `cad` by path. `examples/bracket/package.blood` shows the dependency.
-To read 3MF, SVG, or PNG files or write STEP files, add `bloodcad/files` the same way and run
+To read 3MF, SVG, PNG or STEP files or write STEP files, add `bloodcad/files` the same way and run
 `blood pkg lock` once.
 
 | Folder | Contents |
 | --- | --- |
 | `cad/` | The library |
-| `files/` | Reads 3MF, SVG, and PNG files, and writes STEP files. Needs three extra Blood packages: `xml`, `zip`, and `image` |
+| `files/` | Reads 3MF, SVG, and PNG files, and reads and writes STEP files. Needs three extra Blood packages: `xml`, `zip`, and `image` |
 | `check/` | Checks and compares STL files, and measures parts against the lines of a request, with its own code |
+| `step/` | Lists the sizes, holes and shafts in a STEP file |
 | `print/` | Writes named parts as 3MF files, including multi-filament parts |
 | `kit/` | Wraps a model's dimensions, parts, and checks behind one command |
 | `guide/` | Looks up the part of the guides, or the call, that somebody asks for. `scripts/guide.sh` starts it |
@@ -153,6 +163,7 @@ To read 3MF, SVG, or PNG files or write STEP files, add `bloodcad/files` the sam
 | `models/ladder/` | All 47 parts of `docs/ladder.md`, from a wall plate to a worm gearbox |
 | `models/channel/` | A 615 mm curved cable channel, split into pieces that fit the bed |
 | `models/crank/` | A crank that pushes a slider, with a check that it does not jam |
+| `models/cardbox/` | A flat box that prints in one piece with its lid, and snaps shut |
 | `models/handle/` | A grip for a file or a scraper, a smooth surface through four ovals |
 | `models/vase/` | A vase with a picture all the way around in a wall of even thickness, which a light inside shows |
 | `stress/` | Stress-tests Booleans and drawings on random hard shapes, plus gears and joints across many sizes |
@@ -184,6 +195,7 @@ To read 3MF, SVG, or PNG files or write STEP files, add `bloodcad/files` the sam
 | `docs/pictures.md` | How to draw a part and read the picture |
 | `docs/ladder.md` | 47 real parts, from a wall plate to a worm gearbox, to test what BloodCAD can make |
 | `docs/open-test.md` | How to score any CAD tool or agent on these parts, without BloodCAD |
+| `docs/everyday.md` | 16 parts asked for in plain words, to test what an agent makes of them with any CAD tool |
 | `verify/` | Builds the bassinet and small models in brepjs too, and compares them |
 
 ## What it does
@@ -227,10 +239,12 @@ To read 3MF, SVG, or PNG files or write STEP files, add `bloodcad/files` the sam
 - Checks that moving parts stay clear of each other in every position, not just
   some of them
 - Pin hinges, hinges that print in place, also between flat bars, snap fits, dovetails,
-  latches, ball joints, lids, bayonets, tongues along bent walls, and pockets for
+  latches, also for lids that open often, ball joints, lids, bayonets, tongues along bent walls, and pockets for
   inserts, nuts and bearings
 - STL export (checked the way a slicer reads it before writing) and OBJ export
 - STEP export with names, colors and places. Faces are flat, so curves are facets
+- Reading the STEP files of makers with their exact holes and shafts, except for spline faces, and
+  a list of the sizes in them
 - Reading STL, OBJ, 3MF and GLB files as solids, with units, names, colors, filaments
   and places
 - Reading outlines from DXF and SVG files to extrude or cut, keeping curves as curves.
@@ -238,8 +252,8 @@ To read 3MF, SVG, or PNG files or write STEP files, add `bloodcad/files` the sam
 
 ## Checks
 
-`scripts/test.sh` runs every check in a few minutes. `scripts/test.sh kernel`, `stress`,
-`library`, `programs` or `ladder` runs only that part. It needs Node.js and npm for the
+After `. scripts/env.sh`, `blood run tests.main` runs every check in a few minutes, and
+`blood run tests.main -- kernel`, `stress`, `library`, `programs` or `ladder` only that part. It needs Node.js and npm for the
 comparison with brepjs, which is only a test tool. On a fresh Ubuntu 24.04 or 26.04 machine, run `sudo scripts/setup-ubuntu.sh` followed by `scripts/setup-blood.sh`
 to install what the checks need.
 

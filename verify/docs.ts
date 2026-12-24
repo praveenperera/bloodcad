@@ -1,12 +1,12 @@
 // finds every Blood example of the guides in a file that the compiler builds, so that no guide shows a call that is gone
 import { readdirSync, readFileSync } from "node:fs";
 
-// scripts/test.sh compares joints.md with tests of its own, and parity.md shows pieces of verify/cases to contributors
+// joint_examples compares joints.md with tests of its own, and parity.md shows pieces of verify/cases to contributors
 const ELSEWHERE = ["docs/joints.md", "docs/parity.md"];
 const PAGES = ["README.md", ...readdirSync("docs").filter(name => name.endsWith(".md")).map(name => `docs/${name}`)].filter(path => !ELSEWHERE.includes(path));
 const TESTS = "verify/docs";
 // complete programs of the guides
-// (scripts/test-guide.sh builds the one in start.md, with the test from working.md, by doing what the pages say)
+// (the check agents_guide builds the one in start.md, with the test from working.md, by doing what the pages say)
 const PROGRAMS = ["models/starter/main.blood", "models/nameplate/main.blood", "models/crank/main.blood", "models/sensorbox/main.blood", "print/example/main.blood"];
 
 /** The lines that count: how far an example is indented and its blank lines do not */

@@ -1,0 +1,39 @@
+namespace step
+
+test "a body is asked for by its number, its name or a part of it" {
+    let box = cad.box(1.0, 2.0, 3.0)?
+    let m = files.StepModel { bodies: [body("Motor NEMA17", box), body("Shaft", box), body("Shaft collar", box), body("7", box)], unit: 1.0 }
+    assert picked(m, "2") == .Ok(2) && picked(m, "nema") == .Ok(1) && picked(m, "collar") == .Ok(3)
+    // a whole name wins over a part of another one, and a name over a number
+    assert picked(m, "Shaft") == .Ok(2) && picked(m, "7") == .Ok(4)
+    assert picked(m, "shaft") == .Err("2 bodies have \"shaft\" in its name. There are 2 \"Shaft\", 3 \"Shaft collar\"")
+    assert picked(m, "9") == .Err("no body has \"9\" in its name. There are 1 \"Motor NEMA17\", 2 \"Shaft\", 3 \"Shaft collar\", 4 \"7\"")
+}
+
+test "the words of the command are read in any order, and wrong ones are refused" {
+    assert asked(["a.step", "--stl", "b.stl", "gear"]) is .Some(Ask { path, body, stl }) && path == "a.step" && body == .Some("gear") && stl == .Some("b.stl")
+    assert asked(["a.step"]) is .Some(Ask { path, body, stl }) && path == "a.step" && body is .None && stl is .None
+    assert asked([]) is .None && asked(["a.step", "--stl"]) is .None && asked(["a.step", "--faces"]) is .None && asked(["a", "b", "c"]) is .None
+    assert asked(["a.step", "--stl", "b.stl", "--stl", "c.stl"]) is .None
+}
+
+test "a file is read, listed and written as STL" {
+    provide { std.sys.MemFs } {
+        let far = (try cad.Placement.new(cad.Affine.shift(cad.v3(100.0, 0.0, 0.0)))).ok() ?? cad.Placement.still()
+        let file = files.step_parts([
+            files.StepPart { name: cad.PartName.new("plate")?, shape: cad.box(10.0, 20.0, 8.0)?.painted(), places: [far] }, files.StepPart { name: cad.PartName.new("lid")?, shape: cad.box(4.0, 4.0, 1.0)?.painted() },
+        ], cad.PartName.new("both")?)?
+        std.sys.Fs.write("a.step", file.bytes())?
+        let .Ok(all) = answer(Ask { path: "a.step", body: .None, stl: .None }) else { assert false; return }
+        assert all.is_read && all.text.starts_with("a.step: 2 bodies. Lengths in mm") && all.text.contains("\nbody 1 \"plate\": 10 x 20 x 8, from (100, 0, 0) to (110, 20, 8), about 1600 mm3\n")
+        let .Ok(one) = answer(Ask { path: "a.step", body: .Some("plate"), stl: .Some("p.stl") }) else { assert false; return }
+        assert one.text.ends_with("wrote p.stl\n") && !one.text.contains("lid")
+        // at its place, and nothing beside it
+        let back = cad.read_stl(std.sys.Fs.read("p.stl")?)?.to_solid()?
+        assert (back.volume() - 1600.0).abs() < 1e-3 && (back.bounds().low.x - 100.0).abs() < 1e-3
+        assert answer(Ask { path: "a.step", body: .Some("cup"), stl: .None }) is .Err(why) && why == "no body has \"cup\" in its name. There are 1 \"plate\", 2 \"lid\""
+        assert answer(Ask { path: "b.step", body: .None, stl: .None }) is .Err(why) && why.starts_with("cannot read b.step: ")
+        std.sys.Fs.write("c.step", [1, 2, 3])?
+        assert answer(Ask { path: "c.step", body: .None, stl: .None }) is .Err(why) && why.starts_with("c.step cannot be read as STEP: ")
+    }
+}

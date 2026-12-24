@@ -87,9 +87,12 @@ fn ShapeNet.proof(net: ShapeNet, points: [V3], g: ShapeGrowth) -> Option<ShapePr
                 around.push(std.f64.atan2(at.way.dot(y), at.way.dot(x)))
                 along.push(std.f64.atan2(at.along, at.out - ring_radius))
             }
-            // the sag has a share of both directions, so the shorter one is counted a little too fine
-            let ring = Stations.of(around, net.facet_width(points, g, axis))
-            let tube = Stations.of(along, facet_angle(g.sag, tube_radius).min(0.7))
+            let ring = Stations.of(around, net.facet_width(points, g, { p => axis.view(p).way }))
+            // the sag does not tell this width, since the two curves of a ring cancel out on its inner side
+            let tube = Stations.of(along, net.facet_width(points, g, { p =>
+                let at = axis.view(p)
+                at.way.times(at.out - ring_radius).plus(axis.direction.v.times(at.along)).unit()
+            }).min(0.7))
             let ends = net.smooth_ends(g)
             if ring.count < 4 || tube.count < 3 || tube.count == 3 && ends < 2 || tube.count > 3 && tube.covered < 0.2 { return .None }
             let flat = ring_radius * (1.0 - std.f64.cos((ring.covered / 2.0).min(std.f64.PI))) < 30.0 * net.noise
@@ -141,12 +144,12 @@ const FACET_CORNERS: u64 = 12
 /// The angle that a chord spans whose middle lies `sag` under a circle
 fn facet_angle(sag: f64, radius: f64) -> f64 { 2.0 * std.f64.acos(std.f64.clamp(1.0 - sag / radius, -1.0, 1.0)) }
 
-/// The widest angle that one facet spans around an axis
-fn ShapeNet.facet_width(net: ShapeNet, points: [V3], g: ShapeGrowth, axis: Axis) -> f64 {
+/// The widest angle that one facet spans, where `way` tells the direction of a point as seen from the axis or the tube
+fn ShapeNet.facet_width(net: ShapeNet, points: [V3], g: ShapeGrowth, way: (V3) -> V3) -> f64 {
     let most: f64 = 0.0
     for i in g.members {
-        let at = axis.view(net.patches[i].middle)
-        for v in net.patches[i].points { most = most.max(angle_between(at.way, axis.view(points[v]).way)) }
+        let at = way(net.patches[i].middle)
+        for v in net.patches[i].points { most = most.max(angle_between(at, way(points[v]))) }
     }
     2.0 * most
 }

@@ -58,6 +58,8 @@ fn Guide.rows_of(g: Guide, type: str, kind: str) -> Vec<Row> {
 }
 fn Guide.error_of(g: Guide, e: Named) -> str {
     let name = "${e.type}.${e.kind}"
+    // the tables are about cad and kit, and a kind of the same name means something else in another package
+    if g.by_name.lookup("cad.${e.type}").is_none() && g.by_name.lookup("kit.${e.type}").is_none() { return g.field_named(name) ?? "" }
     let rows = [r.clone() for r in g.pages.rows if r.key.contains("`$name`") || r.key.contains("`$name(")]
     if rows.is_empty() { rows = g.rows_of(e.type, e.kind) }
     let meaning = g.meaning_of(e)

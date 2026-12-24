@@ -1,0 +1,42 @@
+namespace cad
+
+test "rounds and chamfers go away, and the edges are sharp again" {
+    let block = box(30.0, 20.0, 10.0)?
+    let bossed = union(block, cylinder(5.0, 8.0, .{ at: v3(12.0, 10.0, 9.0) })?)?
+    let drilled = drill(block, .{ at: v3(12.0, 10.0, 10.0), axis: Z_AXIS.reversed(), radius: 3.0 })?
+    let edge = [v3(15.0, 0.0, 10.0)]
+    let upright = [v3(0.0, 0.0, 5.0), v3(30.0, 0.0, 5.0), v3(0.0, 20.0, 5.0), v3(30.0, 20.0, 5.0)]
+    let rim = [v3(15.0, 0.0, 10.0), v3(15.0, 20.0, 10.0), v3(0.0, 10.0, 10.0), v3(30.0, 10.0, 10.0)]
+    for (sharp, made) in [
+        (block.clone(), fillet(block, block.edges_at(edge)?, 2.0)?),
+        (block.clone(), chamfer(block, block.edges_at(edge)?, .Even(1.5))?),
+        (block.clone(), fillet(block, block.edges_at(upright)?, 3.0)?),
+        (block.clone(), fillet(block, block.edges_at(rim)?, 2.0)?),
+        (block.clone(), fillet(block, block.edges_at([rim[0], upright[0], rim[2]])?, 2.0)?),
+        (bossed.clone(), fillet(bossed, bossed.edges_at([v3(17.0, 10.0, 10.0)])?, 1.5)?),
+        (bossed.clone(), fillet(bossed, bossed.edges_at([v3(17.0, 10.0, 17.0)])?, 1.5)?),
+        (drilled.clone(), fillet(drilled, drilled.edges_at([v3(15.0, 10.0, 10.0)])?, 1.0)?),
+        (drilled.clone(), chamfer(drilled, drilled.edges_at([v3(15.0, 10.0, 10.0)])?, .Even(1.0))?),
+    ] {
+        for part in both_ways(made)? {
+            // the faces that the sharp part does not have
+            let gone: Vec<u64> = []
+            for f in part.topology()?.faces() {
+                let theirs = sharp.topology()?
+                if !theirs.faces().any({ g => g.surface().is_near(f.surface()) }) { for k in f.triangles() { gone.push(k) } }
+            }
+            let back = remove_faces(part, part.choose_faces(gone)?)?
+            assert near(back.volume(), sharp.volume(), 1e-3) && back.topology()?.faces().len() == sharp.topology()?.faces().len()
+            assert back.topology()?.edges().len() == sharp.topology()?.edges().len()
+        }
+    }
+}
+
+/// Whether two surfaces are one as far as a file can tell
+fn Surface.is_near(a: Surface, b: Surface) -> bool {
+    match (a, b) {
+        (.Flat { through, outward }, .Flat { through: p, outward: n }) => outward.v.dot(n.v) > 1.0 - 1e-9 && p.minus(through).dot(n.v).abs() < 1e-4
+        (.Cylinder { axis, radius, hollow }, .Cylinder { axis: line, radius: size, hollow: inside }) => hollow == inside && (radius - size).abs() < 1e-3 && axis.is_near(line, 1e-3)
+        _ => false
+    }
+}

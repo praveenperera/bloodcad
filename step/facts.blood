@@ -1,0 +1,51 @@
+namespace step
+
+/// One line for each body at each place, for checks against another reader: `solid`, the name, and then the volume, the area,
+/// the box, the number of triangles and of faces, and how far the edges miss their faces
+fn measured(m: files.StepModel) -> str {
+    let out = ""
+    for b in m.bodies {
+        match b.shape {
+            .Missing(f) => { for _ in b.places { out.push("missing | ${b.name} | $f\n") } }
+            .Solid(p) => {
+                let s = p.solid()
+                for at in b.places {
+                    let t = s.moved(at.map()) catch {
+                        e => {
+                            out.push("missing | ${b.name} | at its place: $e\n")
+                            continue
+                        }
+                    }
+                    let b2 = t.bounds()
+                    out.push("solid | ${b.name} | ${t.volume()} ${t.area()} ${b2.low.x} ${b2.low.y} ${b2.low.z} ${b2.high.x} ${b2.high.y} ${b2.high.z} ${t.triangle_count()} ${s.face_count()} ${b.off}\n")
+                }
+            }
+        }
+    }
+    out
+}
+
+/// `--facts FILE [CHORD_MM]` prints the lines of `measured`. verify/step-read.ts compares them with another reader
+fn facts(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError } {
+    let tolerance: Option<cad.Tolerance> = match args.len() {
+        2 => .Some(cad.Tolerance.standard())
+        3 => {
+            let chord = (try std.num.parse_f64(args[2])).ok() ?? 0.0
+            (try cad.Tolerance.new(chord, if chord < 0.01 { 2.0 } else { 8.0 })).ok()
+        }
+        _ => .None
+    }
+    let .Some(tolerance) = tolerance else {
+        std.sys.Stdio.eprintln("usage: step --facts FILE [CHORD_MM]")
+        return 2
+    }
+    let data = std.sys.Fs.read(args[1])?
+    let told = try { measured(files.read_step(data, tolerance)?) } catch {
+        e => {
+            std.sys.Stdio.eprintln("step: ${args[1]}: $e")
+            return 1
+        }
+    }
+    std.sys.Stdio.write_out(told)?
+    0
+}

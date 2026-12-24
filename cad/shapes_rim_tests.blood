@@ -94,3 +94,11 @@ test "two cones with a bar across them are found" {
     let part = union(pin, box(6.0, 20.0, 8.0, .Corner(v3(-3.0, -20.0, 0.0)))?)?
     assert face_kinds(read_back(part)?.topology()?) == face_kinds(part.topology()?)
 }
+
+test "the inner side of a ring is found, where its two curves run against each other" {
+    let mouth = intersect(torus(28.0, 10.0, .{ tolerance: Tolerance.new(0.0035, 4.0)? })?, cylinder(28.0, 6.6)?)?
+    let rings = [f.clone() for f in read_stl(mouth.to_stl()?)?.to_solid()?.find_surfaces()? if f.surface is .Torus { .. }]
+    assert rings.len() == 1 && rings[0].sureness == Sureness.Sure
+    let .Torus { ring_radius, tube_radius, .. } = rings[0].surface else { fail ShapeError.Nothing }
+    assert near(ring_radius, 28.0, 1e-4) && near(tube_radius, 10.0, 1e-4)
+}

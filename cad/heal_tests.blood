@@ -1,0 +1,48 @@
+namespace cad
+
+/// A part and the same part out of a file
+fn both_ways(s: Solid) -> Vec<Solid> fails { ShapeError, StlError, ImportError } { [s.clone(), read_stl(s.to_stl()?)?.to_solid()?] }
+
+test "holes and pockets in round walls close to the same facets" {
+    let rod = cylinder(10.0, 40.0)?
+    let tube = cut(rod, cylinder(7.0, 50.0, .{ at: v3(0.0, 0.0, -5.0) })?)?
+    let horn = cone(12.0, 6.0, 40.0)?
+    for whole in [rod, tube, horn] {
+        for tool in [
+            cylinder(2.0, 20.0, .{ at: v3(0.0, 0.5, 20.0), axis: X_AXIS })?,
+            box(20.0, 3.0, 9.0, .Corner(v3(5.0, -1.0, 12.0)))?,
+            cylinder(4.0, 20.0, .{ at: v3(0.0, 0.0, 15.0), axis: Direction.new(v3(1.0, 1.0, 0.4))? })?,
+        ] {
+            for part in both_ways(cut(whole, tool)?)? {
+                let t = part.topology()?
+                // all faces that lie on neither the wall nor an end
+                let walls = [f.clone() for f in t.faces() if match f.surface() {
+                    .Cylinder { axis, .. } => axis.direction.v.z.abs() < 0.9
+                    .Cone { .. } | .Free | .Unknown { .. } => false
+                    .Flat { outward, .. } => outward.v.z.abs() < 0.9 || f.center().z > 1.0 && f.center().z < 39.0
+                    _ => false
+                }]
+                let gone: Vec<u64> = []
+                for f in walls { for k in f.triangles() { gone.push(k) } }
+                let healed = remove_faces(part, part.choose_faces(gone)?)?
+                assert near(healed.volume(), whole.volume(), 1e-3) && healed.topology()?.faces().len() == whole.topology()?.faces().len()
+            }
+        }
+    }
+}
+
+test "a groove around a bore or a pin goes away" {
+    let bore = cut(box(40.0, 40.0, 30.0)?, cylinder(9.0, 60.0, .{ at: v3(20.0, 20.0, -10.0) })?)?
+    // a drill across the bore, outside of the groove
+    bore = cut(bore, cylinder(2.0, 60.0, .{ at: v3(-10.0, 20.0, 5.0), axis: X_AXIS })?)?
+    let pin = cylinder(8.0, 30.0, .{ at: v3(20.0, 20.0, 0.0) })?
+    let ring = cut(cylinder(12.0, 4.0, .{ at: v3(20.0, 20.0, 13.0) })?, cylinder(6.0, 9.0, .{ at: v3(20.0, 20.0, 11.0) })?)?
+    for whole in [bore, pin] {
+        for part in both_ways(cut(whole, ring)?)? {
+            let gone: Vec<u64> = []
+            for f in part.topology()?.faces() { if f.center().z > 12.9 && f.center().z < 17.1 && (f.surface() is .Cylinder { radius, .. } && (near(radius, 12.0, 1e-3) || near(radius, 6.0, 1e-3)) || f.surface() is .Flat { outward, .. } && outward.v.z.abs() > 0.9) { for k in f.triangles() { gone.push(k) } } }
+            let healed = remove_faces(part, part.choose_faces(gone)?)?
+            assert near(healed.volume(), whole.volume(), 1e-3) && healed.topology()?.faces().len() == whole.topology()?.faces().len()
+        }
+    }
+}

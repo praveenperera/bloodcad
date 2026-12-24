@@ -31,12 +31,13 @@ test "holes, pockets, bosses and grooves go away" {
     }
     let smooth = remove_faces(grooved, grooved.choose_faces(inside)?)?
     assert near(smooth.volume(), 1600.0, 1e-9) && sound(smooth)
-    // a round between two faces, and the outside of the part
+    // the rest of a round goes with a part of it, and the outside of the part has no face around it
     let b = box(10.0, 8.0, 6.0)?
     let soft = fillet(b, b.edges_at([v3(10.0, 8.0, 3.0)])?, 2.0)?
     let round: Vec<u64> = []
     for t in 0..soft.triangle_count() { let n = soft.normal(t).unit(); if n.x > 0.1 && n.y > 0.1 { round.push(t) } }
-    assert declined(try remove_faces(soft, soft.choose_faces(round)?)) != .None
+    let sharp = remove_faces(soft, soft.choose_faces(round)?)?
+    assert near(sharp.volume(), 480.0, 1e-9) && sharp.triangle_count() == 12
     assert declined(try remove_faces(b, sides_facing(b, UP)?)) == .Some(.BadEdge)
 }
 
@@ -48,4 +49,13 @@ test "a solid gets a new size" {
     assert near(twice.volume(), 480.0 * 8.0, 1e-9)
     assert declined(try resize(b)) == .Some(.Mismatch)
     assert declined(try resize(b, .Some(0.0))) == .Some(.BadSize)
+}
+
+test "a place on a round takes the round away, and the walls beside it stay" {
+    let b = box(6.0, 5.0, 4.0)?
+    let s = fillet(b, b.edges_at([v3(6.0, 5.0, 2.0)])?, 1.0)?
+    let bend = v3(5.0 + 0.5f64.sqrt(), 4.0 + 0.5f64.sqrt(), 2.0)
+    assert near(remove_faces(s, s.faces_at([bend])?)?.volume(), 120.0, 1e-9)
+    // two walls alone are no round, and nothing is left that could close them
+    assert (try remove_faces(b, b.faces_at([v3(6.0, 2.0, 2.0), v3(3.0, 5.0, 2.0)])?)) is .Err(.BadEdge)
 }

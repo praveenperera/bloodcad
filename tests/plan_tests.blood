@@ -1,0 +1,79 @@
+namespace tests
+
+/// The names of the checks that can start now, with their numbers
+fn Plan.start(mut plan: Plan) -> Vec<str> {
+    let out: Vec<str> = []
+    while plan.take() is .Look(i) { out.push(plan.all[i].name.clone()) }
+    out
+}
+fn Plan.end(mut plan: Plan, name: str, stage: Stage) { for i in 0..plan.all.len() { if plan.all[i].name == name { plan.stages[i] = stage.clone() } } }
+
+test "a check brings what it needs, and waits for it" {
+    let plan = Plan.of([.Pictures])
+    assert [one.name.clone() for one in plan.all] == ["check_program", "bassinet_program", "view_programs", "bassinet_170", "pictures"]
+    // one command of the compiler at a time
+    assert plan.start() == ["check_program"]
+    plan.end("check_program", .Passed)
+    assert plan.start() == ["bassinet_program"]
+    plan.end("bassinet_program", .Passed)
+    assert plan.start() == ["view_programs", "bassinet_170"]
+    plan.end("bassinet_170", .Passed)
+    assert plan.start().is_empty()
+    plan.end("view_programs", .Passed)
+    assert plan.start() == ["pictures"]
+    plan.end("pictures", .Passed)
+    assert plan.take() is .Done
+}
+
+test "a check that fails leaves out what needs it, and nothing else" {
+    let plan = Plan.of([.Pictures, .BassinetBrepjs, .Types])
+    assert plan.start() == ["check_program", "types"]
+    plan.end("check_program", .Failed)
+    assert plan.start() == ["bassinet_program"]
+    plan.end("bassinet_program", .Passed)
+    assert plan.start() == ["view_programs", "bassinet_brepjs"]
+    assert plan.stage_of(.Bassinet170) is .LeftOut && plan.stage_of(.Pictures) is .LeftOut
+}
+
+test "a check with programs of its own runs alone" {
+    let plan = Plan.of([.LadderFacts, .Types])
+    assert plan.start() == ["types"]
+    plan.end("types", .Passed)
+    assert plan.start() == ["ladder"]
+    plan.stages[0] = .Waits
+    assert plan.take() is .Wait
+}
+
+test "every part can run without the others" {
+    for part in all_parts() {
+        let checks = part.checks()
+        assert !checks.is_empty()
+        for one in Plan.of(checks).all { assert one.parts.contains(part) }
+    }
+}
+
+test "a command line names a part, some checks or the parity with brepjs" {
+    assert Wish.parse([])? == .All
+    assert Wish.parse(["ladder"])? == .Of(.Ladder)
+    assert Wish.parse(["only", "types", "ledger"])? == .Only([.Types, .Ledger])
+    assert Wish.parse(["parity", "--write"])? == .Parity { write: true }
+    for line in ["laddr", "only", "only typ", "parity --wrong", "list all"] {
+        let refused = try { let _ = Wish.parse(line.split(" "))?; "" } catch { Misuse { why } => why }
+        assert refused.starts_with("usage: ") || refused == "there is no check typ"
+    }
+}
+
+test "the blocks of a guide become a script and the lines that it prints" {
+    let guide = followed(["Do\n\n  ```sh\n  make it\n  ```\n\n```blood\nnamespace box\nfn a() {}\n```\n\n```\nit is made\n```\n\n```blood\ntest \"a\" {}\n```\n\n```blood\nlet only = shown\n```\n"])?
+    assert guide.script == "make it\ncat > box/main.blood <<\"END_OF_FILE\"\nnamespace box\nfn a() {}\nEND_OF_FILE\ncat >> box/main.blood <<\"END_OF_FILE\"\ntest \"a\" {}\nEND_OF_FILE\n"
+    assert guide.output == ["it is made"]
+    let refused = try { let _ = followed(["```python\n```\n"])?; "" } catch { Fault { why } => why }
+    assert refused == "FAIL a guide has a block of an unknown kind: python"
+}
+
+test "trait methods are found with their lines" { assert trait_methods("pub trait Model {\n    fn sizes() -> u8\n}\nfn read() {}\n") == [("sizes", 2)] }
+
+test "a line of read features says whether they are the same" {
+    assert reads_the_same("wall-plate/part STL: 6 built, 6 read, 6 the same")
+    assert !reads_the_same("gear-pair/large 3MF: 3 built, 1 read, 1 the same") && !reads_the_same("a/b STL: 8 built, 8 read, 7 the same")
+}

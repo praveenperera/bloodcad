@@ -1,0 +1,108 @@
+namespace orca
+
+/// What OrcaSlicer has to look at
+@derive(Eq, std.Show) pub enum Job {
+    /// Opens and slices files as an export writes them, or the samples when there are none. The bed is the one that the files are
+    /// made for, as in 256x256x256, which also tells where their plates lie
+    Files { bed: str, walls: u64, paths: Vec<str> }
+    /// Lists warnings and supports for parts of the ladder, which `folder` has as build/ladder leaves them
+    Ladder { folder: str, parts: Vec<str> }
+}
+
+/// Why a job cannot start
+@derive(Eq, std.Show) pub enum Problem {
+    /// The command line or a file is wrong
+    Refused { why: str }
+    /// Docker did not make the image
+    NoImage { why: str }
+}
+
+/// The bed that most files are for
+pub const BED: str = "256x256x256"
+/// The walls that most profiles print
+pub const WALLS: u64 = 2
+const USAGE: str = "usage: blood run orca.main -- check [--bed WIDTHxDEPTHxHEIGHT] [--walls NUMBER] [FILE.3mf ...]
+       blood run orca.main -- ladder FOLDER [PART ...]
+Without a file, `check` takes its samples, which are for the usual bed and 2 walls"
+
+/// Reads a command line
+pub fn Job.parse(args: [str]) -> Job fails { Problem } {
+    if args.is_empty() { fail .Refused(USAGE) }
+    let rest = args[1..args.len()].to_vec()
+    match args[0] {
+        "check" => {
+            let (bed, walls) = (BED, WALLS)
+            let at: u64 = 0
+            while at < rest.len() && (rest[at] == "--bed" || rest[at] == "--walls") {
+                // without a file there are the samples, and those are for the usual ones
+                if at + 2 >= rest.len() { fail .Refused(USAGE) }
+                if rest[at] == "--bed" { bed = rest[at + 1].clone() } else {
+                    walls = std.text.parse_u64(rest[at + 1]) catch { std.Malformed { .. } | std.Overflow { .. } => fail .Refused(USAGE) }
+                }
+                at += 2
+            }
+            .Files { bed, walls, paths: rest[at..rest.len()].to_vec() }
+        }
+        "ladder" => {
+            if rest.is_empty() { fail .Refused(USAGE) }
+            .Ladder { folder: rest[0].clone(), parts: rest[1..rest.len()].to_vec() }
+        }
+        _ => fail .Refused(USAGE)
+    }
+}
+
+/// The program that does a job. `verify` is the folder of that name in BloodCAD. The first call builds the image, which downloads about 500 MB
+pub fn Job.command(job: Job, verify: str) -> std.sys.Command needs { steps.Machine } fails { Problem, std.sys.IoError } {
+    let args = job.arguments(std.sys.Fs.resolve(verify)?)?
+    let image = image(verify)?
+    // the image stands between the options of Docker and the program
+    let words: Vec<str> = [if arg == IMAGE { image.clone() } else { arg.clone() } for arg in args]
+    steps.child("docker", words)
+}
+
+const IMAGE: str = "IMAGE"
+
+fn Job.arguments(job: Job, verify: str) -> Vec<str> needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    // the first process of a container ignores signals that it does not handle, so --init puts one above it that passes them on
+    let args: Vec<str> = ["run", "--rm", "--init", "--network", "none", "-v", "$verify:/check:ro"]
+    match job {
+        .Files { bed, walls, paths } => {
+            for word in ["-e", "BED=$bed", "-e", "WALLS=$walls"] { args.push(word.clone()) }
+            let names: Vec<str> = []
+            for path in paths {
+                // Docker would make a folder for a file that does not exist
+                if !is_file(path) { fail .Refused("$path is not a file") }
+                // a folder for each file, since two may have the same name
+                let name = "/files/${names.len()}/${std.path.file_name(path) catch { std.NotFound { .. } => "file.3mf" }}"
+                args.push("-v")
+                args.push("${std.sys.Fs.resolve(path)?}:$name:ro")
+                names.push(name)
+            }
+            for word in [IMAGE, "node", "/check/orca/check.ts"] { args.push(word.clone()) }
+            for name in names { args.push(name.clone()) }
+        }
+        .Ladder { folder, parts } => {
+            if !is_folder(folder) { fail .Refused("$folder is not a folder") }
+            for word in ["-v", "${std.sys.Fs.resolve(folder)?}:/parts:ro", IMAGE, "node", "/check/ladder/slice.ts", "/parts"] { args.push(word.clone()) }
+            for part in parts { args.push(part.clone()) }
+        }
+    }
+    args
+}
+
+fn is_file(path: str) -> bool needs { std.sys.Fs } { kind_of(path) is .Some(.File) }
+fn is_folder(path: str) -> bool needs { std.sys.Fs } { kind_of(path) is .Some(.Dir) }
+/// What is there, or what a link there leads to
+fn kind_of(path: str) -> Option<std.sys.FileKind> needs { std.sys.Fs } { try { .Some(std.sys.Fs.stat(std.sys.Fs.resolve(path)?)?.kind) } catch { std.sys.IoError { .. } => .None } }
+
+/// The name of the image with OrcaSlicer, which is built when it is not there
+fn image(verify: str) -> str needs { steps.Machine } fails { Problem, std.sys.IoError } {
+    // the tag follows the Dockerfile, so a change to it builds a new image
+    let hash = std.enc.hex_str(std.crypto.sha256(std.sys.Fs.read("$verify/orca/Dockerfile")?))
+    let name = "bloodcad-orca:2.5.4-${hash[0..12]}"
+    if steps.run(steps.child("docker", ["image", "inspect", name.clone()])).passed() { return name }
+    steps.say("building the image with OrcaSlicer, which downloads about 500 MB")
+    let built = steps.run(steps.child("docker", ["build", "-t", name.clone(), "$verify/orca"]))
+    if built is .Failed { said } { fail .NoImage(said.clone()) }
+    name
+}

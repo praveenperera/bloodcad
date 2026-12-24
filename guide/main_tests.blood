@@ -69,9 +69,10 @@ fn hidden() { }
 "
 
 /// A BloodCAD with only a few pages, and what the lookup prints about some topics
-fn asked(topics: [str]) -> (u8, str) needs { std.sys.Fs, std.sys.Stdio, std.sys.Stdio.CaptureControl } fails { std.sys.IoError, std.Malformed } {
-    for folder in ["docs", "cad", "check", "files", "kit", "print", "view"] { std.sys.Fs.make_dir_all("lib/$folder")? }
-    for (name, text) in [("README.md", "# BloodCAD\n"), ("docs/facts.md", FACTS), ("docs/errors.md", ERRORS), ("docs/models.md", MODELS), ("docs/topics.md", TOPICS), ("cad/peg.blood", SOURCE), ("cad/peg_tests.blood", "pub fn only_in_a_test() { }\n")] {
+fn asked(topics: [str]) -> (u8, str) needs { std.sys.Fs, std.sys.Stdio, std.sys.Stdio.CaptureControl } fails { std.sys.IoError, std.Malformed } { asked_in(SOURCE, topics)? }
+fn asked_in(source: str, topics: [str]) -> (u8, str) needs { std.sys.Fs, std.sys.Stdio, std.sys.Stdio.CaptureControl } fails { std.sys.IoError, std.Malformed } {
+    for folder in ["docs", "cad", "check", "files", "kit", "print", "step", "view"] { std.sys.Fs.make_dir_all("lib/$folder")? }
+    for (name, text) in [("README.md", "# BloodCAD\n"), ("docs/facts.md", FACTS), ("docs/errors.md", ERRORS), ("docs/models.md", MODELS), ("docs/topics.md", TOPICS), ("cad/peg.blood", source.clone()), ("cad/peg_tests.blood", "pub fn only_in_a_test() { }\n")] {
         std.sys.write_text("lib/$name", text)?
     }
     std.sys.Stdio.CaptureControl.clear_stdout()
@@ -122,7 +123,7 @@ test "a message leads to its own advice" {
 
 test "a topic without an answer gives the nearest ones and status 1" {
     provide { std.sys.MemFs, std.sys.Stdio.Capture } {
-        assert asked(["cad.PegOption"])? == (1, "Nothing about \"cad.PegOption\". The nearest:\n  guide cad.PegOptions   \n")
+        assert asked(["cad.PegOption"])? == (1, "Nothing about \"cad.PegOption\". The nearest name is cad.PegOptions:\n${asked(["cad.PegOptions"])?.1}")
         assert asked(["cad.PegOption", "models.md#sizes"])?.0 == 1
         assert asked([])?.1.contains("| Pegs and holes | models.md#sizes |")
     }

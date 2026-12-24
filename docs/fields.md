@@ -87,9 +87,9 @@ keep that seam down to the step, blend the taller part first, then blend the ste
 
 ## Walls that the exact way refuses
 
-`shell`, `hollow`, `shell_around`, and `offset` put the old faces back together, and fail
-with `TooLarge` or `Tangled` where that does not work, as for a pipe that goes from a circle to
-a long oval.
+`shell`, `hollow`, `shell_around`, and `offset` build the new faces from the old ones, and fail
+with `NoExactWall` where that does not work, as at the sharp rim of a pipe with few facets from
+another program. The error names the call to use instead.
 `any_shell`, `any_hollow`, `any_shell_around`, and `any_offset` take the same arguments.
 They try the exact way first, and then build the new faces on a grid. They also do so if no
 file can hold the exact result, or if the exact way could take a minute or more. The result

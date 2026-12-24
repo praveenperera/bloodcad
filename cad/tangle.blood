@@ -38,6 +38,22 @@ pub fn Solid.self_crossing(s: Solid) -> Option<V3> {
     search.found
 }
 
+/// Two triangles that pass through each other or lie folded onto each other. `self_crossing` tells the place instead
+fn Solid.crossing_sides(s: Solid) -> Option<(u64, u64)> {
+    let facets = [facet_of(s.triangle(t)) for t in 0..s.triangle_count()]
+    if s.fold(facets, CREASE, NEEDLE) is .Some(h) { return .Some((h / 3, s.pair[h] / 3)) }
+    let tree = BoxTree.new([Bounds.of([f.at[0], f.at[1], f.at[2]]) for f in facets])
+    let long = LongWalk { visits: 0, done: 0, groups: [] }
+    let search = CrossingSearch { whole: .None, stack: [], found: .None }
+    let two: Option<(u64, u64)> = .None
+    let _ = tree.any_meeting_unless({ i, j => long.skips(facets, tree, i, j) }, { i, j =>
+        let hit = search.meets(s, facets, tree, i, j)
+        if hit { two = .Some((i, j)) }
+        hit
+    })
+    two
+}
+
 /// What a search for crossings has at hand. `whole` waits for the first doubt, since most solids have none
 struct CrossingSearch { whole: Option<Facets>, stack: Vec<u64>, found: Option<V3> }
 

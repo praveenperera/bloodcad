@@ -1,0 +1,97 @@
+namespace guide
+
+const PEGS: str = "namespace cad
+
+/// Drills a hole
+pub fn drill(s: Solid, options: DrillOptions) -> Solid fails { FeatureError } { s }
+/// Makes a peg
+pub fn peg(size: PegSpec) -> Solid { size }
+/// Measures a peg
+pub fn measured(s: Solid) -> PegSize { s }
+
+/// How to drill
+pub struct DrillOptions {
+    /// How deep it goes. Without it, right through
+    ///
+    /// Measured along the axis
+    pub depth: Option<f64> = .None
+    pub mouth: HoleMouth = .Plain
+    /// The farthest that it may reach, in mm
+    pub most_reach: f64 = 1.0
+    priv hidden: u64
+}
+/// The widening at the mouth
+pub enum HoleMouth {
+    Plain
+    /// For a flat head
+    Countersink { radius: f64, degrees: f64 }
+    /// A flat step
+    Step {
+        /// Across the step
+        radius: f64
+        depth: f64
+    }
+}
+/// A peg to make
+pub struct PegSpec { pub radius: f64, pub least_wall: f64 = 0.8 }
+/// The size of a finished peg
+pub struct PegSize { pub radius: f64 }
+"
+
+test "a field and a case come with their type, and what takes it" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        let reach = "cad.DrillOptions.most_reach: f64 = 1.0
+  The farthest that it may reach, in mm
+A field of cad.DrillOptions: How to drill
+Taken by: cad.drill
+"
+        for name in ["most_reach", "most_reach:", "DrillOptions.most_reach", "cad.DrillOptions.most_reach"] { std.test.assert_eq(name, asked_in(PEGS, [name.clone()])?.1, reach) }
+        let sink = "cad.HoleMouth.Countersink { radius: f64, degrees: f64 }
+  For a flat head
+A case of cad.HoleMouth: The widening at the mouth
+Goes into: cad.DrillOptions.mouth for cad.drill
+"
+        for name in ["Countersink", ".Countersink", "HoleMouth.Countersink"] { std.test.assert_eq(name, asked_in(PEGS, [name.clone()])?.1, sink) }
+        assert asked_in(PEGS, ["PegSize.radius"])? == (0, "cad.PegSize.radius: f64\nA field of cad.PegSize: The size of a finished peg\nGiven by: cad.measured\n")
+        // each part of a case that goes on for several lines keeps its comment, and so does each paragraph
+        assert asked_in(PEGS, ["HoleMouth.Step"])?.1.starts_with("cad.HoleMouth.Step { radius: f64, depth: f64 }\n  A flat step. `radius`: Across the step\n")
+        assert asked_in(PEGS, ["DrillOptions.depth"])?.1.contains("  How deep it goes. Without it, right through. Measured along the axis\n")
+        assert asked_in(PEGS, ["hidden"])?.0 == 1
+    }
+}
+
+test "a name that several types have gives a line for each, options first" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.test.assert_eq("radius", asked_in(PEGS, ["radius"])?.1, "4 types have `radius`:
+  cad.PegSpec.radius: f64
+  cad.HoleMouth.Countersink { radius: f64, degrees: f64 }  // For a flat head
+  cad.HoleMouth.Step { radius: f64, depth: f64 }  // A flat step
+  cad.PegSize.radius: f64
+")
+        assert asked_in(PEGS, ["DrillOptions.radius"])?.1.starts_with("cad.DrillOptions has no `radius`. 4 types have `radius`:\n")
+        assert asked_in(PEGS, ["HoleMouth.most_reach"])?.1.starts_with("cad.HoleMouth has no `most_reach`. One type has it:\ncad.DrillOptions.most_reach: f64 = 1.0\n")
+        // as many as there is room for
+        let many = "namespace cad\n"
+        for i in 0..200u64 { many.push("pub struct S$i { pub width: f64 = $i.0 }\n") }
+        let text = asked_in(many, ["width"])?.1
+        assert text.len() <= MOST_LINES && text.starts_with("200 types have `width`:\n  cad.S0.width: f64 = 0.0\n") && text.contains(" more. With its type in front")
+    }
+}
+
+test "a name that nothing has gives the real ones" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        assert asked_in(PEGS, ["min_wall"])? == (1, "Nothing about \"min_wall\". The nearest names:\n  guide cad.PegSpec.least_wall   least_wall: f64 = 0.8\n")
+        // one letter is wrong, missing or too much, or two are swapped
+        let right = asked_in(PEGS, ["most_reach"])?.1
+        for name in ["most_reech", "most_rech", "mosst_reach", "msot_reach"] { std.test.assert_eq(name, asked_in(PEGS, [name.clone()])?.1, "Nothing about \"$name\". The nearest name is most_reach:\n$right") }
+        assert asked_in(PEGS, ["cad.dril"])?.1.starts_with("Nothing about \"cad.dril\". The nearest name is cad.drill:\ncad.drill(s: Solid, options: DrillOptions)")
+        assert asked_in(PEGS, ["DrillOptions.dept"])?.1.contains("The nearest name is cad.DrillOptions.depth:\ncad.DrillOptions.depth: Option<f64> = .None\n")
+        // also in a short name
+        let short = "namespace cad\npub struct Gear { pub hub: f64 }\n"
+        for name in ["hqb", "hbu", "hu"] { let (status, text) = asked_in(short, [name.clone()])?; std.test.assert_eq(name, text, "Nothing about \"$name\". The nearest name is hub:\ncad.Gear.hub: f64\nA field of cad.Gear\n"); assert status == 1 }
+        // the guides say `sections`, and the start of that word is no name
+        let start = asked_in("namespace cad\npub struct Loft { pub section: f64 }\n", ["sectio"])?
+        assert start.0 == 1 && start.1.starts_with("Nothing about \"sectio\". The nearest name is section:\ncad.Loft.section: f64\n")
+        assert asked_in(PEGS, ["qqqq_zz"])? == (1, "Nothing about \"qqqq_zz\".\nAll tasks: guide topics.md\n")
+    }
+}

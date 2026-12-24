@@ -225,6 +225,17 @@ test "the inner side of a surface that crosses itself is reported" {
     assert Sheet.with_views(Sheet.new("ball", [round]), [.Front, .Corner]).draw()?.problems.len() == 0
 }
 
+test "single samples of an inner side are rounding, and a patch of them is not" {
+    let l = Layer.new(200, 40)
+    for x in 0u64..200 { for y in [10u64, 11] { l.owner[y * l.width + x] = INNER + 7 } }
+    assert l.turned() == 0
+    // the material of a cut beside them is no inner side
+    for x in 0u64..200 { l.owner[12 * l.width + x] = CUT_FACE }
+    assert l.turned() == 0
+    for y in 20u64..25 { for x in 50u64..56 { l.owner[y * l.width + x] = INNER + 7 } }
+    assert l.turned() == 12
+}
+
 /// A cube of 20 and one of 10 that is inside out and touches it at a corner
 fn pinched() -> Part fails { MeshError } {
     let h = block(at(0.0, 0.0, 0.0), at(20.0, 20.0, 20.0))

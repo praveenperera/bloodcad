@@ -111,17 +111,34 @@ fn longer(part: cad.Solid) -> cad.Solid fails { cad.FeatureError, cad.FaceNameEr
 
 - `thicken` makes a plate out of faces, `move_faces` moves faces along their
   normals, and `draft` tilts them for a mold
-- `remove_faces` closes holes, pockets, and bosses. It cannot remove a fillet
-  between two faces
+- `remove_faces` closes holes, pockets, slots and grooves, and takes bosses, fillets and
+  chamfers away. More ways to change a finished part, also one from a file, are in
+  [inspect.md](inspect.md#change-a-finished-part)
 
 Walls may be thicker than the part's fillets. The distance from every new
-corner point to the old surface is measured, and any wall that loses thickness
-fails with `TooLarge`. So does a wall around a part, or a plate from `thicken`,
-that would reach past its faces, or a plate in the material that would come out
-on the other side or into a hollow. A wall only slightly thicker than the fillets beside
-an opening can fail with `Tangled`. Adjusting the thickness or radius helps.
-Where no exact wall works, `any_shell`, `any_hollow`, `any_shell_around`, and
-`any_offset` build it on a grid and say how far off it is, see
+corner point to the old surface is measured, so a wall that loses thickness is never
+returned. `TooLarge` means that there is no such wall, as it leaves no room inside or
+nothing of the part. `thicken` also gives it for a plate that would reach past its faces,
+come out on the other side or into a hollow, or lose thickness.
+
+`NoExactWall` from `shell`, `hollow`, `shell_around`, or `offset` means that the wall may exist, but
+cannot be put together from the old faces. It says why, and which call builds it on a grid:
+
+```text
+FeatureError.NoExactWall { why: WallTrouble.Uneven { x: -1.04, y: 14.14, z: -0.36, by: -0.04 },
+    instead: cad.any_shell_around(part, open, 2.4) }
+```
+
+- `Uneven`: around this place the wall would be `by` mm too thick, or too thin if negative
+- `Beyond`: at this place it would come out beside an open face
+- `Apart`: the pieces over the single faces do not join
+
+Where the wall would close an opening, the call that it names fails with `ImplicitError.TooThin`. If the part is too
+large for so thin a wall on a grid, `instead` says to make the wall thicker or to work on a piece.
+
+These functions do not go over to a grid by themselves, because the result is then slightly off, and
+a `Solid` could not tell by how much. `any_shell`, `any_hollow`, `any_shell_around`, and
+`any_offset` try the exact way first and do say it, see
 [fields.md](fields.md#walls-that-the-exact-way-refuses).
 
 ## Sweeps
@@ -308,7 +325,7 @@ fn bottle() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
 To round the foot of a duct on a plate, join both with the passage open and `fillet` the edge between them.
 Where a wide oval leaves no room for the ball, [`blend`](fields.md#smooth-joins) the duct and the plate instead.
 
-Refused, each reporting the location in mm along the path: a bend tighter than the
+Refused, each reporting the location in mm along the path: a path that turns straight back (`TurnsBack`); a bend tighter than the
 outline is wide, along with the minimum working radius (`TightBend`); two corners too
 close together, or a stop too close to a corner (`ShortPiece`); a path that comes too close to
 itself (`MeetsItself`); and an outline without room for its wall, or with a neck the

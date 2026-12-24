@@ -101,6 +101,9 @@ struct Piece {
     helpers: print.Helpers
 }
 
+/// Whether the model settles how this prints: with supports, or without them and with a limit for what hangs out
+fn Piece.decides_supports(p: Piece) -> bool { p.helpers.asks_supports() || p.helpers.supports() == .Some(.Off) && (p.most_overhang.is_some() || p.most_reach.is_some()) }
+
 /// The color of every triangle of `Piece.whole` and of `Piece.placed`, and none where nobody chose a filament
 struct Look { whole: Vec<Option<cad.Color>>, placed: Vec<Option<cad.Color>> }
 

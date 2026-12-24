@@ -127,9 +127,9 @@ pub fn Sheet.draw(s: Sheet) -> Drawing fails { SheetError } {
     }
     let problems = scene.problems()
     for i in 0..panes.len() {
-        // nothing outside a closed part can see its inner side, except by rounding at its outline
+        // nothing outside a closed part can see its inner side. Single samples at an outline are rounding, and do not count
         // a flawed part says so already
-        if !s.parts.any({ p => p.flawed }) && panes[i].view.cut().is_none() && drawn[i].inner > 60 {
+        if !s.parts.any({ p => p.flawed }) && panes[i].view.cut().is_none() && drawn[i].inner > 8 {
             problems.push("the inner side of a surface shows, so a part is partly inside out")
             break
         }

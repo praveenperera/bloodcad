@@ -69,8 +69,9 @@ fn soft_post() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
 
 test "a post with a wide round at its foot" {
     let post = soft_post()?
-    // brepjs gives 8984.5
-    assert post.is_sound() && post.euler() == 2 && (post.volume() - 8984.5).abs() < 0.4
+    // brepjs gives 8984.5. The facets lie up to 0.005 mm over 190 mm2 of round, so they add less than 1
+    let more = post.volume() - 8984.5
+    assert post.is_sound() && post.euler() == 2 && more > 0.0 && more < 0.6
 }
 
 /// Rounds an edge with 8 mm, or with as much as fits

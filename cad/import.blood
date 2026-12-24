@@ -173,11 +173,6 @@ fn Mesh.bodies(m: Mesh) -> Vec<MeshBody> fails { ImportError } {
     out
 }
 
-fn Bounds.holds(a: Bounds, b: Bounds) -> bool {
-    a.low.x <= b.low.x && a.low.y <= b.low.y && a.low.z <= b.low.z
-        && a.high.x >= b.high.x && a.high.y >= b.high.y && a.high.z >= b.high.z
-}
-
 /// The same side seen from the neighbor, for every side
 fn mesh_pairs(points: [V3], corners: [u64]) -> Vec<u64> fails { ShapeError } {
     let n = points.len()

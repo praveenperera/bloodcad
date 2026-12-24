@@ -91,7 +91,7 @@ test "the report has one line for a part that prints better another way" {
         assert text.contains("  tip  table: with `print: cad.Affine.turn_x(180.0)` it needs no support, instead of support for 67680 mm3\n") && text.split("  tip  ").len() == 2
         assert text.contains(", 1 warning\n")
         let json = report_json("furniture", [made])
-        assert json.contains("\"better_print\": null") && json.contains("\"print\": \"cad.Affine.turn_x(180.0)\"")
+        assert json.contains("\"decides_supports\": false") && json.contains("\"better_print\": null") && json.contains("\"print\": \"cad.Affine.turn_x(180.0)\"")
         let good = make<Furniture>(["flipped=on"])?
         assert !good.text("furniture").contains("tip") && good.parts()[1].better is .None
     }
@@ -168,5 +168,18 @@ test "a part at the limit of its contact holds on wherever it was modelled" {
         let d = Design.new(Printer.unmeasured())
         let _ = d.part("foot", s)?
         assert d.pieces[0].better_print(d.printer)? is .None
+    }
+}
+
+test "a part settles its supports when it asks for them, or goes without and sets a limit" {
+    let d = Design.new(Printer.unmeasured())
+    let all: Vec<(PartOptions, bool)> = [
+        (.{}, false), (.{ supports: .Some(.Off) }, false), (.{ most_reach: .Some(9.0) }, false),
+        (.{ supports: .Some(.Everywhere) }, true), (.{ supports: .Some(.FromBed) }, true),
+        (.{ supports: .Some(.Off), most_reach: .Some(9.0) }, true), (.{ supports: .Some(.Off), most_overhang: .Some(50.0) }, true),
+    ]
+    for i in 0..all.len() {
+        let _ = d.part("cube$i", cad.box(20.0, 20.0, 20.0)?, all[i].0)?
+        assert d.pieces[i].decides_supports() == all[i].1
     }
 }

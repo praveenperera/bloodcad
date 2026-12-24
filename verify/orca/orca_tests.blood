@@ -1,0 +1,39 @@
+namespace orca
+
+test "a command line becomes a job, or the usage" {
+    assert Job.parse(["check"])? == .Files { bed: "256x256x256", walls: 2, paths: [] }
+    assert Job.parse(["check", "--walls", "3", "--bed", "220x220x250", "a.3mf", "b.3mf"])? == .Files { bed: "220x220x250", walls: 3, paths: ["a.3mf", "b.3mf"] }
+    assert Job.parse(["ladder", "out/ladder-models", "t-grip"])? == .Ladder { folder: "out/ladder-models", parts: ["t-grip"] }
+    // the samples are for the usual bed and walls
+    for bad in [Vec<str>.new(), ["help"], ["ladder"], ["check", "--walls", "3"], ["check", "--bed"], ["check", "--walls", "two", "a.3mf"]] {
+        let refused = try { let _ = Job.parse(bad)?; false } catch { problem => problem is .Refused { why } && why.starts_with("usage: ") }
+        assert refused
+    }
+}
+
+test "every container has a process that passes an interrupt on" {
+    provide { std.sys.Fs = std.sys.MemFs() } {
+        let (one, two) = ("/a/one", "/a/two")
+        for path in [one.clone(), two.clone()] { std.sys.Fs.make_dir_all(path)?; std.sys.write_text("$path/box.3mf", "")? }
+        let check = Job.Files { bed: "200x200x200", walls: 4, paths: ["$one/box.3mf", "$two/box.3mf"] }.arguments("/v")?
+        let words = std.text.join(check, " ")
+        assert words.starts_with("run --rm --init --network none -v /v:/check:ro -e BED=200x200x200 -e WALLS=4 -v ")
+        // two files of one name stay two
+        assert words.contains("/one/box.3mf:/files/0/box.3mf:ro") && words.ends_with("/two/box.3mf:/files/1/box.3mf:ro IMAGE node /check/orca/check.ts /files/0/box.3mf /files/1/box.3mf")
+        let ladder = std.text.join(Job.Ladder { folder: one.clone(), parts: ["t-grip"] }.arguments("/v")?, " ")
+        assert ladder.contains(" --init ") && ladder.ends_with("/one:/parts:ro IMAGE node /check/ladder/slice.ts /parts t-grip")
+        for bad in [Job.Files { bed: BED, walls: 2, paths: ["$one/none.3mf"] }, Job.Files { bed: BED, walls: 2, paths: [one.clone()] }, Job.Ladder { folder: "$one/box.3mf", parts: [] }] {
+            let refused = try { let _ = bad.arguments("/v")?; false } catch { Problem.Refused { .. } => true, Problem.NoImage { .. } | std.sys.IoError { .. } => false }
+            assert refused
+        }
+    }
+}
+
+test "a device is neither a file nor a folder of parts" {
+    provide { std.sys.Host } {
+        for job in [Job.Ladder { folder: "/dev/null", parts: [] }, Job.Files { bed: BED, walls: 2, paths: ["/dev/null"] }] {
+            let why = try { let _ = job.arguments("/v")?; "" } catch { Problem.Refused { why } | Problem.NoImage { why } => why, std.sys.IoError { path, .. } => path }
+            assert why.starts_with("/dev/null is not a f")
+        }
+    }
+}

@@ -11,8 +11,8 @@ BloodCAD is written in Blood and models solids as closed meshes of flat triangle
 curved surfaces and runs Open CASCADE. The two share no code, which makes brepjs an independent
 reference. Only the checks in `verify/` use it.
 
-`scripts/parity.sh` checks the ledger and compares BloodCAD with brepjs. `scripts/test.sh` runs
-it with every other check.
+`blood run tests.main -- parity` checks the ledger and compares BloodCAD with brepjs.
+`blood run tests.main` does so with every other check.
 
 ## Counts
 
@@ -23,21 +23,21 @@ it with every other check.
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | foundation | 23 | 5 | 28 | 0 | 0 | 56 |
 | curves-2d | 322 | 7 | 2 | 2 | 0 | 333 |
-| solids | 134 | 23 | 30 | 0 | 0 | 187 |
+| solids | 136 | 21 | 30 | 0 | 0 | 187 |
 | topology | 133 | 19 | 14 | 3 | 0 | 169 |
-| io | 17 | 10 | 3 | 3 | 0 | 33 |
+| io | 17 | 11 | 2 | 3 | 0 | 33 |
 | text-projection | 14 | 2 | 0 | 0 | 0 | 16 |
 | implicit | 67 | 0 | 0 | 0 | 0 | 67 |
 | mechanisms | 24 | 0 | 0 | 0 | 0 | 24 |
 | csg-history | 2 | 0 | 1 | 0 | 0 | 3 |
-| All | 736 | 66 | 78 | 8 | 0 | 888 |
+| All | 738 | 65 | 77 | 8 | 0 | 888 |
 
 | Kind | done | partial | missing | exact-only | n/a | total |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Exports | 362 | 34 | 53 | 7 | 0 | 456 |
-| Methods | 273 | 8 | 5 | 1 | 0 | 287 |
+| Exports | 363 | 34 | 52 | 7 | 0 | 456 |
+| Methods | 274 | 7 | 5 | 1 | 0 | 287 |
 | Option objects | 101 | 24 | 20 | 0 | 0 | 145 |
-| All | 736 | 66 | 78 | 8 | 0 | 888 |
+| All | 738 | 65 | 77 | 8 | 0 | 888 |
 
 ### Everything else
 
@@ -89,7 +89,7 @@ under the class that declares them: `DrawingPen` inherits its lines and arcs fro
 The check also rejects any parameter type that `verify/inventory.ts` has not classified as
 options or plain data, so option types with unusual names cannot slip through.
 
-`scripts/parity.sh` fails when
+`parity` fails when
 
 - a value, method or option object of brepjs has no row or two rows, or a row has no counterpart in brepjs
 - a `done` or `partial` row has no Blood name or no test, or names one that does not exist or is not public
@@ -181,7 +181,7 @@ Values that a case adds have fixed tolerances:
    - `chord` states the gap in mm for parts that BloodCAD builds with another tolerance.
    - `loose` widens a tolerance for the values of one case, with the reason.
 
-3. Run `scripts/parity.sh`.
+3. Run `blood run tests.main -- parity`.
 
 Use sizes that differ along each axis and shapes away from the origin, so that a swapped axis or
 a dropped move shows up. When there is a formula, compare with it in a Blood test as well: that has
@@ -190,7 +190,7 @@ no tolerance for curves to hide in.
 ### Update the ledger
 
 1. Change the rows of your feature: status, public Blood names, tests and note.
-2. Run `scripts/parity.sh --write`, which updates the counts above.
+2. Run `blood run tests.main -- parity --write`, which updates the counts above.
 
 Edit only the rows of your area. When two branches both changed the counts, take either version
 and run the command again. `verify/faults.test.ts` breaks copies of a few seed cases to prove that

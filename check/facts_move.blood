@@ -3,6 +3,9 @@ namespace check
 /// Two parts overlap when a ball with this diameter fits into both, in mm. Less is a touch
 const BITE: f64 = 0.01
 
+/// To find out whether a ball fits into two solids takes as long as to compare so many pairs of faces
+const BALL_WORK: u64 = 10
+
 /// How far two solids are apart, up to a limit, and the middle between their closest places
 @derive(Copy) struct Apart { far: f64, at: Point }
 
@@ -25,11 +28,12 @@ fn Travel.longest(v: Travel, low: Point, high: Point) -> f64 {
 }
 
 /// A tree somewhere else. Each box and triangle moves when it is looked at first, since a search near another part
-/// sees only a few of them. `by` numbers the places, so that nothing from the last one counts
-struct Moved { place: Place, back: Place, by: u64, cells: Vec<Cell>, cell_by: Vec<u64>, triangles: Vec<Triangle>, triangle_by: Vec<u64> }
+/// sees only a few of them. `by` numbers the places, so that nothing from the last one counts. `work` is how many pairs of
+/// faces were compared
+struct Moved { place: Place, back: Place, by: u64, cells: Vec<Cell>, cell_by: Vec<u64>, triangles: Vec<Triangle>, triangle_by: Vec<u64>, work: u64 }
 
 fn Moved.new(t: Tree) -> Moved {
-    Moved { place: AS_IT_IS, back: AS_IT_IS, by: 0, cells: t.cells.clone(), cell_by: Vec.filled(t.cells.len(), 0), triangles: t.triangles.clone(), triangle_by: Vec.filled(t.triangles.len(), 0) }
+    Moved { place: AS_IT_IS, back: AS_IT_IS, by: 0, cells: t.cells.clone(), cell_by: Vec.filled(t.cells.len(), 0), triangles: t.triangles.clone(), triangle_by: Vec.filled(t.triangles.len(), 0), work: 0 }
 }
 
 fn Moved.move_to(mut m: Moved, place: Place) { m.place = place; m.back = place.back(); m.by += 1 }
@@ -122,6 +126,12 @@ fn Triangle.apart(a: Triangle, b: Triangle, best: f64) -> Option<Apart> {
     if a.beyond_plane(b, best) || b.beyond_plane(a, best) { return .None }
     if a.pierced_at(b, 0.0) is .Some(p) { return .Some(Apart { far: 0.0, at: p }) }
     if b.pierced_at(a, 0.0) is .Some(p) { return .Some(Apart { far: 0.0, at: p }) }
+    let .Some((far, p, q)) = a.closest(b, best) else { return .None }
+    .Some(Apart { far, at: p.plus(q).times(0.5) })
+}
+
+/// The distance of two triangles that do not cross, when it is less than `best`, and where they are closest
+fn Triangle.closest(a: Triangle, b: Triangle, best: f64) -> Option<(f64, Point, Point)> {
     let (least, pair) = (best * best, (ORIGIN, ORIGIN))
     let found = false
     for k in 0..3 {
@@ -136,7 +146,7 @@ fn Triangle.apart(a: Triangle, b: Triangle, best: f64) -> Option<Apart> {
         }
     }
     if !found { return .None }
-    .Some(Apart { far: least.sqrt(), at: pair.0.plus(pair.1).times(0.5) })
+    .Some((least.sqrt(), pair.0, pair.1))
 }
 
 /// The distance between two surfaces when it is below `limit`. It stops early below `enough`
@@ -155,6 +165,7 @@ fn Moved.apart(mut m: Moved, a: Tree, b: Tree, limit: f64, enough: f64) -> Optio
                 for l in n.first..n.end {
                     let t = b.triangles[b.order[l]]
                     if boxes_apart2(own, Cell { low: t.low, high: t.high, first: 0, end: 0, right: 0 }) >= least * least { continue }
+                    m.work += 1
                     if s.apart(t, least) is .Some(x) {
                         best = .Some(x)
                         least = x.far
@@ -195,8 +206,9 @@ fn Moved.bites(mut m: Moved, a: Tree, b: Tree) -> Option<Point> {
             if !boxes_meet(s.low, s.high, t.low, t.high) { continue }
             if seen.insert(a.order[k]) { ours.push(s) }
             if others.insert(b.order[l]) { theirs.push(t) }
+            m.work += 1
             if s.crossing_with(t, s.grain(t)).is_none() { continue }
-            for p in s.corner_spots(t, radius) { if m.holds_ball(a, b, p, radius, mut scratch) { return .Some(p) } }
+            for p in s.corner_spots(t, radius) { m.work += BALL_WORK; if m.holds_ball(a, b, p, radius, mut scratch) { return .Some(p) } }
         } }
     }
     // faces that lie in each other cross nowhere. A ball right below one of them tells
@@ -206,6 +218,7 @@ fn Moved.bites(mut m: Moved, a: Tree, b: Tree) -> Option<Point> {
         let n = t.normal()
         for w in SPOTS {
             let p = t.at[0].times(w[0]).along(t.at[1], w[1]).along(t.at[2], w[2]).along(n, -radius)
+            m.work += BALL_WORK
             if m.holds_ball(a, b, p, radius, mut scratch) { return .Some(p) }
         }
     }
@@ -265,13 +278,24 @@ struct Rider { name: str, solid: u64, before: Place, travel: Option<Travel> }
 
 fn Rider.place(r: Rider, share: f64) -> Place { if r.travel is .Some(v) { r.before.then(v.place(share)) } else { r.before } }
 
-/// Two solids that are looked at again and again while they move. `a` has fewer triangles than `b`
-struct Couple { a: Rider, b: Rider, moved: Moved, ours: Vec<u64>, theirs: Vec<u64> }
+/// Two solids that are looked at again and again while they move. `a` has fewer triangles than `b`. It has `rings` when
+/// one of them turns and the other one stands still. With `never`, these prove that the two stay apart
+struct Couple { a: Rider, b: Rider, moved: Moved, ours: Vec<u64>, theirs: Vec<u64>, rings: Option<(Rings, Rings)>, never: bool }
 
 fn Model.couple(m: Model, a: Rider, b: Rider) -> Couple {
     let (p, q) = (m.solids[a.solid].tree.triangles.len(), m.solids[b.solid].tree.triangles.len())
     if p > q { return m.couple(b, a) }
-    Couple { a: a.clone(), b: b.clone(), moved: Moved.new(m.solids[a.solid].tree), ours: m.faces_of(a.solid), theirs: m.faces_of(b.solid) }
+    Couple { a: a.clone(), b: b.clone(), moved: Moved.new(m.solids[a.solid].tree), ours: m.faces_of(a.solid), theirs: m.faces_of(b.solid), rings: .None, never: false }
+}
+
+/// Finds what never comes closer than `least`, however far the turn goes
+fn Couple.with_rings(mut c: Couple, m: Model, least: f64) {
+    let turn = if c.b.travel.is_none() { c.a.travel } else if c.a.travel.is_none() { c.b.travel } else { Option<Travel>.None }
+    let .Some(v) = turn else { return }
+    if v.degrees == 0.0 || v.slide.len() > 0.0 { return }
+    let (ours, theirs) = (m.solids[c.a.solid].tree.rings(c.a.before, v), m.solids[c.b.solid].tree.rings(c.b.before, v))
+    c.never = !ours.may_meet(m.solids[c.a.solid].tree, theirs, m.solids[c.b.solid].tree, proven_gap(least))
+    c.rings = .Some((ours, theirs))
 }
 
 fn Model.faces_of(m: Model, solid: u64) -> Vec<u64> { m.health[solid].skins.faces(m.solids[solid].tree) }
@@ -284,6 +308,26 @@ fn Couple.meeting(mut c: Couple, m: Model, share: f64, limit: f64) -> Meeting {
         .Clear => .Clear
         .Close(x) => .Close(Apart { far: x.far, at: still.point(x.at) })
         .Overlap(p) => .Overlap(still.point(p))
+    }
+}
+
+/// How far two solids can go on from a share of the way, up to `until`, before somebody has to look. Either they stay
+/// `least` apart until then, or they are too close to tell and move by one stride
+fn Couple.glide(mut c: Couple, m: Model, share: f64, least: f64, mut pace: Pace, until: f64) -> f64 {
+    if c.never { return until }
+    let gone: f64 = 0.0
+    loop {
+        let (one, two) = (c.a.flow(share + gone), c.b.flow(share + gone))
+        let back = c.b.place(share + gone).back()
+        c.moved.move_to(c.a.place(share + gone).then(back))
+        let turn = one.spin.len().max(two.spin.len())
+        let most = if turn > 0.0 { (until - gone).min(MOST_TURN / turn) } else { until - gone }
+        let next = c.moved.steady(m.solids[c.a.solid].tree, m.solids[c.b.solid].tree, c.rings, Drift.new(one, two, back), least, pace.stride, most)
+        pace.add(c.moved.work)
+        c.moved.work = 0
+        gone += next.time
+        if next.passed > pace.passed { pace.passed = next.passed }
+        if next.passed > 0.0 || gone >= until * (1.0 - 1e-9) { return gone.min(until) }
     }
 }
 
@@ -419,6 +463,7 @@ fn told_way(way: [Move]) -> str {
 fn Model.free(m: Model, way: [Move], least: f64, against: [str], when: [Move]) -> One {
     let ride = m.ride(way, against, m.places(when))
     let step = 1.0 / looks(way)
+    let pace = Pace.new()
     let closest: Option<(f64, str)> = .None
     // those that begin closest come first, since the others then have less to beat
     let order: Vec<(f64, u64)> = []
@@ -434,6 +479,7 @@ fn Model.free(m: Model, way: [Move], least: f64, against: [str], when: [Move]) -
         let (a, b) = (ride.riders[i].clone(), ride.riders[j].clone())
         let speed = m.closing(a, b)
         let couple = m.couple(a, b)
+        couple.with_rings(m, least)
         let share: f64 = 0.0
         loop {
             // only what is clearly closer than all before can change the answer
@@ -443,7 +489,7 @@ fn Model.free(m: Model, way: [Move], least: f64, against: [str], when: [Move]) -
                 .Clear => {}
                 .Close(x) => {
                     room = x.far
-                    if x.far < least - 1e-6 { return .Wrong("${told_way(way)}: ${a.name} and ${b.name} are ${brief(x.far)} mm apart after ${told_share(way, share)}, at ${x.at.show_brief()}") }
+                    if x.far < least - SHORT { return .Wrong("${told_way(way)}: ${a.name} and ${b.name} are ${brief(x.far)} mm apart after ${told_share(way, share)}, at ${x.at.show_brief()}") }
                     let closer = if closest is .Some(c) { x.far < c.0 } else { true }
                     if closer { closest = .Some((x.far, "${a.name} and ${b.name} come as close as ${brief(x.far)} mm after ${told_share(way, share)}")) }
                 }
@@ -451,20 +497,26 @@ fn Model.free(m: Model, way: [Move], least: f64, against: [str], when: [Move]) -
             }
             if share >= 1.0 { break }
             // nothing can happen before the parts have come together
-            share = (share + ((room - least) / speed).max(step)).min(1.0)
+            let next = (room - least) / speed
+            if next < step { next = next.max(couple.glide(m, share, least, mut pace, step.min(1.0 - share))) }
+            share = (share + next).min(1.0)
+            pace.add(couple.moved.work)
+            couple.moved.work = 0
         }
     }
-    .Right(if closest is .Some(c) { c.1 } else { "nothing comes closer than 3 mm" })
+    .Right("${if closest is .Some(c) { c.1 } else { "nothing comes closer than 3 mm" }}${pace.note()}")
 }
 
 fn Model.stopped(m: Model, way: [Move], after: Option<Limit>, against: [str], when: [Move]) -> One {
     let ride = m.ride(way, against, m.places(when))
     let step = 1.0 / looks(way)
+    let pace = Pace.new()
     let first: Option<(f64, str)> = .None
     for (i, j) in ride.pairs {
         let (a, b) = (ride.riders[i].clone(), ride.riders[j].clone())
         let speed = m.closing(a, b)
         let couple = m.couple(a, b)
+        couple.with_rings(m, 0.0)
         let (share, before): (f64, f64) = (0.0, 0.0)
         loop {
             if first is .Some(f) && share > f.0 { break }
@@ -486,10 +538,14 @@ fn Model.stopped(m: Model, way: [Move], after: Option<Limit>, against: [str], wh
             }
             if share >= 1.0 { break }
             before = share
-            share = (share + (room / speed).max(step)).min(1.0)
+            let next = room / speed
+            if next < step { next = next.max(couple.glide(m, share, 0.0, mut pace, step.min(1.0 - share))) }
+            share = (share + next).min(1.0)
+            pace.add(couple.moved.work)
+            couple.moved.work = 0
         }
     }
-    let .Some((share, said)) = first else { return .Wrong("${told_way(way)}: nothing stops it") }
+    let .Some((share, said)) = first else { return .Wrong("${told_way(way)}: nothing stops it${pace.note()}") }
     let v = way[0].travel
     if after is .Some(a) && !a.holds(share * if v.degrees != 0.0 { v.degrees.abs() } else { v.slide.len() }) { return .Wrong(said) }
     .Right(said)

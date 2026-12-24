@@ -1,0 +1,253 @@
+namespace step
+
+fn body(name: str, s: cad.Solid) -> files.StepRead { body_at(name, s, [cad.v3(0.0, 0.0, 0.0)]) }
+fn body_at(name: str, s: cad.Solid, places: [cad.V3]) -> files.StepRead {
+    let there = [(try cad.Placement.new(cad.Affine.shift(p))).ok() ?? cad.Placement.still() for p in places]
+    placed(name, s, there)
+}
+fn placed(name: str, s: cad.Solid, there: [cad.Placement]) -> files.StepRead {
+    files.StepRead { name: name.clone(), places: there.to_vec(), shape: .Solid(s.painted()), off: 0.0, span: .Some(s.bounds()) }
+}
+fn missing(name: str, fault: files.StepFault, size: f64) -> files.StepRead {
+    let span = cad.Bounds { low: cad.v3(0.0, 0.0, 0.0), high: cad.v3(size, size, size) }
+    files.StepRead { name: name.clone(), places: [cad.Placement.still()], shape: .Missing(fault.clone()), off: 0.0, span: .Some(span) }
+}
+fn listed(move bodies: Vec<files.StepRead>, only: Option<u64> = .None) -> Vec<str> {
+    let text = listing(files.StepModel { bodies, unit: 1.0 }, "x.step", only)
+    [l.clone() for l in text.split("\n")]
+}
+
+/// Whether the lines hold this one
+fn has(lines: [str], line: str) -> bool { lines.any({ l => l == line }) }
+
+/// A motor: a body of 42 x 42 x 20 mm, a centering ring of 22 x 2 mm, and a shaft of 5 mm with a flat at its free end
+fn motor() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
+    let shaft = cad.cut(cad.cylinder(2.5, 20.0, .{ at: cad.v3(0.0, 0.0, 22.0) })?, cad.box(10.0, 10.0, 15.0, .Corner(cad.v3(2.0, -5.0, 30.0)))?)?
+    let s = cad.join_all([cad.box(42.0, 42.0, 20.0, .Corner(cad.v3(-21.0, -21.0, 0.0)))?, cad.cylinder(11.0, 2.0, .{ at: cad.v3(0.0, 0.0, 20.0) })?, shaft])?
+    for x in [-15.5f64, 15.5] { for y in [-15.5f64, 15.5] { s = cad.drill(s, .{ at: cad.v3(x, y, 20.0), axis: cad.Z_AXIS.reversed(), radius: 1.5, depth: .Some(4.5) })? } }
+    s
+}
+
+test "a motor is told by its shaft, its ring and its screw holes" {
+    let lines = listed([body("motor", motor()?)])
+    assert lines[0] == "x.step: 1 body. Lengths in mm, places as (x, y, z)"
+    assert lines[1].starts_with("body 1 \"motor\": 42 x 42 x 42, from (-21, -21, 0) to (21, 21, 42), ")
+    assert has(lines, "  4 holes, each 3 wide and 4.5 deep, open toward +z, 31 x 31 apart around (0, 0, 20): (-15.5, -15.5, 20), (-15.5, 15.5, 20), (15.5, -15.5, 20), (15.5, 15.5, 20)")
+    assert has(lines, "  flat face toward -z, about 1760 mm2, from (-21, -21, 0) to (21, 21, 0)")
+    let shaft = [l.clone() for l in lines if l.starts_with("  shaft 5 wide and 20 long, then 22 wide and 2 long, along z, ")]
+    assert shaft.len() == 1 && shaft[0].contains("from (0, 0, 42) to (0, 0, 20)") && shaft[0].contains("with a flat 2 from its middle toward +x from (0, 0, 30) to (0, 0, 42)")
+}
+
+test "a square on a shaft is told once" {
+    let square = cad.box(6.0, 6.0, 8.0, .Center(cad.v3(0.0, 0.0, 26.0)))?
+    let s = cad.join_all([cad.cylinder(5.0, 22.0)?, cad.intersect(square, cad.cylinder(5.0, 40.0)?)?])?
+    assert listed([body("spindle", s)]).any({ l => l.starts_with("  shaft 10 wide and 22 long") })
+    let whole = cad.cut(cad.cylinder(5.0, 30.0)?, cad.cut(cad.box(20.0, 20.0, 8.0, .Center(cad.v3(0.0, 0.0, 26.0)))?, cad.box(8.0, 8.0, 9.0, .Center(cad.v3(0.0, 0.0, 26.0)))?)?)?
+    let lines = listed([body("spindle", whole)])
+    assert lines.any({ l => l.starts_with("  shaft 10 wide and 30 long, along z") && l.contains(", with 4 flats 4 from its middle, one toward ") && l.ends_with(", from (0, 0, 22) to (0, 0, 30)") })
+}
+
+test "holes say their steps, their mouth and which way they open" {
+    // a bearing seat over a smaller bore, a slot, and a hole for a flat head screw on the other side
+    let s = cad.box(60.0, 40.0, 10.0)?
+    s = cad.drill(s, .{ at: cad.v3(15.0, 20.0, 10.0), axis: cad.Z_AXIS.reversed(), radius: 8.0, mouth: .Counterbore { radius: 11.0, depth: 7.0 } })?
+    s = cad.drill(s, .{ at: cad.v3(50.0, 10.0, 0.0), axis: cad.Z_AXIS, radius: 2.0, mouth: .Countersink { radius: 4.0, degrees: 90.0 } })?
+    let slot = cad.join_all([
+        cad.box(10.0, 4.0, 10.0, .Corner(cad.v3(35.0, 28.0, 0.0)))?, cad.cylinder(2.0, 10.0, .{ at: cad.v3(35.0, 30.0, 0.0) })?, cad.cylinder(2.0, 10.0, .{ at: cad.v3(45.0, 30.0, 0.0) })?,
+    ])?
+    let lines = listed([body("plate", cad.cut(s, slot)?)])
+    assert has(lines, "  hole 16 wide and 3 deep, then 22 wide and 7 deep, through, along z, from (15, 20, 0) to (15, 20, 10)")
+    assert has(lines, "  slot 4 wide, 14 long along x and 10 deep, through, along z, from (40, 30, 0) to (40, 30, 10)")
+    assert has(lines, "  hole a cone from 8 to 4 wide and 2 deep, then 4 wide and 8 deep, through, along z, from (50, 10, 0) to (50, 10, 10)")
+}
+
+test "a rounded edge is no hole or shaft, and a chamfer is no step" {
+    let plate = cad.box(20.0, 20.0, 5.0)?
+    let soft = cad.fillet(plate, plate.edges_at([cad.v3(0.0, 0.0, 2.5)])?, 3.0)?
+    let lines = listed([body("soft", soft)])
+    assert lines[1].starts_with("body 1 \"soft\": 20 x 20 x 5, ")
+    assert !lines.any({ l => l.contains("shaft") || l.contains("disc") || l.contains("hole") })
+    let pin = cad.join_all([cad.cylinder(5.0, 19.0)?, cad.cone(5.0, 4.0, 1.0, .{ at: cad.v3(0.0, 0.0, 19.0) })?])?
+    assert has(listed([body("pin", pin)]), "  shaft 10 wide and 20 long, chamfered, along z, from (0, 0, 0) to (0, 0, 20)")
+}
+
+test "a ring is as wide as its circles, and not as its facets" {
+    // a coarse circle, whose facets end up to 0.2 mm before it
+    let coarse = cad.Tolerance.new(0.01, 5.0)?
+    let ring = cad.cut(cad.cylinder(11.0, 7.0, .{ tolerance: coarse })?, cad.cylinder(4.0, 7.0, .{ tolerance: coarse })?)?
+    let moved = ring.moved(cad.Affine.turn_z(1.3))?
+    assert moved.bounds().size().x < 21.9999
+    let lines = listed([body("608", moved)])
+    assert lines[1].starts_with("body 1 \"608\": 22 x 22 x 7, from (-11, -11, 0) to (11, 11, 7), ")
+    assert has(lines, "  hole 8 wide and 7 deep, through, along z, from (0, 0, 0) to (0, 0, 7)")
+}
+
+test "volumes and areas say no more digits than they have" {
+    assert [about(x) for x in [0.0f64, 0.01234, 3.14159, 27000.0, 36291.984, 99.96]] == ["0", "0.0123", "3.14", "27000", "36300", "100"]
+}
+
+test "patterns of holes are told as such" {
+    let v = cad.v3(0.0, 0.0, 1.0)
+    let six = [cad.v3(10.0 * std.f64.cos(k.to_f64() * std.f64.PI / 3.0), 10.0 * std.f64.sin(k.to_f64() * std.f64.PI / 3.0), 0.0) for k in 0u64..6]
+    assert pattern(six, v) == "evenly on a circle 20 wide around (0, 0, 0), one at (10, 0, 0)"
+    assert pattern([cad.v3(1.0, 0.0, 0.0), cad.v3(3.5, 0.0, 0.0), cad.v3(6.0, 0.0, 0.0)], v) == "in a row, 2.5 apart, from (1, 0, 0) to (6, 0, 0)"
+    assert pattern([cad.v3(1.0, 0.0, 0.0), cad.v3(1.0, 8.0, 0.0)], v) == "8 apart, at (1, 0, 0) and (1, 8, 0)"
+    // one of the three is off, so nothing else is claimed
+    assert pattern([cad.v3(1.0, 0.0, 0.0), cad.v3(3.5, 0.0, 0.0), cad.v3(6.0, 0.1, 0.0)], v) == "at (1, 0, 0), (3.5, 0, 0), (6, 0.1, 0)"
+    // a trapezoid on a circle is no rectangle
+    let odd = [cad.v3(3.0, 4.0, 0.0), cad.v3(-3.0, 4.0, 0.0), cad.v3(4.0, -3.0, 0.0), cad.v3(-4.0, -3.0, 0.0)]
+    assert pattern(odd, v) == "at (3, 4, 0), (-3, 4, 0), (4, -3, 0), (-4, -3, 0)"
+}
+
+test "bodies come by size, copies together, and what is missing first" {
+    let screw = cad.cylinder(1.5, 8.0)?
+    let lines = listed([
+        body("small", cad.box(2.0, 3.0, 4.0)?), body_at("screw", screw, [cad.v3(5.0, 0.0, 0.0), cad.v3(25.0, 0.0, 0.0)]), body("screw (2)", screw.moved(cad.Affine.shift(cad.v3(0.0, 40.0, 0.0)))?),
+        missing("wing", .Surface { kind: "spline", faces: 2 }, 50.0), body("block", cad.box(30.0, 30.0, 30.0)?),
+    ])
+    assert lines[0] == "x.step: 5 bodies, of which 1 COULD NOT BE READ. Lengths in mm, places as (x, y, z)"
+    assert lines[1] == "whole: 51.5 x 51.5 x 50, from (-1.5, -1.5, 0) to (50, 50, 50), with the edges of what could not be read"
+    assert lines[2] == "NOT READ: body 4 \"wing\", because 2 of its faces are of a kind that is not read yet (spline). Its edges span 50 x 50 x 50, from (0, 0, 0) to (50, 50, 50)"
+    let heads = [l.clone() for l in lines if l.starts_with("body") || l.contains("alike")]
+    assert heads.len() == 3 && heads[0].starts_with("body 5 \"block\"") && heads[2].starts_with("body 1 \"small\"")
+    assert heads[1].starts_with("2 bodies alike, 2 \"screw\", 3 \"screw (2)\": 3 x 3 x 8, from (3.5, -1.5, 0) to (6.5, 1.5, 8), ")
+    assert heads[1].contains("It is there 3 times, with its middle at ")
+}
+
+test "plates that differ in where their hole is are no copies" {
+    let plate = cad.box(40.0, 30.0, 5.0)?
+    let a = cad.drill(plate, .{ at: cad.v3(10.0, 10.0, 5.0), radius: 2.0 })?
+    let b = cad.drill(plate, .{ at: cad.v3(30.0, 20.0, 5.0), radius: 2.0 })?.moved(cad.Affine.shift(cad.v3(60.0, 0.0, 0.0)))?
+    let same = a.moved(cad.Affine.shift(cad.v3(0.0, 60.0, 0.0)))?
+    let lines = listed([body("left", a), body("right", b), body("left (2)", same)])
+    assert lines.any({ l => l.starts_with("2 bodies alike, 1 \"left\", 3 \"left (2)\"") }) && lines.any({ l => l.starts_with("body 2 \"right\"") })
+    assert has(lines, "  hole 4 wide and 5 deep, through, along z, from (10, 10, 0) to (10, 10, 5)")
+    assert has(lines, "  hole 4 wide and 5 deep, through, along z, from (90, 20, 0) to (90, 20, 5)")
+}
+
+test "a body without any edges is not counted into the whole in silence" {
+    let lost = files.StepRead { name: "wing", places: [cad.Placement.still()], shape: .Missing(.Damaged(.Cycle)), off: 0.0, span: .None }
+    let lines = listed([body("block", cad.box(30.0, 30.0, 30.0)?), lost])
+    assert lines[1] == "whole: 30 x 30 x 30, from (0, 0, 0) to (30, 30, 30), WITHOUT 1 body whose edges could not be read either"
+    assert lines[2].starts_with("NOT READ: body 2 \"wing\", because its records are damaged: ") && lines[2].ends_with("ImportError.Cycle")
+}
+
+test "a long answer ends in time and says how to get the rest" {
+    // bodies of different sizes, so that none are alike, and more that cannot be read than have a line
+    let bodies: Vec<files.StepRead> = []
+    for i in 1u64..=80 { bodies.push(body("part number $i", cad.box(i.to_f64(), 10.0, 10.0)?)) }
+    for i in 1u64..=12 { bodies.push(missing("shell $i", .Surface { kind: "spline", faces: i }, i.to_f64())) }
+    let text = listing(files.StepModel { bodies: bodies.clone(), unit: 1.0 }, "x.step", .None)
+    assert text.len() < 4000 && text.len() > 3000
+    let lines = text.split("\n")
+    assert lines[2].starts_with("NOT READ: body 92 \"shell 12\"") && lines[5].starts_with("NOT READ: 9 smaller bodies, because of faces of a kind that is not read yet (spline): ") && lines[5].ends_with(" and 3 more")
+    assert lines[6].starts_with("body 80 \"part number 80\": 80 x 10 x 10")
+    assert lines[lines.len() - 2].ends_with("For one body with all it has, add its number or its name to the command")
+    // the body alone has all its faces
+    let one = listed(move bodies, .Some(3))
+    assert one[0] == "x.step, one of 92 bodies. Lengths in mm, places as (x, y, z)" && one.len() == 9
+}
+
+test "a hole is only through when its axis leaves the body" {
+    let up = cad.Z_AXIS.reversed()
+    let block = cad.box(40.0, 40.0, 20.0)?
+    let hole = cad.drill(block, .{ at: cad.v3(20.0, 20.0, 20.0), axis: up, radius: 4.0, depth: .Some(10.0) })?
+    assert has(listed([body("a", hole)]), "  hole 8 wide and 10 deep, open toward +z, from (20, 20, 20) to (20, 20, 10)")
+    // a bottom like a ball, a square one, and a room inside of the block
+    let ball = cad.cut(hole, cad.sphere(4.0, .{ at: cad.v3(20.0, 20.0, 10.0), tolerance: cad.Tolerance.new(0.001, 2.0)? })?)?
+    assert listed([body("a", ball)]).any({ l => l.starts_with("  hole 8 wide and 10 deep, open toward +z, and free for about 4 more behind it, from (20, 20, 20)") })
+    let square = cad.cut(hole, cad.box(4.0, 4.0, 10.0, .Center(cad.v3(20.0, 20.0, 10.0)))?)?
+    assert has(listed([body("a", square)]), "  hole 8 wide and 10 deep, open toward +z, and a narrower opening goes on in its bottom for about 5, from (20, 20, 20) to (20, 20, 10)")
+    let below = cad.cut(hole, cad.box(4.0, 4.0, 30.0, .Center(cad.v3(20.0, 20.0, 10.0)))?)?
+    assert has(listed([body("a", below)]), "  hole 8 wide and 10 deep, open toward +z, and a narrower opening goes through its bottom, from (20, 20, 20) to (20, 20, 10)")
+    let room = cad.cut(hole, cad.box(20.0, 20.0, 6.0, .Center(cad.v3(20.0, 20.0, 7.0)))?)?
+    assert has(listed([body("a", room)]), "  hole 8 wide and 10 deep, open toward +z, and free for about 6 more behind it, from (20, 20, 20) to (20, 20, 10)")
+}
+
+test "a hole around a hub is a groove, also when the hub has a bore" {
+    let wheel = cad.cut(cad.cylinder(20.0, 10.0)?, cad.cylinder(18.0, 8.0, .{ at: cad.v3(0.0, 0.0, 2.0) })?)?
+    let hub = cad.join_all([wheel.clone(), cad.cylinder(6.0, 8.0, .{ at: cad.v3(0.0, 0.0, 2.0) })?])?
+    let bored = cad.cut(hub, cad.cylinder(2.5, 30.0, .{ at: cad.v3(0.0, 0.0, -5.0) })?)?
+    let groove = "  round groove 36 wide and 8 deep, open toward +z, from (0, 0, 10) to (0, 0, 2)"
+    assert has(listed([body("a", hub)]), groove) && has(listed([body("a", bored)]), groove)
+    assert has(listed([body("a", bored)]), "  hole 5 wide and 10 deep, through, along z, from (0, 0, 0) to (0, 0, 10)")
+    // a short post leaves it a hole
+    let post = cad.join_all([wheel, cad.cylinder(6.0, 3.0, .{ at: cad.v3(5.0, 0.0, 2.0) })?])?
+    assert listed([body("a", post)]).any({ l => l.starts_with("  hole 36 wide and 8 deep, open toward +z") && l.contains(", with something standing in it, from ") })
+}
+
+test "a groove for a key is no flat" {
+    let shaft = cad.cylinder(7.0, 60.0)?
+    let key = cad.cut(shaft, cad.box(5.0, 5.0, 30.0, .Corner(cad.v3(4.0, -2.5, 40.0)))?)?
+    let lines = listed([body("a", key)])
+    assert lines.any({ l => l.starts_with("  shaft 14 wide and 60 long, along z, ") && l.ends_with(", with a groove or step 5 wide, whose bottom is 4 from its middle, toward +x from (0, 0, 40) to (0, 0, 60)") })
+    let two = cad.cut(key, cad.box(5.0, 5.0, 30.0, .Corner(cad.v3(-9.0, -2.5, 40.0)))?)?
+    assert listed([body("a", two)]).any({ l => l.contains(", with 2 grooves or steps 5 wide, each with its bottom 4 from its middle, toward ") && l.ends_with(", from (0, 0, 40) to (0, 0, 60)") })
+    let flat = cad.cut(shaft, cad.box(5.0, 20.0, 30.0, .Corner(cad.v3(4.0, -10.0, 40.0)))?)?
+    assert listed([body("a", flat)]).any({ l => l.ends_with(", with a flat 4 from its middle toward +x from (0, 0, 40) to (0, 0, 60)") })
+}
+
+test "two halves of holes with a wall between them are no slot" {
+    let plate = cad.box(60.0, 40.0, 20.0)?
+    let s = plate
+    for (x, side) in [(20.0f64, -1.0f64), (40.0, 1.0)] {
+        let whole = cad.cylinder(5.0, 40.0, .{ at: cad.v3(x, 20.0, -10.0) })?
+        s = cad.cut(s, cad.intersect(whole, cad.box(10.0, 20.0, 50.0, .Center(cad.v3(x + 5.0 * side, 20.0, 0.0)))?)?)?
+    }
+    let lines = listed([body("a", s)])
+    assert has(lines, "  2 holes, each 10 wide and 20 deep, through, along z, round for 180 of 360 degrees, 20 apart, at (20, 20, 0) and (40, 20, 0)") && !lines.any({ l => l.contains("slot") })
+}
+
+test "copies that lie another way round have a box of their own" {
+    let bracket = cad.box(30.0, 10.0, 5.0)?
+    let there = [cad.Placement.still(), (try cad.Placement.new(cad.Affine.turn_z(90.0).then(cad.Affine.shift(cad.v3(100.0, 0.0, 0.0))))).ok() ?? cad.Placement.still(), (try cad.Placement.new(cad.Affine.shift(cad.v3(0.0, 50.0, 0.0)))).ok() ?? cad.Placement.still()]
+    let lines = listed([placed("bracket", bracket, there)])
+    assert lines[1] == "whole: 100 x 60 x 5, from (0, 0, 0) to (100, 60, 5)"
+    assert lines[2] == "body 1 \"bracket\": 30 x 10 x 5, from (0, 0, 0) to (30, 10, 5), about 1500 mm3. It is there 3 times, 2 of them this way round, with its middle 50 apart, at (15, 5, 2.5) and (15, 55, 2.5)"
+    assert lines[3] == "  turned, with its +x toward +y and its +z toward +z: 10 x 30 x 5, from (90, 0, 0) to (100, 30, 5)"
+    // a pin looks the same after a turn around its axis
+    let pin = listed([placed("pin", cad.cylinder(2.0, 8.0)?, there)])
+    assert pin[2].contains("It is there 3 times, with its middle at ") && !pin.any({ l => l.contains("turned") })
+    // copies of what cannot be read count one by one too
+    let lost = files.StepRead { name: "cover", places: [there[0], there[2]], shape: .Missing(.Surface { kind: "spline", faces: 1 }), off: 0.0, span: .Some(bracket.bounds()) }
+    assert listed([lost])[2].ends_with("Its edges span 30 x 10 x 5, from (0, 0, 0) to (30, 10, 5). It is there 2 times, with its middle 50 apart, at (15, 5, 2.5) and (15, 55, 2.5)")
+}
+
+test "one long line leaves room for the others" {
+    // a pipe with 170 ribs beside a plate with a hole
+    let rings: Vec<cad.Solid> = []
+    for i in 0u64..40 { rings.push(cad.cylinder(if i % 2 == 0 { 5.0 } else { 4.0 }, 1.0, .{ at: cad.v3(0.0, 0.0, i.to_f64()) })?) }
+    let plate = cad.drill(cad.box(20.0, 20.0, 5.0)?, .{ at: cad.v3(10.0, 10.0, 5.0), radius: 2.0 })?
+    let lines = listed([body("pipe", cad.join_all(rings)?), body("plate", plate)])
+    assert lines.any({ l => l.starts_with("  shaft 10 wide and 1 long, then 8 wide and 1 long, ") && l.contains(", then 35 more steps, all between 8 and 10 wide, 40 long in all, along z, from ") })
+    assert has(lines, "  hole 4 wide and 5 deep, through, along z, from (10, 10, 0) to (10, 10, 5)")
+    // a reason without end is cut
+    let long = listed([missing("odd", .Surface { kind: "surface ".repeat(1000), faces: 1 }, 5.0), body("plate", plate)])
+    assert long[2].starts_with("NOT READ: body 1 \"odd\", because 1 of its faces is of a kind that is not read yet (surface surface ") && long[2].len() < 910 && long[2].ends_with(" ...")
+    assert has(long, "  hole 4 wide and 5 deep, through, along z, from (10, 10, 0) to (10, 10, 5)")
+}
+
+test "a ball and a ring are as large as their exact faces" {
+    let coarse = cad.Tolerance.new(0.01, 5.0)?
+    let ball = cad.sphere(5.0, .{ tolerance: coarse })?.moved(cad.Affine.turn_x(1.3))?
+    assert ball.bounds().size().z < 9.9999
+    assert listed([body("ball", ball)])[1].starts_with("body 1 \"ball\": 10 x 10 x 10, from (-5, -5, -5) to (5, 5, 5), ")
+}
+
+test "names cannot move the cursor or color the page" {
+    assert tidy("a\n\"b\"\u{1b}[31m\u{202e}c\u{e9}") == "a  b  [31m c\u{e9}"
+}
+
+test "a hole that leans is as deep as its axis, and leaning copies are told apart" {
+    // through a plate of 10 mm along (1, 1, 2), so its axis meets the faces 5 mm apart in x and in y
+    let plate = cad.box(60.0, 60.0, 10.0, .Corner(cad.v3(-30.0, -30.0, 0.0)))?
+    let lean = [cad.Direction.new(cad.v3(1.0, 1.0, 2.0))?, cad.Direction.new(cad.v3(1.0, -1.0, 2.0))?]
+    let made = [cad.cut(plate, cad.cylinder(2.0, 60.0, .{ at: cad.v3(0.0, 0.0, 5.0).minus(d.vector().times(30.0)), axis: d })?)? for d in lean]
+    let one = listed([body("a", made[0])])
+    assert has(one, "  hole 4 wide and 12.247 deep, measured on its axis as it ends on a slope, through, along (0.408, 0.408, 0.816), from (-2.5, -2.5, 0) to (2.5, 2.5, 10)")
+    let both = listed([body("a", made[0]), body("b", made[1])])
+    assert !both.any({ l => l.contains("alike") }) && both.any({ l => l.contains("along (0.408, -0.408, 0.816), from (-2.5, 2.5, 0) to (2.5, -2.5, 10)") })
+    // the ends of a hole across a shaft are no planes
+    let shaft = cad.cut(cad.cylinder(5.0, 40.0)?, cad.cylinder(1.5, 30.0, .{ at: cad.v3(0.0, -15.0, 20.0), axis: cad.Y_AXIS })?)?
+    assert has(listed([body("a", shaft)]), "  hole 3 wide and up to 10 deep, through, along y, from (0, -5, 20) to (0, 5, 20)")
+}

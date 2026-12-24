@@ -1,0 +1,8 @@
+/// `tests`: runs every check of BloodCAD, each as a step that knows which others it needs
+Package {
+    name: "tests"
+    version: "0.1.0"
+    entry: "tests.main"
+    caps: [.Fs, .Stdio, .Env, .Process, .Scheduler, .Clock]
+    deps: [Dep { name: "steps", source: .Path { path: "../steps" }, caps: [.Fs, .Stdio, .Process] }]
+}

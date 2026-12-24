@@ -104,6 +104,21 @@ fn Layer.new(width: u64, height: u64) -> Layer {
     Layer { width, height, depth: Vec.filled(width * height, std.f64.NEG_INFINITY), owner: Vec.filled(width * height, NOTHING) }
 }
 
+/// How many samples show an inner side and have only such samples beside them
+///
+/// Rounding makes single ones along an outline, as on a thread, however many there are. A surface that is turned makes a patch
+fn Layer.turned(l: Layer) -> u64 {
+    let count: u64 = 0
+    if l.width < 3 || l.height < 3 || l.owner.is_empty() { return 0 }
+    for y in 1..(l.height - 1) { for x in 1..(l.width - 1) {
+        let i = y * l.width + x
+        if l.inside(i) && l.inside(i - 1) && l.inside(i + 1) && l.inside(i - l.width) && l.inside(i + l.width) { count += 1 }
+    } }
+    count
+}
+
+fn Layer.inside(l: Layer, i: u64) -> bool { l.owner[i] >= INNER && l.owner[i] < CUT_FACE }
+
 /// A cut in the coordinates of a layer. Places where `x * a + y * b + z * c + d` is positive are gone
 @derive(Copy) struct Blade { a: f64, b: f64, c: f64, d: f64, slack: f64 }
 

@@ -36,6 +36,16 @@ test "the click box of the docs holds its plate" {
     }
 }
 
+test "the card box of the docs opens, and a stiff latch is refused" {
+    let whole = card_box()?
+    // the round eye of the hinge reaches over the bed by 6.2 mm
+    assert example_faults("card box", whole, cad.v3(92.0, 75.2, 12.4))? == ""
+    // box and lid come off the bed as two bodies, 0.3 mm apart
+    assert cad.union(whole.first(), whole.second())?.bodies().len() == 2
+    let force = try { let _ = stiff_latch()?; 0.0 } catch { cad.JointError.WrongForce { force, .. } => force, _ => ? }
+    assert (force - 17.59).abs() < 0.01
+}
+
 test "the long cover of the docs fits together" {
     let made = long_cover()?
     assert flaws(made.back)? == "" && flaws(made.front)? == "" && made.back.shell_count() == 1 && made.front.shell_count() == 1

@@ -6,6 +6,8 @@ What tripped up people writing their first parts in Blood 0.0.19. `blood guide l
 | --- | --- |
 | `untyped_literal: the float literal has no type` | A bare float needs a type suffix: `let width = 0.0f64`. In a list, annotating the first element is enough: `[(-0.5f64, 1.0f64), (0.5, 2.0)]`, `[-1.0f64, 1.0]` |
 | ``expected `cad.Loop.polygon<T0>`, found `[cad.V2]` `` | A list comprehension cannot appear directly inside a call. Bind it first: `let points: Vec<cad.V2> = [cad.v2(x, y) for (x, y) in corners]`, then `polygon(points)` |
+| ``expected `]`, found `for` `` | A list comprehension takes one `for`. For pairs, fill a list in two loops: `let holes: Vec<cad.V2> = []`, then `for x in xs { for y in ys { holes.push(cad.v2(x, y)) } }` |
+| ``expected `kit.Error<T0, T1>`, found `cad.Solid` `` or ``expected `kit.Chosen<T0, T1>` `` at `kit.step` | It wants the result and not the shape, so `try` goes before the call and `?` only at the end: `kit.step("the bevel", try cad.chamfer(part, edges, .Even(1.0)))?` |
 | `no method .push on [...; 1]` | An array literal has fixed length. Give a growing list a `Vec` type: `let parts: Vec<cad.Solid> = [first]` |
 | `no method .iter` | `for x in list`, or `list.map({ x => ... })` and `list.any({ x => ... })` directly on the list |
 | `` no method `.contains` on `[f64; 2]` `` | A list in place has none: `[1.0f64, 3.0].any({ v => v == x })`. A list with a `Vec` type has it |
@@ -25,6 +27,11 @@ What tripped up people writing their first parts in Blood 0.0.19. `blood guide l
 | The characters of a string | `for c in text.chars() { ... }`. Compare with `c == '4'`, and get a string back with `std.text.from_scalar(c)` |
 | `expected (), found ...` at the end of a test | The last line of a test gives nothing back. Write `let _ = dbg(volume)` |
 | A formatter | There is none yet, so `blood fmt` does nothing |
+
+## Values that are gone, and names that are not there
+
+| You see or want | Write |
+| --- | --- |
 | `use of moved value` | A solid passed into a list or a consuming call is moved. Pass a clone instead: `cad.cut_all(block, [first.clone(), second])` |
 | `... is not bound` | There is no such name here. A name that `is .Some(wall)` gives lives only in that expression. For later lines, write `let .Some(wall) = part.thinnest_wall()? else { return }` |
 | A value is gone after `dbg` | `dbg` moves lists and structs and returns them: `let parts = dbg(parts)`. Numbers are copied |

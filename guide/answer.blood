@@ -76,21 +76,38 @@ fn Guide.answer(g: Guide, asked: str) -> Option<str> {
     if g.by_name.lookup(q) is .Some(i) { return .Some(g.call(i)) }
     let found = g.check_named(q)
     if found.is_none() { found = g.error_named(q) }
+    if found.is_none() { found = g.field_named(q) }
     if found.is_none() { found = g.call_named(q) }
-    if found.is_none() { found = g.message(q) }
+    // a function and a field can have the same name
+    if found is .Some(first) {
+        let more: Option<str> = if q.contains(".") { .None } else { g.fields_called(q, MOST - std.num.min(first.len() + 1, MOST)) }
+        let .Some(fields) = more else { return .Some(first.clone()) }
+        // what `view` and `check` have is not for models
+        return .Some(if first.starts_with("view.") || first.starts_with("check.") { with(fields, .Some(first.clone())) } else { with(first, .Some(fields.clone())) })
+    }
+    let fields = g.fields_called(q, MOST_LINES)
+    if fields.is_none() { found = g.message(q) }
     // STEP is the page about those files, and not each section with a step
     if found.is_none() { found = g.section_exactly("${std.text.ascii_lower_str(q)}.md") }
     // words would find something else than a name with a mistake
-    if found.is_none() && !is_full_name(q) { found = g.words_named(q) }
-    found
+    if found.is_none() && (if is_name(q) { g.pages.sections.any({ s => count_of(s.text, q) > 0 }) } else { fields.is_some() || !g.is_misspelled(q) }) { found = g.words_named(q) }
+    let .Some(own) = fields else { return found }
+    if is_name(q) { return .Some(own.clone()) }
+    let about = found ?? ""
+    // the name of a field can be a task too, such as `supports`. A part of an error has least to say about it
+    if !about.is_empty() && before(own, "\n").contains("Error.") && own.len() + about.len() + 1 <= MOST { return .Some(with(about, .Some(own.clone()))) }
+    .Some(with(own, .Some(if own.len() + about.len() + 1 > MOST { g.sections_about(q) } else { about })))
 }
+fn with(first: str, more: Option<str>) -> str { if more is .Some(text) && !text.is_empty() { "$first\n$text" } else { first.clone() } }
+/// Whether somebody means a thing of a program and no task, such as `min_wall` or `cad.filet`
+fn is_name(q: str) -> bool { all_of(q, { b => is_of_call(b) }) && (q.contains("_") || is_full_name(q)) }
 /// Such as `models.md#fits`
 fn is_page_name(q: str) -> bool { let page = before(q, "#"); !q.contains(" ") && page.len() > 3 && page.ends_with(".md") }
 /// Such as `cad.filet`
 fn is_full_name(q: str) -> bool { all_of(q, { b => is_of_call(b) }) && SPACES.any({ s => q.starts_with("$s.") && q.len() > s.len() + 1 }) }
 
 /// The packages that models use, the first of them the most
-const SPACES: [str; 6] = ["cad", "kit", "print", "files", "view", "check"]
+const SPACES: [str; 7] = ["cad", "kit", "print", "files", "view", "step", "check"]
 
 // ---- lines of check facts
 
@@ -164,14 +181,22 @@ fn Guide.start(g: Guide) -> str {
     "${g.command} WORDS ...   prints only the answer to one or more of these:
   a task          ${g.topic("snap fit")}
   a call or type  ${g.topic("cad.fillet")}
+  an option       ${g.topic("most_reach")}, or any other field or case
   a section       ${g.topic("models.md#fits")}
   an error        ${g.topic("FeatureError.TooLarge")}, or the message in quotes
 
 $tasks"
 }
 
-/// The titles and calls that share the most groups of three letters with the topic
+/// The names that are most like the topic, and the titles and calls that share the most groups of three letters with it
 fn Guide.nothing(g: Guide, asked: str) -> str {
+    if field_asked(without_spaces_around(asked)) is .Some(q) {
+        let nearest = g.nearest_names(q)
+        if !nearest.is_empty() {
+            // the one name that it can be needs no other help
+            return with("Nothing about \"$asked\".$nearest", if nearest.starts_with(" The nearest name is") { .None } else { .Some(g.sections_about(q)) })
+        }
+    }
     let own = bare(asked)
     let points: Vec<f64> = []
     for s in g.pages.sections { points.push(alike(own, bare(s.title))) }

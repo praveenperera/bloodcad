@@ -165,7 +165,7 @@ fn Model.measure(m: Model, a: Asked) -> Found {
             let b = Bore { hole, outline, end, flat, through, ring, arc, within, rim: outline.rim(within, arc) }
             for l in lines {
                 if l.ranges.is_empty() { all.push(b.at_place(s, l.frame, .None, l.pinned)) }
-                for r in l.ranges { all.push(b.at_place(s, l.frame, .Some(r), false)) }
+                for r in l.ranges { all.push(b.in_range(s, l.frame, r)) }
             }
             together(all)
         }

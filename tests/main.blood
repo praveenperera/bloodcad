@@ -1,0 +1,89 @@
+namespace tests
+
+const USAGE: str = "usage: blood run tests.main -- [kernel|stress|library|programs|ladder]   every check, or those of a part
+       blood run tests.main -- only NAME ...                             some checks, and what they need
+       blood run tests.main -- parity [--write]                          the cases against brepjs, and docs/parity.tsv
+       blood run tests.main -- list                                      the names of the checks"
+
+/// What the command line asks for
+@derive(Eq, std.Show) enum Wish {
+    All
+    Of(Part)
+    Only(Vec<Check>)
+    Parity { write: bool }
+    List
+}
+
+/// What is wrong with a command line
+struct Misuse { why: str }
+
+fn Wish.parse(args: [str]) -> Wish fails { Misuse } {
+    if args.is_empty() { return .All }
+    if args[0] == "only" && args.len() > 1 {
+        let wanted: Vec<Check> = []
+        for name in args[1..args.len()] {
+            let .Some(one) = every_check().find({ one => one.name == name }) else { fail Misuse { why: "there is no check $name" } }
+            wanted.push(one.check)
+        }
+        return .Only(wanted)
+    }
+    if args[0] == "parity" && (args.len() == 1 || (args.len() == 2 && args[1] == "--write")) { return .Parity { write: args.len() == 2 } }
+    if args.len() == 1 {
+        if args[0] == "list" { return .List }
+        for part in all_parts() { if part.name() == args[0] { return .Of(part) } }
+    }
+    fail Misuse { why: USAGE }
+}
+
+/// The checks of a part
+fn Part.checks(part: Part) -> Vec<Check> { [one.check for one in every_check() if one.parts.contains(part)] }
+
+fn obey(wish: Wish) -> bool needs { Shop, std.sys.Clock, std.sys.Env } fails { Fault, std.sys.IoError } {
+    if wish is .List { for one in every_check() { steps.tell("${one.name}  (${std.text.join([part.name() for part in one.parts], ", ")})") }; return true }
+    if !std.sys.Fs.exists("cad/package.blood")? { fail Fault { why: "run this in the folder of BloodCAD" } }
+    std.sys.Fs.make_dir_all("build/db")?
+    steps.alone("build/db/tests.lock", "waiting for another run of the checks", { => in_order(wish)? })?
+}
+
+/// The only run of this program here
+fn in_order(wish: Wish) -> bool needs { Shop, std.sys.Clock, std.sys.Env } fails { Fault, std.sys.IoError } {
+    let repo = std.sys.Fs.resolve(".")?
+    let .Some(home) = std.sys.Env.var("HOME") else { fail Fault { why: "HOME is not set" } }
+    // not below the repository, since the compiler and git would find it there. Each clone has one folder, so a run that somebody
+    // stopped leaves nothing behind for good
+    let work = "$home/.cache/bloodcad-tests/${std.enc.hex_str(std.crypto.sha256(std.bytes.of_str(repo)).to_vec())[0..16]}"
+    forget(work)?
+    std.sys.Fs.make_dir_all(work)?
+    // a copy, which stays when somebody builds this program again
+    let own = "$work/tests"
+    let _ = std.sys.Fs.copy_file(std.sys.Fs.resolve("/proc/self/exe")?, own)?
+    let room = Room { repo, work: work.clone(), own, path: std.sys.Env.var("PATH") ?? "" }
+    if !std.sys.Fs.exists("verify/node_modules")? { steps.tell_all(must(steps.child("npm", ["--prefix", "verify", "ci"]))?) }
+    let all: Vec<Check> = [one.check for one in every_check()]
+    let good = match wish {
+        .Parity { write } => parity(room, write)?
+        .Only(checks) => Plan.of(checks).run(room)?
+        .Of(part) => Plan.of(part.checks()).run(room)?
+        .All | .List => Plan.of(all).run(room)?
+    }
+    if good { forget(work)? } else { steps.tell("== what they made is in $work, until the next run") }
+    if good && !(wish is .Parity { .. }) { steps.tell("== ${wish.name()} checks passed") }
+    good
+}
+
+fn Wish.name(wish: Wish) -> str { match wish { .Of(part) => part.name(), .Only(_) => "these", _ => "all" } }
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let called = std.sys.Env.arg0_bytes() ?? std.bytes.Bytes.new()
+        try {
+            if StandIn.of(called.to_str()?) is .Some(other) && std.sys.Env.var(STAND_INS) is .Some(folder) { return other.work(folder, std.os.args())? }
+            if obey(Wish.parse(std.os.args())?)? { 0 } else { 1 }
+        } catch {
+            std.Malformed { .. } => { steps.say("tests: a word of the command line is no text"); 2 }
+            Misuse { why } => { steps.say(why); 2 }
+            Fault { why } => { steps.say(why); 1 }
+            std.sys.IoError { kind, path } => { steps.say("tests: ${steps.trouble(std.sys.IoError { kind, path })}"); 1 }
+        }
+    }
+}

@@ -1,0 +1,165 @@
+namespace step
+
+/// Lines through a solid, which tell where it is open and where something stands in the way
+///
+/// The places are seen from an axis: x and y across it, and z along it. Only the triangles near the axis are here
+struct Sight { triangles: Vec<[cad.V3; 3]> }
+
+/// A place where a line passes the surface, `at` mm from its start, into the material or out of it
+@derive(Copy) struct Pass { at: f64, enters: bool }
+
+/// The triangles that come closer to an axis than `radius`
+fn sight_along(s: cad.Solid, axis: cad.Axis, radius: f64) -> Sight {
+    let v = axis.direction.vector()
+    let (x, y) = sides_of(v)
+    let places: Vec<cad.V3> = []
+    for p in s.points() {
+        let d = p.minus(axis.through)
+        places.push(cad.v3(d.dot(x), d.dot(y), d.dot(v)))
+    }
+    let corners = s.corners()
+    let out: Vec<[cad.V3; 3]> = []
+    for t in 0..(corners.len() / 3) {
+        let (a, b, c) = (places[corners[3 * t]], places[corners[3 * t + 1]], places[corners[3 * t + 2]])
+        if a.x.min(b.x).min(c.x) > radius || a.x.max(b.x).max(c.x) < -radius || a.y.min(b.y).min(c.y) > radius || a.y.max(b.y).max(c.y) < -radius { continue }
+        out.push([a, b, c])
+    }
+    Sight { triangles: out }
+}
+
+/// Where a line passes the surface, in its order. `way` has a length of one
+fn Sight.passes(s: Sight, from: cad.V3, way: cad.V3) -> Vec<Pass> {
+    let out: Vec<Pass> = []
+    for t in s.triangles {
+        let (a, b, c) = (t[0], t[1], t[2])
+        let (u, v) = (b.minus(a), c.minus(a))
+        let n = u.cross(v)
+        let slope = n.dot(way)
+        if slope.abs() <= 1e-12 * n.len() { continue }
+        let d = from.minus(a)
+        let q = d.cross(way)
+        let (i, j) = (-v.dot(q) / slope, u.dot(q) / slope)
+        if i < 0.0 || j < 0.0 || i + j > 1.0 { continue }
+        out.push(Pass { at: -n.dot(d) / slope, enters: slope < 0.0 })
+    }
+    out.sort_by { a, b => if a.at < b.at { std.Ordering.Less } else if a.at > b.at { std.Ordering.Greater } else { std.Ordering.Equal } }
+    out
+}
+
+/// Whether there is material at a place of the line
+fn is_filled(row: [Pass], at: f64) -> bool {
+    let depth: i64 = 0
+    for p in row { if p.at < at { depth += if p.enters { 1 } else { -1 } } }
+    depth > 0
+}
+
+/// How far it is from a place of the line to the next material. `None` when nothing follows
+fn free_after(row: [Pass], at: f64) -> Option<f64> {
+    if is_filled(row, at) { return .Some(0.0) }
+    for p in row { if p.at >= at && p.enters { return .Some(p.at - at) } }
+    .None
+}
+
+/// Whether something stands between two places of the line, with room on both sides of it
+fn stands_between(row: [Pass], from: f64, to: f64) -> bool {
+    let entered = false
+    for p in row {
+        if p.at <= from || p.at >= to { continue }
+        if p.enters { entered = true } else if entered { return true }
+    }
+    false
+}
+
+/// How a hole ends
+@derive(Copy) enum Mouth {
+    Shut
+    /// `narrow` when only a smaller opening goes on. `free` is how far, and `None` means out of the body
+    Open { narrow: bool, free: Option<f64> }
+}
+
+/// The end that a hole is told from has the most points
+fn Mouth.points(m: Mouth) -> u64 {
+    match m {
+        .Shut => 0
+        .Open { narrow, free } => (if narrow { 1 } else { 3 }) + (if free is .None { 1 } else { 0 })
+    }
+}
+
+/// Lines beside each other by this much do not run along the edges that lie in round numbers
+const ASIDE: cad.V3 = cad.v3(7.31e-5, 3.77e-5, 0.0)
+
+/// A direction across the axis
+fn across(angle: f64, far: f64) -> cad.V3 { cad.v3(far * std.f64.cos(angle), far * std.f64.sin(angle), 0.0) }
+
+/// At how many angles there is material right beside the wall of a hole, or inside of a shaft
+fn Sight.count_at(s: Sight, angles: [f64], wide: f64, z: f64) -> u64 {
+    let n: u64 = 0
+    for a in angles { if is_filled(s.passes(across(a, 0.45 * wide), cad.v3(0.0, 0.0, 1.0)), z) { n += 1 } }
+    n
+}
+
+/// How many of three heights have something that stands in the hole and does not touch its wall
+fn Round.standing(r: Round, s: Sight) -> u64 {
+    let n: u64 = 0
+    for share in [0.1f64, 0.5, 0.9] {
+        let z = r.low() + share * (r.high() - r.low())
+        let reach = r.width_at(z) / 2.0
+        reach -= (0.02 * reach).max(0.03)
+        let seen = false
+        for k in 0u64..6 {
+            let row = s.passes(ASIDE.plus(cad.v3(0.0, 0.0, z)), across(0.0371 + k.to_f64() * std.f64.PI / 6.0, 1.0))
+            if stands_between(row, -reach, reach) { seen = true }
+        }
+        if seen { n += 1 }
+    }
+    n
+}
+
+/// Sees how a hole or a shaft ends and whether something stands in it. `parts` is how much of the circle is there
+fn Round.look(mut r: Round, s: cad.Solid, parts: [bool]) {
+    let sight = sight_along(s, r.axis, r.widest() / 2.0)
+    let (low, high) = (r.low(), r.high())
+    let beyond = 0.01f64.min((high - low) / 4.0)
+    // eight angles, without those where the round side is missing
+    let angles: Vec<f64> = []
+    for k in 0u64..8 {
+        let p = (k * PARTS + PARTS / 2) / 8
+        if parts[p] { angles.push((p.to_f64() + 0.46) * 2.0 * std.f64.PI / PARTS.to_f64() - std.f64.PI) }
+    }
+    let (at_low, at_high) = (r.pieces[0].start, r.pieces[r.pieces.len() - 1].end)
+    if !r.hollow {
+        r.low_end = if 2 * sight.count_at(angles, at_low, low - beyond) > angles.len() { .Shut } else { .Open { narrow: false, free: .None } }
+        r.high_end = if 2 * sight.count_at(angles, at_high, high + beyond) > angles.len() { .Shut } else { .Open { narrow: false, free: .None } }
+        return
+    }
+    let standing = if r.slot is .Some(_) { 0 } else { r.standing(sight) }
+    r.inside = if standing == 0 { .Empty } else if standing == 3 { .Core } else { .Post }
+    let start = ASIDE
+    if r.inside == .Core {
+        // right beside the wall, as something is in the middle
+        if !angles.is_empty() { start = across(angles[0], 0.485 * r.widest()) }
+    } else if r.share < 0.6 {
+        // where half of the circle is gone, the axis may run along the wall beside it
+        let middle = cad.v3(0.0, 0.0, 0.0)
+        for a in angles { middle = middle.plus(across(a, 1.0)) }
+        if middle.len() > 1e-6 { start = middle.unit().times(0.25 * at_low.min(at_high)).plus(ASIDE) }
+    }
+    let ahead = sight.passes(start, cad.v3(0.0, 0.0, 1.0))
+    let back = [Pass { at: -p.at, enters: !p.enters } for p in ahead]
+    back.reverse()
+    let is_plain = r.slot is .None && r.inside == .Empty
+    r.low_end = mouth(free_after(back, beyond - low), beyond + r.start() - low, is_plain && sight.count_at(angles, at_low, low - beyond) > 0)
+    r.high_end = mouth(free_after(ahead, high + beyond), beyond + high - r.end(), is_plain && sight.count_at(angles, at_high, high + beyond) > 0)
+}
+
+/// `free` counts from a place that lies `beyond` the end on the axis
+fn mouth(free: Option<f64>, beyond: f64, narrow: bool) -> Mouth {
+    let .Some(d) = free else { return .Open { narrow, free: .None } }
+    if d == 0.0 { .Shut } else { .Open { narrow, free: .Some(d + beyond) } }
+}
+
+/// How wide it is at a place along the axis
+fn Round.width_at(r: Round, z: f64) -> f64 {
+    for p in r.pieces { if z <= p.to { return p.start + (p.end - p.start) * std.f64.clamp((z - p.from) / (p.to - p.from), 0.0, 1.0) } }
+    r.pieces[r.pieces.len() - 1].end
+}

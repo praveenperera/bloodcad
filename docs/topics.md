@@ -36,17 +36,19 @@
 | Lattices, infill inside a wall, smooth joins between solids (`blend`), also where a rounding does not fit | [fields.md](fields.md) |
 | Sizes, walls, gaps and distances in numbers, picking faces and edges, repair, scans, colors | [inspect.md](inspect.md) |
 | Find holes, slots, pockets, bosses and rounds with their sizes, also in an STL or 3MF file | [inspect.md](inspect.md#features-of-a-part) |
+| Change one thing in a finished part, also in an STL or 3MF file: another hole size, a hole or boss moved, a wall moved, a round or chamfer changed or taken away | [inspect.md](inspect.md#change-a-finished-part) |
 | Letters, numbers and signs | [text.md](text.md), `models/nameplate/` |
 | Letters, grips, textures and pictures on curved faces, also all around a vase | [surface-detail.md](surface-detail.md), `models/vase/` |
 | Two or more colors in one part | [models.md](models.md#several-filaments), `models/nameplate/` with `lettering=inlaid` |
-| Hinges, also between the flat bars of a clamp, snap fits, slides, latches, ball joints, lids with threads, and pockets for nuts, inserts and bearings | [joints.md](joints.md) |
+| Hinges, also between the flat bars of a clamp, snap fits, latches for lids that open often, slides, ball joints, lids with threads, and pockets for nuts, inserts and bearings | [joints.md](joints.md) |
 | Gears, racks and worms, mates that place parts, and movements in a test | [mechanisms.md](mechanisms.md) |
 | Step drives, also known as Geneva drives, which turn a wheel by even steps | [mechanisms.md](mechanisms.md#step-drives) |
-| Whole parts to copy from | `models/ladder/`, `models/starter/`, `models/crank/`, `models/handle/`, `models/vase/`, `examples/bassinet/` |
+| Whole parts to copy from | `models/ladder/`, `models/starter/`, `models/crank/`, `models/cardbox/`, `models/handle/`, `models/vase/`, `examples/bassinet/` |
 | Logos and parts from SVG, DXF, STL, OBJ or 3MF files | [README](../README.md#print) |
 | A model from a scan app or a 3D generator, as a GLB file | [inspect.md](inspect.md#models-from-scan-apps-and-3d-generators) |
 | Pictures: other sides, cuts, zoom, marks | [pictures.md](pictures.md) |
 | The files that `export` writes | [printing.md](printing.md#the-files) |
 | A STEP file for a CAD program, with `export --step` | [step.md](step.md) |
+| A motor, bearing or sensor from its STEP file: sizes, holes and shafts, with `step` | [step.md](step.md) |
 | Updating a part in an existing OrcaSlicer project | [orcaslicer.md](orcaslicer.md) |
 | How far to trust a result, and whether something works at all | [kernel.md](kernel.md), [parity.md](parity.md) |
