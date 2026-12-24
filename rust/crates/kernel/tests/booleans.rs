@@ -653,3 +653,28 @@ fn a_plane_halves_a_solid() {
     assert!(miss.front.is_none());
     assert_eq!(miss.back.unwrap().triangle_count(), part.triangle_count());
 }
+
+#[test]
+fn a_cavity_stays_with_the_part_around_it() {
+    let shell = cube(6.0, 0.0, 0.0, 0.0)
+        .cut(&cube(4.0, 0.0, 0.0, 0.0))
+        .unwrap();
+    let both = shell.union(&cube(2.0, 0.0, 0.0, 0.0)).unwrap();
+    assert_eq!(both.shell_count(), 3);
+    let mut volumes: Vec<f64> = both.bodies().unwrap().iter().map(Solid::volume).collect();
+    volumes.sort_by(f64::total_cmp);
+    assert_eq!(volumes.len(), 2);
+    assert_near(volumes[0], 8.0, 1e-9);
+    assert_near(volumes[1], 152.0, 1e-9);
+}
+
+#[test]
+fn a_point_in_a_hollow_is_outside_and_one_close_behind_a_wall_inside() {
+    let whole = between(ORIGIN, v3(20.0, 20.0, 20.0));
+    let hollow = between(v3(5.0, 5.0, 5.0), v3(15.0, 15.0, 15.0));
+    let s = whole.cut(&hollow).unwrap();
+    assert!(s.contains(v3(2.0, 3.0, 4.0)) && s.contains(v3(0.001, 3.0, 4.0)));
+    // in the hollow, and beside the solid
+    assert!(!s.contains(v3(7.0, 8.0, 9.0)) && !s.contains(v3(-1.0, 3.0, 4.0)));
+    assert!(!s.contains(v3(-0.001, 3.0, 4.0)));
+}
