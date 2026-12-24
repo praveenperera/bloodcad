@@ -19,6 +19,7 @@ mod hints;
 mod joined;
 mod large;
 mod leaning;
+mod lines_on_faces;
 mod model;
 mod paths;
 mod places;

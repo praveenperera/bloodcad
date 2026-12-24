@@ -357,6 +357,9 @@ fn build() -> Result<Design> {
 - `solid.gripped(on: skin, length: 16mm)?` cuts grooves for a hand around a knob, `.Diamond(30deg)`, `.Straight` or `.Diagonal(angle)`.
   `raised_texture(map, on: skin, span: .Around(12), height)?` and `engraved_texture` lay a picture of heights on a face. The map is a
   `height_map(rows)` of numbers from 0 to 1, or a picture. The part is the `solid` of what they give
+- `path.on_skin(skin)?` and `outline.on_skin(skin)?` lay a line on a face as a `Wire`, for a `sweep` or a surface that starts there. A slanted
+  line on a cylinder becomes a screw line, and may go around several times
+- `skin.bend()` is the `bend` of a text that stays level around a cone, as in `font.draw(name, size: 6mm, bend: skin.bend())?`. Other faces have none
 - `solid.unrolled_at(at, up)?` gives the edge of a face as a flat `outline()`, and its `skin()` lays a changed one back
 - `solid.balance(1.24g/cm3)?` has the `mass()`, the `center()` and `inertia_around(axis)`, and `balance_of([a, b])?` takes two materials as one
 - `STANDARD_NOZZLE.check_drawing(drawing)?` refuses strokes and gaps that a printer leaves out. `check_relief(0.6mm, .Upright)?`, `check_grip(grip)?`
