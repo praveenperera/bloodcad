@@ -104,5 +104,4 @@ bends more tightly than the relief is deep. `stress skins inlay 1 3000` judges 3
 The pipes of `stress textures free-pipe` are a tube around a bend by a formula, as sweeps of free surfaces are not here yet. Both engines get the
 same ones for the comparison.
 
-Two tests of inlays use other shapes than in Blood, as rounded edges and smooth lofts are not here yet: the rounded hole is a turned one,
-and the free handle has 40 flat bands instead of 8 smooth ones.
+One test of inlays uses another shape than in Blood, as smooth lofts of profiles are not here yet: the free handle has 40 flat bands instead of 8 smooth ones.
