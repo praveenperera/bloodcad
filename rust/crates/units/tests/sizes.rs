@@ -188,14 +188,14 @@ fn a_count_is_scaled_with_one_rounding() {
             let power = (bits % 16) as i32 + 1016 - 1075;
             let whole = u128::from(bits >> 12 | 1 << 52);
             // `whole * digits / 10` in units of `2^power`, so the power moves into the value
-            let value = unit.store(count) * 2_f64.powi(-power);
+            let value = unit.store(count) * (1_u64 << -power) as f64;
             assert_eq!(
                 is_nearest(value, whole * digits, 1),
                 Some(true),
                 "{count}{symbol}"
             );
             // the other way round there is no decimal, so it is `value * digits` that has to be near `whole * 10`
-            let back = unit.count(count) * 2_f64.powi(-power);
+            let back = unit.count(count) * (1_u64 << -power) as f64;
             assert!(
                 is_quotient(back, whole * 10, digits),
                 "{count}mm in {symbol}"

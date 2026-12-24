@@ -295,7 +295,7 @@ mod tests {
             let twice = (u128::from(count) << 41) / u128::from(DOWN);
             // only a half behind an even number of 53 bits tells the rest from none
             if twice >> 53 == 1 && twice % 4 == 1 {
-                let up = (twice / 2 + 1) as f64 / 2_f64.powi(40);
+                let up = (twice / 2 + 1) as f64 / (1_u64 << 40) as f64;
                 assert_eq!(scaled(count as f64, 1, DOWN), up, "{count}");
                 tried += 1;
             }
