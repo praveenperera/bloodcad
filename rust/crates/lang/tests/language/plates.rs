@@ -50,13 +50,22 @@ fn a_spot_puts_parts_closer_than_boxes_around_them_could_lie() {
 #[test]
 fn a_spot_that_makes_no_sense_is_refused_at_its_part() {
     let seam = "seam(plane(at: (30mm, 0mm, 0mm), facing: X)?, .Flat)?";
-    let split = format!("split(\"second\", angle, seams: [{seam}], plate: 1, spot: (0mm, 0mm))");
+    let split =
+        |more: &str| format!("split(\"second\", angle, seams: [{seam}], {more}spot: (0mm, 0mm))");
+    // the reason is the same without a plate, since adding one would not help
+    let (placed, split) = (split("plate: 1, "), split(""));
     for (call, at, code, hint) in [
         (
             "part(\"second\", angle, spot: (35mm, 30mm))",
             "part(\"second\", angle, spot: (35mm, 30mm))",
             "bad_options",
             "name the plate too, as in `plate: 1`",
+        ),
+        (
+            &*placed,
+            &*placed,
+            "bad_options",
+            "give it a plate, or none",
         ),
         (&*split, &*split, "bad_options", "give it a plate, or none"),
         (
