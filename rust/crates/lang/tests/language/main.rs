@@ -21,5 +21,7 @@ mod refusals;
 mod repairs;
 mod runs;
 mod shapes;
+mod springs;
+mod sweeps;
 mod together;
 mod walls;

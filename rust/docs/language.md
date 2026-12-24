@@ -260,6 +260,31 @@ fn build() -> Result<Design> {
   plane faces. Each turns around the line where it meets the plane
 - A wall that would close the shape or the hole before its end is refused
 
+## Sweeps, pipes and springs
+
+- `bar.sweep(along: path)?` moves a drawing along a `Wire`, with its origin on the path. `wall: .Inside(1mm)` leaves a tube inside the outline and
+  `.Outside(1mm)` one around it. A drawing has one area here. A bend that is too tight is refused, with its place and a radius that works
+- `wire_bent(corners, radius: 12mm)?` puts an arc at every corner, as a tube is bent. `wire_helix(radius: 20mm, pitch: 5mm, height: 30mm, around: Z)?`
+  climbs around an axis, to the other side with `hand: .Left`. `wire(points)?` has sharp corners, `wire_through(points)?` is smooth, and there are
+  `wire_arc`, `wire_tangent_arc`, `wire_circle` and `wire_bezier`. `path.on(plane)` lays a drawn path into space, and `joined_wires([a, b])?`
+  makes one of several. `wire.at(0.5)?` and `wire.direction(0.5)?` tell a place on it, and `wire.reversed()` runs back
+- `up: Y` says where the y of the drawing points at the start, which is `Z` without it. `frame` says how it turns from there: `.Steady` for pipes and
+  handles, `.Upright(Z)` for ramps and rails that must not tip, `.Bending` or `.Toward(wire)`
+- `twist: .Total(90deg)`, `.Eased(90deg)` or `.TurnEvery(80mm)` turns it on top of that, and `size: .To(0.5)`, `.EasedTo(0.5)`, `.WidthTo(wire)`,
+  `.ReachTo(wire)` or `.Guides(right: a, left: b)` lets it grow. Both take stops: `twist: .Stops([twist_at(0, 0deg), twist_at(1, 90deg)])` and
+  `size: .Stops([size_at(part: 0, x: 1, y: 1), size_at(part: 1, x: 2, y: 1)])`, or `.EvenStops(..)` for an even rate between them
+- `sweep_between([drawing_at(0, square), drawing_at(1, round)], along: path, change: .Eased)?` goes from drawing to drawing on its way, with the same
+  options. `.Straight` leaves a crease at each stop, and `.Smooth(0.1mm)` is what it does without a `change`
+- `pipe([pipe_arm(run, bore: 10mm), pipe_arm(branch, bore: 6mm)], wall: 1.5mm)?` has one passage through all arms, and `rounded_pipe` also rounds
+  the crotches by a `radius`. An arm starts inside of another one, or ends with it
+- `compression_spring(wire: .Round(2mm), coil: 16mm, turns: 5, rise: .Length(40mm))?.solid` stands on the ground. The coil is measured from the middle
+  of the wire to the middle of the wire. `wire` may be a `.Strip(width: 3mm, height: 2mm)`, `rise` a `.Pitch(6mm)`, `shape` a `.Cone(10mm)` or a
+  `.Barrel(20mm)`, and `ends` one of `.ClosedGround`, `.Closed`, `.OpenGround` and `.Open`
+- `extension_spring(wire: 2mm, coil: 14mm, turns: 6)?` has a hook at each end. `upper: .Loop(across: 10mm)` is another one, and `.Off` none.
+  `torsion_spring(wire: .Round(2mm), coil: 20mm, turns: 4.25, lower_leg: 15mm, upper_leg: 15mm)?` has two legs. Both leave a `gap` of 0.4 mm between
+  their coils, as printed coils that touch fuse
+- A spring also has its `free_length`, `solid_length`, `pitch` and `path`. Coils that would touch are refused
+
 ## Changes of a finished part
 
 - `part.drill(at: (0mm, 0mm, 5mm), way: -Z, radius: 2.1mm, head: .Countersink(4.2mm, 90deg))?` drills all the way through from where the drill
