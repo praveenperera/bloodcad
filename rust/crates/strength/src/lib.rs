@@ -24,6 +24,7 @@ mod decide;
 mod evidence;
 mod gap;
 mod limit;
+mod pieces;
 mod profile;
 #[cfg(kani)]
 mod proofs;
@@ -41,6 +42,7 @@ pub use evidence::{
 };
 pub use gap::{Beyond, Gap, Need, Unfit, UnfitData};
 pub use limit::{Limit, Stiffness};
+pub use pieces::{InPieces, Pieces};
 pub use profile::{Product, Profile, ProfileError, ProfileKind};
 pub use question::{
     Ask, Lasts, Lines, Load, Place, Print, Question, QuestionError, Service, Stacked, Supports,

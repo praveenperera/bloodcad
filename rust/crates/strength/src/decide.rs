@@ -111,6 +111,11 @@ impl LimitRange {
         self.careful
     }
 
+    /// Bars may have carried nothing, so nothing holds by it
+    pub(crate) fn is_nothing(self) -> bool {
+        self.careful <= f64::MIN_POSITIVE
+    }
+
     /// Above this it breaks
     pub fn average(self) -> f64 {
         self.average
@@ -158,6 +163,19 @@ pub enum Finding {
 }
 
 impl Finding {
+    /// What two of them say together about one limit. What breaks by one breaks, and nothing holds by
+    /// one alone
+    pub(crate) fn and(self, other: Self) -> Self {
+        let bad = |f: Self| match f {
+            Self::Stands(Standing::Below) => 0,
+            Self::Stands(Standing::Crosses) => 1,
+            Self::NoRange => 2,
+            Self::NoLimit => 3,
+            Self::Stands(Standing::Above) => 4,
+        };
+        if bad(self) < bad(other) { other } else { self }
+    }
+
     /// The same where a limit may tell what breaks and must not tell what holds
     pub(crate) fn at_best_not_clear(self) -> Self {
         match self {

@@ -546,11 +546,12 @@ fn short(reason: &Unfit) -> &'static str {
             ..
         } => "water in the bars not said",
         Unfit::OtherWay(_) => "printed in another way",
-        Unfit::OnlyPulled(_) => "printed in a way that was only pulled",
+        Unfit::NeverHeldSoLong(_) => "printed in a way in which no bar held so long",
         Unfit::NoDirection => "direction not said",
         Unfit::InLayers => "pulled in the layers",
         Unfit::NotFound => "nobody found it in its source",
         Unfit::NoSpread => "nothing says how far the bars lie apart",
+        Unfit::NothingSure => "bars too far apart for any sure strength",
         Unfit::NoStatistic => "not said to be an average",
         Unfit::TooShort => "test too short",
         Unfit::Broke => "bars broke",

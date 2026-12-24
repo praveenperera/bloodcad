@@ -3,6 +3,7 @@
 use std::fmt;
 
 use bloodcad_kernel::{Affine, V3};
+use bloodcad_strength::{InPieces, Pieces};
 use bloodcad_units::{Area, Density, Length, Mass, Positive, Typed, Volume};
 use sha2::{Digest as _, Sha256};
 
@@ -50,8 +51,27 @@ impl Digester {
         values.iter().for_each(|value| value.digest_into(self));
     }
 
+    /// Takes in what a question or a profile is made of
+    pub(crate) fn pieces(&mut self, values: &[&dyn InPieces]) {
+        values.iter().for_each(|value| value.in_pieces(self));
+    }
+
     pub(crate) fn end(self) -> Digest {
         Digest(self.0.finalize().into())
+    }
+}
+
+impl Pieces for Digester {
+    fn text(&mut self, text: &str) {
+        Digester::text(self, text);
+    }
+
+    fn count(&mut self, n: usize) {
+        Digester::count(self, n);
+    }
+
+    fn number(&mut self, x: f64) {
+        Digester::number(self, x);
     }
 }
 

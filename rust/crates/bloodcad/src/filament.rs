@@ -161,7 +161,18 @@ impl Filament {
 
 impl Digested for Filament {
     fn digest_into(&self, d: &mut Digester) {
-        let Self { slot, name, color } = self;
+        let Self {
+            slot,
+            name,
+            color,
+            profile,
+        } = self;
         d.all(&[&(*slot as usize), name, color]);
+        // a filament without one keeps the digest that it had before there were profiles, and no text
+        // or list is as long as this
+        if let Some(Known(profile)) = profile {
+            d.count(usize::MAX);
+            d.pieces(&[&**profile]);
+        }
     }
 }

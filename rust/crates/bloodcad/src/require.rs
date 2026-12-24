@@ -366,6 +366,10 @@ impl Digested for Rule {
                 d.text("fits in");
                 room.digest_into(d);
             }
+            Self::Holds(holding) => {
+                d.text("holds");
+                holding.digest_into(d);
+            }
         }
     }
 }

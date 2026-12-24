@@ -112,6 +112,8 @@ struct RawAnswer<'a> {
 struct RawStrength<'a> {
     /// As the profile names it, which may be another name than that of the slot
     filament: &'a str,
+    /// What to know about it, which changes no verdict
+    warnings: &'a [String],
     evidence: &'a [String],
     gaps: &'a [String],
 }
@@ -259,6 +261,7 @@ fn answer<'a>(a: &'a Answer, exceptions: &[String]) -> RawAnswer<'a> {
         assumptions: &a.assumptions,
         strength: a.filament.as_deref().map(|filament| RawStrength {
             filament,
+            warnings: &a.filament_warnings,
             evidence: &a.evidence,
             gaps: &a.gaps,
         }),

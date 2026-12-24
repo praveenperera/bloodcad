@@ -1,11 +1,12 @@
 //! From a question to its answer
 
+use bloodcad_kernel::V3;
 use bloodcad_units::Length;
 
-use crate::answer::{Answer, Numbers, Weakest};
+use crate::answer::{Answer, Numbers, Weakest, Weakness};
 use crate::bend::{
-    Asks, Bent, Bonds, Effort, Elastic, HOLLOW, Mistakes, Near, Patch, Setup, Shell, Skin, Trouble,
-    Turn, bend, thinnest,
+    Asks, Bent, Effort, Elastic, HOLLOW, Mistakes, Near, Patch, Setup, Shell, Skin, Trouble, Turn,
+    bend, thinnest,
 };
 use crate::decide::{Coverage, Finding, Findings, LimitRange, Range, Safety, Standing};
 use crate::gap::{Beyond, Gap, Need};
@@ -74,12 +75,14 @@ struct Judged {
     bonds: Finding,
     moves: Option<Finding>,
     weakest: Option<Weakest>,
+    /// Where layers are pulled apart the most, if that is on a sharp inner edge
+    edge_across: Option<V3>,
     far: Option<Range>,
     takes: Option<f64>,
     beyond: Vec<Beyond>,
     /// It bends too far even as stiff as coarse cells make it, so finer ones do not change that
     stays_outside: bool,
-    /// No range crosses its limit
+    /// No range crosses its limit, and finer cells are not needed to tell whether it bends too far
     is_clear: bool,
 }
 
@@ -104,6 +107,7 @@ impl Known<'_> {
             bonds: unknown(limits[1]),
             moves: q.most_move().map(|_| Finding::NoRange),
             weakest: None,
+            edge_across: None,
             far: None,
             takes: None,
             beyond: Vec::new(),
@@ -148,36 +152,53 @@ impl Known<'_> {
         }
         // a push that brings the part nearer to jumping aside also bends it more
         let more_bent = 1.0 / (1.0 - aside.min(STAYS));
+        let mut breaks = false;
+        // a limit that may be nothing is used without end, so no other place is the weakest one
+        let mut is_endless = false;
         let mut used: f64 = (turned / TURNS).max(aside / STAYS) / more;
-        for (k, limit) in limits.into_iter().enumerate() {
-            let Some(limit) = limit else {
+        let mut found = [None; 2];
+        for peak in &bent.peaks {
+            let k = usize::from(peak.what != Weakness::Plastic);
+            let Some(limit) = limits[k] else {
                 used = f64::INFINITY;
                 continue;
             };
-            let peak = &bent.peaks[k];
-            let Some(stress) = times(peak.range, scale.force)
-                .and_then(|r| Range::new(r.low(), r.high() * more_bent))
-            else {
-                continue;
-            };
-            let finding = Finding::Stands(Standing::of(stress, q.safety(), limit));
-            *[&mut out.lines, &mut out.bonds][k] = finding;
+            if peak.what == Weakness::Layers && peak.is_edge {
+                out.edge_across = Some(peak.at);
+            }
+            let stress = times(peak.range, scale.force)
+                .and_then(|r| Range::new(r.low(), r.high() * more_bent));
+            let finding = stress.map_or(Finding::NoRange, |stress| {
+                Finding::Stands(Standing::of(stress, q.safety(), limit))
+            });
+            // layers and walls have the same limit
+            found[k] = Some(found[k].map_or(finding, |other: Finding| other.and(finding)));
+            let Some(stress) = stress else { continue };
             let share = safety / limit.careful();
             // more load also brings the part nearer to jumping aside
             let plain = stress.high() / more_bent;
             used = used.max(plain / limit.careful() + aside / more);
             let uses = Range::new(stress.low() * share, stress.high() * share);
+            is_endless |= uses.is_none() || limit.is_nothing();
+            // what breaks for sure tells more than what may be asked more
+            let is_above = finding == Finding::Stands(Standing::Above);
             if let Some(uses) = uses
-                && out.weakest.is_none_or(|w| w.uses.high() < uses.high())
+                && out
+                    .weakest
+                    .is_none_or(|w| (breaks, w.uses.high()) < (is_above, uses.high()))
             {
+                breaks = is_above;
                 out.weakest = Some(Weakest {
-                    at: peak.at,
+                    at: if is_above { peak.carries } else { peak.at },
                     what: peak.what,
                     stress,
                     uses,
                 });
             }
         }
+        out.weakest = out.weakest.filter(|_| breaks || !is_endless);
+        out.lines = found[0].unwrap_or(out.lines);
+        out.bonds = found[1].unwrap_or(out.bonds);
         if let (Some(most), Some(far), false) = (q.most_move(), out.far, is_long) {
             let most = most.get().in_mm();
             used = used.max(far.high() / most / safety);
@@ -186,7 +207,8 @@ impl Known<'_> {
                 .map(|(limit, once)| Finding::Stands(Standing::of(far, once, limit)));
         }
         let is = |f: Finding| f != Finding::Stands(Standing::Crosses) && f != Finding::NoRange;
-        out.is_clear = is(out.lines) && is(out.bonds) && out.moves.is_none_or(is);
+        let is_bend_clear = turned <= TURNS || out.stays_outside;
+        out.is_clear = is(out.lines) && is(out.bonds) && out.moves.is_none_or(is) && is_bend_clear;
         // numbers of bars that carry nothing still tell what breaks
         let carries = |l: Option<&Limit>| l.is_none_or(Limit::carries);
         let is_known = stiffness.carries() && carries(self.lines) && carries(self.bonds);
@@ -278,6 +300,7 @@ impl Question {
             });
         }
         numbers.weakest = judged.weakest;
+        numbers.edge_across = judged.edge_across;
         numbers.moves = judged.far;
         numbers.takes = judged.takes;
         let findings = Findings {
@@ -362,16 +385,20 @@ impl Question {
         }
     }
 
-    fn measures(&self, skin: &Skin) -> [Asks; 2] {
+    fn measures(&self, skin: &Skin) -> Vec<Asks> {
         let print = self.print();
-        let bonds = match print.stacked {
-            Stacked::Along(way) => Bonds::Along {
-                up: skin.turn.there(way.vector()),
-                has_walls: print.walls > 0,
-            },
-            Stacked::Unknown => Bonds::AnyWay,
-        };
-        [Asks::Lines, Asks::Bonds(bonds)]
+        let mut all = vec![Asks::Lines];
+        match print.stacked {
+            Stacked::Along(way) => {
+                let up = skin.turn.there(way.vector());
+                all.push(Asks::Layers(up));
+                if print.walls > 0 {
+                    all.push(Asks::Walls { up });
+                }
+            }
+            Stacked::Unknown => all.push(Asks::LayersInAnyWay),
+        }
+        all
     }
 
     fn setup(&self, turn: Turn, filling: f64, mistakes: Mistakes) -> Result<Setup, Stop> {
@@ -503,6 +530,17 @@ mod tests {
     }
 
     fn asked(part: Solid, held: Vec<Place>, on: Place, newtons: f64, mistakes: Mistakes) -> Answer {
+        asked_with(part, held, on, newtons, mistakes, 8000)
+    }
+
+    fn asked_with(
+        part: Solid,
+        held: Vec<Place>,
+        on: Place,
+        newtons: f64,
+        mistakes: Mistakes,
+        nodes: usize,
+    ) -> Answer {
         let load = Load {
             force: Positive::new(Force::newtons(newtons)).unwrap(),
             toward: Direction::Z,
@@ -526,13 +564,13 @@ mod tests {
         Question::new(&Arc::new(part), ask, supports, service, print, &plastic())
             .unwrap()
             .with_safety(once)
-            .answer_with(Effort { nodes: 8000 }, mistakes)
+            .answer_with(Effort { nodes }, mistakes)
     }
 
-    /// 0.1 mm wide and 1.4 of 3 mm deep. What is left takes 6 F l / (w t^2)
+    /// 0.1 mm wide and 1.8 of 3 mm deep. What is left takes 6 F l / (w t^2)
     #[test]
     fn a_deep_narrow_groove_is_not_glued() {
-        let (long, wide, left) = (12.0, 8.0, 1.6);
+        let (long, wide, left) = (12.0, 8.0, 1.2);
         let part = boxed(v3(0.0, 0.0, 0.0), v3(20.0, wide, 3.0));
         let part = part
             .cut(&boxed(v3(8.0, -1.0, left), v3(8.1, wide + 1.0, 4.0)))
@@ -550,9 +588,19 @@ mod tests {
         let glued = Mistakes {
             is_glued: true,
             trusts_glued_walls: true,
+            trusts_sums: true,
             ..Mistakes::default()
         };
         assert_eq!(of(1.1, glued).verdict(), Verdict::Holds);
+        // the balance of forces over a cut through the groove finds that mistake alone
+        let trusts_sums = false;
+        let glued = Mistakes {
+            trusts_sums,
+            ..glued
+        };
+        let caught = of(1.1, glued);
+        assert_eq!(caught.verdict(), Verdict::NotClear);
+        assert!(caught.weakest().is_none());
         assert_ne!(of(1.1, Mistakes::default()).verdict(), Verdict::Holds);
         let half = of(0.4, Mistakes::default());
         assert_eq!(half.verdict(), Verdict::Holds, "{:?}", half.weakest());
@@ -596,11 +644,73 @@ mod tests {
             let on = face(v3(long / 2.0, 6.0, 0.0));
             asked(part.clone(), held, on, share * formula, Mistakes::default())
         };
-        assert_eq!(of(0.6).verdict(), Verdict::Holds);
+        // the stress at the ends of its rim is higher, and not proven to break it
+        assert_eq!(of(0.55).verdict(), Verdict::Holds);
         let more = of(1.05);
         assert_eq!(more.verdict(), Verdict::NotClear);
         let at = more.weakest().unwrap().at;
         assert!(at.x.min(long - at.x) < 0.5, "{at:?}");
+    }
+
+    /// An arm as short as it is thick, held only on average over each cell
+    #[test]
+    fn a_face_that_moves_is_not_held() {
+        let part = boxed(v3(0.0, 0.0, 0.0), v3(8.0, 8.0, 4.0));
+        let of = |trusts_held_faces| {
+            let face = |x| Place::Face {
+                at: v3(x, 4.0, 2.0),
+            };
+            let mistakes = Mistakes {
+                holds_on_average: true,
+                trusts_held_faces,
+                ..Mistakes::default()
+            };
+            asked_with(
+                part.clone(),
+                vec![face(0.0)],
+                face(8.0),
+                20.0,
+                mistakes,
+                1000,
+            )
+        };
+        assert_eq!(of(true).verdict(), Verdict::Holds);
+        let caught = of(false);
+        assert_eq!(caught.verdict(), Verdict::NotClear);
+        assert!(caught.weakest().is_none());
+    }
+
+    /// A range is a promise, so a longer calculation of the same part ends within that of a shorter one
+    #[test]
+    fn a_longer_calculation_ends_within_a_shorter_one() {
+        let arm = boxed(v3(0.0, 0.0, 0.0), v3(30.0, 8.0, 5.0));
+        let grooved = arm
+            .cut(&boxed(v3(12.0, -1.0, 2.5), v3(14.0, 9.0, 6.0)))
+            .unwrap();
+        for part in [arm, grooved] {
+            let of = |nodes| {
+                let face = |x| Place::Face {
+                    at: v3(x, 4.0, 1.0),
+                };
+                // so much that no lattice is clear, and each one goes as far as it may
+                let trusting = Mistakes::default();
+                asked_with(
+                    part.clone(),
+                    vec![face(0.0)],
+                    face(30.0),
+                    60.0,
+                    trusting,
+                    nodes,
+                )
+            };
+            let ends = |a: &Answer| {
+                let of = a.weakest().unwrap().stress;
+                (of.low(), of.high())
+            };
+            let [short, long] = [of(1500), of(12_000)];
+            let ((a, b), (c, d)) = (ends(&short), ends(&long));
+            assert!(a <= c && d <= b, "{a} to {b}, {c} to {d}");
+        }
     }
 
     /// The most that any spot of a held face moves, as a share of the most that the part moves
@@ -613,7 +723,7 @@ mod tests {
             let held = patch(v3(0.0, 4.0, 2.0));
             let load = patch(v3(20.0, 4.0, 2.0));
             let setup = Setup {
-                held: vec![held.clone()],
+                held: vec![held],
                 against: Vec::new(),
                 loads: vec![(skin.turn.there(v3(0.0, 0.0, 1.0)), vec![load])],
                 elastic: Elastic::new(THINNER),
@@ -625,7 +735,7 @@ mod tests {
                 },
                 skin,
             };
-            held_moves(&setup, &held)
+            held_moves(&setup)
         };
         assert!(of(false) < 0.001, "{}", of(false));
         assert!(of(true) > 0.005, "{}", of(true));

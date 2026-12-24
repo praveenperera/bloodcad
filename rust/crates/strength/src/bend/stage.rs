@@ -6,6 +6,7 @@ use crate::bend::cut::{Bits, PAIRS, TooClose, volume_of};
 use crate::bend::equations::{Factor, Lower, Order};
 use crate::bend::filling::Shell;
 use crate::bend::lattice::{Frame, Lattice};
+use crate::bend::section::Push;
 use crate::bend::skin::Skin;
 use crate::bend::space::{Space, counts, place};
 use crate::bend::stiff::{Elastic, Stress, resistance, slopes, stress_at_corners};
@@ -28,6 +29,10 @@ pub(crate) struct Mistakes {
     pub(crate) holds_on_average: bool,
     /// Takes the stress beside the end of a slit for right that a cell cannot open
     pub(crate) trusts_glued_walls: bool,
+    /// Does not look whether a held place moves
+    pub(crate) trusts_held_faces: bool,
+    /// Does not compare the stress with the balance of forces over cuts
+    pub(crate) trusts_sums: bool,
 }
 
 /// What touches a part, in the frame of the lattice
@@ -263,11 +268,73 @@ impl Stage {
         (0..self.bits.all.len()).map(of).collect()
     }
 
+    /// All that pushes and pulls the part: the loads, what holds it, and what it presses on
+    pub(crate) fn pushes(&self, setup: &Setup) -> Vec<Push> {
+        let dots = |patches: &[Patch]| -> Vec<Dot> {
+            let each = patches.iter();
+            each.flat_map(|p| p.dots(&setup.skin, &self.lattice, &self.bits))
+                .collect()
+        };
+        let push = |d: &Dot, force: V3| {
+            let cell = self.bits.all[d.bit as usize].cell as usize;
+            Push {
+                at: place(&self.lattice.places(&self.lattice.cells[cell]), d.shares),
+                force,
+                triangle: d.triangle,
+                is_spread: false,
+            }
+        };
+        let hold = |d: &Dot| {
+            let hard = HOLD / size_of(self.frame(d.bit as usize).volume);
+            self.move_at(d.bit, d.shares) * (-hard * d.area)
+        };
+        let mut out = Vec::new();
+        for (force, patches) in &setup.loads {
+            let (whole, balls): (Vec<Patch>, Vec<Patch>) =
+                patches.iter().cloned().partition(Patch::is_whole);
+            let dots = dots(&balls);
+            let skin = &setup.skin;
+            let of = |t: u32| skin.normal(t).len() / 2.0;
+            let all = whole.iter().flat_map(|p| p.triangles().map(|t| (t, of(t))));
+            let all: Vec<(u32, f64)> = all.collect();
+            let area: f64 = all
+                .iter()
+                .map(|t| t.1)
+                .chain(dots.iter().map(|d| d.area))
+                .sum();
+            out.extend(dots.iter().map(|d| push(d, *force * (d.area / area))));
+            out.extend(all.into_iter().map(|(triangle, own)| {
+                let [p, q, r] = skin.places(triangle);
+                Push {
+                    at: (p + q + r) * (1.0 / 3.0),
+                    force: *force * (own / area),
+                    triangle,
+                    is_spread: true,
+                }
+            }));
+        }
+        out.extend(dots(&setup.held).iter().map(|d| push(d, hold(d))));
+        for (d, (_, is_pressed)) in dots(&setup.against).iter().zip(&self.presses) {
+            if *is_pressed {
+                out.push(push(d, d.out * hold(d).dot(d.out)));
+            }
+        }
+        out
+    }
+
     /// How far a place of a bit moves
     pub(crate) fn move_at(&self, bit: u32, shares: [f64; 4]) -> V3 {
         let moves = self.space.moves_of(bit as usize, &self.moves);
         let at = counts(shares).into_iter().zip(moves);
         at.fold(V3::default(), |sum, (c, m)| sum + m * c)
+    }
+
+    /// The farthest that any spot of a held place moves, as a share of the farthest movement of the part
+    pub(crate) fn held_share(&self, setup: &Setup) -> f64 {
+        let dots = setup.held.iter();
+        let dots = dots.flat_map(|p| p.dots(&setup.skin, &self.lattice, &self.bits));
+        let most = dots.map(|d| self.move_at(d.bit, d.shares).len());
+        most.fold(0.0, f64::max) / self.farthest().max(f64::MIN_POSITIVE)
     }
 
     /// The farthest that any place of the surface moves

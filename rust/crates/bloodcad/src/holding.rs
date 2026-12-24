@@ -7,11 +7,12 @@ use std::sync::Arc;
 
 use bloodcad_kernel::{self as kernel, v3};
 use bloodcad_strength::{
-    Answer as Found, Ask, Limit, Lines, Load, Place, Print, Profile, ProfileKind, Question,
-    QuestionError, Safety, Service, Stacked, Stiffness, Supports,
+    Answer as Found, Ask, Assumption, Limit, Lines, Load, Place, Print, Profile, ProfileKind,
+    Question, QuestionError, Safety, Service, Stacked, Stiffness, Supports,
 };
 use bloodcad_units::{Force, Length, Positive, Pressure, Volume};
 
+use crate::digest::{Digested, Digester};
 use crate::fault::{Fault, FaultCode, Result};
 use crate::inexact::volume_error;
 use crate::part::Part;
@@ -66,6 +67,29 @@ pub struct Holding {
     inside: Inside,
     safety: Safety,
     most_move: Option<Positive<Length>>,
+}
+
+impl Digested for Holding {
+    fn digest_into(&self, d: &mut Digester) {
+        let Self {
+            ask,
+            supports,
+            service,
+            inside,
+            safety,
+            most_move,
+        } = self;
+        let Inside {
+            walls,
+            line_width,
+            lids,
+            filled,
+            lines,
+        } = inside;
+        d.pieces(&[ask, supports, service]);
+        d.count(*walls as usize);
+        d.pieces(&[line_width, lids, filled, lines, safety, most_move]);
+    }
 }
 
 impl Holding {
@@ -260,8 +284,7 @@ fn told(found: &Found) -> Answer {
     let mut text = format!("in {}", found.profile());
     let mut out = Answer::new(Subject::Strength, verdict, String::new());
     if let Some(w) = found.weakest() {
-        let [low, high] = [w.stress.low(), w.stress.high()].map(Pressure::mpa);
-        out.measured = Some(high.into());
+        out.measured = Some(Pressure::mpa(w.stress.high()).into());
         // the share that it uses has the safety in it
         if w.uses.high() > 0.0 {
             let most = Pressure::mpa(w.stress.high() / w.uses.high());
@@ -269,16 +292,30 @@ fn told(found: &Found) -> Answer {
         }
         out.place = Some(w.at.into());
         text = format!(
-            "{text}, {low} to {high} at the weakest place, where {} gives first",
+            "{text}, {:.1} to {:.1} MPa at the weakest place, where {} gives first",
+            w.stress.low(),
+            w.stress.high(),
             w.what
         );
     }
-    if let Some([least, most]) = found.moves() {
-        text += &format!(", and the load moves it by {least} to {most}");
+    if let Some(moves) = found.moves() {
+        let [least, most] = moves.map(Length::in_mm);
+        text += &format!(", and the load moves it by {least:.3} to {most:.3} mm");
+    }
+    // what a designer can change about it
+    let is_edge = |a: &&Assumption| matches!(a, Assumption::EdgeAcrossNotMeasured { .. });
+    if verdict != Verdict::Holds
+        && let Some(edge) = found.assumptions().iter().find(is_edge)
+    {
+        text += &format!(". Note: {edge}");
     }
     out.gaps = found.gaps().iter().map(ToString::to_string).collect();
     for gap in &out.gaps {
         text += &format!(". {gap}");
+    }
+    out.filament_warnings = found.warnings().iter().map(ToString::to_string).collect();
+    for warning in &out.filament_warnings {
+        text += &format!(". Warning about the filament: {warning}");
     }
     let limits = found.limits().iter().flat_map(Limit::evidence);
     let stiffness = found.stiffness().into_iter().flat_map(Stiffness::evidence);

@@ -552,20 +552,20 @@ impl Profile {
                 unfit,
             });
         };
-        // so does a way that is only known from pulls, and that is none of those which held so long
+        // so does any other way that a source of the product names, whatever else keeps that source from
+        // carrying an answer, unless it may be one of those which held so long
         for m in self.measurements() {
             let mut w = Weighed::new(m);
             self.compare_product(&mut w);
-            let is_pull = !matches!(m.property, Property::Endured(..));
-            let is_own = is_found(m) && w.worth.is_floor && is_state_open(m, service);
             let settings = w.settings();
+            let is_open = w.worth.is_against && !settings.is_other_way(&service.way);
             let is_tested = |(_, held): &(Endured, &Measurement)| {
                 !Weighed::new(held).settings().is_other_way(settings)
             };
-            if is_pull && is_own && settings.is_way(&service.way) && !held.iter().any(is_tested) {
+            if is_open && !held.iter().any(is_tested) {
                 unfit.push(UnfitData {
                     source: m.source.clone(),
-                    reasons: vec![Unfit::OnlyPulled(settings.clone())],
+                    reasons: vec![Unfit::NeverHeldSoLong(settings.clone())],
                 });
                 return Err(Gap::Evidence {
                     need: wanted.need(service.lasts),
@@ -806,7 +806,10 @@ fn numbers(w: &mut Weighed, values: &Values<Pressure>) -> Option<Numbers> {
             let weakest = weakest.said().map(mpa);
             let careful = careful_end(average, deviation, weakest);
             let is_few = bars.is_some_and(|n| (n as usize) < BARS);
-            if is_few || deviation.is_none() && weakest.is_none() || careful <= 0.0 {
+            if careful <= 0.0 {
+                w.is(Worth::BETTER, Unfit::NothingSure);
+            }
+            if is_few || deviation.is_none() && weakest.is_none() {
                 w.is(Worth::BETTER, Unfit::NoSpread);
             } else {
                 if bars.is_none() {
@@ -859,8 +862,8 @@ fn admit_heat(all: &mut [(Weighed, Option<Numbers>)]) {
 /// breaks
 fn sum_up(all: &[(Weighed, Option<Numbers>)], wanted: Wanted) -> Option<Pulls> {
     let all = || all.iter().filter_map(|(w, n)| Some((w, n.as_ref()?)));
-    let lacks_spread =
-        |w: &Weighed| !w.reasons.is_empty() && w.reasons.iter().all(|r| *r == Unfit::NoSpread);
+    let is_of_spread = |r: &Unfit| matches!(r, Unfit::NoSpread | Unfit::NothingSure);
+    let lacks_spread = |w: &Weighed| !w.reasons.is_empty() && w.reasons.iter().all(is_of_spread);
     let mut known = Basis::default();
     let has_floor = all().any(|(w, _)| w.worth.is_floor);
     let is_floor = |w: &Weighed| w.worth.is_floor || !has_floor && lacks_spread(w);
@@ -876,6 +879,19 @@ fn sum_up(all: &[(Weighed, Option<Numbers>)], wanted: Wanted) -> Option<Pulls> {
                 .filter(|(w, _)| lacks_spread(w))
                 .map(|(w, _)| w.unfit())
                 .collect(),
+        });
+    }
+    // nothing holds by a strength that may be none, whatever other bars took
+    let is_nothing = |w: &Weighed, n: &Numbers| {
+        has_floor && w.worth.is_against && n.careful <= f64::MIN_POSITIVE
+    };
+    let nothing: Vec<UnfitData> = (all().filter(|(w, n)| is_nothing(w, n)))
+        .map(|(w, _)| w.unfit())
+        .collect();
+    if !nothing.is_empty() {
+        known.gaps.push(Gap::Evidence {
+            need: wanted.need(Lasts::Moment),
+            unfit: nothing,
         });
     }
     // what lowers the end without being able to carry it, so that the reader sees what to settle

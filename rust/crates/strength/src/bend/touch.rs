@@ -24,6 +24,8 @@ pub(crate) struct Dot {
     /// Its place in the cell of the bit, as shares of the corners
     pub(crate) shares: [f64; 4],
     pub(crate) area: f64,
+    /// The triangle of the surface
+    pub(crate) triangle: u32,
     /// Out of the material
     pub(crate) out: V3,
 }
@@ -94,13 +96,29 @@ impl Patch {
         (Self { is_in, ball }, off)
     }
 
+    /// Whether it is made of whole triangles
+    pub(crate) fn is_whole(&self) -> bool {
+        self.ball.is_none()
+    }
+
+    /// The triangles that it is part of
+    pub(crate) fn triangles(&self) -> impl Iterator<Item = u32> + '_ {
+        (0..self.is_in.len() as u32).filter(|&t| self.has(t))
+    }
+
     /// Whether it takes in the whole triangle, which one in a ball may not
     pub(crate) fn has_all_of(&self, t: u32) -> bool {
-        self.has(t) && self.ball.is_none()
+        self.has(t) && self.is_whole()
     }
 
     pub(crate) fn has(&self, t: u32) -> bool {
         self.is_in[t as usize]
+    }
+
+    /// Whether a line within a triangle meets it
+    pub(crate) fn meets(&self, t: u32, from: V3, to: V3) -> bool {
+        let is_near = |(at, reach)| distance_to_segment(at, from, to) <= reach;
+        self.has(t) && self.ball.is_none_or(is_near)
     }
 
     /// The touched surface in small pieces
@@ -139,6 +157,7 @@ impl Patch {
                             bit: piece.bit,
                             shares,
                             area: area * weight,
+                            triangle: piece.triangle,
                             out: normal,
                         });
                     }

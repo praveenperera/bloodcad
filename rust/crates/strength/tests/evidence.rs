@@ -317,6 +317,39 @@ fn an_answer_names_the_missing_layers() {
     );
 }
 
+/// Bars that lie far apart may have carried nothing. The answer names them and does not point at another
+/// place that is well inside its limit
+#[test]
+fn an_answer_names_bars_that_leave_nothing_sure() {
+    let mut wide = measured(Property::Strength(
+        Pulled::AcrossLayers,
+        Values::Average {
+            of: mpa(45.0),
+            spread: apart(16.0, Known::Is(Meaning::StandardDeviation)),
+            weakest: Known::NotSaid,
+        },
+    ));
+    wide.source.document = "wide apart".into();
+    let good = [
+        measured(Property::Strength(CROSSED, average(60.0))),
+        measured(Property::Strength(Pulled::AcrossLayers, average(45.0))),
+        measured(Property::Stiffness(CROSSED, average(2000.0))),
+    ];
+    let holds = arm(profile(good.to_vec())).unwrap().answer();
+    assert_eq!(holds.verdict(), Verdict::Holds);
+    let all = good.into_iter().chain([wide]).collect();
+    let answer = arm(profile(all)).unwrap().answer();
+    assert_eq!(answer.verdict(), Verdict::NotClear);
+    let [Gap::Evidence { need, unfit }] = answer.gaps() else {
+        panic!("{:?}", answer.gaps());
+    };
+    assert_eq!(*need, Need::AcrossLayers);
+    assert_eq!(unfit.len(), 1);
+    assert_eq!(unfit[0].source.document, "wide apart");
+    assert_eq!(unfit[0].reasons, [Unfit::NothingSure]);
+    assert_eq!(answer.weakest(), None);
+}
+
 #[test]
 fn another_grade_is_another_plastic() {
     let of = |grade: &str| {
@@ -671,7 +704,7 @@ fn a_spread_counts_by_what_the_source_calls_it() {
     // the error of the average of 5 bars, which lie 17.9 MPa apart then, so that nothing is left
     let limit = of(Known::NotSaid);
     assert!(!limit.carries());
-    assert_eq!(reasons(limit.gaps()[0].clone()), [Unfit::NoSpread]);
+    assert_eq!(reasons(limit.gaps()[0].clone()), [Unfit::NothingSure]);
     let of_five = |by, bars| {
         let values = Values::Average {
             of: mpa(45.0),
@@ -931,9 +964,71 @@ fn a_way_that_was_only_pulled_is_a_gap_for_a_load_that_stays() {
     assert_eq!(careful(of(slow.clone(), Known::NotSaid)), 6.0);
     let gap = of(fast.clone(), Known::NotSaid).unwrap_err();
     assert!(
-        matches!(&reasons(gap)[..], [Unfit::OnlyPulled(way)] if way.speed == Known::Is("200 mm/s".into()))
+        matches!(&reasons(gap)[..], [Unfit::NeverHeldSoLong(way)] if way.speed == Known::Is("200 mm/s".into()))
     );
     assert_eq!(careful(of(fast, slow)), 6.0);
+}
+
+/// Whatever else is wrong with a source, the way of printing that it names exists
+#[test]
+fn a_way_that_any_source_names_needs_a_long_test() {
+    let slow = |outcome, long| at_speed(Known::Is("30 mm/s"), 9.0, long, outcome);
+    let of = |other: &Measurement, way: Known<&str>| {
+        let all = vec![
+            measured(Property::Strength(CROSSED, average(45.0))),
+            slow(Outcome::Held, 200.0),
+            other.clone(),
+        ];
+        let mut service = room(hours(100.0));
+        service.way.speed = way
+            .said()
+            .map_or(Known::NotSaid, |s| Known::Is((*s).into()));
+        profile(all).strength_in_layers(Lines::Crossed, &service)
+    };
+    let faults: [fn(&mut Measurement); 6] = [
+        |_| {},
+        not_found,
+        |m| m.treated = Known::Is(Treated::Was("annealed".into())),
+        |m| m.water = Known::Is(Water::Damp),
+        |m| heat(m, 60.0),
+        |m| of_variant(m, Known::NotSaid),
+    ];
+    let mut pulled = measured(Property::Strength(CROSSED, average(45.0)));
+    at_other_speed(&mut pulled);
+    let mut stiff = measured(Property::Stiffness(CROSSED, average(2000.0)));
+    at_other_speed(&mut stiff);
+    let short = at_speed(Known::Is("200 mm/s"), 9.0, 50.0, Outcome::Held);
+    for (n, other) in [pulled, stiff, short].iter().enumerate() {
+        for (k, fault) in faults.iter().enumerate() {
+            let mut other = other.clone();
+            fault(&mut other);
+            let is_named = |r: &Unfit| {
+                let fast = Known::Is("200 mm/s".into());
+                matches!(r, Unfit::NeverHeldSoLong(way) if way.speed == fast)
+            };
+            let Gap::Evidence { unfit, .. } = of(&other, Known::NotSaid).unwrap_err() else {
+                panic!("{n} {k} is about the model");
+            };
+            let found: Vec<Unfit> = unfit.iter().flat_map(|u| u.reasons.clone()).collect();
+            // a fitting test that was only too short says so itself
+            let is_short = n == 2 && found.contains(&Unfit::TooShort);
+            assert!(found.iter().any(is_named) || is_short, "{n} {k}: {found:?}");
+            // who names the way of the part has only that one, and nothing else in it lowers a limit
+            let limit = of(&other, Known::Is("30 mm/s")).unwrap();
+            assert_eq!(rounded(limit.range().careful()), 6.0, "{n} {k}");
+            // a source that names no speed names no other way
+            settings(&mut other).speed = Known::NotSaid;
+            if n < 2 {
+                let limit = of(&other, Known::NotSaid).unwrap();
+                assert_eq!(rounded(limit.range().careful()), 6.0, "{n} {k}");
+            }
+            // and one of another product names none of this one
+            settings(&mut other).speed = Known::Is("200 mm/s".into());
+            other.of = WhoseData::Another("Other PLA".into());
+            let limit = of(&other, Known::NotSaid).unwrap();
+            assert_eq!(rounded(limit.range().careful()), 6.0, "{n} {k}");
+        }
+    }
 }
 
 /// Layers take no more than what lies in them, and nobody confirmed a word of what was not found

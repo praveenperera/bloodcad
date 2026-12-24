@@ -66,11 +66,11 @@ pub enum ProfileKind {
 /// [`Profile::strength`](crate::Profile::strength) and its like
 #[derive(Clone, Debug, PartialEq)]
 pub struct Profile {
-    id: String,
-    kind: ProfileKind,
-    measurements: Vec<Measurement>,
-    takes_water: Option<String>,
-    warnings: Vec<Warning>,
+    pub(crate) id: String,
+    pub(crate) kind: ProfileKind,
+    pub(crate) measurements: Vec<Measurement>,
+    pub(crate) takes_water: Option<String>,
+    pub(crate) warnings: Vec<Warning>,
 }
 
 /// Why something is no profile

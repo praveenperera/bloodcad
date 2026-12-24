@@ -131,9 +131,9 @@ pub enum Unfit {
     /// The bars were printed in another way than the one that was named for the part, or the source
     /// does not say it
     OtherWay(PrintSettings),
-    /// The bars were only pulled, and printed in this way, in which none held for so long. Nobody names the
-    /// way of the part, so it may be this one
-    OnlyPulled(PrintSettings),
+    /// The bars were printed in this way, in which none is known to have held for so long, and the part may
+    /// be printed in it too
+    NeverHeldSoLong(PrintSettings),
     /// The source does not say which way the bars were pulled, seen from their layers
     NoDirection,
     /// The bars were pulled in their layers. What holds layers together takes no more than that
@@ -142,8 +142,10 @@ pub enum Unfit {
     NotFound,
     /// The source does not say whether the number is an average
     NoStatistic,
-    /// Nobody says how far the bars lie apart, or they lie so far apart that nothing is left
+    /// Nobody says how far the bars lie apart
     NoSpread,
+    /// The bars lie so far apart that some may have carried nothing
+    NothingSure,
     /// The test was shorter than the load stays
     TooShort,
     /// The bars broke
@@ -188,9 +190,10 @@ impl fmt::Display for Unfit {
                     "the bars were not printed in the way that was named: {settings}"
                 )
             }
-            Self::OnlyPulled(settings) => write!(
+            Self::NeverHeldSoLong(settings) => write!(
                 f,
-                "the bars were only pulled, with {settings}, and nobody names how the part prints"
+                "the bars were printed with {settings}, in which none held so long, and the part may be \
+                 printed like that"
             ),
             Self::NoDirection => f.write_str(
                 "the source does not say whether the bars were pulled along or across their layers",
@@ -200,6 +203,9 @@ impl fmt::Display for Unfit {
             ),
             Self::NotFound => f.write_str("nobody has found it in its source"),
             Self::NoSpread => f.write_str("nothing says how far the bars may lie apart"),
+            Self::NothingSure => {
+                f.write_str("the bars lie so far apart that they leave no strength that is sure")
+            }
             Self::NoStatistic => {
                 f.write_str("the source does not say whether the number is an average")
             }
