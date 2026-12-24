@@ -8,6 +8,8 @@ use std::fmt;
 use bloodcad_units::Pressure;
 use serde::{Deserialize, Serialize};
 
+use crate::supplement::date;
+
 /// What was measured
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -382,19 +384,8 @@ impl Published {
         if self.source_url.trim().is_empty() || self.source_quote.trim().is_empty() {
             return Some(format!("{property} has no source"));
         }
-        (!is_day(&self.retrieved)).then(|| format!("\"{}\" is no day", self.retrieved))
+        date(&self.retrieved)
+            .is_none()
+            .then(|| format!("\"{}\" is no day", self.retrieved))
     }
-}
-
-fn is_day(text: &str) -> bool {
-    let bytes = text.as_bytes();
-    let digits = |part: &[u8]| part.iter().all(u8::is_ascii_digit);
-    bytes.len() == 10
-        && bytes[4] == b'-'
-        && bytes[7] == b'-'
-        && digits(&bytes[..4])
-        && digits(&bytes[5..7])
-        && digits(&bytes[8..])
-        && ("01"..="12").contains(&&text[5..7])
-        && ("01"..="31").contains(&&text[8..])
 }

@@ -7,7 +7,7 @@ that this crate gives it.
 ## The catalog
 
 The products and the values that their makers publish come from the
-[Open Filament Database](https://openfilamentdatabase.org) (MIT licence, in `crates/filaments/data/ofd/LICENSE`, which
+[Open Filament Database](https://openfilamentdatabase.org) (MIT licence, in `NOTICES.md`, which
 goes along with every copy and every release). `catalog.ndjson` is a snapshot of one commit: 2,324 products, 16,675
 colors and variants, and 748 values for 128 of the products.
 
@@ -55,3 +55,167 @@ cargo run -p bloodcad-filaments-update -- take ofd.tgz
 with the sheets, and then add `--accept-changed-values`. Change the digest in `crates/filaments/tests/catalog.rs` in the
 same commit. A field of the database that the tool does not know stops it, so that a value for one color, for example,
 cannot get lost without a word.
+
+## The engineering supplement
+
+The catalog has no creep, no fatigue and no walls, and it leaves out how the bars of a sheet were made. That is in a
+second dataset, `crates/filaments/data/supplement`, with a version of its own and a list of changes. It has one file per
+document that somebody opened and read: 12 papers and 38 of the data sheets that the catalog cites, with 333 records.
+Numbers and references are copied from them, and no text, figure or file.
+
+A file of a source looks like this, and everything in it has to be there:
+
+```json
+{
+  "source": {
+    "kind": "paper", "title": "...", "by": "...", "address": "https://doi.org/...", "published": "2025",
+    "revision": "not said", "licence": "CC BY 4.0", "read_on": "2026-12-24", "note": "not said"
+  },
+  "shared": { "made": "printed", "standard": "ISO 527" },
+  "records": [
+    {
+      "id": "across-black",
+      "product": { "catalog": "polylite/PLA/pla_pro", "variant": "black" },
+      "measured": {
+        "kind": "strength", "unit": "MPa", "average": 40.5, "plus_minus": 1.5,
+        "means": "standard deviation", "weakest": "not said"
+      },
+      "bars": 5, "direction": "across the layers", "conditioning": "not said", "test_celsius": 23,
+      "humidity_percent": "not said", "found": "Table 1", "reading": "printed", "note": "not said",
+      "print": {
+        "printer": "not said", "nozzle_mm": 0.4, "layer_mm": 0.2, "walls": 3, "infill_percent": 100,
+        "pattern": "lines", "raster": "±45°", "nozzle_celsius": 215, "bed_celsius": 60, "speed_mm_s": 50
+      }
+    }
+  ],
+  "catalog_bars": []
+}
+```
+
+- What the source does not say is written as `"not said"`. A field that is left out, misspelled or there twice refuses
+  the whole file, and the error names the file, the record and the field
+- `kind` of the source is `paper`, `data sheet`, `standards body` or `own test`
+- `product` is `{"catalog": path, "variant": id}`, or `{"maker", "line", "variant"}` for one that the catalog does not
+  have, or `{"not_named": "PLA"}`. A color that fits several variants is `{"unclear": "transparent"}`. Only a product
+  that is named is evidence for one
+- `direction` is `along the lines`, `crossed lines`, `square to the lines`, `in the layers` (when the way of the lines is
+  not told), `across the layers` or `not said`. `made` is `printed`, `molded` or `strand`
+- `measured` is one of
+  - `strength`, `stiffness`, `bending strength`, `bending stiffness` in MPa, GPa, psi or ksi, and `load` in N for bars with
+    hollows. With `each` and a list of single bars, or with `average`, or with `unnamed` for a number that the source does
+    not call an average. `means` tells what stands behind `±`: `standard deviation`, `standard error`,
+    `half of the range`, `95 % confidence` or `not said`
+  - `endured`: `stress`, `unit`, `time`, `time_unit` (s, min, h, d), and `outcome`, `held` or `broke`
+  - `creep strain`: the same, with `strain_percent` and `counts`, `all strain` or `after the first moment`
+  - `fatigue`: `loading` (`pull`, `bend`), `highest`, `unit`, `ratio`, `hertz`, `cycles`, `outcome`
+  - `calibration`: `asked_mm`, `got_mm` and `size`, `flat`, `height` or `hole`
+- `reading` is `printed`, or `{"off_a_graph_within": 0.03}` with how far it may be off
+- What several records share stands once in `shared`
+- `catalog_bars` is only for data sheets: how the bars were printed whose values the catalog took from that address. It is
+  refused where the catalog itself says it, so the two can never say different things
+
+### Adding a source or changing a number
+
+Open the document itself and read all of it. A number from a search result, a shop or a language model does not count.
+Write the file into `sources`, tell the change in `CHANGES.md` under the new version, and seal it:
+
+```sh
+cargo run -p bloodcad-filaments-update -- seal 1.1.0
+```
+
+This reads every file, looks for its products in the catalog, prints which records are new, changed or gone, and writes
+the index with the digests. A record that changes or goes needs `--accept-changed-values`, and a changed file needs
+another version. The program refuses files that differ from the index.
+
+## What is known about one filament
+
+```rust
+let filament = Filament::choose("polylite/PLA/pla_pro", Some("black"), &[])?;
+println!("{}", filament.report());
+let profile = filament.profile(); // for the strength solver
+let selection = filament.selection(); // product, variant, and version and digest of all data
+```
+
+```sh
+cargo run -p bloodcad-filaments-update -- coverage polylite/PLA/pla_pro black
+cargo run -p bloodcad-filaments-update -- coverage # counts all products
+```
+
+The report lists what is known by property and direction, what no printed bar was tested for, which values do not go
+together, and what keeps the rest from being evidence. These rules hold:
+
+- A value of a maker is of the line, and every report and measurement says "measured on the line, not on one color"
+- A test of one color is of that color. If a paper does not say the color, it is of no color
+- A variant with something else in it than the line gets the values of the line as those of another product
+- A value without a direction, or from molded bars, is in the report and never becomes a limit
+- Two values that lie further apart than their `±` are both kept and shown, with what the tests differ in. For bars that
+  are wet or printed fast, the report shows them next to the ones of the catalog
+- An answer has to hold the `selection`. When a dataset changes, its digest changes, and so an old answer is stale
+
+## Own measurements
+
+A file of your own has the form of a source, with `"kind": "own test"`. It has to give the value of each bar and say how
+the bars were printed:
+
+```rust
+let file = UsersFile::read("bars.json", &text)?;
+let filament = Filament::choose("polylite/PLA/pla_pro", Some("black"), &[file])?;
+```
+
+Everything from it is marked as yours, in the report and in the profile, and the digest of the file is a part of the
+selection. A filament that the catalog does not have is chosen with `Filament::from_files`, by exactly the maker, the line
+and the color that your file gives it.
+
+## What the data can answer today
+
+Counted on 2026-12-24 with `coverage`, for the catalog of commit `c2834d9b` and the supplement 1.0.0:
+
+| Of 2,324 products | Products |
+| --- | --- |
+| with a value of any kind | 131 |
+| strength along the layers, printed bars: all lines along the pull | 12 |
+| the same, crossed lines | 12 |
+| the same, all lines square to the pull | 8 |
+| the same, way of the lines not said | 44 |
+| strength across the layers, printed bars | 41 |
+| strength without a direction | 30 |
+| stiffness across the layers, printed bars | 27 |
+| a load that stayed on printed bars, along the layers | 3 |
+| a load that stayed on printed bars, across the layers | 0 |
+
+**No product has a strength that is enough for an answer today.** What is in the way for the 41 products with bars that
+were pulled across the layers: no sheet says how warm the test was. Along the layers, nearly no sheet says how the lines
+ran. The one maker that does, Fiberthree, says neither how much of the bars was filled nor whether its values are
+averages.
+
+### Where the catalog says less than its sources
+
+122 documents are behind the 748 values. 121 could be opened, and 740 of the quotes stand in them word for word. Six
+more were compared by eye. For one of these, the impact strength of Arianeplast CF PLA, the row is there and the number
+could not be made out. Two values, of `inland/PETG/petg_regular`, are on a page that did not open. No value had its
+directions mixed up. What the sheets say and the catalog leaves out is in the supplement:
+
+- **Wet nylon.** Overture Easy Nylon takes 50.3 MPa across the layers when it is dry, and 14.4 MPa after 15 days in air of
+  50 % humidity. PolyMide CoPA takes 45.8 and 13.7 MPa. The catalog has the dry values only, and for CoPA not even that
+  word
+- **Lines along the pull.** The values of Fiberthree are of bars with all lines along the pull, 110 MPa for PA-CF Pro.
+  Crossed lines take 85 MPa, and lines square to the pull 70 MPa
+- **The weaker of two flat bars.** Tough Pro PLA of 3D-Fuel takes 40 MPa printed along x and 32 MPa along y. The sheet of
+  American Filament has the same numbers and says that the bars were annealed. The one of 3D-Fuel does not
+- **Hollow bars.** The bars of Voxel PETG+ PRO had a filling of 20 %
+- **Fast prints.** PolySonic PLA and PLA Pro are weaker at 300 mm/s than at 46.7 mm/s, across the layers by 13 % and 5 %
+- `nebula/PLA/pla_colorfil` yields at 8,700 psi and breaks at 7,700 psi, both in its sheet. One of them has to be wrong
+
+### What nobody has measured, as far as we know
+
+- Loads that stay, across the layers, for any product. So no part that hangs from its layers gets an answer for longer
+  than a moment
+- Loads that stay for longer than a week, along the layers
+- When printed bars of a product of the catalog break under a load that stays. Its records say what bars carried without
+  breaking
+- Loads that come and go, for a product of the catalog. The records are of others
+- The size of prints. There is a form for it and no record
+- Bars of our own. There is a form for them and no record
+
+Two papers were opened and nothing was taken from them, 10.3390/polym14071301 and 10.3390/polym15102377. Four could not be opened: 10.1007/s10856-009-3851-9, 10.1007/s10965-021-02707-7,
+10.1016/j.finmec.2021.100016 and 10.1038/s41598-022-05005-4.

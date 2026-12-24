@@ -479,3 +479,14 @@ fn a_product_that_nobody_names_is_not_one_of_the_catalog() {
     };
     assert!(of("petg-heat-treatment-2021").iter().all(unclear));
 }
+
+#[test]
+fn the_example_of_the_guide_is_a_whole_file() {
+    let guide = include_str!("../../../docs/filaments.md");
+    let example = guide
+        .split("```json")
+        .nth(1)
+        .and_then(|t| t.split("```").next());
+    let file = read(example.expect("the guide has an example")).unwrap();
+    assert_eq!(file.records[0].measured.as_printed(), "40.5 ± 1.5 MPa");
+}

@@ -1,0 +1,588 @@
+//! What is known about a chosen filament, what is missing, and where its sources disagree
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
+
+use bloodcad_strength::{
+    Gap, Known, Lasts, Limit, LineWay, Lines, Measurement, Pulled, Service, Source, Specimen,
+    Stiffness, Temperature, Unfit, Values,
+};
+use bloodcad_units::Pressure;
+
+use crate::catalog::Catalog;
+use crate::contents::Contents;
+use crate::filament::{Bars, Fact, Filament, FilamentError, Of, What};
+use crate::published::Kind;
+
+/// How bars were pulled, as far as limits tell it apart
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Way {
+    /// In the plane of the layers, with all lines along the pull
+    AlongLines,
+    /// In the plane of the layers, with crossed lines
+    CrossedLines,
+    /// In the plane of the layers, with all lines square to the pull
+    SquareToLines,
+    /// In the plane of the layers, and the source does not say how the lines ran
+    InLayers,
+    /// Layer from layer
+    AcrossLayers,
+    /// The source does not say. This is evidence for nothing
+    NotSaid,
+}
+
+impl Way {
+    fn of(pulled: &Known<Pulled>) -> Self {
+        match pulled {
+            Known::Is(Pulled::InLayers(Known::Is(LineWay::Along))) => Self::AlongLines,
+            Known::Is(Pulled::InLayers(Known::Is(LineWay::Crossed))) => Self::CrossedLines,
+            Known::Is(Pulled::InLayers(Known::Is(LineWay::Square))) => Self::SquareToLines,
+            Known::Is(Pulled::InLayers(Known::NotSaid)) => Self::InLayers,
+            Known::Is(Pulled::AcrossLayers) => Self::AcrossLayers,
+            Known::NotSaid => Self::NotSaid,
+        }
+    }
+
+    fn is_in_layers(self) -> bool {
+        !matches!(self, Self::AcrossLayers | Self::NotSaid)
+    }
+}
+
+impl fmt::Display for Way {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::AlongLines => "along the layers, all lines along the pull",
+            Self::CrossedLines => "along the layers, crossed lines",
+            Self::SquareToLines => "along the layers, all lines square to the pull",
+            Self::InLayers => "along the layers, way of the lines not said",
+            Self::AcrossLayers => "across the layers",
+            Self::NotSaid => "direction not said",
+        })
+    }
+}
+
+/// Something that no printed bar of this filament has been tested for, as far as the datasets know
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Missing {
+    /// A test along the layers
+    InLayers(What),
+    /// A test across the layers
+    AcrossLayers(What),
+    /// How far a printer misses a size with it
+    Calibration,
+}
+
+impl fmt::Display for Missing {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InLayers(what) => write!(f, "{what}, along the layers"),
+            Self::AcrossLayers(what) => write!(f, "{what}, across the layers"),
+            Self::Calibration => write!(f, "{}", What::Calibration),
+        }
+    }
+}
+
+/// Two sources, or two places of one, that do not go together. Both stay, and neither is preferred
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Conflict {
+    /// Two values of the same thing that lie further apart than what stands behind their `±`
+    Values {
+        /// What was measured
+        what: What,
+        /// In which direction
+        way: Way,
+        /// The two, by their ids and as printed
+        two: [(String, String); 2],
+        /// What the sources say to be different between the tests. If it is empty, nothing explains the gap
+        differs: Vec<&'static str>,
+    },
+    /// A plastic that yields at more than it can take
+    YieldAboveStrength {
+        /// The yield strength, by its id and as printed
+        yields: (String, String),
+        /// The strength
+        breaks: (String, String),
+    },
+}
+
+impl fmt::Display for Conflict {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Values {
+                what,
+                way,
+                two: [(one, a), (other, b)],
+                differs,
+            } => {
+                write!(f, "{what}, {way}: {a} ({one}) and {b} ({other})")?;
+                match differs.is_empty() {
+                    true => f.write_str(". No setting that both sources tell explains it"),
+                    false => write!(f, ". The tests differ in: {}", differs.join(", ")),
+                }
+            }
+            Self::YieldAboveStrength {
+                yields: (one, a),
+                breaks: (other, b),
+            } => write!(
+                f,
+                "it yields at {a} ({one}), which is more than its strength of {b} ({other})"
+            ),
+        }
+    }
+}
+
+/// What the strength solver makes of the filament for a load that comes and goes at once, in a room
+#[derive(Clone, Debug, PartialEq)]
+pub struct Enough {
+    /// For pulls along the layers, with crossed lines as slicers print them
+    pub in_layers: Result<Limit, Gap>,
+    /// For pulls across the layers
+    pub across_layers: Result<Limit, Gap>,
+    /// For how far a part bends
+    pub stiffness: Result<Stiffness, Gap>,
+}
+
+/// Everything that is known about a filament, and everything that is not
+#[derive(Clone, Debug)]
+pub struct Report<'a> {
+    filament: &'a Filament,
+    /// Kinds of tests that nobody made with printed bars of this filament
+    pub missing: Vec<Missing>,
+    /// Values that do not go together
+    pub conflicts: Vec<Conflict>,
+    /// What it is enough for
+    pub enough: Enough,
+}
+
+impl Filament {
+    /// What is known, what is missing, and what does not go together
+    pub fn report(&self) -> Report<'_> {
+        let service = Service {
+            lasts: Lasts::Moment,
+            warmest: Temperature::ROOM,
+        };
+        let profile = self.profile();
+        Report {
+            filament: self,
+            missing: missing(self.facts()),
+            conflicts: conflicts(self.facts()),
+            enough: Enough {
+                in_layers: profile.strength_in_layers(Lines::Crossed, service),
+                across_layers: profile.strength_across_layers(service),
+                stiffness: profile.stiffness(service),
+            },
+        }
+    }
+}
+
+/// Whether a fact is about printed bars of the chosen filament. Values of the line count for a color of it here
+fn is_own(fact: &Fact) -> bool {
+    fact.bars == Bars::Printed && matches!(fact.of, Of::TheLine | Of::ThisColor)
+}
+
+fn missing(facts: &[Fact]) -> Vec<Missing> {
+    let has = |what: What, is_right: fn(Way) -> bool| {
+        let mut own = facts.iter().filter(|f| f.what == what && is_own(f));
+        own.any(|f| is_right(Way::of(&f.pulled)))
+    };
+    let mut missing = Vec::new();
+    for what in [
+        What::Strength,
+        What::Stiffness,
+        What::Endured,
+        What::CreepStrain,
+        What::Fatigue,
+    ] {
+        if !has(what, Way::is_in_layers) {
+            missing.push(Missing::InLayers(what));
+        }
+        if !has(what, |way| way == Way::AcrossLayers) {
+            missing.push(Missing::AcrossLayers(what));
+        }
+    }
+    if !facts.iter().any(|f| f.what == What::Calibration) {
+        missing.push(Missing::Calibration);
+    }
+    missing
+}
+
+/// The value and what stands behind its `±`, in MPa
+fn spread(values: &Values<Pressure>) -> (f64, f64) {
+    match values {
+        Values::Average { of, deviation, .. } => {
+            let spread = deviation.said().copied().map_or(0.0, Pressure::in_mpa);
+            (of.get().in_mpa(), spread)
+        }
+        Values::Each(bars) => {
+            let bars: Vec<f64> = bars.iter().map(|b| b.get().in_mpa()).collect();
+            let average = bars.iter().sum::<f64>() / bars.len() as f64;
+            let furthest = bars.iter().map(|b| (b - average).abs());
+            (average, furthest.fold(0.0, f64::max))
+        }
+        Values::Unnamed(of) => (of.get().in_mpa(), 0.0),
+    }
+}
+
+fn conflicts(facts: &[Fact]) -> Vec<Conflict> {
+    let named = |f: &Fact| (f.id.clone(), f.printed.clone());
+    let own: Vec<&Fact> = facts.iter().filter(|f| is_own(f)).collect();
+    let mut conflicts = Vec::new();
+    for (i, a) in own.iter().enumerate() {
+        for b in &own[i + 1..] {
+            let way = Way::of(&a.pulled);
+            if a.what != b.what || way != Way::of(&b.pulled) {
+                continue;
+            }
+            let (Some(first), Some(second)) = (&a.stress, &b.stress) else {
+                continue;
+            };
+            let ((x, dx), (y, dy)) = (spread(first), spread(second));
+            // sheets round to about three digits
+            if (x - y).abs() > dx + dy + 0.005 * x.max(y) {
+                conflicts.push(Conflict::Values {
+                    what: a.what,
+                    way,
+                    two: [named(a), named(b)],
+                    differs: differences(a, b),
+                });
+            }
+        }
+    }
+    // the catalog has no words on the bars of some of these, so all of them are compared
+    let yields = facts
+        .iter()
+        .filter(|f| f.what == What::Sheet(Kind::YieldStrength));
+    for y in yields {
+        let same = |f: &&Fact| f.what == What::Strength && f.pulled == y.pulled && f.of == y.of;
+        for s in facts.iter().filter(same) {
+            let is_above = |(y, s)| spread(y).0 > 1.005 * spread(s).0;
+            if y.stress
+                .as_ref()
+                .zip(s.stress.as_ref())
+                .is_some_and(is_above)
+            {
+                conflicts.push(Conflict::YieldAboveStrength {
+                    yields: named(y),
+                    breaks: named(s),
+                });
+            }
+        }
+    }
+    conflicts
+}
+
+/// What both sources say, and say differently
+fn differences(a: &Fact, b: &Fact) -> Vec<&'static str> {
+    let mut differs = Vec::new();
+    let is_other = |a: &Known<String>, b: &Known<String>| match (a, b) {
+        (Known::Is(a), Known::Is(b)) => a != b,
+        _ => false,
+    };
+    if is_other(&a.conditioning, &b.conditioning) {
+        differs.push("treatment before the test");
+    }
+    if a.of != b.of {
+        differs.push("color");
+    }
+    let (Some(a), Some(b)) = (&a.measurement, &b.measurement) else {
+        return differs;
+    };
+    let degrees = |m: &Measurement| m.temperature.said().map(|t| t.in_celsius());
+    if degrees(a).zip(degrees(b)).is_some_and(|(a, b)| a != b) {
+        differs.push("heat in the test");
+    }
+    let (Known::Is(Specimen::Printed(p)), Known::Is(Specimen::Printed(q))) =
+        (&a.specimen, &b.specimen)
+    else {
+        return differs;
+    };
+    let filled = p.filled_percent.said().zip(q.filled_percent.said());
+    if filled.is_some_and(|(p, q)| p != q) {
+        differs.push("filling");
+    }
+    for (name, p, q) in [
+        ("heat of the nozzle", &p.nozzle, &q.nozzle),
+        ("heat of the bed", &p.bed, &q.bed),
+        ("speed", &p.speed, &q.speed),
+        ("height of the layers", &p.layer, &q.layer),
+        ("walls", &p.walls, &q.walls),
+    ] {
+        if is_other(p, q) {
+            differs.push(name);
+        }
+    }
+    differs
+}
+
+impl fmt::Display for Report<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self {
+            filament,
+            missing,
+            conflicts,
+            enough,
+        } = self;
+        writeln!(f, "{}", filament.selection())?;
+        if let Contents::More(more) = filament.contents() {
+            let more = more.join(", ");
+            writeln!(
+                f,
+                "This variant has something in it that the line does not have ({more}), so no value of the line is one of it"
+            )?;
+        }
+        writeln!(f, "\nKnown")?;
+        let mut cited = Cited::default();
+        let mut groups: BTreeMap<(What, Way), Vec<&Fact>> = BTreeMap::new();
+        for fact in filament.facts() {
+            let group = groups.entry((fact.what, Way::of(&fact.pulled)));
+            group.or_default().push(fact);
+        }
+        if groups.is_empty() {
+            writeln!(f, "  nothing")?;
+        }
+        for ((what, way), facts) in &groups {
+            writeln!(f, "  {what}, {way}")?;
+            for fact in facts {
+                write_fact(f, fact, cited.number(fact))?;
+            }
+        }
+        writeln!(f, "\nMissing, from printed bars of this filament")?;
+        for one in missing {
+            writeln!(f, "  {one}")?;
+        }
+        if !conflicts.is_empty() {
+            writeln!(f, "\nValues that do not go together")?;
+        }
+        for one in conflicts {
+            writeln!(f, "  {one}")?;
+        }
+        writeln!(f, "\nFor a load of a moment at up to {}", Temperature::ROOM)?;
+        let limit = |limit: &Limit| {
+            let range = limit.range();
+            format!(
+                "{:.1} MPa at the careful end, {:.1} on average",
+                range.careful(),
+                range.average()
+            )
+        };
+        for (name, found) in [
+            ("along the layers", &enough.in_layers),
+            ("across the layers", &enough.across_layers),
+        ] {
+            match found {
+                Ok(found) => writeln!(f, "  {name}: {}", limit(found))?,
+                Err(gap) => writeln!(f, "  {name}: {}", brief(gap))?,
+            }
+        }
+        match &enough.stiffness {
+            Ok(found) => writeln!(
+                f,
+                "  stiffness: {:.0} to {:.0} MPa",
+                found.least(),
+                found.most()
+            )?,
+            Err(gap) => writeln!(f, "  stiffness: {}", brief(gap))?,
+        }
+        writeln!(f, "\nSources")?;
+        for ((source, notes), number) in cited.0.iter().zip(1..) {
+            writeln!(f, "  {number}. {source}")?;
+            for note in notes {
+                writeln!(f, "     {note}")?;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Documents in the order in which a report names them, each once with its notes
+#[derive(Default)]
+struct Cited<'a>(Vec<(&'a Source, BTreeSet<&'a str>)>);
+
+impl<'a> Cited<'a> {
+    /// The number of the source of this fact, from 1
+    fn number(&mut self, fact: &'a Fact) -> usize {
+        let is_it = |(s, _): &(&Source, _)| **s == fact.source;
+        let at = self.0.iter().position(is_it).unwrap_or_else(|| {
+            self.0.push((&fact.source, BTreeSet::new()));
+            self.0.len() - 1
+        });
+        self.0[at].1.extend(fact.note.said().map(String::as_str));
+        at + 1
+    }
+}
+
+fn write_fact(f: &mut fmt::Formatter<'_>, fact: &Fact, source: usize) -> fmt::Result {
+    let made = match fact.bars {
+        Bars::Printed => "printed bars",
+        Bars::NotPrinted => "bars that were not printed",
+        Bars::NotSaid => "bars of an unknown kind",
+    };
+    write!(f, "    {}, {made}", fact.printed)?;
+    if let Known::Is(conditioning) = &fact.conditioning {
+        write!(f, ", before the test {conditioning}")?;
+    }
+    writeln!(f, ", {} [{source}: {}]", fact.of, fact.id)
+}
+
+/// Why a measurement is not enough, in a few words
+fn short(reason: &Unfit) -> &'static str {
+    match reason {
+        Unfit::OtherProduct(_) => "it is of another product",
+        Unfit::OtherVariant { .. } => "it is not of this color",
+        Unfit::NotPrinted => "bars not printed, or not said to be",
+        Unfit::NotSolid(Known::Is(_)) => "bars with hollows",
+        Unfit::NotSolid(Known::NotSaid) => "filling not said",
+        Unfit::OtherLines(Known::Is(_)) => "lines ran another way",
+        Unfit::OtherLines(Known::NotSaid) => "way of the lines not said",
+        Unfit::TooCold {
+            tested: Known::Is(_),
+            ..
+        } => "test too cold",
+        Unfit::TooCold {
+            tested: Known::NotSaid,
+            ..
+        } => "heat in the test not said",
+        Unfit::NoStatistic => "not said to be an average",
+        Unfit::TooShort => "test too short",
+        Unfit::Broke => "bars broke",
+    }
+}
+
+/// The reasons against the measurement that comes closest, or nothing if there is none of this kind
+fn closest(gap: &Gap) -> Option<Vec<&'static str>> {
+    let Gap::Evidence { unfit, .. } = gap else {
+        return None;
+    };
+    let reasons = unfit.iter().map(|data| {
+        let mut reasons: Vec<_> = data.reasons.iter().map(short).collect();
+        reasons.sort_unstable();
+        reasons
+    });
+    reasons.min_by_key(Vec::len)
+}
+
+/// Why there is no limit, with the reasons against what comes closest
+fn brief(gap: &Gap) -> String {
+    match (gap, closest(gap)) {
+        (Gap::Evidence { need, .. }, Some(reasons)) => format!(
+            "missing: {need}. What comes closest falls short: {}",
+            reasons.join(", ")
+        ),
+        _ => gap.to_string(),
+    }
+}
+
+/// For how many products something is known well enough for an answer
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Standing {
+    /// Products of which the solver takes it
+    pub enough: Vec<String>,
+    /// Products that have values of this kind, by all that is wrong with the closest one
+    pub short_of: BTreeMap<Vec<&'static str>, usize>,
+}
+
+impl Standing {
+    fn add<T>(&mut self, product: &str, found: &Result<T, Gap>) {
+        match found {
+            Ok(_) => self.enough.push(product.into()),
+            Err(gap) => {
+                if let Some(reasons) = closest(gap) {
+                    *self.short_of.entry(reasons).or_default() += 1;
+                }
+            }
+        }
+    }
+}
+
+/// How many products have what, over the whole catalog without files of a user
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Totals {
+    /// Products in the catalog
+    pub products: usize,
+    /// Those with a value of any kind, in one of the two datasets
+    pub with_a_value: usize,
+    /// Products by what was measured on them, how the bars were pulled and whether they were printed. Tests on
+    /// single colors count here too
+    pub by_kind: BTreeMap<(What, Way, bool), usize>,
+    /// Strength along the layers, with crossed lines, for a load of a moment in a room
+    pub in_layers: Standing,
+    /// Strength across the layers, for the same
+    pub across_layers: Standing,
+    /// Products with values that do not go together, with what does not
+    pub conflicts: Vec<(String, Conflict)>,
+}
+
+impl Totals {
+    /// Counts all products, each without a variant
+    pub fn count() -> Result<Self, FilamentError> {
+        let catalog = Catalog::bundled()?;
+        let mut totals = Self {
+            products: catalog.products().len(),
+            ..Self::default()
+        };
+        for product in catalog.products() {
+            let filament = Filament::choose(&product.path, None, &[])?;
+            if filament.facts().is_empty() {
+                continue;
+            }
+            totals.with_a_value += 1;
+            let kind = |f: &Fact| (f.what, Way::of(&f.pulled), f.bars == Bars::Printed);
+            let kinds: BTreeSet<_> = filament.facts().iter().map(kind).collect();
+            for kind in kinds {
+                *totals.by_kind.entry(kind).or_default() += 1;
+            }
+            let Report {
+                enough, conflicts, ..
+            } = filament.report();
+            totals.in_layers.add(&product.path, &enough.in_layers);
+            totals
+                .across_layers
+                .add(&product.path, &enough.across_layers);
+            let own = conflicts.into_iter().map(|c| (product.path.clone(), c));
+            totals.conflicts.extend(own);
+        }
+        Ok(totals)
+    }
+}
+
+impl fmt::Display for Totals {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self {
+            products,
+            with_a_value,
+            by_kind,
+            in_layers,
+            across_layers,
+            conflicts,
+        } = self;
+        writeln!(
+            f,
+            "{products} products, {with_a_value} of them with a value"
+        )?;
+        for ((what, way, is_printed), count) in by_kind {
+            let bars = match is_printed {
+                true => "printed bars",
+                false => "bars not printed, or not said to be",
+            };
+            writeln!(f, "  {what}, {way}, {bars}: {count}")?;
+        }
+        for (name, standing) in [("along", in_layers), ("across", across_layers)] {
+            let enough = standing.enough.len();
+            writeln!(
+                f,
+                "strength {name} the layers is known well enough for an answer: {enough}"
+            )?;
+            for product in &standing.enough {
+                writeln!(f, "  {product}")?;
+            }
+            for (reasons, count) in &standing.short_of {
+                writeln!(f, "  not for {count}: {}", reasons.join(", "))?;
+            }
+        }
+        writeln!(f, "values that do not go together: {}", conflicts.len())?;
+        for (product, conflict) in conflicts {
+            writeln!(f, "  {product}: {conflict}")?;
+        }
+        Ok(())
+    }
+}

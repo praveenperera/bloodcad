@@ -1,0 +1,569 @@
+//! One chosen filament on its way to the strength solver: what it takes along, and what it never may
+
+use std::collections::BTreeSet;
+
+use bloodcad_filaments::{
+    Catalog, Conflict, Direction, Fact, Filament, FilamentError, Kind, Of, Process, Supplement,
+    Tested, Totals, UsersFile, What,
+};
+use bloodcad_strength::{
+    Gap, Known, Lasts, LineWay, Lines, Need, ProfileKind, Property, Pulled, Service, Specimen,
+    Temperature, Unfit, Values, WhoseData,
+};
+use bloodcad_units::{Positive, Time};
+
+fn catalog() -> &'static Catalog {
+    Catalog::bundled().expect("the snapshot is whole")
+}
+
+fn filament(path: &str, variant: Option<&str>) -> Filament {
+    Filament::choose(path, variant, &[]).unwrap_or_else(|e| panic!("{path}: {e}"))
+}
+
+/// A load of a moment in a room
+const MOMENT: Service = Service {
+    lasts: Lasts::Moment,
+    warmest: Temperature::ROOM,
+};
+
+/// A load that stays for a day in a room
+fn a_day() -> Service {
+    Service {
+        lasts: Lasts::For(Positive::new(Time::seconds(86400.0)).unwrap()),
+        warmest: Temperature::ROOM,
+    }
+}
+
+/// The averages of the strength that the solver gets, by how the bars were pulled
+fn strengths(filament: &Filament) -> Vec<(Pulled, f64)> {
+    let all = filament.profile().measurements().iter();
+    all.filter_map(|m| match &m.property {
+        Property::Strength(pulled, Values::Average { of, .. } | Values::Unnamed(of)) => {
+            Some((pulled.clone(), of.get().in_mpa()))
+        }
+        _ => None,
+    })
+    .collect()
+}
+
+#[test]
+fn along_and_across_never_change_places() {
+    let near = |found: Vec<(Pulled, f64)>, along: f64, across: f64| {
+        let [
+            (Pulled::InLayers(Known::NotSaid), a),
+            (Pulled::AcrossLayers, b),
+        ] = found[..]
+        else {
+            panic!("{found:?}")
+        };
+        assert!(
+            (a - along).abs() < 1e-9 && (b - across).abs() < 1e-9,
+            "{a} {b}"
+        );
+    };
+    near(
+        strengths(&filament("polylite/PLA/pla_pro", Some("black"))),
+        49.8,
+        36.5,
+    );
+    near(
+        strengths(&filament("overture/PLA/professional", None)),
+        36.3,
+        29.7,
+    );
+
+    // and so for every value of the catalog
+    let mut seen = 0;
+    for product in catalog().products() {
+        let filament = filament(&product.path, None);
+        for (value, fact) in product.mechanical.iter().zip(filament.facts()) {
+            let is_right = match value.direction {
+                Direction::Flat | Direction::OnEdge => {
+                    matches!(fact.pulled, Known::Is(Pulled::InLayers(_)))
+                }
+                Direction::Upright => fact.pulled == Known::Is(Pulled::AcrossLayers),
+                Direction::NotSaid => fact.pulled == Known::NotSaid,
+            };
+            assert!(is_right, "{}: {:?}", fact.id, fact.pulled);
+            assert_eq!(fact.printed, value.as_printed());
+            if let Some(m) = &fact.measurement {
+                assert_eq!(Known::Is(m.property.pulled().clone()), fact.pulled);
+                seen += 1;
+            }
+        }
+    }
+    assert!(seen > 250, "{seen}");
+}
+
+#[test]
+fn a_value_of_the_line_never_becomes_a_test_of_a_color() {
+    for product in catalog()
+        .products()
+        .iter()
+        .filter(|p| !p.mechanical.is_empty())
+    {
+        for variant in &product.variants {
+            let filament = filament(&product.path, Some(&variant.id));
+            let sheet = filament.facts().iter().take(product.mechanical.len());
+            for fact in sheet {
+                assert!(
+                    matches!(fact.of, Of::TheLine | Of::WithoutThese(_)),
+                    "{} {}: {}",
+                    fact.id,
+                    variant.id,
+                    fact.of
+                );
+                let of = fact.measurement.as_ref().map(|m| &m.of);
+                let names_a_color = matches!(
+                    of,
+                    Some(WhoseData::ThisLine {
+                        variant: Known::Is(_)
+                    })
+                );
+                assert!(!names_a_color, "{} {}", fact.id, variant.id);
+            }
+        }
+    }
+    let shown = filament("polylite/PLA/pla_pro", Some("black"))
+        .report()
+        .to_string();
+    assert!(
+        shown.contains("49.8 ± 0.4 MPa, printed bars, measured on the line, not on one color"),
+        "{shown}"
+    );
+}
+
+#[test]
+fn a_variant_with_something_else_in_it_gets_nothing_from_the_line() {
+    let product = catalog().product("3d_fuel/PLA/tough_pro_pla").unwrap();
+    let glows = product
+        .variants
+        .iter()
+        .find(|v| v.traits.contains(&"glow".into()))
+        .unwrap();
+    let filament = filament(&product.path, Some(&glows.id));
+    assert!(!filament.profile().measurements().is_empty());
+    for m in filament.profile().measurements() {
+        assert!(
+            matches!(&m.of, WhoseData::Another(name) if name.contains("without") && name.contains("glow")),
+            "{:?}",
+            m.of
+        );
+    }
+    let Err(Gap::Evidence { unfit, .. }) = filament.profile().strength_across_layers(MOMENT) else {
+        panic!("a glowing plastic got the strength of its line")
+    };
+    assert!(
+        unfit[0]
+            .reasons
+            .iter()
+            .any(|r| matches!(r, Unfit::OtherProduct(_)))
+    );
+    assert!(
+        filament
+            .report()
+            .to_string()
+            .contains("no value of the line is one of it")
+    );
+}
+
+#[test]
+fn fibers_in_one_variant_have_their_own_values() {
+    let of = |variant: &str| {
+        let filament = filament("overture/PLA/matte_pla", Some(variant));
+        let own = |f: &&Fact| f.what == What::Strength && f.of == Of::ThisColor;
+        filament
+            .facts()
+            .iter()
+            .filter(own)
+            .map(|f| f.printed.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(of("carbon_fiber_black"), ["28.8 ± 0.7 MPa"]);
+    let plain = catalog()
+        .product("overture/PLA/matte_pla")
+        .unwrap()
+        .variants
+        .iter();
+    let plain = plain
+        .map(|v| v.id.as_str())
+        .find(|id| *id != "carbon_fiber_black");
+    assert!(of(plain.unwrap()).is_empty());
+}
+
+#[test]
+fn one_color_does_not_speak_for_another() {
+    let says = |color: &str| {
+        let filament = filament("formfutura/PLA/easyfil_e_pla", Some(color));
+        let measurements = filament.profile().measurements().iter();
+        let mut of: Vec<_> = measurements.map(|m| m.of.clone()).collect();
+        of.dedup();
+        let own = filament
+            .facts()
+            .iter()
+            .filter(|f| f.of == Of::ThisColor)
+            .count();
+        (of, own)
+    };
+    let tested = |id: &str| WhoseData::ThisLine {
+        variant: Known::Is(id.into()),
+    };
+    let both = vec![tested("natural"), tested("traffic_black")];
+    assert_eq!(says("natural"), (both.clone(), 2));
+    assert_eq!(says("traffic_black"), (both, 3));
+
+    // a paper that does not say the color is no word of the maker about the line
+    let creep = filament("devil_design/PETG/petg", None);
+    assert!(!creep.facts().is_empty());
+    for fact in creep.facts() {
+        assert_eq!(fact.of, Of::SomeColor(Known::NotSaid), "{}", fact.id);
+        let of = fact.measurement.as_ref().map(|m| &m.of);
+        assert!(
+            !matches!(
+                of,
+                Some(WhoseData::ThisLine {
+                    variant: Known::NotSaid
+                })
+            ),
+            "{}",
+            fact.id
+        );
+    }
+}
+
+#[test]
+fn molded_bars_and_values_without_direction_are_evidence_for_nothing() {
+    let mut without = 0;
+    for product in catalog().products() {
+        let filament = filament(&product.path, None);
+        for (value, fact) in product.mechanical.iter().zip(filament.facts()) {
+            if value.direction == Direction::NotSaid {
+                assert!(fact.measurement.is_none(), "{}", fact.id);
+                without += 1;
+            }
+            let specimen = fact.measurement.as_ref().map(|m| &m.specimen);
+            let is_printed = matches!(specimen, Some(Known::Is(Specimen::Printed(_))));
+            assert!(
+                !(is_printed && value.process() == Process::Moulded),
+                "{}",
+                fact.id
+            );
+        }
+    }
+    assert_eq!(without, 335);
+    let molded = filament("arianeplast/PLA/cf_pla", None);
+    assert!(molded.facts().iter().any(|f| f.what == What::Strength));
+    let found = molded.profile().strength_in_layers(Lines::Crossed, MOMENT);
+    assert!(matches!(found, Err(Gap::Evidence { unfit, .. }) if unfit.is_empty()));
+}
+
+#[test]
+fn a_product_that_a_source_does_not_name_reaches_no_product() {
+    let supplement = Supplement::bundled().unwrap();
+    let records = || supplement.sources().iter().flat_map(|s| &s.records);
+    let nameless: BTreeSet<&str> = records()
+        .filter(|r| !matches!(r.tested, Tested::Catalog { .. }))
+        .map(|r| r.id.as_str())
+        .collect();
+    assert!(nameless.len() > 50, "{}", nameless.len());
+    let mut reached = BTreeSet::new();
+    for product in catalog().products() {
+        for fact in filament(&product.path, None)
+            .facts()
+            .iter()
+            .skip(product.mechanical.len())
+        {
+            assert!(
+                !nameless.contains(fact.id.as_str()),
+                "{}: {}",
+                product.path,
+                fact.id
+            );
+            assert!(
+                reached.insert(fact.id.clone()),
+                "{} is of two products",
+                fact.id
+            );
+        }
+    }
+    assert_eq!(reached.len() + nameless.len(), records().count());
+}
+
+#[test]
+fn what_a_sheet_says_about_its_bars_goes_along() {
+    let fiberthree = filament("fiberthree/PA6/f3_pa_cf", None);
+    let pulls: Vec<_> = strengths(&fiberthree);
+    let way = |lines| Pulled::InLayers(Known::Is(lines));
+    assert_eq!(
+        pulls,
+        [
+            (way(LineWay::Along), 110.0),
+            (way(LineWay::Crossed), 85.0),
+            (way(LineWay::Square), 70.0)
+        ]
+    );
+    // the catalog has no word on the bars, and the sheet of the maker says it below the table
+    let nylon = filament("polymide/PA6/copa", None);
+    let dry = &nylon
+        .facts()
+        .iter()
+        .find(|f| f.printed == "78 ± 0.7 MPa")
+        .unwrap();
+    assert_eq!(
+        dry.conditioning,
+        Known::Is("annealed at 80 °C for 6 h and dried for 48 h".into())
+    );
+    let Some(Known::Is(Specimen::Printed(settings))) =
+        dry.measurement.as_ref().map(|m| &m.specimen)
+    else {
+        panic!("{dry:?}")
+    };
+    assert_eq!(settings.filled_percent, Known::Is(100));
+    let hollow = filament("voxel_pla/PETG/high_speed_petg", None);
+    let Err(Gap::Evidence { unfit, .. }) = hollow.profile().strength_across_layers(MOMENT) else {
+        panic!("bars with hollows gave a strength")
+    };
+    assert!(
+        unfit[0].reasons.contains(&Unfit::NotSolid(Known::Is(20))),
+        "{unfit:?}"
+    );
+}
+
+#[test]
+fn values_that_do_not_go_together_are_both_told() {
+    let conflicts = |path: &str| filament(path, None).report().conflicts;
+    let nylon = conflicts("overture/PA6/easy_nylon");
+    let across = nylon.iter().find_map(|c| match c {
+        Conflict::Values {
+            what: What::Strength,
+            two: [(_, a), (_, b)],
+            differs,
+            ..
+        } if a == "50.3 ± 1.4 MPa" => Some((b.clone(), differs.clone())),
+        _ => None,
+    });
+    assert_eq!(
+        across,
+        Some(("14.4 ± 1.8 MPa".into(), vec!["treatment before the test"]))
+    );
+
+    let fuel = conflicts("3d_fuel/PLA/tough_pro_pla");
+    let unexplained =
+        |c: &&Conflict| matches!(c, Conflict::Values { differs, .. } if differs.is_empty());
+    assert_eq!(fuel.iter().filter(unexplained).count(), 4);
+
+    let [Conflict::YieldAboveStrength { yields, breaks }] =
+        &conflicts("nebula/PLA/pla_colorfil")[..]
+    else {
+        panic!("a yield strength above the strength was not noticed")
+    };
+    assert_eq!(
+        (yields.1.as_str(), breaks.1.as_str()),
+        ("8700 psi", "7700 psi")
+    );
+    // dots and lines of one sheet that agree are no conflict
+    assert_eq!(conflicts("polylite/PLA/pla_pro"), []);
+}
+
+/// Bars of a user, five along and five across, that were pulled until they broke
+fn own_bars(product: &str) -> String {
+    let bars = |id: &str, direction: &str, each: &str| {
+        format!(
+            r#"{{"id": "{id}", "direction": "{direction}", "measured": {{"kind": "strength", "unit": "MPa", "each": {each}}}}}"#
+        )
+    };
+    format!(
+        r#"{{"source": {{"kind": "own test", "title": "Bars made for this test", "by": "a test", "address": "tests/filament.rs",
+          "published": "not said", "revision": "not said", "licence": "not said", "read_on": "2026-12-24", "note": "not said"}},
+        "shared": {{"product": {product}, "made": "printed", "bars": 5, "standard": "not said", "conditioning": "not said",
+          "test_celsius": 25, "humidity_percent": "not said", "found": "here", "reading": "printed", "note": "not said",
+          "print": {{"printer": "not said", "nozzle_mm": 0.4, "layer_mm": 0.2, "walls": 2, "infill_percent": 100,
+            "pattern": "not said", "raster": "±45°", "nozzle_celsius": "not said", "bed_celsius": "not said", "speed_mm_s": "not said"}}}},
+        "records": [{}, {}], "catalog_bars": []}}"#,
+        bars("along", "crossed lines", "[45, 47, 44, 46, 48]"),
+        bars("across", "across the layers", "[30, 33, 24, 31, 32]"),
+    )
+}
+
+#[test]
+fn own_bars_count_for_their_color_and_are_marked() {
+    let black = r#"{"catalog": "polylite/PLA/pla_pro", "variant": "black"}"#;
+    let file = UsersFile::read("bars.json", &own_bars(black)).unwrap();
+    let choose = |variant| {
+        Filament::choose(
+            "polylite/PLA/pla_pro",
+            Some(variant),
+            std::slice::from_ref(&file),
+        )
+        .unwrap()
+    };
+    let own = choose("black");
+    assert!(matches!(own.profile().kind(), ProfileKind::Users(_)));
+    assert!(
+        own.report()
+            .to_string()
+            .contains("in the file bars.json of the user")
+    );
+    let limit = own.profile().strength_across_layers(MOMENT).unwrap();
+    // the average is 30, so the careful end is 30 / 1.5 and not the weakest bar with 24
+    assert!(
+        (limit.range().careful() - 20.0).abs() < 1e-9
+            && (limit.range().average() - 30.0).abs() < 1e-9
+    );
+    assert!(
+        own.profile()
+            .strength_in_layers(Lines::Crossed, MOMENT)
+            .is_ok()
+    );
+
+    // no creep test, so nothing holds a load that stays, however strong the bars were in a short pull
+    let stays = own.profile().strength_across_layers(a_day());
+    assert!(
+        matches!(
+            stays,
+            Err(Gap::Evidence {
+                need: Need::AcrossLayersFor(_),
+                ..
+            })
+        ),
+        "{stays:?}"
+    );
+    let stays = own.profile().strength_in_layers(Lines::Crossed, a_day());
+    assert!(
+        matches!(
+            stays,
+            Err(Gap::Evidence {
+                need: Need::InLayersFor(..),
+                ..
+            })
+        ),
+        "{stays:?}"
+    );
+
+    // they are of the black one
+    assert!(
+        choose("white")
+            .profile()
+            .strength_across_layers(MOMENT)
+            .is_err()
+    );
+    // without the file there is nothing of a user
+    assert!(matches!(
+        filament("polylite/PLA/pla_pro", Some("black"))
+            .profile()
+            .kind(),
+        ProfileKind::Published(_)
+    ));
+}
+
+#[test]
+fn no_product_has_an_answer_for_a_load_that_stays() {
+    for product in catalog().products() {
+        let filament = filament(&product.path, None);
+        let across = filament.profile().strength_across_layers(a_day());
+        let along = filament
+            .profile()
+            .strength_in_layers(Lines::Crossed, a_day());
+        assert!(across.is_err() && along.is_err(), "{}", product.path);
+    }
+}
+
+#[test]
+fn a_filament_of_a_user_needs_its_exact_name() {
+    let mine = r#"{"maker": "Workshop", "line": "Own Blend", "variant": "grey"}"#;
+    let file = [UsersFile::read("mine.json", &own_bars(mine)).unwrap()];
+    let own = Filament::from_files("Workshop", "Own Blend", Some("grey"), &file).unwrap();
+    assert!(own.profile().strength_across_layers(MOMENT).is_ok());
+    assert!(matches!(own.profile().kind(), ProfileKind::Users(_)));
+    for (line, color) in [
+        ("Own blend", Some("grey")),
+        ("Own Blend", Some("black")),
+        ("Own Blend", None),
+    ] {
+        let found = Filament::from_files("Workshop", line, color, &file);
+        assert!(
+            matches!(found, Err(FilamentError::NotInFiles(_))),
+            "{line} {color:?}"
+        );
+    }
+}
+
+#[test]
+fn other_data_are_another_selection() {
+    let black = r#"{"catalog": "polylite/PLA/pla_pro", "variant": "black"}"#;
+    let text = own_bars(black);
+    let with = |text: &str| {
+        let file = UsersFile::read("bars.json", text).unwrap();
+        Filament::choose("polylite/PLA/pla_pro", Some("black"), &[file])
+            .unwrap()
+            .selection()
+            .clone()
+    };
+    let plain = filament("polylite/PLA/pla_pro", Some("black"))
+        .selection()
+        .clone();
+    let shown = plain.to_string();
+    assert!(
+        shown.starts_with("polylite/PLA/pla_pro, variant black\nOpen Filament Database c2834d9b"),
+        "{shown}"
+    );
+    assert!(shown.contains(&catalog().version().sha256));
+    assert!(shown.contains(&Supplement::bundled().unwrap().version().sha256));
+    let one = with(&text);
+    let other = with(
+        &text
+            .replacen("24", "25", 1)
+            .replacen("[30, 33, 24", "[30, 33, 25", 1),
+    );
+    let digests = [&plain, &one, &other].map(|s| s.sha256());
+    assert_eq!(digests.iter().collect::<BTreeSet<_>>().len(), 3);
+    assert_eq!(one, with(&text));
+    // a file about something else changes nothing
+    let far = UsersFile::read(
+        "far.json",
+        &own_bars(r#"{"catalog": "polysonic/PLA/pla_pro", "variant": "not said"}"#),
+    )
+    .unwrap();
+    let same = Filament::choose("polylite/PLA/pla_pro", Some("black"), &[far]).unwrap();
+    assert_eq!(same.selection(), &plain);
+}
+
+#[test]
+fn every_choice_has_its_own_id() {
+    let mut ids = BTreeSet::new();
+    let mut choices = 0;
+    for product in catalog().products() {
+        let mut variants = vec![None];
+        variants.extend(product.variants.iter().map(|v| Some(v.id.as_str())));
+        for variant in variants {
+            choices += 1;
+            assert!(
+                ids.insert(filament(&product.path, variant).profile().id().to_string()),
+                "{} {variant:?}",
+                product.path
+            );
+        }
+    }
+    assert_eq!(choices, 2324 + 16675);
+}
+
+/// The numbers of `docs/filaments.md`
+#[test]
+fn the_totals_are_those_of_the_guide() {
+    let totals = Totals::count().unwrap();
+    assert_eq!((totals.products, totals.with_a_value), (2324, 131));
+    assert_eq!(
+        (
+            totals.in_layers.enough.len(),
+            totals.across_layers.enough.len()
+        ),
+        (0, 0)
+    );
+    assert_eq!(totals.across_layers.short_of.values().sum::<usize>(), 41);
+    assert_eq!(totals.conflicts.len(), 28);
+    let yields = catalog().products().iter().flat_map(|p| &p.mechanical);
+    assert_eq!(
+        yields.filter(|v| v.property == Kind::YieldStrength).count(),
+        1
+    );
+}

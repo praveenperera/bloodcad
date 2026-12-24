@@ -4,6 +4,12 @@
 //!
 //! - [`Catalog`] is a snapshot of the [Open Filament Database](https://openfilamentdatabase.org): which products there
 //!   are, and the values that their makers publish. They are values of a product line, and never tests of a color
+//! - [`Supplement`] is what we read ourselves in papers and in the sheets behind the catalog: creep, fatigue, walls, wet
+//!   nylon, and how the bars of the sheets were printed
+//!
+//! A [`Filament`] is a chosen product with everything that both of them, and files of a [user](UsersFile), know about
+//! it. It becomes a profile for the strength solver and a [report](Filament::report) for the reader. `rust/docs/filaments.md`
+//! is the guide
 //!
 //! A product is chosen by its exact id. A search only lists what somebody may have meant:
 //!
@@ -24,7 +30,9 @@ mod catalog;
 mod contents;
 mod digest;
 mod fields;
+mod filament;
 mod published;
+mod report;
 mod supplement;
 
 pub use catalog::{
@@ -33,7 +41,9 @@ pub use catalog::{
 };
 pub use contents::Contents;
 pub use digest::sha256;
+pub use filament::{Bars, Fact, Filament, FilamentError, Of, Selection, UsersFile, What};
 pub use published::{Condition, Direction, Kind, Process, Published, SourceType, Specimen, Unit};
+pub use report::{Conflict, Enough, Missing, Report, Standing, Totals, Way};
 pub use supplement::{
     CatalogBars, Color, Counted, Document, Index, Loading, Made, Meaning, Measured, Reading,
     Record, Results, Settings, Size, SourceFile, SourceKind, Supplement, Tested, Whose,

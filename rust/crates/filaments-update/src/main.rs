@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use bloodcad_filaments::{Catalog, Pin};
+use bloodcad_filaments::{Catalog, Filament, Pin, Totals, UsersFile};
 use bloodcad_filaments_update::{Changes, Made, make, seal};
 use clap::{Parser, Subcommand};
 use color_eyre::Result;
@@ -50,6 +50,17 @@ enum Command {
         #[arg(long)]
         accept_changed_values: bool,
     },
+    /// Says what is known about a product, what is missing, and where sources disagree. Without a product it counts
+    /// all of them
+    Coverage {
+        /// The exact id, such as `polylite/PLA/pla_pro`
+        product: Option<String>,
+        /// The id of a color or variant
+        variant: Option<String>,
+        /// A file with own measurements
+        #[arg(long)]
+        own: Vec<PathBuf>,
+    },
     /// Puts the files of the engineering supplement under a new version, and says what changed
     Seal {
         /// Such as `1.1.0`. The change list has to have it
@@ -76,6 +87,11 @@ fn main() -> Result<()> {
             archive,
             accept_changed_values,
         } => take(&data, &archive, accept_changed_values),
+        Command::Coverage {
+            product,
+            variant,
+            own,
+        } => coverage(product.as_deref(), variant.as_deref(), &own),
         Command::Seal {
             version,
             accept_changed_values,
@@ -86,6 +102,21 @@ fn main() -> Result<()> {
             Ok(())
         }
     }
+}
+
+fn coverage(product: Option<&str>, variant: Option<&str>, own: &[PathBuf]) -> Result<()> {
+    let Some(product) = product else {
+        ensure!(own.is_empty(), "own measurements need a product");
+        print!("{}", Totals::count()?);
+        return Ok(());
+    };
+    let mut files = Vec::with_capacity(own.len());
+    for path in own {
+        let text = fs::read_to_string(path).wrap_err_with(|| path.display().to_string())?;
+        files.push(UsersFile::read(&path.display().to_string(), &text)?);
+    }
+    print!("{}", Filament::choose(product, variant, &files)?.report());
+    Ok(())
 }
 
 fn check(data: &Path, archive: &Path) -> Result<()> {

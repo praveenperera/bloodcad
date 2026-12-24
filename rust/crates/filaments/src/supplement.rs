@@ -5,6 +5,8 @@
 
 mod read;
 
+pub(crate) use read::date;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::OnceLock;
@@ -383,7 +385,7 @@ impl fmt::Display for Record {
     }
 }
 
-fn in_words(pulled: &Pulled) -> &'static str {
+pub(crate) fn in_words(pulled: &Pulled) -> &'static str {
     match pulled {
         Pulled::InLayers(Known::Is(LineWay::Along)) => "along the lines",
         Pulled::InLayers(Known::Is(LineWay::Crossed)) => "crossed lines",

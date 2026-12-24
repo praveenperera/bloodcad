@@ -11,7 +11,9 @@ repository stay as the reference that results are compared with.
 | `units` | quantities, dimensions, the table of units | nothing here |
 | `kernel` | solids, drawings, Booleans, rounds, text outlines, measuring. Plain `f64` in mm and degrees | nothing here |
 | `files` | readers and writers for the files of other programs. Plain `f64` in mm | `kernel` |
-| `strength` | whether a printed part holds a load, and what is known about filaments | `units`, `kernel` |
+| `strength` | whether a printed part holds a load, and the types for what is known about a filament | `units`, `kernel` |
+| `filaments` | which products there are, and what was measured on them, with its data. See `docs/filaments.md` | `units`, `strength` |
+| `filaments-update` | makes and checks the data of `filaments` | `filaments` |
 | `bloodcad` (SDK) | typed geometry, sizes, printers and fits, designs, requirements, verification, files | `units`, `kernel`, `files`, `check`, `strength` |
 | `check` | reads finished files and judges them against facts | nothing here, on purpose |
 | `compare` | compares the exports of two engines, and exports with frozen results of the reference | `check` |
