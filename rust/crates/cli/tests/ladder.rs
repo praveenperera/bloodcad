@@ -1,5 +1,6 @@
 //! The parts of docs/ladder.md in the language, against the frozen results of the reference
 
+use std::collections::HashMap;
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, TAU};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -157,7 +158,7 @@ fn listed() -> [Listed; 5] {
         // ring. The sun and the ring have the same cuts in both
         Listed {
             case: "planetary-gearbox",
-            reason: "the feet of the planets are hollowed for the tips of the ring, and those of the reference are not",
+            reason: "the feet of the planets give way to the tips of the ring, and those of the reference have more than even a cutting rack would leave: 0.561 of the circle at 8.2 mm for 0.508 here and 0.520 of the rack. That makes the outline of the planets 17 mm longer in each cut. The test holds the ring, the sun and all teeth from 8.9 mm outward",
             facts: (39, "Dec 24, 2026"),
             values: vec![
                 Exact {
@@ -492,6 +493,120 @@ fn wall_of_the_blower(file: &Path) -> Wall {
     wall
 }
 
+/// The closed outlines of a part in a level cut
+fn outlines(file: &Path, height: f64) -> Vec<Vec<[f64; 2]>> {
+    let meshes = read_file(file, &Limits::USUAL).expect("the part");
+    let mut next = HashMap::new();
+    let key = |at: [f64; 2]| at.map(f64::to_bits);
+    for corners in meshes[0].mesh.faces() {
+        let mut ends = [None; 2];
+        for (from, to) in [(0, 1), (1, 2), (2, 0)].map(|(i, k)| (corners[i], corners[k])) {
+            let is_down = from.z > height;
+            if is_down == (to.z > height) {
+                continue;
+            }
+            // from the lower end, so that both facets at an edge get the same place to the last bit
+            let (low, high) = if is_down { (to, from) } else { (from, to) };
+            let share = (height - low.z) / (high.z - low.z);
+            let at = [(low.x, high.x), (low.y, high.y)].map(|(a, b)| a + share * (b - a));
+            ends[usize::from(!is_down)] = Some(at);
+        }
+        if let [Some(from), Some(to)] = ends
+            && key(from) != key(to)
+        {
+            next.insert(key(from), to);
+        }
+    }
+    let mut all = Vec::new();
+    while let Some(first) = next.keys().next().copied() {
+        let mut outline = Vec::new();
+        let mut at = first;
+        while let Some(to) = next.remove(&at) {
+            outline.push(to);
+            at = key(to);
+        }
+        assert_eq!(at, first, "an outline is closed");
+        all.push(outline);
+    }
+    all
+}
+
+/// The area and the length of outlines, as far as they are farther than `least` from a middle
+fn outside_of(least: f64, middle: [f64; 2], outline: &[[f64; 2]]) -> [f64; 2] {
+    let mut sum = [0.0; 2];
+    for (i, to) in outline.iter().enumerate() {
+        let from = outline[(i + outline.len() - 1) % outline.len()];
+        let [p, q] = [from, *to].map(|at| [at[0] - middle[0], at[1] - middle[1]]);
+        let d = [q[0] - p[0], q[1] - p[1]];
+        let a = d[0].powi(2) + d[1].powi(2);
+        let b = p[0] * d[0] + p[1] * d[1];
+        let c = p[0].powi(2) + p[1].powi(2) - least.powi(2);
+        // where the side crosses the circle
+        let root = (b * b - a * c).max(0.0).sqrt();
+        let crossings = [(-b - root) / a, (-b + root) / a].map(|t| t.clamp(0.0, 1.0));
+        for (start, end) in [
+            (0.0, crossings[0]),
+            (crossings[0], crossings[1]),
+            (crossings[1], 1.0),
+        ] {
+            let on = |t: f64| [p[0] + t * d[0], p[1] + t * d[1]];
+            let (u, v, half) = (on(start), on(end), on(f64::midpoint(start, end)));
+            if end > start && half[0].hypot(half[1]) > least {
+                let cross = u[0] * v[1] - u[1] * v[0];
+                let turn = cross.atan2(u[0] * v[0] + u[1] * v[1]);
+                sum[0] += (cross - least.powi(2) * turn) / 2.0;
+                sum[1] += (end - start) * a.sqrt();
+            }
+        }
+    }
+    sum
+}
+
+/// Compares the teeth of the planetary gearbox with cuts of the reference, but for the feet of the planets
+///
+/// Only the three planets have a middle of their own. They are compared from 8.9 mm outward, and all else as a whole
+fn check_teeth(file: &Path) {
+    // area and length of all but the planets, then of the planets from 8.9 mm outward, measured on the file of the reference
+    let cuts = [
+        (2.03, [1750.2583, 771.1067], [105.6649, 196.0857]),
+        (7.51, [1750.1647, 771.0698], [105.6098, 195.6961]),
+    ];
+    for (height, rest, planets) in cuts {
+        let mut found = [[0.0; 2]; 2];
+        let mut count = [0; 2];
+        for outline in outlines(file, height) {
+            let sum = outline
+                .iter()
+                .fold([0.0; 2], |sum, at| [sum[0] + at[0], sum[1] + at[1]]);
+            let turn = (sum[1].atan2(sum[0]) / (TAU / 3.0)).round() * (TAU / 3.0);
+            let middle = [20.625 * turn.cos(), 20.625 * turn.sin()];
+            let far = outline
+                .iter()
+                .map(|at| (at[0] - middle[0]).hypot(at[1] - middle[1]));
+            let is_planet = far.fold(0.0, f64::max) < 11.0;
+            let own = if is_planet {
+                outside_of(8.9, middle, &outline)
+            } else {
+                outside_of(0.0, [0.0; 2], &outline)
+            };
+            let kind = usize::from(is_planet);
+            count[kind] += 1;
+            found[kind] = [found[kind][0] + own[0], found[kind][1] + own[1]];
+        }
+        // the ring and the sun with its hole, and each planet with its bore
+        assert_eq!(count, [4, 6], "outlines at {height}");
+        for (found, wanted) in found.into_iter().zip([rest, planets]) {
+            // how far the one outline is from the other on average
+            let apart = (found[0] - wanted[0]).abs() / wanted[1];
+            let longer = (found[1] / wanted[1] - 1.0).abs();
+            assert!(
+                apart < USUAL && longer < 0.005,
+                "{found:?} for {wanted:?} at {height}"
+            );
+        }
+    }
+}
+
 #[test]
 fn the_ladder_agrees_with_the_reference() {
     let rust = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -514,6 +629,7 @@ fn the_ladder_agrees_with_the_reference() {
     let frozen = Frozen::read(&rust.join("reference/ladder.json")).expect("the frozen results");
     let is_here = |id: &str| models.iter().any(|(name, _)| name == id);
     let placed = out.path().join("placed");
+    check_teeth(&placed.join("planetary-gearbox/part.stl"));
     let wall = wall_of_the_blower(&placed.join("blower/housing.stl"));
     assert!(
         wall.off < EXACT,
