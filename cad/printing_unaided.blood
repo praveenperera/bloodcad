@@ -17,8 +17,10 @@ const LEVEL_ENDS: f64 = 0.2
 const PIECE: f64 = 1.0
 /// Places are taken this share of the way from a corner of a piece to its middle, so that none lies on an edge
 const INWARD: f64 = 0.05
-/// Bridges are looked for in this many directions
+/// Bridges are looked for in this many directions around, and straight across from as many of the walls that hold most
 const BRIDGE_WAYS: u64 = 12
+/// Walls whose directions differ by less than this, as a sine, count as one
+const ACROSS_ALIKE: f64 = 0.01
 
 /// The places that need help to print, such as a support, the largest first. Empty when all that `overhang` counts prints without
 ///
@@ -88,9 +90,7 @@ fn Spans.new(h: HangingPlace) -> Spans {
     let edges: Vec<(V3, V3, bool)> = [(e.0, e.1, true) for e in h.held]
     for e in h.free { edges.push((e.0, e.1, false)) }
     let ways: Vec<Strips> = []
-    for k in 0..BRIDGE_WAYS {
-        let (sin, cos) = sin_cos_degrees(180.0 * k.to_f64() / BRIDGE_WAYS.to_f64())
-        let way = v2(cos, sin)
+    for way in bridge_ways(h.held) {
         let (low, high) = (std.f64.INFINITY, std.f64.NEG_INFINITY)
         for e in edges { for p in [e.0, e.1] {
             low = low.min(way.cross(from_above(p)))
@@ -105,6 +105,24 @@ fn Spans.new(h: HangingPlace) -> Spans {
         ways.push(own)
     }
     Spans { edges, ways }
+}
+
+/// The directions to look along. The shortest way between two walls is straight across, so one that is a little off would find a bridge
+/// near the limit too long, depending on how the part is turned
+fn bridge_ways(held: [(V3, V3)]) -> Vec<V2> {
+    let out: Vec<V2> = []
+    for k in 0..BRIDGE_WAYS {
+        let (sin, cos) = sin_cos_degrees(180.0 * k.to_f64() / BRIDGE_WAYS.to_f64())
+        out.push(v2(cos, sin))
+    }
+    let lines = [from_above(e.1).minus(from_above(e.0)) for e in held]
+    lines.sort_by { a, b => by_key((-a.len(), 0), (-b.len(), 0)) }
+    for l in lines {
+        if out.len() == 2 * BRIDGE_WAYS || l.len() == 0.0 { break }
+        let way = v2(-l.y, l.x).times(1.0 / l.len())
+        if !out[BRIDGE_WAYS..out.len()].any({ w => w.cross(way).abs() < ACROSS_ALIKE }) { out.push(way) }
+    }
+    out
 }
 
 fn from_above(p: V3) -> V2 { v2(p.x, p.y) }

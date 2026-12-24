@@ -44,6 +44,11 @@ test "a bridge needs help when it is long, sags, or has a loose end" {
     for (wide, long, needs) in [(12.0f64, 100.0f64, false), (19.5, 5.0, false), (20.5, 100.0, true)] {
         std.test.assert_eq("$wide x $long", (in_need(gate(wide, long)?)? - (if needs { wide * long } else { 0.0 })).abs() < 1e-6, true)
     }
+    // however the part is turned
+    for degrees in [7.5f64, 23.0, 82.5] {
+        assert in_need(gate(19.9, 30.0)?.moved(Affine.turn_z(degrees))?)? < 1e-6
+        assert in_need(gate(20.5, 30.0)?.moved(Affine.turn_z(degrees))?)? > 600.0
+    }
     // held all around, as the end of a blind hole
     assert in_need(cut(slab_of((-20.0, 20.0), (-20.0, 20.0), (0.0, 20.0))?, cylinder(8.0, 11.0, .{ at: v3(0.0, 0.0, -1.0) })?)?)? < 1e-6
     assert in_need(roofed(20.0, 15.0, 20.0)?)? > 1.0
