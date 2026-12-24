@@ -379,7 +379,13 @@ impl Checker<'_> {
                 .map(String::from)
                 .or_else(|| described(&receiver.value.ty, &takes, &name.text))
                 .or_else(|| habit(&name.text).map(String::from))
-                .unwrap_or_else(|| format!("`bloodcad calls {found}` lists what works on it"));
+                .unwrap_or_else(|| {
+                    let there = match &receiver.value.ty {
+                        Type::Option(inner) => format!("it may be missing. Write `.ok_or(\"why it has to be there\")?` or `.or(other)` first, and `bloodcad calls {inner}`"),
+                        _ => format!("`bloodcad calls {found}`"),
+                    };
+                    format!("{there} lists what works on it")
+                });
             return self.tell(
                 problem
                     .mismatch(format!("one of {known}"), found)
@@ -1464,6 +1470,9 @@ impl Checker<'_> {
             Some(_) if function == "revolve" => {
                 "write `drawing.revolve(around: Z, on: FRONT)?` for a turned part. The x of the drawing is the distance from the axis, and its y the height".to_string()
             }
+            Some(_) if matches!(missing[..], [Parameter { ty: Type::Geometry(KindId::EdgeChoice), .. }]) => {
+                "say which edges, as in `edges().along(Z)` or `edges().convex()`".to_string()
+            }
             Some(host) => format!("the call is `{}`", host.signature()),
             None => format!(
                 "add {}",
@@ -1555,6 +1564,12 @@ fn other_shape(found: &Type, takes: &[Type], name: &str) -> Option<&'static str>
             "write `outline.with_holes(loops)?` for a loop, or `for hole in holes with rest = drawing { rest.cut(hole)? }`",
         );
     }
+    if is_flat && name == "join_all" {
+        return Some("write `for other in others with all = drawing { all.join(other)? }`");
+    }
+    if is_flat && name == "filled" {
+        return Some("leave `.filled()` out. A closed loop is an area already");
+    }
     let is_for_solids = takes.contains(&Type::Geometry(KindId::Solid));
     is_for_solids.then(|| solid_hint(found)).flatten()
 }
@@ -1639,6 +1654,9 @@ fn argument_habit(function: &str, name: &str) -> Option<&'static str> {
         ("plane", "x" | "right" | "x_axis" | "x_direction" | "along") => {
             "write it behind the call, as in `plane(at: (0mm, 0mm, 0mm), facing: -Y)?.with_x(X)?`"
         }
+        ("slot", "length" | "width" | "height" | "depth" | "size") => {
+            "for a hole that is longer than wide, extrude `rounded_rectangle(width: 10mm, height: 3mm, radius: 1.5mm)?`, with half of its width as the radius"
+        }
         ("cylinder" | "sphere" | "circle" | "bar", "diameter" | "d" | "width") => {
             "write `radius:`, with half of the diameter"
         }
@@ -1660,7 +1678,7 @@ fn argument_habit(function: &str, name: &str) -> Option<&'static str> {
 pub fn habit(name: &str) -> Option<&'static str> {
     Some(match name {
         "unwrap" | "expect" => {
-            "write `?` for a step that can fail, and `value.or(other)` for a value that may be missing"
+            "write `?` for a step that can fail, and `value.ok_or(\"reason\")?` or `value.or(other)` for a value that may be missing"
         }
         "unwrap_or" | "unwrap_or_else" => "write `value.or(other)`",
         "clone" | "to_owned" | "borrow" | "copy" => {
@@ -1693,8 +1711,14 @@ pub fn habit(name: &str) -> Option<&'static str> {
         "curve_to" | "bezier" | "spline" => {
             "write `path.curve(leave: (1mm, 0mm), arrive: (2mm, 1mm), to: (2mm, 2mm))?`"
         }
-        "fillet" | "chamfer" | "bevel" | "rounded" | "beveled" => {
-            "round the drawing before it becomes a solid: `drawing.rounded(1mm)?`, or `drawing.beveled(1mm)?` for straight corners"
+        "round_edges" | "fillet_edges" | "rounded" => {
+            "write `a.fillet(edges().along(Z), radius: 1mm)?` for a solid, and `drawing.rounded(1mm)?` for a drawing"
+        }
+        "bevel" | "chamfer_edges" | "beveled" => {
+            "write `a.chamfer(edges().along(Z), size: 1mm)?` for a solid, and `drawing.beveled(1mm)?` for a drawing"
+        }
+        "remove_faces" | "delete_faces" | "delete_face" | "defeature" => {
+            "write `a.without_faces(faces().cylinder().with_radius(2mm))?`"
         }
         "select" | "select_faces" | "filter_by" | "get_face" | "top" | "top_face" => {
             "write `a.find_face(faces().facing(Z))?`, or `a.first_face(faces().flat(), .Farthest(Z))?` for the highest one"
@@ -1718,6 +1742,9 @@ pub fn habit(name: &str) -> Option<&'static str> {
         }
         "shell" | "hollow" | "hollowed" => {
             "cut the room out with `a.cut(b)?`, or write `a.voxel_shell(wall: 2mm, cell: 0.5mm)?` for a shape with many curves"
+        }
+        "import_step" | "load_step" | "read_stp" => {
+            "declare `input motor: File = \"motor.step\"` and write `motor.read_step()?.body(\"motor\")?.solid()?`"
         }
         "import" | "import_stl" | "import_svg" | "load" | "load_stl" | "load_svg" | "open"
         | "read_file" => {

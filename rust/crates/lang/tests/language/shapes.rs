@@ -432,3 +432,28 @@ let _all = dbg(join_all(bodies)?.volume())";
         ["2000mm3"]
     );
 }
+
+#[test]
+fn a_bought_part_gives_its_sizes_and_its_solid() {
+    let motor = include_bytes!("../../../bloodcad/tests/samples/motor.step");
+    let lines = "let bought = file.read_step()?
+let _names = dbg(for body in bought.bodies() { body.name() })
+let motor = bought.body(\"motor\")?
+let holes = motor.solid()?.find_features(features().holes().with_radius(1.25mm))?
+let _count = dbg((holes.len(), motor.places().len(), motor.placed()?.len()))
+let _all = dbg(bought.solids()?.len())
+let _told = dbg(bought.listing()?)
+let _none = dbg(match bought.body(\"gear\") { Ok(_) => \"there\", Err(own) => own.reason() })";
+    let told = told_with(motor, lines).expect("the file is read");
+    let has = |text: &str| told.iter().any(|own| own.contains(text));
+    assert!(
+        has("[\"motor\", \"plug\"]") || has("[motor, plug]"),
+        "{told:?}"
+    );
+    assert!(has("(4, 1, 1)"), "{told:?}");
+    assert!(told.iter().any(|own| own == "2"), "{told:?}");
+    assert!(has("42.3 x 42.3 x 60"), "{told:?}");
+    assert!(has("gear"), "{told:?}");
+    let broken = told_with(b"no step file", "let _bought = file.read_step()?");
+    assert!(broken.is_err(), "{broken:?}");
+}

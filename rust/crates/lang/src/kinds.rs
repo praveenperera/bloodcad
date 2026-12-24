@@ -360,6 +360,13 @@ kinds! { $
         Mate Mates mate all_mate: bloodcad::Mate,
         Member Members member all_member: crate::sdk::Member,
         MemberPair MemberPairs member_pair all_member_pair: crate::sdk::MemberPair,
+        EdgeChoice EdgeChoices edge_choice all_edge_choice: crate::sdk::EdgeChoice,
+        FaceChoice FaceChoices face_choice all_face_choice: crate::sdk::FaceChoice,
+        EdgeRound EdgeRounds edge_round all_edge_round: crate::sdk::EdgeRound,
+        RadiusAt AllRadiusAt radius_at all_radius_at: bloodcad::RadiusAt,
+        Across AllAcross across all_across: bloodcad::Across,
+        StepFile StepFiles step_file all_step_file: bloodcad::StepFile,
+        StepBody StepBodies step_body all_step_body: bloodcad::StepBody,
     }
 }
 

@@ -8,9 +8,9 @@ use bloodcad::{
     Axis, BoreEnd, BoreStep, Bounds3, Direction, DrawnWidth, EdgeShape, Fault, FaultCode,
     FaultPlace, FeatureKind, FileUnit, Fit, FrameBodies, GripPrint, Gripped, HoleEnd, Inlaid,
     LatticeSurface, Legibility, LineEnds, MainBox, OpenEnds, OutlineShape, PictureChannel, Plane,
-    Point2, Point3, PrintedFace, Printer, Projected, ReliefPrint, RoundLetters, ScaleSource,
-    ShaftFlat, Skin, Solid, Summary, Surface, SurfaceSpot, TextAlign, TextRoom, TexturePrint,
-    Textured, WallSide, WholeSkin,
+    Point2, Point3, PrintedFace, Printer, Projected, ReliefPrint, RoundLetters, RoundRoom,
+    ScaleSource, ShaftFlat, Skin, Solid, Summary, Surface, SurfaceSpot, TextAlign, TextRoom,
+    TexturePrint, Textured, WallSide, WholeSkin,
 };
 use bloodcad_units::{
     Angle, Area, Density, Force, Length, Mass, Pressure, Time, Torque, Typed, Volume,
@@ -366,6 +366,10 @@ open_enums! {
             Torus(axis: Axis, ring: Length, tube: Length, hollow: bool) [Surface::Torus { axis, ring, tube, hollow }];
         "a curve that is turned around an axis, such as the side of a vase" Turned(axis: Axis) [Surface::Turned { axis }];
         "any other shape" Free() [Surface::Free];
+    }
+    RoundRoom {
+        "all of what was asked for" Enough() [RoundRoom::Enough];
+        "only up to this radius, and a place on the edge that stops it" Limited(radius: Length, at: Point3) [RoundRoom::Limited { radius, at }];
     }
     EdgeShape {
         "on one line" Straight(along: Direction) [EdgeShape::Straight { along }];

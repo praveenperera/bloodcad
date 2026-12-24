@@ -734,7 +734,7 @@ impl Checker<'_> {
                 )
                 .mismatch("Result<..>", result.ty.to_string());
                 return Err(self.tell(problem.hint(
-                    "take another value with `.or(..)`, or look at both cases with `match`",
+                    "write `.ok_or(\"why it has to be there\")?`, take another value with `.or(..)`, or look at both cases with `match`",
                 )));
             }
             let problem = Diagnostic::new(ErrorCode::BadQuestionMark, sign, "this cannot fail")

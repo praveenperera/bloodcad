@@ -365,7 +365,9 @@ fn choice_hint(found: &Type, expected: &Type) -> Option<&'static str> {
     let Type::Geometry(expected) = expected else {
         return None;
     };
-    use KindId::{Edge, EdgeFinder, Edges, Face, FaceFinder, FaceName, Faces, Order};
+    use KindId::{
+        Edge, EdgeChoice, EdgeFinder, Edges, Face, FaceChoice, FaceFinder, FaceName, Faces, Order,
+    };
     let of = |kind: KindId| *found == Type::Geometry(kind);
     let listed = |kind: KindId| *found == Type::Geometry(kind).list();
     Some(match *expected {
@@ -378,7 +380,15 @@ fn choice_hint(found: &Type, expected: &Type) -> Option<&'static str> {
         }
         FaceFinder if of(Order) => "write `solid.first_face(faces(), .Largest)?`",
         EdgeFinder if of(Order) => "write `solid.first_edge(edges(), .Largest)?`",
-        EdgeFinder if of(FaceFinder) => {
+        EdgeChoice if *found == Type::Quantity(Dimension::LENGTH) => {
+            "say which edges first, as in `edges().along(Z)` or `edges().convex()`"
+        }
+        EdgeChoice if listed(Edge) => "write `edges().among(list)`",
+        FaceChoice if listed(Face) => "write `faces().among(list)`",
+        FaceChoice if *found == Type::Text || of(FaceName) => {
+            "a description starts with `faces()`: write `faces().named(\"post\")`"
+        }
+        EdgeFinder | EdgeChoice if of(FaceFinder) => {
             "write `edges().beside(faces().flat())` for the edges of such faces"
         }
         FaceFinder if of(EdgeFinder) => "write `solid.find_edges(..)?` or `solid.edges(..)?`",

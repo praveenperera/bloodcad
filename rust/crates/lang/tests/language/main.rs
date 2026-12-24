@@ -3,6 +3,7 @@
 mod broken;
 mod choosing;
 mod docs;
+mod edges;
 mod explain;
 mod format;
 mod free;

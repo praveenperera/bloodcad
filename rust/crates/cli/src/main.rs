@@ -41,6 +41,7 @@ fn main() -> ExitCode {
         Command::Export(job) => model::export(&job),
         Command::Fmt { files, check, json } => look::fmt(&files, check, json),
         Command::Explain { code, json } => look::explain(code.as_deref(), json),
+        Command::Listing { file, body, json } => look::listing(&file, body.as_deref(), json),
         Command::Calls { word, json } => look::calls(word.as_deref(), json),
     };
     let mut out = io::stdout().lock();

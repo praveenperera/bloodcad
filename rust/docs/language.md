@@ -9,6 +9,7 @@ bloodcad check models/starter.bcad --ends                           # also with 
 bloodcad export models/starter.bcad width=80mm --out out/starter    # the same, then write the files
 bloodcad calls Solid                                                # what makes a Solid and what works on one
 bloodcad explain open_path                                          # what a code in an error means, with an example
+bloodcad listing motor.step                                         # what is in a STEP file: bodies, sizes, holes, shafts
 bloodcad fmt models/starter.bcad                                    # format in place
 ```
 
@@ -123,7 +124,9 @@ A call that can fail gives a `Result`. `?` takes the value out, or ends the func
 also when it has a name that nothing reads or lies in a list or record. The same holds for a parameter
 that takes a `Result` and never looks at it. A name that begins with `_` says that a failure does not matter.
 A function that returns `Result<T>` may end in a `T` or in a `Result<T>`. `ensure(wall < width / 4, "the walls leave no room")?` refuses sizes
-that do not go together, and `return Err(fault("why"))` ends a function anywhere. To go on after a fault, `match` it:
+that do not go together, and `return Err(fault("why"))` ends a function anywhere. A value that may be missing, an
+`Option`, becomes one that can fail with `value.ok_or("why it has to be there")?`, or another value with `value.or(other)`. To go on after a
+fault, `match` it:
 
 ```text
 match body.cut(room) {
@@ -183,6 +186,38 @@ fn build() -> Result<Design> {
 - `cylinder`, `cone`, `sphere` and `torus` make a shape, and behind a description they narrow it
 
 `bloodcad calls FaceFinder` lists all conditions, `bloodcad calls Solid` all questions to a solid, and `bloodcad calls Surface` the cases.
+
+## Rounds and chamfers
+
+```bcad
+//! A plate with a post, and nothing on it that scratches
+
+/// Along the plate
+input width: Length = 60mm in 40mm..=200mm
+
+fn build() -> Result<Design> {
+    let plate = box(width, depth: 40mm, height: 6mm, center: (0mm, 0mm, 3mm))?
+    let post = cylinder(radius: 6mm, height: 20mm, at: (0mm, 0mm, 0mm))?.named("post")?
+    let part = plate.join(post)?
+
+    // the uprights of the plate, the foot of the post, and its rim
+    let part = part.fillet(edges().straight().along(Z), radius: 5mm)?
+    let part = part.fillet(edges().round().concave().with_radius(6mm), radius: 3mm)?
+    let part = part.chamfer(edges().beside(faces().named("post")).beside(faces().facing(Z)).convex(), size: 1mm)?
+    design(parts: [part("post", part)?])
+}
+```
+
+- `part.fillet(edges, radius)?` rounds edges as a ball would that rolls along both faces, and `part.chamfer(edges, size)?` cuts them flat. The
+  edges are a description such as `edges().along(Z)`, one that was found, or those of `find_edges`. Outward edges lose material, and inward ones,
+  such as the foot of a post, gain some
+- An edge that goes on smoothly is one edge, such as the outline of a rounded box. Choose all edges that meet at a corner in one step, so that
+  the ball rounds the corner too
+- A size that does not fit is refused with the place and a size that works. `part.fillet_room(edges, most: 8mm)?` looks for the largest one
+- `fillet_each([round_of(a, radius: 1mm), round_of(b, radius: 2mm)])` gives edges radii of their own, `fillet_varying(edge, stops: [radius_at(0, 1mm),
+  radius_at(1, 3mm)])` changes the radius along an edge, and `chamfer_from(edges, faces: top, on: 1mm, across: .Angle(60deg))` cuts unevenly
+- `part.without_faces(faces().cylinder().with_radius(5mm))?` takes rounds, holes, pockets and bosses away again, when all of their faces are chosen
+- Round late, and drill after that where a rim has to stay sharp. The steps after a round have more faces to choose from
 
 ## Holes, bosses and slots
 
@@ -276,7 +311,12 @@ fn build() -> Result<Design> {
 | SVG, DXF | `file.read_svg()?`, `file.read_dxf(layer: "cut")?` | `.drawing()?`, or `.outlines()` one by one |
 | STL, OBJ | `file.read_stl(unit: .Millimeter)?`, `file.read_obj(unit)?` | `.solid()?` for a file with one body, or `.parts()` one by one |
 | 3MF, GLB | `file.read_3mf()?`, `file.read_glb()?` | the same |
+| STEP | `file.read_step()?` | `.body("motor")?.solid()?`, or `.solids()?` for each body at each of its places |
 | PNG as heights | `file.read_heights()?` | a map for a texture |
+
+Do not open the STEP file of a motor or a bearing, since it has thousands of lines of numbers. `bloodcad listing motor.step` gives its bodies with
+their sizes, holes and shafts, and `bloodcad listing motor.step plug` more about one. Model with those numbers in the places of the file, and leave
+room: a printed pocket needs about 0.3 mm on every side.
 
 STL and OBJ have no unit, so the model names it. A drawing says in `scale_source()` whether it has one, and in `skipped()` what was left
 out, such as texts. A mesh that is open or passes through itself is refused, and nothing is repaired in silence.

@@ -5,6 +5,7 @@
 
 mod assemblies;
 mod details;
+mod edges;
 mod features;
 mod frames;
 mod grids;
@@ -30,6 +31,7 @@ use crate::source::Span;
 use crate::types::Type;
 
 pub use assemblies::{Member, MemberPair};
+pub use edges::{EdgeChoice, EdgeRound, FaceChoice};
 pub use features::FeatureFinder;
 pub use grids::{Graded, Implicit};
 pub use imports::File;
@@ -474,6 +476,7 @@ pub fn registry() -> Registry {
     names(&mut all);
     descriptions(&mut all);
     parts_of_solids(&mut all);
+    edges::register(&mut all);
     features::register(&mut all);
     details::register(&mut all);
     grids::register(&mut all);
@@ -861,6 +864,15 @@ fn solids(all: &mut Registry) {
         ["solids"],
         |solids: List<Solid>| Solid::join_all(&solids.0),
     );
+    all.function(
+        "join_all",
+        "it with all of the others, in one step",
+        ["solid", "others"],
+        |solid: Solid, mut others: List<Solid>| {
+            others.0.insert(0, solid);
+            Solid::join_all(&others.0)
+        },
+    );
     all.function("cut_all", "what is left without any of the tools, in one step. For many small tools this is much faster than one cut after the other", ["solid", "tools"], |solid: Solid, tools: List<Solid>| solid.cut_all(&tools.0));
     all.function(
         "common",
@@ -1087,7 +1099,10 @@ fn names(all: &mut Registry) {
         "with_faces_named",
         "names faces that were found on it",
         ["solid", "name", "faces"],
-        |solid: Solid, name: String, faces: Faces| solid.with_faces_named(&name, &faces),
+        |solid: Solid, name: String, faces: FaceChoice| {
+            let faces = faces.on(&solid)?;
+            solid.with_faces_named(&name, &faces)
+        },
     );
     all.function(
         "face_names",

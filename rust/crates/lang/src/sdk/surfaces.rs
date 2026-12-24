@@ -1,12 +1,12 @@
 //! Curves in space, the smooth surfaces through them, and parts that get longer
 
 use bloodcad::{
-    Angle, Axis, ControlOptions, Direction, Faces, FreePatch, FreeSurface, GuidedLoft, Length,
-    LineEnds, LoftEnd, Loop, Move, PatchOptions, Path, Plane, Point3, Result, Solid,
-    SurfaceOptions, SurfaceSpot, WallSide, Wire,
+    Angle, Axis, ControlOptions, Direction, FreePatch, FreeSurface, GuidedLoft, Length, LineEnds,
+    LoftEnd, Loop, Move, PatchOptions, Path, Plane, Point3, Result, Solid, SurfaceOptions,
+    SurfaceSpot, WallSide, Wire,
 };
 
-use super::{Describe, corner, counted, way};
+use super::{Describe, FaceChoice, corner, counted, way};
 use crate::host::{List, Lists, Opaque, Registry};
 
 impl Describe for Wire {
@@ -319,6 +319,8 @@ fn stretches(all: &mut Registry) {
         "stretched_at",
         "moves a flat face along the way it looks, with the rounds and holes beside it, up to the nearest place behind it where the part runs straight",
         ["solid", "face", "!by"],
-        |solid: Solid, face: Faces, by: Length| -> Result<Solid> { solid.stretched_at(face, by) },
+        |solid: Solid, face: FaceChoice, by: Length| -> Result<Solid> {
+            solid.stretched_at(face.on(&solid)?, by)
+        },
     );
 }

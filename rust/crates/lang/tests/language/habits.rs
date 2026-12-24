@@ -72,7 +72,9 @@ fn a_known_name_from_elsewhere_gets_code_that_works_here() {
         ("move_to(1mm)", "path(from: (0mm, 0mm))?"),
         ("path.line_to(1mm)", "path.line((1mm, 2mm))?"),
         ("path.bezier(1mm)", "path.curve("),
-        ("a.fillet(1mm)", "drawing.rounded(1mm)?"),
+        ("a.bevel(1mm)", "drawing.beveled(1mm)?"),
+        ("a.fillet_edges(1mm)", "drawing.rounded(1mm)?"),
+        ("a.delete_face(1mm)", "a.without_faces("),
         (
             "a.emboss(1mm)",
             "a.raised(drawing, on: a.skin_at(at: place, up: Z)?, height: 1mm)?",
@@ -156,6 +158,8 @@ fn a_call_on_the_wrong_kind_of_shape_says_what_works_on_it() {
         ("part(\"side\", side)", "`.with_thickness(2mm, .Back)?`"),
         ("loft([outline, outline])", "`outline.on(GROUND)`"),
         ("patch(path)", "`path.on(GROUND)?`"),
+        ("drawing.join_all([outline])", "{ all.join(other)? }`"),
+        ("outline.filled()", "leave `.filled()` out"),
         ("a.convex()", "write `solid.edges(edges().convex(..))?`"),
         (
             "a.edges()?.round()",
@@ -188,6 +192,7 @@ fn an_argument_of_another_program_says_what_it_is_here() {
         ),
         ("plane(at: place, facing: -Y, right: X)", "?.with_x(X)?`"),
         ("circle(diameter: 2mm)", "`radius:`"),
+        ("slot(length: 9mm, width: 2mm)", "radius: 1.5mm)?`"),
         (
             "box(width: 1mm, depth: 1mm, height: 1mm, at: place)",
             "`center:`",
@@ -206,6 +211,7 @@ fn an_argument_of_another_program_says_what_it_is_here() {
         "dbg(bar(from: (0mm, 0mm, 0mm), to: (9mm, 0mm, 0mm), radius: 1mm).solid()?)",
         "dbg(cone(bottom: 1mm, top: 2mm, height: 2mm, at: place)?.moved(turn(90deg, around: Y))?)",
         "dbg(plane(at: (0mm, 0mm, 0mm), facing: -Y)?.with_x(X)?)",
+        "dbg(rounded_rectangle(width: 10mm, height: 3mm, radius: 1.5mm)?)",
     ] {
         assert_eq!(errors(line), [], "{line}");
     }
