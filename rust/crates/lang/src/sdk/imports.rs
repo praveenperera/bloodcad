@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use bloodcad::{
     DrawingFile, DxfOptions, FileOutline, FileUnit, HeightMap, HeightPicture, Length, Loop,
-    MeshFile, Path, PictureChannel, ScaleSource, ScannedPart,
+    MeshFile, Path, PictureChannel, ScaleSource, ScannedPart, StepBody, StepFile,
 };
 
 use super::Describe;
@@ -48,7 +48,21 @@ impl Describe for FileOutline {
     }
 }
 
+impl Describe for StepFile {
+    fn describe(&self) -> String {
+        format!("StepFile({} bodies)", self.bodies().len())
+    }
+}
+
+impl Describe for StepBody {
+    fn describe(&self) -> String {
+        format!("StepBody({:?})", self.name())
+    }
+}
+
 impl Opaque for File {}
+impl Opaque for StepFile {}
+impl Opaque for StepBody {}
 impl Opaque for MeshFile {}
 impl Opaque for ScannedPart {}
 impl Opaque for DrawingFile {}
@@ -60,6 +74,85 @@ pub(super) fn register(all: &mut Registry) {
     meshes(all);
     drawings(all);
     pictures(all);
+    bought(all);
+}
+
+fn bought(all: &mut Registry) {
+    all.function(
+        "read_step",
+        "a STEP file, such as a maker offers for a motor or a bearing. `bloodcad listing motor.step` says what is in one. It knows its unit",
+        ["file"],
+        |file: File| StepFile::read(&file.0),
+    );
+    all.function(
+        "bodies",
+        "its bodies, each of them once, also those that cannot be read",
+        ["file"],
+        |file: StepFile| List(file.bodies().collect()),
+    );
+    all.function(
+        "body",
+        "the body with this name, as `bloodcad listing` shows it, or with a part of a name that no other body has",
+        ["file", "name"],
+        |file: StepFile, name: String| file.body(&name),
+    );
+    all.function(
+        "solids",
+        "every body at each of its places. Fails when one of them cannot be read",
+        ["file"],
+        |file: StepFile| file.solids().map(List),
+    );
+    all.function(
+        "listing",
+        "what is in it, in words: bodies with their sizes, holes, shafts and flats, or more about the body with this name",
+        ["file", "body"],
+        |file: StepFile, body: Option<String>| match body {
+            Some(body) => file.listing_of("the file", &body),
+            None => Ok(file.listing("the file")),
+        },
+    );
+    all.function(
+        "unit",
+        "how long one unit of the file is. All that comes out of it is in millimeters already",
+        ["file"],
+        |file: StepFile| file.unit(),
+    );
+    all.function(
+        "name",
+        "the name that the file gives it",
+        ["body"],
+        |body: StepBody| body.name().to_string(),
+    );
+    all.function(
+        "solid",
+        "the solid where it was drawn, with its exact surfaces. `placed` has it where the assembly puts it",
+        ["body"],
+        |body: StepBody| body.solid(),
+    );
+    all.function(
+        "placed",
+        "the solid at each of its places in the assembly",
+        ["body"],
+        |body: StepBody| body.placed().map(List),
+    );
+    all.function(
+        "places",
+        "where the assembly puts it, once for each copy",
+        ["body"],
+        |body: StepBody| List(body.places()),
+    );
+    all.function(
+        "off",
+        "how far its edges miss the surfaces beside them at most",
+        ["body"],
+        |body: StepBody| body.off(),
+    );
+    all.function(
+        "span",
+        "the box around its edges where it was drawn, also for a body that cannot be read, so that a part can leave room for it",
+        ["body"],
+        |body: StepBody| body.span(),
+    );
 }
 
 fn units(all: &mut Registry) {

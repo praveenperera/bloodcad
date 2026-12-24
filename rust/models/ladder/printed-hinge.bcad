@@ -1,0 +1,38 @@
+//! A hinge that comes off the printer ready to use, and turns on hidden cones
+
+/// From the axis to the side of each plate
+input reach: Length = 34mm in 20mm..=60mm
+
+let section = 7.6mm
+let gap = 0.5mm
+
+fn build() -> Result<Design> {
+    let left = side(sections: [0, 2, 4], to: -reach)?
+    let right = side(sections: [1, 3], to: reach)?
+    // the cones belong to the left plate, and point into the sections of the right one
+    let cones = for i in [1, 3] { [cone_at(start(i) - gap, up: true)?, cone_at(start(i) + section + gap, up: false)?] }
+    let rooms = for i in [1, 3] { [cone_at(start(i), up: true)?, cone_at(start(i) + section, up: false)?] }
+    let whole = left.join(join_all(cones.flat())?)?.join(right.cut_all(rooms.flat())?)?
+    design(parts: [part("part", whole, pieces: 2)?])
+}
+fn start(i: Int) -> Length { -20mm + (section + gap) * i }
+
+/// A plate toward one side, with its sections of the barrel
+fn side(sections: List<Int>, to: Length) -> Result<Solid> {
+    let way = if to > 0mm { 1 } else { -1 }
+    let plate = box(width: reach - 5.5mm, depth: 40mm, height: 4mm, center: (way * (reach + 5.5mm) / 2, 0mm, 2mm))?
+    let knuckles = for i in sections {
+        let barrel = bar(from: (0mm, start(i), 5mm), to: (0mm, start(i) + section, 5mm), radius: 5mm).solid()?
+        // from the axis into the plate
+        let block = box(width: 6mm, depth: section, height: 4mm, center: (way * 3mm, start(i) + section / 2, 2mm))?
+        barrel.join(block)?
+    }
+    plate.join(join_all(knuckles)?)
+}
+
+/// A cone on the axis with its foot at this y. It begins 1 mm before it
+fn cone_at(y: Length, up: Bool) -> Result<Solid> {
+    let half = polygon([(0mm, -1mm), (3.5mm, -1mm), (3.5mm, 0mm), (1mm, 2.5mm), (0mm, 2.5mm)])?
+    let way = if up { -90deg } else { 90deg }
+    half.revolve(around: Z, on: FRONT)?.moved(turn(way, around: X))?.moved((0mm, y, 5mm))
+}

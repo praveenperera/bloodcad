@@ -1,0 +1,25 @@
+//! Two thin skins with a lattice of slanted round struts between them
+
+/// Cells along each side
+input cells: Int = 4 in 2..=6
+
+let cell = 12mm
+let skin = 2mm
+let high = 20mm
+
+fn build() -> Result<Design> {
+    let wide = cell * cells
+    let skins = for z in [skin / 2, high - skin / 2] { box(width: wide, depth: wide, height: skin, center: (wide / 2, wide / 2, z))? }
+    let struts = for i in 0..cells {
+        for j in 0..cells {
+            for (a, b) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
+                let low = (cell * (i + a), cell * (j + b), skin)
+                let up = (cell * (i + 1 - a), cell * (j + 1 - b), high - skin)
+                bar(from: low, to: up, radius: 1.2mm)
+            }
+        }.flat()
+    }.flat()
+    let panel = box(width: wide, depth: wide, height: high, center: (wide / 2, wide / 2, high / 2))?
+    let core = frame(struts, trim: panel)?
+    design(parts: [part("part", core.join(join_all(skins)?)?)?])
+}

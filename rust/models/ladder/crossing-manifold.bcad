@@ -1,0 +1,30 @@
+//! A block that carries two flows of water past each other
+
+/// All channels
+input bore: Length = 10mm in 6mm..=10mm
+
+fn build() -> Result<Design> {
+    let block = box(width: 80mm, depth: 60mm, height: 30mm, center: (0mm, 0mm, 15mm))?
+    let entry = pipe(from: (-41mm, 0mm, 10mm), to: (0mm, 0mm, 10mm))?
+    let branch = bend(long: 40mm, side: 16mm)?.moved((0mm, 0mm, 10mm))?
+    let exits = for y in [-16mm, 16mm] { pipe(from: (39.9mm, y, 10mm), to: (41mm, y, 10mm))? }
+    // rises from the front face to the middle, and comes down the same way
+    let rise = bend(long: 30mm, side: 12.5mm)?.moved(turn(90deg, around: X))?.moved(turn(90deg, around: Z))?.moved((-12mm, -30mm, 10mm))?
+    let front = pipe(from: (-12mm, -31mm, 10mm), to: (-12mm, -29.9mm, 10mm))?
+    let first = [entry, branch, branch.moved(mirror(through: FRONT))?].concat(exits)
+    let second = [rise, front]
+    let back = for one in second { one.moved(mirror(through: FRONT))? }
+    design(parts: [part("part", block.cut_all(first.concat(second).concat(back))?)?])
+}
+fn pipe(from: Point3, to: Point3) -> Result<Solid> { bar(from: from, to: to, radius: bore / 2).solid() }
+
+/// A channel in an S from the origin along x and to the side, made of two equal arcs
+fn bend(long: Length, side: Length) -> Result<Solid> {
+    let radius = (long * long + side * side) / (4 * side)
+    let angle = asin(long / 2 / radius)
+    let ring = circle(radius: bore / 2)?
+    let arc = ring.revolve(around: axis(through: (0mm, radius, 0mm), along: Z), angle: angle, on: SIDE)?
+    let middle = (long / 2, side / 2, 0mm)
+    // a ball closes the seam between the two arcs
+    join_all([arc, arc.moved(turn(180deg, around: axis(through: middle, along: Z)))?, sphere(radius: bore / 2, center: middle)?])
+}

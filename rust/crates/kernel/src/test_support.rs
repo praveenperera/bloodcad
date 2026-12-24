@@ -2,6 +2,7 @@
 
 use crate::affine::Affine;
 use crate::ids::{PointId, Table};
+use crate::mesh::Mesh;
 use crate::primitive::{BoxPosition, block};
 use crate::solid::Solid;
 use crate::vector::{ORIGIN, V3, v3};
@@ -45,6 +46,21 @@ pub(crate) fn flat_box(size: f64, height: f64) -> Solid {
     let s = stood(size, size, 1.0, ORIGIN);
     let points = s.points().map(|p| v3(p.x, p.y, p.z * height));
     Solid::from_sides(&points, s.weaving(), None)
+}
+
+/// The same surface with every triangle cut in four, several times
+pub(crate) fn finely_cut(s: &Solid, times: usize) -> Solid {
+    let mut places: Vec<[V3; 3]> = s.places().collect();
+    for _ in 0..times {
+        places = places
+            .into_iter()
+            .flat_map(|[p, q, r]| {
+                let [a, b, c] = [(p + q) * 0.5, (q + r) * 0.5, (r + p) * 0.5];
+                [[p, a, c], [a, q, b], [c, b, r], [a, b, c]]
+            })
+            .collect();
+    }
+    Mesh::from_places(&places).unwrap().to_solid().unwrap()
 }
 
 /// Whether two points are as near as `slack` along every axis

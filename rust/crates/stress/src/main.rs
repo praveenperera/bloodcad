@@ -1,5 +1,6 @@
 //! `stress`, which runs whole families of hard cases
 
+use std::collections::BTreeMap;
 use std::fs::{create_dir_all, read_to_string, write};
 use std::io::{Write as _, stdout};
 use std::path::{Path, PathBuf};
@@ -7,17 +8,18 @@ use std::process::ExitCode;
 
 use bloodcad_kernel::Solid;
 use bloodcad_stress::arrays::{Array, array_judge};
+use bloodcad_stress::broken::{BrokenVerdict, Damage, broken_judge};
 use bloodcad_stress::cases::{Case, Family};
 use bloodcad_stress::chains::{ChainVerdict, chain_judge, line_judge};
 use bloodcad_stress::cuts::{
     CutTimes, cut_judge, large_ball, large_lattice, part_of_off, time_cuts,
 };
 use bloodcad_stress::digest::{
-    digest_any_shells, digest_array, digest_chain, digest_edges, digest_features, digest_file,
-    digest_flat, digest_found, digest_frame, digest_free, digest_grip, digest_grown, digest_inlay,
-    digest_machined, digest_mixed, digest_nozzle, digest_of, digest_pair, digest_parts,
-    digest_printing, digest_shells, digest_sizes, digest_skin, digest_steps, digest_stored,
-    digest_stretched, digest_texture, digest_trimmed, digest_walls,
+    digest_any_shells, digest_array, digest_broken, digest_chain, digest_edges, digest_features,
+    digest_file, digest_flat, digest_found, digest_frame, digest_free, digest_grip, digest_grown,
+    digest_inlay, digest_machined, digest_mixed, digest_nozzle, digest_of, digest_pair,
+    digest_parts, digest_printing, digest_shells, digest_sizes, digest_skin, digest_steps,
+    digest_stored, digest_stretched, digest_texture, digest_thinned, digest_trimmed, digest_walls,
 };
 use bloodcad_stress::drawings::{Flat, FlatVerdict, flat_judge};
 use bloodcad_stress::edges::family::Edges;
@@ -35,6 +37,7 @@ use bloodcad_stress::shown::{ShownVerdict, shown_judge};
 use bloodcad_stress::skins::{Host, SkinRun, SkinVerdict, TextureRun};
 use bloodcad_stress::stored::Digits;
 use bloodcad_stress::stretched::{StretchVerdict, Stretched, stretch_judge};
+use bloodcad_stress::thinned::{Thinned, ThinnedVerdict, thinned_judge};
 use bloodcad_stress::trimmed::{Trimmed, TrimmedVerdict, trimmed_judge};
 use bloodcad_stress::written::{FileVerdict, Written, file_judge};
 use eyre::{Result, bail};
@@ -59,17 +62,22 @@ const USAGE: &str = "usage: stress pairs FAMILY|all FIRST_SEED COUNT           t
        stress features FAMILY|all FIRST_SEED COUNT        what the finder says about parts with known holes, slots and steps
        stress shells any|exact FAMILY|all FIRST_SEED COUNT walls and offsets, measured from the faces of the part
        stress shown FAMILY|all FIRST_SEED COUNT           surfaces found in files against those the part was made with
+       stress broken DAMAGE|all FIRST_SEED COUNT          repairs of damaged parts against the sound ones
+       stress simplify FAMILY|gaps|all FIRST_SEED COUNT   solids with fewer triangles against what they were
        stress files FORMAT|all FIRST_SEED COUNT           files of other programs, one in four whole and the others damaged
        stress mechanisms FAMILY|all FIRST_SEED COUNT      assemblies, mates, gears and movements against known places and shapes
        stress save FORMAT|all FIRST_SEED COUNT FOLDER     the files of these seeds, for another program to read
        stress cuts PART COUNT                             pits in a large part, each with and without what the kernel leaves out
        stress time cuts PART COUNT RUNS                   how long the same pits take one after the other and at once
-       stress digest pairs|chains|parts|sizes|features|machined|stored|found|arrays|drawings|skins|grips|inlays|textures|nozzles|fields|free|trimmed|stretched|frames|printing|walls|edges|shells|any-shells|steps|files|mechanisms FAMILY|all FIRST_SEED COUNT   a line for each seed that changes with any bit
+       stress digest pairs|chains|parts|sizes|features|machined|stored|found|broken|simplify|arrays|drawings|skins|grips|inlays|textures|nozzles|fields|free|trimmed|stretched|frames|printing|walls|edges|shells|any-shells|steps|files|mechanisms FAMILY|all FIRST_SEED COUNT   a line for each seed that changes with any bit
 A PART is `ball TRIANGLES`, `lattice TRIANGLES` or `file FILE.off`
 The exit status is 0 when nothing is wrong, 1 when something is and 2 for a wrong command line";
 
 /// How many faulty seeds of a family get a line of their own
 const SHOWN: usize = 12;
+
+/// Cells of a grid along the longest side of a solid that gets fewer triangles
+const THINNED_CELLS: u64 = 24;
 
 /// The seeds of a run
 #[derive(Clone, Copy)]
@@ -182,6 +190,8 @@ enum Task {
     Features(Vec<Known>),
     Shells(Vec<Shells>, WallCalls),
     Shown(Vec<Machined>),
+    Broken(Vec<Damage>),
+    Thinned(Vec<Thinned>),
     Files(Vec<Written>),
     Mechanisms(Vec<Mechanism>),
     DigestPairs(Vec<Family>),
@@ -192,6 +202,8 @@ enum Task {
     DigestMachined(Vec<Machined>),
     DigestStored(Vec<Family>),
     DigestFound(Vec<Machined>),
+    DigestBroken(Vec<Damage>),
+    DigestThinned(Vec<Thinned>),
     DigestArrays(Vec<Array>),
     DigestDrawings(Vec<Flat>),
     DigestEdges(Vec<Edges>),
@@ -232,6 +244,8 @@ fn parse(args: &[String]) -> Option<Command> {
     let framed = |name: &str| families(&Framed::ALL, name, Framed::name);
     let formats = |name: &str| families(&Written::ALL, name, Written::name);
     let known = |name: &str| families(&Known::ALL, name, Known::name);
+    let damages = |name: &str| families(&Damage::ALL, name, Damage::name);
+    let thinned = |name: &str| families(&Thinned::all(), name, Thinned::name);
     let mechanisms = |name: &str| families(&Mechanism::ALL, name, Mechanism::name);
     let shells = |name: &str| families(&Shells::ALL, name, Shells::name);
     let (task, first, count) = match *words.as_slice() {
@@ -257,6 +271,8 @@ fn parse(args: &[String]) -> Option<Command> {
             count,
         ),
         ["shown", name, first, count] => (Task::Shown(machined(name)?), first, count),
+        ["broken", name, first, count] => (Task::Broken(damages(name)?), first, count),
+        ["simplify", name, first, count] => (Task::Thinned(thinned(name)?), first, count),
         ["files", name, first, count] => (Task::Files(formats(name)?), first, count),
         ["mechanisms", name, first, count] => (Task::Mechanisms(mechanisms(name)?), first, count),
         ["digest", "mechanisms", name, first, count] => {
@@ -291,6 +307,12 @@ fn parse(args: &[String]) -> Option<Command> {
         }
         ["digest", "found", name, first, count] => {
             (Task::DigestFound(machined(name)?), first, count)
+        }
+        ["digest", "broken", name, first, count] => {
+            (Task::DigestBroken(damages(name)?), first, count)
+        }
+        ["digest", "simplify", name, first, count] => {
+            (Task::DigestThinned(thinned(name)?), first, count)
         }
         ["digest", "arrays", name, first, count] => {
             (Task::DigestArrays(arrays(name)?), first, count)
@@ -731,6 +753,83 @@ fn shown_campaign(family: Machined, seeds: Seeds) -> Result<usize> {
     Ok(bad)
 }
 
+fn broken_campaign(damage: Damage, seeds: Seeds) -> Result<usize> {
+    let name = damage.name();
+    let mut out = stdout().lock();
+    let (mut right, mut doubted, mut untold, mut bad, mut built) = (0, 0, 0, 0, 0);
+    let mut refused: BTreeMap<String, usize> = BTreeMap::new();
+    for (seed, v) in seeds.each(|seed| broken_judge(damage, seed).ok()) {
+        built += usize::from(v.is_some());
+        match v {
+            None => {}
+            Some(BrokenVerdict::Right) => right += 1,
+            Some(BrokenVerdict::Doubted) => doubted += 1,
+            Some(BrokenVerdict::Untold) => untold += 1,
+            Some(BrokenVerdict::Refused(kind)) => {
+                let word = format!("{kind:?}");
+                let word = word.split([' ', '(']).next().unwrap_or_default();
+                *refused.entry(word.into()).or_default() += 1;
+            }
+            Some(BrokenVerdict::Wrong(fault)) => {
+                bad += 1;
+                if bad <= SHOWN {
+                    writeln!(out, "  {name} {seed} {fault}")?;
+                }
+            }
+        }
+    }
+    let reasons = refused.iter().map(|(word, n)| format!(" {word} {n}"));
+    writeln!(
+        out,
+        "{name}: {built} parts, {right} right, {doubted} within their doubt, {untold} that nothing tells, {bad} wrong, {} refused{}",
+        refused.values().sum::<usize>(),
+        reasons.collect::<String>(),
+    )?;
+    Ok(bad)
+}
+
+fn thinned_campaign(kind: Thinned, seeds: Seeds) -> Result<usize> {
+    let name = kind.name();
+    let mut out = stdout().lock();
+    let (mut solids, mut before, mut gone, mut refused, mut bad) = (0, 0, 0, 0, 0);
+    let judged = seeds.each(|seed| {
+        let parts = kind.solids(seed, THINNED_CELLS);
+        let judged = parts.iter().map(|p| {
+            let heading = format!("{} within {}", p.label, p.within);
+            (heading, p.solid.triangle_count(), thinned_judge(p))
+        });
+        judged.collect::<Vec<_>>()
+    });
+    for (seed, parts) in &judged {
+        for (heading, triangles, verdict) in parts {
+            solids += 1;
+            before += triangles;
+            let fault = match verdict {
+                ThinnedVerdict::Right { gone: n } => {
+                    gone += n;
+                    continue;
+                }
+                ThinnedVerdict::Refused(kind) => {
+                    refused += 1;
+                    format!("refused: {kind}")
+                }
+                ThinnedVerdict::Wrong(fault) => {
+                    bad += 1;
+                    fault.clone()
+                }
+            };
+            if bad + refused <= SHOWN {
+                writeln!(out, "  {name} {seed} {heading}: {fault}")?;
+            }
+        }
+    }
+    writeln!(
+        out,
+        "{name}: {solids} solids, {gone} of {before} triangles gone, {bad} wrong, {refused} refused",
+    )?;
+    Ok(bad)
+}
+
 fn file_campaign(format: Written, seeds: Seeds) -> Result<usize> {
     let name = format.name();
     let verdicts = seeds.each(|seed| file_judge(format, seed));
@@ -941,6 +1040,16 @@ fn run(task: Task, seeds: Seeds) -> Result<usize> {
                 .map(|f| shown_campaign(f, seeds))
                 .collect::<Result<_>>()?,
         ),
+        Task::Broken(f) => total(
+            f.into_iter()
+                .map(|f| broken_campaign(f, seeds))
+                .collect::<Result<_>>()?,
+        ),
+        Task::Thinned(f) => total(
+            f.into_iter()
+                .map(|f| thinned_campaign(f, seeds))
+                .collect::<Result<_>>()?,
+        ),
         Task::Files(f) => total(
             f.into_iter()
                 .map(|f| file_campaign(f, seeds))
@@ -961,6 +1070,8 @@ fn run(task: Task, seeds: Seeds) -> Result<usize> {
         Task::DigestMachined(f) => digests(&f, Machined::name, seeds, digest_machined)?,
         Task::DigestStored(f) => digests(&f, Family::name, seeds, digest_stored)?,
         Task::DigestFound(f) => digests(&f, Machined::name, seeds, digest_found)?,
+        Task::DigestBroken(f) => digests(&f, Damage::name, seeds, digest_broken)?,
+        Task::DigestThinned(f) => digests(&f, Thinned::name, seeds, digest_thinned)?,
         Task::DigestArrays(f) => digests(&f, Array::name, seeds, digest_array)?,
         Task::DigestDrawings(f) => digests(&f, Flat::name, seeds, digest_flat)?,
         Task::DigestEdges(f) => digests(&f, Edges::name, seeds, digest_edges)?,

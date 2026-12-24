@@ -710,15 +710,26 @@ fn a_file_with_other_bytes_makes_another_design() {
 }
 
 #[test]
+fn a_missing_value_becomes_a_fault_with_a_reason() {
+    let lines = "fn first(values: List<Length>) -> Option<Length> { if values.len() > 0 { Some(values[0]) } else { None } }
+let _there = dbg(first([3mm, 4mm]).ok_or(\"no length\")?)
+let _missing = dbg(match first([]).ok_or(\"no length\") { Ok(_) => \"there\", Err(own) => own.reason() })
+let block = box(width: 4mm, depth: 4mm, height: 4mm, center: (0mm, 0mm, 0mm))?
+let _solid = dbg(Some(block).ok_or(\"no solid\")?.volume())";
+    assert_eq!(values_of(lines), ["3mm", "no length", "64mm3"]);
+}
+
+#[test]
 fn many_solids_go_through_one_step() {
     let lines = "let block = box(width: 40mm, depth: 10mm, height: 10mm, center: (0mm, 0mm, 5mm))?
 let tools = for i in 0..3 { box(width: 2mm, depth: 2mm, height: 20mm, center: (10mm * (i - 1), 0mm, 5mm))? }
 let _cut = dbg(block.cut_all(tools)?.volume())
 let _all = dbg(join_all(tools)?.summary()?.bodies)
+let _with = dbg(tools[0].join_all(tools)?.volume() == join_all(tools)?.volume())
 let joint: Joint = .Pins()
 let _seams = dbg(block.seams(along: X, pieces: 4, joint)?.len())
 let _one = dbg(block.seams(along: X, pieces: 1, joint)?.len())";
-    assert_eq!(values_of(lines), ["3880mm3", "3", "3", "0"]);
+    assert_eq!(values_of(lines), ["3880mm3", "3", "true", "3", "0"]);
 }
 
 #[test]

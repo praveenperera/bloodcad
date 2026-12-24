@@ -1,0 +1,23 @@
+//! A bracket for a shelf: two sides at a right angle with a brace between them
+
+/// Up the wall
+input height: Length = 70mm in 65mm..=150mm
+
+fn build() -> Result<Design> {
+    design(parts: [part("part", bracket()?, print: turn(90deg, around: Y))?])
+}
+fn bracket() -> Result<Solid> {
+    let sides = upright([(0mm, 0mm), (60mm, 0mm), (60mm, 6mm), (6mm, 6mm), (6mm, height), (0mm, height)], width: 40mm)?
+    // the brace starts inside of the sides, so that they become one body
+    let brace = upright([(3mm, 3mm), (50mm, 3mm), (50mm, 6mm), (6mm, 60mm), (3mm, 60mm)], width: 6mm)?
+    for y in [-12mm, 12mm] with body = sides.join(brace)? {
+        let down = cylinder(radius: 2.75mm, height: 8mm, at: (45mm, y, -1mm))?
+        let into = bar(from: (-1mm, y, 55mm), to: (7mm, y, 55mm), radius: 2.75mm).solid()?
+        body.cut(down)?.cut(into)?
+    }
+}
+
+/// A plate that is seen from the side, with its middle at y = 0
+fn upright(corners: List<Point2>, width: Length) -> Result<Solid> {
+    polygon(corners)?.extrude(width, on: FRONT.moved((0mm, width / 2, 0mm))?)
+}

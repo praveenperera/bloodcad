@@ -3,8 +3,10 @@
 mod broken;
 mod choosing;
 mod docs;
+mod edges;
 mod explain;
 mod format;
+mod free;
 mod habits;
 mod hints;
 mod large;
@@ -12,3 +14,4 @@ mod model;
 mod refusals;
 mod runs;
 mod shapes;
+mod together;

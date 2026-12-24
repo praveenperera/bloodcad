@@ -84,4 +84,22 @@ mod tests {
         let upright: Vec<V3> = points.iter().map(|p| v3(p.z, p.x, p.y)).collect();
         assert_eq!(hull_of(&upright, v3(1.0, 0.0, 0.0)).len(), 4);
     }
+
+    #[test]
+    fn the_corners_of_edges_stay_whose_points_are_off_by_rounding() {
+        let mut points = Vec::new();
+        for k in 0..=8 {
+            // up and down by some 1e-15 along the two edges that are upright in the view
+            let (y, off) = (
+                -20.0 + 5.0 * f64::from(k),
+                4e-15 * f64::from((k * 3 + 1) % 5),
+            );
+            points.extend([v3(-20.0 - off, y, 0.0), v3(20.0 + off, -y, 0.0)]);
+        }
+        let hull = hull_of(&points, v3(0.0, 0.0, 1.0));
+        for (x, y) in [(-20.0, -20.0), (20.0, -20.0), (20.0, 20.0), (-20.0, 20.0)] {
+            let found = hull.iter().filter(|&&p| (p - v3(x, y, 0.0)).len() < 1e-9);
+            assert_eq!(found.count(), 1);
+        }
+    }
 }

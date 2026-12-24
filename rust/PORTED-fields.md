@@ -18,7 +18,7 @@ families, refusals among them.
 | `voxel_blend`, `voxel_seam` | `field/blend.rs`, `field/blend/{seam,nearest,contour,lid}.rs` | same |
 | `implicit`, `implicit_graded`, `implicit_sweep` | `implicit.rs`, `implicit/{node,graded,sweep}.rs` | same |
 | `lattice` | `implicit/lattice.rs` | same |
-| `simplify*` | none | not needed here: no step on a grid makes its triangles fewer |
+| `simplify*` | `simplify.rs` | no step on a grid makes its triangles fewer. See PORTED-topology.md |
 
 Models use these through `bloodcad`: `Solid::blend`, `infilled`, `latticed`, `voxel_*`, `Implicit`, `Graded` and `Sampling`.
 [docs/fields.md](docs/fields.md) shows them.

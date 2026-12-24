@@ -1,0 +1,28 @@
+//! A tray for small parts, with dividers that end below the walls
+
+/// Compartments along x
+input columns: Int = 3 in 1..=6
+/// Compartments along y
+input rows: Int = 2 in 1..=4
+
+let wall = 2mm
+let floor = 2.4mm
+let divider = 1.6mm
+
+fn build() -> Result<Design> {
+    let width = 120mm
+    let depth = 80mm
+    let room = (width - 2 * wall, depth - 2 * wall)
+    let across = (room.x - (columns - 1) * divider) / columns
+    let along = (room.y - (rows - 1) * divider) / rows
+    let above = box(width: room.x, depth: room.y, height: 30mm, center: (0mm, 0mm, 39mm))?
+    let blank = box(width, depth, height: 30mm, center: (0mm, 0mm, 15mm))?.cut(above)?
+    let cells = for i in 0..columns {
+        for j in 0..rows {
+            let x = (i - (columns - 1) / 2) * (across + divider)
+            let y = (j - (rows - 1) / 2) * (along + divider)
+            box(width: across, depth: along, height: 30mm, center: (x, y, floor + 15mm))?
+        }
+    }
+    design(parts: [part("part", blank.cut_all(cells.flat())?)?])
+}

@@ -426,6 +426,9 @@ fn colors_follow_the_face_numbers_of_the_solid() {
         assert_eq!(is_blue(t), f == fresh.behind(&peg));
     }
     assert_eq!(count, 1);
+    // tidying up joins the halves of the lid again, and the border goes
+    let tidy = split.solid().simplified().unwrap();
+    assert_eq!(tidy.triangle_count(), 12);
 }
 
 #[test]
@@ -452,6 +455,8 @@ fn a_color_on_half_a_face_changes_nothing_but_the_color() {
         let (before, now) = (rod.topology().unwrap(), s.topology().unwrap());
         assert_eq!([before.faces().len(), now.faces().len()], [3, 3]);
         assert_eq!(now.edges().len(), before.edges().len());
+        let least = |s: &Solid| s.simplified().unwrap().triangle_count();
+        assert_eq!(least(s), least(&rod));
         for (a, b) in now.faces().iter().zip(before.faces().iter()) {
             assert!(a.is_same(b) && a.area() == b.area());
         }
@@ -486,4 +491,39 @@ fn a_cavity_keeps_the_colors_of_its_triangles() {
         let is_inside = corners[0].x.abs() < 2.0;
         assert_eq!(is_green(Triangle::new(t)), is_inside);
     }
+}
+
+/// Two flush boxes as one with a joined top, of which only the left part has the tag
+fn half_tagged() -> Solid {
+    let left = stood(20.0, 20.0, 5.0, ORIGIN);
+    let tagged = left.painted();
+    let tagged = tagged.with_tag(&facing(&left, Direction::Z), "grip");
+    let right = stood(20.0, 20.0, 5.0, v3(19.0, 0.0, 0.0));
+    let both = tagged.unwrap().solid().union(&right).unwrap();
+    both.with_flush_faces_joined()
+}
+
+#[test]
+fn a_tag_on_a_part_of_a_face_does_not_hide_the_others() {
+    let merged = half_tagged();
+    let p = merged.painted();
+    let nobody = p.faces_tagged("grip").unwrap_err();
+    assert_eq!(nobody, PaintError::NotFound);
+    let side = facing(&merged, Direction::X);
+    let q = p.with_tag(&side, "grip").unwrap();
+    let found = q.faces_tagged("grip").unwrap();
+    let found = found.triangles_on(&merged).unwrap();
+    assert_eq!(found, side.triangles_on(&merged).unwrap());
+    assert!(!found.is_empty());
+}
+
+#[test]
+fn a_tag_that_grows_over_a_whole_face_selects_it() {
+    let merged = half_tagged();
+    let top = facing(&merged, Direction::Z);
+    let grown = merged.painted().with_tag(&top, "grip").unwrap();
+    let found = grown.faces_tagged("grip").unwrap();
+    let whole = top.triangles_on(&merged).unwrap();
+    assert_eq!(found.triangles_on(&merged).unwrap().len(), whole.len());
+    assert!(whole.len() >= 2);
 }

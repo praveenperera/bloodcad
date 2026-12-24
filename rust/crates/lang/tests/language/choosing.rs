@@ -462,19 +462,34 @@ fn a_choice_in_the_wrong_form_says_what_to_write() {
             "`solid.find_edge(edges().closed())?`",
         ),
         (
-            "part.with_faces_named(\"a\", faces().flat())",
+            "part.fillet(faces().flat(), radius: 1mm)?",
             "FaceFinder",
-            "`solid.find_faces(faces().flat())?`",
+            "`edges().beside(faces().flat())`",
+        ),
+        (
+            "part.fillet(part.edges()?, radius: 1mm)?",
+            "List<Edge>",
+            "`edges().among(list)`",
+        ),
+        (
+            "part.chamfer(1mm, size: 1mm)?",
+            "Length",
+            "`edges().along(Z)`",
+        ),
+        (
+            "part.fillet(radius: 1mm)?",
+            "",
+            "say which edges, as in `edges().along(Z)`",
         ),
         (
             "part.with_faces_named(\"a\", feature(\"b\"))",
             "FaceName",
-            "`solid.named_faces(\"post\")?`",
+            "`faces().named(\"post\")`",
         ),
         (
             "part.with_faces_named(\"a\", part.faces()?)",
             "List<Face>",
-            "`solid.find_faces(faces().among(list))?`",
+            "`faces().among(list)`",
         ),
         ("faces().facing((0, 0, 1))", "(Int, Int, Int)", "`-Z`"),
         (
@@ -538,9 +553,14 @@ fn a_choice_in_the_wrong_form_says_what_to_write() {
             {
                 continue;
             }
-            let code = code
-                .replace("solid.", "part.")
-                .replace("list", "part.faces()?");
+            let code = code.replace("solid.", "part.").replace(
+                "list",
+                if code.starts_with("edges") {
+                    "part.edges()?"
+                } else {
+                    "part.faces()?"
+                },
+            );
             let source = Source::new("example.bcad", around(&with_plate(&format!("dbg({code})"))));
             let mut problems = check_only(&source).problems;
             problems.retain(|own| own.severity == Severity::Error);
