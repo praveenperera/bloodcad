@@ -347,6 +347,32 @@ fn a_list_keeps_bodies_and_filaments_and_refuses_broken_ones() {
 }
 
 #[test]
+fn a_list_refuses_faces_that_do_not_go_with_their_mesh() {
+    // the top is triangle 2 and the next one, and the right side triangle 6 and the next one
+    let folder = Folder::of(&dice().unwrap());
+    let wrong = "part \"dice\": its lists of faces are empty, out of order or longer than its mesh";
+    for (from, to, wanted) in [
+        ("\"first\": 6", "\"first\": 11", wrong),
+        ("\"first\": 6", "\"first\": 18446744073709551615", wrong),
+        ("\"first\": 6", "\"first\": 3", wrong),
+        ("\"count\": 2", "\"count\": 0", wrong),
+        ("\"count\": 2", "\"count\": 5", wrong),
+        (
+            "\"color\": \"#EE2222\"",
+            "\"other\": 1",
+            "part \"dice\": a body with several filaments needs a color for each",
+        ),
+        (
+            "\"slot\": 18",
+            "\"slot\": 2",
+            "part \"dice\": slot 2 has another name or color in an earlier part",
+        ),
+    ] {
+        assert_eq!(folder.said_with(from, to), wanted, "{from} to {to}");
+    }
+}
+
+#[test]
 fn a_list_keeps_what_is_asked_for_around_a_part() {
     let folder = Folder::of(&helped());
     let back = folder.read().unwrap();
