@@ -115,6 +115,17 @@ test "a file that somebody changed stays" {
     }
 }
 
+test "an export into a folder that another one is writing into says so and changes nothing" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.tasks.PoolTasks, BuildBlocks } {
+        assert ran(["export", "--out", "out"])?.0 == 0
+        let first = std.sys.Fs.read("out/blocks.3mf")?
+        let (status, json, told) = print.hold(["out"], { _ => ran(["export", "size=25", "--out", "out", "--json"])? })?
+        assert status == 1 && told.contains("another export is writing into this folder now") && std.sys.Fs.read("out/blocks.3mf")? == first
+        assert std.json.decode<RefusedFile>(json)?.problems[0].kind == "busy"
+        assert ran(["export", "size=25", "--out", "out"])?.0 == 0 && std.sys.Fs.read("out/blocks.3mf")? != first
+    }
+}
+
 /// A bench on two legs that print lying down
 @derive(Copy) struct Bench { legs: u64 }
 impl Model for Bench {
