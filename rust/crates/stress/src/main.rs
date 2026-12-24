@@ -1,0 +1,270 @@
+//! `stress`, which runs whole families of hard cases
+
+use std::io::{Write as _, stdout};
+use std::process::ExitCode;
+
+use bloodcad_stress::arrays::{Array, array_judge};
+use bloodcad_stress::cases::{Case, Family};
+use bloodcad_stress::chains::{ChainVerdict, chain_judge, line_judge};
+use bloodcad_stress::cuts::{cut_judge, large_ball};
+use bloodcad_stress::digest::{digest_array, digest_chain, digest_pair};
+use bloodcad_stress::judge::{Verdict, judge};
+use eyre::{Result, bail};
+use mimalloc::MiMalloc;
+use rayon::prelude::*;
+
+#[global_allocator]
+static ALLOCATOR: MiMalloc = MiMalloc;
+
+const USAGE: &str = "usage: stress pairs FAMILY|all FIRST_SEED COUNT           the three Booleans of pairs of solids
+       stress chains FAMILY|all FIRST_SEED COUNT          runs of Booleans, each with and without what the kernel leaves out
+       stress arrays FAMILY|all FIRST_SEED COUNT          parts of many steps with an exact volume, area and number of shells
+       stress cuts TRIANGLES COUNT                        pits in a large ball, each with and without what the kernel leaves out
+       stress digest pairs|chains|arrays FAMILY|all FIRST_SEED COUNT   a line for each seed that changes with any bit
+The exit status is 0 when nothing is wrong, 1 when something is and 2 for a wrong command line";
+
+/// How many faulty seeds of a family get a line of their own
+const SHOWN: usize = 12;
+
+/// The seeds of a run
+#[derive(Clone, Copy)]
+struct Seeds {
+    first: u64,
+    count: u64,
+}
+
+impl Seeds {
+    fn parse(first: &str, count: &str) -> Option<Self> {
+        Some(Self {
+            first: first.parse().ok()?,
+            count: count.parse().ok()?,
+        })
+    }
+
+    /// Does one job for each seed on all threads. The answers are in the order of the seeds
+    fn each<T: Send>(self, job: impl Fn(u64) -> T + Sync) -> Vec<(u64, T)> {
+        let seeds: Vec<u64> = (self.first..self.first + self.count).collect();
+        seeds
+            .into_par_iter()
+            .with_max_len(1)
+            .map(|seed| (seed, job(seed)))
+            .collect()
+    }
+}
+
+/// The families of a name, or nothing for a name that no family has
+fn families<F: Copy>(all: &[F], name: &str, name_of: impl Fn(F) -> &'static str) -> Option<Vec<F>> {
+    let found: Vec<F> = all
+        .iter()
+        .copied()
+        .filter(|&f| name == "all" || name_of(f) == name)
+        .collect();
+    (!found.is_empty()).then_some(found)
+}
+
+/// What to do
+enum Command {
+    Families(Task, Seeds),
+    Cuts { triangles: u32, count: u32 },
+}
+
+/// What to do with families of cases
+enum Task {
+    Pairs(Vec<Family>),
+    Chains(Vec<Family>),
+    Arrays(Vec<Array>),
+    DigestPairs(Vec<Family>),
+    DigestChains(Vec<Family>),
+    DigestArrays(Vec<Array>),
+}
+
+fn parse(args: &[String]) -> Option<Command> {
+    let words: Vec<&str> = args.iter().map(String::as_str).collect();
+    let pairs = |name: &str| families(&Family::ALL, name, Family::name);
+    let arrays = |name: &str| families(&Array::ALL, name, Array::name);
+    let (task, first, count) = match *words.as_slice() {
+        ["pairs", name, first, count] => (Task::Pairs(pairs(name)?), first, count),
+        ["chains", name, first, count] => (Task::Chains(pairs(name)?), first, count),
+        ["arrays", name, first, count] => (Task::Arrays(arrays(name)?), first, count),
+        ["digest", "pairs", name, first, count] => (Task::DigestPairs(pairs(name)?), first, count),
+        ["digest", "chains", name, first, count] => {
+            (Task::DigestChains(pairs(name)?), first, count)
+        }
+        ["digest", "arrays", name, first, count] => {
+            (Task::DigestArrays(arrays(name)?), first, count)
+        }
+        ["cuts", triangles, count] => {
+            return Some(Command::Cuts {
+                triangles: triangles.parse().ok()?,
+                count: count.parse().ok()?,
+            });
+        }
+        _ => return None,
+    };
+    Some(Command::Families(task, Seeds::parse(first, count)?))
+}
+
+/// Judges the pairs of one family. Returns the number of faulty seeds
+fn pair_campaign(family: Family, seeds: Seeds) -> Result<usize> {
+    let name = family.name();
+    let mut out = stdout().lock();
+    let outcomes = seeds.each(|seed| Case::build(family, seed).ok().map(|c| judge(&c, seed)));
+    let verdicts: Vec<(u64, &Verdict)> = outcomes
+        .iter()
+        .filter_map(|(seed, v)| Some((*seed, v.as_ref()?)))
+        .collect();
+    let sum = |of: fn(&Verdict) -> usize| verdicts.iter().map(|(_, v)| of(v)).sum::<usize>();
+    let seeds_with = |is: fn(&Verdict) -> bool| verdicts.iter().filter(|(_, v)| is(v)).count();
+    for (seed, _) in verdicts.iter().filter(|(_, v)| v.misnamed > 0).take(SHOWN) {
+        writeln!(out, "  {name} {seed} wrong face number")?;
+    }
+    let faulty = || verdicts.iter().filter(|(_, v)| !v.faults.is_empty());
+    for (seed, v) in faulty().take(SHOWN) {
+        write!(out, "  {name} {seed}")?;
+        for (made, fault) in &v.faults {
+            write!(out, " {made}:{fault:?}")?;
+        }
+        writeln!(out)?;
+    }
+    let bad = faulty().count();
+    writeln!(
+        out,
+        "{name}: {} cases, {bad} faulty, {} refused, {} too thin for a file, {} not built, {} points checked, {} results touch themselves, {} with a wrong face number in {} spots, the others {:.6} mm off at most",
+        seeds.count,
+        seeds_with(|v| v.refused > 0),
+        seeds_with(|v| v.too_thin > 0),
+        outcomes.len() - verdicts.len(),
+        sum(|v| v.samples),
+        sum(|v| v.touching),
+        seeds_with(|v| v.misnamed > 0),
+        sum(|v| v.named),
+        verdicts.iter().fold(0f64, |far, (_, v)| far.max(v.astray)),
+    )?;
+    Ok(bad)
+}
+
+fn chain_campaign(family: Family, seeds: Seeds) -> Result<usize> {
+    let name = family.name();
+    let mut out = stdout().lock();
+    let verdicts = seeds.each(|seed| {
+        let mut v = chain_judge(family, seed);
+        v.add(line_judge(family, seed));
+        v
+    });
+    let sum = |of: fn(&ChainVerdict) -> usize| verdicts.iter().map(|(_, v)| of(v)).sum::<usize>();
+    let faulty = || verdicts.iter().filter(|(_, v)| !v.faults.is_empty());
+    for (seed, v) in faulty().take(SHOWN) {
+        writeln!(out, "  {name} {seed} {}", v.faults.join(", "))?;
+    }
+    let bad = faulty().count();
+    writeln!(
+        out,
+        "{name}: {} parts in {} steps, {} kept, {} refused, {bad} different",
+        seeds.count,
+        sum(|v| v.steps),
+        sum(|v| v.kept),
+        sum(|v| v.refused),
+    )?;
+    Ok(bad)
+}
+
+fn array_campaign(family: Array, seeds: Seeds) -> Result<usize> {
+    let name = family.name();
+    let mut out = stdout().lock();
+    let verdicts = seeds.each(|seed| array_judge(family, seed));
+    let refused = || verdicts.iter().filter(|(_, v)| v.refused);
+    for (seed, _) in refused().take(SHOWN) {
+        writeln!(out, "  {name} {seed} refused")?;
+    }
+    let faulty = || verdicts.iter().filter(|(_, v)| !v.faults.is_empty());
+    for (seed, v) in faulty().take(SHOWN) {
+        writeln!(out, "  {name} {seed} {}", v.faults.join(", "))?;
+    }
+    let bad = faulty().count();
+    writeln!(
+        out,
+        "{name}: {} parts in {} steps, {bad} wrong, {} refused, shells counted on {}, {} with a face that moved, {:.6} mm at most",
+        seeds.count,
+        verdicts.iter().map(|(_, v)| v.steps).sum::<usize>(),
+        refused().count(),
+        verdicts.iter().filter(|(_, v)| v.counted).count(),
+        // rounding alone stays far below this
+        verdicts.iter().filter(|(_, v)| v.moved > 1e-7).count(),
+        verdicts.iter().fold(0f64, |far, (_, v)| far.max(v.moved)),
+    )?;
+    Ok(bad)
+}
+
+fn digests<F: Copy + Sync>(
+    families: &[F],
+    name_of: impl Fn(F) -> &'static str,
+    seeds: Seeds,
+    digest: impl Fn(F, u64) -> String + Sync,
+) -> Result<usize> {
+    let mut out = stdout().lock();
+    for &f in families {
+        for (seed, line) in seeds.each(|seed| digest(f, seed)) {
+            writeln!(out, "{} {seed} {line}", name_of(f))?;
+        }
+    }
+    Ok(0)
+}
+
+fn cut_campaign(triangles: u32, count: u32) -> Result<usize> {
+    let ball = large_ball(f64::from(triangles))?;
+    let v = cut_judge(&ball, count)?;
+    let mut out = stdout().lock();
+    for f in &v.faults {
+        writeln!(out, "  {f}")?;
+    }
+    writeln!(
+        out,
+        "ball of {} triangles: {} cuts, {} refused, {} different",
+        ball.triangle_count(),
+        v.steps,
+        v.refused,
+        v.faults.len(),
+    )?;
+    Ok(v.faults.len())
+}
+
+fn main() -> Result<ExitCode> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let bad = match parse(&args) {
+        None => {
+            eprintln!("{USAGE}");
+            return Ok(ExitCode::from(2));
+        }
+        Some(Command::Cuts { triangles, count }) => cut_campaign(triangles, count)?,
+        Some(Command::Families(task, seeds)) => run(task, seeds)?,
+    };
+    Ok(ExitCode::from(u8::from(bad > 0)))
+}
+
+/// Runs families of cases. Returns the number of faulty seeds
+fn run(task: Task, seeds: Seeds) -> Result<usize> {
+    if seeds.first.checked_add(seeds.count).is_none() {
+        bail!("the last seed is beyond 64 bits");
+    }
+    let total = |counts: Vec<usize>| counts.iter().sum::<usize>();
+    Ok(match task {
+        Task::Pairs(f) => total(
+            f.into_iter()
+                .map(|f| pair_campaign(f, seeds))
+                .collect::<Result<_>>()?,
+        ),
+        Task::Chains(f) => total(
+            f.into_iter()
+                .map(|f| chain_campaign(f, seeds))
+                .collect::<Result<_>>()?,
+        ),
+        Task::Arrays(f) => total(
+            f.into_iter()
+                .map(|f| array_campaign(f, seeds))
+                .collect::<Result<_>>()?,
+        ),
+        Task::DigestPairs(f) => digests(&f, Family::name, seeds, digest_pair)?,
+        Task::DigestChains(f) => digests(&f, Family::name, seeds, digest_chain)?,
+        Task::DigestArrays(f) => digests(&f, Array::name, seeds, digest_array)?,
+    })
+}

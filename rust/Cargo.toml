@@ -26,3 +26,8 @@ unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] }
 # a wrong index or an overflow in geometry must stop, not make a wrong part
 overflow-checks = true
 debug = "line-tables-only"
+
+# the tests cut thousands of solids, which takes seconds instead of minutes this way, and debug
+# assertions and overflow checks stay on
+[profile.dev]
+opt-level = 1
