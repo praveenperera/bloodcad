@@ -4,7 +4,7 @@ use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 
 use crate::bounds::Bounds;
-use crate::error::ShapeErrorKind::{InsideOut, Tangled};
+use crate::error::ShapeErrorKind::{InsideOut, Open, Tangled};
 use crate::ids::{Id, PointId, Side, Table, Triangle, id};
 use crate::offset::error::OffsetError;
 use crate::offset::layer::{Layer, LayerSide};
@@ -135,8 +135,9 @@ impl Layer<'_> {
                     out.push(made);
                     return Ok(());
                 }
-                // one that runs through itself can also come out with no volume, or less
-                Err(OffsetError::Shape(e)) if matches!(e.kind, Tangled | InsideOut) => {}
+                // one that runs through itself can also come out with no volume or less, or go twice
+                // along the same side
+                Err(OffsetError::Shape(e)) if matches!(e.kind, Tangled | InsideOut | Open) => {}
                 Err(e) => return Err(e),
             }
         }
