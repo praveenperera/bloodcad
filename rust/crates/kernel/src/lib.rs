@@ -40,6 +40,7 @@ mod mass;
 mod mesh;
 mod moments;
 mod nearest;
+mod order;
 mod paint;
 mod path;
 mod placement;
@@ -53,6 +54,7 @@ mod proofs;
 mod region;
 mod section;
 mod sheet;
+mod shown;
 mod side;
 #[expect(
     dead_code,
@@ -142,6 +144,7 @@ pub use printing::{
 };
 pub use profile::Profile;
 pub use sheet::Sheet;
+pub use shown::{FoundSurface, Sureness};
 pub use side::PointSide;
 pub use skin::{FaceOutline, Skin, SkinError, SkinErrorKind};
 pub use slide::{Slide, SlideError};

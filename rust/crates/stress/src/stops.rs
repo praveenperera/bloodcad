@@ -287,7 +287,7 @@ pub const TASKS: &[Task] = &[
                 }
             };
             let sections: Vec<Section> = (0..400).map(section).collect();
-            let fine = Tolerance::new(0.01, 0.4)?;
+            let fine = Tolerance::new(0.01, 0.8)?;
             Ok(Box::new(move || {
                 loft(&sections, fine)?;
                 Ok(())

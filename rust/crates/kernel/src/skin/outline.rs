@@ -70,6 +70,10 @@ impl Solid {
     /// a whole cylinder gives a rectangle and a whole cone a slice of a disk. Flat faces that share
     /// an edge in one plane count as one
     pub fn face_outline_at(&self, at: V3, up: Direction) -> Result<FaceOutline, SkinError> {
+        // the edges are those of the surface that the skin follows
+        if let Some(known) = self.known_at(at)? {
+            return known.face_outline_at(at, up);
+        }
         let skin = self.skin_at(at, up)?;
         let Base::Unrolls(shape) = skin.base else {
             return Err(SkinErrorKind::CannotUnroll.at(at));

@@ -1,10 +1,10 @@
 //! What the faces of a solid meet around them, and how far they reach along and around an axis
 
-use std::cmp::Ordering;
 use std::collections::HashSet;
 use std::f64::consts::{PI, TAU};
 
 use crate::ids::{Side, Table, Triangle};
+use crate::order::by_size;
 use crate::plane::{Axis, Direction};
 use crate::surface::Surface;
 use crate::surface::beside::AxisView;
@@ -251,15 +251,6 @@ impl Topology<'_> {
         matches!(e.kind(), EdgeKind::Straight { along }
             if along.vector().dot(axis.direction.vector()).abs() > 0.99)
     }
-}
-
-pub(super) fn by_size(a: &f64, b: &f64) -> Ordering {
-    a.partial_cmp(b).unwrap_or(Ordering::Equal)
-}
-
-/// By a number first, and by an id where that is equal
-pub(super) fn by_key<I: Ord>(a: &(f64, I), b: &(f64, I)) -> Ordering {
-    by_size(&a.0, &b.0).then_with(|| a.1.cmp(&b.1))
 }
 
 /// The angle around an axis where a place lies

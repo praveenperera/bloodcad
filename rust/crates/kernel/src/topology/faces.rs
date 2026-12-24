@@ -8,7 +8,6 @@ use crate::bounds::Bounds;
 use crate::chosen::{ChosenFaces, FacesFrom};
 use crate::faces::FaceNumber;
 use crate::ids::{Id, Table, Triangle};
-use crate::inspect_error::{InspectError, InspectErrorKind::Unrecorded};
 use crate::plane::Direction;
 use crate::solid::Solid;
 use crate::surface::Surface;
@@ -178,8 +177,13 @@ impl fmt::Display for Face {
 
 impl Solid {
     /// Groups the triangles into faces
-    pub(super) fn group_faces(&self) -> Result<FaceGroups, InspectError> {
-        let all: Table<FaceId, FaceGroup> = self.recorded_groups()?.into();
+    pub(super) fn group_faces(&self) -> FaceGroups {
+        let mut all = self.recorded_groups();
+        if all.iter().map(|g| g.triangles.len()).sum::<usize>() < self.triangle_count() {
+            all.extend(self.shown_groups());
+            all.sort_by_key(|g| g.triangles[0]);
+        }
+        let all: Table<FaceId, FaceGroup> = all.into();
         // no triangle keeps this number, as each is in one group
         let mut face_of = Table::filled(self.triangle_count(), FaceId::new(0));
         for (id, g) in all.numbered() {
@@ -187,15 +191,16 @@ impl Solid {
                 face_of[t] = id;
             }
         }
-        Ok(FaceGroups { all, face_of })
+        FaceGroups { all, face_of }
     }
 
     /// The faces whose surface is known. Pieces that touch are one face when they have one number
     /// or are flush
-    fn recorded_groups(&self) -> Result<Vec<FaceGroup>, InspectError> {
+    fn recorded_groups(&self) -> Vec<FaceGroup> {
         let faces = self.faces();
         let mut groups = Vec::new();
-        let mut seen = Table::filled(self.triangle_count(), false);
+        let mut seen: Table<Triangle, bool> =
+            self.triangles().map(|t| self.is_unknown(t)).collect();
         for seed in self.triangles() {
             if seen[seed] {
                 continue;
@@ -203,9 +208,6 @@ impl Solid {
             seen[seed] = true;
             let number = faces.of[seed];
             let surface = faces.surfaces[number];
-            if let Surface::Unknown { .. } = surface {
-                return Err(Unrecorded.at(self.triangle(seed)[0]));
-            }
             let mut triangles = vec![seed];
             let mut next = 0;
             while let Some(&t) = triangles.get(next) {
@@ -227,7 +229,25 @@ impl Solid {
                 is_exact: true,
             });
         }
-        Ok(groups)
+        groups
+    }
+
+    /// The faces that only their triangles describe. A cut can part a surface into several
+    fn shown_groups(&self) -> impl Iterator<Item = FaceGroup> {
+        self.surfaces_shown(self.rounding())
+            .into_iter()
+            .flat_map(|f| {
+                let surface = match f.surface {
+                    Surface::Unknown { .. } => Surface::Free,
+                    known => known,
+                };
+                let pieces = self.pieces_of(&f.triangles).into_iter();
+                pieces.map(move |triangles| FaceGroup {
+                    triangles,
+                    surface,
+                    is_exact: false,
+                })
+            })
     }
 
     /// The face that some triangles make up
