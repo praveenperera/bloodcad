@@ -45,6 +45,8 @@ fn main() -> bloodcad::Result<()> {
 - `feature.at()` is the middle of the mouth of a hole, or of the foot of a boss. `axis()` is the way that a drill goes, or up the boss
 - `feature.faces()` gives its walls and its floor to a step that works on faces, or to `with_faces_named`
 - `feature.bore()` is the whole hole or shaft with all its widths, and how it ends. `flats_on` gives the flats of a shaft
-- A hole goes through only when a drill could leave on the other side
+- A hole goes through only when a drill could leave on the other side. With a bar across, it is as deep as the way to the bar, and
+  with one at each end it is closed at both ends. What leaves half of the width free, such as a key, stops nothing. A slot or a
+  window with a bar anywhere across does not go through either
 - A flat face alone is no feature. Ask for it with `faces()`
 - A feature belongs to the solid that it was found on. After a cut, find it again
