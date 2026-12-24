@@ -1,0 +1,177 @@
+//! The three models come out right: their sizes, their checks and their files
+
+use std::f64::consts::PI;
+use std::fs;
+use std::path::Path;
+
+use bloodcad::{Exceptions, Font, Printer, Verified, mm};
+use bloodcad_check::{Limits, Verdict, check_parts, read_file};
+use bloodcad_models::{Channel, Inputs, Model, Nameplate, Starter};
+use serde_json::Value;
+use tempfile::TempDir;
+
+/// Builds a model and holds it against every check, without any exception
+fn made<M: Model>(sizes: &[&str]) -> Verified {
+    let design = M::design(Inputs::parse(sizes).unwrap(), &Printer::unmeasured()).unwrap();
+    match design.verify(&Exceptions::none()) {
+        Ok(verified) => verified,
+        Err(refused) => {
+            let open: Vec<String> = refused
+                .report
+                .open()
+                .map(|a| format!("{}: {}", a.id(), a.text))
+                .collect();
+            panic!("{sizes:?}: {}", open.join("\n"))
+        }
+    }
+}
+
+/// The volumes of the bodies of the first parts, in mm³
+fn volumes(made: &Verified) -> Vec<f64> {
+    let parts = made.design().parts().iter();
+    parts
+        .flat_map(|p| p.bodies())
+        .map(|b| b.solid().volume().in_mm3())
+        .collect()
+}
+
+/// What `report.json` of the files says of each part, after the independent checker found every
+/// surface closed and clean
+fn exported(made: &Verified) -> Vec<Value> {
+    let folder = TempDir::new().unwrap();
+    made.export(folder.path()).unwrap();
+    assert_clean(folder.path());
+    let text = fs::read(folder.path().join("report.json")).unwrap();
+    let list: Value = serde_json::from_slice(&text).unwrap();
+    list["parts"].as_array().unwrap().clone()
+}
+
+/// Every mesh is sound, and so are the plates and the assembly
+fn assert_clean(folder: &Path) {
+    let mut count = 0;
+    for entry in fs::read_dir(folder.join("parts")).unwrap() {
+        for m in read_file(&entry.unwrap().path(), &Limits::USUAL).unwrap() {
+            let verdict = m.mesh.report().verdict();
+            assert!(
+                matches!(verdict, Verdict::Clean(_)),
+                "{}: {verdict:?}",
+                m.name
+            );
+            count += 1;
+        }
+    }
+    assert!(count > 0);
+    let report = check_parts(folder, &Limits::USUAL).unwrap();
+    assert_eq!(report.faults, Vec::<String>::new());
+}
+
+/// The area of letters of 14 mm by the font alone, in mm²
+fn letters(text: &str) -> f64 {
+    let bytes = include_bytes!("../../../../fonts/inter/Inter-Bold-subset.ttf");
+    let font = Font::parse(bytes).unwrap();
+    font.draw(text, mm(14.0)).unwrap().area().in_mm2()
+}
+
+#[test]
+fn letters_stand_out_or_go_in_by_their_relief() {
+    let text = "text=Øl & Vin";
+    let area = letters("Øl & Vin");
+    let all = [
+        ["relief=0.8", "lettering=raised"],
+        ["relief=1.6", "lettering=raised"],
+        ["relief=0.8", "lettering=engraved"],
+    ]
+    .map(|[relief, look]| made::<Nameplate>(&[text, relief, look]));
+    let heights = all.each_ref().map(|m| {
+        m.design().parts()[0].bodies()[0]
+            .solid()
+            .bounds()
+            .high()
+            .z
+            .in_mm()
+    });
+    assert!((heights[0] - 3.2).abs() < 1e-9, "{heights:?}");
+    assert!((heights[1] - 4.0).abs() < 1e-9, "{heights:?}");
+    assert!((heights[2] - 2.4).abs() < 1e-9, "{heights:?}");
+    let [low, high, engraved] = all.each_ref().map(|m| volumes(m)[0]);
+    assert!((high - low - 0.8 * area).abs() < 1e-3);
+    assert!((low - engraved - 1.6 * area).abs() < 1e-3);
+    for m in &all {
+        assert_eq!(exported(m).len(), 1);
+    }
+}
+
+#[test]
+fn inlaid_letters_are_flush_and_have_a_filament_of_their_own() {
+    let made = made::<Nameplate>(&["lettering=inlaid", "text=Øl & Vin"]);
+    let bodies = made.design().parts()[0].bodies();
+    let slots: Vec<u32> = bodies
+        .iter()
+        .map(|b| b.filament().unwrap().slot())
+        .collect();
+    assert_eq!(slots, [1, 2]);
+    assert_eq!(bodies[1].name().as_str(), "letters");
+    for b in &bodies {
+        assert_eq!(b.solid().bounds().high().z, mm(2.4));
+    }
+    assert!((volumes(&made)[1] - 0.8 * letters("Øl & Vin")).abs() < 1e-3);
+    let files = exported(&made);
+    assert_eq!(files[0]["bodies"].as_array().unwrap().len(), 2);
+}
+
+#[test]
+fn a_box_and_its_lid_have_exact_volumes_and_fit() {
+    let made = made::<Starter>(&["width=80"]);
+    let volumes = volumes(&made);
+    let base = 80.0 * 40.0 * 25.0 - 76.0 * 36.0 * 23.0;
+    let lid = 80.0 * 40.0 * 2.0 + 75.6 * 35.6 * 4.0;
+    assert!((volumes[0] - base).abs() < 1e-6, "{volumes:?}");
+    assert!((volumes[1] - lid).abs() < 1e-6, "{volumes:?}");
+    assert_eq!(exported(&made).len(), 2);
+}
+
+#[test]
+fn a_wall_that_leaves_no_room_is_refused() {
+    let inputs = Inputs::parse(["wall=9"]).unwrap();
+    let fault = Starter::design(inputs, &Printer::unmeasured()).unwrap_err();
+    assert_eq!(
+        fault.to_string(),
+        "wall: 9mm is outside of its range from 0.8mm to 5mm [out_of_range]. Found 9mm, and 5mm works"
+    );
+}
+
+#[test]
+fn a_channel_comes_apart_into_pieces_that_fill_it() {
+    // a ring of 520 to 580 mm less one of 524 to 576 mm above the floor, and seven screw holes
+    let ring = PI * 64.0 / 360.0;
+    let whole = ring
+        * ((580.0f64.powi(2) - 520.0f64.powi(2)) * 35.0
+            - (576.0f64.powi(2) - 524.0f64.powi(2)) * 25.0)
+        - 7.0 * PI * 6.25 * 10.0;
+    for (tails, count, gaps) in [("tails=off", 7, 253.0), ("tails=on", 3, 80.0)] {
+        let parts = exported(&made::<Channel>(&[tails]));
+        assert_eq!(parts.len(), count);
+        assert_eq!(parts[count - 1]["plate"].as_u64(), Some(2));
+        let mut sum = 0.0;
+        for p in &parts {
+            let [x, y] = [0, 1].map(|i| p["size_mm"][i].as_f64().unwrap());
+            assert!(x < 256.0 && y < 256.0, "{tails}: {p}");
+            sum += p["volume_mm3"].as_f64().unwrap();
+        }
+        // what the gaps around pins and tails take away
+        let missing = whole - sum;
+        assert!((missing - gaps).abs() < 12.0, "{tails}: {missing}");
+    }
+}
+
+#[test]
+fn a_tight_channel_lies_along_the_bed() {
+    // four pieces with two pins in each cut, and four where a cut goes through a screw hole
+    let made = made::<Channel>(&["radius=490", "turn=90"]);
+    let folder = TempDir::new().unwrap();
+    made.export(folder.path()).unwrap();
+    assert_eq!(
+        fs::read_dir(folder.path().join("parts")).unwrap().count(),
+        12
+    );
+}
