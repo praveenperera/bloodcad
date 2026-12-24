@@ -7,7 +7,12 @@ use std::path::Path;
 use bloodcad_lang::{calls, said_here};
 
 /// Names in advice about steps that the language does not have yet, or in a panic about the engine itself
-const NOT_REACHED: [&str; 9] = [
+const NOT_REACHED: [&str; 14] = [
+    "voxel_repaired",
+    "close_holes",
+    "cut_at",
+    "allow_doubt",
+    "simplified",
     "solid()",
     "faces_colored",
     "new",

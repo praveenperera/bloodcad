@@ -135,4 +135,3 @@ reader of records has 320 lines and gives a line for every fault. A second look 
 
 ### Tests of Blood that wait
 
-- `a color on half a face changes nothing but the color` compares a simplified solid too, which the kernel cannot make yet
