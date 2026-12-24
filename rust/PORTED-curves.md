@@ -41,6 +41,9 @@ Models use these through `bloodcad`: `fillet`, `fillet_each`, `fillet_varying`, 
   less than 20 degrees, also onto another flat face. In a part from a file, whose faces are not known, it stays that way. Rims with 18 or
   more flat walls get exact corners for that reason, and a fifth of the triangles. Walls and offsets still take one corner point for both
   faces there, as Blood does. A thin fan between them made more of the random walls fail
+- **Wide corners.** A ball in the corner of three faces can leave an edge at a place behind the corner, as beside the cut corner of a cube.
+  Blood refuses that. Here the tool goes on from there to where the edge begins. Of 590 random convex bodies and their cavities, 309 were
+  refused for that reason and 1 is now, and all others match their exact bounds in 400 directions
 - **A search ends.** `RollingBall::at` in Blood can run forever where the ball finds no way, and stops here after 30 steps
 - The back of a tool is judged by whole patches of the result and not by single triangles, so a step as thin as a facet is no fault
 
