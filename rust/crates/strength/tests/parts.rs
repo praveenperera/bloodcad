@@ -69,7 +69,8 @@ fn a_plate_with_a_rib_between_two_walls() {
     assert_eq!(little.verdict(), Verdict::Holds, "{}", told(&little));
     let more = of(130.0);
     assert_eq!(more.verdict(), Verdict::NotClear, "{}", told(&more));
-    let much = of(900.0);
+    // from 600 N on the rib may jump aside, which the model does not cover
+    let much = of(550.0);
     assert_eq!(much.verdict(), Verdict::Fails, "{}", told(&much));
     // the edge of the rib
     assert!(much.weakest().unwrap().at.z < 1.0, "{}", told(&much));

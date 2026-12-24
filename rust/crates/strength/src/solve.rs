@@ -82,7 +82,7 @@ struct Judged {
     beyond: Vec<Beyond>,
     /// It bends too far even as stiff as coarse cells make it, so finer ones do not change that
     stays_outside: bool,
-    /// No range crosses its limit
+    /// No range crosses its limit, and finer cells are not needed to tell whether it bends too far
     is_clear: bool,
 }
 
@@ -207,7 +207,8 @@ impl Known<'_> {
                 .map(|(limit, once)| Finding::Stands(Standing::of(far, once, limit)));
         }
         let is = |f: Finding| f != Finding::Stands(Standing::Crosses) && f != Finding::NoRange;
-        out.is_clear = is(out.lines) && is(out.bonds) && out.moves.is_none_or(is);
+        let is_bend_clear = turned <= TURNS || out.stays_outside;
+        out.is_clear = is(out.lines) && is(out.bonds) && out.moves.is_none_or(is) && is_bend_clear;
         // numbers of bars that carry nothing still tell what breaks
         let carries = |l: Option<&Limit>| l.is_none_or(Limit::carries);
         let is_known = stiffness.carries() && carries(self.lines) && carries(self.bonds);
