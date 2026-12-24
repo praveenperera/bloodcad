@@ -129,6 +129,24 @@ test "the leaves of a hinge that prints in one piece fold" {
     assert refused
 }
 
+test "a lid opens while its latch is pulled out" {
+    let hinge = cad.print_in_place_hinge(.{ length: 60.0, pin: 8.0, wall: 2.2, leaf: 12.0, thickness: 2.0, clearance: 0.3 })?
+    // solid instead of a tray, as only the front and the rim count here
+    let block = cad.box(60.0, 40.0, 10.1, .Corner(cad.v3(0.0, -48.0, 0.0)))?
+    let lid = cad.box(60.0, 40.0, 2.0, .Corner(cad.v3(0.0, 8.0, 0.0)))?
+    let latch = cad.snap_latch(.{ length: 26.0, thickness: 1.6, height: 12.4, lid: 2.0, grip: 0.9, allowed_strain: 0.02, modulus: 2400.0 })?
+    let whole = hinge.join_first(block)?.join_second(lid)?.with_latch(latch, cad.Placement.new(cad.Affine.shift(cad.v3(5.0, -48.0, 0.0)))?)?
+    let design = kit.Design.new(.unmeasured())
+    let box = design.part("box", cad.union(whole.first(), whole.second())?, .{ bodies: 2 })?
+    let (in_box, in_lid) = (cad.v3(30.0, -20.0, 5.0), cad.v3(30.0, 20.0, 1.0))
+    let axis = cad.Axis { through: cad.v3(0.0, 0.0, 6.2), direction: cad.X_AXIS }
+    let opening = design.movement("opening", .Degrees(0.0, 180.0), .{ climb: 0.2 })?
+    opening.holds(box.body_at(in_box))?
+    opening.bends(box.body_at(in_box), whole.pulled())?
+    opening.moves(box.body_at(in_lid), [.Turn { around: axis, ratio: 1.0 }])?
+    design.moves(opening)?
+}
+
 test "bodies and painted faces print in filaments of their own" {
     let design = kit.Design.new(.unmeasured())
     let stand = cad.box(20.0, 20.0, 5.0, .Corner(cad.v3(0.0, 30.0, 0.0)))?

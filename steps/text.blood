@@ -1,0 +1,42 @@
+namespace steps
+
+/// A file that cannot be used, in words
+pub fn trouble(error: std.sys.IoError) -> str {
+    let why = match error.kind {
+        .NotFound => "is not there"
+        .Denied => "may not be used by you"
+        .Exists => "is there already"
+        _ => "could not be read or written"
+    }
+    "${error.path} $why"
+}
+
+/// Writes to standard output. A reader that closed the pipe has seen enough, and the files still have to be finished
+pub fn tell(text: str) needs { std.sys.Stdio } {
+    try { std.sys.Stdio.write_out("$text\n")? } catch { e => if e.kind != .BrokenPipe { say(trouble(e)) } }
+}
+
+/// Writes text that has its own line ends
+pub fn tell_all(text: str) needs { std.sys.Stdio } {
+    if !text.is_empty() { tell(if text.ends_with("\n") { text[0..text.len() - 1].clone() } else { text.clone() }) }
+}
+
+/// Writes what is about the work and not its result
+pub fn say(text: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln(text) }
+
+/// The text of a file
+pub fn read(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { kind, path: at } => fail std.sys.IoError { kind, path: at }
+        std.Malformed { .. } => fail std.sys.IoError { kind: .Invalid, path: path.clone() }
+    }
+}
+
+/// Writes a file as an editor does: others may read a new one, and a link stays a link. `std.sys.Fs.write` puts a
+/// private file in its place
+pub fn save(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    // whoever asks for all rights gets those that the person usually gives to a file
+    let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .Truncate, 0o666)?
+    defer std.sys.Fs.close(move fd)?
+    std.sys.Fs.write_all(fd, std.bytes.of_str(text))?
+}

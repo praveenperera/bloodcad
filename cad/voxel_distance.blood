@@ -140,8 +140,8 @@ fn facet_gap2(p: V3, t: [V3; 3]) -> f64 {
     h * h / n.dot(n)
 }
 
-/// The distance to the nearest triangle at every place of a grid
-fn Facets.distances_on(f: Facets, grid: VoxelGrid) -> Vec<f32> needs { std.tasks.Tasks } {
+/// The distance to the nearest triangle at every place of a grid. Places farther away than `far` get `far`, which is much faster
+fn Facets.distances_on(f: Facets, grid: VoxelGrid, far: f64 = std.f64.INFINITY) -> Vec<f32> needs { std.tasks.Tasks } {
     let values: Vec<f32> = Vec.filled(grid.samples(), 0.0f32)
     std.tasks.par_for_chunks_mut(mut values, grid.x, { i, mut out =>
         let (y, z) = (i % grid.y, i / grid.y)
@@ -149,7 +149,7 @@ fn Facets.distances_on(f: Facets, grid: VoxelGrid) -> Vec<f32> needs { std.tasks
         let last = std.f64.INFINITY
         for x in 0..grid.x {
             // one step along the row can add no more than its length
-            let most = (last + grid.cell) * 1.000001
+            let most = ((last + grid.cell) * 1.000001).min(far)
             last = f.nearest2(grid.place(x, y, z), most * most, mut stack).sqrt()
             out[x] = last.to_f32()
         }
@@ -246,9 +246,9 @@ fn Solid.sampled_near(s: Solid, grid: VoxelGrid, within: Bounds) -> Field needs 
     Field { grid, values, exact: EXACT }
 }
 
-/// The distance at every place of a grid, below zero in the solid. `rows` are the hits along x
-fn Solid.signed_on(s: Solid, f: Facets, grid: VoxelGrid, rows: FacetHits) -> Vec<f32> needs { std.tasks.Tasks } {
-    let values = f.distances_on(grid)
+/// The distance at every place of a grid, below zero in the solid. `rows` are the hits along x, and `far` is as in `distances_on`
+fn Solid.signed_on(s: Solid, f: Facets, grid: VoxelGrid, rows: FacetHits, far: f64 = std.f64.INFINITY) -> Vec<f32> needs { std.tasks.Tasks } {
+    let values = f.distances_on(grid, far)
     std.tasks.par_for_chunks_mut(mut values, grid.x, { r, mut out =>
         let (from, end) = (rows.first[r], rows.first[r + 1])
         let total: i64 = 0

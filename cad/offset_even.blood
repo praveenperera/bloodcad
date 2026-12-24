@@ -4,6 +4,8 @@ namespace cad
 ///
 /// Where two round faces meet, the facets of each stand off by up to the tolerance
 const FACET_STEPS: [f64; 2] = [2.0, 1.0]
+/// How far the surface may move for that, as multiples of the tolerance to try in turn. The proof measures from where it was
+const EVEN_MOVES: [f64; 2] = [1.0, 2.0]
 
 /// The same layer over a surface without tiny steps. `None` when it has none
 ///
@@ -11,11 +13,12 @@ const FACET_STEPS: [f64; 2] = [2.0, 1.0]
 /// that stand upright. Each would get rounds as large as the depth of the layer, with thousands of triangles, and none
 /// of them shows in the result
 fn Layer.evened(l: Layer) -> Option<Layer> {
-    for times in FACET_STEPS { if l.evened_below(times * l.tolerance.chord) is .Some(made) { return .Some(made) } }
+    let chord = l.tolerance.chord
+    for most in EVEN_MOVES { for times in FACET_STEPS { if l.evened_below(times * chord, most * chord) is .Some(made) { return .Some(made) } } }
     .None
 }
 
-fn Layer.evened_below(l: Layer, step: f64) -> Option<Layer> {
+fn Layer.evened_below(l: Layer, step: f64, most: f64) -> Option<Layer> {
     let s = l.solid
     // the layer starts below the lowest place of a step, which takes a part of its depth
     if step > 0.1 * l.depth { return .None }
@@ -30,9 +33,9 @@ fn Layer.evened_below(l: Layer, step: f64) -> Option<Layer> {
     let .Some(made) = split.cleaned_near(steps, step) else { return .None }
     // the far side of the layer is off by no more than the surface has moved
     let (old, new) = (s.facets(), made.solid.facets())
-    if !made.solid.stays_near(old, l.tolerance.chord) || !s.stays_near(new, l.tolerance.chord) { return .None }
+    if !made.solid.stays_near(old, most) || !s.stays_near(new, most) { return .None }
     let kept = [f.index < count for f in made.solid.faces.of]
-    .Some(Layer { solid: made.solid, kept, side: l.side, depth: l.depth, skin: l.skin, sunk: step, lap: l.lap, tolerance: l.tolerance, effort: l.effort, ends: l.ends })
+    .Some(Layer { solid: made.solid, kept, side: l.side, depth: l.depth, skin: l.skin, sunk: step, lap: l.lap, tolerance: l.tolerance, effort: l.effort, ends: l.ends, instead: l.instead })
 }
 
 /// Whether a triangle is narrower than `step` and stands off its neighbors like a step, away from all faces without a layer

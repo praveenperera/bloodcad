@@ -1,0 +1,142 @@
+namespace tests
+
+/// Follows docs/models.md in a workspace of its own: copies the starter, changes a size, and exports variants
+fn kit_starter(room: Room) -> str needs { Shop } fails { Fault, std.sys.IoError } {
+    let work = room.work.clone()
+    for folder in ["cad", "check", "files", "print", "view", "kit", "fonts", "models/starter", "models/calibration", "models/channel", "models/crank", "models/nameplate"] {
+        for file in room.files(["$folder/*"])? {
+            if ["print/pack/", "print/example/", "view/example/"].any({ other => file.starts_with(other) }) { continue }
+            std.sys.Fs.make_dir_all("$work/${std.path.parent(file) ?? ""}")?
+            let _ = std.sys.Fs.copy_file("${room.repo}/$file", "$work/$file")?
+        }
+    }
+    let _ = std.sys.Fs.copy_file("${room.repo}/package.lock", "$work/package.lock")?
+    steps.save("$work/workspace.blood", "Workspace { members: [\"cad\", \"check\", \"files\", \"print\", \"view\", \"kit\", \"models/*\"] }\n")?
+    std.sys.Fs.make_dir_all("$work/models/mybox")?
+    for file in std.sys.Fs.list("$work/models/starter")? {
+        let text = steps.read("$work/models/starter/${file.name}")?
+        steps.save("$work/models/mybox/${file.name}", if file.name.ends_with(".blood") { text.replace("starter", "mybox") } else { text })?
+    }
+    // the model of the crank takes no rails that high
+    let crank = steps.read("$work/models/crank/main.blood")?
+    let higher = std.text.join([if line.contains("d.length(\"rail\"") { line.replace("max: 6.0", "max: 7.0") } else { line.clone() } for line in crank.split("\n")], "\n")
+    need(higher != crank, "FAIL the crank has no rail of at most 6 mm")?
+    steps.save("$work/models/crank/main.blood", higher)?
+    guide_shows_models(room)?
+
+    // the printer profile of the guide is the one that the files below are made for
+    let profile = lines_between(room.read("docs/printers.md")?, "{", "}")
+    need(!profile.is_empty(), "FAIL docs/printers.md shows no profile")?
+    steps.save("$work/printer.json", "${std.text.join(profile, "\n")}\n")?
+
+    // builds in one workspace cancel each other, so these take turns
+    for name in ["mybox", "calibration", "channel", "crank", "nameplate"] { let _ = must(at(steps.child("blood", ["build", "$name.main", "--dev", "-o", name.clone()]), work))? }
+    let _ = all { box_files(room)?, rods(room, 3)?, rods(room, 8)?, pieces(room, "on")?, pieces(room, "off")?, turning(room)?, inlaid(room)? }
+    "ok: a copy of the starter writes files that read back as they should"
+}
+
+/// The programs in the guide are the ones of the models
+fn guide_shows_models(room: Room) needs { Shop } fails { Fault, std.sys.IoError } {
+    let guide = room.read("docs/models.md")?
+    let (starter, nameplate) = (room.read("models/starter/main.blood")?, room.read("models/nameplate/main.blood")?)
+    let shown = between(guide, "namespace starter\n", "\n```")?
+    let program = starter.split("\ntest ")[0].trim()
+    need(!shown.is_empty() && shown.trim() == program, "FAIL docs/models.md shows another starter")?
+    let layers = layers_of(starter)
+    for line in layers_of(nameplate) { layers.push(line.clone()) }
+    need(!layers.is_empty() && layers_of(guide) == layers, "FAIL docs/models.md shows another layer")?
+}
+
+/// The lines of each layer that builds a design
+fn layers_of(text: str) -> Vec<str> { lines_between(text, "layer Build: kit.Builder {", "}") }
+
+/// The lines from each one that is `start` to the next one that is `end`, with both
+fn lines_between(text: str, start: str, end: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let inside = false
+    for line in text.split("\n") {
+        if line == start { inside = true }
+        if inside { out.push(line.clone()) }
+        if line == end { inside = false }
+    }
+    out
+}
+
+/// A program that the test built, in its folder
+fn Room.made(room: Room, name: str, args: [str]) -> std.sys.Command { at(capped(steps.child("./$name", args), SMALL, 60), room.work) }
+
+/// Reads the files of a folder back with programs that share no code with BloodCAD, and looks for faults in them
+fn Room.reads(room: Room, folder: str, sizes: [str]) needs { Shop } fails { Fault } {
+    let path = "${room.work}/$folder"
+    let words: Vec<str> = ["$path/parts.json", path.clone()]
+    for size in sizes { words.push(size.clone()) }
+    let _ = must(room.verify("print.ts", words))?
+}
+fn Room.sound(room: Room, folder: str) needs { Shop } fails { Fault } { let _ = must(room.built("check", ["parts", "${room.work}/$folder"]))? }
+/// The STEP file of a folder, against the assembled parts
+fn Room.outlines(room: Room, folder: str, name: str, parts: [str]) needs { Shop } fails { Fault } {
+    let path = "${room.work}/$folder"
+    let _ = must(room.verify("step.ts", ["$path/$name.step=${std.text.join(["$path/assembled/$part.stl" for part in parts], ",")}"]))?
+}
+
+fn box_export(room: Room, folder: str) -> std.sys.Command {
+    room.made("mybox", ["export", "width=80", "fit=loose", "--printer", "printer.json", "--step", "--out", folder.clone()])
+}
+
+fn box_files(room: Room) needs { Shop } fails { Fault, std.sys.IoError } {
+    // base: 80 x 40 x 25 less 76 x 36 x 23. lid: 80 x 40 x 2 and a lip of 75.5 x 35.5 x 4, since a loose fit has 0.25 mm in
+    // the profile. Files have single precision, which holds these sizes exactly
+    let _ = must(box_export(room, "box"))?
+    room.reads("box", ["base=17072", "lid=17121"])?
+    room.sound("box")?
+    room.outlines("box", "mybox", ["base", "lid"])?
+    let before = prints_of("${room.work}/box")?
+    let _ = must(box_export(room, "box"))?
+    let _ = must(box_export(room, "again"))?
+    need(prints_of("${room.work}/box")? == before, "FAIL a second export changed the files")?
+    need(prints_of("${room.work}/again")? == before, "FAIL an export to another folder wrote other files")?
+
+    let _ = must(room.made("mybox", ["export", "--file", "models/mybox/variants.json", "--printer", "printer.json", "--out", "all"]))?
+    room.reads("all/small", ["base=8472", "lid=6021"])?
+    room.reads("all/large", ["base=45937.5", "lid=58121"])?
+
+    // the ends of the ranges, with the lines that the guide shows
+    let ends = must(room.made("mybox", ["check", "--ends"]))?
+    let shown = [line.clone() for line in between(room.read("docs/models.md")?, "\nmybox, each dimension", "\n```")?.lines() if line != "..." && !line.is_empty()]
+    need(!shown.is_empty(), "FAIL the guide shows no ends")?
+    for line in shown { need(ends.contains(line), "${ends}FAIL the guide shows a line that did not come: $line")? }
+
+    let _ = must_refuse(room.made("mybox", ["export", "width=300", "--out", "bad"]), "width: \"300\" is outside its range, from 20 to 250 mm", "took a width outside its range")?
+    need(!std.sys.Fs.exists("${room.work}/bad")?, "FAIL a refused export left files")?
+}
+
+/// The plate that measures a printer, for the smallest and the largest rod
+fn rods(room: Room, size: u64) needs { Shop } fails { Fault } {
+    let _ = must(room.made("calibration", ["export", "rod=$size", "--out", "rod-$size"]))?
+    room.reads("rod-$size", ["key=1812"])?
+}
+
+/// A part of 615 mm in pieces with pins, or with dovetails. Both leave out only the gaps of their joints
+fn pieces(room: Room, tails: str) needs { Shop } fails { Fault } {
+    let _ = must(room.made("channel", ["export", "tails=$tails", "--out", "tails-$tails"]))?
+    room.reads("tails-$tails", [])?
+    room.sound("tails-$tails")?
+}
+
+/// A mechanism with a check of its movement. With rails that the rod sinks onto, no file is written
+fn turning(room: Room) needs { Shop } fails { Fault, std.sys.IoError } {
+    let _ = must(room.made("crank", ["export", "--out", "turns"]))?
+    need(has("${room.work}/turns/pictures/moves/turning-middle.png"), "FAIL no picture of the movement")?
+    room.sound("turns")?
+    let _ = must_refuse(room.made("crank", ["export", "rail=6.4", "--out", "jams"]), "FAIL rest rod, base: 0.4 mm (must be at most 0.05) to climb at ", "wrote a crank that jams")?
+    need(!std.sys.Fs.exists("${room.work}/jams")?, "FAIL a crank that jams left files")?
+}
+
+/// A part of two bodies, each in a filament of its own
+fn inlaid(room: Room) needs { Shop } fails { Fault } {
+    let _ = must(room.made("nameplate", ["export", "lettering=inlaid", "--out", "two", "--step"]))?
+    let said = must(room.verify("print.ts", ["${room.work}/two/parts.json", "${room.work}/two"]))?
+    need(said.lines().any({ line => find(line, "OrcaSlicer reads ", 0) is .Some(at) && find(line, "plate.base in filament 1, plate.letters in filament 2", at) is .Some(_) }), "${said}FAIL the letters are in another filament")?
+    room.sound("two")?
+    room.outlines("two", "nameplate", ["plate.base", "plate.letters"])?
+}

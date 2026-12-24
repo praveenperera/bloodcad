@@ -76,23 +76,10 @@ fn Guide.add_types(g: Guide, source: str, space: str, mut types: Vec<u64>) {
 fn Call.fields(c: Call, is_short: bool) -> str {
     let about = if c.doc.is_empty() { "" } else if is_short { ": ${c.summary()}" } else { "\n${without_end(paragraph(c.doc), "\n")}" }
     let out = "${c.name} ${c.kind.word()}$about\n"
-    let text = c.text.trim_end()
-    let start = place(text, "{") ?? return out
-    let body = text[start + 1..if text.ends_with("}") { text.len() - 1 } else { text.len() }].clone()
-    if c.kind is .Trait | .Service { return "$out$body\n" }
-    let note: Vec<str> = []
-    for line in body.lines() {
-        let own = tidy(line)
-        if own.is_empty() { continue }
-        if own.starts_with("///") { note.push(without_start(without_start(own, "///"), " ")); continue }
-        if own.starts_with("//") { continue }
-        let said = std.text.join(note, " ")
-        if is_short { said = before(said, ". ") }
-        for item in pieces(own) {
-            if item.is_empty() || item.starts_with("priv ") { continue }
-            out.push(if said.is_empty() { "  ${without_start(item, "pub ")}\n" } else { "  ${without_start(item, "pub ")}  // $said\n" })
-        }
-        note.clear()
+    if c.kind is .Trait | .Service { return if c.text.contains("{") { "$out${c.body()}\n" } else { out } }
+    for item in c.items() {
+        let said = if is_short { before(item.note, ". ") } else { item.note.clone() }
+        out.push(if said.is_empty() { "  ${item.text}\n" } else { "  ${item.text}  // $said\n" })
     }
     out
 }

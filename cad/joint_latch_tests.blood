@@ -1,0 +1,116 @@
+namespace cad
+
+const LATCH_TESTED: SnapLatchSpec = SnapLatchSpec { length: 26.0, thickness: 1.6, height: 12.4, lid: 2.0, grip: 0.9, allowed_strain: 0.02, modulus: 2400.0 }
+
+test "a latch bends by its beam and holds its lid" {
+    let l = snap_latch(LATCH_TESTED)?
+    // the level part of the nose reaches 0.9 + 0.0828 mm over 6 mm
+    assert joint_flaws(l.joint, 5.9)? == ""
+    // 1.5 x 1.6 x 1.1 / 26^2
+    assert near(l.joint.strain ?? 0.0, 0.0039053, 1e-6)
+    // the arm is 12.4 + 0.2 + 0.4 + 1.3 mm high: 2400 x 14.3 x 1.6^3 x 1.1 / (4 x 26^3)
+    assert near(l.force, 2.19949, 1e-4)
+    // the end of the tab is 40 mm from the wall: 2 x 26 / (3 x 40 - 26) of that
+    assert near(l.tab_force, 1.21674, 1e-4)
+    // 0.9 x 2400 x 1.6^3 / (3 x 2.7 x 1.65 x 26)
+    assert near(l.hold, 25.4615, 1e-3)
+    let b = l.arm.bounds()
+    // the tab goes out by 8 mm, and its outer side ends a thickness / sqrt 2 beside the inner one
+    assert near(b.low.x, -3.2, 1e-9) && near(b.high.x, 40.0, 1e-9) && near(b.high.z, 14.3, 1e-9) && near(b.low.z, 0.0, 1e-9)
+    assert near(b.high.y, 0.9, 1e-9) && near(b.low.y, -0.4 - 8.0 - 1.6 / JOINT_SLANT, 1e-9)
+    // at rest the nose is over the lid, and once pulled it is 0.2 mm in front of it
+    assert l.arm.contains(v3(29.0, 0.85, 12.7)) && !l.arm.contains(v3(29.0, 0.85, 12.5)) && !l.pulled.contains(v3(26.2, -0.1, 12.7))
+    assert l.pulled.contains(v3(26.2, -0.25, 12.7))
+    // 2 x 1.1 x 40^3 / (26^2 x (3 x 40 - 26)), and the arm that is pulled at its nose stays within that
+    assert near(l.swing, 2.21576, 1e-4) && b.low.y - l.pulled.bounds().low.y < l.swing
+}
+
+const LATCH_HINGE: HingeSpec = HingeSpec { length: 92.0, pin: 8.0, wall: 2.2, leaf: 12.0, thickness: 2.0, knuckles: 5, clearance: 0.3 }
+
+/// A flat box for ten bank cards with its lid, in one print. The latch is `lift` too high, and the lid ends at `lid_to`
+fn latch_card_box(lift: f64 = 0.0, lid_to: f64 = 69.0) -> Joint fails { ShapeError, JointError } {
+    latch_box_on(print_in_place_hinge(LATCH_HINGE)?, lift, lid_to)?
+}
+fn latch_box_on(j: Joint, lift: f64, lid_to: f64) -> Joint fails { ShapeError, JointError } {
+    // the shut lid is as far above the bed as the barrel is wide: 12.4 mm. The rim ends 0.3 mm below it
+    let tray = cut(box(92.0, 61.0, 10.1, .Corner(v3(0.0, -69.0, 0.0)))?, box(88.0, 57.0, 10.0, .Corner(v3(2.0, -67.0, 2.0)))?)?
+    let lid = box(92.0, lid_to - 8.0, 2.0, .Corner(v3(0.0, 8.0, 0.0)))?
+    let latch = snap_latch(SnapLatchSpec { height: 12.4 + lift, lid: 2.0 + lift, ..LATCH_TESTED })?
+    j.join_first(tray)?.join_second(lid)?.with_latch(latch, joint_shift(30.0, -69.0, 0.0))?
+}
+
+test "a box that prints with its lid stays shut and opens with a finger" {
+    let j = latch_card_box()?
+    // cones of 45 degrees and the nose, whose level part is 5.9 mm2
+    assert joint_flaws(j, 6.0)? == ""
+    assert j.in_place && j.first().bodies().len() == 1 && j.second().bodies().len() == 1
+    let .Some(t) = j.travel else { assert false; return }
+    // with the arm at rest, the lid meets the nose before it is shut
+    let m = j.motion(t)?.check()?
+    assert m is .Collides(at) && near(at.value, 177.32, 0.05)
+    // your own parts also reach the arm that is pulled out
+    let far = j.join_first(box(4.0, 4.0, 4.0, .Corner(v3(-3.0, -20.0, 0.0)))?)?
+    assert near(far.pulled().volume() - j.pulled().volume(), 48.0, 1e-3)
+}
+
+test "a lid that prints beside its box snaps shut on a pin" {
+    // the barrel stays 12.4 mm wide around a pin of 3 mm
+    let j = latch_box_on(pin_hinge(HingeSpec { pin: 3.0, wall: 4.39, ..LATCH_HINGE })?, 0.0, 69.0)?
+    assert !j.in_place && j.extra.is_some() && joint_verdict(j)? == "ok"
+    let b = j.second().bounds()
+    assert near(b.low.z, 0.0, 1e-9) && near(b.high.y, 69.0, 1e-9)
+}
+
+test "a latch that does not reach its lid is found" {
+    // a nose 1 mm above the lid, and a lid that ends 1 mm behind the front
+    assert joint_verdict(latch_card_box(1.0)?)? == "open at 180"
+    assert joint_verdict(latch_card_box(0.0, 68.0)?)? == "open at 180"
+    // a lid that comes out in front runs into the arm, also when a finger holds it
+    assert joint_verdict(latch_card_box(0.0, 69.3)?)?.starts_with("jams at 179")
+    // without its nose, the arm holds nothing
+    let cropped = latch_card_box()?.cut_first(box(20.0, 4.0, 4.0, .Corner(v3(50.0, -69.2, 12.45)))?)?
+    assert joint_verdict(cropped)? == "open at 180"
+    // a cut near the foot leaves the arm loose, and an arm in front of the wall never was a part of the box
+    let loose = latch_card_box()?.cut_first(box(0.5, 4.0, 20.0, .Corner(v3(32.0, -72.0, -1.0)))?)?
+    assert loose.first().bodies().len() == 2 && joint_verdict(loose)? == "loose"
+    // a latch needs a joint that moves
+    let still = snap_fit(SnapFitSpec { length: 15.0, thickness: 1.6, width: 6.0, grip: 0.8, allowed_strain: 0.02 })?
+    let refused = try { let _ = still.with_latch(snap_latch(LATCH_TESTED)?, Placement.still())?; "made" } catch { JointError.BadSize { name } => name.clone(), _ => ? }
+    assert refused == "travel of the joint"
+}
+
+test "a latch holds with what is left once its lid has slid back" {
+    // the nose reaches 0.9 mm over a lid that is flush, and the hinge gives way by 0.42 mm. 0.3 mm have to be left
+    assert joint_verdict(latch_card_box(0.0, 68.85)?)? == "ok"
+    for lid_to in [68.79f64, 68.14] { assert joint_verdict(latch_card_box(0.0, lid_to)?)? == "open at 180" }
+    // a hinge with a gap of 0.5 mm gives way by 0.7
+    let wide = latch_box_on(print_in_place_hinge(HingeSpec { clearance: 0.5, ..LATCH_HINGE })?, 0.0, 69.0)?
+    assert joint_verdict(wide)? == "open at 180"
+}
+
+test "an arm that is not on its wall or has something in its way is found" {
+    let tray = latch_card_box()?
+    // the foot goes on for 3.2 mm behind the start of the arm, and here only its side touches the corner of the box
+    let corner = print_in_place_hinge(LATCH_HINGE)?.join_first(box(92.0, 61.0, 10.1, .Corner(v3(0.0, -69.0, 0.0)))?)?
+        .join_second(box(92.0, 61.0, 2.0, .Corner(v3(0.0, 8.0, 0.0)))?)?
+    let latch = snap_latch(LATCH_TESTED)?
+    for (x, want) in [(0.0f64, "loose"), (1.0, "loose"), (3.2, "ok")] {
+        assert joint_verdict(corner.with_latch(latch, joint_shift(x, -69.0, 0.0))?)? == want
+    }
+    // a flange below the wall that fuses with the arm, a web in the gap, and a block 0.5 mm in front of the nose
+    assert joint_verdict(tray.join_first(box(92.0, 3.5, 2.0, .Corner(v3(0.0, -72.0, 0.0)))?)?)? == "blocked at 0.00"
+    assert joint_verdict(tray.join_first(box(2.0, 1.0, 5.0, .Corner(v3(52.0, -69.7, 0.0)))?)?)? == "blocked at 0.00"
+    let front = union(box(4.0, 4.0, 1.0, .Corner(v3(20.0, -72.5, 0.0)))?, box(40.0, 1.0, 1.0, .Corner(v3(20.0, -72.5, 0.0)))?)?
+    assert joint_verdict(tray.join_first(front)?)?.starts_with("blocked at 0.0")
+    // a stop that only the tab passes: 0.4 mm away at rest and clear of the arm that is pulled out, but not on its way
+    let stop = union(box(4.35, 0.8, 5.0, .Corner(v3(69.65, -79.15, 0.0)))?, box(1.0, 10.65, 5.0, .Corner(v3(73.0, -79.15, 0.0)))?)?
+    assert joint_verdict(tray.join_first(stop)?)?.starts_with("blocked at 0.0")
+    // a second latch that is too close, and one that has its own room
+    assert joint_verdict(tray.with_latch(latch, joint_shift(50.0, -69.0, 0.0))?)? == "blocked at 0.00"
+    let short = snap_latch(SnapLatchSpec { length: 22.0, ..LATCH_TESTED })?
+    let two = corner.with_latch(short, joint_shift(5.0, -69.0, 0.0))?.with_latch(short, joint_shift(48.0, -69.0, 0.0))?
+    assert joint_verdict(two)? == "ok"
+    // the same flange with a slot around the arm
+    let slotted = cut(box(92.0, 14.0, 2.0, .Corner(v3(0.0, -82.0, 0.0)))?, box(48.0, 12.0, 4.0, .Corner(v3(26.0, -81.0, -1.0)))?)?
+    assert joint_verdict(tray.join_first(union(slotted, box(92.0, 1.0, 2.0, .Corner(v3(0.0, -82.0, 0.0)))?)?)?)? == "ok"
+}

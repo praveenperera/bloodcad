@@ -1,0 +1,37 @@
+namespace bloodcad
+
+/// Why a command ends before its work is done
+@derive(Eq, std.Show) enum Stop {
+    /// The command line or the project does not allow it. Nothing was changed
+    Refused { why: str }
+    /// There is no such command
+    Unknown { verb: str }
+    /// Something that it needs did not work
+    Broken { why: str }
+    /// What it said already tells the reason
+    Told
+    /// Somebody interrupted it
+    Interrupted
+}
+
+/// The exit status, which scripts and agents rely on
+fn Stop.status(stop: Stop) -> u8 {
+    match stop { .Refused { .. } | .Unknown { .. } => 2, .Broken { .. } | .Told => 1, .Interrupted => 130 }
+}
+
+/// Why, in words
+fn Stop.words(stop: Stop) -> str {
+    match stop {
+        .Refused { why } | .Broken { why } => why.clone()
+        .Unknown { verb } => "there is no command \"$verb\""
+        .Interrupted => "interrupted"
+        .Told => ""
+    }
+}
+
+/// Says why, on standard error
+fn Stop.explain(stop: Stop) needs { std.sys.Stdio } {
+    if stop is .Unknown { .. } { steps.say(USAGE) }
+    let words = stop.words()
+    if !words.is_empty() { steps.say("bloodcad: $words") }
+}

@@ -1,0 +1,14 @@
+namespace orca
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        try {
+            let command = Job.parse(std.os.args())?.command("verify")?
+            steps.hand_over_with_signals(command.program, command.args)?
+        } catch {
+            Problem.Refused { why } => { steps.say(why); 2 }
+            Problem.NoImage { why } => { steps.say(why); 1 }
+            std.sys.IoError { kind, path } => { steps.say(steps.trouble(std.sys.IoError { kind, path })); 1 }
+        }
+    }
+}

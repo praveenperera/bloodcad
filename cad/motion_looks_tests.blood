@@ -1,0 +1,49 @@
+namespace cad
+
+/// Whether one of the values lies in a stretch
+fn MotionLooks.sees(l: MotionLooks, low: f64, high: f64) -> bool { l.values.any({ v => v >= low && v <= high }) }
+
+test "a thin nose is looked at wherever a part slides past it" {
+    // a plate with a fin of 0.1 mm lies on a floor, and one like that stands in its way. They share the place for 0.2 mm
+    for at in [50.03f64, 61.27, 88.85, 99.85] {
+        let floor = union(rest_box((-100.0, 200.0), (-50.0, 50.0), (-5.0, 0.0))?, rest_box((at, at + 0.1), (0.0, 20.0), (-1.0, 3.0))?)?
+        let plate = union(rest_box((20.0, 40.0), (5.0, 15.0), (4.0, 8.0))?, rest_box((39.9, 40.0), (5.0, 15.0), (0.0, 5.0))?)?
+        let slide = Motion.new(0.0, 60.0)?.with_part("floor", floor, [])?.with_part("plate", plate, [.Slide { along: X_AXIS, ratio: 1.0 }])?
+        let looks = slide.looks("plate", "floor", 0.1)?
+        assert looks.stride == 0.1 && looks.sees(at - 40.0, at - 39.8)
+        // the plate only slides along the floor, which takes few looks. One after every 0.1 mm would be 600
+        assert looks.values.len() < 200 && looks.values[0] == 0.0 && looks.values[looks.values.len() - 1] == 60.0
+        for k in 1..looks.values.len() { assert looks.values[k] > looks.values[k - 1] }
+    }
+}
+
+test "a thin nose is looked at wherever a lid turns past it" {
+    // the fin of the arm is 40 mm away from the axis, so 0.2 mm take less than 0.3 degrees
+    let arm = union(rest_box((-5.0, 45.0), (-5.0, 5.0), (4.0, 8.0))?, rest_box((38.0, 42.0), (-0.05, 0.05), (0.0, 5.0))?)?
+    for at in [3.3f64, 91.7, 178.0, 179.9] {
+        let nose = rest_box((39.0, 41.0), (-0.05, 0.05), (-1.0, 3.0))?.moved(Affine.turn_z(at))?
+        let floor = union(rest_box((-60.0, 60.0), (-60.0, 60.0), (-5.0, 0.0))?, nose)?
+        for (from, to) in [(0.0f64, 180.0f64), (180.0, 0.0)] {
+            let turn = Motion.new(from, to)?.with_part("arm", arm, [MOTION_SPIN])?.with_part("floor", floor, [])?
+            let looks = turn.looks("arm", "floor", 0.1)?
+            assert looks.stride == 0.1 && looks.values.len() < 700 && looks.sees(at - 0.14, at + 0.14)
+        }
+    }
+}
+
+test "parts that touch all the way are looked at after every stride, or it says how far apart" {
+    // the facets are flat enough to turn through each other
+    let pin = rest_pin(5.0, 10.0, ORIGIN)?
+    let ring = cut(cylinder(8.0, 10.0)?, pin)?
+    let turn = Motion.new(0.0, 360.0)?.with_part("pin", pin, [MOTION_SPIN])?.with_part("ring", ring, [])?
+    let looks = turn.looks("pin", "ring", 0.1)?
+    assert looks.stride == 0.1 && looks.values.len() > 314 && looks.values.len() < 1100
+    for k in 1..looks.values.len() { assert (looks.values[k] - looks.values[k - 1]) * std.f64.PI / 180.0 * 5.0 < 0.4 + 1e-9 }
+    let fewer = turn.looks("pin", "ring", 0.1, 100)?
+    assert fewer.stride > 0.3 && fewer.values.len() < 200 && fewer.values.len() > 30
+    // one that is pressed in crosses no face on its way. It is looked at nevertheless, since it could get deeper
+    let tight = Motion.new(0.0, 360.0)?.with_part("pin", cylinder(5.3, 10.0)?, [MOTION_SPIN])?.with_part("ring", ring, [])?
+    assert tight.looks("pin", "ring", 0.1)?.values.len() > 70
+    assert "$fewer".starts_with("MotionLooks(${fewer.values.len()} values: [0.0")
+    assert (try turn.looks("pin", "ghost", 0.1)).err() is .Some(.NoSuchPart { .. }) && (try turn.looks("pin", "ring", 0.0)).err() is .Some(.BadSize)
+}

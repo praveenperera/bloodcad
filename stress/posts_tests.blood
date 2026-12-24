@@ -1,0 +1,164 @@
+namespace stress
+
+/// What a round adds on each mm of a wall, and on each radian that it turns around a corner, for a radius of 1
+const BESIDE_WALL: f64 = 1.0 - std.f64.PI / 4.0
+const AROUND_CORNER: f64 = 5.0 / 6.0 - std.f64.PI / 4.0
+
+/// The outline of a post: the line of each wall, and where they meet
+///
+/// `corners` turn from one wall to the next. An outline with a `bow` has one round side of that radius around the origin
+struct PostPlan { corners: Vec<cad.V3>, walls: Vec<cad.V3>, body: cad.Solid }
+
+/// A post with `n` flat walls `half` away from its middle, or a round one with `n` flats if `bow` is given
+fn post_plan(n: u64, half: f64, bow: Option<f64>, turn: f64) -> PostPlan fails { cad.ShapeError } {
+    let step = 2.0 * std.f64.PI / (if n == 1 { 2u64 } else { n }).to_f64()
+    let body = cad.cylinder(bow ?? 4.0 * half, 16.0, .{ at: cad.v3(0.0, 0.0, -4.0) })?
+    let corners: Vec<cad.V3> = []
+    let walls: Vec<cad.V3> = []
+    let away = if bow is .Some(r) { (r * r - half * half).sqrt() } else { half * std.f64.tan(0.5 * step) }
+    for i in 0..n {
+        let a = turn + i.to_f64() * step
+        let (x, y) = (cad.v3(std.f64.cos(a), std.f64.sin(a), 0.0), cad.v3(0.0 - std.f64.sin(a), std.f64.cos(a), 0.0))
+        let block = cad.box(200.0, 200.0, 200.0, .Center(cad.v3(100.0 + half, 0.0, 0.0)))?
+        body = cad.cut(body, block.moved(cad.Affine.turn_z(a * 180.0 / std.f64.PI))?)?
+        walls.push(x.times(half))
+        corners.push(x.times(half).plus(y.times(away)))
+        if bow is .Some(r) {
+            corners.push(x.times(half).plus(y.times(0.0 - away)))
+            // the middle of the round side that follows, which no round of an upright reaches
+            let round = a + (if n == 1 { std.f64.PI } else { 0.5 * step })
+            walls.push(cad.v3(std.f64.cos(round), std.f64.sin(round), 0.0).times(r))
+        }
+    }
+    PostPlan { corners, walls, body }
+}
+
+/// How long the outline of a solid is at its flat top
+fn top_outline(s: cad.Solid, z: f64) -> f64 {
+    let sum: f64 = 0.0
+    for t in 0..s.triangle_count() {
+        if s.normal(t).unit().z > 0.5 { continue }
+        let x = [s.corner(3 * t), s.corner(3 * t + 1), s.corner(3 * t + 2)]
+        for (a, b) in [(x[0], x[1]), (x[1], x[2]), (x[2], x[0])] {
+            if (a.z - z).abs() < 1e-9 && (b.z - z).abs() < 1e-9 { sum += b.minus(a).len() }
+        }
+    }
+    sum
+}
+
+/// Rounds the uprights of a post by up to `wanted` and its foot by `foot`, at once and one after the other, and the top by a `share` of the uprights
+fn soft_post(p: PostPlan, wanted: f64, foot: f64, share: Option<f64>) -> str fails { cad.ShapeError, cad.FeatureError } {
+    let s = cad.union(cad.box(60.0, 60.0, 8.0, .Center(cad.v3(0.0, 0.0, -4.0)))?, p.body)?
+    let middles = [c.plus(cad.v3(0.0, 0.0, 6.0)) for c in p.corners]
+    let up = s.edges_at(middles)?
+    let ring = s.edges_at(p.walls)?
+    let head = [w.plus(cad.v3(0.0, 0.0, 12.0)) for w in p.walls]
+    // between two flats there may be less room
+    let upright = match cad.fillet_room(s, up, wanted)? { .Enough => wanted, .Limited { radius, at: _ } => 0.9 * radius }
+    let name = "upright ${upright} foot ${foot}"
+    let bare = cad.fillet(s, up, upright)?
+    let top: Option<f64> = if share is .Some(x) { .Some(x * upright) } else { .None }
+    let around = top_outline(bare, 12.0)
+    // the exact shape: beside each wall a piece of a groove, and around all corners together one full turn
+    let gain = BESIDE_WALL * foot * foot * around + 2.0 * std.f64.PI * AROUND_CORNER * foot * foot * foot
+    let rounds: Vec<cad.EdgeRound> = [cad.EdgeRound { edges: up, radius: upright }, cad.EdgeRound { edges: ring, radius: foot }]
+    if top is .Some(t) {
+        gain -= BESIDE_WALL * t * t * around - 2.0 * std.f64.PI * AROUND_CORNER * t * t * t
+        rounds.push(cad.EdgeRound { edges: s.edges_at(head)?, radius: t })
+    }
+    let once = try cad.fillet_each(s, rounds)
+    let after = if top is .Some(t) {
+        try cad.fillet_each(bare, [cad.EdgeRound { edges: bare.edges_at(p.walls)?, radius: foot }, cad.EdgeRound { edges: bare.edges_at(head)?, radius: t }])
+    } else { try cad.fillet(bare, bare.edges_at(p.walls)?, foot) }
+    let said = ""
+    for (how, made) in [("at once", once), ("after", after)] {
+        match made {
+            .Ok(m) => {
+                let off = m.volume() - bare.volume() - gain
+                // the facets of the grooves lie up to 0.01 mm above the exact round, which is 1.6 times as wide as its radius
+                let most = 0.01 * (1.6 * (foot * around + 7.0 * foot * foot) + (if top is .Some(t) { 1.6 * t * around } else { 0.0 }))
+                if off.abs() > most || !m.is_sound() || m.euler() != 2 { said = "${said}\n${name} ${how}: off by ${off} of ${gain}" }
+            }
+            .Err(e) => { said = "${said}\n${name} ${how}: ${e}" }
+        }
+    }
+    said
+}
+
+fn soft_posts(p: PostPlan, uprights: [f64], feet: [f64]) -> str fails { cad.ShapeError, cad.FeatureError } {
+    let said = ""
+    for r in uprights { for w in feet { said = "${said}${soft_post(p, r, w, .None)?}" } }
+    said
+}
+
+test "a square post gets any foot around uprights smaller than it" {
+    assert soft_posts(post_plan(4, 6.0, .None, 0.0)?, [0.3, 0.6, 1.0], [0.4, 1.0, 2.0, 2.5, 3.5, 5.0, 8.0])? == ""
+}
+test "a square post gets any foot around uprights larger than it" {
+    assert soft_posts(post_plan(4, 6.0, .None, 0.0)?, [1.5, 2.5, 4.0, 5.5], [0.4, 1.0, 2.0, 2.5, 3.5, 5.0, 8.0])? == ""
+}
+test "a round post with a flat gets any foot around its uprights" {
+    assert soft_posts(post_plan(1, 4.0, .Some(8.0), 0.0)?, [0.3, 0.6, 1.0, 2.5, 5.5], [0.4, 1.0, 2.5, 5.0, 8.0])? == ""
+}
+test "a round post with two flats gets any foot around its uprights" {
+    assert soft_posts(post_plan(2, 6.0, .Some(8.0), 0.0)?, [0.3, 0.6, 1.0, 2.5, 4.0], [0.4, 1.0, 2.5, 5.0, 8.0])? == ""
+}
+
+/// Posts of any outline, turned by any angle, with a round of its own where the uprights end at the top
+fn mixed_posts(seed: u64) -> str fails { cad.ShapeError, cad.FeatureError } {
+    let d = Dice.new(seed)
+    let said = ""
+    for _ in 0u64..12 {
+        let round = d.pick(2) == 1
+        let n = if round { 1 + d.pick(3) } else { 3 + d.pick(4) }
+        let half = d.between(4.0, 7.0)
+        let turn = d.between(0.0, 2.0 * std.f64.PI)
+        let p = post_plan(n, half, if round { .Some(d.between(1.1, 1.6) * half) } else { .None }, turn)?
+        let upright = d.between(0.2, 0.8 * half)
+        let told = soft_post(p, upright, d.between(0.3, 8.0), if d.pick(2) == 1 { .Some(d.between(0.2, 0.95)) } else { .None })?
+        if told != "" { said = "${said}\nwalls ${n} round ${round} half ${half} turn ${turn}:${told}" }
+    }
+    said
+}
+test "posts of any outline with rounded uprights, feet and tops: 1" { assert mixed_posts(1)? == "" }
+test "posts of any outline with rounded uprights, feet and tops: 2" { assert mixed_posts(2)? == "" }
+test "posts of any outline with rounded uprights, feet and tops: 3" { assert mixed_posts(3)? == "" }
+test "posts of any outline with rounded uprights, feet and tops: 4" { assert mixed_posts(4)? == "" }
+
+test "a foot that comes to the edge of the slab is refused, with the largest that fits and where" {
+    let p = post_plan(4, 6.0, .None, 0.0)?
+    let s = cad.union(cad.box(30.0, 40.0, 8.0, .Center(cad.v3(0.0, 0.0, -4.0)))?, p.body)?
+    let post = cad.fillet(s, s.edges_at([cad.v3(6.0, 6.0, 6.0), cad.v3(-6.0, 6.0, 6.0), cad.v3(6.0, -6.0, 6.0), cad.v3(-6.0, -6.0, 6.0)])?, 1.0)?
+    let ring = post.edges_at(p.walls)?
+    assert (try cad.fillet(post, ring, 9.1)) is .Err(.TooLarge)
+    let (radius, at) = match cad.fillet_room(post, ring, 12.0)? { .Enough => (12.0f64, cad.v3(0.0, 0.0, 0.0)), .Limited { radius, at } => (radius, at) }
+    // 9 mm of slab lie beside the walls at x = 6 and x = -6
+    assert radius > 8.9 && radius <= 9.0 && (at.x.abs() - 6.0).abs() < 1e-6 && at.z.abs() < 1e-6
+    assert cad.fillet(post, ring, radius)?.is_sound()
+}
+
+/// Rounds the rim of a lid under a dome, whose walls have corners of `corner`, by any radius up to a little more than that
+///
+/// Such a round takes off a little less than the square of its radius, and the share changes slowly
+fn domed_lids(corner: f64) -> str fails { cad.ShapeError, cad.FeatureError } {
+    let upright = cad.Loop.rounded_rectangle(90.0, 60.0, corner)?.drawing()?.on(cad.Plane.named(.Xy, 0.0)?).extrude(50.0)?
+    let lid = cad.intersect(upright, cad.sphere(150.0, .{ at: cad.v3(0.0, 0.0, -110.0) })?)?
+    let rim = lid.edges_at([cad.v3(0.0, -30.0, 21600.0f64.sqrt() - 110.0)])?
+    let said = ""
+    let last: Option<f64> = .None
+    for i in 0u64..12 {
+        let r = corner * (0.31 + 0.065 * i.to_f64())
+        match (try cad.fillet(lid, rim, r)) {
+            .Ok(m) => {
+                let share = (lid.volume() - m.volume()) / (r * r)
+                if !m.is_sound() || m.euler() != 2 || last is .Some(l) && (share / l - 1.0).abs() > 0.02 { said = "${said}\n${r}: ${share} after ${last ?? 0.0}" }
+                last = .Some(share)
+            }
+            .Err(e) => { said = "${said}\n${r}: ${e}" }
+        }
+    }
+    said
+}
+test "a lid under a dome gets any round on its rim: corners of 8 mm" { assert domed_lids(8.0)? == "" }
+test "a lid under a dome gets any round on its rim: corners of 12 mm" { assert domed_lids(12.0)? == "" }
+test "a lid under a dome gets any round on its rim: corners of 16 mm" { assert domed_lids(16.0)? == "" }

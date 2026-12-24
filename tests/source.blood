@@ -1,0 +1,232 @@
+namespace tests
+
+/// The letters, digits and underscores that a text begins with
+fn name_at(text: str) -> str {
+    let bytes = std.bytes.of_str(text)
+    let end: u64 = 0
+    while end < bytes.len() && is_name(bytes[end]) { end += 1 }
+    text[0..end].clone()
+}
+fn is_name(b: u8) -> bool { (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_' }
+
+/// Every name that follows `mark` in a text
+fn names_after(text: str, mark: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let pieces = text.split(mark)
+    for i in 1..pieces.len() {
+        let name = name_at(pieces[i])
+        if !name.is_empty() { out.push(name) }
+    }
+    out
+}
+
+/// Refuses a trait method with the name of an operation of Blood's system services, such as `read`. One of them makes
+/// Blood 0.0.19 check far more of its library for every program that uses a service (docs/design.md)
+fn trait_names(room: Room) -> str needs { Shop } fails { Fault, std.sys.IoError } {
+    let taken: Vec<str> = []
+    for line in must(room.blood(["show", "std.sys.Fs", "std.sys.Stdio", "std.sys.Env", "std.sys.Clock", "std.tasks.Tasks"]))?.lines() { for name in names_after(" $line", " fn ") { taken.push(name.clone()) } }
+    need(taken.contains("read"), "FAIL cannot list the operations of the system services")?
+    let found: Vec<(str, str)> = []
+    for file in room.files(["*.blood"])? { for one in trait_methods(room.read(file)?) { found.push((one.0.clone(), "$file:${one.1}")) } }
+    need(found.any({ one => one.0 == "sizes" }), "FAIL cannot find the methods of kit.Model")?
+    let bad = ["fn ${one.0}  ${one.1}" for one in found if taken.contains(one.0)]
+    need(bad.is_empty(), "FAIL these trait methods need another name, see docs/design.md:\n${std.text.join(bad, "\n")}")?
+    "ok: no trait method has the name of a system operation"
+}
+
+/// The methods that the traits of a file declare, with their lines
+fn trait_methods(text: str) -> Vec<(str, u64)> {
+    let out: Vec<(str, u64)> = []
+    let inside = false
+    let number: u64 = 0
+    for line in text.split("\n") {
+        number += 1
+        if line.starts_with("trait ") || line.starts_with("pub trait ") || line.starts_with("priv trait ") { inside = true }
+        if inside && line.starts_with(" ") && line.trim().starts_with("fn ") {
+            let trimmed = line.trim()
+            out.push((name_at(trimmed[3..trimmed.len()]), number))
+        }
+        if line.starts_with("}") { inside = false }
+    }
+    out
+}
+
+/// These come from writing files and naming parts in them, which a model does not do
+const ERRORS_ELSEWHERE: [str; 2] = ["NameError", "StlError"]
+
+/// Refuses an error type of `cad` that a model of the kit may not pass on, because it is not in `Builder.build`
+fn passed_errors(room: Room) -> str needs { Shop } fails { Fault, std.sys.IoError } {
+    let known = names_after(between(room.read("kit/model.blood")?, "fn build(chosen", "\n    }")?, "cad.")
+    need(known.contains("ShapeError"), "FAIL cannot find the errors of Builder.build")?
+    let texts = [room.read(file)? for file in room.files(["cad/*.blood"])?]
+    // some errors have other names, such as LoftProblem, and every one that a function fails with counts
+    let thrown: Vec<str> = []
+    for text in texts {
+        let sets = text.split("fails {")
+        for i in 1..sets.len() { for name in sets[i].split("}")[0].split(",") { thrown.push(name.trim()) } }
+    }
+    let bad: Vec<str> = []
+    for text in texts {
+        for line in text.lines() {
+            let .Some((_, name)) = public_type(line) else { continue }
+            let is_error = thrown.contains(name) || ["Error", "Fault", "Failure"].any({ end => name.ends_with(end) })
+            if is_error && !known.contains(name) && !ERRORS_ELSEWHERE.to_vec().contains(name) { bad.push("cad.$name") }
+        }
+    }
+    need(bad.is_empty(), "FAIL add these to Builder.build in kit/model.blood and to kit/attempt.blood:\n${std.text.join(bad, "\n")}")?
+    "ok: a model may pass on every error of cad"
+}
+
+/// The text from the first `start` to the next `end`
+fn between(text: str, start: str, end: str) -> str fails { Fault } {
+    if find(text, start, 0) is .Some(from) && find(text, end, from + 1) is .Some(to) { return text[from..to].clone() }
+    fail Fault { why: "FAIL cannot find what follows: $start" }
+}
+
+/// What `@derive` in front of a declaration lists, if it is there, and the rest of the line
+fn derived(line: str) -> (str, str) {
+    if !line.starts_with("@derive(") { return ("", line.clone()) }
+    try {
+        let end = line.find(")")?
+        (line[8..end].clone(), line[end + 1..line.len()].trim())
+    } catch { std.NotFound { .. } => ("", line.clone()) }
+}
+
+/// What a line derives for the public struct or enum that it declares, and its name
+fn public_type(line: str) -> Option<(str, str)> {
+    let (list, rest) = derived(line)
+    if !rest.starts_with("pub ") { return .None }
+    for word in ["struct ", "enum "] {
+        try {
+            let at = rest.find(word)?
+            // only small words may stand before it, as in `pub linear struct`
+            let ahead = rest[0..at].clone()
+            if std.bytes.of_str(ahead).any({ b => !(b >= 'a' && b <= 'z') && b != ' ' }) { continue }
+            let name = name_at(rest[at + word.len()..rest.len()])
+            if !name.is_empty() { return .Some((list, name)) }
+        } catch { std.NotFound { .. } => continue }
+    }
+    .None
+}
+
+/// Refuses code in `cad` that changes the triangles or face numbers of a solid and leaves the mark that a Boolean gave it.
+/// The next Boolean would then not look at what changed
+fn clean_marks(room: Room) -> str needs { Shop } fails { Fault, std.sys.IoError } {
+    let (copies, writes): (Vec<str>, Vec<str>) = ([], [])
+    for file in room.files(["cad/*.blood"])? {
+        if file.ends_with("_tests.blood") { continue }
+        let text = room.read(file)?
+        for one in unmarked_copies(text) { if !is_known_copy(file, one.1) { copies.push("$file:${one.0}:${one.1}") } }
+        for one in unmarked_writes(text) { writes.push("$file:${one.0}: ${one.1}") }
+    }
+    need(copies.is_empty(), "FAIL use Solid.with_faces, or set at_rest:\n${std.text.join(copies, "\n")}")?
+    need(writes.is_empty(), "FAIL set at_rest = false in the function of:\n${std.text.join(writes, "\n")}")?
+    "ok: every change of a solid takes back that it is clean"
+}
+
+/// `with_faces` takes the mark back. Names alone change nothing
+fn is_known_copy(file: str, line: str) -> bool {
+    (file == "cad/offset.blood" && line.trim() == "Solid { faces, ..made }") ||
+        (line.contains("faces: Faces { names: [], ..") && line.contains(".faces.clone() }"))
+}
+
+/// Lines that copy a solid with other fields and say nothing about the mark
+fn unmarked_copies(text: str) -> Vec<(u64, str)> {
+    let out: Vec<(u64, str)> = []
+    let number: u64 = 0
+    for line in text.split("\n") {
+        number += 1
+        if line.contains("at_rest") { continue }
+        let at: u64 = 0
+        while find(line, "Solid {", at) is .Some(found) {
+            at = found + 7
+            let before = if found == 0 { ' ' } else { std.bytes.of_str(line)[found - 1] }
+            if before == '.' || (is_name(before) && !(before >= '0' && before <= '9') && before != '_') { continue }
+            let behind = line[at..line.len()].clone()
+            let rest = behind.split("..")
+            let copied = false
+            for i in 1..rest.len() { if !rest[i].is_empty() { let b = std.bytes.of_str(rest[i])[0]; if b >= 'a' && b <= 'z' { copied = true } } }
+            if copied { out.push((number, line.clone())); break }
+        }
+    }
+    out
+}
+
+fn find(text: str, what: str, from: u64) -> Option<u64> { try { .Some(std.text.find_from(text, what, from)?) } catch { std.NotFound { .. } => .None } }
+
+/// The last line of each function that writes into a solid and never says `at_rest = false`
+fn unmarked_writes(text: str) -> Vec<(u64, str)> {
+    let out: Vec<(u64, str)> = []
+    let open: Option<(u64, str)> = .None
+    let rest = false
+    let number: u64 = 0
+    for line in text.split("\n") {
+        number += 1
+        if line.starts_with("}") {
+            if open is .Some(one) && !rest { out.push(one.clone()) }
+            open = .None
+            rest = false
+        }
+        if line.contains(".at_rest = false") { rest = true }
+        if writes_solid(line) { open = .Some((number, line.clone())) }
+    }
+    if open is .Some(one) && !rest { out.push(one.clone()) }
+    out
+}
+
+/// Whether a line sets the points, corners or faces of something that is a solid by its name
+fn writes_solid(line: str) -> bool {
+    for who in ["s", "p.solid", "solid", "part", "out", "made"] {
+        for what in ["points", "corners", "pair", "faces.of"] {
+            let field = "$who.$what"
+            let at: u64 = 0
+            while find(line, field, at) is .Some(found) {
+                at = found + field.len()
+                if found > 0 && !" {;".contains(line[found - 1..found]) { continue }
+                let rest = line[at..line.len()].clone()
+                if rest.starts_with("[") {
+                    let .Some(end) = find(rest, "]", 1) else { continue }
+                    if rest[1..end].contains("[") { continue }
+                    rest = rest[end + 1..rest.len()].clone()
+                }
+                if rest.starts_with(" = ") { return true }
+            }
+        }
+    }
+    false
+}
+
+/// Refuses what a merge leaves behind when somebody has to choose
+fn markers(room: Room) -> str needs { Shop } fails { Fault, std.sys.IoError } {
+    let bad: Vec<str> = []
+    for file in room.files([])? {
+        // pictures and fonts are no text
+        let text = try { std.sys.Fs.read_text("${room.repo}/$file")? } catch { std.sys.IoError { .. } | std.Malformed { .. } => continue }
+        let number: u64 = 0
+        for line in text.split("\n") {
+            number += 1
+            if ["<", "|", ">"].any({ sign => line == sign.repeat(7) || line.starts_with("${sign.repeat(7)} ") }) { bad.push("$file:$number:$line") }
+        }
+    }
+    need(bad.is_empty(), "FAIL a merge is not finished:\n${std.text.join(bad, "\n")}")?
+    ""
+}
+
+/// The examples in the guide are the ones that a test builds
+fn joint_examples(room: Room) -> str needs { Shop } fails { Fault, std.sys.IoError } {
+    let shown = [line.clone() for line in blocks(room.read("docs/joints.md")?, "blood") if !line.is_empty()]
+    let tests = room.read("stress/joint_examples_tests.blood")?.split("\n")
+    let built = [tests[i].clone() for i in 1..tests.len() if !tests[i].is_empty()]
+    need(!shown.is_empty() && shown == built, "docs/joints.md shows other examples than stress/joint_examples_tests.blood")?
+    ""
+}
+
+/// The lines of all blocks of a page in one language
+fn blocks(page: str, language: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let inside = false
+    for line in page.split("\n") {
+        if line.starts_with("```") { inside = !inside && line == "```$language" } else if inside { out.push(line.clone()) }
+    }
+    out
+}

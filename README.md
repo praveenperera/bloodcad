@@ -163,6 +163,7 @@ To read 3MF, SVG, PNG or STEP files or write STEP files, add `bloodcad/files` th
 | `models/ladder/` | All 47 parts of `docs/ladder.md`, from a wall plate to a worm gearbox |
 | `models/channel/` | A 615 mm curved cable channel, split into pieces that fit the bed |
 | `models/crank/` | A crank that pushes a slider, with a check that it does not jam |
+| `models/cardbox/` | A flat box that prints in one piece with its lid, and snaps shut |
 | `models/handle/` | A grip for a file or a scraper, a smooth surface through four ovals |
 | `models/vase/` | A vase with a picture all the way around in a wall of even thickness, which a light inside shows |
 | `stress/` | Stress-tests Booleans and drawings on random hard shapes, plus gears and joints across many sizes |
@@ -194,6 +195,7 @@ To read 3MF, SVG, PNG or STEP files or write STEP files, add `bloodcad/files` th
 | `docs/pictures.md` | How to draw a part and read the picture |
 | `docs/ladder.md` | 47 real parts, from a wall plate to a worm gearbox, to test what BloodCAD can make |
 | `docs/open-test.md` | How to score any CAD tool or agent on these parts, without BloodCAD |
+| `docs/everyday.md` | 16 parts asked for in plain words, to test what an agent makes of them with any CAD tool |
 | `verify/` | Builds the bassinet and small models in brepjs too, and compares them |
 
 ## What it does
@@ -237,7 +239,7 @@ To read 3MF, SVG, PNG or STEP files or write STEP files, add `bloodcad/files` th
 - Checks that moving parts stay clear of each other in every position, not just
   some of them
 - Pin hinges, hinges that print in place, also between flat bars, snap fits, dovetails,
-  latches, ball joints, lids, bayonets, tongues along bent walls, and pockets for
+  latches, also for lids that open often, ball joints, lids, bayonets, tongues along bent walls, and pockets for
   inserts, nuts and bearings
 - STL export (checked the way a slicer reads it before writing) and OBJ export
 - STEP export with names, colors and places. Faces are flat, so curves are facets
@@ -250,8 +252,8 @@ To read 3MF, SVG, PNG or STEP files or write STEP files, add `bloodcad/files` th
 
 ## Checks
 
-`scripts/test.sh` runs every check in a few minutes. `scripts/test.sh kernel`, `stress`,
-`library`, `programs` or `ladder` runs only that part. It needs Node.js and npm for the
+After `. scripts/env.sh`, `blood run tests.main` runs every check in a few minutes, and
+`blood run tests.main -- kernel`, `stress`, `library`, `programs` or `ladder` only that part. It needs Node.js and npm for the
 comparison with brepjs, which is only a test tool. On a fresh Ubuntu 24.04 or 26.04 machine, run `sudo scripts/setup-ubuntu.sh` followed by `scripts/setup-blood.sh`
 to install what the checks need.
 

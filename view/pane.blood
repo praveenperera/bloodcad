@@ -186,7 +186,7 @@ fn shaded(c: Color, by: f64) -> Color {
 /// What is common to all panes of a sheet
 struct Scene { parts: Vec<Part>, first: Vec<u32>, solid_extent: Extent, extent: Extent, bed: Option<Bed>, spots: Vec<Spot>, zoom: Option<Zoom>, overlaps: Vec<Overlap> }
 
-/// A drawn pane, and how many of its samples show the inner side of a surface
+/// A drawn pane, and how many of its samples lie within a patch that shows the inner side of a surface
 struct Drawn { picture: Picture, inner: u64 }
 
 fn Pane.draw(pane: Pane, s: Scene) -> Drawn {
@@ -317,7 +317,6 @@ fn Pane.stays(pane: Pane, p: Part, seen: [Point], b: Blade, facing: [bool], t: u
 fn Pane.finish(pane: Pane, s: Scene, solid: Layer, glass: Layer, ink: Ink, colors: [Color]) -> Drawn {
     let picture = Picture.blank(pane.width, pane.height, PAPER)
     pane.draw_paper(mut picture, s.bed)
-    let inner: u64 = 0
     // with several parts, the hatching has to show whose material it is
     let hatch: u64 = if s.parts.len() > 1 { 9 } else { 4 }
     let marks = pane.overlap_mask(s)
@@ -336,15 +335,11 @@ fn Pane.finish(pane: Pane, s: Scene, solid: Layer, glass: Layer, ink: Ink, color
                     // hatching runs the other way in every second part
                     let along = if part % 2 == 0 { u + v } else { u + solid.height - v }
                     c = if along % 27 < hatch { shaded(s.color(part), 0.62) } else { CUT_COLOR }
-                } else if owner >= INNER {
-                    inner += 1
-                    c = INSIDE
-                } else { c = colors[owner.to_u64()] }
+                } else if owner >= INNER { c = INSIDE } else { c = colors[owner.to_u64()] }
                 if shade < 1.0 { c = shaded(c, shade) }
             }
             if glass.owner.len() > 0 && glass.owner[i] != NOTHING && glass.depth[i] > solid.depth[i] {
                 let g = glass.owner[i]
-                if g >= INNER { inner += 1 }
                 c = c.toward(if g >= INNER { INSIDE } else { colors[g.to_u64()] }, 0.34)
             }
             let level = ink.level[i]
@@ -360,7 +355,7 @@ fn Pane.finish(pane: Pane, s: Scene, solid: Layer, glass: Layer, ink: Ink, color
         if marks.len() > 0 && marks[y * pane.width + x] { c = c.toward(PROBLEM, 0.6) }
         picture.put(x.to_i64(), y.to_i64(), c)
     } }
-    Drawn { picture, inner }
+    Drawn { picture, inner: solid.turned() + glass.turned() }
 }
 
 /// Like `trace`, for an edge that neither layer hides

@@ -1,0 +1,12 @@
+/// `bloodcad`: the commands of a project with designs of its own. scripts/bloodcad.sh builds it and hands over to it
+Package {
+    name: "bloodcad"
+    version: "0.1.0"
+    entry: "bloodcad.main"
+    caps: [.Fs, .Stdio, .Env, .Process, .Scheduler, .Clock]
+    deps: [
+        Dep { name: "guide", source: .Path { path: "../guide" }, caps: [.Fs, .Stdio, .Env] }
+        Dep { name: "steps", source: .Path { path: "../steps" }, caps: [.Fs, .Stdio, .Process] }
+        Dep { name: "orca", source: .Path { path: "../verify/orca" }, caps: [.Fs, .Stdio, .Env, .Process] }
+    ]
+}

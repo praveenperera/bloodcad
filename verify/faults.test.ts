@@ -1,8 +1,8 @@
 // proves that the harness and the ledger checker catch deliberate faults
-// it changes copies of the real results and runs build/check, so run scripts/parity.sh and build check first
+// it changes copies of the real results and runs build/check. The check `faults` has both made first
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -411,18 +411,6 @@ describe("the page of calls", () => {
   test("collects the names outside of the signatures", () => {
     const page = "`a.plus(b)`\ncad.Turn.by(x) -> Turn  // also `turn_x`, `turn_y`\nprinter.gap(fit: Fit) -> f64  // `.Press` or `.Loose`\n\n`design.part(id, solid)?` takes `print: up` and `bodies: 2`. Also\n`d.angle` and `d.fit`.\n\n`d.later`";
     assert.deepEqual(mentioned(page), { definitions: ["cad.Turn.turn_x", "cad.Turn.turn_y", "kit.Dimensions.angle", "kit.Dimensions.fit", "cad.V3.plus"], options: ["print", "bodies"], fits: ["Press", "Loose"] });
-  });
-});
-
-describe("the scripts that start a container", () => {
-  test("let an interrupt reach the program in it", () => {
-    const starts = ["../verify/orca/", "../verify/ladder/", "../scripts/"].flatMap((folder) => {
-      const path = fileURLToPath(new URL(folder, import.meta.url));
-      return readdirSync(path).filter((name) => name.endsWith(".sh")).flatMap((name) => readFileSync(join(path, name), "utf8").split("\n").filter((line) => /^[^#]*\bdocker run\b/.test(line)).map((line) => `${name}: ${line.trim()}`));
-    });
-    assert.deepEqual(starts.map((line) => line.split(":")[0]), ["check.sh", "slice.sh"]);
-    // the first process of a container ignores signals that it does not handle, so it needs one above it that passes them on
-    assert.deepEqual(starts.filter((line) => !line.includes(" --init ")), []);
   });
 });
 

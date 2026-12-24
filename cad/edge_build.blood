@@ -416,22 +416,27 @@ fn step_on(k: u64, n: u64, closed: bool, ahead: bool) -> Option<u64> {
 fn ball_ways(path: [Option<V3>], edge: [V3], ways: [V3], sharp: [bool], closed: bool, reach: f64) -> Vec<V3> {
     let points: Vec<Option<V3>> = [.Some(p) for p in edge]
     [{
-        let own = steps_beside(path, sharp, closed, ways, reach, i)
-        let beside = steps_beside(points, sharp, closed, ways, reach, i)
+        let own = steps_beside(path, sharp, closed, ways, reach, i, .AtPoint)
+        let beside = steps_beside(points, sharp, closed, ways, reach, i, .AtPoint)
         // compared with the way along the edge, on the side where the ball moves less
         let share: f64 = 1.0
         for (a, b) in [(own.0, beside.0), (own.1, beside.1)] { if b.len() > 1e-9 { share = share.min(a.len() / b.len()) } }
         let part = std.f64.clamp(4.0 * share - 1.0, 0.0, 1.0)
-        match circle_way(own) {
+        // the far end of a long side would count for much more than a bend on the way there, and the directions at two
+        // neighbors could change places. So these steps are as long as the reach, and end inside of the side
+        match circle_way(steps_beside(path, sharp, closed, ways, reach, i, .AtReach)) {
             .Some(way) => ways[i].times(1.0 - part).plus(way.times(part)).unit()
             .None => ways[i]
         }
     } for i in 0..path.len()]
 }
 
+/// Where a step along a path ends: at the first point that is far enough away, or inside the side before it
+enum StepEnd { AtPoint, AtReach }
+
 /// The steps from a point `reach` far back and ahead, or as far as the way goes on without a sharp corner
 /// or a long bend
-fn steps_beside(path: [Option<V3>], sharp: [bool], closed: bool, ways: [V3], reach: f64, i: u64) -> (V3, V3) {
+fn steps_beside(path: [Option<V3>], sharp: [bool], closed: bool, ways: [V3], reach: f64, i: u64, end: StepEnd) -> (V3, V3) {
     let n = path.len()
     let .Some(own) = path[i] else { return (ORIGIN, ORIGIN) }
     let steps = [ORIGIN, ORIGIN]
@@ -440,11 +445,24 @@ fn steps_beside(path: [Option<V3>], sharp: [bool], closed: bool, ways: [V3], rea
         for _ in 1..n {
             if !closed && k == (if side == 0 { 0 } else { n - 1 }) { break }
             k = (if side == 0 { k + n - 1 } else { k + 1 }) % n
-            if path[k] is .Some(p) { steps[side] = if side == 0 { own.minus(p) } else { p.minus(own) } }
-            if steps[side].len() >= reach || sharp[k] || ways[k].dot(ways[i]) < SAME_FACE { break }
+            if path[k] is .Some(p) {
+                let there = if side == 0 { own.minus(p) } else { p.minus(own) }
+                steps[side] = if end is .AtReach { step_within(steps[side], there, reach) } else { there }
+            }
+            if steps[side].len() >= reach - SPECK || sharp[k] || ways[k].dot(ways[i]) < SAME_FACE { break }
         }
     }
     (steps[0], steps[1])
+}
+
+/// The place on the way from `a` to `b` that is `reach` away from the origin, or `b` if that is closer
+fn step_within(a: V3, b: V3, reach: f64) -> V3 {
+    if b.len() <= reach { return b }
+    let d = b.minus(a)
+    let (long, along) = (d.dot(d), a.dot(d))
+    let inside = reach * reach - a.dot(a)
+    if long < SPECK * SPECK || inside <= 0.0 { return a }
+    a.plus(d.times(((along * along + long * inside).sqrt() - along) / long))
 }
 
 /// The direction at the middle of three points of the circle through them
@@ -614,7 +632,7 @@ fn EdgeRow.follow_the_ball(r: EdgeRow, w: EdgeWork, mut cuts: Vec<EdgeCut>, mut 
         for i in 0..n { off = off.max(path[i].minus(row[i].place(row[i].center)).len()) }
         let points: Vec<Option<V3>> = [.Some(p) for p in path]
         let planes: Vec<V3> = [cut.plane for cut in row]
-        let ways: Vec<V3> = [circle_way(steps_beside(points, corners, r.chain.closed, planes, reach, i)) ?? planes[i] for i in 0..n]
+        let ways: Vec<V3> = [circle_way(steps_beside(points, corners, r.chain.closed, planes, reach, i, .AtPoint)) ?? planes[i] for i in 0..n]
         for k in 0..many {
             let i = start[k]
             let is_end = !r.chain.closed && (k == 0 || k + 1 == many)

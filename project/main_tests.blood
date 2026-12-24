@@ -1,0 +1,217 @@
+namespace bloodcad
+
+fn refusal(args: [str]) -> (u8, str) {
+    try {
+        let command = Command.parse(args)?
+        (0, "$command")
+    } catch {
+        Stop.Refused { why } => (2, why)
+        stop => (stop.status(), "$stop")
+    }
+}
+
+test "a command line becomes one command" {
+    assert Command.parse([])? == .Help && Command.parse(["--help"])? == .Help
+    assert Command.parse(["new", "clip"])? == .New { name: "clip", skill: false }
+    assert Command.parse(["new", "clip", "--skill"])? == .New { name: "clip", skill: true }
+    // completion in a shell puts a slash behind a folder
+    assert Command.parse(["check", "clip/", "width=80", "--ends"])? == .Check { design: "clip", values: ["width=80", "--ends"] }
+    assert Command.parse(["ready", "clip", "--fresh", "--file", "a.json", "--no-slicer"])?
+        == .Ready { design: "clip", wish: Wish { values: ["--file", "a.json"], slicer: .LeftOut, ends: .Wanted, fresh: true } }
+    assert Command.parse(["measure", "a.stl", "--faces"])? == .Look { tool: .Measure, args: ["a.stl", "--faces"] }
+    assert Command.parse(["step", "motor.step", "shaft"])? == .Look { tool: .Step, args: ["motor.step", "shaft"] }
+    assert Command.parse(["guide", "snap", "fit"])? == .Guide(["snap", "fit"])
+    assert Command.parse(["blood", "show", "cad.fillet"])? == .Compiler { args: ["show", "cad.fillet"] }
+}
+
+test "a command line that makes no sense is refused with status 2" {
+    assert refusal(["new"]) == (2, "usage: ./bloodcad.sh new NAME [--skill]")
+    assert refusal(["new", "clip", "--skil"]) == (2, "usage: ./bloodcad.sh new NAME [--skill]")
+    assert refusal(["test"]) == (2, "which design? Usage: ./bloodcad.sh test NAME")
+    assert refusal(["ready", "/"]) == (2, "which design? Usage: ./bloodcad.sh ready NAME")
+    assert refusal(["chekc", "clip"]).0 == 2
+    for walls in ["0", "x", "-1", "51"] { assert refusal(["ready", "clip", "--walls", walls.clone()]) == (2, "--walls needs a number from 1 to 50 after it, as in --walls 3") }
+    assert refusal(["ready", "clip", "--walls"]).0 == 2 && refusal(["ready", "clip", "--walls", "3", "--no-slicer"]).0 == 2
+    assert Wish.parse(["--walls", "3", "--no-ends"])? == Wish { values: [], slicer: .Wanted(3), ends: .LeftOut, fresh: false }
+}
+
+test "only a dbg outside of tests asks for a dev build" {
+    assert has_dbg("fn a() {\n    dbg(1)\n}\n")
+    assert !has_dbg("fn a() {}\n\ntest \"b\" {\n    dbg(1)\n}\n")
+    assert has_dbg("test \"b\" {\n    dbg(1)\n}\n\nfn a() { dbg(2) }\n")
+    // a test of one line ends in it
+    assert has_dbg("test \"b\" { assert dbg(1) == 1 }\nfn a() {\n    dbg(2)\n}\n")
+    assert !has_dbg("test \"b\" { assert dbg(1) == 1 }\n")
+}
+
+fn refuses(name: str) -> bool needs { std.sys.Fs } { try { let _ = Design.find(name)?; false } catch { std.sys.IoError { .. } => false, stop => stop.status() == 2 } }
+
+test "a design is a folder with a package, and nothing else" {
+    provide { std.sys.Fs = std.sys.MemFs() } {
+        std.sys.Fs.make_dir_all("clip/deep")?
+        std.sys.write_text("clip/package.blood", "")?
+        std.sys.write_text("clip/deep/package.blood", "")?
+        assert Design.find("clip")? == Design { name: "clip" }
+        for name in ["clap", "clip/deep", "../clip", ".", ""] {
+            assert refuses(name)
+        }
+    }
+}
+
+test "the sources are the design without its files, the printer, and files in the values" {
+    provide { std.sys.Fs = std.sys.MemFs() } {
+        for path in ["clip/print/old", "clip/parts"] { std.sys.Fs.make_dir_all(path)? }
+        for path in ["clip/main.blood", "clip/parts/a.blood", "clip/print/clip.3mf", "sizes.json"] { std.sys.write_text(path, path)? }
+        let design = Design { name: "clip" }
+        let before = design.sources(["--file", "sizes.json", "width=3"])?
+        assert [source.path.clone() for source in before] == ["clip/main.blood", "clip/parts/a.blood", "sizes.json"]
+        std.sys.write_text("clip/print/clip.3mf", "new")?
+        assert design.sources(["--file", "sizes.json", "width=3"])? == before
+        std.sys.write_text("clip/parts/a.blood", "new")?
+        assert design.sources(["--file", "sizes.json", "width=3"])? != before
+        std.sys.write_text("clip/parts/a.blood", "clip/parts/a.blood")?
+        std.sys.write_text("printer.json", "{}")?
+        assert design.sources(["--file", "sizes.json", "width=3"])? != before
+        assert with_printer(["width=3"])? == ["width=3", "--printer", "printer.json"]
+        assert with_printer(["--printer", "other.json"])? == ["--printer", "other.json"]
+    }
+}
+
+const SAID: str = "wrote out/clip/small/plate-1.3mf\nwrote out/clip/small/clip.3mf\nunchanged out/clip/small/assembly.3mf\nwrote out/clip/plate-2/clip.3mf\nwrote out/clip/small/parts.json\nwrote out/clip/small/pictures/plate-1.png\nremoved out/clip/old.3mf\nlook at out/clip/small/pictures/plate-1.png\n"
+
+test "the files of an export are told apart by their names" {
+    let made = Made.read(SAID)
+    assert made.paths.len() == 6
+    assert made.projects() == ["out/clip/plate-2/clip.3mf", "out/clip/small/clip.3mf"]
+    assert made.pictures() == ["out/clip/small/pictures/plate-1.png"]
+    assert made.folders() == ["out/clip/small"]
+}
+
+/// A report with this bed and one set of sizes for each list of parts
+fn report_of(sides: str, variants: [str]) -> Vec<u8> {
+    let sets = std.text.join(["{\"parts\": [$parts]}" for parts in variants], ", ")
+    std.bytes.of_str("{\"printer\": {\"values\": [$sides, {\"name\": \"gap\", \"value\": null}]}, \"variants\": [$sets]}")
+}
+fn part_entry(id: str, stated: bool) -> str { "{\"id\": \"$id\", \"decides_supports\": $stated}" }
+const SIDES: str = "{\"name\": \"bed_mm.height\", \"value\": 340.5}, {\"name\": \"bed_mm.width\", \"value\": 300.0}, {\"name\": \"bed_mm.depth\", \"value\": 200.0}"
+
+test "a report gives the bed and what the model says about supports, or an error" {
+    let report = Report.parse(report_of(SIDES, [part_entry("lid", true), part_entry("base", false)]))?
+    assert report == Report { bed: "300.0x200.0x340.5", parts: [("lid", true), ("base", false)] }
+    for bad in [report_of("{\"name\": \"bed_mm.width\", \"value\": 300.0}", []), std.bytes.of_str("{\"printer\": ["), std.bytes.of_str("[]"), report_of(SIDES, ["{\"id\": \"lid\"}"])] {
+        let ok = try { let _ = Report.parse(bad)?; true } catch { std.json.Bad { .. } | std.NotFound { .. } => false }
+        assert !ok
+    }
+}
+
+test "a part that prints in the air is refused until the model says how it prints" {
+    let note = "note clip.3mf: LID needs supports (in the model: supports: .Some(.Everywhere)), or has to lie another way: OrcaSlicer finds floating regions, which would print in the air\n"
+    let said = "ok   clip.3mf\n${note.replace("LID", "lid")}${note.replace("LID", "big base")}${note.replace("LID", "lid")}note clip.3mf: OrcaSlicer adds 3 mm³ of supports\n"
+    assert hanging(said) == ["lid", "big base"]
+    let both = Report.parse(report_of(SIDES, [part_entry("lid", true), part_entry("big base", true)]))?
+    assert check_supports(.Passed(said.clone()), [both.clone()]).passed()
+    // another set of sizes does not say so
+    let one = Report.parse(report_of(SIDES, [part_entry("lid", false), part_entry("big base", true)]))?
+    let refused = check_supports(.Passed(said.clone()), [both.clone(), one])
+    assert refused.failed() && refused.said().starts_with("lid would print in the air") && refused.said().contains("supports: .Some(.Everywhere)") && refused.said().lines().len() == 1
+    // a part that no report knows is not stated either
+    assert check_supports(.Passed(said.clone()), [Report { bed: "", parts: [] }]).said().lines().len() == 2
+    assert check_supports(.Failed(said.clone()), [both]) == .NotRun
+    // the step tells about it, so the notes do not
+    assert notes(steps.Outcome.Passed(said)) == "note clip.3mf: OrcaSlicer adds 3 mm³ of supports"
+}
+
+test "only warnings that an end adds are told" {
+    let said = "defaults\nclip, each dimension at the ends of its range\n  WARN as given: 1 warning\n     WARN overhang lid: 30 mm2\n  WARN width=20: 1 warning\n     WARN overhang lid: 30 mm2, as above\n  ok   width=90: 9 checks passed\n  WARN wall=1: 2 warnings\n     WARN overhang lid: 30 mm2, as above\n     WARN body-width lid: 0.4 mm\n  4 builds: 4 passed\n"
+    assert new_warnings(said) == "  WARN wall=1: 2 warnings\n     WARN body-width lid: 0.4 mm"
+}
+
+fn Workspace.names(w: Workspace) -> Vec<str> { [m.name.clone() for m in w.members] }
+
+test "the list of packages changes only where it has to" {
+    let text = "// mine\nWorkspace {\n    members: [\n        \"clip\", // the first\n        \"bloodcad/kit\",\n    ]\n}\n"
+    let w = Workspace.parse(text)?
+    assert w.names() == ["clip", "bloodcad/kit"] && w.has("clip") && !w.has("lid")
+    assert w.with("lid")?.text == text.replace("kit\"", "kit\", \"lid\"")
+    assert Workspace.parse("Workspace { members: [] }\n")?.with("a")?.with("b")?.text == "Workspace { members: [\"a\", \"b\"] }\n"
+    assert w.less(w.members[0])?.text == text.replace("\"clip\",", "") && w.less(w.members[1])?.text == text.replace("        \"bloodcad/kit\",\n", "")
+    assert Workspace.parse("Workspace { members: [\"bloodcad/models/*\"] }")?.has("bloodcad/models/calibration")
+    let refused = try { let _ = Workspace.parse("Workspace {}")?; false } catch { stop => stop.status() == 2 }
+    assert refused
+}
+
+test "a package in a comment is none" {
+    let text = "// members: [\"old\"]\nWorkspace {\n    members: [\"clip\", // the first, see [1] and \"lid\"\n        \"gone\" // für später\n        , \"bloodcad/kit\"\n        // \"stand\", does not compile yet\n    ]\n}\n"
+    let w = Workspace.parse(text)?
+    assert w.names() == ["clip", "gone", "bloodcad/kit"] && !w.has("stand")
+    let more = w.with("other")?
+    assert more.names() == ["clip", "gone", "bloodcad/kit", "other"] && more.text == text.replace("kit\"", "kit\", \"other\"")
+    let less = w.less(w.members[1])?
+    assert less.names() == ["clip", "bloodcad/kit"] && less.text.contains("// \"stand\", does not") && less.text.contains("// für später")
+    assert without_comments("a \"b//c\" // d é\n//\n/") == "a \"b//c\"        \n  \n/"
+}
+
+test "a project gets the packages of the commit that it moves to" {
+    provide { std.sys.Fs = std.sys.MemFs() } {
+        for name in LIBRARY { std.sys.Fs.make_dir_all(name)?; std.sys.write_text("$name/package.blood", "")? }
+        let old = Workspace.parse("Workspace { members: [\"clip\", \"bloodcad/cad\", \"bloodcad/gone\", \"bloodcad/kit\"] }")?
+        let now = old.current()?
+        assert now.names() == ["clip", "bloodcad/cad", "bloodcad/kit", "bloodcad/check", "bloodcad/files", "bloodcad/print", "bloodcad/view", "bloodcad/examples/measure", "bloodcad/models/calibration"]
+        assert now.current()? == now
+    }
+}
+
+test "only the usual sizes of a changed design, or a file of sizes, are for a print" {
+    let design = Design { name: "clip" }
+    let print = Aim.of(false, Wish.parse([])?)
+    assert print == .Print(false) && print.folder(design) == "clip/print" && !print.fresh()
+    assert Aim.of(false, Wish.parse(["--file", "a.json", "--fresh"])?) == .Print(true)
+    assert Aim.of(false, Wish.parse(["width=3"])?) == .Trial(.OtherValues)
+    assert Aim.of(true, Wish.parse([])?) == .Trial(.Starter)
+    let unsliced = Aim.of(true, Wish.parse(["--no-slicer"])?)
+    assert unsliced == .Unsliced && unsliced.folder(design) == "out/clip" && unsliced.fresh()
+}
+
+test "the end of ready names every file to open" {
+    let design = Design { name: "clip" }
+    assert Aim.Print(false).verdict(design, ["clip/print/a/clip.3mf", "clip/print/b/clip.3mf"])
+        == "READY: open clip/print/a/clip.3mf in OrcaSlicer\nREADY: open clip/print/b/clip.3mf in OrcaSlicer"
+    let trial = Aim.Trial(.Starter).verdict(design, ["out/clip/clip.3mf"])
+    assert trial.contains("still the box of the starter") && trial.contains("open out/clip/clip.3mf in OrcaSlicer") && !trial.contains("READY")
+    assert Aim.Unsliced.verdict(design, ["out/clip/clip.3mf"]).contains("The files are in out/clip/")
+}
+
+test "a step shows what it said only when it failed" {
+    assert steps.Outcome.NotRun.lines("lint") == ""
+    assert steps.Outcome.Passed("much").lines("lint") == "ok   lint"
+    assert steps.Outcome.Failed("one\ntwo\n").lines("lint") == "FAIL lint\n     one\n     two"
+    let slicer = steps.Outcome.Passed("ok a.3mf\n     a.3mf: plate 1 takes 12 minutes\nnote a.3mf: thin\n")
+    assert notes(slicer) == "     a.3mf: plate 1 takes 12 minutes\nnote a.3mf: thin"
+}
+
+test "a copy has the files, folders and contents of the first one" {
+    provide { std.sys.Fs = std.sys.MemFs() } {
+        std.sys.Fs.make_dir_all("a/b")?
+        std.sys.write_text("a/one", "1")?
+        std.sys.write_text("a/b/two", "2")?
+        copy("a", "c/d")?
+        assert files("c/d", "")? == ["c/d/b/two", "c/d/one"] && steps.read("c/d/b/two")? == "2"
+    }
+}
+
+test "gitignore gets only the lines that it does not have" {
+    provide { std.sys.Fs = std.sys.MemFs() } {
+        ignore(["/build/", "/out/"])?
+        assert steps.read(".gitignore")? == "/build/\n/out/\n"
+        std.sys.write_text(".gitignore", "mine\n/out/")?
+        ignore(["/build/", "/out/"])?
+        assert steps.read(".gitignore")? == "mine\n/out/\n/build/\n"
+    }
+}
+
+test "only a warning or a note asks for an answer" {
+    let plate = "     clip.3mf: plate 1: 12.0 g of PLA in 100 layers"
+    assert !asks(["", plate.clone(), "ok   part lid: 60 x 40 x 6 mm\nlook at out/clip/pictures/plate-1.png"])
+    assert asks(["note clip has no tests", plate]) && asks(["", "ok   a\n  WARN overhang: 60 degrees"])
+    assert last_words(false) == "Look at the pictures:" && last_words(true).starts_with("Answer every WARN")
+}

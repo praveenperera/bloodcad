@@ -141,7 +141,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
     ["brepjs-api.tsv", world.inventory],
   ] as const) {
     if (write) writeFileSync(docs(name), fresh);
-    else if (readFileSync(docs(name), "utf8") !== fresh) problems.push(`docs/${name} is out of date, so run: scripts/parity.sh --write`);
+    else if (readFileSync(docs(name), "utf8") !== fresh) problems.push(`docs/${name} is out of date, so run: blood run tests.main -- parity --write`);
   }
   console.log(`${table}\n`);
   for (const problem of problems) console.log(`FAIL ${problem}`);

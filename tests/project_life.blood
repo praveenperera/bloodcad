@@ -1,0 +1,317 @@
+namespace tests
+
+/// A project outside the repository, whose BloodCAD comes from a copy with two commits
+struct Life {
+    room: Room
+    /// The folder of the project
+    here: str
+    /// What the stand-ins read and write
+    stand: str
+    one: str
+    two: str
+}
+
+/// A command in the folder of the project. `bin` is a folder of stand-ins that the PATH begins with
+fn Life.command(l: Life, bin: str, program: str, args: [str]) -> std.sys.Command {
+    let work = l.room.work
+    let limited = capped(steps.child(program, args), LARGE, 1800)
+    at(with_variables(limited, [("PATH", "$work/$bin:$work/bin:${l.room.path}"), ("BLOODCAD_URL", "file://$work/source"), ("BLOODCAD_COMMIT", l.one.clone()), (STAND_INS, l.stand.clone())]), l.here)
+}
+fn Life.start(l: Life) -> str { "${l.room.repo}/scripts/bloodcad.sh" }
+fn Life.new_design(l: Life, name: str) -> std.sys.Command { l.command("bin", "sh", [l.start(), "new", name.clone()]) }
+
+/// Runs a command of the project that has to pass, and one that has to stop with a message
+fn Life.passes(l: Life, line: str) -> str needs { Shop } fails { Fault } { must(l.command("bin", "./bloodcad.sh", words(line)))? }
+fn Life.stops(l: Life, why: str, line: str) needs { Shop } fails { Fault } { l.stops_with("bin", why, line)? }
+fn Life.stops_with(l: Life, bin: str, why: str, line: str) needs { Shop } fails { Fault } {
+    let _ = must_refuse(l.command(bin, "./bloodcad.sh", words(line)), why, "passed: $line")?
+}
+
+fn words(line: str) -> Vec<str> { [word.clone() for word in line.split(" ") if !word.is_empty()] }
+
+fn tells(said: str, words: str) fails { Fault } { need(said.contains(words), "${said}FAIL did not say: $words")? }
+
+/// Changes a text in a file, which has to be there
+fn Life.edit(l: Life, file: str, old: str, new: str) needs { Shop } fails { Fault, std.sys.IoError } {
+    let text = l.text(file)?
+    need(text.contains(old), "FAIL $file has no: $old")?
+    l.write(file, text.replace(old, new))?
+}
+fn Life.text(l: Life, file: str) -> str needs { Shop } fails { std.sys.IoError } { steps.read("${l.here}/$file")? }
+fn Life.write(l: Life, file: str, text: str) needs { Shop } fails { std.sys.IoError } { steps.save("${l.here}/$file", text)? }
+fn Life.wrote(l: Life, file: str) -> bool needs { Shop } { has("${l.here}/$file") }
+fn Life.exists(l: Life, file: str) -> bool needs { Shop } fails { std.sys.IoError } { std.sys.Fs.exists("${l.here}/$file")? }
+fn Life.move_to(l: Life, from: str, to: str) needs { Shop } fails { std.sys.IoError } { std.sys.Fs.rename("${l.here}/$from", "${l.here}/$to")? }
+
+/// The two files that say which packages the project has
+fn Life.packages(l: Life) -> (str, str) needs { Shop } fails { std.sys.IoError } { (l.text("workspace.blood")?, l.text("package.lock")?) }
+/// Whether the project and its BloodCAD are at a commit
+fn Life.is_at(l: Life, commit: str) -> bool needs { Shop } fails { Fault, std.sys.IoError } {
+    l.text("bloodcad.pin")?.trim() == commit && must(git("${l.here}/bloodcad", ["rev-parse", "HEAD"]))?.trim() == commit
+}
+
+/// Goes through the life of a project outside the repository with scripts/bloodcad.sh: bad names, a first design, its files,
+/// parts with other names, a test that fails, a measured bed, the calibration plate, and another commit of BloodCAD
+fn own_project(room: Room) -> str needs { Shop } fails { Fault, std.sys.IoError } {
+    let work = room.work.clone()
+    for folder in ["designs", "stand", "both"] { std.sys.Fs.make_dir_all("$work/$folder")? }
+    let one = room.commit_all("$work/source")?
+    append("$work/source/README.md", "\n")?
+    let _ = must(git("$work/source", ["commit", "-q", "-a", "-m", "two"]))?
+    let two = must(git("$work/source", ["rev-parse", "HEAD"]))?.trim()
+    StandIn.Docker.put(room, "$work/bin")?
+    // Docker is a stand-in here. OrcaSlicer has its own samples
+    steps.save("$work/stand/slicer-says", "note x.3mf: a note of the slicer\n")?
+    // the compiler for a while without a network, or with a design that it does not build
+    for folder in ["offline", "broken"] { StandIn.Blood.put(room, "$work/$folder")? }
+    let l = Life { room: room.clone(), here: "$work/designs", stand: "$work/stand", one, two }
+    let blood = must(l.command("bin", "which", ["blood"]))?.trim()
+    steps.save("$work/stand/blood", blood)?
+
+    l.begins()?
+    l.is_undone()?
+    l.gets_ready()?
+    l.changes()?
+    l.has_trials()?
+    l.is_shared()?
+    l.moves()?
+    "ok: a project outside the repository goes from its first command to files for a print, and to another version"
+}
+
+/// Names that cannot be, and the first design
+fn Life.begins(l: Life) needs { Shop } fails { Fault, std.sys.IoError } {
+    let _ = must_refuse(l.command("bin", "sh", [l.start(), "ready", "clip"]), "there is no project here", "took a folder without a project")?
+    for name in ["Clip", "my-clip", "1clip", "", "../clip"] { let _ = must_refuse(l.new_design(name), "cannot be the name of a design", "took the name $name")? }
+    for name in ["match", "test", "std", "build", "assembly"] { let _ = must_refuse(l.new_design(name), "Take another name", "took the name $name")? }
+    let left = std.sys.Fs.list(l.here)?
+    need(left.is_empty(), "FAIL a refused name left files")?
+    // from standard input, as the guide has it
+    let said = must(l.command("bin", "sh", ["-c", "sh -s -- new clip --skill < \"$$0\"", l.start()]))?
+    tells(said, "23 checks passed")?
+    for tool in ["check", "view", "measure"] { need(l.wrote("build/$tool"), "FAIL the start did not build $tool")? }
+    need(l.text(".claude/skills/bloodcad/SKILL.md")? == l.room.read("skills/bloodcad/SKILL.md")?, "FAIL no skill file")?
+    need(l.is_at(l.one)?, "FAIL the pin is not the commit")?
+    // others may read the files as those of an editor
+    let usual = "${l.room.work}/usual"
+    let _ = must(steps.child("touch", [usual.clone()]))?
+    for file in [".gitignore", "workspace.blood", "clip/main.blood", "clip/package.blood"] { need(std.sys.Fs.stat("${l.here}/$file")?.mode == std.sys.Fs.stat(usual)?.mode, "FAIL $file has other rights than usual")? }
+    l.stops("is there already", "new clip")?
+    l.stops("BloodCAD has a package named kit", "new kit")?
+    l.stops("there is no design", "ready clap")?
+    // the guide answers while a design does not compile, as the program that looks things up is not part of the project
+    let said = must(l.command("bin", "./bloodcad.sh", ["guide", "cad.fillet", "FAIL overlap"]))?
+    for line in ["cad.fillet(s: Solid, edges: ChosenEdges", "Two parts interfere", "./bloodcad.sh guide features.md#edges"] { tells(said, line)? }
+    l.stops("Nothing about", "guide qqqq")?
+    // somebody may look something up first in a project from another machine, which has no compiler yet. One that cannot be
+    // fetched shows that the command installs it
+    let elsewhere = Life { here: "${l.room.work}/elsewhere", ..l.clone() }
+    std.sys.Fs.make_dir_all(elsewhere.here)?
+    for file in ["bloodcad.pin", "bloodcad.sh"] { let _ = std.sys.Fs.copy_file("${l.here}/$file", "${elsewhere.here}/$file")? }
+    let _ = must_refuse(with_variables(elsewhere.command("bin", "./bloodcad.sh", ["guide", "cad.fillet"]), [("BLOOD_HOME", "${l.room.work}/bin/docker")]), "could not install Blood", "looked something up without a compiler")?
+    for verb in ["new", "check", "test", "ready"] { l.stops("sage: ", verb)? }
+}
+
+/// A start that stops halfway leaves the project as it was
+fn Life.is_undone(l: Life) needs { Shop } fails { Fault, std.sys.IoError } {
+    let before = l.packages()?
+    // a list that is a link to another one stays a link
+    let ignored = "${l.room.work}/ignored"
+    steps.save(ignored, l.text(".gitignore")?.replace("/out/\n", ""))?
+    std.sys.Fs.remove("${l.here}/.gitignore")?
+    std.sys.Fs.symlink(ignored, "${l.here}/.gitignore")?
+    // here for want of a network
+    steps.save("${l.stand}/blood-refuses", "pkg lock")?
+    l.stops_with("offline", "could not lock the packages", "new other")?
+    need(std.sys.Fs.stat("${l.here}/.gitignore")?.kind is .Symlink && steps.read(ignored)?.contains("/out/\n"), "FAIL replaced a link")?
+    std.sys.Fs.remove("${l.here}/.gitignore")?
+    l.write(".gitignore", "${steps.read(ignored)?}/lost/\n")?
+    need(!l.exists("other")? && l.packages()? == before, "FAIL a start that failed left something")?
+    // and one that somebody interrupts there
+    l.now_refuses("")?
+    steps.save("${l.stand}/blood-interrupts", "pkg lock")?
+    l.stops_with("offline", "interrupted", "new other")?
+    need(!l.exists("other")? && l.packages()? == before, "FAIL a start that was interrupted left something")?
+    std.sys.Fs.remove("${l.stand}/blood-interrupts")?
+    // a design whose first check fails stays, and the command says so
+    l.now_refuses("build")?
+    l.stops_with("broken", "other/ is there, but its check did not pass", "new other")?
+    l.now_refuses("")?
+    std.sys.Fs.remove_tree("${l.here}/other")?
+    l.write("workspace.blood", before.0)?
+    l.write("package.lock", before.1)?
+    let _ = must(git(l.here, ["init", "-q"]))?
+    l.stops("git ignores lost/", "new lost")?
+    let known: Vec<str> = [".agents/", ".claude/", "clip/"]
+    let single: Vec<str> = [".gitignore", "bloodcad.pin", "bloodcad.sh", "package.lock", "workspace.blood"]
+    for file in must(git(l.here, ["ls-files", "--others", "--exclude-standard"]))?.lines() { need(single.contains(file) || known.any({ folder => file.starts_with(folder) }), "FAIL git sees more than the project: $file")? }
+}
+
+/// Which command the compiler refuses from now on. Nothing begins with a line end
+fn Life.now_refuses(l: Life, command: str) needs { Shop } fails { std.sys.IoError } { steps.save("${l.stand}/blood-refuses", if command.is_empty() { "\n" } else { command.clone() })? }
+
+/// The starter, two commands at the same time, and a part in the air
+fn Life.gets_ready(l: Life) needs { Shop } fails { Fault, std.sys.IoError } {
+    // the starter is no design, so its parts must not stand in the way of real ones
+    let said = l.passes("ready clip")?
+    tells(said, "still the box of the starter")?
+    tells(said, "open out/clip/clip.3mf in OrcaSlicer")?
+    need(!l.exists("clip/print")?, "FAIL wrote files of the starter")?
+    need(steps.read("${l.stand}/docker")?.contains("BED=256.0x256.0x256.0"), "FAIL another bed than the usual one")?
+    l.edit("clip/main.blood", "part(\"base\"", "part(\"bottom\"")?
+    // two at the same time wait for each other
+    let (other, said) = all { l.passes("check clip width=80")?, l.passes("ready clip")? }
+    tells(other, "part bottom: 80 x 40 x 25 mm")?
+    tells(said, "READY: open clip/print/clip.3mf")?
+    tells(said, "a note of the slicer")?
+    for picture in ["overview", "plate-1"] { need(l.wrote("clip/print/pictures/$picture.png"), "FAIL no picture $picture")? }
+    // a part that prints in the air is not ready, until the model says that it goes without supports and how far it hangs out
+    steps.save("${l.stand}/slicer-also-says", "note clip.3mf: lid needs supports (in the model: supports: .Some(.Everywhere)), or has to lie another way\n")?
+    let air = must_refuse(l.command("bin", "./bloodcad.sh", words("ready clip --walls 3")), "NOT READY", "called a part in the air ready")?
+    for line in ["FAIL supports", "lid would print in the air", "ok   ends"] { tells(air, line)? }
+    need(steps.read("${l.stand}/docker")?.contains("WALLS=3"), "FAIL another number of walls")?
+    l.edit("clip/main.blood", "turn_x(180.0) })", "turn_x(180.0), supports: .Some(.Off), most_reach: .Some(5.0) })")?
+    tells(l.passes("ready clip")?, "READY: open clip/print/clip.3mf")?
+    std.sys.Fs.remove("${l.stand}/slicer-also-says")?
+}
+
+/// Values that dbg prints, other names of parts, and a measured bed
+fn Life.changes(l: Life) needs { Shop } fails { Fault, std.sys.IoError } {
+    // dbg prints in a check, although other checks are release builds
+    let main = l.text("clip/main.blood")?
+    need(!l.passes("check clip width=78")?.contains("a dev build"), "FAIL took a dbg in a test for one in the model")?
+    let design = "        let design = kit.Design.new(printer)\n"
+    l.edit("clip/main.blood", design, "        let _ = dbg(w * 1000.0)\n$design")?
+    tells(l.passes("check clip width=77")?, ": 77000.0")?
+    l.write("clip/main.blood", main)?
+
+    // another name for a part is refused, until somebody says that no project uses the files. A test that fails shows its value
+    l.edit("clip/main.blood", "part(\"bottom\"", "part(\"tray\"")?
+    l.edit("clip/main.blood", "76.0 * 36.0 * 23.0", "1.0")?
+    l.edit("clip/main.blood", "assert (parts[0].volume", "assert dbg(parts[0].volume")?
+    let said = must_refuse(l.command("bin", "./bloodcad.sh", ["ready", "clip"]), "NOT READY", "took parts with other names")?
+    // the last one is the difference, which only dbg shows with its line
+    for line in ["clip/print: its files have or had bottom (plate 1), lid (plate 1)", "add --fresh to this command", "FAIL tests", "main.blood:62: -62927.0"] { tells(said, line)? }
+    l.write("clip/main.blood", "${l.text("clip/main.blood")?.split("\ntest ")[0]}\n")?
+    let said = l.passes("ready clip --fresh --no-slicer")?
+    tells(said, "NOT OPENED IN ORCASLICER")?
+    tells(said, "note clip has no tests")?
+    need(l.exists("clip/print/parts/bottom.stl")?, "FAIL changed the files without OrcaSlicer")?
+    l.write("printer.json", "{\"format\": \"kit-printer\", \"version\": 1, \"bed_mm\": {\"width\": 300, \"depth\": 200, \"height\": 340}}\n")?
+    let _ = l.passes("ready clip --fresh")?
+    need(l.exists("clip/print/parts/tray.stl")? && !l.exists("clip/print/parts/bottom.stl")?, "FAIL old parts beside the new ones")?
+    need(steps.read("${l.stand}/docker")?.contains("BED=300.0x200.0x340.0"), "FAIL not the bed of printer.json")?
+    tells(l.passes("ready clip width=90")?, "for a trial, with other values")?
+    need(l.text("clip/print/report.json")?.replace(" ", "").replace("\n", "").contains("\"name\":\"width\",\"value\":60.0,"), "FAIL a trial went into the files to print")?
+}
+
+/// Files that somebody changes at the wrong moment, and a file of sizes
+fn Life.has_trials(l: Life) needs { Shop } fails { Fault, std.sys.IoError } {
+    // somebody saves the design while the tests run, so nobody knows which version passed
+    steps.save("${l.stand}/slicer-touches", "clip/main.blood")?
+    l.stops("changed while this ran", "ready clip")?
+    std.sys.Fs.remove("${l.stand}/slicer-touches")?
+    // a project that somebody saved among the files of a trial stays, and a file that they changed stops the next one
+    l.write("out/clip/my-project.3mf", "project\n")?
+    let _ = l.passes("ready clip width=90")?
+    need(l.text("out/clip/my-project.3mf")? == "project\n", "FAIL deleted a file that is not its own")?
+    l.write("out/clip/clip.3mf", "changed\n")?
+    l.stops("NOT READY", "ready clip width=90")?
+    need(l.text("out/clip/clip.3mf")? == "changed\n", "FAIL wrote over a file that somebody changed")?
+
+    // a file of sizes is no trial, and gives files for each. The first one has no earlier files to lean on
+    l.move_to("clip/print", "../earlier")?
+    l.write("clip/sizes.json", "{\"variants\": {\"small\": {\"width\": 40}, \"large\": {\"width\": 120}}}\n")?
+    let said = l.passes("ready clip --file clip/sizes.json")?
+    for size in ["large", "small"] { tells(said, "READY: open clip/print/$size/clip.3mf")? }
+    std.sys.Fs.remove_tree("${l.here}/clip/print")?
+    l.move_to("../earlier", "clip/print")?
+    let said = l.passes("ready clip --file clip/sizes.json")?
+    need(!said.contains("READY: open clip/print/clip.3mf"), "${said}FAIL called older files ready")?
+    tells(said, "READY: open clip/print/small/clip.3mf")?
+
+    tells(l.passes("measure clip/print/parts/tray.stl")?, "size: 60 x 40 x 25 mm")?
+    let _ = l.passes("view clip/print/parts/tray.stl -o out/tray.png")?
+    need(l.wrote("out/tray.png"), "FAIL no picture")?
+    // reading a STEP file needs nothing in the project, also when that is older than the program
+    tells(must(l.command("bin", "./bloodcad.sh", ["step", "${l.room.repo}/verify/samples/motor.step"]))?, "shaft 5 wide and 18 long")?
+    let left = must(git("${l.here}/bloodcad", ["status", "--porcelain"]))?
+    need(left.is_empty(), "${left}FAIL building in bloodcad/ left files there")?
+}
+
+/// Several people at the same time
+fn Life.is_shared(l: Life) needs { Shop } fails { Fault, std.sys.IoError } {
+    let both = Life { here: "${l.room.work}/both", ..l.clone() }
+    let _ = all { must(both.command("bin", "sh", [l.start(), "new", "first"]))?, must(both.command("bin", "sh", [l.start(), "new", "second"]))? }
+    let members = both.text("workspace.blood")?
+    for name in ["first", "second"] { need(both.wrote("build/$name") && members.contains("\"$name\""), "FAIL two starts at the same time lost $name")? }
+
+    // two plates at the same time, and a design with the name of a command
+    let _ = l.passes("new ready")?
+    l.write("ready/main.blood", "${l.text("ready/main.blood")?.split("\ntest ")[0]}\n")?
+    let _ = l.passes("check ready")?
+    let _ = l.passes("ready ready --no-slicer")?
+    let _ = all { l.passes("calibrate rod=4.99")?, l.passes("calibrate rod=4.97")? }
+    let _ = l.passes("calibrate rod=4.98")?
+    need(l.wrote("out/calibration/calibration.3mf"), "FAIL no calibration plate")?
+}
+
+/// To another commit and back
+fn Life.moves(l: Life) needs { Shop } fails { Fault, std.sys.IoError } {
+    let stays = "BloodCAD stays at ${l.one}"
+    // a commit whose packages cannot be locked leaves everything as it was
+    l.now_refuses("pkg lock")?
+    l.stops_with("offline", stays, "update ${l.two}")?
+    l.now_refuses("")?
+    need(l.is_at(l.one)?, "FAIL moved to a commit that does not work")?
+
+    // a project from before BloodCAD had some of its packages gets them, also when an earlier move left it without
+    l.edit("workspace.blood", ", \"bloodcad/files\"", "")?
+    l.edit("workspace.blood", ", \"bloodcad/models/calibration\"", "")?
+    l.edit("workspace.blood", ", \"bloodcad/check\"", ", \"bloodcad/gone\"")?
+    // a design that somebody took out for a while stays out
+    let comment = "\n    // \"stand\", does not compile yet\n"
+    l.edit("workspace.blood", "] }", "$comment] }")?
+    l.write("package.lock", without_packages(l.text("package.lock")?))?
+    let _ = l.passes("calibrate rod=4.98")?
+    l.stops("./bloodcad.sh update ${l.one}", "check clip")?
+    // a move that cannot write the pin puts the packages back too. Root may write any file
+    let pin = "${l.here}/bloodcad.pin"
+    let _ = must(steps.child("chmod", ["a-w", pin.clone()]))?
+    if steps.run(steps.child("test", ["-w", pin.clone()])).failed() {
+        let before = l.packages()?
+        l.stops(stays, "update ${l.two}")?
+        need(l.packages()? == before, "FAIL mixed the packages of two commits")?
+        need(l.is_at(l.one)?, "FAIL moved without its pin")?
+    }
+    let _ = must(steps.child("chmod", ["u+w", pin]))?
+    tells(l.passes("update ${l.one}")?, "has the packages of BloodCAD ${l.one} now")?
+    let _ = l.passes("check clip")?
+    let members = l.text("workspace.blood")?
+    need(!members.contains("gone"), "FAIL kept a package that is not there")?
+    need(members.contains(comment), "FAIL changed a comment: $members")?
+    tells(l.passes("update ${l.one}")?, "is at ${l.one} already")?
+    // the commands of Blood that take no cache of ours
+    let _ = l.passes("blood guide list")?
+
+    // and not over somebody's changes
+    tells(l.passes("update ${l.two}")?, "To go back: ./bloodcad.sh update ${l.one}")?
+    need(l.is_at(l.two)?, "FAIL did not move")?
+    l.stops("could not fetch", "update 0123456789012345678901234567890123456789")?
+    need(l.text("bloodcad.pin")?.trim() == l.two, "FAIL a commit that is not there became the pin")?
+    append("${l.here}/bloodcad/README.md", "mine\n")?
+    l.stops("has changes of its own", "update ${l.one}")?
+    let _ = must(git("${l.here}/bloodcad", ["checkout", "-q", "README.md"]))?
+    let _ = l.passes("update ${l.one}")?
+}
+
+/// A lock file of a project that knows none of the packages
+fn without_packages(lock: str) -> str {
+    let out: Vec<str> = []
+    let inside = false
+    for line in lock.split("\n") {
+        if line == "    LockedDep {" { inside = true }
+        if !inside && !line.contains("files") { out.push(line.clone()) }
+        if line == "    }" { inside = false }
+    }
+    std.text.join(out, "\n")
+}

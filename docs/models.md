@@ -230,7 +230,7 @@ The user sees the error name. `kit` also resets each changed dimension to its de
 breaks the shape, and reports it:
 
 ```
-error: mybox: a step gave no shape: cad.FeatureError.TooLarge. It works with radius at its default, 3 mm. The cause may still be another number of that step, such as its tolerance. `kit.step` around a call names the step
+error: mybox: a step gave no shape: cad.FeatureError.TooLarge. It works with radius at its default, 3 mm. The cause may still be another number of that step, such as its tolerance. `kit.step("NAME", try CALL)?` names the step
 ```
 
 Which dimension helps is only a hint. An error of `cad` does not know which call it came from, so name the steps that may fail. Write
@@ -617,7 +617,8 @@ with 0 at the modeled position. Each `check` then reports two things:
 | `follows(part, { value => ... })` | Any other path. The function returns the `cad.Affine` moving the part from its modeled position to its position at `value` |
 | `holds(part)` | Keeps the part fixed in place, such as a table under a base or screws. At least one part needs it |
 | `joins([a, b])` | Glue or screws rigidly join these parts, so they must move together. A `.Press` fit or negative `clearance` gap does this automatically. The list takes its parts, so pass `a.clone()` for one that you use again |
-| `touches(a, b)` | These two are modeled without a gap between them, or slip in a press fit. They may overlap by up to 0.05 mm, or as far as a press fit allows. `check` samples them every 0.4 mm of relative motion, or less often on paths longer than 288 mm, and reports the step size |
+| `bends(part, shape)` | The part has this shape during the movement, such as a box while a finger holds its [latch](#a-latch-in-the-way-of-its-lid) open |
+| `touches(a, b)` | These two are modeled without a gap between them, or slip in a press fit. They may overlap by up to 0.05 mm, or as far as a press fit allows. `check` looks at them after every 0.1 mm of relative motion where their faces may cross, or less often when that takes more than 2880 looks, and reports the step size. A catch that they pass in less than that can stay unseen |
 | `stands("standing", cad.Y_AXIS)` | An orientation in which the object is used, given by its upward direction. Add one per orientation. Without any, it stands as modeled |
 | `skips_rest("reason")` | Skips `rest` and warns with the reason. It cannot fail, so it takes no `?` |
 
@@ -650,6 +651,20 @@ What `rest` does not know:
   are checked every 0.2 mm of relative travel, so a lift shorter than that stays hidden.
 - Round parts have facets, which can lift a part by about 0.01 mm, and more where it rests on a steep slope, such as a ball
   hanging in a narrow ring. A finer `Tolerance` helps.
+
+### A latch in the way of its lid
+
+A latch is in the way of its lid until a finger pulls it aside. `bends` gives a part another shape for one movement, here the box
+with its arm pulled out, as `cad.Joint.pulled` returns it:
+
+```blood
+opening.holds(box.body_at(in_box))?
+opening.bends(box.body_at(in_box), whole.pulled())?
+opening.moves(box.body_at(in_lid), [.Turn { around: axis, ratio: 1.0 }])?
+```
+
+The shape has to share most of the part, and what bends has to keep its volume. The movement then does not see the part at rest, so call `check` of the joint in
+your model as well: it proves that the latch keeps the lid shut. `models/cardbox` does both.
 
 ### How far a part can go
 
@@ -899,7 +914,7 @@ the widest box with the thinnest wall and the most holes, into a [file with vari
       "result": "passed",
       "dimensions": [{ "name": "width", "value": 60.0, "unit": "mm", "is_default": true }],
       "filaments": [],
-      "parts": [{ "id": "base", "plate": 1, "slots": [1], "bodies": [{ "id": "base", "slots": [1], "volume_mm3": 13632.0 }], "size_mm": [60.0, 40.0, 25.0], "volume_mm3": 13632.0, "triangles": 28, "first_layer_relief_mm": null, "thinnest_wall": { "size_mm": 2.0, "at": [27.0, -18.0, 1.0] }, "sharp_edge_at": null, "better_print": null }],
+      "parts": [{ "id": "base", "plate": 1, "slots": [1], "bodies": [{ "id": "base", "slots": [1], "volume_mm3": 13632.0 }], "size_mm": [60.0, 40.0, 25.0], "volume_mm3": 13632.0, "triangles": 28, "first_layer_relief_mm": null, "decides_supports": false, "thinnest_wall": { "size_mm": 2.0, "at": [27.0, -18.0, 1.0] }, "sharp_edge_at": null, "better_print": null }],
       "checks": [
         {
           "check": "clearance", "outcome": "passed", "parts": ["base", "lid"],
@@ -921,6 +936,7 @@ the widest box with the thinnest wall and the most holes, into a [file with vari
 - `sharp_edge_at` is a location where two faces meet, as on a wedge, or null. Such faces do not count as a wall against each other.
 - `filaments` lists the `slot`, `name`, and `color` of each filament chosen by the model. `slots` lists which slots a part and
   each of its `bodies` print with, including `1` for those without an explicit filament.
+- `decides_supports` is true when the model settles how the part prints: it asks for supports, or turns them off and limits what hangs out, with `most_reach` or `most_overhang`.
 - `better_print` is the tip for a part, with `print` code to paste and a `text` summary, or null when there is none.
 - A variant's `name` is null when values do not come from a named variant.
 - `files` lists the `path`, `sha256`, and size in `bytes` of each file the model needs.

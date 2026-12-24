@@ -390,6 +390,22 @@ test "a hole with something in it is none" {
     expect_right(cone, "hole d 4 to 8 at 0 0 from 0 to 3 through\nhole d 8 to 4 at 0 0 from 3 to 0 through")
 }
 
+test "a hole or a post that leans tells how to ask for it" {
+    let socket = [("a", lathe([(25.0, 0.0), (32.0, 0.0), (30.0, 40.0), (26.0, 40.0)]))]
+    let hint = "The wall is a cone there, from d 50 at 0 to d 52 at 40. `hole d 50 to 52` checks that, and `nearest` instead of `hole` checks how narrow it gets"
+    for line in ["hole d 50 at 0 0 from 0 to 40 through", "hole d 51 at 0 0 from 0 to 40", "hole r 20 at 0 0 from 0 to 40"] {
+        let said = wrongs(socket, line)
+        assert said.len() == 1 && said[0].contains(hint)
+    }
+    assert wrongs(socket, "post d 64 at 0 0 from 40 to 0")[0].contains("from d 60 at 40 to d 64 at 0. `post d 60 to 64` checks that, and `farthest`")
+    expect_right(socket, "hole d 50 to 52 at 0 0 from 0 to 40 through\npost d 60 to 64 at 0 0 from 40 to 0\nnearest d 50 at 0 0 from 0 to 40\nfarthest d 64 at 0 0 from 0 to 40")
+    // a bell is no cone, and a hole that is just too wide leans nowhere
+    let bell = [("a", lathe([(5.0, 0.0), (20.0, 0.0), (20.0, 20.0), (15.0, 20.0), (10.0, 15.0), (7.0, 10.0), (6.0, 5.0)]))]
+    let said = wrongs(bell, "hole d 10 at 0 0 from 0 to 20")[0]
+    assert said.contains("The wall leans there, with d 10.8 near 0 and d 26 near 20. `nearest`") && !said.contains("cone")
+    assert !wrongs([("cup", cup())], "hole d 9 at 0 0 from 3 to 12")[0].contains("wall")
+}
+
 test "a small piece of an edge has to be there" {
     let disk = [("a", lathe([(0.0, 0.0), (15.0, 0.0), (15.0, 3.0), (0.0, 3.0)]))]
     for line in ["hole d 10 at 50 50 1 along 1 0 1 arc 15", "post d 30 at 40 0 from 0 to 3 arc 5"] { assert told(disk, line).contains("no such ") }

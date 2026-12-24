@@ -13,8 +13,9 @@ const MOST = 6_000;
 const ALL = 12_000;
 /** What an agent reads before it writes its first model. More text here costs every part, so it has to push something else out */
 const ENTRY = { "AGENTS.md": 600, "docs/agents.md": 3_000, "docs/quick.md": 12_000 };
-/** ladder.md describes parts to make, and is no guide */
-const PAGES = ["AGENTS.md", "README.md", "skills/bloodcad/SKILL.md", ...readdirSync("docs").filter(name => name.endsWith(".md") && name !== "ladder.md").map(name => `docs/${name}`)];
+/** These describe parts to make and how they are judged, and are no guide. The same as in guide/main.blood */
+const TESTS = ["ladder.md", "everyday.md", "open-test.md"];
+const PAGES = ["AGENTS.md", "README.md", "skills/bloodcad/SKILL.md", ...readdirSync("docs").filter(name => name.endsWith(".md") && !TESTS.includes(name)).map(name => `docs/${name}`)];
 
 /** The headings of a page as GitHub names them */
 export function anchorsOf(page: string): Set<string> {
@@ -47,6 +48,28 @@ export function linksOf(page: string): string[] {
 export function askedIn(text: string): string[][] {
   const calls = [...text.matchAll(/(?:scripts\/guide\.sh|bloodcad\.sh guide) +((?:'[^'\n]+'|[A-Za-z][\w.#-]*)(?: (?:'[^'\n]+'|[A-Za-z][\w.#-]*))*)/g)];
   return calls.map(([, words = ""]) => [...words.matchAll(/'([^']+)'|(\S+)/g)].map(([, quoted, bare]) => quoted ?? bare ?? ""));
+}
+
+/** The public fields of the structs in a source and the cases of its enums, such as `PartOptions.brim` */
+export function fieldsOf(source: string): string[] {
+  return [...source.matchAll(/^(?:@derive\([^)]*\)\s*)?pub (?:struct|enum) (\w+)[^{\n]*\{(?:([^\n]*)\}$|\n(.*?)^\})/gms)].flatMap(([, type, line, lines]) => {
+    const names: string[] = [];
+    let depth = 0;
+    let item = "";
+    const end = () => {
+      const name = /^\s*(?:pub )?(\w+)/.exec(item)?.[1];
+      if (name !== undefined && name !== "priv") names.push(`${type}.${name}`);
+      item = "";
+    };
+    for (const c of (line ?? lines ?? "").replace(/\/\/.*$/gm, "")) {
+      if ("({[<".includes(c)) depth++;
+      if (")}]>".includes(c)) depth--;
+      if ((c === "," || c === "\n") && depth === 0) end();
+      else item += c;
+    }
+    end();
+    return names;
+  });
 }
 
 /** Where the tables of docs/facts.md differ from what `check facts --kinds` prints out of its source */
@@ -110,7 +133,7 @@ async function firstUse(): Promise<string[]> {
     await ask(["cad.shell"]);
     expect(built() === before, "the program is built again without a change", before);
     const source = join(copy, "guide/answer.blood");
-    writeFileSync(source, readFileSync(source, "utf8").replace("Nothing about", "No word about"));
+    writeFileSync(source, readFileSync(source, "utf8").replaceAll("Nothing about", "No word about"));
     const changed = await ask(["qqqq"]);
     expect(changed.status === 1 && changed.text.startsWith('No word about "qqqq"'), "a change of the source does not count", changed);
     appendFileSync(source, "nonsense {\n");
@@ -153,20 +176,23 @@ if (import.meta.main) {
   const sources = (folder: string) => readdirSync(folder).filter(name => name.endsWith(".blood") && !name.endsWith("_tests.blood")).map(name => `${folder}/${name}`);
   // every public name, as the command has to find it by its full name
   const calls = ["cad", "kit"].flatMap(folder => sources(folder).flatMap(file => named(file, /^(?:@derive\([^)]*\) )?pub (?:fn|struct|enum) ([A-Za-z0-9_.]+)/gm).map(name => `${folder}.${name}`)));
-  // every kind of every error of a shape, and every check of a model, as a message names them
-  const errors = sources("cad").flatMap(file => [...readFileSync(file, "utf8").matchAll(/^(?:@derive\([^)]*\) )?pub enum (\w+(?:Error|Fault|Failure)) \{\n(.*?)^\}/gms)].flatMap(([, type, body = ""]) => [...body.matchAll(/^    ([A-Z]\w*)/gm)].map(([, kind]) => `${type}.${kind}`)));
+  // every field and case, with its type and alone
+  const fields = ["cad", "kit", "files", "print", "view", "step"].flatMap(folder => sources(folder).flatMap(file => fieldsOf(readFileSync(file, "utf8")).map(name => `${folder}.${name}`))).filter(name => !/(?:Error|Fault|Failure)\./.test(name));
+  const options = [...new Set(fields.map(name => name.split(".")[2]!))].filter(name => name.includes("_"));
+  // every kind of every error, and every check of a model, as a message names them
+  const errors = ["cad", "kit", "files", "print", "view", "step"].flatMap(folder => sources(folder).flatMap(file => [...readFileSync(file, "utf8").matchAll(/^(?:@derive\([^)]*\) )?pub enum (\w+(?:Error|Fault|Failure)) \{\n(.*?)^\}/gms)].flatMap(([, type, body = ""]) => [...body.matchAll(/^    ([A-Z]\w*)/gm)].map(([, kind]) => `${folder}.${type}.${kind}`))));
   const checks = named("kit/judge.blood", /^        \.\w+ => "([a-z-]+)"$/gm).map(kind => `FAIL ${kind} lid: 3 mm (must be 0)`);
   const texts = [...pages.values(), readFileSync("scripts/project.sh", "utf8")];
   const written = texts.flatMap(askedIn);
-  if (calls.length < 900 || errors.length < 100 || checks.length < 20 || written.length < 10 || sections.length < 200) {
-    throw new Error(`this check no longer finds its topics: ${calls.length} calls, ${errors.length} errors, ${checks.length} checks, ${written.length} commands and ${sections.length} sections`);
+  if (calls.length < 900 || fields.length < 1200 || options.length < 100 || errors.length < 100 || checks.length < 20 || written.length < 10 || sections.length < 200) {
+    throw new Error(`this check no longer finds its topics: ${calls.length} calls, ${fields.length} fields, ${options.length} options, ${errors.length} errors, ${checks.length} checks, ${written.length} commands and ${sections.length} sections`);
   }
 
   const facts = readFileSync("check/facts_kinds.blood", "utf8");
   problems.push(...differingFacts(pages.get("docs/facts.md")!, facts));
   const kinds = [...facts.matchAll(/^ +kind\("([a-z]+)"/gm)].map(([, kind = ""]) => `facts ${kind}`);
   if (kinds.length < 20) throw new Error(`this check finds only ${kinds.length} kinds of facts`);
-  const topics = [...sections, ...calls, ...errors, ...checks, ...kinds];
+  const topics = [...sections, ...calls, ...fields, ...options, ...errors, ...checks, ...kinds];
   const answers = await ask(topics);
   if (answers.length !== topics.length) throw new Error("some topics have no line in the test of the command");
   for (const { size, topic, first } of answers) {
@@ -194,14 +220,15 @@ if (import.meta.main) {
     ["expected 3 arguments, got 4: match the signature — every parameter with no default is required", "one is too many"], ["expected 1 argument, got 3: match the signature", "one is too many"],
     ["rejected unbound_name: w is not bound; did you mean cad.W?", "no such name"], ["rejected unbound_name: println (lid/main.blood)", "eprintln"],
     ["`cad.InspectError` is not handled here — add `cad.InspectError` to this function's `fails { ... }` clause", "after `fails`"], ["`try` wraps exactly one failure into a `Result<T, E>` and this call names 2", "by name"],
-    ["trailing brace closure cannot be written unparenthesized in a condition", "parentheses"], ["the operand of `?` is a call that can fail", "leave out the `?`"], ["pin and arm are one because of a press fit or `joins`, and yet they move against each other", "Give both parts the same moves"]] as const) {
+    ["trailing brace closure cannot be written unparenthesized in a condition", "parentheses"], ["the operand of `?` is a call that can fail", "leave out the `?`"], ["a step gave no shape: cad.FeatureError.NoExactWall { why: WallTrouble.Uneven { x: 31.7, y: 28.2, z: 118.9, by: -0.3 }, instead: cad.any_shell(part, open, 2.78) }", "Use that one"],
+    ["pin and arm are one because of a press fit or `joins`, and yet they move against each other", "Give both parts the same moves"]] as const) {
     const { text } = await run([message]);
     if (!text.includes(advice)) problems.push(`the advice for ${message} is not found: ${text.slice(0, 200)}`);
   }
   // an error that holds its cause, in both ways to write it. Advice for another cause would be wrong
   for (const [message, advice, wrong] of [
     ["a step gave no shape: cad.FeatureError.Shape { 0: ShapeError.Folded }", "out of order", "any_shell"], ["FeatureError.Shape(.Folded)", "out of order", "any_shell"],
-    ["cad.FeatureError.Shape { 0: ShapeError.InsideOut }", "any_shell", "out of order"], ["FeatureError.Shape(InsideOut)", "any_shell", "out of order"], ["FeatureError.Shape", "refused", "any_shell"],
+    ["cad.FeatureError.Shape { 0: ShapeError.InsideOut }", "thicken", "out of order"], ["FeatureError.Shape(InsideOut)", "thicken", "out of order"], ["FeatureError.Shape", "refused", "any_shell"],
   ] as const) {
     const { text } = await run([message]);
     if (!text.includes(advice) || text.includes(wrong)) problems.push(`the answer for ${message} is about another cause: ${text.slice(0, 300)}`);
@@ -213,6 +240,19 @@ if (import.meta.main) {
   }
   const page = await run(["STEP"]);
   if (!page.text.startsWith("(step.md)")) problems.push(`the name of a page does not lead to it: ${page.text.slice(0, 200)}`);
+  // what an agent looks up while it writes: an option, a name that several types have, and one from another program
+  for (const [word, start] of [["most_reach", "kit.PartOptions.most_reach: Option<f64> = .None\n  The farthest"], ["most_reech", 'Nothing about "most_reech". The nearest name is most_reach:\nkit.PartOptions.most_reach'],
+    ["min_wall", 'Nothing about "min_wall". The nearest names:\n  scripts/guide.sh cad.PrintRules.least_wall '], ["radius", "N types have `radius`:\n  cad.DrillOptions.radius: f64\n"]] as const) {
+    const { text } = await run([word]);
+    // how many types have a name changes with each new one
+    if (!text.replace(/^\d+ types/, "N types").startsWith(start) || text.length > MOST) problems.push(`${word} gives another answer: ${text.slice(0, 300)}`);
+  }
+  // the start of a word is no name, and a type without a field says so. An error of another package has its own meaning
+  for (const [word, status, start] of [["widt", 1, 'Nothing about "widt". The nearest name is width:\n'], ["bde", 1, 'Nothing about "bde". The nearest name is bed:\n'],
+    ["cad.DrillOptions.most_reach", 0, "cad.DrillOptions has no `most_reach`. One type has it:\nkit.PartOptions.most_reach: "], ["view.MeshError.InsideOut", 0, "view.MeshError.InsideOut\n  A surface that encloses no volume"]] as const) {
+    const found = await run([word]);
+    if (found.status !== status || !found.text.startsWith(start)) problems.push(`${word} gives another answer: ${found.text.slice(0, 300)}`);
+  }
   const none = await run(["cad.filet"]);
   if (none.status !== 1 || !none.text.startsWith("Nothing about") || !none.text.includes("cad.fillet")) problems.push(`a name with a mistake does not lead to the right one: ${none.text}`);
 

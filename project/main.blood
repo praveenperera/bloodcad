@@ -1,0 +1,62 @@
+namespace bloodcad
+
+/// Does what the command line asks for, and gives the exit status
+fn obey(args: [str]) -> u8 needs { steps.Machine, std.sys.Env, std.sys.Signals, std.tasks.Tasks } fails { Stop, std.sys.IoError } {
+    let command = Command.parse(args)?
+    if command is .Help { steps.tell(USAGE); return 0 }
+    if !std.sys.Fs.exists("bloodcad.pin")? { fail .Refused("run bloodcad.sh in the folder of your project instead") }
+    std.sys.Fs.make_dir_all("build/db")?
+    std.sys.Fs.make_dir_all("out")?
+    // these two change the project, and keep the lock that bloodcad.sh took for them
+    if !(command is .New { .. } | .Update) { share()? }
+    if command is .Check { .. } | .Test { .. } | .Ready { .. } { fetch_packages()? }
+    match command {
+        .Help => {}
+        .New { name, skill } => return new(name, skill)?
+        .Update => update()?
+        .Check { design, values } => return check(Design.find(design)?, values)?
+        .Test { design } => {
+            let outcome = run_tests(Design.find(design)?)
+            if outcome is .Passed { said } { steps.tell_all(said) }
+            if outcome is .Failed { said } { steps.tell_all(said); fail .Told }
+        }
+        .Ready { design, wish } => {
+            let design = Design.find(design)?
+            steps.alone("build/db/ready-${design.name}.lock", "waiting for another ready of ${design.name}", { => ready(design, wish)? })?
+        }
+        // it reads the pages and sources of BloodCAD each time, and nothing of the project, which may have an error
+        .Guide { words } => return guide.run("bloodcad", "./bloodcad.sh guide", words)?
+        .Look { tool, args: words } => {
+            expect_built(build_tool(tool.name()))?
+            return hand_over("build/${tool.name()}", words)?
+        }
+        .Calibrate { values } => return steps.alone("build/db/calibrate.lock", "waiting for another calibrate", { => calibrate(values)? })?
+        .Compiler { args: words } => {
+            // whatever is wrong with the packages, `blood` says it better, and may be there to repair it
+            let _ = steps.run(steps.child("blood", ["pkg", "fetch"]))
+            // it has its own cache, and some of its commands refuse another one
+            return steps.alone("build/db/own.lock", "waiting for another blood command", { => hand_over("blood", words)? })?
+        }
+    }
+    0
+}
+
+/// Writes the plate that measures a printer, without the profile that it is there to find out
+fn calibrate(values: [str]) -> u8 needs { steps.Machine } fails { Stop } {
+    expect_built(build_tool("calibration"))?
+    let args: Vec<str> = ["export", "--out", "out/calibration"]
+    for value in values { args.push(value.clone()) }
+    let status = hand_over("build/calibration", args)?
+    if status != 0 { return status }
+    steps.say("Print out/calibration/calibration.3mf and read it as bloodcad/docs/printers.md says. The numbers go into printer.json here")
+    0
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        try { obey(std.os.args())? } catch {
+            std.sys.IoError { kind, path } => { steps.say("bloodcad: ${steps.trouble(std.sys.IoError { kind, path })}"); 1 }
+            stop => { stop.explain(); stop.status() }
+        }
+    }
+}

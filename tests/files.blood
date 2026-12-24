@@ -1,0 +1,134 @@
+namespace tests
+
+/// Builds examples/bracket as a user would, in a workspace of its own next to a copy of the library
+fn package_outside(room: Room) -> str needs { Shop } fails { Fault, std.sys.IoError } {
+    std.sys.Fs.make_dir_all("${room.work}/bloodcad/cad")?
+    std.sys.Fs.make_dir_all("${room.work}/bracket")?
+    for file in room.files(["cad/*.blood"])? { let _ = std.sys.Fs.copy_file("${room.repo}/$file", "${room.work}/bloodcad/$file")? }
+    steps.save("${room.work}/bracket/package.blood", room.read("examples/bracket/package.blood")?.replace("\"../../cad\"", "\"../bloodcad/cad\""))?
+    steps.save("${room.work}/bracket/main.blood", room.read("examples/bracket/main.blood")?)?
+    steps.save("${room.work}/workspace.blood", "Workspace { members: [\"bracket\", \"bloodcad/cad\"] }\n")?
+    let _ = must(at(steps.child("blood", ["build", "bracket.main", "--dev", "-o", "app"]), room.work))?
+    let _ = must(at(capped(steps.child("./app", []), SMALL, 60), room.work))?
+    need(has("${room.work}/bracket.stl"), "FAIL the bracket wrote no file")?
+    "ok: a package outside the repository wrote bracket.stl"
+}
+
+/// Writes printable files at two sizes, reads them back with verify/print.ts, and checks that no work is lost
+fn print_files(room: Room) -> str needs { Shop } fails { Fault, std.sys.IoError } {
+    let (work, box, badge) = (room.work.clone(), "${room.work}/box", "${room.work}/badge")
+    let _ = must(room.built("print-example", [box.clone(), "60"]))?
+    let _ = must(room.verify("print.ts", ["$box/parts.json", box.clone(), "base=24000", "lid=9600"]))?
+    let _ = must(room.built("check", ["parts", box.clone()]))?
+    // another producer's folder gives the same files as the library
+    let _ = must(room.built("pack", ["$box/parts.json", "$work/packed"]))?
+    for file in ["box", "plate-1", "plate-2", "assembly"] { need(same("$box/$file.3mf", "$work/packed/$file.3mf")?, "FAIL pack wrote another $file.3mf than the library")? }
+
+    // parts with several bodies and filaments, written by a program of another language
+    let _ = must(room.verify("filaments.ts", [badge.clone()]))?
+    let _ = must(room.built("pack", ["$badge/parts.json", "$work/badge-files"]))?
+    let sizes: Vec<str> = ["badge.plate=2400", "badge.mark=100", "badge.dot=16", "badge.rest=16", "knob=1728", "foot=512", "spare=128", "dice=1000"]
+    let words: Vec<str> = ["$badge/parts.json", "$work/badge-files"]
+    for size in sizes { words.push(size.clone()) }
+    let _ = must(room.verify("print.ts", words))?
+    // the folder itself holds for a checker that shares no code with the packages, until a body sinks into another
+    let _ = must(room.built("check", ["parts", badge.clone()]))?
+    let _ = must(room.verify("filaments.ts", ["$work/sunk", "40", "2.99"]))?
+    let _ = must_refuse(room.built("check", ["parts", "$work/sunk"]), "fault: badge.plate and badge.mark share material", "missed bodies that overlap")?
+    let _ = must_refuse(room.built("pack", ["$work/sunk/parts.json", "$work/sunk-files"]), "it shares 1 mm3 with body \"plate\"", "packed bodies that overlap")?
+    // the check must see a body in the wrong filament, and supports that a part did not ask for
+    let parts = steps.read("$badge/parts.json")?
+    for (old, new, words, why) in [
+        ("\"slot\": 4", "\"slot\": 2", "dot in filament 4", "missed a wrong filament"),
+        ("\"supports\": \"from-bed\"", "\"supports\": \"everywhere\"", "knob asks OrcaSlicer for enable_support=1, support_on_build_plate_only=1, brim_type=auto_brim", "missed wrong supports"),
+    ] {
+        need(parts.contains(old), "FAIL the badge has no $old")?
+        steps.save("$badge/wrong.json", parts.replace(old, new))?
+        let said = must_refuse(room.verify("print.ts", ["$badge/wrong.json", "$work/badge-files"]), words, why)?
+        need(said.lines().any({ line => line.contains("FAIL ") && line.contains(words) }), "${said}FAIL $why")?
+    }
+
+    // a new size replaces the files and keeps names, order and origins
+    let _ = must(room.built("print-example", [box.clone(), "50"]))?
+    let _ = must(room.verify("print.ts", ["$box/parts.json", box.clone(), "base=20000", "lid=8000"]))?
+
+    // a file that a slicer saved over stays, and so does everything beside it
+    let tuned = std.sys.Fs.read("$box/plate-2.3mf")?
+    for b in std.bytes.of_str("tuned\n") { tuned.push(b) }
+    std.sys.Fs.write("$box/plate-2.3mf", tuned)?
+    let before = prints_of(box)?
+    need(steps.run(room.built("print-example", [box.clone(), "60"])).failed(), "FAIL replaced a changed file")?
+    need(prints_of(box)? == before, "FAIL a refused export changed the files")?
+    "ok: printable files read back as they should"
+}
+
+/// Draws pictures and compares them with the one in docs, byte for byte
+fn pictures(room: Room) -> str needs { Shop } fails { Fault, std.sys.IoError } {
+    let work = room.work
+    let _ = must(room.built("view-example", ["$work/tray.png"]))?
+    need(same("$work/tray.png", "${room.repo}/docs/pictures/tray.png")?, "FAIL the example looks different. If it should, look at it and run: build/view-example docs/pictures/tray.png")?
+    // a folder of printable parts, assembled and by plate
+    let parts = "${room.repo}/out/bassinet-170"
+    let _ = must(room.built("view", [parts.clone(), "-o", "$work/assembled.png"]))?
+    let _ = must(room.built("view", [parts.clone(), "--plate", "2", "-o", "$work/plate.png"]))?
+    need(!same("$work/assembled.png", "$work/plate.png")?, "FAIL the plate looks like the assembly")?
+    // a file that is no mesh gives an error and no picture
+    steps.save("$work/empty.stl", "solid nothing\n")?
+    need(steps.run(room.built("view", ["$work/empty.stl", "-o", "$work/empty.png"])).failed(), "FAIL drew an empty mesh")?
+    need(!std.sys.Fs.exists("$work/empty.png")?, "FAIL left a picture of an empty mesh")?
+    "ok: pictures are the same as before"
+}
+
+/// Checks the files of one bassinet with code that does not use the library
+fn bassinet(room: Room, width: u64) -> str needs { Shop } fails { Fault, std.sys.IoError } {
+    let out = "${room.repo}/out/bassinet-$width"
+    if std.sys.Fs.exists(out)? { std.sys.Fs.remove_tree(out)? }
+    let said = must(room.built("bassinet", ["export", "rim-width=$width", "--out", out.clone()]))?
+    said.push(must(room.built("check", ["parts", out.clone()]))?)
+    need(same("$out/parts.json", "${room.repo}/examples/bassinet/bassinet-$width.json")?, "${said}FAIL out/bassinet-$width/parts.json is not examples/bassinet/bassinet-$width.json")?
+    said
+}
+
+/// Compares the bassinet with one that brepjs makes
+fn bassinet_brepjs(room: Room) -> str needs { Shop } fails { Fault, std.sys.IoError } {
+    let out = "${room.repo}/out/bassinet-brepjs"
+    if std.sys.Fs.exists(out)? { std.sys.Fs.remove_tree(out)? }
+    let said = must(room.built("bassinet", ["export", "--printer", "${room.repo}/verify/bassinet-printer.json", "--out", out.clone()]))?
+    "$said${must(room.verify("bassinet.ts", [out.clone()]))?}"
+}
+
+/// Compares fresh exports, so that old files cannot hide missing output, and the places of the parts at two sizes
+fn bassinet_revisions(room: Room) -> str needs { Shop } fails { Fault, std.sys.IoError } {
+    let places: Vec<Vec<(str, str)>> = []
+    for width in ["160", "170"] {
+        let again = "${room.work}/$width"
+        let _ = must(room.built("bassinet", ["export", "rim-width=$width", "--out", again.clone()]))?
+        need(prints_of(again)? == prints_of("${room.repo}/out/bassinet-$width")?, "FAIL a second export of the bassinet of $width mm is another one")?
+        let found = try { places_of(std.sys.Fs.read("$again/parts.json")?)? } catch {
+            std.sys.IoError { kind, path } => fail std.sys.IoError { kind, path }
+            _ => fail Fault { why: "FAIL cannot read the parts of the bassinet of $width mm" }
+        }
+        need(found.len() == 3, "FAIL the bassinet of $width mm has ${found.len()} parts, and not 3")?
+        places.push(found)
+    }
+    need(places[0] == places[1], "FAIL the parts lie or stand elsewhere at another size")?
+    "ok: the files of the bassinet come again, and its parts keep their places at another size"
+}
+
+/// Each part with how it lies on the bed and stands in the object
+fn places_of(bytes: [u8]) -> Vec<(str, str)> fails { std.json.Bad, std.NotFound } {
+    let std.json.Value.List { items: parts } = std.json.Value.parse_bytes(bytes)?.get("parts")? else { fail std.NotFound {} }
+    let out: Vec<(str, str)> = []
+    for i in 0..parts.len() {
+        let .Some(id) = parts.get(i).get("id")?.as_str() else { fail std.NotFound {} }
+        let place = ""
+        for key in ["print_transform", "assembly_transform"] {
+            let std.json.Value.List { items } = parts.get(i).get(key)? else { fail std.NotFound {} }
+            if items.len() != 12 { fail std.NotFound {} }
+            for k in 0..12u64 { if items.get(k) is .Number { value } { place.push(" ${value.text}") } else { fail std.NotFound {} } }
+        }
+        out.push((id.clone(), place))
+    }
+    out.sort_by({ a, b => a.0.cmp(b.0) })
+    out
+}

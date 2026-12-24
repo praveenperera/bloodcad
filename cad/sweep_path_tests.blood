@@ -47,7 +47,7 @@ test "sweeps refuse tight bends, paths that turn back and open seams" {
     let wide = Profile.new(Loop.circle(3.0)?)?
     let tight = Wire.arc_through(ORIGIN, v3(1.0, 1.0, 0.0), v3(0.0, 2.0, 0.0))?
     assert declined(try sweep(wide, tight)) is .Some(.TightBend { .. })
-    assert declined(try sweep(wide, Wire.lines([ORIGIN, v3(9.0, 0.0, 0.0), v3(1.0, 0.0, 0.0)])?)) == .Some(.BadPath)
+    assert declined(try sweep(wide, Wire.lines([ORIGIN, v3(9.0, 0.0, 0.0), v3(1.0, 0.0, 0.0)])?)) == .Some(.TurnsBack { along: 9.0 })
     let ring = Wire.lines([ORIGIN, v3(20.0, 0.0, 0.0), v3(0.0, 20.0, 0.0), ORIGIN])?
     let bar = Profile.new(Loop.rectangle(2.0, 1.0)?)?
     assert declined(try sweep(bar, ring, .{ twist: .Total(90.0) })) == .Some(.BadAngle)
@@ -133,6 +133,32 @@ test "walls that turn stay within the tolerance" {
     assert farthest_off(turned, ruled) <= 0.011 && sound(turned)
     // at share s of the height the area is 100 ((1 - s)^2 + s^2 + 2 s (1 - s) cos 45)
     assert near(turned.volume(), 1000.0 * (2.0 + 0.5f64.sqrt()) / 3.0, 1.0)
+}
+
+test "a wall between unlike outlines turns by no more than a facet may" {
+    // the way along an oval differs by up to 32 degrees from the one along a circle at the same share. Seen from above the
+    // two walls of the first pair cross, and those of the second do not
+    for (r, a, b, height) in [(12.0f64, 7.0f64, 22.0f64, 60.0f64), (10.9, 10.8, 23.2, 35.4)] {
+        let (round, oval) = (Profile.new(Loop.circle(r)?)?, Profile.new(Loop.ellipse(a, b)?)?)
+        let path = Wire.lines([ORIGIN, v3(0.0, 0.0, height)])?
+        let stops = [SweepStop { profile: round.clone(), at: 0.0 }, SweepStop { profile: oval.clone(), at: 1.0 }]
+        let lofted = loft_shaped([Section.at_height(round, 0.0), Section.at_height(oval, height)])?
+        // the mean of the squared shares of the way from one outline to the other
+        for (s, square) in [(sweep_between(stops, path, .{ up: Y_AXIS }, .Straight)?, 1.0f64 / 3.0), (lofted, 1.0 / 3.0),
+            (sweep_between(stops, path, .{ up: Y_AXIS }, .Eased)?, 13.0 / 35.0)] {
+            let (most, seen): (f64, u64) = (0.0, 0)
+            for h in 0..s.corners.len() {
+                let (own, other) = (s.normal(h / 3).unit(), s.normal(s.pair[h] / 3).unit())
+                if own.z.abs() > 0.99 || other.z.abs() > 0.99 { continue }
+                most = most.max(angle_between(own, other))
+                seen += 1
+            }
+            // two turns meet at a corner, the one around the outline and the one along the wall
+            assert seen > 1000 && most < 16.0 * std.f64.PI / 180.0
+            let want = std.f64.PI * height * (square * (r * r + a * b) + (0.5 - square) * r * (a + b))
+            assert near(s.volume(), want, 0.003 * want) && sound(s)
+        }
+    }
 }
 
 test "a part placed on a path stands along it" {

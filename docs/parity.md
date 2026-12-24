@@ -11,8 +11,8 @@ BloodCAD is written in Blood and models solids as closed meshes of flat triangle
 curved surfaces and runs Open CASCADE. The two share no code, which makes brepjs an independent
 reference. Only the checks in `verify/` use it.
 
-`scripts/parity.sh` checks the ledger and compares BloodCAD with brepjs. `scripts/test.sh` runs
-it with every other check.
+`blood run tests.main -- parity` checks the ledger and compares BloodCAD with brepjs.
+`blood run tests.main` does so with every other check.
 
 ## Counts
 
@@ -89,7 +89,7 @@ under the class that declares them: `DrawingPen` inherits its lines and arcs fro
 The check also rejects any parameter type that `verify/inventory.ts` has not classified as
 options or plain data, so option types with unusual names cannot slip through.
 
-`scripts/parity.sh` fails when
+`parity` fails when
 
 - a value, method or option object of brepjs has no row or two rows, or a row has no counterpart in brepjs
 - a `done` or `partial` row has no Blood name or no test, or names one that does not exist or is not public
@@ -181,7 +181,7 @@ Values that a case adds have fixed tolerances:
    - `chord` states the gap in mm for parts that BloodCAD builds with another tolerance.
    - `loose` widens a tolerance for the values of one case, with the reason.
 
-3. Run `scripts/parity.sh`.
+3. Run `blood run tests.main -- parity`.
 
 Use sizes that differ along each axis and shapes away from the origin, so that a swapped axis or
 a dropped move shows up. When there is a formula, compare with it in a Blood test as well: that has
@@ -190,7 +190,7 @@ no tolerance for curves to hide in.
 ### Update the ledger
 
 1. Change the rows of your feature: status, public Blood names, tests and note.
-2. Run `scripts/parity.sh --write`, which updates the counts above.
+2. Run `blood run tests.main -- parity --write`, which updates the counts above.
 
 Edit only the rows of your area. When two branches both changed the counts, take either version
 and run the command again. `verify/faults.test.ts` breaks copies of a few seed cases to prove that

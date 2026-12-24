@@ -182,5 +182,5 @@ export function readInventory(): { version: string; items: Item[] } {
 /** One line per item, for the copy in docs/ that people read */
 export function printInventory({ version, items }: ReturnType<typeof readInventory>): string {
   const lines = items.map((item) => [item.name, item.kind, item.module, item.paths.map((p) => p === "." ? "brepjs" : `brepjs${p.slice(1)}`).join(" ")].join("\t"));
-  return `# public API of brepjs ${version}, written by scripts/parity.sh\nname\tkind\tmodule\texport paths\n${lines.join("\n")}\n`;
+  return `# public API of brepjs ${version}, written by blood run tests.main -- parity\nname\tkind\tmodule\texport paths\n${lines.join("\n")}\n`;
 }

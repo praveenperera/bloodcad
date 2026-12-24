@@ -1,0 +1,90 @@
+namespace stress
+
+/// Which calls a run over walls makes
+@derive(Copy, Eq) enum HollowWay {
+    /// `any_shell` and its kin, which go over to a grid
+    Any
+    /// `shell`, `shell_around` and `offset` alone
+    Exact
+}
+
+fn hollow_way(name: str) -> Option<HollowWay> {
+    match name { "any" => .Some(.Any), "exact" => .Some(.Exact), _ => .None }
+}
+
+/// What came of the wall
+enum HollowOutcome {
+    Refused(str)
+    Made { solid: cad.Solid, way: cad.WallWay }
+}
+
+fn HollowCase.chosen(c: HollowCase) -> cad.ChosenFaces fails { cad.FeatureError } {
+    let places: Vec<cad.V3> = [o.at for o in c.open]
+    c.part.faces_at(places, false)?
+}
+
+fn HollowCase.exact(c: HollowCase) -> cad.Solid fails { cad.FeatureError } {
+    match c.what {
+        .Inside => if c.open.len() == 0 { cad.hollow(c.part, c.wall)? } else { cad.shell(c.part, c.chosen()?, c.wall)? }
+        .Around => cad.shell_around(c.part, c.chosen()?, c.wall)?
+        .Grown => cad.offset(c.part, c.wall)?
+        .Shrunk => cad.offset(c.part, -c.wall)?
+    }
+}
+
+fn HollowCase.any(c: HollowCase) -> cad.Walled needs { std.tasks.Tasks } fails { cad.ImplicitError } {
+    let chosen: Option<cad.ChosenFaces> = if c.open.len() == 0 { .None } else { (try c.chosen()).ok() }
+    match c.what {
+        .Inside => if chosen is .Some(open) { cad.any_shell(c.part, open, c.wall)? } else { cad.any_hollow(c.part, c.wall)? }
+        .Around => cad.any_shell_around(c.part, chosen ?? fail .Nothing, c.wall)?
+        .Grown => cad.any_offset(c.part, c.wall)?
+        .Shrunk => cad.any_offset(c.part, -c.wall)?
+    }
+}
+
+/// Makes the wall that the case asks for
+fn HollowCase.made(c: HollowCase, way: HollowWay) -> HollowOutcome needs { std.tasks.Tasks } {
+    if way == .Exact { return match (try c.exact()) { .Ok(solid) => .Made { solid, way: .Exact }, .Err(e) => .Refused("$e") } }
+    match (try c.any()) { .Ok(w) => .Made { solid: w.solid, way: w.way }, .Err(e) => .Refused("$e") }
+}
+
+/// The time that all threads of this program have worked so far, in hundredths of a second
+fn worked() -> u64 needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.Overflow } {
+    // the name of the program comes first, in brackets
+    let line = std.sys.Fs.read_text("/proc/self/stat")?
+    let words = line.split(") ")[1].split(" ")
+    std.num.parse_u64(words[11])? + std.num.parse_u64(words[12])?
+}
+
+/// Builds and measures one shape, and says in one line with tabs between what came of it
+///
+/// The words are family, seed, what to do, thickness, way, seconds of one core, triangles before and after, thinner by,
+/// thicker by, missing and extra places, the error that a grid states, what it left out, faults, and the shape
+fn hollow_line(family: str, seed: u64, way: HollowWay) -> str
+needs { std.tasks.Tasks, std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.Overflow } {
+    let tried: Option<HollowCase> = try hollow_case(family, seed)
+    let .Some(c) = tried else { return "$family\t$seed\t-\t-\tunbuilt\t0\t0\t0\t-\t-\t-\t-\t-\t-\t-\t-" }
+    let head = "$family\t$seed\t${c.what.name()}\t${std.text.fmt_f64_fixed(c.wall, 2)}"
+    let before = worked()?
+    let outcome = c.made(way)
+    let time = (worked()? - before).to_f64() / 100.0
+    let count = c.part.triangle_count()
+    match outcome {
+        .Refused(e) => "$head\trefused\t$time\t$count\t0\t-\t-\t-\t-\t-\t-\t$e\t${c.label}"
+        .Made { solid, way: taken } => {
+            let (name, error, left_out): (str, f64, f64) = match taken { .Exact => ("exact", 0.0, 0.0), .Grid { error, left_out, .. } => ("grid", error, left_out) }
+            let v = judge_wall(c, solid, 0.05 + error, seed)
+            let faults: Vec<str> = []
+            match (try solid.to_stl()) {
+                .Ok(bytes) => match (try check.Mesh.parse(bytes)) { .Ok(m) => if !m.report().is_clean() { faults.push("mesh") }, .Err(e) => faults.push("$e") }
+                .Err(e) => faults.push("$e")
+            }
+            for (what, at) in [("missing", v.first_missing), ("extra", v.first_extra)] { if at is .Some(p) { faults.push("$what at ${thousandths(p.x)} ${thousandths(p.y)} ${thousandths(p.z)}") } }
+            if v.thin.by > 0.05 + error { faults.push("thin at ${thousandths(v.thin.at.x)} ${thousandths(v.thin.at.y)} ${thousandths(v.thin.at.z)}") }
+            if v.thick.by > 0.05 + error { faults.push("thick at ${thousandths(v.thick.at.x)} ${thousandths(v.thick.at.y)} ${thousandths(v.thick.at.z)}") }
+            "$head\t$name\t$time\t$count\t${solid.triangle_count()}\t${thousandths(v.thin.by)}\t${thousandths(v.thick.by)}\t${v.missing}\t${v.extra}\t${thousandths(error)}\t${thousandths(left_out)}\t${std.text.join(faults, ", ")}\t${c.label}"
+        }
+    }
+}
+
+fn thousandths(x: f64) -> str { std.text.fmt_f64_fixed(x, 3) }

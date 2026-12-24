@@ -1,0 +1,80 @@
+namespace tests
+
+/// The tests in Blood by what runs together. Those of `cad` and `stress` take the longest
+@derive(Copy, Eq, std.Show) enum Units { Kernel, Stress, Others }
+
+/// The folders of a part, because some packages share their name with a function. A new package lands in the last part
+fn Units.folders(units: Units, room: Room) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    match units {
+        .Kernel => ["./cad"]
+        .Stress => ["./stress"]
+        .Others => {
+            let out: Vec<str> = []
+            let quoted = room.read("workspace.blood")?.split("\"")
+            for i in 0..quoted.len() {
+                if i % 2 == 0 || ["check", "cad", "stress"].any({ name => name == quoted[i] }) { continue }
+                if !quoted[i].ends_with("/*") { out.push("./${quoted[i]}"); continue }
+                let folder = quoted[i][0..quoted[i].len() - 2].clone()
+                for entry in std.sys.Fs.list("${room.repo}/$folder")? { if std.sys.Fs.exists("${room.repo}/$folder/${entry.name}/package.blood")? { out.push("./$folder/${entry.name}") } }
+            }
+            out
+        }
+    }
+}
+
+/// Runs the tests of a part, and refuses a run in which not all of them pass
+///
+/// They run as a release, which is much faster and stops at the same overflows, wrong indexes and asserts.
+/// Only `check` cannot, because it has tests with `Tasks.Deterministic`, which a release refuses
+fn unit_tests(room: Room, units: Units) -> str needs { Shop } fails { Fault, std.sys.IoError } {
+    let said = room.tests_of(units.folders(room)?, "--release")?
+    if units is .Others { said.push(room.tests_of(["./check"], "--dev")?) }
+    said
+}
+
+fn Room.tests_of(room: Room, folders: [str], mode: str) -> str needs { Shop } fails { Fault } {
+    let due = room.test_names(folders)?.len()
+    let args: Vec<str> = ["test"]
+    for folder in folders { args.push(folder.clone()) }
+    args.push(mode.clone())
+    let outcome = steps.run(room.testing(args))
+    let said = outcome.said()
+    let passed = "0"
+    for line in said.lines() { if line.contains("listed=") && find(line, " passed=", 0) is .Some(at) { passed = name_at(line[at + 8..line.len()]) } }
+    need(outcome.passed() && passed == "$due", "${said}FAIL $passed of $due tests passed")?
+    said
+}
+
+/// The names of the tests that `blood test` picks, from lines like `package.its name (depth 0, Direct) native`
+fn Room.test_names(room: Room, folders: [str]) -> Vec<str> needs { Shop } fails { Fault } {
+    let args: Vec<str> = ["test"]
+    for folder in folders { args.push(folder.clone()) }
+    args.push("--list")
+    let out: Vec<str> = []
+    for line in must(room.testing(args))?.lines() { if find(line, " (depth ", 0) is .Some(at) { out.push(line[0..at].clone()) } }
+    out
+}
+
+/// The limit is there to stop a test that hangs, and a busy or slow machine needs more than the usual 30 s
+fn Room.testing(room: Room, args: [str]) -> std.sys.Command {
+    let words: Vec<str> = [arg.clone() for arg in args]
+    words.push("--db")
+    words.push("${room.repo}/build/db/units")
+    at(with_variables(steps.child("blood", words), [("BLOOD_TEST_TIMEOUT_MS", "120000")]), room.repo)
+}
+
+/// Looks at the names of all tests, so that none falls between the parts, and that every check is on the list
+fn units_complete(room: Room) -> str needs { Shop } fails { Fault, std.sys.IoError } {
+    let folders: Vec<str> = ["./check"]
+    for units in [Units.Kernel, Units.Stress, Units.Others] { for folder in units.folders(room)? { folders.push(folder.clone()) } }
+    let ran = room.test_names(folders)?
+    let all = room.test_names([])?
+    let left = [name.clone() for name in all if !ran.contains(name)]
+    need(!all.is_empty() && left.is_empty(), "FAIL these tests are in no part:\n${std.text.join(left, "\n")}")?
+    let listed = every_check()
+    for line in between(room.read("tests/checks.blood")?, "enum Check {\n", "\n}")?.lines() {
+        if line.contains("{") { continue }
+        for name in line.split(",") { need(listed.any({ one => "${one.check}" == "Check.${name.trim()}" }), "FAIL every_check in tests/checks.blood leaves out ${name.trim()}")? }
+    }
+    "ok: every one of ${all.len()} tests is in a part, and every check on the list"
+}

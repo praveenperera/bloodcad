@@ -56,6 +56,7 @@ fn geneva_refused(s: GenevaSpec) -> str fails { ShapeError } {
         JointError.TooLarge { name, .. } => "large $name"
         JointError.NoHold { .. } => "no hold"
         JointError.TooMuchStrain { .. } => "strain"
+        JointError.WrongForce { .. } => "force"
         _ => ?
     }
 }

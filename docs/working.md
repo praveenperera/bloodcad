@@ -64,7 +64,7 @@
    ```
 
 7. **Try the ends of the ranges.** `./bloodcad.sh check bitstand --ends` checks every dimension at its smallest and its largest
-   value, alone and in pairs, in a single command. Do not run `check` for each of them, and do not write a test for it.
+   value, alone and in pairs, in a single command. `ready` does it too, unless you add `--no-ends` to save time. Do not run `check` for each of them, and do not write a test for it.
    For each `FAIL`, repair the model, make the range smaller, or refuse the size with `kit.bad_combination`.
    Three or more sizes that matter together need a [file with variants](models.md#the-ends-of-the-ranges).
    The facts of a request belong to the sizes of the request, so `--ends` does not measure them:
@@ -88,11 +88,11 @@
      nearly always a wall, rib or stroke that is too thin, or a sheet of a single layer. Supports do not help. Make it thicker.
    - `note … has a sliver narrower than a line, which is not printed, in a single layer`: the tip of a sloped or round face that
      ends between two layers. The layers above and below have it, so nobody will see it.
-   - `note … needs supports (…), or has to lie another way`: every layer gets printed, but a part of it in the air.
+   - `FAIL supports`, `… would print in the air`: every layer gets printed, but a part of it in the air.
      Turn the part with `print`, give the place a slope of 45 degrees, or ask for supports with
-     `supports: .Some(.Everywhere)`. With supports in the file the note is gone, and another one says how
-     much plastic they take. No note does not mean that no support is needed, so go by `overhang` and
-     `mid-air` from step 8 too.
+     `supports: .Some(.Everywhere)`. A note then says how much plastic they take. If you are sure that it prints well
+     without them, state that with the farthest that it may hang out, in mm: `supports: .Some(.Off), most_reach: .Some(5.0)`.
+     When this step passes, a part may still need supports, so go by `overhang` and `mid-air` from step 8 too.
 
 ## What costs the most tries
 

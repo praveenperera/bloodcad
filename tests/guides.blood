@@ -1,0 +1,138 @@
+namespace tests
+
+/// The blocks of some pages as one script, and the lines that they say it prints
+struct Followed { script: str, output: Vec<str> }
+
+/// What the block of a page is for
+enum BlockKind { Commands, File, Example, Output }
+
+/// Turns pages into one script: commands as they are, and programs into the files that they are for. Blocks may be indented, as in a list
+fn followed(pages: [str]) -> Followed fails { Fault } {
+    let (script, output, program) = ("", Vec<str>.new(), "")
+    for i in 0..pages.len() {
+        // the first page may end in another folder
+        if i > 0 { script.push("cd \"$$RUN/my-parts\"\n") }
+        let kind: Option<BlockKind> = .None
+        let (indent, first) = (0u64, false)
+        for line in pages[i].split("\n") {
+            let bare = line.trim()
+            if bare.starts_with("```") {
+                if kind is .Some(old) {
+                    if old is .File { script.push("END_OF_FILE\n") }
+                    kind = .None
+                    continue
+                }
+                first = true
+                indent = find(line, "`", 0) ?? 0
+                kind = .Some(match bare[3..bare.len()] { "sh" => .Commands, "blood" => .Example, "" => .Output, other => fail Fault { why: "FAIL a guide has a block of an unknown kind: $other" } })
+                continue
+            }
+            let .Some(now) = kind else { continue }
+            let text = if line.len() > indent { line[indent..line.len()].clone() } else { "" }
+            if first && now is .Example {
+                if text.starts_with("namespace ") {
+                    program = "${text.split(" ")[1]}/main.blood"
+                    script.push("cat > $program <<\"END_OF_FILE\"\n")
+                    kind = .Some(.File)
+                }
+                // a test goes to the end of the program before it
+                if text.starts_with("test \"") { script.push("cat >> $program <<\"END_OF_FILE\"\n"); kind = .Some(.File) }
+            }
+            first = false
+            if kind is .Some(.Commands) || kind is .Some(.File) { script.push("$text\n") }
+            if kind is .Some(.Output) { output.push(text) }
+        }
+    }
+    Followed { script, output }
+}
+
+/// Follows docs/start.md, docs/working.md, docs/recipes.md and docs/facts.md in a copy of the repository: runs their commands in order, builds
+/// the program that they make, and compares the output that they show. The other examples are in verify/docs
+fn agents_guide(room: Room) -> str needs { Shop } fails { Fault, std.sys.IoError } {
+    let work = room.work.clone()
+    let commit = room.commit_all("$work/source")?
+    std.sys.Fs.make_dir_all("$work/run")?
+    std.sys.Fs.make_dir_all("$work/stand-ins")?
+    steps.save("$work/stand-ins/source", "$work/source")?
+    for one in [StandIn.Curl, StandIn.Docker, StandIn.Sudo] { one.put(room, "$work/bin")? }
+    let variables: Vec<(str, str)> = [("BLOODCAD_COMMIT", commit), ("BLOODCAD_URL", "file://$work/source"), ("PATH", "$work/bin:${room.path}"), ("RUN", "$work/run"), (STAND_INS, "$work/stand-ins")]
+
+    let pages: Vec<str> = [room.read("docs/$page.md")? for page in ["start", "working", "recipes", "facts"]]
+    let guide = followed(pages)?
+    steps.save("$work/guide.sh", guide.script)?
+    let ran = steps.run(at(with_variables(capped(steps.child("sh", ["-eu", "$work/guide.sh"]), LARGE, 1800), variables), "$work/run"))
+    need(ran.passed(), "${ran.said()}FAIL a command of the guide failed")?
+    for line in guide.output { need(ran.said().contains(line.trim()), "${ran.said()}FAIL the guide shows output that did not come: $line")? }
+
+    let parts = "$work/run/my-parts"
+    for file in ["bitstand/print/bitstand.3mf", "bitstand/print/pictures/parts/stand.png", "out/stand.png", "out/bracket.png"] { need(has("$parts/$file"), "FAIL the guide did not write $file")? }
+    // the ends of the ranges, as the guide tells its readers to try
+    for values in ["bits=1 bit=2 space=1.2 height=10 floor=5", "bits=12 bit=13 space=6 height=100 floor=0.8"] {
+        let args: Vec<str> = ["check"]
+        for value in values.split(" ") { args.push(value.clone()) }
+        let _ = must(at(capped(steps.child("build/bitstand", args), SMALL, 60), parts))?
+    }
+    // each of them alone, with the command that step 7 names
+    let _ = must(at(with_variables(capped(steps.child("./bloodcad.sh", ["check", "bitstand", "--ends"]), LARGE, 300), variables), parts))?
+    let _ = must(checker(parts, ["over", "bloodcad/bracket.stl", "old-bracket.stl", "0.001"]))?
+    // it has to say no because it measured, and not because a file is missing
+    let over = must_refuse(checker(parts, ["over", "bloodcad/bracket.stl", "bitstand/print/parts/stand.stl", "0.1"]), "first to second: ", "took a stand for a bracket")?
+    need(over.lines().any({ line => line.starts_with("first to second: ") }), "FAIL two parts were not compared")?
+    // the facts of a design in its project
+    steps.save("$parts/stand.txt", "bodies 1\n")?
+    let _ = must(checker(parts, ["facts", "bitstand/print", "stand.txt"]))?
+    // every kind of fact is in the guide as the program explains it, and the guide has no others
+    let facts = room.read("docs/facts.md")?.split("\n")
+    let kinds = [line.clone() for line in must(checker(parts, ["facts", "--kinds"]))?.lines() if !line.is_empty()]
+    for line in kinds { need(facts.contains(line), "FAIL docs/facts.md lacks what check facts --kinds prints: $line")? }
+    let table = false
+    for line in facts {
+        if line.starts_with("| Line ") { table = true }
+        if table && line.starts_with("|") { need(kinds.contains(line), "FAIL docs/facts.md explains facts that check does not know: $line")? }
+        if line.starts_with("## Tolerances") { table = false }
+    }
+    let _ = must_refuse(checker(parts, ["nofile.stl"]), "check: cannot read nofile.stl", "took a file that is not there")?
+    "ok: docs/start.md, docs/working.md, docs/recipes.md and docs/facts.md work from the first command to the last"
+}
+
+fn checker(folder: str, args: [str]) -> std.sys.Command { at(capped(steps.child("build/check", args), SMALL, 60), folder) }
+
+/// Follows docs/quick.md in a copy of the repository, with the model of the page as the program that it asks its reader
+/// to write. verify/quick.ts compares the calls of the page with the source
+fn quick_guide(room: Room) -> str needs { Shop } fails { Fault, std.sys.IoError } {
+    let copy = "${room.work}/copy"
+    room.copy_repository(copy)?
+    steps.save("${room.work}/written.blood", room.read("models/sensorbox/main.blood")?.replace("sensorbox", "mypart"))?
+    let commands = ""
+    let wrote = false
+    for line in blocks(room.read("docs/quick.md")?, "sh") {
+        if line.starts_with("# write models/mypart/main.blood") { commands.push("cp ../written.blood models/mypart/main.blood\n"); wrote = true }
+        commands.push("$line\n")
+    }
+    need(wrote, "FAIL docs/quick.md no longer says where the program goes")?
+    steps.save("$copy/quick.sh", commands)?
+    let ran = steps.run(at(capped(steps.child("sh", ["-eu", "quick.sh"]), SMALL, 1800), copy))
+    let log = ran.said()
+    need(ran.passed(), "${log}FAIL a command of docs/quick.md failed")?
+    for file in ["out/mypart/mypart.3mf", "out/mypart/parts/box.stl", "out/mypart/pictures/overview.png"] { need(has("$copy/$file"), "${log}FAIL docs/quick.md did not write $file")? }
+    need(log.contains("part box: 90 x 50 x 20 mm"), "${log}FAIL a dimension on the command line changed nothing")?
+    need(steps.read("$copy/out/mypart/report.json")?.replace(" ", "").replace("\n", "").contains("\"name\":\"width\",\"value\":90"), "FAIL the export has another size than the check")?
+    for told in ["joints.md#snap-fits-and-strain", "lead_in: bool = true", "FAIL overlap"] { need(log.contains(told), "${log}FAIL the guide did not print: $told")? }
+    "ok: docs/quick.md works from the first command to the last"
+}
+
+/// Makes a repository of the files as they are now, and gives its commit
+fn Room.commit_all(room: Room, folder: str) -> str needs { Shop } fails { Fault, std.sys.IoError } {
+    room.copy_repository(folder)?
+    let _ = must(git(folder, ["init", "-q"]))?
+    let _ = must(git(folder, ["add", "-A"]))?
+    let _ = must(git(folder, ["commit", "-q", "-m", "as it is now"]))?
+    must(git(folder, ["rev-parse", "HEAD"]))?.trim()
+}
+
+/// Git in a repository that a test made, whatever the person has set
+fn git(folder: str, args: [str]) -> std.sys.Command {
+    let words: Vec<str> = ["-C", folder.clone(), "-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"]
+    for arg in args { words.push(arg.clone()) }
+    steps.child("git", words)
+}

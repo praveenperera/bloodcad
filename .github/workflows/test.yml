@@ -28,7 +28,7 @@ jobs:
           persist-credentials: false
       - run: sudo ./scripts/setup-ubuntu.sh
       - run: ./scripts/setup-blood.sh
-      - run: ./scripts/test.sh ${{ matrix.part }}
+      - run: . scripts/env.sh && blood run tests.main -- ${{ matrix.part }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:

@@ -1,0 +1,80 @@
+namespace cardbox
+
+@derive(Copy) struct Sizes { long: f64, deep: f64, inside: f64, wall: f64, cover: f64, arm: f64 }
+
+/// What the data sheet of the filament says: how far it may stretch each time, and its Young's modulus in MPa
+const STRAIN: f64 = 0.02
+const MODULUS: f64 = 2400.0
+/// The gap between the parts of the hinge, and between the lid and the rim
+const GAP: f64 = 0.3
+
+impl kit.Model for Sizes {
+    fn id() -> str { "cardbox" }
+    fn about() -> str { "a flat box for bank cards that prints with its lid on, and snaps shut" }
+
+    fn sizes(mut d: kit.Dimensions) -> Sizes {
+        Sizes {
+            long: d.length("long", .{ default: 87.0, min: 76.0, max: 180.0, about: "inside, along the hinge" }),
+            deep: d.length("deep", .{ default: 55.5, min: 30.0, max: 90.0, about: "inside, from hinge to latch" }),
+            inside: d.length("inside", .{ default: 8.5, min: 7.0, max: 14.0, about: "height inside. Ten cards take 8 mm" }),
+            wall: d.length("wall", .{ default: 2.0, min: 1.2, max: 4.0, about: "sides" }),
+            cover: d.length("cover", .{ default: 2.0, min: 1.2, max: 3.0, about: "floor and lid" }),
+            arm: d.length("arm", .{ default: 26.0, min: 20.0, max: 28.0, about: "of the latch. A longer one opens more easily" }),
+        }
+    }
+}
+
+layer Build: kit.Builder {
+    fn build(chosen: kit.Chosen, printer: kit.Printer) -> kit.Design
+    fails { kit.Error, cad.ShapeError, cad.FeatureError, cad.PlacementError, cad.JointError, cad.MotionError, cad.JointFault } {
+        let s = chosen.read<Sizes>()?
+        let (long, deep) = (s.long + 2.0 * s.wall, s.deep + 2.0 * s.wall)
+        // the lid turns over by 180 degrees and lands on the rim, so the axis is halfway up the shut box
+        let high = 2.0 * s.cover + s.inside + GAP
+        let hinge = cad.print_in_place_hinge(.{
+            length: long, pin: high - 4.4, wall: 2.2, leaf: high / 2.0 + 5.0, thickness: s.cover, knuckles: 5, clearance: GAP,
+        })?
+        // box and lid start behind the barrel, and the leaves reach into both
+        let back = high / 2.0 / 0.92 + 2.0 * GAP
+        let front = -back - deep
+        let tray = cad.box(long, deep, s.cover + s.inside, .Corner(cad.v3(0.0, front, 0.0)))?
+        tray = cad.cut(tray, cad.box(s.long, s.deep, high, .Corner(cad.v3(s.wall, front + s.wall, s.cover)))?)?
+        let lid = cad.box(long, deep, s.cover, .Corner(cad.v3(0.0, back, 0.0)))?
+
+        let latch = cad.snap_latch(.{
+            length: s.arm, thickness: 1.8, height: high, lid: s.cover, grip: 0.9, allowed_strain: STRAIN, modulus: MODULUS,
+        })?
+        // the nose is at the middle of the front
+        let place = cad.Placement.new(cad.Affine.shift(cad.v3(long / 2.0 - s.arm - 3.0, front, 0.0)))?
+        let whole = hinge.join_first(tray)?.join_second(lid)?.with_latch(latch, place)?
+        // the shut lid stays shut, and opens once the arm is out of its way
+        whole.check()?
+
+        let design = kit.Design.new(printer)
+        let box = design.part("cardbox", cad.union(whole.first(), whole.second())?, .{ bodies: 2, body_gap: .Gap(GAP), most_reach: .Some(1.0) })?
+        let (tray, lid) = (box.body_at(cad.v3(long / 2.0, front + s.wall + 5.0, 1.0)), box.body_at(cad.v3(long / 2.0, -front - 5.0, 1.0)))
+        // a finger holds the arm while the lid goes over the box and back
+        // its hinge gives way downward by more than the lid is above the rim, so the rim lifts it a little
+        let opening = design.movement("opening", .Degrees(0.0, 180.0), .{ climb: 0.2 })?
+        opening.holds(tray)?
+        opening.bends(tray, whole.pulled())?
+        opening.moves(lid, [.Turn { around: .{ through: cad.v3(0.0, 0.0, high / 2.0), direction: cad.X_AXIS }, ratio: 1.0 }])?
+        design.moves(opening)?
+        design
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError } {
+    provide { std.tasks.PoolTasks, Build } { kit.run<Sizes>(std.os.args())? }
+}
+
+test "box and lid print as two bodies, and the nose is over the shut lid" {
+    provide { std.tasks.PoolTasks, Build } {
+        let made = kit.make<Sizes>([])?
+        assert made.passed()
+        let box = made.solid("cardbox")?
+        assert box.bodies().len() == 2
+        // the shut lid ends 12.8 mm above the bed, and the front is 66.6565 mm from the hinge
+        assert box.contains(cad.v3(45.5, -66.4, 13.1)) && !box.contains(cad.v3(45.5, -66.4, 12.9))
+    }
+}

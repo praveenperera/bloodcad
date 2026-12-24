@@ -555,7 +555,7 @@ fn Words.ways(mut w: Words, known: [str]) -> Vec<Vec<Move>> fails { BadFact } {
     loop {
         let at = w.place()
         let part = w.subject(known)?
-        for n in part.names { if !moved.insert(n.clone()) { fail w.bad_at(at, "`$n` moves twice here. One part has one `turn` and one `slide`, and it turns first") } }
+        for n in part.names { if !moved.insert(n.clone()) { fail w.bad_at(at, "`$n` moves twice here. One part has one `turn` and one `slide`, without a comma between them: `$n turn 360 around z 0 0 slide 0 0 5`") } }
         let turns: Vec<Travel> = [Travel { at: ORIGIN, axis: axis_vector(2), degrees: 0.0, slide: ORIGIN }]
         let (turned, slid) = (false, false)
         loop {

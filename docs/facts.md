@@ -107,7 +107,7 @@ One or several of these in full: `scripts/guide.sh 'facts hole gap'`.
 | `overhang max MM2` | The area that hangs more than 50 degrees from upright. `angle` sets others. A folder of `kit` knows which way each part prints. For other files it is `z`, unless `up -x` says more | `overhang max 130 up -z` |
 | `bed min MM2` | The area that lies on the bed, the way the part prints or with the `up` that follows | `bed min 400` |
 | `gap A B MM` | The smallest distance between two parts. Also `min MM`, `max MM` and `A to B`. `min 0` lets them touch but not overlap, and `gap all min 0` asks that of every two parts. Bodies count there once `body` has named them. `when` moves parts first | `gap worm wheel 0.08 to 0.25` |
-| `free A turn DEG around z X Y` | The part moves that far without running into another one. `slide X Y Z` moves it straight, and more parts follow after a comma. `min MM` is the distance it keeps, `against B, C` leaves out the others, and `when` moves parts first | `free worm turn 360 around x -34 16, wheel turn -15 around z 0 0 min 0.05` |
+| `free A turn DEG around z X Y` | The part moves that far without running into another one. `slide X Y Z` moves it straight, and `turn 540 around z 0 0 slide 0 0 7.5`, without a comma, is a screw. More parts follow after a comma. `min MM` is the distance it keeps, `against B, C` leaves out the others, and `when` moves parts first | `free worm turn 360 around x -34 16, wheel turn -15 around z 0 0 min 0.05` |
 | `stopped A slide X Y Z` | The part runs into another one on this way. `after A to B` is how far it gets, in mm or degrees. `against` and `when` as for `free` | `stopped lid slide +-1 0 0` |
 
 These outlines work for `hole` and `post`:
@@ -209,14 +209,19 @@ A fact that cannot hold says what the file has instead. So to measure something,
   only, and for its shape with `post`, `hole` or `farthest`.
 - An `edge` is a place where two faces would meet without the rounding, not a place on the rounding.
 - A hole that goes on into a bend or into another hole has no clear end there. Write `out` for this end.
+- A socket or a bore that widens to its mouth is no `hole d 50`, since that has one width all the way. `hole d 50 to 52 at 0 0 from 0 to 40` asks for
+  the cone, and `nearest d 50` with the same place asks only how narrow it gets. The answer to a failed `hole` or `post` names both widths.
 - For a hole that a slot or another hole cuts, ask with `arc` for the part of the edge that is there, or for heights beside the cut. With `arc`
   only the wall counts, and not what is in the middle of the hole.
 - The answer to a hole or a post says where its wall ends. `from 0 to 6..10` means at 6 in some places and at 10 in others, as on a slanted face.
   Look whether the request has such a slope.
 - The inside of a hole is looked at along 37 lines. A pin in it that is thinner than a sixth of the hole can stay unseen. `cut` finds it.
 - `cut` at the height of a face shows one side of it. Ask a little above or below.
-- `free` and `stopped` look at 40 to 240 places on the way, at least every 6 degrees or 0.25 mm if that is enough of them. A contact that is shorter
-  than one step can stay unseen.
+- `free` and `stopped` see every contact that lasts for more than 0.1 mm of movement, however long the way is. That is how far the parts move against
+  each other where they are close, so a thin catch far from the axis of a turn counts too. A shorter contact can stay unseen. `min` works the
+  same way. How close the parts come is measured at some places only, so ask with `min` when a distance matters.
+- A line about parts that touch all the way, such as a pin that fills its hole, can take too long for that. It then looks at fewer places, and its
+  answer ends with how short a contact can be unseen. Take a shorter way, or name the part that matters with `against`.
 - `teeth` counts all that crosses its circle, so also the teeth of another gear that mesh there. For gears that print together, give it an STL file
   of a single gear: `solid.bodies()` in a small program takes them apart.
 - `gap A B 0` holds when parts touch. When they overlap by more than 0.01 mm, no gap holds.
