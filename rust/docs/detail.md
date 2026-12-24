@@ -60,6 +60,9 @@ fn main() -> bloodcad::Result<()> {
 - `pierced` stops in the first space behind the wall. A solid part has none, so cut a long solid out of it instead
 - `raised_along` and `engraved_along` work on every shape. The surface may lean until a line of the drawing gets 1.25 times as long.
   `Projection::from(plane).with_stretch(1.6)?` allows more
+- The plane is where the fall starts. Each area lands on the first surface below it, and what lies over the plane does not count. So lay the
+  plane above the whole part, or between a roof and a floor to reach the floor. A plane inside of the material is refused with `blocked`. All of an
+  area has to land on one piece of surface: half on a shelf and half on the floor beside it, or over a hole, is refused with `off_face`
 - `solid.unrolled_at` gives the edge of a face as a drawing. Change it, and lay it back with its `skin()`, as for a frame
 - Text is a drawing as well: `font.draw_with("MAX", mm(6.0), &options)?`. Around a cone a straight line of text climbs away from the edge.
   Set `bend` of its options to `skin.bend()` and it stays level

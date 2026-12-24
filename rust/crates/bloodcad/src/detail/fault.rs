@@ -249,6 +249,10 @@ impl Step {
                     }
                 }),
             ),
+            Error::StartsInside => (
+                FaultCode::Blocked,
+                Some("lay the plane in front of the surface that the drawing is to land on"),
+            ),
             Error::TooSteep => (
                 FaultCode::TooSteep,
                 Some(match self.kind() {

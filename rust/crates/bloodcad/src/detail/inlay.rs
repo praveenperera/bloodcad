@@ -202,7 +202,7 @@ impl Solid {
     }
 
     /// Lays a drawing into a part of any shape, such as a handle. The drawing falls onto it as in
-    /// [`Solid::engraved_along`]
+    /// [`Solid::engraved_along`], on the first surface below the plane
     ///
     /// The sides go on straight in that direction, and the depth is the same everywhere, square to
     /// the surface

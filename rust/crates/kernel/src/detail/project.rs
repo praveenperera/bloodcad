@@ -3,32 +3,27 @@
 use std::collections::{HashMap, HashSet};
 
 use super::check_depth;
-use super::error::{DetailError, DetailErrorKind, Room};
+use super::error::{DetailError, DetailErrorKind};
+use super::landing::{Landed, Landing};
 use super::tool::{Floor, LEAST_AREA, REACH_OUT, Tool};
 use crate::affine::Affine;
-use crate::budget::{Limit, step};
-use crate::error::{ShapeError, ShapeErrorKind::Nothing};
-use crate::ids::{Id, PointId, Table, Triangle};
-use crate::mesh::height_and_normal;
+use crate::error::ShapeError;
+use crate::ids::{Id, PointId, Table};
 use crate::plane::Plane;
 use crate::profile::Profile;
-use crate::region::{Region, polygon_area};
 use crate::skin::Span;
 use crate::solid::Solid;
 use crate::surface::Surface;
-use crate::sweep::{Soup, extrude};
+use crate::sweep::Soup;
 use crate::tolerance::{SPECK, Tolerance};
-use crate::vector::{V2, V3, v2, v3};
+use crate::vector::{V2, V3, v2};
 
-/// How much of an area or a volume may be lost to rounding
+/// How much of a volume may be lost to rounding
 const ROUNDING: f64 = 1e-6;
 
 /// How high a strip of a wall a corner carries along when rounding moves it, in mm. A cavity that
 /// hides in what this allows has less volume than a cube of 0.1 mm
 const CARRIED: f64 = 0.1;
-
-/// Rows of places in each triangle of a drawing where a gap below it is looked for
-const GAP_ROWS: u32 = 8;
 
 /// A solid with a drawing projected onto it, and how much the slope of the surface changed the
 /// drawing
@@ -53,75 +48,13 @@ pub(super) struct Patch {
     pub(super) surface: Surface,
 }
 
-/// The surface below each area of a drawing, with the smallest cosine of its slope
-pub(super) struct Below {
-    pub(super) patches: Vec<Patch>,
-    cosine: f64,
-}
-
 /// How far a side of a triangle that runs from `a` to `b` leaves a point on its left, times its
 /// length
-fn left_of(a: V2, b: V2, p: V2) -> f64 {
+pub(super) fn left_of(a: V2, b: V2, p: V2) -> f64 {
     (b - a).cross(p - a)
 }
 
 impl Patch {
-    fn corners(&self, t: [PointId; 3]) -> [V3; 3] {
-        t.map(|p| self.points[p])
-    }
-
-    /// A point of the drawing that has none of the patch below it, at the height of the patch.
-    /// `None` if the gap is too small to find
-    fn gap_in(&self, flat: &Region, plane: Plane) -> Result<Option<V3>, Limit> {
-        let below: Table<PointId, V2> = Table::from(
-            self.points
-                .iter()
-                .map(|&q| plane.to_local(q))
-                .collect::<Vec<_>>(),
-        );
-        let all: Vec<V2> = flat.loops().concat();
-        let share = |i: u32| f64::from(i) / f64::from(GAP_ROWS);
-        let is_covered = |q: V2| {
-            self.triangles.iter().any(|t| {
-                let [a, b, c] = t.map(|p| below[p]);
-                let least = left_of(a, b, q).min(left_of(b, c, q)).min(left_of(c, a, q));
-                least >= -SPECK
-            })
-        };
-        // the corners of each triangle and places in rows between them
-        let triangles = flat.triangles()?;
-        let places = triangles.into_iter().flat_map(|t| {
-            let [a, b, c] = t.map(|p| all[p.row()]);
-            (0..=GAP_ROWS).flat_map(move |i| {
-                (0..=GAP_ROWS - i).map(move |j| a + (b - a) * share(i) + (c - a) * share(j))
-            })
-        });
-        for q in places {
-            step(self.triangles.len())?;
-            if !is_covered(q) {
-                let n = plane.normal().vector();
-                let first = self.points.as_slice()[0];
-                let up = n * (first - plane.origin()).dot(n);
-                return Ok(Some(plane.to_world(q) + up));
-            }
-        }
-        Ok(None)
-    }
-
-    /// The smallest cosine of the angle between the patch and the plane, and where that is. Slivers
-    /// have no direction
-    fn steepest(&self, n: V3) -> (f64, V3) {
-        let mut found = (1.0, self.points.as_slice()[0]);
-        for &t in &self.triangles {
-            let [a, b, c] = self.corners(t);
-            let (height, normal) = height_and_normal(a, b, c);
-            if height > 5.0 * SPECK && normal.dot(n) < found.0 {
-                found = (normal.dot(n), a);
-            }
-        }
-        found
-    }
-
     /// The solid that the patch sweeps from one height to the other
     pub(super) fn swept(&self, heights: Span) -> Result<Solid, ShapeError> {
         let count = self.points.len();
@@ -204,9 +137,9 @@ impl Patch {
     }
 
     /// The area of the patch, seen along the normal of the plane
-    fn shadow(&self, n: V3) -> f64 {
+    pub(super) fn shadow(&self, n: V3) -> f64 {
         self.triangles.iter().fold(0.0, |sum, &t| {
-            let [a, b, c] = self.corners(t);
+            let [a, b, c] = t.map(|p| self.points[p]);
             sum + (b - a).cross(c - a).dot(n) / 2.0
         })
     }
@@ -303,144 +236,29 @@ enum Rung {
     High(PointId),
 }
 
-/// The solids between two heights over the patches
-fn sweep_patches(patches: &[Patch], heights: Span) -> Result<Tool, DetailError> {
-    let parts = patches
+/// The solids between two heights over the surfaces that a drawing lands on
+fn sweep_landed(areas: &[Landing], heights: Span) -> Result<Tool, DetailError> {
+    let parts = areas
         .iter()
-        .map(|p| p.swept(heights))
+        .map(|a| a.patch.swept(heights))
         .collect::<Result<Vec<_>, _>>()?;
     Tool::of(&parts)
 }
 
 impl Solid {
-    /// The surface below one area of a drawing, seen from the plane
-    ///
-    /// `column` has the ends of a column through the whole part
-    fn patch_below(
-        &self,
-        area: &Profile,
-        plane: Plane,
-        column: Span,
-        tolerance: Tolerance,
-    ) -> Result<Patch, DetailError> {
-        let n = plane.normal().vector();
-        let up = Affine::shift(v3(0.0, 0.0, column.low)).then(Affine::onto(plane));
-        let column = extrude(area, column.length(), tolerance)?.moved(up)?;
-        let middle = plane.to_world(area.loops()[0].bounds().center());
-        let off_face = || DetailErrorKind::OffFace.at(middle);
-        let below = self.intersect(&column).map_err(|e| {
-            if e.kind == Nothing {
-                off_face()
-            } else {
-                e.into()
-            }
-        })?;
-        let of = &below.faces().of;
-        // triangles of the part that face the drawing, and one that lies nearest to it
-        let mut faces_it: Table<Triangle, bool> = Table::with_capacity(below.triangle_count());
-        let (mut first, mut highest) = (None, f64::NEG_INFINITY);
-        for t in below.triangles() {
-            let normal = below.normal(t);
-            let of_part = of[t].index() < self.face_count();
-            let faces = of_part && normal.dot(n) > 1e-9 * normal.len();
-            faces_it.push(faces);
-            if !faces {
-                continue;
-            }
-            for p in below.triangle(t) {
-                if p.dot(n) > highest {
-                    highest = p.dot(n);
-                    first = Some(t);
-                }
-            }
-        }
-        let seed = first.ok_or_else(off_face)?;
-        let mut patch = Patch {
-            points: Table::new(),
-            ways: Table::new(),
-            triangles: Vec::new(),
-            surface: below.faces().surfaces[of[seed]],
-        };
-        let mut fresh: HashMap<PointId, PointId> = HashMap::new();
-        let mut covered = 0.0;
-        let mut open = vec![seed];
-        faces_it[seed] = false;
-        while let Some(t) = open.pop() {
-            covered += below.normal(t).dot(n) / 2.0;
-            if of[t] != of[seed] {
-                patch.surface = Surface::Free;
-            }
-            patch.triangles.push(t.sides().map(|h| {
-                let old = below.corners()[h];
-                *fresh.entry(old).or_insert_with(|| {
-                    patch.ways.push(n);
-                    patch.points.push(below.points()[old])
-                })
-            }));
-            for h in t.sides() {
-                let next = below.pair()[h].triangle();
-                if faces_it[next] {
-                    faces_it[next] = false;
-                    open.push(next);
-                }
-            }
-        }
-        // one connected piece has to lie below the whole drawing, or it falls over an edge or into
-        // a hole
-        let flat = area.region(tolerance)?;
-        let wanted = flat
-            .loops()
-            .iter()
-            .fold(0.0, |sum, l| sum + polygon_area(l));
-        if covered < wanted * (1.0 - ROUNDING) - LEAST_AREA {
-            let place = patch.gap_in(&flat, plane)?.unwrap_or(middle);
-            return Err(DetailErrorKind::OffFace.at(place));
-        }
-        Ok(patch)
-    }
-
-    /// The surface below each area of a drawing
-    pub(super) fn patches_below(
-        &self,
-        drawing: &[Profile],
-        plane: Plane,
-        most_stretch: f64,
-        tolerance: Tolerance,
-    ) -> Result<Below, DetailError> {
-        let n = plane.normal().vector();
-        let heights = Span::of(self.points().iter().map(|&p| (p - plane.origin()).dot(n)));
-        let column = Span {
-            low: heights.low - 1.0,
-            high: heights.high + 1.0,
-        };
-        let mut cosine = 1.0_f64;
-        let mut patches = Vec::with_capacity(drawing.len());
-        for area in drawing {
-            let patch = self.patch_below(area, plane, column, tolerance)?;
-            let (slope, place) = patch.steepest(n);
-            cosine = cosine.min(slope);
-            let stretch = 1.0 / cosine;
-            let is_even = stretch <= most_stretch;
-            if !is_even {
-                return Err(DetailErrorKind::TooSteep
-                    .at(place)
-                    .with_room(Room::Stretch {
-                        found: stretch,
-                        most: most_stretch,
-                    }));
-            }
-            patches.push(patch);
-        }
-        Ok(Below { patches, cosine })
-    }
-
     /// Raises a drawing from any surface, such as a ball or a free shape
     ///
     /// The drawing lies on `plane` and falls onto the part against the normal of the plane. The
-    /// first surface that it meets rises along the normal by `height` and keeps its shape, so the
+    /// first surface below the plane rises along the normal by `height` and keeps its shape, so the
     /// letters follow the surface. Where the surface leans, the drawing gets longer and the height
     /// square to the surface smaller, and the result tells how much. More than `most_stretch` is
     /// refused, see [`MOST_STRETCH`](crate::MOST_STRETCH)
+    ///
+    /// What lies over the plane does not count, so a plane between a roof and a floor puts the
+    /// drawing on the floor. A plane inside of the material is refused with `StartsInside`. All of
+    /// an area has to land on one piece of surface that hangs together and does not pass over itself
+    /// there. Over an edge or a hole, and where a part of it would land on a shelf above the rest, it
+    /// is refused with `OffFace`
     ///
     /// Faces are numbered as in [`raised`](Self::raised), but all walls of an area are
     /// `FaceNumber::wall(0)`
@@ -453,15 +271,15 @@ impl Solid {
         tolerance: Tolerance,
     ) -> Result<Projected, DetailError> {
         check_depth(height)?;
-        let below = self.patches_below(drawing, plane, most_stretch, tolerance)?;
+        let landed = self.landed(drawing, plane, most_stretch, tolerance)?;
         let heights = Span {
             low: -REACH_OUT,
             high: height,
         };
-        let tool = sweep_patches(&below.patches, heights)?;
+        let tool = sweep_landed(&landed.areas, heights)?;
         let solid = tool.raise(self)?;
-        tool.check_below(self, &below.patches, plane, REACH_OUT)?;
-        Ok(below.projected(solid, height))
+        tool.check_below(self, &landed.areas, plane, REACH_OUT)?;
+        Ok(landed.projected(solid, height))
     }
 
     /// Engraves a drawing into any surface, such as a ball or a free shape. See
@@ -475,19 +293,19 @@ impl Solid {
         tolerance: Tolerance,
     ) -> Result<Projected, DetailError> {
         check_depth(depth)?;
-        let below = self.patches_below(drawing, plane, most_stretch, tolerance)?;
+        let landed = self.landed(drawing, plane, most_stretch, tolerance)?;
         let heights = Span {
             low: -depth,
             high: REACH_OUT,
         };
-        let tool = sweep_patches(&below.patches, heights)?;
+        let tool = sweep_landed(&landed.areas, heights)?;
         let solid = tool.engrave(self, Floor::Whole)?;
-        tool.check_below(self, &below.patches, plane, depth)?;
-        Ok(below.projected(solid, depth))
+        tool.check_below(self, &landed.areas, plane, depth)?;
+        Ok(landed.projected(solid, depth))
     }
 }
 
-impl Below {
+impl Landed {
     fn projected(&self, solid: Solid, depth: f64) -> Projected {
         Projected {
             solid,
@@ -503,13 +321,14 @@ impl Tool {
     fn check_below(
         &self,
         part: &Solid,
-        patches: &[Patch],
+        areas: &[Landing],
         plane: Plane,
         depth: f64,
     ) -> Result<(), DetailError> {
         let n = plane.normal().vector();
-        let whole = patches.iter().fold(0.0, |sum, p| sum + p.shadow(n) * depth);
-        let slack: f64 = patches.iter().map(|p| p.slack(depth)).sum();
+        let shadows = areas.iter().map(|a| a.patch.shadow(n) * depth);
+        let whole = shadows.fold(0.0, |sum, own| sum + own);
+        let slack: f64 = areas.iter().map(|a| a.patch.slack(depth)).sum();
         let off = (self.shared(part)?.volume() - whole).abs();
         if off > LEAST_AREA + ROUNDING * whole + slack {
             return Err(DetailErrorKind::OffFace.at(self.spot_outside(&self.lows, part)));
