@@ -25,6 +25,7 @@ mod budget;
 mod design;
 mod digest;
 mod drawing;
+mod edge;
 mod export;
 mod face;
 mod fault;
@@ -59,6 +60,7 @@ pub use budget::Budget;
 pub use design::Design;
 pub use digest::Digest;
 pub use drawing::{Drawing, Loop};
+pub use edge::{Across, RadiusAt, RoundRoom};
 pub use export::Export;
 pub use face::{Corner, Edge, EdgeShape, Edges, Face, Faces, Surface};
 pub use fault::{Fault, FaultCode, FaultDetails, FaultPlace, Result};
@@ -111,3 +113,7 @@ struct MeasuringGuide;
 #[cfg(doctest)]
 #[doc = include_str!("../../../docs/fields.md")]
 struct FieldsGuide;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/edges.md")]
+struct EdgesGuide;

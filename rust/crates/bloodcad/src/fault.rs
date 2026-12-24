@@ -108,6 +108,12 @@ codes! {
     BadOptions = "bad_options",
     /// A joint finds no room in the cut
     NoRoom = "no_room",
+    /// A round or a chamfer does not fit on the edges
+    NoEdgeRoom = "no_edge_room",
+    /// No round or chamfer can follow an edge, or outward and inward edges meet badly
+    BadEdge = "bad_edge",
+    /// The faces around an opening do not meet, so nothing closes it
+    CannotClose = "cannot_close",
     /// The bytes are no font that this program reads
     BadFont = "bad_font",
     /// The font has no letter for a character
