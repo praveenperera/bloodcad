@@ -115,3 +115,53 @@ fn a_space_behind_the_dot_of_a_case_changes_once() {
     assert_eq!(formatted(written), neat);
     assert_eq!(formatted(neat), neat);
 }
+
+#[test]
+fn a_comment_stands_above_the_line_that_it_is_about() {
+    let text = "fn f(own: Solid) -> Result<Solid> {
+// first
+let long =
+// one
+1mm + // two
+// three
+2mm
+own
+// a hole
+// for the screw
+.cut(own)?
+/* and a rim */
+.chamfer(
+// all of them
+edges(),
+long
+// no more
+)?
+// the end
+}
+// behind
+";
+    let neat = "fn f(own: Solid) -> Result<Solid> {
+    // first
+    let long =
+        // one
+        1mm + // two
+        // three
+        2mm
+    own
+        // a hole
+        // for the screw
+        .cut(own)?
+        /* and a rim */
+        .chamfer(
+            // all of them
+            edges(),
+            long
+            // no more
+        )?
+    // the end
+}
+// behind
+";
+    assert_eq!(formatted(text), neat);
+    assert_eq!(formatted(neat), neat);
+}
