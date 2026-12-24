@@ -142,3 +142,44 @@ fn the_steps_of_a_coarse_arc_are_no_cones() {
         assert_eq!(cones, 0, "{:?}", told(&read));
     }
 }
+
+#[test]
+fn a_short_step_belongs_to_its_hole_far_from_the_origin() {
+    // the axis of a wall of a few hundredths of a millimeter leans in a file, which is much at the origin
+    let steps = [(1.5, 0.7), (2.6, 0.22), (2.1, 0.08)];
+    let sleeve = turned(&[
+        [1.5, 0.0],
+        [9.0, 0.0],
+        [9.0, 1.0],
+        [2.1, 1.0],
+        [2.1, 0.92],
+        [2.6, 0.92],
+        [2.6, 0.7],
+        [1.5, 0.7],
+    ]);
+    for degrees in (0..12).map(|i| 30.0 * f64::from(i) + 10.0) {
+        let place = Affine::turn_x(degrees)
+            .then(Affine::turn_z(41.0))
+            .then(Affine::shift(v3(75.0, -72.0, 66.0)));
+        let read = stored(&sleeve.moved(place).unwrap());
+        let read = read.with_surfaces_found(None).unwrap();
+        let t = read.topology().unwrap();
+        let all = t.features();
+        let rows = all.iter().filter_map(|f| f.row()).filter(|r| r.hollow);
+        let rows: Vec<_> = rows.collect();
+        assert_eq!(rows.len(), 3);
+        // each step tells the whole hole
+        for row in rows {
+            let row = if (row.steps[0].from - 1.5).abs() < 0.01 {
+                row.clone()
+            } else {
+                row.clone().turned()
+            };
+            assert_eq!(row.steps.len(), 3, "{degrees}: {}", told(&read).join("; "));
+            for (step, (radius, length)) in row.steps.iter().zip(steps) {
+                assert_near(step.from, radius, 1e-3);
+                assert_near(step.length, length, 1e-3);
+            }
+        }
+    }
+}
