@@ -1,73 +1,77 @@
-# What printed bars of others broke at. `case` is the file of this folder with the shape, the holds and the load
-#   from SOURCE printed|plotted|worked-out PLACE        where the loads below stand, and whether they were read off a plot or worked out
-#   case MATERIAL pulled AREA|bent real R own ALONG ACROSS loads N N ...        every single bar
-#   case MATERIAL ...                                      mean N of COUNT      where the source gives only that
+# What printed bars of others broke at. `case` is the file of this folder with the shape, the holds and the load, or - for a plain bar
+#   from SOURCE chose|seen|tests printed|plotted|worked-out PLACE
+#        chose: the rule for limits comes from these rows, so they cannot prove it. seen: known before the rule, without a part in it
+#        tests: looked at only after the rule was written down
+#        PLACE: where the loads below stand, and whether they were read off a plot or worked out
+#   case MATERIAL pulled AREA|bent real R own MEAN weakest ONE across ACROSS loads N N ...        every single bar
+#   case MATERIAL ...                                                        mean N of COUNT      where the source gives only that
 # AREA: what is left beside the notch or hole as drawn, in mm2. real: how much stronger the measured section is than the drawn one: width
 # times thickness of a pulled bar, width times width times thickness of a bent one, as a mean of the row. A - means it is not said
-# own: the tensile strength in MPa that the same source measured on its own bars, along and across the layers. A - means it is not said
+# own: the tensile strength in MPa that the same source measured on its own plain bars along the layers: the mean, the weakest single bar,
+# and the mean across the layers. A - means it is not said
 # from: the source, as listed in docs/strength-check.md
 
-from ahmed-2018 printed Table 5
-bend-sharp PLA bent real 1.098 own 42.9 - loads 1009 1049 1063 810 847 879 884 862
-bend-u1 PLA bent real 1.072 own 42.9 - loads 1096 1050 1054 813 865 803 895 926 850
-bend-u3 PLA bent real 1.063 own 42.9 - loads 1144 1131 1134 875 873 874 923 930
-from ahmed-2018 printed Table 6
-bend-open-04 PLA bent real 1.044 own 42.9 - loads 990 1015 996 701 786 776 660 640 647
-bend-open-1 PLA bent real 1.063 own 42.9 - loads 919 939 924 696 690 693 649 636 641
-bend-open-3 PLA bent real 1.023 own 42.9 - loads 887 902 907 773 692 701 753 744 734
-from ahmed-2018 printed Table 3
-pull-u05 PLA pulled 60 real 1.080 own 42.9 - loads 3234 3212 3218 2861 2815 2824 2777 2861 2713
-pull-u1 PLA pulled 60 real 1.063 own 42.9 - loads 3355 3311 3327 3274 3262 3260 3206 3182 3174
-pull-u3 PLA pulled 60 real 1.083 own 42.9 - loads 3330 3307 3294 2986 2706 3099 3179 3230 3163
-from ahmed-2018 printed Table 4
-pull-open-05 PLA pulled 60 real 1.080 own 42.9 - loads 3302 3329 3325 3057 3108 3068 2858 3015 2960
-pull-open-1 PLA pulled 60 real 1.080 own 42.9 - loads 2670 3031 2669 2543 2889 2472 2939 2893 2825
-pull-open-3 PLA pulled 60 real 1.048 own 42.9 - loads 3195 3297 3216 3142 3195 3069 2826 2872 2997
+from ahmed-2018 seen printed Table 5
+bend-sharp PLA bent real 1.098 own 42.9 weakest 37.7 across - loads 1009 1049 1063 810 847 879 884 862
+bend-u1 PLA bent real 1.072 own 42.9 weakest 37.7 across - loads 1096 1050 1054 813 865 803 895 926 850
+bend-u3 PLA bent real 1.063 own 42.9 weakest 37.7 across - loads 1144 1131 1134 875 873 874 923 930
+from ahmed-2018 seen printed Table 6
+bend-open-04 PLA bent real 1.044 own 42.9 weakest 37.7 across - loads 990 1015 996 701 786 776 660 640 647
+bend-open-1 PLA bent real 1.063 own 42.9 weakest 37.7 across - loads 919 939 924 696 690 693 649 636 641
+bend-open-3 PLA bent real 1.023 own 42.9 weakest 37.7 across - loads 887 902 907 773 692 701 753 744 734
+from ahmed-2018 chose printed Table 3
+pull-u05 PLA pulled 60 real 1.080 own 42.9 weakest 37.7 across - loads 3234 3212 3218 2861 2815 2824 2777 2861 2713
+pull-u1 PLA pulled 60 real 1.063 own 42.9 weakest 37.7 across - loads 3355 3311 3327 3274 3262 3260 3206 3182 3174
+pull-u3 PLA pulled 60 real 1.083 own 42.9 weakest 37.7 across - loads 3330 3307 3294 2986 2706 3099 3179 3230 3163
+from ahmed-2018 chose printed Table 4
+pull-open-05 PLA pulled 60 real 1.080 own 42.9 weakest 37.7 across - loads 3302 3329 3325 3057 3108 3068 2858 3015 2960
+pull-open-1 PLA pulled 60 real 1.080 own 42.9 weakest 37.7 across - loads 2670 3031 2669 2543 2889 2472 2939 2893 2825
+pull-open-3 PLA pulled 60 real 1.048 own 42.9 weakest 37.7 across - loads 3195 3297 3216 3142 3195 3069 2826 2872 2997
 
-from ng-2020 printed Table 4
-bend-sharp ABS bent real 1.020 own 23.0 - loads 500 519 552 394 395 411 397 406 470
-bend-u1 ABS bent real 0.997 own 23.0 - loads 556 620 542 488 491 438 460 450 434
-bend-u3 ABS bent real 0.987 own 23.0 - loads 594 442 550 442 454 444 455 435 433
-from ng-2020 printed Table 5
-bend-open-04 ABS bent real 1.002 own 23.0 - loads 463 419 488 385 401 368 329 345 359
-bend-open-1 ABS bent real 1.006 own 23.0 - loads 462 454 420 336 394 385 399 387 398
-bend-open-3 ABS bent real 0.999 own 23.0 - loads 452 451 486 368 392 352 366 372 379
-from ng-2020 printed Table 2
-pull-u05 ABS pulled 60 real 1.001 own 23.0 - loads 902 1106 1588 1191 1297 1176 1122 1182 1353
-pull-u1 ABS pulled 60 real 1.001 own 23.0 - loads 1758 1839 1781 1474 1290 1440 1468 1101 1410
-pull-u3 ABS pulled 60 real 0.993 own 23.0 - loads 1670 1679 1214 1309 1474 1352 1397 1495 1211
-from ng-2020 printed Table 3
-pull-open-05 ABS pulled 60 real 0.996 own 23.0 - loads 1366 1373 1261 1223 1358 1220 1285 1225 1174
-pull-open-1 ABS pulled 60 real 0.997 own 23.0 - loads 1529 1415 1532 1397 1455 1379 1237 1361 1161
-pull-open-3 ABS pulled 60 real 0.995 own 23.0 - loads 1262 963 1404 1193 1359 1302 1491 1301 1444
+from ng-2020 seen printed Table 4
+bend-sharp ABS bent real 1.020 own 23.0 weakest 19.9 across - loads 500 519 552 394 395 411 397 406 470
+bend-u1 ABS bent real 0.997 own 23.0 weakest 19.9 across - loads 556 620 542 488 491 438 460 450 434
+bend-u3 ABS bent real 0.987 own 23.0 weakest 19.9 across - loads 594 442 550 442 454 444 455 435 433
+from ng-2020 seen printed Table 5
+bend-open-04 ABS bent real 1.002 own 23.0 weakest 19.9 across - loads 463 419 488 385 401 368 329 345 359
+bend-open-1 ABS bent real 1.006 own 23.0 weakest 19.9 across - loads 462 454 420 336 394 385 399 387 398
+bend-open-3 ABS bent real 0.999 own 23.0 weakest 19.9 across - loads 452 451 486 368 392 352 366 372 379
+from ng-2020 chose printed Table 2
+pull-u05 ABS pulled 60 real 1.001 own 23.0 weakest 19.9 across - loads 902 1106 1588 1191 1297 1176 1122 1182 1353
+pull-u1 ABS pulled 60 real 1.001 own 23.0 weakest 19.9 across - loads 1758 1839 1781 1474 1290 1440 1468 1101 1410
+pull-u3 ABS pulled 60 real 0.993 own 23.0 weakest 19.9 across - loads 1670 1679 1214 1309 1474 1352 1397 1495 1211
+from ng-2020 chose printed Table 3
+pull-open-05 ABS pulled 60 real 0.996 own 23.0 weakest 19.9 across - loads 1366 1373 1261 1223 1358 1220 1285 1225 1174
+pull-open-1 ABS pulled 60 real 0.997 own 23.0 weakest 19.9 across - loads 1529 1415 1532 1397 1455 1379 1237 1361 1161
+pull-open-3 ABS pulled 60 real 0.995 own 23.0 weakest 19.9 across - loads 1262 963 1404 1193 1359 1302 1491 1301 1444
 
-from cicero-2020 printed Table 2
-small-u025 ABS bent real 1 own 51.7 - loads 89.93 89.48
-small-u025 ABS bent real 1 own 60.8 - loads 103.18 106.52
-small-u1 ABS bent real 1 own 51.7 - loads 85.95 90.52
-small-u1 ABS bent real 1 own 60.8 - loads 108.77 107.56
-small-u2 ABS bent real 1 own 51.7 - loads 101.33 102.97
-small-u2 ABS bent real 1 own 60.8 - loads 112.9 114.77
+from cicero-2020 seen printed Table 2
+small-u025 ABS bent real 1 own 51.7 weakest 48.7 across - loads 89.93 89.48
+small-u025 ABS bent real 1 own 60.8 weakest 60.2 across - loads 103.18 106.52
+small-u1 ABS bent real 1 own 51.7 weakest 48.7 across - loads 85.95 90.52
+small-u1 ABS bent real 1 own 60.8 weakest 60.2 across - loads 108.77 107.56
+small-u2 ABS bent real 1 own 51.7 weakest 48.7 across - loads 101.33 102.97
+small-u2 ABS bent real 1 own 60.8 weakest 60.2 across - loads 112.9 114.77
 
-from jmmp-2025 printed page 11
-slot-u05 PETG bent real - own 33.1 - mean 417 of 5
-slot-u05 PETG bent real - own 29.9 - mean 440 of 5
+from jmmp-2025 seen printed page 11
+slot-u05 PETG bent real - own 33.1 weakest - across - mean 417 of 5
+slot-u05 PETG bent real - own 29.9 weakest - across - mean 440 of 5
 
-from azcaray-2026 printed Table 4
-crack-along PETG bent real - own 41.68 - loads 292.1 282.5 262.6
+from azcaray-2026 seen printed Table 4
+crack-along PETG bent real - own 41.68 weakest 39.89 across - loads 292.1 282.5 262.6
 # the source measured across the lines of a layer, 12.26 MPa, but not across layers
-crack-across PETG bent real - own - - loads 140.3 119.4 133.7
+crack-across PETG bent real - own - weakest - across - loads 140.3 119.4 133.7
 
 # the source gives the stress on what is left beside the hole, 34.35 and 34.28 MPa, here times 9 x 3.2 mm
-from seifollahi-2025 worked-out Table 5
-pull-hole PLA pulled 28.8 real 1 own 37.23 - loads 989 987
+from seifollahi-2025 chose worked-out Table 5
+pull-hole PLA pulled 28.8 real 1 own 37.23 weakest 37.134 across - loads 989 987
 
 # layers of 0.2 mm from a nozzle of 0.4 mm
-from kuznetsov-2018 printed Table 1
-tube-across PLA bent real - own - - mean 576 of 3
+from kuznetsov-2018 seen printed Table 1
+tube-across PLA bent real - own - weakest - across - mean 576 of 3
 
 # its strength is that of the maker of the plastic, 61 MPa, so it is not said here
-from bojan-2024 printed slide 9
-hook-16 PLA bent real - own - - loads 1441
-hook-24 PLA bent real - own - - loads 1370
-hook-32 PLA bent real - own - - loads 985
+from bojan-2024 seen printed slide 9
+hook-16 PLA bent real - own - weakest - across - loads 1441
+hook-24 PLA bent real - own - weakest - across - loads 1370
+hook-32 PLA bent real - own - weakest - across - loads 985

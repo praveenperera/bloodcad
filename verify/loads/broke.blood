@@ -9,6 +9,24 @@ namespace loads
     WorkedOut
 }
 
+/// What the source has to do with the rule for limits. Rows that chose it cannot prove it
+@derive(Copy, Eq, std.Show) pub enum Role {
+    Chose
+    /// Known before the rule, without a part in it
+    Seen
+    /// Looked at only after the rule was written down
+    Tests
+}
+
+/// A tensile strength in MPa that a source measured on its own plain bars
+@derive(Copy, Eq, std.Show) pub struct Strength { mean: f64, weakest: Option<f64> }
+/// A mean says little about a single bar. This is how much weaker one may be
+pub const SPREAD: f64 = 1.5
+/// How far a load has to stay below the low end if nobody states anything else
+pub const SAFETY: f64 = 2.0
+/// What the weakest single bar bears, or what the mean lets hope for where the source has no more
+pub fn Strength.low(s: Strength) -> f64 { s.weakest ?? s.mean / SPREAD }
+
 /// What was done to the bars. A pull uses the whole section, while a bend pulls hard only at one side
 @derive(Copy, Eq, std.Show) pub enum Done { Pulled { area: f64 }, Bent }
 
@@ -17,17 +35,19 @@ namespace loads
 
 /// Bars of one kind from one source, all broken by a load at the same place
 pub struct Broke {
-    case: str
+    /// The file with the shape, or none for a plain bar
+    case: Option<str>
     plastic: str
     source: str
+    role: Role
     origin: Origin
     /// The table, page or slide with the loads
     place: str
     done: Done
     /// How much stronger the measured section is than the drawn one, where the source gives both
     real: Option<f64>
-    /// The tensile strength of the source's own bars in MPa, along the layers and across them, where it says one
-    along: Option<f64>
+    /// The strength of the source's own bars along the layers, and the mean across them, where it says one
+    along: Option<Strength>
     across: Option<f64>
     loads: Loads
 }
@@ -36,7 +56,7 @@ pub fn Broke.mean(b: Broke) -> f64 { match b.loads { .Mean { load, .. } => load,
 /// Reads `published/broke.txt`, which explains its own lines
 pub fn Broke.parse(text: str) -> Vec<Broke> fails { Trouble } {
     let out: Vec<Broke> = []
-    let (row, source, origin, place): (u64, str, Origin, str) = (0, "", .Printed, "")
+    let (row, source, role, origin, place): (u64, str, Role, Origin, str) = (0, "", .Seen, .Printed, "")
     for line in text.lines() {
         row += 1
         let words = words_of(line.split("#")[0])
@@ -45,6 +65,7 @@ pub fn Broke.parse(text: str) -> Vec<Broke> fails { Trouble } {
         let case = rest.word()?
         if case == "from" {
             source = rest.word()?
+            role = match rest.word()? { "chose" => Role.Chose, "seen" => .Seen, "tests" => .Tests, _ => { rest.at -= 1; fail rest.wrong("chose, seen or tests") } }
             origin = match rest.word()? { "printed" => Origin.Printed, "plotted" => .Plotted, "worked-out" => .WorkedOut, _ => { rest.at -= 1; fail rest.wrong("printed, plotted or worked-out") } }
             place = std.text.join(rest.words[rest.at..rest.words.len()].to_vec(), " ")
             if place.is_empty() { fail rest.wrong("the table or page") }
@@ -56,7 +77,14 @@ pub fn Broke.parse(text: str) -> Vec<Broke> fails { Trouble } {
         rest.want("real")?
         let real = rest.maybe()?
         rest.want("own")?
-        let (along, across) = (rest.maybe()?, rest.maybe()?)
+        let mean = rest.maybe()?
+        rest.want("weakest")?
+        let weakest = rest.maybe()?
+        let along: Option<Strength> = match mean { .Some(mean) => Option.Some(Strength { mean, weakest }), .None => .None }
+        if along.is_none() && weakest.is_some() { fail rest.wrong("a mean beside the weakest bar") }
+        rest.want("across")?
+        let across = rest.maybe()?
+        if case == "-" && done == .Bent { fail rest.wrong("a case for a bent bar") }
         let loads = match rest.word()? {
             "loads" => {
                 let all: Vec<f64> = []
@@ -68,7 +96,7 @@ pub fn Broke.parse(text: str) -> Vec<Broke> fails { Trouble } {
             _ => { rest.at -= 1; fail rest.wrong("loads or mean") }
         }
         if rest.at < rest.words.len() { fail rest.wrong("the end of the line") }
-        out.push(Broke { case, plastic, source: source.clone(), origin, place: place.clone(), done, real, along, across, loads })
+        out.push(Broke { case: if case == "-" { .None } else { .Some(case) }, plastic, source: source.clone(), role, origin, place: place.clone(), done, real, along, across, loads })
     }
     out
 }
@@ -87,38 +115,45 @@ pub fn Broke.for_each_newton(b: Broke, c: Case, e: Expected) -> (Band, Band) {
 }
 pub fn Band.times(b: Band, k: f64) -> Band { Band { low: b.low * k, high: b.high * k } }
 
-/// What a check of the stress would have said about loads that did break bars
-@derive(Copy, Eq, std.Show) pub struct Missed {
-    asked: u64 = 0
-    /// It would have said "holds"
-    holds: u64 = 0
-    /// Near an edge it is above the limit, and farther away below it
-    unclear: u64 = 0
-    /// The least stress that broke one, as a share of its own strength
-    least: f64 = 1e9
-}
-fn Missed.add(mut m: Missed, load: f64, each: Band, strength: f64) {
-    m.asked += 1
-    if load * each.high <= strength { m.holds += 1 } else if load * each.low <= strength { m.unclear += 1 }
-    m.least = std.f64.min(m.least, load * each.high / strength)
-}
-/// For single bars, and for rows by their mean. A row without a strength of its own says nothing here, and one without single loads
-/// counts only as a row
-pub fn missed(all: [(Broke, Band)]) -> (Missed, Missed) {
-    let (bars, rows) = (Missed {}, Missed {})
-    for (one, each) in all {
-        let .Some(strength) = one.along else { continue }
-        rows.add(one.mean(), each, strength)
-        if one.loads is .Each { all: loads } { for load in loads { bars.add(load, each, strength) } }
-    }
-    (bars, rows)
-}
 /// The pull for each N if it spread evenly over what is left of a pulled bar, as it does in one without a notch
 pub fn Broke.evenly(b: Broke) -> Option<Band> {
     match b.done { .Bent => .None, .Pulled { area } => { let each = 1.0 / area / (b.real ?? 1.0); .Some(Band { low: each, high: each }) } }
 }
-pub fn Missed.words(m: Missed) -> str {
-    if m.asked == 0 { return "none" }
-    let more = if m.least < 1.0 { "\"holds\" is right for all of them only with a limit ${digits(1.0 / m.least, 3)} times lower" } else { "the weakest bore ${digits(m.least, 3)} times the limit" }
-    "${m.holds} of ${m.asked} (${digits(100.0 * m.holds.to_f64() / m.asked.to_f64(), 2)} %) broke at a load that it calls \"holds\", ${m.unclear} more at one where it is not clear; $more"
+
+/// How many broken bars a check of the stress would have called "holds" at the very load that broke them, by four limits
+@derive(Eq, std.Show) pub struct Rate {
+    bars: u64 = 0
+    mean: u64 = 0
+    /// By the mean over `SPREAD`, also where the weakest bar is known, since this is what the number has to stand for
+    spread: u64 = 0
+    low: u64 = 0
+    /// By the low end over `SAFETY`, which is the rule. More than 0 means that the rule is wrong
+    safe: u64 = 0
+    /// Up to which share of its breaking load each bar still gets "holds" by the rule, from the least on
+    shares: Vec<f64> = []
+}
+/// Rows without a strength of their own say nothing here, nor do those with a mean alone, which hides the weak ones
+pub fn rate(all: [(Broke, Band)]) -> Rate {
+    let r = Rate {}
+    for (one, each) in all {
+        let .Some(strength) = one.along else { continue }
+        let .Each { all: loads } = one.loads else { continue }
+        for load in loads {
+            let stress = load * each.high
+            r.bars += 1
+            if stress <= strength.mean { r.mean += 1 }
+            if stress <= strength.mean / SPREAD { r.spread += 1 }
+            if stress <= strength.low() { r.low += 1 }
+            if stress <= strength.low() / SAFETY { r.safe += 1 }
+            r.shares.push(strength.low() / SAFETY / stress)
+        }
+    }
+    r.shares.sort()
+    r
+}
+pub fn Rate.words(r: Rate) -> str {
+    if r.bars == 0 { return "no single bars" }
+    let few: Vec<f64> = [x for x in r.shares if x < 0.25]
+    let last = r.shares.len() - 1
+    "of ${r.bars} bars that broke, it calls \"holds\": ${r.mean} with the mean strength as limit, ${r.spread} with ${short(SPREAD)} times less, ${r.low} with the low end, ${r.safe} with the low end and a safety of ${short(SAFETY)}. By this last rule a bar gets \"holds\" up to ${digits(r.shares[last / 2], 2)} of its breaking load in the middle case, ${digits(r.shares[0], 2)} in the least and ${digits(r.shares[last], 2)} in the most, and ${few.len()} bars get it only below a quarter"
 }

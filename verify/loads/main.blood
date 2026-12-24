@@ -152,22 +152,30 @@ fn faults(subject: Subject, names: [str]) -> u8 needs { Machine } fails { Troubl
 /// finds the stress in each kind of bar
 fn published() -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { Trouble, std.sys.IoError } {
     let source = ""
-    let (pulled, bent, evenly): (Vec<(Broke, Band)>, Vec<(Broke, Band)>, Vec<(Broke, Band)>) = ([], [], [])
+    let (peaks, evenly): (Vec<(Broke, Band)>, Vec<(Broke, Band)>) = ([], [])
     for one in Broke.parse(text_of("published/broke.txt")?)? {
-        let own = stored("published", one.case)?
         if one.source != source { source = one.source.clone(); tell(source)? }
-        let (each, across) = one.for_each_newton(own.case, own.expected)
+        let even = one.evenly()
+        let (each, across) = match one.case {
+            .Some(case) => { let own = stored("published", case)?; one.for_each_newton(own.case, own.expected) }
+            // a plain bar needs no reference
+            .None => (even ?? Band { low: 0.0, high: 0.0 }, Band { low: 0.0, high: 0.0 })
+        }
         let (load, count) = (one.mean(), match one.loads { .Each { all } => all.len(), .Mean { count, .. } => count })
         let from = match one.origin { .Printed => "", .Plotted => ", read off a plot", .WorkedOut => ", worked out from a stress" }
-        let said = "  ${one.case}, ${one.plastic}, ${one.place}$from: $count broke at ${short(load.round())} N on average. Pull along the layers ${each.times(load).words()} MPa, across them ${across.times(load).words()} MPa"
-        if one.along is .Some(strength) { said.push(". Its own strength is $strength MPa, so it bore ${digits(load * each.low / strength, 3)} to ${digits(load * each.high / strength, 3)} times what a check of the stress allows") }
+        let said = "  ${one.case ?? "plain bar"}, ${one.plastic}, ${one.place}$from: $count broke at ${short(load.round())} N on average. Pull along the layers ${each.times(load).words()} MPa, across them ${across.times(load).words()} MPa"
+        if one.along is .Some(strength) { said.push(". Its own strength is ${strength.mean} MPa, so it bore ${digits(load * each.low / strength.mean, 3)} to ${digits(load * each.high / strength.mean, 3)} times what a check of the stress allows") }
         if one.real is .None { said.push(". The sizes of the single bars are not said") }
         tell(said)?
-        if one.evenly() is .Some(even) { evenly.push((one.clone(), even)); pulled.push((one.clone(), each)) } else { bent.push((one.clone(), each)) }
+        if even is .Some(own) { evenly.push((one.clone(), own)) }
+        peaks.push((one.clone(), each))
     }
-    for (name, all) in [("bars that were pulled, by the largest stress", pulled), ("bars that were pulled, by the mean stress over what is left of them", evenly), ("bars that were bent, by the largest stress", bent)] {
-        let (bars, rows) = missed(all)
-        tell("$name\n  single bars: ${bars.words()}\n  rows, by their mean: ${rows.words()}")?
+    for (role, title) in [(Role.Chose, "rows that chose the rule"), (.Seen, "rows known before the rule"), (.Tests, "rows that test the rule")] {
+        tell(title)?
+        let pulled: Vec<(Broke, Band)> = [(one.clone(), each) for (one, each) in peaks if one.role == role && one.done != .Bent]
+        let bent: Vec<(Broke, Band)> = [(one.clone(), each) for (one, each) in peaks if one.role == role && one.done == .Bent]
+        let even: Vec<(Broke, Band)> = [(one.clone(), each) for (one, each) in evenly if one.role == role]
+        tell("  pulled, by the largest stress: ${rate(pulled).words()}\n  pulled, by the mean stress over what is left: ${rate(even).words()}\n  bent, by the largest stress: ${rate(bent).words()}")?
     }
     0
 }
