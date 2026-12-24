@@ -693,3 +693,39 @@ fn an_open_end_goes_out_through_a_lid_a_bevel_a_shoulder_and_a_slanted_end() {
         }
     }
 }
+
+#[test]
+fn an_open_end_goes_out_through_a_rim_that_leans_inwards() {
+    // a wall of 3 mm around the middle of a ball, cut square to it at 50 degrees above and below. The
+    // other side of the rim lies in front of each of its ends
+    let at = |r: f64, degrees: f64| {
+        let (s, c) = sin_cos_degrees(degrees);
+        v2(r * c, r * s)
+    };
+    let mut wall = Path::start(at(20.0, -50.0)).unwrap();
+    wall.arc_through(at(20.0, 0.0), at(20.0, 50.0))
+        .unwrap()
+        .line_to(at(17.0, 50.0))
+        .unwrap()
+        .arc_through(at(17.0, 0.0), at(17.0, -50.0))
+        .unwrap();
+    let part = turned(wall, PLAIN);
+    for (r, side) in [(20.0, 1.0), (17.0, -1.0)] {
+        let on = part.skin_at(v3(0.0, -r, 0.0), Direction::Z).unwrap();
+        for (pattern, low, high) in ALL_OPEN {
+            let length = if low == Open { 40.0 } else { 34.0 * r / 20.0 };
+            let o = GripOptions {
+                length,
+                ..deep(pattern, low, high)
+            };
+            let g = cut(&part, &on, o);
+            assert_one_body(&g.solid, &part);
+            // the grooves get to both ends, and nowhere deeper than they should
+            let deepest = corners(&g.solid, START_FACE.behind(&part))
+                .into_iter()
+                .map(|p| side * (r - p.len()))
+                .fold(0.0, f64::max);
+            assert!(deepest < 0.8 + 0.01, "{pattern:?} {deepest}");
+        }
+    }
+}

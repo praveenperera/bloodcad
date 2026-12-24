@@ -27,6 +27,11 @@ const LEAST_RISE: f64 = 1e-3;
 /// The same for an end that does not look outwards
 const LEAST_RISE_INWARD: f64 = 0.1;
 
+/// An end that looks the way that the grooves go by more than this, as a cosine, cuts across the wall
+/// and is no hollow. The rim of a bowl leans inwards like the inside of a funnel, with the other side
+/// of the bowl in front of it
+const LEAST_RISE_ACROSS: f64 = 0.9;
+
 /// How far past an end the way on is looked at, in mm
 const PAST: f64 = 10.0 * SPECK;
 
@@ -109,10 +114,11 @@ impl<'a> Exits<'a> {
             LEAST_RISE_INWARD
         };
         for (past, left) in [(way, self.band.high - s), (way * -1.0, s - self.band.low)] {
-            if seen.normal.dot(past) < least {
+            let rise = seen.normal.dot(past);
+            if rise < least {
                 continue;
             }
-            if !looks_out && self.rim.is_hollow(seen.corners) {
+            if !looks_out && rise < LEAST_RISE_ACROSS && self.rim.is_hollow(seen.corners) {
                 return Ok(false);
             }
             return self.is_free(middle, past, left);

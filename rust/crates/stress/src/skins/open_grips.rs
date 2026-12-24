@@ -12,8 +12,8 @@ use bloodcad_kernel::{
     cylinder, revolve, v2, v3,
 };
 
-use super::grips::pattern;
-use super::{SkinVerdict, above, check_file};
+use super::grips::{GripCase, pattern};
+use super::{Host, SkinVerdict, above, check_file};
 use crate::dice::Dice;
 
 /// Closer to a decision than this, in mm, a case tells nothing. The facets of the part are off by
@@ -323,8 +323,64 @@ impl OpenGrip {
     }
 }
 
+/// Lets a grip run out over the end of a bent wall, which is always thicker than the grooves are deep
+fn bent_judge(seed: u64) -> SkinVerdict {
+    let mut v = SkinVerdict::default();
+    let Some(case) = GripCase::anywhere(Host::Bulge, seed) else {
+        return v;
+    };
+    let (wall, o) = (&case.wall, &case.options);
+    let ends = [o.low, o.high];
+    // an end that runs out has to do so on the wall
+    let is_on_wall = 0.5 * o.length < wall.reach - MARGIN;
+    if !ends.contains(&GripEnd::Open) || !is_on_wall && ends != [GripEnd::Open; 2] {
+        return v;
+    }
+    let what = format!(
+        "{o:?} up {:?} on a radius of {}, tube {}, side {}, lean {}, reach {}",
+        case.up, wall.radius, wall.tube, wall.side, wall.lean, wall.reach
+    );
+    match case.cut() {
+        Ok(grip) => {
+            let count = |s: &Solid| (s.euler(), s.shell_count());
+            let (found, wanted) = (count(&grip.solid), count(&wall.part));
+            if found != wanted {
+                v.faults
+                    .push(format!("{what} has {found:?} and not {wanted:?}"));
+            }
+            if let Err(why) = check_file(&grip.solid) {
+                v.faults.push(format!("{what} {why}"));
+            }
+            v.is_built = v.faults.is_empty();
+        }
+        Err(e) => {
+            v.refused = Some(e);
+            if !is_size(e.kind) {
+                v.faults
+                    .push(format!("{what} fails: {e} at {:?}", e.spot()));
+            }
+        }
+    }
+    v
+}
+
+/// Whether a refusal is about the sizes of a grip: too shallow for the facets, too coarse to go
+/// around, too steep, or a band too long to close or too short for a row
+fn is_size(kind: DetailErrorKind) -> bool {
+    matches!(
+        kind,
+        DetailErrorKind::BadDepth
+            | DetailErrorKind::BadPitch
+            | DetailErrorKind::BadBand
+            | DetailErrorKind::BadLean
+    )
+}
+
 /// Lets a grip run out over the end of a part, and judges whether it may
 pub(super) fn open_judge(seed: u64) -> SkinVerdict {
+    if seed.is_multiple_of(4) {
+        return bent_judge(seed);
+    }
     let mut v = SkinVerdict::default();
     let Some(case) = OpenGrip::new(seed) else {
         return v;
@@ -351,14 +407,9 @@ pub(super) fn open_judge(seed: u64) -> SkinVerdict {
         }
         Err(e) => {
             v.refused = Some(e);
-            // too shallow for the facets, or too coarse to go around
-            let is_size = matches!(
-                e.kind,
-                DetailErrorKind::BadDepth | DetailErrorKind::BadPitch | DetailErrorKind::BadBand
-            );
             let is_right = match e.kind {
                 DetailErrorKind::OffFace => fate != Fate::Made,
-                _ => is_size,
+                kind => is_size(kind),
             };
             if !is_right {
                 v.faults
