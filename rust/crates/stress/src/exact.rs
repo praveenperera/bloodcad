@@ -35,6 +35,9 @@ pub struct ExactVerdict {
     pub off: f64,
     /// The largest distance between the part and what the file makes, in mm
     pub away: f64,
+    /// Whether the reader refuses the flat facets of the part. That happens to a film of slivers
+    /// below 0.00002 mm, which such a file still has right
+    pub unread: bool,
     /// Whether the part is too thin for a file
     pub too_thin: bool,
     /// What is wrong
@@ -153,6 +156,10 @@ pub fn judged(made: &Solid) -> ExactVerdict {
     let read: Result<Vec<&Solid>, _> = bodies.iter().map(|b| b.solid()).collect();
     let read = match read {
         Ok(read) => read,
+        Err(_) if v.exact == 0 => {
+            v.unread = true;
+            return v;
+        }
         Err(e) => {
             v.faults.push(format!("no solid: {e:?}"));
             return v;

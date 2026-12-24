@@ -774,10 +774,11 @@ fn exact_campaign(family: Machined, seeds: Seeds) -> Result<usize> {
         |of: fn(&ExactVerdict) -> f64| verdicts.iter().map(|(_, v)| of(v)).fold(0.0, f64::max);
     writeln!(
         out,
-        "{name}: {} parts, {} not built, {} too thin for a file, {} exact round faces, {} as facets in {} parts, {} faces over drawn curves, {:.1e} mm off their surface at most, {:.4} mm between the solids at most, {} parts wrong",
+        "{name}: {} parts, {} not built, {} too thin for a file, {} not read again, {} exact round faces, {} as facets in {} parts, {} faces over drawn curves, {:.1e} mm off their surface at most, {:.4} mm between the solids at most, {} parts wrong",
         seeds.count,
         seeds.count - verdicts.len() as u64,
         sum(|v| usize::from(v.too_thin)),
+        sum(|v| usize::from(v.unread)),
         sum(|v| v.exact),
         sum(|v| v.facets),
         plain().count(),
