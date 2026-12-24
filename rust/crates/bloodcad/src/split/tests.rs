@@ -9,7 +9,7 @@ use bloodcad_units::{Area, Clearance, Length};
 use crate::fault::{Fault, FaultCode, FaultPlace};
 use crate::joint::{Dovetails, Joint, Pins, Seam};
 use crate::part::{Brim, Part, Supports};
-use crate::piece::{Assembly, Piece};
+use crate::piece::{Piece, PieceSet};
 use crate::printer::{Fit, Gap, Printer};
 use crate::report::{Subject, Verdict};
 use crate::require::FitRule;
@@ -39,13 +39,13 @@ const X: V3 = V3 {
     z: 0.0,
 };
 
-fn split_part(part: &Part) -> Assembly {
+fn split_part(part: &Part) -> PieceSet {
     let design = Design::new(&Printer::unmeasured(), vec![part.clone()], vec![], vec![]).unwrap();
-    design.assembly()
+    design.piece_set()
 }
 
 /// Cuts a solid, and checks what every split part has to hold
-fn split(name: &str, solid: kernel::Solid, seams: Vec<Seam>) -> Assembly {
+fn split(name: &str, solid: kernel::Solid, seams: Vec<Seam>) -> PieceSet {
     let part = Part::split(name, &Solid::from(solid), seams).unwrap();
     let out = split_part(&part);
     assert_joined(&out);
@@ -54,7 +54,7 @@ fn split(name: &str, solid: kernel::Solid, seams: Vec<Seam>) -> Assembly {
 
 /// Fails with the first joint that does not hold, and with pieces that are not in the finished
 /// object as the joints want them
-fn assert_joined(a: &Assembly) {
+fn assert_joined(a: &PieceSet) {
     for answer in &a.answers {
         assert_eq!(answer.verdict, Verdict::Holds, "{answer:?}");
     }
@@ -81,20 +81,20 @@ fn assert_joined(a: &Assembly) {
     }
 }
 
-fn count(a: &Assembly, subject: Subject) -> usize {
+fn count(a: &PieceSet, subject: Subject) -> usize {
     a.answers.iter().filter(|x| x.subject == subject).count()
 }
 
-fn piece<'a>(a: &'a Assembly, name: &str) -> &'a Piece {
+fn piece<'a>(a: &'a PieceSet, name: &str) -> &'a Piece {
     let found = a.pieces.iter().find(|p| p.name.as_str() == name);
     found.unwrap_or_else(|| panic!("{name} is missing"))
 }
 
-fn volume(a: &Assembly, name: &str) -> f64 {
+fn volume(a: &PieceSet, name: &str) -> f64 {
     piece(a, name).placed.volume()
 }
 
-fn names(a: &Assembly) -> String {
+fn names(a: &PieceSet) -> String {
     let all: Vec<&str> = a.pieces.iter().map(|p| p.name.as_str()).collect();
     all.join(" ")
 }
@@ -109,7 +109,7 @@ fn refusal(solid: &kernel::Solid, seams: Vec<Seam>) -> Option<Fault> {
         seams: &seams,
         options: &crate::part::PartOptions::default(),
     };
-    let mut out = Assembly::default();
+    let mut out = PieceSet::default();
     whole.split_into(&Printer::unmeasured(), &mut out).err()
 }
 
@@ -572,7 +572,7 @@ fn a_part_that_cannot_be_cut_leaves_no_pieces_and_says_why() {
     let cuts = vec![seam(v3(301.0, 0.0, 0.0), X, Joint::Flat)];
     let bad = Part::split("bad", &beam().into(), cuts).unwrap();
     let design = Design::new(&Printer::unmeasured(), vec![bad, good], vec![], vec![]).unwrap();
-    let a = design.assembly();
+    let a = design.piece_set();
     assert_eq!(names(&a), "good");
     assert_eq!(a.answers.len(), 1);
     assert_eq!(a.answers[0].id(), "pieces:bad");
@@ -632,4 +632,21 @@ fn the_filament_of_a_split_part_counts_as_that_of_a_whole_one() {
     assert_ne!(red, digest(bar()));
     assert_ne!(red, digest(bar().with_filament(&ink(3, "Red"))));
     assert_ne!(red, digest(bar().with_filament(&ink(2, "Rust"))));
+}
+
+#[test]
+fn a_split_part_has_no_common_spot() {
+    let at = (crate::mm(1.0), crate::mm(2.0));
+    let bar = centered(300.0, 40.0, 20.0, ORIGIN).into();
+    let cuts = vec![seam(ORIGIN, X, Joint::Flat)];
+    let refused = Part::split("bar", &bar, cuts).unwrap().with_spot(1, at);
+    let refused = refused.unwrap_err();
+    assert_eq!(refused.code, FaultCode::BadOptions);
+    assert_eq!(
+        refused.reason,
+        "the pieces of a split part have no common spot"
+    );
+    // without a seam it is a part like any other
+    let whole = Part::split("bar", &bar, vec![]).unwrap();
+    assert!(whole.with_spot(1, at).is_ok());
 }

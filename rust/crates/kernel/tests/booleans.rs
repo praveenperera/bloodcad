@@ -3,9 +3,9 @@
 use std::collections::HashSet;
 
 use bloodcad_kernel::{
-    Affine, BoxPosition, FileError, FileMesh, Look, Loop, ORIGIN, Operation, Profile, RingOptions,
-    RoundOptions, ShapeError, ShapeErrorKind, Solid, Surface, Tolerance, V3, block, cylinder,
-    extrude, sphere, torus, v2, v3,
+    Affine, BoxPosition, FileError, FileMesh, Look, Loop, ORIGIN, Operation, Plane, PlaneName,
+    Profile, RingOptions, RoundOptions, ShapeError, ShapeErrorKind, Solid, Surface, Tolerance, V3,
+    block, cylinder, extrude, sphere, torus, v2, v3,
 };
 
 type Made = Result<Solid, ShapeError>;
@@ -631,4 +631,25 @@ fn many_solids_join_and_cut_in_one_step() {
         kind(cube(1.0, 0.0, 0.0, 0.0).cut_all(&[&plate])),
         ShapeErrorKind::Nothing
     );
+}
+
+#[test]
+fn a_plane_halves_a_solid() {
+    let options = RoundOptions {
+        centered: true,
+        ..RoundOptions::default()
+    };
+    let part = block(v3(10.0, 8.0, 6.0), BoxPosition::Center(ORIGIN))
+        .unwrap()
+        .cut(&cylinder(2.0, 20.0, options).unwrap())
+        .unwrap();
+    let at = |height| Plane::named(PlaneName::Xy, height).unwrap();
+    let halves = part.halved(at(1.0)).unwrap();
+    let (front, back) = (halves.front.unwrap(), halves.back.unwrap());
+    assert!((front.volume() - part.volume() / 3.0).abs() < 1e-9);
+    assert!((back.volume() - part.volume() * 2.0 / 3.0).abs() < 1e-9);
+    assert_eq!((front.bounds().low.z, back.bounds().high.z), (1.0, 1.0));
+    let miss = part.halved(at(9.0)).unwrap();
+    assert!(miss.front.is_none());
+    assert_eq!(miss.back.unwrap().triangle_count(), part.triangle_count());
 }

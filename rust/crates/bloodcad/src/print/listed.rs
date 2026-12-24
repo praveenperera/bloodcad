@@ -65,12 +65,11 @@ impl<'a> Reading<'a> {
             Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
             opened => opened.map_err(|e| no_file(folder, "could not read it", &e))?,
         };
-        let mut held = Held::default();
-        if !held.with_others(opened) {
+        let Some(held) = Held::with_others(opened) else {
             let reason = "an export is writing into this folder now";
             let fault = Fault::new(FaultCode::Busy, shown(folder), reason);
             return Err(fault.hint("read it when that is done"));
-        }
+        };
         let record = Record::read(folder)?;
         if record.is_mixed() {
             return Err(mixed(folder));

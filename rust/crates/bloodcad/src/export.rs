@@ -15,7 +15,7 @@ use crate::checks::{Filed, check_layout};
 use crate::fault::{Fault, FaultCode, Result};
 use crate::part::Body;
 use crate::pictures::Pictures;
-use crate::piece::{Assembly, Piece};
+use crate::piece::{Piece, PieceSet};
 use crate::plates::{Laid, Order, Plates, Spot};
 use crate::print::{self, Extras, File, Leftovers, Lock, Mesh, PartId, Pose, Project, Saved};
 use crate::printer::Bed;
@@ -35,7 +35,7 @@ pub struct Export {
     pub notes: Vec<String>,
 }
 
-impl Assembly {
+impl PieceSet {
     /// Refuses to go on while a part is missing, as files would lack it too
     fn check_whole(&self) -> Result<()> {
         let is_missing = |a: &&crate::report::Answer| {
@@ -109,11 +109,11 @@ impl Verified {
             (self.plates.clone()?, Cow::Borrowed(self.report()))
         } else {
             let bed = self.design().printer().bed();
-            let plates = self.assembly.plates(bed, &before)?;
+            let plates = self.set.plates(bed, &before)?;
             let report = self.report_on(plates.iter())?;
             (plates, Cow::Owned(report))
         };
-        let order = before.followed_by(Order::of(&plates, &self.assembly.pieces), folder)?;
+        let order = before.followed_by(Order::of(&plates, &self.set.pieces), folder)?;
         let mut files = self.files_on(&plates, &order, &report)?;
         let Pictures {
             files: pictures,
@@ -121,7 +121,7 @@ impl Verified {
         } = self.pictures_on(&plates)?;
         files.extend(pictures);
         let mut paths: Vec<String> = files.iter().map(|f| f.path().into()).collect();
-        let saved = lock.save(&[files], leftovers)?.remove(0);
+        let saved = lock.save(&files, leftovers)?;
         paths.retain(|path| !saved.skipped.iter().any(|s| s.path == *path));
         let skipped = saved.skipped.iter();
         notes.extend(skipped.map(|s| format!("{}: it was not written, as {}", s.path, s.reason)));
@@ -136,7 +136,7 @@ impl Verified {
     /// same bytes
     pub fn files(&self) -> Result<Vec<File>> {
         let plates = self.plates.clone()?;
-        let order = Order::of(&plates, &self.assembly.pieces);
+        let order = Order::of(&plates, &self.set.pieces);
         let mut files = self.files_on(&plates, &order, self.report())?;
         files.extend(self.pictures_on(&plates)?.files);
         Ok(files)
@@ -145,7 +145,7 @@ impl Verified {
     /// The report about another layout than the one that `verify` looked at. Refused when something
     /// is wrong with it
     fn report_on<'l>(&self, plates: impl ExactSizeIterator<Item = &'l [Laid]>) -> Result<Report> {
-        let filed: Vec<Filed<'_>> = self.assembly.pieces.iter().map(Filed::of).collect();
+        let filed: Vec<Filed<'_>> = self.set.pieces.iter().map(Filed::of).collect();
         let found = check_layout(&filed, plates, self.design().printer().bed());
         let report = self.report().with_layout(found);
         let open: Vec<String> = report.open().map(ToString::to_string).collect();
@@ -172,7 +172,7 @@ impl Verified {
     }
 
     fn project(&self, plates: &Plates) -> Result<Project> {
-        let part = |l: &Laid| self.assembly.pieces[l.piece].part(l.spot);
+        let part = |l: &Laid| self.set.pieces[l.piece].part(l.spot);
         let plates = plates.iter().enumerate().map(|(i, on_it)| {
             let parts = on_it.iter().map(part).collect::<Result<_>>()?;
             print::Plate::of_parts(i + 1, parts)

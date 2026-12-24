@@ -6,6 +6,8 @@ use std::fmt;
 use std::iter::Sum;
 use std::ops::{Add, AddAssign, Div, Mul, Neg, Sub, SubAssign};
 
+use bloodcad_trig::{atan2, cbrt, hypot, sin_cos_degrees};
+
 use crate::{Dimension, Quantity};
 
 /// A quantity whose dimension is part of its type
@@ -299,14 +301,14 @@ impl Area {
 impl Volume {
     /// The side of a cube with this volume
     pub fn cbrt(self) -> Length {
-        Length(self.0.cbrt())
+        Length(cbrt(self.0))
     }
 }
 
 impl Length {
     /// The diagonal of a rectangle with these sides
     pub fn hypot(self, other: Self) -> Self {
-        Self(self.0.hypot(other.0))
+        Self(hypot(self.0, other.0))
     }
 }
 
@@ -323,18 +325,12 @@ impl Angle {
 
     /// The angle from the x axis to the point (x, y), above -180 and up to 180 degrees
     pub fn atan2(y: Length, x: Length) -> Self {
-        Self::from_radians(y.0.atan2(x.0))
+        Self::from_radians(atan2(y.0, x.0))
     }
 
     /// Sine and cosine. They are exactly 0, 1 or -1 at each quarter of a turn
     pub fn sin_cos(self) -> (f64, f64) {
-        match self.0.rem_euclid(360.0) {
-            0.0 => (0.0, 1.0),
-            90.0 => (1.0, 0.0),
-            180.0 => (0.0, -1.0),
-            270.0 => (-1.0, 0.0),
-            turn => (turn * std::f64::consts::PI / 180.0).sin_cos(),
-        }
+        sin_cos_degrees(self.0)
     }
 
     /// Sine, exact at each quarter of a turn

@@ -14,6 +14,10 @@ unless you ask for something else. There are no exact curved solids, and a STEP
 file has the same flat facets. The roadmap focuses on the [brepjs](https://github.com/andymai/brepjs)
 features needed to design, check and export printable parts.
 
+BloodCAD is being rewritten in Rust, with a small CAD language of its own. That work is in [rust/](rust/DESIGN.md) and not finished: what still
+misses, and the faults that are known, keep it from being released. The guides below are about the version in Blood, which still works from here and
+is kept as it was on the branch [legacy-blood](https://github.com/praveenperera/bloodcad/tree/legacy-blood).
+
 **Agents start with [docs/agents.md](docs/agents.md)**, a short page that leads to the one page that is enough for most
 parts, and to a command that looks up the rest.
 

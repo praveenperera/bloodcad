@@ -1,8 +1,8 @@
 //! Meshes of other programs that are no solid yet, and solids with more triangles than they need
 
 use bloodcad::{
-    Angle, DroppedPiece, Fewer, FewerTriangles, FilledHole, Length, MeshFaults, Plane, Repair,
-    RepairReport, Repaired, ScannedPart, Solid, ThinParts, Volume,
+    Angle, DroppedPiece, Fewer, FewerTriangles, FilledHole, InnerFacing, InnerSurface, Length,
+    MeshFaults, Plane, Repair, RepairReport, Repaired, ScannedPart, Solid, ThinParts, Volume,
 };
 
 use super::grids::cells;
@@ -14,6 +14,19 @@ pub(super) fn register(all: &mut Registry) {
     all.open::<RepairReport>();
     all.open::<FilledHole>();
     all.open::<DroppedPiece>();
+    all.open::<InnerSurface>();
+    all.case::<InnerFacing, _, _>(
+        "Outward",
+        "the material goes on through it, so it is filled",
+        [],
+        || InnerFacing::Outward,
+    );
+    all.case::<InnerFacing, _, _>(
+        "Unclear",
+        "it can be a body or a hollow, as its triangles do not agree",
+        [],
+        || InnerFacing::Unclear,
+    );
     all.open::<FewerTriangles>();
     all.case::<ThinParts, _, _>("Refuse", "fail, with the place", [], || ThinParts::Refuse);
     all.case::<ThinParts, _, _>(

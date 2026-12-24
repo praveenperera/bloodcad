@@ -1,20 +1,22 @@
 //! Answers about points that rounding cannot change
 
+use crate::tolerance::{REACH, WIDE_HAIR};
 use crate::vector::{ORIGIN, V3, v3};
 
 /// A number kept without rounding, as a sum of floats that do not overlap, smallest first
 ///
 /// Sums and products of these are exact (Shewchuk, "Adaptive precision floating-point arithmetic",
-/// 1997), as long as nothing overflows or gets smaller than a float can hold. `REACH` rules out the
-/// first, and the second is far below anything that matters here
+/// 1997), as long as nothing overflows or gets smaller than a float can hold. [`Nudged`] rules out both,
+/// as all numbers here come from there: each is a difference of two that are zero or have a size
+/// between `LEAST` and `MOST`
 #[derive(Clone, Debug, Default)]
-pub(crate) struct Expansion {
+struct Expansion {
     parts: Vec<f64>,
 }
 
 /// The sum rounded, and what rounding left over
 #[inline]
-pub(crate) fn two_sum(a: f64, b: f64) -> (f64, f64) {
+fn two_sum(a: f64, b: f64) -> (f64, f64) {
     let x = a + b;
     let v = x - a;
     (x, (a - (x - v)) + (b - v))
@@ -22,7 +24,7 @@ pub(crate) fn two_sum(a: f64, b: f64) -> (f64, f64) {
 
 /// The product rounded, and what rounding left over
 #[inline]
-pub(crate) fn two_product(a: f64, b: f64) -> (f64, f64) {
+fn two_product(a: f64, b: f64) -> (f64, f64) {
     // splits a float in two halves of its bits
     const SPLIT: f64 = 134_217_729.0;
     let x = a * b;
@@ -91,7 +93,7 @@ impl Expansion {
     }
 
     /// The largest part comes last and outweighs all others
-    pub(crate) fn sign(&self) -> Sign {
+    fn sign(&self) -> Sign {
         self.parts.last().map_or(Sign::Zero, |&x| Sign::of(x))
     }
 }
@@ -163,17 +165,85 @@ impl Expansion3 {
 ///
 /// Every question about corners is the sign of a polynomial in the tiny step. Its terms are looked
 /// at in order of size until one is not zero, so all answers fit one and the same moved solid
+///
+/// No number in it is above `MOST`, and none is below `LEAST` but zero. Every answer is proven for
+/// such corners, the quick ones in floats too. A corner is made once and asked about many times, so
+/// the numbers are looked at when it is made, and never in a question
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Nudged {
-    pub(crate) at: V3,
-    pub(crate) push: V3,
-    pub(crate) moves: bool,
+    at: V3,
+    push: V3,
+    moves: bool,
+}
+
+/// The size below which a number counts as zero in every answer, 2^-305 or about 1.5e-92
+///
+/// The last bit of a larger one stands for 2^-357 or more. So products of three differences are whole
+/// multiples of 2^-1071, which floats hold down to the last bit. Smaller numbers could lose bits
+/// there, and with them the sign of an answer. A question with products of more than three would need
+/// a larger one
+const LEAST: f64 = f64::from_bits((1023 - 305) << 52);
+
+/// The largest size of a number in an exact answer, 2^20. A solid ends at `REACH`, well before it
+const MOST: f64 = 1_048_576.0;
+
+/// The farthest a point can be from zero along an axis: the reach of a solid and four of the widest
+/// hairs
+const MOST_AT: f64 = REACH + 4.0 * WIDE_HAIR;
+
+/// The most that a push has along an axis. It is a normal of length 1, or in a hull a way of no more
+/// than that and a billionth
+const MOST_PUSH: f64 = 1.0 + 2e-9;
+
+/// The number that all answers take for this one
+fn settle(x: f64) -> f64 {
+    // the sign of a zero stays
+    if x.abs() < LEAST { 0.0 * x } else { x }
+}
+
+/// The place that all answers take for a point. What is smaller than `LEAST` is zero there
+pub(crate) fn settled(p: V3) -> V3 {
+    v3(settle(p.x), settle(p.y), settle(p.z))
 }
 
 /// A direction that no edge of a model has by intent
 const ASIDE: V3 = v3(0.537_691_2, 0.261_847_3, 0.801_463_9);
 
 impl Nudged {
+    /// A corner that moves, for a push in millimeters per tiny step
+    pub(crate) fn moving(at: V3, push: V3) -> Self {
+        Self::new(at, push, true)
+    }
+
+    /// A corner of the solid that stays
+    pub(crate) fn still(at: V3) -> Self {
+        Self::new(at, ORIGIN, false)
+    }
+
+    fn new(at: V3, push: V3, moves: bool) -> Self {
+        let is_within = |p: V3, most: f64| [p.x, p.y, p.z].iter().all(|x| x.abs() <= most);
+        debug_assert!(is_within(at, MOST_AT), "{at:?} is out of reach");
+        debug_assert!(is_within(push, MOST_PUSH), "{push:?} is no push");
+        // also in a release, as nothing is known about the answers beyond it
+        for p in [at, push] {
+            assert!(
+                is_within(p, MOST),
+                "{p:?} is out of reach of an exact answer"
+            );
+        }
+        Self {
+            at: settled(at),
+            push: settled(push),
+            moves,
+        }
+    }
+
+    /// Where it is, as every answer takes it
+    #[inline]
+    pub(crate) fn at(self) -> V3 {
+        self.at
+    }
+
     fn aside(self) -> V3 {
         if self.moves { ASIDE } else { ORIGIN }
     }

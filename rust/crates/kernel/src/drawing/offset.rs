@@ -288,10 +288,8 @@ struct Bands {
 impl Bands {
     fn line(&mut self, from: V2, to: V2, step: Winding) {
         if (from - to).len() > JOIN {
-            self.strands.push(Strand {
-                curve: Curve::Line { from, to },
-                step,
-            });
+            self.strands
+                .push(Strand::new(Curve::Line { from, to }, step));
         }
     }
 
@@ -307,12 +305,10 @@ impl Bands {
             .map(|&c| OffsetEdge::new(c, self.width, self.hand))
             .collect();
         for (i, &e) in all.iter().enumerate() {
-            self.strands.push(Strand {
-                curve: e.curve,
-                step: Winding::FIRST + into,
-            });
+            self.strands
+                .push(Strand::new(e.curve, Winding::FIRST + into));
             if let FarSide::Along(curve) = e.far {
-                self.strands.push(Strand { curve, step: -into });
+                self.strands.push(Strand::new(curve, -into));
             }
             let f = all[(i + 1) % all.len()];
             let corner = e.curve.to_point();
@@ -343,10 +339,10 @@ impl Bands {
     fn wedge(&mut self, e: OffsetEdge, f: OffsetEdge, corner: V2) {
         let step = -self.hand.band();
         match self.join {
-            CornerJoin::Round => self.strands.push(Strand {
-                curve: circle_arc(e.q, f.p, corner, self.hand == Hand::Left),
+            CornerJoin::Round => self.strands.push(Strand::new(
+                circle_arc(e.q, f.p, corner, self.hand == Hand::Left),
                 step,
-            }),
+            )),
             CornerJoin::Bevel => self.line(e.q, f.p, step),
             CornerJoin::Miter => match miter_tip(e.curve.heading(1.0), f.curve.heading(0.0)) {
                 Some(tip) => {
@@ -362,7 +358,7 @@ impl Bands {
 
 /// Where the lines to the left of a corner at the origin meet, both at distance one. `None` when
 /// that is over four away
-fn miter_tip(before: V2, after: V2) -> Option<V2> {
+pub(crate) fn miter_tip(before: V2, after: V2) -> Option<V2> {
     let (a, b) = (before.left(), after.left());
     let middle = a.dot(b);
     if middle <= -1.0 + 1e-9 {
@@ -375,7 +371,7 @@ fn miter_tip(before: V2, after: V2) -> Option<V2> {
 }
 
 /// Positive where the way from one edge into the next turns left, and negative where it turns right
-fn corner_turn(c: Curve, d: Curve) -> f64 {
+pub(crate) fn corner_turn(c: Curve, d: Curve) -> f64 {
     let h = c.heading(1.0);
     let turn = h.cross(d.heading(0.0));
     if turn.abs() > 1e-2 || h.dot(d.heading(0.0)) > 0.0 {

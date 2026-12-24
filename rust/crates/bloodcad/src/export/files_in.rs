@@ -21,7 +21,8 @@ pub enum FilesIn {
     /// All files of an export of this very design, as they were written, the report last
     OfThis(Vec<PathBuf>),
     /// Files of another design or of another state of this one are there, or some are gone. An
-    /// export writes them anew, unless one of them was changed by hand
+    /// export writes them anew, unless one of them was changed by hand. It is also refused for a
+    /// changed file that this design needs and the report does not name, which is not among these
     Stale {
         /// Those files, and never none
         ///

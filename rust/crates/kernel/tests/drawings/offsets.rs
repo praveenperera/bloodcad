@@ -39,7 +39,7 @@ fn a_dumbbell_parts_at_its_bridge_and_grows_together_again() {
         plate_at(5.0, 0.0, 10.0, 1.0),
         plate_at(10.0, 0.0, 4.0, 4.0),
     ];
-    let bones = Drawing::join_all(&ends).unwrap();
+    let bones = Drawing::join_all(&ends.each_ref()).unwrap();
     let two = bones.offset(-0.6, ROUND).unwrap();
     // material reaches into the mouth of the bridge, between arcs around its two corners
     let under = (0.5 * 0.11_f64.sqrt() + 0.36 * trig::asin(0.5 / 0.6)) / 2.0;

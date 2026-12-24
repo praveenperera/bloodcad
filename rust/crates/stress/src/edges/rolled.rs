@@ -4,8 +4,9 @@ use std::f64::consts::PI;
 
 use bloodcad_kernel::trig::{cos, hypot, sin, tan};
 use bloodcad_kernel::{
-    Affine, Axis, BoxPosition, Direction, FilletRoom, ORIGIN, RoundOptions, ShapeError, Solid,
-    Tolerance, V3, block, cylinder, v3,
+    Affine, Axis, BoxPosition, Direction, FilletRoom, Loop, ORIGIN, Profile, RidgeOptions,
+    RoundOptions, ShapeError, Solid, SweepChange, SweepOptions, SweepStop, Tolerance, V3, Wire,
+    block, cylinder, sweep_between, thread_ridge, v3,
 };
 
 use super::ball::Crotch;
@@ -130,30 +131,125 @@ pub fn post_on_round(x: f64, post: f64, round: f64) -> Result<Crotch, CaseError>
     })
 }
 
-/// How many feet a seed of [`stands`] has
-const STANDS: usize = 12;
+/// The ridge of a thread on a rod, with the edges along both of its flanks
+pub fn ridge_on_rod(
+    rod: f64,
+    pitch: f64,
+    [depth, half_width]: [f64; 2],
+) -> Result<Crotch, CaseError> {
+    let options = RidgeOptions {
+        depth: Some(depth),
+        half_width: Some(half_width),
+        crest: 0.2 * half_width,
+        ..RidgeOptions::default()
+    };
+    let up = Affine::shift(v3(0.0, 0.0, 6.0));
+    // half a turn after its start the ridge is half a pitch higher
+    let middle = 6.0 + 0.5 * pitch;
+    Ok(Crotch {
+        name: format!("ridge on {rod} pitch {pitch} half {half_width}"),
+        ground: cylinder(rod, 12.0 + 2.0 * pitch, RoundOptions::default())?,
+        stem: thread_ridge(rod, pitch, 2.0 * pitch, &options)?.moved(up)?,
+        places: [-half_width, half_width]
+            .map(|by| v3(-rod, 0.0, middle + by))
+            .to_vec(),
+        way: None,
+    })
+}
+
+/// The way of a pipe that stands on a flange
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FlangePipe {
+    /// Straight up
+    Straight,
+    /// Around a bend
+    Bent,
+}
+
+/// A pipe on a flange that begins round and ends as an oval, `narrow` by `wide`
+pub fn oval_on_flange(
+    round: f64,
+    [narrow, wide]: [f64; 2],
+    kind: FlangePipe,
+) -> Result<Crotch, CaseError> {
+    let stop = |x, y, at| -> Result<SweepStop, ShapeError> {
+        let profile = Profile::new(Loop::ellipse(x, y)?)?;
+        Ok(SweepStop { profile, at })
+    };
+    let path = match kind {
+        FlangePipe::Straight => Wire::line(ORIGIN, v3(0.0, 0.0, 40.0))?,
+        FlangePipe::Bent => {
+            let bend = 4.0 * round;
+            let half = bend * 0.5_f64.sqrt();
+            Wire::arc_through(ORIGIN, v3(bend - half, 0.0, half), v3(bend, 0.0, bend))?
+        }
+    };
+    let options = SweepOptions {
+        up: Direction::Y,
+        ..SweepOptions::default()
+    };
+    let stops = [stop(round, round, 0.0)?, stop(narrow, wide, 1.0)?];
+    let flange = RoundOptions {
+        at: v3(0.0, 0.0, -3.0),
+        ..RoundOptions::default()
+    };
+    Ok(Crotch {
+        name: format!("oval {round} to {narrow} by {wide}, {kind:?}"),
+        ground: cylinder(round + 8.0, 3.0, flange)?,
+        stem: sweep_between(&stops, &path, SweepChange::SMOOTH, &options)?,
+        places: vec![v3(0.0, round, 0.0)],
+        way: None,
+    })
+}
+
+/// The feet of a seed in the reference: a post, a ridge and an oval pipe in turn
+fn drawn_feet(seed: u64) -> impl Iterator<Item = (usize, [f64; 3], f64)> {
+    let mut d = OldDice(seed);
+    (0..12).map(move |i| {
+        let sizes = [(); 3].map(|()| d.between(0.0, 1.0));
+        (i, sizes, d.between(0.1, 0.5))
+    })
+}
 
 /// Posts of any size on or beside the round between a floor and a wall, each with the radius of its
 /// foot
 pub fn stands(seed: u64) -> Result<Vec<(Crotch, f64)>, CaseError> {
-    let mut d = OldDice(seed);
-    let mut out = Vec::new();
-    for i in 0..STANDS {
-        let [a, b, c] = [(); 3].map(|()| d.between(0.0, 1.0));
-        let share = d.between(0.1, 0.5);
-        if i % 3 != 0 {
-            continue;
-        }
-        let (post, round) = (2.0 + 3.0 * a, 3.0 + 5.0 * b);
-        // cuts into the wall, or stands beside it, up to where the floor is flat
-        let x = if c < 0.3 {
-            (0.6 + 0.8 * c) * post
-        } else {
-            1.1 * post + (c - 0.3) * round
-        };
-        out.push((post_on_round(x, post, round)?, share * post));
-    }
-    Ok(out)
+    drawn_feet(seed)
+        .filter(|(i, ..)| i % 3 == 0)
+        .map(|(_, [a, b, c], share)| {
+            let (post, round) = (2.0 + 3.0 * a, 3.0 + 5.0 * b);
+            // cuts into the wall, or stands beside it, up to where the floor is flat
+            let x = if c < 0.3 {
+                (0.6 + 0.8 * c) * post
+            } else {
+                1.1 * post + (c - 0.3) * round
+            };
+            Ok((post_on_round(x, post, round)?, share * post))
+        })
+        .collect()
+}
+
+/// The ridges on rods and oval pipes on flanges of a seed, each with the radius of its foot
+pub fn swept_stands(seed: u64) -> Result<Vec<(Crotch, f64)>, CaseError> {
+    drawn_feet(seed)
+        .filter(|(i, ..)| i % 3 != 0)
+        .map(|(i, [a, b, c], share)| {
+            if i % 3 == 1 {
+                let pitch = 3.0 + 3.0 * a;
+                let half = (0.2 + 0.1 * b) * pitch;
+                let foot = ridge_on_rod(8.0 + 12.0 * c, pitch, [0.35 * pitch, half])?;
+                return Ok((foot, 0.5 * share * pitch));
+            }
+            let round = 8.0 + 6.0 * a;
+            let kind = if i % 2 == 0 {
+                FlangePipe::Bent
+            } else {
+                FlangePipe::Straight
+            };
+            let ends = [(0.5 + 0.5 * b) * round, (1.0 + c) * round];
+            Ok((oval_on_flange(round, ends, kind)?, 0.4 * share * round))
+        })
+        .collect()
 }
 
 impl Crotch {
@@ -192,7 +288,10 @@ impl Crotch {
         let less = self.rounded(0.8 * least, Tolerance::STANDARD)?;
         let fault = match self.beside_way(&less, 0.8 * least) {
             Some(b) => b.fault(),
-            None => Some("has no exact way to compare with".into()),
+            None => {
+                let (off, _) = self.off_the_ball(&less, 0.8 * least);
+                (off > 0.06).then(|| format!("is {off} mm off its balls"))
+            }
         };
         out.extend(fault.map(|f| format!("a round of 0.8 times {least} {f}")));
         Ok(out)

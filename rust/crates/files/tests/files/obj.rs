@@ -3,7 +3,9 @@ use bloodcad_files::{
 };
 use bloodcad_kernel::{FileError, ShapeErrorKind, Solid, v3};
 
-use super::support::{assert_near, on_line, plate, rod, stood};
+use super::support::{
+    PYRAMID, PYRAMID_SIDES, assert_near, assert_pyramid, on_line, plate, rod, stood,
+};
 
 fn read(text: impl AsRef<[u8]>) -> Vec<MeshPart> {
     read_obj(text.as_ref(), FileUnit::Millimeter).unwrap()
@@ -138,4 +140,11 @@ fn faces_with_a_doubled_corner_and_objects_without_a_surface_do_no_harm() {
     assert_eq!(noted[0].mesh.points().len(), 5);
     // some editors put a mark in front of the text
     assert_eq!(read(format!("\u{feff}{base}{roof}")), noted);
+}
+
+#[test]
+fn numbers_that_no_product_can_hold_make_no_wrong_hull() {
+    let points = PYRAMID.map(|at| format!("v {}\n", at.join(" "))).concat();
+    let sides = PYRAMID_SIDES.map(|[a, b, c]| format!("f {} {} {}\n", a + 1, b + 1, c + 1));
+    assert_pyramid(&read(points + &sides.concat())[0].mesh);
 }

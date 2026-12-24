@@ -10,7 +10,7 @@ use bloodcad_units::Length;
 pub(crate) use order::Order;
 
 use crate::fault::{Fault, FaultCode, Result};
-use crate::part::{Brim, Supports};
+use crate::part::{Berth, Brim, Supports};
 use crate::piece::Piece;
 use crate::print::MOST_PLATES;
 use crate::printer::Bed;
@@ -182,7 +182,15 @@ impl Parcel {
         let around = brim.in_mm().max(supports);
         let reach = |bed: f64, size: f64| around.min(((bed - size) / 2.0).max(0.0));
         Self {
-            home: piece.options.plate.map_or(Home::Anywhere, Home::On),
+            home: match piece.options.berth {
+                Berth::Anywhere => Home::Anywhere,
+                Berth::On(plate) => Home::On(plate),
+                Berth::At { plate, spot } => Home::At(Spot {
+                    plate,
+                    turn: Turn::None,
+                    to: spot.into(),
+                }),
+            },
             shapes: turns.map(|(turn, low, high)| {
                 let size = high - low;
                 let more = if around == 0.0 {
