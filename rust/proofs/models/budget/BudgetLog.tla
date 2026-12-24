@@ -7,7 +7,7 @@
 (***************************************************************************)
 EXTENDS Naturals, Sequences, FiniteSets
 
-CONSTANTS Workers, Kinds, Pieces, CanUnset, First, InPool, Aside, Fault
+CONSTANTS Workers, Kinds, Pieces, CanUnset, First, InPool, Both, Aside, Fault
 VARIABLES
     reached, isOver, isStop, given, piece, outer, run, said, stack, watch, pc, asks,
     told,   \* what each piece found so far

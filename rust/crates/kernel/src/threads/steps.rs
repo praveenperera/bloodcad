@@ -100,6 +100,15 @@ fn at(run: &str) -> usize {
     RUNS.iter().position(|&r| r == run).unwrap()
 }
 
+/// A run and the one around it
+fn around(run: &str) -> &[&'static str] {
+    match run {
+        "a" => &["a"],
+        "b" => &["b"],
+        _ => &["c", "a"],
+    }
+}
+
 impl Scene {
     fn budget(&self, run: &'static str) -> Budget {
         Budget {
@@ -171,8 +180,11 @@ impl Scene {
                 _ => 1,
             };
             let is_small = check_triangles(count).is_ok();
-            if let Twist::TooLarge(run) = twist {
-                seen.given.get_mut(run).unwrap().push("triangles");
+            // a solid can be too large for the run of this piece and for the one around that
+            for &run in around(run) {
+                if count > MOST[at(run)] {
+                    seen.given.get_mut(run).unwrap().push("triangles");
+                }
             }
             seen.told
                 .insert(piece, if is_small { "whole" } else { "cut" });
@@ -234,8 +246,7 @@ fn check(seen: &Seen, name: &str) {
     for run in RUNS {
         let mut pieces = PIECES.iter().filter(|p| p.starts_with(run));
         let is_whole = pieces.all(|p| seen.told[p] == "whole");
-        let around: &[&str] = if run == "c" { &["c", "a"] } else { &[run] };
-        let is_told = |limit: &str| around.iter().any(|r| seen.given[r].contains(&limit));
+        let is_told = |limit: &str| around(run).iter().any(|r| seen.given[r].contains(&limit));
         match seen.heard[run] {
             "ok" => assert!(is_whole, "{name}: {run}"),
             "time" => {}
@@ -295,4 +306,19 @@ fn a_run_without_time_ends_by_itself_and_leaves_the_others_alone() {
             assert_eq!(seen.heard[run], "ok", "{run} beside {late}");
         }
     }
+}
+
+// the inner budget hears of the solid and the outer one does not, so only the inner run is refused
+#[test]
+#[should_panic(expected = "left: Ok(())")]
+fn a_solid_that_is_too_large_for_two_budgets_ends_both_runs() {
+    let [small, large] = [10, 100].map(|most| Budget {
+        triangles: Some(most),
+        ..Budget::default()
+    });
+    let made = small.run(|| {
+        let inner = large.run(|| check_triangles(101).is_ok());
+        assert_eq!(inner, Err(Limit::Triangles));
+    });
+    assert_eq!(made, Err(Limit::Triangles));
 }

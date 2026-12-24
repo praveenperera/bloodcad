@@ -21,6 +21,7 @@ CONSTANTS
     CanUnset,  \* whether the flag to stop can be taken back
     First,     \* whether each piece asks before it begins, as in `map_all`, or not, as in `in_parallel`
     InPool,    \* whether the callers are threads of the pool, so that a waiting thread can take on a whole run of another caller
+    Both,      \* whether one solid can be too large for the budget of its run and for the one around that too
     Aside,     \* whether a thread puts its budget aside while it waits for its pieces
     Fault      \* a mistake put into the steps, or "none"
 
@@ -191,7 +192,8 @@ Work(t) ==
     /\ Goto(t, "asked work")
     /\ UNCHANGED <<reached, world, given, piece, outer, run, said, stack, watch>>
 
-(* `check_triangles`: a solid that is within all limits, or too large for the budget of this piece or the one around it *)
+(* `check_triangles`: a solid that is within all limits, or too large for the budget of this piece or the one around it. When it is
+   for both, only the inner one hears of it *)
 Chain(r) == IF r = None THEN {} ELSE {r} \cup (IF outer[r] = None THEN {} ELSE {outer[r]})
 Own(r) == {r} \cup (IF Outer(r) = None THEN {} ELSE {Outer(r)})
 Size(t) ==
@@ -199,10 +201,12 @@ Size(t) ==
     /\ LET name == Top(t).name
            own == Own(RunOf(name))
            asked == IF Fault = "own only" THEN {watch[t]} \ {None} ELSE Chain(watch[t])
-       IN \E over \in {None} \cup (IF "triangles" \in Kinds /\ piece[name] = "on" THEN own \cup asked ELSE {}) :
-          /\ given' = IF over \in own THEN [given EXCEPT ![over] = @ \cup {"triangles"}] ELSE given
-          /\ IF over \in asked THEN Remember(over, "triangles") ELSE UNCHANGED reached
-          /\ piece' = IF piece[name] # "on" THEN piece ELSE [piece EXCEPT ![name] = IF over = None THEN "whole" ELSE "cut"]
+       IN \E over \in SUBSET (IF "triangles" \in Kinds /\ piece[name] = "on" THEN own \cup asked ELSE {}) :
+          /\ Both \/ Cardinality(over) <= 1
+          /\ given' = [r \in Runs |-> IF r \in over \cap own THEN given[r] \cup {"triangles"} ELSE given[r]]
+          /\ IF over \cap asked = {} THEN UNCHANGED reached
+             ELSE Remember(IF watch[t] \in over THEN watch[t] ELSE CHOOSE r \in over \cap asked : TRUE, "triangles")
+          /\ piece' = IF piece[name] # "on" THEN piece ELSE [piece EXCEPT ![name] = IF over = {} THEN "whole" ELSE "cut"]
     /\ Goto(t, "end")
     /\ UNCHANGED <<world, outer, run, said, stack, watch, asks>>
 
@@ -219,7 +223,7 @@ End(t) ==
 Join(t) ==
     /\ pc[t] = "wait"
     /\ LET r == Top(t).name IN
-       /\ \A p \in PiecesOf(r) : Ended(p)
+       /\ Fault = "no wait" \/ \A p \in PiecesOf(r) : Ended(p)
        /\ watch' = [watch EXCEPT ![t] = Top(t).before]
        /\ IF Fault = "no last look"
           THEN /\ said' = [said EXCEPT ![r] = "ok"]
