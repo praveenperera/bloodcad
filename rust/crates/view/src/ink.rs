@@ -48,12 +48,12 @@ pub(crate) struct Ink {
 const SIDE: usize = TILE * FINE;
 
 impl Ink {
-    pub fn new(width: usize, height: usize) -> Self {
+    pub fn new(width: usize, height: usize, line: Vec<Line>) -> Self {
         let tiles_across = width.div_ceil(SIDE);
         Self {
             width,
             height,
-            line: vec![Line::None; width * height],
+            line,
             tiles: vec![false; tiles_across * height.div_ceil(SIDE)],
             tiles_across,
         }

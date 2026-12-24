@@ -1,7 +1,10 @@
 //! The nearest surface at every sample of a view, and the cut through it
 
+use std::mem::take;
+
 use bloodcad_kernel::V3;
 
+use crate::ink::{Ink, Line};
 use crate::mesh::bounds_of;
 use crate::raster::Patch;
 
@@ -55,6 +58,47 @@ impl Owner {
     }
 }
 
+/// Memory of finished views for those that come next, as fresh memory costs more time than drawing
+#[derive(Default)]
+pub(crate) struct Spare {
+    layers: Vec<(Vec<f64>, Vec<Owner>)>,
+    lines: Vec<Line>,
+}
+
+impl Spare {
+    pub fn layer(&mut self, width: usize, height: usize) -> Layer {
+        let (depth, owner) = self.layers.pop().unwrap_or_default();
+        Layer {
+            width,
+            height,
+            depth: filled(depth, width * height, f64::NEG_INFINITY),
+            owner: filled(owner, width * height, Owner::NOTHING),
+        }
+    }
+
+    pub fn ink(&mut self, over: &Layer) -> Ink {
+        let lines = filled(take(&mut self.lines), over.depth.len(), Line::None);
+        Ink::new(over.width, over.height, lines)
+    }
+
+    pub fn give_back(&mut self, layers: impl IntoIterator<Item = Layer>, ink: Ink) {
+        let layers = layers.into_iter().map(|l| (l.depth, l.owner));
+        self.layers.extend(layers);
+        self.lines = ink.line;
+    }
+}
+
+/// This many of a value, in the same memory if there is enough of it
+fn filled<T: Copy>(mut memory: Vec<T>, len: usize, value: T) -> Vec<T> {
+    if memory.capacity() < len {
+        drop(memory);
+        return vec![value; len];
+    }
+    memory.clear();
+    memory.resize(len, value);
+    memory
+}
+
 /// The nearest surface at every sample
 pub(crate) struct Layer {
     pub width: usize,
@@ -65,15 +109,6 @@ pub(crate) struct Layer {
 }
 
 impl Layer {
-    pub fn new(width: usize, height: usize) -> Self {
-        Self {
-            width,
-            height,
-            depth: vec![f64::NEG_INFINITY; width * height],
-            owner: vec![Owner::NOTHING; width * height],
-        }
-    }
-
     /// How many samples show an inner side and have only such samples beside them
     ///
     /// Rounding makes single ones along an outline, as on a thread, however many there are. A
@@ -284,7 +319,7 @@ mod tests {
 
     #[test]
     fn single_samples_of_an_inner_side_are_rounding_and_a_patch_is_not() {
-        let mut l = Layer::new(200, 40);
+        let mut l = Spare::default().layer(200, 40);
         let mut paint =
             |owner: Owner, rows: std::ops::Range<usize>, columns: std::ops::Range<usize>| {
                 for y in rows {

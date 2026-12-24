@@ -9,7 +9,7 @@ use bloodcad_kernel::V3;
 use bloodcad_kernel::trig::{cos, sin};
 
 use crate::ink::FINE;
-use crate::layer::Seen;
+use crate::layer::{Seen, Spare};
 use crate::scene::Scene;
 use crate::test_support::{Heap, at, ball, circle, is_near, is_paper, is_red};
 use crate::{Cut, Drawing, Pane, Part, Sheet, View};
@@ -256,7 +256,11 @@ fn every_sample_shows_the_body_and_the_height_that_the_formulas_give() {
         let view = pane.view();
         let [right, up, toward] = axes(view);
         let cut = plane_of(view);
-        let layer = pane.frame.surfaces(&scene).unwrap().solid;
+        let layer = pane
+            .frame
+            .surfaces(&scene, &mut Spare::default())
+            .unwrap()
+            .solid;
         let step = 1.0 / (pane.scale() * FINE as f64);
         let [x0, y0] = pane.pixel_of(at(0.0, 0.0, 0.0));
         let (x0, y0) = (x0 - pane.left() as f64, y0 - pane.top() as f64);

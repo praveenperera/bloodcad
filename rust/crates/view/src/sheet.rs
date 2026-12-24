@@ -3,11 +3,14 @@
 pub(crate) mod heading;
 pub(crate) mod layout;
 
+use std::sync::{Mutex, PoisonError};
+
 use bloodcad_kernel::{V3, in_parallel};
 
 use crate::camera::{Cut, View};
 use crate::error::SheetError;
 use crate::ink::FINE;
+use crate::layer::Spare;
 use crate::overlap::Overlap;
 use crate::pane::{Drawn, Frame, Pane};
 use crate::part::{Part, usual_cut};
@@ -254,10 +257,14 @@ fn draw_all(frames: &[Frame], scene: &Scene) -> Result<Vec<Drawn>, SheetError> {
     let samples = |f: &Frame| f.width * f.height * FINE * FINE;
     let largest = frames.iter().map(samples).max().unwrap_or(1).max(1);
     let mut all = Vec::with_capacity(frames.len());
+    let spares = Mutex::new(Vec::<Spare>::new());
+    let spares = || spares.lock().unwrap_or_else(PoisonError::into_inner);
     for some in frames.chunks((MOST_SAMPLES / largest).max(1)) {
         let drawn = in_parallel(some, |f| {
             // names and marks go on before the view has its place, so that none can leave it
-            let mut drawn = f.draw(scene)?;
+            let mut spare = spares().pop().unwrap_or_default();
+            let mut drawn = f.draw(scene, &mut spare)?;
+            spares().push(spare);
             f.annotate(&mut drawn.picture, scene);
             Ok::<_, SheetError>(drawn)
         });

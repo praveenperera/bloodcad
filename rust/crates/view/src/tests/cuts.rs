@@ -4,7 +4,7 @@ use std::f64::consts::SQRT_2;
 
 use bloodcad_kernel::{BoxPosition, Solid, block as solid_block, v3};
 
-use crate::layer::Seen;
+use crate::layer::{Seen, Spare};
 use crate::scene::Scene;
 use crate::sheet::layout::Table;
 use crate::test_support::{
@@ -23,7 +23,10 @@ fn cut_area(parts: &[Part], cut: Cut) -> f64 {
         size: 2,
     };
     let frames = table.lay_out(&[View::Cut(cut)], &scene);
-    let layer = frames[0].surfaces(&scene).unwrap().solid;
+    let layer = frames[0]
+        .surfaces(&scene, &mut Spare::default())
+        .unwrap()
+        .solid;
     let is_material =
         |o: &&crate::layer::Owner| matches!(o.seen(), Seen::CutFace(_) | Seen::Shared);
     let count = layer.owner.iter().filter(is_material).count();

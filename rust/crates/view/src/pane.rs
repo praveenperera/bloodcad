@@ -9,7 +9,7 @@ use bloodcad_kernel::{Color, V3, check_budget, v3};
 use crate::camera::{Axis, Camera, Cut, View, rounding};
 use crate::error::SheetError;
 use crate::ink::{FINE, Ink, Line};
-use crate::layer::{Blade, Layer, Owner, Seen, Tally};
+use crate::layer::{Blade, Layer, Owner, Seen, Spare, Tally};
 use crate::paint::{self, INK, INSIDE, PAPER, PROBLEM, brightness, shaded};
 use crate::part::{Look, Paint};
 use crate::picture::{Picture, mixed, rgb};
@@ -147,28 +147,30 @@ impl Frame {
     }
 
     /// Draws everything but the names and rulers
-    pub fn draw(&self, s: &Scene) -> Result<Drawn, SheetError> {
-        let surfaces = self.surfaces(s)?;
+    pub fn draw(&self, s: &Scene, spare: &mut Spare) -> Result<Drawn, SheetError> {
+        let surfaces = self.surfaces(s, spare)?;
         let Surfaces { solid, glass, .. } = &surfaces;
-        let mut ink = Ink::new(solid.width, solid.height);
+        let mut ink = spare.ink(solid);
         for (part, seen) in s.parts.iter().zip(&surfaces.seen) {
             check_budget()?;
             self.outline(part, seen, &surfaces, &mut ink);
         }
         let over: Vec<&Layer> = [solid].into_iter().chain(glass).collect();
         ink.clear_crowds(&over);
-        Ok(self.finish(s, &surfaces, &ink))
+        let drawn = self.finish(s, &surfaces, &ink);
+        spare.give_back([surfaces.solid].into_iter().chain(surfaces.glass), ink);
+        Ok(drawn)
     }
 
     /// Finds the nearest surface at every sample
-    pub fn surfaces(&self, s: &Scene) -> Result<Surfaces, SheetError> {
+    pub fn surfaces(&self, s: &Scene, spare: &mut Spare) -> Result<Surfaces, SheetError> {
         let (width, height) = (self.width * FINE, self.height * FINE);
         let cut = self.view.cut();
         let slack = rounding(s.bounds, self.camera.toward);
         let mut out = Surfaces {
             blade: cut.map(|c| self.blade(c, rounding(s.bounds, c.away))),
-            solid: Layer::new(width, height),
-            glass: s.has_glass().then(|| Layer::new(width, height)),
+            solid: spare.layer(width, height),
+            glass: s.has_glass().then(|| spare.layer(width, height)),
             colors: Vec::new(),
             seen: Vec::with_capacity(s.parts.len()),
             // an edge is a line without width, so the surface beside it may stand in front by its
