@@ -9,6 +9,7 @@ use bloodcad::{
     SweepChange, SweepFrame, SweepGuides, SweepOptions, SweepSize, SweepTwist, SweepWall,
     ThreadOptions, ThreadSize, TorsionSpring, TwistAt, Wire, degrees, faces, mm,
 };
+use bloodcad_trig::{sin, tan};
 
 fn at(x: f64, y: f64, z: f64) -> Point3 {
     Point3::new(mm(x), mm(y), mm(z))
@@ -261,7 +262,7 @@ fn prisms_lean_turn_and_end_on_a_roof() {
         taper: degrees(10.0),
         ..ExtrudeOptions::default()
     };
-    let x = 10.0 * 10f64.to_radians().tan();
+    let x = 10.0 * tan(10f64.to_radians());
     // the height times the mean of the areas of both ends and four times that in the middle
     let area = |x: f64| (10.0 - 2.0 * x) * (6.0 - 2.0 * x);
     let wanted = (area(0.0) + 4.0 * area(x / 2.0) + area(x)) / 6.0 * 10.0;
@@ -328,8 +329,9 @@ fn punches_and_molds_have_leaning_walls() {
         draft: degrees(5.0),
     };
     let made = plate.punch(&hole, level(4.0), &options).unwrap();
-    let x = 2.0 * 5.0 * 5f64.to_radians().tan();
-    let taken = (100.0 + 4.0 * (10.0 - x / 2.0).powi(2) + (10.0 - x).powi(2)) / 6.0 * 5.0;
+    let x = 2.0 * 5.0 * tan(5f64.to_radians());
+    let square = |side: f64| side * side;
+    let taken = (100.0 + 4.0 * square(10.0 - x / 2.0) + square(10.0 - x)) / 6.0 * 5.0;
     assert_volume(&made, 9600.0 - taken, 1e-6);
     let through = plate.punch(&hole, level(4.0), &PunchOptions::default());
     assert_volume(&through.unwrap(), 9600.0 - 800.0, 1e-6);
@@ -344,7 +346,7 @@ fn punches_and_molds_have_leaning_walls() {
         .find_faces(&faces().at_angle(Direction::Z, degrees(90.0)))
         .unwrap();
     let mold = plate.draft(&sides, level(-4.0), degrees(3.0)).unwrap();
-    let x = 8.0 * 3f64.to_radians().tan();
+    let x = 8.0 * tan(3f64.to_radians());
     let area = |x: f64| (40.0 - 2.0 * x) * (30.0 - 2.0 * x);
     let wanted = (area(0.0) + 4.0 * area(x / 2.0) + area(x)) / 6.0 * 8.0;
     assert_volume(&mold, wanted, 1e-6);
@@ -573,7 +575,7 @@ fn a_wall_comes_apart_with_a_tongue() {
 
 #[test]
 fn paths_go_through_places_that_a_function_gives() {
-    let path = Wire::along(|t| at(40.0 * t, 5.0 * (PI * t).sin(), 0.0)).unwrap();
+    let path = Wire::along(|t| at(40.0 * t, 5.0 * sin(PI * t), 0.0)).unwrap();
     assert!(path.at(0.5).unwrap().distance_to(at(20.0, 5.0, 0.0)) < mm(1e-4));
     assert_eq!(path.reversed().end(), at(0.0, 0.0, 0.0));
     let quarter = Wire::tangent_arc(at(0.0, 0.0, 0.0), Direction::X, at(5.0, 5.0, 0.0)).unwrap();

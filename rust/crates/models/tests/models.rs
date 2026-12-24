@@ -146,8 +146,7 @@ fn a_channel_comes_apart_into_pieces_that_fill_it() {
     // a ring of 520 to 580 mm less one of 524 to 576 mm above the floor, and seven screw holes
     let ring = PI * 64.0 / 360.0;
     let whole = ring
-        * ((580.0f64.powi(2) - 520.0f64.powi(2)) * 35.0
-            - (576.0f64.powi(2) - 524.0f64.powi(2)) * 25.0)
+        * ((580.0 * 580.0 - 520.0 * 520.0) * 35.0 - (576.0 * 576.0 - 524.0 * 524.0) * 25.0)
         - 7.0 * PI * 6.25 * 10.0;
     for (tails, count, gaps) in [("tails=off", 7, 253.0), ("tails=on", 3, 80.0)] {
         let parts = exported(&made::<Channel>(&[tails]));
