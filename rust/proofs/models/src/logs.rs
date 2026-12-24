@@ -23,7 +23,7 @@ pub(crate) struct Recorder {
     rare: Option<usize>,
 }
 
-pub(crate) const RECORDERS: [Recorder; 3] = [
+pub(crate) const RECORDERS: [Recorder; 4] = [
     Recorder {
         model: "save",
         module: "SaveLog.tla",
@@ -37,6 +37,14 @@ pub(crate) const RECORDERS: [Recorder; 3] = [
         module: "FolderLog.tla",
         package: "bloodcad",
         tests: "print::tests::designs",
+        hidden: 5,
+        rare: None,
+    },
+    Recorder {
+        model: "there",
+        module: "ThereLog.tla",
+        package: "bloodcad",
+        tests: "print::tests::there",
         hidden: 5,
         rare: None,
     },

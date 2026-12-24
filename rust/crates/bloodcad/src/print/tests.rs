@@ -14,6 +14,7 @@ mod replays;
 mod room;
 mod save;
 mod steps;
+mod there;
 
 use std::fmt::Debug;
 use std::io::{Cursor, Read};

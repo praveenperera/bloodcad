@@ -40,6 +40,11 @@ const LOOSE: &str = "size:base";
 
 fn design(name: &str) -> Design {
     let &(_, base, parts) = DESIGNS.iter().find(|d| d.0 == name).unwrap();
+    design_of(base, parts, Some(if name == "loose" { 11.5 } else { 50.0 }))
+}
+
+/// Blocks side by side, of which the base has this length and may have the other one
+pub(super) fn design_of(base: f64, parts: &[&str], most: Option<f64>) -> Design {
     let part = |id: &&str| {
         let long = if *id == "base" { base } else { 10.0 };
         let solid = Solid::block(mm(long), mm(10.0), mm(10.0), Point3::ORIGIN).unwrap();
@@ -52,9 +57,14 @@ fn design(name: &str) -> Design {
     };
     let parts: Vec<Part> = parts.iter().map(part).collect();
     let base = parts.iter().find(|p| p.name().as_str() == "base").unwrap();
-    let most = if name == "loose" { 11.5 } else { 50.0 };
-    let size = Requirement::fits_in(base, (mm(most), mm(50.0), mm(50.0)));
-    Design::new(&Printer::unmeasured(), parts, vec![], vec![size.unwrap()]).unwrap()
+    let size = most.map(|most| Requirement::fits_in(base, (mm(most), mm(50.0), mm(50.0))).unwrap());
+    Design::new(
+        &Printer::unmeasured(),
+        parts,
+        vec![],
+        size.into_iter().collect(),
+    )
+    .unwrap()
 }
 
 /// The design whose base has the length of this one
@@ -375,7 +385,8 @@ fn a_folder_after_a_kill_takes_a_design_whose_parts_go_with_what_it_remembers() 
                         "{first} {second} {moves} {third}"
                     );
                     assert!(!goes || desk.is_whole());
-                    if is_marked {
+                    // the way out that a refusal names, which is there after every kill
+                    if !goes {
                         assert_eq!(desk.export(true), "done");
                         assert!(desk.is_whole() && !desk.is_marked());
                     }
