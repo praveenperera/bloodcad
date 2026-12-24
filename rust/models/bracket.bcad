@@ -1,0 +1,39 @@
+//! A bracket for a wall with a rounded inside corner and two screw holes, printed on its side
+
+/// Along the wall, and upright while it prints
+input width: Length = 30mm in 15mm..=100mm
+/// Diameter of the screw holes. The heads are twice as wide
+input screw: Length = 4.5mm in 3mm..=6mm
+
+/// How far the arm reaches out from the wall, and how far the bracket goes up on it
+let reach = 40mm
+let height = 50mm
+/// Thickness of both arms
+let thick = 5mm
+/// Radius of the inside corner
+let corner = 6mm
+/// The bevel along the front edge of the arm
+let bevel = 1mm
+
+fn build() -> Result<Design> {
+    let bracket = side_view()?.extrude(width)?
+    let bracket = for up in [22mm, 40mm] with bracket = bracket {
+        // drilled from the room toward the wall
+        bracket.drill(at: (thick, up, width / 2), way: -X, radius: screw / 2, head: .Countersink(radius: screw, angle: 90deg))?
+    }
+    // the upper edge at the front
+    let bracket = bracket.chamfer(edges().at((reach, thick, width / 2)), size: bevel)?
+    design(parts: [part("bracket", bracket)?])
+}
+
+/// The bracket from the side, with the wall along y
+fn side_view() -> Result<Loop> {
+    path(from: (0mm, 0mm))?
+        .line(to: (reach, 0mm))?
+        .line(to: (reach, thick))?
+        .line(to: (thick + corner, thick))?
+        .tangent_arc(to: (thick, thick + corner))?
+        .line(to: (thick, height))?
+        .line(to: (0mm, height))?
+        .close()
+}

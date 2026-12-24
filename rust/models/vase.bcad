@@ -1,0 +1,101 @@
+//! A vase with a picture all the way around, which a light inside shows: the plastic is thin where the picture is bright
+
+/// From the foot to the rim
+input height: Length = 100mm in 60mm..=200mm
+/// At the belly, outside
+input width: Length = 60mm in 40mm..=120mm
+/// Wall where the picture is brightest
+input thin: Length = 0.8mm in 0.6mm..=3mm
+/// How much thicker the wall is where the picture is darkest, as in the floor and the rim
+input relief: Length = 1.8mm in 0.5mm..=3mm
+/// Size of the smallest detail. A larger one makes a smaller file
+input cell: Length = 0.4mm in 0.3mm..=2mm
+
+/// Plain wall above the foot and below the rim, before the picture starts
+let border = 4mm
+/// The flattest vase, as height over width, whose shoulder prints without supports under the deepest picture
+let least_shape = 1.2
+
+/// The foot, the neck and the rim, as shares of the width at the belly
+let foot = 0.7
+let neck = 0.62
+let rim = 0.76
+
+/// Points of the picture around and along the vase. The texture averages them into its cells
+let columns = 720
+let rows = 400
+
+fn build() -> Result<Design> {
+    ensure(height >= least_shape * width, "the shoulder of a vase this flat hangs too far over to print. Take at least {least_shape} times the width for its height")?
+    // the hollow first: it stays smooth, and the picture then takes its depth out of an even wall
+    let hollow = outside()?.shell(open: faces().flat().facing(Z), wall: thin + relief)?
+
+    let side = hollow.whole_skin_at(at: (0mm, -foot * width / 2, 0.001mm), up: Z)?
+    let lit = hollow.engraved_texture(
+        height_map(picture())?,
+        on: side.skin,
+        span: .Around(1),
+        height: side.length - 2 * border,
+        relief,
+        cell,
+        // the edge of the picture leans out over the vase, so a deep one takes a longer way to run out
+        fade: 2 * relief,
+    )?
+    design(parts: [part("vase", lit.solid)?])
+}
+
+/// The vase without a hollow. Its side goes out to the belly, in to the neck, and out again to the rim
+fn outside() -> Result<Solid> {
+    let belly = width / 2
+    path(from: (0mm, 0mm))?
+        .line(to: (foot * belly, 0mm))?
+        .curve(leave: (0.8 * belly, 0.14 * height), arrive: (belly, 0.24 * height), to: (belly, 0.4 * height))?
+        .curve(leave: (belly, 0.6 * height), arrive: (neck * belly, 0.66 * height), to: (neck * belly, 0.82 * height))?
+        .curve(leave: (neck * belly, 0.9 * height), arrive: (0.7 * belly, 0.96 * height), to: (rim * belly, height))?
+        .line(to: (0mm, height))?
+        .close()?
+        .revolve(around: Z, on: FRONT)
+}
+
+/// A narrow strip of the picture from the foot to the rim: where it is around the vase, as a share of the whole way, and how far up its
+/// hills go
+struct Strip { around: Number, far_hills: Number, near_hills: Number }
+
+/// Two rows of hills with a moon above them, as heights from the top down. The wall is thick where the picture is dark
+fn picture() -> List<List<Number>> {
+    let strips = for column in 0..columns { strip((column + 0.5) / columns) }
+    for row in 0..rows {
+        let up = 1 - (row + 0.5) / rows
+        for strip in strips { 1 - light(strip, up) }
+    }
+}
+
+/// The hills close around the vase, since all waves fit into it as whole numbers
+fn strip(around: Number) -> Strip {
+    let far_hills = 0.42 + 0.07 * wave(around, times: 3, shift: 0.5) + 0.03 * wave(around, times: 7, shift: 2)
+    let near_hills = 0.24 + 0.06 * wave(around, times: 2, shift: 0) + 0.03 * wave(around, times: 5, shift: 1)
+    Strip(around, far_hills, near_hills)
+}
+
+/// A wave that comes so many times around the vase
+fn wave(around: Number, times: Int, shift: Number) -> Number { sin(360deg * times * around + shift * 1rad) }
+
+/// How bright the picture is at a place, from 0 to 1
+fn light(strip: Strip, up: Number) -> Number {
+    // at the neck, where the moon stands, the picture is about 1.2 times as wide as high
+    let from_moon = hypot(1.2 * (strip.around - 0.5), up - 0.75)
+    let moon = edge(0.09 - from_moon)
+    let far = edge(strip.far_hills - up)
+    let near = edge(strip.near_hills - up)
+    // from the back to the front: the sky, the bright moon, the far hills, and the near ones, which are black
+    let sky = 0.35 + 0.3 * (1 - up)
+    let with_moon = sky * (1 - moon) + moon
+    let with_far_hills = with_moon * (1 - far) + 0.25 * far
+    with_far_hills * (1 - near)
+}
+
+/// From 0 to 1 over a narrow band, as a sharp edge would be a step that hangs over the plastic below it
+fn edge(inside: Number) -> Number {
+    let t = (0.5 + inside / 0.03).clamp(low: 0, high: 1)
+    t * t * (3 - 2 * t)
+}

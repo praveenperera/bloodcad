@@ -1,0 +1,52 @@
+//! A duct from a round hose to a flat mouth around a bend
+
+/// Inside of the hose, which goes over the collar
+input hose: Length = 40mm in 10mm..=120mm
+/// Length of the straight pieces at both ends
+input collar: Length = 15mm in 5mm..=60mm
+/// Of the mouth, outside
+input width: Length = 70mm in 10mm..=200mm
+/// Of the mouth, outside
+input height: Length = 20mm in 8mm..=120mm
+/// From the hose to the mouth. Up to 50 degrees print without supports
+input turn: Angle = 45deg in 5deg..=90deg
+/// Radius of the bend, in the middle of the duct
+input bend: Length = 50mm in 10mm..=300mm
+/// Thickness, the same everywhere
+input wall: Length = 1.6mm in 0.8mm..=5mm
+/// How tight the hose sits on the collar
+input fit: Fit = .Sliding
+
+fn build() -> Result<Design> {
+    let round = circle(radius: hose / 2 - printer.gap(fit))?
+    // its x runs along the bend, and its y across it
+    let mouth = rounded_rectangle(width: height, height: width, radius: height / 6)?
+
+    // both ends keep their outline over the length of the collar
+    let path = path_of_the_air()?
+    let straight = collar / path.length()
+    let outlines = [
+        drawing_at(0, round),
+        drawing_at(straight, round),
+        drawing_at(1 - straight, mouth),
+        drawing_at(1, mouth),
+    ]
+    let duct = match sweep_between(outlines, path, change: .Eased, up: Y, wall: .Inside(wall)) {
+        Ok(duct) => duct
+        Err(fault) => match fault.code {
+            .BendTooTight => return Err(fault("a duct this thick needs a larger bend: {fault.reason}"))
+            .NoWallRoom => return Err(fault("the duct changes its shape too fast for an even wall. A larger bend or turn makes the way longer, and so does a mouth closer to the size of the hose"))
+            _ => return Err(fault)
+        }
+    }
+    design(parts: [part("duct", duct)?])
+}
+
+/// Straight up from the hose, around the bend toward +x, and straight on
+fn path_of_the_air() -> Result<Wire> {
+    let start = (0mm, 0mm, 0mm)
+    let low = start + Z * collar
+    let high = low + (bend * (1 - cos(turn)), 0mm, bend * sin(turn))
+    let end = high + (collar * sin(turn), 0mm, collar * cos(turn))
+    joined_wires([wire([start, low])?, wire_tangent_arc(from: low, leave: Z, to: high)?, wire([high, end])?])
+}
