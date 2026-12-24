@@ -7,8 +7,8 @@ use std::process::ExitCode;
 use std::{fs::File, io};
 
 use bloodcad_check::{
-    Answer, BadFacts, Deviation, InsideOut, Limits, Mesh, Model, NamedMesh, Point, ReadError,
-    Report, SAME, TooFine, Unchecked, check_parts, fixed, kinds, overlapping, read_file,
+    Answer, BadFacts, Deviation, Fault, InsideOut, Limits, Mesh, Model, NamedMesh, Point,
+    ReadError, Report, SAME, TooFine, Unchecked, check_parts, fixed, kinds, overlapping, read_file,
 };
 use mimalloc::MiMalloc;
 
@@ -381,6 +381,9 @@ fn describe(mesh: &Mesh, r: &Report) {
         ),
         Answer::Passed if r.hollows > 0 => println!("note: sealed hollows inside: {}", r.hollows),
         Answer::Passed | Answer::NotChecked(_) => {}
+    }
+    if let Some(shared) = r.faults().iter().find(|f| matches!(f, Fault::Shared(_))) {
+        println!("overlapping: {shared}");
     }
     match r.unchecked() {
         Some(why @ Unchecked::Open) => println!(

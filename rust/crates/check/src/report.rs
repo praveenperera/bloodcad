@@ -9,6 +9,7 @@ use crate::contact::{
     surfaces,
 };
 use crate::mesh::{Mesh, Triangle};
+use crate::overlap::shared_place;
 use crate::patch::{Patch, WIDE, widest_place};
 use crate::point::{Bounds, Point};
 use crate::text::spot_fixed;
@@ -98,6 +99,9 @@ pub struct Report {
     pub skins: Answer<Pairs>,
     /// Whether it, or a piece of it, has its material outside
     pub inside_out: Answer<InsideOut>,
+    /// A place that two of its bodies both have. They may overlap by less than a crossing of triangles shows, or one may lie
+    /// within the other
+    pub shared: Answer<Point>,
     /// Surfaces that share no corner with each other
     pub parts: usize,
     /// Closed surfaces that face outward, each of which is a solid of its own. Two that meet at a corner count as two
@@ -167,6 +171,8 @@ pub enum Fault {
     Skin(Pairs),
     /// The material is outside
     InsideOut(InsideOut),
+    /// Two bodies share material around this place, though none of their triangles is sure to cross
+    Shared(Point),
     /// Not everything could be looked at
     Unchecked(Unchecked),
 }
@@ -195,6 +201,11 @@ impl fmt::Display for Fault {
             Self::InsideOut(InsideOut::Pieces(n)) => {
                 write!(f, "{n} of its pieces have their material outside")
             }
+            Self::Shared(at) => write!(
+                f,
+                "two of its bodies share material, as at {}",
+                spot_fixed(*at, 3)
+            ),
             Self::Unchecked(why) => write!(f, "not all of it was checked, as {why}"),
         }
     }
@@ -210,6 +221,11 @@ impl Report {
             self.folded.found().map(|&n| Fault::Folded(n)),
             self.skins.found().map(|&p| Fault::Skin(p)),
             self.inside_out.found().map(|&i| Fault::InsideOut(i)),
+            self.shared
+                .found()
+                // bodies that cross are told already
+                .filter(|_| self.crossing.found().is_none())
+                .map(|&at| Fault::Shared(at)),
         ];
         found.into_iter().flatten().collect()
     }
@@ -229,6 +245,7 @@ impl Report {
             .or(why(&self.folded))
             .or(why(&self.skins))
             .or(why(&self.inside_out))
+            .or(why(&self.shared))
     }
 
     /// What all answers together mean
@@ -453,6 +470,14 @@ fn summary(
             Answer::NotChecked(Unchecked::Open)
         } else {
             inside_out(tree, surface, &volumes, sum, budget)
+        },
+        shared: if is_open {
+            Answer::NotChecked(Unchecked::Open)
+        } else {
+            match shared_place(tree, surface, &volumes, budget) {
+                Ok(found) => Answer::of(found),
+                Err(Spent) => Answer::NotChecked(Unchecked::TooMuchContact),
+            }
         },
         parts,
         pieces,
