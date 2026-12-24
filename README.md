@@ -49,7 +49,7 @@ std.sys.Fs.write_atomic("bracket.stl", part.to_stl()?)?
 ```
 
 A `cad.Solid` is always closed. Any step that cannot produce one fails with a
-specific error, such as `TooLarge` when a chamfer does not fit or `Tangled` when
+specific error, such as `NoEdgeRoom` when a chamfer does not fit or `Tangled` when
 a surface passes through itself. That check is not a proof, so still check the
 exported file as shown below.
 

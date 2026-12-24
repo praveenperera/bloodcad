@@ -16,8 +16,12 @@ namespace cad
     Mismatch
     /// The result would pass through itself, so the bend, twist, radius or wall does not fit
     Tangled
-    /// A radius, setback, wall or draft too large for the faces around it, or wire too high for its coil
+    /// A wall, draft, hole or move too large for the faces around it, or wire too high for its coil
     TooLarge
+    /// A round or chamfer does not fit on the edges, for the reason `why` at this place on one of them
+    ///
+    /// `largest` has been tried with all of the edges and works
+    NoEdgeRoom { x: f64, y: f64, z: f64, why: EdgeTrouble, largest: LargestEdge }
     /// Edges that cannot be rounded or cut: flat ones, or outward and inward ones that meet badly
     BadEdge
     /// A place where several edges or faces meet, so it does not choose one of them
@@ -122,5 +126,73 @@ impl std.Show for GridWall {
             .Offset(by) => s.push("cad.any_offset(part, $by)")
             .Thicker => s.push("a thicker wall or a part in pieces, as no grid is fine enough either")
         }
+    }
+}
+
+/// What leaves an edge no room for a round or chamfer. As a text it says so in a few words
+@derive(Copy, Eq) pub enum EdgeTrouble {
+    /// The edge itself bends with this radius in mm, which the work along it would have to turn inside of
+    Bend(f64)
+    /// The face beside the edge is only so wide there, in mm
+    Narrow(f64)
+    /// Two of the edges have room alone, and not together
+    Together
+    /// Nothing that is in the way was found. There may be room that this way of building it cannot use
+    NotSeen
+}
+
+impl std.Show for EdgeTrouble {
+    fn show(w: EdgeTrouble, mut s: str) {
+        match w {
+            .Bend(radius) => s.push("the edge bends with a radius of $radius mm there")
+            .Narrow(wide) => s.push("a face beside the edge is only $wide mm wide there")
+            .Together => s.push("the rounds or chamfers of two edges meet there")
+            .NotSeen => s.push("not found, as the edge seems to have room")
+        }
+    }
+}
+
+/// The largest round or chamfer that works in place of the one `asked` for, which is too large. As a text it is what to
+/// write instead. It was built once. Where a try takes long the search stops early, so a larger one may work too
+@derive(Copy, Eq) pub enum LargestEdge {
+    /// This radius in mm for all edges
+    Radius { radius: f64, asked: f64 }
+    Chamfer { size: ChamferSize, asked: ChamferSize }
+    /// This radius for the edges that had the `asked` one, while the others keep theirs
+    InPlaceOf { asked: f64, radius: f64 }
+    /// This part of every radius
+    Every(f64)
+    /// Nothing works, not even 0.01 mm or a hundredth of every radius
+    NotFound
+    /// The few tries that a quick refusal has time for found none
+    Unsure
+}
+
+/// A size below this part of the one that was asked for is hardly what somebody wants
+const FAR_LESS: f64 = 0.2
+
+/// The part of the size asked for that this is
+fn LargestEdge.share(l: LargestEdge) -> f64 {
+    match l {
+        .Radius { radius, asked } | .InPlaceOf { asked, radius } => radius / asked
+        .Chamfer { size, asked } => size.on() / asked.on()
+        .Every(share) => share
+        .NotFound | .Unsure => 1.0
+    }
+}
+
+impl std.Show for LargestEdge {
+    fn show(l: LargestEdge, mut s: str) {
+        match l {
+            .Radius { radius, .. } => s.push("radius $radius")
+            .Chamfer { size: .Even(on), .. } => s.push(".Even($on)")
+            .Chamfer { size: .Uneven { on, across }, .. } => s.push(".Uneven { on: $on, across: $across }")
+            .Chamfer { size: .Angled { on, degrees }, .. } => s.push(".Angled { on: $on, degrees: $degrees }")
+            .InPlaceOf { asked, radius } => s.push("radius $radius in place of $asked")
+            .Every(share) => s.push("every radius times $share")
+            .NotFound => s.push("none that works was found")
+            .Unsure => s.push("not known, as looking for it would take long here")
+        }
+        if l.share() < FAR_LESS { s.push(", which is far less than you asked for") }
     }
 }

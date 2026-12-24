@@ -192,7 +192,7 @@ test "a step that gives no shape is named" {
     // 40 x 25 x 60 mm less what two rounds of 5 mm take off
     assert (soft(60.0, 5.0)?.volume() - (60000.0 - 25.0 * 2.0 * 25.0 * (1.0 - std.f64.PI / 4.0))).abs() < 3.0
     let said = try { soft(60.0, 80.0)?; "nothing" } catch { kit.Error { subject, reason, .. } => "$subject: $reason", _ => ? }
-    std.test.assert_eq("message", said, "the round corners: it gave no shape: cad.FeatureError.TooLarge")
+    std.test.assert_eq("message", said, "the round corners: it gave no shape: cad.FeatureError.NoEdgeRoom { x: 60.0, y: 0.0, z: 12.5, why: the rounds or chamfers of two edges meet there, largest: radius 30.0 }")
 }
 
 /// The face at the front of a block, for a pattern

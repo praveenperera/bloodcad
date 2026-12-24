@@ -182,10 +182,11 @@ pub fn change_edge(s: Solid, feature: Feature, shape: EdgeShape) -> Solid fails 
     if shape == .Sharp { return bare.solid }
     // a round beside a wall follows the wall, which a file does not tell
     let clean = if bare.solid.faces.surfaces.any({ f => f is .Unknown { .. } }) { core(try bare.solid.with_surfaces_found())? } else { bare.solid.clone() }
-    let edges = clean.edges_at(bare.edges)?
+    // the caller chose a feature and no edge, so the refusal names no edge
+    let sides = core(try clean.edges_at(bare.edges)?.sides_on(clean))?
     match shape {
-        .Round { radius } => fillet(clean, edges, radius)?
-        .Bevel { size } => chamfer(clean, edges, .Even(size))?
+        .Round { radius } => worked_edges(clean, sides, .Round([(0.0, radius), (1.0, radius)]), Tolerance.standard())?
+        .Bevel { size } => worked_edges(clean, sides, .Flat { left: size, right: size }, Tolerance.standard())?
         .Sharp => clean
     }
 }
