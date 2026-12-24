@@ -3,6 +3,7 @@
 use std::fmt;
 use std::ops::Deref;
 
+use bloodcad_files::FilePlace;
 use bloodcad_kernel::{Limit, Place, ShapeError, ShapeErrorKind};
 use bloodcad_units::{NotPositive, Quantity};
 
@@ -115,6 +116,12 @@ codes! {
     MissingGlyph = "missing_glyph",
     /// The text cannot be drawn, such as an empty one
     BadText = "bad_text",
+    /// A file has more bytes, triangles or levels than the engine reads
+    FileTooLarge = "file_too_large",
+    /// A file has no shape that the reader knows
+    EmptyFile = "empty_file",
+    /// A file has content that the reader does not know, and the shape would be wrong without it
+    UnreadContent = "unread_content",
     /// A requirement does not hold, or nothing can tell
     NotVerified = "not_verified",
     /// The triangles of a body bound nothing that a file can hold, such as a wall that is too thin
@@ -127,7 +134,7 @@ codes! {
     TooLarge = "too_large",
     /// A file cannot be read or written
     File = "file",
-    /// A file holds something else than what this program reads
+    /// A file is damaged, or holds something else than what this program reads
     BadFile = "bad_file",
     /// Somebody else made or changed a file that an export would replace
     NotOurs = "not_ours",
@@ -175,6 +182,10 @@ codes! {
     AreasMeet = "areas_meet",
     /// Nothing can go around the face as a closed band
     CannotClose = "cannot_close",
+    /// Too few grooves fit around a part, or none
+    BadPitch = "bad_pitch",
+    /// A band is too short for its ends, or longer than the surface that it goes around
+    BadBand = "bad_band",
     /// Nothing can tell the answer to this question
     Undecided = "undecided",
     /// A wall, bar or gap is too thin for the cells of a grid
@@ -231,6 +242,8 @@ pub struct FaultDetails {
     pub reason: String,
     /// A place that shows it
     pub place: Option<FaultPlace>,
+    /// The line or the entry of the file that is to blame, which `reason` names as well
+    pub in_file: Option<FilePlace>,
     /// What was found
     pub measured: Option<Quantity>,
     /// What would have been right, as the nearest value that works
@@ -260,6 +273,7 @@ impl Fault {
             subject: subject.into(),
             reason: reason.into(),
             place: None,
+            in_file: None,
             measured: None,
             required: None,
             hints: Vec::new(),
@@ -270,6 +284,13 @@ impl Fault {
     #[must_use]
     pub fn at(mut self, place: FaultPlace) -> Self {
         self.0.place = Some(place);
+        self
+    }
+
+    /// The same with the place in the file that is to blame
+    #[must_use]
+    pub(crate) fn in_file(mut self, place: Option<FilePlace>) -> Self {
+        self.0.in_file = place;
         self
     }
 
@@ -319,7 +340,10 @@ pub(crate) fn coded(kind: ShapeErrorKind) -> (FaultCode, Option<&'static str>) {
             FaultCode::TooFine,
             Some("use fewer holes or edges, or a coarser tolerance"),
         ),
-        Kind::TooManySurfaces(_) => (FaultCode::TooLarge, None),
+        Kind::TooManySurfaces(_) => (
+            FaultCode::TooFine,
+            Some("leave out loose parts, or split them over several meshes"),
+        ),
         Kind::BadAngle => (FaultCode::BadAngle, None),
         Kind::Singular | Kind::BadMirror => (FaultCode::Flattened, None),
         Kind::ParallelAxes => (FaultCode::ParallelDirections, None),

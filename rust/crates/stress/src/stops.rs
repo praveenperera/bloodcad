@@ -10,9 +10,10 @@ use std::time::{Duration, Instant};
 
 use bloodcad_kernel::trig::sin_cos;
 use bloodcad_kernel::{
-    Affine, Affine2, Budget, CornerCut, CornerJoin, Drawing, FillRule, Font, Loop, OverhangAngle,
-    Plane, PlaneName, Profile, RectanglePosition, RoundOptions, Section, ShapeError, Solid,
-    TextOptions, Tolerance, V2, cylinder, extrude, loft, revolve, v2, v3,
+    Affine, Affine2, Budget, CornerCut, CornerJoin, Direction, Drawing, FillRule, Font,
+    GripOptions, HeightMap, Loop, OverhangAngle, Plane, PlaneName, Profile, RectanglePosition,
+    RoundOptions, Section, ShapeError, Skin, Solid, Taper, TextOptions, TextureOptions,
+    TextureSpan, Tolerance, V2, cylinder, extrude, loft, revolve, v2, v3,
 };
 use eyre::{Result, WrapErr};
 
@@ -102,6 +103,13 @@ fn plate() -> Result<(Loop, Vec<Loop>), ShapeError> {
 
 fn lattice() -> Result<Solid> {
     Ok(large_lattice(1_000_000.0)?)
+}
+
+/// A post with its round side
+fn post() -> Result<(Solid, Skin)> {
+    let s = cylinder(60.0, 200.0, RoundOptions::default())?;
+    let on = s.skin_at(v3(0.0, -60.0, 100.0), Direction::Z)?;
+    Ok((s, on))
 }
 
 /// All tasks
@@ -451,6 +459,52 @@ pub const TASKS: &[Task] = &[
             let s = s.extrude(5.0, Tolerance::STANDARD)?;
             Ok(Box::new(move || {
                 s.bodies()?;
+                Ok(())
+            }))
+        },
+    },
+    Task {
+        name: "find the thinnest wall of a lattice",
+        start: || {
+            let s = lattice()?;
+            Ok(Box::new(move || {
+                s.thinnest_wall(Taper::STANDARD)?;
+                Ok(())
+            }))
+        },
+    },
+    Task {
+        name: "find the narrowest gap of a ball",
+        start: || {
+            let s = large_ball(1_000_000.0)?;
+            Ok(Box::new(move || {
+                s.narrowest_gap(Taper::STANDARD)?;
+                Ok(())
+            }))
+        },
+    },
+    Task {
+        name: "raise a texture",
+        start: || {
+            let (s, on) = post()?;
+            let row = |r: usize| (0..500).map(|c| ((r * c) % 7) as f64 / 6.0).collect();
+            let map = HeightMap::new(&(0..200).map(row).collect::<Vec<Vec<f64>>>())?;
+            let options = TextureOptions {
+                most_triangles: 1_000_000,
+                ..TextureOptions::new(TextureSpan::Around(1), 180.0)
+            };
+            Ok(Box::new(move || {
+                s.raised_texture(&map, &on, options, Tolerance::STANDARD)?;
+                Ok(())
+            }))
+        },
+    },
+    Task {
+        name: "cut a grip",
+        start: || {
+            let (s, on) = post()?;
+            Ok(Box::new(move || {
+                s.gripped(&on, GripOptions::new(180.0), Tolerance::STANDARD)?;
                 Ok(())
             }))
         },

@@ -113,6 +113,15 @@ impl Solid {
         points: &Table<PointId, V3>,
         triangles: Vec<[PointId; 3]>,
     ) -> Result<Vec<Self>, ShapeError> {
+        let traced = Self::traced_bodies_of(points, triangles)?;
+        Ok(traced.into_iter().map(|(body, _)| body).collect())
+    }
+
+    /// The same, each with the triangles that it came from, in the order of its own
+    pub(crate) fn traced_bodies_of(
+        points: &Table<PointId, V3>,
+        triangles: Vec<[PointId; 3]>,
+    ) -> Result<Vec<(Self, Vec<Triangle>)>, ShapeError> {
         let all = Self::from_sides(points, Weaving::of(points, triangles)?, None);
         let shells = all.shells();
         if shells.count > MOST_SURFACES {
@@ -131,14 +140,18 @@ impl Solid {
             })
             .collect::<Result<_, ShapeError>>()?;
         let members = shells.members(|shell| homes[shell]);
-        let whole = members.iter().filter(|own| !own.is_empty());
-        let bodies = all.taken_apart(whole, |own| all.faces.taken_from(own))?;
+        let whole: Vec<_> = members
+            .into_vec()
+            .into_iter()
+            .filter(|own| !own.is_empty())
+            .collect();
+        let bodies = all.taken_apart(whole.iter(), |own| all.faces.taken_from(own))?;
         for s in &bodies {
             if let Some(place) = s.crossing_in_file()? {
                 return Err(Tangled.at(place));
             }
         }
-        Ok(bodies)
+        Ok(bodies.into_iter().zip(whole).collect())
     }
 
     /// Every closed surface as a mesh, at least one

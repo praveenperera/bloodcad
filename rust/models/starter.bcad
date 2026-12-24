@@ -30,7 +30,7 @@ fn build() -> Result<Design> {
     let beside = match fit {
         .Press => press(base, lid)?
         // the lid rests on the box, so the gap beside the lip shows after lifting it a little
-        _ => clearance(base, lid, fit, pull: (0mm, 0mm, lip / 2))?
+        _ => clearance(base, lid, fit, pulled: (0mm, 0mm, lip / 2))?
     }
     design(parts: [base, lid], fits: [beside])
 }

@@ -12,6 +12,12 @@ use crate::point::Point2;
 #[derive(Clone, Debug, PartialEq)]
 pub struct Path(kernel::Path);
 
+impl From<kernel::Path> for Path {
+    fn from(path: kernel::Path) -> Self {
+        Self(path)
+    }
+}
+
 impl Path {
     /// Starts at a point
     pub fn start(at: impl Into<Point2>) -> Result<Self> {

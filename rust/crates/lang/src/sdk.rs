@@ -9,7 +9,8 @@ use bloodcad::{
     Angle, Area, Axis, Body, Bounds2, Bounds3, Brim, Clearance, Corner, Density, Design, Direction,
     Dovetails, Drawing, Edge, EdgeShape, Edges, Face, FaceName, Faces, Fault, FaultCode, Filament,
     Fit, Font, Length, Loop, Mass, Move, Order, Part, PartFit, Path, Pins, Plane, Point2, Point3,
-    Printer, Requirement, Result, Seam, Solid, Summary, Supports, Surface, Verified, Volume,
+    Printer, Requirement, Result, RoundLetters, Seam, Solid, Summary, Supports, Surface, TextAlign,
+    TextOptions, TextRoom, Verified, Volume,
 };
 
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
@@ -390,6 +391,7 @@ struct Wishes {
     least_width: Option<Length>,
     supports: Option<Supports>,
     brim: Option<Brim>,
+    filament: Option<Filament>,
 }
 
 impl Wishes {
@@ -422,7 +424,10 @@ impl Wishes {
         let part = also(part, self.supports, |part, supports| {
             Ok(part.with_supports(supports))
         })?;
-        also(part, self.brim, |part, brim| part.with_brim(brim))
+        let part = also(part, self.brim, |part, brim| part.with_brim(brim))?;
+        also(part, self.filament, |part, filament| {
+            Ok(part.with_filament(&filament))
+        })
     }
 }
 
@@ -432,10 +437,10 @@ macro_rules! part_call {
         $registry.function(
             $name,
             $doc,
-            [$($first,)* "print", "place", "plate", "pieces", "least_contact", "most_overhang", "most_reach", "most_mid_air", "least_width", "supports", "brim"],
+            [$($first,)* "print", "place", "plate", "pieces", "least_contact", "most_overhang", "most_reach", "most_mid_air", "least_width", "supports", "brim", "filament"],
             |$($own: $ty,)* print: Option<Move>, place: Option<Move>, plate: Option<i64>, pieces: Option<i64>, least_contact: Option<Area>, most_overhang: Option<Area>,
-             most_reach: Option<Length>, most_mid_air: Option<i64>, least_width: Option<Length>, supports: Option<Supports>, brim: Option<Brim>| {
-                let wishes = Wishes { print, place, plate, pieces, least_contact, most_overhang, most_reach, most_mid_air, least_width, supports, brim };
+             most_reach: Option<Length>, most_mid_air: Option<i64>, least_width: Option<Length>, supports: Option<Supports>, brim: Option<Brim>, filament: Option<Filament>| {
+                let wishes = Wishes { print, place, plate, pieces, least_contact, most_overhang, most_reach, most_mid_air, least_width, supports, brim, filament };
                 wishes.apply($make?)
             },
         )
@@ -447,6 +452,7 @@ pub fn registry() -> Registry {
     let mut all = Registry::default();
     values(&mut all);
     drawings(&mut all);
+    text(&mut all);
     solids(&mut all);
     places(&mut all);
     names(&mut all);
@@ -695,8 +701,81 @@ fn drawings(all: &mut Registry) {
             )
         },
     );
+}
+
+fn text(all: &mut Registry) {
     all.file(Font::parse);
-    all.function("draw", "one line of text that starts at the origin and stands on the x axis. Capitals are about 0.7 of the size", ["font", "text", "size"], |font: Font, text: String, size: Length| font.draw(&text, size));
+    all.case::<TextAlign, _, _>("Left", "each line starts at the origin", [], || {
+        TextAlign::Left
+    });
+    all.case::<TextAlign, _, _>(
+        "Center",
+        "the middle of each line is at the origin",
+        [],
+        || TextAlign::Center,
+    );
+    all.case::<TextAlign, _, _>("Right", "each line ends at the origin", [], || {
+        TextAlign::Right
+    });
+    all.case::<RoundLetters, _, _>(
+        "AsDrawn",
+        "O and 8 reach a little beyond B and X, so that they look as tall",
+        [],
+        || RoundLetters::AsDrawn,
+    );
+    all.case::<RoundLetters, _, _>(
+        "Level",
+        "O and 8 end where B and X do, for text of an exact height",
+        [],
+        || RoundLetters::Level,
+    );
+    all.open::<TextRoom>();
+    all.function(
+        "draw",
+        "text whose first line stands on the x axis at the origin. Capitals are about 0.7 of the size, and `\\n` starts a new line. `line_spacing` is a multiple of the usual one, `letter_spacing` is added between two letters, and `bend` sets the text along a circle of this radius",
+        ["font", "text", "size", "align", "line_spacing", "!letter_spacing", "round_letters", "!bend"],
+        |font: Font, text: String, size: Length, align: Option<TextAlign>, line_spacing: Option<f64>, letter_spacing: Option<Length>, round_letters: Option<RoundLetters>, bend: Option<Length>| {
+            let usual = TextOptions::default();
+            let options = TextOptions {
+                align: align.unwrap_or(usual.align),
+                line_spacing: line_spacing.unwrap_or(usual.line_spacing),
+                letter_spacing: letter_spacing.unwrap_or(usual.letter_spacing),
+                round_letters: round_letters.unwrap_or(usual.round_letters),
+                bend,
+            };
+            font.draw_with(&text, size, &options)
+        },
+    );
+    all.function(
+        "measure",
+        "the room that a text takes on a straight line",
+        ["font", "text", "size", "line_spacing", "!letter_spacing"],
+        |font: Font,
+         text: String,
+         size: Length,
+         line_spacing: Option<f64>,
+         letter_spacing: Option<Length>| {
+            let usual = TextOptions::default();
+            let options = TextOptions {
+                line_spacing: line_spacing.unwrap_or(usual.line_spacing),
+                letter_spacing: letter_spacing.unwrap_or(usual.letter_spacing),
+                ..usual
+            };
+            font.measure(&text, size, &options)
+        },
+    );
+    all.function(
+        "capital_height",
+        "how tall flat capitals such as H are at a size",
+        ["font", "size"],
+        |font: Font, size: Length| font.capital_height(size),
+    );
+    all.function(
+        "size_for_capitals",
+        "the size at which flat capitals such as H have this height",
+        ["font", "height"],
+        |font: Font, height: Length| font.size_for_capitals(height),
+    );
 }
 
 fn solids(all: &mut Registry) {
@@ -741,6 +820,13 @@ fn solids(all: &mut Registry) {
         ["solid", "other"],
         |solid: Solid, other: Solid| solid.cut(&other),
     );
+    all.function(
+        "join_all",
+        "everything in any of the solids, in one step. A list needs at least one",
+        ["solids"],
+        |solids: List<Solid>| Solid::join_all(&solids.0),
+    );
+    all.function("cut_all", "what is left without any of the tools, in one step. For many small tools this is much faster than one cut after the other", ["solid", "tools"], |solid: Solid, tools: List<Solid>| solid.cut_all(&tools.0));
     all.function(
         "common",
         "everything that is in both",
@@ -1462,6 +1548,7 @@ fn printing(all: &mut Registry) {
         ["at", "joint"],
         |at: Plane, joint: Joint| Seam::new(at, joint.parse()?),
     );
+    all.function("seams", "seams that cut a solid into pieces of the same length along a direction, for `split`. One piece needs none", ["solid", "along", "pieces", "joint"], |solid: Solid, along: Direction, pieces: i64, joint: Joint| Seam::evenly(&solid, along, counted("pieces", pieces)?, joint.parse()?).map(List));
 
     all.case::<Supports, _, _>("Everywhere", "wherever something hangs over", [], || {
         Supports::Everywhere
@@ -1530,9 +1617,9 @@ fn designs(all: &mut Registry) {
         |name: String, whole: Solid, seams: List<Seam>| Part::split(&name, &whole, seams.0)
     );
 
-    all.function("clearance", "a gap between two parts: a class, or a length above zero. `pull` moves the second part before the gap is measured", ["first", "second", "gap", "!pull", "!within", "round_hole"], |first: Part, second: Part, gap: Gap, pull: Option<Point3>, within: Option<Length>, round_hole: Option<bool>| {
+    all.function("clearance", "a gap between two parts: a class, or a length above zero. `pulled` moves the second part before the gap is measured", ["first", "second", "gap", "!pulled", "!within", "round_hole"], |first: Part, second: Part, gap: Gap, pulled: Option<Point3>, within: Option<Length>, round_hole: Option<bool>| {
         let fit = PartFit::clearance(&first, &second, gap.parse()?)?;
-        let fit = pull.map_or(Ok(fit.clone()), |by| fit.pulled(by))?;
+        let fit = pulled.map_or(Ok(fit.clone()), |by| fit.pulled(by))?;
         let fit = match within {
             Some(within) => fit.within(clearance(within)?)?,
             None => fit,

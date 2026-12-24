@@ -276,12 +276,154 @@ fn a_refused_export_says_that_the_files_there_are_old() {
     fs::write(folder.0.join("made/block.3mf"), "from before").expect("a file");
     let (exit, text) = folder.told(&arguments);
     assert_eq!(exit, 1);
-    assert_has(&text, &["nothing was written. The files in made are older"]);
+    assert_has(&text, &["nothing was written. The files in made are stale"]);
 
     // a design that is right, and a place that takes no files, is no refusal of the model
     let (exit, text) = folder.told(&["export", "block.bcad", "--out", "block.bcad/made"]);
     assert_eq!(exit, 2, "{text}");
     assert_has(&text, &["failed: the files are not written"]);
+}
+
+#[test]
+fn a_check_says_when_exported_files_are_stale() {
+    let folder = Folder::new("stale", &[("My Block_2.bcad", BLOCK)]);
+    let export = ["export", "My Block_2.bcad", "--out", "made"];
+    let check = ["check", "My Block_2.bcad", "--out", "made"];
+    assert!(!folder.told(&check).1.contains("stale"));
+    let (exit, text) = folder.told(&export);
+    assert_eq!(exit, 0, "{text}");
+    // the file with all plates has the name of the model, in letters that every system takes
+    assert!(folder.0.join("made/my-block-2.3mf").exists(), "{text}");
+    let stale = "The files in made are stale: they are not of this design";
+    let (exit, text) = folder.told(&check);
+    assert_eq!((exit, text.contains("stale")), (0, false), "{text}");
+
+    // another size, another shape, and a report that somebody else wrote
+    let (exit, text) = folder.told(&[&check[..], &["width=21mm"]].concat());
+    assert_eq!((exit, text.contains(stale)), (0, true), "{text}");
+    let taller = BLOCK
+        .replace("height: 5mm", "height: 6mm")
+        .replace("2.5mm)", "3mm)");
+    fs::write(folder.0.join("My Block_2.bcad"), taller).expect("a file");
+    let (exit, text) = folder.told(&check);
+    assert_eq!((exit, text.contains(stale)), (0, true), "{text}");
+    let (_, text) = folder.told(&[&check[..], &["--json"]].concat());
+    assert_eq!(field(&text, "stale_files_in"), "\"made\"");
+    assert_eq!(folder.told(&export).0, 0);
+    let (_, text) = folder.told(&[&check[..], &["--json"]].concat());
+    assert_eq!(field(&text, "stale_files_in"), "null");
+
+    // files that somebody changed are never replaced
+    fs::write(folder.0.join("made/parts/block.stl"), "by hand").expect("a file");
+    let (exit, text) = folder.told(&export);
+    assert_eq!(exit, 2, "{text}");
+    assert_has(
+        &text,
+        &["error[not_ours]", "failed: the files are not written"],
+    );
+    let kept = fs::read_to_string(folder.0.join("made/parts/block.stl"));
+    assert_eq!(kept.expect("a file"), "by hand");
+}
+
+#[test]
+fn a_part_that_is_gone_takes_its_files_along_only_when_asked() {
+    let aside =
+        "part(\"other\", box(width: 5mm, depth: 5mm, height: 5mm, center: (0mm, 20mm, 2.5mm))?)?";
+    let two = BLOCK.replace(
+        "part(\"block\", block)?",
+        &format!("part(\"block\", block)?, {aside}"),
+    );
+    let folder = Folder::new("anew", &[("block.bcad", &two)]);
+    let export = ["export", "block.bcad", "--out", "made"];
+    let has_other = || folder.0.join("made/parts/other.stl").exists();
+    let (exit, text) = folder.told(&export);
+    assert_eq!((exit, has_other()), (0, true), "{text}");
+
+    fs::write(folder.0.join("block.bcad"), BLOCK).expect("a file");
+    let (exit, text) = folder.told(&export);
+    assert_eq!((exit, has_other()), (0, true), "{text}");
+    let (exit, text) = folder.told(&[&export[..], &["--anew"]].concat());
+    assert_eq!((exit, has_other()), (0, false), "{text}");
+    assert!(folder.0.join("made/parts/block.stl").exists());
+}
+
+/// Two blocks of 10 mm beside each other
+const BLOCKS: &str = r#"//! Two blocks
+
+/// From the middle of one to that of the other
+input way: Length = 10.2mm in 0mm..=20mm
+/// Wanted between them
+input gap: Length = 0.2mm in 0.001mm..=1mm
+
+fn build() -> Result<Design> {
+    let a = part("a", box(width: 10mm, depth: 10mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?
+    let b = part("b", box(width: 10mm, depth: 10mm, height: 10mm, center: (way, 0mm, 5mm))?)?
+    design(parts: [a, b], fits: [clearance(a, b, gap)?])
+}
+"#;
+
+#[test]
+fn a_fit_that_is_not_there_is_refused() {
+    let folder = Folder::new("fits", &[("blocks.bcad", BLOCKS)]);
+    let told = |sizes: &[&str]| folder.told(&[&["check", "blocks.bcad"], sizes].concat());
+    let (exit, text) = told(&[]);
+    assert_eq!(exit, 0, "{text}");
+    assert_has(&text, &["holds clearance:a+b: 0.2mm"]);
+
+    // both in the same place
+    let (exit, text) = told(&["way=0mm"]);
+    assert_eq!(exit, 1);
+    assert_has(
+        &text,
+        &["fails overlap:a+b: 1000mm3", "fails clearance:a+b: 0mm"],
+    );
+
+    // they touch
+    let (exit, text) = told(&["way=10mm", "gap=0.03mm"]);
+    assert_eq!(exit, 1);
+    assert_has(&text, &["holds overlap:a+b", "fails clearance:a+b: 0mm"]);
+    assert!(!text.contains("--except"), "{text}");
+
+    // no check of a gap this small could tell it from parts that touch
+    let (exit, text) = told(&["gap=0.01mm"]);
+    assert_eq!(exit, 1);
+    assert_has(&text, &["error[no_gap]", "hint: ask for more than 0.02mm"]);
+}
+
+#[test]
+fn a_font_or_a_printer_that_is_none_is_refused() {
+    let files = [
+        ("letters.bcad", LETTERS),
+        ("letters.ttf", "only words"),
+        ("blocks.bcad", BLOCKS),
+        ("words.json", r#"{"fits":{"sliding":0.25}}"#),
+        (
+            "wide.json",
+            r#"{"format":"kit-printer","version":1,"name":"mine","fits_mm":{"sliding":0.25}}"#,
+        ),
+    ];
+    let folder = Folder::new("fonts", &files);
+    let (exit, text) = folder.told(&["check", "letters.bcad"]);
+    assert_eq!(exit, 1);
+    assert_has(
+        &text,
+        &[
+            "error[bad_font]",
+            "letters.bcad:4:7",
+            "hint: use another font file",
+        ],
+    );
+
+    let (exit, text) = folder.told(&["check", "blocks.bcad", "--printer", "words.json"]);
+    assert_eq!(exit, 2);
+    assert_has(
+        &text,
+        &["error[bad_printer_profile]: words.json", "\"fits\""],
+    );
+    let (exit, text) = folder.told(&["check", "blocks.bcad", "--printer", "wide.json"]);
+    assert_eq!(exit, 0, "{text}");
+    assert_has(&text, &["so they are defaults", "fits_mm.loose"]);
+    assert!(!text.contains("fits_mm.sliding"), "{text}");
 }
 
 #[test]

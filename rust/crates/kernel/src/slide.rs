@@ -104,9 +104,9 @@ impl Solid {
     /// Until the two touch, nothing in the way is missed. From there on it may slide along the
     /// other one, which stops it when they reach 0.02 mm into each other anywhere. The two are
     /// compared every 0.2 mm then, or 720 times on a long way, and once more wherever a wall is so
-    /// thin that the part would be through it between two looks. Only something narrower than
-    /// 0.02 mm across the way may be missed. Solids that share more than that from the start
-    /// give a travel of 0
+    /// thin that the part would be through it between two looks. So what may be missed is only where
+    /// the two share little more than that 0.02 mm across the way too, such as two rims that graze.
+    /// Solids that share more than that from the start give a travel of 0
     pub fn slide_to(&self, other: &Self, along: Direction) -> Result<Slide, SlideError> {
         let toward = along.vector();
         // how far it has to go until all of it is past the other one
