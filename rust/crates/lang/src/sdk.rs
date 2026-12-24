@@ -404,6 +404,7 @@ struct Wishes {
     print: Option<Move>,
     place: Option<Move>,
     plate: Option<i64>,
+    spot: Option<Point2>,
     pieces: Option<i64>,
     least_contact: Option<Area>,
     most_overhang: Option<Area>,
@@ -429,9 +430,17 @@ impl Wishes {
         }
         let part = also(part, self.print, |part, turn| part.with_print(turn))?;
         let part = also(part, self.place, |part, by| part.with_place(by))?;
-        let part = also(part, self.plate, |part, number| {
-            part.with_plate(counted("plate", number)?)
-        })?;
+        let plate = self.plate.map(|number| counted("plate", number));
+        let part = match (plate.transpose()?, self.spot) {
+            (None, None) => part,
+            (Some(plate), None) => part.with_plate(plate)?,
+            (Some(plate), Some(spot)) => part.with_spot(plate, spot)?,
+            (None, Some(_)) => {
+                let subject = format!("part {}", part.name());
+                let fault = Fault::new(FaultCode::BadOptions, subject, "its spot is on no plate");
+                return Err(fault.hint("name the plate too, as in `plate: 1`"));
+            }
+        };
         let part = also(part, self.pieces, |part, count| {
             part.with_pieces(counted("pieces", count)?)
         })?;
@@ -458,10 +467,10 @@ macro_rules! part_call {
         $registry.function(
             $name,
             $doc,
-            [$($first,)* "print", "place", "plate", "pieces", "least_contact", "most_overhang", "most_reach", "most_mid_air", "least_width", "supports", "brim", "filament"],
-            |$($own: $ty,)* print: Option<Move>, place: Option<Move>, plate: Option<i64>, pieces: Option<i64>, least_contact: Option<Area>, most_overhang: Option<Area>,
+            [$($first,)* "print", "place", "plate", "spot", "pieces", "least_contact", "most_overhang", "most_reach", "most_mid_air", "least_width", "supports", "brim", "filament"],
+            |$($own: $ty,)* print: Option<Move>, place: Option<Move>, plate: Option<i64>, spot: Option<Point2>, pieces: Option<i64>, least_contact: Option<Area>, most_overhang: Option<Area>,
              most_reach: Option<Length>, most_mid_air: Option<i64>, least_width: Option<Length>, supports: Option<Supports>, brim: Option<Brim>, filament: Option<Filament>| {
-                let wishes = Wishes { print, place, plate, pieces, least_contact, most_overhang, most_reach, most_mid_air, least_width, supports, brim, filament };
+                let wishes = Wishes { print, place, plate, spot, pieces, least_contact, most_overhang, most_reach, most_mid_air, least_width, supports, brim, filament };
                 wishes.apply($make?)
             },
         )

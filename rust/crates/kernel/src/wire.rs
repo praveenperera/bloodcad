@@ -2,6 +2,7 @@
 //! patches
 
 mod curve;
+mod function;
 
 use std::f64::consts::TAU;
 

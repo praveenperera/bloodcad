@@ -1,7 +1,8 @@
 //! Curves in space against their formulas
 
-use std::f64::consts::PI;
+use std::f64::consts::{PI, TAU};
 
+use bloodcad_kernel::trig::sin_cos_degrees;
 use bloodcad_kernel::{
     Affine, Direction, FreePatch, FreeSurface, GuidedLoftOptions, Hand, Loop, ORIGIN, PatchOptions,
     Path, Plane, PlaneName, RectanglePosition, ShapeErrorKind, Tolerance, TurnOptions, V3,
@@ -249,6 +250,13 @@ fn a_wire_stays_within_the_reach_between_its_points_too() {
     };
     let away = Plane::new(v3(9e5, 0.0, 0.0), Direction::X, Direction::Z).unwrap();
     assert_eq!(kind(path.on(away)), ShapeErrorKind::OutOfReach);
+    // a function whose peak lies 1 um past the reach, between all places that are looked at
+    let peak = |t: f64| {
+        let past = t - 0.3137;
+        v3(1e6 + 1e-3 - 1e4 * past * past, 100.0 * t, 0.0)
+    };
+    let over = Wire::along(0.0, 1.0, Tolerance::STANDARD, peak);
+    assert_eq!(kind(over), ShapeErrorKind::OutOfReach);
 }
 
 #[test]
@@ -281,4 +289,117 @@ fn a_loop_past_the_reach_makes_neither_a_surface_nor_another_wire() {
     assert!(walled.is_err());
     let still = ring.moved(Affine::shift(v3(1.0, 0.0, 0.0)));
     assert_eq!(kind(still), ShapeErrorKind::OutOfReach);
+}
+
+/// The farthest that a wire lies from a function, looked at in many places
+fn farthest_from(w: &Wire, to: f64, place: impl Fn(f64) -> V3) -> f64 {
+    let points = w.points(Tolerance::new(0.0002, 1.0).unwrap()).unwrap();
+    let nearest = |p: V3| {
+        points
+            .windows(2)
+            .map(|s| {
+                let (a, d) = (s[0], s[1] - s[0]);
+                let share = ((p - a).dot(d) / d.dot(d)).clamp(0.0, 1.0);
+                p.distance_to(a + d * share)
+            })
+            .fold(f64::INFINITY, f64::min)
+    };
+    (0..997)
+        .map(|i| nearest(place(to * f64::from(i) / 996.0)))
+        .fold(0.0, f64::max)
+}
+
+/// Turns around a cone that narrows by 1.5 mm and climbs by 5 mm each
+fn on_cone(t: f64) -> V3 {
+    let (s, c) = sin_cos_degrees(360.0 * t);
+    let r = 14.0 - 1.5 * t;
+    v3(r * c, r * s, 5.0 * t)
+}
+
+#[test]
+fn a_wire_follows_a_function_within_the_tolerance() {
+    let screw = Wire::along(0.0, 3.0, Tolerance::STANDARD, |t| {
+        let (s, c) = sin_cos_degrees(360.0 * t);
+        v3(8.0 * c, 8.0 * s, 5.0 * t)
+    });
+    let screw = screw.unwrap();
+    let helix = Wire::helix(5.0, 15.0, 8.0, Hand::Right, TurnOptions::default()).unwrap();
+    assert!((screw.length() - helix.length()).abs() < 0.003);
+    assert_eq!(screw.first_place(), v3(8.0, 0.0, 0.0));
+    assert!(screw.last_place().distance_to(v3(8.0, 0.0, 15.0)) < 1e-9);
+    assert!(screw.curves().len() < 80);
+    // the length of an Archimedean spiral around a cone: the root of r^2 (2 pi)^2 + 1.5^2 + 5^2 over
+    // the turns
+    let cone = Wire::along(0.0, 4.0, Tolerance::STANDARD, on_cone).unwrap();
+    let piece = |i: i32| {
+        let r = 14.0 - 1.5 * (f64::from(i) + 0.5) / 1000.0;
+        (r * r * TAU * TAU + 1.5 * 1.5 + 25.0).sqrt() / 1000.0
+    };
+    let sum: f64 = (0..4000).map(piece).sum();
+    assert!((cone.length() - sum).abs() < 0.01);
+    assert!(farthest_from(&cone, 4.0, on_cone) < 0.0013);
+    // joints are smooth, and a coarse one has fewer of them
+    for w in cone.curves().windows(2) {
+        let turn = w[0].tangent(1.0).vector() - w[1].tangent(0.0).vector();
+        assert!(turn.len() < 1e-9);
+    }
+    let coarse = Tolerance::new(1.0, 8.0).unwrap();
+    let rough = Wire::along(0.0, 4.0, coarse, on_cone).unwrap();
+    assert!(rough.curves().len() < cone.curves().len());
+    assert!(farthest_from(&rough, 4.0, on_cone) < 0.101);
+    // backward
+    let back = Wire::along(4.0, 0.0, Tolerance::STANDARD, on_cone).unwrap();
+    assert_eq!(back.first_place(), cone.last_place());
+    assert!((back.length() - cone.length()).abs() < 1e-6);
+}
+
+#[test]
+fn a_function_may_start_slowly_or_rest_on_its_way() {
+    let along_x = |to, x: fn(f64) -> f64| {
+        Wire::along(0.0, to, Tolerance::STANDARD, |t| v3(x(t), 0.0, 0.0)).unwrap()
+    };
+    // hardly moves at first, and then runs along a straight line
+    let slow = along_x(1.0, |t| t * t * t * t * t * t);
+    let late = along_x(1.0, |t| (t - 0.5).max(0.0));
+    let early = along_x(1.0, |t| t.min(0.5));
+    let resting = along_x(3.0, |t| t.min(1.0) + (t - 2.0).max(0.0));
+    for (w, end) in [(slow, 1.0), (late, 0.5), (early, 0.5), (resting, 2.0)] {
+        assert_eq!(w.first_place(), ORIGIN);
+        assert_eq!(w.last_place(), v3(end, 0.0, 0.0));
+        assert!((w.length() - end).abs() < 1e-4);
+    }
+}
+
+#[test]
+fn a_function_that_jumps_never_moves_or_leaves_is_refused() {
+    let refused = |from, to, place: fn(f64) -> V3| {
+        Wire::along(from, to, Tolerance::STANDARD, place)
+            .unwrap_err()
+            .kind
+    };
+    let jump = |t: f64| v3(10.0 * t, if t < 0.3 { 0.0 } else { 1.0 }, 0.0);
+    assert_eq!(refused(0.0, 1.0, jump), ShapeErrorKind::TooFine);
+    let still = |_: f64| v3(1.0, 2.0, 3.0);
+    assert_eq!(refused(0.0, 1.0, still), ShapeErrorKind::Degenerate);
+    let far = |t: f64| v3(1.0 / t, 0.0, 0.0);
+    assert_eq!(refused(0.0, 1.0, far), ShapeErrorKind::OutOfReach);
+    // no number just after the start, where only the direction is looked at
+    let gap = |t: f64| {
+        let y = if t > 0.0 && t < 1e-6 { f64::NAN } else { 0.0 };
+        v3(10.0 * t, y, 0.0)
+    };
+    assert_eq!(refused(0.0, 1.0, gap), ShapeErrorKind::OutOfReach);
+    let line = |t: f64| v3(t, 0.0, 0.0);
+    assert_eq!(refused(2.0, 2.0, line), ShapeErrorKind::Degenerate);
+    assert_eq!(refused(0.0, f64::NAN, line), ShapeErrorKind::Degenerate);
+    // more waves than a wire has pieces for
+    let waves = |t: f64| {
+        let (s, c) = sin_cos_degrees(360.0 * t);
+        v3(c, s, t)
+    };
+    assert_eq!(refused(0.0, 9000.0, waves), ShapeErrorKind::TooFine);
+    // a corner is no jump. The wire bends there tightly, and goes through both ends
+    let bend = |t: f64| v3(10.0 * t, 10.0 * t.abs(), 0.0);
+    let bent = Wire::along(-1.0, 2.0, Tolerance::STANDARD, bend).unwrap();
+    assert!((bent.length() - 30.0 * 2f64.sqrt()).abs() < 0.01);
 }

@@ -4,7 +4,8 @@
 use std::f64::consts::PI;
 
 use super::{
-    Covered, assert_near, below_highest, below_top, beside, by_grid, distance, held, middle, spots,
+    Covered, assert_near, below_highest, below_top, beside, by_grid, distance, held, middle,
+    round_to_oval, spots,
 };
 use crate::affine::Affine;
 use crate::primitive::{BoxPosition, block};
@@ -14,7 +15,8 @@ use crate::shells::reach::{ReachSide, WallReach};
 use crate::shells::{WallUse, Walled};
 use crate::solid::Solid;
 use crate::test_support::stood;
-use crate::trig::hypot;
+use crate::tolerance::Tolerance;
+use crate::trig::{hypot, sin_cos_degrees};
 use crate::vector::{ORIGIN, V3, v3};
 
 /// A block whose top is moved sideways by `by`, and how it would go on above and below
@@ -260,4 +262,21 @@ fn a_wall_that_runs_on_through_an_open_face_stays_on_its_side() {
     assert!(solid.bounds().low.x > -1.7);
     assert!(!solid.contains(v3(6.0, 7.0, 2.8)));
     assert!(solid.contains(v3(12.0, 7.0, 2.8)) && solid.contains(v3(6.0, 7.0, -0.8)));
+}
+
+#[test]
+fn a_wall_ends_beside_a_long_triangle_that_touches_the_open_face_with_one_corner() {
+    // straight from a circle to an oval, so that the triangles between them lean more or less than
+    // those at the rim
+    let s = round_to_oval(22.0, Tolerance::new(0.1, 15.0).unwrap());
+    let kept = beside(&s, |n, _| n.z.abs() > 0.99999);
+    let reach = WallReach::new(&s, &kept, ReachSide::Outside, 2.4, 0.6);
+    for turn in (0..72).map(|i| 5.0 * f64::from(i)) {
+        let (y, x) = sin_cos_degrees(turn);
+        let at = |z| level(&reach, v3(13.0 * x, 13.0 * y, z), 1.2);
+        assert!(at(0.4) > 0.0, "{turn}");
+        for z in [-0.1, -0.4, -1.2, -2.0] {
+            assert!(at(z) < 0.0, "{turn} {z}");
+        }
+    }
 }
