@@ -103,6 +103,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "bloodcad-compare"
+version = "0.1.0"
+dependencies = [
+ "bloodcad-check",
+ "clap",
+ "mimalloc",
+ "rayon",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "zip",
+]
+
+[[package]]
 name = "bloodcad-kernel"
 version = "0.1.0"
 

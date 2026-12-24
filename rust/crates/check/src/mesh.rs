@@ -272,6 +272,11 @@ impl Mesh {
         }
     }
 
+    /// The same surface somewhere else
+    pub fn shifted(&self, by: Point) -> Self {
+        self.moved(|p| p + by)
+    }
+
     /// The box around it
     pub fn bounds(&self) -> Bounds {
         self.triangles
