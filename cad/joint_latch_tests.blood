@@ -126,13 +126,19 @@ fn latch_with_stop(latch: SnapLatch, stop: Solid) -> Joint fails { ShapeError, J
 
 test "a block that only the tab or only the middle of the arm meets is found" {
     let latch = snap_latch(SnapLatchSpec { tab: 30.0, least_force: 0.0, ..LATCH_TESTED })?
-    // an angle that comes from the wall and ends in front of the tab. Pulled at its end, the tab has gone out by 3.97 mm once
-    // the nose has gone out by its grip, and by 3.25 mm if only the nose is pushed: 2 x 0.9 x 62^3 / (26^2 x (3 x 62 - 26))
-    assert near(latch.swing * 0.9 / 1.1, 3.96626, 1e-4)
-    for (away, want) in [(latch.swing + 1.0, "ok"), (3.57, "blocked"), (3.0, "blocked")] {
-        let front = -69.0 + latch.arm.bounds().low.y - away
-        let stop = union(box(39.0, 2.0, 5.0, .Corner(v3(53.0, front - 2.0, 0.0)))?, box(4.0, -66.0 - front, 5.0, .Corner(v3(88.0, front - 2.0, 0.0)))?)?
-        assert joint_verdict(latch_with_stop(latch, stop)?)?.starts_with(want)
+    // the usual tab of 8 mm on a short arm goes out much farther than its nose too
+    let short = snap_latch(SnapLatchSpec { length: 10.0, thickness: 1.0, ..LATCH_TESTED })?
+    // an angle that comes from the wall and ends in front of the tab, whose end goes out by this once the nose has gone out by its grip:
+    // 2 x 0.9 x 62^3 / (26^2 x (3 x 62 - 26)) and 2 x 0.9 x 24^3 / (10^2 x (3 x 24 - 10)). A push at the
+    // nose alone gets it out by no more than 3.38 and 3.41 mm, even with the clearance
+    assert near(latch.swing * 0.9 / 1.1, 3.96626, 1e-4) && near(short.swing * 0.9 / 1.1, 4.01342, 1e-4)
+    // the outer edge of a tab that leans over is up to 0.4 mm behind that
+    for (latch, stops) in [(latch.clone(), 3.57f64), (short, 3.41)] {
+        for (away, want) in [(latch.swing + 1.0, "ok"), (stops, "blocked"), (3.0, "blocked")] {
+            let (front, from) = (-69.0 + latch.arm.bounds().low.y - away, 12.0 + latch.arm.bounds().high.x - 10.0)
+            let stop = union(box(92.0 - from, 2.0, 5.0, .Corner(v3(from, front - 2.0, 0.0)))?, box(4.0, -66.0 - front, 5.0, .Corner(v3(88.0, front - 2.0, 0.0)))?)?
+            assert joint_verdict(latch_with_stop(latch, stop)?)?.starts_with(want)
+        }
     }
     // an angle in front of the arm, up to 15 mm from its start. A finger at the tab moves the arm by 0.39 mm there, and the lid
     // that pushes the nose by 1.1 x (3 x (15 / 26)^2 - (15 / 26)^3) / 2 = 0.44 mm
