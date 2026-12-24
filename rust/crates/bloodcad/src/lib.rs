@@ -33,6 +33,7 @@ mod filament;
 mod finder;
 mod font;
 mod implicit;
+mod inexact;
 mod joint;
 mod name;
 mod part;
