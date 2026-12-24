@@ -222,7 +222,7 @@ impl Assembly {
 impl Part {
     /// All of its bodies together as modeled, before any cut into pieces
     pub(crate) fn whole(&self) -> Result<Arc<kernel::Solid>> {
-        joined(self.name(), &self.bodies())
+        Ok(joined(self.name(), &self.bodies())?.0)
     }
 
     /// The same where it goes in the finished object
