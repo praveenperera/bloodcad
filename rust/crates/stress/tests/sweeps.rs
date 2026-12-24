@@ -74,6 +74,8 @@ fn outlines_that_change_or_follow_guides_are_right_or_refused_with_a_place() {
 #[test]
 fn outlines_that_change_beside_a_sharp_corner_of_the_path_are_right() {
     check(Swept::Changing, [8, 205, 228, 350, 848, 1002, 1246], 7);
+    // a sharp corner of the outline that grows blunt within one ring
+    check(Swept::Changing, [380], 1);
 }
 
 #[test]

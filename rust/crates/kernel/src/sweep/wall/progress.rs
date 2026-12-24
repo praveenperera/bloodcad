@@ -65,6 +65,9 @@ struct WalledSide {
     gone: bool,
     /// How much thicker the wall is in the middle of the side
     extra: f64,
+    /// How far the wall reaches out from the point, if it goes around a sharp corner there. None at
+    /// a miter, which lets every wall reach out further
+    reach: Option<f64>,
 }
 
 /// A ring behind a wall
@@ -323,6 +326,7 @@ impl Walling<'_> {
                 loose: turns || gone || ring.gone[(i + n - 1) % n] || corners[i].is_open(),
                 gone,
                 extra,
+                reach: (!turns && corners[i].is_open()).then(|| (from - rows[k][i]).len()),
             });
         }
         Ok(WalledRing {
@@ -499,6 +503,11 @@ impl Walling<'_> {
                 .iter()
                 .chain([&r.sides[j], &s.sides[j]])
                 .any(|s| s.loose);
+            // where a sharp corner grows blunt, the wall around it has to follow. It may stay as it
+            // is, but more rings bring it closer
+            if let [Some(from), Some(to)] = own.map(|s| s.reach) {
+                off = off.max((from - to).abs() - slack - WALL_SPARE * wall);
+            }
             let is_short = (a - c).len() <= (b - d).len();
             let centers = [
                 a + (if is_short { c } else { b }) + d,
