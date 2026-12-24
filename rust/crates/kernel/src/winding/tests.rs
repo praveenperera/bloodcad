@@ -185,5 +185,6 @@ fn the_skin_over_a_hole_lies_where_every_triangle_puts_it() {
             worst = worst.max((is - asked).abs());
         }
     }
-    assert!(worst < 0.02, "{worst} mm off");
+    // the quick number alone, with the right side everywhere, is 0.009 mm off
+    assert!(worst < 0.004, "{worst} mm off");
 }
