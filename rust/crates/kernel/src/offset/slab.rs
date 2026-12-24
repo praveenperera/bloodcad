@@ -115,6 +115,11 @@ impl Layer<'_> {
             self.slabs(&plan, patch, &mut out)?;
         }
         self.wedges(&plan, &mut out)?;
+        // a wall over a face from a grid is as far off as that face
+        let blur = self.solid.blur_under(self.kept);
+        if blur > 0.0 {
+            out = out.into_iter().map(|s| s.with_blur(blur)).collect();
+        }
         Ok(out)
     }
 
