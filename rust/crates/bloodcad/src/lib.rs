@@ -47,6 +47,7 @@ mod solid;
 mod split;
 mod verify;
 
+pub use bloodcad_kernel::{RoundLetters, TextAlign};
 pub use bloodcad_units::{
     Angle, Area, Clearance, Density, Dimension, Force, Length, Mass, Positive, Pressure, Quantity,
     Time, Torque, Typed, Volume,
@@ -59,7 +60,7 @@ pub use drawing::{Drawing, Loop};
 pub use export::Export;
 pub use fault::{Fault, FaultCode, FaultDetails, FaultPlace, Result};
 pub use filament::{Color, Filament};
-pub use font::Font;
+pub use font::{Font, TextOptions, TextRoom};
 pub use joint::{Dovetails, Joint, Pins, Seam};
 pub use name::Name;
 pub use part::{Body, Brim, Part, Supports};
