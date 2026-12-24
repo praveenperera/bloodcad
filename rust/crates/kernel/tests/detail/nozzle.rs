@@ -399,13 +399,14 @@ fn a_ridge_that_the_line_cannot_draw_adds_nothing_to_the_depth() {
 
 #[test]
 fn a_judge_of_drawings_stops_when_its_budget_is_used_up() {
+    // the way to the picture of a rectangle is short, and the 21 million cells of this one are not
     let spent = Budget {
-        time: Some(std::time::Duration::ZERO),
+        time: Some(std::time::Duration::from_millis(20)),
         ..Budget::default()
     }
     .run(|| {
         // the work sees the limit by itself, and not only the budget around it
-        let e = USUAL.legibility(&plain(100.0, 80.0)).unwrap_err();
+        let e = USUAL.legibility(&plain(250.0, 180.0)).unwrap_err();
         assert!(matches!(e.kind, DetailErrorKind::Shape(_)), "{e:?}");
         e.kind.to_string()
     });
