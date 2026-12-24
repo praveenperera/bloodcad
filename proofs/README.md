@@ -80,8 +80,8 @@ file is. `limit_edit` is what no order can prevent: work that a person saves ove
   it does no harm
 
 The ties stop the real `save_all` before each of its steps, on a disk in memory that gives a file another name until it is whole, as a real
-one does. Once, by hand, a real export on XFS was killed at each of 196 system calls, and again with the next export killed too while it
-cleared up. The one after that always worked.
+one does. Once, by hand, a real export on XFS was killed at each system call that has to do with files, and from every folder that this left, the next
+export was killed at each of its own. The one after that always worked, in all 10,392 folders that two kills left.
 
 ## Faults that were found here
 
