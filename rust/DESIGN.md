@@ -46,7 +46,8 @@ requirement and no verdict: if a model needs one, it goes into the SDK, where Ru
   with `Budget::run(|| ..)`, and the language always does
 - Long runs that need nothing from each other go on several threads: the checks of each part and each pair of parts, the pieces of
   a split part, the halves of a long join, and packing files. Only `in_parallel` of the kernel does that. It takes the budget along
-  and keeps the order of the answers, so any number of threads gives the same bytes
+  and keeps the order of the answers, so any number of threads gives the same bytes. A thread that waits for the others puts its
+  own budget aside, since it can take on work of another caller meanwhile
 
 ### What the SDK offers to a model
 
