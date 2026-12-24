@@ -8,13 +8,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use bloodcad_kernel::trig::sin_cos;
+use bloodcad_kernel::trig::{sin, sin_cos};
 use bloodcad_kernel::{
     Affine, Affine2, BarRadius, Budget, CornerCut, CornerJoin, Direction, Drawing, FillRule, Font,
-    FrameOptions, FreePatch, GripOptions, HeightMap, Loop, OverhangAngle, PatchOptions, Plane,
-    PlaneName, Profile, RectanglePosition, RoundOptions, Section, ShapeError, Skin, Solid, Taper,
-    TextOptions, TextureOptions, TextureSpan, Tolerance, V2, V3, WallSide, Wire, cylinder, extrude,
-    frame, loft, revolve, v2, v3,
+    FrameOptions, FreePatch, FreeSurface, GripOptions, HeightMap, Loop, OverhangAngle,
+    PatchOptions, Plane, PlaneName, Profile, RectanglePosition, RoundOptions, Section, ShapeError,
+    Skin, Solid, SurfaceOptions, Taper, TextOptions, TextureOptions, TextureSpan, Tolerance, V2,
+    V3, WallSide, Wire, cylinder, extrude, frame, loft, revolve, v2, v3,
 };
 use eyre::{Result, WrapErr, bail};
 
@@ -287,7 +287,7 @@ pub const TASKS: &[Task] = &[
                 }
             };
             let sections: Vec<Section> = (0..400).map(section).collect();
-            let fine = Tolerance::new(0.005, 0.4)?;
+            let fine = Tolerance::new(0.01, 0.4)?;
             Ok(Box::new(move || {
                 loft(&sections, fine)?;
                 Ok(())
@@ -528,13 +528,20 @@ pub const TASKS: &[Task] = &[
     Task {
         name: "thicken a free surface",
         start: || {
-            let plan = Free::Sheet.plan(&mut Dice::new(1))?;
-            let Plan::Grid(plan) = plan else {
-                bail!("a sheet is a grid");
+            let at = |r: i32, c: i32| {
+                let (x, y) = (f64::from(c), f64::from(r));
+                v3(4.0 * x, 4.0 * y, 3.0 * sin(x) * sin(y))
             };
+            let points: Vec<Vec<V3>> = (0..12)
+                .map(|r| (0..12).map(|c| at(r, c)).collect())
+                .collect();
             let fine = Tolerance::new(0.002, 20.0)?;
             Ok(Box::new(move || {
-                plan.surface()?.with_thickness(0.03, WallSide::Back, fine)?;
+                FreeSurface::through(&points, SurfaceOptions::default())?.with_thickness(
+                    0.5,
+                    WallSide::Back,
+                    fine,
+                )?;
                 Ok(())
             }))
         },
