@@ -28,6 +28,7 @@ mod drawing;
 mod export;
 mod face;
 mod fault;
+mod feature;
 mod filament;
 mod finder;
 mod font;
@@ -58,6 +59,10 @@ pub use drawing::{Drawing, Loop};
 pub use export::Export;
 pub use face::{Corner, Edge, EdgeShape, Edges, Face, Faces, Surface};
 pub use fault::{Fault, FaultCode, FaultDetails, FaultPlace, Result};
+pub use feature::{
+    Bore, BoreEnd, BoreStep, Feature, FeatureFinder, FeatureKind, HoleEnd, OutlineShape, ShaftFlat,
+    features,
+};
 pub use filament::{Color, Filament};
 pub use finder::{CornerFinder, EdgeFinder, FaceFinder, Order, corners, edges, faces};
 pub use font::Font;
@@ -89,6 +94,10 @@ pub fn degrees(count: f64) -> Angle {
 #[cfg(doctest)]
 #[doc = include_str!("../../../docs/faces.md")]
 struct FacesGuide;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/features.md")]
+struct FeaturesGuide;
 
 #[cfg(doctest)]
 #[doc = include_str!("../../../docs/measuring.md")]
