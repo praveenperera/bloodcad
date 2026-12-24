@@ -56,6 +56,7 @@ mod tree;
 pub mod trig;
 mod vector;
 mod winding;
+mod wire;
 
 pub use affine::{Affine, Affine2};
 pub use boolean::{Look, Operation};
@@ -100,3 +101,4 @@ pub use topology::{
     Vertex, VertexFinder, VertexId, VertexRule,
 };
 pub use vector::{ORIGIN, V2, V3, v2, v3};
+pub use wire::{Hand, SpaceCurve, TurnOptions, Wire};
