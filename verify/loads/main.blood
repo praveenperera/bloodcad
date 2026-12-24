@@ -196,6 +196,7 @@ fn published() -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { Trouble, std.sy
             around[k].push((one.clone(), own))
             said.push(". Mean within ${short(AROUND[k])} mm ${own.times(load).words()} MPa")
         } }
+        if one.judged_by() is .Some(limit) { said.push(". The rule allows ${digits(limit.low() / SAFETY, 3)} MPa") }
         if one.real is .None { said.push(". The sizes of the single bars are not said") }
         let own = rate([(one.clone(), each)])
         if own.safe > 0 { said.push(". ${own.safe} of ${own.bars} BROKE AT A LOAD THAT THE RULE CALLS \"holds\"") }
