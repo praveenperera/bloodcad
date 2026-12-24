@@ -190,14 +190,28 @@ fn Shown.lines(s: Shown, i: u64, is_alone: bool, mut lines: Vec<Line>) {
         for t in s.turned[4..s.turned.len()] { for b in t.boxes { rest.push(b) } }
         if around(rest) is .Some(b) { lines.push(Line { rank: base + 0.6, text: "  turned ${s.turned.len() - 4} other ways: ${rest.len()} times, all of them within ${box_words(b)}", under: .Some(head) }) }
     }
-    let rounds = round_features(s.solid)
-    rounds.sort_by { a, b => if a.worth > b.worth { std.Ordering.Less } else if a.worth < b.worth { std.Ordering.Greater } else { std.Ordering.Equal } }
+    let (rounds, pockets): (Vec<Feature>, Vec<Feature>) = try {
+        let t = s.solid.topology()?
+        let all = t.features()
+        (round_features(s.solid, t, all)?, pocket_features(all))
+    } catch {
+        e => {
+            lines.push(Line { rank: base + 1.0, text: "  its holes and shafts could not be looked up: $e", under: .Some(head) })
+            let none: Vec<Feature> = []
+            (none.clone(), none)
+        }
+    }
+    rounds.sort_by { a, b => a.before(b) }
     for k in 0..rounds.len() { lines.push(Line { rank: base + 2.0 + 3.0 * k.to_f64(), text: "  ${rounds[k].text}", under: .Some(head) }) }
     if free_words(s.solid) is .Some(text) { lines.push(Line { rank: base + 39.0, text: "  $text", under: .Some(head) }) }
-    let flats = flat_features(s.solid)
-    flats.sort_by { a, b => if a.worth > b.worth { std.Ordering.Less } else if a.worth < b.worth { std.Ordering.Greater } else { std.Ordering.Equal } }
     let most: u64 = if is_alone { 40 } else if i == 0 { 4 } else if i < 3 { 2 } else { 0 }
-    for k in 0..std.num.min(flats.len(), most) { lines.push(Line { rank: base + 40.0 + 8.0 * k.to_f64(), text: "  ${flats[k].text}", under: .Some(head) }) }
+    // the floor of a pocket is a flat face too, and says less. The large faces are where things are screwed on
+    let rest = flat_features(s.solid)
+    pockets.sort_by { a, b => a.before(b) }
+    rest.sort_by { a, b => a.before(b) }
+    let some = std.num.min(pockets.len(), most / 2)
+    for k in 0..some { lines.push(Line { rank: base + 40.0 + 8.0 * k.to_f64(), text: "  ${pockets[k].text}", under: .Some(head) }) }
+    for k in 0..std.num.min(rest.len(), most - some) { lines.push(Line { rank: base + 40.0 + 8.0 * (some + k).to_f64(), text: "  ${rest[k].text}", under: .Some(head) }) }
 }
 
 /// The largest bodies that cannot be read have a line each, and the others are named by their reason

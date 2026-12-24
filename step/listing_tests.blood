@@ -202,8 +202,30 @@ test "two halves of holes with a wall between them are no slot" {
         s = cad.cut(s, cad.intersect(whole, cad.box(10.0, 20.0, 50.0, .Center(cad.v3(x + 5.0 * side, 20.0, 0.0)))?)?)?
     }
     let lines = listed([body("a", s)])
-    assert has(lines, "  2 holes, each 10 wide and 20 deep, through, along z, round for 180 of 360 degrees, 20 apart, at (20, 20, 0) and (40, 20, 0)") && !lines.any({ l => l.contains("slot") })
+    assert has(lines, "  2 round notches, each 10 wide and 20 deep, through, along z, open to one side, 20 apart, at (20, 20, 0) and (40, 20, 0)") && !lines.any({ l => l.contains("slot") })
 }
+
+test "a screw hole at the edge of a plate is a notch, and what the list says is what find_feature takes" {
+    let plate = cad.drill(cad.box(60.0, 40.0, 6.0)?, .{ at: cad.v3(60.0, 15.0, 6.0), axis: cad.Z_AXIS.reversed(), radius: 2.2, mouth: .Counterbore { radius: 4.0, depth: 3.0 } })?
+    // a slot that runs out of the plate, a pocket, and a ring groove
+    plate = cad.cut_all(plate, [
+        cad.union(cad.cylinder(1.5, 20.0, .{ at: cad.v3(8.0, 20.0, -5.0) })?, cad.box(20.0, 3.0, 20.0, .Corner(cad.v3(-12.0, 18.5, -5.0)))?)?,
+        cad.box(10.0, 14.0, 4.0, .Corner(cad.v3(15.0, 5.0, 4.0)))?, cad.cut(cad.cylinder(6.0, 4.0, .{ at: cad.v3(40.0, 28.0, 4.0) })?, cad.cylinder(5.0, 9.0, .{ at: cad.v3(40.0, 28.0, 0.0) })?)?,
+    ])?
+    let lines = listed([body("a", plate)])
+    assert has(lines, "  round notch 4.4 wide and 3 deep, then 8 wide and 3 deep, through, along z, open to one side, from (60, 15, 0) to (60, 15, 6), toward +x")
+    assert has(lines, "  open slot 3 wide, 9.5 long along x and 6 deep, through, along z, from (4.75, 20, 0) to (4.75, 20, 6)")
+    assert has(lines, "  pocket 10 x 14 and 2 deep, open toward +z, at (20, 12, 6)")
+    assert has(lines, "  round groove 12 wide and 2 deep, open toward +z, from (40, 28, 6) to (40, 28, 4)")
+    let t = plate.topology()?
+    let screw = t.nearest_feature(cad.feature_finder().with_radius(2.2), cad.v3(60.0, 15.0, 0.0))?.row()
+    assert screw is .Some(r) && r.open is .Some(d) && d.vector().distance_to(cad.v3(1.0, 0.0, 0.0)) < 1e-6 && r.steps.len() == 2
+    assert t.find_feature(cad.feature_finder().slot().with_radius(1.5))?.kind() is .Slot { open: true, .. }
+    assert t.find_feature(cad.feature_finder().pocket())?.at().distance_to(cad.v3(20.0, 12.0, 6.0)) < 1e-6
+    assert t.find_feature(cad.feature_finder().hole().with_radius(6.0))?.row() is .Some(g) && is_near(g.core ?? 0.0, 5.0)
+}
+
+fn is_near(a: f64, b: f64) -> bool { (a - b).abs() < 1e-9 }
 
 test "copies that lie another way round have a box of their own" {
     let bracket = cad.box(30.0, 10.0, 5.0)?

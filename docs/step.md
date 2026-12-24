@@ -78,7 +78,10 @@ the box around its edges. Ask for its drawing, or leave room for that box. Edges
   backward, and rare kinds. A body with one of these is `NOT READ`, and the others still come out
 - Sizes, axes and radii are exact, since each plain face keeps its surface. The solid itself has flat facets within 0.01 mm of it, or
   0.014 mm in the middle of a facet on a ball and right beside an edge. Volumes and areas are of these facets, so they are given to three digits
-- A hole that is split into two halves is one hole. A rounded corner is no hole, and a slot has its full length
+- A hole that is split into two halves is one hole. A rounded corner is no hole, and a slot has its full length. An `open slot` runs out of the
+  side of the part
+- A `round notch` is half of a hole that is `open to one side`, such as a screw hole at the edge of a plate. Its places are on the axis of the
+  screw, and the last word says which side is open
 - `through` means that the axis of a hole leaves the part. Otherwise the line says which way it opens and how much room is behind
   its round side, such as at a bottom like a ball, or that a narrower opening goes on
 - A hole that ends on a slope is measured on its axis. `up to 10 deep` means that an end is uneven, as where a hole goes across a round
@@ -104,6 +107,24 @@ let model = files.read_step(std.sys.Fs.read("motor.step")?)?
 let motor = model.body("motor")?.placed()?
 let every = model.solids()?
 ```
+
+What the listing calls a hole, a slot or a shaft is a [feature](inspect.md#features-of-a-part), and a program finds it by the numbers in its line.
+A feature takes half of the width as its radius. For the motor above:
+
+```blood
+// "shaft 5 wide and 18 long, then 22 wide and 2 long, along z, from (0, 0, 60) to (0, 0, 40), with a flat 2 from its middle ..."
+let t = model.body("motor")?.solid()?.topology()?
+let shaft = t.nearest_feature(cad.feature_finder().boss().with_radius(2.5), cad.v3(0.0, 0.0, 60.0))?
+let widths = if shaft.row() is .Some(r) { [2.0 * step.from for step in r.steps] } else { [] }
+let flat = t.flats_on(shaft)?[0].off
+```
+
+| In the listing | `feature_finder()` | From there |
+| --- | --- | --- |
+| `hole`, `round groove` | `.hole()` | `row()` has all widths, both ends, and the radius of the `core` in a groove |
+| `slot`, `open slot`, `pocket` | `.slot()`, `.pocket()` | `kind()` |
+| `shaft`, `disc` | `.boss()` | `row()`, and `Topology.flats_on` for its flats |
+| `round notch`, or a line with `round for ... of 360 degrees` | none, only `.with_radius(r)` | `row()`, where `open` is the way out of a notch |
 
 - `StepModel.bodies` has the `name`, the `places` and the `shape` of each body, and `span`, the box around its edges
 - `StepRead.solid()` is the body where it was drawn, and `placed()` has one for each place in the assembly. `painted()` has its color

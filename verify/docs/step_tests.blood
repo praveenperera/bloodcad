@@ -43,6 +43,18 @@ test "the cap of step.md keeps its room around the motor" {
     assert cad.interference(lifted, motor, 0.35)? is .Tight { closest } && (closest.distance - 0.3).abs() < 0.011
 }
 
+priv fn motor_bytes() -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError } { std.sys.Fs.read("verify/samples/motor.step")? }
+
+test "a line of the listing leads to the feature in a program" {
+    let model = files.read_step(provide { std.sys.Host } { motor_bytes()? })?
+    // "shaft 5 wide and 18 long, then 22 wide and 2 long, along z, from (0, 0, 60) to (0, 0, 40), with a flat 2 from its middle ..."
+    let t = model.body("motor")?.solid()?.topology()?
+    let shaft = t.nearest_feature(cad.feature_finder().boss().with_radius(2.5), cad.v3(0.0, 0.0, 60.0))?
+    let widths = if shaft.row() is .Some(r) { [2.0 * step.from for step in r.steps] } else { [] }
+    let flat = t.flats_on(shaft)?[0].off
+    assert widths == [5.0, 22.0] && (flat - 2.0).abs() < 1e-9
+}
+
 test "the example of step.md reads a solid back" {
     provide { std.sys.MemFs } {
         std.sys.Fs.write_atomic("motor.step", files.step_parts([files.StepPart { name: cad.PartName.new("motor")?, shape: cad.box(42.0, 42.0, 40.0)?.painted() }], cad.PartName.new("drive")?)?.bytes())?

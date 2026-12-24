@@ -102,8 +102,8 @@ fn Sight.count_at(s: Sight, angles: [f64], wide: f64, z: f64) -> u64 {
 fn Round.standing(r: Round, s: Sight) -> u64 {
     let n: u64 = 0
     for share in [0.1f64, 0.5, 0.9] {
-        let z = r.low() + share * (r.high() - r.low())
-        let reach = r.width_at(z) / 2.0
+        let z = share * r.high()
+        let reach = r.row.radius_at(z)
         reach -= (0.02 * reach).max(0.03)
         let seen = false
         for k in 0u64..6 {
@@ -115,30 +115,38 @@ fn Round.standing(r: Round, s: Sight) -> u64 {
     n
 }
 
-/// Sees how a hole or a shaft ends and whether something stands in it. `parts` is how much of the circle is there
-fn Round.look(mut r: Round, s: cad.Solid, parts: [bool]) {
-    let sight = sight_along(s, r.axis, r.widest() / 2.0)
-    let (low, high) = (r.low(), r.high())
-    let beyond = 0.01f64.min((high - low) / 4.0)
+/// Sees how a hole or a shaft ends and whether something stands in it
+fn Round.look(mut r: Round, s: cad.Solid) {
+    let sight = sight_along(s, cad.Axis { through: r.row.at, direction: r.row.axis }, r.widest() / 2.0)
+    let high = r.high()
+    let beyond = 0.01f64.min(high / 4.0)
+    let steps = r.row.steps.clone()
+    let (first, last) = (steps[0], steps[steps.len() - 1])
     // eight angles, without those where the round side is missing
     let angles: Vec<f64> = []
     for k in 0u64..8 {
-        let p = (k * PARTS + PARTS / 2) / 8
-        if parts[p] { angles.push((p.to_f64() + 0.46) * 2.0 * std.f64.PI / PARTS.to_f64() - std.f64.PI) }
+        let angle = (k.to_f64() + 0.4989) * std.f64.PI / 4.0 - std.f64.PI
+        let is_there = true
+        for z in [first.length / 2.0, high - last.length / 2.0] {
+            let radius = r.row.radius_at(z)
+            if !sight.passes(ASIDE.plus(cad.v3(0.0, 0.0, z)), across(angle, 1.0)).any({ p => (p.at - radius).abs() < 3.0 * FACET }) { is_there = false }
+        }
+        if is_there { angles.push(angle) }
     }
-    let (at_low, at_high) = (r.pieces[0].start, r.pieces[r.pieces.len() - 1].end)
-    if !r.hollow {
-        r.low_end = if 2 * sight.count_at(angles, at_low, low - beyond) > angles.len() { .Shut } else { .Open { narrow: false, free: .None } }
+    let (at_low, at_high) = (2.0 * first.from, 2.0 * last.to)
+    if !r.row.hollow {
+        r.low_end = if 2 * sight.count_at(angles, at_low, -beyond) > angles.len() { .Shut } else { .Open { narrow: false, free: .None } }
         r.high_end = if 2 * sight.count_at(angles, at_high, high + beyond) > angles.len() { .Shut } else { .Open { narrow: false, free: .None } }
         return
     }
-    let standing = if r.slot is .Some(_) { 0 } else { r.standing(sight) }
+    let is_slot = r.row.long is .Some(_)
+    let standing = if is_slot { 0 } else if r.row.core is .Some(_) { 3 } else { r.standing(sight) }
     r.inside = if standing == 0 { .Empty } else if standing == 3 { .Core } else { .Post }
     let start = ASIDE
     if r.inside == .Core {
         // right beside the wall, as something is in the middle
         if !angles.is_empty() { start = across(angles[0], 0.485 * r.widest()) }
-    } else if r.share < 0.6 {
+    } else if r.row.around < 216.0 {
         // where half of the circle is gone, the axis may run along the wall beside it
         let middle = cad.v3(0.0, 0.0, 0.0)
         for a in angles { middle = middle.plus(across(a, 1.0)) }
@@ -147,19 +155,14 @@ fn Round.look(mut r: Round, s: cad.Solid, parts: [bool]) {
     let ahead = sight.passes(start, cad.v3(0.0, 0.0, 1.0))
     let back = [Pass { at: -p.at, enters: !p.enters } for p in ahead]
     back.reverse()
-    let is_plain = r.slot is .None && r.inside == .Empty
-    r.low_end = mouth(free_after(back, beyond - low), beyond + r.start() - low, is_plain && sight.count_at(angles, at_low, low - beyond) > 0)
-    r.high_end = mouth(free_after(ahead, high + beyond), beyond + high - r.end(), is_plain && sight.count_at(angles, at_high, high + beyond) > 0)
+    // on a slope there is material beside the axis on one side
+    let is_plain = !is_slot && r.inside == .Empty
+    r.low_end = mouth(free_after(back, beyond), beyond, is_plain && r.row.ends.0 != .Sloped && sight.count_at(angles, at_low, -beyond) > 0)
+    r.high_end = mouth(free_after(ahead, high + beyond), beyond, is_plain && r.row.ends.1 != .Sloped && sight.count_at(angles, at_high, high + beyond) > 0)
 }
 
 /// `free` counts from a place that lies `beyond` the end on the axis
 fn mouth(free: Option<f64>, beyond: f64, narrow: bool) -> Mouth {
     let .Some(d) = free else { return .Open { narrow, free: .None } }
     if d == 0.0 { .Shut } else { .Open { narrow, free: .Some(d + beyond) } }
-}
-
-/// How wide it is at a place along the axis
-fn Round.width_at(r: Round, z: f64) -> f64 {
-    for p in r.pieces { if z <= p.to { return p.start + (p.end - p.start) * std.f64.clamp((z - p.from) / (p.to - p.from), 0.0, 1.0) } }
-    r.pieces[r.pieces.len() - 1].end
 }
