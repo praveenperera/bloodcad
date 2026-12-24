@@ -8,7 +8,7 @@ use crate::tolerance::LEVEL;
 use crate::vector::V2;
 
 /// A triangle that is less high than this share of its longest side is a line
-const NEEDLE: f64 = 1e-7;
+pub(crate) const NEEDLE: f64 = 1e-7;
 
 /// Triangles over a flat outline, counterclockwise
 ///

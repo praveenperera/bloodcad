@@ -59,6 +59,7 @@ mod tolerance;
 mod topology;
 mod tree;
 pub mod trig;
+mod trimmed;
 mod vector;
 mod winding;
 mod wire;
@@ -114,6 +115,11 @@ pub use topology::{
     FaceLoop, FaceRule, FaceShape, FaceSpot, Finder, FinderOrder, Found, LoopFinder, LoopRule,
     Miss, NearMiss, Outlines, Rule, SIZE_SLACK, Size, SizeGap, SolidSummary, Test, Topology,
     Vertex, VertexFinder, VertexId, VertexRule,
+};
+pub use trimmed::error::{TrimmedError, TrimmedErrorKind};
+pub use trimmed::{
+    CornerNumber, EdgeCurve, EdgeNumber, EdgeSpline, EdgeUse, SurfaceSpline, SweptSpline,
+    TrimmedBody, TrimmedEdge, TrimmedFace, TrimmedSurface,
 };
 pub use vector::{ORIGIN, V2, V3, v2, v3};
 pub use wire::{Hand, SpaceCurve, TurnOptions, Wire};
