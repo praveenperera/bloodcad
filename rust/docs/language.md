@@ -7,6 +7,7 @@ Everything is checked before anything runs, and nothing is compiled.
 bloodcad check models/starter.bcad width=80mm                       # check, build, and look at what it has to hold
 bloodcad check models/starter.bcad --ends                           # also with each size at both ends of its range
 bloodcad export models/starter.bcad width=80mm --out out/starter    # the same, then write the files
+bloodcad export models/starter.bcad --step starter.step               # also a STEP file of the finished object, for a CAD program
 bloodcad calls Solid                                                # what makes a Solid and what works on one
 bloodcad explain open_path                                          # what a code in an error means, with an example
 bloodcad listing motor.step                                         # what is in a STEP file: bodies, sizes, holes, shafts
