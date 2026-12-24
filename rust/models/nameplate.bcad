@@ -20,7 +20,7 @@ let margin = 5mm
 let thick = 2.4mm
 
 fn build() -> Result<Design> {
-    let words = font.draw(text, size)?.centered()?
+    let words = font.draw(text, size, align: .Center)?.centered()?
     let around = words.bounds()
     let plate = rounded_rectangle(
         width: around.width + 2 * margin,

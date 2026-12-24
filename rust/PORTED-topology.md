@@ -53,8 +53,8 @@ A part from a file has only triangles. The search finds the cylinders, cones, ba
 is picked, measured and listed as a hole of an own part is. `Solid::find_surfaces` lists them with how sure each one is, and
 `Solid::with_surfaces_found` records the sure ones. The searches for faces and features and the skins use them by themselves.
 
-First the port gave the same bits as Blood: at commit 54926e3d no line of `stress digest files all 5000 300` (1,200 parts in files of
-three kinds) and `stress digest stored all 5000 40` (360) differs. What follows makes it better, so 363 of the 1,200 parts and 22 of the 360
+First the port gave the same bits as Blood: at commit 54926e3d no line of `stress digest found all 5000 300` (1,200 parts in files of three
+kinds, `digest files` then) and of `stress digest stored all 5000 40` (360) differs. What follows makes it better, so 363 of the 1,200 parts and 22 of the 360
 have other surfaces now. Parts that the engine made itself keep all bits.
 
 `stress shown all 1 700` holds each found surface against the one that the part was made with, on 7,781 files with 43,856 round faces:

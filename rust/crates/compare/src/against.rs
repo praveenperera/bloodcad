@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use bloodcad_check::{Limits, Mesh, Point, read_parts, read_project};
+use bloodcad_check::{Judged, Limits, Mesh, Point, read_parts, read_project};
 use rayon::prelude::*;
 use serde::Serialize;
 
@@ -13,7 +13,7 @@ use crate::finding::{
     Apart, Comparison, Finding, Group, Held, Subject, Unit, Value, Verdict, What,
 };
 use crate::frozen::{
-    Built, Case, Checksum, Facts, Frozen, FrozenError, Named, Outcome, Quantity, Said,
+    Built, Case, Checksum, Frozen, FrozenError, Named, Outcome, Quantity, Said, measured,
 };
 use crate::paired::{Pair, alone, paired};
 use crate::project::{self, Told};
@@ -303,22 +303,44 @@ fn plain(q: &Quantity) -> String {
     }
 }
 
-/// The facts of the reference have to hold here too. One that only the reference misses is no fault
+/// The list of facts of the reference, asked of a folder
 fn facts(built: &Built, folder: &Path, limits: &Limits) -> Option<Finding> {
     let own = built.facts.as_ref()?;
-    let told = |missed: &[String]| match missed {
-        [] => Value::Text("all hold".to_owned()),
-        all => Value::Text(format!("not {}", all.join("; "))),
+    Some(match measured(&own.list, folder, limits) {
+        Ok(judged) => facts_held(&own.missed, &judged),
+        Err(why) => Finding::settled(What::Facts, all_but(&own.missed), Value::Text(why), false),
+    })
+}
+
+fn all_but(missed: &[String]) -> Value {
+    Value::Text(match missed {
+        [] => "all hold".to_owned(),
+        all => format!("not {}", all.join("; ")),
+    })
+}
+
+/// The facts of the reference have to hold here too. One that only the reference misses is no fault, and one that nobody can
+/// tell is no proof
+fn facts_held(own: &[String], judged: &Judged) -> Finding {
+    let new = |all: &[String]| -> Vec<String> {
+        all.iter().filter(|m| !own.contains(m)).cloned().collect()
     };
-    let first = told(&own.missed);
-    let (second, holds) = match Facts::of(own.list.clone(), folder, limits) {
-        Ok(f) => {
-            let holds = f.missed.iter().all(|m| own.missed.contains(m));
-            (told(&f.missed), holds)
+    let (missed, untold) = (new(&judged.missed), new(&judged.untold));
+    let settled = Finding::settled(
+        What::Facts,
+        all_but(own),
+        all_but(&judged.missed),
+        missed.is_empty(),
+    );
+    if missed.is_empty() && !untold.is_empty() {
+        let why = format!("nobody can tell {}", untold.join("; "));
+        Finding {
+            held: Held::Undecided(why),
+            ..settled
         }
-        Err(why) => (Value::Text(why), false),
-    };
-    Some(Finding::settled(What::Facts, first, second, holds))
+    } else {
+        settled
+    }
 }
 
 /// Compares with what was kept, without the files of the reference
@@ -522,4 +544,28 @@ fn surfaces(places: &[[f64; 3]], mesh: &Mesh, asked: &Asked) -> [Finding; 2] {
         there,
         back.with_key("only the files of the reference can tell"),
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_fact_that_nobody_can_tell_is_undecided_unless_the_reference_misses_it() {
+        let words = |all: &[&str]| all.iter().map(|&w| w.to_owned()).collect::<Vec<_>>();
+        let held = |own: &[&str], missed: &[&str], untold: &[&str]| {
+            let judged = Judged {
+                told: String::new(),
+                count: 3,
+                missed: words(missed),
+                untold: words(untold),
+            };
+            facts_held(&words(own), &judged).held
+        };
+        assert_eq!(held(&["1 a"], &["1 a"], &[]), Held::Holds);
+        assert_eq!(held(&["1 a"], &[], &["1 a"]), Held::Holds);
+        assert_eq!(held(&["1 a"], &["2 b"], &["3 c"]), Held::Fails);
+        let why = "nobody can tell 3 c".to_owned();
+        assert_eq!(held(&["1 a"], &["1 a"], &["3 c"]), Held::Undecided(why));
+    }
 }

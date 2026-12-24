@@ -3,7 +3,7 @@
 use bloodcad_kernel::{Affine, FaceNumber, Id, ShapeError, Solid, Sureness};
 
 use super::Hash;
-use super::features::digest_solid as digest_found;
+use super::features::digest_solid as digest_all;
 use super::parts::digest_solid as digest_topology;
 use crate::cases::{Case, Family};
 use crate::machined::{Machined, MachinedPart};
@@ -62,7 +62,7 @@ fn digest_shown(s: &Solid, seed: u64) -> Result<String, ShapeError> {
         kinds.join(" "),
         v.done("k", known.face_count()),
         digest_topology(&read, seed),
-        digest_found(&read),
+        digest_all(&read),
     ))
 }
 
@@ -89,7 +89,7 @@ pub fn digest_stored(family: Family, seed: u64) -> String {
 }
 
 /// A part as a workshop makes them, out of a file
-pub fn digest_files(family: Machined, seed: u64) -> String {
+pub fn digest_found(family: Machined, seed: u64) -> String {
     match MachinedPart::build(family, seed) {
         Ok(made) => shown_or_error(&made.solid, seed),
         Err(e) => format!("ShapeError.{:?}", e.kind),

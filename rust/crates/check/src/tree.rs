@@ -1,7 +1,9 @@
 //! Triangles sorted into nested boxes
 
 use std::ops::ControlFlow;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
+
+use rustc_hash::FxHashMap;
 
 use crate::mesh::{Mesh, Triangle};
 use crate::point::{Bounds, Point};
@@ -16,6 +18,8 @@ pub(crate) struct Tree {
     /// The numbers of the triangles, so that each cell has a range of them
     pub order: Vec<u32>,
     pub cells: Vec<Cell>,
+    /// Which triangles lie at the three edges of each. Few ask for it
+    beside: OnceLock<Vec<[Option<u32>; 3]>>,
 }
 
 /// A box around some triangles. The first half of a divided one is the next cell, and the second half is where that ends
@@ -66,7 +70,34 @@ impl Tree {
             triangles,
             order,
             cells,
+            beside: OnceLock::new(),
         }
+    }
+
+    /// The triangles at the edges of one, the first at the edge from its first to its second corner. An edge that has more
+    /// than two sides has nothing beside it
+    pub(crate) fn beside(&self, i: usize) -> [Option<u32>; 3] {
+        self.beside.get_or_init(|| {
+            let edge = |t: &Triangle, k: usize| (t.ids[k], t.ids[(k + 1) % 3]);
+            let mut sides: FxHashMap<(u32, u32), Option<u32>> = FxHashMap::default();
+            for (i, t) in self.triangles.iter().enumerate() {
+                for k in 0..3 {
+                    let one = sides.entry(edge(t, k)).or_insert(Some(i as u32));
+                    if *one != Some(i as u32) {
+                        *one = None;
+                    }
+                }
+            }
+            let across = |t: &Triangle, k| {
+                let (from, to) = edge(t, k);
+                sides.get(&(from, to)).copied().flatten()?;
+                sides.get(&(to, from)).copied().flatten()
+            };
+            self.triangles
+                .iter()
+                .map(|t| [0, 1, 2].map(|k| across(t, k)))
+                .collect()
+        })[i]
     }
 
     pub(crate) fn bounds(&self) -> Bounds {

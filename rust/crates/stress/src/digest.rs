@@ -2,10 +2,13 @@
 
 mod features;
 mod fields;
+mod files;
 mod parts;
 mod sizes;
 mod skins;
+mod steps;
 mod stored;
+mod walls;
 
 use std::fmt::Write as _;
 
@@ -22,10 +25,13 @@ use crate::drawings::{Flat, Sizes, Work};
 
 pub use features::{digest_features, digest_machined};
 pub use fields::digest_grown;
+pub use files::digest_file;
 pub use parts::digest_parts;
 pub use sizes::digest_sizes;
-pub use skins::digest_skin;
-pub use stored::{digest_files, digest_stored};
+pub use skins::{digest_grip, digest_skin, digest_texture};
+pub use steps::digest_steps;
+pub use stored::{digest_found, digest_stored};
+pub use walls::digest_walls;
 
 /// A number that changes with any bit of what is added to it
 struct Hash(u64);

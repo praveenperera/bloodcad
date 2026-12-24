@@ -17,6 +17,10 @@ written: change the model. Where the report says `not_supported`, nothing can te
 `--except clearance:lid+box`. An ID that no requirement has is an error. All commands take `--json`. The exit code is 0 if all is well, 1 if the model is
 refused, and 2 if an argument is wrong or a file cannot be read or written.
 
+The files go to `out/` and the name of the model, or to `--out FOLDER`. `check` says when the files there are of another design, such as the
+model before its last change. A second export keeps each part at its place in the files, as projects of OrcaSlicer know them by it. `--anew`
+lays them out as for the first time and removes the files of parts that are gone. A file that somebody changed is never replaced.
+
 The models [starter](../models/starter.bcad), [nameplate](../models/nameplate.bcad) and [channel](../models/channel.bcad) show most of it.
 
 ## A whole model
@@ -165,6 +169,14 @@ fn build() -> Result<Design> {
 - `cylinder`, `cone`, `sphere` and `torus` make a shape, and behind a description they narrow it
 
 `bloodcad calls FaceFinder` lists all conditions, `bloodcad calls Solid` all questions to a solid, and `bloodcad calls Surface` the cases.
+
+## Text and long parts
+
+- `font.draw(text, size, align: .Center)?` gives a `Drawing` from an `input font: Font = "file.ttf"`. Let raised letters begin a little inside of
+  the part, and engraved ones end a little outside of its face
+- `split("rail", solid, seams: solid.seams(along: X, pieces: 3, joint)?)?` cuts a part that is longer than the bed. A `joint` is `.Pins()`,
+  `.Dovetails(slide: Z)` or `.Flat`, and `printer.pieces_for(length, joint)` counts the pieces
+- `solid.cut_all(tools)?` and `join_all(solids)?` take a list in one step, which is faster for many small ones
 
 ## Control
 

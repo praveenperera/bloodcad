@@ -13,10 +13,13 @@ path = "src/main.rs"
 
 [dependencies]
 bloodcad-check = { workspace = true }
+bloodcad-files = { workspace = true }
 bloodcad-kernel = { workspace = true }
 eyre = "0.6"
 mimalloc = { version = "0.1", default-features = false }
+png = "0.18"
 rayon.workspace = true
+zip = { version = "9", default-features = false, features = ["deflate"] }
 
 [lints]
 workspace = true

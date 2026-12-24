@@ -3,7 +3,7 @@
 use std::mem::take;
 
 use super::asked::{Limit, Move, Movement, Pair, Subject, Travel};
-use super::found::{Finding, Found};
+use super::found::{Finding, Found, Verdict};
 use super::meet::{Apart, Meeting, Moved};
 use super::model::{Member, Model};
 use super::shape::upward;
@@ -15,6 +15,15 @@ use crate::text::{brief, spot};
 
 /// Parts that are farther apart than this do not matter to a movement, in mm
 const FAR: f64 = 3.0;
+
+/// How many pairs of faces a line compares only to tell how close parts come
+const MOST_FOR_A_NUMBER: u64 = 3_000_000;
+
+/// How closely it is told where a part is stopped, in mm of movement
+const SHARP: f64 = 0.0005;
+
+/// Parts that are closer than this touch, in mm. Nobody asks how much closer they come
+const TOUCH: f64 = 0.001;
 
 /// A solid that takes part. `before` is where `when` puts it
 #[derive(Clone)]
@@ -50,12 +59,12 @@ impl Rider<'_> {
     }
 }
 
-/// What a turn of one of two solids proves about them
-enum Turning {
-    /// They may meet, and the rings tell which of their faces cannot
-    Near(Box<(Rings, Rings)>),
-    /// They stay apart however far it goes
-    Never,
+/// What a turn of one of two solids proves about them, however far it goes
+struct Turning {
+    /// They tell which of their faces cannot come close
+    rings: (Rings, Rings),
+    /// The largest gap that they are known to keep
+    kept: Option<f64>,
 }
 
 /// Two solids that are looked at again and again while they move. `a` has fewer triangles than `b`
@@ -95,10 +104,10 @@ impl<'a> Couple<'a> {
             Rings::of(one, &self.a.before, turn),
             Rings::of(two, &self.b.before, turn),
         );
-        self.turning = Some(if ours.may_meet(one, &theirs, two, Room::of(least).gap) {
-            Turning::Near(Box::new((ours, theirs)))
-        } else {
-            Turning::Never
+        let may_meet = ours.may_meet(one, &theirs, two, Room::of(least).gap);
+        self.turning = Some(Turning {
+            rings: (ours, theirs),
+            kept: (!may_meet).then_some(least),
         });
         self
     }
@@ -123,11 +132,11 @@ impl<'a> Couple<'a> {
     /// How far both can go on from a share of the way, up to `until`, before somebody has to look. Either they stay `least`
     /// apart until then, or they are too close to tell and move by one stride
     fn glide(&mut self, share: f64, least: f64, pace: &mut Pace, until: f64) -> f64 {
-        let rings = match &self.turning {
-            Some(Turning::Never) => return until,
-            Some(Turning::Near(rings)) => Some(&**rings),
-            None => None,
-        };
+        let kept = self.turning.as_ref().and_then(|t| t.kept);
+        if kept.is_some_and(|kept| kept >= least) {
+            return until;
+        }
+        let rings = self.turning.as_ref().map(|t| &t.rings);
         let mut gone = 0.0;
         loop {
             let (one, two) = (self.a.flow(share + gone), self.b.flow(share + gone));
@@ -160,14 +169,39 @@ impl<'a> Couple<'a> {
         }
     }
 
-    /// The share of the way at which to look next, when nothing can happen before the two have come `room` closer
-    fn next(&mut self, share: f64, room: f64, least: f64, step: f64, pace: &mut Pace) -> f64 {
-        let mut next = room / (self.a.way() + self.b.way());
-        if next < step {
-            next = next.max(self.glide(share, least, pace, step.min(1.0 - share)));
-        }
+    /// The share of the way at which to look next, when nothing can happen before the two have come `room` closer. It is
+    /// not beyond `until`
+    fn next(&mut self, share: f64, room: f64, least: f64, until: f64, pace: &mut Pace) -> f64 {
+        let next = room / (self.a.way() + self.b.way());
+        let left = until - share;
+        let next = if next < left {
+            next.max(self.glide(share, least, pace, left))
+        } else {
+            left
+        };
         pace.add(take(&mut self.moved.work));
-        (share + next).min(1.0)
+        if next < left { share + next } else { until }
+    }
+
+    /// Until when the two come no closer than nine tenths of `far`, or the next place to look for it
+    ///
+    /// This finds the number to tell and decides nothing. `work` is what it took so far for the whole line, and when that is
+    /// too much, places are looked at an eighth of a step from each other
+    fn keeps(&mut self, share: f64, far: f64, step: f64, work: &mut u64) -> f64 {
+        let coarse = (self.a.way() + self.b.way()) * step / 8.0;
+        let fine = 0.2 * far;
+        let mut pace = Pace {
+            stride: if *work < MOST_FOR_A_NUMBER {
+                fine
+            } else {
+                fine.max(coarse)
+            },
+            ..Pace::START
+        };
+        let until = (share + step).min(1.0);
+        let next = self.next(share, 0.1 * far, 0.9 * far, until, &mut pace);
+        *work += pace.work;
+        next
     }
 }
 
@@ -355,7 +389,7 @@ impl Model {
         let mut bad = bad.into_iter();
         match (bad.next(), closest) {
             (Some(said), _) => Found {
-                holds: false,
+                verdict: Verdict::Fails,
                 said,
                 notes: bad.collect(),
             },
@@ -417,11 +451,17 @@ impl Model {
     }
 
     /// Whether nothing comes closer than `least` on one way
-    pub(super) fn free(&self, way: &[Move], least: f64, movement: &Movement) -> Finding {
+    pub(super) fn free(
+        &self,
+        way: &[Move],
+        least: f64,
+        movement: &Movement,
+        mut pace: Pace,
+    ) -> Finding {
         let names: Vec<String> = way.iter().map(|v| v.part.name()).collect();
         let ride = self.ride(way, &names, movement, &self.places(&movement.when));
         let step = step_of(way);
-        let mut pace = Pace::START;
+        let mut work = 0;
         let mut closest: Option<(f64, String)> = None;
         // those that begin closest come first, since the others then have less to beat
         let mut order: Vec<(f64, usize, usize)> = ride
@@ -475,14 +515,24 @@ impl Model {
                 if share >= 1.0 {
                     break;
                 }
-                share = couple.next(share, room - least, least, step, &mut pace);
+                // nothing is closer than a touch
+                let far = closest.as_ref().map_or(FAR, |(far, _)| *far);
+                let until = if far > least.max(TOUCH) {
+                    couple.keeps(share, far, step, &mut work)
+                } else {
+                    1.0
+                };
+                share = couple.next(share, room - least, least, until, &mut pace);
             }
         }
         let said = closest.map_or_else(
             || "nothing comes closer than 3 mm".to_owned(),
             |(_, said)| said,
         );
-        Finding::Right(said + &pace.note())
+        match pace.doubt() {
+            None => Finding::Right(said),
+            Some(doubt) => Finding::Untold(format!("{}: {said}. {doubt}", told_way(way))),
+        }
     }
 
     /// Whether something stops one way, and where
@@ -491,11 +541,10 @@ impl Model {
         way: &[Move],
         after: Option<Limit>,
         movement: &Movement,
+        mut pace: Pace,
     ) -> Finding {
         let names: Vec<String> = way.iter().map(|v| v.part.name()).collect();
         let ride = self.ride(way, &names, movement, &self.places(&movement.when));
-        let step = step_of(way);
-        let mut pace = Pace::START;
         let mut first: Option<(f64, String)> = None;
         for &(i, j) in &ride.pairs {
             let (a, b) = (&ride.riders[i], &ride.riders[j]);
@@ -516,7 +565,8 @@ impl Model {
                     }
                     Meeting::Overlap(p) => {
                         let (mut free, mut hit, mut at) = (before, share, p);
-                        for _ in 0..8 {
+                        let long = a.way() + b.way();
+                        while (hit - free) * long > SHARP {
                             let middle = (free + hit) / 2.0;
                             if let Meeting::Overlap(q) = couple.meeting(middle, 1e-3) {
                                 (hit, at) = (middle, q);
@@ -539,24 +589,109 @@ impl Model {
                     break;
                 }
                 before = share;
-                share = couple.next(share, room, 0.0, step, &mut pace);
+                share = couple.next(share, room, 0.0, 1.0, &mut pace);
             }
         }
+        let doubt = pace.doubt();
         let Some((share, said)) = first else {
-            return Finding::Wrong(format!(
-                "{}: nothing stops it{}",
-                told_way(way),
-                pace.note()
-            ));
+            let said = format!("{}: nothing stops it", told_way(way));
+            return match doubt {
+                None => Finding::Wrong(said),
+                Some(doubt) => Finding::Untold(format!("{said}. {doubt}")),
+            };
         };
-        Finding::of(after.is_none_or(|a| a.holds(share * long(way).0)), said)
+        let far = share * long(way).0;
+        match (after, doubt) {
+            // something may stop it sooner, which is no better where this is too soon already
+            (Some(after), Some(doubt)) if !after.is_above(far) => {
+                Finding::Untold(format!("{said}. {doubt}"))
+            }
+            (after, _) => Finding::of(after.is_none_or(|a| a.holds(far)), said),
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::asked::{Measure, Question};
+    use super::super::reader::read_facts;
     use super::*;
     use crate::test_support::brick;
+
+    /// The answer to a line when only so many pairs of faces may be compared
+    fn asked(model: &Model, line: &str, most: u64) -> Finding {
+        let asked = read_facts(line, &model.parts, &model.bodies).expect("the line can be read");
+        let pace = Pace::with_most(most);
+        match &asked[0].question {
+            Question::Measure(Measure::Free { movement, least }) => {
+                model.free(&movement.ways[0], *least, movement, pace)
+            }
+            Question::Measure(Measure::Stopped { movement, after }) => {
+                model.stopped(&movement.ways[0], *after, movement, pace)
+            }
+            _ => panic!("`{line}` moves nothing"),
+        }
+    }
+
+    /// A post with so many sides around the z axis
+    fn post(sides: usize, radius: f64, low: f64, high: f64) -> Vec<[Point; 3]> {
+        let at = |k: usize, z: f64| {
+            let (sin, cos) = (k as f64 * 2.0 * std::f64::consts::PI / sides as f64).sin_cos();
+            Point::new(radius * cos, radius * sin, z)
+        };
+        let (floor, top) = (Point::new(0.0, 0.0, low), Point::new(0.0, 0.0, high));
+        (0..sides)
+            .flat_map(|k| {
+                let [a, b, c, d] = [at(k, low), at(k + 1, low), at(k + 1, high), at(k, high)];
+                [[a, b, c], [a, c, d], [floor, b, a], [top, d, c]]
+            })
+            .collect()
+    }
+
+    #[test]
+    fn what_was_not_looked_at_closely_is_not_told_and_what_was_found_stays_found() {
+        // the corners of two posts pass each other with 0.007 mm in common, which is no overlap and which no plane proves
+        let mut other = post(48, 10.0, 0.0, 5.0);
+        for p in other.iter_mut().flatten() {
+            p.x += 19.993;
+        }
+        let roof = brick([25.0, -1.0, 105.0], [28.0, 1.0, 110.0]).to_vec();
+        let model = Model::from_corners(vec![
+            ("wheel".to_owned(), post(48, 10.0, 0.0, 5.0)),
+            ("other".to_owned(), other),
+            ("roof".to_owned(), roof),
+        ])
+        .expect("each has an area");
+        let cases = [
+            (
+                "free wheel turn 360 around z 0 0 against other",
+                "right",
+                "untold",
+            ),
+            (
+                "stopped wheel turn 360 around z 0 0 against other",
+                "wrong",
+                "untold",
+            ),
+            ("free other slide 0 0 200", "wrong", "wrong"),
+            ("stopped other slide 0 0 200", "right", "right"),
+            // the roof is hit after 100 mm, and nobody knows whether something else stops it sooner
+            ("stopped other slide 0 0 200 after 100", "right", "untold"),
+            ("stopped other slide 0 0 200 after 50", "wrong", "untold"),
+            ("stopped other slide 0 0 200 after 150", "wrong", "wrong"),
+        ];
+        for (line, all, few) in cases {
+            for (most, wish) in [(u64::MAX, all), (100_000, few)] {
+                let found = asked(&model, line, most);
+                let is = match &found {
+                    Finding::Right(_) => "right",
+                    Finding::Wrong(_) => "wrong",
+                    Finding::Untold(_) => "untold",
+                };
+                assert_eq!(is, wish, "{line} with {most}: {found:?}");
+            }
+        }
+    }
 
     #[test]
     fn joined_names_keep_the_bodies_that_are_no_parts_of_their_own() {

@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use bloodcad::{
     Axis, Bounds3, Direction, EdgeShape, Fault, FaultCode, FaultPlace, Fit, Plane, Point2, Point3,
-    Printer, Summary, Surface,
+    Printer, RoundLetters, Summary, Surface, TextAlign, TextRoom,
 };
 use bloodcad_units::{
     Angle, Area, Density, Force, Length, Mass, Pressure, Time, Torque, Typed, Volume,
@@ -271,6 +271,8 @@ macro_rules! closed {
 closed! {
     WhichFault, "FaultCode", WhichFault::all();
     Fit, "Fit", Fit::ALL.map(|fit| (fit, format!("{fit:?}")));
+    TextAlign, "TextAlign", [TextAlign::Left, TextAlign::Center, TextAlign::Right].map(|own| (own, format!("{own:?}")));
+    RoundLetters, "RoundLetters", [RoundLetters::AsDrawn, RoundLetters::Level].map(|own| (own, format!("{own:?}")));
 }
 
 /// An answer of the SDK that a model can look into, with a text for each of its parts
@@ -379,6 +381,12 @@ open_structs! {
         "corners where edges end" corners: i64 = |own: &Self| whole(own.corners);
         "triangles" triangles: i64 = |own: &Self| whole(own.triangles);
         "the smallest box around it" bounds: Bounds3 = |own: &Self| own.bounds;
+    }
+    TextRoom {
+        "the widest line, with the free space around its letters" width: Length = |own: &Self| own.width;
+        "from the top of the first line to the bottom of the last" height: Length = |own: &Self| own.height;
+        "from the first baseline up to the top of the first line" above: Length = |own: &Self| own.above;
+        "from the last baseline down to the bottom of the last line, above zero" below: Length = |own: &Self| own.below;
     }
 }
 
@@ -604,8 +612,9 @@ callable! { 4 A a B b C c D d }
 callable! { 5 A a B b C c D d E e }
 callable! { 6 A a B b C c D d E e G g }
 callable! { 7 A a B b C c D d E e G g H h }
-callable! { 13 A a B b C c D d E e G g H h I i J j K k L l M m N n }
+callable! { 8 A a B b C c D d E e G g H h I i }
 callable! { 14 A a B b C c D d E e G g H h I i J j K k L l M m N n O o }
+callable! { 15 A a B b C c D d E e G g H h I i J j K k L l M m N n O o P p }
 
 /// Reads a file of an input
 pub type ReadFile = Rc<dyn Fn(&[u8]) -> Result<AnyCode, Fault>>;
