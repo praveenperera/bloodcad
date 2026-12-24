@@ -4,6 +4,8 @@
 mod bodies;
 #[path = "trimmed/make.rs"]
 mod make;
+#[path = "trimmed/simplest.rs"]
+mod simplest;
 #[path = "trimmed/splines.rs"]
 mod splines;
 #[path = "trimmed/swept.rs"]
