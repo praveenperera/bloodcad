@@ -19,7 +19,7 @@ use crate::error::{
 use crate::facet::DEEP;
 use crate::ids::{Id, Table, Triangle};
 use crate::in_file::grain;
-use crate::solid::{Draft, Solid, Weaving};
+use crate::solid::{Draft, Solid};
 use crate::tangle::FlawLimits;
 use crate::tolerance::{FINEST, LEVEL, SPECK};
 use crate::vector::ORIGIN;
@@ -135,23 +135,6 @@ pub(crate) struct Settled {
     /// same corners. When an input is not at rest, all of its triangles have a mark
     pub(crate) changed: Table<Triangle, bool>,
     blemish: Blemish,
-}
-
-impl Solid {
-    /// The same solid without points that its shape does not need, as after a Boolean. All of its
-    /// triangles get a look
-    pub(crate) fn settled(&self) -> Result<Self, ShapeError> {
-        let draft = || Draft {
-            points: self.points().clone(),
-            weaving: Weaving {
-                corners: self.corners().clone(),
-                pair: self.pair().clone(),
-            },
-            faces: self.faces().clone(),
-        };
-        let fresh = Table::filled(self.triangle_count(), true);
-        Ok(proven_clean(draft(), draft, &fresh)?.solid)
-    }
 }
 
 impl Solid {
@@ -427,6 +410,19 @@ fn fill_all(
         }
     }
     Ok(Woven { weave, from })
+}
+
+impl Solid {
+    /// The surface without specks, slivers and folds
+    ///
+    /// A wall close to a speck in thickness can get holes when specks are merged away, and its sides
+    /// then pass through each other. So a damaged result is cleaned again with a finer speck
+    pub(crate) fn settled(self) -> Result<Self, ShapeError> {
+        let all = Table::filled(self.triangle_count(), true);
+        let again = self.clone();
+        let done = proven_clean(self.into(), || again.clone().into(), &all)?;
+        Ok(done.solid)
+    }
 }
 
 /// Cleans `raw` in place. `again` makes the same draft once more, as nearly no result needs a

@@ -1,6 +1,7 @@
-//! Drawings, grips and textures on random round parts, judged by integrals over the exact surface
+//! Drawings, grips, inlays and textures on random round parts, judged by integrals over the exact surface
 
 mod grips;
+mod inlays;
 mod textures;
 
 use std::f64::consts::PI;
@@ -17,6 +18,7 @@ use crate::dice::Dice;
 use crate::drawings::{Flat, gap};
 
 pub use grips::GripCase;
+pub use inlays::InlayCase;
 pub use textures::{LaidTexture, Relief, TextureRun, Turning};
 
 /// The round faces that a drawing goes on
@@ -54,16 +56,19 @@ pub enum SkinRun {
     Wall(Host),
     /// A grip around a bulge
     Grip,
+    /// An inlay in a wall, square to the face or projected onto it
+    Inlay,
 }
 
 impl SkinRun {
     /// All of them
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Wall(Host::Tube),
         Self::Wall(Host::Funnel),
         Self::Wall(Host::Shell),
         Self::Wall(Host::Bulge),
         Self::Grip,
+        Self::Inlay,
     ];
 
     /// The word for it on the command line
@@ -71,6 +76,7 @@ impl SkinRun {
         match self {
             Self::Wall(host) => host.name(),
             Self::Grip => "grip",
+            Self::Inlay => "inlay",
         }
     }
 
@@ -79,6 +85,7 @@ impl SkinRun {
         match self {
             Self::Wall(host) => skin_judge(host, seed),
             Self::Grip => grips::grip_judge(seed),
+            Self::Inlay => inlays::inlay_judge(seed),
         }
     }
 }

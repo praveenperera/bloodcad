@@ -58,4 +58,5 @@ fn main() -> bloodcad::Result<()> {
 - `with_new_faces_named("label", &before)` names the faces of a detail for later steps, see [faces.md](faces.md)
 - Give all areas that belong together in one call. Areas that meet on the surface are refused
 
-Grooves for the hand and patterns all over a face are in [textures.md](textures.md).
+Grooves for the hand and patterns all over a face are in [textures.md](textures.md). A drawing in a second color, and what a nozzle can
+print of a detail, are in [inlays.md](inlays.md).
