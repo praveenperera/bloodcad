@@ -58,6 +58,16 @@ Each has a test that expects the right answer and is ignored until the fault is 
   than the boxes of the pair lack, also when these boxes are in each other. Nobody can choose the place of a part, so this
   only matters if the layout itself goes wrong
   (`parts_that_overlap_are_told_beside_others_that_only_stand_too_close`)
+- **Pressed parts can be deeper in each other than told, up to about twice.** `widest_ball` looks at twelve places on each
+  triangle, and at a sharp edge it finds no ball. When the depth falls evenly from the corner of a large face, only half of
+  it is told. A block that leans by 3 and 2 degrees goes 0.19 mm deep at its corner, is told as 0.1 mm, and passes a check
+  that allows 0.12 mm. In 1143 random pairs the real depth was never more than twice the told one
+  (`a_block_that_leans_is_told_as_deep_as_its_corner`, `a_tapered_peg_is_told_as_deep_as_its_wide_end`,
+  `a_pressed_part_that_leans_is_not_deeper_than_it_may_be`)
+
+The corners between pressed walls are left out on purpose, as no limit for the walls could allow for them. A ball there is
+17 percent wider than the skin where two walls meet at a right angle, and 27 percent where a floor meets them too
+(`corners_between_pressed_walls_are_left_out`).
 
 ## 4. What stays open
 
@@ -69,7 +79,8 @@ Each has a test that expects the right answer and is ignored until the fault is 
 - `slide_to` has a search of its own, which nothing here is about
 - Where a movement is given as a path, it starts from 37 pieces, and each is compared with the path at three places. A bump
   between these places stays unseen
-- When the kernel cannot tell what two pressed parts share, their overlap counts as 0 mm deep. No such pair is known
+- When the kernel cannot tell what two pressed parts share, their overlap counts as 0 mm deep. None is known,
+  and 20,000 random pairs that are pressed into each other had none
 
 ## 5. What ties the models to the code
 
