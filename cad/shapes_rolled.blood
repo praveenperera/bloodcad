@@ -81,6 +81,7 @@ fn Topology.rolled_round(t: Topology, rims: Rims, f: u64) -> Option<RolledRound>
     let (seen, points): (Set<u64>, Vec<V3>) = (Set.new(), [])
     for k in t.faces[f].triangles { for h in (3 * k)..(3 * k + 3) { if seen.insert(s.corners[h]) { points.push(s.corner(h)) } } }
     let few = every_few(points, ROLL_POINTS)
+    let facets = t.main_facets(f)
     let best: Option<(f64, Vec<RollingBall>)> = .None
     let most: u64 = 0
     for outside in [true, false] {
@@ -101,9 +102,9 @@ fn Topology.rolled_round(t: Topology, rims: Rims, f: u64) -> Option<RolledRound>
         let (good, reach): (f64, f64) = if usual <= tight { (tight, 0.02) } else if step >= 0.5 { (usual, 0.025) } else { (1.25 * usual, 0.005) }
         let near = (found / step).round() * step
         if near <= 0.0 || (near - found).abs() > reach * found || usual_gap(balls, few, near) > good { continue }
-        if all_rolled(balls, few, near, noise) && lies_even(balls, few, near, exact) { return t.described(f, balls, near) }
+        if all_rolled(balls, few, near, noise) && lies_even(balls, facets, near, exact) { return t.described(f, balls, near) }
     }
-    if all_rolled(balls, few, found, noise) && lies_even(balls, few, found, exact) { t.described(f, balls, found) } else { .None }
+    if all_rolled(balls, few, found, noise) && lies_even(balls, facets, found, exact) { t.described(f, balls, found) } else { .None }
 }
 
 /// The surface of a face where the ball for a round beside it touches it. A round that was made on the flat facets of a
@@ -170,27 +171,30 @@ fn ball_size(balls: [RollingBall], points: [V3]) -> (u64, f64) {
     (count, radii[first + (4 * (count - 1)) / 5])
 }
 
-/// The points of a face in up to four regions that lie apart from each other
-fn regions(points: [V3], radius: f64) -> Vec<Vec<V3>> {
+/// A corner of a facet: where it lies, and the middle of the ball that all of the facet lies on best
+@derive(Copy) struct RolledCorner { middle: V3, at: V3 }
+
+/// The corners in up to four regions along the way of the ball
+fn regions(corners: [RolledCorner], radius: f64) -> Vec<Vec<RolledCorner>> {
     let seeds: Vec<V3> = []
-    let from = points[0]
-    for p in points { if p.minus(points[0]).len() > from.minus(points[0]).len() { from = p } }
+    let from = corners[0].middle
+    for c in corners { if c.middle.minus(corners[0].middle).len() > from.minus(corners[0].middle).len() { from = c.middle } }
     seeds.push(from)
     while seeds.len() < 4 {
         let (far, best): (f64, V3) = (0.0, from)
-        for p in points {
-            let near = seeds.fold(std.f64.INFINITY) { d, s => d.min(p.minus(s).len()) }
-            if near > far { far = near; best = p }
+        for c in corners {
+            let near = seeds.fold(std.f64.INFINITY) { d, s => d.min(c.middle.minus(s).len()) }
+            if near > far { far = near; best = c.middle }
         }
-        // a region holds the whole way across the round
-        if far < 3.0 * radius { break }
+        // the ball lies still there
+        if far < 0.1 * radius { break }
         seeds.push(best)
     }
-    let out: Vec<Vec<V3>> = [Vec.new() for _ in seeds]
-    for p in points {
+    let out: Vec<Vec<RolledCorner>> = [Vec.new() for _ in seeds]
+    for c in corners {
         let near: u64 = 0
-        for i in 1..seeds.len() { if p.minus(seeds[i]).len() < p.minus(seeds[near]).len() { near = i } }
-        out[near].push(p)
+        for i in 1..seeds.len() { if c.middle.minus(seeds[i]).len() < c.middle.minus(seeds[near]).len() { near = i } }
+        out[near].push(c)
     }
     out
 }
@@ -226,24 +230,59 @@ fn all_rolled(balls: [RollingBall], points: [V3], radius: f64, noise: f64) -> bo
     points.len() >= 6 && 50 * missed <= points.len()
 }
 
-/// Whether the round has the same radius all over: in each region some points lie exactly on it, and the others tell no other
-/// radius
+/// The largest facets of a face and some of the others, each with its three corners
+fn Topology.main_facets(t: Topology, f: u64) -> Vec<(V3, V3, V3)> {
+    let s = t.solid
+    let order: Vec<(f64, u64)> = [(-s.normal(k).len(), k) for k in t.faces[f].triangles]
+    order.sort_by { a, b => by_key(a, b) }
+    let (half, out) = (ROLL_POINTS / 2, Vec<(V3, V3, V3)>.new())
+    let step = 1 + order.len() / half
+    for i in 0..order.len() {
+        if i >= half && i % step != 0 { continue }
+        let k = order[i].1
+        out.push((s.corner(3 * k), s.corner(3 * k + 1), s.corner(3 * k + 2)))
+    }
+    out
+}
+
+/// Whether the round has the same radius all over: between each two surfaces and in each region along them, most corners of the
+/// facets lie exactly on the ball, and the others tell no other radius
 ///
 /// The corners of cuts lie beside a true round, and all others on it. A round that was squeezed, or one whose radius changes
-/// along the edge, comes near the ball everywhere and touches it only here and there
-fn lies_even(balls: [RollingBall], points: [V3], radius: f64, exact: f64) -> bool {
-    for group in regions(points, radius) {
-        // the corners of two facets tell nothing
-        if group.len() < 6 { continue }
-        let good: u64 = 0
-        for p in group {
-            let .Some((_, at)) = ball_near(balls, p, radius) else { continue }
-            if (p.minus(at.middle).len() - radius).abs() <= exact.max(ROLL_EXACT * radius) { good += 1 }
+/// along the edge, comes near the ball everywhere and touches it only here and there. A corner between two strips can lie on the
+/// ball of the other strip, so all of a facet counts for one ball
+fn lies_even(balls: [RollingBall], facets: [(V3, V3, V3)], radius: f64, exact: f64) -> bool {
+    let strips: Vec<Vec<RolledCorner>> = [Vec.new() for _ in balls]
+    for (a, b, c) in facets {
+        let best: Option<(u64, [RolledCorner; 3])> = .None
+        let least = std.f64.INFINITY
+        for i in 0..balls.len() {
+            let ball = balls[i]
+            let (.Some(one), .Some(two), .Some(three)) = (ball.gap(a, radius), ball.gap(b, radius), ball.gap(c, radius)) else { continue }
+            let most = one.max(two).max(three)
+            if most >= least { continue }
+            let (.Some(x), .Some(y), .Some(z)) = (ball.at(a, .Some(radius)), ball.at(b, .Some(radius)), ball.at(c, .Some(radius))) else { continue }
+            least = most
+            best = .Some((i, [RolledCorner { middle: x.middle, at: a }, RolledCorner { middle: y.middle, at: b }, RolledCorner { middle: z.middle, at: c }]))
         }
-        let (count, size) = ball_size(balls, group)
-        if 4 * good < group.len() || (count >= 6 && (size - radius).abs() > 0.005 * radius + 2.0 * exact) { return false }
+        if best is .Some((i, corners)) { for x in corners { strips[i].push(x) } }
     }
-    true
+    let total: (u64, u64) = (0, 0)
+    for i in 0..balls.len() {
+        if strips[i].is_empty() { continue }
+        let own: Vec<RollingBall> = [balls[i]]
+        for group in regions(strips[i], radius) {
+            // one facet tells nothing
+            if group.len() < 6 { continue }
+            let good = [c.at for c in group if (c.at.minus(c.middle).len() - radius).abs() <= exact.max(ROLL_EXACT * radius)].len()
+            let places: Vec<V3> = [c.at for c in group]
+            let (count, size) = ball_size(own, places)
+            total = (total.0 + good, total.1 + group.len())
+            if 4 * good < group.len() || (count >= 6 && (size - radius).abs() > 0.005 * radius + 2.0 * exact) { return false }
+        }
+    }
+    // two thirds of the corners of true rounds do, and two fifths of those of squeezed ones
+    2 * total.0 >= total.1
 }
 
 /// The size and place of a round whose radius is known

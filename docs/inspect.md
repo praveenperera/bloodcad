@@ -107,7 +107,7 @@ What is not found:
 - Gear teeth, letters, threads and free curves are no features. Their faces are `Free`
 - A hole with 3 to 14 sides is a pocket with so many sides. From 9 sides on, the line says `maybe a coarse circle`
 - A round or cone of one or two facets stays flat
-- A blend whose radius changes by 2 percent or more along it, and a round that scaling in one direction squeezed by 4 percent or
+- A blend whose radius changes by 1 percent or more along it, and a round that scaling in one direction squeezed by 2 percent or
   more. In a text file such a squeezed round can still show as rounds of nearly its size. A round of one radius is in the list
   also where no cylinder, ball or torus describes it, as at the foot of a boss on a round wall. There coarse facets leave the
   radius open by up to 2 percent

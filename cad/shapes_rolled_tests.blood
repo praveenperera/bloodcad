@@ -82,7 +82,7 @@ test "a round at a foot has an odd radius too" {
 test "a foot that is flattened has no radius" {
     for p in flat_feet()? {
         let round = p.rounded(p.radius)?
-        for share in [0.75f64, 0.93, 0.96] {
+        for share in [0.75f64, 0.93, 0.96, 0.98] {
             let part = round.moved(Affine.scale(1.0, 1.0, share))?
             assert part.inner_rounds()? == 0
             assert read_back(part)?.inner_rounds()? == 0
@@ -92,10 +92,30 @@ test "a foot that is flattened has no radius" {
     }
 }
 
+test "the strips of a squeezed pocket have no radius" {
+    // the strips along two walls stay round, and share corners with those that the squeeze flattened
+    for p in flat_feet()? {
+        if p.name != "pocket" && p.name != "square post" { continue }
+        let part = p.rounded(p.radius)?.moved(Affine.scale(0.9, 1.0, 1.0))?
+        for s in [part.clone(), read_back(part)?] {
+            for x in s.topology()?.features() {
+                if !(x.kind() is .Round { inner: true, .. }) { continue }
+                assert x.kind() is .Round { radius, .. } && near(radius, 2.0, 1e-3)
+                assert x.axis is .Some(way) && way.v.dot(X_AXIS.v).abs() > 0.999
+            }
+        }
+    }
+}
+
 test "a round whose radius changes along the edge has no radius" {
+    // over a short edge too
+    let short = box(4.0, 40.0, 20.0)?
+    let grown = fillet_varying(short, short.edges_at([v3(2.0, 0.0, 20.0)])?, [.{ share: 0.0, radius: 2.0 }, .{ share: 1.0, radius: 2.04 }])?
+    assert grown.rounds()? == 0
+    assert read_back(grown)?.rounds()? == 0
     let b = box(60.0, 40.0, 20.0)?
     let edge = b.edges_at([v3(30.0, 0.0, 20.0)])?
-    for to in [2.04f64, 2.1, 2.5] {
+    for to in [2.02f64, 2.04, 2.5] {
         let part = fillet_varying(b, edge, [.{ share: 0.0, radius: 2.0 }, .{ share: 1.0, radius: to }])?
         assert part.rounds()? == 0
         assert read_back(part)?.rounds()? == 0

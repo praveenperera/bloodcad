@@ -44,7 +44,7 @@ blower/housing STL: 18 built, 25 read, 17 the same
 # file shows them within 0.003 mm of the drawn ones. A post counts from its other end there. The rounds along the floor
 # run beside those free walls, so only the file shows them, and the 3MF also the inner ones beside the slots. The corners of the
 # lid count as arcs in the file and as rounds in the built part, and only the file shows the rounds at the corners of its top
-meter-case/case 3MF: 26 built, 40 read, 21 the same
+meter-case/case 3MF: 26 built, 38 read, 21 the same
 meter-case/case STL: 26 built, 36 read, 24 the same
 meter-case/lid 3MF: 33 built, 37 read, 29 the same
 meter-case/lid STL: 33 built, 37 read, 29 the same
@@ -53,8 +53,8 @@ meter-case/lid STL: 33 built, 37 read, 29 the same
 # by up to 0.01 mm to the side. That bends these flat facets by up to 0.001 mm, 100 times what the rounding of a file explains. So
 # the file shows other rounds there and no pocket between them. Two short cones of the built part, 0.02 mm wider at one end, are
 # too small a lean for a file
-sensor-housing/housing 3MF: 34 built, 29 read, 25 the same
-sensor-housing/housing STL: 34 built, 29 read, 25 the same
+sensor-housing/housing 3MF: 35 built, 30 read, 25 the same
+sensor-housing/housing STL: 35 built, 30 read, 26 the same
 
 # The round along the rim turns many corners, and in the file its place is on another side. Two inner rounds have 1.996 mm in
 # the STL and 2.01 mm in the built part
