@@ -41,42 +41,6 @@ fn build() -> Result<Design> {
 }
 "#;
 
-/// A plate with holes on a leg, which has every kind of size
-const SHELF: &str = r#"//! A plate with holes
-
-/// From left to right
-input width: Length = 60mm in 20mm..=300mm
-/// Turn of the leg
-input lean: Angle = 0deg in -45deg..=45deg
-/// Holes in a row
-input holes: Int = 2 in 0..=8
-/// With a leg of its own
-input legs: Bool = true
-
-fn build() -> Result<Design> {
-    if holes * 10mm > width { return Err(fault("each hole takes 10 mm of the width")) }
-    let plate = box(width, depth: 20mm, height: 4mm, center: (0mm, 0mm, 2mm))?
-    let tools = for i in 0..holes { box(width: 6mm, depth: 6mm, height: 6mm, center: (10mm * (i - (holes - 1) / 2), 0mm, 2mm))? }
-    let plate = part("plate", plate.cut_all(tools)?)?
-    let leg = box(width: 10mm, depth: 10mm, height: 30mm, center: (0mm, 0mm, -15mm))?
-    let leg = part("leg", leg.moved(turn(lean, around: Z))?)?
-    design(parts: if legs { [plate, leg] } else { [plate] })
-}
-"#;
-
-/// Plain numbers, with decimals and below zero
-const COIL: &str = r#"//! A block as long as a coil has turns
-
-/// Of the wire
-input turns: Number = 2.5 in 0.5..=20
-/// Of width to height
-input ratio: Number = -0.125 in -1..=1
-
-fn build() -> Result<Design> {
-    design(parts: [part("coil", box(width: 10mm * turns, depth: 10mm + 1mm * ratio, height: 5mm, center: (0mm, 0mm, 2.5mm))?)?])
-}
-"#;
-
 /// A folder of its own that goes away with the test
 struct Folder(PathBuf);
 
@@ -166,6 +130,42 @@ fn a_wrong_size_is_refused_with_what_to_write() {
         Some(2)
     );
 }
+
+/// A plate with holes on a leg, which has every kind of size
+const SHELF: &str = r#"//! A plate with holes
+
+/// From left to right
+input width: Length = 60mm in 20mm..=300mm
+/// Turn of the leg
+input lean: Angle = 0deg in -45deg..=45deg
+/// Holes in a row
+input holes: Int = 2 in 0..=8
+/// With a leg of its own
+input legs: Bool = true
+
+fn build() -> Result<Design> {
+    if holes * 10mm > width { return Err(fault("each hole takes 10 mm of the width")) }
+    let plate = box(width, depth: 20mm, height: 4mm, center: (0mm, 0mm, 2mm))?
+    let tools = for i in 0..holes { box(width: 6mm, depth: 6mm, height: 6mm, center: (10mm * (i - (holes - 1) / 2), 0mm, 2mm))? }
+    let plate = part("plate", plate.cut_all(tools)?)?
+    let leg = box(width: 10mm, depth: 10mm, height: 30mm, center: (0mm, 0mm, -15mm))?
+    let leg = part("leg", leg.moved(turn(lean, around: Z))?)?
+    design(parts: if legs { [plate, leg] } else { [plate] })
+}
+"#;
+
+/// Plain numbers, with decimals and below zero
+const COIL: &str = r#"//! A block as long as a coil has turns
+
+/// Of the wire
+input turns: Number = 2.5 in 0.5..=20
+/// Of width to height
+input ratio: Number = -0.125 in -1..=1
+
+fn build() -> Result<Design> {
+    design(parts: [part("coil", box(width: 10mm * turns, depth: 10mm + 1mm * ratio, height: 5mm, center: (0mm, 0mm, 2.5mm))?)?])
+}
+"#;
 
 #[test]
 fn sizes_of_every_kind_change_the_parts() {
