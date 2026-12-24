@@ -1,0 +1,219 @@
+namespace strength
+
+/// The surface of a part: three corners for each triangle, seen from outside against the clock, in mm
+pub struct Skin { corners: Vec<[f64; 3]>, low: [f64; 3], high: [f64; 3], volume: f64, area: f64 }
+
+impl std.Show for Skin { fn show(s: Skin, mut out: str) { out.push("a surface of ${s.corners.len() / 3} triangles") } }
+
+/// Takes three corners for each triangle. `.None` without any volume
+pub fn Skin.new(corners: Vec<[f64; 3]>) -> Option<Skin> {
+    if corners.len() < 12 || corners.len() % 3 != 0 { return .None }
+    let low: [f64; 3] = [std.f64.INFINITY; 3]
+    let high: [f64; 3] = [-std.f64.INFINITY; 3]
+    for p in corners { for k in 0..3u64 {
+        if !std.f64.is_finite(p[k]) { return .None }
+        low[k] = low[k].min(p[k])
+        high[k] = high[k].max(p[k])
+    } }
+    let (volume, area): (f64, f64) = (0.0, 0.0)
+    for t in 0..(corners.len() / 3) {
+        let (a, b, c) = (minus(corners[3 * t], low), minus(corners[3 * t + 1], low), minus(corners[3 * t + 2], low))
+        volume += dot(a, cross(b, c)) / 6.0
+        area += length(cross(minus(b, a), minus(c, a))) / 2.0
+    }
+    if !(volume > 0.0) { return .None }
+    .Some(Skin { corners: corners.clone(), low, high, volume, area })
+}
+
+fn minus(a: [f64; 3], b: [f64; 3]) -> [f64; 3] { [a[0] - b[0], a[1] - b[1], a[2] - b[2]] }
+fn plus(a: [f64; 3], b: [f64; 3], s: f64) -> [f64; 3] { [a[0] + s * b[0], a[1] + s * b[1], a[2] + s * b[2]] }
+fn dot(a: [f64; 3], b: [f64; 3]) -> f64 { a[0] * b[0] + a[1] * b[1] + a[2] * b[2] }
+fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] { [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]] }
+fn length(a: [f64; 3]) -> f64 { dot(a, a).sqrt() }
+
+/// Places and weights that add up polynomials up to the 5th power on 0 to 1 without an error
+const SHORT_AT: [f64; 3] = [0.112701665379258311, 0.5, 0.887298334620741689]
+const SHORT_WEIGHT: [f64; 3] = [0.277777777777777778, 0.444444444444444444, 0.277777777777777778]
+/// The same up to the 3rd power, with half of the weight each
+const PAIR_AT: [f64; 2] = [0.211324865405187118, 0.788675134594812882]
+/// Lines through each cube along each side
+const FINE: u64 = 6
+
+/// Where the lines go through one layer of cubes, from 0 to 1, and how much of the layer each of them stands for
+@derive(Copy) struct Comb { at: [f64; 6], share: [f64; 6] }
+
+/// Cubes of one size that cover the part
+struct Grid { low: [f64; 3], size: f64, count: [u64; 3], combs: Vec<Vec<Comb>> }
+
+/// The lines of a layer that flat faces cut in up to three stretches. Each stretch has places that add up a smooth
+/// stress well, so a wall counts for as thick as it is, wherever it lies in its cubes
+fn Comb.between(cuts: [f64]) -> Comb {
+    let out = Comb { at: [0.0; 6], share: [0.0; 6] }
+    let ends: Vec<f64> = [0.0]
+    if cuts.is_empty() { ends.push(0.5) }
+    for x in cuts { ends.push(x) }
+    ends.push(1.0)
+    ends.sort()
+    let k: u64 = 0
+    for i in 1..ends.len() {
+        let (from, long) = (ends[i - 1], ends[i] - ends[i - 1])
+        if ends.len() == 3 {
+            for q in 0..3u64 { out.at[k] = from + long * SHORT_AT[q]; out.share[k] = long * SHORT_WEIGHT[q]; k += 1 }
+        } else {
+            for q in 0..2u64 { out.at[k] = from + long * PAIR_AT[q]; out.share[k] = long / 2.0; k += 1 }
+        }
+    }
+    out
+}
+
+/// The cubes end where the part does if they can, and otherwise stick out as far on both sides
+fn Grid.around(s: Skin, size: f64) -> Grid {
+    let (low, count): ([f64; 3], [u64; 3]) = ([0.0; 3], [0; 3])
+    let combs: Vec<Vec<Comb>> = []
+    for k in 0..3u64 {
+        let long = s.high[k] - s.low[k]
+        count[k] = std.num.max((long / size - 0.02).ceil().max(1.0).to_u64(), 1)
+        low[k] = (s.low[k] + s.high[k] - count[k].to_f64() * size) / 2.0
+        combs.push(s.combs(k, low[k], size, count[k]))
+    }
+    Grid { low, size, count, combs }
+}
+
+/// The lines in each layer along one axis
+fn Skin.combs(s: Skin, axis: u64, low: f64, size: f64, count: u64) -> Vec<Comb> {
+    let faces: Vec<Vec<(f64, f64)>> = Vec.from_fn<Vec<(f64, f64)>>(count) { _ => [] }
+    for t in 0..(s.corners.len() / 3) {
+        let out = cross(minus(s.corners[3 * t + 1], s.corners[3 * t]), minus(s.corners[3 * t + 2], s.corners[3 * t]))
+        let area = length(out)
+        if !(out[axis].abs() > 0.9999 * area) { continue }
+        let x = (s.corners[3 * t][axis] - low) / size
+        let layer = std.num.min(x.max(0.0).to_u64(), count - 1)
+        let at = x - layer.to_f64()
+        if at < 0.01 || at > 0.99 { continue }
+        let known = false
+        for k in 0..faces[layer].len() { if (faces[layer][k].0 - at).abs() < 0.01 { faces[layer][k] = (faces[layer][k].0, faces[layer][k].1 + area); known = true } }
+        if !known { faces[layer].push((at, area)) }
+    }
+    let out: Vec<Comb> = []
+    for f in mut faces {
+        // three stretches are the most that six lines can fill, so the largest faces count
+        f.sort_by({ a, b => b.1.cmp(a.1) })
+        let cuts: Vec<f64> = []
+        for (at, _) in f { if cuts.len() < 2 { cuts.push(at) } }
+        out.push(Comb.between(cuts))
+    }
+    out
+}
+
+fn Grid.cells(g: Grid) -> u64 { g.count[0] * g.count[1] * g.count[2] }
+fn Grid.cell(g: Grid, at: [u64; 3]) -> u64 { (at[2] * g.count[1] + at[1]) * g.count[0] + at[0] }
+/// The cube at a place, or the outermost one next to it
+fn Grid.index(g: Grid, k: u64, x: f64) -> u64 { std.num.min(((x - g.low[k]) / g.size).floor().max(0.0).to_u64(), g.count[k] - 1) }
+
+/// A piece of material on a line, both ends counted in cubes from the start of the grid
+@derive(Copy) struct Stretch { line: u64, from: f64, to: f64 }
+
+/// Where one line along an axis goes through a triangle. `way` is 1 where it enters the part and -1 where it leaves
+@derive(Copy) struct Hit { line: u64, at: f64, way: i64 }
+
+/// The other two axes, in the order in which lines along this one are counted
+fn beside(axis: u64) -> (u64, u64) { ((axis + 1) % 3, (axis + 2) % 3) }
+
+/// Which side of a line through two points a third one lies on. Both triangles at an edge get the same number, with
+/// the other sign, so that no line slips through between them
+@inline
+fn side(a: [f64; 2], b: [f64; 2], x: f64, y: f64) -> f64 {
+    if a[0] < b[0] || a[0] == b[0] && a[1] < b[1] {
+        let s = (b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0])
+        if s == 0.0 { 1e-300 } else { s }
+    } else {
+        let s = (a[0] - b[0]) * (y - b[1]) - (a[1] - b[1]) * (x - b[0])
+        if s == 0.0 { -1e-300 } else { -s }
+    }
+}
+
+/// All material on the lines along one axis, line after line. Those of a line go from `start[line]` up to `start[line + 1]`
+struct Rows { all: Vec<Stretch>, start: Vec<u64> }
+
+/// Whether a line lies in the material all the way from one place to another
+fn Rows.covers(r: Rows, line: u64, from: f64, to: f64) -> bool {
+    for i in r.start[line]..r.start[line + 1] { if r.all[i].from <= from && r.all[i].to >= to { return true } }
+    false
+}
+
+/// The number of the line along an axis that goes through this place in a cube, counted in lines
+fn Grid.line_of(g: Grid, axis: u64, cell: [u64; 3], place: [u64; 3]) -> u64 {
+    let (u, v) = beside(axis)
+    (cell[v] * FINE + place[v]) * g.count[u] * FINE + cell[u] * FINE + place[u]
+}
+
+fn Grid.stretches(g: Grid, s: Skin, axis: u64) -> Rows {
+    let (u, v) = beside(axis)
+    let (nu, nv) = (g.count[u] * FINE, g.count[v] * FINE)
+    let hits: Vec<Hit> = []
+    for t in 0..(s.corners.len() / 3) {
+        let p: [[f64; 2]; 3] = [[0.0; 2]; 3]
+        let z: [f64; 3] = [0.0; 3]
+        for k in 0..3u64 {
+            let q = s.corners[3 * t + k]
+            p[k] = [(q[u] - g.low[u]) / g.size, (q[v] - g.low[v]) / g.size]
+            z[k] = (q[axis] - g.low[axis]) / g.size
+        }
+        let whole = (p[1][0] - p[0][0]) * (p[2][1] - p[0][1]) - (p[1][1] - p[0][1]) * (p[2][0] - p[0][0])
+        if whole == 0.0 { continue }
+        let (a, b) = (p[0][0].min(p[1][0]).min(p[2][0]), p[0][0].max(p[1][0]).max(p[2][0]))
+        let (c, d) = (p[0][1].min(p[1][1]).min(p[2][1]), p[0][1].max(p[1][1]).max(p[2][1]))
+        // a line right on an edge has to be tried with both of its triangles, as `side` gives it to only one of them
+        let (first, last) = (g.line_after(u, a - 1e-9), g.line_after(u, b + 1e-9))
+        let (low, high) = (g.line_after(v, c - 1e-9), g.line_after(v, d + 1e-9))
+        for j in low..high {
+            let y = g.line_place(v, j)
+            for i in first..last {
+                let x = g.line_place(u, i)
+                let (e, f, h) = (side(p[1], p[2], x, y), side(p[2], p[0], x, y), side(p[0], p[1], x, y))
+                if !(e > 0.0 && f > 0.0 && h > 0.0 || e < 0.0 && f < 0.0 && h < 0.0) { continue }
+                let sum = e + f + h
+                let at = if sum != 0.0 { (e * z[0] + f * z[1] + h * z[2]) / sum } else { z[0] }
+                // a triangle that faces along the axis is where the line leaves
+                hits.push(Hit { line: j * nu + i, at, way: if whole > 0.0 { -1 } else { 1 } })
+            }
+        }
+    }
+    let start: Vec<u64> = Vec.filled(nu * nv + 1, 0)
+    for h in hits { start[h.line + 1] += 1 }
+    for i in 0..(nu * nv) { start[i + 1] += start[i] }
+    let next = start.clone()
+    let sorted: Vec<Hit> = Vec.filled(hits.len(), Hit { line: 0, at: 0.0, way: 0 })
+    for h in hits {
+        let k = next[h.line]
+        next[h.line] += 1
+        while k > start[h.line] && sorted[k - 1].at > h.at { sorted[k] = sorted[k - 1]; k -= 1 }
+        sorted[k] = h
+    }
+    let out: Vec<Stretch> = []
+    let deep: i64 = 0
+    let from: f64 = 0.0
+    for i in 0..sorted.len() {
+        let h = sorted[i]
+        if i == 0 || sorted[i - 1].line != h.line { deep = 0 }
+        if deep <= 0 && deep + h.way > 0 { from = h.at }
+        if deep > 0 && deep + h.way <= 0 && h.at > from { out.push(Stretch { line: h.line, from, to: h.at }) }
+        deep += h.way
+    }
+    let own: Vec<u64> = Vec.filled(nu * nv + 1, 0)
+    for t in out { own[t.line + 1] += 1 }
+    for i in 0..(nu * nv) { own[i + 1] += own[i] }
+    Rows { all: out, start: own }
+}
+
+/// Where a line lies along an axis, counted in cubes
+@inline
+fn Grid.line_place(g: Grid, axis: u64, i: u64) -> f64 { (i / FINE).to_f64() + g.combs[axis][i / FINE].at[i % FINE] }
+/// The first line that is not before a place
+fn Grid.line_after(g: Grid, axis: u64, x: f64) -> u64 {
+    if x <= 0.0 { return 0 }
+    let all = g.count[axis] * FINE
+    let i = std.num.min(x.floor().to_u64() * FINE, all)
+    while i < all && g.line_place(axis, i) < x { i += 1 }
+    i
+}

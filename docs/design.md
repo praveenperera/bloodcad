@@ -36,14 +36,13 @@ cases and gears across many sizes.
 type `Fact` before anything is measured, so the code that measures never sees text. A new kind of line needs its row in
 `check/facts_kinds.blood`, from which the guide, the examples in the messages and the words that may follow come, its reader, and its
 answer in `check/facts.blood`. `verify/ladder/lines.ts` holds the lines of `verify/ladder/lines/` to the right and the wrong versions of the
-ladder: a wrong version for which every line holds is a gap in what lines can say. The 3MF reader in `check/threemf.blood` is its own for the same reason
-as the STL reader.
+ladder: a wrong version for which every line holds is a gap in what lines can say. The 3MF reader in `check/threemf.blood` is its own too.
 
-`kit/` brings `cad`, `check`, `print`, `files`, and `view` behind one command, as [models.md](models.md) explains. Its only geometry
+`kit/` brings `cad`, `check`, `print`, `files`, `strength`, and `view` behind one command, as [models.md](models.md) explains. Its only geometry
 code is first-layer relief and splitting large parts; `cad` knows nothing about them. Everything
 `export` writes comes from `written` in `kit/run.blood`, which is also where new output file types go.
 `kit/pictures.blood` renders pictures with `view`.
-`kit/hint.blood` names the command of the guide after a check that did not pass.
+`kit/hint.blood` names the command of the guide after a failed check.
 
 `guide/` prints the part of these documents, or the calls, fields and cases of the sources, that somebody asks for. The documents are its only
 source, so advice about an error goes into [errors.md](errors.md), and a fault of the compiler into [blood.md](blood.md). It prints at most 6,000
@@ -76,6 +75,14 @@ standalone parts rather than cutting both halves out of an existing solid.
 All files of the package share one namespace. Start the names of free helper
 functions and constants with the area's word, or make them methods of a type
 that the area owns. Two areas that both add `fn trim(...)` will not merge.
+
+### Strength
+
+`strength/` answers how a part bends, for `check facts` and for `design.carries` of `kit`. It knows triangles and nothing else of the others. The way goes from
+lines through the material (`lines.blood`) to bits of cubes that hang together (`cubes.blood`), their stiffness (`stiff.blood`), an elimination
+that divides the part again and again (`fronts.blood`), the stress and where it is highest (`bend.blood`), and the range with its margins (`answer.blood`). A change to any of these
+needs `blood run strength.main --release`, which compares hundreds of answers with formulas and with parts that broke, and the table in
+[strength.md](strength.md#how-good-the-answers-are) with it. The margins in `off` come from there.
 
 ### STEP files
 

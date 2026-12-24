@@ -1,0 +1,127 @@
+namespace strength
+
+/// Columns that are eliminated together before the rest of a front hears of them
+const PANEL: u64 = 48
+/// The rows and columns that the innermost loop updates at once. They fill the 16 registers of a processor with AVX2
+const TILE_ROWS: u64 = 12
+const TILE_COLUMNS: u64 = 4
+
+/// Room that the elimination of one front needs for a moment, kept from one front to the next
+struct Bench { rows: Vec<f64>, columns: Vec<f64> }
+fn Bench.new() -> Bench { Bench { rows: [], columns: [] } }
+
+/// Subtracts from a tile of `c` the product of 12 packed rows and 4 packed columns, `deep` long
+fn tile(deep: u64, a: [f64], b: [f64], mut c: [f64], at: u64, wide: u64) {
+    let zero = std.simd.f64x4.splat(0.0)
+    let (r00, r01, r02) = (zero, zero, zero)
+    let (r10, r11, r12) = (zero, zero, zero)
+    let (r20, r21, r22) = (zero, zero, zero)
+    let (r30, r31, r32) = (zero, zero, zero)
+    for k in 0..deep {
+        let x = std.simd.f64x4.load_slice(a, 12 * k)
+        let y = std.simd.f64x4.load_slice(a, 12 * k + 4)
+        let z = std.simd.f64x4.load_slice(a, 12 * k + 8)
+        let p = std.simd.f64x4.splat(b[4 * k])
+        r00 = std.simd.f64x4.fma(x, p, r00)
+        r01 = std.simd.f64x4.fma(y, p, r01)
+        r02 = std.simd.f64x4.fma(z, p, r02)
+        let p = std.simd.f64x4.splat(b[4 * k + 1])
+        r10 = std.simd.f64x4.fma(x, p, r10)
+        r11 = std.simd.f64x4.fma(y, p, r11)
+        r12 = std.simd.f64x4.fma(z, p, r12)
+        let p = std.simd.f64x4.splat(b[4 * k + 2])
+        r20 = std.simd.f64x4.fma(x, p, r20)
+        r21 = std.simd.f64x4.fma(y, p, r21)
+        r22 = std.simd.f64x4.fma(z, p, r22)
+        let p = std.simd.f64x4.splat(b[4 * k + 3])
+        r30 = std.simd.f64x4.fma(x, p, r30)
+        r31 = std.simd.f64x4.fma(y, p, r31)
+        r32 = std.simd.f64x4.fma(z, p, r32)
+    }
+    take(mut c, at, r00, r01, r02)
+    take(mut c, at + wide, r10, r11, r12)
+    take(mut c, at + 2 * wide, r20, r21, r22)
+    take(mut c, at + 3 * wide, r30, r31, r32)
+}
+
+@inline(always)
+fn take(mut c: [f64], at: u64, x: simd<f64, 4>, y: simd<f64, 4>, z: simd<f64, 4>) {
+    std.simd.f64x4.store_slice(std.simd.f64x4.sub(std.simd.f64x4.load_slice(c, at), x), mut c, at)
+    std.simd.f64x4.store_slice(std.simd.f64x4.sub(std.simd.f64x4.load_slice(c, at + 4), y), mut c, at + 4)
+    std.simd.f64x4.store_slice(std.simd.f64x4.sub(std.simd.f64x4.load_slice(c, at + 8), z), mut c, at + 8)
+}
+
+/// Subtracts `x` times one stretch of a column from another one, both in `c`
+@inline
+fn shed(mut c: [f64], to: u64, from: u64, count: u64, x: f64) {
+    let v = std.simd.f64x4.splat(-x)
+    let i: u64 = 0
+    while i + 4 <= count {
+        std.simd.f64x4.store_slice(std.simd.f64x4.fma(std.simd.f64x4.load_slice(c, from + i), v, std.simd.f64x4.load_slice(c, to + i)), mut c, to + i)
+        i += 4
+    }
+    while i < count { c[to + i] -= x * c[from + i]; i += 1 }
+}
+
+/// Eliminates the first `gone` unknowns of a full matrix with `n` columns (Cholesky). The lower half counts, column after column
+///
+/// The first columns then hold the factor, and the rest what the other unknowns still have to do with each other.
+/// `false` if the matrix does not resist some movement
+fn eliminate(mut c: [f64], n: u64, gone: u64, mut bench: Bench) -> bool {
+    let from: u64 = 0
+    while from < gone {
+        let to = std.num.min(from + PANEL, gone)
+        for j in from..to {
+            for k in from..j {
+                let x = c[k * n + j]
+                if x != 0.0 { shed(mut c, j * n + j, k * n + j, n - j, x) }
+            }
+            let own = c[j * n + j]
+            if !(own > 0.0) { return false }
+            let by = 1.0 / own.sqrt()
+            for i in (j * n + j)..(j * n + n) { c[i] = c[i] * by }
+        }
+        if to < n { trail(mut c, n, from, to, mut bench) }
+        from = to
+    }
+    true
+}
+
+/// Subtracts from all columns behind `to` what the columns `from..to` say about them
+fn trail(mut c: [f64], n: u64, from: u64, to: u64, mut bench: Bench) {
+    let (deep, left) = (to - from, n - to)
+    let slivers = (left + TILE_ROWS - 1) / TILE_ROWS
+    let need = slivers * TILE_ROWS * deep
+    if bench.rows.len() < need { bench.rows = Vec.filled(need, 0.0); bench.columns = Vec.filled(need, 0.0) }
+    for k in 0..deep {
+        let column = (from + k) * n + to
+        for s in 0..slivers {
+            let at = (s * deep + k) * TILE_ROWS
+            let first = s * TILE_ROWS
+            for i in 0..TILE_ROWS { bench.rows[at + i] = if first + i < left { c[column + first + i] } else { 0.0 } }
+        }
+    }
+    // the same rows again, four at a time
+    for s in 0..slivers { for q in 0..3u64 { for k in 0..deep { for i in 0..4u64 {
+        bench.columns[((3 * s + q) * deep + k) * 4 + i] = bench.rows[(s * deep + k) * TILE_ROWS + 4 * q + i]
+    } } } }
+    let edge: [f64; 48] = [0.0; 48]
+    let j: u64 = 0
+    while j < left {
+        let b = bench.columns.view_of()[(j * deep)..((j + 4) * deep)]
+        let s = j / TILE_ROWS
+        while s < slivers {
+            let a = bench.rows.view_of()[(s * TILE_ROWS * deep)..((s + 1) * TILE_ROWS * deep)]
+            let i = s * TILE_ROWS
+            if i + TILE_ROWS <= left && j + TILE_COLUMNS <= left { tile(deep, a, b, mut c, (to + j) * n + to + i, n) }
+            else {
+                // a tile that reaches past the end goes through a small copy
+                for q in 0..48u64 { edge[q] = 0.0 }
+                tile(deep, a, b, mut edge, 0, TILE_ROWS)
+                for q in 0..std.num.min(TILE_COLUMNS, left - j) { for p in 0..std.num.min(TILE_ROWS, left - i) { c[(to + j + q) * n + to + i + p] += edge[q * TILE_ROWS + p] } }
+            }
+            s += 1
+        }
+        j += TILE_COLUMNS
+    }
+}

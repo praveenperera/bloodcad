@@ -1,0 +1,341 @@
+namespace strength
+
+/// What has less of a cube than this is left out
+const CRUMB: f64 = 1e-3
+
+/// A piece of material in a cube, along one of its lines. Both ends count from 0 to 1
+@derive(Copy) struct Piece { line: u64, from: f64, to: f64 }
+
+/// The material in one cube that hangs together there. Two walls in one cube with a slot between them are two bits
+///
+/// `pieces` lie along `axis`. A cube that is full has none
+@derive(Copy) struct Bit { cell: [u64; 3], axis: u64, first: u64, last: u64, full: bool, share: f64 }
+
+/// A part as bits of cubes, and the numbers of the points that move them
+///
+/// The part moves by smooth waves, one around each point, three cubes wide in each direction (quadratic B-splines).
+/// They follow a bent wall with a single cube across it. A wave that reaches into two walls which do not hang
+/// together there counts once for each, or it would glue them
+struct Cubes {
+    grid: Grid
+    /// How wide the narrowest slot is, in cubes, if one is narrower than a cube and at least about a cube deep
+    slot: Option<f64>
+    bits: Vec<Bit>
+    pieces: Vec<Piece>
+    /// The bits in each cell of the grid, from `of_cell[c]` up to `of_cell[c + 1]`
+    of_cell: Vec<u64>
+    /// Bits that go on into each other, from `link_from[b]` up to `link_from[b + 1]`
+    link_from: Vec<u64>
+    links: Vec<u64>
+    /// 27 points for each bit
+    points: Vec<u64>
+    /// Where each point lies in the lattice of points
+    places: Vec<[u64; 3]>
+}
+
+fn root(mut parent: [u64], i: u64) -> u64 {
+    let k = i
+    while parent[k] != k { parent[k] = parent[parent[k]]; k = parent[k] }
+    k
+}
+
+fn Cubes.new(s: Skin, size: f64) -> Cubes {
+    let g = Grid.around(s, size)
+    let n = g.cells()
+    let along: Vec<Rows> = [g.stretches(s, 0), g.stretches(s, 1), g.stretches(s, 2)]
+    // each cube is measured along the lines that meet the most surface in it, since those know best how thick a wall is
+    let met: Vec<[u8; 3]> = Vec.filled(n, [0; 3])
+    let touched: Vec<bool> = Vec.filled(n, false)
+    for axis in 0..3u64 {
+        let (u, v) = beside(axis)
+        let wide = g.count[u] * FINE
+        for t in along[axis].all {
+            let at: [u64; 3] = [0; 3]
+            at[u] = t.line % wide / FINE
+            at[v] = t.line / wide / FINE
+            for x in [t.from, t.to] {
+                // a surface that lies on the side of a cube is no surface inside of it
+                if (x - x.round()).abs() < 1e-6 { continue }
+                at[axis] = std.num.min(x.max(0.0).to_u64(), g.count[axis] - 1)
+                let c = g.cell(at)
+                if met[c][axis] < 255 { met[c][axis] += 1 }
+            }
+            if axis == 2 {
+                let (from, to) = ((t.from - 1e-6).ceil().max(0.0).to_u64(), std.num.min((t.to + 1e-6).floor().max(0.0).to_u64(), g.count[2]))
+                for k in from..to { at[2] = k; touched[g.cell(at)] = true }
+            }
+        }
+    }
+    let axes: Vec<u8> = Vec.filled(n, 3)
+    for c in 0..n {
+        let m = met[c]
+        if m[0] == 0 && m[1] == 0 && m[2] == 0 { continue }
+        axes[c] = if m[2] >= m[0] && m[2] >= m[1] { 2 } else if m[0] >= m[1] { 0 } else { 1 }
+    }
+    // the pieces of each cube, sorted by cube
+    let start: Vec<u64> = Vec.filled(n + 1, 0)
+    let all: Vec<Piece> = []
+    for round in 0..2u64 {
+        if round == 1 {
+            for c in 0..n { start[c + 1] += start[c] }
+            all = Vec.filled(start[n], Piece { line: 0, from: 0.0, to: 0.0 })
+        }
+        let next: Vec<u64> = if round == 1 { start.clone() } else { [] }
+        for axis in 0..3u64 {
+            let (u, v) = beside(axis)
+            let wide = g.count[u] * FINE
+            for t in along[axis].all {
+                let at: [u64; 3] = [0; 3]
+                at[u] = t.line % wide / FINE
+                at[v] = t.line / wide / FINE
+                let line = t.line / wide % FINE * FINE + t.line % wide % FINE
+                for k in t.from.max(0.0).floor().to_u64()..std.num.min(t.to.max(0.0).ceil().to_u64(), g.count[axis]) {
+                    at[axis] = k
+                    let c = g.cell(at)
+                    if axes[c].to_u64() != axis { continue }
+                    let (from, to) = ((t.from - k.to_f64()).max(0.0), (t.to - k.to_f64()).min(1.0))
+                    if !(to - from > 1e-6) { continue }
+                    if round == 0 { start[c + 1] += 1 } else { all[next[c]] = Piece { line, from, to }; next[c] += 1 }
+                }
+            }
+        }
+    }
+    let c = Cubes { grid: g.clone(), slot: g.slot(along), bits: [], pieces: [], of_cell: [0], link_from: [0], links: [], points: [], places: [] }
+    for k in 0..g.count[2] { for j in 0..g.count[1] { for i in 0..g.count[0] {
+        let own = g.cell([i, j, k])
+        if axes[own] == 3 {
+            if touched[own] { c.bits.push(Bit { cell: [i, j, k], axis: 0, first: 0, last: 0, full: true, share: 1.0 }) }
+        } else { c.add_bits([i, j, k], axes[own].to_u64(), all.view_of()[start[own]..start[own + 1]], along) }
+        c.of_cell.push(c.bits.len())
+    } } }
+    c.link(along)
+    c.number_points()
+    c.without_crumbs()
+}
+
+/// The narrowest slot, seen along the lines that cross it. A groove that is much shallower than a cube or the edge of a
+/// large round hole takes less than half of a row of cubes, and is none
+fn Grid.slot(g: Grid, along: [Rows]) -> Option<f64> {
+    let out: Option<f64> = .None
+    for axis in 0..3u64 {
+        let (u, v) = beside(axis)
+        // how much of the row lies on such lines, and how wide the gaps are on average
+        let rows: Vec<(f64, f64)> = Vec.filled(g.count[u] * g.count[v], (0.0, 0.0))
+        let wide = g.count[u] * FINE
+        for line in 0..(wide * g.count[v] * FINE) {
+            let least: f64 = 1.0
+            for i in (along[axis].start[line] + 1)..along[axis].start[line + 1] {
+                let gap = along[axis].all[i].from - along[axis].all[i - 1].to
+                // bodies that touch have no slot between them
+                if gap > 1e-6 { least = least.min(gap) }
+            }
+            if least == 1.0 { continue }
+            let (i, j) = (line % wide / FINE, line / wide / FINE)
+            let share = g.combs[u][i].share[line % wide % FINE] * g.combs[v][j].share[line / wide % FINE]
+            let row = j * g.count[u] + i
+            rows[row] = (rows[row].0 + share, rows[row].1 + share * least)
+        }
+        for (much, wide) in rows { if much >= 0.5 { let w = wide / much; if out is .Some(o) { out = .Some(o.min(w)) } else { out = .Some(w) } } }
+    }
+    out
+}
+
+/// Splits what is in a cube into what hangs together
+fn Cubes.add_bits(mut c: Cubes, cell: [u64; 3], axis: u64, own: [Piece], along: [Rows]) {
+    let parent: Vec<u64> = Vec.from_fn<u64>(own.len()) { i => i }
+    let (u, v) = beside(axis)
+    let slot = false
+    for i in 1..own.len() { if own[i].line == own[i - 1].line { slot = true } }
+    for i in 0..own.len() { for j in 0..i {
+        let (p, q) = if own[i].line < own[j].line { (own[i], own[j]) } else { (own[j], own[i]) }
+        let way = if q.line - p.line == FINE { v } else if q.line - p.line == 1 && p.line / FINE == q.line / FINE { u } else { continue }
+        let (low, high) = (p.from.max(q.from), p.to.min(q.to))
+        if low >= high { continue }
+        // beside a slanted slot, pieces from both sides of it may lie side by side. They hang together only where a line across
+        // goes through material from one to the other. Where no such line meets both, only a slot in sight parts them
+        let through = !slot
+        for k in 0..FINE {
+            let at = c.grid.combs[axis][cell[axis]].at[k]
+            if at < low || at > high { continue }
+            let place: [u64; 3] = [0; 3]
+            place[axis] = k
+            place[u] = p.line % FINE
+            place[v] = p.line / FINE
+            let comb = c.grid.combs[way][cell[way]]
+            let base = cell[way].to_f64()
+            through = along[way].covers(c.grid.line_of(way, cell, place), base + comb.at[place[way]], base + comb.at[place[way] + 1])
+            if through { break }
+        }
+        if !through { continue }
+        let (x, y) = (root(mut parent, i), root(mut parent, j))
+        parent[x] = y
+    } }
+    for r in 0..own.len() {
+        if root(mut parent, r) != r { continue }
+        let (first, share): (u64, f64) = (c.pieces.len(), 0.0)
+        for i in 0..own.len() {
+            if root(mut parent, i) != r { continue }
+            let p = own[i]
+            c.pieces.push(p)
+            share += (p.to - p.from) * c.stands_for(cell, axis, p)
+        }
+        if share < CRUMB { c.pieces.truncate(first); continue }
+        let full = share > 1.0 - 1e-6
+        if full { c.pieces.truncate(first) }
+        c.bits.push(Bit { cell, axis, first, last: c.pieces.len(), full, share })
+    }
+}
+
+/// Whether two bits touch on the side between their cubes, which are neighbors along `way`: some line goes through that side
+/// out of one into the other. `a` comes first
+fn Cubes.touch(c: Cubes, a: Bit, b: Bit, way: u64, along: [Rows]) -> bool {
+    if a.full && b.full { return true }
+    let (u, v) = beside(way)
+    let side = a.cell[way].to_f64() + 1.0
+    // from the last line of one to the first line of the other, or a slanted slot could slip through between them
+    let from = if a.full || a.axis == way { side - 1e-6 } else { side - 1.0 + c.grid.combs[way][a.cell[way]].at[FINE - 1] }
+    let to = if b.full || b.axis == way { side + 1e-6 } else { side + c.grid.combs[way][b.cell[way]].at[0] }
+    for k in 0..(FINE * FINE) {
+        let place: [u64; 3] = [0; 3]
+        place[u] = k % FINE
+        place[v] = k / FINE
+        if !c.reaches(a, way, place, 1.0) || !c.reaches(b, way, place, 0.0) { continue }
+        if along[way].covers(c.grid.line_of(way, a.cell, place), from, to) { return true }
+    }
+    false
+}
+
+/// Whether a bit has material at the start (0) or the end (1) of its cube along `way`, on the line at this place
+fn Cubes.reaches(c: Cubes, b: Bit, way: u64, place: [u64; 3], end: f64) -> bool {
+    if b.full { return true }
+    let (u, v) = beside(b.axis)
+    let at = place
+    // seen from another direction, the line of the bit that is nearest to that side
+    at[way] = if end > 0.5 { FINE - 1 } else { 0 }
+    let line = at[v] * FINE + at[u]
+    let high = c.grid.combs[b.axis][b.cell[b.axis]].at[at[b.axis]]
+    for i in b.first..b.last {
+        let p = c.pieces[i]
+        if p.line != line { continue }
+        if b.axis == way { if if end > 0.5 { p.to > 1.0 - 1e-6 } else { p.from < 1e-6 } { return true } } else if p.from <= high && high <= p.to { return true }
+    }
+    false
+}
+
+/// Finds which bits go on into each other
+fn Cubes.link(mut c: Cubes, along: [Rows]) {
+    let pairs: Vec<(u64, u64)> = []
+    for a in 0..c.bits.len() {
+        let at = c.bits[a].cell
+        for way in 0..3u64 {
+            if at[way] + 1 == c.grid.count[way] { continue }
+            let next = at
+            next[way] += 1
+            let cell = c.grid.cell(next)
+            for b in c.of_cell[cell]..c.of_cell[cell + 1] { if c.touch(c.bits[a], c.bits[b], way, along) { pairs.push((a, b)) } }
+        }
+    }
+    c.take_links(pairs)
+}
+
+fn Cubes.take_links(mut c: Cubes, pairs: [(u64, u64)]) {
+    let from: Vec<u64> = Vec.filled(c.bits.len() + 1, 0)
+    for (a, b) in pairs { from[a + 1] += 1; from[b + 1] += 1 }
+    for i in 0..c.bits.len() { from[i + 1] += from[i] }
+    let next = from.clone()
+    let links: Vec<u64> = Vec.filled(2 * pairs.len(), 0)
+    for (a, b) in pairs {
+        links[next[a]] = b
+        next[a] += 1
+        links[next[b]] = a
+        next[b] += 1
+    }
+    c.links = links
+    c.link_from = from
+}
+
+/// Gives each bit its 27 points
+fn Cubes.number_points(mut c: Cubes) {
+    let n: [u64; 3] = [c.grid.count[0] + 2, c.grid.count[1] + 2, c.grid.count[2] + 2]
+    let all = n[0] * n[1] * n[2]
+    let start: Vec<u64> = Vec.filled(all + 1, 0)
+    for b in c.bits { for q in 0..27u64 { start[lattice(n, b, q) + 1] += 1 } }
+    for i in 0..all { start[i + 1] += start[i] }
+    let next = start.clone()
+    let who: Vec<u64> = Vec.filled(27 * c.bits.len(), 0)
+    for b in 0..c.bits.len() { for q in 0..27u64 {
+        let k = lattice(n, c.bits[b], q)
+        who[next[k]] = 27 * b + q
+        next[k] += 1
+    } }
+    c.places = []
+    c.points = Vec.filled(27 * c.bits.len(), 0)
+    // where a bit stands in the list of the point at hand
+    let stand: Vec<u64> = Vec.filled(c.bits.len(), std.u64.MAX)
+    let parent: Vec<u64> = []
+    for k in 0..all {
+        let (from, to) = (start[k], start[k + 1])
+        if from == to { continue }
+        parent.clear()
+        for i in from..to { parent.push(i - from); stand[who[i] / 27] = i - from }
+        for i in from..to {
+            let b = who[i] / 27
+            for l in c.link_from[b]..c.link_from[b + 1] {
+                let other = stand[c.links[l]]
+                if other == std.u64.MAX { continue }
+                let (x, y) = (root(mut parent, i - from), root(mut parent, other))
+                parent[x] = y
+            }
+        }
+        let place: [u64; 3] = [k % n[0], k / n[0] % n[1], k / n[0] / n[1]]
+        let first = c.places.len()
+        for i in from..to { if parent[i - from] == i - from { c.places.push(place) } }
+        // the roots get their numbers in order, and the others look theirs up
+        let seen: u64 = 0
+        for i in from..to { if parent[i - from] == i - from { c.points[who[i]] = first + seen; seen += 1 } }
+        for i in from..to { let r = root(mut parent, i - from); c.points[who[i]] = c.points[who[from + r]] }
+        for i in from..to { stand[who[i] / 27] = std.u64.MAX }
+    }
+}
+
+/// The place of one of the 27 points around a bit, counted through the whole lattice
+fn lattice(n: [u64; 3], b: Bit, q: u64) -> u64 { ((b.cell[2] + q / 9) * n[1] + b.cell[1] + q / 3 % 3) * n[0] + b.cell[0] + q % 3 }
+
+/// Where the line of a piece lies along another axis, from 0 to 1 in its cube
+@inline
+fn Cubes.lies(c: Cubes, b: Bit, p: Piece, axis: u64) -> f64 {
+    let (u, _) = beside(b.axis)
+    c.grid.combs[axis][b.cell[axis]].at[if axis == u { p.line % FINE } else { p.line / FINE }]
+}
+/// How much of the cube the line of a piece stands for
+@inline
+fn Cubes.stands_for(c: Cubes, cell: [u64; 3], axis: u64, p: Piece) -> f64 {
+    let (u, v) = beside(axis)
+    c.grid.combs[u][cell[u]].share[p.line % FINE] * c.grid.combs[v][cell[v]].share[p.line / FINE]
+}
+
+/// Leaves out what hangs together with nothing and is smaller than one cube, such as a sliver in a corner that no line
+/// connects with the rest. Points that only such bits have go too
+fn Cubes.without_crumbs(move c: Cubes) -> Cubes {
+    let body = c.bodies()
+    let much: Vec<f64> = Vec.filled(c.bits.len(), 0.0)
+    for b in 0..c.bits.len() { much[body[b]] += c.bits[b].share }
+    let most: f64 = 0.0
+    for m in much { most = most.max(m) }
+    let keep: Vec<bool> = [much[body[b]] >= most.min(1.0) for b in 0..c.bits.len()]
+    if !keep.contains(false) { return c }
+    let bits: Vec<Bit> = []
+    let name: Vec<u64> = Vec.filled(c.bits.len(), 0)
+    let of_cell: Vec<u64> = [0]
+    for k in 1..c.of_cell.len() {
+        for b in c.of_cell[k - 1]..c.of_cell[k] { if keep[b] { name[b] = bits.len(); bits.push(c.bits[b]) } }
+        of_cell.push(bits.len())
+    }
+    let pairs: Vec<(u64, u64)> = []
+    for a in 0..c.bits.len() { if keep[a] { for l in c.link_from[a]..c.link_from[a + 1] { let b = c.links[l]; if a < b { pairs.push((name[a], name[b])) } } } }
+    c.bits = bits
+    c.of_cell = of_cell
+    c.take_links(pairs)
+    c.number_points()
+    c
+}

@@ -1,0 +1,8 @@
+/// `strength`: how far a solid at rest bends under a load, and how much of what its material takes that uses
+///
+/// It knows triangles and numbers only, so `check` can ask it about any file, and `kit` about a model
+Package {
+    name: "strength"
+    entry: "strength.main"
+    caps: [.Stdio, .Env]
+}

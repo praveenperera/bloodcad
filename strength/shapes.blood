@@ -1,0 +1,61 @@
+namespace strength
+
+/// Where a cut through a rod lies in space: its middle, and the ways of the first and second number of its outline
+@derive(Copy) struct Station { at: [f64; 3], u: [f64; 3], v: [f64; 3] }
+
+/// A rod with one outline along some stations, which are seen against the clock from the last one. A ring has no ends
+fn swept(outline: [(f64, f64)], along: [Station], ring: bool) -> Vec<[f64; 3]> {
+    let out: Vec<[f64; 3]> = []
+    let n = outline.len()
+    let at = [plus(plus(s.at, s.u, p.0), s.v, p.1) for (s, p) in pairs(along, outline)]
+    for k in 0..(if ring { along.len() } else { along.len() - 1 }) {
+        let l = (k + 1) % along.len()
+        for i in 0..n {
+            let j = (i + 1) % n
+            for p in [at[k * n + i], at[k * n + j], at[l * n + j], at[k * n + i], at[l * n + j], at[l * n + i]] { out.push(p) }
+        }
+    }
+    if ring { return out }
+    let last = (along.len() - 1) * n
+    for i in 0..n {
+        let j = (i + 1) % n
+        for p in [along[0].at, at[j], at[i], along[along.len() - 1].at, at[last + i], at[last + j]] { out.push(p) }
+    }
+    out
+}
+fn pairs(along: [Station], outline: [(f64, f64)]) -> Vec<(Station, (f64, f64))> {
+    let out: Vec<(Station, (f64, f64))> = []
+    for s in along { for p in outline { out.push((s, p)) } }
+    out
+}
+
+fn oblong(u: f64, v: f64) -> Vec<(f64, f64)> { [(-u / 2.0, -v / 2.0), (u / 2.0, -v / 2.0), (u / 2.0, v / 2.0), (-u / 2.0, v / 2.0)] }
+fn circle(d: f64) -> Vec<(f64, f64)> { Vec.from_fn<(f64, f64)>(48) { i => { let (s, c) = std.f64.sin_cos(i.to_f64() * std.f64.PI / 24.0); (c * d / 2.0, s * d / 2.0) } } }
+
+/// From x = 0 to `long`. The first number of the outline is y and the second z
+fn straight(long: f64) -> Vec<Station> { [Station { at: [0.0, 0.0, 0.0], u: Y, v: Z }, Station { at: [long, 0.0, 0.0], u: Y, v: Z }] }
+/// Around z at the distance `r`, from one angle to another. The first number of the outline goes outward and the second is z
+fn bow(r: f64, from: f64, to: f64) -> Vec<Station> {
+    let steps = ((to - from) / 4.0).ceil().to_u64()
+    Vec.from_fn<Station>(steps + 1) { i => {
+        let (s, c) = std.f64.sin_cos((from + (to - from) * i.to_f64() / steps.to_f64()) * std.f64.PI / 180.0)
+        // the way along the bow is z x outward, so z x outward x z points outward again, and the outline is seen from the end
+        Station { at: [r * c, r * s, 0.0], u: Z, v: [c, s, 0.0] }
+    } }
+}
+const Y: [f64; 3] = [0.0, 1.0, 0.0]
+const Z: [f64; 3] = [0.0, 0.0, 1.0]
+
+fn inside_out(all: [[f64; 3]]) -> Vec<[f64; 3]> {
+    let out: Vec<[f64; 3]> = []
+    for t in 0..(all.len() / 3) { out.push(all[3 * t]); out.push(all[3 * t + 2]); out.push(all[3 * t + 1]) }
+    out
+}
+
+/// A turn, as the ways in which x, y and z point after it
+fn turned(t: [[f64; 3]; 3], p: [f64; 3]) -> [f64; 3] { plus(plus(plus([0.0, 0.0, 0.0], t[0], p[0]), t[1], p[1]), t[2], p[2]) }
+fn turn_of(z: f64, x: f64) -> [[f64; 3]; 3] {
+    let (s, c) = std.f64.sin_cos(z * std.f64.PI / 180.0)
+    let (t, d) = std.f64.sin_cos(x * std.f64.PI / 180.0)
+    [[c, s * d, s * t], [-s, c * d, c * t], [0.0, -t, d]]
+}

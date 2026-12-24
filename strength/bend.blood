@@ -1,0 +1,401 @@
+namespace strength
+
+/// How hard a held place is held, as if so many cubes of the plastic itself lay between it and something that never moves
+const HOLD: f64 = 200.0
+/// The same for a held place that slides or gets thinner while it stays there as a whole. Just enough to be sure of an answer
+const SLIDE: f64 = 1e-4
+/// Strain is evened out over this distance, in mm. In notched bars of printed PLA and ABS, the elastic stress 2.3 and 2.05 mm
+/// away from the tip of the notch decides when they break (Ahmed and Susmel 2018, Ng and Susmel 2022)
+const EVEN: f64 = 2.0
+
+/// Something that pushes on a place, all over it alike, with 1 N together
+@derive(Copy, std.Show) pub struct Push { pub spot: Spot, pub way: [f64; 3] }
+
+/// Why there is no answer
+@derive(Copy, Eq, std.Show) pub enum Trouble {
+    /// No surface lies at this place
+    NothingThere([f64; 3])
+    /// A load lies on a place that is held, where it would do nothing
+    Both([f64; 3])
+    /// What is pushed does not hang together with what is held
+    Loose
+    /// The part is so large that its cubes are larger than the wall that matters is thick
+    TooThin { wall: f64, size: f64 }
+    /// A slot that is so much narrower than the cubes of a part this large that they may close it
+    Slot { wide: f64, size: f64 }
+    /// The surface does not close, so what is inside is not clear
+    Open
+}
+
+/// How stressed a place is, for a push of 1 N and plastic of stiffness 1
+@derive(Copy) struct Peak {
+    much: f64
+    at: [f64; 3]
+    /// About how thick the material is there, up to a few mm
+    wall: f64
+}
+
+/// One answer at one size of cubes, for 1 N and plastic of stiffness 1
+struct Bent {
+    /// All stress at a place together (von Mises)
+    along: Peak
+    /// What pulls layers apart or shears them
+    across: Peak
+    /// The same without evening out
+    raw: f64
+    /// How far each push moves its place along its own way, all together
+    gives: f64
+    /// The farthest that any place moves
+    far: f64
+    size: f64
+    /// The narrowest slot, if it is narrower than a cube, counted in cubes
+    slot: Option<f64>
+    bits: u64
+    work: f64
+}
+
+/// Stress at a place in the material: xx, yy, zz, xy, yz, zx
+@derive(Copy) struct Sample { at: [f64; 3], share: f64, stress: [f64; 6] }
+
+fn stress_of(e: [f64; 6]) -> [f64; 6] {
+    let swell = SWELL * (e[0] + e[1] + e[2])
+    [swell + 2.0 * SHEAR * e[0], swell + 2.0 * SHEAR * e[1], swell + 2.0 * SHEAR * e[2], SHEAR * e[3], SHEAR * e[4], SHEAR * e[5]]
+}
+/// How much a stress asks of the material in any direction: the plain pull that is as hard on it
+///
+/// That is the one of von Mises, or the largest pull or push if that is more, as beside a place that is held
+fn together(s: [f64; 6]) -> f64 {
+    let (a, b, c) = (s[0] - s[1], s[1] - s[2], s[2] - s[0])
+    let twice = (a * a + b * b + c * c) / 2.0 + 3.0 * (s[3] * s[3] + s[4] * s[4] + s[5] * s[5])
+    let p = main_values(s)
+    twice.sqrt().max(p[0].abs()).max(p[2].abs())
+}
+/// The three main values of a symmetric table (xx, yy, zz, xy, yz, zx), the largest first
+fn main_values(s: [f64; 6]) -> [f64; 3] {
+    let mean = (s[0] + s[1] + s[2]) / 3.0
+    let (a, b, c) = (s[0] - mean, s[1] - mean, s[2] - mean)
+    let p = ((a * a + b * b + c * c + 2.0 * (s[3] * s[3] + s[4] * s[4] + s[5] * s[5])) / 6.0).sqrt()
+    if !(p > 0.0) { return [mean; 3] }
+    let (x, y, z, d, e, f) = (a / p, b / p, c / p, s[3] / p, s[4] / p, s[5] / p)
+    let half = (x * (y * z - e * e) - d * (d * z - e * f) + f * (d * e - y * f)) / 2.0
+    let turn = std.f64.acos(half.max(-1.0).min(1.0)) / 3.0
+    let (most, least) = (mean + 2.0 * p * std.f64.cos(turn), mean + 2.0 * p * std.f64.cos(turn + 2.0 * std.f64.PI / 3.0))
+    [most, 3.0 * mean - most - least, least]
+}
+/// The largest pull between two layers, from the stress square to them and along them
+fn between(s: [f64; 6], up: [f64; 3]) -> f64 {
+    let t: [f64; 3] = [s[0] * up[0] + s[3] * up[1] + s[5] * up[2], s[3] * up[0] + s[1] * up[1] + s[4] * up[2], s[5] * up[0] + s[4] * up[1] + s[2] * up[2]]
+    let pull = dot(t, up)
+    let shear = (dot(t, t) - pull * pull).max(0.0)
+    pull / 2.0 + (pull * pull / 4.0 + shear).sqrt()
+}
+
+fn Cubes.stress_at(c: Cubes, moves: [f64], b: u64, t: [f64; 3]) -> [f64; 6] {
+    let s = slopes(t)
+    let g: [[f64; 3]; 3] = [[0.0; 3]; 3]
+    for k in 0..27u64 {
+        let p = 3 * c.points[27 * b + k]
+        for a in 0..3u64 { for d in 0..3u64 { g[a][d] += moves[p + a] * s[k][d] } }
+    }
+    let h = c.grid.size
+    stress_of([g[0][0] / h, g[1][1] / h, g[2][2] / h, (g[0][1] + g[1][0]) / h, (g[1][2] + g[2][1]) / h, (g[2][0] + g[0][2]) / h])
+}
+fn Cubes.move_at(c: Cubes, moves: [f64], b: u64, t: [f64; 3]) -> [f64; 3] {
+    let w = counts(t)
+    let out: [f64; 3] = [0.0; 3]
+    for k in 0..27u64 { let p = 3 * c.points[27 * b + k]; for a in 0..3u64 { out[a] += w[k] * moves[p + a] } }
+    out
+}
+fn Cubes.place(c: Cubes, b: u64, t: [f64; 3]) -> [f64; 3] {
+    let g = c.grid
+    let at = c.bits[b].cell
+    [g.low[0] + g.size * (at[0].to_f64() + t[0]), g.low[1] + g.size * (at[1].to_f64() + t[1]), g.low[2] + g.size * (at[2].to_f64() + t[2])]
+}
+
+/// Which bits hang together, by a number for each
+fn Cubes.bodies(c: Cubes) -> Vec<u64> {
+    let of: Vec<u64> = Vec.filled(c.bits.len(), std.u64.MAX)
+    let count: u64 = 0
+    for first in 0..of.len() {
+        if of[first] != std.u64.MAX { continue }
+        let next: Vec<u64> = [first]
+        of[first] = count
+        while next.len() > 0 {
+            let b = next[next.len() - 1]
+            next.truncate(next.len() - 1)
+            for l in c.link_from[b]..c.link_from[b + 1] { let o = c.links[l]; if of[o] == std.u64.MAX { of[o] = count; next.push(o) } }
+        }
+        count += 1
+    }
+    of
+}
+
+/// Small pieces of a touched surface with their bits and places in them, and all of their area together
+struct Contact { parts: Vec<(u64, [f64; 3], Patch)>, area: f64 }
+
+fn Cubes.contact(c: Cubes, s: Skin, spot: Spot) -> Contact fails { Trouble } {
+    let out = Contact { parts: [], area: 0.0 }
+    for p in s.patches(spot, c.grid.size / 2.0) { if c.under(p) is .Some((bit, at)) { out.parts.push((bit, at, p)); out.area += p.area } }
+    if out.parts.is_empty() { fail Trouble.NothingThere(spot.place()) }
+    out
+}
+
+/// How a contact moves as a whole: along x, y and z on average, and around the three axes through its middle, the
+/// turns counted in mm at its size. Each row says how much every number of `moves` adds to that
+fn Cubes.as_whole(c: Cubes, t: Contact) -> Vec<Vec<f64>> {
+    let mid: [f64; 3] = [0.0; 3]
+    for (_, _, p) in t.parts { mid = plus(mid, p.at, p.area / t.area) }
+    let size = t.area.sqrt()
+    let rows: Vec<Vec<f64>> = Vec.from_fn<Vec<f64>>(6) { _ => Vec.filled(3 * c.places.len(), 0.0) }
+    for (bit, at, p) in t.parts {
+        let (w, arm, much) = (counts(at), minus(p.at, mid), p.area / t.area)
+        for k in 0..27u64 {
+            let q = 3 * c.points[27 * bit + k]
+            for a in 0..3u64 {
+                let (b, d) = ((a + 1) % 3, (a + 2) % 3)
+                rows[a][q + a] += w[k] * much
+                rows[3 + a][q + d] += w[k] * much * arm[b] / size
+                rows[3 + a][q + b] -= w[k] * much * arm[d] / size
+            }
+        }
+    }
+    rows
+}
+
+/// Bends a part whose places in `holds` stay where they are. Without any, the pushes have to be in balance
+///
+/// A held place does not move in or out anywhere, and does not move sideways or turn as a whole. It may still get a
+/// little thinner where the part is pulled, as under a screw or in a clamp
+fn bend(s: Skin, move c: Cubes, move plan: Plan, holds: [Spot], pushes: [Push], up: [f64; 3]) -> Bent fails { Trouble } {
+    let size = c.grid.size
+    let body = c.bodies()
+    let grips: Vec<Grip> = []
+    let held: Set<u64> = Set.new()
+    let firm: Vec<(Vec<f64>, f64)> = []
+    for h in holds {
+        let t = c.contact(s, h)?
+        for (bit, at, p) in t.parts {
+            let stiff = HOLD * p.area / size
+            grips.push(Grip { bit, at, way: p.out, stiff, side: SLIDE * p.area / size })
+            let _ = held.insert(body[bit])
+        }
+        for row in move c.as_whole(t) { firm.push((row, HOLD * t.area / size)) }
+    }
+    let load: Vec<f64> = Vec.filled(3 * c.places.len(), 0.0)
+    let touched: Vec<Contact> = []
+    let pushed: Set<u64> = Set.new()
+    for q in pushes {
+        let t = c.contact(s, q.spot)?
+        for (bit, at, p) in t.parts {
+            let _ = pushed.insert(body[bit])
+            let w = counts(at)
+            for k in 0..27u64 { for a in 0..3u64 { load[3 * c.points[27 * bit + k] + a] += w[k] * q.way[a] * p.area / t.area } }
+        }
+        let own = [p for (_, _, p) in t.parts]
+        for h in holds { if h.shares(s.patches(h, size / 2.0), own) { fail Trouble.Both(q.spot.place()) } }
+        touched.push(t)
+    }
+    if holds.is_empty() {
+        if pushed.len() > 1 { fail Trouble.Loose }
+    } else { for b in pushed.items_view() { if !held.contains(b) { fail Trouble.Loose } } }
+    let seen: Set<u64> = Set.new()
+    for b in 0..c.bits.len() { if !held.contains(body[b]) && seen.insert(body[b]) { c.steady(mut grips, body, body[b]) } }
+    let work = plan.work()
+    let ready = Factor.new(c, plan, grips)
+    let .Some(f) = move ready else { fail Trouble.Loose }
+    let loads: Vec<Vec<f64>> = [load]
+    for (row, _) in firm { loads.push(row.clone()) }
+    let answers = f.solve(loads)
+    let moves = answers[0].clone()
+    if !firm.is_empty() {
+        // springs that hold a whole place at once would tie all of its points together, so they are added to the answer
+        let (n, many) = (firm.len(), moves.len())
+        let a: Vec<Vec<f64>> = []
+        for i in 0..n {
+            let line: Vec<f64> = [product(firm[i].0, answers[j + 1], 0, 0, moves.len()) + if i == j { 1.0 / firm[i].1 } else { 0.0 } for j in 0..n]
+            line.push(product(firm[i].0, moves, 0, 0, moves.len()))
+            a.push(line)
+        }
+        let .Some(x) = solved(a) else { fail Trouble.Loose }
+        for i in 0..n { less(mut moves, answers[i + 1], 0, 0, many, x[i]) }
+    }
+    let gives: f64 = 0.0
+    for i in 0..pushes.len() { for (bit, at, p) in touched[i].parts { gives += p.area / touched[i].area * dot(c.move_at(moves, bit, at), pushes[i].way) } }
+    let far: f64 = 0.0
+    for b in 0..c.bits.len() { far = far.max(length(c.move_at(moves, b, [0.5, 0.5, 0.5]))) }
+    let (along, across, raw) = c.peaks(moves, up)
+    Bent { along, across, raw, gives, far, size, slot: c.slot, bits: c.bits.len(), work }
+}
+
+/// A few equations at once, each with its right side at the end
+fn solved(move a: Vec<Vec<f64>>) -> Option<Vec<f64>> {
+    let n = a.len()
+    for i in 0..n {
+        let best = i
+        for k in i..n { if a[k][i].abs() > a[best][i].abs() { best = k } }
+        let row = a[best].clone()
+        a[best] = a[i].clone()
+        if !(row[i].abs() > 0.0) { return .None }
+        for k in 0..n {
+            if k == i && best == i { continue }
+            if k == i { continue }
+            let x = a[k][i] / row[i]
+            if x != 0.0 { for j in i..(n + 1) { a[k][j] -= x * row[j] } }
+        }
+        a[i] = row
+    }
+    .Some([a[i][n] / a[i][i] for i in 0..n])
+}
+
+fn Spot.place(s: Spot) -> [f64; 3] { match s { .Face(at) => at, .Around { at, .. } => at } }
+
+/// Holds a body that nothing else holds, just enough to stop it from drifting: one place in all directions, a second one
+/// only square to the way between them, and a third one square to all three. So the body can still stretch, and as forces
+/// in balance need no hold, these feel none
+fn Cubes.steady(c: Cubes, mut grips: Vec<Grip>, body: [u64], own: u64) {
+    let all: Vec<u64> = [b for b in 0..c.bits.len() if body[b] == own && c.bits[b].share > 0.3]
+    if all.is_empty() { all = [b for b in 0..c.bits.len() if body[b] == own] }
+    let mid: [f64; 3] = [0.5, 0.5, 0.5]
+    let first = all[0]
+    let (second, far) = (first, -1.0f64)
+    for b in all { let d = length(minus(c.place(b, mid), c.place(first, mid))); if d > far { second = b; far = d } }
+    let line = unit(minus(c.place(second, mid), c.place(first, mid)))
+    let (third, away) = (first, -1.0f64)
+    for b in all { let d = length(cross(minus(c.place(b, mid), c.place(first, mid)), line)); if d > away { third = b; away = d } }
+    let stiff = 0.01 * c.grid.size
+    let normal = unit(cross(line, minus(c.place(third, mid), c.place(first, mid))))
+    // a body of a single row of cubes may turn around that row, so it is held a little everywhere
+    if !(away > 0.1 * c.grid.size) { for b in all { grips.push(Grip { bit: b, at: mid, way: Z, stiff: 1e-6 * stiff, side: 1e-6 * stiff }) }; return }
+    grips.push(Grip { bit: first, at: mid, way: Z, stiff, side: stiff })
+    grips.push(Grip { bit: second, at: mid, way: line, stiff: 0.0, side: stiff })
+    grips.push(Grip { bit: third, at: mid, way: normal, stiff, side: 0.0 })
+}
+
+/// The places with the most stress along the layers and between them
+fn Cubes.peaks(c: Cubes, moves: [f64], up: [f64; 3]) -> (Peak, Peak, f64) {
+    let samples: Vec<Sample> = []
+    let from: Vec<u64> = [0]
+    // where to look: each end of each line, and the corners of full cubes
+    let look: Vec<(u64, [f64; 3], f64, f64)> = []
+    let raw: f64 = 0.0
+    for b in 0..c.bits.len() {
+        let bit = c.bits[b]
+        let ends: Vec<[f64; 3]> = []
+        if bit.full {
+            // enough of them that a part of a large cube has some of its own
+            for g in c.grains(bit) { samples.push(Sample { at: c.place(b, g.at), share: g.share, stress: c.stress_at(moves, b, g.at) }) }
+            for q in 0..8u64 {
+                ends.push([(q % 2).to_f64(), (q / 2 % 2).to_f64(), (q / 4).to_f64()])
+            }
+        } else {
+            for g in c.grains(bit) { samples.push(Sample { at: c.place(b, g.at), share: g.share, stress: c.stress_at(moves, b, g.at) }) }
+            let (u, v) = beside(bit.axis)
+            for i in bit.first..bit.last {
+                let p = c.pieces[i]
+                for x in [p.from, p.to] {
+                    let t: [f64; 3] = [0.0; 3]
+                    t[u] = c.lies(bit, p, u)
+                    t[v] = c.lies(bit, p, v)
+                    t[bit.axis] = x
+                    ends.push(t)
+                }
+            }
+        }
+        from.push(samples.len())
+        for t in ends {
+            let s = c.stress_at(moves, b, t)
+            look.push((b, c.place(b, t), together(s), between(s, up)))
+            raw = raw.max(together(s))
+        }
+    }
+    let one = c.highest(samples, from, look, up, false)
+    let two = c.highest(samples, from, look, up, true)
+    (one, two, raw)
+}
+
+/// Looks at the most stressed places first, evens them out, and stops when the others cannot be higher any more
+fn Cubes.highest(c: Cubes, samples: [Sample], from: [u64], look: [(u64, [f64; 3], f64, f64)], up: [f64; 3], layers: bool) -> Peak {
+    let order: Vec<(f64, u64)> = Vec.from_fn<(f64, u64)>(look.len()) { i => (if layers { look[i].3 } else { look[i].2 }, i) }
+    order.sort_by({ a, b => b.0.cmp(a.0) })
+    let best = Peak { much: 0.0, at: c.place(0, [0.5, 0.5, 0.5]), wall: std.f64.INFINITY }
+    let seen: Vec<u64> = Vec.filled(c.bits.len(), std.u64.MAX)
+    let tries: u64 = 0
+    for (much, i) in order {
+        // evening out can only add a little where the stress is even already
+        if much < best.much * 0.97 || tries > 4000 { break }
+        tries += 1
+        let (b, at, _, _) = look[i]
+        let (s, wall) = c.evened(samples, from, b, at, mut seen, i)
+        let own = if layers { between(s, up) } else { together(s) }
+        if own > best.much { best = Peak { much: own, at, wall } }
+    }
+    best
+}
+
+/// The stress at a place, from a plane through all samples nearby. Bending and what changes evenly stay as they are, and
+/// the tip of a sharp corner, where more cubes would give ever more stress, gets the value of its neighborhood
+fn Cubes.evened(c: Cubes, samples: [Sample], from: [u64], first: u64, at: [f64; 3], mut seen: [u64], mark: u64) -> ([f64; 6], f64) {
+    let wide = EVEN.max(2.0 * c.grid.size)
+    let near: Vec<u64> = []
+    let next: Vec<u64> = [first]
+    seen[first] = mark
+    let k: u64 = 0
+    while k < next.len() {
+        let b = next[k]
+        k += 1
+        for i in from[b]..from[b + 1] { let d = minus(samples[i].at, at); if dot(d, d) < wide * wide { near.push(i) } }
+        for l in c.link_from[b]..c.link_from[b + 1] {
+            let o = c.links[l]
+            if seen[o] == mark { continue }
+            seen[o] = mark
+            let d: f64 = 0.0
+            for a in 0..3u64 {
+                let low = c.grid.low[a] + c.grid.size * c.bits[o].cell[a].to_f64()
+                let off = (low - at[a]).max(at[a] - low - c.grid.size).max(0.0)
+                d += off * off
+            }
+            if d < wide * wide { next.push(o) }
+        }
+    }
+    // in a thin wall, stress changes over shorter ways than the material could even out
+    let wall = thickness(samples, near, at)
+    let reach = EVEN.min(1.15 * wall).max(0.5 * c.grid.size)
+    let sums: [[f64; 10]; 4] = [[0.0; 10]; 4]
+    for i in near {
+        let q = samples[i]
+        let d = minus(q.at, at)
+        let r = dot(d, d) / (reach * reach)
+        if r >= 1.0 { continue }
+        let w = q.share * (1.0 - r)
+        let x: [f64; 4] = [1.0, d[0] / reach, d[1] / reach, d[2] / reach]
+        for m in 0..4u64 {
+            for n in 0..4u64 { sums[m][n] += w * x[m] * x[n] }
+            for n in 0..6u64 { sums[m][4 + n] += w * x[m] * q.stress[n] }
+        }
+    }
+    // a hint of a preference for no slope, where all samples lie in one plane
+    for m in 1..4u64 { sums[m][m] += 1e-3 * sums[0][0] }
+    for m in 0..4u64 {
+        let own = sums[m][m]
+        if !(own > 0.0) { return ([0.0; 6], wall) }
+        for n in m..10u64 { sums[m][n] = sums[m][n] / own }
+        for o in 0..4u64 { if o != m { let x = sums[o][m]; for n in m..10u64 { sums[o][n] -= x * sums[m][n] } } }
+    }
+    ([sums[0][4], sums[0][5], sums[0][6], sums[0][7], sums[0][8], sums[0][9]], wall)
+}
+
+/// About how thick the material around a place is, from how far its samples spread in the direction where they spread the
+/// least. Even samples in a flat wall spread by its thickness over the root of 12
+fn thickness(samples: [Sample], near: [u64], at: [f64; 3]) -> f64 {
+    let (sum, mid): (f64, [f64; 3]) = (0.0, [0.0; 3])
+    let s: [f64; 6] = [0.0; 6]
+    for i in near {
+        let (d, w) = (minus(samples[i].at, at), samples[i].share)
+        sum += w
+        mid = plus(mid, d, w)
+        for a in 0..3u64 { s[a] += w * d[a] * d[a]; s[3 + a] += w * d[a] * d[(a + 1) % 3] }
+    }
+    if !(sum > 0.0) { return 0.0 }
+    for a in 0..3u64 { s[a] = s[a] / sum - mid[a] * mid[a] / (sum * sum); s[3 + a] = s[3 + a] / sum - mid[a] * mid[(a + 1) % 3] / (sum * sum) }
+    (12.0 * main_values(s)[2].max(0.0)).sqrt()
+}

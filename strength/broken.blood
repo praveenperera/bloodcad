@@ -1,0 +1,55 @@
+namespace strength
+
+/// A printed bar that somebody broke, all of it lying flat with full infill
+struct Broken { name: str, skin: Vec<[f64; 3]>, pushes: Vec<Push>
+    /// What the authors measured on plain bars of the same print, in N/mm2
+    strength: f64
+    /// The force that broke the bar, in N
+    force: f64 }
+
+/// A half round notch in the upper side of a bar, `deep` mm with a tip of radius `r`, from its left end to its right one
+fn notch(x: f64, top: f64, deep: f64, r: f64, down: f64) -> Vec<(f64, f64)> {
+    let out: Vec<(f64, f64)> = [(x - r, top)]
+    for k in 0..25u64 {
+        let (s, c) = std.f64.sin_cos(k.to_f64() * std.f64.PI / 24.0)
+        out.push((x - r * c, top - down * (deep - r + r * s)))
+    }
+    out.push((x + r, top))
+    out
+}
+
+/// Bars from three papers with the forces that broke them
+fn broken() -> Vec<Broken> {
+    let out: Vec<Broken> = []
+    // Ahmed and Susmel 2018, "On the use of length scale parameters to assess the static strength of notched 3D-printed PLA",
+    // bars of PLA 25 mm wide and 4 mm thick. Pulled ones have two notches 5 mm deep
+    for (r, force) in [(0.5f64, 3221.0f64), (1.0, 3331.0), (3.0, 3310.0)] {
+        let outline: Vec<(f64, f64)> = [(0.0, 25.0), (0.0, 0.0)]
+        for p in notch(46.0, 0.0, 5.0, r, -1.0) { outline.push(p) }
+        outline.push((92.0, 0.0))
+        outline.push((92.0, 25.0))
+        let above = notch(46.0, 25.0, 5.0, r, 1.0)
+        for k in 0..above.len() { outline.push(above[above.len() - 1 - k]) }
+        out.push(Broken { name: "pla pulled, two notches r ${short(r)}", skin: plate_of(outline, 4.0), strength: 42.9, force, pushes: [Push { spot: .Face([0.0, 12.5, 2.0]), way: [-1.0, 0.0, 0.0] }, Push { spot: .Face([92.0, 12.5, 2.0]), way: [1.0, 0.0, 0.0] }] })
+    }
+    // the same authors, bent over 50 mm with a notch 10 mm deep
+    for (r, force) in [(1.0f64, 1067.0f64), (3.0, 1136.0)] { out.push(bent("pla bent, notch r ${short(r)}", 60.0, 50.0, 25.0, 4.0, 10.0, r, 42.9, force)) }
+    // "Notched beams of ABS", Polymers 2026, 18(21) 2799, bent over 96 mm with a notch 16 mm deep
+    for (r, force) in [(1.0f64, 685.0f64), (2.0, 624.0), (4.0, 564.0)] { out.push(bent("abs bent, notch r ${short(r)}", 160.0, 96.0, 32.0, 8.0, 16.0, r, 36.6, force)) }
+    // Torre and Brischetto 2022, a plain beam of PLA, bent flat over 90 mm. Here y is its height
+    out.push(bent("pla bent, plain", 140.0, 90.0, 4.0, 25.0, 0.0, 0.0, 56.4, 284.0))
+    out
+}
+
+/// A beam that lies on two places `span` mm apart, with a force on the middle of its other side
+fn bent(name: str, long: f64, span: f64, high: f64, wide: f64, deep: f64, r: f64, strength: f64, force: f64) -> Broken {
+    let mid = long / 2.0
+    let outline: Vec<(f64, f64)> = [(0.0, high), (0.0, 0.0)]
+    if deep > 0.0 { for p in notch(mid, 0.0, deep, r, -1.0) { outline.push(p) } }
+    outline.push((long, 0.0))
+    outline.push((long, high))
+    let touch = wide.min(6.0)
+    let below = [Push { spot: .Around { at: [mid + side * span / 2.0, 0.0, wide / 2.0], wide: touch }, way: [0.0, 0.5, 0.0] } for side in [-1.0f64, 1.0]]
+    below.push(Push { spot: .Around { at: [mid, high, wide / 2.0], wide: touch }, way: [0.0, -1.0, 0.0] })
+    Broken { name: name.clone(), skin: plate_of(outline, wide), strength, force, pushes: below }
+}

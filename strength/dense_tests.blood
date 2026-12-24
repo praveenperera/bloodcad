@@ -1,0 +1,45 @@
+namespace strength
+
+/// A matrix that resists, with numbers that look random
+fn some_matrix(n: u64) -> Vec<f64> {
+    let out: Vec<f64> = Vec.filled(n * n, 0.0)
+    let seed: u64 = 12345
+    for j in 0..n { for i in j..n {
+        seed = (seed * 48271) % 2147483647
+        let x = seed.to_f64() / 2147483647.0 - 0.5
+        out[j * n + i] = if i == j { n.to_f64() * 0.2 + 1.0 } else { x }
+        out[i * n + j] = out[j * n + i]
+    } }
+    out
+}
+
+test "a factor of a full matrix gives the matrix back" {
+    let n: u64 = 131
+    let a = some_matrix(n)
+    for gone in [131u64, 70, 3] {
+        let c = a.clone()
+        let bench = Bench.new()
+        assert eliminate(mut c, n, gone, mut bench)
+        let worst: f64 = 0.0
+        for j in 0..n { for i in j..n {
+            let sum: f64 = 0.0
+            for k in 0..std.num.min(j + 1, gone) { sum += c[k * n + i] * c[k * n + j] }
+            if j >= gone { sum += c[j * n + i] }
+            worst = worst.max((sum - a[j * n + i]).abs())
+        } }
+        assert worst < 1e-12
+    }
+}
+
+/// Billions of steps in a second: about 2500 cubed over 3 for each round
+pub fn bench_eliminate(mut b: std.perf.Bencher) -> u64 {
+    let n: u64 = 1500
+    let a = some_matrix(n)
+    let bench = Bench.new()
+    let ok: u64 = 0
+    while b.step() {
+        let c = a.clone()
+        if eliminate(mut c, n, n, mut bench) { ok += 1 }
+    }
+    ok
+}

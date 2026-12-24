@@ -1,0 +1,107 @@
+namespace strength
+
+/// How much a pulled piece of plastic gets thinner, as a share of how much it gets longer. Data sheets say 0.33 to 0.4
+const POISSON: f64 = 0.35
+/// Pressure that comes with a change of volume, and with a change of shape, for plastic of stiffness 1
+const SWELL: f64 = POISSON / ((1.0 + POISSON) * (1.0 - 2.0 * POISSON))
+const SHEAR: f64 = 0.5 / (1.0 + POISSON)
+/// What a cube resists where it holds air, so that a wave with hardly any material in it still has an answer
+const AIR: f64 = 1e-6
+
+/// Unknowns of one cube: 27 points that move along three axes. Rows are filled up to whole tiles
+const MOVES: u64 = 81
+const ROOM: u64 = 84
+
+/// The three waves that reach into a cube along one axis, at a place from 0 to 1, and how steep they are there
+@inline
+fn waves(t: f64) -> ([f64; 3], [f64; 3]) { ([(1.0 - t) * (1.0 - t) / 2.0, 0.5 + t - t * t, t * t / 2.0], [t - 1.0, 1.0 - 2.0 * t, t]) }
+
+/// How much each of the 27 points counts at a place in a cube
+fn counts(t: [f64; 3]) -> [f64; 27] {
+    let (x, _) = waves(t[0])
+    let (y, _) = waves(t[1])
+    let (z, _) = waves(t[2])
+    let out: [f64; 27] = [0.0; 27]
+    for k in 0..27u64 { out[k] = x[k % 3] * y[k / 3 % 3] * z[k / 9] }
+    out
+}
+
+/// How steep the 27 waves are at a place in a cube, along x, y and z
+fn slopes(t: [f64; 3]) -> [[f64; 3]; 27] {
+    let (x, dx) = waves(t[0])
+    let (y, dy) = waves(t[1])
+    let (z, dz) = waves(t[2])
+    let out: [[f64; 3]; 27] = [[0.0; 3]; 27]
+    for k in 0..27u64 {
+        let (i, j, l) = (k % 3, k / 3 % 3, k / 9)
+        out[k] = [dx[i] * y[j] * z[l], x[i] * dy[j] * z[l], x[i] * y[j] * dz[l]]
+    }
+    out
+}
+
+/// Adds up how a cube resists, from places in its material
+struct Resist { count: u64, slopes: Vec<f64>, work: Vec<f64>, bench: Bench }
+fn Resist.new() -> Resist { Resist { count: 0, slopes: [], work: [], bench: Bench.new() } }
+
+fn Resist.add(mut r: Resist, t: [f64; 3], weight: f64) {
+    let (s, w) = (slopes(t), weight.sqrt())
+    for k in 0..27u64 { for a in 0..3u64 { r.slopes.push(s[k][a] * w) } }
+    r.count += 1
+}
+
+/// The stiffness of all places since the last call, for cubes of 1 mm. The lower half counts
+fn Resist.total(mut r: Resist) -> Vec<f64> {
+    let n = r.count + ROOM
+    if r.work.len() < n * n { r.work = Vec.filled(n * n, 0.0) }
+    for q in 0..r.count { for i in 0..ROOM { r.work[q * n + r.count + i] = if i < MOVES { r.slopes[q * MOVES + i] } else { 0.0 } } }
+    for j in 0..ROOM { for i in 0..ROOM { r.work[(r.count + j) * n + r.count + i] = 0.0 } }
+    trail(mut r.work, n, 0, r.count, mut r.bench)
+    let out: Vec<f64> = Vec.filled(MOVES * MOVES, 0.0)
+    for j in 0..27u64 { for i in j..27u64 {
+        // the products of the slopes of two waves, which are on file for the lower half only
+        let m: [[f64; 3]; 3] = [[0.0; 3]; 3]
+        for a in 0..3u64 { for b in 0..3u64 {
+            let (p, q) = (3 * i + a, 3 * j + b)
+            m[a][b] = -r.work[(r.count + std.num.min(p, q)) * n + r.count + std.num.max(p, q)]
+        } }
+        let sum = SHEAR * (m[0][0] + m[1][1] + m[2][2])
+        for a in 0..3u64 { for b in 0..3u64 { out[(3 * j + b) * MOVES + 3 * i + a] = SWELL * m[a][b] + SHEAR * m[b][a] + if a == b { sum } else { 0.0 } } }
+    } }
+    r.slopes.clear()
+    r.count = 0
+    out
+}
+
+/// The stiffness of a full cube
+fn Resist.full(mut r: Resist) -> Vec<f64> {
+    for i in 0..3u64 { for j in 0..3u64 { for k in 0..3u64 { r.add([SHORT_AT[i], SHORT_AT[j], SHORT_AT[k]], SHORT_WEIGHT[i] * SHORT_WEIGHT[j] * SHORT_WEIGHT[k]) } } }
+    r.total()
+}
+
+/// A place in the material of a cube, from 0 to 1 along each axis, with its share of the cube
+@derive(Copy) struct Grain { at: [f64; 3], share: f64 }
+
+/// Places all over the material of a bit
+fn Cubes.grains(c: Cubes, b: Bit) -> Vec<Grain> {
+    let out: Vec<Grain> = []
+    if b.full {
+        for i in 0..3u64 { for j in 0..3u64 { for k in 0..3u64 { out.push(Grain { at: [SHORT_AT[i], SHORT_AT[j], SHORT_AT[k]], share: SHORT_WEIGHT[i] * SHORT_WEIGHT[j] * SHORT_WEIGHT[k] }) } } }
+        return out
+    }
+    let (u, v) = beside(b.axis)
+    for i in b.first..b.last {
+        let p = c.pieces[i]
+        let long = p.to - p.from
+        for k in 0..3u64 {
+            let at: [f64; 3] = [0.0; 3]
+            at[u] = c.lies(b, p, u)
+            at[v] = c.lies(b, p, v)
+            at[b.axis] = p.from + long * SHORT_AT[k]
+            out.push(Grain { at, share: long * SHORT_WEIGHT[k] * c.stands_for(b.cell, b.axis, p) })
+        }
+    }
+    out
+}
+
+/// Springs at a place, for plastic of stiffness 1 and in N/mm: `stiff` along `way`, and `side` square to it
+@derive(Copy) struct Grip { bit: u64, at: [f64; 3], way: [f64; 3], stiff: f64, side: f64 }

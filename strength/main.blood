@@ -1,0 +1,65 @@
+namespace strength
+
+fn Spot.after(s: Spot, t: [[f64; 3]; 3]) -> Spot { match s { .Face(at) => .Face(turned(t, at)), .Around { at, wide } => .Around { at: turned(t, at), wide } } }
+
+/// Shows how far off the answers are on shapes with known ones, each of them turned four ways against the cubes. First with
+/// some cubes across the wall, as a share of the known answer, and then the range that `Skin.bends` gives with more and less
+/// work, which has to have the known answer in it
+///
+/// With two numbers, `part` and `of`, only every so many-th case, and with a name behind them only shapes that have it in theirs
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
+    let args = std.os.args()
+    let own = if args.len() > 0 { std.num.parse_u64(args[0]) ?? 0 } else { 0 }
+    let of = if args.len() > 1 { std.num.parse_u64(args[1]) ?? 1 } else { 1 }
+    let only = if args.len() > 2 { args[2].clone() } else { "" }
+    let (count, ranges, misses): (u64, u64, u64) = (0, 0, 0)
+    for k in known() { for (z, x) in [(0.0f64, 0.0f64), (30.0, 0.0), (45.0, 45.0), (27.0, 38.0)] {
+        if !k.name.contains(only) { continue }
+        count += 1
+        if count % of != own { continue }
+        let turn = turn_of(z, x)
+        let .Some(s) = Skin.new([turned(turn, p) for p in k.skin]) else { std.sys.Stdio.write_out("${k.name} has no volume\n")?; return 1 }
+        let holds: Vec<Spot> = [h.after(turn) for h in k.holds]
+        let pushes: Vec<Push> = [Push { spot: p.spot.after(turn), way: turned(turn, p.way) } for p in k.pushes]
+        let name = "${k.name} turned ${short(z)} ${short(x)}"
+        for per in [1.0f64, 1.5, 2.0, 3.0] {
+            // the finest cubes only for small shapes, so that all of this takes a minute
+            if (if per > 2.5 { 1500.0f64 } else { 2500.0 }) * (k.wall / per).pow(3.0) < s.volume { continue }
+            let c = Cubes.new(s, k.wall / per)
+            let p = Plan.new(c)
+            let said = try {
+                let b = bend(s, move c, move p, holds, pushes, Z)?
+                "strain ${if k.strain is .Some(x) { short(b.along.much / x) } else { "-" }} gives ${short(b.gives / k.gives)}"
+            } catch { e => "no answer: ${std.text.show(e)}" }
+            std.sys.Stdio.write_out("$name cubes ${short(per)} $said\n")?
+        }
+        for most in [1e9f64, 1e8, 2e7] {
+            let start = std.perf.now_ns()
+            let said = try {
+                let a = s.bends_within(holds, pushes, Z, most)?
+                let t = a.told(Material { name: "", stiff: 1.0, years: 1.0, moment: 1.0, across: 1.0 }, .Moment, 1.0, .Force(1.0))
+                let strain = k.strain ?? t.uses.high
+                ranges += 1
+                let (good, moved) = (t.uses.low <= strain && strain <= t.uses.high, t.moves.low <= k.gives && k.gives <= t.moves.high)
+                if !good || !moved { misses += 1 }
+                "strain ${short(t.uses.low / strain)} to ${short(t.uses.high / strain)}${if good { "" } else { " MISSES" }} gives ${short(t.moves.low / k.gives)} to ${short(t.moves.high / k.gives)}${if moved { "" } else { " MISSES" }}, ${short(a.fine.wall() / a.fine.size)} cubes, ms ${(std.perf.now_ns() - start) / 1000000}"
+            } catch { e => "no answer: ${std.text.show(e)}" }
+            std.sys.Stdio.write_out("$name work ${short(most / 1e6)} $said\n")?
+        }
+    } }
+    for b in broken() {
+        if !b.name.contains(only) { continue }
+        count += 1
+        if count % of != own { continue }
+        let .Some(s) = Skin.new(b.skin) else { std.sys.Stdio.write_out("${b.name} has no volume\n")?; return 1 }
+        let said = try {
+            let a = s.bends([], b.pushes, Z)?
+            let t = a.told(Material { name: "", stiff: 1.0, years: b.strength, moment: b.strength, across: 1.0 }, .Moment, 1.0, .Force(1.0))
+            "broke at ${short(b.force)} N, is said to hold ${short(t.times)} N and to break by ${short(1.0 / t.uses.low)} N"
+        } catch { e => "no answer: ${std.text.show(e)}" }
+        std.sys.Stdio.write_out("${b.name}: $said\n")?
+    }
+    std.sys.Stdio.write_out("$misses of $ranges ranges miss the known answer\n")?
+    0
+}
+fn short(x: f64) -> str { let s = ""; std.text.push_f64_trimmed(mut s, (x * 1e3).round() / 1e3, 3); s }

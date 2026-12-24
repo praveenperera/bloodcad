@@ -1,0 +1,133 @@
+namespace strength
+
+/// A shape whose answer is known, for 1 N and plastic of stiffness 1
+struct Known {
+    name: str
+    skin: Vec<[f64; 3]>
+    holds: Vec<Spot>
+    pushes: Vec<Push>
+    /// The thickness that has to be well resolved
+    wall: f64
+    /// The largest strain, where a formula tells it
+    strain: Option<f64>
+    gives: f64
+}
+
+const SHEARS: f64 = 1.2 * 2.0 * (1.0 + POISSON)
+
+/// Every shape with some sizes, before it is turned
+fn known() -> Vec<Known> {
+    let out: Vec<Known> = []
+    let pi = std.f64.PI
+    for (l, w, t) in [(40.0f64, 8.0f64, 2.0f64), (24.0, 4.0, 4.0), (30.0, 12.0, 3.0), (60.0, 5.0, 5.0), (15.0, 6.0, 1.2)] {
+        let i = w * t * t * t / 12.0
+        let bar = swept(oblong(w, t), straight(l), false)
+        out.push(Known { name: "arm ${short(l)} x ${short(w)} x ${short(t)}", skin: bar.clone(), holds: [.Face([0.0, 0.0, 0.0])], pushes: [Push { spot: .Face([l, 0.0, 0.0]), way: Z }], wall: t, strain: .Some(l * t / 2.0 / i), gives: l * l * l / (3.0 * i) + SHEARS * l / (w * t) })
+        out.push(Known { name: "bar held at both ends ${short(l)} x ${short(w)} x ${short(t)}", skin: bar.clone(), holds: [.Face([0.0, 0.0, 0.0]), .Face([l, 0.0, 0.0])], pushes: [Push { spot: .Face([l / 2.0, 0.0, t / 2.0]), way: [0.0, 0.0, -1.0] }], wall: t, strain: .Some(l / 12.0 * t / 2.0 / i), gives: l * l * l / (720.0 * i) + SHEARS * l / (12.0 * w * t) })
+        if t >= 3.0 { out.push(Known { name: "pulled bar ${short(l)} x ${short(w)} x ${short(t)}", skin: bar, holds: [.Face([0.0, 0.0, 0.0])], pushes: [Push { spot: .Face([l, 0.0, 0.0]), way: [1.0, 0.0, 0.0] }], wall: t, strain: .Some(1.0 / (w * t)), gives: l / (w * t) }) }
+    }
+    for (l, d, hole) in [(40.0f64, 5.0f64, 0.0f64), (25.0, 4.0, 0.0), (40.0, 12.0, 8.0), (30.0, 10.0, 7.0)] {
+        let (i, area) = (pi * (d.pow(4.0) - hole.pow(4.0)) / 64.0, pi * (d * d - hole * hole) / 4.0)
+        // a tube is a ring whose outline is its wall
+        let skin = if hole == 0.0 { swept(circle(d), straight(l), false) } else { tube(l, d, hole) }
+        let end = if hole == 0.0 { 0.0 } else { (d + hole) / 4.0 }
+        out.push(Known { name: "${if hole > 0.0 { "tube" } else { "rod" }} ${short(l)} long d ${short(d)} hole ${short(hole)}", skin, holds: [.Face([0.0, end, 0.0])], pushes: [Push { spot: .Face([l, end, 0.0]), way: Z }], wall: if hole == 0.0 { d } else { (d - hole) / 2.0 }, strain: .Some(l * d / 2.0 / i), gives: l * l * l / (3.0 * i) + 2.0 * (1.0 + POISSON) * (if hole == 0.0 { 1.11 } else { 1.9 }) * l / area })
+    }
+    for (r, t, w) in [(15.0f64, 2.0f64, 6.0f64), (20.0, 3.0, 5.0), (12.0, 1.5, 8.0)] {
+        let (i, area) = (w * t * t * t / 12.0, w * t)
+        let quarter = swept(oblong(w, t), bow(r, 0.0, 90.0), false)
+        out.push(Known { name: "quarter ring r ${short(r)} t ${short(t)} w ${short(w)}", skin: quarter, holds: [.Face([r, 0.0, 0.0])], pushes: [Push { spot: .Face([0.0, r, 0.0]), way: [1.0, 0.0, 0.0] }], wall: t, strain: .Some(curved(r, t) * r / area), gives: (0.75 * pi - 2.0) * r * r * r / i + pi * r / (4.0 * area) * (SHEARS + 1.0) })
+        // nearly closed, with its two ends pulled apart
+        let gap = 4.0f64
+        let ring = swept(oblong(w, t), bow(r, gap, 360.0 - gap), false)
+        let (s, c) = std.f64.sin_cos(gap * pi / 180.0)
+        out.push(Known { name: "open ring r ${short(r)} t ${short(t)} w ${short(w)}", skin: ring, holds: [], pushes: [Push { spot: .Face([r * c, r * s, 0.0]), way: Y }, Push { spot: .Face([r * c, -r * s, 0.0]), way: [0.0, -1.0, 0.0] }], wall: t, strain: .Some(curved(r, t) * 2.0 * r / area + 1.0 / area), gives: opened(r, gap * pi / 180.0, i, area) })
+        let whole = swept(oblong(w, t), bow(r, 0.0, 356.0), true)
+        out.push(Known { name: "ring r ${short(r)} t ${short(t)} w ${short(w)}", skin: whole, holds: [], pushes: [Push { spot: .Around { at: [r + t / 2.0, 0.0, 0.0], wide: t }, way: [1.0, 0.0, 0.0] }, Push { spot: .Around { at: [-r - t / 2.0, 0.0, 0.0], wide: t }, way: [-1.0, 0.0, 0.0] }], wall: t, strain: .None, gives: (pi / 4.0 - 2.0 / pi) * r * r * r / i + pi * r / (4.0 * area) * (SHEARS + 1.0) - 2.0 * r / (pi * area) * 0.0 })
+    }
+    for (r, d) in [(15.0f64, 4.0f64), (25.0, 5.0)] {
+        let i = pi * d.pow(4.0) / 64.0
+        // out of its plane, the bow bends and twists
+        out.push(Known { name: "twisted bow r ${short(r)} d ${short(d)}", skin: swept(circle(d), bow(r, 0.0, 90.0), false), holds: [.Face([r, 0.0, 0.0])], pushes: [Push { spot: .Face([0.0, r, 0.0]), way: Z }], wall: d, strain: .Some(32.0 * r / (pi * d * d * d) * (1.0f64 + 0.75).sqrt()), gives: r * r * r * (pi / 4.0 / i + (0.75 * pi - 2.0) * (1.0 + POISSON) / i) + 1.11 * 2.0 * (1.0 + POISSON) * pi / 2.0 * r / (pi * d * d / 4.0) })
+    }
+    for (r, t) in [(12.0f64, 1.5f64), (20.0, 2.0), (18.0, 3.0)] {
+        // a disk that is held around its rim, with a weight all over it
+        let p = 1.0 / (pi * r * r)
+        let skin = swept(circle(2.0 * r), [Station { at: [0.0, 0.0, 0.0], u: [1.0, 0.0, 0.0], v: Y }, Station { at: [0.0, 0.0, t], u: [1.0, 0.0, 0.0], v: Y }], false)
+        // how far it gives on average is a third of the middle
+        out.push(Known { name: "held disk r ${short(r)} t ${short(t)}", skin, holds: [.Face([r, 0.0, t / 2.0])], pushes: [Push { spot: .Face([0.0, 0.0, t]), way: [0.0, 0.0, -1.0] }], wall: t, strain: .Some(0.75 * p * r * r / (t * t)), gives: p * r.pow(4.0) * 12.0 * (1.0 - POISSON * POISSON) / (64.0 * t * t * t) / 3.0 + p * r * r * SHEARS / (4.0 * t) / 2.0 })
+    }
+    for (l, w, t, gap) in [(30.0f64, 6.0f64, 2.0f64, 0.4f64), (20.0, 8.0, 1.5, 0.6), (40.0, 5.0, 3.0, 0.5)] {
+        // two arms with a slot between them that is narrower than a cube. Their joint gives a little too
+        let outline: Vec<(f64, f64)> = [(0.0, 0.0), (0.0, 2.0 * t + gap), (-l, 2.0 * t + gap), (-l, t + gap), (0.0 - 2.0 * t, t + gap), (0.0 - 2.0 * t, t), (-l, t), (-l, 0.0)]
+        let long = l - 2.0 * t
+        let i = w * t * t * t / 12.0
+        out.push(Known { name: "hairpin ${short(l)} x ${short(w)} x ${short(t)} slot ${short(gap)}", skin: plate_of(outline, w), holds: [], pushes: [Push { spot: .Face([-l, t / 2.0, w / 2.0]), way: [0.0, -1.0, 0.0] }, Push { spot: .Face([-l, 1.5 * t + gap, w / 2.0]), way: Y }], wall: t, strain: .Some(long * t / 2.0 / i), gives: 2.0 * ((long + 0.6 * t).pow(3.0) / (3.0 * i) + SHEARS * long / (w * t)) })
+    }
+    out
+}
+
+/// How much more a bent bar is stressed at its inner side when it is curved, times half its thickness over I/A (Winkler)
+fn curved(r: f64, t: f64) -> f64 {
+    let (a, b) = (r - t / 2.0, r + t / 2.0)
+    let neutral = t / std.f64.ln(b / a)
+    (neutral - a) / ((r - neutral) * a)
+}
+/// How far the ends of an open ring go apart, from bending, pulling and shearing added up around it
+fn opened(r: f64, gap: f64, i: f64, area: f64) -> f64 {
+    let sum: f64 = 0.0
+    let n: u64 = 2000
+    let step = (2.0 * std.f64.PI - 2.0 * gap) / n.to_f64()
+    let c0 = std.f64.cos(gap)
+    for k in 0..n {
+        let (s, c) = std.f64.sin_cos(gap + (k.to_f64() + 0.5) * step)
+        let m = r * (c0 - c)
+        sum += (m * m / i + (c * c + SHEARS * s * s) / area - 2.0 * m * c / (r * area) * 0.0) * r * step
+    }
+    sum
+}
+
+/// A tube from x = 0 to `long`
+fn tube(long: f64, d: f64, hole: f64) -> Vec<[f64; 3]> {
+    let (r, wall) = ((d + hole) / 4.0, (d - hole) / 2.0)
+    let around: Vec<Station> = Vec.from_fn<Station>(72) { k => { let (s, c) = std.f64.sin_cos(k.to_f64() * std.f64.PI / 36.0); Station { at: [long / 2.0, r * c, r * s], u: [1.0, 0.0, 0.0], v: [0.0, c, s] } } }
+    swept(oblong(long, wall), around, true)
+}
+
+/// A flat shape in x and y, seen against the clock from above or not, from z = 0 up. Its outline has right angles only
+fn plate_of(outline: [(f64, f64)], high: f64) -> Vec<[f64; 3]> {
+    let out: Vec<[f64; 3]> = []
+    let n = outline.len()
+    let area: f64 = 0.0
+    for i in 0..n { let (p, q) = (outline[i], outline[(i + 1) % n]); area += p.0 * q.1 - q.0 * p.1 }
+    for i in 0..n {
+        let (p, q) = (outline[i], outline[(i + 1) % n])
+        for c in [[p.0, p.1, 0.0f64], [q.0, q.1, 0.0], [q.0, q.1, high], [p.0, p.1, 0.0], [q.0, q.1, high], [p.0, p.1, high]] { out.push(c) }
+    }
+    // the ends from the corners that stick out, one after the other
+    let left: Vec<u64> = Vec.from_fn<u64>(n) { i => i }
+    let sign = if area > 0.0 { 1.0f64 } else { -1.0 }
+    while left.len() > 2 {
+        let m = left.len()
+        let cut = false
+        for k in 0..m {
+            let (a, b, c) = (outline[left[(k + m - 1) % m]], outline[left[k]], outline[left[(k + 1) % m]])
+            let turn = ((b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0)) * sign
+            if !(turn > 0.0) { continue }
+            let free = true
+            for q in left {
+                let p = outline[q]
+                if p == a || p == b || p == c { continue }
+                if beyond(a, b, p) * sign >= 0.0 && beyond(b, c, p) * sign >= 0.0 && beyond(c, a, p) * sign >= 0.0 { free = false }
+            }
+            if !free { continue }
+            for (p, z) in [(a, high), (b, high), (c, high), (a, 0.0f64), (c, 0.0), (b, 0.0)] { out.push([p.0, p.1, z]) }
+            left = [left[q] for q in 0..m if q != k]
+            cut = true
+            break
+        }
+        if !cut { break }
+    }
+    if area > 0.0 { out } else { inside_out(out) }
+}
+fn beyond(a: (f64, f64), b: (f64, f64), p: (f64, f64)) -> f64 { (b.0 - a.0) * (p.1 - a.1) - (b.1 - a.1) * (p.0 - a.0) }

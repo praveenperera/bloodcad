@@ -1,0 +1,53 @@
+namespace strength
+
+/// A number with two digits, as more than that nobody knows about a print
+pub fn coarse(x: f64) -> str {
+    if !(x > 0.0) { return "0" }
+    let step = std.f64.pow(10.0, std.f64.log10(x).floor() - 1.0)
+    let y = (x / step).round() * step
+    if y < 0.001 { "less than 0.001" } else { let s = ""; std.text.push_f64_trimmed(mut s, y, 3); s }
+}
+fn percent(x: f64) -> str { if x < 0.095 || x >= 10.0 { coarse(x * 100.0) } else { "${(x * 100.0).round().to_u64()}" } }
+fn Between.told(b: Between, unit: str) -> str { let (l, h) = (coarse(b.low), coarse(b.high)); if l == h { "$h $unit" } else { "$l to $h $unit" } }
+
+/// A place to 0.1 mm. The stress is evened out over about 2 mm, so more digits would say nothing
+fn place_of(p: [f64; 3]) -> str {
+    let s = ""
+    for k in 0..3u64 { if k > 0 { s.push(", ") }; std.text.push_f64_trimmed(mut s, (p[k] * 10.0).round() / 10.0 + 0.0, 1) }
+    s
+}
+
+/// Says what a load does, for a person to read
+pub fn Told.says(t: Told, material: str, span: Span, ask: Ask) -> str {
+    let long = match span { .Years => "for years", .Moment => "for a moment" }
+    let out = "uses ${percent(t.uses.low)} to ${percent(t.uses.high)}% of what $material takes $long, most ${if t.layers { "between the layers" } else { "along the layers" }} at ${place_of(t.at)}. "
+    match ask {
+        .Force(n) => { out.push("The load moves it ${t.moves.told("mm")}${if span == .Years { " over the years" } else { "" }}. It carries up to ${coarse(n * t.times)} N") }
+        .Move(x) => { out.push("It takes ${t.force.told("N")}. It can open up to ${coarse(x * t.times)} mm") }
+    }
+    out
+}
+
+/// What is wrong with a part that may not take its load, or that moves more than `sag` mm, and what helps. Empty when all is right
+pub fn Told.faults(t: Told, sag: f64) -> Vec<str> {
+    let out: Vec<str> = []
+    if t.uses.high > 1.0 {
+        out.push(if t.uses.low <= 1.0 { "it may hold, but this is not sure" } else { "it is too weak" })
+        if t.sharp { out.push("a sharp inner corner is there. Rounding it helps") }
+        if t.layers { out.push("layers are pulled apart there. Printing the part on another side may help more than a thicker wall") }
+    }
+    if t.moves.high > sag { out.push("the load may move it more than ${coarse(sag)} mm") }
+    out
+}
+
+/// Why there is no answer, for a person to read
+pub fn Trouble.why(t: Trouble) -> str {
+    match t {
+        .NothingThere(p) => "no surface is at ${place_of(p)}, so nothing can push or hold there"
+        .Both(p) => "the load at ${place_of(p)} lies on a place that is held, so it does nothing there. A whole face also goes on around a round part"
+        .Loose => "what is loaded does not hang together with what is held"
+        .TooThin { wall, size } => "the wall that matters is about ${coarse(wall)} mm thick. A part this large can only be looked at in cubes of about ${coarse(size)} mm, which is too coarse for it, so nothing is known"
+        .Slot { wide, size } => "it has a slot about ${coarse(wide)} mm wide. A part this large can only be looked at in cubes of about ${coarse(size)} mm, which may close the slot, and then the part would seem stronger than it is"
+        .Open => "its surface crosses itself or does not close, so its inside is not clear"
+    }
+}

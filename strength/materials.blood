@@ -1,0 +1,62 @@
+namespace strength
+
+/// How long a load lasts
+@derive(Copy, Eq, std.Show) pub enum Span {
+    /// It hangs there all the time. Plastic then goes on bending slowly, and breaks at much less than it takes at once
+    Years
+    /// It comes now and then for a moment, as for a clip that snaps in
+    Moment
+}
+
+/// What a printed plastic takes. Stresses are in N/mm2, and strains are shares of a length: 0.01 is 1%
+@derive(std.Show) pub struct Material {
+    pub name: str
+    /// Stress for each strain, for small strains
+    pub stiff: f64
+    /// The strain that it takes all the time, along the layers
+    pub years: f64
+    /// The strain that it takes now and then
+    pub moment: f64
+    /// How much of these it takes where layers are pulled apart
+    pub across: f64
+}
+
+/// A plastic with known numbers
+@derive(Copy, Eq, std.Show) pub enum Plastic { Pla, Petg, Abs, Asa, Tpu }
+pub const PLASTICS: [Plastic; 5] = [.Pla, .Petg, .Abs, .Asa, .Tpu]
+
+/// Measured on printed bars, by the makers of the filaments. Each number is a careful one of several:
+///
+/// - `stiff`: a lower one of those measured. PLA 3250 (UltiMaker), 3427 (PolyLite), 2580 (Bambu Basic). PETG 1939, 2117, 1810
+///   (Bambu HF). ABS 1962, 2247, 2200. ASA 2379 (Polymaker), 2450 (Bambu). TPU 95A 67 (UltiMaker)
+/// - `moment`: 60% of the strength over the stiffness, as Bayer's snap-fit guide allows for clips that are used often. The
+///   strengths are 52 for PLA, 46 for PETG, 38 for ABS, 43 for ASA, 23.7 for TPU
+/// - `years`: 0.8% for plastics like PETG, ABS and ASA, a common rule of designers (Kunz 2022, by way of imt.ch). For PLA, half of
+///   that, which is about a fifth of its strength: pure PLA is expected to break after some months at a quarter of it (Engels and
+///   others 2010). Nothing is published for TPU, so it gets a quarter of its strength
+/// - `across`: strength of bars printed standing over that of bars printed lying. PLA 0.63 to 0.89, PETG 0.41 to 0.84,
+///   ABS 0.50 to 0.89, ASA 0.73 to 0.84 (an older one of Prusament 0.21), TPU 0.27
+pub fn Plastic.material(p: Plastic) -> Material {
+    match p {
+        .Pla => Material { name: "pla", stiff: 2900.0, years: 0.004, moment: 0.010, across: 0.6 }
+        .Petg => Material { name: "petg", stiff: 1900.0, years: 0.008, moment: 0.014, across: 0.4 }
+        .Abs => Material { name: "abs", stiff: 2000.0, years: 0.008, moment: 0.011, across: 0.5 }
+        .Asa => Material { name: "asa", stiff: 2300.0, years: 0.008, moment: 0.011, across: 0.5 }
+        .Tpu => Material { name: "tpu", stiff: 67.0, years: 0.08, moment: 0.20, across: 0.25 }
+    }
+}
+
+pub fn materials() -> Vec<Material> { [p.material() for p in PLASTICS] }
+
+/// The one with this name, in large or small letters
+pub fn material_named(name: str) -> Option<Material> {
+    for m in materials() { if std.text.eq_ignore_ascii_case(m.name, name) { return .Some(m.clone()) } }
+    .None
+}
+
+/// The strain that a material takes for so long, along its layers
+pub fn Material.takes(m: Material, span: Span) -> f64 { match span { .Years => m.years, .Moment => m.moment } }
+
+/// A load that hangs for a long time bends plastic about twice as far as at first. Of printed PLA, 56% of the stiffness was left
+/// after a week (arXiv 2302.11240), and of ABS 68% after 1000 hours (Novodur)
+pub const CREEP: f64 = 2.0

@@ -1,0 +1,106 @@
+namespace strength
+
+struct Turned { skin: Skin, holds: Vec<Spot>, pushes: Vec<Push>, known: Known }
+/// A shape of the proof by its name, turned against the cubes
+fn known_named(name: str, z: f64, x: f64) -> Option<Turned> {
+    let turn = turn_of(z, x)
+    for k in known() {
+        if k.name != name { continue }
+        let skin = Skin.new([turned(turn, p) for p in k.skin])?
+        let holds: Vec<Spot> = [h.after(turn) for h in k.holds]
+        let pushes: Vec<Push> = [Push { spot: p.spot.after(turn), way: turned(turn, p.way) } for p in k.pushes]
+        return .Some(Turned { skin, holds, pushes, known: k.clone() })
+    }
+    .None
+}
+
+/// A plastic for which the share that is used is the strain, of stiffness 1
+fn plain() -> Material { Material { name: "plain", stiff: 1.0, years: 1.0, moment: 1.0, across: 1.0 } }
+
+test "the range of an answer has the known one in it, whichever way the part is turned" {
+    let looked: u64 = 0
+    let bad: Vec<str> = []
+    for k in known() {
+        // these have their own test
+        if k.name.starts_with("hairpin") { continue }
+        for (z, x) in [(0.0f64, 0.0f64), (27.0, 38.0)] {
+            let .Some(Turned { skin: s, holds, pushes, known }) = known_named(k.name, z, x) else { assert false; return }
+            looked += 1
+            let .Ok(a) = try s.bends_within(holds, pushes, Z, 2.5e8) else { bad.push("${k.name} turned $z $x: no answer"); continue }
+            let t = a.told(plain(), .Moment, 1.0, .Force(1.0))
+            if known.strain is .Some(strain) { if strain < t.uses.low || strain > t.uses.high { bad.push("${k.name} turned $z $x: $strain is not in ${std.text.show(t.uses)}") } }
+            if known.gives < t.moves.low || known.gives > t.moves.high { bad.push("${k.name} turned $z $x: ${known.gives} is not in ${std.text.show(t.moves)}") }
+            // a range that has everything in it would say nothing
+            if t.uses.high > 3.5 * t.uses.low { bad.push("${k.name} turned $z $x: ${std.text.show(t.uses)} is too wide") }
+        }
+    }
+    assert bad == []
+    assert looked == 62
+}
+
+test "a line that runs along an edge of the surface finds the material" {
+    // the wall of this tube has edges exactly where lines go through cubes of 1 mm. A row of them was lost, and the tube slit
+    let .Some(Turned { skin: s, holds, pushes, known }) = known_named("tube 30 long d 10 hole 7", 0.0, 0.0) else { assert false; return }
+    let c = Cubes.new(s, 1.0)
+    let filled: f64 = 0.0
+    for b in c.bits { filled += b.share }
+    assert (filled / s.volume - 1.0).abs() < 0.002
+    let p = Plan.new(c)
+    let b = bend(s, move c, move p, holds, pushes, Z)?
+    assert (b.gives / known.gives - 1.0).abs() < 0.05
+}
+
+test "a slanted slot that is much narrower than a cube stays open" {
+    // 0.4 mm in cubes of 2.5 mm. Glued together, the arms do not give at all
+    let .Some(Turned { skin: s, holds, pushes, known }) = known_named("hairpin 30 x 6 x 2 slot 0.4", 30.0, 0.0) else { assert false; return }
+    let c = Cubes.new(s, 2.5)
+    let p = Plan.new(c)
+    let b = bend(s, move c, move p, holds, pushes, Z)?
+    assert b.gives / known.gives > 0.5
+}
+
+test "a slot that the cubes may close is refused, and one that they see widens the range of the movement" {
+    let .Some(Turned { skin: s, holds, pushes, known }) = known_named("hairpin 40 x 5 x 3 slot 0.5", 30.0, 0.0) else { assert false; return }
+    // 20 million multiplications only allow cubes that are thicker than the arms
+    let shut = try { let _ = s.bends_within(holds, pushes, Z, 2e7)?; false } catch { t => t is .Slot { .. } }
+    assert shut
+    let t = s.bends(holds, pushes, Z)?.told(plain(), .Moment, 1.0, .Force(1.0))
+    let .Some(strain) = known.strain else { assert false; return }
+    assert t.uses.low < strain && strain < t.uses.high
+    assert t.moves.low < known.gives && known.gives < t.moves.high
+}
+
+/// Why nothing can be said about a load that pushes down
+fn trouble(s: Skin, holds: [Spot], at: Spot) -> Option<Trouble> { try { let _ = s.bends(holds, [Push { spot: at, way: [0.0, 0.0, -1.0] }], Z)?; .None } catch { t => .Some(t) } }
+
+test "a push or a hold that does nothing is refused" {
+    let .Some(Turned { skin: s, holds, pushes, known }) = known_named("arm 40 x 8 x 2", 0.0, 0.0) else { assert false; return }
+    assert trouble(s, holds.clone(), .Around { at: [20.0, 0.0, 9.0], wide: 4.0 }) == .Some(.NothingThere([20.0, 0.0, 9.0]))
+    assert trouble(s, [.Face([20.0, 0.0, -1.0])], .Around { at: [30.0, 0.0, -1.0], wide: 4.0 }) == .Some(.Both([30.0, 0.0, -1.0]))
+    assert trouble(s, holds.clone(), pushes[0].spot) == .None
+    // two bars, of which only one is held
+    let two = s.corners.clone()
+    for p in s.corners { two.push([p[0], p[1] + 20.0, p[2]]) }
+    let .Some(s) = Skin.new(two) else { assert false; return }
+    assert trouble(s, holds, .Around { at: [30.0, 20.0, 1.0], wide: 4.0 }) == .Some(.Loose)
+}
+
+test "layers that are pulled apart take less" {
+    // the arm sticks out along x. Printed standing on its end, the layers lie across it
+    let .Some(Turned { skin: s, holds, pushes, known }) = known_named("arm 40 x 8 x 2", 0.0, 0.0) else { assert false; return }
+    let .Some(m) = material_named("PETG") else { assert false; return }
+    let lying = s.bends(holds, pushes, Z)?.told(m, .Years, 1.0, .Force(1.0))
+    let standing = s.bends(holds, pushes, [1.0, 0.0, 0.0])?.told(m, .Years, 1.0, .Force(1.0))
+    assert !lying.layers && standing.layers
+    let .Some(strain) = known.strain else { assert false; return }
+    let used = strain / m.stiff / m.years
+    assert lying.uses.low < used && used < lying.uses.high
+    assert standing.uses.low < used / m.across && used / m.across < standing.uses.high
+    // half as much plastic carries half as much, and a place that is moved gets the same strain however soft the part is
+    let half = s.bends(holds, pushes, Z)?.told(m, .Years, 0.5, .Force(1.0))
+    assert (half.uses.high / lying.uses.high - 2.0).abs() < 1e-6 && (half.times / lying.times - 0.5).abs() < 1e-6
+    let moved = s.bends(holds, pushes, Z)?.told(m, .Moment, 0.5, .Move(2.0))
+    let full = s.bends(holds, pushes, Z)?.told(m, .Moment, 1.0, .Move(2.0))
+    assert (moved.uses.high / full.uses.high - 1.0).abs() < 1e-6 && (moved.force.high / full.force.high - 0.5).abs() < 1e-6
+    assert full.force.low < 2.0 * m.stiff / known.gives && 2.0 * m.stiff / known.gives < full.force.high
+}

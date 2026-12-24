@@ -27,7 +27,7 @@ struct Types { all: Vec<Declared>, written: Vec<str> }
 /// Refuses a type marked `pub` that has no `std.Show`, because `dbg` cannot print it
 fn shown_types(room: Room) -> str needs { Shop } fails { Fault, std.sys.IoError } {
     let types = Types { all: [], written: [] }
-    for package in ["cad", "kit", "check", "print", "files"] {
+    for package in ["cad", "kit", "check", "print", "files", "strength"] {
         for file in room.files(["$package/*.blood"])? {
             if file.ends_with("_tests.blood") || file.starts_with("print/pack/") || file.starts_with("print/example/") { continue }
             types.add(package, file, room.read(file)?)
@@ -36,7 +36,7 @@ fn shown_types(room: Room) -> str needs { Shop } fails { Fault, std.sys.IoError 
     for name in ["print/Mesh", "cad/Tolerance"] { need(types.has_text(name), "FAIL cannot find $name")? }
     let bad = types.problems()
     need(bad.is_empty(), "FAIL dbg cannot print every public type:\n${std.text.join(bad, "\n")}")?
-    "ok: dbg prints every public type of cad, kit, check, print and files, but for whole shapes and what holds one"
+    "ok: dbg prints every public type of cad, kit, check, print, files and strength, but for whole shapes and what holds one"
 }
 
 fn Declared.id(d: Declared) -> str { "${d.package}/${d.name}" }
