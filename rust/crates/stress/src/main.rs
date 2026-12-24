@@ -1,6 +1,8 @@
 //! `stress`, which runs whole families of hard cases
 
+use std::fs::{create_dir_all, write};
 use std::io::{Write as _, stdout};
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use bloodcad_stress::arrays::{Array, array_judge};
@@ -8,8 +10,8 @@ use bloodcad_stress::cases::{Case, Family};
 use bloodcad_stress::chains::{ChainVerdict, chain_judge, line_judge};
 use bloodcad_stress::cuts::{cut_judge, large_ball, large_lattice};
 use bloodcad_stress::digest::{
-    digest_array, digest_chain, digest_features, digest_flat, digest_grown, digest_machined,
-    digest_pair, digest_parts, digest_sizes, digest_skin,
+    digest_array, digest_chain, digest_features, digest_file, digest_flat, digest_grown,
+    digest_machined, digest_pair, digest_parts, digest_sizes, digest_skin,
 };
 use bloodcad_stress::drawings::{Flat, FlatVerdict, flat_judge};
 use bloodcad_stress::grown::{Grown, GrownVerdict, grown_judge};
@@ -17,6 +19,7 @@ use bloodcad_stress::judge::{Verdict, judge};
 use bloodcad_stress::known::{Known, KnownVerdict, known_judge};
 use bloodcad_stress::machined::Machined;
 use bloodcad_stress::skins::{Host, SkinVerdict, skin_judge};
+use bloodcad_stress::written::{FileVerdict, Written, file_judge};
 use eyre::{Result, bail};
 use mimalloc::MiMalloc;
 use rayon::prelude::*;
@@ -31,8 +34,10 @@ const USAGE: &str = "usage: stress pairs FAMILY|all FIRST_SEED COUNT           t
        stress skins FAMILY|all FIRST_SEED COUNT           random drawings raised from round walls, engraved and cut through
        stress fields FAMILY|all FIRST_SEED COUNT          offsets, lattices, sweeps, repairs and blends from a grid
        stress features FAMILY|all FIRST_SEED COUNT        what the finder says about parts with known holes, slots and steps
+       stress files FORMAT|all FIRST_SEED COUNT           files of other programs, one in four whole and the others damaged
+       stress save FORMAT|all FIRST_SEED COUNT FOLDER     the files of these seeds, for another program to read
        stress cuts ball|lattice TRIANGLES COUNT           pits in a large part, each with and without what the kernel leaves out
-       stress digest pairs|chains|parts|sizes|features|machined|arrays|drawings|skins|fields FAMILY|all FIRST_SEED COUNT   a line for each seed that changes with any bit
+       stress digest pairs|chains|parts|sizes|features|machined|arrays|drawings|skins|fields|files FAMILY|all FIRST_SEED COUNT   a line for each seed that changes with any bit
 The exit status is 0 when nothing is wrong, 1 when something is and 2 for a wrong command line";
 
 /// How many faulty seeds of a family get a line of their own
@@ -77,6 +82,12 @@ fn families<F: Copy>(all: &[F], name: &str, name_of: impl Fn(F) -> &'static str)
 /// What to do
 enum Command {
     Families(Task, Seeds),
+    /// Writes the files of seeds into a folder
+    Save {
+        formats: Vec<Written>,
+        seeds: Seeds,
+        folder: PathBuf,
+    },
     Cuts {
         part: LargePart,
         triangles: u32,
@@ -100,6 +111,7 @@ enum Task {
     Skins(Vec<Host>),
     Fields(Vec<Grown>),
     Features(Vec<Known>),
+    Files(Vec<Written>),
     DigestPairs(Vec<Family>),
     DigestChains(Vec<Family>),
     DigestParts(Vec<Family>),
@@ -110,6 +122,7 @@ enum Task {
     DigestDrawings(Vec<Flat>),
     DigestSkins(Vec<Host>),
     DigestFields(Vec<Grown>),
+    DigestFiles(Vec<Written>),
 }
 
 fn parse(args: &[String]) -> Option<Command> {
@@ -120,6 +133,7 @@ fn parse(args: &[String]) -> Option<Command> {
     let flats = |name: &str| families(&Flat::ALL, name, Flat::name);
     let hosts = |name: &str| families(&Host::ALL, name, Host::name);
     let grown = |name: &str| families(&Grown::ALL, name, Grown::name);
+    let formats = |name: &str| families(&Written::ALL, name, Written::name);
     let known = |name: &str| families(&Known::ALL, name, Known::name);
     let (task, first, count) = match *words.as_slice() {
         ["pairs", name, first, count] => (Task::Pairs(pairs(name)?), first, count),
@@ -129,6 +143,17 @@ fn parse(args: &[String]) -> Option<Command> {
         ["skins", name, first, count] => (Task::Skins(hosts(name)?), first, count),
         ["fields", name, first, count] => (Task::Fields(grown(name)?), first, count),
         ["features", name, first, count] => (Task::Features(known(name)?), first, count),
+        ["files", name, first, count] => (Task::Files(formats(name)?), first, count),
+        ["digest", "files", name, first, count] => {
+            (Task::DigestFiles(formats(name)?), first, count)
+        }
+        ["save", name, first, count, folder] => {
+            return Some(Command::Save {
+                formats: formats(name)?,
+                seeds: Seeds::parse(first, count)?,
+                folder: folder.into(),
+            });
+        }
         ["digest", "pairs", name, first, count] => (Task::DigestPairs(pairs(name)?), first, count),
         ["digest", "chains", name, first, count] => {
             (Task::DigestChains(pairs(name)?), first, count)
@@ -358,6 +383,37 @@ fn feature_campaign(family: Known, seeds: Seeds) -> Result<usize> {
     Ok(bad)
 }
 
+fn file_campaign(format: Written, seeds: Seeds) -> Result<usize> {
+    let name = format.name();
+    let verdicts = seeds.each(|seed| file_judge(format, seed));
+    let count = |is: fn(&FileVerdict) -> bool| verdicts.iter().filter(|(_, v)| is(v)).count();
+    let mut out = stdout().lock();
+    let faults = verdicts
+        .iter()
+        .filter_map(|(seed, v)| Some((seed, v.fault.as_ref()?)));
+    for (seed, fault) in faults.take(SHOWN) {
+        writeln!(out, "  {name} {seed} {fault}")?;
+    }
+    let bad = count(|v| v.fault.is_some());
+    writeln!(
+        out,
+        "{name}: {} files, {bad} wrong, {} refused",
+        seeds.count,
+        count(|v| v.is_refused),
+    )?;
+    Ok(bad)
+}
+
+fn save(formats: &[Written], seeds: Seeds, folder: &Path) -> Result<()> {
+    create_dir_all(folder)?;
+    for &format in formats {
+        for (seed, bytes) in seeds.each(|seed| format.sample(seed).bytes) {
+            write(folder.join(format!("{}-{seed}", format.name())), bytes)?;
+        }
+    }
+    Ok(())
+}
+
 fn digests<F: Copy + Sync>(
     families: &[F],
     name_of: impl Fn(F) -> &'static str,
@@ -407,6 +463,14 @@ fn main() -> Result<ExitCode> {
             triangles,
             count,
         }) => cut_campaign(part, triangles, count)?,
+        Some(Command::Save {
+            formats,
+            seeds,
+            folder,
+        }) => {
+            save(&formats, seeds, &folder)?;
+            0
+        }
         Some(Command::Families(task, seeds)) => run(task, seeds)?,
     };
     Ok(ExitCode::from(u8::from(bad > 0)))
@@ -454,6 +518,12 @@ fn run(task: Task, seeds: Seeds) -> Result<usize> {
                 .map(|f| feature_campaign(f, seeds))
                 .collect::<Result<_>>()?,
         ),
+        Task::Files(f) => total(
+            f.into_iter()
+                .map(|f| file_campaign(f, seeds))
+                .collect::<Result<_>>()?,
+        ),
+        Task::DigestFiles(f) => digests(&f, Written::name, seeds, digest_file)?,
         Task::DigestPairs(f) => digests(&f, Family::name, seeds, digest_pair)?,
         Task::DigestChains(f) => digests(&f, Family::name, seeds, digest_chain)?,
         Task::DigestParts(f) => digests(&f, Family::name, seeds, digest_parts)?,

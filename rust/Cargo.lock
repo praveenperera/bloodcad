@@ -165,10 +165,13 @@ name = "bloodcad-stress"
 version = "0.1.0"
 dependencies = [
  "bloodcad-check",
+ "bloodcad-files",
  "bloodcad-kernel",
  "eyre",
  "mimalloc",
+ "png",
  "rayon",
+ "zip",
 ]
 
 [[package]]
