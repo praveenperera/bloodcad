@@ -247,6 +247,19 @@ fn build() -> Result<Design> {
   then a grid: `.solid` is the part, and `.way` says how far off it is
 - Round edges behind the hollow, or take rounds larger than the wall. A smaller round leaves a sharp edge inside
 
+## Lofts and leaning walls
+
+- `solid_loft([(foot, GROUND), (neck, top)])?` is the solid through drawings on planes, a list of pairs. `course: .Smooth(0.5mm)` runs smooth
+  walls through all of them, which may leave the range of the drawings by that much, and `end_point: (0mm, 0mm, 60mm)` closes it in a tip. All
+  drawings need as many areas and holes. For a bottle, whose walls start in a direction, take the `loft` of outlines below
+- `drawing.extrude_shaped(20mm, taper: 5deg)?` leans every wall into the material. `twist: 90deg` turns it over the whole height,
+  `end_scale: 0.5` is the size of its end, reached slowly at both ends with `is_eased: true`, and `back: 5mm` goes on behind the plane
+- `solid.punch(drawing, on: top, depth: 8mm, draft: 5deg)?` cuts a drawing in from a plane, against the side that it faces. The hole gets narrower
+  on the way down, or wider for an angle below zero, and goes all the way through without a `depth`
+- `solid.draft(faces().at_angle(Z, 90deg), neutral: GROUND, angle: 3deg)?` tilts faces that are there, for a mold that opens the way that the
+  plane faces. Each turns around the line where it meets the plane
+- A wall that would close the shape or the hole before its end is refused
+
 ## Changes of a finished part
 
 - `part.drill(at: (0mm, 0mm, 5mm), way: -Z, radius: 2.1mm, head: .Countersink(4.2mm, 90deg))?` drills all the way through from where the drill

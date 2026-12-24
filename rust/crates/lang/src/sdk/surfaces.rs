@@ -1,5 +1,9 @@
 //! Curves in space, the smooth surfaces through them, and parts that get longer
 
+#[macro_use]
+mod options;
+mod leaning;
+
 use bloodcad::{
     Angle, Axis, ControlOptions, Direction, FreePatch, FreeSurface, GuidedLoft, Length, LineEnds,
     LoftEnd, Loop, Move, PatchOptions, Path, Plane, Point3, Result, Solid, SurfaceOptions,
@@ -67,6 +71,7 @@ pub(super) fn register(all: &mut Registry) {
     lofts(all);
     patches(all);
     stretches(all);
+    leaning::register(all);
 }
 
 fn wires(all: &mut Registry) {
