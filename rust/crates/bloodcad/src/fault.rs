@@ -148,8 +148,6 @@ codes! {
     NotOurs = "not_ours",
     /// The files of an earlier export list the parts in another order
     OrderChanged = "order_changed",
-    /// The files in a folder are not those of this design, or changed since they were written
-    Stale = "stale",
     /// Another export is writing into the same folder
     Busy = "busy",
     /// A face or an edge was picked on another solid
@@ -276,6 +274,16 @@ codes! {
     TooMuchStrain = "too_much_strain",
     /// A latch opens at less or more force than allowed
     WrongForce = "wrong_force",
+    /// Two parts run into each other as they move
+    Collides = "collides",
+    /// A part that rests on others is lifted by more than allowed as they move
+    Climbs = "climbs",
+    /// Nothing holds a loose part up
+    Falls = "falls",
+    /// Parts are joined and move against each other
+    Torn = "torn",
+    /// A part cannot follow its drive by this ratio or along this path
+    BadMove = "bad_move",
     /// The budget of the run is used up
     OverBudget = "budget",
 }

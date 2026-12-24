@@ -1,6 +1,9 @@
 //! Files for slicers
 
+mod files_in;
 mod report;
+
+pub use files_in::FilesIn;
 
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
@@ -65,9 +68,16 @@ impl Verified {
     }
 
     /// The same as the first export of a folder: the parts go on any plates, in any order, and
-    /// files of parts that are gone are taken away, unless somebody changed them
+    /// files of parts that are gone are taken away
+    ///
+    /// One of those that somebody changed stays, since it may be work, and [`Saved::leftover`] names
+    /// it. It belongs to the layout before: the numbers of parts in it no longer fit the new order,
+    /// so do not reload parts of this export into it
     ///
     /// Only for a folder whose files no OrcaSlicer project uses
+    ///
+    /// When it is cut off, files of two designs can be there, and [`Self::export`] refuses the folder
+    /// with [`FaultCode::OrderChanged`] until this has come to its end
     pub fn export_anew(&self, folder: &Path) -> Result<Export> {
         self.export_as(folder, Leftovers::Remove)
     }

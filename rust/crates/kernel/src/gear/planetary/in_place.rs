@@ -9,7 +9,9 @@ use super::{
 use crate::assembly::{Assembly, AssemblyError};
 use crate::gear::ring_fit::SLIP;
 use crate::gear::{GearError, GearGeometry, GearKind, Teeth, positive, radians};
-use crate::joint::JOINT_OPEN;
+use crate::joint::{JOINT_OPEN, JointFault};
+use crate::motion::{Motion, MotionError, MotionReport, PartMove};
+use crate::plane::Direction;
 use crate::tolerance::{REACH, Tolerance};
 use crate::trig::{cos, sin, tan};
 
@@ -171,6 +173,44 @@ fn widened(
 }
 
 impl PlanetarySet {
+    /// Proves that the gears keep their gap while they turn, and that the teeth hold the sun and
+    /// the planets in the ring
+    ///
+    /// [`JointFault::Slips`] tells that the sun falls out of the planets as hold 0, and the planets
+    /// out of the ring as hold 1
+    pub fn check(&self) -> Result<(), JointFault> {
+        self.check_gap()?;
+        self.check_hold()
+    }
+
+    fn check_gap(&self) -> Result<(), MotionError> {
+        // rounding may take a little off
+        let least = self.gap - 1e-6;
+        self.train.motion()?.check_clearance(least, self.gap / 10.0)
+    }
+
+    fn check_hold(&self) -> Result<(), JointFault> {
+        let train = &self.train;
+        let place = train.layout.planet_placements()[0].placement;
+        let planet = train.planet.solid.moved(place.map())?;
+        let ring = train.ring.solid.moved(train.ring_placement.map())?;
+        let pull = PartMove::Slide {
+            along: Direction::Z,
+            ratio: 1.0,
+        };
+        let holds = [(&train.sun.solid, &planet), (&planet, &ring)];
+        for (hold, (inner, outer)) in holds.into_iter().enumerate() {
+            // a little more than the play, as teeth that only touch are not held yet
+            let m = Motion::new(0.0, 1.1 * self.play)?
+                .with_part("inner", inner.clone(), &[pull])?
+                .with_part("outer", outer.clone(), &[])?;
+            if !matches!(m.check(0.01)?, MotionReport::Collides(_)) {
+                return Err(JointFault::Slips { hold });
+            }
+        }
+        Ok(())
+    }
+
     /// The train as named parts in their places, which the parts for the printer keep too
     pub fn assembly(&self, name: &str) -> Result<Assembly, AssemblyError> {
         Ok(self.train.assembly(name)?.printed_together())

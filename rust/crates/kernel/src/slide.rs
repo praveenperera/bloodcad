@@ -5,7 +5,7 @@
 
 mod contact;
 mod thin;
-mod touch;
+pub(crate) mod touch;
 
 use std::fmt;
 

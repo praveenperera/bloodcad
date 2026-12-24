@@ -124,3 +124,24 @@ pub(crate) fn read_limited(path: &Path, most: usize) -> Result<Vec<u8>> {
 pub(super) fn hash(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
+
+/// What is at a path that a file may have
+pub(super) enum There {
+    Nothing,
+    /// A file, by the hash of its contents
+    File(String),
+    /// A folder or a link
+    Other,
+}
+
+pub(super) fn there(path: &Path) -> Result<There> {
+    let unread = |e| no_file(path, "could not read it", &e);
+    match fs::symlink_metadata(path) {
+        Ok(found) if found.is_file() => {}
+        Ok(_) => return Ok(There::Other),
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(There::Nothing),
+        Err(e) => return Err(unread(e)),
+    }
+    let bytes = fs::read(path).map_err(unread)?;
+    Ok(There::File(hash(&bytes)))
+}

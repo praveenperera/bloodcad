@@ -81,3 +81,31 @@ fn step_drives_move_their_wheel_as_the_pin_does_and_hold_it() {
     let (refused, compared) = judged(Mechanism::Steps, 0..16);
     assert!(refused <= 4 && compared > 900, "{refused} {compared}");
 }
+
+#[test]
+fn boxes_that_slide_or_turn_stop_at_the_first_wall_in_their_way_however_thin() {
+    let (refused, compared) = judged(Mechanism::Rails, 0..300);
+    assert!(refused == 0 && compared > 330, "{refused} {compared}");
+    // some arms are in a wall from the start, which has no truth here
+    let (refused, compared) = judged(Mechanism::Arms, 0..300);
+    assert!(refused <= 16 && compared > 320, "{refused} {compared}");
+}
+
+#[test]
+fn pendulums_meet_when_their_corners_do() {
+    let (refused, compared) = judged(Mechanism::Swings, 0..100);
+    assert!(refused == 0 && compared > 39_000, "{refused} {compared}");
+}
+
+#[test]
+fn sleds_rest_on_the_highest_rib_under_them_and_run_into_no_other() {
+    // a rib that stands in the way of a sled is a collision and no place to rest
+    let (refused, compared) = judged(Mechanism::Sleds, 0..300);
+    assert!(refused <= 114 && compared > 740, "{refused} {compared}");
+}
+
+#[test]
+fn a_round_knob_goes_as_far_in_its_hole_as_the_judge_of_files_says() {
+    let (refused, compared) = judged(Mechanism::Knobs, 2001..2013);
+    assert!(refused == 0 && compared > 12, "{refused} {compared}");
+}

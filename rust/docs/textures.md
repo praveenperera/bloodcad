@@ -5,7 +5,8 @@ A knob needs grooves for the hand, and a vase may want waves, scales or leather 
 
 ```rust
 use bloodcad::{
-    Direction, Grip, GripEnd, GripPattern, HeightMap, OpenEnds, Point3, Solid, Texture, TextureSpan, degrees, mm,
+    Direction, FreeSurface, Grip, GripEnd, GripPattern, HeightMap, Length, OpenEnds, Point3, Solid, SurfaceOptions, Texture,
+    TextureSpan, WallSide, degrees, mm,
 };
 
 fn main() -> bloodcad::Result<()> {
@@ -47,6 +48,19 @@ fn main() -> bloodcad::Result<()> {
     };
     let raised = knob.raised_texture(&map, &side, patch)?;
     assert!(raised.solid.volume() > knob.volume());
+
+    // a cover with a round ridge, which is no simple shape, and a texture over all of its front
+    let ridge = |along: f64, up: f64| {
+        let height = mm(4.0) * (std::f64::consts::PI * along).sin();
+        Point3::new(mm(30.0) * along, mm(20.0) * up, height)
+    };
+    let cover = FreeSurface::along(3, 9, SurfaceOptions::default(), ridge)?;
+    let wall = cover.with_thickness(mm(2.0), WallSide::Back)?;
+    let front = cover.whole_skin(Length::ZERO)?;
+    let size = front.size();
+    let scales = Texture::new(TextureSpan::Width(size.x - mm(0.1)), size.y - mm(0.1));
+    let covered = wall.raised_free_texture(&map, &front, scales)?;
+    assert!(covered.solid.volume() > wall.volume());
     Ok(())
 }
 ```
@@ -63,4 +77,8 @@ fn main() -> bloodcad::Result<()> {
 - `cell` is the resolution. Cells join where the map is flat, so a finer one costs little there. On a face that gets narrower the cells do too, and
   `least_cell` and `largest_cell` tell how much
 - `overhang` tells how far the steepest place leans out when the part stands upright
+- A free surface has no skin that the solid knows, so the surface itself gives one: `skin_at` at shares of its rows and columns, or
+  `whole_skin` in the middle of all of it. Both take how far the face of the part lies in front of the surface: 0 for a filled one, and
+  minus the wall for the other side of `WallSide::Back`. `raised_free_texture` and `engraved_free_texture` lay the map on it. It
+  stretches with the surface, and `skew` tells how far its corners leave a right angle. Drawings go onto such a face with `raised_along`
 - A relief or a depth has to be larger than the facets of the part are off, a few hundredths of a mm. The fault says from where on it shows

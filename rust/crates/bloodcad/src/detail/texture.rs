@@ -2,7 +2,9 @@
 
 use std::sync::Arc;
 
-use bloodcad_kernel::{self as kernel, HeightMapError, TextureEnd, TextureShape, Tolerance};
+use bloodcad_kernel::{
+    self as kernel, HeightMapError, TextureEnd, TextureScale, TextureShape, Tolerance,
+};
 use bloodcad_units::{Angle, Length, Quantity};
 
 use super::Skin;
@@ -16,7 +18,7 @@ use crate::solid::Solid;
 /// A number stands for the height in the middle of its pixel, and the heights between run straight
 /// from one to the next
 #[derive(Clone, Debug, PartialEq)]
-pub struct HeightMap(Arc<kernel::HeightMap>);
+pub struct HeightMap(pub(super) Arc<kernel::HeightMap>);
 
 impl HeightMap {
     /// Takes rows of numbers from 0 to 1, all of the same length, and at least two of each
@@ -137,7 +139,7 @@ impl Texture {
         }
     }
 
-    fn options(&self, relief: f64, ends: OpenEnds) -> kernel::TextureOptions {
+    pub(super) fn options(&self, relief: f64, ends: OpenEnds) -> kernel::TextureOptions {
         let end = |is_open: bool| {
             if is_open {
                 TextureEnd::Open
@@ -174,6 +176,9 @@ pub struct Textured {
     pub least_cell: Point2,
     /// The same of the largest cells
     pub largest_cell: Point2,
+    /// The most by which the corner of a cell misses a right angle. 0 except on a free surface, whose
+    /// rows and columns may cross at a slant
+    pub skew: Angle,
     /// Triangles of the textured face
     pub triangles: usize,
     /// How far the map stays off the surface where it comes closest, so that no scraps of the old
@@ -191,6 +196,10 @@ impl Textured {
             cell: t.cell.into(),
             least_cell: t.least_cell().into(),
             largest_cell: t.largest_cell().into(),
+            skew: Angle::degrees(match t.scale {
+                TextureScale::Free { skew, .. } => skew,
+                _ => 0.0,
+            }),
             triangles: t.triangles,
             margin: Length::mm(t.margin),
             overhang: Angle::degrees(t.overhang),
@@ -271,7 +280,7 @@ impl Solid {
         })
     }
 
-    fn textured(
+    pub(super) fn textured(
         &self,
         step: Step,
         texture: Texture,
