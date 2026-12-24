@@ -1,9 +1,10 @@
 //! The two proofs of the triangles in a file, of which neither excuses the other
 
-use bloodcad_kernel::{Mesh as Triangles, ORIGIN, ShapeErrorKind};
+use bloodcad_check::NamedMesh;
+use bloodcad_kernel::{Mesh as Triangles, ORIGIN, RoundOptions, ShapeErrorKind, cylinder};
 
 use super::super::Outcome::{Failed, Passed};
-use super::super::file::judged;
+use super::super::file::{judged, sharing_bodies};
 use super::*;
 
 /// An STL file of triangles, as some other program could write it
@@ -23,17 +24,23 @@ fn triangles_of(blocks: &[Solid]) -> Vec<[V3; 3]> {
     blocks.iter().flat_map(Solid::places).collect()
 }
 
+/// What the judge reads in a file, and all that it says about it
+fn read(file: &[u8]) -> (Option<NamedMesh>, Vec<Answer>) {
+    let block = thing(&cube(1.0, 1.0, 1.0, ORIGIN));
+    let design = Design::new(&Printer::unmeasured(), vec![block], vec![], vec![]).unwrap();
+    let mut answers = Vec::new();
+    let mesh = judged(file, &design.piece_set().pieces[0], "", &mut answers).unwrap();
+    (mesh, answers)
+}
+
 /// All that the judge says about triangles
 fn answers_to(places: &[[V3; 3]]) -> Vec<Answer> {
     of_file(&stl(places))
 }
 
 fn of_file(file: &[u8]) -> Vec<Answer> {
-    let block = thing(&cube(1.0, 1.0, 1.0, ORIGIN));
-    let design = Design::new(&Printer::unmeasured(), vec![block], vec![], vec![]).unwrap();
-    let mut answers = Vec::new();
-    let piece = &design.piece_set().pieces[0];
-    assert_eq!(judged(file, piece, "", &mut answers), Ok(true));
+    let (mesh, answers) = read(file);
+    assert!(mesh.is_some());
     answers
 }
 
@@ -118,4 +125,24 @@ fn triangles_that_only_the_judge_finds_faulty_are_refused() {
     open.truncate(84 + 11 * 50);
     open[80] = 11;
     assert_eq!(told(&of_file(&open))[0], (Subject::Closed, Some(Failed)));
+}
+
+#[test]
+fn bodies_that_share_a_tooth_beside_a_wide_and_thin_overlap_are_refused_by_the_judge_alone() {
+    let round = |radius| cylinder(radius, 100.0, RoundOptions::default()).unwrap();
+    let mesh = |s: &Solid| {
+        read(&stl(&triangles_of(std::slice::from_ref(s))))
+            .0
+            .unwrap()
+    };
+    let hole = cube(100.0, 100.0, 100.0, v3(0.0, 0.0, 50.0));
+    let hole = mesh(&hole.cut(&round(40.0)).unwrap());
+    // the plug alone shares less with the block than a slicer cares about
+    let plug = round(40.0005);
+    let sharing = |plug: &Solid| sharing_bodies(&[hole.clone(), mesh(plug)]).unwrap();
+    assert_eq!(sharing(&plug), []);
+    for size in [2.0, 1.0, 0.2] {
+        let tooth = cube(2.0 * size, size, size, v3(40.0, 0.0, 50.0));
+        assert_eq!(sharing(&plug.union(&tooth).unwrap()), [(0, 1)], "{size} mm");
+    }
 }
