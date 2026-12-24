@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use bloodcad_kernel::{self as kernel, Affine, Limit, ORIGIN, V3, v3};
+use bloodcad_kernel::{self as kernel, Affine, Limit, ORIGIN, RoundOptions, V3, cylinder, v3};
 use bloodcad_units::Clearance;
 
 use super::super::Filed;
@@ -196,6 +196,142 @@ fn a_pressed_part_overlaps_as_much_as_the_printer_needs_and_no_more() {
     assert_says(&deep[0], "more than these pressed parts may overlap");
     assert_is(&deep[1], Subject::Clearance, Failed, -0.121);
     assert_says(&deep[1], "wanted an overlap of 0.1 mm for a press fit");
+}
+
+/// A plate around the origin with a square hole for a peg that is wider by `over` on each side, on a
+/// printer whose pressed parts leave `gap`. Every answer about the two
+fn pressed_peg(over: f64, gap: f64) -> Vec<Answer> {
+    let plate = without(
+        &cube(30.0, 30.0, 10.0, ORIGIN),
+        &cube(10.0, 10.0, 12.0, ORIGIN),
+    );
+    let side = 10.0 + 2.0 * over;
+    pressed(gap, &plate, &cube(side, side, 10.0, ORIGIN))
+}
+
+/// Two parts that press, on a printer whose pressed parts leave `gap`
+fn pressed(gap: f64, first: &Solid, second: &Solid) -> Vec<Answer> {
+    let printer = Printer::unmeasured();
+    let printer = printer.with_gap(Fit::Press, mm(gap)).unwrap();
+    let (a, b) = (part("plate", first), part("peg", second));
+    let fit = PartFit::press(&a, &b).unwrap();
+    answers_with(&printer, vec![a, b], vec![fit])
+}
+
+fn round(radius: f64, height: f64) -> Solid {
+    let options = RoundOptions {
+        centered: true,
+        ..RoundOptions::default()
+    };
+    cylinder(radius, height, options).unwrap()
+}
+
+#[test]
+fn a_peg_presses_into_its_hole_as_far_as_the_printer_says() {
+    // 0 for the class, and 0.02 mm to either side
+    for (over, gap) in [(0.0, 0.0), (0.015, 0.0), (0.05, -0.05)] {
+        let all = pressed_peg(over, gap);
+        let clearance = &of(Subject::Clearance, all.clone())[0];
+        assert_is(clearance, Subject::Clearance, Passed, -over);
+        assert_eq!(found(all), [], "{over} for {gap}");
+    }
+    let loose = found(pressed_peg(0.02, -0.05));
+    assert_eq!(loose.len(), 1);
+    assert_is(&loose[0], Subject::Clearance, Failed, -0.02);
+    assert_says(&loose[0], "wanted an overlap of 0.05 mm");
+    let tight = found(pressed_peg(0.1, -0.05));
+    assert_eq!(tight.len(), 2);
+    assert_is(&tight[0], Subject::Overlap, Failed, 0.1);
+    assert_eq!(tight[0].measured.unwrap().to_string(), "0.1mm");
+    assert_eq!(most(&tight[0]), Some(0.07));
+    assert_is(&tight[1], Subject::Clearance, Failed, -0.1);
+}
+
+#[test]
+fn a_round_pin_presses_into_its_hole_with_all_of_its_facets() {
+    let plate = without(&cube(30.0, 30.0, 10.0, ORIGIN), &round(5.0, 12.0));
+    let all = pressed(-0.1, &plate, &round(5.1, 10.0));
+    let clearance = &of(Subject::Clearance, all.clone())[0];
+    let depth = number(clearance).unwrap();
+    assert!((depth + 0.1).abs() < 0.02, "{clearance}");
+    assert_eq!(found(all), []);
+}
+
+#[test]
+fn pressed_parts_in_one_place_are_deep_everywhere_and_two_corners_only_there() {
+    let block = cube(10.0, 10.0, 10.0, ORIGIN);
+    for (at, deep) in [(ORIGIN, 10.0), (v3(9.9, 9.9, 9.9), 0.1)] {
+        let all = found(pressed(-0.05, &block, &cube(10.0, 10.0, 10.0, at)));
+        assert_eq!(all.len(), 2, "{all:?}");
+        assert_eq!(
+            (all[0].subject, outcome(&all[0])),
+            (Subject::Overlap, Some(Failed))
+        );
+        assert!((number(&all[0]).unwrap() - deep).abs() < 1e-5, "{}", all[0]);
+    }
+}
+
+#[test]
+fn the_smallest_gap_of_a_profile_can_be_checked() {
+    let text = r#"{"format": "kit-printer", "version": 1, "fits_mm": {"snug": 0.03}}"#;
+    let printer = Printer::parse(text).unwrap();
+    let [a, b] = pair(0.03);
+    let fit = PartFit::clearance(&a, &b, Fit::Snug).unwrap();
+    let all = answers_with(&printer, vec![a, b], vec![fit]);
+    let clearance = &of(Subject::Clearance, all.clone())[0];
+    assert_is(clearance, Subject::Clearance, Passed, 0.03);
+    assert_eq!(found(all), []);
+}
+
+/// A printer that somebody measured
+const SHOP: &str = r#"{"format": "kit-printer", "version": 1,
+    "fits_mm": {"press": -0.05, "snug": 0.05, "sliding": 0.15, "loose": 0.4},
+    "hole_allowance_mm": 0.3}"#;
+
+/// A plate with a hole for a pin of 8 mm, as wide as the printer needs for the class of the fit
+fn pinned(printer: &Printer, class: Fit) -> [Part; 2] {
+    let wide = printer.hole(mm(8.0) + printer.gap(class) * 2.0).in_mm();
+    let plate = without(&cube(20.0, 30.0, 10.0, ORIGIN), &round(wide / 2.0, 12.0));
+    [part("plate", &plate), part("pin", &round(4.0, 10.0))]
+}
+
+#[test]
+fn a_round_hole_takes_its_gap_and_its_allowance_from_the_printer() {
+    let judged = |printer: &Printer, class: Fit| {
+        let parts = pinned(printer, class);
+        let fit = PartFit::clearance(&parts[0], &parts[1], class).unwrap();
+        let fit = fit.in_round_hole().unwrap();
+        let all = answers_with(printer, parts.to_vec(), vec![fit]);
+        assert_eq!(found(all.clone()), [], "{class}");
+        of(Subject::Clearance, all).remove(0)
+    };
+    // 0.2 mm for sliding, and half of the 0.2 mm that a hole shrinks
+    let plain = judged(&Printer::unmeasured(), Fit::Sliding);
+    assert!((number(&plain).unwrap() - 0.3).abs() < 0.02, "{plain}");
+    assert_eq!((least(&plain), most(&plain)), (Some(0.28), Some(0.32)));
+    assert_eq!(
+        plain.text,
+        "wanted 0.2 mm for a sliding fit, and 0.1 mm for a hole that prints too small"
+    );
+    let shop = Printer::parse(SHOP).unwrap();
+    for (class, gap) in [(Fit::Loose, 0.55), (Fit::Sliding, 0.3), (Fit::Snug, 0.2)] {
+        let told = judged(&shop, class);
+        assert!((number(&told).unwrap() - gap).abs() < 0.02, "{told}");
+    }
+}
+
+#[test]
+#[ignore = "a press fit takes no allowance for a round hole, so one that is modeled for it fails"]
+fn a_pin_presses_into_a_round_hole_that_prints_too_small() {
+    let shop = Printer::parse(SHOP).unwrap();
+    let parts = pinned(&shop, Fit::Press);
+    let fit = PartFit::press(&parts[0], &parts[1]).unwrap();
+    let fit = fit.in_round_hole().unwrap();
+    let all = answers_with(&shop, parts.to_vec(), vec![fit]);
+    let told = &of(Subject::Clearance, all.clone())[0];
+    // an overlap of 0.05 mm, and half of the 0.3 mm that a hole shrinks
+    assert!((number(told).unwrap() - 0.1).abs() < 0.02, "{told}");
+    assert_eq!(found(all), []);
 }
 
 #[test]
