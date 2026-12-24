@@ -4,7 +4,7 @@ use std::f64::consts::PI;
 
 use bloodcad_kernel::{
     Affine, EdgeError, EdgeFinish, EditError, Feature, FeatureKind, Loop, RemoveError,
-    ShapeErrorKind, Solid, V3, v2, v3,
+    ShapeErrorKind, Solid, V3, trig, v2, v3,
 };
 
 use super::parts::{
@@ -110,7 +110,7 @@ fn an_edge_between_circles_with_other_corners_gets_sharp_and_round() {
     let circle = |(z, radius, count): (f64, f64, u32)| {
         (0..count).map(move |i| {
             let a = 2.0 * PI * f64::from(i) / f64::from(count);
-            v3(radius * a.cos(), radius * a.sin(), z)
+            v3(radius * trig::cos(a), radius * trig::sin(a), z)
         })
     };
     let rings = [(0.0, 11.0, 90), (6.0, 11.0, 90), (7.0, 10.0, 64)];
@@ -134,7 +134,7 @@ fn an_edge_between_circles_with_other_corners_gets_sharp_and_round() {
 
 /// A wedge with a rounded tip, which turns by 160 degrees
 fn rounded_wedge(radius: f64) -> Solid {
-    let deep = 30.0 * (PI / 18.0).tan();
+    let deep = 30.0 * trig::tan(PI / 18.0);
     let outline = Loop::polygon(&[v2(0.0, 0.0), v2(30.0, -deep), v2(30.0, deep)]);
     let sharp = raised(outline.unwrap(), 5.0, STANDARD);
     rounded(&sharp, &[v3(0.0, 0.0, 2.5)], radius)

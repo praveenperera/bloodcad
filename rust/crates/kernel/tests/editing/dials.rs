@@ -2,7 +2,7 @@
 
 use bloodcad_kernel::{
     Affine, Direction, DrillHead, EditError, Loop, Path, Plane, Profile, RingOptions, Solid,
-    Surface, V3, extrude, sphere, v2, v3,
+    Surface, V3, extrude, sphere, trig, v2, v3,
 };
 
 use super::parts::{
@@ -245,7 +245,7 @@ fn mounts(dome: f64, rib: f64, hex: f64) -> Solid {
     let s = with(&s, &wedge.moved(Affine::onto(place.unwrap())).unwrap());
     let corners: Vec<_> = (0..6)
         .map(|i| f64::from(i) * std::f64::consts::PI / 3.0)
-        .map(|a| v2(6.0 * a.cos(), 6.0 * a.sin()))
+        .map(|a| v2(6.0 * trig::cos(a), 6.0 * trig::sin(a)))
         .collect();
     let hexagon = raised(Loop::polygon(&corners).unwrap(), hex, STANDARD);
     with(

@@ -4,7 +4,7 @@ use std::f64::consts::PI;
 
 use bloodcad_kernel::{
     Affine, Affine2, ChosenFaces, Direction, DrillHead, FeatureKind, Loop, RemoveError, Solid,
-    Surface, V3, v2, v3,
+    Surface, V3, trig, v2, v3,
 };
 
 use super::parts::{
@@ -115,7 +115,7 @@ fn a_hole_into_a_tunnel_that_closes_makes_no_new_opening() {
 
 /// A disk with three slots that follow a circle, so that a ring stays inside of them
 fn guard() -> Solid {
-    let on_circle = |r: f64, a: f64| v2(r * a.cos(), r * a.sin());
+    let on_circle = |r: f64, a: f64| v2(r * trig::cos(a), r * trig::sin(a));
     let ring = without(
         &pin(14.0, 6.0, [0.0, 0.0, -2.0]),
         &pin(10.0, 8.0, [0.0, 0.0, -3.0]),
