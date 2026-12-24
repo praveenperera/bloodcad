@@ -95,4 +95,5 @@ A checksum that agrees tells that nothing broke on the way. It comes from the sa
 ## Update and remove
 
 Run the installer again for the newest release. The files that you put into the folder yourself stay there. To remove it all, delete the folder,
-and the line in the start file of your shell.
+and the line in the start file of your shell. On Windows an export
+also leaves an empty file in the temporary folder, `bloodcad-` with a long number and `.lock`, which you can delete while no export runs.

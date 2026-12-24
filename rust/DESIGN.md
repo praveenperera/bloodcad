@@ -185,6 +185,8 @@ What a release promises, and what sees to it:
 - **It runs on older systems.** The programs for Linux have the C library inside, those for Windows the library of the compiler, and those for macOS are
   built for version 11. `try.sh` looks into each program for that
 - **The same bytes everywhere.** `try.sh` exports four models on each system. No archive is kept before all systems have made the same files
+- **One export at a time.** Two into one folder must not mix. Windows locks no folders, so there an empty file in the temporary folder stands for each,
+  and the run tests that on Windows itself
 - **Licences.** The crate `release` reads what Cargo knows about each dependency, also those that only build or test. A licence that is not in its list,
   or that it cannot read, fails its test, and so the checks of every push. The list is in `crates/release/src/licence.rs`
 - **Papers.** Each archive has `LICENSE`, `NOTICES.md`, `LICENSES.txt` with the text for each package that goes into a program, and
