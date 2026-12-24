@@ -177,6 +177,7 @@ pub fn Solid.faces_at(s: Solid, places: [V3], smooth: bool = true) -> ChosenFace
     let out: Vec<u64> = []
     let seen: Vec<bool> = Vec.filled(s.triangle_count(), false)
     let least = if smooth { SAME_FACE } else { 1.0 - 1e-9 }
+    let seeds: Vec<Vec<u64>> = []
     for at in places {
         let best: Option<u64> = .None
         let nearest = PICK
@@ -201,6 +202,7 @@ pub fn Solid.faces_at(s: Solid, places: [V3], smooth: bool = true) -> ChosenFace
             }
         }
         for (t, gap) in near { if gap <= nearest + SAME_PLACE && !own[t] { fail .Unclear } }
+        seeds.push([t for (t, gap) in near if gap <= nearest + SAME_PLACE])
     }
-    core(try s.choose_faces(out))?
+    ChosenFaces { from: .Places(seeds), ..core(try s.choose_faces(out))? }
 }

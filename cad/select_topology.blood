@@ -161,7 +161,7 @@ pub fn Topology.pick_faces(t: Topology, faces: [Face]) -> ChosenFaces fails { In
         t.own_face(f)?
         for k in f.triangles { triangles.push(k) }
     }
-    ChosenFaces { of: t.of.solid, triangles: sorted_once(move triangles) }
+    ChosenFaces { of: t.of.solid, triangles: sorted_once(move triangles), from: .Faces }
 }
 
 /// Several edges as one selection for operations such as rounding

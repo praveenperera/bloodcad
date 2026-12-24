@@ -41,15 +41,15 @@ fn Topology.edge_strips(t: Topology, heads: bool) -> Vec<bool> {
 /// grow or shrink. Rounds and chamfers keep their size and follow the faces that they run between, and so does the countersink
 /// of a screw hole. So a plate gets thicker, a boss longer, or a pocket wider, however many holes and rounds are in it
 ///
-/// All other faces stay, where `move_faces` takes along what goes on smoothly from the chosen ones. Fails with `BadEdge` where
+/// All other faces stay, where `move_faces` takes along what goes on smoothly from the chosen ones. So of a choice by places only
+/// the faces right there move, and it fails with `Unclear` when a place lies on an edge. Fails with `BadEdge` where
 /// a face between cannot follow, and with `TooLarge` when a face would vanish or run into another one
 pub fn push_faces(s: Solid, faces: ChosenFaces, distance: f64) -> Solid fails { FeatureError } {
     if !(distance.abs() <= REACH) || distance == 0.0 { fail .BadSize }
     let t = s.known_topology()?
     let moves: Vec<FaceMove> = Vec.filled(t.faces.len(), FaceMove.none())
     let strips = t.edge_strips(true)
-    for k in core(try faces.triangles_on(s))? {
-        let f = t.face_of[k]
+    for f in faces.meant_on(t)? {
         strips[f] = false
         moves[f] = match t.faces[f].surface {
             .Flat { outward, .. } => FaceMove { shift: outward.v.times(distance), wider: 0.0 }

@@ -26,10 +26,10 @@ pub fn stretch(s: Solid, at: Plane, distance: f64) -> Solid fails { FeatureError
 /// solid runs straight, as `stretch` does at a plane there
 ///
 /// So the rounds and holes at that end keep their size, and what lies behind that place stays. Everything else in front of it
-/// moves along. Fails with `NotFlat` when the face is not flat, and with `TooLarge` when a negative distance is
+/// moves along. Of a choice by places the face right there counts, without the rounds beside it. Fails with `NotFlat` when the face is not flat, and with `TooLarge` when a negative distance is
 /// longer than the straight piece
 pub fn stretch_face(s: Solid, face: ChosenFaces, distance: f64) -> Solid fails { FeatureError } {
-    let on = s.sketch_plane(.Some(face.clone()))?
+    let on = s.sketch_plane(.Some(s.face_meant(face)?))?
     let normal = on.normal().vector()
     // the heights over the face where something does not run straight, from the top down
     let spans: Vec<(f64, f64)> = []
@@ -52,6 +52,15 @@ pub fn stretch_face(s: Solid, face: ChosenFaces, distance: f64) -> Solid fails {
         return stretch(s, core(try Plane.facing(on.origin().plus(normal.times(height)), on.normal()))?, distance)?
     }
     fail .NotFlat
+}
+
+/// The one face that a place chose. Other choices stay as they are
+fn Solid.face_meant(s: Solid, face: ChosenFaces) -> ChosenFaces fails { FeatureError } {
+    if !(face.from is .Places(_)) { return face.clone() }
+    let t = s.known_topology()?
+    let all: Vec<u64> = []
+    for f in face.meant_on(t)? { for k in t.faces[f].triangles { all.push(k) } }
+    core(try s.choose_faces(all))?
 }
 
 /// What a stretch does along a direction, in heights over the plane
@@ -311,12 +320,15 @@ fn Solid.is_straight_between(s: Solid, at: Plane, low: f64) -> bool {
 /// Whether a triangle runs along a direction, and is not a facet of a round face that turns away from it
 fn Solid.runs_along(s: Solid, t: u64, way: V3) -> bool {
     // the first facets of a fine round lean so little that only the surface tells them from a flat wall
-    if s.faces.surfaces[s.faces.of[t].index].turns_away_from(way) { return false }
+    let surface = s.faces.surfaces[s.faces.of[t].index]
+    if surface.turns_away_from(way) { return false }
+    // the rounding of a file can move two corners apart by twice as much, which tilts the facets of a wall far from the origin
+    let loose = if surface is .Unknown { within, .. } { 2.0 * within } else { 0.0 }
     let p = s.triangle(t)
     let longest = p[0].minus(p[1]).len().max(p[1].minus(p[2]).len()).max(p[2].minus(p[0]).len())
     // a sliver has no clear direction, but it cannot lead anywhere either
     let n = s.normal(t)
-    n.dot(way).abs() <= LEAN * n.len() + 1e-5 * longest
+    n.dot(way).abs() <= LEAN * n.len() + loose.max(1e-5) * longest
 }
 
 /// The sine of the largest angle between a wall and a direction that it still runs along
