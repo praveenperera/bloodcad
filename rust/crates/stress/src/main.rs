@@ -16,6 +16,8 @@ use bloodcad_stress::grown::{Grown, GrownVerdict, grown_judge};
 use bloodcad_stress::judge::{Verdict, judge};
 use bloodcad_stress::known::{Known, KnownVerdict, known_judge};
 use bloodcad_stress::machined::Machined;
+use bloodcad_stress::shown::{ShownVerdict, shown_judge};
+use bloodcad_stress::stored::Digits;
 use eyre::{Result, bail};
 use mimalloc::MiMalloc;
 use rayon::prelude::*;
@@ -29,6 +31,7 @@ const USAGE: &str = "usage: stress pairs FAMILY|all FIRST_SEED COUNT           t
        stress drawings FAMILY|all FIRST_SEED COUNT        Booleans, offsets and cut corners of flat drawings
        stress fields FAMILY|all FIRST_SEED COUNT          offsets, lattices, sweeps, repairs and blends from a grid
        stress features FAMILY|all FIRST_SEED COUNT        what the finder says about parts with known holes, slots and steps
+       stress shown FAMILY|all FIRST_SEED COUNT           surfaces found in files against those the part was made with
        stress cuts ball|lattice TRIANGLES COUNT           pits in a large part, each with and without what the kernel leaves out
        stress digest pairs|chains|parts|sizes|features|machined|stored|files|arrays|drawings|fields FAMILY|all FIRST_SEED COUNT   a line for each seed that changes with any bit
 The exit status is 0 when nothing is wrong, 1 when something is and 2 for a wrong command line";
@@ -97,6 +100,7 @@ enum Task {
     Drawings(Vec<Flat>),
     Fields(Vec<Grown>),
     Features(Vec<Known>),
+    Shown(Vec<Machined>),
     DigestPairs(Vec<Family>),
     DigestChains(Vec<Family>),
     DigestParts(Vec<Family>),
@@ -125,6 +129,7 @@ fn parse(args: &[String]) -> Option<Command> {
         ["drawings", name, first, count] => (Task::Drawings(flats(name)?), first, count),
         ["fields", name, first, count] => (Task::Fields(grown(name)?), first, count),
         ["features", name, first, count] => (Task::Features(known(name)?), first, count),
+        ["shown", name, first, count] => (Task::Shown(machined(name)?), first, count),
         ["digest", "pairs", name, first, count] => (Task::DigestPairs(pairs(name)?), first, count),
         ["digest", "chains", name, first, count] => {
             (Task::DigestChains(pairs(name)?), first, count)
@@ -339,6 +344,49 @@ fn feature_campaign(family: Known, seeds: Seeds) -> Result<usize> {
     Ok(bad)
 }
 
+fn shown_campaign(family: Machined, seeds: Seeds) -> Result<usize> {
+    let name = family.name();
+    let mut out = stdout().lock();
+    let mut bad = 0;
+    let kinds = [
+        ("binary", Digits::Binary),
+        ("4 decimals", Digits::Decimal(4)),
+        ("3 decimals", Digits::Decimal(3)),
+    ];
+    for (file, digits) in kinds {
+        let verdicts: Vec<(u64, ShownVerdict)> = seeds
+            .each(|seed| shown_judge(family, seed, digits).ok())
+            .into_iter()
+            .filter_map(|(seed, v)| Some((seed, v?)))
+            .collect();
+        let faulty = || verdicts.iter().filter(|(_, v)| !v.faults.is_empty());
+        for (seed, v) in faulty().take(SHOWN) {
+            writeln!(out, "  {name} {seed} {file} {}", v.faults.join(", "))?;
+        }
+        for (seed, v) in verdicts
+            .iter()
+            .filter(|(_, v)| !v.missed.is_empty())
+            .take(SHOWN)
+        {
+            writeln!(out, "  {name} {seed} {file} missed {}", v.missed.join(", "))?;
+        }
+        let sum =
+            |of: fn(&ShownVerdict) -> usize| verdicts.iter().map(|(_, v)| of(v)).sum::<usize>();
+        writeln!(
+            out,
+            "{name}, {file}: {} parts, {} are no solids, {} round faces, {} missed, {} alike, {} parts wrong",
+            seeds.count,
+            seeds.count - verdicts.len() as u64,
+            sum(|v| v.faces),
+            sum(|v| v.missed.len()),
+            sum(|v| v.alike),
+            faulty().count(),
+        )?;
+        bad += faulty().count();
+    }
+    Ok(bad)
+}
+
 fn digests<F: Copy + Sync>(
     families: &[F],
     name_of: impl Fn(F) -> &'static str,
@@ -428,6 +476,11 @@ fn run(task: Task, seeds: Seeds) -> Result<usize> {
         Task::Features(f) => total(
             f.into_iter()
                 .map(|f| feature_campaign(f, seeds))
+                .collect::<Result<_>>()?,
+        ),
+        Task::Shown(f) => total(
+            f.into_iter()
+                .map(|f| shown_campaign(f, seeds))
                 .collect::<Result<_>>()?,
         ),
         Task::DigestPairs(f) => digests(&f, Family::name, seeds, digest_pair)?,
