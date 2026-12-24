@@ -49,12 +49,10 @@ meter-case/case STL: 26 built, 36 read, 24 the same
 meter-case/lid 3MF: 33 built, 37 read, 29 the same
 meter-case/lid STL: 33 built, 37 read, 29 the same
 
-# The wall inside starts from a surface without tiny steps, which moves the upper ends of the facets at the four rounded corners
-# by up to 0.01 mm to the side. That bends these flat facets by up to 0.001 mm, 100 times what the rounding of a file explains. So
-# the file shows other rounds there and no pocket between them. Two short cones of the built part, 0.02 mm wider at one end, are
-# too small a lean for a file
-sensor-housing/housing 3MF: 35 built, 30 read, 25 the same
-sensor-housing/housing STL: 35 built, 30 read, 26 the same
+# Two short cones of the built part, 0.02 mm wider at one end, are too small a lean for a file. Only the file
+# shows the round along one short edge of the top as one, and ends the round inside of it up to 2 mm sooner or 1 mm later
+sensor-housing/housing 3MF: 33 built, 32 read, 30 the same
+sensor-housing/housing STL: 33 built, 32 read, 30 the same
 
 # The round along the rim turns many corners, and in the file its place is on another side. Two inner rounds of the vented shell
 # have 1.996 mm in the STL and 2.01 mm in the built part

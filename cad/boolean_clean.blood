@@ -9,6 +9,9 @@ namespace cad
 /// where none of them changed since the last look, the answer is the same. `awake` marks the triangles that need another
 /// look, and `changed` those that are new or were changed themselves. Both stay empty when nobody asks. `witness` is
 /// the side that ended the last long walk of `is_corner_beside`. `smudged` tells that a flat face lost the border to another
+///
+/// `stiff` tells by face number on which faces no repair may move a point of a flat facet out of its plane, however short
+/// the edge. It is empty when there are none
 struct Workshop {
     points: Vec<V3>
     corners: Vec<u64>
@@ -21,6 +24,7 @@ struct Workshop {
     smudged: bool
     speck: f64
     level: f64
+    stiff: Vec<bool>
 }
 
 /// A solid after cleaning. `changed` marks the triangles that may be new, and `at_rest` tells that cleaning again would
@@ -37,11 +41,14 @@ fn Solid.cleaned(s: Solid, speck: f64) -> Option<Solid> {
 }
 
 /// The same for a surface where only the triangles marked in `fresh`, and what lies around them, can need it
-fn Solid.cleaned_near(s: Solid, fresh: [bool], speck: f64) -> Option<Cleaned> {
+fn Solid.cleaned_near(s: Solid, fresh: [bool], speck: f64) -> Option<Cleaned> { s.cleaned_beside(fresh, speck, []) }
+
+/// The same beside faces whose flat facets have to stay flat, which `stiff` marks by face number
+fn Solid.cleaned_beside(s: Solid, fresh: [bool], speck: f64, stiff: [bool]) -> Option<Cleaned> {
     let w = Workshop {
         points: s.points.clone(), corners: s.corners.clone(), pair: s.pair.clone(),
         face: s.faces.of.clone(), gone: Vec.filled(s.triangle_count(), false), awake: fresh.to_vec(), changed: fresh.to_vec(), witness: 0, smudged: false,
-        speck, level: LEVEL.min(speck / 20.0),
+        speck, level: LEVEL.min(speck / 20.0), stiff: stiff.to_vec(),
     }
     if fresh.any({ f => !f }) {
         let known: Vec<bool> = Vec.filled(s.points.len(), false)
@@ -234,6 +241,7 @@ fn Workshop.merge(mut w: Workshop, h: u64, speck: bool) -> bool {
         if !speck && !thin && normal.dot(goal.minus(here)).abs() > w.level { return false }
         area += b.minus(here).cross(c.minus(here)).len()
         if k / 3 == h / 3 || k / 3 == g / 3 { continue }
+        if speck && !thin && w.bends(k / 3, goal) { return false }
         // a sliver has no direction to compare with. It may only follow a move too small to see
         if thin { if speck { continue } else { return false } }
         let (new_height, new_normal) = height_and_normal(goal, b, c)
@@ -287,6 +295,20 @@ fn Workshop.merge(mut w: Workshop, h: u64, speck: bool) -> bool {
     }
     if speck { for k in live { w.untangle(k, w.speck) } }
     true
+}
+
+/// Whether triangle `t` is part of a flat facet on a stiff face, with a neighbor in its plane, and `goal` lies outside of that plane
+fn Workshop.bends(w: Workshop, t: u64, goal: V3) -> bool {
+    if w.stiff.len() == 0 || !w.stiff[w.face[t].index] { return false }
+    let (_, n) = height_and_normal(w.at(3 * t), w.at(3 * t + 1), w.at(3 * t + 2))
+    let first = w.at(3 * t)
+    if n.dot(goal.minus(first)).abs() <= w.level { return false }
+    for h in (3 * t)..(3 * t + 3) {
+        let g = w.pair[h]
+        let (height, normal) = height_and_normal(w.at(g), w.at(after(g)), w.at(before(g)))
+        if height > w.speck && normal.dot(n) > 0.0 && n.dot(w.at(before(g)).minus(first)).abs() <= SPECK { return true }
+    }
+    false
 }
 
 /// Whether a triangle around the start of `h` clearly faces away from its end, so that the start cannot move there
@@ -417,6 +439,7 @@ fn Workshop.turn(mut w: Workshop, h: u64) -> bool {
     if height <= w.speck { return d.minus(c).len() < 0.9 * b.minus(a).len() && w.swap_edge(h, w.face[g / 3], w.face[g / 3]) }
     // slivers could also chase each other around a point. That cannot happen while the two angles
     // across the edge add up to more than a half turn, as in a Delaunay flip
+    if w.bends(g / 3, c) { return false }
     let across = a.minus(c).cross(b.minus(c)).len() * a.minus(d).dot(b.minus(d))
         + a.minus(c).dot(b.minus(c)) * a.minus(d).cross(b.minus(d)).len()
     if across >= 0.0 { return false }
@@ -488,7 +511,7 @@ fn Workshop.finish(w: Workshop, faces: Faces, at_rest: bool) -> Option<Cleaned> 
     if !thin.contains(true) { return .Some(Cleaned { solid: s, changed, at_rest, smudged: w.smudged }) }
     let rest = Workshop {
         points: s.points.clone(), corners: s.corners.clone(), pair: s.pair.clone(),
-        face: s.faces.of.clone(), gone: [thin[i] for i in shell], awake: [], changed: [], witness: 0, smudged: false, speck: w.speck, level: w.level,
+        face: s.faces.of.clone(), gone: [thin[i] for i in shell], awake: [], changed: [], witness: 0, smudged: false, speck: w.speck, level: w.level, stiff: [],
     }
     let kept = rest.packed(faces)
     if kept.corners.len() == 0 { return .None }

@@ -12,13 +12,16 @@ const EVEN_MOVES: [f64; 2] = [1.0, 2.0]
 /// Along the seam of a round, facets that miss each other by a few thousandths of a millimeter leave narrow triangles
 /// that stand upright. Each would get rounds as large as the depth of the layer, with thousands of triangles, and none
 /// of them shows in the result
-fn Layer.evened(l: Layer) -> Option<Layer> {
+///
+/// With `flat_stays`, no facet of a flat face, a cylinder or a cone may bend for that, as beside a ridge whose end moves.
+/// `None` where a step would remain
+fn Layer.evened(l: Layer, flat_stays: bool = true) -> Option<Layer> {
     let chord = l.tolerance.chord
-    for most in EVEN_MOVES { for times in FACET_STEPS { if l.evened_below(times * chord, most * chord) is .Some(made) { return .Some(made) } } }
+    for most in EVEN_MOVES { for times in FACET_STEPS { if l.evened_below(times * chord, most * chord, flat_stays) is .Some(made) { return .Some(made) } } }
     .None
 }
 
-fn Layer.evened_below(l: Layer, step: f64, most: f64) -> Option<Layer> {
+fn Layer.evened_below(l: Layer, step: f64, most: f64, flat_stays: bool) -> Option<Layer> {
     let s = l.solid
     // the layer starts below the lowest place of a step, which takes a part of its depth
     if step > 0.1 * l.depth { return .None }
@@ -30,12 +33,19 @@ fn Layer.evened_below(l: Layer, step: f64, most: f64) -> Option<Layer> {
     let surfaces = s.faces.surfaces.clone()
     for x in s.faces.surfaces { surfaces.push(x) }
     let split = s.clone().with_faces(Faces { of, surfaces, names: [], sides: .None })
-    let .Some(made) = split.cleaned_near(steps, step) else { return .None }
+    // the facets of other faces are no more than samples of them
+    let stiff = if flat_stays { [x is .Flat { .. } | .Cylinder { .. } | .Cone { .. } for x in split.faces.surfaces] } else { [] }
+    let .Some(made) = split.cleaned_beside(steps, step, stiff) else { return .None }
+    // a step may also go when narrow triangles turn, with as many as before
+    if made.solid.corners == s.corners { return .None }
     // the far side of the layer is off by no more than the surface has moved
     let (old, new) = (s.facets(), made.solid.facets())
     if !made.solid.stays_near(old, most) || !s.stays_near(new, most) { return .None }
     let kept = [f.index < count for f in made.solid.faces.of]
-    .Some(Layer { solid: made.solid, kept, side: l.side, depth: l.depth, skin: l.skin, sunk: step, lap: l.lap, tolerance: l.tolerance, effort: l.effort, ends: l.ends, instead: l.instead })
+    let even = Layer { solid: made.solid, kept, side: l.side, depth: l.depth, skin: l.skin, sunk: step, lap: l.lap, tolerance: l.tolerance, effort: l.effort, ends: l.ends, instead: l.instead }
+    // with some steps gone and others not, a wall takes long, or comes out uneven beside them
+    if flat_stays { for t in 0..even.solid.triangle_count() { if even.is_step(t, step) { return .None } } }
+    .Some(even)
 }
 
 /// Whether a triangle is narrower than `step` and stands off its neighbors like a step, away from all faces without a layer

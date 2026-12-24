@@ -58,6 +58,15 @@ test "a hollow in a vase whose rim flares" { check_exact_wall("vases", 57)? }
 test "a dome shrinks by more than the round on its edge" { check_exact_wall("domes", 51)? }
 test "a wall around a rounded box whose edge has a narrow strip of facets" { check_exact_wall("domes", 63)? }
 test "a wall in a short pipe whose oval is little wider than its round end" { check_exact_wall("pipes", 1016)? }
+test "a wall in a domed box whose steps cannot all go without bending flat facets" { check_exact_wall("domes", 50)? }
+test "a domed box with a step beside its corner grows evenly" { check_exact_wall("domes", 2025)? }
+
+test "a handle whose narrow facets only have to turn grows without a grid" {
+    let c = hollow_case("handles", 42)?
+    let made = provide { std.tasks.PoolTasks } { c.any()? }
+    // about one triangle over each of the old ones, as no step got rounds
+    assert made.way is .Exact && made.solid.triangle_count() < 9000
+}
 
 test "a run over walls refuses a way it does not know" {
     assert hollow_way("any") == .Some(.Any) && hollow_way("exact") == .Some(.Exact) && hollow_way("exat") is .None
