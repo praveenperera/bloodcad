@@ -59,6 +59,11 @@ impl Profile {
         Ok(p)
     }
 
+    /// The same loops started elsewhere, or in another order, which needs no new proof
+    pub(crate) fn of_loops(loops: Vec<Loop>) -> Self {
+        Self { loops }
+    }
+
     /// The outline, followed by the holes
     pub fn loops(&self) -> &[Loop] {
         &self.loops

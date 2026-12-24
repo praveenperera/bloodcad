@@ -118,6 +118,11 @@ impl Drawing {
         Self::join_all(&all)
     }
 
+    /// A drawing of profiles that are known to stay apart
+    pub(crate) fn of_profiles(profiles: Vec<Profile>) -> Self {
+        Self { profiles }
+    }
+
     /// Makes sure that the profiles stay apart, and that no edge lies on another one
     pub(crate) fn checked(profiles: Vec<Profile>) -> Result<Self, ShapeError> {
         if profiles.is_empty() {
