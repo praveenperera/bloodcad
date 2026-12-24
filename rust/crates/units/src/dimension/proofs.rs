@@ -34,22 +34,15 @@ fn products_and_quotients_have_the_exact_powers_or_are_refused() {
     kani::cover!(a.times(b).is_ok() && a != Dimension::NONE && b != Dimension::NONE);
 }
 
-/// But for results of exactly -128, where the function panics today, see the next proof
 #[kani::proof]
 fn whole_powers_are_exact_or_refused() {
     let a = any_dimension();
     let exponent: i8 = kani::any();
     let wanted = a.powers().map(|p| i32::from(p) * i32::from(exponent));
-    kani::assume(wanted.iter().all(|p| *p != -128));
     assert!(is_exact(a.power(exponent), wanted));
     kani::cover!(a.power(exponent).is_ok() && exponent == -4 && a != Dimension::NONE);
-}
-
-/// A known fault. This proof fails once it is repaired, and the exception above can go then
-#[kani::proof]
-#[kani::should_panic]
-fn a_power_of_minus_128_still_panics() {
-    let _ = Dimension::AREA.power(-64);
+    // the least number of 8 bits has no positive one to compare with the limit
+    kani::cover!(wanted.contains(&-128));
 }
 
 #[kani::proof]

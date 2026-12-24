@@ -43,7 +43,7 @@ there is.
 | Corners of a binary STL file are those at their places, in mm, or are refused | `read_binary` in `files/src/stl.rs` | one triangle, in a unit of half a mm. The real units only change the factor |
 | The checker reads a binary STL file as it stands, or refuses it | `binary` in `check/src/read/stl.rs` | a file of 134 bytes, which is one triangle |
 | A table of a font lies in the file, and a search finds the last entry up to the wanted one | `Span`, `Data::search` in `kernel/src/font/data.rs` | parts of 14 bytes, read two at a time. Sorted lists of up to 5 entries with 4 bytes each, from the third byte on, with short and long keys |
-| Products, quotients, powers and roots of dimensions are exact or refused | `units/src/dimension.rs` | but for the known fault in list 3 |
+| Products, quotients, powers and roots of dimensions are exact or refused | `units/src/dimension.rs` | powers up to 12 in what goes in, which is all that they may be, and any exponent |
 | `Positive` and `Clearance` hold only finite values above zero | `units/src/bounded.rs` | any numbers |
 
 ### On models, with Verus 0.2026.12.20
@@ -69,9 +69,11 @@ two functions are replaced for it: `alloc::fmt::format` gives an empty text, and
 
 ## 3. Faults in the product
 
-- **Still there.** `Dimension::power` panics when a power comes to exactly -128, as with `Dimension::AREA.power(-64)`. It
-  should be refused with `TooManyPowers`. `a_power_of_minus_128_still_panics` expects this, and fails once it is repaired
-- **Repaired since.** `Requirement::fits_in` with a room of (NaN, 10, 10) mm held for a block of 60 x 40 x 25 mm, and a
+All of them are repaired since.
+
+- `Dimension::power` panicked when a power came to exactly -128, as with `Dimension::AREA.power(-64)`. It is refused
+  with `TooManyPowers` now
+- `Requirement::fits_in` with a room of (NaN, 10, 10) mm held for a block of 60 x 40 x 25 mm, and a
   mass at a density of -1 g/cm³ was within every limit. Both are refused now when the requirement is made, and
   a size that is not a number is not clear, wherever it comes from
 
@@ -132,7 +134,7 @@ cargo run --release --manifest-path proofs/code/run/Cargo.toml -- faults tests
 cargo run --release --manifest-path proofs/code/run/Cargo.toml -- faults kani
 ```
 
-`kani` takes about 12 minutes and `faults kani` about 17, on two cores and with 3 GB of memory. The others take a minute
+`kani` takes about 10 minutes and `faults kani` about 15, on two cores and with 3 GB of memory. The others take a minute
 or two. A name behind them picks some. `kani` also tells when a condition of a proof can never be met, and when a proof
 was left out.
 

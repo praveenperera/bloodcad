@@ -44,14 +44,14 @@ pub(super) const FAULTS: &[Fault] = &[
         "assertion failed",
     ),
     fault(
-        "the known fault of large powers is repaired",
+        "the least number of 8 bits has no size to compare",
         "crates/units/src/dimension.rs",
         (
-            "p.abs() <= Self::MOST_POWER",
             "p.unsigned_abs() <= Self::MOST_POWER.unsigned_abs()",
+            "p.abs() <= Self::MOST_POWER",
         ),
-        Kani(UNITS, "a_power_of_minus_128_still_panics"),
-        "encountered no panics",
+        Kani(UNITS, "whole_powers_are_exact_or_refused"),
+        "attempt to negate with overflow",
     ),
     fault(
         "a root keeps the power of time",
