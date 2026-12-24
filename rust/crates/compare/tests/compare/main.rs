@@ -2,6 +2,7 @@
 
 mod command;
 mod folders;
+mod frozen;
 mod made;
 mod projects;
 mod shapes;

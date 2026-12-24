@@ -14,6 +14,9 @@ use crate::paired::{Pair, alone, paired};
 use crate::step::{StepError, StepModel};
 use crate::{project, shape, steps};
 
+/// The file in the folder of a case that says what is not in the other ones
+pub const OUTCOME: &str = "outcome.json";
+
 /// An export has some dozens of files
 const MOST_FILES: usize = 100_000;
 
@@ -47,7 +50,7 @@ pub enum Problem {
 
 /// What is wrong with a file inside of a folder
 #[derive(Debug, thiserror::Error)]
-enum Unreadable {
+pub(crate) enum Unreadable {
     #[error(transparent)]
     Read(#[from] ReadError),
     #[error(transparent)]
@@ -59,14 +62,14 @@ enum Unreadable {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Format {
+pub(crate) enum Format {
     Stl,
     ThreeMf,
     Step,
 }
 
 impl Format {
-    fn of(path: &Path) -> Option<Self> {
+    pub(crate) fn of(path: &Path) -> Option<Self> {
         let ending = path.extension()?.to_str()?.to_ascii_lowercase();
         match ending.as_str() {
             "stl" => Some(Self::Stl),
@@ -145,10 +148,6 @@ fn folders(
     limits: &Limits,
 ) -> Result<Vec<Group>, Problem> {
     let (a, b) = (listed(first)?, listed(second)?);
-    let has_shapes = |of: &BTreeMap<String, PathBuf>| {
-        let is_shape = |p: &PathBuf| matches!(Format::of(p), Some(Format::Stl | Format::ThreeMf));
-        of.values().any(is_shape)
-    };
     let mut out = if has_shapes(&a) || has_shapes(&b) {
         let (a, b) = rayon::join(|| read_parts(first, limits), || read_parts(second, limits));
         parts(a, b, asked)
@@ -174,13 +173,8 @@ fn folders(
                     Some(_) => Value::Text("there".to_owned()),
                     None => Value::Missing,
                 };
-                // a file for the slicer or for a CAD program that is missing matters to whoever asks about its contents
-                let asked = match format {
-                    Some(Format::ThreeMf) if asked.settings == Sameness::Same => Sameness::Same,
-                    Some(Format::Step) if asked.faces == Sameness::Same => Sameness::Same,
-                    _ => asked.bytes,
-                };
-                let finding = Finding::same(What::There, has(here), has(there), asked);
+                let finding =
+                    Finding::same(What::There, has(here), has(there), matters(format, asked));
                 bare.push(finding.with_key(name.as_str()));
             }
         }
@@ -192,8 +186,24 @@ fn folders(
     Ok(out)
 }
 
-/// All files of a folder and the folders in it, by their paths from there
-fn listed(root: &Path) -> Result<BTreeMap<String, PathBuf>, Problem> {
+/// Whether a file that is on one side only is a fault. One for the slicer or for a CAD program matters to whoever asks
+/// about its contents
+pub(crate) fn matters(format: Option<Format>, asked: &Asked) -> Sameness {
+    match format {
+        Some(Format::ThreeMf) if asked.settings == Sameness::Same => Sameness::Same,
+        Some(Format::Step) if asked.faces == Sameness::Same => Sameness::Same,
+        _ => asked.bytes,
+    }
+}
+
+/// Whether there is anything with triangles
+pub(crate) fn has_shapes(files: &BTreeMap<String, PathBuf>) -> bool {
+    let is_shape = |p: &PathBuf| matches!(Format::of(p), Some(Format::Stl | Format::ThreeMf));
+    files.values().any(is_shape)
+}
+
+/// All files of a folder and the folders in it, by their paths from there. What a case says about itself is none of them
+pub(crate) fn listed(root: &Path) -> Result<BTreeMap<String, PathBuf>, Problem> {
     let mut out = BTreeMap::new();
     let mut left = vec![(root.to_owned(), String::new(), 0)];
     while let Some((folder, before, depth)) = left.pop() {
@@ -214,7 +224,7 @@ fn listed(root: &Path) -> Result<BTreeMap<String, PathBuf>, Problem> {
             }
             if kind.is_dir() {
                 left.push((path, format!("{name}/"), depth + 1));
-            } else {
+            } else if name != OUTCOME {
                 out.insert(name, path);
             }
         }
@@ -261,31 +271,43 @@ fn parts(
     let number = Finding::same(What::There, count(&a), count(&b), Sameness::Same);
     let mut out = vec![whole(number)];
     let mut pairs = Vec::new();
-    for (part, pair) in paired(&a, &b, |p| &p.name) {
-        let mut push = |body: String, pair| {
-            let part = part.clone();
-            pairs.push((Subject::Body { part, body }, pair));
+    for (part, pair) in paired(&a, &b, |p| &p.name, |p| &p.name) {
+        let about = |body: String| Subject::Body {
+            part: part.clone(),
+            body,
         };
-        match pair {
-            Pair::Both(a, b) => {
-                for (body, pair) in paired(&a.bodies, &b.bodies, |(name, _)| name) {
-                    push(body, pair);
-                }
-            }
-            Pair::First(a) => push(part.clone(), Pair::First(&a.bodies[0])),
-            Pair::Second(b) => push(part.clone(), Pair::Second(&b.bodies[0])),
+        let Pair::Both(i, k) = pair else {
+            pairs.push((about(part.clone()), Err(pair)));
+            continue;
+        };
+        let (a, b) = (&a[i].bodies, &b[k].bodies);
+        for (body, pair) in paired(a, b, |(name, _)| name, |(name, _)| name) {
+            let two = match pair {
+                Pair::Both(i, k) => Ok([&a[i].1, &b[k].1]),
+                _ => Err(pair),
+            };
+            pairs.push((about(body), two));
         }
     }
-    let done = pairs.into_par_iter().map(|(about, pair)| {
-        let findings = match pair {
-            Pair::Both((_, a), (_, b)) => shape::compare(a, b, None, asked),
+    let done = pairs.into_par_iter().map(|(about, two)| {
+        let findings = match two {
+            Ok([a, b]) => shape::compare(a, b, asked),
             // a part that is not there agrees with nothing, whatever the caller asked for
-            _ => vec![alone(&pair, Sameness::Same)],
+            Err(pair) => vec![alone(pair, Sameness::Same)],
         };
         Group { about, findings }
     });
     out.extend(done.collect::<Vec<_>>());
     out
+}
+
+/// Reads a STEP file of at most as many bytes as the limit says
+pub(crate) fn step_file(path: &Path, limits: &Limits) -> Result<StepModel, Unreadable> {
+    let size = path.metadata()?.len();
+    if size > limits.bytes {
+        return Err(Unreadable::TooLarge(size, limits.bytes));
+    }
+    Ok(StepModel::read(&read(path)?)?)
 }
 
 /// Files that describe more than shapes
@@ -299,14 +321,7 @@ fn described(
 ) -> Vec<Group> {
     let file = name.to_owned();
     if format == Format::Step {
-        let step = |path: &Path| -> Result<StepModel, Unreadable> {
-            let size = path.metadata()?.len();
-            if size > limits.bytes {
-                return Err(Unreadable::TooLarge(size, limits.bytes));
-            }
-            Ok(StepModel::read(&read(path)?)?)
-        };
-        let (a, b) = rayon::join(|| step(first), || step(second));
+        let (a, b) = rayon::join(|| step_file(first, limits), || step_file(second, limits));
         return match readable(a, b) {
             Ok((a, b)) => steps::compare(name, &a, &b, asked),
             Err(finding) => vec![Group {

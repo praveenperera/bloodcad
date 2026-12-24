@@ -12,6 +12,8 @@ const ALL: &[&str] = &[
     "0.5",
     "--bounds",
     "0.001",
+    "--center",
+    "0.001",
     "--volume",
     "0.01",
     "--area",
@@ -28,7 +30,7 @@ const ALL: &[&str] = &[
 
 fn run(a: &Path, b: &Path, more: &[&str]) -> Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_bloodcad-compare"));
-    command.arg(a).arg(b).args(more);
+    command.arg("exports").arg(a).arg(b).args(more);
     command.output().expect("it can be run")
 }
 
@@ -41,7 +43,7 @@ fn the_status_tells_the_outcome() {
     assert_eq!(same.status.code(), Some(0));
     let text = String::from_utf8(same.stdout).expect("it is text");
     assert!(
-        text.ends_with("they agree in all 10 things that were judged. Not judged: bytes\n"),
+        text.ends_with("they agree in all 11 things that were judged. Not judged: bytes\n"),
         "{text}"
     );
     let differs = run(one.path(), two.path(), ALL);
@@ -87,10 +89,10 @@ fn json_has_every_finding_with_its_verdict() {
     let out = run(one.path(), two.path(), &more);
     assert_eq!(out.status.code(), Some(1));
     let told: serde_json::Value = serde_json::from_slice(&out.stdout).expect("it is JSON");
-    assert_eq!(told["outcome"]["verdict"], "differ");
+    assert_eq!(told["verdict"]["is"], "differ");
     assert_eq!(
-        (&told["outcome"]["fails"], &told["outcome"]["holds"]),
-        (&2.into(), &8.into())
+        (&told["verdict"]["fails"], &told["verdict"]["holds"]),
+        (&3.into(), &8.into())
     );
     assert_eq!(
         (&told["asked"]["surface"], &told["asked"]["bytes"]),

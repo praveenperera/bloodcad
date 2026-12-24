@@ -1,7 +1,7 @@
 //! Which files belong together, and what cannot be compared at all
 
 use bloodcad_check::Limits;
-use bloodcad_compare::{Asked, Limit, Outcome, Problem, Sameness, What, compare};
+use bloodcad_compare::{Asked, Limit, Problem, Sameness, Verdict, What, compare};
 
 use crate::made::{block, close, compared, failing, folder, stl, wrong};
 
@@ -62,6 +62,7 @@ fn single_files_may_have_other_names() {
             What::SurfaceThere,
             What::SurfaceBack,
             What::Bounds,
+            What::Center,
             What::Volume,
             What::Area
         ]
@@ -85,7 +86,7 @@ fn what_cannot_be_compared_says_why() {
         ..close()
     };
     let c = compared(one.path(), two.path(), &every);
-    assert_eq!(c.outcome(), Outcome::NothingToCompare);
+    assert_eq!(c.verdict(), Verdict::NothingToCompare);
     // a side without any part is a difference and not nothing
     let c = compared(
         own.path(),

@@ -30,6 +30,8 @@ pub enum What {
     SurfaceBack,
     /// The box around it
     Bounds,
+    /// The middle of the volume
+    Center,
     /// The volume in mm3
     Volume,
     /// The area in mm2
@@ -56,6 +58,14 @@ pub enum What {
     LengthUnit,
     /// The bytes of the file
     Bytes,
+    /// Whether a case is built or refused
+    Outcome,
+    /// The words with which it is refused
+    Reason,
+    /// A measure that both programs give by name
+    Value,
+    /// A list of facts about the finished files
+    Facts,
 }
 
 impl What {
@@ -72,6 +82,7 @@ impl What {
             Self::SurfaceThere => "surface there",
             Self::SurfaceBack => "surface back",
             Self::Bounds => "bounds",
+            Self::Center => "center",
             Self::Volume => "volume",
             Self::Area => "area",
             Self::Pose => "pose",
@@ -85,6 +96,10 @@ impl What {
             Self::Colors => "colors",
             Self::LengthUnit => "length unit",
             Self::Bytes => "bytes",
+            Self::Outcome => "outcome",
+            Self::Reason => "reason",
+            Self::Value => "value",
+            Self::Facts => "facts",
         }
     }
 }
@@ -101,6 +116,8 @@ pub enum Value {
     Number(f64),
     /// Words
     Text(String),
+    /// A place
+    Place(Point),
     /// The lowest and the highest corner of a box
     Box([Point; 2]),
 }
@@ -114,6 +131,9 @@ pub enum Unit {
     /// Percent of the first side
     #[serde(rename = "%")]
     Percent,
+    /// Degrees
+    #[serde(rename = "degrees")]
+    Degrees,
 }
 
 /// A difference that has a size
@@ -129,6 +149,17 @@ pub struct Apart {
     pub places: Option<u64>,
 }
 
+impl Apart {
+    pub(crate) fn millimeters(by: f64) -> Self {
+        Self {
+            by,
+            unit: Unit::Millimeters,
+            at: None,
+            places: None,
+        }
+    }
+}
+
 /// The verdict on one property
 #[derive(Clone, Debug, PartialEq)]
 pub enum Held {
@@ -138,7 +169,7 @@ pub enum Held {
     Fails,
     /// It should be judged and cannot be, for this reason. It counts like a failure
     Undecided(String),
-    /// The caller said that it does not matter
+    /// The caller said that it does not matter, or it needs files that are not there
     NotJudged,
     /// It is only told, as nobody can ask for it to be the same
     Told,
@@ -231,6 +262,14 @@ impl Finding {
         }
     }
 
+    /// Two values of which something else than their being the same decides
+    pub(crate) fn settled(what: What, first: Value, second: Value, holds: bool) -> Self {
+        Self {
+            held: if holds { Held::Holds } else { Held::Fails },
+            ..Self::same(what, first, second, Sameness::Same)
+        }
+    }
+
     pub(crate) fn told(what: What, first: Value, second: Value) -> Self {
         Self {
             held: Held::Told,
@@ -316,6 +355,8 @@ pub enum Subject {
     },
     /// All files of both folders
     Files,
+    /// A case with frozen results as a whole
+    Case,
 }
 
 /// All findings about one thing
@@ -329,13 +370,13 @@ pub struct Group {
 
 /// What came out of all of it
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(tag = "verdict", rename_all = "kebab-case")]
-pub enum Outcome {
-    /// Everything that was judged holds, and at least one thing about a shape was judged
+#[serde(tag = "is", rename_all = "kebab-case")]
+pub enum Verdict {
+    /// Everything that was judged holds
     Agree {
-        /// How many findings hold
+        /// How many findings hold, at least one
         holds: usize,
-        /// How many were not judged, as the caller said that they do not matter
+        /// How many were not judged
         not_judged: usize,
     },
     /// Something does not hold, or could not be decided
@@ -346,11 +387,37 @@ pub enum Outcome {
         fails: usize,
         /// How many could not be decided
         undecided: usize,
-        /// How many were not judged, as the caller said that they do not matter
+        /// How many were not judged
         not_judged: usize,
     },
-    /// Neither side has a part, so there is nothing to agree about
+    /// Nothing was judged, so there is nothing to agree about
     NothingToCompare,
+}
+
+impl Verdict {
+    /// What findings mean together
+    pub(crate) fn of<'a>(findings: impl Iterator<Item = &'a Finding>) -> Self {
+        let (mut holds, mut fails, mut undecided, mut not_judged) = (0, 0, 0, 0);
+        for f in findings {
+            match f.held {
+                Held::Holds => holds += 1,
+                Held::Fails => fails += 1,
+                Held::Undecided(_) => undecided += 1,
+                Held::NotJudged => not_judged += 1,
+                Held::Told => {}
+            }
+        }
+        match (holds, fails + undecided) {
+            (0, 0) => Self::NothingToCompare,
+            (_, 0) => Self::Agree { holds, not_judged },
+            _ => Self::Differ {
+                holds,
+                fails,
+                undecided,
+                not_judged,
+            },
+        }
+    }
 }
 
 /// All findings about two files or folders
@@ -369,29 +436,11 @@ impl Comparison {
     }
 
     /// What came out of all of it
-    pub fn outcome(&self) -> Outcome {
+    pub fn verdict(&self) -> Verdict {
         // files that are the same are no parts that are the same
         if self.groups.iter().all(|g| g.about == Subject::Files) {
-            return Outcome::NothingToCompare;
+            return Verdict::NothingToCompare;
         }
-        let (mut holds, mut fails, mut undecided, mut not_judged) = (0, 0, 0, 0);
-        for f in self.findings() {
-            match f.held {
-                Held::Holds => holds += 1,
-                Held::Fails => fails += 1,
-                Held::Undecided(_) => undecided += 1,
-                Held::NotJudged => not_judged += 1,
-                Held::Told => {}
-            }
-        }
-        if fails + undecided > 0 {
-            return Outcome::Differ {
-                holds,
-                fails,
-                undecided,
-                not_judged,
-            };
-        }
-        Outcome::Agree { holds, not_judged }
+        Verdict::of(self.findings())
     }
 }

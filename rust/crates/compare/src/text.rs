@@ -5,7 +5,8 @@ use std::fmt;
 
 use bloodcad_check::Point;
 
-use crate::finding::{Comparison, Finding, Group, Held, Outcome, Subject, Unit, Value, What};
+use crate::against::{CaseAnswer, CaseAnswers};
+use crate::finding::{Comparison, Finding, Group, Held, Subject, Unit, Value, Verdict, What};
 
 impl fmt::Display for Value {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -16,6 +17,7 @@ impl fmt::Display for Value {
             Self::Text(t) if t.is_empty() => write!(f, "no words"),
             // a name from a file must not write over the terminal
             Self::Text(t) => write!(f, "{}", clean(t)),
+            Self::Place(p) => write!(f, "({})", spot(*p)),
             Self::Box([low, high]) => write!(f, "({}) to ({})", spot(*low), spot(*high)),
         }
     }
@@ -43,6 +45,7 @@ impl fmt::Display for Subject {
             }
             Self::StepSolid { file, solid } => write!(f, "{}: {}", clean(file), named(solid, "")),
             Self::Files => write!(f, "files"),
+            Self::Case => write!(f, "case"),
         }
     }
 }
@@ -71,6 +74,7 @@ impl fmt::Display for Finding {
             let unit = match apart.unit {
                 Unit::Millimeters => "mm",
                 Unit::Percent => "%",
+                Unit::Degrees => "degrees",
             };
             let at = apart
                 .at
@@ -114,22 +118,50 @@ impl fmt::Display for Comparison {
         for g in &self.groups {
             writeln!(f, "{g}")?;
         }
-        write!(f, "{}", self.outcome())?;
-        // a reader of the last line alone has to learn what it does not say
-        let left: BTreeSet<&str> = self
-            .findings()
-            .filter(|f| f.held == Held::NotJudged)
-            .map(|f| f.what.name())
-            .collect();
-        if left.is_empty() {
-            return Ok(());
-        }
-        let left: Vec<&str> = left.into_iter().collect();
-        write!(f, ". Not judged: {}", left.join(", "))
+        write!(f, "{}{}", self.verdict(), left_out(self.findings()))
     }
 }
 
-impl fmt::Display for Outcome {
+/// What was not judged, as a reader of the last line alone has to learn what it does not say
+fn left_out<'a>(findings: impl Iterator<Item = &'a Finding>) -> String {
+    let left: BTreeSet<&str> = findings
+        .filter(|f| f.held == Held::NotJudged)
+        .map(|f| f.what.name())
+        .collect();
+    if left.is_empty() {
+        return String::new();
+    }
+    let left: Vec<&str> = left.into_iter().collect();
+    format!(". Not judged: {}", left.join(", "))
+}
+
+impl fmt::Display for CaseAnswer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}: {}", clean(&self.id), self.verdict())?;
+        for g in &self.groups {
+            let bad = |f: &&Finding| matches!(f.held, Held::Fails | Held::Undecided(_));
+            for finding in g.findings.iter().filter(bad) {
+                write!(f, "\n  {}\n    {finding}", g.about)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+impl fmt::Display for CaseAnswers {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for c in &self.cases {
+            writeln!(f, "{c}")?;
+        }
+        let agree = |c: &&CaseAnswer| matches!(c.verdict(), Verdict::Agree { .. });
+        let count = self.cases.iter().filter(agree).count();
+        let all = self.cases.iter().flat_map(|c| &c.groups);
+        let left = left_out(all.flat_map(|g| &g.findings));
+        write!(f, "{count} of {} cases agree{left}", self.cases.len())
+    }
+}
+
+impl fmt::Display for Verdict {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Agree { holds, .. } => {
@@ -144,7 +176,7 @@ impl fmt::Display for Outcome {
                 f,
                 "they differ: {fails} things fail, {undecided} are undecided, {holds} hold"
             ),
-            Self::NothingToCompare => write!(f, "nothing was compared, as neither side has a part"),
+            Self::NothingToCompare => write!(f, "nothing was compared"),
         }
     }
 }

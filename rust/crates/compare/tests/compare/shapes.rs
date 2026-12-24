@@ -1,6 +1,6 @@
 //! Differences between two surfaces
 
-use bloodcad_compare::{Asked, Held, Limit, Outcome, Value, What};
+use bloodcad_compare::{Asked, Held, Limit, Value, Verdict, What};
 
 use crate::made::{Shape, block, close, compared, folder, plate, stl, wrong};
 
@@ -25,11 +25,11 @@ fn the_same_part_agrees() {
     let part = plate([5.0, 5.0], 8.0, 3.0);
     let same = of(&part, &part, &close());
     assert_eq!(wrong(&same), []);
-    // the parts, sound, solids, hollows, tunnels, two ways, bounds, volume and area
+    // the parts, sound, solids, hollows, tunnels, two ways, bounds, center, volume and area
     assert_eq!(
-        same.outcome(),
-        Outcome::Agree {
-            holds: 10,
+        same.verdict(),
+        Verdict::Agree {
+            holds: 11,
             not_judged: 1
         }
     );
@@ -48,16 +48,23 @@ fn the_same_part_agrees() {
 }
 
 #[test]
-fn a_hole_that_moved_shows_in_the_surface_alone() {
+fn a_hole_that_moved_shows_in_surface_and_center() {
     let (a, b) = (plate([5.0, 5.0], 8.0, 3.0), plate([5.05, 5.0], 8.0, 3.0));
     let c = of(&a, &b, &close());
-    assert_eq!(wrong(&c), [What::SurfaceThere, What::SurfaceBack]);
+    assert_eq!(
+        wrong(&c),
+        [What::SurfaceThere, What::SurfaceBack, What::Center]
+    );
+    // the hole has 192 of what were 2400 mm3, and what is left moves the other way
+    let by = apart(&c, What::Center);
+    assert!((by - 0.05 * 192.0 / 2208.0).abs() < 1e-6, "{by} mm");
     for way in [What::SurfaceThere, What::SurfaceBack] {
         let by = apart(&c, way);
         assert!((by - 0.05).abs() < 1e-6, "{way:?} is {by}");
     }
     let wide = Asked {
         surface: Limit::Most(0.0501),
+        center: Limit::Most(0.0044),
         ..close()
     };
     assert_eq!(wrong(&of(&a, &b, &wide)), []);
@@ -75,6 +82,7 @@ fn a_wider_hole_shows_in_volume_and_area() {
         [
             What::SurfaceThere,
             What::SurfaceBack,
+            What::Center,
             What::Volume,
             What::Area
         ]
@@ -98,6 +106,7 @@ fn a_filled_hole_and_a_hollow_are_counted() {
     let any = Asked {
         surface: Limit::Any,
         bounds: Limit::Any,
+        center: Limit::Any,
         volume: Limit::Any,
         area: Limit::Any,
         ..close()
@@ -126,7 +135,7 @@ fn a_filled_hole_and_a_hollow_are_counted() {
 fn a_part_that_was_moved_or_made_higher_leaves_its_box() {
     let a = block([0.0; 3], [40.0, 20.0, 3.0]);
     let c = of(&a, &block([0.0, 0.0, 0.002], [40.0, 20.0, 3.0]), &close());
-    assert_eq!(wrong(&c), [What::Bounds]);
+    assert_eq!(wrong(&c), [What::Bounds, What::Center]);
     let by = apart(&c, What::Bounds);
     assert!((by - 0.002).abs() < 1e-6, "{by} mm");
 }

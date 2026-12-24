@@ -1,6 +1,6 @@
 //! Differences between what a slicer reads from two 3MF files
 
-use bloodcad_compare::{Asked, Comparison, Limit, Outcome, Sameness, What};
+use bloodcad_compare::{Asked, Comparison, Limit, Sameness, Verdict, What};
 
 use crate::made::{block, close, compared, folder, mesh, three_mf, wrong};
 
@@ -49,9 +49,9 @@ fn the_same_project_agrees() {
     let c = changed("box", "box", &close());
     assert_eq!(wrong(&c), []);
     assert!(
-        matches!(c.outcome(), Outcome::Agree { holds, .. } if holds > 60),
+        matches!(c.verdict(), Verdict::Agree { holds, .. } if holds > 60),
         "{}",
-        c.outcome()
+        c.verdict()
     );
 }
 
@@ -135,6 +135,7 @@ fn where_a_part_lies_is_apart_from_its_shape() {
     let any = Asked {
         surface: Limit::Any,
         bounds: Limit::Any,
+        center: Limit::Any,
         ..close()
     };
     let c = changed("30 40 0", "30.2 40 0", &any);

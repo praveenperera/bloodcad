@@ -39,6 +39,8 @@ pub struct Asked {
     pub spacing: Spacing,
     /// The largest move of a side of the box around a body, in mm
     pub bounds: Limit,
+    /// The move of the middle of the volume, in mm. A hole that moved moves it by the share that the hole has of the volume
+    pub center: Limit,
     /// The change of the volume, in percent of the first one
     pub volume: Limit,
     /// The change of the area, in percent of the first one. It holds for painted areas too

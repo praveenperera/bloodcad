@@ -38,10 +38,10 @@ pub(crate) fn compare(
                 .with_key("places in assemblies"),
         ],
     }];
-    for (solid, pair) in paired(&first.solids, &second.solids, |s| &s.name) {
+    for (solid, pair) in paired(&first.solids, &second.solids, |s| &s.name, |s| &s.name) {
         let findings = match pair {
-            Pair::Both(a, b) => solids(a, b, asked),
-            _ => vec![alone(&pair, asked.faces)],
+            Pair::Both(i, k) => solids(&first.solids[i], &second.solids[k], asked),
+            _ => vec![alone(pair, asked.faces)],
         };
         out.push(Group {
             about: Subject::StepSolid {

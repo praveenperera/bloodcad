@@ -7,6 +7,7 @@ use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use bloodcad_check::{Bounds, Point};
+use serde::{Deserialize, Serialize};
 
 /// Lists nest three deep in the files that programs write
 const DEEPEST: usize = 32;
@@ -16,7 +17,8 @@ const DEEPEST: usize = 32;
 const MOST_STEPS: u64 = 300_000_000;
 
 /// All that is compared of a STEP file
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct StepModel {
     /// The names of all products, sorted. An assembly is one too
     pub products: Vec<String>,
@@ -29,7 +31,8 @@ pub struct StepModel {
 }
 
 /// A solid of a STEP file
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Solid {
     /// The name of its product, or its own one, or nothing
     pub name: String,
