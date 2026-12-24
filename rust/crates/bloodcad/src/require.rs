@@ -2,6 +2,7 @@
 
 mod side;
 
+use bloodcad_kernel::REACH;
 use bloodcad_units::{Clearance, Density, Length, Mass, Positive, Typed, Volume};
 
 use crate::digest::{Digested, Digester};
@@ -75,7 +76,14 @@ pub(crate) enum FitRule {
         in_round_hole: bool,
         sides: Sides,
     },
+    /// The overlap that the printer needs
     Press,
+    /// An overlap that the design chose
+    PressBy {
+        overlap: Positive<Length>,
+        within: Clearance,
+        in_round_hole: bool,
+    },
     RestsOn,
 }
 
@@ -113,12 +121,21 @@ impl Digested for FitRule {
                 }
             }
             Self::Press => d.text("press"),
+            Self::PressBy {
+                overlap,
+                within,
+                in_round_hole,
+            } => {
+                d.text("press by");
+                d.all(&[&overlap.get(), &within.gap(), in_round_hole]);
+            }
             Self::RestsOn => d.text("rests on"),
         }
     }
 }
 
-/// The gap of a clearance on one printer, in mm. Parts that touch are never within its limits
+/// The gap of a clearance on one printer, in mm. Parts that touch are never within its limits. For a
+/// press fit it is below zero, unless a round hole prints so much smaller that the model has a gap
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct GapLimits {
     /// With the allowance
@@ -254,24 +271,37 @@ impl PartFit {
 
     /// The gap that it asks for on a printer. None for parts that touch or overlap
     pub(crate) fn limits(&self, printer: &Printer) -> Result<Option<GapLimits>> {
-        let FitRule::Clearance {
-            gap,
-            within,
-            in_round_hole,
-            ..
-        } = self.rule
-        else {
-            return Ok(None);
+        let allowance = |in_round_hole| match in_round_hole {
+            true => printer.hole(Length::ZERO).in_mm() / 2.0,
+            false => 0.0,
         };
-        let allowance = if in_round_hole {
-            printer.hole(Length::ZERO).in_mm() / 2.0
-        } else {
-            0.0
-        };
-        let gap = printer.gap(gap).in_mm() + allowance;
-        GapLimits::new(gap, allowance, within.gap().in_mm())
-            .map(Some)
-            .map_err(|e| self.names(e))
+        match self.rule {
+            FitRule::Clearance {
+                gap,
+                within,
+                in_round_hole,
+                ..
+            } => {
+                let allowance = allowance(in_round_hole);
+                let gap = printer.gap(gap).in_mm() + allowance;
+                GapLimits::new(gap, allowance, within.gap().in_mm())
+                    .map(Some)
+                    .map_err(|e| self.names(e))
+            }
+            FitRule::PressBy {
+                overlap,
+                within,
+                in_round_hole,
+            } => {
+                let allowance = allowance(in_round_hole);
+                Ok(Some(GapLimits {
+                    gap: allowance - overlap.get().in_mm(),
+                    allowance,
+                    within: within.gap().in_mm(),
+                }))
+            }
+            FitRule::Press | FitRule::RestsOn => Ok(None),
+        }
     }
 
     /// The fault with both parts in it
@@ -305,6 +335,59 @@ impl PartFit {
         Self::between(first.into(), second.into(), FitRule::Press)
     }
 
+    /// The same with an overlap that no printer changes, such as one that a test print showed to hold
+    ///
+    /// The measured overlap may be off by 0.02 mm to either side, or by what [`PartFit::within`]
+    /// says. It has to be larger than that, or parts that only touch would pass as pressed
+    ///
+    /// ```
+    /// use bloodcad::{Part, PartFit, Point3, Solid, mm};
+    ///
+    /// # fn main() -> bloodcad::Result<()> {
+    /// let block = |x: f64| {
+    ///     let center = Point3::new(mm(x), mm(0.0), mm(0.0));
+    ///     Solid::block(mm(10.0), mm(10.0), mm(10.0), center)
+    /// };
+    /// let (left, right) = (Part::new("left", &block(0.0)?)?, Part::new("right", &block(9.95)?)?);
+    /// PartFit::press_by(&left, &right, mm(0.05))?;
+    /// assert!(PartFit::press_by(&left, &right, mm(0.01)).is_err());
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn press_by(first: &Part, second: &Part, overlap: Length) -> Result<Self> {
+        let names = format!("{}, {}, overlap", first.name(), second.name());
+        let chosen = Positive::new(overlap).map_err(|e| Fault::from(e).about(names.clone()))?;
+        if overlap.in_mm() > REACH {
+            let fault = Fault::new(FaultCode::OutOfRange, names, "it is out of reach");
+            return Err(fault.measured(overlap, Length::mm(REACH)));
+        }
+        let rule = FitRule::PressBy {
+            overlap: chosen,
+            within: Clearance::new(Length::mm(GAP_WITHIN))?,
+            in_round_hole: false,
+        };
+        Self::between(first.into(), second.into(), rule)?.leaves_overlap()
+    }
+
+    /// The same, unless parts that only touch would pass as pressed
+    fn leaves_overlap(self) -> Result<Self> {
+        if let FitRule::PressBy {
+            overlap, within, ..
+        } = self.rule
+            && tidy(overlap.get().in_mm()) <= tidy(within.gap().in_mm())
+        {
+            let reason = format!(
+                "the overlap of {} may be off by {}, so parts that only touch would pass",
+                overlap.get(),
+                within.gap()
+            );
+            let fault = Fault::new(FaultCode::OutOfRange, "press", reason)
+                .hint("ask for a larger overlap, or for the one that the printer needs");
+            return Err(self.names(fault.measured(overlap.get(), within.gap())));
+        }
+        Ok(self)
+    }
+
     /// The first part lies on the second one, or a body of a part that prints in place on another one
     pub fn rests_on(upper: impl Into<FitSide>, lower: impl Into<FitSide>) -> Result<Self> {
         Self::between(upper.into(), lower.into(), FitRule::RestsOn)
@@ -324,23 +407,28 @@ impl PartFit {
     }
 
     /// The same, with another limit for how far the measured gap may be off, which has to be
-    /// smaller than the gap. On a side it is 0.001 mm or more, as closer is not measured there
+    /// smaller than the gap, or than the overlap that a press fit says. On a side it is 0.001 mm or
+    /// more, as closer is not measured there
     pub fn within(mut self, most: Clearance) -> Result<Self> {
-        let FitRule::Clearance { within, .. } = &mut self.rule else {
-            return Err(self.only_for_clearance("within"));
-        };
-        *within = most;
-        self.leaves_room()
+        match &mut self.rule {
+            FitRule::Clearance { within, .. } | FitRule::PressBy { within, .. } => *within = most,
+            FitRule::Press | FitRule::RestsOn => return Err(self.only_with_number("within")),
+        }
+        self.leaves_room()?.leaves_overlap()
     }
 
     /// The same for a gap in a round hole with a diameter from
     /// [`Printer::hole`](crate::Printer::hole), which adds half of the allowance to it
+    ///
+    /// An overlap is the one after printing. In the model it is smaller by that half, down to a gap
     pub fn in_round_hole(mut self) -> Result<Self> {
-        let FitRule::Clearance { in_round_hole, .. } = &mut self.rule else {
-            return Err(self.only_for_clearance("in_round_hole"));
-        };
-        *in_round_hole = true;
-        Ok(self)
+        match &mut self.rule {
+            FitRule::Clearance { in_round_hole, .. } | FitRule::PressBy { in_round_hole, .. } => {
+                *in_round_hole = true;
+                Ok(self)
+            }
+            FitRule::Press | FitRule::RestsOn => Err(self.only_with_number("in_round_hole")),
+        }
     }
 
     /// The same, with the gap measured on these sides too. Each has to keep the same limits as the
@@ -362,7 +450,8 @@ impl PartFit {
     /// ```
     pub fn on_sides(mut self, measured: Sides) -> Result<Self> {
         let FitRule::Clearance { sides, .. } = &mut self.rule else {
-            if self.rule == FitRule::Press && measured != Sides::Closest {
+            let is_press = matches!(self.rule, FitRule::Press | FitRule::PressBy { .. });
+            if is_press && measured != Sides::Closest {
                 let reason = "parts of a press fit have no gap on their sides";
                 return Err(self.names(Fault::new(FaultCode::NoGap, "press", reason)));
             }
@@ -374,6 +463,13 @@ impl PartFit {
 
     fn only_for_clearance(&self, what: &str) -> Fault {
         let reason = format!("`{what}` is only for a clearance");
+        self.names(Fault::new(FaultCode::BadOptions, "fit", reason))
+    }
+
+    fn only_with_number(&self, what: &str) -> Fault {
+        let reason = format!(
+            "`{what}` is only for a clearance, or for a press fit that says how far it overlaps"
+        );
         self.names(Fault::new(FaultCode::BadOptions, "fit", reason))
     }
 

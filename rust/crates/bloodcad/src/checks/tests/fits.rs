@@ -199,6 +199,126 @@ fn a_pressed_part_overlaps_as_much_as_the_printer_needs_and_no_more() {
 }
 
 #[test]
+fn a_design_may_choose_how_far_pressed_parts_overlap() {
+    let press = |gap: f64| judged(pair(gap), |a, b| PartFit::press_by(a, b, mm(0.05)).unwrap());
+    for gap in [-0.05, -0.069, -0.031] {
+        let all = press(gap);
+        assert_eq!(found(all.clone()), [], "{gap}");
+        let told = of(Subject::Clearance, all).remove(0);
+        assert_is(&told, Subject::Clearance, Passed, gap);
+        assert_eq!(told.text, "wanted an overlap of 0.05 mm");
+    }
+    let loose = found(press(-0.02));
+    assert_eq!(loose.len(), 1);
+    assert_is(&loose[0], Subject::Clearance, Failed, -0.02);
+    assert_says(
+        &loose[0],
+        "They overlap inside 0.02 x 10 x 10 mm around (4.99, 0, 5)",
+    );
+    let place = loose[0].place.unwrap();
+    assert!((place.x.in_mm() - 4.99).abs() < 1e-6 && place.z == mm(5.0));
+    let tight = found(press(-0.1));
+    assert_eq!(tight.len(), 2);
+    assert_is(&tight[0], Subject::Overlap, Failed, 0.1);
+    assert_eq!(most(&tight[0]), Some(0.07));
+    assert_is(&tight[1], Subject::Clearance, Failed, -0.1);
+    // parts that touch, or are apart, do not press
+    for gap in [0.0, 0.01] {
+        let apart = found(press(gap));
+        assert_eq!(apart.len(), 1);
+        assert_is(&apart[0], Subject::Clearance, Failed, gap);
+        assert_says(&apart[0], "The parts are closest at (");
+        assert!(apart[0].place.is_some());
+    }
+
+    // a closer limit, in which the same overlap is too shallow
+    let close = |a: &Part, b: &Part| {
+        let fit = PartFit::press_by(a, b, mm(0.05)).unwrap();
+        fit.within(exact(0.005)).unwrap()
+    };
+    assert_eq!(found(judged(pair(-0.046), close)), []);
+    assert_eq!(found(judged(pair(-0.044), close)).len(), 1);
+}
+
+#[test]
+fn a_chosen_overlap_in_a_round_hole_is_the_one_after_printing() {
+    let plate = |radius: f64| {
+        let hole = kernel::cylinder(radius, 12.0, kernel::RoundOptions::default()).unwrap();
+        let hole = hole.moved(Affine::shift(v3(0.0, 0.0, -6.0))).unwrap();
+        part("plate", &without(&cube(30.0, 30.0, 10.0, ORIGIN), &hole))
+    };
+    let pin = |radius: f64| {
+        let pin = kernel::cylinder(radius, 10.0, kernel::RoundOptions::default()).unwrap();
+        part(
+            "pin",
+            &pin.moved(Affine::shift(v3(0.0, 0.0, -5.0))).unwrap(),
+        )
+    };
+    let judge = |radius: f64, overlap: f64, hole: bool| {
+        judged([plate(5.0), pin(radius)], |a, b| {
+            let fit = PartFit::press_by(a, b, mm(overlap)).unwrap();
+            if hole {
+                fit.in_round_hole().unwrap()
+            } else {
+                fit
+            }
+        })
+    };
+    // the facets count too
+    assert_eq!(found(judge(5.1, 0.1, false)), []);
+    // the hole prints 0.1 mm smaller on each side, so the model has less of the overlap, none, or a gap
+    for (radius, overlap) in [(5.1, 0.2), (5.0, 0.1), (4.95, 0.05)] {
+        let all = judge(radius, overlap, true);
+        assert_eq!(found(all.clone()), [], "{radius}");
+        let told = of(Subject::Clearance, all).remove(0);
+        let wanted = format!(
+            "wanted an overlap of {overlap} mm, and 0.1 mm for a hole that prints too small"
+        );
+        assert_eq!(told.text, wanted);
+    }
+    // a pin that overlaps in the model is no better for it when the model should have a gap
+    let deep = found(judge(5.05, 0.05, true));
+    let subjects: Vec<_> = deep.iter().map(|a| (a.subject, outcome(a))).collect();
+    let failed = |subject| (subject, Some(Failed));
+    assert_eq!(
+        subjects,
+        [failed(Subject::Overlap), failed(Subject::Clearance)]
+    );
+}
+
+#[test]
+fn an_overlap_that_parts_without_one_would_have_is_refused() {
+    let [a, b] = pair(-0.05);
+    let press = |overlap: f64| PartFit::press_by(&a, &b, mm(overlap));
+    for size in [0.0, -0.05, f64::NAN, f64::INFINITY] {
+        assert!(press(size).is_err(), "{size}");
+    }
+    let far = press(1e9).unwrap_err();
+    assert_eq!(far.code, crate::FaultCode::OutOfRange);
+    assert_says_fault(&far, "it is out of reach");
+    for size in [0.01, 0.02] {
+        assert_says_fault(
+            &press(size).unwrap_err(),
+            "parts that only touch would pass",
+        );
+    }
+    let wide = press(0.05).unwrap().within(exact(0.05)).unwrap_err();
+    assert_says_fault(&wide, "the overlap of 0.05mm may be off by 0.05mm");
+    let sides = press(0.05).unwrap().on_sides(UPRIGHT).unwrap_err();
+    assert_eq!(sides.code, crate::FaultCode::NoGap);
+    assert!(press(0.05).unwrap().pulled(spot(1.0, 0.0, 0.0)).is_err());
+    // the overlap that the printer needs has no number of its own
+    let class = PartFit::press(&a, &b).unwrap();
+    assert!(class.clone().within(exact(0.05)).is_err());
+    assert!(class.in_round_hole().is_err());
+    assert!(PartFit::press_by(&a, &a, mm(0.05)).is_err());
+}
+
+fn assert_says_fault(fault: &crate::Fault, part: &str) {
+    assert!(fault.to_string().contains(part), "{fault}");
+}
+
+#[test]
 #[ignore = "the depth is told where the places on the faces are, and the corner goes deeper"]
 fn a_pressed_part_that_leans_is_not_deeper_than_it_may_be() {
     let tight = Printer::unmeasured()
@@ -545,11 +665,12 @@ fn no_fit_passes_when_the_budget_ends_before_it_is_measured() {
     let fits = vec![
         clearance.pulled(up).unwrap().on_sides(UPRIGHT).unwrap(),
         PartFit::press(&cup, &lid).unwrap(),
+        PartFit::press_by(&cup, &lid, mm(0.05)).unwrap(),
         PartFit::rests_on(&lid, &cup).unwrap(),
     ];
     let answers = too_late(vec![cup, lid], fits);
     // the overlap, one for each fit, and one for each side
-    assert_eq!(answers.len(), 1 + 3 + 4);
+    assert_eq!(answers.len(), 1 + 4 + 4);
     let (hinge, [left, right]) = hinge(0.3);
     let fit = PartFit::clearance(left, right, exact(0.3)).unwrap();
     let along = Sides::Along(crate::Direction::X);

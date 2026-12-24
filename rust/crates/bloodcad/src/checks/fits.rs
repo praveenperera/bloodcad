@@ -1,6 +1,7 @@
 //! How the parts of the finished object sit against each other
 
 mod bodies;
+mod pressed;
 mod sides;
 
 use bloodcad_kernel::{
@@ -68,7 +69,8 @@ impl Wanted {
                     pull: ORIGIN,
                 })
             }
-            (FitRule::Clearance { .. } | FitRule::RestsOn, _) => None,
+            (FitRule::PressBy { .. }, Some(limits)) => Some(Self::overlap(limits)),
+            (FitRule::Clearance { .. } | FitRule::PressBy { .. } | FitRule::RestsOn, _) => None,
         })
     }
 
@@ -157,8 +159,10 @@ pub(super) fn check<'a>(
 ) {
     let pressed: Vec<(&PartFit, Wanted)> = fits
         .clone()
-        .filter(|f| f.rule == FitRule::Press)
+        .filter(|f| matches!(f.rule, FitRule::Press | FitRule::PressBy { .. }))
         .filter_map(|f| Some((f, Wanted::of(f, printer).ok()??)))
+        // a model with a gap in the hole has no overlap that could be too deep
+        .filter(|(_, wanted)| wanted.is_pressed)
         .collect();
     check_overlaps(filed, &pressed, answers);
     let fits: Vec<&PartFit> = fits.collect();
@@ -166,7 +170,9 @@ pub(super) fn check<'a>(
         let parts = fit.parts();
         let subject = match fit.rule {
             FitRule::RestsOn => Subject::RestsOn,
-            FitRule::Clearance { .. } | FitRule::Press => Subject::Clearance,
+            FitRule::Clearance { .. } | FitRule::Press | FitRule::PressBy { .. } => {
+                Subject::Clearance
+            }
         };
         let both = match Both::of(filed, fit, subject) {
             Ok(both) => both,
@@ -174,6 +180,9 @@ pub(super) fn check<'a>(
         };
         let [a, b] = both.solids();
         let found = match Wanted::of(fit, printer) {
+            Ok(Some(wanted)) if matches!(fit.rule, FitRule::PressBy { .. }) => {
+                wanted.measure_overlap(parts, a, b)
+            }
             Ok(Some(wanted)) => wanted.measure(parts, a, b),
             Ok(None) => check_rest(parts, a, b),
             Err(fault) => {

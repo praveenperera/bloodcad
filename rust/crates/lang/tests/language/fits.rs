@@ -127,3 +127,37 @@ fn a_fit_takes_a_body_in_the_place_of_a_part() {
     let codes: Vec<_> = errors(&outcome).iter().map(|e| e.code_text()).collect();
     assert_eq!(codes, ["type_mismatch"; 2]);
 }
+
+#[test]
+fn a_press_fit_may_say_how_far_it_overlaps() {
+    const PEG: &str = "/// Where the second block is
+        input x: Length = 9.95mm in 9mm..=11mm
+        fn build() -> Result<Design> {
+        let block = box(width: 10mm, depth: 10mm, height: 10mm, center: (0mm, 0mm, 5mm))?
+        let left = part(\"left\", block)?
+        let right = part(\"right\", block.moved((x, 0mm, 0mm))?)?
+        design(parts: [left, right], fits: [FIT])
+    }";
+    let id = || "clearance:left+right".to_owned();
+    let judge = |fit: &str, x: &str| told("clearance", &answers(PEG, fit, x));
+    let fit = "left.press(right, overlap: 0.05mm)?";
+    assert_eq!(judge(fit, "x=9.95mm"), [(id(), true, Some(-0.05))]);
+    assert_eq!(judge(fit, "x=9.98mm"), [(id(), false, Some(-0.02))]);
+    let close = "left.press(right, overlap: 0.05mm, within: 0.005mm)?";
+    assert_eq!(judge(close, "x=9.96mm"), [(id(), false, Some(-0.04))]);
+    let hole = "left.press(right, overlap: 0.15mm, round_hole: true)?";
+    assert_eq!(judge(hole, "x=9.95mm"), [(id(), true, Some(-0.05))]);
+    for (fit, reason) in [
+        (
+            "left.press(right, overlap: 0.02mm)?",
+            "parts that only touch would pass",
+        ),
+        (
+            "left.press(right, within: 0.01mm)?",
+            "`within` is only for a clearance, or for a press fit that says",
+        ),
+    ] {
+        let text = refusal(PEG, fit);
+        assert!(text.contains(reason), "{text}");
+    }
+}

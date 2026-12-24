@@ -49,15 +49,7 @@ pub(super) fn register(all: &mut Registry) {
          around: Option<Direction>| {
             let fit = PartFit::clearance(first, second, gap.parse()?)?;
             let fit = pulled.map_or(Ok(fit.clone()), |by| fit.pulled(by))?;
-            let fit = match within {
-                Some(within) => fit.within(clearance(within)?)?,
-                None => fit,
-            };
-            let fit = if round_hole == Some(true) {
-                fit.in_round_hole()?
-            } else {
-                fit
-            };
+            let fit = measured(fit, within, round_hole)?;
             fit.on_sides(sides(along, around)?)
         },
     );
@@ -71,9 +63,19 @@ pub(super) fn register(all: &mut Registry) {
     );
     all.function(
         "press",
-        "parts that go together with force",
-        ["first", "second"],
-        |first: Part, second: Part| PartFit::press(&first, &second),
+        "parts that go together with force. They overlap by what the printer needs, or by an `overlap` above 0.02mm that no printer changes, as parts that only touch would pass below",
+        ["first", "second", "overlap", "!within", "round_hole"],
+        |first: Part,
+         second: Part,
+         overlap: Option<Length>,
+         within: Option<Length>,
+         round_hole: Option<bool>| {
+            let fit = match overlap {
+                Some(overlap) => PartFit::press_by(&first, &second, overlap)?,
+                None => PartFit::press(&first, &second)?,
+            };
+            measured(fit, within, round_hole)
+        },
     );
     all.function(
         "rests_on",
@@ -81,6 +83,19 @@ pub(super) fn register(all: &mut Registry) {
         ["upper", "lower"],
         |upper: FitSide, lower: FitSide| PartFit::rests_on(upper, lower),
     );
+}
+
+/// The same with what a call says about how it is measured
+fn measured(fit: PartFit, within: Option<Length>, round_hole: Option<bool>) -> Result<PartFit> {
+    let fit = match within {
+        Some(within) => fit.within(clearance(within)?)?,
+        None => fit,
+    };
+    if round_hole == Some(true) {
+        fit.in_round_hole()
+    } else {
+        Ok(fit)
+    }
 }
 
 /// The sides where a call asks for the gap

@@ -69,6 +69,8 @@ Rust models and the language call the same functions. The language takes its typ
   where the fit is made, and a class by `Design::new`, which knows the printer
 - The closest place cannot tell whether a lid sits in the middle, so `PartFit::on_sides` also asks for the way to each side.
   It is a proof like that of `play_along`, and a side that nothing is proven about does not pass
+- `PartFit::press_by` takes an overlap that no printer changes. It is larger than what it may be off by, or parts that only
+  touch would pass as pressed, and an overlap whose depth is not known does not pass
 - A fit is between two sides, each a part or one body of a part that prints in place. `Part::body_at` finds the body by a
   point in it, and `Design::new` looks again in its own part of that name. Only whole parts press
 - A volume or a mass is that of the facets that print. The answer says so, as a round shape has a little more or less
