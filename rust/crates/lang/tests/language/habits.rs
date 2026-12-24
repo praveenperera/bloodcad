@@ -63,7 +63,7 @@ fn a_known_name_from_elsewhere_gets_code_that_works_here() {
         ("ball(1mm)", "sphere("),
         ("square(1mm)", "rectangle("),
         ("c.linear_extrude(1mm)", "drawing.extrude(1mm)?"),
-        ("c.lathe()", "drawing.revolve(around: Y)?"),
+        ("c.lathe()", "drawing.revolve(around: Z, on: FRONT)?"),
         ("move_to(1mm)", "path(from: (0mm, 0mm))?"),
         ("path.line_to(1mm)", "path.line((1mm, 2mm))?"),
         ("path.bezier(1mm)", "path.curve("),
@@ -140,6 +140,7 @@ fn a_call_on_the_wrong_kind_of_shape_says_what_works_on_it() {
         ("a.offset(1mm)", "bloodcad calls Solid"),
         ("face.normal()", "face.outward()"),
         ("a.cylinder()", "write `solid.faces(faces().cylinder(..))?`"),
+        ("drawing.cut_all([outline])", "`outline.with_holes(loops)?`"),
         ("side.join(a)", "`.filled()?`"),
         ("beam.moved((0mm, 0mm, 1mm))", "`frame(bars)?`"),
         ("part(\"side\", side)", "`.with_thickness(2mm, .Back)?`"),
@@ -161,6 +162,41 @@ fn a_call_on_the_wrong_kind_of_shape_says_what_works_on_it() {
             panic!("`{call}` gives one mismatch: {told:?}");
         };
         assert!(hint.contains(right), "`{call}` is told `{right}`: {hint}");
+    }
+}
+
+#[test]
+fn an_argument_of_another_program_says_what_it_is_here() {
+    let calls = [
+        (
+            "cylinder(radius: 1mm, height: 2mm, at: place, axis: X)",
+            "`bar(from:",
+        ),
+        (
+            "cone(bottom: 1mm, top: 2mm, height: 2mm, at: place, along: X)",
+            "`.moved(turn(90deg, around: Y))?`",
+        ),
+        ("plane(at: place, facing: -Y, right: X)", "?.with_x(X)?`"),
+        ("circle(diameter: 2mm)", "`radius:`"),
+        (
+            "box(width: 1mm, depth: 1mm, height: 1mm, at: place)",
+            "`center:`",
+        ),
+        ("cylinder(radius: 1mm, height: 1mm, center: place)", "`at:`"),
+    ];
+    for (call, right) in calls {
+        let told = errors(&format!("dbg({call})"));
+        let (code, hint) = &told[0];
+        assert_eq!(*code, Code::UnknownArgument, "{told:?}");
+        assert!(hint.contains(right), "`{call}` is told `{right}`: {hint}");
+    }
+    // what the hints show works
+    for line in [
+        "dbg(bar(from: (0mm, 0mm, 0mm), to: (9mm, 0mm, 0mm), radius: 1mm).solid()?)",
+        "dbg(cone(bottom: 1mm, top: 2mm, height: 2mm, at: place)?.moved(turn(90deg, around: Y))?)",
+        "dbg(plane(at: (0mm, 0mm, 0mm), facing: -Y)?.with_x(X)?)",
+    ] {
+        assert_eq!(errors(line), [], "{line}");
     }
 }
 

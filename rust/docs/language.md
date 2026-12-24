@@ -105,6 +105,17 @@ So two lengths cannot be swapped without a word. The sizes and places of shapes 
 meant as the diameter. `bloodcad calls circle` shows the names. The three parts of `rgb(255, 80, 0)` go in order. Arguments of type `Option<T>` may be left out, and take a plain `T`. Records and cases are made the same way:
 `Hole(at: (0mm, 0mm), radius: 2mm)`, `.Countersink(radius: 3mm, angle: 90deg)`.
 
+## Drawings and solids
+
+- `rectangle`, `circle`, `rounded_rectangle`, `polygon(points)?` and `path(from)?.line(to)?..close()?` give a `Loop`. Loops and drawings join and cut each other,
+  and `outline.with_holes(loops)?` takes many holes at once
+- `drawing.extrude(5mm)?` goes up from the ground. `on: plane` puts the drawing elsewhere: `GROUND` faces up, `FRONT` faces -Y with the y of the drawing
+  upward, and `SIDE` faces X. `FRONT.moved((0mm, 10mm, 0mm))?` is farther back, and `plane(at, facing)?` is any other. The y of a
+  drawing goes up on every plane that is not level, and `.with_x(X)?` turns it there
+- `half.revolve(around: Z, on: FRONT)?` makes a turned part from half of its section, with the distance from the axis as x and the height as y
+- `cylinder` and `cone` stand upright at a point. `bar(from: a, to: b, radius: 2mm).solid()?` lies or leans, as for a hole from the side
+- `solid.moved((0mm, 0mm, 5mm))?` shifts, `solid.moved(turn(30deg, around: Z))?` turns, and `mirror(through: plane)` mirrors
+
 ## Steps that can fail
 
 A call that can fail gives a `Result`. `?` takes the value out, or ends the function with the `Fault`. Leaving a `Result` unused is an error,

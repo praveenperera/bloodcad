@@ -162,6 +162,34 @@ let _grip = dbg(STANDARD_NOZZLE.grip(grip).holds)",
 }
 
 #[test]
+fn a_drawing_on_a_plane_stands_upright() {
+    let size = |facing: &str| {
+        let lines = format!(
+            "let flag = polygon([(0mm, 0mm), (30mm, 0mm), (30mm, 10mm), (0mm, 10mm)])?
+let on = flag.extrude(1mm, on: plane(at: (0mm, 0mm, 5mm), facing: {facing})?)?.bounds()
+dbg(on.low())
+dbg(on.high())"
+        );
+        values_of(&lines).join(" to ")
+    };
+    assert_eq!(size("Z"), "(0mm, 0mm, 5mm) to (30mm, 10mm, 6mm)");
+    assert_eq!(size("-Z"), "(0mm, -10mm, 4mm) to (30mm, 0mm, 5mm)");
+    assert_eq!(size("-Y"), "(0mm, -1mm, 5mm) to (30mm, 0mm, 15mm)");
+    assert_eq!(size("Y"), "(-30mm, 0mm, 5mm) to (0mm, 1mm, 15mm)");
+    assert_eq!(size("X"), "(0mm, 0mm, 5mm) to (1mm, 30mm, 15mm)");
+    assert_eq!(size("-X"), "(-1mm, -30mm, 5mm) to (0mm, 0mm, 15mm)");
+    // on a slope the y still goes as far up as the plane allows, and the x stays level
+    all_true(
+        "let flag = rectangle(width: 30mm, height: 10mm)?
+let slope = plane(at: (0mm, 0mm, 0mm), facing: direction(toward: (0mm, -1mm, 1mm))?)?
+let size = flag.extrude(1mm, on: slope)?.bounds().size()
+let _level = dbg((size.x - 30mm).abs() < 0.000001mm)
+let _up = dbg((size.z - 11mm * sin(45deg)).abs() < 0.000001mm)",
+        2,
+    );
+}
+
+#[test]
 fn two_places_are_compared_by_their_distance() {
     let source = Source::new(
         "example.bcad",

@@ -1,0 +1,17 @@
+//! A straight adapter between two hoses, with barbs on each side of a collar
+
+/// Barbs on each side
+input barbs: Int = 3 in 2..=5
+
+fn build() -> Result<Design> {
+    let first = barbs * 8mm
+    let second = first + 8mm
+    // half of the wall from the side: the distance from the axis, and the height
+    let below = for i in 0..barbs { [(9.5mm, 8mm * i), (10.5mm, 8mm * i + 8mm)] }
+    let above = for i in 0..barbs { [(7.5mm, second + 8mm * i), (6.5mm, second + 8mm * i + 8mm)] }
+    let top = second + barbs * 8mm
+    let collar = [(14.5mm, first + 4mm), (14.5mm, second)]
+    let bore = [(4.5mm, top), (4.5mm, first + 9mm), (7.5mm, first + 4mm)]
+    let corners = [(7.5mm, 0mm)].concat(below.flat()).concat(collar).concat(above.flat()).concat(bore)
+    design(parts: [part("part", polygon(corners)?.revolve(around: Z, on: FRONT)?)?])
+}

@@ -719,7 +719,7 @@ fn drawings(all: &mut Registry) {
     });
     all.function(
         "revolve",
-        "the solid that the drawing passes over when it turns around an axis in its plane",
+        "the solid that the drawing passes over when it turns around an axis in its plane. `half.revolve(around: Z, on: FRONT)?` is a turned part, from the distance to the axis as x and the height as y",
         ["drawing", "around", "angle", "on"],
         |drawing: Drawing, around: Axis, angle: Option<Angle>, on: Option<Plane>| {
             drawing.revolve_on(
@@ -817,7 +817,7 @@ fn solids(all: &mut Registry) {
     );
     all.function(
         "cylinder",
-        "an upright cylinder that stands on a point",
+        "an upright cylinder that stands on a point. `bar(from, to, radius).solid()?` is one that lies or leans",
         ["!radius", "!height", "!at"],
         |radius: Length, height: Length, at: Point3| Solid::cylinder(radius, height, at),
     );
@@ -933,11 +933,40 @@ fn solids(all: &mut Registry) {
     );
 }
 
+/// A plane where the y of a drawing goes upward, or its x to the right if the plane is level
+///
+/// The SDK alone would turn a drawing on a level plane by a quarter against the ground
+fn upright(at: Point3, facing: Direction) -> Result<Plane> {
+    let (x, y, z) = (Direction::X, Direction::Y, Direction::Z);
+    let plane = Plane::facing(at, facing)?;
+    // the main directions stay exact
+    let known = [(z, x), (-z, x), (-y, x), (y, -x), (x, y), (-x, -y)];
+    if let Some((_, right)) = known.iter().find(|(own, _)| *own == facing) {
+        return plane.with_x(*right);
+    }
+    match plane.with_x(z) {
+        // its x goes upward, and has to become its y
+        Ok(turned) => {
+            let around = Axis {
+                through: at,
+                direction: facing,
+            };
+            turned.moved(Move::turn(Angle::degrees(-90.0), around))
+        }
+        Err(_) => plane.with_x(x),
+    }
+}
+
 fn places(all: &mut Registry) {
     all.constant("X", "the direction to the right, along x", Direction::X);
     all.constant("Y", "the direction to the back, along y", Direction::Y);
     all.constant("Z", "the direction upward, along z", Direction::Z);
     all.constant("GROUND", "the plane at a height of zero that faces upward, where a drawing lies if nothing else is said", Plane::ground());
+    let named = |facing: Direction| {
+        upright(Point3::ORIGIN, facing).expect("a plane through the origin along two axes")
+    };
+    all.constant("FRONT", "the upright plane through the origin that faces -Y. The x of a drawing goes to the right, and its y upward", named(-Direction::Y));
+    all.constant("SIDE", "the upright plane through the origin that faces X. The x of a drawing goes to the back, and its y upward", named(Direction::X));
     all.function(
         "reversed",
         "the other way",
@@ -968,9 +997,9 @@ fn places(all: &mut Registry) {
     all.widening(|direction: Direction| Axis::from(direction));
     all.function(
         "plane",
-        "a plane through a point that faces a direction",
+        "a plane through a point that faces a direction. The y of a drawing on it goes upward. On a level one its x goes to the right, as on `GROUND`. `with_x` says where the x of a drawing goes. `FRONT` and `SIDE` are the upright ones",
         ["!at", "!facing"],
-        |at: Point3, facing: Direction| Plane::facing(at, facing),
+        upright,
     );
     all.function(
         "with_x",

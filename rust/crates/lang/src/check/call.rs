@@ -368,11 +368,7 @@ impl Checker<'_> {
                 ),
             );
             let found = receiver.value.ty.to_string();
-            let as_solid = takes
-                .contains(&Type::Geometry(KindId::Solid))
-                .then(|| solid_hint(&receiver.value.ty));
-            let hint = as_solid
-                .flatten()
+            let hint = other_shape(&receiver.value.ty, &takes, &name.text)
                 .map(String::from)
                 .or_else(|| described(&receiver.value.ty, &takes, &name.text))
                 .or_else(|| habit(&name.text).map(String::from))
@@ -1343,6 +1339,11 @@ impl Checker<'_> {
             .map(|(own, _)| *own)
             .collect();
         let hint = match nearest(&name.text, left.iter().copied()) {
+            _ if argument_habit(function, &name.text).is_some() => {
+                argument_habit(function, &name.text)
+                    .unwrap_or_default()
+                    .to_string()
+            }
             Some(near) => format!("write `{near}:`"),
             None if left.is_empty() => format!(
                 "leave it out. `{function}` takes {}",
@@ -1453,6 +1454,9 @@ impl Checker<'_> {
         )
         .mismatch(names, "nothing");
         problem.hint = Some(match host {
+            Some(_) if function == "revolve" => {
+                "write `drawing.revolve(around: Z, on: FRONT)?` for a turned part. The x of the drawing is the distance from the axis, and its y the height".to_string()
+            }
             Some(host) => format!("the call is `{}`", host.signature()),
             None => format!(
                 "add {}",
@@ -1526,6 +1530,18 @@ fn works_on(candidates: &[Function]) -> Vec<Type> {
         .collect()
 }
 
+/// What to write for a call that works on another shape, which this one can become or has a call of its own for
+fn other_shape(found: &Type, takes: &[Type], name: &str) -> Option<&'static str> {
+    let is_flat = matches!(found, Type::Geometry(KindId::Drawing | KindId::Loop));
+    if is_flat && name == "cut_all" {
+        return Some(
+            "write `outline.with_holes(loops)?` for a loop, or `for hole in holes with rest = drawing { rest.cut(hole)? }`",
+        );
+    }
+    let is_for_solids = takes.contains(&Type::Geometry(KindId::Solid));
+    is_for_solids.then(|| solid_hint(found)).flatten()
+}
+
 /// What to write for a condition on faces, edges or corners that stands behind a solid or a list, and not in a description
 fn described(found: &Type, takes: &[Type], name: &str) -> Option<String> {
     let found = match found {
@@ -1594,6 +1610,31 @@ fn unit_habit(name: &str, ty: Option<&Type>) -> Option<String> {
     }
 }
 
+/// What to write for an argument that a call has elsewhere, and here has another name or form
+fn argument_habit(function: &str, name: &str) -> Option<&'static str> {
+    Some(match (function, name) {
+        ("cylinder", "axis" | "along" | "direction" | "facing" | "on" | "to" | "around") => {
+            "it stands upright. For another way write `bar(from: (0mm, 0mm, 0mm), to: (9mm, 0mm, 0mm), radius: 1mm).solid()?`"
+        }
+        ("cone", "axis" | "along" | "direction" | "facing" | "on" | "around") => {
+            "it stands upright. Turn it behind the call, with `.moved(turn(90deg, around: Y))?`"
+        }
+        ("plane", "x" | "right" | "x_axis" | "x_direction" | "along") => {
+            "write it behind the call, as in `plane(at: (0mm, 0mm, 0mm), facing: -Y)?.with_x(X)?`"
+        }
+        ("cylinder" | "sphere" | "circle" | "bar", "diameter" | "d" | "width") => {
+            "write `radius:`, with half of the diameter"
+        }
+        ("box" | "sphere", "at" | "origin" | "position") => {
+            "write `center:`, with the point in its middle"
+        }
+        ("cylinder" | "cone", "center" | "origin" | "position" | "base") => {
+            "write `at:`, with the middle of its foot"
+        }
+        _ => return None,
+    })
+}
+
 /// What to write for a call that other languages and CAD programs have under another name
 pub fn habit(name: &str) -> Option<&'static str> {
     Some(match name {
@@ -1625,7 +1666,7 @@ pub fn habit(name: &str) -> Option<&'static str> {
         "ball" => "write `sphere(radius: 1mm, center: (0mm, 0mm, 0mm))?`",
         "square" | "rect" => "write `rectangle(width: 1mm, height: 1mm)?`",
         "linear_extrude" | "extruded" => "write `drawing.extrude(1mm)?`",
-        "rotate_extrude" | "lathe" => "write `drawing.revolve(around: Y)?`",
+        "rotate_extrude" | "lathe" => "write `drawing.revolve(around: Z, on: FRONT)?`",
         "move_to" | "start" | "begin" => "write `path(from: (0mm, 0mm))?`",
         "line_to" => "write `path.line((1mm, 2mm))?`",
         "curve_to" | "bezier" | "spline" => {

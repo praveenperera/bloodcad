@@ -47,4 +47,14 @@ fn the_models_are_right() {
     ] {
         assert_right(name, text);
     }
+
+    let ladder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../models/ladder");
+    let mut parts = 0;
+    for entry in std::fs::read_dir(ladder).expect("the parts of the ladder") {
+        let path = entry.expect("a part").path();
+        let text = std::fs::read_to_string(&path).expect("a text");
+        assert_right(&path.display().to_string(), &text);
+        parts += 1;
+    }
+    assert!(parts >= 11, "{parts} parts");
 }
