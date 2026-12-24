@@ -159,10 +159,16 @@ impl fmt::Display for Quantity {
             Dimension::MASS if self.value.abs() >= 1e-3 => Unit::find("kg"),
             other => Unit::of(other).next(),
         };
+        // a mass near the largest number has no finite count of kilograms
+        let fits = |unit: &&Unit| unit.count(self.value).is_finite() || !self.value.is_finite();
+        let unit = unit.filter(fits);
         let counting = unit.unwrap_or(&Unit::PLAIN);
         let digits = match f.precision() {
-            Some(places) => rounded(counting.count(self.value), places),
-            None => shortest(self.value, counting),
+            // a count that large has no places, and all its digits would say more than it knows
+            Some(places) if counting.count(self.value).abs() < 1e15 => {
+                rounded(counting.count(self.value), places)
+            }
+            _ => shortest(self.value, counting),
         };
         match unit {
             Some(unit) => write!(f, "{digits}{}", unit.symbol),

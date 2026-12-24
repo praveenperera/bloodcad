@@ -6,6 +6,7 @@
 mod call;
 mod core;
 mod expr;
+mod fit;
 mod input;
 mod operator;
 mod pattern;
@@ -22,15 +23,14 @@ pub use self::input::{InputKind, ProgramInput};
 
 use crate::diagnostic::{Code as ErrorCode, Diagnostic, Severity};
 use crate::host::{Parameter, Registry};
-use crate::kinds::{AnyCode, Banks, Code, Kind, KindId, Variant, each};
+use crate::kinds::{AnyCode, Code, Kind, KindId, Variant, each};
 use crate::lexer::{Kind as LexedKind, Sign, Word, lex};
 use crate::machine::{Flow, Machine};
 use crate::nearest::nearest;
+use crate::place::{Place, Places, Step, Variable, framed};
 use crate::source::{Source, Span};
-use crate::syntax::{
-    Binding, Expr, ExprKind, File, Function, Item, Name, Target, TypeKind, TypeName,
-};
-use crate::types::{Choice, Places, Record, Type};
+use crate::syntax::{Binding, Field, File, Function, Item, Name, Target, TypeKind, TypeName};
+use crate::types::{Choice, Record, Type};
 
 /// Functions that call each other, from the first to the last
 const MOST_CALLS: u32 = 50;
@@ -65,51 +65,29 @@ impl Typed {
     fn code<K: Kind>(&self) -> Option<Code<K>> {
         self.code.clone().and_then(K::known)
     }
-
-    /// The code of a whole number as one with a fraction
-    fn real(&self) -> Option<AnyCode> {
-        let code = self.code::<i64>()?;
-        Some(Kind::any(code.map(|whole| whole as f64)))
-    }
 }
 
-/// Something that a run does without a value, such as giving a variable its value
-type Step = Rc<dyn Fn(&mut Machine) -> Flow<()>>;
-/// Computes a value and puts it at the end of its bank
-type Store = Rc<dyn Fn(&mut Machine, &mut Banks) -> Flow<()>>;
-/// Takes a variable away at the end of its block
-type Pop = Rc<dyn Fn(&mut Machine)>;
-
-/// Steps before a value, and what they leave behind
+/// Steps before a value, and the variables that end with it
 #[derive(Default)]
 struct Steps {
     run: Vec<Step>,
-    pops: Vec<Pop>,
+    kept: Vec<Variable>,
     // a step has no code because of a problem
     broken: bool,
 }
 
 impl Steps {
-    /// Puts a value at the end of its bank. The caller declares the variable that takes this place
-    fn store(&mut self, code: Option<AnyCode>, place: usize) {
-        let Some(code) = code else {
+    /// Gives a variable its value
+    fn store(&mut self, code: Option<AnyCode>, variable: Variable) {
+        let Some(step) = code.and_then(|code| variable.takes(code)) else {
             self.broken = true;
             return;
         };
-        each!(code, value => {
-            let pop = pop_of(&value);
-            self.run.push(Rc::new(move |machine| {
-                let value = value.run(machine)?;
-                let bank = Kind::bank_mut(&mut machine.frame);
-                debug_assert_eq!(bank.len(), place, "a value lies where its readers look");
-                bank.push(value);
-                Ok(())
-            }));
-            self.pops.push(pop);
-        });
+        self.run.push(step);
+        self.kept.push(variable);
     }
 
-    /// Runs a step whose value nobody takes. It leaves nothing behind, as no name counts a place for it
+    /// Runs a step whose value nobody takes
     fn drop_value(&mut self, code: Option<AnyCode>) {
         let Some(code) = code else {
             self.broken = true;
@@ -122,40 +100,32 @@ impl Steps {
             })));
     }
 
+    /// Runs all of it around something, whose variables lose their values after it
+    fn around<T>(
+        &self,
+        machine: &mut Machine,
+        run: impl FnOnce(&mut Machine) -> Flow<T>,
+    ) -> Flow<T> {
+        for step in &self.run {
+            step(machine)?;
+        }
+        let value = run(machine)?;
+        for variable in &self.kept {
+            variable.clear(machine);
+        }
+        Ok(value)
+    }
+
     /// The value behind the steps
     fn before(self, value: Option<AnyCode>) -> Option<AnyCode> {
         let value = value.filter(|_| !self.broken)?;
         if self.run.is_empty() {
             return Some(value);
         }
-        let Self { run, pops, .. } = self;
-        Some(each!(value, value => Kind::any(Code::new(move |machine| {
-            for step in &run {
-                step(machine)?;
-            }
-            let value = value.run(machine)?;
-            for pop in pops.iter().rev() {
-                pop(machine);
-            }
-            Ok(value)
-        }))))
+        Some(
+            each!(value, value => Kind::any(Code::new(move |machine| self.around(machine, |machine| value.run(machine))))),
+        )
     }
-}
-
-fn pop_of<K: Kind>(_: &Code<K>) -> Pop {
-    Rc::new(|machine| {
-        K::bank_mut(&mut machine.frame).pop();
-    })
-}
-
-/// The value of a variable of the running function
-fn local(kind: KindId, place: usize) -> AnyCode {
-    crate::kinds::of_kind!(kind, K => K::any(Code::new(move |machine: &mut Machine| Ok(K::bank(&machine.frame)[place].clone()))))
-}
-
-/// The value of an input or of a `let` at the outermost level
-fn global(kind: KindId, place: usize) -> AnyCode {
-    crate::kinds::of_kind!(kind, K => K::any(Code::new(move |machine: &mut Machine| Ok(K::bank(&machine.globals)[place].clone()))))
 }
 
 /// A variable of a function
@@ -163,8 +133,7 @@ struct Local {
     name: Rc<str>,
     span: Span,
     // none if its value has a problem that is told already
-    ty: Option<Type>,
-    place: usize,
+    value: Option<(Type, Variable)>,
     used: bool,
     // a parameter that nothing reads is part of the shape of a function
     may_be_unused: bool,
@@ -186,6 +155,7 @@ struct Body {
     locals: Vec<Local>,
     // where each open block begins in `locals`
     blocks: Vec<usize>,
+    // each variable has a place that no other one gets, also after its block, so this is the frame of a call
     places: Places,
     faults: Faults,
     // the longest chain of calls from here
@@ -218,6 +188,9 @@ enum Progress<T> {
 #[derive(Clone)]
 struct ReadyFunction {
     code: Option<AnyCode>,
+    // where the body looks for its parameters, in their order
+    parameters: Vec<Place>,
+    frame: Places,
     calls: u32,
     // a value of the outermost level that it reads
     outside: Option<Rc<str>>,
@@ -234,7 +207,7 @@ struct Signature {
 #[derive(Clone)]
 struct ReadyGlobal {
     ty: Type,
-    place: usize,
+    variable: Variable,
     calls: u32,
 }
 
@@ -268,7 +241,9 @@ pub struct Program {
     pub about: String,
     /// The sizes that a caller may change
     pub inputs: Vec<ProgramInput>,
-    /// Gives the values of the outermost level theirs, in an order that works
+    /// The places for inputs and values of the outermost level
+    pub(crate) outermost: Places,
+    /// Gives the values of the outermost level theirs, in an order that works, once the inputs have theirs
     pub(crate) globals: Vec<Step>,
     /// Builds the design
     pub(crate) build: Code<Variant>,
@@ -409,7 +384,15 @@ impl Checker<'_> {
                         signature: None,
                         progress: Progress::Waiting,
                     };
-                    if let Some(first) = self.functions.get(&name) {
+                    if matches!(&*name, "dbg" | "Some" | "Ok" | "Err") {
+                        // these take a value of any type, which no function of a model can
+                        let problem = Diagnostic::new(
+                            ErrorCode::DuplicateName,
+                            function.name.span,
+                            format!("`{name}` is a part of the language"),
+                        );
+                        self.tell(problem.hint("choose another name"));
+                    } else if let Some(first) = self.functions.get(&name) {
                         let span = first.syntax.name.span;
                         self.duplicate(&function.name, span);
                     } else {
@@ -442,9 +425,6 @@ impl Checker<'_> {
                 Item::Enum(own) => self.add_type(&own.name.clone(), item),
             }
         }
-        // the printer comes from the caller, before all else
-        self.global_places.next(KindId::Printer);
-
         let types: Vec<Rc<str>> = self.types.keys().cloned().collect();
         for name in types {
             let _ = self.model_type(&name, Span::default());
@@ -479,6 +459,7 @@ impl Checker<'_> {
             inputs: std::mem::take(&mut self.inputs)
                 .into_iter()
                 .collect::<Option<_>>()?,
+            outermost: std::mem::take(&mut self.global_places),
             globals: std::mem::take(&mut self.global_steps),
             build: build?,
             build_span: self.functions["build"].syntax.name.span,
@@ -540,7 +521,7 @@ impl Checker<'_> {
                 )
                 .hint("choose another name"),
             );
-            return;
+            // where the model writes the name it means its own type, so nothing else is wrong
         }
         let own = TypeItem {
             span: name.span,
@@ -552,7 +533,7 @@ impl Checker<'_> {
 
     /// `build` as code that gives a `Result<Design>`
     fn build(&mut self, broken: bool) -> Option<Code<Variant>> {
-        let design = <Design as crate::host::Value>::ty();
+        let design = <Design as crate::host::Given>::ty();
         let Some(item) = self.functions.get("build") else {
             if !broken {
                 let end = Span::new(self.source.text().len(), self.source.text().len());
@@ -670,8 +651,8 @@ impl Checker<'_> {
         let mut parameters: Vec<Parameter> = Vec::new();
         let mut told = None;
         for field in &syntax.parameters {
-            if parameters.iter().any(|own| own.name == field.name.text) {
-                self.duplicate(&field.name, syntax.name.span);
+            if let Some(first) = first_field(&syntax.parameters, field) {
+                self.duplicate(&field.name, first);
             }
             match self.type_named(&field.ty) {
                 Ok(ty) => parameters.push(Parameter {
@@ -717,17 +698,24 @@ impl Checker<'_> {
                 ),
             };
             let too_deep = self.path.len() > MOST_CALLS as usize;
-            let (code, body) = self.in_body(faults, |own| {
+            let ((code, parameters), body) = self.in_body(faults, |own| {
                 if too_deep {
-                    return own.needs(0, name, span).ok().and(None);
+                    _ = own.needs(0, name, span);
+                    return (None, Vec::new());
                 }
-                for (parameter, field) in signature.parameters.iter().zip(&syntax.parameters) {
-                    own.declare(&field.name, Ok(parameter.ty.clone()), true);
-                }
-                own.function_body(&syntax.body, &signature.result)
+                let parameters = signature.parameters.iter().zip(&syntax.parameters);
+                let parameters = parameters
+                    .map(|(parameter, field)| own.declare(&field.name, &parameter.ty, true));
+                let parameters = parameters.collect();
+                (
+                    own.function_body(&syntax.body, &signature.result),
+                    parameters,
+                )
             });
             ReadyFunction {
                 code,
+                parameters,
+                frame: body.places,
                 calls: body.calls + 1,
                 outside: body.outside,
             }
@@ -771,10 +759,14 @@ impl Checker<'_> {
                     own.binding_value(binding)
                 });
                 value.map(|value| {
-                    let place = self.add_global_step(value.code, &value.ty);
+                    let variable = self.outermost(&value.ty);
+                    let code = value.code.map(|code| framed(code, body.places));
+                    // without a step there is a problem, and nothing runs
+                    self.global_steps
+                        .extend(code.and_then(|code| variable.takes(code)));
                     ReadyGlobal {
                         ty: value.ty,
-                        place,
+                        variable,
                         calls: body.calls + 1,
                     }
                 })
@@ -789,39 +781,50 @@ impl Checker<'_> {
         ready
     }
 
-    fn add_global_step(&mut self, code: Option<AnyCode>, ty: &Type) -> usize {
-        if let Some(code) = code {
-            self.global_steps
-                .push(each!(code, value => Rc::new(move |machine: &mut Machine| {
-                let value = value.run(machine)?;
-                Kind::bank_mut(&mut machine.globals).push(value);
-                Ok(())
-            }) as Step));
-        }
-        self.global_places.next(ty.kind())
+    /// A place at the outermost level
+    fn outermost(&mut self, ty: &Type) -> Variable {
+        Variable::Outermost(self.global_places.next(ty.kind()))
     }
 
     fn input_ready(&mut self, at: usize) -> Result<ReadyGlobal, Told> {
         let syntax = Rc::clone(&self.input_items[at]);
         let ty = self.type_named(&syntax.ty)?;
-        let input = self.input(&syntax, &ty);
-        if let Ok(input) = input {
+        let variable = self.outermost(&ty);
+        if let Ok(input) = self.input(&syntax, &ty, variable) {
             self.inputs[at] = Some(input);
         }
-        // its value comes from the caller, which counts inputs in the order of the text
-        self.global_steps
-            .push(Rc::new(move |machine| machine.take_input(at)));
-        let place = self.global_places.next(ty.kind());
         Ok(ReadyGlobal {
             ty,
-            place,
+            variable,
             calls: 0,
         })
     }
 
     // types
 
+    /// Refuses a type that is too large to walk
+    fn in_bounds(&mut self, ty: &Type, span: Span) -> Result<(), Told> {
+        if !ty.is_too_large() {
+            return Ok(());
+        }
+        let message = format!(
+            "this holds more than {} values side by side, or more than {} inside of each other",
+            Type::MOST_PARTS,
+            Type::MOST_DEPTH
+        );
+        Err(self.tell(
+            Diagnostic::new(ErrorCode::TooDeep, span, message)
+                .hint("put what belongs together into a `struct`, and many of a kind into a list"),
+        ))
+    }
+
     fn type_named(&mut self, name: &TypeName) -> Result<Type, Told> {
+        let ty = self.any_type(name)?;
+        self.in_bounds(&ty, name.span)?;
+        Ok(ty)
+    }
+
+    fn any_type(&mut self, name: &TypeName) -> Result<Type, Told> {
         match &name.kind {
             TypeKind::Broken => Err(Told),
             TypeKind::Named(own, parts) => self.plain_type(own, parts),
@@ -1017,8 +1020,12 @@ impl Checker<'_> {
                 let mut cases: Vec<Rc<Record>> = Vec::new();
                 let mut told = None;
                 for case in &own.cases {
-                    if cases.iter().any(|other| other.name == case.name.text) {
-                        self.duplicate(&case.name, own.name.span);
+                    let first = own
+                        .cases
+                        .iter()
+                        .find(|other| other.name.text == case.name.text);
+                    if let Some(first) = first.filter(|first| first.name.span != case.name.span) {
+                        self.duplicate(&case.name, first.name.span);
                     }
                     match self.record(case) {
                         Ok(case) => cases.push(Rc::new(case)),
@@ -1055,36 +1062,34 @@ impl Checker<'_> {
         let mut fields: Vec<(Rc<str>, Type)> = Vec::new();
         let mut told = None;
         for field in &own.fields {
-            if fields.iter().any(|(name, _)| *name == field.name.text) {
-                self.duplicate(&field.name, own.name.span);
+            if let Some(first) = first_field(&own.fields, field) {
+                self.duplicate(&field.name, first);
             }
             match self.type_named(&field.ty) {
                 Ok(ty) => fields.push((Rc::clone(&field.name.text), ty)),
                 Err(own) => told = Some(own),
             }
         }
-        told.map_or(
-            Ok(Record {
-                name: Rc::clone(&own.name.text),
-                fields,
-            }),
-            Err,
-        )
+        told.map_or(Ok(Record::new(Rc::clone(&own.name.text), fields)), Err)
     }
 
     // variables
 
-    /// Puts a value into the frame under a name, and gives its place there.
-    ///
-    /// Both happen in this one step, as a value without a place would shift all that come after it
-    fn keep(&mut self, name: &Name, value: Typed, steps: &mut Steps, may_be_unused: bool) -> usize {
-        let place = self.declare(name, Ok(value.ty), may_be_unused);
-        steps.store(value.code, place);
-        place
+    /// Gives a value a name
+    fn keep(
+        &mut self,
+        name: &Name,
+        value: Typed,
+        steps: &mut Steps,
+        may_be_unused: bool,
+    ) -> Variable {
+        let variable = Variable::Local(self.declare(name, &value.ty, may_be_unused));
+        steps.store(value.code, variable);
+        variable
     }
 
-    /// Puts a value into the frame that no name reads, and gives its place there
-    fn keep_hidden(&mut self, value: Typed, steps: &mut Steps) -> usize {
+    /// Keeps a value that no name reads
+    fn keep_hidden(&mut self, value: Typed, steps: &mut Steps) -> Variable {
         let name = Name {
             text: "_".into(),
             span: Span::default(),
@@ -1092,29 +1097,36 @@ impl Checker<'_> {
         self.keep(&name, value, steps, true)
     }
 
-    /// Makes a variable known whose value is there already, such as a parameter, or that has none
-    fn declare(&mut self, name: &Name, ty: Result<Type, Told>, may_be_unused: bool) -> usize {
-        let place = ty.as_ref().map_or(0, |ty| self.body.places.next(ty.kind()));
+    /// Makes a variable known, and gives the place where its value goes
+    fn declare(&mut self, name: &Name, ty: &Type, may_be_unused: bool) -> Place {
+        let place = self.body.places.next(ty.kind());
+        let value = Some((ty.clone(), Variable::Local(place)));
+        self.add_local(name, value, may_be_unused);
+        place
+    }
+
+    /// Makes a variable known whose value has a problem
+    fn declare_broken(&mut self, name: &Name) {
+        self.add_local(name, None, true);
+    }
+
+    fn add_local(&mut self, name: &Name, value: Option<(Type, Variable)>, may_be_unused: bool) {
         self.body.locals.push(Local {
             name: Rc::clone(&name.text),
             span: name.span,
-            ty: ty.ok(),
-            place,
+            value,
             used: false,
             may_be_unused: may_be_unused || name.text.starts_with('_'),
         });
-        place
     }
 
     /// Runs inside of a block of its own, whose variables end with it
     fn in_block<T>(&mut self, run: impl FnOnce(&mut Self) -> T) -> T {
-        let places = self.body.places.clone();
         let start = self.body.locals.len();
         self.body.blocks.push(start);
         let result = run(self);
         self.close_block_from(start);
         self.body.blocks.pop();
-        self.body.places = places;
         result
     }
 
@@ -1147,137 +1159,6 @@ impl Checker<'_> {
             self.problems.push(problem.hint(hint));
         }
     }
-
-    // values that have to fit
-
-    /// Turns a value into one of a type that it can stand for
-    fn widen(&self, value: &Typed, from: &Expr, to: &Type) -> Option<Typed> {
-        if value.ty == *to {
-            return Some(value.clone());
-        }
-        let code = match (&value.ty, to) {
-            // zero of any unit is the same. `from` can be the end of a block, whose steps are in the code of the value
-            (Type::Whole, Type::Quantity(dimension)) if dimension.is_none() || from.is_zero() => {
-                value.real()
-            }
-            (own, Type::Option(inner)) if !matches!(own, Type::Option(_)) => {
-                let inner = self.widen(value, from, inner)?;
-                inner
-                    .code
-                    .map(|code| each!(code, code => Kind::any(code.map(Variant::some))))
-            }
-            (Type::Whole, other) if from.is_zero() => {
-                let make = self.registry.widen(&Type::LENGTH, other)?;
-                value.real().and_then(|code| make(vec![code], from.span))
-            }
-            (own, other) => {
-                let make = self.registry.widen(own, other)?;
-                value
-                    .code
-                    .clone()
-                    .and_then(|code| make(vec![code], from.span))
-            }
-        };
-        Some(Typed {
-            ty: to.clone(),
-            code,
-        })
-    }
-
-    /// The code of a value that has to be of a type. `place` says what takes it
-    fn fitted(&mut self, value: &Typed, from: &Expr, to: &Type, place: &str) -> Option<AnyCode> {
-        match self.widen(value, from, to) {
-            Some(value) => value.code,
-            None => {
-                self.mismatch(from, &value.ty, to, place);
-                None
-            }
-        }
-    }
-
-    /// Tells that a value does not fit, and what to write
-    fn mismatch(&mut self, from: &Expr, found: &Type, expected: &Type, place: &str) -> Told {
-        let written = self.slice(from.span).to_string();
-        let short = written.len() <= 40 && !written.contains('\n');
-        let simple = !matches!(
-            from.kind,
-            ExprKind::Binary { .. }
-                | ExprKind::If { .. }
-                | ExprKind::Match { .. }
-                | ExprKind::Unary(..)
-        );
-        let call = |what: &str| {
-            if short && simple {
-                format!("write `{written}{what}`")
-            } else {
-                format!("put it in round brackets, and write `{what}` behind them")
-            }
-        };
-        let (code, hint) = match (found, expected) {
-            (Type::Result(inner), _)
-                if **inner == *expected || self.registry.widen(inner, expected).is_some() =>
-            {
-                let hint = match &self.body.faults {
-                    Faults::NotAllowed(name, _) => {
-                        format!("write `?` behind it, and let `{name}` give a `Result<..>`")
-                    }
-                    _ => call("?"),
-                };
-                (ErrorCode::IgnoredFailure, Some(hint))
-            }
-            (Type::List(own), Type::List(other)) if matches!(&**own, Type::Result(inner) if inner == other) => {
-                (
-                    ErrorCode::IgnoredFailure,
-                    Some("write `?` behind each value where the list is made".to_string()),
-                )
-            }
-            (Type::Geometry(KindId::Path), _)
-                if expected.to_string() == "Loop" || expected.to_string() == "Drawing" =>
-            {
-                (
-                    ErrorCode::OpenPath,
-                    Some("the path is open. Close it first, with `.close()?`".to_string()),
-                )
-            }
-            (Type::Geometry(KindId::Verified), Type::Geometry(KindId::Design)) => (
-                ErrorCode::VerifiedDesign,
-                Some("give the design from before `verify`. The command verifies what `build` gives, and a new `design(..)` holds other parts".to_string()),
-            ),
-            (Type::Option(inner), _) if **inner == *expected => (
-                ErrorCode::TypeMismatch,
-                Some(format!(
-                    "{}, with what to take if it is missing",
-                    call(".or(..)")
-                )),
-            ),
-            (Type::Quantity(_), Type::Whole) if *found == Type::NUMBER => (
-                ErrorCode::TypeMismatch,
-                Some(format!("{}, or `.floor()` or `.ceil()`", call(".round()"))),
-            ),
-            _ => match (found.dimension(), expected.dimension()) {
-                (Some(own), Some(other)) => unit_hint(
-                    own,
-                    other,
-                    &if simple { written.clone() } else { format!("({written})") },
-                    matches!(from.kind, ExprKind::Whole(_) | ExprKind::Real(_)),
-                    *expected == Type::Whole,
-                ),
-                _ => (ErrorCode::TypeMismatch, None),
-            },
-        };
-        let mut problem = Diagnostic::new(
-            code,
-            from.span,
-            format!(
-                "{place} is {}, and this is {}",
-                article(expected),
-                article(found)
-            ),
-        )
-        .mismatch(expected.to_string(), found.to_string());
-        problem.hint = hint;
-        self.tell(problem)
-    }
 }
 
 /// `a Length` or `an Angle`
@@ -1296,47 +1177,10 @@ fn usual_unit(dimension: Dimension) -> Option<&'static str> {
     Unit::of(dimension).next().map(|unit| unit.symbol)
 }
 
-/// What to write if a quantity has the wrong dimension
-fn unit_hint(
-    found: Dimension,
-    expected: Dimension,
-    written: &str,
-    literal: bool,
-    whole: bool,
-) -> (ErrorCode, Option<String>) {
-    if found.is_none() {
-        let hint = usual_unit(expected).map(|unit| {
-            if literal {
-                format!("write `{written}{unit}`, or another unit")
-            } else {
-                format!("multiply it by a unit, as in `{written} * 1{unit}`")
-            }
-        });
-        return (ErrorCode::MissingUnit, hint);
-    }
-    let hint = match (found, expected) {
-        (Dimension::ANGLE, Dimension::LENGTH) => {
-            Some("an arc has the length `radius * angle.radians()`".to_string())
-        }
-        (Dimension::ANGLE, Dimension::NONE) => Some(
-            "write `.radians()` for its size in radians, or divide it by an angle, as in `/ 1deg`"
-                .to_string(),
-        ),
-        (Dimension::AREA, Dimension::LENGTH) => {
-            Some("divide it by a length, or write `.sqrt()` for the side of a square".to_string())
-        }
-        (Dimension::VOLUME, Dimension::LENGTH) => Some("divide it by an area".to_string()),
-        (_, Dimension::NONE) => usual_unit(found).map(|unit| {
-            format!(
-                "divide it by a unit, as in `/ 1{unit}`{}",
-                if whole {
-                    ", and write `.floor()` or `.round()` behind that"
-                } else {
-                    ""
-                }
-            )
-        }),
-        _ => None,
-    };
-    (ErrorCode::UnitMismatch, hint)
+/// Where the name of a field stands the first time, if that is before this field
+fn first_field(fields: &[Field], own: &Field) -> Option<Span> {
+    let first = fields
+        .iter()
+        .find(|other| other.name.text == own.name.text)?;
+    (first.name.span != own.name.span).then_some(first.name.span)
 }

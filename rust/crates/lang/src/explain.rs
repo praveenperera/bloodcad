@@ -85,7 +85,7 @@ fn about(code: Code) -> (&'static str, &'static str, &'static str) {
             "let total = for i in 0..3 with total = 0mm { total + i * width }",
         ),
         Code::TooDeep => (
-            "Brackets, branches or calls lie so deep in each other that nobody could follow. Give a part of them a name or a function of its own.",
+            "Brackets, branches, calls, types or the cases of a match lie so deep in each other, or are so many, that nobody could follow. Give a part of them a name, a function or a match of its own.",
             "",
             "",
         ),
@@ -110,7 +110,7 @@ fn about(code: Code) -> (&'static str, &'static str, &'static str) {
             "",
         ),
         Code::CapitalLetter => (
-            "Types and cases start with a capital, and values and functions with a small letter.",
+            "Types and cases start with a capital, and values, fields and functions with a small letter.",
             "struct hole { radius: Length }",
             "struct Hole { radius: Length }",
         ),
@@ -285,7 +285,7 @@ fn about(code: Code) -> (&'static str, &'static str, &'static str) {
             "let many = 9007199254740992.0\nlet more = many + many",
         ),
         Code::BadIndex => (
-            "The list has no element at this place. Places count from 0.",
+            "The list has no element at this place, or the shape no side with this number. Both count from 0.",
             "let sizes = [1mm, 2mm]\nlet last = sizes[2]",
             "let sizes = [1mm, 2mm]\nlet last = sizes.last().or(0mm)",
         ),
@@ -300,7 +300,7 @@ fn about(code: Code) -> (&'static str, &'static str, &'static str) {
             "for i in 0..9 { let _x = i }",
         ),
         Code::ListTooLong => (
-            "All lists of a run together may have 1 million elements.",
+            "All lists of a run together may have 1 million elements, and one description of faces or edges 1000 conditions.",
             "let many = for i in 0..1500000 { i }",
             "let many = for i in 0..15 { i }",
         ),
