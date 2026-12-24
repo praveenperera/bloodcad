@@ -7,9 +7,9 @@
 use std::fmt;
 
 use bloodcad_strength::{
-    Endured, Known, Measurement, OldAndNew, PrintSettings, Product as Named, Profile, ProfileError,
-    ProfileKind, Property, Pulled, Source, Specimen as Tried, Spread, Temperature, Treated, Values,
-    Warning, Water, WhoseData,
+    EditionsDiffer, Endured, Known, Measurement, OldAndNew, PrintSettings, Product as Named,
+    Profile, ProfileError, ProfileKind, Property, Pulled, Source, Specimen as Tried, Spread,
+    Temperature, Treated, Values, Warning, Water, WhoseData,
 };
 use bloodcad_units::{Length, Positive, Pressure};
 
@@ -411,8 +411,7 @@ fn of_dataset(choice: Choice<'_>, supplement: &Supplement) -> Vec<Fact> {
         .map(|(value, number)| of_sheet(choice, value, number, supplement))
         .collect();
     for file in supplement.sources() {
-        let tested = |r: &&Record| matches!(&r.tested, Tested::Catalog { product: p, .. } if *p == product.path);
-        let own = file.records.iter().filter(tested);
+        let own = file.records.iter().filter(|r| is_of(r, product));
         facts.extend(own.map(|r| {
             let together = supplement.together(&r.id);
             of_record(Some(choice), &file.document, r, together)
@@ -477,7 +476,37 @@ fn warnings(
             }
         }
     }
+    let differ = differ(product, supplement);
+    if !differ.is_empty() {
+        all.push(Warning::EditionsDiffer(differ));
+    }
     Ok(all)
+}
+
+/// What editions of the sheets of a product contradict, each once
+fn differ(product: &Product, supplement: &Supplement) -> Vec<EditionsDiffer> {
+    let mut all: Vec<EditionsDiffer> = Vec::new();
+    for file in supplement.sources() {
+        let bars = file.catalog_bars.iter();
+        let bars = bars.filter(|bars| bars.products.contains(&product.path));
+        let records = file.records.iter();
+        let records = records.filter(|r| is_of(r, product));
+        let ids = bars.map(|b| &b.id).chain(records.map(|r| &r.id));
+        let differ = ids
+            .filter_map(|id| supplement.together(id))
+            .flat_map(Together::differ);
+        for one in differ {
+            if !all.contains(one) {
+                all.push(one.clone());
+            }
+        }
+    }
+    all
+}
+
+/// Whether a record is about a product of the catalog, in any color
+fn is_of(record: &Record, product: &Product) -> bool {
+    matches!(&record.tested, Tested::Catalog { product: p, .. } if *p == product.path)
 }
 
 /// The averages of the dataset for pulls in this direction, whatever is said about the ways of the lines

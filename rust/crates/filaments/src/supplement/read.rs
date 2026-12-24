@@ -8,9 +8,10 @@ use bloodcad_strength::{
 use bloodcad_units::{Force, Length, Positive, Pressure, Time, Typed};
 
 use super::{
-    About, Age, CatalogBars, Color, Counted, Document, Edition, EditionBars, EditionResult,
-    KeptCopy, Loading, Made, Measured, MeltIndex, Reading, Record, Replaced, Results, Settings,
-    Size, SourceFile, SourceKind, Standards, Tested, Whose,
+    About, Age, BendBar, CatalogBars, Color, Counted, Document, Edition, EditionBars,
+    EditionResult, KeptCopy, Loading, Made, Measured, MeltIndex, OtherSetting, PullBar, Reading,
+    Record, Replaced, Results, Settings, Shapes, Size, SourceFile, SourceKind, Standards, Tested,
+    Whose,
 };
 use crate::catalog::DataError;
 use crate::fields::{Fields, NOT_SAID, Node};
@@ -46,13 +47,15 @@ pub(super) fn source_file(name: &str, text: &str, whose: &Whose) -> Result<Sourc
         return Err(file.bad("records", "a source without records says nothing"));
     }
     let is_of_a_maker = document.kind == SourceKind::DataSheet && *whose == Whose::Dataset;
-    for name in ["editions", "replaces"] {
+    for name in ["shapes", "editions", "replaces"] {
         if file.has(name) && !is_of_a_maker {
             return Err(file.bad(name, "only a data sheet in the dataset has this"));
         }
     }
     let mut editions = Vec::new();
+    let mut drawn = None;
     if file.has("editions") {
+        drawn = Some(shapes(&file)?);
         for (id, fields) in entries(&file, "editions", &mut ids)? {
             editions.push(edition(id, &fields, name)?);
             fields.done()?;
@@ -75,6 +78,7 @@ pub(super) fn source_file(name: &str, text: &str, whose: &Whose) -> Result<Sourc
         document,
         records,
         catalog_bars: bars,
+        shapes: drawn,
         editions,
         replaces,
     })
@@ -129,10 +133,7 @@ fn catalog_bars(id: String, f: &Fields<'_>) -> Result<CatalogBars, DataError> {
         conditioning: f.known_text("conditioning")?,
         treated: treated(f)?,
         water: water(f)?,
-        standards: Standards {
-            pull: f.known_text("standard_of_pulls")?,
-            bend: f.known_text("standard_of_bends")?,
-        },
+        standards: standards(f)?,
         temperature: f.known("test_celsius", heat)?,
         found: f.text("found")?.into(),
         note: f.known_text("note")?,
@@ -179,8 +180,81 @@ fn edition(id: String, f: &Fields<'_>, file: &str) -> Result<Edition, DataError>
         revision: f.text("revision")?.into(),
         read_on: day(f, "read_on")?,
         melt_index,
+        standards: standards(f)?,
+        shapes: shapes(f)?,
         bars,
     })
+}
+
+fn standards(f: &Fields<'_>) -> Result<Standards, DataError> {
+    Ok(Standards {
+        pull: f.known_text("standard_of_pulls")?,
+        bend: f.known_text("standard_of_bends")?,
+    })
+}
+
+/// The bars that a sheet draws
+fn shapes(f: &Fields<'_>) -> Result<Shapes, DataError> {
+    let f = f.fields("shapes")?;
+    f.only(&["pull_mm", "bend_mm"])?;
+    let pull = |f: &Fields<'_>, name: &str| {
+        let bar = f.fields(name)?;
+        let read = PullBar {
+            length: bar.above_zero("length")?,
+            between_ends: bar.above_zero("between_ends")?,
+            narrow_length: bar.above_zero("narrow_length")?,
+            width: bar.above_zero("width")?,
+            narrow_width: bar.above_zero("narrow_width")?,
+            radius: bar.above_zero("radius")?,
+            thickness: bar.above_zero("thickness")?,
+        };
+        bar.done()?;
+        Ok(read)
+    };
+    let bend = |f: &Fields<'_>, name: &str| {
+        let bar = f.fields(name)?;
+        let read = BendBar {
+            length: bar.above_zero("length")?,
+            between_supports: bar.above_zero("between_supports")?,
+            width: bar.above_zero("width")?,
+            thickness: bar.above_zero("thickness")?,
+        };
+        bar.done()?;
+        Ok(read)
+    };
+    Ok(Shapes {
+        pull: f.known("pull_mm", pull)?,
+        bend: f.known("bend_mm", bend)?,
+    })
+}
+
+/// Settings beside those of `print` that the edition contradicts. Most have none, and leave the field out
+fn other_settings(f: &Fields<'_>) -> Result<Vec<OtherSetting>, DataError> {
+    let mut others: Vec<OtherSetting> = Vec::new();
+    if !f.has("other_settings") {
+        return Ok(others);
+    }
+    let Node::List(all) = f.node("other_settings")? else {
+        return Err(f.bad("other_settings", "it has to be a list"));
+    };
+    for (node, number) in all.iter().zip(1..) {
+        let place = format!("{}, other_settings, number {number}", f.place());
+        let own = Fields::of(place, node)?;
+        let one = OtherSetting {
+            what: own.text("what")?.into(),
+            present: own.text("present")?.into(),
+            here: own.text("here")?.into(),
+        };
+        if one.present == one.here {
+            return Err(own.bad("here", "it is the same, so leave it out"));
+        }
+        if others.iter().any(|o| o.what == one.what) {
+            return Err(own.bad("what", "it is there twice"));
+        }
+        own.done()?;
+        others.push(one);
+    }
+    Ok(others)
 }
 
 fn kept_copy(f: &Fields<'_>) -> Result<KeptCopy, DataError> {
@@ -224,6 +298,7 @@ fn edition_bars(f: &Fields<'_>, file: &str) -> Result<EditionBars, DataError> {
     Ok(EditionBars {
         about,
         settings: Box::new(settings(&f.fields("print")?)?),
+        other_settings: other_settings(f)?,
         conditioning: f.known_text("conditioning")?,
         treated: treated(f)?,
         results,

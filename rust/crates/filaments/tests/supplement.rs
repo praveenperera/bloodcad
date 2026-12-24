@@ -482,7 +482,8 @@ fn an_edition_adds_what_the_present_one_leaves_out() {
         differ,
         [
             "heat of the nozzle 230 °C now, 210 °C in V5.3, 230 °C in V5.5",
-            "heat of the bed 50 °C now, 25 °C in V5.3, 50 °C in V5.5"
+            "heat of the bed 50 °C now, 25 °C in V5.3, 50 °C in V5.5",
+            "layers at the top and the bottom 3 now, 4 in V5.3"
         ]
     );
     // the other ± across the layers is smaller, so it changes nothing
@@ -509,6 +510,53 @@ fn an_edition_adds_what_the_present_one_leaves_out() {
     );
     assert!(matches!(
         together(&other).unwrap()["polymaker-polylite-cospla/bars-of-a"],
+        Together::OneSeries { .. }
+    ));
+
+    // nor do bars of another standard or shape, though every average is the same
+    let edition = cospla.find("v5.3-of-a").unwrap();
+    let in_edition = |from: &str, to: &str| {
+        let (before, after) = cospla.split_at(edition);
+        assert!(after.contains(from), "{from}");
+        together(&format!("{before}{}", after.replacen(from, to, 1)))
+    };
+    for (from, to, says) in [
+        (
+            r#""standard_of_pulls": "ISO 527, GB/T 1040""#,
+            r#""standard_of_pulls": "ASTM D638""#,
+            "strength in a pull by ASTM D638 in place of ISO 527, GB/T 1040",
+        ),
+        (
+            r#""standard_of_bends": "ISO 178, GB/T 9341""#,
+            r#""standard_of_bends": "not said""#,
+            "strength in a bend by not said in place of ISO 178, GB/T 9341",
+        ),
+        (
+            r#""radius": 25"#,
+            r#""radius": 60"#,
+            "pulls of bars of 150 x 20 x 4 mm, 114 mm between the ends, 10 mm wide for 80 mm, roundings of 60 mm \
+             in place of 150 x 20 x 4 mm, 114 mm between the ends, 10 mm wide for 80 mm, roundings of 25 mm",
+        ),
+        (
+            r#""between_supports": 60"#,
+            r#""between_supports": 64"#,
+            "bends of bars of 80 x 10 x 4 mm, 64 mm between the supports in place of 80 x 10 x 4 mm, 60 mm",
+        ),
+    ] {
+        let all = in_edition(from, to).unwrap();
+        let Together::OtherTests { why } = &all["polymaker-polylite-cospla/bars-of-a"] else {
+            panic!("{all:?}")
+        };
+        assert!(
+            why.starts_with("older edition V5.3 gives ") && why.contains(says),
+            "{why}"
+        );
+    }
+    // a sheet that draws no bar contradicts none
+    let bend = r#""bend_mm": {"length": 80, "between_supports": 60, "width": 10, "thickness": 4}"#;
+    let all = in_edition(bend, r#""bend_mm": "not said""#).unwrap();
+    assert!(matches!(
+        all["polymaker-polylite-cospla/bars-of-a"],
         Together::OneSeries { .. }
     ));
 
@@ -556,6 +604,12 @@ fn an_edition_adds_what_the_present_one_leaves_out() {
             "it is about bars that the file does not have",
         ),
         (r#""age": "older""#, r#""age": "old""#, "is none of"),
+        (r#""shapes": {"#, r#""bars": {"#, "shapes: it is missing"),
+        (
+            r#""here": "4""#,
+            r#""here": "3""#,
+            "it is the same, so leave it out",
+        ),
     ] {
         let found = not_compared(from, to);
         assert!(found.contains(says), "{found}");

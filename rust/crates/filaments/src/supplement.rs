@@ -7,8 +7,8 @@ mod editions;
 mod read;
 
 pub use editions::{
-    About, Age, Edition, EditionBars, EditionResult, EditionsDiffer, KeptCopy, LargerSpread,
-    MeltIndex, Together,
+    About, Age, BendBar, Edition, EditionBars, EditionResult, KeptCopy, LargerSpread, MeltIndex,
+    OtherSetting, PullBar, Shapes, Together,
 };
 pub(crate) use read::date;
 
@@ -631,7 +631,9 @@ pub struct SourceFile {
     pub records: Vec<Record>,
     /// What the document says about the bars behind values of the catalog
     pub catalog_bars: Vec<CatalogBars>,
-    /// Other editions of the document that tell about the same bars
+    /// The bars that the document draws. Only read where other editions are compared with it
+    pub shapes: Option<Shapes>,
+    /// Other editions of the document that tell about the same bars. None without `shapes`
     pub editions: Vec<Edition>,
     /// Which products the one of this document replaces
     pub replaces: Vec<Replaced>,
@@ -676,8 +678,8 @@ impl SourceFile {
 
     /// What all editions of the document say together, by the ids of the records and of the `catalog_bars`
     ///
-    /// Every average of an edition is compared with the present one, and an edition that was not read to the end is
-    /// refused. One other average anywhere in it, and it tells nothing about any of the bars
+    /// Every average, standard and shape of an edition is compared with the present one, and an edition that was not read
+    /// to the end is refused. One other anywhere in it, and it tells nothing about any of the bars
     pub fn together(&self, catalog: &Catalog) -> Result<BTreeMap<String, Together>, DataError> {
         let mut present: Vec<(String, About, Present<'_>)> = Vec::new();
         for bars in &self.catalog_bars {
@@ -718,6 +720,16 @@ impl SourceFile {
                 let found = own.other_average(bars);
                 if let Some(average) = found.map_err(|e| DataError::at(edition.id.clone(), &e))? {
                     let why = format!("{} gives {average}", edition.name());
+                    other.entry(&edition.id).or_insert(why);
+                }
+                let all = present.iter().filter(|(_, about, _)| *about == bars.about);
+                let standard = all.filter_map(|(.., own)| own.other_standard(&edition.standards));
+                let shape = self
+                    .shapes
+                    .as_ref()
+                    .and_then(|own| own.other(&edition.shapes));
+                if let Some(test) = standard.chain(shape).next() {
+                    let why = format!("{} gives {test}", edition.name());
                     other.entry(&edition.id).or_insert(why);
                 }
             }
@@ -834,6 +846,11 @@ impl Index {
             for bars in file.catalog_bars {
                 let says = bars.to_string();
                 index.records.insert(bars.id, says);
+            }
+            if let Some(shapes) = file.shapes {
+                index
+                    .records
+                    .insert(format!("{name}/shapes"), shapes.to_string());
             }
             for edition in file.editions {
                 let says = edition.to_string();

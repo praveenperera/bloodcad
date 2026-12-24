@@ -9,7 +9,8 @@ use bloodcad_filaments::{
 };
 use bloodcad_strength::{
     Assumption, Gap, Known, Lasts, LineWay, Lines, Measurement, Need, ProfileKind, Property,
-    Pulled, Reading, Service, Specimen, Temperature, Treated, Unfit, Values, Water, WhoseData,
+    Pulled, Reading, Service, Specimen, Temperature, Treated, Unfit, Values, Warning, Water,
+    WhoseData,
 };
 use bloodcad_units::{Positive, Time};
 
@@ -719,6 +720,63 @@ fn other_editions_of_a_sheet_tell_the_treatment() {
     assert!(shown.contains(kept), "{shown}");
 }
 
+/// Nobody knows which of the settings are right, so every decision shows all of them. It changes no limit
+#[test]
+fn what_editions_contradict_is_shown_with_every_answer() {
+    let shown = |path: &str| {
+        let filament = filament(path, None);
+        let mut warnings = filament.profile().warnings().iter();
+        let found = warnings.find_map(|w| match w {
+            Warning::EditionsDiffer(differ) => {
+                Some(differ.iter().map(ToString::to_string).collect::<Vec<_>>())
+            }
+            _ => None,
+        });
+        let report = filament.report().to_string();
+        assert!(
+            report.contains("\nWarning: editions of the data sheet give the same results and contradict each other"),
+            "{report}"
+        );
+        found.unwrap()
+    };
+    let top = "layers at the top and the bottom 3 now, 4 in V5.3";
+    assert_eq!(
+        shown("polylite/PLA/pla"),
+        [
+            "heat of the nozzle 230 °C now, 205 °C in V5.3",
+            "heat of the bed 50 °C now, 40 °C in V5.3",
+            top
+        ]
+    );
+    assert_eq!(shown("polylite/PETG/petg"), [top]);
+    assert_eq!(
+        shown("polylite/PC/pc"),
+        [
+            "heat of the nozzle 260 °C now, 255 °C in V5.3",
+            top,
+            "heat of the air 90 °C now, 80 °C in V5.3"
+        ]
+    );
+    // the slow and the fast bars have the same bed, which is told once
+    assert_eq!(
+        shown("polysonic/PLA/pla"),
+        ["heat of the bed 50 °C now, 25 °C in V5.3"]
+    );
+
+    let pla = filament("polylite/PLA/pla", None);
+    let bars = &pla.profile().measurements()[0].specimen;
+    let Known::Is(Specimen::Printed(settings)) = bars else {
+        panic!("{bars:?}")
+    };
+    assert_eq!(settings.nozzle, Known::NotSaid);
+    let with_one = catalog().products().iter().filter(|p| {
+        let filament = filament(&p.path, None);
+        let mut warnings = filament.profile().warnings().iter();
+        warnings.any(|w| matches!(w, Warning::EditionsDiffer(_)))
+    });
+    assert_eq!(with_one.count(), 9);
+}
+
 /// Two products whose maker sells a weaker recipe under nearly the same name. Whoever chooses them has to see it, and it
 /// is no reason against an answer
 #[test]
@@ -734,8 +792,8 @@ fn a_product_that_was_replaced_carries_a_warning() {
         all
     };
     let wiki = "https://wiki.polymaker.com/polymaker-products/polymaker-filaments/prime-materials/functional-pla";
-    let [replaced, melt] = &warnings("polylite/PLA/pla_pro", Some("black"))[..] else {
-        panic!("two warnings")
+    let [replaced, melt, _] = &warnings("polylite/PLA/pla_pro", Some("black"))[..] else {
+        panic!("three warnings")
     };
     assert_eq!(
         replaced,
@@ -750,7 +808,7 @@ fn a_product_that_was_replaced_carries_a_warning() {
         "{melt}"
     );
     assert_eq!(
-        warnings("polysonic/PLA/pla_pro", None),
+        warnings("polysonic/PLA/pla_pro", None)[..1],
         [format!(
             "only for spools with the name Polymaker PolySonic PLA Pro. Its maker replaces it by Polymaker™ PLA Pro, which is \
              another recipe and weaker: along the layers 39.9 MPa in place of 41.2 or 39.3, across the layers 25.4 MPa in \
@@ -773,7 +831,8 @@ fn a_product_that_was_replaced_carries_a_warning() {
     }
     let with_a_warning = catalog().products().iter().filter(|p| {
         let filament = filament(&p.path, None);
-        !filament.profile().warnings().is_empty()
+        let mut warnings = filament.profile().warnings().iter();
+        warnings.any(|w| matches!(w, Warning::Replaced { .. }))
     });
     assert_eq!(with_a_warning.count(), 2);
 }

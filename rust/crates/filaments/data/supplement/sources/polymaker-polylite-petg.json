@@ -41,6 +41,10 @@
       "note": "3 layers at the top and the bottom. The drawings show a flat and an upright bar, and no pattern of lines"
     }
   ],
+  "shapes": {
+    "pull_mm": {"length": 150, "between_ends": 114, "narrow_length": 80, "width": 20, "narrow_width": 10, "radius": 25, "thickness": 4},
+    "bend_mm": {"length": 80, "between_supports": 60, "width": 10, "thickness": 4}
+  },
   "editions": [
     {
       "id": "v5.3",
@@ -53,6 +57,12 @@
       },
       "revision": "V5.3",
       "read_on": "2026-12-24",
+      "standard_of_pulls": "ISO 527, GB/T 1040",
+      "standard_of_bends": "ISO 178, GB/T 9341",
+      "shapes": {
+        "pull_mm": {"length": 150, "between_ends": 114, "narrow_length": 80, "width": 20, "narrow_width": 10, "radius": 25, "thickness": 4},
+        "bend_mm": {"length": 80, "between_supports": 60, "width": 10, "thickness": 4}
+      },
       "bars": [
         {
           "of": "bars",
@@ -60,6 +70,7 @@
             "printer": "not said", "nozzle_mm": "not said", "layer_mm": "not said", "walls": 2, "infill_percent": 100, "pattern": "not said",
             "raster": "not said", "nozzle_celsius": 240, "bed_celsius": 80, "speed_mm_s": "not said"
           },
+          "other_settings": [{"what": "layers at the top and the bottom", "present": "3", "here": "4"}],
           "conditioning": "at room temperature for 24 h",
           "treated": "no",
           "results": [
@@ -84,6 +95,12 @@
       "address": "https://polymaker.com/wp-content/uploads/TDS_Polymaker_PolyLite-PETG_V6.0_2026-06-09_EN.pdf",
       "revision": "V6.0",
       "read_on": "2026-12-24",
+      "standard_of_pulls": "ISO 527, GB/T 1040",
+      "standard_of_bends": "ISO 178, GB/T 9341",
+      "shapes": {
+        "pull_mm": {"length": 150, "between_ends": 114, "narrow_length": 80, "width": 20, "narrow_width": 10, "radius": 25, "thickness": 4},
+        "bend_mm": {"length": 80, "between_supports": 60, "width": 10, "thickness": 4}
+      },
       "bars": [
         {
           "of": "bars",

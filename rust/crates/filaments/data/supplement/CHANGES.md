@@ -1,5 +1,15 @@
 # Changes of the engineering supplement
 
+## 1.7.0
+
+- An edition of a sheet has the standards of its tests and the sizes of the bars that it draws. The reader compares both
+  with the present edition, beside every average and direction. If one differs, the edition tells nothing about the
+  bars. All of them are the same in the nine Polymaker sheets, so every treatment that was settled stays so
+- What editions contradict on the print is a warning now, which every answer shows. It still counts as not said, and
+  changes no limit. It names the layers at the top and the bottom too, and for PolyLite PC the heat of the air
+
+No measured value changed.
+
 ## 1.6.0
 
 - Other editions of the nine Polymaker sheets are data now, each with its address, its date and all of its results. The

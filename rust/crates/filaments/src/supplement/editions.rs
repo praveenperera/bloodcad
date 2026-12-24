@@ -5,10 +5,10 @@
 
 use std::fmt;
 
-use bloodcad_strength::{Date, Known, Pulled, Temperature, Treated, Values};
+use bloodcad_strength::{Date, EditionsDiffer, Known, Pulled, Temperature, Treated, Values};
 use bloodcad_units::{Length, Positive, Pressure};
 
-use super::{CatalogBars, Made, Measured, Record, Settings, treatment};
+use super::{CatalogBars, Made, Measured, Record, Settings, Standards, treatment};
 use crate::catalog::Product;
 use crate::published::{Direction, Kind, Unit};
 
@@ -50,6 +50,114 @@ pub struct MeltIndex {
     pub here: f64,
 }
 
+/// The sizes of a bar with wide ends that was pulled, all in mm
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PullBar {
+    /// Of the whole bar
+    pub length: f64,
+    /// Between the wide ends
+    pub between_ends: f64,
+    /// Of the narrow part with straight sides
+    pub narrow_length: f64,
+    /// Of the ends
+    pub width: f64,
+    /// Of the narrow part
+    pub narrow_width: f64,
+    /// Of the roundings between the two
+    pub radius: f64,
+    /// Of the whole bar
+    pub thickness: f64,
+}
+
+impl fmt::Display for PullBar {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self {
+            length,
+            between_ends,
+            narrow_length,
+            width,
+            narrow_width,
+            radius,
+            thickness,
+        } = self;
+        write!(
+            f,
+            "{length} x {width} x {thickness} mm, {between_ends} mm between the ends, {narrow_width} mm wide for {narrow_length} mm, roundings of {radius} mm"
+        )
+    }
+}
+
+/// The sizes of a straight bar that was bent, all in mm
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BendBar {
+    /// Of the whole bar
+    pub length: f64,
+    /// Between the supports
+    pub between_supports: f64,
+    /// Of the bar
+    pub width: f64,
+    /// Of the bar, which is its height in the test
+    pub thickness: f64,
+}
+
+impl fmt::Display for BendBar {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self {
+            length,
+            between_supports,
+            width,
+            thickness,
+        } = self;
+        write!(
+            f,
+            "{length} x {width} x {thickness} mm, {between_supports} mm between the supports"
+        )
+    }
+}
+
+/// The bars that a sheet draws, for all of its tests of a kind
+#[derive(Clone, Debug, PartialEq)]
+pub struct Shapes {
+    /// Of pulls
+    pub pull: Known<PullBar>,
+    /// Of bends
+    pub bend: Known<BendBar>,
+}
+
+impl Shapes {
+    /// The first bar that both draw, and not the same
+    pub(super) fn other(&self, there: &Self) -> Option<String> {
+        fn other<T: PartialEq + fmt::Display>(
+            test: &str,
+            here: &Known<T>,
+            there: &Known<T>,
+        ) -> Option<String> {
+            let (here, there) = here.said().zip(there.said())?;
+            let differs = here != there;
+            differs.then(|| format!("{test} of bars of {there} in place of {here}"))
+        }
+        other("pulls", &self.pull, &there.pull).or_else(|| other("bends", &self.bend, &there.bend))
+    }
+}
+
+impl fmt::Display for Shapes {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self { pull, bend } = self;
+        write!(f, "bars of pulls: {pull}; bars of bends: {bend}")
+    }
+}
+
+/// A setting that no field of [`Settings`] has, on which an edition contradicts the present one
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OtherSetting {
+    /// What it is, such as `layers at the top and the bottom`
+    pub what: String,
+    /// What the present edition says
+    pub present: String,
+    /// What this one says
+    pub here: String,
+}
+
 /// Another edition of the data sheet of a file, from the maker
 #[derive(Clone, Debug, PartialEq)]
 pub struct Edition {
@@ -67,6 +175,10 @@ pub struct Edition {
     pub read_on: Date,
     /// Its melt index, if that is another one
     pub melt_index: Option<MeltIndex>,
+    /// The rules of its tests
+    pub standards: Standards,
+    /// The bars that it draws
+    pub shapes: Shapes,
     /// What it says about bars that the present one tells about too
     pub bars: Vec<EditionBars>,
 }
@@ -94,6 +206,8 @@ pub struct EditionBars {
     pub about: About,
     /// How they were printed
     pub settings: Box<Settings>,
+    /// What it contradicts beside that
+    pub other_settings: Vec<OtherSetting>,
     /// What was done to them before the test, as written
     pub conditioning: Known<String>,
     /// Whether that was a treatment that changes the plastic
@@ -195,31 +309,6 @@ impl fmt::Display for EditionResult {
     }
 }
 
-/// A setting on which editions differ, with what each of them says. Nobody knows which one is right, so it counts as not
-/// said
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct EditionsDiffer {
-    /// What it is, such as `heat of the bed`
-    pub what: &'static str,
-    /// What each edition says that says something, with its version. The present one comes first, as `now`
-    pub said: Vec<(String, String)>,
-}
-
-impl fmt::Display for EditionsDiffer {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{} ", self.what)?;
-        let said: Vec<String> = (self.said.iter())
-            .map(|(edition, value)| match edition.as_str() {
-                NOW => format!("{value} now"),
-                other => format!("{value} in {other}"),
-            })
-            .collect();
-        f.write_str(&said.join(", "))
-    }
-}
-
-const NOW: &str = "now";
-
 /// A `±` that is larger in another edition, for the same average. The larger one counts
 #[derive(Clone, Debug, PartialEq)]
 pub struct LargerSpread {
@@ -232,11 +321,11 @@ pub struct LargerSpread {
 /// What all editions of a sheet say together about some bars
 #[derive(Clone, Debug, PartialEq)]
 pub enum Together {
-    /// Every average is the same in all of them, so it is one series of tests, and one may say what another leaves out
+    /// Every average, direction, standard and shape is the same in all of them, so it is one series of tests, and one may say what another leaves out
     OneSeries {
         /// The names of the others
         others: Vec<String>,
-        /// How the bars were printed. What editions contradict is not said
+        /// How the bars were printed. What editions contradict counts as not said
         settings: Box<Settings>,
         /// What was done to them before the test
         conditioning: Known<String>,
@@ -249,7 +338,7 @@ pub enum Together {
         /// Each of the other editions with its address, in words
         read: Vec<String>,
     },
-    /// An edition gives another average. Nobody knows which bars it tells about, so none of them adds anything
+    /// An edition gives another average, standard or shape of the bars. Nobody knows which bars it tells about, so none of them adds anything
     OtherTests {
         /// Which edition gives what in place of what
         why: String,
@@ -261,6 +350,8 @@ pub(super) struct Present<'a> {
     settings: &'a Settings,
     conditioning: &'a Known<String>,
     treated: &'a Known<Treated>,
+    /// The standard and what it is for, once for each
+    standards: Vec<(Kind, &'a Known<String>)>,
     pub(super) results: Vec<EditionResult>,
 }
 
@@ -270,6 +361,9 @@ impl<'a> Present<'a> {
             settings: &bars.settings,
             conditioning: &bars.conditioning,
             treated: &bars.treated,
+            standards: [Kind::TensileStrength, Kind::FlexuralStrength]
+                .map(|kind| (kind, bars.standards.of(kind)))
+                .into(),
             results,
         }
     }
@@ -283,7 +377,20 @@ impl<'a> Present<'a> {
             settings,
             conditioning: &record.conditioning,
             treated: &record.treated,
+            standards: EditionResult::of_record(record)
+                .map(|result| (result.kind, &record.standard))
+                .into_iter()
+                .collect(),
             results,
+        })
+    }
+
+    /// The first standard that is another one there. One that only one of the two names is another one too
+    pub(super) fn other_standard(&self, there: &Standards) -> Option<String> {
+        let mut own = self.standards.iter();
+        own.find_map(|(kind, own)| {
+            let there = there.of(*kind);
+            (there != *own).then(|| format!("{kind} by {there} in place of {own}"))
         })
     }
 
@@ -310,7 +417,7 @@ impl<'a> Present<'a> {
         }
     }
 
-    /// What they say together, where every average is the same
+    /// What they say together, where every average, standard and shape is the same
     ///
     /// A setting that editions contradict does not part a series: the same averages down to the last digit are no
     /// second series of tests. It counts as not said, and all of what they say is shown
@@ -368,6 +475,7 @@ impl<'a> Present<'a> {
                 |speed| format!("{speed} mm/s"),
             ),
         };
+        merge.other_settings();
         let conditioning = merge.one(
             "what was done to the bars",
             self.conditioning,
@@ -424,6 +532,8 @@ fn as_read(edition: &Edition, bars: &EditionBars) -> String {
         revision: _,
         read_on,
         melt_index: _,
+        standards: _,
+        shapes: _,
         bars: _,
     } = edition;
     let mut read = format!("{}, {address}", edition.name());
@@ -453,28 +563,56 @@ struct Merge<'a> {
 impl<'a> Merge<'a> {
     fn one<T: Clone + PartialEq + 'a>(
         &mut self,
-        what: &'static str,
+        what: &str,
         present: &Known<T>,
         of: impl Fn(&'a EditionBars) -> &'a Known<T>,
         show: impl Fn(&T) -> String,
     ) -> Known<T> {
-        let mut said: Vec<(String, &T)> = Vec::new();
-        said.extend(present.said().map(|value| (NOW.to_string(), value)));
-        for (edition, bars) in self.others {
-            said.extend(of(bars).said().map(|v| (edition.revision.clone(), v)));
-        }
-        let Some((_, first)) = said.first() else {
+        let others = (self.others.iter())
+            .filter_map(|(edition, bars)| Some((&edition.revision, of(bars).said()?)));
+        let others: Vec<(&String, &T)> = others.collect();
+        let mut said = present.said().into_iter().chain(others.iter().map(|o| o.1));
+        let Some(first) = said.next() else {
             return Known::NotSaid;
         };
-        if said.iter().all(|(_, value)| value == first) {
-            return Known::Is((*first).clone());
+        if said.all(|value| value == first) {
+            return Known::Is(first.clone());
         }
-        let said = said.into_iter().map(|(edition, v)| (edition, show(v)));
+        let others = others.into_iter();
         self.differ.push(EditionsDiffer {
-            what,
-            said: said.collect(),
+            what: what.into(),
+            now: present
+                .said()
+                .map_or(Known::NotSaid, |v| Known::Is(show(v))),
+            others: others
+                .map(|(edition, v)| (edition.clone(), show(v)))
+                .collect(),
         });
         Known::NotSaid
+    }
+
+    /// Those that have no field of their own, each of which contradicts the present edition
+    fn other_settings(&mut self) {
+        for (edition, bars) in self.others {
+            for OtherSetting {
+                what,
+                present,
+                here,
+            } in &bars.other_settings
+            {
+                let said = (edition.revision.clone(), here.clone());
+                let now = Known::Is(present.clone());
+                let mut known = self.differ.iter_mut();
+                match known.find(|d| d.what == *what && d.now == now) {
+                    Some(differ) => differ.others.push(said),
+                    None => self.differ.push(EditionsDiffer {
+                        what: what.clone(),
+                        now,
+                        others: vec![said],
+                    }),
+                }
+            }
+        }
     }
 }
 
@@ -496,12 +634,12 @@ impl Together {
             Self::OneSeries { differ, read, .. } => (differ, read),
             Self::OtherTests { why } => {
                 return format!(
-                    "another edition of this sheet has other results, so it tells nothing about these bars: {why}"
+                    "another edition of this sheet tells about other tests, so it tells nothing about these bars: {why}"
                 );
             }
         };
         let mut note = format!(
-            "every average is the same in other editions of this sheet, so what one of them says about the bars holds for all: {}",
+            "every average, standard and drawn bar is the same in other editions of this sheet, so what one of them says about the bars holds for all: {}",
             read.join("; ")
         );
         if !differ.is_empty() {
@@ -512,6 +650,14 @@ impl Together {
             );
         }
         note
+    }
+
+    /// What editions contradict, which counts as not said
+    pub(crate) fn differ(&self) -> &[EditionsDiffer] {
+        match self {
+            Self::OneSeries { differ, .. } => differ,
+            Self::OtherTests { .. } => &[],
+        }
     }
 
     /// The larger `±` for this result, if another edition has one
@@ -543,6 +689,8 @@ impl fmt::Display for Edition {
             revision: _,
             read_on: _,
             melt_index,
+            standards: Standards { pull, bend },
+            shapes,
             bars,
         } = self;
         write!(f, "{}, {address}", self.name())?;
@@ -557,10 +705,12 @@ impl fmt::Display for Edition {
         if let Some(MeltIndex { present, here }) = melt_index {
             write!(f, ", melt index {here} g/10 min and {present} now")?;
         }
+        write!(f, ", pulls by {pull}, bends by {bend}, {shapes}")?;
         for bars in bars {
             let EditionBars {
                 about,
                 settings,
+                other_settings,
                 conditioning,
                 treated,
                 results,
@@ -578,6 +728,14 @@ impl fmt::Display for Edition {
                 treatment(treated),
                 results.join(", ")
             )?;
+            for OtherSetting {
+                what,
+                present,
+                here,
+            } in other_settings
+            {
+                write!(f, ", {what}: {here} and {present} now")?;
+            }
         }
         Ok(())
     }

@@ -136,8 +136,8 @@ A file of a source looks like this, and everything in it has to be there:
   be off, and what somebody else read who did not know the first reading. Two readings further apart than that are
   refused
 - What several records share stands once in `shared`
-- `editions` and `replaces` are only for data sheets in the dataset, and most have neither. They are described
-  [below](#several-editions-of-one-sheet)
+- `editions` with `shapes`, and `replaces`, are only for data sheets in the dataset, and most have none. They are
+  described [below](#several-editions-of-one-sheet)
 - `catalog_bars` is only for data sheets: how the bars were printed whose values the catalog took from that address. It
   is refused where the catalog itself says it, so the two can never say different things. `standard_of_pulls` and
   `standard_of_bends` are for a sheet that names a standard once for bars in both directions
@@ -148,7 +148,7 @@ Open the document itself and read all of it. A number from a search result, a sh
 Write the file into `sources`, tell the change in `CHANGES.md` under the new version, and seal it:
 
 ```sh
-cargo run -p bloodcad-filaments-update -- seal 1.7.0
+cargo run -p bloodcad-filaments-update -- seal 1.8.0
 ```
 
 This reads every file, looks for its products in the catalog, prints which records are new, changed or gone, and writes
@@ -212,7 +212,7 @@ line and the color that your file gives it.
 
 ## What the data can answer today
 
-Counted on 2026-12-24 with `coverage`, for the catalog of commit `c2834d9b` and the supplement 1.6.0:
+Counted on 2026-12-24 with `coverage`, for the catalog of commit `c2834d9b` and the supplement 1.7.0:
 
 | Of 2,324 products | Products |
 | --- | --- |
@@ -275,13 +275,17 @@ time lower what is left. The answer names the ways that were tested.
 The present sheets of Polymaker leave out what was done to the bars. Older ones say that all bars rested at room
 temperature for 24 h before the test, and name no treatment. So `editions` in a file of a source holds what other
 editions of the sheet say: the address at the maker, the version, the day on which it was read, how the bars were
-printed and treated, and every result that the present edition has too. This rule decides what follows:
+printed and treated, the standards, the sizes of the bars in the drawings, and every result that the present edition
+has too. This rule decides what follows:
 
-- If every average is the same, it is one series of tests, and one edition may say what another leaves out. If one
-  average differs, no edition says anything about the bars
+- If every average, direction, standard and shape of the bars is the same, it is one series of tests, and one edition
+  may say what another leaves out. If one differs, no edition says anything about the bars. A shape can only differ
+  where both editions draw the bar
 - Where editions print another `±` behind the same average, the largest one counts, and the report shows it beside the
   present one
-- What editions contradict counts as not said, and the report shows what each of them says
+- Another setting of the print does not part a series, since the same averages down to the last digit are those of the
+  same bars. What editions contradict counts as not said. A `Warning` of the profile has what each of them says, so the
+  report and each answer of the solver show it
 - A result that was not compared refuses the file
 
 All nine sheets passed. That settled the treatment for the 8 products above. The editions of PolyLite PC say that the
@@ -293,7 +297,9 @@ copies that the Internet Archive took from the address of the maker. `kept_copy`
 that the archive gives for it, which the file has. A copy at a shop counts for nothing.
 
 The editions do not agree on the print, though the results are the same. For most the bed or the nozzle was colder
-before: 210 °C and 25 °C in place of 230 °C and 50 °C for PolyLite PLA Pro. Nobody but the maker knows which is right.
+before: 210 °C and 25 °C in place of 230 °C and 50 °C for PolyLite PLA Pro. Those of PolyLite had 4 layers at the top
+and the bottom before, and 3 now. Nobody but the maker knows which is right, so all 9 products have the warning.
+`other_settings` in an edition holds what `print` has no field for.
 
 **Look at the name on the spool.** Polymaker replaces PolyLite PLA Pro and PolySonic PLA Pro by another recipe with the
 name Polymaker PLA Pro (`polymaker/PLA/polymaker_pla_pro`), which is weaker:
@@ -306,7 +312,7 @@ name Polymaker PLA Pro (`polymaker/PLA/polymaker_pla_pro`), which is weaker:
 
 `replaces` in the file of the new sheet says so. Whoever chooses an old one gets it as a `Warning` of the profile, in
 the report and in each answer of the solver. It changes no verdict, since the values are right for a spool of that name.
-PolyLite PLA Pro has a second warning: between two editions its melt index went from 6 to 15.5 g/10 min while no
+PolyLite PLA Pro has one warning more: between two editions its melt index went from 6 to 15.5 g/10 min while no
 strength changed. So it is not sure that the strengths were measured again.
 
 ### How many bars, and what a `±` is

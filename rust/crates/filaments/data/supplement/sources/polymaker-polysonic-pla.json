@@ -147,6 +147,10 @@
       "note": "3 layers at the top and the bottom. The drawings show a flat and an upright bar, and no pattern of lines"
     }
   ],
+  "shapes": {
+    "pull_mm": {"length": 150, "between_ends": 114, "narrow_length": 80, "width": 20, "narrow_width": 10, "radius": 25, "thickness": 4},
+    "bend_mm": {"length": 80, "between_supports": 60, "width": 10, "thickness": 4}
+  },
   "editions": [
     {
       "id": "v5.3",
@@ -159,6 +163,12 @@
       },
       "revision": "V5.3",
       "read_on": "2026-12-24",
+      "standard_of_pulls": "ISO 527, GB/T 1040",
+      "standard_of_bends": "ISO 178, GB/T 9341",
+      "shapes": {
+        "pull_mm": {"length": 150, "between_ends": 114, "narrow_length": 80, "width": 20, "narrow_width": 10, "radius": 25, "thickness": 4},
+        "bend_mm": {"length": 80, "between_supports": 60, "width": 10, "thickness": 4}
+      },
       "bars": [
         {
           "of": "bars",
