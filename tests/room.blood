@@ -24,11 +24,7 @@ const SMALL: u64 = 8_000_000_000
 const LARGE: u64 = 16_000_000_000
 
 /// Puts a limit in bytes on the memory of a command and of each program that it starts, and one in seconds on its time
-fn capped(command: std.sys.Command, memory: u64, seconds: u64) -> std.sys.Command {
-    let args: Vec<str> = ["--as=$memory", command.program.clone()]
-    for arg in command.args { args.push(arg.clone()) }
-    at(steps.within(steps.child("prlimit", args), seconds), command.cwd)
-}
+fn capped(command: std.sys.Command, memory: u64, seconds: u64) -> std.sys.Command { steps.within(steps.through(command, "prlimit", ["--as=$memory"]), seconds) }
 
 /// Runs a program from build/ under the usual limits
 fn Room.built(room: Room, name: str, args: [str]) -> std.sys.Command { capped(steps.child("${room.repo}/build/$name", args), SMALL, 120) }
@@ -51,13 +47,8 @@ fn at(command: std.sys.Command, folder: str) -> std.sys.Command {
 
 /// The same command with some variables of its own
 fn with_variables(command: std.sys.Command, variables: [(str, str)]) -> std.sys.Command {
-    let args: Vec<str> = ["${v.0}=${v.1}" for v in variables]
-    args.push(command.program.clone())
-    for arg in command.args { args.push(arg.clone()) }
-    let out = command.clone()
-    out.program = "env"
-    out.args = args
-    out
+    let words: Vec<str> = ["${v.0}=${v.1}" for v in variables]
+    steps.through(command, "env", words)
 }
 
 /// Runs a command that has to work, and gives what it said

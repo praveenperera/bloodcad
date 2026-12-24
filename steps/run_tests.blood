@@ -5,6 +5,9 @@ test "a program that runs out of time leaves what it said" {
         let slow = child("sh", ["-c", "echo working; sleep 20"])
         assert run(within(slow, 1)) == .Failed("working\nit ran out of time\n")
         assert run(within(child("sh", ["-c", "echo done"]), 20)) == .Passed("done\n")
+        let named = child("sh", ["-c", "echo $$NAME"])
+        named.env = .Some(["PATH=/usr/bin:/bin", "NAME=kept"])
+        assert run(within(named, 20)) == .Passed("kept\n")
         // the number alone says nothing about time
         assert run(child("sh", ["-c", "exit 124"])) == .Failed("")
     }

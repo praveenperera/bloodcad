@@ -28,3 +28,12 @@ test "every container has a process that passes an interrupt on" {
         }
     }
 }
+
+test "a device is neither a file nor a folder of parts" {
+    provide { std.sys.Host } {
+        for job in [Job.Ladder { folder: "/dev/null", parts: [] }, Job.Files { bed: BED, walls: 2, paths: ["/dev/null"] }] {
+            let why = try { let _ = job.arguments("/v")?; "" } catch { Problem.Refused { why } | Problem.NoImage { why } => why, std.sys.IoError { path, .. } => path }
+            assert why.starts_with("/dev/null is not a f")
+        }
+    }
+}

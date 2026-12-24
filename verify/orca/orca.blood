@@ -82,7 +82,7 @@ fn Job.arguments(job: Job, verify: str) -> Vec<str> needs { std.sys.Fs } fails {
             for name in names { args.push(name.clone()) }
         }
         .Ladder { folder, parts } => {
-            if !std.sys.Fs.exists(folder)? || is_file(folder) { fail .Refused("$folder is not a folder") }
+            if !is_folder(folder) { fail .Refused("$folder is not a folder") }
             for word in ["-v", "${std.sys.Fs.resolve(folder)?}:/parts:ro", IMAGE, "node", "/check/ladder/slice.ts", "/parts"] { args.push(word.clone()) }
             for part in parts { args.push(part.clone()) }
         }
@@ -90,7 +90,10 @@ fn Job.arguments(job: Job, verify: str) -> Vec<str> needs { std.sys.Fs } fails {
     args
 }
 
-fn is_file(path: str) -> bool needs { std.sys.Fs } { try { std.sys.Fs.stat(std.sys.Fs.resolve(path)?)?.kind is .File } catch { std.sys.IoError { .. } => false } }
+fn is_file(path: str) -> bool needs { std.sys.Fs } { kind_of(path) is .Some(.File) }
+fn is_folder(path: str) -> bool needs { std.sys.Fs } { kind_of(path) is .Some(.Dir) }
+/// What is there, or what a link there leads to
+fn kind_of(path: str) -> Option<std.sys.FileKind> needs { std.sys.Fs } { try { .Some(std.sys.Fs.stat(std.sys.Fs.resolve(path)?)?.kind) } catch { std.sys.IoError { .. } => .None } }
 
 /// The name of the image with OrcaSlicer, which is built when it is not there
 fn image(verify: str) -> str needs { steps.Machine } fails { Problem, std.sys.IoError } {
