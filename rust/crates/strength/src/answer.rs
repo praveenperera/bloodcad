@@ -87,6 +87,9 @@ pub enum Assumption {
     /// A bar broke under a load that stayed, and was printed in another way than the one that was named
     /// for the part
     SetAside(Source),
+    /// A bar broke under a load that stayed, and its test differed from the part in these ways. It counts
+    /// against the part all the same, as bars that held under the same conditions would count for it
+    BrokeUnlikeThePart(UnfitData),
     /// The numbers are of the product line, and not of this color
     MeasuredOnTheLine,
     /// The weakest bar is not published. It is taken to be no weaker than the average divided by 1.5,
@@ -172,6 +175,9 @@ impl fmt::Display for Assumption {
                 )
             }
             Self::PrintsThisWay(way) => write!(f, "it prints with {way}"),
+            Self::BrokeUnlikeThePart(data) => {
+                write!(f, "bars that broke count, although they were not like the part: {data}")
+            }
             Self::SetAside(source) => write!(
                 f,
                 "bars that broke under a load that stayed are set aside, as they were printed in another way than you named: {source}"

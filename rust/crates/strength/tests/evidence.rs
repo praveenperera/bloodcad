@@ -349,6 +349,9 @@ enum Does {
     CountsAgainst,
     /// The part takes at least as much, so alone it makes a limit too
     Carries,
+    /// The bars broke, and none that were printed and kept like them held. The part may be like them, so
+    /// there is no limit at all
+    LeavesAGap,
 }
 
 /// One change of a good measurement, and of what the part goes through
@@ -568,8 +571,11 @@ fn a_standard_sets_the_heat_where_nobody_says_it() {
     let limit = of("ISO 527-2").unwrap();
     let told = Assumption::HeatByStandard("ISO 527-2".into());
     assert!(limit.carries() && limit.assumptions().contains(&told));
-    let gap = of("GB/T 1040").unwrap_err();
-    assert!(matches!(&reasons(gap)[..], [Unfit::TooCold { .. }]));
+    // the last ones are other standards, whose numbers begin with the same digits
+    for other in ["GB/T 1040", "ISO 1789", "ISO 5270-2"] {
+        let gap = of(other).unwrap_err();
+        assert!(matches!(&reasons(gap)[..], [Unfit::TooCold { .. }]));
+    }
 }
 
 /// The error or the confidence of an average is less than the bars differ, so it is no word on them
@@ -887,7 +893,7 @@ fn a_bar_that_broke_counts_for_layers_whichever_way_it_was_pulled() {
         rounded(limit.unwrap().range().careful())
     };
     assert_eq!(of(|_| {}), 2.0);
-    assert_eq!(of(|m| heat(m, 60.0)), 6.0);
+    assert_eq!(of(|m| heat(m, 60.0)), 2.0);
     let unseen = |m: &mut Measurement| {
         not_found(m);
         heat(m, 60.0);
@@ -911,6 +917,132 @@ fn bars_that_broke_colder_count_against_a_part() {
     };
     assert_eq!(of(Known::Is(Temperature::celsius(10.0).unwrap())), 2.0);
     assert_eq!(of(Known::NotSaid), 2.0);
-    // the part has it easier than this one
-    assert_eq!(of(Known::Is(hot())), 6.0);
+    // the part has it easier than this one, but bars that held in this heat would carry it as well
+    assert_eq!(of(Known::Is(hot())), 2.0);
+}
+
+/// A change to a test, and what it does then if its bars held and if they broke
+type HeldAndBroke = (fn(&mut Measurement), Does, Does);
+
+/// What a test under a load that stays does beside a good one, by how it differs from the part
+#[test]
+fn what_may_carry_a_load_that_stays_may_also_count_against_it() {
+    use Does::{Carries, CountsAgainst, LeavesAGap, Nothing};
+    let table: Vec<HeldAndBroke> = vec![
+        (|_| {}, Carries, CountsAgainst),
+        (|m| heat(m, 60.0), Carries, CountsAgainst),
+        (|m| heat(m, 10.0), Nothing, CountsAgainst),
+        (|m| m.temperature = Known::NotSaid, Nothing, CountsAgainst),
+        (|m| m.water = Known::Is(Water::Damp), Carries, LeavesAGap),
+        (|m| half_full(m), Carries, LeavesAGap),
+        (|m| square(m), Carries, LeavesAGap),
+        // two at once, of which one had it worse and nobody knows the other
+        (
+            |m| {
+                heat(m, 60.0);
+                of_variant(m, Known::NotSaid);
+            },
+            Nothing,
+            CountsAgainst,
+        ),
+        (
+            |m| {
+                square(m);
+                m.treated = Known::NotSaid;
+            },
+            Nothing,
+            LeavesAGap,
+        ),
+        (|m| not_found(m), Nothing, CountsAgainst),
+        // these alone say nothing about the part
+        (
+            |m| m.of = WhoseData::Another("PETG".into()),
+            Nothing,
+            Nothing,
+        ),
+        (|m| at_other_speed(m), Nothing, Nothing),
+        (|m| lasts(m, 150.0), Carries, Nothing),
+    ];
+    let mut service = room(hours(100.0));
+    service.way.speed = Known::Is("30 mm/s".into());
+    service.water = Known::Is(Water::Dry);
+    let slow = Known::Is("30 mm/s");
+    let dry = |mut m: Measurement| {
+        m.water = Known::Is(Water::Dry);
+        m
+    };
+    let of = |all: &[&Measurement]| {
+        let pulled = dry(measured(Property::Strength(CROSSED, average(45.0))));
+        let all = all.iter().map(|m| (*m).clone());
+        let all = std::iter::once(pulled).chain(all).collect();
+        profile(all).strength_in_layers(Lines::Crossed, &service)
+    };
+    let end = |limit: Result<Limit, Gap>| limit.ok().map(|l| rounded(l.range().careful()));
+    for (n, (change, if_held, if_broke)) in table.into_iter().enumerate() {
+        let good = dry(at_speed(slow.clone(), 9.0, 200.0, Outcome::Held));
+        assert_eq!(end(of(&[&good])), Some(6.0));
+        let with = |stress, long, outcome| {
+            let mut m = dry(at_speed(slow.clone(), stress, long, outcome));
+            change(&mut m);
+            m
+        };
+        // more than the good one, so that it shows whether it carries
+        let held = with(12.0, 200.0, Outcome::Held);
+        let does = match end(of(&[&held])) {
+            Some(8.0) => Carries,
+            None => Nothing,
+            other => panic!("{n}: {other:?}"),
+        };
+        assert_eq!(does, if_held, "{n}: {held:?}");
+        let broke = with(3.0, 50.0, Outcome::Broke);
+        assert_eq!(end(of(&[&broke])), None, "{n}");
+        let limit = match of(&[&good, &broke]) {
+            Ok(limit) => limit,
+            Err(gap) => {
+                assert_eq!(if_broke, LeavesAGap, "{n}: {broke:?}");
+                assert!(reasons(gap).contains(&Unfit::Broke), "{n}");
+                continue;
+            }
+        };
+        let shows = |a: &Assumption| matches!(a, Assumption::BrokeUnlikeThePart(_));
+        let is_shown = limit.assumptions().iter().any(shows);
+        // it never lowers what would have to be passed for a part to fail
+        assert_eq!(limit.range().average(), 45.0, "{n}");
+        let does = match end(Ok(limit)) {
+            Some(2.0) => CountsAgainst,
+            Some(6.0) => Nothing,
+            other => panic!("{n}: {other:?}"),
+        };
+        assert_eq!(does, if_broke, "{n}: {broke:?}");
+        assert_eq!(is_shown, n > 0 && does == CountsAgainst, "{n}: {broke:?}");
+    }
+}
+
+fn square(m: &mut Measurement) {
+    let Property::Endured(_, test) = m.property else {
+        unreachable!()
+    };
+    m.property = Property::Endured(Pulled::InLayers(Known::Is(LineWay::Square)), test);
+}
+
+fn settings(m: &mut Measurement) -> &mut PrintSettings {
+    let Known::Is(Specimen::Printed(settings)) = &mut m.specimen else {
+        unreachable!()
+    };
+    settings
+}
+
+fn at_other_speed(m: &mut Measurement) {
+    settings(m).speed = Known::Is("200 mm/s".into());
+}
+
+fn half_full(m: &mut Measurement) {
+    settings(m).filled_percent = Known::Is(50);
+}
+
+fn lasts(m: &mut Measurement, long: f64) {
+    let (Property::Endured(pulled, test), Lasts::For(time)) = (&m.property, hours(long)) else {
+        unreachable!()
+    };
+    m.property = Property::Endured(pulled.clone(), Endured { time, ..*test });
 }

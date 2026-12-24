@@ -495,6 +495,8 @@ fn short(reason: &Unfit) -> &'static str {
             tested: Known::NotSaid,
             ..
         } => "heat in the test not said",
+        Unfit::OtherHeat { .. } => "bars not as warm as the part",
+        Unfit::NotSolid(_) => "bars not full",
         Unfit::OtherTreatment {
             tested: Known::Is(_),
             ..

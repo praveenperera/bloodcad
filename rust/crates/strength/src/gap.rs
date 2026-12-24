@@ -104,6 +104,15 @@ pub enum Unfit {
         /// How warm the bars were
         tested: Known<Temperature>,
     },
+    /// The bars were not as warm as the part gets, in either direction, or the source does not say it
+    OtherHeat {
+        /// How warm the part gets
+        asked: Temperature,
+        /// How warm the bars were
+        tested: Known<Temperature>,
+    },
+    /// So many percent of the inside of the bars were filled, and not all of it
+    NotSolid(u8),
     /// Something was done to the bars after the print that is not done to the part, or the other way
     /// around, or the source does not say it
     OtherTreatment {
@@ -159,7 +168,8 @@ impl fmt::Display for Unfit {
                 Known::Is(lines) => write!(f, "the bars had {}", way(*lines)),
                 Known::NotSaid => f.write_str("the source does not say how the lines ran"),
             },
-            Self::TooCold { asked, tested } => write!(
+            Self::NotSolid(filled) => write!(f, "the bars were filled to {filled}%"),
+            Self::TooCold { asked, tested } | Self::OtherHeat { asked, tested } => write!(
                 f,
                 "the part gets as warm as {asked}, and the bars were at {tested}"
             ),

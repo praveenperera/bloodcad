@@ -214,6 +214,38 @@ impl<'a> Weighed<'a> {
         Some(lines)
     }
 
+    /// Everything that is said to be other than in the part, with its heat, also where the part has it
+    /// easier
+    fn differences(&self, service: &Service) -> Vec<Unfit> {
+        let mut all = self.reasons.clone();
+        // nobody confirmed the rest of what it says
+        if !is_found(self.of) {
+            return all;
+        }
+        if let Pulled::InLayers(lines) = self.of.property.pulled()
+            && *lines == Known::Is(LineWay::Square)
+        {
+            all.push(Unfit::OtherLines(lines.clone()));
+        }
+        let (asked, tested) = (service.water.said().copied(), self.of.water.said().copied());
+        if let (Some(asked @ Water::Dry), Some(Water::Damp)) = (asked, tested) {
+            let tested = self.of.water.clone();
+            all.push(Unfit::OtherWater { asked, tested });
+        }
+        if let Known::Is(Specimen::Printed(settings)) = &self.of.specimen
+            && let Known::Is(filled @ ..100) = settings.filled_percent
+        {
+            all.push(Unfit::NotSolid(filled));
+        }
+        if self.of.temperature != Known::Is(service.warmest) {
+            all.push(Unfit::OtherHeat {
+                asked: service.warmest,
+                tested: self.of.temperature.clone(),
+            });
+        }
+        all
+    }
+
     fn unfit(&self) -> UnfitData {
         UnfitData {
             source: self.of.source.clone(),
@@ -438,7 +470,11 @@ impl Profile {
                         .extend(lines.map(Assumption::LinesNotLikeThePart));
                     is_lines
                 };
-            self.compare_part(&mut w, service);
+            self.compare_bars(&mut w, service);
+            // bars that broke are as good against the part as bars that held are for it, so nothing in
+            // which they differ sets them aside. It is only shown
+            let broke_unlike = w.differences(service);
+            self.compare_heat(&mut w, service);
             let settings = w.settings().clone();
             let is_way = settings.is_way(&service.way);
             if !is_way {
@@ -448,13 +484,20 @@ impl Profile {
                 if test.time.get() > asked.get() {
                     continue;
                 }
+                let is_ours = !matches!(m.of, WhoseData::Another(_));
                 let is_set_aside = is_found(m) && settings.is_other_way(&service.way);
-                if w.worth.is_against && is_set_aside {
+                if is_ours && is_set_aside {
                     known.assume(Assumption::SetAside(m.source.clone()));
-                } else if w.worth.is_against {
+                } else if is_ours {
                     let stress = test.stress.get().in_mpa();
                     broke = Some(broke.map_or(stress, |least| least.min(stress)));
                     known.evidence.push(m.clone());
+                    if !broke_unlike.is_empty() {
+                        known.assume(Assumption::BrokeUnlikeThePart(UnfitData {
+                            source: m.source.clone(),
+                            reasons: broke_unlike,
+                        }));
+                    }
                 }
                 w.is(Worth::UNKNOWN, Unfit::Broke);
             } else if test.time.get() < asked.get() {
@@ -526,7 +569,8 @@ impl Profile {
 
     fn compare(&self, w: &mut Weighed, service: &Service) {
         self.compare_product(w);
-        self.compare_part(w, service);
+        self.compare_bars(w, service);
+        self.compare_heat(w, service);
     }
 
     /// Whether it is of the same product
@@ -578,8 +622,8 @@ impl Profile {
         }
     }
 
-    /// Whether the bars were made like the part and tested as it is used
-    fn compare_part(&self, w: &mut Weighed, service: &Service) {
+    /// Whether the bars were made like the part
+    fn compare_bars(&self, w: &mut Weighed, service: &Service) {
         // nobody confirmed what it says about the bars, so no word of it sets it aside
         if !is_found(w.of) {
             return;
@@ -628,9 +672,16 @@ impl Profile {
             // nobody has shown that water makes this plastic any weaker
             w.is(Worth::NOT_BETTER, None);
         }
+    }
+
+    /// Whether the bars were as warm as the part gets
+    fn compare_heat(&self, w: &mut Weighed, service: &Service) {
+        if !is_found(w.of) {
+            return;
+        }
         let mut tested = w.of.temperature.clone();
         let standard = w.of.method.said().filter(|method| {
-            SET_THE_HEAT.iter().any(|name| method.contains(name))
+            SET_THE_HEAT.iter().any(|name| names(method, name))
                 && !matches!(w.of.property, Property::Endured(..))
         });
         if let (Known::NotSaid, Some(standard)) = (&tested, standard) {
@@ -649,6 +700,12 @@ impl Profile {
             Known::Is(_) => {}
         }
     }
+}
+
+/// Whether a text names this standard, and not one whose number only begins with the same digits
+fn names(text: &str, standard: &str) -> bool {
+    let mut ends = (text.match_indices(standard)).map(|(at, _)| at + standard.len());
+    ends.any(|at| !text[at..].starts_with(|c: char| c.is_ascii_alphanumeric()))
 }
 
 /// Without the case of letters and the spaces around
