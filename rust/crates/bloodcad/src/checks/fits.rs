@@ -1,19 +1,19 @@
 //! How the parts of the finished object sit against each other
 
-use bloodcad_kernel::{Affine, Direction, ShapeError, Slide, SlideError, Solid, V3, in_parallel};
+use bloodcad_kernel::{
+    Affine, Direction, ORIGIN, ShapeError, Slide, SlideError, Solid, V3, in_parallel,
+};
 use bloodcad_units::Volume;
 
 use super::file::Filed;
 use super::relation::Relation;
 use super::{Outcome, box_gap, inside, mm, unclear};
+use crate::fault::Result;
 use crate::name::Name;
 use crate::printer::{Fit, Gap, Printer};
 use crate::report::{Answer, Limits, Subject, Verdict};
-use crate::require::{FitRule, PartFit};
+use crate::require::{FitRule, GAP_WITHIN, PartFit};
 use crate::text::{place_text, plain, point_text, settled, tidy};
-
-/// How far a press fit may be off, in mm, which facets of curves take up
-const PRESS_WITHIN: f64 = 0.02;
 
 /// How far a part may still go down before it meets the one that it rests on, in mm
 const REST_WITHIN: f64 = 0.05;
@@ -27,7 +27,9 @@ struct Wanted {
     gap: f64,
     /// What of it is for a round hole that prints too small
     allowance: f64,
-    within: f64,
+    /// The least and the most that may be measured, in mm
+    least: f64,
+    most: f64,
     /// Whether the parts go together with force
     is_pressed: bool,
     /// The class of the fit, unless the design asked for a number
@@ -38,50 +40,35 @@ struct Wanted {
 
 impl Wanted {
     /// None for parts that rest on each other
-    fn of(rule: FitRule, printer: &Printer) -> Option<Self> {
-        match rule {
-            FitRule::Clearance {
-                gap,
-                within,
-                pull,
-                in_round_hole,
-            } => {
-                let allowance = if in_round_hole {
-                    printer.hole(bloodcad_units::Length::ZERO).in_mm() / 2.0
-                } else {
-                    0.0
-                };
+    fn of(fit: &PartFit, printer: &Printer) -> Result<Option<Self>> {
+        let limits = fit.limits(printer)?;
+        Ok(match (fit.rule, limits) {
+            (FitRule::Clearance { gap, pull, .. }, Some(limits)) => Some(Self {
+                gap: limits.gap,
+                allowance: limits.allowance,
+                least: limits.least(),
+                most: limits.most(),
+                is_pressed: false,
+                class: match gap {
+                    Gap::Fit(fit) => Some(fit),
+                    Gap::Exact(_) => None,
+                },
+                pull: pull.into(),
+            }),
+            (FitRule::Press, _) => {
+                let gap = printer.gap(Fit::Press).in_mm();
                 Some(Self {
-                    gap: printer.gap(gap).in_mm() + allowance,
-                    allowance,
-                    within: within.gap().in_mm(),
-                    is_pressed: false,
-                    class: match gap {
-                        Gap::Fit(fit) => Some(fit),
-                        Gap::Exact(_) => None,
-                    },
-                    pull: pull.into(),
+                    gap,
+                    allowance: 0.0,
+                    least: tidy(gap - GAP_WITHIN),
+                    most: tidy(gap + GAP_WITHIN),
+                    is_pressed: true,
+                    class: Some(Fit::Press),
+                    pull: ORIGIN,
                 })
             }
-            FitRule::Press => Some(Self {
-                gap: printer.gap(Fit::Press).in_mm(),
-                allowance: 0.0,
-                within: PRESS_WITHIN,
-                is_pressed: true,
-                class: Some(Fit::Press),
-                pull: V3 {
-                    x: 0.0,
-                    y: 0.0,
-                    z: 0.0,
-                },
-            }),
-            FitRule::RestsOn => None,
-        }
-    }
-
-    /// The least and the most that may be measured, in mm
-    fn range(&self) -> (f64, f64) {
-        (tidy(self.gap - self.within), tidy(self.gap + self.within))
+            (FitRule::Clearance { .. } | FitRule::RestsOn, _) => None,
+        })
     }
 
     /// The wanted gap and where it comes from
@@ -110,29 +97,20 @@ impl Wanted {
     }
 
     fn answer(&self, outcome: Outcome, parts: [&Name; 2], gap: f64, more: &str) -> Answer {
-        let (low, high) = self.range();
         Answer {
             measured: Some(mm(gap)),
-            limits: Some(Limits::Between(mm(low), mm(high))),
+            limits: Some(Limits::Between(mm(self.least), mm(self.most))),
             ..outcome.answer(Subject::Clearance, &parts, format!("{}{more}", self.told()))
         }
     }
 
     /// Measures the gap between two parts of the finished object
-    fn measure(&self, parts: [&Name; 2], a: &Solid, b: &Solid) -> Result<Answer, ShapeError> {
-        let refused = |why: String| Ok(self.answer(Outcome::Failed, parts, 0.0, &why));
-        if !self.is_pressed && self.gap <= 0.0 {
-            return refused(
-                ". The hole allowance of the printer leaves nothing of the gap. Ask for a wider one"
-                    .into(),
-            );
-        }
-        if !self.is_pressed && self.within >= self.gap {
-            return refused(format!(
-                ". A clearance of {} mm may only be off by less than that",
-                plain(self.gap)
-            ));
-        }
+    fn measure(
+        &self,
+        parts: [&Name; 2],
+        a: &Solid,
+        b: &Solid,
+    ) -> std::result::Result<Answer, ShapeError> {
         let other = b.moved(Affine::shift(self.pull))?;
         let relation = Relation::of(a, &other)?;
         let gap = match &relation {
@@ -148,13 +126,12 @@ impl Wanted {
             }
             Relation::Stuck => 0.0,
         };
-        let (low, high) = self.range();
-        if (low..=high).contains(&gap) {
+        if (self.least..=self.most).contains(&gap) {
             return Ok(self.answer(Outcome::Passed, parts, gap, ""));
         }
         if gap > 0.0 {
             // two parts can be closer in another place than the one that was meant
-            let at = a.closest_points(&other).first;
+            let at = a.closest_points(&other)?.first;
             let text = format!(". The parts are closest at {}", point_text(at));
             return Ok(Answer {
                 place: Some(at.into()),
@@ -179,8 +156,8 @@ pub(super) fn check<'a>(
 ) {
     let pressed: Vec<(&PartFit, Wanted)> = fits
         .clone()
-        .filter_map(|f| Some((f, Wanted::of(f.rule, printer)?)))
-        .filter(|(_, wanted)| wanted.is_pressed)
+        .filter(|f| f.rule == FitRule::Press)
+        .filter_map(|f| Some((f, Wanted::of(f, printer).ok()??)))
         .collect();
     check_overlaps(filed, &pressed, answers);
     let named = |name: &Name| filed.iter().find(|f| f.piece.name == *name);
@@ -201,9 +178,15 @@ pub(super) fn check<'a>(
             return super::about(answer, &parts);
         };
         let (a, b) = (&first.placed, &second.placed);
-        let found = match Wanted::of(fit.rule, printer) {
-            Some(wanted) => wanted.measure(parts, a, b),
-            None => check_rest(parts, a, b),
+        let found = match Wanted::of(fit, printer) {
+            Ok(Some(wanted)) => wanted.measure(parts, a, b),
+            Ok(None) => check_rest(parts, a, b),
+            Err(fault) => {
+                return super::about(
+                    Answer::new(subject, Verdict::Fails, fault.reason.clone()),
+                    &parts,
+                );
+            }
         };
         found.unwrap_or_else(|e: ShapeError| cannot_compare(subject, parts, e))
     }));
@@ -252,7 +235,7 @@ fn check_overlaps(filed: &[Filed<'_>], pressed: &[(&PartFit, Wanted)], answers: 
 /// The answer for pressed parts that overlap by more than they may
 fn too_deep(found: &Relation, wanted: &Wanted, parts: [&Name; 2]) -> Option<Answer> {
     let deep = tidy(found.depth());
-    let most = tidy(wanted.within - wanted.gap);
+    let most = tidy(-wanted.least);
     let text = "deep in the finished object, more than these pressed parts may overlap";
     (deep > most).then(|| Answer {
         measured: Some(mm(deep)),
@@ -268,7 +251,11 @@ fn slid(travel: f64) -> f64 {
 }
 
 /// Whether a part lies on another one: it goes down until the two meet, which has to happen at once
-fn check_rest(parts: [&Name; 2], upper: &Solid, lower: &Solid) -> Result<Answer, ShapeError> {
+fn check_rest(
+    parts: [&Name; 2],
+    upper: &Solid,
+    lower: &Solid,
+) -> std::result::Result<Answer, ShapeError> {
     let below = parts[1];
     let (outcome, gone, place, text) = match upper.slide_to(lower, Direction::Z.reversed()) {
         Ok(Slide::Stops { travel, place }) => {

@@ -126,7 +126,7 @@ fn gears_have_the_volume_of_the_involute_formula() {
         let (s, exact) = (&gear.solid, 5.0 * gear_area(&gear.geometry));
         // the facets only take material away
         assert!(s.volume() < exact && s.volume() > exact - slack(s));
-        assert!(s.self_crossing().is_none() && s.euler() == 2);
+        assert!(s.self_crossing().unwrap().is_none() && s.euler() == 2);
         assert_near(s.bounds().high.x, spec.count() + 2.0 + 2.0 * shift, 0.01);
     }
 }
@@ -162,7 +162,7 @@ fn rings_have_the_volume_of_the_involute_formula() {
         let (s, outside) = (&ring.solid, spec.count() + 5.0);
         let exact = 4.0 * (PI * outside * outside - hole_area(&ring.geometry));
         assert_near(s.volume(), exact, slack(s));
-        assert!(s.self_crossing().is_none() && s.euler() == 0);
+        assert!(s.self_crossing().unwrap().is_none() && s.euler() == 0);
     }
 }
 
@@ -192,7 +192,7 @@ fn leaning_teeth_keep_their_volume_and_wind_by_the_lead() {
         let (g, s) = (&gear.geometry, &gear.solid);
         let area = gear_area(g) - 9.0 * PI;
         assert_near(s.volume(), 12.0 * area, 0.002 * s.area());
-        assert!(s.self_crossing().is_none() && s.euler() == 0);
+        assert!(s.self_crossing().unwrap().is_none() && s.euler() == 0);
         // on the way up, the tooth on the x axis moves along a helix that is tan(lean) steep at the
         // pitch circle
         let turn = tan(g.helix) * height / g.pitch;
@@ -251,7 +251,7 @@ fn both_ways_to_measure_a_leaning_tooth_describe_the_same_gear() {
     let g = &tall.geometry;
     assert_near(g.tip - g.root, 2.25 * 2.0 / slant, 1e-9);
     assert_near(tall.solid.bounds().high.x, g.tip, 0.01);
-    assert!(tall.solid.self_crossing().is_none() && tall.solid.euler() == 2);
+    assert!(tall.solid.self_crossing().unwrap().is_none() && tall.solid.euler() == 2);
 }
 
 /// The outline as facets, or why there is no such gear, if that is one of the reasons that shapes of

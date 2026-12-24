@@ -12,6 +12,7 @@ mod inlay;
 mod lean;
 mod net;
 mod nozzle;
+mod places;
 mod project;
 mod stretch;
 mod strips;
@@ -27,7 +28,9 @@ pub use inlay::{Inlay, InlayLip};
 pub use nozzle::{GripPrint, Legibility, Nozzle, PrintedFace, ReliefPrint, TexturePrint};
 pub use project::Projected;
 pub use stretch::MOST_STRETCH;
-pub use texture::{Texture, TextureEnd, TextureOptions, TextureScale, TextureShape, TextureSpan};
+pub use texture::{
+    FreeSkin, Texture, TextureEnd, TextureOptions, TextureScale, TextureShape, TextureSpan,
+};
 pub use whole::WholeSkin;
 
 use std::f64::consts::TAU;

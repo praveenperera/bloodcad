@@ -3,6 +3,7 @@
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 
+use crate::budget::Limit;
 use crate::facet::Facet;
 use crate::fold::fold_in_file;
 use crate::ids::{Table, Triangle};
@@ -26,6 +27,14 @@ pub enum FileError {
     FoldedTriangles,
     /// Surfaces that touch, so an edge no longer has exactly two triangles in the file
     TouchingSurfaces,
+    /// The budget of the run is used up
+    OverBudget(Limit),
+}
+
+impl From<Limit> for FileError {
+    fn from(limit: Limit) -> Self {
+        Self::OverBudget(limit)
+    }
 }
 
 impl fmt::Display for FileError {
@@ -38,6 +47,7 @@ impl fmt::Display for FileError {
                 "a wall, a gap or an edge is too thin for the 32-bit numbers of a file"
             }
             Self::TouchingSurfaces => "surfaces touch along an edge or in a point",
+            Self::OverBudget(limit) => return limit.fmt(f),
         })
     }
 }
@@ -102,7 +112,7 @@ impl FileMesh {
         let mut normals = Vec::with_capacity(count);
         for s in &solids {
             let places: Vec<[V3; 3]> = s.places().map(|t| t.map(point_in_file)).collect();
-            if fold_in_file(&places, s.pair()).is_some() {
+            if fold_in_file(&places, s.pair())?.is_some() {
                 return Err(FileError::FoldedTriangles);
             }
             let facets: Table<Triangle, Facet> = places
@@ -112,7 +122,7 @@ impl FileMesh {
             if facets.iter().any(|f| f.normal.len() == 0.0) {
                 return Err(FileError::FlatTriangle);
             }
-            if facet_flaws(&facets, s.pair()).tangled {
+            if facet_flaws(&facets, s.pair())?.tangled {
                 return Err(FileError::FoldedTriangles);
             }
             normals.extend(facets.iter().map(|f| f.normal));

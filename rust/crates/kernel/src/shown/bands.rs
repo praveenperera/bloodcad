@@ -6,6 +6,7 @@ use std::f64::consts::PI;
 use super::grow::Growth;
 use super::net::{BAND_SPREAD, Bend, FACET_CORNERS, Net, PatchId};
 use super::proof::Claim;
+use crate::budget::{Limit, step};
 use crate::faces::root_of;
 use crate::ids::{Id, Table, id};
 use crate::surface::Surface;
@@ -113,9 +114,9 @@ impl Net<'_> {
     /// Each step of a pipe along a free path is a cylinder, and each step of a vase is a cone. Such a
     /// band goes on smoothly into facets of similar breadth, which do not lie on it. A true cylinder
     /// ends at an edge, or runs into something with a surface of its own
-    pub(super) fn without_bands(&self, claims: Vec<Claim>) -> Vec<Claim> {
+    pub(super) fn without_bands(&self, claims: Vec<Claim>) -> Result<Vec<Claim>, Limit> {
         let claims: Table<ClaimId, Claim> = claims.into();
-        let mut borders = self.borders(&claims);
+        let mut borders = self.borders(&claims)?;
         for c in claims.ids() {
             if borders[c].even.are_steps() {
                 borders[c].is_step = true;
@@ -166,13 +167,14 @@ impl Net<'_> {
         }
         let is_kept = |c: ClaimId| holds[c] || groups.size_of(c) <= DRAWN_MOST;
         let all = claims.into_vec().into_iter().enumerate();
-        all.filter(|&(c, _)| is_kept(ClaimId::new(c)))
+        Ok(all
+            .filter(|&(c, _)| is_kept(ClaimId::new(c)))
             .map(|(_, claim)| claim)
-            .collect()
+            .collect())
     }
 
     /// How much of its border each claim shares with unknown patches, and with every other claim
-    fn borders(&self, claims: &Table<ClaimId, Claim>) -> Table<ClaimId, Border> {
+    fn borders(&self, claims: &Table<ClaimId, Claim>) -> Result<Table<ClaimId, Border>, Limit> {
         let mut owner: Table<PatchId, Option<ClaimId>> = Table::filled(self.patches.len(), None);
         for (c, claim) in claims.numbered() {
             for &i in &claim.growth.members {
@@ -181,6 +183,7 @@ impl Net<'_> {
         }
         let mut borders: Table<ClaimId, Border> = Table::filled(claims.len(), Border::default());
         for b in &self.bends {
+            step(8)?;
             // both sides of the bend: the patch and its claim, and then those across it
             let sides = [
                 (b.a, owner[b.a], b.b, owner[b.b]),
@@ -243,7 +246,7 @@ impl Net<'_> {
                 border.shared.push((theirs, b.len()));
             }
         }
-        borders
+        Ok(borders)
     }
 
     /// Whether an arc goes on into the patch `i` that nobody took, which leaves it so slowly that the

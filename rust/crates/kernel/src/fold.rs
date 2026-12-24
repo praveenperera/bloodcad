@@ -5,6 +5,7 @@ mod sides;
 mod spot;
 mod wall;
 
+use crate::budget::Limit;
 use crate::error::{ShapeError, ShapeErrorKind};
 use crate::facet::Facet;
 use crate::ids::{Id, Side, Table, Triangle};
@@ -36,7 +37,7 @@ pub fn find_fold(at: &[[V3; 3]], pair: &Table<Side, Side>) -> Result<Option<V3>,
     if at.is_empty() || pair.len() != 3 * at.len() || !pair.numbered().all(meets) {
         return Err(ShapeErrorKind::Open.into());
     }
-    Ok(fold_in_file(at, pair))
+    Ok(fold_in_file(at, pair)?)
 }
 
 /// Whether a wall, a gap or an edge is too thin for a file, and where
@@ -54,7 +55,7 @@ pub fn find_fold(at: &[[V3; 3]], pair: &Table<Side, Side>) -> Result<Option<V3>,
 /// only tells where to look, since rounding can turn a needle any way, and a sliver along a sharp
 /// edge is within the limit of its neighbor however far the edge is open. It is a fold only if its
 /// surface lies on itself somewhere. A face that consists of nothing but needles is missed
-pub(crate) fn fold_in_file(at: &[[V3; 3]], pair: &Table<Side, Side>) -> Option<V3> {
+pub(crate) fn fold_in_file(at: &[[V3; 3]], pair: &Table<Side, Side>) -> Result<Option<V3>, Limit> {
     let own = (0..at.len()).map(Id::new).collect();
     fold_among(at, pair, &FoldSpot::whole(&own))
 }
@@ -64,31 +65,37 @@ pub(crate) fn fold_of_new(
     at: &[[V3; 3]],
     pair: &Table<Side, Side>,
     fresh: Table<Spotted, bool>,
-) -> Option<V3> {
+) -> Result<Option<V3>, Limit> {
     if !fresh.iter().any(|&is| is) {
-        return None;
+        return Ok(None);
     }
     let own = (0..at.len()).map(Id::new).collect();
     let origins = fresh.map(|&is| if is { Origin::New } else { Origin::First });
     fold_among(at, pair, &FoldSpot::new(&own, fresh, || origins))
 }
 
-fn fold_among(at: &[[V3; 3]], pair: &Table<Side, Side>, spot: &FoldSpot<'_>) -> Option<V3> {
+fn fold_among(
+    at: &[[V3; 3]],
+    pair: &Table<Side, Side>,
+    spot: &FoldSpot<'_>,
+) -> Result<Option<V3>, Limit> {
     let facets = file_facets(at);
     let shells = shells_of(pair);
     let mut sides = Sides::of(&facets);
     let mut surfaces = Surfaces::known(shells.clone());
-    spot.fold(&facets, pair, NEEDLE_IN_FILE, &mut surfaces, &mut sides)
-        .or_else(|| lost_wall_between(at, pair, &shells, &facets, spot, &mut sides))
+    match spot.fold(&facets, pair, NEEDLE_IN_FILE, &mut surfaces, &mut sides)? {
+        Some(place) => Ok(Some(place)),
+        None => lost_wall_between(at, pair, &shells, &facets, spot, &mut sides),
+    }
 }
 
 /// Where the wall between a cavity and the surface around it is too thin for a file
 ///
 /// This is the part of [`fold_in_file`] for one surface that may lie on itself
-pub(crate) fn lost_wall(at: &[[V3; 3]], pair: &Table<Side, Side>) -> Option<V3> {
+pub(crate) fn lost_wall(at: &[[V3; 3]], pair: &Table<Side, Side>) -> Result<Option<V3>, Limit> {
     let shells = shells_of(pair);
     if shells.count == 1 {
-        return None;
+        return Ok(None);
     }
     let facets = file_facets(at);
     let own: Table<Spotted, Triangle> = (0..at.len()).map(Id::new).collect();
@@ -109,7 +116,7 @@ fn lost_wall_between(
     facets: &Table<Spotted, Facet>,
     spot: &FoldSpot<'_>,
     sides: &mut Sides,
-) -> Option<V3> {
+) -> Result<Option<V3>, Limit> {
     let whole = || {
         let corners = (0..pair.len()).map(Id::new).collect();
         let points = at.iter().flatten().copied().collect();

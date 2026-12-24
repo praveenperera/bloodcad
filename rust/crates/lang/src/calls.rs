@@ -179,3 +179,36 @@ fn case_text(case: &Function) -> String {
     }
     format!(".{}({})", case.name, case.parameters_text())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::calls;
+    use crate::sdk;
+    use crate::types::Type;
+
+    #[test]
+    fn every_case_that_a_model_can_write_is_listed_with_a_text() {
+        let mut seen = 0;
+        let mut missing = Vec::new();
+        for ty in sdk::registry().types() {
+            let Type::Enum(choice) = &ty else { continue };
+            let listed = calls(Some(&ty.to_string()));
+            for case in &choice.cases {
+                seen += 1;
+                let name = format!("{ty}.{}", case.name);
+                let is_listed = listed.iter().any(|call| {
+                    let own = call.signature.split('(').next().unwrap_or_default();
+                    own == name && !call.doc.is_empty()
+                });
+                if !is_listed {
+                    missing.push(name);
+                }
+            }
+        }
+        assert!(seen > 100, "only {seen} cases");
+        assert!(
+            missing.is_empty(),
+            "`bloodcad calls` leaves out {missing:?}"
+        );
+    }
+}

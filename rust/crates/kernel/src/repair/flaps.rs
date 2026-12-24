@@ -4,6 +4,7 @@ use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::bounds::Bounds;
+use crate::budget::{Limit, step};
 use crate::faces::root_of;
 use crate::ids::{PointId, Side, Table, Triangle};
 use crate::order::by_key;
@@ -141,7 +142,7 @@ impl Bench {
             if is_open || !is_crowded(body, &count) {
                 continue;
             }
-            for w in self.inner_walls(body, &patches, &edges, &count) {
+            for w in self.inner_walls(body, &patches, &edges, &count)? {
                 let wall = &patches.triangles[w];
                 sides_of(wall).for_each(|h| count.take(h));
                 let volume = if sides_of(wall).any(|h| self.flap_rims.contains(&self.edge_of(h))) {
@@ -174,7 +175,7 @@ impl Bench {
         patches: &Patches,
         edges: &Edges,
         count: &SideCounts<'_>,
-    ) -> Vec<Patch> {
+    ) -> Result<Vec<Patch>, Limit> {
         let names: BTreeSet<Patch> = body.iter().map(|&t| patches.of[t]).collect();
         let whole = self.area_of(body.iter().copied());
         // most walls are flat, and smaller than the surface around them
@@ -197,7 +198,7 @@ impl Bench {
                 }
             }
             let Some(&last) = walls.last() else {
-                return Vec::new();
+                return Ok(Vec::new());
             };
             let rest = body.iter().filter(|&&t| !walls.contains(&patches.of[t]));
             let rest: Vec<Triangle> = rest.copied().collect();
@@ -209,16 +210,20 @@ impl Bench {
                 !self.is_flat(mine)
                     && sides_of(mine).any(|h| self.has_clash(h, &walls, patches, edges))
             };
-            let wrong = walls
-                .iter()
-                .copied()
-                .find(|&p| !is_inside(p) || turns_rest(p));
+            let mut wrong = None;
+            for &p in &walls {
+                step(rest.len())?;
+                if !is_inside(p) || turns_rest(p) {
+                    wrong = Some(p);
+                    break;
+                }
+            }
             if wrong.is_none() && sides_of(body).all(|h| left.at(h).is_multiple_of(2)) {
-                return walls;
+                return Ok(walls);
             }
             outside.insert(wrong.unwrap_or(last));
         }
-        Vec::new()
+        Ok(Vec::new())
     }
 
     /// Whether the two triangles that are left at an edge without some patches run the same way along

@@ -2,6 +2,7 @@
 
 use std::fmt;
 
+use crate::budget::Limit;
 use crate::error::ShapeError;
 use crate::inspect_error::InspectError;
 use crate::vector::V3;
@@ -17,6 +18,12 @@ pub enum RemoveError {
     Everything,
     /// The faces around the opening do not meet near this place on its rim, so nothing closes it
     NoEdge(V3),
+}
+
+impl From<Limit> for RemoveError {
+    fn from(limit: Limit) -> Self {
+        ShapeError::from(limit).into()
+    }
 }
 
 impl From<ShapeError> for RemoveError {

@@ -4,6 +4,7 @@ use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 
 use crate::bounds::Bounds;
+use crate::budget::Limit;
 use crate::error::ShapeErrorKind::{InsideOut, Open, Tangled};
 use crate::ids::{Id, PointId, Side, Table, Triangle, id};
 use crate::offset::error::OffsetError;
@@ -166,7 +167,7 @@ impl Layer<'_> {
         }
         if triangles.len() == 1 || is_tight && triangles.len() <= FEW_NARROW {
             for &t in triangles {
-                self.narrow_slab(p, t, out);
+                self.narrow_slab(p, t, out)?;
             }
             return Ok(());
         }
@@ -180,13 +181,13 @@ impl Layer<'_> {
             let share = share + (1.0 - share) * 0.5 * self.spec.lap_share();
             return self.strips(p, triangles, share, out);
         }
-        if let Some(made) = self.convex_over(p, triangles, 1.0) {
+        if let Some(made) = self.convex_over(p, triangles, 1.0)? {
             out.push(made);
             return Ok(());
         }
         // a wall that folds over on its far side has two sides that cross there. Halves by place
         // would keep them together
-        let halves = match self.crossing(p, triangles) {
+        let halves = match self.crossing(p, triangles)? {
             Some(two) => self.parted_between(triangles, two),
             None => self.halves(triangles),
         };
@@ -245,11 +246,13 @@ impl Layer<'_> {
     }
 
     /// Two triangles of the patch whose parts of the slab pass through each other
-    fn crossing(self, p: &LayerPlan, patch: &[Triangle]) -> Option<[Triangle; 2]> {
+    fn crossing(self, p: &LayerPlan, patch: &[Triangle]) -> Result<Option<[Triangle; 2]>, Limit> {
         let SlabSoup { soup, from, .. } = self.slab_soup(p, patch);
-        let raw = Solid::from_triangles(soup.points, soup.triangles, None).ok()?;
-        let two = raw.crossing_triangles()?.map(|t| from[t]);
-        (two[0] != two[1]).then_some(two)
+        let Ok(raw) = Solid::from_triangles(soup.points, soup.triangles, None) else {
+            return Ok(None);
+        };
+        let two = raw.crossing_triangles()?.map(|two| two.map(|t| from[t]));
+        Ok(two.filter(|two| two[0] != two[1]))
     }
 
     /// Parts a patch so that each triangle goes with the closer one of two, counted in steps from
@@ -329,7 +332,12 @@ impl Layer<'_> {
     ///
     /// It goes `straight_up`. The slabs beside it lean over or away from it, so a wedge at each
     /// side fills the space between
-    pub(super) fn narrow_slab(self, p: &LayerPlan, t: Triangle, out: &mut Vec<Solid>) {
+    pub(super) fn narrow_slab(
+        self,
+        p: &LayerPlan,
+        t: Triangle,
+        out: &mut Vec<Solid>,
+    ) -> Result<(), Limit> {
         let s = self.solid;
         let up = self.straight_up(p, t);
         let straight: Vec<V3> = t
@@ -338,7 +346,7 @@ impl Layer<'_> {
             .flat_map(|h| [s.corner(h) + p.near[p.place(h)], s.corner(h) + up])
             .collect();
         // a triangle without an area has nothing over it
-        out.extend(self.spec.convex_piece(&straight, &[s.triangle(t)]));
+        out.extend(self.spec.convex_piece(&straight, &[s.triangle(t)])?);
         for h in t.sides() {
             let mut ends = Vec::new();
             for (k, place) in [(h, p.at_start(h)), (h.after(), p.at_end(h))] {
@@ -352,6 +360,7 @@ impl Layer<'_> {
             // Without a turn it is flat
             out.extend(Solid::hull_of_points(&ends));
         }
+        Ok(())
     }
 
     fn plain_slab(self, p: &LayerPlan, patch: &[Triangle]) -> Result<Solid, OffsetError> {

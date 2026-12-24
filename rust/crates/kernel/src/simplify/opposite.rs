@@ -4,6 +4,7 @@ use std::cmp::Ordering;
 use std::collections::BinaryHeap;
 
 use crate::bounds::Bounds;
+use crate::budget::{Limit, step};
 use crate::gap::{closest_on_triangles, point_triangle_gap2, triangle_gap2};
 use crate::ids::{Id, Table, Triangle};
 use crate::nearest::closest_on_triangle;
@@ -139,7 +140,7 @@ impl<'a> OtherSide<'a> {
     /// That is a face that looks the other way. Where a sharp edge comes close to a face, those
     /// beside the edge look along it, so any face that does not look the same way counts too when
     /// there is something between both
-    pub(super) fn room_beside(&mut self, within: f64) -> Table<Triangle, f64> {
+    pub(super) fn room_beside(&mut self, within: f64) -> Result<Table<Triangle, f64>, Limit> {
         let o = self.o;
         let most = 4.0 * within;
         let mut out = Table::filled(o.triangles.len(), SPECK);
@@ -147,7 +148,7 @@ impl<'a> OtherSide<'a> {
         // first
         let mut reach = most;
         for part in o.tree.parts(MOST_ALIKE) {
-            self.start(part.node, reach);
+            self.start(part.node, reach)?;
             let mut widest = 0f64;
             for &t in &o.tree.order[TreeKind::leaf(part.first, part.count)] {
                 let t = Triangle::new(t as usize);
@@ -155,11 +156,11 @@ impl<'a> OtherSide<'a> {
                     out[t] = within.max(SPECK);
                     continue;
                 }
-                let mut least = self.nearest(t, within, reach);
+                let mut least = self.nearest(t, within, reach)?;
                 while least >= reach && reach < most {
                     reach = most.min(4.0 * reach);
-                    self.start(part.node, reach);
-                    least = self.nearest(t, within, reach);
+                    self.start(part.node, reach)?;
+                    least = self.nearest(t, within, reach)?;
                 }
                 widest = widest.max(least);
                 out[t] = (least / 4.0).max(SPECK);
@@ -168,18 +169,19 @@ impl<'a> OtherSide<'a> {
                 reach = most.min(1.1 * widest);
             }
         }
-        out
+        Ok(out)
     }
 
     /// Finds the nodes that matter for the triangles below a node, up to `reach` away
     ///
     /// They are not much smaller than that node, as only a single triangle can tell more
-    fn start(&mut self, part: u32, reach: f64) {
+    fn start(&mut self, part: u32, reach: f64) -> Result<(), Limit> {
         self.starts.clear();
         let nodes = &self.o.tree.nodes;
         let own = nodes[part as usize].bounds;
         let mut work: Vec<u32> = vec![0];
         while let Some(n) = work.pop() {
+            step(1)?;
             let node = nodes[n as usize];
             let turn = least_product(self.leanings[part as usize], self.leanings[n as usize]);
             if turn > SIDEWAYS {
@@ -198,11 +200,12 @@ impl<'a> OtherSide<'a> {
                 _ => self.starts.push(n),
             }
         }
+        Ok(())
     }
 
     /// How far the nearest face on the other side of a triangle is, or `reach` when there is none
     /// before that
-    fn nearest(&mut self, t: Triangle, within: f64, reach: f64) -> f64 {
+    fn nearest(&mut self, t: Triangle, within: f64, reach: f64) -> Result<f64, Limit> {
         let o = self.o;
         let (own, normal, around) = (o.triangles[t], o.normals[t], o.tree.boxes[t.row()]);
         // long triangles have thousands of others beside them at any distance
@@ -219,13 +222,14 @@ impl<'a> OtherSide<'a> {
             self.push_node(self.starts[k], t, least);
         }
         while let Some(Ahead { gap: reached, what }) = self.ahead.pop() {
+            step(1)?;
             if reached >= least {
                 break;
             }
             // nothing before this place looks at the triangle, so it is safe to call it the other
             // side
             if seen > self.most_seen && reached >= enough {
-                return reached;
+                return Ok(reached);
             }
             match what {
                 Next::AtLeast(other) => {
@@ -271,7 +275,7 @@ impl<'a> OtherSide<'a> {
                 }
             }
         }
-        least
+        Ok(least)
     }
 
     /// Puts the faces in a box that is at least `reached` away before the others that are farther

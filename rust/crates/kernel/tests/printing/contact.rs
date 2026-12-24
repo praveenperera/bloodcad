@@ -118,15 +118,15 @@ fn bodies_come_apart_with_their_cavities() {
     let cube = |size: f64, x: f64| shifted(&centered(size, size, size), x, 0.0, 0.0);
     let hollow = cut(&cube(6.0, 0.0), &cube(4.0, 0.0));
     let nested = union(&union(&hollow, &cube(2.0, 0.0)), &cube(1.0, 9.0));
-    let bodies = nested.bodies();
+    let bodies = nested.bodies().unwrap();
     let mut volumes: Vec<f64> = bodies.iter().map(Solid::volume).collect();
     volumes.sort_by(f64::total_cmp);
     assert_eq!(volumes.len(), 3);
     for (found, wanted) in volumes.into_iter().zip([1.0, 8.0, 152.0]) {
         assert_near(found, wanted, 1e-9);
     }
-    assert!(bodies.iter().all(|b| b.self_crossing().is_none()));
-    assert_eq!(cube(1.0, 0.0).bodies().len(), 1);
+    assert!(bodies.iter().all(|b| b.self_crossing().unwrap().is_none()));
+    assert_eq!(cube(1.0, 0.0).bodies().unwrap().len(), 1);
 }
 
 fn as_single(p: V3) -> V3 {

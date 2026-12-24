@@ -248,8 +248,8 @@ fn a_drawing_knows_its_size_and_the_distance_to_another_one() {
     assert_near(d.edge_length(), 12.0, 1e-12);
     let disc = drawing(circle(1.0));
     let away = |x: f64| disc.moved(Affine2::shift(x, 0.0)).unwrap();
-    assert_near(d.distance(&away(5.0)), 2.0, 1e-9);
-    assert_eq!(d.distance(&away(3.0)), 0.0);
+    assert_near(d.distance(&away(5.0)).unwrap(), 2.0, 1e-9);
+    assert_eq!(d.distance(&away(3.0)).unwrap(), 0.0);
     // one of them lies in the other
-    assert_eq!(drawing(rectangle(9.0, 9.0)).distance(&disc), 0.0);
+    assert_eq!(drawing(rectangle(9.0, 9.0)).distance(&disc).unwrap(), 0.0);
 }

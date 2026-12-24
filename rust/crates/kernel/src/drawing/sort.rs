@@ -2,6 +2,7 @@
 
 use super::Drawing;
 use super::gather::LoopFinder;
+use crate::budget::step;
 use crate::curve::Curve;
 use crate::error::{
     ShapeError,
@@ -47,17 +48,21 @@ impl Drawing {
             return Err(Nothing.into());
         }
         // facets can stay apart where the curves touch
-        if let Some(at) = loops_meeting(loops, false) {
+        if let Some(at) = loops_meeting(loops, false)? {
             return Err(Touching.in_sketch(at));
         }
-        let shapes = facets_apart(|| false, |times| outlines_apart(loops, times)).map_err(|e| {
-            if e.kind != SelfCrossing {
-                return e;
-            }
-            let sample = |l: &Loop| l.sample(&l.facets(Tolerance::STANDARD));
-            let shapes: Vec<Vec<V2>> = loops.iter().map(sample).collect();
-            Touching.in_sketch(outlines_meeting(&shapes).unwrap_or(shapes[0][0]))
-        })?;
+        let shapes =
+            facets_apart(|| Ok(false), |times| outlines_apart(loops, times)).map_err(|e| {
+                if e.kind != SelfCrossing {
+                    return e;
+                }
+                let sample = |l: &Loop| l.sample(&l.facets(Tolerance::STANDARD));
+                let shapes: Vec<Vec<V2>> = loops.iter().map(sample).collect();
+                match outlines_meeting(&shapes) {
+                    Ok(at) => Touching.in_sketch(at.unwrap_or(shapes[0][0])),
+                    Err(e) => e,
+                }
+            })?;
         // the loops do not touch, so any point of a loop tells whether all of it lies inside
         // another one. The curves decide that, as a small loop can lie between an arc and its facet
         let mut finder = LoopFinder::new(loops.iter());
@@ -67,6 +72,7 @@ impl Drawing {
             let mut inside = Vec::new();
             for &mut k in finder.around(p) {
                 let k = k as usize;
+                step(loops[k].curves().len())?;
                 if k != i && loops[k].winds_around(p)? != 0 {
                     inside.push(k);
                 }
@@ -141,14 +147,14 @@ fn outlines_apart(loops: &[Loop], times: usize) -> Result<Vec<Vec<V2>>, ShapeErr
     if shapes.iter().any(|points| points.len() < 3) {
         return Err(Degenerate.into());
     }
-    if outlines_meeting(&shapes).is_some() {
+    if outlines_meeting(&shapes)?.is_some() {
         return Err(SelfCrossing.into());
     }
     Ok(shapes)
 }
 
 /// Where a side crosses or touches one of another outline
-fn outlines_meeting(shapes: &[Vec<V2>]) -> Option<V2> {
+fn outlines_meeting(shapes: &[Vec<V2>]) -> Result<Option<V2>, ShapeError> {
     /// One side of a sampled outline
     struct OutlineSide {
         from: V2,
@@ -180,14 +186,15 @@ fn outlines_meeting(shapes: &[Vec<V2>]) -> Option<V2> {
     for (i, a) in sides.iter().enumerate() {
         near.clear();
         tree.collect(tree.boxes[i], &mut stack, &mut near);
+        step(1 + near.len())?;
         for &j in &near {
             let b = &sides[j as usize];
             if a.outline != b.outline && segments_meet(a.from, a.to, b.from, b.to) {
-                return Some(meeting_place((a.from, a.to), (b.from, b.to)));
+                return Ok(Some(meeting_place((a.from, a.to), (b.from, b.to))));
             }
         }
     }
-    None
+    Ok(None)
 }
 
 /// The place on a side where another one crosses or touches it

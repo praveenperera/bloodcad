@@ -219,7 +219,7 @@ impl Bench {
             if let CutRole::Material { up } = role
                 && !face.is_empty()
             {
-                self.cover_flat(face, if *up { out * -1.0 } else { out });
+                self.cover_flat(face, if *up { out * -1.0 } else { out })?;
             }
         }
         Ok(loops.iter().map(|l| l.bridges).sum())

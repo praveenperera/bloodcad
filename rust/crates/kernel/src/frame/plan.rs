@@ -157,7 +157,7 @@ impl Plan {
 
     /// Refuses a joined frame in several bodies
     pub(super) fn check_joined(&self, made: &Solid) -> Result<(), FrameError> {
-        let bodies = made.bodies();
+        let bodies = made.bodies()?;
         if bodies.len() == 1 {
             return Ok(());
         }
@@ -207,7 +207,7 @@ impl Plan {
         ball: Option<f64>,
         tolerance: Tolerance,
     ) -> Result<Vec<Solid>, FrameError> {
-        if ball.is_some_and(|size| size.is_nan() || size > REACH) {
+        if ball.is_some_and(|size| !(size > 0.0 && size <= REACH)) {
             return Err(BadBall.into());
         }
         let balls = self.balls(ball, tolerance)?;

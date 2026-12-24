@@ -148,7 +148,8 @@ fn cut_between(c: Curve, d: Curve, cut: CornerCut) -> Result<Trim, ShapeError> {
         return Err(NoCorner.in_sketch(corner));
     }
     let bridge = if let CornerCut::Round(_) = cut {
-        circle_arc(from, to, center, !turns_left)
+        let arc = circle_arc(from, to, center, !turns_left);
+        arc.if_in_reach().ok_or(too_large)?
     } else {
         Curve::Line { from, to }
     };

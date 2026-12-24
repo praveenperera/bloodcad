@@ -3,8 +3,8 @@ use std::f64::consts::PI;
 use bloodcad_kernel::trig::{hypot, sin_cos_degrees};
 use bloodcad_kernel::{
     BoxPosition, CornerJoin, Direction, Drawing, Inlay, InlayLip, Loop, MOST_STRETCH, Meeting,
-    Path, Plane, PlaneName, Profile, RectanglePosition, Section, ShapeErrorKind, Solid, Tolerance,
-    V3, block, closest_on_triangle, extrude, loft, revolve, v2, v3,
+    Plane, PlaneName, Profile, RectanglePosition, RoundOptions, Section, ShapeErrorKind, Solid,
+    Tolerance, V3, block, closest_on_triangle, cylinder, extrude, loft, v2, v3,
 };
 
 use super::made::{assert_sound, bar, disk, standing, upright};
@@ -39,7 +39,7 @@ fn along(s: &Solid, d: &Drawing, from: Plane, depth: f64, lip: Option<InlayLip>)
 fn assert_fits(part: &Solid, i: &Inlay) {
     assert_sound(&i.body);
     assert_sound(&i.inlay);
-    let shared = match i.body.meeting(&i.inlay) {
+    let shared = match i.body.meeting(&i.inlay).unwrap() {
         Meeting::Unclear => 0.0,
         Meeting::Overlaps { volume } => volume,
         Meeting::Apart { gap } => panic!("{gap} mm apart"),
@@ -170,23 +170,12 @@ fn an_inlay_goes_over_an_edge_with_its_floor_at_the_same_depth_from_both_faces()
 /// A plate with a hole of 2 mm radius, whose upper edge is round by 0.5 mm
 fn eased_plate() -> Solid {
     let at = BoxPosition::Corner(v3(-12.0, -12.0, 0.0));
-    let turn = 0.5 * sin_cos_degrees(45.0).0;
-    let mut tool = Path::start(v2(0.0, -1.0)).unwrap();
-    tool.line_to(v2(2.0, -1.0))
+    let plate = block(v3(24.0, 24.0, 5.0), at)
         .unwrap()
-        .line_to(v2(2.0, 4.5))
-        .unwrap()
-        .arc_through(v2(2.5 - turn, 4.5 + turn), v2(2.5, 5.0))
-        .unwrap()
-        .line_to(v2(2.5, 6.0))
-        .unwrap()
-        .line_to(v2(0.0, 6.0))
+        .cut(&cylinder(2.0, 5.0, RoundOptions::default()).unwrap())
         .unwrap();
-    let tool = Profile::new(tool.close().unwrap()).unwrap();
-    block(v3(24.0, 24.0, 5.0), at)
-        .unwrap()
-        .cut(&revolve(&tool, 360.0, PLAIN).unwrap())
-        .unwrap()
+    let rim = plate.edges_at(&[v3(2.0, 0.0, 5.0)]).unwrap();
+    plate.fillet(&rim, 0.5, PLAIN).unwrap()
 }
 
 #[test]

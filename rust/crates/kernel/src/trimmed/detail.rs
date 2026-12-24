@@ -10,6 +10,7 @@ use super::facets::Facets;
 use super::fill::{FaceShape, INNER_SLACK};
 use super::work::Work;
 use super::{EdgeNumber, TrimmedBody};
+use crate::budget::{Limit, step};
 use crate::error::ShapeErrorKind::{Nothing, TooFine};
 use crate::faces::blur::Blur;
 use crate::faces::{FaceNumber, Faces, root_of};
@@ -309,7 +310,7 @@ impl TrimmedBody {
                 Err(e) => return Err(e.or_at(self.place_of(face))),
             };
             if !rings.is_empty() {
-                tried.seams[face] = self.seam_of(face, &made, &w, SEAM_SLACK * wanted.chord);
+                tried.seams[face] = self.seam_of(face, &made, &w, SEAM_SLACK * wanted.chord)?;
             }
             for t in made {
                 let [a, b, c] = t;
@@ -350,11 +351,11 @@ impl TrimmedBody {
         if s.places().any(|t| is_short(&t)) {
             s = cleaned(s)?;
         }
-        if s.self_crossing().is_some() {
+        if s.self_crossing()?.is_some() {
             // two edges that nearly run along each other leave a sliver, which may cross its
             // neighbors
             s = cleaned(s)?;
-            if let Some(p) = s.self_crossing() {
+            if let Some(p) = s.self_crossing()? {
                 return Err(Tangled.at(p));
             }
         }
@@ -373,7 +374,13 @@ impl TrimmedBody {
     ///
     /// The outlines without them do not tell on which side of them a ball goes on, if the surface
     /// points the wrong way
-    fn seam_of(&self, face: FaceNumber, made: &[[PointId; 3]], w: &Work, slack: f64) -> Seam {
+    fn seam_of(
+        &self,
+        face: FaceNumber,
+        made: &[[PointId; 3]],
+        w: &Work,
+        slack: f64,
+    ) -> Result<Seam, Limit> {
         let f = &self.faces[face];
         let mut seen = HashSet::new();
         let mut out = Seam::Silent;
@@ -381,6 +388,7 @@ impl TrimmedBody {
             if seen.insert(u.edge) {
                 continue;
             }
+            step(made.len())?;
             let way = &w.ways[u.edge];
             // a place in the middle, as its ends touch the outlines
             let middle = match way.as_slice() {
@@ -401,10 +409,10 @@ impl TrimmedBody {
                 None => f.surface.record().distance(middle),
             };
             if miss <= slack {
-                return Seam::Missed;
+                return Ok(Seam::Missed);
             }
         }
-        out
+        Ok(out)
     }
 }
 
@@ -412,7 +420,7 @@ impl TrimmedBody {
 fn cleaned(s: Solid) -> Result<Solid, TrimmedError> {
     let all = Table::filled(s.triangle_count(), true);
     let out = Draft::from(s)
-        .cleaned(&all, SPECK)
+        .cleaned(&all, SPECK)?
         .ok_or(TrimmedError::from(Nothing))?;
     Ok(out.solid)
 }

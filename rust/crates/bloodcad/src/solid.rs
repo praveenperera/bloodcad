@@ -7,6 +7,7 @@ use bloodcad_units::{Area, Density, Length, Mass, Volume};
 
 use crate::bounds::Bounds3;
 use crate::fault::{InStep, Result};
+use crate::measure::MaterialDensity;
 use crate::place::Move;
 use crate::point::Point3;
 
@@ -55,7 +56,7 @@ impl Solid {
         )
     }
 
-    /// An upright cylinder that stands on a point
+    /// An upright cylinder that stands on a point. Its facets stay within 0.01 mm of the true one
     pub fn cylinder(radius: Length, height: Length, at: impl Into<Point3>) -> Result<Self> {
         let options = RoundOptions {
             at: at.into().into(),
@@ -67,7 +68,28 @@ impl Solid {
         )
     }
 
-    /// An upright cone that stands on a point. One of the radii may be zero
+    /// A cylinder from one point to another, such as a rod or a hole at any angle
+    pub fn cylinder_along(
+        radius: Length,
+        from: impl Into<Point3>,
+        to: impl Into<Point3>,
+    ) -> Result<Self> {
+        let at = kernel::V3::from(from.into());
+        let way = kernel::V3::from(to.into()) - at;
+        let axis = kernel::Direction::new(way).step("cylinder")?;
+        let options = RoundOptions {
+            at,
+            axis,
+            ..RoundOptions::default()
+        };
+        Self::made(
+            kernel::cylinder(radius.in_mm(), way.len(), options),
+            "cylinder",
+        )
+    }
+
+    /// An upright cone that stands on a point. One of the radii may be zero. Its facets
+    /// stay within 0.01 mm of the true one
     pub fn cone(
         bottom: Length,
         top: Length,
@@ -84,7 +106,7 @@ impl Solid {
         )
     }
 
-    /// A ball around a point
+    /// A ball around a point. The middle of a facet lies up to 0.02 mm inside of the true ball
     pub fn sphere(radius: Length, center: impl Into<Point3>) -> Result<Self> {
         let options = RingOptions {
             at: center.into().into(),
@@ -94,7 +116,8 @@ impl Solid {
     }
 
     /// A ring that lies flat around a point, with the radius of its middle line and that of its
-    /// tube
+    /// tube. The middle of a facet lies up to 0.02 mm inside of the true ring, and around the hole
+    /// up to 0.01 mm outside
     pub fn torus(ring: Length, tube: Length, center: impl Into<Point3>) -> Result<Self> {
         let options = RingOptions {
             at: center.into().into(),
@@ -146,8 +169,10 @@ impl Solid {
     }
 
     /// What it weighs without hollows in the print
-    pub fn mass(&self, density: Density) -> Mass {
-        self.volume() * density
+    ///
+    /// The density is above 0 and at most 100 g/cm³
+    pub fn mass(&self, density: Density) -> Result<Mass> {
+        Ok(self.volume() * MaterialDensity::new("mass", density)?.get())
     }
 
     /// The smallest box around it

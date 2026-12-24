@@ -3,7 +3,9 @@
 use std::f64::consts::PI;
 
 use super::ROUGH;
+use super::patches::FlatPatches;
 use crate::bounds::Bounds;
+use crate::budget::{Limit, step};
 use crate::ids::{Id as _, PointId};
 use crate::ids::{Table, Triangle, id};
 use crate::solid::Solid;
@@ -143,12 +145,13 @@ impl<'s> Net<'s> {
     /// `flat` is how far the triangles of one patch may lie from its plane, in mm
     ///
     /// Known faces are part of it, since a round one ends at them
-    pub(super) fn new(solid: &'s Solid, noise: f64, flat: f64) -> Self {
-        let (pieces, owner) = solid.flat_patches(flat);
+    pub(super) fn new(solid: &'s Solid, noise: f64, flat: f64) -> Result<Self, Limit> {
+        let FlatPatches { pieces, owner } = solid.flat_patches(flat)?;
         let mut patches: Table<PatchId, Patch> = Table::with_capacity(pieces.len());
         let mut seen: Table<PointId, Option<PatchId>> = Table::filled(solid.points().len(), None);
         let mut meeting: Table<PointId, usize> = Table::filled(solid.points().len(), 0);
         for (i, piece) in pieces.into_vec().into_iter().enumerate() {
+            step(piece.triangles.len())?;
             let i = PatchId::new(i);
             let mut points = Vec::new();
             let mut middle = ORIGIN;
@@ -188,12 +191,12 @@ impl<'s> Net<'s> {
             turn: LEAST_EDGE.max(wide),
             fine: FINE.max(wide),
         };
-        net.bend();
-        net
+        net.bend()?;
+        Ok(net)
     }
 
     /// Finds the bends between the patches
-    fn bend(&mut self) {
+    fn bend(&mut self) -> Result<(), Limit> {
         let s = self.solid;
         for (h, &pair) in s.pair().numbered() {
             let (a, b) = (self.owner[h.triangle()], self.owner[pair.triangle()]);
@@ -201,6 +204,7 @@ impl<'s> Net<'s> {
                 continue;
             }
             let (from, to) = (s.corner(h), s.corner(h.after()));
+            step(self.around[a].len().min(self.around[b].len()))?;
             if let Some(k) = self.bend_between(a, b) {
                 self.bends[k].stretch_to(from, to);
                 continue;
@@ -218,11 +222,17 @@ impl<'s> Net<'s> {
             self.around[a].push(k);
             self.around[b].push(k);
         }
+        Ok(())
     }
 
-    fn bend_between(&self, a: PatchId, b: PatchId) -> Option<BendId> {
-        let of_a = self.around[a].iter().copied();
-        of_a.into_iter().find(|&k| self.bends[k].b == b)
+    /// The bend where two patches meet
+    pub(super) fn bend_between(&self, a: PatchId, b: PatchId) -> Option<BendId> {
+        let (a, b) = (a.min(b), a.max(b));
+        let (one, two) = (&self.around[a], &self.around[b]);
+        // a wide face has very many, and its neighbors have few
+        let shorter = if one.len() <= two.len() { one } else { two };
+        let is_theirs = |k: &BendId| self.bends[*k].a == a && self.bends[*k].b == b;
+        shorter.iter().copied().find(is_theirs)
     }
 
     /// Whether decimals were cut off, so that rounding can be as large as the facets of a small hole

@@ -2,6 +2,7 @@
 
 use crate::affine::Affine;
 use crate::error::{ShapeError, ShapeErrorKind};
+use crate::topology::angle_between;
 use crate::vector::{ORIGIN, V2, V3, v2, v3};
 
 /// A direction of length one
@@ -44,6 +45,12 @@ impl Direction {
     #[must_use]
     pub fn reversed(self) -> Self {
         Self(ORIGIN - self.0)
+    }
+
+    /// The angle to another direction in degrees, from 0 to 180. It is exact to rounding, also for
+    /// two that are almost the same
+    pub fn angle_to(self, other: Self) -> f64 {
+        angle_between(self.0, other.0).to_degrees()
     }
 
     /// The world axis that leans away from it the most

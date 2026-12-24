@@ -74,7 +74,7 @@ fn assert_joined(a: &Assembly) {
         let allowance = if in_round_hole { 0.1 } else { 0.0 };
         let wanted = printer.gap(gap).in_mm() + allowance;
         let pulled = second.moved(Affine::shift(pull.into())).unwrap();
-        let kernel::Meeting::Apart { gap } = first.meeting(&pulled) else {
+        let kernel::Meeting::Apart { gap } = first.meeting(&pulled).unwrap() else {
             panic!("{fit:?} overlaps");
         };
         assert!((gap - wanted).abs() < 0.02, "{fit:?} has {gap}");
@@ -132,16 +132,16 @@ fn pins(diameter: f64, depth: f64) -> Pins {
 #[test]
 fn a_beam_comes_apart_into_pieces_with_pins_and_nothing_is_lost() {
     let printer = Printer::unmeasured();
-    let flat = |length| printer.pieces_for(mm(length), &Joint::Flat);
+    let flat = |length| printer.pieces_for(mm(length), &Joint::Flat).unwrap();
     assert_eq!([600.0, 246.0, 246.1, 490.0].map(flat), [3, 1, 2, 2]);
     // what sticks out of a piece needs room too
     let fixed = Joint::Pins(Pins {
         fixed: true,
         ..pins(6.0, 12.0)
     });
-    assert_eq!(printer.pieces_for(mm(490.0), &fixed), 3);
+    assert_eq!(printer.pieces_for(mm(490.0), &fixed).unwrap(), 3);
     let tails = Joint::Dovetails(Dovetails::along(crate::Direction::Z));
-    assert_eq!(printer.pieces_for(mm(246.0), &tails), 1);
+    assert_eq!(printer.pieces_for(mm(246.0), &tails).unwrap(), 1);
 
     let joint = Joint::Pins(pins(8.0, 12.0));
     let seams = Seam::evenly(&beam().into(), crate::Direction::X, 3, joint).unwrap();
@@ -492,6 +492,7 @@ fn seams_that_cannot_work_are_refused() {
         gap: Fit::Press.into(),
         ..Dovetails::along(toward(0.0, 0.0, 1.0))
     };
+    let touching = Gap::Exact(Clearance::new(mm(0.02)).unwrap());
     let cases = [
         (301.0, Joint::Flat, "seam 1 does not go through it"),
         (
@@ -504,11 +505,32 @@ fn seams_that_cannot_work_are_refused() {
             Joint::Dovetails(press),
             "the gap of 0mm does not go with the dovetails of seam 1, which have to slide",
         ),
+        (
+            0.0,
+            Joint::Dovetails(Dovetails {
+                gap: touching,
+                ..Dovetails::along(toward(0.0, 0.0, 1.0))
+            }),
+            "in seam 1, the gap of 0.02mm may be off by 0.02mm, so parts that touch would pass",
+        ),
+        (
+            0.0,
+            Joint::Pins(Pins {
+                gap: touching,
+                ..Pins::default()
+            }),
+            "in seam 1, the gap of 0.02mm may be off by 0.02mm, so parts that touch would pass",
+        ),
     ];
     for (x, joint, wanted) in cases {
         let fault = refusal(&beam(), vec![seam(v3(x, 0.0, 0.0), X, joint)]).unwrap();
         assert_eq!(fault.subject, "part thing");
-        assert_eq!(fault.code, FaultCode::BadOptions);
+        let code = if wanted.contains("would pass") {
+            FaultCode::NoGap
+        } else {
+            FaultCode::BadOptions
+        };
+        assert_eq!(fault.code, code);
         assert_eq!(fault.reason, wanted);
     }
     // sizes that no printer could make work are refused before there is a part
@@ -578,4 +600,36 @@ fn the_pieces_print_as_the_part_says() {
     assert_near(piece(&a, "bar-pin-1").lying.bounds().size().z, 20.0, 1e-9);
     assert_eq!(piece(&a, "bar-1").options.supports, Some(Supports::Off));
     assert_eq!(piece(&a, "bar-pin-1").options.supports, None);
+}
+
+#[test]
+fn the_filament_of_a_split_part_counts_as_that_of_a_whole_one() {
+    let ink = |slot, name| crate::Filament::new(slot, name, crate::Color::rgb(200, 0, 0)).unwrap();
+    let cube = |name| Part::new(name, &centered(9.0, 9.0, 9.0, ORIGIN).into()).unwrap();
+    let bar = || {
+        let cuts = vec![seam(ORIGIN, X, Joint::Pins(Pins::default()))];
+        Part::split("bar", &centered(300.0, 40.0, 20.0, ORIGIN).into(), cuts).unwrap()
+    };
+    let design = |parts| crate::Design::new(&Printer::unmeasured(), parts, vec![], vec![]);
+    for parts in [
+        vec![
+            cube("foot").with_filament(&ink(2, "Red")),
+            bar().with_filament(&ink(2, "Rust")),
+        ],
+        vec![
+            bar().with_filament(&ink(2, "Red")),
+            cube("foot").with_filament(&ink(2, "Rust")),
+        ],
+    ] {
+        let last = format!("part {}", parts[1].name());
+        let refused = design(parts).unwrap_err();
+        assert_eq!(refused.code, crate::FaultCode::BadSlot);
+        assert_eq!(refused.subject, last);
+    }
+    let digest = |part| design(vec![part]).unwrap().digest();
+    let red = digest(bar().with_filament(&ink(2, "Red")));
+    assert_eq!(red, digest(bar().with_filament(&ink(2, "Red"))));
+    assert_ne!(red, digest(bar()));
+    assert_ne!(red, digest(bar().with_filament(&ink(3, "Red"))));
+    assert_ne!(red, digest(bar().with_filament(&ink(2, "Rust"))));
 }

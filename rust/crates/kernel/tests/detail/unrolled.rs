@@ -2,7 +2,7 @@ use std::f64::consts::{PI, TAU};
 
 use bloodcad_kernel::{
     Affine, Affine2, BoxPosition, CornerJoin, Direction, Drawing, END_FACE, FillRule, Loop,
-    Profile, START_FACE, Surface, Tolerance, V2, V3, block,
+    Profile, START_FACE, Surface, Tolerance, V2, V3, block, closest_on_triangle,
     trig::{atan2, cos, hypot, sin},
     v2, v3,
 };
@@ -373,4 +373,30 @@ fn a_frame_that_follows_the_edge_of_a_round_face_goes_back_onto_it() {
         assert_near(s.volume() - solid.volume(), wanted, 0.012 * frame.area());
         assert_one_body(&s, &solid);
     }
+}
+
+#[test]
+fn a_deep_slanted_side_in_a_round_wall_follows_the_way_down_from_the_drawing() {
+    // two triangles from the surface to the floor would be 0.04 mm off
+    let rod = upright(15.0, 40.0);
+    let on = standing(&rod, v3(0.0, -15.0, 20.0));
+    let corners = [v2(-5.0, -6.0), v2(-3.0, -6.0), v2(5.0, 6.0), v2(3.0, 6.0)];
+    let slanted = Profile::new(Loop::polygon(&corners).unwrap()).unwrap();
+    let cut = rod.engraved(&[slanted], &on, 4.0, PLAIN).unwrap();
+    let mut most = 0.0_f64;
+    for i in 1..200 {
+        for j in 1..20 {
+            let share = f64::from(i) / 200.0;
+            let drawn = v2(-3.0 + 8.0 * share, -6.0 + 12.0 * share);
+            let there = on.place(drawn, -0.2 * f64::from(j));
+            let near = cut
+                .triangles()
+                .map(|t| closest_on_triangle(there, cut.triangle(t)));
+            most = near
+                .map(|p| p.distance_to(there))
+                .fold(f64::INFINITY, f64::min)
+                .max(most);
+        }
+    }
+    assert!(most < 0.015, "{most}");
 }

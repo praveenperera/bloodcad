@@ -48,7 +48,7 @@ fn area(profiles: &[Profile]) -> f64 {
 #[track_caller]
 fn assert_sweeps(p: &Profile) {
     let s = extrude(p, 1.0, Tolerance::STANDARD).unwrap();
-    assert_eq!(s.self_crossing(), None);
+    assert_eq!(s.self_crossing().unwrap(), None);
     assert_near(s.volume(), p.area(), 1e-6);
 }
 

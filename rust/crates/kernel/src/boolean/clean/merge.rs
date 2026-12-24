@@ -1,6 +1,7 @@
 //! Moves a point onto a neighbor
 
 use super::Workshop;
+use crate::budget::{Limit, step};
 use crate::ids::Side;
 use crate::mesh::height_and_normal;
 use crate::vector::V3;
@@ -16,7 +17,7 @@ pub(super) enum Slide {
 
 impl Workshop<'_> {
     /// Moves the start of side `h` onto its end, if the surface keeps its shape and stays closed
-    pub(super) fn merge(&mut self, h: Side, why: Slide) -> bool {
+    pub(super) fn merge(&mut self, h: Side, why: Slide) -> Result<bool, Limit> {
         let g = self.pair[h];
         if g.triangle() == h.triangle() {
             // a triangle folded onto itself. Its third side starts and ends in one point, and only
@@ -26,19 +27,20 @@ impl Workshop<'_> {
             } else {
                 h.after()
             };
-            return why == Slide::Speck && self.merge(third, Slide::Speck);
+            return Ok(why == Slide::Speck && self.merge(third, Slide::Speck)?);
         }
         if why == Slide::InPlane && self.is_corner_beside(h) {
-            return false;
+            return Ok(false);
         }
         let fan = self.fan(h);
+        step(fan.len())?;
         if !self.keeps_shape(h, &fan, why)
-            || why == Slide::InPlane && !(self.keeps_open(h, &fan) && self.keeps_borders(h, &fan))
+            || why == Slide::InPlane && !(self.keeps_open(h, &fan)? && self.keeps_borders(h, &fan))
         {
-            return false;
+            return Ok(false);
         }
-        self.close_edge(h, &fan, why);
-        true
+        self.close_edge(h, &fan, why)?;
+        Ok(true)
     }
 
     /// Whether no triangle around the start of `h` turns over or leaves its plane when that point
@@ -73,20 +75,21 @@ impl Workshop<'_> {
     ///
     /// The two ends may share only the tips of the two triangles that go away. A tip with three
     /// neighbors would be left with two
-    fn keeps_open(&self, h: Side, fan: &[Side]) -> bool {
+    fn keeps_open(&self, h: Side, fan: &[Side]) -> Result<bool, Limit> {
         let g = self.pair[h];
         let end = |k: &Side| self.corners[k.after()];
         let beyond = self.fan(g);
-        let shared: usize = beyond
-            .iter()
-            .map(|k| fan.iter().filter(|m| end(m) == end(k)).count())
-            .sum();
-        shared == 2 && self.fan(h.before()).len() > 3 && self.fan(g.before()).len() > 3
+        let mut shared = 0;
+        for k in &beyond {
+            step(fan.len())?;
+            shared += fan.iter().filter(|m| end(m) == end(k)).count();
+        }
+        Ok(shared == 2 && self.fan(h.before()).len() > 3 && self.fan(g.before()).len() > 3)
     }
 
     /// Takes the triangles at side `h` away, and gives the other triangles around its start the
     /// point at its end
-    fn close_edge(&mut self, h: Side, fan: &[Side], why: Slide) {
+    fn close_edge(&mut self, h: Side, fan: &[Side], why: Slide) -> Result<(), Limit> {
         let g = self.pair[h];
         let end = self.corners[h.after()];
         for &k in fan {
@@ -141,9 +144,10 @@ impl Workshop<'_> {
         }
         if why == Slide::Speck {
             for &k in &live {
-                self.untangle(k, self.speck);
+                self.untangle(k, self.speck)?;
             }
         }
+        Ok(())
     }
 
     /// Whether a triangle around the start of `h` clearly faces away from its end, so that the

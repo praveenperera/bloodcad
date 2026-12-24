@@ -1,6 +1,8 @@
 //! Whether the bodies of a part that prints in one piece come apart
 
-use bloodcad_kernel::{BoxPosition, ShapeError, ShapeErrorKind::Nothing, Solid, V3, block, v3};
+use bloodcad_kernel::{
+    BoxPosition, Limit, ShapeError, ShapeErrorKind::Nothing, Solid, V3, block, v3,
+};
 
 use super::file::Filed;
 use super::{Outcome, box_gap, mm, unclear};
@@ -29,7 +31,7 @@ struct BodyPair {
 
 /// Every pair of bodies that is closer than `least`, the closest first. Without any, only the
 /// closest pair of all
-fn close_pairs(bodies: &[Solid], least: f64) -> Vec<BodyPair> {
+fn close_pairs(bodies: &[Solid], least: f64) -> Result<Vec<BodyPair>, Limit> {
     let boxes: Vec<_> = bodies.iter().map(Solid::bounds).collect();
     let mut found = Vec::new();
     let mut best = f64::INFINITY;
@@ -38,7 +40,7 @@ fn close_pairs(bodies: &[Solid], least: f64) -> Vec<BodyPair> {
             if box_gap(boxes[first], boxes[second]) >= least.max(best) {
                 continue;
             }
-            let closest = bodies[first].closest_points(&bodies[second]);
+            let closest = bodies[first].closest_points(&bodies[second])?;
             best = best.min(closest.distance);
             found.push(BodyPair {
                 first,
@@ -51,7 +53,7 @@ fn close_pairs(bodies: &[Solid], least: f64) -> Vec<BodyPair> {
     found.sort_by(|a, b| a.gap.total_cmp(&b.gap));
     let close = found.iter().take_while(|p| p.gap < least).count();
     found.truncate(close.max(1));
-    found
+    Ok(found)
 }
 
 /// Says how many pairs are left out, after the last one that is shown
@@ -89,14 +91,18 @@ fn in_first_layer(body: &Solid, layer: f64) -> Result<Option<Solid>, ShapeError>
 impl Filed<'_> {
     /// How far the bodies are from each other, and what is left of that in the first layer, which a
     /// printer squeezes wider
-    pub(super) fn check_body_gaps(&self, printer: &Printer, answers: &mut Vec<Answer>) {
+    pub(super) fn check_body_gaps(
+        &self,
+        printer: &Printer,
+        answers: &mut Vec<Answer>,
+    ) -> Result<(), Limit> {
         if self.piece.options.pieces < 2 {
-            return;
+            return Ok(());
         }
-        let bodies = self.placed.bodies();
+        let bodies = self.placed.bodies()?;
         let labels = self.body_labels(&bodies);
-        answers.extend(self.check_apart(&bodies, &labels, printer));
-        self.check_first_layer(&labels, printer, answers);
+        answers.extend(self.check_apart(&bodies, &labels, printer)?);
+        self.check_first_layer(&labels, printer, answers)
     }
 
     /// What each body is called, by where it is in the finished object
@@ -112,10 +118,15 @@ impl Filed<'_> {
         bodies.iter().enumerate().map(label).collect()
     }
 
-    fn check_apart(&self, bodies: &[Solid], labels: &[String], printer: &Printer) -> Vec<Answer> {
+    fn check_apart(
+        &self,
+        bodies: &[Solid],
+        labels: &[String],
+        printer: &Printer,
+    ) -> Result<Vec<Answer>, Limit> {
         let wanted = printer.gap(BODY_FIT).in_mm();
         let least = tidy((wanted - BODY_GAP_ERROR).max(0.0));
-        let pairs = close_pairs(bodies, least);
+        let pairs = close_pairs(bodies, least)?;
         let answer = |(k, c): (usize, &BodyPair)| {
             let (outcome, help) = if tidy(c.gap) >= least {
                 (Outcome::Passed, String::new())
@@ -141,17 +152,22 @@ impl Filed<'_> {
             }
         };
         let shown = pairs.iter().enumerate().take(PAIRS_SHOWN);
-        shown.map(answer).collect()
+        Ok(shown.map(answer).collect())
     }
 
-    fn check_first_layer(&self, labels: &[String], printer: &Printer, answers: &mut Vec<Answer>) {
+    fn check_first_layer(
+        &self,
+        labels: &[String],
+        printer: &Printer,
+        answers: &mut Vec<Answer>,
+    ) -> Result<(), Limit> {
         let (layer, spread) = (
             printer.first_layer().in_mm(),
             printer.first_layer_spread().in_mm(),
         );
         let parts = [&self.piece.name];
         let (mut low, mut owner) = (Vec::new(), Vec::new());
-        for (i, body) in self.lying.bodies().iter().enumerate() {
+        for (i, body) in self.lying.bodies()?.iter().enumerate() {
             match in_first_layer(body, layer) {
                 Ok(Some(there)) => {
                     low.push(there);
@@ -161,12 +177,12 @@ impl Filed<'_> {
                 Err(e) => {
                     let text = format!("the first layer of {} could not be cut: {e}", labels[i]);
                     answers.push(unclear(Subject::FirstLayer, &parts, text));
-                    return;
+                    return Ok(());
                 }
             }
         }
         let lost = 2.0 * spread;
-        let met = close_pairs(&low, lost + LEAST_GAP);
+        let met = close_pairs(&low, lost + LEAST_GAP)?;
         for (k, c) in met.iter().enumerate().take(PAIRS_SHOWN) {
             let left = settled((c.gap - lost).max(0.0));
             let outcome = if left >= LEAST_GAP {
@@ -191,5 +207,6 @@ impl Filed<'_> {
                 ..outcome.answer(Subject::FirstLayer, &parts, text)
             });
         }
+        Ok(())
     }
 }

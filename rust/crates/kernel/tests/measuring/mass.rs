@@ -1,8 +1,9 @@
 use std::f64::consts::PI;
 
 use bloodcad_kernel::{
-    Affine, Axis, BoxPosition, Direction, FaceFinder, InspectErrorKind, ORIGIN, RingOptions,
-    RoundOptions, Tolerance, V3, VolumeProps, block, cone, sphere, trig::sin_cos_degrees, v3,
+    Affine, Axis, BoxPosition, Direction, FaceFinder, InspectErrorKind, MaterialDensity, ORIGIN,
+    RingOptions, RoundOptions, Tolerance, V3, VolumeProps, block, cone, sphere,
+    trig::sin_cos_degrees, v3,
 };
 
 use crate::support::{around, assert_at, assert_near, shifted, stood};
@@ -51,9 +52,9 @@ fn inertia_center_and_weight_match_the_formulas() {
     assert_near(ball.volume / exact, 1.0, 1e-3);
     assert_near(ball.inertia.xx / (exact * 40.0), 1.0, 2e-3);
     let cube = stood(10.0, 10.0, 10.0).volume_props();
-    assert_near(cube.grams(1.24).unwrap(), 1.24, 1e-12);
+    assert_near(cube.grams(MaterialDensity::new(1.24).unwrap()), 1.24, 1e-12);
     for bad in [0.0, -1.0, f64::NAN, 100.1] {
-        let kind = ball.grams(bad).unwrap_err().kind;
+        let kind = MaterialDensity::new(bad).unwrap_err().kind;
         assert_eq!(kind, InspectErrorKind::BadNumber, "{bad}");
     }
 }

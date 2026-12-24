@@ -61,7 +61,11 @@ Rust models and the language call the same functions. The language takes its typ
   a `Loop` becomes a `Drawing` without a failure
 - `Part`, `Body`, `Seam`, a fit between two parts and a requirement are values. A `Design` is made from lists of them in one
   call, which checks that names are unique and that every fit and requirement names a part of this design
-- A clearance of a number and one of a `Fit` class are both above zero, and the printer turns a class into a gap
+- A clearance of a number and one of a `Fit` class are both above zero, and the printer turns a class into a gap.
+  `PartFit::of_class` takes any class, also a press fit, for a model whose fit is an input
+- A gap is larger than what its measure may be off, so parts that touch never pass as a clearance. A length is refused
+  where the fit is made, and a class by `Design::new`, which knows the printer
+- A volume or a mass is that of the facets that print. The answer says so, as a round shape has a little more or less
 - Files such as fonts come in as bytes that the caller has read. Their content is part of the digest
 
 ## Faults
@@ -92,19 +96,30 @@ Inputs (declared sizes with ranges) + Printer
   an older shape cannot travel with a newer one
 - `Verified` also holds which piece lies on which plate. A folder that has files already keeps its plates, since OrcaSlicer
   knows a part by its place in the list: `part-order.json` remembers every part it ever had, and another order is refused
+- `part-order.json` is new before any 3MF file is, and goes back after all of them, so it knows every part of a project on disk
+  also when the program is killed. It may then know a part that no project has. A fresh export that is cut off is followed
+  only by another one
 - All files are made before the first one is written. Files that somebody changed are never replaced, two exports never mix,
-  and one that is stopped leaves each file whole, old or new. The same design gives the same bytes
-- 3MF files, STL files and `parts.json` are those of the Blood packages, entry by entry. Only the compressed bytes of an
-  archive differ, as another library packs them
-- A folder of files holds the digest. A command that reads it later compares, and calls a stale report stale
+  and one that is stopped leaves each file whole, old or new. A loss of power is not covered. The same design gives the same bytes
+- 3MF files, STL files and `parts.json` are those of the Blood packages, entry by entry, with the same sine and cosine in both.
+  Only the compressed bytes of an archive differ, as another library packs them. With its own sine and cosine, Blood has
+  points in turned parts that lie up to 0.00001 mm elsewhere
+- A folder of files holds the digest, and the hash of each file. `Design::files_in` compares them later. With
+  the hidden list of the folder it tells files of another design or state, or that are gone, from files that somebody changed,
+  and names them all. It refuses only a folder that nobody can judge
 - A requirement has four answers: `Holds`, `Fails`, `NotClear` (the range of the measurement crosses the limit) and
   `NotSupported` (the model of the world does not cover it). Export needs `Holds` for all, unless the caller names an exception,
   which the report then shows
 - An answer that holds can be a warning: it keeps nothing from being printed, and a person should look at it, as at a thin wall or
   a tall part on a small foot. It keeps its number, limit and place, which a note has no room for
-- `verify` looks at every part the way the files hold it, with points in single precision, and at the triangles themselves with
-  `check`. Only thin walls and overhangs are looked for in the solid as it was made, since
-  rounding tilts flat faces
+- `verify` looks at every part the way the files hold it, with points in single precision. Only thin walls and overhangs are
+  looked for in the solid as it was made, since rounding tilts flat faces
+- Two proofs that share no code tell whether the triangles of a part are closed and free of crossings: that of the kernel and
+  that of `check`. Both have to pass, and neither excuses the other. Gaps, fits, slides, sizes, volume and mass are the
+  engine's own answers, and `check` stays a second opinion on them
+- This has a cost. For closed triangles, crossings and bodies that overlap in one part, a later run of `bloodcad-check` over the
+  files repeats code that `verify` has run already. It finds faults of writing and of the files, but not a fault of `check`
+  itself. The independent views there are the proof of the kernel and the comparison with the kept results of Blood
 - The checks are those of the Blood packages with the same limits, in `checks`. They judge the whole design in one go, so one
   run shows all faults. A plate layout that only an export makes is checked before the first file is written
 - Every answer gives its assumptions. No years of service from a static strength
