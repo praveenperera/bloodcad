@@ -38,15 +38,15 @@ pub(crate) fn shells_of(pair: &Table<Side, Side>) -> Shells {
     // Going over the sides in order stays close in memory, where a walk from neighbor to neighbor
     // jumps
     let mut lower: Table<Triangle, Triangle> = (0..pair.len() / 3).map(Triangle::new).collect();
-    for (h, &other) in pair.numbered() {
-        if other >= h {
-            continue;
+    for t in (0..pair.len() / 3).map(Triangle::new) {
+        let mut own = t;
+        for other in t.sides().map(|h| pair[h].triangle()) {
+            if other < t {
+                let far = lowest(&mut lower, other);
+                lower[own.max(far)] = own.min(far);
+                own = own.min(far);
+            }
         }
-        let (a, b) = (
-            lowest(&mut lower, h.triangle()),
-            lowest(&mut lower, other.triangle()),
-        );
-        lower[a.max(b)] = a.min(b);
     }
     let mut of: Table<Triangle, Shell> = Table::with_capacity(lower.len());
     let mut count = 0;

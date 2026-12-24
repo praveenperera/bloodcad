@@ -6,10 +6,12 @@ mod merge;
 mod outline;
 mod untangle;
 
+use std::mem::take;
+
 use crate::faces::{FaceNumber, Faces};
 use crate::ids::{Id, PointId, Side, Table, Triangle};
 use crate::mesh::height_and_normal;
-use crate::solid::{Solid, Weaving};
+use crate::solid::{Draft, Solid, Weaving};
 use crate::tolerance::{LEVEL, SPECK};
 use crate::vector::V3;
 use flatten::Folds;
@@ -32,6 +34,8 @@ struct Workshop<'a> {
     awake: Table<Triangle, bool>,
     /// The triangles that are new or were changed themselves
     changed: Table<Triangle, bool>,
+    /// At least those triangles and their neighbors, so that a look at all of them skips the rest
+    beside: Table<Triangle, bool>,
     /// The side that ended the last long walk of `is_corner_beside`
     witness: Side,
     /// Whether a flat face lost the border to another
@@ -41,6 +45,24 @@ struct Workshop<'a> {
     /// The faces on which no repair may move a point of a flat facet out of its plane, however
     /// short the edge. Empty when there are none
     stiff: &'a Table<FaceNumber, bool>,
+    /// The points whose fan was changed. Those behind the end of the list are new
+    loose: Table<PointId, bool>,
+}
+
+/// Goes over the sides of marked triangles in order, while the work there marks more of them
+#[derive(Default)]
+struct Looks {
+    /// The next side that was not looked at
+    next: usize,
+}
+
+impl Looks {
+    fn next_side(&mut self, marks: &Table<Triangle, bool>) -> Option<Side> {
+        let row = marks.next_marked(self.next / 3)?;
+        let side = self.next.max(3 * row);
+        self.next = side + 1;
+        Some(Side::new(side))
+    }
 }
 
 /// A solid after cleaning
@@ -54,33 +76,36 @@ pub(crate) struct Cleaned {
     pub(crate) smudged: bool,
 }
 
-impl Solid {
+impl Draft {
     /// The solid without specks, flat slivers and points that lie inside a flat face or along a
     /// straight edge. Only the triangles marked in `fresh`, and what lies around them, can need it
     ///
     /// Gives nothing back when every surface is thinner than a speck. The surface moves by at most
     /// `SPECK` at specks and `LEVEL` elsewhere, per removed point
-    pub(crate) fn cleaned_near(
-        &self,
-        fresh: &Table<Triangle, bool>,
-        speck: f64,
-    ) -> Option<Cleaned> {
+    pub(crate) fn cleaned(self, fresh: &Table<Triangle, bool>, speck: f64) -> Option<Cleaned> {
         self.cleaned_beside(fresh, speck, &Table::new())
     }
 
     /// The same beside faces whose flat facets have to stay flat, which `stiff` marks
     pub(crate) fn cleaned_beside(
-        &self,
+        self,
         fresh: &Table<Triangle, bool>,
         speck: f64,
         stiff: &Table<FaceNumber, bool>,
     ) -> Option<Cleaned> {
+        let Self {
+            points,
+            weaving: Weaving { corners, pair },
+            mut faces,
+        } = self;
         let mut w = Workshop {
-            points: self.points().clone(),
-            corners: self.corners().clone(),
-            pair: self.pair().clone(),
-            face: self.face_numbers().clone(),
-            gone: Table::filled(self.triangle_count(), false),
+            loose: Table::filled(points.len(), false),
+            beside: fresh.clone(),
+            points,
+            corners,
+            pair,
+            face: take(&mut faces.of),
+            gone: Table::filled(fresh.len(), false),
             awake: fresh.clone(),
             changed: fresh.clone(),
             witness: Side::new(0),
@@ -90,9 +115,11 @@ impl Solid {
             stiff,
         };
         if fresh.iter().any(|&f| !f) {
-            let mut known: Table<PointId, bool> = Table::filled(self.points().len(), false);
-            for (h, &p) in self.corners().numbered() {
-                if fresh[h.triangle()] && !known[p] {
+            let mut known: Table<PointId, bool> = Table::filled(w.points.len(), false);
+            for h in fresh.marked().flat_map(Triangle::sides) {
+                let p = w.corners[h];
+                w.mark(h);
+                if !known[p] {
                     known[p] = true;
                     w.rouse(h);
                 }
@@ -116,12 +143,18 @@ impl Solid {
         if w.open_lines() {
             at_rest = false;
         }
-        w.finish(self.faces(), at_rest)
+        w.finish(&faces, at_rest)
     }
+}
 
+impl Solid {
     /// The solid of the triangles that are not `gone`. They must be whole surfaces
     pub(crate) fn without(&self, gone: &Table<Triangle, bool>) -> Self {
-        Lists::of(self).packed(gone, self.faces())
+        Lists::of(self).packed(
+            gone,
+            self.faces(),
+            &Table::filled(self.points().len(), false),
+        )
     }
 }
 
@@ -144,29 +177,35 @@ impl<'a> Lists<'a> {
     }
 
     /// The solid of the triangles that are left. `faces` are those of the solid that the work began
-    /// with
-    fn packed(&self, gone: &Table<Triangle, bool>, faces: &Faces) -> Solid {
+    /// with, and `loose` marks the points whose fan was changed
+    fn packed(
+        &self,
+        gone: &Table<Triangle, bool>,
+        faces: &Faces,
+        loose: &Table<PointId, bool>,
+    ) -> Solid {
         let mut count = 0;
-        let fresh: Table<Triangle, Triangle> = gone
-            .iter()
-            .map(|&is| {
-                let t = Triangle::new(count);
-                count += usize::from(!is);
-                t
-            })
-            .collect();
-        let left = || gone.numbered().filter(|&(_, &is)| !is).map(|(t, _)| t);
-        let sides = || left().flat_map(|t| t.sides());
-        let corners = sides().map(|h| self.corners[h]).collect();
-        let pair = sides()
-            .map(|h| self.pair[h])
-            .map(|h| fresh[h.triangle()].side(h.place()))
-            .collect();
-        let of = left().map(|t| self.face[t]).collect();
-        Solid::from_sides(
+        let fresh: Table<Triangle, Triangle> = gone.map(|&is| {
+            let t = Triangle::new(count);
+            count += usize::from(!is);
+            t
+        });
+        let mut corners = Table::with_capacity(3 * count);
+        let mut pair = Table::with_capacity(3 * count);
+        let mut of = Table::with_capacity(count);
+        for (t, _) in gone.numbered().filter(|&(_, &is)| !is) {
+            corners.extend(t.sides().map(|h| self.corners[h]));
+            pair.extend(t.sides().map(|h| {
+                let other = self.pair[h];
+                fresh[other.triangle()].side(other.place())
+            }));
+            of.push(self.face[t]);
+        }
+        Solid::from_loose_sides(
             self.points,
             Weaving { corners, pair },
             Some(faces.with_triangles(of)),
+            loose,
         )
     }
 }
@@ -175,7 +214,12 @@ impl Workshop<'_> {
     /// Marks the triangle of side `h` as changed. What depends on it has to be roused as well
     #[inline]
     fn mark(&mut self, h: Side) {
-        self.changed[h.triangle()] = true;
+        let t = h.triangle();
+        self.changed[t] = true;
+        self.beside[t] = true;
+        for k in t.sides() {
+            self.beside[self.pair[k].triangle()] = true;
+        }
     }
 
     /// Wakes the triangles around the start of side `h`, and those across from it
@@ -232,10 +276,11 @@ impl Workshop<'_> {
     /// Goes over the mesh once and removes specks, slivers, overlaps and needless points
     fn repair(&mut self) -> bool {
         let mut has_changed = false;
-        for t in self.gone.ids() {
-            if !std::mem::take(&mut self.awake[t]) {
-                continue;
-            }
+        let mut from = 0;
+        while let Some(row) = self.awake.next_marked(from) {
+            from = row + 1;
+            let t = Triangle::new(row);
+            self.awake[t] = false;
             for h in t.sides() {
                 has_changed |= !self.gone[t] && self.repair_side(h);
             }
@@ -295,8 +340,30 @@ impl Workshop<'_> {
     }
 
     fn link(&mut self, a: Side, b: Side) {
-        self.pair[a] = b;
-        self.pair[b] = a;
+        self.pair_up(a, b);
+        self.pair_up(b, a);
+    }
+
+    /// Sets the other side of the edge at side `h`
+    fn pair_up(&mut self, h: Side, other: Side) {
+        self.loosen(self.corners[h]);
+        self.pair[h] = other;
+        if self.changed[h.triangle()] {
+            self.beside[other.triangle()] = true;
+        }
+    }
+
+    /// Lets side `h` start at another point
+    fn set_corner(&mut self, h: Side, p: PointId) {
+        self.loosen(self.corners[h]);
+        self.loosen(p);
+        self.corners[h] = p;
+    }
+
+    fn loosen(&mut self, p: PointId) {
+        if p.row() < self.loose.len() {
+            self.loose[p] = true;
+        }
     }
 
     /// Whether triangle `t` is part of a flat facet on a stiff face, with a neighbor in its plane,
@@ -328,9 +395,9 @@ impl Workshop<'_> {
     fn open_lines(&mut self) -> bool {
         let line = 0.01 * self.speck;
         let mut found = false;
-        for h in self.corners.ids() {
-            let t = h.triangle();
-            if self.gone[t] || !self.changed[t] || !self.is_sliver(h) {
+        let mut looks = Looks::default();
+        while let Some(h) = looks.next_side(&self.changed) {
+            if self.gone[h.triangle()] || !self.is_sliver(h) {
                 continue;
             }
             let [a, b, c] = [h, h.after(), h.before()].map(|k| self.at(k));
@@ -436,8 +503,8 @@ impl Workshop<'_> {
         let ad = self.pair[g.after()];
         let (h1, g1) = (h.after(), g.after());
         // h: a -> d, h1: d -> c, c -> a stays. g: b -> c, g1: c -> d, d -> b stays
-        self.corners[h1] = far;
-        self.corners[g1] = tip;
+        self.set_corner(h1, far);
+        self.set_corner(g1, tip);
         self.link(h, ad);
         self.link(g, bc);
         self.link(h1, g1);
@@ -471,7 +538,7 @@ impl Workshop<'_> {
         if self.gone.iter().all(|&is| is) {
             return None;
         }
-        let s = lists.packed(&self.gone, faces);
+        let s = lists.packed(&self.gone, faces, &self.loose);
         let changed = left(&self.gone, &self.changed);
         let shells = s.shells();
         let mut is_lost = s.thin_shells(&shells, self.speck);
@@ -483,7 +550,7 @@ impl Workshop<'_> {
             return None;
         }
         let (solid, changed) = if is_lost.iter().any(|&is| is) {
-            (Lists::of(&s).packed(&gone, faces), left(&gone, &changed))
+            (s.without(&gone), left(&gone, &changed))
         } else {
             (s, changed)
         };

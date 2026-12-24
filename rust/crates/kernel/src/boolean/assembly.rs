@@ -6,12 +6,12 @@ use super::which::{Both, Which};
 use crate::clip::{Seam, Weave, settle_joins};
 use crate::faces::FaceNumber;
 use crate::ids::{Id, PointId, Side, Table, Triangle};
-use crate::solid::{Solid, Weaving};
+use crate::solid::{Draft, Solid, Weaving};
 use crate::vector::V3;
 
-/// The solid that a Boolean puts together, before it is cleaned
+/// What a Boolean puts together, before it is cleaned
 pub(super) struct Raw {
-    pub(super) solid: Solid,
+    pub(super) draft: Draft,
     /// The triangles that the inputs did not have, or that nobody has cleaned so far
     pub(super) fresh: Table<Triangle, bool>,
 }
@@ -21,13 +21,26 @@ pub(super) struct Raw {
 struct Copied {
     to: Triangle,
     /// The turn that brings its leading side to the place where the clipper would put it
-    turn: u8,
+    turn: Turn,
+}
+
+/// By how many places the sides of a triangle move on
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Turn {
+    None,
+    One,
+    Two,
 }
 
 impl Copied {
     /// The new number of a side of the triangle
     fn side(self, h: Side) -> Side {
-        self.to.side((h.place() + usize::from(self.turn)) % 3)
+        let h = self.to.side(h.place());
+        match self.turn {
+            Turn::None => h,
+            Turn::One => h.after(),
+            Turn::Two => h.before(),
+        }
     }
 }
 
@@ -43,6 +56,8 @@ pub(super) struct Assembly {
     placed: Table<Triangle, Triangle>,
     /// Where the triangles of the two solids went that are copies of the old ones
     copies: Both<Table<Triangle, Option<Copied>>>,
+    /// The triangles that are no copies
+    new: Table<Triangle, bool>,
 }
 
 /// What is left of one solid
@@ -75,14 +90,14 @@ impl Solid {
     /// clipper would put it
     ///
     /// The clipper starts with the side whose edge came first, unless the triangle is a line
-    fn turn_of_copy(&self, t: Triangle) -> u8 {
+    fn turn_of_copy(&self, t: Triangle) -> Turn {
         let [a, b, c] = t.sides().map(|h| self.leader(h));
         if a < b {
-            if a < c { 1 } else { 2 }
+            if a < c { Turn::One } else { Turn::Two }
         } else if b < c {
-            0
+            Turn::None
         } else {
-            2
+            Turn::Two
         }
     }
 }
@@ -90,6 +105,7 @@ impl Solid {
 impl Assembly {
     pub(super) fn new(points: Table<PointId, V3>) -> Self {
         Self {
+            new: Table::new(),
             points,
             corners: Table::new(),
             of: Table::new(),
@@ -110,6 +126,10 @@ impl Assembly {
         let first_point = self.points.len();
         if has_copies {
             self.points.extend(whole.points().iter().copied());
+            self.corners.reserve(3 * count);
+            self.of.reserve(count);
+            self.fresh.reserve(count);
+            self.new.reserve(count);
         }
         let mut near_ones = near.triangles.numbered().peekable();
         let mut copies = Table::with_capacity(count);
@@ -127,6 +147,7 @@ impl Assembly {
                     self.corners.extend(*corners);
                     self.placed.push(self.of.push(name));
                     self.fresh.push(!is_known || !one.old[near]);
+                    self.new.push(true);
                 }
                 continue;
             }
@@ -135,11 +156,16 @@ impl Assembly {
                 continue;
             }
             let turn = whole.turn_of_copy(t);
-            for k in 0..3 {
-                let old = whole.corners()[t.side((k + 3 - usize::from(turn)) % 3)];
-                self.corners.push(PointId::new(first_point + old.row()));
-            }
+            let [a, b, c] = t
+                .sides()
+                .map(|h| PointId::new(first_point + whole.corners()[h].row()));
+            self.corners.extend(match turn {
+                Turn::None => [a, b, c],
+                Turn::One => [c, a, b],
+                Turn::Two => [b, c, a],
+            });
             self.fresh.push(!is_known);
+            self.new.push(false);
             let to = self.of.push(name);
             copies.push(Some(Copied { to, turn }));
         }
@@ -191,8 +217,14 @@ impl Assembly {
             corners: self.corners,
             pair,
         };
+        let mut draft = Draft {
+            points: self.points,
+            weaving,
+            faces,
+        };
+        draft.part_fans(&self.new);
         Some(Raw {
-            solid: Solid::from_sides(&self.points, weaving, Some(faces)),
+            draft,
             fresh: self.fresh,
         })
     }
@@ -200,9 +232,13 @@ impl Assembly {
     /// Pairs the sides between copies of one solid
     fn link_copies(&self, which: Which, whole: &Solid, pair: &mut Table<Side, Side>) {
         let copies = &self.copies[which];
-        for (h, &other) in whole.pair().numbered() {
-            if let (Some(one), Some(beyond)) = (copies[h.triangle()], copies[other.triangle()]) {
-                pair[one.side(h)] = beyond.side(other);
+        for (t, one) in copies.numbered() {
+            let Some(one) = one else { continue };
+            for h in t.sides() {
+                let other = whole.pair()[h];
+                if let Some(beyond) = copies[other.triangle()] {
+                    pair[one.side(h)] = beyond.side(other);
+                }
             }
         }
     }

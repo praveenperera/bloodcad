@@ -19,7 +19,7 @@ use crate::error::{
 use crate::facet::DEEP;
 use crate::ids::{Id, Table, Triangle};
 use crate::in_file::grain;
-use crate::solid::Solid;
+use crate::solid::{Draft, Solid};
 use crate::tangle::FlawLimits;
 use crate::tolerance::{FINEST, LEVEL, SPECK};
 use crate::vector::ORIGIN;
@@ -182,7 +182,7 @@ impl Solid {
     /// sides then pass through each other. So a damaged result is cleaned again with a finer speck
     pub(crate) fn settled(&self) -> Result<Self, ShapeError> {
         let all = Table::filled(self.triangle_count(), true);
-        proven_clean(self, &all).map(|s| s.solid)
+        proven_clean(self.clone().into(), || self.clone().into(), &all).map(|s| s.solid)
     }
 }
 
@@ -340,7 +340,6 @@ fn combine_moved(p: &Solid, q: &Solid, task: Task, nudge: Nudge) -> Result<Settl
     edges.trace(sources, &points);
     let woven = fill_all(&k, task.op, &edges, sources, &points)?;
 
-    let mut together = Assembly::new(points.at);
     // triangles that nothing crossed are not new. But one from each solid can lie on each other
     // without a crossing, so one solid counts as new wherever it is near the other, and the smaller
     // part is less to look at
@@ -349,35 +348,40 @@ fn combine_moved(p: &Solid, q: &Solid, task: Task, nudge: Nudge) -> Result<Settl
     } else {
         Which::Second
     };
-    for which in Which::BOTH {
-        let near = &k.near[which];
-        let old = if which == smaller {
-            Table::filled(near.triangles.len(), false)
-        } else {
-            near.untouched(&kept[which], &hits[which], &hits[which.other()])
-        };
-        let one = Remains {
-            which,
-            whole: whole[which],
-            near,
-            keeps: count.base[which] == 1,
-            old,
-            names: match which {
-                Which::First => 0,
-                Which::Second => p.face_count(),
-            },
-        };
-        together.add(one, &woven, sources);
-    }
-    let turns = task.op == Operation::Cut;
-    let Raw { solid, mut fresh } = together
-        .finish(whole, &woven, &edges.rims, turns)
-        .ok_or(Nothing)?;
-    check_triangles(solid.triangle_count())?;
+    let assemble = || {
+        let mut together = Assembly::new(points.at.clone());
+        for which in Which::BOTH {
+            let near = &k.near[which];
+            let old = if which == smaller {
+                Table::filled(near.triangles.len(), false)
+            } else {
+                near.untouched(&kept[which], &hits[which], &hits[which.other()])
+            };
+            let one = Remains {
+                which,
+                whole: whole[which],
+                near,
+                keeps: count.base[which] == 1,
+                old,
+                names: match which {
+                    Which::First => 0,
+                    Which::Second => p.face_count(),
+                },
+            };
+            together.add(one, &woven, sources);
+        }
+        together.finish(whole, &woven, &edges.rims, task.op == Operation::Cut)
+    };
+    let Raw { draft, mut fresh } = assemble().ok_or(Nothing)?;
+    check_triangles(fresh.len())?;
     if task.look == Look::All {
         fresh = Table::filled(fresh.len(), true);
     }
-    let done = proven_clean(&solid, &fresh)?;
+    let done = proven_clean(
+        draft,
+        || assemble().expect("it was there before").draft,
+        &fresh,
+    )?;
     // a skin that came with one of the solids is not for the Boolean to judge
     if done.skin && !p.has_skin() && !q.has_skin() {
         return Err(Tangled.into());
@@ -417,9 +421,15 @@ fn fill_all(
     Ok(Woven { weave, from })
 }
 
-/// `fresh` marks the triangles that need a look. All others come from a solid at rest
-fn proven_clean(raw: &Solid, fresh: &Table<Triangle, bool>) -> Result<Settled, ShapeError> {
+/// Cleans `raw` in place. `again` makes the same draft once more, as nearly no result needs a
+/// second try. `fresh` marks the triangles that need a look. All others come from a solid at rest
+fn proven_clean(
+    raw: Draft,
+    again: impl Fn() -> Draft,
+    fresh: &Table<Triangle, bool>,
+) -> Result<Settled, ShapeError> {
     let mut fair: Option<Settled> = None;
+    let mut raw = Some(raw);
     for speck in [SPECK, SPECK / 10.0, FINEST] {
         let is_first = speck == SPECK;
         // a solid at rest is so for the first speck and no other
@@ -430,7 +440,8 @@ fn proven_clean(raw: &Solid, fresh: &Table<Triangle, bool>) -> Result<Settled, S
             all = Table::filled(fresh.len(), true);
             &all
         };
-        let Some(clean) = raw.cleaned_near(fresh, speck) else {
+        let raw = raw.take().unwrap_or_else(&again);
+        let Some(clean) = raw.cleaned(fresh, speck) else {
             if is_first {
                 return Err(Nothing.into());
             }

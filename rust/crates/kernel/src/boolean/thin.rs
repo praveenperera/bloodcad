@@ -29,10 +29,9 @@ impl Solid {
         p: &Self,
         q: &Self,
     ) -> bool {
-        let is_new = changed.numbered().filter(|&(_, &is)| is);
-        let place = is_new.fold(Bounds::NONE, |b, (t, _)| {
-            b.join(Bounds::of(&self.triangle(t)))
-        });
+        let place = changed
+            .marked()
+            .fold(Bounds::NONE, |b, t| b.join(Bounds::of(&self.triangle(t))));
         if place == Bounds::NONE {
             return false;
         }
