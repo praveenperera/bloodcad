@@ -29,11 +29,15 @@ fn bodies_of_a_part_that_share_material_are_told_with_both_names_and_may_touch()
     let touching = tower(0.0);
     assert_eq!(touching.len(), 1);
     assert_is(&touching[0], Subject::Overlap, Passed, 0.0);
-    let sunk = found(tower(0.5));
-    assert_eq!((sunk.len(), outcome(&sunk[0])), (1, Some(Failed)));
-    for words in ["\"low\"", "\"high\"", "shares 50 mm3"] {
-        assert_says(&sunk[0], words);
+    // two proofs that share no code, and the one with the kernel knows the volume
+    let sunk = tower(0.5);
+    assert_eq!(sunk.len(), 2);
+    for told in &sunk {
+        assert_eq!(outcome(told), Some(Failed), "{told}");
+        assert_says(told, "\"low\"");
+        assert_says(told, "\"high\"");
     }
+    assert_says(&sunk[1], "shares 50 mm3");
 }
 
 #[test]
