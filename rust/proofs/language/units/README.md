@@ -43,8 +43,8 @@ anything but the three axioms of Lean, and `sorry` is an error.
 | No product or quotient turns an angle into a number or the other way round | `no_angle_from_none`, `angle_stays`, `angle_of_root` |
 | With the limit of 12, the checker agrees with the plain powers where it takes an expression, and refuses just when a step leaves the limit | `checked_iff`, `taken_alike`, `cube_is` |
 | Brackets can decide whether an expression is taken: `a * b / b` with `a: Length^12` is refused, `a * (b / b)` is not | `brackets_can_decide` |
-| That takes five values or more, as up to four with named types are always taken | `four_fit`, `five_need_not_fit` |
-| **A literal has no step of error, for every unit but the radian**: it is the nearest number to exactly what it says, rounded once. The digits that the code writes are those of the exact product | `literal_is_nearest`, `text_is_exact`, `value_product`, `product_digits` |
+| With `*` and `/` alone that takes five values or more, as up to four with named types are always taken. A power such as `volume.squared()` counts as its factors | `four_fit`, `five_need_not_fit` |
+| **A literal has no step of error, for every unit but the radian**: it is the nearest number to exactly what it says, rounded once. The digits that the code writes are those of the exact product. Zeros in front go, and a power of ten beyond 1000, either way, is cut to that | `literal_is_nearest`, `text_is_exact`, `value_product`, `product_digits`, `trim_counts`, `says_between` |
 | The same size in two units is the same number, as `3in` and `76.2mm` | `same_size_same_number` |
 | From an `f64`, one bit for the rest of a quotient decides every half as the exact fraction does | `rest_decides` |
 
@@ -53,8 +53,9 @@ What says that a literal has no step of error, and how far each part goes:
 | Part | Proof |
 | --- | --- |
 | The digits times the size of the unit are exact | Lean, on the model. The code itself is tested: 20,000 random decimals of each unit against whole numbers of our own |
-| The standard library reads digits as the nearest `f64` | taken for granted, and covered by the same test |
-| An exponent beyond 10^18 is cut to that | by hand: a text is never long enough to bring the number back into range. Tested with some |
+| The standard library reads digits as the nearest `f64`, with an exponent of up to 1000 | taken for granted, and covered by the same test |
+| Every number from 10^1000 up is too large for `f64`, and every one below 10^-999 is 0 | taken for granted in `literal_is_nearest` |
+| An exponent of more than 18 places is cut to 10^18 | by hand: no text is long enough to bring the number back into range. Tested with some |
 | Inches and feet from an `f64` | Lean for the quotient, Kani on the code for the rounding, and 50,000 random counts of each for the whole |
 | The other units from an `f64` | one product or quotient with an exact number, which the processor rounds once |
 | Radians | not exact, see the gaps |
@@ -65,6 +66,9 @@ what the model takes for granted, so together they hold for the code. They do no
 
 ## 2. Counterexamples of the tools
 
+- The reader of the standard library stops in an exponent that is past 65536. A 1 with 655,360 zeros and
+  `e-655360` behind it is 1, and it gives infinity. A long literal came to it like that until the point got its place behind the first
+  digit. Now no exponent past 1000 does
 - Kani calls every sum that gives a number that is undefined a fault, also where the next step refuses it. So its proofs
   start from finite numbers
 
@@ -91,17 +95,17 @@ These are mended, and their tests keep it so:
   loop that starts with `sum = 0` and adds lengths. Each is told, with a place
 - **The first branch decides.** `if a { Some(1) } else { Some(0.5) }` is refused, and with its branches swapped it is taken
 - **`clamp`** takes its two ends in order without names, and with the larger one first it gives that one without a word
-- **Small numbers.** Below 5e-324 of the stored unit a size is 0 without a word, as in `1e-400mm`. Texts and `dbg` show six places,
+- **Small numbers.** Below about 2.5e-324 of the stored unit, half of the smallest number, a size is 0 without a word, as in `1e-400mm`. Texts and `dbg` show six places,
   so 1e-7 mm shows as 0
 - **Printing.** That every value with a unit reads back as itself is tested with random numbers, not proven. `dbg` and text show six
   places, so what they show may be rounded. The ranges and defaults of inputs show all digits. A type without a unit, such as
   `Length^4`, shows one that no literal has
 - **Types of Rust.** `Length::mm(f64::NAN)` is a `Length`. Only `Positive`, `Clearance` and the interpreter refuse it. The compiler
-  tells no two lengths apart: 21 functions of the SDK take several of them in a row, such as `block(width, depth, height)`, and
-  8 take plain numbers, such as `scaled(times)` and `mm(count)`
+  tells no two lengths apart: many functions of the SDK take several of them in a row, such as `block(width, depth, height)`, and
+  some take plain numbers, such as `scaled(times)` and `mm(count)`
 - **Products of any two numbers** are too much for the solver. The code multiplies in one place, which is read and not proven
 - **Radians** have no exact size. The count, two steps and pi itself are rounded, so a value is up to 4 steps of `f64` off by hand, and
-  2 at most among 80,000 decimals
+  2 at most among 80,000 decimals. Below 1e-300 it can be more: 29 steps for `86928e-318rad`
 - **Makers of Rust** get an `f64`, and `Length::inches(0.1)` gets no exact tenth. So it can be the neighbor of `0.1in`
 - **Whole numbers.** That each place which makes one asks `whole` in `machine.rs` is read and tested, not proven
 
@@ -109,12 +113,12 @@ These are mended, and their tests keep it so:
 
 | Test | Compares |
 | --- | --- |
-| `the_checker_takes_the_pairs_of_the_rules_and_no_others` | 64 places of the language, such as `+`, `<`, `min`, `atan2`, branches, lists, options, calls, records and loops, with all pairs of 20 types and a bare zero. That is 17,964 cases, each without a type, with the right one and with a wrong one |
+| `the_checker_takes_the_pairs_of_the_rules_and_no_others` | 64 places of the language, such as `+`, `<`, `min`, `atan2`, branches, lists, options, calls, records and loops, with all pairs of 20 types and a bare zero. That is 17,964 cases. The 2,994 that the rules take are also written with the type that they give, and with a wrong one |
 | `no_call_takes_values_that_could_change_places_without_a_name` | every call of the SDK with values that fit each other's places. 67 ask for a name, and the rest are on a list with a reason |
 | `a_bare_zero_…`, `no_step_gives_…`, `whole_numbers_…`, `brackets_decide_…` | the real interpreter with values that somebody wrote down |
 | `the_compiler_takes_right_pairs_and_no_others` in `crates/units/tests/pairs.rs` | every sign between all 121 pairs of types of Rust, as the compiler sees it. It takes no wrong one, and lacks none whose result has a type |
 | `every_unit_has_the_size_…`, `a_literal_is_the_nearest_…` in `crates/units/tests/sizes.rs` | all 33 units with their definitions, and 20,000 literals of each but the radian with the nearest number |
-| `a_count_is_scaled_…`, `the_ends_of_the_numbers_…` there | 50,000 inches and feet from any `f64` and back, ties, the largest and the smallest numbers, and exponents of any length |
+| `a_count_is_scaled_…`, `the_ends_of_the_numbers_…` there | 50,000 inches and feet from an `f64` between 2^-7 and 2^9 and back, ties, the largest and the smallest numbers, and texts with 700,000 places and more |
 | `printing_gives_a_literal_that_reads_back` in `crates/units/tests/quantities.rs` | random numbers of the whole range of `f64` in all units, bit for bit |
 
 The rules are of our own, so a mistake that both they and the checker make stays hidden. `a_wrong_rule_does_not_agree_with_the_checker`
@@ -127,7 +131,7 @@ it has to be added to `src/places.rs` by hand.
 ## 6. Assumptions
 
 - The `%` of Rust gives an exact rest that is smaller than its second number, as `fmod` of C does
-- The standard library reads digits as the nearest `f64`, and writes the fewest digits that read back as the same one
+- The standard library reads digits with an exponent of up to 1000 as the nearest `f64`, and writes the fewest digits that read back as the same one
 - The processor rounds one product, quotient or sum to the nearest `f64`
 - Kani, Lean and the compiler are right themselves
 

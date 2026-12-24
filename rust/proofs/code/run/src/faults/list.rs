@@ -211,11 +211,43 @@ pub(super) const FAULTS: &[Fault] = &[
         "the point of a unit moves to the right",
         LITERAL,
         (
-            "w.exponent - w.behind - s.places)",
-            "w.exponent - w.behind + s.places)",
+            "w.exponent - w.behind - s.places",
+            "w.exponent - w.behind + s.places",
         ),
         Lean(UNITS_IN_LEAN, "Proofs/Literal.lean"),
         "error",
+    ),
+    fault(
+        "a small power is not cut",
+        LITERAL,
+        ("max (-(far : Int)) (min t.power far)", "min t.power far"),
+        Lean(UNITS_IN_LEAN, "Proofs/Literal.lean"),
+        "error",
+    ),
+    fault(
+        "a power is cut where there still are numbers",
+        "crates/units/src/text.rs",
+        ("FAR: i64 = 1000", "FAR: i64 = 300"),
+        TestIn(
+            UNITS,
+            "sizes",
+            "the_ends_of_the_numbers_are_read_as_they_stand",
+        ),
+        "assertion",
+    ),
+    fault(
+        "zeros in front of a number count",
+        "crates/units/src/text.rs",
+        (
+            "while digits.last() == Some(&b'0') {",
+            "while digits.is_empty() {",
+        ),
+        TestIn(
+            UNITS,
+            "sizes",
+            "the_ends_of_the_numbers_are_read_as_they_stand",
+        ),
+        "assertion",
     ),
     fault(
         "a quotient has no bit for its rest",

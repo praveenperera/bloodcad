@@ -146,5 +146,5 @@ or two. A name behind them picks some. `kani` also tells when a condition of a p
 was left out.
 
 `faults lean` is about the [proofs of units](../language/units/README.md). `faults` changes one place in a copy of the code or of a model, and the proof or test has to refuse it for the reason
-that is written beside it in [the list](run/src/faults/list.rs). Each proof has at least one, and all 92 are found. After
+that is written beside it in [the list](run/src/faults/list.rs). Each proof has at least one, and all 95 are found. After
 a look at a changed function and its model, `stamps --write` records it.
