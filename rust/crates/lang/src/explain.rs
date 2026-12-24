@@ -320,7 +320,7 @@ fn about(code: Code) -> (&'static str, &'static str, &'static str) {
             "ensure(width > 0mm, \"the width is not above zero\")?",
         ),
         Code::TooManySteps => (
-            "A run may take 2 million calls and rounds, and 120 s. The model asks for more, which is most often a range with a wrong end.",
+            "A run may take 2 million calls and rounds, and 120 s unless `--seconds` allows more time. The model asks for more, which is most often a range with a wrong end.",
             "for i in 0..9000000 { let _x = i }",
             "for i in 0..9 { let _x = i }",
         ),

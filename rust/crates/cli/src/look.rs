@@ -8,11 +8,11 @@ use bloodcad_lang::diagnostic::Code;
 use bloodcad_lang::json::Json;
 use bloodcad_lang::source::Source;
 use bloodcad_lang::{
-    Limits, calls as calls_of, codes, explain as explanation_of, format, known_elsewhere, said_here,
+    Limits, calls as calls_of, codes, explain as explanation_of, format, known_elsewhere,
 };
 
 use crate::file::{read, replace};
-use crate::show::{failure, failure_of, line};
+use crate::show::{failure, failure_of, file_hint, line};
 use crate::{Answer, End};
 
 /// What came of one file
@@ -198,12 +198,7 @@ pub fn listing(path: &Path, body: Option<&str>, json: bool) -> Answer {
 }
 
 fn unread(fault: &Fault, name: &str, json: bool) -> Answer {
-    let hints: Vec<String> = fault.hints.iter().map(|own| said_here(own)).collect();
-    let hint = if hints.is_empty() {
-        "a STEP file is a text that starts with ISO-10303-21".into()
-    } else {
-        hints.join(". ")
-    };
+    let hint = file_hint(fault, "a STEP file is a text that starts with ISO-10303-21");
     let message = format!("{name}: {fault}");
     failure_of(fault.code.as_str(), &message, &hint, json)
 }

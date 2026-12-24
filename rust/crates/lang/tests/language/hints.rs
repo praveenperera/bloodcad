@@ -3,8 +3,10 @@
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
+use std::time::Duration;
 
-use bloodcad_lang::{calls, said_here};
+use bloodcad::{Budget, FaultCode, Point3, Solid, mm};
+use bloodcad_lang::{calls, hint_of, said_here};
 
 /// Names in advice about steps that the language does not have yet, or in a panic about the engine itself
 const NOT_REACHED: [&str; 4] = ["solid()", "faces_colored", "new", "with_touching"];
@@ -45,7 +47,7 @@ fn every_name_in_a_hint_of_the_sdk_works_here() {
             .split(|letter: char| !letter.is_alphanumeric() && letter != '_');
         known.extend(words.map(str::to_string));
     }
-    known.insert("anew".into());
+    known.extend(["anew", "seconds"].map(str::to_string));
 
     let mut files = Vec::new();
     let sdk = Path::new(env!("CARGO_MANIFEST_DIR")).join("../bloodcad/src");
@@ -84,5 +86,17 @@ fn every_name_in_a_hint_of_the_sdk_works_here() {
         wrong.is_empty(),
         "say in `hint.rs` what these are here:\n{}",
         wrong.join("\n")
+    );
+}
+
+#[test]
+fn a_run_without_time_names_the_option_that_gives_it_more() {
+    let none = Budget::new().time(Duration::ZERO);
+    let late = none.run(|| Solid::block(mm(1.0), mm(1.0), mm(1.0), Point3::ORIGIN));
+    let fault = late.expect_err("there is no time");
+    assert_eq!(fault.code, FaultCode::OverBudget);
+    assert_eq!(
+        hint_of(&fault).as_deref(),
+        Some("give the run more time with `--seconds`, up to 3600, or make the model simpler")
     );
 }

@@ -2,7 +2,8 @@
 
 use std::path::PathBuf;
 
-use clap::{Args as ClapArgs, Parser, Subcommand};
+use bloodcad_lang::Limits;
+use clap::{Args as ClapArgs, Parser, Subcommand, value_parser};
 
 /// Checked models for a 3D printer, from text files that end in .bcad
 #[derive(Parser)]
@@ -61,6 +62,13 @@ pub struct ListArgs {
     pub json: bool,
 }
 
+/// The most seconds that a caller can give a build. A hint of the SDK names them too
+pub const MOST_SECONDS: u64 = 3600;
+
+fn usual_seconds() -> u64 {
+    Limits::default().time.as_secs()
+}
+
 /// A model with the sizes to build it in
 #[derive(ClapArgs)]
 pub struct ModelArgs {
@@ -85,6 +93,9 @@ pub struct ModelArgs {
     /// are older than the model
     #[arg(long, value_name = "FOLDER")]
     pub out: Option<PathBuf>,
+    /// The seconds that one build may take, and after it its checks, from 1 to 3600
+    #[arg(long, value_name = "N", default_value_t = usual_seconds(), value_parser = value_parser!(u64).range(1..=MOST_SECONDS))]
+    pub seconds: u64,
     /// Print one JSON object
     #[arg(long)]
     pub json: bool,

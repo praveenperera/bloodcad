@@ -4,11 +4,15 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use bloodcad::{Answer as Found, Fault, Limits, Name, PrintedPiece, Report, Solid, Verdict};
+use bloodcad::{
+    Answer as Found, Fault, FaultCode, Limits, Name, PrintedPiece, Report, Solid, Verdict,
+};
 use bloodcad_lang::diagnostic::{Code, Diagnostic};
 use bloodcad_lang::json::Json;
 use bloodcad_lang::source::Source;
-use bloodcad_lang::{InputInfo, hint_of, place_text, without_noise};
+use bloodcad_lang::{
+    InputInfo, Limits as RunLimits, hint_of, place_text, said_here, without_noise,
+};
 
 use crate::model::{
     Build, Compared, Done, EndsTried, Files, FilesThere, Judged, Misnamed, Results, StepWritten,
@@ -47,6 +51,26 @@ pub fn failure_of(code: &str, message: &str, hint: &str, json: bool) -> Answer {
     Answer {
         text,
         end: End::Failed,
+    }
+}
+
+/// What to do about a file from elsewhere that gives no solid. `usual` is for a fault without advice
+pub fn file_hint(fault: &Fault, usual: &str) -> String {
+    // only a build has an option for more time
+    if fault.code == FaultCode::OverBudget {
+        let RunLimits {
+            time, triangles, ..
+        } = RunLimits::default();
+        return format!(
+            "a file gets at most {} s and {triangles} triangles, so take a simpler one",
+            time.as_secs()
+        );
+    }
+    let hints: Vec<String> = fault.hints.iter().map(|own| said_here(own)).collect();
+    if hints.is_empty() {
+        usual.into()
+    } else {
+        hints.join(". ")
     }
 }
 
