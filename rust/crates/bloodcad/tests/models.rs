@@ -321,6 +321,28 @@ fn drawings_join_cut_share_and_grow() {
 }
 
 #[test]
+fn many_drawings_join_and_cut_in_one_step() {
+    let hole = Loop::circle(mm(1.0)).unwrap().drawing();
+    let holes: Vec<Drawing> = (0..8)
+        .map(|i| {
+            hole.moved((mm(4.5 * f64::from(i) - 15.75), mm(0.0)))
+                .unwrap()
+        })
+        .collect();
+    let plate = Loop::rectangle(mm(40.0), mm(10.0)).unwrap().drawing();
+    let pi = std::f64::consts::PI;
+    let left = plate.cut_all(&holes).unwrap();
+    assert!((left.area().in_mm2() - (400.0 - 8.0 * pi)).abs() < 1e-9);
+    let all = Drawing::join_all(&holes).unwrap();
+    assert_eq!(all.area_count(), 8);
+    assert!((all.area().in_mm2() - 8.0 * pi).abs() < 1e-9);
+    // as for solids, one stays as it is, and none leave nothing to join and nothing to cut
+    assert_eq!(Drawing::join_all(&holes[..1]).unwrap(), holes[0]);
+    assert_eq!(plate.cut_all(&[]).unwrap(), plate);
+    assert_eq!(code(Drawing::join_all(&[])), FaultCode::NothingLeft);
+}
+
+#[test]
 fn a_solid_measures_itself() {
     let s = block(20.0, 10.0, 5.0);
     assert_eq!(

@@ -64,7 +64,7 @@ fn corners_of_different_loops_on_one_line_leave_no_flat_triangle() {
     let notch = polygon(&[(4.0, -0.5), (6.0, -0.5), (6.0, 2.5), (4.0, 2.5)]);
     let low = -0.50000003;
     let hole = polygon(&[(2.25, low), (3.75, low), (3.75, 1.5), (2.25, 1.5)]);
-    let made = plate.cut_all(&[notch, hole]).unwrap();
+    let made = plate.cut_all(&[&notch, &hole]).unwrap();
     let region = &made.regions(Tolerance::STANDARD).unwrap()[0];
     let points: Vec<V2> = region.loops().iter().flatten().copied().collect();
     let triangles = region.triangles().unwrap();

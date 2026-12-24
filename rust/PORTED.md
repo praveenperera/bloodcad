@@ -53,7 +53,7 @@ surfaces](PORTED-fields.md), [files of other programs](PORTED-files.md), [surfac
 | `curve_meet` | `curve/meet.rs` | Ported |
 | `drawing` | `drawing.rs`, `drawing/gather.rs`, `path/corner.rs` | Ported. `fillet` and `chamfer` are one step, `cut_corners` |
 | `drawing_error` | `error.rs` | Changed: part of `ShapeError`, see above. |
-| `drawing_mix` | `drawing/mix.rs`, `drawing/mix/*`, `path/tidy.rs`, `side.rs` | Ported |
+| `drawing_mix` | `drawing/mix.rs`, `drawing/mix/*`, `path/tidy.rs`, `side.rs` | Changed: what rounding leaves between any two drawings of a list is dropped, as after one step after the other. Blood keeps such a strip, up to 0.000035 mm wide, when neither is the first of the list. `join_all` of one and `cut_all` by none give the drawing back |
 | `drawing_offset` | `drawing/offset.rs` | Changed: a curve that is almost straight becomes lines in `as_arcs`, as short as the fit asks for. Blood takes arcs whose centers are out of reach, and refuses the drawing. So `offset` and `thin_parts` work there too |
 | `drawing_sort` | `drawing/sort.rs` | Ported |
 | `drawing_thin` | `drawing/thin.rs` | Ported |
