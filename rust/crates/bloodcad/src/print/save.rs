@@ -1,5 +1,6 @@
 //! Writing files into a folder without losing anything in it
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::ErrorKind;
@@ -44,6 +45,9 @@ pub(super) struct Record {
 struct Entry {
     path: String,
     sha256: Vec<String>,
+    /// Nothing needs it, so it stops no export
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    is_spare: bool,
 }
 
 /// What writing into a folder did, with paths inside of it
@@ -62,7 +66,8 @@ pub struct Saved {
     /// Files of an earlier run that this one no longer has and took away, with
     /// [`Leftovers::Remove`]
     pub removed: Vec<String>,
-    /// Files that nothing needs and that could not be written, as [`File::spare`] allows
+    /// Files that nothing needs and that could not be written or taken away, as [`File::spare`]
+    /// allows
     pub skipped: Vec<Skipped>,
 }
 
@@ -207,6 +212,9 @@ impl<'a, D: Disk> Lock<'a, D> {
             saved
                 .leftover
                 .retain(|path| !spare.iter().any(|f| f.path() == path));
+            saved
+                .skipped
+                .retain(|s| !spare.iter().any(|f| f.path() == s.path));
             saved.skipped.extend(spare.iter().map(|f| Skipped {
                 path: f.path().into(),
                 reason: first.to_string(),
@@ -217,11 +225,11 @@ impl<'a, D: Disk> Lock<'a, D> {
 
     fn save_all(&self, files: &[Vec<File>], leftovers: Leftovers) -> Result<Vec<Saved>> {
         let all = self.folders.iter().zip(files);
-        let plans = all
+        let mut plans = all
             .map(|(folder, files)| Plan::new(folder, files, leftovers))
             .collect::<Result<Vec<Plan<'_>>>>()?;
-        for (i, (folder, plan)) in self.folders.iter().zip(&plans).enumerate() {
-            plan.write(self.disk, folder).map_err(|e| {
+        for (i, (folder, plan)) in self.folders.iter().zip(&mut plans).enumerate() {
+            let stuck = plan.write(self.disk, folder).map_err(|e| {
                 if i == 0 {
                     return e;
                 }
@@ -234,6 +242,11 @@ impl<'a, D: Disk> Lock<'a, D> {
                 );
                 Fault::new(e.code, e.subject.clone(), reason)
             })?;
+            let saved = &mut plan.saved;
+            saved
+                .removed
+                .retain(|path| !stuck.iter().any(|s| s.path == *path));
+            saved.skipped.extend(stuck);
         }
         Ok(plans.into_iter().map(|plan| plan.saved).collect())
     }
@@ -296,8 +309,8 @@ impl<'a> Plan<'a> {
                     is_there,
                 });
             }
-            during.push(path, hashes);
-            after.push(path, vec![new]);
+            during.push(file, hashes);
+            after.push(file, vec![new]);
         }
         // in place before all others, and back after them
         changes.sort_by_key(|c: &Change<'_>| !c.file.guards());
@@ -308,13 +321,19 @@ impl<'a> Plan<'a> {
         {
             during.files.push(e.clone());
             if leftovers == Leftovers::Remove {
-                match current(folder, &e.path)? {
-                    None => continue,
-                    Some(now) if e.sha256.contains(&now) => {
+                match current(folder, &e.path) {
+                    Ok(None) => continue,
+                    Ok(Some(now)) if e.sha256.contains(&now) => {
                         saved.removed.push(e.path.clone());
                         continue;
                     }
-                    Some(_) => {}
+                    Ok(Some(_)) => {}
+                    Err(fault) if e.is_spare => {
+                        saved.skipped.push(stays(&e.path, &fault.reason));
+                        after.files.push(e.clone());
+                        continue;
+                    }
+                    Err(fault) => return Err(fault),
                 }
             }
             saved.leftover.push(e.path.clone());
@@ -329,7 +348,8 @@ impl<'a> Plan<'a> {
         })
     }
 
-    fn write(&self, disk: &impl Disk, folder: &Path) -> Result<()> {
+    /// Gives the files that nothing needs and that could not be taken away
+    fn write(&self, disk: &impl Disk, folder: &Path) -> Result<Vec<Skipped>> {
         let staging = folder.join(STAGING);
         let what = "could not write it, so no file was changed";
         let unchanged = |e: Stopped| no_file(&e.path, what, &e.error);
@@ -365,28 +385,41 @@ impl<'a> Plan<'a> {
         self.during.write(disk, folder)
     }
 
-    fn replace(&self, disk: &impl Disk, folder: &Path) -> Result<()> {
+    fn replace(&self, disk: &impl Disk, folder: &Path) -> Result<Vec<Skipped>> {
         self.move_all(disk, folder)?;
+        let mut stuck = Vec::new();
+        let mut after = Cow::Borrowed(&self.after);
         // the list still has them here, so a run that stops now leaves nothing that a later one
         // takes for foreign
         for gone in &self.saved.removed {
             let path = folder.join(gone);
-            disk.remove(&path).map_err(|e| {
-                let reason = format!(
-                    "the new files are there, but this old one could not be removed: {}. Run again",
-                    why(&e)
-                );
-                Fault::new(FaultCode::File, shown(&path), reason)
-            })?;
+            let Err(e) = disk.remove(&path) else {
+                continue;
+            };
+            let entry = self.record.files.iter().find(|e| e.path == *gone);
+            if let Some(entry) = entry.filter(|e| e.is_spare) {
+                stuck.push(stays(
+                    gone,
+                    &format!("it could not be removed: {}", why(&e)),
+                ));
+                after.to_mut().files.push(entry.clone());
+                continue;
+            }
+            let reason = format!(
+                "the new files are there, but this old one could not be removed: {}. Run again",
+                why(&e)
+            );
+            return Err(Fault::new(FaultCode::File, shown(&path), reason));
         }
-        self.after.write(disk, folder).map_err(|e| {
+        after.write(disk, folder).map_err(|e| {
             // the record from before the moves still counts the new files as written here
             let reason = format!(
                 "every file was written, but not the list of them: {}. Run again",
                 why(&e.error)
             );
             Fault::new(FaultCode::File, shown(&e.path), reason)
-        })
+        })?;
+        Ok(stuck)
     }
 
     /// Moves the new files into place, and the old ones back if a move fails
@@ -448,6 +481,14 @@ fn put_back(
     Err(Fault::new(FaultCode::File, shown(&path), reason))
 }
 
+/// An old file that nothing needs, and that is still there though it should be gone
+fn stays(path: &str, why: &str) -> Skipped {
+    Skipped {
+        path: path.into(),
+        reason: format!("it is of an earlier export and stays: {why}"),
+    }
+}
+
 /// Why nothing but an export of everything may write into a folder
 pub(super) fn mixed(folder: &Path) -> Fault {
     let reason = "an export that replaces all files was cut off here, so files of two designs can be in it. OrcaSlicer could give a part the settings of another one after a reload";
@@ -500,10 +541,11 @@ impl Record {
         }
     }
 
-    fn push(&mut self, path: &str, sha256: Vec<String>) {
+    fn push(&mut self, file: &File, sha256: Vec<String>) {
         self.files.push(Entry {
-            path: path.into(),
+            path: file.path().into(),
             sha256,
+            is_spare: file.is_spare(),
         });
     }
 
