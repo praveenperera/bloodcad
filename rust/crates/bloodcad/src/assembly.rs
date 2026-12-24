@@ -409,6 +409,8 @@ impl Fault {
                     .hint("take one of the mates of these parts out, or change its distance")
                     .hint("if all of them can hold, place the parts nearer to where they belong")
             }
+            MateFailure::TooFar { node } => Self::new(FaultCode::OutOfReach, node, reason)
+                .hint("turn faces that are nearly parallel so that they cross closer by"),
             MateFailure::Shape(e) => Self::of_shape("mates", e),
         }
     }
