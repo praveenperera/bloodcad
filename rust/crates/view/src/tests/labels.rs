@@ -61,6 +61,39 @@ fn the_ends_of_a_part_that_fills_its_view_have_their_numbers() {
     }
 }
 
+#[test]
+fn no_number_of_a_ruler_covers_the_axes_or_leaves_the_view() {
+    let long = [block(at(0.0, 0.0, 0.0), at(123_456.78, 123_456.78, 10.0)).part("long")];
+    let small = [block(at(0.0, 0.0, 0.0), at(1.0, 1.0, 1.0)).part("small")];
+    let place = at(-499.013, -499.013, 0.5);
+    let far = Some(Zoom { place, size: 1.0 });
+    let least = at(-999_999.0, -999_999.0, -999_999.0);
+    let tiny = [block(least, least + at(1e-7, 1e-7, 1e-7)).part("tiny")];
+    let close = Some(Zoom {
+        place: least,
+        size: 1.01e-6,
+    });
+    let views = [View::Front, View::Back, View::Left, View::Right];
+    for (parts, zoom) in [(&long, None), (&small, far), (&tiny, close)] {
+        let scene = Scene::new(parts, None, &[], zoom).unwrap();
+        for frame in table(286, 251).lay_out(&views, &scene) {
+            let [mut level, mut upright] = frame.all_numbers(scene.part_bounds).unwrap();
+            level.retain(|n| n.shown);
+            upright.retain(|n| n.shown);
+            assert!(!level.is_empty() && !upright.is_empty());
+            for n in level {
+                // the letter of the upright axis ends 17 dots from the border
+                let from = n.spot - text_width(&n.text, 2) as f64 / 2.0;
+                assert!(from > 2.0 * 17.0, "{} starts at {from}", n.text);
+            }
+            for n in upright {
+                let room = frame.ruler;
+                assert!((text_width(&n.text, 2) as f64) < room, "{}", n.text);
+            }
+        }
+    }
+}
+
 fn heading(parts: &[Part], spots: &[Spot], problems: &[String], width: usize) -> Heading {
     let scene = Scene::new(parts, None, spots, None).unwrap();
     Heading::new(&scene, &[View::Top], problems, width, 2)

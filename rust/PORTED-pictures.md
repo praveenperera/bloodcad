@@ -83,6 +83,10 @@ they are written. With 2 threads that is 0.8 s, 1.5 s and 130 MB.
 - **A mark outside of what a zoom shows is not drawn.** In Blood it can cover the ruler, the caption or the scale
 - **Overhangs are named for each limit.** Blood adds the areas of parts with different limits, and names the last limit
 - **Points that no triangle needs do not count for the size.** In Blood the corners of a triangle without area still make its part larger
+- **A zoom counts the way from its place to the parts**, and is at least a millionth of a millimeter wide. Blood counts only the parts, so a
+  narrow zoom far away overflowed, or left no room beside its rulers
+- **The level ruler has room for its number at the left in each view.** Blood takes the low ends of the parts for it, so from the back and in a
+  zoom a long number covered the axes
 - **An old picture that cannot be taken away stops no export.** It is named with those that could not be written
 - The program is `bloodcad-view` and not `view`. `clap` reads its options, so its help and its errors look as in the other programs
 
