@@ -54,7 +54,7 @@ const jar = answer<"smooth" | "tight" | "small" | "thin">({
   },
 });
 
-const coinHolder = answer<"tight" | "wide" | "flat" | "sealed" | "ledge", "beveled">({
+const coinHolder = answer<"tight" | "wide" | "flat" | "sealed" | "ledge" | "raised", "beveled" | "lettered">({
   request: "coin-holder",
   make: (flaw) => {
     const grow = flaw === "tight" ? 0.05 : 1, high = flaw === "flat" ? 3 : 42, front = flaw === "wide" ? 27 : 14;
@@ -65,14 +65,19 @@ const coinHolder = answer<"tight" | "wide" | "flat" | "sealed" | "ledge", "bevel
     const shape = cut(join(block([-46, -16, flaw === "beveled" || flaw === "ledge" ? 2 : 0], [45, 16, high]), plate), ...spots.flatMap(([x, d]) => [rod((d + grow) / 2, 60, [x, 0, 3]), block([x - front / 2, -40, 3], [x + front / 2, 0, 60])]));
     const coins = spots.map(([x], i) => `${names[i]}: move ${x} 0 3.1, out move 0 0 60`).join("\n");
     if (flaw === "sealed") return { pieces: { holder: cut(block([-46, -25, 0], [45, 25, 72]), ...spots.map(([x, d]) => join(rod(d / 2 + 0.5, 52, [x, 0, 3]), cone(d / 2 + 0.5, 0, d / 2 + 0.5, [x, 0, 55])))) }, places: `${coins}\nholder:` };
+    // a 222 on the back. The lower strokes of a 2 end where the next one goes up, so nothing holds that end
+    const digits = (from: number, to: number) => [-38, -32, -26].flatMap((x) => [[0, 21, 4, 22], [0, 18, 1, 22], [0, 18, 4, 19], [3, 15, 4, 19], [0, 15, 4, 16]].map(([a, b, c, d]) => block([x + a, from, b], [x + c, to, d]))).reduce((all, stroke) => join(all, stroke));
+    if (flaw === "lettered") return { pieces: { holder: cut(shape, digits(15.1, 20)) }, places: `holder:\n${coins}` };
+    if (flaw === "raised") return { pieces: { holder: join(shape, digits(15, 18.5)) }, places: `holder:\n${coins}` };
     return { pieces: { holder: shape }, places: `holder:\n${coins}` };
   },
-  shapes: { beveled: "its lower edges are beveled by 45°" },
+  shapes: { beveled: "its lower edges are beveled by 45°", lettered: "a 222 is engraved 0.9 mm deep into its upright back" },
   flaws: {
     tight: { what: "the tubes are as wide as the coins", caughtBy: ["fit: 2 euro coins", "fit: 1 euro coins", "fit: 50 cent coins", "way: *"] },
     wide: { what: "the front is open wider than the coins, so they slide out", caughtBy: ["held: *"] },
     flat: { what: "it is a bare plate, so the stacks slide off", caughtBy: ["held: *"] },
     ledge: { what: "it stands on a foot that is 1 mm smaller on every side, so its edge prints in the air", caughtBy: ["print: holder hangs on something"] },
+    raised: { what: "a 222 stands 2.5 mm out of its back, so its strokes start in the air", caughtBy: ["print: holder hangs on something"] },
     sealed: { what: "the tubes are closed on top, and the file puts the holder over the coins", caughtBy: ["way: *"] },
   },
 });

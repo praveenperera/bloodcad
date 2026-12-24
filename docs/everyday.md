@@ -66,7 +66,8 @@ These lines are not trusted. They only say where to look, and what counts is mea
   each plate without a warning
 - **In the air.** Each layer may lean out by 50° from upright over the layers below, and stick out by one line of 0.4 mm on top of that,
   since the outer line of a layer sticks to the one beside it. So an edge may be beveled or rounded, but a flat ledge of 1 mm fails.
-  A bridge may span 25 mm
+  Two lines may stick out where that is at most 10 mm long, since the outer one is held where it turns back, as in letters that are
+  engraved 0.8 mm deep. A bridge may span 25 mm
 
 ## Whether it judges rightly
 
