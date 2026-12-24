@@ -16,6 +16,7 @@ bloodcad-files = { path = "crates/files" }
 bloodcad-kernel = { path = "crates/kernel" }
 bloodcad-lang = { path = "crates/lang" }
 bloodcad-units = { path = "crates/units" }
+bloodcad-view = { path = "crates/view" }
 clap = { version = "4.6", features = ["derive"] }
 # on Linux it reads a long list by default, which takes too long for a look every few milliseconds
 memory-stats = { version = "1.2", features = ["always_use_statm"] }

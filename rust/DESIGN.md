@@ -13,6 +13,7 @@ repository stay as the reference that results are compared with.
 | `files` | readers and writers for the files of other programs. Plain `f64` in mm | `kernel` |
 | `bloodcad` (SDK) | typed geometry, sizes, printers and fits, designs, requirements, verification, files | `units`, `kernel`, `files`, `check` |
 | `check` | reads finished files and judges them against facts | nothing here, on purpose |
+| `view` | pictures of parts as PNG files, and the program that draws them | `kernel`, `files` |
 | `compare` | compares the exports of two engines, and exports with frozen results of the reference | `check` |
 | `lang` | syntax, types, evaluator, diagnostics | `units`, `bloodcad` |
 | `cli` | the `bloodcad` command | all |
