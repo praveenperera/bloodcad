@@ -846,6 +846,7 @@ pub struct Registry {
     open: Vec<(Type, &'static [(&'static str, &'static str)])>,
     widenings: Vec<(Type, Type, Make)>,
     files: Vec<(Type, ReadFile)>,
+    types: Vec<Type>,
 }
 
 impl Registry {
@@ -857,7 +858,9 @@ impl Registry {
         names: [&'static str; COUNT],
         call: impl Callable<Taken, COUNT>,
     ) -> &mut Self {
-        self.functions.push(entry(name, doc, names, call));
+        let function = entry(name, doc, names, call);
+        self.know_all_of(&function);
+        self.functions.push(function);
         self
     }
 
@@ -901,14 +904,46 @@ impl Registry {
         call: impl Callable<Taken, COUNT>,
     ) -> &mut Self {
         let case = entry(name, doc, names, call);
+        self.know_all_of(&case);
+        self.know(&T::ty());
         self.cases.push((T::ty(), case));
         self
     }
 
     /// Adds the texts of a type that a model can look into
     pub fn open<T: Open>(&mut self) -> &mut Self {
+        self.know(&T::ty());
         self.open.push((T::ty(), T::PARTS));
         self
+    }
+
+    fn know_all_of(&mut self, function: &Function) {
+        for parameter in &function.parameters {
+            self.know(&parameter.ty);
+        }
+        self.know(&function.result);
+    }
+
+    /// Lets a model write the name of a type, and the names of all that it holds
+    fn know(&mut self, ty: &Type) {
+        match ty {
+            Type::List(part) | Type::Option(part) | Type::Result(part) => return self.know(part),
+            Type::Tuple(parts) => return parts.iter().for_each(|part| self.know(part)),
+            Type::Geometry(_) | Type::Enum(_) | Type::Struct(_) => {}
+            _ => return,
+        }
+        if self.types.contains(ty) {
+            return;
+        }
+        self.types.push(ty.clone());
+        let records = match ty {
+            Type::Enum(choice) => choice.cases.as_slice(),
+            Type::Struct(record) => std::slice::from_ref(record),
+            _ => &[],
+        };
+        for (_, held) in records.iter().flat_map(|record| &record.fields) {
+            self.know(held);
+        }
     }
 
     /// The parts of all types that a model can look into, as it would read them, and their texts
@@ -953,6 +988,7 @@ impl Registry {
         doc: &'static str,
         value: T,
     ) -> &mut Self {
+        self.know(&<T as Given>::ty());
         self.constants.push((
             name,
             doc,
@@ -974,6 +1010,7 @@ impl Registry {
         read: impl Fn(&[u8]) -> Result<T, Fault> + 'static,
     ) -> &mut Self {
         let read = move |bytes: &[u8]| read(bytes).map(|value| Kind::any(Code::constant(value)));
+        self.know(&<T as Given>::ty());
         self.files.push((<T as Given>::ty(), Rc::new(read)));
         self
     }
@@ -1039,34 +1076,9 @@ impl Registry {
         self.types().find(|ty| ty.to_string() == name)
     }
 
-    /// The types of the SDK that some call takes or gives
+    /// The types of the SDK that some call takes or gives, and those that they hold, each of them once
     pub fn types(&self) -> impl Iterator<Item = Type> {
-        fn inner(ty: &Type) -> Type {
-            match ty {
-                Type::List(part) | Type::Option(part) | Type::Result(part) => inner(part),
-                other => other.clone(),
-            }
-        }
-        let of_functions = self
-            .functions
-            .iter()
-            .chain(self.cases.iter().map(|(_, case)| case));
-        let of_functions = of_functions.flat_map(|function| {
-            function
-                .parameters
-                .iter()
-                .map(|own| &own.ty)
-                .chain([&function.result])
-        });
-        let others = self
-            .constants
-            .iter()
-            .map(|(_, _, ty, _)| ty)
-            .chain(self.files.iter().map(|(ty, _)| ty));
-        of_functions
-            .chain(others)
-            .map(inner)
-            .filter(|ty| matches!(ty, Type::Geometry(_) | Type::Enum(_) | Type::Struct(_)))
+        self.types.iter().cloned()
     }
 }
 

@@ -1,11 +1,12 @@
 //! Holes and bosses, drawings on faces, and shapes on a grid
 
+use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
 use crate::model::{around, errors, printed, run_with};
 use bloodcad::{Point3, Printer, Solid, mm, write_stl_text};
 use bloodcad_lang::source::Source;
-use bloodcad_lang::{Job, Limits, run};
+use bloodcad_lang::{Job, Limits, calls, run};
 
 /// What stands behind the equals signs
 fn values_of(lines: &str) -> Vec<String> {
@@ -45,6 +46,55 @@ let _many = dbg(body.features(features().holes()).unwrap_len())
             "2"
         ]
     );
+}
+
+#[test]
+fn a_function_takes_what_a_case_of_the_sdk_holds() {
+    let lines = format!(
+        "fn floor(end: HoleEnd) -> Text {{ match end {{ .Flat => \"flat\", .Open => \"open\", _ => \"other\" }} }}
+{PLATE}let screw = body.find_feature(features().holes().blind())?
+let _ends = dbg(match screw.kind() {{
+    .Hole(mouth, floor: end, ..) => (floor(mouth), floor(end))
+    _ => (\"none\", \"none\")
+}})"
+    );
+    assert_eq!(values_of(&lines), ["(open, flat)"]);
+}
+
+#[test]
+fn every_type_that_a_call_shows_has_a_name_in_a_model() {
+    let mut names = BTreeSet::new();
+    for call in calls(None) {
+        for word in call
+            .signature
+            .split(|own: char| !own.is_alphanumeric() && own != '.')
+        {
+            // `Surface.Flat` has a type in front of the dot, `one.name` a value, and a constant such as `FRONT` no small letter
+            let name = word.split('.').next().unwrap_or_default();
+            let is_type = name.starts_with(|own: char| own.is_ascii_uppercase())
+                && name.contains(|own: char| own.is_ascii_lowercase());
+            if is_type {
+                names.insert(name.to_string());
+            }
+        }
+    }
+    for known in ["HoleEnd", "OutlineShape", "BoreEnd", "Surface", "Solid"] {
+        assert!(names.contains(known), "{known} is not in {names:?}");
+    }
+    for name in &names {
+        let takes = match name.as_str() {
+            "List" | "Option" | "Result" => format!("{name}<Length>"),
+            _ => name.clone(),
+        };
+        let source = Source::new(
+            "example.bcad",
+            around(&format!("fn own(_given: {takes}) -> Int {{ 3 }}")),
+        );
+        let outcome = run_with(&source, &[]);
+        let told = errors(&outcome);
+        let told: Vec<_> = told.iter().map(|own| own.message.as_str()).collect();
+        assert!(told.is_empty(), "{name}: {told:?}");
+    }
 }
 
 #[test]

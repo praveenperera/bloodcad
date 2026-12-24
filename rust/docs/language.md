@@ -120,7 +120,8 @@ meant as the diameter. `bloodcad calls circle` shows the names. The three parts 
 ## Steps that can fail
 
 A call that can fail gives a `Result`. `?` takes the value out, or ends the function with the `Fault`. Leaving a `Result` unused is an error,
-also when it has a name that nothing reads or lies in a list or record. A name that begins with `_` says that a failure does not matter.
+also when it has a name that nothing reads or lies in a list or record. The same holds for a parameter
+that takes a `Result` and never looks at it. A name that begins with `_` says that a failure does not matter.
 A function that returns `Result<T>` may end in a `T` or in a `Result<T>`. `ensure(wall < width / 4, "the walls leave no room")?` refuses sizes
 that do not go together, and `return Err(fault("why"))` ends a function anywhere. To go on after a fault, `match` it:
 
@@ -215,6 +216,7 @@ fn build() -> Result<Design> {
 
 - `find_feature`, `find_features` and `solid.features(..)` work like those of faces. `with_radius` takes a radius and not the diameter of a drill
 - `hole.at()` is the middle of its mouth, `boss.at()` that of its foot. `axis()` is the way that a drill goes, or up the boss
+- A function can take any type that `bloodcad calls` shows, also one that only a case holds: `fn text_of(end: HoleEnd) -> Text`
 - `feature.kind()` is an enum with all sizes, `feature.faces()` its walls and floor for a step that works on faces, and `feature.bore()` the whole
   hole or shaft with all its widths. `solid.flats_on(boss)` gives the flats of a shaft
 - A hole goes through only when a drill could leave on the other side
