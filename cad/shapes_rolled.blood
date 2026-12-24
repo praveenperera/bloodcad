@@ -102,9 +102,9 @@ fn Topology.rolled_round(t: Topology, rims: Rims, f: u64) -> Option<RolledRound>
         let (good, reach): (f64, f64) = if usual <= tight { (tight, 0.02) } else if step >= 0.5 { (usual, 0.025) } else { (1.25 * usual, 0.005) }
         let near = (found / step).round() * step
         if near <= 0.0 || (near - found).abs() > reach * found || usual_gap(balls, few, near) > good { continue }
-        if all_rolled(balls, few, near, noise) && lies_even(balls, facets, near, exact) { return t.described(f, balls, near) }
+        if all_rolled(balls, few, near, exact) && lies_even(balls, facets, near, exact) { return t.described(f, balls, near) }
     }
-    if all_rolled(balls, few, found, noise) && lies_even(balls, facets, found, exact) { t.described(f, balls, found) } else { .None }
+    if all_rolled(balls, few, found, exact) && lies_even(balls, facets, found, exact) { t.described(f, balls, found) } else { .None }
 }
 
 /// The surface of a face where the ball for a round beside it touches it. A round that was made on the flat facets of a
@@ -222,9 +222,9 @@ fn radius_effect(balls: [RollingBall], points: [V3], radius: f64) -> Option<f64>
 
 /// Whether the ball touches the points of a face, but for one in fifty. A narrow slice of a round needs more exact points, since
 /// others fit there nearly as well
-fn all_rolled(balls: [RollingBall], points: [V3], radius: f64, noise: f64) -> bool {
+fn all_rolled(balls: [RollingBall], points: [V3], radius: f64, exact: f64) -> bool {
     let .Some(sharp) = radius_effect(balls, points, radius) else { return false }
-    let off = (ROLL_OFF * radius.min(1.0)).min(ROLL_RADIUS * radius * sharp) + 3.0 * noise
+    let off = (ROLL_OFF * radius.min(1.0)).min(ROLL_RADIUS * radius * sharp) + exact
     let missed: u64 = 0
     for p in points { if !balls.any({ b => b.gap(p, radius) is .Some(gap) && gap <= off }) { missed += 1 } }
     points.len() >= 6 && 50 * missed <= points.len()
@@ -274,8 +274,9 @@ fn lies_even(balls: [RollingBall], facets: [(V3, V3, V3)], radius: f64, exact: f
         for group in regions(strips[i], radius) {
             // one facet tells nothing
             if group.len() < 6 { continue }
-            let good = [c.at for c in group if (c.at.minus(c.middle).len() - radius).abs() <= exact.max(ROLL_EXACT * radius)].len()
-            let places: Vec<V3> = [c.at for c in group]
+            let places: Vec<V3> = [c.at for c in group if (c.at.minus(c.middle).len() - radius).abs() <= exact.max(ROLL_EXACT * radius)]
+            let good = places.len()
+            // the corners of a small cut can tell another radius together
             let (count, size) = ball_size(own, places)
             total = (total.0 + good, total.1 + group.len())
             if 4 * good < group.len() || (count >= 6 && (size - radius).abs() > 0.005 * radius + 2.0 * exact) { return false }

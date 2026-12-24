@@ -56,8 +56,10 @@ meter-case/lid STL: 33 built, 37 read, 29 the same
 sensor-housing/housing 3MF: 35 built, 30 read, 25 the same
 sensor-housing/housing STL: 35 built, 30 read, 26 the same
 
-# The round along the rim turns many corners, and in the file its place is on another side. Two inner rounds have 1.996 mm in
-# the STL and 2.01 mm in the built part
+# The round along the rim turns many corners, and in the file its place is on another side. Two inner rounds of the vented shell
+# have 1.996 mm in the STL and 2.01 mm in the built part
+rounded-corner/part 3MF: 5 built, 5 read, 4 the same
+rounded-corner/part STL: 5 built, 5 read, 4 the same
 vented-shell/part 3MF: 22 built, 22 read, 21 the same
 vented-shell/part STL: 22 built, 22 read, 19 the same
 

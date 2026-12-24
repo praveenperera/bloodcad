@@ -68,6 +68,10 @@ test "a round at a foot on a rod has its radius in the list" {
         assert text_file(part, 4)?.has_foot(2.0)?
         // coarse facets leave an odd radius a little open
         assert p.rounded(1.37)?.has_foot(1.37, 0.005)?
+        // the facets of the rod stray as far as a small round can
+        for radius in [0.5f64, 1.0] {
+            assert p.rounded(radius)?.has_foot(radius, 0.005)?
+        }
     }
 }
 
@@ -159,5 +163,34 @@ test "the round at a foot on a rod does not change alone" {
     for p in feet_on_a_rod()? {
         let part = p.rounded(p.radius)?
         assert (try change_edge(part, part.foot()?, .Sharp)) is .Err(.BadEdge)
+    }
+}
+
+test "a small hole through a foot leaves its radius in the list" {
+    for p in flat_feet()? {
+        if p.name != "pocket" && p.name != "square post" && p.name != "angle" { continue }
+        let at = if p.name == "pocket" { v3(50.0, 25.0, 0.0) } else { p.at[0] }
+        for radius in [0.5f64, 1.0, 1.5] {
+            let part = cut(p.rounded(p.radius)?, cylinder(radius, 60.0, .{ at: v3(at.x, at.y, -30.0) })?)?
+            for s in [part.clone(), read_back(part)?] {
+                assert s.topology()?.features().any({ x => x.kind() is .Round { radius: size, inner: true, length } && near(size, 2.0, 3e-3) && length > 40.0 })
+            }
+        }
+    }
+}
+
+test "a fine round on a coarse wall goes away without a trace" {
+    let coarse = Tolerance.new(0.02, 10.0)?
+    let post = cylinder(6.0, 20.0, .{ tolerance: coarse })?
+    let slab = box(40.0, 40.0, 5.0, .Center(v3(0.0, 0.0, -2.5)))?
+    let floor = cut(box(40.0, 40.0, 20.0, .Center(v3(0.0, 0.0, 10.0)))?, cylinder(6.0, 20.0, .{ at: v3(0.0, 0.0, 8.0), tolerance: coarse })?)?
+    for (sharp, z) in [(post.clone(), 20.0f64), (union(slab, post)?, 20.0), (floor.clone(), 8.0)] {
+        let part = fillet(sharp, sharp.edges_at([v3(6.0, 0.0, z)])?, 2.0)?
+        for s in [part.clone(), read_back(part)?] {
+            let round = s.topology()?.find_feature(feature_finder().rounded())?
+            assert near(change_edge(s, round, .Sharp)?.volume(), sharp.volume(), 2e-3)
+            let half = fillet(sharp, sharp.edges_at([v3(6.0, 0.0, z)])?, 1.0)?.volume()
+            assert near(change_edge(s, round, .Round { radius: 1.0 })?.volume(), half, 2e-3)
+        }
     }
 }

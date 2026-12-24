@@ -108,9 +108,11 @@ What is not found:
 - A hole with 3 to 14 sides is a pocket with so many sides. From 9 sides on, the line says `maybe a coarse circle`
 - A round or cone of one or two facets stays flat
 - A blend whose radius changes by 1 percent or more along it, and a round that scaling in one direction squeezed by 2 percent or
-  more. In a text file such a squeezed round can still show as rounds of nearly its size. A round of one radius is in the list
-  also where no cylinder, ball or torus describes it, as at the foot of a boss on a round wall. There coarse facets leave the
-  radius open by up to 2 percent
+  more along one of its walls. Squeezed toward the middle of the edge, it stays within 0.05 percent of a round one for longer,
+  up to 10 percent, and then the list has the radius that fits. In a text file a squeezed round can still show as rounds of
+  nearly its size
+- In a file, a round of about 1 mm or less along a round wall, as at the foot of a boss on a pipe. Larger ones are in the list,
+  and those of the part that you built, too. Coarse facets leave the radius open by up to 2 percent there
 - A pocket whose walls lean, or whose mouth is no closed line in one plane
 - In a text file with two decimals, small holes, countersinks and rounds. Three decimals are enough for most parts. Where a part
   has slivers, such few decimals can fold them over each other, and then `to_solid` fails with `Tangled`
