@@ -405,8 +405,10 @@ impl WallReach {
             left_out = left_out.max(gone);
         }
         let error = self.error_of(&solid, &facets, cell)?;
+        // the solid itself says how far off it can be, which a missing part adds to
+        let off = error.max(left_out) + s.blur_under(kept);
         Ok(Walled {
-            solid,
+            solid: solid.with_blur_raised(off),
             way: WallWay::Grid(GridMade {
                 cell,
                 error,

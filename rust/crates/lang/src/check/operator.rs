@@ -220,6 +220,9 @@ impl Checker<'_> {
                         Type::Text | Type::Truth | Type::Enum(_) if !equality => {
                             "only `==` and `!=` work on it, as it has no order"
                         }
+                        Type::Point2 | Type::Point3 if equality => {
+                            "write `a.distance_to(b) < 0.001mm`"
+                        }
                         Type::Geometry(_) => "compare sizes of them, such as a volume or a place",
                         _ => "look at its cases or its parts with `match`",
                     };

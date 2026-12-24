@@ -104,8 +104,12 @@ fn held(
     let made = s.layer_on_grid(kept, what, depth, cell).unwrap();
     assert!(made.solid.to_mesh().to_solid().is_ok(), "not closed");
     assert_eq!(made.solid.self_crossing(), Ok(None));
-    let error = by_grid(&made).error;
+    let GridMade {
+        error, left_out, ..
+    } = by_grid(&made);
     assert!(error <= most, "{error} mm off");
+    // checks ask the solid itself
+    assert!(made.solid.most_grid_error() >= error.max(left_out));
     made
 }
 

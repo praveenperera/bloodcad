@@ -2,6 +2,8 @@
 
 mod shells {
     mod any;
+    mod cones;
+    mod facets;
     #[path = "../edges/foot.rs"]
     mod foot;
     mod hollows;

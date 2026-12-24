@@ -1,0 +1,44 @@
+//! A door hinge of two leaves and a pin that slides in from one end
+
+/// Outside of the barrel to the side of each leaf
+input reach: Length = 36mm in 32mm..=60mm
+
+let long = 60mm
+/// One of the five sections of the barrel, and the way from one to the next
+let section = 11.6mm
+let step = section + 0.5mm
+
+fn build() -> Result<Design> {
+    let left = leaf(sections: [0, 2, 4], others: [1, 3])?
+    // the right leaf is made toward -x as well and then turned over the pin
+    let right = leaf(sections: [1, 3], others: [0, 2, 4])?.moved(turn(180deg, around: Z))?
+    let shaft = rod(radius: 2.5mm, from: -30mm, to: 30mm)?
+    let head = rod(radius: 4.5mm, from: 30.2mm, to: 32.2mm)?
+    let neck = rod(radius: 2.5mm, from: 29mm, to: 31mm)?
+    let left = part("left", left)?
+    let right = part("right", right)?
+    let pin = part("pin", shaft.join(neck)?.join(head)?, print: turn(-90deg, around: X))?
+    design(
+        parts: [left, right, pin],
+        fits: [clearance(left, pin, gap: 0.2mm)?, clearance(right, pin, gap: 0.2mm)?, clearance(left, right, gap: 0.5mm)?],
+    )
+}
+
+/// The leaf toward -x with these sections of the barrel. It ends in a flat face beside the others
+fn leaf(sections: List<Int>, others: List<Int>) -> Result<Solid> {
+    let plate = block(from: (-reach, -long / 2, 0mm), to: (0mm, long / 2, 4mm))?
+    let gaps = for i in others { block(from: (-6.5mm, start(i) - 0.5mm, -1mm), to: (1mm, start(i) + section + 0.5mm, 5mm))? }
+    let screws = for y in [-18mm, 18mm] { cylinder(radius: 2.25mm, height: 6mm, at: (-22mm, y, -1mm))? }
+    let barrel = for i in sections { rod(radius: 6mm, from: start(i), to: start(i) + section)? }
+    plate.cut_all(gaps.concat(screws))?.join(join_all(barrel)?)?.cut(rod(radius: 2.7mm, from: -31mm, to: 31mm)?)
+}
+fn start(i: Int) -> Length { -long / 2 + step * i }
+
+/// A bar along the axis of the pin
+fn rod(radius: Length, from: Length, to: Length) -> Result<Solid> {
+    bar(from: (0mm, from, 6mm), to: (0mm, to, 6mm), radius: radius).solid()
+}
+fn block(from: Point3, to: Point3) -> Result<Solid> {
+    let size = to - from
+    box(width: size.x, depth: size.y, height: size.z, center: from + size / 2)
+}

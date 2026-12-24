@@ -123,7 +123,6 @@ None of these is started. They stand by what they are for.
 | Joints | `joint`, `joint_ball`, `joint_bayonet`, `joint_box_hinge`, `joint_hinge`, `joint_hinge_pin`, `joint_latch`, `joint_latch_change`, `joint_lid`, `joint_pocket`, `joint_slide`, `joint_snap`, `joint_tongue` |
 | Motion | `motion`, `motion_drop`, `motion_looks`, `motion_path`, `motion_rest` |
 | Measuring and printing | `printing_direction` |
-| Repair | `repair`, `repair_cut`, `repair_doubt`, `repair_flaps`, `repair_holes`, `simplify`, `simplify_ground`, `simplify_proof`, `simplify_thin` |
 | Messages | `show`, which is `Display` here |
 
 ## A fault of Blood that Rust does not have

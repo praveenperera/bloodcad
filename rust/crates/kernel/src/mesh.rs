@@ -1,6 +1,7 @@
 //! Triangles as a file or a calculation gives them
 
 pub(crate) mod alike;
+pub(crate) mod edges;
 
 use std::collections::HashMap;
 

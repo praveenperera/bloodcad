@@ -4,7 +4,7 @@ use std::rc::Rc;
 use std::slice;
 
 use super::expr::{Branch, Want, same_kind};
-use super::{Checked, Checker, Steps, Told, Typed, article};
+use super::{Checked, Checker, IfUnread, Steps, Told, Typed, article};
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
 use crate::kinds::{AnyCode, Code, Kind, KindId, Record as RecordValue, Text, Variant, each};
 use crate::machine::Machine;
@@ -277,7 +277,7 @@ impl Checker<'_> {
                     ty: ty.clone(),
                     code: place,
                 };
-                self.keep(name, value, &mut look.steps, false);
+                self.keep(name, value, &mut look.steps, IfUnread::Tell);
                 Some(Pat::Any)
             }
             PatternKind::Bool(value) => {

@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::bounds::Bounds;
 use crate::budget::Limit;
-use crate::error::ShapeErrorKind::{InsideOut, Tangled};
+use crate::error::ShapeErrorKind::{InsideOut, Open, Tangled};
 use crate::ids::{Id, PointId, Side, Table, Triangle, id};
 use crate::offset::error::OffsetError;
 use crate::offset::layer::{Layer, LayerSide};
@@ -116,6 +116,11 @@ impl Layer<'_> {
             self.slabs(&plan, patch, &mut out)?;
         }
         self.wedges(&plan, &mut out)?;
+        // a wall over a face from a grid is as far off as that face
+        let blur = self.solid.blur_under(self.kept);
+        if blur > 0.0 {
+            out = out.into_iter().map(|s| s.with_blur(blur)).collect();
+        }
         Ok(out)
     }
 
@@ -136,8 +141,9 @@ impl Layer<'_> {
                     out.push(made);
                     return Ok(());
                 }
-                // one that runs through itself can also come out with no volume, or less
-                Err(OffsetError::Shape(e)) if matches!(e.kind, Tangled | InsideOut) => {}
+                // one that runs through itself can also come out with no volume or less, or go twice
+                // along the same side
+                Err(OffsetError::Shape(e)) if matches!(e.kind, Tangled | InsideOut | Open) => {}
                 Err(e) => return Err(e),
             }
         }

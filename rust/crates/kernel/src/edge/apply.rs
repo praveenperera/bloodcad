@@ -11,7 +11,7 @@ use crate::edge::walk::SAME_FACE;
 use crate::edge::work::{EdgeChain, EdgeForm, EdgeWork, Turn};
 use crate::error::ShapeErrorKind;
 use crate::gap::{point_triangle_gap2, segment_gap2};
-use crate::ids::{Id, PointId, Table, Triangle};
+use crate::ids::{Id, PointId, Side, Table, Triangle};
 use crate::mesh::height_and_normal;
 use crate::solid::{Shell, Shells, Solid};
 use crate::tolerance::{LEVEL, SPECK};
@@ -21,6 +21,10 @@ use crate::vector::V3;
 /// How far a point on a flat face may be off the result, in mm. A round that has gone past it by
 /// 0.02 mm is so far away
 const FLAT_CONTACT: f64 = 1e-4;
+
+/// In the corner of a box the ball moves by the root of 3 times the error of the faces, and along an
+/// edge by the root of 2 times
+const MORE_AT_CORNERS: f64 = 1.25;
 
 /// The surface of a solid, to ask what lies near a point
 struct Skin<'a> {
@@ -125,9 +129,12 @@ impl EdgeWork<'_> {
             old: Skin::of(self.solid),
         };
         step.check_change(turn)?;
+        let blur = self.blur(&chains);
+        let marked = (blur > 0.0).then(|| made.tool.clone().with_blur(blur));
+        let tool = marked.as_ref().unwrap_or(&made.tool);
         let raw = match turn {
-            Turn::Outer => self.solid.cut(&made.tool)?,
-            Turn::Inner => self.solid.union(&made.tool)?,
+            Turn::Outer => self.solid.cut(tool)?,
+            Turn::Inner => self.solid.union(tool)?,
         };
         let result = step.without_slivers(step.without_chips(raw)?)?;
         if step.shows_back(&result) {
@@ -135,6 +142,25 @@ impl EdgeWork<'_> {
         }
         step.check_contacts(&result)?;
         Ok(result.proven_near(self.solid, made.tool.bounds())?)
+    }
+}
+
+impl EdgeWork<'_> {
+    /// How far the new faces may be off because a grid put the ones beside them off
+    ///
+    /// The ball that touches two faces moves by more than they do, the more so the sharper the edge
+    /// is
+    fn blur(self, chains: &Table<ChainId, EdgeChain>) -> f64 {
+        let s = self.solid;
+        let beside = |&h: &Side| {
+            let sides = [h.triangle(), s.pair()[h].triangle()];
+            let [one, other] = sides.map(|t| s.normal(t).unit());
+            let error = sides.map(|t| s.grid_error(s.face_numbers()[t]));
+            let error = error[0].max(error[1]);
+            error * MORE_AT_CORNERS * (2.0 / (1.0 + one.dot(other)).max(1e-3)).sqrt()
+        };
+        let sides = chains.iter().flat_map(|c| &c.sides);
+        sides.map(beside).fold(0.0, f64::max)
     }
 }
 

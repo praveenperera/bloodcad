@@ -1,0 +1,24 @@
+//! A corner brace: three plates that meet, with a wide round inside and soft edges outside
+
+/// The side of each plate
+input side: Length = 60mm in 50mm..=120mm
+
+let thick = 8mm
+
+fn build() -> Result<Design> {
+    let floor = box(width: side, depth: side, height: thick, center: (side / 2, side / 2, thick / 2))?
+    let left = box(width: thick, depth: side, height: side, center: (thick / 2, side / 2, side / 2))?
+    let back = box(width: side, depth: thick, height: side, center: (side / 2, thick / 2, side / 2))?
+    let plates = floor.join(left)?.join(back)?
+    let filled = plates.fillet(edges().concave(), radius: 8mm)?
+    let soft = filled.fillet(edges().straight().convex(), radius: 2mm)?
+
+    // the holes come last, so that their rims stay sharp
+    let at = 38mm
+    let holes = [
+        bar(from: (at, at, -1mm), to: (at, at, thick + 1mm), radius: 2.5mm).solid()?,
+        bar(from: (at, -1mm, at), to: (at, thick + 1mm, at), radius: 2.5mm).solid()?,
+        bar(from: (-1mm, at, at), to: (thick + 1mm, at, at), radius: 2.5mm).solid()?,
+    ]
+    design(parts: [part("part", soft.cut_all(holes)?)?])
+}

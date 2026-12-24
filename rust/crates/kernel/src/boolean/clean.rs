@@ -166,6 +166,24 @@ impl Solid {
     }
 }
 
+impl Solid {
+    /// The same faces on triangles with other corners and neighbors, without those that are `gone`
+    pub(crate) fn rewoven(
+        &self,
+        weaving: &Weaving,
+        gone: &Table<Triangle, bool>,
+        faces: &Faces,
+    ) -> Self {
+        let lists = Lists {
+            points: self.points(),
+            corners: &weaving.corners,
+            pair: &weaving.pair,
+            face: self.face_numbers(),
+        };
+        lists.packed(gone, faces, &Table::new())
+    }
+}
+
 /// A surface with triangles that are gone
 struct Lists<'a> {
     points: &'a Table<PointId, V3>,

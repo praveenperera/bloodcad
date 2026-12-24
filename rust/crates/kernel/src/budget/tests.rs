@@ -14,6 +14,8 @@ use crate::mesh::Mesh;
 use crate::path::Loop;
 use crate::primitive::{RingOptions, sphere};
 use crate::profile::Profile;
+use crate::repair::{RepairErrorKind, RepairOptions};
+use crate::simplify::{FewerOptions, SimplifyErrorKind};
 use crate::solid::Draft;
 use crate::sweep::{Section, loft};
 use crate::tolerance::{SPECK, Tolerance};
@@ -113,4 +115,41 @@ fn a_long_search_for_surfaces_ends_soon_after_another_thread_asks() {
     let read = mesh.to_solid().unwrap();
     assert_eq!(read.find_surfaces(None).unwrap().len(), 1);
     assert_stops(|| read.find_surfaces(None));
+}
+
+#[test]
+fn a_long_thinning_ends_soon_after_another_thread_asks() {
+    let fine = RingOptions {
+        tolerance: Tolerance::new(0.002, 2.0).unwrap(),
+        ..RingOptions::default()
+    };
+    let ball = sphere(20.0, fine).unwrap();
+    assert_stops(|| {
+        let made = ball.with_fewer_triangles(0.05, &FewerOptions::default());
+        made.map(|made| made.removed).map_err(|e| match e.kind {
+            SimplifyErrorKind::OverBudget(limit) => limit.into(),
+            other => panic!("{other}"),
+        })
+    });
+}
+
+#[test]
+fn a_long_repair_ends_soon_after_another_thread_asks() {
+    let fine = RingOptions {
+        tolerance: Tolerance::new(0.0005, 0.6).unwrap(),
+        ..RingOptions::default()
+    };
+    let ball = sphere(20.0, fine).unwrap();
+    let places: Vec<_> = ball.places().skip(1).collect();
+    let open = Mesh::from_places(&places).unwrap();
+    let options = RepairOptions::default();
+    assert_eq!(open.repair(&options).unwrap().report.holes.len(), 1);
+    assert_stops(|| {
+        let made = open.repair(&options);
+        made.map(|made| made.solid.triangle_count())
+            .map_err(|e| match e.kind {
+                RepairErrorKind::Shape(kind) => kind.into(),
+                other => panic!("{other}"),
+            })
+    });
 }

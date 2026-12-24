@@ -1,0 +1,24 @@
+//! A cover plate for the wall: four countersunk screws around a hole for cables
+
+/// Between the screws, along the plate
+input apart: Length = 64mm in 40mm..=200mm
+
+let thickness = 5mm
+
+fn build() -> Result<Design> {
+    let outside = rounded_rectangle(width: apart + 16mm, height: 50mm, radius: 6mm)?
+    let blank = outside.cut(circle(radius: 10mm)?)?.extrude(thickness)?
+    let places = [(-1, -1), (-1, 1), (1, -1), (1, 1)]
+    let plate = for (x, y) in places with body = blank {
+        body.cut(screw(at: (x * apart / 2, y * 17mm))?)?
+    }
+    design(parts: [part("part", plate)?])
+}
+
+/// The room for a screw of 4.5 mm that goes in from the front, with its head flush
+fn screw(at: Point2) -> Result<Solid> {
+    let shank = cylinder(radius: 2.25mm, height: thickness + 2mm, at: (at.x, at.y, -1mm))?
+    // the head begins 1 mm in front of the plate, so that no thin skin stays
+    let head = cone(bottom: 2.25mm, top: 5.5mm, height: 3.25mm, at: (at.x, at.y, thickness - 2.25mm))?
+    shank.join(head)
+}

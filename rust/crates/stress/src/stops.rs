@@ -10,11 +10,12 @@ use std::time::{Duration, Instant};
 
 use bloodcad_kernel::trig::{sin, sin_cos};
 use bloodcad_kernel::{
-    Affine, Affine2, BarRadius, Budget, CornerCut, CornerJoin, Direction, Drawing, FillRule, Font,
-    FrameOptions, FreePatch, FreeSurface, GripOptions, HeightMap, Loop, ORIGIN, OverhangAngle,
-    PatchOptions, Plane, PlaneName, Profile, RectanglePosition, RoundOptions, Section, ShapeError,
-    Skin, Solid, SurfaceOptions, Taper, TextOptions, TextureOptions, TextureSpan, Tolerance, V2,
-    V3, WallSide, WallWay, Wire, cylinder, extrude, frame, loft, revolve, v2, v3,
+    Affine, Affine2, BarRadius, Budget, CornerCut, CornerJoin, Direction, Drawing, FewerOptions,
+    FillRule, Font, FrameOptions, FreePatch, FreeSurface, GripOptions, HeightMap, Loop, Mesh,
+    ORIGIN, OverhangAngle, PatchOptions, Plane, PlaneName, Profile, RectanglePosition,
+    RepairOptions, RoundOptions, Section, ShapeError, Skin, Solid, SurfaceOptions, Taper,
+    TextOptions, TextureOptions, TextureSpan, Tolerance, V2, V3, WallSide, WallWay, Wire, cylinder,
+    extrude, frame, loft, revolve, v2, v3,
 };
 use eyre::{Result, WrapErr, bail};
 
@@ -713,6 +714,28 @@ pub const TASKS: &[Task] = &[
                 if case.any()?.way == WallWay::Exact {
                     bail!("made without a grid");
                 }
+                Ok(())
+            }))
+        },
+    },
+    Task {
+        name: "take triangles from a ball",
+        start: || {
+            let ball = large_ball(60_000.0)?;
+            Ok(Box::new(move || {
+                ball.with_fewer_triangles(0.05, &FewerOptions::default())?;
+                Ok(())
+            }))
+        },
+    },
+    Task {
+        name: "repair a ball with a hole",
+        start: || {
+            let ball = large_ball(300_000.0)?;
+            let places: Vec<[V3; 3]> = ball.triangles().skip(1).map(|t| ball.triangle(t)).collect();
+            let open = Mesh::from_places(&places)?;
+            Ok(Box::new(move || {
+                open.repair(&RepairOptions::default())?;
                 Ok(())
             }))
         },

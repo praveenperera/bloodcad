@@ -20,9 +20,14 @@ pub fn line(fields: Vec<(&'static str, Json)>) -> String {
 
 /// The answer of a command that could not start
 pub fn failure(code: Code, message: &str, hint: &str, json: bool) -> Answer {
+    failure_of(code.text(), message, hint, json)
+}
+
+/// The same for a code of the SDK
+pub fn failure_of(code: &str, message: &str, hint: &str, json: bool) -> Answer {
     let text = if json {
         let problem = Json::Object(vec![
-            ("code", code.text().into()),
+            ("code", code.into()),
             ("severity", "error".into()),
             ("message", message.into()),
             ("hint", hint.into()),
@@ -32,7 +37,7 @@ pub fn failure(code: Code, message: &str, hint: &str, json: bool) -> Answer {
             ("problems", Json::List(vec![problem])),
         ])
     } else {
-        format!("error[{}]: {message}\n  hint: {hint}\n", code.text())
+        format!("error[{code}]: {message}\n  hint: {hint}\n")
     };
     Answer {
         text,

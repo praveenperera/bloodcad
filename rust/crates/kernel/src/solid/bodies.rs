@@ -163,7 +163,7 @@ impl Solid {
         Ok(surfaces.iter().map(Self::to_mesh).collect())
     }
 
-    fn split_shells(&self, shells: &Shells) -> Result<Table<Shell, Self>, Limit> {
+    pub(crate) fn split_shells(&self, shells: &Shells) -> Result<Table<Shell, Self>, Limit> {
         let members = shells.members(|shell| shell);
         let parts = self.taken_apart(members.iter(), |own| self.faces.taken_from(own))?;
         Ok(parts.into())

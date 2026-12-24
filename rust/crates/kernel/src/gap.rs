@@ -165,7 +165,7 @@ fn closest_on_segments([a, b]: [V3; 2], [c, d]: [V3; 2]) -> [V3; 2] {
 }
 
 /// The points of two triangles that are closest to each other
-fn closest_on_triangles(p: [V3; 3], q: [V3; 3]) -> [V3; 2] {
+pub(crate) fn closest_on_triangles(p: [V3; 3], q: [V3; 3]) -> [V3; 2] {
     if let Some(x) = pierce_point(p, q).or_else(|| pierce_point(q, p)) {
         return [x, x];
     }

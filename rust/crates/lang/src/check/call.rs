@@ -6,8 +6,9 @@ use std::rc::Rc;
 use bloodcad_units::UNITS;
 
 use super::core::Rest;
+use super::fit::solid_hint;
 use super::show::debugged;
-use super::{Checked, Checker, Signature, Told, Typed, article, core};
+use super::{Checked, Checker, Local, Signature, Told, Typed, article, core};
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
 use crate::host::{Function, Parameter};
 use crate::kinds::{
@@ -43,6 +44,13 @@ impl Checker<'_> {
         }
         if let Some(function) = self.model_function(&name.text) {
             return self.call_model(name, &function, None, arguments, span);
+        }
+        // a closure is refused where it is made, so its calls have nothing to add
+        let told = |own: &&mut Local| own.name == name.text && own.value.is_none();
+        if let Some(own) = self.body.locals.iter_mut().rev().find(told) {
+            own.used = true;
+            self.check_loose(arguments);
+            return Err(Told);
         }
         if self.types.contains_key(&name.text) {
             let ty = self.model_type(&name.text, name.span)?;
@@ -367,9 +375,17 @@ impl Checker<'_> {
                 ),
             );
             let found = receiver.value.ty.to_string();
-            let hint = described(&receiver.value.ty, &takes, &name.text)
+            let hint = other_shape(&receiver.value.ty, &takes, &name.text)
+                .map(String::from)
+                .or_else(|| described(&receiver.value.ty, &takes, &name.text))
                 .or_else(|| habit(&name.text).map(String::from))
-                .unwrap_or_else(|| format!("`bloodcad calls {found}` lists what works on it"));
+                .unwrap_or_else(|| {
+                    let there = match &receiver.value.ty {
+                        Type::Option(inner) => format!("it may be missing. Write `.ok_or(\"why it has to be there\")?` or `.or(other)` first, and `bloodcad calls {inner}`"),
+                        _ => format!("`bloodcad calls {found}`"),
+                    };
+                    format!("{there} lists what works on it")
+                });
             return self.tell(
                 problem
                     .mismatch(format!("one of {known}"), found)
@@ -1336,6 +1352,11 @@ impl Checker<'_> {
             .map(|(own, _)| *own)
             .collect();
         let hint = match nearest(&name.text, left.iter().copied()) {
+            _ if argument_habit(function, &name.text).is_some() => {
+                argument_habit(function, &name.text)
+                    .unwrap_or_default()
+                    .to_string()
+            }
             Some(near) => format!("write `{near}:`"),
             None if left.is_empty() => format!(
                 "leave it out. `{function}` takes {}",
@@ -1345,7 +1366,10 @@ impl Checker<'_> {
                     names.join(", ")
                 }
             ),
-            None => format!("the names that are left are {}", left.join(", ")),
+            None => match left.as_slice() {
+                [one] => format!("the only name that is left is `{one}`"),
+                left => format!("the names that are left are {}", left.join(", ")),
+            },
         };
         let problem = Diagnostic::new(
             ErrorCode::UnknownArgument,
@@ -1443,6 +1467,12 @@ impl Checker<'_> {
         )
         .mismatch(names, "nothing");
         problem.hint = Some(match host {
+            Some(_) if function == "revolve" => {
+                "write `drawing.revolve(around: Z, on: FRONT)?` for a turned part. The x of the drawing is the distance from the axis, and its y the height".to_string()
+            }
+            Some(_) if matches!(missing[..], [Parameter { ty: Type::Geometry(KindId::EdgeChoice), .. }]) => {
+                "say which edges, as in `edges().along(Z)` or `edges().convex()`".to_string()
+            }
             Some(host) => format!("the call is `{}`", host.signature()),
             None => format!(
                 "add {}",
@@ -1516,6 +1546,34 @@ fn works_on(candidates: &[Function]) -> Vec<Type> {
         .collect()
 }
 
+/// What to write for a call that works on another shape, which this one can become or has a call of its own for
+fn other_shape(found: &Type, takes: &[Type], name: &str) -> Option<&'static str> {
+    if name == "direction" && matches!(found, Type::Tuple(_)) {
+        return Some(
+            "write a point, such as `direction(toward: (1mm, 0mm, 1mm))?`, or `(cos(turn) * 1mm, sin(turn) * 1mm, 0mm)`. Only its way counts, not how far it is",
+        );
+    }
+    let is_flat = matches!(found, Type::Geometry(KindId::Drawing | KindId::Loop));
+    if is_flat && name == "with_holes" {
+        return Some(
+            "it is no single loop any more. Write `drawing.cut(hole)?`, or for a list `for hole in holes with rest = drawing { rest.cut(hole)? }`",
+        );
+    }
+    if is_flat && name == "cut_all" {
+        return Some(
+            "write `outline.with_holes(loops)?` for a loop, or `for hole in holes with rest = drawing { rest.cut(hole)? }`",
+        );
+    }
+    if is_flat && name == "join_all" {
+        return Some("write `for other in others with all = drawing { all.join(other)? }`");
+    }
+    if is_flat && name == "filled" {
+        return Some("leave `.filled()` out. A closed loop is an area already");
+    }
+    let is_for_solids = takes.contains(&Type::Geometry(KindId::Solid));
+    is_for_solids.then(|| solid_hint(found)).flatten()
+}
+
 /// What to write for a condition on faces, edges or corners that stands behind a solid or a list, and not in a description
 fn described(found: &Type, takes: &[Type], name: &str) -> Option<String> {
     let found = match found {
@@ -1584,11 +1642,43 @@ fn unit_habit(name: &str, ty: Option<&Type>) -> Option<String> {
     }
 }
 
+/// What to write for an argument that a call has elsewhere, and here has another name or form
+fn argument_habit(function: &str, name: &str) -> Option<&'static str> {
+    Some(match (function, name) {
+        ("cylinder", "axis" | "along" | "direction" | "facing" | "on" | "to" | "around") => {
+            "it stands upright. For another way write `bar(from: (0mm, 0mm, 0mm), to: (9mm, 0mm, 0mm), radius: 1mm).solid()?`"
+        }
+        ("cone", "axis" | "along" | "direction" | "facing" | "on" | "around") => {
+            "it stands upright. Turn it behind the call, with `.moved(turn(90deg, around: Y))?`"
+        }
+        ("plane", "x" | "right" | "x_axis" | "x_direction" | "along") => {
+            "write it behind the call, as in `plane(at: (0mm, 0mm, 0mm), facing: -Y)?.with_x(X)?`"
+        }
+        ("slot", "length" | "width" | "height" | "depth" | "size") => {
+            "for a hole that is longer than wide, extrude `rounded_rectangle(width: 10mm, height: 3mm, radius: 1.5mm)?`, with half of its width as the radius"
+        }
+        ("cylinder" | "sphere" | "circle" | "bar", "diameter" | "d" | "width") => {
+            "write `radius:`, with half of the diameter"
+        }
+        ("box" | "sphere", "at" | "origin" | "position") => {
+            "write `center:`, with the point in its middle"
+        }
+        (
+            "circle" | "ellipse" | "rectangle" | "rounded_rectangle",
+            "center" | "middle" | "origin" | "position",
+        ) => "write `at:`, with the point in its middle",
+        ("cylinder" | "cone", "center" | "origin" | "position" | "base") => {
+            "write `at:`, with the middle of its foot"
+        }
+        _ => return None,
+    })
+}
+
 /// What to write for a call that other languages and CAD programs have under another name
 pub fn habit(name: &str) -> Option<&'static str> {
     Some(match name {
         "unwrap" | "expect" => {
-            "write `?` for a step that can fail, and `value.or(other)` for a value that may be missing"
+            "write `?` for a step that can fail, and `value.ok_or(\"reason\")?` or `value.or(other)` for a value that may be missing"
         }
         "unwrap_or" | "unwrap_or_else" => "write `value.or(other)`",
         "clone" | "to_owned" | "borrow" | "copy" => {
@@ -1615,14 +1705,20 @@ pub fn habit(name: &str) -> Option<&'static str> {
         "ball" => "write `sphere(radius: 1mm, center: (0mm, 0mm, 0mm))?`",
         "square" | "rect" => "write `rectangle(width: 1mm, height: 1mm)?`",
         "linear_extrude" | "extruded" => "write `drawing.extrude(1mm)?`",
-        "rotate_extrude" | "lathe" => "write `drawing.revolve(around: Y)?`",
+        "rotate_extrude" | "lathe" => "write `drawing.revolve(around: Z, on: FRONT)?`",
         "move_to" | "start" | "begin" => "write `path(from: (0mm, 0mm))?`",
         "line_to" => "write `path.line((1mm, 2mm))?`",
         "curve_to" | "bezier" | "spline" => {
             "write `path.curve(leave: (1mm, 0mm), arrive: (2mm, 1mm), to: (2mm, 2mm))?`"
         }
-        "fillet" | "chamfer" | "bevel" | "rounded" | "beveled" => {
-            "round the drawing before it becomes a solid: `drawing.rounded(1mm)?`, or `drawing.beveled(1mm)?` for straight corners"
+        "round_edges" | "fillet_edges" | "rounded" => {
+            "write `a.fillet(edges().along(Z), radius: 1mm)?` for a solid, and `drawing.rounded(1mm)?` for a drawing"
+        }
+        "bevel" | "chamfer_edges" | "beveled" => {
+            "write `a.chamfer(edges().along(Z), size: 1mm)?` for a solid, and `drawing.beveled(1mm)?` for a drawing"
+        }
+        "remove_faces" | "delete_faces" | "delete_face" | "defeature" => {
+            "write `a.without_faces(faces().cylinder().with_radius(2mm))?`"
         }
         "select" | "select_faces" | "filter_by" | "get_face" | "top" | "top_face" => {
             "write `a.find_face(faces().facing(Z))?`, or `a.first_face(faces().flat(), .Farthest(Z))?` for the highest one"
@@ -1638,8 +1734,17 @@ pub fn habit(name: &str) -> Option<&'static str> {
         "knurl" | "knurled" | "grip" => {
             "write `a.gripped(on: a.skin_at(at: place, up: Z)?, length: 10mm)?.solid`"
         }
+        "inlay" | "inset_text" => {
+            "write `a.inlaid(drawing, on: a.skin_at(at: place, up: Z)?, depth: 1mm)?`, which gives a `body` and an `inlay`"
+        }
+        "truss" | "space_frame" => {
+            "write `frame([bar(from: (0mm, 0mm, 0mm), to: (9mm, 0mm, 0mm), radius: 1mm)])?`"
+        }
         "shell" | "hollow" | "hollowed" => {
             "cut the room out with `a.cut(b)?`, or write `a.voxel_shell(wall: 2mm, cell: 0.5mm)?` for a shape with many curves"
+        }
+        "import_step" | "load_step" | "read_stp" => {
+            "declare `input motor: File = \"motor.step\"` and write `motor.read_step()?.body(\"motor\")?.solid()?`"
         }
         "import" | "import_stl" | "import_svg" | "load" | "load_stl" | "load_svg" | "open"
         | "read_file" => {

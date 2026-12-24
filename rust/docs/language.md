@@ -9,6 +9,7 @@ bloodcad check models/starter.bcad --ends                           # also with 
 bloodcad export models/starter.bcad width=80mm --out out/starter    # the same, then write the files
 bloodcad calls Solid                                                # what makes a Solid and what works on one
 bloodcad explain open_path                                          # what a code in an error means, with an example
+bloodcad listing motor.step                                         # what is in a STEP file: bodies, sizes, holes, shafts
 bloodcad fmt models/starter.bcad                                    # format in place
 ```
 
@@ -83,7 +84,7 @@ from the folder of the model. A path that the caller gives goes from where the c
 - Quantities: `Length`, `Area`, `Volume`, `Angle`, `Mass`, `Time`, `Temperature`, `Force`, `Pressure`, `Density`, `Torque`. A product or
   a power of them is a type too, as in `Length^4`. Arithmetic keeps track: `2mm * 3mm` is an `Area`, `6mm / 3mm` a `Number`
 - An `Angle` is no number. `turn.radians()` makes one, and `sin(turn)` takes the angle itself
-- `Int` fits where a `Number` is expected. `/` always gives a `Number`, so `i / 7` is exact. `a.div(b)` and `a % b` stay whole
+- `Int` fits where a `Number` is expected. `/` always gives a `Number`, so `i / 7` is exact. `a.div(b)` and `a % b` stay whole. A list fits where its elements do
 - A bare `0` fits every quantity, since zero of any unit is the same. As a factor it is a plain number like any
   other: `0 * 5mm` is a `Length`. A name for it fits none: `let x = 0` is an `Int`
 - `(x, y)` is a `Point2` and `(x, y, z)` a `Point3`, both of lengths. Points add, subtract and scale, and have `.x`, `.y`, `.z`
@@ -105,12 +106,27 @@ So two lengths cannot be swapped without a word. The sizes and places of shapes 
 meant as the diameter. `bloodcad calls circle` shows the names. The three parts of `rgb(255, 80, 0)` go in order. Arguments of type `Option<T>` may be left out, and take a plain `T`. Records and cases are made the same way:
 `Hole(at: (0mm, 0mm), radius: 2mm)`, `.Countersink(radius: 3mm, angle: 90deg)`.
 
+## Drawings and solids
+
+- `rectangle`, `circle`, `rounded_rectangle`, `polygon(points)?` and `path(from)?.line(to)?..close()?` give a `Loop`. All but the last two lie around
+  the origin, or around a point as in `circle(radius: 2mm, at: (9mm, 0mm))?`. Loops and drawings join and cut each other,
+  and `outline.with_holes(loops)?` takes many holes at once
+- `drawing.extrude(5mm)?` goes up from the ground. `on: plane` puts the drawing elsewhere: `GROUND` faces up, `FRONT` faces -Y with the y of the drawing
+  upward, and `SIDE` faces X. `FRONT.moved((0mm, 10mm, 0mm))?` is farther back, and `plane(at, facing)?` is any other. The y of a
+  drawing goes up on every plane that is not level, and `.with_x(X)?` turns it there
+- `half.revolve(around: Z, on: FRONT)?` makes a turned part from half of its section, with the distance from the axis as x and the height as y
+- `cylinder` and `cone` stand upright at a point. `bar(from: a, to: b, radius: 2mm).solid()?` lies or leans, as for a hole from the side
+- `solid.moved((0mm, 0mm, 5mm))?` shifts, `solid.moved(turn(30deg, around: Z))?` turns, and `mirror(through: plane)` mirrors
+
 ## Steps that can fail
 
 A call that can fail gives a `Result`. `?` takes the value out, or ends the function with the `Fault`. Leaving a `Result` unused is an error,
-also when it has a name that nothing reads or lies in a list or record. A name that begins with `_` says that a failure does not matter.
+also when it has a name that nothing reads or lies in a list or record. The same holds for a parameter
+that takes a `Result` and never looks at it. A name that begins with `_` says that a failure does not matter.
 A function that returns `Result<T>` may end in a `T` or in a `Result<T>`. `ensure(wall < width / 4, "the walls leave no room")?` refuses sizes
-that do not go together, and `return Err(fault("why"))` ends a function anywhere. To go on after a fault, `match` it:
+that do not go together, and `return Err(fault("why"))` ends a function anywhere. A value that may be missing, an
+`Option`, becomes one that can fail with `value.ok_or("why it has to be there")?`, or another value with `value.or(other)`. To go on after a
+fault, `match` it:
 
 ```text
 match body.cut(room) {
@@ -171,6 +187,38 @@ fn build() -> Result<Design> {
 
 `bloodcad calls FaceFinder` lists all conditions, `bloodcad calls Solid` all questions to a solid, and `bloodcad calls Surface` the cases.
 
+## Rounds and chamfers
+
+```bcad
+//! A plate with a post, and nothing on it that scratches
+
+/// Along the plate
+input width: Length = 60mm in 40mm..=200mm
+
+fn build() -> Result<Design> {
+    let plate = box(width, depth: 40mm, height: 6mm, center: (0mm, 0mm, 3mm))?
+    let post = cylinder(radius: 6mm, height: 20mm, at: (0mm, 0mm, 0mm))?.named("post")?
+    let part = plate.join(post)?
+
+    // the uprights of the plate, the foot of the post, and its rim
+    let part = part.fillet(edges().straight().along(Z), radius: 5mm)?
+    let part = part.fillet(edges().round().concave().with_radius(6mm), radius: 3mm)?
+    let part = part.chamfer(edges().beside(faces().named("post")).beside(faces().facing(Z)).convex(), size: 1mm)?
+    design(parts: [part("post", part)?])
+}
+```
+
+- `part.fillet(edges, radius)?` rounds edges as a ball would that rolls along both faces, and `part.chamfer(edges, size)?` cuts them flat. The
+  edges are a description such as `edges().along(Z)`, one that was found, or those of `find_edges`. Outward edges lose material, and inward ones,
+  such as the foot of a post, gain some
+- An edge that goes on smoothly is one edge, such as the outline of a rounded box. Choose all edges that meet at a corner in one step, so that
+  the ball rounds the corner too
+- A size that does not fit is refused with the place and a size that works. `part.fillet_room(edges, most: 8mm)?` looks for the largest one
+- `fillet_each([round_of(a, radius: 1mm), round_of(b, radius: 2mm)])` gives edges radii of their own, `fillet_varying(edge, stops: [radius_at(0, 1mm),
+  radius_at(1, 3mm)])` changes the radius along an edge, and `chamfer_from(edges, faces: top, on: 1mm, across: .Angle(60deg))` cuts unevenly
+- `part.without_faces(faces().cylinder().with_radius(5mm))?` takes rounds, holes, pockets and bosses away again, when all of their faces are chosen
+- Round late, and drill after that where a rim has to stay sharp. The steps after a round have more faces to choose from
+
 ## Holes, bosses and slots
 
 `solid.features()` tells what a part has by its shape alone: holes, slots, pockets, bosses, posts, rounded edges and chamfers.
@@ -203,6 +251,7 @@ fn build() -> Result<Design> {
 
 - `find_feature`, `find_features` and `solid.features(..)` work like those of faces. `with_radius` takes a radius and not the diameter of a drill
 - `hole.at()` is the middle of its mouth, `boss.at()` that of its foot. `axis()` is the way that a drill goes, or up the boss
+- A function can take any type that `bloodcad calls` shows, also one that only a case holds: `fn text_of(end: HoleEnd) -> Text`
 - `feature.kind()` is an enum with all sizes, `feature.faces()` its walls and floor for a step that works on faces, and `feature.bore()` the whole
   hole or shaft with all its widths. `solid.flats_on(boss)` gives the flats of a shaft
 - A hole goes through only when a drill could leave on the other side
@@ -213,11 +262,45 @@ fn build() -> Result<Design> {
   `solid.raised(drawing, on: skin, height: 0.6mm)?`, `engraved(.., depth: 0.6mm)` and `pierced(drawing, on: skin)` follow the face from there
 - `solid.raised_along(drawing, from: plane, height)?` and `engraved_along` let a drawing fall onto a part of any shape. The part is the `solid` of
   what they give, beside `longest_stretch` and `least_depth`
+- `solid.inlaid(drawing, on: skin, depth: 2mm, fit: .Lip(width: 1mm, below: 0.8mm))?` lays a drawing into a face as a piece of a second material.
+  It gives the `body` and the `inlay`, which go into one part as two bodies. `.Gap(0.15mm)` leaves room for a piece that goes in later, and without
+  a `fit` only the bond of the materials holds it. `inlaid_along` lets the drawing fall
 - `solid.gripped(on: skin, length: 16mm)?` cuts grooves for a hand around a knob, `.Diamond(30deg)`, `.Straight` or `.Diagonal(angle)`.
   `raised_texture(map, on: skin, span: .Around(12), height)?` and `engraved_texture` lay a picture of heights on a face. The map is a
   `height_map(rows)` of numbers from 0 to 1, or a picture. The part is the `solid` of what they give
 - `solid.unrolled_at(at, up)?` gives the edge of a face as a flat `outline()`, and its `skin()` lays a changed one back
-- `solid.balance(1.24g/cm3)?` has the `mass()` and the `center()`, and `balance_of([a, b])?` takes two materials as one
+- `solid.balance(1.24g/cm3)?` has the `mass()`, the `center()` and `inertia_around(axis)`, and `balance_of([a, b])?` takes two materials as one
+- `STANDARD_NOZZLE.check_drawing(drawing)?` refuses strokes and gaps that a printer leaves out. `check_relief(0.6mm, .Upright)?`, `check_grip(grip)?`
+  and `check_texture(texture, .Up)?` judge heights, grips and textures. `nozzle(line: 0.25mm, layer: 0.1mm)?` is another one
+
+## Free surfaces, frames and longer parts
+
+A bottle or a cover that bulges is a smooth surface first, and then a solid of it:
+
+```bcad
+//! A bottle that is round at the neck and a rounded rectangle at the foot
+
+/// From the foot to the neck
+input height: Length = 60mm in 40mm..=120mm
+
+fn build() -> Result<Design> {
+    let top = plane(at: (0mm, 0mm, height), facing: Z)?
+    let foot = rounded_rectangle(width: 44mm, height: 32mm, radius: 10mm)?.on(GROUND)
+    let neck = circle(radius: 9mm)?.on(top)
+    let side = loft([foot, neck], start: .Along(Z), end: .Along(Z))?
+    design(parts: [part("bottle", side.filled()?)?])
+}
+```
+
+- `loft(outlines)?` goes through a list of `Wire`, closed or open. `start` and `end` say how it begins and ends: `.Along(Z)`, `.Leaning(10deg)`, or a tip
+  as `.Point(tip)` or `.Round(tip)`. It is refused where it swells past its outlines by more than `bulge`, so a size in the model stays the size of the part
+- `surface_through(rows)?` goes through a grid of points, as in `for j in 0..4 { for i in 0..6 { (10mm * i, 10mm * j, height(i, j)) } }`.
+  `surface_near(rows, within: 0.2mm)?` is for measured points, and `patch(ring, points: [top])?` closes a loop like a skin
+- `side.filled()?` is the solid inside, `side.with_thickness(1.6mm, .Back)?` a wall and `side.down_to(GROUND)?` a block. A bend that is too tight for the wall is refused
+- A `Wire` comes from a drawing with `outline.on(plane)`, or from `wire(points)?`, `wire_arc(from, through, to)?`, `wire_circle(radius, around: Z)?` and `wire_through(points)?`
+- `frame(bars, trim: above)?` joins a list of `bar(from, to, radius: 2mm)` into one solid, with a ball at each point where they end. Bars have to end at
+  the very same point to meet
+- `solid.stretched(plane, by: 10mm)?` makes a part longer, and its holes and rounds keep their size. `solid.stretched_at(face, by: -4mm)?` moves one end
 
 ## Files of other programs
 
@@ -228,10 +311,16 @@ fn build() -> Result<Design> {
 | SVG, DXF | `file.read_svg()?`, `file.read_dxf(layer: "cut")?` | `.drawing()?`, or `.outlines()` one by one |
 | STL, OBJ | `file.read_stl(unit: .Millimeter)?`, `file.read_obj(unit)?` | `.solid()?` for a file with one body, or `.parts()` one by one |
 | 3MF, GLB | `file.read_3mf()?`, `file.read_glb()?` | the same |
+| STEP | `file.read_step()?` | `.body("motor")?.solid()?`, or `.solids()?` for each body at each of its places |
 | PNG as heights | `file.read_heights()?` | a map for a texture |
+
+Do not open the STEP file of a motor or a bearing, since it has thousands of lines of numbers. `bloodcad listing motor.step` gives its bodies with
+their sizes, holes and shafts, and `bloodcad listing motor.step plug` more about one. Model with those numbers in the places of the file, and leave
+room: a printed pocket needs about 0.3 mm on every side.
 
 STL and OBJ have no unit, so the model names it. A drawing says in `scale_source()` whether it has one, and in `skipped()` what was left
 out, such as texts. A mesh that is open or passes through itself is refused, and nothing is repaired in silence.
+Holes, faces and edges of a solid from a file are found like those of a part that the model makes, and `stretched` works on it too.
 
 ## Blends and lattices
 
@@ -245,6 +334,18 @@ Some shapes have no exact step. These work on a grid of cells:
   and become a solid with `to_solid(cell: 0.4mm)?`. `bloodcad calls Implicit` lists them
 - A wall, bar or gap needs two cells, and a thinner one is refused. Half the cell takes 8 times the memory. The grid rounds sharp edges, so cut
   holes for screws afterwards. A check that is closer than the error of the grid gets no answer
+
+## Parts that go together
+
+- `assembly("toy", parts: [tray, wheel])?.mated(mates, held: [tray])?` puts parts in their places, so nobody works out where a lid goes. What is in
+  `held` stays. `.parts()?` gives the parts for a design, each in its new place
+- A seat is where a part meets another one: `face.seat(of: tray)?` is the plane of a flat face or the axis of a round one. The face is found on the
+  solid that the part is made of. Edges, planes, axes and points have seats too
+- The seat before the dot stays, and the part of the other one goes to it: `pin.concentric(bore)?`, `top.coincident(under)?`,
+  `top.distance(under, gap: 0.3mm)?`, `top.angle(side, angle: 90deg)?`
+- `mated.freedom_of(wheel)?` counts the ways that a part can still move, of six. A wheel on its pin has one
+- `mated.assembly().check_clearance(least: 0.15mm, touching: [pair(lid, box)])?` refuses parts that overlap or come too close
+- A part stands for its name in all of these. Give a rough `place:` where several places would be right
 
 ## Text and long parts
 

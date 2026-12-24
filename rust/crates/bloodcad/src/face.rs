@@ -303,6 +303,12 @@ impl From<&Face> for Faces {
     }
 }
 
+impl From<&Faces> for Faces {
+    fn from(faces: &Faces) -> Self {
+        faces.clone()
+    }
+}
+
 impl From<&Edge> for Edges {
     fn from(e: &Edge) -> Self {
         Self(Arc::new(e.0.chosen()))

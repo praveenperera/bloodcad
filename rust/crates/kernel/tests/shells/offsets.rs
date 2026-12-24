@@ -2,11 +2,14 @@
 
 use std::f64::consts::PI;
 
-use bloodcad_kernel::{Direction, ORIGIN, OffsetError, Solid, Tolerance, v3};
+use bloodcad_kernel::{
+    Affine, BoxPosition, Direction, ORIGIN, OffsetError, RingOptions, Solid, Tolerance, V3, block,
+    sphere, v2, v3,
+};
 
 use super::support::{
-    STANDARD, UP, assert_near, bar, centered, faces_where, fine, refused, rod, round_block, shaped,
-    sides_facing, sound, step, stood,
+    STANDARD, UP, assert_near, bar, centered, cornered, faces_where, fine, raised, refused, rod,
+    round_block, shaped, sides_facing, sound, step, stood,
 };
 
 #[test]
@@ -117,4 +120,105 @@ fn faces_that_nobody_chose_do_not_move() {
     let wider = sound(b.move_faces(&sides, 1.5, 0.0));
     assert_near(wider.bounds().low.x, -1.5, 1e-12);
     assert_near(wider.volume(), 13.0 * 8.0 * 6.0, 1e-9);
+}
+
+/// The farthest corner of a grown part from the part, in shares of how far it grew
+fn farthest(part: &Solid, grown: &Solid, by: f64) -> f64 {
+    let near = part.nearby();
+    let gaps = grown
+        .points()
+        .iter()
+        .map(|&p| near.nearest(p).distance_to(p));
+    gaps.fold(0.0, f64::max) / by
+}
+
+#[test]
+fn a_shallow_valley_between_two_balls_grows_evenly() {
+    let ball = |radius, at| {
+        sphere(
+            radius,
+            RingOptions {
+                at,
+                ..RingOptions::default()
+            },
+        )
+        .unwrap()
+    };
+    let part = ball(6.8, ORIGIN)
+        .union(&ball(7.8, v3(-2.5, 1.0, 0.4)))
+        .unwrap();
+    let by = 1.4;
+    let made = shaped(part.offset(by, STANDARD), 1, 2);
+    let most = farthest(&part, &made, by);
+    assert!(most < 1.02, "{most}");
+}
+
+#[test]
+fn flat_faces_beside_a_shallow_valley_stay_flat() {
+    // a valley along y, whose floor rises by 0.02 along it. At the origin three planes meet, and the
+    // place at 1 mm over all of them is 1 mm off to the side
+    let up = Affine::turn_x(90.0);
+    let valley = [
+        v2(-10.0, -10.0),
+        v2(10.0, -10.0),
+        v2(10.0, 2.0),
+        v2(0.0, 0.0),
+        v2(-10.0, 2.0),
+    ];
+    let valley = raised(&valley, 20.0)
+        .moved(up.then(Affine::shift(v3(0.0, 10.0, 0.0))))
+        .unwrap();
+    let floor = [
+        v2(-10.0, -10.0),
+        v2(10.0, -10.0),
+        v2(10.0, 0.2),
+        v2(-10.0, -0.2),
+    ];
+    let along = up
+        .then(Affine::turn_z(90.0))
+        .then(Affine::shift(v3(-10.0, 0.0, 0.0)));
+    let floor = raised(&floor, 20.0).moved(along).unwrap();
+    let part = valley.union(&floor).unwrap();
+    let made = shaped(part.offset(1.0, STANDARD), 1, 2);
+    for way in [v3(0.2, 0.0, 1.0), v3(-0.2, 0.0, 1.0), v3(0.0, -0.02, 1.0)].map(V3::unit) {
+        let heights: Vec<f64> = made
+            .triangles()
+            .filter(|&t| made.normal(t).unit().dot(way) > 1.0 - 1e-4)
+            .flat_map(|t| made.triangle(t).map(|p| p.dot(way)))
+            .collect();
+        assert!(!heights.is_empty());
+        for h in heights {
+            assert_near(h, 1.0, 1e-9);
+        }
+    }
+}
+
+#[test]
+fn small_parts_and_hollows_that_were_there_before_stay() {
+    let cube = |size, at| block(v3(size, size, size), BoxPosition::Center(at)).unwrap();
+    let hole = |size: f64| size * size * size;
+    let whole = cube(10.0, ORIGIN);
+    let two = whole.union(&cube(0.1, v3(20.0, 0.0, 0.0))).unwrap();
+    let less = two.offset(-0.001, STANDARD).unwrap();
+    assert_eq!(less.shell_count(), 2);
+    assert_near(less.volume(), hole(9.998) + hole(0.098), 1e-5);
+    let holed = whole.cut(&cube(0.1, ORIGIN)).unwrap();
+    let more = holed.offset(0.001, STANDARD).unwrap();
+    assert_eq!(more.shell_count(), 2);
+    let full = whole.offset(0.001, STANDARD).unwrap();
+    assert_near(full.volume() - more.volume(), hole(0.098), 1e-5);
+}
+
+#[test]
+fn thin_parts_that_are_left_of_thicker_ones_stay() {
+    let coarse = Tolerance::new(0.1, 8.0).unwrap();
+    let beside = |height| cornered(10.0, 10.0, height, v3(20.0, 0.0, 0.0));
+    let plates = stood(10.0, 10.0, 10.0).union(&beside(2.4)).unwrap();
+    let made = plates.offset(-1.0, coarse).unwrap();
+    assert_eq!(made.shell_count(), 2);
+    assert_near(made.volume(), 512.0 + 64.0 * 0.4, 1e-6);
+    // the coarse rod beside it says nothing about the plate
+    let turned = rod(10.0, 20.0, ORIGIN, Tolerance::new(0.1, 20.0).unwrap());
+    let mixed = turned.union(&beside(2.2)).unwrap();
+    assert_eq!(mixed.offset(-1.0, STANDARD).unwrap().shell_count(), 2);
 }

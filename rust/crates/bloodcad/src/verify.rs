@@ -267,7 +267,7 @@ fn meets(part: &Part, r: &Requirement) -> Answer {
     };
     if error > Volume::ZERO {
         assumptions.push(format!(
-            "a grid rounded some faces, so the volume is off by up to {error}"
+            "a grid or fewer triangles rounded some faces, so the volume is off by up to {error}"
         ));
     }
     let text = "of material, without hollows".into();
@@ -309,7 +309,7 @@ fn fits_in(part: &Part, size: Point3, range: SizeRange, room: [Length; 3]) -> An
     let error = sides(range.most)[axis] - size[axis];
     if error > Length::ZERO {
         assumptions.push(format!(
-            "a grid rounded some faces, so this size may be up to {error} larger"
+            "a grid or fewer triangles rounded some faces, so this size may be up to {error} larger"
         ));
     }
     let text = format!("along {}, as modeled", axes[axis]);

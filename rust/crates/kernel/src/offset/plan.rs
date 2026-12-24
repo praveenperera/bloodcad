@@ -9,6 +9,7 @@ use crate::level::Level;
 use crate::nearest::closest_on_triangle;
 use crate::offset::fit::{LEAST_TURN, ONE_WAY, PlaneFit, middle_way, on_level, on_levels_of};
 use crate::offset::layer::{Layer, LayerSide, PlateEnds};
+use crate::offset::proof::FARTHEST;
 use crate::surface::Surface;
 use crate::tolerance::LEVEL;
 use crate::tree::BoxTree;
@@ -136,6 +137,7 @@ impl Layer<'_> {
             self.plan_corner(&fan, &mut out, &mut tree);
         }
         self.part_tips(&mut out);
+        self.pull_back(&mut out);
         self.settle(&mut out);
         out
     }
@@ -297,6 +299,59 @@ impl Layer<'_> {
             }
         }
         out
+    }
+
+    /// Moves corners that stray to the side back over the middle of the facets around them
+    ///
+    /// Where facets of round faces that turn a little meet along one line, as at a shallow valley
+    /// between two balls, the place at the full depth over all of them can lie far along that line.
+    /// The layer would be too thick over the next facets, which are below it there. Between flat
+    /// faces that place is right, and only it keeps all of them flat
+    fn pull_back(self, p: &mut LayerPlan) {
+        let most = FARTHEST * self.spec.depth;
+        let mut seen: HashSet<PlaceId> = HashSet::new();
+        for h in self.kept.marked().flat_map(Triangle::sides) {
+            let place = p.place(h);
+            if p.far[place].len() > most
+                && seen.insert(place)
+                && let Some(by) = self.middle_move(p, h)
+                && by.len() < p.far[place].len()
+            {
+                p.far[place] = by;
+            }
+        }
+    }
+
+    /// The move of a corner through the middle of the facets around it, which gains the height of
+    /// each. `None` where the layer ends there, or a round or more than one flat face has a say
+    fn middle_move(self, p: &LayerPlan, h: Side) -> Option<V3> {
+        let s = self.solid;
+        let main = s
+            .fan(h)
+            .max_by(|&a, &b| {
+                let area = |k: Side| s.normal(k.triangle()).len();
+                area(a).total_cmp(&area(b))
+            })
+            .unwrap_or(h);
+        let up = s.unit_normal(main);
+        let mut ways = Vec::new();
+        let mut most: f64 = 0.0;
+        for k in s.fan(h) {
+            let t = k.triangle();
+            let way = s.unit_normal(k);
+            let is_flat = matches!(
+                s.surface_at(k),
+                Surface::Flat { .. } | Surface::Unknown { flat: true, .. }
+            );
+            let tilts = is_flat && way.dot(up) < 1.0 - 1e-10;
+            if !self.kept[t] || p.place(k) != p.place(h) || s.on_round(k).is_some() || tilts {
+                return None;
+            }
+            ways.push(way);
+            most = most.max(p.heights[t].abs());
+        }
+        let by = middle_way(&ways)? * (self.spec.side.sign() * most);
+        Some(on_level(by, up, p.heights[main.triangle()]))
     }
 
     /// Moves the corners of folded triangles through the middle of the facets around them, if fewer

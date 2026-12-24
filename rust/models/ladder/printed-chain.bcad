@@ -1,0 +1,21 @@
+//! A piece of chain that comes off the printer in one go
+
+/// How many hang in each other
+input links: Int = 7 in 2..=9
+
+/// The middle of the chain above the bed
+let middle = 7.5mm
+
+fn build() -> Result<Design> {
+    let outside = rounded_rectangle(width: 32mm, height: 20mm, radius: 10mm)?
+    let inside = rounded_rectangle(width: 24mm, height: 12mm, radius: 6mm)?
+    let flat = outside.cut(inside)?.extrude(4mm, on: GROUND.moved((0mm, 0mm, -2mm))?)?
+    let bed = box(width: 40mm, depth: 40mm, height: 10mm, center: (0mm, 0mm, -5mm))?
+    let all = for i in 0..links {
+        // the first one leans with its upper side toward +y
+        let lean = if i % 2 == 0 { 45deg } else { -45deg }
+        let link = flat.moved(turn(lean, around: X))?.moved((0mm, 0mm, middle))?.cut(bed)?
+        link.moved((22.5mm * (i - (links - 1) / 2), 0mm, 0mm))?
+    }
+    design(parts: [part("part", join_all(all)?, pieces: links)?])
+}

@@ -180,7 +180,9 @@ fn a_wall_in_a_goblet_whose_foot_is_open_on_top() {
 
 #[test]
 fn random_turned_parts_get_walls_and_grow_and_shrink() {
-    for seed in 1..=3 {
+    // some slabs of 409 and 422 go twice along the same side before they are parted, and corners in
+    // the valleys of 134 and 339 would stray to the side
+    for seed in [1, 2, 3, 134, 339, 409, 422] {
         let v = shell_judge(Shells::Random, WallCalls::Any, seed);
         assert_eq!((v.wrong, v.refused), (Vec::new(), Vec::new()));
         assert_eq!(v.right, 3);
