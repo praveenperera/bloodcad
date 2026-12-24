@@ -547,6 +547,39 @@ fn a_design_without_one_of_its_parts_gives_no_files() {
 }
 
 #[test]
+fn the_pieces_that_print_are_listed_with_their_plates() {
+    let cut = Plane::facing(Point3::ORIGIN, Direction::X).unwrap();
+    let bar = block([90.0, 10.0, 8.0], [-50.0, 0.0, 0.0]);
+    let split = Part::split("bar", &bar, vec![Seam::new(cut, Joint::Flat).unwrap()]).unwrap();
+    let parts = vec![split, on_second("two")];
+    let made = verified(design(parts.clone()));
+    let listed: Vec<_> = made
+        .pieces()
+        .iter()
+        .map(|p| {
+            let size = [p.size.x, p.size.y, p.size.z].map(Length::in_mm);
+            (p.name.to_string(), p.plate, size, p.volume.in_mm3())
+        })
+        .collect();
+    let piece = |name: &str, plate, size: [f64; 3]| {
+        let volume = size.iter().product::<f64>();
+        (name.to_string(), Some(plate), size, volume)
+    };
+    let wanted = [
+        piece("bar-1", 1, [50.0, 10.0, 8.0]),
+        piece("bar-2", 1, [40.0, 10.0, 8.0]),
+        piece("two", 2, [10.0, 10.0, 10.0]),
+    ];
+    assert_eq!(listed, wanted);
+
+    // a design that is refused has them too
+    let limit = Requirement::fits_in(&parts[1], (mm(5.0), mm(5.0), mm(5.0))).unwrap();
+    let small = Design::new(&Printer::unmeasured(), parts, vec![], vec![limit]).unwrap();
+    let refused = small.verify(&Exceptions::none()).unwrap_err();
+    assert_eq!(refused.pieces(), made.pieces());
+}
+
+#[test]
 fn a_design_has_a_free_name_and_brims_that_print() {
     let named = |name| design(vec![cube("one", 10.0)]).with_name(name);
     let first = named("design").unwrap().digest();

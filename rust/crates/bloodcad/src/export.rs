@@ -121,7 +121,7 @@ impl Verified {
             open.join("; ")
         );
         let fault = Fault::new(FaultCode::NotVerified, "design", reason);
-        Err(fault.hint("`export_anew` lays them out as for the first export"))
+        Err(fault.hint("export anew, which lays them out as for the first export"))
     }
 
     fn files_on(&self, plates: &Plates, order: &Order, report: &Report) -> Result<Vec<File>> {

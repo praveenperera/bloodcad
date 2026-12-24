@@ -10,7 +10,7 @@ use crate::design::Design;
 use crate::fault::{Fault, FaultCode, Result};
 use crate::inexact::{SizeRange, volume_error};
 use crate::part::{Part, bounds_of};
-use crate::piece::Assembly;
+use crate::piece::{Assembly, PrintedPiece};
 use crate::place::Move;
 use crate::plates::{Order, Plates};
 use crate::point::Point3;
@@ -55,6 +55,12 @@ impl Verified {
     pub fn report(&self) -> &Report {
         &self.report
     }
+
+    /// Everything that prints, in the order of the parts. A split part has one entry for each piece
+    /// and each loose pin
+    pub fn pieces(&self) -> Vec<PrintedPiece> {
+        self.assembly.printed(self.plates.as_ref().ok())
+    }
 }
 
 /// A design with a requirement that does not hold, or that nothing can tell
@@ -64,6 +70,16 @@ pub struct Refused {
     pub design: Design,
     /// What the checks found
     pub report: Report,
+    assembly: Assembly,
+    plates: Option<Plates>,
+}
+
+impl Refused {
+    /// Everything that would print, as [`Verified::pieces`] lists it. A part that cannot be laid on
+    /// the bed or cut is missing, and an answer says why
+    pub fn pieces(&self) -> Vec<PrintedPiece> {
+        self.assembly.printed(self.plates.as_ref())
+    }
 }
 
 impl fmt::Display for Refused {
@@ -100,6 +116,8 @@ impl Design {
             Err(Box::new(Refused {
                 design: self,
                 report,
+                assembly,
+                plates: plates.ok(),
             }))
         } else {
             Ok(Verified {

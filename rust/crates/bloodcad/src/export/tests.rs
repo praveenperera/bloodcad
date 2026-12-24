@@ -49,7 +49,7 @@ fn a_layout_for_a_folder_with_files_is_checked_before_anything_is_written() {
         let refused = judged(x).unwrap_err();
         assert_eq!(refused.code, FaultCode::NotVerified);
         assert!(refused.reason.contains(name), "{refused}");
-        assert!(refused.hints[0].contains("export_anew"));
+        assert!(refused.hints[0].contains("export anew"));
     }
 
     // what somebody goes on without counts there too
