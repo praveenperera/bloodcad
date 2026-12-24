@@ -6,9 +6,9 @@ use crate::vector::{ORIGIN, V3, v3};
 /// A number kept without rounding, as a sum of floats that do not overlap, smallest first
 ///
 /// Sums and products of these are exact (Shewchuk, "Adaptive precision floating-point arithmetic",
-/// 1997), as long as nothing overflows or gets smaller than a float can hold. [`Nudged::new`] rules
-/// out the first, and [`Arm::between`] the second, which all numbers here come from: each is a
-/// difference of two that are zero or have a size between `LEAST` and 2^20
+/// 1997), as long as nothing overflows or gets smaller than a float can hold. [`Settled`] rules out
+/// both, as all numbers here come from there: each is a difference of two that are zero or have a size
+/// between `LEAST` and `MOST`
 #[derive(Clone, Debug, Default)]
 struct Expansion {
     parts: Vec<f64>,
@@ -179,6 +179,9 @@ pub(crate) struct Nudged {
 /// there, and with them the sign of an answer
 const LEAST: f64 = f64::from_bits((1023 - 305) << 52);
 
+/// The largest size of a number in an exact answer, 2^20. A solid ends at `REACH`, well before it
+const MOST: f64 = 1_048_576.0;
+
 /// A quick answer in floats counts only if it is farther than this from zero
 ///
 /// To take what is below `LEAST` as zero changes an answer by 1e-77 at most, as differences are
@@ -235,6 +238,32 @@ impl Nudged {
     }
 }
 
+/// A corner as every exact answer takes it: no number is above `MOST`, and none is below `LEAST` but
+/// zero
+///
+/// Exact answers are proven for such corners, and an [`Arm`] can only be made between them. So this
+/// holds wherever a corner comes from, also in a release
+struct Settled {
+    at: V3,
+    push: V3,
+    aside: V3,
+}
+
+impl Settled {
+    fn of(p: Nudged) -> Self {
+        let own = |p: V3| {
+            let is_within = [p.x, p.y, p.z].iter().all(|x| x.abs() <= MOST);
+            assert!(is_within, "{p:?} is out of reach of an exact answer");
+            settled(p)
+        };
+        Self {
+            at: own(p.at),
+            push: own(p.push),
+            aside: p.aside(),
+        }
+    }
+}
+
 /// The way from one corner to another: as it is, how it changes with the tiny step, and with the
 /// tinier one
 struct Arm {
@@ -245,11 +274,11 @@ struct Arm {
 
 impl Arm {
     /// The way from `b` to `a`
-    fn between(a: Nudged, b: Nudged) -> Self {
+    fn between(a: &Settled, b: &Settled) -> Self {
         Self {
-            at: Expansion3::between(settled(a.at), settled(b.at)),
-            push: Expansion3::between(settled(a.push), settled(b.push)),
-            aside: Expansion3::between(a.aside(), b.aside()),
+            at: Expansion3::between(a.at, b.at),
+            push: Expansion3::between(a.push, b.push),
+            aside: Expansion3::between(a.aside, b.aside),
         }
     }
 
@@ -267,9 +296,21 @@ impl Arm {
 /// Whether `a` comes before `b` along x
 #[inline]
 pub(crate) fn is_before(a: Nudged, b: Nudged) -> bool {
-    if (a.at.x - b.at.x).abs() > UNSURE {
-        return a.at.x < b.at.x;
+    let (at, push) = (b.at.x - a.at.x, b.push.x - a.push.x);
+    if at.abs() > UNSURE {
+        at > 0.0
+    } else if at == 0.0 && push.abs() > UNSURE {
+        push > 0.0
+    } else if at == 0.0 && push == 0.0 {
+        a.aside().x < b.aside().x
+    } else {
+        settled_before(a, b)
     }
+}
+
+/// The same for points that are less than `UNSURE` apart, but not in one place
+#[cold]
+fn settled_before(a: Nudged, b: Nudged) -> bool {
     let along = |p: Nudged| [settle(p.at.x), settle(p.push.x), p.aside().x];
     along(a) < along(b)
 }
@@ -290,8 +331,9 @@ pub(crate) fn side_of_line(a: Nudged, b: Nudged, p: Nudged) -> Sign {
 #[cold]
 fn exact_side_of_line(a: Nudged, b: Nudged, p: Nudged) -> Sign {
     let cross = |a: &Expansion3, b: &Expansion3| a.x.times(&b.y).minus(&a.y.times(&b.x));
-    let u = Arm::between(b, a);
-    let v = Arm::between(p, a);
+    let [a, b, p] = [a, b, p].map(Settled::of);
+    let u = Arm::between(&b, &a);
+    let v = Arm::between(&p, &a);
     let both = |x: Expansion, y: Expansion| x.plus(&y).sign();
     cross(&u.at, &v.at)
         .sign()
@@ -357,7 +399,8 @@ pub(crate) fn side_of_plane(a: Nudged, b: Nudged, c: Nudged, d: Nudged) -> Sign 
 
 #[cold]
 fn exact_side_of_plane(a: Nudged, b: Nudged, c: Nudged, d: Nudged) -> Sign {
-    let arms = [a, b, c].map(|p| Arm::between(p, d));
+    let d = Settled::of(d);
+    let arms = [a, b, c].map(|p| Arm::between(&Settled::of(p), &d));
     (0..TERMS)
         .map(|term| volume_term(&arms, term).sign())
         .find(|&s| s != Sign::Zero)
@@ -389,8 +432,10 @@ pub(crate) fn meet_plane(from: Nudged, to: Nudged, face: [Nudged; 3]) -> V3 {
 /// Which share of the way from `from` to `to` lies before the plane, and which behind it
 #[cold]
 fn exact_shares(from: Nudged, to: Nudged, face: [Nudged; 3]) -> (f64, f64) {
-    let lows = face.map(|p| Arm::between(p, from));
-    let highs = face.map(|p| Arm::between(p, to));
+    let (from, to) = (Settled::of(from), Settled::of(to));
+    let face = face.map(Settled::of);
+    let lows = face.each_ref().map(|p| Arm::between(p, &from));
+    let highs = face.each_ref().map(|p| Arm::between(p, &to));
     for term in 0..TERMS {
         let l = volume_term(&lows, term);
         let h = volume_term(&highs, term);

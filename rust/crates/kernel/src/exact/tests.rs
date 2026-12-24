@@ -1,8 +1,10 @@
+use std::panic::catch_unwind;
+
 use super::{
-    Expansion, LEAST, Nudged, Sign, is_before, settled, side_of_line, side_of_plane, two_product,
-    two_sum,
+    Expansion, LEAST, MOST, Nudged, Sign, is_before, settled, side_of_line, side_of_plane,
+    two_product, two_sum,
 };
-use crate::vector::{ORIGIN, v3};
+use crate::vector::{ORIGIN, V3, v3};
 
 /// Whole numbers from 0 to 2^64, one after the other and always the same
 struct Numbers(u64);
@@ -181,5 +183,30 @@ fn quick_answers_are_those_for_the_settled_points() {
         let sides = [far(1.0, 1.0, 1.0), far(3.0, 3.0, 3.0)].map(|d| side_of_plane(a, b, c, d));
         // 8 and -16 at size 1
         assert_eq!(sides, [Sign::Plus, Sign::Minus], "{size:e}");
+    }
+}
+
+/// No other way leads to an exact answer, so this holds for every corner that anybody makes
+#[test]
+fn an_exact_answer_takes_no_number_that_it_is_not_proven_for() {
+    let corner = |at: V3, push: V3| Nudged {
+        at,
+        push,
+        moves: true,
+    };
+    let [a, b, c] = [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0)].map(|(x, y)| Nudged::still(v3(x, y, 0.0)));
+    // level with the triangle and on one line with two of its corners, so nothing quick can tell
+    let asked = |p: Nudged| {
+        let plane = catch_unwind(|| side_of_plane(a, b, c, p));
+        let line = catch_unwind(|| side_of_line(a, b, p));
+        [plane.ok(), line.ok()]
+    };
+    let above = f64::from_bits(MOST.to_bits() + 1);
+    let along = |x: f64| corner(v3(x, 0.0, 0.0), v3(0.0, 1.0, 1.0));
+    assert_eq!(asked(along(MOST)), [Some(Sign::Minus), Some(Sign::Plus)]);
+    for x in [above, -above, f64::INFINITY, f64::NAN] {
+        assert_eq!(asked(along(x)), [None, None], "{x}");
+        let pushed = corner(v3(2.0, 0.0, 0.0), v3(0.0, x, 1.0));
+        assert_eq!(asked(pushed), [None, None], "{x}");
     }
 }
