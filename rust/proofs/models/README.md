@@ -24,7 +24,7 @@ killed after any step.
 
 | Claim | Property | Bounds, distinct states and depth |
 |---|---|---|
-| No file ever has the contents of another path | `RightFile` | save, 3 runs of 2 or 3 files: 179,111, depth 112. Two folders and 2 runs: 882,309, depth 145 |
+| No file ever has the contents of another path | `RightFile` | save, 3 runs of 2 or 3 files: 179,111, depth 112 |
 | An export that says "done" has written all of its files | `SaysDone` | the same |
 | One that is refused, or says that no file changed, changed none, in exports without pictures | `SaysRefused`, `SaysUnchanged` | the same, and up to 2 steps that the disk refuses: 48,829, depth 79 |
 | When files cannot be put back, the error names every one that stayed new | `SaysMixed` | the same |
@@ -36,6 +36,7 @@ killed after any step.
 | Only the design that was verified last goes into a folder, and never one that changed since | `OnlyVerified` | folder, 6 designs, 4 lists of exceptions, any number of changes and exports: 6,214,354, depth 43 |
 | An export that is done leaves one design in all of its files | `DoneIsWhole` | the same |
 | The report has every answer that does not hold on the layout beside it, and an exception covers only its own answer | `ReportFits`, `OnlyExcepted` | the same |
+| An exception whose name no answer has is refused, unless somebody asked for those that are there only | `NamedIsKnown` | the same, with strict exceptions: 3,318,055, depth 43 |
 | A folder is told as stale exactly when it is, also after a kill, unless nobody can tell, which is said | `SameIsSame`, `StaleIsStale` | the same |
 | The place of a part never becomes that of another, until somebody lays the folder out anew | `PlaceStays`, `KnowsParts` | the same |
 | After a kill the same export is not refused for the order of its parts | `AgainWorks` | the same |
@@ -61,26 +62,16 @@ It is not enough that `part-order.json` goes in first. `order/fault_…` shows w
 
 ## Real and still open
 
-`budget/found_in_pool`: a thread that waits with its budget on can take on a whole run of another caller, which then counts for
-the wrong budget. The kernel takes the budget off while it waits, and there the claims above hold. The judge of the
-files, `bloodcad-check`, has threads of its own that know nothing of that, and `verify` calls it with the budget on. So in a
-program that verifies several designs on the threads of one pool, one without any limit can be refused with the limit of
-another. It was seen in the real code after 13 of them.
-
 `save/found_second_try`: when the disk refuses something, an export with pictures tries once more without them, and only the error of
 that second try comes back. The first one may have left new files behind, or all of them without their list. When the second one
 then cannot even begin, as on a disk that is full or gone, it says that no file was changed. The claims about errors above are about
 the last try alone.
 
-The tests found another one, which no model shows. A second export of a design with a requirement writes `report.json` anew although nothing
-changed, since the answers about the layout move behind those about requirements. When the hidden list of files is lost, that export
-is even refused, as if something else had written the report. The models take the reports of one design as the same file, so `there` uses
-designs without a requirement (`a_second_export_of_a_design_with_a_requirement_changes_no_file`).
-
-Earlier versions had four more, which these models or their ties found. They are repaired, and each is a mistake here
+Earlier versions had six more, which these models or their ties found. They are repaired, and each is a mistake here
 now that has to be found, or an ordinary test: a part in the place of another after a kill (`folder/fault_order_last`), a
 folder of two designs that counted as up to date (`folder/fault_digest_alone`), files that stayed new and were not named
-(`models faults`), and a folder that stayed locked after its export (`crates/bloodcad/tests/starting.rs`).
+(`models faults`), a folder that stayed locked after its export (`crates/bloodcad/tests/starting.rs`), a run that got the limit of
+another caller (`budget/fault_in_pool`), and a second export of an unchanged design that wrote another report (`models faults`).
 
 ## Known limits
 
@@ -109,14 +100,15 @@ They are in the models as `limit_….cfg`, and no fault of the steps:
   makes of them. `Crowded` in `folder` assumes that an answer about the layout can fail; no real design in the tests does that
 - The two halves of a question to a budget are steps of their own, but memory that several threads see is taken as one
   order. The scheduler of `rayon` is any thread taking any piece
-- Work that a caller moves to threads of its own has no budget there
+- Work that a caller moves to threads of its own has no budget there. The checks of the files are such work: a limit is asked for before and
+  after them, and does not end them
 
 ## What connects them to the code
 
 | Tie | Covers | Does not cover |
 |---|---|---|
-| `models logs` runs tests that write down each step of the real code, on the usual disk and in memory, and WarpSpec finds the same steps in the model | save: a kill before every step, one and two refusals of the disk, a second export at each step, work of a person, folders laid out anew. folder: a kill between any two moves, all pairs of designs, exceptions, and what `files_in` says after each. there: exports, files that a person changes or removes, a lost list, and which files `files_in` calls stale or changed. budget: real threads that share pieces | a second folder in one export; a layout that is refused; `order`, `look` and `replace` by themselves |
-| `models faults` puts 25 mistakes into a copy of the real code, and each has to be found where it is | that these comparisons can fail | |
+| `models logs` runs tests that write down each step of the real code, on the usual disk and in memory, and WarpSpec finds the same steps in the model | save: a kill before every step, one and two refusals of the disk, a second export at each step, work of a person, folders laid out anew. folder: a kill between any two moves, all pairs of designs, exceptions, and what `files_in` says after each. there: exports, files that a person changes or removes, a lost list, and which files `files_in` calls stale or changed. budget: real threads that share pieces | a layout that is refused; exceptions that count only where they are there; `order`, `look` and `replace` by themselves |
+| `models faults` puts 28 mistakes into a copy of the real code, and each has to be found where it is | that these comparisons can fail | |
 | Ordinary tests compare the steps with [save/steps.txt](save/steps.txt) and [folder/files.txt](folder/files.txt), so a change of the code that the models do not follow fails without any tool | the order of the steps and files | the budget, whose steps have no list; `models faults` stops when their place in the code is gone |
 | Real programs are killed while they export (`crates/bloodcad/tests/dying.rs`) and lay out a model (`crates/cli/tests/at_once.rs`) | the locks and files of the system itself | which step a kill hits is left to chance |
 

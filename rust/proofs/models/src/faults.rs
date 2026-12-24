@@ -36,13 +36,15 @@ struct Fault {
 }
 
 const SAVE: &str = "bloodcad/src/print/save.rs";
+const HELD: &str = "bloodcad/src/print/held.rs";
 const ORDER: &str = "bloodcad/src/plates/order.rs";
 const REPORT: &str = "bloodcad/src/report.rs";
+const VERIFY: &str = "bloodcad/src/verify.rs";
 const LISTED: &str = "bloodcad/src/print/listed.rs";
 const FILES_IN: &str = "bloodcad/src/export/files_in.rs";
 const BUDGET: &str = "kernel/src/budget.rs";
 
-const FAULTS: [Fault; 25] = [
+const FAULTS: [Fault; 28] = [
     Fault {
         name: "files move before the list knows them",
         model: "save",
@@ -166,8 +168,8 @@ const FAULTS: [Fault; 25] = [
         model: "save",
         file: SAVE,
         edits: &[(
-            "let mut made = self.save_all(&needed, leftovers)?;",
-            "let mut made = self.save_all(if needed.is_empty() { &needed } else { files }, leftovers)?;",
+            "let mut saved = self.save_all(&needed, leftovers)?;",
+            "let mut saved = self.save_all(if needed.is_empty() { &needed } else { files }, leftovers)?;",
         )],
         by: By::Step(""),
         list: "picture",
@@ -175,10 +177,10 @@ const FAULTS: [Fault; 25] = [
     Fault {
         name: "two exports at once",
         model: "save",
-        file: SAVE,
+        file: HELD,
         edits: &[(
-            "if !held.alone(file) {",
-            "if !held.alone(file) && folder.as_os_str().is_empty() {",
+            "(!is_taken).then_some(Self(folder))",
+            "(!is_taken || folder.metadata().is_ok()).then_some(Self(folder))",
         )],
         by: By::Test,
         list: "",
@@ -228,6 +230,17 @@ const FAULTS: [Fault; 25] = [
         list: "",
     },
     Fault {
+        name: "a name that no answer has is no slip",
+        model: "folder",
+        file: VERIFY,
+        edits: &[(
+            "Exceptions::Named(_) => strange,",
+            "Exceptions::Named(_) => Vec::new(),",
+        )],
+        by: By::Step("Verify"),
+        list: "",
+    },
+    Fault {
         name: "a file of an earlier export counts as changed",
         model: "there",
         file: LISTED,
@@ -258,6 +271,17 @@ const FAULTS: [Fault; 25] = [
             "let is_ours = !origin.digest.is_empty();",
         )],
         by: By::Step("Look"),
+        list: "",
+    },
+    Fault {
+        name: "a second report has its answers in another order",
+        model: "there",
+        file: REPORT,
+        edits: &[(
+            "answers: in_order(others.chain(found).collect()),",
+            "answers: others.chain(found).collect(),",
+        )],
+        by: By::Step(""),
         list: "",
     },
     Fault {
@@ -309,6 +333,17 @@ const FAULTS: [Fault; 25] = [
         edits: &[(".or_else(|| self.outer.as_ref()?.look_at(triangles))", "")],
         by: By::Step(""),
         list: "flags",
+    },
+    Fault {
+        name: "work with threads of its own keeps the budget on",
+        model: "budget",
+        file: BUDGET,
+        edits: &[(
+            "let made = SharedBudget::hand_out(|_| work());",
+            "let made = work();",
+        )],
+        by: By::Test,
+        list: "",
     },
 ];
 

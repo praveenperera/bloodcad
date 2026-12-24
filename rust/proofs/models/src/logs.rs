@@ -52,7 +52,8 @@ pub(crate) const RECORDERS: [Recorder; 4] = [
         model: "budget",
         module: "BudgetLog.tla",
         package: "bloodcad-kernel",
-        tests: "threads::steps",
+        // those that write no lists show a mistake by themselves
+        tests: "threads::",
         hidden: 15,
         // a run whose pieces never begin, since the one around it was stopped, has 16 steps and a rest of 5
         rare: Some(24),
