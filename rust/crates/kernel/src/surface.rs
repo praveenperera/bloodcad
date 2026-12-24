@@ -1,5 +1,7 @@
 //! The exact shape behind the triangles of a face
 
+pub(crate) mod beside;
+
 use std::f64::consts::PI;
 
 use crate::affine::{Affine, Affine2};
