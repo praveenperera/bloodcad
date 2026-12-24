@@ -153,6 +153,13 @@ pub(super) const FAULTS: &[Fault] = &[
         "assertion failed",
     ),
     fault(
+        "a sum forgets what it lost of the second number",
+        "crates/kernel/src/exact.rs",
+        ("(a - (x - v)) + (b - v)", "a - (x - v)"),
+        Kani(KERNEL, "a_sum_and_its_rest_are_exact"),
+        "assertion failed",
+    ),
+    fault(
         "corners of one solid forget their pushes",
         "crates/kernel/src/exact.rs",
         (
@@ -298,6 +305,16 @@ pub(super) const FAULTS: &[Fault] = &[
         ("if sure[is_out] > slack", "if !(sure[is_out] <= slack)"),
         Kani(SDK, "a_size_that_is_no_number_would_still_hold"),
         "encountered no panics",
+    ),
+    fault(
+        "a mass counts against its density",
+        "crates/units/src/kinds.rs",
+        (
+            "$product(self.0 * other.0)\n            }\n        }\n\n        impl Div",
+            "$product(self.0 * -other.0)\n            }\n        }\n\n        impl Div",
+        ),
+        Kani(SDK, "a_mass_is_never_below_zero"),
+        "assertion failed",
     ),
     fault(
         "a density may be negative",

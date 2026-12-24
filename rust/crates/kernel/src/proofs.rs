@@ -2,7 +2,7 @@
 //!
 //! They cover the small functions that everything else rests on: the numbers of sides and triangles,
 //! the order of keys, the curve of the search tree, boxes and signs. Other modules have proofs of
-//! their own in a file `proofs.rs` below them. None covers a whole operation, an exact sum or a
+//! their own in a file `proofs.rs` below them. None covers a whole operation, a long exact sum or a
 //! product, which are too much for the solver. A test compares those with whole numbers of 128 bits
 //!
 //! `rust/proofs/code/README.md` lists all of them, with what stays open and how to run them

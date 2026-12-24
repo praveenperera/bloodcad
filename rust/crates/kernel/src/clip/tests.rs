@@ -346,7 +346,18 @@ fn every_order(count: usize, look: &mut impl FnMut(&[usize])) {
 #[test]
 fn each_side_gets_one_partner_that_leads_back_whatever_lies_between_them() {
     let mut looked = 0;
-    for (edges, sides) in [(0, 2), (0, 8), (1, 2), (1, 6), (2, 2), (2, 4), (3, 2)] {
+    for (edges, sides) in [
+        (0, 2),
+        (0, 4),
+        (0, 6),
+        (0, 8),
+        (1, 2),
+        (1, 4),
+        (1, 6),
+        (2, 2),
+        (2, 4),
+        (3, 2),
+    ] {
         let seam = |k: usize| {
             if k < 2 * edges {
                 Seam::edge(k / 2, k % 2 == 1)
@@ -371,7 +382,7 @@ fn each_side_gets_one_partner_that_leads_back_whatever_lies_between_them() {
             looked += 1;
         });
     }
-    assert_eq!(looked, 2 + 40320 + 24 + 40320 + 720 + 40320 + 40320);
+    assert_eq!(looked, 2 + 2 * 24 + 3 * 720 + 4 * 40320);
 }
 
 #[test]

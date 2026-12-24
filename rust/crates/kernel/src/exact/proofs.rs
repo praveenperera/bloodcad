@@ -1,6 +1,6 @@
-//! Proofs that Kani checks about signs and the order of corners along x
+//! Proofs that Kani checks about signs, sums without rounding and the order of corners along x
 
-use super::{Nudged, Sign, is_before};
+use super::{Nudged, Sign, is_before, two_sum};
 use crate::vector::v3;
 
 /// A corner of either solid, where each that moves has a push of its own. The order never looks at its
@@ -53,4 +53,20 @@ fn signs_keep_their_first_answer() {
     assert_eq!(is_asked, first == Sign::Zero);
     assert_eq!(found, if is_asked { second } else { first });
     kani::cover!(is_asked && found == Sign::Minus);
+}
+
+/// A whole number of `BITS` bits with a sign, `up` places higher, which a float holds exactly
+fn any_whole<const BITS: u32>(up: u32) -> i64 {
+    let small: i64 = kani::any();
+    kani::assume(-(1i64 << BITS) < small && small < 1i64 << BITS);
+    small << up
+}
+
+/// What rounding took from a sum is given back. The sum has up to 62 bits, and a float holds 53
+#[kani::proof]
+fn a_sum_and_its_rest_are_exact() {
+    let (m, n) = (any_whole::<24>(0), any_whole::<24>(38));
+    let (x, y) = two_sum(m as f64, n as f64);
+    assert_eq!(x as i64 + y as i64, m + n);
+    kani::cover!(y != 0.0);
 }

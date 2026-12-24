@@ -74,6 +74,24 @@ fn limits_and_densities_are_finite_and_above_zero() {
     kani::cover!(!is_taken && x < 0.0);
 }
 
+/// A mass comes from a volume and a density that was taken, so it is a number and not below zero, as
+/// the next proofs ask of a value
+#[kani::proof]
+#[kani::unwind(8)]
+#[kani::stub(std::fmt::format, no_text)]
+fn a_mass_is_never_below_zero() {
+    let (volume, density): (f64, f64) = (kani::any(), kani::any());
+    kani::assume(volume >= 0.0 && volume.is_finite());
+    match MaterialDensity::new(String::new(), Density::from_stored(density)) {
+        Ok(density) => {
+            let mass = Volume::from_stored(volume) * density.get();
+            assert!(mass.in_grams() >= 0.0);
+            kani::cover!(mass.in_grams() > 0.0);
+        }
+        Err(fault) => std::mem::forget(fault),
+    }
+}
+
 /// A value or a limit that is no number is told as not clear, and never holds
 #[kani::proof]
 fn a_value_that_is_no_number_never_holds() {

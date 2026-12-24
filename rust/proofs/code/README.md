@@ -19,6 +19,7 @@ there is.
 | A volume or mass, an error or a limit that is not a number is told as not clear | `judge` in `verify.rs` | no infinite volume or error |
 | A volume or mass holds only when all that it may be is within the limit, and fails only when nothing is | `judge` in `verify.rs` | numbers with the 24 bits and the range of `f32`, from zero up |
 | Limits and densities of a requirement are finite and above zero, or are refused | `Positive::new`, `MaterialDensity::new` | any numbers. That each requirement goes through them is said by its types |
+| A mass is a number and not below zero | `MaterialDensity::new` in `measure.rs`, the product of `Volume` and `Density` in `units/src/kinds.rs` | any density, any finite volume from zero up |
 | A box has room exactly when it reaches over no side of the bed and not above it | `over_the_edge` in `checks/layout.rs` | finite numbers, and a bed with sizes above zero. A box below the bed is not asked about |
 | Boxes with a gap between them share no point | `box_gap` in `checks.rs` | finite numbers |
 | The checker calls a surface clean only when every question passed, and faulty whenever something was found | `Report::verdict` in `check/src/report.rs` | all answers, with one fault of each kind |
@@ -30,6 +31,7 @@ there is.
 | Each side of each edge has a row of its own | `EdgeSide::row` in `clip.rs` | any edge |
 | A row of boxes is parted into two shorter ones, so the search tree ends | `turn_of` in `tree.rs` | sorted rows of 2 to 6 |
 | Corners have one order along x, and those of two solids never tie | `is_before` in `exact.rs` | finite numbers. Each corner has a push of its own |
+| A sum of two numbers and what rounding took from it are exact together | `two_sum` in `exact.rs` | whole numbers of 24 bits, one of them 38 bits higher, so the sum has up to 62 |
 | The first sign that is not zero counts, and a sign is that of its number | `Sign` in `exact.rs` | no NaN |
 | Sides go around their triangle, and each triangle has its three | `Side::after`, `before`, `triangle`, `Triangle::sides` in `kernel/src/ids.rs` | any triangle but the last number of 32 bits |
 | Keys sort as numbers do, and bits of the curve go where they belong | `rank_of`, `every_third_bit` in `tree.rs` | any numbers but NaN, and places on the curve below 2^21, which is all that it has |
@@ -73,18 +75,24 @@ two functions are replaced for it: `alloc::fmt::format` gives an empty text, and
 
 ## 4. What stays open
 
-- **Geometry.** Nothing here says that a Boolean, a round or a shell is right. Exact sums and products are not covered
+- **Geometry.** Nothing here says that a Boolean, a round or a shell is right
+- **Exact arithmetic.** For `two_product` the solver was too slow beyond three bits at each end of a number, which a test
+  covers as well. For `Expansion`, which adds many parts, it ran out of memory with three parts of two bits. A test
+  compares both with whole numbers of 128 bits
 - **Long products.** `judge` is proven for numbers of 24 bits only. That two points are no closer than their boxes was too
   much for the solver, also with whole numbers of 16 bits
 - **Sizes that are not numbers.** `judge_sides` would let one hold, and hide another axis that is too long. No solid has
   such a size, as its points are all in reach. That is read, not proven. `a_size_that_is_no_number_would_still_hold` tells
   when the function refuses them itself
-- **Joins of the clipper.** Kani ran out of memory on the function itself, with 6 seams. So there is only the model
+- **Joins of the clipper.** Kani ran out of memory on the function itself, with 4 seams already, as its list has a length
+  that the solver has to guess. A test runs it on every order of up to 8 seams, which leaves nothing out at that size.
+  For more there is only the model
 - **Budgets.** That every long loop asks for its budget, and in time, and that threads that work for each other keep to
   the right one
 - **What comes before a verdict.** How sizes, volumes and boxes are measured
 - **`shared` in the report of the checker.** `check_body` in `checks/file.rs` never asks for it. A body within a body was
-  refused before that on every way that we tried: from a file, and from triangles in the kernel
+  refused before that on both ways that we tried, from a file and from triangles in the kernel. That is evidence and no
+  proof
 - **Limits of the language.** Its steps, letters and elements are counted down with `checked_sub`. That is read, not proven
 - **Readers.** Whole archives, XML, JSON, STEP and the text form of STL
 - **`collect_few`** in `tree.rs`, which gives up after some steps, has no model
@@ -125,5 +133,5 @@ or two. A name behind them picks some. `kani` also tells when a condition of a p
 was left out.
 
 `faults` changes one place in a copy of the code or of a model, and the proof or test has to refuse it for the reason
-that is written beside it in [the list](run/src/faults/list.rs). Each proof has at least one, and all 56 are found. After
+that is written beside it in [the list](run/src/faults/list.rs). Each proof has at least one, and all 58 are found. After
 a look at a changed function and its model, `stamps --write` records it.
