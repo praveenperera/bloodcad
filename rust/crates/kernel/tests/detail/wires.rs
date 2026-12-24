@@ -173,9 +173,14 @@ fn a_straight_wire_is_one_piece_however_long_it_is() {
 
 #[test]
 fn an_arc_along_a_rod_is_split_by_its_turn_and_not_by_its_length() {
-    for (radius, long, most) in [(1.0, 9998.0, 16), (0.1, 298.0, 32), (10.0, 2998.0, 8)] {
+    // long arcs whose middle is still within the reach
+    for (radius, long, aside, most) in [
+        (1.0, 1998.0, 0.6, 16),
+        (0.1, 298.0, 0.1, 32),
+        (10.0, 1998.0, 0.6, 8),
+    ] {
         let skin = on(&upright(radius, long + 2.0), v3(radius, 0.0, 1.0));
-        let bow = arc(v2(0.0, 0.0), v2(0.1, long / 2.0), v2(0.0, long));
+        let bow = arc(v2(0.0, 0.0), v2(aside, long / 2.0), v2(0.0, long));
         let w = bow.on_skin(&skin).unwrap();
         assert!(w.curves().len() <= most, "{} pieces", w.curves().len());
         assert_near(w.length(), bow.curves()[0].length(), 1e-3);
