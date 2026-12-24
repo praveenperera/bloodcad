@@ -318,6 +318,35 @@ for i in 0..2 { dbg(i) }";
 }
 
 #[test]
+fn dbg_prints_a_bare_zero_as_what_it_stands_for() {
+    let lines = "let _a: Volume = dbg(0)
+let _b: Volume = dbg({ 0 })
+let _c: Volume = dbg(if width > 1mm { 0 } else { 0 })
+let _d: Volume = dbg(match width > 1mm { true => 0, false => 0 })
+let _e: Option<Length> = dbg(0)
+let _f: Point3 = dbg((0, 0, 0))
+let _g: Int = dbg(0)
+dbg(0)";
+    let shown: Vec<String> = printed(lines)
+        .iter()
+        .filter_map(|line| Some(line.rsplit_once(" = ")?.1.to_string()))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            "0mm3",
+            "0mm3",
+            "0mm3",
+            "0mm3",
+            "0mm",
+            "(0mm, 0mm, 0mm)",
+            "0",
+            "0"
+        ]
+    );
+}
+
+#[test]
 fn faults_are_told_apart_by_a_closed_code() {
     let model = |case: &str| {
         format!(

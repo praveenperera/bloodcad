@@ -141,7 +141,8 @@ So two lengths cannot be swapped without a word: in another order, the values gi
 sizes and places of shapes always need theirs, as in `circle(radius: 4mm)`: a bare `4mm` could be meant as the diameter. `bloodcad calls circle`
 shows the names, and says which of them are always written and where values without names go in their order. Some calls share a name, such as
 `cylinder(radius: 4mm, height: 9mm, at: (0mm, 0mm, 0mm))` for a solid and `faces().cylinder()` for its faces. The one is meant that takes all of the
-values. Arguments of type `Option<T>` may be left out, and take a plain `T`. Records and cases are made the same way:
+values. If two of them do, it is the one whose first value has just the type of its parameter, and without such a one the call is refused with both.
+Arguments of type `Option<T>` may be left out, and take a plain `T`. Records and cases are made the same way:
 `Hole(at: (0mm, 0mm), radius: 2mm)`, `.Countersink(radius: 3mm, angle: 90deg)`.
 
 ## Drawings and solids
@@ -561,6 +562,7 @@ Numbers
 - `==` compares numbers, quantities, `Bool`, `Text`, and enums whose cases hold no values
 - `dbg` and texts show a number with six places after its point at most, and calculate with all of them: `0.1 + 0.2` shows as `0.3`, but is not
   equal to it, and `0.0000001` shows as `0`. Print `x * 1000000` to see more
+- `dbg` shows a bare `0` as what it stands for, such as `0mm3` where a `Volume` is wanted, and as `0` where nothing gives it a unit
 
 Order and names
 

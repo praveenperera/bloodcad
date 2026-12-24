@@ -1028,6 +1028,14 @@ impl Checker<'_> {
                 ));
             }
         };
+        // a bare zero prints as what it stands for, as it does where a branch gave it
+        let wanted = want.filter(|_| value.ty.is_open()).map(|want| match want {
+            Type::Option(inner) if !matches!(value.ty, Type::Option(_)) => inner,
+            _ => want,
+        });
+        let value = wanted
+            .and_then(|want| self.turned(&value, want, place))
+            .unwrap_or(value);
         let written = self.slice(place).to_string();
         let code = value.code.map(|code| {
             of_kind!(value.ty.kind(), K => {
