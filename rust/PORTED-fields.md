@@ -64,8 +64,8 @@ Of 7,136 solids and refusals of free surfaces 7,098 are the same. The others are
 several places. Since the core searches faster, it can come upon another one of these first. Of 6,000 stretches and refusals 5,981 are
 the same. One refusal differs on purpose, and so do the corners of 18 parts, which stay in place (both below).
 
-Models use these through `bloodcad`: `Wire`, `FreeSurface`, `FreePatch`, `GuidedLoft`, `Solid::stretched` and
-`Solid::stretched_at`. [docs/surfaces.md](docs/surfaces.md) and [docs/stretch.md](docs/stretch.md) show them.
+Models use these through `bloodcad`: `Wire`, `FreeSurface`, `FreePatch`, `GuidedLoft`, `SurfaceSweep`, `Solid::stretched`
+and `Solid::stretched_at`. [docs/surfaces.md](docs/surfaces.md) and [docs/stretch.md](docs/stretch.md) show them.
 
 `stress free` judges walls, blocks and filled solids of eight kinds of surfaces by points that the kernel does not see, on the
 exact surface and on both sides of a wall: 2,400 surfaces, 0 wrong. `stress stretched` compares each part place by place with the one

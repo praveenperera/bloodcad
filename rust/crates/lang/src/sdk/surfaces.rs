@@ -1,9 +1,9 @@
 //! Curves in space, the smooth surfaces through them, and parts that get longer
 
 use bloodcad::{
-    Angle, Axis, ControlOptions, Direction, FreePatch, FreeSurface, GuidedLoft, Hand, Length,
-    LineEnds, LoftEnd, Loop, Move, PatchOptions, Path, Plane, Point3, Result, Solid,
-    SurfaceOptions, SurfaceSpot, WallSide, Wire,
+    Angle, Axis, ControlOptions, Direction, DrawingAt, FreePatch, FreeSurface, GuidedLoft, Hand,
+    Length, LineEnds, LoftEnd, Loop, Move, PatchOptions, Path, Plane, Point3, Result, Solid,
+    SurfaceOptions, SurfaceSpot, SurfaceSweep, SweepFrame, SweepSize, SweepTwist, WallSide, Wire,
 };
 
 use super::{Describe, FaceChoice, corner, counted, way};
@@ -60,6 +60,7 @@ pub(super) fn register(all: &mut Registry) {
     wires(all);
     surfaces(all);
     lofts(all);
+    sweeps(all);
     patches(all);
     stretches(all);
 }
@@ -303,6 +304,42 @@ fn lofts(all: &mut Registry) {
                 bulge: bulge.unwrap_or(usual.bulge),
             };
             FreeSurface::loft(&outlines.0, &how)
+        },
+    );
+}
+
+fn swept(
+    up: Option<Direction>,
+    frame: Option<SweepFrame>,
+    twist: Option<SweepTwist>,
+    size: Option<SweepSize>,
+    bulge: Option<Length>,
+) -> SurfaceSweep {
+    let usual = SurfaceSweep::default();
+    SurfaceSweep {
+        frame: frame.unwrap_or(usual.frame),
+        up: up.unwrap_or(usual.up),
+        twist: twist.unwrap_or(usual.twist),
+        size: size.unwrap_or(usual.size),
+        bulge: bulge.unwrap_or(usual.bulge),
+    }
+}
+
+fn sweeps(all: &mut Registry) {
+    all.function(
+        "swept_surface",
+        "the skin of an outline that follows a path, as in `circle(radius: 6mm)?.swept_surface(path, size: .EasedTo(2))?`. The origin of the outline runs on the path, square to it, and `up` is where its y points at the start, which is Z if it is not named. The path has to be smooth, so make it with `wire_bent`, `wire_arc` or `wire_through`. `filled` or `with_thickness` makes a solid of it",
+        ["outline", "path", "!up", "!frame", "!twist", "!size"],
+        |outline: Loop, path: Wire, up: Option<Direction>, frame: Option<SweepFrame>, twist: Option<SweepTwist>, size: Option<SweepSize>| {
+            FreeSurface::sweep(&outline, &path, &swept(up, frame, twist, size, None))
+        },
+    );
+    all.function(
+        "swept_surface",
+        "the same for an outline that changes on its way, as in `[drawing_at(0, foot), drawing_at(1, neck)].swept_surface(path)?`. Holes are left out, and the path cannot be closed. One that swells past its outlines by more than `bulge` is refused with the place",
+        ["stops", "path", "!up", "!frame", "!twist", "!size", "!bulge"],
+        |stops: List<DrawingAt>, path: Wire, up: Option<Direction>, frame: Option<SweepFrame>, twist: Option<SweepTwist>, size: Option<SweepSize>, bulge: Option<Length>| {
+            FreeSurface::sweep_between(&stops.0, &path, &swept(up, frame, twist, size, bulge))
         },
     );
 }
