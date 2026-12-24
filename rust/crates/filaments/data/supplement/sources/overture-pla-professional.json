@@ -1,0 +1,44 @@
+{
+  "source": {
+    "kind": "data sheet",
+    "title": "Overture PLA Professional Technical Data Sheet",
+    "by": "Overture 3D",
+    "address": "https://overture3d.com/cdn/shop/files/OVERTURE_PLA_PROFESSIONAL_TDS_EN_V5.1_b6097b34-61cd-4f4c-9f6e-260f44e22ebe.pdf",
+    "published": "not said",
+    "revision": "Version 5.1",
+    "licence": "not said",
+    "read_on": "2026-12-24",
+    "note": "not said"
+  },
+  "shared": {},
+  "records": [],
+  "catalog_bars": [
+    {
+      "id": "bars",
+      "products": [
+        "overture/PLA/professional"
+      ],
+      "print": {
+        "printer": "not said",
+        "nozzle_mm": "not said",
+        "layer_mm": "not said",
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "not said",
+        "nozzle_celsius": 200,
+        "bed_celsius": 65,
+        "speed_mm_s": 60
+      },
+      "lines": "not said",
+      "conditioning": "at room temperature for 24 h",
+      "treated": "no",
+      "water": "not said",
+      "standard_of_pulls": "not said",
+      "standard_of_bends": "not said",
+      "test_celsius": "not said",
+      "found": "The lines below the mechanical properties",
+      "note": "not said"
+    }
+  ]
+}

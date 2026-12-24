@@ -46,7 +46,7 @@ pub enum ShapeErrorKind {
     /// A drawing with more points or edges than a solid can be made of. Leave out some holes, or
     /// use fewer edges
     TooManyPoints(Excess),
-    /// A mesh with more separate surfaces than can be sorted into bodies
+    /// A mesh with more separate surfaces than one part can have
     TooManySurfaces(Excess),
     /// An angle outside the range of the operation
     BadAngle,
@@ -121,6 +121,14 @@ impl ShapeErrorKind {
     }
 }
 
+impl ShapeError {
+    /// Whether a limit of the [`Budget`](crate::Budget) ended the work. Nothing else should be tried
+    /// then
+    pub fn is_over_budget(&self) -> bool {
+        matches!(self.kind, ShapeErrorKind::OverBudget(_))
+    }
+}
+
 impl From<Limit> for ShapeError {
     fn from(limit: Limit) -> Self {
         ShapeErrorKind::OverBudget(limit).into()
@@ -161,7 +169,7 @@ impl fmt::Display for ShapeErrorKind {
             Self::BadAngle => "an angle is outside the range of the operation",
             Self::Singular => "a transform flattens the shape",
             Self::ParallelAxes => "the x direction of a plane runs along its normal",
-            Self::StraightArc => "the three points of an arc lie on one line",
+            Self::StraightArc => "the three points of an arc lie on one line, or almost",
             Self::SelfCrossing => "an outline crosses or touches itself or a hole",
             Self::StrayHole => "a hole lies outside the outline or inside another hole",
             Self::BadMirror => "the mirror line has no length",
@@ -186,11 +194,7 @@ impl fmt::Display for ShapeErrorKind {
             Self::CornerTooLarge => "a cut corner is larger than the edges beside it",
             Self::NotFlat => "the faces do not lie in one plane",
             Self::WrongSolid => "a face or an edge was picked on another solid",
-            Self::OverBudget(Limit::Time) => "the time of the budget is over",
-            Self::OverBudget(Limit::Triangles) => {
-                "a solid has more triangles than the budget allows"
-            }
-            Self::OverBudget(Limit::Stopped) => "the run was asked to stop",
+            Self::OverBudget(limit) => return limit.fmt(f),
         };
         f.write_str(text)
     }

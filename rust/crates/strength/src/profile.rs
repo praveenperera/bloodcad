@@ -147,10 +147,10 @@ impl Profile {
             match m.property.values() {
                 Some(Values::Each(bars)) if bars.is_empty() => return Err(ProfileError::NoBars),
                 Some(Values::Average {
-                    deviation: Known::Is(spread),
+                    spread: Known::Is(spread),
                     ..
-                }) if !(0.0..f64::INFINITY).contains(&spread.in_mpa()) => {
-                    return Err(ProfileError::BadSpread(spread.in_mpa()));
+                }) if !(0.0..f64::INFINITY).contains(&spread.by.in_mpa()) => {
+                    return Err(ProfileError::BadSpread(spread.by.in_mpa()));
                 }
                 _ => {}
             }

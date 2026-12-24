@@ -73,7 +73,7 @@ fn drawings_with_holes_know_their_size() {
         (mm(20.0), mm(10.0))
     );
     let moved = plate.moved((mm(30.0), mm(4.0))).unwrap();
-    assert!((plate.distance_to(&moved) - mm(10.0)).abs() < mm(1e-9));
+    assert!((plate.distance_to(&moved).unwrap() - mm(10.0)).abs() < mm(1e-9));
     assert_eq!(moved.centered().unwrap().bounds().center(), Point2::ORIGIN);
     let big = Loop::circle(mm(6.0)).unwrap();
     assert_eq!(
@@ -98,8 +98,9 @@ fn a_model_goes_all_the_way_to_a_report() {
         .unwrap()
         .pulled((mm(0.0), mm(0.0), mm(2.0)))
         .unwrap();
-    let light = Requirement::mass_at_most(&lid, Mass::grams(10.5), Density::grams_per_cm3(1.24));
-    let small = Requirement::fits_in(&base, (mm(60.0), mm(39.0), mm(25.0)));
+    let light =
+        Requirement::mass_at_most(&lid, Mass::grams(10.5), Density::grams_per_cm3(1.24)).unwrap();
+    let small = Requirement::fits_in(&base, (mm(60.0), mm(39.0), mm(25.0))).unwrap();
     let design = Design::new(&printer, vec![base, lid], vec![beside], vec![light, small]).unwrap();
 
     let refused = design.clone().verify(&Exceptions::none()).unwrap_err();
@@ -222,8 +223,8 @@ fn a_length_needs_so_many_pieces() {
     // 246 mm of the bed are free, and tails take 4 mm off them
     let pieces = [246.0, 246.1, 484.5, 492.0].map(|x| {
         (
-            printer.pieces_for(mm(x), &pins),
-            printer.pieces_for(mm(x), &tails),
+            printer.pieces_for(mm(x), &pins).unwrap(),
+            printer.pieces_for(mm(x), &tails).unwrap(),
         )
     });
     assert_eq!(pieces, [(1, 1), (2, 2), (2, 3), (2, 3)]);
@@ -326,7 +327,8 @@ fn a_solid_measures_itself() {
         (s.volume(), s.area()),
         (Volume::mm3(1000.0), Area::mm2(700.0))
     );
-    assert!((s.mass(Density::grams_per_cm3(1.24)).in_grams() - 1.24).abs() < 1e-12);
+    let mass = s.mass(Density::grams_per_cm3(1.24)).unwrap();
+    assert!((mass.in_grams() - 1.24).abs() < 1e-12);
     let turned = s
         .moved(Move::turn(degrees(90.0), Direction::Z).then((mm(1.0), mm(0.0), mm(0.0))))
         .unwrap();
@@ -485,4 +487,64 @@ fn many_tools_cut_in_one_step() {
         "{a}"
     );
     assert_eq!(code(Solid::join_all(&[])), FaultCode::NothingLeft);
+}
+
+#[test]
+fn limits_that_are_no_numbers_above_zero_are_refused_where_they_come_in() {
+    let part = Part::new("block", &block(9.0, 9.0, 9.0)).unwrap();
+    let plastic = Density::grams_per_cm3(1.24);
+    let sides = |x| (mm(x), mm(20.0), mm(20.0));
+    let wrong = [
+        f64::NAN,
+        -f64::NAN,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        0.0,
+        -1.0,
+    ];
+    for x in wrong {
+        let all = [
+            Requirement::volume_at_most(&part, Volume::mm3(x)),
+            Requirement::volume_at_least(&part, Volume::mm3(x)),
+            Requirement::mass_at_most(&part, Mass::grams(x), plastic),
+            Requirement::fits_in(&part, sides(x)),
+            Requirement::fits_in(&part, (mm(20.0), mm(20.0), mm(x))),
+        ];
+        let subjects = [
+            "most volume",
+            "least volume",
+            "most mass",
+            "room along x",
+            "room along z",
+        ];
+        for (made, what) in all.into_iter().zip(subjects) {
+            let refused = made.unwrap_err();
+            assert_eq!(refused.code, FaultCode::NotPositive, "{what} of {x}");
+            assert_eq!(refused.subject, format!("part block, {what}"));
+        }
+        let pieces = Printer::unmeasured().pieces_for(mm(x), &Joint::Flat);
+        assert_eq!(code(pieces), FaultCode::NotPositive, "pieces of {x}");
+    }
+    assert!(Requirement::fits_in(&part, sides(20.0)).is_ok());
+}
+
+#[test]
+fn a_joint_as_long_as_the_bed_leaves_no_room_for_pieces() {
+    let printer = Printer::unmeasured();
+    let pins = |depth: f64| {
+        let form = Pins {
+            depth: mm(depth),
+            fixed: true,
+            ..Pins::default()
+        };
+        printer.pieces_for(mm(1000.0), &Joint::Pins(form))
+    };
+    // 246 mm of the bed are free
+    assert_eq!(pins(46.0).unwrap(), 5);
+    assert_eq!(pins(245.0).unwrap(), 1000);
+    for depth in [245.5, 246.0, 300.0] {
+        let refused = pins(depth).unwrap_err();
+        assert_eq!(refused.code, FaultCode::OutOfRange, "{depth}");
+        assert_eq!(refused.subject, "pieces, joint");
+    }
 }

@@ -9,7 +9,7 @@ use super::drives::{RackCase, RackMade, StepCase, make_bevel, make_set, make_tra
 use super::{GearCase, Pair};
 use crate::digest::{Hash, digest_of};
 
-fn hash_of(numbers: impl IntoIterator<Item = f64>) -> u64 {
+pub(in super::super) fn hash_of(numbers: impl IntoIterator<Item = f64>) -> u64 {
     let mut h = Hash::new();
     for x in numbers {
         h.add((x + 0.0).to_bits());

@@ -37,4 +37,6 @@ fn main() -> bloodcad::Result<()> {
 - `stretched_at(face, by)` moves a flat face with the rounds and holes beside it, up to the nearest place where the part runs straight
 - The part has to run straight where it is cut: no wall may lean, bend or end there. The fault names the place, and for a face the most
   that can go away
+- Something has to stand at the plane. In the open air between two bodies nothing would get longer or shorter, so both are refused
+  as `missed`. Move one of the bodies instead
 - Faces keep their names, and the walls along the gap get longer

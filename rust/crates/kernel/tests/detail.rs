@@ -16,8 +16,10 @@ mod detail {
     mod room;
     mod textures;
     mod textures_around;
+    mod textures_free;
     mod textures_open;
     mod through;
     mod turned;
     mod unrolled;
+    mod wires;
 }

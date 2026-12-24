@@ -176,7 +176,7 @@ impl fmt::Display for Unfit {
             Self::NoDirection => f.write_str(
                 "the source does not say whether the bars were pulled along or across their layers",
             ),
-            Self::NotFound => f.write_str("it was not found in its source"),
+            Self::NotFound => f.write_str("nobody has found it in its source"),
             Self::NoSpread => f.write_str("nothing says how far the bars may lie apart"),
             Self::NoStatistic => {
                 f.write_str("the source does not say whether the number is an average")

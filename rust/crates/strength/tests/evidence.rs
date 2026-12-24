@@ -4,10 +4,11 @@ use std::sync::Arc;
 
 use bloodcad_kernel::{BoxPosition, Direction, block, v3};
 use bloodcad_strength::{
-    Ask, Assumption, Date, Endured, Gap, Known, Lasts, LineWay, Lines, Load, Measurement, Need,
-    Outcome, Place, Print, PrintSettings, Product, Profile, ProfileError, ProfileKind, Property,
-    Pulled, Question, QuestionError, Reading, Safety, Service, Source, Specimen, Stacked, Supports,
-    Temperature, Treated, Unfit, Values, Verdict, Water, WhoseData,
+    Ask, Assumption, Date, Endured, Gap, Known, Lasts, Limit, LineWay, Lines, Load, Meaning,
+    Measurement, Need, Outcome, Place, Print, PrintSettings, Product, Profile, ProfileError,
+    ProfileKind, Property, Pulled, Question, QuestionError, Reading, Safety, Service, Source,
+    Specimen, Spread, Stacked, Supports, Temperature, Treated, Unfit, Values, Verdict, Water,
+    WhoseData,
 };
 use bloodcad_units::{Force, Length, Positive, Pressure, Time};
 
@@ -27,7 +28,10 @@ fn room(lasts: Lasts) -> Service {
 fn average(count: f64) -> Values<Pressure> {
     Values::Average {
         of: mpa(count),
-        deviation: Known::Is(Pressure::mpa(0.1)),
+        spread: Known::Is(Spread {
+            by: Pressure::mpa(0.1),
+            means: Known::Is(Meaning::StandardDeviation),
+        }),
         weakest: Known::NotSaid,
     }
 }
@@ -107,13 +111,16 @@ fn the_careful_end_is_the_weakest_bar_or_two_thirds_of_the_average() {
     assert_eq!(each([20.0, 45.0, 70.0]), (20.0, 45.0));
     let wide = Values::Average {
         of: mpa(45.0),
-        deviation: Known::Is(Pressure::mpa(8.0)),
+        spread: Known::Is(Spread {
+            by: Pressure::mpa(8.0),
+            means: Known::Is(Meaning::StandardDeviation),
+        }),
         weakest: Known::NotSaid,
     };
     assert_eq!(of(wide), (21.0, 45.0));
     let weak = Values::Average {
         of: mpa(45.0),
-        deviation: Known::NotSaid,
+        spread: Known::NotSaid,
         weakest: Known::Is(mpa(12.0)),
     };
     assert_eq!(of(weak), (12.0, 45.0));
@@ -533,12 +540,88 @@ fn a_standard_sets_the_heat_where_nobody_says_it() {
     assert!(matches!(&reasons(gap)[..], [Unfit::TooCold { .. }]));
 }
 
+/// The error or the confidence of an average is less than the bars differ, so it is no word on them
+#[test]
+fn a_spread_counts_by_what_the_source_calls_it() {
+    let of = |means: Known<Meaning>| {
+        let values = Values::Average {
+            of: mpa(45.0),
+            spread: Known::Is(Spread {
+                by: Pressure::mpa(8.0),
+                means,
+            }),
+            weakest: Known::NotSaid,
+        };
+        let p = profile(vec![measured(Property::Strength(CROSSED, values))]);
+        p.strength_in_layers(Lines::Crossed, &room(Lasts::Moment))
+            .unwrap()
+    };
+    let is_told = |limit: &Limit| {
+        limit
+            .assumptions()
+            .contains(&Assumption::SpreadNotExplained)
+    };
+    for means in [Meaning::StandardDeviation, Meaning::HalfRange] {
+        let limit = of(Known::Is(means));
+        assert!(limit.carries() && !is_told(&limit), "{means}");
+        assert_eq!(rounded(limit.range().careful()), 21.0);
+    }
+    let limit = of(Known::NotSaid);
+    assert!(limit.carries() && is_told(&limit));
+    assert_eq!(rounded(limit.range().careful()), 21.0);
+    for means in [Meaning::StandardError, Meaning::Confidence95] {
+        let limit = of(Known::Is(means));
+        assert!(!limit.carries(), "{means}");
+        assert_eq!(reasons(limit.gaps()[0].clone()), [Unfit::NoSpread]);
+    }
+}
+
+/// One bar or two show no spread, in whatever form the source gives them
+#[test]
+fn a_spread_needs_three_bars() {
+    let spread = Known::Is(Spread {
+        by: Pressure::mpa(2.0),
+        means: Known::Is(Meaning::StandardDeviation),
+    });
+    let of = |spread: Known<Spread<Pressure>>, weakest, bars| {
+        let values = Values::Average {
+            of: mpa(45.0),
+            spread,
+            weakest,
+        };
+        let p = profile(vec![Measurement {
+            bars,
+            ..measured(Property::Strength(CROSSED, values))
+        }]);
+        p.strength_in_layers(Lines::Crossed, &room(Lasts::Moment))
+            .unwrap()
+    };
+    let is_told = |limit: &Limit| limit.assumptions().contains(&Assumption::BarsNotCounted);
+    for (spread, weakest) in [
+        (spread, Known::NotSaid),
+        (Known::NotSaid, Known::Is(mpa(40.0))),
+    ] {
+        let of = |bars| of(spread.clone(), weakest.clone(), bars);
+        for few in [1, 2] {
+            let limit = of(Known::Is(few));
+            assert!(!limit.carries(), "{few} bars");
+            assert_eq!(reasons(limit.gaps()[0].clone()), [Unfit::NoSpread]);
+            assert_eq!(rounded(limit.range().average()), 45.0);
+        }
+        let enough = of(Known::Is(3));
+        assert!(enough.carries() && !is_told(&enough));
+        let unknown = of(Known::NotSaid);
+        assert!(unknown.carries() && is_told(&unknown));
+        assert_eq!(unknown.range(), enough.range());
+    }
+}
+
 /// Such numbers may say that a part breaks, and never that it holds
 #[test]
 fn an_average_without_a_spread_carries_nothing() {
     let bare = Values::Average {
         of: mpa(45.0),
-        deviation: Known::NotSaid,
+        spread: Known::NotSaid,
         weakest: Known::NotSaid,
     };
     for values in [bare, Values::Each(vec![mpa(45.0), mpa(45.0)])] {

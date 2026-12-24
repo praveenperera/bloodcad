@@ -8,7 +8,8 @@ mod tests;
 
 use crate::chosen::{ChosenFaces, FacesFrom};
 use crate::error::ShapeErrorKind::Tangled;
-use crate::faces::names::numbers_in_use;
+use crate::faces::FaceNumber;
+use crate::faces::names::{NamePlace, numbers_in_use};
 use crate::ids::{Id, Triangle};
 use crate::plane::{Direction, Plane};
 use crate::solid::Solid;
@@ -29,6 +30,7 @@ impl Solid {
     ///
     /// The solid has to run straight along the normal where the plane cuts it. A negative distance
     /// takes a slab of that thickness out behind the plane, which has to be straight all the way.
+    /// Fails with `Missed` when the plane lies in the open air between two bodies, for both.
     /// All faces keep their numbers and names, and the walls along the gap get longer
     pub fn stretched(&self, at: Plane, distance: f64) -> Result<Self, StretchError> {
         if !(distance.abs() > SPECK && distance.abs() <= REACH) {
@@ -44,6 +46,15 @@ impl Solid {
         if let Some(p) = self.bend_between(at, push.low()) {
             return Err(NotStraight.at(p));
         }
+        // without a wall through it, a slab of air would go away and nothing get shorter
+        let middle = 0.5 * push.low();
+        let is_held = self.triangles().any(|t| {
+            let [a, b, c] = t.sides().map(|h| heights[self.corners()[h]]);
+            a.min(b).min(c) < middle && a.max(b).max(c) >= middle
+        });
+        if !is_held {
+            return Err(Missed.into());
+        }
         let joined = if distance < 0.0 {
             let whole = push.without_overlaps(self)?;
             let lost = push.faces_cut(self, &whole);
@@ -56,7 +67,7 @@ impl Solid {
             .with_names_measured()
             .settled()?
             .without_spare_faces(self.face_count());
-        match done.self_crossing() {
+        match done.self_crossing()? {
             Some(p) => Err(Tangled.at(p).into()),
             None => Ok(done.proven_made()?),
         }
@@ -68,7 +79,8 @@ impl Solid {
     ///
     /// So the rounds and holes at that end keep their size, and what lies behind that place stays.
     /// Everything else in front of it moves along. Fails with `NotFlat` when the face is not flat,
-    /// and with `TooLarge` when a negative distance is longer than the straight piece
+    /// with `TooLarge` when a negative distance is longer than the straight piece, and with
+    /// `NotStraight` when that piece is too short to take anything away
     pub fn stretched_at(&self, face: &ChosenFaces, distance: f64) -> Result<Self, StretchError> {
         let (on, facing) = self.plane_of(face)?;
         let normal = facing.vector();
@@ -82,6 +94,8 @@ impl Solid {
             })
             .collect();
         spans.sort_by(|a, b| b.1.total_cmp(&a.1));
+        let heights = self.points().iter().map(|&p| (p - on).dot(normal));
+        let back = heights.fold(0.0, f64::min);
         let mut end = 0.0f64;
         for (low, high) in spans {
             if high >= end - 2.0 * SPECK {
@@ -92,10 +106,15 @@ impl Solid {
             // rounding leaves the face itself a little off zero on a slanted part. More than a speck
             // of material has to stay on both sides of a slab, unless rounds or other shapes follow
             // there
-            let is_at_face = end >= -2.0 * SPECK;
-            if -distance > room + LEVEL || is_at_face && -distance >= room - 2.0 * SPECK {
-                let most = if is_at_face { room - 3.0 * SPECK } else { room };
-                return Err(TooLarge { most }.at(on));
+            let is_at_end = end >= -2.0 * SPECK || high <= back + 2.0 * SPECK;
+            if -distance > room + LEVEL || is_at_end && -distance >= room - 2.0 * SPECK {
+                let most = if is_at_end { room - 3.0 * SPECK } else { room };
+                let kind = if most > SPECK {
+                    TooLarge { most }
+                } else {
+                    NotStraight
+                };
+                return Err(kind.at(on));
             }
             // the gap or the slab lies in the middle of the straight piece
             let height = 0.5 * (end + high - distance.min(0.0));
@@ -210,8 +229,19 @@ impl Solid {
         let count = self.face_count();
         let used = numbers_in_use(self.face_numbers(), count);
         let last = used.marked().last().map_or(0, |f| f.row() + 1);
+        let kept = last.max(own);
+        if kept == count {
+            return self;
+        }
         let mut faces = self.faces().clone();
-        faces.surfaces.truncate(last.max(own));
+        faces.surfaces.truncate(kept);
+        // a union gives these numbers to the faces of the other solid, so nothing may say anything
+        // about them any more. The name of such a face still has a row for the piece behind
+        let is_kept = |f: FaceNumber| f.row() < kept;
+        faces.blur = faces.blur.renamed(|f| is_kept(f).then_some(f));
+        faces
+            .names
+            .retain(|r| !matches!(r.place, NamePlace::Gone(Some(f)) if !is_kept(f)));
         self.with_faces(faces)
     }
 }

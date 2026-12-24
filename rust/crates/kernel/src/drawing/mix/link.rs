@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 
 use super::{Joint, Link, Strand, Winding};
+use crate::budget::{CURVES, step};
 use crate::curve::{Curve, MEET, by_place};
 use crate::error::{ShapeError, ShapeErrorKind::Unclear};
 use crate::ids::{Id, Table};
@@ -18,7 +19,7 @@ struct Joints {
 }
 
 impl Joints {
-    fn new(ends: Table<Joint, V2>) -> Self {
+    fn new(ends: Table<Joint, V2>) -> Result<Self, ShapeError> {
         let parent = ends.ids().collect();
         let mut joints = Self { ends, parent };
         let ends = &joints.ends;
@@ -26,6 +27,7 @@ impl Joints {
         order.sort_by(|&a, &b| by_place(&ends[a].x, &ends[b].x));
         for (i, &a) in order.iter().enumerate() {
             for &b in &order[i + 1..] {
+                step(1)?;
                 let (p, q) = (joints.ends[a], joints.ends[b]);
                 if q.x - p.x > MEET {
                     break;
@@ -37,7 +39,7 @@ impl Joints {
                 }
             }
         }
-        joints
+        Ok(joints)
     }
 
     /// The end that stands for this one
@@ -58,7 +60,7 @@ pub(super) fn link_strands(strands: &[Strand]) -> Result<Vec<Link>, ShapeError> 
     let ends = strands
         .iter()
         .flat_map(|s| [s.curve.from_point(), s.curve.to_point()]);
-    let mut joints = Joints::new(ends.collect());
+    let mut joints = Joints::new(ends.collect())?;
     for end in joints.ends.ids() {
         let top = joints.top(end);
         let p = joints.ends[end];
@@ -76,6 +78,7 @@ pub(super) fn link_strands(strands: &[Strand]) -> Result<Vec<Link>, ShapeError> 
         }
         let c = s.curve.pinned(joints.ends[from], joints.ends[to]);
         let others = known.entry((from.min(to), from.max(to))).or_default();
+        step(1 + CURVES * others.len())?;
         let twin = others
             .iter()
             .rev()

@@ -501,8 +501,9 @@ impl Profile {
 
     /// Whether it is of the same product, and somebody saw it
     fn compare_product(&self, w: &mut Weighed) {
-        if let Reading::NotFound(_) = w.of.source.read {
-            w.is(Worth::UNKNOWN, Unfit::NotFound);
+        match w.of.source.read {
+            Reading::On(_) => {}
+            Reading::NotFound(_) | Reading::NotCompared => w.is(Worth::UNKNOWN, Unfit::NotFound),
         }
         let (variant, grade, revision) = match &w.of.of {
             WhoseData::Another(name) => {
@@ -661,17 +662,28 @@ fn numbers(w: &mut Weighed, values: &Values<Pressure>) -> Option<Numbers> {
     match values {
         Values::Average {
             of,
-            deviation,
+            spread,
             weakest,
         } => {
             let average = mpa(of);
-            let deviation = deviation.said().map(|d| d.in_mpa());
+            let spread = spread.said().filter(|s| s.of_bars().is_some());
+            let deviation = spread.map(|s| s.by.in_mpa());
             let weakest = weakest.said().map(mpa);
             let careful = careful_end(average, deviation, weakest);
-            if deviation.is_none() && weakest.is_none() || careful <= 0.0 {
+            let bars = w.of.bars.said();
+            let is_few = bars.is_some_and(|n| (*n as usize) < BARS);
+            if is_few || deviation.is_none() && weakest.is_none() || careful <= 0.0 {
                 w.is(Worth::BETTER, Unfit::NoSpread);
-            } else if weakest.is_none() {
-                w.assumptions.push(Assumption::WeakestBarNotKnown);
+            } else {
+                if bars.is_none() {
+                    w.assumptions.push(Assumption::BarsNotCounted);
+                }
+                if weakest.is_none() {
+                    w.assumptions.push(Assumption::WeakestBarNotKnown);
+                }
+                if spread.is_some_and(|s| s.means == Known::NotSaid) {
+                    w.assumptions.push(Assumption::SpreadNotExplained);
+                }
             }
             Some(Numbers {
                 careful: careful.max(f64::MIN_POSITIVE),

@@ -105,7 +105,7 @@ pub(super) fn why(e: &io::Error) -> String {
 }
 
 /// Reads a file, and refuses a large one before that
-pub(super) fn read_limited(path: &Path, most: usize) -> Result<Vec<u8>> {
+pub(crate) fn read_limited(path: &Path, most: usize) -> Result<Vec<u8>> {
     let refused = |code, reason: String| Err(Fault::new(code, shown(path), reason));
     let unread = |e| no_file(path, "could not read it", &e);
     let found = fs::metadata(path).map_err(unread)?;
@@ -123,4 +123,25 @@ pub(super) fn read_limited(path: &Path, most: usize) -> Result<Vec<u8>> {
 /// The SHA-256 hash of a content in hexadecimal digits, as other tools show it
 pub(super) fn hash(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
+}
+
+/// What is at a path that a file may have
+pub(super) enum There {
+    Nothing,
+    /// A file, by the hash of its contents
+    File(String),
+    /// A folder or a link
+    Other,
+}
+
+pub(super) fn there(path: &Path) -> Result<There> {
+    let unread = |e| no_file(path, "could not read it", &e);
+    match fs::symlink_metadata(path) {
+        Ok(found) if found.is_file() => {}
+        Ok(_) => return Ok(There::Other),
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(There::Nothing),
+        Err(e) => return Err(unread(e)),
+    }
+    let bytes = fs::read(path).map_err(unread)?;
+    Ok(There::File(hash(&bytes)))
 }

@@ -1,0 +1,44 @@
+{
+  "source": {
+    "kind": "data sheet",
+    "title": "Overture ASA Technical Data Sheet",
+    "by": "Overture 3D",
+    "address": "https://overture3d.com/cdn/shop/files/OVERTURE_ASA_TDS_EN_V5.1_60023de4-0977-4f96-9c55-0d94bacc7d0f.pdf",
+    "published": "not said",
+    "revision": "Version 5.1",
+    "licence": "not said",
+    "read_on": "2026-12-24",
+    "note": "not said"
+  },
+  "shared": {},
+  "records": [],
+  "catalog_bars": [
+    {
+      "id": "bars",
+      "products": [
+        "overture/ASA/asa"
+      ],
+      "print": {
+        "printer": "not said",
+        "nozzle_mm": "not said",
+        "layer_mm": "not said",
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "not said",
+        "nozzle_celsius": 260,
+        "bed_celsius": 80,
+        "speed_mm_s": 50
+      },
+      "lines": "not said",
+      "conditioning": "at room temperature for 24 h",
+      "treated": "no",
+      "water": "not said",
+      "standard_of_pulls": "not said",
+      "standard_of_bends": "not said",
+      "test_celsius": "not said",
+      "found": "The lines below the mechanical properties",
+      "note": "not said"
+    }
+  ]
+}

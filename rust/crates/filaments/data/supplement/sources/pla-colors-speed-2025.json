@@ -1,0 +1,160 @@
+{
+  "source": {
+    "kind": "paper",
+    "title": "The Impact of Elevated Printing Speeds and Filament Color on the Dimensional Precision and Tensile Properties of FDM-Printed PLA Specimens",
+    "by": "D. D. Ardeljan, D. Frunzaverde, V. Cojocaru, R. R. Turiac, N. Bacescu, C. R. Ciubotariu, G. Marginean",
+    "address": "https://doi.org/10.3390/polym17152090",
+    "published": "2025, Polymers 17, 2090",
+    "revision": "not said",
+    "licence": "CC BY 4.0",
+    "read_on": "2026-12-24",
+    "note": "Only the averages that the text names are taken. The others and every deviation are only in a graph"
+  },
+  "shared": {
+    "made": "printed",
+    "bars": 7,
+    "standard": "ISO 527-1, ISO 527-2 type 1A, 10 mm/min",
+    "direction": "crossed lines",
+    "conditioning": "none, spools kept sealed until the print",
+    "treated": "no",
+    "water": "not said",
+    "test_celsius": "not said",
+    "humidity_percent": "not said",
+    "found": "section 3.2, text",
+    "reading": "printed",
+    "note": "not said"
+  },
+  "records": [
+    {
+      "id": "natural-100",
+      "product": {
+        "catalog": "formfutura/PLA/easyfil_e_pla",
+        "variant": "natural"
+      },
+      "measured": {
+        "kind": "strength",
+        "unit": "MPa",
+        "average": 40.90,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "print": {
+        "printer": "FLSUN T1 Pro",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.2,
+        "walls": 2,
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "45°/-45°",
+        "nozzle_celsius": 230,
+        "bed_celsius": 60,
+        "speed_mm_s": 100
+      }
+    },
+    {
+      "id": "natural-300",
+      "product": {
+        "catalog": "formfutura/PLA/easyfil_e_pla",
+        "variant": "natural"
+      },
+      "measured": {
+        "kind": "strength",
+        "unit": "MPa",
+        "average": 46.59,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "print": {
+        "printer": "FLSUN T1 Pro",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.2,
+        "walls": 2,
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "45°/-45°",
+        "nozzle_celsius": 230,
+        "bed_celsius": 60,
+        "speed_mm_s": 300
+      }
+    },
+    {
+      "id": "traffic-black-300",
+      "product": {
+        "catalog": "formfutura/PLA/easyfil_e_pla",
+        "variant": "traffic_black"
+      },
+      "measured": {
+        "kind": "strength",
+        "unit": "MPa",
+        "average": 42.94,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "print": {
+        "printer": "FLSUN T1 Pro",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.2,
+        "walls": 2,
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "45°/-45°",
+        "nozzle_celsius": 230,
+        "bed_celsius": 60,
+        "speed_mm_s": 300
+      }
+    },
+    {
+      "id": "traffic-black-400",
+      "product": {
+        "catalog": "formfutura/PLA/easyfil_e_pla",
+        "variant": "traffic_black"
+      },
+      "measured": {
+        "kind": "strength",
+        "unit": "MPa",
+        "average": 40.00,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "print": {
+        "printer": "FLSUN T1 Pro",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.2,
+        "walls": 2,
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "45°/-45°",
+        "nozzle_celsius": 230,
+        "bed_celsius": 60,
+        "speed_mm_s": 400
+      }
+    },
+    {
+      "id": "traffic-black-600",
+      "product": {
+        "catalog": "formfutura/PLA/easyfil_e_pla",
+        "variant": "traffic_black"
+      },
+      "measured": {
+        "kind": "strength",
+        "unit": "MPa",
+        "average": 43.33,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "print": {
+        "printer": "FLSUN T1 Pro",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.2,
+        "walls": 2,
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "45°/-45°",
+        "nozzle_celsius": 230,
+        "bed_celsius": 60,
+        "speed_mm_s": 600
+      }
+    }
+  ],
+  "catalog_bars": []
+}

@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 use super::SLACK;
 use super::net::{Net, PatchId};
 use super::round::{FIT_POINTS, Round};
+use crate::budget::{Limit, step};
 use crate::ids::{PointId, Table};
 use crate::surface::Surface;
 use crate::vector::{ORIGIN, V3};
@@ -168,16 +169,16 @@ impl Net<'_> {
         seed: PatchId,
         free: &Table<PatchId, bool>,
         tired: &mut Table<PatchId, u8>,
-    ) -> Option<Growth> {
+    ) -> Result<Option<Growth>, Limit> {
         let mut members = vec![seed];
-        let found = self.spread(first, free, &mut members);
+        let found = self.spread(first, free, &mut members)?;
         // a start close to this one would come to the same end
         if found.is_none() && members.len() >= 8 {
             for &i in &members[..members.len() / 2] {
                 tired[i] = tired[i].saturating_add(1);
             }
         }
-        found
+        Ok(found)
     }
 
     /// Grows from the only one of `members`, which gets all that it takes in
@@ -186,13 +187,13 @@ impl Net<'_> {
         first: Round,
         free: &Table<PatchId, bool>,
         members: &mut Vec<PatchId>,
-    ) -> Option<Growth> {
+    ) -> Result<Option<Growth>, Limit> {
         let mut surface = first;
         let mut inside: HashSet<PatchId> = members.iter().copied().collect();
         let sag = self.fit_of(surface, members[0], 8.0 * self.noise).sag;
         // a flat wall between two rounds is no facet
         if sag.is_nan() || sag <= 0.0 {
-            return None;
+            return Ok(None);
         }
         let mut depths = Depths::new(surface, sag);
         let mut still = 0;
@@ -205,6 +206,7 @@ impl Net<'_> {
             while at < members.len() && members.len() < most {
                 let i = members[at];
                 at += 1;
+                step(8 * self.around[i].len())?;
                 for (_, bend, other) in self.beyond(i) {
                     if bend.turn > self.turn || !free[other] || inside.contains(&other) {
                         continue;
@@ -221,18 +223,22 @@ impl Net<'_> {
                 }
             }
             if members.len() < 3 {
-                return None;
+                return Ok(None);
             }
             still = if members.len() == was { still + 1 } else { 0 };
+            step(members.len())?;
             let points = self.points_on(surface, members, within);
             let most = if members.len() < 400 { 150 } else { FIT_POINTS };
             let tip = self.tip_of(surface, members);
-            surface = surface.fitted_with_tip(&points, most, tip)?;
+            let Some(better) = surface.fitted_with_tip(&points, most, tip) else {
+                return Ok(None);
+            };
+            surface = better;
             if still == 2 {
                 break;
             }
         }
-        self.kept_on(surface, members, depths)
+        Ok(self.kept_on(surface, members, depths))
     }
 
     /// The same as [`Net::kept_with`] for a surface that already holds other patches up to `sag` deep

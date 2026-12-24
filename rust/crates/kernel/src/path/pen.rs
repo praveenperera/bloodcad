@@ -178,7 +178,7 @@ impl Path {
         let v = v2(-s, c) * (ry * grow);
         let (u, v) = (in_reach(u)?, in_reach(v)?);
         let from = self.last;
-        Ok(self.follow(Curve::Arc {
+        self.follow(Curve::Arc {
             from,
             to,
             center: from + u * center.x + v * center.y,
@@ -186,7 +186,7 @@ impl Path {
             v,
             start: atan2(a.y, a.x),
             sweep,
-        }))
+        })
     }
 
     /// Half an ellipse whose one axis is the straight way to `to`. `radius` is the half axis across
@@ -218,7 +218,7 @@ impl Path {
         if (a - from).len() + (b - from).len() + (to - from).len() <= 3.0 * JOIN {
             return Err(Degenerate.in_sketch(to));
         }
-        Ok(self.follow(Curve::Bezier { from, a, b, to }))
+        self.follow(Curve::Bezier { from, a, b, to })
     }
 
     /// Bezier curve with one control point
@@ -274,7 +274,7 @@ impl Path {
             }
             if worst <= 1e-5 {
                 for c in pieces {
-                    self.follow(c);
+                    self.follow(c)?;
                 }
                 return Ok(self);
             }

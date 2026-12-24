@@ -35,7 +35,7 @@ fn is_about_weight(a: &Answer) -> bool {
 }
 
 fn with_brim(p: &Part, wide: f64) -> Part {
-    p.with_brim(Brim::Width(mm(wide)))
+    p.with_brim(Brim::Width(mm(wide))).unwrap()
 }
 
 #[test]
@@ -56,7 +56,7 @@ fn a_part_whose_weight_is_beside_its_foot_gets_one_warning_that_says_so() {
     let less = foot(with_brim(&part, 8.0));
     assert_eq!(outcome(&less), Some(Warned));
     assert_says(&less, "a `brim` of 9 mm");
-    let automatic = foot(part.with_brim(Brim::Auto));
+    let automatic = foot(part.with_brim(Brim::Auto).unwrap());
     assert_eq!(outcome(&automatic), Some(Warned));
     assert_says(&automatic, "An automatic brim does not count");
     // supports hold the arm, and upside down the part stands on it
@@ -94,7 +94,10 @@ fn weight_counts_as_beside_the_foot_only_when_it_is_nearer_to_the_edge_than_to_t
     assert_eq!(outcome(&told), Some(Warned));
     assert!(!is_about_weight(&told));
     assert_says(&told, "That is tall for its foot");
-    assert_eq!(outcome(&foot(pole.with_brim(Brim::Auto))), Some(Passed));
+    assert_eq!(
+        outcome(&foot(pole.with_brim(Brim::Auto).unwrap())),
+        Some(Passed)
+    );
     // the arm grows until it matters. Up to 30 mm wide, 5 degrees are enough
     for (reach, is_beside) in [
         (24.0, false),

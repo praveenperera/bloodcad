@@ -1,5 +1,6 @@
-//! Many small cuts into one large part
+//! Many small cuts into one large part, and other parts that take long
 
+use std::f64::consts::PI;
 use std::str::{FromStr, SplitAsciiWhitespace};
 use std::time::{Duration, Instant};
 
@@ -22,6 +23,27 @@ pub fn large_ball(triangles: f64) -> Result<Solid, ShapeError> {
         ..RingOptions::default()
     };
     sphere(50.0, options)
+}
+
+/// A pipe from round to oval as other programs write it, with one long facet pair for each step of
+/// 30 degrees
+pub fn jagged_pipe() -> Result<Solid> {
+    let mut points = vec![ORIGIN, v3(0.0, 0.0, 40.0)];
+    for i in 0..12 {
+        let (s, c) = sin_cos(PI / 6.0 * f64::from(i));
+        points.push(v3(12.0 * c, 12.0 * s, 0.0));
+        points.push(v3(7.0 * c, 22.0 * s, 40.0));
+    }
+    let around = (0..12).flat_map(|i| {
+        let (a, b) = (2 + 2 * i, 2 + 2 * ((i + 1) % 12));
+        [
+            [0, b, a],
+            [1, a + 1, b + 1],
+            [a, b, b + 1],
+            [a, b + 1, a + 1],
+        ]
+    });
+    Ok(Mesh::new(points, around.collect())?.to_solid()?)
 }
 
 /// A cube of 60 mm made of gyroid walls, with about this many triangles

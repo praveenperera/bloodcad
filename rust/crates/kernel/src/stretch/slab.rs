@@ -2,7 +2,6 @@
 
 use std::collections::HashMap;
 
-use super::error::{StretchError, StretchErrorKind::Missed};
 use super::prism::{Fans, left};
 use crate::affine::Affine;
 use crate::error::ShapeError;
@@ -285,7 +284,7 @@ impl Push {
 
     /// Moves the front away, with new walls between the two halves. Each has the number of the wall
     /// behind it
-    pub(super) fn opened(self, s: &Solid) -> Result<Solid, StretchError> {
+    pub(super) fn opened(self, s: &Solid) -> Result<Solid, ShapeError> {
         let in_front = self.in_front(s);
         let fans = Fans::of(s, &in_front);
         let mut points = s.points().clone();
@@ -311,15 +310,11 @@ impl Push {
             triangles.extend([[a, c, d], [a, d, b]]);
             of.extend([s.face_numbers()[beside]; 2]);
         }
-        // the plane passes between two bodies
-        if of.len() == s.triangle_count() {
-            return Err(Missed.into());
-        }
         let faces = Faces {
             of,
             ..s.faces().clone()
         };
-        Ok(Solid::from_triangles(points, triangles, Some(faces))?)
+        Solid::from_triangles(points, triangles, Some(faces))
     }
 }
 

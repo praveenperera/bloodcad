@@ -33,7 +33,7 @@ fn build() -> Result<Design> {
         .Pins(diameter: 5mm, depth: 12mm, count: 2)
     }
     // along the outside, which is the longest way
-    let pieces = printer.pieces_for(outer * turn.radians(), joint)
+    let pieces = printer.pieces_for(outer * turn.radians(), joint)?
     // each cut stands straight across the channel
     let start = plane(at: (radius, 0mm, 0mm), facing: Y)?.with_x(Z)?
     let seams = for i in 1..pieces {

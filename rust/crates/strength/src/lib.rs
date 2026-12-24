@@ -35,8 +35,8 @@ pub use decide::{
     Coverage, Finding, Findings, LimitRange, Range, Safety, Standing, Verdict, decide,
 };
 pub use evidence::{
-    Date, Endured, Known, LineWay, Measurement, Outcome, PrintSettings, Property, Pulled, Reading,
-    Source, Specimen, Temperature, Treated, Values, Water, WhoseData,
+    Date, Endured, Known, LineWay, Meaning, Measurement, Outcome, PrintSettings, Property, Pulled,
+    Reading, Source, Specimen, Spread, Temperature, Treated, Values, Water, WhoseData,
 };
 pub use gap::{Beyond, Gap, Need, Unfit, UnfitData};
 pub use limit::{Limit, Stiffness};

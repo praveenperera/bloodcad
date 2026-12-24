@@ -1,6 +1,7 @@
 //! Drawings on planes in space, and what they sweep
 
 use crate::affine::{Affine, Affine2};
+use crate::budget::check_triangles;
 use crate::drawing::Drawing;
 use crate::error::{
     ShapeError,
@@ -33,12 +34,20 @@ impl Drawing {
     }
 }
 
+/// Refuses what is too large together, although each part alone may be within the budget
+fn check_together(triangles: impl Iterator<Item = usize>) -> Result<(), ShapeError> {
+    let count = triangles.sum();
+    check_triangles(count)?;
+    if count > MOST_TRIANGLES {
+        return Err(TooFine.into());
+    }
+    Ok(())
+}
+
 impl Solid {
     /// Puts solids next to each other that neither touch nor overlap. Their faces follow each other
     pub(crate) fn side_by_side(parts: &[Self]) -> Result<Self, ShapeError> {
-        if parts.iter().map(Self::triangle_count).sum::<usize>() > MOST_TRIANGLES {
-            return Err(TooFine.into());
-        }
+        check_together(parts.iter().map(Self::triangle_count))?;
         Ok(Self::gathered(parts))
     }
 
@@ -123,6 +132,8 @@ impl Sheet {
         }
         // different profiles share no point with these facets, so their prisms do not either
         let faceted = self.drawing.faceted(tolerance)?;
+        // the walls alone, before any is built
+        check_together(faceted.iter().map(|f| 2 * f.shape.point_count()))?;
         let place = Affine::onto(self.plane);
         let far = Affine {
             origin: place.origin + way,
@@ -193,6 +204,8 @@ impl Sheet {
         let flat = self.drawing.moved(map)?;
         let faceted = flat.faceted(tolerance)?;
         let steps = turn_steps(&faceted.iter().collect::<Vec<_>>(), degrees, tolerance)?;
+        let walls = |f: &Faceted| 2 * steps * f.shape.point_count_off_axis();
+        check_together(faceted.iter().map(walls))?;
         let turned = flat
             .profiles()
             .iter()

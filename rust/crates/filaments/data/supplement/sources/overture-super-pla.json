@@ -1,0 +1,44 @@
+{
+  "source": {
+    "kind": "data sheet",
+    "title": "Overture Super PLA+ Technical Data Sheet",
+    "by": "Overture 3D",
+    "address": "https://overture3d.com/cdn/shop/files/OVERTURE_SUPER_PLA__TDS_EN_V5.1_fff22cb0-35bb-4889-9e0a-f8bbb914a865.pdf",
+    "published": "July 2024",
+    "revision": "Version 5.1",
+    "licence": "not said",
+    "read_on": "2026-12-24",
+    "note": "not said"
+  },
+  "shared": {},
+  "records": [],
+  "catalog_bars": [
+    {
+      "id": "bars",
+      "products": [
+        "overture/PLA/super"
+      ],
+      "print": {
+        "printer": "not said",
+        "nozzle_mm": "not said",
+        "layer_mm": "not said",
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "not said",
+        "nozzle_celsius": 205,
+        "bed_celsius": 40,
+        "speed_mm_s": 60
+      },
+      "lines": "not said",
+      "conditioning": "at room temperature for 24 h",
+      "treated": "no",
+      "water": "not said",
+      "standard_of_pulls": "not said",
+      "standard_of_bends": "not said",
+      "test_celsius": "not said",
+      "found": "The lines below the mechanical properties",
+      "note": "not said"
+    }
+  ]
+}

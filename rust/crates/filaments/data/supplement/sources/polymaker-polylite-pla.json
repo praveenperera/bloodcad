@@ -1,0 +1,44 @@
+{
+  "source": {
+    "kind": "data sheet",
+    "title": "PolyLite PLA Technical Data Sheet",
+    "by": "Polymaker",
+    "address": "https://cdn.shopify.com/s/files/1/0548/7299/7945/files/PolyLite_PLA_TDS_EN_V5.4.pdf",
+    "published": "not said",
+    "revision": "V5.4",
+    "licence": "not said",
+    "read_on": "2026-12-24",
+    "note": "Of all of its values the sheet says that they are typical ones for comparison, and not for design"
+  },
+  "shared": {},
+  "records": [],
+  "catalog_bars": [
+    {
+      "id": "bars",
+      "products": [
+        "polylite/PLA/pla"
+      ],
+      "print": {
+        "printer": "not said",
+        "nozzle_mm": "not said",
+        "layer_mm": "not said",
+        "walls": 2,
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "not said",
+        "nozzle_celsius": 230,
+        "bed_celsius": 50,
+        "speed_mm_s": "not said"
+      },
+      "lines": "not said",
+      "conditioning": "not said",
+      "treated": "not said",
+      "water": "not said",
+      "standard_of_pulls": "ISO 527, GB/T 1040",
+      "standard_of_bends": "ISO 178, GB/T 9341",
+      "test_celsius": "not said",
+      "found": "How to make specimens, and the drawings of the bars above it; one cell of the table names the standard for both directions",
+      "note": "3 layers at the top and the bottom. The drawings show a flat and an upright bar, and no pattern of lines"
+    }
+  ]
+}

@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 
 use crate::bounds::Bounds;
+use crate::budget::{Limit, step};
 use crate::clip::{Clipper, SCANNED, Seam, Weave};
 use crate::error::{
     ShapeError,
@@ -144,6 +145,7 @@ pub(crate) fn check_apart(loops: &[Vec<V2>]) -> Result<(), ShapeError> {
     for (i, a) in segments.iter().enumerate() {
         let end = a.from.x.max(a.to.x) + JOIN;
         for b in segments[i + 1..].iter().take_while(|b| left(b) <= end) {
+            step(1)?;
             if a.next != b.at && b.next != a.at && segments_meet(a.from, a.to, b.from, b.to) {
                 return Err(SelfCrossing.in_sketch(near_both(a, b)));
             }
@@ -172,11 +174,14 @@ impl Region {
         let mut near = Vec::new();
         for (i, l) in loops.iter().enumerate().skip(1) {
             let p = l[0];
+            step(loops[0].len())?;
             if !encloses(&loops[0], p) {
                 return Err(StrayHole.in_sketch(p));
             }
             near.clear();
             tree.collect(Bounds::point(p.at_height(0.0)), &mut stack, &mut near);
+            // nearly always these are the loop itself and the outline
+            step(near.iter().map(|&m| loops[m as usize].len()).sum())?;
             if near
                 .iter()
                 .map(|&m| m as usize)
@@ -201,6 +206,11 @@ impl Region {
 
     pub(crate) fn point_count(&self) -> usize {
         self.loops.iter().map(Vec::len).sum()
+    }
+
+    /// The points that sweep a circle when the region turns around the y axis
+    pub(crate) fn point_count_off_axis(&self) -> usize {
+        self.loops.iter().flatten().filter(|p| p.x > JOIN).count()
     }
 
     /// Whether triangles cover the region exactly once
@@ -229,7 +239,7 @@ impl Region {
     }
 
     /// Triangles over the points of all loops in order
-    pub(crate) fn triangles(&self) -> Vec<[PointId; 3]> {
+    pub(crate) fn triangles(&self) -> Result<Vec<[PointId; 3]>, Limit> {
         let mut clipper = Clipper::new();
         let mut start = 0;
         for l in &self.loops {
@@ -248,23 +258,23 @@ impl Region {
         }
         clipper.next_edge = start;
         let mut weave = Weave::default();
-        clipper.clip(&mut weave, SCANNED);
+        clipper.clip(&mut weave, SCANNED)?;
         let mut corners = weave.corners;
-        self.turn_needles(&mut corners);
-        corners
+        self.turn_needles(&mut corners)?;
+        Ok(corners)
     }
 
     /// Swaps the long side of triangles lower than a speck with the other way across, where that
     /// makes them higher
     ///
     /// Corners of different loops can lie on one line. A file would lose a triangle between them
-    fn turn_needles(&self, corners: &mut [[PointId; 3]]) {
+    fn turn_needles(&self, corners: &mut [[PointId; 3]]) -> Result<(), Limit> {
         let points = self.loops.concat();
         let mut low: Vec<usize> = (0..corners.len())
             .filter(|&t| flat_height(&points, corners[t]) < SPECK)
             .collect();
         if low.is_empty() {
-            return;
+            return Ok(());
         }
         let mut sides: HashMap<(PointId, PointId), Side> = HashMap::new();
         for (t, c) in corners.iter().enumerate() {
@@ -278,9 +288,10 @@ impl Region {
         let mut turns = 0;
         while let Some(t) = low.pop() {
             if turns == most {
-                return;
+                return Ok(());
             }
             turns += 1;
+            step(1)?;
             let c = corners[t];
             let length = |k: usize| (points[c[(k + 1) % 3].row()] - points[c[k].row()]).len();
             let long = (1..3).fold(0, |long, k| if length(k) > length(long) { k } else { long });
@@ -304,6 +315,7 @@ impl Region {
             }
             low.extend([t, u]);
         }
+        Ok(())
     }
 }
 

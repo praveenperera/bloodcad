@@ -1,8 +1,10 @@
 //! Drawings, grips, inlays and textures on random round parts, judged by integrals over the exact surface
 
+mod falls;
 mod grips;
 mod inlays;
 mod textures;
+mod wires;
 
 use std::f64::consts::PI;
 
@@ -19,7 +21,8 @@ use crate::drawings::{Flat, gap};
 
 pub use grips::GripCase;
 pub use inlays::InlayCase;
-pub use textures::{LaidTexture, Relief, TextureRun, Turning};
+pub use textures::{FreeWall, LaidTexture, Relief, TextureRun, Turning};
+pub use wires::WireCase;
 
 /// The round faces that a drawing goes on
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,17 +61,23 @@ pub enum SkinRun {
     Grip,
     /// An inlay in a wall, square to the face or projected onto it
     Inlay,
+    /// A drawing that falls onto a ball
+    Fall,
+    /// Lines of a drawing on a wall
+    Wire,
 }
 
 impl SkinRun {
     /// All of them
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 8] = [
         Self::Wall(Host::Tube),
         Self::Wall(Host::Funnel),
         Self::Wall(Host::Shell),
         Self::Wall(Host::Bulge),
         Self::Grip,
         Self::Inlay,
+        Self::Fall,
+        Self::Wire,
     ];
 
     /// The word for it on the command line
@@ -77,6 +86,8 @@ impl SkinRun {
             Self::Wall(host) => host.name(),
             Self::Grip => "grip",
             Self::Inlay => "inlay",
+            Self::Fall => "fall",
+            Self::Wire => "wire",
         }
     }
 
@@ -86,6 +97,8 @@ impl SkinRun {
             Self::Wall(host) => skin_judge(host, seed),
             Self::Grip => grips::grip_judge(seed),
             Self::Inlay => inlays::inlay_judge(seed),
+            Self::Fall => falls::fall_judge(seed),
+            Self::Wire => wires::wire_judge(seed),
         }
     }
 }
@@ -451,6 +464,45 @@ pub fn check_file(solid: &Solid) -> Result<(), String> {
     }
 }
 
+/// How far the sides of a detail may miss the way straight up or down from the drawing, in mm. The
+/// facets of the wall, of a curve in the drawing and of the side itself are off by 0.01 each
+const SIDE_SLACK: f64 = 0.03;
+
+/// How many places on the sides of a detail are looked at
+const SIDE_PLACES: usize = 48;
+
+/// Places along the outline of a drawing, each with the share of the depth to look at below it.
+/// `None` when the drawing has no facets
+fn places_along(shape: &Drawing, radius: f64) -> Option<Vec<(V2, f64)>> {
+    let fine = Tolerance::new(0.001, 5.0).ok()?;
+    let mut places = Vec::new();
+    for l in shape.loops() {
+        let points = l.points(fine).ok()?;
+        for (&p, &q) in points.iter().zip(points.iter().cycle().skip(1)) {
+            // long sides twist the most, between their ends
+            let count = ((q - p).len() / (0.05 * radius)).ceil().min(20.0) as usize;
+            places.extend((0..count).map(|i| p + (q - p) * ((i as f64 + 0.5) / count as f64)));
+        }
+    }
+    let every = places.len().div_ceil(SIDE_PLACES).max(1);
+    let shares = [0.25, 0.5, 0.75].into_iter().cycle();
+    Some(places.into_iter().step_by(every).zip(shares).collect())
+}
+
+/// The place on the sides of a detail that the solid misses by the most, where these go up or down
+/// to a height from the drawing
+fn side_off(wall: &Wall, shape: &Drawing, height: f64, solid: &Solid) -> Option<(f64, V3)> {
+    let on = wall.part.skin_at(wall.at, wall.up).ok()?;
+    places_along(shape, wall.radius)?
+        .into_iter()
+        .filter_map(|(p, share)| {
+            let there = on.place(p, share * height);
+            let near = solid.nearest(there).ok()?;
+            Some((near.distance_to(there), there))
+        })
+        .max_by(|a, b| a.0.total_cmp(&b.0))
+}
+
 /// Puts a random drawing on a random wall, and judges what it adds or takes
 fn skin_judge(host: Host, seed: u64) -> SkinVerdict {
     let mut v = SkinVerdict::default();
@@ -499,6 +551,13 @@ fn skin_judge(host: Host, seed: u64) -> SkinVerdict {
     if (taken - wanted).abs() > slack {
         v.faults
             .push(format!("{what} has {taken} mm3 and not {wanted}"));
+    }
+    match side_off(&wall, &shape, height, &solid) {
+        Some((off, at)) if off > SIDE_SLACK => v
+            .faults
+            .push(format!("{what} has a side that is {off} mm off at {at:?}")),
+        Some(_) => {}
+        None => v.faults.push(format!("{what} has no sides to look at")),
     }
     match check_file(&solid) {
         Ok(()) => v.is_built = true,

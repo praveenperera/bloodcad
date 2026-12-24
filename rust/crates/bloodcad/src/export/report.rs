@@ -7,12 +7,19 @@ use crate::design::Design;
 use crate::fault::{Fault, FaultCode, Result};
 use crate::json::pretty;
 use crate::name::Name;
-use crate::print::{File, Project};
+use crate::print::{File, Listed, Project};
 use crate::printer::Printer;
 use crate::report::{Answer, Limits, Note, Report};
 use crate::text::tidy;
 
-const PATH: &str = "report.json";
+pub(super) const PATH: &str = "report.json";
+
+pub(super) const FORMAT: &str = "bloodcad-report";
+
+pub(super) const VERSION: u64 = 1;
+
+/// The most bytes in a report that is read back
+pub(super) const MOST_BYTES: usize = 64_000_000;
 
 /// The text of a file that says what was checked, by the digest of the design
 #[derive(Serialize)]
@@ -21,6 +28,8 @@ struct RawReport<'a> {
     version: u64,
     design: &'a str,
     digest: String,
+    /// All other files of the export
+    files: Vec<Listed>,
     inputs: Vec<RawInput<'a>>,
     printer: RawPrinter<'a>,
     /// Those that the design chose, by slot
@@ -136,13 +145,20 @@ impl From<Quantity> for RawQuantity {
     }
 }
 
-pub(super) fn file(design: &Design, report: &Report, project: &Project) -> Result<File> {
+/// The report beside the other files of an export
+pub(super) fn file(
+    design: &Design,
+    report: &Report,
+    project: &Project,
+    others: &[File],
+) -> Result<File> {
     let inputs = design.inputs().iter();
     let raw = RawReport {
-        format: "bloodcad-report",
-        version: 1,
+        format: FORMAT,
+        version: VERSION,
         design: design.name().as_str(),
         digest: report.digest.to_string(),
+        files: others.iter().map(Listed::of).collect(),
         inputs: inputs
             .map(|(name, value)| RawInput { name, value })
             .collect(),

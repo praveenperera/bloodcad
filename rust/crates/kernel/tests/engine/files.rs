@@ -164,7 +164,7 @@ fn a_needle_that_rounding_turns_over_is_no_fold() {
     assert_eq!(back.len(), part.triangle_count());
     let there = Mesh::from_places(&back).unwrap();
     assert_near(there.volume(), part.volume(), 1e-3 * part.volume());
-    assert_eq!(part.bodies().len(), 1);
+    assert_eq!(part.bodies().unwrap().len(), 1);
 }
 
 /// A plate 10 mm wide and `thin` high, whose rim leans out by `lean` all around
@@ -297,7 +297,7 @@ fn a_cylinder_comes_back_from_a_file_with_every_corner_in_place() {
     let rod = cylinder(7.5, 40.0, at).unwrap();
     let back = read_solid(&FileMesh::new([&rod]).unwrap().to_stl());
     assert_eq!(back.points().len(), rod.points().len());
-    assert_eq!(back.bodies().len(), 1);
+    assert_eq!(back.bodies().unwrap().len(), 1);
     assert_sound(&back);
     assert_near(back.volume(), rod.volume(), 1e-3);
     assert_near(back.bounds().low.z, 0.4, 1e-7);

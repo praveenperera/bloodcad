@@ -170,7 +170,7 @@ fn hollow_feet_let_ring_teeth_keep_their_height() {
             (g.tip, g.root, g.half_tooth),
             (plain.tip, plain.root, plain.half_tooth)
         );
-        assert!(hollowed.solid.self_crossing().is_none());
+        assert!(hollowed.solid.self_crossing().unwrap().is_none());
         assert!(hollowed.solid.volume() < made(spec).solid.volume());
         let after = mesh_gears(g, &ring, 3.0).unwrap();
         assert_eq!((after.tip_cut, after.foot_relief), (0.0, Some(0.0)));

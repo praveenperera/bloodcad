@@ -25,7 +25,7 @@ fn a_drawing_of_two_profiles_becomes_two_bodies() {
         .extrude(3.0, Tolerance::STANDARD)
         .unwrap();
     assert!((up.volume() - 36.0).abs() < 1e-9);
-    assert_eq!((up.shell_count(), up.self_crossing()), (2, None));
+    assert_eq!((up.shell_count(), up.self_crossing().unwrap()), (2, None));
     let front = on(two, PlaneName::Xz, 5.0)
         .extrude(3.0, Tolerance::STANDARD)
         .unwrap();
@@ -50,7 +50,7 @@ fn bodies_that_are_made_or_taken_apart_together_keep_their_face_numbers() {
         }
     }
     assert!((tops - 16.0).abs() < 1e-12, "{tops}");
-    let bodies = s.bodies();
+    let bodies = s.bodies().unwrap();
     let prism_of = |b: &crate::Solid| {
         let mut prisms: Vec<usize> = b.face_numbers().iter().map(|f| f.index() / 6).collect();
         prisms.dedup();
@@ -80,11 +80,14 @@ fn profiles_closer_than_the_tolerance_become_bodies_that_stay_apart() {
     let both = Drawing::checked(vec![ring, disk]).unwrap();
     let sheet = on(both.clone(), PlaneName::Xy, 0.0);
     let up = sheet.extrude(3.0, Tolerance::STANDARD).unwrap();
-    assert_eq!((up.shell_count(), up.self_crossing()), (2, None));
+    assert_eq!((up.shell_count(), up.self_crossing().unwrap()), (2, None));
     let slanted = sheet
         .extrude_by(v3(2.0, 1.0, 5.0), Tolerance::STANDARD)
         .unwrap();
-    assert_eq!((slanted.shell_count(), slanted.self_crossing()), (2, None));
+    assert_eq!(
+        (slanted.shell_count(), slanted.self_crossing().unwrap()),
+        (2, None)
+    );
 
     // two tubes in each other, whose radii ask for different steps of the turn
     let wall = |from: f64, to: f64| {
@@ -111,12 +114,18 @@ fn profiles_closer_than_the_tolerance_become_bodies_that_stay_apart() {
             let turned = on(d.clone(), PlaneName::Xy, 0.0)
                 .revolve(axis, degrees, Tolerance::STANDARD)
                 .unwrap();
-            assert_eq!((turned.shell_count(), turned.self_crossing()), (2, None));
+            assert_eq!(
+                (turned.shell_count(), turned.self_crossing().unwrap()),
+                (2, None)
+            );
         }
     }
     let whole = both.moved(Affine2::shift(20.0, 0.0)).unwrap();
     let torus = on(whole, PlaneName::Xy, 0.0)
         .revolve(axis, 360.0, Tolerance::STANDARD)
         .unwrap();
-    assert_eq!((torus.shell_count(), torus.self_crossing()), (3, None));
+    assert_eq!(
+        (torus.shell_count(), torus.self_crossing().unwrap()),
+        (3, None)
+    );
 }

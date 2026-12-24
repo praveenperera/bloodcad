@@ -1,0 +1,112 @@
+{
+  "source": {
+    "kind": "data sheet",
+    "title": "Tough Pro PLA+ Technical Data Sheet",
+    "by": "3D-Fuel",
+    "address": "https://cdn.shopify.com/s/files/1/0027/5339/6848/files/TDS-3DFuel-Pro-PLA.pdf?v=1600971750",
+    "published": "October 2026",
+    "revision": "Rev. October 2026, supersedes the sheet of Pro PLA",
+    "licence": "not said",
+    "read_on": "2026-12-24",
+    "note": "It has three ways to lie on the bed, XY, YX and ZX. The catalog has the first and the last, and so not the lower one of the two flat bars"
+  },
+  "shared": {
+    "product": {
+      "catalog": "3d_fuel/PLA/tough_pro_pla",
+      "variant": "not said"
+    },
+    "made": "printed",
+    "print": {
+      "printer": "not said",
+      "nozzle_mm": "not said",
+      "layer_mm": "not said",
+      "walls": "not said",
+      "infill_percent": 100,
+      "pattern": "not said",
+      "raster": "not said",
+      "nozzle_celsius": "not said",
+      "bed_celsius": "not said",
+      "speed_mm_s": "not said"
+    },
+    "conditioning": "not said",
+    "treated": "not said",
+    "water": "not said",
+    "bars": "not said",
+    "test_celsius": "not said",
+    "humidity_percent": "not said",
+    "reading": "printed",
+    "found": "Mechanical properties, column YX",
+    "note": "It lies flat too, but across the bed, and is weaker than the XY bar of the catalog"
+  },
+  "records": [
+    {
+      "id": "yx-strength",
+      "direction": "in the layers",
+      "standard": "ASTM D638",
+      "measured": {
+        "kind": "strength",
+        "unit": "MPa",
+        "unnamed": 32
+      }
+    },
+    {
+      "id": "yx-stiffness",
+      "direction": "in the layers",
+      "standard": "ASTM D638",
+      "measured": {
+        "kind": "stiffness",
+        "unit": "MPa",
+        "unnamed": 2447
+      }
+    },
+    {
+      "id": "yx-bending-strength",
+      "direction": "in the layers",
+      "standard": "ASTM D790",
+      "measured": {
+        "kind": "bending strength",
+        "unit": "MPa",
+        "unnamed": 49
+      }
+    },
+    {
+      "id": "yx-bending-stiffness",
+      "direction": "in the layers",
+      "standard": "ASTM D790",
+      "measured": {
+        "kind": "bending stiffness",
+        "unit": "MPa",
+        "unnamed": 1979
+      }
+    }
+  ],
+  "catalog_bars": [
+    {
+      "id": "bars",
+      "products": [
+        "3d_fuel/PLA/tough_pro_pla"
+      ],
+      "print": {
+        "printer": "not said",
+        "nozzle_mm": "not said",
+        "layer_mm": "not said",
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "not said",
+        "nozzle_celsius": "not said",
+        "bed_celsius": "not said",
+        "speed_mm_s": "not said"
+      },
+      "lines": "not said",
+      "conditioning": "not said",
+      "treated": "not said",
+      "water": "not said",
+      "standard_of_pulls": "not said",
+      "standard_of_bends": "not said",
+      "test_celsius": "not said",
+      "found": "Note 3 below the table",
+      "note": "Only for the impact tests it says which bars were annealed. The sheet of American Filament has the same numbers, and says that all bars were annealed"
+    }
+  ]
+}

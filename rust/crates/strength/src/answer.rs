@@ -92,6 +92,11 @@ pub enum Assumption {
     /// The weakest bar is not published. It is taken to be no weaker than the average divided by 1.5,
     /// and than the average without three times the `±`
     WeakestBarNotKnown,
+    /// The source does not say how many bars it pulled. They are taken to be at least three, as fewer
+    /// do not show how far bars lie apart
+    BarsNotCounted,
+    /// The source does not say what its `±` means. It is taken to tell how far the bars lie apart
+    SpreadNotExplained,
     /// The bars had hollows, or nobody says that they had none. Without any they take no less
     BarsNotSolid(Known<u8>),
     /// The source names no temperature, and this standard sets the one of the laboratory
@@ -164,7 +169,13 @@ impl fmt::Display for Assumption {
             ),
             Self::MeasuredOnTheLine => f.write_str("measured on the line, not on this color"),
             Self::WeakestBarNotKnown => f.write_str(
-                "the weakest bar is not published, so it is the average divided by 1.5, or less three times the ± if that is lower, whatever the source means by ±",
+                "the weakest bar is not published, so it is the average divided by 1.5, or less three times the ± if that is lower",
+            ),
+            Self::BarsNotCounted => f.write_str(
+                "the source does not say how many bars it pulled, so they are taken to be three or more",
+            ),
+            Self::SpreadNotExplained => f.write_str(
+                "the source does not say what its ± means, so it is taken for how far the bars lie apart",
             ),
             Self::BarsNotSolid(filled) => match filled {
                 Known::Is(filled) => write!(

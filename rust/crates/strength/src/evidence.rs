@@ -112,6 +112,8 @@ pub enum Reading {
     /// Somebody looked on this day and could not find or read it. It may still count against a part, and
     /// none holds by it
     NotFound(Date),
+    /// Nobody has looked yet. It counts like one that was not found
+    NotCompared,
 }
 
 impl fmt::Display for Reading {
@@ -119,6 +121,7 @@ impl fmt::Display for Reading {
         match self {
             Self::On(day) => write!(f, "read {day}"),
             Self::NotFound(day) => write!(f, "not found there on {day}"),
+            Self::NotCompared => f.write_str("not compared with it by anybody"),
         }
     }
 }
@@ -135,6 +138,52 @@ impl fmt::Display for Source {
     }
 }
 
+/// What a source means by the number behind `±`
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Meaning {
+    /// The standard deviation of the bars
+    StandardDeviation,
+    /// The standard error of the average, which is less than the bars differ
+    StandardError,
+    /// Half of the way from the lowest to the highest bar
+    HalfRange,
+    /// The range that holds the average with a confidence of 95 %, which is less than the bars differ
+    Confidence95,
+}
+
+impl fmt::Display for Meaning {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::StandardDeviation => "standard deviation",
+            Self::StandardError => "standard error",
+            Self::HalfRange => "half of the range",
+            Self::Confidence95 => "95 % confidence",
+        })
+    }
+}
+
+/// The number behind `±`
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Spread<Q> {
+    /// As published
+    pub by: Q,
+    /// What the source says that it is
+    pub means: Known<Meaning>,
+}
+
+impl<Q> Spread<Q> {
+    /// The number if it tells how far the bars lie apart, which it is taken to do if the source says
+    /// nothing about it. The error of an average is less than that
+    pub fn of_bars(&self) -> Option<&Q> {
+        match self.means {
+            Known::NotSaid | Known::Is(Meaning::StandardDeviation | Meaning::HalfRange) => {
+                Some(&self.by)
+            }
+            Known::Is(Meaning::StandardError | Meaning::Confidence95) => None,
+        }
+    }
+}
+
 /// What several bars gave
 #[derive(Clone, Debug, PartialEq)]
 pub enum Values<Q> {
@@ -142,8 +191,8 @@ pub enum Values<Q> {
     Average {
         /// The average
         of: Positive<Q>,
-        /// The standard deviation, as published after `±`
-        deviation: Known<Q>,
+        /// The number after `±`
+        spread: Known<Spread<Q>>,
         /// The bar that broke first
         weakest: Known<Positive<Q>>,
     },
@@ -158,12 +207,12 @@ impl fmt::Display for Values<Pressure> {
         match self {
             Self::Average {
                 of,
-                deviation,
+                spread,
                 weakest,
             } => {
                 write!(f, "average {}", of.get())?;
-                if let Known::Is(spread) = deviation {
-                    write!(f, " ± {spread}")?;
+                if let Known::Is(spread) = spread {
+                    write!(f, " ± {}", spread.by)?;
                 }
                 match weakest {
                     Known::Is(weakest) => write!(f, ", weakest {}", weakest.get()),
@@ -456,7 +505,7 @@ pub struct Measurement {
     pub water: Known<Water>,
     /// How warm the bars were in the test
     pub temperature: Known<Temperature>,
-    /// How many bars
+    /// How many bars. Fewer than three do not show how far bars lie apart
     pub bars: Known<u32>,
 }
 

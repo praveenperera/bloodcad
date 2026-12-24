@@ -51,6 +51,11 @@ impl Trimmed {
         }
     }
 
+    /// The body of a seed alone
+    pub fn body(self, seed: u64) -> Result<TrimmedBody, ShapeError> {
+        Ok(self.case(seed)?.body)
+    }
+
     /// The body of a seed. Fails where the random numbers give no surface
     fn case(self, seed: u64) -> Result<TrimmedCase, ShapeError> {
         let d = &mut Dice::new(seed);

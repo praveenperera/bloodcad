@@ -3,6 +3,7 @@
 mod build;
 mod drawn;
 mod ends;
+mod free;
 mod ground;
 mod net;
 mod sheet;
@@ -25,6 +26,7 @@ use ground::Ground;
 use net::{Cells, Net, Rise};
 
 pub use drawn::TextureShape;
+pub use free::FreeSkin;
 
 /// The most cells of one texture. Each takes up some 300 bytes on the way
 const MOST_CELLS: f64 = 4e6;
@@ -120,6 +122,15 @@ pub enum TextureScale {
         /// By how much their width x and their height y shrink at most
         least: V2,
     },
+    /// On a free surface only the cells on the row and on the column through the place are true
+    Free {
+        /// The least width x and the least height y of a cell as shares of those at the place
+        least: V2,
+        /// The same for the largest ones
+        largest: V2,
+        /// The most by which the corner of a cell misses a right angle, in degrees
+        skew: f64,
+    },
 }
 
 impl TextureScale {
@@ -128,6 +139,7 @@ impl TextureScale {
         match self {
             Self::True | Self::Ball { .. } => 1.0,
             Self::Around { largest, .. } => largest,
+            Self::Free { largest, .. } => largest.x,
         }
     }
 }
@@ -162,7 +174,9 @@ impl Texture {
         match self.scale {
             TextureScale::True => self.cell,
             TextureScale::Around { least, turn, .. } => self.cell_around(least, turn),
-            TextureScale::Ball { least } => v2(least.x * self.cell.x, least.y * self.cell.y),
+            TextureScale::Ball { least } | TextureScale::Free { least, .. } => {
+                v2(least.x * self.cell.x, least.y * self.cell.y)
+            }
         }
     }
 
@@ -171,6 +185,9 @@ impl Texture {
         match self.scale {
             TextureScale::True | TextureScale::Ball { .. } => self.cell,
             TextureScale::Around { largest, turn, .. } => self.cell_around(largest, turn),
+            TextureScale::Free { largest, .. } => {
+                v2(largest.x * self.cell.x, largest.y * self.cell.y)
+            }
         }
     }
 
@@ -262,19 +279,32 @@ impl Settings {
         }
     }
 
-    /// How many cells of at most `longest` two lengths need
+    /// How many cells of at most `longest` a length needs
     ///
     /// A texture that runs out has nothing left at its edges, so it needs a corner between them
-    fn cells_in(&self, size: V2, longest: V2) -> Result<(usize, usize), DetailError> {
+    fn cells_along(&self, length: f64, longest: f64) -> f64 {
         let least = if self.fade > 0.0 { 2.0 } else { 1.0 };
-        let count = |length: f64, longest: f64| (length / longest - 1e-9).ceil().max(least);
-        let (across, up) = (count(size.x, longest.x), count(size.y, longest.y));
+        (length / longest - 1e-9).ceil().max(least)
+    }
+
+    /// How many cells of at most `longest` a map needs each way
+    fn cells_in(&self, size: V2, longest: V2) -> Result<(usize, usize), DetailError> {
+        let across = self.cells_along(size.x, longest.x);
+        let up = self.cells_along(size.y, longest.y);
         let is_coarse = across * up <= MOST_CELLS;
         if !is_coarse {
             return Err(DetailErrorKind::TooFine.into());
         }
         Ok((across as usize, up as usize))
     }
+}
+
+/// The tool of a texture with the heights that it was made from
+struct Cast {
+    net: Net,
+    made: TextureTool,
+    /// How far the map stays off the surface at least
+    margin: f64,
 }
 
 /// A map laid out on its surface
@@ -321,7 +351,7 @@ impl Skin {
                 wide: on.base.row_widths(up, size.y),
             },
             scale: bends.scale,
-            ground: on.base.clone(),
+            ground: Ground::Skin(on.base.clone()),
         };
         Ok((on, layout))
     }
@@ -385,7 +415,7 @@ impl Skin {
                 high: tips.low,
             })
         };
-        let ground = Base::Turned(Box::new(k));
+        let base = Base::Turned(Box::new(k));
         let layout = Layout {
             size,
             cells: Cells {
@@ -394,10 +424,10 @@ impl Skin {
                 copies,
                 closes: true,
                 rise,
-                wide: ground.row_widths(up, height),
+                wide: base.row_widths(up, height),
             },
             scale: bends.scale,
-            ground,
+            ground: Ground::Skin(base),
         };
         Ok((on, layout))
     }
@@ -429,17 +459,14 @@ impl Layout {
         }
     }
 
-    /// Puts a map on a part whose facets lie up to `sag` from the surface, and looks whether the
-    /// tool met more than the surface or less
-    fn put_on(
+    /// Makes the tool that puts a map on a part whose facets lie up to `sag` from the surface
+    fn cast(
         &self,
-        part: &Solid,
         map: &HeightMap,
         sag: f64,
         relief: Relief,
         o: &Settings,
-        is_surface: impl Fn([V3; 3]) -> bool,
-    ) -> Result<Texture, DetailError> {
+    ) -> Result<Cast, DetailError> {
         if relief == Relief::Raised && !o.ends.are_inside() {
             let half = 0.5 * self.size.y;
             let y = if o.ends.low == TextureEnd::Open {
@@ -474,6 +501,18 @@ impl Layout {
             };
         }
         let made = self.tool(net.clone(), margin, relief, o)?;
+        Ok(Cast { net, made, margin })
+    }
+
+    /// Joins a part and the tool, and looks whether that met more than the surface or less
+    fn put_on(
+        &self,
+        part: &Solid,
+        Cast { net, made, margin }: Cast,
+        relief: Relief,
+        o: &Settings,
+        is_surface: impl Fn([V3; 3]) -> bool,
+    ) -> Result<Texture, DetailError> {
         let (solid, textured) = self.joined(part, &made, relief, o, is_surface)?;
         let of = &solid.faces().of;
         let triangles = of.iter().filter(|&&f| f == textured).count();
@@ -597,6 +636,7 @@ impl Solid {
             TextureSpan::Width(w) => on.lay_patch(v2(w, o.height), heights, &o)?,
             TextureSpan::Around(copies) => on.lay_around(copies, heights, &o)?,
         };
-        layout.put_on(self, map, on.sag, relief, &o, |t| on.is_near(t))
+        let cast = layout.cast(map, on.sag, relief, &o)?;
+        layout.put_on(self, cast, relief, &o, |t| on.is_near(t))
     }
 }

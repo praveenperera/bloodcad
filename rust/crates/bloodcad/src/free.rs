@@ -17,7 +17,7 @@ use crate::wire::{Wire, in_mm, inner};
 /// The front is the side from which each row runs to the right and the rows follow upward. A loft
 /// has it outside
 #[derive(Clone, Debug)]
-pub struct FreeSurface(kernel::FreeSurface);
+pub struct FreeSurface(pub(crate) kernel::FreeSurface);
 
 /// A smooth surface across a closed loop of curves, like a skin on a wire
 ///
@@ -281,7 +281,7 @@ fn grid(rows: &[Vec<Point3>]) -> Vec<Vec<V3>> {
     rows.iter().map(|r| in_mm(r)).collect()
 }
 
-trait InFreeStep<T> {
+pub(crate) trait InFreeStep<T> {
     fn free(self, step: &str) -> Result<T>;
 }
 

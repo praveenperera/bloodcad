@@ -215,6 +215,10 @@ kinds! {
         kpa in_kpa "kPa",
         /// Gigapascals
         gpa in_gpa "GPa",
+        /// Pounds per square inch
+        psi in_psi "psi",
+        /// Thousands of pounds per square inch
+        ksi in_ksi "ksi",
     }
     /// A density, stored in tonnes per mm³
     Density = DENSITY {

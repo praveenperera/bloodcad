@@ -14,6 +14,7 @@ mod tests;
 
 use std::fmt;
 
+use crate::budget::Limit;
 use crate::chosen::ChosenFaces;
 use crate::error::{ShapeError, ShapeErrorKind};
 use crate::field::error::{FieldError, FieldErrorKind, ThinSpot};
@@ -393,8 +394,8 @@ impl WallReach {
         };
         let mut left_out = self.left_out(&room, &wanted, &old, faces, &closed)?;
         let Kept { solid, gone } = match what {
-            WallUse::Wall => s.cut(&far)?.without_crumbs(s, cell),
-            WallUse::Around => far.cut(s)?.without_crumbs(s, cell),
+            WallUse::Wall => s.cut(&far)?.without_crumbs(s, cell)?,
+            WallUse::Around => far.cut(s)?.without_crumbs(s, cell)?,
             WallUse::Grown | WallUse::Shrunk => Kept {
                 solid: far,
                 gone: 0.0,
@@ -428,11 +429,11 @@ impl Solid {
     /// Takes away the loose bits that a cut leaves beside an open face in an inner corner, where a
     /// layer can end within a cell of the old surface. `of` is the solid from before, and its own
     /// small pieces stay. A small hollow stays too, as somebody asked for it
-    fn without_crumbs(self, of: &Self, cell: f64) -> Kept {
+    fn without_crumbs(self, of: &Self, cell: f64) -> Result<Kept, Limit> {
         let shells = self.shells();
         let whole = |solid| Kept { solid, gone: 0.0 };
         if shells.count == 1 {
-            return whole(self);
+            return Ok(whole(self));
         }
         let own = of.closed_surfaces().into_iter().map(|c| c.volume);
         let limit = own
@@ -446,9 +447,9 @@ impl Solid {
         let (gone, kept): (Vec<Triangle>, Vec<Triangle>) =
             self.triangles().partition(|&t| is_crumb[shells.of[t]]);
         if gone.is_empty() || kept.is_empty() {
-            return whole(self);
+            return Ok(whole(self));
         }
-        let solid = self.part_of(&kept);
+        let solid = self.part_of(&kept)?;
         let faces = solid.facets();
         let mut stack = Vec::new();
         let far = gone
@@ -456,9 +457,9 @@ impl Solid {
             .flat_map(|&t| self.triangle(t))
             .map(|p| faces.nearest2(p, 1e18, &mut stack))
             .fold(0.0, f64::max);
-        Kept {
+        Ok(Kept {
             solid,
             gone: far.sqrt(),
-        }
+        })
     }
 }

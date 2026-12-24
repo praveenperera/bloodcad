@@ -95,7 +95,8 @@ impl<'a> Filed<'a> {
     }
 }
 
-/// Whether the triangles of a body are a sound surface in its file. None when no file can hold them
+/// Whether the triangles of a body are a sound surface in its file, which two proofs have to say that
+/// share no code. None when no file can hold them
 fn check_body(piece: &Piece, b: &Body, of: &str, answers: &mut Vec<Answer>) -> Option<print::Body> {
     let parts = [&piece.name];
     let mut fail = |text| answers.push(Outcome::Failed.answer(Subject::Closed, &parts, text));
@@ -106,35 +107,45 @@ fn check_body(piece: &Piece, b: &Body, of: &str, answers: &mut Vec<Answer>) -> O
             return None;
         }
     };
-    let read = read_bytes(&printed.mesh().to_stl(), "body.stl", &Limits::USUAL);
+    judged(&printed.mesh().to_stl(), piece, of, answers).then_some(printed)
+}
+
+/// What code that shares nothing with the kernel says about the triangles of a body in its STL file.
+/// False when they cannot be read back
+pub(super) fn judged(file: &[u8], piece: &Piece, of: &str, answers: &mut Vec<Answer>) -> bool {
+    let mut fail =
+        |text| answers.push(Outcome::Failed.answer(Subject::Closed, &[&piece.name], text));
+    let read = read_bytes(file, "body.stl", &Limits::USUAL);
     let mesh = match read.as_deref() {
         Ok([only]) => &only.mesh,
         Ok(more) => {
             fail(format!("{of}its file reads back as {} bodies", more.len()));
-            return None;
+            return false;
         }
         Err(e) => {
             fail(format!("{of}its triangles cannot be read back: {e}"));
-            return None;
+            return false;
         }
     };
     let found = mesh.report();
     answers.push(closed(&found, piece, of));
     answers.push(crossing(&found, piece, of));
-    Some(printed)
+    true
 }
 
 fn closed(found: &check::Report, piece: &Piece, of: &str) -> Answer {
     let parts = [&piece.name];
-    let (Ok(open), Ok(flat), Ok(inside_out)) = (
-        known(&found.edges, |&n| n),
-        known(&found.flat, |&n| n),
-        known(&found.inside_out, |&what| Some(what)),
-    ) else {
+    let (open, flat) = (known(&found.edges, |&n| n), known(&found.flat, |&n| n));
+    // what was found is wrong, also when nobody looked at the rest. Which side is out cannot be told
+    // of an open surface
+    let sum = open.unwrap_or(0) + flat.unwrap_or(0);
+    let inside_out = known(&found.inside_out, |&what| Some(what));
+    if sum == 0 && (open.is_err() || flat.is_err() || inside_out.is_err()) {
         let text = format!("{of}not all of its edges could be checked");
         return unclear(Subject::Closed, &parts, text);
-    };
-    let (outcome, what) = match (open + flat, inside_out) {
+    }
+    let inside_out = inside_out.unwrap_or_default();
+    let (outcome, what) = match (sum, inside_out) {
         (0, None) => (Outcome::Passed, ""),
         (0, Some(InsideOut::Whole)) => {
             (Outcome::Failed, ". Its material is outside of its surface")
@@ -147,7 +158,7 @@ fn closed(found: &check::Report, piece: &Piece, of: &str) -> Answer {
     };
     let text = format!("{of}open edges and flat triangles in the file{what}");
     Answer {
-        measured: Some(count((open + flat) as usize)),
+        measured: Some(count(sum as usize)),
         limits: Some(Allowed::AtMost(count(0))),
         ..outcome.answer(Subject::Closed, &parts, text)
     }
