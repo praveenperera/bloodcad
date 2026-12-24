@@ -9,6 +9,7 @@ mod motion {
     mod checks;
     mod drives;
     mod errors;
+    mod open;
     mod paths;
     mod plays;
     mod rests;

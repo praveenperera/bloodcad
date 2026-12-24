@@ -74,6 +74,26 @@ fn angles_are_exact_at_quarter_turns_and_apart_from_numbers() {
 }
 
 #[test]
+fn angles_and_roots_have_the_same_bits_on_every_system() {
+    // each of these comes out otherwise from the standard library, the root with musl and the others
+    // with glibc. A decimal number with all of its digits stands for exactly one value
+    let angle = Angle::degrees;
+    assert_eq!(angle(19.3).sin(), 0.330514392713223);
+    assert_eq!(angle(30.1).cos(), 0.8651514205697045);
+    assert_eq!(
+        angle(31.5).sin_cos(),
+        (0.5224985647159488, 0.8526401643540923)
+    );
+    assert_eq!(angle(33.1).tan(), 0.6518917987382893);
+    let across = |y: f64, x: f64| (Length::mm(y), Length::mm(x));
+    let (y, x) = across(0.7, 2.4);
+    assert_eq!(Angle::atan2(y, x).in_degrees(), 16.26020470831196);
+    let (y, x) = across(0.7, 3.6);
+    assert_eq!(y.hypot(x).in_mm(), 3.66742416417845);
+    assert_eq!(Volume::mm3(0.1107).cbrt().in_mm(), 0.4801561991649466);
+}
+
+#[test]
 fn quantities_check_their_dimension() {
     let (wall, load) = (
         Quantity::from(Length::mm(2.0)),
