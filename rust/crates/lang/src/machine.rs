@@ -189,7 +189,7 @@ impl Machine {
     }
 
     /// Ends the run if its time or its memory is used up
-    fn look(&mut self, span: Span) -> Flow<()> {
+    pub fn look(&mut self, span: Span) -> Flow<()> {
         let now = Instant::now();
         if now > self.end {
             let message = format!("the model takes more than {} s", self.limits.time.as_secs());

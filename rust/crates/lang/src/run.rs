@@ -336,7 +336,9 @@ fn steps(
         // with nobody else who has it, it is moved out and not copied
         drop(made);
         let design = design.into_inner();
-        return match machine.asks.lost(&design) {
+        let asks = std::mem::take(&mut machine.asks);
+        let lost = asks.lost(&design, machine, program.build_span);
+        return match lost.map_err(ended)? {
             Some(problem) => Err(Box::new(problem)),
             None => Ok(design),
         };

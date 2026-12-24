@@ -1,0 +1,97 @@
+//! The look for lost fits and requirements, where a model cannot steer it
+
+use std::time::Duration;
+
+use bloodcad::{Design, Length, Part, PartFit, Point3, Printer, Requirement, Solid, Volume};
+
+use super::{About, Known, Pace};
+use crate::diagnostic::Code as ErrorCode;
+use crate::host::Given as _;
+use crate::machine::{Limits, Machine, Stop};
+use crate::place::Places;
+use crate::source::Span;
+
+const BUILD: Span = Span { start: 3, end: 8 };
+
+fn mm(value: f64) -> Length {
+    Length::mm(value)
+}
+
+fn machine(time: Duration) -> Machine {
+    let limits = Limits {
+        time,
+        ..Limits::default()
+    };
+    Machine::new(limits, &Places::default(), None)
+}
+
+fn cube(name: &str, z: f64) -> Part {
+    let at = Point3::new(mm(0.0), mm(0.0), mm(z));
+    let solid = Solid::block(mm(1.0), mm(1.0), mm(1.0), at).expect("it has a size");
+    Part::new(name, &solid).expect("the name is free")
+}
+
+#[test]
+fn a_run_without_time_ends_while_it_looks_for_lost_requirements() {
+    let own = cube("own", 0.0);
+    let design = Design::new(
+        &Printer::unmeasured(),
+        vec![own.clone()],
+        Vec::new(),
+        Vec::new(),
+    )
+    .expect("it has a part");
+    // the first look at the clock comes after 1024 of them, and one that is not needed never comes
+    for (count, ends) in [(1000, false), (3000, true)] {
+        let mut machine = machine(Duration::ZERO);
+        for at in 1..=count {
+            let ask = Requirement::volume_at_least(&own, Volume::mm3(f64::from(at)));
+            let made = About::new(ask.expect("it is a size"), [&own]);
+            assert!(made.to_held(&mut machine, Span::default()).is_ok());
+            machine.asks.0.last_mut().expect("it was made").given_up = !ends;
+        }
+        let asks = std::mem::take(&mut machine.asks);
+        let found = asks.lost(&design, &mut machine, BUILD);
+        match found {
+            Ok(None) => assert!(!ends),
+            Ok(Some(problem)) => panic!("{}", problem.message),
+            Err(stop) => {
+                let Stop::Halt(problem) = *stop else {
+                    panic!("nothing failed");
+                };
+                assert!(ends);
+                assert_eq!(
+                    (problem.code, problem.span),
+                    (ErrorCode::TooManySteps, BUILD)
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn an_equal_ask_is_found_and_no_other() {
+    let (own, other) = (cube("own", 0.0), cube("other", 5.0));
+    let fit = |gap: f64, z: f64| {
+        let fit = PartFit::clearance(&own, &other, mm(gap)).expect("the gap is wide");
+        let way = Point3::new(mm(z), mm(0.0), mm(1.0));
+        fit.pulled(way).expect("it is a clearance")
+    };
+    let mut machine = machine(Duration::from_secs(60));
+    let mut pace = Pace {
+        machine: &mut machine,
+        span: BUILD,
+        done: 0,
+    };
+    let all = [fit(1.0, 0.0), fit(1.0, 0.0), fit(2.0, 0.5)];
+    let Ok(known) = Known::new(&all, &mut pace) else {
+        panic!("there is time");
+    };
+    // a zero below zero is the same way
+    assert!(known.has(&fit(1.0, 0.0)) && known.has(&fit(1.0, -0.0)) && known.has(&fit(2.0, 0.5)));
+    // the text of this one differs in the minus sign alone
+    assert!(!known.has(&fit(2.0, -0.5)));
+    assert!(
+        !known.has(&fit(2.0, 0.0)) && !known.has(&PartFit::press(&own, &other).expect("two parts"))
+    );
+}
