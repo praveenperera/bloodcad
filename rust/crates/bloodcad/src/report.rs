@@ -294,11 +294,61 @@ impl Report {
         }
     }
 
+    /// How many answers there are of each kind
+    pub fn tally(&self) -> Tally {
+        let mut tally = Tally::default();
+        for a in &self.answers {
+            let count = match (a.verdict, a.is_warning) {
+                (Verdict::Holds, false) => &mut tally.holds,
+                (Verdict::Holds, true) => &mut tally.warnings,
+                _ if self.exceptions.contains(&a.id()) => &mut tally.excepted,
+                _ => &mut tally.open,
+            };
+            *count += 1;
+        }
+        tally
+    }
+
     /// The answers that keep the design from being printed
     pub fn open(&self) -> impl Iterator<Item = &Answer> {
         self.answers
             .iter()
             .filter(|a| a.verdict != Verdict::Holds && !self.exceptions.contains(&a.id()))
+    }
+}
+
+/// How many answers of a report there are of each kind. Every answer counts once
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Tally {
+    /// They hold, and there is nothing to look at
+    pub holds: usize,
+    /// They hold with a warning
+    pub warnings: usize,
+    /// They do not hold or nobody can tell, and the caller goes on without them
+    pub excepted: usize,
+    /// They keep the design from being printed
+    pub open: usize,
+}
+
+impl fmt::Display for Tally {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self {
+            holds,
+            warnings,
+            excepted,
+            open,
+        } = self;
+        write!(f, "{holds} hold")?;
+        for (count, words) in [
+            (warnings, "hold with a warning"),
+            (excepted, "excepted"),
+            (open, "open"),
+        ] {
+            if *count > 0 {
+                write!(f, ", {count} {words}")?;
+            }
+        }
+        Ok(())
     }
 }
 

@@ -18,6 +18,8 @@ pub enum Command {
     Check(CheckArgs),
     /// The same, and write files for a slicer if all of it holds
     Export(ExportArgs),
+    /// Say what a model takes: each size with its default, its range and what it is for
+    List(ListArgs),
     /// Format models in place
     Fmt {
         #[arg(required = true)]
@@ -50,6 +52,15 @@ pub enum Command {
     },
 }
 
+#[derive(ClapArgs)]
+pub struct ListArgs {
+    /// The model, a file that ends in .bcad
+    pub file: PathBuf,
+    /// Print one JSON object
+    #[arg(long)]
+    pub json: bool,
+}
+
 /// A model with the sizes to build it in
 #[derive(ClapArgs)]
 pub struct ModelArgs {
@@ -58,7 +69,7 @@ pub struct ModelArgs {
     /// Sizes that differ from the model, such as width=80mm
     #[arg(value_name = "NAME=VALUE", value_parser = size)]
     pub sizes: Vec<(String, String)>,
-    /// The profile of a measured printer
+    /// The profile of a measured printer. Without it, printer.json beside the model is used if there is one
     #[arg(long, value_name = "FILE")]
     pub printer: Option<PathBuf>,
     /// Go on without the answer of this name, such as printing:lid. The report shows it

@@ -145,7 +145,7 @@ pub use printer::{Bed, Fit, Gap, Printer};
 pub use repair::{
     DroppedPiece, Fewer, FewerTriangles, FilledHole, InnerSurface, Repair, RepairReport, Repaired,
 };
-pub use report::{Answer, Limits, Note, Report, Subject, Verdict};
+pub use report::{Answer, Limits, Note, Report, Subject, Tally, Verdict};
 pub use require::{PartFit, Requirement};
 pub use shell::{WallWay, Walled};
 pub use solid::Solid;

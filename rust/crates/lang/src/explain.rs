@@ -130,7 +130,7 @@ fn about(code: Code) -> (&'static str, &'static str, &'static str) {
             "",
         ),
         Code::BadProfile => (
-            "The file behind `--printer` is not the JSON profile of a printer. Without the option every size of the printer is a default, and the report says so.",
+            "The file behind `--printer`, or printer.json beside the model, is not the JSON profile of a printer. It is never left out in silence, since the parts would then fit another printer.",
             "",
             "",
         ),

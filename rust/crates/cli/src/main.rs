@@ -2,8 +2,10 @@
 
 mod args;
 mod file;
+mod list;
 mod look;
 mod model;
+mod printer;
 mod show;
 
 use std::io::{self, Write as _};
@@ -39,6 +41,7 @@ fn main() -> ExitCode {
     let answer = match Args::parse().command {
         Command::Check(job) => model::check(&job),
         Command::Export(job) => model::export(&job),
+        Command::List(job) => list::list(&job),
         Command::Fmt { files, check, json } => look::fmt(&files, check, json),
         Command::Explain { code, json } => look::explain(code.as_deref(), json),
         Command::Listing { file, body, json } => look::listing(&file, body.as_deref(), json),
