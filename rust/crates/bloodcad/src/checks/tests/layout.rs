@@ -10,7 +10,12 @@ use crate::plates::{Laid, Spot, Turn};
 
 /// The answers about two parts whose origins are so far from each other
 fn beside(first: Part, second: Part, x: f64) -> Vec<Answer> {
-    let design = Design::new(&Printer::unmeasured(), vec![first, second], vec![], vec![]);
+    on_one_plate(vec![first, second], &[0.0, x])
+}
+
+/// The answers about parts on one plate, each this far along x
+fn on_one_plate(parts: Vec<Part>, along: &[f64]) -> Vec<Answer> {
+    let design = Design::new(&Printer::unmeasured(), parts, vec![], vec![]);
     let design = design.unwrap();
     let assembly = design.assembly();
     let filed: Vec<Filed<'_>> = assembly.pieces.iter().map(Filed::of).collect();
@@ -22,7 +27,7 @@ fn beside(first: Part, second: Part, x: f64) -> Vec<Answer> {
             to: v2(x, 0.0),
         },
     };
-    let plate = [at(0, 0.0), at(1, x)];
+    let plate: Vec<Laid> = along.iter().enumerate().map(|(i, &x)| at(i, x)).collect();
     let bed = Printer::unmeasured().bed();
     check_layout(&filed, [plate.as_slice()].into_iter(), bed)
 }
@@ -132,4 +137,22 @@ fn a_design_without_a_layout_still_has_its_parts_looked_at() {
     assert_says(&beds[0], "The part is 10 x 150 x 10 mm, and the bed");
     let plates = of(Subject::Plates, all);
     assert_eq!(plates[0].verdict, Verdict::Fails);
+}
+
+#[test]
+#[ignore = "two parts with wide brims that stand too close hide others that overlap"]
+fn parts_that_overlap_are_told_beside_others_that_only_stand_too_close() {
+    let brim = |name: &str| {
+        let part = cube_named(name).with_brim(Brim::Width(mm(5.0)));
+        part.unwrap()
+    };
+    let all = [brim("a"), brim("b"), cube_named("c"), cube_named("d")];
+    // `a` and `b` have 4 mm between them and need 10, and `c` and `d` go 3 mm into each other
+    let told = on_one_plate(all.to_vec(), &[-60.0, -46.0, 50.0, 57.0]);
+    let failed: Vec<String> = of(Subject::PlateGap, told)
+        .iter()
+        .filter(|a| a.verdict == Verdict::Fails)
+        .map(Answer::id)
+        .collect();
+    assert_eq!(failed, ["plate-gap:c+d"]);
 }
