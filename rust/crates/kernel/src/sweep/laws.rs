@@ -299,7 +299,7 @@ impl SweepLaw {
             let e = ((to - a.at) / h).clamp(0.0, 1.0);
             // the first derivative is largest where the second one passes zero
             let still = (first != last)
-                .then(|| first / (first - last))
+                .then_some(first / (first - last))
                 .filter(|&x| x > s && x < e);
             for t in [s, e].into_iter().chain(still) {
                 most = most.or(Motion {
