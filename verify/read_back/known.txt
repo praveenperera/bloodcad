@@ -44,8 +44,8 @@ blower/housing STL: 18 built, 25 read, 17 the same
 # file shows them within 0.003 mm of the drawn ones. A post counts from its other end there. The short arcs beside the slots are
 # free in the built part too: the file shows the outer four, and the 3MF also the inner four. The corners of the lid count as arcs
 # in the file and as rounds in the built part, and only the file shows the rounds at the corners of its top
-meter-case/case 3MF: 20 built, 32 read, 18 the same
-meter-case/case STL: 20 built, 28 read, 19 the same
+meter-case/case 3MF: 24 built, 32 read, 21 the same
+meter-case/case STL: 24 built, 28 read, 22 the same
 meter-case/lid 3MF: 33 built, 37 read, 29 the same
 meter-case/lid STL: 33 built, 37 read, 29 the same
 
