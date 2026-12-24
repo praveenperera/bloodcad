@@ -97,7 +97,6 @@ They are in the models as `limit_….cfg`, and no fault of the steps:
 - An export that lays a folder out anew keeps a file that a person changed, and the numbers of the parts in it no longer fit
 - In a copy of a folder without its hidden list, a changed report that still can be read counts as the one of the export
 - A look at a folder on a disk without locks can call it good although it never was as a whole
-
 - The report names no picture, so nobody is told that one is of an earlier design after a kill between the report and the pictures
 
 ## Not proven
@@ -122,7 +121,8 @@ They are in the models as `limit_….cfg`, and no fault of the steps:
 | Real programs are killed while they export (`crates/bloodcad/tests/dying.rs`) and lay out a model (`crates/cli/tests/at_once.rs`) | the locks and files of the system itself | which step a kill hits is left to chance |
 
 The steps of `order` are those of `save` for three files, whose comparison has the same order, way back and mark. In `folder` a
-killed export writes the files of one that ended, on a disk that is gone after some moves. In `there` no export is killed or fails,
+killed export writes the files of one that ended, on a disk that is gone after some moves. The pictures are real,
+but each is drawn once for a design and layout and then used again. In `there` no export is killed or fails,
 since `folder` and `save` have that. The lists of steps are of the version beside this file.
 
 Against an earlier version in another language, whose model was the start of this one, the steps of saving differ so: a link
