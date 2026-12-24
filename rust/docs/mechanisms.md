@@ -62,8 +62,9 @@ fn main() -> bloodcad::Result<()> {
   place first
 - Mates that contradict each other are refused with the names of the two parts that miss each other by the most. The search
   can also miss a place that exists, above all in a loop. Then place the parts nearer to where they belong
-- `check_clearance` measures the parts as they print, so facets take up to 0.01 mm of a gap between curves. Pairs that are meant to
-  touch are named, and even those must not overlap
+- `check_clearance` measures the parts as they print, not as they are drawn. A facet lies up to 0.01 mm
+  under a true cylinder and up to 0.02 mm under a true ball, so two cylinders can be 0.02 mm farther apart than drawn and two balls
+  0.04 mm. The facets of a hole reach into it by as much. Pairs that are meant to touch are named, and even those must not overlap
 
 ## Gears
 
