@@ -269,7 +269,9 @@ pub(crate) fn in_file(s: &Solid) -> Filed {
         Ok(file) => file.to_stl(),
         Err(FileError::TouchingSurfaces) => return Filed::TouchesItself,
         Err(FileError::FoldedTriangles | FileError::FlatTriangle) => return Filed::TooThin,
-        Err(FileError::Empty | FileError::TooLarge) => return Filed::Wrong(vec![Fault::Export]),
+        Err(FileError::Empty | FileError::TooLarge | FileError::OverBudget(_)) => {
+            return Filed::Wrong(vec![Fault::Export]);
+        }
     };
     let meshes = read_bytes(&bytes, "result.stl", &Limits::USUAL).unwrap_or_default();
     let [mesh] = meshes.as_slice() else {

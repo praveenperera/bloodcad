@@ -53,7 +53,7 @@ fn arrow(degrees: f64, hand: GearHand) -> Teeth {
 }
 
 fn is_sound(s: &Solid) -> bool {
-    s.self_crossing().is_none()
+    s.self_crossing().unwrap().is_none()
 }
 
 /// A part that prints as it lies: in one clean piece on the bed, with nothing that needs support

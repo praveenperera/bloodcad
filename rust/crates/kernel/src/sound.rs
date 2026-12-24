@@ -3,6 +3,7 @@
 use std::collections::HashSet;
 
 use crate::bounds::Bounds;
+use crate::budget::{Limit, step};
 use crate::error::{ShapeError, ShapeErrorKind::Tangled};
 use crate::fold::{Spotted, fold_in_file, fold_of_new};
 use crate::ids::{Id, Table, Triangle};
@@ -85,13 +86,16 @@ struct Layers<'a> {
 /// Fewer triangles than this take too little time for a second thread
 const LONG: usize = 2000;
 
+/// The steps that a line takes on its way down the tree
+const LINE: usize = 32;
+
 impl Solid {
     /// Passes on the result of a Boolean, which has already passed a stricter search for crossings
     ///
     /// It must also stay free of folds in a file, and there must be no material in front of any
     /// triangle and exactly one layer behind it
     pub(crate) fn proven_made(self) -> Result<Self, ShapeError> {
-        let place = self.unsound_place(|| self.fold_place(), self.bounds());
+        let place = self.unsound_place(|| self.fold_place(), self.bounds())?;
         self.unless_tangled(place)
     }
 
@@ -99,9 +103,10 @@ impl Solid {
     ///
     /// There must also be no material in front of any triangle, and exactly one layer behind it
     pub(crate) fn proven(self) -> Result<Self, ShapeError> {
-        let place = self
-            .self_crossing()
-            .or_else(|| self.unsound_place(|| self.fold_place(), self.bounds()));
+        let place = match self.self_crossing()? {
+            Some(place) => Some(place),
+            None => self.unsound_place(|| self.fold_place(), self.bounds())?,
+        };
         self.unless_tangled(place)
     }
 
@@ -111,15 +116,19 @@ impl Solid {
     /// old ones did. What was wrong with `before` elsewhere stays, as nobody asked for a change
     /// there
     pub(crate) fn proven_near(self, before: &Self, room: Bounds) -> Result<Self, ShapeError> {
-        let place = self.unsound_place(|| self.fold_since(before), room.grown(SPECK));
+        let place = self.unsound_place(|| self.fold_since(before), room.grown(SPECK))?;
         self.unless_tangled(place)
     }
 
     /// The place of a fold, or else of a triangle in `room` that faces the wrong way
-    fn unsound_place(&self, fold: impl FnOnce() -> Option<V3> + Send, room: Bounds) -> Option<V3> {
+    fn unsound_place(
+        &self,
+        fold: impl FnOnce() -> Result<Option<V3>, Limit> + Send,
+        room: Bounds,
+    ) -> Result<Option<V3>, Limit> {
         let is_long = self.triangle_count() >= LONG;
         let (fold, unlayered) = both(is_long, fold, || self.unlayered_in(room));
-        fold.or(unlayered)
+        Ok(fold?.or(unlayered?))
     }
 
     fn unless_tangled(self, place: Option<V3>) -> Result<Self, ShapeError> {
@@ -139,20 +148,22 @@ impl Solid {
 
     /// A place where two triangles lie folded onto each other once coordinates are rounded to
     /// 32 bits
-    fn fold_place(&self) -> Option<V3> {
+    fn fold_place(&self) -> Result<Option<V3>, Limit> {
         let middle = self.bounds().center();
-        fold_in_file(&self.in_file(middle), self.pair()).map(|p| p + middle)
+        let fold = fold_in_file(&self.in_file(middle), self.pair())?;
+        Ok(fold.map(|p| p + middle))
     }
 
     /// The same for folds that a triangle takes part in that `before` does not have
-    fn fold_since(&self, before: &Self) -> Option<V3> {
+    fn fold_since(&self, before: &Self) -> Result<Option<V3>, Limit> {
         let middle = self.bounds().center();
         // around another middle, all corners round to other places
         if (middle - before.bounds().center()).len() > 0.0 {
             return self.fold_place();
         }
         let fresh = self.fresh_since(before);
-        fold_of_new(&self.in_file(middle), self.pair(), fresh).map(|p| p + middle)
+        let fold = fold_of_new(&self.in_file(middle), self.pair(), fresh)?;
+        Ok(fold.map(|p| p + middle))
     }
 
     /// Which triangles another solid does not have, by the exact places of their corners
@@ -177,7 +188,7 @@ impl Solid {
 
     /// A place on the first triangle inside of `room` that has material in front of it or none
     /// behind it
-    fn unlayered_in(&self, room: Bounds) -> Option<V3> {
+    fn unlayered_in(&self, room: Bounds) -> Result<Option<V3>, Limit> {
         let rooms = Along::ALL.map(|axis| axis.upward(room));
         // those that a line can meet that starts in `room` and goes up along an axis
         let chosen: Table<Met, Triangle> = self
@@ -197,23 +208,30 @@ impl Solid {
         let size = self.bounds().size();
         let all: Vec<Met> = layers.chosen.ids().collect();
         let rows: Vec<&[Met]> = all.chunks(LONG).collect();
-        in_parallel(&rows, |row| {
+        let places = in_parallel(&rows, |row| {
             let (mut stack, mut found) = (Vec::new(), Vec::new());
-            row.iter().find_map(|&i| {
+            for &i in *row {
                 let p = self.lookout(layers.chosen[i]);
-                let axis = Along::out_of(layers.normals[i], size);
                 if !room.touches(Bounds::point(p)) {
-                    return None;
+                    continue;
                 }
+                let axis = Along::out_of(layers.normals[i], size);
                 found.clear();
                 let far = axis.upward(Bounds::point(p));
                 layers.tree.collect(far, &mut stack, &mut found);
-                (!layers.is_layered(i, p, axis, &found)).then_some(p)
-            })
-        })
-        .into_iter()
-        .flatten()
-        .next()
+                step(LINE + found.len())?;
+                if !layers.is_layered(i, p, axis, &found) {
+                    return Ok(Some(p));
+                }
+            }
+            Ok(None)
+        });
+        for place in places {
+            if let Some(p) = place? {
+                return Ok(Some(p));
+            }
+        }
+        Ok(None)
     }
 }
 

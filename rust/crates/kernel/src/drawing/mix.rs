@@ -10,6 +10,7 @@ mod link;
 
 use std::ops::{Add, AddAssign, Neg};
 
+use crate::budget::{CURVES, step};
 use crate::curve::{Curve, MEET};
 use crate::error::{
     Excess, ShapeError,
@@ -152,20 +153,26 @@ pub(crate) fn mix_strands(
     chain_links(&mixed_links(strands, mix)?, contact)
 }
 
+/// Fails for more curves than a drawing may have. Whoever is about to make many asks before that
+pub(super) fn check_drawn(count: usize) -> Result<(), ShapeError> {
+    check_count(count, MOST_DRAWN)
+}
+
+fn check_count(count: usize, most: usize) -> Result<(), ShapeError> {
+    if count > most {
+        Err(TooManyPoints(Excess { count, most }).into())
+    } else {
+        Ok(())
+    }
+}
+
 /// How often `mixed_links` cuts again
 const MOST_RECUTS: usize = 2;
 
 /// The pieces between inside and outside, with the inside on their left
 fn mixed_links(strands: &[Strand], mix: Mix) -> Result<Vec<Link>, ShapeError> {
-    if strands.len() > MOST_DRAWN {
-        let count = strands.len();
-        return Err(TooManyPoints(Excess {
-            count,
-            most: MOST_DRAWN,
-        })
-        .into());
-    }
-    let mut links = link_strands(&cut_strands(strands))?;
+    check_drawn(strands.len())?;
+    let mut links = link_strands(&cut_strands(strands)?)?;
     // joined ends move a curve by next to nothing. It can then run along another one that it was
     // not cut at, and no side of the two is clear. Cutting what came out once more parts them
     for _ in 0..MOST_RECUTS {
@@ -182,7 +189,7 @@ fn mixed_links(strands: &[Strand], mix: Mix) -> Result<Vec<Link>, ShapeError> {
                 step: l.step,
             })
             .collect();
-        links = link_strands(&cut_strands(&again))?;
+        links = link_strands(&cut_strands(&again)?)?;
     }
     sided_links(&links, mix)
 }
@@ -243,6 +250,7 @@ impl<'a> Rays<'a> {
                 let d = side * cos(lean) + side.left() * sin(lean);
                 ahead.clear();
                 self.collect_ahead(o, d, &mut stack, &mut ahead);
+                step(CURVES + ahead.len())?;
                 if let Some((clear, count)) = self.count(i, o, d, &ahead, best) {
                     best = clear;
                     answer = count;

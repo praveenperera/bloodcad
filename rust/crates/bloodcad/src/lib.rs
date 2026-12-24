@@ -130,6 +130,7 @@ pub use name::Name;
 pub use painted::Painted;
 pub use part::{Body, Brim, Part, Supports};
 pub use path::Path;
+pub use piece::PrintedPiece;
 pub use place::{Axis, Direction, Move, Plane};
 pub use point::{Point2, Point3, polar};
 pub use print::{File, Leftovers, Project, Saved, save};

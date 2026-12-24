@@ -4,6 +4,7 @@ use super::SlideError;
 use super::touch::{Touch, square_to};
 use crate::affine::Affine;
 use crate::bounds::Bounds;
+use crate::budget::{STEPS, check_budget};
 use crate::gap::Meeting;
 use crate::ids::{Id, Triangle};
 use crate::solid::Solid;
@@ -171,7 +172,7 @@ impl Way {
         second: &Solid,
     ) -> Result<Option<Contact>, SlideError> {
         let start = first.moved(Affine::shift(self.by(0.0)))?;
-        if let Meeting::Overlaps { .. } = start.meeting(second) {
+        if let Meeting::Overlaps { .. } = start.meeting(second)? {
             let place = start.intersect(second)?.centroid();
             return Ok(Some(Contact { travel: 0.0, place }));
         }
@@ -275,6 +276,9 @@ impl Hunt<'_> {
             let mut last: Option<Facet> = None;
             while let Some(pair) = pairs.pop() {
                 work += 1;
+                if work % STEPS == 1 {
+                    check_budget()?;
+                }
                 if work > MOST_WORK {
                     return Err(SlideError::Unproven {
                         from: self.way.length * (middle - half),

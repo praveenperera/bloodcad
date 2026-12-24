@@ -132,11 +132,11 @@ pub(super) fn check_way(
         let least = if share == 0.0 { resting } else { PASSES };
         let mut gap = f64::INFINITY;
         for other in others {
-            let to_this = gap_of(&part, other);
+            let to_this = gap_of(&part, other)?;
             if to_this < least {
                 return Err(JointFault::SpringBlocked {
                     gap: to_this,
-                    place: between(&part, other),
+                    place: between(&part, other)?,
                 });
             }
             gap = gap.min(to_this);

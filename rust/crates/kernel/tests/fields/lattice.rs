@@ -74,7 +74,7 @@ fn a_solid_is_filled_with_a_lattice_inside_a_wall() {
     let filled = part.infilled(&gyroid, 1.2, fine).unwrap();
     assert_sound(&filled);
     // no tiny pocket is left where the lattice meets the wall
-    for body in filled.bodies() {
+    for body in filled.bodies().unwrap() {
         assert!(body.volume() >= 0.5 * 0.25 * 0.25 * 0.25);
     }
     // the outside stays where it was, and the wall is whole

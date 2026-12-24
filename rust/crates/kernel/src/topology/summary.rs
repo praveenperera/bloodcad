@@ -32,7 +32,7 @@ impl Solid {
     pub fn describe(&self) -> Result<SolidSummary, InspectError> {
         let t = self.topology()?;
         Ok(SolidSummary {
-            bodies: self.bodies().len(),
+            bodies: self.bodies()?.len(),
             surfaces: self.shell_count(),
             faces: t.faces().len(),
             edges: t.edges().len(),
@@ -40,7 +40,7 @@ impl Solid {
             loops: t.loops().len(),
             triangles: self.triangle_count(),
             bounds: self.bounds(),
-            crosses_itself: self.self_crossing().is_some(),
+            crosses_itself: self.self_crossing()?.is_some(),
         })
     }
 }

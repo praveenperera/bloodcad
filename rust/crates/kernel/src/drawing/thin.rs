@@ -42,7 +42,7 @@ impl Drawing {
         };
         match gather_profiles(loops.clone()) {
             Err(e) if e.kind == SelfCrossing => {
-                let at = loops_meeting(&loops, true);
+                let at = loops_meeting(&loops, true)?;
                 Err(Touching.in_sketch(at.unwrap_or(loops[0].curves()[0].from_point())))
             }
             made => Ok(made?.into_iter().map(Self::from).collect()),

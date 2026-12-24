@@ -6,10 +6,15 @@ use bloodcad::{Fault, FaultCode};
 const HALF: &str = "a turned part takes half of its section, with the distance from the axis as x and the height as y: `half.revolve(around: Z, on: FRONT)?`";
 
 /// What the SDK says to those who write Rust, and what works in a model or on the command line
-const HERE: [(&str, &str); 7] = [
+const HERE: [(&str, &str); 9] = [
+    ("`Undercut::Allowed`", "`undercut: .Allowed`"),
+    (
+        "`ToothLean::Herringbone`",
+        "`lean: .Herringbone(20deg, .Right)`",
+    ),
     (
         "take `repaired` of the part, which says what it changed",
-        "repair the file in the program that made it, since a model cannot repair it yet",
+        "take `repaired()?` of one of its `parts()`, which says what it changed",
     ),
     (
         "take one of `solids`, or join them with `Solid::join_all`",
@@ -38,7 +43,17 @@ pub fn hint_of(fault: &Fault) -> Option<String> {
     if hints.is_empty() && fault.code == FaultCode::CrossesAxis {
         hints.push(HALF.into());
     }
-    (!hints.is_empty()).then(|| hints.join(". "))
+    let mut all = String::new();
+    for hint in hints {
+        // another way goes on with the sentence
+        all.push_str(match hint.starts_with("or ") {
+            _ if all.is_empty() => "",
+            true => ", ",
+            false => ". ",
+        });
+        all.push_str(&hint);
+    }
+    (!all.is_empty()).then_some(all)
 }
 
 /// A text whose fractions have at most 9 digits that count: `0.2999999999999998mm` is `0.3mm`

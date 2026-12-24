@@ -91,6 +91,9 @@ fn refused(name: &PartName, e: StepWriteError) -> Fault {
         StepWriteError::TooThin(place) => fault(FaultCode::BadMesh)
             .at(FaultPlace::Space(place.into()))
             .hint("make the wall or the slit there thicker, or close it"),
+        StepWriteError::OverBudget(limit) => {
+            Fault::of_shape(&format!("STEP file {name}"), limit.into())
+        }
     }
 }
 

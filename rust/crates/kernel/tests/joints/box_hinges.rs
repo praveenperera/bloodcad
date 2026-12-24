@@ -128,7 +128,7 @@ fn assert_lost_holds_are_found(spec: BoxHingeSpec) {
     // loose holds nothing
     for x in [26.0, -1.0] {
         let off = cut(FIRST, &boxed(15.0, 0.5, 70.0, v3(x, 0.1, 0.0)));
-        assert_eq!(off.first().bodies().len(), 2);
+        assert_eq!(off.first().bodies().unwrap().len(), 2);
         assert_verdict(&off, "First in pieces");
     }
     let off = cut(SECOND, &boxed(60.0, 0.1, 70.0, v3(-10.0, -0.2, -1.0)));

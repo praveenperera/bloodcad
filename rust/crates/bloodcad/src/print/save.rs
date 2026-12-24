@@ -364,7 +364,7 @@ fn check_ours(path: &Path, now: &String, known: Option<&Entry>) -> Result<()> {
 }
 
 /// The hash of the file that is there now
-fn current(folder: &Path, path: &str) -> Result<Option<String>> {
+pub(super) fn current(folder: &Path, path: &str) -> Result<Option<String>> {
     let path = folder.join(path);
     let unread = |e| no_file(&path, "could not read it", &e);
     match fs::symlink_metadata(&path) {

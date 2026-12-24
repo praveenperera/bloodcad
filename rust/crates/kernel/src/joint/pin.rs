@@ -113,7 +113,7 @@ impl PinHold {
             for k in 0..LOOKS {
                 let (s, c) = sin_cos_degrees(360.0 * k as f64 / LOOKS as f64);
                 let there = bar.moved(Affine::shift(v3(0.0, c * self.way, s * self.way)))?;
-                if solid.closest_points(&there).distance > 0.0 {
+                if solid.closest_points(&there)?.distance > 0.0 {
                     return Ok(false);
                 }
             }

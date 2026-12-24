@@ -3,6 +3,7 @@
 use std::fmt;
 
 use super::{JointError, JointHalf, LatchChange};
+use crate::budget::Limit;
 use crate::error::ShapeError;
 use crate::motion::MotionError;
 use crate::vector::V3;
@@ -79,6 +80,12 @@ pub enum JointFault {
 impl From<MotionError> for JointFault {
     fn from(e: MotionError) -> Self {
         Self::Motion(e)
+    }
+}
+
+impl From<Limit> for JointFault {
+    fn from(limit: Limit) -> Self {
+        Self::Motion(limit.into())
     }
 }
 

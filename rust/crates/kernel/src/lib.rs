@@ -172,7 +172,7 @@ pub use joint::{
     dovetail, flat_hinge, insert_pocket, nut_pocket, pin_hinge, print_in_place_hinge, snap_fit,
     snap_latch, snap_ring, snap_tongue, split_bearing_seat,
 };
-pub use mass::{Inertia, LinearProps, MainBox, SurfaceProps, VolumeProps};
+pub use mass::{Inertia, LinearProps, MainBox, MaterialDensity, SurfaceProps, VolumeProps};
 pub use mates::{MateError, MateFailure, MateGeometry, MatePair, MateRule, MateSolution, Mates};
 pub use mesh::Mesh;
 pub use motion::{

@@ -1,18 +1,27 @@
 //! The report of a design as a file, for programs that look at a folder later
 
+use std::path::{Path, PathBuf};
+
 use bloodcad_units::{Quantity, Unit};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::design::Design;
 use crate::fault::{Fault, FaultCode, Result};
 use crate::json::pretty;
 use crate::name::Name;
-use crate::print::{File, Project};
+use crate::print::{File, Listed, Project, Reading, read_limited};
 use crate::printer::Printer;
 use crate::report::{Answer, Limits, Note, Report};
 use crate::text::tidy;
 
 const PATH: &str = "report.json";
+
+const FORMAT: &str = "bloodcad-report";
+
+const VERSION: u64 = 1;
+
+/// The most bytes in a report that is read back
+const MOST_BYTES: usize = 64_000_000;
 
 /// The text of a file that says what was checked, by the digest of the design
 #[derive(Serialize)]
@@ -21,6 +30,8 @@ struct RawReport<'a> {
     version: u64,
     design: &'a str,
     digest: String,
+    /// All other files of the export
+    files: Vec<Listed>,
     inputs: Vec<RawInput<'a>>,
     printer: RawPrinter<'a>,
     /// Those that the design chose, by slot
@@ -125,13 +136,57 @@ impl From<Quantity> for RawQuantity {
     }
 }
 
-pub(super) fn file(design: &Design, report: &Report, project: &Project) -> Result<File> {
+/// What tells whether files belong to a design
+#[derive(Deserialize)]
+struct RawOrigin {
+    format: String,
+    version: u64,
+    digest: String,
+    files: Vec<Listed>,
+}
+
+impl Design {
+    /// The files of an export of this very design, which must all be in the folder as they were
+    /// written
+    ///
+    /// An export of another design is refused with [`FaultCode::Stale`], also when only a size, the
+    /// printer or a requirement is different, and so is one with a file that is gone or changed.
+    /// Files that the export did not write do not count. A folder without a report is refused with
+    /// [`FaultCode::File`]
+    pub fn exported_in(&self, folder: &Path) -> Result<Vec<PathBuf>> {
+        let _reading = Reading::of(folder)?;
+        let path = folder.join(PATH);
+        let refused = |code, reason: String| Fault::new(code, path.display().to_string(), reason);
+        let bytes = read_limited(&path, MOST_BYTES)?;
+        let found: RawOrigin = serde_json::from_slice(&bytes)
+            .map_err(|e| refused(FaultCode::BadFile, format!("it is no report: {e}")))?;
+        if found.format != FORMAT || found.version != VERSION {
+            let reason = "another program or another version of this one wrote it".into();
+            return Err(refused(FaultCode::BadFile, reason));
+        }
+        if found.digest != self.digest().to_string() {
+            let reason = "the files beside it were made from another version of this design, or from another design".into();
+            return Err(refused(FaultCode::Stale, reason).hint("export the design again"));
+        }
+        let files = found.files.iter().map(|f| f.find_in(folder));
+        files.chain([Ok(path)]).collect()
+    }
+}
+
+/// The report beside the other files of an export
+pub(super) fn file(
+    design: &Design,
+    report: &Report,
+    project: &Project,
+    others: &[File],
+) -> Result<File> {
     let inputs = design.inputs().iter();
     let raw = RawReport {
-        format: "bloodcad-report",
-        version: 1,
+        format: FORMAT,
+        version: VERSION,
         design: design.name().as_str(),
         digest: report.digest.to_string(),
+        files: others.iter().map(Listed::of).collect(),
         inputs: inputs
             .map(|(name, value)| RawInput { name, value })
             .collect(),

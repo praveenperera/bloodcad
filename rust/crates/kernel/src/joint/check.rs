@@ -47,7 +47,7 @@ impl Joint {
             self.check_arms(latched)?;
         }
         for half in [JointHalf::First, JointHalf::Second] {
-            if self.half(half).bodies().len() > 1 {
+            if self.half(half).bodies()?.len() > 1 {
                 return Err(JointFault::InPieces { half });
             }
         }
@@ -144,11 +144,11 @@ impl Joint {
 
     /// Fails if a part comes closer to the first half than the clearance
     pub(super) fn check_gap(&self, part: &Solid) -> Result<(), JointFault> {
-        let gap = gap_of(&self.first, part);
+        let gap = gap_of(&self.first, part)?;
         if gap < self.clearance - ROUNDING {
             Err(JointFault::Tight {
                 gap,
-                place: between(&self.first, part),
+                place: between(&self.first, part)?,
             })
         } else {
             Ok(())
@@ -201,11 +201,11 @@ impl Joint {
             HeldBy::Bite { grip, core, .. } => {
                 // it only makes room for its thread, and does not drill a hole that your own part
                 // has closed
-                if gap_of(&self.first, core) == 0.0 {
+                if gap_of(&self.first, core)? == 0.0 {
                     return Err(JointFault::Blocked {
                         step,
                         gap: 0.0,
-                        place: between(&self.first, core),
+                        place: between(&self.first, core)?,
                     });
                 }
                 if shared_volume(&self.first, grip)? < JOINT_BITTEN * grip.volume() {
@@ -259,9 +259,9 @@ pub(super) fn shared_volume(a: &Solid, b: &Solid) -> Result<f64, ShapeError> {
 }
 
 /// The middle between the nearest places of two solids
-pub(super) fn between(a: &Solid, b: &Solid) -> V3 {
-    let near = a.closest_points(b);
-    near.first + (near.second - near.first) * 0.5
+pub(super) fn between(a: &Solid, b: &Solid) -> Result<V3, ShapeError> {
+    let near = a.closest_points(b)?;
+    Ok(near.first + (near.second - near.first) * 0.5)
 }
 
 fn blocked(step: usize, near: &Approach) -> JointFault {
@@ -273,6 +273,6 @@ fn blocked(step: usize, near: &Approach) -> JointFault {
 }
 
 /// The distance of two solids, 0 if they meet
-pub(super) fn gap_of(a: &Solid, b: &Solid) -> f64 {
-    a.gap_to(b).unwrap_or(0.0)
+pub(super) fn gap_of(a: &Solid, b: &Solid) -> Result<f64, ShapeError> {
+    Ok(a.gap_to(b)?.unwrap_or(0.0))
 }

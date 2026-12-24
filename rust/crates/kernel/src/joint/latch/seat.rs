@@ -94,7 +94,7 @@ impl Joint {
     /// half is in its way
     pub(in super::super) fn check_arms(&self, l: &Latched) -> Result<(), JointFault> {
         // what is loose holds nothing, so only the largest body counts
-        let bodies = self.first.bodies();
+        let bodies = self.first.bodies()?;
         let mut largest = bodies.first().unwrap_or(&self.first);
         for b in &bodies {
             if b.volume() > largest.volume() {

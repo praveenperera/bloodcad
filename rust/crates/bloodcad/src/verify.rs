@@ -2,14 +2,15 @@
 
 use std::fmt;
 
-use bloodcad_units::{Length, Quantity, Volume};
+use bloodcad_kernel::Limit;
+use bloodcad_units::{Length, Positive, Quantity, Volume};
 
 use crate::checks::{check_layout, check_without_layout};
 use crate::design::Design;
 use crate::fault::{Fault, FaultCode, Result};
 use crate::inexact::{SizeRange, volume_error};
 use crate::part::{Part, bounds_of};
-use crate::piece::Assembly;
+use crate::piece::{Assembly, PrintedPiece};
 use crate::place::Move;
 use crate::plates::{Order, Plates};
 use crate::point::Point3;
@@ -54,6 +55,12 @@ impl Verified {
     pub fn report(&self) -> &Report {
         &self.report
     }
+
+    /// Everything that prints, in the order of the parts. A split part has one entry for each piece
+    /// and each loose pin
+    pub fn pieces(&self) -> Vec<PrintedPiece> {
+        self.assembly.printed(self.plates.as_ref().ok())
+    }
 }
 
 /// A design with a requirement that does not hold, or that nothing can tell
@@ -63,6 +70,16 @@ pub struct Refused {
     pub design: Design,
     /// What the checks found
     pub report: Report,
+    assembly: Assembly,
+    plates: Option<Plates>,
+}
+
+impl Refused {
+    /// Everything that would print, as [`Verified::pieces`] lists it. A part that cannot be laid on
+    /// the bed or cut is missing, and an answer says why
+    pub fn pieces(&self) -> Vec<PrintedPiece> {
+        self.assembly.printed(self.plates.as_ref())
+    }
 }
 
 impl fmt::Display for Refused {
@@ -99,6 +116,8 @@ impl Design {
             Err(Box::new(Refused {
                 design: self,
                 report,
+                assembly,
+                plates: plates.ok(),
             }))
         } else {
             Ok(Verified {
@@ -117,7 +136,9 @@ impl Design {
         exceptions: &Exceptions,
     ) -> Report {
         let mut answers: Vec<Answer> = assembly.answers.clone();
-        let (filed, found) = assembly.judge(&self.fits, &self.printer);
+        let (filed, found) = assembly
+            .judge(&self.fits, &self.printer)
+            .unwrap_or_else(|limit| (Vec::new(), vec![not_judged(assembly, limit)]));
         answers.extend(found);
         let bed = self.printer.bed();
         answers.extend(match plates {
@@ -161,19 +182,25 @@ impl Design {
     }
 }
 
-/// How far facets may leave the size of a round shape, as a share of a volume
-const FACET_SHARE: f64 = 0.005;
+/// The answer in place of all others when the budget ends the checks. The run ends with that limit
+/// too, whatever comes of the design
+fn not_judged(assembly: &Assembly, limit: Limit) -> Answer {
+    let text = format!("the checks ended before they knew: {limit}");
+    Answer {
+        parts: assembly.pieces.iter().map(|p| p.name.clone()).collect(),
+        ..Answer::new(Subject::Bodies, Verdict::NotClear, text)
+    }
+}
 
 fn meets(part: &Part, r: &Requirement) -> Answer {
     let bodies = part.bodies();
     let volume = bodies.iter().map(|b| b.solid().volume()).sum::<Volume>();
     let error = volume_error(&bodies);
-    let facets = "facets make a round shape up to 0.5 % smaller than its formula";
-    // the measure of the facets is exact, but that of the round shape behind them may lie a little
-    // above
+    // facets can hold less than a round shape or, around a hole, more, so the answer is about what
+    // prints and not about the shape behind it
+    let facets = "it is about the facets that print, and round shapes have a little more or less";
     let judge = |found: f64, error: f64, limit: f64, is_most: bool| {
-        let low = found - error;
-        let high = found * (1.0 + FACET_SHARE) + error;
+        let (low, high) = (found - error, found + error);
         let (is_sure, is_out) = if is_most {
             (high <= limit, low > limit)
         } else {
@@ -189,6 +216,7 @@ fn meets(part: &Part, r: &Requirement) -> Answer {
     };
     let (subject, verdict, measured, limits, mut assumptions) = match r.rule {
         Rule::VolumeAtMost(limit) => {
+            let limit = limit.get();
             let verdict = judge(volume.in_mm3(), error.in_mm3(), limit.in_mm3(), true);
             (
                 Subject::Volume,
@@ -199,6 +227,7 @@ fn meets(part: &Part, r: &Requirement) -> Answer {
             )
         }
         Rule::VolumeAtLeast(limit) => {
+            let limit = limit.get();
             let verdict = judge(volume.in_mm3(), error.in_mm3(), limit.in_mm3(), false);
             (
                 Subject::Volume,
@@ -209,6 +238,7 @@ fn meets(part: &Part, r: &Requirement) -> Answer {
             )
         }
         Rule::MassAtMost { limit, density } => {
+            let (limit, density) = (limit.get(), density.get());
             let mass = volume * density;
             let error = error * density;
             let verdict = judge(mass.in_grams(), error.in_grams(), limit.in_grams(), true);
@@ -227,7 +257,7 @@ fn meets(part: &Part, r: &Requirement) -> Answer {
         Rule::FitsIn(room) => {
             let made = bounds_of(&bodies, Move::NONE).map(|b| {
                 let range = SizeRange::of(&bodies, Move::NONE);
-                fits_in(part, b.size(), range, room)
+                fits_in(part, b.size(), range, room.map(Positive::get))
             });
             return made.unwrap_or_else(|fault| Answer {
                 parts: vec![part.name().clone()],
@@ -251,10 +281,10 @@ fn meets(part: &Part, r: &Requirement) -> Answer {
 }
 
 /// Compares the axis that is the farthest over its limit, or the closest to it
-fn fits_in(part: &Part, size: Point3, range: SizeRange, room: Point3) -> Answer {
+fn fits_in(part: &Part, size: Point3, range: SizeRange, room: [Length; 3]) -> Answer {
     let axes = ["x", "y", "z"];
     let sides = |of: Point3| [of.x, of.y, of.z];
-    let (size, room) = (sides(size), sides(room));
+    let size = sides(size);
     // how far each axis is over its limit
     let over = |of: Point3| {
         let of = sides(of);

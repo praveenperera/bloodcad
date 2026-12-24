@@ -74,7 +74,7 @@ fn shared_volume(a: &Solid, b: &Solid) -> f64 {
 
 /// The distance of two solids, 0 if they meet
 fn gap(a: &Solid, b: &Solid) -> f64 {
-    a.gap_to(b).unwrap_or(0.0)
+    a.gap_to(b).unwrap().unwrap_or(0.0)
 }
 
 /// Where the drive is when the first parts meet
@@ -157,7 +157,7 @@ fn assert_prints(j: &Joint, bridges: f64) {
 fn assert_on_bed(s: &Solid, name: &str) {
     assert!(s.bounds().low.z.abs() <= 1e-9, "{name} is off the bed");
     assert_eq!(s.shell_count(), 1, "{name} is in pieces");
-    assert_eq!(s.self_crossing(), None, "{name} is tangled");
+    assert_eq!(s.self_crossing(), Ok(None), "{name} is tangled");
 }
 
 /// Slopes of 45 degrees print without support

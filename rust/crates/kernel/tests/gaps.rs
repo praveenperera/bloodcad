@@ -25,8 +25,8 @@ fn assert_at(found: V3, wanted: V3) {
 
 #[track_caller]
 fn shared(a: &Solid, b: &Solid) -> f64 {
-    assert_eq!(a.gap_to(b), None);
-    match a.meeting(b) {
+    assert_eq!(a.gap_to(b).unwrap(), None);
+    match a.meeting(b).unwrap() {
         Meeting::Overlaps { volume } => volume,
         other => panic!("they share nothing: {other:?}"),
     }
@@ -34,9 +34,9 @@ fn shared(a: &Solid, b: &Solid) -> f64 {
 
 #[track_caller]
 fn apart(a: &Solid, b: &Solid) -> f64 {
-    match a.meeting(b) {
+    match a.meeting(b).unwrap() {
         Meeting::Apart { gap } => {
-            assert_eq!(a.gap_to(b), Some(gap));
+            assert_eq!(a.gap_to(b).unwrap(), Some(gap));
             gap
         }
         other => panic!("they are not apart: {other:?}"),
@@ -53,12 +53,15 @@ fn a_meeting_proves_a_gap_measures_an_overlap_and_admits_what_it_cannot_tell() {
         .unwrap();
     assert_near(apart(&a, &tilted), 2.0 - 0.5_f64.sqrt(), 1e-12);
     // contact, and an overlap of a hundredth of a micron that Booleans drop as a speck
-    assert_eq!(a.meeting(&cube(2.0, 2.0, 0.5, 0.0)), Meeting::Unclear);
+    assert_eq!(
+        a.meeting(&cube(2.0, 2.0, 0.5, 0.0)).unwrap(),
+        Meeting::Unclear
+    );
     let speck = cube(2.0, 1.99999, 0.5, 0.0);
     let none = a.intersect(&speck).map(|s| s.volume());
     assert_eq!(none.map_err(|e| e.kind), Err(ShapeErrorKind::Nothing));
-    assert_eq!(a.meeting(&speck), Meeting::Unclear);
-    assert_eq!(a.gap_to(&speck), None);
+    assert_eq!(a.meeting(&speck).unwrap(), Meeting::Unclear);
+    assert_eq!(a.gap_to(&speck).unwrap(), None);
     assert_near(apart(&a, &cube(2.0, 2.00001, 0.5, 0.0)), 1e-5, 1e-12);
 }
 
@@ -78,11 +81,11 @@ fn a_core_overlaps_and_the_same_core_in_a_cavity_is_apart() {
 #[test]
 fn the_closest_points_lie_on_faces_edges_and_corners() {
     let a = cube(2.0, 0.0, 0.0, 0.0);
-    let far = a.closest_points(&cube(2.0, 5.0, 6.0, 7.0));
+    let far = a.closest_points(&cube(2.0, 5.0, 6.0, 7.0)).unwrap();
     assert_near(far.distance, 50.0_f64.sqrt(), 1e-12);
     assert_at(far.first, v3(1.0, 1.0, 1.0));
     assert_at(far.second, v3(4.0, 5.0, 6.0));
-    let edges = a.closest_points(&cube(2.0, 5.0, 6.0, 0.0));
+    let edges = a.closest_points(&cube(2.0, 5.0, 6.0, 0.0)).unwrap();
     assert_near(edges.distance, 5.0, 1e-12);
     assert_near(edges.first.z, edges.second.z, 1e-12);
     // two rods that cross at a right angle are closest where their axes pass
@@ -96,12 +99,12 @@ fn the_closest_points_lie_on_faces_edges_and_corners() {
         cylinder(1.0, 20.0, options).unwrap()
     };
     let across = rod(v3(0.0, 5.0, 0.0), Direction::X);
-    let rods = rod(ORIGIN, Direction::Z).closest_points(&across);
+    let rods = rod(ORIGIN, Direction::Z).closest_points(&across).unwrap();
     assert_near(rods.distance, 3.0, 0.02);
     let Closest {
         distance,
         first,
         second,
-    } = a.closest_points(&cube(2.0, 1.0, 1.0, 1.0));
+    } = a.closest_points(&cube(2.0, 1.0, 1.0, 1.0)).unwrap();
     assert_eq!((distance, first), (0.0, second));
 }

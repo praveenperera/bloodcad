@@ -23,6 +23,10 @@ pub struct ControlOptions {
     pub ends: SurfaceOptions,
     /// Where the pieces within a row begin and end. An open row of `n` points needs `n + degree + 1`
     /// numbers that never fall, with repeated ones written out. A ring needs `n + 1`, for one round.
+    /// A number may stand there as often as the degree says, and at the ends of an open row once
+    /// more. The first and the last of a ring are the same place and count as one. In an open row
+    /// the surface runs from number `degree` to number `n`, counted from 0, and each has to differ
+    /// from its neighbor in there, or the first or last point would not pull at all.
     /// Left out, all pieces are equally long, and open rows begin and end at their first and last
     /// point
     pub knots_along: Option<Vec<f64>>,
@@ -82,12 +86,17 @@ impl Knots {
                 }
                 check_knots(&round)?;
                 let length = round[count] - round[0];
-                // the same knots again, before and after the round
+                // the same knots again, before and after the round. Those at its end are the start
+                // of the next one, also after rounding
                 (0..count + 2 * degree + 1)
                     .map(|i| {
                         let k = i + count * degree - degree;
                         let turns = (k / count) as f64 - degree as f64;
-                        round[k % count] + length * turns
+                        if round[k % count] < round[count] {
+                            round[k % count] + length * turns
+                        } else {
+                            round[0] + length * (turns + 1.0)
+                        }
                     })
                     .collect()
             }
@@ -97,20 +106,24 @@ impl Knots {
         }
         check_knots(&knots)?;
         let end = knots.len() - 1 - degree;
-        let mut stops = vec![knots[degree]];
-        let mut times = 1;
-        for &k in &knots[degree + 1..=end] {
-            if k > stops[stops.len() - 1] {
-                stops.push(k);
-                times = 1;
-            } else {
-                times += 1;
-                // more would tear the surface apart
-                if times > degree && stops.len() > 1 && k < knots[end] {
+        let is_torn = |first: usize| knots[first] == knots[first + degree];
+        // more of one number than the degree tear the surface apart, and a ring has no ends where
+        // they would not. One more at the end of an open row still holds on to its last point, and
+        // two more let go of it
+        let may_tear = match ends {
+            LineEnds::Open => {
+                if knots[degree] == knots[degree + 1] || knots[end - 1] == knots[end] {
                     return Err(BadKnots);
                 }
+                degree + 1..end - degree
             }
+            LineEnds::Ring => 0..knots.len() - degree,
+        };
+        if may_tear.into_iter().any(is_torn) {
+            return Err(BadKnots);
         }
+        let mut stops = knots[degree..=end].to_vec();
+        stops.dedup();
         if stops.len() < 2 {
             return Err(BadKnots);
         }

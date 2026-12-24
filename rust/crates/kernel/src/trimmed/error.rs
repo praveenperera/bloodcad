@@ -3,6 +3,7 @@
 use std::fmt;
 
 use super::EdgeNumber;
+use crate::budget::Limit;
 use crate::error::{Place, ShapeError, ShapeErrorKind};
 use crate::faces::FaceNumber;
 use crate::ids::Id;
@@ -70,6 +71,12 @@ impl From<TrimmedErrorKind> for TrimmedError {
     }
 }
 
+impl From<Limit> for TrimmedError {
+    fn from(limit: Limit) -> Self {
+        ShapeError::from(limit).into()
+    }
+}
+
 impl From<ShapeError> for TrimmedError {
     fn from(e: ShapeError) -> Self {
         let place = match e.place {
@@ -81,6 +88,12 @@ impl From<ShapeError> for TrimmedError {
             kind: TrimmedErrorKind::Shape(e.kind),
             place,
         }
+    }
+}
+
+impl From<Limit> for TrimmedErrorKind {
+    fn from(limit: Limit) -> Self {
+        Self::Shape(ShapeErrorKind::OverBudget(limit))
     }
 }
 

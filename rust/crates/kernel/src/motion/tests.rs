@@ -88,7 +88,7 @@ fn a_fall_ends_where_the_solids_start_to_share_a_volume() {
             .unwrap();
         let after = |fall: f64| {
             let there = above.moved(Affine::shift(v3(0.0, 0.0, -fall))).unwrap();
-            there.meeting(&below)
+            there.meeting(&below).unwrap()
         };
         let facets = [Facets::of(&above), Facets::of(&below)];
         let a = Hanging::new(&above, &facets[0].tree);

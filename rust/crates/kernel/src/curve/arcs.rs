@@ -2,6 +2,7 @@
 
 use super::meet::Bow;
 use super::{Curve, CurveKind};
+use crate::budget::{CURVES, step};
 use crate::error::{ShapeError, ShapeErrorKind::TooFine};
 use crate::path::circle_arc;
 use crate::tolerance::MOST_POINTS;
@@ -18,6 +19,7 @@ impl Curve {
         let mut stack = self.bows(0.0, 1.0);
         stack.sort_by(|a, b| super::by_place(&b.t0, &a.t0));
         while let Some(b) = stack.pop() {
+            step(CURVES)?;
             let pair = two_arcs(b);
             let far = (1..12).fold(0.0, |far: f64, k| {
                 let p = self.at(b.t0 + (b.t1 - b.t0) * f64::from(k) / 12.0);
@@ -68,7 +70,8 @@ fn two_arcs(b: Bow) -> Vec<Curve> {
     vec![first, second]
 }
 
-/// The arc from a point in a direction to another point, or a line if that lies straight ahead
+/// The arc from a point in a direction to another point, or a line if that lies straight ahead or
+/// the center would be out of reach
 fn tangent_arc(from: V2, heading: V2, to: V2) -> Curve {
     let chord = to - from;
     let side = 2.0 * heading.left().dot(chord);
@@ -76,5 +79,8 @@ fn tangent_arc(from: V2, heading: V2, to: V2) -> Curve {
         return Curve::Line { from, to };
     }
     let center = from + heading.left() * (chord.dot(chord) / side);
+    // the line can be too far from the curve, and then the caller takes shorter pieces of it
     circle_arc(from, to, center, side < 0.0)
+        .if_in_reach()
+        .unwrap_or(Curve::Line { from, to })
 }

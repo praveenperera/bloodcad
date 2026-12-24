@@ -9,6 +9,7 @@ mod flaps;
 mod holes;
 mod report;
 
+use crate::budget::step;
 use crate::error::ShapeError;
 use crate::ids::Side;
 use crate::mesh::Mesh;
@@ -108,8 +109,10 @@ impl Mesh {
             other => return other,
         };
         for share in FINER_WELDS {
-            if let Ok(made) = self.repaired_at(weld * share, options) {
-                return Ok(made);
+            match self.repaired_at(weld * share, options) {
+                Ok(made) => return Ok(made),
+                Err(e) if e.kind.is_over_budget() => return Err(e),
+                Err(_) => {}
             }
         }
         Err(first)
@@ -124,13 +127,18 @@ impl Mesh {
             smallest_piece,
             largest_doubt,
         } = options;
+        // each step below goes over all triangles once or a few times
+        let pass = self.triangles().len();
         let mut b = Bench::of(self);
         b.drop_useless();
         b.drop_backs();
+        step(pass)?;
         b.weld(weld);
         b.drop_useless();
+        step(pass)?;
         b.split_open(weld);
         b.drop_useless();
+        step(pass)?;
         if b.report.welded + b.report.split_edges > 0 {
             b.drop_backs();
         }
@@ -141,10 +149,14 @@ impl Mesh {
             return Err(RepairErrorKind::Nothing.into());
         }
         b.face_alike()?;
+        step(pass)?;
         b.drop_loose_flaps(cut)?;
+        step(pass)?;
         b.drop_inner_walls()?;
+        step(pass)?;
         let open_holes = cut.map(|plane| b.cut_flat(plane)).transpose()?;
         b.fill_holes(largest_hole)?;
+        step(pass)?;
         // a wall in a body that had a hole shows only now that this is closed
         b.drop_inner_walls()?;
         if b.is_empty() {
@@ -159,7 +171,7 @@ impl Mesh {
         let is_turned = |o: &&Origin| **o == Origin::Given { turned: true };
         report.flipped = origin.iter().filter(is_turned).count();
         let solid = solid.with_bodies_joined(&mut report)?;
-        if let Some(place) = solid.self_crossing() {
+        if let Some(place) = solid.self_crossing()? {
             return Err(RepairErrorKind::CrossesItself.at(place));
         }
         if !solid.has_outside_out() {

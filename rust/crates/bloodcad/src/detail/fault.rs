@@ -1,6 +1,8 @@
 //! What a model hears when a detail does not fit, and the search for a size that does
 
-use bloodcad_kernel::{DetailError, DetailErrorKind, Room, ShapeErrorKind, SkinErrorKind};
+use bloodcad_kernel::{
+    DetailError, DetailErrorKind, Room, ShapeErrorKind, ShapeErrorKind::OverBudget, SkinErrorKind,
+};
 use bloodcad_units::{Length, Quantity};
 
 use crate::fault::{Fault, FaultCode, Result, coded};
@@ -107,9 +109,11 @@ impl Step {
             }
             _ => false,
         };
-        let most = could_fit
-            .then(|| most_that_works(over, asked, make))
-            .flatten();
+        let most = if could_fit {
+            most_that_works(over, asked, make).map_err(|e| self.fault(e))?
+        } else {
+            None
+        };
         let Some(most) = most else {
             return Err(self.fault(e));
         };
@@ -282,43 +286,86 @@ fn shown_from(least: f64) -> f64 {
     (least / SIZE_STEP).floor() + 1.0
 }
 
-/// The largest height or depth between both that has been made without a fault
+/// The largest height or depth between both that has been made without a fault. Fails only when the
+/// budget is used up
 fn most_that_works<T>(
     over: Length,
     asked: Length,
     make: impl Fn(f64) -> Made<T>,
-) -> Option<Length> {
-    let at = |steps: f64| steps * SIZE_STEP;
-    let works = |steps: f64| make(at(steps)).is_ok();
+) -> Made<Option<Length>> {
+    let made = |steps: f64| match make(steps * SIZE_STEP) {
+        Err(e) if matches!(e.kind, DetailErrorKind::Shape(OverBudget(_))) => Err(e),
+        other => Ok(other),
+    };
+    let works = |steps: f64| made(steps).map(|made| made.is_ok());
     let first = shown_from(over.in_mm());
     // the facets of a coarse part hide the first few
-    let mut least = match make(at(first)) {
+    let mut least = match made(first)? {
         Ok(_) => first,
         Err(DetailError {
             room: Some(Room::Depth { least, .. }),
             ..
         }) => shown_from(least),
-        Err(_) => return None,
+        Err(_) => return Ok(None),
     };
     let mut most = (asked.in_mm() / SIZE_STEP).ceil();
     let has_room = least < most;
-    if !has_room || (least > first && !works(least)) {
-        return None;
+    if !has_room || (least > first && !works(least)?) {
+        return Ok(None);
     }
     while most - least > 1.0 {
         let middle = ((least + most) / 2.0).floor();
-        if works(middle) {
+        if works(middle)? {
             least = middle;
         } else {
             most = middle;
         }
     }
-    Some(Length::mm(at(least)))
+    Ok(Some(Length::mm(least * SIZE_STEP)))
 }
 
 fn placed(fault: Fault, e: DetailError) -> Fault {
     match e.place {
         Some(place) => fault.at(place.into()),
         None => fault,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use bloodcad_kernel::{Limit, ShapeErrorKind};
+    use bloodcad_units::Length;
+
+    use super::{DetailError, DetailErrorKind, most_that_works};
+
+    #[test]
+    fn the_search_for_a_depth_that_works_ends_with_the_budget() {
+        let tries = Cell::new(0);
+        let up_to = |most: f64, end: DetailErrorKind| {
+            tries.set(0);
+            most_that_works(Length::ZERO, Length::mm(5.0), |mm| {
+                tries.set(tries.get() + 1);
+                let kind = if mm <= most {
+                    return Ok(());
+                } else if tries.get() > 2 {
+                    end
+                } else {
+                    DetailErrorKind::TooDeep
+                };
+                Err(DetailError {
+                    kind,
+                    place: None,
+                    room: None,
+                })
+            })
+        };
+        let found = up_to(1.234, DetailErrorKind::TooDeep).unwrap();
+        assert!((found.unwrap().in_mm() - 1.23).abs() < 1e-9);
+        assert_eq!(tries.get(), 10);
+        let over = DetailErrorKind::Shape(ShapeErrorKind::OverBudget(Limit::Time));
+        assert_eq!(up_to(1.234, over).unwrap_err().kind, over);
+        assert!(tries.get() < 5);
     }
 }

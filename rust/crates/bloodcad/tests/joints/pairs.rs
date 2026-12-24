@@ -188,7 +188,7 @@ fn a_box_clicks_onto_its_plate_with_two_tongues() {
     }
     assert_clean(&shell.moved(at(0.0, 0.0, -0.2)).unwrap());
     assert_clean(&plate.moved(at(0.0, 0.0, 2.0)).unwrap());
-    let gap = shell.kernel().gap_to(plate.kernel()).unwrap();
+    let gap = shell.kernel().gap_to(plate.kernel()).unwrap().unwrap();
     assert!((gap - 0.2).abs() < 1e-3, "{gap}");
     // 0.2 mm up and down, and 0.3 mm to the sides
     for (along, play) in [
@@ -333,7 +333,7 @@ fn a_box_for_cards_opens_with_a_finger_and_stays_shut() {
     assert_made(&whole, [92.0, 75.2, 12.4]);
     // box and lid come off the bed as two bodies
     let both = whole.first().join(&whole.second()).unwrap();
-    assert_eq!(both.kernel().bodies().len(), 2);
+    assert_eq!(both.kernel().bodies().unwrap().len(), 2);
     // the nose goes aside by its grip and the clearance
     assert_near(latch.joint.bend().unwrap().by, 1.1, 1e-9);
     let newtons = [latch.force, latch.tab_force].map(Force::in_newtons);

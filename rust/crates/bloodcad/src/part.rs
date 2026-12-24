@@ -11,7 +11,7 @@ use crate::filament::Filament;
 use crate::joint::Seam;
 use crate::name::Name;
 use crate::place::Move;
-use crate::print::MOST_PLATES;
+use crate::print::{MOST_PLATES, check_brim};
 use crate::solid::Solid;
 
 /// A piece of a part in a filament of its own, such as the letters on a sign
@@ -327,9 +327,11 @@ impl Part {
     }
 
     /// The ring around its first layer. Without this, the settings of the slicer decide
-    #[must_use]
-    pub fn with_brim(&self, brim: Brim) -> Self {
-        self.with(|o| o.brim = Some(brim))
+    ///
+    /// Refuses a width that no slicer prints
+    pub fn with_brim(&self, brim: Brim) -> Result<Self> {
+        check_brim(brim).map_err(|e| e.about(format!("part {}, brim", self.name())))?;
+        Ok(self.with(|o| o.brim = Some(brim)))
     }
 
     /// The filament of the bodies that have none of their own

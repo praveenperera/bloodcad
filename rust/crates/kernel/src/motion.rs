@@ -276,7 +276,8 @@ impl Motion {
         }
         let one = self.part(i).solid.moved(self.pose(i, 0.0))?;
         let two = self.part(j).solid.moved(self.pose(j, 0.0))?;
-        Ok(Some(one.closest_points(&two).distance))
+        let closest = one.closest_points(&two)?;
+        Ok(Some(closest.distance))
     }
 
     /// Finds the first collision, or else the smallest gap, over the whole range

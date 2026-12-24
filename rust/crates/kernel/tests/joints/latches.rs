@@ -113,7 +113,10 @@ fn a_box_that_prints_with_its_lid_stays_shut_and_opens_with_a_finger() {
     // cones of 45 degrees and the nose, whose level part is 5.9 mm²
     assert_sound(&j, 6.0);
     assert!(j.is_in_place());
-    assert_eq!([j.first(), j.second()].map(|s| s.bodies().len()), [1, 1]);
+    assert_eq!(
+        [j.first(), j.second()].map(|s| s.bodies().unwrap().len()),
+        [1, 1]
+    );
     // with the arm at rest, the lid meets the nose before it is shut
     let shut = met(&j.motion(j.travel().unwrap()).unwrap()).unwrap();
     assert_near(shut, 177.32, 0.05);
@@ -155,7 +158,7 @@ fn a_latch_that_does_not_reach_its_lid_is_found() {
     // the box
     let foot = boxed(0.5, 4.0, 20.0, v3(32.0, -72.0, -1.0));
     let loose = card_box(0.0, 69.0).cut(FIRST, &foot).unwrap();
-    assert_eq!(loose.first().bodies().len(), 2);
+    assert_eq!(loose.first().bodies().unwrap().len(), 2);
     assert_verdict(&loose, "loose");
 }
 

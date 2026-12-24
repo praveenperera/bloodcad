@@ -1,0 +1,12 @@
+//! Two gears that run together: a small one on a motor shaft and a large one
+
+/// Teeth of the large gear
+input teeth: Int = 30 in 20..=60
+
+fn build() -> Result<Design> {
+    // each tooth is as much thinner as the gap beside it
+    let small = gear(teeth: 18, module: 2mm, backlash: 0.15mm, thickness: 10mm, bore: 6mm)?
+    let large = small.mate(teeth: teeth, bore: 8mm)?
+    let pair = small.mesh(large)?
+    design(parts: [part("small", small.solid())?, part("large", large.solid().moved(pair.place)?)?])
+}

@@ -8,6 +8,7 @@ use super::error::{
 use super::net::{Bends, End, Lines, Look, Shares, Spot};
 use super::sheet::{Border, FreeSheet};
 use super::tight::Tight;
+use crate::budget::step;
 use crate::ids::{Id, PointId, Table};
 use crate::sweep::Soup;
 use crate::tolerance::{JOIN, MOST_POINTS, MOST_TRIANGLES, Tolerance, whole_steps};
@@ -52,6 +53,9 @@ struct Rows {
     seams: Seams,
 }
 
+/// The steps of a look at one place of a surface
+const LOOK: usize = 16;
+
 impl FreeSurface {
     /// The triangles of the surface, close enough to it at each distance in `layers` in front of it
     pub(super) fn sheet(
@@ -64,7 +68,7 @@ impl FreeSurface {
 
     fn rows(&self, layers: &[f64], tolerance: Tolerance) -> Result<Rows, FreeformError> {
         let n = &self.net;
-        if let Some(p) = n.turns_back() {
+        if let Some(p) = n.turns_back()? {
             return Err(Pinched.at(p));
         }
         let seams = Seams::of(self);
@@ -84,16 +88,26 @@ impl FreeSurface {
         let last_row = n.is_tip(Lines::Rows, End::Last) && !seams.columns;
         let first_column = n.is_tip(Lines::Columns, End::First);
         let last_column = n.is_tip(Lines::Columns, End::Last) && !seams.rows;
+        // the last row joins the tips of both columns, which are one point from the first row on
+        let is_joined = first_column && last_column && last_row;
         for (r, row) in up.iter().enumerate() {
+            step(LOOK * columns)?;
             let line = n.line(row);
+            let is_end = last_row && r + 1 == rows;
             for (c, column) in along.iter().enumerate() {
                 let i = PointId::new(m.at.len());
                 let l = line.look(n.degree_along, column);
-                let one = if first_row && r == 0 || last_row && r + 1 == rows {
+                // a tip of columns has the number of its place in the first row. A row that is a
+                // tip too shares that point, as they meet in a corner
+                let in_first_row = |c: usize| m.ids.get(c).copied().unwrap_or(i);
+                let one = if first_row && r == 0 {
+                    PointId::new(0)
+                } else if first_column && (c == 0 || is_end || is_joined && c + 1 == columns) {
+                    in_first_row(0)
+                } else if last_column && (c + 1 == columns || is_end) {
+                    in_first_row(columns - 1)
+                } else if is_end {
                     PointId::new(r * columns)
-                } else if first_column && c == 0 || last_column && c + 1 == columns {
-                    // a tip of columns has the number of its place in the first row
-                    PointId::new(c)
                 } else {
                     i
                 };
@@ -336,6 +350,7 @@ impl Steps {
         let mut before: Vec<Option<V3>> = Vec::new();
         let mut first: Vec<Option<V3>> = Vec::new();
         for (r, j) in (0..rows).flat_map(|r| (0..looks_up).map(move |j| (r, j))) {
+            step(LOOK * across.len())?;
             let way = j as f64 / (looks_up - 1) as f64;
             let line = n.line(&Shares::new(n.degree_up, r, way));
             let is_first_or_last_row = r == 0 && j == 0 || r + 1 == rows && j + 1 == looks_up;

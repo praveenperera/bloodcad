@@ -320,7 +320,7 @@ mod tests {
         let there = Affine::shift(v3(12.0, -69.0, 3.0));
         let gap = |pushed_at: f64| {
             let arm = latch.proof.shape.with_nose(1.1, pushed_at).unwrap();
-            arm.moved(there).unwrap().gap_to(&hook)
+            arm.moved(there).unwrap().gap_to(&hook).unwrap()
         };
         assert_eq!(gap(26.0), None);
         assert!(gap(62.0).unwrap() > 0.2);

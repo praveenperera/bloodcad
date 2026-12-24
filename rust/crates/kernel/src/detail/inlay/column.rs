@@ -133,7 +133,7 @@ impl Patch {
         tolerance: Tolerance,
     ) -> Result<Tool, DetailError> {
         let slab = self.swept(heights)?;
-        if let Some(at) = slab.self_crossing() {
+        if let Some(at) = slab.self_crossing()? {
             return Err(DetailErrorKind::TooDeep.at(at));
         }
         let n = plane.normal().vector();

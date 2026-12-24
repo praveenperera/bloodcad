@@ -191,7 +191,7 @@ impl SwingCase {
             let (Ok(one), Ok(two)) = (solid(one), solid(two)) else {
                 continue;
             };
-            let gap = one.closest_points(&two).distance;
+            let gap = one.closest_points(&two).expect("nobody stops it").distance;
             v.check(gap >= least, || {
                 format!("they are {gap} apart at {value}, and not {least}")
             });

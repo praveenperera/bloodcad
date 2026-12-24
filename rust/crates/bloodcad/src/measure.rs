@@ -12,6 +12,29 @@ use crate::place::{Axis, Direction};
 use crate::point::{Point2, Point3};
 use crate::solid::Solid;
 
+/// A density that a material can have, as everything here that weighs takes it
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct MaterialDensity(Density);
+
+impl MaterialDensity {
+    /// `step` is what the density was given to
+    pub(crate) fn new(step: impl Into<String>, density: Density) -> Result<Self> {
+        let heavy = density.in_grams_per_cm3();
+        match kernel::MaterialDensity::new(heavy) {
+            Ok(_) => Ok(Self(density)),
+            Err(_) => Err(Fault::new(
+                FaultCode::OutOfRange,
+                step,
+                format!("{heavy} g/cm³ is not above 0 and at most 100 g/cm³"),
+            )),
+        }
+    }
+
+    pub(crate) fn get(self) -> Density {
+        self.0
+    }
+}
+
 /// How heavy something is, and where it balances
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Balance(VolumeProps);
@@ -114,14 +137,9 @@ impl Solid {
     ///
     /// The density is above 0 and at most 100 g/cm³
     pub fn balance(&self, density: Density) -> Result<Balance> {
-        let props = self.0.volume_props();
-        let heavy = density.in_grams_per_cm3();
-        props.grams(heavy).map_err(|_| {
-            let reason = format!("{heavy} g/cm³ is not above 0 and at most 100 g/cm³");
-            Fault::new(FaultCode::OutOfRange, "balance", reason)
-        })?;
+        let density = MaterialDensity::new("balance", density)?.get();
         // weighted by tonnes per mm³, so its volume becomes a mass in tonnes
-        Ok(Balance(props.times(density.stored())))
+        Ok(Balance(self.0.volume_props().times(density.stored())))
     }
 
     /// The box along its main axes, which fits a long part that lies at an angle

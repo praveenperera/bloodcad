@@ -1,12 +1,10 @@
 //! Walls and offsets, measured from the faces of the part, and the judge that does so
 
-use std::f64::consts::PI;
-
-use bloodcad_kernel::trig::sin_cos;
 use bloodcad_kernel::{
-    Affine, BoxPosition, Loop, Mesh, ORIGIN, Profile, RoundOptions, Solid, Tolerance, V2, V3,
-    WallWay, block, cylinder, extrude, v2, v3,
+    Affine, BoxPosition, Loop, ORIGIN, Profile, RoundOptions, Solid, Tolerance, V2, V3, WallWay,
+    block, cylinder, extrude, v2, v3,
 };
+use bloodcad_stress::cuts::jagged_pipe;
 use bloodcad_stress::shells::family::Shells;
 use bloodcad_stress::shells::judge::{WallCalls, WallLook, shell_judge};
 use bloodcad_stress::shells::{Opening, WallCase, WallWork};
@@ -191,30 +189,6 @@ fn random_turned_parts_get_walls_and_grow_and_shrink() {
     }
 }
 
-/// A pipe from round to oval as other programs write it, with one long facet pair for each step of
-/// 30 degrees
-fn jagged_pipe() -> Solid {
-    let mut points = vec![ORIGIN, v3(0.0, 0.0, 40.0)];
-    for i in 0..12 {
-        let (s, c) = sin_cos(PI / 6.0 * f64::from(i));
-        points.push(v3(12.0 * c, 12.0 * s, 0.0));
-        points.push(v3(7.0 * c, 22.0 * s, 40.0));
-    }
-    let around = (0..12).flat_map(|i| {
-        let (a, b) = (2 + 2 * i, 2 + 2 * ((i + 1) % 12));
-        [
-            [0, b, a],
-            [1, a + 1, b + 1],
-            [a, b, b + 1],
-            [a, b + 1, a + 1],
-        ]
-    });
-    Mesh::new(points, around.collect())
-        .unwrap()
-        .to_solid()
-        .unwrap()
-}
-
 #[test]
 fn a_wall_from_a_grid_is_as_good_as_it_says() {
     let ends = [
@@ -227,7 +201,7 @@ fn a_wall_from_a_grid_is_as_good_as_it_says() {
             out: UP,
         },
     ];
-    let case = known_case(&jagged_pipe(), &ends, WallWork::Inside, 4.0);
+    let case = known_case(&jagged_pipe().unwrap(), &ends, WallWork::Inside, 4.0);
     let made = case.any().unwrap();
     let WallWay::Grid(grid) = made.way else {
         panic!("made without a grid");

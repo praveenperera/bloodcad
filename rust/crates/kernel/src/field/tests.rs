@@ -35,7 +35,7 @@ fn random_fields_always_give_a_closed_solid_without_crossings() {
             })
             .collect();
         let s = Field::new(grid, values, Exact::NEITHER).to_solid().unwrap();
-        assert_eq!(s.self_crossing(), None);
+        assert_eq!(s.self_crossing().unwrap(), None);
         assert!(s.volume() > 0.0);
         for (h, &g) in s.pair().numbered() {
             assert_eq!(s.corners()[h.after()], s.corners()[g]);

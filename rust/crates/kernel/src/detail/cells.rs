@@ -130,7 +130,7 @@ impl CellCutter {
             clipper.close_loop(head);
         }
         clipper.next_edge = clipper.len();
-        clipper.clip(&mut self.weave, SCANNED);
+        clipper.clip(&mut self.weave, SCANNED)?;
         Ok(())
     }
 

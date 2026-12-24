@@ -193,7 +193,7 @@ fn judge_verdict(v: &mut MechanismVerdict, j: &Joint) {
             way.is_closed(v, j.clearance(), from, (value + AROUND).min(high));
         }
         Err(JointFault::InPieces { half }) => {
-            let count = j.half(half).bodies().len();
+            let count = j.half(half).bodies().expect("nobody stops it").len();
             let name = if half == JointHalf::First {
                 "first"
             } else {

@@ -159,7 +159,7 @@ impl Together<'_> {
     pub(super) fn overlap(&self) -> Result<Option<Near>, MotionError> {
         let [first, second] = self.solids();
         let start = first.moved(self.legs[0].frame(0.0, 0.0).map)?;
-        if let Meeting::Overlaps { .. } = start.meeting(second) {
+        if let Meeting::Overlaps { .. } = start.meeting(second)? {
             let place = start.intersect(second)?.centroid();
             return Ok(Some(Near {
                 gap: 0.0,
@@ -268,7 +268,8 @@ impl Together<'_> {
         let map = self.legs[leg].frame((share - low) / (high - low), 0.0).map;
         let [first, second] = self.solids();
         let there = first.moved(map)?;
-        if !matches!(there.meeting(second), Meeting::Overlaps { .. }) {
+        let meeting = there.meeting(second)?;
+        if !matches!(meeting, Meeting::Overlaps { .. }) {
             return Ok(None);
         }
         let room = match there.intersect(second) {

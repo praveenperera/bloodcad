@@ -3,6 +3,7 @@
 use std::fmt;
 
 use super::Approach;
+use crate::budget::Limit;
 use crate::error::ShapeError;
 use crate::vector::V3;
 
@@ -137,6 +138,12 @@ impl fmt::Display for MotionError {
 }
 
 impl std::error::Error for MotionError {}
+
+impl From<Limit> for MotionError {
+    fn from(limit: Limit) -> Self {
+        Self::Shape(limit.into())
+    }
+}
 
 impl From<ShapeError> for MotionError {
     fn from(e: ShapeError) -> Self {

@@ -186,7 +186,10 @@ impl Assembly {
     fn nearest(&self, first: &str, second: &str) -> Option<Point3> {
         let parts = self.tree.placed_parts().ok()?;
         let named = |name: &str| parts.iter().find(|p| p.name == name);
-        let closest = named(first)?.solid.closest_points(&named(second)?.solid);
+        let closest = named(first)?
+            .solid
+            .closest_points(&named(second)?.solid)
+            .ok()?;
         Some(closest.first.into())
     }
 

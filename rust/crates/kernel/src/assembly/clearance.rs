@@ -3,6 +3,7 @@
 use std::fmt;
 
 use super::Assembly;
+use crate::budget::Limit;
 use crate::error::ShapeError;
 use crate::gap::Meeting;
 
@@ -55,13 +56,19 @@ pub enum ClearanceError {
         /// In mm
         clearance: f64,
     },
-    /// A part cannot be put in its place
+    /// A part cannot be put in its place, or the budget of the run is used up
     Shape(ShapeError),
 }
 
 impl From<ShapeError> for ClearanceError {
     fn from(e: ShapeError) -> Self {
         Self::Shape(e)
+    }
+}
+
+impl From<Limit> for ClearanceError {
+    fn from(limit: Limit) -> Self {
+        Self::Shape(limit.into())
     }
 }
 
@@ -97,14 +104,16 @@ impl Assembly {
             .iter()
             .enumerate()
             .flat_map(|(i, a)| parts[i + 1..].iter().map(move |b| (a, b)));
-        Ok(pairs
+        pairs
             .filter(|(a, b)| a.solid.bounds().gap2(b.solid.bounds()) <= reach * reach)
-            .map(|(a, b)| PartFit {
-                first: a.name.clone(),
-                second: b.name.clone(),
-                meeting: a.solid.meeting(&b.solid),
+            .map(|(a, b)| {
+                Ok(PartFit {
+                    first: a.name.clone(),
+                    second: b.name.clone(),
+                    meeting: a.solid.meeting(&b.solid)?,
+                })
             })
-            .collect())
+            .collect()
     }
 
     /// Proves that no two parts collide and that all keep `clearance` mm from each other

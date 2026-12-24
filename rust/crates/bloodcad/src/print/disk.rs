@@ -105,7 +105,7 @@ pub(super) fn why(e: &io::Error) -> String {
 }
 
 /// Reads a file, and refuses a large one before that
-pub(super) fn read_limited(path: &Path, most: usize) -> Result<Vec<u8>> {
+pub(crate) fn read_limited(path: &Path, most: usize) -> Result<Vec<u8>> {
     let refused = |code, reason: String| Err(Fault::new(code, shown(path), reason));
     let unread = |e| no_file(path, "could not read it", &e);
     let found = fs::metadata(path).map_err(unread)?;
