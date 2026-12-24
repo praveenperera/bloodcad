@@ -59,7 +59,7 @@ of each family, no point of 518,640 lies farther off than the part itself says, 
 | `freeform_controls`, `freeform_near` | `freeform/{controls,near}.rs` | same |
 | `freeform_sheet`, `freeform_fold`, `freeform_solid` | `freeform/{sheet,mesh,web,fold,tight,wall}.rs` | same |
 | `freeform_loft`, `freeform_loft_guide`, `freeform_loft_ring` | `freeform/loft.rs`, `freeform/loft/*.rs` | same |
-| `loft_bulge` | `bulge.rs`, `hull.rs` | same |
+| `loft_bulge` | `bulge.rs`, `flat_hull.rs` | same |
 | `freeform_patch`, `freeform_plate`, `freeform_web` | `freeform/patch.rs`, `freeform/patch/*.rs`, `freeform/plate.rs` | same |
 | `stretch` | `stretch.rs`, `stretch/{prism,slab}.rs` | same |
 | `freeform_sweep` | none yet | needs the frames and laws of sweeps along a path |
