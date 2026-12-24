@@ -223,7 +223,7 @@ fn wall(d: &mut Dice, widths: &[f64], [floor, roof]: [f64; 2], room: f64) -> Vec
         .collect();
     joined(&corners, |from, to| {
         let most = (room / from.distance_to(to)).min(0.1);
-        match d.pick(4) {
+        let side = match d.pick(4) {
             0 => free(d, from, to, most),
             1 => {
                 let side = arc(from, to, most * d.between(0.3, 1.0) * d.sign());
@@ -236,7 +236,14 @@ fn wall(d: &mut Dice, widths: &[f64], [floor, roof]: [f64; 2], room: f64) -> Vec
                 }
             }
             _ => Side::Line,
-        }
+        };
+        // a bend beside a nearly level way could cross the floor, the roof or the next piece
+        let piece = Piece { from, to, side };
+        let stays = (1..32).all(|i| {
+            let y = piece.at(f64::from(i) / 32.0).0.y;
+            (from.y..=to.y).contains(&y)
+        });
+        if stays { side } else { Side::Line }
     })
 }
 
