@@ -149,7 +149,7 @@ fn coded(kind: InspectErrorKind) -> (FaultCode, Option<&'static str>) {
         InspectErrorKind::Empty => (FaultCode::EmptyList, None),
         InspectErrorKind::UnknownCurve => (FaultCode::Undecided, None),
         InspectErrorKind::NoSuchName => (
-            FaultCode::UnknownName,
+            FaultCode::UnknownFaceName,
             Some("`face_names` lists the names that the solid has"),
         ),
         InspectErrorKind::Unrecorded => (FaultCode::NotExact, None),
@@ -421,11 +421,11 @@ impl Fault {
             Kind::NoNewFace => (FaultCode::NotFound, None),
             Kind::BadSide => (FaultCode::OutOfRange, None),
             Kind::Unknown { .. } => (
-                FaultCode::UnknownName,
+                FaultCode::UnknownFaceName,
                 Some("give a solid its name with `named` before it is joined or cut"),
             ),
             Kind::NoParts => (
-                FaultCode::UnknownName,
+                FaultCode::UnknownFaceName,
                 Some("give the shape its name before any other step, or ask for the whole feature"),
             ),
             Kind::OtherSides { .. } => (

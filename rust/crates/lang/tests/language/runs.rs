@@ -1,6 +1,8 @@
 //! What values come to
 
+use bloodcad::Printer;
 use bloodcad_lang::source::Source;
+use bloodcad_lang::{Job, Limits, run};
 
 use crate::model::{around, errors, printed, run_with};
 
@@ -20,6 +22,12 @@ fn assert_values(lines: &str, values: &[(&str, &str)]) {
         .map(|(expression, value)| format!("{expression} = {value}"))
         .collect();
     assert_eq!(printed, expected);
+}
+
+/// What stands behind the equals signs
+fn values_of(lines: &str) -> Vec<String> {
+    let value = |text: String| text.rsplit_once(" = ").map(|(_, value)| value.to_string());
+    printed(lines).into_iter().filter_map(value).collect()
 }
 
 #[test]
@@ -134,7 +142,7 @@ fn a_fault_ends_the_function_or_is_looked_at() {
 fn told(radius: Length) -> Text {
     match ring(radius) {
         Ok(ring) => \"{ring.bounds().width()}\"
-        Err(fault) => \"{fault.code()}: {fault.reason()}\"
+        Err(fault) => \"{fault.code}: {fault.reason}\"
     }
 }
 let _all = dbg([told(5mm), told(1mm), told(81mm)])";
@@ -148,7 +156,7 @@ let _all = dbg([told(5mm), told(1mm), told(81mm)])";
     assert!(
         outcome.log[0]
             .1
-            .ends_with("= [10mm, refused: the ring is too small: 1mm, refused: too large]"),
+            .ends_with("= [10mm, Refused: the ring is too small: 1mm, Refused: too large]"),
         "{}",
         outcome.log[0].1
     );
@@ -254,4 +262,333 @@ for i in 0..2 { dbg(i) }";
         printed(lines),
         ["1 = 1", "\"three\" = three", "i = 0", "i = 1"]
     );
+}
+
+#[test]
+fn faults_are_told_apart_by_a_closed_code() {
+    let model = |case: &str| {
+        format!(
+            "fn told(radius: Length) -> Text {{
+    match small(radius) {{
+        Ok(_) => \"ok\"
+        Err(fault) => match fault.code {{
+            .{case} => \"no size\"
+            .Refused => \"own\"
+            _ => \"other\"
+        }}
+    }}
+}}
+fn small(radius: Length) -> Result<Loop> {{
+    ensure(radius < 5mm, \"too large\")?
+    circle(radius)
+}}
+let _all = dbg([told(2mm), told(0mm), told(6mm), told(1mm)])"
+        )
+    };
+    assert_eq!(
+        printed(&model("Degenerate")),
+        ["[told(2mm), told(0mm), told(6mm), told(1mm)] = [ok, no size, own, ok]"]
+    );
+    let source = Source::new("example.bcad", around(&model("Degenerat")));
+    let outcome = run_with(&source, &[]);
+    let told = errors(&outcome);
+    assert_eq!(told[0].code.text(), "unknown_case");
+    assert!(
+        told[0]
+            .hint
+            .as_deref()
+            .unwrap_or_default()
+            .contains(".Degenerate"),
+        "{:?}",
+        told[0].hint
+    );
+}
+
+#[test]
+fn an_enum_of_the_sdk_can_be_matched_and_compared() {
+    let lines = "let fit: Fit = .Loose
+let least = match fit { .Press | .Snug => 1mm, .Sliding => 2mm, .Loose => 3mm }
+dbg(least)
+dbg(fit == .Loose)
+dbg(printer.gap(fit) > 0mm)";
+    assert_eq!(
+        printed(lines),
+        [
+            "least = 3mm",
+            "fit == .Loose = true",
+            "printer.gap(fit) > 0mm = true"
+        ]
+    );
+}
+
+#[test]
+fn a_name_goes_to_the_parameter_that_has_it() {
+    // first in the call, and still the height
+    let lines = "let height = 4mm
+let r = 1mm
+dbg(cylinder(height, radius: r, at: (0mm, 0mm, 0mm))?.bounds().size())";
+    assert_eq!(
+        printed(lines),
+        ["cylinder(height, radius: r, at: (0mm, 0mm, 0mm))?.bounds().size() = (2mm, 2mm, 4mm)"]
+    );
+    // where the height has a value, a variable of this name must not become the radius
+    let lines = "let height = 4mm
+let _post = cylinder(height, height: 5mm, at: (0mm, 0mm, 0mm))?";
+    let source = Source::new("example.bcad", around(lines));
+    let outcome = run_with(&source, &[]);
+    assert_eq!(errors(&outcome).len(), 1);
+    assert!(outcome.design.is_none());
+}
+
+#[test]
+fn a_model_cannot_catch_that_a_loop_uses_the_steps_up() {
+    let lines = "fn many() -> Result<Int> { Ok(for _ in 0..9000000 with sum = 0 { sum + 1 }) }
+fn caught() -> Int { match many() { Ok(count) => count, Err(_) => 0 } }
+let _count = dbg(caught())";
+    let source = Source::new("example.bcad", around(lines));
+    let outcome = run_with(&source, &[]);
+    let told: Vec<&str> = errors(&outcome).iter().map(|own| own.code.text()).collect();
+    assert_eq!(told, ["too_many_steps"]);
+    assert!(outcome.log.is_empty() && outcome.design.is_none());
+}
+
+#[test]
+fn a_function_goes_on_after_one_fault_and_hands_on_the_others() {
+    let lines = "fn rest(radius: Length, spare: Length) -> Result<Loop> {
+    match circle(radius) {
+        Ok(rest) => rest
+        Err(fault) => match fault.code {
+            .Degenerate => circle(radius: spare)?
+            _ => return Err(fault)
+        }
+    }
+}
+let _widths = dbg([rest(0mm, spare: 3mm)?.bounds().width(), rest(1mm, spare: 3mm)?.bounds().width()])
+let _far = rest(2000000mm, spare: 3mm)?";
+    let source = Source::new("example.bcad", around(lines));
+    let outcome = run_with(&source, &[]);
+    let told: Vec<&str> = errors(&outcome).iter().map(|own| own.code_text()).collect();
+    assert_eq!(told, ["out_of_reach"]);
+    assert!(
+        outcome.log[0].1.ends_with("= [6mm, 2mm]"),
+        "{}",
+        outcome.log[0].1
+    );
+}
+
+#[test]
+fn every_function_of_the_language_takes_its_values_by_name() {
+    // written names win over the order, and a variable goes where its name says
+    assert_values(
+        "let (x, y) = (3mm, 0mm)\nlet (low, high) = (1mm, 5mm)\nlet by = 2",
+        &[
+            ("clamp(9mm, high: 5mm, low: 1mm)", "5mm"),
+            ("clamp(9mm, high, low)", "5mm"),
+            ("9mm.clamp(high: 5mm, low: 1mm)", "5mm"),
+            ("clamp(high: 5mm, low: 1mm, x: 0.5mm)", "1mm"),
+            ("atan2(x, y)", "0deg"),
+            ("atan2(x: 0mm, y: 1mm)", "90deg"),
+            ("div(by, 7)", "3"),
+            ("round(x: 2.6)", "3"),
+            ("round(2.6)", "3"),
+            ("pow(exponent: 3, x: 2)", "8"),
+            ("[1].concat(more: [2])", "[1, 2]"),
+            ("or(value: [5].first(), other: 4)", "5"),
+            ("fault(reason: \"no\").reason()", "no"),
+        ],
+    );
+}
+
+#[test]
+fn a_bare_zero_fits_every_quantity_on_either_side() {
+    assert_values(
+        "",
+        &[
+            ("max(0, 5mm)", "5mm"),
+            ("min(0, -1mm)", "-1mm"),
+            ("clamp(0, 1mm, 5mm)", "1mm"),
+            ("max(0, 0)", "0"),
+            ("max(1, 2.5)", "2.5"),
+            ("hypot(0, 4mm)", "4mm"),
+            ("atan2(0, 4mm)", "0deg"),
+        ],
+    );
+    let lines = "let cube = box(width: 2mm, depth: 2mm, height: 2mm, center: (0, 0, 0))?
+dbg(cube.moved((0, 0, 0))?.volume())
+let one = part(\"one\", cube)?
+let _gap = clearance(one, one, gap: 0.2mm, pull: (0, 0, 0))";
+    assert_eq!(printed(lines), ["cube.moved((0, 0, 0))?.volume() = 8mm3"]);
+}
+
+#[test]
+fn each_branch_at_the_end_of_a_function_is_its_end() {
+    let lines = "enum Size { Small, Wide, Odd }
+fn wrapped(good: Bool) -> Result<Length> { if good { Ok(5mm) } else { Err(fault(\"no\")) } }
+fn plain(good: Bool) -> Result<Length> { if good { 5mm } else if width > 1m { 6mm } else { Err(fault(\"no\")) } }
+fn of(size: Size) -> Result<Length> {
+    match size {
+        .Small => 1mm
+        .Wide => Ok(2mm)
+        .Odd => { Err(fault(\"odd\")) }
+    }
+}
+fn early(size: Size) -> Length { if size == .Odd { return 3mm } else { return 4mm } }
+let _all = dbg([wrapped(true)?, plain(true)?, of(.Small)?, of(.Wide)?, early(.Odd), early(.Small)])
+let _bad = dbg([wrapped(false), plain(false), of(.Odd)])";
+    assert_eq!(
+        values_of(lines),
+        [
+            "[5mm, 5mm, 1mm, 2mm, 3mm, 4mm]",
+            "[Err(no), Err(no), Err(odd)]"
+        ]
+    );
+}
+
+#[test]
+fn a_count_without_an_end_still_ends_the_loop() {
+    let lines = "let many = printer.pieces_for(100000000000000000m, .Flat)
+let _all = for i in -1..=many with sum = 0 { sum + i }";
+    let source = Source::new("example.bcad", around(lines));
+    let outcome = run_with(&source, &[]);
+    let told: Vec<&str> = errors(&outcome).iter().map(|own| own.code_text()).collect();
+    assert_eq!(told, ["too_many_steps"]);
+}
+
+#[test]
+fn a_value_without_a_name_goes_where_its_form_fits() {
+    let lines =
+        "fn long(name: Text, list: List<Length>, more: Length) -> Length { list.sum() + more }
+fn placed(name: Text, by: Move, of: (Int, Int, Int, Int)) -> (Int, Int, Int, Int) { of }
+let _long = dbg(long(\"a\", for i in 0..3 with sum = 1mm { sum + i * 1mm }, [1mm, 2mm]))
+let _placed = dbg(placed(\"a\", (1, 2, 3, 4), (1mm, 2mm, 3mm)))";
+    assert_eq!(values_of(lines), ["7mm", "(1, 2, 3, 4)"]);
+}
+
+#[test]
+fn a_block_with_steps_stands_wherever_its_value_can() {
+    // `#` is a value of each place, once alone and once behind steps that need places and memory of their own
+    let places = [
+        ("for i in #..=3 { i }", "1"),
+        ("for i in 1..# { i }", "4"),
+        ("for i in 1..=# with sum = 100 { sum + i }", "3"),
+        (
+            "for i in 1..#.or(2) with last = Some(9mm) { last }",
+            "Some(4)",
+        ),
+        ("for i in 0..2 with sum = # { sum + 1mm }", "2mm"),
+        ("for i in 0..3 if i > # { i }", "1"),
+        ("for x in # { x * 2 }", "[1mm, 2mm]"),
+        ("for i in 0..3 with last = 9mm { # }", "0"),
+        ("if width > 1mm { # } else { 1mm }", "0"),
+        ("[1mm, #]", "0"),
+        ("[Some(1mm), #]", "0"),
+        ("max(#, 1mm)", "0"),
+        ("clamp(3, high: #, low: 1)", "2"),
+        ("match # { 1 => 10, n => n }", "7"),
+        ("match 5 { 1 => 10, n => n + # }", "7"),
+        ("(#, 2mm)", "0"),
+        ("(1mm, 2mm) + (#, 2mm)", "0"),
+        (
+            "box(width: 2mm, depth: 2mm, height: 2mm, center: (0mm, #, 0mm))?.bounds().center()",
+            "0",
+        ),
+        ("polar(1mm, #)", "0"),
+        ("\"{ # } { # }\"", "4mm"),
+        ("[1mm, 2mm][#]", "1"),
+        ("# * 5mm", "0"),
+        ("-#", "3mm"),
+    ];
+    for (place, value) in places {
+        let plain = values_of(&format!("let it = {}\ndbg(it)", place.replace('#', value)));
+        assert_eq!(plain.len(), 1, "{place}");
+        let steps = format!(
+            "{{ let (a, b) = (true, 4mm); let c = 7; let d = Some(b); let _ring = circle(radius: b)?; dbg((a, c, d)); {value} }}"
+        );
+        let behind = values_of(&format!("let it = {}\ndbg(it)", place.replace('#', &steps)));
+        assert_eq!(behind.last(), plain.last(), "{place}");
+        assert!(behind.len() > 1, "{place} drops the steps: {behind:?}");
+    }
+}
+
+#[test]
+fn a_step_before_a_zero_still_fails() {
+    for lines in [
+        "let _a = if width > 1mm { ensure(false, \"no\")?; 0 } else { 1mm }",
+        "let _a = for i in 0..2 with acc = 1mm { ensure(i < 0, \"no\")?; 0 }",
+        "let _a: List<Length> = for i in 0..2 { ensure(i < 0, \"no\")?; 0 }",
+        "let _a = match width > 1mm { true => { ensure(false, \"no\")?; 0 }, false => 1mm }",
+    ] {
+        let source = Source::new("example.bcad", around(lines));
+        let outcome = run_with(&source, &[]);
+        let told: Vec<&str> = errors(&outcome).iter().map(|own| own.code_text()).collect();
+        assert_eq!(told, ["refused"], "{lines}");
+    }
+}
+
+#[test]
+fn a_factor_of_zero_has_no_unit() {
+    assert_values(
+        "",
+        &[
+            ("0 * 5mm", "0mm"),
+            ("5mm * 0", "0mm"),
+            ("0 * 5mm + 1mm", "1mm"),
+            ("0 / 5mm * 1mm", "0"),
+            ("0 + 5mm", "5mm"),
+            ("sin(0)", "0"),
+            ("cos(0)", "1"),
+            ("0.tan()", "0"),
+            ("0.radians()", "0"),
+            ("radians(angle: 0)", "0"),
+        ],
+    );
+}
+
+#[test]
+fn a_branch_that_leaves_the_function_stands_in_any_order() {
+    let lines = "fn first(length: Length) -> Result<Length> {
+    let size = match circle(radius: length) {
+        Err(fault) => match fault.code { .Degenerate => return Err(fault), _ => return Err(fault) }
+        Ok(ring) => ring.bounds().width()
+    }
+    size + 1mm
+}
+fn second(length: Length) -> Result<Length> {
+    let size = match circle(radius: length) {
+        Err(fault) => if length == 0 { return Err(fault) } else { 0 }
+        Ok(ring) => ring.bounds().width()
+    }
+    size + 1mm
+}
+let _all = dbg([first(2mm)?, second(3mm)?])
+let _bad = dbg([first(0mm), second(0mm)])";
+    let values = values_of(lines);
+    assert_eq!(values[0], "[5mm, 7mm]");
+    assert_eq!(values[1].matches("Err(").count(), 2, "{}", values[1]);
+}
+
+#[test]
+fn a_named_value_is_found_behind_others() {
+    let lines = "let ring = circle(radius: 2mm)?
+let _a = dbg(moved(by: (1mm, 0mm), outline: ring)?.bounds().center())
+let _b = dbg(distance_to(to: (3mm, 0mm), from: (0mm, 4mm)))";
+    assert_eq!(values_of(lines), ["(1mm, 0mm)", "5mm"]);
+}
+
+#[test]
+fn a_file_with_other_bytes_makes_another_design() {
+    let text = around("/// Letters\ninput font: Font = \"any.ttf\"\nfn letters() -> Font { font }");
+    let source = Source::new("example.bcad", text.as_str());
+    let digest = |bytes: &'static [u8]| {
+        let outcome = run(&Job {
+            source: &source,
+            sizes: &[],
+            printer: Printer::unmeasured(),
+            limits: Limits::default(),
+            read: &|_| Ok(bytes.to_vec()),
+        });
+        outcome.design.expect("the model is right").digest()
+    };
+    assert_eq!(digest(b"one"), digest(b"one"));
+    assert_ne!(digest(b"one"), digest(b"two"));
 }

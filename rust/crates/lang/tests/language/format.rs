@@ -73,3 +73,36 @@ fn a_file_that_cannot_be_read_stays_as_it_is() {
         format(&Source::new("example.bcad", "fn build( {}")).expect_err("the bracket is open");
     assert_eq!(problems[0].code_text(), "unexpected_token");
 }
+
+#[test]
+fn a_sign_and_a_comparison_have_their_spaces() {
+    let lines = "let a = -(1mm)\nlet b = a > (b + c)\nlet c = a > -1mm\nlet d: List<Length> = [-(a), 2 * -(b)]\nlet e = a - (b)\nlet f = [a] > [-b]\n";
+    assert_eq!(formatted(lines), lines);
+}
+
+#[test]
+fn a_semicolon_stays_where_a_minus_would_join_the_line_above() {
+    for (text, neat) in [
+        (
+            "fn f() -> Int { let x = 1; -x }\n",
+            "fn f() -> Int { let x = 1;\n    -x }\n",
+        ),
+        (
+            "fn f(n: Int) -> Int { match n { 1 => 10; -1 => 20, _ => 0 } }\n",
+            "fn f(n: Int) -> Int { match n { 1 => 10;\n    -1 => 20, _ => 0 } }\n",
+        ),
+        (
+            "fn f() -> Int { dbg(1); // one\n -2;\n }\n",
+            "fn f() -> Int { dbg(1); // one\n    -2\n}\n",
+        ),
+    ] {
+        assert_eq!(formatted(text), neat);
+        assert_eq!(formatted(neat), neat);
+    }
+}
+
+#[test]
+fn a_name_like_a_type_can_be_compared() {
+    let text = "fn f(List: Int, b: List<Int>) -> Bool { List < 5 && b.len() > 2 }\n\nlet a = 1mm\n";
+    assert_eq!(formatted(text), text);
+}

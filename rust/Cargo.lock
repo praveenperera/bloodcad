@@ -138,6 +138,7 @@ version = "0.1.0"
 dependencies = [
  "bloodcad",
  "bloodcad-units",
+ "sha2",
 ]
 
 [[package]]

@@ -2,9 +2,10 @@
 //!
 //! The types of a call are read off the Rust function, so the two cannot disagree
 
+use std::any::Any;
 use std::rc::Rc;
 
-use bloodcad::{Fault, FaultCode, FaultPlace, Point2, Point3, Printer};
+use bloodcad::{Fault, FaultCode, FaultPlace, Fit, Point2, Point3, Printer};
 use bloodcad_units::{
     Angle, Area, Density, Force, Length, Mass, Pressure, Time, Torque, Typed, Volume,
 };
@@ -13,7 +14,7 @@ use crate::diagnostic::{Code as ErrorCode, Diagnostic};
 use crate::kinds::{AnyCode, Code, Element, Kind, KindId, Text, Variant};
 use crate::machine::{Cause, Flow, Raised, halt};
 use crate::source::Span;
-use crate::types::Type;
+use crate::types::{Choice, Record, Type};
 
 /// A Rust type that calls take or give
 pub trait Value: Sized + 'static {
@@ -146,6 +147,60 @@ macro_rules! points {
 
 points! { Point2 [x y] 2; Point3 [x y z] 3; }
 
+/// What went wrong, as a model tells faults apart
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WhichFault {
+    /// A step of the SDK gave nothing
+    Step(FaultCode),
+    /// The model refused something by itself
+    Refused,
+}
+
+impl WhichFault {
+    fn all() -> Vec<(Self, String)> {
+        let steps = FaultCode::ALL
+            .iter()
+            .map(|code| (Self::Step(*code), format!("{code:?}")));
+        steps
+            .chain([(Self::Refused, "Refused".to_string())])
+            .collect()
+    }
+}
+
+// a plain enum of Rust is an enum of the language with the same cases, so a model can match on it
+macro_rules! closed {
+    ($($ty:ty, $name:literal, $all:expr;)*) => {$(
+        impl Value for $ty {
+            type Held = Variant;
+
+            fn ty() -> Type {
+                // one declaration for each run, as equal types are the same declaration
+                thread_local! {
+                    static CHOICE: Rc<Choice> = Rc::new(Choice {
+                        name: $name.into(),
+                        cases: $all.into_iter().map(|(_, case)| Rc::new(Record { name: case.into(), fields: Vec::new() })).collect(),
+                    });
+                }
+                Type::Enum(CHOICE.with(Rc::clone))
+            }
+
+            fn from_held(held: Variant) -> Self {
+                $all[held.tag].0
+            }
+
+            fn to_held(self) -> Variant {
+                let tag = $all.iter().position(|(own, _)| *own == self);
+                Variant { tag: tag.expect("the list has all cases"), fields: Default::default() }
+            }
+        }
+    )*};
+}
+
+closed! {
+    WhichFault, "FaultCode", WhichFault::all();
+    Fit, "Fit", Fit::ALL.map(|fit| (fit, format!("{fit:?}")));
+}
+
 /// An opaque value of the SDK
 pub trait Opaque: Kind {}
 
@@ -240,6 +295,8 @@ pub struct Function {
     pub result: Type,
     /// Whether values without names go by their order, as nobody could take them for each other
     pub in_order: bool,
+    /// Whether it gets the printer of the run besides
+    pub takes_printer: bool,
     /// Makes the code of a call
     pub make: Make,
 }
@@ -307,7 +364,11 @@ macro_rules! callable {
                     Some(Kind::any(Code::new(move |machine| {
                         machine.step(span)?;
                         $(let $code = $value::from_held($code.run(machine)?);)*
-                        call($($code),*).held(span)
+                        let value = call($($code),*).held(span)?;
+                        if let Some(text) = (&value as &dyn Any).downcast_ref::<Text>() {
+                            machine.letters(text.len(), span)?;
+                        }
+                        Ok(value)
                     })))
                 })
             }
@@ -368,6 +429,7 @@ impl Registry {
                 Some(&Type::Geometry(KindId::Printer))
             );
             last.parameters.remove(0);
+            last.takes_printer = true;
             let make = Rc::clone(&last.make);
             last.make = Rc::new(move |codes, span| {
                 make(
@@ -516,7 +578,7 @@ impl Registry {
         of_functions
             .chain(others)
             .map(inner)
-            .filter(|ty| matches!(ty, Type::Geometry(_)))
+            .filter(|ty| matches!(ty, Type::Geometry(_) | Type::Enum(_)))
     }
 }
 
@@ -540,6 +602,7 @@ fn entry<Taken, const COUNT: usize, F: Callable<Taken, COUNT>>(
         parameters: parameters.collect(),
         result: F::gives(),
         in_order: false,
+        takes_printer: false,
         make: call.make(),
     }
 }
