@@ -74,6 +74,19 @@ test "a pin that lost its hold falls out" {
         for (from, to) in [(-10.0f64, 60.0f64), (-10.0, 20.0), (20.0, 60.0)] {
             assert joint_verdict(j.cut_first(box(to - from, 30.0, 20.0, .Corner(v3(from, 0.1, axis.z)))?)?)? == "falls out"
         }
+        // the same with a slot that leaves the box or the lid at a slant, just wide enough for the pin
+        for angle in [45.0f64, 65.0, 127.0] {
+            let slot = box(60.0, 20.0, spec.pin + 0.02, .Corner(v3(-10.0, 0.0, -spec.pin / 2.0 - 0.01)))?.moved(Affine.turn_x(angle))?
+            assert joint_verdict(j.cut_first(slot.moved(Affine.shift(axis))?)?)? == "falls out"
+            // the lid prints with its axis on the other side of its edge, and as high as the barrel
+            assert joint_verdict(j.cut_second(slot.moved(Affine.shift(v3(0.0, -axis.y, barrel)))?)?)? == "falls out"
+            // one that is clearly narrower than the pin keeps it. A printed pin turns its flat to it
+            let narrow = 0.75 * spec.pin
+            let slit = box(60.0, 20.0, narrow, .Corner(v3(-10.0, 0.0, -narrow / 2.0)))?.moved(Affine.turn_x(angle))?.moved(Affine.shift(axis))?
+            if spec.held is .Snaps { .. } || spec.held is .Filament { assert joint_verdict(j.cut_first(slit)?)? == "ok" }
+        }
+        // a thin wall across the hole
+        assert joint_verdict(j.join_first(cylinder(barrel - 0.5, 0.8, .{ at: v3(35.0, axis.y, axis.z), axis: X_AXIS })?)?)? == "blocked 1"
         // a block closes the hole of the last knuckle
         assert joint_verdict(j.join_first(box(12.0, 5.0, 5.0, .Corner(v3(28.0, axis.y - 2.5, axis.z - 2.5)))?)?)? == "blocked 1"
         // melted filament has nothing to hold on to but the last knuckle

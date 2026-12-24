@@ -75,11 +75,40 @@ fn HingeShape.pin_fit(h: HingeShape, move bore: Solid, move pin: Solid, axis: Pi
     PinFit { bore, extra: JointExtra { solid: pin, place, way_in: .Some(joint_slide_in(place, X_AXIS, long + 1.0)), kept } }
 }
 
-/// The part of a pin on each side of the middle of the hinge
-fn HingeShape.pin_ends(h: HingeShape, pin: Solid) -> Vec<Solid> fails { ShapeError } {
-    let far = 2.0 * h.spec.length + 100.0
-    let side = box(far, far, far, .Corner(v3(h.spec.length / 2.0, -far / 2.0, -1.0)))?
-    [cut(pin, side)?, intersect(pin, side)?]
+/// How many directions around a pin are tried
+const PIN_LOOKS: u64 = 36
+
+/// Proves that no slot along the knuckles lets a pin out to any side
+///
+/// Each half has to close around the pin in its first knuckle and in its last one, as a pin that is held at one end only would
+/// tilt
+struct PinHold {
+    /// Bars as wide as the pin at its narrowest, on the axis where the halves are together
+    first: Vec<Solid>
+    second: Vec<Solid>
+    /// How far a bar moves to be in a slot with all of its width
+    way: f64
+}
+/// `least` is the radius of a round bar that passes wherever the pin does
+fn HingeShape.pin_hold(h: HingeShape, axis: PinAxis, least: f64) -> PinHold fails { ShapeError } {
+    let hole = h.spec.hole()
+    let way = (hole * hole - least * least).sqrt() + 0.1
+    // the slot may lie between two of the directions, and is narrower for the bar by this much then
+    let (aside, _) = sin_cos_degrees(180.0 / PIN_LOOKS.to_f64())
+    let thin = least - way * aside
+    let there = Affine.shift(v3(0.0, axis.y, axis.z))
+    let last = h.spec.knuckles - 1
+    let bars: Vec<Solid> = []
+    for k in [0u64, last, 1, last - 1] { bars.push(pin_bar(thin, h.start(k), h.start(k) + h.knuckle)?.moved(there)?) }
+    PinHold { first: [bars[0].clone(), bars[1].clone()], second: [bars[2].clone(), bars[3].clone()], way }
+}
+fn PinHold.closed(p: PinHold, bars: [Solid], half: Solid) -> bool fails { ShapeError } {
+    let near = DistanceQuery.new(half)
+    for bar in bars { for k in 0..PIN_LOOKS {
+        let (s, c) = sin_cos_degrees(360.0 * k.to_f64() / PIN_LOOKS.to_f64())
+        if near.between(bar.moved(Affine.shift(v3(0.0, c * p.way, s * p.way)))?).distance > 0.0 { return false }
+    } }
+    true
 }
 
 /// A pin whose end is split. Its prongs bend toward each other along the bed, and so along their layers
@@ -130,7 +159,7 @@ fn HingeShape.snap_pin(h: HingeShape, allowed: f64, axis: PinAxis) -> PinFit fai
 
     let bore = union(axis.hole(h.spec.hole(), -1.0, end + 1.0)?, axis.hole(room, step, end + 1.0)?)?
     let flat = h.flat_pin(pin)?
-    let kept = JointKept.Caught { on_way: h.flat_pin(squeezed)?, ends: h.pin_ends(flat)? }
+    let kept = JointKept.Caught { on_way: h.flat_pin(squeezed)?, around: h.pin_hold(axis, (r + h.spec.pin_low()) / 2.0)? }
     PinFit { strain: .Some(1.5 * thick * out / (long * long)), ..h.pin_fit(bore, flat, axis, h.spec.pin_low(), end, kept) }
 }
 
@@ -145,7 +174,7 @@ fn HingeShape.melted_pin(h: HingeShape, axis: PinAxis) -> PinFit fails { ShapeEr
     let on_way = union(one, pin_bar(r, end, end + c + stock)?)?
     let up = Affine.shift(v3(0.0, 0.0, head))
     let pin = both.moved(up)?
-    let kept = JointKept.Caught { on_way: on_way.moved(up)?, ends: h.pin_ends(pin)? }
+    let kept = JointKept.Caught { on_way: on_way.moved(up)?, around: h.pin_hold(axis, r)? }
     h.pin_fit(axis.hole(h.spec.hole(), -1.0, end + 1.0)?, pin, axis, head, end + stock + c, kept)
 }
 
@@ -165,6 +194,7 @@ fn HingeShape.biting_pin(h: HingeShape, narrow: f64, closed: bool, axis: PinAxis
     let there = Affine.shift(v3(0.0, axis.y, axis.z))
     let grip = cut(pin_bar(r, bite, stop)?.moved(there)?, tight)?
     let pin = shaft.moved(Affine.shift(v3(0.0, 0.0, low)))?
-    let kept = JointKept.Bites { room: axis.hole(h.spec.hole(), bite - 0.1, past)?, grip, ends: h.pin_ends(pin)? }
+    let core = pin_bar(narrow / 2.0 - 3.0 * JOINT_FACET, bite - 0.1, stop)?.moved(there)?
+    let kept = JointKept.Bites { room: axis.hole(h.spec.hole(), bite - 0.1, past)?, grip, core, around: h.pin_hold(axis, r)? }
     h.pin_fit(bore, pin, axis, low, end, kept)
 }

@@ -96,10 +96,11 @@ pub struct JointExtra {
 enum JointKept {
     /// Glue, screws or something else that no shape tells about
     Unproven
-    /// Its shape. `on_way` is what it looks like as it goes in: bent, or not yet melted. `ends` are the two halves of its length
-    Caught { on_way: Solid, ends: Vec<Solid> }
-    /// It has cut or pressed itself into the first half by `grip`, and `room` is what it takes from there on its way
-    Bites { room: Solid, grip: Solid, ends: Vec<Solid> }
+    /// Its shape. `on_way` is what it looks like as it goes in: bent, or not yet melted
+    Caught { on_way: Solid, around: PinHold }
+    /// It has cut or pressed itself into the first half by `grip`, and `room` is what it takes from there on its way. `core` is
+    /// its hole there, which has to be open before
+    Bites { room: Solid, grip: Solid, core: Solid, around: PinHold }
 }
 
 /// A direction in which the second half cannot leave the first
@@ -246,7 +247,8 @@ pub fn Joint.check(j: Joint) fails { ShapeError, MotionError, JointFault } {
         if !(joint_motion(j.first, j.second, j.extra, pull)?.check()? is .Collides(_)) { fail JointFault.Slips { hold: i } }
     }
 }
-/// Proves that the third part goes in last, and that the first half holds it at both ends and in all directions of `holds`
+/// Proves that the third part goes in last, that it cannot leave the way it came or go on through, and that both halves close
+/// around it
 fn Joint.check_extra(j: Joint, e: JointExtra, t: JointTravel, step: u64) fails { ShapeError, MotionError, JointFault } {
     let other = j.second.moved(j.place.map())?
     let (first, extra) = match e.kept {
@@ -256,31 +258,28 @@ fn Joint.check_extra(j: Joint, e: JointExtra, t: JointTravel, step: u64) fails {
     }
     let m = joint_motion(first, extra, .None, t)?.with_part("other", other, [])?
     if !m.stays_clear(j.clearance)? { fail JointFault.Blocked { step } }
-    let there = e.solid.moved(e.place.map())?
-    let ends = match e.kept {
+    let around = match e.kept {
         .Unproven => return
-        .Caught { ends, .. } => {
-            let gap = solid_gap(j.first, there)
+        .Caught { around, .. } => {
+            let gap = solid_gap(j.first, e.solid.moved(e.place.map())?)
             if gap < j.clearance - 1e-6 { fail JointFault.Tight { gap } }
-            ends
+            for v in t.moves {
+                let .Slide { along, .. } = v else { continue }
+                for d in [along, along.reversed()] {
+                    let pull = JointTravel { place: e.place, from: 0.0, to: 2.0 * j.clearance + 0.1, moves: [.Slide { along: d, ratio: 1.0 }] }
+                    if !(joint_motion(j.first, e.solid, .None, pull)?.check()? is .Collides(_)) { fail JointFault.FallsOut }
+                }
+            }
+            around
         }
-        .Bites { grip, ends, .. } => {
+        .Bites { grip, core, around, .. } => {
             // it only makes room for its thread, and does not drill a hole that your own part has closed
-            if shared_volume(j.first, there)? > (2.0 - JOINT_BITTEN) * grip.volume() { fail JointFault.Blocked { step } }
+            if solid_gap(j.first, core) == 0.0 { fail JointFault.Blocked { step } }
             if shared_volume(j.first, grip)? < JOINT_BITTEN * grip.volume() { fail JointFault.FallsOut }
-            ends
+            around
         }
     }
-    // what the second half pulls on is only as firm as the third part, which may be loose too
-    for h in j.holds {
-        let along = t.moves.any({ v => v is .Slide { along, .. } && along.vector().dot(h.along.vector()).abs() > 0.5 })
-        // across its way, a part that is held at one end only would tilt
-        let pulled: Vec<Solid> = if along { [e.solid.clone()] } else { [s.clone() for s in ends] }
-        for s in pulled {
-            let pull = JointTravel { place: e.place, from: 0.0, to: h.play, moves: [.Slide { along: h.along, ratio: 1.0 }] }
-            if !(joint_motion(j.first, s, .None, pull)?.check()? is .Collides(_)) { fail JointFault.FallsOut }
-        }
-    }
+    if !around.closed(around.first, j.first)? || !around.closed(around.second, other)? { fail JointFault.FallsOut }
 }
 fn Motion.stays_clear(m: Motion, clearance: f64) -> bool fails { ShapeError, MotionError } { m.first_fault(clearance)? is .None }
 /// Where the drive is when parts meet or come closest, if that is closer than the clearance
