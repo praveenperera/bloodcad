@@ -271,6 +271,7 @@ name = "bloodcad-strength"
 version = "0.1.0"
 dependencies = [
  "bloodcad-kernel",
+ "bloodcad-trig",
  "bloodcad-units",
  "faer",
 ]

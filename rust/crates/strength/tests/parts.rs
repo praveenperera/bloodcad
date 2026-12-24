@@ -150,8 +150,8 @@ fn a_ring_is_opened_with_nothing_to_hold_it() {
 fn a_filling_carries_nothing() {
     let (long, wide, t) = (30.0, 10.0, 8.0);
     let part = boxed(v3(0.0, 0.0, 0.0), v3(long, wide, t));
-    let inner = (wide - 2.4) * (t - 1.6_f64).powi(3);
-    let second = (wide * t.powi(3) - inner) / 12.0;
+    let inner = (wide - 2.4) * bloodcad_trig::pow(t - 1.6_f64, 3.0);
+    let second = (wide * bloodcad_trig::pow(t, 3.0) - inner) / 12.0;
     let most = LIMIT * second / (t / 2.0) / long;
     let of = |newtons, filled| {
         let hold = held(face(0.0, wide / 2.0, 1.0));
@@ -230,8 +230,10 @@ fn what_the_model_does_not_cover_is_refused() {
     let [Beyond::Buckling { times }] = found[..] else {
         panic!("{found:?}");
     };
-    let second = 3.0_f64.powi(4) / 12.0;
-    let formula = std::f64::consts::PI.powi(2) * STIFF / 1.5 * second / (4.0 * 80.0 * 80.0) / 5.0;
+    let second = bloodcad_trig::pow(3.0_f64, 4.0) / 12.0;
+    let formula = bloodcad_trig::pow(std::f64::consts::PI, 2.0) * STIFF / 1.5 * second
+        / (4.0 * 80.0 * 80.0)
+        / 5.0;
     assert!((times / formula - 1.0).abs() < 0.02, "{times} {formula}");
 
     // two parts that do not touch
@@ -280,7 +282,7 @@ fn two_crossed_bars_share_a_load() {
     let of = |long: f64, shears: f64| {
         let second = wide * t * t * t / 12.0;
         let share = newtons / 2.0;
-        share * long.powi(3) / (192.0 * STIFF * second)
+        share * bloodcad_trig::pow(long, 3.0) / (192.0 * STIFF * second)
             + shears * share * long / (4.0 * STIFF / 2.7 * wide * t / 1.2)
     };
     let (least, most) = (of(long - wide, 0.0), of(long, 1.0));

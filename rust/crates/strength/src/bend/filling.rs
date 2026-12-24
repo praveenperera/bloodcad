@@ -51,7 +51,10 @@ impl Shell {
         let b = up.cross(a);
         (0..AROUND).any(|k| {
             let angle = f64::from(k) * std::f64::consts::TAU / f64::from(AROUND);
-            meets(a * angle.cos() + b * angle.sin(), self.walls)
+            meets(
+                a * bloodcad_trig::cos(angle) + b * bloodcad_trig::sin(angle),
+                self.walls,
+            )
         })
     }
 

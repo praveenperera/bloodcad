@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 bloodcad-kernel = { workspace = true }
+bloodcad-trig = { workspace = true }
 bloodcad-units = { workspace = true }
 # solves large sparse equations by elimination. MIT
 faer = { version = "0.24", default-features = false, features = ["std", "rayon", "sparse-linalg"] }
