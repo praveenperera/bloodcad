@@ -6,7 +6,7 @@ namespace cad
     pub diameter: f64
     /// How far the thread goes up in one turn, up to half the diameter
     pub pitch: f64 = 3.0
-    /// How long the neck is above its flange, all of it with a thread
+    /// How long the neck is above its flange, all of it with a thread. The lid comes free after about `height / pitch - 0.6` turns
     pub height: f64
     /// The walls of the neck behind the thread and of the lid, the flange and the floor of the lid
     pub wall: f64 = 1.6
@@ -19,7 +19,7 @@ namespace cad
 ///
 /// The flanks lean by 45 degrees, so both halves print upright without support, the lid with its opening up. The neck
 /// is an open tube on a flange, to join to your own box. `clearance` is the gap between the flanks. The lid stops
-/// this far above the flange, and friction alone keeps it from turning back
+/// this far above the flange, with the same gap between the rim and the lid. Friction alone keeps it from turning back
 pub fn screw_lid(spec: ScrewLidSpec) -> Joint fails { ShapeError, JointError, FeatureError } {
     let (c, wall, pitch) = (spec.clearance, spec.wall, spec.pitch)
     joint_size("clearance", c, JOINT_GAP)?

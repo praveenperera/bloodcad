@@ -107,7 +107,7 @@ One or several of these in full: `scripts/guide.sh 'facts hole gap'`.
 | `overhang max MM2` | The area that hangs more than 50 degrees from upright. `angle` sets others. A folder of `kit` knows which way each part prints. For other files it is `z`, unless `up -x` says more | `overhang max 130 up -z` |
 | `bed min MM2` | The area that lies on the bed, the way the part prints or with the `up` that follows | `bed min 400` |
 | `gap A B MM` | The smallest distance between two parts. Also `min MM`, `max MM` and `A to B`. `min 0` lets them touch but not overlap, and `gap all min 0` asks that of every two parts. Bodies count there once `body` has named them. `when` moves parts first | `gap worm wheel 0.08 to 0.25` |
-| `free A turn DEG around z X Y` | The part moves that far without running into another one. `slide X Y Z` moves it straight, and more parts follow after a comma. `min MM` is the distance it keeps, `against B, C` leaves out the others, and `when` moves parts first | `free worm turn 360 around x -34 16, wheel turn -15 around z 0 0 min 0.05` |
+| `free A turn DEG around z X Y` | The part moves that far without running into another one. `slide X Y Z` moves it straight, and `turn 540 around z 0 0 slide 0 0 7.5`, without a comma, is a screw. More parts follow after a comma. `min MM` is the distance it keeps, `against B, C` leaves out the others, and `when` moves parts first | `free worm turn 360 around x -34 16, wheel turn -15 around z 0 0 min 0.05` |
 | `stopped A slide X Y Z` | The part runs into another one on this way. `after A to B` is how far it gets, in mm or degrees. `against` and `when` as for `free` | `stopped lid slide +-1 0 0` |
 
 These outlines work for `hole` and `post`:

@@ -380,6 +380,9 @@ fn bottle() -> cad.Joint fails { cad.ShapeError, cad.JointError, cad.FeatureErro
 }
 ```
 
+The closed lid touches neither the flange nor the rim. So that it closes on the rim and small things stay in, join a disk to the
+floor of the lid that sticks out by `clearance`, as wide as the rim but clear of the thread.
+
 ## A tongue along a bent wall
 
 `split_lap` cuts a wall in two, such as a fender or a cover that is too long for the bed. A tongue goes on from one piece
