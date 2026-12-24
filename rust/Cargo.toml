@@ -17,6 +17,7 @@ bloodcad-lang = { path = "crates/lang" }
 bloodcad-units = { path = "crates/units" }
 clap = { version = "4.6", features = ["derive"] }
 mimalloc = "0.1"
+rayon = "1.12"
 sha2 = "0.10"
 
 [workspace.lints.rust]
