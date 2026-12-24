@@ -2,7 +2,7 @@
 
 use bloodcad_kernel::V3;
 
-use crate::bend::cut::{Bits, TooClose};
+use crate::bend::cut::{Bits, PAIRS, TooClose, volume_of};
 use crate::bend::equations::{Factor, Lower, Order};
 use crate::bend::filling::Shell;
 use crate::bend::lattice::{Frame, Lattice};
@@ -277,18 +277,32 @@ impl Stage {
         each.fold(0.0, f64::max)
     }
 
-    /// The most that any bit turns, on average over its cell
+    /// The most that the material around any corner of the cells turns, on average
+    ///
+    /// A sliver in the corner of a cell says nothing alone: it moves with what is around it
     pub(crate) fn most_turn(&self) -> f64 {
-        let of = |b: usize| {
+        let count = self.bits.all.len();
+        let mut sums: Vec<(f64, V3)> = vec![(0.0, V3::default()); 10 * count];
+        for (b, bit) in self.bits.all.iter().enumerate() {
+            // how much of the material lies toward each corner of the cell
+            let whole = volume_of(&bit.moments);
+            let shares =
+                PAIRS.map(|row| row.iter().map(|&at| bit.moments[at]).sum::<f64>() / whole);
             let moves = self.space.moves_of(b, &self.moves);
             let mut turn = V3::default();
             for (slopes, m) in slopes(&self.frame(b)).iter().zip(moves) {
-                let mean = (slopes[0] + slopes[1] + slopes[2] + slopes[3]) * 0.25;
+                let mean = (0..4).fold(V3::default(), |sum, k| sum + slopes[k] * shares[k]);
                 turn = turn + mean.cross(m) * 0.5;
             }
-            turn.len()
-        };
-        (0..self.bits.all.len()).map(of).fold(0.0, f64::max)
+            for &corner in &self.space.same_corner[b] {
+                let (volume, sum) = &mut sums[corner as usize];
+                *volume += bit.volume;
+                *sum = *sum + turn * bit.volume;
+            }
+        }
+        let each = sums.iter().filter(|s| s.0 > 0.0);
+        each.map(|(volume, sum)| sum.len() / volume)
+            .fold(0.0, f64::max)
     }
 }
 
