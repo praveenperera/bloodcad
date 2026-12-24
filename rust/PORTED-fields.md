@@ -48,3 +48,67 @@ of each family, no point of 518,640 lies farther off than the part itself says, 
 ### Tests of Blood that wait
 
 - `a post with a blend prints without a problem` needs the checks of printing. The files of 289 blends pass `bloodcad-check`
+
+## Free-form surfaces
+
+`stress digest free all 1 300` and `stress digest stretched all 1 1500` compare whole results as `fields` does.
+
+| Blood | Rust (`kernel/src`) | State |
+| --- | --- | --- |
+| `freeform`, `freeform_error` | `freeform.rs`, `freeform/{grid,net,error}.rs` | same |
+| `freeform_controls`, `freeform_near` | `freeform/{controls,near}.rs` | same |
+| `freeform_sheet`, `freeform_fold`, `freeform_solid` | `freeform/{sheet,mesh,web,fold,tight,wall}.rs` | same |
+| `freeform_loft`, `freeform_loft_guide`, `freeform_loft_ring` | `freeform/loft.rs`, `freeform/loft/*.rs` | same |
+| `loft_bulge` | `bulge.rs`, `hull.rs` | same |
+| `freeform_patch`, `freeform_plate`, `freeform_web` | `freeform/patch.rs`, `freeform/patch/*.rs`, `freeform/plate.rs` | same |
+| `stretch` | `stretch.rs`, `stretch/{prism,slab}.rs` | same |
+| `freeform_sweep` | none yet | needs the frames and laws of sweeps along a path |
+
+Of 7,136 solids and refusals of free surfaces all are the same, and so are 6,000 stretches, refusals among them.
+
+Models use these through `bloodcad`: `Wire`, `FreeSurface`, `FreePatch`, `GuidedLoft`, `Solid::stretched` and
+`Solid::stretched_at`. [docs/surfaces.md](docs/surfaces.md) and [docs/stretch.md](docs/stretch.md) show them.
+
+`stress free` judges walls, blocks and filled solids of eight kinds of surfaces by points that the kernel does not see, on the
+exact surface and on both sides of a wall: 2,400 surfaces, 0 wrong. `stress stretched` compares each part place by place with the one
+before: 3,000 parts with 118,891 places, 0 wrong. It takes a refusal as right only where a piece ends in the slab.
+
+### Changed on purpose
+
+- **A stretch tells a leaning wall apart from a face that is not flat**, with a place on the wall. Blood says `NotFlat` for both
+- **A stretch that takes too much says how much can go away**, and that much works
+- **A stretched part from a grid keeps the error of its faces**
+- More refusals carry a place, such as a guide that misses an outline
+
+## Trimmed bodies
+
+These hold what a STEP file holds: exact surfaces, cut out along edges. A reader of such files makes them, and models do not.
+
+| Blood | Rust (`kernel/src`) | State |
+| --- | --- | --- |
+| `trimmed` | `trimmed.rs`, `trimmed/{surface,rings,work,fill,flat,facets,detail,error}.rs` | same |
+| `trimmed_curve` | `trimmed/{curve,edge_spline,knots}.rs` | same |
+| `trimmed_roll`, `trimmed_sheet` | `trimmed/{roll,unroll,sheet,way}.rs` | same but for three better rules |
+| `trimmed_spline`, `trimmed_swept` | `trimmed/{surface,swept,knots}.rs` | same, without the search for a plainer surface |
+| `trimmed_sew` | `trimmed/sew.rs` | same |
+
+Before the three rules below, all 1,500 bodies of five families were the same in both engines. With them the bodies from flat and round
+walls still are, and a wave or an egg can have about one more triangle in a hundred.
+
+`stress trimmed` judges random bodies by the shapes that they were made from: 2,000 bodies, 0 wrong and 1 refused. That one is a
+ball in halves whose rim does not say which half is meant.
+
+### Changed on purpose
+
+- **A free facet is compared with its surface in the middle too**, and not only along its sides. Blood misses a bump that lies
+  inside of one facet beside a straight edge, and is off by twice the tolerance there
+- **A corner that is off the tip of a cone by the digits of a file is the tip.** Blood gives the face a sliver
+- **The search for a place on a surface goes on where its steps ran out**, and does not take the last one for an answer. In Blood an edge
+  can lie 0.00006 mm beside its surface
+- More refusals carry a place
+
+### Not here yet
+
+- `simplest`, which finds the plane, cylinder or cone behind a spline, and `follows`. They need the fits for the faces of files. Until
+  then such a face is `Free`, and its triangles are right
+- The tests for these: `a plain surface that is written as a spline gets its sizes back` and parts of three others
