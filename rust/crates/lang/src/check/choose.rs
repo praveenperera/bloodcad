@@ -116,6 +116,17 @@ impl Checker<'_> {
                 }
             }
         }
+        // a list whose elements are calls fits every list until its type is known, and the first value says most
+        if let (Some(Argument { value, .. }), Some(None)) = (arguments.first(), values.seen.first())
+            && has_own_type(value)
+        {
+            let mut fits = candidates.iter();
+            let mut fits_first =
+                || fits.any(|own| self.nearness(own, &values).first_written == Match::Yes);
+            if fits_first() && fits_first() {
+                self.look(&mut values, 0)?;
+            }
+        }
         // the first of those that are equally near, as `max_by_key` takes the last one
         let nearest = candidates
             .iter()
@@ -366,6 +377,9 @@ fn has_own_type(value: &Expr) -> bool {
         ExprKind::Case { ty: None, .. } => false,
         ExprKind::Name(name) => &*name.text != "None",
         ExprKind::Call { name, .. } => &*name.text != "Some",
+        // the first element gives its type to the others
+        ExprKind::List(all) => all.first().is_some_and(has_own_type),
+        ExprKind::Tuple(all) => all.iter().all(has_own_type),
         _ => true,
     }
 }

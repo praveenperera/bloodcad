@@ -1134,6 +1134,9 @@ impl Checker<'_> {
                     // the first value of a call without one before the dot needs no name
                     let is_first = at == 0 && receiver.is_none() && open.first() == Some(&true);
                     let left: Vec<usize> = (0..parameters.len()).filter(|own| open[*own]).collect();
+                    // the next one of a call whose values go in order, and those that always take their names, which the value may
+                    // be meant for where the next one cannot take it
+                    let mut in_order = None;
                     let only = match left.as_slice() {
                         _ if is_first => Some(0),
                         [] => {
@@ -1166,8 +1169,13 @@ impl Checker<'_> {
                             continue;
                         }
                         [next, ..] if host.is_some_and(|host| host.in_order) => {
-                            let mut plain = left.iter().filter(|at| !parameters[**at].name_needed);
-                            Some(*plain.next().unwrap_or(next))
+                            let is_plain = |at: &&usize| !parameters[**at].name_needed;
+                            let place = *left.iter().find(is_plain).unwrap_or(next);
+                            let mut could = left.clone();
+                            could.retain(|at| *at == place || parameters[*at].name_needed);
+                            let only = (could.len() == 1).then_some(place);
+                            in_order = Some(could);
+                            only
                         }
                         // the call has no other parameter without a name
                         [only] if nameless.len() == 1 => Some(*only),
@@ -1179,8 +1187,11 @@ impl Checker<'_> {
                             (only, seen)
                         }
                         _ => {
-                            let nameless = only.map_or(nameless.clone(), |only| vec![only]);
-                            let left = only.map_or(left, |only| vec![only]);
+                            let own = in_order.or(only.map(|only| vec![only]));
+                            let (nameless, left) = match own {
+                                Some(own) => (own.clone(), own),
+                                None => (nameless.clone(), left),
+                            };
                             let taken = self.by_type(
                                 (&argument.value, seen),
                                 parameters,
@@ -1397,11 +1408,16 @@ impl Checker<'_> {
         let fits = if plain.is_empty() { fits } else { plain };
         match fits.as_slice() {
             [only] if left.contains(only) => ByType::One(*only, checked),
-            // it fits nowhere, or only where another value lies, which the first open parameter tells best
+            // it fits nowhere, or only where another value lies, which the first open parameter tells best. One that always takes its name
+            // would ask for that as well, though no name helps this value
             [] | [_] => {
-                let mut open = left.iter().copied();
-                let required = open.find(|at| !matches!(parameters[*at].ty, Type::Option(_)));
-                ByType::One(required.unwrap_or(left[0]), checked)
+                let plain = |at: &usize| !parameters[*at].name_needed;
+                let required = |at: &usize| !matches!(parameters[*at].ty, Type::Option(_));
+                let nearest = left.iter().max_by_key(|at| {
+                    // the first of those that are alike
+                    (plain(at), required(at), std::cmp::Reverse(**at))
+                });
+                ByType::One(*nearest.unwrap_or(&left[0]), checked)
             }
             _ => ByType::Several(fits),
         }

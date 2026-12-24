@@ -236,7 +236,7 @@ fn a_shape_and_a_condition_have_the_same_name_without_mixing() {
         printed("dbg(cylinder(faces()))\ndbg(sphere(finder: faces()))"),
         [
             "cylinder(faces()) = part of a cylinder",
-            "sphere(finder: faces()) = part of a sphere",
+            "sphere(finder: faces()) = part of a ball",
         ]
     );
     // where no call takes all values, the one that fits the first says what is wrong
@@ -270,6 +270,18 @@ fn a_shape_and_a_condition_have_the_same_name_without_mixing() {
             "dbg(with_radius(radius: 4mm))",
             "missing_argument",
             "`with_radius` needs a value that it works on",
+        ),
+        // values go in order, and one that only fits a parameter that always takes its name asks for that
+        (
+            "dbg(blend(part, part, 2mm)?)",
+            "unnamed_argument",
+            "this could be `radius` or `cell` of `blend`",
+        ),
+        // no name helps a value that fits nowhere
+        (
+            "dbg(blend(part, part, \"wide\")?)",
+            "type_mismatch",
+            "`beside` of `blend` is an Option<Faces>, and this is a Text",
         ),
     ] {
         let told = check_only(&source(line)).problems;
