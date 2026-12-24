@@ -120,6 +120,66 @@ fn no_place_leaves_its_straight_way_by_more_than_the_bend() {
     assert!(most > 0.5, "{most}");
 }
 
+#[test]
+fn a_box_stays_clear_for_the_time_that_is_told() {
+    let mut r = Dice(25);
+    let (mut told, mut most) = (0, 0.0_f64);
+    while told < 20_000 {
+        let (a, b) = (travel(&mut r), travel(&mut r));
+        let share = r.between(0.0, 0.8);
+        let (one, two) = (Flow::of(&a, share), Flow::of(&b, share));
+        let still = b.place(share);
+        let drift = Drift::new(one, two, &still.back());
+        let size = |r: &mut Dice| {
+            Point::new(
+                r.between(0.1, 15.0),
+                r.between(0.1, 15.0),
+                r.between(0.1, 15.0),
+            )
+        };
+        let around = |middle: Point, half: Point| Bounds {
+            low: middle - half,
+            high: middle + half,
+        };
+        let own = around(point(&mut r, 30.0), size(&mut r));
+        let other = around(point(&mut r, 60.0), size(&mut r));
+        let gap = r.between(0.0, 1.0);
+        let time = drift.clear_of(&drift.sweep(own), other, gap);
+        let turn = one.spin.len().max(two.spin.len());
+        let until = (1.0 - share).min(MOST_TURN / turn.max(1e-9));
+        if time <= 0.0 || time >= until {
+            continue;
+        }
+        told += 1;
+        // how far all corners are beyond the other box at least, along the best axis
+        let room = |time: f64| {
+            let corners = own.corners().map(|p| {
+                let start = a.place(share).back().point(still.point(p));
+                b.place(share + time)
+                    .back()
+                    .point(a.place(share + time).point(start))
+            });
+            let far = |k: usize| {
+                let at = corners.map(|p| p.part(k));
+                let (low, high) = (
+                    at.into_iter().fold(f64::INFINITY, f64::min),
+                    at.into_iter().fold(f64::NEG_INFINITY, f64::max),
+                );
+                (low - other.high.part(k)).max(other.low.part(k) - high)
+            };
+            far(0).max(far(1)).max(far(2))
+        };
+        for k in 1..=4 {
+            let left = room(time * f64::from(k) / 4.0);
+            assert!(left >= gap - 1e-9, "{left} of {gap} is left");
+        }
+        let before = room(0.0) - gap;
+        most = most.max((before - (room(time) - gap)) / before);
+    }
+    // the time is used up nearly to its end, so a longer one would show
+    assert!(most > 0.95, "{most}");
+}
+
 /// A body with four corners
 fn wedge(mut p: [Point; 4]) -> [[Point; 3]; 4] {
     if (p[1] - p[0]).cross(p[2] - p[0]).dot(p[3] - p[0]) < 0.0 {

@@ -14,7 +14,7 @@ use crate::primitive::{RingOptions, RoundOptions, cone, cylinder, sphere, torus}
 use crate::solid::Solid;
 use crate::test_support::cube;
 use crate::tolerance::Tolerance;
-use crate::trig::hypot;
+use crate::trig::{atan2, hypot, pow};
 use crate::vector::{ORIGIN, V3, v3};
 
 const MAPS: &str = include_str!("../../../proofs/lean/examples/maps.txt");
@@ -92,7 +92,7 @@ fn maps_are_those_of_the_proofs() {
             through: place(&g[5..]),
             direction: Direction::new(place(&g[2..])).unwrap(),
         };
-        let turn = Affine::turn(g[0].atan2(g[1]).to_degrees(), axis);
+        let turn = Affine::turn(atan2(g[0], g[1]).to_degrees(), axis);
         assert_same(turn, &found, axis.through.len());
     }
     for (given, found) in examples(MAPS, "mirror", 20) {
@@ -153,7 +153,7 @@ fn sides_mirrored_sides_and_volumes_are_those_of_the_proofs() {
         let (g, found) = (fractions(&given), fractions(&found)[0]);
         let moved = s.moved(map(&g)).unwrap();
         // six products of three lengths below 200 mm
-        let slack = 64.0 * f64::EPSILON * 200.0f64.powi(3);
+        let slack = 64.0 * f64::EPSILON * pow(200.0, 3.0);
         let far = volume_inside(moved.places(), place(&g[12..]));
         assert!((far - found).abs() <= slack, "{far} is not {found}");
         for own in [moved.volume(), moved.volume_props().volume] {
@@ -191,7 +191,7 @@ fn moves_keep_a_solid_closed_and_scale_its_volume_from_wherever_it_is_measured()
             assert_closed(&t);
             mirrored += usize::from(det < 0.0);
             // each triangle adds a rounded product of three lengths below 300 mm
-            let slack = 16.0 * f64::EPSILON * t.triangle_count() as f64 * 300.0f64.powi(3);
+            let slack = 16.0 * f64::EPSILON * t.triangle_count() as f64 * pow(300.0, 3.0);
             assert!((t.volume() - det.abs() * s.volume()).abs() <= slack);
             let far = volume_inside(t.places(), place(100.0));
             assert!((far - t.volume()).abs() <= slack);
@@ -275,9 +275,9 @@ fn facets_leave_the_round_surface_by_what_the_proofs_say() {
     let mut between = dice(5);
     let (mut once, mut twice) = (0f64, 0f64);
     for _ in 0..300 {
-        let chord = 10f64.powf(between(-3.0, -0.5));
+        let chord = pow(10.0, between(-3.0, -0.5));
         let tolerance = Tolerance::new(chord, between(1.0, 40.0)).unwrap();
-        let radius = chord * 10f64.powf(between(0.5, 3.0));
+        let radius = chord * pow(10.0, between(0.5, 3.0));
         let (tall, ring) = (radius * between(0.2, 4.0), radius * between(1.1, 6.0));
         let round = RoundOptions {
             tolerance,
@@ -357,7 +357,7 @@ fn files_move_a_point_by_what_the_proofs_say() {
         let steps = grain([&p]);
         for (a, b) in [(p.x, q.x), (p.y, q.y), (p.z, q.z)] {
             // no multiple of the step is closer
-            let step = 2f64.powi(-16);
+            let step = pow(2.0, -16.0);
             assert!((b - a).abs() <= ((a / step).round() * step - a).abs());
             assert!((b - a).abs() <= steps / 2.0);
         }

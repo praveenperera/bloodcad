@@ -7,6 +7,7 @@ use crate::exact::{
 };
 use crate::proven::{examples, whole};
 use crate::solid::Solid;
+use crate::trig::pow;
 use crate::vector::{ORIGIN, V3, v3};
 
 const EXACT: &str = include_str!("../../../../../proofs/lean/examples/exact.txt");
@@ -132,7 +133,7 @@ impl Moved {
 fn all_answers_are_true_for_one_and_the_same_moved_solid() {
     let mut numbers = Numbers(4);
     let mut small = |most: u64| (numbers.next() % (2 * most + 1)) as i64 - most as i64;
-    let steps = 2f64.powi(53);
+    let steps = pow(2.0, 53.0);
     let aside = [ASIDE.x, ASIDE.y, ASIDE.z].map(|x| (x * steps) as i64);
     let mut ties = 0;
     for round in 0..60_000 {
@@ -201,7 +202,7 @@ fn still(at: V3) -> Nudged {
 #[test]
 #[ignore = "fails: the bound on the error of so small numbers rounds to zero"]
 fn a_quick_side_is_right_for_the_smallest_coordinates() {
-    let up = 2f64.powi(500);
+    let up = pow(2.0, 500.0);
     let u = v3(1.0, 1.0, 1.0);
     let v = v3(1e-160, -1e-160, 0.0);
     let w = v3(
