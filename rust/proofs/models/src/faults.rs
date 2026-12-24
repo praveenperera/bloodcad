@@ -42,7 +42,7 @@ const LISTED: &str = "bloodcad/src/print/listed.rs";
 const FILES_IN: &str = "bloodcad/src/export/files_in.rs";
 const BUDGET: &str = "kernel/src/budget.rs";
 
-const FAULTS: [Fault; 23] = [
+const FAULTS: [Fault; 25] = [
     Fault {
         name: "files move before the list knows them",
         model: "save",
@@ -149,6 +149,28 @@ const FAULTS: [Fault; 23] = [
         )],
         by: By::Step(""),
         list: "",
+    },
+    Fault {
+        name: "a picture that a person changed is replaced",
+        model: "save",
+        file: SAVE,
+        edits: &[(
+            "if let Some(now) = old.as_ref().filter(|now| **now != new) {",
+            "if let Some(now) = old.as_ref().filter(|now| **now != new && !file.is_spare()) {",
+        )],
+        by: By::Test,
+        list: "",
+    },
+    Fault {
+        name: "the second try has the picture too",
+        model: "save",
+        file: SAVE,
+        edits: &[(
+            "let mut made = self.save_all(&needed, leftovers)?;",
+            "let mut made = self.save_all(if needed.is_empty() { &needed } else { files }, leftovers)?;",
+        )],
+        by: By::Step(""),
+        list: "picture",
     },
     Fault {
         name: "two exports at once",

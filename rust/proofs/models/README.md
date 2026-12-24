@@ -26,12 +26,13 @@ killed after any step.
 |---|---|---|
 | No file ever has the contents of another path | `RightFile` | save, 3 runs of 2 or 3 files: 179,111, depth 112. Two folders and 2 runs: 882,309, depth 145 |
 | An export that says "done" has written all of its files | `SaysDone` | the same |
-| One that is refused, or says that no file changed, changed none | `SaysRefused`, `SaysUnchanged` | the same, and up to 2 steps that the disk refuses: 48,829, depth 79 |
+| One that is refused, or says that no file changed, changed none, in exports without pictures | `SaysRefused`, `SaysUnchanged` | the same, and up to 2 steps that the disk refuses: 48,829, depth 79 |
 | When files cannot be put back, the error names every one that stayed new | `SaysMixed` | the same |
 | When one stays new, the order of parts stays new with it. An export anew that was cut off leaves its mark | `GuardStays`, `CutIsMarked` | the same, and in a folder that is laid out anew: 56,841, depth 79 |
 | After a kill at any step the next export works, and takes no file of its own for foreign | `Knows`, `Clears`, `LastWorks` | the same |
 | Work that a person saves between two exports is never written over | `KeepsWork` | save, up to 2 failures: 91,473, depth 87 |
-| Every export ends, and the last one ends well, if the system gives each program its turn | `AllEnd`, `LastEndsWell` | save: 75,444, depth 90 |
+| A picture that cannot be written, or that a person changed, stays out alone, and the claims above hold for the other files. What an error says is then true of the last try only, see `found_second_try` below | the same, and `KeepsWork` | save with a picture, 3 runs of 3 files, 2 steps that the disk refuses: 117,341, depth 118. With work of a person and one refusal: 146,872, depth 106 |
+| Every export ends, and the last one ends well, if the system gives each program its turn | `AllEnd`, `LastEndsWell` | save: 75,444, depth 90. With a picture: 117,341, depth 118 |
 | Only the design that was verified last goes into a folder, and never one that changed since | `OnlyVerified` | folder, 6 designs, 4 lists of exceptions, any number of changes and exports: 6,214,354, depth 43 |
 | An export that is done leaves one design in all of its files | `DoneIsWhole` | the same |
 | The report has every answer that does not hold on the layout beside it, and an exception covers only its own answer | `ReportFits`, `OnlyExcepted` | the same |
@@ -66,6 +67,11 @@ files, `bloodcad-check`, has threads of its own that know nothing of that, and `
 program that verifies several designs on the threads of one pool, one without any limit can be refused with the limit of
 another. It was seen in the real code after 13 of them.
 
+`save/found_second_try`: when the disk refuses something, an export with pictures tries once more without them, and only the error of
+that second try comes back. The first one may have left new files behind, or all of them without their list. When the second one
+then cannot even begin, as on a disk that is full or gone, it says that no file was changed. The claims about errors above are about
+the last try alone.
+
 The tests found another one, which no model shows. A second export of a design with a requirement writes `report.json` anew although nothing
 changed, since the answers about the layout move behind those about requirements. When the hidden list of files is lost, that export
 is even refused, as if something else had written the report. The models take the reports of one design as the same file, so `there` uses
@@ -92,6 +98,8 @@ They are in the models as `limit_….cfg`, and no fault of the steps:
 - In a copy of a folder without its hidden list, a changed report that still can be read counts as the one of the export
 - A look at a folder on a disk without locks can call it good although it never was as a whole
 
+- The report names no picture, so nobody is told that one is of an earlier design after a kill between the report and the pictures
+
 ## Not proven
 
 - That the code has the steps of the models. See below for what connects them
@@ -109,7 +117,7 @@ They are in the models as `limit_….cfg`, and no fault of the steps:
 | Tie | Covers | Does not cover |
 |---|---|---|
 | `models logs` runs tests that write down each step of the real code, on the usual disk and in memory, and WarpSpec finds the same steps in the model | save: a kill before every step, one and two refusals of the disk, a second export at each step, work of a person, folders laid out anew. folder: a kill between any two moves, all pairs of designs, exceptions, and what `files_in` says after each. there: exports, files that a person changes or removes, a lost list, and which files `files_in` calls stale or changed. budget: real threads that share pieces | a second folder in one export; a layout that is refused; `order`, `look` and `replace` by themselves |
-| `models faults` puts 23 mistakes into a copy of the real code, and each has to be found where it is | that these comparisons can fail | |
+| `models faults` puts 25 mistakes into a copy of the real code, and each has to be found where it is | that these comparisons can fail | |
 | Ordinary tests compare the steps with [save/steps.txt](save/steps.txt) and [folder/files.txt](folder/files.txt), so a change of the code that the models do not follow fails without any tool | the order of the steps and files | the budget, whose steps have no list; `models faults` stops when their place in the code is gone |
 | Real programs are killed while they export (`crates/bloodcad/tests/dying.rs`) and lay out a model (`crates/cli/tests/at_once.rs`) | the locks and files of the system itself | which step a kill hits is left to chance |
 
