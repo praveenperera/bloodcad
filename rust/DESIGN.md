@@ -43,11 +43,27 @@ requirement and no verdict: if a model needs one, it goes into the SDK, where Ru
 - Long work looks at a `Budget` (time, triangles, a flag to stop) and fails with `Fault` code `budget`. The caller sets it
   with `Budget::run(|| ..)`, and the language always does
 
+### What the SDK offers to a model
+
+Rust models and the language call the same functions. The language takes its types from them.
+
+- Every value is cheap to clone, and functions take references. Nothing is changed in place: `cut`, `line` or `moved` return a
+  new value
+- `Path` starts at a point and grows by `line`, `arc` and `close`. `close` is where a loop that crosses itself is refused, so
+  a `Loop` becomes a `Drawing` without a failure
+- `Part`, `Body`, `Seam`, a fit between two parts and a requirement are values. A `Design` is made from lists of them in one
+  call, which checks that names are unique and that every fit and requirement names a part of this design
+- A clearance of a number and one of a `Fit` class are both above zero, and the printer turns a class into a gap
+- Files such as fonts come in as bytes that the caller has read. Their content is part of the digest
+
 ## Faults
 
 `Fault { code, subject, reason, place, measured, required, hints }`. `code` is an enum with a stable text form, `place` a
 point in the part, `measured` and `required` are quantities. Every hint is something the reader can do. The language adds
 the span in the source and the chain of calls. JSON output has the same fields.
+
+A model can `match` on a fault by its code and go on. A fault of the budget is no such value: it ends the run, so no model can
+hide that a limit was reached.
 
 ## From sizes to a file
 
