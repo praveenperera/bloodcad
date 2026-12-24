@@ -91,7 +91,10 @@ fn a_path_with_the_radius_of_the_refusal_has_room_in_all_bends() {
             continue;
         };
         let least = required(&fault);
-        assert_eq!(read_after(&fault.reason, "the outline needs "), least);
+        assert_eq!(
+            read_after(&fault.reason, "the outline needs at least "),
+            least
+        );
         let made = swept(least);
         assert!(made.is_ok(), "{i}: {fault}\n{}", made.unwrap_err());
         seen += 1;

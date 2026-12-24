@@ -40,7 +40,7 @@ pub enum SweepError {
         along: f64,
         /// The radius of the path there
         radius: f64,
-        /// The radius that works
+        /// The radius at which the outline no longer runs back into itself. An even wall can need more
         least: f64,
     },
     /// A path turns straight back on itself. Nothing that follows it can turn that sharply
@@ -174,7 +174,7 @@ impl fmt::Display for SweepError {
             } => write!(
                 f,
                 "the path bends with a radius of {} mm at {} mm from its start, and the outline \
-                 needs {} mm",
+                 needs at least {} mm",
                 Short(*radius),
                 Short(*along),
                 AtLeast(*least)

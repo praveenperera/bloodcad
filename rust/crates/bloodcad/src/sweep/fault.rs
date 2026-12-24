@@ -67,7 +67,10 @@ impl Fault {
                 least,
             } => on_path(FaultCode::BendTooTight, along)
                 .at_least(measured(radius), Length::mm(least))
-                .hint("bend the path less, or use a smaller drawing"),
+                .hint(
+                    "bend the path less, or use a smaller drawing. A wall in a drawing that changes can need a \
+                     wider bend than that",
+                ),
             SweepError::TurnsBack { along } => on_path(FaultCode::BadPath, along),
             SweepError::ShortPiece {
                 along,
@@ -79,7 +82,7 @@ impl Fault {
             SweepError::MeetsItself { along, .. } => on_path(FaultCode::MeetsItself, along)
                 .hint("move the parts of the path apart, or use a smaller drawing"),
             SweepError::NoRoom { along, .. } | SweepError::UnevenWall { along, .. } => {
-                on_path(FaultCode::NoWallRoom, along).hint("use a thinner wall")
+                on_path(FaultCode::NoWallRoom, along).hint("use a thinner wall, or bend the path less")
             }
             SweepError::CoilsTouch { pitch, least } => plain(FaultCode::CoilsTouch)
                 .at_least(measured(pitch), Length::mm(least))

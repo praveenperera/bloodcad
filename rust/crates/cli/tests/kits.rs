@@ -387,7 +387,7 @@ fn a_duct_that_cannot_be_made_says_what_to_change() {
         "duct",
         &["bend=15mm"],
         "refused",
-        "the outline needs 19.8199 mm",
+        "the outline needs at least 19.8199 mm",
     );
     let steep = [
         "hose=30mm",
