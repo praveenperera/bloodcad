@@ -194,7 +194,10 @@ fn agrees(set: &str, model: &str, folder: Option<&str>, files: Asked) {
                         other => panic!("{id}: {other}"),
                     };
                     let start = format!("error[{code}]: ");
-                    assert!(told.text.starts_with(&start), "{id}: {}", told.text);
+                    let mut errors = told.text.lines().filter(|line| line.starts_with("error["));
+                    let is_told = errors.next().is_some_and(|line| line.starts_with(&start));
+                    // the first error is the reason, and nothing else is wrong
+                    assert!(is_told && errors.next().is_none(), "{id}: {}", told.text);
                     fs::create_dir_all(&placed).expect("a folder");
                     let told = serde_json::json!({ "refused": code }).to_string();
                     fs::write(placed.join("outcome.json"), told).expect("a file");

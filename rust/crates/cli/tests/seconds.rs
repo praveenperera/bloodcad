@@ -40,13 +40,11 @@ fn a_caller_can_say_how_long_a_build_may_take() {
     for command in ["check", "export"] {
         let (exit, text) = folder.told(&[command, "slow.bcad", "rounds=300000", "--seconds", "1"]);
         assert_eq!(exit, 1, "{text}");
-        assert_has(
-            &text,
-            &[
-                "give the run more time with `--seconds`",
-                "refused: 1 error",
-            ],
-        );
+        assert_has(&text, &["refused: 1 error"]);
+        // the clock is read in each step of the geometry and also between them, and either can be the one that ends it
+        let in_a_step = text.contains("give the run more time with `--seconds`");
+        let between = text.contains("the model takes more than 1 s\n");
+        assert!(in_a_step || between, "{text}");
         // what ends is the build and no limit for the whole command
         let (exit, text) = folder.told(&[command, "slow.bcad", "--seconds", "3600"]);
         assert_eq!(exit, 0, "{text}");
