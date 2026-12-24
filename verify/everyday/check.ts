@@ -73,7 +73,7 @@ export function check(scene: Scene): Outcome[] {
     if (size.some((s) => s > 600)) continue;
     const air = airUnder(new Body(plate.mesh).tree), twice = air.doubled;
     say(`mesh: ${plate.name} is clean`, twice <= 0.02, "no surfaces that overlap or are inside out", `${n(twice)} mm covered twice`);
-    say(`print: ${plate.name} hangs on something`, air.area <= 3, "at most 3 mm² in the air, where a layer sticks out by more than a line over a lean of 50° and no bridge of 25 mm helps", `${n(air.area)} mm²${air.area ? `, first${spot(air.at)} of the print` : ""}`);
+    say(`print: ${plate.name} hangs on something`, air.area <= 3, "at most 3 mm² in the air, where a layer sticks out by more than a line over a lean of 50°, or two lines on at most 10 mm, and no bridge of 25 mm helps", `${n(air.area)} mm²${air.area ? `, first${spot(air.at)} of the print` : ""}`);
     const bed = bedArea(plate.mesh);
     say(`print: ${plate.name} sticks to the bed`, bed >= 40, "at least 40 mm² on the bed", `${n(bed)} mm²`);
     for (const part of plate.parts) {

@@ -14,6 +14,8 @@ const LEAN = Math.tan((50 * Math.PI) / 180);
 const BESIDE = 1.7;
 /** A layer may stick out by one line more than that, since its outer line sticks to the one beside it */
 const LINE = 0.4;
+/** Two lines may stick out where that is no longer than this, in mm, since the outer one is held where it turns back. On a long ledge it hangs down */
+const SHORT = 10;
 /** This much of a wall is judged at a time, in mm of height, and layer by layer */
 const RISE = 1, LAYER = 0.2;
 /** The first layers rest on the bed even where an edge is rounded */
@@ -52,9 +54,9 @@ export function airUnder(tree: Tree): Air {
     for (let r = reach; r > 0; r -= 0.2) for (let k = 0; k < 16; k++) if (tree.depth([x(i) + r * Math.cos((k * Math.PI) / 8), y(j) + r * Math.sin((k * Math.PI) / 8), z + floor]) > 0) return true;
     return false;
   };
-  /** Whether each layer below an underside reaches far enough to hold the next one, down to the bed or for 1 mm */
-  const held = (i: number, j: number, z: number): boolean => {
-    for (let down = LAYER; down < RISE + LAYER / 2 && down < z + LAYER; down += LAYER) if (!near(i, j, LEAN * Math.min(down, z) + LINE, Math.max(0.02, z - down))) return false;
+  /** Whether each layer below an underside reaches far enough to hold the next one with so many lines, down to the bed or for 1 mm */
+  const held = (i: number, j: number, z: number, lines = 1): boolean => {
+    for (let down = LAYER; down < RISE + LAYER / 2 && down < z + LAYER; down += LAYER) if (!near(i, j, LEAN * Math.min(down, z) + lines * LINE, Math.max(0.02, z - down))) return false;
     return true;
   };
   const bridged = (i: number, j: number, z: number): boolean => {
@@ -89,10 +91,21 @@ export function airUnder(tree: Tree): Air {
     for (let a = -most; a <= most; a++) for (let b = -most; b <= most; b++) if (a * a + b * b <= reach * reach && bridges.get((j + b) * nx + i + a)?.some((other) => Math.abs(other - z) < 0.1)) return true;
     return false;
   };
+  // what hangs together is looked at as a whole, since it depends on its length whether it holds
+  const open = new Map<number, typeof loose>();
+  for (const it of loose) if (!beside(it)) { const key = it.j * nx + it.i; open.set(key, [...(open.get(key) ?? []), it]); }
   let cells = 0, place: Vec | undefined;
-  for (const it of loose) if (!beside(it)) {
-    cells++;
-    if (!place || it.z + floor < place[2]) place = [x(it.i), y(it.j), it.z + floor];
+  for (const [key, own] of open) while (own.length) {
+    const patch = [own.pop()!];
+    if (!own.length) open.delete(key);
+    for (const { i, j, z } of patch) for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) {
+      const there = open.get((j + b) * nx + i + a), next = there?.findIndex((other) => Math.abs(other.z - z) <= LAYER) ?? -1;
+      if (next >= 0) patch.push(...there!.splice(next, 1));
+    }
+    const wide = (of: (it: { i: number; j: number }) => number) => patch.reduce((most, it) => Math.max(most, of(it)), -Infinity) - patch.reduce((least, it) => Math.min(least, of(it)), Infinity) + 1;
+    if (Math.hypot(wide((it) => it.i), wide((it) => it.j)) * CELL <= SHORT && patch.every(({ i, j, z }) => held(i, j, z, 2))) continue;
+    cells += patch.length;
+    for (const it of patch) if (!place || it.z + floor < place[2]) place = [x(it.i), y(it.j), it.z + floor];
   }
   return { area: cells * CELL * CELL, at: place, doubled };
 }
