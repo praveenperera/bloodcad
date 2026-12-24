@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use bloodcad_kernel::{FaceNumber, MateGeometry, ShapeErrorKind, Surface};
+use bloodcad_kernel::{FaceNumber, MateGeometry, RoundOptions, ShapeErrorKind, Surface, cylinder};
 
 use super::super::*;
 
@@ -130,6 +130,11 @@ fn a_bore_and_an_outside_stay_round_and_straight_while_the_teeth_wind() {
                 .filter(|p| p.z == 0.0 && ((p.x * p.x + p.y * p.y).sqrt() - radius).abs() < 1e-9)
                 .count();
             assert_eq!(on_wall.len(), 2 * around);
+            // and as many facets as any other circle of this size has
+            let rod = cylinder(radius, 8.0, RoundOptions::default()).unwrap();
+            let facets = rod.points().iter().filter(|p| p.z == 0.0).count();
+            assert!(facets > 30);
+            assert_eq!(around, facets);
         }
         // the outline of a ring is its first wall, as for any other sweep
         assert_eq!(cylinders(&ring)[0].0, FaceNumber::wall(0));

@@ -120,7 +120,7 @@ pub fn compression_spring(spec: &CompressionSpec) -> Result<Spring, SweepError> 
     cuts.push(n);
     Ok(Spring {
         wire: spec.wire,
-        path: handed(Wire::chained(curves), spec.hand)?,
+        path: handed(Wire::chained(curves)?, spec.hand)?,
         cuts,
         is_ground: spec.ends.are_ground(),
         pitch: rise.pitch,

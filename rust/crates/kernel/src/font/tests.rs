@@ -446,6 +446,10 @@ fn a_broken_glyph_is_refused_when_text_needs_it() {
         .font()
         .unwrap();
     assert_eq!(refusal(&backward, 1), Some(FontError::Broken));
+    // a glyph number beyond the font
+    let alone = small(&[vec![], block.clone()]);
+    assert_eq!(refusal(&alone, 1), None);
+    assert_eq!(refusal(&alone, 2), Some(FontError::StrayGlyph));
     // a character map that leads beyond the glyphs
     let stray = Tables::of(&[vec![], block]).with(b"cmap", segments(9));
     let stray = stray.font().unwrap();
