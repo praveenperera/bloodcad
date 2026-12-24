@@ -1,7 +1,7 @@
 //! Writing files into a folder without losing anything in it
 
 use std::collections::{HashMap, HashSet};
-use std::fs::{self, TryLockError};
+use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
@@ -11,6 +11,7 @@ use super::disk::{
     AtPath, Disk, Host, Stopped, There, hash, no_file, read_limited, shown, there, why,
 };
 use super::file::{File, is_plain_path};
+use super::held::Held;
 use crate::fault::{Fault, FaultCode, Result};
 use crate::json::pretty;
 use crate::text::cut;
@@ -124,9 +125,7 @@ pub(super) fn save_on(
 pub(crate) struct Lock<'a, D: Disk = Host> {
     disk: &'a D,
     folders: Vec<PathBuf>,
-    /// The locks are on the folders themselves and go away with this program, so none can stay
-    /// behind
-    _held: Vec<fs::File>,
+    _held: Held,
 }
 
 impl<'a> Lock<'a> {
@@ -139,7 +138,7 @@ impl<'a> Lock<'a> {
 impl<'a, D: Disk> Lock<'a, D> {
     /// Locks several folders, none of them inside another
     pub(super) fn on(disk: &'a D, folders: &[&Path]) -> Result<Self> {
-        let mut held = Vec::with_capacity(folders.len());
+        let mut held = Held::default();
         for (i, &folder) in folders.iter().enumerate() {
             for &other in &folders[..i] {
                 let reason = if other == folder {
@@ -154,12 +153,10 @@ impl<'a, D: Disk> Lock<'a, D> {
             let opened = disk.make_dirs(folder).and_then(|()| fs::File::open(folder));
             let what = "could not write into it, so no file was changed";
             let file = opened.map_err(|e| no_file(folder, what, &e))?;
-            // a disk without locks gives another error, and cannot tell
-            if let Err(TryLockError::WouldBlock) = file.try_lock() {
+            if !held.alone(file) {
                 let reason = "another export is writing into this folder now, so nothing was replaced. Export again when it is done";
                 return Err(Fault::new(FaultCode::Busy, shown(folder), reason));
             }
-            held.push(file);
         }
         Ok(Self {
             disk,
