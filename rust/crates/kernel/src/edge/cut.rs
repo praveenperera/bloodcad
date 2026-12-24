@@ -2,7 +2,8 @@
 
 use crate::edge::walk::midway;
 use crate::tolerance::Tolerance;
-use crate::trig::{atan2, sin};
+use crate::topology::angle_between;
+use crate::trig::sin;
 use crate::vector::{ORIGIN, V3};
 
 /// Where a section lies and which way it faces
@@ -256,11 +257,6 @@ pub(super) fn ridge_over(na: V3, nb: V3, margin: f64) -> V3 {
     (na + nb) * (margin / (1.0 + na.dot(nb)).max(0.05))
 }
 
-/// The angle from one vector to another, in radians
-pub(super) fn angle_between(a: V3, b: V3) -> f64 {
-    atan2(a.cross(b).len(), a.dot(b))
-}
-
 /// How close two points of the tool outside of the solid may be to become one, if they are `margin`
 /// off the surface
 pub(super) fn out_weld(weld: f64, margin: f64) -> f64 {
@@ -274,7 +270,7 @@ pub(super) fn tool_margin(size: f64) -> f64 {
 
 /// The `i`-th of `n` even steps from one vector to another: around a circle, or straight for radius
 /// 0
-pub(super) fn swing(from: V3, to: V3, i: usize, n: usize, radius: f64) -> V3 {
+pub(crate) fn swing(from: V3, to: V3, i: usize, n: usize, radius: f64) -> V3 {
     if i == 0 {
         from
     } else if i == n {

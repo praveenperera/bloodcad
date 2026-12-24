@@ -5,7 +5,7 @@ use crate::surface::Surface;
 
 impl Surface {
     /// Whether the surface is known and bends
-    pub(super) fn is_round(self) -> bool {
+    pub(crate) fn is_round(self) -> bool {
         !matches!(self, Self::Flat { .. } | Self::Free | Self::Unknown { .. })
     }
 

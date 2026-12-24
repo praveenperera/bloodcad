@@ -3,7 +3,7 @@
 use crate::bounds::Bounds;
 pub(super) use crate::edge::ball::BallRoom;
 use crate::edge::ball::{BallWalk, RolledBall};
-use crate::edge::cut::{EdgeCut, angle_between};
+use crate::edge::cut::EdgeCut;
 use crate::edge::pieces::{EdgePiece, pieces};
 use crate::edge::walk::midway;
 use crate::edge::work::{EdgeChain, Turn};
@@ -12,6 +12,7 @@ use crate::solid::Solid;
 use crate::surface::Surface;
 use crate::surface::beside::squared;
 use crate::tolerance::{SPECK, Tolerance};
+use crate::topology::angle_between;
 use crate::tree::BoxTree;
 use crate::trig::tan;
 use crate::vector::V3;

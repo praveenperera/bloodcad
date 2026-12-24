@@ -1,6 +1,6 @@
 //! The sections along a chain, from one end to the other
 
-use crate::edge::cut::{EdgeCut, angle_between, with_ridges_in_order};
+use crate::edge::cut::{EdgeCut, with_ridges_in_order};
 use crate::edge::error::Flaw;
 use crate::edge::remake::{Hung, Remake};
 use crate::edge::roll::{BallRoom, BallSlack};
@@ -11,6 +11,7 @@ use crate::edge::work::{ChainWork, EdgeChain, EdgeShape, OnSide, Passing};
 use crate::gap::segment_gap2;
 use crate::surface::Surface;
 use crate::tolerance::{SPECK, Tolerance};
+use crate::topology::angle_between;
 use crate::vector::V3;
 
 /// The tool goes no further than twice this beyond the ridges between facets, in mm. A coarse

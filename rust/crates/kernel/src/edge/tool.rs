@@ -125,6 +125,72 @@ impl Solid {
     }
 }
 
+/// A piece of a ball between arcs that meet around a corner
+pub(crate) struct CornerBall {
+    pub(crate) center: V3,
+    pub(crate) radius: f64,
+    /// Where two arcs meet
+    pub(crate) touch: Vec<V3>,
+    /// The points inside of each arc. The one with number `i` runs from the place before it to
+    /// place `i`
+    pub(crate) arcs: Vec<Vec<V3>>,
+    /// The point that closes the piece
+    pub(crate) tip: V3,
+}
+
+impl CornerBall {
+    pub(crate) fn solid(&self) -> Result<Solid, ShapeError> {
+        let mut t = EdgeTool::default();
+        let touch = t.ring(&self.touch);
+        let n = touch.len();
+        let rows: Vec<Vec<PointId>> = (0..n)
+            .map(|i| {
+                let mut row = vec![touch[(i + n - 1) % n]];
+                row.extend(self.arcs[i].iter().map(|&p| t.point(p)));
+                row.push(touch[i]);
+                row
+            })
+            .collect();
+        let ball = PatchBall {
+            center: self.center,
+            radius: self.radius,
+        };
+        t.fan_patch(&touch, &rows, ball);
+        let tip = t.point(self.tip);
+        for w in rows.iter().flat_map(|row| row.windows(2)) {
+            t.soup.triangle([tip, w[1], w[0]]);
+        }
+        t.soup.proven_either_way()
+    }
+}
+
+/// The solid through rings of points around an edge, each in the order of
+/// [`EdgeCut::ring`](super::cut::EdgeCut::ring)
+///
+/// With `is_closed`, the last ring is the first one again
+pub(crate) fn tube_through(rings: &[Vec<V3>], is_closed: bool) -> Result<Solid, ShapeError> {
+    let mut t = EdgeTool::default();
+    let round = t.name(Surface::Free);
+    let first = t.ring(&rings[0]);
+    if !is_closed {
+        t.cap(&first, TubeEnd::Start, round);
+    }
+    let mut last = first.clone();
+    for (i, ring) in rings.iter().enumerate().skip(1) {
+        let next = if is_closed && i + 1 == rings.len() {
+            first.clone()
+        } else {
+            t.ring(ring)
+        };
+        t.tube(&last, &next, round);
+        last = next;
+    }
+    if !is_closed {
+        t.cap(&last, TubeEnd::Finish, round);
+    }
+    t.soup.proven_either_way()
+}
+
 impl EdgeTool {
     /// Tells where all triangles since the last call lie
     fn mark(&mut self, place: Place) {

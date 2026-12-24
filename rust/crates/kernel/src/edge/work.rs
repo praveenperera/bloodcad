@@ -1,7 +1,7 @@
 //! What takes the place of each edge, and the chains and sections that follow from it
 
 use crate::edge::corner::{EdgeCorner, MixedId, PatchPlace};
-use crate::edge::cut::{EdgeCut, Lean, angle_between, ridge_over, tool_margin};
+use crate::edge::cut::{EdgeCut, Lean, ridge_over, tool_margin};
 use crate::edge::error::Flaw;
 use crate::edge::fit::{Touch, rolling_ball, walk_along};
 use crate::edge::miter::MiterEnd;
@@ -10,6 +10,7 @@ use crate::ids::{Side, Table};
 use crate::solid::Solid;
 use crate::surface::beside::squared;
 use crate::tolerance::{SPECK, Tolerance};
+use crate::topology::angle_between;
 use crate::trig::tan;
 use crate::vector::{ORIGIN, V2, V3, v2};
 
@@ -410,6 +411,38 @@ impl<'a> EdgeWork<'a> {
             _ => Err(Flaw::BadEdge),
         }
     }
+}
+
+/// Sides that follow each other along one edge
+pub(crate) struct SideRow {
+    pub(crate) sides: Vec<Side>,
+    pub(crate) is_closed: bool,
+}
+
+/// Links marked sides into rows. `None` where outward and inward edges meet in one
+///
+/// Rows end at corners with one or more than two marked edges
+pub(crate) fn edge_rows(s: &Solid, marked: &Table<Side, bool>) -> Option<Vec<SideRow>> {
+    let work = EdgeWork {
+        solid: s,
+        chosen: marked,
+        leads: marked,
+        form: &EdgeForm::All(EdgeShape::Flat {
+            left: 1.0,
+            right: 1.0,
+        }),
+        tolerance: Tolerance::STANDARD,
+        mixed: &Table::new(),
+        least: 1,
+    };
+    let rows = work.chains().ok()?.into_iter();
+    Some(
+        rows.map(|c| SideRow {
+            sides: c.sides,
+            is_closed: c.is_closed,
+        })
+        .collect(),
+    )
 }
 
 /// Where on a side a section stands: a share of the way along the side, and along the whole chain

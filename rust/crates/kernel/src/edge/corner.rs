@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 
 use crate::edge::blend::{contact_widths, set_backs};
-use crate::edge::cut::{EdgeCut, Lean, angle_between, ridge_over, tool_margin};
+use crate::edge::cut::{EdgeCut, Lean, ridge_over, tool_margin};
 use crate::edge::error::Flaw;
 use crate::edge::walk::SAME_FACE;
 use crate::edge::work::{EdgeForm, EdgeShape, EdgeWork, OnSide, Turn};
@@ -13,6 +13,7 @@ use crate::nearest::closest_on_segment;
 use crate::plane::Direction;
 use crate::solid::Solid;
 use crate::tolerance::SPECK;
+use crate::topology::angle_between;
 use crate::trig::hypot;
 use crate::vector::{ORIGIN, V3};
 

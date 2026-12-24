@@ -3,13 +3,14 @@
 use std::f64::consts::PI;
 
 use crate::edge::corner::{MixedId, Patch, planes_meet};
-use crate::edge::cut::{angle_between, arc_share};
+use crate::edge::cut::arc_share;
 use crate::edge::error::Flaw;
 use crate::edge::work::{EdgeForm, EdgeShape, EdgeWork, Turn};
 use crate::ids::Side;
 use crate::plane::Direction;
 use crate::surface::beside::squared;
 use crate::tolerance::SPECK;
+use crate::topology::angle_between;
 use crate::trig::{cos, sin, tan};
 use crate::vector::{ORIGIN, V2, V3, v2};
 

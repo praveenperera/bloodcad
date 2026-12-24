@@ -248,7 +248,7 @@ impl Solid {
         [self.corner(h), self.corner(h.after())]
     }
 
-    pub(super) fn side_length(&self, h: Side) -> f64 {
+    pub(crate) fn side_length(&self, h: Side) -> f64 {
         (self.corner(h.after()) - self.corner(h)).len()
     }
 

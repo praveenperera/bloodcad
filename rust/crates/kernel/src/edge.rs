@@ -36,7 +36,10 @@ use crate::solid::Solid;
 use crate::tolerance::{REACH, SPECK, Tolerance, is_off};
 use crate::vector::V3;
 
+pub(crate) use cut::swing;
+pub(crate) use tool::{CornerBall, tube_through};
 pub(crate) use walk::{FLAT_EDGE, SAME_FACE, midway};
+pub(crate) use work::edge_rows;
 
 pub use error::{EdgeError, EdgeTrouble, LargestEdge, NoEdgeRoom};
 pub use wish::ChamferSize;
