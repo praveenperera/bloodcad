@@ -43,19 +43,23 @@ a function changes its row in the same commit.
 | `curve` | `curve.rs`, `curve/nearest.rs` | Ported |
 | `curve_bounds` | `bounds.rs` (`Bounds2`) | Ported. `outside_point` not yet, nothing uses it so far |
 | `curve_meet` | `curve/meet.rs` | Ported |
-| `drawing` | `drawing.rs` | Profiles, sizes, sides, distances, moves and `cut_corners` ported. `filled`, `join`, `cut`, `common`, `join_all`, `cut_all`, `copies` and `cut_corners_where` not yet. `fillet` and `chamfer` not yet, `cut_corners` does the same |
-| `drawing_error` | `error.rs` | Changed: part of `ShapeError`, see above. Only the kinds that ported code can meet |
-| `drawing_mix` | `path/tidy.rs`, `side.rs`, `drawing.rs` | Only what puts curves in order, and what tells the sides of a loop. The Booleans of drawings not yet |
+| `drawing` | `drawing.rs`, `drawing/gather.rs`, `path/corner.rs` | Ported. `fillet` and `chamfer` are one step, `cut_corners` |
+| `drawing_error` | `error.rs` | Changed: part of `ShapeError`, see above. |
+| `drawing_mix` | `drawing/mix.rs`, `drawing/mix/*`, `path/tidy.rs`, `side.rs` | Ported |
+| `drawing_offset` | `drawing/offset.rs` | Ported |
+| `drawing_sort` | `drawing/sort.rs` | Ported |
+| `drawing_thin` | `drawing/thin.rs` | Ported |
 | `drawing_widths` | `drawing/widths.rs` | Ported |
 | `error` | `error.rs` | Changed, see above. `WrongSolid` and `EdgeTooLarge` not yet, they come with selections and bevels |
 | `exact` | `exact.rs` | Ported. A sign is an enum instead of a number |
 | `faces` | `faces.rs` | Ported. `without_seams` not yet |
 | `faces_names` | `faces/names.rs` | Ported. `split_faces` and `name_faces` not yet, they come with named features |
-| `feature_join` | `section.rs` | Only `Solid.section`, which gives nothing in place of `Missed`. `halved`, `split_by` and joins not yet |
-| `fit` | `nearest.rs` | `contains`, `distance_to`, `winding_at` and `nearest_point` ported. `fit`, gaps and `interference` not yet |
+| `feature_join` | `boolean/many.rs`, `section.rs` | `join_all`, `cut_all` and `Solid.section`, which gives nothing in place of `Missed`. `boolean_steps`, `check_boolean`, `halved` and `split_by` not yet |
+| `fit` | `nearest.rs`, `gap.rs` | Ported, but for `fit` itself and `interference` |
 | `fold` | `fold.rs`, `fold/{place,sides,spot,wall}.rs`, `facet.rs` | Ported |
 | `fold_near` | `boolean/thin.rs`, `in_file.rs` | Ported |
-| `import` | `solid/bodies.rs`, `in_file.rs` | Only what sorts surfaces into bodies, and the steps of 32-bit numbers. `Mesh.to_solids` and all that reads files not yet |
+| `font`, `font_cff`, `font_kerning`, `font_outline` | `font.rs`, `font/*` | Ported |
+| `import` | `solid/bodies.rs`, `mesh.rs`, `in_file.rs` | Only `Mesh.to_solids` and the steps of 32-bit numbers. What reads files not yet |
 | `math` | `vector.rs`, `trig.rs` | Changed: functions of angles come from `libm`, see above |
 | `mesh` | `mesh.rs` | Ported |
 | `motion_play`, `motion_search` | `slide.rs`, `slide/{contact,touch}.rs` | Changed: only a straight slide against one other solid. Turns, several neighbors and drives of several parts not yet. A slide has no turn, so what the search adds for one is left out, which changes no number |
@@ -63,6 +67,7 @@ a function changes its row in the same commit.
 | `path_corner` | `path/corner.rs` | Ported |
 | `path_pen` | `path/pen.rs` | Ported. Left out: steps relative to the pen, such as `h_line`, `v_sagitta_arc`, `half_ellipse` and `tangent_arc`. They only add the place of the pen and call a form that is there |
 | `path_shapes` | `path/shapes.rs`, `affine.rs` (`Affine2`) | Ported. `Curve.line` and `Curve.bezier` left out: write the enum. `Curve.arc_through`, `tangent_arc`, `offset` and `placed` not yet |
+| `path_spline` | `path/spline.rs` | Ported |
 | `plane` | `plane.rs` | Ported |
 | `primitive` | `primitive.rs` | Ported. `box` is called `block`, since `box` is a reserved word |
 | `printing` | `printing.rs`, `printing/{places,bed}.rs`, `solid/bodies.rs`, `nearest.rs` | Changed: angles and layers are types that only hold good values, so a search cannot refuse them. `print_problems`, `support_volume` and `overhanging_faces` not yet |
@@ -73,8 +78,8 @@ a function changes its row in the same commit.
 | `printing_unaided` | `printing/unaided.rs` | Ported |
 | `profile` | `profile.rs` | Ported |
 | `region` | `region.rs` | Ported |
-| `sketch_sheet` | `sheet.rs` | Ported. `Sheet.wires`, `Solid.punch` and `Solid.sheet` not yet |
 | `select_loops` | `solid/shells.rs` | Only `surfaces`, which gives the volume and the box of each and no mesh. The rest not yet |
+| `sketch_sheet` | `sheet.rs` | Ported. `Sheet.wires`, `Solid.punch` and `Solid.sheet` not yet |
 | `solid` | `solid.rs`, `solid/shells.rs` | Ported |
 | `solid_seal` | `solid.rs` (`Rest`) | Changed: a plain mark instead of a digest. In Blood anyone can write into a solid, so it has to notice that. In Rust nobody can |
 | `stl` | `file_mesh.rs`, `in_file.rs` | Binary STL with all its checks ported. Text STL, reading, part names and units not yet |
@@ -85,6 +90,7 @@ a function changes its row in the same commit.
 | `sweep_proof` | `sound.rs` | Only what proves the result of a Boolean once more. What asks about any solid, or a part of one, not yet |
 | `sweep_rings` | `sweep/rings.rs` | What `loft` needs is ported. `split_joined_sides`, `ring_cut`, `even_at_seam`, `shift_of_cut` and `facets_split` not yet, they come with `loft_shaped` |
 | `tangle` | `tangle.rs`, `facet.rs` | Ported. `crossing_sides` not yet |
+| `text`, `text_fill`, `text_heights` | `text.rs`, `text/*` | Ported. Text around a cone or along a path not yet |
 | `tolerance` | `tolerance.rs` | Ported |
 | `tree` | `tree.rs` | Ported |
 | `voxel_distance`, `voxel_mesh` | `winding.rs`, `ball.rs` | Only how often a surface surrounds a place, for `nearest.rs` and Booleans, and how far a point is from a surface, for the widest ball. The rest not yet |
@@ -99,11 +105,10 @@ None of these is started. They stand by what they are for.
 
 | For | Blood files |
 | --- | --- |
-| Curves and paths | `curve_function`, `curve_space`, `path_noisy`, `path_spline`, `path_text` |
-| Drawings | `drawing_offset`, `drawing_sort`, `drawing_thin`, `projection` |
+| Curves and paths | `curve_function`, `curve_space`, `path_noisy`, `path_text` |
+| Drawings | `projection` |
 | Sketches with rules, lofts and leaning walls | `loft_bulge`, `sketch`, `sketch_draft`, `sketch_loft`, `sketch_nest`, `sketch_round`, `sketch_shadow`, `sketch_walls`, `sketch_wire` |
 | Sweeps | `sweep_bends`, `sweep_extrude`, `sweep_frames`, `sweep_laws`, `sweep_match`, `sweep_path`, `sweep_pipe`, `sweep_spring`, `sweep_stations`, `sweep_until`, `sweep_wall` |
-| Text and fonts | `font`, `font_cff`, `font_kerning`, `font_outline`, `text`, `text_fill`, `text_heights` |
 | Rounded and beveled edges | `edge`, `edge_blend`, `edge_build`, `edge_corner`, `edge_miter`, `edge_refusal`, `edge_remake`, `edge_roll`, `edge_room`, `edge_tool`, `edge_walk`, `round_faces`, `unround` |
 | Shells, offsets and drafts | `any_shell`, `draft`, `offset`, `offset_even`, `offset_layer`, `offset_proof`, `offset_slab`, `offset_solve`, `offset_strip`, `offset_tip`, `shell`, `wall_error`, `wall_reach` |
 | Features of a part | `drag`, `feature`, `feature_drill`, `feature_edges`, `feature_edit`, `feature_error`, `feature_find`, `feature_list`, `feature_pick`, `feature_pockets`, `feature_remove`, `feature_rims`, `feature_roof`, `frame`, `hull`, `lap`, `part_features`, `pattern`, `stretch`, `thread` |

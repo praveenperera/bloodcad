@@ -4,6 +4,7 @@ mod assembly;
 mod clean;
 mod cross;
 mod cutout;
+mod many;
 mod seams;
 mod thin;
 mod which;
