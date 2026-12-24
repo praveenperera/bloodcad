@@ -17,6 +17,7 @@ use crate::mesh::{Mesh, volume_inside};
 use crate::solid::{Solid, solid_angle};
 use crate::threads::{fill_rows, map_all};
 use crate::vector::V3;
+use crate::winding::Surrounding;
 
 /// What to do with walls, bars, gaps and small bodies that are too thin for the cells
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -33,9 +34,14 @@ const VIEWS: usize = 32;
 const ALL_VIEWS: usize = 100_000;
 /// How far they lie in front of a triangle, as a share of its size
 const IN_FRONT: f64 = 0.001;
+/// A place in front of a triangle that faces the wrong way has a number below this
+const WRONG_WAY: f64 = -0.6;
 /// For a surface alone, distances up to this many cells are enough at most samples. It has to be
 /// more than one
 const NEAR: f64 = 2.0;
+/// The skin over a hole lies where the number goes through one half, so its place is as sure as the
+/// number is. This moves it by about a five hundredth of the width of the hole
+const SKIN_ERROR: f64 = 0.002;
 
 impl Mesh {
     /// How often a surface surrounds each place: 1 inside and 0 outside of a closed one that faces
@@ -126,10 +132,11 @@ impl Mesh {
             }
         })?;
         let gaps = facets.distances_on(grid, far)?;
+        let skin = facets.skin_over(grid, &turns, &gaps)?;
         let ends = facets.nodes[0].bounds;
         let turns = Samples {
             grid,
-            values: &turns,
+            values: &skin,
         };
         let mut values = vec![0f32; grid.samples()];
         fill_rows(&mut values, row, |r, out| {
@@ -190,13 +197,15 @@ impl Mesh {
             }
         }
         let facets = alike.facets();
-        let turns = map_all(&views, |&(_, p)| facets.winding(p, &mut Vec::new()))?;
+        let turns = map_all(&views, |&(_, p)| {
+            facets.winding_beside([WRONG_WAY; 2], p, &mut Vec::new())
+        })?;
         // how many places of each patch there are, and at how many of them it is the wrong way
         let mut found = patches.map(|_| (0, 0));
         for (&(patch, _), turn) in views.iter().zip(turns) {
             let (seen, wrong) = &mut found[patch];
             *seen += 1;
-            *wrong += usize::from(turn < -0.6);
+            *wrong += usize::from(turn < WRONG_WAY);
         }
         let mut turns_over = vec![false; places.len()];
         for (patch, mine) in patches.numbered() {
@@ -213,6 +222,38 @@ impl Mesh {
         }
         alike.turn_over(|t| turns_over[t.row()]);
         Ok(alike)
+    }
+}
+
+impl Surrounding {
+    /// The numbers of the samples, surer around the skin that is stretched over holes
+    fn skin_over(&self, grid: Grid, turns: &[f32], gaps: &[f32]) -> Result<Vec<f32>, ShapeError> {
+        let (row, sheet) = (grid.count[0], grid.count[0] * grid.count[1]);
+        let rough = Samples {
+            grid,
+            values: turns,
+        };
+        let place = |k: usize| [k % row, k / row % grid.count[1], k / sheet];
+        let mut is_skin = vec![false; turns.len()];
+        fill_rows(&mut is_skin, row, |r, out| {
+            for (x, is_skin) in out.iter_mut().enumerate() {
+                let k = r * row + x;
+                *is_skin = f64::from(gaps[k]) > grid.cell && is_beside_skin(rough, place(k));
+            }
+        })?;
+        let mut sure = turns.to_vec();
+        fill_rows(&mut sure, row, |r, out| {
+            let mut stack = Vec::new();
+            for ((x, turn), p) in out.iter_mut().enumerate().zip(grid.row(r)) {
+                let at = place(r * row + x);
+                // the slope at a sample asks the ones beside it
+                let counts = |[x, y, z]: [usize; 3]| is_skin[x + row * y + sheet * z];
+                if counts(at) || (0..3).any(|d| beside(grid, at, d).into_iter().any(counts)) {
+                    *turn = self.winding_within(SKIN_ERROR, p, &mut stack).abs() as f32;
+                }
+            }
+        })?;
+        Ok(sure)
     }
 }
 

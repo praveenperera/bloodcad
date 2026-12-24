@@ -6,8 +6,10 @@ use std::process::Command;
 use std::{env, fs};
 
 use bloodcad::{Exceptions, File, Printer};
+use bloodcad_check::{Limits, Verdict, read_file};
 use bloodcad_models::{Channel, Funnel, Inputs, Model, Nameplate, Screw, Starter};
 use serde::Deserialize;
+use serde_json::Value;
 use tempfile::TempDir;
 
 /// Volumes agree to this share
@@ -221,6 +223,118 @@ fn the_bassinet_is_the_one_of_the_reference() {
     compare_with_reference("bassinet", 7.7e-6, |sizes, folder| {
         exported("bassinet", sizes, folder).is_ok()
     });
+}
+
+/// Measures all bodies of some files together with the checker: their volume in mm³, how many they are, and the box around them
+fn measured(files: &[PathBuf]) -> (f64, usize, [f64; 6]) {
+    let (mut volume, mut count) = (0.0, 0);
+    let (mut low, mut high) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+    for file in files {
+        for body in read_file(file, &Limits::USUAL).expect("a file that can be read") {
+            let Verdict::Clean(sound) = body.mesh.report().verdict() else {
+                panic!("{} is not sound", file.display());
+            };
+            volume += sound.volume();
+            count += 1;
+            let own = body.mesh.bounds();
+            let ends = [own.low, own.high].map(|p| [p.x, p.y, p.z]);
+            for axis in 0..3 {
+                low[axis] = low[axis].min(ends[0][axis]);
+                high[axis] = high[axis].max(ends[1][axis]);
+            }
+        }
+    }
+    let [x, y, z] = low;
+    let [far_x, far_y, far_z] = high;
+    (volume, count, [x, y, z, far_x, far_y, far_z])
+}
+
+/// What another CAD program measured on the same model, with exact round faces
+#[derive(Deserialize)]
+struct Recorded {
+    shapes: Vec<Shape>,
+}
+
+#[derive(Deserialize)]
+struct Shape {
+    part: Option<String>,
+    plate: Option<usize>,
+    solids: usize,
+    volume: f64,
+    #[serde(rename = "box")]
+    around: [f64; 6],
+}
+
+#[test]
+fn the_files_of_the_bassinet_agree_with_what_another_cad_program_measured() {
+    let printer = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../verify/bassinet-printer.json"
+    );
+    let folder = TempDir::new().expect("a folder");
+    exported("bassinet", &["--printer", printer], folder.path()).expect("it holds");
+    let recorded = include_str!("../../../../verify/bassinet.json");
+    let recorded: Recorded = serde_json::from_str(recorded).expect("the recorded shapes");
+    assert_eq!(recorded.shapes.len(), 5);
+    for shape in recorded.shapes {
+        let path = |inner: String| folder.path().join(inner);
+        let (name, files, middle) = match (&shape.part, shape.plate) {
+            (Some(part), _) => (part.clone(), vec![path(format!("parts/{part}.stl"))], None),
+            // the bed is 256 mm wide and deep, and the places are from its middle
+            (None, Some(plate)) => {
+                let file = format!("plate-{plate}.3mf");
+                (file.clone(), vec![path(file)], Some(128.0))
+            }
+            (None, None) => {
+                let mut files = Vec::new();
+                files_below(&path("assembled".into()), &mut files);
+                ("assembled".into(), files, Some(0.0))
+            }
+        };
+        let (volume, solids, around) = measured(&files);
+        assert_eq!(solids, shape.solids, "{name}");
+        // flat facets lie inside of a round face, by 0.01 mm at most, and far less on average
+        assert!(
+            (volume / shape.volume - 1.0).abs() < 1e-4,
+            "{name}: {volume} mm3"
+        );
+        for axis in 0..3 {
+            let [low, high] = [axis, axis + 3].map(|i| around[i]);
+            let [wanted_low, wanted_high] = [axis, axis + 3].map(|i| shape.around[i]);
+            let size = (high - low) - (wanted_high - wanted_low);
+            assert!(size.abs() < 0.0101, "{name}, axis {axis}: {around:?}");
+            // each model has its own origin for a part, and only where it ends up has to be the same
+            if let Some(middle) = middle {
+                let middle = if axis < 2 { middle } else { 0.0 };
+                let far = (low - middle - wanted_low)
+                    .abs()
+                    .max((high - middle - wanted_high).abs());
+                assert!(far < 0.0101, "{name}, axis {axis}: {around:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn the_parts_of_a_bassinet_with_another_rim_keep_their_places() {
+    let places = |size: &str| {
+        let folder = TempDir::new().expect("a folder");
+        exported("bassinet", &[size], folder.path()).expect("it holds");
+        let list = fs::read(folder.path().join("parts.json")).expect("a list");
+        let list: Value = serde_json::from_slice(&list).expect("a list");
+        let parts = list["parts"].as_array().expect("parts");
+        let place = |part: &Value| {
+            ["id", "print_transform", "assembly_transform"].map(|key| part[key].clone())
+        };
+        parts.iter().map(place).collect::<Vec<_>>()
+    };
+    let narrow = places("rim_width=160mm");
+    assert_eq!(narrow.len(), 3);
+    for [_, print, assembly] in &narrow {
+        assert_eq!(print.as_array().map(Vec::len), Some(12));
+        assert_eq!(assembly.as_array().map(Vec::len), Some(12));
+    }
+    assert_eq!(narrow, places("rim_width=170mm"));
 }
 
 /// Random numbers that are the same in every run

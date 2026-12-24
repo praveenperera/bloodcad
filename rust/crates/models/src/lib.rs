@@ -1,5 +1,5 @@
-//! Six parts as Rust programs: a nameplate, a box with a lid, a curved channel in pieces, a plate
-//! that shows what a printer does to sizes, a lofted funnel, and a screw with its nut
+//! Six parts as Rust programs: a nameplate, a box with a lid, a curved channel in pieces, a plate that
+//! shows what a printer does to sizes, a lofted funnel, and a screw with its nut
 //!
 //! Each program takes a folder for its files, and sizes to change:
 //!
