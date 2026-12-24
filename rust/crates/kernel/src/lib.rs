@@ -71,6 +71,7 @@ mod topology;
 mod tree;
 pub mod trig;
 mod vector;
+mod walls;
 mod winding;
 
 pub use affine::{Affine, Affine2};
@@ -138,3 +139,4 @@ pub use topology::{
     Vertex, VertexFinder, VertexId, VertexRule,
 };
 pub use vector::{ORIGIN, V2, V3, v2, v3};
+pub use walls::{Span, Taper, Thinnest};
