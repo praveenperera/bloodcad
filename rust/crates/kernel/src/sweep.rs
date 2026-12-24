@@ -23,6 +23,7 @@ use rings::{Rings, ruled_rows, ruled_steps};
 use walls::wall_between;
 
 pub use revolve::revolve;
+pub(crate) use rings::quad_twist;
 
 /// A profile placed in space for a loft. The sketch plane is the x-y plane before `place`
 #[derive(Clone, Debug, PartialEq)]
@@ -74,7 +75,7 @@ const ENDS: usize = 2;
 
 impl Soup {
     /// Adds a face. The triangles that follow belong to it, up to the next face
-    fn begin(&mut self, surface: Surface) {
+    pub(crate) fn begin(&mut self, surface: Surface) {
         self.runs.push(Run {
             surface,
             first: self.triangles.len(),
@@ -109,8 +110,16 @@ impl Soup {
         }
     }
 
+    /// Turns every triangle over, and the surfaces of the faces with them
+    pub(crate) fn turn_over(&mut self) {
+        self.flip();
+        for run in &mut self.runs {
+            run.surface = run.surface.clone().flipped();
+        }
+    }
+
     /// Proves the surface closed
-    fn into_solid(self) -> Result<Solid, ShapeError> {
+    pub(crate) fn into_solid(self) -> Result<Solid, ShapeError> {
         let Self {
             points,
             triangles,
