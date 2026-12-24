@@ -9,7 +9,7 @@ use bloodcad_kernel::{
 };
 
 use crate::files::stored;
-use crate::support::{around, assert_near, raised, rod, shifted, stood};
+use crate::support::{around, assert_near, raised, rod, rounded_bar, shifted, stood};
 
 fn upright(radius: f64, height: f64) -> Solid {
     cylinder(radius, height, RoundOptions::default()).unwrap()
@@ -323,5 +323,34 @@ fn a_file_gives_the_wall_of_a_hole_and_a_rod_the_skin_that_they_were_built_with(
                 assert_near(off.len(), 0.0, 1e-9);
             }
         }
+    }
+}
+
+#[test]
+fn a_file_gives_a_round_corner_the_outline_of_its_own_and_not_of_the_walls_beside_it() {
+    // by its angles alone, all of the side is one smooth face
+    let bar = rounded_bar(10.0, 6.0, 2.0, 5.0, Tolerance::default());
+    let at = v3(8.0 + 2f64.sqrt(), 4.0 + 2f64.sqrt(), 2.0);
+    let read = stored(&bar);
+    let built = bar.face_outline_at(at, Direction::Z).unwrap();
+    let shown = read.face_outline_at(at, Direction::Z).unwrap();
+    for o in [built, shown] {
+        let b = o.outline().bounds();
+        assert_near(b.width(), TAU * 2.0 / 4.0, 1e-5);
+        assert_near(b.height(), 5.0, 1e-9);
+    }
+}
+
+#[test]
+fn a_ball_from_a_file_takes_a_skin_from_pole_to_pole() {
+    let ball = sphere(10.0, RingOptions::default()).unwrap();
+    let at = v3(10.0, 0.0, 0.0);
+    let built = ball.whole_skin_at(at, Direction::Z).unwrap();
+    let shown = stored(&ball).whole_skin_at(at, Direction::Z).unwrap();
+    assert_near(shown.length, built.length, 1e-6);
+    assert_near(built.length, TAU * 5.0, 0.1);
+    for p in [v2(0.0, 0.0), v2(2.0, 1.0), v2(-3.0, 8.0)] {
+        let off = shown.skin.place(p, 0.5) - built.skin.place(p, 0.5);
+        assert_near(off.len(), 0.0, 1e-6);
     }
 }
