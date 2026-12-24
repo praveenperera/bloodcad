@@ -57,9 +57,10 @@ fn strips_thinner_than_the_chord_get_enough_facets() {
     let both = Drawing::checked(vec![ring, inner]).unwrap();
     let (wanted, off) = (both.area(), 0.01 * both.edge_length());
     let tight = raised(both);
-    // each body gets its facets on its own, so these two can still cross. Only the file is sure to
-    // refuse that
-    assert_eq!(tight.shell_count(), 2);
+    assert_eq!(
+        (tight.shell_count(), tight.self_crossing().unwrap()),
+        (2, None)
+    );
     assert!((tight.volume() - wanted).abs() < off);
     // real crossings are still found
     let out = aside(&circle(1.0), 1.0001);
