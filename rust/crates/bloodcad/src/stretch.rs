@@ -41,7 +41,7 @@ fn of_stretch(e: StretchError, by: Length) -> Fault {
         }
         Kind::NotFlat => plain(FaultCode::NotFlat),
         // the slab goes away as a whole, so the numbers are both below zero
-        Kind::TooLarge { most } => plain(FaultCode::NotStraight).measured(by, Length::mm(-most)),
+        Kind::TooLarge { most } => plain(FaultCode::NotStraight).at_least(by, Length::mm(-most)),
         Kind::Faces(kind) => Fault::of_inspect(STEP, InspectError { kind, place: None }),
         Kind::Shape(kind) => {
             let (code, hint) = coded(kind);

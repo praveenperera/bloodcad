@@ -401,3 +401,6 @@ impl<'a> Moved<'a> {
 #[cfg(test)]
 #[expect(clippy::disallowed_methods, reason = "a test needs no last bit")]
 mod tests;
+
+#[cfg(test)]
+mod proven;

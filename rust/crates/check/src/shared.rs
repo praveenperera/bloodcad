@@ -218,14 +218,8 @@ impl<B: Both> Search<B> {
         let Some(line) = Line::of(s, t) else {
             return false;
         };
-        if let Some(back) = line.back {
-            let radius = self.radius;
-            let mut stops = STOPS
-                .into_iter()
-                .map(|stop| line.at(stop).along(back, radius));
-            if stops.any(|p| self.fits(p)) {
-                return true;
-            }
+        if line.stops(self.radius).any(|p| self.fits(p)) {
+            return true;
         }
         if line.is_crossing {
             self.begins.push(line.at(0.5));
@@ -366,7 +360,7 @@ impl<B: Both> Search<B> {
                 // a face of a dent stays beyond the plane through its closest place, which has some of the room around `p`
                 // behind it
                 let side = side(t).or_else(|| {
-                    let way = -t.way_to(p);
+                    let way = t.nearest(p) - p;
                     (way.len() > 0.0).then(|| (way.unit(), way.unit().dot(p) + way.len()))
                 });
                 side.filter(|(n, level)| n.dot(middle) + room > level + CUT)
@@ -390,7 +384,7 @@ impl<B: Both> Search<B> {
 }
 
 /// What two faces share that are not parallel. It is a single place where they only touch
-struct Line {
+pub(crate) struct Line {
     from: Point,
     way: Point,
     /// Whether one goes through the other, and not only up to it
@@ -401,7 +395,7 @@ struct Line {
 }
 
 impl Line {
-    fn of(t: &Triangle, u: &Triangle) -> Option<Self> {
+    pub(crate) fn of(t: &Triangle, u: &Triangle) -> Option<Self> {
         let (m, n) = (t.normal(), u.normal());
         let line = m.cross(n);
         if line.len() < 1e-9 {
@@ -427,6 +421,15 @@ impl Line {
 
     fn at(&self, part: f64) -> Point {
         self.from.along(self.way, part)
+    }
+
+    /// The middles of balls of a radius that touch both faces beside the line
+    pub(crate) fn stops(&self, radius: f64) -> impl Iterator<Item = Point> {
+        self.back.into_iter().flat_map(move |back| {
+            STOPS
+                .into_iter()
+                .map(move |stop| self.at(stop).along(back, radius))
+        })
     }
 }
 

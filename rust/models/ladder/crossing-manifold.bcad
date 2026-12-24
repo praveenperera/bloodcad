@@ -16,7 +16,7 @@ fn build() -> Result<Design> {
     let back = for one in second { one.moved(mirror(through: FRONT))? }
     design(parts: [part("part", block.cut_all(first.concat(second).concat(back))?)?])
 }
-fn pipe(from: Point3, to: Point3) -> Result<Solid> { bar(from: from, to: to, radius: bore / 2).solid() }
+fn pipe(from: Point3, to: Point3) -> Result<Solid> { cylinder_along(from: from, to: to, radius: bore / 2) }
 
 /// A channel in an S from the origin along x and to the side, made of two equal arcs
 fn bend(long: Length, side: Length) -> Result<Solid> {

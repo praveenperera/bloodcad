@@ -7,6 +7,7 @@
 mod disk;
 mod extras;
 mod file;
+mod held;
 mod listed;
 mod manifest;
 mod material;
