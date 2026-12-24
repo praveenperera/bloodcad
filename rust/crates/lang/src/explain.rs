@@ -1,0 +1,298 @@
+//! More about a code, with a mistake and its cure
+
+use bloodcad::FaultCode;
+
+use crate::diagnostic::Code;
+
+/// What a code means
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Explanation {
+    /// The code as errors show it
+    pub code: &'static str,
+    /// What it is about
+    pub text: &'static str,
+    /// Lines that give this error
+    pub wrong: Option<&'static str>,
+    /// The same as it should be
+    pub right: Option<&'static str>,
+}
+
+/// What a code of the language or of the SDK means
+pub fn explain(code: &str) -> Option<Explanation> {
+    let own = Code::ALL.iter().find(|own| own.text() == code);
+    if let Some(own) = own {
+        let (text, wrong, right) = about(*own);
+        let example = |lines: &'static str| (!lines.is_empty()).then_some(lines);
+        return Some(Explanation {
+            code: own.text(),
+            text,
+            wrong: example(wrong),
+            right: example(right),
+        });
+    }
+    let fault = FaultCode::ALL.iter().find(|own| own.as_str() == code)?;
+    Some(Explanation {
+        code: fault.as_str(),
+        text: fault.meaning(),
+        wrong: None,
+        right: None,
+    })
+}
+
+/// Every code with something to tell, the ones of the language first
+pub fn codes() -> impl Iterator<Item = &'static str> {
+    let own = Code::ALL.iter().filter(|code| **code != Code::Geometry);
+    own.map(|code| code.text())
+        .chain(FaultCode::ALL.iter().map(|code| code.as_str()))
+}
+
+/// The text, a mistake, and its cure
+fn about(code: Code) -> (&'static str, &'static str, &'static str) {
+    match code {
+        Code::BadCharacter => (
+            "The language does not have this sign. Texts stand in double quotes, comments start with //, and angles end in deg.",
+            "let name = 'lid'",
+            "let name = \"lid\"",
+        ),
+        Code::BadNumber => (
+            "Numbers go up to about 1e308, and whole ones up to 9007199254740992, so that each is exact.",
+            "let count = 99999999999999999999",
+            "let count = 1e20",
+        ),
+        Code::BadText => (
+            "A text has the escapes \\n, \\t, \\\", \\\\, \\{ and \\}. A value goes between { and }.",
+            "let label = \"100\\% {\"",
+            "let label = \"100% \\{\"",
+        ),
+        Code::UnknownUnit => (
+            "A unit stands right behind its number. Lengths: um, mm, cm, dm, m, in, ft. Angles: deg, rad, turn. Areas and volumes: mm2, cm2, mm3, cm3, l, ml. Others: g, kg, s, min, h, degC, N, kN, Pa, MPa, GPa, Nm, Nmm, g/cm3, kg/m3.",
+            "let length = 5milli",
+            "let length = 5mm",
+        ),
+        Code::Unclosed => (
+            "A bracket or a text starts here and never ends. The place is that of the first bracket.",
+            "let both = (width + 1mm\nlet more = width",
+            "let both = (width + 1mm)\nlet more = width",
+        ),
+        Code::UnexpectedToken => (
+            "Something else has to stand here. Each statement has a line of its own.",
+            "let length = = 5mm",
+            "let length = 5mm",
+        ),
+        Code::ForeignSyntax => (
+            "Other languages write it like this. The hint says how it goes here: nothing changes after it is made, loops give lists or hand a value on, and every type is written behind a colon.",
+            "let mut total = 0mm",
+            "let total = for i in 0..3 with total = 0mm { total + i * width }",
+        ),
+        Code::TooDeep => (
+            "Brackets, branches or calls lie so deep in each other that nobody could follow. Give a part of them a name or a function of its own.",
+            "",
+            "",
+        ),
+        Code::TooLong => (
+            "The file is longer than any model needs to be. Compute points in a loop instead of listing them.",
+            "",
+            "",
+        ),
+        Code::BadInput => (
+            "An input is a size that the caller may change. It has a text for the reader, a default, and a range with both ends that all work. For a Text the range counts characters. Bool, Font and enums have none.",
+            "input depth: Length = 5mm",
+            "/// Outside, from front to back\ninput depth: Length = 5mm in 1mm..=9mm",
+        ),
+        Code::DuplicateName => (
+            "Two inputs, functions, types, fields or cases have one name. Inside a function, a later `let` may use a name again.",
+            "fn half(x: Length) -> Length { x / 2 }\nfn half(x: Angle) -> Angle { x / 2 }",
+            "fn half(x: Length) -> Length { x / 2 }\nfn half_turn(x: Angle) -> Angle { x / 2 }",
+        ),
+        Code::NoBuild => (
+            "A run starts at `fn build() -> Result<Design>`. It takes nothing, since every function can read the inputs.",
+            "fn build(width: Length) -> Result<Solid> { box(width, depth: width, height: width, center: (0mm, 0mm, 0mm)) }",
+            "",
+        ),
+        Code::BadName => (
+            "Types and cases start with a capital, and values and functions with a small letter.",
+            "struct hole { radius: Length }",
+            "struct Hole { radius: Length }",
+        ),
+        Code::UnknownName => (
+            "No input, value or variable in reach has this name. A variable ends with its block.",
+            "let half = widht / 2",
+            "let half = width / 2",
+        ),
+        Code::UnknownType => (
+            "The types are Length, Angle and the other quantities, Number, Int, Bool, Text, Point2, Point3, List<T>, Option<T>, Result<T>, the shapes such as Solid and Drawing, and your own.",
+            "fn half(x: f64) -> f64 { x / 2 }",
+            "fn half(x: Number) -> Number { x / 2 }",
+        ),
+        Code::UnknownCall => (
+            "No function has this name, or none that works on this value. `bloodcad calls` lists all, and `bloodcad calls Solid` those of a type.",
+            "let ring = circle(radius: width)?.extruded(5mm)?",
+            "let ring = circle(radius: width)?.extrude(5mm)?",
+        ),
+        Code::UnknownField => (
+            "The value has no such field. Points have x, y and z.",
+            "let half = (width, 2mm).width / 2",
+            "let half = (width, 2mm).x / 2",
+        ),
+        Code::UnknownCase => (
+            "The enum has no such case.",
+            "let fit: Fit = .Slide",
+            "let fit: Fit = .Sliding",
+        ),
+        Code::TypeMismatch => (
+            "A value of one type stands where another one is needed.",
+            "let label: Text = width",
+            "let label: Text = \"{width}\"",
+        ),
+        Code::UnitMismatch => (
+            "The quantities do not go together: an angle is no length, and a length times a length is an area. Look for a factor that is missing or one too many.",
+            "let around: Length = width * 90deg",
+            "let around: Length = width * 90deg.radians()",
+        ),
+        Code::MissingUnit => (
+            "A size needs its unit, right behind the number. Only 0 goes without one.",
+            "let ring = circle(radius: 5)?",
+            "let ring = circle(radius: 5mm)?",
+        ),
+        Code::OpenPath => (
+            "A path is open until `close`, and only a closed outline has an inside that can become a solid.",
+            "let wedge = path(from: (0mm, 0mm))?.line(to: (9mm, 0mm))?.line(to: (9mm, 9mm))?.extrude(5mm)?",
+            "let wedge = path(from: (0mm, 0mm))?.line(to: (9mm, 0mm))?.line(to: (9mm, 9mm))?.close()?.extrude(5mm)?",
+        ),
+        Code::VerifiedDesign => (
+            "The report of a verified design is about exactly that design, so it cannot be changed. The command verifies what `build` gives. A model only needs `verify` to choose between designs.",
+            "fn made(design: Design) -> Result<Design> { verify(design)? }",
+            "fn made(design: Design) -> Result<Design> { design }",
+        ),
+        Code::IgnoredFailure => (
+            "A step that can fail gives a Result. `?` takes the value out, and ends the function with the fault if there is one. To go on after a fault, `match` it with Ok(x) and Err(fault).",
+            "let ring: Loop = circle(radius: width)",
+            "let ring: Loop = circle(radius: width)?",
+        ),
+        Code::UnusedValue => (
+            "Nothing changes a value after it is made, so a step whose value nobody takes does nothing. `solid.moved(..)` gives a new solid, and leaves the old one where it is.",
+            "width * 2",
+            "let double = width * 2",
+        ),
+        Code::MissingValue => (
+            "A block ends with its value in the last line, without `return`.",
+            "fn half(x: Length) -> Length { let y = x / 2 }",
+            "fn half(x: Length) -> Length { x / 2 }",
+        ),
+        Code::BadQuestionMark => (
+            "`?` belongs behind a step that gives a Result, in a function that gives one too.",
+            "let half = (width / 2)?",
+            "let half = width / 2",
+        ),
+        Code::CannotInfer => (
+            "Nothing here tells the type. Write it behind the name.",
+            "let holes = []",
+            "let holes: List<Solid> = []",
+        ),
+        Code::Recursion => (
+            "A function, type or value needs itself. Every loop has an end that is known before it starts, so go over a range or a list.",
+            "fn sum(n: Int) -> Int { if n == 0 { 0 } else { n + sum(n - 1) } }",
+            "fn sum(n: Int) -> Int { for i in 1..=n with sum = 0 { sum + i } }",
+        ),
+        Code::MissingArgument => (
+            "The call needs one more value. Only parameters of the type Option<T> may be left out.",
+            "let post = cylinder(radius: 3mm, height: 9mm)?",
+            "let post = cylinder(radius: 3mm, height: 9mm, at: (0mm, 0mm, 0mm))?",
+        ),
+        Code::UnknownArgument => (
+            "The function has no parameter with this name, or fewer than the call gives. `bloodcad calls NAME` shows them.",
+            "let ring = circle(r: 5mm)?",
+            "let ring = circle(radius: 5mm)?",
+        ),
+        Code::DuplicateArgument => (
+            "One name gets two values.",
+            "let ring = circle(radius: 5mm, radius: 6mm)?",
+            "let ring = circle(radius: 6mm)?",
+        ),
+        Code::UnnamedArgument => (
+            "More than one parameter could take this value, so it needs a name. A name can be left out for the first value of a call, for a variable that is named like its parameter, and for a value whose type only one parameter has.",
+            "let plate = rectangle(20mm, 10mm)?",
+            "let plate = rectangle(width: 20mm, height: 10mm)?",
+        ),
+        Code::MissingArm => (
+            "A `match` has an arm for every case, or `_` for all others.",
+            "let half: Option<Length> = Some(width)\nlet size = match half { Some(x) => x }",
+            "let half: Option<Length> = Some(width)\nlet size = match half { Some(x) => x, None => 0mm }",
+        ),
+        Code::UnreachableArm => (
+            "The arms above take everything that this one could.",
+            "let half: Option<Length> = Some(width)\nlet size = match half { _ => 0mm, Some(x) => x }",
+            "let half: Option<Length> = Some(width)\nlet size = match half { Some(x) => x, _ => 0mm }",
+        ),
+        Code::UnusedBinding => (
+            "Nothing reads this name. Often another one was meant, or a `let` in a loop was meant to change a value outside, which only `with` does. The model still runs.",
+            "let half = width / 2",
+            "let _half = width / 2",
+        ),
+        Code::UnknownSize => (
+            "The command gives a size that the model has no input for. `bloodcad check FILE` lists the inputs.",
+            "",
+            "",
+        ),
+        Code::BadSize => (
+            "A size of the command is not written as its type needs it. Sizes look as in the model: width=80mm, count=3, lid=true, fit=Snug.",
+            "",
+            "",
+        ),
+        Code::SizeOutOfRange => (
+            "The model says which sizes work, and this one lies outside.",
+            "",
+            "",
+        ),
+        Code::MissingFile => (
+            "A file that an input names cannot be read. The default of the model goes from the folder of the model, and a path of the command from where you are.",
+            "",
+            "",
+        ),
+        Code::NotFinite => (
+            "A number has no finite value, as after a division by zero or the root of a number below zero. Every number of a model has one, so no size can be hidden from the checks.",
+            "let zero = width - width\nlet much = width / zero",
+            "let zero = width - width\nlet much = if zero == 0mm { 1 } else { width / zero }",
+        ),
+        Code::WholeTooLarge => (
+            "Whole numbers go up to 9007199254740992, so that each is exact as a Number too.",
+            "let many = 9007199254740992\nlet more = many + many",
+            "let many = 9007199254740992.0\nlet more = many + many",
+        ),
+        Code::BadIndex => (
+            "The list has no element at this place. Places count from 0.",
+            "let sizes = [1mm, 2mm]\nlet last = sizes[2]",
+            "let sizes = [1mm, 2mm]\nlet last = sizes.last().or(0mm)",
+        ),
+        Code::Refused => (
+            "An `ensure` of the model did not hold, or it gave a `fault` of its own. The text says what the author of the model asks for.",
+            "ensure(width < 0mm, \"the width is below zero\")?",
+            "ensure(width > 0mm, \"the width is not above zero\")?",
+        ),
+        Code::TooManySteps => (
+            "A run may take 2 million calls and rounds, and 120 s. The model asks for more, which is most often a range with a wrong end.",
+            "for i in 0..9000000 { let _x = i }",
+            "for i in 0..9 { let _x = i }",
+        ),
+        Code::ListTooLong => (
+            "All lists of a run together may have 1 million elements.",
+            "let many = for i in 0..1500000 { i }",
+            "let many = for i in 0..15 { i }",
+        ),
+        Code::TextTooLong => (
+            "All texts of a run together may have 10 million letters. A loop that puts a text into itself doubles it each time.",
+            "let long = for i in 0..60 with long = \"ab\" { \"{long}{long}\" }",
+            "let long = for i in 0..5 with long = \"ab\" { \"{long}{long}\" }",
+        ),
+        Code::Geometry => (
+            "A step of the geometry gave a fault, whose own code says more.",
+            "",
+            "",
+        ),
+        Code::Internal => (
+            "This is a mistake in BloodCAD, and not in the model. Please report it with the file that shows it.",
+            "",
+            "",
+        ),
+    }
+}

@@ -1,0 +1,60 @@
+//! A curved cable channel in pieces that a bed can hold
+
+/// Of the middle line
+input radius: Length = 550mm in 200mm..=900mm
+/// How far the channel goes around
+input turn: Angle = 64deg in 20deg..=90deg
+/// Outside
+input width: Length = 60mm in 40mm..=120mm
+/// Outside
+input height: Length = 35mm in 15mm..=80mm
+/// Thickness of the floor
+input floor: Length = 10mm in 2mm..=20mm
+/// Thickness of both walls
+input wall: Length = 4mm in 2mm..=10mm
+/// Dovetails in place of pins
+input tails: Bool = false
+
+fn build() -> Result<Design> {
+    let inner = radius - width / 2
+    let outer = radius + width / 2
+    let ring = sector(inner, outer, from: 0mm, to: height)?
+    let room = sector(inner: inner + wall, outer: outer - wall, from: floor, to: height)?
+    // screw holes in the floor, wherever they come to lie beside a cut
+    let whole = for i in 0..7 with whole = ring.cut(room)? {
+        let at = polar(radius, turn * ((i + 0.5) / 7 - 0.5))
+        whole.cut(cylinder(radius: 2.5mm, height: 3 * floor, at: (at.x, at.y, -floor))?)?
+    }
+
+    // a tail slides down from above, and its slot is closed at the table
+    let joint: Joint = if tails {
+        .Dovetails(slide: -Z, width: 14mm, depth: 4mm, count: 2)
+    } else {
+        .Pins(diameter: 5mm, depth: 12mm, count: 2)
+    }
+    // along the outside, which is the longest way
+    let pieces = printer.pieces_for(outer * turn.radians(), joint)
+    // each cut stands straight across the channel
+    let start = plane(at: (radius, 0mm, 0mm), facing: Y)?
+    let seams = for i in 1..pieces {
+        seam(start.moved(turn(turn * (i / pieces - 0.5), around: Z))?, joint)?
+    }
+    // the small roofs of the pin holes, which print on their side, need no supports
+    let most_reach = if tails { None } else { Some(2.5mm) }
+    design(parts: [split("channel", whole, seams, most_reach)?])
+}
+
+/// A part of a ring between two heights. One that starts above the floor cuts, so it sticks out at the ends and the top
+fn sector(inner: Length, outer: Length, from: Length, to: Length) -> Result<Solid> {
+    let cuts = from > 0mm
+    let half = turn / 2 + if cuts { 1deg } else { 0deg }
+    let height = to - from + if cuts { 1mm } else { 0mm }
+    path(from: polar(inner, -half))?
+        .line(to: polar(outer, -half))?
+        .arc(through: (outer, 0mm), to: polar(outer, half))?
+        .line(to: polar(inner, half))?
+        .arc(through: (inner, 0mm), to: polar(inner, -half))?
+        .close()?
+        .extrude(height)?
+        .moved((0mm, 0mm, from))
+}

@@ -1,0 +1,457 @@
+//! What has to be refused, with its code, its exact place, and what helps, as text and as data
+
+use std::time::Duration;
+
+use bloodcad::Printer;
+use bloodcad_lang::diagnostic::Diagnostic;
+use bloodcad_lang::source::Source;
+use bloodcad_lang::{Job, Limits, run};
+
+use crate::model::{around, errors, run_with};
+
+/// One mistake with all that the error has to say
+struct Refusal {
+    lines: &'static str,
+    code: &'static str,
+    /// The text that the mark stands under
+    at: &'static str,
+    found: &'static str,
+    expected: &'static str,
+    hint: &'static str,
+}
+
+const REFUSALS: &[Refusal] = &[
+    // an angle as a length
+    Refusal {
+        lines: "let turn = 30deg\nlet _ring = circle(radius: turn)?",
+        code: "unit_mismatch",
+        at: "turn",
+        found: "Angle",
+        expected: "Length",
+        hint: "an arc has the length `radius * angle.radians()`",
+    },
+    Refusal {
+        lines: "let _sum = width + 2kg",
+        code: "unit_mismatch",
+        at: "width + 2kg",
+        found: "Mass",
+        expected: "Length",
+        hint: "only quantities of one dimension go together",
+    },
+    Refusal {
+        lines: "let _ring = circle(radius: width * width)?",
+        code: "unit_mismatch",
+        at: "width * width",
+        found: "Area",
+        expected: "Length",
+        hint: "divide it by a length, or write `.sqrt()` for the side of a square",
+    },
+    Refusal {
+        lines: "let _ring = circle(radius: 5)?",
+        code: "missing_unit",
+        at: "5",
+        found: "Int",
+        expected: "Length",
+        hint: "write `5mm`, or another unit",
+    },
+    Refusal {
+        lines: "let half = width / 2mm\nlet _ring = circle(radius: half)?",
+        code: "missing_unit",
+        at: "half",
+        found: "Number",
+        expected: "Length",
+        hint: "multiply it by a unit, as in `half * 1mm`",
+    },
+    Refusal {
+        lines: "enum Edge { Sharp, Round(radius: Length) }\nfn size(edge: Edge) -> Length { match edge { .Sharp => 0mm } }",
+        code: "missing_arm",
+        at: "edge",
+        found: "none for .Round(radius)",
+        expected: "an arm for every case",
+        hint: "add `.Round(radius) => ..`",
+    },
+    Refusal {
+        lines: "enum Edge { Sharp, Round(radius: Length) }\nfn size(edge: Edge) -> Length { match edge { .Sharp => 0mm, _ => 1mm, .Round(radius) => radius } }",
+        code: "unreachable_arm",
+        at: ".Round(radius)",
+        found: "",
+        expected: "",
+        hint: "leave it out, or move it up",
+    },
+    Refusal {
+        lines: "let line = path(from: (0mm, 0mm))?.line(to: (9mm, 0mm))?.line(to: (9mm, 9mm))?\nlet _wedge = line.extrude(5mm)?",
+        code: "open_path",
+        at: "line",
+        found: "Path",
+        expected: "Drawing",
+        hint: "the path is open. Close it first, with `.close()?`",
+    },
+    Refusal {
+        lines: "circle(radius: width)",
+        code: "ignored_failure",
+        at: "circle(radius: width)",
+        found: "Result<Loop>",
+        expected: "a step without a value",
+        hint: "write `?` behind it, so that the function ends with the fault",
+    },
+    Refusal {
+        lines: "let _wedge = circle(radius: width).extrude(5mm)?",
+        code: "ignored_failure",
+        at: "circle(radius: width)",
+        found: "Result<Loop>",
+        expected: "Loop",
+        hint: "write `circle(radius: width)?`",
+    },
+    Refusal {
+        lines: "let _half = widht / 2",
+        code: "unknown_name",
+        at: "widht",
+        found: "",
+        expected: "",
+        hint: "write `width`",
+    },
+    Refusal {
+        lines: "fn made(design: Design) -> Result<Design> {
+    let safe = verify(design)?
+    safe.join(design)
+}",
+        code: "verified_design",
+        at: "join",
+        found: "Verified",
+        expected: "Design",
+        hint: "change the parts, and make a new `design(..)` from them",
+    },
+];
+
+const RUNNING: &[Refusal] = &[
+    Refusal {
+        lines: "let size = [1mm, 2mm]\nlet _none = size[2]",
+        code: "bad_index",
+        at: "size[2]",
+        found: "2",
+        expected: "a place from 0 to 1",
+        hint: "places count from 0. Go over all elements with `for x in list { .. }`",
+    },
+    Refusal {
+        lines: "let _more = for i in 0..3000000 with _more = 0 { i }",
+        code: "too_many_steps",
+        at: "for i in 0..3000000 with _more = 0 { i }",
+        found: "",
+        expected: "",
+        hint: "make the ranges of the loops around this place smaller",
+    },
+    Refusal {
+        lines: "let _more = for i in 0..40 with all = [1] { all.concat(all) }",
+        code: "list_too_long",
+        at: "all.concat(all)",
+        found: "",
+        expected: "",
+        hint: "make the ranges of the loops around this place smaller",
+    },
+    Refusal {
+        lines: "let _more = for i in 0..40 with all = \"ab\" { \"{all}{all}\" }",
+        code: "text_too_long",
+        at: "\"{all}{all}\"",
+        found: "",
+        expected: "",
+        hint: "a loop makes its text longer in each round. Give it fewer rounds",
+    },
+];
+
+fn told(text: &Option<String>) -> &str {
+    text.as_deref().unwrap_or("")
+}
+
+fn assert_refused(refusal: &Refusal) {
+    let source = Source::new("example.bcad", around(refusal.lines));
+    let outcome = run_with(&source, &[]);
+    let found = errors(&outcome);
+    let text: Vec<String> = found
+        .iter()
+        .map(|problem| problem.render(&source))
+        .collect();
+    let [problem] = found.as_slice() else {
+        panic!(
+            "one error, not {}\n{}\n{}",
+            found.len(),
+            refusal.lines,
+            text.join("\n")
+        )
+    };
+    assert_says(problem, &source, refusal);
+    assert_eq!(outcome.design.map(|_| ()), None);
+}
+
+fn assert_says(problem: &Diagnostic, source: &Source, refusal: &Refusal) {
+    let text = problem.render(source);
+    assert_eq!(problem.code_text(), refusal.code, "{text}");
+    assert_eq!(source.slice(problem.span), refusal.at, "{text}");
+    assert_eq!(
+        (
+            told(&problem.found),
+            told(&problem.expected),
+            told(&problem.hint)
+        ),
+        (refusal.found, refusal.expected, refusal.hint),
+        "{text}"
+    );
+    // the same as text and as data
+    assert!(
+        text.starts_with(&format!(
+            "error[{}]: {}\n  --> example.bcad:",
+            refusal.code, problem.message
+        )),
+        "{text}"
+    );
+    assert!(
+        text.ends_with(&format!("  hint: {}\n", refusal.hint)) || !problem.notes.is_empty(),
+        "{text}"
+    );
+    let data = problem.to_json(source).to_string();
+    let quoted = |text: &str| format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""));
+    for (name, value) in [
+        ("code", refusal.code),
+        ("source", refusal.at),
+        ("hint", refusal.hint),
+    ] {
+        assert!(
+            data.contains(&format!("\"{name}\":{}", quoted(value))),
+            "{name} in {data}"
+        );
+    }
+    let place = source.place(problem.span.start);
+    assert!(
+        data.contains(&format!(
+            "\"line\":{},\"column\":{}",
+            place.line, place.column
+        )),
+        "{data}"
+    );
+}
+
+#[test]
+fn mistakes_are_refused_before_the_run() {
+    REFUSALS.iter().for_each(assert_refused);
+}
+
+#[test]
+fn work_without_an_end_is_refused_while_it_runs() {
+    RUNNING.iter().for_each(assert_refused);
+}
+
+const TWO_PARTS: &str = "fn build() -> Result<Design> {
+    let a = part(\"a\", box(width: 9mm, depth: 9mm, height: 9mm, center: (0mm, 0mm, 0mm))?)?
+    let b = part(\"b\", box(width: 9mm, depth: 9mm, height: 9mm, center: (width, 0mm, 0mm))?)?
+    design(parts: [a, b], fits: [GAP])
+}";
+
+#[test]
+fn a_clearance_of_zero_is_refused_also_when_it_is_computed() {
+    for (gap, found) in [
+        ("0mm", "0mm"),
+        ("0", "0mm"),
+        ("width - width", "0mm"),
+        ("(width - 21mm)", "-1mm"),
+    ] {
+        let call = format!("clearance(a, b, gap: {gap})");
+        let source = Source::new(
+            "example.bcad",
+            around(&TWO_PARTS.replace("GAP", &format!("{call}?"))),
+        );
+        let outcome = run_with(&source, &[]);
+        let problems = errors(&outcome);
+        assert_eq!(problems.len(), 1);
+        let text = problems[0].render(&source);
+        assert_eq!(problems[0].code_text(), "not_positive", "{text}");
+        assert_eq!(source.slice(problems[0].span), call, "{text}");
+        assert_eq!(told(&problems[0].found), found, "{text}");
+        assert!(
+            told(&problems[0].hint).contains("write a gap above zero"),
+            "{text}"
+        );
+    }
+    let good = around(&TWO_PARTS.replace("GAP", "clearance(a, b, gap: 0.2mm)?"));
+    let outcome = run_with(&Source::new("example.bcad", good), &[]);
+    assert_eq!(outcome.design.map(|design| design.fits().len()), Some(1));
+}
+
+/// The error of a size of the caller
+fn refused_size(size: &str) -> (String, String, String, String) {
+    let source = Source::new(
+        "example.bcad",
+        around(
+            "/// How many\ninput count: Int = 3 in 1..=9\n/// On it\ninput label: Text = \"a\" in 1..=5\n/// How tight\ninput fit: Fit = .Sliding\n/// Or not\ninput lid: Bool = false\nfn all() -> Text { dbg(\"{count} {label} {lid} {printer.gap(fit)}\") }\nlet _all = all()",
+        ),
+    );
+    let outcome = run_with(&source, &[size]);
+    let problems = errors(&outcome);
+    let text: Vec<String> = problems
+        .iter()
+        .map(|problem| problem.render(&source))
+        .collect();
+    assert_eq!(problems.len(), 1, "{size}: {}", text.join("\n"));
+    let problem = problems[0];
+    assert_eq!(problem.argument.as_deref(), Some(size));
+    assert!(
+        text[0].contains(&format!("--> argument {size}\n")),
+        "{}",
+        text[0]
+    );
+    let part = |text: &Option<String>| told(text).to_string();
+    (
+        problem.code_text().to_string(),
+        part(&problem.found),
+        part(&problem.expected),
+        part(&problem.hint),
+    )
+}
+
+#[test]
+fn sizes_are_read_by_their_type_and_range() {
+    let cases = [
+        (
+            "width=95mm",
+            "size_out_of_range",
+            "95mm",
+            "1mm to 90mm",
+            "take a value from 1mm to 90mm, or change the range in the model",
+        ),
+        (
+            "width=9.1cm",
+            "size_out_of_range",
+            "9.1cm",
+            "1mm to 90mm",
+            "take a value from 1mm to 90mm, or change the range in the model",
+        ),
+        (
+            "width=30",
+            "missing_unit",
+            "Number",
+            "Length",
+            "write width=30mm",
+        ),
+        (
+            "width=30deg",
+            "unit_mismatch",
+            "Angle",
+            "Length",
+            "write width=20mm",
+        ),
+        ("widht=30mm", "unknown_size", "", "", "write width=30mm"),
+        (
+            "count=2.5",
+            "bad_size",
+            "2.5",
+            "a whole number",
+            "write count=3",
+        ),
+        (
+            "count=10",
+            "size_out_of_range",
+            "10",
+            "1 to 9",
+            "take a value from 1 to 9, or change the range in the model",
+        ),
+        (
+            "label=",
+            "size_out_of_range",
+            "0 characters",
+            "1 to 5 characters",
+            "take a value from 1 to 5 characters, or change the range in the model",
+        ),
+        (
+            "fit=Slidng",
+            "bad_size",
+            "Slidng",
+            "one of Press, Snug, Sliding, Loose",
+            "write fit=Sliding",
+        ),
+        (
+            "lid=maybe",
+            "bad_size",
+            "maybe",
+            "true or false",
+            "write lid=true or lid=false",
+        ),
+    ];
+    for (size, code, found, expected, hint) in cases {
+        let refused = refused_size(size);
+        assert_eq!(
+            refused,
+            (code.into(), found.into(), expected.into(), hint.into()),
+            "{size}"
+        );
+    }
+}
+
+fn limited(lines: &str, limits: Limits) -> (Source, Vec<Diagnostic>) {
+    let source = Source::new("example.bcad", around(lines));
+    let read = |_: bloodcad_lang::FileName<'_>| Ok(Vec::new());
+    let outcome = run(&Job {
+        source: &source,
+        sizes: &[],
+        printer: Printer::unmeasured(),
+        limits,
+        read: &read,
+    });
+    (source, outcome.checked.problems)
+}
+
+#[test]
+fn a_model_cannot_catch_that_geometry_uses_its_budget_up() {
+    let limits = Limits {
+        triangles: 100,
+        ..Limits::default()
+    };
+    let lines = "let _ball = match sphere(radius: 20mm, center: (0mm, 0mm, 0mm)) { Ok(ball) => ball, Err(_) => box(width, depth: 1mm, height: 1mm, center: (0mm, 0mm, 0mm))? }";
+    let (source, problems) = limited(lines, limits);
+    assert_eq!(problems.len(), 1);
+    assert_eq!(problems[0].code_text(), "budget");
+    assert_eq!(
+        source.slice(problems[0].span),
+        "sphere(radius: 20mm, center: (0mm, 0mm, 0mm))"
+    );
+}
+
+#[test]
+fn a_run_ends_when_its_time_is_over() {
+    let limits = Limits {
+        steps: u64::MAX,
+        time: Duration::from_millis(30),
+        ..Limits::default()
+    };
+    let start = std::time::Instant::now();
+    let (_, problems) = limited(
+        "let _far = for i in 0..9007199254740991 with _far = 0 { i }",
+        limits,
+    );
+    assert_eq!(problems[0].code_text(), "too_many_steps");
+    assert!(start.elapsed() < Duration::from_secs(5));
+}
+
+#[test]
+fn all_mistakes_come_at_once_and_say_nothing_twice() {
+    let lines = "let a = width + 2kg
+let b = circle(radius: a)?
+let c = widht
+let mut d = 3
+d += 1
+let e = c * 2
+let f = circle(radius: 3)?";
+    let source = Source::new("example.bcad", around(lines));
+    let outcome = run_with(&source, &[]);
+    let found: Vec<(&str, usize)> = errors(&outcome)
+        .iter()
+        .map(|problem| (problem.code_text(), source.place(problem.span.start).line))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            ("unit_mismatch", 9),
+            ("unknown_name", 11),
+            ("foreign_syntax", 12),
+            ("foreign_syntax", 13),
+            ("missing_unit", 15)
+        ]
+    );
+}

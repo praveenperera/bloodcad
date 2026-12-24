@@ -1,0 +1,318 @@
+//! One look for all models: indents, spaces and blank lines. Where a line breaks stays with the author
+
+use crate::diagnostic::{Diagnostic, Severity};
+use crate::lexer::{Comment, Kind, Sign, Token, Word, lex};
+use crate::parser::parse;
+use crate::source::{Source, Span};
+
+const INDENT: &str = "    ";
+
+/// The text of a model in its usual look, or what keeps it from being read
+pub fn format(source: &Source) -> Result<String, Vec<Diagnostic>> {
+    let parsed = parse(source);
+    if parsed
+        .problems
+        .iter()
+        .any(|problem| problem.severity == Severity::Error)
+    {
+        return Err(parsed.problems);
+    }
+    let lexed = lex(source.text(), 0);
+    let mut writer = Writer {
+        text: source.text(),
+        out: String::new(),
+        brackets: Vec::new(),
+        last: None,
+        before: None,
+    };
+    writer.run(&lexed.tokens, &lexed.comments);
+    Ok(writer.out)
+}
+
+/// A bracket that is open, with the indent of its line
+struct Bracket {
+    indent: usize,
+    // whether it holds the types of a generic one
+    generic: bool,
+}
+
+/// A token or a comment
+#[derive(Clone, Copy)]
+enum Piece {
+    Token(Token),
+    Comment(Comment),
+}
+
+impl Piece {
+    fn span(self) -> Span {
+        match self {
+            Self::Token(token) => token.span,
+            Self::Comment(comment) => comment.span,
+        }
+    }
+}
+
+struct Writer<'a> {
+    text: &'a str,
+    out: String,
+    brackets: Vec<Bracket>,
+    // the piece before, and the token before that one in its line
+    last: Option<Piece>,
+    before: Option<Kind>,
+}
+
+impl Writer<'_> {
+    fn run(&mut self, tokens: &[Token], comments: &[Comment]) {
+        let mut comments = comments.iter().copied().peekable();
+        let mut indent = 0;
+        let mut breaks_next = false;
+        for token in tokens {
+            while let Some(comment) =
+                comments.next_if(|comment| comment.span.start < token.span.start)
+            {
+                let line = self.new_line(Piece::Comment(comment), breaks_next);
+                breaks_next = false;
+                if line {
+                    // a comment before a closing bracket belongs to what is inside
+                    indent = self.brackets.last().map_or(0, |open| open.indent + 1);
+                    self.out.push_str(&INDENT.repeat(indent));
+                } else {
+                    self.out.push(' ');
+                }
+                self.comment(comment);
+                self.last = Some(Piece::Comment(comment));
+                self.before = None;
+            }
+            match token.kind {
+                Kind::End => continue,
+                // the next statement gets a line of its own
+                Kind::Sign(Sign::Semicolon) => {
+                    breaks_next = true;
+                    continue;
+                }
+                _ => {}
+            }
+            let line = self.new_line(Piece::Token(*token), breaks_next);
+            breaks_next = false;
+            if line {
+                indent = self.indent(token);
+                self.out.push_str(&INDENT.repeat(indent));
+            } else if self.space_before(token) {
+                self.out.push(' ');
+            }
+            self.token(token, indent);
+        }
+        if !self.out.is_empty() {
+            self.out.push('\n');
+        }
+    }
+
+    /// Ends the line if the author did, and keeps one blank line between things. Tells whether a new line starts
+    fn new_line(&mut self, next: Piece, forced: bool) -> bool {
+        let Some(last) = self.last else { return true };
+        let between = &self.text[last.span().end as usize..next.span().start as usize];
+        let breaks = between.matches('\n').count();
+        if breaks == 0 && !forced {
+            return false;
+        }
+        let opened = matches!(last, Piece::Token(token) if opens(token.kind));
+        let closes = matches!(next, Piece::Token(token) if closes(token.kind));
+        self.out.push('\n');
+        if breaks > 1 && !opened && !closes {
+            self.out.push('\n');
+        }
+        true
+    }
+
+    fn comment(&mut self, comment: Comment) {
+        let text = self.text[comment.span.range()].trim_end();
+        let slashes = text.len() - text.trim_start_matches('/').len();
+        let (mark, rest) = match text.as_bytes().get(slashes) {
+            Some(b'!') if slashes == 2 => text.split_at(3),
+            _ if text.starts_with("//") => text.split_at(slashes),
+            _ => (text, ""),
+        };
+        self.out.push_str(mark);
+        if !rest.is_empty() && !rest.starts_with([' ', '\t']) {
+            self.out.push(' ');
+        }
+        self.out.push_str(rest);
+    }
+
+    fn token(&mut self, token: &Token, indent: usize) {
+        let text = &self.text[token.span.range()];
+        // `::` and `.` are the same, and one of them is enough
+        self.out
+            .push_str(if token.kind == Kind::Sign(Sign::Colons) {
+                "."
+            } else {
+                text
+            });
+        match token.kind {
+            Kind::Sign(Sign::OpenRound | Sign::OpenCurly | Sign::OpenSquare) => {
+                self.brackets.push(Bracket {
+                    indent,
+                    generic: false,
+                })
+            }
+            Kind::Sign(Sign::Less) if self.is_generic() => self.brackets.push(Bracket {
+                indent,
+                generic: true,
+            }),
+            Kind::Sign(Sign::More) if self.in_generic() => _ = self.brackets.pop(),
+            kind if closes(kind) => _ = self.brackets.pop(),
+            _ => {}
+        }
+        self.before = self.last_token();
+        self.last = Some(Piece::Token(*token));
+    }
+
+    fn last_token(&self) -> Option<Kind> {
+        match self.last {
+            Some(Piece::Token(token)) => Some(token.kind),
+            _ => None,
+        }
+    }
+
+    /// Whether `<` stands behind the name of a type with parts
+    fn is_generic(&self) -> bool {
+        matches!(self.last, Some(Piece::Token(token)) if matches!(&self.text[token.span.range()], "List" | "Option" | "Result"))
+    }
+
+    fn in_generic(&self) -> bool {
+        self.brackets.last().is_some_and(|open| open.generic)
+    }
+
+    fn indent(&self, token: &Token) -> usize {
+        let Some(open) = self.brackets.last() else {
+            return usize::from(self.goes_on(token));
+        };
+        if closes(token.kind) {
+            return open.indent;
+        }
+        open.indent + 1 + usize::from(self.goes_on(token))
+    }
+
+    /// Whether a line belongs to the one above
+    fn goes_on(&self, token: &Token) -> bool {
+        let next = self.text[token.span.end as usize..].chars().next();
+        let sign = |kind: Kind| match kind {
+            Kind::Sign(sign) => Some(sign),
+            _ => None,
+        };
+        let starts = match sign(token.kind) {
+            // `.Case` starts an arm or a value, and `.method` does not
+            Some(Sign::Dot | Sign::Colons) => !next.is_some_and(char::is_uppercase),
+            Some(own @ (Sign::Minus | Sign::Bar)) => {
+                own == Sign::Bar || self.last_token().is_some_and(ends_value)
+            }
+            Some(own) => is_operator(own) || own == Sign::Arrow,
+            None => {
+                matches!(token.kind, Kind::Word(Word::In | Word::With | Word::Else))
+                    && self.last_token() != Some(Kind::Sign(Sign::CloseCurly))
+            }
+        };
+        let left_open = self.last_token().and_then(sign).is_some_and(|last| {
+            is_operator(last)
+                || matches!(last, Sign::Equals | Sign::FatArrow | Sign::Arrow)
+                || last == Sign::Minus
+        });
+        starts || left_open
+    }
+
+    /// Whether two tokens in one line stand apart
+    fn space_before(&self, token: &Token) -> bool {
+        let Some(Piece::Token(last)) = self.last else {
+            return true;
+        };
+        let ends = ends_value(last.kind);
+        match (last.kind, token.kind) {
+            (Kind::Sign(Sign::OpenCurly), Kind::Sign(Sign::CloseCurly)) => false,
+            (Kind::Sign(Sign::OpenCurly), _) | (_, Kind::Sign(Sign::CloseCurly)) => true,
+            (
+                Kind::Sign(
+                    Sign::OpenRound
+                    | Sign::OpenSquare
+                    | Sign::Dot
+                    | Sign::Colons
+                    | Sign::DotDot
+                    | Sign::DotDotEquals
+                    | Sign::Not,
+                ),
+                _,
+            ) => false,
+            (Kind::Sign(Sign::Caret), _) | (_, Kind::Sign(Sign::Caret)) => false,
+            (
+                _,
+                Kind::Sign(
+                    Sign::CloseRound
+                    | Sign::CloseSquare
+                    | Sign::Comma
+                    | Sign::Colon
+                    | Sign::Question
+                    | Sign::DotDot
+                    | Sign::DotDotEquals,
+                ),
+            ) => false,
+            // `.Case` behind a word or an operator, and `x.field`
+            (_, Kind::Sign(Sign::Dot | Sign::Colons)) => !ends,
+            (_, Kind::Sign(Sign::OpenRound | Sign::OpenSquare)) => !ends,
+            (Kind::Sign(Sign::Less), _) if self.in_generic() => false,
+            (_, Kind::Sign(Sign::Less)) if self.is_generic() => false,
+            (_, Kind::Sign(Sign::More)) if self.in_generic() => false,
+            // a sign before a value, as in `-x`
+            (Kind::Sign(Sign::Minus | Sign::Plus), _) => self.before.is_some_and(ends_value),
+            _ => true,
+        }
+    }
+}
+
+fn opens(kind: Kind) -> bool {
+    matches!(
+        kind,
+        Kind::Sign(Sign::OpenRound | Sign::OpenCurly | Sign::OpenSquare)
+    )
+}
+
+fn closes(kind: Kind) -> bool {
+    matches!(
+        kind,
+        Kind::Sign(Sign::CloseRound | Sign::CloseCurly | Sign::CloseSquare)
+    )
+}
+
+/// Whether a token can be the last one of a value or a name
+fn ends_value(kind: Kind) -> bool {
+    match kind {
+        Kind::Name
+        | Kind::BigName
+        | Kind::Whole(_)
+        | Kind::Real(..)
+        | Kind::Text
+        | Kind::Broken
+        | Kind::Word(Word::True | Word::False) => true,
+        Kind::Sign(sign) => matches!(
+            sign,
+            Sign::CloseRound | Sign::CloseSquare | Sign::CloseCurly | Sign::Question | Sign::More
+        ),
+        _ => false,
+    }
+}
+
+fn is_operator(sign: Sign) -> bool {
+    matches!(
+        sign,
+        Sign::Plus
+            | Sign::Star
+            | Sign::Slash
+            | Sign::Percent
+            | Sign::And
+            | Sign::Or
+            | Sign::Equals2
+            | Sign::NotEquals
+            | Sign::AtMost
+            | Sign::AtLeast
+            | Sign::Less
+            | Sign::More
+    )
+}
