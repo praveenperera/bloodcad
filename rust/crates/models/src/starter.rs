@@ -59,12 +59,7 @@ impl Model for Starter {
         // on every side, as the printer in use needs it
         let inset = 2.0 * (wall + printer.gap(fit));
         // the lip reaches a little into the plate, so that both become one body
-        let tongue = block(
-            width - inset,
-            depth - inset,
-            lip + wall / 2.0,
-            height - lip,
-        )?;
+        let tongue = block(width - inset, depth - inset, lip + wall / 2.0, height - lip)?;
         let lid = block(width, depth, wall, height)?.join(&tongue)?;
 
         let base = Part::new("base", &base)?;

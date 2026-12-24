@@ -83,13 +83,10 @@ impl Model for Nameplate {
             .centered()?;
         let around = words.bounds();
         let margin = 2.0 * mm(MARGIN);
-        let plate = Loop::rounded_rectangle(
-            around.width() + margin,
-            around.height() + margin,
-            mm(3.0),
-        )?
-        .drawing()
-        .extrude(thick)?;
+        let plate =
+            Loop::rounded_rectangle(around.width() + margin, around.height() + margin, mm(3.0))?
+                .drawing()
+                .extrude(thick)?;
 
         let part = match self.lettering {
             // the letters begin 1 mm inside of the plate, so that both become one body

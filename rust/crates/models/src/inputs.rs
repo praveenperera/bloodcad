@@ -84,12 +84,7 @@ impl Inputs {
     }
 
     /// One of several values by its name
-    pub fn choice<T: Copy>(
-        &mut self,
-        name: &str,
-        default: &str,
-        among: &[(&str, T)],
-    ) -> Result<T> {
+    pub fn choice<T: Copy>(&mut self, name: &str, default: &str, among: &[(&str, T)]) -> Result<T> {
         let find = |text: &str| among.iter().find(|(known, _)| *known == text);
         let names: Vec<&str> = among.iter().map(|(known, _)| *known).collect();
         let refused = || bad(name, &format!("it is one of {}", names.join(", ")));

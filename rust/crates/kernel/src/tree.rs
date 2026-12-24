@@ -264,7 +264,7 @@ fn curve_place(p: V3, low: V3, steps: f64) -> u64 {
 }
 
 /// Spreads the 21 lowest bits of a whole number, with two empty bits after each one
-fn every_third_bit(x: f64) -> u64 {
+pub(crate) fn every_third_bit(x: f64) -> u64 {
     let mut b = x as u64;
     b = (b | b << 32) & 0x001f_0000_0000_ffff;
     b = (b | b << 16) & 0x001f_0000_ff00_00ff;

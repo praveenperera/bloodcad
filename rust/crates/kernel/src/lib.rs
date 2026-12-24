@@ -34,6 +34,8 @@ mod path;
 mod plane;
 mod primitive;
 mod profile;
+#[cfg(kani)]
+mod proofs;
 mod region;
 mod sheet;
 mod side;
