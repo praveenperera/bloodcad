@@ -380,11 +380,11 @@ impl Work {
             .iter()
             .filter(|f| same_sort(f.kind(), feature.kind()) && is_near(f));
         let Some(now) = alike.min_by(|a, b| gap(a).total_cmp(&gap(b))) else {
-            // the triangles of a file tell no straight side that is narrower than a facet of the
-            // round one next to it
-            match self.source {
-                Source::Built => v.faults.push(format!("{what}: gone from the list")),
-                Source::File => v.is_one_way = true,
+            // the triangles of a file tell no straight side of a slot that is narrower than a facet of
+            // its round end
+            match (self.source, feature.kind()) {
+                (Source::File, FeatureKind::Slot { open: true, .. }) => v.is_one_way = true,
+                _ => v.faults.push(format!("{what}: gone from the list")),
             }
             return;
         };
