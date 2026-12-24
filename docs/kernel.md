@@ -225,6 +225,15 @@ the file. A plate that does not fit has to be refused. All of them come out righ
 the coarse tolerance `0.1 15` and the fine one `0.003 4`. Where a round turns over before the full
 depth, as deep in a dome, a plate may be refused, but it is never wrong.
 
+`stress hollows any|exact vases|domes|pipes|handles|steps 1 100` puts walls of 0.8 to 3 mm in and around parts that
+people print: vases, boxes with a dome, pipes from round to oval, handles and walls over open steps. It
+measures each wall itself, between its corners too. One that is off by more than 0.05 mm is wrong, and on a grid the
+error that comes with the wall may be added. `any` calls `any_shell` and the calls like it, `exact` calls `shell` and
+those like it. Of 1,500 parts with `any`, 1,481 walls were exact and 16 came from a grid, 10 of them for
+handles. Three seeds gave no vase. Two exact walls were 0.052 mm too thick along a line, at the tip of an oval pipe
+much sharper than its wall. Nineteen of 20 took less than 4 s. Six took more than 10 s, among them four large
+vases on a grid with 25 to 85 s.
+
 `stress pockets` cuts one drawing of each pair into a block with walls that lean
 by 0.0001 to 40 degrees. It compares the volume with the offsets of the drawing at 40
 depths and lets `check` read the file. In `stress pockets all 50000 3000` none of
