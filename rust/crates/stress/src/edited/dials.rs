@@ -100,15 +100,19 @@ impl Dial {
     }
 }
 
-/// The exact box around the wall of the boss, and how far inside its facets may lie
+/// The exact box around the wall and the top of the boss, and how far inside its facets may lie
 ///
 /// A wall that gets wider keeps its facets, so they lie farther from it in the same measure
 fn wide_boss(old: Dial, new: Dial, place: Affine) -> (Bounds, f64) {
-    let top = new.high + new.tall - new.soft.map_or(0.0, |s| s.lid);
+    let lid = new.soft.map_or(0.0, |s| s.lid);
+    let top = new.high + new.tall - lid;
     let ends = [new.high, top].map(|z| place.point(v3(65.0, 25.0, z)));
     let axis = place.vector(v3(0.0, 0.0, 1.0));
     let sag = CHORD * (new.boss / old.boss).max(1.0);
-    (round_box(ends, axis, new.boss), sag)
+    // the ring around the top reaches out where the boss lies on its side
+    let ring = place.point(v3(65.0, 25.0, new.high + new.tall));
+    let ring = round_box([ring; 2], axis, new.boss - lid);
+    (round_box(ends, axis, new.boss).join(ring), sag)
 }
 
 fn has_boss_cone(part: &Solid) -> bool {
