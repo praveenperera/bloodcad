@@ -6,6 +6,7 @@
 | Task | Look up |
 | --- | --- |
 | Commands of a folder with your own designs, from the first one on | [start.md](start.md) |
+| A folder of your own designs beside a clone of BloodCAD that is there already | [start.md](start.md#by-hand) |
 | Steps from a request to a checked part: sizes, side on the bed, tests, pictures, warnings | [working.md](working.md) |
 | What a printer can do: walls, floors, overhangs, gaps, holes, letters | [limits.md](limits.md) |
 | Error messages, failed checks, warnings | [errors.md](errors.md), of the compiler [blood.md](blood.md) |
@@ -13,6 +14,7 @@
 | Options of a part: plate, print side, supports, brim, bodies | [models.md](models.md#parts), [models.md](models.md#supports-and-a-brim) |
 | Fits, clearance and gaps between parts | [models.md](models.md#fits), joints with gaps of their own [joints.md](joints.md) |
 | Variants, JSON reports | [models.md](models.md#variants), [models.md](models.md#the-report) |
+| Checking a model at both ends of the range of each size, with `check --ends` | [models.md](models.md#the-ends-of-the-ranges) |
 | Many holes in one cut, a honeycomb, a grille | [recipes.md](recipes.md#many-holes-at-once) |
 | Slots, round parts, a bevel on one end, a countersunk screw hole, exact sizes | [recipes.md](recipes.md) |
 | Comparing exported parts with the numbers of the request, without a program | [facts.md](facts.md) |
@@ -20,6 +22,7 @@
 | Measuring a bend, a thread or a groove, or a curved surface against a formula | [recipes.md](recipes.md#measure-along-a-bend), [recipes.md](recipes.md#compare-a-curved-surface-with-its-true-shape) |
 | Overhangs, bridges, edges in the air | [recipes.md](recipes.md#is-this-overhang-fine) |
 | Warping: a large flat part whose corners lift off the bed | [recipes.md](recipes.md#a-large-flat-part-whose-corners-lift) |
+| A holder for something round on a rod: a spool, a roll, a reel, a wheel | [recipes.md](recipes.md#something-round-on-a-rod) |
 | Tests, and sizes that have to be refused | [models.md](models.md#test) |
 | Hinges, chains and gears that print in place, linked in one piece, also as separate files | [models.md](models.md#parts-that-print-linked-in-one-piece) |
 | Fits, holes and the bed of the person's own printer | [printers.md](printers.md) |

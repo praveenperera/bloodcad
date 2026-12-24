@@ -11,11 +11,12 @@ struct Life {
     two: str
 }
 
-/// A command in the folder of the project. `bin` is a folder of stand-ins that the PATH begins with
+/// A command in the folder of the project. `bin` is a folder of stand-ins that the PATH begins with. BloodCAD comes from a
+/// clone by its path, as docs/start.md#by-hand says
 fn Life.command(l: Life, bin: str, program: str, args: [str]) -> std.sys.Command {
     let work = l.room.work
     let limited = capped(steps.child(program, args), LARGE, 1800)
-    at(with_variables(limited, [("PATH", "$work/$bin:$work/bin:${l.room.path}"), ("BLOODCAD_URL", "file://$work/source"), ("BLOODCAD_COMMIT", l.one.clone()), (STAND_INS, l.stand.clone())]), l.here)
+    at(with_variables(limited, [("PATH", "$work/$bin:$work/bin:${l.room.path}"), ("BLOODCAD_URL", "$work/source"), ("BLOODCAD_COMMIT", l.one.clone()), (STAND_INS, l.stand.clone())]), l.here)
 }
 fn Life.start(l: Life) -> str { "${l.room.repo}/scripts/bloodcad.sh" }
 fn Life.new_design(l: Life, name: str) -> std.sys.Command { l.command("bin", "sh", [l.start(), "new", name.clone()]) }
