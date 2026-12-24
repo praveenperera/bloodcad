@@ -636,7 +636,8 @@
       "direction": "along the lines",
       "found": "Figure 24",
       "reading": {
-        "off_a_graph_within": 0.02
+        "off_a_graph_within": 0.02,
+        "read_again": 1.113
       },
       "note": "not said",
       "bars": "not said",
@@ -658,7 +659,8 @@
       "direction": "square to the lines",
       "found": "Figure 24",
       "reading": {
-        "off_a_graph_within": 0.02
+        "off_a_graph_within": 0.02,
+        "read_again": 0.868
       },
       "note": "not said",
       "bars": "not said",
@@ -680,7 +682,8 @@
       "direction": "along the lines",
       "found": "Figure 25a",
       "reading": {
-        "off_a_graph_within": 0.05
+        "off_a_graph_within": 0.05,
+        "read_again": 2.26
       },
       "note": "The strain grows faster than the stress from about half of the strength on",
       "bars": "not said",

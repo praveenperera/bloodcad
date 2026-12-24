@@ -324,7 +324,21 @@ pub enum Reading {
     OffAGraph {
         /// How far it may be off to either side
         within: f64,
+        /// What somebody read who did not know the first reading
+        again: f64,
     },
+}
+
+impl fmt::Display for Reading {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Printed => f.write_str("printed in the source"),
+            Self::OffAGraph { within, again } => write!(
+                f,
+                "read off a graph, by a second reader as {again}, and may be off by {within}"
+            ),
+        }
+    }
 }
 
 /// One thing that was measured, with everything that its source says about it
@@ -393,7 +407,11 @@ impl fmt::Display for Record {
         write!(
             f,
             ", bars {bars}, at {temperature}, before the test: {conditioning}, treatment: {treated}, water: {water}, by {standard}"
-        )
+        )?;
+        match self.reading {
+            Reading::Printed => Ok(()),
+            Reading::OffAGraph { .. } => write!(f, ", {}", self.reading),
+        }
     }
 }
 

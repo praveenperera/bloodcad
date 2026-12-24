@@ -1011,7 +1011,8 @@
       "test_celsius": 60,
       "found": "Figure 4a",
       "reading": {
-        "off_a_graph_within": 100
+        "off_a_graph_within": 100,
+        "read_again": 1560
       },
       "note": "The last mark of the graph. It shows the test closest to the average of three. The reading is of the time, in s"
     },
@@ -1045,7 +1046,8 @@
       "test_celsius": 60,
       "found": "Figure 4c",
       "reading": {
-        "off_a_graph_within": 50
+        "off_a_graph_within": 50,
+        "read_again": 420
       },
       "note": "The last mark of the graph. It shows the test closest to the average of three. The reading is of the time, in s"
     },
@@ -1079,7 +1081,8 @@
       "test_celsius": 60,
       "found": "Figure 5b",
       "reading": {
-        "off_a_graph_within": 100
+        "off_a_graph_within": 100,
+        "read_again": 2160
       },
       "note": "The last mark of the graph. It shows the test closest to the average of three. The reading is of the time, in s"
     }

@@ -323,15 +323,28 @@ fn water(f: &Fields<'_>) -> Result<Known<Water>, DataError> {
     })
 }
 
+/// A number off a graph is read twice, by somebody who does not know the first reading. Two readings that lie further
+/// apart than the number may be off are refused
 fn reading(f: &Fields<'_>) -> Result<Reading, DataError> {
-    if let Node::Fields(_) = f.node("reading")? {
-        let graph = f.fields("reading")?;
-        graph.only(&["off_a_graph_within"])?;
-        return Ok(Reading::OffAGraph {
-            within: graph.above_zero("off_a_graph_within")?,
-        });
+    let Node::Fields(_) = f.node("reading")? else {
+        return f.word("reading", &[("printed", Reading::Printed)]);
+    };
+    let graph = f.fields("reading")?;
+    graph.only(&["off_a_graph_within", "read_again"])?;
+    let within = graph.above_zero("off_a_graph_within")?;
+    let again = graph.above_zero("read_again")?;
+    let measured = f.fields("measured")?;
+    // in this order, since a strain has a time and a stress too, and they are the settings of its test
+    let read = ["strain_percent", "time", "average", "unnamed"];
+    let Some(name) = read.into_iter().find(|name| measured.has(name)) else {
+        return Err(f.bad("reading", "only one single number can be read off a graph"));
+    };
+    let first = measured.above_zero(name)?;
+    if (first - again).abs() > within {
+        let what = format!("{again} is further from {first} than the {within} that it may be off");
+        return Err(graph.bad("read_again", what));
     }
-    f.word("reading", &[("printed", Reading::Printed)])
+    Ok(Reading::OffAGraph { within, again })
 }
 
 fn heat(f: &Fields<'_>, name: &str) -> Result<Temperature, DataError> {

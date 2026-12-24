@@ -403,7 +403,8 @@
       "standard": "ASTM D2990-17",
       "found": "Figure 7",
       "reading": {
-        "off_a_graph_within": 0.02
+        "off_a_graph_within": 0.02,
+        "read_again": 0.465
       },
       "note": "Measured between the ends of the bar, so it is less than the strain in its narrow part",
       "id": "pla-24h-strain",
@@ -442,7 +443,8 @@
       "standard": "ASTM D2990-17",
       "found": "Figure 7",
       "reading": {
-        "off_a_graph_within": 0.02
+        "off_a_graph_within": 0.02,
+        "read_again": 0.674
       },
       "note": "Measured between the ends of the bar, so it is less than the strain in its narrow part",
       "id": "pla-168h-strain",
@@ -481,7 +483,8 @@
       "standard": "ASTM D2990-17",
       "found": "Figure 7",
       "reading": {
-        "off_a_graph_within": 0.02
+        "off_a_graph_within": 0.02,
+        "read_again": 0.611
       },
       "note": "Measured between the ends of the bar, so it is less than the strain in its narrow part",
       "id": "petg-24h-strain",
@@ -520,7 +523,8 @@
       "standard": "ASTM D2990-17",
       "found": "Figure 7",
       "reading": {
-        "off_a_graph_within": 0.02
+        "off_a_graph_within": 0.02,
+        "read_again": 0.879
       },
       "note": "Measured between the ends of the bar, so it is less than the strain in its narrow part",
       "id": "petg-168h-strain",

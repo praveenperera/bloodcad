@@ -1,5 +1,12 @@
 # Changes of the engineering supplement
 
+## 1.2.0
+
+- The ten numbers that were read off graphs were read a second time by somebody who did not know the first reading. Both
+  readings stand in the record now. They agree within what each number may be off
+
+No number changed.
+
 ## 1.1.0
 
 - Every test says whether its bars were treated after the print, as with annealing, and whether they were dry or damp.

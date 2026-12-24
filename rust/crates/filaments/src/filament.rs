@@ -19,8 +19,8 @@ use crate::digest::sha256;
 use crate::published::{Condition, Direction, Kind, Process, Published, SourceType, Specimen};
 use crate::state::{TakesWater, Treated, Water, is_polyamide, of_words};
 use crate::supplement::{
-    CatalogBars, Color, Document, Made, Measured, Record, Settings, SourceFile, SourceKind,
-    Supplement, Tested, Whose, date, in_words,
+    CatalogBars, Color, Document, Made, Measured, Reading, Record, Settings, SourceFile,
+    SourceKind, Supplement, Tested, Whose, date, in_words,
 };
 
 /// Which stuff a fact is of, seen from the chosen filament
@@ -721,6 +721,11 @@ pub(crate) fn of_record(choice: Option<Choice<'_>>, document: &Document, record:
         },
         read_on: document.read_on,
     };
+    // the note goes under the source in a report, so it names its record
+    let reading = match record.reading {
+        Reading::Printed => None,
+        Reading::OffAGraph { .. } => Some(format!("{}: {}", record.id, record.reading)),
+    };
     let measurement = property.map(|property| Measurement {
         property,
         source: source.clone(),
@@ -765,7 +770,7 @@ pub(crate) fn of_record(choice: Option<Choice<'_>>, document: &Document, record:
             _ => None,
         },
         source,
-        note: join(&[record.note.said(), document.note.said()]),
+        note: join(&[reading.as_ref(), record.note.said(), document.note.said()]),
         measurement,
     }
 }

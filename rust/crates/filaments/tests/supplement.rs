@@ -5,7 +5,7 @@ use std::fs;
 use std::path::Path;
 
 use bloodcad_filaments::{
-    Catalog, Color, Comparisons, Confirmed, DataError, Index, Made, Measured, SourceFile,
+    Catalog, Color, Comparisons, Confirmed, DataError, Index, Made, Measured, Reading, SourceFile,
     SourceKind, Supplement, Tested, Whose,
 };
 use bloodcad_strength::{Date, Known, LineWay, Pulled, Values};
@@ -561,4 +561,24 @@ fn a_value_that_changed_after_the_comparison_is_not_confirmed() {
     assert!(nobody.unwrap_err().to_string().contains("no value from"));
     let day = list.add(catalog(), address, "2026-12-32", none);
     assert!(day.unwrap_err().to_string().contains("is no day"));
+}
+
+#[test]
+fn a_number_off_a_graph_is_read_twice() {
+    let with = |reading: &str| WHOLE.replacen(r#""reading": "printed""#, reading, 1);
+    let twice = r#""reading": {"off_a_graph_within": 0.5, "read_again": 40.9}"#;
+    let file = read(&with(twice)).unwrap();
+    let both = Reading::OffAGraph {
+        within: 0.5,
+        again: 40.9,
+    };
+    assert_eq!(file.records[0].reading, both);
+
+    let once = refused_in(&with(twice), r#", "read_again": 40.9"#, "");
+    assert!(once.contains("read_again: it is missing"), "{once}");
+    let apart = refused_in(&with(twice), "40.9", "41.1");
+    assert!(
+        apart.contains("reading, read_again: 41.1 is further from 40.5 than the 0.5"),
+        "{apart}"
+    );
 }

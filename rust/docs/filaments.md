@@ -130,7 +130,9 @@ A file of a source looks like this, and everything in it has to be there:
   - `creep strain`: the same, with `strain_percent` and `counts`, `all strain` or `after the first moment`
   - `fatigue`: `loading` (`pull`, `bend`), `highest`, `unit`, `ratio`, `hertz`, `cycles`, `outcome`
   - `calibration`: `asked_mm`, `got_mm` and `size`, `flat`, `height` or `hole`
-- `reading` is `printed`, or `{"off_a_graph_within": 0.03}` with how far it may be off
+- `reading` is `printed`, or `{"off_a_graph_within": 0.03, "read_again": 1.12}` for a number off a graph: how far it may
+  be off, and what somebody else read who did not know the first reading. Two readings further apart than that are
+  refused
 - What several records share stands once in `shared`
 - `catalog_bars` is only for data sheets: how the bars were printed whose values the catalog took from that address. It
   is refused where the catalog itself says it, so the two can never say different things. `standard_of_pulls` and
@@ -142,7 +144,7 @@ Open the document itself and read all of it. A number from a search result, a sh
 Write the file into `sources`, tell the change in `CHANGES.md` under the new version, and seal it:
 
 ```sh
-cargo run -p bloodcad-filaments-update -- seal 1.2.0
+cargo run -p bloodcad-filaments-update -- seal 1.3.0
 ```
 
 This reads every file, looks for its products in the catalog, prints which records are new, changed or gone, and writes
@@ -195,7 +197,7 @@ line and the color that your file gives it.
 
 ## What the data can answer today
 
-Counted on 2026-12-24 with `coverage`, for the catalog of commit `c2834d9b` and the supplement 1.1.0:
+Counted on 2026-12-24 with `coverage`, for the catalog of commit `c2834d9b` and the supplement 1.2.0:
 
 | Of 2,324 products | Products |
 | --- | --- |
@@ -266,5 +268,6 @@ lines square to the pull.
 - The size of prints. There is a form for it and no record
 - Bars of our own. There is a form for them and no record
 
-Two papers were opened and nothing was taken from them, 10.3390/polym14071301 and 10.3390/polym15102377. Four could not be opened: 10.1007/s10856-009-3851-9, 10.1007/s10965-021-02707-7,
-10.1016/j.finmec.2021.100016 and 10.1038/s41598-022-05005-4.
+Two papers were opened and nothing was taken from them, 10.3390/polym14071301 and 10.3390/polym15102377. Four could not
+be opened: 10.1007/s10856-009-3851-9, 10.1007/s10965-021-02707-7, 10.1016/j.finmec.2021.100016 and
+10.1038/s41598-022-05005-4.
