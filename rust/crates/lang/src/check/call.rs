@@ -1657,6 +1657,9 @@ fn unit_habit(name: &str, ty: Option<&Type>) -> Option<String> {
     }
 }
 
+/// An outline with equal sides, from the distance between its middle and its corners
+const REGULAR: &str = "write `polygon(for i in 0..6 { (4mm * cos(60deg * i), 4mm * sin(60deg * i)) })?`, with the distance from the middle to a corner. Between two flat sides it is that times `2 * cos(30deg)`";
+
 /// What to write for an argument that a call has elsewhere, and here has another name or form
 fn argument_habit(function: &str, name: &str) -> Option<&'static str> {
     Some(match (function, name) {
@@ -1677,6 +1680,10 @@ fn argument_habit(function: &str, name: &str) -> Option<&'static str> {
         }
         ("ellipse", "width" | "height" | "diameter" | "radius" | "a" | "b") => {
             "write `radius_x:` and `radius_y:`, with half of the width and half of the height"
+        }
+        ("polygon", "sides" | "n" | "count" | "radius" | "across") => REGULAR,
+        ("part", "facing" | "up" | "orientation" | "upside_down" | "rotation" | "turn") => {
+            "write `print: turn(180deg, around: X)` for a part that prints upside down"
         }
         ("box" | "sphere", "at" | "origin" | "position") => {
             "write `center:`, with the point in its middle"
@@ -1722,6 +1729,7 @@ pub fn habit(name: &str) -> Option<&'static str> {
         }
         "ball" => "write `sphere(radius: 1mm, center: (0mm, 0mm, 0mm))?`",
         "square" | "rect" => "write `rectangle(width: 1mm, height: 1mm)?`",
+        "hexagon" | "regular_polygon" | "regular" | "ngon" | "octagon" | "triangle" => REGULAR,
         "linear_extrude" | "extruded" => "write `drawing.extrude(1mm)?`",
         "rotate_extrude" | "lathe" => "write `drawing.revolve(around: Z, on: FRONT)?`",
         "move_to" | "start" | "begin" => "write `path(from: (0mm, 0mm))?`",

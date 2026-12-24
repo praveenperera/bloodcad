@@ -67,6 +67,7 @@ fn a_known_name_from_elsewhere_gets_code_that_works_here() {
         ("cube(1mm)", "box("),
         ("ball(1mm)", "sphere("),
         ("square(1mm)", "rectangle("),
+        ("hexagon(4mm)", "polygon(for i in 0..6 {"),
         ("c.linear_extrude(1mm)", "drawing.extrude(1mm)?"),
         ("c.lathe()", "drawing.revolve(around: Z, on: FRONT)?"),
         ("move_to(1mm)", "path(from: (0mm, 0mm))?"),
@@ -169,6 +170,14 @@ fn a_call_on_the_wrong_kind_of_shape_says_what_works_on_it() {
         ("beam.moved((0mm, 0mm, 1mm))", "`frame(bars)?`"),
         ("part(\"side\", side)", "`.with_thickness(2mm, .Back)?`"),
         ("loft([outline, outline])", "`outline.on(GROUND)`"),
+        (
+            "part(\"scan\", scan.read_stl(unit: .Millimeter)?)",
+            "`.solid()?`",
+        ),
+        (
+            "part(\"ball\", implicit_sphere(radius: 5mm)?)",
+            "`.to_solid()?`",
+        ),
         ("patch(path)", "`path.on(GROUND)?`"),
         ("drawing.join_all([outline])", "{ all.join(other)? }`"),
         ("outline.filled()", "leave `.filled()` out"),
@@ -204,6 +213,11 @@ fn an_argument_of_another_program_says_what_it_is_here() {
         ),
         ("plane(at: place, facing: -Y, right: X)", "?.with_x(X)?`"),
         ("circle(diameter: 2mm)", "`radius:`"),
+        ("polygon(sides: 6, radius: 4mm)", "`polygon(for i in 0..6 {"),
+        (
+            "part(\"a\", a, facing: -Z)",
+            "`print: turn(180deg, around: X)`",
+        ),
         (
             "ellipse(width: 4mm, radius_y: 2mm)",
             "with half of the width",
@@ -228,6 +242,7 @@ fn an_argument_of_another_program_says_what_it_is_here() {
         "dbg(cone(bottom: 1mm, top: 2mm, height: 2mm, at: place)?.moved(turn(90deg, around: Y))?)",
         "dbg(plane(at: (0mm, 0mm, 0mm), facing: -Y)?.with_x(X)?)",
         "dbg(rounded_rectangle(width: 10mm, height: 3mm, radius: 1.5mm)?)",
+        "dbg(part(\"a\", a, print: turn(180deg, around: X))?)",
     ] {
         assert_eq!(errors(line), [], "{line}");
     }

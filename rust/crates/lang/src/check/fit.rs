@@ -336,6 +336,10 @@ pub(super) fn solid_hint(found: &Type) -> Option<&'static str> {
         Type::Geometry(KindId::Bar) => {
             Some("join all bars with `frame(bars)?`, or write `bar.solid()?` for one alone")
         }
+        Type::Geometry(KindId::Implicit) => Some("write `.to_solid()?` behind it"),
+        Type::Geometry(KindId::MeshFile | KindId::ScannedPart | KindId::StepBody) => {
+            Some("write `.solid()?` behind it")
+        }
         _ => None,
     }
 }
